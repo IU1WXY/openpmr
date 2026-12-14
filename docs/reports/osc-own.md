@@ -17,8 +17,20 @@ Dead state dropped: the old `si5351a_state` (next/current frequency, crystal fig
 `firmware/test/test_osc_own.c` (`make run-oscown`): old and new built together on the host; start-up writes the same in the same order (present, absent, again); every band 100 kHz to 2 GHz as dial and LO (-12 kHz), temp factor -1..1, and just outside the limits: same results, no writes; PPM at -149.9..149.9 (`uhsdr_board.h:67`): no writes; limits, name, type, next-step, IRQ answers equal. A mutated glue (27 MHz crystal, IRQ true) gave 190 failures. `firmware/test/test_osc_guard.sh`: the guard refuses the 3 new names as global, local, `.constprop`/`.isra`; passes our glue's names.
 Guard: `Si5351a_Init`, `Si5351a_SetPPM`, `Si5351a_PrepareNextFrequency` in `tools/legacy-symbols.txt` (H5).
 
-## Checks on the final commits
-Not run yet.
+## Checks on the final commits (main 41315afd code, fork 56c948e5)
+- Host: `make -C firmware run-oscown` (test_osc_own ok, 0 failures; guard test ok) and `build/test_si5351` ok, on fork 56c948e5 (the glue file there is the same as at db411e1d bar one include line).
+- Per the coordinator's change (14 Dec): only these plus one `firmware-pmr171` build; not run here: `make test check` (started, stopped at the coordinator's word), the rx build, panelsim, pytest.
+- First build on fork db411e1d failed (rc 1): the bool order check, the glue header pulled in `<stdbool.h>`, breaking `uhsdr_board.c`; fixed in 56c948e5.
+- Build on fork 56c948e5: still running at hand-back, pid 588774, summary /home/user/.claude/jobs/8d7d82b5/osc-own/bsummary.txt
+    main 223e7a46 fork 56c948e5 start 23:07:02
+
+## Radio rows for the coordinator (no device here)
+1. Start-up: `diag` reads Si5351 registers 3, 16-18, 26-41, 42-57: the same as on merge 28 (register 3 0xFC, CLK0 26 MHz, CLK1 22 MHz from PLL B, CLK2 off).
+2. Each band tuned (160 m to 70 cm), the LO read back by `diag`: the same as merge 28, and the Si5351 registers unchanged after each.
+3. Frequency calibration changed to its limits: Si5351 registers unchanged.
+
+## Finding
+Stopping a detached run by the script's process group left `timeout` and its `make` running: GNU `timeout` puts itself in its own process group. Stopped by that group, confirmed empty. A guide line for GUIDE section 4 (Processes): stop by session (`ps -s`), or run steps without `timeout` under a group kill.
 
 ## Next
-Run the checks (brief item 4) on the committed heads; fill in sizes and counts.
+Coordinator: the merge check's full set; the radio rows above.
