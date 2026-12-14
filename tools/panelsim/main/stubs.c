@@ -26,6 +26,7 @@ static const unsigned char sim_zero[4096] __attribute__((aligned(8)));
 #include "freedv_uhsdr.h"
 #include "osc_interface.h"
 #include "osc_si5351a.h"
+#include "pmr171_osc_glue.h"
 #include "profiling.h"
 #include "psk.h"
 #include "rtc.h"
@@ -171,6 +172,8 @@ void Rtc_GetTime(RTC_HandleTypeDef *hrtc, RTC_TimeTypeDef *sTime, uint32_t Forma
 HAL_StatusTypeDef HAL_RTC_SetTime(RTC_HandleTypeDef *hrtc, RTC_TimeTypeDef *sTime, uint32_t Format) { sim_rtc = *sTime; sim_n_rtcset++; return HAL_OK; }
 void Rtty_Modem_Init(uint32_t output_sample_rate) { }
 bool Si5351a_IsPresent(void) { bool r; memset(&r, 0, sizeof r); return r; }
+bool Pmr171Osc_IsPresent(void) { return false; }   /* osc-own: pmr171_osc_glue.c, not built here */
+void Pmr171Osc_Init(void) { }
 bool SoftTcxo_HandleLoTemperatureDrift(void) { bool r; memset(&r, 0, sizeof r); return r; }
 int UiDriverEncoderRead(const uint32_t encId) { int r; memset(&r, 0, sizeof r); return r; }
 const char* UiMenu_GetSystemInfo(uint32_t* m_clr_ptr, int info_item) { return (const char*)sim_zero; }

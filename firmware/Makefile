@@ -84,6 +84,9 @@ COD      = codec/wm8731.c codec/codec_bus.c codec/spkvol.c
 # UHSDR's Si5351 driver from the fork (uhsdr/, gitignored): skipped when it isn't there
 SI5351   ?= ../uhsdr/mchf-eclipse/drivers/ui/oscillator/osc_si5351a.c
 SI5351_T = $(if $(wildcard $(SI5351)),build/test_si5351)
+# osc-own: our Si5351 glue from the fork against UHSDR's driver: skipped when either isn't there
+OSCG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_osc_glue.c
+OSCG_T = $(if $(and $(wildcard $(OSCG_SRC)),$(wildcard $(SI5351))),build/test_osc_own)
 # the fork's settings store (uhsdr/, gitignored), PMR-171 build: skipped when it isn't there
 FLASH_SRC ?= ../uhsdr/mchf-eclipse/misc/v_eprom/uhsdr_flash.c
 FLASH_T = $(if $(wildcard $(FLASH_SRC)),build/test_flash_store)
@@ -558,6 +561,16 @@ build/test_spkvol: codec/spkvol.c test/test_spkvol.c | build
 build/test_si5351: test/test_si5351.c $(SIP) $(TUN) $(SI5351) | build
 	$(CC) $(CFLAGS) -Wno-unused-function -Wno-float-conversion -Itest/si5351_stub \
 	  -I$(dir $(SI5351)) -DSI5351_SRC='"$(abspath $(SI5351))"' test/test_si5351.c $(SIP) $(TUN) -lm -o $@
+
+# the glue is built from a copy so its includes come from the host stubs, not its own folder
+build/test_osc_own: test/test_osc_own.c $(OSCG_SRC) $(dir $(OSCG_SRC))pmr171_osc_glue.h $(SIP) $(TUN) $(SI5351) | build
+	mkdir -p build/oscg && cp $(OSCG_SRC) build/oscg/pmr171_osc_glue.c
+	$(CC) $(CFLAGS) -Wno-unused-function -Wno-float-conversion -Itest/si5351_stub -I$(dir $(SI5351)) -I$(dir $(OSCG_SRC)) \
+	  -DSI5351_SRC='"$(abspath $(SI5351))"' test/test_osc_own.c build/oscg/pmr171_osc_glue.c $(SIP) $(TUN) -lm -o $@
+run-oscown: $(OSCG_T)
+	$(if $(OSCG_T),./build/test_osc_own,@echo "osc-own: skipped, no $(OSCG_SRC)")
+	sh test/test_osc_guard.sh ../tools/check-legacy-symbols.sh ../tools/legacy-symbols.txt build/oscguard
+test: run-oscown
 
 build/test_flash_store: test/test_flash_store.c $(wildcard test/flash_stub/*.h) $(FLASH_SRC) $(dir $(FLASH_SRC))../config_storage.h | build
 	$(CC) $(CFLAGS) $(FLASH_CFLAGS) -DSTM32H7 -DPMR171_BOARD -Itest/flash_stub -I$(dir $(FLASH_SRC)) \

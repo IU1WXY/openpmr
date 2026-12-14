@@ -170,3 +170,7 @@ SY_ASCII16x24_8b_Square             D4
 SY_Font16x24_8b_Square_Offset       D4
 # S1: UHSDR start-up checks (legacy-startup); RadioManagement_SetPaBias (T2) is not listed: LTO inlined it into its one caller
 UiDriver_FirmwareVersionCheck       S1
+# H5: UHSDR's Si5351 driver, osc_si5351a.c (osc-own); drivers/pmr171/pmr171_osc_glue.c in its place
+Si5351a_Init                        H5
+Si5351a_SetPPM                      H5
+Si5351a_PrepareNextFrequency        H5
