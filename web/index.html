@@ -103,7 +103,7 @@ body.held #ctl .notice p { margin: 0; }
 body.held #ctl button { min-height: 32px; padding: 2px var(--s2); }
 body.held #operator-text { display: none; }
 @media (max-width: 40rem) {
-  body.held main { padding-bottom: calc(var(--strip-h, 16rem) + var(--s4)); }
+  body.held main { padding-bottom: calc(var(--strip-h, 16rem) + var(--bar-h, 0px) + var(--s4)); }   /* nav-shell: the bar sits below the strip */
   body.held #strip { position: fixed; top: auto; bottom: 0; left: 0; right: 0; border-bottom: 0; border-top: 1px solid var(--line);
     padding: var(--s2) var(--s3); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); align-items: end; }
   body.held #strip .controls { display: contents; }
@@ -195,10 +195,57 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 @media (max-width: 30rem) { #ft8-table .dt { display: none; } #ft8-table th, #ft8-table td { padding: var(--s1); } }
 #dfu-steps li.done { color: var(--muted, #666); }
 #dfu-steps li.now { font-weight: bold; }
+/* nav-shell: the side list, the views, the scope beside them, and the phone's bottom bar (docs/app-nav-design.md §3).
+   A laptop: the side list, then the view with the notices and the strip atop it, then the scope; on Operate › Receive,
+   whose view is short, the scope takes the wider share. Under 64rem the scope goes above the view; under 40rem (a
+   phone) the side list folds to the header line and the groups go to a bottom bar, with the docked strip just above it. */
+main.shell { max-width: none; margin: 0; padding: 0; display: grid; align-items: start;
+  grid-template-columns: 13rem minmax(0, 1fr) minmax(18rem, 36%); grid-template-areas: "side col scope"; }
+body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minmax(18rem, 26rem) minmax(0, 1fr); }
+.side { grid-area: side; position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); padding: var(--s3) 0; }
+.side header { padding: 0 var(--s4) var(--s3); }
+.col { grid-area: col; min-width: 0; padding: 0 var(--s5) var(--s6); }
+.scope-col { grid-area: scope; position: sticky; top: 0; min-width: 0; padding: var(--s3); border-left: 1px solid var(--line); }
+.view { min-width: 0; overflow-x: auto; padding-top: var(--s4); }
+.view > section > h2:first-child { font-size: 1.125rem; }
+.view-empty { color: var(--muted); }
+.nav-list h3 { font-size: 0.9375rem; font-weight: 600; margin: var(--s3) var(--s4) var(--s1); }
+.nav-list a { color: inherit; text-decoration: none; }
+.nav-list h3 a[aria-current] { color: var(--accent); }
+.nav-list .items a { display: block; padding: var(--s1) var(--s4) var(--s1) var(--s5); font-size: 0.9375rem; }
+.nav-list .items a[aria-current] { background: var(--paper); border-left: 4px solid var(--accent); padding-left: calc(var(--s5) - 4px); font-weight: 600; }
+.nav-list a:hover { text-decoration: underline; }
+.subtabs, .bar { display: none; }
+@media (max-width: 64rem) {
+  main.shell, body[data-view] main.shell { grid-template-columns: 12rem minmax(0, 1fr); grid-template-areas: "side scope" "side col"; }
+  .side { grid-row: 1 / 3; }
+  .scope-col { position: static; border-left: 0; border-bottom: 1px solid var(--line); }
+}
+@media (max-width: 40rem) {
+  main.shell, body[data-view] main.shell { display: block; padding-bottom: calc(var(--bar-h, 3.5rem) + var(--s4)); }
+  .side { position: static; height: auto; overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); padding: var(--s2) 0; }
+  .side header { padding: 0 var(--s3); border-bottom: 0; }
+  .nav-list { display: none; }
+  .scope-col { padding: var(--s2) var(--s3) 0; }
+  body[data-scope="off"] .scope-col { display: none; }
+  .scope-col #spectrum { height: min(4rem, 8vh); }
+  .scope-col #waterfall { height: min(5rem, 10vh); }
+  .col { padding: 0 var(--s3) var(--s4); }
+  .subtabs { display: flex; gap: var(--s3); overflow-x: auto; margin: var(--s3) 0 0; border-bottom: 1px solid var(--line); }
+  .subtabs a { flex: 0 0 auto; padding: var(--s2) 0; color: inherit; text-decoration: none; font-size: 0.875rem; border-bottom: 3px solid transparent; }
+  .subtabs a[aria-current] { border-bottom-color: var(--accent); font-weight: 650; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    background: var(--panel); border-top: 1px solid var(--line); }
+  .bar a { display: flex; align-items: center; justify-content: center; min-height: 3.25rem; padding: 0 2px; text-align: center;
+    font-size: min(0.75rem, 4vw); color: var(--muted); text-decoration: none; border-top: 3px solid transparent; overflow-wrap: anywhere; }
+  .bar a[aria-current] { color: var(--ink); font-weight: 650; border-top-color: var(--accent); }
+  body.held #strip { margin-bottom: var(--bar-h, 3.5rem); }   /* fixed at the foot, above the bar */
+}
 </style>
 </head>
 <body>
-<main>
+<main class="shell">
+<div class="side">
 <header>
   <h1>OpenPMR</h1>
   <button id="connect" class="main">Connect radio</button>
@@ -206,15 +253,18 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   <button id="disconnect" hidden>Disconnect</button>
   <button id="theme" title="Light or dark">Theme: auto</button>
 </header>
+<nav id="nav-list" class="nav-list" aria-label="Views"></nav>
+</div>
 
-<section id="no-serial" class="notice" hidden>
-  <p>This browser has no Web Serial, so the page can't reach the radio over USB or Bluetooth. Desktop Chrome, Edge or Firefox 151 can, and so can Chrome on Android over Bluetooth. Safari, iPhone and iPad browsers, and Firefox on Android will reach the radio through its LAN page, once that is built.</p>
-  <p>The demo radio runs here all the same.</p>
-</section>
-<section id="no-secure" class="notice" hidden>
-  <p>The browser doesn't treat this page as a secure context, so Web Serial is off. Open it from disk (a <code>file://</code> address) or from <code>http://localhost</code>.</p>
+<section class="scope-col" aria-label="Spectrum and waterfall">
+  <div class="scope">
+    <canvas id="spectrum" aria-label="Spectrum; click or tap to tune"></canvas>
+    <div class="wf-wrap"><canvas id="waterfall" aria-label="Waterfall"></canvas><div id="wf-marks" class="wf-marks" aria-label="Spots on the waterfall"></div></div>
+  </div>
+  <div class="scale"><span id="lo"></span><span id="span"></span><span id="hi"></span></div>
 </section>
 
+<div class="col">
 <section id="tune-link" class="notice" hidden aria-label="Tune link">
   <p><span id="tune-link-text"></span> <button id="tune-link-go" type="button" hidden>Tune</button></p>
 </section>
@@ -236,7 +286,6 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   </div>
 </section>
 </div>
-
 <p id="status" role="status" aria-live="polite">Not connected.</p>
 <p id="drops" class="hint" hidden></p>
 <p id="secure" class="hint" hidden></p>
@@ -272,15 +321,29 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 
 <table class="meters" id="tx-state" aria-label="TX state" hidden></table>
 
-<section aria-label="Spectrum and waterfall">
-  <div class="scope">
-    <canvas id="spectrum" aria-label="Spectrum; click or tap to tune"></canvas>
-    <div class="wf-wrap"><canvas id="waterfall" aria-label="Waterfall"></canvas><div id="wf-marks" class="wf-marks" aria-label="Spots on the waterfall"></div></div>
-  </div>
-  <div class="scale"><span id="lo"></span><span id="span"></span><span id="hi"></span></div>
+<nav id="nav-tabs" class="subtabs" aria-label="Views in this group"></nav>
+
+<div class="view" data-view="operate/receive" hidden>
+<section id="dsp" aria-label="DSP" hidden>
+  <h2>DSP</h2>
+  <p id="dsp-note"></p>
+  <fieldset id="dsp-ctl" disabled>
+    <label><input type="checkbox" id="dsp-nr"> NR</label>
+    <label><input type="checkbox" id="dsp-nb"> NB</label>
+    <label><input type="checkbox" id="dsp-auto"> Auto notch</label>
+    <label><input type="checkbox" id="dsp-manual"> Manual notch</label>
+    <label><input type="checkbox" id="dsp-tone"> TONE</label>
+    <label>NR type <select id="dsp-type"><option value="0">spectral</option><option value="1">LMS</option></select></label>
+    <label>Notch <input type="number" id="dsp-hz" min="200" max="5000" step="5"> Hz</label>
+    <label>Width <input type="number" id="dsp-width" min="10" max="600" step="10"> Hz</label>
+    <label>LMS gain <input type="number" id="dsp-gain" min="1" max="1000"></label>
+    <label>NB time <input type="number" id="dsp-tc" min="0" max="1000" step="10"> ms</label>
+  </fieldset>
+  <dl class="gps-now"><dt>DSP key</dt><dd id="dsp-mode">-</dd><dt>NB pulses</dt><dd id="dsp-pulses">-</dd></dl>
 </section>
+</div>
 
-
+<div class="view" data-view="operate/cw" hidden>
 <section id="cw" aria-label="CW">
   <h2>CW</h2>
   <pre id="cw-rx" class="cw-rx" aria-live="polite" aria-label="Decoded CW"></pre>
@@ -294,7 +357,182 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     <button id="cw-slot-save" type="button" disabled>Save to radio</button></p>
   <p>Queue: <span id="cw-queue">empty</span></p>
   <p id="cw-why" class="hint" role="status" aria-live="polite">The decoder’s text shows here as it arrives. Sending needs control, as transmit does. The radio keys it with its own keyer.</p>
-  <details id="kbd" open>
+  
+  
+  <details>
+    <summary>CW settings</summary>
+    <div class="controls">
+      <label>Callsign <input id="cw-call" maxlength="12" autocapitalize="characters" spellcheck="false"></label>
+      <label>Grid <input id="cw-grid" maxlength="8" spellcheck="false"></label>
+      <label>Next serial <input id="cw-nr" type="number" min="1" max="9999"></label>
+      <label>Speed, wpm <input id="cw-wpm" type="number" min="5" max="60"></label>
+      <label>Farnsworth, wpm <input id="cw-eff" type="number" min="0" max="60"></label>
+      <label>Sidetone, Hz <input id="cw-tone" type="number" min="300" max="1200" step="10"></label>
+    </div>
+    <p class="hint">Match the speed to the radio’s keyer: the page paces the queue by it, a word at a time. Farnsworth 0 is off. These stay in this browser.</p>
+    <p><button id="cw-radio-set" type="button">The radio’s keyer settings</button> Speed, keyer, pitch and break-in, in Settings under CW Mode Settings. On the radio: MODE twice, turn to CW, press ▶.</p>
+  </details>
+</section>
+<section id="koch" aria-label="Koch trainer">
+  <h2>Koch trainer</h2>
+  <p class="hint">Runs in this browser, no radio needed. Play a lesson, type what you hear, then grade it. At 90% the next lesson adds a character.</p>
+  <div class="cw-send">
+    <label>Lesson <select id="koch-lesson"></select></label>
+    <button id="koch-play" class="main" type="button">Play lesson</button>
+    <button id="koch-grade" type="button" disabled>Grade</button>
+  </div>
+  <textarea id="koch-copy" rows="3" spellcheck="false" autocapitalize="characters" aria-label="What you copied"></textarea>
+  <p id="koch-result" role="status" aria-live="polite"></p>
+  <p id="koch-progress" class="hint"></p>
+</section>
+</div>
+
+<div class="view" data-view="operate/spots" hidden>
+<section id="spots" aria-label="Spots">
+  <h2>Spots</h2>
+  <p><button id="spots-refresh" type="button">Refresh</button> POTA and WWFF activators from their public lists (nothing is sent unless you press Send under Spot me).
+    <label><input type="checkbox" id="spots-auto"> Every minute</label></p>
+  <label>Band <select id="spots-band"></select></label>
+  <label>Mode <select id="spots-mode"></select></label>
+  <label>Source <select id="spots-source"></select></label>
+  <label>Age <select id="spots-age"></select></label>
+  <p id="spots-note" role="status"></p>
+  <p id="spots-count"></p>
+  <table><thead><tr><th>UTC</th><th>Call</th><th>Ref</th><th>MHz</th><th>Mode</th><th>Source</th><th>Comment</th><th></th></tr></thead>
+  <tbody id="spots-rows"></tbody></table>
+  <details id="spotme"><summary>Spot me (POTA)</summary>
+    <form id="spotme-form" class="log-form">
+      <label>Call <input id="spotme-call" size="10" autocomplete="off"></label>
+      <label>Park <input id="spotme-park" size="9" autocomplete="off"></label>
+      <label>MHz <input id="spotme-mhz" inputmode="decimal" size="10"></label>
+      <label>Mode <input id="spotme-mode" size="6" list="log-modes"></label>
+      <label>Comment <input id="spotme-comment" size="24" maxlength="80"></label>
+      <button type="submit">Check</button>
+    </form>
+    <div id="spotme-plan" hidden><p id="spotme-text"></p>
+      <button id="spotme-go" type="button" class="main">Send</button> <button id="spotme-cancel" type="button">Cancel</button></div>
+    <p id="spotme-note" role="status"></p>
+  </details>
+</section>
+</div>
+
+<div class="view" data-view="operate/satellites" hidden>
+<section id="sats" aria-label="Satellites" hidden>
+  <h2>Satellites</h2>
+  <p id="sat-note"></p>
+  <fieldset id="sat-ctl" disabled>
+    <label>TLE sets: a name line, then lines 1 and 2 <textarea id="sat-tle" rows="6" cols="70" spellcheck="false"></textarea></label>
+    <label>Or a file <input type="file" id="sat-file" accept=".txt,.tle"></label>
+    <button id="sat-send" type="button">Send to the radio</button>
+    <p><button id="sat-fetch" type="button">Fetch</button> the amateur group from CelesTrak (nothing else is sent). <span id="sat-age"></span></p>
+    <ul id="sat-fetched"></ul>
+    <button id="sat-send-ticked" type="button" hidden>Send the ticked sets</button>
+    <button id="sat-list-btn" type="button">List</button>
+    <button id="sat-clear" type="button">Clear all</button>
+    <ol id="sat-list" start="0"></ol>
+    <label>Satellite <select id="sat-pick"></select></label>
+    <label>Downlink MHz <input id="sat-down" type="number" step="0.001"></label>
+    <label>Uplink MHz, empty for none <input id="sat-up" type="number" step="0.001"></label>
+    <label><input type="checkbox" id="sat-here"> Send this device's position (for a radio with no GPS fix)</label>
+    <button id="sat-start" type="button">Track</button>
+    <button id="sat-stop" type="button">Stop</button>
+  </fieldset>
+  <dl>
+    <dt>State</dt><dd id="sat-state">-</dd>
+    <dt>Azimuth / elevation</dt><dd id="sat-azel">-</dd>
+    <dt>Receive / transmit correction</dt><dd id="sat-corr">-</dd>
+    <dt>Next pass</dt><dd id="sat-pass">-</dd>
+  </dl>
+</section>
+</div>
+
+<div class="view" data-view="operate/panel" hidden>
+<section id="panel" aria-label="Front panel">
+  <h2>Front panel</h2>
+  <p id="pn-why" role="status" aria-live="polite">The radio's keys. Click to press one; hold a button to hold the key. Needs control.</p>
+  <div id="pn-keys"></div>
+  <div class="row"><button id="pn-ccw" disabled>Tune down a step</button> <button id="pn-cw" disabled>Tune up a step</button></div>
+</section>
+</div>
+
+<div class="view" data-view="digital/ft8" hidden>
+<section id="ft8" aria-label="FT8 and FT4" hidden>
+  <h2>FT8 and FT4</h2>
+  <div class="row">
+    <label>Decode <select id="ft8-mode" disabled><option value="0">Off</option><option value="1">FT8</option><option value="2">FT4</option></select></label>
+    <button id="ft8-clock" disabled>Set clock from this device</button>
+    <button id="ft8-clear">Clear list</button>
+  </div>
+  <p id="ft8-why" role="status" aria-live="polite"></p>
+  <p id="ft8-state"></p>
+  <div class="ft8-list">
+    <table class="mems" id="ft8-table"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num dt">DT s</th><th class="num">Hz</th><th>Message</th><th class="ans"></th></tr></thead></table>
+  </div>
+  <div id="ft8-send" hidden>
+    <h3>Send</h3>
+    <div class="row">
+      <label>Callsign <input id="ft8-call" size="11" maxlength="11" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <label>Grid <input id="ft8-grid" size="4" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <button id="ft8-station-set" disabled>Save station</button>
+    </div>
+    <p id="ft8-station"></p>
+    <div class="row">
+      <label>Slots <select id="ft8-parity"><option value="0">Even, from :00</option><option value="1">Odd</option></select></label>
+      <label>Audio offset <input id="ft8-hz" type="number" min="200" max="2900" step="10" value="1500" size="5"> Hz</label>
+    </div>
+    <div class="row">
+      <button id="ft8-cq" class="main" disabled>Call CQ</button>
+      <input id="ft8-text" maxlength="35" placeholder="One message, as X1DEMO X2TEST RR73" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="One message">
+      <button id="ft8-once" disabled>Send once</button>
+    </div>
+    <p>Answer a CQ or a call with the button on its row. Standard and nonstandard messages only: free text can't be sent.</p>
+    <p id="ft8-tx" role="status" aria-live="polite"></p>
+    <button id="ft8-stop" disabled>Stop sending</button>
+  </div>
+</section>
+</div>
+
+<div class="view" data-view="digital/js8" hidden>
+<section id="js8" aria-label="JS8" hidden>
+  <h2>JS8</h2>
+  <div class="row">
+    <label>Decode <select id="js8-mode" disabled><option value="0">Off</option><option value="1">Normal</option><option value="2">Fast</option><option value="3">Turbo</option><option value="4">Slow</option></select></label>
+    <label>Clock offset <input id="js8-offset" type="number" min="-5000" max="5000" step="50" value="0" size="5" disabled> ms</label>
+    <button id="js8-set" disabled>Set</button>
+    <button id="js8-clear">Clear lists</button>
+  </div>
+  <p id="js8-why" role="status" aria-live="polite"></p>
+  <p id="js8-state"></p>
+  <div id="js8-sendbox" hidden>
+  <h3>Send</h3>
+  <div class="row">
+    <label>Message <input id="js8-text" type="text" maxlength="159" size="36" placeholder="@ALLCALL GRID?" disabled></label>
+    <label>Offset <input id="js8-hz" type="number" min="200" max="2900" step="10" value="1500" size="5" disabled> Hz</label>
+    <button id="js8-send" disabled>Send</button>
+    <button id="js8-hb" disabled>Heartbeat</button>
+    <button id="js8-cq" disabled>CQ</button>
+    <button id="js8-stop" disabled>Stop</button>
+    <label><input id="js8-auto" type="checkbox" disabled> Answer queries automatically</label>
+  </div>
+  <p id="js8-tx" role="status" aria-live="polite">Not sending.</p>
+  </div>
+  <h3 id="js8-mine-head">Messages to you</h3>
+  <div class="js8-list"><table class="mems js8" id="js8-mine"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num">Hz</th><th>Message</th></tr></thead></table></div>
+  <h3>Messages</h3>
+  <div class="js8-list"><table class="mems js8" id="js8-msgs"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num">Hz</th><th>Message</th></tr></thead></table></div>
+  <h3>Heard</h3>
+  <div class="row">
+    <label>Table <select id="js8-table"><option value="0">Activity</option><option value="1">Heartbeats</option><option value="2">Inbox</option></select></label>
+    <button id="js8-ask" disabled>Read again</button>
+  </div>
+  <div class="js8-list"><table class="mems js8" id="js8-rows"><thead><tr><th>Call</th><th class="num">dB</th><th class="num">Hz</th><th class="num">Heard</th><th id="js8-rows-last">Grid</th></tr></thead></table></div>
+  <h3>Frames</h3>
+  <div class="js8-list"><table class="mems js8" id="js8-frames"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num dt">DT s</th><th class="num">Hz</th><th>Frame</th></tr></thead></table></div>
+</section>
+</div>
+
+<div class="view" data-view="digital/keyboard" hidden>
+<details id="kbd" open>
     <summary>RTTY and PSK from the radio's decoders</summary>
     <h3>RTTY</h3>
     <pre id="kbd-rtty" class="cw-rx" aria-live="polite" aria-label="Decoded RTTY"></pre>
@@ -311,7 +549,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     <p>Sent: <span id="kbd-out" class="mono"></span><span id="kbd-pending" class="hint"></span> · Queue: <span id="kbd-queued">empty</span></p>
     <p id="kbd-why" class="hint" role="status" aria-live="polite">Send keys the radio in its RTTY or PSK mode; Queue holds the text until you press Send. Sending needs control.</p>
   </details>
-  <details id="nbems">
+<details id="nbems">
     <summary>NBEMS forms (flmsg's format, sent in PSK)</summary>
     <p class="hint">Fill a form; the box below shows exactly what goes out, wrapped with its checksum as flmsg and fldigi read it. Send keys the radio in its PSK mode, a piece at a time as its queue takes it. Sending needs control.</p>
     <label>Form <select id="nbems-form"></select></label>
@@ -329,34 +567,92 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     <div id="nbems-got"></div>
     <button id="nbems-clear" type="button">Clear forms</button>
   </details>
-  <details>
-    <summary>CW settings</summary>
-    <div class="controls">
-      <label>Callsign <input id="cw-call" maxlength="12" autocapitalize="characters" spellcheck="false"></label>
-      <label>Grid <input id="cw-grid" maxlength="8" spellcheck="false"></label>
-      <label>Next serial <input id="cw-nr" type="number" min="1" max="9999"></label>
-      <label>Speed, wpm <input id="cw-wpm" type="number" min="5" max="60"></label>
-      <label>Farnsworth, wpm <input id="cw-eff" type="number" min="0" max="60"></label>
-      <label>Sidetone, Hz <input id="cw-tone" type="number" min="300" max="1200" step="10"></label>
-    </div>
-    <p class="hint">Match the speed to the radio’s keyer: the page paces the queue by it, a word at a time. Farnsworth 0 is off. These stay in this browser.</p>
-    <p><button id="cw-radio-set" type="button">The radio’s keyer settings</button> Speed, keyer, pitch and break-in, in Settings under CW Mode Settings. On the radio: MODE twice, turn to CW, press ▶.</p>
-  </details>
+<section id="olivia" aria-label="Olivia and Contestia" hidden>
+  <h2>Olivia and Contestia</h2>
+  <fieldset id="olivia-ctl" disabled>
+    <label>Pair <select id="olivia-pair"></select></label>
+    <label>Centre, Hz <input id="olivia-centre" type="number" min="500" max="2500" step="10" value="1500"></label>
+    <button id="olivia-on" type="button">Listen</button> <button id="olivia-off" type="button">Stop</button>
+    <button id="olivia-clear" type="button">Clear</button>
+  </fieldset>
+  <p id="olivia-msg" role="status"></p>
+  <pre id="olivia-rx" aria-live="polite"></pre>
+  <form id="olivia-form" class="cw-send">
+    <input id="olivia-text" autocomplete="off" spellcheck="false" maxlength="255" placeholder="Type, then Send" aria-label="Text to send in Olivia or Contestia" disabled>
+    <button id="olivia-send" class="main" type="submit" disabled>Send</button>
+    <button id="olivia-stop" type="button" disabled>Stop</button>
+  </form>
+  <p id="olivia-air" class="hint" aria-live="polite"></p>
+  <p>Sent: <span id="olivia-out" class="mono"></span><span id="olivia-pending" class="hint"></span></p>
+  <p id="olivia-why" class="hint" role="status" aria-live="polite">Send keys one burst with the text, in the pair and centre above. Sending needs control.</p>
 </section>
+</div>
 
-<section id="koch" aria-label="Koch trainer">
-  <h2>Koch trainer</h2>
-  <p class="hint">Runs in this browser, no radio needed. Play a lesson, type what you hear, then grade it. At 90% the next lesson adds a character.</p>
-  <div class="cw-send">
-    <label>Lesson <select id="koch-lesson"></select></label>
-    <button id="koch-play" class="main" type="button">Play lesson</button>
-    <button id="koch-grade" type="button" disabled>Grade</button>
+<div class="view" data-view="digital/decoders" hidden>
+<section id="dec" aria-label="NavTex, DSC and Hell" hidden>
+  <h2>NavTex, DSC, Hell and APRS</h2>
+  <div class="row">
+    <label>Decoder <select id="dec-mode" disabled><option value="0">Off</option><option value="1">NavTex</option><option value="2">DSC HF</option><option value="3">DSC VHF</option><option value="4">Hell</option><option value="5">APRS</option></select></label>
+    <button id="dec-clear">Clear list</button>
   </div>
-  <textarea id="koch-copy" rows="3" spellcheck="false" autocapitalize="characters" aria-label="What you copied"></textarea>
-  <p id="koch-result" role="status" aria-live="polite"></p>
-  <p id="koch-progress" class="hint"></p>
+  <p id="dec-why" role="status" aria-live="polite"></p>
+  <div class="dec-list" id="dec-list"></div>
+  <h3>APRS stations heard</h3>
+  <div class="row">
+    <label>Your grid <input id="dec-grid" size="8" maxlength="8" placeholder="FN74" autocomplete="off" aria-describedby="dec-grid-why"></label>
+    <button id="dec-st-clear">Clear stations</button>
+  </div>
+  <p id="dec-grid-why" class="hint">With your grid, each station with a position shows its distance and bearing. It stays in this browser; your location is never asked for.</p>
+  <div class="dec-stations" id="dec-stations"></div>
 </section>
+</div>
 
+<div class="view" data-view="digital/pictures" hidden>
+<section id="sstv" aria-label="SSTV" hidden>
+  <h2>SSTV pictures</h2>
+  <p id="sstv-none" hidden>This radio doesn't send or receive SSTV (its firmware lacks cap bit 26).</p>
+  <h3>Received</h3>
+  <p id="sstv-rx-state">No picture yet. Set DECODER to SSTV on the radio, in USB, to receive.</p>
+  <canvas id="sstv-rx" width="320" height="256"></canvas>
+  <div class="row"><button id="sstv-save" disabled>Save as PNG</button></div>
+  <h3>Kept in this browser</h3>
+  <ul id="sstv-saved"></ul>
+  <h3>Send</h3>
+  <div class="row">
+    <label>Mode <select id="sstv-mode" disabled><option value="0">Martin M1</option><option value="1">Scottie S1</option><option value="2" selected>Robot 36</option><option value="3">PD120</option></select></label>
+    <label>Picture <input id="sstv-file" type="file" accept="image/*" disabled></label>
+    <button id="sstv-arm" disabled>Arm</button>
+    <button id="sstv-stop" disabled>Stop</button>
+  </div>
+  <canvas id="sstv-tx" width="320" height="240"></canvas>
+  <p id="sstv-tx-state" role="status" aria-live="polite">Not sending.</p>
+</section>
+<section id="wefax" aria-label="Weather fax" hidden>
+  <h2>Weather fax</h2>
+  <p id="wefax-none" hidden>This radio doesn't send weather fax (its firmware lacks cap bit 27).</p>
+  <p id="wefax-state" role="status" aria-live="polite">No chart yet. Set DECODER to WEFAX on the radio, in USB, to receive.</p>
+  <div class="row">
+    <label>Lines a minute <select id="wefax-lpm" disabled><option>60</option><option>90</option><option selected>120</option><option>240</option></select></label>
+    <label>IOC <select id="wefax-ioc" disabled><option selected>576</option><option>288</option></select></label>
+    <button id="wefax-save" disabled>Save as PNG</button>
+  </div>
+  <canvas id="wefax-rx" width="1809" height="1350" style="width:100%;height:auto"></canvas>
+  <h3>Schedule</h3>
+  <p>Kept in this browser. While this page is open and you have control, the radio is tuned at each entry's time.</p>
+  <div class="row">
+    <label>Station <input id="wefax-st" size="10"></label>
+    <label>kHz <input id="wefax-khz" size="8" inputmode="decimal"></label>
+    <label>UTC <input id="wefax-utc" size="5" placeholder="HH:MM"></label>
+    <label>LPM <select id="wefax-slpm"><option>60</option><option>90</option><option selected>120</option><option>240</option></select></label>
+    <label>IOC <select id="wefax-sioc"><option selected>576</option><option>288</option></select></label>
+    <button id="wefax-add">Add</button>
+  </div>
+  <p id="wefax-msg" role="alert"></p>
+  <ul id="wefax-list"></ul>
+</section>
+</div>
+
+<div class="view" data-view="channels/channels" hidden>
 <section id="channels" aria-label="Channels">
   <h2>Channels</h2>
   <div class="row">
@@ -416,269 +712,9 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     </table>
   </div>
 </section>
+</div>
 
-<details>
-  <summary>Keys</summary>
-  <table class="keys">
-    <tr><td><kbd>Space</kbd> held</td><td>Transmit while held; lets go when you release it</td></tr>
-    <tr><td><kbd>&uarr;</kbd> <kbd>&darr;</kbd></td><td>Tune up or down one step</td></tr>
-    <tr><td><kbd>&larr;</kbd> <kbd>&rarr;</kbd></td><td>Smaller or larger step</td></tr>
-    <tr><td><kbd>M</kbd></td><td>Next mode</td></tr>
-    <tr><td><kbd>F</kbd></td><td>Next filter width</td></tr>
-    <tr><td><kbd>G</kbd></td><td>Go to a frequency</td></tr>
-    <tr><td><kbd>C</kbd></td><td>Ask for control</td></tr>
-    <tr><td><kbd>Esc</kbd></td><td>Stop transmitting</td></tr>
-  </table>
-</details>
-
-<footer>
-  <p>Transmit stops when you release the button or <kbd>Space</kbd>, switch tabs, leave the page or lose the link. If the page stops sending its keep-alive, the radio unkeys within a second on its own.</p>
-</footer>
-<section id="ft8" aria-label="FT8 and FT4" hidden>
-  <h2>FT8 and FT4</h2>
-  <div class="row">
-    <label>Decode <select id="ft8-mode" disabled><option value="0">Off</option><option value="1">FT8</option><option value="2">FT4</option></select></label>
-    <button id="ft8-clock" disabled>Set clock from this device</button>
-    <button id="ft8-clear">Clear list</button>
-  </div>
-  <p id="ft8-why" role="status" aria-live="polite"></p>
-  <p id="ft8-state"></p>
-  <div class="ft8-list">
-    <table class="mems" id="ft8-table"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num dt">DT s</th><th class="num">Hz</th><th>Message</th><th class="ans"></th></tr></thead></table>
-  </div>
-  <div id="ft8-send" hidden>
-    <h3>Send</h3>
-    <div class="row">
-      <label>Callsign <input id="ft8-call" size="11" maxlength="11" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
-      <label>Grid <input id="ft8-grid" size="4" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
-      <button id="ft8-station-set" disabled>Save station</button>
-    </div>
-    <p id="ft8-station"></p>
-    <div class="row">
-      <label>Slots <select id="ft8-parity"><option value="0">Even, from :00</option><option value="1">Odd</option></select></label>
-      <label>Audio offset <input id="ft8-hz" type="number" min="200" max="2900" step="10" value="1500" size="5"> Hz</label>
-    </div>
-    <div class="row">
-      <button id="ft8-cq" class="main" disabled>Call CQ</button>
-      <input id="ft8-text" maxlength="35" placeholder="One message, as X1DEMO X2TEST RR73" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="One message">
-      <button id="ft8-once" disabled>Send once</button>
-    </div>
-    <p>Answer a CQ or a call with the button on its row. Standard and nonstandard messages only: free text can't be sent.</p>
-    <p id="ft8-tx" role="status" aria-live="polite"></p>
-    <button id="ft8-stop" disabled>Stop sending</button>
-  </div>
-</section>
-<section id="sstv" aria-label="SSTV" hidden>
-  <h2>SSTV pictures</h2>
-  <p id="sstv-none" hidden>This radio doesn't send or receive SSTV (its firmware lacks cap bit 26).</p>
-  <h3>Received</h3>
-  <p id="sstv-rx-state">No picture yet. Set DECODER to SSTV on the radio, in USB, to receive.</p>
-  <canvas id="sstv-rx" width="320" height="256"></canvas>
-  <div class="row"><button id="sstv-save" disabled>Save as PNG</button></div>
-  <h3>Kept in this browser</h3>
-  <ul id="sstv-saved"></ul>
-  <h3>Send</h3>
-  <div class="row">
-    <label>Mode <select id="sstv-mode" disabled><option value="0">Martin M1</option><option value="1">Scottie S1</option><option value="2" selected>Robot 36</option><option value="3">PD120</option></select></label>
-    <label>Picture <input id="sstv-file" type="file" accept="image/*" disabled></label>
-    <button id="sstv-arm" disabled>Arm</button>
-    <button id="sstv-stop" disabled>Stop</button>
-  </div>
-  <canvas id="sstv-tx" width="320" height="240"></canvas>
-  <p id="sstv-tx-state" role="status" aria-live="polite">Not sending.</p>
-</section>
-<section id="wefax" aria-label="Weather fax" hidden>
-  <h2>Weather fax</h2>
-  <p id="wefax-none" hidden>This radio doesn't send weather fax (its firmware lacks cap bit 27).</p>
-  <p id="wefax-state" role="status" aria-live="polite">No chart yet. Set DECODER to WEFAX on the radio, in USB, to receive.</p>
-  <div class="row">
-    <label>Lines a minute <select id="wefax-lpm" disabled><option>60</option><option>90</option><option selected>120</option><option>240</option></select></label>
-    <label>IOC <select id="wefax-ioc" disabled><option selected>576</option><option>288</option></select></label>
-    <button id="wefax-save" disabled>Save as PNG</button>
-  </div>
-  <canvas id="wefax-rx" width="1809" height="1350" style="width:100%;height:auto"></canvas>
-  <h3>Schedule</h3>
-  <p>Kept in this browser. While this page is open and you have control, the radio is tuned at each entry's time.</p>
-  <div class="row">
-    <label>Station <input id="wefax-st" size="10"></label>
-    <label>kHz <input id="wefax-khz" size="8" inputmode="decimal"></label>
-    <label>UTC <input id="wefax-utc" size="5" placeholder="HH:MM"></label>
-    <label>LPM <select id="wefax-slpm"><option>60</option><option>90</option><option selected>120</option><option>240</option></select></label>
-    <label>IOC <select id="wefax-sioc"><option selected>576</option><option>288</option></select></label>
-    <button id="wefax-add">Add</button>
-  </div>
-  <p id="wefax-msg" role="alert"></p>
-  <ul id="wefax-list"></ul>
-</section>
-<section id="js8" aria-label="JS8" hidden>
-  <h2>JS8</h2>
-  <div class="row">
-    <label>Decode <select id="js8-mode" disabled><option value="0">Off</option><option value="1">Normal</option><option value="2">Fast</option><option value="3">Turbo</option><option value="4">Slow</option></select></label>
-    <label>Clock offset <input id="js8-offset" type="number" min="-5000" max="5000" step="50" value="0" size="5" disabled> ms</label>
-    <button id="js8-set" disabled>Set</button>
-    <button id="js8-clear">Clear lists</button>
-  </div>
-  <p id="js8-why" role="status" aria-live="polite"></p>
-  <p id="js8-state"></p>
-  <div id="js8-sendbox" hidden>
-  <h3>Send</h3>
-  <div class="row">
-    <label>Message <input id="js8-text" type="text" maxlength="159" size="36" placeholder="@ALLCALL GRID?" disabled></label>
-    <label>Offset <input id="js8-hz" type="number" min="200" max="2900" step="10" value="1500" size="5" disabled> Hz</label>
-    <button id="js8-send" disabled>Send</button>
-    <button id="js8-hb" disabled>Heartbeat</button>
-    <button id="js8-cq" disabled>CQ</button>
-    <button id="js8-stop" disabled>Stop</button>
-    <label><input id="js8-auto" type="checkbox" disabled> Answer queries automatically</label>
-  </div>
-  <p id="js8-tx" role="status" aria-live="polite">Not sending.</p>
-  </div>
-  <h3 id="js8-mine-head">Messages to you</h3>
-  <div class="js8-list"><table class="mems js8" id="js8-mine"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num">Hz</th><th>Message</th></tr></thead></table></div>
-  <h3>Messages</h3>
-  <div class="js8-list"><table class="mems js8" id="js8-msgs"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num">Hz</th><th>Message</th></tr></thead></table></div>
-  <h3>Heard</h3>
-  <div class="row">
-    <label>Table <select id="js8-table"><option value="0">Activity</option><option value="1">Heartbeats</option><option value="2">Inbox</option></select></label>
-    <button id="js8-ask" disabled>Read again</button>
-  </div>
-  <div class="js8-list"><table class="mems js8" id="js8-rows"><thead><tr><th>Call</th><th class="num">dB</th><th class="num">Hz</th><th class="num">Heard</th><th id="js8-rows-last">Grid</th></tr></thead></table></div>
-  <h3>Frames</h3>
-  <div class="js8-list"><table class="mems js8" id="js8-frames"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num dt">DT s</th><th class="num">Hz</th><th>Frame</th></tr></thead></table></div>
-</section>
-
-<section id="gps" aria-label="GPS" hidden>
-  <h2>GPS</h2>
-  <dl class="gps-now">
-    <dt>Fix</dt><dd id="gps-fix">-</dd>
-    <dt>Satellites</dt><dd id="gps-sats">-</dd>
-    <dt>Grid</dt><dd id="gps-grid">-</dd>
-    <dt>UTC</dt><dd id="gps-utc">-</dd>
-  </dl>
-  <details id="gps-pos"><summary>Position</summary><dl id="gps-pos-list"></dl></details>
-</section>
-<section id="keys" aria-label="Keys" hidden>
-  <h2>Keys</h2>
-  <p id="keys-why" class="hint" role="status" aria-live="polite">The radio's key slots.</p>
-  <table class="mems"><thead><tr><th>Slot</th><th>Net</th><th>Id</th><th></th></tr></thead><tbody id="keys-rows"></tbody></table>
-  <div class="row"><button id="keys-clear-all">Clear all</button> <button id="keys-clear-cancel" hidden>Cancel</button></div>
-  <h3>Set a key</h3>
-  <div class="row">
-    <label>Slot <select id="keys-slot"><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></label>
-    <label>Net name <input id="keys-net" maxlength="12" autocomplete="off" spellcheck="false"></label>
-    <label>Passphrase <input id="keys-pass" type="password" autocomplete="off"></label>
-    <button id="keys-make">Make key</button>
-  </div>
-  <div class="row" id="keys-made" hidden><span id="keys-made-text"></span> <button id="keys-send">Send</button> <button id="keys-drop">Drop</button></div>
-</section>
-<section id="dec" aria-label="NavTex, DSC and Hell" hidden>
-  <h2>NavTex, DSC, Hell and APRS</h2>
-  <div class="row">
-    <label>Decoder <select id="dec-mode" disabled><option value="0">Off</option><option value="1">NavTex</option><option value="2">DSC HF</option><option value="3">DSC VHF</option><option value="4">Hell</option><option value="5">APRS</option></select></label>
-    <button id="dec-clear">Clear list</button>
-  </div>
-  <p id="dec-why" role="status" aria-live="polite"></p>
-  <div class="dec-list" id="dec-list"></div>
-  <h3>APRS stations heard</h3>
-  <div class="row">
-    <label>Your grid <input id="dec-grid" size="8" maxlength="8" placeholder="FN74" autocomplete="off" aria-describedby="dec-grid-why"></label>
-    <button id="dec-st-clear">Clear stations</button>
-  </div>
-  <p id="dec-grid-why" class="hint">With your grid, each station with a position shows its distance and bearing. It stays in this browser; your location is never asked for.</p>
-  <div class="dec-stations" id="dec-stations"></div>
-</section>
-<section id="sats" aria-label="Satellites" hidden>
-  <h2>Satellites</h2>
-  <p id="sat-note"></p>
-  <fieldset id="sat-ctl" disabled>
-    <label>TLE sets: a name line, then lines 1 and 2 <textarea id="sat-tle" rows="6" cols="70" spellcheck="false"></textarea></label>
-    <label>Or a file <input type="file" id="sat-file" accept=".txt,.tle"></label>
-    <button id="sat-send" type="button">Send to the radio</button>
-    <p><button id="sat-fetch" type="button">Fetch</button> the amateur group from CelesTrak (nothing else is sent). <span id="sat-age"></span></p>
-    <ul id="sat-fetched"></ul>
-    <button id="sat-send-ticked" type="button" hidden>Send the ticked sets</button>
-    <button id="sat-list-btn" type="button">List</button>
-    <button id="sat-clear" type="button">Clear all</button>
-    <ol id="sat-list" start="0"></ol>
-    <label>Satellite <select id="sat-pick"></select></label>
-    <label>Downlink MHz <input id="sat-down" type="number" step="0.001"></label>
-    <label>Uplink MHz, empty for none <input id="sat-up" type="number" step="0.001"></label>
-    <label><input type="checkbox" id="sat-here"> Send this device's position (for a radio with no GPS fix)</label>
-    <button id="sat-start" type="button">Track</button>
-    <button id="sat-stop" type="button">Stop</button>
-  </fieldset>
-  <dl>
-    <dt>State</dt><dd id="sat-state">-</dd>
-    <dt>Azimuth / elevation</dt><dd id="sat-azel">-</dd>
-    <dt>Receive / transmit correction</dt><dd id="sat-corr">-</dd>
-    <dt>Next pass</dt><dd id="sat-pass">-</dd>
-  </dl>
-</section>
-
-<section id="olivia" aria-label="Olivia and Contestia" hidden>
-  <h2>Olivia and Contestia</h2>
-  <fieldset id="olivia-ctl" disabled>
-    <label>Pair <select id="olivia-pair"></select></label>
-    <label>Centre, Hz <input id="olivia-centre" type="number" min="500" max="2500" step="10" value="1500"></label>
-    <button id="olivia-on" type="button">Listen</button> <button id="olivia-off" type="button">Stop</button>
-    <button id="olivia-clear" type="button">Clear</button>
-  </fieldset>
-  <p id="olivia-msg" role="status"></p>
-  <pre id="olivia-rx" aria-live="polite"></pre>
-  <form id="olivia-form" class="cw-send">
-    <input id="olivia-text" autocomplete="off" spellcheck="false" maxlength="255" placeholder="Type, then Send" aria-label="Text to send in Olivia or Contestia" disabled>
-    <button id="olivia-send" class="main" type="submit" disabled>Send</button>
-    <button id="olivia-stop" type="button" disabled>Stop</button>
-  </form>
-  <p id="olivia-air" class="hint" aria-live="polite"></p>
-  <p>Sent: <span id="olivia-out" class="mono"></span><span id="olivia-pending" class="hint"></span></p>
-  <p id="olivia-why" class="hint" role="status" aria-live="polite">Send keys one burst with the text, in the pair and centre above. Sending needs control.</p>
-</section>
-
-<section id="spots" aria-label="Spots">
-  <h2>Spots</h2>
-  <p><button id="spots-refresh" type="button">Refresh</button> POTA and WWFF activators from their public lists (nothing is sent unless you press Send under Spot me).
-    <label><input type="checkbox" id="spots-auto"> Every minute</label></p>
-  <label>Band <select id="spots-band"></select></label>
-  <label>Mode <select id="spots-mode"></select></label>
-  <label>Source <select id="spots-source"></select></label>
-  <label>Age <select id="spots-age"></select></label>
-  <p id="spots-note" role="status"></p>
-  <p id="spots-count"></p>
-  <table><thead><tr><th>UTC</th><th>Call</th><th>Ref</th><th>MHz</th><th>Mode</th><th>Source</th><th>Comment</th><th></th></tr></thead>
-  <tbody id="spots-rows"></tbody></table>
-  <details id="spotme"><summary>Spot me (POTA)</summary>
-    <form id="spotme-form" class="log-form">
-      <label>Call <input id="spotme-call" size="10" autocomplete="off"></label>
-      <label>Park <input id="spotme-park" size="9" autocomplete="off"></label>
-      <label>MHz <input id="spotme-mhz" inputmode="decimal" size="10"></label>
-      <label>Mode <input id="spotme-mode" size="6" list="log-modes"></label>
-      <label>Comment <input id="spotme-comment" size="24" maxlength="80"></label>
-      <button type="submit">Check</button>
-    </form>
-    <div id="spotme-plan" hidden><p id="spotme-text"></p>
-      <button id="spotme-go" type="button" class="main">Send</button> <button id="spotme-cancel" type="button">Cancel</button></div>
-    <p id="spotme-note" role="status"></p>
-  </details>
-</section>
-
-<section id="dsp" aria-label="DSP" hidden>
-  <h2>DSP</h2>
-  <p id="dsp-note"></p>
-  <fieldset id="dsp-ctl" disabled>
-    <label><input type="checkbox" id="dsp-nr"> NR</label>
-    <label><input type="checkbox" id="dsp-nb"> NB</label>
-    <label><input type="checkbox" id="dsp-auto"> Auto notch</label>
-    <label><input type="checkbox" id="dsp-manual"> Manual notch</label>
-    <label><input type="checkbox" id="dsp-tone"> TONE</label>
-    <label>NR type <select id="dsp-type"><option value="0">spectral</option><option value="1">LMS</option></select></label>
-    <label>Notch <input type="number" id="dsp-hz" min="200" max="5000" step="5"> Hz</label>
-    <label>Width <input type="number" id="dsp-width" min="10" max="600" step="10"> Hz</label>
-    <label>LMS gain <input type="number" id="dsp-gain" min="1" max="1000"></label>
-    <label>NB time <input type="number" id="dsp-tc" min="0" max="1000" step="10"> ms</label>
-  </fieldset>
-  <dl class="gps-now"><dt>DSP key</dt><dd id="dsp-mode">-</dd><dt>NB pulses</dt><dd id="dsp-pulses">-</dd></dl>
-</section>
+<div class="view" data-view="log/log" hidden>
 <section id="log" aria-label="Log">
   <h2>Log</h2>
   <p id="log-warn" class="notice" hidden></p>
@@ -719,7 +755,19 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     <button type="button" id="log-cancel">Cancel</button>
   </form>
   <datalist id="log-modes"><option>SSB</option><option>CW</option><option>FM</option><option>AM</option><option>FT8</option><option>FT4</option><option>RTTY</option><option>PSK31</option><option>JS8</option><option>DMR</option></datalist>
-  <details id="ct">
+  
+  <p id="log-count"></p>
+  <div class="ch-wrap">
+    <table class="mems" id="log-table" hidden>
+      <thead><tr><th>UTC</th><th>Call</th><th>Band</th><th>MHz</th><th>Mode</th><th>Sent</th><th>Received</th><th>Grid</th><th>Name</th><th><span class="hide">Edit or delete</span></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+</div>
+
+<div class="view" data-view="log/contest" hidden>
+<details id="ct" open>
     <summary>Contest</summary>
     <div class="row">
       <label>Shape <select id="ct-preset"></select></label>
@@ -746,15 +794,9 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
       <button type="button" id="ct-export" disabled>Export Cabrillo</button>
     </details>
   </details>
-  <p id="log-count"></p>
-  <div class="ch-wrap">
-    <table class="mems" id="log-table" hidden>
-      <thead><tr><th>UTC</th><th>Call</th><th>Band</th><th>MHz</th><th>Mode</th><th>Sent</th><th>Received</th><th>Grid</th><th>Name</th><th><span class="hide">Edit or delete</span></th></tr></thead>
-      <tbody></tbody>
-    </table>
-  </div>
-</section>
+</div>
 
+<div class="view" data-view="settings/radio" hidden>
 <section id="settings" aria-label="Settings">
   <h2>Settings</h2>
   <p>Each mode’s settings, as the radio’s Modes list has them (on the radio: MODE twice, turn to the mode, press ▶): <button type="button" data-set-search="Mic Input Gain">Mic gain</button> <button type="button" data-set-search="TX Audio Compress">Compressor</button> <button type="button" data-set-search="FM">FM</button></p>
@@ -783,12 +825,45 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     <p id="gh-say" role="status" aria-live="polite"></p>
   </details>
 </section>
-<section id="panel" aria-label="Front panel">
-  <h2>Front panel</h2>
-  <p id="pn-why" role="status" aria-live="polite">The radio's keys. Click to press one; hold a button to hold the key. Needs control.</p>
-  <div id="pn-keys"></div>
-  <div class="row"><button id="pn-ccw" disabled>Tune down a step</button> <button id="pn-cw" disabled>Tune up a step</button></div>
+</div>
+
+<div class="view" data-view="settings/app" hidden>
+<section id="this-app" aria-label="This app">
+  <h2>This app</h2>
+<details id="keys-list" open>
+  <summary>Keys</summary>
+  <table class="keys">
+    <tr><td><kbd>Space</kbd> held</td><td>Transmit while held; lets go when you release it</td></tr>
+    <tr><td><kbd>&uarr;</kbd> <kbd>&darr;</kbd></td><td>Tune up or down one step</td></tr>
+    <tr><td><kbd>&larr;</kbd> <kbd>&rarr;</kbd></td><td>Smaller or larger step</td></tr>
+    <tr><td><kbd>M</kbd></td><td>Next mode</td></tr>
+    <tr><td><kbd>F</kbd></td><td>Next filter width</td></tr>
+    <tr><td><kbd>G</kbd></td><td>Go to a frequency</td></tr>
+    <tr><td><kbd>C</kbd></td><td>Ask for control</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Stop transmitting</td></tr>
+  </table>
+</details>
+<footer>
+  <p>Transmit stops when you release the button or <kbd>Space</kbd>, switch tabs, leave the page or lose the link. If the page stops sending its keep-alive, the radio unkeys within a second on its own.</p>
+</footer>
 </section>
+</div>
+
+<div class="view" data-view="radio/connection" hidden>
+<section id="connection" aria-label="Connection">
+  <h2>Connection</h2>
+  <p class="hint">Connect radio reaches the radio over USB or Bluetooth from this browser. Try the demo runs a radio inside the page, with no radio needed.</p>
+<section id="no-serial" class="notice" hidden>
+  <p>This browser has no Web Serial, so the page can't reach the radio over USB or Bluetooth. Desktop Chrome, Edge or Firefox 151 can, and so can Chrome on Android over Bluetooth. Safari, iPhone and iPad browsers, and Firefox on Android will reach the radio through its LAN page, once that is built.</p>
+  <p>The demo radio runs here all the same.</p>
+</section>
+<section id="no-secure" class="notice" hidden>
+  <p>The browser doesn't treat this page as a secure context, so Web Serial is off. Open it from disk (a <code>file://</code> address) or from <code>http://localhost</code>.</p>
+</section>
+</section>
+</div>
+
+<div class="view" data-view="radio/update" hidden>
 <section id="dfu" aria-label="Update the radio">
   <h2>Update the radio</h2>
   <p class="hint">Puts new firmware on the radio, one step at a time. The page backs up the radio first. The radio's settings and calibration stay as they are.</p>
@@ -846,6 +921,39 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     <p class="hint">The page writes only the app's flash sectors (1 to 9) through the chip's own ROM updater (DFU), writes the vector table last and reads everything back before the radio restarts. Sector 0 (the bootloader), sectors 10 to 15 and the option bytes are never touched. The updater shows up as "DFU in FS Mode", USB id 0483:df11: on Linux it needs the udev rule the start script offers to install, on Windows the WinUSB driver. A radio whose firmware can't restart into the updater gets there with the SWD steps in <code>docs/device-runs.md</code>; if the updater is gone, the stock file on a USB stick brings the radio back (<code>docs/install.md</code>).</p>
   </details>
 </section>
+</div>
+
+<div class="view" data-view="radio/gps" hidden>
+<section id="gps" aria-label="GPS" hidden>
+  <h2>GPS</h2>
+  <dl class="gps-now">
+    <dt>Fix</dt><dd id="gps-fix">-</dd>
+    <dt>Satellites</dt><dd id="gps-sats">-</dd>
+    <dt>Grid</dt><dd id="gps-grid">-</dd>
+    <dt>UTC</dt><dd id="gps-utc">-</dd>
+  </dl>
+  <details id="gps-pos"><summary>Position</summary><dl id="gps-pos-list"></dl></details>
+</section>
+</div>
+
+<div class="view" data-view="radio/keys" hidden>
+<section id="keys" aria-label="Keys" hidden>
+  <h2>Keys</h2>
+  <p id="keys-why" class="hint" role="status" aria-live="polite">The radio's key slots.</p>
+  <table class="mems"><thead><tr><th>Slot</th><th>Net</th><th>Id</th><th></th></tr></thead><tbody id="keys-rows"></tbody></table>
+  <div class="row"><button id="keys-clear-all">Clear all</button> <button id="keys-clear-cancel" hidden>Cancel</button></div>
+  <h3>Set a key</h3>
+  <div class="row">
+    <label>Slot <select id="keys-slot"><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></label>
+    <label>Net name <input id="keys-net" maxlength="12" autocomplete="off" spellcheck="false"></label>
+    <label>Passphrase <input id="keys-pass" type="password" autocomplete="off"></label>
+    <button id="keys-make">Make key</button>
+  </div>
+  <div class="row" id="keys-made" hidden><span id="keys-made-text"></span> <button id="keys-send">Send</button> <button id="keys-drop">Drop</button></div>
+</section>
+</div>
+</div>
+<nav id="nav-bar" class="bar" aria-label="Groups"></nav>
 </main>
 <script src="oproto.js"></script>
 <script src="link.js"></script>
@@ -895,5 +1003,6 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="dfu-ui.js"></script>
 <script src="fwlib.js"></script>
 <script src="fwlib-ui.js"></script>
+<script src="nav.js"></script>
 </body>
 </html>
