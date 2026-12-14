@@ -38,6 +38,7 @@ static const unsigned char sim_zero[4096] __attribute__((aligned(8)));
 #include "uhsdr_math.h"
 #include "uhsdr_rtc.h"
 #include "ui_driver.h"
+#include "radio_management.h"
 #include "ui_menu.h"
 #include "ui_rotary.h"
 #include "ui_vkeybrd.h"
@@ -469,6 +470,14 @@ uint32_t Pmr171Flash_FreeSlots(void) { return 0xFFFFu; }
 
 /* smeter-fix: the S-meter offset lives in pmr171_rfpath_glue.c, which the sim does not build */
 #include <stdint.h>
+/* bandpath-fix: no LO and no band path in the sim. The follower sees no LO (0) and does nothing; the
+ * key-up's band path check sees the TX frequency's, so a sim key-up goes on as before. */
+uint32_t Pmr171Pll_LastHz(void);
+uint32_t Pmr171Pll_LastHz(void) { return 0; }
+uint32_t Pmr171RfPath_AppliedHz(void);
+uint32_t Pmr171RfPath_AppliedHz(void) { return RadioManagement_Dial2TuneFrequency(df.tune_new, TRX_MODE_TX); }
+int Pmr171Hop_Running(void);
+int Pmr171Hop_Running(void) { return 0; }
 int32_t Pmr171RfPath_DbmOffset(void);
 int32_t Pmr171RfPath_DbmOffset(void) { return -12; }
 
