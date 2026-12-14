@@ -180,6 +180,72 @@ static void test_column(void)
     CHECK(col[0] == SCOPE_PX_PANEL && col[3] == SCOPE_PX_TOP && col[5] == SCOPE_PX_TOP && col[6] == SCOPE_PX_FILL, "scope_column: a part column");
 }
 
+/* scope-blank: one frame with a NaN or infinite magnitude must never latch the average, the
+ * columns or the AGC (before the guard, one NaN frame left every bin NaN and the pane filled for good). */
+static uint32_t nz_seed;
+static float nz(void) { nz_seed = nz_seed * 1664525u + 1013904223u; return (float)(nz_seed >> 8) / 16777216.0f; }
+
+typedef struct { float off; int full, nan_bins, dropped, cols_bad; } nan_out_t;
+
+/* frames of noise (a carrier at bin 200) through the average, columns, AGC and tops, as states 3-5 */
+static nan_out_t nan_run(float bad, int all_bins, int bad_frame, int frames)
+{
+    enum { BN = 512, BW = 240, BH = 64 };
+    static float avg[BN], mag[BN], cols[BW];
+    uint16_t ft[BW], lt[BW];
+    scope_t s;
+    nan_out_t o = { 0.0f, 0, 0, 0, 0 };
+    scope_set_log10(NULL);
+    scope_init(&s, BW, BH, 0, 48000, 0);
+    nz_seed = 1;
+    for (int i = 0; i < BN; i++) { avg[i] = 1.0f; }
+    for (int f = 0; f < frames; f++)
+    {
+        for (int i = 0; i < BN; i++) { mag[i] = 1e4f * (0.5f + nz()) * (i == 200 ? 50.0f : 1.0f); }
+        if (f == bad_frame) { for (int i = 0; i < BN; i++) { if (all_bins || i == 10) { mag[i] = bad; } } }
+        if (!scope_average(avg, mag, BN, 0.25f)) { o.dropped++; }
+        o.off = scope_agc(o.off, 1.0f, scope_columns(avg, BN, o.off, 10.0f * BW / BN, BW, cols));
+    }
+    scope_tops(&s, cols, ft, lt);
+    for (int i = 0; i < BN; i++) { o.nan_bins += !isfinite(avg[i]); }
+    for (int c = 0; c < BW; c++) { o.full += ft[c] <= 1u; o.cols_bad += !isfinite(cols[c]); }
+    return o;
+}
+
+static void test_nan_guard(void)
+{
+    const nan_out_t ok = nan_run(0.0f, 0, -1, 103);
+    CHECK(isfinite(ok.off) && ok.full == 0 && ok.nan_bins == 0 && ok.dropped == 0, "clean run: off %g full %d", ok.off, ok.full);
+    const float bads[2] = { NAN, INFINITY };
+    for (int b = 0; b < 2; b++)
+    {
+        for (int all = 0; all < 2; all++)
+        {
+            /* the bad frame at 100, then 3 good ones: dropped, and the trace as the clean run's */
+            const nan_out_t r = nan_run(bads[b], all, 100, 103);
+            CHECK(r.dropped == 1 && r.nan_bins == 0 && r.cols_bad == 0 && r.full == 0, "%s %s: dropped %d, NaN bins %d, bad columns %d, full columns %d",
+                  b ? "inf" : "NaN", all ? "frame" : "bin", r.dropped, r.nan_bins, r.cols_bad, r.full);
+            CHECK(isfinite(r.off) && fabsf(r.off - ok.off) < 1.0f, "%s %s: offset %g, clean %g", b ? "inf" : "NaN", all ? "frame" : "bin", r.off, ok.off);
+        }
+    }
+    /* an average bin already bad is set back to 1; k not finite drops the frame */
+    float avg[4] = { 2.0f, NAN, -INFINITY, 3.0f }, mag[4] = { 2.0f, 2.0f, 2.0f, 2.0f };
+    CHECK(scope_average(avg, mag, 4, 0.5f) == 1 && avg[0] == 2.0f && avg[1] == 1.5f && avg[2] == 1.5f && avg[3] == 2.5f,
+          "repair: %g %g %g %g", avg[0], avg[1], avg[2], avg[3]);
+    CHECK(scope_average(avg, mag, 4, INFINITY) == 0 && avg[0] == 2.0f, "k not finite kept the frame");
+    /* the AGC never takes or makes a value not finite */
+    CHECK(scope_agc(NAN, 1.0f, 10.0f) == -1.0f, "NaN offset: %g", scope_agc(NAN, 1.0f, 10.0f));
+    CHECK(scope_agc(3.0f, 1.0f, NAN) == 3.0f && scope_agc(3.0f, 1.0f, SCOPE_NO_LEVEL) == 3.0f && scope_agc(3.0f, NAN, 10.0f) == 3.0f, "AGC kept");
+    /* a bad bin in the columns' input: a column at the floor, the level from the good bins */
+    float in[8], c8[8];
+    for (int i = 0; i < 8; i++) { in[i] = 100.0f; }
+    in[5] = NAN;
+    const float lv = scope_columns(in, 8, 0.0f, 10.0f, 8, c8);
+    int bad = 0;
+    for (int i = 0; i < 8; i++) { bad += !isfinite(c8[i]); }
+    CHECK(lv == 20.0f && bad == 0, "columns: level %g, bad %d", lv, bad);
+}
+
 int main(void)
 {
     static float avg[N], cols[W], gold[W];
@@ -344,6 +410,7 @@ int main(void)
           && px[1 * W + 159] == SCOPE_PX_CENTRE && px[59 * W + 159] == SCOPE_PX_CENTRE && px[0 * W + 159] == SCOPE_PX_PANEL, "floor render pixels");
 
     test_column();
+    test_nan_guard();
     {   /* scope-draw: the log10 is the caller's choice; NULL goes back to log10f */
         static float avg[N], ca[W], cb[W];
         for (uint16_t i = 0; i < N; i++) { avg[i] = 1000.0f + (float)i; }

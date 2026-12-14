@@ -52,8 +52,18 @@ float scope_columns(const float *avg, uint16_t n, float offset, float db_scale, 
 /* The log10 scope_columns uses: log10f until set (NULL sets it back). The firmware sets the fork's
  * Math_log10f_fast, as UiSpectrum_ScaleFFTValue, so the screen is today's pixel for pixel. */
 void scope_set_log10(float (*f)(float));
-/* The display AGC: the next offset, which moves the lowest level towards SCOPE_FLOOR_ROWS. */
+/* The display AGC: the next offset, which moves the lowest level towards SCOPE_FLOOR_ROWS. An
+ * offset not finite starts again from 0; no level (SCOPE_NO_LEVEL, or one not finite) or a result
+ * not finite keeps the offset (scope-blank: one bad frame never blanks the scope for good). */
 float scope_agc(float offset, float agc_rate, float min_level);
+/* scope_columns' lowest level when no bin had a finite one */
+#define SCOPE_NO_LEVEL 100000.0f
+/* The FFT magnitudes' running average (UiSpectrum_RedrawSpectrum, state 3): each bin
+ * avg - avg x k + mag x k, at least 1, k = 1 / the scope filter setting. scope-blank: a frame with
+ * any magnitude not finite (a NaN or infinite sample, gain or window word), or k not finite, is
+ * dropped whole and avg kept, returning 0; an avg bin not finite is first set back to 1. Returns 1
+ * when the frame went in. */
+int scope_average(float *avg, const float *mag, uint16_t n, float k);
 
 /* A marker's column offset_hz from the carrier, or SCOPE_NO_MARKER off the box (column 0 included,
  * as the fork). The CW marker's offset is scope_cw_marker_hz. */
