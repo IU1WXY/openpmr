@@ -4,11 +4,59 @@
  * is tried again; the key-up is refused when the band path is not the TX frequency's. */
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include "bandfollow.h"
 #include "rfpath.h"
 
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
+
+/* part 3: the key-up's apply, modelled: the band path, whether the apply works, how often it ran */
+static uint32_t ku_path;
+static int ku_ok;
+static unsigned ku_calls;
+static uint32_t ku_apply(uint32_t hz)
+{
+    ku_calls++;
+    ku_path = 0u;                          /* the glue clears it before the pulse (finding 2) */
+    ku_path = bpf_applied_hz(hz, ku_ok);
+    return ku_path;
+}
+
+/* a whole file, or NULL when it isn't there (the fork, uhsdr/, is gitignored) */
+static char *slurp(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (f == NULL) return NULL;
+    fseek(f, 0, SEEK_END);
+    const long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *b = malloc((size_t)n + 1);
+    if (b && fread(b, 1, (size_t)n, f) != (size_t)n) { free(b); b = NULL; }
+    if (b) b[n] = 0;
+    fclose(f);
+    return b;
+}
+
+/* the fork calls each decision: a call taken out (or the LO put back in its place) fails here */
+static void fork_calls(const char *path, const char *const *needles, unsigned n)
+{
+    char *t = slurp(path);
+    if (t == NULL)
+    {
+        printf("test_bandfollow: %s not there, its calls not checked\n", path);
+        return;
+    }
+    for (unsigned i = 0; i < n; i++)
+    {
+        if (strstr(t, needles[i]) == NULL)
+        {
+            printf("FAIL %s: no \"%s\"\n", path, needles[i]);
+            fails++;
+        }
+    }
+    free(t);
+}
 
 /* A model of the main-loop pass: the LO, the band path last applied, and an apply that may fail. */
 typedef struct { int rx, hop; uint32_t lo, path; int tried; uint32_t last_try; int apply_ok; unsigned applies; } radio_t;
@@ -93,9 +141,42 @@ int main(void)
     CHECK(!bpf_tx_mismatch(3503000u, 3503000u));
 
     /* part 2: the signal's frequency. RIT counts in receive only; the TX dial already holds XIT */
-    CHECK(bpf_signal_hz(7074000u, 1, 0) == 7074000u);
-    CHECK(bpf_signal_hz(7074000u, 1, -400) == 7073600u && bpf_signal_hz(7074000u, 1, 1000) == 7075000u);
-    CHECK(bpf_signal_hz(7074000u, 0, 1000) == 7074000u);
+    CHECK(bpf_signal_hz(7074000u, 1, 0, 0) == 7074000u);
+    CHECK(bpf_signal_hz(7074000u, 1, -400, 0) == 7073600u && bpf_signal_hz(7074000u, 1, 1000, 0) == 7075000u);
+    CHECK(bpf_signal_hz(7074000u, 0, 1000, 0) == 7074000u);
+    /* part 3: keyed, CW's shift modes key on the carrier (txc_cw_offset); in receive it doesn't count */
+    CHECK(bpf_signal_hz(7074000u, 0, 0, 600) == 7074600u && bpf_signal_hz(7074000u, 0, 0, -750) == 7073250u);
+    CHECK(bpf_signal_hz(7074000u, 1, 0, 600) == 7074000u);
+
+    /* part 3: the receive path's dial: the new one once the LO moved (or none set yet), else the LO's */
+    CHECK(bpf_rx_path_dial(7074000u, 3503000u, 1) == 7074000u);
+    CHECK(bpf_rx_path_dial(7074000u, 3503000u, 0) == 3503000u);
+    CHECK(bpf_rx_path_dial(7074000u, 0u, 0) == 7074000u);
+
+    /* part 3, finding 2: a failed apply leaves none applied; f1 OK, f2 failed, back at f1 with no good
+     * apply: the key-up at f1 applies again and, failing, is refused */
+    CHECK(bpf_applied_hz(7074000u, 1) == 7074000u && bpf_applied_hz(7074000u, 0) == 0u);
+    ku_ok = 1; (void)ku_apply(7074000u);
+    ku_ok = 0; (void)ku_apply(3503000u);
+    ku_calls = 0u;
+    CHECK(bpf_keyup_refused(7074000u, ku_path, ku_apply) && ku_calls == 1u);
+
+    /* part 3, finding 1: split, XIT or CW's carrier off the receive signal, the LO guard having left the
+     * path at the receive frequency: the key-up applies the TX one itself, then keys */
+    ku_ok = 1; ku_path = 7074000u; ku_calls = 0u;
+    CHECK(!bpf_keyup_refused(7079000u, ku_path, ku_apply) && ku_calls == 1u && ku_path == 7079000u);
+    ku_calls = 0u;                                          /* already right: no second write */
+    CHECK(!bpf_keyup_refused(7079000u, ku_path, ku_apply) && ku_calls == 0u);
+    ku_path = 0u;                                           /* none since start-up: applied, then keyed */
+    CHECK(!bpf_keyup_refused(7079000u, ku_path, ku_apply) && ku_calls == 1u);
+    ku_ok = 0; ku_path = 7074000u;                          /* the apply fails: refused */
+    CHECK(bpf_keyup_refused(7079000u, ku_path, ku_apply) && ku_path == 0u);
+
+    /* part 3: a refused key-up leaves the dial as it was: XIT never left added, split's RX VFO */
+    CHECK(bpf_refused_dial(7074000u, 0, 0, 500) == 7074000u);    /* from receive, XIT 500 */
+    CHECK(bpf_refused_dial(7074000u, 0, 1, 0) == 7074000u);      /* split: the RX VFO's */
+    CHECK(bpf_refused_dial(7074500u, 1, 0, 500) == 7074000u);    /* asked again while keyed: XIT off */
+    CHECK(bpf_refused_dial(7074000u, 1, 1, 500) == 7074000u);    /* split while keyed: the RX VFO's */
 
     /* part 2: every filter edge of every model's table, found by scan, each side, RX and TX: the
      * choice by the signal is the dial's own; the LO (12 kHz below) would pick the other filter */
@@ -126,9 +207,12 @@ int main(void)
                     for (int rx = 0; rx <= 1; rx++)
                     {
                         rfp_target_t below, at, by_lo;
-                        CHECK(rfp_target(bpf_signal_hz(hi - 1u, rx, 0), &v, 0, &below) == RFP_OK
+                        /* part 3: the dial 600 Hz off, RIT (receive) or CW's carrier (keyed) putting the
+                         * signal at the edge; the other's 5 kHz must not count */
+                        const int32_t d = 600, x = 5000;
+                        CHECK(rfp_target(bpf_signal_hz(hi - 1u - (uint32_t)d, rx, rx ? d : x, rx ? x : d), &v, 0, &below) == RFP_OK
                               && below.bpf_entry == p.bpf_entry && below.lpf == p.lpf);
-                        CHECK(rfp_target(bpf_signal_hz(hi, rx, 0), &v, 0, &at) == RFP_OK
+                        CHECK(rfp_target(bpf_signal_hz(hi - (uint32_t)d, rx, rx ? d : x, rx ? x : d), &v, 0, &at) == RFP_OK
                               && at.bpf_entry == q.bpf_entry && at.lpf == q.lpf);
                         /* a dial 5 kHz above the edge: its LO is 7 kHz below it */
                         if (rfp_target(hi + 5000u - 12000u, &v, 0, &by_lo) == RFP_OK && hi - prev > 12000u
@@ -145,6 +229,36 @@ int main(void)
     CHECK(edges > 0u && lo_wrong > 0u);
     printf("test_bandfollow: %u filter edges checked each side, RX and TX\n", edges);
 
+    {
+        static const char *const rm[] = {
+            "pmr171_rfpath_would_switch(RadioManagement_Pmr171SignalHz(dial_freq, txrx_mode))",
+            "RadioManagement_SetHWFiltersForFrequency(RadioManagement_Pmr171SignalHz(",
+            "bpf_rx_path_dial(dial_freq, df.tune_old, ts.tune_freq == ts.tune_freq_req), txrx_mode)",
+            "pmr171_rx_after_lo(RadioManagement_Pmr171SignalHz(dial_freq, TRX_MODE_RX))",
+            "const uint32_t sig = RadioManagement_Pmr171SignalHz(df.tune_new, ts.txrx_mode);",
+            "RadioManagement_SetHWFiltersForFrequency(sig);",
+            "bpf_keyup_refused(RadioManagement_Pmr171SignalHz(df.tune_new, TRX_MODE_TX),",
+            "Pmr171RfPath_AppliedHz(), RadioManagement_Pmr171ApplyPath)",
+            "    RadioManagement_SetHWFiltersForFrequency(hz);\n    return Pmr171RfPath_AppliedHz();",
+            "tune_new = df.tune_new = bpf_refused_dial(rx_dial, keyed_before, is_splitmode(), radioManagement_xit_on_air);",
+            "tune_new = bpf_refused_dial(rx_dial, keyed_before, is_splitmode(), radioManagement_xit_on_air);",
+            "rx_dial = vfo[vfo_rx].band[ts.band->band_mode].dial_value;",
+            "return bpf_signal_hz(dial_freq, txrx_mode == TRX_MODE_RX, txrx_mode == TRX_MODE_RX ? (int32_t)ts.rit_value * 20 : 0,",
+            "txrx_mode == TRX_MODE_TX && ts.dmod_mode == DEMOD_CW ? Pmr171TxCarrier_CwOffset(dial_freq) : 0);",
+        };
+        static const char *const glue[] = {
+            "pmr171_rfpath_diag.applied_hz = 0;",
+            "pmr171_rfpath_diag.applied_hz = bpf_applied_hz(hz, pmr171_rfpath_diag.last_apply == (int32_t)RFP_OK);",
+        };
+        static const char *const hop[] = {
+            "RadioManagement_SetHWFiltersForTune(RadioManagement_Pmr171SignalHz(df.tune_new, TRX_MODE_RX));",
+        };
+        static const char *const txc[] = { "return txc_cw_offset(&in);" };
+        fork_calls("../uhsdr/mchf-eclipse/drivers/ui/radio_management.c", rm, sizeof rm / sizeof rm[0]);
+        fork_calls("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_rfpath_glue.c", glue, 2u);
+        fork_calls("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_hop_glue.c", hop, 1u);
+        fork_calls("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txcarrier_glue.c", txc, 1u);
+    }
     printf("test_bandfollow: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;
 }
