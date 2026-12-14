@@ -1,0 +1,238 @@
+"""Host tests for screen.py: a fake core, GPIO, SPI2 and ST7789V answer the row's register accesses."""
+
+import importlib.util
+import os
+import struct
+import zlib
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location("pmr171_screen", os.path.join(HERE, "screen.py"))
+sc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sc)
+rspec = importlib.util.spec_from_file_location("pmr171_run", os.path.join(HERE, "run.py"))
+run = importlib.util.module_from_spec(rspec)
+rspec.loader.exec_module(run)
+
+# the firmware's pins: PI1, PI3 alternate, PI2 alternate, PI8 output; PD7, PD6 outputs
+MODER_I = 0xFFFF0000 & ~(3 << 16) | 2 << 2 | 2 << 4 | 2 << 6 | 1 << 16
+MODER_D = 1 << 14 | 1 << 12
+
+
+def id_bits(dummy=1):
+    out = [0] * dummy
+    for b in sc.ST7789V_ID:
+        out += [b >> i & 1 for i in range(7, -1, -1)]
+    return out + [0] * 16
+
+
+class Panel:
+    """Takes bits on rising SCK edges with the select low; answers RDDID and RAMRD on `line`."""
+
+    def __init__(self, line, pixel_bytes=b"", dummy=1):
+        self.line, self.pixel_bytes, self.dummy = line, pixel_bytes, dummy
+        self.out, self.cmds, self.params = 0, [], []
+        self.reset()
+
+    def reset(self):
+        self.shift, self.n, self.cmd, self.reply, self.k = 0, 0, None, [], 0
+
+    def edge(self, mosi, dc):
+        if not dc:
+            self.shift, self.n = (self.shift << 1 | mosi) & 0xFF, self.n + 1
+            if self.n == 8:
+                self.cmd, self.n = self.shift, 0
+                self.cmds.append(self.cmd)
+                if self.cmd == sc.RDDID:
+                    self.reply = id_bits(self.dummy)
+                elif self.cmd == sc.RAMRD:
+                    self.reply = [0] * self.dummy + [b >> i & 1 for b in self.pixel_bytes
+                                                     for i in range(7, -1, -1)] + [0] * 16
+        elif self.reply:
+            self.out, self.k = self.reply[self.k], self.k + 1
+        else:
+            self.shift, self.n = (self.shift << 1 | mosi) & 0xFF, self.n + 1
+            if self.n == 8:
+                self.params.append((self.cmd, self.shift))
+                self.n = 0
+
+
+class Bus:
+    def __init__(self, panel=None, odr_d=1 << 7 | 1 << 6, cr1=1, fail_at=None):
+        self.r = {(sc.GPIOI, sc.MODER): MODER_I, (sc.GPIOI, sc.ODR): 1 << 8,
+                  (sc.GPIOD, sc.MODER): MODER_D, (sc.GPIOD, sc.ODR): odr_d,
+                  (sc.GPIOB, sc.ODR): 1 << 13, (sc.GPIOG, sc.ODR): 1 << 3 | 1 << 7,
+                  (sc.SPI2, sc.SPI_CR1): cr1, (sc.SPI2, sc.SPI_SR): 0x1002}
+        self.start = dict(self.r)
+        self.panel, self.halts, self.halted_, self.writes, self.ops, self.fail_at = \
+            panel, 0, False, [], 0, fail_at
+        self.on_halt = None
+
+    def halt(self):
+        self.halts += 1
+        self.halted_ = True
+        if self.on_halt:
+            self.on_halt(self)
+
+    def resume(self):
+        self.halted_ = False
+
+    def pin(self, port, p):
+        return self.r[(port, sc.ODR)] >> p & 1
+
+    def exec(self, ops):
+        assert self.halted_
+        vals = []
+        for op in ops:
+            self.ops += 1
+            if self.fail_at is not None and self.ops == self.fail_at:
+                self.fail_at = None
+                raise sc.RunError("link lost")
+            if op[0] == "r":
+                a = op[1]
+                if a == sc.GPIOI + sc.IDR:
+                    mi = sc.mode_of(self.r[(sc.GPIOI, sc.MODER)], sc.MOSI)
+                    out = self.panel.out if self.panel else 0
+                    v = self.r[(sc.GPIOI, sc.ODR)] & ~(1 << sc.MISO | 1 << sc.MOSI)
+                    if self.panel and self.panel.line == "pi2":
+                        v |= out << sc.MISO
+                    if mi == 0:
+                        v |= (out if self.panel and self.panel.line == "pi3" else 0) << sc.MOSI
+                    else:
+                        v |= self.pin(sc.GPIOI, sc.MOSI) << sc.MOSI
+                    vals.append(v)
+                elif a == sc.DHCSR:
+                    vals.append(sc.S_HALT if self.halted_ else 0)
+                else:
+                    vals.append(self.r[(a & ~0x3FF, a & 0x3FF)])
+                continue
+            _, a, v = op
+            self.writes.append((a, v))
+            port, off = a & ~0x3FF, a & 0x3FF
+            if off == sc.BSRR:
+                old_sck, old_cs = self.pin(sc.GPIOI, sc.SCK), self.pin(sc.GPIOD, sc.CS)
+                o = self.r[(port, sc.ODR)]
+                self.r[(port, sc.ODR)] = (o | v & 0xFFFF) & ~(v >> 16)
+                if self.panel and port == sc.GPIOD and not old_cs and self.pin(sc.GPIOD, sc.CS):
+                    self.panel.reset()
+                if (self.panel and port == sc.GPIOI and not old_sck and self.pin(sc.GPIOI, sc.SCK)
+                        and not self.pin(sc.GPIOD, sc.CS)):
+                    self.panel.edge(self.pin(sc.GPIOI, sc.MOSI), self.pin(sc.GPIOI, sc.DC))
+            else:
+                self.r[(port, off)] = v
+        return vals
+
+
+def test_probe_finds_the_panel_on_pi2():
+    b = Bus(Panel("pi2"))
+    st, out, ok = sc.session(b, "probe")
+    lines = sc.summary("probe", st, out, ok)
+    assert "85 85 52 after 1 dummy" in lines[1] and "PI2" in lines[1]
+    assert "idle level" in lines[2]
+    assert ok and b.r == b.start and not b.halted_ and b.panel.cmds == [sc.RDDID]
+
+
+def test_probe_finds_the_panel_on_pi3_sda():
+    b = Bus(Panel("pi3"))
+    st, out, ok = sc.session(b, "probe")
+    lines = sc.summary("probe", st, out, ok)
+    assert "idle level" in lines[1] and "85 85 52 after 1 dummy" in lines[2]
+    assert ok and b.r == b.start
+
+
+def test_no_panel_reports_the_idle_level():
+    b = Bus(None)
+    lines = sc.summary("probe", *sc.session(b, "probe"))
+    assert "all 0" in lines[1] and "all 0" in lines[2] and "read back as saved" in lines[3]
+
+
+def test_guard_refuses_a_selected_panel_and_writes_nothing():
+    b = Bus(Panel("pi2"), odr_d=1 << 6)
+    with pytest.raises(sc.Refused, match="PD7 low"):
+        sc.session(b, "probe", wait=lambda s: None)
+    assert b.writes == [] and b.halts == sc.GUARD_TRIES and not b.halted_
+
+
+def test_guard_refuses_a_transfer_in_flight():
+    b = Bus(Panel("pi2"), cr1=1 | sc.CSTART)
+    with pytest.raises(sc.Refused, match="CSTART"):
+        sc.session(b, "probe", wait=lambda s: None)
+    assert b.writes == []
+
+
+def test_guard_waits_for_the_bus_to_come_free():
+    b = Bus(Panel("pi2"), odr_d=1 << 6)
+
+    def free(bus):
+        if bus.halts == 3:
+            bus.r[(sc.GPIOD, sc.ODR)] |= 1 << 7
+            bus.start = dict(bus.r)
+    b.on_halt = free
+    st, out, ok = sc.session(b, "probe", wait=lambda s: None)
+    assert ok and b.halts == 3 and "85 85 52" in sc.summary("probe", st, out, ok)[1]
+
+
+def test_restore_runs_when_the_link_fails_mid_frame():
+    b = Bus(Panel("pi2"), fail_at=60)
+    with pytest.raises(sc.RunError):
+        sc.session(b, "probe")
+    assert b.r == b.start and not b.halted_
+
+
+def test_check_ops_refuses_other_writes():
+    b = Bus()
+    b.halt()
+    st = sc.read_state(b)
+    for bad in [sc.W(sc.SPI2 + sc.SPI_CR1, 0), sc.W(0x08020000, 0), sc.W(sc.GPIOI + sc.BSRR, 1 << 2),
+                sc.W(sc.GPIOI + sc.MODER, MODER_I ^ 3 << 4), sc.W(sc.GPIOD + sc.BSRR, 1 << 6),
+                sc.R(0x24000000)]:
+        with pytest.raises(sc.Refused):
+            sc.check_ops(st, [bad])
+    sc.check_ops(st, sc.frame_ops(MODER_I, sc.RAMRD, (1, 2), 30) + sc.restore_ops(st))
+
+
+def test_pixels_decode_and_png():
+    px = [(0xFC, 0x00, 0x00), (0x00, 0xFC, 0x00), (0x00, 0x00, 0xFC), (0x84, 0x40, 0x10)]
+    raw = bytes(c for p in px for c in p)
+    b = Bus(Panel("pi2", raw, dummy=8))
+    st, out, ok = sc.session(b, "pixels", (10, 20, 2, 2))
+    assert b.panel.params[:4] == [(sc.CASET, 0), (sc.CASET, 10), (sc.CASET, 0), (sc.CASET, 11)]
+    assert b.panel.cmds == [sc.CASET, sc.RASET, sc.RAMRD, sc.CASET, sc.RASET]
+    bs = sc.bits(out[2], sc.MISO)
+    rows = sc.pixels(bs, 8, 2, 2)
+    assert rows == [[(0xFF, 0, 0), (0, 0xFF, 0)], [(0, 0, 0xFF), (0x86, 0x41, 0x10)]]
+    png = sc.png_bytes(2, 2, rows)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", png[16:24]) == (2, 2)
+    idat = png[33 + 8:33 + 8 + struct.unpack(">I", png[33:37])[0]]
+    assert zlib.decompress(idat) == b"\x00" + bytes([0xFF, 0, 0, 0, 0xFF, 0]) + b"\x00" + bytes(
+        [0, 0, 0xFF, 0x86, 0x41, 0x10])
+    lines = sc.summary("pixels", st, out, ok, (10, 20, 2, 2), 8, None)
+    assert "8 dummy clock(s) (--dummy)" in lines[1]
+
+
+def test_region_limits():
+    assert sc.parse_region("0,0,32,32") == (0, 0, 32, 32)
+    for bad in ("0,0,33,32", "300,0,30,1", "a,b", "0,0,0,1"):
+        with pytest.raises(sc.Refused):
+            sc.parse_region(bad)
+
+
+def test_tcl_script_and_reply():
+    t = sc.tcl_script([sc.W(0x58022018, 2), sc.R(0x58022010)])
+    assert t == ("set _r {}; write_memory 0x58022018 32 {0x00000002}; "
+                 "lappend _r [lindex [read_memory 0x58022010 32 1] 0]; set _r")
+    assert sc.parse_tcl("0x4 0x10", 2) == [4, 16]
+    with pytest.raises(sc.RunError):
+        sc.parse_tcl("Error: target not halted", 1)
+
+
+def test_run_row_needs_write_and_dry_run_sends_nothing(capsys, tmp_path):
+    assert "screen" in run.SCREEN_ROWS
+    args = type("A", (), {"region": None, "out": None, "dry_run": True, "write": False,
+                          "dummy": None, "runs_dir": str(tmp_path)})()
+    assert run.screen_row(args, None, "<tmp>") == (0, [])
+    assert "frames 0x04" in capsys.readouterr().out
+    args.dry_run = False
+    with pytest.raises(run.Refused, match="--write"):
+        run.screen_row(args, None, "<tmp>")
