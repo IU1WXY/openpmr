@@ -18,3 +18,8 @@ Brief `docs/briefs/bandpath-fix.md`. Commits: master 21af4e44 (firmware), e00ec0
 3. One move each: knob across a band edge, band key, keypad, band list, memory recall, VFO swap, split on, RIT, CAT 0x09, FT8 tile, scan stop.
 4. Hop on then off, diag after off; satellite Doppler running, diag.
 5. A normal key-up at the lowest power, with the owner there: it still keys (no reason 61).
+
+## Part 2: filters by the signal (fork 087f0d232, master af5f1591)
+- The band path, expander 4 and 2's receive band bits, the keyed relay rule, Hop's stop, the follower and the key-up check now use `RadioManagement_Pmr171SignalHz` (`bpf_signal_hz`): the dial plus RIT in receive, the TX dial (split and XIT in it) keyed; the LO (dial less 12 kHz) no longer picks a filter. Non-PMR boards keep UHSDR's tune frequency. Part 1's "the LO for the dial" in the brief and above is replaced by the signal.
+- `diag`: `pmr171_rfpath_diag` gains `signal_hz` (8 words; 7, 5 and 4 still read); the line "band path for the signal: applied, signal, LO" is a problem when applied isn't the signal.
+- Tests: `test_bandfollow` checks all 412 filter edges in the model tables (scanned, every variant the tables know), each side, RX and TX, and that the LO would pick the other filter near some of them; RIT in receive only. `tools/swd/test_bandfollow_diag.py` (5, incl. a path chosen by the LO flagged) and `test_relay_compare.py`: 16 passed; `run-txchain` 0 failed. Limit: the fork's calls aren't host-built; a line taken out there shows only in the build and on the radio.
