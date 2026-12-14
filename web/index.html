@@ -222,7 +222,8 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
   .scope-col { position: static; border-left: 0; border-bottom: 1px solid var(--line); }
 }
 @media (max-width: 40rem) {
-  main.shell, body[data-view] main.shell { display: block; padding-bottom: calc(var(--bar-h, 3.5rem) + var(--s4)); }
+  :root { --bar-h: calc(3.25rem + 1px); }   /* the bar's height, fixed so the strip above it never waits on a measure */
+  main.shell, body[data-view] main.shell { display: block; padding-bottom: calc(var(--bar-h) + var(--s4)); }
   .side { position: static; height: auto; overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); padding: var(--s2) 0; }
   .side header { padding: 0 var(--s3); border-bottom: 0; }
   .nav-list { display: none; }
@@ -236,10 +237,11 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
   .subtabs a[aria-current] { border-bottom-color: var(--accent); font-weight: 650; }
   .bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
     background: var(--panel); border-top: 1px solid var(--line); }
-  .bar a { display: flex; align-items: center; justify-content: center; min-height: 3.25rem; padding: 0 2px; text-align: center;
+  .bar a { display: flex; align-items: center; justify-content: center; height: 3.25rem; overflow: hidden; padding: 0 2px; text-align: center;
     font-size: min(0.75rem, 4vw); color: var(--muted); text-decoration: none; border-top: 3px solid transparent; overflow-wrap: anywhere; }
   .bar a[aria-current] { color: var(--ink); font-weight: 650; border-top-color: var(--accent); }
-  body.held #strip { margin-bottom: var(--bar-h, 3.5rem); }   /* fixed at the foot, above the bar */
+  body.held #strip { margin-bottom: var(--bar-h); }
+  #js8-text { width: 100%; }   /* its 36 characters were 7 px wider than a phone's view (layout-check) */   /* fixed at the foot, above the bar */
 }
 </style>
 </head>

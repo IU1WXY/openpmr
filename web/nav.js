@@ -137,7 +137,6 @@
       const watch = new win.MutationObserver(fill);
       for (const p of panes) watch.observe(p, { attributes: true, attributeFilter: ['hidden'], subtree: true });
     }
-    if (win.ResizeObserver) new win.ResizeObserver(() => doc.body.style.setProperty('--bar-h', bar.offsetHeight + 'px')).observe(bar);
     return { show, route, current: () => current };
   }
 

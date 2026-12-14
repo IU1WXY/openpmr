@@ -23,6 +23,8 @@ const prof = fs.mkdtempSync(path.join(base, 'lc-profile-'));
 
 // Known failures: "size text theme view: what" as a pattern, and the job that fixes it (docs/app-nav-design.md §6).
 const KNOWN = [
+  [/^390x844 24px \S+ \S+: #strip wider inside \(\d+ > \d+: th, td#m-pa\)$/, 'the meters at 24 px on a phone: nav-strip, job 2'],
+  [/^390x844 (16|24)px \S+ operate\/panel: view wider inside \(\d+ > \d+: button, button\)$/, 'the front panel keys on a phone: review job 5'],
 ];
 
 const SIZES = [[1366, 768, false], [390, 844, true]], TEXT = [16, 24], THEMES = ['light', 'dark'];
@@ -43,7 +45,11 @@ const MEASURE = `(() => {
   for (const p of document.querySelectorAll('.side, .scope-col, #strip, .bar, .view:not([hidden])')) {
     const cs = getComputedStyle(p);
     if (cs.display === 'none' || p.closest('[hidden]')) continue;
-    if (p.scrollWidth > p.clientWidth + 1) out.push(name(p) + ' wider inside (' + p.scrollWidth + ' > ' + p.clientWidth + ')');
+    if (p.scrollWidth <= p.clientWidth + 1) continue;
+    const edge = p.getBoundingClientRect().right + 1, past = e => e.getBoundingClientRect().right > edge;
+    const over = [...p.querySelectorAll('*')].filter(e => past(e) && ![...e.children].some(past));   // the innermost too wide
+    const who = over.slice(0, 2).map(e => e.tagName.toLowerCase() + (e.id ? '#' + e.id : e.classList[0] ? '.' + e.classList[0] : '')).join(', ');
+    out.push(name(p) + ' wider inside (' + p.scrollWidth + ' > ' + p.clientWidth + (who ? ': ' + who : '') + ')');
   }
   const b = document.getElementById('ptt'), r = b.getBoundingClientRect(), v = window.visualViewport;
   if (!(r.top >= 0 && r.bottom <= v.height && r.left >= 0 && r.right <= v.width))
