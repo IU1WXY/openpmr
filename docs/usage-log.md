@@ -342,3 +342,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 11 Dec 2026 store-v3-review (Opus xhigh): 147,397 tokens, 39 tool calls, 9 min; nothing must-fix before the radio run; 3 should-fix (migrated store past the ext reserve, read-only 0x82 store leaves TX on, the hang count never sees a watchdog reset).
 - 11 Dec 2026 store-v3-fix-3 (Opus high): 98,570 tokens, 44 tool calls, 19 min; the review's 3 findings and note 5 fixed with tests; make test check and panelsim left (the coordinator runs them).
 - 14 Dec 2026 scope-blank part 1 (Opus high): 99,148 tokens, 38 tool calls, 7 min; cause not proven off the radio: a NaN frame latches every FFT_AVGData bin (fits the photo); SWD reads listed; part 2 (the guard) running
+- 14 Dec 2026 kept-parts (Opus xhigh): 106,818 tokens, 39 tool calls, 9 min; 9 rewrite, 3 keep, E1 is P-14; 11 jobs ordered; 6 questions for the owner
