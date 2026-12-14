@@ -20,7 +20,7 @@ Fork `dial-own` e172143ff, this repository `dial-own` dc6213df (code). Line numb
 - Host tests on dc6213df: `test_keys` 0 failures (new `test_dial`: one detent one step, a bounce never counts back, a fast spin and the wrap keep every step, decoder and read together). `test_uitime` ok. `test_run.py -k diag` 21 passed. No mutants run.
 
 ## Build
-`tools/build-uhsdr.sh firmware-pmr171` started 23:13 UTC, pid 621980, log `$CLAUDE_JOB_DIR/tmp/do-build/fw1.log`. At 23:35 UTC it was still waiting on the build lock (empty log): **not checked** (rc, warnings, layout, bank 1).
+`tools/build-uhsdr.sh firmware-pmr171` started 23:20 UTC (from `ps` etimes), pid 621980, log `$CLAUDE_JOB_DIR/tmp/do-build/fw1.log`. It waited on the build lock, and at 23:30 UTC it had passed the flash guard host test (59 checks, 0 failed) and was still building. Its result (rc, warnings, layout, bank 1) is **not checked**.
 
 ## Radio rows (coordinator)
 1. Flash the image, `diag`: note `dial:` and `main loop:`.
