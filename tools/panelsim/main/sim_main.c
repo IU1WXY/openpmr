@@ -1444,7 +1444,7 @@ int main(int argc, char** argv)
     region("mode", 0, 0, 254, 16);   /* the main view's status strip, to its items' end (the sim has no RTC) */
     region("svolt", 254, 0, 66, 16);   /* the strip's volts box (316 less 58 for "--.- V"): the supply on a warning */
     (void)th;
-    region("volt", 316 - 10 * 9, 50, 10 * 9, 17);   /* the VFO line's right (layout vfo): the supply on a warning */
+    region("volt", 316 - 10 * 9, 50, 10 * 9, 17);   /* the VFO line's right (layout vfo): the meter reading, never the supply (screen-diffs) */
     if (battery || batgreen || batyellow)   /* battery-colour: the strip's volts in their level's colour, none of the other two */
     {
         const mv_bat_t want = battery ? MV_BAT_RED : batgreen ? MV_BAT_GREEN : MV_BAT_YELLOW;
