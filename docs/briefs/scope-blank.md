@@ -20,3 +20,11 @@ The band path and the start-up frequency apply (`bandpath-fix`'s files: `radio_m
 
 ## Report
 `docs/reports/scope-blank.md`, at most 30 lines: the changes listed with their verdicts, the cause (or the reads that settle it), the fix, tests and checks, the radio rows for the coordinator. Commit and push after each item, in both repositories (`git push -u origin scope-blank` the first time in each). No process of yours left running. Hand back at most 3 lines, naming every check not run.
+
+## Part 2 (14 Dec 2026, the coordinator, after the report at a43fcf22)
+A NaN latch is a fault whatever its source: one bad frame must never blank the scope for good. Call budget 35 more, hard: 20 for the fix and tests, 12 for checks (mostly waiting), 3 for the report.
+1. The guard: a non-finite value never enters `FFT_AVGData` (`ui_spectrum.c` case 3: the clamp as `!(x >= 1)` or `isfinite`), nor `scope_columns`, `scope_agc`, `display_offset`; a frame with any non-finite bin or sample is dropped whole and counted. Don't touch `radio_management.c` (bandpath-fix's file); say in the report what guards `1/ads.codec_gain_calc` would need.
+2. The count where `diag` reads it (a field in an existing diag record, or a new one the tool reads by symbol); `tools/swd/run.py diag` names a problem when it is non-zero, with host tests.
+3. Tests: the model's one-NaN-frame case as a host test (fails with the guard taken out), an inf case, and the trace back within a few frames after the bad one.
+4. Checks on the final commit: `make -C firmware test check`, `tools/build-uhsdr.sh firmware-pmr171` then `firmware-pmr171-rx` (rc 0, warnings at most 36, layout ok, bank 1 free), panelsim, `tools/capped.sh python3 -I -m pytest -q tools/swd`.
+5. A `## Part 2` section in `docs/reports/scope-blank.md`, at most 10 lines.
