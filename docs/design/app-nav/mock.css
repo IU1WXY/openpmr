@@ -1,5 +1,5 @@
 /* Mock-up styles for docs/app-nav-design.md. The colour tokens are the app's own, copied from
-   web/index.html:11-29. Every size is in rem, so the browser's text size scales the whole layout,
+   web/index.html:11-30. Every size is in rem, so the browser's text size scales the whole layout,
    and the breakpoints are in rem too: at 150% text a 1366 px laptop gets the two-column layout. */
 :root {
   --paper: #f5f1ea; --panel: #ebe5da; --ink: #1f1b16; --muted: #5d554b; --line: #cfc5b6;
