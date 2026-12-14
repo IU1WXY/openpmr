@@ -294,6 +294,57 @@ static int qall(int32_t want)
     return qfeed_edge(&q) == want;
 }
 
+/* dial-own: the dial's read from the glue's running count (4 counts a detent, wraps at 0xFFF) */
+static void test_dial(void)
+{
+    const uint32_t M = 0xFFFu;
+    keys_dial_t d;
+    keys_dial_init(&d, 0);
+    CHECK(keys_dial_take(&d, 0, M, 4) == 0);
+    CHECK(keys_dial_take(&d, 4, M, 4) == 1);             /* one detent, one step */
+    CHECK(keys_dial_take(&d, 4, M, 4) == 0);             /* no change, nothing */
+    CHECK(keys_dial_take(&d, 0, M, 4) == -1);            /* one back */
+    /* a fast spin: every step, however many land in one read, both ways and over the wrap */
+    keys_dial_init(&d, 0xFF0u);
+    CHECK(keys_dial_take(&d, 0xFF0u + 12u, M, 4) == 3);
+    CHECK(keys_dial_take(&d, (0xFFCu + 40u) & M, M, 4) == 10);
+    CHECK(keys_dial_take(&d, 0xFFCu, M, 4) == -10);      /* back over the wrap */
+    {
+        keys_dial_t s; uint32_t c = 100u; int32_t sum = 0;
+        keys_dial_init(&s, c);
+        for (int i = 0; i < 300; i++) { c = (c + 4u * (uint32_t)(i % 7)) & M; sum += keys_dial_take(&s, c, M, 4); }
+        int32_t want = 0;
+        for (int i = 0; i < 300; i++) want += i % 7;
+        CHECK(sum == want);
+    }
+    /* a bounce: part of a detent and back never counts a step back (UHSDR summed the
+     * changes' sizes, so +3 then -1 gave a step down) */
+    keys_dial_init(&d, 0);
+    CHECK(keys_dial_take(&d, 3, M, 4) == 0);
+    CHECK(keys_dial_take(&d, 2, M, 4) == 0);
+    CHECK(keys_dial_take(&d, 3, M, 4) == 0);
+    CHECK(keys_dial_take(&d, 4, M, 4) == 1);             /* the detent, once */
+    CHECK(keys_dial_take(&d, 3, M, 4) == 0);
+    CHECK(keys_dial_take(&d, 4, M, 4) == 0);             /* the bounce back over it: no second step */
+    CHECK(keys_dial_take(&d, 1, M, 4) == 0);
+    CHECK(keys_dial_take(&d, 0, M, 4) == -1);
+    /* the decoder and the read together, as the glue has them: a bouncing turn, polled */
+    {
+        keys_quad_t q; keys_dial_t r; uint32_t cnt = 0; int32_t steps = 0;
+        keys_quad_init(&q, 1, 1, 1);
+        keys_dial_init(&r, 0);
+        static const uint8_t seq[][2] = { {1,1},{0,1},{1,1},{0,1},{0,0},{1,0},{0,0},{1,0},{1,1},{1,0},{1,1} };
+        for (int turn = 0; turn < 5; turn++)
+            for (unsigned i = 0; i < sizeof seq / sizeof seq[0]; i++) {
+                keys_quad_feed(&q, seq[i][0], seq[i][1]);
+                cnt += (uint32_t)(keys_quad_take(&q) * 4);
+                steps += keys_dial_take(&r, cnt & M, M, 4);
+            }
+        CHECK(steps == 5 || steps == -5);
+        CHECK(r.part == 0);
+    }
+}
+
 static void test_quad(void)
 {
     /* clean, at the record's timing: 60-150 ms a detent, so 15-37 ms a state */
@@ -581,6 +632,7 @@ int main(void)
     test_repeat();
     test_double();
     test_quad();
+    test_dial();
     test_mic();
     printf("keys: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;

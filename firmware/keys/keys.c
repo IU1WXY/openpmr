@@ -207,3 +207,23 @@ int32_t keys_quad_take(keys_quad_t *q)
     q->count = 0;
     return n;
 }
+
+void keys_dial_init(keys_dial_t *d, uint32_t count_now)
+{
+    d->last = count_now;
+    d->part = 0;
+}
+
+int32_t keys_dial_take(keys_dial_t *d, uint32_t count, uint32_t mask, int32_t per)
+{
+    int32_t delta = (int32_t)((count - d->last) & mask);
+    if (delta > (int32_t)(mask / 2u))
+        delta -= (int32_t)mask + 1;
+    d->last = count & mask;
+    if (per < 1)
+        per = 1;
+    d->part += delta;
+    const int32_t steps = d->part / per;   /* toward zero: a part keeps its sign */
+    d->part -= steps * per;
+    return steps;
+}
