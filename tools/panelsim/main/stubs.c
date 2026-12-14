@@ -194,6 +194,8 @@ void Pmr171Olivia_Name(uint8_t pair, char *out, uint32_t cap) { (void)pair; if (
 volatile pmr171_linkdiag_t pmr171_linkdiag;   /* linked-off: the uiapps glue times its staged draws here (pmr171_keys_glue.c is not in panelsim) */
 uint32_t Pmr171Keys_Physical(void) { return 0u; }  /* no panel key held: start-up warnings run their full time */
 uint32_t Pmr171Keys_Scan(uint32_t *raw) { if (raw) { *raw = 0u; } return 0u; }
+int32_t Pmr171Keys_DialSteps(void) { return 0; }   /* dial-own: no knob turned */
+void Pmr171Keys_DialDone(int lo_written) { (void)lo_written; }
 uint8_t Pmr171Olivia_Refused(void) { return 0; }
 uint8_t USBH_HID_GetASCIICode(HID_KEYBD_Info_TypeDef *info, uint32_t idx) { uint8_t r; memset(&r, 0, sizeof r); return r; }
 HID_TypeTypeDef USBH_HID_GetDeviceType(USBH_HandleTypeDef *phost) { HID_TypeTypeDef r; memset(&r, 0, sizeof r); return r; }

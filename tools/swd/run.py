@@ -1160,7 +1160,7 @@ def decode_diag(reads, ctx, rec):
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
         % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + bk_lines(w2, nw) + screen_lines(w1, w2) + \
-        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx)   # an older image: no panel DMA line
+        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx)   # an older image: no panel DMA line
 
 
 STORE_SYM, STORE_WORDS = "pmr171_store_state", 4   # misc/v_eprom/uhsdr_flash.c (rx-store; rx-keys' had 2)
@@ -1218,6 +1218,22 @@ def mpu_region_line(r, rbar, rasr):
             " AP %d, XN %d, subregions off 0x%02x%s"
             % (r, rbar, rasr, base, sz, tex, c, b, s, "cached" if cached else "not cached",
                rasr >> 24 & 7, rasr >> 28 & 1, rasr >> 8 & 0xFF, "; covers bank 2" if over else ""))
+
+
+LKD_SYM, LKD_WORDS, LKD_MAGIC = "pmr171_linkdiag", 35, 0x4C4B4431   # the fork's pmr171_keys_glue.h (dial-own: words 30-34)
+
+
+def dial_lines(reads, ctx):
+    """dial-own: the radio's own knob, detent to LO write, and the main loop's longest pass."""
+    if ctx.get("lkd") is None:
+        return []
+    w = words_at(reads, ctx["lkd"], LKD_WORDS, 0)
+    if w is None:
+        return ["dial: the read of %s missing" % LKD_SYM]
+    if w[0] != LKD_MAGIC:
+        return ["dial: %s magic 0x%08x, not 0x%08x" % (LKD_SYM, w[0], LKD_MAGIC)]
+    return ["dial: %d detents read, %d timed to their LO write: last %d ms, longest %d ms" % tuple(w[30:34]),
+            "main loop: longest pass %d ms since boot, %d ms since the link's last clear" % (w[34], w[25])]
 
 
 def mpu_lines(reads, ctx):
@@ -1808,8 +1824,14 @@ def prepare(args, tmp, dry_run):
             ctx["store_n"] = 2                                  # an image before rx-store
             ctx["store"] = diag_symbol(args.elf, STORE_SYM, 2, need=False)
         ctx["mpu"] = diag_symbol(args.elf, MPU_SYM, MPU_WORDS, need=False)
+        try:
+            ctx["lkd"] = diag_symbol(args.elf, LKD_SYM, LKD_WORDS, need=False)
+        except Refused as ex:
+            if " bytes in " not in str(ex):
+                raise
+            ctx["lkd"] = None                                   # an image before dial-own: no dial line
         log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
-                                                      (ctx["mpu"], MPU_WORDS))
+                                                      (ctx["mpu"], MPU_WORDS), (ctx["lkd"], LKD_WORDS))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
     if row == "key-code":

@@ -170,3 +170,5 @@ SY_ASCII16x24_8b_Square             D4
 SY_Font16x24_8b_Square_Offset       D4
 # S1: UHSDR start-up checks (legacy-startup); RadioManagement_SetPaBias (T2) is not listed: LTO inlined it into its one caller
 UiDriver_FirmwareVersionCheck       S1
+# K2: the dial's UHSDR timer start (dial-own; docs/reports/kept-parts.md row K2)
+UiRotaryEncoderInit                 K2
