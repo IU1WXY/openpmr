@@ -341,3 +341,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 11 Dec 2026 store-v3-fix-2 (Opus high): 45,863 tokens, 31 tool calls, 34 min; the 10 Reset store scenes brought to master's groups, panelsim 140/140, both builds pass.
 - 11 Dec 2026 store-v3-review (Opus xhigh): 147,397 tokens, 39 tool calls, 9 min; nothing must-fix before the radio run; 3 should-fix (migrated store past the ext reserve, read-only 0x82 store leaves TX on, the hang count never sees a watchdog reset).
 - 11 Dec 2026 store-v3-fix-3 (Opus high): 98,570 tokens, 44 tool calls, 19 min; the review's 3 findings and note 5 fixed with tests; make test check and panelsim left (the coordinator runs them).
+- 14 Dec 2026 scope-blank part 1 (Opus high): 99,148 tokens, 38 tool calls, 7 min; cause not proven off the radio: a NaN frame latches every FFT_AVGData bin (fits the photo); SWD reads listed; part 2 (the guard) running
