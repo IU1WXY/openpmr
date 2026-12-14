@@ -22,6 +22,6 @@ Branch `mode-row-push` (main from d7d9bedf; fork worktree unchanged at 08566dd3,
 **Radio rows for the coordinator:** (1) MODE key to FT4 at the radio, link open with SET_GET done: SETTING 0x1031 value 12 pushed; note how long after the key. (2) FT8, then Sideband in the app: disabled, shows USB. (3) RTTY, then DIG-L: the row stays RTTY.
 
 ## Checks
-`tools/job-checks.sh` on 92561cd3 (code as 0eb3f734), started 22:47Z, stopped by me at 23:02Z for the call budget (group 556237, none left): `make -C firmware check test` had not finished; 29 suites had printed ok, none FAIL. **Not run:** the rest of make test check, panelsim, swd pytest, both firmware builds. No firmware or fork file changed (fork at 08566dd3, as the base).
+`tools/job-checks.sh` on 92561cd3 (code as 0eb3f734), started 22:47Z, stopped by me at 23:02Z for the call budget (wrapper 556237, then the run's own session 556239 with its make and test_packet, by group; ps -s 556239 empty): `make -C firmware check test` had not finished; 29 suites had printed ok, none FAIL. **Not run:** the rest of make test check, panelsim, swd pytest, both firmware builds. No firmware or fork file changed (fork at 08566dd3, as the base).
 
 Next: run `tools/job-checks.sh` on this branch's last commit; then the fork gap above, as its own job.
