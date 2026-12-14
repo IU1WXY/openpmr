@@ -30,6 +30,7 @@ import shutil
 import signal
 import struct
 import subprocess
+import importlib.util
 import sys
 import tempfile
 import threading
@@ -367,6 +368,65 @@ NOR_BATCH, NOR_WAIT_MS, NOR_RETRY_WAIT_MS = 64, 30, 300
 DEFAULT_NOR = "~/Work/pmr171-re/swd"
 NOR_FROM = {0: "no size", 1: "SFDP", 2: "JEDEC capacity code"}
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# screen (screen-read): the panel read back over SWD with the core halted, in screen.py; RDDID
+# alone without --region, the pixels of a small region with it.
+SCREEN_ROWS = ("screen",)
+
+
+def load_screen():
+    spec = importlib.util.spec_from_file_location(
+        "pmr171_screen", os.path.join(os.path.dirname(os.path.abspath(__file__)), "screen.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def screen_row(args, rec, tmp):
+    """screen's one session: guards, then screen.session through openocd's Tcl port."""
+    sc = load_screen()
+    try:
+        region = sc.parse_region(args.region) if args.region else None
+        kind = "pixels" if region else "probe"
+        if args.out and not args.out.endswith(".png"):
+            raise Refused("--out names a .png file")
+        frames = sc.plan(kind, region)
+        n = sum(len(sc.frame_ops(0, c, p, k)) for c, p, k in frames)
+        if args.dry_run:
+            print("dry run, nothing sent")
+            print("screen %s: halt; guard (PD7, PB13, PG3, PD6, PG7 high, SPI2 CSTART clear, pin "
+                  "modes; else resume and retry, %d tries); frames %s, %d register accesses; "
+                  "restore and read back; resume" % (kind, sc.GUARD_TRIES, ", ".join(
+                      "0x%02x" % c for c, _, _ in frames), n))
+            return 0, []
+        if not args.write:
+            raise Refused("screen drives PI1, PI3, PI8 and PD7 with the core halted: it needs --write")
+        g, line = run_guards(rec)
+        pids = other_openocd()
+        if pids:
+            raise Refused("another openocd started (pid %s)" % ", ".join(pids))
+        exe = shutil.which("openocd")
+        if not exe:
+            raise RunError("openocd not found on PATH")
+        bus = sc.OcdTcl(exe, OPENOCD_CFG, os.path.join(tmp, "sr-openocd.log"))
+        t0 = time.monotonic()
+        try:
+            st, out, ok = sc.session(bus, kind, region)
+        finally:
+            rc, log = bus.close()
+            rec.session("screen", bus.argv, rc, log)
+        png = None
+        if region:
+            png = args.out or os.path.join(os.path.expanduser(args.runs_dir),
+                                           "screen-%s.png" % utc("%Y%m%dT%H%M%SZ"))
+        lines = sc.summary(kind, st, out, ok, region, args.dummy, png)
+    except sc.Refused as e:
+        raise Refused(str(e))
+    except sc.RunError as e:
+        raise RunError(str(e))
+    lines.append("%d register accesses in %.1f s, the core halted throughout" % (n, time.monotonic() - t0))
+    for ln in lines:
+        rec.add(ln)
+    return (0 if ok else 1), [line] + lines
 
 
 class RowDone(Exception):
@@ -3661,7 +3721,11 @@ def on_stop(signum, frame):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
                                  "has each row.")
-    ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS + NOR_ROWS)
+    ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS + NOR_ROWS + SCREEN_ROWS)
+    ap.add_argument("--region", help="screen: x,y,w,h of the pixels to read (at most 1024); without it, RDDID only")
+    ap.add_argument("--out", help="screen: the PNG to write (default in --runs-dir)")
+    ap.add_argument("--dummy", type=int, choices=range(9), help="screen: dummy clocks before the pixels "
+                    "(default: the best guess from the data, reported as such)")
     ap.add_argument("--nor-dir", default=DEFAULT_NOR, help="nor-read: the folder for the dump (outside the repository)")
     ap.add_argument("elf", nargs="?", help="flash-boot-test: the ELF to write; diag: the running image's ELF, "
                     "for pmr171_diag's address; core-state: "
@@ -3746,6 +3810,10 @@ def main(argv=None):
     try:
         if args.row == "nor-read":
             code, s = nor_read(args, rec, tmp)
+            summary += s
+            raise RowDone
+        if args.row == "screen":
+            code, s = screen_row(args, rec, tmp)
             summary += s
             raise RowDone
         cmds, ctx = prepare(args, tmp, args.dry_run)
