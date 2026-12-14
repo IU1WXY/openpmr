@@ -174,3 +174,5 @@ UiDriver_FirmwareVersionCheck       S1
 Si5351a_Init                        H5
 Si5351a_SetPPM                      H5
 Si5351a_PrepareNextFrequency        H5
+# K2: the dial's UHSDR timer start (dial-own; docs/reports/kept-parts.md row K2)
+UiRotaryEncoderInit                 K2
