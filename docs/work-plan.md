@@ -6,7 +6,7 @@ Written 14 Dec 2026 by the coordinator, after the owner's photo showed the radio
 - No new features until phase 1 is done. Every job's tests include each way into the state it changes (keys, knob, app, CAT, memories, scan) and every dependent change (filters, band path, mode filter, TX checks).
 - Every radio check compares every value it reads with what it should be (the band path's frequency against the dial, the filter against the mode, the store, the volume) and reports any mismatch, even outside its rows; `diag` flags those mismatches itself.
 - Every test build is compared on the radio with the last release before it is called done: the owner looks at the screen at fixed points (below) until the screen can be read back by SWD.
-- Work never stops while something needs nothing from the owner; one agent at a time until a usage reading.
+- Work never stops while something needs nothing from the owner. Several agents at once (the owner, 14 Dec 2026 22:38 UTC: "do everything you can do by yourself now. Run multiple agents. And when I say I am ready for tests you and I will do them"): a job from a later phase may run beside when it doesn't touch an earlier phase's files; merges still go in phase order. Radio tests wait for the owner's "ready" and are done together.
 
 ## Phase 0: where we stand (today, the owner watching the screen)
 1. test.10 (the last release) on the radio, then today's build, each at 3.503 MHz LSB, 14.074 MHz USB and 146.520 MHz FM: the owner reports the scope trace, waterfall, S-meter, audio (AF up by the owner), and the keys; SWD reads the band path, filter, mode and S-meter at each.
