@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenPMR mock-up: Digital › FT8 and FT4, sending</title>
+<link rel="stylesheet" href="mock.css">
+</head>
+<body data-scope="on">
+<div class="app">
+<header class="top"><span>Demo radio. You have control.</span><span class="num">14:07 UTC</span></header>
+<nav class="nav" aria-label="Views">
+  <div class="brand"><b>OpenPMR</b><p>Demo radio, protocol 1.6</p><p>You have control. <a href="#">Give it back</a></p><p class="num">14:07 UTC</p></div>
+  <label class="find"><span class="vh">Find a view or setting</span><input type="search" placeholder="Find"><kbd>/</kbd></label>
+  <h3><a href="operate.html">Operate</a> <kbd>1</kbd></h3>
+  <h3><a href="ft8.html">Digital</a> <kbd>2</kbd></h3>
+  <div class="items"><a href="#" aria-current="page">FT8 and FT4</a><a href="#">JS8</a><a href="#">Keyboard modes</a><a href="#">Decoders</a><a href="#">Pictures</a></div>
+  <h3><a href="#">Channels and memories</a> <kbd>3</kbd></h3>
+  <h3><a href="#">Log</a> <kbd>4</kbd></h3>
+  <h3><a href="settings.html">Settings</a> <kbd>5</kbd></h3>
+  <h3><a href="#">Radio</a> <kbd>6</kbd></h3>
+  <p class="navfoot"><button>Theme: auto</button><button>Keys <kbd>?</kbd></button></p>
+</nav>
+<main class="view">
+<nav class="subtabs" aria-label="Views in this group"><a href="#" aria-current="page">FT8 and FT4</a><a href="#">JS8</a><a href="#">Keyboard modes</a><a href="#">Decoders</a><a href="#">Pictures</a></nav>
+<h2>FT8 and FT4</h2>
+<div class="btns"><label class="lab"><span>Decode</span><select><option>FT8</option></select></label><button>Set clock from this device</button><button>Clear list</button></div>
+<table class="list"><thead><tr><th>UTC</th><th>dB</th><th class="dt">DT</th><th>Hz</th><th>Message</th></tr></thead><tbody>
+<tr><td class="num">140600</td><td class="num">-12</td><td class="num dt">0.2</td><td class="num">1240</td><td class="num msg">CQ X2TEST JO62</td></tr>
+<tr><td class="num">140600</td><td class="num">-17</td><td class="num dt">0.1</td><td class="num">1785</td><td class="num msg">X1DEMO X3ABC EM12</td></tr>
+<tr><td class="num">140600</td><td class="num">-5</td><td class="num dt">-0.3</td><td class="num">620</td><td class="num msg">X4QRP X5PAD R-09</td></tr>
+<tr><td class="num">140615</td><td class="num">-20</td><td class="num dt">0.4</td><td class="num">2010</td><td class="num msg">CQ DX X6LOW FN31</td></tr>
+<tr><td class="num">140615</td><td class="num">-8</td><td class="num dt">0.0</td><td class="num">940</td><td class="num msg">X3ABC X1DEMO -14</td></tr>
+<tr><td class="num">140630</td><td class="num">-15</td><td class="num dt">0.3</td><td class="num">1240</td><td class="num msg">X2TEST X7NEW RR73</td></tr>
+</tbody></table>
+<h3>Send</h3>
+<p class="notice tx">Sending <span class="num">CQ X1DEMO FN74</span>, slot 2 of 4. The strip's red button stops it, as <kbd>Esc</kbd> does.</p>
+<div class="btns"><button>Call CQ</button><button>Send once</button><button>Stop sending</button></div>
+<p class="muted">As X1DEMO in FN74; change them in Settings &rsaquo; Station.</p>
+<p class="cap">Static mock-up for <code>docs/app-nav-design.md</code>; nothing here talks to a radio. From the demo radio: 14.074.000 MHz, FT8, USB, 3 kHz, 5.0 W, the idle meters. Made up: the time, the scale, the decodes, the keyed meters and the settings values.</p>
+</main>
+<section class="scope" aria-label="Spectrum and waterfall">
+  <svg class="spec" viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true">
+    <path class="g" d="M0 10H200M0 20H200M0 30H200M0 40H200M0 50H200"/>
+    <rect class="p" x="96" y="0" width="12" height="60"/>
+    <path class="t" d="M0 52L20 51L22 20L24 51L40 52L50 50L52 34L53 50L55 36L56 51L70 52L74 46L78 38L84 37L88 40L92 50L110 52L118 51L120 30L121 51L130 52L136 50L138 28L139 50L150 52L160 47L164 37L172 36L176 47L180 52L200 52L200 60L0 60Z"/>
+  </svg>
+  <svg class="wf" viewBox="0 0 200 100" preserveAspectRatio="none" aria-hidden="true">
+    <rect class="s" x="21" y="0" width="2" height="100" opacity="0.8"/><rect class="s" x="51" y="0" width="1.5" height="60" opacity="0.6"/>
+    <rect class="s" x="54" y="20" width="1.5" height="80" opacity="0.5"/><rect class="s" x="76" y="0" width="12" height="100" opacity="0.35"/>
+    <rect class="s" x="119" y="10" width="1.5" height="90" opacity="0.6"/><rect class="s" x="137" y="0" width="1.5" height="70" opacity="0.7"/>
+    <rect class="s" x="162" y="0" width="14" height="100" opacity="0.3"/>
+  </svg>
+  <div class="scale num"><span>14.050</span><span>14.074</span><span>14.098</span></div>
+</section>
+<section class="sheet" aria-label="Power">
+  <h3>Power, W</h3>
+  <div class="stepper"><button aria-label="Less power">&minus;</button><span class="num big">5.0</span><button aria-label="More power">+</button></div>
+  <input type="range" min="0.1" max="20" step="0.5" value="5" aria-label="Power, W">
+  <p class="muted">0.1 to 20 W. The strip stays below this sheet, so Stop is still one tap away.</p>
+</section>
+<section class="strip tx" aria-label="Operating strip">
+  <div class="dial"><span class="freq num">14.074.000</span><span class="unit">MHz</span></div>
+  <div class="tune"><button aria-label="Tune down one step">&minus;</button><button aria-label="Tune up one step">+</button><label class="lab step"><span class="t">Step</span><select><option>1 kHz</option></select></label></div>
+  <div class="sels">
+    <label class="lab"><span class="t">Mode</span><select><option>FT8</option></select></label>
+    <label class="lab sb"><span class="t">Sideband</span><select><option>USB</option></select></label>
+    <label class="lab"><span class="t">Filter</span><select><option>3 kHz</option></select></label>
+    <label class="lab"><span class="t">Power, W</span><span class="pw"><input value="5.0" inputmode="decimal"><span class="u">W</span></span></label>
+  </div>
+  <div class="meters" role="group" aria-label="Meters"><div class="m sig"><span>Signal</span><b>&minus;117.5 dBm</b></div><div class="m fwd"><span>Forward</span><b>4.8 W</b></div><div class="m swr"><span>SWR</span><b>1.3</b></div><div class="m more"><span>Battery</span><b>11.9 V</b></div><div class="m more"><span>PA</span><b>31.0 &deg;C</b></div></div>
+  <button class="ptt" aria-pressed="true">Sending FT8. Stop <kbd>Esc</kbd></button>
+</section>
+<nav class="bar" aria-label="Groups"><a href="operate.html">Operate</a><a href="ft8.html" aria-current="page">Digital</a><a href="#">Channels</a><a href="#">Log</a><a href="settings.html">Radio</a></nav>
+</div>
+</body>
+</html>
