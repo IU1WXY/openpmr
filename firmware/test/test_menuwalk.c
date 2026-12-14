@@ -396,6 +396,41 @@ static void t_action(void)   /* link-fix: Import channels and Load channel sets 
     CHECK(strlen(mw_action_text(I)) <= 32 && strstr(mw_action_text(I), "every channel") && strlen(mw_action_text(S)) <= 32 && !*mw_action_text(ST_R_SWR));
 }
 
+/* mode-row-push part 2: two links, A (port 0) and B (port 1), both reading settings; the glue's after() and scan as
+ * a model: a reply keeps mw_reply_seen's hash, the scan sends what is owed to every port but its asker, then pushes
+ * any row whose hash moved to every port. got[p] counts the pushes port p took. */
+static uint16_t m_seen; static struct mw_owed m_owed; static int got[2];
+static void m_scan(uint16_t h)
+{
+    uint16_t id; int from;
+    while (mw_owed_peek(&m_owed, &id, &from)) { for (int p = 0; p < 2; p++) if (p != from) got[p]++; mw_owed_drop(&m_owed); }
+    if (m_seen && m_seen != h) { got[0]++; got[1]++; }
+    m_seen = h;
+}
+static void test_owed(void)
+{
+    const uint16_t id = 0x1031, ft8 = mw_hash("FT8", 7), lsb = mw_hash("LSB", 0), ft4 = mw_hash("FT4", 12);
+    memset(&m_owed, 0, sizeof m_owed);
+    m_seen = 0; m_scan(ft8); CHECK(got[0] == 0 && got[1] == 0);            /* the first scan only notes it */
+    m_seen = mw_reply_seen(&m_owed, m_seen, lsb, id, 0); m_scan(lsb);       /* A sets LSB: B gets it, A has its reply */
+    CHECK(got[0] == 0 && got[1] == 1 && m_owed.n == 0);
+    m_scan(ft4); CHECK(got[0] == 1 && got[1] == 2);                         /* the radio's own change: both, as before */
+    m_seen = mw_reply_seen(&m_owed, m_seen, lsb, id, 1); m_scan(lsb);       /* B sets it: A gets it, B doesn't */
+    CHECK(got[0] == 2 && got[1] == 2);
+    m_seen = mw_reply_seen(&m_owed, m_seen, lsb, id, 0); m_scan(lsb);       /* no change: nothing owed */
+    CHECK(got[0] == 2 && got[1] == 2 && m_owed.n == 0);
+    m_seen = mw_reply_seen(&m_owed, m_seen, ft8, id, 0);                    /* A, then B, before a scan: A gets B's */
+    m_seen = mw_reply_seen(&m_owed, m_seen, ft4, id, 1);
+    CHECK(m_owed.n == 1); m_scan(ft4); CHECK(got[0] == 3 && got[1] == 2);
+    m_seen = mw_reply_seen(&m_owed, m_seen, lsb, id, -1); m_scan(lsb);      /* asker not known: every port */
+    CHECK(got[0] == 4 && got[1] == 3);
+    for (unsigned k = 0; k < MW_OWED_MAX; k++) CHECK(mw_reply_seen(&m_owed, 1, 2, (uint16_t)(0x2000 + k), 0) == 2);
+    CHECK(m_owed.n == MW_OWED_MAX && mw_reply_seen(&m_owed, 1, 2, 0x3000, 0) == 1);   /* full: seen kept, the scan pushes to all */
+    CHECK(mw_reply_seen(&m_owed, 1, 3, 0x2003, 1) == 3 && m_owed.from[3] == 1);        /* full, but owed already: the newer asker */
+    uint16_t oid; int ofrom; CHECK(mw_owed_peek(&m_owed, &oid, &ofrom) && oid == 0x2000 && ofrom == 0);
+    mw_owed_drop(&m_owed); CHECK(m_owed.n == MW_OWED_MAX - 1 && m_owed.id[0] == 0x2001);
+}
+
 int main(void)
 {
     t_action();
@@ -455,6 +490,7 @@ int main(void)
     CHECK(v == 8 && k == 4);
 
     CHECK(mw_hash("5", 5) != mw_hash("6", 6) && mw_hash("ON", 1) != mw_hash("ON", 0) && mw_hash("", 0) != 0);
+    test_owed();
     printf("test_menuwalk: %s\n", fails ? "FAIL" : "ok");
     return fails ? 1 : 0;
 }

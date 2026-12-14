@@ -96,4 +96,17 @@ int mw_action_step(struct mw_arm *a, unsigned row, int port, int steps, bool tx_
 const char *mw_action_text(unsigned row);   /* the question, at most 32 characters; "" for another row */
 /* SET_TEXT on a row: 0, MW_ERR_BAD (not a text row, or longer than 32) or MW_ERR_BUSY. */
 int mw_row_text(unsigned row, bool tx_busy, unsigned n);
+
+/* mode-row-push part 2: a row one link changed (SET_VALUE, SET_STEP, SET_TEXT) is pushed to every other link, as a
+ * change made on the radio is; the link that asked learns it from its reply. The rows owed, oldest first. */
+#define MW_OWED_MAX 8u
+struct mw_owed { uint16_t id[MW_OWED_MAX]; int8_t from[MW_OWED_MAX]; uint8_t n; };
+/* A reply's row: seen is the hash last pushed or replied (0 none yet), h its hash now, from the port that asked (-1
+ * not known: then every port gets it). Returns the hash to keep as seen: h, with the row owed to the other ports when
+ * it changed (a row owed already takes the newer asker); the old seen when the list is full, so the scan pushes it to
+ * every port. */
+uint16_t mw_reply_seen(struct mw_owed *o, uint16_t seen, uint16_t h, uint16_t id, int from);
+/* The oldest row owed: 1 with its id and the port to leave out, 0 when none. mw_owed_drop once it is sent. */
+int mw_owed_peek(const struct mw_owed *o, uint16_t *id, int *from);
+void mw_owed_drop(struct mw_owed *o);
 #endif

@@ -13,6 +13,11 @@
   const ROW_OF_STATE = [0, 1, 2, 2, 3, 4, 11, 11];           // STATE's mode -> the row: CW-R is CW, DIG-L and DIG-U are DIGI
   const SIDE_OF_STATE = ['LSB', 'USB', 'USB', 'LSB', '', '', 'LSB', 'USB'];   // CW is the upper side, CW-R the lower
   const PAIRS = [[0, 1], [0, 1], [3, 2], [3, 2], null, null, [6, 7], [6, 7]]; // STATE's mode -> its [lower, upper] modes
+  // mode-row-push: rows the radio has only on USB (uk_mode_of, firmware/uikeys/uikeys.c: FT8, FT4, JS8, WSPR and Olivia
+  // need USB under them). STATE_SET LSB there leaves the row for LSB, so the sideband is fixed: shown, not picked.
+  // DIGI, RTTY, PSK31 and FreeDV keep their row on DIG-L (Pmr171Cat_ModeApply keeps the codec), and the decoders'
+  // rows follow the decoder, not the sideband (uk_mode_heard), so those flip.
+  const USB_ONLY = ['FT8', 'JS8', 'WSPR', 'FT4', 'Olivia'].map(n => O.RADIO_MODES.indexOf(n));
 
   // The row's choices for the list: the radio's names, then "other".
   const choices = () => O.RADIO_MODES.map((name, value) => ({ name, value })).concat([{ name: 'other', value: OTHER }]);
@@ -24,9 +29,11 @@
     return { row: known ? rowValue : (ROW_OF_STATE[stateMode] !== undefined ? ROW_OF_STATE[stateMode] : OTHER), fromRow: known,
       sideband: SIDE_OF_STATE[stateMode] || '' };
   }
-  // The sideband choices beside the list, as STATE modes to send: none for AM and FM.
-  function sidebands(stateMode) {
+  // The sideband choices beside the list, as STATE modes to send: none for AM and FM, only the one it is on for a
+  // USB-only row (fewer than two: nothing to pick).
+  function sidebands(stateMode, row) {
     const p = PAIRS[stateMode];
+    if (p && USB_ONLY.includes(row)) return [{ name: SIDE_OF_STATE[stateMode], mode: stateMode }];
     return p ? [{ name: 'LSB', mode: p[0] }, { name: 'USB', mode: p[1] }] : [];
   }
   // The strip docks and the notices fold while control is held; both come back as they were when it isn't.
@@ -35,7 +42,7 @@
     return !!held;
   }
 
-  const api = { OTHER, ROW_OF_STATE, SIDE_OF_STATE, choices, pick, shown, sidebands, dock };
+  const api = { OTHER, ROW_OF_STATE, SIDE_OF_STATE, USB_ONLY, choices, pick, shown, sidebands, dock };
   root.PmrStrip = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

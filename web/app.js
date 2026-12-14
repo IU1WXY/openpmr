@@ -50,8 +50,9 @@
   }
   function showMode() {
     if (!state) return;
-    ui.mode.value = S.shown(modeRow, state.mode).row;
-    const sb = S.sidebands(state.mode);
+    const shown = S.shown(modeRow, state.mode);
+    ui.mode.value = shown.row;
+    const sb = S.sidebands(state.mode, shown.row);   // mode-row-push: fixed on a USB-only row
     ui.sideband.replaceChildren(...(sb.length ? sb.map(c => new Option(c.name, c.mode)) : [new Option('none', '')]));
     if (sb.length) ui.sideband.value = state.mode;
     enableControls();
@@ -237,7 +238,7 @@
   function enableControls() {
     const on = control();
     for (const el of [ui.freq, ui.mode, ui.sideband, ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;
-    if (!ui.sideband.value) ui.sideband.disabled = true;   // AM and FM: no sideband to pick
+    if (ui.sideband.options.length < 2) ui.sideband.disabled = true;   // AM and FM, and USB-only rows: no sideband to pick
     S.dock(document.body, on);   // app-strip: docked, and the notices folded, while control is held
     ui.ptt.disabled = !(on && session.has(O.Cap.PTT));
     cwEnable();
