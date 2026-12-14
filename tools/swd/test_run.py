@@ -2578,6 +2578,20 @@ def test_diag_bk4819_sequences():
     assert run.DIAG_WORDS_BK == 22
 
 
+def test_diag_scope_frames_dropped():
+    """scope-blank: pmr171_diag.scope_bad (+88), the FFT frames dropped; not zero is a problem."""
+    run = load_run()
+    w = [0] * 23
+    assert run.scope_lines(w, 23) == ["scope: 0 FFT frames dropped (a magnitude not finite: NaN or infinite)"]
+    assert run.problems_of(run.scope_lines(w, 23)) == {}
+    w[22] = 3
+    lines = run.scope_lines(w, 23)
+    assert run.problems_of(lines) == {"scope FFT frames dropped": (3, "scope FFT frames dropped 3")}
+    assert "scope FFT frames dropped 3" in run.problems_line(lines, {})
+    assert run.scope_lines(w[:22], 22) == []
+    assert run.DIAG_WORDS_SC == 23
+
+
 def test_ft8_mode_writes_only_its_byte():
     run = load_run()
     a = 0x2400AE39

@@ -931,6 +931,7 @@ DIAG_SYM, DIAG_WORDS, DIAG_MAGIC = "pmr171_diag", 16, 0x44494147   # the fork's 
 DIAG_WORDS_RX = 18                                  # rx-sound's images: rx_set and rx_store
 DIAG_WORDS_DMA = 21                                 # rx-panel-dma's: lcd_dma, lcd_dma_fb, wf_lines at +72, +76, +80
 DIAG_WORDS_BK = 22                                  # nor-flash-3's: bk_seq at +84
+DIAG_WORDS_SC = 23                                  # scope-blank's: scope_bad at +88
 DEMOD_NAMES = {0: "USB", 1: "LSB", 2: "CW", 3: "AM", 4: "SAM", 5: "FM", 6: "DIGI", 7: "SSB stereo", 8: "IQ"}
 AGC_NAMES = ("very long", "long", "slow", "medium", "fast", "off")
 STORE_NAMES = {0x00: "serial EEPROM", 0x05: "error, no store", 0xAA: "RAM cache", 0xFF: "flash"}
@@ -1159,7 +1160,7 @@ def decode_diag(reads, ctx, rec):
         % (pk[0] & 1, pk[1] & 1, pk[0] >> 8 & 1, pk[1] >> 8 & 1, (pk[0] >> 16) * 10,
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
-        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + bk_lines(w2, nw) + screen_lines(w1, w2) + \
+        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + bk_lines(w2, nw) + scope_lines(w2, nw) + screen_lines(w1, w2) + \
         (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx)   # an older image: no panel DMA line
 
 
@@ -1270,6 +1271,14 @@ def bk_lines(w, nw):
     if nw < DIAG_WORDS_BK:
         return []   # an older image: no line, so the capped summary keeps the lines it had
     return ["BK4819 writes: %d sequences run, %d skipped (a write not sent)" % (w[21] >> 16, w[21] & 0xFFFF)]
+
+
+def scope_lines(w, nw):
+    """The scope's FFT frames dropped for a magnitude not finite (scope-blank): a NaN or infinite
+    sample, codec gain or window word. Not zero is a problem."""
+    if nw < DIAG_WORDS_SC:
+        return []   # an older image: no line
+    return ["scope: %d FFT frames dropped (a magnitude not finite: NaN or infinite)" % w[22]]
 
 
 def dma_lines(w, rec, ctx, nw):
@@ -1453,6 +1462,7 @@ PROBLEM_FIELDS = (
     ("band path variant reads failed", r"^band path: .* (\d+) variant reads failed", _n()),
     ("panel DMA fallbacks", r"^panel DMA: runs \d+, fallbacks (\d+),", _n()),
     ("panel DMA timed out", r"^panel DMA: .*timed out (\d+),", _n()),
+    ("scope FFT frames dropped", r"^scope: (\d+) FFT frames dropped", _n()),
     ("band path FM moves refused", r"^expanders: .*FM moves refused (\d+)", _n()),
     ("band path last apply", r"^band path: .*last apply -?\d+ \((?!OK\)|none yet\))([^)]*)\)",
      lambda m: None),
@@ -1779,7 +1789,7 @@ def prepare(args, tmp, dry_run):
         if getattr(args, "since", None):
             ctx["since"] = read_since(args.since)
             ctx["since_wf"] = since_wf(args.since)
-        for n in (DIAG_WORDS_BK, DIAG_WORDS_DMA, DIAG_WORDS_RX, DIAG_WORDS):    # the newest layout the symbol's size holds
+        for n in (DIAG_WORDS_SC, DIAG_WORDS_BK, DIAG_WORDS_DMA, DIAG_WORDS_RX, DIAG_WORDS):    # the newest layout the symbol's size holds
             ctx["diag_n"] = n
             try:
                 a = diag_symbol(args.elf, words=n)
