@@ -1,0 +1,29 @@
+# bandpath-review: bandpath-fix before it merges (14 Dec 2026)
+Brief `docs/briefs/bandpath-review.md`. Reviewed master 34abe7f5 (base 0539ed24) and fork 087f0d232 (base 08566dd3), read only: no build, no device. Line numbers are the fork's `radio_management.c` (rm) at 087f0d232 unless named.
+
+## Must fix before merge
+1. **Reason 61 refuses key-ups whose filters are right.** The key-up's band path apply sits inside UHSDR's LO retune guard, `ts.sysclock-ts.last_tuning > 5` (rm:1028; sysclock is 100 Hz, `ui_driver.c:7974`), so a key-up within 60 ms of the last executed frequency change gets no apply. The check (rm:1671) then compares exact Hz, so whenever the TX signal isn't the RX applied one (split, XIT, RIT not 0) it refuses, same filter or not. Input: CW split or RIT with a short break-in delay, where the unkey's own receive change sets `last_tuning` (rm:1045) and the next key-up follows within 60 ms; or a key-up while the knob turns (dial-own makes that a change every 10 ms). Knock-on: the step-8 refusal path (rm:1671-1684) never takes XIT off `df.tune_new` (only rm:1649 does, before the change), so after a 61 the dial sits XIT higher and the next key-up adds XIT again. Fix: at key-up, apply the band path for `SignalHz(df.tune_new, TX)` directly before the check, outside the guard; take `radioManagement_xit_on_air` off in the step-8 refusal too.
+2. **A wrong band path can pass the check.** `applied_hz` is set only on success and never cleared (`pmr171_rfpath_glue.c:85-88`). `rfp_apply` marks the LPF unknown and returns on a failed coil pulse (`firmware/rfpath/rfpath.c`, `rfp_apply`), so the coils can be half switched. Input: f1 applied OK, then a failed apply at f2 in another filter, then back to f1 with no good apply (a second failure, or rm:1028's guard leaving it pending), then a key-up at f1: `applied_hz == f1` and it keys. Fix: set `applied_hz = 0` before `rfp_apply` (`pmr171_rfpath_glue.c:85`).
+
+## Should fix
+3. **No host test catches a fork change being taken out.** The 412-edge loop calls `bpf_signal_hz(x, rx, 0)`, which is x for both RX and TX (`test_bandfollow.c:129,131`), and checks `rfp_target` against the edges its own scan found, so it tests the tables against themselves. `ways[]` models only the header. Put `tune_freq_real` back at rm:1093-1094, or the LO back at rm:1006, 1106, 1298 or 1671, or at `pmr171_hop_glue.c:52`: every host test still passes. Only the build and the radio would show it. Fix: move the choices (dial or `tune_old`, RIT in receive only, the key-up's compare) into `bandfollow.h` functions that the fork calls, and test those.
+4. **CW's carrier is not the dial.** In the shift offset modes (6-8), the TX carrier is the dial ± the sidetone, or 750 Hz in tune (`firmware/txcarrier/txcarrier.c:89-101`, `txc_cw_offset`). The TX signal for the filters is the dial, so within that distance of an edge the LPF is the dial's. Fix: `RadioManagement_Pmr171SignalHz` in TX adds `txc_cw_offset`. SSB and the digital modes' audio (dial + 0-3 kHz) is the same kind of gap: a note.
+
+## Notes
+- TX order unchanged: key ops (rm:1628), the band path in the change, the 61 check, step 8, the codec, then drive at step 10 (rm:1729), so the relays are set before drive. The diff touches no protection, TX range or lock. On a 61, `Pmr171TxCarrier_Abort` runs without step 8 (rm:1684), the same undo as 54. Its `Unkey(0)` with no key before it is untested: radio row 5.
+- An unknown variant now gets 61, but the TX switch already refuses there (`pmr171_txswitch_glue.c:42-47`, exp 2 code -1), so this adds no new block.
+- Follower cost: a few loads a pass. A failed apply is retried every 250 ms. While the variant read keeps failing, that is an expander read every 250 ms (`pmr171_rfpath_glue.c:46`). It needs `Pmr171Pll_LastHz() != 0`, so it waits for start-up's first apply. It skips Hop (`Pmr171Hop_Running`). Hop's stop applies by the signal and its cells move only the LO. Satellite Doppler goes through `ChangeFrequency` with nothing to fight.
+- The follower redoes rfpath only, never expander 4's receive bits (`rx_after_lo`, rm:1106). rm:1106 takes `dial_freq` where rm:1094 takes `tune_old` when the LO change fails. osc-own's oscillator returns no `OSC_COMM_ERROR`, so that branch doesn't run there.
+- `diag` flags "apart" for a moment mid-change too: `signal_hz` is noted every pass. Stale comment: `radio_management.h:401` says "follows the LO".
+
+## Merge
+- screen-diffs: conflicts in `firmware/Makefile` (the `test:` line and the rule after it; it adds `test_filtsel`). Keep both tests.
+- osc-own: the same fork files, but those hunks are comments only. Main repo `Makefile` and `stubs.c` merge clean. scope-blank: `run.py` merges clean. mode-row-push: no shared files. All checked with `git merge-tree`.
+- dial-own (fork e172143f, main 711d0da6): merges clean. Its 10 ms block tune (`ui_driver.c:8281` there) runs in the main loop with TX/RX switching held, like the follower and the key-up, so it can't interleave with them or see a half apply. Keyed, it goes through the same `ChangeFrequency` checks and relay rule as before, so no new keyed apply. It does reset `last_tuning` every 10 ms while turning, which widens finding 1's window.
+
+## Radio rows for the coordinator (after the fixes; `diag` after each)
+1. CW, split with TX 5 kHz off, shortest break-in: send fast. Expect no 61 (finding 1).
+2. The same with RIT +1 kHz, then with XIT on: no 61, and the dial is unchanged after an unkey.
+3. A dial 5 kHz above a filter edge, from `test_bandfollow`'s list. `diag` reads applied = signal, and receive sounds as just above the edge.
+4. Restart, Hop on then off, Doppler running: `diag` "matches" each time.
+5. Lowest-power SSB key-up with the owner there, RIT 0: it keys. Then force a 61 (row 1 before the fix) and check receive comes back cleanly.
