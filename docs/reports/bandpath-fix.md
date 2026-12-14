@@ -1,9 +1,18 @@
-# bandpath-fix report (running record)
+# bandpath-fix: the band path follows the LO on every way in (14 Dec 2026)
+Brief `docs/briefs/bandpath-fix.md`. Commits: master 21af4e44, 9ea4c2ad-era tools commit (see `git log`), fork c9108247.
 
-Brief: `docs/briefs/bandpath-fix.md`. Started 14 Dec 2026 22:38 UTC.
+**Ways in, before** (traced by search, fork 08566dd3): every way that moves the dial (knob, keys and band key, keypad, band list, memory recall, scan, VFO A/B and swap, split, RIT/XIT, app STATE_SET and KEY, CAT 0x09 and VFO commands, mode tiles' tune, satellite Doppler) sets `df.tune_new`; the main loop (`ui_driver.c:8447`, `UiDriver_UpdateFrequency` `:2646`), the key-up/unkey (`radio_management.c:1629`) and step 8's undo (`:851`) call `RadioManagement_ChangeFrequency`, the only writer of `df.tune_old` (`:1063`). In receive it applies the band path (`:1089`) and the LO (`:1092`) at the same `ts.tune_freq`, except while Hop runs (`hop_holds`, `:1084`). Other LO writers: Hop's cells (`pmr171_hop_glue.c:137`, LO only, by design; `stop()` `:52-53` applies both), `Pmr171Pll_Poll` (`pmr171_pll_glue.c:136-138`, the same frequency again). Start-up: `UiDriver_Init` sets `df.tune_new` from the loaded dial and `tune_old = 0` (`ui_driver.c:1046-1047`), so the first main-loop pass applies both. Each way in's own code (memory, scan, CAT handlers) was not read one by one; the claim rests on these being the only writers. The mode filter per mode was not traced (budget).
+**Ways in, after**: the same, plus one check each main-loop pass in receive (`RadioManagement_Pmr171BandPathFollow`): the band path's last frequency applied OK against the LO's (`Pmr171Pll_LastHz`), applied again when apart (Hop left alone; a failed apply retried every 250 ms). This covers every way in, start-up included, and a failed expander write. At key-up, after the TX frequency's band switch and before step 8, the band path must be the TX tune frequency's, or nothing keys: reason 61, "TX off: band filter not set" (app: "band filter not set for the TX frequency"), undone as step 8's refusal.
 
-## Done
-- firmware: `firmware/rfpath/bandfollow.h` (follow and key-up checks), `test_bandfollow`, TXR_PATH_MISMATCH (wire 61, "TX off: band filter not set").
+**Cause of the 14 Dec reading: not known.** In the code read, no receive way in moves the LO without the band path but Hop. `last_hz` is the argument of the last call, set even when the apply fails, and the 14 Dec `diag` had no LO word, so it can't tell a band path left behind from an LO left at 7.003 MHz with only the dial moved. The new `diag` line reads both: radio row 1 settles it.
 
-## Next
-Checks on the final commits (detached script, summary in the job folder), then the report.
+**Fix**: `firmware/rfpath/bandfollow.h` (pure checks); `pmr171_rfpath_diag` gains `applied_hz` and `lo_hz`; `Pmr171Hop_Running`; the follower in `STATE_UPDATE_FREQUENCY`; the key-up check; panelsim stubs; `docs/protocol.md` reasons 60 and 61.
+**Tests**: `test_bandfollow` (18 ways in as the state each can leave, start-up's order, Hop and TX left alone, retry and clock wrap, the key-up refusing a mismatch and none applied); `test_txrefuse` (61's text and code); `tools/swd/test_bandfollow_diag.py` (the 14 Dec reading flagged, none applied flagged, older images). Limits: the follower and key-up check in the fork are not host-tested (radio_management.c isn't built on the host); taking a line out of the fork is caught only by the radio rows.
+**Checks**: see the Checks line below.
+
+**Radio rows for the coordinator** (merge image, `tools/swd/run.py diag` after each; expect "band path for the LO: ... matches"):
+1. Restart with the dial saved at 3.503 MHz: diag right after boot.
+2. Repeat 14 Dec's steps: band change over USB (app KEY and STATE_SET), restart, diag.
+3. One move each: knob across a band edge, band key, keypad, band list, memory recall, VFO swap, split on, RIT, CAT 0x09, FT8 tile, scan stop.
+4. Hop on then off, diag after off; satellite Doppler running, diag.
+5. A normal key-up at the lowest power, with the owner there: it still keys (no reason 61).
