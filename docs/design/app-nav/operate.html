@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenPMR mock-up: Operate › Receive</title>
+<link rel="stylesheet" href="mock.css">
+</head>
+<body data-scope="on">
+<div class="app wide">
+<header class="top"><span>Demo radio. You have control.</span><span class="num">14:07 UTC</span></header>
+<nav class="nav" aria-label="Views">
+  <div class="brand"><b>OpenPMR</b><p>Demo radio, protocol 1.6</p><p>You have control. <a href="#">Give it back</a></p><p class="num">14:07 UTC</p></div>
+  <label class="find"><span class="vh">Find a view or setting</span><input type="search" placeholder="Find"><kbd>/</kbd></label>
+  <h3><a href="operate.html">Operate</a> <kbd>1</kbd></h3>
+  <div class="items"><a href="#" aria-current="page">Receive</a><a href="#">CW</a><a href="#">Spots</a><a href="#">Satellites</a><a href="#">Front panel</a></div>
+  <h3><a href="ft8.html">Digital</a> <kbd>2</kbd></h3>
+  <h3><a href="#">Channels and memories</a> <kbd>3</kbd></h3>
+  <h3><a href="#">Log</a> <kbd>4</kbd></h3>
+  <h3><a href="settings.html">Settings</a> <kbd>5</kbd></h3>
+  <h3><a href="#">Radio</a> <kbd>6</kbd></h3>
+  <p class="navfoot"><button>Theme: auto</button><button>Keys <kbd>?</kbd></button></p>
+</nav>
+<main class="view">
+<nav class="subtabs" aria-label="Views in this group"><a href="#" aria-current="page">Receive</a><a href="#">CW</a><a href="#">Spots</a><a href="#">Satellites</a><a href="#">Front panel</a></nav>
+<h2>Receive</h2>
+<p>Crypt off. Hop off.</p>
+<h3>Noise and notch</h3>
+<div class="rows">
+  <label for="nr">NR type</label><select id="nr"><option>Off</option></select>
+  <label for="notch">Notch</label><select id="notch"><option>Off</option></select>
+  <label for="nw">Width, Hz</label><div class="stepper"><button aria-label="Narrower">&minus;</button><input id="nw" value="100" inputmode="numeric"><button aria-label="Wider">+</button></div>
+  <label for="lms">LMS gain</label><div class="stepper"><button aria-label="Less">&minus;</button><input id="lms" value="4" inputmode="numeric"><button aria-label="More">+</button></div>
+  <label for="nb">NB time</label><div class="stepper"><button aria-label="Shorter">&minus;</button><input id="nb" value="2" inputmode="numeric"><button aria-label="Longer">+</button></div>
+</div>
+<p class="muted">Each change goes to the radio as you make it.</p>
+<p class="cap">Static mock-up for <code>docs/app-nav-design.md</code>; nothing here talks to a radio. From the demo radio: 14.074.000 MHz, FT8, USB, 3 kHz, 5.0 W, the idle meters. Made up: the time, the scale, the decodes, the keyed meters and the settings values.</p>
+</main>
+<section class="scope" aria-label="Spectrum and waterfall">
+  <svg class="spec" viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true">
+    <path class="g" d="M0 10H200M0 20H200M0 30H200M0 40H200M0 50H200"/>
+    <rect class="p" x="96" y="0" width="12" height="60"/>
+    <path class="t" d="M0 52L20 51L22 20L24 51L40 52L50 50L52 34L53 50L55 36L56 51L70 52L74 46L78 38L84 37L88 40L92 50L110 52L118 51L120 30L121 51L130 52L136 50L138 28L139 50L150 52L160 47L164 37L172 36L176 47L180 52L200 52L200 60L0 60Z"/>
+  </svg>
+  <svg class="wf" viewBox="0 0 200 100" preserveAspectRatio="none" aria-hidden="true">
+    <rect class="s" x="21" y="0" width="2" height="100" opacity="0.8"/><rect class="s" x="51" y="0" width="1.5" height="60" opacity="0.6"/>
+    <rect class="s" x="54" y="20" width="1.5" height="80" opacity="0.5"/><rect class="s" x="76" y="0" width="12" height="100" opacity="0.35"/>
+    <rect class="s" x="119" y="10" width="1.5" height="90" opacity="0.6"/><rect class="s" x="137" y="0" width="1.5" height="70" opacity="0.7"/>
+    <rect class="s" x="162" y="0" width="14" height="100" opacity="0.3"/>
+  </svg>
+  <div class="scale num"><span>14.050</span><span>14.074</span><span>14.098</span></div>
+</section>
+
+<section class="strip" aria-label="Operating strip">
+  <div class="dial"><span class="freq num">14.074.000</span><span class="unit">MHz</span></div>
+  <div class="tune"><button aria-label="Tune down one step">&minus;</button><button aria-label="Tune up one step">+</button><label class="lab step"><span class="t">Step</span><select><option>1 kHz</option></select></label></div>
+  <div class="sels">
+    <label class="lab"><span class="t">Mode</span><select><option>FT8</option></select></label>
+    <label class="lab sb"><span class="t">Sideband</span><select><option>USB</option></select></label>
+    <label class="lab"><span class="t">Filter</span><select><option>3 kHz</option></select></label>
+    <label class="lab"><span class="t">Power, W</span><span class="pw"><input value="5.0" inputmode="decimal"><span class="u">W</span></span></label>
+  </div>
+  <div class="meters" role="group" aria-label="Meters"><div class="m sig"><span>Signal</span><b>&minus;117.5 dBm</b></div><div class="m fwd"><span>Forward</span><b>0.0 W</b></div><div class="m swr"><span>SWR</span><b>&ndash;</b></div><div class="m more"><span>Battery</span><b>12.08 V</b></div><div class="m more"><span>PA</span><b>28.5 &deg;C</b></div></div>
+  <button class="ptt" aria-pressed="false">Hold to transmit</button>
+</section>
+<nav class="bar" aria-label="Groups"><a href="operate.html" aria-current="page">Operate</a><a href="ft8.html">Digital</a><a href="#">Channels</a><a href="#">Log</a><a href="settings.html">Radio</a></nav>
+</div>
+</body>
+</html>

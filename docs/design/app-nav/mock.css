@@ -1,0 +1,167 @@
+/* Mock-up styles for docs/app-nav-design.md. The colour tokens are the app's own, copied from
+   web/index.html:11-30. Every size is in rem, so the browser's text size scales the whole layout,
+   and the breakpoints are in rem too: at 150% text a 1366 px laptop gets the two-column layout. */
+:root {
+  --paper: #f5f1ea; --panel: #ebe5da; --ink: #1f1b16; --muted: #5d554b; --line: #cfc5b6;
+  --accent: #8f4c06; --accent-ink: #ffffff; --tx: #a4221a; --tx-ink: #ffffff;
+  --trace: #8f4c06; --trace-fill: rgba(143, 76, 6, 0.16); --grid: rgba(31, 27, 22, 0.13); --pass: rgba(143, 76, 6, 0.10);
+  --wf: #14110e; --wf-sig: #f0a845;
+  --s1: 0.25rem; --s2: 0.5rem; --s3: 0.75rem; --s4: 1rem; --s5: 1.5rem; --s6: 2rem;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #171411; --panel: #221e1a; --ink: #eee7dc; --muted: #b3a999; --line: #3d362f;
+    --accent: #f0a845; --accent-ink: #1b1207; --tx: #ff7466; --tx-ink: #1d0503;
+    --trace: #f0a845; --trace-fill: rgba(240, 168, 69, 0.18); --grid: rgba(238, 231, 220, 0.12); --pass: rgba(240, 168, 69, 0.10); }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--paper); color: var(--ink); font: 1rem/1.5 var(--sans); }
+button, select, input { font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: 4px;
+  min-height: 2.25rem; padding: 0 var(--s2); }
+button { background: var(--panel); cursor: pointer; }
+button.main { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+a { color: inherit; }
+kbd { font: 0.75rem var(--mono); border: 1px solid var(--line); border-radius: 3px; padding: 0 0.3em; color: var(--muted); }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+h2 { font-size: 1.125rem; font-weight: 650; margin: 0 0 var(--s3); }
+h3 { font-size: 0.95rem; font-weight: 650; margin: var(--s5) 0 var(--s2); }
+p { margin: 0 0 var(--s3); max-width: 70ch; }
+
+/* Laptop: the strip across the top; below it the side list, the view, and the scope beside the view. */
+.app { display: grid; height: 100vh; grid-template-columns: 13rem minmax(0, 1fr) minmax(18rem, 36%);
+  grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "strip strip strip" "nav view scope"; }
+.app.wide { grid-template-columns: 13rem minmax(18rem, 26rem) minmax(0, 1fr); }
+.strip { grid-area: strip; display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2) var(--s4);
+  padding: var(--s2) var(--s4); border-bottom: 1px solid var(--line); background: var(--paper); }
+.nav { grid-area: nav; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); padding: var(--s3) 0; }
+.view { grid-area: view; overflow-y: auto; min-width: 0; padding: var(--s4) var(--s5); }
+.scope { grid-area: scope; display: flex; flex-direction: column; min-height: 0; min-width: 0; border-left: 1px solid var(--line); }
+.top, .bar, .sheet, .subtabs, .groupsel { display: none; }
+
+/* The strip */
+.dial { display: flex; align-items: baseline; gap: var(--s2); }
+.freq { font: 600 1.75rem/1.1 var(--mono); color: var(--accent); }
+.unit { color: var(--muted); font-size: 0.875rem; }
+.tune, .sels { display: flex; gap: var(--s2); align-items: end; }
+.tune button { width: 2.5rem; font-size: 1.125rem; }
+.lab { display: flex; flex-direction: column; gap: 2px; font-size: 0.75rem; color: var(--muted); }
+.lab select, .lab input { color: var(--ink); font-size: 0.9375rem; }
+.pw { display: flex; align-items: center; gap: var(--s1); color: var(--ink); }
+.pw input { width: 4rem; }
+.pw .u { display: none; }
+.meters { display: flex; gap: var(--s3); }
+.m { display: flex; flex-direction: column; }
+.m span { font-size: 0.75rem; color: var(--muted); }
+.m b { font: 400 0.875rem var(--mono); white-space: nowrap; }
+.ptt { flex: 1 1 10rem; min-height: 3.25rem; font-weight: 650; color: var(--tx); border: 2px solid var(--tx); background: var(--paper); }
+.strip.tx { border-bottom: 3px solid var(--tx); }
+.strip.tx .ptt { background: var(--tx); color: var(--tx-ink); }
+.strip.tx .m.sig { display: none; }
+.strip.tx .m b { font-weight: 650; }
+
+/* The side list */
+.brand { padding: 0 var(--s4) var(--s3); border-bottom: 1px solid var(--line); }
+.brand b { font-size: 1.125rem; display: block; }
+.brand p { font-size: 0.8125rem; margin: 0; }
+.find { display: flex; align-items: center; gap: var(--s2); margin: var(--s3) var(--s4); }
+.find input { width: 100%; min-width: 0; font-size: 0.875rem; }
+.nav h3 { display: flex; justify-content: space-between; align-items: center; font-size: 0.875rem; margin: var(--s3) var(--s4) var(--s1); }
+.nav h3 a { text-decoration: none; }
+.nav .items a { display: block; padding: var(--s1) var(--s4) var(--s1) var(--s5); text-decoration: none; font-size: 0.9375rem; }
+.nav .items a[aria-current] { background: var(--paper); border-left: 4px solid var(--accent); padding-left: calc(var(--s5) - 4px); font-weight: 600; }
+.navfoot { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s5) var(--s4) 0; }
+
+/* The scope */
+.spec { display: block; width: 100%; flex: 0 0 38%; min-height: 0; }
+.wf { display: block; width: 100%; flex: 1 1 0; min-height: 0; background: var(--wf); }
+.spec .g { stroke: var(--grid); stroke-width: 1; vector-effect: non-scaling-stroke; fill: none; }
+.spec .p { fill: var(--pass); }
+.spec .t { fill: var(--trace-fill); stroke: var(--trace); stroke-width: 1.25; vector-effect: non-scaling-stroke; }
+.wf .s { fill: var(--wf-sig); }
+.scale { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); padding: var(--s1) var(--s2); }
+
+/* Views */
+.rows { display: grid; grid-template-columns: minmax(7rem, 12rem) minmax(0, 16rem); gap: var(--s2) var(--s4); align-items: center; }
+.rows select, .rows input { width: 100%; }
+.stepper { display: flex; gap: var(--s1); }
+.stepper input { flex: 1 1 auto; min-width: 0; text-align: center; }
+.stepper button { width: 2.5rem; flex: 0 0 auto; }
+.btns { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: end; margin: var(--s3) 0; }
+table.list { border-collapse: collapse; width: 100%; font-size: 0.9375rem; }
+.list th { text-align: left; font-weight: 400; font-size: 0.8125rem; color: var(--muted); border-bottom: 1px solid var(--line); padding: var(--s1) var(--s2); }
+.list td { border-bottom: 1px solid var(--line); padding: var(--s1) var(--s2); white-space: nowrap; }
+.list td.msg { white-space: normal; }
+.notice { border-left: 4px solid var(--accent); background: var(--panel); padding: var(--s2) var(--s3); margin: var(--s3) 0; }
+.notice.tx { border-left-color: var(--tx); }
+.split { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: var(--s5); }
+.groups { list-style: none; margin: 0; padding: 0; border-right: 1px solid var(--line); }
+.groups a { display: block; padding: 2px var(--s2); text-decoration: none; font-size: 0.9375rem; }
+.groups a[aria-current] { font-weight: 650; border-left: 4px solid var(--accent); padding-left: calc(var(--s2) - 4px); }
+.cap { font-size: 0.8125rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: var(--s2); margin-top: var(--s6); }
+
+/* Middle: narrow laptops, and a laptop at large text. The scope goes above the view. */
+@media (max-width: 64rem) {
+  .app, .app.wide { grid-template-columns: 12rem minmax(0, 1fr); grid-template-rows: auto 12rem minmax(0, 1fr);
+    grid-template-areas: "strip strip" "nav scope" "nav view"; }
+  .scope { border-left: 0; border-bottom: 1px solid var(--line); }
+}
+
+/* Phone: a top line, the scope when the view wants it, the view, then the strip and the bottom bar. */
+@media (max-width: 40rem) {
+  .app, .app.wide { height: 100dvh; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "top" "scope" "view" "strip" "bar"; }
+  .nav { display: none; }
+  .top { grid-area: top; display: flex; justify-content: space-between; gap: var(--s2); padding: var(--s1) var(--s3);
+    font-size: 0.8125rem; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .scope { height: min(10rem, 20vh); }
+  body[data-scope="off"] .scope { display: none; }
+  .view { padding: var(--s3) var(--s4); }
+  .subtabs { display: flex; gap: var(--s3); overflow-x: auto; margin: 0 0 var(--s3); border-bottom: 1px solid var(--line); }
+  .subtabs a { flex: 0 0 auto; padding: var(--s1) 0; text-decoration: none; font-size: 0.875rem; border-bottom: 3px solid transparent; }
+  .subtabs a[aria-current] { border-bottom-color: var(--accent); font-weight: 650; }
+  .strip { gap: var(--s2); padding: var(--s2) var(--s3); border-bottom: 0; border-top: 1px solid var(--line); align-items: center; }
+  .strip.tx { border-bottom: 0; border-top: 3px solid var(--tx); }
+  .freq { font-size: 1.375rem; }
+  .dial .unit, .tune .step, .lab .t, .m.more, .m.fwd { display: none; }
+  .strip.tx .m.fwd { display: flex; }
+  .meters { order: 3; margin-left: auto; }
+  .sels { order: 4; flex: 1 1 100%; }
+  .sels .lab { flex: 1 1 0; min-width: 0; }
+  .sels select, .pw input { width: 100%; min-width: 0; }
+  .pw .u { display: inline; }
+  .ptt { order: 5; flex: 1 1 100%; }
+  .bar { grid-area: bar; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--panel); border-top: 1px solid var(--line); }
+  .bar a { display: flex; align-items: center; justify-content: center; min-height: 3.25rem; padding: 0 2px; text-align: center;
+    font-size: 0.75rem; text-decoration: none; color: var(--muted); border-top: 3px solid transparent; overflow-wrap: anywhere; }
+  .bar a[aria-current] { color: var(--ink); font-weight: 650; border-top-color: var(--accent); }
+  .sheet { grid-area: view; align-self: end; z-index: 2; display: block; background: var(--panel); border-top: 1px solid var(--line);
+    border-radius: 8px 8px 0 0; padding: var(--s3) var(--s4) var(--s4); }
+  .sheet h3 { margin-top: 0; }
+  .sheet input[type=range] { width: 100%; }
+  .big { font-size: 1.5rem; flex: 1 1 auto; text-align: center; }
+  .split { grid-template-columns: minmax(0, 1fr); }
+  .groups { display: none; }
+  .groupsel { display: flex; margin-bottom: var(--s3); }
+  .rows { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .list .dt { display: none; }
+}
+
+/* Fixes from the first shots: the Esc mark on the red button, the phone's three strip buttons
+   (Mode and Sideband share the Mode sheet there), the bar's labels at large text, narrow rows. */
+.ptt kbd { color: inherit; border-color: currentColor; }
+.rows + p { margin-top: var(--s3); }
+@media (max-width: 40rem) {
+  .sels .sb { display: none; }
+  .bar a { font-size: min(0.75rem, 4vw); }
+}
+@media (max-width: 24rem) {
+  .rows { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+  .rows label { margin-top: var(--s2); }
+  .list th, .list td { padding: var(--s1); }
+}
