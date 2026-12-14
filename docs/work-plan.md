@@ -1,6 +1,6 @@
 # Work plan from 14 Dec 2026: fix what broke, finish what was asked, then TX with the owner
 
-Written 14 Dec 2026 by the coordinator, after the owner's photo showed the radio worse than test.10. Items point at `docs/roadmap.md` (R-n), `docs/coverage.md`, `docs/legacy-purge-plan.md` (P-n) and `docs/app-review.md` (A-n). Order is the order of work. No phase starts before the one above it is done, except where marked "beside". The owner's TX debugging is last, as asked.
+Written 14 Dec 2026 by the coordinator, after the owner's photo showed the radio worse than test.10. Items point at `docs/roadmap.md` (R-n), `docs/coverage.md`, `docs/legacy-purge-plan.md` (P-n) and `docs/app-review.md` (A-n). Order is the order of work. No phase starts before the one above it is done, except where marked "beside". TX debugging with the owner is phase 3 (the owner, 14 Dec 2026: "Move phase 5 to phase 3").
 
 ## Rules for every step (new or now enforced)
 - No new features until phase 1 is done. Every job's tests include each way into the state it changes (keys, knob, app, CAT, memories, scan) and every dependent change (filters, band path, mode filter, TX checks).
@@ -25,27 +25,27 @@ Written 14 Dec 2026 by the coordinator, after the owner's photo showed the radio
 2. The 14 parts the plan keeps, each rewritten as ours or kept by the owner's decision, one design job (Opus xhigh) first ranking them by the faults they cause: the spectrum FFT and bins (D6), the meter readings (M2), the dial (K2), the band table (B1), TX switching (T1), the DSP core (A1), the decoders (A2), FreeDV (A4), the settings store shell (E1), CAT entry (C1), USB keyboard (K6), the display bus (D3), board and boot (H4), the Si5351 (H5). The frequency shift goes with A1 and D6.
 3. The guard list grows with each part, so nothing old comes back unseen.
 
-## Phase 3: flash room (beside phase 2; needed before the image grows)
-1. The combined store's radio run (branch `store-v3-fix-3`, its review's 7 rows; row 7 waits for phase 5), on the owner's OK.
+## Phase 3: TX debugging, with the owner at the radio
+1. Before the first key-up: the phase 1 path checks pass for TX (band path and filters for the TX frequency at every key-up), every protection's host tests, the lowest power step.
+2. HF on 40 m at the lowest power: USB by CAT and by the mic, CW, FM with a tone, DIGI; the tuner strobe and PTT source bits; the store row 7 (once the store is on the radio, phase 4).
+3. The HF power shortfall (1.2-1.3 W against the stock's 21 W): the stock sitting and ours, the owner's meter, the PA study.
+4. The tuner's relays and tune, the SWR sweep, the watt limit, the SWR, temperature, supply and timer trips.
+5. VHF and UHF: drive values, then TX.
+6. On air: FT8 and JS8 sends, A-CALL, APRS beacons, DMR TX, then hopping and encryption (parked until a stable release).
+
+## Phase 4: flash room (beside phases 2 and 3 whenever bank 1 nears its floor; needed before the image grows)
+1. The combined store's radio run (branch `store-v3-fix-3`, its review's 7 rows; row 7 with the owner in phase 3), on the owner's OK.
 2. Merge, then a test release carrying the store move (R1), on the owner's word.
 3. `layout-11` (the image into sectors 10-11, the update tools, the app's rule), its review, and its radio run including a stick install with the owner.
 4. The JS8 word list to 20,000 words (grids 97% to 12% "?"), then more if room allows.
 
-## Phase 4: finish what the owner asked (built and host-tested; on-air TX parts wait for phase 5)
+## Phase 5: finish what the owner asked (each part that transmits tried on air with the owner as it is built)
 1. The app, "world class" and 100% control (R-51 to R-56, A-4 to A-13): navigation, phone layout, receive and TX audio in the app, direct controls for volume, RF gain, squelch, VFO A/B, split, RIT/XIT, tuner, scan; every setting reachable; the front panel from a model table; Hamlib through the app (held by the owner until the radio's functions are back: after phase 1).
 2. The radio's apps finished: APRS (messages, Mic-E, objects, weather, beacons), the PSK31, APRS and NAVTEX decodes that showed nothing, HFSS, A-CALL, GPS, RADIO, MUSIC, KEYS, VSWR, each seen working on the radio.
 3. The coverage list's 29 planned and 7 in-progress rows, grouped: digital modes (FST4, JT65/JT9/Q65/MSK144, FT2, PSK63, Olivia and the MFSK family, FreeDV RADE), FreeDATA and file transfer, logging and QSL, spots and clusters, tones and DTMF, rotator and amplifier, keyboards and paddles, TCI, USB audio, Bluetooth audio and control, Ethernet, remote over the internet, update with rollback, backup, themes and languages, accessibility, the voice recorder and keyer, the compatibility tests with other programs.
 4. DMR jobs 3 to 10 (`docs/dmr-design.md`); the module sitting and receive need the owner.
 5. The hardware unknowns list (`docs/hardware-unknowns.md`), one job each; the stick update tried on the radio; the TBR-119 and Q900 tables.
 6. The owner's open questions in Waiting on me (battery cut-off and colours, the calibration rows, the hardware dump wire), asked once each with a default.
-
-## Phase 5: TX debugging, with the owner at the radio
-1. Before the first key-up: the phase 1 path checks pass for TX (band path and filters for the TX frequency at every key-up), every protection's host tests, the lowest power step.
-2. HF on 40 m at the lowest power: USB by CAT and by the mic, CW, FM with a tone, DIGI; the tuner strobe and PTT source bits; the store row 7.
-3. The HF power shortfall (1.2-1.3 W against the stock's 21 W): the stock sitting and ours, the owner's meter, the PA study.
-4. The tuner's relays and tune, the SWR sweep, the watt limit, the SWR, temperature, supply and timer trips.
-5. VHF and UHF: drive values, then TX.
-6. On air: FT8 and JS8 sends, A-CALL, APRS beacons, DMR TX, then hopping and encryption (parked until a stable release).
 
 ## Each phase ends with
 A test build compared with the last release on the radio, the owner's look at the screen, README and the post updated, and a release only on the owner's word.
