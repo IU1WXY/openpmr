@@ -15,3 +15,9 @@ On main 4a03bcb1, fork 511487bf (main 4a03bcb1 fork 511487bf; make test check rc
 3. After the reset, LSB comes up on the 3.2 kHz BPF.
 
 Next: the checks this run did not finish, then the radio rows.
+
+## Part 2
+- **A filter mode with no remembered path gets its own default** (main 050ab317, fork 58d7a466). `firmware/filtsel/filtsel.h`: `filtsel_start` gives the remembered path when the mode allows it, else the mode's default (`filtsel_default`: SSB and DIGI 3.2 kHz BPF, CW 500 Hz, AM and SAM 6 kHz, FM its first path, 3.6 kHz), never the path in use before. `AudioFilter_NextApplicableFilterPath` takes it for `PATH_LAST_USED_IN_MODE` (`audio_filter.c`, `AudioFilter_StartPath`), and a fresh store uses the same table (`ui_configuration.c`, `AudioFilter_DefaultPath`). Default chosen: FM's 3.6 kHz; before, a fresh store left FM's memory at 0.
+- Test `test_filtsel` (138 checks, 0 failed, main 050ab317): each mode entered from each other mode on each of its paths with no memory gets its own default; a remembered path the mode allows is kept (300 Hz on SSB too); one it doesn't allow, or past the table, gets the default. It covers the new function only: UHSDR's old chain doesn't build on the host, so no test failed before the fix.
+- Checks on main 050ab317, fork 58d7a466: `tools/build-uhsdr.sh firmware-pmr171` rc 0, 36 warnings, layout ok, bank 1 75 920 B free, bool order 0 failing. Not run (the coordinator's merge check runs them): the full `make test check`, `firmware-pmr171-rx`, panelsim, the swd pytest, `node --test`.
+- Radio row: CW at 300 Hz, clear SSB's memory (a settings reset), then LSB: the 3.2 kHz BPF.
