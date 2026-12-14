@@ -59,11 +59,13 @@ static inline int bpf_tx_mismatch(uint32_t tx_hz, uint32_t path_hz)
 
 /* The key-up's check (part 3, bandpath-review finding 1): the band path is applied for the TX signal
  * (tx_hz) right there when it isn't that frequency's, outside UHSDR's 60 ms LO retune guard, then
- * checked. apply sets the path for hz and returns its frequency after (bpf_applied_hz). 1: refused. */
+ * checked. apply sets the path for hz and returns its frequency after (bpf_applied_hz). 1: refused.
+ * Keyed already (keyed, a key-up asked again while keyed: tune on during PTT), checked only, never
+ * applied: no relay is switched with drive on (bandpath-review part 2); a mismatch refuses, as a 61. */
 typedef uint32_t (*bpf_apply_fn)(uint32_t hz);
-static inline int bpf_keyup_refused(uint32_t tx_hz, uint32_t path_hz, bpf_apply_fn apply)
+static inline int bpf_keyup_refused(uint32_t tx_hz, uint32_t path_hz, int keyed, bpf_apply_fn apply)
 {
-    if (path_hz == 0u || path_hz != tx_hz)
+    if (!keyed && (path_hz == 0u || path_hz != tx_hz))
     {
         path_hz = apply(tx_hz);
     }

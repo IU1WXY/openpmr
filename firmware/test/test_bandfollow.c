@@ -159,18 +159,26 @@ int main(void)
     ku_ok = 1; (void)ku_apply(7074000u);
     ku_ok = 0; (void)ku_apply(3503000u);
     ku_calls = 0u;
-    CHECK(bpf_keyup_refused(7074000u, ku_path, ku_apply) && ku_calls == 1u);
+    CHECK(bpf_keyup_refused(7074000u, ku_path, 0, ku_apply) && ku_calls == 1u);
 
     /* part 3, finding 1: split, XIT or CW's carrier off the receive signal, the LO guard having left the
      * path at the receive frequency: the key-up applies the TX one itself, then keys */
     ku_ok = 1; ku_path = 7074000u; ku_calls = 0u;
-    CHECK(!bpf_keyup_refused(7079000u, ku_path, ku_apply) && ku_calls == 1u && ku_path == 7079000u);
+    CHECK(!bpf_keyup_refused(7079000u, ku_path, 0, ku_apply) && ku_calls == 1u && ku_path == 7079000u);
     ku_calls = 0u;                                          /* already right: no second write */
-    CHECK(!bpf_keyup_refused(7079000u, ku_path, ku_apply) && ku_calls == 0u);
+    CHECK(!bpf_keyup_refused(7079000u, ku_path, 0, ku_apply) && ku_calls == 0u);
     ku_path = 0u;                                           /* none since start-up: applied, then keyed */
-    CHECK(!bpf_keyup_refused(7079000u, ku_path, ku_apply) && ku_calls == 1u);
+    CHECK(!bpf_keyup_refused(7079000u, ku_path, 0, ku_apply) && ku_calls == 1u);
     ku_ok = 0; ku_path = 7074000u;                          /* the apply fails: refused */
-    CHECK(bpf_keyup_refused(7079000u, ku_path, ku_apply) && ku_path == 0u);
+    CHECK(bpf_keyup_refused(7079000u, ku_path, 0, ku_apply) && ku_path == 0u);
+
+    /* part 4 (bandpath-review part 2): asked again while keyed (tune on during PTT), the path is checked
+     * only, never applied, so no relay switches with drive on: another filter's frequency refuses */
+    ku_ok = 1; ku_path = 7074000u; ku_calls = 0u;
+    CHECK(bpf_keyup_refused(29000000u, ku_path, 1, ku_apply) && ku_calls == 0u && ku_path == 7074000u);
+    CHECK(bpf_keyup_refused(7079000u, ku_path, 1, ku_apply) && ku_calls == 0u);
+    CHECK(bpf_keyup_refused(7074000u, 0u, 1, ku_apply) && ku_calls == 0u);  /* none applied: refused */
+    CHECK(!bpf_keyup_refused(7074000u, ku_path, 1, ku_apply) && ku_calls == 0u); /* the same: keyed on */
 
     /* part 3: a refused key-up leaves the dial as it was: XIT never left added, split's RX VFO */
     CHECK(bpf_refused_dial(7074000u, 0, 0, 500) == 7074000u);    /* from receive, XIT 500 */
@@ -238,10 +246,11 @@ int main(void)
             "const uint32_t sig = RadioManagement_Pmr171SignalHz(df.tune_new, ts.txrx_mode);",
             "RadioManagement_SetHWFiltersForFrequency(sig);",
             "bpf_keyup_refused(RadioManagement_Pmr171SignalHz(df.tune_new, TRX_MODE_TX),",
-            "Pmr171RfPath_AppliedHz(), RadioManagement_Pmr171ApplyPath)",
+            "Pmr171RfPath_AppliedHz(), keyed_before, RadioManagement_Pmr171ApplyPath)",
             "    RadioManagement_SetHWFiltersForFrequency(hz);\n    return Pmr171RfPath_AppliedHz();",
             "tune_new = df.tune_new = bpf_refused_dial(rx_dial, keyed_before, is_splitmode(), radioManagement_xit_on_air);",
-            "tune_new = bpf_refused_dial(rx_dial, keyed_before, is_splitmode(), radioManagement_xit_on_air);",
+            /* part 4: with its dead-keys comment, so only rm:1657 has it, not the line after step 8 */
+            "// dead-keys: a refused key-up: the dial stays where it was (part 3: in split too)\n            tune_new = bpf_refused_dial(rx_dial, keyed_before, is_splitmode(), radioManagement_xit_on_air);",
             "rx_dial = vfo[vfo_rx].band[ts.band->band_mode].dial_value;",
             "return bpf_signal_hz(dial_freq, txrx_mode == TRX_MODE_RX, txrx_mode == TRX_MODE_RX ? (int32_t)ts.rit_value * 20 : 0,",
             "txrx_mode == TRX_MODE_TX && ts.dmod_mode == DEMOD_CW ? Pmr171TxCarrier_CwOffset(dial_freq) : 0);",
