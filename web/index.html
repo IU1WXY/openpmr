@@ -103,7 +103,7 @@ body.held #ctl .notice p { margin: 0; }
 body.held #ctl button { min-height: 32px; padding: 2px var(--s2); }
 body.held #operator-text { display: none; }
 @media (max-width: 40rem) {
-  body.held main { padding-bottom: calc(var(--strip-h, 16rem) + var(--bar-h, 0px) + var(--s4)); }   /* nav-shell: the bar sits below the strip */
+  body.held main { padding-bottom: calc(var(--strip-h, 16rem) + var(--bar-h, 0px) + var(--s4));   /* nav-shell: the bar sits below the strip */ }
   body.held #strip { position: fixed; top: auto; bottom: 0; left: 0; right: 0; border-bottom: 0; border-top: 1px solid var(--line);
     padding: var(--s2) var(--s3); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); align-items: end; }
   body.held #strip .controls { display: contents; }
