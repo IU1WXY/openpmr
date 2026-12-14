@@ -345,3 +345,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 14 Dec 2026 kept-parts (Opus xhigh): 106,818 tokens, 39 tool calls, 9 min; 9 rewrite, 3 keep, E1 is P-14; 11 jobs ordered; 6 questions for the owner
 - 14 Dec 2026 bandpath-fix (Opus high): 112,212 tokens, 57 tool calls, 24 min; the band path follows each main-loop pass, key-up reason 61, diag reads the LO; builds, make test check and panelsim not run (CPU load); part 2 running
 - 14 Dec 2026 screen-read (Opus high): 129,017 tokens, 42 tool calls, 20 min; PI2 reads 00 in all 150 diag records; `screen --write` reads the panel ID by pins over SWD (radio row with the owner); plan B in docs/screen-model.md
+- 14 Dec 2026 mode-row-push (Opus high): 86,336 tokens, 45 tool calls, 21 min; the firmware already pushes the Mode row; the app's Sideband locked on USB-only modes; a SET_VALUE isn't pushed to a second link (part 2); full checks not run (CPU load)
