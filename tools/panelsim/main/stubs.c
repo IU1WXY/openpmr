@@ -475,7 +475,9 @@ uint32_t Pmr171Flash_FreeSlots(void) { return 0xFFFFu; }
 uint32_t Pmr171Pll_LastHz(void);
 uint32_t Pmr171Pll_LastHz(void) { return 0; }
 uint32_t Pmr171RfPath_AppliedHz(void);
-uint32_t Pmr171RfPath_AppliedHz(void) { return RadioManagement_Dial2TuneFrequency(df.tune_new, TRX_MODE_TX); }
+uint32_t Pmr171RfPath_AppliedHz(void) { return df.tune_new; } /* the TX signal's, as the key-up check asks */
+void Pmr171RfPath_NoteSignal(uint32_t hz);
+void Pmr171RfPath_NoteSignal(uint32_t hz) { (void)hz; }
 int Pmr171Hop_Running(void);
 int Pmr171Hop_Running(void) { return 0; }
 int32_t Pmr171RfPath_DbmOffset(void);

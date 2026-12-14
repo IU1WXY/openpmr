@@ -310,8 +310,8 @@ build/test_keyup_ops: $(TXSW) $(EEC) softi2c/softi2c.c test/test_keyup_ops.c tes
 build/test_rfp_startup: $(EEC) $(EXP) $(BRD) $(RFP) test/test_rfp_startup.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_bandfollow: test/test_bandfollow.c rfpath/bandfollow.h | build
-	$(CC) $(CFLAGS) test/test_bandfollow.c -o $@
+build/test_bandfollow: test/test_bandfollow.c $(EXP) $(RFP) rfpath/bandfollow.h | build
+	$(CC) $(CFLAGS) test/test_bandfollow.c $(EXP) $(RFP) -o $@
 
 build/test_txswitch: $(TXSW) test/test_txswitch.c | build
 	$(CC) $(CFLAGS) $^ -o $@

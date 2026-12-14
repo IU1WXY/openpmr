@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "bandfollow.h"
+#include "rfpath.h"
 
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
@@ -90,6 +91,59 @@ int main(void)
     CHECK(bpf_tx_mismatch(3503000u, 6991000u));
     CHECK(bpf_tx_mismatch(3503000u, 0u));
     CHECK(!bpf_tx_mismatch(3503000u, 3503000u));
+
+    /* part 2: the signal's frequency. RIT counts in receive only; the TX dial already holds XIT */
+    CHECK(bpf_signal_hz(7074000u, 1, 0) == 7074000u);
+    CHECK(bpf_signal_hz(7074000u, 1, -400) == 7073600u && bpf_signal_hz(7074000u, 1, 1000) == 7075000u);
+    CHECK(bpf_signal_hz(7074000u, 0, 1000) == 7074000u);
+
+    /* part 2: every filter edge of every model's table, found by scan, each side, RX and TX: the
+     * choice by the signal is the dial's own; the LO (12 kHz below) would pick the other filter */
+    unsigned edges = 0, lo_wrong = 0;
+    for (uint8_t a = 1; a <= 3; a++)
+        for (uint8_t b = 0; b <= 7; b++)
+        {
+            const rfp_variant_t v = { a, b, 0 };
+            rfp_target_t p, q;
+            uint32_t prev = 0;
+            int prev_ok = rfp_target(100000u, &v, 0, &p) == RFP_OK;
+            if (rfp_target(14000000u, &v, 0, &q) != RFP_OK)
+                continue; /* not a variant the tables know */
+            for (uint32_t hz = 101000u; hz <= 470000000u; hz += 1000u)
+            {
+                const int ok = rfp_target(hz, &v, 0, &q) == RFP_OK;
+                const int differ = ok != prev_ok || (ok && (q.bpf_entry != p.bpf_entry || q.lpf != p.lpf));
+                if (differ && ok && prev_ok)
+                {
+                    uint32_t lo = hz - 1000u, hi = hz; /* the edge: the first Hz of the new filter */
+                    while (hi - lo > 1u)
+                    {
+                        const uint32_t mid = lo + (hi - lo) / 2u;
+                        rfp_target_t m;
+                        (void)rfp_target(mid, &v, 0, &m);
+                        if (m.bpf_entry == p.bpf_entry && m.lpf == p.lpf) lo = mid; else hi = mid;
+                    }
+                    for (int rx = 0; rx <= 1; rx++)
+                    {
+                        rfp_target_t below, at, by_lo;
+                        CHECK(rfp_target(bpf_signal_hz(hi - 1u, rx, 0), &v, 0, &below) == RFP_OK
+                              && below.bpf_entry == p.bpf_entry && below.lpf == p.lpf);
+                        CHECK(rfp_target(bpf_signal_hz(hi, rx, 0), &v, 0, &at) == RFP_OK
+                              && at.bpf_entry == q.bpf_entry && at.lpf == q.lpf);
+                        /* a dial 5 kHz above the edge: its LO is 7 kHz below it */
+                        if (rfp_target(hi + 5000u - 12000u, &v, 0, &by_lo) == RFP_OK && hi - prev > 12000u
+                            && (by_lo.bpf_entry != at.bpf_entry || by_lo.lpf != at.lpf))
+                            lo_wrong++;
+                    }
+                    edges++;
+                    prev = hi;
+                }
+                p = q;
+                prev_ok = ok;
+            }
+        }
+    CHECK(edges > 0u && lo_wrong > 0u);
+    printf("test_bandfollow: %u filter edges checked each side, RX and TX\n", edges);
 
     printf("test_bandfollow: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;
