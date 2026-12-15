@@ -3018,3 +3018,18 @@ def test_stale_folder_swept(rig):   # a run killed where nothing could run (SIGK
         (d / "settings-readback.bin").write_bytes(b"\0")
     rig.run("settings-read")
     assert not dead.exists() and live.exists()
+
+
+def test_ft2_lines_decode_time():
+    """ft2-radio: FT2's decode time, all slices of a cycle, in cycles and ms."""
+    run = load_run()
+    w = [0x54325446, 12, 960000, 1920000, 250, 610, 48000, 3]
+    lines = run.ft2_lines([(0x20001000, 4, w)], {"ft2": 0x20001000})
+    assert lines[0] == ("ft2 decode time: 12 decodes; last 960000 cycles (2.0 ms CPU), 250 ms wall, 3 decoded; "
+                        "worst 1920000 cycles (4.0 ms CPU), 610 ms wall; longest slice 48000 cycles (0.10 ms)")
+    assert lines[1].startswith("ft2 worst wall over 500 ms")
+    assert len(run.ft2_lines([(0x20001000, 4, w[:5] + [400] + w[6:])], {"ft2": 0x20001000})) == 1
+    assert run.ft2_lines([(0x20001000, 4, [0] * 8)], {"ft2": 0x20001000}) == [
+        "ft2 decode time: not recorded, FT2 has not been on since start"]
+    assert run.ft2_lines([], {"ft2": 0x20001000}) == ["ft2 decode time: the read of pmr171_ft2_time missing"]
+    assert run.ft2_lines([], {}) == []

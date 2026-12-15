@@ -4,7 +4,7 @@
   'use strict';
   const O = root.Oproto || require('./oproto.js');
   const T = O.T;
-  const SLOT_MS = [0, 15000, 7500]; // by mode: off, FT8, FT4
+  const SLOT_MS = [0, 15000, 7500, , , , , , , 3800]; // by mode: off, FT8, FT4; 9 FT2
   const KEEP_SLOTS = 40, KEEP_LINES = 300;
 
   // ms of the UTC day for a time in ms since 1970 (Date.now()) or a Date
@@ -116,7 +116,7 @@
   }
 
   // FT8_STATE's mode by name: FT8_CTL's, JS8's submodes while JS8 runs, WSPR (7) and Olivia (8)
-  const MODE_NAMES = ['off', 'FT8', 'FT4', 'JS8 Normal', 'JS8 Fast', 'JS8 Turbo', 'JS8 Slow', 'WSPR', 'Olivia or Contestia'];
+  const MODE_NAMES = ['off', 'FT8', 'FT4', 'JS8 Normal', 'JS8 Fast', 'JS8 Turbo', 'JS8 Slow', 'WSPR', 'Olivia or Contestia', 'FT2'];
   const modeName = m => MODE_NAMES[m] || 'mode ' + m;
   const api = { MODE_NAMES, modeName, STATION_LABEL, stationFromSetting, readStation, setMode, setClock, dayMs, slotTime, timeOfDay, cells, Decodes, SLOT_MS,
     HZ_MIN, HZ_MAX, checkCall, checkGrid, parseStation, setStation, send, stop, txLine, caller };

@@ -1160,7 +1160,7 @@ def decode_diag(reads, ctx, rec):
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
         % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + bk_lines(w2, nw) + screen_lines(w1, w2) + \
-        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx)   # an older image: no panel DMA line
+        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + ft2_lines(reads, ctx)   # an older image: no panel DMA line
 
 
 STORE_SYM, STORE_WORDS = "pmr171_store_state", 4   # misc/v_eprom/uhsdr_flash.c (rx-store; rx-keys' had 2)
@@ -1218,6 +1218,30 @@ def mpu_region_line(r, rbar, rasr):
             " AP %d, XN %d, subregions off 0x%02x%s"
             % (r, rbar, rasr, base, sz, tex, c, b, s, "cached" if cached else "not cached",
                rasr >> 24 & 7, rasr >> 28 & 1, rasr >> 8 & 0xFF, "; covers bank 2" if over else ""))
+
+
+FT2_SYM, FT2_WORDS, FT2_MAGIC = "pmr171_ft2_time", 8, 0x54325446   # firmware/ft2/ft2.h struct ft2_time, "FT2T"
+CYCLES_PER_MS = 480000                                              # the M7 at 480 MHz (FT8_STATE's slice_cycles)
+FT2_LATE_MS = 500                                                   # ft2.h: a cycle whose audio starts later isn't decoded
+
+
+def ft2_lines(reads, ctx):
+    """FT2's decode time (the fork's pmr171_ft2_time: all slices of a cycle's decode), when the image has it."""
+    if ctx.get("ft2") is None:
+        return []
+    w = words_at(reads, ctx["ft2"], FT2_WORDS, 0)
+    if w is None:
+        return ["ft2 decode time: the read of %s missing" % FT2_SYM]
+    if w[0] != FT2_MAGIC:
+        return ["ft2 decode time: not recorded, FT2 has not been on since start"]
+    out = ["ft2 decode time: %d decodes; last %d cycles (%.1f ms CPU), %d ms wall, %d decoded; worst %d cycles "
+           "(%.1f ms CPU), %d ms wall; longest slice %d cycles (%.2f ms)"
+           % (w[1], w[2], w[2] / CYCLES_PER_MS, w[4], w[7], w[3], w[3] / CYCLES_PER_MS, w[5], w[6],
+              w[6] / CYCLES_PER_MS)]
+    if w[5] > FT2_LATE_MS:
+        out.append("ft2 worst wall over %d ms: a cycle after it may have gone undecoded (ft2.c subblock_done)"
+                   % FT2_LATE_MS)
+    return out
 
 
 def mpu_lines(reads, ctx):
@@ -1808,8 +1832,9 @@ def prepare(args, tmp, dry_run):
             ctx["store_n"] = 2                                  # an image before rx-store
             ctx["store"] = diag_symbol(args.elf, STORE_SYM, 2, need=False)
         ctx["mpu"] = diag_symbol(args.elf, MPU_SYM, MPU_WORDS, need=False)
+        ctx["ft2"] = diag_symbol(args.elf, FT2_SYM, FT2_WORDS, need=False)
         log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
-                                                      (ctx["mpu"], MPU_WORDS))
+                                                      (ctx["mpu"], MPU_WORDS), (ctx["ft2"], FT2_WORDS))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
     if row == "key-code":
