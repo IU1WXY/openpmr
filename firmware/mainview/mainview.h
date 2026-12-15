@@ -86,11 +86,11 @@ const char *mv_fmt_pstep(int high, uint8_t step, uint8_t set, char *out);
 enum { MV_TUN_OFF = 0x55524b, MV_TUN_MATCHED = 0x5fd35f };
 uint32_t mv_tuner_rgb(unsigned icon);
 
-/* "14.074.000", right-aligned in 10 characters as the mockup's fmtF; out holds 11. */
+/* "14.074.000", right-aligned in 10 characters as the mockup's fmtF; 100 MHz up all 11 or 12
+ * ("146.520.001", vhf-ui); out holds 13. */
 const char *mv_fmt_freq(uint32_t hz, char *out);
-/* enc-step: the step's digit as mv_fmt_freq(hz) shows it, as an index into its 10 characters,
- * or -1 when that digit is cut off. 100 MHz and up the text is 11 or 12 long and its first 10
- * are shown (the 1 Hz digit gone, 1 GHz up the 10 Hz too), so the index moves with the width. */
+/* enc-step: the step's digit as mv_fmt_freq(hz) shows it, as an index into its text (10, or 11
+ * or 12 from 100 MHz: vhf-ui shows every digit), or -1 for no step mark. */
 int mv_step_col(uint32_t hz, uint32_t step_hz);
 /* 2400 -> "2.4k", 12000 -> "12k", 500 -> "500"; out holds 8. */
 const char *mv_fmt_width(uint32_t hz, char *out);

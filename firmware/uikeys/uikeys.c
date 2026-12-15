@@ -330,6 +330,12 @@ const uk_bmode_row_t uk_bmode_rows[] = {
     /* the PMR-171's; every model and variant until the others are traced */
     { UK_BM_ANY, UK_BM_ANY, 144000000u, 148000000u, UK_BM_FM },
     { UK_BM_ANY, UK_BM_ANY, 420000000u, 450000000u, UK_BM_FM },
+    /* vhf-ui: the rest of VHF and UHF FM, for any band memory there: 1.25 m, the VHF services
+     * (MURS, marine, weather radio) and the UHF ones (FRS/GMRS) */
+    { UK_BM_ANY, UK_BM_ANY, 148000001u, 174000000u, UK_BM_FM },
+    { UK_BM_ANY, UK_BM_ANY, 219000000u, 225000000u, UK_BM_FM },
+    { UK_BM_ANY, UK_BM_ANY, 450000001u, 470000000u, UK_BM_FM },
+    { UK_BM_ANY, UK_BM_ANY,   5250000u,   5450000u, UK_BM_USB },  /* vhf-ui: 60 m is USB by convention */
     { UK_BM_ANY, UK_BM_ANY, 118000000u, 137000000u, UK_BM_AM },   /* the air band */
     { UK_BM_ANY, UK_BM_ANY,          0u,   9999999u, UK_BM_LSB },
     { UK_BM_ANY, UK_BM_ANY,   10000000u, 0xFFFFFFFFu, UK_BM_USB },
