@@ -39,6 +39,7 @@ static const unsigned char sim_zero[4096] __attribute__((aligned(8)));
 #include "uhsdr_math.h"
 #include "uhsdr_rtc.h"
 #include "ui_driver.h"
+#include "radio_management.h"
 #include "ui_menu.h"
 #include "ui_rotary.h"
 #include "ui_vkeybrd.h"
@@ -249,6 +250,7 @@ int Pmr171TxSwitch_Other(const void *o) { (void)o; return 0; }   /* 0: done (tx-
 int Pmr171TxCarrier_Key(uint32_t hz) { (void)hz; return 0; }     /* 0: done (tx-carrier) */
 void Pmr171TxCarrier_Unkey(int part) { (void)part; }
 int Pmr171TxCarrier_Faulted(void) { return 0; }                  /* tx-carrier-2: no unkey fault */
+int32_t Pmr171TxCarrier_CwOffset(uint32_t hz) { (void)hz; return 0; }   /* bandpath-fix part 3: no CW carrier offset */
 int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }   /* txif-import: the TX IF taken as loaded */
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: FM from 28 MHz taken as known */
 void Pmr171EepromCal_UseCoupling(void) { }   /* tx-vu-3 */
@@ -474,6 +476,16 @@ uint32_t Pmr171Flash_FreeSlots(void) { return 0xFFFFu; }
 
 /* smeter-fix: the S-meter offset lives in pmr171_rfpath_glue.c, which the sim does not build */
 #include <stdint.h>
+/* bandpath-fix: no LO and no band path in the sim. The follower sees no LO (0) and does nothing; the
+ * key-up's band path check sees the TX frequency's, so a sim key-up goes on as before. */
+uint32_t Pmr171Pll_LastHz(void);
+uint32_t Pmr171Pll_LastHz(void) { return 0; }
+uint32_t Pmr171RfPath_AppliedHz(void);
+uint32_t Pmr171RfPath_AppliedHz(void) { return df.tune_new; } /* the TX signal's, as the key-up check asks */
+void Pmr171RfPath_NoteSignal(uint32_t hz);
+void Pmr171RfPath_NoteSignal(uint32_t hz) { (void)hz; }
+int Pmr171Hop_Running(void);
+int Pmr171Hop_Running(void) { return 0; }
 int32_t Pmr171RfPath_DbmOffset(void);
 int32_t Pmr171RfPath_DbmOffset(void) { return -12; }
 

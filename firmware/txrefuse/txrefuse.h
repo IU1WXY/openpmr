@@ -38,6 +38,7 @@ typedef enum {
     TXR_FM_HI_UNKNOWN,  /* tx-vu: FM from 28 MHz, a BK4819 direct value not known (txc_fm_hi_unknown), 58 */
     TXR_PWR_CAL_UNKNOWN,/* tx-vu-2: the band's coupling factor not from the unit's store, or above 60 MHz (eepromcal_cpl_held), 59 */
     TXR_PRACTICE,       /* dead-settings: CW practice on (the stock's TRAINING): no TX at all, 60 */
+    TXR_PATH_MISMATCH,  /* bandpath-fix: the band path is not the TX frequency's (bandfollow): nothing keys, 61 */
     TXR_COUNT
 } txr_reason_t;
 

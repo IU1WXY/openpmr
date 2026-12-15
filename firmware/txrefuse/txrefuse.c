@@ -53,6 +53,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_FM_HI_UNKNOWN]   = { "TX off: FM >28 MHz not known", 1 },
     [TXR_PWR_CAL_UNKNOWN] = { "TX off: meter cal not known", 1 },
     [TXR_PRACTICE]        = { "TX off: CW practice", 1 },
+    [TXR_PATH_MISMATCH]   = { "TX off: band filter not set", 1 },
 };
 
 txr_reason_t txr_from_txp(txp_result_t r)

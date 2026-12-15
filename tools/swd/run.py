@@ -1404,7 +1404,9 @@ def rx_lines(w):
 # fm_refused; pmr171_rfpath_diag (pmr171_rfpath_glue.c): calls, variant fails, rfp_apply's last
 # result (-1 none yet), its frequency, then (from rx-fix's images) the variant: the row 0 read's
 # state, A, the saved model, the model used
-EXPS_SYM, EXPS_WORDS, RFPD_SYM, RFPD_WORDS = "pmr171_expanders", 7, "pmr171_rfpath_diag", 5
+EXPS_SYM, EXPS_WORDS, RFPD_SYM, RFPD_WORDS = "pmr171_expanders", 7, "pmr171_rfpath_diag", 8
+RFPD_WORDS_VARIANT = 5                                      # before bandpath-fix: no applied and LO words
+RFPD_WORDS_LO = 7                                           # bandpath-fix part 1 images: no signal word
 RFPD_WORDS_OLD = 4                                          # images F and G: no variant word
 RFP_READY = {0: "not read yet", 1: "read", 2: "not in the tables"}
 RFP_RESULTS = {-1: "none yet", 0: "OK", 1: "bad variant", 2: "expander I/O failed", 3: "refused",
@@ -1429,7 +1431,18 @@ def band_lines(ew, rw):
             out.append("band path variant: row 0 %s, A %d, model setting 0x%02x, model used %s"
                        % (RFP_READY.get(v & 0xFF, "unknown %d" % (v & 0xFF)), v >> 8 & 0xFF,
                           v >> 16 & 0xFF, "none (nothing switched)" if used == 0xFF else used))
+        if len(rw) >= RFPD_WORDS:
+            out.append(bandfollow_line(rw[5], rw[6], rw[7]))
     return out
+
+
+def bandfollow_line(applied, lo, signal):
+    """bandpath-fix: the band path's last applied frequency beside the signal's (the dial in use, RIT in
+    receive; the TX dial keyed), the LO shown too. Part 2: the filters are chosen by the signal, never the
+    LO (dial less 12 kHz). Apart is a problem, except while Hop runs or a change is under way."""
+    state = ("signal not set yet" if signal == 0 else "matches" if applied == signal
+             else "apart (expected only while Hop runs)")
+    return "band path for the signal: applied %d Hz, signal %d Hz, LO %d Hz, %s" % (applied, signal, lo, state)
 
 
 # panel-diag: the fork's pmr171_lcdlog_t (pmr171_power_glue.h): 8 header words, 48 commands of
@@ -1540,6 +1553,8 @@ PROBLEM_FIELDS = (
     ("panel DMA timed out", r"^panel DMA: .*timed out (\d+),", _n()),
     ("scope FFT frames dropped", r"^scope: (\d+) FFT frames dropped", _n()),
     ("band path FM moves refused", r"^expanders: .*FM moves refused (\d+)", _n()),
+    ("band path not the signal's", r"^band path for the signal: (applied \d+ Hz, signal \d+ Hz), .*apart",
+     lambda m: None),
     ("band path last apply", r"^band path: .*last apply -?\d+ \((?!OK\)|none yet\))([^)]*)\)",
      lambda m: None),
     ("store error state 0x05", r"^rx store 0x\w+: .*store error, no store", lambda m: None),
@@ -1878,14 +1893,14 @@ def prepare(args, tmp, dry_run):
         rd = "mdw 0x%08x %d" % (a, ctx["diag_n"])
         log = ["mdw 0x%08x %d" % (g, LCDLOG_WORDS)] if g is not None else []
         ctx["exps"] = e = diag_symbol(args.elf, EXPS_SYM, EXPS_WORDS, need=False)
-        ctx["rfpd_n"] = RFPD_WORDS
-        try:
-            r = diag_symbol(args.elf, RFPD_SYM, RFPD_WORDS, need=False)
-        except Refused as ex:
-            if " bytes in " not in str(ex):
-                raise
-            ctx["rfpd_n"] = RFPD_WORDS_OLD                   # an older image's 4 words
-            r = diag_symbol(args.elf, RFPD_SYM, RFPD_WORDS_OLD, need=False)
+        for n in (RFPD_WORDS, RFPD_WORDS_LO, RFPD_WORDS_VARIANT, RFPD_WORDS_OLD):   # an older image's 7, 5 or 4 words
+            ctx["rfpd_n"] = n
+            try:
+                r = diag_symbol(args.elf, RFPD_SYM, n, need=False)
+                break
+            except Refused as ex:
+                if " bytes in " not in str(ex) or n == RFPD_WORDS_OLD:
+                    raise
         ctx["rfpd"] = r
         try:
             ctx["store_n"] = STORE_WORDS
