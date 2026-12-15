@@ -45,4 +45,53 @@ static inline uint16_t filtsel_start(filtsel_get_t get, uint16_t n, unsigned fmo
 {
     return filtsel_allows(get, n, fmode, remembered) ? remembered : filtsel_default(get, n, fmode, want);
 }
+/* bw-cycle: the BW key. UHSDR's PATH_USE_RULES offered only the paths in the mode's path memory (slots 1-4,
+ * empty but for FM's) and Custom, so SSB and CW went to Custom and stayed there, and AM never moved. Now each
+ * press takes the next width the mode allows, narrow to wide (width ids rise with the width, FilterInfo),
+ * then the custom path (0: none) when the mode allows it, then round to the narrowest, as the stock's BW
+ * steps its paths in table order and wraps (docs/stock-firmware.md). A width with several paths (centres,
+ * LPF and BPF) takes the one named as the mode's default when it has one, else its first. */
+static inline uint16_t filtsel_width_path(filtsel_get_t get, uint16_t n, unsigned fmode, uint8_t id,
+                                          filtsel_dflt_t want, uint16_t custom)
+{
+    uint16_t first = 0;
+    for (uint16_t p = 1; p < n; p++) {
+        filtsel_path_t d;
+        get(p, &d);
+        if (p == custom || (d.modes & (1u << fmode)) == 0 || d.id != id)
+            continue;
+        if (want.name == NULL || (d.name != NULL && strcmp(d.name, want.name) == 0))
+            return p;
+        if (first == 0)
+            first = p;
+    }
+    return first;
+}
+/* the path after cur; from a path the mode doesn't allow, the one after the mode's default; 0 when none */
+static inline uint16_t filtsel_bw_next(filtsel_get_t get, uint16_t n, unsigned fmode, uint16_t cur,
+                                       filtsel_dflt_t want, uint16_t custom)
+{
+    if (!filtsel_allows(get, n, fmode, cur))
+        cur = filtsel_default(get, n, fmode, want);
+    if (cur == 0)
+        return 0;
+    filtsel_path_t c;
+    get(cur, &c);
+    const _Bool on_custom = custom != 0 && cur == custom;
+    _Bool up = 0, low = 0;
+    uint8_t up_id = 0, low_id = 0;   /* the next wider width, and the narrowest */
+    for (uint16_t p = 1; p < n; p++) {
+        filtsel_path_t d;
+        get(p, &d);
+        if (p == custom || (d.modes & (1u << fmode)) == 0)
+            continue;
+        if (!low || d.id < low_id) { low = 1; low_id = d.id; }
+        if (!on_custom && d.id > c.id && (!up || d.id < up_id)) { up = 1; up_id = d.id; }
+    }
+    if (up)
+        return filtsel_width_path(get, n, fmode, up_id, want, custom);
+    if (!on_custom && filtsel_allows(get, n, fmode, custom))
+        return custom;
+    return low ? filtsel_width_path(get, n, fmode, low_id, want, custom) : cur;
+}
 #endif
