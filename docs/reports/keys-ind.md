@@ -10,7 +10,9 @@ Branch `keys-ind` here and in the fork. Commits: 4ff2e56f (uikeys and host tests
 Tests: test_uikeys `test_keys_ind` (rows, hold, notice kept past the key line and a panel closing, the TX lock refusing through `txp_check`, volume 0 and back). Each new line taken out fails (7 mutants: 7, 8, 8, 1, 1, 2, 9 failures; the panel row out: 12). Three old checks for the one-row panel and the empty PA hold changed to the new design; one (arrows in the PA panel) now checks `s.row != 0`, weaker than an exact row: the coordinator may pin it.
 Counts on 4ff2e56f: test_uikeys 11096 checks 0 failed, test_uikeys_rxonly same, test_uiapps 66418 0 failed.
 
-Next: panelsim check (scenes txoffnote, mutenote), then `tools/build-uhsdr.sh firmware-pmr171`.
+Build on fork d1792fe84 (this repo fc9c4ee0): `tools/build-uhsdr.sh firmware-pmr171` rc 0, 36 warnings, layout ok, bank 1 74580 B free.
+Not run: the panelsim check. It has no scene filter and its full run passed 280 s, so it was stopped (group confirmed gone) to keep the budget for the build; the scenes txoffnote and mutenote are written but unchecked, and whether the 31-char notice fits in pixels is not known until they run.
+Next: the coordinator's merge check runs panelsim with the two new scenes.
 
 ## Radio rows for the owner
 1. PA press: six rows; change HF limit and TX range, then check Settings, Transmit shows the same.
