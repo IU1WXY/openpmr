@@ -28,7 +28,7 @@ static const uk_entry_t map_main[UK_KEYS] = {
     [UK_RX]    = E(RIT,         NONE,  PANEL,       RIT,   0, 1),
     [UK_NR]    = E(NR,          NONE,  DISPLAY,     NONE,  0, 1),
     [UK_DSP]   = E(PANEL,       DSP,   NR_OFF,      NONE,  0, 1),
-    [UK_PA]    = E(PANEL,       PA,    NONE,        NONE,  0, 1),  /* hold: nothing, ours has no power range (pa-panel) */
+    [UK_PA]    = E(PANEL,       PA,    TX_LOCK,     NONE,  0, 1),  /* hold: TX off or on, the TX lock setting (keys-ind, the owner 15 Dec 2026) */
     [UK_TUNE]  = E(TUNER,       NONE,  TUNE_TX,     NONE,  1, 1),
     [UK_DOT]   = E(DMR,         NONE,  CARRIER,     NONE,  1, 1),
     [UK_PWR]   = E(METER,       NONE,  POWER_OFF,   NONE,  0, 1),
@@ -46,7 +46,11 @@ static const char *const o_burst[] = {"off", "1750 Hz", "2135 Hz"};   /* Setting
 static const char *const o_usbfmt[] = {"receive audio", "I/Q for SDR"};   /* Settings row 436, the stock's USB or SDR */
 static const char *const o_nrt[] = {"SPECTRAL", "LMS"};
 static const char *const o_fmdev[] = {"2.5 kHz", "5 kHz"}, *const o_none[] = {"none of its own yet"};
-static const char *const o_fdv[] = {"1600", "700D"}, *const o_offon[] = {"off", "on"}, *const o_sent[] = {"from phone or laptop"}, *const o_side[] = {"USB", "LSB"};   /* 700E: not in the fork's codec2 */
+static const char *const o_fdv[] = {"1600", "700D"}, *const o_offon[] = {"off", "on"}, *const o_sent[] = {"from phone or laptop"}, *const o_side[] = {"USB", "LSB"};
+/* keys-ind: the Settings rows' own choices (settings.c o_range, o_tunepwr: the level index is 25 - step) */
+static const char *const o_txrange[] = {"filters", "regional", "wide open"};
+static const char *const o_tunepwr[] = {"25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13",
+    "12", "11", "10", "9", "8", "7", "6", "5", "4", "3", "2", "1", "as TX power"};   /* 700E: not in the fork's codec2 */
 #define NUM(l, u, lo, hi, st, d, src, c) { l, u, NULL, lo, hi, st, d, 0, 0, UK_SRC_##src, c }
 #define OPT(l, o, d, src, c) { l, "", o, 0, (int16_t)(sizeof o / sizeof o[0] - 1), 1, d, 0, 1, UK_SRC_##src, c }
 /* The mockup's POP, its rows and words; the bound rows take rxpanel's and cwpanel's
@@ -76,8 +80,12 @@ static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
         NUM("Notch", " Hz", 200, 5000, 5, 800, MENU, UK_MENU_NOTCH_F),          /* the menu's bounds and step */
         NUM("Notch width", " Hz", 10, 600, 10, 80, MENU, UK_MENU_NOTCH_W),
         OPT("TONE", o_onoff, 0, MENU, UK_MENU_PEAK) } },
-    [UK_P_PA] = { "Power", UK_PA, 1, {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
-        NUM("Power step", "", 1, 25, 1, 5, PWR, UK_PWR_STEP) } },
+    [UK_P_PA] = { "Power", UK_PA, 6, {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
+        NUM("Power step", "", 1, 25, 1, 5, PWR, UK_PWR_STEP),
+        /* keys-ind: the Transmit group's power rows, their ranges and defaults (settings.c 672-674, 490, 313) */
+        OPT("Watt limit", o_offon, 1, SET, UK_SET_WATT_ON), NUM("HF limit", " W", 1, 50, 1, 21, SET, UK_SET_WATT_HF),
+        NUM("VHF/UHF limit", " W", 1, 50, 1, 6, SET, UK_SET_WATT_VU), OPT("TX range", o_txrange, 0, SET, UK_SET_TX_RANGE),
+        OPT("Tune power", o_tunepwr, 25, SET, UK_SET_TUNE_PWR) } },
     [UK_P_CW] = { "CW keyer", UK_BAND, 4, {
         NUM("Speed", " WPM", 5, 48, 1, 22, CW, CWP_SPEED), OPT("Keyer", o_key, 0, CW, CWP_KEY),
         NUM("Pitch", " Hz", 400, 2000, 10, 600, CW, CWP_STF), OPT("Break-in", o_bkin, 0, NONE, 0) } },
@@ -140,7 +148,8 @@ int32_t uk_spec_from_uhsdr(unsigned ctl, int32_t u)
 
 unsigned uk_set_key(unsigned ctl)
 {
-    static const uint16_t key[UK_SETS] = { 372, 303, 436, 79 };   /* Line out level, FM tone burst, USB to the PC, Line in gain */
+    static const uint16_t key[UK_SETS] = { 372, 303, 436, 79, 672, 673, 674, 490, 313 };   /* Line out level, FM tone burst, USB to the PC, Line in gain;
+                                                                    * keys-ind: Watt limit, HF and VHF/UHF watt limit, TX range, Tune power */
     return ctl < UK_SETS ? key[ctl] : 0u;
 }
 
@@ -645,6 +654,7 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
         break;
     }
     case UK_A_MUTE: s->muted = !s->muted; o.arg = s->muted; break;
+    case UK_A_TX_LOCK: o.arg = !s->tx_off; break;   /* keys-ind: the glue sets the TX lock row, then reads it into tx_off */
     case UK_A_RIT: o.arg = (int32_t)uk_rx_next(&s->rx); break;   /* R/X: off, RIT, XIT (dead-keys) */
     case UK_A_ENTRY: s->entry_on = 1; s->entry[0] = (char)('0' + arg); s->entry[1] = 0; break;
     case UK_A_PANEL:
@@ -701,6 +711,20 @@ size_t uk_bar(const uk_state_t *s, const uk_pair_t **out)
 }
 
 int uk_bar_on(const uk_state_t *s) { return s->bar_always || s->bar_ms > 0; }
+
+void uk_vol_seen(uk_state_t *s, int32_t vol)
+{
+    s->muted = vol <= 0;
+    if (vol > 0)
+        s->vol_last = (int16_t)vol;
+}
+
+int32_t uk_unmute_vol(const uk_state_t *s) { return s->vol_last > 0 ? s->vol_last : UK_VOL_DEFAULT; }
+
+const char *uk_notice(const uk_state_t *s)
+{
+    return s->tx_off && s->muted ? UK_NOTE_BOTH : s->tx_off ? UK_NOTE_TX : s->muted ? UK_NOTE_MUTE : NULL;
+}
 
 void uk_tick(uk_state_t *s, uint32_t dt_ms)
 {
