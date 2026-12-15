@@ -10,7 +10,7 @@ Also new: CW transmits (about 10 W on 40 m so far, cause not found), R/X gives R
 
 If you have a wattmeter: on 40 m FM, key for 3 seconds at steps 5, 10, 15 and 25, and send me your meter's watts and the radio's reading each time.
 
-Thanks to Aram (aramder) for the transmit findings from their own radio.
+Aram (aramder on GitHub) is joining OpenPMR as a regular developer. I'm super excited and grateful to have them. Their transmit findings from their own radio already helped with this build.
 
 Test build, one radio, mine. Keep your stock FW-NEW.bin.
 
