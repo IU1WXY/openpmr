@@ -37,7 +37,7 @@ int fx_run_start(struct fx_run *r, const struct fx_seq_cfg *c, uint8_t mode, uin
                  uint16_t hz, const char *text, uint8_t wd_min, uint32_t ms)
 {
     if (!fx_run_call_ok(c->mycall) || !fx_run_grid_ok(c->mygrid)) return FXR_E_CALL;
-    if (mode > FX_FT4 || how < FXR_CQ || how > FXR_TEXT || parity > 1 || hz < FXR_HZ_MIN || hz > FXR_HZ_MAX
+    if (mode > FX_FT2 || how < FXR_CQ || how > FXR_TEXT || parity > 1 || hz < FXR_HZ_MIN || hz > FXR_HZ_MAX
         || wd_min < FXR_WD_MIN || wd_min > FXR_WD_MAX) return FXR_E_VALUE;
     struct fx_decode d;
     if (how != FXR_CQ && (!text || !text[0] || strlen(text) >= FX_TEXT_LEN)) return FXR_E_VALUE;

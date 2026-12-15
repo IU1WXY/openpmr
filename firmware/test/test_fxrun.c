@@ -52,6 +52,10 @@ static void t_values(void)
     CHECK(fx_run_start(&r, &badgrid, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0) == FXR_E_CALL, "bad grid");
     CHECK(r.run == FXR_IDLE && keys_in(&r, 0, 4) == 0, "refused start keys nothing");
     CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 199, NULL, 6, 0) == FXR_E_VALUE, "hz 199");
+    CHECK(fx_run_start(&r, &cfg, FX_FT2 + 1, FXR_CQ, 0, 1500, NULL, 6, 0) == FXR_E_VALUE, "mode past FT2");
+    CHECK(fx_run_start(&r, &cfg, FX_FT2, FXR_CQ, 0, 1500, NULL, 6, 0) == FXR_OK && r.mode == FX_FT2, "FT2 starts");
+    CHECK(fx_run_late_ms(FX_FT2) == 380u, "FT2: a tenth of its 3.8 s cycle");
+    fx_run_stop(&r, FXR_S_LINK);
     CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 2901, NULL, 6, 0) == FXR_E_VALUE, "hz 2901");
     CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 2, 1500, NULL, 6, 0) == FXR_E_VALUE, "parity 2");
     CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 0, 0) == FXR_E_VALUE, "watchdog 0");

@@ -6,6 +6,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stddef.h>
 #include <string.h>
 #include "arena.h"
 #include "ft2.h"
@@ -61,6 +62,16 @@ static int run_slot(struct ft2 *e, uint32_t rate)
     for (uint32_t i = 0; i < n; i += step) ft2_feed(e, slot_buf + i, step, t0 + i * 1000LL / rate);
     if (!(ft2_poll(e, t0 + FT2_PERIOD_MS, NULL) & FX_EV_DECODE)) return -1;
     return ft2_decode(e);
+}
+
+/* slot_buf fed as a new slot, as run_slot, without its decode: true once it waits for one */
+static bool feed_slot(struct ft2 *e, uint32_t rate)
+{
+    const uint32_t n = SLOT_N * (rate / 12000u), step = rate / 100u;
+    static int64_t next = 5000;
+    const int64_t t0 = next++ * FT2_PERIOD_MS;
+    for (uint32_t i = 0; i < n; i += step) ft2_feed(e, slot_buf + i, step, t0 + i * 1000LL / rate);
+    return (ft2_poll(e, t0 + FT2_PERIOD_MS, NULL) & FX_EV_DECODE) != 0;
 }
 
 static struct ft2 *open12(uint32_t rate)
@@ -225,6 +236,74 @@ static void test_snr(bool table)
     ft2_close(e);
 }
 
+/* the radio's slices (ft2-radio): the same list as the whole decode; the search FT2_SEARCH_ROWS rows a call */
+static void test_sliced(void)
+{
+    struct ft2 *e = open12(12000);
+    CHECK(make_slot("CQ K1ABC FN42", 1000.0f, 0.2f, -6.0f, 12000) == 0);
+    CHECK(feed_slot(e, 12000));
+    const int whole = ft2_decode(e);
+    int nw;
+    const struct fx_decode *lw = ft2_list(e, &nw);
+    static struct fx_decode keep[FX_MAX_DECODES];
+    memcpy(keep, lw, sizeof keep[0] * (size_t)nw);
+    CHECK(whole >= 1 && find(e, "CQ K1ABC FN42") != NULL);
+    int r, calls = 0;
+    CHECK(feed_slot(e, 12000));
+    while ((r = ft2_decode_step(e, 1 << 30)) == FX_DECODE_MORE) calls++;
+    printf("test_sliced: %d search slices\n", calls);
+    CHECK(calls >= 60 && calls <= 80);       /* 2 x 2 subs x 74 time offsets (3.8 s of 24 ms blocks), 4 a call */
+    CHECK(r == whole);
+    const int search = calls;
+    calls = 0;
+    CHECK(feed_slot(e, 12000));
+    while ((r = ft2_decode_step(e, 1)) == FX_DECODE_MORE) calls++;
+    CHECK(r == whole);
+    CHECK(calls > search + 1);               /* the candidates one a call after the search */
+    int n1;
+    const struct fx_decode *l1 = ft2_list(e, &n1);
+    CHECK(n1 == nw);
+    for (int i = 0; i < n1 && i < nw; i++)
+        CHECK(strcmp(l1[i].text, keep[i].text) == 0 && l1[i].hz == keep[i].hz && l1[i].dt_cs == keep[i].dt_cs);
+    CHECK(ft2_decode_step(e, 1) == -1);      /* nothing waits */
+    ft2_close(e);
+}
+
+/* the cycle clock: POTACAT's 3.8 s cycles from the epoch, from the time of day and the date */
+static void test_clock(void)
+{
+    CHECK(ft2_days_from_civil(1970, 1, 1) == 0);
+    CHECK(ft2_days_from_civil(2000, 1, 1) == 10957);
+    CHECK(ft2_days_from_civil(2000, 3, 1) == 11017);
+    CHECK(ft2_days_from_civil(2026, 12, 15) == 20802);
+    CHECK(ft2_day_phase_ms(0, FT2_PERIOD_MS) == 0 && ft2_day_phase_ms(1, FT2_PERIOD_MS) == 3200u);
+    CHECK(ft2_day_phase_ms(19, FT2_PERIOD_MS) == 0);   /* 19 days: a whole number of cycles */
+    for (int64_t d = 20802; d < 20802 + 3; d++)
+        for (int64_t t = 0; t < 86400000; t += 7777777) {
+            const int64_t epoch = d * 86400000LL + t;
+            CHECK(ft2_ms_into(FT2_PERIOD_MS, t + ft2_day_phase_ms(d, FT2_PERIOD_MS)) == (int32_t)(epoch % 3800));
+        }
+    CHECK(fx_period_ms(FX_FT2) == 3800u && fx_slot_of(FX_FT2, 7600) == 2 && fx_ms_into(FX_FT2, 7700) == 100);
+    CHECK(fx_period_ms(FX_FT4) == 7500u && fx_period_ms(FX_FT8) == 15000u);
+}
+
+/* the decode-time counter run.py diag reads */
+static void test_time(void)
+{
+    struct ft2_time t;
+    ft2_time_reset(&t);
+    CHECK(t.magic == FT2_TIME_MAGIC && t.decodes == 0);
+    CHECK(sizeof t >= 4u * FT2_TIME_WORDS && offsetof(struct ft2_time, last_n) == 4u * (FT2_TIME_WORDS - 1u));
+    ft2_time_slice(&t, 100, 900, -1);
+    CHECK(t.running == 0 && t.slice_worst == 0);
+    ft2_time_slice(&t, 500, 1000, FX_DECODE_MORE);
+    ft2_time_slice(&t, 700, 1010, FX_DECODE_MORE);
+    ft2_time_slice(&t, 300, 1040, 3);
+    CHECK(t.decodes == 1 && t.last_cyc == 1500u && t.last_ms == 40u && t.last_n == 3u && t.slice_worst == 700u);
+    ft2_time_slice(&t, 200, 5000, 0);
+    CHECK(t.decodes == 2 && t.last_cyc == 200u && t.worst_cyc == 1500u && t.last_ms == 0u && t.worst_ms == 40u);
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -234,6 +313,9 @@ int main(int argc, char **argv)
     test_cross();
     test_messages();
     test_rate_and_late();
+    test_sliced();
+    test_clock();
+    test_time();
     test_snr(table);
     printf("test_ft2: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

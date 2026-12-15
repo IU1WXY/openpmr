@@ -23,7 +23,7 @@
 #define FX_SNR_CAL_FT8 5.5f
 #define FX_SNR_CAL_FT4 4.5f
 
-uint32_t fx_period_ms(enum fx_mode m) { return m == FX_FT4 ? 7500u : 15000u; }
+uint32_t fx_period_ms(enum fx_mode m) { return m == FX_FT2 ? 3800u : m == FX_FT4 ? 7500u : 15000u; }
 
 int64_t fx_slot_of(enum fx_mode m, int64_t utc_ms)
 {
