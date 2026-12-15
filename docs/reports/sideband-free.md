@@ -18,3 +18,12 @@
 ## Radio rows (receive only, for the coordinator)
 1. FT8 on 14.074 USB decodes as before. MODE key, pick LSB: the Mode row stays FT8, demod LSB, dial stays 14.074. Tune to 14.077: the usual FT8 signals decode, same text, offsets as USB at 14.074.
 2. MODE key, pick USB: back to USB, the Mode row still FT8; tune back to 14.074, decodes again.
+
+## Part 2
+- Builds: part 1's 5b3b84a7b (build3.log) rc 0, warnings 36, layout ok, bank 1 73872 B free. Final, fork a721a3fca with master a89fd9d1 (build4.log): rc 0, warnings 36, layout ok, bank 1 73576 B free.
+- TX on LSB (fork a721a3fca, master a89fd9d1): FT8, FT4, JS8 and Olivia sends taken on USB or LSB. On LSB the encoders turn the tones over (`fx_tx_sideband`, `js8_tx_sideband`, `ol_tx_sideband` through `sbflip_bin`, all from `sbflip.h`'s rule), so the RF is USB's tone order. A send keeps the sideband it started on; a flip stops it as a mode change does. WSPR has no sender. No test covers the FT8 glue's `fx_tx_sideband` call (its TX buffer is static to that unit); the encoder itself is tested.
+- Found: part 1's `feed_flip` left `test_send_glue` unable to link (`sbflip.c` not in `SENDG_LIB`); fixed in a89fd9d1.
+- Tests on a89fd9d1 + a721a3fca: test_sbflip 62/0 (JS8 tones on LSB at 3000 - f in order; Olivia's at 3000 - f in 236 of 236 clear windows), test_send_glue 72/0, _rx 7/0, test_olivia_glue 220/0, test_olivia 57/0, test_js8 533/0, test_uikeys 10702/0.
+- Each fails with its key line taken out: the spacing flip in `fx_tx_sideband` and `js8_tx_sideband`, `sbflip_bin` in `send_symbol`, `sbflip_run`'s mix (test_sbflip); `uk_mode_of`'s LSB term, `uk_sb_note`, `uk_sb_flip` (test_uikeys); FT8's and JS8's LSB term, their flip stop, JS8's `js8_tx_sideband` call (test_send_glue); Olivia's `ol_tx_sideband` call, flip stop and LSB term (test_olivia_glue).
+- Not done: the oproto host test that STATE and the pushed SETTING carry the sideband after each way in (out of budget). Not in this part: the per-mode sideband over power off (waits on the store's v3, `store-v3-fix-3`); RTTY, PSK and CW (`decoders-own`, batch 30: a part 3 merges master first).
+- Next: the oproto STATE and SETTING test; the radio rows above, receive only, no key-up.
