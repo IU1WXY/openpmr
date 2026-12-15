@@ -71,6 +71,11 @@
 /tools/check-pmr171-pins.py    @picocryptfan @aramder
 /tools/eeprom-negtest/         @picocryptfan @aramder
 /tools/nor-negtest/            @picocryptfan @aramder
+/tools/layout-negtest/         @picocryptfan @aramder
+/tools/build-uhsdr.sh          @picocryptfan @aramder
+/tools/capped.sh               @picocryptfan @aramder
+/tools/warnings-baseline       @picocryptfan @aramder
+/firmware/Makefile             @picocryptfan @aramder
 /tools/merge-check.sh          @picocryptfan @aramder
 /tools/merge-push-guard.sh     @picocryptfan @aramder
 /tools/job-checks.sh           @picocryptfan @aramder
