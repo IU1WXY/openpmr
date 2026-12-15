@@ -90,6 +90,13 @@ The 116-byte (0x74) record, from the V3.7.6 image (`docs/reports/chan-trace.md`)
 
 CTCSS index order: the stock's table (`0x080d8070`) is UHSDR's: 0 off, then 55 tones from 67.0 to 254.1 Hz, the 50 standard ones plus 150.0 (index 25), 213.8 (45), 221.3 (47), 237.1 (51) and 245.5 (53). Not in the record (none of the writers stores them): a power level, a step, a shift or offset other than TX minus RX, TX off or busy lock, a scan-skip bit, a CW side (CWL or CWR). Encryption keys: not in the record; where they live was not traced. Records 0-1000 are channels; 1001 is the work copy (`docs/reports/settings-trace-3.md`); the current channel number is the block's u16 at 0x20 (channel screens and 0x40 read it).
 
+### CW offsets and the TX audio source (a collaborator's unit, V3.7.2)
+
+Measured on another unit by a collaborating project, 15 Dec 2026, not yet checked on ours (`docs/reports/fw-re-intake.md` #21-#24):
+- CW: at an HF key-up the tune field `ts+0x54` went from 14,049,250 to 64,000,750 Hz in CW, against 14,200,000 to 64,150,000 in FM and USB (a TX IF of 49,950,000 Hz on that unit). The CW transmit I/Q turned at -750 Hz. Their reading, an inference since the dial wasn't logged: receive tunes 750 Hz below the dial and transmit 750 Hz above it, the 750 Hz pitch. Ours models the CW-U carrier at dial - 600 Hz (`docs/reports/txc-cw-tone.md`); a second receiver on ours settles it.
+- TX audio source `ts+0x131` (value map in `docs/reports/stock-377-7.md`): 2 (USB I/Q) on that unit. Keyed by CAT with nothing streaming, the TX buffer held zeros and the meter read 0; set to 0 (mic), an FM key-up gave a steady carrier. Read this byte before comparing a stock CAT key-up that shows no power.
+- CAT PTT 0x07 stays keyed until released: a host that dies between the two leaves the radio transmitting. RTS keying acts on the edge, so an RTS left high means the next open doesn't key. Their advice: bound every scripted key-up by the clock and check `ts+0xaf`.
+
 ## 3. Menu settings
 
 Long press MENU (or the encoder) for the application list (p. 16): 1 DMR, 2 A-CALL, 3 GPS/compass, 4 Q-CHAT, 5 HFSS, 6 MESSAGE (reserved), 7 MUSIC, 8 VSWR scan, 9 APRS (reserved), 10 SET, 11 ABOUT. The V3.7.6 image's icon list differs: DMR, A-CALL, DIR (GPS and attitude), NETWORK, FHSS, MESSAGE, MUSIC (Bluetooth), VSWR, APRS, RADIO (broadcast FM), SET, ABOUT (`docs/reports/apps-trace.md`). "Default" is blank where the manual gives none.

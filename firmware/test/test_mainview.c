@@ -64,6 +64,28 @@ int main(void)
     CHECK(mv_step_char(1) == 0 && mv_step_char(100) == 2 && mv_step_char(1000) == 4 && mv_step_char(1000000) == 8);
     CHECK(mv_step_char(500) == 2 && mv_step_char(9000) == 4 && mv_step_char(5) == 0 && mv_step_char(50000) == 5);
     CHECK(mv_step_char(9999999) == 8 && mv_step_char(10000000) == -1);
+    {   /* enc-step: the underline under the step's digit at every width (the owner: at 100 MHz up it sat under the dot) */
+        char f[16];
+        static const struct { uint32_t hz, step; char digit; } w[] = {   /* every step of uk_steps at every width */
+            { 3503456u, 1, '6' }, { 3503456u, 10, '5' }, { 3503456u, 50, '5' }, { 3503456u, 100, '4' },
+            { 3503456u, 1000, '3' }, { 3503456u, 10000, '0' }, { 3503456u, 100000, '5' }, { 3503456u, 1000000, '3' },
+            { 14074321u, 1, '1' }, { 14074321u, 10, '2' }, { 14074321u, 50, '2' }, { 14074321u, 100, '3' },
+            { 14074321u, 1000, '4' }, { 14074321u, 10000, '7' }, { 14074321u, 100000, '0' }, { 14074321u, 1000000, '4' },
+            { 145512345u, 10, '4' }, { 145512345u, 50, '4' }, { 145512345u, 100, '3' }, { 145512345u, 1000, '2' },
+            { 145512345u, 10000, '1' }, { 145512345u, 100000, '5' }, { 145512345u, 1000000, '5' },
+            { 1296123456u, 100, '4' }, { 1296123456u, 1000, '3' }, { 1296123456u, 10000, '2' },
+            { 1296123456u, 100000, '1' }, { 1296123456u, 1000000, '6' },
+            { 145512345u, 1, '5' }, { 1296123456u, 1, '6' }, { 1296123456u, 10, '5' },   /* vhf-ui: every digit shown */
+            { 146520001u, 1, '1' }, { 146520001u, 10, '0' }, { 146520001u, 1000, '0' }, { 446000005u, 1, '5' },
+        };
+        for (unsigned i = 0; i < sizeof w / sizeof w[0]; i++) {
+            const int c = mv_step_col(w[i].hz, w[i].step);
+            mv_fmt_freq(w[i].hz, f);
+            CHECK(c >= 0 && c < (int)strlen(f) && f[c] == w[i].digit);
+        }
+        CHECK(mv_step_col(146520001u, 10000000u) == -1 && mv_step_col(146520001u, 0) == -1);
+        CHECK(mv_step_char(50) == 1 && strcmp(mv_fmt_step(50, f), "50 Hz") == 0);
+    }
     CHECK(mv_tuner_rgb(0) == 0 && mv_tuner_rgb(5) == 0 && mv_tuner_rgb(1) == MV_TUN_OFF && mv_tuner_rgb(2) == MV_FG
           && mv_tuner_rgb(3) == MV_TUN_MATCHED && mv_tuner_rgb(4) == MV_DIM);   /* the T: off dim, on white, matched green, failed grey */
     CHECK(mv_rgb565(MV_TUN_OFF) != mv_rgb565(MV_DIM) && mv_rgb565(MV_TUN_OFF) != mv_rgb565(MV_STRIP));
@@ -73,7 +95,10 @@ int main(void)
     CHECK(strcmp(mv_fmt_pstep(1, 20, 20, b), "PA H 20") == 0 && strcmp(mv_fmt_pstep(0, 1, 1, b), "PA L 1") == 0);   /* power-steps */
     CHECK(strcmp(mv_fmt_pstep(0, 10, 15, b), "PA L 10 (15)") == 0 && strcmp(mv_fmt_pstep(0, 7, 0, b), "PA L 7") == 0);
     CHECK(strcmp(mv_fmt_freq(7074000, b), " 7.074.000") == 0);
-    CHECK(strcmp(mv_fmt_freq(145500123, b), "145.500.12") == 0 || strlen(b) == 10);
+    CHECK(strcmp(mv_fmt_freq(145500123, b), "145.500.123") == 0);   /* vhf-ui: the 1 Hz digit from 100 MHz up */
+    CHECK(strcmp(mv_fmt_freq(146520001, b), "146.520.001") == 0 && strcmp(mv_fmt_freq(446000005, b), "446.000.005") == 0);
+    CHECK(strcmp(mv_fmt_freq(99999999, b), "99.999.999") == 0 && strcmp(mv_fmt_freq(100000000, b), "100.000.000") == 0);
+    CHECK(strcmp(mv_fmt_freq(0, b), " 0.000.000") == 0 && strcmp(mv_fmt_freq(1296123456, b), "1296.123.456") == 0);
     CHECK(strcmp(mv_fmt_width(2400, b), "2.4k") == 0 && strcmp(mv_fmt_width(12000, b), "12k") == 0);
     CHECK(strcmp(mv_fmt_width(500, b), "500") == 0 && strcmp(mv_fmt_width(2700, b), "2.7k") == 0);
     CHECK(strcmp(mv_s_label(-120, b), "S1") == 0 && strcmp(mv_s_label(-73, b), "S9") == 0);

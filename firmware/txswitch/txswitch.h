@@ -13,8 +13,9 @@
 #define TXSW_ANY_VARIANT 0u
 #define TXSW_PMR171      6u      /* the stock's model identity of the PMR-171 (as TXPR_PMR171) */
 #define TXSW_NONE        0xffu   /* no value: no write */
-#define TXSW_MAX_OPS     19u   /* the unkey: 6 steps and two latches of 6 (bit 12, code, strobe low, wait, high, bit 12),
-                                  then the speaker amp on again (txsw_spk_unkey) */
+#define TXSW_MAX_OPS     23u   /* the unkey: 6 steps and two latches of 6 (bit 12, code, strobe low, wait, high, bit 12),
+                                  the receive band bits again (txsw_unkey_rx, at most 4), then the speaker amp on again
+                                  (txsw_spk_unkey) */
 
 typedef enum { TXSW_HF = 0, TXSW_VU, TXSW_BANDS } txsw_band_t;
 
@@ -163,6 +164,11 @@ void txsw_latch_unkey(txsw_latch_t *l);
  * (keyed only, tuner source known) the latch for code 6 then for code 4 (0x0805cd1e-0x0805cd26):
  * each the code, the strobe low, the wait, the strobe high.  With no row, nothing. */
 unsigned txsw_unkey(const txsw_row_t *r, int keyed, txsw_op_t *ops);
+/* tx-dots: after the unkey's drop of exp 2 bits 3 and 4, the receive band bits again as the last receive frequency
+ * set wrote them (rx_exp2: TXSW_EXP2(mask, value) of exp 2 bits 1-4, -1 none: nothing), so receive has one exp 2
+ * state with or without a key-up before it (the stock's unkey leaves them low until its next frequency set).
+ * Appends at ops[n]; returns the new count. */
+unsigned txsw_unkey_rx(int rx_exp2, txsw_op_t *ops, unsigned n);
 /* spkamp-tx: the speaker amp keyed, as the stock's 0x08051880 (V3.7.2, docs/reports/stock-377-7.md § 1): on the
  * first TX tick it turns the amp (exp 0 bit 3) off unless the mode ts+0xb3 is 2 (CW) or 6 (the digital family), and
  * on again on the first receive tick if it turned it off; the key source plays no part.  The stock's mode numbers

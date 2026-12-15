@@ -255,7 +255,7 @@ int main(void)
     CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == OPE_TX_REFUSED);
     reset(); ts.tx_audio_source = TX_AUDIO_MIC;
     CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == OPE_TX_REFUSED);
-    reset(); ts.dmod_mode = DEMOD_LSB;
+    reset(); ts.dmod_mode = DEMOD_AM;   /* sideband-free: USB or LSB */
     CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == OPE_TX_REFUSED);
     reset(); Pmr171Olivia_Close();
     CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == OPE_TX_REFUSED);
@@ -265,7 +265,10 @@ int main(void)
     reset(); keyup("HELLO"); ptt = true; dropped(__LINE__, 0);                       /* the radio's PTT */
     reset(); keyup("HELLO"); Pmr171Olivia_PttPress(); dropped(__LINE__, 0);           /* the EXTI's press */
     reset(); keyup("HELLO"); ctl = 0; dropped(__LINE__, 1);                          /* session end, control taken */
-    reset(); keyup("HELLO"); ts.dmod_mode = DEMOD_LSB; dropped(__LINE__, 1);          /* a mode change */
+    reset(); keyup("HELLO"); ts.dmod_mode = DEMOD_LSB; dropped(__LINE__, 1);          /* the sideband flipped */
+    reset(); ts.dmod_mode = DEMOD_LSB; keyup("HELLO"); CHECK(T && T->lsb == 1);        /* sent on LSB, tones turned over */
+    ts.dmod_mode = DEMOD_USB; dropped(__LINE__, 1);                                  /* and flipped back */
+    reset(); keyup("HELLO"); ts.dmod_mode = DEMOD_AM; dropped(__LINE__, 1);           /* a mode change */
     reset(); keyup("HELLO"); ts.tx_audio_source = TX_AUDIO_MIC; dropped(__LINE__, 1); /* the source */
     reset(); keyup("HELLO"); pmr171_olivia_pair = 2; dropped(__LINE__, 1);           /* a pair change */
     reset(); keyup("HELLO"); pmr171_olivia_centre = 1000; dropped(__LINE__, 1);      /* the centre */

@@ -38,6 +38,9 @@
 #include "audio_nr.h"
 #include "pmr171_vox_glue.h"
 #include "host.h"
+#include "settings.h"     /* keys-ind: ST_R_TXLOCK */
+#include "rxpanel.h"
+#include "pmr171_cat_glue.h"
 #include "sim_main.h"
 #include "mainview.h"
 #include "pmr171_mainview_glue.h"
@@ -219,7 +222,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "aboutpick", "aboutscroll", "gpscompass", "papanel" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -905,6 +908,61 @@ static void ui_scene(const char* s)
         { fprintf(stderr, "papanel: the app's step refused\n"); host_exit(2); }
         steps(50);
         if (RadioManagement_PowerStepSet() != 12u) { fprintf(stderr, "papanel: step %u after the app's\n", (unsigned)RadioManagement_PowerStepSet()); host_exit(2); }
+    }
+    else if (!strcmp(s, "txoffnote"))
+    {   /* keys-ind: PA held turns TX off through the TX lock row; the notice stays after the AF panel opens and
+         * closes. Held again: TX on, the notice gone; held a third time to end on the notice for the image.
+         * keys-ind-2: TX on and the volume above 0 to start; a tester build starts with TX lock on (pmr171_release.h) */
+        Pmr171UiApps_RowSet(ST_R_TXLOCK, 0);
+        Pmr171Cat_RxSet(RXP_SVOL, 12);
+        steps(50);
+        Pmr171UiKeys_Event(true, KEY_PA);
+        steps(50);
+        const char* n = Pmr171UiKeys_Notice();
+        if (Pmr171UiApps_RowGet(ST_R_TXLOCK) != 1 || n == NULL || strcmp(n, UK_NOTE_TX) != 0)
+        { fprintf(stderr, "txoffnote: TX lock %d, notice %s\n", (int)Pmr171UiApps_RowGet(ST_R_TXLOCK), n ? n : "none"); host_exit(2); }
+        Pmr171UiKeys_Event(false, KEY_AF);
+        steps(50);
+        Pmr171UiKeys_Event(false, KEY_MENU);
+        steps(200);
+        n = Pmr171UiKeys_Notice();
+        if (n == NULL || strcmp(n, UK_NOTE_TX) != 0) { fprintf(stderr, "txoffnote: gone after the panel\n"); host_exit(2); }
+        Pmr171UiKeys_Event(true, KEY_PA);
+        steps(50);
+        if (Pmr171UiApps_RowGet(ST_R_TXLOCK) != 0 || Pmr171UiKeys_Notice() != NULL) { fprintf(stderr, "txoffnote: TX on not taken\n"); host_exit(2); }
+        Pmr171UiKeys_Event(true, KEY_PA);
+        steps(200);
+    }
+    else if (!strcmp(s, "mutenote"))
+    {   /* keys-ind: volume 12, AF held mutes (volume 0), held again back to 12; then the volume set to 0
+         * (as the AF panel or CAT sets it) is muted too, and the notice stays. keys-ind-2: TX on to start */
+        Pmr171UiApps_RowSet(ST_R_TXLOCK, 0);
+        Pmr171Cat_RxSet(RXP_SVOL, 12);
+        steps(50);
+        Pmr171UiKeys_Event(true, KEY_AF);
+        steps(50);
+        const char* n = Pmr171UiKeys_Notice();
+        if (Pmr171Cat_RxGet(RXP_SVOL) != 0 || n == NULL || strcmp(n, UK_NOTE_MUTE) != 0)
+        { fprintf(stderr, "mutenote: volume %d, notice %s\n", (int)Pmr171Cat_RxGet(RXP_SVOL), n ? n : "none"); host_exit(2); }
+        Pmr171UiKeys_Event(true, KEY_AF);
+        steps(50);
+        if (Pmr171Cat_RxGet(RXP_SVOL) != 12 || Pmr171UiKeys_Notice() != NULL)
+        { fprintf(stderr, "mutenote: unmute left volume %d\n", (int)Pmr171Cat_RxGet(RXP_SVOL)); host_exit(2); }
+        Pmr171Cat_RxSet(RXP_SVOL, 0);
+        steps(200);
+        n = Pmr171UiKeys_Notice();
+        if (n == NULL || strcmp(n, UK_NOTE_MUTE) != 0) { fprintf(stderr, "mutenote: volume 0 not muted\n"); host_exit(2); }
+    }
+    else if (!strcmp(s, "bothnote"))
+    {   /* keys-ind-2: TX off and muted at once: the combined notice, on one line inside the screen's 320 px
+         * (the alert line starts at the layout's pad, in MV_F_ALERT, P171_FONT_16: pmr171_mainview_glue.c) */
+        Pmr171UiApps_RowSet(ST_R_TXLOCK, 1);
+        Pmr171Cat_RxSet(RXP_SVOL, 0);
+        steps(200);
+        const char* n = Pmr171UiKeys_Notice();
+        if (n == NULL || strcmp(n, UK_NOTE_BOTH) != 0) { fprintf(stderr, "bothnote: notice %s\n", n ? n : "none"); host_exit(2); }
+        const unsigned w = Pmr171MainView_Layout()->pad + Pmr171Font_Width(n, P171_FONT_16);
+        if (w > 320u) { fprintf(stderr, "bothnote: the notice ends at %u, past 320\n", w); host_exit(2); }
     }
     else if (!strncmp(s, "modes", 5))
     {

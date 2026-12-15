@@ -34,6 +34,7 @@ enum uk_act {
     UK_A_MODE_LIST,     /* opens the mode list (UK_P_MODES) */
     /* outcomes of the key state (uk_press), never in a map */
     UK_A_WAKE, UK_A_ENTRY_EDIT, UK_A_ENTRY_CANCEL, UK_A_SET_FREQ, UK_A_BAD_FREQ,
+    UK_A_BW_OPEN, UK_A_BW_STEP, UK_A_BW_CLOSE,   /* bw-cycle part 2: BW opens the width, the knob turns it (arg detents), BW closes */
     UK_A_LIST_ROW, UK_A_SET_BAND, UK_A_CLOSE,
     UK_A_PANEL_ROW,     /* a panel's row moved: arg the row */
     UK_A_PANEL_SET,     /* a panel's value changed: arg the row, the value in uk_state_t.val */
@@ -46,6 +47,7 @@ enum uk_act {
     UK_A_SIDEBAND,      /* channel mode's MODE held: the other sideband */
     UK_A_TONE_BURST,    /* channel mode's BW held: the FM tone burst (in FM), else the next RX filter */
     UK_A_SPLIT,         /* SPLIT pressed: split on or off (the glue's glue_set_split, the other VFO for TX) */
+    UK_A_TX_LOCK,       /* PA held (keys-ind): arg 1 TX off (the TX lock setting on), 0 TX on; the glue sets the row */
     UK_ACTS
 };
 enum uk_panel {
@@ -128,10 +130,15 @@ extern const unsigned uk_bmode_row_count;
  * then the model's any-A row, then an every-model row; the first in the table at equal rank. */
 uint8_t uk_band_mode(uint8_t model, uint8_t a, uint32_t hz);
 
-#define UK_STEPS 7u
+#define UK_STEPS 8u
 extern const uint32_t uk_steps[UK_STEPS];   /* 1 Hz to 1 MHz, as the mockup's STEPS */
 /* The step index for hz, or -1. */
 int uk_step_index(uint32_t hz);
+/* enc-step: the step's default, 100 Hz (the owner, 15 Dec 2026: "It should be 100hz"), at
+ * start and for a stored step this list does not have (UHSDR's 500 Hz default, kept in the
+ * config store by images before enc-step). One step for every band and mode, as before. */
+#define UK_STEP_DEF 3u
+uint32_t uk_step_kept(uint32_t hz);
 
 /* The quick panels, as the mockup's POP: each row a number or a set of choices, with
  * the receive-panel control behind it (firmware/rxpanel, cwpanel), or none: then the
@@ -144,7 +151,8 @@ enum { UK_SRC_NONE = 0, UK_SRC_RX, UK_SRC_CW, UK_SRC_SPEC, UK_SRC_MENU, UK_SRC_N
 enum uk_rxo_ctl { UK_RXO_RIT = 0, UK_RXO_XIT };
 /* UK_SRC_SET rows (dead-keys): a Settings row by its config id (uk_set_key), read and set as the
  * link sets it (Pmr171UiApps_RowGet, Pmr171UiApps_RowSetLink); the row's range is the Settings row's. */
-enum uk_set_ctl { UK_SET_LINE_OUT = 0, UK_SET_BURST, UK_SET_USB_FMT, UK_SET_LINE_IN, UK_SETS };
+enum uk_set_ctl { UK_SET_LINE_OUT = 0, UK_SET_BURST, UK_SET_USB_FMT, UK_SET_LINE_IN,
+    UK_SET_WATT_ON, UK_SET_WATT_HF, UK_SET_WATT_VU, UK_SET_TX_RANGE, UK_SET_TUNE_PWR, UK_SETS };   /* keys-ind: the PA panel's */
 unsigned uk_set_key(unsigned ctl);   /* the config id, 0 for none */
 /* R/X (dead-keys): RIT, XIT or off, the stock's R/X press; the two offsets kept apart (the stock's
  * 0x2A and 0x2C), in Hz, multiples of 20 within +-1200. RIT moves receive only (UHSDR's ts.rit_value),
@@ -216,6 +224,16 @@ uint8_t uk_mode_523(unsigned mode, uint8_t last_ft, uint8_t last_js);
 /* The mode heard from UHSDR's: base one of LSB, USB, CW, AM, FM, RTTY, PSK (UK_MODES for
  * another), and id 523's value. */
 unsigned uk_mode_of(unsigned base, uint8_t v523);
+/* sideband-free: FT8, FT4, JS8, WSPR and Olivia keep their mode on either sideband (base LSB or USB,
+ * the codecs' audio turned over on LSB: sbflip.h); USB the first time one is picked, then the user's
+ * last pick for it (mem: a byte per uk_mode, 0 none, 1 USB, 2 LSB; RAM). uk_sb_flip: a pick of m
+ * (the MODE key's list, the Mode row) while in was on LSB (lsb_now 1) or USB: LSB or USB picked in
+ * such a mode on the other sideband flips the sideband and keeps the mode, and returns the new one
+ * (1 LSB, 0 USB); picked on the sideband it already has, it leaves for plain SSB: -1, as every other pick. */
+int uk_sb_mode(unsigned m);
+int uk_sb_pick(const uint8_t *mem, unsigned m);
+void uk_sb_note(uint8_t *mem, unsigned m, int lsb);
+int uk_sb_flip(unsigned was, int lsb_now, unsigned m);
 /* decoders-mode: a decoder comes on with its mode and goes off when the mode is left (the owner,
  * 7 Dec 2026). FT4 is 523's 2, Olivia its 8. uk_mode_dec: id 540's value for a mode (NavTex 1,
  * DSC 2 on HF or 3 from 30 MHz up, Feld Hell 4, APRS 5, SSTV 6, WeFax 7), 0 for every other mode.
@@ -237,6 +255,7 @@ uint32_t uk_band_hz(unsigned band, unsigned mode);
 typedef struct { const char *key, *what; } uk_pair_t;
 
 #define UK_BAR_MS     5000u   /* the key line stays this long after a key */
+#define UK_BW_MS      UK_BAR_MS   /* the width open with no turn closes after this (the key line's time) */
 #define UK_ENTRY_MAX  8u      /* digits typed, the point not counted */
 #define UK_LIST_MAX   24u
 
@@ -249,10 +268,14 @@ typedef struct {
     uint32_t hz_now;                /* the frequency heard, set by the glue before a press */
     uint16_t modes;                 /* the press list: unread; id 553 is read by nothing since swr-ui */
     uint8_t mode_now;               /* the uk_mode heard, set by the glue before a press */
-    uint8_t muted;                  /* AF hold's mute */
+    uint8_t muted;                  /* AF hold's mute; volume 0 is mute too (uk_vol_seen) */
+    uint8_t tx_off;                 /* keys-ind: the TX lock setting, read back by the glue each poll */
+    int16_t vol_last;               /* keys-ind: the last speaker volume above 0, 0 for none yet */
     const char *msg;                /* shown on the key line instead of the keys, or NULL */
     int16_t val[UK_PANELS][UK_ROWS_MAX];  /* each panel row's value */
     uk_rx_t rx;                     /* R/X: RIT, XIT or off, and the offsets (dead-keys) */
+    uint8_t bw_open;                /* bw-cycle part 2: BW opened the width, the knob turns it */
+    uint32_t bw_ms;                 /* its time left with no turn */
 } uk_state_t;
 
 typedef struct {
@@ -288,6 +311,18 @@ size_t uk_bar(const uk_state_t *s, const uk_pair_t **out);
 /* 1 while the key line shows: UK_BAR_MS after a key, or always when set (SET). */
 int uk_bar_on(const uk_state_t *s);
 void uk_tick(uk_state_t *s, uint32_t dt_ms);
+/* 1 while BW has the width open (the knob turns it); a press of another key, BW again or UK_BW_MS with no turn closes it */
+int uk_bw_open(const uk_state_t *s);
+/* keys-ind (the owner, 15 Dec 2026): volume 0 is mute. The glue hands each speaker volume it reads
+ * to uk_vol_seen: 0 sets muted, above 0 clears it and is kept as AF hold's unmute volume. */
+#define UK_VOL_DEFAULT 16   /* the unmute volume with none kept: the Audio panel's and rxpanel's RXP_SVOL default */
+void uk_vol_seen(uk_state_t *s, int32_t vol);
+int32_t uk_unmute_vol(const uk_state_t *s);   /* the last volume above 0, else UK_VOL_DEFAULT */
+/* keys-ind: the main screen's lasting notice while TX is off (tx_off) or muted, NULL with neither */
+#define UK_NOTE_TX   "TX off: hold PA to turn TX on"
+#define UK_NOTE_MUTE "Muted: hold AF to unmute"
+#define UK_NOTE_BOTH "TX off: hold PA. Muted: hold AF"
+const char *uk_notice(const uk_state_t *s);
 /* One step (dir > 0 up, any count) of a panel row from v: a choice wraps, a number
  * stops at its ends (PA's power at 5 W on the L range). */
 int32_t uk_row_step(const uk_state_t *s, unsigned panel, unsigned row, int32_t v, int dir);
@@ -310,5 +345,20 @@ enum { UK_CAR_KEEP = 0, UK_CAR_KEY, UK_CAR_PTT, UK_CAR_TIME, UK_CAR_GONE };
 typedef struct { uint8_t on; uint32_t ms, ptt; } uk_carrier_t;
 void uk_carrier_start(uk_carrier_t *c, uint32_t ptt_presses);
 int  uk_carrier_tick(uk_carrier_t *c, uint32_t dt_ms, uint32_t ptt_presses, int key, int tune);
+
+/* linked-off-2: the main view put back a part a main-loop pass (Pmr171UiKeys_Uncover), so no pass
+ * holds keys, CAT or link frames long: its clear in bands, then the frame, the strip, the frequency
+ * and the spectrum, each a pass of its own. A screen opening mid-way (the main view's cover count
+ * moved) cancels the rest: that screen covers it, and its close puts it back whole. UHSDR's menu
+ * up mid-way starts it over, so it runs whole once the menu is gone. */
+/* linked-off-3: the frame in two parts (its rows, then the meter's scale and the key line), the spectrum's
+ * init in three (layout and data, its window's rows a band a pass, the grid and labels) */
+enum { UK_UC_NONE = 0, UK_UC_CLEAR, UK_UC_FRAME, UK_UC_SCALE, UK_UC_REFRESH, UK_UC_FREQ, UK_UC_SPEC_START, UK_UC_SPEC_FILL, UK_UC_SPECTRUM };
+typedef struct { int16_t row, rows; uint8_t part, clear, covers; } uk_uncover_t;   /* part UK_UC_NONE: nothing staged */
+void uk_uncover_start(uk_uncover_t *u, int clear, unsigned covers);   /* a start mid-way starts over */
+/* This pass's part (UK_UC_CLEAR: rows *y..+*h), or UK_UC_NONE. covers: the cover count now; menu: UHSDR's menu up. */
+int uk_uncover_step(uk_uncover_t *u, int band, int height, unsigned covers, int menu, int *y, int *h);
+/* The spectrum window's rows, set at UK_UC_SPEC_START: UK_UC_SPEC_FILL then gives rows *y..+*h of it a band a pass. */
+void uk_uncover_rows(uk_uncover_t *u, int rows);
 
 #endif

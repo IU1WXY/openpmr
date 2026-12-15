@@ -196,6 +196,7 @@ uint8_t pmr171_ft8_wd = 6, pmr171_decoder, pmr171_wefax_lpm = 2, pmr171_wefax_io
 uint16_t pmr171_olivia_centre = 1500;
 void Pmr171Olivia_Name(uint8_t pair, char *out, uint32_t cap) { (void)pair; if (cap) { strncpy(out, "OLIVIA 32/1000", cap - 1u); out[cap - 1u] = 0; } }
 volatile pmr171_linkdiag_t pmr171_linkdiag;   /* linked-off: the uiapps glue times its staged draws here (pmr171_keys_glue.c is not in panelsim) */
+volatile pmr171_knobdiag_t pmr171_knobdiag;   /* enc-step: the uikeys glue counts knob presses here */
 uint32_t Pmr171Keys_Physical(void) { return 0u; }  /* no panel key held: start-up warnings run their full time */
 uint32_t Pmr171Keys_Scan(uint32_t *raw) { if (raw) { *raw = 0u; } return 0u; }
 int32_t Pmr171Keys_DialSteps(void) { return 0; }   /* dial-own: no knob turned */
@@ -625,3 +626,5 @@ int Pmr171Audio_MusicWaiting(void) { return 0; }
 int Pmr171Music_End(unsigned cause) { (void)cause; return 0; }
 uint8_t Pmr171Bt_Family(void) { pmr171_bt_music_vol = 9; return 2; }
 void Pmr171Cat_SetSplit(int on) { (void)on; }   /* dead-keys: the SPLIT key calls it (pmr171_cat_glue.c); a no-op here, no scene presses SPLIT */
+
+uint16_t pmr171_meter_scale = 100;   /* tx-meter */

@@ -130,6 +130,23 @@ void keys_dbl_init(keys_dbl_t *d);
 keys_event_t keys_double(keys_dbl_t *d, const keys_state_t *s, keys_event_t ev, uint32_t codes,
                          uint16_t window_ms, uint16_t dt_ms);
 
+/* enc-step: a press the scan can miss. keys_step wants the same level in two scans
+ * debounce_ms apart, and the scan runs once a main-loop pass (95 ms seen, dial-own), so a tap
+ * shorter than a pass can fall between scans and give nothing. keys_tap_poll runs from the
+ * 1 kHz poll and debounces the pin there (debounce_ms of the same level, then the level
+ * moves; each press counts in seen). keys_tap_level is the level the scan gives keys_step:
+ * the debounced level, held down until the scan has the press as stable (keys_tap_took,
+ * rose: the scan's stable bit came up from the panel), and let go first when a further
+ * press waits behind one the scan still holds. At most KEYS_TAP_PEND presses wait; more are
+ * given up and counted (drop_fast). */
+typedef struct { uint8_t raw, level; uint16_t same_ms; uint32_t seen; } keys_tap_t;
+typedef struct { uint32_t taken, held, drop_fast; } keys_tapscan_t;
+#define KEYS_TAP_PEND 2u
+void keys_tap_init(keys_tap_t *t, int down);
+void keys_tap_poll(keys_tap_t *t, int down, uint16_t debounce_ms);
+int keys_tap_level(keys_tapscan_t *k, uint32_t seen, int level, int stable_down);
+void keys_tap_took(keys_tapscan_t *k, int rose, int level);
+
 /* The tuning encoder, full-state. A detent is one whole cycle of four states from
  * rest, A=1 B=1: clockwise A falls first (11, 01, 00, 10, 11, as AB), counter-clockwise
  * B does. Only single-bit steps between neighbouring states move the position; a

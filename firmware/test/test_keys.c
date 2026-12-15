@@ -620,8 +620,73 @@ static void test_tap_once(void)
     }
 }
 
+/* enc-step: the knob press through a slow scan. The pin is polled every 1 ms; the scan runs
+ * every gap ms, as the main loop's passes do. Each press is down_ms long, one a second. */
+static int scan_presses(int gap, int down_ms, int n, int tapped, keys_tapscan_t *ks)
+{
+    keys_state_t s;
+    keys_init(&s);
+    keys_tap_t t;
+    keys_tap_init(&t, 0);
+    *ks = (keys_tapscan_t){0, 0, 0};
+    int shorts = 0, since = 0;
+    for (int ms = 0; ms < n * 1000 + 500; ms++) {
+        const int down = ms % 1000 >= 100 && ms % 1000 < 100 + down_ms && ms < n * 1000;
+        keys_tap_poll(&t, down, keys_default_timing.debounce_ms);
+        if (++since < gap)
+            continue;
+        const int sd = (int)(s.stable >> KEY_KNOB & 1u);
+        const int bit = tapped ? keys_tap_level(ks, t.seen, t.level, sd) : down;
+        const uint32_t was = s.stable;
+        const keys_event_t e = keys_step(&s, &keys_default_timing, (uint32_t)bit << KEY_KNOB, (uint16_t)since);
+        since = 0;
+        if (tapped) keys_tap_took(ks, (int)((s.stable & ~was) >> KEY_KNOB & 1u), t.level);
+        shorts += e.kind == KEYS_EV_SHORT && e.code == KEY_KNOB;
+    }
+    CHECK(t.seen == (uint32_t)(down_ms > keys_default_timing.debounce_ms ? n : 0));
+    return shorts;
+}
+
+static void test_knob_tap(void)
+{
+    keys_tapscan_t ks;
+    /* the cause: a 60 ms tap with the scan every 95 ms is seen in one scan at most: lost */
+    CHECK(scan_presses(95, 60, 20, 0, &ks) < 20);
+    /* the fix: every one of 20 taps gives one short, held for the scan */
+    CHECK(scan_presses(95, 60, 20, 1, &ks) == 20 && ks.taken == 20 && ks.held > 0 && ks.drop_fast == 0);
+    /* a fast scan and a long tap: as before, none held */
+    CHECK(scan_presses(5, 150, 20, 1, &ks) == 20 && ks.held == 0);
+    /* bounce under the debounce at the pin is no press */
+    CHECK(scan_presses(95, 15, 5, 1, &ks) == 0 && ks.taken == 0);
+    /* two presses inside one long pass: both come out, the first let go before the second */
+    keys_tap_t t;
+    keys_tap_init(&t, 0);
+    keys_tapscan_t k = {0, 0, 0};
+    keys_state_t s;
+    keys_init(&s);
+    for (int ms = 0; ms < 120; ms++)
+        keys_tap_poll(&t, (ms >= 5 && ms < 35) || (ms >= 65 && ms < 95), 20);
+    CHECK(t.seen == 2 && t.level == 0);
+    int shorts = 0;
+    for (int i = 0; i < 20; i++) {
+        const uint32_t was = s.stable;
+        const keys_event_t e = keys_step(&s, &keys_default_timing,
+                                         (uint32_t)keys_tap_level(&k, t.seen, t.level, (int)(s.stable >> KEY_KNOB & 1u)) << KEY_KNOB, 25);
+        keys_tap_took(&k, (int)((s.stable & ~was) >> KEY_KNOB & 1u), t.level);
+        shorts += e.kind == KEYS_EV_SHORT;
+    }
+    CHECK(shorts == 2 && k.taken == 2 && k.held == 2);
+    /* more than KEYS_TAP_PEND waiting: the extra given up and counted */
+    k = (keys_tapscan_t){0, 0, 0};
+    CHECK(keys_tap_level(&k, 5, 0, 0) == 1 && k.drop_fast == 3 && k.taken == 3);
+    /* a press held from the start counts once, as the scan has it */
+    keys_tap_init(&t, 1);
+    CHECK(t.seen == 1 && t.level == 1);
+}
+
 int main(void)
 {
+    test_knob_tap();
     test_tap_once();
     test_source();
     test_panel_only();

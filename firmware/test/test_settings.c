@@ -42,7 +42,7 @@ static void test_table(void)
             CHECK(e->helps[v - e->lo] && strlen(e->helps[v - e->lo]) < ST_HELP_W, "row %u choice %ld help under %u bytes", r, (long)v, ST_HELP_W);
         CHECK(e->label[0], "row %u label", r);
         CHECK(st_find(e->key) == (int)r, "row %u: key %u its own", r, e->key);
-        CHECK(e->key < 876u ||   /* acall: 675-813; usb-control: 817; small-fixes: 874-875 */ (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
+        CHECK(e->key < 877u ||   /* acall: 675-813; usb-control: 817; small-fixes: 874-875; tx-meter: 876 */ (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
         CHECK(e->group < ST_GROUPS && (r == 0 || e->group >= st_table[r - 1].group), "row %u group in order", r);
         CHECK((e->models & ST_M_ALL) == ST_M_ALL || (e->models == ST_M_NONE && (e->key == 523u || e->key == 540u || e->key == 410u || e->key == ST_KEY_NONE + 37u)), "row %u on every model", r);
         CHECK(e->step >= 1 && e->mul >= 1, "row %u step and multiplier", r);
@@ -94,7 +94,7 @@ static void test_text(void)
     CHECK(!strcmp(t, "off"), "priority off");
     st_text(ST_R_SWR, 3, t, sizeof t);
     CHECK(!strcmp(t, "3:1"), "SWR trip 3:1: %s", t);
-    st_text(ST_R_STEP, 2, t, sizeof t);
+    st_text(ST_R_STEP, 3, t, sizeof t);   /* enc-step: 50 Hz before it */
     CHECK(!strcmp(t, "100 Hz"), "step 100 Hz");
 }
 
@@ -147,6 +147,7 @@ static void test_tx(void)
     for (unsigned r = 0; r < ST_ROWS; r++) {
         const int tx = r == ST_R_TXLOCK || r == ST_R_TXRANGE || r == ST_R_REGION || r == ST_R_SWR || r == ST_R_TOT || r == ST_R_TUNE_PWR
                        || r == ST_R_WATT_ON || r == ST_R_WATT_HF || r == ST_R_WATT_VU   /* power-limit */
+                       || r == ST_R_METER_SCALE   /* tx-meter */
                        || r == ST_R_MIC_SRC || r == ST_R_MIC_GAIN || r == ST_R_LINE_GAIN
                        || r == ST_R_RX_MODEL || r == ST_R_CW_PITCH || r == ST_R_CW_DELAY
                        || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST
@@ -263,7 +264,7 @@ static void test_fork(void)
         { ST_R_LAYOUT, "EEPROM_PMR171_SCREEN_LAYOUT", 0, 4, 1, 0, "" }, { ST_R_APPS, "EEPROM_PMR171_APPS_ORDER", 0, 1, 1, 0, "" },
         { ST_R_BEEP, "EEPROM_BEEP_LOUDNESS", 0, 20, 1, 0, "off" }, { ST_R_TXLOCK, "EEPROM_TX_DISABLE", 0, 1, 1, 0, "" },
         { ST_R_TXRANGE, "EEPROM_PMR171_TX_RANGE", 0, 2, 1, 0, "" }, { ST_R_REGION, "EEPROM_PMR171_REGION", 0, 5, 1, 0, "" },
-        { ST_R_SWR, "EEPROM_VSWR_PROTECTION_THRESHOLD", 2, 10, 1, 0, "" }, { ST_R_STEP, "EEPROM_FREQ_STEP", 0, 6, 1, 0, "" },
+        { ST_R_SWR, "EEPROM_VSWR_PROTECTION_THRESHOLD", 2, 10, 1, 0, "" }, { ST_R_STEP, "EEPROM_FREQ_STEP", 0, 7, 1, 0, "" },
         { ST_R_SCAN_RANGE, "EEPROM_PMR171_SCAN_RANGE", 0, 2, 1, 0, "" }, { ST_R_SCAN_FROM, "EEPROM_PMR171_SCAN_FROM", 1, 1000, 1, 0, "" },
         { ST_R_SCAN_TO, "EEPROM_PMR171_SCAN_TO", 1, 1000, 1, 0, "" }, { ST_R_SCAN_ON_SIG, "EEPROM_PMR171_SCAN_ON_SIG", 0, 2, 1, 0, "" },
         { ST_R_SCAN_WAIT, "EEPROM_PMR171_SCAN_WAIT", 1, 10, 1, 0, "" }, { ST_R_SCAN_TIME, "EEPROM_PMR171_SCAN_TIME", 1, 30, 1, 0, "" },
@@ -280,7 +281,7 @@ static void test_fork(void)
         { ST_R_BT_MIC, "EEPROM_PMR171_BT_MIC", 0, 15, 1, 0, "" }, { ST_R_BT_MUSIC, "EEPROM_PMR171_BT_MUSIC_VOL", 0, 15, 1, 0, "" },
         { ST_R_TOT, "EEPROM_PMR171_TOT_TIMER", 40, 61, 1, 0, "off" },
         { ST_R_WATT_ON, "EEPROM_PMR171_WATT_ON", 0, 1, 1, 0, "" }, { ST_R_WATT_HF, "EEPROM_PMR171_WATT_HF", 1, 50, 1, 0, "" },
-        { ST_R_WATT_VU, "EEPROM_PMR171_WATT_VU", 1, 50, 1, 0, "" },   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 25, 1, 0, "" },
+        { ST_R_WATT_VU, "EEPROM_PMR171_WATT_VU", 1, 50, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" },   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 25, 1, 0, "" },
         { ST_R_MIC_SRC, "EEPROM_TX_AUDIO_SRC", 0, 4, 1, 0, "" }, { ST_R_MIC_GAIN, "EEPROM_MIC_GAIN", 2, 99, 1, 0, "" },
         { ST_R_LINE_GAIN, "EEPROM_LINE_GAIN", 3, 31, 1, 0, "" }, { ST_R_TX_COMP, "EEPROM_PMR171_TX_COMP", 0, 10, 1, 0, "off" },
         { ST_R_TX_BASS, "EEPROM_TX_BASS_GAIN", -20, 5, 1, 0, "" }, { ST_R_TX_TREBLE, "EEPROM_TX_TREBLE_GAIN", -20, 5, 1, 0, "" },
@@ -574,7 +575,7 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
     CHECK(st_step(ST_R_NR, 0, -1) == 1 && st_step(ST_R_NR, 1, 1) == 2 && st_step(ST_R_NR, 10, 1) == 15 && st_step(ST_R_NR, 15, -1) == 10
           && st_step(ST_R_NR, 185, 1) == 190 && st_step(ST_R_NR, 190, -1) == 185 && st_step(ST_R_NR, 195, 1) == 196
           && st_step(ST_R_NR, 200, 1) == 200 && st_step(ST_R_NR, 12, 1) == 17, "NR strength: UHSDR's range and steps");
-    CHECK(tx == 12, "TX rows: lock, range, region, SWR, timer, the watt limit and its two limits, tune power, audio source, mic and line gain: %u", tx);
+    CHECK(tx == 13, "TX rows: lock, range, region, SWR, timer, the watt limit and its two limits, the meter scale, tune power, audio source, mic and line gain: %u", tx);
     st_text(ST_R_TOT, 61, t, sizeof t);
     CHECK(!strcmp(t, "off"), "TX timer: 61 is off: '%s'", t);
     st_text(ST_R_TOT, 60, t, sizeof t);

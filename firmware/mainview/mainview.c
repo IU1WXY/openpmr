@@ -157,12 +157,23 @@ const char *mv_fmt_freq(uint32_t hz, char *out)
     char t[16];
     snprintf(t, sizeof t, "%lu.%03lu.%03lu", (unsigned long)(hz / 1000000u),
              (unsigned long)(hz / 1000u % 1000u), (unsigned long)(hz % 1000u));
-    size_t n = strlen(t);
-    if (n > 10) n = 10;
-    memset(out, ' ', 10 - n);
-    memcpy(out + 10 - n, t, n);
-    out[10] = 0;
+    const size_t n = strlen(t);   /* vhf-ui: all of it, 11 or 12 long from 100 MHz (was cut to 10) */
+    const size_t pad = n < 10 ? 10 - n : 0;
+    memset(out, ' ', pad);
+    memcpy(out + pad, t, n + 1);
     return out;
+}
+
+int mv_step_col(uint32_t hz, uint32_t step_hz)
+{
+    const int k = mv_step_char(step_hz);
+    if (k < 0) return -1;
+    char t[16];
+    const int n = snprintf(t, sizeof t, "%lu.%03lu.%03lu", (unsigned long)(hz / 1000000u),
+                           (unsigned long)(hz / 1000u % 1000u), (unsigned long)(hz % 1000u));
+    const int len = n > 10 ? n : 10;   /* vhf-ui: mv_fmt_freq's whole text */
+    const int c = len - 1 - k;
+    return c >= 0 && c < len ? c : -1;
 }
 
 const char *mv_fmt_width(uint32_t hz, char *out)

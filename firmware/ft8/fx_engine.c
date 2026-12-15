@@ -12,6 +12,7 @@
 #include "ft8/decode.h"
 #include "ft8/encode.h"
 #include "ft8/message.h"
+#include "fx_msg.h"
 #include "fft/kiss_fftr.h"
 #include "fx_search.h"
 
@@ -374,9 +375,13 @@ static int8_t estimate_snr(const struct fx *e, const ftx_candidate_t *c, const f
 static int fill_fields(const ftx_message_t *m, struct fx_decode *d)
 {
     memset(d, 0, sizeof *d);
-    if (ftx_message_decode(m, &hash_if, d->text) != FTX_MESSAGE_RC_OK) return -1;
+    ftx_message_offsets_t offs;
+    ftx_field_t types[FTX_MAX_MESSAGE_FIELDS];
+    if (ftx_message_decode(m, &hash_if, d->text, &offs) != FTX_MESSAGE_RC_OK) return -1;
     char to[20] = "", de[20] = "", ex[20] = "";
-    if (ftx_message_get_type(m) == FTX_MESSAGE_TYPE_STANDARD && ftx_message_decode_std(m, &hash_if, to, de, ex) == FTX_MESSAGE_RC_OK) {
+    ftx_message_type_t ty = ftx_message_get_type(m);
+    if ((ty == FTX_MESSAGE_TYPE_STANDARD && ftx_message_decode_std(m, &hash_if, to, de, ex, types) == FTX_MESSAGE_RC_OK)
+        || (ty == FTX_MESSAGE_TYPE_NONSTD_CALL && ftx_message_decode_nonstd(m, &hash_if, to, de, ex, types) == FTX_MESSAGE_RC_OK)) {
         snprintf(d->call_to, FX_CALL_LEN, "%.13s", to);
         snprintf(d->call_de, FX_CALL_LEN, "%.13s", de);
         snprintf(d->extra, FX_EXTRA_LEN, "%.19s", ex);
@@ -388,8 +393,7 @@ static int fill_fields(const ftx_message_t *m, struct fx_decode *d)
 int fx_parse(const char *text, struct fx_decode *d)
 {
     ftx_message_t m;
-    ftx_message_init(&m);
-    if (ftx_message_encode(&m, &hash_if, text) != FTX_MESSAGE_RC_OK) return -1;
+    if (fx_msg_encode(&m, &hash_if, text) != FTX_MESSAGE_RC_OK) return -1;
     return fill_fields(&m, d);
 }
 

@@ -1695,22 +1695,73 @@ def test_diag_decodes_two_reads(rig):
 
 
 def test_diag_dial(rig):
-    """dial-own: pmr171_linkdiag's knob words and the longest passes, read after the diag block."""
+    """dial-own: pmr171_linkdiag's knob words and the longest passes, read after the diag block;
+    linked-off-3 moved them from words 30-34 to 43-47, and both layouts are read."""
     lkd = 0x24003000
-    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_linkdiag" % (lkd, 4 * 35))
-    diag_mem(rig)
-    w = [0] * 35
-    w[0], w[25], w[30:35] = 0x4C4B4431, 95, [12, 9, 14, 41, 120]
-    rig.mem["words"].update({"0x%08x" % (lkd + 4 * i): v for i, v in enumerate(w)})
-    p = rig.run("diag", elf)
-    assert p.returncode == 0, p.stdout
-    assert "mdw 0x%08x 35" % lkd in rig.calls()[1]
-    for line in ("dial: 12 detents read, 9 timed to their LO write: last 14 ms, longest 41 ms",
-                 "main loop: longest pass 120 ms since boot, 95 ms since the link's last clear"):
-        assert line in p.stdout, (line, p.stdout)
+    for n in (48, 35):
+        elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_linkdiag" % (lkd, 4 * n))
+        diag_mem(rig)
+        w = [0] * n
+        w[0], w[25], w[n - 5:n] = 0x4C4B4431, 95, [12, 9, 14, 41, 120]
+        rig.mem["words"].update({"0x%08x" % (lkd + 4 * i): v for i, v in enumerate(w)})
+        p = rig.run("diag", elf)
+        assert p.returncode == 0, p.stdout
+        assert "mdw 0x%08x %d" % (lkd, n) in rig.calls()[-1]
+        rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()   # stdout is capped at SUMMARY_MAX
+        for line in ("dial: 12 detents read, 9 timed to their LO write: last 14 ms, longest 41 ms",
+                     "main loop: longest pass 120 ms since boot, 95 ms since the link's last clear"):
+            assert line in rec, (n, line, rec)
     old = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_linkdiag" % (lkd, 4 * 30))
     p = rig.run("diag", old)                                 # an image before dial-own: no dial line, no refusal
     assert p.returncode == 0 and "dial:" not in p.stdout, p.stdout
+
+
+def test_diag_knob(rig):
+    """enc-step: pmr171_knobdiag's counts, read after the diag block; an older image has none."""
+    kn = 0x24003400
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_knobdiag" % (kn, 4 * 16))
+    diag_mem(rig)
+    w = [0x4B4E4232, 20, 19, 7, 19, 1, 0, 0, 0, 0, 0, 2, 2, 16, 13, 10000]
+    rig.mem["words"].update({"0x%08x" % (kn + 4 * i): v for i, v in enumerate(w)})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "mdw 0x%08x 16" % kn in rig.calls()[1]
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()   # stdout is capped at SUMMARY_MAX
+    for line in ("knob: 20 presses at the pin, 19 events from the scan (7 held for it), 19 acted on",
+                 "knob dropped: 1 with another key held, 0 queue full, 0 too fast, 0 with no reason"
+                 "; 0 stopped a TX, 0 to channel mode, 0 routed nowhere; 2 from the link",
+                 "knob acts: 2 stepped, 16 woke the screen, 1 other; last act 13, step 10000 Hz"):
+        assert line in rec, (line, rec)
+    rig.mem["words"]["0x%08x" % (kn + 4 * 5)] = 0                  # one press gone with no reason
+    p = rig.run("diag", elf)
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "0 too fast, 1 with no reason" in rec, rec
+    old = diag_rig(rig, "2400219c 00000040 B pmr171_diag")
+    p = rig.run("diag", old)                                     # an image before enc-step: no knob line
+    assert p.returncode == 0 and "knob:" not in p.stdout, p.stdout
+
+def test_diag_txlast(rig):
+    """tx-meter: pmr171_txlast, the last key-up's peaks, drive and trips, read with the diag block."""
+    txl = 0x24003400
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_txlast" % (txl, 4 * 15))
+    diag_mem(rig)
+    w = [0x54584C31, 3, 7165000, 3010, 23000, 2150, 190, 25, 1000 | 2000 << 16, 1500, 100 | 2300 << 16, 2 | 16 | 3 << 8, 31 | 45 << 16, 0x8000]
+    rig.mem["words"].update({"0x%08x" % (txl + 4 * i): v for i, v in enumerate(w)})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "mdw 0x%08x 14" % txl in rig.calls()[1]
+    for line in ("last key-up (3 since start, ended): 7165000 Hz, 3010 ms; peak forward 23.00 W, reflected 2.15 W, SWR 1.90",
+                 "last key-up drive at the forward peak: step 25, DAC1 1000 and 2000, factor 1.500; forward trim 100, "
+                 "meter scale 2300 %; the watt limit acted, the heat guard acted",
+                 "last key-up PA temperature: at key-up 31 degC, peak while keyed 45 degC, at unkey not known"):
+        rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()   # stdout is capped at SUMMARY_MAX
+        assert line in rec, (line, rec)
+    w[1] = 0
+    rig.mem["words"].update({"0x%08x" % (txl + 4): 0})
+    p = rig.run("diag", elf)
+    assert "last key-up: none since start" in p.stdout, p.stdout
+    p = rig.run("diag", diag_rig(rig, "2400219c 00000040 B pmr171_diag"))   # an image before tx-meter
+    assert p.returncode == 0 and "last key-up" not in p.stdout, p.stdout
 
 
 KEYLOG = 0x24001230
@@ -3051,3 +3102,23 @@ def test_stale_folder_swept(rig):   # a run killed where nothing could run (SIGK
         (d / "settings-readback.bin").write_bytes(b"\0")
     rig.run("settings-read")
     assert not dead.exists() and live.exists()
+
+
+def test_swd_khz_sets_adapter_speed(rig):
+    # default: no speed, the target file's clock, as before
+    p = rig.run("probe", "--dry-run")
+    assert p.returncode == 0 and "adapter speed" not in p.stdout, p.stdout
+    p = rig.run("probe", "--swd-khz", "1000", "--dry-run")
+    assert p.returncode == 0, p.stdout
+    assert ("-f target/stm32h7x.cfg -c adapter speed 1000 -c gdb_port disabled"
+            in dry(p, "openocd ")[0]), p.stdout
+    assert rig.run("probe", "--swd-khz", "0", "--dry-run").returncode != 0
+    assert rig.calls() == []
+    # a real call (stand-in): every openocd start carries it, right after the target file
+    assert rig.run("probe", "--swd-khz", "1000").returncode == 0
+    argvs = [json.loads(line) for line in rig.log.read_text().splitlines()]
+    assert argvs
+    for argv in argvs:
+        i = argv.index("target/stm32h7x.cfg")
+        assert argv[i + 1:i + 3] == ["-c", "adapter speed 1000"], argv
+        assert argv.count("adapter speed 1000") == 1, argv

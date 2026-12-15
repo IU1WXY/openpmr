@@ -106,10 +106,104 @@ static void test_temp_row(void)
     }
 }
 
+/* tx-meter: the stock's curve (adc-meters.md), worked here from its own numbers, not the code's */
+static double stock_w(unsigned count)
+{
+    double u = count * 2.5 / 4095.0;
+    return u > 0.05 ? 0.01209 + 0.8334 * u + 1.569 * u * u
+                    : -0.0338205168744131 + 5.02584652062682 * u - 106.610490958242 * u * u + 853.156505329744 * u * u * u;
+}
+
+static void test_meter_scale(void)
+{
+    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    const unsigned fwd[] = { 300, 800, 1500, 2600, 4000 };
+    const uint16_t scales[] = { 100, 230, 2300, 4000 };
+    for (unsigned i = 0; i < 5; i++)
+        for (unsigned k = 0; k < 4; k++) {
+            const unsigned rev = fwd[i] / 3u;
+            meters_power_t p = { .swr = 1.0f }, q = { .swr = 1.0f };
+            meters_power_scaled(b, (float)fwd[i], (float)rev, 100, 100, 100, scales[k], &p);
+            meters_power(b, (float)fwd[i], (float)rev, 100, 100, 100, &q);
+            const double x = scales[k] / 100.0, wf = stock_w(fwd[i]) * x, wr = stock_w(rev) * x;
+            CHECK(fabs(p.fwd_w - wf) <= wf * 0.002, "count %u scale %u: forward %.4f W, want %.4f", fwd[i], scales[k], p.fwd_w, wf);
+            /* reflected in dBm: its watts lose the stock's share of forward afterwards */
+            const double dr = 10.0 * log10(wr * 1000.0);
+            CHECK(fabs(p.rev_dbm - dr) <= 0.01, "count %u scale %u: reflected %.3f dBm, want %.3f", rev, scales[k], p.rev_dbm, dr);
+            /* the SWR is the stock's at any scale once forward is over the floors at both */
+            if (q.fwd_w >= 0.08f)
+                CHECK(fabsf(p.swr - q.swr) <= 0.01f * q.swr, "count %u scale %u: SWR %.3f, x1's %.3f", fwd[i], scales[k], p.swr, q.swr);
+        }
+    /* the owner's 15 Dec key-up: about 1 W read at a real 23 W; scale 2300 reads 23 W */
+    meters_power_t p = { .swr = 1.0f };
+    meters_power_scaled(b, 0.0f, 0.0f, 100, 100, 100, 2300, &p);
+    CHECK(p.fwd_w <= 0.011f && p.swr == 1.0f, "no carrier at scale 2300: %.3f W SWR %.2f", p.fwd_w, p.swr);
+    unsigned c1 = 0;
+    while (c1 < 4095 && stock_w(c1) < 1.0) c1++;
+    meters_power_scaled(b, (float)c1, 0.0f, 100, 100, 100, 2300, &p);
+    CHECK(p.fwd_w > 22.9f && p.fwd_w < 23.4f, "1 W of the stock's at scale 2300: %.2f W, want 23", p.fwd_w);
+    /* out of range: x1 */
+    meters_power_t a, z;
+    meters_power(b, 2000.0f, 300.0f, 100, 100, 100, &z);
+    meters_power_scaled(b, 2000.0f, 300.0f, 100, 100, 100, 49, &a);
+    CHECK(a.fwd_w == z.fwd_w, "scale 49 not x1: %.3f %.3f", a.fwd_w, z.fwd_w);
+    meters_power_scaled(b, 2000.0f, 300.0f, 100, 100, 100, 5001, &a);
+    CHECK(a.fwd_w == z.fwd_w, "scale 5001 not x1");
+    /* the watt limit and the SWR trip take the scaled values (meters_feed_pwr_trip) */
+    meters_t m;
+    meters_init(&m, METERS_PMR171, 0);
+    CHECK(m.meter_scale == METERS_SCALE_DEFAULT, "init scale %u", m.meter_scale);
+    m.meter_scale = 2300;
+    bool done = false;
+    for (unsigned i = 0; i < 10 && !done; i++)
+        done = meters_feed_pwr_trip(&m, (uint16_t)c1, 0, 100, 100, 100, 100);
+    CHECK(done && m.trip_fwd_w > 22.9f && m.trip_fwd_w < 23.4f, "watt limit reads %.2f W, want 23", m.trip_fwd_w);
+    CHECK(m.pwr.fwd_w > 22.9f, "meter reads %.2f W, want 23", m.pwr.fwd_w);
+}
+
+static void test_txlast(void)
+{
+    meters_txlast_t r;
+    meters_txlast_init(&r);
+    CHECK(r.magic == METERS_TXLAST_MAGIC && r.keyups == 0 && sizeof r == (METERS_TXLAST_WORDS + 1u) * 4u, "init");
+    meters_drive_t d = { .step = 25, .dac1 = 1000, .dac2 = 2000, .factor_x1000 = 1500, .fwd_trim = 100, .meter_scale = 2300 };
+    meters_power_t p = { .fwd_w = 5.0f, .rev_w = 0.5f, .swr = 1.9f };
+    meters_txlast_reading(&r, &p, &d);
+    CHECK(r.fwd_mw == 0, "a reading counted before the key-up");
+    meters_txlast_key(&r, true, 1000, 7165000, 31);
+    meters_txlast_reading(&r, &p, &d);
+    d.step = 24; d.dac1 = 999;
+    p = (meters_power_t){ .fwd_w = 23.0f, .rev_w = 0.2f, .swr = 1.2f };
+    meters_txlast_reading(&r, &p, &d);
+    d.step = 3;
+    p = (meters_power_t){ .fwd_w = 20.0f, .rev_w = 0.1f, .swr = NAN };
+    meters_txlast_reading(&r, &p, &d);
+    meters_txlast_trip(&r, 16, true, false, false);
+    meters_txlast_key(&r, true, 2000, 7165000, METERS_TXL_TEMP_NONE);
+    meters_txlast_key(&r, true, 3000, 7165000, 45);
+    meters_txlast_key(&r, true, 4000, 7165000, 40);
+    meters_txlast_key(&r, false, 4010, 7165000, 44);
+    CHECK(r.temp_kp == (31u | 45u << 16) && r.temp_un == 44u, "PA temperatures 0x%08x 0x%08x", r.temp_kp, r.temp_un);
+    CHECK(r.keyups == 1 && r.tx_hz == 7165000 && r.keyed_ms == 3000, "key-up %u %u %u", r.keyups, r.tx_hz, r.keyed_ms);
+    CHECK(r.fwd_mw == 23000 && r.rev_mw == 500 && r.swr_x100 == 190, "peaks %u %u %u", r.fwd_mw, r.rev_mw, r.swr_x100);
+    CHECK(r.step == 24 && r.dac == (999u | 2000u << 16) && r.factor_x1000 == 1500 && r.scales == (100u | 2300u << 16),
+          "drive at the peak: step %u dac 0x%08x", r.step, r.dac);
+    CHECK(r.flags == (METERS_TXL_WATT | METERS_TXL_SWR_BAD | 16u << 8), "flags 0x%x", r.flags);
+    meters_txlast_reading(&r, &p, &d);
+    CHECK(r.fwd_mw == 23000 && r.step == 24, "a reading after the unkey counted");
+    meters_txlast_key(&r, true, 9000, 14200000, -5);
+    CHECK(r.keyups == 2 && r.fwd_mw == 0 && r.flags == METERS_TXL_KEYED && r.tx_hz == 14200000, "the next key-up not fresh");
+    CHECK(r.temp_kp == 0xFFFBFFFBu && r.temp_un == 0x8000u, "a cold key-up: 0x%08x 0x%08x", r.temp_kp, r.temp_un);
+    meters_txlast_trip(&r, 3, false, false, true);
+    CHECK(r.flags == (METERS_TXL_KEYED | METERS_TXL_HEAT | 3u << 8), "heat guard flag 0x%x", r.flags);
+}
+
 int main(void)
 {
     test_temp_row();
     test_tick();
+    test_meter_scale();
+    test_txlast();
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
     for (unsigned m = 0; m < 8; m++)
         for (unsigned v = 0; v <= 3; v++) {

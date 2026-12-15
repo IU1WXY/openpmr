@@ -3,6 +3,7 @@
  * and the tables generated from JS8Call (third_party/js8call). */
 #include "js8.h"
 #include "js8_tables.h"
+#include "sbflip.h"
 #include "fft/kiss_fftr.h"
 #include <math.h>
 #include <string.h>
@@ -104,6 +105,12 @@ int js8_tx_prepare(struct js8_tx *t, enum js8_sub s, const char text[JS8_CHARS],
     t->total = t->lead + (uint32_t)(t->spb * JS8_NN + 0.5f);
     t->ramp = rate / 500u;
     return 0;
+}
+
+void js8_tx_sideband(struct js8_tx *t, bool lsb)
+{
+    t->f0 = sbflip_hz(lsb, t->f0);
+    if (lsb) t->spacing = -t->spacing;
 }
 
 uint32_t js8_tx_fill(struct js8_tx *t, float *out, uint32_t n)

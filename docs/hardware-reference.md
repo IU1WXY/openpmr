@@ -5,8 +5,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 ## Hardware
 
 - **MCU:** STM32H743IIT6 (Cortex-M7, LQFP176 package), confirmed from the chip's own top
-  marking. Its other marking lines read "AA097 VQ V" and "TWN AA 334" (owner's photo, 28 Nov
-  2026, kept locally): the last "V" is the silicon revision, rev V, which runs to
+  marking. Its other marking lines read "AA097 VQ V" and "TWN AA 334" (owner's photo, 28 Nov 2026, kept locally; the Feb 2026 microscope photo set, another unit (board-photos-mic), reads "VQ249982 AA021 / TWN AA 326 / V" on the MCU, file `Microscope/img26022420-5.jpg`): the last "V" is the silicon revision, rev V, which runs to
   480 MHz where rev Y stops at 400 MHz: settled, the SWD guard line read `rev 0x2003`
   (`docs/reports/device-run-1.md`, 30 Nov 2026). 334 is likely the date code (2023, week 34).
 - **Board:** silkscreen "PMR-171 V4.2 GUOHE". Stock firmware reports `HW: V4.0` on its
@@ -22,7 +21,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   13.5-15.3, 17-24, 24.5-31.7 and 50-70 MHz, "LPF80MHz", 131-200 and 400-480 MHz,
   "LPF300MHz" and "LPF400MHz". Each is a ladder of series inductors and shunt capacitors,
   so likely low-pass (guess: from the layout, not traced). Four small 8-pin QFNs beside
-  the bank are likely its RF switches (guess). No label names 30 m (10.1 MHz) or the
+  the bank are likely its RF switches (guess). Feb 2026 photo set: the camera photos show an 8-pin switch with gull-wing leads, so a leaded package, marking partly read (`Camera/PXL_20260224_070510501.jpg`, board-photos-cam; unit not known); the microscope photos of another unit (board-photos-mic) show small QFN switches with no marking (`Microscope/img26022420-17.jpg`). The two disagree on the package: type not known. No label names 30 m (10.1 MHz) or the
   Canadian 60 m channels (5.33-5.41 MHz, just above the 4.8-5.2 label). The stock's 13-entry
   filter table on expander 7 matches these 13 filters by count and range (one anchor; LPF80,
   LPF300 and LPF400 not tied), and it picks the filter from the frequency alone, so TX uses
@@ -30,7 +29,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 - **Straps:** a silkscreen table beside the expander block lists "ALL_BAND_TX" (OFF / ON)
   and "HW_VERSION" twice (0 / 1), over three rows of resistor pads: R29 / R18, R46 / R39,
   R47 / R45 (left pad OFF or 0, right pad ON or 1, by position). On this unit all six
-  appear empty (tinned pads, no part), so each line reads whatever its pull gives. Which
+  appear empty (tinned pads, no part), so each line reads whatever its pull gives. Feb 2026 photo set, another unit (board-photos-mic): R18, R46 and R47 are fitted and R29, R39 and R45 empty (`Microscope/img26022419-6.jpg`), which by the left-or-right rule above is ALL_BAND_TX ON and both HW_VERSION 0; that set is not shown to be this unit. Which
   inputs read them, and what the stock does with them, is not traced yet. Our TX bound
   comes from the filters and PA and the locks are settings, so ALL_BAND_TX takes no part;
   The stock prints V4.0 for variant A 2 or 3 and V3.0 otherwise (hw-static); whether HW_VERSION feeds variant A is not known.
@@ -65,7 +64,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   (`docs/reports/eeprom-import.md`). Nothing writes the chip.
 - **Confirmed NOT fitted on this unit:** touchscreen (an `XPT2046` driver exists in the
   stock firmware's code but the physical controller isn't populated on this board);
-  cellular modem (a Quectel AT-command driver exists in code, not fitted here).
+  cellular modem (a Quectel AT-command driver exists in code, not fitted here). Feb 2026 photo set, another unit (board-photos-mic): a Quectel MC25 is fitted (`Microscope/img26022420-104.jpg`; the camera set also shows one, `Camera/PXL_20260225_033254029.jpg`, unit not known); on the test radio the line above stands, and an open-case photo of it would settle it (unknowns row 72).
 - **Unconfirmed on this unit:** GPS/GNSS and the motion sensor (gps-trace, 29 Nov 2026).
   Motion sensor: soft I2C on PH7/PH8 (the expander bus), 7-bit 0x68; the stock reads
   WHO_AM_I and takes 0x71/0x73 as MPU-9250/9255 class, 0x68/0x69/0x98 as MPU-6050 class,
@@ -461,12 +460,12 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | exp | bits | function | conf. |
   |---|---|---|---|
   | 0 | 2 | switched with exp 7 bit 15 by `0x0806cd60` (off, on, exp 7 only) from frequency set: not traced | one |
-  | 0 | 3 | set and cleared by `0x0806d21c` (mode 1 sets it, 2 clears it; mode 0 writes the high byte of exp 0 instead): cleared at start-up and power-off, set when SVOL is 4 or less or HVOL 65 or less (rx-panels), also by the loop at `0x0806d374` on `ts+0x5d7`; not in the codec's TX/RX switch (`0x080361d4`), other TX callers not checked. A speaker amplifier gain or shutdown pin (guess, audio-out) | one |
+  | 0 | 3 | set and cleared by `0x0806d21c` (mode 1 sets it, 2 clears it; mode 0 writes the high byte of exp 0 instead): cleared at start-up and power-off, set when SVOL is 4 or less or HVOL 65 or less (rx-panels), also by the loop at `0x0806d374` on `ts+0x5d7`; not in the codec's TX/RX switch (`0x080361d4`), other TX callers not checked. A speaker amplifier gain or shutdown pin (guess, audio-out). A collaborator's unit (measured): a relay clicks on each toggle and receive I/Q falls from 1200-2100 to about 13 rms with it cleared, so a front-end RX/TX relay there; the squelch writer above fits a speaker line better, so one reading is wrong. Settles it: UR 74 | one |
   | 0 | 5 | display reset (board-io) | two |
   | 0 | 8, 9, 10, 11, 14, 15 | six lines, one per index 1, 4, 2, 3, 0, 5 of `0x0806d418(index, on)`, 22 call sites; indexes 0, 1, 4 also set exp 2 bits 11-13 to 1,1,0 / 0,0,0 / 1,0,1. Guess: RX options (preamp, attenuator, IF filter) | guess |
   | 1 | 2, 3, 7 | `0x0805eec8`, reached from the PTT handler: not traced | - |
   | 1 | 14 | follows the setting byte `+0x24c` (`0x0806ccf8`): not traced | - |
-  | 2 | 1-4 | VHF/UHF TX-side select (`0x0806cfc4`): bit 3 high up to 174 MHz, bit 4 above; both cleared on unkey. Variant B 3: a 4-bit code on bits 2, 1, 4, 3 (71-134 MHz 0xA, 135-174 9, 175-299 5, 300 up 6). Confirm by SWD before driving | one |
+  | 2 | 1-4 | VHF/UHF TX-side select (`0x0806cfc4`): bit 3 high up to 174 MHz, bit 4 above; both cleared on unkey. Variant B 3: a 4-bit code on bits 2, 1, 4, 3 (71-134 MHz 0xA, 135-174 9, 175-299 5, 300 up 6). Confirm by SWD before driving. On a collaborator's unit bits 3 and 4 also alternate in receive across a frequency sweep (measured), read there as a receive filter A/B; both may hold (UR 75) | one |
   | 2 | 5, 6 | switched with the PC13 power hold (`0x0806cd24`) | one |
   | 2 | 7 | cleared by `0x0805fe94`, set in a start-up path (`0x0806d8a0`): not traced | - |
   | 3 | 2, 3 | bit 2 high from 70 MHz (variant A 1) or above 74 MHz: HF / VHF-UHF path or antenna (guess); bit 3 high when the frequency set calls with 3, low from `0x080462a0`. Confirm by SWD | one |
@@ -478,6 +477,8 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | 7 | 0-9, 13 | band-pass/path bank above | two |
   | 7 | 10, 11, 12 | written by the frequency-set routine itself: not traced | - |
   | 7 | 15 | with exp 0 bit 2 | one |
+
+  A collaborating project's roles for the same eight objects (their unit, V3.7.2; `docs/reports/fw-re-intake.md` #10-#17; each to be checked on ours): exp 0 bit 2 SDR/FM mode and bits 8-15 SDR RF switches; exp 1 bits 2, 7, 3 the selects of the three SN74CBT3251s, 7 from boot on (measured); exp 2 bit 6 set in every mode and bit 5 never written (measured); exp 3 an HF preselector; exp 4 bit 7 preamp, bit 8 attenuator, bit 15 antenna relay, 1 in TX; exp 5 a diversity filter and exp 6 a parallel bus to the tuner (static, against our tuner relays). Where they differ from the table, both stand until a read on this unit (UR 73-76).
 
 - **Expander bus** (stock image, expander-bus job; static reading). PH7 is SCL and PH8 is
   SDA: only pin 8's mode bits are switched between output and input, around each ACK and
@@ -742,8 +743,8 @@ the page disagree (both stated, neither picked); **new** = we had no entry. Rows
 | TC8002D x2 | audio output amplifiers | new: no entry. Enable lines not known (UR 66) |
 | SN74CBT3251 and SN74LV4066A | analog switches southwest of the codec, routing signals to its ADCs and DACs (page: "presumably") | new: candidates for exp 1 bits 8-10, exp 5/6 source codes and PB9/PB12 (below; UR 63) |
 | HMC482ST89 | gain block: one after the TX path select (diagram), and one ahead of each PA chain (text) | differs inside the page: one or several. `docs/reports/pa-study.md` §3 has one on the main board. Its supply or enable: not known (UR 62) |
-| RD06HHF1 | HF final, "30 MHz / 6 W" | not checked on this unit (UR 49); see pa-study §3 against the 21 W |
-| RD15HVF1 x2 | VHF/UHF finals, "15 W each", on a daughterboard | not checked on this unit (UR 49) |
+| RD06HHF1 | HF final, "30 MHz / 6 W" | not checked on this unit (UR 49); see pa-study §3 against the 21 W. A collaborator's later reading of the photo by its coordinates (their unit, teardown, 15 Dec 2026, `docs/reports/fw-re-intake.md` #4) puts it and both RD15HVF1 in the HF section |
+| RD15HVF1 x2 | VHF/UHF finals, "15 W each", on a daughterboard | not checked on this unit (UR 49). The collaborator's photo mapping puts both on HF beside the RD06HHF1, not on the daughterboard; this unit's photos settle it |
 | "BK 235", "UFF 3E" | further transistors in the VHF/UHF section, not fully resolved by the page | new (UR 64) |
 | MPU-6050 | motion sensor, used as a compass | partly: the stock probes MPU-9250 class, LSM303DLHC class, then MPU-6050 class at 0x68 (UR 21); which one this unit has is not known |
 | SCT3258-side link "HPI" to the DMR module, module self-contained | DMR module on a host port; its TX RF goes to the TX path select | consistent: the stock bit-bangs the SCT3258's host port (UR 28) and a u.FL "DMR TX" runs to P3 (DMR module bullet) |

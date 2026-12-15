@@ -8,7 +8,7 @@
 # they build with the host compiler for testing and CI.
 
 CC      ?= cc
-CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Itxrefuse -Ioproto -Irtsrule -Icwprac -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -Iacall -It9 -Ichanstore -Iarena -Iwspr -Ift8 -I$(FTL_DIR) -Ichanui -Ichansets -Ibtmod -Ifmchip -Ifmapp -Imusicapp -Ilights -Ipower -Ivox -Ibandpull -Ifsk -Inavtex -Idsc -Ihell -Idecrx -Isstv -Iwefax -Igps -Imainview -Iuikeys -Iuiapps -Isettings -Ifwupdate -Iuimodes -Ispidma -Iswrsweep -Iuitime -Ifiltsel -Iinclude -Ipttpin -Itxswitch -Icompass -Idmr
+CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Itxrefuse -Ioproto -Irtsrule -Icwprac -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -Iacall -It9 -Ichanstore -Iarena -Iwspr -Ift8 -I$(FTL_DIR) -Ichanui -Ichansets -Ibtmod -Ifmchip -Ifmapp -Imusicapp -Ilights -Ipower -Ivox -Ibandpull -Ifsk -Inavtex -Idsc -Ihell -Idecrx -Isstv -Iwefax -Igps -Imainview -Iuikeys -Isbflip -Iuiapps -Isettings -Ifwupdate -Iuimodes -Ispidma -Iswrsweep -Iuitime -Ifiltsel -Iinclude -Ipttpin -Itxswitch -Icompass -Idmr
 CORE     = cat/cat_proto.c cat/cat_dispatch.c cat/cat_status.c channel/channel_manager.c cat/cat_ports.c
 TXP      = txpolicy/txpolicy.c txpolicy/txpolicy_plans.c
 CAL      = calib/calib.c
@@ -56,7 +56,7 @@ CST      = chansets/chansets.c
 ARN      = arena/arena.c
 WSPR     = wspr/wspr_enc.c wspr/wspr_rx.c
 FX       = ft8/fx_engine.c ft8/fx_tx.c ft8/fx_seq.c ft8/fx_ring.c ft8/fx_clock.c
-FX_H     = ft8/fx.h ft8/fx_seq.h ft8/fx_ring.h ft8/fx_clock.h ft8/fx_search.h ft8/fx_run.h
+FX_H     = ft8/fx.h ft8/fx_msg.h ft8/fx_seq.h ft8/fx_ring.h ft8/fx_clock.h ft8/fx_search.h ft8/fx_run.h
 JS8      = js8/js8_modem.c js8/js8_msg.c js8/js8_station.c
 # JS8Call (submodule, GPLv3): its tables generated into build/, nothing copied
 JS8_DIR  = third_party/js8call
@@ -130,10 +130,10 @@ SETSG_T = $(if $(wildcard $(OPG_SRC)),build/test_setstate_glue)
 LKG_T = $(if $(wildcard $(OPG_SRC)),build/test_linkkeys_glue)
 CATG_SRC ?= $(dir $(FT8G_SRC))pmr171_cat_glue.c
 CATFG_T = $(if $(wildcard $(CATG_SRC)),build/test_catfreq_glue)
-SENDG_LIB = $(sort $(ARN) $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
+SENDG_LIB = $(sort $(ARN) sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table codec2-host datac-table ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(LKG_T) $(CATFG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_filtsel build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(LKG_T) $(CATFG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_filtsel build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -219,6 +219,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	timeout 300 ./build/test_datac
 	timeout 300 ./build/test_wspr
 	timeout 300 ./build/test_ft8
+	timeout 120 ./build/test_sbflip
 	timeout 30 ./build/test_fxring
 	timeout 30 ./build/test_fxclock
 	timeout 30 ./build/test_fxrun
@@ -397,9 +398,9 @@ build/test_mainview: $(MV) test/test_mainview.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_wfrows: $(MV) test/test_wfrows.c | build
 	$(CC) $(CFLAGS) $^ -o $@
-build/test_uikeys: $(UIK) $(KEY) rxpanel/rxpanel.c rxpanel/cwpanel.c test/test_uikeys.c | build
+build/test_uikeys: $(UIK) $(KEY) $(TXP) $(BRD) rxpanel/rxpanel.c rxpanel/cwpanel.c test/test_uikeys.c | build
 	$(CC) $(CFLAGS) $^ -o $@
-build/test_uikeys_rxonly: $(UIK) $(KEY) rxpanel/rxpanel.c rxpanel/cwpanel.c test/test_uikeys.c | build
+build/test_uikeys_rxonly: $(UIK) $(KEY) $(TXP) $(BRD) rxpanel/rxpanel.c rxpanel/cwpanel.c test/test_uikeys.c | build
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY $^ -o $@
 build/test_uiapps: $(UIA) $(UIK) $(KEY) rxpanel/rxpanel.c rxpanel/cwpanel.c test/test_uiapps.c | build
 	$(CC) $(CFLAGS) $^ -o $@
@@ -451,6 +452,9 @@ build/test_fxclock: ft8/fx_clock.c test/test_fxclock.c ft8/fx_clock.h oproto/opr
 
 build/test_ft8: $(ARN) $(FX) test/test_ft8.c $(FTL_OBJ) $(FX_H) | build
 	$(CC) $(CFLAGS) $(filter %.c %.o,$^) -o $@ -lm
+
+build/test_sbflip: sbflip/sbflip.c sbflip/sbflip.h $(ARN) $(FX) $(JS8) $(JS8_TAB) olivia/ol_core.c olivia/ol_tx.c test/test_sbflip.c $(FTL_OBJ) $(FX_H) | build
+	$(CC) $(CFLAGS) -Ijs8 -Iolivia $(filter %.c %.o,$^) -o $@ -lm
 
 build/test_fxrun: $(ARN) $(FX) ft8/fx_run.c test/test_fxrun.c $(FTL_OBJ) $(FX_H) | build
 	$(CC) $(CFLAGS) $(filter %.c %.o,$^) -o $@ -lm
@@ -1112,3 +1116,25 @@ run-textrx: build/test_textrx
 	timeout 300 ./build/test_textrx
 check-textrx:
 	$(CC) $(CFLAGS) -fsyntax-only $(TEXTRX)
+# ft2: FT2 on ft8_lib (firmware/ft2, docs/reports/ft2-core.md). POTACAT's FT2
+# (third_party/ft2, GPL-3.0-or-later) is built only as the host tests' reference.
+FT2      = ft2/ft2.c
+FT2_REF  = $(addprefix third_party/ft2/,ft2_encode.c ft2_decode.c ft2_sync.c)
+FT2_REFO = $(patsubst third_party/ft2/%.c,build/ft2ref/%.o,$(FT2_REF))
+test: run-ft2
+.PHONY: run-ft2 ft2-table ft2-size
+run-ft2: build/test_ft2
+	timeout 300 ./build/test_ft2
+ft2-table: build/test_ft2
+	timeout 1800 ./build/test_ft2 --table
+build/ft2ref/%.o: third_party/ft2/%.c third_party/ft2/ft2_constants.h | build
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Ithird_party -Ithird_party/ft2 -c $< -o $@
+build/test_ft2: $(ARN) $(FX) $(FT2) ft2/ft2.h test/test_ft2.c $(FTL_OBJ) $(FX_H) $(FT2_REFO) | build
+	$(CC) $(CFLAGS) -Ift2 $(filter %.c %.o,$^) -o $@ -lm
+# ours on the M7 at -Os, and its deepest stacks (ft8-size has ft8_lib's and fx's)
+ft2-size: | build
+	@mkdir -p build/m7
+	$(M7) -std=c11 -Wall -Wextra -Werror -Iarena -Ift8 -Ift2 -I$(FTL_DIR) -c $(FT2) -o build/m7/ft2.o
+	arm-none-eabi-size build/m7/ft2.o | tail -1
+	@sort -k2 -n -r build/m7/ft2.su | head -3

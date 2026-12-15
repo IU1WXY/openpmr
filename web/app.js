@@ -37,12 +37,25 @@
   for (const c of S.choices()) ui.mode.add(new Option(c.name, c.value));
   ui.mode.options[S.OTHER].disabled = true;   // "other": the radio reports it, nobody picks it
   const rowSaid = f => { modeRow = f && f.value; showMode(); };
+  // nav-merge: the sideband the user picked on each USB-first row (FT8, FT4, JS8, WSPR, Olivia), kept like the CW settings
+  const SIDE_KEY = 'sideband-kept';
+  let sideKept = {};
+  try { sideKept = JSON.parse(localStorage.getItem(SIDE_KEY) || '{}') || {}; } catch (e) { sideKept = {}; }
   ui.mode.onchange = () => {
     if (!control()) return;
-    const p = S.pick(+ui.mode.value);
-    session.request(p.type, p.fields, [O.T.SETTING]).then(rowSaid).catch(e => { say('Mode: ' + (e.message || e)); showMode(); });
+    const row = +ui.mode.value, p = S.pick(row);
+    session.request(p.type, p.fields, [O.T.SETTING]).then(f => {
+      rowSaid(f);
+      const side = S.sideFor(row, sideKept);   // USB the first time, the user's own pick after that
+      if (side && state && S.SIDE_OF_STATE[state.mode] !== side) setState({ mode: S.sideMode(state.mode, side) });
+    }).catch(e => { say('Mode: ' + (e.message || e)); showMode(); });
   };
-  ui.sideband.onchange = () => setState({ mode: +ui.sideband.value });   // STATE_SET's mode, as the old Mode list sent
+  ui.sideband.onchange = () => {   // STATE_SET's mode, as the old Mode list sent; never locked
+    const m = +ui.sideband.value;
+    sideKept = S.keep(sideKept, +ui.mode.value, S.SIDE_OF_STATE[m]);
+    try { localStorage.setItem(SIDE_KEY, JSON.stringify(sideKept)); } catch (e) { /* storage off: kept for this visit */ }
+    setState({ mode: m });
+  };
   function readRow() {   // the row again whenever STATE's mode moves: the radio may not push it
     rowAt = state.mode;
     if (!session.has(O.Cap.SETTINGS)) { modeRow = null; return; }
@@ -52,12 +65,11 @@
     if (!state) return;
     const shown = S.shown(modeRow, state.mode);
     ui.mode.value = shown.row;
-    const sb = S.sidebands(state.mode, shown.row);   // mode-row-push: fixed on a USB-only row
+    const sb = S.sidebands(state.mode);   // nav-merge: both sides on every row that has a sideband
     ui.sideband.replaceChildren(...(sb.length ? sb.map(c => new Option(c.name, c.mode)) : [new Option('none', '')]));
     if (sb.length) ui.sideband.value = state.mode;
     enableControls();
   }
-  if (window.ResizeObserver) new ResizeObserver(() => document.body.style.setProperty('--strip-h', ui.strip.offsetHeight + 'px')).observe(ui.strip);
 
   // --- theme --------------------------------------------------------------------------------------------
   const themes = ['auto', 'light', 'dark'];
@@ -238,8 +250,9 @@
   function enableControls() {
     const on = control();
     for (const el of [ui.freq, ui.mode, ui.sideband, ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;
-    if (ui.sideband.options.length < 2) ui.sideband.disabled = true;   // AM and FM, and USB-only rows: no sideband to pick
-    S.dock(document.body, on);   // app-strip: docked, and the notices folded, while control is held
+    if (ui.sideband.options.length < 2) ui.sideband.disabled = true;   // AM and FM: no sideband to pick
+    S.dock(document.body, on);   // app-strip: the notices folded while control is held
+    S.refresh(document);   // nav-strip: the phone's Mode, Filter and Power buttons show what the controls hold
     ui.ptt.disabled = !(on && session.has(O.Cap.PTT));
     cwEnable();
   }

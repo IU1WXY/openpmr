@@ -5,19 +5,19 @@ set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 T="${CLAUDE_JOB_DIR:?}/tmp/rt-check"; rm -rf "${T:?}"; mkdir -p "$T"
 pass=0; fail=0; ck() { if [ "$1" = ok ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $2"; fi; }
-git clone -q --local "$ROOT" "$T/m" && git clone -q --local "$ROOT/uhsdr" "$T/m/uhsdr" || exit 9
+git clone -q --local "$ROOT" "$T/m" || exit 9
 cp "$ROOT"/tools/release-tag-check.sh "$T/m/tools/"
-for r in "$T/m" "$T/m/uhsdr"; do git -C "$r" config user.name t; git -C "$r" config user.email t@t; done
+git -C "$T/m" config user.name t; git -C "$T/m" config user.email t@t
 S="$T/m/tools/release-tag-check.sh"
 o=$("$S" rc-t 2>&1) && ck no "missing tag passed" || { ck ok; echo "$o" | grep -q 'git -C .*tag -a rc-t' && ck ok || ck no "commands not printed"; }
-git -C "$T/m" tag rc-t; git -C "$T/m/uhsdr" tag -a rc-t -m rc-t
+git -C "$T/m" tag rc-t
 "$S" rc-t >/dev/null 2>&1 && ck no "lightweight tag passed" || ck ok
 git -C "$T/m" tag -d rc-t >/dev/null; git -C "$T/m" tag -a rc-t -m rc-t
 "$S" rc-t >/dev/null 2>&1 && ck ok || ck no "good tags refused"
 echo x > "$T/m/dirty"; "$S" rc-t >/dev/null 2>&1 && ck no "dirty passed" || ck ok; rm "$T/m/dirty"
 git -C "$T/m" commit -q --allow-empty -m local; "$S" rc-t >/dev/null 2>&1 && ck no "unpushed/moved passed" || ck ok
 git -C "$T/m" reset -q --hard rc-t; "$S" -x >/dev/null 2>&1 && ck no "dash name passed" || ck ok
-"$ROOT/tools/source-archive.sh" HEAD HEAD "$T/src" >/dev/null 2>&1 || { echo "source-archive failed"; exit 9; }
+"$ROOT/tools/source-archive.sh" HEAD "$T/src" >/dev/null 2>&1 || { echo "source-archive failed"; exit 9; }
 mkdir "$T/pub"; tar -xzf "$T"/src/pmr171-open-source-*.tar.gz -C "$T/pub" --strip-components=1
 P="$ROOT/tools/public-tree-check.sh"
 "$P" HEAD "$T/pub" >/dev/null 2>&1 && ck ok || ck no "extracted archive failed"
