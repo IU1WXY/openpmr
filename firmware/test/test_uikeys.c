@@ -969,9 +969,11 @@ static void test_uncover_staged(void)
     while ((r = uk_uncover_step(&u, 40, 240, 7, 0, &y, &h)) == UK_UC_CLEAR) { ok &= y == 40 * bands && h == 40; bands++; }
     CHECK(ok && bands == 6);   /* the clear a band a pass */
     CHECK(r == UK_UC_FRAME);
+    CHECK(uk_uncover_step(&u, 40, 240, 7, 0, &y, &h) == UK_UC_SCALE);
     CHECK(uk_uncover_step(&u, 40, 240, 7, 0, &y, &h) == UK_UC_REFRESH);
     CHECK(uk_uncover_step(&u, 40, 240, 7, 0, &y, &h) == UK_UC_FREQ);
-    CHECK(uk_uncover_step(&u, 40, 240, 7, 0, &y, &h) == UK_UC_SPECTRUM);
+    CHECK(uk_uncover_step(&u, 40, 240, 7, 0, &y, &h) == UK_UC_SPEC_START);
+    CHECK(uk_uncover_step(&u, 40, 240, 7, 0, &y, &h) == UK_UC_SPECTRUM);   /* no window rows set: no fill */
     CHECK(uk_uncover_step(&u, 40, 240, 7, 0, &y, &h) == UK_UC_NONE && u.part == UK_UC_NONE);   /* done, once */
     uk_uncover_start(&u, 0, 7);
     CHECK(uk_uncover_step(&u, 40, 240, 7, 0, &y, &h) == UK_UC_FRAME);   /* no clear: the frame first */
@@ -996,6 +998,46 @@ static void test_uncover_staged(void)
     CHECK(uk_uncover_step(&u, 40, 240, 7, 0, &y, &h) == UK_UC_CLEAR && y == 0);   /* then the whole of it again */
 }
 
+static void test_uncover_parts(void)
+{   /* linked-off-3: the frame in two parts, the spectrum's init in three, its window a band a pass */
+    uk_uncover_t u = { .part = UK_UC_NONE };
+    int y = -1, h = -1, r, ok = 1, n = 0;
+    static const int want[] = { UK_UC_FRAME, UK_UC_SCALE, UK_UC_REFRESH, UK_UC_FREQ, UK_UC_SPEC_START };
+    uk_uncover_start(&u, 0, 3);
+    for (int i = 0; i < 5; i++) { ok &= uk_uncover_step(&u, 40, 240, 3, 0, &y, &h) == want[i]; }
+    CHECK(ok);   /* in order */
+    uk_uncover_rows(&u, 150);
+    while ((r = uk_uncover_step(&u, 40, 240, 3, 0, &y, &h)) == UK_UC_SPEC_FILL) { ok &= y == 40 * n && h == (n < 3 ? 40 : 30); n++; }
+    CHECK(ok && n == 4);   /* the window's 150 rows: 40 40 40 30, from its row 0 */
+    CHECK(r == UK_UC_SPECTRUM);
+    CHECK(uk_uncover_step(&u, 40, 240, 3, 0, &y, &h) == UK_UC_NONE && u.part == UK_UC_NONE);
+    uk_uncover_start(&u, 1, 3);   /* after a clear the fill still starts at the window's row 0 */
+    while (uk_uncover_step(&u, 40, 240, 3, 0, &y, &h) != UK_UC_SPEC_START) { }
+    uk_uncover_rows(&u, 100);
+    CHECK(uk_uncover_step(&u, 40, 240, 3, 0, &y, &h) == UK_UC_SPEC_FILL && y == 0 && h == 40);
+    /* a knob turn between passes opens nothing (the cover count stays): the next band */
+    CHECK(uk_uncover_step(&u, 40, 240, 3, 0, &y, &h) == UK_UC_SPEC_FILL && y == 40 && h == 40);
+    /* a key that opens a screen between passes: the rest cancelled */
+    CHECK(uk_uncover_step(&u, 40, 240, 4, 0, &y, &h) == UK_UC_NONE && u.part == UK_UC_NONE);
+    CHECK(uk_uncover_step(&u, 40, 240, 4, 0, &y, &h) == UK_UC_NONE);
+    uk_uncover_start(&u, 0, 4);
+    CHECK(uk_uncover_step(&u, 40, 240, 4, 0, &y, &h) == UK_UC_FRAME);
+    CHECK(uk_uncover_step(&u, 40, 240, 5, 0, &y, &h) == UK_UC_NONE && u.part == UK_UC_NONE);   /* a screen between the frame's parts */
+    uk_uncover_start(&u, 0, 5);
+    for (int i = 0; i < 5; i++) { (void)uk_uncover_step(&u, 40, 240, 5, 0, &y, &h); }
+    uk_uncover_rows(&u, 100);
+    (void)uk_uncover_step(&u, 40, 240, 5, 0, &y, &h);
+    CHECK(uk_uncover_step(&u, 40, 240, 5, 1, &y, &h) == UK_UC_NONE && u.part == UK_UC_FRAME && u.rows == 0);   /* UHSDR's menu mid-fill */
+    CHECK(uk_uncover_step(&u, 40, 240, 5, 0, &y, &h) == UK_UC_FRAME);   /* then the whole of it again */
+    uk_uncover_start(&u, 0, 5);
+    for (int i = 0; i < 5; i++) { (void)uk_uncover_step(&u, 0, 240, 5, 0, &y, &h); }
+    uk_uncover_rows(&u, 100);
+    CHECK(uk_uncover_step(&u, 0, 240, 5, 0, &y, &h) == UK_UC_SPEC_FILL && y == 0 && h == 100);   /* no band size: one fill */
+    CHECK(uk_uncover_step(&u, 0, 240, 5, 0, &y, &h) == UK_UC_SPECTRUM);
+    uk_uncover_rows(&u, -5);
+    CHECK(u.rows == 0);
+}
+
 int main(void)
 {
     test_turn_taken();
@@ -1016,6 +1058,7 @@ int main(void)
     test_panels();
     test_dsp_nr_row();
     test_uncover_staged();
+    test_uncover_parts();
     printf("uikeys: %d checks, %d failed\n", checks, failed);
     return failed != 0;
 }
