@@ -151,6 +151,15 @@ timeout 300 bash -c 'cd "$1" && "$2" 7' _ "$M" "$P" >"$T/out" 2>&1 && merged "$d
 D="$M/tools/doc-pr.sh"
 (cd "$M" && "$D" "Bad" tools/pr-merge.sh) >"$T/out" 2>&1 && ck no "doc-pr took a tool" || { grep -q 'not on the docs-only list' "$T/out" && ck ok || ck no "doc-pr tool: $(tail -1 "$T/out")"; }
 (cd "$M" && "$D" "Nothing" STATUS.md) >"$T/out" 2>&1 && ck no "doc-pr with no change passed" || { grep -q 'no change' "$T/out" && ck ok || ck no "doc-pr no change: $(tail -1 "$T/out")"; }
+# doc-pr.sh checks the files before its (public) push: a key or a NUL byte stops it, with nothing pushed or opened
+nb=$(git -C "$O" for-each-ref 'refs/heads/docs-*' | grep -c .); nc=$(grep -c '^pr create' "$T/gh/calls")
+for bad in key nul; do
+  git -C "$M" show origin/master:STATUS.md >"$M/STATUS.md"
+  if [ $bad = key ]; then printf -- '-----BEGIN OPENSSH PRIV%s KEY-----\n' ATE >>"$M/STATUS.md"; else printf 'a\000b\n' >>"$M/STATUS.md"; fi
+  (cd "$M" && "$D" "Bad $bad" STATUS.md) >"$T/out" 2>&1 && ck no "doc-pr pushed a $bad" ||
+    { grep -qE 'looks like a key|not UTF-8 text' "$T/out" && ! grep -q 'BEGIN' "$T/out" && [ "$(git -C "$O" for-each-ref 'refs/heads/docs-*' | grep -c .)" = "$nb" ] &&
+      [ "$(grep -c '^pr create' "$T/gh/calls")" = "$nc" ] && ck ok || ck no "doc-pr $bad: $(tail -1 "$T/out" | cut -c1-100)"; }
+done
 git -C "$M" fetch -q origin master; git -C "$M" show origin/master:STATUS.md >"$M/STATUS.md"; echo "status line from the test" >>"$M/STATUS.md"
 (cd "$M" && timeout 300 "$D" "Status: test line" STATUS.md) >"$T/out" 2>&1 && [ "$(git -C "$O" show master:STATUS.md | tail -1)" = "status line from the test" ] &&
   [ "$(git -C "$O" log -1 --format=%s master^2)" = "Status: test line" ] && git -C "$O" rev-parse -q --verify "refs/heads/$(grep -o 'docs-status-test-line-[0-9-]*' "$T/out" | head -1)" >/dev/null &&
