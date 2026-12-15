@@ -94,7 +94,7 @@ static void test_text(void)
     CHECK(!strcmp(t, "off"), "priority off");
     st_text(ST_R_SWR, 3, t, sizeof t);
     CHECK(!strcmp(t, "3:1"), "SWR trip 3:1: %s", t);
-    st_text(ST_R_STEP, 2, t, sizeof t);
+    st_text(ST_R_STEP, 3, t, sizeof t);   /* enc-step: 50 Hz before it */
     CHECK(!strcmp(t, "100 Hz"), "step 100 Hz");
 }
 
@@ -263,7 +263,7 @@ static void test_fork(void)
         { ST_R_LAYOUT, "EEPROM_PMR171_SCREEN_LAYOUT", 0, 4, 1, 0, "" }, { ST_R_APPS, "EEPROM_PMR171_APPS_ORDER", 0, 1, 1, 0, "" },
         { ST_R_BEEP, "EEPROM_BEEP_LOUDNESS", 0, 20, 1, 0, "off" }, { ST_R_TXLOCK, "EEPROM_TX_DISABLE", 0, 1, 1, 0, "" },
         { ST_R_TXRANGE, "EEPROM_PMR171_TX_RANGE", 0, 2, 1, 0, "" }, { ST_R_REGION, "EEPROM_PMR171_REGION", 0, 5, 1, 0, "" },
-        { ST_R_SWR, "EEPROM_VSWR_PROTECTION_THRESHOLD", 2, 10, 1, 0, "" }, { ST_R_STEP, "EEPROM_FREQ_STEP", 0, 6, 1, 0, "" },
+        { ST_R_SWR, "EEPROM_VSWR_PROTECTION_THRESHOLD", 2, 10, 1, 0, "" }, { ST_R_STEP, "EEPROM_FREQ_STEP", 0, 7, 1, 0, "" },
         { ST_R_SCAN_RANGE, "EEPROM_PMR171_SCAN_RANGE", 0, 2, 1, 0, "" }, { ST_R_SCAN_FROM, "EEPROM_PMR171_SCAN_FROM", 1, 1000, 1, 0, "" },
         { ST_R_SCAN_TO, "EEPROM_PMR171_SCAN_TO", 1, 1000, 1, 0, "" }, { ST_R_SCAN_ON_SIG, "EEPROM_PMR171_SCAN_ON_SIG", 0, 2, 1, 0, "" },
         { ST_R_SCAN_WAIT, "EEPROM_PMR171_SCAN_WAIT", 1, 10, 1, 0, "" }, { ST_R_SCAN_TIME, "EEPROM_PMR171_SCAN_TIME", 1, 30, 1, 0, "" },

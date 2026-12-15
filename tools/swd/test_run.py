@@ -1713,6 +1713,29 @@ def test_diag_dial(rig):
     assert p.returncode == 0 and "dial:" not in p.stdout, p.stdout
 
 
+def test_diag_knob(rig):
+    """enc-step: pmr171_knobdiag's counts, read after the diag block; an older image has none."""
+    kn = 0x24003400
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_knobdiag" % (kn, 4 * 16))
+    diag_mem(rig)
+    w = [0x4B4E4232, 20, 19, 7, 19, 1, 0, 0, 0, 0, 0, 2, 2, 16, 13, 10000]
+    rig.mem["words"].update({"0x%08x" % (kn + 4 * i): v for i, v in enumerate(w)})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "mdw 0x%08x 16" % kn in rig.calls()[1]
+    for line in ("knob: 20 presses at the pin, 19 events from the scan (7 held for it), 19 acted on",
+                 "knob dropped: 1 with another key held, 0 queue full, 0 too fast, 0 with no reason"
+                 "; 0 stopped a TX, 0 to channel mode, 0 routed nowhere; 2 from the link",
+                 "knob acts: 2 stepped, 16 woke the screen, 1 other; last act 13, step 10000 Hz"):
+        assert line in p.stdout, (line, p.stdout)
+    rig.mem["words"]["0x%08x" % (kn + 4 * 5)] = 0                  # one press gone with no reason
+    p = rig.run("diag", elf)
+    assert "0 too fast, 1 with no reason" in p.stdout, p.stdout
+    old = diag_rig(rig, "2400219c 00000040 B pmr171_diag")
+    p = rig.run("diag", old)                                     # an image before enc-step: no knob line
+    assert p.returncode == 0 and "knob:" not in p.stdout, p.stdout
+
+
 KEYLOG = 0x24001230
 
 

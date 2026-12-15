@@ -128,10 +128,15 @@ extern const unsigned uk_bmode_row_count;
  * then the model's any-A row, then an every-model row; the first in the table at equal rank. */
 uint8_t uk_band_mode(uint8_t model, uint8_t a, uint32_t hz);
 
-#define UK_STEPS 7u
+#define UK_STEPS 8u
 extern const uint32_t uk_steps[UK_STEPS];   /* 1 Hz to 1 MHz, as the mockup's STEPS */
 /* The step index for hz, or -1. */
 int uk_step_index(uint32_t hz);
+/* enc-step: the step's default, 100 Hz (the owner, 15 Dec 2026: "It should be 100hz"), at
+ * start and for a stored step this list does not have (UHSDR's 500 Hz default, kept in the
+ * config store by images before enc-step). One step for every band and mode, as before. */
+#define UK_STEP_DEF 3u
+uint32_t uk_step_kept(uint32_t hz);
 
 /* The quick panels, as the mockup's POP: each row a number or a set of choices, with
  * the receive-panel control behind it (firmware/rxpanel, cwpanel), or none: then the
