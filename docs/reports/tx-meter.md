@@ -34,4 +34,9 @@ Not looked at (calls). CW at 10 W against FM's 23 W stays for its own job.
 ## Docs made out of date
 `docs/stock-firmware.md` trims bullet ("Ours (tx-cal-import)"): add the scale, setting 876.
 
-Next: fix `test_diag_txlast` (run it with `-s` and read the diag output), build on the final commits, then the merge check and rows 1-4.
+## Part 2
+- `test_diag_txlast`: the test was wrong, not the decoder. The three key-up lines are right in the run's record; `run.py` caps stdout at `SUMMARY_MAX` (20) and the third line, added with the heat words, pushed the drive line past it. Fixed in `645ff876`: the test reads the lines from the record. `pytest -s test_run.py -k test_diag`: 22 passed. The whole `test_run.py` was cut off at 250 s, not finished. On the radio the key-up lines come last in `diag`, so they may land only in the record: read it.
+- Build `tools/build-uhsdr.sh firmware-pmr171` on here `645ff876` / fork `b3c983f6b`: rc 0, 36 warnings, layout ok, bank 1 74056 B free. ELF `/home/user/Work/pmr171-wt/tx-meter/build/uhsdr/fw-i40h7-pmr171.elf`.
+- Not run: panelsim, the full `make check test`, hamlib.
+
+Next: the merge check, then radio rows 1-4.
