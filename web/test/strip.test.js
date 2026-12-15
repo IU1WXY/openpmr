@@ -75,8 +75,8 @@ test('the page: the strip holds the dial, step, mode, filter, power, meters and 
   assert.match(html, /grid-template-areas: "strip strip" "side scope" "side col";/);   // 40-64rem: still across the top
   assert.match(html, /@media \(max-width: 40rem\) \{[^]*?grid-template-areas: "side" "scope" "col" "strip";/);   // a phone: above the bar
   assert.ok(!/body\.held #strip/.test(html), 'the strip does not move with control');
-  assert.match(html, /body\.held #ctl \{ display: flex; flex-wrap: nowrap;/);   // the notices in one line
-  assert.match(html, /body\.held #ctl \.notice p \{[^}]*white-space: nowrap;/);
+  assert.match(html, /body\.held #ctl \{ display: flex; flex-wrap: wrap;/);   // the notices wrap (nav-polish: never cut off)
+  assert.doesNotMatch(html, /body\.held #ctl \.notice p \{[^}]*(white-space: nowrap|text-overflow: ellipsis)/);
   assert.match(app, /function enableControls\(\) \{\n    const on = control\(\);[^]*?S\.dock\(document\.body, on\);[^]*?S\.refresh\(document\);[^]*?\n  \}/);
   assert.ok(html.indexOf('src="strip.js"') < html.indexOf('src="demo.js"') && html.indexOf('src="strip.js"') < html.indexOf('src="app.js"'));
 });

@@ -9,7 +9,7 @@
 // SWR in place of Signal. The columns scroll inside the shell, so each is scrolled to its foot. A page without views
 // (before nav-shell) counts as one view. Failures in KNOWN are listed and allowed, each with the job that fixes it;
 // any other fails the run.
-// Usage: timeout 240 node tools/layout-check.js [--page FILE] [--shots DIR] [--list FILE] [chromium]
+// Usage: timeout 240 node tools/layout-check.js [--page FILE] [--shots DIR] [--prefix NAME] [--list FILE] [chromium]
 // Prints one summary line (and each new failure); exit 0 only when every failure is a known one.
 'use strict';
 const { spawn } = require('node:child_process');
@@ -17,7 +17,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const args = process.argv.slice(2), opt = name => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1]; };
 const pageFile = opt('--page') || path.resolve(__dirname, '..', 'web', 'index.html');
-const shots = opt('--shots'), listFile = opt('--list');
+const shots = opt('--shots'), listFile = opt('--list'), prefix = opt('--prefix') || 'nst';
 const browser = args[0] || '/usr/bin/chromium';
 const page = 'file://' + path.resolve(pageFile);
 const base = process.env.CLAUDE_JOB_DIR ? path.join(process.env.CLAUDE_JOB_DIR, 'tmp') : path.resolve(__dirname, '..', 'build');
@@ -53,6 +53,26 @@ const MEASURE = `(() => {
     const over = [...p.querySelectorAll('*')].filter(e => past(e) && ![...e.children].some(past));   // the innermost too wide
     const who = over.slice(0, 2).map(e => e.tagName.toLowerCase() + (e.id ? '#' + e.id : e.classList[0] ? '.' + e.classList[0] : '')).join(', ');
     out.push(name(p) + ' wider inside (' + p.scrollWidth + ' > ' + p.clientWidth + (who ? ': ' + who : '') + ')');
+  }
+  { // nav-polish: Hold to transmit in one line, and at least the mock-up's 10rem off a phone
+    const p = document.getElementById('ptt'), fs = parseFloat(getComputedStyle(p).fontSize), rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const rg = document.createRange(); rg.selectNodeContents(p);
+    const tops = [...rg.getClientRects()].filter(r => r.width > 0).map(r => r.top).sort((a, b) => a - b);
+    if (tops.length && tops[tops.length - 1] - tops[0] > fs * 0.6) out.push('Hold to transmit wraps its label');
+    const pw = p.getBoundingClientRect().width;
+    if (innerWidth >= 40 * rem && pw < 10 * rem - 0.5) out.push('Hold to transmit narrower than 10rem (' + Math.round(pw) + ' px)');
+  }
+  for (const l of document.querySelectorAll('.view label:not(.button-like, .lab, [for], td label)')) {   // a form row keeps its label beside its control
+    const c = l.querySelector('input, select, textarea');
+    if (!c || !l.getClientRects().length) continue;
+    const cr = c.getBoundingClientRect(), rg = document.createRange();
+    if (!cr.height) continue;
+    let top = Infinity, bot = -Infinity;
+    for (const n of l.childNodes) if (n.nodeType === 3 && n.textContent.trim()) {
+      rg.selectNodeContents(n);
+      for (const r of rg.getClientRects()) if (r.width > 0) { top = Math.min(top, r.top); bot = Math.max(bot, r.bottom); }
+    }
+    if (top !== Infinity && (bot <= cr.top + 1 || top >= cr.bottom - 1)) out.push('form row wraps its label from its control (' + (c.id ? '#' + c.id : c.tagName.toLowerCase()) + ')');
   }
   const b = document.getElementById('ptt'), r = b.getBoundingClientRect(), v = window.visualViewport;
   if (!(r.top >= 0 && r.bottom <= v.height && r.left >= 0 && r.right <= v.width))
@@ -160,13 +180,13 @@ const SHEET = (n, step) => `(() => {
       for (const f of (await evaluate(MEASURE)).value || ['measure failed']) fails.push(tag + ': ' + f);
       const tall = (await evaluate(`Math.round(document.getElementById('strip').getBoundingClientRect().height)`)).value, most = mobile ? 170 : 90;
       if (text === 16 && !(tall <= most)) fails.push(tag + ': strip ' + tall + ' px tall, over ' + most);
-      if (shots && theme === 'light') await shot(`nst-${w}-${text}-${(view || 'page').replace('/', '-')}.png`);
+      if (shots) await shot(`${prefix}-${w}-${text}-${theme}-${(view || 'page').replace('/', '-')}.png`);
     }
     const tag = `${w}x${h} ${text}px ${theme}`;
     for (const f of (await evaluate(KEYED)).value || ['keyed measure failed']) fails.push(tag + ' keyed: ' + f);
     if (mobile) for (const n of ['freq', 'mode', 'filter', 'power']) {
       for (const f of (await evaluate(SHEET(n, 'open'))).value || ['sheet measure failed']) fails.push(tag + ' sheet ' + n + ': ' + f);
-      if (shots && theme === 'light') await shot(`nst-${w}-${text}-sheet-${n}.png`);
+      if (shots) await shot(`${prefix}-${w}-${text}-${theme}-sheet-${n}.png`);
       for (const f of (await evaluate(SHEET(n, 'close'))).value || ['sheet measure failed']) fails.push(tag + ' sheet ' + n + ': ' + f);
     }
   }

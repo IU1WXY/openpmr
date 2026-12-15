@@ -108,12 +108,12 @@ label.button-like { max-width: 100%; } label.button-like input { min-width: 0; m
 #strip .ptt-row { flex: 1 1 11rem; margin: 0; flex-wrap: nowrap; gap: var(--s2); }
 #strip #ptt { flex: 1 1 7rem; min-height: 3.25rem; font-size: 1rem; }
 #strip #ptt-why { flex: 1 1 4rem; font-size: 0.75rem; line-height: 1.3; max-height: 3.9em; overflow-y: auto; }
-/* The control notices fold into one line while control is held. */
-body.held #ctl { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s2) var(--s4); margin-top: var(--s3);
+/* The control notices fold into a band while control is held, wrapped and never cut off (nav-polish). */
+body.held #ctl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin-top: var(--s3);
   padding: var(--s1) var(--s3); border-left: 4px solid var(--accent); background: var(--panel); font-size: 0.9rem; }
-body.held #ctl .notice { margin: 0; padding: 0; border: 0; background: none; display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s2); }
+body.held #ctl .notice { margin: 0; padding: 0; border: 0; background: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 body.held #ctl .notice[hidden], body.held #ctl [hidden] { display: none; }
-body.held #ctl .notice p { margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.held #ctl .notice p { margin: 0; min-width: 0; flex: 1 1 14rem; }
 body.held #ctl .row { flex: none; flex-wrap: nowrap; }
 body.held #ctl button { flex: none; min-height: 32px; padding: 2px var(--s2); }
 body.held #operator-text { display: none; }
@@ -271,6 +271,34 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
   .bar a[aria-current] { color: var(--ink); font-weight: 650; border-top-color: var(--accent); }
   #js8-text { width: 100%; }   /* its 36 characters were 7 px wider than a phone's view (layout-check) */
 }
+/* nav-polish: every view's forms as rows, label left and control right, the unit beside its input (the mock-up's Noise
+   and notch, docs/design/app-nav). A label is a row of three columns: its text, its control, the unit; a checkbox or radio
+   button sits in the control column. Labels for another element, the strip's, the file buttons and a table's stay. */
+.view label:not(.button-like, .lab, [for], td label) { display: grid; grid-template-columns: min(11rem, 40%) minmax(0, max-content) minmax(0, 1fr);
+  align-items: center; column-gap: var(--s3); margin: var(--s2) 0; flex: 1 1 100%; }
+.view label:not(.button-like, .lab, [for], td label) > :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+.view label:not(.button-like, .lab, [for], td label) > :is(input[type=checkbox], input[type=radio]) { grid-column: 2; grid-row: 1; justify-self: start; margin: 0; min-height: 24px; }
+.view .controls { display: block; }
+.view .controls label { flex-direction: row; font-size: inherit; color: inherit; }
+.view dl.gps-now { display: grid; grid-template-columns: min(11rem, 40%) minmax(0, 1fr); column-gap: var(--s3); row-gap: var(--s2); }
+.view dl.gps-now dd { margin: 0; }
+#dsp-ctl { border: 0; padding: 0; margin: 0; min-width: 0; }
+#dsp-ctl h3 { font-size: 0.9375rem; margin: var(--s4) 0 var(--s1); }
+/* Hold to transmit: one line, at least the mock-up's 10rem beside the laptop's strip. */
+#strip .ptt-row { flex: 1 0 auto; }
+#strip #ptt { flex: 1 0 auto; min-width: 10rem; white-space: nowrap; }
+#strip #ptt-why { min-width: 0; }
+/* A phone: the strip's first row (the dial, -/+ and two meters) keeps its 16 px sizes at large text, capped against the
+   width as the bar's labels are, so the strip stays three rows. */
+@media (max-width: 40rem) {
+  #strip #ptt { flex: 1 0 60%; min-width: auto; }
+  #strip #ptt-why { flex: 1 1 0; }
+  #strip .dial { flex: 1 1 min(7rem, 28.72vw); }
+  #strip #freq { font-size: min(1.375rem, 5.65vw); }
+  #strip .tune button { width: min(2.5rem, 10.26vw); font-size: min(1.125rem, 4.62vw); }
+  .strip-meters .m > span { font-size: min(0.75rem, 3.08vw); }
+  .strip-meters b { font-size: min(0.8125rem, 3.34vw); }
+}
 </style>
 </head>
 <body>
@@ -373,16 +401,20 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
   <h2>DSP</h2>
   <p id="dsp-note"></p>
   <fieldset id="dsp-ctl" disabled>
+    <h3>Noise reduction</h3>
     <label><input type="checkbox" id="dsp-nr"> NR</label>
+    <label>NR type <select id="dsp-type"><option value="0">spectral</option><option value="1">LMS</option></select></label>
+    <label>LMS gain <input type="number" id="dsp-gain" min="1" max="1000"></label>
+    <h3>Noise blanker</h3>
     <label><input type="checkbox" id="dsp-nb"> NB</label>
+    <label>NB time <input type="number" id="dsp-tc" min="0" max="1000" step="10"> ms</label>
+    <h3>Notch</h3>
     <label><input type="checkbox" id="dsp-auto"> Auto notch</label>
     <label><input type="checkbox" id="dsp-manual"> Manual notch</label>
-    <label><input type="checkbox" id="dsp-tone"> TONE</label>
-    <label>NR type <select id="dsp-type"><option value="0">spectral</option><option value="1">LMS</option></select></label>
     <label>Notch <input type="number" id="dsp-hz" min="200" max="5000" step="5"> Hz</label>
     <label>Width <input type="number" id="dsp-width" min="10" max="600" step="10"> Hz</label>
-    <label>LMS gain <input type="number" id="dsp-gain" min="1" max="1000"></label>
-    <label>NB time <input type="number" id="dsp-tc" min="0" max="1000" step="10"> ms</label>
+    <h3>Tone</h3>
+    <label><input type="checkbox" id="dsp-tone"> TONE</label>
   </fieldset>
   <dl class="gps-now"><dt>DSP key</dt><dd id="dsp-mode">-</dd><dt>NB pulses</dt><dd id="dsp-pulses">-</dd></dl>
 </section>
