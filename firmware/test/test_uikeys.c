@@ -613,7 +613,7 @@ static void test_mode_key(void)
     for (unsigned i = 0; i < UK_MODES; i++)
         if (i != UK_MD_FT8 && i != UK_MD_JS8 && i != UK_MD_WSPR && i != UK_MD_FT4 && i != UK_MD_OLIVIA) CHECK(uk_mode_523(i, 2, 5) == 0);
     /* WSPR: id 523's 7, bit 10, after FT8 in the list, its own panel, and its dial by band */
-    CHECK(uk_mode_523(UK_MD_WSPR, 2, 5) == 7 && uk_mode_of(UK_MD_USB, 7) == UK_MD_WSPR && uk_mode_of(UK_MD_LSB, 7) == UK_MD_LSB);
+    CHECK(uk_mode_523(UK_MD_WSPR, 2, 5) == 7 && uk_mode_of(UK_MD_USB, 7) == UK_MD_WSPR && uk_mode_of(UK_MD_LSB, 7) == UK_MD_WSPR);
     CHECK(UK_MD_WSPR == 10 && strcmp(uk_mode_name[UK_MD_WSPR], "WSPR") == 0 && uk_mode_panel(UK_MD_WSPR) == UK_P_M_WSPR);
     CHECK(uk_mode_row(UK_MD_WSPR) == uk_mode_row(UK_MD_FT8) + 1 && uk_mode_list[10] == UK_MD_WSPR && uk_mode_list[11] == UK_MD_JS8);
     CHECK(uk_wspr_dial(10136000) == 10138700 && uk_wspr_dial(14074000) == 14095600 && uk_wspr_dial(1840000) == 1836600);
@@ -644,7 +644,7 @@ static void test_mode_key(void)
         CHECK(o.act == UK_A_PANEL && o.panel == UK_P_M_WSPR && w.panel == UK_P_M_WSPR);
     }
     CHECK(uk_mode_of(UK_MD_USB, 2) == UK_MD_FT4 && uk_mode_of(UK_MD_USB, 1) == UK_MD_FT8 && uk_mode_of(UK_MD_USB, 8) == UK_MD_OLIVIA && uk_mode_of(UK_MD_USB, 6) == UK_MD_JS8);
-    CHECK(uk_mode_of(UK_MD_USB, 0) == UK_MD_USB && uk_mode_of(UK_MD_LSB, 1) == UK_MD_LSB);
+    CHECK(uk_mode_of(UK_MD_USB, 0) == UK_MD_USB && uk_mode_of(UK_MD_LSB, 1) == UK_MD_FT8);
     CHECK(uk_mode_of(UK_MD_RTTY, 0) == UK_MD_RTTY && uk_mode_of(UK_MODES, 0) == UK_MODES);
     {   /* the menu's FreeDV Squelch (CONFIG_PMR171_FDV_SQL): 0 off, 1 on, as this panel row */
         const uk_row_t *q = &uk_panel(UK_P_M_FDV)->row[1];
@@ -1038,6 +1038,35 @@ static void test_uncover_parts(void)
     CHECK(u.rows == 0);
 }
 
+/* sideband-free: each way in, then the mode heard (the Mode row) and the sideband */
+static void test_sideband(void)
+{
+    static const uint8_t m[5] = { UK_MD_FT8, UK_MD_FT4, UK_MD_JS8, UK_MD_WSPR, UK_MD_OLIVIA };
+    uint8_t mem[UK_MODES];
+    memset(mem, 0, sizeof mem);
+    for (int k = 0; k < 5; k++) {
+        const uint8_t v = uk_mode_523(m[k], 1, 4);
+        CHECK(uk_sb_mode(m[k]) && uk_sb_pick(mem, m[k]) == 0);          /* fresh: USB */
+        /* STATE_SET or CAT sets LSB: the demod changes, 523 stays; the Mode row stays on the mode */
+        CHECK(uk_mode_of(UK_MD_LSB, v) == m[k] && uk_mode_heard(UK_MD_LSB, v, 0) == m[k]);
+        CHECK(uk_mode_of(UK_MD_USB, v) == m[k]);
+        /* the MODE key or the Mode row: LSB picked on USB flips, LSB again leaves for plain LSB */
+        CHECK(uk_sb_flip(m[k], 0, UK_MD_LSB) == 1 && uk_sb_flip(m[k], 1, UK_MD_USB) == 0);
+        CHECK(uk_sb_flip(m[k], 1, UK_MD_LSB) == -1 && uk_sb_flip(m[k], 0, UK_MD_USB) == -1);
+        CHECK(uk_sb_flip(m[k], 0, UK_MD_CW) == -1 && uk_sb_flip(m[k], 1, UK_MD_FT8) == -1);
+        uk_sb_note(mem, m[k], 1);
+        CHECK(uk_sb_pick(mem, m[k]) == 1);                              /* the last pick kept */
+        uk_sb_note(mem, m[k], 0);
+        CHECK(uk_sb_pick(mem, m[k]) == 0);
+        uk_sb_note(mem, m[k], 1);
+    }
+    CHECK(uk_sb_pick(mem, UK_MD_FT8) == 1 && uk_sb_pick(mem, UK_MD_RTTY) == 0);
+    uk_sb_note(mem, UK_MD_LSB, 1);   /* plain SSB is its own mode: nothing kept */
+    CHECK(mem[UK_MD_LSB] == 0 && !uk_sb_mode(UK_MD_LSB) && !uk_sb_mode(UK_MD_USB) && !uk_sb_mode(UK_MD_RTTY));
+    CHECK(uk_sb_flip(UK_MD_LSB, 1, UK_MD_USB) == -1 && uk_sb_flip(UK_MD_RTTY, 0, UK_MD_LSB) == -1);
+    CHECK(uk_mode_of(UK_MD_LSB, 0) == UK_MD_LSB && uk_mode_of(UK_MD_CW, 1) == UK_MD_CW);
+}
+
 int main(void)
 {
     test_turn_taken();
@@ -1048,6 +1077,7 @@ int main(void)
     test_dsp_key();
     test_power_key();
     test_map();
+    test_sideband();
     test_codes();
     test_bands();
     test_band_mode();

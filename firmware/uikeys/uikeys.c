@@ -408,16 +408,36 @@ uint8_t uk_mode_523(unsigned mode, uint8_t last_ft, uint8_t last_js)
 
 unsigned uk_mode_of(unsigned base, uint8_t v523)
 {
-    if (base == UK_MD_USB && v523 == 1u) return UK_MD_FT8;
-    if (base == UK_MD_USB && v523 == 2u) return UK_MD_FT4;
-    if (base == UK_MD_USB && v523 == 8u) return UK_MD_OLIVIA;
-    if (base == UK_MD_USB && v523 >= 3u && v523 <= 6u) return UK_MD_JS8;
-    if (base == UK_MD_USB && v523 == 7u) return UK_MD_WSPR;
+    const int sb = base == UK_MD_USB || base == UK_MD_LSB;   /* sideband-free: either sideband keeps the mode */
+    if (sb && v523 == 1u) return UK_MD_FT8;
+    if (sb && v523 == 2u) return UK_MD_FT4;
+    if (sb && v523 == 8u) return UK_MD_OLIVIA;
+    if (sb && v523 >= 3u && v523 <= 6u) return UK_MD_JS8;
+    if (sb && v523 == 7u) return UK_MD_WSPR;
     switch (base) {
     case UK_MD_LSB: case UK_MD_USB: case UK_MD_CW: case UK_MD_AM: case UK_MD_FM: case UK_MD_FDV:
     case UK_MD_RTTY: case UK_MD_PSK: case UK_MD_DIGI: return base;
     default: return UK_MODES;
     }
+}
+
+int uk_sb_mode(unsigned m)
+{
+    return m == UK_MD_FT8 || m == UK_MD_FT4 || m == UK_MD_JS8 || m == UK_MD_WSPR || m == UK_MD_OLIVIA;
+}
+
+int uk_sb_pick(const uint8_t *mem, unsigned m) { return m < UK_MODES && mem[m] == 2u; }
+
+void uk_sb_note(uint8_t *mem, unsigned m, int lsb)
+{
+    if (uk_sb_mode(m)) mem[m] = lsb ? 2u : 1u;
+}
+
+int uk_sb_flip(unsigned was, int lsb_now, unsigned m)
+{
+    if (!uk_sb_mode(was) || (m != UK_MD_LSB && m != UK_MD_USB)) return -1;
+    const int lsb = m == UK_MD_LSB;
+    return lsb == !!lsb_now ? -1 : lsb;
 }
 
 uint8_t uk_mode_dec(unsigned mode, uint32_t hz)

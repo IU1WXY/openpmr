@@ -162,8 +162,8 @@ static void test_js8(void)
     pmr171_ft8_mode = 3;
     pass(50);
     CHECK(Pmr171Js8_IsOpen(), "JS8 open");
-    ts.dmod_mode = DEMOD_LSB;
-    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == OPE_TX_REFUSED, "JS8 refused off USB");
+    ts.dmod_mode = DEMOD_AM;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == OPE_TX_REFUSED, "JS8 refused off USB and LSB");
     ts.dmod_mode = DEMOD_USB;
     replied = 0;
     CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == 0 && replied == 1, "JS8 send taken, JS8_TX back");
@@ -242,6 +242,27 @@ static void test_js8(void)
 
 #ifndef PMR171_RX_ONLY
 /* Crypt on (glue-fix): JS8 and FT8 free text aren't sealed, so they're refused and nothing keys */
+/* sideband-free: FT8 and JS8 sends taken on LSB, JS8's tones turned over; a sideband flip stops the run */
+static void test_lsb(void)
+{
+    pmr171_ft8_mode = 1;
+    pass(50);
+    ts.dmod_mode = DEMOD_LSB;
+    CHECK(ft8_cq() == 0 && ft8_run() != FXR_IDLE, "FT8 send taken on LSB");
+    ts.dmod_mode = DEMOD_USB;
+    pass(50);
+    CHECK(ft8_run() == FXR_IDLE && ft8_stop() == FXR_S_MODE, "FT8: a sideband flip stops the run, stop %d", ft8_stop());
+    pmr171_ft8_mode = 3;
+    pass(50);
+    ts.dmod_mode = DEMOD_LSB;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1000, "@ALLCALL GRID?") == 0, "JS8 send taken on LSB");
+    CHECK(until_keyed(16000) && tx.f0 == 2000.0f && tx.spacing < 0, "JS8 on LSB: tones from %.1f Hz down", (double)tx.f0);
+    ts.dmod_mode = DEMOD_USB;
+    pass(50);
+    CHECK(RUN.run == JS8R_IDLE && RUN.stop == JS8R_S_MODE, "JS8: a sideband flip stops the run, stop %d", RUN.stop);
+    pass(2000);
+}
+
 static void test_crypt(void)
 {
     pmr171_ft8_mode = 3;
@@ -311,6 +332,7 @@ int main(void)
     test_panel_ft8();
     test_js8();
     test_crypt();
+    test_lsb();
 #endif
     printf("test_send_glue%s: %d checks, %d failed\n",
 #ifdef PMR171_RX_ONLY
