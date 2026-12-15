@@ -18,7 +18,7 @@ The PMR-171 only. The model tables for the TBR-119 and Q900 haven't shipped yet;
 
 - Power meter scale (Settings › Transmit), 50 to 5000 %, default 100. It scales forward and reflected power before the watt limit and the SWR trip see them. <!-- TX -->
 - CW transmits. CW key-ups are no longer refused, and the carrier sits where the stock firmware puts it. <!-- TX -->
-- FM on 17 m, 15 m, 12 m and 10 m below 28 MHz is no longer refused. From 28 MHz FM sends its sub-tone and sets its power from your radio's calibration, as the stock firmware does. DIGI transmits under SSB's rules. <!-- TX -->
+- FM on 17 m, 15 m, 12 m and 10 m below 28 MHz is no longer refused. On 10 m from 28 MHz, FM sends its sub-tone and sets its power from your radio's calibration, as the stock firmware does. DIGI transmits under SSB's rules. <!-- TX -->
 - R/X: a short press steps off, RIT, XIT, off; a long press opens the RIT and XIT panel (plus or minus 1200 Hz in 20 Hz steps). XIT moves the transmit frequency only, and every TX rule checks the moved frequency. <!-- TX -->
 - SPLIT: a short press turns split on or off; a long press opens the CTCSS panel (TX tone, RX tone, Tone burst).
 - The PA key's panel has six rows: Power step, Watt limit, HF watt limit, VHF/UHF watt limit, TX range and Tune power. Holding PA turns TX lock on or off. <!-- TX -->
