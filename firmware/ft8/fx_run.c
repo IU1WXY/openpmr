@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "ft8/message.h"
+#include "fx_msg.h"
 
 void fx_run_init(struct fx_run *r)
 {
@@ -41,11 +42,10 @@ int fx_run_start(struct fx_run *r, const struct fx_seq_cfg *c, uint8_t mode, uin
     struct fx_decode d;
     if (how != FXR_CQ && (!text || !text[0] || strlen(text) >= FX_TEXT_LEN)) return FXR_E_VALUE;
     if (how == FXR_ANSWER && fx_parse(text, &d) != 0) return FXR_E_VALUE;
-    if (how == FXR_TEXT) {                /* as fx_tx_prepare will encode it: ft8_lib packs standard and
-                                             nonstandard messages, not 13-character free text */
+    if (how == FXR_TEXT) {                /* as fx_tx_prepare will encode it: standard and
+                                             nonstandard messages, free text of 13 characters */
         ftx_message_t m;
-        ftx_message_init(&m);
-        if (ftx_message_encode(&m, NULL, text) != FTX_MESSAGE_RC_OK) return FXR_E_VALUE;
+        if (fx_msg_encode(&m, NULL, text) != FTX_MESSAGE_RC_OK) return FXR_E_VALUE;
     }
     struct fx_seq s;
     fx_seq_init(&s, c);

@@ -361,6 +361,71 @@ static void test_sliced(void)
     CHECK(fx_close(e) == ARENA_OK);
 }
 
+/* messages that must come back as sent: free text, CQ with a number or up to
+ * 4 letters, compound and nonstandard calls, hashes shown as <...> only until
+ * the call is heard. On air in FT8 and FT4 (three slots each, the calls new
+ * to each mode), then through the parse */
+static void test_text(void)
+{
+    char t[3][6][24], want[3][6][24];
+    for (int m = 0; m < 2; m++) {
+        char L = (char)('A' + m), P[12], S[8];
+        snprintf(P, sizeof P, "PJ4/VE9Q%c", L);        /* nonstandard, 10 characters */
+        snprintf(S, sizeof S, "VE9ZT%c", L);           /* standard */
+        const char *in[3][6] = {
+            { "TNX BOB 73 GL", "HI/TEST-1.2?+", "CQ 123 K1ABC FN42", "CQ POTA K1ABC FN42", "<%P> W9XYZ -11", "<%S> %P RRR" },
+            { "CQ %P", "CQ %S FN42", "CQ K1ABC/QRP", "%P <W9XYZ> RR73", "K1ABC/P W9XYZ FN42", "CQ K1ABC/R FN42" },
+            { "<%P> W9XYZ -11", "<%S> %P RRR", "CQ DX K1ABC FN42", "CQ TEST K1ABC", "TNX BOB 73", "W9XYZ K1ABC R-09" } };
+        for (int s = 0; s < 3; s++) for (int k = 0; k < 6; k++) {
+            char *o = t[s][k], *w = want[s][k];
+            for (const char *c = in[s][k]; *c; c++) {
+                if (c[0] == '%') { o = stpcpy(o, c[1] == 'P' ? P : S); c++; }
+                else *o++ = *c;
+            }
+            *o = 0;
+            strcpy(w, t[s][k]);
+            if (s == 0 && k >= 4) {                    /* the hashed call not heard yet */
+                char *e = strchr(w, '>');
+                memmove(w + 5, e + 1, strlen(e + 1) + 1);
+                memcpy(w, "<...>", 5);
+            }
+        }
+        struct fx_cfg cfg;
+        fx_cfg_default(&cfg, (enum fx_mode)m, 12000);
+        enum arena_rc rc;
+        struct fx *e = fx_open(&A, &cfg, &rc);
+        CHECK(e != NULL);
+        if (!e) return;
+        int64_t per = fx_period_ms((enum fx_mode)m);
+        for (int s = 0; s < 3; s++) {
+            const char *txt[6]; float hz[6]; int lead[6];
+            for (int k = 0; k < 6; k++) { txt[k] = t[s][k]; hz[k] = (float)(300 + k * (m ? 440 : 400)); lead[k] = 500; }
+            uint32_t len = make_slot((enum fx_mode)m, 12000, txt, hz, lead, 6, 0.0);
+            int64_t slot = 2000 + s;
+            feed(e, len, 12000, slot * per);
+            CHECK(fx_poll(e, slot * per + per - 1, NULL) & FX_EV_DECODE);
+            int n;
+            const struct fx_decode *D = fx_list(e, &n);
+            for (int k = 0; k < 6; k++) {
+                int hit = 0;
+                for (int i = 0; i < n; i++) hit |= !strcmp(D[i].text, want[s][k]);
+                if (!hit) printf("  %s slot %d: \"%s\" not listed as \"%s\"\n", m ? "FT4" : "FT8", s, t[s][k], want[s][k]);
+                CHECK(hit);
+            }
+        }
+        CHECK(fx_close(e) == ARENA_OK);
+        for (int s = 0; s < 3; s++) for (int k = 0; k < 6; k++) {
+            struct fx_decode d;
+            CHECK(fx_parse(t[s][k], &d) == 0 && !strcmp(d.text, t[s][k]));
+        }
+        struct fx_decode d;
+        CHECK(fx_parse(t[1][0], &d) == 0 && d.kind == FX_K_CQ && !strcmp(d.call_de, P));
+    }
+    struct fx_decode d;                                 /* what the format can't carry */
+    CHECK(fx_parse("CQ DX K1ABC/QRP", &d) != 0);        /* type 4 has no CQ modifier, 15 characters as text */
+    CHECK(fx_parse("THIS IS TOO LONG", &d) != 0);
+}
+
 int main(int argc, char **argv)
 {
     bool table = argc > 1 && !strcmp(argv[1], "--table");
@@ -370,6 +435,7 @@ int main(int argc, char **argv)
     test_search();
     test_cut();
     test_sliced();
+    test_text();
     /* the decoder: a quick pass here, the full table with --table */
     for (int m = 0; m < 2; m++) {
         struct cell hi = run_cell((enum fx_mode)m, 12000, -6, 2);
