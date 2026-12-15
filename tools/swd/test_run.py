@@ -1728,7 +1728,8 @@ def test_diag_txlast(rig):
                  "last key-up drive at the forward peak: step 25, DAC1 1000 and 2000, factor 1.500; forward trim 100, "
                  "meter scale 2300 %; the watt limit acted, the heat guard acted",
                  "last key-up PA temperature: at key-up 31 degC, peak while keyed 45 degC, at unkey not known"):
-        assert line in p.stdout, (line, p.stdout)
+        rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()   # stdout is capped at SUMMARY_MAX
+        assert line in rec, (line, rec)
     w[1] = 0
     rig.mem["words"].update({"0x%08x" % (txl + 4): 0})
     p = rig.run("diag", elf)
