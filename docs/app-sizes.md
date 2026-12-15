@@ -1,6 +1,6 @@
 # App sizes: what each part of the firmware takes of the radio's flash and RAM
 
-Merge 28's image (`build/flash/merge28-08566dd3.elf`), written by `tools/app-sizes.py --markdown --unplaced 12` on 15 Dec 2026 01:27 UTC. Names with no file in the debug info were looked up in the sources of main b651fc23 and the fork 69d256ed (the checkout then), not merge 28's own commits.
+Merge 28's image (`build/flash/merge28-08566dd3.elf`: each `build/flash/merge*.elf` is a copy of that merge's `build/uhsdr/fw-i40h7-pmr171.elf`, the full image with TX, not the receive-only one), written by `tools/app-sizes.py --markdown --unplaced 12` on 15 Dec 2026 01:27 UTC. Names with no file in the debug info were looked up in the sources of main b651fc23 and the fork 69d256ed (the checkout then), not merge 28's own commits.
 
 - Bank 1 is sectors 1-7 (code; the layout check wants 64 KB of it free), sectors 8-9 hold read-only tables and main-loop code, RAM is every allocated section outside flash (`.data` counts in bank 1 for its image and in RAM). The totals are the layout check's.
 - Rows are biggest first by bank 1 plus sectors 8-9. A part is its source folder: `firmware/<app>`, joined with the fork's `pmr171_<app>_glue.c` when the names match (a glue row stands alone otherwise); UHSDR's parts by their `drivers/` folder.

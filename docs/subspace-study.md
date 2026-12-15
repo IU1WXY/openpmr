@@ -30,7 +30,7 @@ Job 7 of `docs/js8-tools.md` (brief `docs/briefs/subspace-study.md`), 15 Dec 202
 3. `subspace-arq` (Opus high, 50): ARQ level 1, "QUERY ARQ?", then V3 binary with gzip; host tests against the wire cases in their `tests_nativearq/`.
 4. `subspace-routes` (Opus high, 40): relay attempts with ">" from stations heard; PSKReporter only on the owner's word.
 5. `subspace-radio-time` (Opus high, 30, fork too): receive-only timing of our FT2 decode and an onset scan on the M7; decides whether the radio decodes Subspace itself.
-6. `subspace-onair` (Sonnet, 20): receive-only against stock Subspace stations, decodes compared with theirs; TX only with the owner there and his OK.
+6. `subspace-onair` (Sonnet, 20): receive-only against stock Subspace stations, decodes compared with theirs; TX only with the owner there and their OK.
 7. `jtty` (Opus high, 50): later, in the app, from `docs/jtty-reference` and their test vectors.
 - Interop with stock Subspace stations comes from jobs 1-3 matching their bits; plain JS8 users keep all four JS8 speeds unchanged (ours `firmware/js8`), and Subspace stations still work those speeds (`JS8Submode.cpp`:198-205). HAIL is sent only in Subspace mode (`mainwindow.cpp`:9295-9302), so plain JS8 users never see it.
 - Licence: theirs GPLv3 (`LICENSE`, `README.md`:39); our firmware is GPL-3.0-or-later (`firmware/ft2/ft2.h`:1) and the fork GPLv3. Any code taken keeps its notices, as POTACAT's does in `firmware/third_party/ft2/`. Credit line: "Subspace mode from JS8Call Subspace Edition by WM8Q (github.com/avantol/Subspace-Edition, GPLv3); FT2 by IU8LMC; LDPC (174,91) by K1JT" (names from whitepaper:293).
