@@ -26,3 +26,14 @@ rec_pass_commits() { # kind: the commit of each passing record of that kind
   done
   return 0
 }
+# docs_only PATH: 0 when PATH is on the docs-only list: files people and agents read, that no build, test or tool
+# reads (docs/working.md, Pull requests and merges, says how that was checked), so a change to them can't change
+# an image or a check's verdict. Rules files are on it too: CODEOWNERS review still applies to them.
+docs_only() {
+  case $1 in
+    STATUS.md | README.md | CLAUDE.md | CONTRIBUTING.md | docs/status-archive.md | docs/working.md | docs/project-rules.md) return 0 ;;
+    docs/briefs/*.md | docs/reports/*.md | docs/maintainers/*.md | .claude/agents/*.md) return 0 ;;
+    .github/pull_request_template.md | .github/ISSUE_TEMPLATE/*) return 0 ;;
+  esac
+  return 1
+}
