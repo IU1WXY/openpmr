@@ -2,7 +2,9 @@
 # Checks on the first-boot merge result; summary only.
 # Start it as: setsid -w nohup tools/merge-check.sh >/dev/null 2>&1 & echo $!  then wait on that pid (tail --pid).
 # It writes build/merge-check.txt itself, and a second run while one is going stops at once.
-cd ~/Work/pmr171-open-source
+main=$(cd ~/Work/pmr171-open-source && pwd -P)   # only the coordinator's main checkout runs it, never a worktree's copy or an agent's shell
+[ "$(cd "$(dirname "$0")/.." && pwd -P)" = "$main" ] && [ "$(pwd -P)" = "$main" ] || { echo "merge check: start it in $main with its own tools/merge-check.sh, not from $(pwd -P)" >&2; exit 2; }
+cd "$main"
 mkdir -p build
 exec 9>build/merge-check.lock
 flock -n 9 || { echo "merge check already running: $(date -u +%H:%MZ)" >&2; exit 1; }
