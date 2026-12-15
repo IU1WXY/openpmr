@@ -84,3 +84,9 @@ Rows in the key panels (`firmware/uikeys/uikeys.c`) that had nothing behind them
 - R/X long, "Repeater offset" (Shift, Offset): the stock's R/X long is the RIT and XIT offsets, and the stock works repeaters with split and the tones (`docs/stock-firmware.md`, Repeaters); its channel record holds no shift or offset. The panel is now RIT and XIT.
 - RF long, USB audio "To the laptop": no level behind it in ours (the codec's USB receive audio has no gain setting). "From the laptop" became "USB/line in gain": Settings' Line in gain (id 79), which is the USB TX gain too.
 - SPLIT long, CTCSS: the stock's L-Time (lead-in length) is not added: UHSDR's tone burst is a fixed 1 s, so there is nothing to set. Its L-Voice is the panel's Tone burst (Settings' FM tone burst, id 303). "Squelch by tone" became RX tone, the FM panel's RX tone item (UHSDR's tone detector); whether that detector gates the squelch was not traced in this job.
+
+## CW decoder rows hidden (decoders-own, 14 Dec 2026)
+UHSDR's CW decoder is replaced by ours (`firmware/decrx/cwrx.c`, report `docs/reports/decoders-own.md`). Two of its rows have no meaning in ours and are hidden (`ST_M_NONE`); their store ids stay.
+- CW threshold (id 410): UHSDR's fixed level on its Goertzel's output (and, with 3 Goertzel on, the time constants of its averagers). Ours sets its threshold from the noise floor learned in the gaps and the signal's level, so a fixed level has nothing to act on. The link's CW threshold still stores the value; it acts on nothing.
+- CW 3 Goertzel (0x1000 + 37): UHSDR's choice between the fixed threshold and three Goertzels for an adaptive one. Ours is always adaptive.
+The block, noise cut, spike cut, LED and snap rows act on ours as they did on UHSDR's (the report's Part 2).

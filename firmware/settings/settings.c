@@ -267,7 +267,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 89, 4, ST_NUM, ST_F_TX, A, 10, 0, 50, 1, "TX to RX delay", " ms", "", NULL, NULL,
       "How long the radio stays in transmit after the last element you send." },
     { 404, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW decoder", "", "", o_offon, NULL, "Decodes received CW into text on the main screen, in CW." },
-    { 410, 4, ST_NUM, 0, A, 1, 1000, 50000, 500, "CW threshold", "", "", NULL, NULL,   /* settings-move-7 */
+    { 410, 4, ST_NUM, 0, ST_M_NONE, 1, 1000, 50000, 500, "CW threshold", "", "", NULL, NULL,   /* settings-move-7; decoders-own: hidden, ours sets its own (development/hidden-settings.md) */
       "The CW decoder takes a signal above this as a dit or dah. Lower hears weaker signals." },
     { 304, 4, ST_NUM, 0, A, 1, 0, 20, 1, "FM squelch", "", "open", NULL, NULL,
       "How strong an FM signal must be to be heard; open lets everything through. The FM panel sets it too." },
@@ -327,7 +327,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 175, 4, ST_LIST, 0, A, 1, 0, 2, 1, "LSB/USB auto", "", "", o_lsbusb, NULL,
       "SSB and FreeDV start on each band in its usual sideband, by its frequency." },   /* menu-out-fix-2 */
     { 411, 4, ST_NUM, 0, A, 1, 8, 128, 1, "CW decoder block", "", "", NULL, NULL,
-      "How many samples the CW decoder's Goertzel detector takes for each reading." },   /* menu-out-fix-2 */
+      "How fast the CW decoder follows: smaller is faster and wider. 88 by default." },   /* menu-out-fix-2; decoders-own */
     /* menu-out-fix-5 */
     { 152, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "AM on Mode", "", "", o_offon, NULL,
       "Off by default: the Mode key skips AM. On: AM is one of its modes." },
@@ -339,7 +339,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The CW decoder's noise canceller. On by default." },
     { ST_KEY_NONE + 36, 4, ST_LIST, 0, A, 1, 0, 2, 1, "CW spike cut", "", "", o_cwspike, h_cwspike,
       "The CW decoder's spike canceller or short-pulse canceller. Off by default." },
-    { ST_KEY_NONE + 37, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW 3 Goertzel", "", "", o_offon, NULL,
+    { ST_KEY_NONE + 37, 4, ST_ONOFF, 0, ST_M_NONE, 1, 0, 1, 1, "CW 3 Goertzel", "", "", o_offon, NULL,
       "The CW decoder uses three Goertzel detectors in place of one. Off by default." },
     { ST_KEY_NONE + 38, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW tune helper", "", "", o_offon, NULL,
       "Tune until the yellow line is in the centre of the green box: right on the CW signal. On by default." },

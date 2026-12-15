@@ -176,3 +176,7 @@ Si5351a_SetPPM                      H5
 Si5351a_PrepareNextFrequency        H5
 # K2: the dial's UHSDR timer start (dial-own; docs/reports/kept-parts.md row K2)
 UiRotaryEncoderInit                 K2
+# A2: the old CW, RTTY and PSK31 receive (decoders-own)
+RttyDecoder_demodulator             A2
+CwDecode_Filter_Set                 A2
+psk_varicode                        A2
