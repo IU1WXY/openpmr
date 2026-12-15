@@ -1,3 +1,28 @@
+Test build 11, ready to post once the release is published (the download link works only then). The test.10 post is kept below.
+
+---
+
+OpenPMR test build 11 is out for the Guohetec PMR-171. The main finding: the radio puts out far more power than its own meter says.
+
+On 40 m in FM at full power, my tuner's meter read 23 to 25 W while the radio read about 1 W. Test.11 adds a Power meter scale setting (Settings › Transmit) so you can match the radio's meter to an outside one. Until you set it, the watt limit and the SWR trip act on the low reading.
+
+Also new: CW transmits (about 10 W on 40 m so far, cause not found), R/X gives RIT and XIT, SPLIT works, the PA key's panel holds the power and limit settings, FT8 and FT4 send free text right, the digital modes work on LSB as well as USB, and the web and desktop apps start again. Most of it is tested on a computer only; the release notes say which parts ran on the radio. 2 m and 70 cm TX are still refused.
+
+If you have a wattmeter: on 40 m FM, key for 3 seconds at steps 5, 10, 15 and 25, and send me your meter's watts and the radio's reading each time.
+
+Thanks to Aram (aramder) for the transmit findings from their own radio.
+
+Test build, one radio, mine. Keep your stock FW-NEW.bin.
+
+Download: https://github.com/picocryptfan/openpmr/releases/tag/v1.0-beta1-test.11
+SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
+GitHub: https://github.com/picocryptfan/openpmr
+Facebook group: https://www.facebook.com/share/g/1AQC6XLp1Q/
+
+---
+
+Earlier post, test build 10:
+
 Test build 10, published 10 Dec 2026; the link works. The owner posts it when they choose. The test.9 post is kept below.
 
 ---
