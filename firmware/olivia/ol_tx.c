@@ -1,5 +1,6 @@
 /* olivia: the sender, text to 8 kHz float audio */
 #include "olivia.h"
+#include "sbflip.h"
 #include <math.h>
 #include <string.h>
 
@@ -25,6 +26,8 @@ int ol_tx_prepare(struct ol_tx *t, uint8_t kind, uint16_t tones, uint16_t bw,
     return 0;
 }
 
+void ol_tx_sideband(struct ol_tx *t, uint8_t lsb) { t->lsb = lsb ? 1u : 0u; }
+
 uint32_t ol_tx_total(const struct ol_tx *t)
 {
     return (t->blocks * t->g.spb + 1u) * t->g.symsep;
@@ -43,7 +46,7 @@ static void add_symbol(struct ol_tx *t, int f, int ph)
 static void send_symbol(struct ol_tx *t, uint8_t s)
 {
     int L = t->g.symlen, S = t->g.symsep, m = L - 1;
-    int f = t->g.first + 2 * ol_gray(s);
+    int f = sbflip_bin(t->lsb != 0, t->g.first + 2 * ol_gray(s), t->g.symlen, OL_RATE);
     t->phase = (t->phase + f * (S / 2 - L / 2)) & m;
     add_symbol(t, f, t->phase);
     t->phase = (t->phase + f * (S / 2 + L / 2)) & m;

@@ -63,6 +63,8 @@ struct js8_tx {
     float    spb, f0, spacing, phase;
 };
 int      js8_tx_prepare(struct js8_tx *t, enum js8_sub s, const char text[JS8_CHARS], uint8_t i3, float hz, uint32_t rate, uint32_t lead_ms);
+/* sideband-free: after js8_tx_prepare, on LSB the tones turned over (sbflip.h), so the RF is USB's order */
+void     js8_tx_sideband(struct js8_tx *t, bool lsb);
 uint32_t js8_tx_fill(struct js8_tx *t, float *out, uint32_t n);
 
 struct js8;  /* lives in the arena */

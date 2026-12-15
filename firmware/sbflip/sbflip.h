@@ -16,6 +16,11 @@
 
 /* An audio frequency in the codecs' (USB) orientation for the sideband heard: itself on USB. */
 static inline float sbflip_hz(bool lsb, float hz) { return lsb ? (float)SBF_SPAN_HZ - hz : hz; }
+/* the same rule for a tone in bins of rate / points Hz (Olivia's): whole when SBF_SPAN_HZ * points / rate is */
+static inline int sbflip_bin(bool lsb, int bin, uint32_t points, uint32_t rate)
+{
+    return lsb ? (int)(SBF_SPAN_HZ * points / rate) - bin : bin;
+}
 
 /* The mirror on sampled audio: a low-pass at 3 kHz, a mix with 3 kHz, the low-pass again. A tone at f
  * (0-3000 Hz) comes out at 3000 - f, same level; what lies above 3 kHz is dropped. Delay: n - 1 samples. */

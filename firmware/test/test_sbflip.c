@@ -4,6 +4,8 @@
  * the FT8 encoder on LSB puts its tones at 3000 - f, in reverse order. */
 #include "sbflip.h"
 #include "fx.h"
+#include "js8.h"
+#include "olivia.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -112,12 +114,72 @@ static void test_encoder_lsb(void)
     CHECK(got == t.total && bad == 0);
 }
 
+/* each symbol's strongest of n tones at want(k) = 3000 - (f0 + step k): the tone sent, at level */
+static int tones_off(const float *x, uint32_t spb, int nsym, const uint8_t *tones, int n, double f0, double step)
+{
+    int bad = 0;
+    for (int s = 1; s < nsym; s++) {   /* the middle of each symbol, away from the shaping */
+        const float *p = x + (uint32_t)s * spb + spb / 4;
+        double best = 0; int bk = -1;
+        for (int k = 0; k < n; k++) { const double l = level(p, spb / 2, 12000, 3000.0 - (f0 + step * k)); if (l > best) { best = l; bk = k; } }
+        if (bk != tones[s] || level(p, spb / 2, 12000, 3000.0 - (f0 + step * tones[s])) < 0.8) bad++;
+    }
+    return bad;
+}
+
+/* JS8's encoder on LSB, as FT8's: tone k of each symbol at 3000 - (hz + 6.25 k), USB's RF order */
+static void test_js8_lsb(void)
+{
+    static struct js8_tx t;
+    const float hz = 1100.0f;
+    CHECK(js8_tx_prepare(&t, JS8_NORMAL, "HELLOWORLD12", 0, hz, 12000, 0) == 0);
+    js8_tx_sideband(&t, true);
+    float *x = malloc(sizeof(float) * t.total);
+    CHECK(x && js8_tx_fill(&t, x, t.total) == t.total);
+    if (x) CHECK(tones_off(x, 1920, JS8_NN, t.tones, 8, hz, 6.25) == 0);
+    free(x);
+}
+
+/* Olivia's encoder on LSB: the same symbols as on USB, each tone f at 3000 - f, so the RF order is USB's;
+ * compared in windows of half a symbol every eighth of one, where USB's strongest tone stands clear */
+static void test_olivia_lsb(void)
+{
+    static struct ol_tx u, l;
+    CHECK(ol_tx_prepare(&u, OL_OLIVIA, 8, 250, 1200.0f, "CQ VE1ABC", 0) == 0);
+    CHECK(ol_tx_prepare(&l, OL_OLIVIA, 8, 250, 1200.0f, "CQ VE1ABC", 0) == 0);
+    ol_tx_sideband(&l, 1);
+    const uint32_t n = ol_tx_total(&u), L = u.g.symlen;
+    float *a = malloc(sizeof(float) * n), *b = malloc(sizeof(float) * n);
+    CHECK(a && b && ol_tx_fill(&u, a, n) == n && ol_tx_fill(&l, b, n) == n);
+    int clear = 0, same = 0;
+    for (uint32_t w = 0; a && b && w + L / 2 <= n; w += L / 8) {
+        double lu[8], lb[8]; int ku = 0, kb = 0;
+        for (int k = 0; k < 8; k++) {
+            const double f = (u.g.first + 2 * k) * (double)u.g.bin_hz;
+            lu[k] = level(a + w, L / 2, OL_RATE, f);
+            lb[k] = level(b + w, L / 2, OL_RATE, 3000.0 - f);
+            if (lu[k] > lu[ku]) ku = k;
+            if (lb[k] > lb[kb]) kb = k;
+        }
+        int sec = ku ? 0 : 1;
+        for (int k = 0; k < 8; k++) if (k != ku && lu[k] > lu[sec]) sec = k;
+        if (lu[ku] < 4.0 * lu[sec]) continue;
+        clear++;
+        if (kb == ku && lb[kb] > 0.5 * lu[ku]) same++;
+    }
+    CHECK(clear > 40 && same == clear);
+    printf("olivia on LSB: %d of %d clear windows at 3000 - f\n", same, clear);
+    free(a); free(b);
+}
+
 int main(void)
 {
     CHECK(arena_init(&A, mem, sizeof mem) == ARENA_OK);
     test_tones();
     test_ft8_lsb();
     test_encoder_lsb();
+    test_js8_lsb();
+    test_olivia_lsb();
     printf("test_sbflip: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
