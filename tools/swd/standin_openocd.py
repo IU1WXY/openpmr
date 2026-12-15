@@ -218,6 +218,8 @@ def main():
         parts = c.split()
         if c in PORT_CMDS:
             continue
+        if parts[:2] == ["adapter", "speed"] and len(parts) == 3 and parts[2].isdigit():
+            continue   # run.py --swd-khz; the real one only sets the clock
         if (hang and c.startswith(hang)) or hang_next:
             time.sleep(3600)
         hang_next = bool(hang_after and c.startswith(hang_after))

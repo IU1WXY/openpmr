@@ -3102,3 +3102,23 @@ def test_stale_folder_swept(rig):   # a run killed where nothing could run (SIGK
         (d / "settings-readback.bin").write_bytes(b"\0")
     rig.run("settings-read")
     assert not dead.exists() and live.exists()
+
+
+def test_swd_khz_sets_adapter_speed(rig):
+    # default: no speed, the target file's clock, as before
+    p = rig.run("probe", "--dry-run")
+    assert p.returncode == 0 and "adapter speed" not in p.stdout, p.stdout
+    p = rig.run("probe", "--swd-khz", "1000", "--dry-run")
+    assert p.returncode == 0, p.stdout
+    assert ("-f target/stm32h7x.cfg -c adapter speed 1000 -c gdb_port disabled"
+            in dry(p, "openocd ")[0]), p.stdout
+    assert rig.run("probe", "--swd-khz", "0", "--dry-run").returncode != 0
+    assert rig.calls() == []
+    # a real call (stand-in): every openocd start carries it, right after the target file
+    assert rig.run("probe", "--swd-khz", "1000").returncode == 0
+    argvs = [json.loads(line) for line in rig.log.read_text().splitlines()]
+    assert argvs
+    for argv in argvs:
+        i = argv.index("target/stm32h7x.cfg")
+        assert argv[i + 1:i + 3] == ["-c", "adapter speed 1000"], argv
+        assert argv.count("adapter speed 1000") == 1, argv

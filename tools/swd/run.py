@@ -268,6 +268,14 @@ BANK_CFG = "set DUAL_BANK 1"
 OPENOCD_CFG = ["-f", "interface/stlink.cfg", "-c", BANK_CFG, "-f", "target/stm32h7x.cfg",
                "-c", "gdb_port disabled", "-c", "tcl_port disabled",
                "-c", "telnet_port disabled"]
+
+
+def set_swd_khz(khz):
+    """Put OpenOCD's "adapter speed" right after the target file, so it overrides the file's
+    clock. Keyed reads at 1000 kHz: docs/reports/fw-re-intake.md (a collaborator's unit lost
+    SWD at key-up at 4 MHz and read cleanly at 1 MHz). Without it, the target file's clock."""
+    i = OPENOCD_CFG.index("target/stm32h7x.cfg") + 1
+    OPENOCD_CFG[i:i] = ["-c", "adapter speed %d" % khz]
 GUARD_CMDS = ["init", "mdw 0x%08x" % CPUID, "mdw 0x%08x" % IDCODE,
               "mdw 0x%08x" % OPTSR_CUR, "shutdown"]
 # a write row's first session: the heartbeat, fault record and DTCM words (the loader's work
@@ -3870,9 +3878,16 @@ def main(argv=None):
                     help="settings-read: a setting's id (0-%d) whose latest value to print; more than one allowed" % SET_ID_MAX)
     ap.add_argument("--dials", action="store_true",
                     help="settings-read: print the band dials and modes for VFO A and B")
+    ap.add_argument("--swd-khz", type=int,
+                    help="the SWD clock in kHz (OpenOCD's adapter speed, set after the target "
+                    "file), e.g. 1000 for keyed reads; default: the target file's")
     ap.add_argument("--runs-dir", default=os.path.expanduser(DEFAULT_RUNS),
                     help="where records go (default %s)" % DEFAULT_RUNS)
     args = ap.parse_args(argv)
+    if args.swd_khz is not None:
+        if args.swd_khz <= 0:
+            ap.error("--swd-khz: a positive number of kHz")
+        set_swd_khz(args.swd_khz)
     if (args.ids or args.dials) and args.row != "settings-read":
         ap.error("--id and --dials are for settings-read")
     if any(not 0 <= i <= SET_ID_MAX for i in args.ids or []):
