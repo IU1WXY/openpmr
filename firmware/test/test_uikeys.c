@@ -295,18 +295,20 @@ static void test_step_bar_sleep(void)
 {
     uk_state_t s;
     uk_init(&s, 100000, 2000000000u);
-    CHECK(uk_steps[s.step] == 100 && uk_step_index(10000) == 4 && uk_step_index(500) == -1);
-    CHECK(UK_STEPS == 7 && uk_steps[6] == 1000000 && uk_step_index(1000000) == 6);
+    CHECK(uk_steps[s.step] == 100 && uk_step_index(10000) == 5 && uk_step_index(500) == -1);
+    CHECK(UK_STEPS == 8 && uk_steps[7] == 1000000 && uk_step_index(1000000) == 7 && uk_steps[2] == 50);
     uk_state_t m;
     uk_init(&m, 100000, 2000000000u);
     for (unsigned i = 0; i < 4; i++) uk_press(&m, UK_ENC, 0, 0);
     CHECK(uk_steps[m.step] == 1000000);                 /* enc-step: 100 Hz, 1 kHz, 10 kHz, 100 kHz, 1 MHz */
     uk_press(&m, UK_ENC, 0, 0);
     CHECK(uk_steps[m.step] == 1);                       /* then round to 1 Hz */
+    uk_press(&m, UK_ENC, 0, 0); uk_press(&m, UK_ENC, 0, 0);
+    CHECK(uk_steps[m.step] == 50);                      /* enc-step: 10 Hz, then 50 Hz, then 100 Hz */
     for (unsigned i = 0; i < UK_STEPS; i++) uk_press(&s, UK_ENC, 0, 0);
     CHECK(uk_steps[s.step] == 100);
     uk_out_t o = uk_press(&s, UK_ENC, 0, 0);
-    CHECK(o.act == UK_A_NEXT_STEP && o.arg == 3);
+    CHECK(o.act == UK_A_NEXT_STEP && o.arg == 4);
     const uk_pair_t *p;
     CHECK(uk_bar(&s, &p) == 4 && strcmp(p[3].key, "BAND") == 0);
     uk_press(&s, UK_NUM, 0, 1);

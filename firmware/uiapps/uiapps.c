@@ -29,7 +29,7 @@ const ua_app_t ua_apps[UA_APPS] = {
 
 const uint16_t ua_menu_rows[UA_MENU_ROWS] = { ST_R_KEYLABELS, ST_R_LINKED, ST_R_APPS, ST_R_CLOCK, ST_R_STEP };
 
-int32_t ua_menu_row_default(unsigned row) { return row == ST_R_STEP ? 2 : (row < ST_ROWS ? st_table[row].lo : 0); }
+int32_t ua_menu_row_default(unsigned row) { return row == ST_R_STEP ? (int32_t)UK_STEP_DEF : (row < ST_ROWS ? st_table[row].lo : 0); }
 
 void ua_row_text(unsigned row, int32_t stored, char *buf, size_t n) { st_text(row, stored, buf, n); }
 

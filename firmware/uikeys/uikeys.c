@@ -340,7 +340,7 @@ uint8_t uk_band_mode(uint8_t model, uint8_t a, uint32_t hz)
     return mode;
 }
 
-const uint32_t uk_steps[UK_STEPS] = {1, 10, 100, 1000, 10000, 100000, 1000000};
+const uint32_t uk_steps[UK_STEPS] = {1, 10, 50, 100, 1000, 10000, 100000, 1000000};   /* enc-step: 50 Hz (the owner) */
 
 int uk_step_index(uint32_t hz)
 {

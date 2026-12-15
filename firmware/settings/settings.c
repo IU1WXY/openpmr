@@ -6,7 +6,7 @@
 #include <stdio.h>
 
 static const st_opt_t o_labels[] ST_BANK2 = { "hide after 5 s", "always on", "" };
-static const st_opt_t o_step[] ST_BANK2 = { "1 Hz", "10 Hz", "100 Hz", "1 kHz", "10 kHz", "100 kHz", "1 MHz", "" };
+static const st_opt_t o_step[] ST_BANK2 = { "1 Hz", "10 Hz", "50 Hz", "100 Hz", "1 kHz", "10 kHz", "100 kHz", "1 MHz", "" };
 static const st_opt_t o_linked[] ST_BANK2 = { "never", "when linked", "" };   /* linked-off: 0 never, the default (the owner, 11 Dec 2026) */
 static const st_opt_t o_mictype[] ST_BANK2 = { "electret", "dynamic", "" };   /* menu-out-fix: UHSDR's Mic Type, 0 and 14 dB */
 static const st_opt_t o_cwoff[] ST_BANK2 = { "TX", "RX", "shift", "" };   /* UHSDR's CW Freq. Offset */
@@ -201,7 +201,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "On by default: AM TX audio is filtered. Off: it goes out unfiltered." },
     { ST_KEY_NONE + 43, 2, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "TX mutes line out", "", "", o_offon, NULL,
       "Off by default: with translation off, or in CW, the line out carries a TX channel. On: muted on TX." },
-    { 4, 3, ST_LIST, 0, A, 1, 0, 6, 1, "Tuning step", "", "", o_step, NULL,
+    { 4, 3, ST_LIST, 0, A, 1, 0, 7, 1, "Tuning step", "", "", o_step, NULL,
       "The knob's step on the home screens. Pressing the knob changes it too." },
     { 375, 3, ST_LIST, 0, A, 1, 0, 5, 1, "AGC", "", "", o_agc, NULL, "How fast the receive gain follows the signal. Off holds it." },
     { 376, 3, ST_NUM, 0, A, 1, -20, 120, 1, "AGC threshold", " dB", "", NULL, NULL, "The AGC's knee: the level it starts to act at." },

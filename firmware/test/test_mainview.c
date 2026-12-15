@@ -64,6 +64,22 @@ int main(void)
     CHECK(mv_step_char(1) == 0 && mv_step_char(100) == 2 && mv_step_char(1000) == 4 && mv_step_char(1000000) == 8);
     CHECK(mv_step_char(500) == 2 && mv_step_char(9000) == 4 && mv_step_char(5) == 0 && mv_step_char(50000) == 5);
     CHECK(mv_step_char(9999999) == 8 && mv_step_char(10000000) == -1);
+    {   /* enc-step: the underline under the step's digit at every width (the owner: at 100 MHz up it sat under the dot) */
+        char f[12];
+        static const struct { uint32_t hz, step; char digit; } w[] = {
+            { 3503456u, 1, '6' }, { 3503456u, 50, '5' }, { 3503456u, 100, '4' }, { 3503456u, 1000, '3' }, { 3503456u, 1000000, '3' },
+            { 14074321u, 50, '2' }, { 14074321u, 100, '3' }, { 14074321u, 1000, '4' }, { 14074321u, 1000000, '4' },
+            { 145512345u, 50, '4' }, { 145512345u, 100, '3' }, { 145512345u, 1000, '2' }, { 145512345u, 1000000, '5' },
+            { 1296123456u, 100, '4' }, { 1296123456u, 1000, '3' }, { 1296123456u, 1000000, '6' },
+        };
+        for (unsigned i = 0; i < sizeof w / sizeof w[0]; i++) {
+            const int c = mv_step_col(w[i].hz, w[i].step);
+            mv_fmt_freq(w[i].hz, f);
+            CHECK(c >= 0 && c <= 9 && f[c] == w[i].digit);
+        }
+        CHECK(mv_step_col(145512345u, 1) == -1 && mv_step_col(1296123456u, 10) == -1 && mv_step_col(1296123456u, 50) == -1);
+        CHECK(mv_step_char(50) == 1 && strcmp(mv_fmt_step(50, f), "50 Hz") == 0);
+    }
     CHECK(mv_tuner_rgb(0) == 0 && mv_tuner_rgb(5) == 0 && mv_tuner_rgb(1) == MV_TUN_OFF && mv_tuner_rgb(2) == MV_FG
           && mv_tuner_rgb(3) == MV_TUN_MATCHED && mv_tuner_rgb(4) == MV_DIM);   /* the T: off dim, on white, matched green, failed grey */
     CHECK(mv_rgb565(MV_TUN_OFF) != mv_rgb565(MV_DIM) && mv_rgb565(MV_TUN_OFF) != mv_rgb565(MV_STRIP));

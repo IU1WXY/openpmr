@@ -165,6 +165,17 @@ const char *mv_fmt_freq(uint32_t hz, char *out)
     return out;
 }
 
+int mv_step_col(uint32_t hz, uint32_t step_hz)
+{
+    const int k = mv_step_char(step_hz);
+    if (k < 0) return -1;
+    char t[16];
+    const int n = snprintf(t, sizeof t, "%lu.%03lu.%03lu", (unsigned long)(hz / 1000000u),
+                           (unsigned long)(hz / 1000u % 1000u), (unsigned long)(hz % 1000u));
+    const int c = n > 10 ? n - 1 - k : 9 - k;
+    return c >= 0 && c <= 9 ? c : -1;
+}
+
 const char *mv_fmt_width(uint32_t hz, char *out)
 {
     char t[32];
