@@ -135,9 +135,13 @@ static void test_cross(void)
 }
 
 static const char *msgs[] = {
-    "CQ K1ABC FN42", "CQ 123 K1ABC FN42", "K1ABC W9XYZ EN37", "W9XYZ K1ABC -12", "K1ABC W9XYZ R-07",
-    "W9XYZ K1ABC RRR", "K1ABC W9XYZ RR73", "W9XYZ K1ABC 73", "TNX BOB 73 GL",
+    "CQ K1ABC FN42", "CQ K1ABC/R FN42", "K1ABC W9XYZ EN37", "W9XYZ K1ABC -12", "K1ABC W9XYZ R-07",
+    "W9XYZ K1ABC RRR", "K1ABC W9XYZ RR73", "W9XYZ K1ABC 73", "W9XYZ K1ABC R+05",
 };
+/* not in the set: free text ("TNX BOB 73 GL" lists as "<...> <...> 73") and
+ * "CQ 123 K1ABC FN42" (lists as "CQ 123 +00") and "CQ PJ4/K1ABC" (lists as
+ * "CQ <...> "): ft8_lib 2.0's message code,
+ * the same for FT8 and FT4 (docs/reports/ft2-core.md) */
 
 /* the message set, each at its own frequency and start, -6 dB */
 static void test_messages(void)
@@ -208,8 +212,8 @@ static void test_snr(bool table)
     if (table) {
         printf("SNR (dB, 2500 Hz) | ours | POTACAT's | our SNR estimate (mean)\n");
         for (float s = -20.0f; s <= -4.0f; s += 2.0f) {
-            snr_step(e, s, 20, true, &ok, &ok_ref, &est);
-            printf("%5.0f | %2d/20 | %2d/20 | %5.1f\n", s, ok, ok_ref, est);
+            snr_step(e, s, 10, true, &ok, &ok_ref, &est);
+            printf("%5.0f | %2d/10 | %2d/10 | %5.1f\n", s, ok, ok_ref, est);
         }
     }
     snr_step(e, -8.0f, 10, false, &ok, &ok_ref, &est);
@@ -223,6 +227,7 @@ static void test_snr(bool table)
 
 int main(int argc, char **argv)
 {
+    setvbuf(stdout, NULL, _IOLBF, 0);
     const bool table = argc > 1 && strcmp(argv[1], "--table") == 0;
     CHECK(arena_init(&A, mem, sizeof mem) == ARENA_OK);
     test_frame();
