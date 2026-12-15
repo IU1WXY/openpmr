@@ -70,7 +70,7 @@ class Bus:
                   (sc.SPI2, sc.SPI_CR2): 0x1234, (sc.SPI2, sc.SPI_CFG1): 0x70008007,
                   (sc.SPI2, sc.SPI_CFG2): 1 << 31 | 1 << 26 | 1 << 22 | 1 << 17,
                   (sc.SPI2, sc.SPI_IER): 0}
-        self.rx_left, self.words = 0, 0
+        self.rx_left, self.words, self.on, self.budget = 0, 0, False, 0
         self.start = dict(self.r)
         self.panel, self.halts, self.halted_, self.writes, self.ops, self.fail_at = \
             panel, 0, False, [], 0, fail_at
@@ -92,58 +92,80 @@ class Bus:
         assert self.halted_
         vals = []
         for op in ops:
-            self.ops += 1
-            if self.fail_at is not None and self.ops == self.fail_at:
-                self.fail_at = None
-                raise sc.RunError("link lost")
-            if op[0] == "r":
-                a = op[1]
-                if a == sc.GPIOI + sc.IDR:
-                    mi = sc.mode_of(self.r[(sc.GPIOI, sc.MODER)], sc.MOSI)
-                    out = self.panel.out if self.panel else 0
-                    v = self.r[(sc.GPIOI, sc.ODR)] & ~(1 << sc.MISO | 1 << sc.MOSI)
-                    if self.panel and self.panel.line == "pi2":
-                        v |= out << sc.MISO
-                    if mi == 0:
-                        v |= (out if self.panel and self.panel.line == "pi3" else 0) << sc.MOSI
-                    else:
-                        v |= self.pin(sc.GPIOI, sc.MOSI) << sc.MOSI
-                    vals.append(v)
-                elif a == sc.DHCSR:
-                    vals.append(sc.S_HALT if self.halted_ else 0)
-                elif a == sc.SPI2 + sc.SPI_RXDR:
-                    vals.append(self.spi_word())
-                elif a == sc.SPI2 + sc.SPI_SR:
-                    sr = self.r[(sc.SPI2, sc.SPI_SR)] & ~sc.RXP
-                    vals.append(sr | (sc.RXP if self.rx_left else 0))
-                else:
-                    vals.append(self.r[(a & ~0x3FF, a & 0x3FF)])
-                continue
-            _, a, v = op
-            self.writes.append((a, v))
-            port, off = a & ~0x3FF, a & 0x3FF
-            if off == sc.BSRR and port != sc.SPI2:              # SPI2 IFCR shares the offset
-                old_sck, old_cs = self.pin(sc.GPIOI, sc.SCK), self.pin(sc.GPIOD, sc.CS)
-                o = self.r[(port, sc.ODR)]
-                self.r[(port, sc.ODR)] = (o | v & 0xFFFF) & ~(v >> 16)
-                if self.panel and port == sc.GPIOD and not old_cs and self.pin(sc.GPIOD, sc.CS):
-                    self.panel.reset()
-                if (self.panel and port == sc.GPIOI and not old_sck and self.pin(sc.GPIOI, sc.SCK)
-                        and not self.pin(sc.GPIOD, sc.CS)):
-                    self.panel.edge(self.pin(sc.GPIOI, sc.MOSI), self.pin(sc.GPIOI, sc.DC))
-            elif a == sc.SPI2 + sc.SPI_IFCR:
-                self.r[(sc.SPI2, sc.SPI_SR)] &= ~(v & sc.SR_FLAGS)
+            if op[0] == "x":                                   # screen.spi_loop_script's loop
+                n, i = op[1], 0
+                while n and i < 4 * op[1] + 64:
+                    i += 1
+                    if self.read(sc.SPI2 + sc.SPI_SR) & sc.RXP:
+                        vals.append(self.read(sc.SPI2 + sc.SPI_RXDR))
+                        n -= 1
+                    elif self.read(sc.SPI2 + sc.SPI_SR) & sc.SUSP:
+                        self.write(sc.SPI2 + sc.SPI_IFCR, sc.SUSP)
+                        self.write(sc.SPI2 + sc.SPI_CR1, op[2])
+                if n:
+                    raise sc.RunError("SPI2 read stopped")
+            elif op[0] == "r":
+                vals.append(self.read(op[1]))
             else:
-                if a == sc.SPI2 + sc.SPI_CR1:
-                    self.spi_cr1(v)
-                self.r[(port, off)] = v
+                self.write(op[1], op[2])
         return vals
+
+    def tick(self):
+        self.ops += 1
+        if self.fail_at is not None and self.ops == self.fail_at:
+            self.fail_at = None
+            raise sc.RunError("link lost")
+
+    def read(self, a):
+        self.tick()
+        if a == sc.GPIOI + sc.IDR:
+            mi = sc.mode_of(self.r[(sc.GPIOI, sc.MODER)], sc.MOSI)
+            out = self.panel.out if self.panel else 0
+            v = self.r[(sc.GPIOI, sc.ODR)] & ~(1 << sc.MISO | 1 << sc.MOSI)
+            if self.panel and self.panel.line == "pi2":
+                v |= out << sc.MISO
+            if mi == 0:
+                v |= (out if self.panel and self.panel.line == "pi3" else 0) << sc.MOSI
+            else:
+                v |= self.pin(sc.GPIOI, sc.MOSI) << sc.MOSI
+            return v
+        if a == sc.DHCSR:
+            return sc.S_HALT if self.halted_ else 0
+        if a == sc.SPI2 + sc.SPI_RXDR:
+            return self.spi_word()
+        if a == sc.SPI2 + sc.SPI_SR:
+            sr = self.r[(sc.SPI2, sc.SPI_SR)] & ~sc.RXP
+            return sr | (sc.RXP if self.rx_left and self.budget else 0)
+        return self.r[(a & ~0x3FF, a & 0x3FF)]
+
+    def write(self, a, v):
+        self.tick()
+        self.writes.append((a, v))
+        port, off = a & ~0x3FF, a & 0x3FF
+        if off == sc.BSRR and port != sc.SPI2:              # SPI2 IFCR shares the offset
+            old_sck, old_cs = self.pin(sc.GPIOI, sc.SCK), self.pin(sc.GPIOD, sc.CS)
+            o = self.r[(port, sc.ODR)]
+            self.r[(port, sc.ODR)] = (o | v & 0xFFFF) & ~(v >> 16)
+            if self.panel and port == sc.GPIOD and not old_cs and self.pin(sc.GPIOD, sc.CS):
+                self.panel.reset()
+            if (self.panel and port == sc.GPIOI and not old_sck and self.pin(sc.GPIOI, sc.SCK)
+                    and not self.pin(sc.GPIOD, sc.CS)):
+                self.panel.edge(self.pin(sc.GPIOI, sc.MOSI), self.pin(sc.GPIOI, sc.DC))
+        elif a == sc.SPI2 + sc.SPI_IFCR:
+            self.r[(sc.SPI2, sc.SPI_SR)] &= ~(v & sc.SR_FLAGS)
+        else:
+            if a == sc.SPI2 + sc.SPI_CR1:
+                self.spi_cr1(v)
+            self.r[(port, off)] = v
 
     def spi_cr1(self, v):
         if not v & sc.SPE:
-            self.rx_left = 0
+            self.rx_left, self.on = 0, False
             return
-        if v & sc.CSTART:
+        if v & sc.CSTART and self.on:                      # a resume: 4 frames to the FIFO, 1 shifted
+            self.budget = 5 if not self.budget else self.budget
+        elif v & sc.CSTART:
+            self.on, self.budget = True, 5
             cfg2 = self.r[(sc.SPI2, sc.SPI_CFG2)]
             assert cfg2 & 3 << 17 == 3 << 17 and cfg2 & 1 << 22 and not v & 1 << 11 and v & sc.MASRX
             assert self.r[(sc.SPI2, sc.SPI_CFG1)] & 0x1F == 31
@@ -152,14 +174,16 @@ class Bus:
 
     def spi_word(self):
         """32 clocks of SPI2 as a half-duplex receiver: PI1 and PI3 must be its, the panel selected."""
-        assert self.rx_left and not self.pin(sc.GPIOD, sc.CS)
+        assert self.rx_left and self.budget and not self.pin(sc.GPIOD, sc.CS)
         mi = self.r[(sc.GPIOI, sc.MODER)]
         assert sc.mode_of(mi, sc.SCK) == 2 and sc.mode_of(mi, sc.MOSI) == 2
         w = 0
         for _ in range(32):
             self.panel.edge(0, self.pin(sc.GPIOI, sc.DC))
             w = w << 1 | (self.panel.out if self.panel.line == "pi3" else 0)
-        self.rx_left, self.words = self.rx_left - 1, self.words + 1
+        self.rx_left, self.words, self.budget = self.rx_left - 1, self.words + 1, self.budget - 1
+        if self.rx_left and not self.budget:
+            self.r[(sc.SPI2, sc.SPI_SR)] |= sc.SUSP                # MASRX: suspended, until CSTART
         if not self.rx_left:
             self.r[(sc.SPI2, sc.SPI_SR)] |= sc.EOT
         return w
@@ -379,7 +403,7 @@ def test_frame_summary_says_when_a_read_is_not_whole():
 def test_whole_screen_fits_one_transfer():
     assert sc.nwords(sc.WIDTH, sc.HEIGHT) <= sc.WORDS_MAX
     assert sc.kind_of((0, 0, 32, 32)) == "pixels" and sc.kind_of((0, 0, 33, 32)) == "frame"
-    assert sc.op_count("frame", (0, 0, sc.WIDTH, sc.HEIGHT)) < sc.nwords(sc.WIDTH, sc.HEIGHT) + 2000
+    assert sc.op_count("frame", (0, 0, sc.WIDTH, sc.HEIGHT)) < 2 * sc.nwords(sc.WIDTH, sc.HEIGHT) + 2000
 
 
 def test_check_ops_lets_spi2_set_up_but_not_its_data_register():
@@ -389,3 +413,11 @@ def test_check_ops_lets_spi2_set_up_but_not_its_data_register():
         sc.check_ops(st, [sc.W(sc.SPI2 + 0x20, 0)], spi=True)
     with pytest.raises(sc.Refused):
         sc.check_ops(st, [sc.W(sc.SPI2 + sc.SPI_CR1, 0)])
+
+
+def test_spi_loop_script_resumes_on_susp():
+    t = sc.spi_loop_script(7, 0x1301)
+    assert "set _n 7" in t and "_i < 92" in t and "read_memory 0x40003814 32 1" in t
+    assert "lappend _r [lindex [read_memory 0x40003830 32 1] 0]" in t
+    assert "write_memory 0x40003818 32 {0x00000800}; write_memory 0x40003800 32 {0x00001301}" in t
+    assert sc.parse_tcl("", None) == [] and sc.parse_tcl("0x1 0x2", None) == [1, 2]

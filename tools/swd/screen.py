@@ -43,7 +43,8 @@ OUR_PINS = (SCK, MOSI, DC)                        # the GPIOI pins this row driv
 OTHER_SELECTS = ((GPIOB, 13, "PB13 (BK4819)"), (GPIOG, 3, "PG3 (flash)"),
                  (GPIOD, 6, "PD6"), (GPIOG, 7, "PG7 (touch)"))
 SPI_CR2, SPI_CFG1, SPI_CFG2, SPI_IER, SPI_IFCR, SPI_RXDR = 0x04, 0x08, 0x0C, 0x10, 0x18, 0x30
-RXP, EOT, OVR = 1 << 0, 1 << 3, 1 << 6          # SR (RM0433 SPI registers)
+RXP, EOT, OVR, SUSP = 1 << 0, 1 << 3, 1 << 6, 1 << 11   # SR (RM0433 SPI registers); IFCR SUSPC
+SPI_CHUNK = 2048                                  # frames a Tcl loop
 MASRX, SSI = 1 << 8, 1 << 12                      # CR1: suspend on a full receive FIFO; SSI
 SR_FLAGS = 0xFF8                                  # EOT to SUSP: the IFCR-clearable flags
 CFG2_COMM_HALF, CFG2_MASTER = 3 << 17, 1 << 22
@@ -134,6 +135,8 @@ def check_ops(st, ops, spi=False):
     for op in ops:
         if op[0] == "r" and op[1] in READ_OK:
             continue
+        if op[0] == "x" and spi and not op[2] & ~(MASRX | SPE | SSI | CSTART):
+            continue
         if op[0] == "w":
             a, v = op[1], op[2]
             if a == GPIOI + BSRR and not v & ~ours:
@@ -216,7 +219,10 @@ def spi_read_ops(st, cmd, nwords, hold=False):
             W(SPI2 + SPI_CFG1, FRAME_CFG1), W(SPI2 + SPI_CFG2, cfg2), W(SPI2 + SPI_CR2, nwords),
             W(SPI2 + SPI_IFCR, SR_FLAGS), W(SPI2 + SPI_CR1, cr1),
             W(GPIOI + MODER, field(field(out, SCK, 2), MOSI, 2)), W(SPI2 + SPI_CR1, cr1 | CSTART)]
-    ops += [R(SPI2 + SPI_RXDR)] * nwords + [R(SPI2 + SPI_SR)]
+    # MASRX suspends the transfer on a full FIFO and it stays suspended (radio, 15 Dec 2026, 01:57
+    # UTC: SR SUSP with 5 frames done): ("x", n, CR1) is a loop that reads SR, takes a frame on RXP,
+    # and on SUSP clears it and sets CSTART again (OcdTcl: in Tcl inside openocd)
+    ops += [("x", nwords, cr1 | CSTART), R(SPI2 + SPI_SR)]
     ops += [W(SPI2 + SPI_CR1, st[(SPI2, SPI_CR1)] & SSI), W(GPIOI + MODER, out)]
     return ops if hold else ops + [W(GPIOD + BSRR, set_(CS))]
 
@@ -256,7 +262,8 @@ def frame_ops_for(st, kind, cmd, params, nread):
 
 def op_count(kind, region=None):
     st0 = dict((k, 0) for k in STATE_READS)
-    return sum(len(frame_ops_for(st0, kind, c, p, k)) for c, p, k in plan(kind, region))
+    return sum(2 * o[1] if o[0] == "x" else 1 for c, p, k in plan(kind, region)
+               for o in frame_ops_for(st0, kind, c, p, k))
 
 
 def window(x0, x1, y0, y1):
@@ -391,12 +398,23 @@ def tcl_script(ops):
     return "; ".join(parts + ["set _r"])
 
 
+def spi_loop_script(n, cr1):
+    """n frames from SPI2: SR read; RXP, take RXDR; SUSP, SUSPC then CR1 (CSTART set) again.
+    Capped at 4n + 64 passes; the caller refuses a short list."""
+    return ("set _r {}; set _n %d; set _i 0; while {$_n > 0 && $_i < %d} { incr _i; "
+            "set _s [lindex [read_memory 0x%08x 32 1] 0]; "
+            "if {$_s & 1} { lappend _r [lindex [read_memory 0x%08x 32 1] 0]; incr _n -1 } "
+            "elseif {$_s & 0x%x} { write_memory 0x%08x 32 {0x%08x}; write_memory 0x%08x 32 {0x%08x} } }; "
+            "set _r" % (n, 4 * n + 64, SPI2 + SPI_SR, SPI2 + SPI_RXDR, SUSP, SPI2 + SPI_IFCR, SUSP,
+                        SPI2 + SPI_CR1, cr1))
+
+
 def parse_tcl(out, want):
     try:
         vals = [int(t, 0) for t in out.split()]
     except ValueError:
         vals = None
-    if vals is None or len(vals) != want:
+    if vals is None or (want is not None and len(vals) != want):
         raise RunError("openocd: %s" % (out.strip()[:120] or "no reply"))
     return vals
 
@@ -440,10 +458,22 @@ class OcdTcl:
         return buf[:-1].decode(errors="replace")
 
     def exec(self, ops):
-        vals = []
-        for i in range(0, len(ops), CHUNK):
-            part = ops[i:i + CHUNK]
-            vals += parse_tcl(self.cmd(tcl_script(part)), sum(1 for o in part if o[0] == "r"))
+        vals, part = [], []
+        for op in ops + [None]:
+            if part and (op is None or op[0] == "x" or len(part) == CHUNK):
+                vals += parse_tcl(self.cmd(tcl_script(part)), sum(1 for o in part if o[0] == "r"))
+                part = []
+            if op is None:
+                break
+            if op[0] != "x":
+                part.append(op)
+                continue
+            for k in range(0, op[1], SPI_CHUNK):
+                m = min(SPI_CHUNK, op[1] - k)
+                got = parse_tcl(self.cmd(spi_loop_script(m, op[2])), None)
+                if len(got) != m:
+                    raise RunError("SPI2 read stopped after %d of %d frames" % (k + len(got), op[1]))
+                vals += got
         return vals
 
     def halted(self):
