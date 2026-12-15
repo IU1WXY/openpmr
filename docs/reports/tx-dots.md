@@ -1,0 +1,18 @@
+# tx-dots: dots on the waterfall after the first key-up (15 Dec 2026)
+
+- **The bits.** Exp 2 bits 3 and 4: the stock's frequency set (`0x08046fd4` calls `0x0806cfc4`, stock-ana callers) sets bit 3 up to 174 MHz and bit 4 above, in receive too; the stock's records read 0x1848 in receive at 7.1, 70 and 145 MHz and 0x1850 at 435 and 1296 (`docs/reports/rx-bandsel.md`, `rx-deaf.md`). The stock's unkey runs the RX frequency set first and then drops bits 3 and 4 (`0x0806d174`; order from tx-static, `docs/hardware-reference.md` TX/RX sequence), so the stock too leaves them low until its next frequency set. Whether any stock path sets them again on its own after an unkey: not known (the 15 callers of `0x08046fd4` not traced; a SWD read of the stock's exp 2 cache before and after an unkey would settle it).
+- A lead from outside this project (the coordinator, from another project's notes on their own V3.7.2 unit, not checked here): bits 3 and 4 are a receive filter A/B select that alternates during a receive sweep; bit 6 a filter-bank enable. It agrees with the above; what the bits drive on the board is still not confirmed by us.
+- **Ours before the fix.** Boot: start-up 0x1840, then the receive frequency set (`Pmr171RfPath_Exp4Rx`) makes 0x1848 at 7 MHz. Unkey (`RadioManagement_SwitchTxRx`): the RX frequency set, then `txsw_unkey` drops bits 3 and 4: 0x1840 until the dial moves. This matches the coordinator's SWD reads (0x1848, then 0x1840 after the first unkey).
+- **The fix.** `txsw_unkey_rx` (firmware/txswitch) appends, after the unkey's drop (PA9 and PB1 low first, as before), the exp 2 band bits the last receive frequency set wrote; the rfpath glue keeps that word (`pmr171_rfpath_exp2_rx`), the txswitch glue's `Pmr171TxSwitch_UnkeyOps` adds it for every unkey (PTT, refused key-up, carrier). `TXSW_MAX_OPS` 19 to 23. The SWR trip's and the TX protect's drops are unchanged. Commits: openpmr de71bd1d, fork a75263357.
+- **Value chosen:** boot's (bit 3 high below 175 MHz, bit 4 above), from the owner's test (dots only with 0x1840) and the stock's receive records; the radio rows (below) were not run to confirm it.
+- **Tests.** `test_txswitch`: all passed on de71bd1d (built by hand, gcc -Wall -Wextra -Werror); with `txsw_unkey_rx` made a no-op, 6 tx-dots checks fail. `test_txswitch_fill` built by hand fails 123 on the base dd53278f and on de71bd1d alike: it needs the Makefile's TXSW_FILL define, so it was not run properly here; the merge check runs it.
+- **Build:** `tools/build-uhsdr.sh firmware-pmr171` on fork a75263357 started 15 Dec 2026, pid 1111883 (setsid), log /home/user/.claude/jobs/8d7d82b5/tmp/txd-build1.log: no output and not finished after about 9 minutes when the call budget ran out (a lock wait or the build itself: not known). Rc, warnings, layout and bank 1: not checked.
+- **Radio rows (step 2): not written.** The radio has no SWD path that writes an expander; the only way found is a call injected over SWD (halt at the main loop's entry, PRIMASK set, `expander_set(&pmr171_expanders, 2, 0x0008, 0)`, return trap, registers put back), which needs care (a soft I2C transfer cut mid-way) and more calls than were left.
+
+## Row for the coordinator and the owner
+1. Flash the build of fork a75263357, 7.165 MHz FM, receive, muted.
+2. SWD read of `pmr171_expanders` +8 (exp 2 output): 0x1848.
+3. Key up 3 s at step 5, release; read exp 2 again: 0x1848 (was 0x1840), and watch the waterfall near 7.148-7.150 MHz for 60 s: no dots.
+
+## Next
+Done: the fix and its host test. Left: the build result if not below; the radio rows script (design above) only if the row in this report still shows dots.

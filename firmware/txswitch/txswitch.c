@@ -514,3 +514,14 @@ void txsw_cal_check_fill(txsw_cal_check_t *o, const txsw_row_t *r, const txsw_ca
     k.magic = TXSW_CHECK_MAGIC;
     *o = k;
 }
+
+unsigned txsw_unkey_rx(int rx_exp2, txsw_op_t *ops, unsigned n)
+{
+    if (rx_exp2 < 0)
+        return n;
+    const unsigned w = TXSW_EXP2_WRITE(rx_exp2), hi = TXSW_EXP2_HIGH(rx_exp2);
+    for (unsigned b = 1u; b <= 4u; b++)       /* bits 1-4, low to high */
+        if (w >> b & 1u)
+            n = put(ops, n, TXSW_OP_EXP, 2, (uint8_t)b, 1, (uint16_t)(hi >> b & 1u));
+    return n;
+}
