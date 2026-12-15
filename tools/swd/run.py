@@ -369,7 +369,8 @@ DEFAULT_NOR = "~/Work/pmr171-re/swd"
 NOR_FROM = {0: "no size", 1: "SFDP", 2: "JEDEC capacity code"}
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # screen (screen-read): the panel read back over SWD with the core halted, in screen.py; RDDID
-# alone without --region, the pixels of a small region with it.
+# alone with --probe; a region of at most 1024 pixels bit-banged; larger ones and the whole
+# screen (no --region) through SPI2 as a half-duplex receiver on PI3.
 SCREEN_ROWS = ("screen",)
 
 
@@ -385,18 +386,23 @@ def screen_row(args, rec, tmp):
     """screen's one session: guards, then screen.session through openocd's Tcl port."""
     sc = load_screen()
     try:
-        region = sc.parse_region(args.region) if args.region else None
-        kind = "pixels" if region else "probe"
+        if getattr(args, "probe", False):
+            region, kind = None, "probe"
+        else:
+            region = sc.parse_region(args.region) if args.region else (0, 0, sc.WIDTH, sc.HEIGHT)
+            kind = sc.kind_of(region)
         if args.out and not args.out.endswith(".png"):
             raise Refused("--out names a .png file")
         frames = sc.plan(kind, region)
-        n = sum(len(sc.frame_ops(0, c, p, k)) for c, p, k in frames)
+        rows = getattr(args, "band", None) or sc.BAND_ROWS
+        regions = sc.band_regions(region, rows) if kind == "frame" else [region]
+        n = sum(sc.op_count(kind, r) for r in regions)
         if args.dry_run:
             print("dry run, nothing sent")
-            print("screen %s: halt; guard (PD7, PB13, PG3, PD6, PG7 high, SPI2 CSTART clear, pin "
-                  "modes; else resume and retry, %d tries); frames %s, %d register accesses; "
-                  "restore and read back; resume" % (kind, sc.GUARD_TRIES, ", ".join(
-                      "0x%02x" % c for c, _, _ in frames), n))
+            print("screen %s: halt; guard (panel DMA off, SPI2 off or idle, PB13, PG3, PD6, PG7 "
+                  "high, pin modes; PD7 held low if the firmware left it low; a frame band only on an idle bus: SPE 0, receive FIFO empty, PD7 high; else resume, a random wait, retry, up to %d tries); frames %s, %d register accesses; "
+                  "restore and read back; resume; %d halt(s)" % (kind, sc.IDLE_TRIES if kind == "frame" else sc.GUARD_TRIES, ", ".join(
+                      "0x%02x" % c for c, _, _ in frames), n, len(regions)))
             return 0, []
         if not args.write:
             raise Refused("screen drives PI1, PI3, PI8 and PD7 with the core halted: it needs --write")
@@ -409,8 +415,12 @@ def screen_row(args, rec, tmp):
             raise RunError("openocd not found on PATH")
         bus = sc.OcdTcl(exe, OPENOCD_CFG, os.path.join(tmp, "sr-openocd.log"))
         t0 = time.monotonic()
+        bands = []
         try:
-            st, out, ok = sc.session(bus, kind, region)
+            for r in regions:                              # a frame: one halt a band, the core runs between
+                info = {}
+                st, out, ok = sc.session(bus, kind, r, info=info)
+                bands.append((r, st, out, ok, info))
         finally:
             rc, log = bus.close()
             rec.session("screen", bus.argv, rc, log)
@@ -418,12 +428,16 @@ def screen_row(args, rec, tmp):
         if region:
             png = args.out or os.path.join(os.path.expanduser(args.runs_dir),
                                            "screen-%s.png" % utc("%Y%m%dT%H%M%SZ"))
-        lines = sc.summary(kind, st, out, ok, region, args.dummy, png)
+        if kind == "frame":
+            lines = sc.frame_summary(bands, args.dummy, png)
+        else:
+            lines = sc.summary(kind, st, out, ok, region, args.dummy, png)
+            lines.append("halt %.2f s" % info.get("halt_s", 0.0))
     except sc.Refused as e:
         raise Refused(str(e))
     except sc.RunError as e:
         raise RunError(str(e))
-    lines.append("%d register accesses in %.1f s, the core halted throughout" % (n, time.monotonic() - t0))
+    lines.append("%d register accesses in %.1f s" % (n, time.monotonic() - t0))
     for ln in lines:
         rec.add(ln)
     return (0 if ok else 1), [line] + lines
@@ -3737,10 +3751,12 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
                                  "has each row.")
     ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS + NOR_ROWS + SCREEN_ROWS)
-    ap.add_argument("--region", help="screen: x,y,w,h of the pixels to read (at most 1024); without it, RDDID only")
+    ap.add_argument("--region", help="screen: x,y,w,h of the pixels to read; without it, the whole screen")
+    ap.add_argument("--probe", action="store_true", help="screen: RDDID only")
     ap.add_argument("--out", help="screen: the PNG to write (default in --runs-dir)")
     ap.add_argument("--dummy", type=int, choices=range(9), help="screen: dummy clocks before the pixels "
-                    "(default: the best guess from the data, reported as such)")
+                    "(default: 8 for a frame read, the best guess from the data for a small region)")
+    ap.add_argument("--band", type=int, help="screen: rows a halt for a frame read (default 8)")
     ap.add_argument("--nor-dir", default=DEFAULT_NOR, help="nor-read: the folder for the dump (outside the repository)")
     ap.add_argument("elf", nargs="?", help="flash-boot-test: the ELF to write; diag: the running image's ELF, "
                     "for pmr171_diag's address; core-state: "

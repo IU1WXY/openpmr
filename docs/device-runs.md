@@ -470,3 +470,6 @@ Stop list: stop at the first of these, tell the owner and write nothing more.
 | an "Error Code" on the screen, the light blinking | the owner turns the radio off; code 2 (file name or stick format) and 3 (file too big) stop before the erase; after any other code, hold the update key with a good stick in and the install runs again; then `verify-protected` |
 | a power cut during a write | the radio is off with a part-written app; the bootloader is untouched, so hold the update key with the stick in and install again (the stock V3.7.6 first); then `verify-protected` |
 | the SWR above the trip, or the power not as set | the owner unkeys at once; TX Lock back on; no second key-up; the record gets the reading and the frequency |
+
+## Screen read-back (screen-read, Part 3)
+- 15 Dec 2026 02:01 UTC, merge 28, 3.503 MHz LSB, receive only, no flash write: `run.py screen --write --out F.png` (the whole screen, SPI2 a half-duplex receiver on PI3) in one halt of 90.1 s; RAMRD takes 8 dummy clocks (`--dummy 8`); PNG `~/Work/pmr171-re/swd/runs/screen-20261215T020112Z-frame.png`. Restore read back DIFFERS and the firmware logged one panel DMA timeout; it carried on (`diag` 02:03 UTC). `docs/reports/screen-read.md` Part 3.
