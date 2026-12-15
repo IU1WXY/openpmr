@@ -43,6 +43,10 @@ OUR_PINS = (SCK, MOSI, DC)                        # the GPIOI pins this row driv
 OTHER_SELECTS = ((GPIOB, 13, "PB13 (BK4819)"), (GPIOG, 3, "PG3 (flash)"),
                  (GPIOD, 6, "PD6"), (GPIOG, 7, "PG7 (touch)"))
 SPI_CR2, SPI_CFG1, SPI_CFG2, SPI_IER, SPI_IFCR, SPI_RXDR = 0x04, 0x08, 0x0C, 0x10, 0x18, 0x30
+SPI_TXDR = 0x20
+REARM_MAX = 8192                                  # bytes: the fork's runs are at most 1024
+DUMMY_DEFAULT = 8                                 # clocks before RAMRD's pixels (report, part 3)
+BAND_ROWS = 8                                     # rows a halt for a frame read
 RXP, EOT, OVR, SUSP = 1 << 0, 1 << 3, 1 << 6, 1 << 11   # SR (RM0433 SPI registers); IFCR SUSPC
 SPI_CHUNK = 2048                                  # frames a Tcl loop
 MASRX, SSI = 1 << 8, 1 << 12                      # CR1: suspend on a full receive FIFO; SSI
@@ -115,6 +119,10 @@ def guard(st):
         return "SPI2 has a transfer in flight (CR1 CSTART set)"
     if st[(SPI2, SPI_CR1)] & SPE and not st[(SPI2, SPI_SR)] & TXC:
         return "SPI2 is still sending (SR TXC clear)"
+    if st[(SPI2, SPI_CR1)] & SPE and not st[(SPI2, SPI_SR)] & EOT:
+        return "SPI2 is on with EOT clear: a transfer starting or not ended"
+    if st[(SPI2, SPI_CR1)] & SPE and rearm_bytes(st) > REARM_MAX:
+        return "SPI2 holds an ended run of %d bytes, more than the restore re-runs" % rearm_bytes(st)
     if mode_of(st[(GPIOD, MODER)], CS) != 1 or mode_of(st[(GPIOI, MODER)], DC) != 1:
         return "PD7 or PI8 is not a GPIO output: not the firmware's set-up"
     if mode_of(st[(GPIOI, MODER)], SCK) != 2 or mode_of(st[(GPIOI, MODER)], MOSI) != 2:
@@ -132,6 +140,7 @@ def check_ops(st, ops, spi=False):
     ours = 0
     for p in OUR_PINS:
         ours |= set_(p) | rst(p)
+    cur = moder
     for op in ops:
         if op[0] == "r" and op[1] in READ_OK:
             continue
@@ -139,6 +148,12 @@ def check_ops(st, ops, spi=False):
             continue
         if op[0] == "w":
             a, v = op[1], op[2]
+            if a == GPIOI + MODER and v & keep == moder & keep:
+                cur = v
+                continue
+            if (spi and a == SPI2 + SPI_TXDR and mode_of(cur, SCK) == 1
+                    and mode_of(cur, MOSI) == 1):
+                continue                                  # SPI2 off its pins: nothing reaches the panel
             if a == GPIOI + BSRR and not v & ~ours:
                 continue
             if a == GPIOD + BSRR and not v & ~(set_(CS) | rst(CS)):
@@ -227,23 +242,74 @@ def spi_read_ops(st, cmd, nwords, hold=False):
     return ops if hold else ops + [W(GPIOD + BSRR, set_(CS))]
 
 
+def rearm_bytes(st):
+    """The bytes of SPI2's saved run: CR2 TSIZE frames of CFG1 DSIZE bits."""
+    return (st[(SPI2, SPI_CR2)] & 0xFFFF) * (((st[(SPI2, SPI_CFG1)] & 0x1F) + 8) // 8)
+
+
+def rearm_ops(st):
+    """TXDR writes for the saved run: 32-bit writes pack 8- and 16-bit frames (RM0433 data
+    packing), the odd end 16 or 8 bits; frames over 16 bits one a write."""
+    fb, n = ((st[(SPI2, SPI_CFG1)] & 0x1F) + 8) // 8, st[(SPI2, SPI_CR2)] & 0xFFFF
+    a = SPI2 + SPI_TXDR
+    if fb > 2:
+        return [W(a, 0)] * n
+    nb = n * fb
+    return [W(a, 0)] * (nb // 4) + [("w", a, 0, 16)] * (nb % 4 // 2) + [("w", a, 0, 8)] * (nb % 2)
+
+
 def spi_restore_ops(st):
-    """SPI2 as saved: set-up with SPE off, the flags our read set and the firmware's were clear
-    cleared, then CR1 (SPE as it was); then the read-back."""
+    """SPI2 as saved. Our pins GPIO first (SPI2 off the wires), SPE off, the set-up written, every
+    flag cleared. With SPE saved on, the firmware's run had ended (the guard: EOT set) and
+    Pmr171Dma_Busy waits on that EOT: the run is sent again with the saved set-up, TSIZE frames by
+    TXDR, the pins still GPIO, so SPI2 sets EOT itself and the panel sees nothing (15 Dec 2026:
+    without it the firmware timed out on EOT once a read). Then the flags clear in the saved SR
+    cleared, and the read-back: CR1, CR2, CFG1, CFG2, IER, SR."""
     g = lambda o: st[(SPI2, o)]
-    return [W(SPI2 + SPI_CR1, g(SPI_CR1) & SSI), W(SPI2 + SPI_CFG1, g(SPI_CFG1)),
-            W(SPI2 + SPI_CFG2, g(SPI_CFG2)), W(SPI2 + SPI_CR2, g(SPI_CR2)),
-            W(SPI2 + SPI_IER, g(SPI_IER)), W(SPI2 + SPI_IFCR, ~g(SPI_SR) & SR_FLAGS),
-            W(SPI2 + SPI_CR1, g(SPI_CR1) & ~CSTART)] + \
-        [R(SPI2 + o) for o in (SPI_CR1, SPI_CR2, SPI_CFG1, SPI_CFG2, SPI_IER, SPI_SR)]
+    out = st[(GPIOI, MODER)]
+    for p in OUR_PINS:
+        out = field(out, p, 1)
+    ops = [W(GPIOI + MODER, out), W(SPI2 + SPI_CR1, g(SPI_CR1) & SSI), W(SPI2 + SPI_CFG1, g(SPI_CFG1)),
+           W(SPI2 + SPI_CFG2, g(SPI_CFG2)), W(SPI2 + SPI_CR2, g(SPI_CR2)),
+           W(SPI2 + SPI_IER, g(SPI_IER)), W(SPI2 + SPI_IFCR, SR_FLAGS),
+           W(SPI2 + SPI_CR1, g(SPI_CR1) & ~CSTART)]
+    if g(SPI_CR1) & SPE:
+        ops += [W(SPI2 + SPI_CR1, g(SPI_CR1) | CSTART)] + rearm_ops(st)
+    ops.append(W(SPI2 + SPI_IFCR, ~g(SPI_SR) & SR_FLAGS))
+    return ops + [R(SPI2 + o) for o in SPI_BACK]
+
+
+SPI_BACK = (SPI_CR1, SPI_CR2, SPI_CFG1, SPI_CFG2, SPI_IER, SPI_SR)
+SPI_NAMES = {SPI_CR1: "CR1", SPI_CR2: "CR2", SPI_CFG1: "CFG1", SPI_CFG2: "CFG2", SPI_IER: "IER",
+             SPI_SR: "SR"}
+
+
+def differences(st, back_spi, back_pins):
+    """Every register read back other than as saved: 'name saved X written Y read back Z'.
+    CSTART reads 0 once a run ends, so CR1 is written and expected without it."""
+    d = []
+    for o, v in zip(SPI_BACK, back_spi):
+        want = st[(SPI2, o)] & ~CSTART if o == SPI_CR1 else st[(SPI2, o)]
+        if v != want:
+            d.append("SPI2 %s saved %08x written %s read back %08x" % (
+                SPI_NAMES[o], st[(SPI2, o)], "%08x" % want if o != SPI_SR else "(IFCR, re-run)", v))
+    mask = 0
+    for p in OUR_PINS:
+        mask |= 1 << p
+    for name, saved, got, m in (("GPIOI MODER", st[(GPIOI, MODER)], back_pins[0], M32),
+                                ("GPIOI ODR (PI1, PI3, PI8)", st[(GPIOI, ODR)], back_pins[1], mask),
+                                ("GPIOD ODR (PD7)", st[(GPIOD, ODR)], back_pins[2], 1 << CS),
+                                ("GPIOD MODER", st[(GPIOD, MODER)], back_pins[3], M32)):
+        if saved & m != got & m:
+            d.append("%s saved %08x written %08x read back %08x" % (name, saved & m, saved & m, got & m))
+    return d
 
 
 def spi_restored(st, back):
-    """The set-up as saved, and EOT as it was: the firmware's Pmr171Dma_Busy (ui_lcd_hy28.c) reads
-    EOT clear as a run in flight. Other flags our read cleared (TXTF) can't be set again; the
-    firmware's Pmr171Dma_Finish clears them all anyway."""
-    return (back[:5] == [st[(SPI2, o)] for o in (SPI_CR1, SPI_CR2, SPI_CFG1, SPI_CFG2, SPI_IER)]
-            and back[5] & EOT == st[(SPI2, SPI_SR)] & EOT)
+    """SPI2 read back as saved, SR too: Pmr171Dma_Busy (ui_lcd_hy28.c) reads EOT clear as a run
+    in flight."""
+    return not differences(st, back, [st[(GPIOI, MODER)], st[(GPIOI, ODR)], st[(GPIOD, ODR)],
+                                      st[(GPIOD, MODER)]])
 
 
 def nwords(w, h):
@@ -293,10 +359,18 @@ def parse_region(s):
     return x, y, w, h
 
 
-def session(bus, kind, region=None, tries=GUARD_TRIES, wait=time.sleep):
-    """Halt, guard, frames, restore, resume. Returns (state, [IDR words per frame], restore ok)."""
+def band_regions(region, rows=BAND_ROWS):
+    x, y, w, h = region
+    return [(x, y + k, w, min(rows, h - k)) for k in range(0, h, rows)]
+
+
+def session(bus, kind, region=None, tries=GUARD_TRIES, wait=time.sleep, info=None, clock=time.monotonic):
+    """Halt, guard, frames, restore, resume. Returns (state, [IDR words per frame], restore ok);
+    info, when given, gets the halt's length (halt_s) and every register read back otherwise
+    than saved (diffs)."""
     why = None
     for _ in range(tries):
+        t_halt = clock()
         bus.halt()
         st = read_state(bus)
         why = guard(st)
@@ -318,9 +392,15 @@ def session(bus, kind, region=None, tries=GUARD_TRIES, wait=time.sleep):
             rops = spi + restore_ops(st)
             check_ops(st, rops, kind == "frame")
             back = bus.exec(rops)
-            ok = restored(st, back[-4:]) and (not spi or spi_restored(st, back[:6]))
+            diffs = differences(st, back[:6], back[-4:]) if spi else []
+            ok = restored(st, back[-4:]) and not diffs
+            if info is not None:
+                info["diffs"] = diffs if spi else ([] if ok else ["pins: " + " ".join(
+                    "%08x" % v for v in back[-4:])])
         finally:
             bus.resume()
+            if info is not None:
+                info["halt_s"] = clock() - t_halt
     return st, out, ok
 
 
@@ -392,7 +472,7 @@ def tcl_script(ops):
     parts = ["set _r {}"]
     for op in ops:
         if op[0] == "w":
-            parts.append("write_memory 0x%08x 32 {0x%08x}" % (op[1], op[2]))
+            parts.append("write_memory 0x%08x %d {0x%08x}" % (op[1], op[3] if len(op) > 3 else 32, op[2]))
         else:
             parts.append("lappend _r [lindex [read_memory 0x%08x 32 1] 0]" % op[1])
     return "; ".join(parts + ["set _r"])
@@ -512,6 +592,43 @@ class OcdTcl:
             return self.p.returncode, f.read()
 
 
+def frame_summary(bands, dummy=None, png_path=None):
+    """A frame read in bands: [(region, state, out, ok, info)], one halt each. The state line of
+    the first, a line a band (its halt, SR at the end, the restore), the PNG and its raw words
+    (screen.py decode RAW W H DUMMY OUT ROWS redoes it)."""
+    off = DUMMY_DEFAULT if dummy is None else dummy
+    lines = summary("probe", bands[0][1], [[]], True)[:1]
+    rows, words_all = [], []
+    for (x, y, w, h), st, out, ok, info in bands:
+        words, sr = out[2][:-1], out[2][-1]
+        whole = sr & EOT and not sr & (OVR | RXP)
+        lines.append("band y %d-%d: halt %.2f s; SPI2 at the end SR %08x%s; restore %s" % (
+            y, y + h - 1, info.get("halt_s", 0.0), sr, "" if whole else " NOT whole (EOT %d, OVR %d, RXP %d)"
+            % (sr >> 3 & 1, sr >> 6 & 1, sr & 1), "read back as saved" if ok else
+            "DIFFERS: " + "; ".join(info.get("diffs") or ["not named"])))
+        rows += pixels(word_bits(words), off, w, h)
+        words_all += words
+    (x, y, w, _), h = bands[0][0], sum(b[0][3] for b in bands)
+    bs = word_bits(bands[0][2][2][:-1])
+    n = 3 * w * bands[0][0][3]
+    lines.append("RAMRD on PI3 by SPI2: %d dummy clock(s) (%s); first band, bytes with the low two bits 0: %s"
+                 % (off, "--dummy" if dummy is not None else "the default", " ".join(
+                     "%d:%.2f" % (o, low2_score(bs, o, n)) for o in range(DUMMY_MAX + 1))))
+    halts = [b[4].get("halt_s", 0.0) for b in bands]
+    bad = sum(1 for b in bands if not b[3])
+    lines.append("%d band(s) of %d row(s), halts %.2f s longest, %.1f s in all; restore %s" % (
+        len(bands), bands[0][0][3], max(halts), sum(halts),
+        "read back as saved every time" if not bad else "DIFFERS in %d band(s)" % bad))
+    if png_path:
+        with open(png_path[:-4] + ".raw", "wb") as f:
+            f.write(raw_bytes(words_all))
+        with open(png_path, "wb") as f:
+            f.write(png_bytes(w, h, rows))
+        lines.append("%dx%d at %d,%d: %s (raw words %s.raw, %d rows a band)" % (
+            w, h, x, y, png_path, png_path[:-4], bands[0][0][3]))
+    return lines
+
+
 def summary(kind, st, out, ok, region=None, dummy=None, png_path=None):
     """The row's lines; writes the PNG for a pixel read."""
     lines = ["state: GPIOI MODER %08x ODR %08x, GPIOD ODR %08x, SPI2 CR1 %08x SR %08x, "
@@ -565,17 +682,24 @@ def summary(kind, st, out, ok, region=None, dummy=None, png_path=None):
 
 
 def decode_main(argv):
-    """screen.py decode RAW W H DUMMY OUT.png: a frame's raw words again at another dummy count."""
+    """screen.py decode RAW W H DUMMY OUT.png [ROWS]: a frame's raw words again at another dummy
+    count; ROWS, the rows a band of a banded read (each band its own RAMRD)."""
     raw, w, h, off, png = argv[0], int(argv[1]), int(argv[2]), int(argv[3]), argv[4]
+    band = int(argv[5]) if len(argv) > 5 else h
     with open(raw, "rb") as f:
-        bs = word_bits(raw_words(f.read()))
+        words = raw_words(f.read())
+    rows, k = [], 0
+    for y in range(0, h, band):
+        bh = min(band, h - y)
+        rows += pixels(word_bits(words[k:k + nwords(w, bh)]), off, w, bh)
+        k += nwords(w, bh)
     with open(png, "wb") as f:
-        f.write(png_bytes(w, h, pixels(bs, off, w, h)))
+        f.write(png_bytes(w, h, rows))
     return 0
 
 
 if __name__ == "__main__":
     import sys
-    if len(sys.argv) != 7 or sys.argv[1] != "decode":
-        sys.exit("usage: screen.py decode RAW W H DUMMY OUT.png")
+    if len(sys.argv) not in (7, 8) or sys.argv[1] != "decode":
+        sys.exit("usage: screen.py decode RAW W H DUMMY OUT.png [ROWS]")
     sys.exit(decode_main(sys.argv[2:]))

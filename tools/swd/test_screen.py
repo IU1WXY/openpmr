@@ -60,7 +60,7 @@ class Panel:
 
 
 class Bus:
-    def __init__(self, panel=None, odr_d=1 << 7 | 1 << 6, cr1=1, fail_at=None, sr=0x1002,
+    def __init__(self, panel=None, odr_d=1 << 7 | 1 << 6, cr1=1, fail_at=None, sr=0x101a,
                  dma_cr=0x440, ndtr=0):
         self.r = {(sc.GPIOI, sc.MODER): MODER_I, (sc.GPIOI, sc.ODR): 1 << 8,
                   (sc.GPIOD, sc.MODER): MODER_D, (sc.GPIOD, sc.ODR): odr_d,
@@ -68,9 +68,9 @@ class Bus:
                   (sc.SPI2, sc.SPI_CR1): cr1, (sc.SPI2, sc.SPI_SR): sr,
                   (sc.DMA1, sc.S4CR): dma_cr, (sc.DMA1, sc.S4NDTR): ndtr,
                   (sc.SPI2, sc.SPI_CR2): 0x1234, (sc.SPI2, sc.SPI_CFG1): 0x70008007,
-                  (sc.SPI2, sc.SPI_CFG2): 1 << 31 | 1 << 26 | 1 << 22 | 1 << 17,
+                  (sc.SPI2, sc.SPI_CFG2): 1 << 31 | 1 << 26 | 1 << 22 | 1 << 17,   # simplex TX
                   (sc.SPI2, sc.SPI_IER): 0}
-        self.rx_left, self.words, self.on, self.budget = 0, 0, False, 0
+        self.rx_left, self.words, self.on, self.budget, self.tx_left = 0, 0, False, 0, 0
         self.start = dict(self.r)
         self.panel, self.halts, self.halted_, self.writes, self.ops, self.fail_at = \
             panel, 0, False, [], 0, fail_at
@@ -107,7 +107,7 @@ class Bus:
             elif op[0] == "r":
                 vals.append(self.read(op[1]))
             else:
-                self.write(op[1], op[2])
+                self.write(op[1], op[2], op[3] if len(op) > 3 else 32)
         return vals
 
     def tick(self):
@@ -138,10 +138,19 @@ class Bus:
             return sr | (sc.RXP if self.rx_left and self.budget else 0)
         return self.r[(a & ~0x3FF, a & 0x3FF)]
 
-    def write(self, a, v):
+    def write(self, a, v, width=32):
         self.tick()
         self.writes.append((a, v))
         port, off = a & ~0x3FF, a & 0x3FF
+        if a == sc.SPI2 + sc.SPI_TXDR:                     # a simplex run, off the pins
+            mi = self.r[(sc.GPIOI, sc.MODER)]
+            assert self.tx_left > 0 and sc.mode_of(mi, sc.SCK) == 1 and sc.mode_of(mi, sc.MOSI) == 1
+            self.tx_left -= width // 8
+            if self.tx_left <= 0:
+                assert self.tx_left == 0
+                self.r[(sc.SPI2, sc.SPI_SR)] |= sc.EOT | 1 << 4 | sc.TXC
+                self.r[(sc.SPI2, sc.SPI_CR1)] &= ~sc.CSTART
+            return
         if off == sc.BSRR and port != sc.SPI2:              # SPI2 IFCR shares the offset
             old_sck, old_cs = self.pin(sc.GPIOI, sc.SCK), self.pin(sc.GPIOD, sc.CS)
             o = self.r[(port, sc.ODR)]
@@ -156,11 +165,23 @@ class Bus:
         else:
             if a == sc.SPI2 + sc.SPI_CR1:
                 self.spi_cr1(v)
+                if v & sc.CSTART and self.tx_left == 0 and not self.rx_left:
+                    v &= ~sc.CSTART
             self.r[(port, off)] = v
 
     def spi_cr1(self, v):
         if not v & sc.SPE:
-            self.rx_left, self.on = 0, False
+            # the model: EOT does not outlive SPE off (15 Dec 2026, the radio: EOT lost, the
+            # firmware timed out); RM0433's own rule not checked
+            if self.r[(sc.SPI2, sc.SPI_CR1)] & sc.SPE:
+                self.r[(sc.SPI2, sc.SPI_SR)] &= ~sc.EOT
+            self.rx_left, self.on, self.tx_left = 0, False, 0
+            return
+        cfg2 = self.r[(sc.SPI2, sc.SPI_CFG2)]
+        if v & sc.CSTART and cfg2 & 3 << 17 == 1 << 17:    # simplex transmitter: the restore's re-run
+            fb = ((self.r[(sc.SPI2, sc.SPI_CFG1)] & 0x1F) + 8) // 8
+            self.tx_left = (self.r[(sc.SPI2, sc.SPI_CR2)] & 0xFFFF) * fb
+            self.r[(sc.SPI2, sc.SPI_SR)] &= ~sc.EOT
             return
         if v & sc.CSTART and self.on:                      # a resume: 4 frames to the FIFO, 1 shifted
             self.budget = 5 if not self.budget else self.budget
@@ -375,13 +396,64 @@ def test_frame_read_through_spi2(tmp_path, odr_d):
     assert open(again, "rb").read() == open(png, "rb").read()
 
 
-def test_frame_read_puts_back_the_eot_the_firmware_waits_on():
-    bus = Bus(Panel("pi3", frame_bytes(1100)), sr=0x101a)    # a run done, not yet finished
+@pytest.mark.parametrize("cr2,cfg1", [(0x1234, 0x70008007), (1023, 0x70008007), (3, 0x7000800F),
+                                       (5, 0x7000801F)])
+def test_frame_read_puts_back_the_eot_the_firmware_waits_on(cr2, cfg1):
+    # the radio's state (15 Dec 2026): a run ended (EOT), SPE still on, Pmr171Dma_Finish not yet run
+    bus = Bus(Panel("pi3", frame_bytes(1100)), sr=0x101a)
+    bus.r[(sc.SPI2, sc.SPI_CR2)], bus.r[(sc.SPI2, sc.SPI_CFG1)] = cr2, cfg1
+    bus.start = dict(bus.r)
+    info = {}
+    st, out, ok = sc.session(bus, "frame", (0, 0, 44, 25), info=info)
+    assert ok and info["diffs"] == [] and info["halt_s"] >= 0
+    assert all(bus.r[k] == bus.start[k] for k in bus.start if k[0] == sc.SPI2)
+    bus = Bus(Panel("pi3", frame_bytes(1100)), cr1=0, sr=0x1002)  # SPI2 off: left off, no re-run
     st, out, ok = sc.session(bus, "frame", (0, 0, 44, 25))
-    assert ok and bus.r[(sc.SPI2, sc.SPI_SR)] & sc.EOT
-    bus = Bus(Panel("pi3", frame_bytes(1100)), sr=0x1002)    # EOT clear before: cleared after
-    st, out, ok = sc.session(bus, "frame", (0, 0, 44, 25))
-    assert ok and not bus.r[(sc.SPI2, sc.SPI_SR)] & sc.EOT
+    assert ok and not bus.r[(sc.SPI2, sc.SPI_SR)] & sc.EOT and bus.tx_left == 0
+    assert not any(a == sc.SPI2 + sc.SPI_TXDR for a, v in bus.writes)
+
+
+def test_without_the_re_run_the_restore_names_eot_lost():
+    bus = Bus(Panel("pi3", frame_bytes(1100)))
+    st = sc.read_state(type("B", (), {"exec": lambda self, ops: [bus.read(o[1]) for o in ops]})())
+    back = [st[(sc.SPI2, o)] for o in sc.SPI_BACK[:-1]] + [st[(sc.SPI2, sc.SPI_SR)] & ~sc.EOT]
+    pins = [st[(sc.GPIOI, sc.MODER)], st[(sc.GPIOI, sc.ODR)], st[(sc.GPIOD, sc.ODR)], st[(sc.GPIOD, sc.MODER)]]
+    d = sc.differences(st, back, pins)
+    assert d == ["SPI2 SR saved 0000101a written (IFCR, re-run) read back 00001012"]
+    assert not sc.spi_restored(st, back)
+
+
+def test_guard_refuses_spi2_on_with_eot_clear():
+    b = Bus(Panel("pi2"), sr=0x1002)                         # SPE on, no run ended: Start mid-way
+    with pytest.raises(sc.Refused, match="EOT clear"):
+        sc.session(b, "probe", wait=lambda s: None)
+    assert b.writes == []
+    b = Bus(Panel("pi2"))
+    b.r[(sc.SPI2, sc.SPI_CR2)] = 9000
+    with pytest.raises(sc.Refused, match="9000 bytes"):
+        sc.session(b, "frame", (0, 0, 40, 30), wait=lambda s: None)
+
+
+def test_frame_in_bands_decodes_as_one(tmp_path):
+    region, pb = (0, 0, 40, 30), frame_bytes(1200)
+    regs = sc.band_regions(region, 8)
+    assert regs == [(0, 0, 40, 8), (0, 8, 40, 8), (0, 16, 40, 8), (0, 24, 40, 6)]
+    bands, t = [], iter(range(100))
+    for (x, y, w, h) in regs:
+        part = pb[3 * w * y:3 * w * (y + h)]
+        bus, info = Bus(Panel("pi3", part, dummy=8)), {}
+        st, out, ok = sc.session(bus, "frame", (x, y, w, h), info=info, clock=lambda: next(t))
+        assert ok and info["halt_s"] == 1 and bus.r[(sc.SPI2, sc.SPI_SR)] == 0x101a
+        bands.append(((x, y, w, h), st, out, ok, info))
+    png = str(tmp_path / "b.png")
+    lines = sc.frame_summary(bands, None, png)
+    assert "band y 24-29: halt 1.00 s" in lines[4] and "8 dummy clock(s) (the default)" in lines[5]
+    assert "4 band(s) of 8 row(s), halts 1.00 s longest, 4.0 s in all; restore read back as saved every time" in lines[6]
+    want = sc.png_bytes(40, 30, sc.pixels([b >> i & 1 for b in pb for i in range(7, -1, -1)], 0, 40, 30))
+    assert open(png, "rb").read() == want
+    again = str(tmp_path / "c.png")
+    assert sc.decode_main([png[:-4] + ".raw", "40", "30", "8", again, "8"]) == 0
+    assert open(again, "rb").read() == want
 
 
 def test_frame_restore_runs_when_the_link_fails_mid_read():
@@ -411,6 +483,13 @@ def test_check_ops_lets_spi2_set_up_but_not_its_data_register():
     sc.check_ops(st, [sc.W(sc.SPI2 + o, 1) for o in sc.SPI_WRITES], spi=True)
     with pytest.raises(sc.Refused):
         sc.check_ops(st, [sc.W(sc.SPI2 + 0x20, 0)], spi=True)
+    st[(sc.GPIOI, sc.MODER)] = MODER_I                       # PI1, PI3 in SPI2's alternate mode
+    with pytest.raises(sc.Refused):
+        sc.check_ops(st, [sc.W(sc.SPI2 + 0x20, 0)], spi=True)
+    out = sc.field(sc.field(MODER_I, sc.SCK, 1), sc.MOSI, 1)  # GPIO: SPI2 off the wires
+    sc.check_ops(st, [sc.W(sc.GPIOI + sc.MODER, out), sc.W(sc.SPI2 + 0x20, 0)], spi=True)
+    with pytest.raises(sc.Refused):
+        sc.check_ops(st, [sc.W(sc.GPIOI + sc.MODER, out), sc.W(sc.SPI2 + 0x20, 0)])
     with pytest.raises(sc.Refused):
         sc.check_ops(st, [sc.W(sc.SPI2 + sc.SPI_CR1, 0)])
 
