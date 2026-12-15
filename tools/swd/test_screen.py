@@ -373,12 +373,11 @@ def frame_bytes(n):
     return bytes((i * 37 + 11) & 0xFC for i in range(3 * n))
 
 
-@pytest.mark.parametrize("odr_d", [1 << 7 | 1 << 6, 1 << 6])   # PD7 high; PD7 held low
-def test_frame_read_through_spi2(tmp_path, odr_d):
+def test_frame_read_through_spi2(tmp_path, odr_d=1 << 7 | 1 << 6):
     region = (10, 20, 40, 30)                                # 1200 pixels: past the bit-bang limit
     assert sc.kind_of(region) == "frame"
     pb = frame_bytes(1200)
-    bus = Bus(Panel("pi3", pb, dummy=1), odr_d=odr_d)
+    bus = Bus(Panel("pi3", pb, dummy=1), odr_d=odr_d, cr1=0, sr=0x1002)
     st, out, ok = sc.session(bus, "frame", region)
     assert ok and bus.halted_ is False and bus.words == sc.nwords(40, 30)
     assert bus.panel.params[:8] == [(sc.CASET, b) for b in (0, 10, 0, 49)] + [(sc.RASET, b) for b in (0, 20, 0, 49)]
@@ -396,30 +395,42 @@ def test_frame_read_through_spi2(tmp_path, odr_d):
     assert open(again, "rb").read() == open(png, "rb").read()
 
 
-@pytest.mark.parametrize("cr2,cfg1", [(0x1234, 0x70008007), (1023, 0x70008007), (3, 0x7000800F),
-                                       (5, 0x7000801F)])
-def test_frame_read_puts_back_the_eot_the_firmware_waits_on(cr2, cfg1):
-    # the radio's state (15 Dec 2026): a run ended (EOT), SPE still on, Pmr171Dma_Finish not yet run
-    bus = Bus(Panel("pi3", frame_bytes(1100)), sr=0x101a)
-    bus.r[(sc.SPI2, sc.SPI_CR2)], bus.r[(sc.SPI2, sc.SPI_CFG1)] = cr2, cfg1
-    bus.start = dict(bus.r)
-    info = {}
-    st, out, ok = sc.session(bus, "frame", (0, 0, 44, 25), info=info)
-    assert ok and info["diffs"] == [] and info["halt_s"] >= 0
-    assert all(bus.r[k] == bus.start[k] for k in bus.start if k[0] == sc.SPI2)
-    bus = Bus(Panel("pi3", frame_bytes(1100)), cr1=0, sr=0x1002)  # SPI2 off: left off, no re-run
-    st, out, ok = sc.session(bus, "frame", (0, 0, 44, 25))
-    assert ok and not bus.r[(sc.SPI2, sc.SPI_SR)] & sc.EOT and bus.tx_left == 0
-    assert not any(a == sc.SPI2 + sc.SPI_TXDR for a, v in bus.writes)
+IDLE = dict(cr1=0, sr=0x1002)                                    # after Pmr171Dma_Finish
 
 
-def test_without_the_re_run_the_restore_names_eot_lost():
+@pytest.mark.parametrize("kw,why", [(dict(sr=0x101a), "SPE 1"), (dict(cr1=0, sr=0x3002), "FIFO"),
+                                    (dict(cr1=0, sr=0x1042), "OVR" and "flag set"),
+                                    (dict(IDLE, odr_d=1 << 6), "PD7 low"),
+                                    (dict(IDLE, dma_cr=0x441, ndtr=5), "DMA stream is on")])
+def test_a_band_waits_for_an_idle_bus_and_gives_up_at_the_cap(kw, why):
+    b, waits = Bus(Panel("pi3", frame_bytes(1100)), **kw), []
+    with pytest.raises(sc.Refused, match="no idle bus in 7 halts .*%s.* 7" % why):
+        sc.session(b, "frame", (0, 0, 44, 25), tries=7, wait=waits.append, rnd=lambda: 0.5)
+    assert b.writes == [] and b.halts == 7 and not b.halted_
+    assert waits == [sc.IDLE_WAIT_S * 0.5] * 7
+
+
+def test_a_band_is_read_once_the_bus_goes_idle_and_put_back_as_found():
+    b, info = Bus(Panel("pi3", frame_bytes(1100)), sr=0x101a), {}  # a run ended, SPE still on
+
+    def finish(bus):
+        if bus.halts == 4:                                       # Pmr171Dma_Finish ran
+            bus.r[(sc.SPI2, sc.SPI_CR1)], bus.r[(sc.SPI2, sc.SPI_SR)] = 0, 0x1002
+            bus.start = dict(bus.r)
+    b.on_halt = finish
+    st, out, ok = sc.session(b, "frame", (0, 0, 44, 25), info=info, wait=lambda s: None)
+    assert ok and info["tries"] == 4 and info["diffs"] == []
+    assert all(b.r[k] == b.start[k] for k in b.start if k[0] == sc.SPI2)
+    assert not any(a == sc.SPI2 + sc.SPI_TXDR for a, v in b.writes)       # no re-send
+
+
+def test_the_restore_names_a_lost_eot():
     bus = Bus(Panel("pi3", frame_bytes(1100)))
     st = sc.read_state(type("B", (), {"exec": lambda self, ops: [bus.read(o[1]) for o in ops]})())
     back = [st[(sc.SPI2, o)] for o in sc.SPI_BACK[:-1]] + [st[(sc.SPI2, sc.SPI_SR)] & ~sc.EOT]
     pins = [st[(sc.GPIOI, sc.MODER)], st[(sc.GPIOI, sc.ODR)], st[(sc.GPIOD, sc.ODR)], st[(sc.GPIOD, sc.MODER)]]
     d = sc.differences(st, back, pins)
-    assert d == ["SPI2 SR saved 0000101a written (IFCR, re-run) read back 00001012"]
+    assert d == ["SPI2 SR saved 0000101a written (IFCR) read back 00001012"]
     assert not sc.spi_restored(st, back)
 
 
@@ -428,10 +439,6 @@ def test_guard_refuses_spi2_on_with_eot_clear():
     with pytest.raises(sc.Refused, match="EOT clear"):
         sc.session(b, "probe", wait=lambda s: None)
     assert b.writes == []
-    b = Bus(Panel("pi2"))
-    b.r[(sc.SPI2, sc.SPI_CR2)] = 9000
-    with pytest.raises(sc.Refused, match="9000 bytes"):
-        sc.session(b, "frame", (0, 0, 40, 30), wait=lambda s: None)
 
 
 def test_frame_in_bands_decodes_as_one(tmp_path):
@@ -441,13 +448,13 @@ def test_frame_in_bands_decodes_as_one(tmp_path):
     bands, t = [], iter(range(100))
     for (x, y, w, h) in regs:
         part = pb[3 * w * y:3 * w * (y + h)]
-        bus, info = Bus(Panel("pi3", part, dummy=8)), {}
+        bus, info = Bus(Panel("pi3", part, dummy=8), **IDLE), {}
         st, out, ok = sc.session(bus, "frame", (x, y, w, h), info=info, clock=lambda: next(t))
-        assert ok and info["halt_s"] == 1 and bus.r[(sc.SPI2, sc.SPI_SR)] == 0x101a
+        assert ok and info["halt_s"] == 1 and bus.r[(sc.SPI2, sc.SPI_SR)] == 0x1002
         bands.append(((x, y, w, h), st, out, ok, info))
     png = str(tmp_path / "b.png")
     lines = sc.frame_summary(bands, None, png)
-    assert "band y 24-29: halt 1.00 s" in lines[4] and "8 dummy clock(s) (the default)" in lines[5]
+    assert "band y 24-29: 1 halt(s) to an idle bus; halt 1.00 s" in lines[4] and "8 dummy clock(s) (the default)" in lines[5]
     assert "4 band(s) of 8 row(s), halts 1.00 s longest, 4.0 s in all; restore read back as saved every time" in lines[6]
     want = sc.png_bytes(40, 30, sc.pixels([b >> i & 1 for b in pb for i in range(7, -1, -1)], 0, 40, 30))
     assert open(png, "rb").read() == want
@@ -457,7 +464,7 @@ def test_frame_in_bands_decodes_as_one(tmp_path):
 
 
 def test_frame_restore_runs_when_the_link_fails_mid_read():
-    bus = Bus(Panel("pi3", frame_bytes(1100)), fail_at=900)
+    bus = Bus(Panel("pi3", frame_bytes(1100)), fail_at=900, **IDLE)
     with pytest.raises(sc.RunError):
         sc.session(bus, "frame", (0, 0, 44, 25))
     assert not bus.halted_ and bus.r[(sc.SPI2, sc.SPI_CFG1)] == bus.start[(sc.SPI2, sc.SPI_CFG1)]

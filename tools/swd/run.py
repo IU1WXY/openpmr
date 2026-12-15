@@ -400,8 +400,8 @@ def screen_row(args, rec, tmp):
         if args.dry_run:
             print("dry run, nothing sent")
             print("screen %s: halt; guard (panel DMA off, SPI2 off or idle, PB13, PG3, PD6, PG7 "
-                  "high, pin modes; PD7 held low if the firmware left it low; else resume and retry, %d tries); frames %s, %d register accesses; "
-                  "restore and read back; resume; %d halt(s)" % (kind, sc.GUARD_TRIES, ", ".join(
+                  "high, pin modes; PD7 held low if the firmware left it low; a frame band only on an idle bus: SPE 0, receive FIFO empty, PD7 high; else resume, a random wait, retry, up to %d tries); frames %s, %d register accesses; "
+                  "restore and read back; resume; %d halt(s)" % (kind, sc.IDLE_TRIES if kind == "frame" else sc.GUARD_TRIES, ", ".join(
                       "0x%02x" % c for c, _, _ in frames), n, len(regions)))
             return 0, []
         if not args.write:
