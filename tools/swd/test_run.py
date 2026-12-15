@@ -1723,17 +1723,42 @@ def test_diag_knob(rig):
     p = rig.run("diag", elf)
     assert p.returncode == 0, p.stdout
     assert "mdw 0x%08x 16" % kn in rig.calls()[1]
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()   # stdout is capped at SUMMARY_MAX
     for line in ("knob: 20 presses at the pin, 19 events from the scan (7 held for it), 19 acted on",
                  "knob dropped: 1 with another key held, 0 queue full, 0 too fast, 0 with no reason"
                  "; 0 stopped a TX, 0 to channel mode, 0 routed nowhere; 2 from the link",
                  "knob acts: 2 stepped, 16 woke the screen, 1 other; last act 13, step 10000 Hz"):
-        assert line in p.stdout, (line, p.stdout)
+        assert line in rec, (line, rec)
     rig.mem["words"]["0x%08x" % (kn + 4 * 5)] = 0                  # one press gone with no reason
     p = rig.run("diag", elf)
-    assert "0 too fast, 1 with no reason" in p.stdout, p.stdout
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "0 too fast, 1 with no reason" in rec, rec
     old = diag_rig(rig, "2400219c 00000040 B pmr171_diag")
     p = rig.run("diag", old)                                     # an image before enc-step: no knob line
     assert p.returncode == 0 and "knob:" not in p.stdout, p.stdout
+
+def test_diag_txlast(rig):
+    """tx-meter: pmr171_txlast, the last key-up's peaks, drive and trips, read with the diag block."""
+    txl = 0x24003400
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_txlast" % (txl, 4 * 15))
+    diag_mem(rig)
+    w = [0x54584C31, 3, 7165000, 3010, 23000, 2150, 190, 25, 1000 | 2000 << 16, 1500, 100 | 2300 << 16, 2 | 16 | 3 << 8, 31 | 45 << 16, 0x8000]
+    rig.mem["words"].update({"0x%08x" % (txl + 4 * i): v for i, v in enumerate(w)})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "mdw 0x%08x 14" % txl in rig.calls()[1]
+    for line in ("last key-up (3 since start, ended): 7165000 Hz, 3010 ms; peak forward 23.00 W, reflected 2.15 W, SWR 1.90",
+                 "last key-up drive at the forward peak: step 25, DAC1 1000 and 2000, factor 1.500; forward trim 100, "
+                 "meter scale 2300 %; the watt limit acted, the heat guard acted",
+                 "last key-up PA temperature: at key-up 31 degC, peak while keyed 45 degC, at unkey not known"):
+        rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()   # stdout is capped at SUMMARY_MAX
+        assert line in rec, (line, rec)
+    w[1] = 0
+    rig.mem["words"].update({"0x%08x" % (txl + 4): 0})
+    p = rig.run("diag", elf)
+    assert "last key-up: none since start" in p.stdout, p.stdout
+    p = rig.run("diag", diag_rig(rig, "2400219c 00000040 B pmr171_diag"))   # an image before tx-meter
+    assert p.returncode == 0 and "last key-up" not in p.stdout, p.stdout
 
 
 KEYLOG = 0x24001230

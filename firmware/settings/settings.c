@@ -169,6 +169,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Below 100 MHz. Over this, transmit stops: lower the power or turn the watt limit off." },
     { 674, 2, ST_NUM, ST_F_TX, A, 1, 1, 50, 1, "VHF/UHF watt limit", " W", "", NULL, NULL,
       "From 100 MHz. Over this, transmit stops: lower the power or turn the watt limit off." },
+    /* tx-meter: the forward and reflected readings x this, so the watt limit acts on real watts */
+    { 876, 2, ST_NUM, ST_F_TX, A, 1, 50, 5000, 10, "Power meter scale", " %", "", NULL, NULL,
+      "The power readings x this. 100 is the stock's. To set: watts on an outside meter / ours x 100." },
     { 437, 2, ST_NUM, ST_F_TX | ST_F_HIOFF, A, 1, 40, 61, 1, "TX timer", " s", "off", NULL, NULL,
       "Transmit ends after this long, at every power level. Release PTT to key again." },
     { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 25, 1, "Tune power", "", "", o_tunepwr, NULL,
