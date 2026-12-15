@@ -373,13 +373,13 @@ static void test_text(void)
         snprintf(P, sizeof P, "PJ4/VE9Q%c", L);        /* nonstandard, 10 characters */
         snprintf(S, sizeof S, "VE9ZT%c", L);           /* standard */
         const char *in[3][6] = {
-            { "TNX BOB 73 GL", "HI/TEST-1.2?+", "CQ 123 K1ABC FN42", "CQ POTA K1ABC FN42", "<%P> W9XYZ -11", "<%S> %P RRR" },
+            { "TNX BOB 73 GL", "HI/TEST-1.2?+", "CQ 123 K1ABC FN42", "CQ POTA K1ABC FN42", "<%P> W9XYZ -11", "<%S> K1ABC/QRP RRR" },
             { "CQ %P", "CQ %S FN42", "CQ K1ABC/QRP", "%P <W9XYZ> RR73", "K1ABC/P W9XYZ FN42", "CQ K1ABC/R FN42" },
             { "<%P> W9XYZ -11", "<%S> %P RRR", "CQ DX K1ABC FN42", "CQ TEST K1ABC", "TNX BOB 73", "W9XYZ K1ABC R-09" } };
         for (int s = 0; s < 3; s++) for (int k = 0; k < 6; k++) {
             char *o = t[s][k], *w = want[s][k];
             for (const char *c = in[s][k]; *c; c++) {
-                if (c[0] == '%') { o = stpcpy(o, c[1] == 'P' ? P : S); c++; }
+                if (c[0] == '%') { strcpy(o, c[1] == 'P' ? P : S); o += strlen(o); c++; }
                 else *o++ = *c;
             }
             *o = 0;
@@ -404,6 +404,7 @@ static void test_text(void)
             int64_t slot = 2000 + s;
             feed(e, len, 12000, slot * per);
             CHECK(fx_poll(e, slot * per + per - 1, NULL) & FX_EV_DECODE);
+            fx_decode(e);
             int n;
             const struct fx_decode *D = fx_list(e, &n);
             for (int k = 0; k < 6; k++) {
@@ -411,15 +412,19 @@ static void test_text(void)
                 for (int i = 0; i < n; i++) hit |= !strcmp(D[i].text, want[s][k]);
                 if (!hit) printf("  %s slot %d: \"%s\" not listed as \"%s\"\n", m ? "FT4" : "FT8", s, t[s][k], want[s][k]);
                 CHECK(hit);
+                if (!hit) for (int i = 0; i < n; i++) printf("    listed: \"%s\"\n", D[i].text);
             }
         }
-        CHECK(fx_close(e) == ARENA_OK);
+        /* the parse, while the engine's hash table is open */
         for (int s = 0; s < 3; s++) for (int k = 0; k < 6; k++) {
             struct fx_decode d;
-            CHECK(fx_parse(t[s][k], &d) == 0 && !strcmp(d.text, t[s][k]));
+            int ok = fx_parse(t[s][k], &d) == 0 && !strcmp(d.text, t[s][k]);
+            if (!ok) printf("  parse: \"%s\" came back as \"%s\"\n", t[s][k], d.text);
+            CHECK(ok);
         }
         struct fx_decode d;
         CHECK(fx_parse(t[1][0], &d) == 0 && d.kind == FX_K_CQ && !strcmp(d.call_de, P));
+        CHECK(fx_close(e) == ARENA_OK);
     }
     struct fx_decode d;                                 /* what the format can't carry */
     CHECK(fx_parse("CQ DX K1ABC/QRP", &d) != 0);        /* type 4 has no CQ modifier, 15 characters as text */
