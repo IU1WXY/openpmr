@@ -254,10 +254,12 @@ static void test_sliced(void)
     printf("test_sliced: %d search slices\n", calls);
     CHECK(calls >= 60 && calls <= 80);       /* 2 x 2 subs x 74 time offsets (3.8 s of 24 ms blocks), 4 a call */
     CHECK(r == whole);
+    const int search = calls;
     calls = 0;
     CHECK(feed_slot(e, 12000));
     while ((r = ft2_decode_step(e, 1)) == FX_DECODE_MORE) calls++;
     CHECK(r == whole);
+    CHECK(calls > search + 1);               /* the candidates one a call after the search */
     int n1;
     const struct fx_decode *l1 = ft2_list(e, &n1);
     CHECK(n1 == nw);
