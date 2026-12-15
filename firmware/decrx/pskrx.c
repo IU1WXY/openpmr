@@ -3,13 +3,13 @@
 #include <string.h>
 #include "textrx.h"
 
-const uint16_t pskrx_varicode[128] = {
+const uint16_t pskrx_varicode[256] = {
 #include "varicode.inc"
 };
 
 char pskrx_varichar(uint16_t code)
 {
-    for (unsigned i = 0; i < 128u; i++) if (pskrx_varicode[i] == code) return (char)i;
+    for (unsigned i = 0; i < 256u; i++) if (pskrx_varicode[i] == code) return (char)i;
     return '\0';
 }
 
@@ -27,8 +27,18 @@ void pskrx_init(struct pskrx *d, float hz, textrx_char_cb out, void *user)
     memset(d, 0, sizeof *d);
     d->out = out; d->user = user;
     pskrx_set_freq(d, hz);
+    d->dec = PSKRX_DEC;
     if (TAP[0] == 0.0f)
         for (unsigned n = 0; n < PSKRX_TAPS; n++) { const float s = sinf(3.14159265f * ((float)n + 0.5f) / (float)PSKRX_TAPS); TAP[n] = s * s; }
+}
+
+void pskrx_set_baud(struct pskrx *d, float baud)
+{
+    float k = (float)TEXTRX_FS / ((float)PSKRX_SPS * baud) + 0.5f;
+    if (k < 1.0f) k = 1.0f;
+    if (k > 240.0f) k = 240.0f;
+    d->dec = (uint8_t)k;                                          /* key: baud */
+    d->ai = d->aq = 0.0f; d->k = 0;
 }
 
 float pskrx_freq(const struct pskrx *d) { return d->f; }
@@ -62,7 +72,7 @@ static void slow(struct pskrx *d, float i, float q)
     d->pw += 0.02f * ((s2i * s2i + s2q * s2q) - d->pw);
     d->s2i = s2i; d->s2q = s2q;
     if (d->pw > 0.0f && d->ri * d->ri + d->rq * d->rq > 0.04f * d->pw * d->pw) {
-        const float off = atan2f(d->rq, d->ri) * (250.0f / 12.5663706f);
+        const float off = atan2f(d->rq, d->ri) * ((float)TEXTRX_FS / (float)d->dec / 12.5663706f);
         float f = d->f + 0.01f * off;                             /* key: afc */
         if (f > d->f0 + PSKRX_AFC_SPAN) f = d->f0 + PSKRX_AFC_SPAN;
         if (f < d->f0 - PSKRX_AFC_SPAN) f = d->f0 - PSKRX_AFC_SPAN;
@@ -99,6 +109,6 @@ void pskrx_feed(struct pskrx *d, const float *x, size_t n)
     for (size_t j = 0; j < n; j++) {
         d->ai += x[j] * d->nco.c; d->aq -= x[j] * d->nco.s;
         textrx_nco_step(&d->nco);
-        if (++d->k >= PSKRX_DEC) { slow(d, d->ai, d->aq); d->ai = d->aq = 0.0f; d->k = 0; }
+        if (++d->k >= d->dec) { slow(d, d->ai, d->aq); d->ai = d->aq = 0.0f; d->k = 0; }
     }
 }

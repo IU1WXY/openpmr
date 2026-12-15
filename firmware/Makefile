@@ -1083,8 +1083,10 @@ TEXTRX = decrx/cwrx.c decrx/rttyrx.c decrx/pskrx.c
 test: run-textrx
 check: check-textrx
 .PHONY: run-textrx check-textrx
+# UHSDR's PSK table, for the TX table's test (uhsdr/, gitignored): skipped when it isn't there
+OLD_PSK ?= ../uhsdr/mchf-eclipse/drivers/audio/psk.c
 build/test_textrx: $(TEXTRX) decrx/textrx.h decrx/varicode.inc test/test_textrx.c | build
-	$(CC) $(CFLAGS) $(TEXTRX) test/test_textrx.c -o $@ -lm
+	$(CC) $(CFLAGS) -DOLD_PSK='"$(OLD_PSK)"' $(TEXTRX) test/test_textrx.c -o $@ -lm
 run-textrx: build/test_textrx
 	timeout 300 ./build/test_textrx
 check-textrx:

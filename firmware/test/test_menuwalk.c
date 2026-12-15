@@ -189,7 +189,7 @@ static void test_noise_items(void)
     }
     CHECK(strstr(tb, "{ 404, 4, ST_ONOFF") && strstr(tb, "{ 304, 4, ST_NUM") && strstr(tb, "{ ST_KEY_NONE + 4, 4, ST_LIST, ST_F_TX")
           && strstr(tb, "{ 302, 4, ST_LIST, ST_F_TX") && strstr(tb, "{ 307, 4, ST_LIST, 0,") && strstr(tb, "{ 303, 4, ST_LIST, ST_F_TX"));
-    CHECK(strstr(tb, "{ 410, 4, ST_NUM, 0, A, 1, 1000, 50000, 500,"));   /* settings-move-7: the CW threshold */
+    CHECK(strstr(tb, "{ 410, 4, ST_NUM, 0, ST_M_NONE, 1, 1000, 50000, 500,"));   /* settings-move-7: the CW threshold */
     CHECK(strstr(tb, "{ 523, 4, ST_LIST, 0,") && strstr(tb, "{ 524, 4, ST_NUM, ST_F_TX,") && strstr(tb, "{ 667, 4, ST_LIST, ST_F_TX,")
           && strstr(tb, "{ 668, 4, ST_NUM, ST_F_TX,") && strstr(tb, "{ 540, 4, ST_LIST, 0,") && strstr(tb, "{ 660, 4, ST_LIST, 0,")
           && strstr(tb, "{ 661, 4, ST_LIST, 0,"));   /* settings-move-7: the digital modes */
@@ -328,7 +328,7 @@ static void test_table(void)
         }
     }
     CHECK(order && parents && unique);
-    CHECK(rows == ST_ROWS - 2u && groups == 13);   /* apps-join: Broadcast FM after A-CALL */   /* acall: A-CALL */   /* settings-g7-10: Crypt and hopping */   /* settings-g89: Links and Radio */   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
+    CHECK(rows == ST_ROWS - 4u && groups == 13);   /* apps-join: Broadcast FM after A-CALL */   /* acall: A-CALL */   /* settings-g7-10: Crypt and hopping */   /* settings-g89: Links and Radio */   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
     for (unsigned r = 0; r < ST_ROWS; r++)
         CHECK(seen[r] == (st_table[r].models ? 1 : 0));
     CHECK(n == rows + groups && n == total);   /* menu-out: the table only, no "UHSDR menu" after it (walk_table: none after) */

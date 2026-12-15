@@ -40,6 +40,18 @@ void cwrx_init(struct cwrx *d, float pitch_hz, uint8_t wpm, textrx_char_cb out, 
     if (wpm < CWRX_WPM_MIN) wpm = CWRX_WPM_MIN;
     if (wpm > CWRX_WPM_MAX) wpm = CWRX_WPM_MAX;
     d->dit = 1.2f * (float)CWRX_STEP_HZ / (float)wpm;
+    d->block = 88u; d->noise = true; d->spike = CWRX_SPIKE_OFF;
+}
+
+void cwrx_settings(struct cwrx *d, uint8_t block, bool noise, uint8_t spike)
+{
+    if (block < 8u) block = 8u;
+    if (block > 128u) block = 128u;
+    if (block != d->block) {
+        d->block = block;
+        d->alpha = 1.0f - expf(-6.28318531f * 40.0f * 88.0f / (float)block / (float)CWRX_STEP_HZ);   /* key: block */
+    }
+    d->noise = noise; d->spike = spike;
 }
 
 uint8_t cwrx_wpm(const struct cwrx *d) { return (uint8_t)(1.2f * (float)CWRX_STEP_HZ / d->dit + 0.5f); }
@@ -97,6 +109,9 @@ static void step(struct cwrx *d, float i, float q)
     float deb = 0.25f * d->dit;
     if (deb < 2.0f) deb = 2.0f;
     if (deb > 6.0f) deb = 6.0f;
+    if (!d->noise) deb = 1.0f;                                                 /* key: noise */
+    if (d->spike == CWRX_SPIKE_SPIKE) deb = fmaxf(deb, (float)((8u * d->block) / CWRX_DEC) + 1.0f);   /* key: spike */
+    else if (d->spike == CWRX_SPIKE_SHORT) deb = fmaxf(deb, d->dit / 3.0f);   /* key: short */
     d->run++;
     if (d->raw != d->mark) d->pend++; else d->pend = 0;
     if ((float)d->pend >= deb) {

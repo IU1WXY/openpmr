@@ -91,3 +91,5 @@ void rttyrx_feed(struct rttyrx *d, const float *x, size_t n)
         bitstep(d, v);
     }
 }
+
+bool rttyrx_sideband_reverse(bool lsb) { return !lsb; }

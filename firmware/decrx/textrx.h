@@ -41,11 +41,20 @@ struct cwrx {
     uint32_t run;                       /* steps in the current state */
     uint8_t pend;                       /* steps the threshold has disagreed with the state */
     float dit, plen;                    /* a dit, in steps, tracked; the last mark */
+    uint8_t block, spike; bool noise;   /* the old decoder's settings: see cwrx_settings */
     char el[CWRX_EL_MAX + 2]; uint8_t nel;   /* the character's elements so far, '.' and '-'; nel > CWRX_EL_MAX: too many */
     bool word;                          /* a character since the last word space */
 };
 void cwrx_init(struct cwrx *d, float pitch_hz, uint8_t wpm, textrx_char_cb out, void *user);
 void cwrx_set_pitch(struct cwrx *d, float pitch_hz);
+/* UHSDR's CW decoder settings, acting as they did there: block (8-128, 88 at start) sets how fast the
+ * envelope follows, as the old Goertzel's block did (40 Hz at 88, wider and faster when smaller);
+ * noise on: a change must hold a quarter dit (off: at once); spike 1: marks and gaps up to 8 old blocks
+ * long are lost, 2: those under a third of a dit (0: neither). */
+#define CWRX_SPIKE_OFF 0u
+#define CWRX_SPIKE_SPIKE 1u
+#define CWRX_SPIKE_SHORT 2u
+void cwrx_settings(struct cwrx *d, uint8_t block, bool noise, uint8_t spike);
 void cwrx_feed(struct cwrx *d, const float *x, size_t n);
 uint8_t cwrx_wpm(const struct cwrx *d);
 const char *cwrx_lookup(const char *elements);   /* the text for a run of '.' and '-', NULL when none */
@@ -77,9 +86,12 @@ struct rttyrx {
 void rttyrx_init(struct rttyrx *d, const struct rttyrx_cfg *cfg, textrx_char_cb out, void *user);
 void rttyrx_feed(struct rttyrx *d, const float *x, size_t n);
 char rttyrx_baudot(uint8_t code, bool figs);     /* the character, 0 for none (shifts, NUL) */
+/* reverse for the sideband: mark is the higher RF tone, so the higher audio tone in USB (UHSDR had no
+ * reverse setting; a station sending reversed is read with reverse flipped) */
+bool rttyrx_sideband_reverse(bool lsb);
 
-/* ---- PSK31: BPSK at 31.25 baud, varicode; AFC within 50 Hz of the set frequency ---- */
-#define PSKRX_DEC 48u                   /* 250 Hz: 8 samples a symbol */
+/* ---- PSK31, PSK63, PSK125: BPSK, varicode; AFC within 50 Hz of the set frequency ---- */
+#define PSKRX_DEC 48u                   /* PSK31: 250 Hz, 8 samples a symbol; PSK63 24, PSK125 12 */
 #define PSKRX_SPS 8u
 #define PSKRX_TAPS 16u
 #define PSKRX_AFC_SPAN 50.0f
@@ -87,7 +99,7 @@ struct pskrx {
     textrx_char_cb out; void *user;
     float f0, f;                        /* the set frequency, the one the AFC holds */
     struct textrx_nco nco;
-    float ai, aq; uint8_t k;
+    float ai, aq; uint8_t k, dec;       /* dec: 12 kHz samples to one of the 8 a symbol */
     float hi[PSKRX_TAPS], hq[PSKRX_TAPS]; uint8_t hp;   /* the matched filter's history */
     float s2i, s2q, ri, rq, pw;         /* AFC: the squared signal, its lag product, its power */
     float en[PSKRX_SPS]; uint8_t ph, slot, since;       /* energy at each of the 8 phases of a symbol; the one decided at */
@@ -97,9 +109,10 @@ struct pskrx {
 };
 void pskrx_init(struct pskrx *d, float hz, textrx_char_cb out, void *user);
 void pskrx_set_freq(struct pskrx *d, float hz);
+void pskrx_set_baud(struct pskrx *d, float baud);    /* 31.25 (at init), 62.5 or 125 */
 void pskrx_feed(struct pskrx *d, const float *x, size_t n);
 float pskrx_freq(const struct pskrx *d);
 bool pskrx_dcd(const struct pskrx *d);
-extern const uint16_t pskrx_varicode[128];      /* G3PLX varicode, characters 0-127, MSB first, no trailing zeros */
+extern const uint16_t pskrx_varicode[256];      /* G3PLX varicode, characters 0-255, MSB first, no trailing zeros */
 char pskrx_varichar(uint16_t code);             /* the character, 0 when none */
 #endif

@@ -116,19 +116,20 @@ static size_t gen_rtty(const char *t, double baud, double shift, bool rev, bool 
 }
 
 /* ---- PSK31 ---- */
+static double psk_baud = 31.25;
 static size_t gen_psk(const char *t, double f, double t0)
 {
     static uint8_t bits[8192]; size_t nb = 0;
     for (int i = 0; i < 48; i++) bits[nb++] = 0;
     for (const char *p = t; *p; p++) {
-        uint16_t c = pskrx_varicode[(unsigned char)*p & 127u]; int top = 15;
+        uint16_t c = pskrx_varicode[(unsigned char)*p]; int top = 15;
         while (!(c >> top & 1)) top--;
         for (int b = top; b >= 0; b--) bits[nb++] = c >> b & 1;
         bits[nb++] = 0; bits[nb++] = 0;
     }
     for (int i = 0; i < 48; i++) bits[nb++] = 1;
     size_t n = (size_t)(t0 * FS); memset(sig, 0, n * sizeof sig[0]);
-    const double T = FS / 31.25; double a = 1, ph = 0;
+    const double T = FS / psk_baud; double a = 1, ph = 0;
     for (size_t k = 0; k < nb; k++) {
         const double prev = a; if (!bits[k]) a = -a;
         for (size_t i = 0; i < (size_t)T; i++, n++) {
@@ -283,6 +284,136 @@ int main(void)
             if (pskrx_varichar(c) != (char)i) prefix++;
         }
         CHECK(prefix == 0 && pskrx_varicode[' '] == 1 && pskrx_varicode['e'] == 3, "varicode");
+    }
+    /* ---- part 2 ---- */
+    /* PSK63 and PSK125 at the same SNR steps, 3 and 6 dB above PSK31's (twice and four times the bandwidth), and 30 Hz off */
+    static const char PS2[] = "cq cq de ve1xyz pse k";   /* PSK31's text */
+    /* PSK31's mean at the third step over the same 5 runs, for the knee */
+    double m31 = 0.0;
+    for (int k = 0; k < 5; k++) {
+        rs = 53u + 100u * (uint32_t)k; size_t n = gen_psk(PS2, 1000, 0.3); add_noise(n, steps[2] - 5);
+        pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n); m31 += score(PS2) / 5;
+    }
+    printf("PSK31 at -5 dB, mean of 5: %.2f\n", m31);
+    for (int b = 0; b < 2; b++) {
+        psk_baud = b ? 125.0 : 62.5;
+        for (int s = 0; s < 6; s++) {
+            /* the third step is on the knee: its share is the mean of 5 runs (20 runs each gave PSK31, 63 and 125 the same means, 0.35, 0.34, 0.35, 5 dB lower) */
+            r[s] = 0.0;
+            for (int k = 0; k < (s == 2 ? 5 : 1); k++) {
+                rs = 51u + (uint32_t)s + 100u * (uint32_t)k; size_t n = gen_psk(PS2, 1000, 0.3); add_noise(n, steps[s] - 5 + 3 * (b + 1));
+                pskrx_init(&dec.psk, 1000, cb, NULL); pskrx_set_baud(&dec.psk, (float)psk_baud); run(D_PSK, n); r[s] += score(PS2) / (s == 2 ? 5 : 1);
+            }
+        }
+        printf("PSK%-3s (%+d dB) %5.2f %5.2f %5.2f %5.2f %5.2f %5.2f  (%.0f ns a sample)\n", b ? "125" : "63", 3 * (b + 1) - 5,
+               r[0], r[1], r[2], r[3], r[4], r[5], ns_per_sample);
+        CHECK(r[0] > 0.99 && r[1] > 0.99 && r[2] > 0.8 && r[2] > m31 - 0.1, "PSK%s at the first three steps, the third against PSK31's %.2f", b ? "125" : "63", m31);
+        rs = 61; size_t n = gen_psk(PS2, 1030, 0.3); add_noise(n, 3 * (b + 1));   /* PSK31's 0 dB, the bandwidth taken into account */
+        pskrx_init(&dec.psk, 1000, cb, NULL); pskrx_set_baud(&dec.psk, (float)psk_baud); run(D_PSK, n);
+        CHECK(score(PS2) > 0.95 && fabs(pskrx_freq(&dec.psk) - 1030) < 3 * psk_baud / 31.25,   /* PSK31's 3 Hz, scaled */ "PSK%s 30 Hz off: \"%s\" AFC %.1f", b ? "125" : "63", got, pskrx_freq(&dec.psk));
+        /* read at PSK31's rate, nothing right */
+        pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n);
+        CHECK(score(PS2) < 0.3, "PSK%s read as PSK31: \"%s\"", b ? "125" : "63", got);
+    }
+    psk_baud = 31.25;
+    /* PSK TX's table: all 256 against UHSDR's (the fork's psk.c), parsed from its source */
+    {
+        FILE *f = fopen(OLD_PSK, "r");
+        if (!f) printf("varicode against UHSDR's: skipped, %s isn't there\n", OLD_PSK);
+        else {
+            char line[256]; int seen = 0, bad = 0;
+            while (fgets(line, sizeof line, f)) {
+                const char *p = strstr(line, "0b"), *q = strstr(line, "/*");
+                if (!p || !q || q < p) continue;
+                unsigned v = 0; for (p += 2; *p == '0' || *p == '1'; p++) v = v << 1 | (unsigned)(*p - '0');
+                const long i = strtol(q + 2, NULL, 10);
+                if (i < 0 || i > 255) continue;
+                seen++;
+                if (pskrx_varicode[i] != v) { bad++; printf("  varicode %ld: ours 0x%x, UHSDR's 0x%x\n", i, pskrx_varicode[i], v); }
+            }
+            fclose(f);
+            for (unsigned i = 128; i < 256; i++) if (pskrx_varichar(pskrx_varicode[i]) != (char)i) bad++;
+            printf("varicode against UHSDR's: %d codes, %d differ\n", seen, bad);
+            CHECK(seen == 256 && bad == 0, "varicode: all 256 as UHSDR's");
+        }
+    }
+    /* CW: the old decoder's settings */
+    {
+        /* block: a signal 200 Hz off the pitch, read at block 8 (wide, as the old Goertzel's 1500 Hz), not at 128 */
+        double rb[2];
+        for (int k = 0; k < 2; k++) {
+            rs = 71; size_t n = gen_cw(PAR, 20, 20, 900); add_noise(n, 10);
+            cwrx_init(&dec.cw, 700, 25, cb, NULL); cwrx_settings(&dec.cw, k ? 128 : 8, true, CWRX_SPIKE_OFF); run(D_CW, n); rb[k] = score(PAR);
+        }
+        printf("CW 200 Hz off: block 8 %.2f, block 128 %.2f\n", rb[0], rb[1]);
+        CHECK(rb[0] > 0.9 && rb[1] < 0.5, "CW block");
+        /* noise cancel: 6 ms drop-outs every 40 ms, lost with it on, splitting the marks with it off */
+        double rn[2];
+        for (int k = 0; k < 2; k++) {
+            rs = 72; size_t n = gen_cw(PAR, 20, 20, 700);
+            for (size_t i = 0; i < n; i++) if (i % 480u < 72u) sig[i] = 0.0f;
+            add_noise(n, 10);
+            cwrx_init(&dec.cw, 700, 25, cb, NULL); cwrx_settings(&dec.cw, 8, k == 0, CWRX_SPIKE_OFF); run(D_CW, n); rn[k] = score(PAR);
+        }
+        printf("CW drop-outs: noise cut on %.2f, off %.2f\n", rn[0], rn[1]);
+        CHECK(rn[0] > 0.9 && rn[1] < 0.5, "CW noise cut");
+        /* spike: marks and gaps up to 8 blocks lost: at block 88 (59 ms) a 25 WPM dit (48 ms) goes, at block 32 (21 ms) it stays */
+        double rp[3];
+        for (int k = 0; k < 3; k++) {
+            rs = 73; size_t n = gen_cw(PAR, 25, 25, 700); add_noise(n, 10);
+            cwrx_init(&dec.cw, 700, 25, cb, NULL); cwrx_settings(&dec.cw, k == 2 ? 32 : 88, true, k ? CWRX_SPIKE_SPIKE : CWRX_SPIKE_OFF);
+            run(D_CW, n); rp[k] = score(PAR);
+        }
+        printf("CW spike cut: off %.2f, block 88 %.2f, block 32 %.2f\n", rp[0], rp[1], rp[2]);
+        CHECK(rp[0] > 0.9 && rp[1] < 0.5 && rp[2] > 0.9, "CW spike");
+        /* short: at 12 WPM, a 20 ms pulse in each gap of 120 ms or more, lost only with short cancel (under a third of a 100 ms dit) */
+        double rs2[2];
+        for (int k = 0; k < 2; k++) {
+            rs = 74; size_t n = gen_cw(PAR, 12, 12, 700), z = 0;
+            for (size_t i = 0; i < n; i++) {
+                if (sig[i] == 0.0f) { z++; continue; }
+                if (z >= 1440u) for (size_t j = 0; j < 240u; j++) sig[i - z / 2 + j] = (float)sin(6.283185307 * 700.0 * (double)j / FS);
+                z = 0;
+            }
+            add_noise(n, 10);
+            cwrx_init(&dec.cw, 700, 12, cb, NULL); cwrx_settings(&dec.cw, 88, true, k ? CWRX_SPIKE_SHORT : CWRX_SPIKE_OFF); run(D_CW, n); rs2[k] = score(PAR);
+            if (getenv("TEXTRX_V")) printf("  short %d: \"%s\"\n", k, got);
+        }
+        printf("CW pulses in the gaps: short cut off %.2f, on %.2f\n", rs2[0], rs2[1]);
+        CHECK(rs2[0] < 0.6 && rs2[1] > 0.9, "CW short");
+        /* the LED and the carrier snap read the key state: down in a tone, up after it */
+        double ph = 0; rs = 75; size_t n = cw_tone(0, 1.0, false, 700, &ph); n = cw_tone(n, 0.5, true, 700, &ph);
+        const size_t n1 = n; n = cw_tone(n, 0.5, false, 700, &ph); add_noise(n, 10);
+        cwrx_init(&dec.cw, 700, 25, cb, NULL); run(D_CW, n1 - 1200); const bool down = dec.cw.mark;
+        cwrx_feed(&dec.cw, sig + n1 - 1200, n - n1 + 1200);
+        CHECK(down && !dec.cw.mark, "CW key state for the LED and snap");
+        /* key: speed: all dahs at 10 WPM from a 25 WPM start: no dit beside a dah, so only the slow update finds the speed */
+        static const char DAH[] = "MOM TOM MOO TOT OTTO MOTT MOM TOM";
+        rs = 76; n = gen_cw(DAH, 10, 10, 700); add_noise(n, 10);
+        cwrx_init(&dec.cw, 700, 25, cb, NULL); run(D_CW, n);
+        printf("CW all dahs, 10 WPM: %.2f, %u WPM\n", score(DAH), cwrx_wpm(&dec.cw));
+        CHECK(score(DAH) > 0.8 && cwrx_wpm(&dec.cw) >= 8 && cwrx_wpm(&dec.cw) <= 12, "CW speed from dahs alone: \"%s\"", got);
+        /* key: qrn: the floor follows the noise down: loud while it starts, 20 dB quieter after 0.3 s, then the signal at +5 dB */
+        rs = 77; n = gen_cw(PAR, 20, 20, 700);
+        memmove(sig + 24000, sig, n * sizeof sig[0]); memset(sig, 0, 24000 * sizeof sig[0]); n += 24000;
+        add_noise(n, 5);
+        for (size_t i = 0; i < 3600; i++) sig[i] += (float)(10.0 * sqrt(1.2 / pow(10.0, 0.5)) * gauss());
+        cwrx_init(&dec.cw, 700, 25, cb, NULL); run(D_CW, n);
+        printf("CW after loud noise: %.2f\n", score(PAR));
+        CHECK(score(PAR) > 0.95, "CW floor follows the noise down: \"%s\"", got);
+    }
+    /* RTTY: the polarity follows the sideband; a station sending reversed is read wrong in both */
+    {
+        static const char RS[] = "CQ CQ DE VE1XYZ VE1XYZ K";
+        for (int lsb = 0; lsb < 2; lsb++) for (int inv = 0; inv < 2; inv++) {
+            /* mark the higher RF tone: the higher audio tone in USB */
+            const bool audio_mark_high = (lsb == 0) != (inv == 1);
+            rs = 81u + (uint32_t)(2 * lsb + inv); size_t n = gen_rtty(RS, 45.45, 170, audio_mark_high, true); add_noise(n, 10);
+            struct rttyrx_cfg c = { 45.45f, 170, 915, rttyrx_sideband_reverse(lsb), true };
+            rttyrx_init(&dec.rt, &c, cb, NULL); run(D_RTTY, n);
+            printf("RTTY %s, %s: %.2f\n", lsb ? "LSB" : "USB", inv ? "sent reversed" : "sent right", score(RS));
+            CHECK(inv ? score(RS) < 0.5 : score(RS) > 0.99, "RTTY %s %d", lsb ? "LSB" : "USB", inv);
+        }
     }
     printf("%s: %d failed\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
