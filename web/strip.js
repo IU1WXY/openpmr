@@ -4,8 +4,10 @@
  * (O.MODES: LSB, USB, CW, CW-R, AM, FM, DIG-L, DIG-U), so the sideband is shown beside the list from STATE, and picking
  * the other sideband sends STATE_SET's mode, as the old Mode list did: that keeps CW-R, DIG-L and DIG-U, which the
  * row has no entries for. With no row from the radio (an older radio, or no answer) the list shows the row STATE's
- * mode stands for. The strip holds the dial, mode, filter, power, meters and Hold to transmit; it docks (a top bar
- * on a laptop, a bottom bar on a phone) while control is held, and the two control notices fold into one line. */
+ * mode stands for. The strip holds the dial, step, mode, filter, power, meters and Hold to transmit (nav-strip, docs/
+ * app-nav-design.md § 3): one row across the top on a laptop, three rows above the bottom bar on a phone, in place
+ * whether control is held or not; the two control notices fold into one line while it is. On a phone the step, Mode
+ * and Sideband, Filter and Power sit in sheets that open above the strip. While keyed the strip shows it (#strip.tx). */
 (function (root) {
   'use strict';
   const O = root.Oproto || (typeof require === 'function' ? require('./oproto.js') : null);
@@ -29,13 +31,75 @@
     const p = PAIRS[stateMode];
     return p ? [{ name: 'LSB', mode: p[0] }, { name: 'USB', mode: p[1] }] : [];
   }
-  // The strip docks and the notices fold while control is held; both come back as they were when it isn't.
+  // The notices fold while control is held (body.held); they come back as they were when it isn't.
   function dock(rootEl, held) {
     rootEl.classList.toggle('held', !!held);
     return !!held;
   }
 
-  const api = { OTHER, ROW_OF_STATE, SIDE_OF_STATE, choices, pick, shown, sidebands, dock };
+  // nav-strip: the phone's sheets. A sheet's button opens it, and the same button, Esc or a tap outside closes it.
+  // Esc while keyed leaves the sheet open: Esc stops transmitting first (docs/app-nav-design.md § 3, Keyboard), and the
+  // page's own Esc key does that. A tap on Hold to transmit leaves it open too, so Power can change while keyed.
+  const SHEETS = ['freq', 'mode', 'filter', 'power'];
+  const toggled = (open, name) => (open === name ? null : SHEETS.includes(name) ? name : open);
+  const onEsc = (open, keyed) => (keyed ? open : null);
+  const tapCloses = (open, inSheet, onButton, onPtt) => !!open && !inSheet && !onButton && !onPtt;
+  // The phone's buttons: what each sheet holds, or its name when it holds nothing yet.
+  function labels(v) {
+    const mode = [v.mode, v.sideband].filter(Boolean).join(' ');
+    return { mode: mode || 'Mode', filter: v.filter || 'Filter', power: v.power ? (v.watts ? v.power + ' W' : 'Power ' + v.power) : 'Power' };
+  }
+  // While keyed: a red edge, and Forward and SWR in place of Signal (CSS on #strip.tx).
+  function keyed(stripEl, on) {
+    stripEl.classList.toggle('tx', !!on);
+    return !!on;
+  }
+  const picked = s => (s && s.selectedIndex >= 0 && s.options[s.selectedIndex] ? s.options[s.selectedIndex].text : '');
+  // The buttons follow the controls: called whenever the page enables them, and on each change in the strip.
+  function refresh(doc) {
+    const g = id => doc.getElementById(id), sb = g('sideband'), pl = g('power-label');
+    if (!g('sb-mode')) return null;
+    const l = labels({ mode: picked(g('mode')), sideband: sb && sb.value ? picked(sb) : '', filter: picked(g('filter')),
+      power: g('power').value, watts: !pl || /W/.test(pl.textContent) });
+    for (const [n, name] of [['mode', 'Mode'], ['filter', 'Filter'], ['power', 'Power']]) {
+      const b = g('sb-' + n);
+      b.textContent = l[n];
+      b.setAttribute('aria-label', name + ': ' + l[n]);
+      b.disabled = g(n).disabled;
+    }
+    return l;
+  }
+  function wire(doc) {
+    const strip = doc.getElementById('strip'), ptt = doc.getElementById('ptt'), freq = doc.getElementById('freq');
+    if (!strip || !ptt || !doc.getElementById('sb-mode')) return null;
+    const sheet = n => doc.getElementById('sheet-' + n), btn = n => doc.getElementById('sb-' + n);
+    let open = null;
+    function show(name) {
+      open = name;
+      for (const n of SHEETS) {
+        sheet(n).classList.toggle('open', n === open);
+        const b = btn(n); if (b) b.setAttribute('aria-expanded', String(n === open));
+      }
+      return open;
+    }
+    for (const n of SHEETS) { const b = btn(n); if (b) b.addEventListener('click', () => show(toggled(open, n))); }
+    if (freq) freq.addEventListener('focus', () => show('freq'));   // the dial opens the frequency's sheet, with its step
+    doc.addEventListener('keydown', e => { if (e.key === 'Escape' && open) show(onEsc(open, strip.classList.contains('tx'))); });
+    doc.addEventListener('pointerdown', e => {
+      if (!open) return;
+      const t = e.target, inSheet = sheet(open).contains(t) || (open === 'freq' && !!freq && freq.contains(t));
+      if (tapCloses(open, inSheet, !!(t && t.closest && t.closest('.sheet-btn')), ptt.contains(t))) show(null);
+    });
+    for (const ev of ['change', 'input']) strip.addEventListener(ev, () => refresh(doc));
+    const sync = () => keyed(strip, ptt.getAttribute('aria-pressed') === 'true');
+    if (root.MutationObserver) new root.MutationObserver(sync).observe(ptt, { attributes: true, attributeFilter: ['aria-pressed'] });
+    sync();
+    refresh(doc);
+    return { show, open: () => open, sync };
+  }
+
+  const api = { OTHER, ROW_OF_STATE, SIDE_OF_STATE, SHEETS, choices, pick, shown, sidebands, dock, toggled, onEsc, tapCloses, labels, keyed, refresh, wire };
+  if (typeof document !== 'undefined' && root.document === document) api.wired = wire(document);
   root.PmrStrip = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

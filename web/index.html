@@ -77,47 +77,69 @@ meter { width: 100%; height: 10px; }
   background: var(--panel); border: 2px solid var(--tx); color: var(--tx); }
 #ptt.on { background: var(--tx); color: var(--tx-ink); }
 #ptt-why { color: var(--muted); flex: 1 1 14rem; margin: 0; }
-/* app-strip: the operating strip, docked while control is held: a top bar on a laptop, a bottom bar on a phone */
+/* nav-strip: the operating strip (docs/app-nav-design.md § 3). A laptop: one row across the top, Hold to transmit at
+   its right end. A phone: three rows above the bottom bar (the dial, -/+ and two meters; Mode, Filter and Power; Hold
+   to transmit), with the frequency's step, Mode, Filter and Power in sheets that open above the strip, never over it.
+   While keyed the strip gets a red edge and its meters show Forward and SWR in place of Signal (#strip.tx, from Hold to
+   transmit's aria-pressed). The edges are inset shadows, so a sheet ends exactly at the strip's top. */
 label.button-like { max-width: 100%; } label.button-like input { min-width: 0; max-width: 100%; }   /* app-strip: the file fields in 390 px; a page wider than the phone pushes its bottom bar off screen */
-.step-row { margin-top: var(--s3); max-width: 12rem; }
-body.held #strip { position: sticky; top: 0; z-index: 5; background: var(--paper); border-bottom: 1px solid var(--line);
-  display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2) var(--s4); padding: var(--s2) 0; }
-body.held #strip .dial { margin: 0; }
-body.held #strip #freq { font-size: 1.75rem; }
-body.held #strip .controls { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: end; }
-body.held #strip .controls label { font-size: 0.75rem; }
-body.held #strip .controls select, body.held #strip .controls input { width: auto; min-height: 36px; padding: var(--s1) var(--s2); }
-body.held #strip #power { width: 4.5rem; }
-body.held #strip .tune button { min-height: 36px; padding: 0 var(--s3); }
-body.held #strip table.meters { width: auto; margin: 0; }
-body.held #strip .meters th { font-size: 0.75rem; padding-bottom: 0; }
-body.held #strip .meters td { font-size: 0.9rem; }
-body.held #strip .ptt-row { margin: 0; flex: 1 1 14rem; gap: var(--s1) var(--s3); }
-body.held #strip #ptt { min-height: 52px; font-size: 1rem; }
-body.held #strip #ptt-why { font-size: 0.8rem; flex-basis: 100%; }
-body.held #ctl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin-top: var(--s3);
+#strip { grid-area: strip; position: relative; z-index: 5; min-width: 0; display: flex; flex-wrap: wrap; align-items: end;
+  gap: var(--s2); padding: var(--s2) var(--s4); background: var(--paper); box-shadow: inset 0 -1px 0 var(--line); }
+#strip.tx { box-shadow: inset 0 -3px 0 var(--tx); }
+#strip .dial { margin: 0; gap: var(--s2); flex-wrap: nowrap; align-self: center; }
+#strip #freq { font-size: 1.75rem; }
+#strip .unit { font-size: 0.875rem; }
+#strip .tune { display: flex; gap: var(--s1); align-items: end; }
+#strip .tune button { flex: none; width: 2.5rem; min-height: 2.25rem; padding: 0; font: 600 1.125rem var(--mono); }
+#strip .sheet { display: flex; gap: var(--s2); align-items: end; }
+#strip .lab { display: flex; flex-direction: column; gap: 2px; font-size: 0.75rem; color: var(--muted); }
+#strip .lab select, #strip .lab input { color: var(--ink); font-size: 0.9375rem; width: auto; min-height: 2.25rem; padding: var(--s1) var(--s2); }
+#strip #power { width: 4.5rem; }
+#strip .sheet-head, #strip .sheet-hint, #strip .sheet-btns { display: none; }
+.strip-meters { display: flex; gap: var(--s3); }
+.strip-meters .m { display: flex; flex-direction: column; }
+.strip-meters .m > span { font-size: 0.75rem; color: var(--muted); }
+.strip-meters b { font: 400 0.875rem var(--mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.strip-meters meter { height: 4px; }
+#strip.tx .m.sig { display: none; }
+#strip.tx .strip-meters b { font-weight: 650; }
+#strip .ptt-row { flex: 1 1 15rem; margin: 0; flex-wrap: nowrap; gap: var(--s2); }
+#strip #ptt { flex: 1 1 9rem; min-height: 3.25rem; font-size: 1rem; }
+#strip #ptt-why { flex: 1 1 7rem; font-size: 0.75rem; line-height: 1.3; max-height: 3.9em; overflow-y: auto; }
+/* The control notices fold into one line while control is held. */
+body.held #ctl { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s2) var(--s4); margin-top: var(--s3);
   padding: var(--s1) var(--s3); border-left: 4px solid var(--accent); background: var(--panel); font-size: 0.9rem; }
-body.held #ctl .notice { margin: 0; padding: 0; border: 0; background: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+body.held #ctl .notice { margin: 0; padding: 0; border: 0; background: none; display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s2); min-width: 0; }
 body.held #ctl .notice[hidden], body.held #ctl [hidden] { display: none; }
-body.held #ctl .notice p { margin: 0; }
-body.held #ctl button { min-height: 32px; padding: 2px var(--s2); }
+body.held #ctl .notice p { margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.held #ctl .row { flex-wrap: nowrap; }
+body.held #ctl button { flex: none; min-height: 32px; padding: 2px var(--s2); }
 body.held #operator-text { display: none; }
 @media (max-width: 40rem) {
-  body.held main { padding-bottom: calc(var(--strip-h, 16rem) + var(--bar-h, 0px) + var(--s4));   /* nav-shell: the bar sits below the strip */ }
-  body.held #strip { position: fixed; top: auto; bottom: 0; left: 0; right: 0; border-bottom: 0; border-top: 1px solid var(--line);
-    padding: var(--s2) var(--s3); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); align-items: end; }
-  body.held #strip .controls { display: contents; }
-  body.held #strip .dial { grid-column: 1 / 3; grid-row: 1; }
-  body.held #strip .tune { grid-column: 3 / 5; grid-row: 1; }
-  body.held #strip #freq { font-size: 1.4rem; width: 100%; }
-  body.held #strip .controls label { min-width: 0; }
-  body.held #strip .controls select, body.held #strip .controls input, body.held #strip #power { width: 100%; }
-  body.held #strip .dial .unit, body.held #strip #txfreq:empty { display: none; }
-  body.held #strip table.meters, body.held #strip .ptt-row { grid-column: 1 / -1; width: 100%; }
-  body.held #strip .meters td { font-size: 0.8rem; }
-  body.held #strip .meters tr:last-child { display: none; }
-  body.held #strip .ptt-row { flex-basis: 100%; }
-  body.held #strip #ptt { min-height: 48px; }
+  #strip { align-items: center; gap: var(--s1) var(--s2); padding: var(--s2) var(--s3); box-shadow: inset 0 1px 0 var(--line); }
+  #strip.tx { box-shadow: inset 0 3px 0 var(--tx); }
+  #strip .dial { order: 1; flex: 1 1 7rem; min-width: 0; }
+  #strip #freq { font-size: 1.375rem; width: 100%; }
+  #strip .dial .unit, #strip #txfreq:empty { display: none; }
+  #strip .tune { order: 2; }
+  #strip .tune button { min-height: 2.5rem; }
+  .strip-meters { order: 3; gap: var(--s2); }
+  .strip-meters b { font-size: 0.8125rem; }
+  .strip-meters .m.more, .strip-meters .m.fwd, .strip-meters meter { display: none; }
+  #strip.tx .m.fwd { display: flex; }
+  #strip .sheet-btns { order: 4; flex: 1 1 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); }
+  #strip .sheet-btns button { min-height: 2.5rem; padding: 0 var(--s2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #strip .ptt-row { order: 5; flex: 1 1 100%; }
+  #strip #ptt { flex: 1 1 60%; min-height: 3rem; }
+  #strip #ptt-why { flex: 1 1 40%; }
+  #strip .sheet { display: none; position: absolute; left: 0; right: 0; bottom: 100%; z-index: 1; flex-direction: column; align-items: stretch;
+    gap: var(--s3); max-height: 60dvh; overflow-y: auto; padding: var(--s3) var(--s4) var(--s4); background: var(--panel);
+    border: 1px solid var(--line); border-bottom: 0; border-radius: 8px 8px 0 0; box-shadow: 0 -4px 12px rgb(0 0 0 / 0.2); }
+  #strip .sheet.open { display: flex; }
+  #strip .sheet-head { display: block; margin: 0; font-weight: 650; }
+  #strip .sheet-hint { display: block; margin: 0; font-size: 0.875rem; color: var(--muted); }
+  #strip .sheet .lab { font-size: 0.875rem; }
+  #strip .sheet .lab select, #strip .sheet .lab input, #strip .sheet #power { width: 100%; min-height: 44px; }
 }
 details { margin: var(--s5) 0; border-top: 1px solid var(--line); padding-top: var(--s3); }
 summary { cursor: pointer; font-weight: 600; }
@@ -196,16 +218,18 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 #dfu-steps li.done { color: var(--muted, #666); }
 #dfu-steps li.now { font-weight: bold; }
 /* nav-shell: the side list, the views, the scope beside them, and the phone's bottom bar (docs/app-nav-design.md §3).
-   A laptop: the side list, then the view with the notices and the strip atop it, then the scope; on Operate › Receive,
-   whose view is short, the scope takes the wider share. Under 64rem the scope goes above the view; under 40rem (a
-   phone) the side list folds to the header line and the groups go to a bottom bar, with the docked strip just above it. */
-main.shell { max-width: none; margin: 0; padding: 0; display: grid; align-items: start;
-  grid-template-columns: 13rem minmax(0, 1fr) minmax(18rem, 36%); grid-template-areas: "side col scope"; }
+   A laptop: the strip across the top, then the side list, the view with the notices, then the scope; on Operate ›
+   Receive, whose view is short, the scope takes the wider share. Under 64rem the scope goes above the view; under 40rem
+   (a phone) the side list folds to the header line, the strip sits below the view and the groups go to a bottom bar.
+   nav-strip: the shell is the screen's height and each column scrolls inside it, so the strip never moves. */
+main.shell { max-width: none; margin: 0; padding: 0; display: grid; height: 100vh; height: 100dvh;
+  grid-template-columns: 13rem minmax(0, 1fr) minmax(18rem, 36%); grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: "strip strip strip" "side col scope"; }
 body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minmax(18rem, 26rem) minmax(0, 1fr); }
-.side { grid-area: side; position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); padding: var(--s3) 0; }
+.side { grid-area: side; min-height: 0; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); padding: var(--s3) 0; }
 .side header { padding: 0 var(--s4) var(--s3); }
-.col { grid-area: col; min-width: 0; padding: 0 var(--s5) var(--s6); }
-.scope-col { grid-area: scope; position: sticky; top: 0; min-width: 0; padding: var(--s3); border-left: 1px solid var(--line); }
+.col { grid-area: col; min-width: 0; min-height: 0; overflow-y: auto; padding: 0 var(--s5) var(--s6); }
+.scope-col { grid-area: scope; min-width: 0; min-height: 0; overflow-y: auto; padding: var(--s3); border-left: 1px solid var(--line); }
 .view { min-width: 0; overflow-x: auto; padding-top: var(--s4); }
 .view > section > h2:first-child { font-size: 1.125rem; }
 .view-empty { color: var(--muted); }
@@ -217,14 +241,16 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 .nav-list a:hover { text-decoration: underline; }
 .subtabs, .bar { display: none; }
 @media (max-width: 64rem) {
-  main.shell, body[data-view] main.shell { grid-template-columns: 12rem minmax(0, 1fr); grid-template-areas: "side scope" "side col"; }
-  .side { grid-row: 1 / 3; }
-  .scope-col { position: static; border-left: 0; border-bottom: 1px solid var(--line); }
+  main.shell, body[data-view] main.shell { grid-template-columns: 12rem minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas: "strip strip" "side scope" "side col"; }
+  .side { grid-row: 2 / 4; }
+  .scope-col { border-left: 0; border-bottom: 1px solid var(--line); }
 }
 @media (max-width: 40rem) {
   :root { --bar-h: calc(3.25rem + 1px); }   /* the bar's height, fixed so the strip above it never waits on a measure */
-  main.shell, body[data-view] main.shell { display: block; padding-bottom: calc(var(--bar-h) + var(--s4)); }
-  .side { position: static; height: auto; overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); padding: var(--s2) 0; }
+  main.shell, body[data-view] main.shell { height: calc(100vh - var(--bar-h)); height: calc(100dvh - var(--bar-h)); grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "side" "scope" "col" "strip"; }
+  .side { grid-row: auto; overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); padding: var(--s2) 0; }
   .side header { padding: 0 var(--s3); border-bottom: 0; }
   .nav-list { display: none; }
   .scope-col { padding: var(--s2) var(--s3) 0; }
@@ -240,13 +266,56 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
   .bar a { display: flex; align-items: center; justify-content: center; height: 3.25rem; overflow: hidden; padding: 0 2px; text-align: center;
     font-size: min(0.75rem, 4vw); color: var(--muted); text-decoration: none; border-top: 3px solid transparent; overflow-wrap: anywhere; }
   .bar a[aria-current] { color: var(--ink); font-weight: 650; border-top-color: var(--accent); }
-  body.held #strip { margin-bottom: var(--bar-h); }
-  #js8-text { width: 100%; }   /* its 36 characters were 7 px wider than a phone's view (layout-check) */   /* fixed at the foot, above the bar */
+  #js8-text { width: 100%; }   /* its 36 characters were 7 px wider than a phone's view (layout-check) */
 }
 </style>
 </head>
 <body>
 <main class="shell">
+<section id="strip" aria-label="Operating strip: frequency, mode, meters and transmit">
+  <div class="dial">
+    <input id="freq" value="--.---.---" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Frequency; type MHz or kHz and press Enter" disabled>
+    <span class="unit">MHz</span>
+    <span id="txfreq"></span>
+  </div>
+  <div class="tune"><button id="down" aria-label="Tune down one step" disabled>&minus;</button><button id="up" aria-label="Tune up one step" disabled>+</button></div>
+  <div id="sheet-freq" class="sheet" role="group" aria-label="Frequency and step">
+    <p class="sheet-head">Frequency</p>
+    <label class="lab">Step <select id="step">
+      <option value="10">10 Hz</option><option value="100">100 Hz</option><option value="1000" selected>1 kHz</option>
+      <option value="5000">5 kHz</option><option value="12500">12.5 kHz</option><option value="25000">25 kHz</option></select></label>
+    <p class="sheet-hint">Type MHz or kHz in the dial and press Enter.</p>
+  </div>
+  <div class="sheet-btns">
+    <button type="button" class="sheet-btn" id="sb-mode" aria-controls="sheet-mode" aria-expanded="false">Mode</button>
+    <button type="button" class="sheet-btn" id="sb-filter" aria-controls="sheet-filter" aria-expanded="false">Filter</button>
+    <button type="button" class="sheet-btn" id="sb-power" aria-controls="sheet-power" aria-expanded="false">Power</button>
+  </div>
+  <div id="sheet-mode" class="sheet" role="group" aria-label="Mode and sideband">
+    <p class="sheet-head">Mode</p>
+    <label class="lab">Mode <select id="mode" disabled></select></label>
+    <label class="lab">Sideband <select id="sideband" disabled></select></label>
+  </div>
+  <div id="sheet-filter" class="sheet" role="group" aria-label="Filter">
+    <p class="sheet-head">Filter</p>
+    <label class="lab">Filter <select id="filter" disabled></select></label>
+  </div>
+  <div id="sheet-power" class="sheet" role="group" aria-label="Power">
+    <p class="sheet-head">Power</p>
+    <label class="lab"><span id="power-label">Power, W</span> <input id="power" type="number" min="0.1" max="20" step="0.5" disabled></label>
+  </div>
+  <div class="strip-meters" role="group" aria-label="Meters">
+    <div class="m sig"><span>Signal</span><b id="m-sig">&ndash;</b><meter id="m-bar" min="0" max="100" value="0" aria-label="Signal"></meter></div>
+    <div class="m fwd"><span>Forward</span><b id="m-fwd">&ndash;</b></div>
+    <div class="m swr"><span>SWR</span><b id="m-swr">&ndash;</b></div>
+    <div class="m more"><span>Battery</span><b id="m-bat">&ndash;</b></div>
+    <div class="m more"><span>PA</span><b id="m-pa">&ndash;</b></div>
+  </div>
+  <div class="ptt-row">
+    <button id="ptt" disabled aria-pressed="false">Hold to transmit</button>
+    <p id="ptt-why" role="status" aria-live="polite"></p>
+  </div>
+</section>
 <div class="side">
 <header>
   <h1>OpenPMR</h1>
@@ -291,35 +360,6 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <p id="status" role="status" aria-live="polite">Not connected.</p>
 <p id="drops" class="hint" hidden></p>
 <p id="secure" class="hint" hidden></p>
-
-<section id="strip" aria-label="Operating strip: frequency, mode, meters and transmit">
-  <div class="dial">
-    <input id="freq" value="--.---.---" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Frequency; type MHz or kHz and press Enter" disabled>
-    <span class="unit">MHz</span>
-    <span id="txfreq"></span>
-  </div>
-  <div class="controls">
-    <label>Mode <select id="mode" disabled></select></label>
-    <label>Sideband <select id="sideband" disabled></select></label>
-    <label>Filter <select id="filter" disabled></select></label>
-    <label><span id="power-label">Power, W</span> <input id="power" type="number" min="0.1" max="20" step="0.5" disabled></label>
-    <div class="tune"><button id="down" aria-label="Tune down one step" disabled>&minus;</button><button id="up" aria-label="Tune up one step" disabled>+</button></div>
-  </div>
-<table class="meters" aria-label="Meters">
-  <tr><th>Signal</th><th>Forward</th><th>SWR</th><th>Battery</th><th>PA</th></tr>
-  <tr><td id="m-sig">&ndash;</td><td id="m-fwd">&ndash;</td><td id="m-swr">&ndash;</td><td id="m-bat">&ndash;</td><td id="m-pa">&ndash;</td></tr>
-  <tr><td colspan="5"><meter id="m-bar" min="0" max="100" value="0" aria-label="Signal"></meter></td></tr>
-</table>
-<div class="ptt-row">
-  <button id="ptt" disabled aria-pressed="false">Hold to transmit</button>
-  <p id="ptt-why" role="status" aria-live="polite"></p>
-</div>
-</section>
-<div class="controls step-row">
-    <label>Step <select id="step">
-      <option value="10">10 Hz</option><option value="100">100 Hz</option><option value="1000" selected>1 kHz</option>
-      <option value="5000">5 kHz</option><option value="12500">12.5 kHz</option><option value="25000">25 kHz</option></select></label>
-</div>
 
 <table class="meters" id="tx-state" aria-label="TX state" hidden></table>
 

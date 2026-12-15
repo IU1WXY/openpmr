@@ -119,6 +119,7 @@
       doc.body.dataset.scope = SCOPE_ON_PHONE.includes(v.group) ? 'on' : 'off';
       draw(); fill();
       win.scrollTo(0, 0);
+      const col = doc.querySelector && doc.querySelector('.col'); if (col) col.scrollTop = 0;   // nav-strip: the view column scrolls itself
     }
     function route() {
       const want = start(win.location.hash, connected());

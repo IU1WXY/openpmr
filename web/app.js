@@ -56,7 +56,6 @@
     if (sb.length) ui.sideband.value = state.mode;
     enableControls();
   }
-  if (window.ResizeObserver) new ResizeObserver(() => document.body.style.setProperty('--strip-h', ui.strip.offsetHeight + 'px')).observe(ui.strip);
 
   // --- theme --------------------------------------------------------------------------------------------
   const themes = ['auto', 'light', 'dark'];
@@ -238,7 +237,8 @@
     const on = control();
     for (const el of [ui.freq, ui.mode, ui.sideband, ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;
     if (!ui.sideband.value) ui.sideband.disabled = true;   // AM and FM: no sideband to pick
-    S.dock(document.body, on);   // app-strip: docked, and the notices folded, while control is held
+    S.dock(document.body, on);   // app-strip: the notices folded while control is held
+    S.refresh(document);   // nav-strip: the phone's Mode, Filter and Power buttons show what the controls hold
     ui.ptt.disabled = !(on && session.has(O.Cap.PTT));
     cwEnable();
   }
