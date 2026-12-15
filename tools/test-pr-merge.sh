@@ -27,11 +27,8 @@ case "$1 $2" in
     n=$3; sha=$(cut -f4 "$FAKE/pr-$n")
     [[ " $* " == *" --merge "* && " $* " == *" --match-head-commit $sha "* ]] || { echo "fake: bad merge args" >&2; exit 1; }
     [ "$(git -C "$O" rev-parse "refs/pull/$n/head")" = "$sha" ] || { echo "fake: head moved" >&2; exit 1; }
-    if [ -f "$FAKE/move-master" ]; then   # another pull request merged first
-      x=$(git -C "$O" commit-tree "$(git -C "$O" rev-parse 'master^{tree}')" -p master -m other) && git -C "$O" update-ref refs/heads/master "$x"
-      b=$(echo other | git -C "$O" hash-object -w --stdin); idx=$(mktemp); GIT_INDEX_FILE=$idx git -C "$O" read-tree master
-      GIT_INDEX_FILE=$idx git -C "$O" update-index --add --cacheinfo "100644,$b,other.txt"; t=$(GIT_INDEX_FILE=$idx git -C "$O" write-tree); rm -f "$idx"
-      x=$(git -C "$O" commit-tree "$t" -p master -m other) && git -C "$O" update-ref refs/heads/master "$x"
+    if [ -s "$FAKE/move-master" ]; then   # another pull request merged first: master moves to the commit named there
+      git -C "$O" update-ref refs/heads/master "$(cat "$FAKE/move-master")" || exit 1
     fi
     t=$(git -C "$O" merge-tree --write-tree master "$sha") || exit 1
     m=$(GIT_AUTHOR_NAME=gh GIT_AUTHOR_EMAIL=1+gh@users.noreply.github.com GIT_COMMITTER_NAME=GitHub GIT_COMMITTER_EMAIL=noreply@github.com \
@@ -93,7 +90,7 @@ run 4 && ck no "glob CODEOWNERS path without approval merged" || ck ok
 h=$(mk "$B" tools/zz-h.sh "echo h"); pr 5 "$h"; rec_write merge-check "$h" "$(git -C "$M" rev-parse "$h^{tree}")" pass
 printf 'OPEN\tfalse\tmaster\t%s\tAPPROVED\turl\n' "$c" >"$T/gh/pr-5"
 run 5 && ck no "moved head merged" || { grep -q 'head moved' "$T/out" && ck ok || ck no "moved head: $(tail -1 "$T/out")"; }
-pr 5 "$h"; touch "$T/gh/move-master"
+pr 5 "$h"; ot=$(mk "$(master)" other.txt other); git -C "$M" push -q origin "$ot:refs/heads/zz-other"; echo "$ot" >"$T/gh/move-master"
 run 5 && ck no "tree change after master moved passed" || { grep -q 'not the checked tree' "$T/out" && ck ok || ck no "moved master: $(tail -1 "$T/out")"; }
 rm -f "$T/gh/move-master"
 B=$(master)
@@ -113,7 +110,7 @@ git -C "$M" fetch -q origin master; git -C "$M" show origin/master:STATUS.md >"$
 G="$M/tools/merge-push-guard.sh"
 B=$(master); a=$(mk "$B" tools/zz-a.sh a); mg=$(git -C "$M" commit-tree "$(git -C "$M" rev-parse "$a^{tree}")" -p "$B" -p "$a" -m merge)
 top=$(mk "$mg" STATUS.md "after the merge")
-hook() { (cd "$M" && echo "refs/heads/master $1 refs/heads/master $2" | OPENPMR_CHECKS=$3 "$G" "${4:-main}" origin url) >"$T/out" 2>&1; }
+hook() { local b=master; [ "${4:-main}" = fork ] && b=pmr171; (cd "$M" && echo "refs/heads/$b $1 refs/heads/$b $2" | OPENPMR_CHECKS=$3 "$G" "${4:-main}" origin url) >"$T/out" 2>&1; }
 mkdir -p "$T/rec2"
 hook "$top" "$B" "$T/rec2" && ck no "guard passed a merge with no record" || ck ok
 OPENPMR_CHECKS=$T/rec2 rec_write merge-check "$mg" "$(git -C "$M" rev-parse "$mg^{tree}")" "FAIL: x"
