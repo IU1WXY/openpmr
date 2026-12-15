@@ -1,5 +1,58 @@
 # Changelog
 
+## 1.0-beta1-test.11 - 2026-12-15
+
+The eleventh build for testers, not a release. The news since test.10 is about the power meter more than the power: on 15 Dec 2026, on an earlier build of the same day, FM on 40 m at power step 25 put 23 to 25 W into my antenna by the tuner's meter, while the radio's own meter read about 1 W. The radio's meter reads far below the real output, and this build adds a setting to scale it. "Tried on the radio" names the check that ran it; everything else is built and tested on a computer only. Changes since test.10:
+
+### Receive and screen
+
+- The receive filters follow the frequency on every way the dial moves (knob, keys, band list, memories, scan, the app, CAT), and a check in every pass puts the band path back if it was left behind. Not tried on the radio.
+- Fixes from a screen comparison: one supply voltage on the main screen where there were two, VFO B's frequency, and a filter mode with no remembered width gets its own default. Tried on the radio on 15 Dec (one supply readout, VFO B right, 3.2 kHz LSB filter).
+- Above 100 MHz the big frequency shows every digit (the last one was cut) and the step's underline sits under the right digit. On 2 m and 70 cm a band memory with nothing saved starts in FM. Not tried on the radio.
+- The dial and each band's frequency are kept through a restart. Tried on the radio (radio-check-13 row 2).
+- Each mode remembers its last frequency (the 16 most recent), so going back to a mode puts you where you were. Not tried on the radio.
+- Clock seconds (on by default) and Daylight time (off by default, adds one hour) in Settings. Not tried on the radio.
+- The linked view (Settings) is off by default, so the screen stays as it is when the app connects. When on, it draws in bands, so a knob turn isn't lost while it closes. Tried on the radio (radio-check-14 row 2, the default).
+- After a key-up the radio puts back the band lines it uses in receive. This is meant to end the dots seen on the waterfall near 7.149 MHz after a key-up. Not tried on the radio. <!-- TX -->
+
+### Keys and knob
+
+- R/X works: a short press steps off, RIT, XIT, off, and the strip shows "RIT +120" or "XIT -200". A long press opens the RIT and XIT panel, plus or minus 1200 Hz in 20 Hz steps. XIT moves the transmit frequency only, and every TX rule checks the moved frequency. The panel's Repeater offset rows drove nothing and are gone. Tried on the radio (radio-check-2 row 3, the short press). <!-- TX -->
+- SPLIT works: a short press turns split on or off (refused while sending). A long press opens the CTCSS panel: TX tone, RX tone and Tone burst. Tried on the radio (radio-check-2 rows 2 and 4, the press and the panels opening and closing).
+- The PA key's panel has six rows: Power step, Watt limit, HF watt limit, VHF/UHF watt limit, TX range and Tune power. Holding PA turns TX lock on or off, and while TX is off the main screen keeps "TX off: hold PA to turn TX on". Not tried on the radio. <!-- TX -->
+- Volume 0 mutes, with "Muted: hold AF to unmute" on the main screen. Holding AF brings back the last volume. Not tried on the radio.
+- The tuning step starts at 100 Hz (it started at 500 Hz, which the step panel can't show), and there is a 50 Hz step. A short knob press is no longer missed. Not tried on the radio.
+- The BW key steps through every width the mode allows, narrow to wide, then Custom (SSB and CW), then back to the narrowest. Before, it stopped at a few. Not tried on the radio.
+- A pick in the band list recalls that band's memory, and a frequency jump keeps the mode. Tried on the radio (radio-check-10 rows 2 and 4).
+
+### Transmit and protection
+
+- Power meter scale (Settings › Transmit), 50 to 5000 %, in steps of 10, default 100. It scales forward and reflected power before the watt limit and the SWR trip see them, so you can set the radio's meter against an outside one. Not tried on the radio. <!-- TX -->
+- CW transmits: CW key-ups are no longer refused, and the carrier sits where the stock firmware puts it. Tried on the radio on 15 Dec: about 10 W on 40 m at step 25, where FM gave 23 to 25 W (cause not found). <!-- TX -->
+- FM on 17 m, 15 m, 12 m and 10 m below 28 MHz goes the HF way, with OpenPMR's own sub-tone, and is no longer refused. On 10 m from 28 MHz, FM sends its sub-tone (the 55 tones from 67.0 to 254.1 Hz) and sets its power by the stock firmware's rule from your radio's calibration; it is refused when that value isn't set. Not tried on the radio. <!-- TX -->
+- DIGI transmits under SSB's rules, and RTTY and PSK go out on the sideband you picked. Not tried on the radio. <!-- TX -->
+- The speaker amplifier turns off for a key-up (not in CW or DIGI) and back on at the unkey, as the stock firmware does. Receive with it on: tried on the radio (radio-check-7 row 4); the key-up side is not. <!-- TX -->
+- A key-up is refused when the band path doesn't match the TX frequency. A frequency set by CAT while keyed no longer moves the transmit frequency. Not tried on the radio. <!-- TX -->
+- 2 m and 70 cm TX is still refused. <!-- TX -->
+
+### Digital modes
+
+- FT8 and FT4 send free text, directed CQs (CQ DX, CQ POTA, CQ 123) and compound calls (PJ4/K1ABC, /P, /R) right. Before, "TNX BOB 73 GL" went out as "<...> <...> 73". Not tried on the radio.
+- FT8, FT4, JS8, WSPR and Olivia receive and send on LSB as well as USB. USB stays the default, and LSB decodes the same text. RTTY, PSK and CW come next. Not tried on the radio.
+- The CW, RTTY and PSK31, 63 and 125 decoders are OpenPMR's own code. Not tried on the radio.
+
+### The app
+
+- The web app and the desktop app start again (in test.10 a script error at load left every button doing nothing).
+- The dial, the plus and minus buttons, Mode, Sideband, Filter, Power, the meters and Hold to transmit sit in one strip, at the top on a laptop and at the bottom on a phone. One mode list, and a sideband choice on every row that has one, USB first.
+- Channels: CAT 0x42 switches the radio into channel mode, the link reads all 1000 channels at once, and the stock firmware's channels import. Tried on the radio (radio-check-5 rows 2 to 4). All 1000 channels can now keep a power step, level and DCS (before, 55 could). Not tried on the radio.
+- A knob turn from the app tunes by every step it carries (before, a fast turn moved one step). Tried on the radio (radio-check-11 row 2): one case failed.
+
+### Tools
+
+- `tools/swd/run.py settings-read` reads the settings store over SWD, read only. Tried on the radio (radio-check-12 row 3).
+- `store-check` reads the channel store's layout 3, `tools/app-sizes.py` lists each part's flash and RAM, and `run.py diag` prints the last key-up's record (step, peak forward and reflected power, peak SWR).
+
 ## 1.0-beta1-test.10 - 2026-12-10
 
 The tenth build for testers, not a release. Its main purpose: a tester's radio on test.9 drew current on HF with no power out, and this build carries a change that may fix it. Whether it does is not known yet, since nothing has keyed on a radio with it. Changes since test.9:
