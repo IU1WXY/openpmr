@@ -1282,7 +1282,7 @@ def mpu_region_line(r, rbar, rasr):
 
 
 LKD_SYM, LKD_WORDS, LKD_MAGIC = "pmr171_linkdiag", 35, 0x4C4B4431   # the fork's pmr171_keys_glue.h (dial-own: words 30-34)
-KNOB_SYM, KNOB_WORDS, KNOB_MAGIC = "pmr171_knobdiag", 12, 0x4B4E4231   # the fork's pmr171_keys_glue.h (enc-step)
+KNOB_SYM, KNOB_WORDS, KNOB_MAGIC = "pmr171_knobdiag", 16, 0x4B4E4232   # the fork's pmr171_keys_glue.h (enc-step, KNB2 from part 2)
 
 
 def knob_lines(reads, ctx):
@@ -1294,12 +1294,14 @@ def knob_lines(reads, ctx):
         return ["knob: the read of %s missing" % KNOB_SYM]
     if w[0] != KNOB_MAGIC:
         return ["knob: %s magic 0x%08x, not 0x%08x" % (KNOB_SYM, w[0], KNOB_MAGIC)]
-    edges, events, held, acted, busy, full, stop, fast, chan, other, link = w[1:12]
+    edges, events, held, acted, busy, full, stop, fast, chan, other, link, stepped, woke, act, hz = w[1:16]
     return ["knob: %d presses at the pin, %d events from the scan (%d held for it), %d acted on"
             % (edges, events, held, acted),
             "knob dropped: %d with another key held, %d queue full, %d too fast, %d with no reason"
             "; %d stopped a TX, %d to channel mode, %d routed nowhere; %d from the link"
-            % (busy, full, fast, max(0, edges - events - busy - fast), stop, chan, other, link)]
+            % (busy, full, fast, max(0, edges - events - busy - fast), stop, chan, other, link),
+            "knob acts: %d stepped, %d woke the screen, %d other; last act %s, step %d Hz"
+            % (stepped, woke, max(0, acted - stepped - woke), "none" if act == 0xff else act, hz)]
 
 
 def dial_lines(reads, ctx):
