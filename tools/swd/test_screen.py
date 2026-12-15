@@ -42,7 +42,7 @@ class Panel:
         if not dc:
             self.shift, self.n = (self.shift << 1 | mosi) & 0xFF, self.n + 1
             if self.n == 8:
-                self.cmd, self.n = self.shift, 0
+                self.cmd, self.n, self.reply, self.k = self.shift, 0, [], 0   # a new command ends a read
                 self.cmds.append(self.cmd)
                 if self.cmd == sc.RDDID:
                     self.reply = id_bits(self.dummy)
@@ -59,11 +59,13 @@ class Panel:
 
 
 class Bus:
-    def __init__(self, panel=None, odr_d=1 << 7 | 1 << 6, cr1=1, fail_at=None):
+    def __init__(self, panel=None, odr_d=1 << 7 | 1 << 6, cr1=1, fail_at=None, sr=0x1002,
+                 dma_cr=0x440, ndtr=0):
         self.r = {(sc.GPIOI, sc.MODER): MODER_I, (sc.GPIOI, sc.ODR): 1 << 8,
                   (sc.GPIOD, sc.MODER): MODER_D, (sc.GPIOD, sc.ODR): odr_d,
                   (sc.GPIOB, sc.ODR): 1 << 13, (sc.GPIOG, sc.ODR): 1 << 3 | 1 << 7,
-                  (sc.SPI2, sc.SPI_CR1): cr1, (sc.SPI2, sc.SPI_SR): 0x1002}
+                  (sc.SPI2, sc.SPI_CR1): cr1, (sc.SPI2, sc.SPI_SR): sr,
+                  (sc.DMA1, sc.S4CR): dma_cr, (sc.DMA1, sc.S4NDTR): ndtr}
         self.start = dict(self.r)
         self.panel, self.halts, self.halted_, self.writes, self.ops, self.fail_at = \
             panel, 0, False, [], 0, fail_at
@@ -147,11 +149,51 @@ def test_no_panel_reports_the_idle_level():
     assert "all 0" in lines[1] and "all 0" in lines[2] and "read back as saved" in lines[3]
 
 
-def test_guard_refuses_a_selected_panel_and_writes_nothing():
+def test_a_selected_panel_with_no_transfer_is_read_with_pd7_held_low():
+    # radio-check-16: PD7 low at every halt; the fork holds it low for a whole draw
     b = Bus(Panel("pi2"), odr_d=1 << 6)
-    with pytest.raises(sc.Refused, match="PD7 low"):
+    b.panel.cmd = 0x2C                                    # mid-RAMWR, between DMA runs
+    st, out, ok = sc.session(b, "probe", wait=lambda s: None)
+    lines = sc.summary("probe", st, out, ok)
+    assert "85 85 52 after 1 dummy" in lines[1] and "held low, not written" in lines[0]
+    assert b.halts == 1 and ok and b.r == b.start and not b.halted_
+    assert [v for a, v in b.writes if a == sc.GPIOD + sc.BSRR] == [sc.rst(sc.CS)]   # the restore, a no-op
+
+
+def test_a_selected_panel_region_read_keeps_pd7_low():
+    px = bytes([0xFC, 0x00, 0x00]) * 4
+    b = Bus(Panel("pi2", px), odr_d=1 << 6)
+    st, out, ok = sc.session(b, "pixels", (0, 0, 2, 2), wait=lambda s: None)
+    assert b.panel.cmds == [sc.CASET, sc.RASET, sc.RAMRD, sc.CASET, sc.RASET]
+    assert ok and b.r == b.start and not b.pin(sc.GPIOD, sc.CS)
+
+
+def test_guard_refuses_the_panel_dma_in_flight_and_writes_nothing():
+    b = Bus(Panel("pi2"), dma_cr=0x441, ndtr=1234)
+    with pytest.raises(sc.Refused, match="DMA1 stream 4 enabled, NDTR 1234"):
         sc.session(b, "probe", wait=lambda s: None)
     assert b.writes == [] and b.halts == sc.GUARD_TRIES and not b.halted_
+
+
+def test_guard_refuses_spi2_still_sending():
+    b = Bus(Panel("pi2"), sr=0x0002)
+    with pytest.raises(sc.Refused, match="TXC clear"):
+        sc.session(b, "probe", wait=lambda s: None)
+    assert b.writes == []
+
+
+def test_guard_ignores_stale_flags_with_spi2_off():
+    # after Pmr171Dma_Finish: SPE clear, flags cleared; CSTART and TXC mean nothing then
+    b = Bus(Panel("pi2"), cr1=sc.CSTART, sr=0)
+    st, out, ok = sc.session(b, "probe", wait=lambda s: None)
+    assert ok and "85 85 52" in sc.summary("probe", st, out, ok)[1]
+
+
+def test_guard_refuses_another_device_selected():
+    b = Bus(Panel("pi2"), odr_d=1 << 7)
+    with pytest.raises(sc.Refused, match="PD6 low"):
+        sc.session(b, "probe", wait=lambda s: None)
+    assert b.writes == []
 
 
 def test_guard_refuses_a_transfer_in_flight():
@@ -162,11 +204,12 @@ def test_guard_refuses_a_transfer_in_flight():
 
 
 def test_guard_waits_for_the_bus_to_come_free():
-    b = Bus(Panel("pi2"), odr_d=1 << 6)
+    b = Bus(Panel("pi2"), dma_cr=0x441, ndtr=40)
 
     def free(bus):
         if bus.halts == 3:
-            bus.r[(sc.GPIOD, sc.ODR)] |= 1 << 7
+            bus.r[(sc.DMA1, sc.S4CR)] &= ~sc.DMA_EN
+            bus.r[(sc.DMA1, sc.S4NDTR)] = 0
             bus.start = dict(bus.r)
     b.on_halt = free
     st, out, ok = sc.session(b, "probe", wait=lambda s: None)

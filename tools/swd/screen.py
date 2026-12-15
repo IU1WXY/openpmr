@@ -7,8 +7,15 @@ lines: PI2 (SPI2's MISO, the panel's SDO if it is wired) and PI3 (the panel's SD
 for the reply, in case the panel's serial interface returns data on SDA). Every saved register
 goes back, is read back and compared, and the core resumes, whatever happened in between.
 
-Guards: the panel and the other SPI2 devices deselected, SPI2 not mid-transfer (CSTART clear),
-PD7 and PI8 GPIO outputs and PI1, PI3 in their alternate mode, as the firmware sets them. A
+Guards: no transfer in flight, keyed on what marks one (the fork's Pmr171Dma_Busy and
+UiLcdHy28_SpiFinishTransfer): the panel DMA stream (DMA1 stream 4) not enabled, and SPI2 either
+off (CR1 SPE clear) or idle (CSTART clear, SR TXC set); the other SPI2 devices deselected; PD7
+and PI8 GPIO outputs and PI1, PI3 in their alternate mode, as the firmware sets them. PD7 is not
+a guard: the fork takes it low for a whole draw and lets it go only at the draw's end
+(UiLcdHy28_LcdSpiFinishTransfer), DMA runs and waits between, so a halt mostly finds it low
+(radio-check-16). Found low, it is held low as the firmware left it and never written: the
+ST7789V takes a new command (D/C low) with its select held low. Found high, each frame takes it
+low and lets it go. A
 failed guard resumes the core, waits and halts again, GUARD_TRIES times, then refuses with
 nothing written. Every write goes through check_ops: GPIOI BSRR for PI1, PI3, PI8, GPIOD BSRR
 for PD7, GPIOI MODER for those three pins only; nothing else is ever written.
@@ -29,12 +36,15 @@ DHCSR, S_HALT = 0xE000EDF0, 1 << 17
 GPIOB, GPIOD, GPIOG, GPIOI = 0x58020400, 0x58020C00, 0x58021800, 0x58022000
 MODER, IDR, ODR, BSRR = 0x00, 0x10, 0x14, 0x18
 SPI2, SPI_CR1, SPI_SR, CSTART = 0x40003800, 0x00, 0x14, 1 << 9
+SPE, TXC = 1 << 0, 1 << 12                      # CR1 SPE; SR TXC (RM0433 SPI registers)
+DMA1, S4CR, S4NDTR, DMA_EN = 0x40020000, 0x70, 0x74, 1   # the panel stream 4 (Pmr171Dma_Init)
 SCK, MISO, MOSI, DC, CS = 1, 2, 3, 8, 7          # PI1, PI2, PI3, PI8; PD7
 OUR_PINS = (SCK, MOSI, DC)                        # the GPIOI pins this row drives
 OTHER_SELECTS = ((GPIOB, 13, "PB13 (BK4819)"), (GPIOG, 3, "PG3 (flash)"),
                  (GPIOD, 6, "PD6"), (GPIOG, 7, "PG7 (touch)"))
 STATE_READS = ((GPIOI, MODER), (GPIOI, ODR), (GPIOD, MODER), (GPIOD, ODR), (GPIOB, ODR),
-               (GPIOG, ODR), (SPI2, SPI_CR1), (SPI2, SPI_SR))
+               (GPIOG, ODR), (SPI2, SPI_CR1), (SPI2, SPI_SR), (DMA1, S4CR),
+               (DMA1, S4NDTR))
 READ_OK = set(b + o for b, o in STATE_READS) | {GPIOI + IDR, DHCSR}
 GUARD_TRIES, GUARD_WAIT_S = 5, 0.05
 RDDID, CASET, RASET, RAMRD = 0x04, 0x2A, 0x2B, 0x2E
@@ -85,13 +95,16 @@ def read_state(bus):
 
 def guard(st):
     """None when the bus is free and the pins are the firmware's; else the reason."""
-    if not st[(GPIOD, ODR)] >> CS & 1:
-        return "the panel is selected (PD7 low): the firmware holds the bus mid-transfer"
+    if st[(DMA1, S4CR)] & DMA_EN:
+        return "the panel DMA has a run in flight (DMA1 stream 4 enabled, NDTR %d)" % (
+            st[(DMA1, S4NDTR)] & 0xFFFF)
     for port, pin, name in OTHER_SELECTS:
         if not st[(port, ODR)] >> pin & 1:
             return "another SPI2 device is selected (%s low)" % name
-    if st[(SPI2, SPI_CR1)] & CSTART:
+    if st[(SPI2, SPI_CR1)] & SPE and st[(SPI2, SPI_CR1)] & CSTART:
         return "SPI2 has a transfer in flight (CR1 CSTART set)"
+    if st[(SPI2, SPI_CR1)] & SPE and not st[(SPI2, SPI_SR)] & TXC:
+        return "SPI2 is still sending (SR TXC clear)"
     if mode_of(st[(GPIOD, MODER)], CS) != 1 or mode_of(st[(GPIOI, MODER)], DC) != 1:
         return "PD7 or PI8 is not a GPIO output: not the firmware's set-up"
     if mode_of(st[(GPIOI, MODER)], SCK) != 2 or mode_of(st[(GPIOI, MODER)], MOSI) != 2:
@@ -130,13 +143,21 @@ def byte_ops(b):
     return ops + [W(GPIOI + BSRR, rst(SCK))]
 
 
-def frame_ops(moder, cmd, params=(), nread=0):
-    """One select-low frame: the command with D/C low, parameters and reply clocks with it high."""
+def held(st):
+    """True when the firmware left the panel selected (PD7 low): the frames then never write PD7."""
+    return not st[(GPIOD, ODR)] >> CS & 1
+
+
+def frame_ops(moder, cmd, params=(), nread=0, hold=False):
+    """One select-low frame: the command with D/C low, parameters and reply clocks with it high.
+    hold: PD7 is already low and stays as the firmware left it, not written."""
     out = moder
     for p in OUR_PINS:
         out = field(out, p, 1)
-    ops = [W(GPIOI + BSRR, rst(SCK) | rst(MOSI) | rst(DC)), W(GPIOI + MODER, out),
-           W(GPIOD + BSRR, rst(CS))] + byte_ops(cmd)
+    ops = [W(GPIOI + BSRR, rst(SCK) | rst(MOSI) | rst(DC)), W(GPIOI + MODER, out)]
+    if not hold:
+        ops.append(W(GPIOD + BSRR, rst(CS)))
+    ops += byte_ops(cmd)
     if params or nread:
         ops.append(W(GPIOI + BSRR, set_(DC)))
     for b in params:
@@ -145,7 +166,7 @@ def frame_ops(moder, cmd, params=(), nread=0):
         ops.append(W(GPIOI + MODER, field(out, MOSI, 0)))     # PI3 an input for the reply
         for _ in range(nread):
             ops += [W(GPIOI + BSRR, set_(SCK)), R(GPIOI + IDR), W(GPIOI + BSRR, rst(SCK))]
-    return ops + [W(GPIOD + BSRR, set_(CS))]
+    return ops if hold else ops + [W(GPIOD + BSRR, set_(CS))]
 
 
 def restore_ops(st):
@@ -155,7 +176,7 @@ def restore_ops(st):
         bs |= set_(p) if odr >> p & 1 else rst(p)
     cs = set_(CS) if st[(GPIOD, ODR)] >> CS & 1 else rst(CS)
     return [W(GPIOI + BSRR, bs), W(GPIOD + BSRR, cs), W(GPIOI + MODER, st[(GPIOI, MODER)]),
-            R(GPIOI + MODER), R(GPIOI + ODR), R(GPIOD + ODR)]
+            R(GPIOI + MODER), R(GPIOI + ODR), R(GPIOD + ODR), R(GPIOD + MODER)]
 
 
 def restored(st, back):
@@ -163,7 +184,7 @@ def restored(st, back):
     for p in OUR_PINS:
         mask |= 1 << p
     return (back[0] == st[(GPIOI, MODER)] and back[1] & mask == st[(GPIOI, ODR)] & mask
-            and back[2] >> CS & 1 == st[(GPIOD, ODR)] >> CS & 1)
+            and back[2] >> CS & 1 == st[(GPIOD, ODR)] >> CS & 1 and back[3] == st[(GPIOD, MODER)])
 
 
 def window(x0, x1, y0, y1):
@@ -212,7 +233,7 @@ def session(bus, kind, region=None, tries=GUARD_TRIES, wait=time.sleep):
     out, ok = [], False
     try:
         for cmd, params, nread in plan(kind, region):
-            ops = frame_ops(st[(GPIOI, MODER)], cmd, params, nread)
+            ops = frame_ops(st[(GPIOI, MODER)], cmd, params, nread, held(st))
             check_ops(st, ops)
             out.append(bus.exec(ops))
     finally:
@@ -380,9 +401,12 @@ class OcdTcl:
 
 def summary(kind, st, out, ok, region=None, dummy=None, png_path=None):
     """The row's lines; writes the PNG for a pixel read."""
-    lines = ["state: GPIOI MODER %08x ODR %08x, GPIOD ODR %08x, SPI2 CR1 %08x SR %08x"
+    lines = ["state: GPIOI MODER %08x ODR %08x, GPIOD ODR %08x, SPI2 CR1 %08x SR %08x, "
+             "DMA1 S4 CR %08x NDTR %d; PD7 %s"
              % (st[(GPIOI, MODER)], st[(GPIOI, ODR)], st[(GPIOD, ODR)], st[(SPI2, SPI_CR1)],
-                st[(SPI2, SPI_SR)])]
+                st[(SPI2, SPI_SR)], st[(DMA1, S4CR)], st[(DMA1, S4NDTR)] & 0xFFFF,
+                "low as the firmware left it, held low, not written" if held(st)
+                else "high, taken low for each frame")]
     if kind == "probe":
         lines += [id_line("PI2 (MISO)", bits(out[0], MISO)), id_line("PI3 (SDA)", bits(out[0], MOSI))]
     else:

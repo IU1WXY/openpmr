@@ -393,8 +393,8 @@ def screen_row(args, rec, tmp):
         n = sum(len(sc.frame_ops(0, c, p, k)) for c, p, k in frames)
         if args.dry_run:
             print("dry run, nothing sent")
-            print("screen %s: halt; guard (PD7, PB13, PG3, PD6, PG7 high, SPI2 CSTART clear, pin "
-                  "modes; else resume and retry, %d tries); frames %s, %d register accesses; "
+            print("screen %s: halt; guard (panel DMA off, SPI2 off or idle, PB13, PG3, PD6, PG7 "
+                  "high, pin modes; PD7 held low if the firmware left it low; else resume and retry, %d tries); frames %s, %d register accesses; "
                   "restore and read back; resume" % (kind, sc.GUARD_TRIES, ", ".join(
                       "0x%02x" % c for c, _, _ in frames), n))
             return 0, []
