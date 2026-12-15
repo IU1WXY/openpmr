@@ -17,8 +17,11 @@ so this check, which is on a CODEOWNERS path, guards the chain instead. For the 
   - Pmr171TxProtect_Tick defined in pmr171_txprotect_glue.c;
   - every line of that chain under preprocessor conditions the check can settle: it knows only
     PMR171_BOARD, PMR171_CAT, PMR171_RX_ONLY, BOOTLOADER_BUILD and numbers, so a line under any other macro fails.
-It can't see control flow inside a function (an if around the call, a continue before it): review still
-reads those.
+  - the header of every block that encloses the Pmr171TxProtect_Tick call inside UiDriver_TaskHandler_MainTasks
+    (an else header with the if chain before it), and the call's own statement, to read as PINNED below: an if, a
+    loop or an else put around the call, or a changed enclosing condition, fails (comments and spacing don't count).
+It still can't see a break, continue or goto before the call, or a change to what an enclosing condition reads:
+review reads those.
 Run: "$OPENPMR_VENV"/bin/python -I tools/txtick/check.py [ROOT]   exit 0 pass, 1 fail
 """
 import os
@@ -30,6 +33,10 @@ ENTRY = "uhsdr/mchf-eclipse/basesw/ovi40-h7/Src/main.c"
 MAIN = "uhsdr/mchf-eclipse/src/uhsdr_main.c"
 UI = "uhsdr/mchf-eclipse/drivers/ui/ui_driver.c"
 GLUE = "uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txprotect_glue.c"
+# The headers of the blocks around the Pmr171TxProtect_Tick call in UiDriver_TaskHandler_MainTasks, outermost
+# first, then the call's statement, as _fold leaves them. Change them only together with that code, in a pull
+# request a code owner approves (this file is on a CODEOWNERS path; ui_driver.c is not).
+PINNED = ('', 'if(ms-prot_ms>=10u)', 'const char*txt=Pmr171TxProtect_Tick(ms);')
 
 
 def _spaces(s):
@@ -194,6 +201,55 @@ def _line(p, i):
     return p.count("\n", 0, i) + 1
 
 
+def _fold(s):
+    """Whitespace out, except one space between two word characters."""
+    s = " ".join(s.split())
+    return re.sub(r" (?=\W)|(?<=\W) ", "", s)
+
+
+def _open(p, j):
+    """The { that matches the } at j."""
+    depth = 0
+    for k in range(j, -1, -1):
+        if p[k] == "}":
+            depth += 1
+        elif p[k] == "{":
+            depth -= 1
+            if depth == 0:
+                return k
+    return -1
+
+
+def _head(p, end):
+    """The text before p[end] back to the previous ; { or }, folded. An else takes in what it follows (the if's
+    header and a placeholder for its body), so a changed if condition above an else shows too."""
+    b = end - 1
+    while b >= 0 and p[b] not in ";{}":
+        b -= 1
+    h = _fold(p[b + 1:end])
+    if re.match(r"else\b", h) and b >= 0:
+        if p[b] == "}":
+            k = _open(p, b)
+            if k >= 0:
+                return _head(p, k) + "{...}" + h
+        elif p[b] == ";":
+            return _head(p, b) + ";" + h
+    return h
+
+
+def around(p, f0, t):
+    """The headers of the blocks that enclose t inside the function whose body opens at f0, outermost first,
+    then the statement at t up to its ;."""
+    stack = []
+    for j in range(f0 + 1, t):
+        if p[j] == "{":
+            stack.append(j)
+        elif p[j] == "}" and stack:
+            stack.pop()
+    e = p.find(";", t)
+    return tuple(_head(p, k) for k in stack) + (_head(p, e) + ";",)
+
+
 def _read(root, rel):
     with open(os.path.join(root, rel), encoding="latin-1") as f:
         return f.read()
@@ -255,6 +311,9 @@ def check(root):
     for r in re.finditer(r"\breturn\b", up[f0:t]):
         if _depth(up, f0, f0 + r.start()) == 1:
             return False, "%s:%d: a return at UiDriver_TaskHandler_MainTasks' top level comes before the protection's call" % (UI, _line(up, f0 + r.start()))
+    got = around(up, f0, t)
+    if got != PINNED:
+        return False, "%s:%d: the blocks around the Pmr171TxProtect_Tick call changed: %r, want %r" % (UI, _line(up, t), got, PINNED)
     for what, i in (("the call of Pmr171TxProtect_Tick", t), ("UiDriver_TaskHandler_MainTasks", f0)):
         if not uf[_line(up, i) - 1]:
             return False, "%s:%d: %s sits under a condition this check can't settle" % (UI, _line(up, i), what)

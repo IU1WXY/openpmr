@@ -119,3 +119,29 @@ def test_a_missing_file_fails(tmp_path):
 ])
 def test_evaluate(expr, want):
     assert C.evaluate(expr) is want
+
+
+@pytest.mark.parametrize("old, new", [
+    (TICK, "if (0) { " + TICK + " }"),                                             # an if (0) block around the call
+    (TICK, "const char *txt = NULL; if (0) txt = Pmr171TxProtect_Tick(ms);"),       # an if (0) with no braces
+    (TICK, "while (0) { " + TICK + " }"),                                          # a loop that never runs
+    (TICK, "if (ts.txrx_mode) { } else { " + TICK + " }"),                         # an else around the call
+    ("if (ms - prot_ms >= 10u)", "if (ms - prot_ms >= 10u && 0)"),                 # a changed enclosing condition
+    ("if (ms - prot_ms >= 10u)", "if (ms - prot_ms >= 1000000u)"),
+])
+def test_a_changed_block_around_the_tick_fails(tmp_path, old, new):
+    ok, msg = C.check(tree(tmp_path, (C.UI, old, new)))
+    assert not ok and "blocks around" in msg, msg
+
+
+def test_a_comment_or_spacing_in_a_header_passes(tmp_path):
+    t = tree(tmp_path, (C.UI, "if (ms - prot_ms >= 10u)", "if ( ms -  prot_ms >= 10u /* every 10 ms */ )"))
+    ok, msg = C.check(t)
+    assert ok, msg
+
+
+def test_an_else_takes_in_its_if():
+    p = "{ if (a) { x(); } else { t(); } }"
+    assert C.around(p, 0, p.index("t()")) == ("if(a){...}else", "t();")
+    p = "{ if (a) x(); else { t(); } }"
+    assert C.around(p, 0, p.index("t()")) == ("if(a)x();else", "t();")
