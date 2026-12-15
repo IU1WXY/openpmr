@@ -9,7 +9,7 @@ Branch `enc-step`: main 45f9b78e (from ff385bf9), fork d566cd8dd (from 69d256ed)
 
 ## Checks
 - Host: test_keys, test_uikeys, test_uikeys_rxonly, test_uiapps, test_settings, test_mainview 0 failed (main 45f9b78e); run.py diag tests 23 passed (main 4ffcc90f).
-- `tools/build-uhsdr.sh firmware-pmr171`: rc 0, warnings 36, errors 0, bank 1 74168 B free, no check FAIL (fork d566cd8dd, main 16e818ed tree).
+- `tools/build-uhsdr.sh firmware-pmr171`: rc 0, warnings 36, errors 0, bank 1 74168 B free, layout ok, bool order 0 failing (fork d566cd8dd, main 16e818ed).
 - Not run: the panel sim (stub added), the full host set, the RX image.
 
 ## Row 3 (the coordinator, with the owner)
