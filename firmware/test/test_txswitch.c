@@ -4,6 +4,7 @@
  * and PTT source, with the unkey's steps.  Values are made up.
  */
 #include <stdio.h>
+#include <string.h>
 #include <stddef.h>
 #include "txswitch.h"
 
@@ -104,8 +105,45 @@ static txsw_cal_t keyup_cal(unsigned k)
     return c;
 }
 
+/* tx-dots: receive has one exp 2 state with or without a key-up before it. Boot's receive word at 7.165 MHz is
+ * 0x1848 (bit 3 high to 174 MHz, the stock's records, docs/reports/rx-bandsel.md), 0x1850 at 435 MHz; the
+ * unkey drops bits 3 and 4, then txsw_unkey_rx writes the receive band bits again. */
+static uint16_t exp2_apply(uint16_t w, const txsw_op_t *ops, unsigned n)
+{
+    for (unsigned i = 0; i < n; i++)
+        if (ops[i].kind == TXSW_OP_EXP && ops[i].a == 2u) {
+            const uint16_t m = (uint16_t)(((1u << ops[i].n) - 1u) << ops[i].b);
+            w = (uint16_t)((w & ~m) | (((unsigned)ops[i].v << ops[i].b) & m));
+        }
+    return w;
+}
+
+static void test_unkey_rx(void)
+{
+    txsw_op_t ops[TXSW_MAX_OPS];
+    txsw_row_t r;
+    memset(&r, 0, sizeof r);
+    r.exp2_bits[0] = 3u;
+    r.exp2_bits[1] = 4u;
+    static const struct { uint16_t boot; int rx; unsigned more; } c[] = {
+        { 0x1848, TXSW_EXP2(0x18u, 0x08u), 2u },    /* 7.165 MHz: bit 3 high */
+        { 0x1850, TXSW_EXP2(0x18u, 0x10u), 2u },    /* 435 MHz: bit 4 high */
+        { 0x184a, TXSW_EXP2(0x1eu, 0x0au), 4u },    /* the 4-bit code (variant B 3): bits 1 and 3 */
+    };
+    for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
+        unsigned n = txsw_unkey(&r, 0, ops);
+        CHECK(exp2_apply(c[i].boot, ops, n) == (uint16_t)(c[i].boot & ~0x18u), "tx-dots: the unkey drops bits 3 and 4");
+        const unsigned m = txsw_unkey_rx(c[i].rx, ops, n);
+        CHECK(m == n + c[i].more, "tx-dots: one op per receive band bit");
+        CHECK(exp2_apply(c[i].boot, ops, m) == c[i].boot, "tx-dots: after the unkey, exp 2 as boot left it");
+    }
+    CHECK(txsw_unkey_rx(-1, ops, 5u) == 5u, "tx-dots: no receive word: nothing added");
+    CHECK(6u + 12u + 4u + 1u <= TXSW_MAX_OPS, "tx-dots: the longest unkey fits");
+}
+
 int main(void)
 {
+    test_unkey_rx();
     txsw_op_t ops[TXSW_MAX_OPS];
     const txsw_row_t *p = txsw_row(TXSW_PMR171, 1);
     CHECK(p != NULL, "PMR-171 row");
