@@ -9,7 +9,7 @@ mkdir -p build
 exec 9>build/merge-check.lock
 flock -n 9 || { echo "merge check already running: $(date -u +%H:%MZ)" >&2; exit 1; }
 exec >build/merge-check.txt 2>&1
-echo "start $(date -u +%H:%MZ) $(git log --oneline -1 | cut -c1-50) fork $(git -C uhsdr rev-parse --short HEAD)"
+echo "start $(date -u +%H:%MZ) $(git log --oneline -1 | cut -c1-50)"
 git submodule update --init -q --depth 1 >/dev/null 2>&1; echo "submodules rc=$?"
 for t in both firmware-pmr171 firmware-pmr171-boot firmware-pmr171-negtest firmware-pmr171-rx; do
   out=$(tools/build-uhsdr.sh $t 2>&1); rc=$?; w=$(echo "$out" | grep -o 'warnings=[0-9]*' | tail -1 | cut -d= -f2); wb=$(awk -v t=$t '$1==t{print $2}' tools/warnings-baseline); [ -n "$w" ] && [ -n "$wb" ] && [ "$w" -gt "$wb" ] && rc=9; echo "build $t rc=$rc $(echo "$out" | grep -o 'warnings=[0-9]* errors=[0-9]*' | tail -1) (want $(awk -v t=$t '$1==t{print $2}' tools/warnings-baseline)): $(echo "$out" | tail -2 | tr '\n' ' ' | cut -c1-160)"
@@ -32,8 +32,8 @@ out=$(tools/capped.sh timeout 240 node tools/layout-check.js 2>&1); r=$?; echo "
 (cd app && ../tools/capped.sh 8G timeout 2400 cargo test -q >/dev/null 2>&1); echo "app cargo tests rc=$?"
 tools/capped.sh timeout 200 node tools/mockup-shot.js build/mockup-shot >/dev/null 2>&1; echo "mockup render rc=$? (every scene drawn, no script error)"
 echo "fx_tx symbols in the rx image: $(arm-none-eabi-nm build/uhsdr/fw-i40h7-pmr171-rx.elf 2>/dev/null | grep -c fx_tx_) (want 0)"
-echo "uhsdr dirty after: $(git -C uhsdr status --short | wc -l)"
-# the verdict the pre-push guard reads: every rc as wanted, no fx_tx symbols, the fork clean
+echo "uhsdr dirty after: $(git status --short -- uhsdr | wc -l)"
+# the verdict the pre-push guard reads: every rc as wanted, no fx_tx symbols, uhsdr/ clean
 fails=$(awk '/\(want non-zero\)/ { if ($0 ~ / rc=0 /) { split($0, a, " rc="); print a[1] } next }
   / rc=[0-9]+/ { match($0, / rc=[0-9]+/); if (substr($0, RSTART + 4, RLENGTH - 4) != "0") { split($0, a, " rc="); print a[1] } next }
   /^fx_tx symbols/ { if ($7 != "0") print "fx_tx symbols"; next }

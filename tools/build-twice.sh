@@ -20,7 +20,7 @@ mkdir -p -- "$r"
 rec="$r/build-twice.txt"
 cd "$ROOT" || exit 2
 { echo "toolchain: $(arm-none-eabi-gcc --version | head -n1)"
-  echo "main $(git rev-parse HEAD)"; echo "fork $(git -C uhsdr rev-parse HEAD)"; } > "$rec"
+  echo "main $(git rev-parse HEAD)"; } > "$rec"
 tc=$("$ROOT/tools/toolchain-check.sh" 2>&1); tcrc=$?
 printf '%s\n' "$tc" | tail -n1 | sed 's/^/toolchain check: /' >> "$rec"
 [ "$tcrc" = 0 ] || { printf '%s\n' "$tc" >&2; echo "toolchain differs from tools/toolchain.txt: no build" | tee -a "$rec"; exit 1; }

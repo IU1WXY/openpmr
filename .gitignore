@@ -3,8 +3,6 @@ vendor/
 swd/
 # ...except the SWD runner's own code (*.bin and *.elf stay ignored)
 !tools/swd/
-# UHSDR fork: its own git repository (branch pmr171), not tracked here
-/uhsdr/
 # Build outputs
 build/
 firmware/build/

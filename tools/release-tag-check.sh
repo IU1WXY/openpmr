@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Usage: tools/release-tag-check.sh TAG
-# Steps 1.3 to 1.5 of docs/release-checklist.md. In this repository and in the fork (uhsdr/) checks that
+# Steps 1.3 to 1.5 of docs/release-checklist.md. In this repository (uhsdr/ is part of it, issue #2) checks that
 # TAG is an annotated tag, that the worktree is clean, that HEAD is on a branch and equals that branch's
 # commit on its remote (pushed), and that HEAD is the tagged commit. Never makes or pushes a tag: when the
-# tag is missing in a repository, it prints the `git tag -a` and push commands for the coordinator to run
-# once the owner has said so. Exit 0 only when every check passes in both.
+# tag is missing, it prints the `git tag -a` and push commands for the coordinator to run
+# once the owner has said so. Exit 0 only when every check passes.
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_CEILING_DIRECTORIES
 [ $# -eq 1 ] || { echo "usage: $0 TAG" >&2; exit 2; }
@@ -33,7 +33,6 @@ check() { # name path
   [ $ok = 1 ] && echo "ok   $n: $tag annotated at $head, clean, pushed" || bad=1
 }
 check "main" "$ROOT"
-check "fork" "$ROOT/uhsdr"
 if [ ${#cmds[@]} -gt 0 ]; then
   echo "Not run (the owner's word first): to tag, the coordinator runs"; printf '  %s\n' "${cmds[@]}"
 fi
