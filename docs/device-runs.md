@@ -3,7 +3,7 @@
 Every SWD session on the radio goes through `tools/swd/run.py`, one test row per call, so nobody types `openocd` commands by hand near the radio. Run it as:
 
 ```
-python3 -I tools/swd/run.py <row> [elf] [--label NAME] [--write] [--dry-run] [--backup FILE] [--runs-dir DIR]
+python3 -I tools/swd/run.py <row> [elf] [--label NAME] [--write] [--dry-run] [--backup FILE] [--runs-dir DIR] [--probe-type stlink|jlink] [--probe-serial N]
 ```
 
 It prints a summary of at most 20 lines and writes the full record (every `openocd` command, its output and the decoded values) to `~/Work/pmr171-re/swd/runs/<UTC time>-<row>[-label].txt`, local only. `--dry-run` prints the `openocd` commands a row would send and sends nothing.
@@ -15,8 +15,26 @@ No run happens without the owner's OK in the thread and agreed device hours (`CL
 ## Before the first session (by hand)
 
 1. The radio on its own battery, powered on, running the stock firmware.
-2. ST-Link V2 on header `P6`: `SWDIO` pin 3, `SWCLK` pin 4, `GND` pin 5, `NRST` and `3V3` on pins 1/2. The probe's `3V3` wire goes to the board's `3V3` pin only as a sense line; the probe's own 3.3 V output stays unconnected, so the probe never powers the radio.
+2. ST-Link V2 (or a J-Link, see J-Link instead of the ST-Link below) on header `P6`: `SWDIO` pin 3, `SWCLK` pin 4, `GND` pin 5, `NRST` and `3V3` on pins 1/2. The probe's `3V3` wire goes to the board's `3V3` pin only as a sense line; the probe's own 3.3 V output stays unconnected, so the probe never powers the radio.
 3. Nothing else using the probe.
+
+## J-Link instead of the ST-Link
+
+`--probe-type jlink` drives a SEGGER J-Link through `openocd`'s own J-Link driver: `-f interface/jlink.cfg -c "transport select swd"` in place of `-f interface/stlink.cfg`. The driver offers JTAG first, and `P6` has only the SWD pins, so the transport is always set. The ST-Link stays the default: a call without `--probe-type`, or with `--probe-type stlink`, sends exactly what it sent before. `development/hw-dump/hw_dump.py` takes the same option.
+
+- `--probe-serial N` adds `adapter serial N` (openocd 0.12), for when more than one probe is plugged in. Letters and digits only. It works for either probe.
+- `--swd-khz` sets the clock for either probe. Without it the clock is the target file's (`adapter speed 1800` in openocd 0.12's `target/stm32h7x.cfg`).
+- Wiring: the probe's SWDIO to `P6` pin 3, SWCLK to pin 4, GND to pin 5, and its VTref to the board's `3V3` pin (pins 1/2, as in step 2). The probe's reset pin stays unconnected. Check the probe's own pinout in SEGGER's manual for the model you have.
+- VTref is how the J-Link senses the target's I/O voltage, and the guards read it as the target voltage (openocd prints `VTarget = 3.208 V`). With VTref not wired it reads about 0 V and the guard refuses.
+- Linux: openocd 0.12 built with its J-Link driver (libjaylink), and udev rules that give your user the SEGGER USB device (vendor ID `1366`; check that your openocd's `60-openocd.rules` lists it). macOS and Windows: not tried.
+- The J-Link EDU Mini is sold for non-commercial use under SEGGER's terms. OpenPMR is a non-commercial open-source project, which looks like that use; each owner checks SEGGER's terms for their own case.
+
+The J-Link path has run only against the stand-in `openocd`. Its init lines (`VTarget = %u.%03u V`, `No J-Link device found`, the firmware line) come from openocd 0.12's J-Link driver source, not from a log on a radio. With a J-Link, a full debug adapter rather than ST's high-level one, `target/stm32h7x.cfg` also creates the APB access port target `stm32h7x.ap2` and sets the core's reset to SYSRESETREQ; the rows still talk to `stm32h7x.cpu0`, which the file selects last. The reset and write rows haven't run through a J-Link. A first J-Link session, before any write row:
+
+1. `run.py probe --probe-type jlink`: the guards pass and the voltage reads 3.19 to 3.21 V.
+2. `hw_dump.py --probe-type jlink`, twice, into two folders (`development/hw-dump/README.md`): each `manifest.json` gives the same SHA-256 for `flash.bin`. That file is the full flash backup.
+3. `run.py verify-app --probe-type jlink --backup <the first flash.bin>`, then `verify-protected` and `verify-store` the same way: all pass.
+4. Only then a write row, with the rules above.
 
 ## Guards (every row, before anything else)
 
@@ -25,7 +43,7 @@ The guards run in their own `openocd` session (`init`, then reads of `CPUID`, `D
 | Guard | Passes when |
 |---|---|
 | No other `openocd` | no process named `openocd` is running (checked again before the row's own session) |
-| Probe answers | `openocd` opened the ST-Link and reported it |
+| Probe answers | `openocd` opened the probe and reported it (ST-Link: its `STLINK` line; J-Link: its firmware line or `VTarget`) |
 | Target voltage | 3.0 to 3.4 V |
 | Core | `CPUID` (`0xE000ED00`) is an Arm Cortex-M7 (part `0xC27`) |
 | Device | `DBGMCU_IDC` (`0x5C001000`) device ID `0x450`: STM32H742/743/753/750 |
@@ -166,7 +184,7 @@ The unit's factory calibration (frequency, S-meter, voltmeter, PA bias, IQ, powe
 - The voltage window can't tell a probe-powered board from a battery-powered one; the wiring check does.
 - A read can fail part-way: on 30 Nov 2026 at 02:26-02:27 UTC `verify-store` twice ended with openocd exit 1 and no error line, then the probe couldn't reach the core for about 4 minutes with the radio on, then four read rows in a row passed at 02:40. Cause not known (a guess: the ST-Link or a wire). A failed read row is re-run. Before any write row, `verify-store` three times and `verify-app` once, all passing.
 - A session's resets can leave the receiver wrong until a power-off. After the first flash and restore (02:52-02:54 UTC 30 Nov 2026) the stock, on 3.725 MHz LSB, showed only a comb of evenly spaced spikes and no band (the owner, about 03:00). Unplugging the ST-Link changed nothing; turning the radio off for 10 s and on cleared it. A `probe` row at 03:03 didn't bring it back, as far as the owner saw, and neither did a plain reset (`dtcm-reset`, 03:09; the waterfall stayed fine). Cause not known; left (guesses): our boot image's 45 s leaving a chip outside the MCU in a state the stock doesn't set again, or the stock halted about 30 s by `restore-app` mid-transfer to such a chip. One reset is one sample. So: a session with a reset or a write ends with the owner turning the radio off for 10 s and on, and any receive check starts after a power-off. The second flash and restore (03:32-03:34 UTC) left the receiver fine (the owner, 03:36), so far only the first image, which hung about 2 min at SPI2 with PLL3 started, was followed by the spikes.
-- Tested only against the stand-in `openocd` in `tools/swd/test_run.py` (`python3 -I -m pytest -q tools/swd`); the output formats come from the 27 Nov 2026 probe log of `openocd` 0.12 with this ST-Link.
+- Tested only against the stand-in `openocd` in `tools/swd/test_run.py` (`python3 -I -m pytest -q tools/swd`); the output formats come from the 27 Nov 2026 probe log of `openocd` 0.12 with this ST-Link. The J-Link's come from openocd 0.12's driver source (J-Link instead of the ST-Link, above).
 
 ## Plan: the receive-only image's first run (rx-boot)
 
