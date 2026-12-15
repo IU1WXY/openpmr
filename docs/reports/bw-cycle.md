@@ -7,11 +7,11 @@ Fix (fork commit cb268f31, main commit 36372bef). `filtsel_bw_next` (`firmware/f
 Presses to come round: CW 8 (7 widths, 300 Hz to 2.3k, + Custom), LSB/USB/DIGI 31 (30 widths, 300 Hz to 10k, + Custom), AM 21 (1.4k to 10k), FM 3.
 
 Tests: `test_filtsel` 154 checks, 0 failed. Rebuilt with `-DBW_OLD_RULE` (UHSDR's rule in place of the fix): 9 failed (CW, SSB and AM cycles, the per-mode orders, BPF choice, default start). The STATE width fix has no host test (glue code); the radio row checks it.
-Build: BUILD.
+Build: `tools/build-uhsdr.sh firmware-pmr171` on fork cb268f31 with main 36372bef: rc=0, warnings 36, errors 0, layout ok, bank 1 74636 B free.
 
 Radio row for the coordinator (receive only; read the screen's filter width and STATE `filter_hz` after each press; BW short press each time):
 1. 14.074 USB: from 3.2k, BW 31 times: 3.4k, 3.6k, 3.8k, 4.0k, 4.2k, 4.4k, 4.6k, 4.8k, 5.0k, 5.5k, 6.0k, 6.5k, 7.0k, 7.5k, 8.0k, 8.5k, 9.0k, 9.5k, 10.0k, Custom, 300, 500, 1.4k, 1.6k, 1.8k, 2.1k, 2.3k, 2.5k, 2.7k, 2.9k, 3.2k.
 2. 3.503 LSB: the same 31 steps from 3.2k (LSB shares USB's filter mode, so its remembered width is USB's).
 3. 7.030 CW: from 500, BW 8 times: 1.4k, 1.6k, 1.8k, 2.1k, 2.3k, Custom, 300, 500.
 4. 146.520 FM: from 3.6k, BW 3 times: 5.0k, 6.0k, 3.6k.
-Start widths assume no width remembered from earlier tests; otherwise the order is the same, starting after the remembered one. Custom's STATE width is 4800 (its path's id). Not known: what the pushed SETTING carries for the width (not traced).
+Start widths assume no width remembered from earlier tests; otherwise the order is the same, starting after the remembered one. Custom's STATE width is 4800 (its path's id). No SETTING row carries the receive width (`firmware/settings/settings.h` lists TX filters only), so STATE and the screen are where it shows; not traced further.
