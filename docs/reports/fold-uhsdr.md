@@ -22,9 +22,16 @@ Brief `docs/briefs/fold-uhsdr.md`; branch `chore-2-fold-uhsdr`, from master 9e48
 - test-release-files 10/0, test-release-check 14/0, test-daily-release 14/0 (on 7fe05ba2).
 - test-release-version 13 passed, 5 failed, the same 5 on master 9e480fd0 (its test run with a stand-in fork repository): the test expects no CHANGELOG.md, a release name without "beta1" and merges since the last tag, none true since test.11. The test is stale, not this change; left for the coordinator.
 
+- `tools/job-checks.sh . firmware-pmr171 firmware-pmr171-rx` on 2da7bbdb (13:33Z to 14:11Z): firmware check test rc 0, panelsim rc 0, swd 345 passed; firmware-pmr171 rc 0, 36 warnings (baseline 37), layout ok, bank 1 66,088 B free, sectors 8-9 259,343 B; eeprom and pin negative tests ok; firmware-pmr171-rx rc 0, 36 warnings. That firmware-pmr171 build is the brief's one build (no second one).
+- FW-NEW.bin (make-update.py on that build): 1,176,864 B, the same size as test.11's published FW-NEW.bin (SHA256SUMS ok). 407,649 bytes differ, single bytes spread from offset 0x328. `strings` differ only in the build time (06:26:37 against 13:33:27, SOURCE_DATE_EPOCH now this repository's commit) and the stamps: test.11 holds "6e0d073b" and "eaf48bce", this build one "2da7bbdb" for both. Whether the spread bytes are only the layout moved by the one string less is not known: a symbol comparison against test.11's ELF (not published) would settle it.
+- Not run: the full merge check (the coordinator's, after the move), tester-zip.sh (no test exists), merge-check.sh itself (refuses outside the main checkout, as it must).
+
 ## Left for the changeover (#3)
+- The start-up and About screens now show one hash for both stamps (`PMR171_FORK_COMMIT` and `PMR171_MAIN_COMMIT` both read HEAD): `uhsdr/` was left alone.
 - `docs/working.md`: Repositories (line 10), wt-clean on both repositories, Merges and the paired bases. Checklist gap B still says SOURCE_DATE_EPOCH is the fork's last commit (a record of 3 Dec).
 - `wt-new.sh` prints "submodules in N/2" though there are 4 submodules (not changed: not in this job).
 
+- No pull request template exists in master (`.github/` has only ISSUE_TEMPLATE); the draft pull request has a plain summary.
+
 ## Next
-- job-checks and the firmware-pmr171 build, then the draft pull request.
+- The coordinator's review of the draft pull request; nothing else left in this job.
