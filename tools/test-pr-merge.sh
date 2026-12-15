@@ -18,13 +18,21 @@ git -C "$M" config user.name t; git -C "$M" config user.email t@t
 mkdir -p "$T/tmpd"; export OPENPMR_CHECKS=$T/rec PATH="$T/bin:$PATH" FAKE=$T/gh O TMPDIR=$T/tmpd
 cat >"$T/bin/gh" <<'GH'
 #!/usr/bin/env bash
-# fake gh: pr view, pr merge, pr create; state in $FAKE (pr-N: the tsv pr-merge.sh asks for; merge-N; calls)
+# fake gh: pr view, pr merge, pr create and api repos/{owner}/{repo}/pulls/N/reviews, answering from JSON in $FAKE
+# (pr-N.json, reviews-N.json) and honouring --json (only the fields named) and --jq (run by jq -r) as gh does
 echo "$*" >>"$FAKE/calls"
+fields= jqx=; a=("$@")
+for ((i = 0; i < ${#a[@]}; i++)); do case ${a[i]} in --json) fields=${a[i+1]} ;; --jq) jqx=${a[i+1]} ;; esac; done
+out() {
+  local j
+  if [ -n "$fields" ]; then j=$(jq -c --arg f "$fields" '. as $o | reduce ($f | split(","))[] as $k ({}; .[$k] = $o[$k])' "$1") || exit 1
+  else j=$(cat "$1") || exit 1; fi
+  if [ -n "$jqx" ]; then jq -r "$jqx" <<<"$j"; else echo "$j"; fi
+}
 case "$1 $2" in
-  "pr view")
-    if [[ $* == *mergeCommit* ]]; then cat "$FAKE/merge-$3"; else cat "$FAKE/pr-$3"; fi ;;
+  "pr view") out "$FAKE/pr-$3.json" ;;
   "pr merge")
-    n=$3; sha=$(cut -f4 "$FAKE/pr-$n")
+    n=$3; sha=$(jq -r .headRefOid "$FAKE/pr-$n.json")
     [[ " $* " == *" --merge "* && " $* " == *" --match-head-commit $sha "* ]] || { echo "fake: bad merge args" >&2; exit 1; }
     [ "$(git -C "$O" rev-parse "refs/pull/$n/head")" = "$sha" ] || { echo "fake: head moved" >&2; exit 1; }
     if [ -s "$FAKE/move-master" ]; then   # another pull request merged first: master moves to the commit named there
@@ -32,30 +40,45 @@ case "$1 $2" in
     fi
     t=$(git -C "$O" merge-tree --write-tree master "$sha") || exit 1
     m=$(GIT_AUTHOR_NAME=gh GIT_AUTHOR_EMAIL=1+gh@users.noreply.github.com GIT_COMMITTER_NAME=GitHub GIT_COMMITTER_EMAIL=noreply@github.com \
-      git -C "$O" commit-tree "$t" -p master -p "$sha" -m "Merge pull request #$n") && git -C "$O" update-ref refs/heads/master "$m" && echo "$m" >"$FAKE/merge-$n" ;;
+      git -C "$O" commit-tree "$t" -p master -p "$sha" -m "Merge pull request #$n") && git -C "$O" update-ref refs/heads/master "$m" &&
+      jq --arg m "$m" '.mergeCommit = {oid: $m}' "$FAKE/pr-$n.json" >"$FAKE/next.json" && mv "$FAKE/next.json" "$FAKE/pr-$n.json" ;;
   "pr create")
     head=""; while [ $# -gt 0 ]; do [ "$1" = --head ] && head=$2; shift; done
     n=$(( $(ls "$FAKE" | grep -c '^pr-') + 100 )); sha=$(git -C "$O" rev-parse "refs/heads/$head")
     git -C "$O" update-ref "refs/pull/$n/head" "$sha"
-    printf 'OPEN\tfalse\tmaster\t%s\tNONE\thttps://github.com/x/y/pull/%s\n' "$sha" "$n" >"$FAKE/pr-$n"
+    jq -n --arg h "$sha" --arg n "$n" '{state: "OPEN", isDraft: false, baseRefName: "master", headRefOid: $h, reviewDecision: null,
+      url: ("https://github.com/x/y/pull/" + $n), author: {login: "picocryptfan"}}' >"$FAKE/pr-$n.json"
     echo "https://github.com/x/y/pull/$n" ;;
+  "api repos/{owner}/{repo}/pulls/"*/reviews)
+    [[ " $* " == *" --paginate "* ]] || { echo "fake: reviews without --paginate" >&2; exit 1; }
+    n=${2#repos/\{owner\}/\{repo\}/pulls/}; n=${n%/reviews}
+    [ -f "$FAKE/reviews-$n.json" ] || echo '[]' >"$FAKE/reviews-$n.json"
+    out "$FAKE/reviews-$n.json" ;;
   *) echo "fake gh: $*" >&2; exit 1 ;;
 esac
 GH
 chmod +x "$T/bin/gh"
 . "$M/tools/check-record.sh"
-# mk BASE PATH TEXT: a commit on BASE with PATH set to TEXT, made in $M with a temporary index
+# mk BASE PATH TEXT [MODE]: a commit on BASE with PATH set to TEXT (mode 100644 unless given), made in $M with a temporary index
 mk() {
   local idx=$T/idx b t; rm -f "$idx"
   GIT_INDEX_FILE=$idx git -C "$M" read-tree "$1" && b=$(printf '%s\n' "$3" | git -C "$M" hash-object -w --stdin) &&
-    GIT_INDEX_FILE=$idx git -C "$M" update-index --add --cacheinfo "100644,$b,$2" && t=$(GIT_INDEX_FILE=$idx git -C "$M" write-tree) &&
+    GIT_INDEX_FILE=$idx git -C "$M" update-index --add --cacheinfo "${4:-100644},$b,$2" && t=$(GIT_INDEX_FILE=$idx git -C "$M" write-tree) &&
     git -C "$M" commit-tree "$t" -p "$1" -m "t $2"
 }
-# pr N SHA [STATE DRAFT BASE REVIEW]: the pull request as gh would show it, its head pushed to refs/pull/N/head
-pr() {
-  git -C "$M" push -q origin "$2:refs/pull/$1/head" || exit 9
-  printf '%s\t%s\t%s\t%s\t%s\thttps://github.com/x/y/pull/%s\n' "${3:-OPEN}" "${4:-false}" "${5:-master}" "$2" "${6:-APPROVED}" "$1" >"$T/gh/pr-$1"
+# prj N SHA [STATE DRAFT BASE REVIEW AUTHOR]: the pull request as gh shows it (REVIEW null: none; author dev1);
+# pr: the same, its head pushed to refs/pull/N/head; rv N "LOGIN STATE COMMIT"...: its reviews, oldest first
+prj() {
+  jq -n --arg s "${3:-OPEN}" --argjson d "${4:-false}" --arg b "${5:-master}" --arg h "$2" --arg r "${6-APPROVED}" --arg a "${7:-dev1}" --arg n "$1" \
+    '{state: $s, isDraft: $d, baseRefName: $b, headRefOid: $h, reviewDecision: (if $r == "null" then null else $r end),
+      url: ("https://github.com/x/y/pull/" + $n), author: {login: $a}}' >"$T/gh/pr-$1.json"
 }
+pr() { git -C "$M" push -q origin "+$2:refs/pull/$1/head" || exit 9; prj "$@"; }
+rv() {
+  local n=$1; shift
+  printf '%s\n' "$@" | jq -Rn '[inputs | select(. != "") | split(" ") | {user: {login: .[0]}, state: .[1], commit_id: .[2]}]' >"$T/gh/reviews-$n.json"
+}
+tr_() { git -C "$M" rev-parse "$1^{tree}"; }
 P="$M/tools/pr-merge.sh"
 run() { (cd "$M" && "$P" "$@") >"$T/out" 2>&1; }
 master() { git -C "$O" rev-parse master; }
@@ -87,12 +110,38 @@ run 3 && ck no "CODEOWNERS path without approval merged" || { grep -q 'CODEOWNER
 o2=$(mk "$B" uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txswitch_glue.c "x"); pr 4 "$o2" OPEN false master NONE
 rec_write merge-check "$o2" "$(git -C "$M" rev-parse "$o2^{tree}")" pass
 run 4 && ck no "glob CODEOWNERS path without approval merged" || ck ok
+# approvals: only a code owner's (not the author's) latest review, APPROVED at the head itself, counts
+o3=$(mk "$B" tools/merge-check.sh "# owned"); rec_write merge-check "$o3" "$(tr_ "$o3")" pass
+refused() { # N WHAT: run N must refuse for want of a code owner's approval
+  run "$1" && ck no "$2 merged" || { ! merged "$3" && grep -q 'no code owner other than the author' "$T/out" && ck ok || ck no "$2: $(tail -1 "$T/out")"; }
+}
+pr 8 "$o3"; refused 8 "owned path with only GitHub's APPROVED" "$o3"
+rv 8 "aramder APPROVED $c"; refused 8 "a stale approval (an earlier commit)" "$o3"
+pr 8 "$o3" OPEN false master APPROVED aramder; rv 8 "aramder APPROVED $o3"; refused 8 "the author's own approval" "$o3"
+pr 8 "$o3"; rv 8 "aramder APPROVED $o3" "aramder CHANGES_REQUESTED $o3"; refused 8 "an approval followed by changes requested" "$o3"
+rv 8 "someone APPROVED $o3"; refused 8 "a non-owner's approval" "$o3"
+cl=$(mk "$B" CLAUDE.md "rules"); pr 9 "$cl" OPEN false master null; refused 9 "CLAUDE.md (docs only, code-owned) with no approval" "$cl"
+q=$(mk "$B" "tools/calib/zz-$(printf '\303\251') b.py" "q"); rec_write merge-check "$q" "$(tr_ "$q")" pass
+pr 10 "$q" OPEN false master null; refused 10 "a non-ASCII code-owned path" "$q"
+z=$(mk "$B" tools/zz-null.sh z)
+for r in null ""; do   # gh's null or empty review decision reads as none: the run gets as far as the record
+  pr 11 "$z" OPEN false master "$r"; run 11 && ck no "decision '$r' merged" || { grep -q 'no passing merge-check' "$T/out" && ck ok || ck no "decision '$r': $(tail -1 "$T/out")"; }
+done
+for m in 100755 120000; do   # a docs path with another mode is not docs only: it needs a merge check
+  x=$(mk "$B" docs/reports/zz-$m.md "../STATUS.md" $m); pr 12 "$x" OPEN false master null
+  run 12 && ck no "docs file mode $m merged" || { grep -q 'no passing merge-check' "$T/out" && ck ok || ck no "docs mode $m: $(tail -1 "$T/out")"; }
+done
 h=$(mk "$B" tools/zz-h.sh "echo h"); pr 5 "$h"; rec_write merge-check "$h" "$(git -C "$M" rev-parse "$h^{tree}")" pass
-printf 'OPEN\tfalse\tmaster\t%s\tAPPROVED\turl\n' "$c" >"$T/gh/pr-5"
+prj 5 "$c"
 run 5 && ck no "moved head merged" || { grep -q 'head moved' "$T/out" && ck ok || ck no "moved head: $(tail -1 "$T/out")"; }
 pr 5 "$h"; ot=$(mk "$(master)" other.txt other); git -C "$M" push -q origin "$ot:refs/heads/zz-other"; echo "$ot" >"$T/gh/move-master"
 run 5 && ck no "tree change after master moved passed" || { grep -q 'not the checked tree' "$T/out" && ck ok || ck no "moved master: $(tail -1 "$T/out")"; }
 rm -f "$T/gh/move-master"
+B=$(master)
+g=$(mk "$B" tools/merge-check.sh "# approved"); rec_write merge-check "$g" "$(tr_ "$g")" pass
+pr 13 "$g" OPEN false master null; rv 13 "dev1 APPROVED $g" "Aramder COMMENTED $g" "aramder APPROVED $g"
+run 13 && merged "$g" && ck ok || ck no "owned path with an owner's approval at the head not merged: $(tail -1 "$T/out")"
+grep -q 'approved at .* by a code owner other than @dev1' "$T/out" && grep -q '^  where ' "$T/out" && ck ok || ck no "approval or record lines not printed"
 B=$(master)
 mix=$(mk "$(mk "$B" docs/reports/zz.md "r")" tools/zz-mix.sh "m"); pr 6 "$mix" OPEN false master NONE
 run 6 && ck no "docs plus code merged without a merge check" || { grep -q 'no passing merge-check' "$T/out" && ck ok || ck no "mixed: $(tail -1 "$T/out")"; }
