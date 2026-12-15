@@ -53,5 +53,6 @@ Attributions "the user" and "in my words" in the shared files now read "@picocry
 - GUIDE §4 Git: status, brief and guide commits straight to the default branch and `doc-push.sh` (here: `doc-pr.sh`); an agent's docs worktree on the default branch (also `templates/agent.md`); "the script itself refuses to start from anywhere but the main checkout" and "while a merge check runs in the main checkout" (now any worktree, its own files); "the merge stays unpushed until its check passes" (now the up-to-date branch is checked and GitHub merges).
 - CONTRIBUTING.md (Aram's; proposals): drop "Until the changeover pull request lands ..."; Checks: merge-check runs in the branch's worktree, and `pr-merge.sh` wants it for every pull request that isn't docs only, not only `uhsdr/` code; the template's Checks comment says the same. aramder.md: no change needed.
 
-## Next
-Item 8: the checks on the final commit, then the draft pull request.
+## 8. Checks, on fda90217 (code as 0c655811)
+- `tools/job-checks.sh . none` (no builds): txtick rc 0, firmware check test rc 0, panelsim rc 0, swd 345 passed. txtick tests 37 passed; `tools/test-pr-merge.sh` 29/0; public-tree check, 0 differences; `stock-ana.sh "func 0x08020000"` rc 0. Not run: `merge-check.sh` (the coordinator's), the firmware builds (none in the brief), so `build-uhsdr.sh`'s one-line venv default is untested.
+- Draft pull request #7, https://github.com/picocryptfan/openpmr/pull/7. Next: the coordinator's review, then Aram's.
