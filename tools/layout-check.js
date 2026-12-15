@@ -2,7 +2,11 @@
 // the demo radio with control held (as tools/page-load.js does), then shows each view at 1366x768 and 390x844, light
 // and dark, with the browser's default text at 16 and 24 px (Chromium's Page.setFontSizes), scrolled to the page's
 // foot. In each it finds: the page scrolling sideways; a panel (the side list, the view, the scope, the strip, the
-// bottom bar) wider inside than its box; Hold to transmit outside the screen or covered. A page without views
+// bottom bar) wider inside than its box; Hold to transmit outside the screen or covered. nav-strip: at 16 px the strip
+// at most 90 px tall on a laptop and 170 px on a phone; on a phone each sheet (opened by its button or the dial) ends
+// above the strip and inside the screen, leaves Hold to transmit uncovered, and closes on Esc and on a tap outside, but
+// not on Esc while keyed; keyed (Hold to transmit's aria-pressed set by hand, nothing sent), the strip shows Forward and
+// SWR in place of Signal. The columns scroll inside the shell, so each is scrolled to its foot. A page without views
 // (before nav-shell) counts as one view. Failures in KNOWN are listed and allowed, each with the job that fixes it;
 // any other fails the run.
 // Usage: timeout 240 node tools/layout-check.js [--page FILE] [--shots DIR] [--list FILE] [chromium]
@@ -23,7 +27,6 @@ const prof = fs.mkdtempSync(path.join(base, 'lc-profile-'));
 
 // Known failures: "size text theme view: what" as a pattern, and the job that fixes it (docs/app-nav-design.md §6).
 const KNOWN = [
-  [/^390x844 24px \S+ \S+: #strip wider inside \(\d+ > \d+: th, td#m-pa\)$/, 'the meters at 24 px on a phone: nav-strip, job 2'],
   [/^390x844 (16|24)px \S+ operate\/panel: view wider inside \(\d+ > \d+: button, button\)$/, 'the front panel keys on a phone: review job 5'],
 ];
 
@@ -61,6 +64,48 @@ const MEASURE = `(() => {
   return out;
 })()`;
 
+// Keyed by hand: aria-pressed on Hold to transmit (what the page sets while keyed), nothing sent to the radio.
+const KEYED = `(() => {
+  const out = [], s = document.getElementById('strip'), b = document.getElementById('ptt'), shown = id => !!document.getElementById(id).offsetParent;
+  const was = b.getAttribute('aria-pressed');
+  b.setAttribute('aria-pressed', 'true');
+  return new Promise(r => setTimeout(r, 50)).then(() => {
+    if (!s.classList.contains('tx')) out.push('strip not marked keyed');
+    if (shown('m-sig') || !shown('m-fwd') || !shown('m-swr')) out.push('meters while keyed: Signal ' + shown('m-sig') + ', Forward ' + shown('m-fwd') + ', SWR ' + shown('m-swr'));
+    b.setAttribute('aria-pressed', was);
+    return new Promise(r => setTimeout(r, 50));
+  }).then(() => { if (s.classList.contains('tx')) out.push('strip still marked keyed'); return out; });
+})()`;
+// A phone's sheet: 'open' opens it and measures it; 'close' checks Esc, Esc while keyed, and a tap outside.
+const SHEET = (n, step) => `(() => {
+  const out = [], sh = document.getElementById('sheet-${n}'), s = document.getElementById('strip'), b = document.getElementById('ptt');
+  const isOpen = () => sh.classList.contains('open') && getComputedStyle(sh).display !== 'none';
+  const open = () => { if ('${n}' === 'freq') { document.getElementById('freq').blur(); document.getElementById('freq').focus(); } else document.getElementById('sb-${n}').click(); };
+  const esc = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  const tap = () => document.querySelector('.col').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+  if ('${step}' === 'open') {
+    open();
+    if (!isOpen()) return ['did not open'];
+    const r = sh.getBoundingClientRect(), t = s.getBoundingClientRect(), p = b.getBoundingClientRect();
+    if (r.bottom > t.top + 0.5) out.push('ends ' + Math.round(r.bottom - t.top) + ' px into the strip');
+    if (r.top < 0) out.push('starts above the screen (' + Math.round(r.top) + ')');
+    const e = document.elementFromPoint((p.left + p.right) / 2, (p.top + p.bottom) / 2);
+    if (!e || !(e === b || b.contains(e))) out.push('Hold to transmit covered');
+    return out;
+  }
+  esc(); if (isOpen()) out.push('Esc did not close it');
+  open(); b.setAttribute('aria-pressed', 'true');
+  return new Promise(r => setTimeout(r, 50)).then(() => {
+    esc(); if (!isOpen()) out.push('Esc while keyed closed it');
+    b.setAttribute('aria-pressed', 'false');
+    return new Promise(r => setTimeout(r, 50));
+  }).then(() => {
+    tap(); if (isOpen()) out.push('a tap outside did not close it');
+    document.activeElement && document.activeElement.blur();
+    return out;
+  });
+})()`;
+
 (async () => {
   const port = await new Promise((resolve, reject) => {
     let err = '';
@@ -80,7 +125,8 @@ const MEASURE = `(() => {
     if (m.method === 'Page.loadEventFired' && loaded) loaded();
   };
   const send = (method, params = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
-  const evaluate = async expr => ((await send('Runtime.evaluate', { expression: expr, returnByValue: true })).result || {}).result || {};
+  const evaluate = async expr => ((await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })).result || {}).result || {};
+  const shot = async name => fs.writeFileSync(path.join(shots, name), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
   await send('Runtime.enable');
   await send('Page.enable');
   const load = new Promise((resolve, reject) => { loaded = resolve; setTimeout(() => reject(new Error('no load event in 15 s')), 15000); });
@@ -107,15 +153,21 @@ const MEASURE = `(() => {
     for (const view of views) {
       if (view) await evaluate(`location.hash = '#${view}'`);
       await wait(200);
-      await evaluate(`scrollTo(0, document.documentElement.scrollHeight)`);   // at the page's foot, far from where the strip sits
+      await evaluate(`scrollTo(0, document.documentElement.scrollHeight); for (const e of document.querySelectorAll('.col, .side, .scope-col')) e.scrollTop = e.scrollHeight`);   // at the foot, far from where the strip sits
       await wait(250);
       cases++;
       const tag = `${w}x${h} ${text}px ${theme} ${view || 'page'}`;
       for (const f of (await evaluate(MEASURE)).value || ['measure failed']) fails.push(tag + ': ' + f);
-      if (shots && theme === 'light' && (text === 16 || mobile)) {
-        const png = (await send('Page.captureScreenshot', { format: 'png' })).result.data;
-        fs.writeFileSync(path.join(shots, `ns-${w}-${text}-${(view || 'page').replace('/', '-')}.png`), Buffer.from(png, 'base64'));
-      }
+      const tall = (await evaluate(`Math.round(document.getElementById('strip').getBoundingClientRect().height)`)).value, most = mobile ? 170 : 90;
+      if (text === 16 && !(tall <= most)) fails.push(tag + ': strip ' + tall + ' px tall, over ' + most);
+      if (shots && theme === 'light') await shot(`nst-${w}-${text}-${(view || 'page').replace('/', '-')}.png`);
+    }
+    const tag = `${w}x${h} ${text}px ${theme}`;
+    for (const f of (await evaluate(KEYED)).value || ['keyed measure failed']) fails.push(tag + ' keyed: ' + f);
+    if (mobile) for (const n of ['freq', 'mode', 'filter', 'power']) {
+      for (const f of (await evaluate(SHEET(n, 'open'))).value || ['sheet measure failed']) fails.push(tag + ' sheet ' + n + ': ' + f);
+      if (shots && theme === 'light') await shot(`nst-${w}-${text}-sheet-${n}.png`);
+      for (const f of (await evaluate(SHEET(n, 'close'))).value || ['sheet measure failed']) fails.push(tag + ' sheet ' + n + ': ' + f);
     }
   }
   await send('Emulation.clearDeviceMetricsOverride');
