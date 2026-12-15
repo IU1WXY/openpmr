@@ -10,6 +10,7 @@
 #include "pmr171_ft8_glue.h"
 #include "fx.h"
 #include "pmr171_cat_glue.h"
+#include "rxpanel.h"         /* keys-ind-2: RXP_SVOL */
 #include "pmr171_gps_glue.h"
 #include "pmr171_js8_glue.h"
 #include "js8_station.h"
@@ -144,8 +145,11 @@ const struct js8_station *Pmr171Js8_Station(uint32_t *msgs)
 const char *js8_cmd_name(int value) { (void)value; return NULL; }
 
 /* the key map's panels and SET's clock row */
-int32_t Pmr171Cat_RxGet(int c) { (void)c; return 0; }
-void Pmr171Cat_RxSet(int c, int32_t v) { (void)c; (void)v; }
+/* keys-ind-2: the speaker volume is kept, so volume 0 (muted) is only what a scene sets; it starts at
+ * SPKVOL_FRESH's 8 (firmware/codec/spkvol.h), the fresh store's volume. The other parameters read 0. */
+static int32_t sim_svol = 8;
+int32_t Pmr171Cat_RxGet(int c) { return c == RXP_SVOL ? sim_svol : 0; }
+void Pmr171Cat_RxSet(int c, int32_t v) { if (c == RXP_SVOL) sim_svol = v; }
 int32_t Pmr171Cat_CwGet(int c) { (void)c; return 0; }
 void Pmr171Cat_CwSet(int c, int32_t v) { (void)c; (void)v; }
 int UiDriver_Pmr171Action(int action) { (void)action; return 0; }
