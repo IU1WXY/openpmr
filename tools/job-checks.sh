@@ -16,6 +16,7 @@ $py -I tools/txtick/check.py >build/jc-txtick.log 2>&1; say "txtick check rc=$? 
 make -s -C firmware check test >build/jc-make.log 2>&1; say "firmware check test rc=$?"
 $py -I tools/panelsim/check.py >build/jc-panelsim.log 2>&1; say "panelsim check rc=$?"
 timeout 900 $py -m pytest -q -o tmp_path_retention_policy=failed tools/swd >build/jc-swd.log 2>&1; say "swd tests rc=$? $(tail -1 build/jc-swd.log | cut -c1-80)"
+[ -n "$targets" ] || say "builds: none (skipped)"
 for t in $targets; do
   w0=$(date +%s)
   while p=$(pgrep -o -f '^[^ ]*bash [^ ]*build-uhsdr\.sh'); do
