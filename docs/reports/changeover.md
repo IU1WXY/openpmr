@@ -39,5 +39,19 @@ Attributions "the user" and "in my words" in the shared files now read "@picocry
 | (new) imports, fail-safe, `CONTRIBUTING.md` and `project-rules.md` pointers | CLAUDE.md |
 | (new) Merging: the coordinator through `pr-merge.sh`, job agents stop at a draft | picocryptfan.md |
 
+## 2-6. Commits
+- 2, e96254c7 and 0c655811: `docs/working.md` one repository; merges through pull requests (agents stop at a draft; the coordinator merges master into the branch, checks once, `pr-merge.sh`); the paired-bases and fork-first rules gone.
+- 5, 23c4a14b: `pmr171-dev.md`: `<type>-<issue>-<slug>` branches, a draft pull request, never merge or run the merge tools; no docs worktree on master.
+- 3, d3a37e9e: `OPENPMR_VENV` (default `~/Work/.venv`) in merge-check, job-checks, stock-ana (also `STOCK_RE_DIR`) and build-uhsdr; pinmap and an swd test find the main checkout from the common git dir. `merge-check.sh` runs in its own worktree (refuses elsewhere: rc 2 from `/`), lock in the common git dir, and fails unless the tree is clean at the start and HEAD unchanged at the end; it records commit and tree (`tools/check-record.sh`). New job-checks target `none` (no builds).
+- 4, 218368ef and 0bcf19fb: `pr-merge.sh`, `doc-pr.sh`, `merge-push-guard.sh` on records; `tools/test-pr-merge.sh` (gh faked, a bare clone as GitHub): 29 passed, 0 failed on 0bcf19fb. Its first run, 27/2, failed on two setup bugs of the test (a fake master move with no content, a fork push named master), fixed in 0bcf19fb.
+- Docs-only list (`docs_only`, `tools/check-record.sh`): STATUS, README, CLAUDE, CONTRIBUTING, status-archive, working, project-rules, briefs, reports, maintainers, agents, the PR and issue templates. Why: `git grep` found no build, test or tool reading them (the readers read `docs/settings-app.md`, `development/hidden-settings.md`, `CHANGELOG.md`); mentions in comments don't read. Their record is the public-tree check on the head, run by `pr-merge.sh`.
+- GitHub's merge commits: authored by the merging account's noreply address. `picocryptfan.md`'s identity line says so; `pr-merge.sh` prints that author as GitHub's merge commit, then the branch's authors with counts, and flags neither.
+- 6, e9efda5b (guard) and 0554e1b2: `tools/txtick/check.py` checks H7 `main()` -> `mchfMain()` loop -> `UiDriver_TaskHandler_MainTasks` -> `Pmr171TxProtect_Tick` under the full image's flags; 37 tests (removed, commented, `#if 0`, rx-only, unknown macro, under an if, early return, moved). Run by job-checks and merge-check. CODEOWNERS: the first set, the merge tools, `tools/txtick/`, `docs/project-rules.md`; the comment says why the requesters and `ui_driver.c` aren't listed.
+
+## 7. Now out of step with the new flow (not edited)
+- STATUS.md Session handoff: step 3 ("Pull requests: none; job branches merge locally"), step 4 (`git -C uhsdr`, the fork's `pmr171`, a merge not pushed then `build/merge-check.sh`), "Last pull request merged: none" (#4 merged).
+- GUIDE §4 Git: status, brief and guide commits straight to the default branch and `doc-push.sh` (here: `doc-pr.sh`); an agent's docs worktree on the default branch (also `templates/agent.md`); "the script itself refuses to start from anywhere but the main checkout" and "while a merge check runs in the main checkout" (now any worktree, its own files); "the merge stays unpushed until its check passes" (now the up-to-date branch is checked and GitHub merges).
+- CONTRIBUTING.md (Aram's; proposals): drop "Until the changeover pull request lands ..."; Checks: merge-check runs in the branch's worktree, and `pr-merge.sh` wants it for every pull request that isn't docs only, not only `uhsdr/` code; the template's Checks comment says the same. aramder.md: no change needed.
+
 ## Next
-Item 2, `docs/working.md`.
+Item 8: the checks on the final commit, then the draft pull request.
