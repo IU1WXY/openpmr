@@ -1,7 +1,5 @@
 # sideband-free: every mode on USB or LSB (firmware)
 
-Branch `sideband-free` here and in the fork. Running record; final at the end of the job.
-
 ## Design
 - Picking LSB keeps the mode. On USB the passband sits above the dial, on LSB below it. LSB's audio is the RF turned over, so the codecs (FT8, FT4, JS8, WSPR, Olivia) get it mirrored back: audio f becomes 3000 - f. LSB at dial D then decodes as USB at D - 3000 Hz: the same text, USB's offsets at that dial. The rule lives in one place, `firmware/sbflip/sbflip.h` (`sbflip_hz` for tone frequencies, `sbflip_run` for sampled audio: 3 kHz low-pass, mix with 3 kHz, low-pass; 12 or 24 kHz, 121 or 241 taps, delay 10 ms).
 - The mode heard (`uk_mode_of`, the Mode row) keeps FT8, FT4, JS8, WSPR and Olivia on LSB as on USB. Sideband per mode in RAM (`uk_sb_*`): USB the first time a mode is picked, then the user's last pick. My pick for the MODE key and the Mode row: LSB or USB picked in one of those modes on the other sideband flips it and keeps the mode; picked on the sideband it already has, it leaves for plain SSB. STATE_SET and CAT set the demod and leave id 523, so they keep the mode.
@@ -18,6 +16,5 @@ Branch `sideband-free` here and in the fork. Running record; final at the end of
 3. Not done: the "fails with its key line taken out" runs; STATE and SETTING pushes checked by an oproto test; the sideband per mode kept over power off (RAM only now); RTTY, PSK and the dec_glue decoders not covered; the mirror's CPU cost on the radio not measured.
 
 ## Radio rows (receive only, for the coordinator)
-1. FT8 on 20 m (14.074 USB): decodes as before.
-2. MODE key, pick LSB: the Mode row stays FT8, demod LSB, dial stays 14.074. Tune to 14.077: the usual FT8 signals decode, same text, offsets as USB at 14.074.
-3. MODE key, pick USB: back to USB, the Mode row still FT8; tune back to 14.074, decodes again.
+1. FT8 on 14.074 USB decodes as before. MODE key, pick LSB: the Mode row stays FT8, demod LSB, dial stays 14.074. Tune to 14.077: the usual FT8 signals decode, same text, offsets as USB at 14.074.
+2. MODE key, pick USB: back to USB, the Mode row still FT8; tune back to 14.074, decodes again.
