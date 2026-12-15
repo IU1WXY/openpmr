@@ -21,3 +21,12 @@ Brief: `docs/briefs/screen-read.md`. Branch `screen-read`. No device; nothing ru
 ## Next
 - If step 2 reads: a full-frame path (SPI2 in receive, or a RAM routine), then a whole-screen check.
 - `docs/device-runs.md` has no screen row yet.
+## Part 2 (15 Dec 2026)
+- Why PD7 was low: the fork takes it low for a whole draw and lets it go only in `UiLcdHy28_LcdSpiFinishTransfer` (`ui_lcd_hy28.c`), after waiting out the DMA run (`UiLcdHy28_Pmr171_SpiIdle`); `SpiPixels` returns "with the last run on the wire". Fork read at 69d256ed0; that it matches merge 28's source is not checked.
+- The guard (a98c83ad) now keys on what marks a transfer: DMA1 stream 4 EN (the panel stream), and with SPI2 SPE set, CR1 CSTART set or SR TXC clear. PD7 found low is held low and never written; found high, each frame takes it low as before. Other SPI2 selects still must be high. Restore also reads back GPIOD MODER.
+- Tests: `tools/capped.sh python3 -I -m pytest -q tools/swd` on a98c83ad: 317 passed. New: read with PD7 held (probe and region), DMA in flight refused, TXC clear refused, stale flags with SPE off, another device selected. The fake panel now ends a read at a new command.
+- Radio, merge 28, receive only, no flash write, no key-up (records in `~/Work/pmr171-re/swd/runs/`):
+  1. 01:38:09 UTC `screen --write`: PD7 low, held; SPI2 CR1 1001 SR 101a, DMA off. RDDID on PI3 (SDA): 85 85 52 after 1 dummy clock; PI2 all 0. Restore read back as saved. The panel answers on its SDA line (settles `hardware-unknowns.md` row 68; the row is not yet updated).
+  2. 01:38:15 `--region 0,0,16,16`: PI3 PNG `screen-20261215T013824Z-pi3.png`; dummy offsets 0 and 8 both score 1.00, so the dummy count is not known. 01:38:37 `--dummy 8`: `screen-20261215T013847Z-pi3.png`. Neither compared with the screen yet.
+  3. `diag` after: first refused (no `--elf`); then with `--elf build/flash/merge28-08566dd3.elf` (01:39:14) it printed nothing and left no record; why is not known. The radio carrying on is not shown: next, rerun `run.py diag --elf build/flash/merge28-08566dd3.elf`.
+- Next: compare the two PNGs with the screen's top-left corner to settle the dummy count; update row 68; a full-frame path.
