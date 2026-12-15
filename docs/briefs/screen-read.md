@@ -19,3 +19,9 @@ The firmware (this job changes only `tools/swd/` and docs), flash writes of any 
 
 ## Report
 `docs/reports/screen-read.md`, at most 25 lines: can it be read (with evidence), the tool or plan B, tests, and the radio rows for the coordinator (RDDID first). Commit and push after each item (`git push -u origin screen-read` the first time). No process of yours left running. Hand back at most 3 lines, naming every check not run.
+
+## Part 2 (15 Dec 2026, the coordinator, after radio-check-16; a fresh agent, with the radio)
+`docs/reports/radio-check-16.md` (branch `radio-check-16`, 57e87f16): `screen --write` was refused twice by its guard: PD7 low, the panel always mid-transfer. Call budget 35, hard: 8 for reading (your part 1 report `docs/reports/screen-read.md`, the fork's panel driver: does it hold PD7 low between transfers, and what DMA or SPI state marks a transfer in flight?), 15 for the tool and its host tests, 9 for radio rows, 3 for the report.
+1. The guard keyed on what really marks a transfer in flight (SPI2 busy, TXC, the DMA stream's enable and count), not on PD7 if the firmware holds it low between transfers; with the core halted and no transfer in flight, the read goes ahead with PD7 as the firmware left it (ST7789V takes a new command with CS held low), and every pin and register is put back.
+2. The radio (the owner's standing rule, 15 Dec 2026: tests always allowed, never TX, nothing that can't be recovered): merge 28 is installed, receive only; you are the only job on the radio now. Row 2 (RDDID), then row 3 (a 16x16 region to PNG) if a line answers; `run.py diag` after, to show the radio carried on. No flash write, no key-up.
+3. A `## Part 2` in `docs/reports/screen-read.md` (at most 10 lines). Commit identity trashphyer <trashphyer@pm.me>; commit and push. No process of yours left running. Hand back at most 3 lines.
