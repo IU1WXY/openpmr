@@ -15,6 +15,12 @@
   const ROW_OF_STATE = [0, 1, 2, 2, 3, 4, 11, 11];           // STATE's mode -> the row: CW-R is CW, DIG-L and DIG-U are DIGI
   const SIDE_OF_STATE = ['LSB', 'USB', 'USB', 'LSB', '', '', 'LSB', 'USB'];   // CW is the upper side, CW-R the lower
   const PAIRS = [[0, 1], [0, 1], [3, 2], [3, 2], null, null, [6, 7], [6, 7]]; // STATE's mode -> its [lower, upper] modes
+  // nav-merge: the rows that start on USB (FT8, FT4, JS8, WSPR and Olivia). The sideband is never locked (the owner,
+  // 15 Dec 2026: "people need the ability to change the sideband if they choose to"): picking one of these rows sets
+  // USB the first time, and the user's own pick of the sideband on that row holds after that, kept per row in the
+  // page's storage like the CW settings. The row stays on the mode when the sideband changes: the radio's side of
+  // that is job sideband-free (uk_mode_of, firmware/uikeys/uikeys.c, moves FT8 on LSB to the LSB row until then).
+  const USB_FIRST = ['FT8', 'JS8', 'WSPR', 'FT4', 'Olivia'].map(n => O.RADIO_MODES.indexOf(n));
 
   // The row's choices for the list: the radio's names, then "other".
   const choices = () => O.RADIO_MODES.map((name, value) => ({ name, value })).concat([{ name: 'other', value: OTHER }]);
@@ -26,10 +32,20 @@
     return { row: known ? rowValue : (ROW_OF_STATE[stateMode] !== undefined ? ROW_OF_STATE[stateMode] : OTHER), fromRow: known,
       sideband: SIDE_OF_STATE[stateMode] || '' };
   }
-  // The sideband choices beside the list, as STATE modes to send: none for AM and FM.
+  // The sideband choices beside the list, as STATE modes to send: none for AM and FM, both on every other row.
   function sidebands(stateMode) {
     const p = PAIRS[stateMode];
     return p ? [{ name: 'LSB', mode: p[0] }, { name: 'USB', mode: p[1] }] : [];
+  }
+  // Picking a row: the sideband it should be on, 'USB' or the user's kept pick, for a USB_FIRST row; null otherwise.
+  const sideFor = (row, kept) => (USB_FIRST.includes(row) ? (kept && kept[row] === 'LSB' ? 'LSB' : 'USB') : null);
+  // The STATE mode for that side, from the pair STATE is on (USB and LSB when it is on none, as on AM or FM).
+  const sideMode = (stateMode, side) => (PAIRS[stateMode] || [0, 1])[side === 'LSB' ? 0 : 1];
+  // The user picked a sideband on a row: kept for a USB_FIRST row, so picking the row again brings it back.
+  function keep(kept, row, side) {
+    const k = Object.assign({}, kept);
+    if (USB_FIRST.includes(row) && (side === 'LSB' || side === 'USB')) k[row] = side;
+    return k;
   }
   // The notices fold while control is held (body.held); they come back as they were when it isn't.
   function dock(rootEl, held) {
@@ -98,7 +114,7 @@
     return { show, open: () => open, sync };
   }
 
-  const api = { OTHER, ROW_OF_STATE, SIDE_OF_STATE, SHEETS, choices, pick, shown, sidebands, dock, toggled, onEsc, tapCloses, labels, keyed, refresh, wire };
+  const api = { OTHER, ROW_OF_STATE, SIDE_OF_STATE, USB_FIRST, SHEETS, choices, pick, shown, sidebands, sideFor, sideMode, keep, dock, toggled, onEsc, tapCloses, labels, keyed, refresh, wire };
   if (typeof document !== 'undefined' && root.document === document) api.wired = wire(document);
   root.PmrStrip = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

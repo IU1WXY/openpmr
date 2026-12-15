@@ -1444,7 +1444,7 @@ int main(int argc, char** argv)
     region("mode", 0, 0, 254, 16);   /* the main view's status strip, to its items' end (the sim has no RTC) */
     region("svolt", 254, 0, 66, 16);   /* the strip's volts box (316 less 58 for "--.- V"): the supply on a warning */
     (void)th;
-    region("volt", 316 - 10 * 9, 50, 10 * 9, 17);   /* the VFO line's right (layout vfo): the supply on a warning */
+    region("volt", 316 - 10 * 9, 50, 10 * 9, 17);   /* the VFO line's right (layout vfo): the meter reading, never the supply (screen-diffs) */
     if (battery || batgreen || batyellow)   /* battery-colour: the strip's volts in their level's colour, none of the other two */
     {
         const mv_bat_t want = battery ? MV_BAT_RED : batgreen ? MV_BAT_GREEN : MV_BAT_YELLOW;
@@ -1452,8 +1452,8 @@ int main(int argc, char** argv)
         const int k = (int)want - (int)MV_BAT_GREEN;
         fprintf(man, "some svoltc 254 0 66 16 %04X 6\n", c[k]);
         fprintf(man, "none 254 0 66 16 %04X %04X\n", c[(k + 1) % 3], c[(k + 2) % 3]);
-        if (battery) { fprintf(man, "some voltc %u 50 %u 17 %04X 6\n", 316u - 10u * 9u, 10u * 9u, c[2]); }   /* red takes the S label's place */
-        else { fprintf(man, "none %u 50 %u 17 %04X %04X %04X\n", 316u - 10u * 9u, 10u * 9u, c[0], c[1], c[2]); }
+        /* the VFO line never shows the supply, red included (screen-diffs): no level colour there */
+        fprintf(man, "none %u 50 %u 17 %04X %04X %04X\n", 316u - 10u * 9u, 10u * 9u, c[0], c[1], c[2]);
     }
     if (!spec_only) area("wfall", sd.Slayout->wfall.x, sd.Slayout->wfall.y, sd.Slayout->wfall.w, sd.Slayout->wfall.h, 300);
     dump();

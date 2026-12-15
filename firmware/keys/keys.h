@@ -146,4 +146,16 @@ void keys_quad_feed(keys_quad_t *q, int a, int b);
 /* Detents since the last take, signed. Call with the feed's interrupt masked. */
 int32_t keys_quad_take(keys_quad_t *q);
 
+/* dial-own: the dial's read, ours in place of UHSDR's UiDriverEncoderRead. A running
+ * count that wraps at mask + 1 (mask one less than a power of two) and moves `per` counts
+ * a detent comes in; whole detents since the last read go out, signed, every one of them
+ * (a fast spin's several in one read too). What is left of a detent waits for the next
+ * read with its sign, so a bounce back cancels instead of counting a step back, as
+ * UHSDR's sum of absolute changes did. A change of half the range or more reads as the
+ * wrap the other way, as UHSDR's did. */
+typedef struct { uint32_t last; int32_t part; } keys_dial_t;
+
+void keys_dial_init(keys_dial_t *d, uint32_t count_now);
+int32_t keys_dial_take(keys_dial_t *d, uint32_t count, uint32_t mask, int32_t per);
+
 #endif

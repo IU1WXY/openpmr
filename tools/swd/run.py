@@ -30,6 +30,7 @@ import shutil
 import signal
 import struct
 import subprocess
+import importlib.util
 import sys
 import tempfile
 import threading
@@ -367,6 +368,65 @@ NOR_BATCH, NOR_WAIT_MS, NOR_RETRY_WAIT_MS = 64, 30, 300
 DEFAULT_NOR = "~/Work/pmr171-re/swd"
 NOR_FROM = {0: "no size", 1: "SFDP", 2: "JEDEC capacity code"}
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# screen (screen-read): the panel read back over SWD with the core halted, in screen.py; RDDID
+# alone without --region, the pixels of a small region with it.
+SCREEN_ROWS = ("screen",)
+
+
+def load_screen():
+    spec = importlib.util.spec_from_file_location(
+        "pmr171_screen", os.path.join(os.path.dirname(os.path.abspath(__file__)), "screen.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def screen_row(args, rec, tmp):
+    """screen's one session: guards, then screen.session through openocd's Tcl port."""
+    sc = load_screen()
+    try:
+        region = sc.parse_region(args.region) if args.region else None
+        kind = "pixels" if region else "probe"
+        if args.out and not args.out.endswith(".png"):
+            raise Refused("--out names a .png file")
+        frames = sc.plan(kind, region)
+        n = sum(len(sc.frame_ops(0, c, p, k)) for c, p, k in frames)
+        if args.dry_run:
+            print("dry run, nothing sent")
+            print("screen %s: halt; guard (PD7, PB13, PG3, PD6, PG7 high, SPI2 CSTART clear, pin "
+                  "modes; else resume and retry, %d tries); frames %s, %d register accesses; "
+                  "restore and read back; resume" % (kind, sc.GUARD_TRIES, ", ".join(
+                      "0x%02x" % c for c, _, _ in frames), n))
+            return 0, []
+        if not args.write:
+            raise Refused("screen drives PI1, PI3, PI8 and PD7 with the core halted: it needs --write")
+        g, line = run_guards(rec)
+        pids = other_openocd()
+        if pids:
+            raise Refused("another openocd started (pid %s)" % ", ".join(pids))
+        exe = shutil.which("openocd")
+        if not exe:
+            raise RunError("openocd not found on PATH")
+        bus = sc.OcdTcl(exe, OPENOCD_CFG, os.path.join(tmp, "sr-openocd.log"))
+        t0 = time.monotonic()
+        try:
+            st, out, ok = sc.session(bus, kind, region)
+        finally:
+            rc, log = bus.close()
+            rec.session("screen", bus.argv, rc, log)
+        png = None
+        if region:
+            png = args.out or os.path.join(os.path.expanduser(args.runs_dir),
+                                           "screen-%s.png" % utc("%Y%m%dT%H%M%SZ"))
+        lines = sc.summary(kind, st, out, ok, region, args.dummy, png)
+    except sc.Refused as e:
+        raise Refused(str(e))
+    except sc.RunError as e:
+        raise RunError(str(e))
+    lines.append("%d register accesses in %.1f s, the core halted throughout" % (n, time.monotonic() - t0))
+    for ln in lines:
+        rec.add(ln)
+    return (0 if ok else 1), [line] + lines
 
 
 class RowDone(Exception):
@@ -931,6 +991,7 @@ DIAG_SYM, DIAG_WORDS, DIAG_MAGIC = "pmr171_diag", 16, 0x44494147   # the fork's 
 DIAG_WORDS_RX = 18                                  # rx-sound's images: rx_set and rx_store
 DIAG_WORDS_DMA = 21                                 # rx-panel-dma's: lcd_dma, lcd_dma_fb, wf_lines at +72, +76, +80
 DIAG_WORDS_BK = 22                                  # nor-flash-3's: bk_seq at +84
+DIAG_WORDS_SC = 23                                  # scope-blank's: scope_bad at +88
 DEMOD_NAMES = {0: "USB", 1: "LSB", 2: "CW", 3: "AM", 4: "SAM", 5: "FM", 6: "DIGI", 7: "SSB stereo", 8: "IQ"}
 AGC_NAMES = ("very long", "long", "slow", "medium", "fast", "off")
 STORE_NAMES = {0x00: "serial EEPROM", 0x05: "error, no store", 0xAA: "RAM cache", 0xFF: "flash"}
@@ -1159,8 +1220,8 @@ def decode_diag(reads, ctx, rec):
         % (pk[0] & 1, pk[1] & 1, pk[0] >> 8 & 1, pk[1] >> 8 & 1, (pk[0] >> 16) * 10,
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
-        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + bk_lines(w2, nw) + screen_lines(w1, w2) + \
-        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx)   # an older image: no panel DMA line
+        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + bk_lines(w2, nw) + scope_lines(w2, nw) + screen_lines(w1, w2) + \
+        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx)   # an older image: no panel DMA line
 
 
 STORE_SYM, STORE_WORDS = "pmr171_store_state", 4   # misc/v_eprom/uhsdr_flash.c (rx-store; rx-keys' had 2)
@@ -1220,6 +1281,22 @@ def mpu_region_line(r, rbar, rasr):
                rasr >> 24 & 7, rasr >> 28 & 1, rasr >> 8 & 0xFF, "; covers bank 2" if over else ""))
 
 
+LKD_SYM, LKD_WORDS, LKD_MAGIC = "pmr171_linkdiag", 35, 0x4C4B4431   # the fork's pmr171_keys_glue.h (dial-own: words 30-34)
+
+
+def dial_lines(reads, ctx):
+    """dial-own: the radio's own knob, detent to LO write, and the main loop's longest pass."""
+    if ctx.get("lkd") is None:
+        return []
+    w = words_at(reads, ctx["lkd"], LKD_WORDS, 0)
+    if w is None:
+        return ["dial: the read of %s missing" % LKD_SYM]
+    if w[0] != LKD_MAGIC:
+        return ["dial: %s magic 0x%08x, not 0x%08x" % (LKD_SYM, w[0], LKD_MAGIC)]
+    return ["dial: %d detents read, %d timed to their LO write: last %d ms, longest %d ms" % tuple(w[30:34]),
+            "main loop: longest pass %d ms since boot, %d ms since the link's last clear" % (w[34], w[25])]
+
+
 def mpu_lines(reads, ctx):
     """MPU_Config's record of regions 3-15 left on before it, when the image has the symbol."""
     if ctx.get("mpu") is None:
@@ -1270,6 +1347,14 @@ def bk_lines(w, nw):
     if nw < DIAG_WORDS_BK:
         return []   # an older image: no line, so the capped summary keeps the lines it had
     return ["BK4819 writes: %d sequences run, %d skipped (a write not sent)" % (w[21] >> 16, w[21] & 0xFFFF)]
+
+
+def scope_lines(w, nw):
+    """The scope's FFT frames dropped for a magnitude not finite (scope-blank): a NaN or infinite
+    sample, codec gain or window word. Not zero is a problem."""
+    if nw < DIAG_WORDS_SC:
+        return []   # an older image: no line
+    return ["scope: %d FFT frames dropped (a magnitude not finite: NaN or infinite)" % w[22]]
 
 
 def dma_lines(w, rec, ctx, nw):
@@ -1453,6 +1538,7 @@ PROBLEM_FIELDS = (
     ("band path variant reads failed", r"^band path: .* (\d+) variant reads failed", _n()),
     ("panel DMA fallbacks", r"^panel DMA: runs \d+, fallbacks (\d+),", _n()),
     ("panel DMA timed out", r"^panel DMA: .*timed out (\d+),", _n()),
+    ("scope FFT frames dropped", r"^scope: (\d+) FFT frames dropped", _n()),
     ("band path FM moves refused", r"^expanders: .*FM moves refused (\d+)", _n()),
     ("band path last apply", r"^band path: .*last apply -?\d+ \((?!OK\)|none yet\))([^)]*)\)",
      lambda m: None),
@@ -1779,7 +1865,7 @@ def prepare(args, tmp, dry_run):
         if getattr(args, "since", None):
             ctx["since"] = read_since(args.since)
             ctx["since_wf"] = since_wf(args.since)
-        for n in (DIAG_WORDS_BK, DIAG_WORDS_DMA, DIAG_WORDS_RX, DIAG_WORDS):    # the newest layout the symbol's size holds
+        for n in (DIAG_WORDS_SC, DIAG_WORDS_BK, DIAG_WORDS_DMA, DIAG_WORDS_RX, DIAG_WORDS):    # the newest layout the symbol's size holds
             ctx["diag_n"] = n
             try:
                 a = diag_symbol(args.elf, words=n)
@@ -1808,8 +1894,14 @@ def prepare(args, tmp, dry_run):
             ctx["store_n"] = 2                                  # an image before rx-store
             ctx["store"] = diag_symbol(args.elf, STORE_SYM, 2, need=False)
         ctx["mpu"] = diag_symbol(args.elf, MPU_SYM, MPU_WORDS, need=False)
+        try:
+            ctx["lkd"] = diag_symbol(args.elf, LKD_SYM, LKD_WORDS, need=False)
+        except Refused as ex:
+            if " bytes in " not in str(ex):
+                raise
+            ctx["lkd"] = None                                   # an image before dial-own: no dial line
         log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
-                                                      (ctx["mpu"], MPU_WORDS))
+                                                      (ctx["mpu"], MPU_WORDS), (ctx["lkd"], LKD_WORDS))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
     if row == "key-code":
@@ -3629,7 +3721,11 @@ def on_stop(signum, frame):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
                                  "has each row.")
-    ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS + NOR_ROWS)
+    ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS + NOR_ROWS + SCREEN_ROWS)
+    ap.add_argument("--region", help="screen: x,y,w,h of the pixels to read (at most 1024); without it, RDDID only")
+    ap.add_argument("--out", help="screen: the PNG to write (default in --runs-dir)")
+    ap.add_argument("--dummy", type=int, choices=range(9), help="screen: dummy clocks before the pixels "
+                    "(default: the best guess from the data, reported as such)")
     ap.add_argument("--nor-dir", default=DEFAULT_NOR, help="nor-read: the folder for the dump (outside the repository)")
     ap.add_argument("elf", nargs="?", help="flash-boot-test: the ELF to write; diag: the running image's ELF, "
                     "for pmr171_diag's address; core-state: "
@@ -3714,6 +3810,10 @@ def main(argv=None):
     try:
         if args.row == "nor-read":
             code, s = nor_read(args, rec, tmp)
+            summary += s
+            raise RowDone
+        if args.row == "screen":
+            code, s = screen_row(args, rec, tmp)
             summary += s
             raise RowDone
         cmds, ctx = prepare(args, tmp, args.dry_run)

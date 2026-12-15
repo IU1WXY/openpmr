@@ -47,6 +47,45 @@ test('the sideband choices send STATE modes that show that sideband; none for AM
   assert.deepEqual(S.sidebands(7).map(x => O.MODES[x.mode]), ['DIG-L', 'DIG-U']);
 });
 
+test('nav-merge: the sideband is never locked; every row with a sideband flips it and keeps the row', () => {
+  assert.deepEqual(S.USB_FIRST.map(r => O.RADIO_MODES[r]), ['FT8', 'JS8', 'WSPR', 'FT4', 'Olivia']);
+  for (const row of S.USB_FIRST) for (const mode of [0, 1]) {
+    assert.deepEqual(S.sidebands(mode, row).map(x => x.name), ['LSB', 'USB'], O.RADIO_MODES[row]);
+    // the Mode row stays on the mode when the sideband changes: the list shows the row, STATE gives the side
+    assert.deepEqual(S.shown(row, mode), { row, fromRow: true, sideband: ['LSB', 'USB'][mode] }, O.RADIO_MODES[row]);
+  }
+  for (const name of ['DIGI', 'RTTY', 'PSK31', 'FreeDV'])
+    for (const mode of [6, 7]) assert.deepEqual(S.sidebands(mode, O.RADIO_MODES.indexOf(name)).map(x => O.MODES[x.mode]), ['DIG-L', 'DIG-U'], name);
+  for (const name of ['NavTex', 'DSC', 'Feld Hell', 'SSTV', 'WeFax', 'USB', 'LSB'])
+    for (const mode of [0, 1]) assert.deepEqual(S.sidebands(mode, O.RADIO_MODES.indexOf(name)).map(x => x.name), ['LSB', 'USB'], name);
+  assert.deepEqual(S.sidebands(4, O.RADIO_MODES.indexOf('APRS')), []);
+  assert.deepEqual(S.sidebands(1, S.OTHER).map(x => x.name), ['LSB', 'USB']);
+  assert.deepEqual(S.sidebands(1, null).map(x => x.name), ['LSB', 'USB']);   // no row from the radio: as before
+  // A pushed row, as the radio sends it when the mode changes on the radio: the list shows it, STATE gives the side
+  assert.deepEqual(S.shown(O.RADIO_MODES.indexOf('FT4'), 1), { row: O.RADIO_MODES.indexOf('FT4'), fromRow: true, sideband: 'USB' });
+  assert.deepEqual(S.shown(0, 0), { row: 0, fromRow: true, sideband: 'LSB' });   // FT8 then LSB at the radio: the row is LSB
+});
+
+test('nav-merge: picking a USB-first row sets USB once; the user\'s pick after that holds, per row', () => {
+  const ft8 = O.RADIO_MODES.indexOf('FT8'), js8 = O.RADIO_MODES.indexOf('JS8');
+  for (const row of S.USB_FIRST) assert.equal(S.sideFor(row, {}), 'USB', O.RADIO_MODES[row]);
+  for (const name of ['LSB', 'USB', 'CW', 'AM', 'FM', 'DIGI', 'RTTY', 'PSK31', 'FreeDV'])
+    assert.equal(S.sideFor(O.RADIO_MODES.indexOf(name), {}), null, name);   // only the USB-first rows set a side
+  assert.equal(S.sideFor(S.OTHER, {}), null);
+  let kept = S.keep({}, ft8, 'LSB');
+  assert.equal(S.sideFor(ft8, kept), 'LSB');   // FT8 picked again: the user's LSB holds
+  assert.equal(S.sideFor(js8, kept), 'USB');   // per row: JS8 still starts on USB
+  kept = S.keep(kept, ft8, 'USB');
+  assert.equal(S.sideFor(ft8, kept), 'USB');
+  assert.deepEqual(S.keep(kept, O.RADIO_MODES.indexOf('USB'), 'LSB'), kept);   // other rows: nothing kept
+  assert.deepEqual(S.keep(kept, ft8, ''), kept);
+  const before = {}; S.keep(before, ft8, 'LSB'); assert.deepEqual(before, {});   // a new map, the old one untouched
+  // the STATE mode for the side, from the pair STATE is on
+  assert.equal(S.sideMode(1, 'LSB'), 0); assert.equal(S.sideMode(0, 'USB'), 1);
+  assert.equal(O.MODES[S.sideMode(7, 'LSB')], 'DIG-L'); assert.equal(O.MODES[S.sideMode(6, 'USB')], 'DIG-U');
+  assert.equal(S.sideMode(4, 'USB'), 1);   // from AM: plain USB
+});
+
 test('the strip docks while control is held and undocks when it is not', () => {
   const cls = new Set(), el = { classList: { toggle: (c, on) => { if (on) cls.add(c); else cls.delete(c); } } };
   for (const [access, held] of [[O.Access.LISTEN, false], [O.Access.WAITING, false], [O.Access.CONTROL, true], [O.Access.LISTEN, false]]) {

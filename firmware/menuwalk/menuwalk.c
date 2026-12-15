@@ -255,3 +255,31 @@ int mw_row_text(unsigned row, bool tx_busy, unsigned n)
         return MW_ERR_BAD;
     return (st_table[row].flags & ST_F_TX) && tx_busy ? MW_ERR_BUSY : 0;
 }
+
+uint16_t mw_reply_seen(struct mw_owed *o, uint16_t seen, uint16_t h, uint16_t id, int from)
+{
+    if (seen == h)
+        return h;                           /* no change: nothing owed */
+    for (unsigned i = 0; i < o->n; i++)
+        if (o->id[i] == id) { o->from[i] = (int8_t)(from < 0 ? -1 : from); return h; }
+    if (o->n >= MW_OWED_MAX)
+        return seen;                        /* full: the scan pushes it to every port, the asker too */
+    o->id[o->n] = id; o->from[o->n] = (int8_t)(from < 0 ? -1 : from); o->n++;
+    return h;
+}
+
+int mw_owed_peek(const struct mw_owed *o, uint16_t *id, int *from)
+{
+    if (o->n == 0)
+        return 0;
+    *id = o->id[0]; *from = o->from[0];
+    return 1;
+}
+
+void mw_owed_drop(struct mw_owed *o)
+{
+    if (o->n == 0)
+        return;
+    for (unsigned i = 1; i < o->n; i++) { o->id[i - 1] = o->id[i]; o->from[i - 1] = o->from[i]; }
+    o->n--;
+}

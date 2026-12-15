@@ -31,6 +31,7 @@ void scope_set_log10(float (*f)(float)) { log10_fn = f ? f : log10f; }
 static float level(float m, float offset, float db_scale, float *min_level)
 {
     const float sig = offset + log10_fn(m) * db_scale;   /* UiSpectrum_ScaleFFTValue */
+    if (!isfinite(sig)) { return 1.0f; }   /* scope-blank: never a level, nor the AGC's floor */
     if (sig < *min_level) { *min_level = sig; }
     return sig < 1.0f ? 1.0f : sig;
 }
@@ -38,7 +39,7 @@ static float level(float m, float offset, float db_scale, float *min_level)
 float scope_columns(const float *avg, uint16_t n, float offset, float db_scale, uint16_t w, float *cols)
 {
     float tmp[2u * SCOPE_W_MAX];
-    float min_level = 100000.0f;
+    float min_level = SCOPE_NO_LEVEL;
     if (n == 0 || n > 2u * SCOPE_W_MAX || w == 0 || w > n) { return min_level; }
     /* UiSpectrum_ScaleFFT: display order */
     for (uint16_t i = 0; i < n / 2u; i++) { tmp[n - i - 1u] = level(avg[i + n / 2u], offset, db_scale, &min_level); }
@@ -64,7 +65,23 @@ float scope_columns(const float *avg, uint16_t n, float offset, float db_scale, 
 
 float scope_agc(float offset, float agc_rate, float min_level)
 {
-    return offset - agc_rate * (min_level - SCOPE_FLOOR_ROWS) / 5.0f;   /* UiSpectrum_RedrawSpectrum, state 4 */
+    if (!isfinite(offset)) { offset = 0.0f; }   /* scope-blank: a NaN offset would stay NaN */
+    if (!isfinite(min_level) || min_level >= SCOPE_NO_LEVEL) { return offset; }
+    const float next = offset - agc_rate * (min_level - SCOPE_FLOOR_ROWS) / 5.0f;   /* UiSpectrum_RedrawSpectrum, state 4 */
+    return isfinite(next) ? next : offset;
+}
+
+int scope_average(float *avg, const float *mag, uint16_t n, float k)
+{
+    for (uint16_t i = 0; i < n; i++) { if (!isfinite(avg[i])) { avg[i] = 1.0f; } }
+    if (!isfinite(k)) { return 0; }
+    for (uint16_t i = 0; i < n; i++) { if (!isfinite(mag[i])) { return 0; } }
+    for (uint16_t i = 0; i < n; i++)
+    {
+        const float a = (avg[i] - avg[i] * k) + mag[i] * k;   /* arm_scale, arm_sub, arm_scale, arm_add */
+        avg[i] = a >= 1.0f ? a : 1.0f;   /* "always >= 1"; a NaN can't pass (checked above) */
+    }
+    return 1;
 }
 
 uint16_t scope_marker(const scope_t *s, float offset_hz)

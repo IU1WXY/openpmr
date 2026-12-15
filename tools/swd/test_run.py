@@ -1694,6 +1694,25 @@ def test_diag_decodes_two_reads(rig):
 
 
 
+def test_diag_dial(rig):
+    """dial-own: pmr171_linkdiag's knob words and the longest passes, read after the diag block."""
+    lkd = 0x24003000
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_linkdiag" % (lkd, 4 * 35))
+    diag_mem(rig)
+    w = [0] * 35
+    w[0], w[25], w[30:35] = 0x4C4B4431, 95, [12, 9, 14, 41, 120]
+    rig.mem["words"].update({"0x%08x" % (lkd + 4 * i): v for i, v in enumerate(w)})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "mdw 0x%08x 35" % lkd in rig.calls()[1]
+    for line in ("dial: 12 detents read, 9 timed to their LO write: last 14 ms, longest 41 ms",
+                 "main loop: longest pass 120 ms since boot, 95 ms since the link's last clear"):
+        assert line in p.stdout, (line, p.stdout)
+    old = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_linkdiag" % (lkd, 4 * 30))
+    p = rig.run("diag", old)                                 # an image before dial-own: no dial line, no refusal
+    assert p.returncode == 0 and "dial:" not in p.stdout, p.stdout
+
+
 KEYLOG = 0x24001230
 
 
@@ -2576,6 +2595,20 @@ def test_diag_bk4819_sequences():
     assert run.bk_lines(w, 22) == ["BK4819 writes: 7 sequences run, 2 skipped (a write not sent)"]
     assert run.bk_lines(w[:21], 21) == []
     assert run.DIAG_WORDS_BK == 22
+
+
+def test_diag_scope_frames_dropped():
+    """scope-blank: pmr171_diag.scope_bad (+88), the FFT frames dropped; not zero is a problem."""
+    run = load_run()
+    w = [0] * 23
+    assert run.scope_lines(w, 23) == ["scope: 0 FFT frames dropped (a magnitude not finite: NaN or infinite)"]
+    assert run.problems_of(run.scope_lines(w, 23)) == {}
+    w[22] = 3
+    lines = run.scope_lines(w, 23)
+    assert run.problems_of(lines) == {"scope FFT frames dropped": (3, "scope FFT frames dropped 3")}
+    assert "scope FFT frames dropped 3" in run.problems_line(lines, {})
+    assert run.scope_lines(w[:22], 22) == []
+    assert run.DIAG_WORDS_SC == 23
 
 
 def test_ft8_mode_writes_only_its_byte():
