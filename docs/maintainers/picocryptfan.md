@@ -18,6 +18,7 @@ Applies only to agents working for @picocryptfan. These lines moved here from `C
 - Releases: a release or a tag needs my word (CORE §5.4, `LAUNCH.md`). After the first public release (which needs my word), until stable: "push daily updates on the github after release until the project is stabilized" (3 Dec 2026), a standing OK; its conditions are in `docs/release-1-roadmap.md` § After release.
 - Pushes: push each commit when it's made. Force-pushes, history rewrites, remote branch deletes and deletes of anything holding work: hand me the exact command; the permission check refuses them. Junk goes without asking (CORE §3.1).
 - Merging: the coordinator merges pull requests with `tools/pr-merge.sh` (`docs/working.md`, Merges); a job agent stops at an open draft pull request and never merges.
+- Approvals (15 Dec 2026, "for us only"): "when I need to approve something you will tell me. I will approve it here and you will run the command for me. You will include all approvals on my personal to do list so I never miss one when I ask you what I need to do or what we need to do". The coordinator runs `gh pr review <number> --approve` only for the pull request I approved in the session, and every approval waiting on me is listed in the status file's Waiting on me.
 
 ## How I work
 - Follow `CORE.md` in `picocryptfan/claude-working-guide` in every session (on my PC it's loaded already), and read the other guides by section when a task needs them (CORE §7). GUIDE.md §7 says where they are on my PC and in a cloud session.
