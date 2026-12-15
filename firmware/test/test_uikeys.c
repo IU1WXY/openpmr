@@ -275,6 +275,13 @@ static void test_band_mode(void)
     CHECK(uk_band_mode(m, a, 121500000) == UK_BM_AM);       /* the air band */
     CHECK(uk_band_mode(m, a, 118000000) == UK_BM_AM && uk_band_mode(m, a, 137000000) == UK_BM_AM);
     CHECK(uk_band_mode(m, a, 117999999) == UK_BM_USB && uk_band_mode(m, a, 137000001) == UK_BM_USB);
+    /* vhf-ui: FM over VHF and UHF; 60 m USB */
+    CHECK(uk_band_mode(m, a, 146520000) == UK_BM_FM && uk_band_mode(m, a, 144000000) == UK_BM_FM && uk_band_mode(m, a, 148000000) == UK_BM_FM);
+    CHECK(uk_band_mode(m, a, 151880000) == UK_BM_FM && uk_band_mode(m, a, 156800000) == UK_BM_FM && uk_band_mode(m, a, 162550000) == UK_BM_FM);
+    CHECK(uk_band_mode(m, a, 223500000) == UK_BM_FM && uk_band_mode(m, a, 446006250) == UK_BM_FM && uk_band_mode(m, a, 462562500) == UK_BM_FM);
+    CHECK(uk_band_mode(m, a, 430000000) == UK_BM_FM && uk_band_mode(m, a, 174000001) == UK_BM_USB && uk_band_mode(m, a, 143999999) == UK_BM_USB);
+    CHECK(uk_band_mode(m, a, 5330500) == UK_BM_USB && uk_band_mode(m, a, 5250000) == UK_BM_USB && uk_band_mode(m, a, 7000000) == UK_BM_LSB);
+    CHECK(uk_band_mode(m, a, 3500000) == UK_BM_LSB && uk_band_mode(m, a, 1810000) == UK_BM_LSB && uk_band_mode(m, a, 70000000) == UK_BM_USB);
     /* every band in the list gets a default from the rows */
     for (unsigned i = 0; i < uk_band_count; i++)
         CHECK(uk_band_mode(m, a, uk_bands[i].hz) <= UK_BM_AM);
