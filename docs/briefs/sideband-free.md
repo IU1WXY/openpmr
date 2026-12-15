@@ -19,3 +19,11 @@ The app (`nav-merge` does it), the band path and the TX rules and protections, c
 
 ## Report
 `docs/reports/sideband-free.md`, at most 20 lines. Commit identity trashphyer <trashphyer@pm.me>; commit and push after each item in both repositories (`git push -u origin sideband-free`). No process of yours left running. Hand back at most 3 lines.
+
+## Part 2 (15 Dec 2026, the coordinator, after the report at d8fe9408; a fresh agent)
+Part 1 (`docs/reports/sideband-free.md`): receive on LSB for FT8, FT4, JS8, WSPR and Olivia, the Mode row stays on the mode, the sideband per mode in RAM; sends still refused on LSB. Call budget 40, hard: 6 for reading (your report, the brief above), 20 for the code and tests, 10 for checks, 4 for the report.
+1. The rebuild part 1 left: `/tmp/sideband-free/build3.log` (its pid 875295 may still be waiting on the CPU; wait on it in calls of at most 280 s, never start a second): rc 0, warnings at most 36, layout ok, bank 1 free. If it failed, fix that first.
+2. TX on LSB for every mode part 1 covered: `fx_tx_sideband` where fx_run prepares the send, the same for JS8 and Olivia, and the USB-only checks (`Pmr171Ft8_Send`, `send_tick`, JS8 `usb_dig`, Olivia) take LSB. Host tests: the tones on LSB land at the right audio frequencies in the normal on-air order, so the signal on air is the same as on USB. No key-up: the radio rows stay receive only.
+3. Part 1's open checks: each new test fails with its key line taken out (say which lines); an oproto host test that STATE and the pushed SETTING carry the sideband after each way in.
+4. Not in this part, say so in the report: keeping the per-mode sideband over power off (waits on the store's v3, `store-v3-fix-3`); RTTY, PSK and CW (`decoders-own`, merging in batch 30: a part 3 merges master first).
+5. Checks: the host tests you change, then one `tools/build-uhsdr.sh firmware-pmr171` on the final commit. Never run a script of the main checkout. A `## Part 2` in the report (at most 8 lines). Commit identity trashphyer <trashphyer@pm.me>; plain one-line commit messages, no trailers; commit and push in both repositories. No process of yours left running. Hand back at most 3 lines.
