@@ -73,10 +73,21 @@ void meters_power(const meters_board_t *b, float fwd_avg, float rev_avg,
                   uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale,
                   meters_power_t *p)
 {
+    meters_power_scaled(b, fwd_avg, rev_avg, sensor_null, coupling, fwd_scale, METERS_SCALE_DEFAULT, p);
+}
+
+void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
+                         uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale,
+                         uint16_t meter_scale, meters_power_t *p)
+{
     float null_v = (float)((sensor_null - 100.0) / 1000.0);
     float c = (float)((coupling - 100.0) / 10.0);
-    power_from_adc(b, fwd_avg, null_v, 0.0f, &p->fwd_w, &p->fwd_dbm);
-    power_from_adc(b, rev_avg, null_v, c, &p->rev_w, &p->rev_dbm);
+    /* tx-meter: the unit's scale, a dB offset on both detectors (x1 out of range) */
+    if (meter_scale < METERS_SCALE_MIN || meter_scale > METERS_SCALE_MAX)
+        meter_scale = METERS_SCALE_DEFAULT;
+    const float g = meter_scale == METERS_SCALE_DEFAULT ? 0.0f : 10.0f * log10f(meter_scale / 100.0f);
+    power_from_adc(b, fwd_avg, null_v, g, &p->fwd_w, &p->fwd_dbm);
+    power_from_adc(b, rev_avg, null_v, c + g, &p->rev_w, &p->rev_dbm);
     p->fwd_w *= 1.0f + ((int)fwd_scale - 100) / 100.0f;
 
     if (p->fwd_w < 0.05) {                 /* no carrier */
@@ -136,7 +147,7 @@ bool meters_swr_trip(const meters_board_t *b, float swr, uint8_t threshold, uint
 void meters_init(meters_t *m, uint8_t model, uint8_t variant)
 {
     *m = (meters_t){ .b = meters_board(model, variant), .pwr = { .swr = 1.0f }, .pwr_other = { .swr = 1.0f },
-                     .trip_swr = 1.0f };
+                     .trip_swr = 1.0f, .meter_scale = METERS_SCALE_DEFAULT };
     m->temp_tried = false;
 }
 
@@ -190,9 +201,9 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     if (++m->pwr_n < METERS_PWR_SAMPLES)
         return false;
     const float fa = m->fwd_sum / METERS_PWR_SAMPLES, ra = m->rev_sum / METERS_PWR_SAMPLES;
-    meters_power(m->b, fa, ra, sensor_null, coupling, fwd_scale, &m->pwr);
+    meters_power_scaled(m->b, fa, ra, sensor_null, coupling, fwd_scale, m->meter_scale, &m->pwr);
     if (other_scale != fwd_scale)
-        meters_power(m->b, fa, ra, sensor_null, coupling, other_scale, &m->pwr_other);
+        meters_power_scaled(m->b, fa, ra, sensor_null, coupling, other_scale, m->meter_scale, &m->pwr_other);
     else
         m->pwr_other = m->pwr;
     const float s = m->pwr.swr, so = m->pwr_other.swr;
@@ -234,4 +245,62 @@ bool meters_fan_temp_c(const meters_t *m, int16_t *deg_c)
         return false;
     *deg_c = m->first_c;
     return true;
+}
+
+/* tx-meter: the last key-up's record */
+void meters_txlast_init(meters_txlast_t *r)
+{
+    *r = (meters_txlast_t){ .magic = METERS_TXLAST_MAGIC };
+}
+
+void meters_txlast_key(meters_txlast_t *r, bool keyed, uint32_t now_ms, uint32_t tx_hz)
+{
+    const bool was = (r->flags & METERS_TXL_KEYED) != 0;
+    if (keyed && !was) {
+        const uint32_t n = r->keyups + 1u;
+        meters_txlast_init(r);
+        r->keyups = n;
+        r->tx_hz = tx_hz;
+        r->start_ms = now_ms;
+        r->flags = METERS_TXL_KEYED;
+    } else if (!keyed && was) {
+        r->flags &= ~METERS_TXL_KEYED;
+    }
+    if (keyed)
+        r->keyed_ms = now_ms - r->start_ms;
+}
+
+static uint32_t txl_mw(float w)
+{
+    return w > 0.0f ? (w < 4.0e6f ? (uint32_t)(w * 1000.0f + 0.5f) : 4000000000u) : 0u;
+}
+
+void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const meters_drive_t *d)
+{
+    if (!(r->flags & METERS_TXL_KEYED))
+        return;
+    const uint32_t f = txl_mw(p->fwd_w), rv = txl_mw(p->rev_w);
+    if (f > r->fwd_mw || r->step == 0u) {
+        if (f > r->fwd_mw)
+            r->fwd_mw = f;
+        r->step = d->step;
+        r->dac = (uint32_t)d->dac1 | (uint32_t)d->dac2 << 16;
+        r->factor_x1000 = d->factor_x1000;
+        r->scales = (uint32_t)d->fwd_trim | (uint32_t)d->meter_scale << 16;
+    }
+    if (rv > r->rev_mw)
+        r->rev_mw = rv;
+    if (!(p->swr >= 1.0f))
+        r->flags |= METERS_TXL_SWR_BAD;
+    else {
+        const uint32_t s = p->swr < 4.0e7f ? (uint32_t)(p->swr * 100.0f + 0.5f) : 4000000000u;
+        if (s > r->swr_x100)
+            r->swr_x100 = s;
+    }
+}
+
+void meters_txlast_trip(meters_txlast_t *r, uint8_t reason, bool watt, bool swr)
+{
+    r->flags = (r->flags & ~0xFF00u) | (uint32_t)reason << 8
+             | (watt ? METERS_TXL_WATT : 0u) | (swr ? METERS_TXL_SWR : 0u);
 }

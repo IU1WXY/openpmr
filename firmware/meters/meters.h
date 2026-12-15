@@ -77,6 +77,46 @@ bool meters_temp_high(const meters_board_t *b, bool was_high, int16_t deg_c);
  * a row above it. True once count passes the row's swr_trip_count. */
 bool meters_swr_trip(const meters_board_t *b, float swr, uint8_t threshold, uint8_t *count);
 
+/* tx-meter: the power meter's scale, a per-unit setting in percent of the stock's watts (100 = the
+ * stock's formula, x1). Applied to forward and reflected alike, as a dB offset before the floors
+ * (UHSDR's coupling rule), so the SWR is the stock's at any scale. Out of range: x1. */
+#define METERS_SCALE_DEFAULT 100u
+#define METERS_SCALE_MIN     50u
+#define METERS_SCALE_MAX     5000u
+void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
+                         uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale,
+                         uint16_t meter_scale, meters_power_t *p);
+
+/* tx-meter: the last key-up's record, kept in RAM for an SWD read (run.py diag). 12 words. */
+#define METERS_TXLAST_MAGIC  0x54584C31u   /* "TXL1" */
+#define METERS_TXLAST_WORDS  12u
+#define METERS_TXL_KEYED     0x1u          /* keyed now */
+#define METERS_TXL_WATT      0x2u          /* the watt limit acted */
+#define METERS_TXL_SWR       0x4u          /* the SWR trip acted */
+#define METERS_TXL_SWR_BAD   0x8u          /* an invalid SWR (counted as over) was read */
+typedef struct {
+    uint32_t magic;
+    uint32_t keyups;          /* key-ups seen since start */
+    uint32_t tx_hz;           /* TX frequency at the key-up */
+    uint32_t keyed_ms;        /* how long it was keyed */
+    uint32_t fwd_mw, rev_mw;  /* peak forward, peak reflected, mW, as the meter (scaled, trimmed) */
+    uint32_t swr_x100;        /* peak SWR x100 */
+    uint32_t step;            /* power step at the forward peak */
+    uint32_t dac;             /* DAC1 channel 1 (low 16) and 2 (high 16) at the forward peak */
+    uint32_t factor_x1000;    /* the I/Q power factor x1000 at the forward peak */
+    uint32_t scales;          /* the forward trim (low 16) and the meter scale (high 16) */
+    uint32_t flags;           /* METERS_TXL_*; bits 8-15: the last trip's reason (txprotect's), 0 none */
+    uint32_t start_ms;        /* not in the read words: the key-up's tick */
+} meters_txlast_t;
+typedef struct { uint8_t step; uint16_t dac1, dac2; uint16_t factor_x1000, fwd_trim, meter_scale; } meters_drive_t;
+void meters_txlast_init(meters_txlast_t *r);
+/* Once per tick, keyed or not: a key-up starts a new record. */
+void meters_txlast_key(meters_txlast_t *r, bool keyed, uint32_t now_ms, uint32_t tx_hz);
+/* Each new reading while keyed: the peaks, and the drive at the forward peak. */
+void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const meters_drive_t *d);
+/* A trip while keyed: reason as txprotect's; watt and swr say which of the two it was. */
+void meters_txlast_trip(meters_txlast_t *r, uint8_t reason, bool watt, bool swr);
+
 /* Running state: the glue feeds raw counts, the meters keep the averages. */
 typedef struct {
     const meters_board_t *b;
@@ -93,6 +133,7 @@ typedef struct {
     float trip_swr, trip_fwd_w;    /* tx-vu-4: what the SWR trip and the watt limit take (meters_feed_pwr_trip) */
     uint32_t last_ms;              /* meters_tick: the last read, or the first tick */
     bool ticking;
+    uint16_t meter_scale;          /* tx-meter: METERS_SCALE_*, the glue sets it from the setting */
 } meters_t;
 
 void meters_init(meters_t *m, uint8_t model, uint8_t variant);
