@@ -9,7 +9,6 @@ Rules of the project that only some tasks need, moved word for word from `CLAUDE
 ## The stock firmware and unknown hardware
 
 - "Stock" means Guohetec's firmware, never UHSDR's (@picocryptfan, 8 Dec 2026). The stock may itself be broken (8 Dec 2026: "We also have to assume stock can potentially be broken. It's not known to be well built."): what we take from it is checked against measurement and guarded by our own protections. The tuner copies the stock in every behaviour and setting: "We do what stock did. For all tuner preferences and settings."
-- Stock features such as encryption and frequency hopping are kept and improved. No legal commentary in docs, briefs or replies: using them is the operator's call (@picocryptfan, 27 Nov 2026).
 - Unknown hardware is investigated (@picocryptfan, 8 Dec 2026: "If there is hardware or interactions we don't know anything about it must be investigated"): every chip, pin, bus or interaction not yet known goes on `docs/hardware-unknowns.md` with how it will be found out, and gets its job.
 
 ## Each new version on GitHub
