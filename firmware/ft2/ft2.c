@@ -389,7 +389,8 @@ int ft2_decode(struct ft2 *e)
         if (dup) continue;
         struct fx_decode *d = &e->list[e->nlist];
         char text[FX_TEXT_LEN];
-        if (ftx_message_decode(&m, &hash_if, text) != FTX_MESSAGE_RC_OK) continue;
+        ftx_message_offsets_t offs;   /* ft8_lib 9fec6ca: the fields' offsets, never NULL */
+        if (ftx_message_decode(&m, &hash_if, text, &offs) != FTX_MESSAGE_RC_OK) continue;
         if (fx_parse(text, d)) memset(d, 0, sizeof *d);     /* the fields and kind, as FT8 lists them */
         snprintf(d->text, sizeof d->text, "%s", text);
         float hz = (e->min_bin + c->freq_offset + (float)c->freq_sub / OSR) / FT2_SYMBOL_T;

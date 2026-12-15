@@ -308,7 +308,8 @@ void ft2_exec_decode(float* signal, int num_samples, char* results)
 
         /* Unpack message text */
         char text[FTX_MAX_MESSAGE_LENGTH];
-        ftx_message_rc_t unpack_rc = ftx_message_decode(&message, &hash_if, text) /* OpenPMR: ft8_lib 2.0 takes three arguments */;
+        ftx_message_offsets_t offs;   /* OpenPMR: ft8_lib 9fec6ca takes the offsets as a fourth argument */
+        ftx_message_rc_t unpack_rc = ftx_message_decode(&message, &hash_if, text, &offs);
         if (unpack_rc != FTX_MESSAGE_RC_OK)
             snprintf(text, sizeof(text), "Error [%d]", (int)unpack_rc);
 
