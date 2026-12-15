@@ -24,10 +24,14 @@ Brief `docs/briefs/tx-meter.md`. Branch `tx-meter` here (base ff385bf9) and in t
 3. Watt limit on, HF limit 10 W, step 25, 3 s: our watt limit is a trip. It unkeys after 25 results over the limit, and `diag` shows "the watt limit acted". It does not hold the output at 10 W (`docs/stock-firmware.md:113`), which differs from the brief's wording.
 4. SWR trip: only as the owner allows.
 
+## PA heat (the owner, 15 Dec)
+- Record: here `bb21f7d4`, fork `b3c983f6b`: `pmr171_txlast` gains 2 words (14): the PA temperature at key-up, its peak while keyed and at unkey (int16 degC, 0x8000 not known), and a heat-guard flag (a HIGH_TEMP or unknown-temperature trip). `test_meters` passes. `test_diag_txlast` FAILS at `bb21f7d4`: the drive and temperature lines aren't in the captured stdout, cause not known (it passed with 12 words at the run.py commit). The keyed step-down to the lowest power is not recorded.
+- Our heat guard (`firmware/txprotect/txprotect.c:19`, the PMR-171 row): readings outside -40 to 125 degC count as unknown and refuse a key-up (`:90`, `:172`). Hot at or above 71 (`:96`), cleared at or below 64 (`:98`). The stock (`docs/stock-firmware.md` TX protection row) refuses over 70 and clears at 64. In whole degrees that is the same. Row 52 of `hardware-unknowns.md` was not read.
+
 ## CW drive
 Not looked at (calls). CW at 10 W against FM's 23 W stays for its own job.
 
 ## Docs made out of date
 `docs/stock-firmware.md` trims bullet ("Ours (tx-cal-import)"): add the scale, setting 876.
 
-Next: the build check below, then the coordinator's merge check and rows 1-4.
+Next: fix `test_diag_txlast` (run it with `-s` and read the diag output), build on the final commits, then the merge check and rows 1-4.
