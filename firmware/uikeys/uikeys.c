@@ -782,3 +782,55 @@ int uk_carrier_tick(uk_carrier_t *c, uint32_t dt_ms, uint32_t ptt_presses, int k
         c->on = 0u;
     return why;
 }
+
+void uk_uncover_start(uk_uncover_t *u, int clear, unsigned covers)
+{
+    u->row = 0;
+    u->rows = 0;
+    u->clear = clear != 0;
+    u->part = u->clear ? UK_UC_CLEAR : UK_UC_FRAME;
+    u->covers = (uint8_t)covers;
+}
+
+/* The next band of rows u->row..height-1, at most band (0: all of them); false when none is left */
+static int uc_band(uk_uncover_t *u, int band, int height, int *y, int *h)
+{
+    if (u->row >= height)
+        return 0;
+    const int b = band > 0 ? band : height;
+    *y = u->row;
+    *h = height - u->row < b ? height - u->row : b;
+    u->row = (int16_t)(u->row + *h);
+    return 1;
+}
+
+int uk_uncover_step(uk_uncover_t *u, int band, int height, unsigned covers, int menu, int *y, int *h)
+{
+    if (u->part == UK_UC_NONE)
+        return UK_UC_NONE;
+    if ((uint8_t)covers != u->covers) {
+        u->part = UK_UC_NONE;   /* a screen opened: it covers the main view, and its close puts it back */
+        return UK_UC_NONE;
+    }
+    if (menu) {
+        uk_uncover_start(u, u->clear, covers);   /* UHSDR's menu: the whole of it again once the menu is gone */
+        return UK_UC_NONE;
+    }
+    if (u->part == UK_UC_CLEAR) {
+        if (uc_band(u, band, height, y, h))
+            return UK_UC_CLEAR;
+        u->part = UK_UC_FRAME;   /* every band cleared: the frame this pass */
+    }
+    if (u->part == UK_UC_SPEC_FILL) {
+        if (uc_band(u, band, u->rows, y, h))
+            return UK_UC_SPEC_FILL;
+        u->part = UK_UC_SPECTRUM;   /* the spectrum window's rows done: its grid and labels this pass */
+    }
+    const int p = u->part;
+    if (p == UK_UC_SPEC_START)
+        u->row = 0;   /* the window's rows from its first */
+    u->part = p == UK_UC_SPECTRUM ? UK_UC_NONE : (uint8_t)(p + 1);
+    return p;
+}
+
+void uk_uncover_rows(uk_uncover_t *u, int rows) { u->rows = (int16_t)(rows > 0 ? rows : 0); }

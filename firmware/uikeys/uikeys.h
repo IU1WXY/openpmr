@@ -311,4 +311,19 @@ typedef struct { uint8_t on; uint32_t ms, ptt; } uk_carrier_t;
 void uk_carrier_start(uk_carrier_t *c, uint32_t ptt_presses);
 int  uk_carrier_tick(uk_carrier_t *c, uint32_t dt_ms, uint32_t ptt_presses, int key, int tune);
 
+/* linked-off-2: the main view put back a part a main-loop pass (Pmr171UiKeys_Uncover), so no pass
+ * holds keys, CAT or link frames long: its clear in bands, then the frame, the strip, the frequency
+ * and the spectrum, each a pass of its own. A screen opening mid-way (the main view's cover count
+ * moved) cancels the rest: that screen covers it, and its close puts it back whole. UHSDR's menu
+ * up mid-way starts it over, so it runs whole once the menu is gone. */
+/* linked-off-3: the frame in two parts (its rows, then the meter's scale and the key line), the spectrum's
+ * init in three (layout and data, its window's rows a band a pass, the grid and labels) */
+enum { UK_UC_NONE = 0, UK_UC_CLEAR, UK_UC_FRAME, UK_UC_SCALE, UK_UC_REFRESH, UK_UC_FREQ, UK_UC_SPEC_START, UK_UC_SPEC_FILL, UK_UC_SPECTRUM };
+typedef struct { int16_t row, rows; uint8_t part, clear, covers; } uk_uncover_t;   /* part UK_UC_NONE: nothing staged */
+void uk_uncover_start(uk_uncover_t *u, int clear, unsigned covers);   /* a start mid-way starts over */
+/* This pass's part (UK_UC_CLEAR: rows *y..+*h), or UK_UC_NONE. covers: the cover count now; menu: UHSDR's menu up. */
+int uk_uncover_step(uk_uncover_t *u, int band, int height, unsigned covers, int menu, int *y, int *h);
+/* The spectrum window's rows, set at UK_UC_SPEC_START: UK_UC_SPEC_FILL then gives rows *y..+*h of it a band a pass. */
+void uk_uncover_rows(uk_uncover_t *u, int rows);
+
 #endif
