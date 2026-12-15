@@ -25,3 +25,8 @@ Branch `enc-step`: main 45f9b78e (from ff385bf9), fork d566cd8dd (from 69d256ed)
 2. **What would settle it**: `run.py diag` now prints `knob acts: N stepped, N woke the screen, N other; last act A, step H Hz` (`pmr171_knobdiag` KNB2, 16 words; test `test_diag_knob`). Row 3 again: if stepped is 20 and the screen still shows one step, the draw is at fault; if woke or other grows, that path. An image of part 1 (KNB1) prints a magic line for `knob:`.
 3. **10 kHz at start**: the load keeps any stored step the panel's list has (ui_configuration.c:1545-1551, part 1, "a pick is kept"); with the init's 1 kHz (ui_driver.c:2568) before it, 10 kHz can only be the stored index 7. Starting every power-on at 100 Hz would drop the user's pick, which part 1's brief kept: not changed, the coordinator's call. Whether the owner picked it or a press stored it is not known.
 4. **Not done**: the host test of item 3 (no cause to test against), the fix. Checks below.
+
+## Part 2 checks (main 654c74b5, fork b509798cc)
+- `pytest -k diag tools/swd/test_run.py`: 22 passed, 1 failed, `test_diag_knob` (the `knob dropped:` line not in the output with the 16-word KNB2 read). Not fixed: out of calls. Next: run `test_diag_knob` alone, print `p.stdout`, fix `knob_lines` or the test's rig words.
+- Full `test_run.py`: cut off by my 250 s `timeout`, no result. Host C tests: not run (no C test changed).
+- `tools/build-uhsdr.sh firmware-pmr171`: started 15 Dec under `timeout 560`, log `/home/user/.claude/jobs/8d7d82b5/tmp/es-p2/build.log`; result not read before hand-back (pids: 1042969 1042972 1042973 1052058 1052060 ).
