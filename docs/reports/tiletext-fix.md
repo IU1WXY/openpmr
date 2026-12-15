@@ -1,0 +1,9 @@
+# tiletext-fix: report (stopped at the call budget, no fix yet)
+
+Base: main 2f0b259b (brief on the merge-32 tree), fork 15d50bfad. No code changed; no build, host test or panelsim run made. Reading took 27 of the 35 calls, so the fix and checks were not reached.
+
+Traced (from the code, not yet from a run): the TEXT tile with the apps up runs `text_open()` then `home()` (`pmr171_uiapps_glue.c:2647-2656`); `home()` starts a staged clear, `Pmr171UiKeys_UncoverClear(0, W)` (`:2257`). Each `Pmr171UiKeys_Poll` pass runs `uncover_part()` first (`pmr171_uikeys_glue.c:989-991`), whose `UK_UC_CLEAR` part is `UiLcdHy28_DrawFullRect(uc_x, y, h, uc_w, Black)` (`:739`) in 40-row bands (`PMR171_BAND_ROWS 40u`, `ui_lcd_hy28.c:1308`): the same shape and colour as the cover in the log (x 0-319, y 0-39, 0x0000). Later in the same pass `Pmr171UiModes_Poll` (`pmr171_uikeys_glue.c:1060`) opens the CW text screen (`pmr171_uimodes_glue.c:684`), whose `Pmr171MainView_Hide(true)` bumps `covers`; the next pass `uk_uncover_step` sees the change and drops the rest (`firmware/uikeys/uikeys.c:882-885`). That accounts for one band alone being drawn.
+
+Not known yet: that this band is the logged draw (no trace run), which print 'DMR' at 25,37 is (the apps grid's or the text screen's), the draw order of that print against the band, which merge brought it (the staging is commit 462954e55, 11 Dec; whether merge 30 held it is not checked), and so whether the radio shows it.
+
+Next: build the main sim once (`tools/panelsim/mainbuild.py`), run only `tiletext` under `qemu-arm-static`, and list in record order the 'DMR' print, each full-width window over y 0-39, and the text screen's full fill; that settles the source and order. Then fix in the fork (likely: no band of a staged clear drawn in a pass where a screen opens over it, or the clear cancelled when the mode screen is about to open) with a host test in `firmware/test/test_uikeys.c`, then the brief's checks.
