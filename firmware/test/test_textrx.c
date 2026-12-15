@@ -261,9 +261,9 @@ int main(void)
     }
     printf("PSK31 (5 dB lower)  %5.2f %5.2f %5.2f %5.2f %5.2f %5.2f  (%.0f ns a sample)\n", r[0], r[1], r[2], r[3], r[4], r[5], ns_per_sample);
     CHECK(r[0] > 0.99 && r[1] > 0.99 && r[2] > 0.95, "PSK31 at +5, 0, -5 dB");
-    /* AFC: 30 Hz off either way; the symbol timing: any start */
-    const double off[4] = { 30, -30, 0, 0 }, st[4] = { 0.3, 0.3, 0.3123, 0.3297 };
-    for (int k = 0; k < 4; k++) {
+    /* AFC: 30 Hz off either way; the symbol timing: a start at each of the 8 phases of the 250 Hz grid */
+    const double off[10] = { 30, -30, 0, 0, 0, 0, 0, 0, 0, 0 }, st[10] = { 0.3, 0.3, 0.3, 0.304, 0.308, 0.312, 0.316, 0.320, 0.324, 0.328 };
+    for (int k = 0; k < 10; k++) {
         rs = 41; size_t n = gen_psk(PS, 1000 + off[k], st[k]); add_noise(n, 0);
         pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n);
         printf("PSK31 %+3.0f Hz, start %.4f s: \"%s\" AFC %.1f Hz\n", off[k], st[k], got, pskrx_freq(&dec.psk));
