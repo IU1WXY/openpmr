@@ -19,3 +19,12 @@ The band path and frequency apply (`bandpath-fix`), the scope (`scope-blank`), t
 
 ## Report
 `docs/reports/decoders-own.md`, at most 25 lines: each decoder's old and new, tests and the SNR table, the build, bytes, the radio rows. Commit and push after each item, in both repositories (`git push -u origin decoders-own` the first time in each). No process of yours left running (check by session, not memory). Hand back at most 3 lines, naming every check not run.
+
+## Part 2 (14 Dec 2026, the coordinator, after the report at fd3c8cc7)
+Nothing the radio did before may be lost (the owner, 14 Dec: "We literally went backwards from the last release"; "Don't leave loose ends like that ever"). Call budget 35 more, hard: 25 for the code and tests, 7 for checks, 3 for a `## Part 2` in your report (at most 8 lines).
+1. **PSK63 and PSK125** decode again, in ours, with host tests at SNR steps like PSK31's.
+2. **PSK TX's characters 128-255**: sent as the old encoder sent them (the full varicode table), not '?'; a host test over all 256 against the old table's codes.
+3. **The old CW decoder settings**: each one acts on ours as it did on the old (or, where it has no meaning in ours, the row is hidden and `development/hidden-settings.md` says which and why); tests per setting.
+4. **RTTY polarity**: following the sideband is right as a base; if the old had a reverse setting, it still reverses on top; tests both sidebands both ways.
+5. **The two keys no test catches** (`key: speed`, `key: qrn`): tests that fail with each taken out.
+6. Checks: `test_textrx` and the tests for your files, one `tools/build-uhsdr.sh firmware-pmr171` build (rc 0, warnings at most 36, layout ok, bank 1 free). Commit and push in both repositories. Hand back at most 3 lines, naming every check not run.
