@@ -180,7 +180,9 @@ test('the sheets on a stand-in page: open, Esc, outside taps, Hold to transmit, 
     assert.deepEqual(open(), ['filter']);
     fire(page.view, 'pointerdown');                            // outside: closes
     assert.deepEqual(open(), []);
-    fire(els['freq'], 'focus');                                // the dial opens the frequency's sheet
+    fire(els['freq'], 'focus');                                // the dial opens the frequency's sheet, on focus or a tap
+    assert.deepEqual(open(), ['freq']);
+    fire(page.view, 'pointerdown'); fire(els['freq'], 'click');
     assert.deepEqual(open(), ['freq']);
     fire(els['freq'], 'pointerdown');
     assert.deepEqual(open(), ['freq']);

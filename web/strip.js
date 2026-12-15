@@ -83,7 +83,7 @@
       return open;
     }
     for (const n of SHEETS) { const b = btn(n); if (b) b.addEventListener('click', () => show(toggled(open, n))); }
-    if (freq) freq.addEventListener('focus', () => show('freq'));   // the dial opens the frequency's sheet, with its step
+    if (freq) for (const ev of ['focus', 'click']) freq.addEventListener(ev, () => show('freq'));   // the dial opens the frequency's sheet, with its step
     doc.addEventListener('keydown', e => { if (e.key === 'Escape' && open) show(onEsc(open, strip.classList.contains('tx'))); });
     doc.addEventListener('pointerdown', e => {
       if (!open) return;

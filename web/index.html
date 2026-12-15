@@ -86,7 +86,9 @@ label.button-like { max-width: 100%; } label.button-like input { min-width: 0; m
 #strip { grid-area: strip; position: relative; z-index: 5; min-width: 0; display: flex; flex-wrap: wrap; align-items: end;
   gap: var(--s2); padding: var(--s2) var(--s4); background: var(--paper); box-shadow: inset 0 -1px 0 var(--line); }
 #strip.tx { box-shadow: inset 0 -3px 0 var(--tx); }
-#strip .dial { margin: 0; gap: var(--s2); flex-wrap: nowrap; align-self: center; }
+#strip .dial { margin: 0; display: grid; grid-template-columns: auto auto; column-gap: var(--s2); align-items: baseline; align-self: center; }
+#strip #txfreq { grid-column: 1 / -1; font-size: 0.75rem; }   /* a split's TX frequency under the dial, so the row stays one row */
+#strip #txfreq:empty { display: none; }
 #strip #freq { font-size: 1.75rem; }
 #strip .unit { font-size: 0.875rem; }
 #strip .tune { display: flex; gap: var(--s1); align-items: end; }
@@ -96,23 +98,23 @@ label.button-like { max-width: 100%; } label.button-like input { min-width: 0; m
 #strip .lab select, #strip .lab input { color: var(--ink); font-size: 0.9375rem; width: auto; min-height: 2.25rem; padding: var(--s1) var(--s2); }
 #strip #power { width: 4.5rem; }
 #strip .sheet-head, #strip .sheet-hint, #strip .sheet-btns { display: none; }
-.strip-meters { display: flex; gap: var(--s3); }
+.strip-meters { display: flex; gap: var(--s2); }
 .strip-meters .m { display: flex; flex-direction: column; }
 .strip-meters .m > span { font-size: 0.75rem; color: var(--muted); }
 .strip-meters b { font: 400 0.875rem var(--mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .strip-meters meter { height: 4px; }
 #strip.tx .m.sig { display: none; }
 #strip.tx .strip-meters b { font-weight: 650; }
-#strip .ptt-row { flex: 1 1 15rem; margin: 0; flex-wrap: nowrap; gap: var(--s2); }
-#strip #ptt { flex: 1 1 9rem; min-height: 3.25rem; font-size: 1rem; }
-#strip #ptt-why { flex: 1 1 7rem; font-size: 0.75rem; line-height: 1.3; max-height: 3.9em; overflow-y: auto; }
+#strip .ptt-row { flex: 1 1 11rem; margin: 0; flex-wrap: nowrap; gap: var(--s2); }
+#strip #ptt { flex: 1 1 7rem; min-height: 3.25rem; font-size: 1rem; }
+#strip #ptt-why { flex: 1 1 4rem; font-size: 0.75rem; line-height: 1.3; max-height: 3.9em; overflow-y: auto; }
 /* The control notices fold into one line while control is held. */
 body.held #ctl { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s2) var(--s4); margin-top: var(--s3);
   padding: var(--s1) var(--s3); border-left: 4px solid var(--accent); background: var(--panel); font-size: 0.9rem; }
-body.held #ctl .notice { margin: 0; padding: 0; border: 0; background: none; display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s2); min-width: 0; }
+body.held #ctl .notice { margin: 0; padding: 0; border: 0; background: none; display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s2); }
 body.held #ctl .notice[hidden], body.held #ctl [hidden] { display: none; }
 body.held #ctl .notice p { margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-body.held #ctl .row { flex-wrap: nowrap; }
+body.held #ctl .row { flex: none; flex-wrap: nowrap; }
 body.held #ctl button { flex: none; min-height: 32px; padding: 2px var(--s2); }
 body.held #operator-text { display: none; }
 @media (max-width: 40rem) {
@@ -228,6 +230,7 @@ main.shell { max-width: none; margin: 0; padding: 0; display: grid; height: 100v
 body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minmax(18rem, 26rem) minmax(0, 1fr); }
 .side { grid-area: side; min-height: 0; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); padding: var(--s3) 0; }
 .side header { padding: 0 var(--s4) var(--s3); }
+.side, .col, .scope-col { position: relative; }   /* what a column holds stays inside it, scrolled with it */
 .col { grid-area: col; min-width: 0; min-height: 0; overflow-y: auto; padding: 0 var(--s5) var(--s6); }
 .scope-col { grid-area: scope; min-width: 0; min-height: 0; overflow-y: auto; padding: var(--s3); border-left: 1px solid var(--line); }
 .view { min-width: 0; overflow-x: auto; padding-top: var(--s4); }

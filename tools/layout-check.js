@@ -80,7 +80,7 @@ const KEYED = `(() => {
 const SHEET = (n, step) => `(() => {
   const out = [], sh = document.getElementById('sheet-${n}'), s = document.getElementById('strip'), b = document.getElementById('ptt');
   const isOpen = () => sh.classList.contains('open') && getComputedStyle(sh).display !== 'none';
-  const open = () => { if ('${n}' === 'freq') { document.getElementById('freq').blur(); document.getElementById('freq').focus(); } else document.getElementById('sb-${n}').click(); };
+  const open = () => document.getElementById('${n}' === 'freq' ? 'freq' : 'sb-${n}').click();
   const esc = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   const tap = () => document.querySelector('.col').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
   if ('${step}' === 'open') {
