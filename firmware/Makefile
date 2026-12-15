@@ -1077,3 +1077,26 @@ run-bkglue: $(BKG_T)
 build/test_bk_glue: test/test_bk_glue.c $(wildcard test/bkglue_stub/*.h) $(BKG_SRC) $(BK) | build
 	cp $(BKG_SRC) build/bkg_src.c
 	$(CC) $(CFLAGS) -Itest/bkglue_stub -I$(dir $(BKG_SRC)) -Ibk4819 -DGLUE_SRC='"$(abspath build/bkg_src.c)"' test/test_bk_glue.c $(BK) -o $@
+
+# ft2: FT2 on ft8_lib (firmware/ft2, docs/reports/ft2-core.md). POTACAT's FT2
+# (third_party/ft2, GPL-3.0-or-later) is built only as the host tests' reference.
+FT2      = ft2/ft2.c
+FT2_REF  = $(addprefix third_party/ft2/,ft2_encode.c ft2_decode.c ft2_sync.c)
+FT2_REFO = $(patsubst third_party/ft2/%.c,build/ft2ref/%.o,$(FT2_REF))
+test: run-ft2
+.PHONY: run-ft2 ft2-table ft2-size
+run-ft2: build/test_ft2
+	timeout 300 ./build/test_ft2
+ft2-table: build/test_ft2
+	timeout 1800 ./build/test_ft2 --table
+build/ft2ref/%.o: third_party/ft2/%.c third_party/ft2/ft2_constants.h | build
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Ithird_party -Ithird_party/ft2 -c $< -o $@
+build/test_ft2: $(ARN) $(FX) $(FT2) ft2/ft2.h test/test_ft2.c $(FTL_OBJ) $(FX_H) $(FT2_REFO) | build
+	$(CC) $(CFLAGS) -Ift2 $(filter %.c %.o,$^) -o $@ -lm
+# ours on the M7 at -Os, and its deepest stacks (ft8-size has ft8_lib's and fx's)
+ft2-size: | build
+	@mkdir -p build/m7
+	$(M7) -std=c11 -Wall -Wextra -Werror -Iarena -Ift8 -Ift2 -I$(FTL_DIR) -c $(FT2) -o build/m7/ft2.o
+	arm-none-eabi-size build/m7/ft2.o | tail -1
+	@sort -k2 -n -r build/m7/ft2.su | head -3

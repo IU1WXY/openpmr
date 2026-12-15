@@ -1,0 +1,235 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * FT2 (firmware/ft2) on the host: the frame against POTACAT's encoder
+ * (third_party/ft2), each way decoded by the other side's decoder, the message
+ * set, time and frequency offsets, the 48 kHz feed, and decodes at SNR steps
+ * in AWGN. --table prints the SNR table for ours and POTACAT's decoder. */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "arena.h"
+#include "ft2.h"
+#include "ft8/encode.h"
+#include "ft8/message.h"
+#include "ft8/constants.h"
+
+/* POTACAT lib/ft2 (third_party/ft2) */
+int ft2_exec_encode(char *message, float frequency, float *signal);
+void ft2_exec_decode(float *signal, int num_samples, char *results);
+
+#define M_PI_D 3.14159265358979323846
+static int fails, checks;
+#define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+#define SLOT_N  (FT2_PERIOD_MS * 12)          /* 45 600 samples at 12 kHz */
+#define REF_N   30240                         /* POTACAT's FT2_TX_SAMPLES */
+static float slot_buf[SLOT_N * 4];
+static float ref_buf[REF_N];
+static uint8_t mem[160 * 1024];
+static struct arena A;
+static char their_out[4096];
+
+static uint64_t rng = 0x9E3779B97F4A7C15ull;
+static double urand(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return ((rng >> 11) + 0.5) / 9007199254740992.0; }
+static float gauss(void) { return (float)(sqrt(-2.0 * log(urand())) * cos(2.0 * M_PI_D * urand())); }
+
+/* noise of sigma 0.05 over 0..rate/2, and amplitude for snr dB in 2500 Hz */
+#define SIGMA 0.05f
+static float amp_for(float snr, uint32_t rate) { return sqrtf(2.0f * powf(10.0f, snr / 10.0f) * SIGMA * SIGMA * 2500.0f / (rate / 2.0f)); }
+
+/* the slot: noise (when snr < 99), our FT2 send of text at hz starting t0 s in */
+static int make_slot(const char *text, float hz, float t0, float snr, uint32_t rate)
+{
+    const uint32_t n = SLOT_N * (rate / 12000u);
+    struct fx_tx t;
+    if (ft2_tx_prepare(&t, text, hz, rate, (uint32_t)(t0 * 1000.0f + 0.5f))) return -1;
+    const float a = snr < 99.0f ? amp_for(snr, rate) : 0.5f;
+    for (uint32_t i = 0; i < n; i++) slot_buf[i] = snr < 99.0f ? SIGMA * gauss() : 0.0f;
+    float tmp[512];
+    uint32_t pos = 0, got;
+    while ((got = fx_tx_fill(&t, tmp, 512)) > 0)
+        for (uint32_t i = 0; i < got && pos < n; i++) slot_buf[pos++] += a * tmp[i];
+    return 0;
+}
+
+/* feeds slot 100 and the start of 101 in 10 ms pieces, decodes; the count */
+static int run_slot(struct ft2 *e, uint32_t rate)
+{
+    const uint32_t n = SLOT_N * (rate / 12000u), step = rate / 100u;
+    static int64_t next = 100;                /* a new slot each run: a slot is decoded once */
+    const int64_t t0 = next++ * FT2_PERIOD_MS;
+    for (uint32_t i = 0; i < n; i += step) ft2_feed(e, slot_buf + i, step, t0 + i * 1000LL / rate);
+    if (!(ft2_poll(e, t0 + FT2_PERIOD_MS, NULL) & FX_EV_DECODE)) return -1;
+    return ft2_decode(e);
+}
+
+static struct ft2 *open12(uint32_t rate)
+{
+    struct ft2_cfg c;
+    enum arena_rc rc;
+    ft2_cfg_default(&c, rate);
+    struct ft2 *e = ft2_open(&A, &c, &rc);
+    CHECK(e != NULL);
+    return e;
+}
+
+static const struct fx_decode *find(struct ft2 *e, const char *text)
+{
+    int n;
+    const struct fx_decode *l = ft2_list(e, &n);
+    for (int i = 0; i < n; i++) if (strcmp(l[i].text, text) == 0) return &l[i];
+    return NULL;
+}
+
+/* the strongest of the four tones in the middle half of each symbol */
+static void tones_of(const float *x, float f0, uint8_t *out)
+{
+    for (int k = 0; k < FT4_NN; k++) {
+        float best = -1.0f;
+        for (int t = 0; t < 4; t++) {
+            float re = 0, im = 0, w = 2.0f * (float)M_PI_D * (f0 + t * 12000.0f / FT2_NSPS) / 12000.0f;
+            for (int j = FT2_NSPS / 4; j < 3 * FT2_NSPS / 4; j++) {
+                re += x[k * FT2_NSPS + j] * cosf(w * j); im += x[k * FT2_NSPS + j] * sinf(w * j);
+            }
+            if (re * re + im * im > best) { best = re * re + im * im; out[k] = (uint8_t)t; }
+        }
+    }
+}
+
+/* FT2's frame is FT4's tones at 288 samples a symbol: POTACAT's waveform and ours */
+static void test_frame(void)
+{
+    ftx_message_t m;
+    ftx_message_init(&m);
+    CHECK(ftx_message_encode(&m, NULL, "CQ K1ABC FN42") == FTX_MESSAGE_RC_OK);
+    uint8_t want[FT4_NN], theirs[FT4_NN], ours[FT4_NN];
+    ft4_encode(m.payload, want);
+    char msg[] = "CQ K1ABC FN42";
+    CHECK(ft2_exec_encode(msg, 1000.0f, ref_buf) == 0);
+    tones_of(ref_buf, 1000.0f, theirs);
+    CHECK(make_slot("CQ K1ABC FN42", 1000.0f, 0.0f, 100.0f, 12000) == 0);
+    tones_of(slot_buf, 1000.0f, ours);
+    int dt = 0, do_ = 0;
+    for (int k = 0; k < FT4_NN; k++) { dt += theirs[k] != want[k]; do_ += ours[k] != want[k]; }
+    printf("frame: %d of %d tones differ from FT4's in POTACAT's waveform, %d in ours\n", dt, FT4_NN, do_);
+    CHECK(dt == 0);
+    CHECK(do_ == 0);
+}
+
+/* each side's signal through the other side's decoder */
+static void test_cross(void)
+{
+    struct ft2 *e = open12(12000);
+    char msg[] = "K1ABC W9XYZ R-07";
+    CHECK(ft2_exec_encode(msg, 1500.0f, ref_buf) == 0);
+    for (int i = 0; i < REF_N; i++) slot_buf[6000 + i] = 0.5f * ref_buf[i] + SIGMA * gauss();
+    for (int i = 0; i < 6000; i++) slot_buf[i] = SIGMA * gauss();
+    for (int i = 6000 + REF_N; i < (int)SLOT_N; i++) slot_buf[i] = SIGMA * gauss();
+    CHECK(run_slot(e, 12000) >= 1);
+    CHECK(find(e, "K1ABC W9XYZ R-07") != NULL);
+    ft2_close(e);
+    CHECK(make_slot("W9XYZ K1ABC RR73", 1200.0f, 0.3f, 0.0f, 12000) == 0);
+    ft2_exec_decode(slot_buf, SLOT_N, their_out);
+    CHECK(strstr(their_out, ",W9XYZ K1ABC RR73\n") != NULL);
+    printf("cross: POTACAT's decoder gave: %.*s", 60, their_out);
+}
+
+static const char *msgs[] = {
+    "CQ K1ABC FN42", "CQ 123 K1ABC FN42", "K1ABC W9XYZ EN37", "W9XYZ K1ABC -12", "K1ABC W9XYZ R-07",
+    "W9XYZ K1ABC RRR", "K1ABC W9XYZ RR73", "W9XYZ K1ABC 73", "TNX BOB 73 GL",
+};
+
+/* the message set, each at its own frequency and start, -6 dB */
+static void test_messages(void)
+{
+    struct ft2 *e = open12(12000);
+    for (unsigned i = 0; i < sizeof msgs / sizeof msgs[0]; i++) {
+        const float hz = 400.0f + 250.0f * i, t0 = 0.1f * i;
+        CHECK(make_slot(msgs[i], hz, t0, -6.0f, 12000) == 0);
+        CHECK(run_slot(e, 12000) >= 1);
+        const struct fx_decode *d = find(e, msgs[i]);
+        CHECK(d != NULL);
+        if (!d) { int n; const struct fx_decode *l = ft2_list(e, &n); printf("  not decoded: %s (listed %d: '%s')\n", msgs[i], n, n ? l[0].text : ""); continue; }
+        CHECK(fabsf(d->hz - hz) <= 11.0f);
+        CHECK(abs(d->dt_cs - (int)lrintf(t0 * 100.0f)) <= 3);
+    }
+    const struct fx_decode *d = NULL;
+    CHECK(make_slot("CQ K1ABC FN42", 1000.0f, 0.2f, -6.0f, 12000) == 0 && run_slot(e, 12000) >= 1);
+    CHECK((d = find(e, "CQ K1ABC FN42")) != NULL && d->kind == FX_K_CQ && strcmp(d->call_de, "K1ABC") == 0 && strcmp(d->grid, "FN42") == 0);
+    CHECK(ft2_tx_prepare(ft2_txbuf(e), "THIS IS NOT A MESSAGE AT ALL", 1000.0f, 12000, 0) == -1);
+    printf("messages: %u, arena %zu bytes\n", (unsigned)(sizeof msgs / sizeof msgs[0]), ft2_arena_used(e));
+    ft2_close(e);
+}
+
+/* the 48 kHz feed, and a frame late in the slot (1.2 s in) */
+static void test_rate_and_late(void)
+{
+    struct ft2 *e;
+    struct ft2_cfg c;
+    enum arena_rc rc;
+    ft2_cfg_default(&c, 48000);
+    CHECK((e = ft2_open(&A, &c, &rc)) != NULL);
+    CHECK(make_slot("CQ K1ABC FN42", 2100.0f, 0.5f, -6.0f, 48000) == 0);
+    CHECK(run_slot(e, 48000) >= 1 && find(e, "CQ K1ABC FN42") != NULL);
+    ft2_close(e);
+    e = open12(12000);
+    CHECK(make_slot("W9XYZ K1ABC 73", 800.0f, 1.2f, -6.0f, 12000) == 0);
+    CHECK(run_slot(e, 12000) >= 1 && find(e, "W9XYZ K1ABC 73") != NULL);
+    ft2_close(e);
+}
+
+/* decodes out of trials at each SNR: ours always, POTACAT's with theirs set */
+static void snr_step(struct ft2 *e, float snr, int trials, bool theirs, int *ok, int *ok_ref, float *snr_mean)
+{
+    *ok = *ok_ref = 0;
+    float sum = 0.0f;
+    for (int i = 0; i < trials; i++) {
+        const float hz = 300.0f + 2300.0f * (float)urand(), t0 = 0.05f + 1.0f * (float)urand();
+        const char *text = msgs[i % 8];
+        make_slot(text, hz, t0, snr, 12000);
+        if (theirs) {
+            char want[64];
+            snprintf(want, sizeof want, ",%s\n", text);
+            ft2_exec_decode(slot_buf, SLOT_N, their_out);
+            *ok_ref += strstr(their_out, want) != NULL;
+        }
+        run_slot(e, 12000);
+        const struct fx_decode *d = find(e, text);
+        if (d) { (*ok)++; sum += d->snr; }
+    }
+    *snr_mean = *ok ? sum / *ok : NAN;
+}
+
+static void test_snr(bool table)
+{
+    struct ft2 *e = open12(12000);
+    int ok, ok_ref;
+    float est;
+    if (table) {
+        printf("SNR (dB, 2500 Hz) | ours | POTACAT's | our SNR estimate (mean)\n");
+        for (float s = -20.0f; s <= -4.0f; s += 2.0f) {
+            snr_step(e, s, 20, true, &ok, &ok_ref, &est);
+            printf("%5.0f | %2d/20 | %2d/20 | %5.1f\n", s, ok, ok_ref, est);
+        }
+    }
+    snr_step(e, -8.0f, 10, false, &ok, &ok_ref, &est);
+    printf("snr -8 dB: %d/10, estimate %.1f\n", ok, est);
+    CHECK(ok == 10);
+    CHECK(fabsf(est + 8.0f) <= 3.0f);
+    snr_step(e, -24.0f, 10, false, &ok, &ok_ref, &est);
+    CHECK(ok == 0);
+    ft2_close(e);
+}
+
+int main(int argc, char **argv)
+{
+    const bool table = argc > 1 && strcmp(argv[1], "--table") == 0;
+    CHECK(arena_init(&A, mem, sizeof mem) == ARENA_OK);
+    test_frame();
+    test_cross();
+    test_messages();
+    test_rate_and_late();
+    test_snr(table);
+    printf("test_ft2: %d checks, %d failed\n", checks, fails);
+    return fails ? 1 : 0;
+}
