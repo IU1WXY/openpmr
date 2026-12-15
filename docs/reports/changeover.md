@@ -70,4 +70,5 @@ Attributions "the user" and "in my words" in the shared files now read "@picocry
 - Suggestion 7, 576e91f6: job-checks writes "builds: none (skipped)". Suggestion 9, 38995e8f and 059411e9: "in both repositories" gone; `~/Work/pmr171-re` moved to picocryptfan.md; attributions back ("@picocryptfan, 8 Dec 2026" in the shared file, "the user, 29 Nov 2026" in picocryptfan.md); `OPENPMR_WT_DIR` in `wt-new.sh`, `STOCK_RE_DIR` in `swd/run.py` and `calib/check.py`, same defaults. Not done: the branch-name item.
 - Docs-only change, ca922c25: `docs/working.md` (approvals, doc-pr's checks, the ruleset).
 - The owner's approvals rule (15 Dec 2026, for picocryptfan's agents only), 96ea5f5a (rules only): word for word in picocryptfan.md, What my agents may do without asking.
-Next: the checks.
+- Checks: `tools/job-checks.sh . none` on 685180ad (code as now): txtick rc 0, firmware check test rc 0, panelsim rc 0, swd 345 passed, "builds: none (skipped)". On 909ac664: `tools/test-pr-merge.sh` 44 passed, 0 failed; txtick tests 45 passed; public-tree check 0 differences. `tools/calib/check.py` ok on the uncommitted change (now 059411e9). Not run: `merge-check.sh` (the coordinator's), the firmware builds, `wt-new.sh` (`OPENPMR_WT_DIR`, untested).
+- Next: the coordinator's merge check and review; the pull request stays a draft.
