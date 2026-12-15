@@ -67,9 +67,10 @@ static inline uint16_t filtsel_width_path(filtsel_get_t get, uint16_t n, unsigne
     }
     return first;
 }
-/* the path after cur; from a path the mode doesn't allow, the one after the mode's default; 0 when none */
-static inline uint16_t filtsel_bw_next(filtsel_get_t get, uint16_t n, unsigned fmode, uint16_t cur,
-                                       filtsel_dflt_t want, uint16_t custom)
+/* the path one width from cur, wider (dir >= 0) or narrower; the order wraps: narrowest .. widest, custom,
+ * narrowest. From a path the mode doesn't allow, one from the mode's default; 0 when none (part 2: the knob) */
+static inline uint16_t filtsel_bw_step(filtsel_get_t get, uint16_t n, unsigned fmode, uint16_t cur,
+                                       filtsel_dflt_t want, uint16_t custom, int dir)
 {
     if (!filtsel_allows(get, n, fmode, cur))
         cur = filtsel_default(get, n, fmode, want);
@@ -78,20 +79,31 @@ static inline uint16_t filtsel_bw_next(filtsel_get_t get, uint16_t n, unsigned f
     filtsel_path_t c;
     get(cur, &c);
     const _Bool on_custom = custom != 0 && cur == custom;
-    _Bool up = 0, low = 0;
-    uint8_t up_id = 0, low_id = 0;   /* the next wider width, and the narrowest */
+    _Bool nx = 0, end = 0;
+    uint8_t nx_id = 0, end_id = 0;   /* the next width that way, and the far end to wrap to */
     for (uint16_t p = 1; p < n; p++) {
         filtsel_path_t d;
         get(p, &d);
         if (p == custom || (d.modes & (1u << fmode)) == 0)
             continue;
-        if (!low || d.id < low_id) { low = 1; low_id = d.id; }
-        if (!on_custom && d.id > c.id && (!up || d.id < up_id)) { up = 1; up_id = d.id; }
+        if (dir >= 0) {
+            if (!end || d.id < end_id) { end = 1; end_id = d.id; }
+            if (!on_custom && d.id > c.id && (!nx || d.id < nx_id)) { nx = 1; nx_id = d.id; }
+        } else {
+            if (!end || d.id > end_id) { end = 1; end_id = d.id; }
+            if (!on_custom && d.id < c.id && (!nx || d.id > nx_id)) { nx = 1; nx_id = d.id; }
+        }
     }
-    if (up)
-        return filtsel_width_path(get, n, fmode, up_id, want, custom);
+    if (nx)
+        return filtsel_width_path(get, n, fmode, nx_id, want, custom);
     if (!on_custom && filtsel_allows(get, n, fmode, custom))
         return custom;
-    return low ? filtsel_width_path(get, n, fmode, low_id, want, custom) : cur;
+    return end ? filtsel_width_path(get, n, fmode, end_id, want, custom) : cur;
+}
+/* the next wider width, as part 1's press */
+static inline uint16_t filtsel_bw_next(filtsel_get_t get, uint16_t n, unsigned fmode, uint16_t cur,
+                                       filtsel_dflt_t want, uint16_t custom)
+{
+    return filtsel_bw_step(get, n, fmode, cur, want, custom, 1);
 }
 #endif

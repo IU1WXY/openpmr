@@ -34,6 +34,7 @@ enum uk_act {
     UK_A_MODE_LIST,     /* opens the mode list (UK_P_MODES) */
     /* outcomes of the key state (uk_press), never in a map */
     UK_A_WAKE, UK_A_ENTRY_EDIT, UK_A_ENTRY_CANCEL, UK_A_SET_FREQ, UK_A_BAD_FREQ,
+    UK_A_BW_OPEN, UK_A_BW_STEP, UK_A_BW_CLOSE,   /* bw-cycle part 2: BW opens the width, the knob turns it (arg detents), BW closes */
     UK_A_LIST_ROW, UK_A_SET_BAND, UK_A_CLOSE,
     UK_A_PANEL_ROW,     /* a panel's row moved: arg the row */
     UK_A_PANEL_SET,     /* a panel's value changed: arg the row, the value in uk_state_t.val */
@@ -237,6 +238,7 @@ uint32_t uk_band_hz(unsigned band, unsigned mode);
 typedef struct { const char *key, *what; } uk_pair_t;
 
 #define UK_BAR_MS     5000u   /* the key line stays this long after a key */
+#define UK_BW_MS      UK_BAR_MS   /* the width open with no turn closes after this (the key line's time) */
 #define UK_ENTRY_MAX  8u      /* digits typed, the point not counted */
 #define UK_LIST_MAX   24u
 
@@ -253,6 +255,8 @@ typedef struct {
     const char *msg;                /* shown on the key line instead of the keys, or NULL */
     int16_t val[UK_PANELS][UK_ROWS_MAX];  /* each panel row's value */
     uk_rx_t rx;                     /* R/X: RIT, XIT or off, and the offsets (dead-keys) */
+    uint8_t bw_open;                /* bw-cycle part 2: BW opened the width, the knob turns it */
+    uint32_t bw_ms;                 /* its time left with no turn */
 } uk_state_t;
 
 typedef struct {
@@ -288,6 +292,8 @@ size_t uk_bar(const uk_state_t *s, const uk_pair_t **out);
 /* 1 while the key line shows: UK_BAR_MS after a key, or always when set (SET). */
 int uk_bar_on(const uk_state_t *s);
 void uk_tick(uk_state_t *s, uint32_t dt_ms);
+/* 1 while BW has the width open (the knob turns it); a press of another key, BW again or UK_BW_MS with no turn closes it */
+int uk_bw_open(const uk_state_t *s);
 /* One step (dir > 0 up, any count) of a panel row from v: a choice wraps, a number
  * stops at its ends (PA's power at 5 W on the L range). */
 int32_t uk_row_step(const uk_state_t *s, unsigned panel, unsigned row, int32_t v, int dir);

@@ -202,6 +202,24 @@ static void bw_tests(void)
     /* the cause: UHSDR's rule took SSB and CW to Custom and kept them there, and left AM where it was */
     CHECK(old_next(SSB, 43) == CUSTOM && old_next(SSB, CUSTOM) == CUSTOM && old_next(CW, 14) == CUSTOM);
     CHECK(old_next(AM, 84) == 84 && old_next(FM, 1) == 2 && old_next(FM, 3) == 1);
+    /* part 2, the knob: one width narrower per detent, the same order backwards, wrapping at both ends */
+    for (unsigned m = CW; m <= FM; m++) {
+        uint16_t p = filtsel_default(rget, RN, m, RD[m]);
+        int k = 0, back = 1;
+        do {
+            const uint16_t q = filtsel_bw_step(rget, RN, m, p, RD[m], CUSTOM, -1);
+            back &= filtsel_bw_step(rget, RN, m, q, RD[m], CUSTOM, 1) == p;   /* down then up: where it was */
+            p = q;
+        } while (++k < 64 && p != filtsel_default(rget, RN, m, RD[m]));
+        CHECK(k == want[m] && back);
+    }
+    CHECK(filtsel_bw_step(rget, RN, CW, 14, RD[CW], CUSTOM, -1) == 4);              /* 500 down: 300 */
+    CHECK(filtsel_bw_step(rget, RN, CW, 4, RD[CW], CUSTOM, -1) == CUSTOM);          /* the narrowest down: Custom */
+    CHECK(R[filtsel_bw_step(rget, RN, CW, CUSTOM, RD[CW], CUSTOM, -1)].id == AUDIO_2P3KHZ);   /* Custom down: the widest */
+    CHECK(filtsel_bw_step(rget, RN, FM, 1, RD[FM], CUSTOM, -1) == 3 && filtsel_bw_step(rget, RN, FM, 3, RD[FM], CUSTOM, -1) == 2);
+    CHECK(filtsel_bw_step(rget, RN, AM, 66, RD[AM], CUSTOM, -1) == 86);             /* AM: 1.4k down wraps to 10k */
+    CHECK(R[filtsel_bw_step(rget, RN, SSB, 43, RD[SSB], CUSTOM, -1)].id == AUDIO_2P9KHZ
+          && strcmp(R[filtsel_bw_step(rget, RN, SSB, 43, RD[SSB], CUSTOM, -1)].name, "BPF") == 0);
     /* the mini table: no custom path (0), a mode with one width stays */
     CHECK(filtsel_bw_next(get, N, FM, 1, D[FM], 0) == 2 && filtsel_bw_next(get, N, FM, 3, D[FM], 0) == 1);
     CHECK(filtsel_bw_next(get, N, SAM, 0, D[SAM], 0) == 0);

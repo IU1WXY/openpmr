@@ -20,7 +20,7 @@ static const uk_entry_t map_main[UK_KEYS] = {
     [UK_NUM]   = E(ENTRY,       NONE,  AUTOCALL,    NONE,  1, 1),
     [UK_MODE]  = E(MODE_LIST,   NONE,  MODE_PAGE,   NONE,  0, 1),  /* press: the Modes list; hold: the mode's settings (the owner, 2 Dec 2026) */
     [UK_BAND]  = E(PANEL,       BAND,  CHANNELS,    NONE,  0, 0),  /* hold: channel mode; the CW keyer: Modes list, CW, ▶ */
-    [UK_BW]    = E(NEXT_FILTER, NONE,  PANEL,       SPAN,  0, 1),
+    [UK_BW]    = E(BW_OPEN,     NONE,  PANEL,       SPAN,  0, 1),   /* bw-cycle part 2: opens the width for the knob */
     [UK_AB]    = E(SWAP_AB,     NONE,  COPY_AB,     NONE,  0, 1),
     [UK_SPLIT] = E(SPLIT,       NONE,  PANEL,       CTCSS, 0, 1),  /* press: split on or off; hold: the stock's CTCSS panel */
     [UK_AF]    = E(PANEL,       AF,    MUTE,        NONE,  0, 0),
@@ -444,7 +444,7 @@ int uk_covered(const uk_state_t *s) { return s->panel != UK_P_NONE || s->entry_o
 
 int uk_turn_taken(const uk_state_t *s, int apps_up, int linked, int modes)
 {
-    return s->panel != UK_P_NONE || (apps_up && !linked) || modes;
+    return s->bw_open || s->panel != UK_P_NONE || (apps_up && !linked) || modes;
 }
 
 void uk_modes_open(uk_state_t *s)
@@ -617,7 +617,13 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
     uk_out_t o = {0};
     s->bar_ms = UK_BAR_MS;
     s->msg = NULL;
-    if (s->asleep) { s->asleep = 0; o.act = UK_A_WAKE; return o; }
+    if (s->asleep) { s->asleep = 0; s->bw_open = 0; o.act = UK_A_WAKE; return o; }
+    if (s->bw_open) {   /* bw-cycle part 2: the knob turns the width, BW closes it, any other key closes it and acts */
+        if (key == UK_TURN && !is_long) { s->bw_ms = UK_BW_MS; o.act = UK_A_BW_STEP; o.arg = arg; return o; }
+        s->bw_open = 0;
+        o.closed = 4;
+        if (key == UK_BW && !is_long) { o.act = UK_A_BW_CLOSE; return o; }
+    }
     if (s->panel == UK_P_BAND) { if (list_key(s, key, is_long, arg, &o)) return o; o.closed = 1; }
     else if (s->panel == UK_P_MODES) { if (modes_key(s, key, is_long, arg, &o)) return o; o.closed = 1; }
     else if (s->panel != UK_P_NONE) { if (panel_key(s, key, is_long, arg, &o)) return o; o.closed = 3; o.panel = 0; }
@@ -636,6 +642,7 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
      * same TX request as PTT, so the TX policy, TX lock and every protection apply */
     switch (o.act) {
     case UK_A_NONE: s->msg = UK_MSG_NONE; break;
+    case UK_A_BW_OPEN: s->bw_open = 1; s->bw_ms = UK_BW_MS; break;   /* part 2: opens the width */
     case UK_A_NEXT_STEP: s->step = (uint8_t)((s->step + 1) % UK_STEPS); o.arg = s->step; break;
     case UK_A_MODE_LIST: uk_modes_open(s); o.panel = UK_P_MODES; break;
     case UK_A_MODE_PAGE: {   /* the page right opens from the mode's row */
@@ -687,12 +694,14 @@ uk_out_t uk_double(uk_state_t *s, unsigned key, int arg)
 }
 
 static const uk_pair_t bar_main[] = {{"MENU", "hold: apps"}, {"knob", "tune"}, {"press", "step"}, {"BAND", "bands"}};
+static const uk_pair_t bar_bw[] = {{"knob", "width"}, {"BW", "close"}};
 static const uk_pair_t bar_list[] = {{"knob", "value"}, {"▲▼", "row"}, {"MENU", "close"}};
 static const uk_pair_t bar_modes[] = {{"knob", "move"}, {"▶", "settings"}, {"MENU", "pick"}};
 static const uk_pair_t bar_entry[] = {{"0-9", "digits"}, {".", "point"}, {"MENU", "go"}, {"MENU", "hold: cancel"}};
 
 size_t uk_bar(const uk_state_t *s, const uk_pair_t **out)
 {
+    if (s->bw_open) { *out = bar_bw; return sizeof bar_bw / sizeof bar_bw[0]; }
     if (s->panel == UK_P_MODES) { *out = bar_modes; return sizeof bar_modes / sizeof bar_modes[0]; }
     if (s->panel != UK_P_NONE) { *out = bar_list; return sizeof bar_list / sizeof bar_list[0]; }
     if (s->entry_on) { *out = bar_entry; return sizeof bar_entry / sizeof bar_entry[0]; }
@@ -707,7 +716,14 @@ void uk_tick(uk_state_t *s, uint32_t dt_ms)
     s->bar_ms = dt_ms >= s->bar_ms ? 0 : s->bar_ms - dt_ms;
     if (s->bar_ms == 0)
         s->msg = NULL;
+    if (s->bw_open) {
+        s->bw_ms = dt_ms >= s->bw_ms ? 0 : s->bw_ms - dt_ms;
+        if (s->bw_ms == 0)
+            s->bw_open = 0;
+    }
 }
+
+int uk_bw_open(const uk_state_t *s) { return s->bw_open; }
 
 uint32_t uk_chan_codes(void)
 {
