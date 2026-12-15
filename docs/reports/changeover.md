@@ -69,4 +69,5 @@ Attributions "the user" and "in my words" in the shared files now read "@picocry
 - Suggestion 6: not done in code. "A job agent can't merge" stays an instruction: its gh account can `gh pr ready` and `gh pr merge`, and GitHub allows it until the ruleset. Whether the harness can stop one command for one agent type is not known here; a project-wide deny of `gh pr merge` would stop the coordinator's `pr-merge.sh` too.
 - Suggestion 7, 576e91f6: job-checks writes "builds: none (skipped)". Suggestion 9, 38995e8f and 059411e9: "in both repositories" gone; `~/Work/pmr171-re` moved to picocryptfan.md; attributions back ("@picocryptfan, 8 Dec 2026" in the shared file, "the user, 29 Nov 2026" in picocryptfan.md); `OPENPMR_WT_DIR` in `wt-new.sh`, `STOCK_RE_DIR` in `swd/run.py` and `calib/check.py`, same defaults. Not done: the branch-name item.
 - Docs-only change, ca922c25: `docs/working.md` (approvals, doc-pr's checks, the ruleset).
+- The owner's approvals rule (15 Dec 2026, for picocryptfan's agents only), 96ea5f5a (rules only): word for word in picocryptfan.md, What my agents may do without asking.
 Next: the checks.
