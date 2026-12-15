@@ -1,8 +1,8 @@
 # Contributing to OpenPMR
 
-OpenPMR is maintained by Matt ([@picocryptfan](https://github.com/picocryptfan), the owner) and Aram ([@aramder](https://github.com/aramder)). Testers, bug reports and code from anyone are welcome. These rules apply the same way to people and to the AI agents working for them.
+OpenPMR is maintained by [@picocryptfan](https://github.com/picocryptfan) (the owner) and [@aramder](https://github.com/aramder). Testers, bug reports and code from anyone are welcome. These rules apply the same way to people and to the AI agents working for them.
 
-`CLAUDE.md` holds the project's rules: what OpenPMR is for, how TX range and TX lock work, what may never be written to the radio. This file covers how work gets from an idea to `master`. Where `docs/working.md` disagrees with this file about branches, merges or pushes, this file wins.
+`CLAUDE.md` holds the project's rules: what OpenPMR is for, how TX range and TX lock work, what may never be written to the radio. This file covers how work gets from an idea to `master`. Until the changeover pull request lands, `docs/working.md` describes how work merges today; after it lands, where the two disagree about branches, merges or pushes, this file wins.
 
 ## Reporting a bug or asking for a feature
 
@@ -10,7 +10,7 @@ Open an issue and pick a template:
 
 - Bug report: something doesn't work, or works differently from the docs. Include the OpenPMR version from ABOUT, the band and frequency, the mode and power step, and what the radio's meters showed. For a TX problem, say what an outside wattmeter or current meter read if you have one.
 - Feature request: something you'd like the radio or the app to do. [docs/coverage.md](docs/coverage.md) lists what is planned.
-- Hardware dump: the output of `development/hw-dump/hw_dump.py` from your radio.
+- Hardware dump: the `summary.md` that `development/hw-dump/hw_dump.py` writes for your radio. Paste only that file. Never post the `.bin` files, `regs.txt` or `manifest.json`: they can hold your radio's calibration and settings.
 
 Questions, ideas still taking shape, and test results that aren't a bug go in [Discussions](https://github.com/picocryptfan/openpmr/discussions), so issues stay for work that can be done.
 
@@ -20,10 +20,13 @@ One problem per issue. Leave out anything personal: serial numbers, call signs y
 
 - Everything pushed here is public. Never commit keys, passwords, personal details, build outputs or large binaries.
 - Nothing from the stock firmware goes in: no binaries, dumps, manuals, images, copied passages or disassembly listings. Describe what the stock does in your own words. This applies to research done anywhere else, too.
+- Nothing from `vendor/` or `swd/`, and no unit's calibration (EEPROM contents, TX IF, DAC values), in any commit, issue or discussion.
 - The firmware is GPLv3, and so is the UHSDR code under `uhsdr/`. Any binary given to anyone comes with its source.
 - Our firmware never erases or writes flash sectors 0, 14 or 15, or the serial EEPROM. The build checks this on every image (`tools/check-pmr171-layout.sh`, `tools/check-pmr171-eeprom.sh`, `tools/check-pmr171-nor.sh`). Never weaken those checks to get a build through.
 - The TX protections (SWR trip, watt limit, PA temperature, supply and TX timer) stay on in every TX range.
-- A release or tag goes out when both maintainers agree to it.
+- TX is limited only by the user's own TX range and TX lock settings. Don't add other limits, and follow `CLAUDE.md` for how public text describes TX.
+- Sideband is the user's choice in every mode. Values that differ by model go in tables keyed by model and board variant, never hard-coded to the PMR-171. Hardware we don't understand yet goes in [docs/hardware-unknowns.md](docs/hardware-unknowns.md).
+- A release or tag goes out when both maintainers agree, either each time or as a standing agreement, such as for the daily test builds planned after the first public release.
 
 ## Work items
 
@@ -56,14 +59,13 @@ Everything reaches `master` through a pull request.
 
 1. Open it early, as a draft, so others can see what's in progress. Fill in the template.
 2. Link the issue with `Fixes #42` (or `Part of #42`).
-3. Run the checks (below) and paste their summary into the pull request.
-4. Before merging, bring the branch up to date with `master` (`git merge origin/master`, or a rebase if no one else has the branch), and run the checks again on the result. A branch that contains `master`'s tip gives a merge commit with exactly the tree you checked.
-5. Merge with a merge commit: the "Create a merge commit" button, or `gh pr merge <number> --merge`. Never squash or rebase-merge. Merge one pull request at a time. After a merge, other open pull requests come up to date before they merge.
+3. Before merging, bring the branch up to date by merging `master` into it (`git merge origin/master`). Never rebase a pushed branch: that needs a force-push. Then run the checks (below) once, on that result, and paste their summary into the pull request. A branch that contains `master`'s tip gives a merge commit with exactly the tree you checked.
+4. Merge with a merge commit: the "Create a merge commit" button, or `gh pr merge <number> --merge`. Never squash or rebase-merge. Merge one pull request at a time. After a merge, other open pull requests come up to date before they merge.
 
 ### Who may merge
 
 - You may merge your own pull request when its checks pass and it touches nothing listed in [.github/CODEOWNERS](.github/CODEOWNERS).
-- If it touches a CODEOWNERS path, another maintainer has to approve it first. GitHub never counts an author's own approval. Those paths are the safety-critical ones: TX switching, policy and protections, PTT and the RF path, flash, EEPROM and NOR writes, firmware update, calibration, the bootloader, the hardware guard checks, and the rules files themselves.
+- If it touches a CODEOWNERS path, another maintainer has to approve it first. GitHub never counts an author's own approval. Those paths are the safety-critical ones: TX switching, policy and protections, PTT and the RF path, the meters and the tuner, TX range and TX lock, flash, EEPROM and NOR writes, firmware update, calibration, the bootloader and linker layout, the checks that guard the hardware and the merges, and the rules files themselves.
 - Pull requests from outside contributors are merged by a maintainer.
 
 ## Checks
@@ -71,7 +73,7 @@ Everything reaches `master` through a pull request.
 The firmware builds and checks run on Linux. `tools/toolchain-check.sh` confirms the toolchain matches `tools/toolchain.txt`.
 
 - Every pull request: `tools/job-checks.sh` on the branch. It runs the firmware unit tests (`make -C firmware check test`), the panelsim check, the SWD tool tests, and the `firmware-pmr171` and `firmware-pmr171-rx` builds with their layout, EEPROM, NOR and pin checks. Builds run one at a time on a machine. Paste the summary from `build/job-checks.txt`.
-- A pull request that changes code under `uhsdr/` also runs `tools/merge-check.sh`. Code that calls a TX-only function breaks only the receive-only image, so both images always build.
+- A pull request that changes code under `uhsdr/` also needs `tools/merge-check.sh`. Until the changeover makes that script work in a worktree, a maintainer runs it in their own main checkout; agents never run it. Code that calls a TX-only function breaks only the receive-only image, so both images always build.
 - App and web changes: say what you ran and on which system.
 
 Passing checks are necessary, never enough, for anything that reaches the radio. The pull request says what was tried on a radio:
@@ -80,7 +82,7 @@ Passing checks are necessary, never enough, for anything that reaches the radio.
 - receive only;
 - TX: whose radio, which band, mode and power, and what the meters read.
 
-TX tests happen only on your own radio, under your own test rules, and only inside the ham bands.
+TX tests happen only on your own radio, under your own test rules, and only inside the ham bands. Each key-up needs a person at that radio and their OK for that key-up.
 
 ## Agents
 

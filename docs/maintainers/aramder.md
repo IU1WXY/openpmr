@@ -13,7 +13,7 @@ Applies only to agents working for Aram.
 ## What my agents may do without asking
 - Radio tests: none. Ask first, every time.
 - TX key-ups: never without me there and my OK for that key-up.
-- Merging: may merge their own pull requests that touch no CODEOWNERS path, once the checks pass, under CONTRIBUTING.md. Anything on a CODEOWNERS path waits for Matt's approval.
+- Merging: may merge their own pull requests that touch no CODEOWNERS path, once the checks pass, under CONTRIBUTING.md. Anything on a CODEOWNERS path waits for @picocryptfan's approval.
 
 ## How I work
 - Status and hand-off notes: issues and pull requests here.

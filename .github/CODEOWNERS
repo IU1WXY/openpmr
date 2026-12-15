@@ -1,8 +1,9 @@
 # Safety-critical paths: a pull request touching any of these needs approval
 # from a maintainer other than its author (CONTRIBUTING.md, "Who may merge").
-# Paths under uhsdr/ assume the UHSDR fork has been folded into this repository.
+# Paths under uhsdr/ assume the UHSDR fork has been folded into this repository;
+# until then they match nothing.
 
-# TX switching, policy, protections, carrier, PTT and the RF path
+# TX switching, policy, protections, carrier, PTT, the RF path, meters and the tuner
 /firmware/txswitch/   @picocryptfan @aramder
 /firmware/txpolicy/   @picocryptfan @aramder
 /firmware/txprotect/  @picocryptfan @aramder
@@ -11,37 +12,61 @@
 /firmware/pttpin/     @picocryptfan @aramder
 /firmware/rfpath/     @picocryptfan @aramder
 /firmware/swrsweep/   @picocryptfan @aramder
+/firmware/meters/     @picocryptfan @aramder
+/firmware/tuner/      @picocryptfan @aramder
 /uhsdr/mchf-eclipse/drivers/ui/radio_management.c          @picocryptfan @aramder
-/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tx*_glue.c       @picocryptfan @aramder
-/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_pttpin_glue.c    @picocryptfan @aramder
-/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_rfpath_glue.c    @picocryptfan @aramder
-/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_swrsweep_glue.c  @picocryptfan @aramder
-/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.c     @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tx*_glue.*       @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_pttpin_glue.*    @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_rfpath_glue.*    @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_swrsweep_glue.*  @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.*     @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_meters_glue.*    @picocryptfan @aramder
 
-# Flash, EEPROM and NOR writes, calibration, firmware update, bootloader
+# TX range and TX lock
+/firmware/settings/   @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_release.h        @picocryptfan @aramder
+
+# Flash, EEPROM and NOR writes, calibration, firmware update, bootloader, linker layout
 /firmware/fwupdate/   @picocryptfan @aramder
 /firmware/fwwriter/   @picocryptfan @aramder
 /firmware/norflash/   @picocryptfan @aramder
 /firmware/eepromcal/  @picocryptfan @aramder
 /firmware/calib/      @picocryptfan @aramder
+/web/dfu.js           @picocryptfan @aramder
+/web/dfu-flow.js      @picocryptfan @aramder
+/web/serial-update.js @picocryptfan @aramder
+/web/fwimage.js       @picocryptfan @aramder
+/tools/make-update.py @picocryptfan @aramder
+/tools/swd/run.py     @picocryptfan @aramder
+/tools/calib/         @picocryptfan @aramder
 /uhsdr/mchf-eclipse/misc/v_eprom/                          @picocryptfan @aramder
 /uhsdr/mchf-eclipse/misc/serial_eeprom.c                   @picocryptfan @aramder
 /uhsdr/mchf-eclipse/misc/config_storage.c                  @picocryptfan @aramder
 /uhsdr/mchf-eclipse/drivers/pmr171/pmr171_fwprog.c         @picocryptfan @aramder
 /uhsdr/mchf-eclipse/drivers/pmr171/fwprog/                 @picocryptfan @aramder
-/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_fwupdate_glue.c  @picocryptfan @aramder
-/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_eepromcal_glue.c @picocryptfan @aramder
-/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_nor_glue.c       @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_fwupdate_glue.*  @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_eepromcal_glue.* @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_nor_glue.*       @picocryptfan @aramder
+/uhsdr/mchf-eclipse/linker/arm-gcc-link_h7_pmr171*.ld      @picocryptfan @aramder
 /uhsdr/mchf-eclipse/src/bootloader/                        @picocryptfan @aramder
 
-# The checks that guard the hardware, and the merge guard
+# The checks that guard the hardware and the merges
 /tools/check-pmr171-layout.sh  @picocryptfan @aramder
 /tools/check-pmr171-eeprom.sh  @picocryptfan @aramder
 /tools/check-pmr171-nor.sh     @picocryptfan @aramder
 /tools/check-pmr171-pins.py    @picocryptfan @aramder
+/tools/eeprom-negtest/         @picocryptfan @aramder
+/tools/nor-negtest/            @picocryptfan @aramder
+/tools/merge-check.sh          @picocryptfan @aramder
 /tools/merge-push-guard.sh     @picocryptfan @aramder
+/tools/job-checks.sh           @picocryptfan @aramder
+/tools/public-tree-check.sh    @picocryptfan @aramder
+/tools/release-tag-check.sh    @picocryptfan @aramder
 
 # The rules themselves
 /CLAUDE.md          @picocryptfan @aramder
 /CONTRIBUTING.md    @picocryptfan @aramder
 /.github/CODEOWNERS @picocryptfan @aramder
+/docs/working.md    @picocryptfan @aramder
+/docs/maintainers/  @picocryptfan @aramder
+/.claude/agents/    @picocryptfan @aramder

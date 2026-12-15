@@ -1,6 +1,6 @@
 # Maintainer files
 
-`CLAUDE.md` holds the rules for everyone. Each maintainer's own rules for their agents live here, one file per maintainer, named after their GitHub account: `picocryptfan.md` for Matt, `aramder.md` for Aram. `CLAUDE.md` imports all of them, so they load in every worktree and in cloud sessions alike.
+`CLAUDE.md` holds the rules for everyone. Each maintainer's own rules for their agents live here, one file per maintainer, named after their GitHub account: `picocryptfan.md` and `aramder.md`. `CLAUDE.md` imports all of them, so they load in every worktree and in cloud sessions alike.
 
 ## Which file applies
 

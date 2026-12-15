@@ -7,7 +7,7 @@ Fixes #
 
 ## Checks
 
-<!-- Paste the summary from build/job-checks.txt. Add tools/merge-check.sh's result if this changes anything under uhsdr/. For app or web changes, say what you ran and on which system. -->
+<!-- Paste the summary from build/job-checks.txt, run once on the branch after bringing it up to date with master. If this changes anything under uhsdr/, add tools/merge-check.sh's result (a maintainer runs it in their main checkout; agents never do). For app or web changes, say what you ran and on which system. -->
 
 ```
 ```
@@ -26,5 +26,5 @@ Fixes #
 
 ## Before merging
 
-- [ ] Up to date with `master`, and the checks above were run on that result
+- [ ] Up to date with `master` by merging it in (never a rebase), and the checks above were run once on that result
 - [ ] Merging as a merge commit (never squash or rebase)
