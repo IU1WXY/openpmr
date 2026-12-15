@@ -16,7 +16,7 @@ Brief `docs/briefs/tx-meter.md`. Branch `tx-meter` here (base ff385bf9) and in t
 
 ## Tests and checks
 - `test_meters`: 33 failures with the scale taken out (g forced to 0), 0 with it. Expected values come from the stock's curve worked in the test itself, at counts 300-4000 and scales 100-4000. `test_settings`: 0 failed (TX rows 12 -> 13, the store-id bound 876 -> 877: both follow the new id). `pytest test_run.py -k diag`: 23 passed.
-- Build: see below. Not run: panelsim (the new row moves the Transmit rows below it down by one: a scene that walks Transmit may need a row shift), the full `make check test`, hamlib.
+- Build `tools/build-uhsdr.sh firmware-pmr171` on here `4b4b2415` / fork `b038951c4` (before the heat words): rc 0, 36 warnings, layout ok, bank 1 74176 B free. Not built: the heat commits. Not run: panelsim (the new row moves the Transmit rows below it down by one: a scene that walks Transmit may need a row shift), the full `make check test`, hamlib.
 
 ## Radio rows (coordinator and owner; 40 m 7.165 MHz FM, the owner's antenna through the ATU, the tuner meter beside ours)
 1. Flash this build. Power meter scale at 100. Key FM for 3 s at steps 5, 10, 15 and 25. After each one, run `run.py diag`: note the tuner's watts and `peak forward`.
