@@ -5,8 +5,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 ## Hardware
 
 - **MCU:** STM32H743IIT6 (Cortex-M7, LQFP176 package), confirmed from the chip's own top
-  marking. Its other marking lines read "AA097 VQ V" and "TWN AA 334" (owner's photo, 28 Nov
-  2026, kept locally): the last "V" is the silicon revision, rev V, which runs to
+  marking. Its other marking lines read "AA097 VQ V" and "TWN AA 334" (owner's photo, 28 Nov 2026, kept locally; the Feb 2026 microscope photo set, another unit (board-photos-mic), reads "VQ249982 AA021 / TWN AA 326 / V" on the MCU, file `Microscope/img26022420-5.jpg`): the last "V" is the silicon revision, rev V, which runs to
   480 MHz where rev Y stops at 400 MHz: settled, the SWD guard line read `rev 0x2003`
   (`docs/reports/device-run-1.md`, 30 Nov 2026). 334 is likely the date code (2023, week 34).
 - **Board:** silkscreen "PMR-171 V4.2 GUOHE". Stock firmware reports `HW: V4.0` on its
@@ -22,7 +21,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   13.5-15.3, 17-24, 24.5-31.7 and 50-70 MHz, "LPF80MHz", 131-200 and 400-480 MHz,
   "LPF300MHz" and "LPF400MHz". Each is a ladder of series inductors and shunt capacitors,
   so likely low-pass (guess: from the layout, not traced). Four small 8-pin QFNs beside
-  the bank are likely its RF switches (guess). No label names 30 m (10.1 MHz) or the
+  the bank are likely its RF switches (guess). Feb 2026 photo set: the camera photos show an 8-pin switch with gull-wing leads, so a leaded package, marking partly read (`Camera/PXL_20260224_070510501.jpg`, board-photos-cam; unit not known); the microscope photos of another unit (board-photos-mic) show small QFN switches with no marking (`Microscope/img26022420-17.jpg`). The two disagree on the package: type not known. No label names 30 m (10.1 MHz) or the
   Canadian 60 m channels (5.33-5.41 MHz, just above the 4.8-5.2 label). The stock's 13-entry
   filter table on expander 7 matches these 13 filters by count and range (one anchor; LPF80,
   LPF300 and LPF400 not tied), and it picks the filter from the frequency alone, so TX uses
@@ -30,7 +29,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 - **Straps:** a silkscreen table beside the expander block lists "ALL_BAND_TX" (OFF / ON)
   and "HW_VERSION" twice (0 / 1), over three rows of resistor pads: R29 / R18, R46 / R39,
   R47 / R45 (left pad OFF or 0, right pad ON or 1, by position). On this unit all six
-  appear empty (tinned pads, no part), so each line reads whatever its pull gives. Which
+  appear empty (tinned pads, no part), so each line reads whatever its pull gives. Feb 2026 photo set, another unit (board-photos-mic): R18, R46 and R47 are fitted and R29, R39 and R45 empty (`Microscope/img26022419-6.jpg`), which by the left-or-right rule above is ALL_BAND_TX ON and both HW_VERSION 0; that set is not shown to be this unit. Which
   inputs read them, and what the stock does with them, is not traced yet. Our TX bound
   comes from the filters and PA and the locks are settings, so ALL_BAND_TX takes no part;
   The stock prints V4.0 for variant A 2 or 3 and V3.0 otherwise (hw-static); whether HW_VERSION feeds variant A is not known.
@@ -65,7 +64,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   (`docs/reports/eeprom-import.md`). Nothing writes the chip.
 - **Confirmed NOT fitted on this unit:** touchscreen (an `XPT2046` driver exists in the
   stock firmware's code but the physical controller isn't populated on this board);
-  cellular modem (a Quectel AT-command driver exists in code, not fitted here).
+  cellular modem (a Quectel AT-command driver exists in code, not fitted here). Feb 2026 photo set, another unit (board-photos-mic): a Quectel MC25 is fitted (`Microscope/img26022420-104.jpg`; the camera set also shows one, `Camera/PXL_20260225_033254029.jpg`, unit not known); on the test radio the line above stands, and an open-case photo of it would settle it (unknowns row 72).
 - **Unconfirmed on this unit:** GPS/GNSS and the motion sensor (gps-trace, 29 Nov 2026).
   Motion sensor: soft I2C on PH7/PH8 (the expander bus), 7-bit 0x68; the stock reads
   WHO_AM_I and takes 0x71/0x73 as MPU-9250/9255 class, 0x68/0x69/0x98 as MPU-6050 class,
