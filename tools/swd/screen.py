@@ -42,18 +42,27 @@ SCK, MISO, MOSI, DC, CS = 1, 2, 3, 8, 7          # PI1, PI2, PI3, PI8; PD7
 OUR_PINS = (SCK, MOSI, DC)                        # the GPIOI pins this row drives
 OTHER_SELECTS = ((GPIOB, 13, "PB13 (BK4819)"), (GPIOG, 3, "PG3 (flash)"),
                  (GPIOD, 6, "PD6"), (GPIOG, 7, "PG7 (touch)"))
+SPI_CR2, SPI_CFG1, SPI_CFG2, SPI_IER, SPI_IFCR, SPI_RXDR = 0x04, 0x08, 0x0C, 0x10, 0x18, 0x30
+RXP, EOT, OVR = 1 << 0, 1 << 3, 1 << 6          # SR (RM0433 SPI registers)
+MASRX, SSI = 1 << 8, 1 << 12                      # CR1: suspend on a full receive FIFO; SSI
+SR_FLAGS = 0xFF8                                  # EOT to SUSP: the IFCR-clearable flags
+CFG2_COMM_HALF, CFG2_MASTER = 3 << 17, 1 << 22
+CFG2_KEEP = 1 << 31 | 1 << 26                     # AFCNTR, SSM: kept as the firmware set them
+FRAME_CFG1 = 31 | 7 << 28                         # 32-bit frames, one a packet, clock /256, no DMA, no CRC
+SPI_WRITES = (SPI_CR1, SPI_CR2, SPI_CFG1, SPI_CFG2, SPI_IER, SPI_IFCR)
 STATE_READS = ((GPIOI, MODER), (GPIOI, ODR), (GPIOD, MODER), (GPIOD, ODR), (GPIOB, ODR),
                (GPIOG, ODR), (SPI2, SPI_CR1), (SPI2, SPI_SR), (DMA1, S4CR),
-               (DMA1, S4NDTR))
-READ_OK = set(b + o for b, o in STATE_READS) | {GPIOI + IDR, DHCSR}
+               (DMA1, S4NDTR), (SPI2, SPI_CR2), (SPI2, SPI_CFG1), (SPI2, SPI_CFG2), (SPI2, SPI_IER))
+READ_OK = set(b + o for b, o in STATE_READS) | {GPIOI + IDR, DHCSR, SPI2 + SPI_RXDR}
 GUARD_TRIES, GUARD_WAIT_S = 5, 0.05
 RDDID, CASET, RASET, RAMRD = 0x04, 0x2A, 0x2B, 0x2E
 ST7789V_ID = (0x85, 0x85, 0x52)                   # the fork's decoder (run.py lcdlog_lines)
 ID_BITS = 32                                      # a dummy clock, 24 bits, 7 spare
 PIXEL_BITS, DUMMY_MAX = 24, 8                     # the 18-bit read format: 3 bytes a pixel
-MAX_PIXELS = 1024
+MAX_PIXELS = 1024                                 # bit-banged; larger reads go through SPI2
+WORDS_MAX = 0xFFFF                                # SPI2 CR2 TSIZE
 WIDTH, HEIGHT = 320, 240
-CHUNK = 256                                       # register accesses per Tcl script
+CHUNK = 1024                                      # register accesses per Tcl script
 
 
 class Refused(Exception):
@@ -112,8 +121,9 @@ def guard(st):
     return None
 
 
-def check_ops(st, ops):
-    """Refuse any write but our pins' BSRR bits and MODER fields, any read outside READ_OK."""
+def check_ops(st, ops, spi=False):
+    """Refuse any write but our pins' BSRR bits and MODER fields (and with spi, SPI2's set-up
+    registers, for a frame read), any read outside READ_OK."""
     moder = st[(GPIOI, MODER)]
     keep = M32
     for p in OUR_PINS:
@@ -132,7 +142,9 @@ def check_ops(st, ops):
                 continue
             if a == GPIOI + MODER and v & keep == moder & keep:
                 continue
-        raise Refused("internal: %r: screen writes only PI1, PI3, PI8 and PD7" % (op,))
+            if spi and a - SPI2 in SPI_WRITES:
+                continue
+        raise Refused("internal: %r: screen writes only PI1, PI3, PI8, PD7 and SPI2's set-up" % (op,))
 
 
 def byte_ops(b):
@@ -187,6 +199,66 @@ def restored(st, back):
             and back[2] >> CS & 1 == st[(GPIOD, ODR)] >> CS & 1 and back[3] == st[(GPIOD, MODER)])
 
 
+def spi_read_ops(st, cmd, nwords, hold=False):
+    """The command bit-banged, then SPI2 a half-duplex receiver on PI3 (its own line) for nwords
+    32-bit frames: MASRX stops the clock while the receive FIFO is full, so the SWD reads set the
+    pace. Then SR, to show every frame was read once; then SPE off and our pins GPIO again."""
+    out = st[(GPIOI, MODER)]
+    for p in OUR_PINS:
+        out = field(out, p, 1)
+    ops = [W(GPIOI + BSRR, rst(SCK) | rst(MOSI) | rst(DC)), W(GPIOI + MODER, out)]
+    if not hold:
+        ops.append(W(GPIOD + BSRR, rst(CS)))
+    ops += byte_ops(cmd) + [W(GPIOI + BSRR, set_(DC))]
+    cr1 = st[(SPI2, SPI_CR1)] & SSI | MASRX | SPE          # HDDIR 0: receive
+    cfg2 = st[(SPI2, SPI_CFG2)] & CFG2_KEEP | CFG2_COMM_HALF | CFG2_MASTER   # mode 0, MSB first
+    ops += [W(SPI2 + SPI_CR1, st[(SPI2, SPI_CR1)] & SSI), W(SPI2 + SPI_IER, 0),
+            W(SPI2 + SPI_CFG1, FRAME_CFG1), W(SPI2 + SPI_CFG2, cfg2), W(SPI2 + SPI_CR2, nwords),
+            W(SPI2 + SPI_IFCR, SR_FLAGS), W(SPI2 + SPI_CR1, cr1),
+            W(GPIOI + MODER, field(field(out, SCK, 2), MOSI, 2)), W(SPI2 + SPI_CR1, cr1 | CSTART)]
+    ops += [R(SPI2 + SPI_RXDR)] * nwords + [R(SPI2 + SPI_SR)]
+    ops += [W(SPI2 + SPI_CR1, st[(SPI2, SPI_CR1)] & SSI), W(GPIOI + MODER, out)]
+    return ops if hold else ops + [W(GPIOD + BSRR, set_(CS))]
+
+
+def spi_restore_ops(st):
+    """SPI2 as saved: set-up with SPE off, the flags our read set and the firmware's were clear
+    cleared, then CR1 (SPE as it was); then the read-back."""
+    g = lambda o: st[(SPI2, o)]
+    return [W(SPI2 + SPI_CR1, g(SPI_CR1) & SSI), W(SPI2 + SPI_CFG1, g(SPI_CFG1)),
+            W(SPI2 + SPI_CFG2, g(SPI_CFG2)), W(SPI2 + SPI_CR2, g(SPI_CR2)),
+            W(SPI2 + SPI_IER, g(SPI_IER)), W(SPI2 + SPI_IFCR, ~g(SPI_SR) & SR_FLAGS),
+            W(SPI2 + SPI_CR1, g(SPI_CR1) & ~CSTART)] + \
+        [R(SPI2 + o) for o in (SPI_CR1, SPI_CR2, SPI_CFG1, SPI_CFG2, SPI_IER, SPI_SR)]
+
+
+def spi_restored(st, back):
+    """The set-up as saved, and EOT as it was: the firmware's Pmr171Dma_Busy (ui_lcd_hy28.c) reads
+    EOT clear as a run in flight. Other flags our read cleared (TXTF) can't be set again; the
+    firmware's Pmr171Dma_Finish clears them all anyway."""
+    return (back[:5] == [st[(SPI2, o)] for o in (SPI_CR1, SPI_CR2, SPI_CFG1, SPI_CFG2, SPI_IER)]
+            and back[5] & EOT == st[(SPI2, SPI_SR)] & EOT)
+
+
+def nwords(w, h):
+    return (DUMMY_MAX + PIXEL_BITS * w * h + 31) // 32
+
+
+def kind_of(region):
+    return "pixels" if region[2] * region[3] <= MAX_PIXELS else "frame"
+
+
+def frame_ops_for(st, kind, cmd, params, nread):
+    if kind == "frame" and cmd == RAMRD:
+        return spi_read_ops(st, cmd, nread, held(st))
+    return frame_ops(st[(GPIOI, MODER)], cmd, params, nread, held(st))
+
+
+def op_count(kind, region=None):
+    st0 = dict((k, 0) for k in STATE_READS)
+    return sum(len(frame_ops_for(st0, kind, c, p, k)) for c, p, k in plan(kind, region))
+
+
 def window(x0, x1, y0, y1):
     return [(CASET, (x0 >> 8, x0 & 0xFF, x1 >> 8, x1 & 0xFF)),
             (RASET, (y0 >> 8, y0 & 0xFF, y1 >> 8, y1 & 0xFF))]
@@ -198,7 +270,7 @@ def plan(kind, region=None):
         return [(RDDID, (), ID_BITS)]
     x, y, w, h = region
     fr = [(c, p, 0) for c, p in window(x, x + w - 1, y, y + h - 1)]
-    fr.append((RAMRD, (), DUMMY_MAX + PIXEL_BITS * w * h))
+    fr.append((RAMRD, (), nwords(w, h) if kind == "frame" else DUMMY_MAX + PIXEL_BITS * w * h))
     # the whole screen back: the fork sets its window before every draw (ui_lcd_hy28.c,
     # UiLcdHy28_SetActiveWindow then SetCursorA), so this is a tidy end, not a dependency
     return fr + [(c, p, 0) for c, p in window(0, WIDTH - 1, 0, HEIGHT - 1)]
@@ -211,9 +283,6 @@ def parse_region(s):
         raise Refused("--region wants x,y,w,h")
     if w < 1 or h < 1 or x < 0 or y < 0 or x + w > WIDTH or y + h > HEIGHT:
         raise Refused("--region %s is not inside the %dx%d screen" % (s, WIDTH, HEIGHT))
-    if w * h > MAX_PIXELS:
-        raise Refused("--region is %d pixels; this bit-banged read takes at most %d a call"
-                      % (w * h, MAX_PIXELS))
     return x, y, w, h
 
 
@@ -233,14 +302,16 @@ def session(bus, kind, region=None, tries=GUARD_TRIES, wait=time.sleep):
     out, ok = [], False
     try:
         for cmd, params, nread in plan(kind, region):
-            ops = frame_ops(st[(GPIOI, MODER)], cmd, params, nread, held(st))
-            check_ops(st, ops)
+            ops = frame_ops_for(st, kind, cmd, params, nread)
+            check_ops(st, ops, kind == "frame")
             out.append(bus.exec(ops))
     finally:
         try:
-            rops = restore_ops(st)
-            check_ops(st, rops)
-            ok = restored(st, bus.exec(rops))
+            spi = spi_restore_ops(st) if kind == "frame" else []
+            rops = spi + restore_ops(st)
+            check_ops(st, rops, kind == "frame")
+            back = bus.exec(rops)
+            ok = restored(st, back[-4:]) and (not spi or spi_restored(st, back[:6]))
         finally:
             bus.resume()
     return st, out, ok
@@ -275,6 +346,18 @@ def id_line(name, bs):
 def low2_score(bs, off, n):
     vals = pack(bs, off, n)
     return sum(1 for v in vals if not v & 3) / float(n) if n else 0.0
+
+
+def word_bits(words):
+    return [w >> (31 - i) & 1 for w in words for i in range(32)]
+
+
+def raw_bytes(words):
+    return b"".join(struct.pack(">I", w & M32) for w in words)
+
+
+def raw_words(data):
+    return list(struct.unpack(">%dI" % (len(data) // 4), data[:len(data) // 4 * 4]))
 
 
 def pixels(bs, off, w, h):
@@ -407,7 +490,26 @@ def summary(kind, st, out, ok, region=None, dummy=None, png_path=None):
                 st[(SPI2, SPI_SR)], st[(DMA1, S4CR)], st[(DMA1, S4NDTR)] & 0xFFFF,
                 "low as the firmware left it, held low, not written" if held(st)
                 else "high, taken low for each frame")]
-    if kind == "probe":
+    if kind == "frame":
+        x, y, w, h = region
+        words, sr = out[2][:-1], out[2][-1]
+        whole = sr & EOT and not sr & (OVR | RXP)
+        lines.append("SPI2 at the end: SR %08x: %s" % (sr, "EOT, no overrun, FIFO empty: every frame "
+                     "read once" if whole else "NOT whole (EOT %d, OVR %d, RXP %d)"
+                     % (sr >> 3 & 1, sr >> 6 & 1, sr & 1)))
+        bs, n = word_bits(words), 3 * w * h
+        scores = [low2_score(bs, o, n) for o in range(DUMMY_MAX + 1)]
+        off = dummy if dummy is not None else max(range(DUMMY_MAX + 1), key=lambda o: scores[o])
+        lines.append("RAMRD on PI3 by SPI2: %d dummy clock(s) (%s); bytes with the low two bits 0: %s"
+                     % (off, "--dummy" if dummy is not None else "the best score; not settled by it",
+                        " ".join("%d:%.2f" % (o, s) for o, s in enumerate(scores))))
+        if png_path:
+            with open(png_path[:-4] + ".raw", "wb") as f:
+                f.write(raw_bytes(words))
+            with open(png_path, "wb") as f:
+                f.write(png_bytes(w, h, pixels(bs, off, w, h)))
+            lines.append("%dx%d at %d,%d: %s (raw words %s.raw)" % (w, h, x, y, png_path, png_path[:-4]))
+    elif kind == "probe":
         lines += [id_line("PI2 (MISO)", bits(out[0], MISO)), id_line("PI3 (SDA)", bits(out[0], MOSI))]
     else:
         x, y, w, h = region
@@ -430,3 +532,20 @@ def summary(kind, st, out, ok, region=None, dummy=None, png_path=None):
                 lines.append("%dx%d at %d,%d from %s: %s" % (w, h, x, y, name, p))
     lines.append("restore: %s; core resumed" % ("read back as saved" if ok else "DIFFERS from the saved state"))
     return lines
+
+
+def decode_main(argv):
+    """screen.py decode RAW W H DUMMY OUT.png: a frame's raw words again at another dummy count."""
+    raw, w, h, off, png = argv[0], int(argv[1]), int(argv[2]), int(argv[3]), argv[4]
+    with open(raw, "rb") as f:
+        bs = word_bits(raw_words(f.read()))
+    with open(png, "wb") as f:
+        f.write(png_bytes(w, h, pixels(bs, off, w, h)))
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) != 7 or sys.argv[1] != "decode":
+        sys.exit("usage: screen.py decode RAW W H DUMMY OUT.png")
+    sys.exit(decode_main(sys.argv[2:]))

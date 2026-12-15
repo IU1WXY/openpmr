@@ -369,7 +369,8 @@ DEFAULT_NOR = "~/Work/pmr171-re/swd"
 NOR_FROM = {0: "no size", 1: "SFDP", 2: "JEDEC capacity code"}
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # screen (screen-read): the panel read back over SWD with the core halted, in screen.py; RDDID
-# alone without --region, the pixels of a small region with it.
+# alone with --probe; a region of at most 1024 pixels bit-banged; larger ones and the whole
+# screen (no --region) through SPI2 as a half-duplex receiver on PI3.
 SCREEN_ROWS = ("screen",)
 
 
@@ -385,12 +386,15 @@ def screen_row(args, rec, tmp):
     """screen's one session: guards, then screen.session through openocd's Tcl port."""
     sc = load_screen()
     try:
-        region = sc.parse_region(args.region) if args.region else None
-        kind = "pixels" if region else "probe"
+        if getattr(args, "probe", False):
+            region, kind = None, "probe"
+        else:
+            region = sc.parse_region(args.region) if args.region else (0, 0, sc.WIDTH, sc.HEIGHT)
+            kind = sc.kind_of(region)
         if args.out and not args.out.endswith(".png"):
             raise Refused("--out names a .png file")
         frames = sc.plan(kind, region)
-        n = sum(len(sc.frame_ops(0, c, p, k)) for c, p, k in frames)
+        n = sc.op_count(kind, region)
         if args.dry_run:
             print("dry run, nothing sent")
             print("screen %s: halt; guard (panel DMA off, SPI2 off or idle, PB13, PG3, PD6, PG7 "
@@ -3722,7 +3726,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
                                  "has each row.")
     ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS + NOR_ROWS + SCREEN_ROWS)
-    ap.add_argument("--region", help="screen: x,y,w,h of the pixels to read (at most 1024); without it, RDDID only")
+    ap.add_argument("--region", help="screen: x,y,w,h of the pixels to read; without it, the whole screen")
+    ap.add_argument("--probe", action="store_true", help="screen: RDDID only")
     ap.add_argument("--out", help="screen: the PNG to write (default in --runs-dir)")
     ap.add_argument("--dummy", type=int, choices=range(9), help="screen: dummy clocks before the pixels "
                     "(default: the best guess from the data, reported as such)")

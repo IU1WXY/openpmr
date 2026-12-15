@@ -50,7 +50,8 @@ class Panel:
                     self.reply = [0] * self.dummy + [b >> i & 1 for b in self.pixel_bytes
                                                      for i in range(7, -1, -1)] + [0] * 16
         elif self.reply:
-            self.out, self.k = self.reply[self.k], self.k + 1
+            self.out = self.reply[self.k] if self.k < len(self.reply) else 0
+            self.k += 1
         else:
             self.shift, self.n = (self.shift << 1 | mosi) & 0xFF, self.n + 1
             if self.n == 8:
@@ -65,7 +66,11 @@ class Bus:
                   (sc.GPIOD, sc.MODER): MODER_D, (sc.GPIOD, sc.ODR): odr_d,
                   (sc.GPIOB, sc.ODR): 1 << 13, (sc.GPIOG, sc.ODR): 1 << 3 | 1 << 7,
                   (sc.SPI2, sc.SPI_CR1): cr1, (sc.SPI2, sc.SPI_SR): sr,
-                  (sc.DMA1, sc.S4CR): dma_cr, (sc.DMA1, sc.S4NDTR): ndtr}
+                  (sc.DMA1, sc.S4CR): dma_cr, (sc.DMA1, sc.S4NDTR): ndtr,
+                  (sc.SPI2, sc.SPI_CR2): 0x1234, (sc.SPI2, sc.SPI_CFG1): 0x70008007,
+                  (sc.SPI2, sc.SPI_CFG2): 1 << 31 | 1 << 26 | 1 << 22 | 1 << 17,
+                  (sc.SPI2, sc.SPI_IER): 0}
+        self.rx_left, self.words = 0, 0
         self.start = dict(self.r)
         self.panel, self.halts, self.halted_, self.writes, self.ops, self.fail_at = \
             panel, 0, False, [], 0, fail_at
@@ -106,13 +111,18 @@ class Bus:
                     vals.append(v)
                 elif a == sc.DHCSR:
                     vals.append(sc.S_HALT if self.halted_ else 0)
+                elif a == sc.SPI2 + sc.SPI_RXDR:
+                    vals.append(self.spi_word())
+                elif a == sc.SPI2 + sc.SPI_SR:
+                    sr = self.r[(sc.SPI2, sc.SPI_SR)] & ~sc.RXP
+                    vals.append(sr | (sc.RXP if self.rx_left else 0))
                 else:
                     vals.append(self.r[(a & ~0x3FF, a & 0x3FF)])
                 continue
             _, a, v = op
             self.writes.append((a, v))
             port, off = a & ~0x3FF, a & 0x3FF
-            if off == sc.BSRR:
+            if off == sc.BSRR and port != sc.SPI2:              # SPI2 IFCR shares the offset
                 old_sck, old_cs = self.pin(sc.GPIOI, sc.SCK), self.pin(sc.GPIOD, sc.CS)
                 o = self.r[(port, sc.ODR)]
                 self.r[(port, sc.ODR)] = (o | v & 0xFFFF) & ~(v >> 16)
@@ -121,9 +131,38 @@ class Bus:
                 if (self.panel and port == sc.GPIOI and not old_sck and self.pin(sc.GPIOI, sc.SCK)
                         and not self.pin(sc.GPIOD, sc.CS)):
                     self.panel.edge(self.pin(sc.GPIOI, sc.MOSI), self.pin(sc.GPIOI, sc.DC))
+            elif a == sc.SPI2 + sc.SPI_IFCR:
+                self.r[(sc.SPI2, sc.SPI_SR)] &= ~(v & sc.SR_FLAGS)
             else:
+                if a == sc.SPI2 + sc.SPI_CR1:
+                    self.spi_cr1(v)
                 self.r[(port, off)] = v
         return vals
+
+    def spi_cr1(self, v):
+        if not v & sc.SPE:
+            self.rx_left = 0
+            return
+        if v & sc.CSTART:
+            cfg2 = self.r[(sc.SPI2, sc.SPI_CFG2)]
+            assert cfg2 & 3 << 17 == 3 << 17 and cfg2 & 1 << 22 and not v & 1 << 11 and v & sc.MASRX
+            assert self.r[(sc.SPI2, sc.SPI_CFG1)] & 0x1F == 31
+            self.rx_left = self.r[(sc.SPI2, sc.SPI_CR2)] & 0xFFFF
+            self.r[(sc.SPI2, sc.SPI_SR)] &= ~sc.EOT
+
+    def spi_word(self):
+        """32 clocks of SPI2 as a half-duplex receiver: PI1 and PI3 must be its, the panel selected."""
+        assert self.rx_left and not self.pin(sc.GPIOD, sc.CS)
+        mi = self.r[(sc.GPIOI, sc.MODER)]
+        assert sc.mode_of(mi, sc.SCK) == 2 and sc.mode_of(mi, sc.MOSI) == 2
+        w = 0
+        for _ in range(32):
+            self.panel.edge(0, self.pin(sc.GPIOI, sc.DC))
+            w = w << 1 | (self.panel.out if self.panel.line == "pi3" else 0)
+        self.rx_left, self.words = self.rx_left - 1, self.words + 1
+        if not self.rx_left:
+            self.r[(sc.SPI2, sc.SPI_SR)] |= sc.EOT
+        return w
 
 
 def test_probe_finds_the_panel_on_pi2():
@@ -256,7 +295,8 @@ def test_pixels_decode_and_png():
 
 def test_region_limits():
     assert sc.parse_region("0,0,32,32") == (0, 0, 32, 32)
-    for bad in ("0,0,33,32", "300,0,30,1", "a,b", "0,0,0,1"):
+    assert sc.parse_region("0,0,320,240") == (0, 0, 320, 240)   # past 1024 pixels: SPI2 reads it
+    for bad in ("0,200,320,41", "300,0,30,1", "a,b", "0,0,0,1"):
         with pytest.raises(sc.Refused):
             sc.parse_region(bad)
 
@@ -273,9 +313,79 @@ def test_tcl_script_and_reply():
 def test_run_row_needs_write_and_dry_run_sends_nothing(capsys, tmp_path):
     assert "screen" in run.SCREEN_ROWS
     args = type("A", (), {"region": None, "out": None, "dry_run": True, "write": False,
-                          "dummy": None, "runs_dir": str(tmp_path)})()
+                          "dummy": None, "runs_dir": str(tmp_path), "probe": True})()
     assert run.screen_row(args, None, "<tmp>") == (0, [])
     assert "frames 0x04" in capsys.readouterr().out
+    args.probe = False                                    # no --region: the whole screen
+    assert run.screen_row(args, None, "<tmp>") == (0, [])
+    assert "screen frame: " in capsys.readouterr().out
     args.dry_run = False
     with pytest.raises(run.Refused, match="--write"):
         run.screen_row(args, None, "<tmp>")
+
+
+def frame_bytes(n):
+    return bytes((i * 37 + 11) & 0xFC for i in range(3 * n))
+
+
+@pytest.mark.parametrize("odr_d", [1 << 7 | 1 << 6, 1 << 6])   # PD7 high; PD7 held low
+def test_frame_read_through_spi2(tmp_path, odr_d):
+    region = (10, 20, 40, 30)                                # 1200 pixels: past the bit-bang limit
+    assert sc.kind_of(region) == "frame"
+    pb = frame_bytes(1200)
+    bus = Bus(Panel("pi3", pb, dummy=1), odr_d=odr_d)
+    st, out, ok = sc.session(bus, "frame", region)
+    assert ok and bus.halted_ is False and bus.words == sc.nwords(40, 30)
+    assert bus.panel.params[:8] == [(sc.CASET, b) for b in (0, 10, 0, 49)] + [(sc.RASET, b) for b in (0, 20, 0, 49)]
+    for k in [(sc.GPIOI, sc.MODER), (sc.GPIOD, sc.MODER)] + [(sc.SPI2, o) for o in (
+            sc.SPI_CR1, sc.SPI_CR2, sc.SPI_CFG1, sc.SPI_CFG2, sc.SPI_IER)]:
+        assert bus.r[k] == bus.start[k], k
+    assert bus.pin(sc.GPIOD, sc.CS) == odr_d >> 7 & 1
+    png = str(tmp_path / "f.png")
+    lines = sc.summary("frame", st, out, ok, region, None, png)
+    assert "every frame read once" in lines[1] and "1 dummy clock(s)" in lines[2]
+    assert open(png, "rb").read() == sc.png_bytes(40, 30, sc.pixels(
+        [b >> i & 1 for b in pb for i in range(7, -1, -1)], 0, 40, 30))
+    again = str(tmp_path / "g.png")
+    assert sc.decode_main([png[:-4] + ".raw", "40", "30", "1", again]) == 0
+    assert open(again, "rb").read() == open(png, "rb").read()
+
+
+def test_frame_read_puts_back_the_eot_the_firmware_waits_on():
+    bus = Bus(Panel("pi3", frame_bytes(1100)), sr=0x101a)    # a run done, not yet finished
+    st, out, ok = sc.session(bus, "frame", (0, 0, 44, 25))
+    assert ok and bus.r[(sc.SPI2, sc.SPI_SR)] & sc.EOT
+    bus = Bus(Panel("pi3", frame_bytes(1100)), sr=0x1002)    # EOT clear before: cleared after
+    st, out, ok = sc.session(bus, "frame", (0, 0, 44, 25))
+    assert ok and not bus.r[(sc.SPI2, sc.SPI_SR)] & sc.EOT
+
+
+def test_frame_restore_runs_when_the_link_fails_mid_read():
+    bus = Bus(Panel("pi3", frame_bytes(1100)), fail_at=900)
+    with pytest.raises(sc.RunError):
+        sc.session(bus, "frame", (0, 0, 44, 25))
+    assert not bus.halted_ and bus.r[(sc.SPI2, sc.SPI_CFG1)] == bus.start[(sc.SPI2, sc.SPI_CFG1)]
+    assert bus.r[(sc.GPIOI, sc.MODER)] == MODER_I
+
+
+def test_frame_summary_says_when_a_read_is_not_whole():
+    st = dict((k, 0) for k in sc.STATE_READS)
+    words = [0] * sc.nwords(40, 30)
+    for sr in (sc.OVR | sc.EOT, sc.RXP | sc.EOT, 0):
+        lines = sc.summary("frame", st, [[], [], words + [sr]], True, (0, 0, 40, 30))
+        assert "NOT whole" in lines[1]
+
+
+def test_whole_screen_fits_one_transfer():
+    assert sc.nwords(sc.WIDTH, sc.HEIGHT) <= sc.WORDS_MAX
+    assert sc.kind_of((0, 0, 32, 32)) == "pixels" and sc.kind_of((0, 0, 33, 32)) == "frame"
+    assert sc.op_count("frame", (0, 0, sc.WIDTH, sc.HEIGHT)) < sc.nwords(sc.WIDTH, sc.HEIGHT) + 2000
+
+
+def test_check_ops_lets_spi2_set_up_but_not_its_data_register():
+    st = dict((k, 0) for k in sc.STATE_READS)
+    sc.check_ops(st, [sc.W(sc.SPI2 + o, 1) for o in sc.SPI_WRITES], spi=True)
+    with pytest.raises(sc.Refused):
+        sc.check_ops(st, [sc.W(sc.SPI2 + 0x20, 0)], spi=True)
+    with pytest.raises(sc.Refused):
+        sc.check_ops(st, [sc.W(sc.SPI2 + sc.SPI_CR1, 0)])
