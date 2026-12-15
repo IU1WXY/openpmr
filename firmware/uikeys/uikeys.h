@@ -47,6 +47,7 @@ enum uk_act {
     UK_A_SIDEBAND,      /* channel mode's MODE held: the other sideband */
     UK_A_TONE_BURST,    /* channel mode's BW held: the FM tone burst (in FM), else the next RX filter */
     UK_A_SPLIT,         /* SPLIT pressed: split on or off (the glue's glue_set_split, the other VFO for TX) */
+    UK_A_TX_LOCK,       /* PA held (keys-ind): arg 1 TX off (the TX lock setting on), 0 TX on; the glue sets the row */
     UK_ACTS
 };
 enum uk_panel {
@@ -150,7 +151,8 @@ enum { UK_SRC_NONE = 0, UK_SRC_RX, UK_SRC_CW, UK_SRC_SPEC, UK_SRC_MENU, UK_SRC_N
 enum uk_rxo_ctl { UK_RXO_RIT = 0, UK_RXO_XIT };
 /* UK_SRC_SET rows (dead-keys): a Settings row by its config id (uk_set_key), read and set as the
  * link sets it (Pmr171UiApps_RowGet, Pmr171UiApps_RowSetLink); the row's range is the Settings row's. */
-enum uk_set_ctl { UK_SET_LINE_OUT = 0, UK_SET_BURST, UK_SET_USB_FMT, UK_SET_LINE_IN, UK_SETS };
+enum uk_set_ctl { UK_SET_LINE_OUT = 0, UK_SET_BURST, UK_SET_USB_FMT, UK_SET_LINE_IN,
+    UK_SET_WATT_ON, UK_SET_WATT_HF, UK_SET_WATT_VU, UK_SET_TX_RANGE, UK_SET_TUNE_PWR, UK_SETS };   /* keys-ind: the PA panel's */
 unsigned uk_set_key(unsigned ctl);   /* the config id, 0 for none */
 /* R/X (dead-keys): RIT, XIT or off, the stock's R/X press; the two offsets kept apart (the stock's
  * 0x2A and 0x2C), in Hz, multiples of 20 within +-1200. RIT moves receive only (UHSDR's ts.rit_value),
@@ -266,7 +268,9 @@ typedef struct {
     uint32_t hz_now;                /* the frequency heard, set by the glue before a press */
     uint16_t modes;                 /* the press list: unread; id 553 is read by nothing since swr-ui */
     uint8_t mode_now;               /* the uk_mode heard, set by the glue before a press */
-    uint8_t muted;                  /* AF hold's mute */
+    uint8_t muted;                  /* AF hold's mute; volume 0 is mute too (uk_vol_seen) */
+    uint8_t tx_off;                 /* keys-ind: the TX lock setting, read back by the glue each poll */
+    int16_t vol_last;               /* keys-ind: the last speaker volume above 0, 0 for none yet */
     const char *msg;                /* shown on the key line instead of the keys, or NULL */
     int16_t val[UK_PANELS][UK_ROWS_MAX];  /* each panel row's value */
     uk_rx_t rx;                     /* R/X: RIT, XIT or off, and the offsets (dead-keys) */
@@ -309,6 +313,16 @@ int uk_bar_on(const uk_state_t *s);
 void uk_tick(uk_state_t *s, uint32_t dt_ms);
 /* 1 while BW has the width open (the knob turns it); a press of another key, BW again or UK_BW_MS with no turn closes it */
 int uk_bw_open(const uk_state_t *s);
+/* keys-ind (the owner, 15 Dec 2026): volume 0 is mute. The glue hands each speaker volume it reads
+ * to uk_vol_seen: 0 sets muted, above 0 clears it and is kept as AF hold's unmute volume. */
+#define UK_VOL_DEFAULT 16   /* the unmute volume with none kept: the Audio panel's and rxpanel's RXP_SVOL default */
+void uk_vol_seen(uk_state_t *s, int32_t vol);
+int32_t uk_unmute_vol(const uk_state_t *s);   /* the last volume above 0, else UK_VOL_DEFAULT */
+/* keys-ind: the main screen's lasting notice while TX is off (tx_off) or muted, NULL with neither */
+#define UK_NOTE_TX   "TX off: hold PA to turn TX on"
+#define UK_NOTE_MUTE "Muted: hold AF to unmute"
+#define UK_NOTE_BOTH "TX off: hold PA. Muted: hold AF"
+const char *uk_notice(const uk_state_t *s);
 /* One step (dir > 0 up, any count) of a panel row from v: a choice wraps, a number
  * stops at its ends (PA's power at 5 W on the L range). */
 int32_t uk_row_step(const uk_state_t *s, unsigned panel, unsigned row, int32_t v, int dir);

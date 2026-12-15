@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "uikeys.h"
+#include "txpolicy.h"
 #include "rxpanel.h"
 #include "cwpanel.h"
 #include "keys.h"
@@ -30,11 +31,93 @@ static const struct { unsigned key; uint8_t s, sp, l, lp, ltx; } want[] = {
     {UK_RX,    UK_A_RIT,         UK_P_NONE,  UK_A_PANEL,     UK_P_RIT,   0},
     {UK_NR,    UK_A_NR,          UK_P_NONE,  UK_A_DISPLAY,   UK_P_NONE,  0},
     {UK_DSP,   UK_A_PANEL,       UK_P_DSP,   UK_A_NR_OFF,    UK_P_NONE,  0},
-    {UK_PA,    UK_A_PANEL,       UK_P_PA,    UK_A_NONE,      UK_P_NONE,  0},   /* pa-panel: no power range in ours */
+    {UK_PA,    UK_A_PANEL,       UK_P_PA,    UK_A_TX_LOCK,   UK_P_NONE,  0},   /* keys-ind: hold, TX off or on */
     {UK_TUNE,  UK_A_TUNER,       UK_P_NONE,  UK_A_TUNE_TX,   UK_P_NONE,  1},
     {UK_DOT,   UK_A_DMR,         UK_P_NONE,  UK_A_CARRIER,   UK_P_NONE,  1},
     {UK_PWR,   UK_A_METER,       UK_P_NONE,  UK_A_POWER_OFF, UK_P_NONE,  0},
 };
+
+/* keys-ind (the owner, 15 Dec 2026): PA's TX power rows, PA hold's TX off, volume 0 as mute,
+ * and the lasting notices */
+static void test_keys_ind(void)
+{
+    static const struct { const char *label; unsigned ctl; unsigned key; int lo, hi, def; } want[] = {
+        {"Watt limit", UK_SET_WATT_ON, 672, 0, 1, 1}, {"HF limit", UK_SET_WATT_HF, 673, 1, 50, 21},
+        {"VHF/UHF limit", UK_SET_WATT_VU, 674, 1, 50, 6}, {"TX range", UK_SET_TX_RANGE, 490, 0, 2, 0},
+        {"Tune power", UK_SET_TUNE_PWR, 313, 0, 25, 25} };   /* settings.c's Transmit rows */
+    const uk_panel_t *pp = uk_panel(UK_P_PA);
+    CHECK(pp != NULL && pp->nrows == 6 && pp->row[0].src == UK_SRC_PWR);
+    for (unsigned i = 0; pp != NULL && i < 5; i++) {
+        const uk_row_t *r = &pp->row[i + 1];
+        CHECK(r->label != NULL && strcmp(r->label, want[i].label) == 0 && r->src == UK_SRC_SET && r->ctl == want[i].ctl
+              && uk_set_key(r->ctl) == want[i].key && r->lo == want[i].lo && r->hi == want[i].hi && r->def == want[i].def);
+    }
+    char t[24];
+    uk_row_text(&pp->row[1], 1, t, sizeof t); CHECK(strcmp(t, "on") == 0);
+    uk_row_text(&pp->row[2], 21, t, sizeof t); CHECK(strcmp(t, "21 W") == 0);
+    uk_row_text(&pp->row[4], 2, t, sizeof t); CHECK(strcmp(t, "wide open") == 0);
+    uk_row_text(&pp->row[5], 0, t, sizeof t); CHECK(strcmp(t, "25") == 0);
+    uk_row_text(&pp->row[5], 25, t, sizeof t); CHECK(strcmp(t, "as TX power") == 0);
+    CHECK(strlen(UK_NOTE_TX) <= 36 && strlen(UK_NOTE_MUTE) <= 36 && strlen(UK_NOTE_BOTH) <= 36);   /* the line's longest message: 36 */
+
+    uk_state_t s;
+    uk_init(&s, 100000, 2000000000u);
+    uk_out_t o = uk_press(&s, UK_PA, 0, 0);
+    CHECK(o.act == UK_A_PANEL && s.panel == UK_P_PA);
+    (void)uk_press(&s, UK_MENU, 0, 0);
+    CHECK(s.panel == UK_P_NONE);
+    /* PA hold: TX off asked for; the notice once the glue reads the TX lock row back */
+    txp_settings_t pol;
+    txp_settings_default(&pol);
+    CHECK(txp_check(&pol, 14200000u, TXP_MODE_USB) != TXP_REFUSED_TX_LOCK);
+    o = uk_press(&s, UK_PA, 1, 0);
+    CHECK(o.act == UK_A_TX_LOCK && o.arg == 1 && o.tx == 0 && uk_notice(&s) == NULL);
+    CHECK(txp_set_tx_lock(&pol, o.arg) == TXP_OK);   /* the TX lock row, as the glue sets it */
+    s.tx_off = pol.tx_lock;
+    CHECK(txp_check(&pol, 14200000u, TXP_MODE_USB) == TXP_REFUSED_TX_LOCK);   /* the key-up refused */
+    CHECK(uk_notice(&s) != NULL && strcmp(uk_notice(&s), UK_NOTE_TX) == 0);
+    uk_tick(&s, 60000u);   /* kept: past the key line's time, a panel open and closed, other keys */
+    CHECK(s.msg == NULL && uk_notice(&s) != NULL && strcmp(uk_notice(&s), UK_NOTE_TX) == 0);
+    (void)uk_press(&s, UK_AF, 0, 0);
+    CHECK(s.panel == UK_P_AF && uk_notice(&s) != NULL);
+    (void)uk_press(&s, UK_MENU, 0, 0);
+    uk_tick(&s, 60000u);
+    CHECK(s.panel == UK_P_NONE && uk_notice(&s) != NULL && strcmp(uk_notice(&s), UK_NOTE_TX) == 0);
+    /* held again, with the power panel up: TX on asked for */
+    (void)uk_press(&s, UK_PA, 0, 0);
+    o = uk_press(&s, UK_PA, 1, 0);
+    CHECK(o.act == UK_A_TX_LOCK && o.arg == 0);
+    CHECK(txp_set_tx_lock(&pol, o.arg) == TXP_OK);
+    s.tx_off = pol.tx_lock;
+    CHECK(txp_check(&pol, 14200000u, TXP_MODE_USB) != TXP_REFUSED_TX_LOCK && uk_notice(&s) == NULL);
+
+    /* volume 0 is mute: the notice stays; AF hold unmutes to the volume before */
+    uk_init(&s, 100000, 2000000000u);
+    uk_vol_seen(&s, 12);
+    CHECK(!s.muted && uk_notice(&s) == NULL);
+    uk_vol_seen(&s, 0);
+    CHECK(s.muted && uk_unmute_vol(&s) == 12 && uk_notice(&s) != NULL && strcmp(uk_notice(&s), UK_NOTE_MUTE) == 0);
+    uk_tick(&s, 60000u);
+    (void)uk_press(&s, UK_RF, 0, 0);
+    (void)uk_press(&s, UK_MENU, 0, 0);
+    uk_tick(&s, 60000u);
+    CHECK(s.panel == UK_P_NONE && uk_notice(&s) != NULL && strcmp(uk_notice(&s), UK_NOTE_MUTE) == 0);
+    o = uk_press(&s, UK_AF, 1, 0);
+    CHECK(o.act == UK_A_MUTE && o.arg == 0 && !s.muted);   /* unmute: the glue sets uk_unmute_vol */
+    uk_vol_seen(&s, uk_unmute_vol(&s));
+    CHECK(!s.muted && uk_unmute_vol(&s) == 12 && uk_notice(&s) == NULL);
+    o = uk_press(&s, UK_AF, 1, 0);   /* AF hold mutes: the glue sets 0 */
+    CHECK(o.act == UK_A_MUTE && o.arg == 1 && s.muted);
+    uk_vol_seen(&s, 0);
+    CHECK(s.muted && uk_unmute_vol(&s) == 12);
+    uk_vol_seen(&s, 3);   /* the volume turned up from 0 unmutes */
+    CHECK(!s.muted && uk_unmute_vol(&s) == 3 && uk_notice(&s) == NULL);
+    uk_init(&s, 100000, 2000000000u);   /* none kept: the default */
+    uk_vol_seen(&s, 0);
+    CHECK(s.muted && uk_unmute_vol(&s) == UK_VOL_DEFAULT);
+    s.tx_off = 1;
+    CHECK(uk_notice(&s) != NULL && strcmp(uk_notice(&s), UK_NOTE_BOTH) == 0);
+}
 
 static void test_map(void)
 {
@@ -444,7 +527,7 @@ static void test_panels(void)
     static const struct { uint8_t p, key, rows, open_key, open_long; } want[] = {
         { UK_P_AF, UK_AF, 4, UK_AF, 0 },    { UK_P_RF, UK_RF, 5, UK_RF, 0 },
         { UK_P_SPAN, UK_BW, 3, UK_BW, 1 },  { UK_P_DSP, UK_DSP, 10, UK_DSP, 0 },
-        { UK_P_PA, UK_PA, 1, UK_PA, 0 },    { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
+        { UK_P_PA, UK_PA, 6, UK_PA, 0 },    { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
         { UK_P_CTCSS, UK_SPLIT, 3, UK_SPLIT, 1 }, { UK_P_USBA, UK_RF, 2, UK_RF, 1 },
         { UK_P_RIT, UK_RX, 2, UK_RX, 1 },
         { UK_P_M_SSB, UK_BAND, 3, UK_LR, 0 }, { UK_P_M_AM, UK_BAND, 2, UK_LR, 0 }, { UK_P_M_FM, UK_BAND, 5, UK_LR, 0 },
@@ -575,7 +658,7 @@ static void test_panels(void)
      * link's STATE_SET), starting at a fresh store's step 5; each turn applied, never "stored only" */
     {
         const uk_panel_t *pp = uk_panel(UK_P_PA);
-        CHECK(pp != NULL && pp->nrows == 1 && strcmp(pp->row[0].label, "Power step") == 0 && pp->row[0].src == UK_SRC_PWR
+        CHECK(pp != NULL && pp->nrows == 6 && strcmp(pp->row[0].label, "Power step") == 0 && pp->row[0].src == UK_SRC_PWR
               && pp->row[0].ctl == UK_PWR_STEP && pp->row[0].lo == 1 && pp->row[0].hi == 25 && pp->row[0].step == 1 && !pp->row[0].wrap);
         char t[24];
         uk_row_text(&pp->row[0], 17, t, sizeof t);
@@ -591,12 +674,12 @@ static void test_panels(void)
     CHECK(o.act == UK_A_PANEL_SET && s.val[UK_P_PA][0] == 1 && s.msg == NULL);
     o = uk_press(&s, UK_TURN, 0, 9);
     CHECK(s.val[UK_P_PA][0] == 10);
-    o = uk_press(&s, UK_UD, 0, -1);
-    CHECK(s.row == 0 && s.val[UK_P_PA][0] == 10);
+    o = uk_press(&s, UK_UD, 0, -1);   /* keys-ind: six rows now, the arrows move off the step and keep it */
+    CHECK(s.row != 0 && s.val[UK_P_PA][0] == 10);
     CHECK(uk_row_step(&s, UK_P_PA, 0, 0, 0) == 1 && uk_row_step(&s, UK_P_PA, 0, 40, 0) == 25);   /* the radio's 0 (not in steps) shows as 1 */
     uk_press(&s, UK_MENU, 0, 0);
-    o = uk_press(&s, UK_PA, 1, 0);   /* the hold: nothing */
-    CHECK(o.act == UK_A_NONE && s.panel == UK_P_NONE);
+    o = uk_press(&s, UK_PA, 1, 0);   /* the hold: TX off asked for (keys-ind) */
+    CHECK(o.act == UK_A_TX_LOCK && o.arg == 1 && s.panel == UK_P_NONE);
     uk_press(&s, UK_PA, 0, 0);
     /* the key line names the panel's keys */
     const uk_pair_t *bp;
@@ -1155,6 +1238,7 @@ int main(void)
     test_dsp_nr_row();
     test_uncover_staged();
     test_uncover_parts();
+    test_keys_ind();
     printf("uikeys: %d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

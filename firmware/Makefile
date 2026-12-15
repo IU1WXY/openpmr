@@ -398,9 +398,9 @@ build/test_mainview: $(MV) test/test_mainview.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_wfrows: $(MV) test/test_wfrows.c | build
 	$(CC) $(CFLAGS) $^ -o $@
-build/test_uikeys: $(UIK) $(KEY) rxpanel/rxpanel.c rxpanel/cwpanel.c test/test_uikeys.c | build
+build/test_uikeys: $(UIK) $(KEY) $(TXP) $(BRD) rxpanel/rxpanel.c rxpanel/cwpanel.c test/test_uikeys.c | build
 	$(CC) $(CFLAGS) $^ -o $@
-build/test_uikeys_rxonly: $(UIK) $(KEY) rxpanel/rxpanel.c rxpanel/cwpanel.c test/test_uikeys.c | build
+build/test_uikeys_rxonly: $(UIK) $(KEY) $(TXP) $(BRD) rxpanel/rxpanel.c rxpanel/cwpanel.c test/test_uikeys.c | build
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY $^ -o $@
 build/test_uiapps: $(UIA) $(UIK) $(KEY) rxpanel/rxpanel.c rxpanel/cwpanel.c test/test_uiapps.c | build
 	$(CC) $(CFLAGS) $^ -o $@
