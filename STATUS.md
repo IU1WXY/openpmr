@@ -127,6 +127,8 @@ None. Lives only in this session: the `tx-review` and `serial-glue` agents.
 
 ## Usage
 
+15 Dec 2026 13:32 UTC (09:32 Halifax): no `/usage` reading; the owner, "Usage is good. Do everything he asked of you and tell me when it's fimished": read as Allowed (RESOURCES.md §2, rank 1): two agents at once (fold-uhsdr, and tx-paths read only).
+
 14 Dec 2026 22:38 UTC (18:38 Halifax): no `/usage` reading; the owner: "Run multiple agents", read as Allowed for the day (RESOURCES.md §2, rank 1): six at once from 22:40 UTC (five code or tool jobs sharing the build lock, one read-only design).
 
 11 Dec 2026: no `/usage` reading and no "usage is fine" today, so by RESOURCES.md §2 one agent at a time; I ran up to three at once from 13:45 UTC (a breach, told to the owner). The two running (app-strip, linked-off-2) finish; nothing new starts until a reading. 23 agent jobs by 14:01 UTC today, about 2.2M tokens of agent context (docs/usage-log.md).
