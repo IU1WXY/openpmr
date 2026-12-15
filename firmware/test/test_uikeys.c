@@ -22,7 +22,7 @@ static const struct { unsigned key; uint8_t s, sp, l, lp, ltx; } want[] = {
     {UK_NUM,   UK_A_ENTRY,       UK_P_NONE,  UK_A_AUTOCALL,  UK_P_NONE,  1},
     {UK_MODE,  UK_A_MODE_LIST,   UK_P_MODES, UK_A_PANEL,     UK_P_M_SSB, 0},   /* hold: the mode heard's page (LSB here) */
     {UK_BAND,  UK_A_PANEL,       UK_P_BAND,  UK_A_CHANNELS,  UK_P_NONE,  0},
-    {UK_BW,    UK_A_NEXT_FILTER, UK_P_NONE,  UK_A_PANEL,     UK_P_SPAN,  0},
+    {UK_BW,    UK_A_BW_OPEN,     UK_P_NONE,  UK_A_PANEL,     UK_P_SPAN,  0},   /* bw-cycle part 2 */
     {UK_AB,    UK_A_SWAP_AB,     UK_P_NONE,  UK_A_COPY_AB,   UK_P_NONE,  0},
     {UK_SPLIT, UK_A_SPLIT,       UK_P_NONE,  UK_A_PANEL,     UK_P_CTCSS, 0},
     {UK_AF,    UK_A_PANEL,       UK_P_AF,    UK_A_MUTE,      UK_P_NONE,  0},
@@ -282,7 +282,7 @@ static void test_entry(void)
     CHECK(o.act == UK_A_BAD_FREQ && s.msg != NULL);
     uk_press(&s, UK_NUM, 0, 5);
     o = uk_press(&s, UK_BW, 0, 0);     /* another key cancels and does its job */
-    CHECK(o.act == UK_A_NEXT_FILTER && o.closed == 2 && !s.entry_on);
+    CHECK(o.act == UK_A_BW_OPEN && o.closed == 2 && !s.entry_on);   /* bw-cycle part 2: BW opens the width */
     o = uk_press(&s, UK_DOT, 1, 0);    /* the carrier */
 #ifdef PMR171_RX_ONLY
     CHECK(o.tx && strcmp(s.msg, UK_MSG_TX) == 0);   /* nothing, said on the key line */
@@ -1094,9 +1094,47 @@ static void test_sideband(void)
     CHECK(uk_mode_of(UK_MD_LSB, 0) == UK_MD_LSB && uk_mode_of(UK_MD_CW, 1) == UK_MD_CW);
 }
 
+/* bw-cycle part 2: BW opens the width, the knob turns it either way and never tunes, BW, another key
+ * or UK_BW_MS with no turn closes it; BW held is still the Spectrum panel */
+static void bw_knob_tests(void)
+{
+    uk_state_t s;
+    uk_out_t o;
+    const uk_pair_t *bar;
+    uk_init(&s, 100000, 2000000000u);
+    CHECK(!uk_bw_open(&s) && !uk_turn_taken(&s, 0, 0, 0));
+    o = uk_press(&s, UK_BW, 0, 0);
+    CHECK(o.act == UK_A_BW_OPEN && uk_bw_open(&s) && uk_turn_taken(&s, 0, 0, 0));
+    CHECK(uk_bar(&s, &bar) == 2 && bar[0].what[0] == 'w');   /* knob: width, BW: close */
+    o = uk_press(&s, UK_TURN, 0, 1);
+    CHECK(o.act == UK_A_BW_STEP && o.arg == 1 && uk_bw_open(&s));
+    o = uk_press(&s, UK_TURN, 0, -3);
+    CHECK(o.act == UK_A_BW_STEP && o.arg == -3 && uk_bw_open(&s));
+    o = uk_press(&s, UK_BW, 0, 0);
+    CHECK(o.act == UK_A_BW_CLOSE && !uk_bw_open(&s) && !uk_turn_taken(&s, 0, 0, 0));
+    o = uk_press(&s, UK_TURN, 0, 2);
+    CHECK(o.act == UK_A_TUNE && o.arg == 2);   /* closed: the knob tunes again */
+    uk_press(&s, UK_BW, 0, 0);
+    uk_tick(&s, UK_BW_MS - 1);
+    CHECK(uk_bw_open(&s));
+    uk_press(&s, UK_TURN, 0, 1);              /* a turn starts the time again */
+    uk_tick(&s, UK_BW_MS - 1);
+    CHECK(uk_bw_open(&s));
+    uk_tick(&s, 1);
+    CHECK(!uk_bw_open(&s) && !uk_turn_taken(&s, 0, 0, 0));
+    uk_press(&s, UK_BW, 0, 0);
+    o = uk_press(&s, UK_BW, 1, 0);
+    CHECK(o.act == UK_A_PANEL && o.panel == UK_P_SPAN && o.closed == 4 && !uk_bw_open(&s));
+    uk_init(&s, 100000, 2000000000u);
+    uk_press(&s, UK_BW, 0, 0);
+    o = uk_press(&s, UK_ENC, 0, 0);           /* another key closes it and does its own job */
+    CHECK(!uk_bw_open(&s) && o.closed == 4 && o.act != UK_A_BW_STEP && o.act != UK_A_BW_CLOSE && o.act != UK_A_NONE);
+}
+
 int main(void)
 {
     test_step_default();
+    bw_knob_tests();
     test_turn_taken();
     test_band_file();
     test_dead_keys();
