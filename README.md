@@ -159,7 +159,7 @@ Send it as a GitHub issue on this repository, post it in the OpenPMR group on Fa
 
 ## Thanks
 
-Thank you to Aram (aramder) for the public [PMR-171 teardown](https://aramd.net/PMR-171-Teardown/). Aram named the main chips and signal paths on the board, which filled several gaps in our hardware notes.
+Thank you to Aram (aramder) for the public [PMR-171 teardown](https://aramd.net/PMR-171-Teardown/). Aram named the main chips and signal paths on the board, which filled several gaps in our hardware notes. Aram also shared transmit findings from their own radio on 15 Dec 2026: the debug link kept alive through a key-up, the HF power transistors, the expander roles and the stock's CW offsets (`docs/reports/fw-re-intake.md`).
 
 ## Licence and sources
 
