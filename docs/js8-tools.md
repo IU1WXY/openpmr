@@ -56,7 +56,7 @@ Left out unless the owner says: CommStat's internet backbone (sends traffic to a
 ## Keeping JS8-Tactical current
 JS8-Tactical is an Android app in Kotlin and C++; our app is JavaScript, so its code mostly can't be dropped in. What we take is formats and ideas.
 - **Pinned reference (recommended):** `third_party/js8-tactical.pin` with the tag and commit we last read; `tools/upstream-check.sh` asks `https://api.github.com/repos/s2underground/JS8-Tactical/releases?per_page=1` (prereleases included) and prints any newer tag and its notes link; run by the daily job. A new tag is read, and what we take is ported with tests. The same script can watch CommStat, Subspace Edition and JS8Core.
-- **Mirror (needs the owner's word: a public fork under his account):** `gh repo fork s2underground/JS8-Tactical --clone=false`, then to update, `gh repo sync picocryptfan/JS8-Tactical --source s2underground/JS8-Tactical`. A fork adds nothing we use and is a public act.
+- **Mirror (needs the owner's word: a public fork under their account):** `gh repo fork s2underground/JS8-Tactical --clone=false`, then to update, `gh repo sync picocryptfan/JS8-Tactical --source s2underground/JS8-Tactical`. A fork adds nothing we use and is a public act.
 - Credit text, in `README.md` credits and the app's About: "Features and message formats adapted from JS8-Tactical by S2 Underground (github.com/s2underground/JS8-Tactical, GPLv3), CommStat by Manuel Ochoa N0DDK and earlier W5DMH and KD9DSS (GPLv3), JS8Spotter by Joe Lyman KF7MIX (MIT) and JS8Call Subspace Edition by avantol (GPLv3). JS8Call by Jordan Sherer KN4CRD." Any MIT code taken keeps its notice.
 
 ## Jobs, in order

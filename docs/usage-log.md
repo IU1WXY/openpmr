@@ -364,3 +364,26 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 14 Dec 2026 nav-polish (Opus high): 95,276 tokens, 36 tool calls, 22 min; Hold to transmit one line and at least 10rem, forms in rows of label, control, unit, notices wrap, the phone strip three rows at 24 px (its first row stays 16 px: owner asked); web 300 pass, layout-check 152 with 4 known
 - 15 Dec 2026 js8-tools (Opus high, general-purpose with web): 90,983 tokens, 31 tool calls, 5 min; CommStat (N0DDK), JS8Spotter (MIT), JS8-Tactical (S2 Underground) and Subspace (GPLv3); 8 jobs, 4 owner questions
 - 15 Dec 2026 radio-check-16 (Sonnet): 42,415 tokens, 18 tool calls, 7 min; merge 28 installed, receive only; scope data healthy at 3.503 LSB, 14.074 USB, 146.520 FM (tables right, averaging finite, gain 3.98); the blank not reproduced; screen ID refused by its guard (PD7 low)
+- 15 Dec 2026 app-sizes (Opus high): 84,973 tokens, 23 tool calls, 13 min; tools/app-sizes.py and its tests, a top-10 line in the merge check, docs/app-sizes.md for merge 28 (69,845 B of 1,100,343 not attributed); it ran the main checkout's merge check by mistake (stopped at the lock, no harm)
+- 15 Dec 2026 nav-merge (Opus high): 52,126 tokens, 23 tool calls, 12 min; master merged into the new app layout (2 conflicts), Sideband never locked (USB on first pick of a digital mode, the user's pick kept per mode); web 302/302, layout-check 152 with 4 known
+- 15 Dec 2026 screen-read part 2 (Opus high, radio): 76,427 tokens, 34 tool calls, 16 min; the guard on the panel DMA and SPI2 busy; RDDID 85 85 52 on PI3 (SDA); a 16x16 region read, dummy count open
+- 15 Dec 2026 ft2-core (Opus high): 138,955 tokens, 49 tool calls, 28 min; FT2 encode and decode on ft8_lib, 71 host checks, 63,820 B arena
+- 15 Dec 2026 js8-formats (Sonnet, research): 111,503 tokens, 34 tool calls, 3 min; docs/js8-formats.md, JS8Spotter, store-and-forward, JS8-Tactical and CommStat formats
+- 15 Dec 2026 linked-off-3 (Opus high): 93,178 tokens, 44 tool calls, 31 min; frame in 2 parts, spectrum init in 3, the 37th warning fixed; panelsim and the rx build not run
+- 15 Dec 2026 sideband-free part 1 (Opus high): 111,782 tokens, 49 tool calls, 34 min; receive on LSB for FT8/FT4/JS8/WSPR/Olivia, Mode row flip, per-mode sideband; TX on LSB still refused
+- 15 Dec 2026 board-photos-cam (Opus high, photos): 93,729 tokens, 36 tool calls, 6 min; 127 camera photos against hardware-unknowns: U23 empty, BL24C512A, MC25 modem on the photographed unit
+- 15 Dec 2026 screen-read part 3 (Opus high, radio): 125,983 tokens, 33 tool calls, 29 min; the whole frame in one 90 s halt over SPI2 on PI3, 8 dummy clocks, screen_compare.py; restore not clean
+- 15 Dec 2026 board-photos-mic (Opus high, photos): 124,603 tokens, 44 tool calls, 9 min; 186 microscope photos, another unit (MCU AA021/TWN AA 326), MPU-6050, MC25, LAN8720A, RD06HHF1/RD15HVF1
+- 15 Dec 2026 ft8-text (Opus high): 117,828 tokens, 39 tool calls, 26 min; ft8_lib pin to upstream 9fec6ca plus our message-type choice (fx_msg.h); free text, CQ nnn/CQ xxxx, compound calls round-trip in FT8 and FT4
+- 15 Dec 2026 ft2-radio part 1 (Opus high): 142,045 tokens, 49 tool calls, 27 min; FT2 as mode 9 in the glue, settings, screen and protocol; build failed on a base behind master
+- 15 Dec 2026 photos-merge (Sonnet, docs): 51,150 tokens, 12 tool calls, 2 min; 18 rows of hardware-unknowns updated, rows 69-72 added
+- 15 Dec 2026 sideband-free part 2 (Opus high): 99,514 tokens, 35 tool calls, 21 min; TX on LSB for FT8, FT4, JS8 and Olivia; 15 key lines checked
+- 15 Dec 2026 screen-read part 4 (Opus high, radio): 104,231 tokens, 29 tool calls, 11 min; bands of 8 rows (2.3-2.5 s halts), dummy 8 default; restore worse (27 DMA timeouts, 28 SPI2 failures over two reads)
+- 15 Dec 2026 js8-tactical (Opus xhigh, design): 97,159 tokens, 22 tool calls, 4 min; docs/design/js8-tactical.md, Send as per group, 12 jobs, 8 questions
+- 15 Dec 2026 screen-read part 5 (Opus high, radio): 96,682 tokens, 29 tool calls, 7 min; idle-only read (never idle in 400 halts, no cost to the firmware), docs/screen-read-firmware.md
+- 15 Dec 2026 subspace-study (Opus xhigh, research): 111,408 tokens, 29 tool calls, 5 min; Subspace is our FT2's waveform with a JS8 payload, 3.75 s unslotted; 7 jobs, app decode first
+- 15 Dec 2026 bw-cycle (Opus high): 95,410 tokens, 36 tool calls, 13 min; BW steps every width narrow to wide and wraps (CW 8, SSB/DIGI 31, AM 21, FM 3); STATE's width by width id
+- 15 Dec 2026 enc-step (Opus high): 138,545 tokens, 53 tool calls, 22 min; step default 100 Hz, knob press debounced in SysTick with counters, underline per digit at every width, 50 Hz step
+- 15 Dec 2026 bw-cycle part 2 (Opus high, resumed): 137,852 tokens (the agent's total), 19 tool calls, 12 min; BW press opens the width, the knob steps it both ways, closes on BW, another key or 5 s
+- 15 Dec 2026 tx-meter part 1 (Opus high): 154,304 tokens, 61 tool calls, 17 min; our forward formula is the stock's and tops out at 11.9 W at the ADC's full scale; setting 876 Power meter scale; key-up record in diag with PA heat; test_diag_txlast failing
+- 15 Dec 2026 enc-step part 2 (Opus high): 79,294 tokens, 34 tool calls, 12 min; no cause found; a press while lcd_blanking_flag is set becomes a wake (uikeys.c:625); diag 'knob acts' line (KNB2), test_diag_knob failing
