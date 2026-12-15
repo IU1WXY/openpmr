@@ -19,3 +19,9 @@ The encoder press and the tuning step (`enc-step`, running), the band path, TX a
 
 ## Report
 `docs/reports/bw-cycle.md`, at most 20 lines. Commit identity trashphyer <trashphyer@pm.me>; plain one-line commit messages, no trailers; commit and push in both repositories (`git push -u origin bw-cycle` the first time in each). No process of yours left running. Hand back at most 3 lines, naming every check not run.
+
+## Part 2 (15 Dec 2026, the coordinator: the owner's answer)
+Part 1 (`docs/reports/bw-cycle.md`, main 4e78a058, fork cb268f31) steps every width narrow to wide and wraps, but SSB and DIGI take 31 presses to come round. The owner, asked whether a BW press should open the width so the knob turns it either way and another press closes it, like the step: "yes to your bw button question". Call budget 25 more, hard: 4 for reading, 13 for the change and tests, 6 for checks, 2 for a `## Part 2` (at most 6 lines).
+1. BW press opens the filter width on the screen (shown as the step's underline is, or the way the panels show a value being turned: say which and why); the knob then moves one width per detent, up or down, through the same list as part 1, stopping at the ends or wrapping as the stock did (`docs/stock-firmware.md:186`: say which); BW pressed again, or a few seconds with no turn (the time the code uses elsewhere for such a timeout, if any), closes it. BW hold still opens the Spectrum panel. While it is open the knob doesn't tune.
+2. The link and the app: unchanged (they set a width directly); STATE and the pushed SETTING follow each detent.
+3. Host tests (press, turn both ways, the ends, close by press and by time, hold), each failing with its line taken out; the radio row updated. Checks as part 1 (your tests, one firmware-pmr171 build). Commit and push in both repositories.
