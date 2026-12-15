@@ -1221,7 +1221,7 @@ def decode_diag(reads, ctx, rec):
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
         % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + bk_lines(w2, nw) + scope_lines(w2, nw) + screen_lines(w1, w2) + \
-        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx)   # an older image: no panel DMA line
+        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx)   # an older image: no panel DMA line
 
 
 STORE_SYM, STORE_WORDS = "pmr171_store_state", 4   # misc/v_eprom/uhsdr_flash.c (rx-store; rx-keys' had 2)
@@ -1282,6 +1282,24 @@ def mpu_region_line(r, rbar, rasr):
 
 
 LKD_SYM, LKD_WORDS, LKD_MAGIC = "pmr171_linkdiag", 35, 0x4C4B4431   # the fork's pmr171_keys_glue.h (dial-own: words 30-34)
+KNOB_SYM, KNOB_WORDS, KNOB_MAGIC = "pmr171_knobdiag", 12, 0x4B4E4231   # the fork's pmr171_keys_glue.h (enc-step)
+
+
+def knob_lines(reads, ctx):
+    """enc-step: the knob press from the pin to a screen, and what dropped any."""
+    if ctx.get("knob") is None:
+        return []
+    w = words_at(reads, ctx["knob"], KNOB_WORDS, 0)
+    if w is None:
+        return ["knob: the read of %s missing" % KNOB_SYM]
+    if w[0] != KNOB_MAGIC:
+        return ["knob: %s magic 0x%08x, not 0x%08x" % (KNOB_SYM, w[0], KNOB_MAGIC)]
+    edges, events, held, acted, busy, full, stop, fast, chan, other, link = w[1:12]
+    return ["knob: %d presses at the pin, %d events from the scan (%d held for it), %d acted on"
+            % (edges, events, held, acted),
+            "knob dropped: %d with another key held, %d queue full, %d too fast, %d with no reason"
+            "; %d stopped a TX, %d to channel mode, %d routed nowhere; %d from the link"
+            % (busy, full, fast, max(0, edges - events - busy - fast), stop, chan, other, link)]
 
 
 def dial_lines(reads, ctx):
@@ -1915,8 +1933,10 @@ def prepare(args, tmp, dry_run):
             if " bytes in " not in str(ex):
                 raise
             ctx["lkd"] = None                                   # an image before dial-own: no dial line
+        ctx["knob"] = diag_symbol(args.elf, KNOB_SYM, KNOB_WORDS, need=False)   # an image before enc-step: none
         log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
-                                                      (ctx["mpu"], MPU_WORDS), (ctx["lkd"], LKD_WORDS))
+                                                      (ctx["mpu"], MPU_WORDS), (ctx["lkd"], LKD_WORDS),
+                                                      (ctx["knob"], KNOB_WORDS))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
     if row == "key-code":
