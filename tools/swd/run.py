@@ -1298,7 +1298,7 @@ def dial_lines(reads, ctx):
 
 
 # tx-meter: the last key-up's record, the fork's pmr171_txlast (firmware/meters/meters.h meters_txlast_t)
-TXL_SYM, TXL_WORDS, TXL_MAGIC = "pmr171_txlast", 12, 0x54584C31
+TXL_SYM, TXL_WORDS, TXL_MAGIC = "pmr171_txlast", 14, 0x54584C31
 TXL_TRIPS = {1: "SWR trip", 2: "TX timer", 3: "PA too hot", 4: "battery low", 5: "battery high", 11: "audio clock stopped",
              12: "no SWR result"}
 
@@ -1315,7 +1315,7 @@ def txlast_lines(reads, ctx):
     if w[1] == 0:
         return ["last key-up: none since start"]
     fl, reason = w[11], w[11] >> 8 & 0xFF
-    acted = [n for b, n in ((2, "the watt limit acted"), (4, "the SWR trip acted")) if fl & b]
+    acted = [n for b, n in ((2, "the watt limit acted"), (4, "the SWR trip acted"), (16, "the heat guard acted")) if fl & b]
     if reason and not acted:
         acted.append("tripped: %s (%d)" % (TXL_TRIPS.get(reason, "reason"), reason))
     return ["last key-up (%d since start, %s): %d Hz, %d ms; peak forward %.2f W, reflected %.2f W, SWR %.2f%s"
@@ -1323,7 +1323,14 @@ def txlast_lines(reads, ctx):
                ", an invalid SWR read" if fl & 8 else ""),
             "last key-up drive at the forward peak: step %d, DAC1 %d and %d, factor %.3f; forward trim %d, meter scale %d %%; %s"
             % (w[7], w[8] & 0xFFFF, w[8] >> 16, w[9] / 1000.0, w[10] & 0xFFFF, w[10] >> 16,
-               ", ".join(acted) if acted else "no trip")]
+               ", ".join(acted) if acted else "no trip"),
+            "last key-up PA temperature: at key-up %s, peak while keyed %s, at unkey %s"
+            % tuple(txl_temp(v) for v in (w[12] & 0xFFFF, w[12] >> 16, w[13] & 0xFFFF))]
+
+
+def txl_temp(v):
+    """One int16 of pmr171_txlast's temperature words, in degC; 0x8000 is not known."""
+    return "not known" if v == 0x8000 else "%d degC" % (v - 0x10000 if v & 0x8000 else v)
 
 
 def mpu_lines(reads, ctx):

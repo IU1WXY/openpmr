@@ -253,7 +253,9 @@ void meters_txlast_init(meters_txlast_t *r)
     *r = (meters_txlast_t){ .magic = METERS_TXLAST_MAGIC };
 }
 
-void meters_txlast_key(meters_txlast_t *r, bool keyed, uint32_t now_ms, uint32_t tx_hz)
+static uint32_t txl_t16(int16_t t) { return (uint32_t)(uint16_t)t; }
+
+void meters_txlast_key(meters_txlast_t *r, bool keyed, uint32_t now_ms, uint32_t tx_hz, int16_t temp_c)
 {
     const bool was = (r->flags & METERS_TXL_KEYED) != 0;
     if (keyed && !was) {
@@ -263,11 +265,18 @@ void meters_txlast_key(meters_txlast_t *r, bool keyed, uint32_t now_ms, uint32_t
         r->tx_hz = tx_hz;
         r->start_ms = now_ms;
         r->flags = METERS_TXL_KEYED;
+        r->temp_kp = txl_t16(temp_c) | txl_t16(temp_c) << 16;
+        r->temp_un = txl_t16(METERS_TXL_TEMP_NONE);
     } else if (!keyed && was) {
         r->flags &= ~METERS_TXL_KEYED;
+        r->temp_un = txl_t16(temp_c);
     }
-    if (keyed)
+    if (keyed) {
         r->keyed_ms = now_ms - r->start_ms;
+        const int16_t peak = (int16_t)(uint16_t)(r->temp_kp >> 16);
+        if (temp_c != METERS_TXL_TEMP_NONE && (peak == METERS_TXL_TEMP_NONE || temp_c > peak))
+            r->temp_kp = (r->temp_kp & 0xFFFFu) | txl_t16(temp_c) << 16;
+    }
 }
 
 static uint32_t txl_mw(float w)
@@ -299,8 +308,8 @@ void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const me
     }
 }
 
-void meters_txlast_trip(meters_txlast_t *r, uint8_t reason, bool watt, bool swr)
+void meters_txlast_trip(meters_txlast_t *r, uint8_t reason, bool watt, bool swr, bool heat)
 {
     r->flags = (r->flags & ~0xFF00u) | (uint32_t)reason << 8
-             | (watt ? METERS_TXL_WATT : 0u) | (swr ? METERS_TXL_SWR : 0u);
+             | (watt ? METERS_TXL_WATT : 0u) | (swr ? METERS_TXL_SWR : 0u) | (heat ? METERS_TXL_HEAT : 0u);
 }

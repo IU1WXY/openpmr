@@ -87,13 +87,15 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
                          uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale,
                          uint16_t meter_scale, meters_power_t *p);
 
-/* tx-meter: the last key-up's record, kept in RAM for an SWD read (run.py diag). 12 words. */
+/* tx-meter: the last key-up's record, kept in RAM for an SWD read (run.py diag). 14 words. */
 #define METERS_TXLAST_MAGIC  0x54584C31u   /* "TXL1" */
-#define METERS_TXLAST_WORDS  12u
+#define METERS_TXLAST_WORDS  14u
+#define METERS_TXL_TEMP_NONE (-32768)   /* the PA temperature not known */
 #define METERS_TXL_KEYED     0x1u          /* keyed now */
 #define METERS_TXL_WATT      0x2u          /* the watt limit acted */
 #define METERS_TXL_SWR       0x4u          /* the SWR trip acted */
 #define METERS_TXL_SWR_BAD   0x8u          /* an invalid SWR (counted as over) was read */
+#define METERS_TXL_HEAT      0x10u         /* the heat guard acted (PA too hot or its reading unknown) */
 typedef struct {
     uint32_t magic;
     uint32_t keyups;          /* key-ups seen since start */
@@ -106,16 +108,18 @@ typedef struct {
     uint32_t factor_x1000;    /* the I/Q power factor x1000 at the forward peak */
     uint32_t scales;          /* the forward trim (low 16) and the meter scale (high 16) */
     uint32_t flags;           /* METERS_TXL_*; bits 8-15: the last trip's reason (txprotect's), 0 none */
+    uint32_t temp_kp;         /* PA degC, int16 each: at the key-up (low 16), peak while keyed (high 16) */
+    uint32_t temp_un;         /* PA degC at the unkey (low 16, int16); METERS_TXL_TEMP_NONE unknown */
     uint32_t start_ms;        /* not in the read words: the key-up's tick */
 } meters_txlast_t;
 typedef struct { uint8_t step; uint16_t dac1, dac2; uint16_t factor_x1000, fwd_trim, meter_scale; } meters_drive_t;
 void meters_txlast_init(meters_txlast_t *r);
 /* Once per tick, keyed or not: a key-up starts a new record. */
-void meters_txlast_key(meters_txlast_t *r, bool keyed, uint32_t now_ms, uint32_t tx_hz);
+void meters_txlast_key(meters_txlast_t *r, bool keyed, uint32_t now_ms, uint32_t tx_hz, int16_t temp_c);
 /* Each new reading while keyed: the peaks, and the drive at the forward peak. */
 void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const meters_drive_t *d);
 /* A trip while keyed: reason as txprotect's; watt and swr say which of the two it was. */
-void meters_txlast_trip(meters_txlast_t *r, uint8_t reason, bool watt, bool swr);
+void meters_txlast_trip(meters_txlast_t *r, uint8_t reason, bool watt, bool swr, bool heat);
 
 /* Running state: the glue feeds raw counts, the meters keep the averages. */
 typedef struct {

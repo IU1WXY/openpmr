@@ -170,7 +170,7 @@ static void test_txlast(void)
     meters_power_t p = { .fwd_w = 5.0f, .rev_w = 0.5f, .swr = 1.9f };
     meters_txlast_reading(&r, &p, &d);
     CHECK(r.fwd_mw == 0, "a reading counted before the key-up");
-    meters_txlast_key(&r, true, 1000, 7165000);
+    meters_txlast_key(&r, true, 1000, 7165000, 31);
     meters_txlast_reading(&r, &p, &d);
     d.step = 24; d.dac1 = 999;
     p = (meters_power_t){ .fwd_w = 23.0f, .rev_w = 0.2f, .swr = 1.2f };
@@ -178,9 +178,12 @@ static void test_txlast(void)
     d.step = 3;
     p = (meters_power_t){ .fwd_w = 20.0f, .rev_w = 0.1f, .swr = NAN };
     meters_txlast_reading(&r, &p, &d);
-    meters_txlast_trip(&r, 16, true, false);
-    meters_txlast_key(&r, true, 4000, 7165000);
-    meters_txlast_key(&r, false, 4010, 7165000);
+    meters_txlast_trip(&r, 16, true, false, false);
+    meters_txlast_key(&r, true, 2000, 7165000, METERS_TXL_TEMP_NONE);
+    meters_txlast_key(&r, true, 3000, 7165000, 45);
+    meters_txlast_key(&r, true, 4000, 7165000, 40);
+    meters_txlast_key(&r, false, 4010, 7165000, 44);
+    CHECK(r.temp_kp == (31u | 45u << 16) && r.temp_un == 44u, "PA temperatures 0x%08x 0x%08x", r.temp_kp, r.temp_un);
     CHECK(r.keyups == 1 && r.tx_hz == 7165000 && r.keyed_ms == 3000, "key-up %u %u %u", r.keyups, r.tx_hz, r.keyed_ms);
     CHECK(r.fwd_mw == 23000 && r.rev_mw == 500 && r.swr_x100 == 190, "peaks %u %u %u", r.fwd_mw, r.rev_mw, r.swr_x100);
     CHECK(r.step == 24 && r.dac == (999u | 2000u << 16) && r.factor_x1000 == 1500 && r.scales == (100u | 2300u << 16),
@@ -188,8 +191,11 @@ static void test_txlast(void)
     CHECK(r.flags == (METERS_TXL_WATT | METERS_TXL_SWR_BAD | 16u << 8), "flags 0x%x", r.flags);
     meters_txlast_reading(&r, &p, &d);
     CHECK(r.fwd_mw == 23000 && r.step == 24, "a reading after the unkey counted");
-    meters_txlast_key(&r, true, 9000, 14200000);
+    meters_txlast_key(&r, true, 9000, 14200000, -5);
     CHECK(r.keyups == 2 && r.fwd_mw == 0 && r.flags == METERS_TXL_KEYED && r.tx_hz == 14200000, "the next key-up not fresh");
+    CHECK(r.temp_kp == 0xFFFBFFFBu && r.temp_un == 0x8000u, "a cold key-up: 0x%08x 0x%08x", r.temp_kp, r.temp_un);
+    meters_txlast_trip(&r, 3, false, false, true);
+    CHECK(r.flags == (METERS_TXL_KEYED | METERS_TXL_HEAT | 3u << 8), "heat guard flag 0x%x", r.flags);
 }
 
 int main(void)
