@@ -1295,7 +1295,8 @@ def mpu_region_line(r, rbar, rasr):
                rasr >> 24 & 7, rasr >> 28 & 1, rasr >> 8 & 0xFF, "; covers bank 2" if over else ""))
 
 
-LKD_SYM, LKD_WORDS, LKD_MAGIC = "pmr171_linkdiag", 35, 0x4C4B4431   # the fork's pmr171_keys_glue.h (dial-own: words 30-34)
+LKD_SYM, LKD_WORDS, LKD_MAGIC = "pmr171_linkdiag", 48, 0x4C4B4431   # the fork's pmr171_keys_glue.h (linked-off-3: dial words 43-47)
+LKD_WORDS_OLD = 35                                     # dial-own before linked-off-3: dial words 30-34
 KNOB_SYM, KNOB_WORDS, KNOB_MAGIC = "pmr171_knobdiag", 16, 0x4B4E4232   # the fork's pmr171_keys_glue.h (enc-step, KNB2 from part 2)
 
 
@@ -1322,13 +1323,15 @@ def dial_lines(reads, ctx):
     """dial-own: the radio's own knob, detent to LO write, and the main loop's longest pass."""
     if ctx.get("lkd") is None:
         return []
-    w = words_at(reads, ctx["lkd"], LKD_WORDS, 0)
+    n = ctx.get("lkd_n", LKD_WORDS)
+    w = words_at(reads, ctx["lkd"], n, 0)
     if w is None:
         return ["dial: the read of %s missing" % LKD_SYM]
     if w[0] != LKD_MAGIC:
         return ["dial: %s magic 0x%08x, not 0x%08x" % (LKD_SYM, w[0], LKD_MAGIC)]
-    return ["dial: %d detents read, %d timed to their LO write: last %d ms, longest %d ms" % tuple(w[30:34]),
-            "main loop: longest pass %d ms since boot, %d ms since the link's last clear" % (w[34], w[25])]
+    d = n - 5                                                  # the dial's 5 words end the struct
+    return ["dial: %d detents read, %d timed to their LO write: last %d ms, longest %d ms" % tuple(w[d:d + 4]),
+            "main loop: longest pass %d ms since boot, %d ms since the link's last clear" % (w[d + 4], w[25])]
 
 
 # tx-meter: the last key-up's record, the fork's pmr171_txlast (firmware/meters/meters.h meters_txlast_t)
@@ -1979,16 +1982,18 @@ def prepare(args, tmp, dry_run):
             ctx["store_n"] = 2                                  # an image before rx-store
             ctx["store"] = diag_symbol(args.elf, STORE_SYM, 2, need=False)
         ctx["mpu"] = diag_symbol(args.elf, MPU_SYM, MPU_WORDS, need=False)
-        try:
-            ctx["lkd"] = diag_symbol(args.elf, LKD_SYM, LKD_WORDS, need=False)
-        except Refused as ex:
-            if " bytes in " not in str(ex):
-                raise
-            ctx["lkd"] = None                                   # an image before dial-own: no dial line
+        ctx["lkd"], ctx["lkd_n"] = None, LKD_WORDS
+        for n in (LKD_WORDS, LKD_WORDS_OLD):
+            try:
+                ctx["lkd"], ctx["lkd_n"] = diag_symbol(args.elf, LKD_SYM, n, need=False), n
+                break
+            except Refused as ex:
+                if " bytes in " not in str(ex):
+                    raise                                       # neither size: an image before dial-own, no dial line
         ctx["knob"] = diag_symbol(args.elf, KNOB_SYM, KNOB_WORDS, need=False)   # an image before enc-step: none
         ctx["txl"] = diag_symbol(args.elf, TXL_SYM, TXL_WORDS, need=False)   # tx-meter; None before it
         log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
-                                                      (ctx["mpu"], MPU_WORDS), (ctx["lkd"], LKD_WORDS),
+                                                      (ctx["mpu"], MPU_WORDS), (ctx["lkd"], ctx["lkd_n"]),
                                                       (ctx["knob"], KNOB_WORDS), (ctx["txl"], TXL_WORDS))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
