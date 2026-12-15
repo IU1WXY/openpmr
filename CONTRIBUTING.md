@@ -12,6 +12,8 @@ Open an issue and pick a template:
 - Feature request: something you'd like the radio or the app to do. [docs/coverage.md](docs/coverage.md) lists what is planned.
 - Hardware dump: the output of `development/hw-dump/hw_dump.py` from your radio.
 
+Questions, ideas still taking shape, and test results that aren't a bug go in [Discussions](https://github.com/picocryptfan/openpmr/discussions), so issues stay for work that can be done.
+
 One problem per issue. Leave out anything personal: serial numbers, call signs you don't want public, your home folder's name, and never the `.bin` files or calibration data a tool writes out.
 
 ## Ground rules
@@ -39,7 +41,7 @@ Nobody hands out work: each maintainer says what they're doing and picks what th
   `tools/wt-new.sh` does the same in its own worktree.
 - Name it `<type>-<issue>-<slug>`. Type is `feat`, `fix`, `docs`, `chore` or `test`; leave the issue number out if there isn't one. Use hyphens, never `/`: the worktree tools turn branch names into folder names.
 - Push your branch when you commit. Don't push to someone else's branch without asking them.
-- A merged branch can be deleted. An unmerged one is deleted only by the person who made it, or with their OK.
+- GitHub deletes a branch when its pull request merges. An unmerged branch is deleted only by the person who made it, or with their OK.
 
 ## Commits
 
