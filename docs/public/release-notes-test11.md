@@ -92,9 +92,9 @@ Before you start, keep a copy of the stock `FW-NEW.bin` for the version your rad
 Check the files first, in the folder you downloaded them to: `sha256sum -c SHA256SUMS`. The lines are:
 
 ```
-<sha256 of FW-NEW.bin>  FW-NEW.bin
-<sha256 of the archive>  <archive>
-<sha256 of the archive>  <archive>
+11bf03664ccca392668445cd4b17dfa57cda961e42b8f36b69081f176192d0ba  FW-NEW.bin
+eb962e4bb246ba5b101c9d17f93b63df84d633594537ad7eff0ab574be8a41f8  pmr171-open-source-6e0d073b9d.tar.gz
+a0694ef1fd38998d94e8fbc74a34c714e7597acd8db0df483356c6c96cfee07a  pmr171-uhsdr-eaf48bce43.tar.gz
 ```
 
 1. By USB stick, through the stock bootloader: the first install. [docs/install.md](../install.md) has the steps.
