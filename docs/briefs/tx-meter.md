@@ -20,3 +20,9 @@ The CW drive (10 W against FM's 23: a later job, say what you see), the band pat
 
 ## Report
 `docs/reports/tx-meter.md`, at most 30 lines: the cause, the fix, tests and checks, the rows exactly, and what the CW drive looks like. Commit identity trashphyer <trashphyer@pm.me>; plain one-line commit messages, no trailers; commit and push after each item in both repositories (`git push -u origin tx-meter` the first time in each). No process of yours left running. Hand back at most 3 lines, naming every check not run.
+
+## Part 2 (15 Dec 2026, the coordinator, after the report at 2bb39989; a fresh agent; the owner is waiting at the radio)
+Part 1 (`docs/reports/tx-meter.md`, fork b3c983f6b): setting 876 Power meter scale, the key-up record in `diag`, the heat words; `test_diag_txlast` fails on the final commit (the drive and temperature lines missing from the captured output) and the final commits aren't built. Call budget 15, hard: 3 for reading, 7 for the fix, 4 for the build and push, 1 for a `## Part 2` (at most 4 lines).
+1. `test_diag_txlast` passing on the final commit (run it with `-s`; fix the test or the decoder, whichever is wrong, and say which).
+2. `tools/build-uhsdr.sh firmware-pmr171` on the final commits: rc 0, warnings at most 36, layout ok, bank 1 free. Name the ELF's path in the report.
+3. Commit and push in both repositories. No device. Never run a script of the main checkout. Commit identity trashphyer <trashphyer@pm.me>; plain one-line commit messages, no trailers. Hand back at most 3 lines.
