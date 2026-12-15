@@ -227,3 +227,50 @@ int32_t keys_dial_take(keys_dial_t *d, uint32_t count, uint32_t mask, int32_t pe
     d->part -= steps * per;
     return steps;
 }
+
+/* enc-step: the knob press from the 1 kHz poll (keys.h) */
+void keys_tap_init(keys_tap_t *t, int down)
+{
+    t->raw = t->level = (uint8_t)(down != 0);
+    t->same_ms = 0;
+    t->seen = t->level;   /* one held from the start counts, as the scan will have it */
+}
+
+void keys_tap_poll(keys_tap_t *t, int down, uint16_t debounce_ms)
+{
+    down = down != 0;
+    if (down != t->raw) {
+        t->raw = (uint8_t)down;
+        t->same_ms = 0;
+        return;
+    }
+    if (t->same_ms < 0xffffu)
+        t->same_ms++;
+    if (t->same_ms >= debounce_ms && t->level != down) {
+        t->level = (uint8_t)down;
+        if (down)
+            t->seen++;
+    }
+}
+
+int keys_tap_level(keys_tapscan_t *k, uint32_t seen, int level, int stable_down)
+{
+    int32_t p = (int32_t)(seen - k->taken);
+    if (p > (int32_t)KEYS_TAP_PEND) {
+        k->drop_fast += (uint32_t)p - KEYS_TAP_PEND;
+        k->taken = seen - KEYS_TAP_PEND;
+        p = (int32_t)KEYS_TAP_PEND;
+    }
+    if (stable_down)
+        return p > 0 ? 0 : level != 0;   /* one waits behind the press held: let that one go */
+    return level != 0 || p > 0;
+}
+
+void keys_tap_took(keys_tapscan_t *k, int rose, int level)
+{
+    if (!rose)
+        return;
+    k->taken++;
+    if (!level)
+        k->held++;   /* the pin had let go: held down for the scan */
+}

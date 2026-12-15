@@ -295,18 +295,18 @@ static void test_step_bar_sleep(void)
 {
     uk_state_t s;
     uk_init(&s, 100000, 2000000000u);
-    CHECK(uk_steps[s.step] == 1000 && uk_step_index(10000) == 4 && uk_step_index(500) == -1);
+    CHECK(uk_steps[s.step] == 100 && uk_step_index(10000) == 4 && uk_step_index(500) == -1);
     CHECK(UK_STEPS == 7 && uk_steps[6] == 1000000 && uk_step_index(1000000) == 6);
     uk_state_t m;
     uk_init(&m, 100000, 2000000000u);
-    for (unsigned i = 0; i < 3; i++) uk_press(&m, UK_ENC, 0, 0);
-    CHECK(uk_steps[m.step] == 1000000);                 /* 1 kHz, 10 kHz, 100 kHz, 1 MHz */
+    for (unsigned i = 0; i < 4; i++) uk_press(&m, UK_ENC, 0, 0);
+    CHECK(uk_steps[m.step] == 1000000);                 /* enc-step: 100 Hz, 1 kHz, 10 kHz, 100 kHz, 1 MHz */
     uk_press(&m, UK_ENC, 0, 0);
     CHECK(uk_steps[m.step] == 1);                       /* then round to 1 Hz */
     for (unsigned i = 0; i < UK_STEPS; i++) uk_press(&s, UK_ENC, 0, 0);
-    CHECK(uk_steps[s.step] == 1000);
+    CHECK(uk_steps[s.step] == 100);
     uk_out_t o = uk_press(&s, UK_ENC, 0, 0);
-    CHECK(o.act == UK_A_NEXT_STEP && o.arg == 4);
+    CHECK(o.act == UK_A_NEXT_STEP && o.arg == 3);
     const uk_pair_t *p;
     CHECK(uk_bar(&s, &p) == 4 && strcmp(p[3].key, "BAND") == 0);
     uk_press(&s, UK_NUM, 0, 1);
@@ -941,6 +941,31 @@ static void test_band_file(void)
 }
 
 /* encoder-fix: a turn that closes the linked view tunes by its count; a list keeps the turn */
+/* enc-step: 100 Hz at start; a band or mode change keeps the step, the default or the user's */
+static void test_step_default(void)
+{
+    uk_state_t s;
+    uk_init(&s, 100000, 2000000000u);
+    CHECK(s.step == UK_STEP_DEF && uk_steps[s.step] == 100u);
+    CHECK(uk_step_kept(500) == 100u && uk_step_kept(5000) == 100u && uk_step_kept(9000) == 100u);
+    CHECK(uk_step_kept(1000) == 1000u && uk_step_kept(1) == 1u && uk_step_kept(100) == 100u);
+    s.hz_now = 3503000;
+    for (int pick = 0; pick < 2; pick++) {
+        const uint8_t want = s.step;
+        uk_out_t o = uk_press(&s, UK_BAND, 0, 0);    /* the band list */
+        CHECK(o.act == UK_A_PANEL && s.panel == UK_P_BAND);
+        o = uk_press(&s, UK_ENC, 0, 0);              /* its pick */
+        CHECK(s.panel == UK_P_NONE && s.step == want);
+        o = uk_press(&s, UK_MODE, 0, 0);             /* the mode list */
+        CHECK(s.panel == UK_P_MODES);
+        o = uk_press(&s, UK_ENC, 0, 0);              /* its pick */
+        CHECK(s.panel == UK_P_NONE && s.step == want);
+        o = uk_press(&s, UK_ENC, 0, 0);              /* the user's pick: the next step, 1 kHz */
+        CHECK(o.act == UK_A_NEXT_STEP && s.step == (uint8_t)((want + 1u) % UK_STEPS));
+    }
+    CHECK(uk_steps[s.step] == 10000u);
+}
+
 static void test_turn_taken(void)
 {
     uk_state_t s;
@@ -962,6 +987,7 @@ static void test_turn_taken(void)
 
 int main(void)
 {
+    test_step_default();
     test_turn_taken();
     test_band_file();
     test_dead_keys();

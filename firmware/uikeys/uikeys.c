@@ -350,11 +350,16 @@ int uk_step_index(uint32_t hz)
     return -1;
 }
 
+uint32_t uk_step_kept(uint32_t hz)
+{
+    return uk_step_index(hz) >= 0 ? hz : uk_steps[UK_STEP_DEF];
+}
+
 void uk_init(uk_state_t *s, uint32_t lo, uint32_t hi)
 {
     *s = (uk_state_t){0};
     s->modes = UK_MODE_KEYS_DEF;
-    s->step = 3;   /* 1 kHz */
+    s->step = UK_STEP_DEF;   /* enc-step: 100 Hz */
     s->lo = lo;
     s->hi = hi;
     s->bar_ms = UK_BAR_MS;
