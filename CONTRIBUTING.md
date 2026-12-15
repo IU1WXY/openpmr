@@ -2,7 +2,7 @@
 
 OpenPMR is maintained by [@picocryptfan](https://github.com/picocryptfan) (the owner) and [@aramder](https://github.com/aramder). Testers, bug reports and code from anyone are welcome. These rules apply the same way to people and to the AI agents working for them.
 
-`CLAUDE.md` holds the project's rules: what OpenPMR is for, how TX range and TX lock work, what may never be written to the radio. This file covers how work gets from an idea to `master`. Where this file and `docs/working.md` disagree about branches, merges or pushes, this file wins.
+`CLAUDE.md` holds the project's rules: what OpenPMR is for, how TX range and TX lock work, what may never be written to the radio. This file covers how work gets from an idea to `master`. Until the changeover pull request lands, `docs/working.md` describes how work merges today; after it lands, where the two disagree about branches, merges or pushes, this file wins.
 
 ## Reporting a bug or asking for a feature
 
@@ -73,7 +73,7 @@ Everything reaches `master` through a pull request.
 The firmware builds and checks run on Linux. `tools/toolchain-check.sh` confirms the toolchain matches `tools/toolchain.txt`.
 
 - Every pull request: `tools/job-checks.sh` on the branch. It runs the firmware unit tests (`make -C firmware check test`), the panelsim check, the SWD tool tests, and the `firmware-pmr171` and `firmware-pmr171-rx` builds with their layout, EEPROM, NOR and pin checks. Builds run one at a time on a machine. Paste the summary from `build/job-checks.txt`.
-- A pull request that isn't docs only (`docs/working.md`) also needs `tools/merge-check.sh`: a maintainer runs it in the branch's worktree; agents never run it. Code that calls a TX-only function breaks only the receive-only image, so both images always build.
+- A pull request that changes code under `uhsdr/` also needs `tools/merge-check.sh`. Until the changeover makes that script work in a worktree, a maintainer runs it in their own main checkout; agents never run it. Code that calls a TX-only function breaks only the receive-only image, so both images always build.
 - App and web changes: say what you ran and on which system.
 
 Passing checks are necessary, never enough, for anything that reaches the radio. The pull request says what was tried on a radio:
