@@ -4,6 +4,7 @@
  * The frequency pulse is a rectangle of one symbol smoothed by a Gaussian of
  * bandwidth-time product BT (2 for FT8, 1 for FT4), tabled over three
  * symbols; the first and last eighth of a symbol ramp the amplitude. */
+#include "sbflip.h"
 #include "fx.h"
 #include <math.h>
 #include <string.h>
@@ -36,6 +37,12 @@ int fx_tx_prepare(struct fx_tx *t, enum fx_mode m, const char *text, float hz, u
         t->pulse[i] = 0.5f * (erff(k * (u + 0.5f)) - erff(k * (u - 0.5f)));
     }
     return 0;
+}
+
+void fx_tx_sideband(struct fx_tx *t, bool lsb)
+{
+    t->f0 = sbflip_hz(lsb, t->f0);
+    if (lsb) t->spacing = -t->spacing;
 }
 
 static float pulse_at(const struct fx_tx *t, float u)    /* u in symbols from the centre */

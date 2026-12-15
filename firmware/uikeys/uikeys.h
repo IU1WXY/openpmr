@@ -216,6 +216,16 @@ uint8_t uk_mode_523(unsigned mode, uint8_t last_ft, uint8_t last_js);
 /* The mode heard from UHSDR's: base one of LSB, USB, CW, AM, FM, RTTY, PSK (UK_MODES for
  * another), and id 523's value. */
 unsigned uk_mode_of(unsigned base, uint8_t v523);
+/* sideband-free: FT8, FT4, JS8, WSPR and Olivia keep their mode on either sideband (base LSB or USB,
+ * the codecs' audio turned over on LSB: sbflip.h); USB the first time one is picked, then the user's
+ * last pick for it (mem: a byte per uk_mode, 0 none, 1 USB, 2 LSB; RAM). uk_sb_flip: a pick of m
+ * (the MODE key's list, the Mode row) while in was on LSB (lsb_now 1) or USB: LSB or USB picked in
+ * such a mode on the other sideband flips the sideband and keeps the mode, and returns the new one
+ * (1 LSB, 0 USB); picked on the sideband it already has, it leaves for plain SSB: -1, as every other pick. */
+int uk_sb_mode(unsigned m);
+int uk_sb_pick(const uint8_t *mem, unsigned m);
+void uk_sb_note(uint8_t *mem, unsigned m, int lsb);
+int uk_sb_flip(unsigned was, int lsb_now, unsigned m);
 /* decoders-mode: a decoder comes on with its mode and goes off when the mode is left (the owner,
  * 7 Dec 2026). FT4 is 523's 2, Olivia its 8. uk_mode_dec: id 540's value for a mode (NavTex 1,
  * DSC 2 on HF or 3 from 30 MHz up, Feld Hell 4, APRS 5, SSTV 6, WeFax 7), 0 for every other mode.

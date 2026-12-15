@@ -69,6 +69,9 @@ struct fx_tx {
 };
 /* 0, or -1 when the text doesn't encode; lead_ms of silence comes first */
 int fx_tx_prepare(struct fx_tx *t, enum fx_mode m, const char *text, float hz, uint32_t rate, uint32_t lead_ms);
+/* sideband-free: on LSB the tones go out turned over (sbflip.h), so the RF is USB's at the dial - 3000 Hz;
+ * call once, after fx_tx_prepare */
+void fx_tx_sideband(struct fx_tx *t, bool lsb);
 /* fills up to n samples (amplitude 1), returns how many; 0 once it's done */
 uint32_t fx_tx_fill(struct fx_tx *t, float *out, uint32_t n);
 
