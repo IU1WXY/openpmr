@@ -1452,8 +1452,8 @@ int main(int argc, char** argv)
         const int k = (int)want - (int)MV_BAT_GREEN;
         fprintf(man, "some svoltc 254 0 66 16 %04X 6\n", c[k]);
         fprintf(man, "none 254 0 66 16 %04X %04X\n", c[(k + 1) % 3], c[(k + 2) % 3]);
-        if (battery) { fprintf(man, "some voltc %u 50 %u 17 %04X 6\n", 316u - 10u * 9u, 10u * 9u, c[2]); }   /* red takes the S label's place */
-        else { fprintf(man, "none %u 50 %u 17 %04X %04X %04X\n", 316u - 10u * 9u, 10u * 9u, c[0], c[1], c[2]); }
+        /* the VFO line never shows the supply, red included (screen-diffs): no level colour there */
+        fprintf(man, "none %u 50 %u 17 %04X %04X %04X\n", 316u - 10u * 9u, 10u * 9u, c[0], c[1], c[2]);
     }
     if (!spec_only) area("wfall", sd.Slayout->wfall.x, sd.Slayout->wfall.y, sd.Slayout->wfall.w, sd.Slayout->wfall.h, 300);
     dump();
