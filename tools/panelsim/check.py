@@ -213,6 +213,7 @@ class Panel:
         ry0, ry1 = self.drawn.get(o, (u[1], u[1] + u[3] - 1))   # a print made in a band drew only its rows there
         if xs <= u[0] and u[0] + u[2] - 1 <= xe and ys <= ry0 and ry1 <= ye:
             u[6] = False
+            self.pending.pop(o, None)   # a band's earlier cut is redrawn too (tiletext: the staged clear's first band, then the screen's fill)
             return
         old = self.frame[k]
         band = xs == 0 and xe == W - 1 and self.cur < 0
@@ -342,7 +343,8 @@ def band_selftest():
              ("a band that erases a text", True, text("A") + made(pa) + end + band(None)),
              ("a band that sends other pixels", True, text("A") + made(pa) + end + band(pb)),
              ("a band that sends old pixels after a new print", True, direct_a + text("B") + made(pb) + end + band(pa)),
-             ("a narrow window over half a text", True, direct_a + win(BX, BX + 2, BY, BY + BH - 1) + pix([0x1234] * 3 * BH))]
+             ("a narrow window over half a text", True, direct_a + win(BX, BX + 2, BY, BY + BH - 1) + pix([0x1234] * 3 * BH)),
+             ("a band that cuts a text, then a fill over all of it", False, direct_a + win(0, W - 1, 0, BY + 1) + pix([0] * W * (BY + 2)) + win(0, W - 1, 0, H - 1) + pix([0] * W * H))]
     bad = []
     for name, must_fail, r in cases:
         p = Panel()
@@ -662,7 +664,7 @@ def main():
     expected = doc_startup()
     failed, shown, frames = 0, {}, {}
     bad = band_selftest()
-    print(f"band rule: {5 - len(bad)} of 5 hand-made cases as expected" + "".join("\n  " + b for b in bad))
+    print(f"band rule: {6 - len(bad)} of 6 hand-made cases as expected" + "".join("\n  " + b for b in bad))
     ok, fork_w, own_w, msg = mainbuild.build()
     fork_w = [w for w in fork_w if not any(f in w and m in w for f, m in KNOWN_FORK_WARNINGS)]
     if not ok or fork_w:
