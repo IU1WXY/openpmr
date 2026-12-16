@@ -121,13 +121,28 @@ void pwrtab_check(const pwrtab_model_t *m, const uint16_t pts[PWRTAB_POINTS], pw
         w[j] = dw;
     }
     for (unsigned i = 1; i < n; i++)
-        if (s[i] == s[i - 1] || w[i] <= w[i - 1]) {
-            out->st = PWRTAB_FALLING;   /* a table not rising is refused */
+        if (s[i] == s[i - 1]) {
+            out->st = PWRTAB_FALLING;   /* two points at one step are refused */
             return;
         }
-    unsigned k = 0;                     /* rising, so the points under the anchor are the lowest */
+    unsigned k = 0;                     /* the points under the anchor at the bottom are left out */
     while (k < n && w[k] < m->anchor_min_dw)
         k++;
+    unsigned top = n ? n - 1u : 0u;     /* the top by the 0.3 dB rule, from the anchor up */
+    for (unsigned i = k + 1u; i + 1u < n; i++) {
+        const int low1 = (uint32_t)w[i] * 1000u < (uint32_t)w[i - 1] * m->rise_x1000;
+        const int low2 = (uint32_t)w[i + 1] * 1000u < (uint32_t)w[i] * m->rise_x1000;
+        if (low1 && low2) {
+            top = i - 1u;
+            break;
+        }
+    }
+    for (unsigned i = 1; i <= top && i < n; i++)
+        if (w[i] <= w[i - 1]) {
+            out->st = PWRTAB_FALLING;   /* not rising up to the top is refused; past it (a PA at its
+                                         * limit reads flat) the points are not used */
+            return;
+        }
     for (unsigned i = k; i < n; i++) {
         out->step[out->n] = s[i];
         out->dw[out->n] = w[i];
@@ -137,15 +152,7 @@ void pwrtab_check(const pwrtab_model_t *m, const uint16_t pts[PWRTAB_POINTS], pw
         out->st = PWRTAB_UNMEASURED;
         return;
     }
-    out->top = (uint8_t)(out->n - 1u);
-    for (unsigned i = 1; i + 1u < out->n; i++) {
-        const int low1 = (uint32_t)out->dw[i] * 1000u < (uint32_t)out->dw[i - 1] * m->rise_x1000;
-        const int low2 = (uint32_t)out->dw[i + 1] * 1000u < (uint32_t)out->dw[i] * m->rise_x1000;
-        if (low1 && low2) {
-            out->top = (uint8_t)(i - 1u);
-            break;
-        }
-    }
+    out->top = (uint8_t)(top - k);
     out->st = PWRTAB_OK;
 }
 

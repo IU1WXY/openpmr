@@ -225,6 +225,38 @@ static void test_refused(void)
     }
 }
 
+/* fix round: a PA at its limit reads flat past the top (steps 24 and 25 both 32 W): the 0.3 dB
+ * rule puts the top at step 20's 30 W, and the table is used, not refused */
+static void test_flat_past_top(void)
+{
+    eepromcal_hfp_t t;
+    memset(&t, 0, sizeof t);
+    t.row_ok = 1u;
+    for (unsigned i = 0; i < EEPROMCAL_HFP_SLOTS; i++)
+        t.row[i] = 70u;
+    uint16_t pts[PWRTAB_POINTS];
+    pwrtab_drive_t d;
+    pwrtab_slot_t c;
+    const pwrtab_model_t *m = pwrtab_model(P6, 2);
+    const uint8_t s1[] = { 10, 15, 20, 22, 24, 25 };
+    const uint16_t w1[] = { 80, 180, 300, 310, 320, 320 };
+    set(pts, s1, w1, 6);
+    pwrtab_check(m, pts, &c);
+    CHECK(c.st == PWRTAB_OK && c.n == 6u && c.top == 2u && c.step[c.top] == 20u && c.dw[c.top] == 300u);
+    for (uint8_t slot = 0; slot < EEPROMCAL_HFP_SLOTS; slot++) {
+        if (!eepromcal_hfp_row_ids[slot])
+            continue;
+        CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 500, 7, &d) == PWRTAB_MAX
+              && d.top_step == 20u && d.top_dw == 300u && near(d.step, 20.0f));
+    }
+    /* flat up to the top is still refused: the rule doesn't end the table at one point */
+    const uint8_t s2[] = { 10, 15, 20, 25 };
+    const uint16_t w2[] = { 80, 180, 300, 300 };
+    set(pts, s2, w2, 4);
+    pwrtab_check(m, pts, &c);
+    CHECK(c.st == PWRTAB_FALLING);
+}
+
 int main(void)
 {
     test_ids();
@@ -232,6 +264,7 @@ int main(void)
     test_interpolation();
     test_top();
     test_refused();
+    test_flat_past_top();
     printf("pwrtab: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;
 }

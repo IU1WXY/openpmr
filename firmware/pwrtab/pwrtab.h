@@ -39,7 +39,7 @@ typedef enum {
     PWRTAB_OK = 0,      /* the drive for the set figure */
     PWRTAB_MAX,         /* Q1: the slot can't make the set figure: the slot's top and its watts */
     PWRTAB_UNMEASURED,  /* Q2: no usable point: the user's step, marked not measured */
-    PWRTAB_FALLING,     /* a table not rising (or two points at one step): refused, no drive */
+    PWRTAB_FALLING,     /* a table not rising up to its top (or two points at one step): refused, no drive */
     PWRTAB_NOFACTOR,    /* eepromcal_hfp_factor has no factor (TX values not known): refuse */
     PWRTAB_BADARG       /* a model not in the table, a slot with no row, a set figure out of range */
 } pwrtab_status_t;
@@ -87,9 +87,10 @@ int pwrtab_unpack(uint16_t v, uint8_t *step, uint16_t *dw);
 int pwrtab_set_step(const pwrtab_model_t *m, uint16_t *v, uint8_t step);
 int pwrtab_set_dw(uint16_t *v, uint16_t dw);
 
-/* A slot's PWRTAB_POINTS stored points checked: rising, the top by the 0.3 dB rule (walking up,
- * the first of two points in a row each under rise_x1000 over the point below ends it; the top
- * is the point below them). */
+/* A slot's PWRTAB_POINTS stored points checked: the top by the 0.3 dB rule (walking up from the
+ * anchor, the first of two points in a row each under rise_x1000 over the point below ends it; the
+ * top is the point below them), rising up to the top. Points past the top are not checked (a PA at
+ * its limit reads flat there) and the drive never uses them. */
 void pwrtab_check(const pwrtab_model_t *m, const uint16_t pts[PWRTAB_POINTS], pwrtab_slot_t *out);
 
 /* The figure the table is read at for kind: steady and SSB the set figure, AM a quarter. */
