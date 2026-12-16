@@ -173,6 +173,16 @@ static void setup(tun_t *t, pctx_t *pc, const tun_cfg_t *c)
 
 static tun_t T;   /* big: keep it off the stack */
 
+/* One 10 ms tick, keyed when the engine asked the tick before; rd: a reading of swr. */
+static void tk(tun_in_t *in, tun_out_t *out, int rd, double swr)
+{
+    double g = (swr - 1.0) / (swr + 1.0);
+    in->dt_ms = 10; in->keyed = out->key; in->power_is_lowest = 1; in->tot_s = 61;
+    in->tripped = TXPR_OK; in->ptt = 0; in->stop_key = 0;
+    in->reading = rd && in->keyed; in->fwd_w = 1.0f; in->rev_w = (float)(g * g);
+    tun_tick(&T, in, out);
+}
+
 int main(void)
 {
     pctx_t pc;
@@ -352,6 +362,53 @@ int main(void)
                   && (e[i].kept || !tun_decode(L, T.relays, &sd, &lm, &cm)) && (want_reads == 0 || T.reads == want_reads),
                   "%s, limit %u, every reading %u: result %d, %u readings", e[i].search ? "ours" : "stock", e[i].acc, e[i].at, T.result, T.reads);
         }
+    }
+    {   /* review of PR #38, point 3: no match is kept over the SWR trip */
+        tun_cfg_t ct = cstock; ct.trip_x100 = 300;
+        CHECK(tun_cfg_check(&ct) == TUN_RES_NONE && tun_accept_x100(&ct) == 300, "stock, limit 3, trip 3: up to 3.00 (%u)", tun_accept_x100(&ct));
+        tun_cfg_t cl = ct; cl.search = TUN_SEARCH_LONG; cl.accept_x100 = 500;
+        CHECK(tun_accept_x100(&cl) == 300, "ours, limit 5, trip 3: up to 3.00 (%u)", tun_accept_x100(&cl));
+        cl.trip_x100 = 199; CHECK(tun_cfg_check(&cl) == TUN_RES_BAD_CFG, "trip 1.99 refused");
+        sim_t s0 = { 7.1e6, 50.0, 1.0f };
+        static uint16_t two[2][2] = { { 999, 315 }, { 999, 300 } };
+        for (int i = 0; i < 2; i++) {
+            seq = two[i]; seq_n = 2;
+            setup(&T, &pc, &ct); tun_start(&T, 7100000u); run(&T, &s0, 0, 0, TXPR_OK, &pc);
+            seq = NULL;
+            CHECK((T.result == TUN_RES_MATCHED) == (i == 1) && (T.state == TUN_MATCHED) == (i == 1),
+                  "stock, limit 3, trip 3, every set at %u: result %d", two[i][1], T.result);
+        }
+    }
+    {   /* point 5: the key-up is asked only after the tick that sends the first relay set */
+        tun_cfg_t cl = cstock; cl.search = TUN_SEARCH_LONG;
+        int bad = 0, moved = 0;
+        for (int sr = 0; sr < 2; sr++) {
+            tun_in_t in; tun_out_t out; memset(&in, 0, sizeof in); memset(&out, 0, sizeof out);
+            setup(&T, &pc, sr ? &cl : &cstock); T.relays = ~0u; tun_start(&T, 7100000u);
+            int m = 0;
+            for (int i = 0; i < 5; i++) {
+                tk(&in, &out, 0, 1.0);
+                if (out.relays_changed) m++;
+                if (out.key && (out.relays_changed || !m)) bad++;
+            }
+            moved += m == 1;
+        }
+        CHECK(bad == 0 && moved == 2, "key-up after the relays: %d asked with or before them, %d searches moved once", bad, moved);
+    }
+    {   /* point 4: a meter slower than the dwell (one reading per 50 ms) */
+        tun_in_t in; tun_out_t out; memset(&in, 0, sizeof in); memset(&out, 0, sizeof out);
+        setup(&T, &pc, &cstock); tun_start(&T, 14200000u);
+        int k = 0;
+        for (int i = 0; i < 50 && k < 8; i++) { tk(&in, &out, 0, 1.0); if (in.keyed) k++; }
+        unsigned r0 = T.reads;          /* key, settle 30 ms, dwell 40 ms with no reading */
+        tk(&in, &out, 1, 1.20);         /* the first reading may hold samples from before the settle's end */
+        unsigned r1 = T.reads;
+        tk(&in, &out, 1, 5.00);
+        CHECK(k == 8 && r0 == 0 && r1 == 0 && T.reads == 1 && T.byp_read && T.byp_swr >= 495 && T.byp_swr <= 505 && T.state == TUN_TUNING,
+              "slow meter: %u readings after the dwell, %u after the first, %u after the second (bypass %u)", r0, r1, T.reads, T.byp_swr);
+        setup(&T, &pc, &cstock); tun_start(&T, 14200000u); memset(&out, 0, sizeof out);
+        for (int i = 0; i < 40; i++) tk(&in, &out, 0, 1.0);
+        CHECK(T.reads == 1 && T.byp_swr == TUN_SWR_INF && T.state == TUN_TUNING, "no reading at all: judged unread after the wait (%u)", T.reads);
     }
     {   /* bypass first (review of PR #38): a good antenna stays bypassed, never a worse set */
         sim_t s50 = { 14.2e6, 50.0, 1.0f };

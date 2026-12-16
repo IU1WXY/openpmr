@@ -59,15 +59,19 @@ tun_result_t tun_cfg_check(const tun_cfg_t *c)
     if (c->time_limit_ms < TUN_TIME_MIN_MS || c->time_limit_ms > TUN_TIME_MAX_MS) return TUN_RES_BAD_CFG;
     if (c->settle_ms < 2u || c->settle_ms > 200u || c->dwell_ms < 5u || c->dwell_ms > 500u)
         return TUN_RES_BAD_CFG;
+    if (c->trip_x100 && (c->trip_x100 < TXPR_SWR_MIN * 100u || c->trip_x100 > TXPR_SWR_MAX * 100u))
+        return TUN_RES_BAD_CFG;
     return TUN_RES_NONE;
 }
 
 /* The stock keeps a match up to 5 % over VSWR-TUNER (setup-trace-5); ours at
- * the limit itself.  Rounded down: an SWR x100 is a whole number. */
+ * the limit itself.  Rounded down: an SWR x100 is a whole number.  Never over
+ * the SWR trip (review of PR #38): normal TX would trip on that match. */
 uint16_t tun_accept_x100(const tun_cfg_t *c)
 {
-    if (c->search != TUN_SEARCH_STOCK) return c->accept_x100;
-    return (uint16_t)((uint32_t)c->accept_x100 * TUN_STOCK_MARGIN_PCT / 100u);
+    uint16_t a = c->search != TUN_SEARCH_STOCK ? c->accept_x100
+               : (uint16_t)((uint32_t)c->accept_x100 * TUN_STOCK_MARGIN_PCT / 100u);
+    return c->trip_x100 && a > c->trip_x100 ? c->trip_x100 : a;
 }
 
 uint8_t tun_band(uint32_t hz)
@@ -550,7 +554,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
     else if (t->keyed_ms >= cap) end_search(t, TUN_RES_TIME);
     else switch (t->phase) {
     case P_PREP:
-        if (in->power_is_lowest && !in->keyed) {
+        if (in->power_is_lowest && !in->keyed && !t->relays_dirty) {   /* the relays go out a tick before the key-up */
             t->refused = t->port.check(t->port.ctx, t->hz);   /* again, just before the key-up */
             if (t->refused != TXP_OK) end_abort(t, TUN_RES_POLICY);
             else { t->phase = P_KEY; t->phase_ms = 0; }
@@ -564,12 +568,17 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
         break;
     case P_SETTLE:
         if (t->phase_ms >= t->cfg.settle_ms) {
-            t->phase = P_DWELL; t->phase_ms = 0; t->fwd_sum = t->rev_sum = 0; t->n_read = 0;
+            t->phase = P_DWELL; t->phase_ms = 0; t->fwd_sum = t->rev_sum = 0; t->n_read = 0; t->dropped = 0;
         }
         break;
     case P_DWELL:
-        if (in->reading) { t->fwd_sum += in->fwd_w; t->rev_sum += in->rev_w; t->n_read++; }
-        if (t->phase_ms >= t->cfg.dwell_ms) {
+        /* The first reading may average samples from before the settle's end: dropped.  The
+         * dwell ends with one counted reading at least, or unread after TUN_READ_WAIT_MS more. */
+        if (in->reading) {
+            if (t->dropped) { t->fwd_sum += in->fwd_w; t->rev_sum += in->rev_w; t->n_read++; }
+            t->dropped = 1;
+        }
+        if (t->phase_ms >= t->cfg.dwell_ms + (t->n_read ? 0u : TUN_READ_WAIT_MS)) {
             uint16_t s = t->n_read ? tun_swr_x100(t->fwd_sum / t->n_read, t->rev_sum / t->n_read)
                                    : TUN_SWR_INF;
             float rho = t->n_read && t->fwd_sum >= TUN_MIN_CALC_W * t->n_read
