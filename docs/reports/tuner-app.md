@@ -46,3 +46,12 @@ The desktop and phone app (`app/`, Tauri) loads `web/` as is (`app/tauri.conf.js
 
 - `tuner-plan.md` row 19 (on PR #16): the apps' panel is now on this branch; a tune request on the link is still missing.
 - Draft PR #35. Next: a firmware job to add a tune request to the link (a KEY id for TUNE short and long, or a TUNER_CTL message, through `Pmr171Tuner_Key` and its TX checks), then a TUNE button and its refusal test here. A demo-radio tuner (cap, TUNER_STATE, the two rows) would let page-load and layout-check draw the filled section.
+
+## Fix round (16 Dec 2026, review by aramder)
+- Merged `origin/master` (115 commits, no conflicts): d980998c.
+- 99d09844, web app only (nothing under `uhsdr/` changed, so no firmware build):
+  1. Menu pages: `Oproto.menuRead` asks MENU_READ again from MENU_END's `next` until a page brings no items or `next` doesn't rise; `menuItems` (shared, cached) uses it. Tuner, settings, noise, Olivia and WeFax now read through it. Test `menuRead asks again ... 176 of 283` (40 items a page).
+  2. Stale state: `link.js` emits `setting` for a SETTING that answers the client's own request too (no pushed flag), so the tuner section follows a change made in the Settings view. The Settings view says "changed on the radio" only for pushed frames. Test `a SETTING answering a request is emitted too`.
+  3. Minor: end 6 (TX policy) marks Failed only after a tuning frame. The radio reports end 6 both for a refused start (`tun_start`, failed flag unchanged) and for a tune its policy stopped in prep (`end_abort`, failed set). Test `a refused start (end 6 ...)`. After a fresh connect with end 6 already standing, which case it was is not known; the app shows On.
+- Tests on 99d09844: tuner 9, settings 8, pages 8, olivia 5, noise 3, wefax 3, ft8 8, session 3, oproto 22, all pass. That each new test fails without its fix was checked by reading, not by a run on the base. Full host suite: left to the coordinator's merge-check queue.
+- Not known: whether the radio pushes a tuning frame before a prep-stage policy end; on the radio that would settle it.
