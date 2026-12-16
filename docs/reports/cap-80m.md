@@ -1,6 +1,6 @@
 # cap-80m: 80 m held to about 20 W at the top step
 
-Job: `docs/briefs/cap-80m.md`. Branch `cap-80m`. Status: code in, host tests running.
+Job: `docs/briefs/cap-80m.md`. Branch `cap-80m`. Status: code in, host tests pass; the uhsdr build was running at hand-back.
 
 ## What changed
 - 6052e328: `eepromcal_drive_cap(model, variant, band_index)` and its table `drive_caps[]` in `firmware/eepromcal/eepromcal.c`, keyed by model id and board variant as the `hfp_rows` and filter tables are. One entry: the PMR-171, any variant, band index 1 (`EEPROMCAL_BI_80M`), scale `EEPROMCAL_CAP_80M` 0.8607 = sqrt(20 / 27). Every other band, model and variant: 1, no cap.
@@ -15,7 +15,9 @@ Job: `docs/briefs/cap-80m.md`. Branch `cap-80m`. Status: code in, host tests run
 ## Tests
 - `firmware/test/test_eepromcal.c` `test_drive_cap`: the table (only PMR-171 index 1 capped, all in 0-1); every variant 0-3, range 0-1, step 1-25, band: 80 m is the pre-cap value times the cap, every other band equal to the pre-cap value exactly, never above; the top step gives 27 x cap^2 = 20.0 W; a row past 0.55 still capped; refusals unchanged.
 - `firmware/test/test_txsweep.c`: through the glue's lookup (`eepromcal_band_index_tx`), 3.6 MHz is the capped slot in every plan and variant 1-3, 7.1 MHz not.
-- Results: pending.
+- Host tests (`make -s -C firmware check test` under the build lock) on 32902c05 (code 6052e328): no FAIL line, no make error; `eepromcal: ok (0 failures)`, `txsweep: 160344 frequencies, 160398 checks, 0 failures`.
+- Host tests on both sides: read as the library (`test_eepromcal`) and the glue's lookup (`test_txsweep`, which takes the band slot as `Pmr171EepromCal_HfFactor` does). The glue itself (uhsdr) has no host harness for `HfFactor`.
+- uhsdr build (`tools/build-uhsdr.sh firmware-pmr171`, it compiles `firmware/eepromcal/eepromcal.c`) and `tools/txtick`: see the build section below.
 
 ## Radio row for the owner (not run: no radio runs in this job)
 1. Flash this branch's image. Receive only until step 2.
@@ -24,5 +26,12 @@ Job: `docs/briefs/cap-80m.md`. Branch `cap-80m`. Status: code in, host tests run
 4. Any other band at step 25 (40 m): expect as before (power-run-16dec).
 If step 2 reads well off 20 W, the square-law assumption is wrong and the scale is re-set from the reading.
 
+## uhsdr build and txtick
+- Started detached after the host tests, chained: pid 1855784, log `build/cap-80m-build.log` (gitignored) in the worktree, on 32902c05. Result: see the hand-back or that log's `build exit` line.
+
+## Notes
+- The brief's `sed` for "Written WHEN" also changed the same words in its rules line (47ef5d3c); harmless.
+- `docs/reports/pa-safety.md` (draft PR #28) says the owner said no to a 20 W cap; the brief, dated later, says the owner said yes to 80 m on 16 Dec 2026. Followed the brief.
+
 ## Next
-Host tests, then the uhsdr build and txtick, merge origin/master, draft PR.
+When the build passes: `git merge origin/master`, push, draft PR. If it fails: fix in `eepromcal.c`, rerun.
