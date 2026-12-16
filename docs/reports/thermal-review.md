@@ -28,17 +28,17 @@ Brief `docs/briefs/thermal-review.md`. Static only: reports, docs and code read 
 | A second copy of 70/64 | `meters.c:12` (`meters_temp_high`, `meters.c:127`; `test_meters.c:305-307`) | none |
 
 ## 3. Each limit: safe, too tight, or not known
-- **71 °C refuse, 64 clear: not known.** It hangs on which finals this unit has (UR 49) and the NTC-to-case gap (UR 52). Arithmetic from the datasheets, 13.8 V, 55 % (the RD06HHF1's minimum at its rated point, not at these watts; the RD15HVF1 gives none at HF), the NTC read as the case:
+- 71 °C refuse, 64 clear: not known. It hangs on which finals this unit has (UR 49) and the NTC-to-case gap (UR 52). Arithmetic from the datasheets, 13.8 V, 55 % (the RD06HHF1's minimum at its rated point, not at these watts; the RD15HVF1 gives none at HF), the NTC read as the case:
   - one RD06HHF1 at 21 W (40 m): 17.2 W lost, case under 72.7 °C: 2 °C over our limit, no margin to count on.
   - one RD06HHF1 at 27 W (80 m FM, `power-run-16dec.md`): 22.1 W lost, case under 50.6 °C, and 3.6 A against its 3 A (as `pa-safety.md` §2). Our limit would then be unsafe, and no temperature limit makes 27 W safe.
   - two RD15HVF1 sharing 27 W: 11.0 W each, case under 121 °C: wide headroom, if confirmed.
-- **Too tight: nothing shown.** No confirmed figure for this unit's parts, efficiency or NTC place, so no headroom can be counted. The stock's 70 °C has no stated basis, and the stock may itself be broken.
-- **Step to 1 while keyed: not known.** Safer than the stock, which runs on, but it never stops TX, and how much step 1 cools the PA is not measured. With the timer OFF nothing else ends the key-down.
-- **Unknown reading while keyed: not safe (a gap, from the code).** A sensor that opens or shorts mid-transmission reads outside -40 to 125 and is ignored until unkey: up to 60 s, or with no end with the timer OFF. The SWR trip counts NaN as over (`tp.c` per `pa-safety.md` §1); the temperature does not.
-- **Reading lag: not known.** 2.56 s for each value is ours (above); the lag from die to NTC is not known (UR 52).
-- **Fan at 45 °C: not known.** The fan's airflow and the NTC's place are not measured; 45 is the stock's default.
-- **TX timer 60 s: safe as a bound on one stuck key-up**; nothing bounds key-ups back to back (`pa-safety.md` §2).
-- **Filters, relays, tuner, coupler, supply and fuse: not known**, and no sensor sees them; only the watt limit and the timer bound their heat.
+- Too tight: nothing shown. No confirmed figure for this unit's parts, efficiency or NTC place, so no headroom can be counted. The stock's 70 °C has no stated basis, and the stock may itself be broken.
+- Step to 1 while keyed: not known. Safer than the stock, which runs on, but it never stops TX, and how much step 1 cools the PA is not measured. With the timer OFF nothing else ends the key-down.
+- Unknown reading while keyed: not safe (a gap, from the code). A sensor that opens or shorts mid-transmission reads outside -40 to 125 and is ignored until unkey: up to 60 s, or with no end with the timer OFF. The SWR trip counts NaN as over (`tx-protect.md` § Limits as built); the temperature does not.
+- Reading lag: not known. 2.56 s for each value is ours (above); the lag from die to NTC is not known (UR 52).
+- Fan at 45 °C: not known. The fan's airflow and the NTC's place are not measured; 45 is the stock's default.
+- TX timer 60 s: safe as a bound on one stuck key-up; nothing bounds key-ups back to back (`pa-safety.md` §2).
+- Filters, relays, tuner, coupler, supply and fuse: not known, and no sensor sees them; only the watt limit and the timer bound their heat.
 
 ## 4. Recommended limits and defaults for the new temperature setting
 | Item | Recommendation | Backed by |
