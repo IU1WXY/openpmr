@@ -172,6 +172,9 @@ DMAMUX_IDS = {87: "SAI1_A", 88: "SAI1_B", 89: "SAI2_A", 90: "SAI2_B"}
 SET = {
     "tune": "stock firmware in receive, tuned to the label's frequency (7-1, 70, 145, 435, "
             "1296; add -b with the A/B setting on B)",
+    "tuner-relays": "the tuner relay test image (firmware-pmr171-tunerrelays) in receive; start: just "
+                    "after start-up, no key pressed; on, off: just after a short TUNE that switched the "
+                    "tuner on, or off; the owner listens for relay clicks",
     "keys": "hold the key the label names (none: nothing held) through the read, 2 s",
     "encoder": "turn the encoder one detent the label's way (cw or ccw) as soon as this "
                "shows; sampling lasts about 2 s",
@@ -252,8 +255,8 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
              "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll",
              "watch", "diag", "key-code", "flash-state", "symbol", "rom-check",
-             "verify-protected", "store-check", "settings-read")
-LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
+             "verify-protected", "store-check", "settings-read", "tuner-relays")
+LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio", "tuner-relays")
 WRITE_ROWS = ("restore-app", "restore-store", "restore-all", "flash-boot-test")
 STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
 FLASH_ROWS = ("verify-app", "verify-store", "save-store", "flash-state",
@@ -1028,6 +1031,13 @@ MODER_NAMES = ("input", "output", "alternate", "analog")
 def nm_symbol(elf, sym):
     """(address, size, nm's exit code) of sym in elf from the toolchain's nm; address None
     when the ELF has no such symbol."""
+    hits, rc = nm_symbols(elf, sym)
+    return (hits[0][0], hits[0][1], rc) if hits else (None, 0, rc)
+
+
+def nm_symbols(elf, sym):
+    """Every (address, size) the toolchain's nm lists for sym (statics can share a name), and
+    nm's exit code."""
     nm = shutil.which("arm-none-eabi-nm")
     if not nm:
         raise Refused("arm-none-eabi-nm not found on PATH")
@@ -1038,11 +1048,9 @@ def nm_symbol(elf, sym):
                            timeout=60)
     except subprocess.TimeoutExpired:
         raise Refused("arm-none-eabi-nm took longer than 60 s")
-    for line in p.stdout.splitlines():
-        f = line.split()
-        if len(f) == 4 and f[3] == sym:
-            return int(f[0], 16), int(f[1], 16), p.returncode
-    return None, 0, p.returncode
+    hits = [(int(f[0], 16), int(f[1], 16)) for f in (line.split() for line in p.stdout.splitlines())
+            if len(f) == 4 and f[3] == sym]
+    return hits, p.returncode
 
 
 def diag_symbol(elf, sym=DIAG_SYM, words=DIAG_WORDS, need=True):
@@ -1119,6 +1127,85 @@ def decode_symbol(reads, ctx, rec):
     if f["wall_worst_ms"] > 6000:
         out.append("wall_worst_ms over 6000: a decode ran into the next slot's start")
     return 0, out
+
+
+# tuner-relays: the tuner relay test image (firmware-pmr171-tunerrelays: PMR171_TUNER_RELAYS on, the
+# tune refused by PMR171_TUNER_NO_TUNE). Our shadows of exp 5 and 6, the relay planner and the tuner's
+# flags, read twice 1 s apart; docs/reports/tuner-relay-image.md lists where each expected value comes from.
+TRLY_SYM, TRLY_WORDS = "rly", 6           # tun_rly_t (firmware/tuner/tuner.h): want, latched, known, hold g prev, pulses, fails
+TRLY_FLAGS = ("pmr171_tuner_on", "tuning", "pend_start")     # one byte each (pmr171_tuner_glue.c)
+TRLY_LABELS = ("start", "on", "off")
+TRLY_EXP5, TRLY_EXP6 = 0x4400, 0x5AB4     # at rest: expander_startup rows 5, 6, which tuner_startup_seq leaves as they are
+TRLY_ALL, TRLY_BYPASS = (1 << 20) - 1, 0xFFFF4   # TUN_RLY_N relays; the PMR-171 layout's bypass (firmware/tuner/tuner.c)
+
+
+def trly_symbol(elf, sym, size, align):
+    """sym's address: listed once by nm, at least size bytes, aligned, in RAM; refused otherwise."""
+    hits, rc = nm_symbols(elf, sym)
+    if len(hits) != 1:
+        raise Refused("%s lists %s %d times (nm exit %s), not once: not the tuner relay image's ELF"
+                      % (elf, sym, len(hits), rc))
+    a, n = hits[0]
+    if n < size or a % align or not any(lo <= a and a + size <= hi for lo, hi in RAM_SPANS):
+        raise Refused("%s at 0x%08x, %d bytes: not %d aligned bytes of RAM" % (sym, a, n, size))
+    return a
+
+
+def trly_plan(elf):
+    ctx = {"exps": trly_symbol(elf, EXPS_SYM, 4 * EXPS_WORDS, 4),
+           "rly": trly_symbol(elf, TRLY_SYM, 4 * TRLY_WORDS, 4),
+           "flags": [trly_symbol(elf, s, 1, 1) for s in TRLY_FLAGS]}
+    rd = (["mdw 0x%08x %d" % (ctx["exps"], EXPS_WORDS), "mdw 0x%08x %d" % (ctx["rly"], TRLY_WORDS)]
+          + ["mdb 0x%08x 1" % a for a in ctx["flags"]])
+    return ["init"] + rd + ["sleep 1000"] + rd + ["shutdown"], ctx
+
+
+def trly_read(reads, ctx, nth):
+    e = words_at(reads, ctx["exps"], EXPS_WORDS, nth)
+    r = words_at(reads, ctx["rly"], TRLY_WORDS, nth)
+    f = []
+    for a in ctx["flags"]:
+        hits = [v for b, w, v in reads if b == a and w == 1]
+        f.append(hits[nth][0] if len(hits) > nth else None)
+    if e is None or r is None or None in f:
+        raise RunError("the reads of %s, %s or the tuner flags missing in openocd output" % (EXPS_SYM, TRLY_SYM))
+    return e, r, f
+
+
+def decode_tuner_relays(reads, ctx, label, rec):
+    """Exp 5 and 6 at rest, every relay known and where the planner wants it, no tune, the tuner flag
+    as the label says; the two reads the same (nothing moving)."""
+    got = [trly_read(reads, ctx, nth) for nth in (0, 1)]
+    for nth, (e, r, f) in enumerate(got):
+        rec.add("read %d: %s %s; %s %s; flags %s" % (nth + 1, EXPS_SYM, hexes(e), TRLY_SYM, hexes(r),
+                                                   " ".join("%d" % v for v in f)))
+    e, r, f = got[1]
+    e5, e6, started = e[1 + 5 // 2] >> 16 & 0xFFFF, e[1 + 6 // 2] & 0xFFFF, e[5] & 0xFF
+    want, latched, known, hold, pulses, fails = r[0], r[1], r[2], r[3] & 0xFF, r[4], r[5]
+    on, tuning, pending = f
+    at = ("bypass" if want == TRLY_BYPASS else "the start-up positions" if want == 0xB
+          else "a stored match" if on else "not bypass")
+    out = ["tuner-relays %s: exp 5 0x%04x (want 0x%04x), exp 6 0x%04x (want 0x%04x), started 0x%02x"
+           % (label, e5, TRLY_EXP5, e6, TRLY_EXP6, started),
+           "relays: want 0x%05x (%s), latched 0x%05x, known 0x%05x, coil held %d, pulses since start %d, "
+           "failed %d" % (want, at, latched, known, hold, pulses, fails),
+           "tuner %s, tune running %d, tune pending %d" % ("on" if on else "off", tuning, pending)]
+    bad = []
+    if got[0] != got[1]:
+        bad.append("the two reads differ: relays still moving or a key pressed; read again")
+    if started & 0x60 != 0x60:
+        bad.append("exp 5 or 6 not started: the start-up sequence did not run, no relay position is known")
+    if e5 != TRLY_EXP5 or e6 != TRLY_EXP6:
+        bad.append("exp 5 or 6 not at rest: a strobe or a coil code left latched")
+    if hold or fails or known != TRLY_ALL or latched != want:
+        bad.append("the planner is not done: a coil held, a failed write, a relay not known or not where wanted")
+    if tuning or pending:
+        bad.append("a tune started: this image must refuse it")
+    if label != "start" and on != (label == "on"):
+        bad.append("the tuner is %s, not %s: was TUNE pressed short once?" % ("on" if on else "off", label))
+    if not on and want != TRLY_BYPASS:
+        bad.append("the tuner is off but the relays are not at bypass 0x%05x" % TRLY_BYPASS)
+    return (3 if bad else 0), out + (bad or ["as expected"])
 
 
 KEYLOG_SYM, KEYLOG_WORDS, KEYLOG_MAGIC = "pmr171_keylog", 4, 0x4B455953   # pmr171_keys_glue.h
@@ -1849,7 +1936,7 @@ def prepare(args, tmp, dry_run):
         raise Refused("only %s take --reset" % ", ".join(RESET_ROWS))
     if args.write and row in RESET_ROWS:
         raise Refused("%s writes no flash: it takes --reset, not --write" % row)
-    if row in ("flash-boot-test", "diag", "key-code", "symbol", "ft8-mode"):
+    if row in ("flash-boot-test", "diag", "key-code", "symbol", "ft8-mode", "tuner-relays"):
         if not args.elf:
             raise Refused("%s needs an ELF file" % row)
     elif args.elf and row != "core-state":
@@ -1858,6 +1945,8 @@ def prepare(args, tmp, dry_run):
         raise Refused("gpio needs --label (rx, tx or a key name)")
     if row in LABEL_ROWS and row != "gpio" and not args.label:
         raise Refused("%s needs --label (%s)" % (row, SET[row]))
+    if row == "tuner-relays" and args.label not in TRLY_LABELS:
+        raise Refused("tuner-relays needs --label start, on or off")
     if row == "encoder" and args.label not in ("cw", "ccw"):
         raise Refused("encoder needs --label cw or --label ccw")
     cap, power_off = getattr(args, "cap", None), getattr(args, "power_off", False)
@@ -1952,6 +2041,8 @@ def prepare(args, tmp, dry_run):
     if row == "heartbeat":
         rd = "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS)
         return ["init", rd, "sleep 1000", rd] + HB_CORE + ["shutdown"], ctx
+    if row == "tuner-relays":
+        return trly_plan(args.elf)
     if row == "symbol":
         ctx["sym"] = args.sym or SYM_DEFAULT
         ctx["sym_off"] = args.offset or 0
@@ -4003,6 +4094,8 @@ def main(argv=None):
                     code, s = decode_key(parse_reads(out), ctx["word"])
                 elif args.row == "symbol":
                     code, s = decode_symbol(parse_reads(out), ctx, rec)
+                elif args.row == "tuner-relays":
+                    code, s = decode_tuner_relays(parse_reads(out), ctx, args.label, rec)
                 elif args.row == "ft8-mode":
                     code, s = decode_ft8_mode(parse_reads(out), ctx)
                 elif args.row in ("tune", "keys", "encoder", "audio"):
