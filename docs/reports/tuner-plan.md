@@ -66,7 +66,7 @@ Each key-up told to the owner first, with their OK and them there; the lowest po
 6. Rows 4-8: the external ATU (its meter, hardware-unknowns row 49) left in as set, or bypassed? Left matched, the radio's tuner has little to find. Recommendation: left in until row 5 passes. If nothing is said, left in.
 
 ## Commits and checks
-- Brief 36f2769c; this report and the rows in its own commits. No code changed, so no build or host test was run.
+- Brief 36f2769c, report 9b527db7, hardware-unknowns rows 8b799ddc; master merged in (already level, no conflicts); draft PR #16. No code changed, so no build or host test was run. 31 of 70 calls.
 
 ## Next
-- The hardware-unknowns rows, then the merge with `origin/master` and the draft PR.
+- The owner's answers to the questions above, then jobs 1 and 2; radio rows 1-2 once job 2's image exists.
