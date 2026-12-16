@@ -504,6 +504,14 @@ $(patsubst %,build-fw/%.o,$(ROOM_B2)): build-fw/%.o: $(PMR171_FW)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -fno-lto -MT $@ -MMD -MP -MF $(@:.o=.d) -std=gnu11 -c ${INC_DIRS} $< -o $@
 	$(OC) $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.rodata/ { printf " --rename-section %s=.bank2_ro.ui%s", $$2, $$2 }') $@
+# flash-room-3: -Os for cold code only (screens, menus, settings, key UI, CAT and link parsing), all run from the
+# main loop. The DSP, audio, interrupt handlers, TX switching and TX protection stay -O2: ui_driver.c (it holds
+# the audio interrupt's callback), radio_management.c, the GPS and other UART glue (their IRQ handlers) are not here.
+# Under -flto GCC keeps each function's compile-time optimization level, so the setting holds at link time.
+PMR171_OS_FW := oproto/oproto uiapps/uiapps chanui/chanui uikeys/uikeys uimodes/uimodes cat/cat_dispatch aprsapp/aprsapp \
+	keyscreen/keyscreen chansets/chansets fmapp/fmapp musicapp/musicapp settings/settings
+PMR171_OS_DRV := uiapps_glue cat_glue uikeys_glue oproto_glue mainview_glue uimodes_glue chanui_glue menu_glue
+$(patsubst %,build-fw/%.o,$(PMR171_OS_FW)) $(patsubst %,drivers/pmr171/pmr171_%.o,$(PMR171_OS_DRV)): EXTRA_CFLAGS += -Os
 endif
 
 ifneq ($(FTL_SRC),)

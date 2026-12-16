@@ -20,6 +20,7 @@
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 uint8_t pmr171_watt_on = 1;
 uint8_t pmr171_watt_w[2] = { TXPR_WATT_HF_DEFAULT, TXPR_WATT_VU_DEFAULT };
+uint8_t pmr171_pa_temp_limit = TXPR_TEMP_DEFAULT;   /* pa-temp-limit: setting 878 */
 static float  fwd_last;                /* the last result's forward power, W */
 static char   watt_text[TXPR_WATT_TEXT_MAX];
 
@@ -151,6 +152,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .fwd_w = fwd_last,
         .watt_on = pmr171_watt_on != 0,
         .watt_w = { pmr171_watt_w[0], pmr171_watt_w[1] },
+        .temp_limit_c = pmr171_pa_temp_limit,
     };
     swr_new = 0;
     req_seen = 0;
