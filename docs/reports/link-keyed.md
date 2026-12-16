@@ -14,10 +14,11 @@ Brief `docs/briefs/link-keyed.md`. Branch `link-keyed` from `origin/master` 0e8d
 - Test: none fails before this fix. No host harness compiles `streams_poll` (searched `firmware/Makefile`, `firmware/test`, `tools/panelsim`). The brief's full-buffer host test is not done (see Next).
 
 ## Checks
-- On ede6ecc5 (the fix; b628d06d adds only this report): `tools/build-uhsdr.sh firmware-pmr171` rc=0, 36 warnings, 0 errors (whether 36 is the base's count: not checked). `tools/txtick` 45 passed. `make -s -C firmware check test` (it builds the glue tests that include this file): exit 0, no FAIL. The build's later checks overlapped the host tests by mistake (two runs at once in one worktree).
+- On ede6ecc5 (the fix; b628d06d adds only this report): `tools/build-uhsdr.sh firmware-pmr171` rc=0, 36 warnings, 0 errors (whether 36 is the base's count: not checked). `tools/txtick` 45 passed. `make -s -C firmware check test` (it builds the glue tests that include this file): NOT complete. My `timeout 280` cut it off (exit 124) while the build's checks ran beside it; no FAIL in its log up to then. It must be run again. The build's later checks overlapped the host tests by mistake (two runs at once in one worktree).
 - Not run: the app protocol tests and web tests (no protocol change), panelsim (no new call).
 
 ## Next
+- First: `tools/capped.sh make -s -C firmware check test` on 3e115095 or later, alone, with a longer timeout.
 - A host harness for `streams_poll` (`firmware/test/test_streams_glue.c`, stubs for `ts`, `swrm`, `CDC_Tx_Free`, `Pmr171Bt_TxFree`). With it: a test that fills the ring and checks STATE and TX_STATE go once room returns, and a two-port test that fails on the old shared timer.
 - Row 2 (tx-plan §2), with the owner there: during a key-up, read over SWD each port's `sub[]` rates, `hello`, and `CDC_Tx_PtrIn`/`CDC_Tx_PtrOut`/`CDC_Tx_State`, and record which client is reading. That settles full buffer against no subscription against the client.
 - The host library: add TX_STATE (0x34, 24 bytes, `oproto.h:246`) to `T` and `decode_payload` (a protocol change for the app tests).
