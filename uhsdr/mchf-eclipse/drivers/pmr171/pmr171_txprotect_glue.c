@@ -19,8 +19,8 @@
 #include "cw_gen.h"
 
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
-uint8_t pmr171_watt_on = 1;
-uint8_t pmr171_watt_w[2] = { TXPR_WATT_HF_DEFAULT, TXPR_WATT_VU_DEFAULT };
+uint8_t pmr171_watt_w = TXPR_WATT_HF_DEFAULT;
+uint8_t pmr171_pa_temp_limit = TXPR_TEMP_DEFAULT;   /* pa-temp-limit: setting 878 */
 static float  fwd_last;                /* the last result's forward power, W */
 static char   watt_text[TXPR_WATT_TEXT_MAX];
 
@@ -96,8 +96,8 @@ uint8_t Pmr171TxProtect_Band(uint32_t hz)
 
 uint8_t Pmr171TxProtect_WattLimit(uint32_t hz)
 {
-    const uint8_t band = Pmr171TxProtect_Band(hz);
-    return (pmr171_watt_on && band <= 1u) ? pmr171_watt_w[band] : 0u;
+    const txpr_t *p = Pmr171TxProtect_State();
+    return p->b ? txpr_watt_limit(p->b, pmr171_watt_w, hz) : 0u;   // watt-protect: always on, the V/UHF cap under it
 }
 
 static void Pmr171TxProtect_PaOff(void)
@@ -155,8 +155,8 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .clock = ts.sysclock,           // must move while keyed
         .dt_ms = dt,
         .fwd_w = fwd_last,
-        .watt_on = pmr171_watt_on != 0,
-        .watt_w = { pmr171_watt_w[0], pmr171_watt_w[1] },
+        .watt_w = pmr171_watt_w,
+        .temp_limit_c = pmr171_pa_temp_limit,
     };
     swr_new = 0;
     req_seen = 0;

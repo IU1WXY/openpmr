@@ -412,9 +412,8 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_SWR:       return ts.vswr_protection_threshold;
     case ST_R_TOT:       return pmr171_tot_timer;
     case ST_R_PWR_W:     return pmr171_pwr_w;              /* pwr-watts: 0.1 W, 0 steps */
-    case ST_R_WATT_ON:   return pmr171_watt_on;
-    case ST_R_WATT_HF:   return pmr171_watt_w[0];
-    case ST_R_WATT_VU:   return pmr171_watt_w[1];
+    case ST_R_WATT:      return pmr171_watt_w;
+    case ST_R_PA_TEMP:   return pmr171_pa_temp_limit;
     case ST_R_METER_SCALE: return pmr171_meter_scale;   /* tx-meter */
     case ST_R_PT_SLOT:   return pt_slot;                /* pwr-table: which point the next two rows show */
     case ST_R_PT_POINT:  return pt_point;
@@ -890,9 +889,8 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         pmr171_pwr_w = (uint16_t)v;
         RadioManagement_SetPowerLevel(RadioManagement_GetBand(df.tune_new), ts.power_level);
         break;
-    case ST_R_WATT_ON:   pmr171_watt_on = (uint8_t)v; break;     /* power-limit: the TX protection reads these */
-    case ST_R_WATT_HF:   pmr171_watt_w[0] = (uint8_t)v; break;   /* 1-50 W */
-    case ST_R_WATT_VU:   pmr171_watt_w[1] = (uint8_t)v; break;
+    case ST_R_WATT:      pmr171_watt_w = (uint8_t)v; break;      /* watt-protect: the TX protection reads it, 1-50 W, every band */
+    case ST_R_PA_TEMP:   pmr171_pa_temp_limit = (uint8_t)v; break;   /* pa-temp-limit: 40-70 degC */
     case ST_R_METER_SCALE: pmr171_meter_scale = (uint16_t)v; break;   /* tx-meter: the meters read it at their next result */
     case ST_R_PT_SLOT:   pt_slot = (uint8_t)v; pt_edit_on = 0u; break;   /* pwr-table; another point drops a half edit */
     case ST_R_PT_POINT:  pt_point = (uint8_t)v; pt_edit_on = 0u; break;
