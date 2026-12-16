@@ -460,7 +460,13 @@ static void go_bypass(tun_t *t)
 /* The note: no miss recalled near here (review of #83, finding 1) */
 static void note_bypassed(tun_t *t)
 {
-    t->nb_set = 1; t->nb_band = t->band; t->nb_hz = t->hz;
+    if (t->band < TUN_BANDS) t->nb_hz[t->band] = t->hz;
+}
+
+/* A good tune: its band's note goes (review of #83, round 3: one note per band, cleared only this way) */
+static void note_clear(tun_t *t)
+{
+    if (t->band < TUN_BANDS) t->nb_hz[t->band] = 0;
 }
 
 static void end_abort(tun_t *t, tun_result_t r)
@@ -483,7 +489,7 @@ static void end_search(tun_t *t, tun_result_t above)
         t->state = TUN_MATCHED;
         t->result = TUN_RES_MATCHED;
         t->failed = 0;
-        t->nb_set = 0;
+        note_clear(t);
         t->slot = (int8_t)tun_mem_store(t, t->hz, t->best_side, lm, cm);
         return;
     }
@@ -599,11 +605,12 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
         if (t->phase_ms >= t->cfg.dwell_ms) {
             uint16_t s = t->n_read ? tun_swr_x100(t->fwd_sum / t->n_read, t->rev_sum / t->n_read)
                                    : TUN_SWR_INF;
-            float rho = t->n_read && t->fwd_sum >= TUN_MIN_CALC_W * t->n_read
-                        ? t->rev_sum / t->fwd_sum : 2.0f;
+            /* a reading: forward power at least TUN_MIN_CALC_W; all reflected (s INF) is still one (review of #83, round 3) */
+            const _Bool read = t->n_read && t->fwd_sum >= TUN_MIN_CALC_W * t->n_read;
+            float rho = read ? t->rev_sum / t->fwd_sum : 2.0f;
             t->reads++;
             t->last_rho = rho;
-            if (s != TUN_SWR_INF) t->got_reading = 1;
+            if (read) t->got_reading = 1;
             if (t->trying == TUN_TRY_BYP) {   /* bypass read: now the tried match */
                 t->byp_read = 1; t->byp_rho = rho; t->byp_swr = s;
                 if (t->reads >= t->cfg.step_limit) { t->trying = 0; end_search(t, TUN_RES_STEPS); }
@@ -618,14 +625,14 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
                 t->trying = 0;
                 const uint16_t acc = tun_accept_x100(&t->cfg);
                 if (s <= acc && rho < t->byp_rho) {
-                    t->phase = P_IDLE; t->kept = 1; t->nb_set = 0; t->try_open = 0;
+                    t->phase = P_IDLE; t->kept = 1; note_clear(t); t->try_open = 0;
                     t->state = TUN_MATCHED; t->result = TUN_RES_MATCHED; t->failed = 0;
                     t->slot = (int8_t)tun_mem_store(t, t->hz, t->try_m.side, t->try_m.l_mask, t->try_m.c_mask);
                     break;
                 }
                 /* rejected: noted now, so a tune that ends any way after this keeps it (review of #83, round 2);
-                 * a match that gave no reading isn't rejected */
-                if (s != TUN_SWR_INF) { t->try_open = 0; note_bypassed(t); }
+                 * a match that gave no reading (no forward power) isn't rejected; one that reflects all is */
+                if (read) { t->try_open = 0; note_bypassed(t); }
                 if (t->byp_swr <= (t->cfg.search == TUN_SEARCH_STOCK ? acc : TUN_GOOD_X100)
                     || t->reads >= t->cfg.step_limit) {
                     end_search(t, t->reads >= t->cfg.step_limit ? TUN_RES_STEPS : TUN_RES_NO_MATCH);
@@ -865,8 +872,8 @@ int tun_mem_pick(const tun_t *t, uint32_t hz, _Bool *in_reach)
     }
     /* a tune here ended bypassed: no miss within that tune's reach (review of #83, finding 1); bypassed,
      * a quarter of the reach wider, so small dial moves at its edge don't move relays (round 2) */
-    const uint32_t nr = tun_reach_hz(t, t->nb_hz);
-    const _Bool nb = t->nb_set && t->nb_band == b && dist(hz, t->nb_hz) <= nr + (t->slot < 0 ? nr / 4u : 0u);
+    const uint32_t nh = b < TUN_BANDS ? t->nb_hz[b] : 0u, nr = nh ? tun_reach_hz(t, nh) : 0u;
+    const _Bool nb = nh && dist(hz, nh) <= nr + (t->slot < 0 ? nr / 4u : 0u);
     if (best >= 0) {
         const uint32_t mh = tun_mem_hz(&t->mem[best]);
         const _Bool in = dist(hz, mh) <= tun_reach_hz(t, mh);
@@ -925,7 +932,6 @@ int tun_mem_store(tun_t *t, uint32_t hz, uint8_t side, uint8_t l_mask, uint8_t c
 _Bool tun_mem_clear(tun_t *t, int slot)
 {
     if (!t->lay || t->phase != P_IDLE) return 0;
-    t->nb_set = 0;
     if (slot < 0) { memset(t->mem, 0, sizeof t->mem); t->slot = -1; return 1; }
     if ((unsigned)slot >= TUN_MEM_N) return 0;
     memset(&t->mem[slot], 0, sizeof t->mem[0]);
@@ -969,7 +975,7 @@ void tun_mem_load(tun_t *t, uint16_t v[TUN_MEM_IDS], _Bool mark)
             memset(&t->mem[k], 0, sizeof t->mem[0]);
     }
     t->slot = -1;
-    t->nb_set = 0;
+    memset(t->nb_hz, 0, sizeof t->nb_hz);   /* at power-up: the notes are RAM only */
 }
 
 void tun_mem_save(const tun_t *t, uint16_t v[TUN_MEM_IDS])

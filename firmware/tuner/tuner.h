@@ -175,10 +175,9 @@ typedef struct {
     uint8_t       trying;           /* a miss's nearest match (try_m) is tried: TUN_TRY_BYP bypass read first, then TUN_TRY_SET */
     uint8_t       kept;             /* the last tune kept the tried match, no search */
     tun_match_t   try_m;
-    uint8_t       nb_set;           /* a miss rejected, or a tune ended bypassed, at nb_hz: within its reach no miss is recalled (not stored) */
+    uint32_t      nb_hz[TUN_BANDS]; /* per band, 0 none: a miss rejected, or a tune ended bypassed, here; within its reach no
+                                     * miss is recalled. Cleared only by a good tune on that band (review of #83, round 3); RAM only */
     uint8_t       try_open;         /* the tried match has no reading of its own yet: not rejected, no note */
-    uint8_t       nb_band;
-    uint32_t      nb_hz;
     uint8_t       l_sort[1u << TUN_BANK_MAX], c_sort[1u << TUN_BANK_MAX];
     uint8_t       state, phase, band;
     uint32_t      hz, relays;
