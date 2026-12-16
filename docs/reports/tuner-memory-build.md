@@ -31,7 +31,7 @@ test_tuner 949 checks, 0 failed (918 before; new: store and recall by part, quan
 4. Done: hysteresis at the rejected zone's edge: while bypassed the zone is a quarter of its reach wider. Test: 10 dial moves of 2 kHz across the edge at 14.070 MHz, 0 relay moves (10 before); recalled well past it, then back at the edge one move into the zone, then none (9 before).
 5. Not done: a lasting note (removing the rejected match from the store, or keeping the note over a power cycle, a good tune elsewhere and a second rejection). Removing it loses that match at its own part, where it is good; keeping more notes needs a store change like the checksum's. Left for Aram and the coordinator to choose.
 
-Tests on aee47120: test_tuner 984 checks, 0 failed (14 of the new ones fail on 3cfadbeb's tuner.c with the new tests). No other host test uses `tuner.h`'s struct (only comments in `mainview.h` and `oproto.h`). Build: pending.
+Tests on aee47120: test_tuner 984 checks, 0 failed (14 of the new ones fail on 3cfadbeb's tuner.c with the new tests). No other host test uses `tuner.h`'s struct (only comments in `mainview.h` and `oproto.h`). `tools/build-uhsdr.sh firmware-pmr171` on aee47120 through the lock: `layout ok`, no `warning:` or `error:` line, every check's count line 0 failing (its exit code was not captured); bank 1 808,992 B used, 108,512 B free (96 B less than 1bbc1157).
 
 ## Build
 `tools/build-uhsdr.sh firmware-pmr171` on 40c800d4, through the lock: `layout ok`; no `warning:` or `error:` line in the log; its checks print 0 failing. Bank 1: 807,440 B used, 110,064 B free; sectors 8-9 257,415 B. #64's report: 112,708 B free at 016a2de4, so 2,644 B less here; this branch also holds #38, so how much of that is this job's is not known (not built without it).
