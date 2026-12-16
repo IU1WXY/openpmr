@@ -23,7 +23,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 | 0.6 apps | the web app over USB and the network; the Linux and Windows apps for what a page can't do. The phone app and Bluetooth control move after 1.0 (the owner, 16 Dec 2026) | 51-56, 75, 86 | an Android phone or tablet to test on, for the phone app after 1.0 |
 | 0.7 digital modes | FreeDV, FT8 and FT4, JS8, APRS, data modes, on the radio and in the web app | 57-62, 76, 84 | |
 | 0.8 extras | proposals, picked by the owner | 63-69, 78-82 | your picks |
-| 1.0 stable | a release any PMR-171 owner can use: the core list in `docs/release-1-roadmap.md` § 1.0 stable (TX with its protections, the tuner, the apps over USB, install and back to stock by stick, a manual); the rest of `docs/coverage.md` comes in 1.x | 70 | your word (`LAUNCH.md`); no tester gate (16 Dec 2026) |
+| 1.0 stable | a release any PMR-171 owner can use: the core list in `docs/release-1-roadmap.md` § 1.0 stable (TX with its protections, the tuner, the apps over USB, install and back to stock by stick, a manual); the rest of `docs/coverage.md` comes in 1.x | 70 | both maintainers agree (`CONTRIBUTING.md`), the co-maintainer's check of the finished TX work first; no tester gate (16 Dec 2026) |
 | later | | 71-74, 83 | |
 
 ## 0.1 boots
