@@ -3179,7 +3179,7 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
               "0x%08x" % TXF["ts.vfo_mem_mode"][0]: split, "0x%08x" % TXF["ts.tune_power_level"][0]: tune})
     b.update({"0x%08x" % (TXF["df.tune_new"][0] + i): hz >> 8 * i & 0xFF for i in range(4)})
     b.update({"0x%08x" % (TXF["ts.cw_sidetone_freq"][0] + i): pitch >> 8 * i & 0xFF for i in range(2)})
-    w = [0x54584C31, 0, 7165000, ms, 5000, 100, 110, step, 1000, 1000, 100 | 2300 << 16, 0, 31, 0]
+    w = [0x54584C32, 0, 7165000, ms, 5000, 100, 110, step, 1000, 1000, 100 | 2300 << 16, 0, 31, 0, 0]   # TXL2, 15 words
     rig.mem["words"].update({"0x%08x" % (TXL + 4 * i): v for i, v in enumerate(w)})
     rig.mem["persist"] = {"0x%08x" % (TXL + 4): list(count), "0x%08x" % (TXL + 44): list(flags)}
     e = [1, 0x00080000, exp2, 0, 0, 0x0101, 0]
@@ -3386,7 +3386,7 @@ def test_tx_row_keyed_off_the_row_says_unkey_now(rig):
     assert p.returncode == 3, p.stdout
     assert "keyed at step 1 (ts.power_level = 24), the row's is 5: unkey now" in p.stdout, p.stdout
     elf = tx_rig(rig)
-    rig.mem["persist"]["0x%08x" % TXL] = [0x54584C31, 0x54584C31, 0x54584C31, 0]
+    rig.mem["persist"]["0x%08x" % TXL] = [0x54584C32, 0x54584C32, 0x54584C32, 0]
     p = tx_run(rig, "5", elf)
     assert p.returncode == 1 and "the SWD read failed while keyed: unkey now" in p.stdout, p.stdout
 
