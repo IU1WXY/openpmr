@@ -1,0 +1,22 @@
+# link-keyed: why no TX_STATE or STATE went out on the link while keyed
+
+Brief `docs/briefs/link-keyed.md`. Branch `link-keyed` from `origin/master` 0e8df4c5. No radio, no TX.
+
+## Finding
+- The 15 Dec cause is not known. The code alone doesn't settle it, and no radio run was allowed in this job.
+- The poll is not skipped in TX. `UiDriver_TaskHandler_MainTasks` calls `CatDriver_HandleProtocol` every pass (`ui_driver.c:8209`), and `Pmr171Cat_ServiceMid` calls it twice more (`:8369`, `:8379`). Each call runs `cat_usb_service`, then `Pmr171Oproto_Poll` (`pmr171_cat_glue.c:1068`), then `streams_poll` for both ports (`pmr171_oproto_glue.c`, the loop over `OP_PORTS`). None of these is gated on `ts.txrx_mode`. The USB interrupt isn't turned off in TX, and the "connected" test is USB enumeration only (`pmr171_cat_glue.c:97-100`).
+- What blocks STATE and TX_STATE together is a lack of room: each needs `stream_fits` (port room >= frame + `OP_RESERVE` 256). The CDC ring holds 2048 bytes, minus one 64-byte packet (`usbd_cdc_if.c:85`, `:348-354`). It drains only while the host reads, at SOF (`:492-505`). A host that stops reading fills it, and after that nothing goes. That is the one cause in the code that would explain both being missing. Whether it happened on 15 Dec: not known.
+- The client side is not known either. `pmr171/pmr171/oproto.py` has no TX_STATE (0x34) in `T`, and `decode_payload` raises `OprotoError(UNKNOWN_TYPE)` on it (`oproto.py:426-429`). A script built on the library that decodes every frame would fail on the first TX_STATE. `fwupdate.py:161` is the one library caller. Which client watched on 15 Dec, and whether it took STATE (stream 1) and METERS (stream 2): not recorded.
+- Defect found and fixed: TX_STATE's 200 ms timer was one `static` shared by both ports (`streams_poll`, before this fix). With USB and Bluetooth both taking METERS, the port polled first reset the timer, and the second port's check in the same pass found 0 ms gone. So the second port never got TX_STATE while keyed. STATE was not affected (its time is per port).
+
+## Fix
+- (commit below) `pmr171_oproto_glue.c`: `tx_state_ms` moves into `struct op_port`, so each port gets its own 5 Hz. It is one field plus two uses. Nothing in the TX path, the protections or the txtick guard changes, and no frame or size changes.
+- Test: none fails before this fix. No host harness compiles `streams_poll` (searched `firmware/Makefile`, `firmware/test`, `tools/panelsim`). The brief's full-buffer host test is not done (see Next).
+
+## Checks
+- (filled in below with the commit they ran on)
+
+## Next
+- A host harness for `streams_poll` (`firmware/test/test_streams_glue.c`, stubs for `ts`, `swrm`, `CDC_Tx_Free`, `Pmr171Bt_TxFree`). With it: a test that fills the ring and checks STATE and TX_STATE go once room returns, and a two-port test that fails on the old shared timer.
+- Row 2 (tx-plan §2), with the owner there: during a key-up, read over SWD each port's `sub[]` rates, `hello`, and `CDC_Tx_PtrIn`/`CDC_Tx_PtrOut`/`CDC_Tx_State`, and record which client is reading. That settles full buffer against no subscription against the client.
+- The host library: add TX_STATE (0x34, 24 bytes, `oproto.h:246`) to `T` and `decode_payload` (a protocol change for the app tests).
