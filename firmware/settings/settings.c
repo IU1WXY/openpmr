@@ -169,6 +169,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Below 100 MHz. Over this, transmit stops: lower the power or turn the watt limit off." },
     { 674, 2, ST_NUM, ST_F_TX, A, 1, 1, 50, 1, "VHF/UHF watt limit", " W", "", NULL, NULL,
       "From 100 MHz. Over this, transmit stops: lower the power or turn the watt limit off." },
+    /* pa-temp-limit: beside the SWR trip and the watt limit (the owner, 16 Dec 2026) */
+    { 878, 2, ST_NUM, ST_F_TX, A, 1, 40, 70, 1, "PA temp limit", " C", "", NULL, NULL,
+      "At this, transmit stops. 5 C under it, power drops to step 1. Key-up again from 6 C under it." },
     /* tx-meter: the forward and reflected readings x this, so the watt limit acts on real watts */
     { 876, 2, ST_NUM, ST_F_TX, A, 1, 50, 5000, 10, "Power meter scale", " %", "", NULL, NULL,
       "The power readings x this. 100 is the stock's. To set: watts on an outside meter / ours x 100." },

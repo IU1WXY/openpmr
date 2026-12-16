@@ -9,7 +9,7 @@
 static const meters_board_t rows[] = {
     /* PMR-171, every variant: traced in its stock image */
     { METERS_PMR171, METERS_ANY_VARIANT, 1, { 1, 3, 1, 9, 3, 1, 3, 2 },
-      2500, 210, 2000, 10000, 3435, -40, 125, 70, 64, 25, 14.0f },
+      2500, 210, 2000, 10000, 3435, -40, 125, 25, 14.0f },
 };
 
 const meters_board_t *meters_board(uint8_t model, uint8_t variant)
@@ -144,15 +144,6 @@ bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config)
     if (!(low_power_config & 0x80u))
         return false;
     return battery_10mv < ((low_power_config & 0x7fu) + 30u) * 10u;
-}
-
-bool meters_temp_high(const meters_board_t *b, bool was_high, int16_t deg_c)
-{
-    if (deg_c > b->temp_high_c)
-        return true;
-    if (was_high && deg_c <= b->temp_clear_c)
-        return false;
-    return was_high;
 }
 
 bool meters_swr_trip(const meters_board_t *b, float swr, uint8_t threshold, uint8_t *count)
