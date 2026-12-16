@@ -4,11 +4,11 @@ Brief `docs/briefs/pa-safety.md`. Static only: reports and code read; no radio, 
 ## 1. What protects the PA today
 | Guard | Threshold | Reading | Code | Seen on the radio |
 |---|---|---|---|---|
-| SWR trip | VSWR-THRESHOLD 2-10, default 3; 25 results in a row over; NaN counts as over | our SWR, detectors on PC3_C and PF9 | `uc.c:379`, `tp.h:25-30`, `tp.c:20`, `:126-131` | yes: 60 m at SWR 4, it tripped quickly (`power-run-16dec.md`) |
+| SWR trip | VSWR-THRESHOLD 2-10, default 3; 25 results in a row over; NaN counts as over | our SWR, detectors on PC3_C and PF9 | `uc.c:379`, `tp.h:25-30`, `tp.c:19-20`, `:126-131` | yes: 60 m at SWR 4, it tripped quickly (`power-run-16dec.md`) |
 | SWR and clock watchdogs | keyed: no SWR result for 250 ms, or the audio clock still for 100 ms | the same | `tp.h:32-33`, `tp.c:114-121` | not seen |
 | Watt limit | on by default; HF 21 W, VHF/UHF 6 W (1-50 W); 25 results in a row over; 6 m counts as HF | our forward watts | `tp.h:35-38`, `uc.c:622-624`, `tp.c:136-147` | not seen, and it can't act yet: at the meter's default scale 23-25 W reads about 1 W (`tx-meter.md` § Cause) |
-| PA temperature | refuses a key-up from 71 °C, clears at 64; unknown or outside -40 to 125 °C refuses; over 70 while keyed drops to step 1 until unkey, never unkeys | 10 kohm NTC, B 3435, on PB0 (`adc-meters.md`) | `tp.c:20`, `:89-99`, `:158-164`, `:172-173`; `tpg.c:172-176` | not seen; the keyed peak goes to `pmr171_txlast`, not recorded on 16 Dec |
-| Supply | refuses a key-up at or under 5.50 V (clear 5.52), from 18.01 V HF or 17.51 V VHF/UHF; key-up only, nothing while keyed | battery input PA6, 21:1 divider | `tp.c:20`, `:101-111`, `:174-176` | not seen |
+| PA temperature | refuses a key-up from 71 °C, clears at 64; unknown or outside -40 to 125 °C refuses; over 70 while keyed drops to step 1 until unkey, never unkeys | 10 kohm NTC, B 3435, on PB0 (`adc-meters.md`) | `tp.c:19-20`, `:89-99`, `:158-164`, `:172-173`; `tpg.c:172-176` | not seen; the keyed peak goes to `pmr171_txlast`, not recorded on 16 Dec |
+| Supply | refuses a key-up at or under 5.50 V (clear 5.52), from 18.01 V HF or 17.51 V VHF/UHF; key-up only, nothing while keyed | battery input PA6, 21:1 divider | `tp.c:19-20`, `:101-111`, `:174-176` | not seen |
 | TX timer | 40-60 s or OFF (61), default 60; keyed time at every step; unkeys | a clock | `uc.c:621`, `tp.h:27-29`, `tp.c:149-156` | not seen (tx-plan row 18) |
 | Drive caps | I/Q factor f at most 0.55 (the stock's); DAC1 values at most 250 | none: ceilings | `firmware/eepromcal/eepromcal.h:261`; `pa-study.md` §1 | step 25 gives 14-27 W FM: they bound drive, not watts |
 | VHF/UHF TX | refused by design | none | `firmware/txswitch/txswitch.c:36` | the owner, 10 Dec: no V/UHF power |
@@ -24,7 +24,7 @@ Brief `docs/briefs/pa-safety.md`. Static only: reports and code read; no radio, 
 | A true forward reading | the watt limit, any drive cap and §3 all read it | the meter's scale (setting 876) from the owner's meter: tx-plan rows 1, 5-9, after `meter-users` |
 | A per-band drive cap from a measured table | step 25 gives 14-27 W FM (80 m 27 W, past the stock's 20 W range) and 4-22 W CW | §3 A's table, held per band in a table keyed by model id and variant, as the filters are. The owner said no to a 20 W cap for now, so its values come from §3 |
 | A temperature derating | today one step: over 70 °C keyed, step 1. The NTC's place against the finals is not known, so it may lag the die (UP, row 52) | §3 B's heat rise against watts, and row 52's photo |
-| A duty-cycle limit | the timer bounds one key-up and can be OFF; nothing bounds key-ups back to back. FT8's 15 s slots allow up to 50 %; a digital or ARQ session can run for minutes | §3 B's rise and fall rates; then a heat budget that lowers the cap or refuses a key-up |
+| A duty-cycle limit | the timer bounds one key-up and can be OFF; nothing bounds key-ups back to back. FT8 keys about 12.6 s in every other 15 s slot; a digital or ARQ session can run for minutes | §3 B's rise and fall rates; then a heat budget that lowers the cap or refuses a key-up |
 | A supply-current limit | the radio can't sense current: the stock reads six ADC inputs, none a current (`adc-meters.md`, high); no shunt or sense chip found at the DC input in another unit's photos (row 53, not proof) | hardware the board isn't known to have. Keyed against unkeyed battery voltage shows sag, not amps (the source's resistance isn't known). During §3: the owner's supply meter, if they have one |
 | Keyed supply voltage on record | the PA's watts and current follow it; `pmr171_txlast` holds none (`tx-meter.md`: 14 words) | a word or two in the record (job 3) |
 | An over-drive check | watts that stop rising with drive add heat and splatter; what lies past f 0.55 is not known (`pa-study.md` §4) | the scaled meter; then watts against the step, in job 8 |
@@ -41,7 +41,7 @@ A. The step table, one band at a time
 5. Cool-down: until the PA temperature is back within 2 °C of the band's first reading, and at least 30 s (choice).
 
 B. The heat run, after A on 40 m
-6. At the highest step that passed A: one key-down to the timer (40 s), cool-down, then 15 s on and 15 s off (FT8's pattern) for up to 5 minutes (choice), the PA temperature after each key-up. This gives job 8 its rise and fall rates.
+6. At the highest step that passed A: one key-down to the timer (40 s), cool-down, then 15 s on and 15 s off (close to FT8's pattern) for up to 5 minutes (choice), the PA temperature after each key-up. This gives job 8 its rise and fall rates.
 
 Stop rules (any one ends that band; the step that met it is not keyed again):
 - SWR: the owner's or our peak SWR up 0.3 on the band's step 1, or above 2.0 on the owner's meter (choice; well under the trip's real 3.9).
