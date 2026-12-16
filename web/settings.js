@@ -14,16 +14,21 @@
     if (!MULS) {
       const t = root.OprotoSettingsTable || (typeof require === 'function' ? require('./settings-table.js') : null);
       MULS = new Map(t ? t.rows.map(r => [r[0], r[8] || 1]) : []);
+      REVS = new Set(t ? t.rows.filter(r => r[13]).map(r => r[0]) : []);
     }
     return MULS.get(item) || 1;
   }
+  // A row the radio shows as its top minus the stored value (settings.h ST_F_REV: Brightness, LED brightness, where 0
+  // stored is the brightest), from the same table.
+  let REVS = null;
+  function revOf(item) { mulOf(item); return REVS.has(item); }
   // A number row's value both ways (#77 round 3): to the value as shown (back false), or from a typed shown value to
   // the stored one (back true), rounded to the row's step from its low end. NaN for a value that is not a number.
   function shownValue(i, x, back) {
-    const mul = mulOf(i.item), n = Number(x);
-    if (!back) return n * mul;
-    const step = (i.desc && i.desc.step) || 1, lo = i.value ? i.value.min : 0;
-    return lo + Math.round((n / mul - lo) / step) * step;
+    const mul = mulOf(i.item), n = Number(x), rev = revOf(i.item), hi = i.value ? i.value.max : 0;
+    if (!back) return (rev ? hi - n : n) * mul;
+    const step = (i.desc && i.desc.step) || 1, lo = i.value ? i.value.min : 0, v = rev ? hi - n / mul : n / mul;
+    return lo + Math.round((v - lo) / step) * step;
   }
 
   // The settings table (docs/settings-app.md §3, capability bit 29): MENU_READ starts with its groups, 0xD000 + the
@@ -143,8 +148,8 @@
       const v = i.value, needsSet = !!i.tx;
       if (i.kind === 1 && v && i.desc && i.desc.choices.length) return { kind: 'select', needsSet, options: i.desc.choices.map((text, n) => ({ value: v.min + n, text })) };
       if (i.kind === 2) {   // its range and step as shown: what the user sees is what they type
-        const mul = mulOf(i.item);
-        return { kind: 'number', needsSet, min: v ? v.min * mul : 0, max: v ? v.max * mul : 0, step: ((i.desc && i.desc.step) || 1) * mul, unit: i.desc ? i.desc.unit : '' };
+        const mul = mulOf(i.item), rev = revOf(i.item);   // a reversed row shows 0 to hi - lo
+        return { kind: 'number', needsSet, min: v ? (rev ? 0 : v.min) * mul : 0, max: v ? (rev ? v.max - v.min : v.max) * mul : 0, step: ((i.desc && i.desc.step) || 1) * mul, unit: i.desc ? i.desc.unit : '' };
       }
       if (i.kind === 1 || i.kind === 3) return { kind: 'steps' };
       if (i.kind === 5) return { kind: 'run' };
@@ -242,6 +247,24 @@
     return b.settings;
   }
 
+  // The front panel by model and board variant, as HELLO_ACK gives them (oproto.c:484): the PMR-171 is model 6
+  // (pmr171_rfpath_glue.h), variant 0 (pmr171_oproto_glue.c:1587); the TBR-119 and Q900 get their rows here later.
+  // Keys are the link's names (O.KEYS, oproto.h enum oproto_key), every key KEY carries; ENCODER is the knob's turn,
+  // drawn as its own buttons. Where each key sits on the radio is not in docs/hardware-reference.md or
+  // firmware/keys/keys_map.c, so the keys are grouped by what they do. The radio's SPLIT, R/X, DSP, A/B and '.' keys
+  // and the four with no name (codes 11, 14, 16, 30) have no KEY id, so the app can't press them: left out.
+  const PANELS = {
+    '6/0': { name: 'PMR-171', groups: [
+      { label: 'Keypad', rows: [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['0']] },
+      { label: 'Function keys', rows: [['MODE', 'BAND', 'MENU'], ['RF', 'BW', 'AF'], ['PA']] },
+      { label: 'Arrows and knob', rows: [['UP', 'DOWN'], ['LEFT', 'RIGHT'], ['KNOB']] },
+    ] },
+  };
+  const KEY_LABELS = { KNOB: 'Knob press' };
+  // radio: { model, variant } from HELLO_ACK; null for a model and variant with no table (no panel is shown)
+  function panelFor(radio) { return (radio && PANELS[radio.model + '/' + radio.variant]) || null; }
+  const keyLabel = name => KEY_LABELS[name] || name;
+
   // The front panel: press, hold and release by the key map's names, and the tuning encoder.
   class Panel {
     constructor(session) { this.session = session; this.held = new Set(); }
@@ -256,7 +279,7 @@
     releaseAll() { return Promise.all([...this.held].map(n => this.release(n).catch(() => null))); }
   }
 
-  const api = { Settings, Panel, backup, readBackup, errorText, descParse, wheelGuard, shownValue };
+  const api = { Settings, Panel, panelFor, keyLabel, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue };
   root.OprotoSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

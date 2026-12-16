@@ -169,24 +169,41 @@
   });
 
   // The front panel. A click presses the key; holding the button half a second holds it until let go.
-  const ORDER = ['1', '2', '3', 'MODE', 'BAND', 'MENU', '4', '5', '6', 'RF', 'BW', 'AF', '7', '8', '9', 'PA', 'UP', 'DOWN', '0', 'LEFT', 'RIGHT'];
   let holdTimer = null, held = null, wasHeld = false;
   async function key(what, name) {
     if (!control()) { pnSay('Ask for control first: the keys change the radio.'); return; }
+    const shown = S.keyLabel(name);
     try {
       await (what === 'hold' ? panel.hold(name) : what === 'release' ? panel.release(name) : panel.press(name));
-      pnSay({ press: 'Pressed ', hold: 'Holding ', release: 'Let go of ' }[what] + name + '.');
-    } catch (e) { pnSay('The radio refused ' + name + ' (' + S.errorText(e) + ').'); }
+      pnSay({ press: 'Pressed ', hold: 'Holding ', release: 'Let go of ' }[what] + shown + '.');
+    } catch (e) { pnSay('The radio refused ' + shown + ' (' + S.errorText(e) + ').'); }
   }
-  for (const name of ORDER) {
-    const b = el('button', { type: 'button', disabled: true }, name);
+  function keyButton(name) {
+    const b = el('button', { type: 'button', disabled: true }, S.keyLabel(name));
     b.dataset.key = name;
     b.addEventListener('pointerdown', () => { wasHeld = false; clearTimeout(holdTimer); holdTimer = setTimeout(() => { held = name; wasHeld = true; key('hold', name); }, 500); });
     const up = () => { clearTimeout(holdTimer); if (held === name) { held = null; key('release', name); } };
     b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up); b.addEventListener('pointercancel', up);
     b.addEventListener('click', () => { if (!wasHeld) key('press', name); wasHeld = false; });
-    $('pn-keys').append(b);
+    return b;
   }
+  // The keys for this radio's model and variant (settings.js PANELS); none, with a line saying so, for one with no table
+  function drawPanel(radio) {
+    const box = $('pn-keys'), p = S.panelFor(radio);
+    box.textContent = '';
+    $('pn-turn').hidden = !p;
+    if (!p) {
+      box.append(el('p', {}, radio ? 'The app has no front panel for this radio (model ' + radio.model + ', board ' + radio.variant + '), so it shows no keys.' : 'Connect to a radio to see its keys.'));
+      return;
+    }
+    for (const g of p.groups) {
+      const div = el('div', { className: 'pn-group' });
+      div.setAttribute('role', 'group'); div.setAttribute('aria-label', g.label);
+      for (const r of g.rows) { const row = el('div', { className: 'pn-row' }); for (const name of r) row.append(keyButton(name)); div.append(row); }
+      box.append(div);
+    }
+  }
+  drawPanel(null);
   const turn = async steps => {
     if (!control()) { pnSay('Ask for control first: tuning changes the radio.'); return; }
     try { await panel.turn(steps); pnSay('Turned the tuning knob ' + (steps > 0 ? 'up' : 'down') + ' a step.'); } catch (e) { pnSay('The radio refused the turn (' + S.errorText(e) + ').'); }
@@ -197,7 +214,7 @@
 
   window.pmrViews = {
     connected(s) {
-      session = s; settings = null; panel = new S.Panel(s); $('set-tree').textContent = '';
+      session = s; settings = null; panel = new S.Panel(s); $('set-tree').textContent = ''; drawPanel(s.radio);
       s.on('setting', f => { const i = settings && settings.apply(f); if (i) { showValue(i); say(settings.path(i) + ' changed on the radio: ' + f.text + '.'); } });
       enable();
     },

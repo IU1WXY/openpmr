@@ -26,9 +26,7 @@ if (shots) fs.mkdirSync(shots, { recursive: true });
 const prof = fs.mkdtempSync(path.join(base, 'lc-profile-'));
 
 // Known failures: "size text theme view: what" as a pattern, and the job that fixes it (docs/app-nav-design.md §6).
-const KNOWN = [
-  [/^390x844 (16|24)px \S+ operate\/panel: view wider inside \(\d+ > \d+: button, button\)$/, 'the front panel keys on a phone: review job 5'],
-];
+const KNOWN = [];
 
 const SIZES = [[1366, 768, false], [390, 844, true]], TEXT = [16, 24], THEMES = ['light', 'dark'];
 const ch = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars',

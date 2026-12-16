@@ -47,10 +47,10 @@
   const DEMO_VALUES = new Map([[R(497), 5], [R(309), 5], [R(426), 3], [O.MODE_ROW, 7], [R(4), 3], [R(525), 'X1DEMO FN00'],
     [R(513), 9690], [R(514), 8], [R(686), 'CQ CQ DE {CALL} {CALL} K'], ...[0, 1, 2, 3].map(n => [R(678 + n), 1])]);
   const tableMenu = () => TABLE.groups.map(([item, label]) => ({ item, parent: 0, kind: 0, flags: ON, label, help: '', value: 0, list: null, info: null, min: 0, max: 0, unit: '' }))
-    .concat(TABLE.rows.map(([item, parent, kind, flags, label, lo, hi, step, mul, unit, zero, choices, help]) => {
+    .concat(TABLE.rows.map(([item, parent, kind, flags, label, lo, hi, step, mul, unit, zero, choices, help, rev]) => {
       const v = DEMO_VALUES.has(item) ? DEMO_VALUES.get(item) : kind === 6 ? '' : Math.max(lo, Math.min(hi, 0));
       return { item, parent, kind, flags, label, help, value: v, list: kind === 1 ? choices : null, info: kind === 4 ? 'demo' : null,
-        min: kind === 6 ? 0 : lo, max: hi, step, mul, unit, zero };
+        min: kind === 6 ? 0 : lo, max: hi, step, mul, unit, zero, rev: !!rev };
     }))
     .sort((x, y) => (x.parent || x.item) - (y.parent || y.item) || (x.parent ? 1 : 0) - (y.parent ? 1 : 0));   // each group before its rows
   // app-strip: the Mode row (O.MODE_ROW) and STATE's mode follow each other; a stand-in, not measured on the radio:
@@ -90,7 +90,7 @@
     }
     constructor(opts) {
       opts = opts || {};
-      this.model = opts.model || 0;
+      this.model = opts.model === undefined ? 6 : opts.model;   // the PMR-171's link model id (pmr171_rfpath_glue.h)
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
       this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
@@ -336,7 +336,7 @@
             const table = m.parent > 0xD000 && m.parent < U, v = table ? Math.max(m.min, Math.min(m.max, f.value)) : f.value; // a table row clamps, as the radio
             if (!(m.kind >= 1 && m.kind <= 3) || v < m.min || v > m.max) return this.error(Err.BAD_VALUE, type, seq);
             m.value = v;
-          } else if (type === T.SET_STEP && m.kind !== 5) m.value = Math.max(m.min, Math.min(m.max, m.value + f.steps)); // stops at the end, as the encoder does
+          } else if (type === T.SET_STEP && m.kind !== 5) m.value = Math.max(m.min, Math.min(m.max, m.value + (m.rev ? -f.steps : f.steps)));   // a reversed row: up as shown // stops at the end, as the encoder does
           if (m.item === 30) this.cwWpm = m.value;
           if (m.item === O.MODE_ROW && type !== T.SET_GET && DEMO_ROW_STATE[m.value] !== undefined) {   // app-strip: STATE follows the row
             const want = DEMO_ROW_STATE[m.value], s = this.state;
@@ -568,7 +568,7 @@
     cwSending() { return this.cwq.length > 0; }
     textState() { return { target: 1, wpm: this.cwWpm, queued: this.cwq.length, room: 512 - this.cwq.length }; }
     setting(m, pushed) {
-      const text = m.kind === 6 ? m.value || m.zero || '' : m.kind === 4 ? m.info : m.kind === 5 ? 'run' : m.kind === 3 ? (m.value ? 'on' : 'off') : m.kind === 1 ? m.list[m.value - m.min] : m.value === 0 && m.zero ? m.zero : m.value * (m.mul || 1) + m.unit;   // as the radio's page: a list from its lo, a number times its mul
+      const text = m.kind === 6 ? m.value || m.zero || '' : m.kind === 4 ? m.info : m.kind === 5 ? 'run' : m.kind === 3 ? (m.value ? 'on' : 'off') : m.kind === 1 ? m.list[m.value - m.min] : (m.rev ? m.max - m.value : m.value) === 0 && m.zero ? m.zero : (m.rev ? m.max - m.value : m.value) * (m.mul || 1) + m.unit;   // as the radio's page: a list from its lo, a number times its mul
       const has = m.kind >= 1 && m.kind <= 3;
       return { item: m.item, flags: (has ? O.SF.NUMBER : 0) | pushed, value: has ? m.value : 0, min: has ? m.min : 0, max: has ? m.max : 0, text };
     }

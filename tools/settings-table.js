@@ -77,13 +77,13 @@ function generate(src, hdr) {
     if (choices === undefined) throw new Error('settings-table: no choices named ' + optName);
     const gid = 0xD000 + group + 1;
     if (!groups.includes(gid)) groups.push(gid);
-    out.push([key >= 0x1000 ? key : 0x4000 + key, gid, KIND[kind], 1 | (flags & 1 ? 2 : 0) | (flags & 2 ? 4 : 0), label, lo, hi, step, mul, unit, zero, choices, help]);
+    out.push([key >= 0x1000 ? key : 0x4000 + key, gid, KIND[kind], 1 | (flags & 1 ? 2 : 0) | (flags & 2 ? 4 : 0), label, lo, hi, step, mul, unit, zero, choices, help, flags & 8 ? 1 : 0]);
   }
   const gnames = [...src.matchAll(/^\s*\{\s*"([^"]*)",\s*"[^"]*"\s*\},/gm)].map(m => m[1]);
   const lines = groups.map(g => '    [' + g + ', ' + JSON.stringify(gnames[g - 0xD001]) + '],');
   return '/* SPDX-License-Identifier: GPL-3.0-or-later\n * Made by tools/settings-table.js from firmware/settings/settings.c: do not edit. The settings table as the\n' +
     ' * PMR-171 lists it on the link. groups: [id, name]; rows: [id, group id, kind, MENU_ITEM flags, label, lo, hi, step,\n' +
-    ' * mul, unit, zero text, choices or null, help]. */\n(function (root) {\n  const api = {\n  groups: [\n' + lines.join('\n') +
+    ' * mul, unit, zero text, choices or null, help, rev (1: shown as hi - stored)]. */\n(function (root) {\n  const api = {\n  groups: [\n' + lines.join('\n') +
     '\n  ],\n  rows: [\n' + out.map(r => '    ' + JSON.stringify(r) + ',').join('\n') + '\n  ],\n  };\n' +
     '  root.OprotoSettingsTable = api;\n  if (typeof module !== \'undefined\' && module.exports) module.exports = api;\n})(typeof window !== \'undefined\' ? window : globalThis);\n';
 }
