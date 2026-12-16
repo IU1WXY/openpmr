@@ -321,7 +321,7 @@ static void test_fork(void)
         { ST_R_TX_FILTER, "EEPROM_TX_FILTER", 0, 3, 1, 0, "" },
         { ST_R_FAN_TEMP, "EEPROM_PMR171_FAN_TEMP", 30, 70, 1, 0, "" }, { ST_R_FAN_AUTO, "EEPROM_PMR171_FAN_AUTO", 0, 1, 1, 0, "" },
         { ST_R_TUNER_ON, "EEPROM_PMR171_TUNER_ON", 0, 1, 1, 0, "" }, { ST_R_TUNER_AUTO, "EEPROM_PMR171_TUNER_AUTO", 14, 80, 1, 0, "" },
-        { ST_R_TUNER_ACCEPT, "EEPROM_PMR171_TUNER_ACCEPT", 15, 80, 1, 0, "" }, { ST_R_TUNER_TIME, "EEPROM_PMR171_TUNER_TIME", 2, 40, 1, 0, "" },
+        { ST_R_TUNER_ACCEPT, "EEPROM_PMR171_TUNER_ACCEPT", 15, 80, 1, 0, "" }, { ST_R_TUNER_SEARCH, "EEPROM_PMR171_TUNER_SEARCH", 0, 1, 1, 0, "" }, { ST_R_TUNER_TIME, "EEPROM_PMR171_TUNER_TIME", 2, 40, 1, 0, "" },
         { ST_R_TUNER_STEPS, "EEPROM_PMR171_TUNER_STEPS", 2, 100, 10, 0, "" }, { ST_R_TUNER_STATE, "EEPROM_PMR171_TUNER_MATCH", 0, 0, 1, 0, "none" },
         { ST_R_LOWV_AT, "EEPROM_LOW_POWER_CONFIG", 30, 156, 100, 0, "" },   /* 0.1 V: the stored threshold + 30 */
         { ST_R_MODEL_ASK, "EEPROM_PMR171_MODEL_ASK", 0, 3, 1, 0, "" },   /* owner-asks */
