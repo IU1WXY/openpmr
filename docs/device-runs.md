@@ -135,6 +135,8 @@ Order inside the call: the phone guard (with `--phone SERIAL --app PACKAGE` only
 - Dial: `df.tune_new` must be the row's frequency, inside the bands the rows use (40 m, 20 m, 2 m, as allocated in all three IARU regions). Split (`ts.vfo_mem_mode` bit 0x80) must be off.
 - Mode: `ts.dmod_mode` must be the row's (FM, USB or CW; row 16 takes any). Rows 14 and 15: `ts.cw_sidetone_freq` must be the row's pitch.
 - Who keys: by default the owner (`the owner keys now: ...`). `--key-by coordinator --owner-ok` prints the exact key-up step for the coordinator instead, and only at step 1; at any other step only the owner keys. The key-up line names the frequency, mode, step, longest key time, the antenna (`--antenna TEXT`, needed by every key-up row) and the row's own setting, such as row 10's watt limit.
+- Antenna and SWR first: a key-up row above step 1 refuses, before any SWD session, until a step-1 key-up (row 2, 3 or 4) into the same `--antenna` text on the same band has a valid SWR in its row file, with no failed check. The newest such reading counts; over 2.0 refuses. The row prints it before the key-up line.
+- Probe: `--probe-type` and `--probe-serial` as `run.py`'s; the nested `diag`, `symbol` and `settings-read` rows get them too.
 - The call then waits `--wait` s (default 120, at most 600) for the key-up, reads `diag` keyed, waits for the unkey (the row's hold plus 60 s), and reads `diag` after. No key-up: exit 4, nothing keyed. Keyed, the TX frequency in `pmr171_txlast` and the step must be the row's, or the call prints `unkey now` at once; an SWD read that fails while keyed prints `unkey now` too. A failed check (these, the keyed `diag`, the step at the peak, the row's own checks) exits 3.
 
 The fields come from the ELF's debug info by `gdb` (about 100 s on the full image on this PC, 16 Dec 2026), cached by the ELF's hash in `build/tx-rows/fields-*.json`: run `run.py tx-row N ELF --dry-run` once per image before the owner is there. The owner's meter goes in afterwards, with no radio: `run.py tx-row N --owner-watts W --row-file FILE` (and `--note TEXT`, for row 12's second receiver or row 5's waterfall).
@@ -147,7 +149,7 @@ The fields come from the ELF's debug info by `gdb` (about 100 s on the full imag
 | 4 | step 1, CW; PTT on the mic | `diag` keyed | the PTT source bits for the mic in CW |
 | 5 | step 5, FM | exp 2 after the unkey is `0x1848`; the owner's watts | exp 2 back after the unkey; the step 5 ratio |
 | 6, 7 | step 10, step 15, FM | peak forward; the owner's watts | the ratio at each step |
-| 8 | step 25, FM | as 6; with the owner's watts, the four ratios of rows 5-8 and the scale by the plan's formula, saved only after job A | whether the ratios agree within 10 % |
+| 8 | step 25, FM | as 6; with the owner's watts, the four ratios of rows 5-8 and the scale by the plan's formula at x1, from each row's meter scale in its key-up record; save it as setting 876 when it is inside 50-5000 % | whether the ratios agree within 10 % |
 | 9 | step 25, FM | ours within 10 % of the owner's watts | whether the meter shows the owner's watts |
 | 10 | step 25, FM; watt limit on, HF 10 W | `pmr171_txlast` shows the watt limit acted | that the watt limit acts |
 | 11 | step 5, CW, 7.030 MHz | exp 0 bit 3 keyed, as the stock leaves it | exp 0 bit 3 in CW |
