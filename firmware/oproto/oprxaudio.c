@@ -20,35 +20,43 @@ void oprxa_set(struct oprxa *a, bool on)
     a->on = on ? 1u : 0u;
 }
 
-/* Per 48 kHz sample: one add; per 12 kHz sample: a multiply, two compares, a convert and two byte
- * stores; per 20 ms frame: a check of the ring and an index store. */
+/* The interrupt's cost: the state in registers for the block; per 48 kHz sample a load, an add and a
+ * count; per 12 kHz sample a multiply, a clip, a convert and two byte stores; per 20 ms frame a check
+ * of the ring and two stores. */
 void oprxa_tap(struct oprxa *a, const float *x, unsigned n)
 {
     if (!a->on)
         return;
+    float acc = a->acc;
+    unsigned phase = a->phase, fill = a->fill;
+    uint8_t *p = &a->buf[a->head % OPRXA_SLOTS][fill * 2u];
     for (unsigned i = 0; i < n; i++) {
-        a->acc += x[i];
-        if (++a->phase < OPRXA_DECIM)
+        acc += x[i];
+        if (++phase < OPRXA_DECIM)
             continue;
-        float v = a->acc * (1.0f / OPRXA_DECIM);
-        a->acc = 0.0f;
-        a->phase = 0;
+        const float v = acc * (1.0f / OPRXA_DECIM);
+        acc = 0.0f;
+        phase = 0;
         const int16_t s = v > 32767.0f ? 32767 : (v < -32768.0f ? -32768 : (int16_t)v);
-        uint8_t *const p = &a->buf[a->head % OPRXA_SLOTS][a->fill * 2u];
         p[0] = (uint8_t)((uint16_t)s & 0xFFu);
         p[1] = (uint8_t)((uint16_t)s >> 8);
-        if (++a->fill < OPRXA_FRAME)
+        p += 2;
+        if (++fill < OPRXA_FRAME)
             continue;
-        a->fill = 0;
+        fill = 0;
         const uint16_t c = a->counter++;
         if ((uint8_t)(a->head - a->tail) >= OPRXA_SLOTS - 1u) {
             a->full++;                  /* refilled in place: this frame is lost, its number skipped */
-            continue;
+        } else {
+            a->num[a->head % OPRXA_SLOTS] = c;
+            OPRXA_BARRIER();
+            a->head++;
         }
-        a->num[a->head % OPRXA_SLOTS] = c;
-        OPRXA_BARRIER();
-        a->head++;
+        p = a->buf[a->head % OPRXA_SLOTS];
     }
+    a->acc = acc;
+    a->phase = (uint8_t)phase;
+    a->fill = (uint16_t)fill;
 }
 
 unsigned oprxa_pump(struct oprxa *a, struct oproto_link *l, size_t room, size_t keep, unsigned max)
