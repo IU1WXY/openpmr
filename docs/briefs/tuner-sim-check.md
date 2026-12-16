@@ -17,7 +17,7 @@ The owner (16 Dec 2026): "Go full steam on tx, tx meter, tuner". The tuner's scr
 
 ## Rules for this job
 - Work only in your worktree `~/Work/pmr171-wt/tuner-sim-check` on branch `tuner-sim-check` (made from `origin/master` by `tools/wt-new.sh`). Commit identity `trashphyer <trashphyer@pm.me>` (already set). Plain one-line messages, no trailers. Push after each commit.
-- Commit this brief first as `docs/briefs/tuner-sim-check.md` (fill in Written 2026-12-16 03:50 UTC with `date -u`). Your report is `docs/reports/tuner-sim-check.md`, at most 80 lines, pushed as it grows so a cut-off loses nothing.
+- Commit this brief first as `docs/briefs/tuner-sim-check.md` (fill in Written WHEN with `date -u`). Your report is `docs/reports/tuner-sim-check.md`, at most 80 lines, pushed as it grows so a cut-off loses nothing.
 - At the end: `git merge origin/master` (resolve nothing you do not own; if it conflicts outside your files, stop and say so), push, and open a DRAFT pull request with `gh pr create --draft` (title in plain words, body: what it does, how it was checked, what needs the owner at the radio). Never merge, approve or mark it ready.
 - No TX: never key the radio, never run anything that writes the radio. No radio runs at all in this job. Never commit anything under `vendor/` or `swd/`. The stock image may be read only through `tools/stock-ana.sh` (the stock analysis tool); never read the calibration sectors, the EEPROM or TX IF values, and never commit calibration values. Public repository: no personal details.
 - Heavy builds only through `tools/build-uhsdr.sh` (one at a time on this machine; it waits its turn). Host tests through `tools/capped.sh`.
