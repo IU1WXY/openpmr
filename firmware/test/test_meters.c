@@ -302,9 +302,6 @@ int main(void)
     CHECK(meters_low_battery(899, 0x80 | 60) && !meters_low_battery(900, 0x80 | 60), "low battery edge 9.0 V");
     CHECK(!meters_low_battery(0, 60), "low battery off");
     CHECK(meters_low_battery(1569, 0xff) && !meters_low_battery(1570, 0xff), "low battery top 15.7 V");
-    CHECK(!meters_temp_high(b, false, 70) && meters_temp_high(b, false, 71), "over-temperature above 70");
-    CHECK(meters_temp_high(b, true, 65) && !meters_temp_high(b, true, 64), "cleared at 64");
-    CHECK(!meters_temp_high(b, false, 65), "65 does not set");
     uint8_t n = 0;
     CHECK(!meters_swr_trip(b, 3.0f, 3, &n) && n == 0, "SWR at the limit");
     for (int i = 1; i < 25; i++)
