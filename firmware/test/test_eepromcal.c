@@ -772,8 +772,12 @@ static float cap_ref(const eepromcal_hfp_t *t, uint8_t variant, uint8_t bi, uint
 static void test_drive_cap(void)
 {
     const float cap = eepromcal_drive_cap(P6, 2, EEPROMCAL_BI_80M);
-    /* about 20 W from the measured 27 W at step 25, power as the square of the drive */
-    CHECK(cap > 0.0f && cap < 1.0f && 27.0f * cap * cap > 19.9f && 27.0f * cap * cap < 20.1f);
+    /* fix-cap-80m (review of PR #50, point 1): sized for the strongest mode. 27 W measured on 80 m FM at
+     * step 25 (peak 0.875); SSB, digital and TUNE peak at 1.037 at the ALC knee (tx-power-b), power as the
+     * square of the drive: those modes about 20 W, never above, and FM about 14 W */
+    const float ssb = 27.0f * (1.037f / 0.875f) * (1.037f / 0.875f) * cap * cap;
+    CHECK(cap > 0.0f && cap < 1.0f && ssb > 19.9f && ssb < 20.1f);
+    CHECK(27.0f * cap * cap > 14.1f && 27.0f * cap * cap < 14.4f);
     /* the table: 80 m on the PMR-171, every variant; nothing else, never above 1 */
     for (unsigned m = 0; m <= EEPROMCAL_MODEL_COUNT; m++)
         for (unsigned va = 0; va < 8u; va++)

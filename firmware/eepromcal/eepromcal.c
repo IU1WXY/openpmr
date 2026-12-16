@@ -609,7 +609,7 @@ uint8_t eepromcal_hfp_step(uint8_t step, uint8_t range)
 
 typedef struct { uint8_t model, variant, band_index; float scale; } drive_cap_t;
 static const drive_cap_t drive_caps[] = {
-    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_BI_80M, EEPROMCAL_CAP_80M },   /* cap-80m: about 20 W at step 25 */
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_BI_80M, EEPROMCAL_CAP_80M },   /* cap-80m: about 20 W at step 25 in the strongest mode */
 };
 
 float eepromcal_drive_cap(uint8_t model, uint8_t variant, uint8_t band_index)

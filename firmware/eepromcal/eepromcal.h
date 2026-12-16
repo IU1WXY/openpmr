@@ -313,12 +313,14 @@ int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
  * eepromcal_hfp_factor's answer, after its 0.55 ceiling, times this scale, on every mode and step. 1 (no
  * cap) for every band, model and variant not in the table; never above 1 and never below 0, so the cap
  * can only lower the drive. The PMR-171's one entry: band index 1, the 80 m slot of every plan (in the
- * ALL plan that slot runs 3.5-5.3515 MHz), at sqrt(20 / 27): step 25 gave 27 W on 80 m FM
- * (docs/reports/power-run-16dec.md), so about 20 W there, taking power as the square of the drive (an
- * assumption, not measured: the radio row in docs/reports/cap-80m.md checks it). Held until photos show
- * this unit's HF finals (the owner, 16 Dec 2026; docs/reports/pa-safety.md). */
+ * ALL plan that slot runs 3.5-5.3515 MHz), sized for the strongest mode: sqrt(20 / 27) x 0.875 / 1.037.
+ * Step 25 gave 27 W on 80 m FM (docs/reports/power-run-16dec.md); SSB, the digital modes and TUNE peak
+ * at 1.037 against FM's 0.875 at the ALC knee (docs/reports/tx-power-b.md, +1.48 dB), so about 20 W
+ * there and about 14 W on FM, taking power as the square of the drive (an assumption, not measured: the
+ * radio rows in docs/reports/cap-80m.md check it). Held until photos show this unit's HF finals (the
+ * owner, 16 Dec 2026; docs/reports/pa-safety.md). */
 #define EEPROMCAL_BI_80M      1u
-#define EEPROMCAL_CAP_80M     0.8607f   /* sqrt(20 / 27) = 0.86066 */
+#define EEPROMCAL_CAP_80M     0.7262f   /* sqrt(20 / 27) x 0.875 / 1.037 = 0.72621 (fix-cap-80m) */
 float eepromcal_drive_cap(uint8_t model, uint8_t variant, uint8_t band_index);
 
 #endif
