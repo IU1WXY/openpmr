@@ -1,0 +1,21 @@
+# pwr-table: the per-unit power table (16 Dec 2026)
+
+Brief: `docs/briefs/pwr-table.md`. Design: `docs/reports/power-watts.md` §1 and §5 job 5 (branch `power-watts`), with the owner's answers to Q1-Q3.
+
+## Done
+- `firmware/pwrtab/` (pwrtab.h, pwrtab.c) and `firmware/test/test_pwrtab.c`, in `make test`: 7ec16960.
+  - A model table keyed by model id and board variant: the PMR-171 row (any variant) holds the drive rows' ids (`eepromcal_hfp_row_ids`), store ids from 880, step 1-25, the set figure 1-50 W, points used from 2 W, the top rule's 7.2 %. No watts in the repository.
+  - Store: 14 slots with a row x 6 points = ids 880-963. One u16 per point: step in bits 15-11, 0.1 W in bits 10-0; 0, 0xFFFF and step 0 are an empty point.
+  - `pwrtab_drive`: the step interpolated on the root of P between the two points either side, the factor interpolated between the whole steps' `eepromcal_hfp_factor` (variant 2's row rule and variant 3's B rule both tested). Below the lowest usable point the step scales with the root of P from it, never under step 1.
+  - The top by the 0.3 dB rule; a table not rising (falling, flat, or two points at one step) is refused (PWRTAB_FALLING, no drive).
+  - Q1: PWRTAB_MAX with the top's step and watts. Q2: PWRTAB_UNMEASURED, the user's step (held to the range), `measured` 0. Q3: `peak_dw` and `carrier_dw`; SSB no carrier, AM's carrier a quarter of the peak, read from the table at the carrier.
+- Mutation check: 18 edits, each taking one rule out of pwrtab.c (root-of-P interpolation, factor interpolation, top rule, two in a row, falling, duplicate step, set range, user's step held, Q1, Q3's quarter, store id, 2 W anchor, root of P below the lowest point, floor, step past 25, set_step range, sorting, no factor refused): every one made `test_pwrtab` fail.
+
+## Choices (mine, for review)
+- The top rule is applied between consecutive measured points, as §1 says ("walking up a slot's points"), not scaled for points several steps apart.
+- "Not rising" is checked on every point, past the top too: a PA that reads the same watts at steps 24 and 25 on the owner's meter (1 W resolution) has its table refused. If that should only apply below the top, it is a one-line change.
+- "Points read at 2 W or more": points under 2 W are left out of the drive entirely; a slot with only such points is not measured.
+- AM: the set figure is the peak; past the slot's top the peak is the top and the carrier a quarter of it.
+
+## Next
+Link rows and the store (ConfigEntry, EEPROM_FIRST_UNUSED 964), then the full suite and one uhsdr build.
