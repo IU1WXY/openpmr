@@ -2362,8 +2362,10 @@ uint32_t RadioManagement_NextAlternativeDemodMode(uint32_t loc_mode)
     case DEMOD_CW:
         // FIXME: get rid of ts.cw_lsb
         // better use it generally to indicate selected side band (also in SSB)
+#ifndef PMR171_BOARD
         ts.cw_lsb = !ts.cw_lsb;
-        break;
+#endif
+        break;   // PMR-171: CW has no side to flip (sideband-free round 5)
     case DEMOD_AM:
         retval = DEMOD_SAM;
         break;

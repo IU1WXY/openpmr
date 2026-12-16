@@ -51,8 +51,8 @@ int main(void)
     /* after a pick of LSB, LSB; a pick of USB, USB */
     uk_sb_note(sb_mem, UK_MD_RTTY, 1); ts.digi_lsb = 0; sb_start(UK_MD_RTTY); CHECK(ts.digi_lsb == 1);
     ts.digi_lsb = 1; sb_start(UK_MD_PSK); CHECK(ts.digi_lsb == 0);   /* PSK's own pick, not RTTY's */
-    uk_sb_note(sb_mem, UK_MD_CW, 1); ts.cw_lsb = false; sb_start(UK_MD_CW); CHECK(ts.cw_lsb);
-    uk_sb_note(sb_mem, UK_MD_CW, 0); ts.cw_lsb = true; sb_start(UK_MD_CW); CHECK(!ts.cw_lsb);
+    /* round 5: CW has no side to pick: a note is not kept, and CW starts on its one side, the upper */
+    uk_sb_note(sb_mem, UK_MD_CW, 1); CHECK(sb_mem[UK_MD_CW] == 0); ts.cw_lsb = true; sb_start(UK_MD_CW); CHECK(!ts.cw_lsb);
     /* modes with no side, or kept in the demod, leave both flags */
     const unsigned other[] = { UK_MD_FM, UK_MD_AM, UK_MD_USB, UK_MD_FT8, UK_MD_APRS };
     for (unsigned i = 0; i < sizeof other / sizeof other[0]; i++) {
@@ -63,20 +63,19 @@ int main(void)
     ts.digi_lsb = 0; CHECK(sb_now(UK_MD_RTTY) == 0);
     ts.dmod_mode = DEMOD_USB; CHECK(sb_now(UK_MD_RTTY) == -1 && sb_now(UK_MD_CW) == -1 && sb_now(UK_MD_FT8) == 0);
     ts.dmod_mode = DEMOD_LSB; CHECK(sb_now(UK_MD_FT8) == 1 && sb_now(UK_MD_SSTV) == 1 && sb_now(UK_MD_NAVTEX) == 1);
-    ts.dmod_mode = DEMOD_CW; ts.cw_lsb = true; CHECK(sb_now(UK_MD_CW) == 1); ts.cw_lsb = false; CHECK(sb_now(UK_MD_CW) == 0);
+    ts.dmod_mode = DEMOD_CW; ts.cw_lsb = true; CHECK(sb_now(UK_MD_CW) == -1); ts.cw_lsb = false; CHECK(sb_now(UK_MD_CW) == -1);
     ts.dmod_mode = DEMOD_FM; CHECK(sb_now(UK_MD_FT8) == -1 && sb_now(UK_MD_FM) == -1 && sb_now(UK_MD_APRS) == -1);
     /* sb_set: the flag written, the demod returned; the other flag untouched */
     ts.digi_lsb = 0; ts.cw_lsb = false; CHECK(sb_set(UK_MD_RTTY, 1) == DEMOD_DIGI && ts.digi_lsb == 1 && !ts.cw_lsb);
     CHECK(sb_set(UK_MD_PSK, 0) == DEMOD_DIGI && ts.digi_lsb == 0);
-    CHECK(sb_set(UK_MD_CW, 1) == DEMOD_CW && ts.cw_lsb && ts.digi_lsb == 0);
-    CHECK(sb_set(UK_MD_CW, 0) == DEMOD_CW && !ts.cw_lsb);
+    /* round 5: LSB or USB picked in CW is no flip: it leaves for SSB, as from AM */
+    CHECK(uk_sb_flip(UK_MD_CW, 0, UK_MD_LSB) == -1 && uk_sb_flip(UK_MD_CW, 1, UK_MD_USB) == -1);
     ts.digi_lsb = 1; ts.cw_lsb = true;
     CHECK(sb_set(UK_MD_FT8, 1) == DEMOD_LSB && sb_set(UK_MD_SSTV, 0) == DEMOD_USB && ts.digi_lsb == 1 && ts.cw_lsb);
     /* round 3, a band change in CW: the user's side, USB until a pick, never UHSDR's LSB below 10 MHz */
     for (unsigned i = 0; i < UK_MODES; i++) sb_mem[i] = 0;
     CHECK(Pmr171ModeKey_CwLsb() == 0);
-    uk_sb_note(sb_mem, UK_MD_CW, 1); CHECK(Pmr171ModeKey_CwLsb() == 1);
-    uk_sb_note(sb_mem, UK_MD_CW, 0); CHECK(Pmr171ModeKey_CwLsb() == 0);
+    uk_sb_note(sb_mem, UK_MD_CW, 1); CHECK(Pmr171ModeKey_CwLsb() == 0);   /* round 5: always the upper side */
     /* round 3, CAT sets DIGI: no side named keeps the user's (the auto side would be LSB); a named side is set */
     struct cat_rsel w = { CAT_RM_DIGI, 0, 0 };
     ts.dmod_mode = DEMOD_USB; ts.digi_lsb = 0; auto_lsb = 1;
@@ -95,8 +94,7 @@ int main(void)
     /* round 4, CW at power-on and after a CW dial-mode change: the user's side, USB until a pick, not noted */
     for (unsigned i = 0; i < UK_MODES; i++) sb_mem[i] = 0;
     ts.cw_lsb = true; Pmr171ModeKey_CwStart(); CHECK(!ts.cw_lsb && sb_mem[UK_MD_CW] == 0);
-    uk_sb_note(sb_mem, UK_MD_CW, 1); ts.cw_lsb = false; Pmr171ModeKey_CwStart(); CHECK(ts.cw_lsb);
-    uk_sb_note(sb_mem, UK_MD_CW, 0); ts.cw_lsb = true; Pmr171ModeKey_CwStart(); CHECK(!ts.cw_lsb);
+    uk_sb_note(sb_mem, UK_MD_CW, 1); ts.cw_lsb = true; Pmr171ModeKey_CwStart(); CHECK(!ts.cw_lsb);   /* round 5: a saved CW-L too */
     /* round 4, STATE and the pushed SETTING after each way in */
     for (unsigned i = 0; i < UK_MODES; i++) sb_mem[i] = 0;
     pmr171_ft8_mode = 0; pmr171_decoder = 0;
@@ -111,9 +109,10 @@ int main(void)
     ts.dmod_mode = sb_set(UK_MD_PSK, 1); CHECK(carries(UK_MD_PSK, 1));
     ts.dmod_mode = DEMOD_CW; ts.digital_mode = DigitalMode_None;
     Pmr171ModeKey_CwStart(); CHECK(carries(UK_MD_CW, 0));                          /* power-on, dial-mode change */
-    ts.dmod_mode = sb_set(UK_MD_CW, 1); CHECK(carries(UK_MD_CW, 1));
-    ts.cw_lsb = Pmr171ModeKey_CwLsb() != 0; CHECK(carries(UK_MD_CW, 1));          /* band change: the pick kept */
-    Pmr171ModeKey_CwStart(); CHECK(carries(UK_MD_CW, 1));
+    ts.cw_lsb = false; w.mode = CAT_RM_CW; w.cw_lsb = 1;
+    (void)Pmr171Cat_ModeApply(&w, 1); CHECK(carries(UK_MD_CW, 0));               /* round 5: a CW-L or CW-R request: CW */
+    ts.cw_lsb = Pmr171ModeKey_CwLsb() != 0; CHECK(carries(UK_MD_CW, 0));          /* band change: the one side */
+    ts.cw_lsb = true; Pmr171ModeKey_CwStart(); CHECK(carries(UK_MD_CW, 0));       /* a saved CW-L: CW */
     /* round 4, dec_flip: USB untouched; LSB the audio turned over (as sbflip_run on its own); a new rate set again;
      * a rate sbflip can't take: no feed, and no new try each block */
     {

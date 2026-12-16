@@ -1051,7 +1051,7 @@ void UiDriver_Init()
 	df.tune_old = 0; // with this we force a frequency change once the main loop becomes active
 
 #ifdef PMR171_BOARD
-	Pmr171ModeKey_CwStart();   // sideband-free: the user's CW side (USB until a pick), not one by frequency
+	Pmr171ModeKey_CwStart();   // sideband-free round 5: CW's one side, the upper, not one by frequency
 #else
 	ts.cw_lsb = RadioManagement_CalculateCWSidebandMode();			// determine CW sideband mode from the restored frequency
 #endif
@@ -1689,7 +1689,11 @@ void UiDriver_DisplayDemodMode()
 			break;
 		}
 	case DEMOD_CW:
+#ifdef PMR171_BOARD
+		txt = "CW";   // sideband-free round 5: CW is its own mode, no side shown
+#else
 		txt = ts.cw_lsb?"CW-L":"CW-U";
+#endif
 		break;
 	case DEMOD_DIGI:
 		switch(ts.digital_mode)

@@ -227,7 +227,7 @@ int Pmr171Cat_ModeApply(const struct cat_rsel *want, int digi_named)
     const uint8_t d = Pmr171Cat_ModeDemod(now.mode);
     if (d == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI)
         ts.digital_mode = DigitalMode_None;
-    ts.cw_lsb = now.cw_lsb;
+    ts.cw_lsb = false;   /* sideband-free round 5: CW's one side, whatever the wire said */
     ts.digi_lsb = now.digi_lsb;
     RadioManagement_SetDemodMode(d);
     return 1;

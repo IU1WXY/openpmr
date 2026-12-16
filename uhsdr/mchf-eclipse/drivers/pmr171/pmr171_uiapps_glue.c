@@ -716,14 +716,15 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_FM_FREQ:   Pmr171Fm_SetFreq((uint16_t)v); break;
     case ST_R_FM_VOL:    Pmr171Fm_SetVol((uint8_t)v); break;
     case ST_R_MIC_TYPE:  ts.tx_mic_boost = v ? MIC_BOOST_DYNAMIC : 0; break;   /* a TX row */
-    case ST_R_CW_OFFSET: /* a TX row: the dial part alone, the sideband kept */
+    case ST_R_CW_OFFSET: /* a TX row: the dial part alone, on CW's one side (sideband-free round 5) */
     {
         const cw_mode_map_entry_t *cur = RadioManagement_CWConfigValueToModeEntry(ts.cw_offset_mode);
         cw_mode_map_entry_t nm;
-        nm.sideband_mode = cur->sideband_mode;
+        (void)cur;
+        nm.sideband_mode = CW_SB_USB;
         nm.dial_mode = (uint8_t)v;
         ts.cw_offset_mode = RadioManagement_CWModeEntryToConfigValue(&nm);
-        Pmr171ModeKey_CwStart();   /* sideband-free round 4: the user's side, not one by frequency */
+        Pmr171ModeKey_CwStart();   /* sideband-free round 5: CW's one side, not one by frequency */
         UiDriver_FrequencyUpdateLOandDisplay(true);
         UiDriver_DisplayDemodMode();   /* the mode label, as UHSDR's menu did (ui_menu.c:1626-1647) */
         break;

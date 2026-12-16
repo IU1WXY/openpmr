@@ -96,7 +96,6 @@ static int sb_now(unsigned h)
     {
     case UK_SB_DMOD: return ts.dmod_mode == DEMOD_LSB ? 1 : ts.dmod_mode == DEMOD_USB ? 0 : -1;
     case UK_SB_DIGI: return ts.dmod_mode == DEMOD_DIGI ? ts.digi_lsb != 0 : -1;
-    case UK_SB_CW:   return ts.dmod_mode == DEMOD_CW ? ts.cw_lsb != 0 : -1;
     default:         return -1;
     }
 }
@@ -107,7 +106,7 @@ static void sb_start(unsigned m)
 {
     const int k = uk_sb_kind(m);
     if (k == UK_SB_DIGI) ts.digi_lsb = (uint8_t)uk_sb_pick(sb_mem, m);   /* RTTY, PSK (RTTY's polarity follows it) */
-    if (k == UK_SB_CW) ts.cw_lsb = uk_sb_pick(sb_mem, m) != 0;
+    if (m == UK_MD_CW) ts.cw_lsb = false;   /* sideband-free round 5: CW has one side, the upper */
 }
 
 /* sideband-free part 3: mode was flipped to side flip (1 LSB, 0 USB), written where UHSDR keeps it; the demod to set */
@@ -115,22 +114,22 @@ static uint8_t sb_set(unsigned was, int flip)
 {
     const int k = uk_sb_kind(was);
     if (k == UK_SB_DIGI) ts.digi_lsb = (uint8_t)flip;
-    if (k == UK_SB_CW) ts.cw_lsb = flip != 0;
-    return k == UK_SB_DIGI ? DEMOD_DIGI : k == UK_SB_CW ? DEMOD_CW : flip ? DEMOD_LSB : DEMOD_USB;
+    return k == UK_SB_DIGI ? DEMOD_DIGI : flip ? DEMOD_LSB : DEMOD_USB;
 }
 
-/* sideband-free round 3: CW's side after a band change, the user's last pick (USB until the first), never UHSDR's
- * side by frequency (UiDriver_SelectBandMemory's CalculateCWSidebandMode) */
+/* sideband-free round 5: CW is its own mode with no sideband choice (@picocryptfan, 16 Dec 2026: "Cw is its own
+ * mode. Its just a carrier"): it receives on the upper side, after a band change too, never UHSDR's side by
+ * frequency (UiDriver_SelectBandMemory's CalculateCWSidebandMode) */
 int Pmr171ModeKey_CwLsb(void)
 {
-    return uk_sb_pick(sb_mem, UK_MD_CW) != 0;
+    return 0;
 }
 
-/* sideband-free round 4: CW's side at power-on and after a CW dial-mode change, set to the user's (as CwLsb), not
- * UHSDR's by frequency; not noted as a pick */
+/* sideband-free round 5: CW's one side (as CwLsb) at power-on, after a CW dial-mode change and UHSDR's menu, not
+ * UHSDR's by frequency or a saved CW-L */
 void Pmr171ModeKey_CwStart(void)
 {
-    ts.cw_lsb = Pmr171ModeKey_CwLsb() != 0;
+    ts.cw_lsb = false;
 }
 
 int Pmr171ModeKey_Set(unsigned m)
@@ -184,7 +183,7 @@ int Pmr171ModeKey_Set(unsigned m)
     }
     Pmr171Ft8_SetMode(uk_mode_523(m, last_ft, last_js));
     pmr171_decoder = uk_mode_dec(m, d.hz ? d.hz : hz);   /* 0 stops the one running */
-    sb_start(m);   /* RTTY, PSK, CW: the user's last side, USB until the first pick */
+    sb_start(m);   /* RTTY, PSK: the user's last side, USB until the first pick; CW: its one side */
     if (dm == DEMOD_DIGI)
     {
         if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode != dig)
