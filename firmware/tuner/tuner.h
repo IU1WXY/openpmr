@@ -71,6 +71,7 @@
 #define TUN_SEARCH_STOCK    0u      /* the stock's short search (the default) */
 #define TUN_SEARCH_LONG     1u      /* ours: grid, lines and polish, aiming at TUN_GOOD_X100 */
 #define TUN_STOCK_MARGIN_PCT 105u   /* the stock keeps a match up to 5 % over VSWR-TUNER */
+#define TUN_TRIP_CAP_PCT      95u   /* a match at most 95 % of the SWR trip: the trip takes the larger of two readings */
 
 enum { TUN_BYPASSED = 0, TUN_MATCHED = 1, TUN_TUNING = 2 };   /* the state byte */
 
@@ -201,6 +202,7 @@ typedef struct {
 const tun_layout_t *tun_layout(uint8_t model, uint8_t variant);
 void         tun_cfg_default(tun_cfg_t *c);
 tun_result_t tun_cfg_check(const tun_cfg_t *c);
+uint16_t     tun_trip_cap_x100(const tun_cfg_t *c);
 uint16_t     tun_accept_x100(const tun_cfg_t *c);   /* the highest SWR x100 kept as a match */
 /* lay NULL: no tuner. */
 void         tun_init(tun_t *t, const tun_layout_t *lay, const tun_cfg_t *c, const tun_port_t *port);

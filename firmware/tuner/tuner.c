@@ -43,6 +43,7 @@ void tun_cfg_default(tun_cfg_t *c)
     c->settle_ms = TUN_SETTLE_DEFAULT_MS;
     c->dwell_ms = TUN_DWELL_DEFAULT_MS;
     c->search = TUN_SEARCH_STOCK;
+    c->trip_x100 = 0;   /* none: the caller sets it (review of PR #68, point 1) */
 }
 
 static _Bool swr_setting_ok(uint16_t v)
@@ -64,14 +65,23 @@ tun_result_t tun_cfg_check(const tun_cfg_t *c)
     return TUN_RES_NONE;
 }
 
+/* The highest SWR a match may have under the SWR trip: TUN_TRIP_CAP_PCT of it,
+ * rounded down, since the trip takes the larger of two readings (review of
+ * PR #68); 0: no trip set, no cap. */
+uint16_t tun_trip_cap_x100(const tun_cfg_t *c)
+{
+    return (uint16_t)((uint32_t)c->trip_x100 * TUN_TRIP_CAP_PCT / 100u);
+}
+
 /* The stock keeps a match up to 5 % over VSWR-TUNER (setup-trace-5); ours at
  * the limit itself.  Rounded down: an SWR x100 is a whole number.  Never over
- * the SWR trip (review of PR #38): normal TX would trip on that match. */
+ * the trip's cap (reviews of PR #38 and #68): normal TX would trip on that match. */
 uint16_t tun_accept_x100(const tun_cfg_t *c)
 {
     uint16_t a = c->search != TUN_SEARCH_STOCK ? c->accept_x100
                : (uint16_t)((uint32_t)c->accept_x100 * TUN_STOCK_MARGIN_PCT / 100u);
-    return c->trip_x100 && a > c->trip_x100 ? c->trip_x100 : a;
+    uint16_t cap = tun_trip_cap_x100(c);
+    return cap && a > cap ? cap : a;
 }
 
 uint8_t tun_band(uint32_t hz)
@@ -594,7 +604,8 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
                 t->cs_rho[t->side] = rho; t->cs_li[t->side] = t->li; t->cs_ci[t->side] = t->ci; }
             else if (t->stage != ST_COARSE && rho < t->run_rho) {
                 t->run_rho = rho; t->run_side = t->side; t->run_li = t->li; t->run_ci = t->ci; }
-            if (t->sk_byp && s <= tun_accept_x100(&t->cfg)) end_search(t, TUN_RES_NO_MATCH);   /* bypass is good */
+            if (!t->n_read && t->reads == 1) end_abort(t, TUN_RES_NO_READING);   /* no meter: no carrier for nothing (review of PR #68) */
+            else if (t->sk_byp && s <= tun_accept_x100(&t->cfg)) end_search(t, TUN_RES_NO_MATCH);   /* bypass is good */
             else if (t->best_swr <= (t->stage == ST_STOCK ? tun_accept_x100(&t->cfg) : TUN_GOOD_X100))
                 end_search(t, TUN_RES_NO_MATCH);   /* the stock's: the first reading within its limit */
             else if (t->reads >= t->cfg.step_limit) end_search(t, TUN_RES_STEPS);
@@ -617,7 +628,9 @@ tun_result_t tun_recall(tun_t *t, uint32_t hz, tun_out_t *out)
     if (b != t->band) { t->auto_band = TUN_NO_BAND; t->failed = 0; }
     t->band = b; t->hz = hz;
     tun_result_t r;
-    if (b != TUN_NO_BAND && t->match[b].stored && t->match[b].side < t->lay->n_sides) {
+    uint16_t cap = tun_trip_cap_x100(&t->cfg);   /* one stored under a higher trip stays out (review of PR #68) */
+    if (b != TUN_NO_BAND && t->match[b].stored && t->match[b].side < t->lay->n_sides
+        && (!cap || t->match[b].swr_x100 <= cap)) {
         const tun_match_t *m = &t->match[b];
         set_relays(t, tun_pattern(t->lay, m->side, m->l_mask, m->c_mask));
         t->state = TUN_MATCHED;
