@@ -33,6 +33,14 @@ test_tuner 949 checks, 0 failed (918 before; new: store and recall by part, quan
 
 Tests on aee47120: test_tuner 984 checks, 0 failed (14 of the new ones fail on 3cfadbeb's tuner.c with the new tests). No other host test uses `tuner.h`'s struct (only comments in `mainview.h` and `oproto.h`). `tools/build-uhsdr.sh firmware-pmr171` on aee47120 through the lock: `layout ok`, no `warning:` or `error:` line, every check's count line 0 failing (its exit code was not captured); bank 1 808,992 B used, 108,512 B free (96 B less than 1bbc1157).
 
+## Review of #83, round 3 (Aram, 16 Dec, on a8ee8200), fixed in 9d2a1a58
+1. Blocking: a reading is now forward power at least `TUN_MIN_CALC_W` (averaged over the dwell), not `tun_swr_x100() != TUN_SWR_INF`, both for `got_reading` and for rejecting the tried match. A match that reflects all is a reading and is rejected; one with no forward power is not. Test: his case, bypass 1.50 and the saved match at 1.0 W forward, 1.0 W reflected: bypassed, the note set, the next 10 Hz step stays bypassed (failed on a8ee8200's logic). The round-2 "no reading" test now feeds zero forward power.
+2. His answer on the lasting note: `tun_t.nb_hz[TUN_BANDS]`, one note per band in RAM (0 none), replacing `nb_set`/`nb_band`/`nb_hz`. Cleared only by a good tune on that band (matched, or the tried match kept); a new note on a band replaces that band's. No match is deleted. Tests: the note holds across dial moves on three bands, a good tune on 40 m and a stopped tune on 20 m; a good tune on 20 m clears it and the rejected match is still stored. With one shared note, as before, the 40 m and stopped-tune checks fail.
+- Defaults I chose: clearing one match or all (`tun_mem_clear`) no longer clears the notes (his "cleared only by a good tune"); `tun_mem_load` (power-up) clears them, as they are RAM only.
+- Not done: his follow-up (10 small moves where a match's own reach ends inside a rejected zone give 10 relay changes); not asked for in this round.
+
+Tests on 9d2a1a58: test_tuner 989 checks, 0 failed (4 of the 5 new ones fail with the old reading test, 2 with one shared note). No other host test uses the note fields. `tools/build-uhsdr.sh firmware-pmr171` on 9d2a1a58 through the lock: `layout ok`, no `warning:` or `error:` line (its exit code was not captured); bank 1 808,960 B used, 108,544 B free (32 B more than aee47120).
+
 ## Build
 `tools/build-uhsdr.sh firmware-pmr171` on 40c800d4, through the lock: `layout ok`; no `warning:` or `error:` line in the log; its checks print 0 failing. Bank 1: 807,440 B used, 110,064 B free; sectors 8-9 257,415 B. #64's report: 112,708 B free at 016a2de4, so 2,644 B less here; this branch also holds #38, so how much of that is this job's is not known (not built without it).
 
@@ -52,4 +60,4 @@ Tests on aee47120: test_tuner 984 checks, 0 failed (14 of the new ones fail on 3
 `docs/settings-app.md` row added (this branch). `docs/protocol.md`: nothing yet. The design report's "Whether the settings table takes an action row: not checked": it does.
 
 ## Next
-Waiting on Aram's re-review of #83 (round 2 in aee47120). Then the checksum and the auto-tune list (review follow-ups), and the link messages and the app page (a job of its own: `firmware/oproto`, the glue, `web/`, `docs/protocol.md`, test_oproto and node tests).
+Waiting on Aram's re-review of #83 (round 3 in 9d2a1a58). Then his follow-up at the zone edge, the checksum (which can carry the notes over a power cycle), the auto-tune list, and the link messages and the app page (a job of its own).
