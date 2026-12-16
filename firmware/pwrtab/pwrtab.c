@@ -1,6 +1,7 @@
 /* pwrtab: the per-unit power table (pwrtab.h). */
 #include "pwrtab.h"
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 /* No watts here: each unit's points are its own, in its settings store. */
@@ -11,12 +12,17 @@ static const pwrtab_model_t models[] = {
      * digital modes and TUNE peak at 1.037 against FM's 0.875 at one factor (docs/reports/tx-power-b.md,
      * the figure EEPROMCAL_CAP_80M uses), so they take 0.875 / 1.037 of the table's drive, the set figure
      * then their peak, taking power as the square of the drive: from tx-power-b, not measured on air here.
-     * AM: FM's (its hold at step 2 is the cap, pwrtab_tx_factor_cap). CW: FM's until cw-drive-2 measures it
-     * (CW runs under the set figure: 9.3 W against FM's 23 W at one step, power-watts.md §1). */
+     * AM: FM's, read at a quarter of the set peak (its hold at step 2 is lifted with power in watts, pwrtab_am_hold_step). CW: FM's until cw-drive-2 measures it
+     * (CW runs under the set figure: 9.3 W against FM's 23 W at one step, power-watts.md §1).
+     * The hold, 20 W (pwr-hold-20, power-watts.md §4): the 5 A supply fuse. With 1.0 A in receive and an
+     * efficiency of 0.5 (both choices there), 4.0 A (80 % of the fuse) falls at 19.5-20.7 W for 13.0-13.8 V keyed.
+     * Lifted once a supply current reading exists. A larger fuse (7.5 A, open with the owner) may move it to 30 W:
+     * this figure only, the setting's note follows it. */
     { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, eepromcal_hfp_row_ids, 880u, 1u,
       (uint8_t)EEPROMCAL_POWER_STEPS, 10u, 500u, 20u, 1072u,
       { [PWRTAB_K_STEADY] = 10000u, [PWRTAB_K_SSB] = 8438u, [PWRTAB_K_AM] = 10000u,
-        [PWRTAB_K_CW] = 10000u, [PWRTAB_K_DIGI] = 8438u, [PWRTAB_K_TUNE] = 8438u } },
+        [PWRTAB_K_CW] = 10000u, [PWRTAB_K_DIGI] = 8438u, [PWRTAB_K_TUNE] = 8438u },
+      200u, 1u },
 };
 
 const pwrtab_model_t *pwrtab_model(uint8_t model, uint8_t variant)
@@ -376,6 +382,8 @@ uint8_t pwrtab_loop_cap_step(const pwrtab_drive_t *d, uint16_t set_dw, uint8_t s
         c++;                            /* rounded up: the cap never under the drive's own step */
     if (d->top_step != 0u && c > d->top_step)
         c = d->top_step;
+    if (d->hold_step > 0.0f && (float)c > d->hold_step)
+        c = (unsigned)d->hold_step;     /* pwr-hold-20: rounded down at the hold's point, never past it */
     if (c < 1u)
         c = 1u;
     if (d->lower && step_cap < c)
@@ -391,4 +399,53 @@ float pwrtab_loop_target_w(const pwrtab_drive_t *d, uint16_t set_dw, float step_
     if (d->lower && step_w < w)
         w = step_w;                     /* review-66 finding 1: the lower level asked for */
     return w < max_w ? w : max_w;
+}
+
+uint16_t pwrtab_hold_dw(const pwrtab_model_t *m, int current_read)
+{
+    if (!m || (current_read && m->hold_until_current))
+        return 0u;
+    return m->hold_dw;
+}
+
+const char *pwrtab_hold_refused(const pwrtab_model_t *m, int current_read, uint16_t set_dw, char *buf, size_t n)
+{
+    const uint16_t h = pwrtab_hold_dw(m, current_read);
+    if (h == 0u || set_dw <= h || !buf || n == 0u)
+        return NULL;
+    if (h % 10u)
+        snprintf(buf, n, "%u.%u W MAX UNTIL SUPPLY CURRENT IS READ", (unsigned)(h / 10u), (unsigned)(h % 10u));
+    else
+        snprintf(buf, n, "%u W MAX UNTIL SUPPLY CURRENT IS READ", (unsigned)(h / 10u));
+    return buf;
+}
+
+int pwrtab_tx_factor_held(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
+                          const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
+                          pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, uint8_t cap_step, int current_read,
+                          float *f, pwrtab_drive_t *out)
+{
+    pwrtab_drive_t d;
+    if (!out)
+        out = &d;
+    const pwrtab_model_t *m = pwrtab_model(model, variant);
+    const uint16_t h = pwrtab_hold_dw(m, current_read);
+    const uint16_t set = h != 0u && set_dw > h ? h : set_dw;
+    const int r = pwrtab_tx_factor_cap(model, variant, t, range, tab, slot, other, kind, set, user_step, cap_step, f, out);
+    if (h == 0u || set_dw == 0u)
+        return r;
+    out->hold_dw = h;
+    out->held = set_dw > h;
+    const int row = pwrtab_row(m, slot);
+    pwrtab_drive_t hd;
+    if (t && tab && row >= 0 && (unsigned)row < PWRTAB_ROWS
+            && pwrtab_drive(model, variant, t, slot, range, tab[row], PWRTAB_K_STEADY, h, user_step, &hd) != PWRTAB_BADARG
+            && hd.measured && (hd.st == PWRTAB_OK || hd.st == PWRTAB_MAX))
+        out->hold_step = hd.step;
+    return r;
+}
+
+uint8_t pwrtab_am_hold_step(uint16_t set_dw, uint8_t am_step)
+{
+    return set_dw == 0u ? am_step : 0u;
 }

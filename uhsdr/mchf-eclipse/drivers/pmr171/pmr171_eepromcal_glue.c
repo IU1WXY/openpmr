@@ -154,9 +154,10 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
     uint8_t other;
     const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
     float f = 0;
-    if (!pmr171_txcal.ok || !pwrtab_tx_factor_cap(pmr171_board.model, pmr171_board.a, &pmr171_hfp, pmr171_txcal.range,
-                                                  (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, bi, other, kind,
-                                                  set, step, cap, &f, d))
+    /* pwr-hold-20: held to the model's hold (20 W) until a supply current reading exists */
+    if (!pmr171_txcal.ok || !pwrtab_tx_factor_held(pmr171_board.model, pmr171_board.a, &pmr171_hfp, pmr171_txcal.range,
+                                                   (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, bi, other, kind,
+                                                   set, step, cap, PWRTAB_CURRENT_READ, &f, d))
         return -1;
     if (pf)
         *pf = f;
@@ -180,6 +181,19 @@ uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void)
     uint16_t set;
     return tx_factor(RadioManagement_GetTXDialFrequency(), step, 0, NULL, &d, &set) == 1 && set != 0u && !d.measured
          ? step : 0;
+}
+
+const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n)
+{
+    const int known = rfp_board_known(&pmr171_board);
+    const pwrtab_model_t *m = pwrtab_model(known ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a);
+    return m != NULL && m->store_first == EEPROM_PMR171_PWRTAB ? pwrtab_hold_refused(m, PWRTAB_CURRENT_READ, dw, buf, n)
+                                                               : NULL;
+}
+
+uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am)
+{
+    return pwrtab_am_hold_step(pmr171_pwr_w, am);
 }
 
 int Pmr171EepromCal_PwrWBad(uint32_t hz)

@@ -14,6 +14,7 @@
 #ifndef PWRTAB_H
 #define PWRTAB_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include "eepromcal.h"
 
@@ -41,6 +42,9 @@ typedef struct {
     uint16_t rise_x1000;                /* the top rule: a point under this / 1000 x the one below is "not rising enough" */
     uint16_t drive_x10000[PWRTAB_KINDS];           /* per kind (pwrtab_kind_t): the table's drive x this / 10000, so the set
                                          * figure is that kind's watts on a table measured on FM; 10000 = FM's */
+    uint16_t hold_dw;                   /* pwr-hold-20: the hold, 0.1 W, 0 none: with power in watts, no drive past the
+                                         * table's point at this figure on any band, and the setting refuses more */
+    uint8_t hold_until_current;         /* 1: the hold is lifted once a supply current reading exists (pwrtab_hold_dw) */
 } pwrtab_model_t;
 
 typedef enum {
@@ -72,6 +76,9 @@ typedef struct {
     float peak_dw, carrier_dw;          /* Q3: the peak and the carrier the drive gives, 0.1 W (SSB: no carrier, 0) */
     uint8_t lower;                      /* review-66 finding 1: a lower level was asked for (pwrtab_tx_factor_cap) */
     uint8_t capped;                     /* and its step's factor was the lower: the drive is that step's */
+    uint16_t hold_dw;                   /* pwr-hold-20 (pwrtab_tx_factor_held): the hold in force, 0 none */
+    uint8_t held;                       /* the setting was over it: the drive is the hold's */
+    float hold_step;                    /* the slot's step at the hold's point, fractional; 0 not measured */
 } pwrtab_drive_t;
 
 /* The model's row, or NULL for a model not in the table. */
@@ -152,4 +159,28 @@ float pwrtab_loop_target_w(const pwrtab_drive_t *d, uint16_t set_dw, float step_
  * step in effect) where pwrtab_loop_target_w gives step_w; with power in watts, the drive's step rounded up, at most
  * the slot's top, at least 1, and with d->lower never above step_cap. */
 uint8_t pwrtab_loop_cap_step(const pwrtab_drive_t *d, uint16_t set_dw, uint8_t step_cap);
+
+/* pwr-hold-20 (docs/reports/power-watts.md §4; the owner's Q9 and Q11, 16 Dec 2026): until a supply current
+ * reading exists, no key-up past the model's hold_dw on any band. No reading exists: the radio has no current
+ * sensor and no reading has been taken (Q8), so PWRTAB_CURRENT_READ is 0 and nothing lifts the hold today. */
+#define PWRTAB_CURRENT_READ 0
+#define PWRTAB_HOLD_NOTE    40u         /* room for pwrtab_hold_refused's note */
+/* The hold in force, 0.1 W: m's hold_dw, or 0 (none) for no model, or once current_read when the hold waits on it. */
+uint16_t pwrtab_hold_dw(const pwrtab_model_t *m, int current_read);
+/* The power in watts setting's refusal: NULL for steps (0) or a figure at or under the hold, else the note
+ * ("20 W MAX UNTIL SUPPLY CURRENT IS READ", the figure from hold_dw) in buf. */
+const char *pwrtab_hold_refused(const pwrtab_model_t *m, int current_read, uint16_t set_dw, char *buf, size_t n);
+/* As pwrtab_tx_factor_cap, the set figure held to the hold: the drive never past the table's point at the hold
+ * on any band (a stored figure over it, kept from before the hold, runs at the hold). out->hold_dw, held and
+ * hold_step set; pwrtab_loop_cap_step then keeps the 28 MHz loop's cap step at or under hold_step. Steps (set_dw 0)
+ * and a band not measured run on the user's step as before: the hold has no watts there. */
+int pwrtab_tx_factor_held(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
+                          const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
+                          pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, uint8_t cap_step, int current_read,
+                          float *f, pwrtab_drive_t *out);
+/* pwr-hold-20 (the owner's Q10 yes, 16 Dec 2026): AM's hold at am_step (UHSDR's max_am_power) as a cap step: kept
+ * in steps (set_dw 0), lifted with power in watts, where AM's set figure is the peak and the carrier a quarter of
+ * it (pwrtab_table_dw). 0: no cap. A band not measured still takes the user's step, which the caller holds at
+ * AM's step. */
+uint8_t pwrtab_am_hold_step(uint16_t set_dw, uint8_t am_step);
 #endif

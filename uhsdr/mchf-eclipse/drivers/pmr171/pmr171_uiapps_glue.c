@@ -124,6 +124,7 @@ static ua_links_t links;
 static const char *refused;   /* SET's message when the TX policy refused a value */
 static const char *link_note;   /* fix-66-4: Pmr171UiApps_RowSetLink's last refusal, until taken */
 static uint8_t link_why;
+static char hold_note[PWRTAB_HOLD_NOTE];   /* pwr-hold-20: power in watts over the hold */
 static char q10_note[TXPR_Q10_NOTE];   /* fix-66-2 (Q10): power in watts against the watt limit, the figures named */
 static const char busy[] ST_BANK2 = "Not while transmitting";
 static pwrtab_edit_t pt_edit;   /* pwr-watts: the point's step and watts, saved only together */
@@ -890,6 +891,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_TOT:       pmr171_tot_timer = (uint8_t)v; break;   /* 40-60 s, 61 off; the TX protection reads it */
     case ST_R_PWR_W:                                       /* pwr-watts: 0 steps, else 1-50 W; the factor again */
         if (v != 0 && v < 10) { refused = "1 W at least, or steps"; return 1; }
+        if ((refused = Pmr171EepromCal_PwrWHoldRefused((uint16_t)v, hold_note, sizeof hold_note)) != NULL) return 1;   /* pwr-hold-20 */
         if ((refused = txpr_pwr_w_refused((uint16_t)v, pmr171_watt_w, q10_note, sizeof q10_note)) != NULL) return 1;   /* Q10 */
         pmr171_pwr_w = (uint16_t)v;
         RadioManagement_SetPowerLevel(RadioManagement_GetBand(df.tune_new), ts.power_level);

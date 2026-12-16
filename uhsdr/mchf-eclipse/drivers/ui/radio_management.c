@@ -719,14 +719,16 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
             pmr171_step_now = st;
             /* review-66 findings 1 and 2: a lower level asked for wins over the power in watts: the tune's own
              * level (SWR sweep, tuner, the user's tune power), the PA temperature step-down while keyed, and
-             * AM's hold at step 2 (held until the owner says whether Q3's AM rule lifts it) */
+             * AM's hold at step 2 in steps only: with power in watts AM's set figure is the peak and the carrier a quarter
+             * of it (the owner's Q10 yes, pwr-hold-20); a band not measured there still runs on st, held at AM's step */
             if ((RadioManagement_Tuning() && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT) || Pmr171TxProtect_Stepped())
             {
                 pmr171_cap_now = st;
             }
-            if (ts.dmod_mode == DEMOD_AM && (pmr171_cap_now == 0 || pmr171_cap_now > am))
+            const uint8_t am_cap = Pmr171EepromCal_AmHoldStep(am);
+            if (ts.dmod_mode == DEMOD_AM && am_cap != 0 && (pmr171_cap_now == 0 || pmr171_cap_now > am_cap))
             {
-                pmr171_cap_now = am;
+                pmr171_cap_now = am_cap;
             }
         }
 #endif
