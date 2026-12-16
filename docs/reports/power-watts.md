@@ -48,9 +48,9 @@ Brief against the owner: the brief's "watts per band" and the coordinator's corr
 - Q4. The watt protection's default: today's 21 W, or another figure? 20 W set with 21 W protection leaves 1 W for the meter's error.
 - Q5. Keep its on/off switch (today's), or always on as the SWR protection is (its lowest is 2, `tp.h:25`)? Recommend: always on.
 - Q6. V/UHF had its own 6 W protection: keep 6 W as an internal cap there (as cap-80m on 80 m), with the one setting above it? Recommend: yes.
-- Q7. Before the temperature shut-off, a drop to the lowest power 5 °C under the limit ("pa step was variable based on ... known safe pa temp" reads either way)? Recommend: yes.
+- Q7. Before the temperature shut-off, a drop to the lowest power at a point under the limit (how far: `thermal-review`) ("pa step was variable based on ... known safe pa temp" reads either way)? Recommend: yes.
 - Q8. Do you have a DC ammeter (a multimeter's 10 A range, a DC clamp meter) or a known load (a power resistor of known ohms) for one reading?
-- Q9. The 4.0 A stop and the 20 W hold until a current reading: yes, or other figures?
+- Q9. The 4.0 A stop and the 20 W hold until a current reading: yes, or other figures? (pa-safety §2 records your no to a 20 W cap for now; this hold is for the fuse, until one reading.)
 - Q10. A power set above the watt protection: refuse the setting, or let it trip at key-up? Recommend: refuse the setting.
 
 ## Not known
