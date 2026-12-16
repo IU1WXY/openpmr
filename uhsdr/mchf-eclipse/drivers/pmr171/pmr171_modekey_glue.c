@@ -60,6 +60,7 @@ static void note(void)
     else if (v >= 3u && v <= 6u) last_js = v;
 }
 
+static int sb_now(unsigned h);
 unsigned Pmr171ModeKey_Now(void)
 {
     note();
@@ -81,9 +82,23 @@ unsigned Pmr171ModeKey_Now(void)
     default: break;
     }
     const unsigned h = uk_mode_heard(base, pmr171_ft8_mode, pmr171_decoder);
-    if (ts.dmod_mode == DEMOD_LSB || ts.dmod_mode == DEMOD_USB)
-        uk_sb_note(sb_mem, h, ts.dmod_mode == DEMOD_LSB);   /* a flip by any way in (STATE_SET, CAT) is the mode's pick */
+    const int lsb = sb_now(h);
+    if (lsb >= 0)
+        uk_sb_note(sb_mem, h, lsb);   /* a flip by any way in (STATE_SET, CAT, UHSDR's menu) is the mode's pick */
     return h;
+}
+
+/* sideband-free part 3: mode h's sideband now, 1 LSB, 0 USB, -1 none (or the demod isn't the one it keeps it in:
+ * DSC on VHF and APRS are FM) */
+static int sb_now(unsigned h)
+{
+    switch (uk_sb_kind(h))
+    {
+    case UK_SB_DMOD: return ts.dmod_mode == DEMOD_LSB ? 1 : ts.dmod_mode == DEMOD_USB ? 0 : -1;
+    case UK_SB_DIGI: return ts.dmod_mode == DEMOD_DIGI ? ts.digi_lsb != 0 : -1;
+    case UK_SB_CW:   return ts.dmod_mode == DEMOD_CW ? ts.cw_lsb != 0 : -1;
+    default:         return -1;
+    }
 }
 
 int Pmr171ModeKey_Set(unsigned m)
@@ -91,11 +106,15 @@ int Pmr171ModeKey_Set(unsigned m)
     if (m >= UK_MODES || ts.tune || ts.txrx_mode != TRX_MODE_RX)
         return 0;
     const unsigned was = Pmr171ModeKey_Now();   /* note()s too */
-    const int flip = uk_sb_flip(was, ts.dmod_mode == DEMOD_LSB, m);
+    const int now = sb_now(was);
+    const int flip = now < 0 ? -1 : uk_sb_flip(was, now, m);
     if (flip >= 0)
     {   /* sideband-free: LSB or USB picked in a mode that keeps itself: the sideband flips, mode and dial stay */
         uk_sb_note(sb_mem, was, flip);
-        UiDriver_SetDemodMode(flip ? DEMOD_LSB : DEMOD_USB);
+        const int k = uk_sb_kind(was);
+        if (k == UK_SB_DIGI) ts.digi_lsb = (uint8_t)flip;      /* RTTY, PSK: UHSDR's DIGI side (RTTY's polarity follows it) */
+        if (k == UK_SB_CW) ts.cw_lsb = (uint8_t)flip;          /* CW: UHSDR's CW side */
+        UiDriver_SetDemodMode(k == UK_SB_DIGI ? DEMOD_DIGI : k == UK_SB_CW ? DEMOD_CW : flip ? DEMOD_LSB : DEMOD_USB);
         return 1;
     }
     const uint32_t hz = df.tune_new;
@@ -127,7 +146,7 @@ int Pmr171ModeKey_Set(unsigned m)
     }
     if (d.hz)
         dm = d.sb == UM_SB_LSB ? DEMOD_LSB : d.sb == UM_SB_FM ? DEMOD_FM : DEMOD_USB;
-    if (uk_sb_mode(m) && (dm == DEMOD_USB || dm == DEMOD_LSB))
+    if (uk_sb_kind(m) == UK_SB_DMOD && (dm == DEMOD_USB || dm == DEMOD_LSB))
     {   /* sideband-free: USB the first time, then the mode's last pick; a table dial moves up 3 kHz on LSB, so
          * the passband holds the same signals (sbflip.h), a remembered one is where the user left it */
         const bool lsb = uk_sb_pick(sb_mem, m);
@@ -136,6 +155,8 @@ int Pmr171ModeKey_Set(unsigned m)
     }
     Pmr171Ft8_SetMode(uk_mode_523(m, last_ft, last_js));
     pmr171_decoder = uk_mode_dec(m, d.hz ? d.hz : hz);   /* 0 stops the one running */
+    if (sb_mem[m] && uk_sb_kind(m) == UK_SB_DIGI) ts.digi_lsb = uk_sb_pick(sb_mem, m);   /* the user's last side; none yet: UHSDR's as before */
+    if (sb_mem[m] && uk_sb_kind(m) == UK_SB_CW) ts.cw_lsb = uk_sb_pick(sb_mem, m);
     if (dm == DEMOD_DIGI)
     {
         if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode != dig)

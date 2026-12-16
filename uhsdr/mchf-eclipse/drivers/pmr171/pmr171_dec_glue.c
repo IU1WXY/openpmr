@@ -488,6 +488,20 @@ static void sstv_send_close(void) { }
 static void sstv_send_tick(void) { }
 #endif
 
+/* sideband-free part 3: on LSB the decoders hear the audio turned over (sbflip.h), so they decode as on USB;
+ * the mirror is set up again at each change of side or rate. false: LSB at a rate the mirror can't take, nothing fed */
+#include "sbflip.h"
+static struct sbflip DF;
+static bool df_lsb;
+static bool dec_flip(float *x, uint32_t n, bool lsb)
+{
+    if (lsb != df_lsb || (lsb && DF.rate != open_rate)) { df_lsb = lsb; if (lsb && !sbflip_init(&DF, open_rate)) DF.rate = open_rate; }
+    if (!lsb) return true;
+    if (!DF.n) return false;
+    sbflip_run(&DF, x, n);
+    return true;
+}
+
 void Pmr171Dec_Tick(void)
 {
     sstv_send_tick();
@@ -503,13 +517,15 @@ void Pmr171Dec_Tick(void)
     const uint32_t now = HAL_GetTick();
     /* TX on, or a key-up on its way (PTT, CAT, tune, a stop not yet done): no copy, no feed, what waited dropped */
     const bool tx = ts.txrx_mode != TRX_MODE_RX || ts.ptt_req || ts.tx_stop_req || ts.tune || CatDriver_CatPttActive();
-    const bool demod = fm ? ts.dmod_mode == DEMOD_FM : ts.dmod_mode == DEMOD_USB;
+    const bool lsb = !fm && ts.dmod_mode == DEMOD_LSB;   /* sideband-free part 3: LSB too, mirrored (sbflip.h) */
+    const bool demod = fm ? ts.dmod_mode == DEMOD_FM : ts.dmod_mode == DEMOD_USB || lsb;
     tap_on = !tx && demod;
     static float blk[256];
     uint32_t total = 0, got;
     while (total < DEC_DRAIN && (got = decrx_ring_pop(&R, blk, 256u)) > 0) {
         total += got;
         if (!tap_on) continue;
+        if (!dec_flip(blk, got, lsb)) continue;
         decrx_feed(&D, blk, got);
     }
     if ((int32_t)(now - flush_at) >= 0) { decrx_flush(&D); flush_at = now + DEC_FLUSH_MS; }
