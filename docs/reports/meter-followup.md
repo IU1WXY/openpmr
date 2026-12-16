@@ -28,7 +28,7 @@ Follow-up to the review of PR #30 (aramder's items 2 and 3, left open by the fix
 
 ## Flash
 
-- text+data: Work/pmr171-wt/meter-users/build/uhsdr/fw-i40h7-pmr171-rx-fwprog.elf 22712 (c3afc6b3), Work/pmr171-wt/meter-followup/build/uhsdr/nor-neg.elf 84 (b3e722b3); added: -22628 bytes.
+- Corrected (the line pushed in 5cbfb2aa compared the wrong images): `arm-none-eabi-size -A` on `build/uhsdr/fw-i40h7.elf` reads .text 484908 and .data 3236 both in this worktree (b3e722b3) and in the `meter-users` worktree; 0 bytes added on that reading. Whether the `meter-users` image was built from c3afc6b3 is not known; a build of c3afc6b3 would settle it.
 
 ## Docs out of date
 
