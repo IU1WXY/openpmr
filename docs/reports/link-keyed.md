@@ -22,3 +22,9 @@ Brief `docs/briefs/link-keyed.md`. Branch `link-keyed` from `origin/master` 0e8d
 - A host harness for `streams_poll` (`firmware/test/test_streams_glue.c`, stubs for `ts`, `swrm`, `CDC_Tx_Free`, `Pmr171Bt_TxFree`). With it: a test that fills the ring and checks STATE and TX_STATE go once room returns, and a two-port test that fails on the old shared timer.
 - Row 2 (tx-plan §2), with the owner there: during a key-up, read over SWD each port's `sub[]` rates, `hello`, and `CDC_Tx_PtrIn`/`CDC_Tx_PtrOut`/`CDC_Tx_State`, and record which client is reading. That settles full buffer against no subscription against the client.
 - The host library: add TX_STATE (0x34, 24 bytes, `oproto.h:246`) to `T` and `decode_payload` (a protocol change for the app tests).
+
+## Part 2 (brief `docs/briefs/link-keyed-2.md`)
+- Host tests on b34694f3 (the brief's commit; code as 3e115095), alone under the build lock: running (log `build/link-keyed-2-tests.log`).
+- `firmware/test/test_streams_glue.c`: `streams_poll` with `due`, `send_state`, `stream_fits`, `port_room` and `cdc_room` taken out of the glue, and `CDC_Tx_Free` out of `usbd_cdc_if.c` (Makefile, as the link keys test does). Not yet built.
+- `pmr171/pmr171/oproto.py`: TX_STATE (0x34) in `T` and the table, a vector, and `test_tx_state_decodes`. The web app's decoder has had it (`web/oproto.js:178`). Not yet run.
+- Next: when the host tests end, build and run the streams test, check it fails on ede6ecc5's parent, regenerate `firmware/oproto/vectors.json`, run the checks, commit.
