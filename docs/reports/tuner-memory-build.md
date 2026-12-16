@@ -15,6 +15,8 @@ Brief `~/.local/state/openpmr/briefs/tuner-memory-build.md`; design `docs/report
 2. Blocking 2 (cac83bba): bypass first, then the tried match, the lower kept (item 2 above). His case, saved 3.00 and bypass 1.00 at the default limit: `TUN_RES_BYPASS_OK`, 2 readings (failed before: result 1, matched). The existing try tests were changed to the new order: keep {4.00 bypass, 1.40}, 2 readings; the second miss {1.30, 5.00} ends bypassed; ours {5.00, 5.00, 1.10} 3 readings; new: neither within the limit runs the stock's search, 4 readings.
 3. Follow-ups. Done: hysteresis (9bc87a12): at a miss, the match in use holds unless another is nearer by a quarter of the reach at the dial (20 m: about 17.6 kHz). Test: 10 dial moves at 14.174/14.176 MHz between 14.000 and 14.350 MHz, 0 relay moves (10 on cac83bba). Wait: the checksum (every bit of the 2 ids a slot is used, so it needs a third id a slot, beyond 571-618: new ids, a store change of its own) and auto tune remembering more than the last part (`auto_band`/`auto_hz` become a small list).
 
+Tests on 1bbc1157 (code as 9bc87a12): test_tuner 959 checks, 0 failed; test_settings 6,426,368, 0 failed; test_fmapp ok; settings-rows-check 0 failing. `tools/build-uhsdr.sh firmware-pmr171` on 1bbc1157 through the lock: `layout ok`, no `warning:` or `error:` line; bank 1 808,896 B used, 108,608 B free.
+
 ## Ids (goal 5)
 879 is free on this branch, master, `origin/pwr-watts` (its test checks 879 untouched) and `origin/pa-temp-limit` (878 there): checked by `git show` and `git grep` (one hit, a T9 table number). Only one new id was needed; 500-504 and 508-512 not used: `EEPROM_PMR171_FM_FREQ`'s comment says 495-512 are other jobs', not checked further.
 
