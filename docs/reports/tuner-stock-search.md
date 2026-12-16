@@ -16,13 +16,13 @@ Brief: `docs/briefs/tuner-stock-search.md`. Branch `tuner-stock-search`.
 - Not copied: the bypass reading and the float > 0.1 gate before the search (the float's meaning is not known), the stock keeping its best set on a failure.
 
 ## Commits
-- 3c0b1d6b-era code commits: `git log --oneline 9a9a2a19..HEAD` on the branch; core and tests, then the settings row, then this report.
+- Code: `d53e433d`: Settings: Tuner search row (877), stock by default, long as a choice; `c29b26a8`: Tuner: the stock's search and its 5 % margin as the default, ours as a choice.
 - d7ddeb47: `origin/master` merged (0 commits behind after, no conflicts).
 - Draft PR #38. Its body says "Part of #16"; #16 is the tuner plan's draft PR, not an issue: the coordinator may want that line changed.
 
 ## Tests: none ran on this branch
 - The build lock (`pmr171-build.lock`, the coordinator's machine note) had 6-8 jobs queued. Two runs under `flock -w 1500` gave up or were stopped before getting it: `make run-tuner` (25 min, no output) and `make check test` on d7ddeb47 (stopped by me at 21 min, still queued, at the call budget's reserve). An earlier `run-tuner` outside the lock was stopped by me when the note came, before it printed anything.
-- So: `test_tuner`'s new cases, `test_settings`, panelsim, `tools/settings-rows-check.py`, `web/test`, `tools/txtick` and the fork builds `firmware-pmr171` and `firmware-pmr171-rx` are all not run. The code compiles is not known either.
+- So: `test_tuner`'s new cases, `test_settings`, panelsim, `tools/settings-rows-check.py`, `web/test`, `tools/txtick` and the fork builds `firmware-pmr171` and `firmware-pmr171-rx` are all not run. Whether the code compiles is not known either.
 
 ## Docs made out of date
 - `docs/settings-app.md` § 1 (line ~106, the tuner row) does not list `Tuner search`; `tools/settings-rows-check.py` may want it there. Not changed: not run, not checked.
