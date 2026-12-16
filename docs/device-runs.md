@@ -106,6 +106,42 @@ All three need the owner at the radio. `iwdg-reset` can leave it restarting ever
 
 `key --write --key CODE [--long]` writes one RAM word, never flash, option bytes or the serial EEPROM: `0x4B59` in the top half, the kind (1 a press, 2 a long press) in bits 8-15 and the code (as `key-code` names them) in bits 0-7, at `0x38000020` (SRAM4, a cache line nothing else uses). Our firmware reads it once a key scan, clears it and presses the key as the panel's own, so it answers the update question as a hand on the radio would; SWD access already means the case is open. The row reads the word back after 500 ms (0: taken, exit 0; else exit 3) and always writes 0 last. Its only writes are a key word or 0 at that address (`test_key_writes_only_its_word`), with `rom-dfu`'s guards.
 
+## TX rows (tx-rows: one call per row of the tx-plan's testing list)
+
+`run.py tx-row N ELF` runs row N of `docs/reports/tx-plan.md` § 2 in one call (`tools/swd/txrows.py`). It never keys and never writes: every session is a read (`init`, `mdw`, `mdb`, `shutdown`). Everything goes to one file per row, `build/tx-rows/row-NN-<UTC stamp>.txt`: `diag` before, keyed and after (each with its record, the expander lines in it), the state read, the guards, the key-up and unkey, the checks. The summary printed is at most 20 lines.
+
+Order inside the call: the phone guard (with `--phone SERIAL --app PACKAGE` only: the app has the window focus and no call is active, read by `adb`); the ELF's fields; `diag` before; the probe guards; one state read (the power step, the dial, the mode, receive or TX, the CW pitch, `pmr171_txlast`); the guards below; the phone guard again; then the key-up. Any guard that fails refuses (exit 2) before any key-up is asked for.
+
+- Power step: read back from `ts.power_level` (step = 25 - level) and must be the row's step.
+- Receive: `ts.txrx_mode` must be 0 and `pmr171_txlast` not keyed.
+- Dial: `df.tune_new` must be the row's frequency, inside the bands the rows use (40 m, 20 m, 2 m, as allocated in all three IARU regions).
+- Mode: `ts.dmod_mode` must be the row's (FM, USB or CW; row 16 takes any). Rows 14 and 15: `ts.cw_sidetone_freq` must be the row's pitch.
+- Who keys: by default the owner (`the owner keys now: ...`). `--key-by coordinator --owner-ok` prints the exact key-up step for the coordinator instead, and only at step 1; at any other step only the owner keys.
+- The call then waits `--wait` s (default 120, at most 600) for the key-up, reads `diag` keyed, waits for the unkey (the row's hold plus 60 s), and reads `diag` after. No key-up: exit 4, nothing keyed.
+
+The fields come from the ELF's debug info by `gdb` (about 100 s on the full image on this PC, 16 Dec 2026), cached by the ELF's hash in `build/tx-rows/fields-*.json`: run `run.py tx-row N ELF --dry-run` once per image before the owner is there. The owner's meter goes in afterwards, with no radio: `run.py tx-row N --owner-watts W --row-file FILE` (and `--note TEXT`, for row 12's second receiver or row 5's waterfall).
+
+| Row | Set first | Reads and checks | What it settles |
+|---|---|---|---|
+| 1 | nothing, no key-up | `pmr171_eepromcal_result`, `settings-read` ids 440-455 | whether the trims were imported or left at x1 |
+| 2 | step 1, FM, 7.165 MHz; `--swd-khz 1000` | `diag` keyed; the link's reads by `--extra SYM` once job E names them | whether a keyed read at 1000 kHz holds |
+| 3 | step 1, USB; PTT by CAT | `diag` keyed | the tuner latch timing and PTT source bits under CAT |
+| 4 | step 1, CW; PTT on the mic | `diag` keyed | the PTT source bits for the mic in CW |
+| 5 | step 5, FM | exp 2 after the unkey is `0x1848`; the owner's watts | exp 2 back after the unkey; the step 5 ratio |
+| 6, 7 | step 10, step 15, FM | peak forward; the owner's watts | the ratio at each step |
+| 8 | step 25, FM | as 6; with the owner's watts, the four ratios of rows 5-8 and the scale by the plan's formula, saved only after job A | whether the ratios agree within 10 % |
+| 9 | step 25, FM | ours within 10 % of the owner's watts | whether the meter shows the owner's watts |
+| 10 | step 25, FM; watt limit on, HF 10 W | `pmr171_txlast` shows the watt limit acted | that the watt limit acts |
+| 11 | step 5, CW, 7.030 MHz | exp 0 bit 3 keyed, as the stock leaves it | exp 0 bit 3 in CW |
+| 12 | step 25, CW, 7.030 MHz | watts; `--note` where a second receiver hears the carrier | the CW watts and the carrier's place |
+| 13 | as 12, exp 0 bit 3 cleared (job C) | exp 0 bit 3 keyed is 0 | the CW watts with bit 3 cleared |
+| 14, 15 | as 12, pitch 400 Hz, 1500 Hz | the pitch read back; watts | the CW watts at each pitch |
+| 16 | step 25, TUNE | watts against row 12's | TUNE's watts against CW's |
+| 17 | step 25, USB, the mic | watts | USB's watts from the mic |
+| 18 | step 1, FM; TX timer 40 s; PTT held | the TX timer trip at 38-42 s, then no key-up for 10 s | that the TX timer unkeys and holds off |
+| 19 | step 1, FM; the mismatch the owner chose | the SWR trip | that the SWR trip acts |
+| 20, 21 | the stock firmware | refused: our ELF's symbols don't apply, and the stock's power setting address is not known (job G) | nothing over SWD yet |
+
 ## ROM updater row (usb-cable's device test 1)
 
 `rom-dfu --write` writes one RAM word and resets; never flash, option bytes or the serial EEPROM. Every command must be one of its own: the only writes allowed are `0x99` or `0` at `0x38000000` (SRAM4), and any other address, value or write form is refused before `openocd` runs (`test_rom_dfu_writes_only_the_ram_mark`). Run `rom-check` first.
