@@ -40,6 +40,7 @@ If step 2 reads well off 20 W, the square-law assumption is wrong and the scale 
 - Point 3, not changed: in the ALL plan the stock's slot 0 runs 1.0-3.5 MHz, so the cap (keyed by slot) doesn't reach it. Left for the owner to decide.
 - Point 4: in the ALL plan the 80 m slot (index 1) runs 3.5-5.3515 MHz, so the lower part of 60 m on that plan shares 80 m's band index and is capped too. PR description corrected.
 - `git merge origin/master`: 85f00925, no conflicts, nothing under `uhsdr/` or `eepromcal` changed, so no uhsdr build this round (the round-one build on 32902c05 ended `build exit 0`, txtick done).
+- Full host suite (`make -s -j8 -C firmware check test` under the build lock) on 1266ca1e (code 4e540e9d plus merge 85f00925): ended, no make error, no failure line (`eepromcal: ok (0 failures)`, `txsweep: 160344 frequencies, 160398 checks, 0 failures`).
 - `firmware/Makefile` doesn't list `eepromcal.h` as a prerequisite of `build/test_eepromcal`: after a header-only change a stale binary ran until `make -B`. Not changed here.
 
 ## Next
