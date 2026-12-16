@@ -50,5 +50,13 @@ The loop gets scaled watts (`g/pmr171_meters_glue.c:109`). The unscaled forward 
 - `METERS_LIMIT_X100` 1412 for every model and band (the stock's HF factor); a board-table entry when V/UHF or another model's factor is found.
 - The no-carrier figures (0.01 W, 0.001 W) and the SWR are never scaled.
 
+## Fix round (review of #30 by aramder, 16 Dec 2026)
+Merged `origin/master` first (5b3a064e, 115 commits, no conflicts). Code in 0ef5e8bb.
+1. The watt limit reads the larger of 14.12 x F (`fwd_x1_w`) and the shown (scaled) watts, each the larger of the two trims, as power-watts.md section 2 designs it: a mis-set scale can make it act sooner, never later; NaN stays NaN. Tests at scales 50, 100, 230, 1411, 1412, 1413, 2300 and 5000 (`test_meter_floors`) and at 2300 (`test_meter_scale`): 4 checks fail with the limit at 14.12 x F alone, checked by putting the old line back.
+2. The last key-up record gains `counts` (forward low 16, reflected high 16: the average ADC counts at the forward peak, before any floor), so a dead forward path (count near 0) tells apart from a weak one under 0.05 W. `meters_power_t` keeps `fwd_count`/`rev_count`. Record 15 words, magic "TXL2"; `run.py diag` reads 15 (`TXL_WORDS`) and still decodes a "TXL1" image without the counts. Tests: `test_txlast` (fails without the recording line), `test_diag_txlast` (fails without the counts text; also covers TXL1).
+3. Review item 4: `meters.h` now says the scale comes after the floors. `loop_fwd_w` is #36's, not changed here.
+4. Not changed (review items 2 and 3, follow-up): high reflected with forward under 0.05 W still reads SWR 1.0; V/UHF's factor is still not known (V/UHF drive is refused today).
+Not run: `tools/build-uhsdr.sh` (nothing under `uhsdr/` changed; the record's size in the image does). Full host suite: started 06:51 UTC or just before as pid 2030548, log `build/fix-meter-users-tests.log`, waiting on the build lock (held by another job) when this was written; result not known.
+
 ## Next
-Read the last line of host-3.log; run the firmware build and `tools/txtick` on the PR head; rows 5-9 check 14.12 against the tuner's watts.
+Read the last line of `build/fix-meter-users-tests.log` (pid 2030548); run the firmware build on the PR head; rows 5-9 check 14.12 against the tuner's watts.
