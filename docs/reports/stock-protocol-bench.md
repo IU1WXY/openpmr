@@ -1,6 +1,6 @@
 # Stock CAT bench: results (15 Dec 2026)
 
-Results of `docs/test-plan-2026-12-15-stock-cat.md`, run on 15 Dec 2026 from about 19:00 to 20:23 America/Los_Angeles, with Aram at the radio. A1, A5, A2, B, A3 and A4 are done; the R and C tests have not run. Raw logs stay local; they hold the serial number and channel 0's content.
+Results of `docs/briefs/test-plan-2026-12-15-stock-cat.md`, run on 15 Dec 2026 from about 19:00 to 20:23 America/Los_Angeles, with Aram at the radio. A1, A5, A2, B, A3 and A4 are done; the R and C tests have not run. Raw logs stay local; they hold the serial number and channel 0's content.
 
 ## Setup
 

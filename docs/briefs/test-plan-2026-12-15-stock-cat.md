@@ -110,7 +110,7 @@ The radio sees the two lines only as USB SET_CONTROL_LINE_STATE requests to inte
 Written for this plan; not part of OpenPMR. Save it on the bench machine as `pmrbench.py`, outside any repository. It sends no line request unless `lines()` is called. Before each send it reads and logs any bytes already waiting (PMR_171 found stale bytes spoiled reads unless the input was cleared first, `Dtr_Rts_Fix.md:158-175`, M).
 
 ```
-"""Bench helper for docs/test-plan-2026-12-15-stock-cat.md (Linux, pyusb). Not part of OpenPMR."""
+"""Bench helper for docs/briefs/test-plan-2026-12-15-stock-cat.md (Linux, pyusb). Not part of OpenPMR."""
 import time
 import usb.core
 import usb.util
