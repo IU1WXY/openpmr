@@ -90,3 +90,7 @@ UHSDR's CW decoder is replaced by ours (`firmware/decrx/cwrx.c`, report `docs/re
 - CW threshold (id 410): UHSDR's fixed level on its Goertzel's output (and, with 3 Goertzel on, the time constants of its averagers). Ours sets its threshold from the noise floor learned in the gaps and the signal's level, so a fixed level has nothing to act on. The link's CW threshold still stores the value; it acts on nothing.
 - CW 3 Goertzel (0x1000 + 37): UHSDR's choice between the fixed threshold and three Goertzels for an adaptive one. Ours is always adaptive.
 The block, noise cut, spike cut, LED and snap rows act on ours as they did on UHSDR's (the report's Part 2).
+
+## Tuner row hidden (tuner-hidden, 16 Dec 2026)
+The tuner's "Auto tune at SWR" row (id 567) is hidden (`ST_M_NONE`); its store id and stored value stay. The owner said yes to hiding it (16 Dec 2026): the stock has no such row. The other tuner rows stay, "Tuner time limit" (id 569) and "Tuner readings" (id 570), the owner's choice the same day.
+- What it did: off by default (14); else the tuner tuned when the SWR went above its value, once tunes are allowed (tunes are held off for now). The glue still reads and writes the stored value (`pmr171_uiapps_glue.c`, `ST_R_TUNER_AUTO`), so a store that holds a value other than off keeps it, and nothing on the radio or in the apps can change it back. Not checked in this job: whether a stored value other than off acts, with the row hidden, once tunes are allowed; the tuner's own report settles it.
