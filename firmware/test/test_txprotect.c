@@ -6,6 +6,7 @@
  */
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "txprotect.h"
 #include "meters.h"
@@ -23,7 +24,7 @@ static void fresh(void)
 {
     txpr_init(&p, TXPR_PMR171, TXPR_ANY_VARIANT);
     in = (txpr_in_t){ .temp_known = 1, .temp_c = 30, .bat_known = 1, .bat_10mv = 1380,
-                      .freq_hz = 14200000u, .swr_threshold = 3, .tot_s = 60, .dt_ms = 10 };
+                      .freq_hz = 14200000u, .swr_threshold = 3, .tot_s = 60, .temp_limit_c = 70, .dt_ms = 10 };
     clock_stop = 0; swr_auto = 1; swr_n = 0;
 }
 /* each tick moves the audio clock and, every 5th, brings an SWR result of 1.0 (50 ms) */
@@ -42,16 +43,94 @@ static txpr_reason_t tick(void)
 }
 static void ticks(unsigned n) { while (n--) tick(); }
 
+static void key(void);
+static void unkey_release(void);
+
 static void test_temp(void)
 {
     fresh();
     CHECK(txpr_keyup(&p) == TXPR_NO_TEMP, "nothing read yet refuses");
-    in.temp_c = 70; CHECK(tick() == TXPR_OK, "70 degC allowed");
-    in.temp_c = 71; CHECK(tick() == TXPR_HIGH_TEMP, "71 degC refused");
+    in.temp_c = 69; CHECK(tick() == TXPR_OK, "69 degC allowed at the limit 70");
+    in.temp_c = 70; CHECK(tick() == TXPR_HIGH_TEMP, "at the limit: refused");
     in.temp_c = 65; CHECK(tick() == TXPR_HIGH_TEMP, "65 degC still refused");
-    in.temp_c = 64; CHECK(tick() == TXPR_OK, "64 degC clears");
-    in.temp_c = 70; CHECK(tick() == TXPR_OK, "70 degC after clearing");
+    in.temp_c = 64; CHECK(tick() == TXPR_OK, "64 degC (the limit less 6) clears");
+    in.temp_c = 69; CHECK(tick() == TXPR_OK, "69 degC after clearing");
     CHECK(txpr_keyup(&p) == TXPR_OK, "keyup keeps the last answer");
+    /* pa-temp-limit: the setting moves the refusal and the clear point */
+    fresh(); in.temp_limit_c = 50; in.temp_c = 49; CHECK(tick() == TXPR_OK, "limit 50: 49 allowed");
+    in.temp_c = 50; CHECK(tick() == TXPR_HIGH_TEMP, "limit 50: refused at 50");
+    in.temp_c = 45; CHECK(tick() == TXPR_HIGH_TEMP, "limit 50: 45 still refused");
+    in.temp_c = 44; CHECK(tick() == TXPR_OK, "limit 50: 44 clears");
+    fresh(); in.temp_limit_c = 40; in.temp_c = 39; CHECK(tick() == TXPR_OK, "limit 40, its lowest: 39 allowed");
+    in.temp_c = 40; CHECK(tick() == TXPR_HIGH_TEMP, "limit 40: refused at 40");
+    fresh(); in.temp_known = 0; CHECK(tick() == TXPR_NO_TEMP, "unknown refuses");
+    in.temp_known = 1; in.temp_c = 126; CHECK(tick() == TXPR_NO_TEMP, "out of range refuses");
+}
+
+/* pa-temp-limit: the setting never past the model row; out of range refused */
+static void test_temp_setting(void)
+{
+    fresh(); in.temp_limit_c = 39; CHECK(tick() == TXPR_BAD_SETTING, "limit 39: refused");
+    in.temp_limit_c = 71; CHECK(tick() == TXPR_BAD_SETTING, "limit 71: refused");
+    in.temp_limit_c = 0; CHECK(tick() == TXPR_BAD_SETTING, "limit 0: refused");
+    in.temp_limit_c = 70; CHECK(tick() == TXPR_OK, "limit 70: allowed");
+    key(); in.temp_limit_c = 200; in.temp_c = 69; tick(); CHECK(!out.unkey, "bad setting keyed, 69 degC: no trip");
+    in.temp_c = 70; tick(); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_HIGH_TEMP, "bad setting keyed: the row's 70 trips");
+    static txpr_board_t low;   /* a model whose row stops at 60 */
+    fresh(); low = *p.b; low.temp_limit_max_c = 60; p.b = &low;
+    in.temp_c = 59; CHECK(tick() == TXPR_OK, "row 60, setting 70: 59 allowed");
+    in.temp_c = 60; CHECK(tick() == TXPR_HIGH_TEMP, "row 60, setting 70: refused at 60");
+    in.temp_c = 54; CHECK(tick() == TXPR_OK, "row 60: clears at 54");
+    in.temp_limit_c = 55; in.temp_c = 55; CHECK(tick() == TXPR_HIGH_TEMP, "row 60, setting 55: the setting acts under it");
+}
+
+/* pa-temp-limit: at the limit keyed, or no reading keyed, trips as the SWR does */
+static void test_temp_keyed(void)
+{
+    fresh(); tick(); key();
+    in.temp_c = 69; tick(); CHECK(!out.unkey && out.tripped == TXPR_OK, "69 degC keyed: no trip");
+    in.temp_c = 70; tick(); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_HIGH_TEMP, "at the limit keyed: PA off, unkey");
+    in.temp_c = 50; tick(); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_OK, "held while keyed, though cooler");
+    in.keyed = 0; tick(); CHECK(!out.unkey && out.keyup == TXPR_HIGH_TEMP, "cool, PTT held: still refused (the latch)");
+    ticks(100); CHECK(out.keyup == TXPR_HIGH_TEMP, "latch holds while PTT is held");
+    in.key_req = 0; ticks(50); CHECK(out.keyup == TXPR_OK, "released, 500 ms quiet, 50 degC: allowed");
+    key(); tick(); CHECK(!out.unkey, "keyed again");
+    in.temp_known = 0; tick(); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_NO_TEMP, "unknown keyed: PA off, unkey");
+    in.temp_known = 1; tick(); CHECK(out.unkey, "held when the reading comes back");
+    unkey_release(); ticks(50); CHECK(out.keyup == TXPR_OK, "released: allowed");
+    key(); in.temp_c = 126; tick(); CHECK(out.unkey && out.tripped == TXPR_NO_TEMP, "out of range keyed: trips");
+}
+
+static char *slurp(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    static char buf[1u << 20];
+    size_t n = fread(buf, 1, sizeof buf - 1u, f);
+    fclose(f);
+    buf[n] = 0;
+    char *r = n ? malloc(n + 1u) : NULL;
+    if (r) memcpy(r, buf, n + 1u);
+    return r;
+}
+
+/* pa-temp-limit: a store with no id 878 (any earlier build) loads the default 70:
+ * UHSDR's UInt8 loader sets the descriptor's default when the id is missing or out of range */
+static void test_temp_store(void)
+{
+    CHECK(TXPR_TEMP_DEFAULT == 70u && TXPR_TEMP_MIN == 40u && TXPR_TEMP_MAX == 70u, "40-70, default 70");
+    CHECK(txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT)->temp_limit_max_c == 70, "the PMR-171's row stops at 70");
+    char *h = slurp("../uhsdr/mchf-eclipse/drivers/ui/ui_configuration.h");
+    char *c = slurp("../uhsdr/mchf-eclipse/drivers/ui/ui_configuration.c");
+    char *g = slurp("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txprotect_glue.c");
+    CHECK(h && c && g, "the store's descriptor and the glue read");
+    const char *d = h ? strstr(h, "#define EEPROM_PMR171_PA_TEMP_LIMIT ") : NULL;
+    CHECK(d && strtol(d + strlen("#define EEPROM_PMR171_PA_TEMP_LIMIT "), NULL, 10) == 878, "store id 878");
+    CHECK(c && strstr(c, "{ ConfigEntry_UInt8, EEPROM_PMR171_PA_TEMP_LIMIT, &pmr171_pa_temp_limit, TXPR_TEMP_DEFAULT, TXPR_TEMP_MIN, TXPR_TEMP_MAX}"),
+          "the descriptor: default 70, 40-70");
+    CHECK(g && strstr(g, "uint8_t pmr171_pa_temp_limit = TXPR_TEMP_DEFAULT;") && strstr(g, ".temp_limit_c = pmr171_pa_temp_limit,"),
+          "the glue starts at 70 and feeds the setting");
+    free(h); free(c); free(g);
 }
 
 static void test_battery(void)
@@ -155,11 +234,13 @@ static void test_watt(void)
 static void test_step_down(void)
 {
     fresh(); tick(); key();
-    in.temp_c = 70; tick(); CHECK(!out.power_min && !out.unkey, "70 degC keyed: full power");
-    in.temp_c = 71; tick(); CHECK(out.power_min && !out.unkey, "71 degC keyed: lowest power, no unkey");
+    in.temp_c = 64; tick(); CHECK(!out.power_min && !out.unkey, "64 degC keyed at 70: full power");
+    in.temp_c = 65; tick(); CHECK(out.power_min && !out.unkey, "65 degC keyed (the limit less 5): lowest step, no unkey");
     in.temp_c = 50; tick(); CHECK(out.power_min, "lowest for the rest of the transmission");
     unkey_release(); CHECK(!out.power_min && out.keyup == TXPR_OK, "cleared at unkey, cool again: allowed");
     key(); tick(); CHECK(!out.power_min, "next transmission at full power");
+    in.temp_limit_c = 50; in.temp_c = 44; tick(); CHECK(!out.power_min, "limit 50: 44 degC full power");
+    in.temp_c = 45; tick(); CHECK(out.power_min && !out.unkey, "limit 50: lowest step from 45");
     in.temp_c = 80; tick(); unkey_release();
     CHECK(out.keyup == TXPR_HIGH_TEMP, "still hot after unkey: refused");
 }
@@ -360,19 +441,20 @@ static void test_meters_fed(void)
     meters_init(&fed_m, METERS_PMR171, METERS_ANY_VARIANT);
     const txpr_board_t *b = txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT);
     unsigned n, other;
+    const int16_t on = b->temp_limit_max_c, off = (int16_t)(on - b->temp_clear_k);   /* fresh(): the limit 70, the row's */
     fed_ms = 0;
     fed_ntc = fed_count(30);
-    CHECK(fed_ntc && fed_count(b->temp_on_c) && fed_count(b->temp_off_c), "no NTC counts");
+    CHECK(fed_ntc && fed_count(on) && fed_count(off), "no NTC counts");
     txpr_reason_t r = fed_to_average(&n, &other);
     CHECK(n == 257 && other == 0, "before the first average: %u ticks, %u not refused (want 257, 0)", n, other);
     CHECK(r == TXPR_OK, "30 degC at the first average refused: %d", (int)r);
-    fed_ntc = fed_count(b->temp_on_c);
+    fed_ntc = fed_count(on);
     r = fed_to_average(&n, &other);
-    CHECK(n == 256 && other == 256 - 1 && r == TXPR_HIGH_TEMP, "hot (%d degC): %d", b->temp_on_c, (int)r);
-    fed_ntc = fed_count((int16_t)(b->temp_off_c + 1));
-    CHECK(fed_to_average(&n, &other) == TXPR_HIGH_TEMP, "one above temp_off_c cleared");
-    fed_ntc = fed_count(b->temp_off_c);
-    CHECK(fed_to_average(&n, &other) == TXPR_OK, "temp_off_c not cleared");
+    CHECK(n == 256 && other == 256 - 1 && r == TXPR_HIGH_TEMP, "hot (%d degC): %d", on, (int)r);
+    fed_ntc = fed_count((int16_t)(off + 1));
+    CHECK(fed_to_average(&n, &other) == TXPR_HIGH_TEMP, "one above the clear point cleared");
+    fed_ntc = fed_count(off);
+    CHECK(fed_to_average(&n, &other) == TXPR_OK, "the clear point not cleared");
     fed_ntc = 0;   /* the NTC fails: unknown again */
     CHECK(fed_to_average(&n, &other) == TXPR_NO_TEMP, "a failed NTC allowed");
 }
@@ -381,6 +463,9 @@ int main(void)
 {
     test_meters_fed();
     test_temp();
+    test_temp_setting();
+    test_temp_keyed();
+    test_temp_store();
     test_battery();
     test_swr();
     test_watt();

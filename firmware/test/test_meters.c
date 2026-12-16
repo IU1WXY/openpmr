@@ -159,6 +159,21 @@ static void test_meter_scale(void)
         done = meters_feed_pwr_trip(&m, (uint16_t)c1, 0, 100, 100, 100, 100);
     CHECK(done && m.trip_fwd_w > 22.9f && m.trip_fwd_w < 23.4f, "watt limit reads %.2f W, want 23", m.trip_fwd_w);
     CHECK(m.pwr.fwd_w > 22.9f, "meter reads %.2f W, want 23", m.pwr.fwd_w);
+    /* fm-10m: the FM loop's forward stays the stock's F (x1, with the forward trim) at any scale */
+    meters_power_t x1;
+    unsigned bad = 0;
+    static const uint16_t sc[4] = { 50, 100, 2300, 5000 }, tr[2] = { 100, 150 };
+    for (unsigned k = 0; k < 8u; k++)
+    {
+        meters_init(&m, METERS_PMR171, 0);
+        m.meter_scale = sc[k % 4u];
+        done = false;
+        for (unsigned i = 0; i < 10 && !done; i++)
+            done = meters_feed_pwr_trip(&m, (uint16_t)c1, 0, 100, 100, tr[k / 4u], tr[k / 4u]);
+        meters_power_scaled(b, (float)c1, 0.0f, 100, 100, tr[k / 4u], METERS_SCALE_DEFAULT, &x1);
+        bad += !done || m.loop_fwd_w != x1.fwd_w;
+    }
+    CHECK(bad == 0 && x1.fwd_w > 1.4f && x1.fwd_w < 1.6f, "loop forward not the x1 F in %u of 8 (F %.3f W)", bad, x1.fwd_w);
 }
 
 static void test_txlast(void)
@@ -302,9 +317,6 @@ int main(void)
     CHECK(meters_low_battery(899, 0x80 | 60) && !meters_low_battery(900, 0x80 | 60), "low battery edge 9.0 V");
     CHECK(!meters_low_battery(0, 60), "low battery off");
     CHECK(meters_low_battery(1569, 0xff) && !meters_low_battery(1570, 0xff), "low battery top 15.7 V");
-    CHECK(!meters_temp_high(b, false, 70) && meters_temp_high(b, false, 71), "over-temperature above 70");
-    CHECK(meters_temp_high(b, true, 65) && !meters_temp_high(b, true, 64), "cleared at 64");
-    CHECK(!meters_temp_high(b, false, 65), "65 does not set");
     uint8_t n = 0;
     CHECK(!meters_swr_trip(b, 3.0f, 3, &n) && n == 0, "SWR at the limit");
     for (int i = 1; i < 25; i++)
