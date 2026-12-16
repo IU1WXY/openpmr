@@ -121,7 +121,8 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
         p->swr = b->swr_max;
     else if (!(p->swr >= 1.0f))
         p->swr = NAN;     /* invalid: passed on, the trip counts it as over (the stock reads 1.0) */
-    /* the scale last: every reader takes real watts (the shown watts, the links, the watt limit); the SWR,
+    p->fwd_x1_w = p->fwd_w;
+    /* the scale last: the shown watts and the links take it (the watt limit takes fwd_x1_w); the SWR,
      * a ratio, and the no-carrier figures stay the stock's */
     if (meter_scale != METERS_SCALE_DEFAULT) {
         const float k = meter_scale / 100.0f, g = 10.0f * log10f(k);
@@ -227,7 +228,9 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
         m->pwr_other = m->pwr;
     const float s = m->pwr.swr, so = m->pwr_other.swr;
     m->trip_swr = (s != s || so != so) ? NAN : (so > s ? so : s);
-    m->trip_fwd_w = m->pwr_other.fwd_w > m->pwr.fwd_w ? m->pwr_other.fwd_w : m->pwr.fwd_w;
+    /* meter-users: the limit at a fixed factor on the stock's watts, never the meter scale */
+    const float x1 = m->pwr_other.fwd_x1_w > m->pwr.fwd_x1_w ? m->pwr_other.fwd_x1_w : m->pwr.fwd_x1_w;
+    m->trip_fwd_w = x1 * (METERS_LIMIT_X100 / 100.0f);
     m->have_pwr = true;
     m->fwd_sum = 0;
     m->rev_sum = 0;

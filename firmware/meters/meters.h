@@ -60,7 +60,13 @@ typedef struct {
     float fwd_w, rev_w;        /* watts */
     float fwd_dbm, rev_dbm;
     float swr;                 /* kept from the last call when no rule sets it */
+    float fwd_x1_w;            /* meter-users: forward in the stock's own watts (curve x trim, after its floors), no meter scale */
 } meters_power_t;
+
+/* meter-users: the watt limit's fixed factor on fwd_x1_w, x100: the stock's 16 x 30 / 34 = 14.12 (its over-power
+ * cut 0x080483c0 and shown watts, HF 20 W range; stock-meter.md). Never the user's meter scale (setting 876),
+ * so the setting cannot move the limit. V/UHF's factor is not known (V/UHF drive is refused today). */
+#define METERS_LIMIT_X100   1412u
 
 /* Forward and reflected power and SWR from the average counts.
  * sensor_null: the bridge's zero (100 = none); coupling: reflected coupling for
