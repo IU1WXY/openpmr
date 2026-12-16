@@ -124,7 +124,12 @@
         if (p && p.item === fr.type && fr.seq === p.seq) {
           p.items.push(f); clearTimeout(p.timer); p.timer = setTimeout(p.late, this.replyMs); continue;
         }
-        if (p && fr.seq === p.seq && p.replies.includes(fr.type)) this.settle(true, f);
+        if (p && fr.seq === p.seq && p.replies.includes(fr.type)) {
+          this.settle(true, f);
+          // a SETTING answering this client's own request goes out too (without the pushed flag), so every view
+          // that shows the item follows a change made in another
+          if (fr.type === T.SETTING) this.emit('setting', f);
+        }
         else if (p && fr.type === T.ERROR && f.about_seq === p.seq && f.about_type === p.type) {
           const e = new O.OprotoError(f.code, 'The radio refused ' + O.NAMES[p.type] + ': ' + (O.ERRORS[f.code] || 'code ' + f.code) + '.');
           e.detail = f.detail;

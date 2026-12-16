@@ -13,6 +13,9 @@
   // the ends of a tune that ran and bypassed (the radio's end_abort and end_search: its grey T); 13-16 refuse a start
   // and leave the T as it was
   const FAILED = new Set([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  // 6, the TX policy, also ends a start the radio refused (tun_start): its failed flag stays as it was then. Only a
+  // tune already running that the policy stopped before its key-up sets it (end_abort), so 6 counts after tuning.
+  const POLICY = 6;
   const LABELS = { on: 'Antenna tuner', accept: 'Tuner accepts SWR' };
   const T_TEXT = { off: 'Off', on: 'On', tuning: 'Tuning', matched: 'Matched', failed: 'Failed', unknown: '-' };
 
@@ -28,7 +31,7 @@
       const p = this.frame;
       if (f.state === 1) this.failed = false;
       else if (!p || p.state === 2 || p.end !== f.end) {
-        if (FAILED.has(f.end) && f.state === 0) this.failed = true;
+        if (FAILED.has(f.end) && f.state === 0 && (f.end !== POLICY || (p && p.state === 2))) this.failed = true;
         else if (f.end === 1 || f.end === 2) this.failed = false;
       } else if (p.band !== f.band) this.failed = false;
       this.frame = f;

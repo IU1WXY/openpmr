@@ -38,7 +38,7 @@
       if (s.tuner) { track.state(s.tuner); draw(); }
       say('Reading the tuner\'s menu items...');
       try {
-        const got = await s.request(O.T.MENU_READ, { first: 0, count: 0xFFFF }, [O.T.MENU_END], O.T.MENU_ITEM);
+        const got = { items: await O.menuRead(s) };
         items = U.find(got.items);
         if (items.on) track.setOn((await s.request(O.T.SET_GET, { item: items.on.item }, [O.T.SETTING])).value);
         if (items.accept) $('tun-accept').textContent = (await s.request(O.T.SET_GET, { item: items.accept.item }, [O.T.SETTING])).text;

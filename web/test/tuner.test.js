@@ -102,3 +102,52 @@ test('the session keeps the last TUNER_STATE and emits it', async () => {
   assert.deepEqual(s.tuner, fr(0, 3, 9, 390, 160));
   await s.close();
 });
+
+test('menuRead asks again from MENU_END next until a page brings nothing: Antenna tuner at 176 of 283', async () => {
+  const menu = Array.from({ length: 283 }, (_, i) => ({ item: 1000 + i, kind: 3, label: 'Item ' + i }));
+  menu[176].label = 'Antenna tuner';
+  const firsts = [];
+  const s = { request(type, f, want, item) {
+    assert.deepEqual([type, want[0], item], [O.T.MENU_READ, O.T.MENU_END, O.T.MENU_ITEM]);
+    firsts.push(f.first);
+    const end = Math.min(menu.length, f.first + Math.min(f.count, 40));   // a short send buffer: 40 a reply
+    return Promise.resolve({ items: menu.slice(f.first, end), end: { next: end } });
+  } };
+  const got = await O.menuRead(s);
+  assert.equal(got.length, 283);
+  assert.deepEqual(firsts, [0, 40, 80, 120, 160, 200, 240, 280, 283]);
+  assert.equal(U.find(got).on.item, 1176);
+  assert.equal(await O.menuItem(s, 'antenna tuner'), 1176);   // the shared, cached read pages too
+  const stuck = { request: () => Promise.resolve({ items: [menu[0]], end: { next: 0 } }) };   // no progress: stops
+  assert.equal((await O.menuRead(stuck)).length, 1);
+  await assert.rejects(O.menuRead({ request: () => Promise.reject(new Error('gone')) }), /gone/);
+});
+
+test('a refused start (end 6 with no tune before) leaves the T; a running tune the policy stopped fails it', () => {
+  const t = new U.Tracker(); t.setOn(1);
+  t.state(fr(0, 1)); assert.equal(t.t(), 'on');
+  assert.equal(t.state(fr(0, 6)), 'on');                 // tun_start refused: the radio's failed flag unchanged
+  t.state(fr(2, 0)); assert.equal(t.state(fr(0, 6)), 'failed');   // stopped in its prep: end_abort sets it
+});
+
+test('a SETTING answering a request is emitted too, so the tuner section follows the Settings view', async () => {
+  const { Session } = require('../link.js');
+  const dec = new O.Decoder();
+  const tr = { label: 'fake', open: async () => {}, close: async () => {},
+    write(bytes) {
+      for (const f of dec.feed(bytes, 0)) {
+        if (f.type === O.T.HELLO) queueMicrotask(() => tr.onData(O.encode(O.T.HELLO_ACK, f.seq,
+          { major: 1, minor: 6, max_payload: O.PAYLOAD_MAX, model: 1, variant: 0, caps: O.Cap.TUNER, access: O.Access.LISTEN })));
+        if (f.type === O.T.SET_GET) queueMicrotask(() => tr.onData(O.encode(O.T.SETTING, f.seq,
+          { item: 566, flags: O.SF.NUMBER, value: 1, min: 0, max: 1, text: 'ON' })));
+      }
+    } };
+  const s = new Session(tr, { name: 'node test', now: () => 5000, utc: () => 0 });
+  await s.open();
+  const got = [];
+  s.on('setting', f => got.push([f.item, f.value, f.flags & O.SF.PUSHED]));
+  const r = await s.request(O.T.SET_GET, { item: 566 }, [O.T.SETTING]);
+  assert.equal(r.value, 1);
+  assert.deepEqual(got, [[566, 1, 0]]);
+  await s.close();
+});
