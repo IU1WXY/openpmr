@@ -23,6 +23,12 @@
 #define PWRTAB_DW_MASK  0x07FFu
 #define PWRTAB_DW_MAX   2047u  /* 204.7 W */
 
+/* Q3: what the set figure means. Steady (FM, and CW, the digital modes and TUNE): the carrier. SSB:
+ * the peak. AM: the peak, the carrier a quarter of it. The kinds past AM read the table as steady and
+ * differ only in their drive ratio (pwrtab_model_t.drive_x10000). */
+typedef enum { PWRTAB_K_STEADY = 0, PWRTAB_K_SSB, PWRTAB_K_AM, PWRTAB_K_CW, PWRTAB_K_DIGI, PWRTAB_K_TUNE,
+               PWRTAB_KINDS } pwrtab_kind_t;
+
 /* The model's figures, keyed by model id and board variant as the receive filters are. */
 typedef struct {
     uint8_t model, variant;             /* variant EEPROMCAL_ANY_VARIANT: every variant */
@@ -33,6 +39,8 @@ typedef struct {
     uint16_t set_min_dw, set_max_dw;    /* the set figure's range, 0.1 W */
     uint16_t anchor_min_dw;             /* points under this are not used for the drive (the meter is not trusted there) */
     uint16_t rise_x1000;                /* the top rule: a point under this / 1000 x the one below is "not rising enough" */
+    uint16_t drive_x10000[PWRTAB_KINDS];           /* per kind (pwrtab_kind_t): the table's drive x this / 10000, so the set
+                                         * figure is that kind's watts on a table measured on FM; 10000 = FM's */
 } pwrtab_model_t;
 
 typedef enum {
@@ -44,9 +52,6 @@ typedef enum {
     PWRTAB_BADARG       /* a model not in the table, a slot with no row, a set figure out of range */
 } pwrtab_status_t;
 
-/* Q3: what the set figure means. Steady (FM, CW, the digital modes): the carrier. SSB: the peak.
- * AM: the peak, the carrier a quarter of it. */
-typedef enum { PWRTAB_K_STEADY = 0, PWRTAB_K_SSB, PWRTAB_K_AM } pwrtab_kind_t;
 
 /* A slot's points, checked: sorted by step, the ones under anchor_min_dw left out. */
 typedef struct {
@@ -65,6 +70,8 @@ typedef struct {
     uint8_t top_step;                   /* the slot's top (0 when not measured) */
     uint16_t top_dw;                    /* its watts, peak terms (Q1's "14 W MAX") */
     float peak_dw, carrier_dw;          /* Q3: the peak and the carrier the drive gives, 0.1 W (SSB: no carrier, 0) */
+    uint8_t lower;                      /* review-66 finding 1: a lower level was asked for (pwrtab_tx_factor_cap) */
+    uint8_t capped;                     /* and its step's factor was the lower: the drive is that step's */
 } pwrtab_drive_t;
 
 /* The model's row, or NULL for a model not in the table. */
@@ -131,5 +138,14 @@ int pwrtab_tx_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, u
 /* pwr-watts: the FM loop's target from 28 MHz, in watts: the carrier the table gives for the setting
  * (the setting, or the slot's top past it), never above max_w (the stock's own target at step 25).
  * step_w (the stock's step x 20 / 25) when PWR-W is off (set_dw 0), or d not measured or refused. */
+/* review-66 finding 1: as pwrtab_tx_factor, with cap_step a lower level asked for (0 none): the PA
+ * temperature step-down while keyed, the SWR sweep's and the tuner's carriers, the user's own tune power,
+ * AM's hold at step 2. The factor is the lower of the setting's and cap_step's (eepromcal_hfp_step(cap_step)
+ * on the slot, and on other when known); cap_step's factor not known: refused. out->lower set. */
+int pwrtab_tx_factor_cap(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
+                         const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
+                         pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, uint8_t cap_step,
+                         float *f, pwrtab_drive_t *out);
+/* With d->lower (a lower level asked for), never above step_w either. */
 float pwrtab_loop_target_w(const pwrtab_drive_t *d, uint16_t set_dw, float step_w, float max_w);
 #endif

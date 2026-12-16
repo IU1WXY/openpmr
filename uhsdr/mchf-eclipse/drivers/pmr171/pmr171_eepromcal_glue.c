@@ -132,7 +132,7 @@ int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf)
 
 static pwrtab_drive_t pmr171_pwr_last;   /* pwr-watts: the key-up band's drive, for the FM loop's target */
 
-int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, float *pf)
+int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf)
 {
     const int known = rfp_board_known(&pmr171_board);
     const txsw_row_t *r = txsw_row(known ? pmr171_board.model : pmr171_rfpath_model, TXSW_ANY_VARIANT);
@@ -143,18 +143,32 @@ int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, float *pf)
         return path;                    /* as Pmr171EepromCal_HfFactor: V/UHF and other models keep UHSDR's */
     const pwrtab_model_t *m = pwrtab_model(known ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a);
     const uint16_t set = m != NULL && m->store_first == EEPROM_PMR171_PWRTAB ? pmr171_pwr_w : 0u;
+    /* review-66 finding 3: the kind's drive ratio (pwrtab's model table); TUNE runs in SSB, CW and DIGI only */
     const pwrtab_kind_t kind = ts.dmod_mode == DEMOD_AM ? PWRTAB_K_AM
-                             : (ts.dmod_mode == DEMOD_LSB || ts.dmod_mode == DEMOD_USB) ? PWRTAB_K_SSB : PWRTAB_K_STEADY;
+                             : RadioManagement_Tuning() ? PWRTAB_K_TUNE
+                             : (ts.dmod_mode == DEMOD_LSB || ts.dmod_mode == DEMOD_USB) ? PWRTAB_K_SSB
+                             : ts.dmod_mode == DEMOD_CW ? PWRTAB_K_CW
+                             : ts.dmod_mode == DEMOD_DIGI ? PWRTAB_K_DIGI : PWRTAB_K_STEADY;
     uint8_t other;
     const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
     float f = 0;
-    if (!pmr171_txcal.ok || !pwrtab_tx_factor(pmr171_board.model, pmr171_board.a, &pmr171_hfp, pmr171_txcal.range,
-                                              (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, bi, other, kind,
-                                              set, step, &f, &pmr171_pwr_last))
+    if (!pmr171_txcal.ok || !pwrtab_tx_factor_cap(pmr171_board.model, pmr171_board.a, &pmr171_hfp, pmr171_txcal.range,
+                                                  (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, bi, other, kind,
+                                                  set, step, cap, &f, &pmr171_pwr_last))
         return -1;
     if (pf)
         *pf = f;
     return 1;
+}
+
+int Pmr171EepromCal_PwrWBad(uint32_t hz)
+{
+    if (pmr171_pwr_w == 0u || pmr171_pwr_w >= 10u)
+        return 0;
+    const int known = rfp_board_known(&pmr171_board);
+    const txsw_row_t *r = txsw_row(known ? pmr171_board.model : pmr171_rfpath_model, TXSW_ANY_VARIANT);
+    return eepromcal_hfp_path(known, pmr171_board.model, pmr171_rfpath_model,
+                              r != NULL && txsw_band(r, hz) == TXSW_HF) > 0;
 }
 
 float Pmr171EepromCal_LoopTargetW(float step_w, float max_w)
@@ -299,10 +313,10 @@ void Pmr171EepromCal_FwdTrimsTx(uint32_t freq_hz, uint16_t *drive, uint16_t *oth
     eepromcal_fwd_trims_tx(model, EEPROMCAL_ANY_VARIANT, Pmr171EepromCal_Plan(), &pmr171_cal_bands, freq_hz, drive, other);
 }
 
-float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, float keyed)
+float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, uint8_t cap, float keyed)
 {
     float pf = 0;
-    const int r = Pmr171EepromCal_TxFactor(hz, step, &pf);   /* pwr-watts: the setting's drive */
+    const int r = Pmr171EepromCal_TxFactor(hz, step, cap, &pf);   /* pwr-watts: the setting's drive */
     return eepromcal_hfp_move(keyed, r, pf);
 }
 

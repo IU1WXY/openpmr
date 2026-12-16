@@ -3,6 +3,7 @@
  */
 #include "uhsdr_board.h"
 #include "radio_management.h"
+#include "pmr171_eepromcal_glue.h"   /* review-66 note 6: Pmr171EepromCal_PwrWBad */
 #include "ui_driver.h"
 #include "cat_driver.h"
 #include "pmr171_txprotect_glue.h"
@@ -61,6 +62,11 @@ int Pmr171TxProtect_KeyUp(void)
 }
 
 /* Another check's refusal (txswitch), shown and latched as the protection's own */
+int Pmr171TxProtect_Stepped(void)
+{
+    return step.stepped ? 1 : 0;
+}
+
 void Pmr171TxProtect_Refused(int reason)
 {
     req_seen = 1;
@@ -199,6 +205,10 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     if (pending != TXPR_OK && !in.keyed)
     {
         const char *txt = txpr_text(pending);
+        if (pending == TXPR_BAD_SETTING && Pmr171EepromCal_PwrWBad(RadioManagement_GetTXDialFrequency()))
+        {
+            txt = "NO TX: POWER IN WATTS UNDER 1 W\nSET 1-50 W OR STEPS";   // review-66 note 6: names the setting
+        }
         if (pending == TXPR_WATT_HIGH && p->latch == TXPR_WATT_HIGH)
         {
             txpr_watt_text(p, watt_text, sizeof watt_text);   // two lines: the reading, the limit, what to do

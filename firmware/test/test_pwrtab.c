@@ -208,7 +208,7 @@ static void test_refused(void)
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 501, 7, &d) == PWRTAB_BADARG);
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 10, 7, &d) == PWRTAB_OK
               && pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 500, 7, &d) == PWRTAB_OK);
-        CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, (pwrtab_kind_t)3, 100, 7, &d) == PWRTAB_BADARG);
+        CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_KINDS, 100, 7, &d) == PWRTAB_BADARG);
         CHECK(pwrtab_drive(0, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 100, 7, &d) == PWRTAB_BADARG);
         pts[5] = pwrtab_pack(26, 600);
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 100, 7, &d) == PWRTAB_BADARG);
@@ -351,7 +351,8 @@ static void test_watts(void)
             CHECK(f == d.factor && o.factor == f && o.measured == 1u && near(o.carrier_dw, (float)sets[i]));
             CHECK(f <= top_f && (sets[i] == 500 ? f == top_f : f < step_f));
         }
-        /* 12.5 W on a square-law table: step 12.5, whatever the user's step */
+        /* 12.5 W on a square-law table: step 12.5, the user's step (hidden with watts set) changing nothing
+         * while no lower level is asked for; a lower level asked for wins (test_lower, review-66 finding 1) */
         float f2 = 0;
         CHECK(pwrtab_tx_factor(P6, variant, &t, 0, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 125, 3, &f2, NULL) == 1);
         CHECK(pwrtab_tx_factor(P6, variant, &t, 0, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 125, 25, &f, NULL) == 1 && f == f2);
@@ -524,15 +525,128 @@ static void test_keyup_after_change(void)
         }
         if (i == 0)
             first = f;
-        else if (i == 2)
-            CHECK(f == first);                      /* SSB reads the table at the set figure, as steady */
+        else if (i == 2)                            /* SSB reads the table at the set figure, as steady, and */
+            CHECK(near(f, first * 8438.0f / 10000.0f));   /* takes 0.875 / 1.037 of its drive (review-66 finding 3) */
         else if (i == 5)
-            CHECK(f == prev);                       /* change 4 took a's, the lower */
+            CHECK(f == first && f != prev);         /* back to FM on a: a's FM drive again */
         else if (i > 0)
             CHECK(f != prev);                       /* the change moves the drive: a stale one would show */
         printf("keyup %u: slot %u other %u kind %d factor %.4f\n", i, ch[i].slot, ch[i].other, (int)ch[i].kind, (double)f);
         prev = f;
     }
+}
+
+/* review-66 finding 1 and 2: a lower level asked for (pwrtab_tx_factor_cap's cap_step) wins over the setting:
+ * each path the glue gives it for, and the 28 MHz loop's target. The glue that picks cap_step
+ * (radio_management.c) isn't built on the host. */
+static void test_lower(void)
+{
+    eepromcal_hfp_t t;
+    hfp_fill(&t);
+    const pwrtab_model_t *m = pwrtab_model(P6, 2);
+    uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS];
+    for (unsigned r = 0; r < PWRTAB_ROWS; r++)
+        square_law(tab[r]);
+    uint8_t slot = 2;
+    while (pwrtab_row(m, slot) < 0)
+        slot++;
+    struct { const char *what; pwrtab_kind_t kind; uint8_t cap; } c[] = {
+        { "PA temperature step-down while keyed (FM)", PWRTAB_K_STEADY, 1 },
+        { "PA temperature step-down while keyed (SSB)", PWRTAB_K_SSB, 1 },
+        { "SWR sweep carrier at the lowest step", PWRTAB_K_TUNE, 1 },
+        { "tuner carrier at the lowest step", PWRTAB_K_TUNE, 1 },
+        { "the user's own tune power, step 5", PWRTAB_K_TUNE, 5 },
+        { "AM's hold at step 2", PWRTAB_K_AM, 2 },
+    };
+    for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
+        float f = -1, fc = 0, fset = 0;
+        pwrtab_drive_t o;
+        CHECK(eepromcal_hfp_factor(P6, 2, &t, slot, 0, eepromcal_hfp_step(c[i].cap, 0), &fc));
+        CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, c[i].kind, 500, 25, &fset, NULL) == 1);
+        CHECK(pwrtab_tx_factor_cap(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, c[i].kind, 500, 25, c[i].cap, &f, &o) == 1);
+        CHECK(fc < fset && f == fc && o.lower == 1u && o.capped == 1u);
+        /* the setting already lower: it stays */
+        CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, c[i].kind, 10, 25, &fset, NULL) == 1);
+        CHECK(pwrtab_tx_factor_cap(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, c[i].kind, 10, 25, c[i].cap, &f, &o) == 1);
+        CHECK(f == (fset < fc ? fset : fc) && o.lower == 1u);
+        /* steps (PWR-W off): the step in effect, never above the cap */
+        CHECK(pwrtab_tx_factor_cap(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, c[i].kind, 0, c[i].cap, c[i].cap, &f, NULL) == 1 && f == fc);
+        printf("lower: %s: factor %.4f, at 1 W set %.4f\n", c[i].what, (double)fc, (double)fset);
+    }
+    /* between bands: the lower of both slots' asked steps */
+    uint8_t b = (uint8_t)(slot + 1u);
+    while (pwrtab_row(m, b) < 0)
+        b++;
+    float f = 0, f1 = 0, f2 = 0;
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, slot, 0, 1, &f1) && eepromcal_hfp_factor(P6, 2, &t, b, 0, 1, &f2));
+    CHECK(pwrtab_tx_factor_cap(P6, 2, &t, 0, tab, slot, b, PWRTAB_K_STEADY, 500, 25, 1, &f, NULL) == 1 && f == (f1 < f2 ? f1 : f2));
+    /* the asked step's factor not known: refused, never the setting's */
+    eepromcal_hfp_t none;
+    memset(&none, 0, sizeof none);
+    f = 1;
+    CHECK(pwrtab_tx_factor_cap(P6, 2, &none, 0, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 500, 25, 1, &f, NULL) == 0 && f == 0.0f);
+    /* the 28 MHz loop: 20 W set, step 1 asked for: the step's target */
+    pwrtab_drive_t o;
+    CHECK(pwrtab_tx_factor_cap(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 200, 25, 1, &f, &o) == 1);
+    CHECK(near(pwrtab_loop_target_w(&o, 200, 0.8f, 20.0f), 0.8f));
+    CHECK(pwrtab_tx_factor_cap(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 50, 25, 25, &f, &o) == 1);
+    CHECK(near(pwrtab_loop_target_w(&o, 50, 20.0f, 20.0f), 5.0f));   /* the setting lower: its target */
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 200, 25, &f, &o) == 1);
+    CHECK(near(pwrtab_loop_target_w(&o, 200, 0.8f, 20.0f), 20.0f));  /* none asked: the setting's */
+}
+
+/* review-66 finding 3: the drive ratio per kind; notes 5 and 7 */
+static void test_kinds_and_notes(void)
+{
+    eepromcal_hfp_t t;
+    hfp_fill(&t);
+    const pwrtab_model_t *m = pwrtab_model(P6, 2);
+    uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS];
+    for (unsigned r = 0; r < PWRTAB_ROWS; r++)
+        square_law(tab[r]);
+    uint8_t slot = 2;
+    while (pwrtab_row(m, slot) < 0)
+        slot++;
+    const uint16_t *pts = tab[pwrtab_row(m, slot)];
+    pwrtab_drive_t fm, k;
+    CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 200, 25, &fm) == PWRTAB_OK);
+    const pwrtab_kind_t ratio[] = { PWRTAB_K_SSB, PWRTAB_K_DIGI, PWRTAB_K_TUNE };
+    for (unsigned i = 0; i < 3; i++) {
+        CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, ratio[i], 200, 25, &k) == PWRTAB_OK);
+        CHECK(near(k.step, fm.step) && near(k.factor, fm.factor * 8438.0f / 10000.0f));
+    }
+    CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_CW, 200, 25, &k) == PWRTAB_OK && k.factor == fm.factor);
+    CHECK(near(k.carrier_dw, 200.0f));
+    CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_KINDS, 200, 25, &k) == PWRTAB_BADARG);
+    /* not measured: the user's step, no ratio (the step as before) */
+    uint16_t blank[PWRTAB_POINTS] = { 0 };
+    float sf = 0;
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, slot, 0, eepromcal_hfp_step(7, 0), &sf));
+    CHECK(pwrtab_drive(P6, 2, &t, slot, 0, blank, PWRTAB_K_SSB, 200, 7, &k) == PWRTAB_UNMEASURED && k.factor == sf);
+
+    /* note 5: table B (variant A 3) with a made-up row above its top under step 25: never past the top's factor */
+    for (unsigned i = 0; i + 1u < EEPROMCAL_HFP_STEPS; i++)
+        t.b[slot][i] = 200u;
+    float ftop = 0, f12 = 0;
+    CHECK(eepromcal_hfp_factor(P6, 3, &t, slot, 0, 25, &ftop) && eepromcal_hfp_factor(P6, 3, &t, slot, 0, 12, &f12));
+    CHECK(f12 > ftop);                              /* the row does rise past the top here */
+    CHECK(pwrtab_drive(P6, 3, &t, slot, 0, pts, PWRTAB_K_STEADY, 125, 25, &k) == PWRTAB_OK);
+    CHECK(k.step > 12.0f && k.step < 13.0f && k.factor <= ftop);
+    printf("note 5: step %.2f factor %.4f, top step's %.4f\n", (double)k.step, (double)k.factor, (double)ftop);
+    hfp_fill(&t);
+
+    /* note 7: a neighbour whose table is refused (falling): compared with its step's factor */
+    uint8_t b = (uint8_t)(slot + 1u);
+    while (pwrtab_row(m, b) < 0)
+        b++;
+    const uint8_t s1[] = { 1, 5, 10, 15, 20 };
+    const uint16_t w2[] = { 20, 80, 70, 320, 320 };
+    set(tab[pwrtab_row(m, b)], s1, w2, 5);
+    float fa = 0, f = 0, fs = 0;
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 200, 3, &fa, NULL) == 1);
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, b, 0, eepromcal_hfp_step(3, 0), &fs) && fs < fa);
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, slot, b, PWRTAB_K_STEADY, 200, 3, &f, NULL) == 1 && f == fs);
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, slot, b, PWRTAB_K_STEADY, 200, 25, &f, NULL) == 1 && f == fa);
 }
 
 int main(void)
@@ -547,6 +661,8 @@ int main(void)
     test_watts();
     test_edit();
     test_keyup_after_change();
+    test_lower();
+    test_kinds_and_notes();
     printf("pwrtab: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;
 }

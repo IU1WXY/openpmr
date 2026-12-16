@@ -63,7 +63,11 @@ int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf);   /* power-s
 extern uint16_t pmr171_pwr_w;
 /* pwr-watts: as Pmr171EepromCal_HfFactor, the factor for the key-up: with pmr171_pwr_w set, the band's
  * power table's drive for it (pwrtab_tx_factor), the mode from ts.dmod_mode; a band not measured, step. */
-int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, float *pf);
+int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf);   /* cap: a lower step asked for, 0 none (review-66) */
+/* review-66 note 6: 1 when the power in watts holds 0.1-0.9 W (only a restore can store it) and hz is on the
+ * HF path that reads it: the key-up is refused, with a message naming the setting (fails safe: read as
+ * steps, it would key at the hidden step, up to step 25). */
+int Pmr171EepromCal_PwrWBad(uint32_t hz);
 /* pwr-watts: the 28 MHz FM loop's target in watts from the last Pmr171EepromCal_TxFactor (pwrtab_loop_target_w) */
 float Pmr171EepromCal_LoopTargetW(float step_w, float max_w);
 /* power-steps-3: 1 when the power is steps 1-25: eepromcal_power_steps of the board's model, else the TX row's (a model not read too) */
@@ -91,7 +95,7 @@ uint8_t Pmr171EepromCal_TxBandIndex(uint32_t freq_hz, uint8_t *other);
 /* tx-vu-4: the meter's forward trims at freq_hz (eepromcal_fwd_trims_tx): the drive's band, the other neighbour */
 void Pmr171EepromCal_FwdTrimsTx(uint32_t freq_hz, uint16_t *drive, uint16_t *other);
 /* tx-vu-4: the power factor after a move keyed to hz at our step: never above a key-up's there (eepromcal_hfp_move) */
-float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, float keyed);
+float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, uint8_t cap, float keyed);
 void Pmr171EepromCal_UseCoupling(void);   /* tx-vu-3: the held factors (50-150) into the meter; after UiDriver_Init */
 int Pmr171EepromCal_CouplingHeld(uint32_t freq_hz);   /* tx-vu-2: 1 when the store gave the frequency's coupling factor at start-up (none from 60 MHz) */
 int Pmr171EepromCal_BkCal(int32_t *c);  /* 0: the BK4819 calibration (id 546, 0.1 ppm) loaded, in range */

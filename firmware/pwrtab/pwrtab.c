@@ -7,9 +7,16 @@
 static const pwrtab_model_t models[] = {
     /* the PMR-171: store ids 880-963 (877-878 are other branches'), step 1-25 (power-steps-3),
      * the set figure 1-50 W, points from 2 W (the scaled meter reads 0.01 W below about
-     * 1.15 W real), 7.2 % (0.3 dB) the top rule */
+     * 1.15 W real), 7.2 % (0.3 dB) the top rule. The drive per kind (review-66 finding 3): SSB, the
+     * digital modes and TUNE peak at 1.037 against FM's 0.875 at one factor (docs/reports/tx-power-b.md,
+     * the figure EEPROMCAL_CAP_80M uses), so they take 0.875 / 1.037 of the table's drive, the set figure
+     * then their peak, taking power as the square of the drive: from tx-power-b, not measured on air here.
+     * AM: FM's (its hold at step 2 is the cap, pwrtab_tx_factor_cap). CW: FM's until cw-drive-2 measures it
+     * (CW runs under the set figure: 9.3 W against FM's 23 W at one step, power-watts.md §1). */
     { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, eepromcal_hfp_row_ids, 880u, 1u,
-      (uint8_t)EEPROMCAL_POWER_STEPS, 10u, 500u, 20u, 1072u },
+      (uint8_t)EEPROMCAL_POWER_STEPS, 10u, 500u, 20u, 1072u,
+      { [PWRTAB_K_STEADY] = 10000u, [PWRTAB_K_SSB] = 8438u, [PWRTAB_K_AM] = 10000u,
+        [PWRTAB_K_CW] = 10000u, [PWRTAB_K_DIGI] = 8438u, [PWRTAB_K_TUNE] = 8438u } },
 };
 
 const pwrtab_model_t *pwrtab_model(uint8_t model, uint8_t variant)
@@ -233,7 +240,7 @@ pwrtab_status_t pwrtab_drive(uint8_t model, uint8_t variant, const eepromcal_hfp
     memset(out, 0, sizeof *out);
     const pwrtab_model_t *m = pwrtab_model(model, variant);
     if (!m || pwrtab_row(m, slot) < 0 || set_dw < m->set_min_dw || set_dw > m->set_max_dw
-            || (kind != PWRTAB_K_STEADY && kind != PWRTAB_K_SSB && kind != PWRTAB_K_AM))
+            || (unsigned)kind >= (unsigned)PWRTAB_KINDS)
         return out->st = PWRTAB_BADARG;
     pwrtab_slot_t c;
     pwrtab_check(m, pts, &c);
@@ -275,6 +282,17 @@ pwrtab_status_t pwrtab_drive(uint8_t model, uint8_t variant, const eepromcal_hfp
         out->peak_dw = out->carrier_dw = 0.0f;
         return out->st = PWRTAB_NOFACTOR;
     }
+    if (out->measured) {
+        float ftop;                     /* review-66 note 5: never past the top step's factor, whatever */
+        if (!eepromcal_hfp_factor(model, variant, t, slot, range, out->top_step, &ftop)) {   /* lies between */
+            out->peak_dw = out->carrier_dw = 0.0f;
+            return out->st = PWRTAB_NOFACTOR;
+        }
+        if (f > ftop)
+            f = ftop;
+        if (m->drive_x10000[kind] < 10000u)                 /* finding 3: the kind's drive (Q3); only lowers */
+            f = f * (float)m->drive_x10000[kind] / 10000.0f;
+    }
     out->step = s;
     out->factor = f;
     return out->st = st;
@@ -302,9 +320,10 @@ static int slot_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t,
     return 1;
 }
 
-int pwrtab_tx_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
-                     const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
-                     pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, float *f, pwrtab_drive_t *out)
+int pwrtab_tx_factor_cap(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
+                         const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
+                         pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, uint8_t cap_step,
+                         float *f, pwrtab_drive_t *out)
 {
     pwrtab_drive_t d, o;
     float a = 0.0f, b = 0.0f;
@@ -314,17 +333,46 @@ int pwrtab_tx_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, u
         out = &d;
     if (!f || !t || !tab || !slot_factor(model, variant, t, range, tab, slot, kind, set_dw, user_step, &a, out))
         return 0;
-    if (other != EEPROMCAL_NO_BAND && other != slot
-            && slot_factor(model, variant, t, range, tab, other, kind, set_dw, user_step, &b, &o) && b < a)
-        a = b;                          /* between bands: never above the neighbour (tx-vu-3's rule) */
+    const int nb = other != EEPROMCAL_NO_BAND && other != slot;
+    if (nb) {                           /* between bands: never above the neighbour (tx-vu-3's rule) */
+        if (slot_factor(model, variant, t, range, tab, other, kind, set_dw, user_step, &b, &o)) {
+            if (b < a)
+                a = b;
+        } else if (eepromcal_hfp_factor(model, variant, t, other, range, eepromcal_hfp_step(user_step, range), &b)
+                   && b < a) {
+            a = b;                      /* review-66 note 7: a neighbour whose table is refused: its step's */
+        }
+    }
+    if (cap_step != 0u) {               /* review-66 finding 1: a lower level asked for wins */
+        out->lower = 1u;
+        float c;
+        if (!eepromcal_hfp_factor(model, variant, t, slot, range, eepromcal_hfp_step(cap_step, range), &c))
+            return 0;                   /* the asked level's factor not known: refused, never the setting's */
+        if (nb && eepromcal_hfp_factor(model, variant, t, other, range, eepromcal_hfp_step(cap_step, range), &b)
+                && b < c)
+            c = b;
+        if (c < a) {
+            a = c;
+            out->capped = 1u;
+        }
+    }
     *f = a;
     return 1;
+}
+
+int pwrtab_tx_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
+                     const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
+                     pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, float *f, pwrtab_drive_t *out)
+{
+    return pwrtab_tx_factor_cap(model, variant, t, range, tab, slot, other, kind, set_dw, user_step, 0u, f, out);
 }
 
 float pwrtab_loop_target_w(const pwrtab_drive_t *d, uint16_t set_dw, float step_w, float max_w)
 {
     if (set_dw == 0u || !d || !d->measured || (d->st != PWRTAB_OK && d->st != PWRTAB_MAX))
         return step_w;
-    const float w = d->carrier_dw / 10.0f;
+    float w = d->carrier_dw / 10.0f;
+    if (d->lower && step_w < w)
+        w = step_w;                     /* review-66 finding 1: the lower level asked for */
     return w < max_w ? w : max_w;
 }
