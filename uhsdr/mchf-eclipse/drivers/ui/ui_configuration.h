@@ -682,7 +682,7 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_TUNER_ACCEPT                  568     // PMR-171 tuner: VSWR-TUNER x10, 15-80 (30)
 #define EEPROM_PMR171_TUNER_TIME                    569     // PMR-171 tuner: time limit, 2-40 s (20)
 #define EEPROM_PMR171_TUNER_STEPS                   570     // PMR-171 tuner: readings / 10, 2-100 (16)
-#define EEPROM_PMR171_TUNER_MATCH                   571     // PMR-171 tuner: 12 bands' matches, 4 ids each (571-618), written by the tuner glue
+#define EEPROM_PMR171_TUNER_MATCH                   571     // PMR-171 tuner memory: 24 matches, 2 ids each (571-618), written by the tuner glue (before EEPROM_PMR171_TUNER_MEM: 12 bands' matches, 4 ids each)
 #define EEPROM_PMR171_CRYPT                         619     // PMR-171 Crypt: sealed data on the packet paths, 0 off (default), 1 on (crypt-glue)
 #define EEPROM_PMR171_CRYPT_KEY                     620     // PMR-171 Crypt key: slot 1-4 (1)
 #define EEPROM_PMR171_CRYPT_RX                      621     // PMR-171 Crypt receive: 0 clear and sealed (default), 1 sealed only
@@ -749,7 +749,8 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_CLOCK_SECS                    875     // PMR-171 small-fixes: the clock's seconds, 0 off, 1 shown (default, as before)
 #define EEPROM_PMR171_METER_SCALE                   876     // PMR-171 tx-meter: the power meter's scale, % of the stock's watts, 50-5000, default 100 (the stock's)
 #define EEPROM_PMR171_TUNER_SEARCH                  877     // PMR-171 tuner: search, 0 the stock's (default), 1 ours (long)
-#define EEPROM_FIRST_UNUSED                         878		// change this if new value ids are introduced, must be correct at any time
+#define EEPROM_PMR171_TUNER_MEM                     879     // PMR-171 tuner memory: 1 once 571-618 hold the 24-match form (878 is pa-temp-limit's)
+#define EEPROM_FIRST_UNUSED                         880		// change this if new value ids are introduced, must be correct at any time
 #else
 #define EEPROM_FIRST_UNUSED                         432		// change this if new value ids are introduced, must be correct at any time
 #endif
