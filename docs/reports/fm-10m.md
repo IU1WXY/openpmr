@@ -34,9 +34,12 @@ Brief against the code: the glue is `uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tx
 2. test.11, same settings: the same two readings. Settles whether test.11 climbed (watts well above row 1) or not.
 
 ## Checks
-- In progress, see Next.
+- `git merge origin/master` at `54458372`: 49 commits, no conflicts, none in this job's files.
+- Host `make check test` on `54458372` under the build lock: running, `build/fm-10m-job/fm-10m-tests-3cd835f7.log` (named before the merge; it started after it). Two earlier unlocked runs were stopped as superseded.
+- Not run yet: `tools/build-uhsdr.sh firmware-pmr171`, `tools/panelsim/check.py`, `pytest tools/txtick`.
+- Draft PR #36. Issue #15 comment posted (no tester named).
 
 ## Docs made out of date
 - `docs/reports/txc-fm-digi.md` § txc-fm-digi-2 describes the unguarded loop as what ships.
 
-Next: host `make check test` on `3cd835f7` (running, `build/fm-10m-job/check-3cd835f7.log`), then `tools/build-uhsdr.sh firmware-pmr171`, panelsim check, `pytest tools/txtick`, merge `origin/master`, draft PR, issue #15 comment.
+Next: wait for the host run; then `tools/build-uhsdr.sh firmware-pmr171` (detached), the panelsim check and `pytest tools/txtick` on `54458372`.
