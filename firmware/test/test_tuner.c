@@ -137,6 +137,60 @@ static void setup(tun_t *t, pctx_t *pc, const tun_cfg_t *c)
 
 static tun_t T;   /* big: keep it off the stack */
 
+/* The tune carrier's mode, in the glue's order (pmr171_tuner_glue.c): take the radio's mode and set
+ * CW, the TX check (tun_start), the tune, the mode back at its end.  Ways a tune ends: */
+enum { M_LSB, M_USB, M_CW, M_AM, M_FM, M_DIGI, M_N };
+enum { W_DONE, W_FAIL, W_RANGE, W_LOCK, W_KEYUP, W_TRIP, W_PTT, W_STOP, W_POWER, W_UNKEY, W_POWEROFF, W_N };
+static int same_radio(const tun_radio_t *a, const tun_radio_t *b)
+{
+    return a->mode == b->mode && a->cw_lsb == b->cw_lsb && a->digi_lsb == b->digi_lsb && a->digital == b->digital
+        && a->filter == b->filter && a->dial_hz == b->dial_hz;
+}
+static uint8_t range_out;
+static uint32_t hz_out;   /* a range and frequency the policy refuses (found in main) */
+static tun_result_t keep_case(const tun_radio_t *user, int way, const tun_cfg_t *cfg, int *keyed)
+{
+    static const sim_t s20 = { 14.2e6, 100.0 + I * 0, 1.0f }, none = { 0, 0, 0 }, hard = { 7.1e6, 600.0 + I * 300, 1.0f };
+    pctx_t pc;
+    tun_modekeep_t k;
+    memset(&k, 0, sizeof k);
+    setup(&T, &pc, cfg);
+    tun_radio_t before = *user, radio, set, back;
+    before.dial_hz = way == W_RANGE ? hz_out : way <= W_FAIL ? 14200000u : 7100000u;
+    radio = before;
+    if (way == W_RANGE) txp_set_tx_range(&pc.pol, range_out);
+    if (way == W_LOCK) txp_set_tx_lock(&pc.pol, 1);
+    CHECK(tun_mode_take(&k, &radio, M_CW, &set), "take saves");
+    radio = set;
+    CHECK(radio.mode == M_CW && radio.dial_hz == before.dial_hz && radio.filter == 0 && radio.cw_lsb == before.cw_lsb
+          && radio.digi_lsb == before.digi_lsb && radio.digital == before.digital, "CW at the same dial, sides kept");
+    CHECK(!tun_mode_take(&k, &radio, M_CW, &set) && same_radio(&k.saved, &before) && set.mode == M_CW,
+          "a second take keeps the user's mode, not CW");
+    *keyed = 0;
+    tun_result_t r = tun_start(&T, radio.dial_hz);
+    if (r == TUN_RES_NONE) {
+        if (way == W_POWEROFF) {   /* power off in the middle: the glue gives the mode back before the save */
+            tun_in_t in; tun_out_t o;
+            memset(&in, 0, sizeof in);
+            in.dt_ms = 10; in.power_is_lowest = 1; in.tot_s = 61;
+            for (int i = 0; i < 5; i++) { tun_tick(&T, &in, &o); in.keyed = o.key; if (o.key) *keyed = 1; }
+            CHECK(T.state == TUN_TUNING, "still tuning at the power-off");
+        } else {
+            static const int ev[W_N] = { [W_KEYUP] = 6, [W_TRIP] = 1, [W_PTT] = 2, [W_STOP] = 3, [W_POWER] = 4, [W_UNKEY] = 5 };
+            const sim_t *s = way == W_DONE ? &s20 : way == W_FAIL ? &none : &hard;
+            run_t rr = run(&T, s, ev[way] == 6 ? 0 : 7, ev[way], TXPR_VSWR_HIGH, &pc);
+            *keyed = rr.key_seen;
+            CHECK(T.state != TUN_TUNING, "way %d ended", way);
+        }
+        r = T.result;
+    }
+    CHECK(tun_mode_give(&k, &back), "given back");
+    radio = back;
+    CHECK(same_radio(&radio, &before), "way %d: mode %u back (now %u)", way, before.mode, radio.mode);
+    CHECK(!tun_mode_give(&k, &back) && !k.held, "given back once");
+    return r;
+}
+
 int main(void)
 {
     pctx_t pc;
@@ -420,6 +474,37 @@ int main(void)
             tun_rly_done(&R, &a, 1);
         }
         CHECK(pulses == 3 && seen == ((1u << 2) | (1u << 4) | (1u << 13)), "the first band match: only what differs (%d)", pulses);
+    }
+
+    {   /* the tune carrier in CW, as the stock; every mode back after every end */
+        int found = 0;
+        for (uint8_t rg = 0; rg < TXP_RANGE_COUNT && !found; rg++)
+            for (size_t i = 0; i < sizeof probe / sizeof probe[0] && !found; i++) {
+                txp_settings_t ps; txp_settings_default(&ps); txp_set_tx_range(&ps, rg);
+                if (tun_band(probe[i]) != TUN_NO_BAND && txp_check(&ps, probe[i], TXP_MODE_CW) != TXP_OK) {
+                    range_out = rg; hz_out = probe[i]; found = 1;
+                }
+            }
+        CHECK(found, "a frequency some TX range refuses, inside the tuner's bands");
+        static const tun_radio_t users[M_N] = {
+            { M_LSB, 1, 1, 0, 3, 0 }, { M_USB, 0, 0, 0, 4, 0 }, { M_CW, 1, 0, 0, 2, 0 },
+            { M_AM, 0, 1, 0, 6, 0 }, { M_FM, 1, 1, 0, 7, 0 }, { M_DIGI, 0, 1, 2, 5, 0 } };
+        for (int m = 0; m < M_N; m++)
+            for (int w = 0; w < W_N; w++) {
+                int keyed = 0;
+                const tun_result_t r = keep_case(&users[m], w, &cfg, &keyed);
+                if (w == W_DONE) CHECK(r == TUN_RES_MATCHED && keyed, "mode %d: done, matched", m);
+                if (w == W_FAIL) CHECK(r != TUN_RES_MATCHED && r != TUN_RES_NONE, "mode %d: failed (%d)", m, r);
+                if (w == W_RANGE || w == W_LOCK)
+                    CHECK(r == TUN_RES_POLICY && !keyed && T.state == TUN_BYPASSED, "mode %d way %d: never starts outside the TX range (%d)", m, w, r);
+                if (w == W_KEYUP) CHECK(r == TUN_RES_POLICY && !keyed, "mode %d: refused at the key-up", m);
+                if (w == W_TRIP) CHECK(r == TUN_RES_PROTECT && keyed, "mode %d: trip", m);
+                if (w == W_PTT) CHECK(r == TUN_RES_PTT, "mode %d: PTT", m);
+                if (w == W_STOP) CHECK(r == TUN_RES_STOP, "mode %d: stopped", m);
+                if (w == W_POWER) CHECK(r == TUN_RES_POWER, "mode %d: power up", m);
+                if (w == W_UNKEY) CHECK(r == TUN_RES_UNKEYED, "mode %d: unkeyed", m);
+                if (w == W_POWEROFF) CHECK(r == TUN_RES_NONE, "mode %d: power-off in the middle", m);
+            }
     }
 
     printf("test_tuner: %d checks, %d failed\n", checks, fails);

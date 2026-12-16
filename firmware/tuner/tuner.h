@@ -211,6 +211,20 @@ tun_icon_t   tun_icon(const tun_t *t, int on);
  * The TX timer and every other protection still hold. */
 _Bool        tun_swr_trip_held(const tun_t *t);
 
+/* ---- the tune carrier's mode (the stock's key helper, docs/stock-firmware.md tuner bullet) ----
+ * The stock saves the mode, sets CW for the tune carrier and puts the mode back after it.  The glue
+ * takes the radio's mode here before the tune's TX check (so the check is CW's), sets what take
+ * returns, and gives it back at every end: done, failed, refused, stopped, a protection trip, and
+ * the power-off save (so the next start-up has the user's mode).  mode and digital are the glue's
+ * own numbers; filter 0 is the mode's own (last used) filter. */
+typedef struct { uint8_t mode, cw_lsb, digi_lsb, digital; uint16_t filter; uint32_t dial_hz; } tun_radio_t;
+typedef struct { tun_radio_t saved; uint8_t held; } tun_modekeep_t;
+/* Saves *now (once: a second take while held keeps the first) and fills *set: cw_mode at the same
+ * dial, the sidebands and digital mode as they are, the CW mode's own filter.  1 when it saved. */
+int          tun_mode_take(tun_modekeep_t *k, const tun_radio_t *now, uint8_t cw_mode, tun_radio_t *set);
+/* 1 once per take: *back is the saved radio, and the keeper is empty again. */
+int          tun_mode_give(tun_modekeep_t *k, tun_radio_t *back);
+
 /* ---- the relay planner (the glue drives the expanders) ----------------------
  * 20 latching relays, two coil codes each in one of three 4-bit groups: relays
  * 0-3 in group 0, 4-11 in group 1, 12-19 in group 2.  The stock's codes

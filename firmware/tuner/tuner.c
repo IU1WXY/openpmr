@@ -586,6 +586,30 @@ const char *tun_result_text(tun_result_t r)
     return (unsigned)r < TUN_RES_COUNT ? txt[r] : "?";
 }
 
+/* ---- the tune carrier's mode ------------------------------------------------ */
+int tun_mode_take(tun_modekeep_t *k, const tun_radio_t *now, uint8_t cw_mode, tun_radio_t *set)
+{
+    const int saved = !k->held;
+    if (saved) {
+        k->saved = *now;
+        k->held = 1;
+    }
+    *set = *now;
+    set->mode = cw_mode;
+    set->filter = 0;
+    set->dial_hz = k->saved.dial_hz;   /* the dial stays where the user left it */
+    return saved;
+}
+
+int tun_mode_give(tun_modekeep_t *k, tun_radio_t *back)
+{
+    if (!k->held)
+        return 0;
+    *back = k->saved;
+    k->held = 0;
+    return 1;
+}
+
 /* ---- the relay planner ------------------------------------------------------ */
 static const uint8_t rly_base[TUN_RLY_N] = { 0, 10, 8, 14, 0, 2, 4, 6, 12, 14, 8, 10, 0, 2, 4, 6, 12, 14, 8, 10 };
 
