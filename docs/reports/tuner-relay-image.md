@@ -20,15 +20,15 @@ The brief names `tools/run.py`; the row is in `tools/swd/run.py` (the file that 
 - `rly` layout: `tun_rly_t` (want, latched, known, then hold/g/prev bytes, pulses, fails): 6 words.
 - The row reads our firmware's shadows of the expander outputs, not the chips' pins: the owner's ears check the clicks.
 
-## Checks (not finished: the call budget ran out while the builds waited on the build lock)
-- Base `firmware-pmr171` on `beb2c2ad` (before any fork change): rc 0, 314 s; `.bin` kept as `build/tuner-relay-image/base-fw-i40h7-pmr171.bin`, SHA-256 starts `8f6107fb110130bb`.
-- `tools/swd` tests `-k "tuner_relays or symbol"`: 23 passed on `9a0d8d1c`. The full `tools/swd` run was cut off by its 170 s timeout (not a failure, not a pass).
-- `make -s -C firmware check test`: started on `66ce37f1`, stopped by me on the coordinator's note (it ran beside a queued build); no result.
-- `66ce37f1` merges `origin/master` (10 commits, 0 conflicts, docs only: no fork file).
+## Checks
+- Base `firmware-pmr171` (HEAD `4d45443a` when built, no fork change): rc 0; `.bin` kept as `build/tuner-relay-image/base-fw-i40h7-pmr171.bin`.
+- `firmware-pmr171` after the change (HEAD `81a1e83d`): rc 0; layout, legacy, EEPROM, NOR, pins, saicheck and the negative tests ok.
+- Byte compare of the two `.bin`: 13 bytes differ, all inside the strings the build stamps in: the fork commit (`PMR171_FORK_COMMIT`, `git rev-parse --short=8 HEAD`, 7 of 8 characters) and the build time, twice (3 characters each). Every other byte is the same: the normal image's code and data are unchanged.
+- `firmware-pmr171-tunerrelays` (coordinator's run, third try; the first gave up on the build lock): rc 0, warnings 36 (as the normal image), errors 0; layout, legacy, EEPROM, NOR and full pin checks ok. Its ELF lists `rly`, `tuning.lto_priv.0`, `pend_start.lto_priv.0`, `pmr171_tuner_on` and `pmr171_expanders` (28 bytes) once each, the names and sizes the row needs.
+- `tools/swd` tests `-k "tuner_relays or symbol"`: 23 passed on `9a0d8d1c`.
+- On `81a1e83d`, under the build lock: `make -s -j8 -C firmware check test` exit 0; full `tools/swd` pytest: still running at hand-back (pid 1943923, log `build/tuner-relay-image-tests.log`).
+- `66ce37f1` merges `origin/master` (10 commits, 0 conflicts, docs only).
 - Full check needed: the coordinator runs `tools/merge-check.sh`.
 
 ## Next
-- Running, handed back: pid 1763571 (process group 1763573), waiting on the build lock at 03:52 UTC; it builds `firmware-pmr171`, then `firmware-pmr171-tunerrelays`, from the sources of `fea71b54` (unchanged since). Logs: `build/tuner-relay-image-firmware-pmr171.log`, `build/tuner-relay-image-firmware-pmr171-tunerrelays.log`.
-- When it ends: both rc 0; `cmp build/tuner-relay-image/base-fw-i40h7-pmr171.bin build/uhsdr/fw-i40h7-pmr171.bin` must print nothing (the normal image unchanged); `arm-none-eabi-nm build/uhsdr/fw-i40h7-pmr171-tunerrelays.elf` must list `rly`, `tuning.lto_priv.N`, `pend_start.lto_priv.N` once each.
-- Then the host tests under the lock, detached: `flock -w 1500 "${XDG_RUNTIME_DIR:-/tmp}/pmr171-build.lock" tools/capped.sh make -s -C firmware check test`, and the full `tools/swd` pytest.
 - The owner at the radio: `docs/device-runs.md`, "Plan: the tuner relays on our image" (no key-up; listen for clicks).
