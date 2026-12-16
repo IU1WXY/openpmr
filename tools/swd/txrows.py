@@ -34,8 +34,14 @@ STEPS = 25                                   # PMR171_POWER_STEPS: the step is 2
 TX_BANDS = ((7000000, 7200000, "40 m"), (14000000, 14350000, "20 m"), (144000000, 146000000, "2 m"))
 FIELDS = {"step": "ts.power_level", "dial": "df.tune_new", "mode": "ts.dmod_mode",
           "txrx": "ts.txrx_mode", "pitch": "ts.cw_sidetone_freq", "split": "ts.vfo_mem_mode",
-          "tune": "ts.tune_power_level"}
+          "tune": "ts.tune_power_level", "xit": "'pmr171_uikeys_glue.c'::st.rx.sel"}
 SPLIT_BIT = 0x80                             # VFO_MEM_MODE_SPLIT in ts.vfo_mem_mode
+# R/X's pick (uikeys.h uk_rx_t.sel): XIT adds its offset to the TX frequency at the key-up, so a row refuses
+# while it is picked, as for split. RIT moves receive only (UHSDR's ts.rit_value), so it is no guard.
+UK_RX_XIT = 2
+# The row's key time is its hold, or the end of its trip window (row 18's TX timer may unkey up to 42 s);
+# "unkey now" prints this long after it, for the person's release and one poll.
+KEY_GRACE_S = 2
 TUNE_KEEP = 25                               # PA_LEVEL_TUNE_KEEP_CURRENT: TUNE keeps ts.power_level
 # Before a key-up above step 1: a step-1 key-up (rows 2-4) into the same antenna on the same band, with
 # a valid SWR at most this (the review of PR #34: antenna and SWR confirmed before the higher steps).
@@ -67,8 +73,8 @@ ROWS = {r["n"]: r for r in (
       settles="the scale ratio at step 25, and whether rows 5-8 agree within 10 %"),
     R(9, "step 25 again: ours within 10 % of the owner's meter", step=25, watts=True, within=0.10,
       settles="whether the meter scale shows the owner's watts"),
-    R(10, "watt limit on, HF 10 W, step 25: it unkeys", step=25, flag_after=(2, "the watt limit acted"),
-      set="Watt limit on, HF 10 W", settles="that the watt limit acts"),
+    R(10, "the watt limit at 10 W (setting 673), step 25: it unkeys", step=25, flag_after=(2, "the watt limit acted"),
+      need={673: 10, 672: 1}, settles="that the watt limit acts"),
     R(11, "CW 7.030 MHz, straight key-down, step 5, exp 0 bit 3 as the stock leaves it", mode=CW, step=5,
       hz=7030000, key="straight key down, 3 s", exp0_bit3=None, settles="exp 0 bit 3 keyed in CW"),
     R(12, "CW step 25: watts, and where a second receiver hears the carrier", mode=CW, step=25, hz=7030000,
@@ -140,6 +146,56 @@ def resolve(elf, rows_dir):
     with open(cache, "w") as f:
         json.dump(out, f)
     return out
+
+
+def key_deadline(sp):
+    """Seconds from the key-up to the row's "still keyed: unkey now": its key time, plus KEY_GRACE_S."""
+    t = sp["hold"]
+    if sp.get("trip") and sp["trip"][2] < 10 ** 9:
+        t = max(t, sp["trip"][2] / 1000.0)
+    return t + KEY_GRACE_S
+
+
+def settings_by_id(elf, rows_dir, ids):
+    """{id: (address, label, lo, hi)} for settings ids in this ELF, by gdb, cached by the ELF's hash: the
+    address from the store's descriptor (ConfigEntryInfo: the RAM value the store loads), the label and
+    range from the settings table (st_table), as the firmware names it. An id in either table only is left out."""
+    h = hashlib.sha256(open(elf, "rb").read()).hexdigest()[:16]
+    cache = os.path.join(rows_dir, "settings-%s.json" % h)
+    if os.path.exists(cache):
+        with open(cache) as f:
+            c = json.load(f)
+        if {str(i) for i in ids} <= set(c):
+            return {int(k): tuple(v) for k, v in c.items() if v}
+    exe = gdb_exe()
+    if not exe:
+        raise Refused("no gdb on PATH to find settings %s" % ", ".join(str(i) for i in ids))
+    argv = [exe, "-batch", "-nx", "-iex", "set debuginfod enabled off", "-ex", "set print elements unlimited",
+            "-ex", "set print repeats unlimited", "-ex", "set print pretty off",
+            "-ex", "echo @@0\\n", "-ex", "print ConfigEntryInfo", "-ex", "echo @@1\\n", "-ex", "print st_table"]
+    try:
+        p = subprocess.run(argv + [elf], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, timeout=300,
+                           env=dict(os.environ, DEBUGINFOD_URLS=""))
+    except subprocess.TimeoutExpired:
+        raise Refused("gdb took longer than 300 s on %s" % elf)
+    parts = re.split(r"^@@(\d+)$", p.stdout, flags=re.M)
+    got = {int(parts[i]): parts[i + 1] for i in range(1, len(parts) - 1, 2)}
+    out = {}
+    for i in ids:
+        a = re.search(r"\bid = %d, val_ptr = (?:\([^)]*\) )?0x([0-9a-f]+)" % i, got.get(0, ""))
+        t = re.search(r"\{key = %d, [^{}]*?\blo = (-?\d+), hi = (-?\d+), [^{}]*?\blabel = 0x[0-9a-f]+ \"([^\"]*)\""
+                      % i, got.get(1, ""))
+        ok = a and t and any(lo <= int(a.group(1), 16) < hi for lo, hi in run.RAM_SPANS)
+        out[str(i)] = [int(a.group(1), 16), t.group(3), int(t.group(1)), int(t.group(2))] if ok else None
+    os.makedirs(rows_dir, exist_ok=True)
+    with open(cache, "w") as f:
+        json.dump(out, f)
+    return {int(k): tuple(v) for k, v in out.items() if v}
+
+
+def setting_text(s, v):
+    return ("on" if v else "off") if (s[2], s[3]) == (0, 1) else "%d W" % v
 
 
 def field(reads, f):
@@ -382,6 +438,18 @@ def guards(row, st, f):
         raise Refused("split could not be read (%s)" % FIELDS["split"])
     if split & SPLIT_BIT:
         raise Refused("split is on (%s = 0x%02x): the row keys on the dial; turn split off" % (FIELDS["split"], split))
+    xit = field(st, f.get("xit"))
+    if xit is None:
+        raise Refused("XIT could not be read (%s)" % FIELDS["xit"])
+    if xit == UK_RX_XIT:
+        raise Refused("XIT is on (%s = %d): the key-up would move off the dial; press R/X until RIT and XIT are off"
+                      % (FIELDS["xit"], xit))
+    for i, s in sorted(getattr(row, "settings", {}).items(), reverse=True):
+        v = field(st, (s[0], 1))
+        row.add("%s (setting %d): %s" % (s[1], i, "not read" if v is None else setting_text(s, v)), show=True)
+        if v != sp["need"][i]:
+            raise Refused("%s (setting %d) is %s, the row needs %s: set it first"
+                          % (s[1], i, "not read" if v is None else setting_text(s, v), setting_text(s, sp["need"][i])))
     dial = field(st, f["dial"])
     band = [b for b in TX_BANDS if dial is not None and b[0] <= dial <= b[1]]
     if not band:
@@ -451,12 +519,16 @@ def keyup(row, f, txl, exps, c0, extra):
             want = sp["exp0_bit3"]
             row.check("keyed exp 0 0x%04x: bit 3 %d%s" % (e[0], b, "" if want is None else
                       " (the row needs %d: %s)" % (want, "yes" if b == want else "no")), want is None or b == want)
-        cap = sp["hold"] + 60
+        cap, warn_at, warned = sp["hold"] + 60, key_deadline(sp), False
         while time.monotonic() - keyed_at < cap:
             rd = row.session("poll", poll)
             w = txl_state(rd, txl)
             if not w[11] & 1:
                 break
+            if not warned and time.monotonic() - keyed_at >= warn_at:
+                warned = True
+                row.add("still keyed %d s after the key-up, past the row's key time: unkey now"
+                        % (time.monotonic() - keyed_at), show=True)
             time.sleep(POLL_S)
         else:
             row.fail("still keyed %d s after the key-up: unkey now; the row is not settled" % cap)
@@ -526,6 +598,15 @@ def do_row(row):
     if a.swd_khz:
         run.set_swd_khz(a.swd_khz)
     f = resolve(a.elf, a.rows_dir)
+    if sp.get("need"):   # read by id, named as this image's settings table names them (before and after #61)
+        row.settings = settings_by_id(a.elf, a.rows_dir, sorted(sp["need"]))
+        if max(sp["need"]) not in row.settings:
+            raise Refused("this image has no setting %d (in ConfigEntryInfo and st_table)" % max(sp["need"]))
+        if any(s[3] > 255 for s in row.settings.values()):
+            raise Refused("internal: a setting wider than one byte")
+        sp["set"] = ", ".join("%s %s" % (s[1], setting_text(s, sp["need"][i]))
+                              for i, s in sorted(row.settings.items(), reverse=True))
+        row.add("set: %s" % sp["set"], show=True)
     row.add("fields: " + ", ".join("%s %s" % (k, "0x%08x/%d" % v if v else "not found") for k, v in f.items()))
     txl = run.diag_symbol(a.elf, run.TXL_SYM, run.TXL_WORDS, need=False)
     if txl is None and sp["keyup"]:
@@ -546,7 +627,8 @@ def do_row(row):
         return 0
     g, gl = run.run_guards(row.rec)
     row.add(gl, show=True)
-    cmds = ["init"] + ["mdb 0x%08x %d" % v for v in f.values() if v] + ["mdw 0x%08x %d" % (txl, run.TXL_WORDS), "shutdown"]
+    cmds = ["init"] + ["mdb 0x%08x %d" % v for v in f.values() if v] + [
+        "mdb 0x%08x 1" % s[0] for s in getattr(row, "settings", {}).values()] + ["mdw 0x%08x %d" % (txl, run.TXL_WORDS), "shutdown"]
     st = row.session("state", cmds)
     w0 = txl_state(st, txl)
     if w0[11] & 1:

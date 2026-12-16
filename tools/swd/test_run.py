@@ -3136,9 +3136,21 @@ def test_swd_khz_sets_adapter_speed(rig):
 TXL, EXPS = 0x24000804, 0x24003000
 TXF = {"ts.power_level": (0x2400940C, 1), "ts.txrx_mode": (0x2400938A, 1), "df.tune_new": (0x2400BD38, 4),
        "ts.dmod_mode": (0x24009394, 1), "ts.cw_sidetone_freq": (0x240093A0, 2), "ts.vfo_mem_mode": (0x24009390, 1),
-       "ts.tune_power_level": (0x2400940D, 1)}
+       "ts.tune_power_level": (0x2400940D, 1), "'pmr171_uikeys_glue.c'::st.rx.sel": (0x2400A001, 1)}
+XITF = "'pmr171_uikeys_glue.c'::st.rx.sel"
+WATT_ON, WATT_W = 0x24003300, 0x24003301
+# gdb's print of the two tables, as the image before #61 has them (672 and 673) and after (673 renamed)
+GDB_TABLES = {"ConfigEntryInfo": "{{typeId = 1, id = 672, val_ptr = 0x%x <pmr171_watt_on>, val_default = 1}, "
+              "{typeId = 1, id = 673, val_ptr = 0x%x <pmr171_watt_w>, val_default = 21}}" % (WATT_ON, WATT_W),
+              "st_table": "{{key = 672, group = 2 '\\002', kind = 1 '\\001', mul = 1 '\\001', lo = 0, hi = 1, step = 1, "
+              "label = 0x8123 \"Watt limit\", unit = 0x8130 \"\"}, {key = 673, group = 2 '\\002', mul = 1 '\\001', "
+              "lo = 1, hi = 50, step = 1, label = 0x8140 \"HF watt limit\", unit = 0x8150 \" W\"}}"}
+GDB_TABLES_61 = {"ConfigEntryInfo": "{{typeId = 1, id = 673, val_ptr = 0x%x <pmr171_watt_w>, val_default = 21}}" % WATT_W,
+                 "st_table": "{{key = 673, group = 2 '\\002', mul = 1 '\\001', lo = 1, hi = 50, step = 1, "
+                 "label = 0x8140 \"Watt protection\", unit = 0x8150 \" W\"}}"}
 FAKE_GDB = r'''import json, os, sys
 f = json.loads(os.environ.get("STANDIN_GDB", "{}"))
+P = json.loads(os.environ.get("STANDIN_GDB_PRINT", "{}"))
 with open(os.environ["STANDIN_GDB_LOG"], "a") as log:
     log.write("gdb\n")
 a, k = sys.argv[1:], 0
@@ -3156,12 +3168,15 @@ for i, x in enumerate(a[:-1]):
         k += 1
         v = f.get(e[13:-1])
         print("$%d = %d" % (k, v[1]) if v else 'No symbol "x" in current context.')
+    elif e.startswith("print ") and e[6:] in P:
+        k += 1
+        print("$%d = %s" % (k, P[e[6:]]))
 '''
 
 
 def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1, 1, 1, 1, 1),
            flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=25,
-           scale=2300, confirm=True):
+           scale=2300, confirm=True, xit=0, tables=GDB_TABLES, watt=(1, 10)):
     """A diag image with pmr171_txlast and pmr171_expanders; the key-up's words change across sessions."""
     nm = "2400219c 00000040 B pmr171_diag"
     if syms:
@@ -3173,11 +3188,15 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
     g.write_text("#!/bin/sh\nexec %s -I -c %s \"$@\"\n" % (shlex.quote(sys.executable), shlex.quote(FAKE_GDB)))
     g.chmod(0o755)
     rig.env.update(STANDIN_GDB=json.dumps({k: list(v) for k, v in fields.items()}),
-                   STANDIN_GDB_LOG=str(rig.tmp / "gdb.log"), PMR171_TXROW_POLL_S="0")
+                   STANDIN_GDB_LOG=str(rig.tmp / "gdb.log"), PMR171_TXROW_POLL_S="0",
+                   STANDIN_GDB_PRINT=json.dumps(tables))
     b = rig.mem["bytes"]
     b.update({"0x%08x" % TXF["ts.power_level"][0]: 25 - step, "0x%08x" % TXF["ts.txrx_mode"][0]: txrx,
               "0x%08x" % TXF["ts.dmod_mode"][0]: mode, "0x240030be": 1,
-              "0x%08x" % TXF["ts.vfo_mem_mode"][0]: split, "0x%08x" % TXF["ts.tune_power_level"][0]: tune})
+              "0x%08x" % TXF["ts.vfo_mem_mode"][0]: split, "0x%08x" % TXF["ts.tune_power_level"][0]: tune,
+              "0x%08x" % WATT_ON: watt[0], "0x%08x" % WATT_W: watt[1]})
+    if XITF in TXF:
+        b["0x%08x" % TXF[XITF][0]] = xit
     b.update({"0x%08x" % (TXF["df.tune_new"][0] + i): hz >> 8 * i & 0xFF for i in range(4)})
     b.update({"0x%08x" % (TXF["ts.cw_sidetone_freq"][0] + i): pitch >> 8 * i & 0xFF for i in range(2)})
     w = [0x54584C32, 0, 7165000, ms, 5000, 100, 110, step, 1000, 1000, 100 | scale << 16, 0, 31, 0, 0]   # TXL2, 15 words
@@ -3244,6 +3263,11 @@ def test_tx_row_waits_for_the_owner_reads_keyed_and_after(rig):
     ("5", dict(split=0x80), (), "split is on (ts.vfo_mem_mode = 0x80): the row keys on the dial"),
     ("5", dict(fields={k: v for k, v in TXF.items() if k != "ts.vfo_mem_mode"}), (), "split could not be read"),
     ("16", dict(step=25, tune=24), (), "power step 1, the row needs step 25"),
+    ("5", dict(xit=2), (), "XIT is on ('pmr171_uikeys_glue.c'::st.rx.sel = 2): the key-up would move off the dial"),
+    ("5", dict(fields={k: v for k, v in TXF.items() if k != XITF}), (), "XIT could not be read"),
+    ("10", dict(step=25, watt=(1, 21)), (), "HF watt limit (setting 673) is 21 W, the row needs 10 W: set it first"),
+    ("10", dict(step=25, watt=(0, 10)), (), "Watt limit (setting 672) is off, the row needs on: set it first"),
+    ("10", dict(step=25, tables={}), (), "this image has no setting 673"),
 ])
 def test_tx_row_guards_refuse_before_any_key_up(rig, n, kw, extra, why):
     if n == "2" and kw.get("step") == 1 and "--swd-khz" in extra:
@@ -3531,3 +3555,50 @@ def test_tx_row_probe_type_reaches_the_nested_rows(rig):
                             "adapter serial 801234567"], argv
         assert argv.count("transport select swd") == 1 and "interface/stlink.cfg" not in argv, argv
     assert tx_run(rig, "5", elf, "--probe-serial", "80 12").returncode != 0
+
+
+def test_tx_row_rit_is_no_guard(rig):
+    """R/X on RIT (1) moves receive only: the row keys as usual. XIT (2) refuses (the guards' table)."""
+    elf = tx_rig(rig, xit=1)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 0 and "the owner keys now" in p.stdout, p.stdout
+
+
+def test_tx_row_10_reads_the_watt_setting_by_id(rig):
+    """Row 10 reads setting 673 (and 672 where the image has it) by id, named as the image's settings table
+    names it: "HF watt limit" before #61, "Watt protection" after."""
+    for tables, names in ((GDB_TABLES, ("HF watt limit (setting 673): 10 W", "Watt limit (setting 672): on",
+                                        "set first: HF watt limit 10 W, Watt limit on")),
+                          (GDB_TABLES_61, ("Watt protection (setting 673): 10 W", "set first: Watt protection 10 W"))):
+        shutil.rmtree(str(rig.tmp / "rows"), ignore_errors=True)
+        elf = tx_rig(rig, step=25, tables=tables, flags=(0, 0, 1, 3, 2, 2, 2, 2))
+        p = tx_run(rig, "10", elf)
+        assert p.returncode == 0 and all(n in p.stdout for n in names), p.stdout
+        assert ("Watt limit (setting 672)" in p.stdout) == (tables is GDB_TABLES), p.stdout
+
+
+def test_tx_row_still_keyed_at_the_rows_key_time():
+    """"still keyed: unkey now" comes at the row's key time plus KEY_GRACE_S, not 60 s later; row 18's key
+    time runs to the end of its TX timer window (42 s)."""
+    import types
+    spec = importlib.util.spec_from_file_location("pmr171_txrows_k", os.path.join(os.path.dirname(
+        os.path.abspath(__file__)), "txrows.py"))
+    t = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(t)
+    assert t.key_deadline(t.ROWS[5]) == 3 + t.KEY_GRACE_S and t.key_deadline(t.ROWS[18]) == 42 + t.KEY_GRACE_S
+    clk, lines, fails = [0.0], [], []
+    def session(title, cmds):
+        clk[0] += 1.0
+        return [clk[0]]
+    def state(rd, txl):   # keyed from the first poll until 9 s, then released
+        return [t.run.TXL_MAGIC, 1, 7165000, 9000, 0, 0, 0, 5, 0, 0, 0, 1 if rd[0] < 9 else 0, 0, 0, 0]
+    t.time = types.SimpleNamespace(monotonic=lambda: clk[0], sleep=lambda s: None)
+    t.txl_state, t.exp_rows = state, lambda rd, e: None
+    t.row_step = lambda sp, rd, f: (5, "ts.power_level", 20)
+    row = types.SimpleNamespace(spec=t.ROWS[5], args=types.SimpleNamespace(wait=30, antenna="x", key_by="owner", elf="x.elf"),
+                                session=session, sub=lambda *a: (0, []), check=lambda l, ok: None,
+                                add=lambda *l, show=False: lines.extend((clk[0], x) for x in l),
+                                fail=fails.append)
+    w = t.keyup(row, {"step": (1, 1)}, 0, None, 0, [])
+    warn = [c for c, l in lines if l.startswith("still keyed")]
+    assert w is not None and not fails and len(warn) == 1 and warn[0] <= 3 + t.KEY_GRACE_S + 1, (warn, lines)
