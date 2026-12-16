@@ -1,6 +1,6 @@
 # Stock CAT bench: results (interim, 15 Dec 2026)
 
-Results of `docs/test-plan-2026-12-15-stock-cat.md`, run on 15 Dec 2026 from about 19:00 to 19:50 America/Los_Angeles, with Aram at the radio. Interim: A1, A5 and A2 are done; B, A3, A4, the R and C tests have not run. Raw logs stay local; they hold the serial number and channel 0's content.
+Results of `docs/test-plan-2026-12-15-stock-cat.md`, run on 15 Dec 2026 from about 19:00 to 19:50 America/Los_Angeles, with Aram at the radio. Interim: A1, A5, A2 and B are done; A3, A4, the R and C tests have not run. Raw logs stay local; they hold the serial number and channel 0's content.
 
 ## Setup
 
@@ -68,6 +68,17 @@ The supply's 3 A limit was reached at the lowest power step, so the brown-outs t
 
 This radio comes up on a fixed default frequency after a cold boot (a brown-out is one), not the session frequency, and the brown-outs also set TX-EN back on. The script now refuses to key unless the displayed frequency is the session frequency.
 
+### B, 0x07 polarity [KEYS TX]
+
+TX-EN on; no line request at all (pyusb), so RTS couldn't key. The displayed frequency was checked by the script before each key-up.
+
+| Step | Sent | Expected, OpenPMR | Expected, PMR_171 | Observed | 0x0B d0 | Verdict |
+|---|---|---|---|---|---|---|
+| B.2 | `A5 A5 A5 A5 04 07 01 99 EA` (0x07 01) | no TX; reply `A5 A5 A5 A5 04 07 01 99 EA` | keys ("0=Release, 1=Press", manual) | reply `A5 A5 A5 A5 04 07 01 99 EA`; no TX | 00 at T0 + 0.5 s and 5 s later | OpenPMR right |
+| B.3 | `A5 A5 A5 A5 04 07 00 89 CB` (0x07 00), then 0x07 01 at T0 + 1.5 s | TX, d0 = 01; reply `A5 A5 A5 A5 04 07 00 89 CB` | no TX | reply `A5 A5 A5 A5 04 07 00 89 CB`; a brief transmit; 0x07 01 echoed and unkeyed | 01 at T0 + 0.5 s; 00 before T0 + 2.0 s and 5 s later | OpenPMR right |
+
+0x07 00 keys and 0x07 01 unkeys on V3.7.2, as OpenPMR's static reading of V3.7.6 says; the manual's polarity is wrong for this version. The B.3 status read at T0 + 1.8 s answered about 0.2 s late, so the script ran the plan's abort although the radio had already unkeyed (the late reply showed d0 = 00); harmless. The first two B.3 attempts stopped at the frequency check: after a keypad entry the screen showed the session frequency while the radio still reported its cold-boot frequency to CAT, until the entry was applied. Even a normal power-off brings this radio back on its cold-boot frequency.
+
 ### Every power-on: bytes waiting on the USB port
 
 After every power-on, 8 bytes were already waiting on the CDC data endpoint before the first command: `84 A9 61 00 02 20 17 01`. `84 A9 61` is the sync header of the stock's internal module protocol, the one it uses toward the tuner (Aram's notes). The plan's helper logs them as STALE and they don't affect the replies.
@@ -100,6 +111,6 @@ What this changes for the plan:
 ## Steps not run, and why
 
 - R0-R8: not part of this session's scope (DTR and RTS first, on Aram's call). A1 repeats R0 and R1.
-- B, A3, A4: pending.
+- A3, A4: pending.
 - C1-C6: not started.
 - End of the session: pending.
