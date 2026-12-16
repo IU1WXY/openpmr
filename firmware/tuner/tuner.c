@@ -856,6 +856,13 @@ int tun_mem_pick(const tun_t *t, uint32_t hz, _Bool *in_reach)
         const uint32_t mh = tun_mem_hz(&t->mem[best]);
         const _Bool in = dist(hz, mh) <= tun_reach_hz(t, mh);
         if (!in && nb) return -1;
+        /* a miss: the one in use holds unless another is nearer by a quarter of the reach, so small
+         * dial moves midway between two matches don't move relays (review of #83, follow-up) */
+        if (!in && best != t->slot && t->slot >= 0 && (unsigned)t->slot < TUN_MEM_N && mem_ok(t, &t->mem[t->slot])
+            && t->mem[t->slot].band == b) {
+            const uint32_t sh = tun_mem_hz(&t->mem[t->slot]);
+            if (sh && dist(hz, sh) <= bd + tun_reach_hz(t, hz) / 4u) return t->slot;
+        }
         if (in_reach) *in_reach = in;
         return best;
     }

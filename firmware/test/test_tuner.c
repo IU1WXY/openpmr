@@ -202,6 +202,19 @@ static void test_mem(void)
     CHECK(tun_recall(&T, 14160000u, &o) == TUN_RES_RECALLED && T.slot == a && !o.relays_changed, "in reach: nothing moves");
     CHECK(tun_recall(&T, 14175000u, &o) == TUN_RES_RECALLED && T.slot == d && o.relays_changed, "out of its reach: the nearest");
     CHECK(tun_mem_store(&T, 14120000u, 1, 0x03, 0x03) == a && T.mem[a].pos == 240, "within reach: replaces");
+    {   /* midway between two matches (14.0 and 14.35 MHz, both out of reach): small dial moves move no relays */
+        tun_t H; pctx_t hp; tun_out_t ho;
+        setup(&H, &hp, &c);
+        const int lo = tun_mem_store(&H, 14000000u, 0, 0x01, 0x01), hi = tun_mem_store(&H, 14350000u, 1, 0x02, 0x02);
+        (void)tun_recall(&H, 14174000u, &ho);
+        unsigned moves = 0;
+        for (unsigned k = 0; k < 10u; k++) {
+            const uint32_t f = k % 2u ? 14174000u : 14176000u;
+            if (tun_mem_pick(&H, f, NULL) != H.slot) { (void)tun_recall(&H, f, &ho); moves += ho.relays_changed; }
+        }
+        CHECK(H.slot == lo && moves == 0, "hysteresis: %u relay moves in 10 dial moves", moves);
+        CHECK(tun_recall(&H, 14240000u, &ho) == TUN_RES_RECALLED && H.slot == hi && ho.relays_changed, "nearer by more: it moves (slot %d, hi %d, changed %d)", H.slot, hi, ho.relays_changed);
+    }
     /* the fallback: a carried-over match anywhere on its band, replaced by the first part stored there */
     T.mem[20] = (tun_match_t){ .stored = 1, .band = 3, .side = 1, .l_mask = 7, .c_mask = 9, .pos = TUN_POS_ANY };
     CHECK(tun_mem_pick(&T, 7290000u, &near) == 20 && !near && tun_recall(&T, 7290000u, &o) == TUN_RES_RECALLED
