@@ -38,6 +38,11 @@ float txc_fmpl_meas_w(float fwd_w)
 
 uint16_t txc_fmpl_step(uint16_t p, uint8_t step, float fwd_w, int fresh)
 {
+    return txc_fmpl_step_w(p, txc_fmpl_target_w(step), fwd_w, fresh);
+}
+
+uint16_t txc_fmpl_step_w(uint16_t p, float t, float fwd_w, int fresh)
+{
     if (p > 100u)
     {
         p = 100u;                              /* 0x0804d6d2(P, 0, 100) */
@@ -46,7 +51,10 @@ uint16_t txc_fmpl_step(uint16_t p, uint8_t step, float fwd_w, int fresh)
     {
         return p;                              /* ours: missing or stale, hold */
     }
-    const float t = txc_fmpl_target_w(step);
+    if (t != t)
+    {
+        t = 0.0f;                              /* pwr-watts: no target, lowered as over */
+    }
     const float m = txc_fmpl_meas_w(fwd_w);
     const int over = t <= 0.0f || m >= t;      /* no target: lowered as over (ours) */
     if (t > 0.0f)

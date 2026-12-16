@@ -409,6 +409,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_REGION:    return pmr171_region;
     case ST_R_SWR:       return ts.vswr_protection_threshold;
     case ST_R_TOT:       return pmr171_tot_timer;
+    case ST_R_PWR_W:     return pmr171_pwr_w;              /* pwr-watts: 0.1 W, 0 steps */
     case ST_R_WATT_ON:   return pmr171_watt_on;
     case ST_R_WATT_HF:   return pmr171_watt_w[0];
     case ST_R_WATT_VU:   return pmr171_watt_w[1];
@@ -880,6 +881,11 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_SWR:       ts.vswr_protection_threshold = (uint8_t)v; break;   /* 2-10, as UHSDR's menu sets it: never off */
     /* group 3, as UHSDR's menu set them (settings-move-2) */
     case ST_R_TOT:       pmr171_tot_timer = (uint8_t)v; break;   /* 40-60 s, 61 off; the TX protection reads it */
+    case ST_R_PWR_W:                                       /* pwr-watts: 0 steps, else 1-50 W; the factor again */
+        if (v != 0 && v < 10) { refused = "1 W at least, or steps"; return 1; }
+        pmr171_pwr_w = (uint16_t)v;
+        RadioManagement_SetPowerLevel(RadioManagement_GetBand(df.tune_new), ts.power_level);
+        break;
     case ST_R_WATT_ON:   pmr171_watt_on = (uint8_t)v; break;     /* power-limit: the TX protection reads these */
     case ST_R_WATT_HF:   pmr171_watt_w[0] = (uint8_t)v; break;   /* 1-50 W */
     case ST_R_WATT_VU:   pmr171_watt_w[1] = (uint8_t)v; break;
@@ -1070,7 +1076,7 @@ void st_row_text(unsigned row, int32_t v, char *buf, size_t n)
     if (row == ST_R_SAT_LIST && n)
         Pmr171Sat_RowText((uint8_t)v, buf, (uint8_t)(n > 255 ? 255 : n));
 #endif
-    if (row == ST_R_PT_WATTS && n >= 9u && v >= 0 && v <= (int32_t)PWRTAB_DW_MAX) {   /* pwr-table: 0.1 W as "12.3 W" */
+    if ((row == ST_R_PT_WATTS || (row == ST_R_PWR_W && v > 0)) && n >= 9u && v >= 0 && v <= (int32_t)PWRTAB_DW_MAX) {   /* pwr-table, pwr-watts: 0.1 W as "12.3 W" */
         char t[9];
         unsigned i = sizeof t, w = (unsigned)v;
         t[--i] = 0; t[--i] = 'W'; t[--i] = ' ';

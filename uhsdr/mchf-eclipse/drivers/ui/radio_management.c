@@ -515,7 +515,7 @@ static bool RadioManagement_SetBandPowerFactor(const BandInfo* band, int32_t pow
      * and the key-up is refused (Pmr171TxSwitch_KeyUpRefused). Other models and VHF/UHF: UHSDR's below. */
     {
         float hf_pf = 0;
-        const int hf = Pmr171EepromCal_HfFactor(RadioManagement_GetTXDialFrequency(), pmr171_step_now, &hf_pf);   /* power-steps */
+        const int hf = Pmr171EepromCal_TxFactor(RadioManagement_GetTXDialFrequency(), pmr171_step_now, &hf_pf);   /* power-steps; pwr-watts */
         if (hf != 0)
         {
             const float32_t old_pf = ts.tx_power_factor;

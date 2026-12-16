@@ -241,7 +241,9 @@ void Pmr171TxCarrier_Reading(float fwd_w)
     {
         return;
     }
-    const uint16_t p = txc_fmpl_step(txc_fmpl_p, RadioManagement_PowerStepSet(), fwd_w, 1);
+    const uint8_t step = RadioManagement_PowerStepSet();
+    const uint16_t p = txc_fmpl_step_w(txc_fmpl_p, Pmr171EepromCal_LoopTargetW(txc_fmpl_target_w(step),   /* pwr-watts */
+                                                   txc_fmpl_target_w(TXC_FMPL_STEPS)), fwd_w, 1);
     const int32_t v = txc_fm_pa36(txc_fmpl_lvl, p, txc_fmpl_b, txc_fmpl_itu);
     if (v < 0)
     {

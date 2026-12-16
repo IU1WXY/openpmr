@@ -112,6 +112,8 @@ int32_t txc_fm_pa36(int level, uint16_t pct, uint8_t model_b, int region_itu);
 float    txc_fmpl_target_w(uint8_t step);           /* 0 outside 1-TXC_FMPL_STEPS */
 float    txc_fmpl_meas_w(float fwd_w);
 uint16_t txc_fmpl_step(uint16_t p, uint8_t step, float fwd_w, int fresh);
+/* pwr-watts: one step toward target_w (the power setting's, Pmr171EepromCal_LoopTargetW); txc_fmpl_step is this at step x 20 / 25 */
+uint16_t txc_fmpl_step_w(uint16_t p, float target_w, float fwd_w, int fresh);
 /* The CW carrier offset added to the BK4819's TX frequency, 0x080454a8(1) (CW only, 0 otherwise): in the
  * SHIFT modes (cw_offset_mode 6-8) + the sidetone (750 Hz in tune), negated in CW-L; 0 in modes 0-5. Times
  * q as txc_si_offset (-1 on a mirrored exciter, the model of tx-review-5; the stock's sign on a plain one). */

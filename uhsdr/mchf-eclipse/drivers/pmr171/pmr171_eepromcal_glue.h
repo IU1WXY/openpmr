@@ -59,6 +59,13 @@ extern uint16_t pmr171_pwrtab[PWRTAB_ROWS][PWRTAB_POINTS];
  * no row, a model not in pwrtab's table. */
 uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point);
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf);   /* power-steps: our step 1-25 */
+/* pwr-watts: the power setting in watts, 0.1 W; 0 steps (off: the step alone, as before) */
+extern uint16_t pmr171_pwr_w;
+/* pwr-watts: as Pmr171EepromCal_HfFactor, the factor for the key-up: with pmr171_pwr_w set, the band's
+ * power table's drive for it (pwrtab_tx_factor), the mode from ts.dmod_mode; a band not measured, step. */
+int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, float *pf);
+/* pwr-watts: the 28 MHz FM loop's target in watts from the last Pmr171EepromCal_TxFactor (pwrtab_loop_target_w) */
+float Pmr171EepromCal_LoopTargetW(float step_w, float max_w);
 /* power-steps-3: 1 when the power is steps 1-25: eepromcal_power_steps of the board's model, else the TX row's (a model not read too) */
 int Pmr171EepromCal_PowerSteps(void);
 /* power-steps: the step held to the stock's power range (eepromcal_hfp_step), the step itself when not loaded */
