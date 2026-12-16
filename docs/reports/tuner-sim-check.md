@@ -14,3 +14,8 @@ Branch `tuner-sim-check` (from master b6d92c1c). Status: NOT FINISHED, stopped a
 ## Next
 1. When the run ends: `tail -5 build/tsc-run1.log`; read `# tuner start`, `some tunT`, `only tunT` in `build/panelsim/{tunoff,tunon,tunmatch,tunfail}.man`; write the state seen for each here.
 2. If a T scene fails, fix the scene (not the firmware) or give the firmware file:line. Then push and mark the PR ready only on the coordinator's word.
+
+## Result (the coordinator, 16 Dec 2026 about 04:30 UTC, from the run's log and manifests)
+- `tools/panelsim/check.py`: 130/130 scenes pass, host build 0 warnings, main build 0 new fork warnings.
+- The T in each scene (`some tunT` and `only tunT` in `build/panelsim/<scene>.man`): tunoff colour 0x5289 (dim grey), tunon 0xEF5C (white), tunmatch 0x5E8B (green), tunfail 0x9491 (grey; `# tuner start 6`, the failed start). Each scene's T is drawn and is the only T colour in its box.
+- So the failed-tune grey T passes. "Tuning" has no colour of its own (white, as "on"); what the stock shows while tuning is asked of `tune-strobe`.
