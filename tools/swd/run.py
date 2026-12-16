@@ -7,7 +7,7 @@ rows never halt the core. Write rows need --write and touch only flash sectors
 1-13. Reset rows (dtcm-reset, iwdg-reset, fault-ignore, core-state) need --reset: they halt and
 restart the core and write only the RAM and core and peripheral registers that
 chanstore-reread's device checks 3-5 name, never flash, option bytes or the EEPROM. A summary of at most 20 lines goes to stdout, the full record to
-~/Work/pmr171-re/swd/runs/<UTC time>-<row>.txt. See docs/device-runs.md.
+$STOCK_RE_DIR/swd/runs/<UTC time>-<row>.txt (STOCK_RE_DIR default ~/Work/pmr171-re). See docs/device-runs.md.
 eeprom-cache saves the stock's RAM copy of its serial EEPROM next to its record
 (<UTC time>-eeprom-cache.bin) and prints only its size, its SHA-256, the store byte and
 the header's type.
@@ -283,11 +283,12 @@ GUARD_CMDS = ["init", "mdw 0x%08x" % CPUID, "mdw 0x%08x" % IDCODE,
 WRITE_READS = ["init", "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS), "mdw 0x%08x 4" % DTCM_REC,
                "mdw 0x%08x" % RCC_RSR, "shutdown"]
 SUMMARY_MAX = 20
-DEFAULT_RUNS = "~/Work/pmr171-re/swd/runs"
-DEFAULT_STORES = "~/Work/pmr171-re/swd"     # holds store-<UTC stamp>/sector14.bin
+STOCK_RE = os.environ.get("STOCK_RE_DIR") or "~/Work/pmr171-re"   # the local stock-material folder
+DEFAULT_RUNS = STOCK_RE + "/swd/runs"
+DEFAULT_STORES = STOCK_RE + "/swd"    # holds store-<UTC stamp>/sector14.bin
 S14_LO = 0x08000000 + 14 * 0x20000
 PROTECTED = (0, 14, 15)   # verify-protected: the sectors no row ever writes (bootloader, store, calibration)
-DEFAULT_BACKUP = "~/Work/pmr171-re/swd/dump-*/flash_2M.bin"
+DEFAULT_BACKUP = STOCK_RE + "/swd/dump-*/flash_2M.bin"
 
 
 def dtcm_cmds(bp=None):
@@ -359,7 +360,7 @@ FT8_OPS = re.compile(r"init|shutdown|sleep %d|mdb 0x([0-9a-f]{8}) 1|mwb 0x([0-9a
 # header (magic, probe result, JEDEC ID, sizes, the request words) and a 4 KB buffer. The row writes
 # only the two request words (+24 the chip address, +28 the sequence); the firmware's main loop reads
 # that chunk with 03 reads into the buffer and raises done_seq (+32). Nothing goes to the NOR or to
-# flash. The dump goes under ~/Work/pmr171-re/swd/, never into a repository.
+# flash. The dump goes under $STOCK_RE_DIR/swd/, never into a repository.
 NOR_ROWS = ("nor-read",)
 NOR_SYM, NOR_MAGIC, NOR_HDR, NOR_BUF = "pmr171_nor", 0x314F524E, 48, 4096
 NOR_REQ_ADDR, NOR_REQ_SEQ, NOR_DONE, NOR_BUF_OFF = 24, 28, 32, 48
@@ -373,7 +374,7 @@ NOR_FAIL = {-21: "from an interrupt", -22: "hspi2 not ready", -23: "display sele
             -24: "HAL_SPI_Transmit failed", -25: "HAL_SPI_TransmitReceive failed"}
 NOR_PIN_MODE = ("input", "output", "alternate", "analog")
 NOR_BATCH, NOR_WAIT_MS, NOR_RETRY_WAIT_MS = 64, 30, 300
-DEFAULT_NOR = "~/Work/pmr171-re/swd"
+DEFAULT_NOR = STOCK_RE + "/swd"
 NOR_FROM = {0: "no size", 1: "SFDP", 2: "JEDEC capacity code"}
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # screen (screen-read): the panel read back over SWD with the core halted, in screen.py; RDDID
