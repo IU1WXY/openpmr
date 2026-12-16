@@ -64,6 +64,14 @@ Mutations of pwrtab.c, each run on `test_pwrtab`:
 - `power-watts.md` §1: store id 964 is now used, and the trim is not built.
 - `pwr-table.md` Next: review point 1 is done.
 
+## Second round (brief pwr-watts-2)
+- 4f283336, #53 review point 2: `pwrtab_edit_open`/`pwrtab_edit_set`. A point's step and watts reach the store only together, as one u16; one half alone is held and the store and drive stay as they were. Step 0 empties the point at once. The link's Point rows use it and show a held half as typed; choosing another band or point drops the held half. The "Point step" help says so. Test: `test_edit` in `test_pwrtab` (27ae44bb). Mutation, each half written at once as before: 5 failures.
+- Point 2, a stale drive at key-up: none found, no fix. `RadioManagement_SwitchTxRx` calls `RadioManagement_SetPowerLevel` on every switch to TX (`radio_management.c:1701`, after `Pmr171TxCarrier_Key` at 1678). That reaches `Pmr171EepromCal_TxFactor`, which reads `ts.dmod_mode` and the TX dial frequency at that moment. TX audio stays muted until `ts.audio_dac_muting_flag` is cleared after that call (`audio_driver.c:3043` clears the TX buffers while it is set). The FM loop's target (`LoopTargetW`) reads the drive from that call. A move while keyed takes `MoveFactor`. `radio_management.c` is not built on the host, so that order was checked by reading it. `test_keyup_after_change` (27ae44bb) shows the drive for each state: FM, AM, USB, another band, between two bands, back to FM. Each drive comes from that state; each change that should move the drive does.
+- b4b45dde carries `test_watts` by mistake and compiles only with 12b443ac. History is left as it is.
+- Tests on 27ae44bb: test_pwrtab 0 failures, test_settings 6434492 checks 0 failed, settings-rows-check 0 failing.
+- Bank 1 free, base 34b5ba7b against head 27ae44bb: not measured. The head build ran over 6 minutes, and I stopped it at the call budget; the base build never started. So the bytes added are still not known.
+
 ## Next
+- Next step: `tools/build-uhsdr.sh firmware-pmr171` on 27ae44bb and on 34b5ba7b (a detached worktree), then compare the Layout lines' bank 1 free.
 - The coordinator's merge check, after #64. The bytes added could be measured then, by a build of 34b5ba7b.
 - Then the trim after the meter rows, the Q1/Q2 screen text, and review points 2 and 3.
