@@ -32,11 +32,13 @@ Brief `docs/briefs/link-keyed.md`. Branch `link-keyed` from `origin/master` 0e8d
 - cacf233b `pmr171/pmr171/oproto.py`: TX_STATE (0x34) in `T` and the decode table (24 bytes, as `oproto.c`). New `test_tx_state_decodes` (fails before: `decode_payload` raised UNKNOWN_TYPE) and a `tx_state` vector in `firmware/oproto/vectors.json` (the C and web tests read it). The web app's decoder has had TX_STATE (`web/oproto.js:178`); `web/` is unchanged.
 
 ### Checks (part 2)
-- `make -s -C firmware check test` on cacf233b: running (`build/link-keyed-2-tests2.log`).
-- `python3 -m pytest -q` (pmr171) on the cacf233b tree: 126 passed.
-- Web tests (vectors.json changed): not yet run.
+- `make -s -C firmware check test`: NOT complete on any part-2 commit. Two runs waited on the build lock (9 and 10 min; another job held it) and I stopped both before `make` began (groups gone, checked). A third run, on the final commit, was started at hand-back: log `build/link-keyed-2-tests3.log`. Its result is not known.
+- `build/test_streams_glue` alone (one compile, outside the lock): all passed on cacf233b; on ede6ecc5's parent glue, 1 FAILED (above).
+- `python3 -m pytest -q` (pmr171) on cacf233b: 126 passed.
+- `node --test web/test/`: on cacf233b 301 of 302, the fail was `every good vector both ways` (it counts 124 vectors; now 125). d4e8c4c6 sets the count to 125: 302 passed. The test itself is unchanged otherwise, and now checks the TX_STATE vector both ways in the web decoder.
+- `git merge origin/master` at hand-back: already up to date (d4e8c4c6).
 - Not run: `tools/build-uhsdr.sh`, txtick (no code under `uhsdr/` changed). No radio runs (brief).
 
 ### Next
-- Record the firmware and web results; merge `origin/master`; update PR #25's body.
-- Still open from part 1: row 2 (tx-plan §2) at the radio, with the owner there, to settle what happened on 15 Dec.
+- Read `build/link-keyed-2-tests3.log` (or run `make -s -C firmware check test` on this branch's head): the firmware host tests are the one check left.
+- Row 2 (tx-plan §2) at the radio, with the owner there, to settle what happened on 15 Dec.
