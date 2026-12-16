@@ -321,6 +321,19 @@ static void test_watchdogs(void)
     CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "threshold 2, the lowest: the SWR watchdog holds");
     fresh(); tick(); key(); in.swr_threshold = 2; swr(2.5f, 25);
     CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "threshold 2: 2.5 trips");
+    /* 17 m, 16 Dec: NO_SWR 25 ms after a key-up; the first keyed tick's dt held time from before it */
+    fresh(); swr_auto = 0; tick(); key(); in.dt_ms = 240; in.pre_key_ms = 235; tick();
+    in.dt_ms = 10; in.pre_key_ms = 0; tick();
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "240 ms before the key-up, 15 ms keyed: no NO_SWR");
+    ticks(22); CHECK(!out.unkey, "235 ms keyed with no SWR result");
+    tick(); CHECK(!out.unkey, "245 ms keyed: still keyed");
+    tick(); CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "255 ms keyed: NO_SWR");
+    fresh(); swr_auto = 0; tick(); key(); in.dt_ms = 300; in.pre_key_ms = 50; tick();
+    CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "a stall after the key-up counts in full (250 of 300 ms)");
+    fresh(); swr_auto = 0; tick(); key(); in.dt_ms = 300; in.pre_key_ms = 0; tick();
+    CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "key-up time not known: all of dt counts");
+    fresh(); swr_auto = 0; tick(); key(); tick(); in.dt_ms = 260; in.pre_key_ms = 260; tick();
+    CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "pre_key_ms on a later keyed tick: ignored, the stall counts");
     fresh(); swr_auto = 0; in.swr_scan = 1; tick(); key(); ticks(100);
     CHECK(!out.unkey, "VSWR scan: no SWR watchdog");
 
