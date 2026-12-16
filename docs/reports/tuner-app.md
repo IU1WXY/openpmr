@@ -45,4 +45,4 @@ The desktop and phone app (`app/`, Tauri) loads `web/` as is (`app/tauri.conf.js
 ## 6. Out of date and next
 
 - `tuner-plan.md` row 19 (on PR #16): the apps' panel is now on this branch; a tune request on the link is still missing.
-- Next: a firmware job to add a tune request to the link (a KEY id for TUNE short and long, or a TUNER_CTL message, through `Pmr171Tuner_Key` and its TX checks), then a TUNE button and its refusal test here. A demo-radio tuner (cap, TUNER_STATE, the two rows) would let page-load and layout-check draw the filled section.
+- Draft PR #35. Next: a firmware job to add a tune request to the link (a KEY id for TUNE short and long, or a TUNER_CTL message, through `Pmr171Tuner_Key` and its TX checks), then a TUNE button and its refusal test here. A demo-radio tuner (cap, TUNER_STATE, the two rows) would let page-load and layout-check draw the filled section.
