@@ -7,7 +7,7 @@ Brief: `docs/briefs/pwr-table.md`. Design: `docs/reports/power-watts.md` §1 and
   - A model table keyed by model id and board variant: the PMR-171 row (any variant) holds the drive rows' ids (`eepromcal_hfp_row_ids`), store ids from 880, step 1-25, the set figure 1-50 W, points used from 2 W, the top rule's 7.2 %. No watts in the repository.
   - Store: 14 slots with a row x 6 points = ids 880-963. One u16 per point: step in bits 15-11, 0.1 W in bits 10-0; 0, 0xFFFF and step 0 are an empty point.
   - `pwrtab_drive`: the step interpolated on the root of P between the two points either side, the factor interpolated between the whole steps' `eepromcal_hfp_factor` (variant 2's row rule and variant 3's B rule both tested). Below the lowest usable point the step scales with the root of P from it, never under step 1.
-  - The top by the 0.3 dB rule; a table not rising (falling, flat, or two points at one step) is refused (PWRTAB_FALLING, no drive).
+  - The top by the 0.3 dB rule; a table not rising up to its top, or two points at one step, is refused (PWRTAB_FALLING, no drive); points past the top are not checked and not used (fix round).
   - Q1: PWRTAB_MAX with the top's step and watts. Q2: PWRTAB_UNMEASURED, the user's step (held to the range), `measured` 0. Q3: `peak_dw` and `carrier_dw`; SSB no carrier, AM's carrier a quarter of the peak, read from the table at the carrier.
 - Mutation check: 18 edits, each taking one rule out of pwrtab.c (root-of-P interpolation, factor interpolation, top rule, two in a row, falling, duplicate step, set range, user's step held, Q1, Q3's quarter, store id, 2 W anchor, root of P below the lowest point, floor, step past 25, set_step range, sorting, no factor refused): every one made `test_pwrtab` fail.
 
@@ -16,7 +16,7 @@ Brief: `docs/briefs/pwr-table.md`. Design: `docs/reports/power-watts.md` §1 and
 
 ## Choices (mine, for review)
 - The top rule is applied between consecutive measured points, as §1 says ("walking up a slot's points"), not scaled for points several steps apart.
-- "Not rising" is checked on every point, past the top too: a PA that reads the same watts at steps 24 and 25 on the owner's meter (1 W resolution) has its table refused. If that should only apply below the top, it is a one-line change.
+- "Not rising" is checked only up to the top (fix round, 233a3eab): a table flat past its top, as a PA at its limit reads, is used. Flat up to the top is still refused: the rule needs two weak points in a row, so a table whose last two points read the same and whose point below them is more than 0.3 dB under is refused, not cut at the point below.
 - "Points read at 2 W or more": points under 2 W are left out of the drive entirely; a slot with only such points is not measured.
 - AM: the set figure is the peak; past the slot's top the peak is the top and the carrier a quarter of it.
 
@@ -32,5 +32,12 @@ Brief: `docs/briefs/pwr-table.md`. Design: `docs/reports/power-watts.md` §1 and
 ## Docs made out of date
 `docs/settings-app.md` and `docs/protocol.md` if they list the Transmit rows or store ids; `docs/reports/power-watts.md` §1's free ids (877-1022 free: now 880-963 taken here).
 
+## Fix round (16 Dec 2026, after the co-maintainer's review)
+- Merged `origin/master` (49 commits, no conflicts): 02767cdb. Master adds no store ids past 876, so `EEPROM_FIRST_UNUSED` stays 964.
+- 233a3eab: the top is found first and "not rising" holds only up to it. New `test_flat_past_top` (steps 24 and 25 both 32 W: top step 20's 30 W, PWRTAB_MAX there) failed on the old code (15 failures) and passes.
+- 7b7ab543: the four power table rows moved from 0x1000 + 50-53 to 54-57 (50 is PR #6's "Reset store"; no branch on the remote uses past 50). `test_settings` now checks 0x1000 + 50 holds only "Reset store": failed on the old rows, passes.
+- Not changed, the review's "before anything uses the table" points (watts in tenths unlabelled, step and watts saved apart, the web app's backup of one point): for the job that makes drive read the table.
+- Full host suite and `tools/build-uhsdr.sh firmware-pmr171`: log `build/fix-pwr-table-tests2.log`, results in the PR comment.
+
 ## Next
-Read the two logs above: the build's last line and the suite's "suite exit" line. A failure there is real and unchecked by this job.
+The coordinator's merge check. Then the review's three "before anything uses the table" points.
