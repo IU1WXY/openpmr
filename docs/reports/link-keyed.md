@@ -10,11 +10,12 @@ Brief `docs/briefs/link-keyed.md`. Branch `link-keyed` from `origin/master` 0e8d
 - Defect found and fixed: TX_STATE's 200 ms timer was one `static` shared by both ports (`streams_poll`, before this fix). With USB and Bluetooth both taking METERS, the port polled first reset the timer, and the second port's check in the same pass found 0 ms gone. So the second port never got TX_STATE while keyed. STATE was not affected (its time is per port).
 
 ## Fix
-- (commit below) `pmr171_oproto_glue.c`: `tx_state_ms` moves into `struct op_port`, so each port gets its own 5 Hz. It is one field plus two uses. Nothing in the TX path, the protections or the txtick guard changes, and no frame or size changes.
+- ede6ecc5 `pmr171_oproto_glue.c`: `tx_state_ms` moves into `struct op_port`, so each port gets its own 5 Hz. It is one field plus two uses. Nothing in the TX path, the protections or the txtick guard changes, and no frame or size changes.
 - Test: none fails before this fix. No host harness compiles `streams_poll` (searched `firmware/Makefile`, `firmware/test`, `tools/panelsim`). The brief's full-buffer host test is not done (see Next).
 
 ## Checks
-- (filled in below with the commit they ran on)
+- On ede6ecc5 (the fix; b628d06d adds only this report): `tools/build-uhsdr.sh firmware-pmr171` rc=0, 36 warnings, 0 errors (whether 36 is the base's count: not checked). `tools/txtick` 45 passed. `make -s -C firmware check test` (it builds the glue tests that include this file): exit 0, no FAIL. The build's later checks overlapped the host tests by mistake (two runs at once in one worktree).
+- Not run: the app protocol tests and web tests (no protocol change), panelsim (no new call).
 
 ## Next
 - A host harness for `streams_poll` (`firmware/test/test_streams_glue.c`, stubs for `ts`, `swrm`, `CDC_Tx_Free`, `Pmr171Bt_TxFree`). With it: a test that fills the ring and checks STATE and TX_STATE go once room returns, and a two-port test that fails on the old shared timer.
