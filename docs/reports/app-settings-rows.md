@@ -69,16 +69,11 @@ commit with no change after. No firmware build, no radio, no hand test with a ke
 - One layout run timed out at 270 s with `--shots` while another job's layout check ran at the same time.
 
 ## Round 3: a typed number is the value as shown (brief `app-settings-rows-3.md`)
-- `7fe4604c` merges `origin/master` (24 commits, no conflicts). No row stores power in tenths of a watt (the brief's
-  example); the rows with a multiplier: Screen sleep, TX to RX delay, Time zone, Tuner readings, Low voltage at, TX
-  start muting, FM station.
-- `893ebc8a`: `shownValue` in settings.js, both ways, rounded to the row's step from its low end; a number control's
-  range and step are as shown; out of range is refused in the app with its range, nothing sent. The link carries no
-  multiplier (SET_DESC_R's step is the stored one), so it comes from `web/settings-table.js` by row id: a radio
-  whose table differs from the app's would be converted wrong.
-- Tests changed: row 11's 101 (refused by the radio) and a table row past its top (clamped) now expect a refusal in
-  the app, nothing sent; the radio's refusal stays covered by the keyed TX case. New: Screen sleep and FM station
-  typed, rounded and stepped; TX to RX delay waits for Set and takes 200 as 200 ms; out of range refused.
-- Not done: Brightness and LED brightness (ST_F_REV) show hi minus the value; the table lacks that flag, so their
-  field still takes the stored value. For the next review.
+- `7fe4604c` merges `origin/master`, no conflicts. No row stores tenths of a watt (the brief's example); 7 rows have a
+  multiplier, Screen sleep to FM station. `893ebc8a`: `shownValue` in settings.js, both ways, rounded to the row's
+  step; a number control's range and step as shown; out of range refused in the app with its range, nothing sent.
+  The link carries no multiplier, so it comes from `web/settings-table.js` by row id (a radio whose table differs
+  would convert wrong). Tests changed: row 11's 101 and a table row past its top now expect a refusal in the app; new
+  cases for Screen sleep, FM station and TX to RX delay (a TX row). Not done: Brightness and LED brightness
+  (ST_F_REV) show hi minus the value; the table lacks the flag, so their field takes the stored value (next review).
 - On `893ebc8a`: `node --test web/test/` 311 pass, 0 fail; page-load pass; layout pass in 152 cases, 4 known failures.
