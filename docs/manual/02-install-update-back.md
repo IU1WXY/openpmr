@@ -4,8 +4,7 @@ Three ways to put OpenPMR on, and two ways back. The first install over stock is
 
 ## Install by USB stick
 
-<!-- CHECK: stick size. docs/install.md says 8 GB or less, docs/tester-guide.md says 8 GB in one place and 32 GB in another. See the pull request. -->
-1. Format the stick FAT32 with an MBR or no partition table, 32 GB or less. Most larger sticks come as exFAT, and Macs often use GPT. The radio's updater reads neither. Card readers, sticks with a built-in hub and live-boot sticks with several partitions won't work.
+1. Use the USB stick that came with the radio: it is the only one tried so far. Another stick must be FAT32 with an MBR or no partition table, 32 GB or less. Most larger sticks come as exFAT, and Macs often use GPT. The radio's updater reads neither. Card readers, sticks with a built-in hub and live-boot sticks with several partitions won't work.
 2. Copy `FW-NEW.bin` to the top folder of the stick. The name must be exactly `FW-NEW.bin`, and Windows must not have added a second `.bin`.
 3. Check the file: in the download's `firmware/` folder run `sha256sum -c SHA256SUMS`. On Windows, `certutil -hashfile FW-NEW.bin SHA256` and compare by eye.
 4. Turn the radio off and put the stick in the USB-A port.
