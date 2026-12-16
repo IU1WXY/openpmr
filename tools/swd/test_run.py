@@ -3603,3 +3603,23 @@ def test_tx_row_still_keyed_at_the_rows_key_time():
     w = t.keyup(row, {"step": (1, 1)}, 0, None, 0, [])
     warn = [c for c, l in lines if l.startswith("still keyed")]
     assert w is not None and not fails and len(warn) == 1 and warn[0] <= 3 + t.KEY_GRACE_S + 1, (warn, lines)
+
+
+def test_tx_row_swr_under_the_floor_and_the_owners_swr(rig):
+    # 16 Dec 2026: step 1 read 0.01 W forward and 0.02 W reflected, flagged valid; under the meter's floor
+    # it is no SWR, and the owner's own reading (--owner-swr) confirms the antenna instead
+    rows = rig.tmp / "rows"
+    rows.mkdir(parents=True, exist_ok=True)
+    f = rows / "row-02-20991231T000000Z.txt"
+    f.write_text("antenna: dummy load\nSWR: 1.00\nSWR valid: no\n")
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and "first a step-1 key-up (row 2, 3 or 4)" in p.stdout, p.stdout
+    p = rig.run("tx-row", "2", "--owner-swr", "0.5", "--row-file", str(f), "--rows-dir", str(rows))
+    assert p.returncode == 2 and "an SWR is 1.0 or more" in p.stdout, p.stdout
+    p = rig.run("tx-row", "2", "--owner-swr", "1.4", "--row-file", str(f), "--rows-dir", str(rows))
+    assert p.returncode == 0 and "owner SWR: 1.40" in f.read_text(), p.stdout
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 0 and "SWR 1.40 at step 1 into 'dummy load' (row 2, row-02-20991231T000000Z.txt)" \
+        in p.stdout, p.stdout

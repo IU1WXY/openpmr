@@ -46,6 +46,10 @@ TUNE_KEEP = 25                               # PA_LEVEL_TUNE_KEEP_CURRENT: TUNE 
 # Before a key-up above step 1: a step-1 key-up (rows 2-4) into the same antenna on the same band, with
 # a valid SWR at most this (the review of PR #34: antenna and SWR confirmed before the higher steps).
 CONFIRM_ROWS, SWR_CONFIRM_MAX = (2, 3, 4), 2.0
+# Our SWR is no reading under the meter's forward floor (0.08 W, the stock's floor: PR #67), or with more
+# reflected than forward (16 Dec 2026: step 1 read 0.01 W forward, 0.02 W reflected, and the firmware's
+# flag called its SWR 1.00 valid). Then the owner's own SWR reading (--owner-swr) is the confirmation.
+FWD_FLOOR_MW = 80
 METER_SCALE_RANGE = (50, 5000)               # setting 876, the meter scale in %: ui_configuration.c's bounds
 POLL_S = float(os.environ.get("PMR171_TXROW_POLL_S", "0.5"))
 WAIT_MAX_S = 600
@@ -313,7 +317,7 @@ def owner_notes(args):
     """No radio: the owner's meter reading or a note added to a row file, and the row's check."""
     path = args.row_file
     if not path or not os.path.exists(path):
-        raise Refused("--owner-watts and --note need --row-file, an existing row file")
+        raise Refused("--owner-watts, --owner-swr and --note need --row-file, an existing row file")
     m = re.search(r"row-(\d\d)-", os.path.basename(path))
     if not m or int(m.group(1)) != args.n:
         raise Refused("%s is not a file of row %d" % (path, args.n))
@@ -322,6 +326,10 @@ def owner_notes(args):
     sc = re.findall(r"^meter scale %: (\d+)$", text, flags=re.M)
     if args.note:
         out.append("note: %s" % args.note)
+    if args.owner_swr is not None:
+        if not 1.0 <= args.owner_swr <= 99:
+            raise Refused("--owner-swr %s: an SWR is 1.0 or more" % args.owner_swr)
+        out.append("owner SWR: %.2f" % args.owner_swr)
     if args.owner_watts is not None:
         out.append("owner watts: %.2f" % args.owner_watts)
         pf = re.findall(r"^peak forward W: ([0-9.]+)$", text, flags=re.M)
@@ -394,9 +402,12 @@ def swr_confirm(row):
         t = open(os.path.join(a.rows_dir, p)).read()
         ant = re.findall(r"^antenna: (.*)$", t, flags=re.M)
         swr = re.findall(r"^SWR: ([0-9.]+)$", t, flags=re.M)
-        if (ant and ant[-1] == a.antenna and swr and re.search(r"^SWR valid: yes$", t, flags=re.M)
-                and not re.search(r"^result: .* failed", t, flags=re.M)):
-            found.append((m.group(2), p, int(m.group(1)), float(swr[-1])))
+        own = re.findall(r"^owner SWR: ([0-9.]+)$", t, flags=re.M)
+        if ant and ant[-1] == a.antenna and not re.search(r"^result: .* failed", t, flags=re.M):
+            if own:
+                found.append((m.group(2), p, int(m.group(1)), float(own[-1])))
+            elif swr and re.search(r"^SWR valid: yes$", t, flags=re.M):
+                found.append((m.group(2), p, int(m.group(1)), float(swr[-1])))
     if not found:
         raise Refused("row %d keys at step %d: first a step-1 key-up (row 2, 3 or 4) into %r on %s with a valid "
                       "SWR read; none in %s" % (sp["n"], sp["step"], a.antenna, band[2], a.rows_dir))
@@ -552,7 +563,8 @@ def keyup(row, f, txl, exps, c0, extra):
 def checks(row, w, txl, exps):
     sp = row.spec
     row.add("peak forward W: %.2f" % (w[4] / 1000.0), "reflected W: %.2f" % (w[5] / 1000.0),
-            "SWR: %.2f" % (w[6] / 100.0), "SWR valid: %s" % ("no" if w[11] & 8 or not w[6] else "yes"),
+            "SWR: %.2f" % (w[6] / 100.0), "SWR valid: %s" % ("no" if w[11] & 8 or not w[6] or w[4] < FWD_FLOOR_MW
+                                                              or w[5] > w[4] else "yes"),
             "step at the peak: %d" % w[7], "meter scale %%: %d" % (w[10] >> 16))
     row.add("peak forward %.2f W, reflected %.2f W, SWR %.2f, step %d at the peak"
             % (w[4] / 1000.0, w[5] / 1000.0, w[6] / 100.0, w[7]), show=True)
@@ -668,6 +680,8 @@ def main(argv):
     ap.add_argument("--probe-serial", help="the probe's serial, as run.py's; passed to the nested rows too")
     ap.add_argument("--owner-watts", type=float, help="no radio: the owner's meter, added to --row-file")
     ap.add_argument("--note", help="no radio: a note added to --row-file")
+    ap.add_argument("--owner-swr", type=float, help="no radio: the owner's own SWR reading, added to --row-file "
+                    "(a step-1 row's SWR for the higher steps when ours is under the meter's floor)")
     ap.add_argument("--row-file")
     ap.add_argument("--rows-dir", default=DEFAULT_ROWS_DIR)
     ap.add_argument("--runs-dir", default=os.path.expanduser(run.DEFAULT_RUNS))
@@ -683,7 +697,7 @@ def main(argv):
         ap.error("--probe-serial: 1-40 letters and digits")
     run.set_probe(a.probe_type, a.probe_serial)
     try:
-        if a.owner_watts is not None or a.note:
+        if a.owner_watts is not None or a.note or a.owner_swr is not None:
             code, out = owner_notes(a)
             print("\n".join(out))
             return code
