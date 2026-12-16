@@ -7,7 +7,7 @@ Fixes #
 
 ## Checks
 
-<!-- Paste the summary from build/job-checks.txt, run once on the branch after bringing it up to date with master. If this changes anything under uhsdr/, add tools/merge-check.sh's result (a maintainer runs it in their main checkout; agents never do). For app or web changes, say what you ran and on which system. -->
+<!-- Paste the summary from build/job-checks.txt. Before merging, a pull request that isn't docs-only also needs tools/merge-check.sh's result, run once in the branch's worktree after master is merged in (job agents never run it; tools/pr-merge.sh checks docs-only pull requests itself). For app or web changes, say what you ran and on which system. -->
 
 ```
 ```
