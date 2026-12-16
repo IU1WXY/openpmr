@@ -74,7 +74,7 @@ Commit f3251493 (code and tests). Each test below failed with its fix taken out 
 - Not held: steps mode, and a band not measured in watts (Q2, the user's step). Today a step keys at whatever it gives: step 25 gave 22-27 W on FM on 80, 60, 40 and 17 m (`power-watts.md` §2), 80 m under cap-80m's scale. Proposal for the owner, not built: (a) a measured band: the step capped at its table's 20 W point, rounded down, the strip showing it; (b) a band not measured: a model-table step ceiling, the highest step under 20 W on every band in a measured run. Which step that is: not known here (`power-run-16dec.md` holds the readings; not read for this job).
 - The watt protection's default stays 21 W: no change. Brief against the code: `PMR171_BUILD_WAIT` is not in `tools/build-uhsdr.sh`; it waits 25 min on the lock itself (`flock -w 1500`).
 - Tests on bc8e6e54: test_pwrtab ok; settings-rows-check 0 failing. No other host binary builds a changed file.
-- Build `firmware-pmr171` on bc8e6e54: running.
+- Build `firmware-pmr171` on bc8e6e54: rc 0, 0 errors, 36 warnings, flash guard 59 checks 0 failed; layout FAIL, bank 1 59376 B free (776 B under round 4's 60152), under the 65536 floor until #64 merges.
 
 ## Next
 - The owner: the steps-mode and not-measured hold (proposal above); channels and CAT (review-66 finding 10); finding 5's margin.
