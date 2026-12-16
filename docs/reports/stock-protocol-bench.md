@@ -1,0 +1,82 @@
+# Stock CAT bench: results (interim, 15 Dec 2026)
+
+Results of `docs/test-plan-2026-12-15-stock-cat.md`, run on 15 Dec 2026 from about 19:00 to 19:50 America/Los_Angeles, with Aram at the radio. Interim: A5 is part done, and A2, B, A3, A4, the R and C tests have not run. Raw logs stay local; they hold the serial number and channel 0's content.
+
+## Setup
+
+- Radio: Aram's PMR-171, board "PMR-171 V4.2 GUOHE", stock V3.7.2 with a boot-logo patch (five code bytes and the boot image changed; otherwise the stock image). Not a second, unpatched unit, as the plan assumed.
+- Supply: bench supply at 12.0 V, 3 A limit, constant-current regulation. Idle current 0.38-0.39 A.
+- Load: dummy load on the V/UHF jack for the whole session. Session frequency 146.550 MHz NFM, lowest power step (the screen shows 2W).
+- Settings set by hand before A1: TX-EN off, TOT-TIMER 40, VOX_EN off, GPS_TRANS off. This unit's SET menu has no HAM_AERA row.
+- Host: Windows 11 with WSL2 Ubuntu (kernel 6.6.87.2), the radio's USB passed to WSL with usbipd-win 5.3.0. pyusb 1.2.1, pyserial 3.5, Python 3.14. ModemManager and brltty inactive.
+- Deviation, line-state record: WSL's kernel has no usbmon module, so the plan's usbmon record was replaced by reading the radio itself over SWD (a J-Link EDU Mini on P6, openocd 0.12.0, read only): the stock's copy of the last SET_CONTROL_LINE_STATE value, the PTT-via-RTS setting (409, `ts+0x297`), the TX-active flag (`ts+0xAF`) and the CAT PTT latch, at V3.7.2 addresses from Aram's notes. A poller read them 45-94 times a second during each test. This records what the radio received, not what the host sent; a line change shorter than one poll (about 11-22 ms) could be missed.
+- Setting 409 read 01 (on) by SWD before the first test and in every snapshot after. The plan logs it as unknown without a probe.
+
+## Results
+
+### A1, replies with both lines low
+
+Run after a power-cycle. Valid. TX-EN off.
+
+| Step | Sent | Expected, OpenPMR | Expected, PMR_171 | Observed | TX indication, click | Line state (SWD) | Verdict |
+|---|---|---|---|---|---|---|---|
+| A1a.1 open, no line request | | | | | none | 0 | |
+| A1a.2 0x27 | `A5 A5 A5 A5 03 27 1C D9` | `A5 A5 A5 A5 04 27 00 8F 2D` (S) | a longer "Model/FW Data" reply (template) | `A5 A5 A5 A5 04 27 00 8F 2D` | none | 0 | OpenPMR right |
+| A1a.2 0x0B | `A5 A5 A5 A5 03 0B F9 37` | 24 data bytes, LEN 0x1B (S) | reply only with both lines high | 32 bytes, LEN 0x1B, 24 data bytes, d0 = 00 | none | 0 | OpenPMR right |
+| A1a.3 lines 0x0000, then 0x27 and 0x0B | as above | as above | as above | the same replies | none | 0 | OpenPMR right |
+| A1b open of `/dev/ttyACM0` with pyserial's preset (dtr, rts False), 0x27 | `A5 A5 A5 A5 03 27 1C D9` | open pulse 0003 then 0000 (I, section 2.2) | | reply `A5 A5 A5 A5 04 27 00 8F 2D` | none, no TX DISABLE | stayed 0 through open, query and close (755 reads, 94 a second) | inconclusive on the pulse: none reached the radio for longer than about 11 ms |
+
+Q1 answered: the stock replies to CAT on USB with DTR and RTS low, both when no line request was ever sent and after an explicit 0x0000.
+
+The 0x0B reply carried 146.550 MHz (`08 BC 2C F0`) and 440.200 MHz (`1A 3C EB 40`) as its two frequencies; one byte changed between reads, a live value, not decoded.
+
+A first A1b attempt never opened the port: the helper's `close()` re-attaches `cdc_acm` to interface 0 while interface 1 is still claimed, the probe fails with error -16 and `/dev/ttyACM0` doesn't appear. The driver was re-bound by hand through sysfs (no line request) and A1b was run again. Fix for the helper: release both interfaces, then re-attach.
+
+### A5, the four line states
+
+TX-EN off. Each pair: a power-cycle, the pair as the only line request, 0x41 read of channel 0 (`A5 A5 A5 A5 05 41 00 00 12 18`) 600 ms later.
+
+| Pair (DTR, RTS) | Observed | TX indication, click | Line state (SWD) | Verdict |
+|---|---|---|---|---|
+| (1, 0), first run | no reply | | 1 | void: started before the radio had finished booting (rule 5 wait not met) |
+| (1, 0), re-run | 34-byte 0x41 reply | none | 1 within about 9 ms of the request, 0 after | OpenPMR right for this pair (PMR_171's table expects no reply) |
+| (0, 0) | not run yet | | | |
+| (1, 1) | not run yet | | | |
+| (0, 1) | not run yet | | | |
+
+### Every power-on: bytes waiting on the USB port
+
+After every power-on, 8 bytes were already waiting on the CDC data endpoint before the first command: `84 A9 61 00 02 20 17 01`. `84 A9 61` is the sync header of the stock's internal module protocol, the one it uses toward the tuner (Aram's notes). The plan's helper logs them as STALE and they don't affect the replies.
+
+## Outside the plan: a mic PTT press with TX-EN off
+
+Found between A5 runs, then measured with the SWD poller. Not one of the plan's tests.
+
+- With TX-EN off, a hand-mic PTT press shows TX DISABLE (this unit's text for the plan's NO TX), and the speaker clicks once. Once, with no debug session open, the supply current then rose from 0.38-0.39 A to 1.90 A and stayed there, with only TX DISABLE on the screen and receive still running, until the radio was rebooted. That is about 18.2 W more ((1.90 - 0.385) A x 12.0 V), nothing visibly transmitting.
+- With the SWD poller running, two presses gave this order (times from the poller):
+
+| Time after PG10 low (PTT) | Change |
+|---|---|
+| +15 ms | PA9 high (GPIOA ODR `8100` to `8300`), the V/UHF PA enable; I/O expander 6's low nibble from 4 to 7 (the V/UHF tuner source code) and expander 5 bit 14 cleared, the start of the stock's key-up |
+| +49 ms (first press only) | PB12 high (GPIOB ODR `2400` to `3400`); PB1 stayed low; both DAC1 outputs stayed 0 |
+| within about 20 ms more | brown-out: garbage, then reset values, then a normal boot |
+
+  The second press browned out within one poll (under 20 ms) of PA9 going high.
+
+- Reading: on V3.7.2 the mic-PTT handler raises PA9 before the TX request checks TX-EN, and a refused request doesn't lower it again, so the V/UHF PA stays enabled until a reboot. That is what `docs/reports/stock-377.md` found by reading V3.7.2 (PA9 set at the press, `0x0809529c`) and V3.7.7 (removed); this is the first measurement of it.
+- The brown-out came only with an openocd session open (two presses out of two). With no debug session, the same PTT keyed normally at the 2, 1 and 0 W steps and the current fell back to 0.36-0.38 A at release. The supply's 3 A limit is above the 1.90 A latch, so the limit doesn't explain it; the cause is not known.
+- TX-EN came back ON with no one setting it, at some point around the two brown-outs. It had been set OFF at about 19:10 and survived several normal power-cycles before. So the no-debugger key-ups above were real transmissions into the load. It was set OFF again.
+
+What this changes for the plan:
+
+- Rule 10 holds only partly on V3.7.2: TX-EN off refuses the transmission, but not the mic press's PA9 write. Whether an RTS or CAT key attempt does the same is open; the A5 RTS-high pairs will show it.
+- After any unplanned reset, check TX-EN before going on.
+- No key-up, and no PTT press, while openocd is connected.
+
+## Steps not run, and why
+
+- R0-R8: not part of this session's scope (DTR and RTS first, on Aram's call). A1 repeats R0 and R1.
+- A5 (0, 0), (1, 1), (0, 1): pending.
+- A2, B, A3, A4: pending, after A5.
+- C1-C6: not started.
+- End of the session: pending.
