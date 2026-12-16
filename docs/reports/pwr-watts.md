@@ -48,9 +48,9 @@ Mutations of pwrtab.c, each run on `test_pwrtab`:
 - V/UHF cap: `TxFactor` returns 0 off the HF path, as `HfFactor` did, so V/UHF keeps UHSDR's factor at its lowest level. The glue is not host-tested, so no test covers this.
 
 ## Tests
-- Host, by hand: test_pwrtab ok, test_settings 0 failed, test_fmapp ok, test_txcarrier ok, test_uiapps 0 failed, test_menuwalk ok. `settings-rows-check` reports 0 failing.
-- Commits: see the Tests line in the PR. The full suite is the merge-check queue's job.
-- `tools/build-uhsdr.sh firmware-pmr171`: see the Build line.
+- Host, by hand, on 972b276c (the code as of 43cd442c): test_pwrtab ok (0 failures), test_settings 6434492 checks 0 failed, test_fmapp ok, test_txcarrier ok, test_uiapps 68343 checks 0 failed, test_menuwalk ok. `settings-rows-check` on 43cd442c: 0 failing. The full suite was not run here; that is the merge-check queue's job.
+- Build: `tools/build-uhsdr.sh firmware-pmr171` on 43cd442c. Compile: rc=0, errors=0, 36 warnings; flash guard 59 checks, 0 failed. Layout FAIL: bank 1 853680 B used, 63824 B free, under the 65536 floor. This is expected until #64 (flash-room-3) merges.
+- Bytes this job adds to bank 1: not known. A build of 34b5ba7b (the base with both pull requests) would settle it. I did not run one, to stay inside the call budget.
 
 ## Radio rows (the owner there, every key-up with the owner's OK; for the runner)
 1. Flash this branch's image, with the stock backup at hand.
@@ -65,6 +65,5 @@ Mutations of pwrtab.c, each run on `test_pwrtab`:
 - `pwr-table.md` Next: review point 1 is done.
 
 ## Next
-- The build result and its flash bytes (Build line).
-- Then the coordinator's merge check.
+- The coordinator's merge check, after #64. The bytes added could be measured then, by a build of 34b5ba7b.
 - Then the trim after the meter rows, the Q1/Q2 screen text, and review points 2 and 3.
