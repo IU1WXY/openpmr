@@ -23,7 +23,7 @@ Coming, never written as done: the watt protection (#61), the PA temperature lim
 
 ## Conflicts between the sources (follow the code or the later text; the owner decides)
 
-1. TX lock default. README, tester-guide and test.11 notes: on when no setting is saved. `CLAUDE.md` and `docs/settings-app.md` §1: off by default. The manual follows the README and marks it `CHECK`.
+1. TX lock default: settled by the code (coordinator, 16 Dec 2026). `pmr171_release.h:8` sets `PMR171_TX_LOCK_DEFAULT` 1 in a tester build (the owner, 4 Dec 2026), 0 otherwise. The manual says off by default, and that test builds start with it on. CHECK mark dropped.
 2. USB stick size. `docs/install.md` and the tester guide's "What you need" say 8 GB or less; the tester guide's later paragraph says 32 GB or less. The manual says 32 GB and marks `CHECK`.
 3. Handset volume default: the design table says 73, README says 64 since test.10. The manual says 64.
 4. `docs/settings-app.md` §1 says "nothing here is built" and its group table is the design, not the build. Chapter 4 says so. Names and ranges may differ on the radio.
@@ -55,7 +55,7 @@ Coming, never written as done: the watt protection (#61), the PA temperature lim
 2. Each panel's rows and ranges.
 3. Settings group names and numbering against chapter 4; the Power meter scale row.
 4. Each protection's screen text against chapter 6 (receive-only checks of the refusals: TX lock, region, TX range).
-5. TX lock's state on a fresh install (conflict 1).
+5. TX lock's state on a fresh test-build install (on) against the manual.
 6. The Apps grid's tiles and numbers.
 
 ## Checks

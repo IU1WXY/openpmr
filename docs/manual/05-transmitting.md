@@ -10,7 +10,7 @@ With TX lock on, the radio won't transmit. The screen says "TX lock is on" when 
 
 - Settings › Transmit › TX lock, or hold PA on the main screen to switch it on or off.
 - It is refused while the radio is transmitting. Change it between transmissions.
-- A fresh install turns it on when the radio has no TX lock setting saved. See [chapter 1](01-before-you-start.md).
+- It is off by default in a release. Test builds start with it on when no setting is saved. See [chapter 1](01-before-you-start.md).
 
 <!-- TX -->
 <!-- source: docs/tester-guide.md, docs/public/release-notes-test11.md, firmware/txrefuse/txrefuse.c -->

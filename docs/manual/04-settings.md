@@ -67,7 +67,7 @@ Every row here is amber: refused while transmitting. <!-- TX -->
 
 | Setting | Values | Default |
 |---|---|---|
-| TX lock | off, on | see [chapter 1](01-before-you-start.md) |
+| TX lock | off, on | off; test builds start with it on |
 | TX range | filters, regional, wide open | filters |
 | Region | not set, IARU 1, 2, 3, Canada, United States | not set |
 | TX timer | off, 40-60 s | 60 s |

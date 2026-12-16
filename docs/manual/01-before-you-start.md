@@ -40,8 +40,6 @@ These are early test builds, buggy at first. Each build's own list of what chang
 
 ## TX lock
 
-OpenPMR has a TX lock setting. When your radio has no TX lock setting saved, a fresh install turns TX lock on, and the radio won't transmit until you turn it off. A radio that has the setting saved keeps it. [Chapter 5](05-transmitting.md) says how to turn it on and off.
+OpenPMR has a TX lock setting. It is off by default in a release. The test builds, test.11 included, start with it on when the radio has no TX lock setting saved, so the radio won't transmit until you turn it off. A radio that has the setting saved keeps it. [Chapter 5](05-transmitting.md) says how to turn it on and off.
 
-<!-- CHECK: the TX lock default; see the pull request. -->
-
-<!-- source: README.md, docs/public/release-notes-test11.md -->
+<!-- source: README.md, docs/public/release-notes-test11.md, uhsdr/mchf-eclipse/drivers/pmr171/pmr171_release.h -->
