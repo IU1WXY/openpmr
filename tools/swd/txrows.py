@@ -824,8 +824,8 @@ def main(argv):
     ap.add_argument("--probe-serial", help="the probe's serial, as run.py's; passed to the nested rows too")
     ap.add_argument("--owner-watts", type=float, help="no radio: the owner's meter, added to --row-file")
     ap.add_argument("--note", help="no radio: a note added to --row-file")
-    ap.add_argument("--owner-swr", type=float, help="no radio: the owner's own SWR reading, added to --row-file "
-                    "(a step-1 row's SWR for the higher steps when ours is under the meter's floor)")
+    ap.add_argument("--owner-swr", type=float, help="no radio: the owner's own SWR reading, added to --row-file; it never stands in "
+                    "for ours: the worse of the two is used, and under the meter's floor only row 23's file confirms")
     ap.add_argument("--row-file")
     ap.add_argument("--rows-dir", default=DEFAULT_ROWS_DIR)
     ap.add_argument("--runs-dir", default=os.path.expanduser(run.DEFAULT_RUNS))
