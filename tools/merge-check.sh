@@ -13,6 +13,8 @@ lock=${MERGE_CHECK_LOCK:-$(git rev-parse --path-format=absolute --git-common-dir
 mkdir -p build
 exec 9>"$lock"
 flock -n 9 || { echo "merge check already running: $(date -u +%H:%MZ)" >&2; exit 1; }
+# Its builds wait up to 3 h for the build lock (tools/build-uhsdr.sh gives up after 25 min by default).
+export PMR171_BUILD_WAIT=${PMR171_BUILD_WAIT:-10800}
 exec >build/merge-check.txt 2>&1
 c0=$(git rev-parse HEAD); t0=$(git rev-parse 'HEAD^{tree}')
 echo "start $(date -u +%H:%MZ) $(git log --oneline -1 | cut -c1-50)"
