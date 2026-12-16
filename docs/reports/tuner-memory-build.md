@@ -24,6 +24,15 @@ Tests on 1bbc1157 (code as 9bc87a12): test_tuner 959 checks, 0 failed; test_sett
 test_tuner 949 checks, 0 failed (918 before; new: store and recall by part, quantized position, reach, overlap holds, fallback, a part replaces it, clear one and all, eviction when full, try-first keeps, falls back to the stock and long searches, in reach no try, a trip during the try, auto once per part, the key, old store load, power-cut half-way, the mark, save round trip). test_settings 6,426,209, 0 failed. test_fmapp passed. test_uiapps 66,919, 0 failed. test_menuwalk ok. settings-rows-check 0 failing. `node --test web/test/` 302 pass, 0 fail.
 - test_fmapp pins `EEPROM_FIRST_UNUSED`: it said 877 while this branch's base had 878 (#38 left it), so it failed on the base; now 880. test_settings' TX-flag list now runs to `ST_R_TUNER_CLEAR`.
 
+## Review of #83, round 2 (Aram, 16 Dec 19:26 UTC, on 3cfadbeb), fixed in aee47120
+1. Blocking: the note (`nb_*`) is now set the moment the tried match reads and is rejected (above the limit or not below bypass), before bypass or the search, so a tune that then ends through `end_abort` keeps it. Test: his case, bypass 5.00 and the match 9.00, the stop key, PTT, a trip, a power change and an unkey during the search's first reading, in the stock and the long search: each ends bypassed after 2 readings, the next dial step stays bypassed and a long TUNE starts a tune (10 checks, all failed on 3cfadbeb's core).
+2. Done: a tried match with no reading of its own (`tun_t.try_open`) is not rejected and leaves no note, in `end_search` too. Test {1.50 bypass, no reading}: bypassed, the match still picked (failed before).
+3. Done: the long search goes on after a rejected try unless bypass reads at or under 1.20 (`TUN_GOOD_X100`, its own stop); the stock's keeps stopping at bypass within the limit. Test {2.90, 5.00, 1.10}: matched, 3 readings (failed before: bypassed, 2).
+4. Done: hysteresis at the rejected zone's edge: while bypassed the zone is a quarter of its reach wider. Test: 10 dial moves of 2 kHz across the edge at 14.070 MHz, 0 relay moves (10 before); recalled well past it, then back at the edge one move into the zone, then none (9 before).
+5. Not done: a lasting note (removing the rejected match from the store, or keeping the note over a power cycle, a good tune elsewhere and a second rejection). Removing it loses that match at its own part, where it is good; keeping more notes needs a store change like the checksum's. Left for Aram and the coordinator to choose.
+
+Tests on aee47120: test_tuner 984 checks, 0 failed (14 of the new ones fail on 3cfadbeb's tuner.c with the new tests). No other host test uses `tuner.h`'s struct (only comments in `mainview.h` and `oproto.h`). Build: pending.
+
 ## Build
 `tools/build-uhsdr.sh firmware-pmr171` on 40c800d4, through the lock: `layout ok`; no `warning:` or `error:` line in the log; its checks print 0 failing. Bank 1: 807,440 B used, 110,064 B free; sectors 8-9 257,415 B. #64's report: 112,708 B free at 016a2de4, so 2,644 B less here; this branch also holds #38, so how much of that is this job's is not known (not built without it).
 
@@ -43,4 +52,4 @@ test_tuner 949 checks, 0 failed (918 before; new: store and recall by part, quan
 `docs/settings-app.md` row added (this branch). `docs/protocol.md`: nothing yet. The design report's "Whether the settings table takes an action row: not checked": it does.
 
 ## Next
-Waiting on Aram's re-review of #83. Then the checksum and the auto-tune list (review follow-ups), and the link messages and the app page (a job of its own: `firmware/oproto`, the glue, `web/`, `docs/protocol.md`, test_oproto and node tests).
+Waiting on Aram's re-review of #83 (round 2 in aee47120). Then the checksum and the auto-tune list (review follow-ups), and the link messages and the app page (a job of its own: `firmware/oproto`, the glue, `web/`, `docs/protocol.md`, test_oproto and node tests).
