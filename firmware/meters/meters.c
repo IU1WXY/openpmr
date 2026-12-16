@@ -82,18 +82,24 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
 {
     float null_v = (float)((sensor_null - 100.0) / 1000.0);
     float c = (float)((coupling - 100.0) / 10.0);
-    /* tx-meter: the unit's scale, a dB offset on both detectors (x1 out of range) */
+    /* tx-meter: the unit's scale, a factor on both detectors (x1 out of range) */
     if (meter_scale < METERS_SCALE_MIN || meter_scale > METERS_SCALE_MAX)
         meter_scale = METERS_SCALE_DEFAULT;
-    const float g = meter_scale == METERS_SCALE_DEFAULT ? 0.0f : 10.0f * log10f(meter_scale / 100.0f);
-    power_from_adc(b, fwd_avg, null_v, g, &p->fwd_w, &p->fwd_dbm);
-    power_from_adc(b, rev_avg, null_v, c + g, &p->rev_w, &p->rev_dbm);
+    power_from_adc(b, fwd_avg, null_v, 0.0f, &p->fwd_w, &p->fwd_dbm);
+    power_from_adc(b, rev_avg, null_v, c, &p->rev_w, &p->rev_dbm);
     p->fwd_w *= 1.0f + ((int)fwd_scale - 100) / 100.0f;
 
+    /* meter-users: the stock's floors and its share of forward read the stock's own watts, before the
+     * scale: scaled first, at x23 the 0.05 W and 0.08 W floors fell from counts 63 and 118 to 15, the
+     * curve's zero, where a count of noise on reflected reads the SWR as the most */
+    bool fwd_none = false, rev_none = false;
     if (p->fwd_w < 0.05) {                 /* no carrier */
         p->fwd_w = 0.01f;
-        if (p->rev_w < 0.02)
+        fwd_none = true;
+        if (p->rev_w < 0.02) {
             p->rev_w = 0.001f;
+            rev_none = true;
+        }
         p->swr = 1.0f;
     } else if (p->fwd_w >= 0.08) {
         if (p->fwd_w > p->rev_w) {
@@ -115,6 +121,19 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
         p->swr = b->swr_max;
     else if (!(p->swr >= 1.0f))
         p->swr = NAN;     /* invalid: passed on, the trip counts it as over (the stock reads 1.0) */
+    /* the scale last: every reader takes real watts (the shown watts, the links, the watt limit); the SWR,
+     * a ratio, and the no-carrier figures stay the stock's */
+    if (meter_scale != METERS_SCALE_DEFAULT) {
+        const float k = meter_scale / 100.0f, g = 10.0f * log10f(k);
+        if (!fwd_none)
+            p->fwd_w *= k;
+        if (!rev_none)
+            p->rev_w *= k;
+        if (p->fwd_dbm != METERS_DBM_NONE)
+            p->fwd_dbm += g;
+        if (p->rev_dbm != METERS_DBM_NONE)
+            p->rev_dbm += g;
+    }
 }
 
 bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config)
