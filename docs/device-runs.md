@@ -473,11 +473,11 @@ Stop list: stop at the first of these, tell the owner and write nothing more.
 | the SWR above the trip, or the power not as set | the owner unkeys at once; TX Lock back on; no second key-up; the record gets the reading and the frequency |
 
 ## Plan: the tuner relays on our image (tuner-relay-image; needs the owner there)
-Tuner plan row 2 (`docs/reports/tuner-plan.md` § 2). No key-up, no TX: the image refuses a tune (long TUNE and the auto tune), and nothing in these steps keys the radio. The owner is there to listen for relay clicks; the radio on its own battery, the probe on `P6`.
+Tuner plan row 2 (`docs/reports/tuner-plan.md` § 2). No key-up, no TX: the image refuses every key-up (PTT, CAT, VOX, TUNE, the link, CW, DMR: its TX policy check gives `TXP_REFUSED_RX_ONLY`, as the receive-only image's does), and nothing in these steps keys the radio. The `tuner-relays` row reads our firmware's own record of the relays (its shadows of exp 5 and 6, and the planner), not the relays: it can't show that a relay moved. The clicks, or a continuity check across a relay's contacts, are the real proof. The owner is there to listen for relay clicks; the radio on its own battery, the probe on `P6`.
 1. Build `tools/build-uhsdr.sh firmware-pmr171-tunerrelays`; install `build/uhsdr/fw-i40h7-pmr171-tunerrelays.bin` as this file's other image plans do (the stock backup's `restore-all --write` undoes it).
 2. Power on. The owner notes the clicks just after start-up: with the tuner off, the planner moves every relay from where the start-up sequence leaves them (`0x0000b`) to bypass (`0xffff4`), one coil per 10 ms tick, so 20 relays, about 0.4 s of clicks after the start-up sequence's own. Then `run.py tuner-relays ELF --label start`.
 3. Short TUNE (the tuner on). Clicks only if the band has a stored match. `run.py tuner-relays ELF --label on`.
-4. Short TUNE again (the tuner off). Clicks back to bypass when step 3 had any. `run.py tuner-relays ELF --label off`.
+4. Short TUNE again (the tuner off). Clicks from all 20 relays, whether step 3 had any or not: turning the tuner off forgets where the relays are (`rly_forget`) and pulses each one to bypass. `run.py tuner-relays ELF --label off`.
 5. Long TUNE once on a band with no stored match: the screen shows "Tune held off: relays untested" (the normal image's text, kept so that image stays the same); no carrier. On a band with a stored match a long TUNE recalls it instead, with no carrier either. `run.py tuner-relays ELF --label off` again (tune running 0, pending 0).
 6. Back to the stock with `restore-all --write`, as the other plans do; then `verify-protected`.
 Stop at once on: a tune that starts, any key-up, a click that does not stop, a `tuner-relays` exit 3 with a coil held.
