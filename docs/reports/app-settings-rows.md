@@ -37,14 +37,38 @@ TX checkbox. The demo's TX rows carry the TX flag from `settings.c` (68 rows) an
 `node --test web/test/`: 304 pass, 0 fail. `node tools/page-load.js`: pass. `node tools/layout-check.js`: pass in 152
 cases, 4 known failures (front panel keys on a phone, review job 5). No firmware build, no radio. No screenshot made.
 
-## Not done: A-9, one control per row (budget)
-Left: in `web/settings-ui.js`, a list row with choices (`i.desc.choices`, table rows only) becomes a select (option
-value `min + index`), a number row a stepper with a typed field, each sending SET_VALUE on change; on a refusal,
-`settings.refresh` and write the radio's value back into the control even when it has focus (`showValue` skips a
-focused input today), with the radio's message in `#set-why`. Kind 4 rows keep no control. Put the control choice and
-the change handler in `web/settings.js` (no DOM in the tests) and test them on the demo: each kind sets on change; a
-TX row while keyed gets ERROR 7 and its value back. TX rows: keep the typed value behind its Set button (no set on
-blur), block the mouse wheel on number fields, and check 390 px with `tools/layout-check.js`.
+## Round 2: A-9, one control per row (brief `app-settings-rows-2.md`)
+- `6f392a30`: `web/settings.js` gains `controlOf(row)` and `change(session, item, raw, how)`, and `wheelGuard`.
+  A table list row with its choices gets a select (option value min + index); a number row gets the − and + steps
+  and a field to type in (`type=number`, min and max from the radio); on/off rows and UHSDR lists without choices keep
+  − and +; Run and text rows as before; info rows (kind 4) no control. A select or typed value sends SET_VALUE on
+  change; the row then shows the radio's answer, even in the field with focus (a table row clamps, so 99 shows as
+  10). A refusal reads the row again and puts its value back, with the radio's reason in `#set-why`. A value that is
+  not a whole number (empty, 4.5, text) is not sent and goes back. A wheel over the number field with focus is
+  stopped (`preventDefault`); without focus the page scrolls as usual.
+- TX rows: the select and the typed value wait for the row's Set button (on change the app says to press Set); the
+  − and + steps send at once, as before. Default I chose: the TX select waits too, since a closed select's arrow
+  keys change it at each press. Non-TX number rows lost their Set button (Enter or leaving the field sends).
+- Phone (max-width 30rem): each row's control goes on its own line under the name and value (`web/index.html`).
+  That changes the table to block and flex there, so screen readers may lose the table's row reading; each control's
+  label names its row ("Choice for TX range", "Value for ...").
+- `tools/layout-check.js` now reads the demo radio's settings before its views, so the Settings rows are in the
+  390 px check. First run with the new controls: 4 new failures, 390x844 settings/radio "view wider inside (405 >
+  366)". Fixed by the phone rule above. Not known whether the old rows were too wide too (not run before the change).
+- New tests, `web/test/settings-rows.test.js` (5): each kind gets its control (every demo row); a select and a typed
+  value set on change and show the radio's answer (clamp included); a refused (101) or unreadable value goes back; a
+  TX select and number row send nothing on change, get ERROR 7 and their value back while keyed, set by Set; the
+  wheel guard. They call functions 74094ce9 lacks, so they cannot pass there (not run there).
+
+## Tests, round 2
+On `6f392a30`: `node --test web/test/` 309 pass, 0 fail; `node tools/page-load.js` pass. `node tools/layout-check.js`:
+pass in 152 cases, 4 known failures (front panel keys on a phone, review job 5), run on the worktree just before that
+commit with no change after. No firmware build, no radio, no hand test with a keyboard or screen reader.
+
+## For review
+- The typed field takes the stored value, not the shown one: a row with a multiplier or unit reads "value times
+  mul plus unit" in its text but takes the raw value in its field, as before this job.
+- One layout run timed out at 270 s with `--shots` while another job's layout check ran at the same time.
 
 ## Next
-A fresh job on this branch does A-9 as above, then marks this draft ready for review.
+Review of PR #77.
