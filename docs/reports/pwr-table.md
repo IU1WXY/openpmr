@@ -37,6 +37,7 @@ Brief: `docs/briefs/pwr-table.md`. Design: `docs/reports/power-watts.md` §1 and
 - 233a3eab: the top is found first and "not rising" holds only up to it. New `test_flat_past_top` (steps 24 and 25 both 32 W: top step 20's 30 W, PWRTAB_MAX there) failed on the old code (15 failures) and passes.
 - 7b7ab543: the four power table rows moved from 0x1000 + 50-53 to 54-57 (50 is PR #6's "Reset store"; no branch on the remote uses past 50). `test_settings` now checks 0x1000 + 50 holds only "Reset store": failed on the old rows, passes.
 - Not changed, the review's "before anything uses the table" points (watts in tenths unlabelled, step and watts saved apart, the web app's backup of one point): for the job that makes drive read the table.
+- Second round, 8131a2bb + 0fb5ccb8: the top is also never past the first point of the highest reading, so a saturating table (last two or three points equal) is used. New `test_saturating` failed on 1e9337fa (31 failures), passes. Three old assertions refused tables the coordinator's rule now accepts (`{20,80,80}`, `{20,80,70}`, `{80,180,300,300}`): the first two now refuse a flat run and a dip before the top, the third asserts accepted; `test_pwrtab` 0 failures and `test_settings` 0 failed on 0fb5ccb8.
 - Full host suite and `tools/build-uhsdr.sh firmware-pmr171`: log `build/fix-pwr-table-tests2.log`, results in the PR comment.
 
 ## Next
