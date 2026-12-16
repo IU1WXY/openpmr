@@ -106,7 +106,9 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     Pmr171TxProtect_SwrResult(m->trip_swr, m->trip_fwd_w);  /* the SWR and watt trips count results; NaN counts as over */
     Pmr171SwrSweep_Reading(m->pwr.fwd_w, m->pwr.rev_w);
     Pmr171Tuner_Reading(m->pwr.fwd_w, m->pwr.rev_w);
-    Pmr171TxCarrier_Reading(m->pwr.fwd_w);   /* txc-fm-digi-2: the FM power loop */
+    /* txc-fm-digi-2: the FM power loop; fm-10m: told when the unit's scale makes fwd_w its own watts */
+    Pmr171TxCarrier_Reading(m->pwr.fwd_w, m->meter_scale != METERS_SCALE_DEFAULT
+                            && m->meter_scale >= METERS_SCALE_MIN && m->meter_scale <= METERS_SCALE_MAX);
     return true;
 }
 

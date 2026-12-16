@@ -235,13 +235,13 @@ int Pmr171TxCarrier_Key(uint32_t hz)
 /* txc-fm-digi-2: a new forward reading (the meters glue, the UI loop): keyed FM from 28 MHz, one step of the
  * stock's loop on the power step set now, and 0x36 rewritten when its value changes (the stock's 0x08048c64).
  * A write that fails keeps P and 0x36 as they were, so the next reading tries again. */
-void Pmr171TxCarrier_Reading(float fwd_w)
+void Pmr171TxCarrier_Reading(float fwd_w, int watts)
 {
     if (!txc_keyed || !txc_fmpl_on)
     {
         return;
     }
-    const uint16_t p = txc_fmpl_next(txc_fmpl_p, RadioManagement_PowerStepSet(), fwd_w, 1);   /* fm-10m: guarded */
+    const uint16_t p = txc_fmpl_next(txc_fmpl_p, RadioManagement_PowerStepSet(), fwd_w, 1, watts);   /* fm-10m: guarded */
     const int32_t v = txc_fm_pa36(txc_fmpl_lvl, p, txc_fmpl_b, txc_fmpl_itu);
     if (v < 0)
     {
