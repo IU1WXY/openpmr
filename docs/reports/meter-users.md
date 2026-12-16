@@ -40,7 +40,15 @@ The 0.25 W floors in watts sit at count 338 at x1 and at count 19 at x23 once a 
 The loop gets scaled watts (`g/pmr171_meters_glue.c:109`). The unscaled forward F is now `m->pwr.fwd_x1_w` (item 2); the stock's loop works on 14.12 x F (stock-meter.md § 1).
 
 ## Checks
-Pending.
+- `meters` host test alone: ok, 0 failures, on 21222622; the new checks fail on master's `meters.c` (6) and on d45791d4's (6).
+- `tools/capped.sh make -s -C firmware check test` on 21222622 (log `~/Work/pmr171-wt/meter-users-job/host-3.log`, pid 1774054): still running at hand-back, 0 FAIL lines so far, `meters: ok`; started before the coordinator's lock note, so not under the build lock. Its last line is not known yet.
+- Merge of `origin/master` (f7723d59): 12 commits, docs only, no conflicts; host tests not run on it.
+- Not run (out of calls): `tools/build-uhsdr.sh firmware-pmr171` (`uhsdr/mchf-eclipse/Makefile:367` builds `fw/meters/meters.c`) and `tools/txtick`. The glue reads only `m->pwr` and `trip_fwd_w`, unchanged in name and type.
+- Earlier runs in this worktree: host-1 cut off by its own 280 s timeout and its leftover make stopped (group checked empty); host-2 on d45791d4 stopped for host-3.
+
+## Defaults chosen
+- `METERS_LIMIT_X100` 1412 for every model and band (the stock's HF factor); a board-table entry when V/UHF or another model's factor is found.
+- The no-carrier figures (0.01 W, 0.001 W) and the SWR are never scaled.
 
 ## Next
-Run the host tests on d45791d4, the firmware build, `tools/txtick`, merge `origin/master`, open the draft PR.
+Read the last line of host-3.log; run the firmware build and `tools/txtick` on the PR head; rows 5-9 check 14.12 against the tuner's watts.
