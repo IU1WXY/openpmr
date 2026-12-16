@@ -35,11 +35,12 @@ Brief against the code: the glue is `uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tx
 
 ## Checks
 - `git merge origin/master` at `54458372`: 49 commits, no conflicts, none in this job's files.
-- Host `make check test` on `54458372` under the build lock: running, `build/fm-10m-job/fm-10m-tests-3cd835f7.log` (named before the merge; it started after it). Two earlier unlocked runs were stopped as superseded.
-- Not run yet: `tools/build-uhsdr.sh firmware-pmr171`, `tools/panelsim/check.py`, `pytest tools/txtick`.
+- Host `make check test` on `54458372` (code as `13ce033b`) under the build lock: passed, 0 FAIL lines, no make error; `txcarrier: ok`, `meters: ok (0 failures)`. Two earlier unlocked runs were stopped as superseded.
+- `tools/build-uhsdr.sh firmware-pmr171` on `13ce033b`: started detached, pid 1858960, log `build/fm-10m-job/build-54458372.log`; still queued behind other jobs' builds at 04:33 UTC, result not known.
+- Not run: `tools/panelsim/check.py` (the stub is back as on master), `pytest tools/txtick`.
 - Draft PR #36. Issue #15 comment posted (no tester named).
 
 ## Docs made out of date
 - `docs/reports/txc-fm-digi.md` § txc-fm-digi-2 describes the unguarded loop as what ships.
 
-Next: wait for the host run; then `tools/build-uhsdr.sh firmware-pmr171` (detached), the panelsim check and `pytest tools/txtick` on `54458372`.
+Next: read the build log above (rc, warnings, flash size line); then the panelsim check and `tools/capped.sh python3 -I -m pytest -q -p no:cacheprovider tools/txtick`, then radio rows 1-2.
