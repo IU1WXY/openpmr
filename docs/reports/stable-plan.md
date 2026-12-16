@@ -77,4 +77,4 @@ Sittings with the owner at the radio, each key-up told to the owner first: (1) t
 6. Should only the kept UHSDR parts that cause a fault seen on the radio be rewritten before 1.0, and the rest of work-plan phase 2 after it? If nothing is said: phase 2 stays as `docs/work-plan.md` has it.
 
 ## Job
-Commits: 381f85f6 (brief), this report. Docs found out of date: `docs/install.md` says "Not yet tried on a radio" (README: both ways on 7 Dec); `docs/coverage.md`'s summary (3 Dec); `docs/release-1-roadmap.md` § Where we stand (3 Dec); the two 1.0 definitions above. Next: the coordinator reads §5 to the owner; on question 1's yes, `docs/roadmap.md` and `docs/release-1-roadmap.md` take this list.
+Commits: 381f85f6 (brief), d9bef682 (report), fc3bd299 (master merged in: 16 commits, no conflicts); draft PR #49. Docs found out of date: `docs/install.md` says "Not yet tried on a radio" (README: both ways on 7 Dec); `docs/coverage.md`'s summary (3 Dec); `docs/release-1-roadmap.md` § Where we stand (3 Dec); the two 1.0 definitions above. Next: the coordinator reads §5 to the owner; on question 1's yes, `docs/roadmap.md` and `docs/release-1-roadmap.md` take this list.
