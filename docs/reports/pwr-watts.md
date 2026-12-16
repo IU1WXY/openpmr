@@ -65,5 +65,16 @@ Commit f3251493 (code and tests). Each test below failed with its fix taken out 
 - Tests on 637172a9: test_settings 6434664 checks 0 failed, test_fmapp, test_txcarrier, test_pwrtab, test_txc_glue, test_meters, test_txprotect ok; settings-rows-check 0 failing.
 - Build `firmware-pmr171` on 637172a9: rc 0, 0 errors, 36 warnings, flash guard 59 checks 0 failed; layout FAIL, bank 1 60752 B free, under the 65536 floor until #64 merges.
 
+## Round 3 (brief fix-66-3): traced, not built (call budget)
+No code changed. Found by reading at 5f934000:
+- Correction to round 2: the UHSDR menu has no power-in-watts or watt-protection row (`ua_menu_rows`, `firmware/uiapps/uiapps.c:30`, 5 rows; no such item in `ui_menu.c`), so Q10 can't be reached there. The PA panel has "Watt protection" only (`uikeys.c:86`); it sets through `Pmr171UiApps_RowSetLink` (`pmr171_uikeys_glue.c:606`), which puts `refused` back, so the note is lost.
+- Protocol: ERROR has a u8 detail (`docs/protocol.md:41`; SAT_SET uses it as a reason). SET_VALUE/SET_STEP send detail 0 (`send_error`, `pmr171_oproto_glue.c:279`). A u8 can't carry the figures.
+- Web: `link.js:130` already puts the detail on the error; `settings-ui.js:117` shows `errorText(e)` (`settings.js:166`).
+- Q2: the strip's power text is `pmr171_mainview_glue.c:327-329` (`mv_fmt_pstep`, "PA H n"); the panel's "Power step" row is drawn by `uk_row_text` (`pmr171_uikeys_glue.c:457`, value at 556).
+- Plan, Q10: `RowSetLink` keeps the refusal's text and a reason (1 power over the watt protection, 2 protection under the power) for `Pmr171UiApps_LinkNote()`/`LinkWhy()`, cleared at each call; the panel sets `st.msg` to the note (its key line, as its other messages); `send_error` takes a detail at `pmr171_oproto_glue.c:1072, 1080, 1512`; `protocol.md` §5 names details 1 and 2 for SET_VALUE/SET_STEP's ERROR 3; `settings.js` maps them in `set`/`step` and `errorText`, with a `settings.test.js` row. #77 will need the same map where it fills `#set-why`.
+- Plan, Q2: `mv_fmt_unmeasured(step, out)` in `mainview.c` ("STEP n, NOT MEASURED", 22 bytes in the 24-byte buffer), a `test_mainview` row; `Pmr171EepromCal_PwrNotMeasured(hz, step)` from a helper split out of `Pmr171EepromCal_TxFactor` (`pmr171_eepromcal_glue.c:135-161`) with a local `pwrtab_drive_t`: true when `pmr171_pwr_w` is set and `measured` is 0.
+- Not known: whether the text should name the step in use (`RadioManagement_PowerStep`, lowered by the step-down) or the step set; not checked. Goal 3 (loop-cap test against the uncapped code) not run.
+
 ## Next
+- Round 3's two plans, then goal 3; build `firmware-pmr171` once.
 - The owner's answer on AM (finding 2), Q9 and finding 5's margin; channels and CAT (review-66 finding 10).
