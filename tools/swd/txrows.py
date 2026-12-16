@@ -389,6 +389,15 @@ def against_lines(rows_dir, n, watts):
     return ["against row %d: %.2f W here, %.2f W there (%+.1f %%)" % (n, watts, other, (watts - other) / other * 100 if other else 0)]
 
 
+def readable(t):
+    """A row file's own forward and reflected at the floor rule (files written before it carry "valid: yes")."""
+    fw = re.findall(r"^peak forward W: ([0-9.]+)$", t, flags=re.M)
+    rf = re.findall(r"^reflected W: ([0-9.]+)$", t, flags=re.M)
+    if not fw or not rf:
+        return True
+    return float(fw[-1]) * 1000 >= FWD_FLOOR_MW and float(rf[-1]) <= float(fw[-1])
+
+
 def swr_confirm(row):
     """A key-up above step 1 needs the newest step-1 key-up (rows 2-4) into the same antenna on the same band,
     with a valid SWR, at most SWR_CONFIRM_MAX. Reads the row files only; nothing is sent."""
@@ -406,7 +415,7 @@ def swr_confirm(row):
         if ant and ant[-1] == a.antenna and not re.search(r"^result: .* failed", t, flags=re.M):
             if own:
                 found.append((m.group(2), p, int(m.group(1)), float(own[-1])))
-            elif swr and re.search(r"^SWR valid: yes$", t, flags=re.M):
+            elif swr and re.search(r"^SWR valid: yes$", t, flags=re.M) and readable(t):
                 found.append((m.group(2), p, int(m.group(1)), float(swr[-1])))
     if not found:
         raise Refused("row %d keys at step %d: first a step-1 key-up (row 2, 3 or 4) into %r on %s with a valid "

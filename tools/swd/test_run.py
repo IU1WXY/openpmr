@@ -3611,7 +3611,7 @@ def test_tx_row_swr_under_the_floor_and_the_owners_swr(rig):
     rows = rig.tmp / "rows"
     rows.mkdir(parents=True, exist_ok=True)
     f = rows / "row-02-20991231T000000Z.txt"
-    f.write_text("antenna: dummy load\nSWR: 1.00\nSWR valid: no\n")
+    f.write_text("antenna: dummy load\npeak forward W: 0.01\nreflected W: 0.02\nSWR: 1.00\nSWR valid: yes\n")
     elf = tx_rig(rig, step=5, confirm=False)
     p = tx_run(rig, "5", elf)
     assert p.returncode == 2 and "first a step-1 key-up (row 2, 3 or 4)" in p.stdout, p.stdout
