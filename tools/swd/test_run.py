@@ -3208,9 +3208,23 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
     if p.exists():
         p.unlink()
     if confirm:   # a step-1 key-up's SWR into the antenna tx_run names, which rows above step 1 need first
-        (rig.tmp / "rows").mkdir(exist_ok=True)
-        (rig.tmp / "rows" / "row-02-20261216T000000Z.txt").write_text("antenna: dummy load\nSWR: 1.10\nSWR valid: yes\n")
+        step1_file(rig, elf)
     return elf
+
+
+def step1_file(rig, elf, name="row-02-20261216T000000Z.txt", age_s=60, sha=None, result="result: passed",
+               fwd=5.0, refl=0.10, swr=1.10, valid="yes", keyups=0, extra=""):
+    """A finished step-1 row file as do_row writes one: its start time age_s ago, the ELF's SHA-256, the
+    key-up count it ended with, the SWR lines and the result line (result=None: a row stopped before it)."""
+    rows = rig.tmp / "rows"
+    rows.mkdir(parents=True, exist_ok=True)
+    at = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - age_s))
+    sha = sha or hashlib.sha256(open(elf, "rb").read()).hexdigest()
+    t = ("tx-row 2: step 1\nstarted %s UTC\nELF SHA-256: %s\nantenna: dummy load\nkey-ups since start: %d\n"
+         "peak forward W: %.2f\nreflected W: %.2f\nSWR: %.2f\nSWR valid: %s\n%s%s"
+         % (at, sha, keyups, fwd, refl, swr, valid, result + "\n" if result else "", extra))
+    (rows / name).write_text(t)
+    return rows / name
 
 
 def tx_run(rig, *a):
@@ -3516,14 +3530,21 @@ def test_tx_row_higher_step_needs_swr_at_step_1(rig):
     p = tx_run(rig, "2", elf, "--swd-khz", "1000")
     assert p.returncode == 0, p.stdout
     _, t = tx_file(p)
+    sha = hashlib.sha256(open(elf, "rb").read()).hexdigest()
     assert "antenna: dummy load\n" in t and "SWR: 1.10\nSWR valid: yes\n" in t, t
-    elf = tx_rig(rig, step=5, confirm=False)
+    # what the gate reads later: the ELF's SHA-256, the key-up count it ended with, a passed result line
+    assert "ELF SHA-256: %s\n" % sha in t and "key-ups since start: 1\n" in t and t.endswith("result: passed\n"), t
+    # the radio's count goes on from the step-1 row's 1
+    elf = tx_rig(rig, step=5, confirm=False, count=(1, 1, 2, 2, 2, 2, 2, 2))
     p = rig.run("tx-row", "5", elf, "--rows-dir", str(rig.tmp / "rows"), "--antenna", "the dipole")
     assert p.returncode == 2 and "into 'the dipole' on 40 m" in p.stdout, p.stdout
+    assert "does not count: its antenna is 'dummy load'" in p.stdout, p.stdout
     p = tx_run(rig, "5", elf)
     assert p.returncode == 0 and ("antenna and SWR before step 5: SWR 1.10 at step 1 into 'dummy load' (row 2, row-02-"
                                   in p.stdout), p.stdout
-    (rig.tmp / "rows" / "row-02-20991231T000000Z.txt").write_text("antenna: dummy load\nSWR: 2.50\nSWR valid: yes\n")
+    assert "step-1 row: 0 min old (limit 30), passed, same ELF (SHA-256 %s)" % sha[:16] in p.stdout, p.stdout
+    assert "key-up count 1, not under the step-1 row's 1" in p.stdout, p.stdout
+    step1_file(rig, elf, name="row-02-20991231T000000Z.txt", age_s=0, swr=2.50, keyups=1)
     elf = tx_rig(rig, step=5, confirm=False)
     p = tx_run(rig, "5", elf)
     assert p.returncode == 2 and ("the SWR at step 1 into 'dummy load' was 2.50 (row 2, row-02-20991231T000000Z.txt): "
@@ -3609,12 +3630,11 @@ def test_tx_row_swr_under_the_floor_and_the_owners_swr(rig):
     # 16 Dec 2026: step 1 read 0.01 W forward and 0.02 W reflected, flagged valid; under the meter's floor
     # it is no SWR, and the owner's own reading (--owner-swr) confirms the antenna instead
     rows = rig.tmp / "rows"
-    rows.mkdir(parents=True, exist_ok=True)
-    f = rows / "row-02-20991231T000000Z.txt"
-    f.write_text("antenna: dummy load\npeak forward W: 0.01\nreflected W: 0.02\nSWR: 1.00\nSWR valid: yes\n")
     elf = tx_rig(rig, step=5, confirm=False)
+    f = step1_file(rig, elf, name="row-02-20991231T000000Z.txt", fwd=0.01, refl=0.02, swr=1.00)
     p = tx_run(rig, "5", elf)
     assert p.returncode == 2 and "first a step-1 key-up (row 2, 3 or 4)" in p.stdout, p.stdout
+    assert "does not count: forward too low to measure SWR (peak forward 0.01 W, under 0.08 W)" in p.stdout, p.stdout
     p = rig.run("tx-row", "2", "--owner-swr", "0.5", "--row-file", str(f), "--rows-dir", str(rows))
     assert p.returncode == 2 and "an SWR is 1.0 or more" in p.stdout, p.stdout
     p = rig.run("tx-row", "2", "--owner-swr", "1.4", "--row-file", str(f), "--rows-dir", str(rows))
@@ -3635,3 +3655,50 @@ def test_tx_row_swr_skip_on_the_owners_word(rig):
     p = tx_run(rig, "5", elf, "--swr-skip-owner")
     assert p.returncode == 0 and "not confirmed; skipped on the owner's word (--swr-skip-owner)" in p.stdout, p.stdout
     assert "skipped on the owner's word" in tx_file(p)[1]
+    # it skips every check of the step-1 row: an old, unfinished file of another image with a higher count
+    step1_file(rig, elf, age_s=3600, sha="0" * 64, result=None, fwd=0.02, keyups=9)
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner")
+    assert p.returncode == 0 and "skipped on the owner's word" in p.stdout and "key-up count" not in p.stdout, p.stdout
+
+
+# Aram's review of PR #70 (16 Dec 2026): the step-1 row counts only if it measured an SWR, finished with a
+# passed result, is under 30 min old and was made with this image, and the radio's key-up count hasn't gone back
+@pytest.mark.parametrize("kw,why", [
+    (dict(fwd=0.06, refl=0.00, swr=1.00), "forward too low to measure SWR (peak forward 0.06 W, under 0.08 W)"),
+    (dict(fwd=0.02, refl=0.00, swr=1.00), "forward too low to measure SWR (peak forward 0.02 W, under 0.08 W)"),
+    (dict(fwd=0.50, refl=0.60, swr=1.00), "more reflected than forward: no SWR"),
+    (dict(age_s=31 * 60), "31 min old, over the 30 min limit"),
+    (dict(age_s=-3600), "its start time is in the future"),
+    (dict(sha="ab" * 32), "made with another image (ELF SHA-256 abababababababab, this one "),
+    (dict(result=None), "no passed result line (the row stopped before its end, or a check failed)"),
+    (dict(result="result: 1 check failed: exit 3"), "no passed result line"),
+])
+def test_tx_row_step_1_row_that_does_not_count(rig, kw, why):
+    elf = tx_rig(rig, step=5, confirm=False)
+    step1_file(rig, elf, **kw)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and ("the newest step-1 row on 40 m, row-02-20261216T000000Z.txt, does not count: "
+                                  + why) in p.stdout, p.stdout
+    assert rig.calls() == [] and "keys now" not in p.stdout, p.stdout
+
+
+def test_tx_row_step_1_row_newest_by_its_own_time(rig):
+    # the newest by the start time inside the file, not by its name: a newer file name with an old start
+    # time doesn't count, and an older name made 1 min ago does
+    elf = tx_rig(rig, step=5, confirm=False)
+    step1_file(rig, elf, name="row-02-20991231T000000Z.txt", age_s=40 * 60, swr=1.90)
+    step1_file(rig, elf, name="row-03-20200101T000000Z.txt", age_s=60, swr=1.30)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 0 and "SWR 1.30 at step 1 into 'dummy load' (row 3, row-03-20200101T000000Z.txt)" \
+        in p.stdout, p.stdout
+
+
+def test_tx_row_key_up_count_gone_back_refuses(rig):
+    # the radio's count (0 in the state read) under the 3 the step-1 row ended with: restarted or another radio
+    elf = tx_rig(rig, step=5, confirm=False)
+    step1_file(rig, elf, keyups=3)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and ("the radio's key-up count is 0, under the 3 the step-1 row ended with: the radio "
+                                  "restarted or is another radio since") in p.stdout, p.stdout
+    assert "keys now" not in p.stdout and no_writes(rig) is None, p.stdout

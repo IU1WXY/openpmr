@@ -6,6 +6,7 @@ keyed, waits for the unkey and reads again. Every line goes to one file per row 
 """
 
 import argparse
+import calendar
 import contextlib
 import hashlib
 import importlib.util
@@ -50,6 +51,11 @@ CONFIRM_ROWS, SWR_CONFIRM_MAX = (2, 3, 4), 2.0
 # reflected than forward (16 Dec 2026: step 1 read 0.01 W forward, 0.02 W reflected, and the firmware's
 # flag called its SWR 1.00 valid). Then the owner's own SWR reading (--owner-swr) is the confirmation.
 FWD_FLOOR_MW = 80
+# The step-1 row counts only if it is this recent, by the start time written inside it, made with the same
+# ELF (its SHA-256 in the file), and the radio's key-up count read before the key-up is not under the one
+# the step-1 row ended with (the count is since the radio's start: a restart or another radio reads lower).
+# Aram's review of PR #70 (16 Dec 2026): nothing tied the step-1 result to now or to this radio.
+CONFIRM_MAX_AGE_S, CONFIRM_FUTURE_S = 30 * 60, 60
 METER_SCALE_RANGE = (50, 5000)               # setting 876, the meter scale in %: ui_configuration.c's bounds
 POLL_S = float(os.environ.get("PMR171_TXROW_POLL_S", "0.5"))
 WAIT_MAX_S = 600
@@ -389,47 +395,103 @@ def against_lines(rows_dir, n, watts):
     return ["against row %d: %.2f W here, %.2f W there (%+.1f %%)" % (n, watts, other, (watts - other) / other * 100 if other else 0)]
 
 
-def readable(t):
-    """A row file's own forward and reflected at the floor rule (files written before it carry "valid: yes")."""
+def elf_sha(path):
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError as e:
+        raise Refused("the ELF could not be read for its SHA-256 (%s)" % e)
+
+
+def started_at(t):
+    """The row's start time written inside it (do_row's "started" line), as seconds since the epoch; or None."""
+    m = re.findall(r"^started (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) UTC$", t, flags=re.M)
+    if not m:
+        return None
+    return calendar.timegm(time.strptime(m[0], "%Y-%m-%d %H:%M:%S"))
+
+
+def confirm_reason(t, antenna, sha, now):
+    """Why a step-1 row file can't confirm the SWR (None: it can), and its (SWR, key-up count) when it can."""
+    ant = re.findall(r"^antenna: (.*)$", t, flags=re.M)
+    if not ant or ant[-1] != antenna:
+        return "its antenna is %r" % (ant[-1] if ant else None), None
+    if not re.search(r"^result: passed$", t, flags=re.M):
+        return "no passed result line (the row stopped before its end, or a check failed)", None
+    at = started_at(t)
+    if at is None:
+        return "no start time inside it", None
+    if at > now + CONFIRM_FUTURE_S:
+        return "its start time is in the future", None
+    if now - at > CONFIRM_MAX_AGE_S:
+        return "%d min old, over the %d min limit" % ((now - at) // 60, CONFIRM_MAX_AGE_S // 60), None
+    es = re.findall(r"^ELF SHA-256: ([0-9a-f]{64})$", t, flags=re.M)
+    if not es:
+        return "no ELF SHA-256 inside it", None
+    if es[-1] != sha:
+        return "made with another image (ELF SHA-256 %s, this one %s)" % (es[-1][:16], sha[:16]), None
+    ku = re.findall(r"^key-ups since start: (\d+)$", t, flags=re.M)
+    if not ku:
+        return "no key-up count inside it", None
+    own = re.findall(r"^owner SWR: ([0-9.]+)$", t, flags=re.M)
+    if own:
+        return None, (float(own[-1]), int(ku[-1]))
+    swr = re.findall(r"^SWR: ([0-9.]+)$", t, flags=re.M)
     fw = re.findall(r"^peak forward W: ([0-9.]+)$", t, flags=re.M)
     rf = re.findall(r"^reflected W: ([0-9.]+)$", t, flags=re.M)
-    if not fw or not rf:
-        return True
-    return float(fw[-1]) * 1000 >= FWD_FLOOR_MW and float(rf[-1]) <= float(fw[-1])
+    if not swr or not fw or not rf:
+        return "no SWR read inside it", None
+    if float(fw[-1]) * 1000 < FWD_FLOOR_MW:
+        return ("forward too low to measure SWR (peak forward %.2f W, under %.2f W); the owner's own reading "
+                "(--owner-swr) can confirm instead" % (float(fw[-1]), FWD_FLOOR_MW / 1000.0)), None
+    if float(rf[-1]) > float(fw[-1]):
+        return "more reflected than forward: no SWR; the owner's own reading (--owner-swr) can confirm instead", None
+    if not re.search(r"^SWR valid: yes$", t, flags=re.M):
+        return "its SWR is not valid", None
+    return None, (float(swr[-1]), int(ku[-1]))
 
 
 def swr_confirm(row):
-    """A key-up above step 1 needs the newest step-1 key-up (rows 2-4) into the same antenna on the same band,
-    with a valid SWR, at most SWR_CONFIRM_MAX. Reads the row files only; nothing is sent."""
+    """A key-up above step 1 needs a step-1 key-up (rows 2-4) into the same antenna on the same band, finished
+    with a passed result, under CONFIRM_MAX_AGE_S old, made with this ELF, with an SWR (ours over the forward
+    floor, or the owner's) at most SWR_CONFIRM_MAX; the newest such counts. Sets row.swr_keyups, which the
+    state read checks later. Reads the row files only; nothing is sent."""
     sp, a = row.spec, row.args
     if a.swr_skip_owner:
         row.add("antenna and SWR before step %d: not confirmed; skipped on the owner's word (--swr-skip-owner)"
                 % sp["step"], show=True)
         return
     band = [b for b in TX_BANDS if b[0] <= sp["hz"] <= b[1]][0]
-    found = []
+    sha, now = elf_sha(a.elf), time.time()
+    found, rejected = [], []
     for p in os.listdir(a.rows_dir):
         m = re.match(r"row-(\d\d)-(\d{8}T\d{6}Z)", p)
         if not m or int(m.group(1)) not in CONFIRM_ROWS or not band[0] <= ROWS[int(m.group(1))]["hz"] <= band[1]:
             continue
         t = open(os.path.join(a.rows_dir, p)).read()
-        ant = re.findall(r"^antenna: (.*)$", t, flags=re.M)
-        swr = re.findall(r"^SWR: ([0-9.]+)$", t, flags=re.M)
-        own = re.findall(r"^owner SWR: ([0-9.]+)$", t, flags=re.M)
-        if ant and ant[-1] == a.antenna and not re.search(r"^result: .* failed", t, flags=re.M):
-            if own:
-                found.append((m.group(2), p, int(m.group(1)), float(own[-1])))
-            elif swr and re.search(r"^SWR valid: yes$", t, flags=re.M) and readable(t):
-                found.append((m.group(2), p, int(m.group(1)), float(swr[-1])))
+        why, got = confirm_reason(t, a.antenna, sha, now)
+        key = (started_at(t) or 0, p)
+        if why is None:
+            found.append((key, p, int(m.group(1)), got[0], got[1]))
+        else:
+            rejected.append((not why.startswith("its antenna is"), key, p, why))
     if not found:
-        raise Refused("row %d keys at step %d: first a step-1 key-up (row 2, 3 or 4) into %r on %s with a valid "
-                      "SWR read; none in %s" % (sp["n"], sp["step"], a.antenna, band[2], a.rows_dir))
-    _, p, n, swr = max(found)
+        head = ("row %d keys at step %d: first a step-1 key-up (row 2, 3 or 4) into %r on %s with a valid SWR read"
+                % (sp["n"], sp["step"], a.antenna, band[2]))
+        if not rejected:
+            raise Refused("%s; none in %s" % (head, a.rows_dir))
+        _, _, p, why = max(rejected)
+        raise Refused("%s; the newest step-1 row on %s, %s, does not count: %s" % (head, band[2], p, why))
+    key, p, n, swr, ku = max(found)
     if swr > SWR_CONFIRM_MAX:
         raise Refused("the SWR at step 1 into %r was %.2f (row %d, %s): over %.1f; check the antenna and the "
                       "tuner first" % (a.antenna, swr, n, p, SWR_CONFIRM_MAX))
     row.add("antenna and SWR before step %d: SWR %.2f at step 1 into %r (row %d, %s)" % (sp["step"], swr, a.antenna, n, p),
             show=True)
+    row.add("step-1 row: %d min old (limit %d), passed, same ELF (SHA-256 %s); its key-up count %d, checked "
+            "against the radio's before the key-up" % ((now - key[0]) // 60, CONFIRM_MAX_AGE_S // 60, sha[:16], ku),
+            show=True)
+    row.swr_keyups = ku
 
 
 def row_step(sp, reads, f):
@@ -575,7 +637,7 @@ def keyup(row, f, txl, exps, c0, extra):
 
 def checks(row, w, txl, exps):
     sp = row.spec
-    row.add("peak forward W: %.2f" % (w[4] / 1000.0), "reflected W: %.2f" % (w[5] / 1000.0),
+    row.add("key-ups since start: %d" % w[1], "peak forward W: %.2f" % (w[4] / 1000.0), "reflected W: %.2f" % (w[5] / 1000.0),
             "SWR: %.2f" % (w[6] / 100.0), "SWR valid: %s" % ("no" if w[11] & 8 or not w[6] or w[4] < FWD_FLOOR_MW
                                                               or w[5] > w[4] else "yes"),
             "step at the peak: %d" % w[7], "meter scale %%: %d" % (w[10] >> 16))
@@ -610,6 +672,8 @@ def do_row(row):
     sp, a = row.spec, row.args
     row.add("tx-row %d: %s" % (sp["n"], sp["what"]), "settles: %s" % sp["settles"],
             "args: %r" % (a.argv,), "started %s" % run.utc("%Y-%m-%d %H:%M:%S UTC"))
+    if a.elf:
+        row.add("ELF SHA-256: %s" % elf_sha(a.elf))
     if sp.get("serve"):
         raise Refused("row %d is not served over SWD: %s" % (sp["n"], sp["serve"]))
     if sp.get("khz") and a.swd_khz != sp["khz"]:
@@ -661,6 +725,12 @@ def do_row(row):
     w0 = txl_state(st, txl)
     if w0[11] & 1:
         raise Refused("the radio reads keyed before the row: unkey first")
+    ku = getattr(row, "swr_keyups", None)
+    if ku is not None:
+        if w0[1] < ku:
+            raise Refused("the radio's key-up count is %d, under the %d the step-1 row ended with: the radio restarted "
+                          "or is another radio since; key up at step 1 again first" % (w0[1], ku))
+        row.add("key-up count %d, not under the step-1 row's %d" % (w0[1], ku), show=True)
     guards(row, st, f)
     row.add(phone_guard(a))
     w = keyup(row, f, txl, exps, w0[1], a.extra or [])
@@ -670,7 +740,11 @@ def do_row(row):
     if row.fails:
         row.add("result: %d check%s failed: exit 3" % (len(row.fails), "" if len(row.fails) == 1 else "s"), show=True)
         return 3
-    return 0 if w is not None else 4
+    if w is None:
+        row.add("result: no key-up: exit 4", show=True)
+        return 4
+    row.add("result: passed", show=True)
+    return 0
 
 
 def main(argv):
