@@ -52,13 +52,21 @@ Branch `sideband-free-3` from master f8288b8e; Opus high, budget 35. Code c273d6
 - Build on 09531ae3: rc 0, warnings 36, layout FAIL, bank 1 65400 B free (under 65536; the tone call at 7 sites). On c4b8df90: rc 0, warnings 36, errors 0, layout ok, bank 1 851832 B used, 65672 B free (as round 3), sectors 8-9 259343 B. Host tests not rerun on c4b8df90: it changes only rtty.c, which no host test builds.
 - Next: the radio rows below; RTTY send rows need a second receiver (another radio or a web SDR) and the owner's OK for each key-up.
 
+- Round 5 (code fbda15b0; the owner, 16 Dec 2026: "Cw. Doesn't need a sideband. Cw is its own mode. Its just a carrier."). CW has no sideband choice anywhere: `uk_sb_kind(CW)` is none, so the MODE key and Modes list's LSB or USB leave CW for SSB, as from AM, and nothing notes a CW side. Round 4's CW pick at power-on and after a dial-mode change goes: `Pmr171ModeKey_CwStart` and `_CwLsb` give the one side. UHSDR's menu and its alternative-mode key no longer flip it. The screen shows "CW".
+- Inside: CW receives on the upper side (`ts.cw_lsb` 0, UHSDR's CW-U), so a signal above the dial is heard at a higher tone than one below; the sidetone pitch marks the dial.
+- TX: a carrier at the dial. `txc_cw_offset` is 0 for dial modes 0-5 on either side (test_txcarrier now checks both sides for each); in UHSDR's shift modes 6-8 it is dial + pitch, now always that side.
+- CAT and the link: CAT's mode 3 (CW-L) and the link's mode 3 (CW reverse) set CW and read back as 2 (`cat_rsel_from_cat`, `_from_link`; the CAT glue clears `ts.cw_lsb` whatever the wire says). A stock channel record in CW-L tunes as CW and lists as "CW". docs/protocol.md says so.
+- App: the mode strip shows no sideband on the CW row and offers none (`PAIRS`, `SIDE_OF_STATE` in web/strip.js).
+- RTTY and PSK keep the user's pick, as round 4.
+- Round 5 tests on fbda15b0: test_modekey_glue ok; test_uikeys 11273 checks 0 failed (CW moved to the no-side list); test_catmode 64751 checks 0 failed (CW-L and CW-R rows read back as CW); test_txcarrier ok; test_chanui, test_txc_glue, test_uimodes, test_menuwalk, test_settings, test_acall_glue 0 failed; check-rows ok; node web/test 302 pass.
+
 ### Radio rows (receive only, no key-up)
 1. RTTY 45.45/170 on 14.080-14.095, first pick since power-on: the label reads RT-U (USB), also on 7 MHz. Decodes on USB. Modes list, pick LSB: the Mode row stays RTTY, text right on the same signal (dial moved down by the mark tone's offset if needed). Pick LSB again: plain LSB.
 2. PSK31 on 14.070: as row 1, decodes on both sides near 500 Hz audio.
-3. CW near 7.030, first pick since power-on: CW-U (USB, not UHSDR's LSB below 10 MHz). Decoder on: pick LSB then USB, the Mode row stays CW, text on both (zero-beat again after each flip).
+3. CW near 7.030 after power-on: the screen shows "CW", nothing beside it. LSB or USB in the Modes list leaves for SSB. Decoder on: CW text.
 4. NavTex on 518 kHz (or Feld Hell): USB decodes; pick LSB, then tune the dial up 3 kHz: the same text.
 5. Leave RTTY for FM and come back: the last side picked comes back.
-6. CW near 7.030 right after power-on: CW-U (USB), not LSB. Pick LSB, change the CW dial mode in settings: stays CW-L.
+6. CW: change the CW dial mode in settings: still "CW". The app's mode strip offers no sideband on the CW row.
 
 ### Radio rows (TX, each key-up with the owner's OK, lowest power, in a ham band)
 7. RTTY 45.45/170 sent on USB near 14.085, read on a second receiver (another radio or a web SDR, set to USB RTTY, normal polarity): text right, mark the higher RF tone.
