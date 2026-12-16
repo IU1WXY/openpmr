@@ -44,6 +44,7 @@ static void test_table(void)
         CHECK(st_find(e->key) == (int)r, "row %u: key %u its own", r, e->key);
         CHECK(e->key < 879u ||   /* acall: 675-813; usb-control: 817; small-fixes: 874-875; tx-meter: 876; pa-temp-limit: 878 */ (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
         CHECK(e->group < ST_GROUPS && (r == 0 || e->group >= st_table[r - 1].group), "row %u group in order", r);
+        CHECK(e->key != ST_KEY_NONE + 50u || !strcmp(e->label, "Reset store"), "row %u: 0x1000 + 50 is store-v3's Reset store (PR #6)", r);
         CHECK((e->models & ST_M_ALL) == ST_M_ALL || (e->models == ST_M_NONE && (e->key == 523u || e->key == 540u || e->key == 410u || e->key == ST_KEY_NONE + 37u)), "row %u on every model", r);
         CHECK(e->step >= 1 && e->mul >= 1, "row %u step and multiplier", r);
         CHECK(e->kind <= ST_INFO, "row %u kind", r);
@@ -149,6 +150,7 @@ static void test_tx(void)
                        || r == ST_R_WATT_ON || r == ST_R_WATT_HF || r == ST_R_WATT_VU   /* power-limit */
                        || r == ST_R_METER_SCALE   /* tx-meter */
                        || r == ST_R_PA_TEMP   /* pa-temp-limit */
+                       || (r >= ST_R_PT_SLOT && r <= ST_R_PT_WATTS)   /* pwr-table: the power table's rows */
                        || r == ST_R_MIC_SRC || r == ST_R_MIC_GAIN || r == ST_R_LINE_GAIN
                        || r == ST_R_RX_MODEL || r == ST_R_CW_PITCH || r == ST_R_CW_DELAY
                        || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST
@@ -576,7 +578,7 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
     CHECK(st_step(ST_R_NR, 0, -1) == 1 && st_step(ST_R_NR, 1, 1) == 2 && st_step(ST_R_NR, 10, 1) == 15 && st_step(ST_R_NR, 15, -1) == 10
           && st_step(ST_R_NR, 185, 1) == 190 && st_step(ST_R_NR, 190, -1) == 185 && st_step(ST_R_NR, 195, 1) == 196
           && st_step(ST_R_NR, 200, 1) == 200 && st_step(ST_R_NR, 12, 1) == 17, "NR strength: UHSDR's range and steps");
-    CHECK(tx == 14, "TX rows: lock, range, region, SWR, timer, the watt limit and its two limits, the PA temp limit, the meter scale, tune power, audio source, mic and line gain: %u", tx);
+    CHECK(tx == 18, "TX rows: lock, range, region, SWR, timer, the watt limit and its two limits, the PA temp limit, the meter scale, the power table's four rows, tune power, audio source, mic and line gain: %u", tx);
     st_text(ST_R_TOT, 61, t, sizeof t);
     CHECK(!strcmp(t, "off"), "TX timer: 61 is off: '%s'", t);
     st_text(ST_R_TOT, 60, t, sizeof t);
