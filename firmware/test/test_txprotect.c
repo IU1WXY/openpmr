@@ -514,9 +514,30 @@ static void test_q10(void)
           "no room: nothing written; the longest note fits");
 }
 
+/* fix-66-2 (review-protect finding 3): at the lowest level already, the step-down still sets the level again
+ * with power in watts (its first tick and its release), and never in steps; a level above the lowest as txpr_step */
+static void test_step_watts(void)
+{
+    const uint8_t low = 24u;
+    txpr_step_t s = { 0 }, t = { 0 };
+    CHECK(txpr_step(&t, 1, 1, low, low, low) == TXPR_LEVEL_KEEP, "steps at the lowest: kept (txpr_step, before)");
+    CHECK(txpr_step_w(&s, 1, 1, low, low, low, 1) == low && s.stepped, "watts at the lowest: first tick sets it again");
+    CHECK(txpr_step_w(&s, 1, 1, low, low, low, 1) == TXPR_LEVEL_KEEP, "watts: held ticks keep it");
+    CHECK(txpr_step_w(&s, 0, 1, low, low, low, 1) == TXPR_LEVEL_KEEP && s.stepped, "watts: cooled while keyed, held");
+    CHECK(txpr_step_w(&s, 0, 0, low, low, low, 1) == low && !s.stepped, "watts: the release sets it again");
+    CHECK(txpr_step_w(&s, 0, 0, low, low, low, 1) == TXPR_LEVEL_KEEP, "watts: nothing after the release");
+    memset(&s, 0, sizeof s);
+    CHECK(txpr_step_w(&s, 1, 1, low, low, low, 0) == TXPR_LEVEL_KEEP && s.stepped
+          && txpr_step_w(&s, 0, 0, low, low, low, 0) == TXPR_LEVEL_KEEP && !s.stepped, "steps at the lowest: kept");
+    memset(&s, 0, sizeof s);
+    CHECK(txpr_step_w(&s, 1, 1, 10u, 10u, low, 1) == low && txpr_step_w(&s, 0, 0, low, 10u, low, 1) == 10u,
+          "watts above the lowest: down and back as txpr_step");
+}
+
 int main(void)
 {
     test_q10();
+    test_step_watts();
     test_meters_fed();
     test_temp();
     test_temp_setting();

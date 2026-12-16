@@ -156,6 +156,11 @@ const char   *txpr_watt_refused(uint8_t watt_w, uint16_t pwr_dw, char *buf, size
 typedef struct { _Bool stepped; uint8_t saved; } txpr_step_t;
 uint8_t       txpr_step(txpr_step_t *s, _Bool power_min, _Bool keyed, uint8_t level,
                         uint8_t user_level, uint8_t lowest);
+/* fix-66-2 (review-protect finding 3): txpr_step, and with power in watts (watts) the level itself where txpr_step
+ * keeps it on the step-down's first tick and on its release, so the glue sets the level again: the drive comes from
+ * the watts, and only that set takes the step-down's cap (and drops it at the release), whatever the step. */
+uint8_t       txpr_step_w(txpr_step_t *s, _Bool power_min, _Bool keyed, uint8_t level,
+                          uint8_t user_level, uint8_t lowest, _Bool watts);
 
 /* The one-time step for a store saved before VSWR-THRESHOLD defaulted to 3: with
  * *done 0, a threshold of 1 (off) becomes TXPR_SWR_DEFAULT; *done is then 1, so a

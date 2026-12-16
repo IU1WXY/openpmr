@@ -328,3 +328,11 @@ const char *txpr_watt_refused(uint8_t watt_w, uint16_t pwr_dw, char *buf, size_t
     snprintf(buf, n, "%u W is under the %s W power", (unsigned)watt_w, p);
     return buf;
 }
+
+uint8_t txpr_step_w(txpr_step_t *s, _Bool power_min, _Bool keyed, uint8_t level,
+                    uint8_t user_level, uint8_t lowest, _Bool watts)
+{
+    const _Bool was = s->stepped;
+    const uint8_t r = txpr_step(s, power_min, keyed, level, user_level, lowest);
+    return r == TXPR_LEVEL_KEEP && watts && was != s->stepped ? level : r;
+}
