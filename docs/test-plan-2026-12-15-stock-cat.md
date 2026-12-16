@@ -2,7 +2,7 @@
 
 A bench plan for an agent and Aram to settle where OpenPMR's notes on the stock CAT protocol and Aram's PMR_171 notes disagree. The radio is Aram's second PMR-171, still on the stock firmware (OpenPMR never installed on it). Nothing here has been run.
 
-Sources, read as data: OpenPMR at `origin/master` dcc9fd1b; Aram's PMR_171 repository (`aramder/PMR_171`) at 5558a9f, its `docs/` and two files in `tests/`; and a comparison of the two written 15 Dec 2026 (a local file, not in this repository), cited as "comparison §N". Every file:line below is at those commits. PMR_171 paths are relative to that repository's `docs/` unless they start with `tests/`.
+Sources, read as data: OpenPMR at `origin/master` dcc9fd1b; Aram's PMR_171 repository (`aramder/PMR_171`) at 5558a9f, its `docs/` and two files in `tests/`. Every file:line below is at those commits. PMR_171 paths are relative to that repository's `docs/` unless they start with `tests/`.
 
 Evidence labels: S, static reading of a stock image; M, measured on a radio; C, a capture of the maker's software; Man, the maker's manual; Src, reading of source code (UHSDR, OpenPMR); I, inference, not verified. Every expected value below carries one.
 
@@ -11,7 +11,7 @@ Every frame below was built with the helper's `frame()` in 2.5 and is given in h
 ## 0. Safety rules (every step)
 
 1. Dummy load first. The dummy load is on the antenna jack before the radio is powered on, and it stays on while the radio is on. Nobody removes or moves it with the radio on, not even between tests. Before each power-on the human says "load on" and the agent logs it.
-2. One jack, one band. The session frequency is in the band of the jack with the load: the V/UHF jack (74-520 MHz, `docs/stock-firmware.md:7`) at 146.550 MHz NFM, or the HF jack (100 kHz-74 MHz) at 7.165 MHz NFM, the frequency of OpenPMR's stock key-ups (`docs/reports/tx-selftest-9dec.md:21`). Both are inside the ham bands (CONTRIBUTING.md § Checks). Before each key-up the human reads the frequency and mode on the screen and confirms them. If a second load is free, put it on the other jack too (comparison §3).
+2. One jack, one band. The session frequency is in the band of the jack with the load: the V/UHF jack (74-520 MHz, `docs/stock-firmware.md:7`) at 146.550 MHz NFM, or the HF jack (100 kHz-74 MHz) at 7.165 MHz NFM, the frequency of OpenPMR's stock key-ups (`docs/reports/tx-selftest-9dec.md:21`). Both are inside the ham bands (CONTRIBUTING.md § Checks). Before each key-up the human reads the frequency and mode on the screen and confirms them. If a second load is free, put it on the other jack too.
 3. Lowest power. Set by hand before the session: the low power range and its lowest step. Record what the screen shows. This plan never sends 0x28 or 0x2C.
 4. Every key-up under 3 s, bounded by the script's clock. T0 is the frame or line change that can key. The script lowers RTS or sends the unkey frame by T0 + 1.5 s, reads 0x0B d0 at T0 + 1.8 s, and runs the abort at T0 + 2.0 s unless d0 is 00 and the human reports no TX. The abort, in this order:
    1. Drop DTR and RTS (line state 0x0000).
@@ -19,27 +19,27 @@ Every frame below was built with the helper's `frame()` in 2.5 and is given in h
    3. If the TX indication is still on 1 s later, the human holds Power for 3 s. If the radio doesn't answer the key, switch the supply off, and take out the battery if one is fitted.
 
    The human can say "abort" at any time; the agent then runs 1 and 2 at once.
-5. Power-cycle where a test says so, and between test groups: hold Power 3 s, wait until the screen is dark, wait 5 s, power on, wait 10 s after the main screen shows (comparison §3). A normal power-off saves the settings, CAT changes included (`docs/stock-firmware.md:208`), so restore any setting a test changed before the power-off.
+5. Power-cycle where a test says so, and between test groups: hold Power 3 s, wait until the screen is dark, wait 5 s, power on, wait 10 s after the main screen shows. A normal power-off saves the settings, CAT changes included (`docs/stock-firmware.md:208`), so restore any setting a test changed before the power-off.
 6. No fuzzing. Send only the frames written here, each as one write. Never send 0x0C (powers off, `firmware/cat/cat_dispatch.c:247-250`), 0x50 or 0x51 (a swept range that keys TX), 0x55-0x64 (calibration, saved at the next power-off), 0x65 (factory flag) or 0x67 (model id) (`docs/stock-firmware.md:207-208,213`). Also never send 0x00 (keys TX, `docs/reports/cat-trace.md:22`), 0x40 or 0x43 (channel writes, `docs/stock-firmware.md:202,207`), 0x08, 0x21, 0x45 or 0x49. No step needs any of them. 0x07 goes out only in the steps marked [KEYS TX] and in the abort.
 7. Settings recorded before the session and restored after (2.3). The session's first and last 0x2E and 0x0B replies are compared byte for byte.
 8. The human watches the TX indication in every step, keying or not, and reports any click. With the TX audio source at USB I/Q (0x2E byte 29 = 1, so `ts+0x131` = 2, `docs/reports/bw-cat-trace.md:32`), a CAT key-up can show 0 W (`docs/reports/fw-re-intake.md:29`, M on Aram's first unit). Trust the TX indication and 0x0B d0, not the power meter.
 9. A human at the bench, hand near the Power key, for every [KEYS TX] step. Before each one the agent asks, in these words: "Key-up <test>.<step>: <what keys>, at most <time>. Load on, <frequency>, lowest power. OK?" It waits for a yes for that key-up (CONTRIBUTING.md § Checks; `docs/maintainers/aramder.md`). One yes covers one key-up. No yes, no key-up.
-10. TX-EN off outside the keying steps (added by this plan, not in the comparison). SET › TX-EN off refuses keying and CAT TX and shows NO TX (`docs/stock-firmware.md:108`, S). Run every step not marked [KEYS TX] with TX-EN off; turn it on by hand just before a keying test and off after it. The cost: a key attempt then shows as NO TX, not as RF (I). That is still a sign that something tried to key. TX-EN's first enable after a reset stamps the RTC date (same line); that has no effect on these tests.
+10. TX-EN off outside the keying steps (added by this plan). SET › TX-EN off refuses keying and CAT TX and shows NO TX (`docs/stock-firmware.md:108`, S). Run every step not marked [KEYS TX] with TX-EN off; turn it on by hand just before a keying test and off after it. The cost: a key attempt then shows as NO TX, not as RF (I). That is still a sign that something tried to key. TX-EN's first enable after a reset stamps the RTC date (same line); that has no effect on these tests.
 11. Other links quiet. No Bluetooth app or Bluetooth mic connected: the mic's frames press and release PTT (`docs/reports/uart-trace.md:30`). Network cable out. RS-232 cable out except in R8. SET › GPS_TRANS off. Replies go to whichever link sent CAT bytes last (`docs/stock-firmware.md:224`).
 12. Host quiet. On Linux, stop ModemManager before the radio is powered on: it opens new ttyACM ports and writes AT strings, and each open raises DTR and RTS (I, ModemManager's usual behavior). Set the radio's USB sound card to profile off, so nothing streams to it; SET › VOX_EN keys TX on USB audio (`docs/stock-firmware.md:121`) and is off for the session anyway. No terminal program opens `/dev/ttyACM0` while the radio is on (2.2).
 13. Stop rule. Anything unexpected (a key-up nobody asked for, a reply that doesn't parse, a crash, heat, a smell, a click with no cause) ends the session: abort, power off, log it, and talk before going on.
 
 ## 1. Purpose and the questions it answers
 
-| Q | Question | Comparison | Tests | OpenPMR file:line it would correct or confirm | PMR_171 file:line it would correct or confirm |
+| Q | Question | Conflict | Tests | OpenPMR file:line it would correct or confirm | PMR_171 file:line it would correct or confirm |
 |---|---|---|---|---|---|
-| 1 | Does the stock answer CAT on USB with DTR and RTS low? | conflict 2, §3.1 | R0-R2, A1, A5 | `docs/reports/test-record.md:69` (C11 assumes it, "not yet"); `docs/reports/usb-trace.md:13`; `docs/protocol.md:165` | `Dtr_Rts_Fix.md:5,49-57,114`; `UART_Reverse_Engineering_Report.md:161-163,309-311,1025-1035`; `README.md:84-85` (repository root) |
-| 2 | Does an RTS rise key the stock, does it stay keyed while RTS is high, does the fall unkey, and is it the edge or the level? | conflict 2, §3.1 | A1 (A1b), A2, A3 | `docs/stock-firmware.md:98`; `docs/reports/fw-re-intake.md:30`; `docs/reports/tx-selftest-9dec.md:21`; `STATUS.md:55`; `pmr171/pmr171/transport.py:5-8,48`; `web/link.js:264-272`; `web/README.md:90`; `app/src/serial.rs:1-2,118-124` | `Dtr_Rts_Fix.md:43,57` (clicks read as an interlock); `UART_Reverse_Engineering_Report.md:365-368` |
-| 3 | Does DTR key a CW carrier while RTS holds CAT PTT? | §3.1 item 6 | A4 | `docs/reports/oproto-usb.md:19` (UHSDR, Src); nothing for the stock in `docs/stock-firmware.md:201` | none (not covered) |
-| 4 | Which 0x07 value keys? | conflict 1, §3.2 | B | `docs/reports/cat-trace.md:29`; `docs/stock-firmware.md:211`; `firmware/cat/cat_proto.h:48`; `firmware/cat/cat_dispatch.c:188,217-224`; `pmr171/pmr171/protocol.py:61,275-277` | `Pmr171_Protocol.md:98` |
-| 5 | Does polling 0x2E or 0x2D crash a cleanly opened stock, and if so, what triggers it? | conflict 3, §3.3 | C1-C6 | nothing recorded yet: a new line in `docs/stock-firmware.md` §4 (by :200), and the stock-facing jobs at `STATUS.md:105,107`; `pmr171/pmr171/protocol.py:280-285` | `CRITICAL_Command_Crash_Analysis.md:19-31,39-71,186-199,246-263,277`; `Command_0x2E_Test_Results.md:110-125` |
-| 6 | What is the 0x2E byte layout? | conflict 4, §3.4 | R6 (test E) | `docs/reports/bw-cat-trace.md:32,41`; `firmware/cat/cat_status.c:92-124` and `cat_status.h:63-72`, which use the manual's order at bytes 10, 11, 13, 17-21 and so disagree with bw-cat-trace.md:32 (a conflict inside OpenPMR the comparison doesn't list) | `Command_0x2E_Test_Results.md:58,69,76`; `Command_Cross_Reference_Analysis.md:76-107` |
-| 7 | Smaller: 0x0B length (D1), 0x0A arity (D2), 0x39 on USB (D3), 0x27 (D4), 0x33 (D5), bad CRC, echo length | §2, §3.5 | R1-R7 | `firmware/cat/cat_status.h:19` (says 27 data bytes with LEN 0x1B; `cat_status.c:57` and `cat-trace.md:32` say 24); `firmware/cat/cat_dispatch.c:7-10,239-242`; `firmware/cat/cat_proto.h:28-31` (says the USB 0x39 frame ends in a CRC; `docs/stock-firmware.md:204` and `docs/reports/spectrum-trace.md:21` say 2 unset bytes); `docs/reports/bw-cat-trace.md:27`; `docs/reports/cat-trace.md:13,17` | `Command_Cross_Reference_Analysis.md:194,234,335`; `Pmr171_Protocol.md:81-87,103-106`; `UART_Reverse_Engineering_Report.md:313-317,1048-1052`; `Command_0x2E_Test_Results.md:76` |
+| 1 | Does the stock answer CAT on USB with DTR and RTS low? | conflict 2 | R0-R2, A1, A5 | `docs/reports/test-record.md:69` (C11 assumes it, "not yet"); `docs/reports/usb-trace.md:13`; `docs/protocol.md:165` | `Dtr_Rts_Fix.md:5,49-57,114`; `UART_Reverse_Engineering_Report.md:161-163,309-311,1025-1035`; `README.md:84-85` (repository root) |
+| 2 | Does an RTS rise key the stock, does it stay keyed while RTS is high, does the fall unkey, and is it the edge or the level? | conflict 2 | A1 (A1b), A2, A3 | `docs/stock-firmware.md:98`; `docs/reports/fw-re-intake.md:30`; `docs/reports/tx-selftest-9dec.md:21`; `STATUS.md:55`; `pmr171/pmr171/transport.py:5-8,48`; `web/link.js:264-272`; `web/README.md:90`; `app/src/serial.rs:1-2,118-124` | `Dtr_Rts_Fix.md:43,57` (clicks read as an interlock); `UART_Reverse_Engineering_Report.md:365-368` |
+| 3 | Does DTR key a CW carrier while RTS holds CAT PTT? | new question | A4 | `docs/reports/oproto-usb.md:19` (UHSDR, Src); nothing for the stock in `docs/stock-firmware.md:201` | none (not covered) |
+| 4 | Which 0x07 value keys? | conflict 1 | B | `docs/reports/cat-trace.md:29`; `docs/stock-firmware.md:211`; `firmware/cat/cat_proto.h:48`; `firmware/cat/cat_dispatch.c:188,217-224`; `pmr171/pmr171/protocol.py:61,275-277` | `Pmr171_Protocol.md:98` |
+| 5 | Does polling 0x2E or 0x2D crash a cleanly opened stock, and if so, what triggers it? | conflict 3 | C1-C6 | nothing recorded yet: a new line in `docs/stock-firmware.md` §4 (by :200), and the stock-facing jobs at `STATUS.md:105,107`; `pmr171/pmr171/protocol.py:280-285` | `CRITICAL_Command_Crash_Analysis.md:19-31,39-71,186-199,246-263,277`; `Command_0x2E_Test_Results.md:110-125` |
+| 6 | What is the 0x2E byte layout? | conflict 4 | R6 (test E) | `docs/reports/bw-cat-trace.md:32,41`; `firmware/cat/cat_status.c:92-124` and `cat_status.h:63-72`, which use the manual's order at bytes 10, 11, 13, 17-21 and so disagree with bw-cat-trace.md:32 (a conflict inside OpenPMR) | `Command_0x2E_Test_Results.md:58,69,76`; `Command_Cross_Reference_Analysis.md:76-107` |
+| 7 | Smaller: 0x0B length (D1), 0x0A arity (D2), 0x39 on USB (D3), 0x27 (D4), 0x33 (D5), bad CRC, echo length | §2 | R1-R7 | `firmware/cat/cat_status.h:19` (says 27 data bytes with LEN 0x1B; `cat_status.c:57` and `cat-trace.md:32` say 24); `firmware/cat/cat_dispatch.c:7-10,239-242`; `firmware/cat/cat_proto.h:28-31` (says the USB 0x39 frame ends in a CRC; `docs/stock-firmware.md:204` and `docs/reports/spectrum-trace.md:21` say 2 unset bytes); `docs/reports/bw-cat-trace.md:27`; `docs/reports/cat-trace.md:13,17` | `Command_Cross_Reference_Analysis.md:194,234,335`; `Pmr171_Protocol.md:81-87,103-106`; `UART_Reverse_Engineering_Report.md:313-317,1048-1052`; `Command_0x2E_Test_Results.md:76` |
 | 8 | Is UART7 the RS232 jack at 9600 (optional)? | §2, RS-232 row | R8 | `docs/stock-firmware.md:220`; `docs/hardware-reference.md:622`; `pmr171/pmr171/transport.py:8` (says the CAT UART auto-bauds) | none (not covered) |
 
 ## 2. Equipment and setup
@@ -72,7 +72,7 @@ The radio sees the two lines only as USB SET_CONTROL_LINE_STATE requests to inte
   ```
 
 - Plain `serial.Serial(port, baud)` opens with both lines high (pyserial's default) and changes them only after the open. PMR_171's scripts did that (`tests/test_dtr_rts.py:56-69`, `tests/test_quick.py:36-38`; `UART_Reverse_Engineering_Report.md:1028-1034`), and so does OpenPMR's `pmr171/pmr171/transport.py:48`.
-- Web Serial and serialport-rs (OpenPMR's web app and native app): the OS raises both lines at open, then the program lowers RTS (`web/link.js:271-272`; `app/src/serial.rs:118-124`). On a stock radio with RTS PTT on, that's an RTS rise at every open (I; comparison §5).
+- Web Serial and serialport-rs (OpenPMR's web app and native app): the OS raises both lines at open, then the program lowers RTS (`web/link.js:271-272`; `app/src/serial.rs:118-124`). On a stock radio with RTS PTT on, that's an RTS rise at every open (I).
 
 ### 2.3 Record before the session, restore after
 
@@ -262,7 +262,7 @@ Verdict is one of: OpenPMR right, PMR_171 right, both wrong, inconclusive (say w
 | 18 | C6 polling while keyed by RTS (only if A2 keyed and C2-C5 passed) | [KEYS TX] | yes | on |
 | 19 | End: restore and final reads | no | no | as found |
 
-Two changes from the comparison's order, both for safety. A3 runs after B, because it needs a known unkey frame; the comparison's version of A3 needs SWD and can't tell the edge from the level anyway (see A3). C's keyed case is split into C5 (lines high, TX-EN off) and C6 (keyed), so the line drop and the keying are tested apart.
+Two ordering choices, both for safety. A3 runs after B, because it needs a known unkey frame. C's keyed case is split into C5 (lines high, TX-EN off) and C6 (keyed), so the line drop and the keying are tested apart.
 
 Rate rule until C passes: at least 1 s between any two frames, and at least 5 s between any two 0x2E or 0x2D requests (PMR_171's rule, `CRITICAL_Command_Crash_Analysis.md:186-187`).
 
@@ -303,7 +303,7 @@ Any reply here also answers Q1 for "lines never raised"; A1 repeats it after a f
 
 | Outcome | Means |
 |---|---|
-| 32 bytes, LEN 0x1B, 24 data bytes, d0 = 00 | OpenPMR's code right (`cat_status.c:57`, `cat-trace.md:32`, S). The comment at `cat_status.h:19` ("27 data bytes, LEN 0x1B") and the comparison (§2 and §3.5 D1 expect 27) are wrong: LEN 0x1B is 24 data bytes |
+| 32 bytes, LEN 0x1B, 24 data bytes, d0 = 00 | OpenPMR's code right (`cat_status.c:57`, `cat-trace.md:32`, S). The comment at `cat_status.h:19` ("27 data bytes, LEN 0x1B") is wrong: LEN 0x1B is 24 data bytes |
 | about 80 data bytes | the manual's reading (`Command_Cross_Reference_Analysis.md:194,335`, Man) supported; OpenPMR's layout needs a new trace |
 | d0 = 01 | the radio thinks it is transmitting: abort, stop (rule 13) |
 
@@ -377,7 +377,7 @@ Each 0x2E request is `A5 A5 A5 A5 03 2E 8D F0`, at least 5 s after the last 0x2E
 
 | Outcome | Means |
 |---|---|
-| byte 21 = 1, 2, 0; byte 11 follows 0x1E; byte 7 = d0 + 20 | `bw-cat-trace.md:32` right; `firmware/cat/cat_status.c:92-124` and `cat_status.h:63-72` change at bytes 11, 13, 17-21 (and 10 if A/B); PMR_171's "invalid" bytes (`Command_0x2E_Test_Results.md:58,69`) are an NR strength and a stale key-mode byte (comparison §3.4) |
+| byte 21 = 1, 2, 0; byte 11 follows 0x1E; byte 7 = d0 + 20 | `bw-cat-trace.md:32` right; `firmware/cat/cat_status.c:92-124` and `cat_status.h:63-72` change at bytes 11, 13, 17-21 (and 10 if A/B); PMR_171's "invalid" bytes (`Command_0x2E_Test_Results.md:58,69`) are an NR strength and a stale key-mode byte |
 | byte 21 = 0, 1, 2; byte 11 follows 0x19 | the manual's order right; `bw-cat-trace.md:32` changes; `cat_status.c` stays |
 | mixed | per byte, as observed |
 
@@ -386,7 +386,7 @@ Each 0x2E request is `A5 A5 A5 A5 03 2E 8D F0`, at least 5 s after the last 0x2E
 Preconditions: R6 baseline byte 29 is 00 or 01. If it's anything else, skip R7: 0x33 can set only 1 or 2 into `ts+0x131` (`bw-cat-trace.md:27`, S), so it couldn't put the value back.
 
 1. Record RF long › USB/SDR from the screen (look only).
-2. Send the other value. Baseline byte 29 = 01: send `A5 A5 A5 A5 04 33 00 40 9A`. Baseline 00: send `A5 A5 A5 A5 04 33 01 50 BB`. (The comparison's D5 sends 1, which is the value PMR_171's unit already had, `Command_0x2E_Test_Results.md:76`, so on a unit like it D5 as written would change nothing.)
+2. Send the other value. Baseline byte 29 = 01: send `A5 A5 A5 A5 04 33 00 40 9A`. Baseline 00: send `A5 A5 A5 A5 04 33 01 50 BB`. (Sending 1 to a unit that already holds 1, as PMR_171's did, `Command_0x2E_Test_Results.md:76`, would change nothing.)
 3. Wait 5 s, send 0x2E: byte 29. Read RF long › USB/SDR again (look only).
 4. Restore: send the 0x33 frame for the baseline value (00: `A5 A5 A5 A5 04 33 00 40 9A`; 01: `A5 A5 A5 A5 04 33 01 50 BB`). Wait 5 s, send 0x2E: byte 29 back to baseline; USB/SDR as in step 1.
 
@@ -530,7 +530,7 @@ Preconditions: A2 keyed on the rise. B done; `UNKEY` is the frame B showed to un
 
 Expected: Aram's measurement (M, `fw-re-intake.md:30`; `docs/stock-firmware.md:98`, "an RTS left high means the next open doesn't key") and UHSDR's change test (Src, `cat_driver.c:87-96,1366-1385`): the edge reading gives TX off after the CAT unkey, staying off while RTS is high. The level reading gives TX back on (or never off) while RTS is high, and off at the fall.
 
-The comparison's A3 (turn 409 on by SWD with RTS held high) needs a probe. Also, under UHSDR's code the change test watches "409 on and RTS high" as one value (`cat_driver.c:78-96`), so turning 409 on with RTS high keys at once in both readings; it can't tell the edge from the level. Run it only with a probe, and read a key-up there as "the stock watches 409 and RTS together" (I).
+An SWD variant of A3 (turn 409 on by SWD with RTS held high) needs a probe. Also, under UHSDR's code the change test watches "409 on and RTS high" as one value (`cat_driver.c:78-96`), so turning 409 on with RTS high keys at once in both readings; it can't tell the edge from the level. Run it only with a probe, and read a key-up there as "the stock watches 409 and RTS together" (I).
 
 | Outcome | Means |
 |---|---|
@@ -552,7 +552,7 @@ Preconditions: A2 keyed. Power-cycle. TX-EN on. By hand: CW mode at the session 
    - T0 + 2.0 s: abort unless d0 = 00 and no TX.
 3. `r.close()`. Mode back to NFM by hand.
 
-Expected: UHSDR keys CW on DTR while CAT PTT is active (Src, `uhsdr/mchf-eclipse/drivers/audio/cw/cw_gen.c:699`; `docs/reports/oproto-usb.md:19`). Not known for the stock (comparison §3.1 item 6).
+Expected: UHSDR keys CW on DTR while CAT PTT is active (Src, `uhsdr/mchf-eclipse/drivers/audio/cw/cw_gen.c:699`; `docs/reports/oproto-usb.md:19`). Not known for the stock.
 
 | Outcome | Means |
 |---|---|
@@ -603,8 +603,8 @@ C6 [KEYS TX]. Only if A2 keyed and C2-C5 showed no crash. Power-cycle. TX-EN on.
 | a crash only in C4 | 0x0B polling is the hazard; same rate limit for 0x0B |
 | no crash in C2-C4, a crash in C5 | tied to the lines (the rise at open or the drop at disconnect), not the polling |
 | a crash only in C6 | tied to keyed operation |
-| no crash anywhere | points at something else in PMR_171's session, such as the fuzzing of 0x45, 0x49, 0x50, 0x51 and 0x55-0x58 at 00:13 that night (`tests/fuzz_results/fuzz_results_20260122_001320.md:13-37`; comparison §3.3) (I) |
-| C3: bit 7 = 0 with d0 = 0 | bit 7 tracks TX, so PMR_171's `81 40` (`CRITICAL_Command_Crash_Analysis.md:39`) means that radio was keyed, most likely by RTS (comparison §3.3, I) |
+| no crash anywhere | points at something else in PMR_171's session, such as the fuzzing of 0x45, 0x49, 0x50, 0x51 and 0x55-0x58 at 00:13 that night (`tests/fuzz_results/fuzz_results_20260122_001320.md:13-37`) (I) |
+| C3: bit 7 = 0 with d0 = 0 | bit 7 tracks TX, so PMR_171's `81 40` (`CRITICAL_Command_Crash_Analysis.md:39`) means that radio was keyed, most likely by RTS (I) |
 | C3: bit 7 = 1 with d0 = 0 | bit 7 isn't a TX flag on this firmware; `cat-trace.md:38` and `Command_Cross_Reference_Analysis.md:35-37` change |
 
 ### End of the session
@@ -636,7 +636,7 @@ C6 [KEYS TX]. Only if A2 keyed and C2-C5 showed no crash. Power-cycle. TX-EN on.
 ### Conflict 3, the crash (C)
 
 - Any crash: a new line in `docs/stock-firmware.md` §4 (by :200) with the trigger, the firmware version and the rate that is safe; a rate note on `pmr171/pmr171/protocol.py:280-285` (`status_poll`, `param_poll`); the rule carried into the stock-facing jobs (`STATUS.md:105` Hamlib, `STATUS.md:107` the backup job). PMR_171's `CRITICAL_Command_Crash_Analysis.md:186-199` and :277 ("consistent and reproducible") get the cause found.
-- No crash anywhere: OpenPMR records "0x2D, 0x2E and 0x0B at 5 requests in about 1-2 s did not crash a clean stock (version)"; PMR_171's crash doc is marked confounded, with comparison §3.3's list.
+- No crash anywhere: OpenPMR records "0x2D, 0x2E and 0x0B at 5 requests in about 1-2 s did not crash a clean stock (version)"; PMR_171's crash doc is marked confounded.
 
 ### Conflict 4, the 0x2E layout (R6)
 
@@ -649,7 +649,7 @@ C6 [KEYS TX]. Only if A2 keyed and C2-C5 showed no crash. Power-cycle. TX-EN on.
 - R3: no reply to a bad CRC: `cat-trace.md:13` becomes M.
 - R4 (D2): see its table; `cat_dispatch.c:239-242` or `Pmr171_Protocol.md:103-106`.
 - R5 (D3): see its table; `cat_proto.h:28-31` or `docs/stock-firmware.md:204` with `spectrum-trace.md:21`. PMR_171's `Pmr171_Protocol.md:81-87` gets the USB form beside the Bluetooth one.
-- R6 echo: 38 and 32 bytes: `cat-trace.md:17` becomes M, and PMR_171's `UART_Reverse_Engineering_Report.md:1048-1052` and `Dtr_Rts_Fix.md:158-175` get the cause. Either way, a stock-facing client parses by sync and CRC, never by fixed offsets (comparison §4).
+- R6 echo: 38 and 32 bytes: `cat-trace.md:17` becomes M, and PMR_171's `UART_Reverse_Engineering_Report.md:1048-1052` and `Dtr_Rts_Fix.md:158-175` get the cause. Either way, a stock-facing client parses by sync and CRC, never by fixed offsets.
 - R1 (D4): `27 00`: PMR_171's `UART_Reverse_Engineering_Report.md:313-317` changes.
 - R7 (D5): see its table.
 
