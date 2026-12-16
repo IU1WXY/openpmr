@@ -9,7 +9,7 @@
 static const meters_board_t rows[] = {
     /* PMR-171, every variant: traced in its stock image */
     { METERS_PMR171, METERS_ANY_VARIANT, 1, { 1, 3, 1, 9, 3, 1, 3, 2 },
-      2500, 210, 2000, 10000, 3435, -40, 125, 70, 64, 25, 14.0f,
+      2500, 210, 2000, 10000, 3435, -40, 125, 25, 14.0f,
       { METERS_LIMIT_X100, 0 } },   /* V/UHF's factor not known (stock-meter.md: its own k, not traced) */
 };
 
@@ -161,15 +161,6 @@ bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config)
     return battery_10mv < ((low_power_config & 0x7fu) + 30u) * 10u;
 }
 
-bool meters_temp_high(const meters_board_t *b, bool was_high, int16_t deg_c)
-{
-    if (deg_c > b->temp_high_c)
-        return true;
-    if (was_high && deg_c <= b->temp_clear_c)
-        return false;
-    return was_high;
-}
-
 bool meters_swr_trip(const meters_board_t *b, float swr, uint8_t threshold, uint8_t *count)
 {
     if (threshold <= 1 || !(swr > threshold)) {
@@ -239,6 +230,13 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
         return false;
     const float fa = m->fwd_sum / METERS_PWR_SAMPLES, ra = m->rev_sum / METERS_PWR_SAMPLES;
     meters_power_scaled(m->b, fa, ra, sensor_null, coupling, fwd_scale, m->meter_scale, &m->pwr);
+    if (m->meter_scale == METERS_SCALE_DEFAULT)
+        m->loop_fwd_w = m->pwr.fwd_w;
+    else {
+        meters_power_t x1;         /* fm-10m: the FM loop takes 14.12 x F, never the scale's watts */
+        meters_power_scaled(m->b, fa, ra, sensor_null, coupling, fwd_scale, METERS_SCALE_DEFAULT, &x1);
+        m->loop_fwd_w = x1.fwd_w;
+    }
     if (other_scale != fwd_scale)
         meters_power_scaled(m->b, fa, ra, sensor_null, coupling, other_scale, m->meter_scale, &m->pwr_other);
     else
