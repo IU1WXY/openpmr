@@ -401,7 +401,7 @@ int main(void)
     CHECK(isnan(p.swr), "an SWR under 1 is invalid: NaN, not 1.0, %f", p.swr);
     /* no forward */
     meters_power(b, 0, 1000, 100, 100, 100, &p);
-    CHECK(p.fwd_w == 0.01f && p.swr == 1.0f && near(p.rev_w, bridge_w(1000, 0, 0), 1e-3), "no forward: %f %f %f", p.fwd_w, p.rev_w, p.swr);
+    CHECK(p.fwd_w == 0.01f && p.swr == b->swr_max && near(p.rev_w, bridge_w(1000, 0, 0), 1e-3), "no forward, reflected over 0.08 W: the highest SWR: %f %f %f", p.fwd_w, p.rev_w, p.swr);
     meters_power(b, 0, 0, 100, 100, 100, &p);
     CHECK(p.fwd_w == 0.01f && p.rev_w == 0.001f && p.swr == 1.0f && p.fwd_dbm == METERS_DBM_NONE, "nothing: %f %f %f", p.fwd_w, p.rev_w, p.swr);
 
