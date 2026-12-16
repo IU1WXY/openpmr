@@ -18,7 +18,13 @@ static txp_result_t f_check(void *ctx, uint32_t hz)
     if (p->real)
     {
         const txp_sel_t sel = { 4, 3 };
-        return txp_check_tx(&p->pol, hz, TXP_MODE_CW, &sel, NULL);
+        txp_result_t r = txp_check_tx(&p->pol, hz, TXP_MODE_CW, &sel, NULL);
+        /* real 2: as the glue's Pmr171TxPolicy_CheckTx in CW, also the dial plus and minus a 600 Hz
+         * sidetone and plus and minus 750 Hz */
+        static const int32_t off[4] = { 600, -600, (int32_t)SWS_CW_TUNE_HZ, -(int32_t)SWS_CW_TUNE_HZ };
+        for (unsigned i = 0; p->real == 2 && i < 4u && r == TXP_OK; i++)
+            r = txp_check_tx(&p->pol, txp_tx_hz(hz, off[i]), TXP_MODE_CW, &sel, NULL);
+        return r;
     }
     return p->refuse_hz && hz >= p->refuse_hz ? TXP_REFUSED_HW_BOUND : TXP_OK;
 }
@@ -257,6 +263,55 @@ static void test_policy_mid(void)
     CHECK(s.stop == SWS_STOP_POLICY && s.refused == TXP_REFUSED_TX_LOCK && r.keyed_ticks == 0 && r.ntuned == 0, "TX lock: refused at point 0, never keyed");
 }
 
+/* Aram's review of #74 (ba5be6af): a CW sweep over a band's edges, the TX refusal, the power-off */
+static void run_edges(port_ctx_t *pc, uint32_t lo, uint32_t hi, int inset, sws_t *s, rig_t *r)
+{
+    sws_port_t p = port_of(pc);
+    sws_cfg_t c; sws_cfg_default(&c, lo, hi);
+    if (inset) CHECK(sws_cfg_inset(&c, sws_cw_margin_hz(600)) == SWS_OK, "inset");
+    sws_init(s); rig_reset(r);
+    CHECK(sws_start(s, &c, &p) == SWS_OK, "start");
+    run_until_idle(s, r, 100000);
+}
+
+static void test_edges(void)
+{
+    CHECK(sws_cw_margin_hz(600) == 950u && sws_cw_margin_hz(900) == 1100u, "margin: the larger of the sidetone and 750 Hz, plus CW's 200 Hz span");
+    sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
+    CHECK(sws_cfg_inset(&c, 750u) == SWS_OK && c.lo_hz == 14000750u && c.hi_hz == 14349250u, "inset: both ends inward");
+    sws_cfg_default(&c, 14000000u, 14001500u);
+    CHECK(sws_cfg_inset(&c, 750u) == SWS_ERR_RANGE && c.lo_hz == 14000000u && c.hi_hz == 14001500u, "inset: nothing left, unchanged");
+
+    sws_t s; rig_t r;
+    port_ctx_t real = { 0 };
+    real.real = 2;
+    txp_settings_default(&real.pol);
+    txp_set_region(&real.pol, TXP_REGION_US);
+    txp_set_tx_range(&real.pol, TXP_RANGE_REGIONAL);
+    run_edges(&real, 14000000u, 14350000u, 0, &s, &r);
+    CHECK(s.stop == SWS_STOP_POLICY && r.ntuned == 0, "US, regional, 20 m edges as CW: refused at point 0 (ba5be6af): stop %d", s.stop);
+    run_edges(&real, 14000000u, 14350000u, 1, &s, &r);
+    CHECK(s.stop == SWS_STOP_DONE && r.ntuned == SWS_POINTS_DEFAULT && r.tuned[0] == 14000950u && r.tuned[r.ntuned - 1] == 14349050u,
+          "US, regional, 20 m inset by the CW margin: every point swept: stop %d refused %d tuned %d", s.stop, s.refused, r.ntuned);
+
+    /* the radio already in TX (VOX, a beacon): never starts */
+    sws_init(&s);
+    CHECK(sws_may_start(&s, 1) == SWS_ERR_TX && strcmp(sws_err_text(SWS_ERR_TX), "Radio in TX") == 0, "in TX: refused");
+    CHECK(sws_may_start(&s, 0) == SWS_OK, "in RX, idle: allowed");
+
+    /* power-off: the engine idle, so a later start isn't "Sweep running" */
+    port_ctx_t pc = { 0 };
+    sws_port_t p = port_of(&pc);
+    sws_cfg_default(&c, 14000000u, 14350000u);
+    sws_init(&s); rig_reset(&r);
+    sws_start(&s, &c, &p);
+    tick(&s, &r); tick(&s, &r);
+    CHECK(sws_running(&s) && sws_may_start(&s, 0) == SWS_ERR_BUSY, "running: busy");
+    sws_halt(&s);
+    CHECK(!sws_running(&s) && s.stop == SWS_STOP_KEY && sws_may_start(&s, 0) == SWS_OK && sws_start(&s, &c, &p) == SWS_OK,
+          "halted: idle, a new start allowed");
+}
+
 static void test_tot_live(void)
 {
     sws_t s; rig_t r; port_ctx_t pc = { 0 };
@@ -362,6 +417,7 @@ int main(void)
     test_policy_mid();
     test_tot_live();
     test_cw_mode();
+    test_edges();
     printf("test_swrsweep: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

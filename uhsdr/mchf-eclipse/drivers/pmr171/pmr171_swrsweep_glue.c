@@ -71,11 +71,20 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
         stop_req = true;
         return "Stopping the sweep";
     }
+    /* never keyed by VOX, a beacon or PTT: RadioManagement_Tune(true) in TX would skip the lowest power */
+    sws_err_t e = sws_may_start(&sw, ts.txrx_mode == TRX_MODE_TX);
+    if (e != SWS_OK)
+        return sws_err_text(e);
     sws_cfg_t c;
     sws_cfg_default(&c, lo, hi);
     c.live = live;
+    /* the policy checks a CW point at the dial plus and minus the sidetone and 750 Hz (check()): the ends
+     * move inward by that, so a sweep over a band's edges isn't refused at its first point */
+    e = sws_cfg_inset(&c, sws_cw_margin_hz(ts.cw_sidetone_freq));
+    if (e != SWS_OK)
+        return sws_err_text(e);
     const sws_port_t p = { check, select_of, NULL };
-    const sws_err_t e = sws_start(&sw, &c, &p);
+    e = sws_start(&sw, &c, &p);
     if (e != SWS_OK)
         return sws_err_text(e);
     saved_level = ts.tune_power_level;
@@ -160,6 +169,7 @@ void Pmr171SwrSweep_PowerOff(void)
         df.tune_new = saved_freq;
         active = false;
     }
+    sws_halt(&sw);   /* the engine idle too: a Start after a power-off that didn't go down is allowed */
     cw = 0;
     mode_back();   /* the user's mode in the save, whatever the TX state: the radio is going down */
 }

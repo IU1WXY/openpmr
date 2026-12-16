@@ -23,6 +23,26 @@ static uint32_t point_hz(const sws_cfg_t *c, uint16_t i)
     return c->lo_hz + (uint32_t)((uint64_t)(c->hi_hz - c->lo_hz) * i / (c->points - 1u));
 }
 
+uint32_t sws_cw_margin_hz(uint32_t sidetone_hz)
+{
+    const txp_span_t w = txp_mode_span[TXP_MODE_CW];
+    return (sidetone_hz > SWS_CW_TUNE_HZ ? sidetone_hz : SWS_CW_TUNE_HZ) + (w.below_hz > w.above_hz ? w.below_hz : w.above_hz);
+}
+
+sws_err_t sws_cfg_inset(sws_cfg_t *c, uint32_t margin_hz)
+{
+    if (c->hi_hz <= c->lo_hz || c->hi_hz - c->lo_hz <= 2u * (uint64_t)margin_hz) return SWS_ERR_RANGE;
+    c->lo_hz += margin_hz;
+    c->hi_hz -= margin_hz;
+    return SWS_OK;
+}
+
+sws_err_t sws_may_start(const sws_t *s, _Bool tx)
+{
+    if (tx) return SWS_ERR_TX;
+    return sws_running(s) ? SWS_ERR_BUSY : SWS_OK;
+}
+
 sws_err_t sws_check_cfg(const sws_cfg_t *c, const sws_port_t *port)
 {
     if (!port || !port->check || !port->select) return SWS_ERR_PORT;
@@ -106,6 +126,13 @@ static void stop(sws_t *s, sws_stop_t why, sws_out_t *o)
     o->power_lowest = 0;
     o->freq_hz = 0;
     o->changed = 1;
+}
+
+void sws_halt(sws_t *s)
+{
+    sws_out_t o;
+    memset(&o, 0, sizeof o);
+    if (sws_running(s)) stop(s, SWS_STOP_KEY, &o);
 }
 
 /* Ask the policy for point idx; tune it when allowed.  0: stopped. */
@@ -212,7 +239,7 @@ const char *sws_err_text(sws_err_t e)
 {
     static const char *const t[SWS_ERR_COUNT] = {
         "OK", "Bad range", "Bad points", "Bad settle", "Bad dwell",
-        "Crosses a filter edge", "Not wired", "Sweep running",
+        "Crosses a filter edge", "Not wired", "Sweep running", "Radio in TX",
     };
     return (unsigned)e < SWS_ERR_COUNT ? t[e] : "?";
 }

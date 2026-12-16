@@ -32,6 +32,7 @@
 #define SWS_DWELL_DEFAULT_MS  20u
 #define SWS_DWELL_MIN_MS      5u
 #define SWS_DWELL_MAX_MS      500u
+#define SWS_CW_TUNE_HZ        750u   /* the CW offset in tune: TXC_CW_TUNE_HZ, PMR171_CW_TUNE_HZ (the policy glue) */
 #define SWS_MIN_CALC_W        0.25f  /* UHSDR's SWR_MIN_CALC_POWER (ui_driver.h) */
 #define SWS_KEY_CAP_S         TXPR_TOT_MAX  /* TOT off: the sweep still unkeys after this long keyed */
 #define SWS_UNREAD            0u     /* swr[] value: forward power under SWS_MIN_CALC_W, or no reading */
@@ -46,6 +47,7 @@ typedef enum {
     SWS_ERR_FILTER_EDGE,  /* the range crosses a filter relay edge, or a selection is unknown */
     SWS_ERR_PORT,         /* no check or select function */
     SWS_ERR_BUSY,         /* a sweep is running */
+    SWS_ERR_TX,           /* the radio is already in TX (VOX, a beacon, PTT): the sweep never starts keyed */
     SWS_ERR_COUNT
 } sws_err_t;
 
@@ -118,6 +120,17 @@ void        sws_cfg_default(sws_cfg_t *c, uint32_t lo_hz, uint32_t hi_hz);
 sws_err_t   sws_check_cfg(const sws_cfg_t *c, const sws_port_t *port);
 void        sws_init(sws_t *s);
 sws_err_t   sws_start(sws_t *s, const sws_cfg_t *c, const sws_port_t *port);
+/* How far inside a band's edges a CW sweep's dial must stay, as the policy checks a CW key-up (the dial
+ * plus and minus the sidetone and SWS_CW_TUNE_HZ, each with CW's occupied span, txp_mode_span): the larger
+ * offset plus the span's wider side. */
+uint32_t    sws_cw_margin_hz(uint32_t sidetone_hz);
+/* Both ends moved inward by margin_hz, so a sweep over a band's edges keys no carrier past them;
+ * SWS_ERR_RANGE (c unchanged) when nothing is left. */
+sws_err_t   sws_cfg_inset(sws_cfg_t *c, uint32_t margin_hz);
+/* Whether a sweep may start now: SWS_ERR_TX while the radio is in TX, SWS_ERR_BUSY while one runs. */
+sws_err_t   sws_may_start(const sws_t *s, _Bool tx);
+/* Ends a running sweep at once (power off): stop SWS_STOP_KEY, unkeyed; a later start is allowed. */
+void        sws_halt(sws_t *s);
 void        sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *out);
 _Bool       sws_running(const sws_t *s);
 uint32_t    sws_freq(const sws_t *s, uint16_t i);
