@@ -62,6 +62,7 @@ Each key-up told to the owner first, with their OK and them there; the lowest po
 2. Matches kept across power-off (ours) or lost (stock)? Recommendation: keep them. If nothing is said, they stay kept.
 3. Tune power: the stock's full drive or our lowest step? Recommendation: the lowest until the TX meter reads right (`tx-plan`). If nothing is said, the lowest.
 4. Rows 567, 569, 570 (auto, time, readings) have no stock row: keep or hide? Recommendation: hide auto, keep time. If nothing is said, they stay.
+   - Changed 16 Dec 2026 about 04:45 UTC: @picocryptfan, "Yes auto tune setting to trigger tuner for swr of 2-3-4 etc.": row 567 (Auto tune at SWR) stays in Settings; `tuner-hidden` (#31) closed unmerged.
 5. A failed tune's trim that makes the meter show the limit: copy it? Recommendation: no. If nothing is said, not copied.
 6. Rows 4-8: the external ATU (its meter, hardware-unknowns row 49) left in as set, or bypassed? Left matched, the radio's tuner has little to find. Recommendation: left in until row 5 passes. If nothing is said, left in.
 
