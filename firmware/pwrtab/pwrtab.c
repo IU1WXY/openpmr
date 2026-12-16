@@ -241,3 +241,52 @@ pwrtab_status_t pwrtab_drive(uint8_t model, uint8_t variant, const eepromcal_hfp
     out->factor = f;
     return out->st = st;
 }
+
+/* pwr-watts: one slot's factor for the setting (pwrtab_tx_factor) */
+static int slot_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
+                       const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, pwrtab_kind_t kind,
+                       uint16_t set_dw, uint8_t user_step, float *f, pwrtab_drive_t *d)
+{
+    memset(d, 0, sizeof *d);
+    const pwrtab_model_t *m = pwrtab_model(model, variant);
+    const int r = m ? pwrtab_row(m, slot) : -1;
+    if (set_dw == 0u || r < 0 || (unsigned)r >= PWRTAB_ROWS) {
+        d->st = PWRTAB_UNMEASURED;      /* PWR-W off, or a slot the table can't hold: the step as before */
+        if (!eepromcal_hfp_factor(model, variant, t, slot, range, eepromcal_hfp_step(user_step, range), f))
+            return 0;
+        d->factor = *f;
+        return 1;
+    }
+    const pwrtab_status_t st = pwrtab_drive(model, variant, t, slot, range, tab[r], kind, set_dw, user_step, d);
+    if (st != PWRTAB_OK && st != PWRTAB_MAX && st != PWRTAB_UNMEASURED)
+        return 0;
+    *f = d->factor;
+    return 1;
+}
+
+int pwrtab_tx_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
+                     const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
+                     pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, float *f, pwrtab_drive_t *out)
+{
+    pwrtab_drive_t d, o;
+    float a = 0.0f, b = 0.0f;
+    if (f)
+        *f = 0.0f;
+    if (!out)
+        out = &d;
+    if (!f || !t || !tab || !slot_factor(model, variant, t, range, tab, slot, kind, set_dw, user_step, &a, out))
+        return 0;
+    if (other != EEPROMCAL_NO_BAND && other != slot
+            && slot_factor(model, variant, t, range, tab, other, kind, set_dw, user_step, &b, &o) && b < a)
+        a = b;                          /* between bands: never above the neighbour (tx-vu-3's rule) */
+    *f = a;
+    return 1;
+}
+
+float pwrtab_loop_target_w(const pwrtab_drive_t *d, uint16_t set_dw, float step_w, float max_w)
+{
+    if (set_dw == 0u || !d || !d->measured || (d->st != PWRTAB_OK && d->st != PWRTAB_MAX))
+        return step_w;
+    const float w = d->carrier_dw / 10.0f;
+    return w < max_w ? w : max_w;
+}
