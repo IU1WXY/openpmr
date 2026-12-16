@@ -1,6 +1,6 @@
 # Work plan from 16 Dec 2026
 
-The maintainer, 16 Dec 2026: "yes to your roadmap. Add for 1.0 release to cleanup our github page. Make sure the manual, and windows and Linux apps are available to download beside the firmware." And: "Cw. Doesn't need a sideband. Cw is its own mode. Its just a carrier."
+@picocryptfan, 16 Dec 2026: "yes to your roadmap. Add for 1.0 release to cleanup our github page. Make sure the manual, and windows and Linux apps are available to download beside the firmware." And: "Cw. Doesn't need a sideband. Cw is its own mode. Its just a carrier."
 
 The 14 Dec plan is in `docs/status-archive.md`. The 1.0 list comes from `docs/reports/stable-plan.md` §2 and §3 and the answers to its questions. Each item names the pull request, report or brief that `stable-plan.md` gives for it; where none is named, none exists yet. Order is the order of work.
 
@@ -9,7 +9,7 @@ The 14 Dec plan is in `docs/status-archive.md`. The 1.0 list comes from `docs/re
 2. The 20 W hold until a supply current can be read: `docs/reports/power-watts.md` (PR 37), question 9.
 3. Channels and CAT in watts: `chan-power` and `pwr-watts` (queued, no brief yet), on the table from `pwr-table` (PR 37).
 4. The TX merges, in STATUS's order: #48, #36, #30, #50, #53, #38, #34 (after `update-34`), #35 (after `update-35`), #27, #26, #41, #51, #25, #45, #61, #59. `flash-room-3` merges first: #48, #61 and #6 fail the bank 1 floor today.
-5. The radio sittings, each key-up told to the maintainer first:
+5. The radio sittings, each key-up told first to the maintainer whose radio it is:
    1. The meter: rows 1-10 of the TX plan (PR 17).
    2. CW, SSB and the timer: rows 11-18 (PR 17; PR 23 `cw-drive-2`, PR 33 `cw-band`).
    3. The stock: rows 20-21.
