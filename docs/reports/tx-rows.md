@@ -23,7 +23,13 @@ Brief `docs/briefs/tx-rows.md`. Branch `tx-rows`. No radio run, no key-up, no wr
 - The link's `sub[]` and CDC send state (row 2) and the tuner latch and PTT source bits (rows 3-4) have no global symbol I found; `--extra SYM` reads any once job E names them.
 
 ## Checks
-- `tools/capped.sh python3 -I -m pytest -q -o tmp_path_retention_policy=failed tools/swd`: running on `8b57696d`.
+- `tools/capped.sh python3 -I -m pytest -q -o tmp_path_retention_policy=failed tools/swd` on `8b57696d`: 367 passed (22 new), 9 min 48 s.
+- `git merge origin/master` (`9bffa30e`): 8 commits, no conflicts, nothing under `tools/swd` changed by it (`git diff 9bffa30e~1 9bffa30e -- tools/swd` empty); the suite was not run again on the merge.
+
+## Needs the owner at the radio
+1. Per image, before the session: `run.py tx-row 1 ELF --dry-run` (fills the field cache, about 2 min).
+2. Row 1 (no key-up), then row 2 with `--swd-khz 1000`: its state read shows whether the dial word reads in Hz.
+3. Each key-up row: the coordinator runs `run.py tx-row N ELF`, the owner keys when it prints `the owner keys now`; then `--owner-watts` for rows 5-9, 12-17.
 
 ## Next
-- Full suite result, merge `origin/master`, draft PR.
+- The coordinator's review and merge of the draft PR. Then job E's symbols for row 2's link reads (`--extra`).
