@@ -176,6 +176,11 @@ float Pmr171EepromCal_LoopTargetW(float step_w, float max_w)
     return pwrtab_loop_target_w(&pmr171_pwr_last, pmr171_pwr_w, step_w, max_w);
 }
 
+uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap)
+{
+    return pwrtab_loop_cap_step(&pmr171_pwr_last, pmr171_pwr_w, step_cap);
+}
+
 /* power-steps: the factor at steps 1, 5, 10, 15 and 20, -1 where refused or not the rule */
 static void hfp_fill(txsw_cal_check_t *k)
 {

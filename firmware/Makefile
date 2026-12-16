@@ -295,8 +295,8 @@ build/test_eepromcal: $(EXP) $(EEC) $(MTR) test/test_eepromcal.c | build
 build/test_bk4819: $(BK) test/test_bk4819.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_txcarrier: txcarrier/txcarrier.c $(BK) $(SIP) test/test_txcarrier.c | build
-	$(CC) $(CFLAGS) -Itxcarrier $^ -o $@
+build/test_txcarrier: txcarrier/txcarrier.c $(BK) $(SIP) $(MTR) test/test_txcarrier.c | build
+	$(CC) $(CFLAGS) -Itxcarrier -Imeters $^ -o $@ -lm
 
 build/test_exp4: $(EXP) $(RFP) $(RX4) test/test_exp4.c | build
 	$(CC) $(CFLAGS) $^ -o $@

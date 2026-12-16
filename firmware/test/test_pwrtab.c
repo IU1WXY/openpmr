@@ -433,8 +433,19 @@ static void test_watts(void)
     CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 125, 25, &f, &o) == 1);
     CHECK(near(pwrtab_loop_target_w(&o, 125, 20.0f, 20.0f), 12.5f));
     CHECK(near(pwrtab_loop_target_w(&o, 0, 16.0f, 20.0f), 16.0f));       /* PWR-W off: the step's */
+    {   /* fix-66-2 (review-protect finding 1): the loop's cap step: the drive's step rounded up, under the top */
+        const uint8_t c = pwrtab_loop_cap_step(&o, 125, 25);
+        CHECK(o.step > 1.0f && o.step < (float)o.top_step && (float)c >= o.step && (float)c < o.step + 1.0f && c <= o.top_step);
+        CHECK(pwrtab_loop_cap_step(&o, 0, 7) == 7);                      /* PWR-W off: the steps' cap */
+        pwrtab_drive_t lo = o;
+        lo.lower = 1u;
+        CHECK(pwrtab_loop_cap_step(&lo, 125, 2) == 2 && pwrtab_loop_cap_step(&lo, 125, 25) == c);   /* a lower level asked for */
+        lo.measured = 0u;
+        CHECK(pwrtab_loop_cap_step(&lo, 125, 4) == 4 && pwrtab_loop_cap_step(NULL, 125, 4) == 4);   /* not measured: the steps' */
+    }
     CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 500, 25, &f, &o) == 1);
     CHECK(near(pwrtab_loop_target_w(&o, 500, 4.0f, 20.0f), 20.0f));
+    CHECK(pwrtab_loop_cap_step(&o, 500, 4) == o.top_step && o.top_step == 25u);   /* fix-66-2: 50 W, the top's cap */
     set(tab[4], s1, w1, 6);                                              /* top 32 W: 50 W set gives 32 W, held to 20 */
     CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 150, 25, &f, &o) == 1);
     CHECK(near(pwrtab_loop_target_w(&o, 150, 4.0f, 20.0f), 15.0f));

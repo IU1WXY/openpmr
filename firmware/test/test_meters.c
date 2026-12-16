@@ -169,6 +169,21 @@ static void test_meter_scale(void)
         done = meters_feed_pwr_trip(&m, (uint16_t)c1, 0, 100, 100, 100, 100);
     CHECK(done && m.trip_fwd_w >= 14.12f * m.pwr.fwd_x1_w * 0.999f && m.trip_fwd_w > 2.0f * m.pwr.fwd_w,
           "scale 50: the limit reads %.2f W, K x %.3f, over the shown %.2f W", m.trip_fwd_w, m.pwr.fwd_x1_w, m.pwr.fwd_w);
+    /* fm-10m: the FM loop's forward stays the stock's F (x1, with the forward trim) at any scale */
+    meters_power_t x1;
+    unsigned bad = 0;
+    static const uint16_t sc[4] = { 50, 100, 2300, 5000 }, tr[2] = { 100, 150 };
+    for (unsigned k = 0; k < 8u; k++)
+    {
+        meters_init(&m, METERS_PMR171, 0);
+        m.meter_scale = sc[k % 4u];
+        done = false;
+        for (unsigned i = 0; i < 10 && !done; i++)
+            done = meters_feed_pwr_trip(&m, (uint16_t)c1, 0, 100, 100, tr[k / 4u], tr[k / 4u]);
+        meters_power_scaled(b, (float)c1, 0.0f, 100, 100, tr[k / 4u], METERS_SCALE_DEFAULT, &x1);
+        bad += !done || m.loop_fwd_w != x1.fwd_w;
+    }
+    CHECK(bad == 0 && x1.fwd_w > 1.4f && x1.fwd_w < 1.6f, "loop forward not the x1 F in %u of 8 (F %.3f W)", bad, x1.fwd_w);
 }
 
 /* meter-users: the stock's floors read the stock's own watts, so the SWR, the SWR trip and the no-carrier

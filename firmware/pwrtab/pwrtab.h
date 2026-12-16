@@ -148,4 +148,8 @@ int pwrtab_tx_factor_cap(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
                          float *f, pwrtab_drive_t *out);
 /* With d->lower (a lower level asked for), never above step_w either. */
 float pwrtab_loop_target_w(const pwrtab_drive_t *d, uint16_t set_dw, float step_w, float max_w);
+/* fix-66-2 (review-protect finding 1): the 28 MHz FM loop's cap step. step_cap (the lower of the step set and the
+ * step in effect) where pwrtab_loop_target_w gives step_w; with power in watts, the drive's step rounded up, at most
+ * the slot's top, at least 1, and with d->lower never above step_cap. */
+uint8_t pwrtab_loop_cap_step(const pwrtab_drive_t *d, uint16_t set_dw, uint8_t step_cap);
 #endif

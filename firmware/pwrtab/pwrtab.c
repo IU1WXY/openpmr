@@ -367,6 +367,22 @@ int pwrtab_tx_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, u
     return pwrtab_tx_factor_cap(model, variant, t, range, tab, slot, other, kind, set_dw, user_step, 0u, f, out);
 }
 
+uint8_t pwrtab_loop_cap_step(const pwrtab_drive_t *d, uint16_t set_dw, uint8_t step_cap)
+{
+    if (set_dw == 0u || !d || !d->measured || (d->st != PWRTAB_OK && d->st != PWRTAB_MAX) || !(d->step > 0.0f))
+        return step_cap;
+    unsigned c = d->step < 255.0f ? (unsigned)d->step : 255u;
+    if ((float)c < d->step)
+        c++;                            /* rounded up: the cap never under the drive's own step */
+    if (d->top_step != 0u && c > d->top_step)
+        c = d->top_step;
+    if (c < 1u)
+        c = 1u;
+    if (d->lower && step_cap < c)
+        c = step_cap;                   /* review-66 finding 1: the lower level asked for */
+    return (uint8_t)c;
+}
+
 float pwrtab_loop_target_w(const pwrtab_drive_t *d, uint16_t set_dw, float step_w, float max_w)
 {
     if (set_dw == 0u || !d || !d->measured || (d->st != PWRTAB_OK && d->st != PWRTAB_MAX))
