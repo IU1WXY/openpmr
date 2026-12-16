@@ -1344,7 +1344,8 @@ def dial_lines(reads, ctx):
 
 
 # tx-meter: the last key-up's record, the fork's pmr171_txlast (firmware/meters/meters.h meters_txlast_t)
-TXL_SYM, TXL_WORDS, TXL_MAGIC = "pmr171_txlast", 14, 0x54584C31
+TXL_SYM, TXL_WORDS, TXL_MAGIC = "pmr171_txlast", 15, 0x54584C32
+TXL_MAGIC_14 = 0x54584C31   # "TXL1": an image before meter-users' counts word, 14 words
 TXL_TRIPS = {1: "SWR trip", 2: "TX timer", 3: "PA too hot", 4: "battery low", 5: "battery high", 11: "audio clock stopped",
              12: "no SWR result"}
 
@@ -1356,7 +1357,7 @@ def txlast_lines(reads, ctx):
     w = words_at(reads, ctx["txl"], TXL_WORDS, 0)
     if w is None:
         return ["last key-up: the read of %s missing" % TXL_SYM]
-    if w[0] != TXL_MAGIC:
+    if w[0] not in (TXL_MAGIC, TXL_MAGIC_14):
         return ["last key-up: %s magic 0x%08x, not 0x%08x" % (TXL_SYM, w[0], TXL_MAGIC)]
     if w[1] == 0:
         return ["last key-up: none since start"]
@@ -1364,9 +1365,11 @@ def txlast_lines(reads, ctx):
     acted = [n for b, n in ((2, "the watt limit acted"), (4, "the SWR trip acted"), (16, "the heat guard acted")) if fl & b]
     if reason and not acted:
         acted.append("tripped: %s (%d)" % (TXL_TRIPS.get(reason, "reason"), reason))
-    return ["last key-up (%d since start, %s): %d Hz, %d ms; peak forward %.2f W, reflected %.2f W, SWR %.2f%s"
+    counts = ("" if w[0] == TXL_MAGIC_14 else      # meter-users: the counts tell a dead forward path from a weak one
+              "; raw counts at the forward peak: forward %d, reflected %d" % (w[14] & 0xFFFF, w[14] >> 16))
+    return ["last key-up (%d since start, %s): %d Hz, %d ms; peak forward %.2f W, reflected %.2f W, SWR %.2f%s%s"
             % (w[1], "keyed now" if fl & 1 else "ended", w[2], w[3], w[4] / 1000.0, w[5] / 1000.0, w[6] / 100.0,
-               ", an invalid SWR read" if fl & 8 else ""),
+               ", an invalid SWR read" if fl & 8 else "", counts),
             "last key-up drive at the forward peak: step %d, DAC1 %d and %d, factor %.3f; forward trim %d, meter scale %d %%; %s"
             % (w[7], w[8] & 0xFFFF, w[8] >> 16, w[9] / 1000.0, w[10] & 0xFFFF, w[10] >> 16,
                ", ".join(acted) if acted else "no trip"),

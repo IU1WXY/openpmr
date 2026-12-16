@@ -82,6 +82,8 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
 {
     float null_v = (float)((sensor_null - 100.0) / 1000.0);
     float c = (float)((coupling - 100.0) / 10.0);
+    p->fwd_count = fwd_avg;   /* meter-users: kept for the last key-up's record, the floors hide them */
+    p->rev_count = rev_avg;
     /* tx-meter: the unit's scale, a factor on both detectors (x1 out of range) */
     if (meter_scale < METERS_SCALE_MIN || meter_scale > METERS_SCALE_MAX)
         meter_scale = METERS_SCALE_DEFAULT;
@@ -228,9 +230,12 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
         m->pwr_other = m->pwr;
     const float s = m->pwr.swr, so = m->pwr_other.swr;
     m->trip_swr = (s != s || so != so) ? NAN : (so > s ? so : s);
-    /* meter-users: the limit at a fixed factor on the stock's watts, never the meter scale */
+    /* meter-users: the larger of a fixed factor on the stock's watts and the shown (scaled) watts, at either
+     * trim (power-watts.md 2): a mis-set meter scale can make the limit act sooner, never later; NaN stays NaN */
     const float x1 = m->pwr_other.fwd_x1_w > m->pwr.fwd_x1_w ? m->pwr_other.fwd_x1_w : m->pwr.fwd_x1_w;
-    m->trip_fwd_w = x1 * (METERS_LIMIT_X100 / 100.0f);
+    const float shown = m->pwr_other.fwd_w > m->pwr.fwd_w ? m->pwr_other.fwd_w : m->pwr.fwd_w;
+    const float k = x1 * (METERS_LIMIT_X100 / 100.0f);
+    m->trip_fwd_w = (k != k || shown != shown) ? NAN : (shown > k ? shown : k);
     m->have_pwr = true;
     m->fwd_sum = 0;
     m->rev_sum = 0;
@@ -301,6 +306,11 @@ void meters_txlast_key(meters_txlast_t *r, bool keyed, uint32_t now_ms, uint32_t
     }
 }
 
+static uint32_t txl_c16(float c)
+{
+    return c > 0.0f ? (c < 65535.0f ? (uint32_t)(c + 0.5f) : 65535u) : 0u;
+}
+
 static uint32_t txl_mw(float w)
 {
     return w > 0.0f ? (w < 4.0e6f ? (uint32_t)(w * 1000.0f + 0.5f) : 4000000000u) : 0u;
@@ -318,6 +328,7 @@ void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const me
         r->dac = (uint32_t)d->dac1 | (uint32_t)d->dac2 << 16;
         r->factor_x1000 = d->factor_x1000;
         r->scales = (uint32_t)d->fwd_trim | (uint32_t)d->meter_scale << 16;
+        r->counts = txl_c16(p->fwd_count) | txl_c16(p->rev_count) << 16;
     }
     if (rv > r->rev_mw)
         r->rev_mw = rv;
