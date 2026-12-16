@@ -9,13 +9,17 @@
   // tun_result_t's words, as the radio shows them (firmware/tuner/tuner.c tun_result_text); 0: running or none
   const ENDS = ['', 'Matched', 'Match recalled', 'No match: bypassed', 'Step limit: bypassed', 'Time limit: bypassed',
     'TX not allowed here', 'Protection tripped', 'Stopped', 'PTT pressed', 'Power not lowest', 'Radio left TX',
-    'No forward power', 'No tuner on this model', "Outside the tuner's range", 'Tuning', 'Bad tuner setting'];
+    'No forward power', 'No tuner on this model', "Outside the tuner's range", 'Tuning', 'Bad tuner setting',
+    'Bypass within limit'];
   // the ends of a tune that ran and bypassed (the radio's end_abort and end_search: its grey T); 13-16 refuse a start
   // and leave the T as it was
   const FAILED = new Set([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   // 6, the TX policy, also ends a start the radio refused (tun_start): its failed flag stays as it was then. Only a
   // tune already running that the policy stopped before its key-up sets it (end_abort), so 6 counts after tuning.
   const POLICY = 6;
+  // the ends of a good tune, which clear failed (end_search): 1 matched, 2 recalled, 17 bypass read within the accept
+  // limit and no set better (the stock's search), which leaves the T as on, not matched
+  const GOOD = new Set([1, 2, 17]);
   const LABELS = { on: 'Antenna tuner', accept: 'Tuner accepts SWR' };
   const T_TEXT = { off: 'Off', on: 'On', tuning: 'Tuning', matched: 'Matched', failed: 'Failed', unknown: '-' };
 
@@ -32,7 +36,7 @@
       if (f.state === 1) this.failed = false;
       else if (!p || p.state === 2 || p.end !== f.end) {
         if (FAILED.has(f.end) && f.state === 0 && (f.end !== POLICY || (p && p.state === 2))) this.failed = true;
-        else if (f.end === 1 || f.end === 2) this.failed = false;
+        else if (GOOD.has(f.end)) this.failed = false;
       } else if (p.band !== f.band) this.failed = false;
       this.frame = f;
       return this.t();

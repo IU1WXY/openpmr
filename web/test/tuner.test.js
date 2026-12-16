@@ -55,7 +55,8 @@ test('failed holds until a match, a band change, off, or a later tune ends other
 });
 
 test('end reasons, bands and SWR in words', () => {
-  assert.equal(U.ENDS.length, 17);
+  assert.equal(U.ENDS.length, 18);
+  assert.equal(U.endText(17), 'Bypass within limit');
   assert.equal(U.endText(0), 'none'); assert.equal(U.endText(6), 'TX not allowed here'); assert.equal(U.endText(40), 'reason 40');
   assert.equal(U.bandText(0), '160 m'); assert.equal(U.bandText(11), '4 m'); assert.equal(U.bandText(255), 'none');
   assert.equal(U.swrText(0), '-'); assert.equal(U.swrText(150), '1.50');
@@ -150,4 +151,11 @@ test('a SETTING answering a request is emitted too, so the tuner section follows
   assert.equal(r.value, 1);
   assert.deepEqual(got, [[566, 1, 0]]);
   await s.close();
+});
+
+test('end 17, bypass within limit, is a good tune: it clears failed and the T shows on', () => {
+  const t = new U.Tracker(); t.setOn(1);
+  t.state(fr(2, 0)); assert.equal(t.state(fr(0, 3)), 'failed');
+  t.state(fr(2, 3)); assert.equal(t.state(fr(0, 17, 5, 180, 1)), 'on');
+  assert.equal(t.summary().end, 'Bypass within limit');
 });
