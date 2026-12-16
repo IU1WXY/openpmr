@@ -12,9 +12,11 @@
  * Two searches, chosen by tun_cfg_t.search.  The stock's (TUN_SEARCH_STOCK,
  * the default; docs/stock-firmware.md, tuner): on each side, each inductor
  * alone, keeping the lowest; then each capacitor from the largest value down
- * added in turn, kept when it lowers the SWR.  It stops at the first reading
+ * added in turn, kept when it lowers the SWR.  Bypass is read first, as the
+ * stock measures before it searches, and kept unless a set reads lower.
+ * It stops at the first reading
  * at or under the accept limit plus the stock's 5 % margin, at most
- * n_sides x (n_l + n_c) readings.  Which sides the stock tries and in which
+ * 1 + n_sides x (n_l + n_c) readings.  Which sides the stock tries and in which
  * order it reads its capacitor table are not known: every side here, in the
  * layout's order, capacitors by the layout's values.
  *
@@ -123,6 +125,7 @@ typedef enum {
     TUN_RES_RANGE,        /* the frequency is outside the tuner's range */
     TUN_RES_BUSY,         /* a tune is running */
     TUN_RES_BAD_CFG,
+    TUN_RES_BYPASS_OK,    /* the stock's search: bypass read within the accept limit, no set better: bypassed */
     TUN_RES_COUNT
 } tun_result_t;
 
@@ -181,6 +184,10 @@ typedef struct {
     /* the stock's search: pass 0 inductors, 1 capacitors; the side's kept set and its reading */
     uint8_t       sk_pass, sk_i, sk_lm, sk_cm, sk_try;
     float         sk_rho;
+    /* bypass, read first (sk_byp: the reading under way is bypass's) */
+    uint8_t       sk_byp, byp_read;
+    uint16_t      byp_swr;
+    float         byp_rho;
     tun_result_t  result;
     txp_result_t  refused;
     txpr_reason_t tripped;

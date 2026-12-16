@@ -358,6 +358,7 @@ static void stock_side(tun_t *t, uint8_t sd)
 /* After a reading (last_rho): the next candidate, or 0 at the end. */
 static _Bool stock_next(tun_t *t)
 {
+    if (t->sk_byp) { t->sk_byp = 0; return 1; }   /* bypass read: the first set, from stock_side() */
     if (t->sk_pass == 0) {
         if (t->last_rho < t->sk_rho) { t->sk_rho = t->last_rho; t->sk_lm = (uint8_t)(1u << t->sk_i); }
         if (++t->sk_i < t->lay->n_l) { stock_cand(t, (uint8_t)(1u << t->sk_i), 0); return 1; }
@@ -464,7 +465,9 @@ static void end_abort(tun_t *t, tun_result_t r)
 static void end_search(tun_t *t, tun_result_t above)
 {
     t->phase = P_IDLE;
-    if (t->got_reading && t->best_swr <= tun_accept_x100(&t->cfg)) {
+    uint16_t acc = tun_accept_x100(&t->cfg);
+    _Bool byp_better = t->byp_read && t->byp_rho <= t->best_rho;   /* never a set worse than bypass */
+    if (t->got_reading && t->best_swr <= acc && !byp_better) {
         uint8_t lm = t->l_sort[t->best_li], cm = t->c_sort[t->best_ci];
         set_relays(t, tun_pattern(t->lay, t->best_side, lm, cm));
         t->state = TUN_MATCHED;
@@ -475,6 +478,12 @@ static void end_search(tun_t *t, tun_result_t above)
             m->stored = 1; m->side = t->best_side; m->l_mask = lm; m->c_mask = cm;
             m->swr_x100 = t->best_swr; m->reserved = 0;
         }
+        return;
+    }
+    if (t->byp_read && t->byp_swr <= acc) {
+        go_bypass(t);
+        t->result = TUN_RES_BYPASS_OK;
+        t->failed = 0;
         return;
     }
     end_abort(t, t->got_reading ? above : TUN_RES_NO_READING);
@@ -505,8 +514,9 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
     t->best_side = 0; t->best_li = 0; t->best_ci = 0; t->best_swr = TUN_SWR_INF; t->best_rho = 2.0f;
     t->started = 0; t->ridge = 0; t->run_rho = 2.0f;
     for (uint8_t i = 0; i < TUN_SIDES_MAX; i++) { t->cs_li[i] = t->cs_ci[i] = 0; t->cs_rho[i] = 2.0f; }
-    if (t->cfg.search == TUN_SEARCH_STOCK) { t->stage = ST_STOCK; stock_side(t, 0); }
-    set_cand(t);
+    t->sk_byp = 0; t->byp_read = 0; t->byp_swr = TUN_SWR_INF; t->byp_rho = 2.0f;
+    if (t->cfg.search == TUN_SEARCH_STOCK) { t->stage = ST_STOCK; stock_side(t, 0); t->sk_byp = 1; }
+    if (t->sk_byp) set_relays(t, t->lay->bypass ^ t->lay->invert); else set_cand(t);
     return TUN_RES_NONE;
 }
 
@@ -567,13 +577,16 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
             t->reads++;
             t->last_rho = rho;
             if (s != TUN_SWR_INF) t->got_reading = 1;
-            if (rho < t->best_rho) {
+            if (t->sk_byp) { t->byp_read = 1; t->byp_rho = rho; t->byp_swr = s; }
+            else if (rho < t->best_rho) {
                 t->best_rho = rho; t->best_swr = s; t->best_side = t->side; t->best_li = t->li; t->best_ci = t->ci; }
-            if (t->stage == ST_COARSE && rho < t->cs_rho[t->side]) {
+            if (t->sk_byp) { }
+            else if (t->stage == ST_COARSE && rho < t->cs_rho[t->side]) {
                 t->cs_rho[t->side] = rho; t->cs_li[t->side] = t->li; t->cs_ci[t->side] = t->ci; }
             else if (t->stage != ST_COARSE && rho < t->run_rho) {
                 t->run_rho = rho; t->run_side = t->side; t->run_li = t->li; t->run_ci = t->ci; }
-            if (t->best_swr <= (t->stage == ST_STOCK ? tun_accept_x100(&t->cfg) : TUN_GOOD_X100))
+            if (t->sk_byp && s <= tun_accept_x100(&t->cfg)) end_search(t, TUN_RES_NO_MATCH);   /* bypass is good */
+            else if (t->best_swr <= (t->stage == ST_STOCK ? tun_accept_x100(&t->cfg) : TUN_GOOD_X100))
                 end_search(t, TUN_RES_NO_MATCH);   /* the stock's: the first reading within its limit */
             else if (t->reads >= t->cfg.step_limit) end_search(t, TUN_RES_STEPS);
             else if (next_cand(t)) { set_cand(t); t->phase = P_SETTLE; t->phase_ms = 0; }
@@ -643,6 +656,7 @@ const char *tun_result_text(tun_result_t r)
         "Time limit: bypassed", "TX not allowed here", "Protection tripped", "Stopped",
         "PTT pressed", "Power not lowest", "Radio left TX", "No forward power",
         "No tuner on this model", "Outside the tuner's range", "Tuning", "Bad tuner setting",
+        "Bypass within limit",
     };
     return (unsigned)r < TUN_RES_COUNT ? txt[r] : "?";
 }

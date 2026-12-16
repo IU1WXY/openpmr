@@ -259,7 +259,7 @@ static void end_tune(void)
     ts.tune_power_level = saved_level;
     tuning = 0;
     end_res = tn.result;
-    if (end_res == TUN_RES_MATCHED)
+    if (end_res == TUN_RES_MATCHED || end_res == TUN_RES_BYPASS_OK)   /* tuner-stock-search: bypass kept, the band's match cleared */
         rec_dirty = 1;   /* written after the unkey */
     change_n++;
 }
