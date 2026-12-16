@@ -29,3 +29,10 @@ Brief: `~/.local/state/openpmr/briefs/tune-ui.md`. Branch `tune-ui`: `tuner-cw-c
 
 ## Next
 - Owner, at the radio: a sweep from USB, then LSB. Check that the mode, side, filter and dial come back, and that PTT during and right after the sweep keys nothing. Also the T's colour in the stock during a tune (photo): it settles `MV_TUN_KEYED`.
+
+## Round 2: Aram's review of ba5be6af (commit 126de61c; master merged in c0184b15, no conflicts)
+1. Blocking, a sweep refused at its first point: the glue now moves both ends inward by `sws_cw_margin_hz(sidetone)`, the larger of the sidetone and 750 Hz plus CW's 200 Hz span (`txp_mode_span`), as the policy checks a CW key-up. Test `test_edges` (test_swrsweep): US, regional, 20 m with the glue's CW check: refused at point 0 without the inset (ba5be6af's behaviour), all 59 points with it (14000950 to 14349050 Hz). A 160 m or 40 m case needs the real filter selection, which this test doesn't link; not covered.
+2. Start while in TX: `sws_may_start` returns SWS_ERR_TX ("Radio in TX") when `ts.txrx_mode == TRX_MODE_TX`; the glue asks it before anything else but the stop. Test: `test_edges`, in TX refused, RX idle allowed.
+3. Minor, power-off: `sws_halt` stops the engine (stop SWS_STOP_KEY), so a later Start is allowed. Test: `test_edges`, halted, new start OK.
+The new tests don't build against ba5be6af's engine (the functions are new). The glue itself still has no host test.
+Tests on 126de61c: test_swrsweep 88 checks, 0 failed. Build `firmware-pmr171` on 126de61c: rc=0, errors 0; bank 1 109600 B free; layout ok.
