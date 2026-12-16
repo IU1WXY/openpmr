@@ -117,19 +117,14 @@ void pwrtab_edit_open(pwrtab_edit_t *e, uint16_t v)
     (void)pwrtab_unpack(v, &e->step, &e->dw);
 }
 
-int pwrtab_edit_set(const pwrtab_model_t *m, pwrtab_edit_t *e, uint8_t half, uint16_t val, uint16_t *store)
+int pwrtab_edit_set(const pwrtab_model_t *m, pwrtab_edit_t *e, uint8_t half, uint16_t val)
 {
-    if (!m || !e || !store)
+    if (!m || !e)
         return -1;
     if (half == PWRTAB_EDIT_STEP) {
         if (val > m->steps)
             return -1;
-        if (val == 0u) {                    /* empties the point: nothing half-made can be used */
-            *store = 0u;
-            pwrtab_edit_open(e, 0u);
-            return 1;
-        }
-        e->step = (uint8_t)val;
+        e->step = (uint8_t)val;             /* 0: the point empties at its save */
     } else if (half == PWRTAB_EDIT_DW) {
         if (val > PWRTAB_DW_MAX)
             return -1;
@@ -138,9 +133,16 @@ int pwrtab_edit_set(const pwrtab_model_t *m, pwrtab_edit_t *e, uint8_t half, uin
         return -1;
     }
     e->have |= half;
-    if (e->have != (PWRTAB_EDIT_STEP | PWRTAB_EDIT_DW))
-        return 0;
-    *store = pwrtab_pack(e->step, e->dw);
+    return 0;
+}
+
+int pwrtab_edit_save(const pwrtab_model_t *m, pwrtab_edit_t *e, uint16_t *store)
+{
+    if (!m || !e || !store || e->step > m->steps || e->dw > PWRTAB_DW_MAX)
+        return -1;
+    if (e->step != 0u && e->dw == 0u)
+        return -1;                          /* a step with no watts: nothing stored */
+    *store = e->step == 0u ? 0u : pwrtab_pack(e->step, e->dw);
     pwrtab_edit_open(e, *store);
     return 1;
 }

@@ -149,7 +149,7 @@ static void test_tx(void)
         const int tx = r == ST_R_TXLOCK || r == ST_R_TXRANGE || r == ST_R_REGION || r == ST_R_SWR || r == ST_R_TOT || r == ST_R_TUNE_PWR
                        || r == ST_R_WATT   /* power-limit, watt-protect */
                        || r == ST_R_METER_SCALE   /* tx-meter */
-                       || (r >= ST_R_PT_SLOT && r <= ST_R_PT_WATTS) || r == ST_R_PWR_W   /* pwr-table: the power table's rows; pwr-watts */
+                       || (r >= ST_R_PT_SLOT && r <= ST_R_PT_SAVE) || r == ST_R_PWR_W   /* pwr-table: the power table's rows; pwr-watts */
                        || r == ST_R_PA_TEMP   /* pa-temp-limit */
                        || r == ST_R_MIC_SRC || r == ST_R_MIC_GAIN || r == ST_R_LINE_GAIN
                        || r == ST_R_RX_MODEL || r == ST_R_CW_PITCH || r == ST_R_CW_DELAY
@@ -578,7 +578,7 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
     CHECK(st_step(ST_R_NR, 0, -1) == 1 && st_step(ST_R_NR, 1, 1) == 2 && st_step(ST_R_NR, 10, 1) == 15 && st_step(ST_R_NR, 15, -1) == 10
           && st_step(ST_R_NR, 185, 1) == 190 && st_step(ST_R_NR, 190, -1) == 185 && st_step(ST_R_NR, 195, 1) == 196
           && st_step(ST_R_NR, 200, 1) == 200 && st_step(ST_R_NR, 12, 1) == 17, "NR strength: UHSDR's range and steps");
-    CHECK(tx == 17, "TX rows: lock, range, region, SWR, timer, the watt protection (watt-protect: one row), the PA temp limit, the meter scale, power in watts, the power table's four rows, tune power, audio source, mic and line gain: %u", tx);
+    CHECK(tx == 18, "TX rows: lock, range, region, SWR, timer, the watt protection (watt-protect: one row), the PA temp limit, the meter scale, power in watts, the power table's five rows (#66: Save point), tune power, audio source, mic and line gain: %u", tx);
     st_text(ST_R_TOT, 61, t, sizeof t);
     CHECK(!strcmp(t, "off"), "TX timer: 61 is off: '%s'", t);
     st_text(ST_R_TOT, 60, t, sizeof t);

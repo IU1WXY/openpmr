@@ -101,17 +101,20 @@ int pwrtab_unpack(uint16_t v, uint8_t *step, uint16_t *dw);
 int pwrtab_set_step(const pwrtab_model_t *m, uint16_t *v, uint8_t step);
 int pwrtab_set_dw(uint16_t *v, uint16_t dw);
 
-/* pwr-watts (#53 review point 2): a point's step and watts are saved together, never one alone, so a
- * half-edited point is never used. An edit opens from the stored point with neither half set; the
- * store is written only once both halves are set, and then as one u16. Step 0 empties the point at once. */
+/* pwr-watts (#53 review point 2; review of 0c30e230 on #66, blocking 2): a point's step and watts are edited in
+ * the edit alone, as often as the keys set them, and stored only by pwrtab_edit_save (the Save point row): what
+ * the screen shows, both halves as one u16, never per key press. An edit opens from the stored point; have marks
+ * the halves set since. */
 #define PWRTAB_EDIT_STEP 1u
 #define PWRTAB_EDIT_DW   2u
 typedef struct { uint8_t step; uint16_t dw; uint8_t have; } pwrtab_edit_t;   /* have: PWRTAB_EDIT_* set so far */
 void pwrtab_edit_open(pwrtab_edit_t *e, uint16_t v);
-/* half PWRTAB_EDIT_STEP or PWRTAB_EDIT_DW set to val. -1: out of range (pwrtab_set_step's, pwrtab_set_dw's
- * limits), nothing changes; 0: held, *store unchanged; 1: *store written with both halves, the edit
- * opened again from it. */
-int pwrtab_edit_set(const pwrtab_model_t *m, pwrtab_edit_t *e, uint8_t half, uint16_t val, uint16_t *store);
+/* half PWRTAB_EDIT_STEP or PWRTAB_EDIT_DW set to val in the edit. -1: out of range (pwrtab_set_step's,
+ * pwrtab_set_dw's limits), nothing changes; 0: held. The store is never written here. */
+int pwrtab_edit_set(const pwrtab_model_t *m, pwrtab_edit_t *e, uint8_t half, uint16_t val);
+/* The edit stored: step 0 empties the point (0), else its step and watts as one u16; the edit opens again from
+ * it. 1: written. -1: a step with 0.0 W (the watts never set) or a bad argument: nothing written. */
+int pwrtab_edit_save(const pwrtab_model_t *m, pwrtab_edit_t *e, uint16_t *store);
 
 /* A slot's PWRTAB_POINTS stored points checked: the top by the 0.3 dB rule (walking up from the
  * anchor, the first of two points in a row each under rise_x1000 over the point below ends it; the

@@ -133,7 +133,7 @@ static uint8_t pt_slot, pt_point = 1u;   /* pwr-table: the power table point the
 static uint8_t sat_row;            /* settings-g11: the Satellite row's pick */
 static uint16_t act_armed = 0xFFFFu;   /* settings-g11: the replacing action row asked once, or none */
 static const char m_again[] ST_BANK2 = "Replaces channels: press again", m_working[] ST_BANK2 = "Working",
-    m_done[] ST_BANK2 = "Done", m_failed[] ST_BANK2 = "Failed", m_track[] ST_BANK2 = "Tracking", m_nosat[] ST_BANK2 = "No satellites from the app";   /* sectors 8-9, as the messages below (settings-move-9) */
+    m_done[] ST_BANK2 = "Done", m_ptsaved[] ST_BANK2 = "Point saved", m_ptsame[] ST_BANK2 = "Nothing changed to save", m_ptnone[] ST_BANK2 = "No power table on this band", m_ptwatts[] ST_BANK2 = "Set the point's watts first", m_failed[] ST_BANK2 = "Failed", m_track[] ST_BANK2 = "Tracking", m_nosat[] ST_BANK2 = "No satellites from the app";   /* sectors 8-9, as the messages below (settings-move-9) */
 static const char no_build[] ST_BANK2 = "Not in this build", bad_station[] ST_BANK2 = "A callsign, a space, a 4-character grid",
     bad_acl_text[] ST_BANK2 = "Letters, digits and signs only",
     bad_range[] ST_BANK2 = "The TX policy refused that range", bad_region[] ST_BANK2 = "The TX policy refused that region";   /* the link's ERROR 7 rule */
@@ -909,10 +909,9 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         uint16_t *p = Pmr171EepromCal_PwrPoint(pt_slot, (uint8_t)(pt_point - 1u));
         const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT);
         if (p && !pt_edit_on) { pwrtab_edit_open(&pt_edit, *p); pt_edit_on = 1u; }
-        const int r = p ? pwrtab_edit_set(m, &pt_edit, row == ST_R_PT_STEP ? PWRTAB_EDIT_STEP : PWRTAB_EDIT_DW, (uint16_t)v, p) : -1;
+        const int r = p ? pwrtab_edit_set(m, &pt_edit, row == ST_R_PT_STEP ? PWRTAB_EDIT_STEP : PWRTAB_EDIT_DW, (uint16_t)v) : -1;
         if (r < 0) { refused = "No power table on this band"; return 1; }
-        if (r > 0) pt_edit_on = 0u;   /* pwr-watts: both halves saved in one write */
-        break;
+        break;                        /* #66 blocking 2: stored only by Save point (UA_A_ACT) */
     }
     case ST_R_TUNE_PWR:  ts.tune_power_level = (uint8_t)v; break;   /* a PA_LEVEL_*, or keep current */
     case ST_R_MIC_SRC:
@@ -2629,6 +2628,15 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
     case UA_A_DRAW:   draw(); break;
     case UA_A_ACT: {   /* settings-g11: SET's action rows; one that replaces channels asks once more */
         const unsigned r = (unsigned)o.arg;
+        if (r == ST_R_PT_SAVE)   /* #66 blocking 2: the point as the rows show it, stored only here */
+        {
+            uint16_t *p = Pmr171EepromCal_PwrPoint(pt_slot, (uint8_t)(pt_point - 1u));
+            const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT);
+            if (p == NULL) s.msg = m_ptnone;
+            else if (!pt_edit_on) s.msg = m_ptsame;
+            else if (pwrtab_edit_save(m, &pt_edit, p) > 0) { pt_edit_on = 0u; s.msg = m_ptsaved; }
+            else s.msg = m_ptwatts;
+        }
 #ifdef PMR171_CAT
         if (r == ST_R_SAT_GO)   /* UHSDR's SAT LIST DEFLT: the set shown, on the dial's frequency */
         {

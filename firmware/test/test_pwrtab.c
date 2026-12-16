@@ -455,7 +455,8 @@ static void test_watts(void)
     CHECK(near(pwrtab_loop_target_w(NULL, 150, 4.0f, 20.0f), 4.0f));
 }
 
-/* #53 review point 2: a point is saved only with both halves; one half alone leaves the store and the drive. */
+/* #53 review point 2, review of 0c30e230 on #66 blocking 2: a point is stored only by its save, as the rows
+ * show it; the keys set each half many times (each press sets the value) and the store never moves until then. */
 static void test_edit(void)
 {
     eepromcal_hfp_t t;
@@ -473,20 +474,48 @@ static void test_edit(void)
     CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 100, 25, &f0, NULL) == 1);
     pwrtab_edit_t e;
     pwrtab_edit_open(&e, *pt);
-    /* the step alone: held, the store and the drive as they were */
-    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_STEP, 20, pt) == 0 && *pt == was && e.step == 20u);
+    /* each half set more than once, in either order: the store and the drive as they were */
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_STEP, 2) == 0 && *pt == was);
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_DW, 4) == 0 && *pt == was);
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_STEP, 20) == 0 && *pt == was && e.step == 20u);
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_DW, 40) == 0 && *pt == was);
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_DW, 400) == 0 && *pt == was && e.dw == 400u);
     CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 100, 25, &f, NULL) == 1 && f == f0);
     /* out of range: refused, nothing held changes */
-    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_DW, PWRTAB_DW_MAX + 1u, pt) == -1 && *pt == was && e.have == PWRTAB_EDIT_STEP);
-    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_STEP, 26, pt) == -1 && *pt == was && e.step == 20u);
-    /* the watts too: one write of both */
-    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_DW, 400, pt) == 1 && *pt == pwrtab_pack(20, 400) && e.have == 0u);
-    /* watts first, then the step: the same */
-    const uint16_t now = *pt;
-    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_DW, 5, pt) == 0 && *pt == now);
-    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_STEP, 1, pt) == 1 && *pt == pwrtab_pack(1, 5));
-    /* step 0 empties the point at once */
-    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_STEP, 0, pt) == 1 && *pt == 0u && !pwrtab_unpack(*pt, NULL, NULL));
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_DW, PWRTAB_DW_MAX + 1u) == -1 && *pt == was && e.dw == 400u);
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_STEP, 26) == -1 && *pt == was && e.step == 20u);
+    CHECK(pwrtab_edit_set(NULL, &e, PWRTAB_EDIT_STEP, 3) == -1 && pwrtab_edit_save(m, &e, NULL) == -1 && *pt == was);
+    /* the save: one write of what is shown, the edit opened again from it */
+    CHECK(pwrtab_edit_save(m, &e, pt) == 1 && *pt == pwrtab_pack(20, 400) && e.have == 0u && e.step == 20u && e.dw == 400u);
+    /* his example: step 25, then 2, 3, 0 typed into the watts: 23.0 W shown, 23.0 W stored (0.2 W before) */
+    *pt = 0xFFFFu;
+    pwrtab_edit_open(&e, *pt);
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_STEP, 2) == 0 && pwrtab_edit_set(m, &e, PWRTAB_EDIT_STEP, 25) == 0);
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_DW, 2) == 0 && *pt == 0xFFFFu);
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_DW, 23) == 0 && *pt == 0xFFFFu);
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_DW, 230) == 0 && *pt == 0xFFFFu && e.step == 25u && e.dw == 230u);
+    CHECK(pwrtab_edit_save(m, &e, pt) == 1 && *pt == pwrtab_pack(25, 230));
+    /* going up from a 2.0 W point a press at a time: 3.0 W after the first press is never stored */
+    for (unsigned i = 0; i < PWRTAB_POINTS; i++)
+        tab[pwrtab_row(m, slot)][i] = 0xFFFFu;      /* the band's one point */
+    *pt = pwrtab_pack(10, 20);
+    f0 = 0;
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 30, 25, &f0, NULL) == 1);
+    pwrtab_edit_open(&e, *pt);
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_DW, 30) == 0 && *pt == pwrtab_pack(10, 20));
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 30, 25, &f, NULL) == 1 && f == f0);
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_DW, 40) == 0 && pwrtab_edit_set(m, &e, PWRTAB_EDIT_DW, 50) == 0
+          && *pt == pwrtab_pack(10, 20));
+    CHECK(pwrtab_edit_save(m, &e, pt) == 1 && *pt == pwrtab_pack(10, 50));
+    /* a step with no watts: nothing stored */
+    *pt = 0xFFFFu;
+    pwrtab_edit_open(&e, *pt);
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_STEP, 7) == 0 && pwrtab_edit_save(m, &e, pt) == -1 && *pt == 0xFFFFu);
+    /* step 0 empties the point, at its save only */
+    *pt = pwrtab_pack(10, 50);
+    pwrtab_edit_open(&e, *pt);
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_STEP, 0) == 0 && *pt == pwrtab_pack(10, 50));
+    CHECK(pwrtab_edit_save(m, &e, pt) == 1 && *pt == 0u && !pwrtab_unpack(*pt, NULL, NULL));
     /* a blank store opens as an empty edit */
     pwrtab_edit_open(&e, 0xFFFFu);
     CHECK(e.step == 0u && e.dw == 0u && e.have == 0u);
