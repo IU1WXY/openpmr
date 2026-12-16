@@ -73,6 +73,27 @@ uint16_t txc_fmpl_step(uint16_t p, uint8_t step, float fwd_w, int fresh)
     return p > TXC_FMPL_FLOOR + d ? (uint16_t)(p - d) : (uint16_t)TXC_FMPL_FLOOR;   /* 0x08048b34, 0x08048b40 */
 }
 
+uint16_t txc_fmpl_cap(uint8_t step)
+{
+    if (step < 1u || step > TXC_FMPL_STEPS)
+    {
+        return TXC_FMPL_FLOOR;
+    }
+    const uint16_t c = (uint16_t)(100u * step / TXC_FMPL_STEPS);
+    return c > TXC_FMPL_FLOOR ? c : (uint16_t)TXC_FMPL_FLOOR;
+}
+
+uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh)
+{
+    if (fresh && !(fwd_w >= TXC_FMPL_FWD_MIN_W))
+    {
+        fresh = 0;                             /* under the meter's floor (or not a number): no reading, hold */
+    }
+    const uint16_t q = txc_fmpl_step(p, step, fwd_w, fresh);
+    const uint16_t cap = txc_fmpl_cap(step);
+    return q > cap ? cap : q;
+}
+
 int32_t txc_fm_pa36(int level, uint16_t pct, uint8_t model_b, int region_itu)
 {
     if (level < 0 || level > 7)

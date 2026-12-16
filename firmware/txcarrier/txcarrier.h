@@ -112,6 +112,15 @@ int32_t txc_fm_pa36(int level, uint16_t pct, uint8_t model_b, int region_itu);
 float    txc_fmpl_target_w(uint8_t step);           /* 0 outside 1-TXC_FMPL_STEPS */
 float    txc_fmpl_meas_w(float fwd_w);
 uint16_t txc_fmpl_step(uint16_t p, uint8_t step, float fwd_w, int fresh);
+/* fm-10m (issue #15): our guard on the stock's loop, which the glue calls. The stock's loop has no bound
+ * but the meter: the meter's no-carrier value (0.01 W, meters_power_scaled) measures 0.14 W, over the 0.1 hold,
+ * so a carrier the meter can't see counts as under target and P climbs to 100, the band's full level, at
+ * step 1; and a meter reading low settles past the target. Ours: a reading under TXC_FMPL_FWD_MIN_W holds P,
+ * and P never exceeds the step's share of the band's level, txc_fmpl_cap: max(TXC_FMPL_FLOOR, 100 x step / 25),
+ * TXC_FMPL_FLOOR outside 1-25. So steps 1-2 stay at level 0 and step 25 may reach the full level. */
+#define TXC_FMPL_FWD_MIN_W 0.05f   /* meters_power_scaled: forward under 0.05 W is no carrier, shown 0.01 W */
+uint16_t txc_fmpl_cap(uint8_t step);
+uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh);
 /* The CW carrier offset added to the BK4819's TX frequency, 0x080454a8(1) (CW only, 0 otherwise): in the
  * SHIFT modes (cw_offset_mode 6-8) + the sidetone (750 Hz in tune), negated in CW-L; 0 in modes 0-5. Times
  * q as txc_si_offset (-1 on a mirrored exciter, the model of tx-review-5; the stock's sign on a plain one). */
