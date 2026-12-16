@@ -34,7 +34,7 @@ A first A1b attempt never opened the port: the helper's `close()` re-attaches `c
 
 ### A5, the four line states
 
-TX-EN off. Each pair: a power-cycle, the pair as the only line request, 0x41 read of channel 0 (`A5 A5 A5 A5 05 41 00 00 12 18`) 600 ms later.
+TX-EN off. Each pair: a power-cycle (skipped for two pairs, see Deviations), the pair as the only line request, 0x41 read of channel 0 (`A5 A5 A5 A5 05 41 00 00 12 18`) 600 ms later.
 
 | Pair (DTR, RTS) | Observed | TX indication, click | Line state (SWD) | Verdict |
 |---|---|---|---|---|
@@ -66,7 +66,7 @@ With setting 409 on, an RTS rise keys the stock, it stays keyed while RTS is hig
 
 The supply's 3 A limit was reached at the lowest power step, so the brown-outs tonight are most likely the radio wanting more than 3 A at PA turn-on, with the supply pulling the voltage down. A supply that can give well over 3 A is needed for the rest of the keying tests.
 
-This radio comes up on a fixed default frequency after a cold boot (a brown-out is one), not the session frequency, and the brown-outs also set TX-EN back on. The script now refuses to key unless the displayed frequency is the session frequency.
+This radio comes up on a fixed default frequency after a cold boot (a brown-out is one), not the session frequency, and TX-EN was found back on after the brown-outs. The script now refuses to key unless the displayed frequency is the session frequency.
 
 ### B, 0x07 polarity [KEYS TX]
 
