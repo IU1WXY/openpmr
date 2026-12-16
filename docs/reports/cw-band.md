@@ -44,6 +44,13 @@ Each one key-up at step 5 or lower, the owner there, the antenna through the ATU
 5. Only if 1 shows the shortfall: the stock backup flashed, CW and FM on 40 m as row 1. The stock also holds the strobe low in CW; the same 0.4 there means the hardware path (or the stock's own CW path), not ours.
 6. Only if 5 shows the shortfall on the stock too: a test image that pulses the HF strobe in CW (a build flag, coordinator's call), CW on 40 m as row 1.
 
+## 3a. The owner's answers and the band defaults (follow-up, 16 Dec 2026)
+The owner (about 04:25 UTC, through the coordinator): the CW key was held down; they "didn't check the frequency": they picked the band with the band button, then changed the mode, so FM and CW ran on whatever our band defaults are.
+- What the band button sets: the band's saved dial, the last frequency used on that band (`pmr171_uikeys_glue.c:263-272` keeps the old band's dial, then `UiDriver_SelectBandMemory`, `ui_driver.c:3587`). The table below is the value only with no saved dial or after a settings reset: the band's start + 3 kHz (`ui_configuration.c:1001`, `radio_management.h:149`; band starts `radio_management.c:126-138`). Which dial each band held during the run: not known (read on the display or over SWD from `vfo[].band[].dial_value`).
+- Starts + 3 kHz: 160 m 1.813, 80 m 3.503, 60 m 5.253, 40 m 7.003, 30 m 10.103, 20 m 14.003, 17 m 18.071, 15 m 21.003, 12 m 24.893, 10 m 28.003 MHz. If 10 m held 28.003, FM there went the BK4819-direct way (from 28 MHz) and CW through the IF.
+- Changing the mode between FM and CW: the mode key sets a dial only for the digital modes with a dial table (`pmr171_modekey_glue.c:109`, `d.hz` 0 for CW and FM), so it leaves the dial where it is. Whether `UiDriver_SetDemodMode` then moves it: not read here, not known. In CW's default offset mode (`CW_OFFSET_USB_TX`, `radio_management.h:284`) the CW carrier goes out at the dial +- the pitch (750 Hz default), FM at the dial (section 1).
+- What this changes: keying as characters is ruled out. A different frequency per mode is unlikely if `UiDriver_SetDemodMode` leaves the dial (a dial move under 1 kHz can't give 4 dB). Still open: the strobe, the baseband path, the tuner's state between the two modes. Rows 1-3 stand. Each row also records the dial shown, and runs at the band's dial as the owner had it as well as at the frequency given.
+
 ## 4. Found on the way (not changed; for a review)
 - `ts+0x142`: `txcarrier.h:84` calls it the tune flag (`ts.tune`); `txswitch.h:96` and `pmr171_txswitch_glue.c:118` treat it as the SWR sweep; `docs/reports/hf-power.md:7` says it is not identified. If it is the tune flag, ours holds the HF strobe low in a CW TUNE where the stock pulses it.
 - The TRANS_OFF choice differs: the gain takes it for every zero-IF mode (`tx_processor.c:312`), the phase only for CW (`audio_driver.c:1742`). DIGI at zero IF gets TRANS_OFF gain with TRANS_ON phase. Not a power cause.
@@ -52,4 +59,4 @@ Each one key-up at step 5 or lower, the owner there, the antenna through the ATU
 No code changed: no build, no host tests, no `tools/txtick` run.
 
 ## Next
-Done: items 1-4 of the brief. Left: radio rows 1-3 above (they need the owner at the radio for each key-up). Exact next step: row 1 on 40 m.
+Done: items 1-4 of the brief. Left: radio rows 1-3 above (they need the owner at the radio for each key-up). Exact next step: row 1 on 40 m, after reading `UiDriver_SetDemodMode` for a dial move.
