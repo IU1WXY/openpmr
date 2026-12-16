@@ -44,3 +44,11 @@ Brief against the code: the glue is `uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tx
 - `docs/reports/txc-fm-digi.md` § txc-fm-digi-2 describes the unguarded loop as what ships.
 
 Next: read the build log above (rc, warnings, flash size line); then the panelsim check and `tools/capped.sh python3 -I -m pytest -q -p no:cacheprovider tools/txtick`, then radio rows 1-2.
+
+## Fix round (16 Dec 2026, aramder's review of PR #36)
+1. Cap by the step in effect: `txc_fmpl_held(p, set, now, ...)` caps at `txc_fmpl_cap` of the lower of `RadioManagement_PowerStepSet()` and `RadioManagement_PowerStep()`; the loop's target stays the step set (the review named only the cap). The glue calls it. Commit 6cb773f5. Test: `test_txc_glue`, step set 25 in effect 1, meter blind: P 100 (cap 10) with the old glue line, at the cap with the fix; `test_txcarrier` checks `txc_fmpl_held` directly.
+2. The glue line is now covered: `test_txc_glue` keys FM on 28.5 MHz and feeds `Pmr171TxCarrier_Reading` 200 blind readings at steps 1, 10 and 25-held-to-1. With the unguarded `txc_fmpl_step` there all three fail (P 100); with the fix all pass. Commit 6cb773f5.
+3. Middle steps under target (step 10, 3.75 W for 8 W in the test's made-up 8-level plant): not changed, answered on the PR. The cap is linear in P and `txc_fm_pa36` truncates level x P / 100, so step 10 can reach level bits 2 of 7. How 10 m's W follows the 0x36 level bits is not known (not measured), so any other cap curve would be a guess; a cap high enough for step 10 to reach 8 W in that plant (bits 5, P 72) would let a blind meter take step 10 there too. What would settle it: the W at each 0x36 level on 10 m, on an outside meter, then a per-band table keyed by model.
+- Merge of origin/master: 17a4715b, 74 commits, no conflicts. Issue #15 stays open.
+- Tests on 17a4715b: `test_txcarrier` and `test_txc_glue` pass (run alone while working). Full host suite and `tools/build-uhsdr.sh`: not run yet; at 06:44 UTC the run (pid 2010948, its own process group) had waited 8 min on the build lock, which another job holds.
+- Next: when pid 2010948 ends, read `build/fix-fm-10m-tests.log` and `build/fix-fm-10m-build-*.log` in the worktree (`/home/user/Work/pmr171-wt/fix-fm-10m-logs/run.log` has the exit codes), and put the counts here.
