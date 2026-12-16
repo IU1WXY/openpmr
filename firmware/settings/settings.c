@@ -181,7 +181,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { ST_KEY_NONE + 55, 2, ST_NUM, ST_F_TX, A, 1, 1, 6, 1, "Power table point", "", "", NULL, NULL,
       "Which of the band's 6 measured points the rows below show." },
     { ST_KEY_NONE + 56, 2, ST_NUM, ST_F_TX, A, 1, 0, 25, 1, "Point step", "", "empty", NULL, NULL,
-      "The power step the point was measured at, 1-25. Empty: the point is not used." },
+      "The power step the point was measured at, 1-25. Saved with Point watts, once both are set." },
     { ST_KEY_NONE + 57, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 2047, 1, "Point watts", "", "", NULL, NULL,
       "In tenths of a watt (123: 12.3 W), as an outside meter read at that step on FM." },
     { 437, 2, ST_NUM, ST_F_TX | ST_F_HIOFF, A, 1, 40, 61, 1, "TX timer", " s", "off", NULL, NULL,

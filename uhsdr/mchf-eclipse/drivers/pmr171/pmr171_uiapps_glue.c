@@ -122,6 +122,8 @@ static bool bottom_on;
 static ua_links_t links;
 static const char *refused;   /* SET's message when the TX policy refused a value */
 static const char busy[] ST_BANK2 = "Not while transmitting";
+static pwrtab_edit_t pt_edit;   /* pwr-watts: the point's step and watts, saved only together */
+static uint8_t pt_edit_on;
 static uint8_t pt_slot, pt_point = 1u;   /* pwr-table: the power table point the Point rows show */
 static uint8_t sat_row;            /* settings-g11: the Satellite row's pick */
 static uint16_t act_armed = 0xFFFFu;   /* settings-g11: the replacing action row asked once, or none */
@@ -420,6 +422,8 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_PT_WATTS: {
         const uint16_t *p = Pmr171EepromCal_PwrPoint(pt_slot, (uint8_t)(pt_point - 1u));
         const uint16_t v = p && *p != 0xFFFFu ? *p : 0u;
+        if (p && pt_edit_on)            /* pwr-watts: a half set and not saved yet shows as typed */
+            return row == ST_R_PT_STEP ? (int32_t)pt_edit.step : (int32_t)pt_edit.dw;
         return row == ST_R_PT_STEP ? (int32_t)(v >> PWRTAB_STEP_SHIFT) : (int32_t)(v & PWRTAB_DW_MASK);
     }
     case ST_R_TUNE_PWR:  return ts.tune_power_level;
@@ -890,14 +894,16 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_WATT_HF:   pmr171_watt_w[0] = (uint8_t)v; break;   /* 1-50 W */
     case ST_R_WATT_VU:   pmr171_watt_w[1] = (uint8_t)v; break;
     case ST_R_METER_SCALE: pmr171_meter_scale = (uint16_t)v; break;   /* tx-meter: the meters read it at their next result */
-    case ST_R_PT_SLOT:   pt_slot = (uint8_t)v; break;   /* pwr-table */
-    case ST_R_PT_POINT:  pt_point = (uint8_t)v; break;
+    case ST_R_PT_SLOT:   pt_slot = (uint8_t)v; pt_edit_on = 0u; break;   /* pwr-table; another point drops a half edit */
+    case ST_R_PT_POINT:  pt_point = (uint8_t)v; pt_edit_on = 0u; break;
     case ST_R_PT_STEP:
     case ST_R_PT_WATTS: {
         uint16_t *p = Pmr171EepromCal_PwrPoint(pt_slot, (uint8_t)(pt_point - 1u));
         const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT);
-        if (!p || (row == ST_R_PT_STEP ? pwrtab_set_step(m, p, (uint8_t)v) : pwrtab_set_dw(p, (uint16_t)v)))
-        { refused = "No power table on this band"; return 1; }
+        if (p && !pt_edit_on) { pwrtab_edit_open(&pt_edit, *p); pt_edit_on = 1u; }
+        const int r = p ? pwrtab_edit_set(m, &pt_edit, row == ST_R_PT_STEP ? PWRTAB_EDIT_STEP : PWRTAB_EDIT_DW, (uint16_t)v, p) : -1;
+        if (r < 0) { refused = "No power table on this band"; return 1; }
+        if (r > 0) pt_edit_on = 0u;   /* pwr-watts: both halves saved in one write */
         break;
     }
     case ST_R_TUNE_PWR:  ts.tune_power_level = (uint8_t)v; break;   /* a PA_LEVEL_*, or keep current */

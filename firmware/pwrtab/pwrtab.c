@@ -91,6 +91,44 @@ int pwrtab_set_dw(uint16_t *v, uint16_t dw)
     return 0;
 }
 
+void pwrtab_edit_open(pwrtab_edit_t *e, uint16_t v)
+{
+    if (!e)
+        return;
+    e->have = 0u;
+    e->step = 0u;
+    e->dw = 0u;
+    (void)pwrtab_unpack(v, &e->step, &e->dw);
+}
+
+int pwrtab_edit_set(const pwrtab_model_t *m, pwrtab_edit_t *e, uint8_t half, uint16_t val, uint16_t *store)
+{
+    if (!m || !e || !store)
+        return -1;
+    if (half == PWRTAB_EDIT_STEP) {
+        if (val > m->steps)
+            return -1;
+        if (val == 0u) {                    /* empties the point: nothing half-made can be used */
+            *store = 0u;
+            pwrtab_edit_open(e, 0u);
+            return 1;
+        }
+        e->step = (uint8_t)val;
+    } else if (half == PWRTAB_EDIT_DW) {
+        if (val > PWRTAB_DW_MAX)
+            return -1;
+        e->dw = val;
+    } else {
+        return -1;
+    }
+    e->have |= half;
+    if (e->have != (PWRTAB_EDIT_STEP | PWRTAB_EDIT_DW))
+        return 0;
+    *store = pwrtab_pack(e->step, e->dw);
+    pwrtab_edit_open(e, *store);
+    return 1;
+}
+
 void pwrtab_check(const pwrtab_model_t *m, const uint16_t pts[PWRTAB_POINTS], pwrtab_slot_t *out)
 {
     if (!out)

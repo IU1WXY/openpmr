@@ -87,6 +87,18 @@ int pwrtab_unpack(uint16_t v, uint8_t *step, uint16_t *dw);
 int pwrtab_set_step(const pwrtab_model_t *m, uint16_t *v, uint8_t step);
 int pwrtab_set_dw(uint16_t *v, uint16_t dw);
 
+/* pwr-watts (#53 review point 2): a point's step and watts are saved together, never one alone, so a
+ * half-edited point is never used. An edit opens from the stored point with neither half set; the
+ * store is written only once both halves are set, and then as one u16. Step 0 empties the point at once. */
+#define PWRTAB_EDIT_STEP 1u
+#define PWRTAB_EDIT_DW   2u
+typedef struct { uint8_t step; uint16_t dw; uint8_t have; } pwrtab_edit_t;   /* have: PWRTAB_EDIT_* set so far */
+void pwrtab_edit_open(pwrtab_edit_t *e, uint16_t v);
+/* half PWRTAB_EDIT_STEP or PWRTAB_EDIT_DW set to val. -1: out of range (pwrtab_set_step's, pwrtab_set_dw's
+ * limits), nothing changes; 0: held, *store unchanged; 1: *store written with both halves, the edit
+ * opened again from it. */
+int pwrtab_edit_set(const pwrtab_model_t *m, pwrtab_edit_t *e, uint8_t half, uint16_t val, uint16_t *store);
+
 /* A slot's PWRTAB_POINTS stored points checked: the top by the 0.3 dB rule (walking up from the
  * anchor, the first of two points in a row each under rise_x1000 over the point below ends it; the
  * top is the point below them), never past the first point of the highest reading; rising up to the top. Points past the top are not checked (a PA at
