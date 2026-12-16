@@ -1,6 +1,6 @@
-# Stock CAT bench: results (interim, 15 Dec 2026)
+# Stock CAT bench: results (15 Dec 2026)
 
-Results of `docs/test-plan-2026-12-15-stock-cat.md`, run on 15 Dec 2026 from about 19:00 to 19:50 America/Los_Angeles, with Aram at the radio. Interim: A1, A5, A2 and B are done; A3, A4, the R and C tests have not run. Raw logs stay local; they hold the serial number and channel 0's content.
+Results of `docs/test-plan-2026-12-15-stock-cat.md`, run on 15 Dec 2026 from about 19:00 to 20:23 America/Los_Angeles, with Aram at the radio. A1, A5, A2, B, A3 and A4 are done; the R and C tests have not run. Raw logs stay local; they hold the serial number and channel 0's content.
 
 ## Setup
 
@@ -79,6 +79,37 @@ TX-EN on; no line request at all (pyusb), so RTS couldn't key. The displayed fre
 
 0x07 00 keys and 0x07 01 unkeys on V3.7.2, as OpenPMR's static reading of V3.7.6 says; the manual's polarity is wrong for this version. The B.3 status read at T0 + 1.8 s answered about 0.2 s late, so the script ran the plan's abort although the radio had already unkeyed (the late reply showed d0 = 00); harmless. The first two B.3 attempts stopped at the frequency check: after a keypad entry the screen showed the session frequency while the radio still reported its cold-boot frequency to CAT, until the entry was applied. Even a normal power-off brings this radio back on its cold-boot frequency.
 
+### A3, edge or level [KEYS TX]
+
+After B (UNKEY = 0x07 01). DTR high throughout; frames sent on the clock, replies logged as they arrived.
+
+| Time | Sent or action | Expected | 0x0B d0 |
+|---|---|---|---|
+| T0 | lines (1, 1), RTS rise | keys | |
+| T0 + 0.3 s | 0x0B | d0 = 01 | 01 (T0 + 0.31 s) |
+| T0 + 0.5 s | 0x07 01, RTS held high | edge: TX off and stays off; level: back on while RTS is high | echo |
+| T0 + 0.8 s, 1.2 s | 0x0B | | 00 (T0 + 0.99 s), 00 (T0 + 1.22 s) |
+| T0 + 1.5 s | lines (1, 0) | | |
+| T0 + 1.6 s | 0x0B | d0 = 00 | 00 (T0 + 1.62 s) |
+
+Verdict: the edge reading holds on a second unit, by the radio's own status: the CAT unkey dropped TX and RTS held high didn't key it again (`docs/stock-firmware.md:98` confirmed). Aram reported a normal transmit; he didn't separately report TX staying off after the unkey.
+
+Timing note: the plan's helper logs a reply after its whole read window, so the earlier steps' reply times are late by up to that window. Logged on arrival, replies came in about 15-20 ms, and about 0.2-0.4 s right after a CAT unkey or an RTS fall.
+
+### A4, DTR as a CW key [KEYS TX]
+
+CWR on screen; the pre-check read the displayed VFO's mode byte as 02 and the session frequency.
+
+| Time | Lines | 0x0B d0 |
+|---|---|---|
+| T0 | (0, 1), RTS only | |
+| T0 + 0.3 s | | 01 (T0 + 0.32 s) |
+| T0 + 0.5 to 1.0 s | (1, 1), DTR high | 01 (T0 + 0.77 s) |
+| T0 + 1.5 s | (0, 0) | |
+| T0 + 2.0 s | | 00 (T0 + 1.98 s) |
+
+Verdict: RTS keys CAT PTT in CW without DTR (so the plan's "no TX at T0 with DTR low" outcome doesn't apply), and the fall unkeys. Whether DTR keyed a CW carrier is inconclusive: d0 can't show it while RTS holds PTT, and no power-meter reading for the DTR window was taken. Aram reported the transmit as normal.
+
 ### Every power-on: bytes waiting on the USB port
 
 After every power-on, 8 bytes were already waiting on the CDC data endpoint before the first command: `84 A9 61 00 02 20 17 01`. `84 A9 61` is the sync header of the stock's internal module protocol, the one it uses toward the tuner (Aram's notes). The plan's helper logs them as STALE and they don't affect the replies.
@@ -111,6 +142,5 @@ What this changes for the plan:
 ## Steps not run, and why
 
 - R0-R8: not part of this session's scope (DTR and RTS first, on Aram's call). A1 repeats R0 and R1.
-- A3, A4: pending.
 - C1-C6: not started.
-- End of the session: pending.
+- End of the session: done. TX-EN off and NFM restored by hand; the last 0x0B matched the session's first except d17-d20 (supply voltage and time, which the plan expects to move); then a normal power-off.
