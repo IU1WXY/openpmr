@@ -123,6 +123,10 @@ uint16_t txc_fmpl_step(uint16_t p, uint8_t step, float fwd_w, int fresh);
  * meter scale's watts (setting 876): the stock's loop, shown W and over-power cut all take 14.12 x F. */
 uint16_t txc_fmpl_cap(uint8_t step);
 uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh);
+/* fm-10m fix round (PR #36 review, point 1): the loop on the step set, under the cap of the step in effect
+ * (RadioManagement_PowerStep: lower when calibration or the AM limit holds the drive down), the lower of the two.
+ * txc_fmpl_next(p, s, ...) is txc_fmpl_held(p, s, s, ...). */
+uint16_t txc_fmpl_held(uint16_t p, uint8_t step_set, uint8_t step_now, float fwd_w, int fresh);
 /* The CW carrier offset added to the BK4819's TX frequency, 0x080454a8(1) (CW only, 0 otherwise): in the
  * SHIFT modes (cw_offset_mode 6-8) + the sidetone (750 Hz in tune), negated in CW-L; 0 in modes 0-5. Times
  * q as txc_si_offset (-1 on a mirrored exciter, the model of tx-review-5; the stock's sign on a plain one). */

@@ -483,6 +483,12 @@ int main(void)
               && txc_fmpl_next(30, 10, 0.3f, 1) == 31u && txc_fmpl_next(30, 10, 0.0f / 0.0f, 1) == 30u
               && txc_fmpl_next(30, 10, 0.3f, 0) == 30u && txc_fmpl_next(30, 0, 0.3f, 1) == TXC_FMPL_FLOOR,
               "fm-10m: step lowered while keyed drops to the cap; no carrier rises to the cap only; NaN or stale holds");
+        /* fm-10m fix round (PR #36 review, point 1): the cap is the step in effect's, the lower of the two */
+        CHECK(txc_fmpl_held(60, 25, 1, 0.01f, 1) == TXC_FMPL_FLOOR && txc_fmpl_held(60, 1, 25, 0.01f, 1) == TXC_FMPL_FLOOR
+              && txc_fmpl_held(30, 25, 10, 0.01f, 1) == 31u && txc_fmpl_held(40, 25, 10, 0.01f, 1) == 40u
+              && txc_fmpl_held(60, 25, 25, 0.01f, 1) == txc_fmpl_next(60, 25, 0.01f, 1)
+              && txc_fmpl_held(60, 25, 0, 0.01f, 1) == TXC_FMPL_FLOOR,
+              "fm-10m: held under the step in effect's cap");
     }
     printf("txcarrier: %s\n", fails ? "FAILED" : "ok");
     /* tx-carrier-3, tx-review-5 finding 1: the exciter modelled, plain (IF = LO + bb) and mirrored
