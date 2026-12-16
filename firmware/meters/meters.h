@@ -38,8 +38,6 @@ typedef struct {
     uint16_t ntc_r25_ohm;      /* NTC at 25 degC */
     uint16_t ntc_beta;         /* NTC B constant, K */
     int16_t  temp_min_c, temp_max_c;   /* outside: unknown */
-    uint8_t  temp_high_c;      /* above: over-temperature */
-    uint8_t  temp_clear_c;     /* at or below: cleared */
     uint8_t  swr_trip_count;   /* reads in a row above the SWR limit */
     float    swr_max;          /* SWR cap and the reflected-above-forward value */
 } meters_board_t;
@@ -80,7 +78,7 @@ void meters_power(const meters_board_t *b, float fwd_avg, float rev_avg,
 
 /* Thresholds: answers only. */
 bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config); /* bit 7 on, bits 0-6 + 30 in 0.1 V */
-bool meters_temp_high(const meters_board_t *b, bool was_high, int16_t deg_c);
+/* The PA temperature limit: firmware/txprotect, from the PA TEMP LIMIT setting (pa-temp-limit). */
 /* threshold: the SWR protection setting (off at 1 or below); *count counts reads in
  * a row above it. True once count passes the row's swr_trip_count. */
 bool meters_swr_trip(const meters_board_t *b, float swr, uint8_t threshold, uint8_t *count);
@@ -144,6 +142,7 @@ typedef struct {
     meters_power_t pwr;
     meters_power_t pwr_other;      /* tx-vu-4: the same counts at the other neighbour's forward trim */
     float trip_swr, trip_fwd_w;    /* tx-vu-4: what the SWR trip and the watt limit take (meters_feed_pwr_trip) */
+    float loop_fwd_w;              /* fm-10m: forward W at scale x1 (the stock's F), for the FM power loop */
     uint32_t last_ms;              /* meters_tick: the last read, or the first tick */
     bool ticking;
     uint16_t meter_scale;          /* tx-meter: METERS_SCALE_*, the glue sets it from the setting */
