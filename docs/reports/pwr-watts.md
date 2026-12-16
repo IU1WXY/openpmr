@@ -71,7 +71,21 @@ Mutations of pwrtab.c, each run on `test_pwrtab`:
 - Tests on 27ae44bb: test_pwrtab 0 failures, test_settings 6434492 checks 0 failed, settings-rows-check 0 failing.
 - Bank 1 free, base 34b5ba7b against head 27ae44bb: not measured. The head build ran over 6 minutes, and I stopped it at the call budget; the base build never started. So the bytes added are still not known.
 
+## Review round (brief fix-66, review-66)
+Commit f3251493 (code and tests). Each test below failed with its fix taken out of a scratch copy of `pwrtab.c` (21 failures), passes with it.
+- Finding 1 (blocked merging): `pwrtab_tx_factor_cap` takes a step asked for (`cap_step`, 0 none); the drive is the lower of the setting's and that step's (slot and neighbour), and the 28 MHz loop's target the lower of both (`drive_t.lower`). The asked step's factor not known: refused. `radio_management.c` sets `pmr171_cap_now` with the step in effect when a tune with its own level is keyed or keying (SWR sweep, tuner, the user's tune power; `RadioManagement_Tuning`, since `ts.tune` takes `RadioManagement_Tune`'s result only after the key-up) or `Pmr171TxProtect_Stepped()` (the temperature step-down). Test `test_lower`, a row per path. `test_watts`'s "whatever the user's step" now says it holds only while no lower level is asked for.
+- Finding 2: AM's hold at step 2 (`max_am_power`) is the cap in AM with watts set too. Held until the owner says whether Q3's AM rule (peak, carrier a quarter) lifts it.
+- Finding 3: `drive_x10000` per kind in the model table: SSB, digital (DEMOD_DIGI) and TUNE 8438 (0.875 / 1.037, from tx-power-b, not measured on air here), FM, AM and CW 10000. CW is unchanged until `cw-drive-2` and runs under the set figure (9.3 W against FM's 23 W at one step). A band not measured keeps the step, no ratio. `test_keyup_after_change` now expects SSB at 0.8438 x FM. Test `test_kinds_and_notes`.
+- Note 5: after `factor_at`, the factor is held to the top step's (made-up B row above its top: 0.4840, the top's).
+- Note 6: a stored 0.1-0.9 W is refused at key-up (`Pmr171EepromCal_PwrWBad`, reason TXPR_BAD_SETTING), and the strip says "NO TX: POWER IN WATTS UNDER 1 W / SET 1-50 W OR STEPS". Refusing fails safe: read as steps, it would key at the hidden step, up to 25. Glue only: no host test.
+- Note 7: a neighbour whose table is refused is compared with its step's factor (test in `test_kinds_and_notes`).
+- Note 8: no glue-level host test added. `Pmr171EepromCal_TxFactor` reads `ts`, `pmr171_board`, `pmr171_txcal` and the store, and the glue file isn't built on the host; a test of it would be a new harness, not a test in this job's binaries.
+- Also: `test_vupower`'s stub still named `Pmr171EepromCal_HfFactor`, while the cut-out calls `Pmr171EepromCal_TxFactor`: stub updated (not run at 8a532fc4).
+- Not in this round: Q10 (finding 4), channels and CAT (finding 10), the loop's units (9).
+- Not known: whether TUNE in CW mode drives as SSB's 1.037 (tx-power-b names TUNE without its mode); the ratio only lowers the drive.
+- Tests on f3251493: test_pwrtab 0 failures, test_vupower ok, test_txchain 0 failed. Other binaries don't build the changed code.
+- Build (`firmware-pmr171`, f3251493): rc 0, 0 errors, 36 warnings; layout FAIL, bank 1 62912 B free, under the 65536 floor (this base before #64).
+- Radio rows to add: 7. 40 m USB, 20 W set, a steady tone: PEP on the owner's meter within 10 %. 8. 40 m CW, 20 W set: record the watts (expected under 20 W until cw-drive-2). 9. TUNE with 20 W set and the tune power at step 1: step 1's watts, not 20 W.
+
 ## Next
-- Next step: `tools/build-uhsdr.sh firmware-pmr171` on 27ae44bb and on 34b5ba7b (a detached worktree), then compare the Layout lines' bank 1 free.
-- The coordinator's merge check, after #64. The bytes added could be measured then, by a build of 34b5ba7b.
-- Then the trim after the meter rows, the Q1/Q2 screen text, and review points 2 and 3.
+- The owner's answer on AM (finding 2), then Q10 with #61, then channels and CAT (finding 10).
