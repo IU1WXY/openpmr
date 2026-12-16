@@ -21,9 +21,10 @@ Job: `docs/briefs/cap-80m.md`. Branch `cap-80m`. Status: code in, host tests pas
 
 ## Radio row for the owner (not run: no radio runs in this job)
 1. Flash this branch's image. Receive only until step 2.
-2. 80 m, FM, power step 25, the owner's own meter through the tuner: expect about 20 W (was 27 W).
-3. 80 m, CW, step 25: expect about 16 W (was 22 W), if power follows the square of the drive.
-4. Any other band at step 25 (40 m): expect as before (power-run-16dec).
+2. 80 m, TUNE (or a steady tone in LSB at the ALC knee), working up from a low step to 25, the owner's own meter through the tuner: expect at most about 20 W at step 25. Stop and report if any step reads above 20 W.
+3. 80 m, FM, step 25: expect about 14 W (was 27 W).
+4. 80 m, CW, step 25: expect about 12 W (was 22 W), if power follows the square of the drive.
+5. Any other band at step 25 (40 m): expect as before (power-run-16dec).
 If step 2 reads well off 20 W, the square-law assumption is wrong and the scale is re-set from the reading.
 
 ## uhsdr build and txtick
@@ -32,6 +33,14 @@ If step 2 reads well off 20 W, the square-law assumption is wrong and the scale 
 ## Notes
 - The brief's `sed` for "Written WHEN" also changed the same words in its rules line (47ef5d3c); harmless.
 - `docs/reports/pa-safety.md` (draft PR #28) says the owner said no to a 20 W cap; the brief, dated later, says the owner said yes to 80 m on 16 Dec 2026. Followed the brief.
+
+## Fix round (fix-cap-80m, review of PR #50 by aramder)
+- Point 1, 4e540e9d: the cap was sized on FM (peak 0.875); SSB, digital and TUNE peak at 1.037 at the ALC knee (`docs/reports/tx-power-b.md`, +1.48 dB), so 0.8607 left them at about 28 W by the same square law. `EEPROMCAL_CAP_80M` is now sqrt(20 / 27) x 0.875 / 1.037 = 0.7262: about 20 W in those modes, about 14 W on FM, about 12 W on CW (from its 22 W). One cap for every mode, not a cap by mode: the factor's callers don't take the mode, and the owner's intent is at most about 20 W on 80 m in every mode. Calculated, not measured. Test: `test_drive_cap` now checks 27 x (1.037 / 0.875)^2 x cap^2 is 19.9-20.1 W and FM 14.1-14.4 W; with 0.8607 both checks fail (2 failures, run in this round).
+- Point 2: radio rows above now start with 80 m TUNE or a steady LSB tone, from a low step up.
+- Point 3, not changed: in the ALL plan the stock's slot 0 runs 1.0-3.5 MHz, so the cap (keyed by slot) doesn't reach it. Left for the owner to decide.
+- Point 4: in the ALL plan the 80 m slot (index 1) runs 3.5-5.3515 MHz, so the lower part of 60 m on that plan shares 80 m's band index and is capped too. PR description corrected.
+- `git merge origin/master`: 85f00925, no conflicts, nothing under `uhsdr/` or `eepromcal` changed, so no uhsdr build this round (the round-one build on 32902c05 ended `build exit 0`, txtick done).
+- `firmware/Makefile` doesn't list `eepromcal.h` as a prerequisite of `build/test_eepromcal`: after a header-only change a stale binary ran until `make -B`. Not changed here.
 
 ## Next
 - The build chain (pid 1855784) was still waiting its turn for the build lock at hand-back (call budget reached); its result is not known. When `build exit 0` and the txtick line show in `build/cap-80m-build.log`: `git merge origin/master` (not done: it would change sources under the running build), push. If it fails: fix in `eepromcal.c`, rerun.
