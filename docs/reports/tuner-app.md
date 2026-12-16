@@ -55,3 +55,8 @@ The desktop and phone app (`app/`, Tauri) loads `web/` as is (`app/tauri.conf.js
   3. Minor: end 6 (TX policy) marks Failed only after a tuning frame. The radio reports end 6 both for a refused start (`tun_start`, failed flag unchanged) and for a tune its policy stopped in prep (`end_abort`, failed set). Test `a refused start (end 6 ...)`. After a fresh connect with end 6 already standing, which case it was is not known; the app shows On.
 - Tests on 99d09844: tuner 9, settings 8, pages 8, olivia 5, noise 3, wefax 3, ft8 8, session 3, oproto 22, all pass. That each new test fails without its fix was checked by reading, not by a run on the base. Full host suite: left to the coordinator's merge-check queue.
 - Not known: whether the radio pushes a tuning frame before a prep-stage policy end; on the radio that would settle it.
+
+## Update for #38 (16 Dec 2026)
+- f004e944: merged `origin/tuner-stock-search` (#38's head d4acead0), no conflicts; #35 now holds #38 and merges after it.
+- eaaf384c: the app knows tune end 17 (`TUN_RES_BYPASS_OK`, "Bypass within limit"): it reads in words and, as the firmware's `failed = 0` there, clears a failed T, which shows On. Before, a failed T held after a good tune that ended 17. Test: `web/test/tuner.test.js` "end 17 ..." (would fail before the fix: failed held) and the ENDS count, 17 to 18. `node --test web/test/tuner.test.js`: 10 of 10 pass on eaaf384c.
+- `docs/protocol.md` TUNER_STATE: end reason 17 listed.
