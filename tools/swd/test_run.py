@@ -3629,7 +3629,8 @@ def test_tx_row_still_keyed_at_the_rows_key_time():
 
 def test_tx_row_swr_under_the_floor_and_the_owners_swr(rig):
     # 16 Dec 2026: step 1 read 0.01 W forward and 0.02 W reflected, flagged valid; under the meter's floor
-    # it is no SWR, and the owner's own reading (--owner-swr) confirms the antenna instead
+    # it is no SWR; a typed --owner-swr on that file does not confirm it (Aram's review of PR #70, round 4: on
+    # 40 m the outside meter reads 0 W at step 1 too); row 23 must
     rows = rig.tmp / "rows"
     elf = tx_rig(rig, step=5, confirm=False)
     f = step1_file(rig, elf, name="row-02-20991231T000000Z.txt", fwd=0.01, refl=0.02, swr=1.00)
@@ -3642,8 +3643,31 @@ def test_tx_row_swr_under_the_floor_and_the_owners_swr(rig):
     assert p.returncode == 0 and "owner SWR: 1.40" in f.read_text(), p.stdout
     elf = tx_rig(rig, step=5, confirm=False)
     p = tx_run(rig, "5", elf)
-    assert p.returncode == 0 and "SWR 1.40 at step 1 into 'dummy load' (row 2, row-02-20991231T000000Z.txt)" \
-        in p.stdout, p.stdout
+    assert p.returncode == 2 and ("does not count: forward too low to measure SWR (peak forward 0.01 W, under 0.08 W); "
+                                  "row 23 at step 11 must confirm instead") in p.stdout, p.stdout
+    assert rig.calls() == [] and "keys now" not in p.stdout, p.stdout
+    # row 23 still keys on that file: the step-1 row passed every check but the floor
+    elf = tx_rig(rig, step=11, confirm=False)
+    p = tx_run(rig, "23", elf)
+    assert p.returncode == 0 and "read under the meter's floor (row 2, row-02-20991231T000000Z.txt)" in p.stdout, p.stdout
+
+
+@pytest.mark.parametrize("swr,own,code,want", [
+    (14.0, "1.3", 2, "the SWR at step 1 into 'dummy load' was 14.00 (row 2,"),
+    (1.10, "1.6", 0, "SWR 1.60 at step 1 into 'dummy load' (row 2,"),
+    (1.60, "1.1", 0, "SWR 1.60 at step 1 into 'dummy load' (row 2,"),
+])
+def test_tx_row_swr_the_worse_of_ours_and_the_owners(rig, swr, own, code, want):
+    # Aram's review of PR #70, round 4: a typed 1.3 replaced the radio's own valid 14.0 without a word; the
+    # worse of the two is used wherever both are in a step-1 row's file
+    rows = rig.tmp / "rows"
+    elf = tx_rig(rig, step=5, confirm=False)
+    f = step1_file(rig, elf, name="row-02-20991231T000000Z.txt", swr=swr)
+    p = rig.run("tx-row", "2", "--owner-swr", own, "--row-file", str(f), "--rows-dir", str(rows))
+    assert p.returncode == 0 and ("owner SWR: %.2f" % float(own)) in f.read_text(), p.stdout
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == code and want in p.stdout, p.stdout
 
 
 def test_tx_row_swr_skip_on_the_owners_word(rig):
@@ -3730,34 +3754,34 @@ def test_tx_row_newest_step_1_row_into_the_antenna_decides(rig):
         in p.stdout, p.stdout
 
 
-def test_tx_row_22_confirms_where_step_1_reads_nothing(rig):
-    # Aram's review of PR #70, round 3: on 40 m steps 1-6 read 0.01 W; row 22 keys at step 11, the lowest
+def test_tx_row_23_confirms_where_step_1_reads_nothing(rig):
+    # Aram's review of PR #70, round 3: on 40 m steps 1-6 read 0.01 W; row 23 keys at step 11, the lowest
     # step that read, and counts with the owner's outside SWR beside ours, the worse of the two
     rows = rig.tmp / "rows"
     elf = tx_rig(rig, step=5, confirm=False)
     step1_file(rig, elf, fwd=0.01, refl=0.02, swr=1.00, age_s=120)
     p = tx_run(rig, "5", elf)
-    assert p.returncode == 2 and "the owner's own reading (--owner-swr) or row 22 at step 11 can confirm instead" \
-        in p.stdout, p.stdout
+    assert p.returncode == 2 and "row 23 at step 11 must confirm instead" in p.stdout, p.stdout
+    assert "(--owner-swr) or row" not in p.stdout, p.stdout
     elf = tx_rig(rig, step=11, confirm=False)
-    p = tx_run(rig, "22", elf)
+    p = tx_run(rig, "23", elf)
     assert p.returncode == 0 and ("antenna and SWR before step 11: step 1 into 'dummy load' read under the meter's "
                                   "floor (row 2, row-02-20261216T000000Z.txt)") in p.stdout, p.stdout
     f, t = tx_file(p)
     assert "SWR: 1.10\nSWR valid: yes\n" in t and t.endswith("result: passed\n"), t
     elf = tx_rig(rig, step=5, confirm=False, count=(1, 1, 2, 2, 2, 2, 2, 2))
     p = tx_run(rig, "5", elf)
-    assert p.returncode == 2 and ("the newest row 22 on 40 m, %s, does not count: no owner's SWR inside it"
+    assert p.returncode == 2 and ("the newest row 23 on 40 m, %s, does not count: no owner's SWR inside it"
                                   % os.path.basename(f)) in p.stdout, p.stdout
-    p = rig.run("tx-row", "22", "--owner-swr", "1.30", "--row-file", f, "--rows-dir", str(rows))
+    p = rig.run("tx-row", "23", "--owner-swr", "1.30", "--row-file", f, "--rows-dir", str(rows))
     assert p.returncode == 0, p.stdout
     elf = tx_rig(rig, step=5, confirm=False, count=(1, 1, 2, 2, 2, 2, 2, 2))
     p = tx_run(rig, "5", elf)
-    assert p.returncode == 0 and ("antenna and SWR before step 5: SWR 1.30 at step 11 into 'dummy load' (row 22, %s)"
+    assert p.returncode == 0 and ("antenna and SWR before step 5: SWR 1.30 at step 11 into 'dummy load' (row 23, %s)"
                                   % os.path.basename(f)) in p.stdout, p.stdout
-    assert "row 22: 0 min old (limit 30), passed, same ELF" in p.stdout, p.stdout
+    assert "row 23: 0 min old (limit 30), passed, same ELF" in p.stdout, p.stdout
     # the worse of the two: ours 1.10 against the owner's 1.05
-    p = rig.run("tx-row", "22", "--owner-swr", "1.05", "--row-file", f, "--rows-dir", str(rows))
+    p = rig.run("tx-row", "23", "--owner-swr", "1.05", "--row-file", f, "--rows-dir", str(rows))
     elf = tx_rig(rig, step=5, confirm=False, count=(1, 1, 2, 2, 2, 2, 2, 2))
     p = tx_run(rig, "5", elf)
     assert p.returncode == 0 and "SWR 1.10 at step 11" in p.stdout, p.stdout
@@ -3769,11 +3793,11 @@ def test_tx_row_22_confirms_where_step_1_reads_nothing(rig):
     (dict(fwd=0.01, refl=0.02, swr=1.00, sha="ab" * 32), "made with another image"),
     (dict(fwd=0.50, refl=0.60, swr=1.00), "more reflected than forward"),
 ])
-def test_tx_row_22_needs_a_step_1_row_that_counts_but_for_the_floor(rig, kw, why):
-    # row 22 keys at step 11 only after a step-1 row that passed every other check
+def test_tx_row_23_needs_a_step_1_row_that_counts_but_for_the_floor(rig, kw, why):
+    # row 23 keys at step 11 only after a step-1 row that passed every other check
     elf = tx_rig(rig, step=11, confirm=False)
     step1_file(rig, elf, **kw)
-    p = tx_run(rig, "22", elf)
+    p = tx_run(rig, "23", elf)
     assert p.returncode == 2 and ("the newest step-1 row on 40 m, row-02-20261216T000000Z.txt, does not count: "
                                   + why) in p.stdout, p.stdout
     assert rig.calls() == [] and "keys now" not in p.stdout, p.stdout

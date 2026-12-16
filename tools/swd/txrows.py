@@ -49,17 +49,20 @@ TUNE_KEEP = 25                               # PA_LEVEL_TUNE_KEEP_CURRENT: TUNE 
 CONFIRM_ROWS, SWR_CONFIRM_MAX = (2, 3, 4), 2.0
 # Our SWR is no reading under the meter's forward floor (0.08 W, the stock's floor: PR #67), or with more
 # reflected than forward (16 Dec 2026: step 1 read 0.01 W forward, 0.02 W reflected, and the firmware's
-# flag called its SWR 1.00 valid). Then the owner's own SWR reading (--owner-swr) is the confirmation.
+# flag called its SWR 1.00 valid). Then row 23 confirms; a typed --owner-swr never stands in for ours (Aram's
+# review of PR #70, round 4: on 40 m the outside meter read 0 W at step 1 too). Where the owner's SWR is
+# added to a row that read, the worse of the two is used, as in row 23.
 # The floor is the firmware's, on its unscaled watts (meters.c: the floors first, the meter scale last), and
 # the row file's peak forward has the meter scale (setting 876) in it: the check divides it by the row's
 # "meter scale %" line, and refuses a row without one (Aram's review of PR #70, 16 Dec 2026: at 1500 % a
 # step-1 row of 0.85 W forward confirmed an SWR the firmware never measured).
 FWD_FLOOR_MW = 80
-# Where step 1 reads under the floor, a key-up at the lowest step that reads confirms instead: row 22, at
+# Where step 1 reads under the floor, a key-up at the lowest step that reads confirms instead: row 23, at
 # the lowest 40 m step whose own forward reached the floor in docs/reports/power-steps-16dec.md (step 10
 # read 0.07 W, step 11 0.10 W; the owner's meter 1.2 W). That report calls our SWR unreliable at these
-# levels, so row 22 counts only with the owner's outside SWR beside ours, and the worse of the two is used.
-CONFIRM_ROW = 22
+# levels, so row 23 counts only with the owner's outside SWR beside ours, and the worse of the two is used.
+# Row 22 is PR #73's ("no key-up possible") in docs/reports/tx-plan.md; the runner's row N is the plan's.
+CONFIRM_ROW = 23
 # The step-1 row counts only if it is this recent, by the start time written inside it, made with the same
 # ELF (its SHA-256 in the file), and the radio's key-up count read before the key-up is not under the one
 # the step-1 row ended with (the count is since the radio's start: a restart or another radio reads lower).
@@ -115,7 +118,7 @@ ROWS = {r["n"]: r for r in (
     R(20, "the stock backup: FM and CW at full power", serve="the stock firmware runs: our ELF's symbols do "
       "not apply and the stock's power setting address is not known (job G); use stock-ram and the owner's meter"),
     R(21, "the stock on 2 m FM", serve="the stock firmware runs: the V/UHF drive reads need job G's addresses"),
-    R(22, "step 11: the SWR where step 1 reads under the meter's floor, with the owner's SWR", step=11,
+    R(23, "step 11: the SWR where step 1 reads under the meter's floor, with the owner's SWR", step=11,
       confirm=True, settles="the antenna's SWR before the higher steps when step 1 reads no forward"),
 )}
 
@@ -428,7 +431,7 @@ def unscaled_w(w, scale):
 
 
 def confirm_reason(t, antenna, sha, now, confirming=False):
-    """Why a step-1 row file (confirming: a row-22 file) can't confirm the SWR (None: it can), and its
+    """Why a step-1 row file (confirming: a row-23 file) can't confirm the SWR (None: it can), and its
     (SWR, key-up count) when it can; (None, key-up count) when it read under the meter's floor."""
     ant = re.findall(r"^antenna: (.*)$", t, flags=re.M)
     if not ant or ant[-1] != antenna:
@@ -451,8 +454,6 @@ def confirm_reason(t, antenna, sha, now, confirming=False):
     if not ku:
         return "no key-up count inside it", None
     own = re.findall(r"^owner SWR: ([0-9.]+)$", t, flags=re.M)
-    if own and not confirming:
-        return None, (float(own[-1]), int(ku[-1]))
     swr = re.findall(r"^SWR: ([0-9.]+)$", t, flags=re.M)
     fw = re.findall(r"^peak forward W: ([0-9.]+)$", t, flags=re.M)
     rf = re.findall(r"^reflected W: ([0-9.]+)$", t, flags=re.M)
@@ -469,19 +470,22 @@ def confirm_reason(t, antenna, sha, now, confirming=False):
         return ("forward too low to measure SWR (peak forward %.2f W%s, under %.2f W); %s"
                 % (float(fw[-1]), "" if scale == 100 else ", %.3f W at x1 by the meter scale %d %%" % (x1, scale),
                    FWD_FLOOR_MW / 1000.0,
-                   "the owner's own reading (--owner-swr) or row %d at step %d can confirm instead"
-                   % (CONFIRM_ROW, ROWS[CONFIRM_ROW]["step"]) if not confirming else "no SWR at this step either")), \
+                   "row %d at step %d must confirm instead (a typed --owner-swr can't stand in for a reading "
+                   "this key-up didn't make)" % (CONFIRM_ROW, ROWS[CONFIRM_ROW]["step"])
+                   if not confirming else "no SWR at this step either")), \
             (None, int(ku[-1]))
     if float(rf[-1]) > float(fw[-1]):
-        return "more reflected than forward: no SWR; the owner's own reading (--owner-swr) can confirm instead", None
+        return ("more reflected than forward: no SWR; check the antenna and the tuner (a typed --owner-swr can't "
+                "stand in for ours)"), None
     if not re.search(r"^SWR valid: yes$", t, flags=re.M):
         return "its SWR is not valid", None
     if confirming:
         if not own:
             return ("no owner's SWR inside it: at step %d our SWR counts only beside the owner's outside meter "
                     "(run.py tx-row %d --owner-swr S --row-file FILE)" % (ROWS[CONFIRM_ROW]["step"], CONFIRM_ROW)), None
-        return None, (max(float(swr[-1]), float(own[-1])), int(ku[-1]))
-    return None, (float(swr[-1]), int(ku[-1]))
+    # the worse of ours and the owner's wherever both are in the file (Aram's review of PR #70, round 4: a typed
+    # 1.3 had replaced the radio's own valid 14.0)
+    return None, (max(float(swr[-1]), float(own[-1])) if own else float(swr[-1]), int(ku[-1]))
 
 
 def swr_confirm(row):
@@ -496,7 +500,7 @@ def swr_confirm(row):
         return
     band = [b for b in TX_BANDS if b[0] <= sp["hz"] <= b[1]][0]
     sha, now = elf_sha(a.elf), time.time()
-    # the step-1 rows, and row 22's for the rows above it, on this band; the newest into this antenna, by
+    # the step-1 rows, and row 23's for the rows above it, on this band; the newest into this antenna, by
     # the start time inside it, decides, counted or not (Aram's review of PR #70: a newer failed row into
     # the same antenna was passed over for an older good one)
     use = CONFIRM_ROWS if sp.get("confirm") else CONFIRM_ROWS + (CONFIRM_ROW,)
@@ -516,7 +520,7 @@ def swr_confirm(row):
     _, key, p, n, why, got = max(seen)
     under = why is not None and why.startswith("forward too low") and n in CONFIRM_ROWS
     if sp.get("confirm") and under:
-        # row 22 itself: the step-1 row read under the floor; this key-up is the confirmation
+        # row 23 itself: the step-1 row read under the floor; this key-up is the confirmation
         swr, ku = None, got[1]
     elif why is not None:
         raise Refused("%s; the newest %s on %s, %s, does not count: %s"
