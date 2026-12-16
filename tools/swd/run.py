@@ -1035,9 +1035,9 @@ def nm_symbol(elf, sym):
     return (hits[0][0], hits[0][1], rc) if hits else (None, 0, rc)
 
 
-def nm_symbols(elf, sym):
+def nm_symbols(elf, sym, lto=False):
     """Every (address, size) the toolchain's nm lists for sym (statics can share a name), and
-    nm's exit code."""
+    nm's exit code; lto: also sym.lto_priv.N, the name the link-time optimizer gives a static."""
     nm = shutil.which("arm-none-eabi-nm")
     if not nm:
         raise Refused("arm-none-eabi-nm not found on PATH")
@@ -1049,7 +1049,7 @@ def nm_symbols(elf, sym):
     except subprocess.TimeoutExpired:
         raise Refused("arm-none-eabi-nm took longer than 60 s")
     hits = [(int(f[0], 16), int(f[1], 16)) for f in (line.split() for line in p.stdout.splitlines())
-            if len(f) == 4 and f[3] == sym]
+            if len(f) == 4 and (f[3] == sym or lto and re.fullmatch(re.escape(sym) + r"\.lto_priv\.[0-9]+", f[3]))]
     return hits, p.returncode
 
 
@@ -1141,7 +1141,7 @@ TRLY_ALL, TRLY_BYPASS = (1 << 20) - 1, 0xFFFF4   # TUN_RLY_N relays; the PMR-171
 
 def trly_symbol(elf, sym, size, align):
     """sym's address: listed once by nm, at least size bytes, aligned, in RAM; refused otherwise."""
-    hits, rc = nm_symbols(elf, sym)
+    hits, rc = nm_symbols(elf, sym, lto=True)
     if len(hits) != 1:
         raise Refused("%s lists %s %d times (nm exit %s), not once: not the tuner relay image's ELF"
                       % (elf, sym, len(hits), rc))

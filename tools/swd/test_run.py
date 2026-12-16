@@ -3128,7 +3128,8 @@ def test_swd_khz_sets_adapter_speed(rig):
 
 # tuner-relays: the tuner relay test image's row
 TRLY_NM = ["24001000 0000001c B pmr171_expanders", "24001020 00000018 b rly",
-           "24001040 00000001 B pmr171_tuner_on", "24001041 00000001 b tuning", "24001042 00000001 b pend_start"]
+           "24001040 00000001 B pmr171_tuner_on", "24001041 00000001 B tuning.lto_priv.0",
+           "24001042 00000001 B pend_start.lto_priv.0"]
 
 
 def trly_rig(rig, lines=TRLY_NM, e6=0x5AB4, want=0xFFFF4, on=0, tuning=0):
@@ -3166,6 +3167,7 @@ def test_tuner_relays_fails_what_is_off(rig, kw, label, why):
 
 @pytest.mark.parametrize("lines,args,why", [
     (TRLY_NM + ["24002000 00000018 b rly"], ("--label", "on"), "lists rly 2 times"),
+    (TRLY_NM + ["24002000 00000001 b tuning"], ("--label", "on"), "lists tuning 2 times"),
     (TRLY_NM, ("--label", "up"), "needs --label start, on or off"),
     (TRLY_NM, (), "needs --label")])
 def test_tuner_relays_refused(rig, lines, args, why):
