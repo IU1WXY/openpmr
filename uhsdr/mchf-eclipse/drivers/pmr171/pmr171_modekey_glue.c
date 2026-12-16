@@ -119,6 +119,13 @@ static uint8_t sb_set(unsigned was, int flip)
     return k == UK_SB_DIGI ? DEMOD_DIGI : k == UK_SB_CW ? DEMOD_CW : flip ? DEMOD_LSB : DEMOD_USB;
 }
 
+/* sideband-free round 3: CW's side after a band change, the user's last pick (USB until the first), never UHSDR's
+ * side by frequency (UiDriver_SelectBandMemory's CalculateCWSidebandMode) */
+int Pmr171ModeKey_CwLsb(void)
+{
+    return uk_sb_pick(sb_mem, UK_MD_CW) != 0;
+}
+
 int Pmr171ModeKey_Set(unsigned m)
 {
     if (m >= UK_MODES || ts.tune || ts.txrx_mode != TRX_MODE_RX)

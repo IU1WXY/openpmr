@@ -130,6 +130,8 @@ SETSG_T = $(if $(wildcard $(OPG_SRC)),build/test_setstate_glue)
 LKG_T = $(if $(wildcard $(OPG_SRC)),build/test_linkkeys_glue)
 # sideband-free part 3: the MODE key glue's side functions (sb_now, sb_start, sb_set), cut out of the fork's file
 MKG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_modekey_glue.c
+CATG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_cat_glue.c
+DECG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_dec_glue.c
 MKG_T = $(if $(wildcard $(MKG_SRC)),build/test_modekey_glue)
 CATG_SRC ?= $(dir $(FT8G_SRC))pmr171_cat_glue.c
 CATFG_T = $(if $(wildcard $(CATG_SRC)),build/test_catfreq_glue)
@@ -1143,6 +1145,8 @@ ft2-size: | build
 	arm-none-eabi-size build/m7/ft2.o | tail -1
 	@sort -k2 -n -r build/m7/ft2.su | head -3
 
-build/test_modekey_glue: test/test_modekey_glue.c $(MKG_SRC) $(UIK) $(KEY) $(TXP) $(BRD) | build
-	awk '/^static (int sb_now|void sb_start|uint8_t sb_set)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(MKG_SRC) > build/mkg_fn.c
-	$(CC) $(CFLAGS) -DMKG_FN='"$(abspath build/mkg_fn.c)"' test/test_modekey_glue.c $(UIK) $(KEY) $(TXP) $(BRD) rxpanel/rxpanel.c rxpanel/cwpanel.c -o $@
+build/test_modekey_glue: test/test_modekey_glue.c $(MKG_SRC) $(CATG_SRC) $(DECG_SRC) $(UIK) $(KEY) $(TXP) $(BRD) $(CORE) | build
+	awk '/^(static (int sb_now|void sb_start|uint8_t sb_set)|int Pmr171ModeKey_CwLsb)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(MKG_SRC) > build/mkg_fn.c
+	awk '/^(void Pmr171Cat_ModeNow|uint8_t Pmr171Cat_ModeDemod|int Pmr171Cat_ModeApply)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) > build/catg_fn.c
+	awk '/^static bool (ssb_dig|dec_mirror)\(/' $(DECG_SRC) > build/decg_fn.c
+	$(CC) $(CFLAGS) -DMKG_FN='"$(abspath build/mkg_fn.c)"' -DCATG_FN='"$(abspath build/catg_fn.c)"' -DDECG_FN='"$(abspath build/decg_fn.c)"' test/test_modekey_glue.c $(UIK) $(KEY) $(TXP) $(BRD) $(CORE) rxpanel/rxpanel.c rxpanel/cwpanel.c -o $@

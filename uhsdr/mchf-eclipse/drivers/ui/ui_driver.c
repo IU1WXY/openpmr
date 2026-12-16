@@ -21,6 +21,7 @@
 #include "pmr171_mainview_glue.h"
 #include "pmr171_uiapps_glue.h"
 #include "pmr171_uimodes_glue.h"
+#include "pmr171_modekey_glue.h"
 #include "pmr171_version.h"
 #endif
 #ifdef PMR171_BOARD
@@ -3589,7 +3590,11 @@ void UiDriver_SelectBandMemory(uint16_t vfo_sel, uint8_t new_band_index)
 		df.tune_new = Pmr171BandPull_Band(df.tune_new, RadioManagement_GetBandInfo(new_band_index)); // OUT-BAND-EN, off by default
 #endif
 
+#ifdef PMR171_BOARD
+		bool new_lsb = Pmr171ModeKey_CwLsb() != 0;   // sideband-free: the user's CW side, not one by frequency
+#else
 		bool new_lsb = RadioManagement_CalculateCWSidebandMode();
+#endif
 
 		uint16_t new_dmod_mode = vfo[vfo_sel].band[new_band_index].decod_mode;
 		uint16_t new_digital_mode = vfo[vfo_sel].band[new_band_index].digital_mode;
