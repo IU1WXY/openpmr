@@ -33,7 +33,7 @@ B3 Short TUNE again (off): clicks from all 20 relays; `--label off`.
 B4 Long TUNE, band with no stored match: "Tune held off: relays untested", no carrier; `--label off`.
 Stop at once on a tune that starts, any key-up, a click that doesn't stop, or `tuner-relays` exit 3 with a coil held.
 ## Image C: master plus the merged TX PRs
-Merge first (STATUS order): #64 flash-room-3 (blocks the TX merges), #48, #36, #30, #50, #53, #38, #34, #61, #66 (stacks on #53/#61), #67, #71, #70. Whether it is one build: not known.
+Merge first (STATUS order): #64 flash-room-3 (blocks the TX merges), #48, #36, #30, #50, #53, #38, #34, #61, #66 (holds #53 and #50), #67, #71, #70. Whether it is one build: not known.
 Receive only first:
 C1 #64: walk the screens, the settings app and CAT once; note slower drawing.
 C2 #53: link: Power table band 3, point 1, Point step 10, Point watts 123 reads "12.3 W"; power cycle, same; band 12 refuses a set.
@@ -70,8 +70,8 @@ G4 tuner-plan 4: one long TUNE on 40 m with SWD reads of exp 5/6 and `ts+0x143` 
 G5 #41/#74: a photo of the stock's screen during a tune settles the T's keyed colour (the owner's call).
 Then `restore-all --write` to put ours back, and `verify-protected`.
 ## Needs equipment we don't have: requests to the co-maintainer (SimpleX group)
-1. Whether he has a meter or supply that shows current above 5 A: one reading at step 25 on 80 m and 40 m lifts the 20 W hold (power-watts §4). His 3 A supply can't key the radio; whether he has another: not known.
-2. A known mismatch or dummy load for tx-plan 19 (SWR trip), and a repeat of his stock RAM forward/SWR reading (0.01/1.0 keyed, STATUS) with it: whether he has them for that: not known. We have no dummy load and never will.
+1. Whether the co-maintainer has a meter or supply that shows current above 5 A: one reading at step 25 on 80 m and 40 m lifts the 20 W hold (power-watts §4). Their 3 A supply can't key the radio; whether they have another: not known.
+2. A known mismatch or dummy load for tx-plan 19 (SWR trip), and a repeat of their stock RAM forward/SWR reading (0.01/1.0 keyed, STATUS) with it: whether they have them for that: not known. We have no dummy load and never will.
 ## Not in this sitting
 Heat run (pa-safety §3 B, after #71), V/UHF TX in 1.0, the candidate's must-pass set (test-record Groups A-C), PA photos (the owner, STATUS rows 49 and 52).
 ## Counts
