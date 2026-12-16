@@ -38,5 +38,5 @@ The brief names `tools/run.py`; the row is in `tools/swd/run.py` (the file that 
 - Not done in budget: `tools/build-uhsdr.sh firmware-pmr171-tunerrelays` started 06:35:56 UTC, pid 2009882 (`build/fix-relay-image-build.log`), still running (lock wait or build: not known) at 06:43 UTC; the full host suite not run. Not checked: that the new ELF lists `Pmr171TxPolicy_RxOnlyRefuse`.
 
 ## Next
-- The build above: its rc, then `arm-none-eabi-nm` on its ELF for `Pmr171TxPolicy_RxOnlyRefuse`; then the full host suite under the build lock on `053cc173` or later.
+- Build done 06:47 UTC on `053cc173`, its log's last lines: writer: ITCM 22712 B of 65536, DTCM 9788 B of 126976 (stack 117188 B), blob at 0x08100000 layout ok: 5 sections in 0x08020000-0x0813ffff, reset 0x080202f9, store 0x08140000-0x0817ffff, guard 0x08140000-0x081bffff legacy check ok: none of the 163 listed old UHSDR symbols is linked eeprom ok: guard ta; `Pmr171TxPolicy_RxOnlyRefuse` in the ELF: 1. Next: the full host suite under the build lock.
 - The owner at the radio: `docs/device-runs.md`, "Plan: the tuner relays on our image" (no key-up; listen for clicks).
