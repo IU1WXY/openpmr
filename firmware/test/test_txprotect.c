@@ -251,6 +251,18 @@ static void test_watt(void)
     fresh(); in.watt_w = 0; tick(); CHECK(out.keyup == TXPR_BAD_SETTING, "a limit of 0: refused");
     in.watt_w = 51; tick(); CHECK(out.keyup == TXPR_BAD_SETTING, "a limit of 51: refused");
     in.watt_w = 21; tick(); CHECK(out.keyup == TXPR_OK, "21: allowed");
+    /* watt-61 follow-ups: keyed with no frequency known, the V/UHF cap (the cautious side); 100 MHz is V/UHF */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key(); in.freq_hz = 0;
+    watt(10.0f, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH && p.watt_limit == 6, "keyed, frequency 0: trips at the V/UHF cap");
+    fresh(); swr_auto = 0; in.watt_w = 21; in.freq_hz = 100000000u; tick(); key();
+    watt(10.0f, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH && p.watt_limit == 6, "keyed at exactly 100 MHz: the V/UHF cap");
+    fresh(); swr_auto = 0; in.watt_w = 21; in.freq_hz = 99999999u; tick(); key();
+    watt(10.0f, 100); CHECK(!out.unkey && out.tripped == TXPR_OK, "keyed 1 Hz under 100 MHz: the HF limit, no trip at 10 W");
+    /* each key-up starts the over-limit count afresh: 24 over, unkey, key again, 24 over: no trip; the 25th trips */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    watt(24.3f, 24); unkey_release(); key();
+    watt(24.3f, 24); CHECK(!out.unkey && out.tripped == TXPR_OK, "the count restarts at each key-up");
+    watt(24.3f, 1);  CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "25 over in one key-up trips");
     CHECK(!strcmp(txpr_text(TXPR_WATT_HIGH), "TX OFF: WATT PROTECTION"), "the short text");
 }
 
