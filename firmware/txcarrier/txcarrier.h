@@ -119,10 +119,10 @@ uint16_t txc_fmpl_step(uint16_t p, uint8_t step, float fwd_w, int fresh);
  * level, txc_fmpl_cap: max(TXC_FMPL_FLOOR, 100 x step / 25), TXC_FMPL_FLOOR outside 1-25. So steps 1-2 stay at
  * level 0 and step 25 may reach the full level. A reading under the meter's floor still raises P, up to the cap:
  * the loop must climb from level 0, whose reading on 10 m is not known (16 Dec: step 25 gave 19 W there).
- * watts: 1 when fwd_w is the unit's own watts (the meter scale, setting 876, set): the loop then measures fwd_w
- * itself, watts against watts; 0 (scale x1, the stock's formula): the stock's x 16 x 30 / 34 on it. */
+ * fwd_w is the stock's F, the curve x the band's forward trim at scale x1 (meters_t loop_fwd_w), never the
+ * meter scale's watts (setting 876): the stock's loop, shown W and over-power cut all take 14.12 x F. */
 uint16_t txc_fmpl_cap(uint8_t step);
-uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh, int watts);
+uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh);
 /* The CW carrier offset added to the BK4819's TX frequency, 0x080454a8(1) (CW only, 0 otherwise): in the
  * SHIFT modes (cw_offset_mode 6-8) + the sidetone (750 Hz in tune), negated in CW-L; 0 in modes 0-5. Times
  * q as txc_si_offset (-1 on a mirrored exciter, the model of tx-review-5; the stock's sign on a plain one). */

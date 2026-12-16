@@ -83,10 +83,9 @@ uint16_t txc_fmpl_cap(uint8_t step)
     return c > TXC_FMPL_FLOOR ? c : (uint16_t)TXC_FMPL_FLOOR;
 }
 
-uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh, int watts)
+uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh)
 {
-    /* watts: undo the stock's x 16 x 30 / 34, so txc_fmpl_meas_w gives fwd_w back */
-    const uint16_t q = txc_fmpl_step(p, step, watts ? fwd_w * 34.0f / 480.0f : fwd_w, fresh);
+    const uint16_t q = txc_fmpl_step(p, step, fwd_w, fresh);
     const uint16_t cap = txc_fmpl_cap(step);
     return q > cap ? cap : q;
 }
