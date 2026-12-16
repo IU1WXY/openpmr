@@ -175,7 +175,8 @@ typedef struct {
     uint8_t       trying;           /* a miss's nearest match (try_m) is tried: TUN_TRY_BYP bypass read first, then TUN_TRY_SET */
     uint8_t       kept;             /* the last tune kept the tried match, no search */
     tun_match_t   try_m;
-    uint8_t       nb_set;           /* a tune at nb_hz ended bypassed: within its reach no miss is recalled (not stored) */
+    uint8_t       nb_set;           /* a miss rejected, or a tune ended bypassed, at nb_hz: within its reach no miss is recalled (not stored) */
+    uint8_t       try_open;         /* the tried match has no reading of its own yet: not rejected, no note */
     uint8_t       nb_band;
     uint32_t      nb_hz;
     uint8_t       l_sort[1u << TUN_BANK_MAX], c_sort[1u << TUN_BANK_MAX];

@@ -285,6 +285,58 @@ static void test_mem(void)
     (void)tun_start(&T, 14300000u);
     (void)run(&T, NULL, 1, 1, TXPR_HIGH_TEMP, &pc);
     CHECK(T.result == TUN_RES_PROTECT && T.state == TUN_BYPASSED && !T.kept, "a trip during the try");
+    /* review of #83, round 2: the note is set when the tried match is rejected, so a tune that ends any way
+     * after it keeps it (bypass 5.00, the saved match 9.00, then the stop key, PTT, a trip, power, an unkey) */
+    {
+        static const uint16_t rej[] = { 500, 900, 900 };
+        const int per = (int)((c.settle_ms + c.dwell_ms) / 10u);
+        static const char *const evn[] = { "", "a trip", "PTT", "the stop key", "a power change", "an unkey" };
+        for (unsigned sr = 0; sr < 2u; sr++)
+            for (int ev = 1; ev <= 5; ev++) {
+                c.search = sr ? TUN_SEARCH_LONG : TUN_SEARCH_STOCK; setup(&T, &pc, &c);
+                a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06);
+                seq = rej; seq_n = 3;
+                CHECK(tun_start(&T, 14250000u) == TUN_RES_NONE && T.trying, "round 2: a try (%s)", evn[ev]);
+                (void)run(&T, NULL, 2 * per + per / 2, ev, TXPR_HIGH_TEMP, &pc);
+                CHECK(T.state == TUN_BYPASSED && T.failed && T.reads == 2 && T.result != TUN_RES_NONE
+                      && tun_mem_pick(&T, 14250010u, &near) == -1 && tun_recall(&T, 14250010u, &o) == TUN_RES_NO_MATCH
+                      && !o.relays_changed && tun_key(&T, &kq, 1, 14250010u) == TUN_KEY_START,
+                      "round 2: %s during the search keeps the rejection (search %u, result %d, %u readings)",
+                      evn[ev], sr, T.result, T.reads);
+            }
+        /* a tried match that gave no reading isn't rejected: still tried next time */
+        static const uint16_t unread[] = { 150, 0 };
+        c.search = TUN_SEARCH_STOCK; setup(&T, &pc, &c);
+        a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06);
+        seq = unread; seq_n = 2;
+        (void)tun_start(&T, 14250000u);
+        (void)run(&T, NULL, 0, 0, TXPR_OK, &pc);
+        CHECK(T.result == TUN_RES_BYPASS_OK && T.reads == 2 && !T.nb_set && tun_mem_pick(&T, 14250010u, &near) == a && !near,
+              "round 2: no reading from the tried match, no rejection (result %d)", T.result);
+        /* the long search: bypass 2.90 (within the limit) and the match 5.00 go on to the search, as with no match saved */
+        static const uint16_t long29[] = { 290, 500, 110 };
+        c.search = TUN_SEARCH_LONG; setup(&T, &pc, &c);
+        a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06);
+        seq = long29; seq_n = 3;
+        (void)tun_start(&T, 14250000u);
+        (void)run(&T, NULL, 0, 0, TXPR_OK, &pc);
+        CHECK(tun_accept_x100(&T.cfg) >= 290 && T.result == TUN_RES_MATCHED && !T.kept && T.reads == 3,
+              "round 2: the long search goes on past bypass 2.90 (result %d, %u readings)", T.result, T.reads);
+        /* at the edge of the rejected zone (14.0 MHz, reach 70 kHz), small dial moves move no relays */
+        setup(&T, &pc, &c);
+        const int hi = tun_mem_store(&T, 14300000u, 1, 0x02, 0x02);
+        T.nb_set = 1; T.nb_band = tun_band(14000000u); T.nb_hz = 14000000u;
+        const uint32_t edge = 14000000u + tun_reach_hz(&T, 14000000u);
+        (void)tun_recall(&T, edge - 1000u, &o);
+        unsigned moves = 0;
+        for (unsigned k = 0; k < 10u; k++) { (void)tun_recall(&T, k % 2u ? edge - 1000u : edge + 1000u, &o); moves += o.relays_changed; }
+        CHECK(T.slot == -1 && moves == 0, "round 2: rejected zone's edge, %u relay moves in 10 dial moves", moves);
+        CHECK(tun_recall(&T, edge + tun_reach_hz(&T, 14000000u) / 2u, &o) == TUN_RES_RECALLED && T.slot == hi && o.relays_changed,
+              "round 2: well past the edge, the match is recalled");
+        moves = 0;
+        for (unsigned k = 0; k < 10u; k++) { (void)tun_recall(&T, k % 2u ? edge - 1000u : edge + 1000u, &o); moves += o.relays_changed; }
+        CHECK(moves == 1u && T.slot == -1, "round 2: back at the edge, one move into the zone, then none (%u)", moves);
+    }
     seq = NULL; seq_n = 0;
     /* the auto trigger: once per part */
     c.search = TUN_SEARCH_STOCK; c.auto_x100 = 200; setup(&T, &pc, &c);

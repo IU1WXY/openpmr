@@ -457,6 +457,12 @@ static void go_bypass(tun_t *t)
     t->state = TUN_BYPASSED;
 }
 
+/* The note: no miss recalled near here (review of #83, finding 1) */
+static void note_bypassed(tun_t *t)
+{
+    t->nb_set = 1; t->nb_band = t->band; t->nb_hz = t->hz;
+}
+
 static void end_abort(tun_t *t, tun_result_t r)
 {
     t->phase = P_IDLE;
@@ -481,7 +487,7 @@ static void end_search(tun_t *t, tun_result_t above)
         t->slot = (int8_t)tun_mem_store(t, t->hz, t->best_side, lm, cm);
         return;
     }
-    if (t->got_reading) { t->nb_set = 1; t->nb_band = t->band; t->nb_hz = t->hz; }   /* a miss here was rejected or never better */
+    if (t->got_reading && !t->try_open) note_bypassed(t);   /* nothing better here; a tried match with no reading isn't rejected */
     if (t->byp_read && t->byp_swr <= acc) {
         go_bypass(t);
         t->result = TUN_RES_BYPASS_OK;
@@ -504,9 +510,9 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
     t->band = tun_band(hz);
     _Bool near = 0;
     const int p = tun_mem_pick(t, hz, &near);
-    t->trying = 0; t->kept = 0;
+    t->trying = 0; t->kept = 0; t->try_open = 0;
     if (p >= 0 && near) { memset(&t->mem[p], 0, sizeof t->mem[0]); }   /* a new tune for this part, as before */
-    else if (p >= 0) { t->try_m = t->mem[p]; t->trying = 1; }          /* a miss: its nearest match first */
+    else if (p >= 0) { t->try_m = t->mem[p]; t->trying = 1; t->try_open = 1; }   /* a miss: its nearest match first */
     t->slot = -1;
     t->tripped = TXPR_OK;
     t->result = TUN_RES_NONE;
@@ -608,13 +614,20 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
                 break;
             }
             if (t->trying) {   /* the tried match: kept under the accept limit when it reads below bypass;
-                                * else bypass when within the limit, else the search */
+                                * else bypass when it's good enough for the search in use, else the search */
                 t->trying = 0;
-                if (s <= tun_accept_x100(&t->cfg) && rho < t->byp_rho) {
-                    t->phase = P_IDLE; t->kept = 1; t->nb_set = 0;
+                const uint16_t acc = tun_accept_x100(&t->cfg);
+                if (s <= acc && rho < t->byp_rho) {
+                    t->phase = P_IDLE; t->kept = 1; t->nb_set = 0; t->try_open = 0;
                     t->state = TUN_MATCHED; t->result = TUN_RES_MATCHED; t->failed = 0;
                     t->slot = (int8_t)tun_mem_store(t, t->hz, t->try_m.side, t->try_m.l_mask, t->try_m.c_mask);
-                } else if (t->byp_swr <= tun_accept_x100(&t->cfg) || t->reads >= t->cfg.step_limit) {
+                    break;
+                }
+                /* rejected: noted now, so a tune that ends any way after this keeps it (review of #83, round 2);
+                 * a match that gave no reading isn't rejected */
+                if (s != TUN_SWR_INF) { t->try_open = 0; note_bypassed(t); }
+                if (t->byp_swr <= (t->cfg.search == TUN_SEARCH_STOCK ? acc : TUN_GOOD_X100)
+                    || t->reads >= t->cfg.step_limit) {
                     end_search(t, t->reads >= t->cfg.step_limit ? TUN_RES_STEPS : TUN_RES_NO_MATCH);
                 } else {
                     search_from_start(t); t->phase = P_SETTLE; t->phase_ms = 0;
@@ -850,8 +863,10 @@ int tun_mem_pick(const tun_t *t, uint32_t hz, _Bool *in_reach)
         if (!mh) { if (any < 0) any = (int)i; continue; }
         if (best < 0 || dist(hz, mh) < bd) { best = (int)i; bd = dist(hz, mh); }
     }
-    /* a tune here ended bypassed: no miss within that tune's reach (review of #83, finding 1) */
-    const _Bool nb = t->nb_set && t->nb_band == b && dist(hz, t->nb_hz) <= tun_reach_hz(t, t->nb_hz);
+    /* a tune here ended bypassed: no miss within that tune's reach (review of #83, finding 1); bypassed,
+     * a quarter of the reach wider, so small dial moves at its edge don't move relays (round 2) */
+    const uint32_t nr = tun_reach_hz(t, t->nb_hz);
+    const _Bool nb = t->nb_set && t->nb_band == b && dist(hz, t->nb_hz) <= nr + (t->slot < 0 ? nr / 4u : 0u);
     if (best >= 0) {
         const uint32_t mh = tun_mem_hz(&t->mem[best]);
         const _Bool in = dist(hz, mh) <= tun_reach_hz(t, mh);
