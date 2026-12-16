@@ -30,7 +30,7 @@ Outside decisions read to: 27 Nov 2026
 
 ## Pick up here (16 Dec 2026 04:45 UTC)
 
-My last message: 16 Dec 2026 about 04:33 UTC, "Did you see the message arams bot sent? If not don't check yet if the script timer didn't trigger a check yet."; just before it the answers to `power-watts`' questions.
+My last message: 16 Dec 2026 about 05:38 UTC, "I'm going to bed. Update me when I say I'm back please". Since then, everything goes in the "I'm back" summary (CORE §5.7).
 
 - **Standing rule (16 Dec about 03:22 UTC)**: full steam on TX, the TX meter and the tuner, never stop; at least 3 agents; the private rules are in the guides' `projects/openpmr.md` (loaded through `CLAUDE.local.md`). New starts paced by `usage-pace.sh` (goal 95-98% of the week; running agents are never cut). Never assume anything (CORE §1.2, 16 Dec).
 - **The owner's decisions today**: 80 m held to about 20 W until the PA photos (`cap-80m`). Power is one setting in watts for every band ("If someone sets power to 20w they get 20w"); one watt protection that unkeys like the SWR trip, always on, its limit set by the user, safe defaults; a PA temperature limit setting that unkeys too. Yes (about 03:50 UTC) to the six tuner-plan questions, which included hiding auto tune (#31). `power-watts` Q1-Q7 and Q10 yes (a setting above the protection is refused with a message why), Q8 no (no ammeter or known load), Q9 a tentative yes (4.0 A stop, 20 W hold until a current reading). Recorded in `docs/reports/power-watts.md` (PR #37).
