@@ -33,7 +33,7 @@ test('the pages are the table\'s groups in the radio\'s order, each row with its
     ['Scan', 0xD006], ['Position and time', 0xD007], ['Links', 0xD008], ['Radio', 0xD009], ['Crypt and hopping', 0xD00A], ['System', 0xD00B], ['A-CALL', 0xD00C], ['Broadcast FM', 0xD00D]]);   // apps-fix-2: the radio's ids; app-settings-rows: every group of settings.c
   assert.deepEqual(pages[12].rows.map(r => [r.label, r.item.item]), Table.rows.filter(x => x[1] === 0xD00D).map(x => [x[4], x[0]]));
   assert.ok([R(513), R(514)].every(id => pages[12].rows.some(r => r.item.item === id)), 'FM station and FM volume');
-  assert.equal(pages[12].rows[0].item.desc.unit, ' kHz', 'a group past 0xD00C gets its rows\' SET_DESC');
+  assert.equal(pages[12].rows.find(r => r.item.item === R(513)).item.desc.unit, ' kHz', 'a group past 0xD00C gets its rows\' SET_DESC');
   const tx = pages[2].rows.slice(0, 4);   // the Transmit group starts with these four (settings.h ST_R_TXLOCK to ST_R_SWR)
   assert.deepEqual(tx.map(r => [r.label, r.item.item]), [['TX lock', R(169)], ['TX range', R(490)], ['Region', R(433)], ['SWR trip', R(426)]]);
   assert.ok(tx.every(r => r.item.tx && r.note === ''));
