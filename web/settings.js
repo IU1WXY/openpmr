@@ -115,6 +115,33 @@
       return this.step(session, item, 1);
     }
     set(session, item, value) { return session.request(T.SET_VALUE, { item, value }, [T.SETTING]).then(s => this.apply(s)); }
+    // The control a row gets (A-9): a list row with its choices a select (each option's value min + its index), a
+    // number row a stepper with a field to type in, on/off and a list without choices the step buttons, an action row
+    // Run, a text row its field, an info row none. A TX row's select and typed value wait for its Set button (a closed
+    // select's arrow keys would change it at each press); any other sets on change.
+    controlOf(i) {
+      const v = i.value, needsSet = !!i.tx;
+      if (i.kind === 1 && v && i.desc && i.desc.choices.length) return { kind: 'select', needsSet, options: i.desc.choices.map((text, n) => ({ value: v.min + n, text })) };
+      if (i.kind === 2) return { kind: 'number', needsSet, min: v ? v.min : 0, max: v ? v.max : 0 };
+      if (i.kind === 1 || i.kind === 3) return { kind: 'steps' };
+      if (i.kind === 5) return { kind: 'run' };
+      if (i.kind === 6) return { kind: 'text', needsSet: true };
+      return { kind: 'none' };
+    }
+    // A row's select or typed value changed (how 'change') or its Set button was pressed (how 'set'). Returns { item,
+    // sent, ok, wait, error }: wait for a TX row on change (nothing sent); a value that is not a whole number is not
+    // sent; a refusal reads the row again, so its control can show what the radio holds, and error is the radio's reason.
+    async change(session, item, raw, how) {
+      const i = this.byId.get(item), c = i ? this.controlOf(i) : { kind: 'none' };
+      if (c.kind !== 'select' && c.kind !== 'number') return { item: i || null, sent: false, ok: false, error: 'this row takes no value' };
+      if (how !== 'set' && c.needsSet) return { item: i, sent: false, ok: true, wait: true };
+      const t = String(raw).trim(), v = Number(t);
+      if (!t || !Number.isInteger(v)) return { item: i, sent: false, ok: false, error: 'not a whole number' };
+      try { await this.set(session, item, v); return { item: i, sent: true, ok: true }; } catch (e) {
+        await this.refresh(session, item).catch(() => null);
+        return { item: i, sent: true, ok: false, error: errorText(e) };
+      }
+    }
     setText(session, item, text) { return session.request(T.SET_TEXT, { item, text }, [T.SETTING]).then(s => this.apply(s)); }   // a text row (kind 6)
     // UHSDR's own groups: under "UHSDR menu", or at the top from a radio without the table
     groups() { const u = this.uhsdr(); return this.items.filter(i => i.kind === 0 && (i.parent === 0 || (u && i.parent === u)) && i.item !== u && !this.tableGroup(i)); }
@@ -163,6 +190,12 @@
       return r;
     }
   }
+  // The mouse wheel over a number field with focus would change it: never (A-9). Returns whether it was stopped.
+  function wheelGuard(ev, active) {
+    if (!ev || !ev.target || ev.target.type !== 'number' || ev.target !== active) return false;
+    ev.preventDefault();
+    return true;
+  }
   function errorText(e) { return e && e.code !== undefined && O.ERRORS[e.code] ? O.ERRORS[e.code] : (e && e.message) || String(e); }
 
   const C = root.OprotoChan || require('./channels.js');
@@ -197,7 +230,7 @@
     releaseAll() { return Promise.all([...this.held].map(n => this.release(n).catch(() => null))); }
   }
 
-  const api = { Settings, Panel, backup, readBackup, errorText, descParse };
+  const api = { Settings, Panel, backup, readBackup, errorText, descParse, wheelGuard };
   root.OprotoSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
