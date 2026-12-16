@@ -9,7 +9,7 @@ Setting 876 (`pmr171_meter_scale`, default 100 = x1) goes into `m->meter_scale` 
 | Reader | file:line (this branch) | Takes | Must take | State |
 |---|---|---|---|---|
 | Stock's no-carrier floor 0.05 W, reflected floor 0.02 W, SWR floor 0.08 W, share of forward off reflected | `fw/meters/meters.c` `meters_power_scaled` | was scaled | the stock's own watts | fixed, item 1 |
-| Watt limit (`trip_fwd_w`) | `fw/meters/meters.c:226`, `g/pmr171_meters_glue.c:106`, `g/pmr171_txprotect_glue.c:73` | scaled | scaled | right; tested at x23 |
+| Watt limit (`trip_fwd_w`) | `fw/meters/meters.c` `meters_feed_pwr_trip`, `g/pmr171_meters_glue.c:106`, `g/pmr171_txprotect_glue.c:73` | was scaled by setting 876 | 14.12 x the stock's watts, at any scale (the coordinator, 16 Dec, from stock-meter.md) | fixed, item 2 |
 | SWR trip (`trip_swr`) | same lines | a ratio | x1's ratio | right once item 1 is in (it read 14 at noise counts, x23) |
 | Shown watts: main view, top meter | `uhsdr/.../ui/ui_driver.c:5235`, `:5237` | scaled | scaled (real watts) | right |
 | Shown SWR bar gate, UHSDR's 0.25 W | `ui_driver.c:5200` (`SWR_MIN_CALC_POWER`) | scaled | not decided here | listed for the tuner jobs |
@@ -17,9 +17,10 @@ Setting 876 (`pmr171_meter_scale`, default 100 = x1) goes into `m->meter_scale` 
 | CAT PO bar | `g/pmr171_cat_glue.c:657` | scaled | scaled | right |
 | CAT FT-817 TX status | `uhsdr/.../cat/cat_driver.c:1284`, `:1297` | scaled | scaled | right |
 | Last key-up record (`pmr171_txlast`) | `g/pmr171_meters_glue.c:90-98` | scaled, with the scale saved | scaled | right |
+| Shown SWR: the stock's x0.8 under 1.5 on band index 0-5 (`0x0805cb60`, stock-meter.md § 3) | `g/pmr171_meters_glue.c:102-105` | not applied: ours applies only the band's EEPROM SWR trim (`eepromcal_swr_trimmed`), shown only | shown only, never a trip | not in any trip (`trip_swr` is untrimmed); adding the x0.8 is not this job's |
 | SWR sweep, 0.25 W floor (`SWS_MIN_CALC_W`, UHSDR's `SWR_MIN_CALC_POWER`) | `g/pmr171_meters_glue.c:107`, `fw/swrsweep/swrsweep.h:35` | scaled | not decided here | listed for the tuner jobs |
 | Tuner, 0.25 W floor (`TUN_MIN_CALC_W`) | `g/pmr171_meters_glue.c:108`, `fw/tuner/tuner.c:120`, `:505` | scaled | not decided here | listed for the tuner jobs |
-| FM power loop from 28 MHz | `g/pmr171_meters_glue.c:109`, `g/pmr171_txcarrier_glue.c:238` | scaled | not scaled (tx-plan § 3 A) | left to `fm-10m`, per the brief |
+| FM power loop from 28 MHz | `g/pmr171_meters_glue.c:109`, `g/pmr171_txcarrier_glue.c:238` | scaled | one value at any scale: the stock's loop uses 14.12 x F too (stock-meter.md § 1) | left to `fm-10m`, per the brief; `m->pwr.fwd_x1_w` now holds F |
 | UHSDR's own SWR path | `uhsdr/.../ui/radio_management.c:2539-2571` | n/a | n/a | not built on the PMR-171 (`#else` of `PMR171_BOARD`, `:2514`) |
 
 ## Items
@@ -27,13 +28,16 @@ Setting 876 (`pmr171_meter_scale`, default 100 = x1) goes into `m->meter_scale` 
    Cost: at x23 the meter shows 0.01 W below about 1.15 W real (the stock's count 63), and the SWR is not worked out below about 1.8 W real (count 118), as at x1 in counts. Whether the stock's own display does the same is job B's (`stock-meter`).
 
 ## Watt limit once a scale is set (for the owner, no change here)
-The owner's meter, FM step 25 (`docs/reports/power-run-16dec.md`, via the coordinator): 14-27 W, over 21 W on 80, 60, 40 and 17 m. The limit is HF 21 W, on by default, a trip after 25 results over (tx-plan § 1). With the meter scaled to real watts it takes those readings, so at step 25 it would trip on those bands unless the limit or the step changes. Row 10's call.
+The owner's meter, FM step 25 (`docs/reports/power-run-16dec.md`, via the coordinator): 14-27 W, over 21 W on 80, 60, 40 and 17 m. The limit is HF 21 W, on by default, a trip after 25 results over (tx-plan § 1). With the meter scaled to real watts it takes those readings, Since item 2 the limit takes 14.12 x F instead, so whether it acts at 21 W real depends on the ratio rows 5-9 measure. Row 10's call.
+
+2. 21222622: the watt limit takes `fwd_x1_w` (the curve x the band's trim, after the stock's floors, no meter scale) x `METERS_LIMIT_X100` 1412, the larger of the two neighbours' trims as before. Setting 876 no longer moves it. Tests that failed before (on d45791d4): `test_meter_scale` and `test_meter_floors` watt-limit checks (6 failures: 23.0 W read at scale 2300, 0.65-65 W across scales 50-5000 where 18.37 is wanted). The earlier assertion "watt limit reads 23 W at scale 2300" was the brief's first rule; the coordinator's 16 Dec message replaced it, so it now wants 14.12 x 1 W.
+   Not known: whether 14.12 matches real watts. The 15 Dec reading (about 1 W shown at x1 for 23-25 W real) would put the ratio near 23, so the 21 W limit would act near 34 W real; rows 5-9 settle it. V/UHF's factor is not known (V/UHF drive is refused today). Before this job, at the default x1 the limit read at most about 11.9 W and could not act.
 
 ## For the tuner jobs (no change here)
 The 0.25 W floors in watts sit at count 338 at x1 and at count 19 at x23 once a scale is set (same curve). `TUN_MIN_CALC_W` (`fw/tuner/tuner.h:57`), `SWS_MIN_CALC_W` (`fw/swrsweep/swrsweep.h:35`), `SWR_MIN_CALC_POWER` (`uhsdr/.../ui/ui_driver.h:140`, used at `ui_driver.c:5200`).
 
 ## For fm-10m
-The loop gets scaled watts (`g/pmr171_meters_glue.c:109`). The unscaled forward is `m->pwr.fwd_w * 100 / m->meter_scale` when forward is not the 0.01 W no-carrier figure; no field holds it today.
+The loop gets scaled watts (`g/pmr171_meters_glue.c:109`). The unscaled forward F is now `m->pwr.fwd_x1_w` (item 2); the stock's loop works on 14.12 x F (stock-meter.md § 1).
 
 ## Checks
 Pending.
