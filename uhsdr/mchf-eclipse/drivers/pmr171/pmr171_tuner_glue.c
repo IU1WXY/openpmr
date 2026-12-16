@@ -81,6 +81,13 @@ int Pmr171Tuner_Present(void) { return layout() != NULL; }
 #else
 #define TUN_RELAYS_ON 0
 #endif
+/* The relay test image (-DPMR171_TUNER_NO_TUNE, tools/build-uhsdr.sh firmware-pmr171-tunerrelays): the relays
+ * driven, every tune refused (long TUNE, CAT and the auto tune), until the SWD check and the clicks pass. */
+#if TUN_RELAYS_ON && !defined(PMR171_TUNER_NO_TUNE)
+#define TUN_TUNE_ON 1
+#else
+#define TUN_TUNE_ON 0
+#endif
 static tun_rly_t rly;   /* the planner (firmware/tuner): one coil at a time, only changed relays */
 #ifdef PMR171_TUNER_RELAYS
 static const struct { uint8_t first; uint8_t shift; uint8_t exp; uint16_t strobe; uint8_t rest_high; } grp[3] = {
@@ -275,13 +282,13 @@ static int sweep_running(void)
 }
 
 /* As the stock's handlers (tun_key): short, the tuner on or off; long, the band's stored match, else a tune
-   (held off until the relays are tested: TUN_RELAYS_ON); any press stops a tune. */
+   (held off until the relays are tested: TUN_TUNE_ON); any press stops a tune. */
 const char *Pmr171Tuner_Key(int is_long)
 {
     if (!setup())
         return tun_key_text(TUN_KEY_NO_TUNER);
     const tun_key_in_t k = { .busy = tuning || pend_start, .on = pmr171_tuner_on != 0, .tx = ts.txrx_mode == TRX_MODE_TX,
-                             .sweep = sweep_running() != 0, .allowed = TUN_RELAYS_ON };
+                             .sweep = sweep_running() != 0, .allowed = TUN_TUNE_ON };
     const tun_key_t a = tun_key(&tn, &k, is_long, df.tune_new);
     switch (a) {
     case TUN_KEY_STOP:   stop_req = 1; break;
@@ -442,7 +449,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         } else if (!ts.tune && pmr171_tuner_on && rd_new) {   /* a normal TX: the auto trigger */
             rd_new = 0;
             if (tun_auto_want(&tn, hz, tun_swr_x100(rd_fwd, rd_rev)))
-                auto_pend = TUN_RELAYS_ON;
+                auto_pend = TUN_TUNE_ON;
         }
         rd_new = 0;
     }

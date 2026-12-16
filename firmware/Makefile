@@ -98,7 +98,7 @@ FAULT_T = $(if $(wildcard $(FAULT_SRC)),build/test_fault)
 GLUE_T = $(if $(wildcard $(GLUE_SRC)),build/test_chan_glue)
 # the fork's TX policy glue (uhsdr/, gitignored): skipped when it isn't there
 TXPG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txpolicy_glue.c
-TXPG_T = $(if $(wildcard $(TXPG_SRC)),build/test_txp_glue)
+TXPG_T = $(if $(wildcard $(TXPG_SRC)),build/test_txp_glue build/test_txp_glue_relays)
 # the fork's VOX glue (uhsdr/, gitignored), built as is and with -DPMR171_RX_ONLY: skipped when it isn't there
 VOXG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_vox_glue.c
 VOXG_T = $(if $(wildcard $(VOXG_SRC)),build/test_vox_glue build/test_vox_glue_rx)
@@ -233,6 +233,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(FAULT_T),timeout 60 ./build/test_fault,@echo "fault: skipped, no $(FAULT_SRC)")
 	$(if $(GLUE_T),timeout 120 ./build/test_chan_glue,@echo "chan glue: skipped, no $(GLUE_SRC)")
 	$(if $(TXPG_T),timeout 60 ./build/test_txp_glue,@echo "txp glue: skipped, no $(TXPG_SRC)")
+	$(if $(TXPG_T),timeout 60 ./build/test_txp_glue_relays,@echo "txp glue, tuner relay image: skipped, no $(TXPG_SRC)")
 	$(if $(VOXG_T),timeout 60 ./build/test_vox_glue,@echo "vox glue: skipped, no $(VOXG_SRC)")
 	$(if $(VOXG_T),timeout 60 ./build/test_vox_glue_rx,@echo "vox glue rx-only: skipped, no $(VOXG_SRC)")
 	$(if $(NB_T),timeout 60 ./build/test_nb,@echo "noise blanker: skipped, no $(NB_SRC)")
@@ -817,6 +818,10 @@ cwtext-size: | build
 build/test_txp_glue: test/test_txp_glue.c $(wildcard test/txpglue_stub/*.h) $(TXPG_SRC) $(TXP) $(EXP) $(RFP) $(BRD) | build
 	cp $(TXPG_SRC) build/txpg_src.c
 	$(CC) $(CFLAGS) -Itest/txpglue_stub -I$(dir $(TXPG_SRC)) -DGLUE_SRC='"$(abspath build/txpg_src.c)"' test/test_txp_glue.c $(TXP) $(EXP) $(RFP) $(BRD) -o $@
+# the tuner relay test image (tools/build-uhsdr.sh firmware-pmr171-tunerrelays): every key-up refused (PR #26 review)
+build/test_txp_glue_relays: test/test_txp_glue.c $(wildcard test/txpglue_stub/*.h) $(TXPG_SRC) $(TXP) $(EXP) $(RFP) $(BRD) | build
+	cp $(TXPG_SRC) build/txpg_src_relays.c
+	$(CC) $(CFLAGS) -DPMR171_TUNER_NO_TUNE -Itest/txpglue_stub -I$(dir $(TXPG_SRC)) -DGLUE_SRC='"$(abspath build/txpg_src_relays.c)"' test/test_txp_glue.c $(TXP) $(EXP) $(RFP) $(BRD) -o $@
 
 build/test_vox_glue: test/test_vox_glue.c $(wildcard test/voxglue_stub/*.h) $(VOXG_SRC) $(VOX) $(BPL) | build
 	cp $(VOXG_SRC) build/voxg_src.c
