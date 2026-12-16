@@ -151,7 +151,7 @@ The fields come from the ELF's debug info by `gdb` (about 100 s on the full imag
 | 6, 7 | step 10, step 15, FM | peak forward; the owner's watts | the ratio at each step |
 | 8 | step 25, FM | as 6; with the owner's watts, the four ratios of rows 5-8 and the scale by the plan's formula at x1, from each row's meter scale in its key-up record; save it as setting 876 when it is inside 50-5000 % | whether the ratios agree within 10 % |
 | 9 | step 25, FM | ours within 10 % of the owner's watts | whether the meter shows the owner's watts |
-| 10 | step 25, FM; watt limit on, HF 10 W | `pmr171_txlast` shows the watt limit acted | that the watt limit acts |
+| 10 | step 25, FM; setting 673 at 10 W ("HF watt limit", or "Watt protection" after #61), and setting 672 on where the image has it | `pmr171_txlast` shows the watt limit acted | that the watt limit acts |
 | 11 | step 5, CW, 7.030 MHz | exp 0 bit 3 keyed, as the stock leaves it | exp 0 bit 3 in CW |
 | 12 | step 25, CW, 7.030 MHz | watts; `--note` where a second receiver hears the carrier | the CW watts and the carrier's place |
 | 13 | as 12, exp 0 bit 3 cleared (job C) | exp 0 bit 3 keyed is 0 | the CW watts with bit 3 cleared |
