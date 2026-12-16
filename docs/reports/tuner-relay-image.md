@@ -30,5 +30,13 @@ The brief names `tools/run.py`; the row is in `tools/swd/run.py` (the file that 
 - `66ce37f1` merges `origin/master` (10 commits, 0 conflicts, docs only).
 - Full check needed: the coordinator runs `tools/merge-check.sh`.
 
+## Fix round (aramder's review, 16 Dec 2026; brief `docs/briefs/fix-relay-image.md`)
+- `52c3f0f8` every key-up refused in the relay image: `pmr171_txpolicy_glue.h` sets `PMR171_TX_REFUSE_ALL` under `PMR171_RX_ONLY` or `PMR171_TUNER_NO_TUNE`; `Pmr171TxPolicy_CheckTx` (so `KeyUp`, `Check`, `FreqOk`) and `DmrPtt` then give `TXP_REFUSED_RX_ONLY`, reason "tuner relay test image". `RX_ONLY` itself could not be used: it compiles out the relay driver (`pmr171_tuner_glue.c` line 61). Every key-up path checks there per the code's comment at `CheckTx`; callers checked: `RadioManagement_SwitchTxRx` (`KeyUp`), the BT glue, DMR PTT.
+- Host test `build/test_txp_glue_relays` (`test_txp_glue.c` built with `-DPMR171_TUNER_NO_TUNE`): USB, CW, FM key-ups, `Check`, `FreqOk`, `DmrPtt` refused, 6 refusals counted. Passes on `52c3f0f8`; against the base glue it fails to build (2 error lines). The normal `test_txp_glue` passes.
+- `ee22f959` plan: every key-up refused; the SWD row reads the firmware's record, not the relays, so clicks or a continuity check are the proof; tuner off pulses all 20 relays (`rly_forget` clears `known`, `rly_todo` moves every unknown relay). Kept as is: a behaviour change was not asked for.
+- `053cc173` merges `origin/master`: 74 commits, 0 conflicts.
+- Not done in budget: `tools/build-uhsdr.sh firmware-pmr171-tunerrelays` started 06:35:56 UTC, pid 2009882 (`build/fix-relay-image-build.log`), still running (lock wait or build: not known) at 06:43 UTC; the full host suite not run. Not checked: that the new ELF lists `Pmr171TxPolicy_RxOnlyRefuse`.
+
 ## Next
+- The build above: its rc, then `arm-none-eabi-nm` on its ELF for `Pmr171TxPolicy_RxOnlyRefuse`; then the full host suite under the build lock on `053cc173` or later.
 - The owner at the radio: `docs/device-runs.md`, "Plan: the tuner relays on our image" (no key-up; listen for clicks).
