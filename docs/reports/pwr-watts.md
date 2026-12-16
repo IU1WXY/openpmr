@@ -3,37 +3,13 @@
 Brief: `~/.local/state/openpmr/briefs/pwr-watts.md`; design: `docs/reports/power-watts.md` §1, §5 job 7. Branch `pwr-watts` stacks #53 (`pwr-table`, base 7b9df51c) and #50 (`cap-80m`, merged at 34b5ba7b: 10 commits, no conflicts). It holds both until they merge.
 
 ## Done
-- 34b5ba7b: `origin/cap-80m` merged. After it, three of `test_pwrtab`'s old assertions failed (cap-80m scales the 80 m slot's factor inside `eepromcal_hfp_factor`, which pwrtab reads). b4b45dde multiplies those three expected factors by `eepromcal_drive_cap`: a change to existing tests, for the coordinator to check. That commit also carries the new `test_watts` by mistake, so it compiles only with 12b443ac.
-- 12b443ac, `firmware/pwrtab`:
-  - `pwrtab_tx_factor`: the drive factor for the setting. With the setting at 0 ("steps"), the user's step, as before. A slot with no table row: the step. Otherwise `pwrtab_drive`'s factor: OK and MAX never go past the slot's top (Q1); a slot not measured uses the user's step (Q2). A falling table, a figure out of range or no factor: refused. Between bands it never gives more than the neighbour slot's drive for the same setting (tx-vu-3's rule). Every factor comes from `eepromcal_hfp_factor`, so the 0.55 ceiling and cap-80m's 80 m cap hold.
-  - `pwrtab_loop_target_w`: the target for the 28 MHz FM loop. It is the carrier the table gives for the setting, never above the stock's own 20 W target at step 25. With the setting off, or the band not measured, it is the step's target (step x 20 / 25), as today.
-- 835616eb, the radio side:
-  - Store id 964 (`EEPROM_PMR171_PWR_W`, `EEPROM_FIRST_UNUSED` 965), `pmr171_pwr_w` in 0.1 W.
-  - `Pmr171EepromCal_TxFactor`: as `HfFactor`, plus the setting and the mode's kind from `ts.dmod_mode` (AM, LSB/USB as SSB, all else steady).
-  - It is used by `RadioManagement_SetBandPowerFactor` and by the move-while-keyed factor (`MoveFactor`).
-  - `txc_fmpl_step_w`: the loop takes a target in watts; `txc_fmpl_step` is unchanged for its callers. The txcarrier glue aims at `Pmr171EepromCal_LoopTargetW`. There is a panelsim stub.
-  - Settings row "Power in watts": TX row, 0 "steps" or 1-50 W in 0.5 W steps. It reads as "12.5 W". Setting 0.5 W is refused ("1 W at least, or steps"). A set recomputes the factor.
-- Review point 1 on #53 (835616eb, 4cb23160): the "Point watts" help now says the value is in tenths of a watt ("123: 12.3 W").
-- 4cb23160, 43cd442c: the row sits beside the power table rows, with its help kept to three lines. `test_fmapp` first unused is 965. `test_settings` pins the row to store 964 and lets key 964 through its store-id range check (`< 877 || == 964`).
-- 5c58cb13: `docs/settings-app.md` §1 row.
+- 34b5ba7b: `origin/cap-80m` merged (10 commits, no conflicts). b4b45dde scales three of `test_pwrtab`'s expected factors by `eepromcal_drive_cap` (a change to existing tests, for the coordinator) and carries `test_watts` by mistake, so it compiles only with 12b443ac.
+- 12b443ac, `firmware/pwrtab`: `pwrtab_tx_factor`, the drive for the setting: 0 ("steps") the user's step; no row the step; else `pwrtab_drive`'s factor, never past the slot's top (Q1), the user's step where not measured (Q2); falling table, out of range or no factor refused; between bands never over the neighbour. Every factor goes through `eepromcal_hfp_factor` (0.55 ceiling, 80 m cap). `pwrtab_loop_target_w`: the 28 MHz FM loop's target, the table's carrier, at most 20 W; off or not measured, step x 20 / 25.
+- 835616eb, radio side: store 964 `EEPROM_PMR171_PWR_W` (0.1 W); `Pmr171EepromCal_TxFactor` (mode kind from `ts.dmod_mode`) in `SetBandPowerFactor` and `MoveFactor`; `txc_fmpl_step_w` takes a watts target; row "Power in watts", 0 "steps" or 1-50 W in 0.5 W, 0.5 W refused ("1 W at least, or steps").
+- 4cb23160, 43cd442c, 5c58cb13: the row beside the power table rows, help in three lines, "Point watts" help in tenths (#53 review point 1); `test_fmapp` first unused 965; `test_settings` pins store 964; `docs/settings-app.md` §1.
 
 ## Tests that failed before the change
-`test_watts` in `test_pwrtab`. It checks, on every slot with a row and on variants 2 and 3:
-- each setting gives the table's drive, not the step's;
-- the slot's top: 32 W top, 32-50 W set, the factor stays at step 20;
-- the 80 m cap at every setting from 1 to 50 W;
-- an unmeasured band gives the step's factor exactly;
-- setting 0 gives the step;
-- between bands, the lower drive;
-- refusals: falling table, 0.5 W, 50.1 W, no factor;
-- SSB peak and AM quarter;
-- the loop target.
-
-Mutations of pwrtab.c, each run on `test_pwrtab`:
-- the setting ignored (step always): 298 failures;
-- the neighbour rule dropped: 1;
-- the loop target ignoring the setting: 3;
-- a refused drive passed through: 2.
+`test_watts` in `test_pwrtab` (every slot with a row, variants 2 and 3: table drive, top, 80 m cap, unmeasured, 0, neighbour, refusals, SSB and AM, loop target). Mutations of pwrtab.c: setting ignored 298 failures, neighbour rule dropped 1, loop target ignoring the setting 3, refused drive passed 2.
 
 ## Choices (mine, for review)
 - Default 0, "steps": nothing changes until the owner sets watts. With watts set, every band runs on its step until its table is typed in, since no band is measured today.
@@ -48,9 +24,7 @@ Mutations of pwrtab.c, each run on `test_pwrtab`:
 - V/UHF cap: `TxFactor` returns 0 off the HF path, as `HfFactor` did, so V/UHF keeps UHSDR's factor at its lowest level. The glue is not host-tested, so no test covers this.
 
 ## Tests
-- Host, by hand, on 972b276c (the code as of 43cd442c): test_pwrtab ok (0 failures), test_settings 6434492 checks 0 failed, test_fmapp ok, test_txcarrier ok, test_uiapps 68343 checks 0 failed, test_menuwalk ok. `settings-rows-check` on 43cd442c: 0 failing. The full suite was not run here; that is the merge-check queue's job.
-- Build: `tools/build-uhsdr.sh firmware-pmr171` on 43cd442c. Compile: rc=0, errors=0, 36 warnings; flash guard 59 checks, 0 failed. Layout FAIL: bank 1 853680 B used, 63824 B free, under the 65536 floor. This is expected until #64 (flash-room-3) merges.
-- Bytes this job adds to bank 1: not known. A build of 34b5ba7b (the base with both pull requests) would settle it. I did not run one, to stay inside the call budget.
+- Earlier rounds: host binaries and the rows check passed on 43cd442c, 27ae44bb and f3251493; builds rc 0, bank 1 under the floor before #64 (63824 B free on 43cd442c, 62912 B on f3251493). Bytes this job adds: not measured (a build of 34b5ba7b would settle it).
 
 ## Radio rows (the owner there, every key-up with the owner's OK; for the runner)
 1. Flash this branch's image, with the stock backup at hand.
@@ -65,11 +39,8 @@ Mutations of pwrtab.c, each run on `test_pwrtab`:
 - `pwr-table.md` Next: review point 1 is done.
 
 ## Second round (brief pwr-watts-2)
-- 4f283336, #53 review point 2: `pwrtab_edit_open`/`pwrtab_edit_set`. A point's step and watts reach the store only together, as one u16; one half alone is held and the store and drive stay as they were. Step 0 empties the point at once. The link's Point rows use it and show a held half as typed; choosing another band or point drops the held half. The "Point step" help says so. Test: `test_edit` in `test_pwrtab` (27ae44bb). Mutation, each half written at once as before: 5 failures.
-- Point 2, a stale drive at key-up: none found, no fix. `RadioManagement_SwitchTxRx` calls `RadioManagement_SetPowerLevel` on every switch to TX (`radio_management.c:1701`, after `Pmr171TxCarrier_Key` at 1678). That reaches `Pmr171EepromCal_TxFactor`, which reads `ts.dmod_mode` and the TX dial frequency at that moment. TX audio stays muted until `ts.audio_dac_muting_flag` is cleared after that call (`audio_driver.c:3043` clears the TX buffers while it is set). The FM loop's target (`LoopTargetW`) reads the drive from that call. A move while keyed takes `MoveFactor`. `radio_management.c` is not built on the host, so that order was checked by reading it. `test_keyup_after_change` (27ae44bb) shows the drive for each state: FM, AM, USB, another band, between two bands, back to FM. Each drive comes from that state; each change that should move the drive does.
-- b4b45dde carries `test_watts` by mistake and compiles only with 12b443ac. History is left as it is.
-- Tests on 27ae44bb: test_pwrtab 0 failures, test_settings 6434492 checks 0 failed, settings-rows-check 0 failing.
-- Bank 1 free, base 34b5ba7b against head 27ae44bb: not measured. The head build ran over 6 minutes, and I stopped it at the call budget; the base build never started. So the bytes added are still not known.
+- 4f283336, #53 point 2: `pwrtab_edit_open`/`pwrtab_edit_set` save a point's step and watts together as one u16; a half alone is held, step 0 empties the point. Test `test_edit` (27ae44bb); mutation (each half written at once): 5 failures.
+- A stale drive at key-up: none found. `RadioManagement_SwitchTxRx` calls `SetPowerLevel` on every switch to TX (`radio_management.c:1701`, after `Pmr171TxCarrier_Key`), reading mode and dial then; TX audio stays muted until after it. Checked by reading; `test_keyup_after_change` shows each state's drive.
 
 ## Review round (brief fix-66, review-66)
 Commit f3251493 (code and tests). Each test below failed with its fix taken out of a scratch copy of `pwrtab.c` (21 failures), passes with it.
@@ -79,13 +50,20 @@ Commit f3251493 (code and tests). Each test below failed with its fix taken out 
 - Note 5: after `factor_at`, the factor is held to the top step's (made-up B row above its top: 0.4840, the top's).
 - Note 6: a stored 0.1-0.9 W is refused at key-up (`Pmr171EepromCal_PwrWBad`, reason TXPR_BAD_SETTING), and the strip says "NO TX: POWER IN WATTS UNDER 1 W / SET 1-50 W OR STEPS". Refusing fails safe: read as steps, it would key at the hidden step, up to 25. Glue only: no host test.
 - Note 7: a neighbour whose table is refused is compared with its step's factor (test in `test_kinds_and_notes`).
-- Note 8: no glue-level host test added. `Pmr171EepromCal_TxFactor` reads `ts`, `pmr171_board`, `pmr171_txcal` and the store, and the glue file isn't built on the host; a test of it would be a new harness, not a test in this job's binaries.
+- Note 8: no glue host test (the glue isn't built on the host; a new harness).
 - Also: `test_vupower`'s stub still named `Pmr171EepromCal_HfFactor`, while the cut-out calls `Pmr171EepromCal_TxFactor`: stub updated (not run at 8a532fc4).
-- Not in this round: Q10 (finding 4), channels and CAT (finding 10), the loop's units (9).
 - Not known: whether TUNE in CW mode drives as SSB's 1.037 (tx-power-b names TUNE without its mode); the ratio only lowers the drive.
-- Tests on f3251493: test_pwrtab 0 failures, test_vupower ok, test_txchain 0 failed. Other binaries don't build the changed code.
-- Build (`firmware-pmr171`, f3251493): rc 0, 0 errors, 36 warnings; layout FAIL, bank 1 62912 B free, under the 65536 floor (this base before #64).
+- Tests on f3251493: test_pwrtab, test_vupower, test_txchain pass.
 - Radio rows to add: 7. 40 m USB, 20 W set, a steady tone: PEP on the owner's meter within 10 %. 8. 40 m CW, 20 W set: record the watts (expected under 20 W until cw-drive-2). 9. TUNE with 20 W set and the tune power at step 1: step 1's watts, not 20 W.
 
+## Round 2 (brief fix-66-2: review-protect findings 1-4)
+- 90073741: `origin/watt-protect` (#61, holds #48) merged, 38 commits, 6 files in conflict, by hand with rerere off. Kept #61's one `ST_R_WATT` (always on) and #48's `ST_R_PA_TEMP`, added only `ST_R_PWR_W` and its setter; `EEPROM_PA_TEMP_LIMIT` 878, `EEPROM_FIRST_UNUSED` 965 (964 + 1), `test_fmapp` 965, `test_settings` TX rows 17 and key 964 let through, `settings-app.md` both rows.
+- a14d6ab0: `origin/fm-10m` (#36) merged, 15 commits, 3 files in conflict (`txcarrier.h`, `pmr171_txcarrier_glue.c`, `test_meters.c`: both blocks kept). Finding 1: the loop runs `txc_fmpl_held_w` = `txc_fmpl_step_w` toward the watts target under `txc_fmpl_cap`; in steps it equals fm-10m's `txc_fmpl_held`. Cap step with watts set: `pwrtab_loop_cap_step`, the drive's step rounded up (my choice over the slot's top: the closer bound), at most the top, with a lower level asked for never above it. Tests: `test_txc_glue` (watts 2 W and 20 W, step set 1 and 25, a blind meter: P stops at the cap) and `test_pwrtab` (cap step, off, lower, not measured, 50 W). Not run against the uncapped code.
+- 857aaaba, finding 4 (Q10): `txpr_pwr_w_refused` and `txpr_watt_refused`; power equal to the limit is taken, steps never checked. Notes: "30 W is over the 21 W limit", "15 W is under the 20.5 W power". The Settings page shows the note on its bottom line (amber, as other refusals); the link's SET_VALUE/SET_STEP get ERROR 3 (`Pmr171UiApps_RowSetLink`, no text); the UHSDR menu and the PA panel keep the old value silently. How the web app shows ERROR 3: not checked. Test `test_q10` in `test_txprotect` (new functions: no build before).
+- 637172a9, finding 3: `txpr_step_w` gives the level itself on the step-down's first tick and on its release when watts are set, so the glue calls `RadioManagement_SetPowerLevel` and `pmr171_cap_now` is set, then cleared. Test `test_step_watts` (`txpr_step` keeps it, before). The glue call is not host-tested (no harness for `pmr171_txprotect_glue.c`).
+- Not done (not this job): Q9's 20 W hold, finding 5's margin, #48's 70 °C help text.
+- Tests on 637172a9: test_settings 6434664 checks 0 failed, test_fmapp, test_txcarrier, test_pwrtab, test_txc_glue, test_meters, test_txprotect ok; settings-rows-check 0 failing.
+- Build `firmware-pmr171` on 637172a9: rc 0, 0 errors, 36 warnings, flash guard 59 checks 0 failed; layout FAIL, bank 1 60752 B free, under the 65536 floor until #64 merges.
+
 ## Next
-- The owner's answer on AM (finding 2), then Q10 with #61, then channels and CAT (finding 10).
+- The owner's answer on AM (finding 2), Q9 and finding 5's margin; channels and CAT (review-66 finding 10).
