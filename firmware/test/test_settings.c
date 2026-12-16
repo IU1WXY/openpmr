@@ -283,7 +283,7 @@ static void test_fork(void)
         { ST_R_BT_MIC, "EEPROM_PMR171_BT_MIC", 0, 15, 1, 0, "" }, { ST_R_BT_MUSIC, "EEPROM_PMR171_BT_MUSIC_VOL", 0, 15, 1, 0, "" },
         { ST_R_TOT, "EEPROM_PMR171_TOT_TIMER", 40, 61, 1, 0, "off" },
         { ST_R_WATT_ON, "EEPROM_PMR171_WATT_ON", 0, 1, 1, 0, "" }, { ST_R_WATT_HF, "EEPROM_PMR171_WATT_HF", 1, 50, 1, 0, "" },
-        { ST_R_WATT_VU, "EEPROM_PMR171_WATT_VU", 1, 50, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" },   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 25, 1, 0, "" },
+        { ST_R_WATT_VU, "EEPROM_PMR171_WATT_VU", 1, 50, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" }, { ST_R_PWR_W, "EEPROM_PMR171_PWR_W", 0, 500, 1, 0, "steps" },   /* pwr-watts */   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 25, 1, 0, "" },
         { ST_R_MIC_SRC, "EEPROM_TX_AUDIO_SRC", 0, 4, 1, 0, "" }, { ST_R_MIC_GAIN, "EEPROM_MIC_GAIN", 2, 99, 1, 0, "" },
         { ST_R_LINE_GAIN, "EEPROM_LINE_GAIN", 3, 31, 1, 0, "" }, { ST_R_TX_COMP, "EEPROM_PMR171_TX_COMP", 0, 10, 1, 0, "off" },
         { ST_R_TX_BASS, "EEPROM_TX_BASS_GAIN", -20, 5, 1, 0, "" }, { ST_R_TX_TREBLE, "EEPROM_TX_TREBLE_GAIN", -20, 5, 1, 0, "" },
