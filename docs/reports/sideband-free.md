@@ -27,3 +27,21 @@
 - Each fails with its key line taken out: the spacing flip in `fx_tx_sideband` and `js8_tx_sideband`, `sbflip_bin` in `send_symbol`, `sbflip_run`'s mix (test_sbflip); `uk_mode_of`'s LSB term, `uk_sb_note`, `uk_sb_flip` (test_uikeys); FT8's and JS8's LSB term, their flip stop, JS8's `js8_tx_sideband` call (test_send_glue); Olivia's `ol_tx_sideband` call, flip stop and LSB term (test_olivia_glue).
 - Not done: the oproto host test that STATE and the pushed SETTING carry the sideband after each way in (out of budget). Not in this part: the per-mode sideband over power off (waits on the store's v3, `store-v3-fix-3`); RTTY, PSK and CW (`decoders-own`, batch 30: a part 3 merges master first).
 - Next: the oproto STATE and SETTING test; the radio rows above, receive only, no key-up.
+
+## Part 3
+Branch `sideband-free-3` from master f8288b8e; Opus high, budget 35. Code c273d618.
+- Rule: RTTY, PSK and CW keep their mode on either side, as FT8 does: LSB or USB picked in the Modes list while in one flips the side; picked on the side it has, it leaves for plain SSB. Each side lives where UHSDR keeps it (`uk_sb_kind`): RTTY and PSK in `ts.digi_lsb`, CW in `ts.cw_lsb`, the rest in the demod. The pick is noted per mode in RAM (`sb_mem`) by any way in (MODE key, Mode row, STATE_SET, CAT, UHSDR's menu) and set again when the mode is picked.
+- Receive: RTTY's polarity already followed `ts.digi_lsb` (`rttyrx_sideband_reverse`, decoders-own); PSK is BPSK, so a turned-over spectrum reads the same; CW decodes at the sidetone pitch on either side. So those three needed the pick, not a decoder change.
+- dec_glue: NavTex, DSC on HF, Feld Hell, SSTV and WeFax now run on LSB too, the audio mirrored first (`dec_flip`, sbflip.h's rule, its own `struct sbflip`, about 4.8 kB of RAM); before, they ran only on USB. DSC on VHF and APRS are FM: unchanged.
+- Default I chose: RTTY, PSK and CW take the user's last pick; until the first pick, the side UHSDR sets, as before (its auto side by frequency for DIGI, `CalculateCWSidebandMode` for CW). FT8 and the other codecs stay USB first. The owner's "USB as default" could also mean USB first for RTTY, PSK and CW: their call.
+- Test: `test_sideband3` in test_uikeys (each mode's kind, flip, note and pick; no side for AM, FM, APRS, DIGI, FreeDV). Two old checks held the old rule (RTTY had no side, test_uikeys `test_sideband`): changed to the new one. With the new modes taken out of `uk_sb_kind`, 54 checks fail. Tests on c273d618: test_uikeys 11277/0, test_uikeys_rxonly 11277/0.
+- Not covered by a host test: the glue's `sb_now`, the flip's writes to `ts.digi_lsb` and `ts.cw_lsb`, and `dec_flip` (the glues aren't built on the host). The mirror itself is test_sbflip's.
+- Not done (budget): SSTV's send on LSB (`usb_dig` still refuses it; its tones need `sbflip_hz`); RTTY's and PSK's send on LSB (UHSDR's own TX, not checked); the oproto host test that STATE and the pushed SETTING carry the side after each way in. Not in this part: the per-mode side kept over power-off (waits on the store's v3, PR #6).
+- Build `tools/build-uhsdr.sh firmware-pmr171` on c273d618: rc 0, warnings 36, errors 0, layout ok (the floor passed, not the failure the brief expected), bank 1 851800 B used, 65704 B free, sectors 8-9 259343 B. Bytes this part adds: not measured (no build of master f8288b8e to compare; STATUS says master leaves about 66 KB free).
+
+### Radio rows (receive only, no key-up)
+1. RTTY 45.45/170 on 14.080-14.095: decodes on USB (default after a first pick of USB). Modes list, pick LSB: the Mode row stays RTTY, text right on the same signal (dial moved down by the mark tone's offset if needed). Pick LSB again: plain LSB.
+2. PSK31 on 14.070: as row 1, decodes on both sides near 500 Hz audio.
+3. CW near 7.030, decoder on: pick USB then LSB, the Mode row stays CW, text on both (zero-beat again after each flip).
+4. NavTex on 518 kHz (or Feld Hell): USB decodes; pick LSB, then tune the dial up 3 kHz: the same text.
+5. Leave RTTY for FM and come back: the last side picked comes back.
