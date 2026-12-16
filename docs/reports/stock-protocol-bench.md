@@ -1,6 +1,6 @@
 # Stock CAT bench: results (interim, 15 Dec 2026)
 
-Results of `docs/test-plan-2026-12-15-stock-cat.md`, run on 15 Dec 2026 from about 19:00 to 19:50 America/Los_Angeles, with Aram at the radio. Interim: A5 is part done, and A2, B, A3, A4, the R and C tests have not run. Raw logs stay local; they hold the serial number and channel 0's content.
+Results of `docs/test-plan-2026-12-15-stock-cat.md`, run on 15 Dec 2026 from about 19:00 to 19:50 America/Los_Angeles, with Aram at the radio. Interim: A1 and A5 are done; A2, B, A3, A4, the R and C tests have not run. Raw logs stay local; they hold the serial number and channel 0's content.
 
 ## Setup
 
@@ -40,9 +40,13 @@ TX-EN off. Each pair: a power-cycle, the pair as the only line request, 0x41 rea
 |---|---|---|---|---|
 | (1, 0), first run | no reply | | 1 | void: started before the radio had finished booting (rule 5 wait not met) |
 | (1, 0), re-run | 34-byte 0x41 reply | none | 1 within about 9 ms of the request, 0 after | OpenPMR right for this pair (PMR_171's table expects no reply) |
-| (0, 0) | not run yet | | | |
-| (1, 1) | not run yet | | | |
-| (0, 1) | not run yet | | | |
+| (0, 0) | 34-byte 0x41 reply | none | 0 throughout (456 reads) | OpenPMR right (PMR_171 expects no reply) |
+| (1, 1) | 34-byte 0x41 reply | TX DISABLE at the RTS rise; no click; no current rise | 0 after the lines dropped (no SWD during the run) | OpenPMR right; RTS reached the PTT path |
+| (0, 1) | 34-byte 0x41 reply | TX DISABLE at the RTS rise; no click; no current rise | 0 after the lines dropped (no SWD during the run) | OpenPMR right; RTS keys without DTR |
+
+The 0x41 reply was the same 34 bytes in all four pairs. So the stock answers CAT on USB in every line state, and the matrix in PMR_171's `Dtr_Rts_Fix.md:49-57` (a reply only with both lines high) doesn't hold for this unit: one of the artifacts the plan lists (the open-time rise, the 0x43 write, the power-cycles or stale input) must explain it. With setting 409 on, an RTS rise tries to key whatever DTR is, and TX-EN off refuses it. Unlike the mic press (below), the refused RTS key left no current rise, so on V3.7.2 the RTS path doesn't raise PA9 before the refusal.
+
+Deviations: the (1, 1) and (0, 1) pairs ran without SWD until the lines were low again, after the brown-outs below, and on Aram's call without a power-cycle before them (no STALE startup frame in either confirms it). The (0, 0) pair ran with the SWD poller, after a power-cycle.
 
 ### Every power-on: bytes waiting on the USB port
 
@@ -69,14 +73,13 @@ Found between A5 runs, then measured with the SWD poller. Not one of the plan's 
 
 What this changes for the plan:
 
-- Rule 10 holds only partly on V3.7.2: TX-EN off refuses the transmission, but not the mic press's PA9 write. Whether an RTS or CAT key attempt does the same is open; the A5 RTS-high pairs will show it.
+- Rule 10 holds only partly on V3.7.2: TX-EN off refuses the transmission, but not the mic press's PA9 write. An RTS key attempt doesn't make that write (A5, (1, 1) and (0, 1): TX DISABLE, no current rise); a CAT 0x07 key attempt is untested.
 - After any unplanned reset, check TX-EN before going on.
 - No key-up, and no PTT press, while openocd is connected.
 
 ## Steps not run, and why
 
 - R0-R8: not part of this session's scope (DTR and RTS first, on Aram's call). A1 repeats R0 and R1.
-- A5 (0, 0), (1, 1), (0, 1): pending.
-- A2, B, A3, A4: pending, after A5.
+- A2, B, A3, A4: pending.
 - C1-C6: not started.
 - End of the session: pending.
