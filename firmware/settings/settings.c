@@ -162,9 +162,6 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Used by the regional TX range and the band list." },
     { 426, 2, ST_NUM, ST_F_TX, A, 1, 2, 10, 1, "SWR trip", ":1", "", NULL, NULL,
       "Transmit stops when the SWR goes above this. 2 is the lowest: it is never off." },
-    /* pwr-watts: one power setting in watts for every band, from each band's power table (store 964) */
-    { 964, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 500, 5, "Power in watts", "", "steps", NULL, NULL,
-      "Each band's power from its power table, 1-50 W. Steps: the power step alone. A band with no table uses the step." },
     /* power-steps-3: the watt limit right after the SWR trip, a trip as it is (the owner, 9 Dec 2026) */
     { 672, 2, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "Watt limit", "", "", o_offon, NULL,
       "On by default. Transmit stops when the forward power goes over the band's limit below." },   /* power-limit */
@@ -175,6 +172,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* tx-meter: the forward and reflected readings x this, so the watt limit acts on real watts */
     { 876, 2, ST_NUM, ST_F_TX, A, 1, 50, 5000, 10, "Power meter scale", " %", "", NULL, NULL,
       "The power readings x this. 100 is the stock's. To set: watts on an outside meter / ours x 100." },
+    /* pwr-watts: one power setting in watts for every band, from each band's power table (store 964) */
+    { 964, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 500, 5, "Power in watts", "", "steps", NULL, NULL,
+      "1-50 W, from each band's power table. Steps, or a band not measured: the power step." },
     /* pwr-table: the power table's points (firmware/pwrtab, store ids 880-963); the first two pick which point */
     { ST_KEY_NONE + 54, 2, ST_NUM, ST_F_TX, A, 1, 0, 16, 1, "Power table band", "", "", NULL, NULL,
       "Which band's measured points the rows below show: the drive's band index, 0-16." },
@@ -183,7 +183,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { ST_KEY_NONE + 56, 2, ST_NUM, ST_F_TX, A, 1, 0, 25, 1, "Point step", "", "empty", NULL, NULL,
       "The power step the point was measured at, 1-25. Empty: the point is not used." },
     { ST_KEY_NONE + 57, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 2047, 1, "Point watts", "", "", NULL, NULL,
-      "In tenths of a watt: 123 is 12.3 W. The forward power an outside meter read at that step on FM." },
+      "In tenths of a watt (123: 12.3 W), as an outside meter read at that step on FM." },
     { 437, 2, ST_NUM, ST_F_TX | ST_F_HIOFF, A, 1, 40, 61, 1, "TX timer", " s", "off", NULL, NULL,
       "Transmit ends after this long, at every power level. Release PTT to key again." },
     { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 25, 1, "Tune power", "", "", o_tunepwr, NULL,
