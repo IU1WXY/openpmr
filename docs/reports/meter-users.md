@@ -26,6 +26,9 @@ Setting 876 (`pmr171_meter_scale`, default 100 = x1) goes into `m->meter_scale` 
 1. d45791d4: `meters_power_scaled` runs the stock's floors and its share of forward on the stock's own watts, then multiplies forward and reflected by the scale (dBm + 10 log10 of it). The SWR and the no-carrier figures (0.01 W, 0.001 W) are not scaled. Why, from the stock's curve (`fw/meters/meters.c` `power_from_adc`, worked in Python from its coefficients): at x1 the 0.05 W and 0.08 W floors are ADC counts 63 and 118; scaled first at x23 both fell to count 15, next to the curve's zero (count 13-14), so forward 20 counts with reflected 20 read SWR 14 (the most) and counted toward the SWR trip. Test that failed before: `test_meter_floors` in `fw/test/test_meters.c` (6 failures on the old `meters.c`, 7713 readings at scales 50-5000 off x1's floors, the 20/20 case and the trip). Passes after.
    Cost: at x23 the meter shows 0.01 W below about 1.15 W real (the stock's count 63), and the SWR is not worked out below about 1.8 W real (count 118), as at x1 in counts. Whether the stock's own display does the same is job B's (`stock-meter`).
 
+## Watt limit once a scale is set (for the owner, no change here)
+The owner's meter, FM step 25 (`docs/reports/power-run-16dec.md`, via the coordinator): 14-27 W, over 21 W on 80, 60, 40 and 17 m. The limit is HF 21 W, on by default, a trip after 25 results over (tx-plan § 1). With the meter scaled to real watts it takes those readings, so at step 25 it would trip on those bands unless the limit or the step changes. Row 10's call.
+
 ## For the tuner jobs (no change here)
 The 0.25 W floors in watts sit at count 338 at x1 and at count 19 at x23 once a scale is set (same curve). `TUN_MIN_CALC_W` (`fw/tuner/tuner.h:57`), `SWS_MIN_CALC_W` (`fw/swrsweep/swrsweep.h:35`), `SWR_MIN_CALC_POWER` (`uhsdr/.../ui/ui_driver.h:140`, used at `ui_driver.c:5200`).
 
