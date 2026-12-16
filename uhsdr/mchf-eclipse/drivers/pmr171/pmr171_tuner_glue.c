@@ -20,6 +20,10 @@
  * unkey, its time or step limit and TOT end it.  While relays move, the engine's
  * clock and readings are held, so it settles after the last pulse; the glue's
  * own clock ends a tune 3 s past the time limit whatever the engine does.
+ * The carrier is CW, as the stock's (its key helper saves the mode, sets CW,
+ * restores after): the user's mode, CW and DIGI sides, digital mode, filter and
+ * dial are kept (tun_mode_take) before the TX check, so the check is CW's, and put
+ * back at every end, and by Pmr171Tuner_PowerOff before the power-off save.
  */
 #include "uhsdr_board.h"
 #include "radio_management.h"
@@ -27,6 +31,8 @@
 #include "cat_driver.h"
 #include "config_storage.h"
 #include "ui_configuration.h"
+#include "audio_driver.h"
+#include "audio_filter.h"
 #include "pmr171_mainview_glue.h"
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txpolicy_glue.h"
@@ -163,6 +169,43 @@ static uint32_t push_ms;
 static tun_result_t end_res;
 static char status[24];
 static uint32_t change_n;
+static tun_modekeep_t mk;   /* the user's mode while the tune's carrier is in CW */
+
+static void radio_set(const tun_radio_t *r)
+{
+    if (r->mode != ts.dmod_mode || r->cw_lsb != ts.cw_lsb || r->digi_lsb != ts.digi_lsb || r->digital != ts.digital_mode) {
+        ts.cw_lsb = r->cw_lsb;
+        ts.digi_lsb = r->digi_lsb;
+        ts.digital_mode = r->digital;   /* before the set: DIGI starts its codec from it */
+        RadioManagement_SetDemodMode(r->mode);
+    }
+    df.tune_new = r->dial_hz;   /* the CW offset shift (cw_offset_shift_keep_signal) undone: applied by the main loop */
+    const uint16_t fmode = AudioFilter_GetFilterModeFromDemodMode(ts.dmod_mode);
+    if (r->filter && r->filter < AUDIO_FILTER_PATH_NUM && r->filter != ts.filter_path
+        && AudioFilter_IsApplicableFilterPath(PATH_ALL_APPLICABLE, fmode, (uint8_t)r->filter)) {
+        ts.filter_path_mem[fmode][0] = r->filter;   /* as the channels' recall: the path the chain takes as last used */
+        AudioDriver_SetProcessingChain(ts.dmod_mode, false);
+    }
+    UiDriver_UpdateDisplayAfterParamChange();
+}
+
+/* The stock's carrier: CW, the user's mode kept. */
+static void mode_cw(void)
+{
+    const tun_radio_t now = { .mode = ts.dmod_mode, .cw_lsb = ts.cw_lsb, .digi_lsb = ts.digi_lsb,
+                              .digital = ts.digital_mode, .filter = ts.filter_path, .dial_hz = df.tune_new };
+    tun_radio_t cw;
+    (void)tun_mode_take(&mk, &now, DEMOD_CW, &cw);
+    radio_set(&cw);
+}
+
+/* The user's mode back, once; outside TX only (the caller's), or at the power-off. */
+static void mode_back(void)
+{
+    tun_radio_t back;
+    if (tun_mode_give(&mk, &back))
+        radio_set(&back);
+}
 
 static txp_result_t check(void *ctx, uint32_t hz)
 {
@@ -256,6 +299,8 @@ static void end_tune(void)
         ts.tune = RadioManagement_Tune(false);
     ts.tune_power_level = saved_level;
     tuning = 0;
+    if (ts.txrx_mode != TRX_MODE_TX)
+        mode_back();   /* else on the next tick in RX */
     end_res = tn.result;
     if (end_res == TUN_RES_MATCHED)
         rec_dirty = 1;   /* written after the unkey */
@@ -283,8 +328,10 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             say = "Tune stopped";
         } else if (!rly_busy()) {
             pend_start = 0;
+            mode_cw();   /* before the TX check: the check is CW's carrier */
             const tun_result_t r = tun_start(&tn, hz);
             if (r != TUN_RES_NONE) {
+                mode_back();
                 end_res = r;
                 say = tun_result_text(r);
                 change_n++;
@@ -329,6 +376,8 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         }
     } else {
         stop_req = 0;
+        if (!tx)
+            mode_back();   /* a tune that ended in TX: the user's mode as soon as the radio is back in RX */
         if (!tx && start_req) {
             start_req = 0;
             rly_forget();
@@ -401,6 +450,16 @@ const char *Pmr171Tuner_StatusText(void)
 }
 
 int Pmr171Tuner_Busy(void) { return tuning || pend_start; }
+
+void Pmr171Tuner_PowerOff(void)
+{
+    if (!inited)
+        return;
+    if (tuning)
+        end_tune();   /* unkeyed */
+    pend_start = start_req = auto_pend = 0;
+    mode_back();      /* the user's mode in the save, whatever the TX state: the radio is going down */
+}
 
 int Pmr171Tuner_Icon(void)
 {
@@ -500,6 +559,7 @@ void Pmr171Tuner_LoadMatches(void)
 const char *Pmr171Tuner_Key(int is_long) { (void)is_long; return "The tune transmits: off in this receive-only image"; }
 const char *Pmr171Tuner_Tick(uint32_t ms) { (void)ms; return NULL; }
 int         Pmr171Tuner_Busy(void) { return 0; }
+void        Pmr171Tuner_PowerOff(void) { }
 int         Pmr171Tuner_Icon(void) { return layout() ? TUN_ICON_OFF : TUN_ICON_NONE; }
 int         Pmr171Tuner_SwrHeld(void) { return 0; }
 void        Pmr171Tuner_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
