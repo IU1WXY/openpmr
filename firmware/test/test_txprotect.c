@@ -334,6 +334,18 @@ static void test_watchdogs(void)
     CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "key-up time not known: all of dt counts");
     fresh(); swr_auto = 0; tick(); key(); tick(); in.dt_ms = 260; in.pre_key_ms = 260; tick();
     CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "pre_key_ms on a later keyed tick: ignored, the stall counts");
+    /* #86 review: the key-up inside the 10 ms block (VOX, FT8, APRS) stamps the drive-on after the tick's ms */
+    CHECK(txpr_pre_drive_ms(1000, 1245, 1100) == 100, "drive-on inside the span: the part before it");
+    CHECK(txpr_pre_drive_ms(1000, 1245, 1245) == 245, "drive-on at ms: all of dt before it");
+    CHECK(txpr_pre_drive_ms(1000, 1245, 1250) == 245, "drive-on after ms (same pass): all of dt before it");
+    CHECK(txpr_pre_drive_ms(1000, 1245, 990) == 0, "a stale stamp before the last tick: all of dt counts");
+    CHECK(txpr_pre_drive_ms(0xFFFFFF00u, 0x10u, 0x14u) == 0x110u, "after ms across the SysTick wrap");
+    CHECK(txpr_pre_drive_ms(0xFFFFFF00u, 0x10u, 0x4u) == 0x104u, "inside the span across the wrap");
+    fresh(); swr_auto = 0; tick(); key(); in.dt_ms = 245; in.pre_key_ms = txpr_pre_drive_ms(1000, 1245, 1250); tick();
+    in.dt_ms = 10; in.pre_key_ms = 0; tick();
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "245 ms pass, key-up after its ms, 10 ms keyed: no NO_SWR");
+    ticks(23); CHECK(!out.unkey, "240 ms keyed with no SWR result");
+    tick(); CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "250 ms keyed: NO_SWR");
     fresh(); swr_auto = 0; in.swr_scan = 1; tick(); key(); ticks(100);
     CHECK(!out.unkey, "VSWR scan: no SWR watchdog");
 

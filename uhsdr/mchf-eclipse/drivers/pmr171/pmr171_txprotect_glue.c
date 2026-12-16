@@ -141,8 +141,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     uint32_t pre = 0;                   // of dt, the time before the drive went on: not keyed
     if (keyed && drive_set)
     {
-        const uint32_t before = drive_ms - last_ms;
-        pre = before <= dt ? before : 0u;   // a stamp outside this tick's span: all of dt counts
+        pre = txpr_pre_drive_ms(last_ms, ms, drive_ms);  // a drive-on after ms (the key-up later in this pass): all of dt
         drive_set = 0;
     }
     last_ms = ms;
