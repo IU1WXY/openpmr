@@ -13,5 +13,18 @@ The stock's key helper saves the mode and the power level, sets CW, steps the le
 1. `firmware/tuner`: `tun_mode_take` / `tun_mode_give`, a keeper for the radio's mode, CW side, DIGI side, digital mode, filter and dial. A second take while held keeps the first (never saves CW as the user's mode); give works once. Commit: see below.
 2. `test_tuner`: every mode (LSB, USB, CW, AM, FM, DIGI, each with its own sides and filter) through eleven ends: matched, failed, refused by the TX range, refused by TX lock, refused at the key-up, an SWR trip, PTT, stop, power up, unkeyed, power-off in the middle. Each comes back the same; the range and lock refusals never key.
 
+3. Glue (`pmr171_tuner_glue.c`, commit f31e2d6b): before `tun_start` the radio's mode is taken and CW set (`mode_cw`), so the TX check and every key-up check are CW's: `Pmr171TxPolicy_CheckTx` then also checks the CW carrier offsets (sidetone, 750 Hz). The mode goes back on a refused start, in `end_tune` when in RX, else on the next RX tick, and in the new `Pmr171Tuner_PowerOff`, which `ui_driver.c` calls before the power-off save and before `UiDriver_SaveForRestart`'s save (a tune in the middle ends unkeyed, and the tune power level goes back too). The dial is put back explicitly, so UHSDR's CW offset shift on a mode change can't move it. Protections, TX checks and the power step are unchanged.
+
+## Defaults chosen
+- CW side: the user's own `ts.cw_lsb` (USB-side unless they chose CW-L). Filter during the tune: CW's own last used.
+- Not covered: a band change or a menu save in the few ticks between the tune's start and its key-up (RX) would store CW for that band; not tested.
+
+## Checks
+- `test_tuner` on 6d0f6e09: 1093 checks, 0 failed (run alone). A mutation (take always saves) gave 132 failures, so the new checks bite.
+- On the merge 256567ad (master merged, no conflicts): `make check test` under the build lock, detached, pid 1800167, log `build/tuner-cw-carrier-tests.log`: result not known at hand-back.
+- `tools/build-uhsdr.sh firmware-pmr171`, pid 1755049, log `build/tuner-cw-carrier-build.log`: queued on the build lock since about 23:38 local, result not known; it builds whatever the worktree holds when it starts.
+- An earlier `make check test` run beside the queued build timed out at 280 s under load 10-12 (no result); a second, unlocked, was stopped on the coordinator's note.
+
 ## Next
-The glue (`pmr171_tuner_glue.c`): take and set CW before `tun_start`, give back at every end and in a new `Pmr171Tuner_PowerOff` called before the power-off save.
+- Read the two logs above; then `tools/build-uhsdr.sh firmware-pmr171-rx`, `tools/panelsim/check.py` (the glue calls new UHSDR functions; panelsim links `audio_filter.c`, `radio_management.c`, `ui_driver.c`, so no stub should be needed: not checked) and `pytest tools/txtick`, all on the final commit.
+- At the radio (owner): one tune from each of USB, LSB, CW, FM, AM, DIGI; check the carrier is CW and the mode, side, filter and dial come back; then a power-off in the middle of a tune.
