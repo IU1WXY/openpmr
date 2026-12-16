@@ -18,3 +18,10 @@ Q1 core list; Q2 phone and Bluetooth after 1.0 (web and Linux and Windows apps i
 
 ## Job
 Commit: see the branch's last commit. Draft PR: see the hand-back. Next: the coordinator reads the questions to the owner.
+
+## Fix round (16 Dec 2026, after the co-maintainer's review of PR #59)
+- Release sign-off: `docs/release-1-roadmap.md` (no-tester-gate line, § After release, the build-step line), `docs/roadmap.md` (§ 1.0 public, item 70) now say 1.0 is tagged when both maintainers agree (`CONTRIBUTING.md`); the owner's word stays for going public (`LAUNCH.md`). The must list has a new "Sign-off" line: the co-maintainer has checked the finished TX work first.
+- CI (issue #9): moved from "Can wait" into the must list: the two firmware builds and the host tests on each pull request; radio tests stay by hand.
+- "Where we stand" and the `docs/coverage.md` summary now carry the 16 Dec figures from `docs/reports/power-run-16dec.md` (FM 14 / 27 / 19-23 W, CW 4-22 W, through an external tuner that could not tune 30 m and 15 m); SSB, AM and the digital modes stay "not measured".
+- README "their own radio" to "his own radio": separate commit, public text, waits for the owner's OK.
+- Noticed, not changed (not in the review): the must list's TX line still says "CW's 10 W against FM's 23-25 W"; the 16 Dec run shows CW from 4 to 22 W by band. For the next review.

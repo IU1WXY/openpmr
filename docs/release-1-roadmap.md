@@ -6,7 +6,7 @@ Written 3 Dec 2026 02:25 UTC by the coordinator, after the owner's "We got a ton
 Brought up to date 16 Dec 2026 from `docs/reports/stable-plan.md`, README and `docs/reports/power-run-16dec.md`. The 3 Dec text it replaces said no key-up, no stick install and no kept settings had been tried.
 
 - Our image runs on the radio: screen, spectrum, waterfall and receive audio (the owner, 1 Dec 2026: "The sound is great"); on 15 Dec, receive and audio on 80, 40 and 20 m, and every mode set and read back by CAT and by the link (README).
-- TX has been keyed on the radio: FM on 40 m, step 25, read 23-25 W on the owner's meter (STATUS, 15 Dec). SSB, AM, the digital modes and the other bands are not measured. The SWR trip was seen acting: on 60 m at SWR 4 it tripped very quickly (16 Dec). The other protections are merged and never seen to act.
+- TX has been keyed on the radio: FM on 40 m, step 25, read 23-25 W on the owner's meter (STATUS, 15 Dec). On 16 Dec the owner measured FM and CW at step 25 on every HF band from 160 m to 10 m (`docs/reports/power-run-16dec.md`, through an external tuner): FM gave 14 W on 160 m, 27 W on 80 m and 19 to 23 W on 60 m to 10 m; CW gave 4 to 22 W, lowest on 30 m and 15 m, where the external tuner could not tune, so those two may not be the radio's output. SSB, AM and the digital modes are not measured. The SWR trip was seen acting: on 60 m at SWR 4 it tripped very quickly (16 Dec). The other protections are merged and never seen to act.
 - Installing by USB stick and going back to stock V3.7.2 by stick were done on 7 Dec 2026 and checked byte for byte against the radio's original backup; the update over the cable from the app and from `pmr171 fw update` on 6 and 7 Dec (README). Each way twice, with sectors 0, 14 and 15 and the EEPROM read after each, is still to run on the candidate's file.
 - The Linux desktop app connects, controls and updates the radio (README). Not known: a Windows build, and test.11's web app on the radio.
 - Of the rows of `docs/coverage.md` with a state (75, counted in stable-plan): 0 done on the radio, 31 merged and host-tested, 7 in progress, 30 planned, 7 not planned.
@@ -21,7 +21,7 @@ What that settles:
 - **1.0 is the core** below; the rest of `docs/coverage.md` comes in 1.x, one finished feature per release. Our own tuner search may be the default once the radio shows it reliable. The SWR trip was seen acting (60 m, SWR 4, 16 Dec).
 - **The phone app and Bluetooth control come after 1.0.** The web app and the Linux and Windows desktop apps are in 1.0.
 - **VHF and UHF TX are in 1.0** (vu-trace, test row 21, then the job that sets the confirm).
-- **No tester gate.** The 2-week window with 5 to 10 testers is dropped; 1.0 is tagged on the owner's word (`LAUNCH.md`). Phase F below stays the way to bring in testers for the first public release, with no required length.
+- **No tester gate.** The 2-week window with 5 to 10 testers is dropped; 1.0 is tagged when both maintainers agree (`CONTRIBUTING.md`, a release goes out when both maintainers agree), and the owner's word (`LAUNCH.md`) stays needed for going public. Phase F below stays the way to bring in testers for the first public release, with no required length.
 - **A duty-cycle limit and temperature derating are in 1.0** (`pa-derate`, after the heat run). The TX timer today stops a key-up after 40 to 60 s, or is off; its default is 60 s (setting 437). No duty-cycle limit exists yet.
 - **UHSDR parts are rewritten before 1.0 only where a fault was seen on the radio.** The rest of work-plan phase 2 comes after 1.0.
 - **A tuner match memory per part of a band, and a review of how the storage is used**: job `tuner-memory` (brief `docs/briefs/tuner-memory.md`).
@@ -45,9 +45,11 @@ Must be finished, by area (state: the stable-plan's, 16 Dec; "not known" where i
 - Apps and link: the web app on the radio (not known); keypad entry and RIT/XIT over the link; every setting from the app (work-plan phase 5.1).
 - Updating and recovery: test-record Group A on the candidate's file; the flash room (the store move, then `layout-11`); an unknown board running receive only.
 - Docs: the manual; README's lists; this roadmap and `docs/coverage.md` kept current; the release tools' gaps (`docs/release-checklist.md`).
+- Sign-off: the co-maintainer (aramder) has checked the finished TX work before 1.0 is tagged, as both maintainers agreed (#49).
+- CI (issue #9): the two firmware builds and the host tests run on each pull request; radio tests stay as they are, run by hand.
 - Testing: the radio rows owed (tx-plan §2 rows 1-21, tuner-plan §2 rows 1-8, power-watts' per-band rows, the heat run), then the must-pass set on the candidate's exact file.
 
-Can wait for 1.x or later: the phone app and Bluetooth control; Ethernet and remote over the internet; hopping and encryption on air (parked by the owner until after a stable release, TX hops stay refused); DMR jobs; our own Hamlib driver; the 30 planned coverage rows, one finished feature per release; more power or a PA limit above 70 C; tests on a TBR-119 or Q900; CI on every PR (issue #9).
+Can wait for 1.x or later: the phone app and Bluetooth control; Ethernet and remote over the internet; hopping and encryption on air (parked by the owner until after a stable release, TX hops stay refused); DMR jobs; our own Hamlib driver; the 30 planned coverage rows, one finished feature per release; more power or a PA limit above 70 C; tests on a TBR-119 or Q900.
 
 Order of work and the radio sittings: `docs/reports/stable-plan.md` § 4 (nine sittings with the owner at the radio, each key-up told to the owner first).
 
@@ -62,7 +64,7 @@ TX, in order, each step after the one before:
 4. With the owner there, the P6 wires secured: the stock keyed with SWD reads to confirm the pins, then our build.
 5. T0-T8 of `docs/test-record.md` on our build, each key-up with the owner's OK.
 
-In the build: the radio's apps on master (ABOUT, GPS, FT8, TEXT, APRS, HFSS, VSWR, LINKS, KEYS, A-CALL, MUSIC, DMR), the web app, the desktop app (`app/`), battery-colour, the `development/` folder (hidden settings, hardware dump). Held out: store-v2 until its device run passes (the owner's OK). Then `docs/release-checklist.md` steps 1-7; the tag and publishing need the owner's word.
+In the build: the radio's apps on master (ABOUT, GPS, FT8, TEXT, APRS, HFSS, VSWR, LINKS, KEYS, A-CALL, MUSIC, DMR), the web app, the desktop app (`app/`), battery-colour, the `development/` folder (hidden settings, hardware dump). Held out: store-v2 until its device run passes (the owner's OK). Then `docs/release-checklist.md` steps 1-7; the tag needs both maintainers' agreement (`CONTRIBUTING.md`) and publishing needs the owner's word.
 
 ## The owner's decisions (3 Dec 2026)
 
@@ -127,7 +129,7 @@ Later betas: updates by cable from the web app (device test 1 decides); Bluetoot
 The owner, 3 Dec 2026: "push daily updates on the github after release until the project is stabilized".
 - Each day with changes: the source pushed and a beta build published, after the merge check and the no-key-up device rows pass on our radio. A TX path change waits for its TX test with the owner there. No update on a day without changes. Every build with its source and SHA-256 (GPLv3).
 - A daily routine, set up at release, does the build, the checks and the notes; testers' bug reports become test rows.
-- Stable: the owner dropped the 2-week gate (16 Dec 2026, "4. No"). 1.0 is tagged on the owner's word once the "1.0 stable" list above holds. Then releases go back to `RELEASE.md`'s pace, one per finished feature.
+- Stable: the owner dropped the 2-week gate (16 Dec 2026, "4. No"). 1.0 is tagged when both maintainers agree (`CONTRIBUTING.md`), once the "1.0 stable" list above holds. Then releases go back to `RELEASE.md`'s pace, one per finished feature.
 
 ## When
 
