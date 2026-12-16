@@ -175,6 +175,15 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* tx-meter: the forward and reflected readings x this, so the watt limit acts on real watts */
     { 876, 2, ST_NUM, ST_F_TX, A, 1, 50, 5000, 10, "Power meter scale", " %", "", NULL, NULL,
       "The power readings x this. 100 is the stock's. To set: watts on an outside meter / ours x 100." },
+    /* pwr-table: the power table's points (firmware/pwrtab, store ids 880-963); the first two pick which point */
+    { ST_KEY_NONE + 54, 2, ST_NUM, ST_F_TX, A, 1, 0, 16, 1, "Power table band", "", "", NULL, NULL,
+      "Which band's measured points the rows below show: the drive's band index, 0-16." },
+    { ST_KEY_NONE + 55, 2, ST_NUM, ST_F_TX, A, 1, 1, 6, 1, "Power table point", "", "", NULL, NULL,
+      "Which of the band's 6 measured points the rows below show." },
+    { ST_KEY_NONE + 56, 2, ST_NUM, ST_F_TX, A, 1, 0, 25, 1, "Point step", "", "empty", NULL, NULL,
+      "The power step the point was measured at, 1-25. Empty: the point is not used." },
+    { ST_KEY_NONE + 57, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 2047, 1, "Point watts", "", "", NULL, NULL,
+      "The forward power an outside meter read at that step on FM." },
     { 437, 2, ST_NUM, ST_F_TX | ST_F_HIOFF, A, 1, 40, 61, 1, "TX timer", " s", "off", NULL, NULL,
       "Transmit ends after this long, at every power level. Release PTT to key again." },
     { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 25, 1, "Tune power", "", "", o_tunepwr, NULL,

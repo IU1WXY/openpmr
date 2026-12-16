@@ -122,6 +122,7 @@ static bool bottom_on;
 static ua_links_t links;
 static const char *refused;   /* SET's message when the TX policy refused a value */
 static const char busy[] ST_BANK2 = "Not while transmitting";
+static uint8_t pt_slot, pt_point = 1u;   /* pwr-table: the power table point the Point rows show */
 static uint8_t sat_row;            /* settings-g11: the Satellite row's pick */
 static uint16_t act_armed = 0xFFFFu;   /* settings-g11: the replacing action row asked once, or none */
 static const char m_again[] ST_BANK2 = "Replaces channels: press again", m_working[] ST_BANK2 = "Working",
@@ -413,6 +414,14 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_WATT_VU:   return pmr171_watt_w[1];
     case ST_R_PA_TEMP:   return pmr171_pa_temp_limit;
     case ST_R_METER_SCALE: return pmr171_meter_scale;   /* tx-meter */
+    case ST_R_PT_SLOT:   return pt_slot;                /* pwr-table: which point the next two rows show */
+    case ST_R_PT_POINT:  return pt_point;
+    case ST_R_PT_STEP:
+    case ST_R_PT_WATTS: {
+        const uint16_t *p = Pmr171EepromCal_PwrPoint(pt_slot, (uint8_t)(pt_point - 1u));
+        const uint16_t v = p && *p != 0xFFFFu ? *p : 0u;
+        return row == ST_R_PT_STEP ? (int32_t)(v >> PWRTAB_STEP_SHIFT) : (int32_t)(v & PWRTAB_DW_MASK);
+    }
     case ST_R_TUNE_PWR:  return ts.tune_power_level;
     case ST_R_MIC_SRC:   return ts.tx_audio_source;
     case ST_R_MIC_GAIN:  return ts.tx_gain[TX_AUDIO_MIC];
@@ -877,6 +886,16 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_WATT_VU:   pmr171_watt_w[1] = (uint8_t)v; break;
     case ST_R_PA_TEMP:   pmr171_pa_temp_limit = (uint8_t)v; break;   /* pa-temp-limit: 40-70 degC */
     case ST_R_METER_SCALE: pmr171_meter_scale = (uint16_t)v; break;   /* tx-meter: the meters read it at their next result */
+    case ST_R_PT_SLOT:   pt_slot = (uint8_t)v; break;   /* pwr-table */
+    case ST_R_PT_POINT:  pt_point = (uint8_t)v; break;
+    case ST_R_PT_STEP:
+    case ST_R_PT_WATTS: {
+        uint16_t *p = Pmr171EepromCal_PwrPoint(pt_slot, (uint8_t)(pt_point - 1u));
+        const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT);
+        if (!p || (row == ST_R_PT_STEP ? pwrtab_set_step(m, p, (uint8_t)v) : pwrtab_set_dw(p, (uint16_t)v)))
+        { refused = "No power table on this band"; return 1; }
+        break;
+    }
     case ST_R_TUNE_PWR:  ts.tune_power_level = (uint8_t)v; break;   /* a PA_LEVEL_*, or keep current */
     case ST_R_MIC_SRC:
         ts.tx_audio_source = (uint8_t)v;
@@ -1052,9 +1071,16 @@ void st_row_text(unsigned row, int32_t v, char *buf, size_t n)
 #ifdef PMR171_CAT
     if (row == ST_R_SAT_LIST && n)
         Pmr171Sat_RowText((uint8_t)v, buf, (uint8_t)(n > 255 ? 255 : n));
-#else
-    (void)row; (void)v;
 #endif
+    if (row == ST_R_PT_WATTS && n >= 9u && v >= 0 && v <= (int32_t)PWRTAB_DW_MAX) {   /* pwr-table: 0.1 W as "12.3 W" */
+        char t[9];
+        unsigned i = sizeof t, w = (unsigned)v;
+        t[--i] = 0; t[--i] = 'W'; t[--i] = ' ';
+        t[--i] = (char)('0' + w % 10u); t[--i] = '.'; w /= 10u;
+        do { t[--i] = (char)('0' + w % 10u); w /= 10u; } while (w && i);
+        memcpy(buf, t + i, sizeof t - i);
+    }
+    (void)row; (void)v;
 }
 
 static int text_set(void *ctx, unsigned row, const char *t)
