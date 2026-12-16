@@ -20,5 +20,15 @@ The brief names `tools/run.py`; the row is in `tools/swd/run.py` (the file that 
 - `rly` layout: `tun_rly_t` (want, latched, known, then hold/g/prev bytes, pulses, fails): 6 words.
 - The row reads our firmware's shadows of the expander outputs, not the chips' pins: the owner's ears check the clicks.
 
+## Checks (not finished: the call budget ran out while the builds waited on the build lock)
+- Base `firmware-pmr171` on `beb2c2ad` (before any fork change): rc 0, 314 s; `.bin` kept as `build/tuner-relay-image/base-fw-i40h7-pmr171.bin`, SHA-256 starts `8f6107fb110130bb`.
+- `tools/swd` tests `-k "tuner_relays or symbol"`: 23 passed on `9a0d8d1c`. The full `tools/swd` run was cut off by its 170 s timeout (not a failure, not a pass).
+- `make -s -C firmware check test`: started on `66ce37f1`, stopped by me on the coordinator's note (it ran beside a queued build); no result.
+- `66ce37f1` merges `origin/master` (10 commits, 0 conflicts, docs only: no fork file).
+- Full check needed: the coordinator runs `tools/merge-check.sh`.
+
 ## Next
-- Base `firmware-pmr171` built on `beb2c2ad` (no fork change yet): rc 0, `.bin` SHA-256 starts `8f6107fb110130bb`. Then: the two builds on `fea71b54` (pid 1763571), the byte compare, the checks, merge `origin/master`, the draft PR.
+- Running, handed back: pid 1763571 (process group 1763573), waiting on the build lock at 03:52 UTC; it builds `firmware-pmr171`, then `firmware-pmr171-tunerrelays`, from the sources of `fea71b54` (unchanged since). Logs: `build/tuner-relay-image-firmware-pmr171.log`, `build/tuner-relay-image-firmware-pmr171-tunerrelays.log`.
+- When it ends: both rc 0; `cmp build/tuner-relay-image/base-fw-i40h7-pmr171.bin build/uhsdr/fw-i40h7-pmr171.bin` must print nothing (the normal image unchanged); `arm-none-eabi-nm build/uhsdr/fw-i40h7-pmr171-tunerrelays.elf` must list `rly`, `tuning.lto_priv.N`, `pend_start.lto_priv.N` once each.
+- Then the host tests under the lock, detached: `flock -w 1500 "${XDG_RUNTIME_DIR:-/tmp}/pmr171-build.lock" tools/capped.sh make -s -C firmware check test`, and the full `tools/swd` pytest.
+- The owner at the radio: `docs/device-runs.md`, "Plan: the tuner relays on our image" (no key-up; listen for clicks).
