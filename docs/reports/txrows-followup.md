@@ -18,8 +18,13 @@ Branch `txrows-followup`, stacked on `tx-rows` (PR #34, which holds #30) and `fe
 ## Tests on d02ced60
 `tools/swd/test_run.py -k "tx_row or txlast or probe"`: 45 passed (the tx-row tests, `test_diag_txlast`, #45's probe tests, the 4 new ones). Full host suite left to the merge-check queue.
 
-## Not in this job (aramder's second review, not in the brief)
-- "still keyed" prints at the row's time plus 60 s; XIT is not a guard; row 10's setting name if #61 merges. Left for a next job.
+## Second review (aramder), code in 6fadc4aa
+1. "still keyed ... unkey now" now prints once, KEY_GRACE_S (2 s, a default chosen here: the release and one poll) after the row's key time: its hold, or the end of its trip window where it has one (row 18: 42 s, the TX timer's latest trip, so 44 s). The row then waits for the unkey as before, up to hold + 60 s. Test: `test_tx_row_still_keyed_at_the_rows_key_time` (fails on 6664d673).
+2. XIT: a key-up row refuses while R/X has XIT picked (`'pmr171_uikeys_glue.c'::st.rx.sel` = 2, a new field) or the field can't be read, as for split. RIT is no guard: uikeys.h says RIT moves receive only (`ts.rit_value`). Tests: two rows in `test_tx_row_guards_refuse_before_any_key_up` (fail on 6664d673); `test_tx_row_rit_is_no_guard`. The gdb expression for a file's static is checked only against the stand-in gdb: no built ELF was at hand.
+3. Row 10 reads setting 673 (and 672 where the image has it) by id: gdb prints `ConfigEntryInfo` (the RAM value the store loads) and `st_table` (its label and range), cached by the ELF's hash; the row shows and checks each value before the key-up, named as the image names it ("HF watt limit" before #61, "Watt protection" after), and refuses when it isn't 10 W (and on). Tests: `test_tx_row_10_reads_the_watt_setting_by_id`, three guard rows (fail on 6664d673). Not checked on a real ELF either.
+- Fixture: tx_rig gained `xit`, `tables` and `watt` (default 1 and 10 W, so row 10's earlier tests pass its new guard); the stand-in gdb answers `print NAME` from STANDIN_GDB_PRINT. No assertion weakened.
+- Out of date: `docs/device-runs.md` row 10 still says "watt limit on, HF 10 W" (not changed here).
+- Tests on 6fadc4aa: tools/swd/test_run.py -k "tx_row or txlast or probe": 53 passed, 290 deselected in 146.87s (0:02:26)
 
 ## Next
 Draft pull request open; the coordinator's merge check runs the full suite.
