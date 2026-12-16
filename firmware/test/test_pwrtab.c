@@ -99,11 +99,11 @@ static void test_interpolation(void)
         }
         /* 12.5 W between 8 W at step 10 and 18 W at step 15, on the root of P: step 12.5 */
         CHECK(st == PWRTAB_OK && d.measured && near(d.step, 12.5f) && d.top_step == 25u && d.top_dw == 500u);
-        CHECK(near(d.factor, (float)t.row[slot] / 100.0f * 0.55f * 12.5f / 25.0f));
+        CHECK(near(d.factor, (float)t.row[slot] / 100.0f * 0.55f * 12.5f / 25.0f * eepromcal_drive_cap(P6, 2, slot)));   /* cap-80m's scale (merged) */
         CHECK(near(d.peak_dw, 125.0f) && near(d.carrier_dw, 125.0f));
         /* variant 3: the factor between the whole steps' B (12: S 9, 13: S 10) */
         CHECK(pwrtab_drive(P6, 3, &t, slot, 0, pts, PWRTAB_K_STEADY, 125, 0, &d) == PWRTAB_OK && near(d.step, 12.5f));
-        CHECK(near(d.factor, ((float)t.b[slot][8] + (float)t.b[slot][9]) / 2.0f / 100.0f * 0.55f));
+        CHECK(near(d.factor, ((float)t.b[slot][8] + (float)t.b[slot][9]) / 2.0f / 100.0f * 0.55f * eepromcal_drive_cap(P6, 3, slot)));
         /* on a point: its step; 2 W, the anchor's point, is used */
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 320, 0, &d) == PWRTAB_OK && near(d.step, 20.0f));
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 20, 0, &d) == PWRTAB_OK && near(d.step, 5.0f));
@@ -215,7 +215,7 @@ static void test_refused(void)
         /* Q2: not measured (blank, or only points under 2 W): the user's step, marked */
         memset(pts, 0xFF, sizeof pts);
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 100, 7, &d) == PWRTAB_UNMEASURED && !d.measured
-              && near(d.step, 7.0f) && near(d.factor, 0.70f * 0.55f * 7.0f / 25.0f) && d.top_step == 0u);
+              && near(d.step, 7.0f) && near(d.factor, 0.70f * 0.55f * 7.0f / 25.0f * eepromcal_drive_cap(P6, 2, slot)) && d.top_step == 0u);
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 100, 30, &d) == PWRTAB_UNMEASURED && near(d.step, 25.0f));
         CHECK(pwrtab_drive(P6, 2, &t, slot, 1, pts, PWRTAB_K_STEADY, 100, 30, &d) == PWRTAB_UNMEASURED && near(d.step, 12.0f));
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 100, 0, &d) == PWRTAB_UNMEASURED && near(d.step, 1.0f));
@@ -307,6 +307,142 @@ static void test_saturating(void)
     CHECK(c.st == PWRTAB_FALLING);
 }
 
+/* pwr-watts: the drive for the power setting in watts (pwrtab_tx_factor) and the 28 MHz loop's target */
+static void hfp_fill(eepromcal_hfp_t *t)
+{
+    memset(t, 0, sizeof *t);
+    t->row_ok = 1u;
+    t->b_ok = 1u;
+    for (unsigned i = 0; i < EEPROMCAL_HFP_SLOTS; i++) {
+        t->row[i] = (uint16_t)(50u + i);
+        for (unsigned k = 0; k < EEPROMCAL_HFP_STEPS; k++)
+            t->b[i][k] = (uint8_t)(10u + 4u * k + i);
+    }
+}
+
+static void test_watts(void)
+{
+    eepromcal_hfp_t t;
+    hfp_fill(&t);
+    const pwrtab_model_t *m = pwrtab_model(P6, 2);
+    uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS];
+    for (unsigned r = 0; r < PWRTAB_ROWS; r++)
+        square_law(tab[r]);
+    const uint16_t sets[] = { 10, 25, 125, 320, 500 };
+    unsigned slots = 0;
+    for (uint8_t variant = 2; variant <= 3; variant++)
+    for (uint8_t slot = 0; slot < EEPROMCAL_HFP_SLOTS; slot++) {
+        float step_f = 0, f = -1;
+        const int step_ok = eepromcal_hfp_factor(P6, variant, &t, slot, 0, eepromcal_hfp_step(25, 0), &step_f);
+        if (pwrtab_row(m, slot) < 0) {
+            /* a slot with no row: the step as before, whatever the setting */
+            CHECK(pwrtab_tx_factor(P6, variant, &t, 0, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 200, 25, &f, NULL)
+                  == step_ok && (!step_ok || f == step_f));
+            continue;
+        }
+        slots++;
+        float top_f = 0;
+        CHECK(eepromcal_hfp_factor(P6, variant, &t, slot, 0, 25, &top_f));
+        for (unsigned i = 0; i < sizeof sets / sizeof sets[0]; i++) {
+            pwrtab_drive_t d, o;
+            CHECK(pwrtab_tx_factor(P6, variant, &t, 0, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, sets[i], 25, &f, &o) == 1);
+            /* the table's drive, not the user's step 25 */
+            CHECK(pwrtab_drive(P6, variant, &t, slot, 0, tab[pwrtab_row(m, slot)], PWRTAB_K_STEADY, sets[i], 25, &d) == PWRTAB_OK);
+            CHECK(f == d.factor && o.factor == f && o.measured == 1u && near(o.carrier_dw, (float)sets[i]));
+            CHECK(f <= top_f && (sets[i] == 500 ? f == top_f : f < step_f));
+        }
+        /* 12.5 W on a square-law table: step 12.5, whatever the user's step */
+        float f2 = 0;
+        CHECK(pwrtab_tx_factor(P6, variant, &t, 0, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 125, 3, &f2, NULL) == 1);
+        CHECK(pwrtab_tx_factor(P6, variant, &t, 0, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 125, 25, &f, NULL) == 1 && f == f2);
+        /* PWR-W off (0): the step as before, table or not */
+        for (uint8_t us = 1; us <= 25; us += 6) {
+            float sf = 0;
+            const int ok = eepromcal_hfp_factor(P6, variant, &t, slot, 0, eepromcal_hfp_step(us, 0), &sf);
+            CHECK(pwrtab_tx_factor(P6, variant, &t, 0, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 0, us, &f, NULL) == ok && f == sf);
+        }
+    }
+    CHECK(slots == 2u * pwrtab_rows(m));
+
+    /* never past the slot's top: steps 22 and 25 each under 0.3 dB over the one below, the top is step 20 (32 W) */
+    const uint8_t s1[] = { 5, 10, 15, 20, 22, 25 };
+    const uint16_t w1[] = { 20, 80, 180, 320, 330, 335 };
+    set(tab[3], s1, w1, 6);
+    const uint8_t slot3 = 3;
+    CHECK(pwrtab_row(m, slot3) == 3);
+    float f20 = 0, f25 = 0, f = 0;
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, slot3, 0, 20, &f20) && eepromcal_hfp_factor(P6, 2, &t, slot3, 0, 25, &f25) && f20 < f25);
+    pwrtab_drive_t o;
+    for (uint16_t w = 320; w <= 500; w += 30) {
+        CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, slot3, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, w, 25, &f, &o) == 1);
+        CHECK(near(f, f20) && o.top_step == 20u && o.top_dw == 320u && (w == 320 ? o.st == PWRTAB_OK : o.st == PWRTAB_MAX));
+    }
+    square_law(tab[3]);
+
+    /* never past cap-80m: the 80 m slot's factor at the table's top is the capped one, below the uncapped rule */
+    const int r80 = pwrtab_row(m, EEPROMCAL_BI_80M);
+    CHECK(r80 >= 0);
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, EEPROMCAL_BI_80M, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 500, 25, &f, NULL) == 1);
+    const float raw = (float)t.row[EEPROMCAL_BI_80M] / 100.0f * EEPROMCAL_HFP_CAP;
+    CHECK(near(f, raw * eepromcal_drive_cap(P6, 2, EEPROMCAL_BI_80M)) && f < raw);
+    for (uint16_t w = 10; w <= 500; w += 10) {
+        CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, EEPROMCAL_BI_80M, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, w, 25, &f, NULL) == 1);
+        CHECK(f <= raw * eepromcal_drive_cap(P6, 2, EEPROMCAL_BI_80M) + 1e-6f);
+    }
+
+    /* a band not measured (Q2): the user's step, as today, at any setting */
+    memset(tab[5], 0xFF, sizeof tab[5]);
+    for (uint8_t us = 1; us <= 25; us += 4) {
+        float sf = 0;
+        CHECK(eepromcal_hfp_factor(P6, 2, &t, 5, 0, eepromcal_hfp_step(us, 0), &sf));
+        CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 5, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 200, us, &f, &o) == 1);
+        CHECK(f == sf && o.st == PWRTAB_UNMEASURED && o.measured == 0u);
+    }
+    square_law(tab[5]);
+
+    /* between bands: never above the neighbour's drive for the same setting */
+    for (unsigned i = 0; i < PWRTAB_POINTS; i++)
+        tab[7][i] = tab[6][i] ? pwrtab_pack((uint8_t)(tab[6][i] >> PWRTAB_STEP_SHIFT), (uint16_t)((tab[6][i] & PWRTAB_DW_MASK) * 2u)) : 0u;
+    float fa = 0, fb = 0;
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 6, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 200, 25, &fa, NULL) == 1);
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 7, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 200, 25, &fb, NULL) == 1 && fb < fa);
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 6, 7, PWRTAB_K_STEADY, 200, 25, &f, NULL) == 1 && f == fb);
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 7, 6, PWRTAB_K_STEADY, 200, 25, &f, NULL) == 1 && f == fb);
+    square_law(tab[7]);
+
+    /* refused: a falling table, a setting out of range, no factor */
+    const uint16_t w2[] = { 20, 80, 70, 320, 320 };
+    set(tab[4], s1, w2, 5);
+    f = 1;
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 200, 25, &f, NULL) == 0 && f == 0.0f);
+    square_law(tab[4]);
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 5, 25, &f, NULL) == 0 && f == 0.0f);
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 501, 25, &f, NULL) == 0);
+    eepromcal_hfp_t none;
+    memset(&none, 0, sizeof none);
+    CHECK(pwrtab_tx_factor(P6, 2, &none, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 200, 25, &f, NULL) == 0);
+    CHECK(pwrtab_tx_factor(P6, 2, &none, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 0, 25, &f, NULL) == 0);
+
+    /* Q3: SSB reads the table at the set peak, AM at a quarter (the carrier) */
+    pwrtab_drive_t ds, da;
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_SSB, 320, 25, &fa, &ds) == 1 && near(ds.step, 20.0f));
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_AM, 320, 25, &fb, &da) == 1 && near(da.step, 10.0f) && fb < fa);
+
+    /* the 28 MHz FM loop's target: the set watts, the slot's top past it, never above the stock's 20 W */
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 125, 25, &f, &o) == 1);
+    CHECK(near(pwrtab_loop_target_w(&o, 125, 20.0f, 20.0f), 12.5f));
+    CHECK(near(pwrtab_loop_target_w(&o, 0, 16.0f, 20.0f), 16.0f));       /* PWR-W off: the step's */
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 500, 25, &f, &o) == 1);
+    CHECK(near(pwrtab_loop_target_w(&o, 500, 4.0f, 20.0f), 20.0f));
+    set(tab[4], s1, w1, 6);                                              /* top 32 W: 50 W set gives 32 W, held to 20 */
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 150, 25, &f, &o) == 1);
+    CHECK(near(pwrtab_loop_target_w(&o, 150, 4.0f, 20.0f), 15.0f));
+    memset(tab[4], 0, sizeof tab[4]);                                    /* not measured: the step's */
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 150, 25, &f, &o) == 1);
+    CHECK(near(pwrtab_loop_target_w(&o, 150, 4.0f, 20.0f), 4.0f));
+    CHECK(near(pwrtab_loop_target_w(NULL, 150, 4.0f, 20.0f), 4.0f));
+}
+
 int main(void)
 {
     test_ids();
@@ -316,6 +452,7 @@ int main(void)
     test_refused();
     test_flat_past_top();
     test_saturating();
+    test_watts();
     printf("pwrtab: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;
 }
