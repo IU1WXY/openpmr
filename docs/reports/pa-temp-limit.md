@@ -35,7 +35,10 @@ Results: see "Final checks".
 - README and CHANGELOG not touched: they describe released builds; the next release's notes should name the setting.
 
 ## Final checks
-(pending)
+- Merge of `origin/master` (0e3bd8f1): 18 commits, no conflicts; store id 878 still free on master.
+- On 0e3bd8f1: `test_txprotect`, `test_settings`, `test_meters`, `test_hop`, `test_rtsrule` each 0 failed (run one by one, no lock). Web tests (`node --test`, on `a80e991c`): 302 of 302 passed.
+- Full host suite (`make check test` under the build lock): started 16 Dec, pid 1875422, log `build/pa-temp-limit-tests.log`; still queued on the build lock when the call budget ran out, so no result. It runs on the worktree's tree when it gets the lock, which is 0e3bd8f1.
+- `tools/build-uhsdr.sh`: not run (budget).
 
 ## Next
-Wait for the host suite (pid 1875422, `build/pa-temp-limit-tests.log`), then `tools/build-uhsdr.sh`, merge `origin/master`, push, draft pull request.
+Done: code, tests, docs, merge, draft pull request. Left: read `build/pa-temp-limit-tests.log` once pid 1875422 ends (last line, FAIL count), then run `tools/build-uhsdr.sh` once on this branch. Radio (the owner there): receive only, set the limit under the PA's reading and check key-up is refused with HIGH_TEMP; then a key-up the owner allows.
