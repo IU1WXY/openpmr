@@ -190,7 +190,7 @@ static void test_refused(void)
     uint16_t pts[PWRTAB_POINTS];
     pwrtab_drive_t d;
     const uint8_t s1[] = { 5, 10, 15 };
-    const uint16_t fall[] = { 20, 80, 70 }, flat[] = { 20, 20, 80 };   /* flat before the top */
+    const uint16_t fall[] = { 80, 70, 90 }, flat[] = { 20, 20, 80 };   /* a dip, a flat run before the top */
     const uint8_t dup[] = { 5, 10, 10 };
     const uint16_t wdup[] = { 20, 80, 90 };
     for (uint8_t slot = 0; slot < EEPROMCAL_HFP_SLOTS; slot++) {
