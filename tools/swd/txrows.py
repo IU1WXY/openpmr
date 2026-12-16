@@ -50,7 +50,16 @@ CONFIRM_ROWS, SWR_CONFIRM_MAX = (2, 3, 4), 2.0
 # Our SWR is no reading under the meter's forward floor (0.08 W, the stock's floor: PR #67), or with more
 # reflected than forward (16 Dec 2026: step 1 read 0.01 W forward, 0.02 W reflected, and the firmware's
 # flag called its SWR 1.00 valid). Then the owner's own SWR reading (--owner-swr) is the confirmation.
+# The floor is the firmware's, on its unscaled watts (meters.c: the floors first, the meter scale last), and
+# the row file's peak forward has the meter scale (setting 876) in it: the check divides it by the row's
+# "meter scale %" line, and refuses a row without one (Aram's review of PR #70, 16 Dec 2026: at 1500 % a
+# step-1 row of 0.85 W forward confirmed an SWR the firmware never measured).
 FWD_FLOOR_MW = 80
+# Where step 1 reads under the floor, a key-up at the lowest step that reads confirms instead: row 22, at
+# the lowest 40 m step whose own forward reached the floor in docs/reports/power-steps-16dec.md (step 10
+# read 0.07 W, step 11 0.10 W; the owner's meter 1.2 W). That report calls our SWR unreliable at these
+# levels, so row 22 counts only with the owner's outside SWR beside ours, and the worse of the two is used.
+CONFIRM_ROW = 22
 # The step-1 row counts only if it is this recent, by the start time written inside it, made with the same
 # ELF (its SHA-256 in the file), and the radio's key-up count read before the key-up is not under the one
 # the step-1 row ended with (the count is since the radio's start: a restart or another radio reads lower).
@@ -106,6 +115,8 @@ ROWS = {r["n"]: r for r in (
     R(20, "the stock backup: FM and CW at full power", serve="the stock firmware runs: our ELF's symbols do "
       "not apply and the stock's power setting address is not known (job G); use stock-ram and the owner's meter"),
     R(21, "the stock on 2 m FM", serve="the stock firmware runs: the V/UHF drive reads need job G's addresses"),
+    R(22, "step 11: the SWR where step 1 reads under the meter's floor, with the owner's SWR", step=11,
+      confirm=True, settles="the antenna's SWR before the higher steps when step 1 reads no forward"),
 )}
 
 
@@ -411,8 +422,14 @@ def started_at(t):
     return calendar.timegm(time.strptime(m[0], "%Y-%m-%d %H:%M:%S"))
 
 
-def confirm_reason(t, antenna, sha, now):
-    """Why a step-1 row file can't confirm the SWR (None: it can), and its (SWR, key-up count) when it can."""
+def unscaled_w(w, scale):
+    """The row file's peak forward (watts with the meter scale in it) in the firmware's own watts."""
+    return w * 100.0 / scale
+
+
+def confirm_reason(t, antenna, sha, now, confirming=False):
+    """Why a step-1 row file (confirming: a row-22 file) can't confirm the SWR (None: it can), and its
+    (SWR, key-up count) when it can; (None, key-up count) when it read under the meter's floor."""
     ant = re.findall(r"^antenna: (.*)$", t, flags=re.M)
     if not ant or ant[-1] != antenna:
         return "its antenna is %r" % (ant[-1] if ant else None), None
@@ -434,20 +451,36 @@ def confirm_reason(t, antenna, sha, now):
     if not ku:
         return "no key-up count inside it", None
     own = re.findall(r"^owner SWR: ([0-9.]+)$", t, flags=re.M)
-    if own:
+    if own and not confirming:
         return None, (float(own[-1]), int(ku[-1]))
     swr = re.findall(r"^SWR: ([0-9.]+)$", t, flags=re.M)
     fw = re.findall(r"^peak forward W: ([0-9.]+)$", t, flags=re.M)
     rf = re.findall(r"^reflected W: ([0-9.]+)$", t, flags=re.M)
+    sc = re.findall(r"^meter scale %: (\d+)$", t, flags=re.M)
     if not swr or not fw or not rf:
         return "no SWR read inside it", None
-    if float(fw[-1]) * 1000 < FWD_FLOOR_MW:
-        return ("forward too low to measure SWR (peak forward %.2f W, under %.2f W); the owner's own reading "
-                "(--owner-swr) can confirm instead" % (float(fw[-1]), FWD_FLOOR_MW / 1000.0)), None
+    if not sc:
+        return "no meter scale inside it: its peak forward can't be set against the floor", None
+    scale, lo, hi = int(sc[-1]), METER_SCALE_RANGE[0], METER_SCALE_RANGE[1]
+    if not lo <= scale <= hi:
+        return "its meter scale %d %% is outside %d-%d %%" % (scale, lo, hi), None
+    x1 = unscaled_w(float(fw[-1]), scale)
+    if x1 * 1000 < FWD_FLOOR_MW:
+        return ("forward too low to measure SWR (peak forward %.2f W%s, under %.2f W); %s"
+                % (float(fw[-1]), "" if scale == 100 else ", %.3f W at x1 by the meter scale %d %%" % (x1, scale),
+                   FWD_FLOOR_MW / 1000.0,
+                   "the owner's own reading (--owner-swr) or row %d at step %d can confirm instead"
+                   % (CONFIRM_ROW, ROWS[CONFIRM_ROW]["step"]) if not confirming else "no SWR at this step either")), \
+            (None, int(ku[-1]))
     if float(rf[-1]) > float(fw[-1]):
         return "more reflected than forward: no SWR; the owner's own reading (--owner-swr) can confirm instead", None
     if not re.search(r"^SWR valid: yes$", t, flags=re.M):
         return "its SWR is not valid", None
+    if confirming:
+        if not own:
+            return ("no owner's SWR inside it: at step %d our SWR counts only beside the owner's outside meter "
+                    "(run.py tx-row %d --owner-swr S --row-file FILE)" % (ROWS[CONFIRM_ROW]["step"], CONFIRM_ROW)), None
+        return None, (max(float(swr[-1]), float(own[-1])), int(ku[-1]))
     return None, (float(swr[-1]), int(ku[-1]))
 
 
@@ -463,33 +496,49 @@ def swr_confirm(row):
         return
     band = [b for b in TX_BANDS if b[0] <= sp["hz"] <= b[1]][0]
     sha, now = elf_sha(a.elf), time.time()
-    found, rejected = [], []
+    # the step-1 rows, and row 22's for the rows above it, on this band; the newest into this antenna, by
+    # the start time inside it, decides, counted or not (Aram's review of PR #70: a newer failed row into
+    # the same antenna was passed over for an older good one)
+    use = CONFIRM_ROWS if sp.get("confirm") else CONFIRM_ROWS + (CONFIRM_ROW,)
+    seen = []
     for p in os.listdir(a.rows_dir):
         m = re.match(r"row-(\d\d)-(\d{8}T\d{6}Z)", p)
-        if not m or int(m.group(1)) not in CONFIRM_ROWS or not band[0] <= ROWS[int(m.group(1))]["hz"] <= band[1]:
+        if not m or int(m.group(1)) not in use or not band[0] <= ROWS[int(m.group(1))]["hz"] <= band[1]:
             continue
         t = open(os.path.join(a.rows_dir, p)).read()
-        why, got = confirm_reason(t, a.antenna, sha, now)
-        key = (started_at(t) or 0, p)
-        if why is None:
-            found.append((key, p, int(m.group(1)), got[0], got[1]))
-        else:
-            rejected.append((not why.startswith("its antenna is"), key, p, why))
-    if not found:
-        head = ("row %d keys at step %d: first a step-1 key-up (row 2, 3 or 4) into %r on %s with a valid SWR read"
-                % (sp["n"], sp["step"], a.antenna, band[2]))
-        if not rejected:
-            raise Refused("%s; none in %s" % (head, a.rows_dir))
-        _, _, p, why = max(rejected)
-        raise Refused("%s; the newest step-1 row on %s, %s, does not count: %s" % (head, band[2], p, why))
-    key, p, n, swr, ku = max(found)
+        n = int(m.group(1))
+        why, got = confirm_reason(t, a.antenna, sha, now, n == CONFIRM_ROW)
+        seen.append((why is None or not why.startswith("its antenna is"), (started_at(t) or 0, p), p, n, why, got))
+    head = ("row %d keys at step %d: first a step-1 key-up (row 2, 3 or 4) into %r on %s with a valid SWR read"
+            % (sp["n"], sp["step"], a.antenna, band[2]))
+    if not seen:
+        raise Refused("%s; none in %s" % (head, a.rows_dir))
+    _, key, p, n, why, got = max(seen)
+    under = why is not None and why.startswith("forward too low") and n in CONFIRM_ROWS
+    if sp.get("confirm") and under:
+        # row 22 itself: the step-1 row read under the floor; this key-up is the confirmation
+        swr, ku = None, got[1]
+    elif why is not None:
+        raise Refused("%s; the newest %s on %s, %s, does not count: %s"
+                      % (head, "step-1 row" if n in CONFIRM_ROWS else "row %d" % n, band[2], p, why))
+    else:
+        swr, ku = got
+    if swr is None:
+        row.add("antenna and SWR before step %d: step 1 into %r read under the meter's floor (row %d, %s); this "
+                "row's SWR, with the owner's, is the confirmation" % (sp["step"], a.antenna, n, p), show=True)
+        row.add("step-1 row: %d min old (limit %d), passed, same ELF (SHA-256 %s); its key-up count %d, checked "
+                "against the radio's before the key-up" % ((now - key[0]) // 60, CONFIRM_MAX_AGE_S // 60, sha[:16], ku),
+                show=True)
+        row.swr_keyups = ku
+        return
     if swr > SWR_CONFIRM_MAX:
-        raise Refused("the SWR at step 1 into %r was %.2f (row %d, %s): over %.1f; check the antenna and the "
-                      "tuner first" % (a.antenna, swr, n, p, SWR_CONFIRM_MAX))
-    row.add("antenna and SWR before step %d: SWR %.2f at step 1 into %r (row %d, %s)" % (sp["step"], swr, a.antenna, n, p),
-            show=True)
-    row.add("step-1 row: %d min old (limit %d), passed, same ELF (SHA-256 %s); its key-up count %d, checked "
-            "against the radio's before the key-up" % ((now - key[0]) // 60, CONFIRM_MAX_AGE_S // 60, sha[:16], ku),
+        raise Refused("the SWR at step %d into %r was %.2f (row %d, %s): over %.1f; check the antenna and the "
+                      "tuner first" % (ROWS[n]["step"], a.antenna, swr, n, p, SWR_CONFIRM_MAX))
+    row.add("antenna and SWR before step %d: SWR %.2f at step %d into %r (row %d, %s)"
+            % (sp["step"], swr, ROWS[n]["step"], a.antenna, n, p), show=True)
+    row.add("%s: %d min old (limit %d), passed, same ELF (SHA-256 %s); its key-up count %d, checked "
+            "against the radio's before the key-up" % ("step-1 row" if n in CONFIRM_ROWS else "row %d" % n,
+                                                       (now - key[0]) // 60, CONFIRM_MAX_AGE_S // 60, sha[:16], ku),
             show=True)
     row.swr_keyups = ku
 
@@ -637,8 +686,10 @@ def keyup(row, f, txl, exps, c0, extra):
 
 def checks(row, w, txl, exps):
     sp = row.spec
+    # the floor on the firmware's unscaled watts; a scale outside its bounds is one the firmware ignores (x1)
+    scale = w[10] >> 16 if METER_SCALE_RANGE[0] <= w[10] >> 16 <= METER_SCALE_RANGE[1] else 100
     row.add("key-ups since start: %d" % w[1], "peak forward W: %.2f" % (w[4] / 1000.0), "reflected W: %.2f" % (w[5] / 1000.0),
-            "SWR: %.2f" % (w[6] / 100.0), "SWR valid: %s" % ("no" if w[11] & 8 or not w[6] or w[4] < FWD_FLOOR_MW
+            "SWR: %.2f" % (w[6] / 100.0), "SWR valid: %s" % ("no" if w[11] & 8 or not w[6] or unscaled_w(w[4], scale) < FWD_FLOOR_MW
                                                               or w[5] > w[4] else "yes"),
             "step at the peak: %d" % w[7], "meter scale %%: %d" % (w[10] >> 16))
     row.add("peak forward %.2f W, reflected %.2f W, SWR %.2f, step %d at the peak"
