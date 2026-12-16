@@ -54,7 +54,7 @@ renice -n 10 $$ >/dev/null 2>&1
 ionice -c2 -n7 -p $$ >/dev/null 2>&1
 common=(BUILDFOR=H7 TRX_ID=i40h7 TRX_NAME=OVI40H7)
 BOOTFLAGS="-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_BOARD -DPMR171_BOOT_TEST"
-PY=${PY:-$HOME/Work/.venv/bin/python}
+PY=${PY:-${OPENPMR_VENV:-$HOME/Work/.venv}/bin/python}
 
 one() {  # one <target> <configflags> [label]
   local target=$1 flags=$2 label=${3:-$1} t0 rc

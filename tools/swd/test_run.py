@@ -1870,7 +1870,9 @@ def test_diag_needs_an_elf(rig):
     assert rig.calls() == []
 
 
-RX_ELF = os.path.expanduser("~/Work/pmr171-open-source/build/flash/rx-aafc5dc6.elf")  # panel-fix A: 16 diag words
+_GIT = subprocess.run(["git", "-C", os.path.dirname(os.path.abspath(__file__)), "rev-parse", "--path-format=absolute",
+                       "--git-common-dir"], capture_output=True, text=True).stdout.strip()
+RX_ELF = os.path.join(os.path.dirname(_GIT) if _GIT else "/nonexistent", "build/flash/rx-aafc5dc6.elf")  # panel-fix A: 16 diag words
 
 
 @pytest.mark.skipif(not (os.path.exists(RX_ELF) and shutil.which("arm-none-eabi-nm")),
