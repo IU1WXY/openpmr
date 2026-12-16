@@ -28,3 +28,13 @@ Branch `txrows-followup`, stacked on `tx-rows` (PR #34, which holds #30) and `fe
 
 ## Next
 Draft pull request open; the coordinator's merge check runs the full suite.
+
+## ELF check (16 Dec 2026, against real ELFs, no target, host `gdb` 'auto' arch read both ARM ELFs fine)
+Ran the runner's own `txrows.resolve` and `txrows.settings_by_id` (not a stand-in) on each ELF, then the same expressions by hand. No lookup needed a live target: addresses, types and tables are all in the file. No fix needed; no code change.
+- Before #61, `tx-meter-b3c983f6.elf`: XIT field `print/x &('pmr171_uikeys_glue.c'::st.rx.sel)` answers `0x2400bccc`, `sizeof` 1 (the runner got (604028108, 1)). `ptype st.rx` is `{uint8_t sel; int16_t rit; int16_t xit;}` and `uikeys.h` has `UK_RX_XIT = 2`, so the byte read and the compare to 2 are right.
+- Before #61, setting 673: `ConfigEntryInfo` row `id = 673, val_ptr = 0x24000324 <pmr171_watt_w>`; `st_table` row `key = 673 ... lo = 1, hi = 50 ... label "HF watt limit"`. The runner got (0x24000324, "HF watt limit", 1, 50). `pmr171_watt_w` is `uint8_t[2]` and the descriptor points at its first byte; the runner reads one byte there, which is what the store loads for 673.
+- Before #61, setting 672: `id = 672, val_ptr = 0x24000326 <pmr171_watt_on>` (uint8_t), `st_table` `label "Watt limit"`, `lo = 0, hi = 1`. The runner got (0x24000326, "Watt limit", 0, 1), shown on/off, as the row needs it.
+- After #61, `integration-1/.../fw-i40h7-pmr171.elf`: XIT answers `0x240240b0`, size 1, same struct type (`sel` first, `uint8_t`).
+- After #61, setting 673: `id = 673, val_ptr = 0x240006d4 <pmr171_watt_w>` (now a single `uint8_t`), `st_table` `label "Watt protection"`, `lo = 1, hi = 50`. The runner got (0x240006d4, "Watt protection", 1, 50).
+- After #61, setting 672 is in neither table (`pmr171_watt_on` has no symbol), so the runner leaves it out and the row checks 673 only, as the code intends.
+- Not known: that the live values read through these addresses are right on a running radio (no probe used); and the host gdb's time on each ELF (both finished inside the 280 s cap, not timed).
