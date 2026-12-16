@@ -467,9 +467,12 @@ def guards(row, st, f):
         p = field(st, f["pitch"])
         if p != sp["pitch"]:
             raise Refused("CW pitch %s Hz, the row needs %d Hz" % (p, sp["pitch"]))
-    if a.key_by == "coordinator" and (sp["step"] != 1 or not a.owner_ok):
+    # Above step 1 the coordinator keys only with the owner watching (the owner, 16 Dec 2026:
+    # "on your own" in the higher-power rule means "without me watching").
+    if a.key_by == "coordinator" and (not a.owner_ok or (sp["step"] != 1 and not a.owner_watching)):
         raise Refused("the coordinator keys only at step 1 and with the owner's OK (--owner-ok)"
-                      if sp["step"] == 1 else "step %d: only the owner keys this row" % sp["step"])
+                      if sp["step"] == 1 or not a.owner_ok else
+                      "step %d: only the owner keys this row, unless the owner is watching (--owner-watching)" % sp["step"])
 
 
 def keyup(row, f, txl, exps, c0, extra):
@@ -652,6 +655,8 @@ def main(argv):
     ap.add_argument("elf", nargs="?", help="the running image's ELF")
     ap.add_argument("--key-by", choices=("owner", "coordinator"), default="owner")
     ap.add_argument("--owner-ok", action="store_true", help="the owner said OK to the coordinator's key-up")
+    ap.add_argument("--owner-watching", action="store_true",
+                    help="the owner is at the radio watching: the coordinator may key above step 1 (with --owner-ok)")
     ap.add_argument("--wait", type=int, default=120, help="seconds to wait for the key-up (at most %d)" % WAIT_MAX_S)
     ap.add_argument("--antenna", help="what a key-up row keys into, shown in the key-up line; needed by every key-up row")
     ap.add_argument("--phone", help="adb serial of the phone, when the row uses the phone app")

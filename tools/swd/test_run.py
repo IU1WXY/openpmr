@@ -3255,6 +3255,7 @@ def test_tx_row_waits_for_the_owner_reads_keyed_and_after(rig):
     ("14", dict(step=25, mode=2, hz=7030000, pitch=600), (), "CW pitch 600 Hz, the row needs 400 Hz"),
     ("5", dict(flags=(1,)), (), "the radio reads keyed before the row: unkey first"),
     ("5", dict(), ("--key-by", "coordinator", "--owner-ok"), "step 5: only the owner keys this row"),
+    ("5", dict(), ("--key-by", "coordinator", "--owner-watching"), "the coordinator keys only at step 1 and with the owner's OK"),
     ("18", dict(step=1), ("--key-by", "coordinator"), "the coordinator keys only at step 1 and with the owner's OK"),
     ("2", dict(step=1), (), "row 2 reads at --swd-khz 1000"),
     ("20", dict(), (), "row 20 is not served over SWD"),
