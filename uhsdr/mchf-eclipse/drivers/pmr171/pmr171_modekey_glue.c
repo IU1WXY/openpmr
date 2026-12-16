@@ -101,6 +101,24 @@ static int sb_now(unsigned h)
     }
 }
 
+/* sideband-free part 3: the side mode m starts on, set where UHSDR keeps it: the user's last pick, USB until
+ * the first (CLAUDE.md: "USB is their default"), not UHSDR's side by frequency. The demod's modes: Set's own. */
+static void sb_start(unsigned m)
+{
+    const int k = uk_sb_kind(m);
+    if (k == UK_SB_DIGI) ts.digi_lsb = (uint8_t)uk_sb_pick(sb_mem, m);   /* RTTY, PSK (RTTY's polarity follows it) */
+    if (k == UK_SB_CW) ts.cw_lsb = uk_sb_pick(sb_mem, m) != 0;
+}
+
+/* sideband-free part 3: mode was flipped to side flip (1 LSB, 0 USB), written where UHSDR keeps it; the demod to set */
+static uint8_t sb_set(unsigned was, int flip)
+{
+    const int k = uk_sb_kind(was);
+    if (k == UK_SB_DIGI) ts.digi_lsb = (uint8_t)flip;
+    if (k == UK_SB_CW) ts.cw_lsb = flip != 0;
+    return k == UK_SB_DIGI ? DEMOD_DIGI : k == UK_SB_CW ? DEMOD_CW : flip ? DEMOD_LSB : DEMOD_USB;
+}
+
 int Pmr171ModeKey_Set(unsigned m)
 {
     if (m >= UK_MODES || ts.tune || ts.txrx_mode != TRX_MODE_RX)
@@ -111,10 +129,7 @@ int Pmr171ModeKey_Set(unsigned m)
     if (flip >= 0)
     {   /* sideband-free: LSB or USB picked in a mode that keeps itself: the sideband flips, mode and dial stay */
         uk_sb_note(sb_mem, was, flip);
-        const int k = uk_sb_kind(was);
-        if (k == UK_SB_DIGI) ts.digi_lsb = (uint8_t)flip;      /* RTTY, PSK: UHSDR's DIGI side (RTTY's polarity follows it) */
-        if (k == UK_SB_CW) ts.cw_lsb = (uint8_t)flip;          /* CW: UHSDR's CW side */
-        UiDriver_SetDemodMode(k == UK_SB_DIGI ? DEMOD_DIGI : k == UK_SB_CW ? DEMOD_CW : flip ? DEMOD_LSB : DEMOD_USB);
+        UiDriver_SetDemodMode(sb_set(was, flip));
         return 1;
     }
     const uint32_t hz = df.tune_new;
@@ -155,8 +170,7 @@ int Pmr171ModeKey_Set(unsigned m)
     }
     Pmr171Ft8_SetMode(uk_mode_523(m, last_ft, last_js));
     pmr171_decoder = uk_mode_dec(m, d.hz ? d.hz : hz);   /* 0 stops the one running */
-    if (sb_mem[m] && uk_sb_kind(m) == UK_SB_DIGI) ts.digi_lsb = uk_sb_pick(sb_mem, m);   /* the user's last side; none yet: UHSDR's as before */
-    if (sb_mem[m] && uk_sb_kind(m) == UK_SB_CW) ts.cw_lsb = uk_sb_pick(sb_mem, m);
+    sb_start(m);   /* RTTY, PSK, CW: the user's last side, USB until the first pick */
     if (dm == DEMOD_DIGI)
     {
         if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode != dig)
