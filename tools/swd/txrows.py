@@ -37,6 +37,10 @@ FIELDS = {"step": "ts.power_level", "dial": "df.tune_new", "mode": "ts.dmod_mode
           "tune": "ts.tune_power_level"}
 SPLIT_BIT = 0x80                             # VFO_MEM_MODE_SPLIT in ts.vfo_mem_mode
 TUNE_KEEP = 25                               # PA_LEVEL_TUNE_KEEP_CURRENT: TUNE keeps ts.power_level
+# Before a key-up above step 1: a step-1 key-up (rows 2-4) into the same antenna on the same band, with
+# a valid SWR at most this (the review of PR #34: antenna and SWR confirmed before the higher steps).
+CONFIRM_ROWS, SWR_CONFIRM_MAX = (2, 3, 4), 2.0
+METER_SCALE_RANGE = (50, 5000)               # setting 876, the meter scale in %: ui_configuration.c's bounds
 POLL_S = float(os.environ.get("PMR171_TXROW_POLL_S", "0.5"))
 WAIT_MAX_S = 600
 
@@ -211,6 +215,8 @@ class Row:
         """One of run.py's own rows in this process; its printed lines and its record go in the file."""
         if self.args.swd_khz:
             argv = argv + ["--swd-khz", str(self.args.swd_khz)]
+        argv = argv + ["--probe-type", self.args.probe_type] + (
+            ["--probe-serial", self.args.probe_serial] if self.args.probe_serial else [])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             code = run.main(argv + ["--runs-dir", self.args.runs_dir])
@@ -257,6 +263,7 @@ def owner_notes(args):
         raise Refused("%s is not a file of row %d" % (path, args.n))
     text = open(path).read()
     out = []
+    sc = re.findall(r"^meter scale %: (\d+)$", text, flags=re.M)
     if args.note:
         out.append("note: %s" % args.note)
     if args.owner_watts is not None:
@@ -265,6 +272,10 @@ def owner_notes(args):
         if pf:
             ours = float(pf[-1])
             out.append("ratio owner / peak forward: %s" % ("%.3f" % (args.owner_watts / ours) if ours else "no forward"))
+            # the peak forward is the meter's, times the scale saved then: the ratio at x1 is what a scale needs
+            out.append("ratio owner / forward at x1 (meter scale %s %%): %s" % (
+                sc[-1], "%.3f" % (args.owner_watts / ours * int(sc[-1]) / 100.0) if ours else "no forward")
+                if sc else "ratio at x1: the meter scale at the key-up is not in the file")
             if ROWS[args.n].get("within") and args.owner_watts:
                 d = abs(ours - args.owner_watts) / args.owner_watts
                 out.append("check: ours %.2f W within %d %% of the owner's: %s (%.1f %%)"
@@ -291,16 +302,20 @@ def newest(rows_dir, n, pattern):
 
 
 def ratio_lines(rows_dir):
-    rs = [newest(rows_dir, n, r"^ratio owner / peak forward: ([0-9.]+)$") for n in (5, 6, 7, 8)]
+    rs = [newest(rows_dir, n, r"^ratio owner / forward at x1 \(meter scale \d+ %\): ([0-9.]+)$") for n in (5, 6, 7, 8)]
     if None in rs:
-        return ["ratios: rows %s have no owner's reading yet" % ", ".join(str(n) for n, r in zip((5, 6, 7, 8), rs) if r is None),
+        return ["ratios: rows %s have no owner's reading with the meter scale yet" % ", ".join(str(n) for n, r in zip((5, 6, 7, 8), rs) if r is None),
                 "scale: not worked out"]
     mean = sum(rs) / 4
     agree = all(abs(r - mean) <= 0.10 * mean for r in rs)
+    scale = int(round(mean * 10)) * 10
+    lo, hi = METER_SCALE_RANGE
     return ["ratios rows 5-8: %s, mean %.3f, %s within 10 %%" % (", ".join("%.3f" % r for r in rs), mean,
                                                                  "all" if agree else "not all"),
-            "scale (the plan's mean x 100, to the nearest 10): %s; saved only after job A (meter-users)"
-            % (int(round(mean * 10)) * 10 if agree else "none, the ratios disagree")]
+            "scale (the plan's mean x 100, to the nearest 10): %s"
+            % ("none, the ratios disagree" if not agree else
+               "%d, at x1: outside the meter scale's %d-%d %%, not saved" % (scale, lo, hi) if not lo <= scale <= hi else
+               "%d, at x1: save it as the meter scale (setting 876)" % scale)]
 
 
 def against_lines(rows_dir, n, watts):
@@ -308,6 +323,33 @@ def against_lines(rows_dir, n, watts):
     if other is None or watts is None:
         return ["against row %d: no owner's reading in one of the two rows" % n]
     return ["against row %d: %.2f W here, %.2f W there (%+.1f %%)" % (n, watts, other, (watts - other) / other * 100 if other else 0)]
+
+
+def swr_confirm(row):
+    """A key-up above step 1 needs the newest step-1 key-up (rows 2-4) into the same antenna on the same band,
+    with a valid SWR, at most SWR_CONFIRM_MAX. Reads the row files only; nothing is sent."""
+    sp, a = row.spec, row.args
+    band = [b for b in TX_BANDS if b[0] <= sp["hz"] <= b[1]][0]
+    found = []
+    for p in os.listdir(a.rows_dir):
+        m = re.match(r"row-(\d\d)-(\d{8}T\d{6}Z)", p)
+        if not m or int(m.group(1)) not in CONFIRM_ROWS or not band[0] <= ROWS[int(m.group(1))]["hz"] <= band[1]:
+            continue
+        t = open(os.path.join(a.rows_dir, p)).read()
+        ant = re.findall(r"^antenna: (.*)$", t, flags=re.M)
+        swr = re.findall(r"^SWR: ([0-9.]+)$", t, flags=re.M)
+        if (ant and ant[-1] == a.antenna and swr and re.search(r"^SWR valid: yes$", t, flags=re.M)
+                and not re.search(r"^result: .* failed", t, flags=re.M)):
+            found.append((m.group(2), p, int(m.group(1)), float(swr[-1])))
+    if not found:
+        raise Refused("row %d keys at step %d: first a step-1 key-up (row 2, 3 or 4) into %r on %s with a valid "
+                      "SWR read; none in %s" % (sp["n"], sp["step"], a.antenna, band[2], a.rows_dir))
+    _, p, n, swr = max(found)
+    if swr > SWR_CONFIRM_MAX:
+        raise Refused("the SWR at step 1 into %r was %.2f (row %d, %s): over %.1f; check the antenna and the "
+                      "tuner first" % (a.antenna, swr, n, p, SWR_CONFIRM_MAX))
+    row.add("antenna and SWR before step %d: SWR %.2f at step 1 into %r (row %d, %s)" % (sp["step"], swr, a.antenna, n, p),
+            show=True)
 
 
 def row_step(sp, reads, f):
@@ -435,7 +477,8 @@ def keyup(row, f, txl, exps, c0, extra):
 def checks(row, w, txl, exps):
     sp = row.spec
     row.add("peak forward W: %.2f" % (w[4] / 1000.0), "reflected W: %.2f" % (w[5] / 1000.0),
-            "SWR: %.2f" % (w[6] / 100.0), "step at the peak: %d" % w[7])
+            "SWR: %.2f" % (w[6] / 100.0), "SWR valid: %s" % ("no" if w[11] & 8 or not w[6] else "yes"),
+            "step at the peak: %d" % w[7], "meter scale %%: %d" % (w[10] >> 16))
     row.add("peak forward %.2f W, reflected %.2f W, SWR %.2f, step %d at the peak"
             % (w[4] / 1000.0, w[5] / 1000.0, w[6] / 100.0, w[7]), show=True)
     if w[7] != sp["step"]:
@@ -473,6 +516,10 @@ def do_row(row):
         raise Refused("row %d reads at --swd-khz %d" % (sp["n"], sp["khz"]))
     if sp["keyup"] and not a.antenna:
         raise Refused("row %d keys up: name what it keys into with --antenna" % sp["n"])
+    if sp["keyup"]:
+        row.add("antenna: %s" % a.antenna)
+        if sp["step"] > 1:
+            swr_confirm(row)
     if sp.get("set"):
         row.add("set: %s" % sp["set"], show=True)
     row.add(phone_guard(a), show=True)
@@ -529,6 +576,9 @@ def main(argv):
     ap.add_argument("--app", help="the app under test's package, with --phone")
     ap.add_argument("--extra", action="append", help="a symbol read keyed (the link's, job E)")
     ap.add_argument("--swd-khz", type=int)
+    ap.add_argument("--probe-type", choices=tuple(run.PROBE_CFG), default="stlink",
+                    help="the SWD probe, as run.py's; passed to the nested rows too")
+    ap.add_argument("--probe-serial", help="the probe's serial, as run.py's; passed to the nested rows too")
     ap.add_argument("--owner-watts", type=float, help="no radio: the owner's meter, added to --row-file")
     ap.add_argument("--note", help="no radio: a note added to --row-file")
     ap.add_argument("--row-file")
@@ -542,6 +592,9 @@ def main(argv):
         ap.error("--wait: 1-%d" % WAIT_MAX_S)
     if a.phone and not a.app:
         ap.error("--phone needs --app")
+    if a.probe_serial is not None and not run.SERIAL_FORM.fullmatch(a.probe_serial):
+        ap.error("--probe-serial: 1-40 letters and digits")
+    run.set_probe(a.probe_type, a.probe_serial)
     try:
         if a.owner_watts is not None or a.note:
             code, out = owner_notes(a)

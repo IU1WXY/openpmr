@@ -3160,7 +3160,8 @@ for i, x in enumerate(a[:-1]):
 
 
 def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1, 1, 1, 1, 1),
-           flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=25):
+           flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=25,
+           scale=2300, confirm=True):
     """A diag image with pmr171_txlast and pmr171_expanders; the key-up's words change across sessions."""
     nm = "2400219c 00000040 B pmr171_diag"
     if syms:
@@ -3179,7 +3180,7 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
               "0x%08x" % TXF["ts.vfo_mem_mode"][0]: split, "0x%08x" % TXF["ts.tune_power_level"][0]: tune})
     b.update({"0x%08x" % (TXF["df.tune_new"][0] + i): hz >> 8 * i & 0xFF for i in range(4)})
     b.update({"0x%08x" % (TXF["ts.cw_sidetone_freq"][0] + i): pitch >> 8 * i & 0xFF for i in range(2)})
-    w = [0x54584C32, 0, 7165000, ms, 5000, 100, 110, step, 1000, 1000, 100 | 2300 << 16, 0, 31, 0, 0]   # TXL2, 15 words
+    w = [0x54584C32, 0, 7165000, ms, 5000, 100, 110, step, 1000, 1000, 100 | scale << 16, 0, 31, 0, 0]   # TXL2, 15 words
     rig.mem["words"].update({"0x%08x" % (TXL + 4 * i): v for i, v in enumerate(w)})
     rig.mem["persist"] = {"0x%08x" % (TXL + 4): list(count), "0x%08x" % (TXL + 44): list(flags)}
     e = [1, 0x00080000, exp2, 0, 0, 0x0101, 0]
@@ -3187,6 +3188,9 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
     p = rig.memf.with_name(rig.memf.name + ".persist")
     if p.exists():
         p.unlink()
+    if confirm:   # a step-1 key-up's SWR into the antenna tx_run names, which rows above step 1 need first
+        (rig.tmp / "rows").mkdir(exist_ok=True)
+        (rig.tmp / "rows" / "row-02-20261216T000000Z.txt").write_text("antenna: dummy load\nSWR: 1.10\nSWR valid: yes\n")
     return elf
 
 
@@ -3309,7 +3313,7 @@ def test_tx_row_exp0_bit3_keyed(rig):
 def test_tx_row_owner_watts_and_ratios(rig):
     rows = rig.tmp / "rows"
     for n, step in ((5, 5), (6, 10), (7, 15), (8, 25)):
-        elf = tx_rig(rig, step=step)
+        elf = tx_rig(rig, step=step, scale=100)   # no scale saved: the ratio at x1 is the meter's
         p = tx_run(rig, str(n), elf)
         assert p.returncode == 0, p.stdout
         path, _ = tx_file(p)
@@ -3323,7 +3327,7 @@ def test_tx_row_owner_watts_and_ratios(rig):
     assert "check: ours 5.00 W within 10 % of the owner's: yes (7.4 %)" in q.stdout, q.stdout
     q = tx_run(rig, "8", "--owner-watts", "5", "--row-file", path)
     assert q.returncode == 2 and "is not a file of row 8" in q.stdout, q.stdout
-    assert len(list(rows.glob("row-*.txt"))) == 5
+    assert len(list(rows.glob("row-*.txt"))) == 6   # 5 and tx_rig's step-1 file
 
 
 def test_tx_row_one_reads_without_a_key_up(rig):
@@ -3474,3 +3478,56 @@ def test_probe_type_jlink_verify_app(rig):
     rig.flash.write_bytes(pattern(0))
     p = rig.run("verify-app", "--probe-type", "jlink")
     assert p.returncode == 0 and "sectors 1-9 match the backup" in p.stdout, p.stdout
+
+
+# txrows-followup: the follow-ups from PR #34's review
+def test_tx_row_higher_step_needs_swr_at_step_1(rig):
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and ("refused: row 5 keys at step 5: first a step-1 key-up (row 2, 3 or 4) into "
+                                  "'dummy load' on 40 m") in p.stdout, p.stdout
+    assert rig.calls() == []
+    elf = tx_rig(rig, step=1, confirm=False)
+    p = tx_run(rig, "2", elf, "--swd-khz", "1000")
+    assert p.returncode == 0, p.stdout
+    _, t = tx_file(p)
+    assert "antenna: dummy load\n" in t and "SWR: 1.10\nSWR valid: yes\n" in t, t
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = rig.run("tx-row", "5", elf, "--rows-dir", str(rig.tmp / "rows"), "--antenna", "the dipole")
+    assert p.returncode == 2 and "into 'the dipole' on 40 m" in p.stdout, p.stdout
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 0 and ("antenna and SWR before step 5: SWR 1.10 at step 1 into 'dummy load' (row 2, row-02-"
+                                  in p.stdout), p.stdout
+    (rig.tmp / "rows" / "row-02-20991231T000000Z.txt").write_text("antenna: dummy load\nSWR: 2.50\nSWR valid: yes\n")
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and ("the SWR at step 1 into 'dummy load' was 2.50 (row 2, row-02-20991231T000000Z.txt): "
+                                  "over 2.0") in p.stdout, p.stdout
+
+
+@pytest.mark.parametrize("scale,want", [(200, "4600, at x1: save it as the meter scale (setting 876)"),
+                                        (2300, "52900, at x1: outside the meter scale's 50-5000 %, not saved")])
+def test_tx_row_ratios_at_x1_with_a_saved_scale(rig, scale, want):
+    # the peak forward in the key-up record is the meter's, times the scale saved then
+    for n, step in ((5, 5), (6, 10), (7, 15), (8, 25)):
+        elf = tx_rig(rig, step=step, scale=scale)
+        path, t = tx_file(tx_run(rig, str(n), elf))
+        assert "meter scale %%: %d\n" % scale in t, t
+        q = tx_run(rig, str(n), "--owner-watts", "115", "--row-file", path)
+        assert "ratio owner / forward at x1 (meter scale %d %%): %.3f" % (scale, 23 * scale / 100.0) in q.stdout, q.stdout
+    assert "scale (the plan's mean x 100, to the nearest 10): " + want in q.stdout, q.stdout
+
+
+def test_tx_row_probe_type_reaches_the_nested_rows(rig):
+    elf = tx_rig(rig, step=5)
+    p = tx_run(rig, "5", elf, "--probe-type", "jlink", "--probe-serial", "801234567")
+    assert p.returncode == 0, p.stdout
+    _, t = tx_file(p)
+    assert "run.py diag %s --probe-type jlink --probe-serial 801234567" % elf in t, t
+    argvs = [json.loads(line) for line in rig.log.read_text().splitlines()]
+    assert len(argvs) > 3
+    for argv in argvs:   # the row's own sessions and the nested rows' alike, the probe's words once
+        assert argv[:6] == ["-f", "interface/jlink.cfg", "-c", "transport select swd", "-c",
+                            "adapter serial 801234567"], argv
+        assert argv.count("transport select swd") == 1 and "interface/stlink.cfg" not in argv, argv
+    assert tx_run(rig, "5", elf, "--probe-serial", "80 12").returncode != 0
