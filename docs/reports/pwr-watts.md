@@ -32,23 +32,8 @@ Brief: `~/.local/state/openpmr/briefs/pwr-watts.md`; design: `docs/reports/power
 ## Docs made out of date
 - `power-watts.md` §1 (store id 964 used; the trim not built; §4's hold now built, at 20 W); `pwr-table.md` Next (review point 1 done).
 
-## Second round (brief pwr-watts-2)
-- 4f283336, #53 point 2: `pwrtab_edit_open`/`pwrtab_edit_set` save a point's step and watts together as one u16; a half alone is held, step 0 empties the point. Test `test_edit` (27ae44bb); mutation (each half written at once): 5 failures.
-- A stale drive at key-up: none found. `RadioManagement_SwitchTxRx` calls `SetPowerLevel` on every switch to TX (`radio_management.c:1701`, after `Pmr171TxCarrier_Key`), reading mode and dial then; TX audio stays muted until after it. Checked by reading; `test_keyup_after_change` shows each state's drive.
-
-## Review round (brief fix-66, review-66)
-Commit f3251493 (code and tests). Each test below failed with its fix taken out of a scratch copy of `pwrtab.c` (21 failures), passes with it.
-- Finding 1 (blocked merging): `pwrtab_tx_factor_cap` takes a step asked for (`cap_step`, 0 none); the drive is the lower of the setting's and that step's (slot and neighbour), and the 28 MHz loop's target the lower of both (`drive_t.lower`). The asked step's factor not known: refused. `radio_management.c` sets `pmr171_cap_now` with the step in effect when a tune with its own level is keyed or keying (SWR sweep, tuner, the user's tune power; `RadioManagement_Tuning`, since `ts.tune` takes `RadioManagement_Tune`'s result only after the key-up) or `Pmr171TxProtect_Stepped()` (the temperature step-down). Test `test_lower`, a row per path. `test_watts`'s "whatever the user's step" now says it holds only while no lower level is asked for.
-- Finding 2: AM's hold at step 2 (`max_am_power`) is the cap in AM with watts set too. Held until the owner says whether Q3's AM rule (peak, carrier a quarter) lifts it.
-- Finding 3: `drive_x10000` per kind in the model table: SSB, digital (DEMOD_DIGI) and TUNE 8438 (0.875 / 1.037, from tx-power-b, not measured on air here), FM, AM and CW 10000. CW is unchanged until `cw-drive-2` and runs under the set figure (9.3 W against FM's 23 W at one step). A band not measured keeps the step, no ratio. `test_keyup_after_change` now expects SSB at 0.8438 x FM. Test `test_kinds_and_notes`.
-- Note 5: after `factor_at`, the factor is held to the top step's (made-up B row above its top: 0.4840, the top's).
-- Note 6: a stored 0.1-0.9 W is refused at key-up (`Pmr171EepromCal_PwrWBad`, reason TXPR_BAD_SETTING), and the strip says "NO TX: POWER IN WATTS UNDER 1 W / SET 1-50 W OR STEPS". Refusing fails safe: read as steps, it would key at the hidden step, up to 25. Glue only: no host test.
-- Note 7: a neighbour whose table is refused is compared with its step's factor (test in `test_kinds_and_notes`).
-- Note 8: no glue host test (the glue isn't built on the host; a new harness).
-- Also: `test_vupower`'s stub still named `Pmr171EepromCal_HfFactor`, while the cut-out calls `Pmr171EepromCal_TxFactor`: stub updated (not run at 8a532fc4).
-- Not known: whether TUNE in CW mode drives as SSB's 1.037 (tx-power-b names TUNE without its mode); the ratio only lowers the drive.
-- Tests on f3251493: test_pwrtab, test_vupower, test_txchain pass.
-- Radio rows to add: 7. 40 m USB, 20 W set, a steady tone: PEP on the owner's meter within 10 %. 8. 40 m CW, 20 W set: record the watts (expected under 20 W until cw-drive-2). 9. TUNE with 20 W set and the tune power at step 1: step 1's watts, not 20 W.
+## Second round and review round (pwr-watts-2, fix-66)
+- Detail in git history (this file at 0c30e230). 4f283336: points saved with both halves (replaced in round 6). f3251493: finding 1 (a lower level asked for wins), drive ratios per kind, notes 5-8; tests in `test_pwrtab`.
 
 ## Round 2 (brief fix-66-2: review-protect findings 1-4)
 - 90073741: `origin/watt-protect` (#61, holds #48) merged, 38 commits, 6 files in conflict, by hand with rerere off. Kept #61's one `ST_R_WATT` (always on) and #48's `ST_R_PA_TEMP`, added only `ST_R_PWR_W` and its setter; `EEPROM_PA_TEMP_LIMIT` 878, `EEPROM_FIRST_UNUSED` 965 (964 + 1), `test_fmapp` 965, `test_settings` TX rows 17 and key 964 let through, `settings-app.md` both rows.
@@ -76,5 +61,16 @@ Commit f3251493 (code and tests). Each test below failed with its fix taken out 
 - Tests on bc8e6e54: test_pwrtab ok; settings-rows-check 0 failing. No other host binary builds a changed file.
 - Build `firmware-pmr171` on bc8e6e54: rc 0, 0 errors, 36 warnings, flash guard 59 checks 0 failed; layout FAIL, bank 1 59376 B free (776 B under round 4's 60152), under the 65536 floor until #64 merges.
 
+## Round 6 (fix-66-5: Aram's review of 0c30e230, 16 Dec 16:01 UTC)
+- 037c046b: `origin/master` merged, 38 commits, no conflict.
+- 65c830dc, blocking 1: `pwrtab_tx_refused` (the band's table as the key-up uses it, held as `pwrtab_tx_factor_held`): FALLING, NOFACTOR or BADARG with watts set; `Pmr171EepromCal_PwrTableBad` asks it, `Pmr171TxSwitch_KeyUpRefused` refuses with TXPR_BAD_SETTING in every mode (28 MHz FM included), and the strip says "NO TX: POWER TABLE NOT RISING / FIX THE BAND'S POINTS OR STEPS" (other refusals: "... REFUSED / CHECK ..."). Brief against the code: "too few points" is no refusal in pwrtab; a band with no usable point is UNMEASURED and keys at the step (Q2), left as is. Test `test_tx_refused`: his 10 m points (5/2.0, 10/8.0, 15/1.8, 20/18.0 W) on every band row and kind give FALLING, at 5 W, over the hold and with no hold; steps, a rising table and an empty one key. New function: no run before. The glue: no host test (no harness).
+- 65c830dc, CW: `drive_x10000[CW]` 8750 until cw-drive-2 measures it, the reason in the model table's comment. `test_kinds_and_notes` now expects CW at 0.875 x FM.
+- 65c830dc, his request: `test_off_unchanged`: setting off, every band row, kind and step 1-25: the factor is the step's, not measured, the loop's target and cap the step's, a falling table included.
+- 83c77428, blocking 2: `pwrtab_edit_set` edits only; `pwrtab_edit_save` stores what the rows show (step 0 empties, a step with 0.0 W refused). New row "Save point" (ST_ACTION, ST_KEY_NONE + 58, after Point watts): messages "Point saved", "Nothing changed to save", "No power table on this band", "Set the point's watts first". `test_edit` sets each half up to three times, his 2, 3, 0 after step 25 stores 23.0 W, a 2.0 W point going up stores nothing at 3.0 W and the drive stays. `test_settings` TX rows 17 to 18. Not run against the old code (the signature changed).
+- Open, not this job: finding 10 (a lower level from CAT, a channel or the app on a measured band: the owner's question), the meter curve, his 10 m FM note beyond refusing a bad table, his 2.3 W note (a meter check or a clearer unit).
+- Tests on 83c77428: test_pwrtab ok, test_settings 6434696 checks 0 failed, test_uiapps 68212 checks 0 failed, test_menuwalk ok, test_setstate_glue ok; settings-rows-check 0 failing.
+- Build `firmware-pmr171` on 83c77428: running (log `build-83c77428.log` in the job folder).
+
 ## Next
-- The owner: the steps-mode and not-measured hold (proposal above); channels and CAT (review-66 finding 10); finding 5's margin.
+- The owner: the steps-mode and not-measured hold (round 5); channels and CAT (review-66 finding 10); finding 5's margin.
+- Next step: the build result, then the PR #66 comment.
