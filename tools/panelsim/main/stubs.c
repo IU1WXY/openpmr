@@ -338,6 +338,7 @@ volatile uint8_t pmr171_txcal_status = 0u;   /* EEPROMCAL_OK: this boot's drive 
 txsw_cal_t pmr171_txcal = { .ok = 1u };      /* so the start-up view's TX calibration row says ok */
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; (void)pf; return 0; }   /* hf-power: no board here, UHSDR's factor */
 int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf) { (void)hz; (void)step; (void)cap; (void)pf; return 0; }   /* pwr-watts: as the HF rule's above */
+uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void) { return 0; }   /* fix-66-4: no board here, the step as before */
 float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, uint8_t cap, float keyed) { (void)hz; (void)step; (void)cap; return keyed; }
 int Pmr171TxProtect_Stepped(void) { return 0; }   /* review-66 */   /* tx-vu-4: as the HF rule's 0 above */
 int sim_power_steps;   /* power-steps: 1 in the pwrstep scene, the PMR-171's steps; else UHSDR's levels */

@@ -122,6 +122,8 @@ static uint32_t bottom_ms, links_ms, last_ms, linked_hz;
 static bool bottom_on;
 static ua_links_t links;
 static const char *refused;   /* SET's message when the TX policy refused a value */
+static const char *link_note;   /* fix-66-4: Pmr171UiApps_RowSetLink's last refusal, until taken */
+static uint8_t link_why;
 static char q10_note[TXPR_Q10_NOTE];   /* fix-66-2 (Q10): power in watts against the watt limit, the figures named */
 static const char busy[] ST_BANK2 = "Not while transmitting";
 static pwrtab_edit_t pt_edit;   /* pwr-watts: the point's step and watts, saved only together */
@@ -1135,8 +1137,17 @@ int Pmr171UiApps_RowSetLink(unsigned row, int32_t v)
 {
     const char *keep = refused;
     const int r = row_set(NULL, row, v), tx = r && row < ST_ROWS && refused == busy;
+    link_note = r ? refused : NULL;   /* fix-66-4 (Q10): the refusal's words and reason, for the panel and the link */
+    link_why = r && refused == q10_note ? (row == ST_R_PWR_W ? 1u : 2u) : 0u;
     refused = keep;
     return r == 0 ? 0 : tx ? 7 : 3;
+}
+uint8_t Pmr171UiApps_LinkWhy(const char **note)
+{
+    const uint8_t w = link_why;
+    if (note) *note = link_note;
+    link_why = 0; link_note = NULL;
+    return w;
 }
 void Pmr171UiApps_RowSet(unsigned row, int32_t v) { (void)row_set(NULL, row, v); }
 int Pmr171UiApps_TextSetLink(unsigned row, const char *t)

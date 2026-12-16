@@ -132,17 +132,19 @@ int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf)
 
 static pwrtab_drive_t pmr171_pwr_last;   /* pwr-watts: the key-up band's drive, for the FM loop's target */
 
-int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf)
+static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_drive_t *d, uint16_t *set_out)
 {
     const int known = rfp_board_known(&pmr171_board);
     const txsw_row_t *r = txsw_row(known ? pmr171_board.model : pmr171_rfpath_model, TXSW_ANY_VARIANT);
     const int path = eepromcal_hfp_path(known, pmr171_board.model, pmr171_rfpath_model,
                                         r != NULL && txsw_band(r, hz) == TXSW_HF);
-    memset(&pmr171_pwr_last, 0, sizeof pmr171_pwr_last);
+    memset(d, 0, sizeof *d);
+    *set_out = 0;
     if (path <= 0)
         return path;                    /* as Pmr171EepromCal_HfFactor: V/UHF and other models keep UHSDR's */
     const pwrtab_model_t *m = pwrtab_model(known ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a);
     const uint16_t set = m != NULL && m->store_first == EEPROM_PMR171_PWRTAB ? pmr171_pwr_w : 0u;
+    *set_out = set;
     /* review-66 finding 3: the kind's drive ratio (pwrtab's model table); TUNE runs in SSB, CW and DIGI only */
     const pwrtab_kind_t kind = ts.dmod_mode == DEMOD_AM ? PWRTAB_K_AM
                              : RadioManagement_Tuning() ? PWRTAB_K_TUNE
@@ -154,11 +156,30 @@ int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf)
     float f = 0;
     if (!pmr171_txcal.ok || !pwrtab_tx_factor_cap(pmr171_board.model, pmr171_board.a, &pmr171_hfp, pmr171_txcal.range,
                                                   (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, bi, other, kind,
-                                                  set, step, cap, &f, &pmr171_pwr_last))
+                                                  set, step, cap, &f, d))
         return -1;
     if (pf)
         *pf = f;
     return 1;
+}
+
+int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf)
+{
+    uint16_t set;
+    return tx_factor(hz, step, cap, pf, &pmr171_pwr_last, &set);
+}
+
+/* fix-66-4 (Q2): the step in use (after the temperature step-down), the one place that picks it: the
+ * set step instead would be RadioManagement_PowerStepSet() here. */
+uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void)
+{
+    if (pmr171_pwr_w == 0u)
+        return 0;
+    const uint8_t step = RadioManagement_PowerStep();
+    pwrtab_drive_t d;
+    uint16_t set;
+    return tx_factor(RadioManagement_GetTXDialFrequency(), step, 0, NULL, &d, &set) == 1 && set != 0u && !d.measured
+         ? step : 0;
 }
 
 int Pmr171EepromCal_PwrWBad(uint32_t hz)

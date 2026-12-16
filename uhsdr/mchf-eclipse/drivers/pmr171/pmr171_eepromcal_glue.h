@@ -68,6 +68,8 @@ int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf);
  * HF path that reads it: the key-up is refused, with a message naming the setting (fails safe: read as
  * steps, it would key at the hidden step, up to step 25). */
 int Pmr171EepromCal_PwrWBad(uint32_t hz);
+/* fix-66-4 (Q2): power in watts set and this band's table not measured: the step it keys at, else 0 */
+uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void);
 /* pwr-watts: the 28 MHz FM loop's target in watts from the last Pmr171EepromCal_TxFactor (pwrtab_loop_target_w) */
 float Pmr171EepromCal_LoopTargetW(float step_w, float max_w);
 /* fix-66-2: the 28 MHz FM loop's cap step, pwrtab_loop_cap_step on the last drive worked out */

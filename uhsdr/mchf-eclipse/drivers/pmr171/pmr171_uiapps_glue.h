@@ -23,6 +23,9 @@ extern uint8_t pmr171_mv_disp;   /* pmr171_mainview_glue.c: the main view's layo
 int32_t Pmr171UiApps_RowGet(unsigned row);
 void Pmr171UiApps_RowSet(unsigned row, int32_t v);
 int Pmr171UiApps_RowSetLink(unsigned row, int32_t v);
+/* fix-66-4 (Q10): the last RowSetLink's reason, taken (cleared): 1 power in watts over the watt protection,
+ * 2 the watt protection under the power, else 0; *note (may be NULL) its words. ERROR 3's detail on the link. */
+uint8_t Pmr171UiApps_LinkWhy(const char **note);
 unsigned Pmr171UiApps_AboutOffset(void);   /* panel simulator only: About's picked value, characters shifted left as drawn */
 unsigned Pmr171UiApps_AboutHidden(void);   /* panel simulator only: its characters cut off at the start (0: fits) */
 const char *Pmr171UiApps_SetSelLabel(void);   /* panel simulator only (PMR171_PANELSIM) */
