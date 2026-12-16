@@ -28,7 +28,7 @@ Written 14 Dec 2026 by the coordinator, after the owner's photo showed the radio
 ## Phase 3: TX debugging, with the owner at the radio
 1. Before the first key-up: the phase 1 path checks pass for TX (band path and filters for the TX frequency at every key-up), every protection's host tests, the lowest power step.
 2. HF on 40 m at the lowest power: USB by CAT and by the mic, CW, FM with a tone, DIGI; the tuner strobe and PTT source bits; the store row 7 (once the store is on the radio, phase 4).
-3. The HF power shortfall (1.2-1.3 W against the stock's 21 W): the stock sitting and ours, the owner's meter, the PA study.
+3. The HF power shortfall (our own forward reading of 1.2-1.3 W against the stock's 21 W on the owner's meter; the owner's meter then read 23-25 W at step 25, FM, 40 m, 15 Dec, and our forward reading is about 1 W at that power, `docs/reports/tx-meter.md`, so the gap was most likely the meter, not the output; rows 8-9 of the TX plan settle it): the stock sitting and ours, the owner's meter, the PA study.
 4. The tuner's relays and tune, the SWR sweep, the watt limit, the SWR, temperature, supply and timer trips.
 5. VHF and UHF: drive values, then TX.
 6. On air: FT8 and JS8 sends, A-CALL, APRS beacons, DMR TX, then hopping and encryption (parked until a stable release).

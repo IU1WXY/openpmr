@@ -32,6 +32,7 @@ rec_pass_commits() { # kind: the commit of each passing record of that kind
 docs_only() {
   case $1 in
     STATUS.md | README.md | CLAUDE.md | CONTRIBUTING.md | docs/status-archive.md | docs/working.md | docs/project-rules.md) return 0 ;;
+    docs/hardware-unknowns.md | docs/stock-firmware.md | docs/work-plan.md) return 0 ;;
     docs/briefs/*.md | docs/reports/*.md | docs/maintainers/*.md | .claude/agents/*.md) return 0 ;;
     .github/pull_request_template.md | .github/ISSUE_TEMPLATE/*) return 0 ;;
   esac
