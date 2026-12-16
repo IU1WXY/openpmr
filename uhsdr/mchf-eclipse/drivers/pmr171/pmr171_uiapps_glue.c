@@ -723,7 +723,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         nm.sideband_mode = cur->sideband_mode;
         nm.dial_mode = (uint8_t)v;
         ts.cw_offset_mode = RadioManagement_CWModeEntryToConfigValue(&nm);
-        ts.cw_lsb = RadioManagement_CalculateCWSidebandMode();
+        Pmr171ModeKey_CwStart();   /* sideband-free round 4: the user's side, not one by frequency */
         UiDriver_FrequencyUpdateLOandDisplay(true);
         UiDriver_DisplayDemodMode();   /* the mode label, as UHSDR's menu did (ui_menu.c:1626-1647) */
         break;

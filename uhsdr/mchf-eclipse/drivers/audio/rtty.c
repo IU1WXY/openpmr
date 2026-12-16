@@ -804,6 +804,15 @@ void Rtty_Modulator_Code2Bits(uint8_t baudot_info)
 	Rtty_BaudotAdd(baudot_info & ~RTTY_CODE_MODE_MASK);
 }
 
+#if defined(PMR171_BOARD) && defined(PMR171_CAT)
+#include "textrx.h"
+// sideband-free round 4: tx_dds[0] is space's tone, the higher audio one, tx_dds[1] mark's; mark goes out as the
+// higher RF tone on both sides (on USB the higher audio tone), as the receive reads it (rttyrx_sideband_reverse)
+#define RTTY_TX_DDS(b) (&rttyDecoderData.tx_dds[rttytx_high((b) != 0, ts.digi_lsb != 0) ? 0 : 1])
+#else
+#define RTTY_TX_DDS(b) (&rttyDecoderData.tx_dds[(b)])
+#endif
+
 // MUST BE CALLED BEFORE WE START RTTY TX, i.e. in RX Mode !!!
 void Rtty_Modulator_StartTX()
 {
@@ -894,7 +903,7 @@ int16_t Rtty_Modulator_GenSample()
 
 	rtty_tx.char_bit_samples--;
 
-	int16_t current_value = softdds_nextSample(&rttyDecoderData.tx_dds[rtty_tx.current_bit]);
+	int16_t current_value = softdds_nextSample(RTTY_TX_DDS(rtty_tx.current_bit));
 
 	switch(rtty_tx.msk_state)
 	{
@@ -909,9 +918,9 @@ int16_t Rtty_Modulator_GenSample()
 		{
 			rtty_tx.msk_state = MSK_IDLE;
 			rtty_tx.current_bit = rtty_tx.char_bits&1;
-			rttyDecoderData.tx_dds[rtty_tx.current_bit].acc = rttyDecoderData.tx_dds[rtty_tx.last_bit].acc;
+			RTTY_TX_DDS(rtty_tx.current_bit)->acc = RTTY_TX_DDS(rtty_tx.last_bit)->acc;
 			rtty_tx.last_bit = rtty_tx.current_bit;
-			current_value = softdds_nextSample(&rttyDecoderData.tx_dds[rtty_tx.current_bit]);
+			current_value = softdds_nextSample(RTTY_TX_DDS(rtty_tx.current_bit));
 		}
 		break;
 	case MSK_WAIT_FOR_PLUSGRAD:
@@ -929,9 +938,9 @@ int16_t Rtty_Modulator_GenSample()
 		{
 			rtty_tx.msk_state = MSK_IDLE;
 			rtty_tx.current_bit = rtty_tx.char_bits&1;
-			rttyDecoderData.tx_dds[rtty_tx.current_bit].acc = rttyDecoderData.tx_dds[rtty_tx.last_bit].acc;
+			RTTY_TX_DDS(rtty_tx.current_bit)->acc = RTTY_TX_DDS(rtty_tx.last_bit)->acc;
 			rtty_tx.last_bit = rtty_tx.current_bit;
-			current_value = softdds_nextSample(&rttyDecoderData.tx_dds[rtty_tx.current_bit]);
+			current_value = softdds_nextSample(RTTY_TX_DDS(rtty_tx.current_bit));
 		}
 		break;
 	default:

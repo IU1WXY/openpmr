@@ -126,6 +126,13 @@ int Pmr171ModeKey_CwLsb(void)
     return uk_sb_pick(sb_mem, UK_MD_CW) != 0;
 }
 
+/* sideband-free round 4: CW's side at power-on and after a CW dial-mode change, set to the user's (as CwLsb), not
+ * UHSDR's by frequency; not noted as a pick */
+void Pmr171ModeKey_CwStart(void)
+{
+    ts.cw_lsb = Pmr171ModeKey_CwLsb() != 0;
+}
+
 int Pmr171ModeKey_Set(unsigned m)
 {
     if (m >= UK_MODES || ts.tune || ts.txrx_mode != TRX_MODE_RX)

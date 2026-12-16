@@ -1145,8 +1145,9 @@ ft2-size: | build
 	arm-none-eabi-size build/m7/ft2.o | tail -1
 	@sort -k2 -n -r build/m7/ft2.su | head -3
 
-build/test_modekey_glue: test/test_modekey_glue.c $(MKG_SRC) $(CATG_SRC) $(DECG_SRC) $(UIK) $(KEY) $(TXP) $(BRD) $(CORE) | build
-	awk '/^(static (int sb_now|void sb_start|uint8_t sb_set)|int Pmr171ModeKey_CwLsb)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(MKG_SRC) > build/mkg_fn.c
+build/test_modekey_glue: test/test_modekey_glue.c $(MKG_SRC) $(CATG_SRC) $(DECG_SRC) $(OPG_SRC) sbflip/sbflip.c $(UIK) $(KEY) $(TXP) $(BRD) $(CORE) | build
+	awk '/^(static (int sb_now|void sb_start|uint8_t sb_set|void note)|int Pmr171ModeKey_CwLsb|void Pmr171ModeKey_CwStart|unsigned Pmr171ModeKey_Now)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(MKG_SRC) > build/mkg_fn.c
 	awk '/^(void Pmr171Cat_ModeNow|uint8_t Pmr171Cat_ModeDemod|int Pmr171Cat_ModeApply)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) > build/catg_fn.c
-	awk '/^static bool (ssb_dig|dec_mirror)\(/' $(DECG_SRC) > build/decg_fn.c
-	$(CC) $(CFLAGS) -DMKG_FN='"$(abspath build/mkg_fn.c)"' -DCATG_FN='"$(abspath build/catg_fn.c)"' -DDECG_FN='"$(abspath build/decg_fn.c)"' test/test_modekey_glue.c $(UIK) $(KEY) $(TXP) $(BRD) $(CORE) rxpanel/rxpanel.c rxpanel/cwpanel.c -o $@
+	awk '/^static bool (ssb_dig|dec_mirror)\(/; /^static bool dec_flip\(/{p=1} p{print} p&&/^}/{p=0}' $(DECG_SRC) > build/decg_fn.c
+	awk '/^static uint8_t mode_out\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/opg_fn.c
+	$(CC) $(CFLAGS) -DMKG_FN='"$(abspath build/mkg_fn.c)"' -DCATG_FN='"$(abspath build/catg_fn.c)"' -DDECG_FN='"$(abspath build/decg_fn.c)"' -DOPG_FN='"$(abspath build/opg_fn.c)"' test/test_modekey_glue.c sbflip/sbflip.c $(UIK) $(KEY) $(TXP) $(BRD) $(CORE) rxpanel/rxpanel.c rxpanel/cwpanel.c -o $@ -lm
