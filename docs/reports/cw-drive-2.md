@@ -9,6 +9,13 @@ Brief `docs/briefs/cw-drive-2.md`. Static reading of the SWD backup's app (V3.7.
 4. **Sideband in CW: ours matches; the stock's SSB is inverted and its CW is not.** The stock's LSB choice `0x0804625c` is UHSDR's `RadioManagement_LSBActive` (CW returns the CW-LSB byte `ts+0x1f5`, read through its table). Its SSB passes "mode is USB" as the LSB flag (`0x08039e0e`-`0x08039e14`), a fixed inversion like our `txc_invert_sb` (`uhsdr/mchf-eclipse/drivers/audio/tx_processor.c:1036-1040`); CW gets none, in the stock and in ours (`:901-902`). Read in code, high. If the mirror that needs SSB inverted acts on CW too, both firmwares send CW two pitches off the dial and down the filter skirt; the stock having the same suggests it may not, but that is inference. Row 12 settles it.
 5. **The power factor itself:** the stock's final step reads a float at +0x44 of a structure not identified here; whether it equals our step's factor (S/25, cap 0.55) was not read. Not found.
 
+## Against the owner's band readings (16 Dec, about 03:50 UTC; CW and FM at step 25, an external tuner)
+CW over FM, in watts: 160 m 12/14 (0.86), 80 m 22/27 (0.81), 60 m 17/23 (0.74), 40 m 9.3/23 (0.40), 30 m about 5/20 (tuner did not tune), 20 m 15/21 (0.71), 17 m 18/22 (0.82), 15 m about 4/20 (did not tune), 12 m 7.6/19 (0.40), 10 m 14/19 (0.74).
+- None of findings 1-4 predicts a shortfall that changes with the band. Each is one rule for every HF band: bit 3 and the strobe take only the mode, the tune flag and the HF code (5 on every HF band); the gain compensation is a constant; the sideband rule takes no band. Read in code, high. So exp 0 bit 3 and the I/Q level, as code, do not explain 0.40 on 40 m and 12 m against about 0.8 on 80 m and 17 m. A relay on bit 3 whose loss changes with frequency could; nothing found says so, not known.
+- The I/Q trims do change with frequency (`audio_management.c:227-238`, interpolated across the band), but by at most about 0.4 dB (cw-drive.md), against about 4 dB on 40 m: not enough (inference from that bound).
+- What does differ per band between CW and FM in ours: CW goes out at zero IF with the tone at the pitch, FM at the translate offset (cw-drive.md item a), so the oscillator frequencies differ on every band; and the two runs may not have been on the same frequency in each band (not recorded here). Either could give a band pattern; neither is known as the cause.
+- 30 m and 15 m (tuner did not tune) are not usable figures. CW and FM at the same frequency, with our own meter read beside the owner's, would take the tuner and the frequency out of the comparison (rows 11-16; add FM at the CW frequency on 40 m and 12 m).
+
 ## Proposal for row 13 (not built)
 Ours already keeps bit 3 as the stock does, so row 13 tests a departure from the stock. Not built: the call budget ran out before a code change could be made and host-tested (the stock's behaviour is clear, so the brief allowed it). The change, for a fresh job:
 - `firmware/txswitch/txswitch.c`: `#ifndef TXSW_CW_SPK_CLEAR` / `#define TXSW_CW_SPK_CLEAR 0`; `txsw_spk_keeps` returns 1 for CW only when the flag is 0 (DIGI unchanged). The unkey's restore follows as it does for USB (`txsw_spk_unkey`).
@@ -17,7 +24,7 @@ Ours already keeps bit 3 as the stock does, so row 13 tests a departure from the
 - A second flag in the same test image for finding 3 (CW gain compensation 1.133 as the stock), only after the owner agrees: it raises CW drive by about 1.08 dB, step 5 first. A runtime hidden setting would let rows 11-13 run without a reflash; it touches `uc.c` and `development/hidden-settings.md`, so it is the owner's or coordinator's call.
 
 ## Checks
-- Host tests: see below, on the final commit.
+- Host tests (`tools/capped.sh make -s -C firmware check test`): run 1 cut off by its own 280 s cap (rc 124); run 2 stopped with a bus error in codec2's archive link, likely the archive half-written by run 1 (inference); run 3 after removing the job's own `firmware/build/codec2-host`: result in the hand-back.
 - No code under `uhsdr/` or `firmware/` changed, so no fork build and no `tools/txtick` run.
 
 ## Next
