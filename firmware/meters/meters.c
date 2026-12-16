@@ -9,7 +9,7 @@
 static const meters_board_t rows[] = {
     /* PMR-171, every variant: traced in its stock image */
     { METERS_PMR171, METERS_ANY_VARIANT, 1, { 1, 3, 1, 9, 3, 1, 3, 2 },
-      2500, 210, 2000, 10000, 3435, -40, 125, 25, 14.0f },
+      2500, 210, 2000, 10000, 3435, -40, 125, 25, 14.0f, METERS_LIMIT_X100, 0 },
 };
 
 const meters_board_t *meters_board(uint8_t model, uint8_t variant)
@@ -232,7 +232,7 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
      * trim (power-watts.md 2): a mis-set meter scale can make the limit act sooner, never later; NaN stays NaN */
     const float x1 = m->pwr_other.fwd_x1_w > m->pwr.fwd_x1_w ? m->pwr_other.fwd_x1_w : m->pwr.fwd_x1_w;
     const float shown = m->pwr_other.fwd_w > m->pwr.fwd_w ? m->pwr_other.fwd_w : m->pwr.fwd_w;
-    const float k = x1 * (METERS_LIMIT_X100 / 100.0f);
+    const float k = x1 * (m->b->limit_x100 / 100.0f);   /* watt-protect: K from the model row */
     m->trip_fwd_w = (k != k || shown != shown) ? NAN : (shown > k ? shown : k);
     m->have_pwr = true;
     m->fwd_sum = 0;
