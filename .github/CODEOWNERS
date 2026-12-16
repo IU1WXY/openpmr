@@ -1,7 +1,13 @@
 # Safety-critical paths: a pull request touching any of these needs approval
 # from a maintainer other than its author (CONTRIBUTING.md, "Who may merge").
-# Paths under uhsdr/ assume the UHSDR fork has been folded into this repository;
-# until then they match nothing.
+# The UHSDR fork is folded in at uhsdr/ (issue #2), so the uhsdr/ paths match.
+#
+# Not listed, by choice (docs/reports/tx-paths.md, issue #3):
+# - The code that asks for TX (CAT, VOX, the operator protocol, Bluetooth, the keys, the CW keyer and text
+#   senders, the digital modes, uhsdr_main.c): every key-up it asks for goes through the gate below,
+#   RadioManagement_SwitchTxRx's TX policy and protections (radio_management.c and the tx*_glue files, listed).
+# - drivers/ui/ui_driver.c, too busy to list: tools/txtick/check.py (listed), run by tools/job-checks.sh and
+#   tools/merge-check.sh, fails when the main loop no longer calls the running SWR, watt-limit and TX-timer check.
 
 # TX switching, policy, protections, carrier, PTT, the RF path, meters and the tuner
 /firmware/txswitch/   @picocryptfan @aramder
@@ -21,6 +27,14 @@
 /uhsdr/mchf-eclipse/drivers/pmr171/pmr171_swrsweep_glue.*  @picocryptfan @aramder
 /uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.*     @picocryptfan @aramder
 /uhsdr/mchf-eclipse/drivers/pmr171/pmr171_meters_glue.*    @picocryptfan @aramder
+
+# Guards below the gate: they could move a TX bit without it (BK4819 TX writes, the expander's TX bits,
+# the RTS rule, the full image's pin list)
+/firmware/bk4819/     @picocryptfan @aramder
+/firmware/expander/   @picocryptfan @aramder
+/firmware/rtsrule/    @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_bk4819_glue.*    @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_full_pins.h      @picocryptfan @aramder
 
 # TX range and TX lock
 /firmware/settings/   @picocryptfan @aramder
@@ -57,16 +71,27 @@
 /tools/check-pmr171-pins.py    @picocryptfan @aramder
 /tools/eeprom-negtest/         @picocryptfan @aramder
 /tools/nor-negtest/            @picocryptfan @aramder
+/tools/layout-negtest/         @picocryptfan @aramder
+/tools/build-uhsdr.sh          @picocryptfan @aramder
+/tools/capped.sh               @picocryptfan @aramder
+/tools/warnings-baseline       @picocryptfan @aramder
+/firmware/Makefile             @picocryptfan @aramder
 /tools/merge-check.sh          @picocryptfan @aramder
 /tools/merge-push-guard.sh     @picocryptfan @aramder
 /tools/job-checks.sh           @picocryptfan @aramder
 /tools/public-tree-check.sh    @picocryptfan @aramder
 /tools/release-tag-check.sh    @picocryptfan @aramder
+/tools/txtick/                 @picocryptfan @aramder
+/tools/pr-merge.sh             @picocryptfan @aramder
+/tools/doc-pr.sh               @picocryptfan @aramder
+/tools/check-record.sh         @picocryptfan @aramder
+/tools/test-pr-merge.sh        @picocryptfan @aramder
 
 # The rules themselves
 /CLAUDE.md          @picocryptfan @aramder
 /CONTRIBUTING.md    @picocryptfan @aramder
 /.github/CODEOWNERS @picocryptfan @aramder
 /docs/working.md    @picocryptfan @aramder
+/docs/project-rules.md @picocryptfan @aramder
 /docs/maintainers/  @picocryptfan @aramder
 /.claude/agents/    @picocryptfan @aramder
