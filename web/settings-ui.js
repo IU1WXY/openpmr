@@ -36,7 +36,7 @@
     }
     if (c.kind === 'steps' || c.kind === 'number') ctl.append(btn('down', '−', 'Step down'), ' ', btn('up', '+', 'Step up'));
     if (c.kind === 'number') {
-      const inp = el('input', { type: 'number', min: c.min, max: c.max, step: 1, className: 'num' });
+      const inp = el('input', { type: 'number', min: c.min, max: c.max, step: c.step, className: 'num' });   // as shown
       inp.dataset.act = 'value'; inp.setAttribute('aria-label', 'Value for ' + i.label);
       ctl.append(' ', inp);
     }
@@ -54,7 +54,7 @@
     for (const tr of document.querySelectorAll('#set-tree tr[data-item="' + i.item + '"]')) {
       tr.querySelector('[data-k=text]').textContent = i.value ? i.value.text : '';
       const inp = tr.querySelector('[data-act=value], [data-act=text], [data-act=choice]');
-      if (inp && i.value && (force || document.activeElement !== inp)) inp.value = i.kind === 6 ? i.value.text : String(i.value.value);
+      if (inp && i.value && (force || document.activeElement !== inp)) inp.value = i.kind === 6 ? i.value.text : String(i.kind === 2 ? settings.shownValue(i, i.value.value) : i.value.value);
     }
   }
   const field = tr => tr.querySelector('[data-act=value], [data-act=choice]');
@@ -66,7 +66,7 @@
     showValue(i, true);   // the radio's answer, also a clamped value
     const now = i.value ? i.value.text : 'what it had';
     if (r.ok) say(settings.path(i) + ': ' + now + (i.restart ? '. This one takes effect after a restart.' : '.'));
-    else if (!r.sent) say(settings.path(i) + ': type a whole number; it holds ' + now + '.');
+    else if (!r.sent) say(settings.path(i) + ': ' + (r.error === 'not a whole number' ? 'type a whole number' : r.error) + '; it holds ' + now + '.');
     else say(settings.path(i) + ': the radio refused it (' + r.error + '); it holds ' + now + '.');
   }
   function draw() {

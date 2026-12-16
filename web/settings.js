@@ -6,6 +6,25 @@
   const O = root.Oproto || require('./oproto.js');
   const T = O.T;
   const valued = i => i.kind >= 1 && i.kind <= 3;   // list, number, on/off: these go in a backup
+  // A number row shows its stored value x its multiplier (settings.c's mul; Screen sleep is stored in 10 s, FM station
+  // in 10 kHz). The link carries no multiplier, so it comes from the table the app ships (web/settings-table.js),
+  // by the row's stable id; a row not in it (UHSDR's menu) shows its value as stored.
+  let MULS = null;
+  function mulOf(item) {
+    if (!MULS) {
+      const t = root.OprotoSettingsTable || (typeof require === 'function' ? require('./settings-table.js') : null);
+      MULS = new Map(t ? t.rows.map(r => [r[0], r[8] || 1]) : []);
+    }
+    return MULS.get(item) || 1;
+  }
+  // A number row's value both ways (#77 round 3): to the value as shown (back false), or from a typed shown value to
+  // the stored one (back true), rounded to the row's step from its low end. NaN for a value that is not a number.
+  function shownValue(i, x, back) {
+    const mul = mulOf(i.item), n = Number(x);
+    if (!back) return n * mul;
+    const step = (i.desc && i.desc.step) || 1, lo = i.value ? i.value.min : 0;
+    return lo + Math.round((n / mul - lo) / step) * step;
+  }
 
   // The settings table (docs/settings-app.md §3, capability bit 29): MENU_READ starts with its groups, 0xD000 + the
   // group's number, and their rows, each id 0x4000 + its store id (stable across builds); an older radio's UHSDR tree
@@ -114,6 +133,7 @@
       if (!(await confirm(i.value.text))) return null;
       return this.step(session, item, 1);
     }
+    shownValue(i, x, back) { return shownValue(i, x, back); }   // a number row's value as shown, or back to stored
     set(session, item, value) { return session.request(T.SET_VALUE, { item, value }, [T.SETTING]).then(s => this.apply(s)); }
     // The control a row gets (A-9): a list row with its choices a select (each option's value min + its index), a
     // number row a stepper with a field to type in, on/off and a list without choices the step buttons, an action row
@@ -122,7 +142,10 @@
     controlOf(i) {
       const v = i.value, needsSet = !!i.tx;
       if (i.kind === 1 && v && i.desc && i.desc.choices.length) return { kind: 'select', needsSet, options: i.desc.choices.map((text, n) => ({ value: v.min + n, text })) };
-      if (i.kind === 2) return { kind: 'number', needsSet, min: v ? v.min : 0, max: v ? v.max : 0 };
+      if (i.kind === 2) {   // its range and step as shown: what the user sees is what they type
+        const mul = mulOf(i.item);
+        return { kind: 'number', needsSet, min: v ? v.min * mul : 0, max: v ? v.max * mul : 0, step: ((i.desc && i.desc.step) || 1) * mul, unit: i.desc ? i.desc.unit : '' };
+      }
       if (i.kind === 1 || i.kind === 3) return { kind: 'steps' };
       if (i.kind === 5) return { kind: 'run' };
       if (i.kind === 6) return { kind: 'text', needsSet: true };
@@ -130,14 +153,17 @@
     }
     // A row's select or typed value changed (how 'change') or its Set button was pressed (how 'set'). Returns { item,
     // sent, ok, wait, error }: wait for a TX row on change (nothing sent); a value that is not a whole number is not
-    // sent; a refusal reads the row again, so its control can show what the radio holds, and error is the radio's reason.
+    // sent; a number row takes the value as shown, refused here with its range when out of it; a refusal reads the row
+    // again, so its control can show what the radio holds, and error is the radio's reason.
     async change(session, item, raw, how) {
       const i = this.byId.get(item), c = i ? this.controlOf(i) : { kind: 'none' };
       if (c.kind !== 'select' && c.kind !== 'number') return { item: i || null, sent: false, ok: false, error: 'this row takes no value' };
       if (how !== 'set' && c.needsSet) return { item: i, sent: false, ok: true, wait: true };
       const t = String(raw).trim(), v = Number(t);
       if (!t || !Number.isInteger(v)) return { item: i, sent: false, ok: false, error: 'not a whole number' };
-      try { await this.set(session, item, v); return { item: i, sent: true, ok: true }; } catch (e) {
+      if (c.kind === 'number' && (v < c.min || v > c.max)) return { item: i, sent: false, ok: false, error: 'out of range: ' + c.min + ' to ' + c.max + c.unit };
+      const stored = c.kind === 'number' ? shownValue(i, v, true) : v;
+      try { await this.set(session, item, stored); return { item: i, sent: true, ok: true }; } catch (e) {
         await this.refresh(session, item).catch(() => null);
         return { item: i, sent: true, ok: false, error: errorText(e) };
       }
@@ -230,7 +256,7 @@
     releaseAll() { return Promise.all([...this.held].map(n => this.release(n).catch(() => null))); }
   }
 
-  const api = { Settings, Panel, backup, readBackup, errorText, descParse, wheelGuard };
+  const api = { Settings, Panel, backup, readBackup, errorText, descParse, wheelGuard, shownValue };
   root.OprotoSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

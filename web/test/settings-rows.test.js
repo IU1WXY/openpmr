@@ -49,17 +49,18 @@ test('a select and a typed value set on change, and show the radio\'s answer', a
   assert.ok((await st.change(s, 11, ' 42 ', 'change')).ok);
   assert.equal(held(radio, num), 42);
   const row = pick(st, i => st.inTable(i) && i.kind === 2 && !i.tx && i.value.max < 1000);
-  const r2 = await st.change(s, row.item, String(row.value.max + 5), 'change');
-  assert.ok(r2.ok, 'a table row clamps, as the radio');
-  assert.equal(row.value.value, row.value.max, 'the control gets the radio\'s value');
+  const before2 = held(radio, row), c2 = st.controlOf(row);
+  const r2 = await st.change(s, row.item, String(c2.max + 5), 'change');
+  assert.deepEqual([r2.sent, r2.ok, r2.error], [false, false, 'out of range: ' + c2.min + ' to ' + c2.max + c2.unit], 'refused in the app (#77 round 3)');
+  assert.equal(held(radio, row), before2);
 });
 
 test('a refused or unreadable value goes back to the radio\'s', async () => {
   const { radio, s, st } = await ready();
   const num = st.byId.get(11), before = held(radio, num);
   const r = await st.change(s, 11, '101', 'change');
-  assert.deepEqual([r.sent, r.ok, r.error], [true, false, O.ERRORS[O.Err.BAD_VALUE]]);
-  assert.equal(num.value.value, before, 'read again from the radio');
+  assert.deepEqual([r.sent, r.ok, r.error], [false, false, 'out of range: 0 to 100'], 'out of range: refused in the app, nothing sent (#77 round 3)');
+  assert.equal(num.value.value, before);
   for (const bad of ['', '4.5', 'ten']) {
     const b = await st.change(s, 11, bad, 'change');
     assert.deepEqual([b.sent, b.ok], [false, false], JSON.stringify(bad));
@@ -95,4 +96,47 @@ test('the mouse wheel never changes a number field', () => {
   assert.equal(S.wheelGuard(ev(num), null), false, 'without focus the browser leaves it alone, and the page scrolls');
   assert.equal(S.wheelGuard(ev(sel), sel), false);
   assert.equal(stopped, 1);
+});
+
+// #77 round 3: a number row with a multiplier takes the value as shown, typed and stepped.
+test('a row with a multiplier: typed and stepped as shown, both ways', async () => {
+  const { radio, s, st } = await ready();
+  const sleep = st.byId.get(16561);   // Screen sleep: stored 0..15, shown x10 s
+  const c = st.controlOf(sleep);
+  assert.deepEqual([c.min, c.max, c.step, c.unit], [0, 150, 10, ' s']);
+  assert.ok((await st.change(s, sleep.item, '20', 'change')).ok);
+  assert.equal(held(radio, sleep), 2, 'typed 20 s is stored 2');
+  assert.deepEqual([sleep.value.text, st.shownValue(sleep, sleep.value.value)], ['20 s', 20]);
+  assert.ok((await st.change(s, sleep.item, '24', 'change')).ok);
+  assert.equal(held(radio, sleep), 2, 'rounded to the row\'s step');
+  await st.step(s, sleep.item, 1);
+  assert.deepEqual([held(radio, sleep), st.shownValue(sleep, sleep.value.value), sleep.value.text], [3, 30, '30 s'], 'a step up is one shown step');
+  await st.step(s, sleep.item, -1);
+  assert.equal(st.shownValue(sleep, sleep.value.value), 20);
+  const fm = st.byId.get(16897);   // FM station: stored 8750..10800 by 10, shown x10 kHz
+  assert.deepEqual([st.controlOf(fm).min, st.controlOf(fm).max, st.controlOf(fm).step], [87500, 108000, 100]);
+  assert.ok((await st.change(s, fm.item, '100140', 'change')).ok);
+  assert.deepEqual([held(radio, fm), fm.value.text], [10010, '100100 kHz'], 'rounded to the 100 kHz step');
+  assert.equal(st.shownValue(fm, 100100, true), 10010);
+  const before = held(radio, sleep);
+  for (const bad of ['160', '-10']) {
+    const r = await st.change(s, sleep.item, bad, 'change');
+    assert.deepEqual([r.sent, r.ok, r.error], [false, false, 'out of range: 0 to 150 s'], bad);
+  }
+  assert.equal(held(radio, sleep), before, 'nothing sent');
+});
+
+test('a TX row with a multiplier waits for Set, takes the value as shown, refuses out of range', async () => {
+  const { radio, s, st } = await ready();
+  const d = st.byId.get(16473);   // TX to RX delay: stored 0..50, shown x10 ms, a TX row
+  assert.ok(d.tx);
+  const before = held(radio, d), to = before === 20 ? 300 : 200;
+  const w = await st.change(s, d.item, String(to), 'change');
+  assert.deepEqual([w.sent, w.wait], [false, true]);
+  assert.equal(held(radio, d), before);
+  assert.ok((await st.change(s, d.item, String(to), 'set')).ok);
+  assert.deepEqual([held(radio, d), d.value.text], [to / 10, to + ' ms']);
+  const r = await st.change(s, d.item, '510', 'set');
+  assert.deepEqual([r.sent, r.ok, r.error], [false, false, 'out of range: 0 to 500 ms']);
+  assert.equal(held(radio, d), to / 10);
 });
