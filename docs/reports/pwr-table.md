@@ -11,6 +11,9 @@ Brief: `docs/briefs/pwr-table.md`. Design: `docs/reports/power-watts.md` §1 and
   - Q1: PWRTAB_MAX with the top's step and watts. Q2: PWRTAB_UNMEASURED, the user's step (held to the range), `measured` 0. Q3: `peak_dw` and `carrier_dw`; SSB no carrier, AM's carrier a quarter of the peak, read from the table at the carrier.
 - Mutation check: 18 edits, each taking one rule out of pwrtab.c (root-of-P interpolation, factor interpolation, top rule, two in a row, falling, duplicate step, set range, user's step held, Q1, Q3's quarter, store id, 2 W anchor, root of P below the lowest point, floor, step past 25, set_step range, sorting, no factor refused): every one made `test_pwrtab` fail.
 
+- Store and link rows: 8fa72db9. Ids 880-963 (`EEPROM_PMR171_PWRTAB`, `EEPROM_FIRST_UNUSED` 964) back `pmr171_pwrtab[14][6]` through 84 ConfigEntry rows, default 0 (empty); a compile check ties the range to `PWRTAB_ROWS` x `PWRTAB_POINTS`. Four Transmit rows, as the link writes other settings (SET_VALUE on a table row): "Power table band" (the band index 0-16) and "Power table point" (1-6) pick the point; "Point step" (0 empty, 1-25) and "Point watts" (0.1 W, shown "12.3 W") read and write it. A slot with no row refuses a set. All four are TX rows (refused while transmitting). `Pmr171EepromCal_PwrPoint` maps a slot and point to the store by the board's model.
+- Tests changed for the new rows: `test_fmapp` (first unused id 877 to 964) and `test_settings` (the four rows listed as TX rows; the Transmit page's TX count 13 to 17).
+
 ## Choices (mine, for review)
 - The top rule is applied between consecutive measured points, as §1 says ("walking up a slot's points"), not scaled for points several steps apart.
 - "Not rising" is checked on every point, past the top too: a PA that reads the same watts at steps 24 and 25 on the owner's meter (1 W resolution) has its table refused. If that should only apply below the top, it is a one-line change.
