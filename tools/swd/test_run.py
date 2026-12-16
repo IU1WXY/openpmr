@@ -3406,3 +3406,71 @@ def test_tx_row_tune_reads_the_tune_power_level(rig):
     elf = tx_rig(rig, step=25)
     p = tx_run(rig, "16", elf)
     assert p.returncode == 0 and "power step read back: 25 (ts.power_level = 0)" in p.stdout, p.stdout
+def test_probe_type_default_is_stlink(rig):
+    p = rig.run("probe", "--dry-run")
+    assert p.returncode == 0, p.stdout
+    assert dry(p, "openocd ")[0].startswith("-f interface/stlink.cfg -c set DUAL_BANK 1 "), p.stdout
+    assert "jlink" not in p.stdout and "adapter serial" not in p.stdout
+    assert rig.run("probe", "--probe-type", "stlink", "--dry-run").stdout == p.stdout
+
+
+def test_probe_type_jlink_dry_run(rig):
+    p = rig.run("probe", "--probe-type", "jlink", "--dry-run")
+    assert p.returncode == 0, p.stdout
+    assert dry(p, "openocd ")[0].startswith(
+        "-f interface/jlink.cfg -c transport select swd -c set DUAL_BANK 1 -f target/stm32h7x.cfg "), p.stdout
+    assert "stlink" not in p.stdout
+    p = rig.run("probe", "--probe-type", "jlink", "--probe-serial", "801234567", "--swd-khz", "1000",
+                "--dry-run")
+    assert p.returncode == 0, p.stdout
+    assert ("-f interface/jlink.cfg -c transport select swd -c adapter serial 801234567 -c set DUAL_BANK 1 "
+            "-f target/stm32h7x.cfg -c adapter speed 1000 -c gdb_port disabled") in dry(p, "openocd ")[0]
+    for bad in ("80 12", "801;init", "{x}", "", "9" * 41):
+        assert rig.run("probe", "--probe-type", "jlink", "--probe-serial", bad, "--dry-run").returncode != 0
+    assert rig.run("probe", "--probe-type", "cmsis-dap", "--dry-run").returncode != 0
+    assert rig.calls() == []
+
+
+def test_probe_type_jlink_guards(rig):
+    p = rig.run("probe", "--probe-type", "jlink")
+    assert p.returncode == 0, p.stdout
+    assert "guards ok: 3.21 V, Cortex-M7 r1p1" in p.stdout
+    argvs = [json.loads(line) for line in rig.log.read_text().splitlines()]
+    assert argvs
+    for argv in argvs:
+        assert argv[:4] == ["-f", "interface/jlink.cfg", "-c", "transport select swd"], argv
+        assert "interface/stlink.cfg" not in argv
+
+
+@pytest.mark.parametrize("setup,reason", [
+    ({"STANDIN_MODE": "noprobe"}, "probe not answering: Error: No J-Link device found"),
+    ({"STANDIN_VOLTAGE": "0.000"}, "target voltage 0.00 V outside 3.0-3.4 V"),   # VTref not on 3V3
+    ({"STANDIN_VOLTAGE": "3.612"}, "target voltage 3.61 V outside"),
+    ({"STANDIN_MODE": "notarget"}, "target not answering: Error: init mode failed"),
+])
+def test_probe_type_jlink_refusals(rig, setup, reason):
+    rig.env.update(setup)
+    p = rig.run("probe", "--probe-type", "jlink")
+    assert p.returncode == 2 and "refused: " + reason in p.stdout, p.stdout
+    assert len(rig.calls()) == 1
+
+
+def test_probe_lines_kept_apart():
+    # an ST-Link's init lines never pass the J-Link guard, and a J-Link's never the ST-Link's
+    spec = importlib.util.spec_from_file_location("swd_run_probe", RUN)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    st = "Info : STLINK V2J37S7 (API v2) VID:PID 0483:3748\nInfo : Target voltage: 3.208471\n"
+    jl = "Info : J-Link EDU Mini V1 compiled Jan  1 2026 00:00:00\nInfo : VTarget = 3.208 V\n"
+    for probe, own, other in (("stlink", st, jl), ("jlink", jl, st)):
+        alive, volt, _ = m.PROBE_LINES[probe]
+        assert re.search(alive, own) and re.search(volt, own).group(1).startswith("3.208")
+        assert not re.search(alive, other) and not re.search(volt, other)
+    assert m.OPENOCD_CFG[:2] == m.PROBE_CFG["stlink"]
+
+
+def test_probe_type_jlink_verify_app(rig):
+    # the read path the backup check takes: whole-sector dumps, compared with the backup
+    rig.flash.write_bytes(pattern(0))
+    p = rig.run("verify-app", "--probe-type", "jlink")
+    assert p.returncode == 0 and "sectors 1-9 match the backup" in p.stdout, p.stdout
