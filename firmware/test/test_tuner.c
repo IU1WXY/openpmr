@@ -160,15 +160,19 @@ static tun_result_t keep_case(const tun_radio_t *user, int way, const tun_cfg_t 
     radio = before;
     if (way == W_RANGE) txp_set_tx_range(&pc.pol, range_out);
     if (way == W_LOCK) txp_set_tx_lock(&pc.pol, 1);
-    CHECK(tun_mode_take(&k, &radio, M_CW, &set), "take saves");
-    radio = set;
-    CHECK(radio.mode == M_CW && radio.dial_hz == before.dial_hz && radio.filter == 0 && radio.cw_lsb == before.cw_lsb
-          && radio.digi_lsb == before.digi_lsb && radio.digital == before.digital, "CW at the same dial, sides kept");
-    CHECK(!tun_mode_take(&k, &radio, M_CW, &set) && same_radio(&k.saved, &before) && set.mode == M_CW,
-          "a second take keeps the user's mode, not CW");
+    tun_mode_arm(&k, &radio);
+    CHECK(same_radio(&radio, &before) && !tun_mode_cw_held(&k), "the start saves, the mode untouched");
     *keyed = 0;
+    int took = 0;
     tun_result_t r = tun_start(&T, radio.dial_hz);
     if (r == TUN_RES_NONE) {
+        CHECK(tun_mode_take(&k, &radio, M_CW, &set) == 1 && tun_mode_cw_held(&k), "take at the key-up");   /* the key-up's tick */
+        took = 1;
+        radio = set;
+        CHECK(radio.mode == M_CW && radio.dial_hz == before.dial_hz && radio.filter == 0 && radio.cw_lsb == before.cw_lsb
+              && radio.digi_lsb == before.digi_lsb && radio.digital == before.digital, "CW at the same dial, sides kept");
+        CHECK(tun_mode_take(&k, &radio, M_CW, &set) == 0 && same_radio(&k.saved, &before) && set.mode == M_CW,
+              "a second take keeps the user's mode, not CW");
         if (way == W_POWEROFF) {   /* power off in the middle: the glue gives the mode back before the save */
             tun_in_t in; tun_out_t o;
             memset(&in, 0, sizeof in);
@@ -184,15 +188,55 @@ static tun_result_t keep_case(const tun_radio_t *user, int way, const tun_cfg_t 
         }
         r = T.result;
     }
-    CHECK(tun_mode_give(&k, &back), "given back");
-    radio = back;
+    CHECK(tun_mode_give(&k, &back) == took, "given back when CW was set");
+    if (took)
+        radio = back;
     CHECK(same_radio(&radio, &before), "way %d: mode %u back (now %u)", way, before.mode, radio.mode);
-    CHECK(!tun_mode_give(&k, &back) && !k.held, "given back once");
+    CHECK(!tun_mode_give(&k, &back) && !k.held && !tun_mode_cw_held(&k), "given back once");
     return r;
+}
+
+/* The review of PR #27: CW only in the key-up's tick, cancelled when the dial, band or mode moved
+ * since the start, PTT refused while CW is set, a PTT stop drops the request. */
+static void test_mode_gate(void)
+{
+    const tun_radio_t user = { .mode = M_CW + 1, .cw_lsb = 0, .digi_lsb = 0, .digital = 3, .filter = 2, .dial_hz = 14074000u };
+    tun_modekeep_t k;
+    tun_radio_t set, back, now;
+    memset(&k, 0, sizeof k);
+    set = user;
+    CHECK(tun_mode_take(&k, &user, M_CW, &set) == -1 && same_radio(&set, &user) && !tun_mode_cw_held(&k),
+          "no CW without the start's arm");
+    for (int c = 0; c < 6; c++) {   /* each change between the start and the key-up cancels it */
+        tun_mode_arm(&k, &user);
+        now = user;
+        switch (c) {
+        case 0: now.dial_hz += 1000u; break;        /* the dial */
+        case 1: now.dial_hz = 7074000u; break;      /* the band */
+        case 2: now.mode = M_CW; break;             /* the mode */
+        case 3: now.digital = 1; break;             /* FT8 to another digital mode */
+        case 4: now.digi_lsb = 1; break;            /* the side */
+        default: now.filter = 3; break;             /* the filter */
+        }
+        set = now;
+        CHECK(tun_mode_take(&k, &now, M_CW, &set) == -1 && same_radio(&set, &now), "change %d cancels the key-up", c);
+        CHECK(!tun_mode_cw_held(&k) && !k.held && tun_mode_give(&k, &back) == 0, "change %d: nothing to put back", c);
+    }
+    tun_mode_arm(&k, &user);
+    CHECK(!tun_mode_cw_held(&k), "PTT keys the user's mode before the key-up");
+    CHECK(tun_mode_give(&k, &back) == 0 && !k.held, "a tune ended before its key-up gives nothing back");
+    tun_mode_arm(&k, &user);
+    CHECK(tun_mode_take(&k, &user, M_CW, &set) == 1 && set.mode == M_CW && set.dial_hz == user.dial_hz, "unchanged: CW");
+    CHECK(tun_mode_cw_held(&k), "PTT refused while the tune's CW is set");
+    CHECK(tun_mode_give(&k, &back) == 1 && same_radio(&back, &user) && !tun_mode_cw_held(&k), "the user's mode back");
+    for (int r = 0; r < TUN_RES_COUNT; r++)
+        CHECK(tun_end_drops_ptt((tun_result_t)r) == (r == TUN_RES_PTT), "result %d: PTT request %s", r,
+              r == TUN_RES_PTT ? "dropped" : "kept");
 }
 
 int main(void)
 {
+    test_mode_gate();
     pctx_t pc;
     tun_cfg_t cfg;
     tun_out_t out;

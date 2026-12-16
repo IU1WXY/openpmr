@@ -218,12 +218,21 @@ _Bool        tun_swr_trip_held(const tun_t *t);
  * the power-off save (so the next start-up has the user's mode).  mode and digital are the glue's
  * own numbers; filter 0 is the mode's own (last used) filter. */
 typedef struct { uint8_t mode, cw_lsb, digi_lsb, digital; uint16_t filter; uint32_t dial_hz; } tun_radio_t;
-typedef struct { tun_radio_t saved; uint8_t held; } tun_modekeep_t;
-/* Saves *now (once: a second take while held keeps the first) and fills *set: cw_mode at the same
- * dial, the sidebands and digital mode as they are, the CW mode's own filter.  1 when it saved. */
+typedef struct { tun_radio_t saved; uint8_t held, cw; } tun_modekeep_t;
+/* At the tune's start: saves *now; the mode is left as it is until the key-up (no gap in CW while in
+ * receive, for PTT or FT8's restore to act in). */
+void         tun_mode_arm(tun_modekeep_t *k, const tun_radio_t *now);
+/* In the key-up's own tick, the relays settled: 1, *set is cw_mode at the same dial, the sidebands and
+ * digital mode as they are, the CW mode's own filter (set it, then key).  0: CW is set already, *set
+ * untouched.  -1: not armed, or the dial, band, mode, sides or filter moved since the arm: no key-up,
+ * the keeper is empty and nothing needs putting back. */
 int          tun_mode_take(tun_modekeep_t *k, const tun_radio_t *now, uint8_t cw_mode, tun_radio_t *set);
-/* 1 once per take: *back is the saved radio, and the keeper is empty again. */
+/* 1 once per take: *back is the saved radio.  0 when CW was never set.  The keeper is empty after. */
 int          tun_mode_give(tun_modekeep_t *k, tun_radio_t *back);
+/* 1 while the tune's CW is set: PTT is refused, FT8's restore waits. */
+int          tun_mode_cw_held(const tun_modekeep_t *k);
+/* 1 when a tune's end must drop the PTT request: the PTT or paddle press that stopped it keys nothing after. */
+int          tun_end_drops_ptt(tun_result_t r);
 
 /* ---- the relay planner (the glue drives the expanders) ----------------------
  * 20 latching relays, two coil codes each in one of three 4-bit groups: relays
