@@ -48,3 +48,10 @@ Merge: `origin/master` merged at ae5e480e (116 commits new to the branch, the me
 - Not known: whether the step at the peak reads the row's step on row 10 when the watt limit acts (it is checked; a failure there is a finding for the device run).
 - Tests on 316aca4a: tx-row tests 30 passed; full host suite not run yet: started detached (pid 2032581, log `build/fix-tx-rows-tests.log`), still waiting on the build lock at 2026-12-16 07:02 UTC, held by another job.
 - Next: when pid 2032581 ends, read the log's last line; a pass or a failure goes on this line, then the coordinator's merge check.
+
+## Update for #30 (meter-users), 16 Dec 2026
+- Merged `origin/meter-users` at c3afc6b3 (#30's head, approved, not merged yet): 11 commits, no conflicts, merge 319d0f73. #34 now holds #30 and merges after it.
+- With #30, 23 of the 30 tx-row tests failed: #30 makes `pmr171_txlast` 15 words with magic TXL2, and the tx-row fixture still wrote a 14-word TXL1 record, which `txrows.py`'s `txl_state` (through `run.TXL_MAGIC`, now TXL2) refused. `run.py diag` at c3afc6b3 already reads TXL2 and still accepts TXL1.
+- Fix af504509: the fixture writes TXL2 with a 15th word (raw counts 0), and the SWD-read-fails test uses TXL2. No change to `txrows.py`.
+- Tests on af504509: the 30 `test_tx_row_*` tests and `test_diag_txlast` in `tools/swd/test_run.py`, 31 passed. Full host suite not run (the merge-check queue does).
+- Next: the coordinator merges #30, then #34.
