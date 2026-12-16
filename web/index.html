@@ -293,6 +293,7 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 #tun-t[data-t="matched"] { color: var(--ok); border-color: var(--ok); }
 #tun-t[data-t="failed"] { color: var(--muted); }
 #tun-t[data-t="tuning"] { color: var(--accent); border-color: var(--accent); }
+#rxa .rxa-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s2); }
 #dsp-ctl { border: 0; padding: 0; margin: 0; min-width: 0; }
 #dsp-ctl h3 { font-size: 0.9375rem; margin: var(--s4) 0 var(--s1); }
 /* Hold to transmit: one line, at least the mock-up's 10rem beside the laptop's strip. */
@@ -959,6 +960,15 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <label class="lab">Volume <input type="range" id="rx-vol" min="0" max="30" step="1" value="0" disabled> <output id="rx-vol-v" for="rx-vol">-</output></label>
   <label class="lab">RF gain <input type="range" id="rx-rfg" min="0" max="100" step="2" value="0" disabled> <output id="rx-rfg-v" for="rx-rfg">-</output></label>
   <label class="lab">Squelch <input type="range" id="rx-sql" min="0" max="20" step="1" value="0" disabled> <output id="rx-sql-v" for="rx-sql">-</output></label>
+</section>
+<section id="rxa" aria-label="Listen in the app" hidden>
+  <h2>Listen in the app</h2>
+  <p id="rxa-note" role="status" aria-live="polite"></p>
+  <div class="rxa-row">
+    <button type="button" id="rxa-play" aria-pressed="false" disabled>Play</button>
+    <label><input type="checkbox" id="rxa-mute"> Mute</label>
+  </div>
+  <label class="lab">App volume <input type="range" id="rxa-vol" min="0" max="100" step="1" value="70"> <output id="rxa-vol-out" for="rxa-vol">70 %</output></label>
 </section>
 <section id="dsp" aria-label="DSP" hidden>
   <h2>DSP</h2>
@@ -1819,6 +1829,8 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="noise-ui.js"></script>
 <script src="tuner.js"></script>
 <script src="tuner-ui.js"></script>
+<script src="rxaudio.js"></script>
+<script src="rxaudio-ui.js"></script>
 <script src="olivia.js"></script>
 <script src="olivia-ui.js"></script>
 <script src="text-ui.js"></script>
