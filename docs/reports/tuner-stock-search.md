@@ -28,7 +28,15 @@ Brief: `docs/briefs/tuner-stock-search.md`. Branch `tuner-stock-search`.
 - `docs/settings-app.md` § 1 (line ~106, the tuner row) does not list `Tuner search`; `tools/settings-rows-check.py` may want it there. Not changed: not run, not checked.
 - `docs/stock-firmware.md` tuner bullet: still right; nothing changed.
 
+## Fix round (review of PR #38 by aramder, 16 Dec 2026)
+- a365114c: `origin/master` merged, 115 commits, no conflicts. Master still ends its store ids at 877, so `EEPROM_FIRST_UNUSED` stays 878 (the highest).
+- d039fc5f: the stock search reads bypass first. Within the accept limit (with the 5 % margin) it stays bypassed, result `TUN_RES_BYPASS_OK` ("Bypass within limit"), the band's match cleared and the glue saves the record as after a match. At the end a set is kept only when it reads lower than bypass. Ours (long) is unchanged: the review named the default.
+- Tests changed with it: the model reads bypass first; the stop points, the margin edges and "no match" count one reading more; new: 50 ohm on 3.6, 14.2, 28.5 and 50.2 MHz (each skipped above the layout's top) stays bypassed after 1 reading, bypass 2.00 kept over sets at 2.50, bypass 4.00 with sets at 5.00 ends bypassed. The 50 ohm test can't compile without the fix (the result code is new), so a failing run before the fix was not shown.
+- The choice test: 150+75j replaced by 75+75j (bypass 3.37; stock 13 readings to 2.81, ours 83 to 1.02). On the sim, 150+75j, 100+50j, 25+25j, 150, 20, 200 and 30-30j each fail one side (bypass already within the limit, or no stock match).
+- test_settings: store ids under 878 (877 is this branch's).
+- `docs/settings-app.md` § 1: the Tuner search row (in this commit).
+- Not changed, the review's non-blocking points 3-5 (margin over the SWR trip, dwell against the meter's rate, relays at key-up): left for before tunes are enabled.
+
 ## Next
-1. `flock -w 1500 "${XDG_RUNTIME_DIR:-/tmp}/pmr171-build.lock" tools/capped.sh make -s -C firmware check test` on the branch head; fix what fails (test_tuner's new blocks: the model match, the 64 stop points, the margin edges, the choice).
-2. `tools/settings-rows-check.py`, `tools/panelsim/check.py`, `node --test web/test`, then `tools/build-uhsdr.sh firmware-pmr171` and `firmware-pmr171-rx`, and `tools/txtick`.
-3. At the radio, once tunes are allowed: a tune with each search on a few bands, readings and results compared.
+1. Full host suite and `tools/build-uhsdr.sh` on the fix round's head (results in the PR comment).
+2. At the radio, once tunes are allowed: a tune with each search on a few bands, readings and results compared.

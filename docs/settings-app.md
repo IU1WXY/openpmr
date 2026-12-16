@@ -104,6 +104,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | CAT in sandbox: on, frequency changes by CAT do not switch bands or change the frequencies set by hand | FLAGS1 (170), `bit CAT_IN_SANDBOX`, no store id of its own | off, on | off |
 | 9 Radio | Fan on at; fan follows temperature | PMR171_FAN_TEMP; PMR171_FAN_AUTO | 30-70 °C; off, on | store (45 °C; on) |
 | | Tuner: on, auto, SWR matched, time, steps | "TUNER", "TUNER AUTO", "VSWR-TUNER", "TUNER TIME", "TUNER STEPS" | UHSDR's; 1.5-8.0 | store (3.0) |
+| | Tuner search: the stock's (bypass read first, then stops at the first SWR within 5 % of SWR matched) or ours (long, on towards 1.2) | PMR171_TUNER_SEARCH (877) | stock, long | store (stock) |
 | | Low voltage threshold | "Low Voltage Threshold" | UHSDR's | store |
 | | Tuner state (TX): what the tuner is doing now, read only | PMR171_TUNER_MATCH (571) | info: bypassed, a band's match, or none | none |
 | 10 Crypt and hopping | Crypt on, key slot, receive, own id, target id (keys stay in the Keys app) | PMR171_CRYPT, _CRYPT_KEY, _CRYPT_RX, _OWN_ID, _TARGET_ID | off, on; 1-4; off, on; 1-255; 0-255 | store |
