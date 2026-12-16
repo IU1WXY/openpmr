@@ -22,7 +22,7 @@ The stock's key helper saves the mode and the power level, sets CW, steps the le
 ## Checks
 - `test_tuner` on 6d0f6e09: 1093 checks, 0 failed (run alone). A mutation (take always saves) gave 132 failures, so the new checks bite.
 - On the merge 256567ad (master merged, no conflicts): `make check test` under the build lock, detached, pid 1800167, log `build/tuner-cw-carrier-tests.log`: result not known at hand-back.
-- `tools/build-uhsdr.sh firmware-pmr171`, pid 1755049, log `build/tuner-cw-carrier-build.log`: queued on the build lock since about 23:38 local, result not known; it builds whatever the worktree holds when it starts.
+- `tools/build-uhsdr.sh firmware-pmr171`, pid 1755049, log `build/tuner-cw-carrier-build.log`: queued on the build lock since about 03:38 UTC, result not known; it builds whatever the worktree holds when it starts.
 - An earlier `make check test` run beside the queued build timed out at 280 s under load 10-12 (no result); a second, unlocked, was stopped on the coordinator's note.
 
 ## Next
