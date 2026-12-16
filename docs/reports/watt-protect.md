@@ -25,7 +25,7 @@ Brief: `docs/briefs/watt-protect.md`. Design: `docs/reports/power-watts.md` §2 
 - test_uikeys, test_rtsrule, test_hop: pass. test_rtsrule's fixture now sets the store's default 21 W (a zero setting is refused, as a store never holds).
 - Results: txprotect 0 failed, meters 0 failures, settings 6426289 checks 0 failed, uikeys 11045 checks 0 failed, rtsrule 0 failed, hop 77 checks 0 failed.
 - Full host suite: not run (the coordinator's change of brief: the merge-check queue runs it).
-- `tools/build-uhsdr.sh firmware-pmr171`: see Build below.
+- `tools/build-uhsdr.sh firmware-pmr171`: NOT run. Started 07:12 UTC, it waited on the shared build lock for about 7 minutes without starting; I stopped it (the coordinator: leave nothing waiting on the lock), so the firmware build of this branch is not known.
 
 ## Docs made out of date
 - `docs/settings-app.md`: updated (one row). Older reports and briefs (power-limit, keys-ind, tx-plan) describe the old three settings; left as history.
@@ -38,4 +38,5 @@ Brief: `docs/briefs/watt-protect.md`. Design: `docs/reports/power-watts.md` §2 
 - The real K: 14.12 is the stock's figure; 15 Dec's reading puts the real ratio near 23 (power-watts.md §2). Rows 5-9 settle it.
 
 ## Next
-- Build result, `git merge origin/master`, draft PR.
+- `git merge origin/master` on d0d9c7f0: already up to date. Draft PR opened.
+- Next step: `tools/build-uhsdr.sh firmware-pmr171` on this branch, then the full host suite (merge-check queue).
