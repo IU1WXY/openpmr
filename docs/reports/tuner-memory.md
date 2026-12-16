@@ -70,6 +70,9 @@ Covering every band would take 60 parts. The memory is a pool, not a grid: only 
 5. Use the 29 free ids in gaps (500-504, 508-512, 533-539, 637-647, 879) before new ids at 964 and up? Yes. If nothing is said: new ids go on from 964.
 6. Add radio row 1 (how far a match holds, 80 m and 20 m, key-ups at the lowest step with you there) to the testing list, for once the relays are allowed? Yes. If nothing is said: ±0.5 % stays untested.
 
+## Commits and checks
+- 9ab55189 this report (docs only, no build or test run, as the brief says). `origin/master` at 07:10 UTC: 0 commits ahead of this branch, nothing to merge.
+
 ## Docs made out of date
 - STATUS.md Queue, the channel store capacity line: fixed by `chan-capacity`. `docs/reports/tuner-plan.md` row 11 and `docs/settings-app.md`'s tuner rows, once the memory is built.
 
