@@ -30,10 +30,19 @@ The desktop and phone app (`app/`, Tauri) loads `web/` as is (`app/tauri.conf.js
 - The on/off switch is in, though the brief says read side only: it uses the existing setting message (no new firmware message) and the Settings view already writes that row.
 - The accept limit is shown, not edited here: it is changed in Settings › Radio.
 
-## 4. Checks
+## 4. Checks (on 5847710e; its code is 13e87999's)
 
-Pending.
+- `node --test web/test/`: 308 tests, 308 pass, 0 fail (`tuner.test.js` 6 of them). Its first run, before the suite, went without `tools/capped.sh` by my mistake; the counted run used it.
+- `tools/page-load.js`: pass, 2 cases. `tools/layout-check.js`: pass in 152 cases of 19 views, with the tool's 4 known failures (the front panel keys on a phone, review job 5), none in the tuner section.
+- Firmware, `app/` and `pmr171/` unchanged: their checks not run. `git merge origin/master`: already up to date (0 commits).
 
-## Next
+## 5. Needs the owner at the radio
 
-Run the web checks on 13e87999, merge origin/master, open the draft PR.
+1. Connect the web app, take control, open Operate › Front panel: the Antenna tuner section shows the T and "Tuner on".
+2. Switch Tuner on and off from the app: the radio's T and its menu row follow, and the app follows a TUNE press on the radio.
+3. One tune at the lowest step, started with TUNE held on the radio (the app can't start one): the app shows Tuning, then Matched or Failed with the end, SWR and readings. Tunes are still held off in the firmware (`TUN_RELAYS_ON`) until the relays are tested; until then the end shown is the refusal.
+
+## 6. Out of date and next
+
+- `tuner-plan.md` row 19 (on PR #16): the apps' panel is now on this branch; a tune request on the link is still missing.
+- Next: a firmware job to add a tune request to the link (a KEY id for TUNE short and long, or a TUNER_CTL message, through `Pmr171Tuner_Key` and its TX checks), then a TUNE button and its refusal test here. A demo-radio tuner (cap, TUNER_STATE, the two rows) would let page-load and layout-check draw the filled section.
