@@ -33,3 +33,18 @@ Brief `docs/briefs/tx-rows.md`. Branch `tx-rows`. No radio run, no key-up, no wr
 
 ## Next
 - The coordinator's review and merge of the draft PR. Then job E's symbols for row 2's link reads (`--extra`).
+
+## Fix round (16 Dec 2026, the co-maintainer's review of #34)
+
+Merge: `origin/master` merged at ae5e480e (116 commits new to the branch, the merge included), no conflicts. Fix 316aca4a, docs f6962faa.
+1. Warnings late: `Row.add(..., show=True)` prints at once; the end prints only the row file's path. An SWD read that fails while keyed prints "the SWD read failed while keyed: unkey now". Tests: `test_tx_row_shown_lines_print_at_once`, `test_tx_row_keyed_off_the_row_says_unkey_now`.
+2. Key-up line: names the frequency, mode, step, longest key time (the row's hold), the antenna and the row's own setting ("set first: ..."); `set:` prints before the key-up. `--antenna TEXT` is new, with no default: a key-up row refuses without it. Tests: the owner and coordinator line tests, `test_tx_row_key_up_needs_the_antenna`.
+3. Exit codes: a failed check exits 3 (run.py's code for a failed check), with a "result:" line; the keyed `diag` read failing, the step at the peak not the row's, the watt limit not acting, no timer trip, a re-key, exp 0 bit 3 or exp 2 not as the row needs all count. Still keyed past the cap: exit 3 (was 4). Test: `test_tx_row_failed_checks_exit_3`, the timer test's re-key case.
+4. Frequency and split: keyed, the TX frequency in `pmr171_txlast` (from `RadioManagement_GetTXDialFrequency`, split-aware) must be the row's, and the step read in each poll must be the row's, or "unkey now" prints at once and the row fails. Split (`ts.vfo_mem_mode` bit 0x80, `VFO_MEM_MODE_SPLIT`) is read before the key-up and refuses when on or not read. Tests: `test_tx_row_keyed_off_the_row_says_unkey_now`, two guard cases.
+5. TUNE: row 16 reads `ts.tune_power_level`, unless it is 25 (`PA_LEVEL_TUNE_KEEP_CURRENT` on the PMR-171), then `ts.power_level`. Tests: `test_tx_row_tune_reads_the_tune_power_level`, a guard case.
+- The stand-in openocd's per-session lists (`persist`) now serve byte reads too. A fields cache made before this round is made again (one gdb run per image).
+- Against the old `txrows.py`, the five new tests fail: the print test on the missing print, the others on exit codes and on the missing `--antenna` option.
+- Not done, the review's follow-ups: an antenna and SWR confirmation before the higher steps, row 8's scale when one is saved, `--probe-type` from #45 passed to the nested rows, `txrows.py` in CODEOWNERS.
+- Not known: whether the step at the peak reads the row's step on row 10 when the watt limit acts (it is checked; a failure there is a finding for the device run).
+- Tests on 316aca4a: tx-row tests 30 passed; full host suite not run yet: started detached (pid 2032581, log `build/fix-tx-rows-tests.log`), still waiting on the build lock at 2026-12-16 07:02 UTC, held by another job.
+- Next: when pid 2032581 ends, read the log's last line; a pass or a failure goes on this line, then the coordinator's merge check.
