@@ -1,6 +1,6 @@
 # Stock CAT bench: results (interim, 15 Dec 2026)
 
-Results of `docs/test-plan-2026-12-15-stock-cat.md`, run on 15 Dec 2026 from about 19:00 to 19:50 America/Los_Angeles, with Aram at the radio. Interim: A1 and A5 are done; A2, B, A3, A4, the R and C tests have not run. Raw logs stay local; they hold the serial number and channel 0's content.
+Results of `docs/test-plan-2026-12-15-stock-cat.md`, run on 15 Dec 2026 from about 19:00 to 19:50 America/Los_Angeles, with Aram at the radio. Interim: A1, A5 and A2 are done; B, A3, A4, the R and C tests have not run. Raw logs stay local; they hold the serial number and channel 0's content.
 
 ## Setup
 
@@ -48,6 +48,26 @@ The 0x41 reply was the same 34 bytes in all four pairs. So the stock answers CAT
 
 Deviations: the (1, 1) and (0, 1) pairs ran without SWD until the lines were low again, after the brown-outs below, and on Aram's call without a power-cycle before them (no STALE startup frame in either confirms it). The (0, 0) pair ran with the SWD poller, after a power-cycle.
 
+### A2, RTS keying with setting 409 as found [KEYS TX]
+
+TX-EN on by hand for the key-up; one yes for each key-up, to the plan's question.
+
+| Step | Sent or action | Expected, OpenPMR | Observed | TX indication, click, supply | 0x0B d0 | Verdict |
+|---|---|---|---|---|---|---|
+| first attempt | | | browned out at once at the RTS rise; the radio had cold-booted and was not at the session frequency; no measurement | | 00 before T0 | void |
+| retry 1 | 0x0B | d0 = 00 | displayed frequency field 146,550,000 Hz (checked by the script before keying) | | 00 | |
+| retry 2 | lines (1, 0), 0x0B | DTR alone doesn't key | no key | none | 00 | OpenPMR right |
+| retry 3, T0 | lines (1, 1) | TX at T0 | keyed | TX about 1 s; a click; supply to 3 A (its limit, so current-limiting) with a small voltage dip | | |
+| T0 + 0.5 s | 0x0B | d0 = 01 | | | 01 | OpenPMR right |
+| T0 + 1.5 s | lines (1, 0) | unkey at the fall | unkeyed | | | |
+| T0 + 1.8 s | 0x0B | d0 = 00 | | | 00 | OpenPMR right |
+
+With setting 409 on, an RTS rise keys the stock, it stays keyed while RTS is high, and the fall unkeys it: the hazard OpenPMR describes, measured on a second unit. One more 0x0B byte read 84 while keyed and 01 otherwise (not decoded).
+
+The supply's 3 A limit was reached at the lowest power step, so the brown-outs tonight are most likely the radio wanting more than 3 A at PA turn-on, with the supply pulling the voltage down. A supply that can give well over 3 A is needed for the rest of the keying tests.
+
+This radio comes up on a fixed default frequency after a cold boot (a brown-out is one), not the session frequency, and the brown-outs also set TX-EN back on. The script now refuses to key unless the displayed frequency is the session frequency.
+
 ### Every power-on: bytes waiting on the USB port
 
 After every power-on, 8 bytes were already waiting on the CDC data endpoint before the first command: `84 A9 61 00 02 20 17 01`. `84 A9 61` is the sync header of the stock's internal module protocol, the one it uses toward the tuner (Aram's notes). The plan's helper logs them as STALE and they don't affect the replies.
@@ -68,7 +88,7 @@ Found between A5 runs, then measured with the SWD poller. Not one of the plan's 
   The second press browned out within one poll (under 20 ms) of PA9 going high.
 
 - Reading: on V3.7.2 the mic-PTT handler raises PA9 before the TX request checks TX-EN, and a refused request doesn't lower it again, so the V/UHF PA stays enabled until a reboot. That is what `docs/reports/stock-377.md` found by reading V3.7.2 (PA9 set at the press, `0x0809529c`) and V3.7.7 (removed); this is the first measurement of it.
-- The brown-out came only with an openocd session open (two presses out of two). With no debug session, the same PTT keyed normally at the 2, 1 and 0 W steps and the current fell back to 0.36-0.38 A at release. The supply's 3 A limit is above the 1.90 A latch, so the limit doesn't explain it; the cause is not known.
+- Both presses with an openocd session open browned out; with no debug session, the same PTT keyed normally at the 2, 1 and 0 W steps and the current fell back to 0.36-0.38 A at release. Later (A2) a key-up with no debug session browned out too, at the cold-boot frequency, and a clean key-up at 146.550 MHz drew the supply's full 3 A at the lowest step. So the likeliest cause is the radio wanting more than the supply's 3 A at PA turn-on, not the debug session; not proven.
 - TX-EN came back ON with no one setting it, at some point around the two brown-outs. It had been set OFF at about 19:10 and survived several normal power-cycles before. So the no-debugger key-ups above were real transmissions into the load. It was set OFF again.
 
 What this changes for the plan:
@@ -80,6 +100,6 @@ What this changes for the plan:
 ## Steps not run, and why
 
 - R0-R8: not part of this session's scope (DTR and RTS first, on Aram's call). A1 repeats R0 and R1.
-- A2, B, A3, A4: pending.
+- B, A3, A4: pending.
 - C1-C6: not started.
 - End of the session: pending.
