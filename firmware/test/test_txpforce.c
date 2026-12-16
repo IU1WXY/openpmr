@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "txpforce.h"
+#include "txrefuse.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -125,8 +126,109 @@ static void test_limits_of_the_row(void)
     CHECK(switched == 0, "no press switches to TX");
 }
 
+/* fix-73-1 (Aram's review of e7b98bc1, point 1): the press through the real RadioManagement_Request_TxOn,
+ * cut out of radio_management.c (REQ_FRAG), built as the image is (receive only, forced) and as the plain
+ * receive-only image. The glue's KeyUp and the showing part of its tick are copied here over the real state. */
+#define TXSW_BY_OTHER 0
+#define MU_END_TX 0
+static struct { _Bool ptt_req; } ts;
+static uint8_t tx_by;
+static unsigned ipsr;                                   /* 0: the main loop; else an interrupt */
+static unsigned __get_IPSR(void) { return ipsr; }
+static int Pmr171Music_End(int why) { (void)why; return 0; }
+static unsigned rx_only_refusals, keyups, rx_only_notes, ptt_set;
+static uint8_t noted;
+static void Pmr171TxPolicy_RxOnlyRefuse(void) { rx_only_refusals++; }
+static void Pmr171TxRefuse_Note(uint8_t r) { noted = r; if (r == TXR_RX_ONLY) rx_only_notes++; }
+static txpr_reason_t pend;
+static _Bool shown;
+__attribute__((unused)) /* unused before fix-73-1: the test then fails, not its build */
+static int Pmr171TxProtect_KeyUp(void)                  /* as pmr171_txprotect_glue.c, unkeyed */
+{
+    keyups++;
+    const txpr_reason_t r = txpr_keyup(&p);
+    if (r != TXPR_OK && !shown)
+        pend = r;
+    return (int)r;
+}
+static txpr_reason_t glue_tick(void)                    /* as Pmr171TxProtect_Tick: the forced tick, then the text */
+{
+    tick(1);
+    if (!real.key_req && pend == TXPR_OK)
+        shown = 0;
+    if (pend == TXPR_OK)
+        return TXPR_OK;
+    const txpr_reason_t r = pend;
+    txpf_shown(&f, r);
+    pend = TXPR_OK;
+    shown = 1;
+    return r;
+}
+#define PMR171_BOARD 1
+#define PMR171_RX_ONLY 1
+#define PMR171_PROTECT_FORCED 1
+#define RadioManagement_Request_TxOn req_forced
+#include REQ_FRAG
+#undef RadioManagement_Request_TxOn
+#undef PMR171_PROTECT_FORCED
+#define RadioManagement_Request_TxOn req_rx_only
+#include REQ_FRAG
+#undef RadioManagement_Request_TxOn
+
+/* one mic press through Request_TxOn: held over a tick (the text shows), then released */
+static txpr_reason_t press_real(void (*req)(void))
+{
+    real.key_req = 1;
+    ts.ptt_req = 0;
+    req();
+    ptt_set += ts.ptt_req;
+    const txpr_reason_t r = glue_tick();
+    real.key_req = 0;
+    glue_tick();
+    return r;
+}
+
+static void fresh_real(void)
+{
+    fresh();
+    rx_only_refusals = keyups = rx_only_notes = ptt_set = 0;
+    pend = TXPR_OK;
+    shown = 0;
+    ipsr = 0;
+    glue_tick();                                        /* the main loop ran before the press */
+}
+
+static void test_request_txon(void)
+{
+    fresh_real();
+    for (unsigned c = 0; c < TXPF_COUNT; c++) {
+        const txpr_reason_t r = press_real(req_forced);
+        CHECK(r == txpf_expect(c), "Request_TxOn: press %u shows %u, not %u", c + 1, r, txpf_expect(c));
+        CHECK(noted == txr_from_txpr(txpf_expect(c)), "Request_TxOn: press %u tells the links %u, not %u",
+              c + 1, noted, txr_from_txpr(txpf_expect(c)));
+        CHECK(f.seen[c] == txpf_expect(c), "Request_TxOn: case %u recorded %u", c + 1, f.seen[c]);
+    }
+    CHECK(keyups == TXPF_COUNT, "Request_TxOn asks the protection once a press (%u for %u)", keyups, TXPF_COUNT);
+    CHECK(rx_only_notes == 0, "the receive-only note never covers the protection's text (%u)", rx_only_notes);
+    CHECK(rx_only_refusals == TXPF_COUNT && ptt_set == 0, "every press refused: %u refusals, ptt_req set %u times",
+          rx_only_refusals, ptt_set);
+    CHECK(f.c == TXPF_PA_71, "after five presses the cases start again (%u)", f.c);
+
+    fresh_real();                                       /* a request from an interrupt: the state isn't touched */
+    ipsr = 11;
+    press_real(req_forced);
+    CHECK(keyups == 0 && rx_only_notes == 1 && ptt_set == 0 && f.c == TXPF_PA_71,
+          "from an interrupt: receive-only note, no protection asked (%u), no case moved (%u)", keyups, f.c);
+
+    fresh_real();                                       /* the plain receive-only image: as before */
+    press_real(req_rx_only);
+    CHECK(keyups == 0 && rx_only_notes == 1 && noted == TXR_RX_ONLY && ptt_set == 0,
+          "receive-only image: its own note, no protection asked (%u)", keyups);
+}
+
 int main(void)
 {
+    test_request_txon();
     test_baseline();
     test_five_presses(7165000u, "40 m");
     test_five_presses(145500000u, "2 m");

@@ -339,8 +339,12 @@ build/test_pwrtab: $(PWRT) $(EXP) $(EEC) test/test_pwrtab.c | build
 build/test_txprotect: $(TXPR) $(MTR) test/test_txprotect.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 
-build/test_txpforce: $(TXPR) $(MTR) test/test_txpforce.c txprotect/txpforce.h | build
-	$(CC) $(CFLAGS) $(TXPR) $(MTR) test/test_txpforce.c -o $@ -lm
+RM_SRC ?= ../uhsdr/mchf-eclipse/drivers/ui/radio_management.c   # as below: set here, before the rule reads it
+build/txpforce_req.c: $(RM_SRC) | build
+	awk '/^void RadioManagement_Request_TxOn\(\)/{p=1} p{print} p&&/^}/{exit}' $< > $@
+	@test "$$(grep -c '^void RadioManagement_Request_TxOn()' $@)" = 1 || { echo "txpforce: Request_TxOn not found in $(RM_SRC)"; exit 1; }
+build/test_txpforce: $(TXPR) $(MTR) txrefuse/txrefuse.c test/test_txpforce.c txprotect/txpforce.h build/txpforce_req.c | build
+	$(CC) $(CFLAGS) -Itxrefuse -DREQ_FRAG='"$(abspath build/txpforce_req.c)"' $(TXPR) $(MTR) txrefuse/txrefuse.c test/test_txpforce.c -o $@ -lm
 
 build/test_txsweep: $(TXP) $(EXP) $(EEC) $(TXSW) txcarrier/txcarrier.c $(BK) $(SIP) test/test_txsweep.c | build
 	$(CC) $(CFLAGS) -Itxcarrier $^ -o $@
