@@ -46,14 +46,14 @@ The repository has `rerere.enabled` and `rerere.autoupdate` on. At tx-rows, rere
 - `tools/build-uhsdr.sh firmware-pmr171`: rc 0, 36 warnings, 0 errors, layout ok; **bank 1: 808292 B used, 109212 B free**.
 - Host test binaries the merged branches touch, each built and run alone under the build lock: 14 of 15 pass (eepromcal, fmapp, hop, meters, rtsrule, settings, streams_glue, tuner, txc_glue, txcarrier, txp_glue, txprotect, txsweep, uikeys).
 - `tools/swd/test_run.py -k "tx_row or txlast or probe or diag"`: 64 passed, 276 deselected.
-- `python3 -I tools/settings-rows-check.py` from `firmware/`: not run. The brief and the code disagree: there is no `firmware/tools/settings-rows-check.py` (python exit 2, file not found). Not checked whether it exists elsewhere.
+- Settings rows check (coordinator, on ddcee352, `python3 -I ../tools/settings-rows-check.py` from `firmware/`, as the Makefile runs it): 114 rows of §1, 278 table rows, 0 failing.
 
 ## Failures
 
-1. `test_pwrtab`: FAIL, 3 checks, all on the drive factor: `test/test_pwrtab.c:102`, `:106` and `:217` (`near(d.factor, ... * 0.55f ...)`). The steps, peaks and statuses on the same lines pass; only the factor is off.
-   - Cause: not known yet. The pull request that brings it in is pwr-table (#53, `test_pwrtab` is new there); the merge carries in changes from the branches merged before it. Between `origin/pwr-table` and this branch, `firmware/meters/meters.h` and `firmware/txcarrier/txcarrier.{c,h}` differ, among others; `firmware/pwrtab` itself is unchanged.
-   - What settles it: build and run `test_pwrtab` on `origin/pwr-table` alone, then on 8109bee8's first parent merged with pwr-table, adding one earlier branch at a time (flash-room-3, pa-temp-limit, fm-10m, meter-users, cap-80m), or `git bisect` on that path. The fix then goes in pwr-table's test or its factor constant (0.55) to match the branch that changed it. No fix proposed until the cause is found.
+1. `test_pwrtab`: FAIL, 3 checks, all on the drive factor: `test/test_pwrtab.c:102`, `:106` and `:217` (`near(d.factor, ... * 0.55f ...)`). Line 217 is one combined check; which of its parts fails was not checked.
+   - Cause (coordinator, from the code): cap-80m (#50) multiplies `eepromcal_hfp_factor`'s result by `eepromcal_drive_cap()` (below 1 on 80 m only), and test_pwrtab's expected factors, looping over every slot, don't. #66 (pwr-watts, which holds #50 and #53) already has the fix: b4b45dde multiplies the three expected factors by `eepromcal_drive_cap(P6, variant, slot)`.
+   - Fix: when master (with #50) is merged into pwr-table (#53), take b4b45dde's three lines into `test_pwrtab.c`.
 
 ## Next
 
-Find the branch that breaks `test_pwrtab` (above); find where `settings-rows-check.py` lives and run it. Logs: `~/.local/state/openpmr/integration-1/` (build1.log, pytest.out, mk-*.mk).
+Done by the coordinator: the cause above and the rows check. Logs: `~/.local/state/openpmr/integration-1/` (build1.log, pytest.out, mk-*.mk).
