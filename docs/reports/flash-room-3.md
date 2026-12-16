@@ -38,9 +38,9 @@ twiddleCoef_512 4,096; UiSpectrum_Pmr171Spectrum 3,972; Pmr171ChanUi_Tick 3,928;
 | firmware-pmr171 | 66,088 | 112,708 | +46,620 | 259,343 / 256,987 |
 | firmware-pmr171-rx | 144,092 | 188,208 | +44,116 | 237,783 / 235,427 |
 Both print `layout ok`; warnings 36 before and after; errors 0. Sectors 8-9 gain 2,356 B as well (settings.c's strings there).
-With #61 (64,496 B free on its base) and #6 (60,592 B) at about the same cost over master, each would have about 47 KB to spare.
+If #61 (64,496 B free) and #6 (60,592 B) gained the same 46,620 B, they would sit 45,580 B and 41,676 B over the 65,536 B floor (not built).
 Checks on 016a2de4: flash guard host test 59 checks, 0 failed (`guardtest`, the one host test the build runs); layout, legacy symbols,
-eeprom, nor, pins (`--full`), saicheck and bool order all print ok, with their negative tests ok. EXIT_LINE
+eeprom, nor, pins (`--full`), saicheck and bool order all print ok, with their negative tests ok. A rebuild of 016a2de4 alone gave `tools/build-uhsdr.sh firmware-pmr171` exit status 0 (the first run's status line was lost to a copy step in the job's wrapper).
 The full host suite was not run (brief: the merge-check queue does). No other host test builds the Makefile.
 
 ## 4. Bigger wins that change something (the owner's call, not done)
