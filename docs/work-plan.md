@@ -38,8 +38,10 @@ The 14 Dec plan is in `docs/status-archive.md`. The 1.0 list comes from `docs/re
 9. Each release carries the manual, the Windows app and the Linux apps as downloads beside the firmware.
 10. A candidate build passes the must-pass tests (test record, groups A to C) on its exact file. Then 1.0, when both maintainers agree.
 
-## After 1.0 (1.x releases, order not set)
-- The phone app and Bluetooth control.
+## After 1.0 (1.x releases)
+@picocryptfan, 16 Dec 2026: "let's not worry about higher power till after 1.0 let's figure the power out for what stock users expect first." And on the phone app first: "Yes if the phone app can be done easily we will." The rest's order is not set.
+- The phone app and Bluetooth control, first if a study finds it can be done easily (`phone-app-study`, no brief yet).
+- More power than the stock gives.
 - DMR (`docs/dmr-design.md`, jobs 3-10).
 - The planned coverage rows, one finished feature per release.
 - Ethernet and remote over the internet.
