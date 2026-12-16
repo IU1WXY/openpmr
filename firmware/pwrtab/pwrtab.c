@@ -137,6 +137,12 @@ void pwrtab_check(const pwrtab_model_t *m, const uint16_t pts[PWRTAB_POINTS], pw
             break;
         }
     }
+    unsigned hi = 0;                    /* and never past the first point of the highest reading: a PA */
+    for (unsigned i = 1; i < n; i++)    /* that saturates reads the same at its last steps */
+        if (w[i] > w[hi])
+            hi = i;
+    if (hi < top)
+        top = hi;
     for (unsigned i = 1; i <= top && i < n; i++)
         if (w[i] <= w[i - 1]) {
             out->st = PWRTAB_FALLING;   /* not rising up to the top is refused; past it (a PA at its

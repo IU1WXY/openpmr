@@ -89,7 +89,7 @@ int pwrtab_set_dw(uint16_t *v, uint16_t dw);
 
 /* A slot's PWRTAB_POINTS stored points checked: the top by the 0.3 dB rule (walking up from the
  * anchor, the first of two points in a row each under rise_x1000 over the point below ends it; the
- * top is the point below them), rising up to the top. Points past the top are not checked (a PA at
+ * top is the point below them), never past the first point of the highest reading; rising up to the top. Points past the top are not checked (a PA at
  * its limit reads flat there) and the drive never uses them. */
 void pwrtab_check(const pwrtab_model_t *m, const uint16_t pts[PWRTAB_POINTS], pwrtab_slot_t *out);
 

@@ -190,7 +190,7 @@ static void test_refused(void)
     uint16_t pts[PWRTAB_POINTS];
     pwrtab_drive_t d;
     const uint8_t s1[] = { 5, 10, 15 };
-    const uint16_t fall[] = { 20, 80, 70 }, flat[] = { 20, 80, 80 };
+    const uint16_t fall[] = { 20, 80, 70 }, flat[] = { 20, 20, 80 };   /* flat before the top */
     const uint8_t dup[] = { 5, 10, 10 };
     const uint16_t wdup[] = { 20, 80, 90 };
     for (uint8_t slot = 0; slot < EEPROMCAL_HFP_SLOTS; slot++) {
@@ -249,10 +249,60 @@ static void test_flat_past_top(void)
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 500, 7, &d) == PWRTAB_MAX
               && d.top_step == 20u && d.top_dw == 300u && near(d.step, 20.0f));
     }
-    /* flat up to the top is still refused: the rule doesn't end the table at one point */
+    /* second round: flat at the top ends the table at its first highest point */
     const uint8_t s2[] = { 10, 15, 20, 25 };
     const uint16_t w2[] = { 80, 180, 300, 300 };
     set(pts, s2, w2, 4);
+    pwrtab_check(m, pts, &c);
+    CHECK(c.st == PWRTAB_OK && c.n == 4u && c.top == 2u);
+    /* flat before the top is still refused */
+    const uint16_t w3[] = { 80, 180, 180, 300 };
+    set(pts, s2, w3, 4);
+    pwrtab_check(m, pts, &c);
+    CHECK(c.st == PWRTAB_FALLING);
+}
+
+/* second round: a PA that saturates reads the same at its last two or three steps, with the step
+ * under them more than 0.3 dB lower. The top is the first point of the highest reading; the points
+ * after it are not checked and not used. A dip or a flat run before the top is still refused. */
+static void test_saturating(void)
+{
+    eepromcal_hfp_t t;
+    memset(&t, 0, sizeof t);
+    t.row_ok = 1u;
+    for (unsigned i = 0; i < EEPROMCAL_HFP_SLOTS; i++)
+        t.row[i] = 70u;
+    uint16_t pts[PWRTAB_POINTS];
+    pwrtab_drive_t d;
+    pwrtab_slot_t c;
+    const pwrtab_model_t *m = pwrtab_model(P6, 2);
+    const uint8_t s2[] = { 5, 10, 15, 20, 25 };
+    const uint16_t w2[] = { 20, 80, 180, 320, 320 };            /* the last two equal */
+    set(pts, s2, w2, 5);
+    pwrtab_check(m, pts, &c);
+    CHECK(c.st == PWRTAB_OK && c.n == 5u && c.top == 3u && c.step[c.top] == 20u && c.dw[c.top] == 320u);
+    for (uint8_t slot = 0; slot < EEPROMCAL_HFP_SLOTS; slot++) {
+        if (!eepromcal_hfp_row_ids[slot])
+            continue;
+        CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 500, 7, &d) == PWRTAB_MAX
+              && d.top_step == 20u && d.top_dw == 320u && near(d.step, 20.0f));
+        CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 180, 7, &d) == PWRTAB_OK && near(d.step, 15.0f));
+    }
+    const uint8_t s3[] = { 5, 10, 15, 20, 22, 25 };
+    const uint16_t w3[] = { 20, 80, 180, 320, 320, 320 };       /* the last three equal */
+    set(pts, s3, w3, 6);
+    pwrtab_check(m, pts, &c);
+    CHECK(c.st == PWRTAB_OK && c.n == 6u && c.top == 3u && c.dw[c.top] == 320u);
+    const uint16_t w4[] = { 20, 80, 180, 320, 310 };            /* a dip past the top */
+    set(pts, s2, w4, 5);
+    pwrtab_check(m, pts, &c);
+    CHECK(c.st == PWRTAB_OK && c.top == 3u);
+    const uint16_t w5[] = { 20, 80, 70, 320, 320 };             /* a dip before the top */
+    set(pts, s2, w5, 5);
+    pwrtab_check(m, pts, &c);
+    CHECK(c.st == PWRTAB_FALLING);
+    const uint16_t w6[] = { 20, 80, 80, 320, 320 };             /* flat before the top */
+    set(pts, s2, w6, 5);
     pwrtab_check(m, pts, &c);
     CHECK(c.st == PWRTAB_FALLING);
 }
@@ -265,6 +315,7 @@ int main(void)
     test_top();
     test_refused();
     test_flat_past_top();
+    test_saturating();
     printf("pwrtab: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;
 }
