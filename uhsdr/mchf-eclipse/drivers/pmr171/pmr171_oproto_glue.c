@@ -69,6 +69,15 @@
 #include "pmr171_koch_glue.h"
 #include "pmr171_kbdrx_glue.h"
 #include <string.h>
+#ifndef PMR171_NO_RX_AUDIO
+#include "oprxaudio.h"
+/* app-rx-audio: the receive audio on stream 5, USB only (oprxaudio.h); the cap bit only when built in */
+static struct oprxa rxa;
+#define OP_RXA_CAPS(kind)  oprxa_caps(kind)
+void Pmr171Oproto_RxAudioTap(const float *x, unsigned n) { oprxa_tap(&rxa, x, n); }
+#else
+#define OP_RXA_CAPS(kind)  0u
+#endif
 
 #define OP_RESERVE     256u       /* CDC room a stream frame leaves for replies */
 #define OP_NOTICE_MS   3000u      /* how long "control taken back" stays up */
@@ -995,6 +1004,10 @@ static uint8_t dl_hash_port, dl_hash_seq;
 /* the port's session ends (HELLO, BYE, closed): its pushes, and a sector's hash it asked for (review-358 L8) */
 static void streams_off(void)
 {
+#ifndef PMR171_NO_RX_AUDIO
+    if (P == &ports[0])
+        oprxa_set(&rxa, false);             /* the audio interrupt stops filling frames */
+#endif
     memset(P->sub, 0, sizeof P->sub);
     P->gps_once = false;
     if (dl_hash_port == (uint8_t)(P - ports)) dl_hash.busy = 0;
@@ -1221,8 +1234,16 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
             r.u.sub.rate = r.u.sub.rate ? 1u : 0u;   /* on or off: the decoders' batches as they close */
             r.u.sub.points = 0;
             P->sub[OPS_TEXT].rate = r.u.sub.rate;
+#ifndef PMR171_NO_RX_AUDIO
+        } else if (r.u.sub.stream == OPS_AUDIO) {
+            r.u.sub.rate = oprxa_sub_rate(P->link.kind, r.u.sub.rate);   /* 50 frames a second on USB; 0 on Bluetooth */
+            r.u.sub.points = 0;
+            P->sub[OPS_AUDIO].rate = r.u.sub.rate;
+            if (P == &ports[0])
+                oprxa_set(&rxa, r.u.sub.rate != 0);
+#endif
         } else {
-            r.u.sub.rate = 0;               /* audio: not on this link yet */
+            r.u.sub.rate = 0;               /* audio: not on this link */
             r.u.sub.points = 0;
         }
         oproto_link_send(l, &r, seq);
@@ -1692,6 +1713,10 @@ static void streams_poll(uint32_t now)
         oproto_link_send(&P->link, &m, -1);
     }
 #endif
+#ifndef PMR171_NO_RX_AUDIO
+    if (P == &ports[0] && P->sub[OPS_AUDIO].rate)   /* whole frames, each only with OP_RESERVE left for replies */
+        (void)oprxa_pump(&rxa, &P->link, port_room(), OP_RESERVE, OPRXA_SLOTS);
+#endif
     if (due(OPS_SPECTRUM, now)) {
         const uint16_t n = P->sub[OPS_SPECTRUM].points;
         P->sub[OPS_SPECTRUM].last_ms = now;
@@ -1866,7 +1891,7 @@ void Pmr171Oproto_Poll(int connected)
     if (dl_restart.armed) restart_poll(now);
     if (!inited) {
         for (int i = 0; i < OP_PORTS; i++) {
-            oproto_link_init(&ports[i].link, i ? OPL_BT : OPL_USB, pmr171_rfpath_model, 0, OP_CAPS | OPROTO_CAP_NOISE | (Pmr171Tuner_Present() ? OPROTO_CAP_TUNER : 0u) | OPROTO_CAP_SAT | OPROTO_CAP_SSTV | OPROTO_CAP_WEFAX | OPROTO_CAP_TEXT
+            oproto_link_init(&ports[i].link, i ? OPL_BT : OPL_USB, pmr171_rfpath_model, 0, OP_CAPS | OP_RXA_CAPS(i ? OPL_BT : OPL_USB) | OPROTO_CAP_NOISE | (Pmr171Tuner_Present() ? OPROTO_CAP_TUNER : 0u) | OPROTO_CAP_SAT | OPROTO_CAP_SSTV | OPROTO_CAP_WEFAX | OPROTO_CAP_TEXT
                             | OPROTO_CAP_UPDATE | OPROTO_CAP_SETTAB, &handlers, &ports[i]);   /* bit 28: the serial update passed on the radio (6 Dec 2026) */
             ports[i].link.release = Pmr171_FirmwareName();   /* HELLO_ACK's release name (1.3) */
             ports[i].link.caps2 = OPROTO_CAP2_DIAG;
