@@ -430,6 +430,20 @@ int main(void)
                   "%s, no meter: result %d after %u readings, keyed %d ms (at most %u)", sr ? "ours" : "stock", T.result, T.reads, keyed * 10, most);
         }
     }
+    {   /* review of PR #68, round 2: readings that stop mid-tune end it at that dwell */
+        tun_cfg_t cl = cstock; cl.search = TUN_SEARCH_LONG;
+        for (int sr = 0; sr < 2; sr++) {
+            const tun_cfg_t *cc = sr ? &cl : &cstock;
+            tun_in_t in; tun_out_t out; memset(&in, 0, sizeof in); memset(&out, 0, sizeof out);
+            setup(&T, &pc, cc); tun_start(&T, 7100000u);
+            for (int i = 0; i < 50 && T.state == TUN_TUNING; i++) tk(&in, &out, 1, 5.0);   /* 500 ms of a hard load */
+            int tuning = T.state == TUN_TUNING, keyed = 0;
+            for (int i = 0; i < 3000 && T.state == TUN_TUNING; i++) { tk(&in, &out, 0, 1.0); if (in.keyed) keyed++; }
+            unsigned most = cc->settle_ms + cc->dwell_ms + TUN_READ_WAIT_MS + 20u;
+            CHECK(tuning && T.result == TUN_RES_NO_READING && T.state == TUN_BYPASSED && (unsigned)keyed * 10u <= most && !out.key,
+                  "%s, readings stop at 500 ms: result %d, keyed %d ms more (at most %u)", sr ? "ours" : "stock", T.result, keyed * 10, most);
+        }
+    }
     {   /* review of PR #68: a recalled match is held to the trip's cap too */
         tun_cfg_t cn = cstock; cn.trip_x100 = 0;
         static uint16_t two[2] = { 999, 290 };
@@ -440,10 +454,15 @@ int main(void)
         T.cfg.trip_x100 = 300;   /* cap 2.85: the stored match is over it */
         tun_result_t r1 = tun_recall(&T, 7100000u, &out);
         int out1 = out.state == TUN_BYPASSED && !tun_decode(L, out.relays, &sd, &lm, &cm);
+        tun_key_in_t k = { .allowed = 1, .on = 1 };
+        tun_key_t k1 = tun_key(&T, &k, 1, 7100000u);   /* round 2: long TUNE tunes, never the match over the cap */
         T.cfg.trip_x100 = 400;   /* cap 3.80 */
+        tun_key_t k2 = tun_key(&T, &k, 1, 7100000u);
         tun_result_t r2 = tun_recall(&T, 7100000u, &out);
         CHECK(stored && r1 == TUN_RES_NO_MATCH && out1 && r2 == TUN_RES_RECALLED && out.state == TUN_MATCHED,
               "recall under the cap: stored %d, trip 3 gives %d, trip 4 gives %d", stored, r1, r2);
+        CHECK(k1 == TUN_KEY_START && k2 == TUN_KEY_RECALL,
+              "long TUNE under the cap: trip 3 gives %d (a tune), trip 4 gives %d (the match)", k1, k2);
     }
     {   /* bypass first (review of PR #38): a good antenna stays bypassed, never a worse set */
         sim_t s50 = { 14.2e6, 50.0, 1.0f };

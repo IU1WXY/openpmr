@@ -604,7 +604,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
                 t->cs_rho[t->side] = rho; t->cs_li[t->side] = t->li; t->cs_ci[t->side] = t->ci; }
             else if (t->stage != ST_COARSE && rho < t->run_rho) {
                 t->run_rho = rho; t->run_side = t->side; t->run_li = t->li; t->run_ci = t->ci; }
-            if (!t->n_read && t->reads == 1) end_abort(t, TUN_RES_NO_READING);   /* no meter: no carrier for nothing (review of PR #68) */
+            if (!t->n_read) end_abort(t, TUN_RES_NO_READING);   /* any dwell unread: no carrier for nothing (reviews of PR #68) */
             else if (t->sk_byp && s <= tun_accept_x100(&t->cfg)) end_search(t, TUN_RES_NO_MATCH);   /* bypass is good */
             else if (t->best_swr <= (t->stage == ST_STOCK ? tun_accept_x100(&t->cfg) : TUN_GOOD_X100))
                 end_search(t, TUN_RES_NO_MATCH);   /* the stock's: the first reading within its limit */
@@ -619,6 +619,15 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
     if (t->state != before || t->result != rb) out->changed = 1;
 }
 
+/* A stored match for band b that may be switched in: one stored under a higher
+ * trip stays out (review of PR #68).  The recall and the TUNE key both ask here. */
+static int match_usable(const tun_t *t, uint8_t b)
+{
+    uint16_t cap = tun_trip_cap_x100(&t->cfg);
+    return b != TUN_NO_BAND && t->match[b].stored && t->match[b].side < t->lay->n_sides
+        && (!cap || t->match[b].swr_x100 <= cap);
+}
+
 tun_result_t tun_recall(tun_t *t, uint32_t hz, tun_out_t *out)
 {
     memset(out, 0, sizeof *out);
@@ -628,9 +637,7 @@ tun_result_t tun_recall(tun_t *t, uint32_t hz, tun_out_t *out)
     if (b != t->band) { t->auto_band = TUN_NO_BAND; t->failed = 0; }
     t->band = b; t->hz = hz;
     tun_result_t r;
-    uint16_t cap = tun_trip_cap_x100(&t->cfg);   /* one stored under a higher trip stays out (review of PR #68) */
-    if (b != TUN_NO_BAND && t->match[b].stored && t->match[b].side < t->lay->n_sides
-        && (!cap || t->match[b].swr_x100 <= cap)) {
+    if (match_usable(t, b)) {
         const tun_match_t *m = &t->match[b];
         set_relays(t, tun_pattern(t->lay, m->side, m->l_mask, m->c_mask));
         t->state = TUN_MATCHED;
@@ -758,8 +765,7 @@ tun_key_t tun_key(const tun_t *t, const tun_key_in_t *k, int is_long, uint32_t h
     if (k->sweep) return TUN_KEY_SWEEP;
     if (k->tx) return TUN_KEY_SENDING;
     const uint8_t b = tun_band(hz);
-    if (b != TUN_NO_BAND && t->match[b].stored && t->match[b].side < t->lay->n_sides &&
-        !(k->on && t->state == TUN_MATCHED && t->band == b))
+    if (match_usable(t, b) && !(k->on && t->state == TUN_MATCHED && t->band == b))
         return TUN_KEY_RECALL;   /* the stock's handler: a stored match first, no carrier */
     return k->allowed ? TUN_KEY_START : TUN_KEY_HELD;
 }
