@@ -38,7 +38,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | TX timer (TX) | "TOT-TIMER" | off, 40-60 s | store (60 s) |
 | | Watt protection (TX) | none: ours (watt-protect) | 1-50 W, every band, always on; VHF/UHF at most 6 W | store 673 (21 W) |
 | | SWR trip (TX) | VSWR_PROTECTION_THRESHOLD | 2-10, never off | 3 |
-| | PA temp limit (TX) | none: ours (pa-temp-limit); the stock's fixed 70/64 | 40-70 C, never past the model's row; at it transmit stops, 5 C under it step 1, key-up again from 6 C under it | store 878 (70 C) |
+| | PA temp limit (TX) | none: ours (pa-temp-limit) | 40-70 C (the stock's was fixed at 70 C, clear at 64 C), never past the model's row; at it transmit stops, 5 C under it step 1, key-up again from 6 C under it | store 878 (70 C) |
 | | Tune power (TX) | TUNE_POWER_LEVEL | UHSDR's levels, keep current | keep current |
 | | Mic gain; line in gain; mic or line (TX) | MIC_GAIN; LINE_GAIN; "Mic/Line Select" | UHSDR's; line in gain also sets the TX gain of the source picked (line in right, USB audio, USB I/Q) | store |
 | | TX compressor | PMR171_TX_COMP (655) | off, 1-10 | off |
