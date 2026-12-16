@@ -40,3 +40,12 @@ Brief: `docs/briefs/watt-protect.md`. Design: `docs/reports/power-watts.md` §2 
 ## Next
 - `git merge origin/master` on d0d9c7f0: already up to date. Draft PR opened.
 - Next step: `tools/build-uhsdr.sh firmware-pmr171` on this branch, then the full host suite (merge-check queue).
+
+## Fix round (16 Dec 2026; review by aramder on 1863fbb1, brief fix-watt-61)
+1. Trip message (27a1abdb): "TX OFF: LOWER PWR OR RAISE LIMIT" (32 characters, the line's limit) in place of "LOWER POWER OR LIMIT", which read as "lower the limit". Test: `test_txprotect` checks both messages and a new HF widest-message check (raise, not "OR LIMIT", two 32-character lines); 4 checks fail with the old `txprotect.c`.
+2. Web app (27a1abdb): the refusal reads "over the watt limit: lower the power or raise the watt limit" (it said turn the limit off); the TX panel shows a limit of 0 as "not known" (0 is the glue's no-model-row value, never off). `web/test/oproto.test.js` updated to the new texts: 22 pass.
+3. Help (27a1abdb): "Always on: over this, TX stops. Set Power meter scale first, or it may act higher. VHF/UHF: 6 W at most." The help comes from the radio's settings table only; the web app has no copy. Test: `test_settings` checks it names Power meter scale (and the help-fit check: a longer first wording took 4 lines and failed).
+4. The figure: `docs/reports/meter-users.md` (from the 15 Dec reading, about 1 W shown at 23-25 W real, ratio near 23) puts a 21 W limit near 34 W real at the meter's default; at a ratio of 25, 21 / 14.12 x 25 = 37 W (arithmetic). So about 34 to 37 W real until the scale is set; on this unit the highest reading so far is 27 W (80 m, `pa-safety.md`), so it would not act yet.
+5. Release notes (857b698f, own commit): a "Not released yet" section in `CHANGELOG.md` saying the protection is always on, no off, needs the scale set. Public text: waits for the owner's OK.
+- Not changed (follow-up, as the review asks): `Pmr171Meters_Read` returning 0 on a failed ADC read; tests for frequency 0 keyed and exactly 100 MHz, and the count reset at key-up. Conflicts with #38 and #53: not merged here; the coordinator brings #61 up to date after they merge.
+- Tests on 27a1abdb: test_txprotect 0 failed, test_settings 0 failed (6426290 checks), web oproto 22 pass. Firmware build: see below.
