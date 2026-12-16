@@ -443,6 +443,98 @@ static void test_watts(void)
     CHECK(near(pwrtab_loop_target_w(NULL, 150, 4.0f, 20.0f), 4.0f));
 }
 
+/* #53 review point 2: a point is saved only with both halves; one half alone leaves the store and the drive. */
+static void test_edit(void)
+{
+    eepromcal_hfp_t t;
+    hfp_fill(&t);
+    const pwrtab_model_t *m = pwrtab_model(P6, 2);
+    uint8_t slot = 0;
+    while (pwrtab_row(m, slot) < 0)
+        slot++;
+    uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS];
+    for (unsigned r = 0; r < PWRTAB_ROWS; r++)
+        square_law(tab[r]);
+    uint16_t *pt = &tab[pwrtab_row(m, slot)][2];
+    const uint16_t was = *pt;
+    float f0 = 0, f = 0;
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 100, 25, &f0, NULL) == 1);
+    pwrtab_edit_t e;
+    pwrtab_edit_open(&e, *pt);
+    /* the step alone: held, the store and the drive as they were */
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_STEP, 20, pt) == 0 && *pt == was && e.step == 20u);
+    CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 100, 25, &f, NULL) == 1 && f == f0);
+    /* out of range: refused, nothing held changes */
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_DW, PWRTAB_DW_MAX + 1u, pt) == -1 && *pt == was && e.have == PWRTAB_EDIT_STEP);
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_STEP, 26, pt) == -1 && *pt == was && e.step == 20u);
+    /* the watts too: one write of both */
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_DW, 400, pt) == 1 && *pt == pwrtab_pack(20, 400) && e.have == 0u);
+    /* watts first, then the step: the same */
+    const uint16_t now = *pt;
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_DW, 5, pt) == 0 && *pt == now);
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_STEP, 1, pt) == 1 && *pt == pwrtab_pack(1, 5));
+    /* step 0 empties the point at once */
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_STEP, 0, pt) == 1 && *pt == 0u && !pwrtab_unpack(*pt, NULL, NULL));
+    /* a blank store opens as an empty edit */
+    pwrtab_edit_open(&e, 0xFFFFu);
+    CHECK(e.step == 0u && e.dw == 0u && e.have == 0u);
+}
+
+/* Not a fix (the key-up recomputes, radio_management.c's switch to TX): the drive at key-up after a mode,
+ * a band and a frequency change, each from the state at that key-up, as RadioManagement_SetPowerLevel's
+ * call to Pmr171EepromCal_TxFactor gives it. A drive left from the state before would differ. */
+static void test_keyup_after_change(void)
+{
+    eepromcal_hfp_t t;
+    hfp_fill(&t);
+    const pwrtab_model_t *m = pwrtab_model(P6, 2);
+    uint8_t a = 0, b;
+    while (pwrtab_row(m, a) < 0)
+        a++;
+    b = (uint8_t)(a + 1u);
+    while (pwrtab_row(m, b) < 0)
+        b++;
+    uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS];
+    for (unsigned r = 0; r < PWRTAB_ROWS; r++)
+        square_law(tab[r]);
+    for (unsigned p = 0; p < PWRTAB_POINTS; p++) {   /* band b makes half the watts at each step */
+        uint8_t s; uint16_t w;
+        if (pwrtab_unpack(tab[pwrtab_row(m, b)][p], &s, &w))
+            tab[pwrtab_row(m, b)][p] = pwrtab_pack(s, (uint16_t)(w / 2u));
+    }
+    struct { uint8_t slot, other; pwrtab_kind_t kind; } ch[] = {
+        { a, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY },   /* FM on band a */
+        { a, EEPROMCAL_NO_BAND, PWRTAB_K_AM },       /* mode: AM */
+        { a, EEPROMCAL_NO_BAND, PWRTAB_K_SSB },      /* mode: USB (the peak, as steady) */
+        { b, EEPROMCAL_NO_BAND, PWRTAB_K_SSB },      /* band: b */
+        { b, a, PWRTAB_K_SSB },                      /* frequency: between b and a */
+        { a, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY },   /* back to FM on a */
+    };
+    float prev = -1, first = -1;
+    for (unsigned i = 0; i < sizeof ch / sizeof ch[0]; i++) {
+        float f = 0;
+        pwrtab_drive_t d, o;
+        CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, ch[i].slot, ch[i].other, ch[i].kind, 100, 25, &f, NULL) == 1);
+        CHECK(pwrtab_drive(P6, 2, &t, ch[i].slot, 0, tab[pwrtab_row(m, ch[i].slot)], ch[i].kind, 100, 25, &d) == PWRTAB_OK);
+        if (ch[i].other == EEPROMCAL_NO_BAND)
+            CHECK(f == d.factor);
+        else {
+            CHECK(pwrtab_drive(P6, 2, &t, ch[i].other, 0, tab[pwrtab_row(m, ch[i].other)], ch[i].kind, 100, 25, &o) == PWRTAB_OK);
+            CHECK(f == (d.factor < o.factor ? d.factor : o.factor));
+        }
+        if (i == 0)
+            first = f;
+        else if (i == 2)
+            CHECK(f == first);                      /* SSB reads the table at the set figure, as steady */
+        else if (i == 5)
+            CHECK(f == prev);                       /* change 4 took a's, the lower */
+        else if (i > 0)
+            CHECK(f != prev);                       /* the change moves the drive: a stale one would show */
+        printf("keyup %u: slot %u other %u kind %d factor %.4f\n", i, ch[i].slot, ch[i].other, (int)ch[i].kind, (double)f);
+        prev = f;
+    }
+}
+
 int main(void)
 {
     test_ids();
@@ -453,6 +545,8 @@ int main(void)
     test_flat_past_top();
     test_saturating();
     test_watts();
+    test_edit();
+    test_keyup_after_change();
     printf("pwrtab: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;
 }
