@@ -24,7 +24,19 @@ Brief `docs/briefs/link-keyed.md`. Branch `link-keyed` from `origin/master` 0e8d
 - The host library: add TX_STATE (0x34, 24 bytes, `oproto.h:246`) to `T` and `decode_payload` (a protocol change for the app tests).
 
 ## Part 2 (brief `docs/briefs/link-keyed-2.md`)
-- Host tests on b34694f3 (the brief's commit; code as 3e115095), alone under the build lock: running (log `build/link-keyed-2-tests.log`).
-- `firmware/test/test_streams_glue.c`: `streams_poll` with `due`, `send_state`, `stream_fits`, `port_room` and `cdc_room` taken out of the glue, and `CDC_Tx_Free` out of `usbd_cdc_if.c` (Makefile, as the link keys test does). Not yet built.
-- `pmr171/pmr171/oproto.py`: TX_STATE (0x34) in `T` and the table, a vector, and `test_tx_state_decodes`. The web app's decoder has had it (`web/oproto.js:178`). Not yet run.
-- Next: when the host tests end, build and run the streams test, check it fails on ede6ecc5's parent, regenerate `firmware/oproto/vectors.json`, run the checks, commit.
+- Host tests on b34694f3: not run. The run waited 9 min on the build lock (another job held it), so I stopped it before `make` began (group gone, checked) and ran them once on cacf233b instead (Checks).
+- cacf233b `firmware/test/test_streams_glue.c` (Makefile target `build/test_streams_glue`, in `test`): `streams_poll` with `due`, `send_state`, `stream_fits`, `port_room` and `cdc_room` taken out of the glue, and `CDC_Tx_Free` out of `usbd_cdc_if.c`, as the link keys test does. Each frame sent advances the modelled ring by its size; the test counts any frame that would overrun it.
+  - Full ring: STATE 5 Hz, METERS 10 Hz, keyed, the state changing every 100 ms, the host not reading for 30 s. The ring fills to under 288 free bytes, is never overrun, and for the last 2 s no STATE, TX_STATE or METERS goes. Once the host reads, one STATE goes with the latest state and TX_STATE resumes at 5 Hz.
+  - Two ports (USB METERS 10 Hz, Bluetooth 2 Hz), keyed 1 s: TX_STATE USB 5, Bluetooth 5; none in receive, METERS goes on. On ede6ecc5's parent (the shared timer) it fails: Bluetooth 0 (`FAIL test_streams_glue.c:170`).
+  - The ring fills before 2048 bytes are queued: streams stop once free room is under frame + 256 (`OP_RESERVE`), which leaves the reserve for replies. That is the code's design, and the test checks it as it is.
+- cacf233b `pmr171/pmr171/oproto.py`: TX_STATE (0x34) in `T` and the decode table (24 bytes, as `oproto.c`). New `test_tx_state_decodes` (fails before: `decode_payload` raised UNKNOWN_TYPE) and a `tx_state` vector in `firmware/oproto/vectors.json` (the C and web tests read it). The web app's decoder has had TX_STATE (`web/oproto.js:178`); `web/` is unchanged.
+
+### Checks (part 2)
+- `make -s -C firmware check test` on cacf233b: running (`build/link-keyed-2-tests2.log`).
+- `python3 -m pytest -q` (pmr171) on the cacf233b tree: 126 passed.
+- Web tests (vectors.json changed): not yet run.
+- Not run: `tools/build-uhsdr.sh`, txtick (no code under `uhsdr/` changed). No radio runs (brief).
+
+### Next
+- Record the firmware and web results; merge `origin/master`; update PR #25's body.
+- Still open from part 1: row 2 (tx-plan §2) at the radio, with the owner there, to settle what happened on 15 Dec.
