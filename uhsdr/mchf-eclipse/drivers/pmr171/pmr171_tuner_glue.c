@@ -175,7 +175,7 @@ static char status[24];
 static uint32_t change_n;
 static tun_modekeep_t mk;   /* the user's mode while the tune's carrier is in CW */
 
-static void radio_set(const tun_radio_t *r)
+void Pmr171Tuner_RadioSet(const tun_radio_t *r)
 {
     if (r->mode != ts.dmod_mode || r->cw_lsb != ts.cw_lsb || r->digi_lsb != ts.digi_lsb || r->digital != ts.digital_mode) {
         ts.cw_lsb = r->cw_lsb;
@@ -193,7 +193,7 @@ static void radio_set(const tun_radio_t *r)
     UiDriver_UpdateDisplayAfterParamChange();
 }
 
-static void radio_now(tun_radio_t *r)
+void Pmr171Tuner_RadioNow(tun_radio_t *r)
 {
     const tun_radio_t now = { .mode = ts.dmod_mode, .cw_lsb = ts.cw_lsb, .digi_lsb = ts.digi_lsb,
                               .digital = ts.digital_mode, .filter = ts.filter_path, .dial_hz = df.tune_new };
@@ -205,10 +205,10 @@ static void radio_now(tun_radio_t *r)
 static int mode_cw(void)
 {
     tun_radio_t now, cw;
-    radio_now(&now);
+    Pmr171Tuner_RadioNow(&now);
     const int r = tun_mode_take(&mk, &now, DEMOD_CW, &cw);
     if (r == 1)
-        radio_set(&cw);
+        Pmr171Tuner_RadioSet(&cw);
     return r;
 }
 
@@ -217,7 +217,7 @@ static void mode_back(void)
 {
     tun_radio_t back;
     if (tun_mode_give(&mk, &back))
-        radio_set(&back);
+        Pmr171Tuner_RadioSet(&back);
 }
 
 static txp_result_t check(void *ctx, uint32_t hz)
@@ -350,7 +350,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
                 change_n++;
             } else {
                 tun_radio_t now;
-                radio_now(&now);
+                Pmr171Tuner_RadioNow(&now);
                 tun_mode_arm(&mk, &now);   /* the user's radio; CW waits for the key-up */
                 pmr171_tuner_on = last_on = 1;   /* a tune uses the tuner */
                 saved_level = ts.tune_power_level;
@@ -480,6 +480,7 @@ int Pmr171Tuner_CwHeld(void) { return tun_mode_cw_held(&mk); }
 
 void Pmr171Tuner_PowerOff(void)
 {
+    Pmr171SwrSweep_PowerOff();   /* a sweep in the middle: unkeyed, the user's mode back */
     if (!inited)
         return;
     if (tuning)
@@ -492,6 +493,8 @@ int Pmr171Tuner_Icon(void)
 {
     if (!layout())
         return TUN_ICON_NONE;
+    if (ts.tune && ts.txrx_mode == TRX_MODE_TX)   /* the stock's ts+0x142: a tune or sweep carrier keyed */
+        return (int)tun_icon_tx(&tn, 1, 1);
     if (!inited)   /* before the first tick: the setting alone */
         return pmr171_tuner_on ? TUN_ICON_ON : TUN_ICON_OFF;
     return (int)tun_icon(&tn, pmr171_tuner_on || pend_start);

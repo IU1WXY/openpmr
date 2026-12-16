@@ -21,6 +21,7 @@
 #ifdef PMR171_BOARD
 #include "txprotect.h"
 #include "pmr171_tuner_glue.h"
+#include "pmr171_swrsweep_glue.h"
 #endif
 #ifdef PMR171_RX_ONLY
 #include "pmr171_txpolicy_glue.h"
@@ -2203,7 +2204,7 @@ void RadioManagement_HandlePttOnOff()
     if(ts.tune == false)
     {
 #ifdef PMR171_BOARD
-        if (ts.ptt_req && Pmr171Tuner_CwHeld())
+        if (ts.ptt_req && (Pmr171Tuner_CwHeld() || Pmr171SwrSweep_CwHeld()))
         {
             ts.ptt_req = false;   // the tune's CW carrier mode is set (till its end puts the user's back): refused, never CW at the user's power
         }

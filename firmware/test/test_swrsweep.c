@@ -289,6 +289,69 @@ static void test_tot_live(void)
     CHECK(s.stop == SWS_STOP_TOT && s.sweeps == 0, "a long single sweep stops at TOT");
 }
 
+/* The glue's order each tick (pmr171_swrsweep_glue.c): the carrier's mode beside the engine, as the
+ * stock's helper (tune-ui).  mode: the radio's (1 the user's USB, 2 CW); tx: the radio still in TX. */
+typedef struct { int mode, sets, backs, keyed_not_cw, tx; uint8_t cw; } cwm_t;
+
+static void cw_tick(sws_t *s, rig_t *r, cwm_t *m)
+{
+    const int active = sws_running(s), was = r->keyed;
+    if (!active) {
+        if (sws_cw_step(s, &m->cw, 0, m->tx != 0) == SWS_CW_BACK) { m->mode = 1; m->backs++; }
+        return;
+    }
+    const sws_out_t o = tick(s, r);
+    if (o.key && !was && sws_cw_step(s, &m->cw, 1, m->tx != 0) == SWS_CW_SET) { m->mode = 2; m->sets++; }
+    if (r->keyed && m->mode != 2) m->keyed_not_cw++;   /* the TX switch's cw: the strobe held low only in CW */
+    if (!sws_running(s) && sws_cw_step(s, &m->cw, 0, m->tx != 0) == SWS_CW_BACK) { m->mode = 1; m->backs++; }
+}
+
+static void cw_start(sws_t *s, rig_t *r, port_ctx_t *pc, cwm_t *m, _Bool fresh)
+{
+    sws_port_t p = port_of(pc);
+    sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
+    sws_init(s); rig_reset(r); r->res_hz = 14100000u;
+    if (fresh) { memset(m, 0, sizeof *m); m->mode = 1; }
+    sws_start(s, &c, &p);
+    for (int i = 0; i < 40; i++) cw_tick(s, r, m);
+}
+
+static void test_cw_mode(void)
+{
+    sws_t s; rig_t r; port_ctx_t pc = { 0 }; cwm_t m;
+    cw_start(&s, &r, &pc, &m, 1);
+    CHECK(r.keyed && m.mode == 2 && m.cw && m.sets == 1, "keyed in CW, the mode set once");
+    for (int i = 0; i < 5000 && sws_running(&s); i++) cw_tick(&s, &r, &m);
+    CHECK(s.stop == SWS_STOP_DONE && m.mode == 1 && !m.cw && m.sets == 1 && m.backs == 1 && m.keyed_not_cw == 0,
+          "a whole sweep: every keyed tick in CW (strobe low), the mode back once at the end: stop %d sets %d backs %d", s.stop, m.sets, m.backs);
+    cw_tick(&s, &r, &m);
+    CHECK(m.mode == 1 && m.backs == 1, "nothing more after the end");
+
+    cw_start(&s, &r, &pc, &m, 1);
+    r.in.tripped = TXPR_VSWR_HIGH; cw_tick(&s, &r, &m);
+    CHECK(sws_running(&s) && r.keyed && m.mode == 2 && m.cw, "an SWR trip report: still keyed in CW (the trip held for the sweep)");
+    r.in.tripped = TXPR_WATT_HIGH; cw_tick(&s, &r, &m);
+    CHECK(s.stop == SWS_STOP_PROTECT && !r.keyed && m.mode == 1 && !m.cw && m.keyed_not_cw == 0, "the watt trip stops it: the mode back");
+    cw_start(&s, &r, &pc, &m, 1);
+    r.in.tripped = TXPR_HIGH_TEMP; cw_tick(&s, &r, &m);
+    CHECK(s.stop == SWS_STOP_PROTECT && m.mode == 1 && !m.cw, "the temperature trip: the mode back");
+
+    cw_start(&s, &r, &pc, &m, 1);
+    m.tx = 1; r.in.ptt = 1; cw_tick(&s, &r, &m);
+    CHECK(s.stop == SWS_STOP_PTT && !r.keyed && m.mode == 2 && m.cw, "PTT stops it; still in TX: CW held (PTT refused)");
+    cw_tick(&s, &r, &m);
+    CHECK(m.mode == 2 && m.cw && m.backs == 0, "not back while in TX");
+    m.tx = 0; cw_tick(&s, &r, &m);
+    CHECK(m.mode == 1 && !m.cw && m.backs == 1 && m.keyed_not_cw == 0, "back on the first tick in RX");
+
+    cw_start(&s, &r, &pc, &m, 1);
+    m.tx = 1; r.in.stop_key = 1; cw_tick(&s, &r, &m);
+    cw_start(&s, &r, &pc, &m, 0);   /* a new sweep before the mode came back: the user's mode stays kept */
+    CHECK(m.mode == 2 && m.sets == 1 && r.keyed, "a second sweep keeps the first's saved mode, never saves CW");
+    m.tx = 0; r.in.stop_key = 1; cw_tick(&s, &r, &m);
+    CHECK(m.mode == 1 && m.backs == 1 && !m.cw && m.keyed_not_cw == 0, "one mode back, the user's");
+}
+
 int main(void)
 {
     test_cfg();
@@ -298,6 +361,7 @@ int main(void)
     test_stops();
     test_policy_mid();
     test_tot_live();
+    test_cw_mode();
     printf("test_swrsweep: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

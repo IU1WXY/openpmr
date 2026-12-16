@@ -123,6 +123,15 @@ _Bool       sws_running(const sws_t *s);
 uint32_t    sws_freq(const sws_t *s, uint16_t i);
 uint16_t    sws_swr_x100(float fwd_w, float rev_w);   /* UHSDR's formula, x100 */
 void        sws_marker_move(sws_t *s, int delta);
+/* The carrier's mode, as the stock's key helper (0x08057234 keys the sweep as the tune: CW, the mode
+ * put back after; docs/stock-firmware.md, tune-ui), so an HF key-up holds the strobe low as at any CW
+ * key-up.  The glue calls it every tick after sws_tick, also once the sweep has ended: cw is its own
+ * flag (1 while CW is set for the sweep), key_up 1 when it keys now (out.key, not keyed), tx 1 while
+ * the radio is in TX.  SWS_CW_SET: keep the user's mode and set CW, then key, in this tick (a sweep's
+ * later key-ups find CW set).  SWS_CW_BACK: the sweep has ended (any end) and the radio is out of TX:
+ * put the user's mode back now.  SWS_CW_KEEP: nothing to do. */
+typedef enum { SWS_CW_KEEP, SWS_CW_SET, SWS_CW_BACK } sws_cw_t;
+sws_cw_t    sws_cw_step(const sws_t *s, uint8_t *cw, _Bool key_up, _Bool tx);
 uint16_t    sws_marker_swr(const sws_t *s);
 const char *sws_err_text(sws_err_t e);
 const char *sws_stop_text(sws_stop_t r);

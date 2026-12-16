@@ -225,3 +225,17 @@ const char *sws_stop_text(sws_stop_t r)
     };
     return (unsigned)r < SWS_STOP_COUNT ? t[r] : "?";
 }
+
+sws_cw_t sws_cw_step(const sws_t *s, uint8_t *cw, _Bool key_up, _Bool tx)
+{
+    const _Bool run = sws_running(s);
+    if (key_up && run && !*cw) {
+        *cw = 1;
+        return SWS_CW_SET;
+    }
+    if (*cw && !run && !tx) {
+        *cw = 0;
+        return SWS_CW_BACK;
+    }
+    return SWS_CW_KEEP;
+}
