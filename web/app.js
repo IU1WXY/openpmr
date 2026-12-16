@@ -56,7 +56,29 @@
     try { localStorage.setItem(SIDE_KEY, JSON.stringify(sideKept)); } catch (e) { /* storage off: kept for this visit */ }
     setState({ mode: m });
   };
+  // ctl-rx: Volume, RF gain and Squelch (the Receive view): the radio's own values, set on change, its answer shown
+  const rxEl = {};
+  let rxFor = null;   // the session the three were read for
+  for (const c of S.RX_CTL) rxEl[c.key] = { input: document.getElementById('rx-' + c.key), out: document.getElementById('rx-' + c.key + '-v') };
+  function rxShow(f) {
+    const s = S.rxShown(f), e = s && rxEl[s.key];
+    if (!e || !e.input) return;
+    e.input.min = s.min; e.input.max = s.max; e.input.value = s.value;
+    e.input.setAttribute('aria-valuetext', s.text);
+    e.out.textContent = s.text;
+  }
+  function rxRead(key) {
+    if (!session || !session.has(O.Cap.SETTINGS)) return;
+    const c = S.rxCtl(key);
+    session.request(O.T.SET_GET, { item: c.item }, [O.T.SETTING]).then(rxShow).catch(() => {});
+  }
+  for (const c of S.RX_CTL) if (rxEl[c.key].input) rxEl[c.key].input.onchange = e => {
+    if (!control()) { rxRead(c.key); return; }
+    const p = S.rxSet(c.key, +e.target.value);
+    session.request(p.type, p.fields, [O.T.SETTING]).then(rxShow).catch(err => { say(c.name + ': ' + (err.message || err)); rxRead(c.key); });
+  };
   function readRow() {   // the row again whenever STATE's mode moves: the radio may not push it
+    if (rxFor !== session) { rxFor = session; for (const c of S.RX_CTL) rxRead(c.key); }
     rowAt = state.mode;
     if (!session.has(O.Cap.SETTINGS)) { modeRow = null; return; }
     session.request(O.T.SET_GET, { item: O.MODE_ROW }, [O.T.SETTING]).then(rowSaid).catch(() => rowSaid(null));
@@ -126,7 +148,7 @@
       .on('txstate', showTxState)
       .on('spectrum', f => { spectrum = f; drawSpectrum(f); addWaterfallRow(f); if (window.pmrMarks) window.pmrMarks.frame(f); })
       .on('access', showAccess)
-      .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); })
+      .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); rxShow(f); })
       .on('ptt', showPtt)
       .on('text', cwText)
       .on('drops', showDrops)
@@ -254,6 +276,7 @@
     S.dock(document.body, on);   // app-strip: the notices folded while control is held
     S.refresh(document);   // nav-strip: the phone's Mode, Filter and Power buttons show what the controls hold
     ui.ptt.disabled = !(on && session.has(O.Cap.PTT));
+    for (const k in rxEl) if (rxEl[k].input) rxEl[k].input.disabled = !(on && session.has(O.Cap.SETTINGS));   // ctl-rx
     cwEnable();
   }
   function showState() {
