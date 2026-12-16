@@ -3623,3 +3623,15 @@ def test_tx_row_swr_under_the_floor_and_the_owners_swr(rig):
     p = tx_run(rig, "5", elf)
     assert p.returncode == 0 and "SWR 1.40 at step 1 into 'dummy load' (row 2, row-02-20991231T000000Z.txt)" \
         in p.stdout, p.stdout
+
+
+def test_tx_row_swr_skip_on_the_owners_word(rig):
+    # 16 Dec 2026: the owner saw no SWR on the radio and said to go on; --swr-skip-owner records that in the row
+    (rig.tmp / "rows").mkdir(parents=True, exist_ok=True)
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and "first a step-1 key-up (row 2, 3 or 4)" in p.stdout, p.stdout
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner")
+    assert p.returncode == 0 and "not confirmed; skipped on the owner's word (--swr-skip-owner)" in p.stdout, p.stdout
+    assert "skipped on the owner's word" in tx_file(p)[1]

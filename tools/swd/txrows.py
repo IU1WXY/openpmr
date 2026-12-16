@@ -402,6 +402,10 @@ def swr_confirm(row):
     """A key-up above step 1 needs the newest step-1 key-up (rows 2-4) into the same antenna on the same band,
     with a valid SWR, at most SWR_CONFIRM_MAX. Reads the row files only; nothing is sent."""
     sp, a = row.spec, row.args
+    if a.swr_skip_owner:
+        row.add("antenna and SWR before step %d: not confirmed; skipped on the owner's word (--swr-skip-owner)"
+                % sp["step"], show=True)
+        return
     band = [b for b in TX_BANDS if b[0] <= sp["hz"] <= b[1]][0]
     found = []
     for p in os.listdir(a.rows_dir):
@@ -676,6 +680,8 @@ def main(argv):
     ap.add_argument("elf", nargs="?", help="the running image's ELF")
     ap.add_argument("--key-by", choices=("owner", "coordinator"), default="owner")
     ap.add_argument("--owner-ok", action="store_true", help="the owner said OK to the coordinator's key-up")
+    ap.add_argument("--swr-skip-owner", action="store_true",
+                    help="the owner at the radio said to go on with no SWR reading at step 1 (recorded in the row file)")
     ap.add_argument("--owner-watching", action="store_true",
                     help="the owner is at the radio watching: the coordinator may key above step 1 (with --owner-ok)")
     ap.add_argument("--wait", type=int, default=120, help="seconds to wait for the key-up (at most %d)" % WAIT_MAX_S)
