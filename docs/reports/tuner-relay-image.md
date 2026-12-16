@@ -26,7 +26,7 @@ The brief names `tools/run.py`; the row is in `tools/swd/run.py` (the file that 
 - Byte compare of the two `.bin`: 13 bytes differ, all inside the strings the build stamps in: the fork commit (`PMR171_FORK_COMMIT`, `git rev-parse --short=8 HEAD`, 7 of 8 characters) and the build time, twice (3 characters each). Every other byte is the same: the normal image's code and data are unchanged.
 - `firmware-pmr171-tunerrelays` (coordinator's run, third try; the first gave up on the build lock): rc 0, warnings 36 (as the normal image), errors 0; layout, legacy, EEPROM, NOR and full pin checks ok. Its ELF lists `rly`, `tuning.lto_priv.0`, `pend_start.lto_priv.0`, `pmr171_tuner_on` and `pmr171_expanders` (28 bytes) once each, the names and sizes the row needs.
 - `tools/swd` tests `-k "tuner_relays or symbol"`: 23 passed on `9a0d8d1c`.
-- On `81a1e83d`, under the build lock: `make -s -j8 -C firmware check test` exit 0; full `tools/swd` pytest: still running at hand-back (pid 1943923, log `build/tuner-relay-image-tests.log`).
+- On `81a1e83d`, under the build lock: `make -s -j8 -C firmware check test` exit 0; full `tools/swd` pytest: 354 passed in 292.94s (0:04:52).
 - `66ce37f1` merges `origin/master` (10 commits, 0 conflicts, docs only).
 - Full check needed: the coordinator runs `tools/merge-check.sh`.
 
