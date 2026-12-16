@@ -68,9 +68,15 @@ Brief: `~/.local/state/openpmr/briefs/pwr-watts.md`; design: `docs/reports/power
 - 65c830dc, his request: `test_off_unchanged`: setting off, every band row, kind and step 1-25: the factor is the step's, not measured, the loop's target and cap the step's, a falling table included.
 - 83c77428, blocking 2: `pwrtab_edit_set` edits only; `pwrtab_edit_save` stores what the rows show (step 0 empties, a step with 0.0 W refused). New row "Save point" (ST_ACTION, ST_KEY_NONE + 58, after Point watts): messages "Point saved", "Nothing changed to save", "No power table on this band", "Set the point's watts first". `test_edit` sets each half up to three times, his 2, 3, 0 after step 25 stores 23.0 W, a 2.0 W point going up stores nothing at 3.0 W and the drive stays. `test_settings` TX rows 17 to 18. Not run against the old code (the signature changed).
 - Open, not this job: finding 10 (a lower level from CAT, a channel or the app on a measured band: the owner's question), the meter curve, his 10 m FM note beyond refusing a bad table, his 2.3 W note (a meter check or a clearer unit).
-- Tests on 83c77428: test_pwrtab ok, test_settings 6434696 checks 0 failed, test_uiapps 68212 checks 0 failed, test_menuwalk ok, test_setstate_glue ok; settings-rows-check 0 failing.
-- Build `firmware-pmr171` on 83c77428: rc 0, 0 errors, 36 warnings, flash guard 59 checks 0 failed; layout ok, bank 1 105796 B free.
+- On 83c77428: test_pwrtab, test_settings, test_uiapps, test_menuwalk, test_setstate_glue 0 failed; rows check 0 failing; build rc 0, 36 warnings, bank 1 105796 B free.
+
+## Round 7 (fix-66-6: Aram's review of 8008eb39, 16 Dec 18:49 UTC)
+- c455e841, point 1: `pwrtab_point_save` (the page and the link): TX on or asked for refuses Save point first, edit kept, the strip's "Not while transmitting" as the other TX rows; then no table, nothing changed, stored, watts not set. With watts set and the table refused (FALLING, NOFACTOR, BADARG), `pwrtab_loop_target_w` gives 0 W (the loop lowers) and `pwrtab_loop_cap_step` 1, never the step's 20 W and cap 25 (his 10 m FM case). Choice: lower, not hold (a hold needs state in the glue, which has no host test).
+- c455e841, point 2: `mw_action_step` runs Save point (ST_R_PT_SAVE) on the first SET_STEP +1, as its page does (no question), MW_ERR_BUSY in TX; the menu glue runs the page's `pt_save` and answers ERROR 7 (TX) or 3 (no table, watts not set), so a restore no longer counts a refused save as done. SET_VALUE stays refused on action rows.
+- Tests: `test_tx_refused` (his points, every band row and kind: target 0 W, cap 1; steps unchanged), `test_point_save` (busy, edit kept, then stored), `t_action` (Save point runs, busy, takes a channel question back). Against 8008eb39's pwrtab.c and menuwalk.c: 85 and 3 failures; `test_point_save` is a new function. The glue: still no host test (his follow-up).
+- On c455e841: test_pwrtab ok, test_menuwalk ok, test_settings 6434696 checks 0 failed, test_uiapps 68212 checks 0 failed, rows check 0 failing; build `firmware-pmr171` rc 0, 0 errors, 36 warnings, bank 1 105580 B free.
+- Not this job: his follow-ups (unsaved point mark, points under 2 W help note, a glue test), finding 10, the meter curve, the 17 m step 21 spike.
 
 ## Next
 - The owner: the steps-mode and not-measured hold (round 5); channels and CAT (review-66 finding 10); finding 5's margin.
-- Next step: Aram's re-review of round 6 (PR #66 comment posted).
+- Next step: Aram's re-review of round 7 (PR #66 comment posted).
