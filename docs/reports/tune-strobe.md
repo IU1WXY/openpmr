@@ -26,7 +26,7 @@ Brief `docs/briefs/tune-strobe.md`. Static only: the stock V3.7.2 app from the S
 - Docs commit (this file, `docs/stock-firmware.md` bullet after the tuner bullet, the brief's own "Written WHEN" line restored after my edit replaced it twice).
 
 ## Tests
-- `make -C firmware check test` on `de7f3960`: running.
+- `make -C firmware check test` on `de7f3960`: not run. Started under the build lock , it printed nothing for 9.5 min (log empty, `make -s`; whether it was waiting on the lock or running is not known), and I stopped it (session 1854735) to hand back within the call budget. The change is a header comment only; the coordinator's checks on the merge result cover it.
 
 ## Next
 - Coordinator: the sweep's strobe (section 2) and the T icon's tune colour (section 3) as jobs; PR #27 needs nothing.
