@@ -216,33 +216,59 @@ static void test_mem(void)
     T.mem[11].pos = 20;   /* 20 m: 14.000 and 14.010 MHz */
     int e = tun_mem_store(&T, 7150000u, 0, 1, 1);
     CHECK(e == 11 && T.mem[11].band == 3 && T.mem[10].band == 5, "full: slot %d gives way", e);
-    /* the tune: a miss tries its nearest match first and keeps it under the accept limit */
-    static const uint16_t keep[] = { 140 }, miss[] = { 500, 130 }, miss_l[] = { 500, 110 };
+    /* the tune: a miss reads bypass first (#38), then its nearest match, and keeps the match under the
+     * accept limit when it reads below bypass */
+    static const uint16_t keep[] = { 400, 140 }, miss[] = { 130, 500 }, miss_l[] = { 500, 500, 110 },
+                          aram[] = { 100, 300 }, both[] = { 500, 500, 500, 130 };
+    tun_key_in_t kq = { 0, 1, 0, 0, 1 };
     setup(&T, &pc, &c);
     a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06);
-    seq = keep; seq_n = 1;
-    CHECK(tun_start(&T, 14250000u) == TUN_RES_NONE && T.trying && T.relays == tun_pattern(L, 1, 0x05, 0x06)
-          && tun_swr_trip_held(&T), "a miss: the nearest match first");
+    seq = keep; seq_n = 2;
+    CHECK(tun_start(&T, 14250000u) == TUN_RES_NONE && T.trying == TUN_TRY_BYP && T.relays == (L->bypass ^ L->invert)
+          && tun_swr_trip_held(&T), "a miss: bypass read first");
     (void)run(&T, NULL, 0, 0, TXPR_OK, &pc);
     _Bool kn = 0;
     int k2 = tun_mem_pick(&T, 14250000u, &kn);
-    CHECK(T.result == TUN_RES_MATCHED && T.kept && T.reads == 1 && k2 >= 0 && k2 != a && kn && T.mem[k2].l_mask == 0x05
-          && T.mem[a].stored && T.slot == k2, "kept: stored for this part, no search");
+    CHECK(T.result == TUN_RES_MATCHED && T.kept && T.reads == 2 && k2 >= 0 && k2 != a && kn && T.mem[k2].l_mask == 0x05
+          && T.mem[a].stored && T.slot == k2 && T.relays == tun_pattern(L, 1, 0x05, 0x06), "kept: below bypass, stored for this part, no search");
     seq = miss; seq_n = 2;
     CHECK(tun_start(&T, 14000000u) == TUN_RES_NONE && T.trying, "a second miss");
     (void)run(&T, NULL, 0, 0, TXPR_OK, &pc);
-    CHECK(T.result == TUN_RES_BYPASS_OK && !T.kept && T.reads == 2 && T.mem[a].stored, "above the limit: the stock's search from bypass");
+    CHECK(T.result == TUN_RES_BYPASS_OK && T.state == TUN_BYPASSED && !T.kept && T.reads == 2 && T.mem[a].stored && T.slot == -1,
+          "the match above the limit, bypass within it: bypassed");
+    /* review of #83, finding 1: the rejected match is not recalled near where it failed */
+    CHECK(tun_mem_pick(&T, 14000010u, &near) == -1 && !near, "rejected: no pick at the next dial step");
+    CHECK(tun_recall(&T, 14000010u, &o) == TUN_RES_NO_MATCH && T.state == TUN_BYPASSED && !o.relays_changed, "rejected: the dial step stays bypassed");
+    CHECK(tun_key(&T, &kq, 1, 14000010u) == TUN_KEY_START, "rejected: a long TUNE starts a tune, no recall");
+    CHECK(tun_mem_pick(&T, 14100000u, &near) == a && near && tun_mem_pick(&T, 14250000u, &near) == k2,
+          "rejected only near where it failed: each part's own match still recalled");
+    CHECK(tun_start(&T, 14000020u) == TUN_RES_NONE && !T.trying, "rejected: the next tune there does not try it");
+    seq = miss_l; seq_n = 1;
+    (void)run(&T, NULL, 0, 0, TXPR_OK, &pc);
+    /* review of #83, finding 2: the saved set 3.00 (within the limit), bypass 1.00: bypassed */
+    setup(&T, &pc, &c);
+    a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06);
+    seq = aram; seq_n = 2;
+    CHECK(tun_accept_x100(&T.cfg) >= 300 && tun_start(&T, 14250000u) == TUN_RES_NONE && T.trying, "saved 3.00, bypass 1.00");
+    (void)run(&T, NULL, 0, 0, TXPR_OK, &pc);
+    CHECK(T.result == TUN_RES_BYPASS_OK && T.state == TUN_BYPASSED && T.reads == 2 && T.byp_read && T.byp_swr == 100 && !T.kept
+          && T.slot == -1 && tun_mem_pick(&T, 14250000u, &near) == -1, "the lower kept: bypass, result %d", T.result);
+    /* neither within the limit: the stock's search from its first set (bypass not read again) */
+    seq = both; seq_n = 4;
+    (void)tun_start(&T, 14350000u);
+    (void)run(&T, NULL, 0, 0, TXPR_OK, &pc);
+    CHECK(T.result == TUN_RES_MATCHED && !T.kept && T.reads == 4 && T.nb_set == 0, "neither: the stock's search, result %d, %u readings", T.result, T.reads);
     c.search = TUN_SEARCH_LONG; setup(&T, &pc, &c);
     a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06);
-    seq = miss_l; seq_n = 2;
+    seq = miss_l; seq_n = 3;
     (void)tun_start(&T, 14250000u);
     (void)run(&T, NULL, 0, 0, TXPR_OK, &pc);
-    CHECK(T.result == TUN_RES_MATCHED && !T.kept && T.reads == 2 && T.relays != tun_pattern(L, 1, 0x05, 0x06), "ours: the search after the try");
+    CHECK(T.result == TUN_RES_MATCHED && !T.kept && T.reads == 3 && T.relays != tun_pattern(L, 1, 0x05, 0x06), "ours: the search after the try");
     /* in reach: a new tune for the part, no try; a trip during the try still ends it */
     CHECK(tun_start(&T, 14110000u) == TUN_RES_NONE && !T.trying && !T.mem[a].stored, "in reach: a new tune");
     (void)run(&T, NULL, 0, 0, TXPR_OK, &pc);
     a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06);
-    seq = keep; seq_n = 1;
+    seq = keep; seq_n = 2;
     (void)tun_start(&T, 14300000u);
     (void)run(&T, NULL, 1, 1, TXPR_HIGH_TEMP, &pc);
     CHECK(T.result == TUN_RES_PROTECT && T.state == TUN_BYPASSED && !T.kept, "a trip during the try");

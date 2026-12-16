@@ -107,6 +107,8 @@ typedef struct {
 #define TUN_MEM_N           24u
 #define TUN_MEM_IDS         (2u * TUN_MEM_N)   /* the config ids the store uses */
 #define TUN_POS_ANY         1023u
+#define TUN_TRY_SET         1u      /* tun_t.trying: the tried match's reading is under way */
+#define TUN_TRY_BYP         2u      /* tun_t.trying: bypass's reading, before the tried match's */
 typedef struct {
     uint8_t  stored;                /* 1: a match is stored */
     uint8_t  band;                  /* tun_band() */
@@ -170,9 +172,12 @@ typedef struct {
     tun_port_t    port;
     tun_match_t   mem[TUN_MEM_N];
     int8_t        slot;             /* the match switched in, -1 none */
-    uint8_t       trying;           /* a tune's first reading is with try_m (a miss's nearest match) */
+    uint8_t       trying;           /* a miss's nearest match (try_m) is tried: TUN_TRY_BYP bypass read first, then TUN_TRY_SET */
     uint8_t       kept;             /* the last tune kept the tried match, no search */
     tun_match_t   try_m;
+    uint8_t       nb_set;           /* a tune at nb_hz ended bypassed: within its reach no miss is recalled (not stored) */
+    uint8_t       nb_band;
+    uint32_t      nb_hz;
     uint8_t       l_sort[1u << TUN_BANK_MAX], c_sort[1u << TUN_BANK_MAX];
     uint8_t       state, phase, band;
     uint32_t      hz, relays;

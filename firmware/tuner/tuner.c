@@ -477,9 +477,11 @@ static void end_search(tun_t *t, tun_result_t above)
         t->state = TUN_MATCHED;
         t->result = TUN_RES_MATCHED;
         t->failed = 0;
+        t->nb_set = 0;
         t->slot = (int8_t)tun_mem_store(t, t->hz, t->best_side, lm, cm);
         return;
     }
+    if (t->got_reading) { t->nb_set = 1; t->nb_band = t->band; t->nb_hz = t->hz; }   /* a miss here was rejected or never better */
     if (t->byp_read && t->byp_swr <= acc) {
         go_bypass(t);
         t->result = TUN_RES_BYPASS_OK;
@@ -521,20 +523,21 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
     for (uint8_t i = 0; i < TUN_SIDES_MAX; i++) { t->cs_li[i] = t->cs_ci[i] = 0; t->cs_rho[i] = 2.0f; }
     t->sk_byp = 0; t->byp_read = 0; t->byp_swr = TUN_SWR_INF; t->byp_rho = 2.0f;
     if (t->cfg.search == TUN_SEARCH_STOCK) { t->stage = ST_STOCK; stock_side(t, 0); t->sk_byp = 1; }
-    if (t->trying) {
-        t->sk_byp = 0;
-        set_relays(t, tun_pattern(t->lay, t->try_m.side, t->try_m.l_mask, t->try_m.c_mask));
+    if (t->trying) {   /* #38: bypass is read first, then the tried match */
+        t->sk_byp = 0; t->trying = TUN_TRY_BYP;
+        set_relays(t, t->lay->bypass ^ t->lay->invert);
     } else if (t->sk_byp) set_relays(t, t->lay->bypass ^ t->lay->invert); else set_cand(t);
     return TUN_RES_NONE;
 }
 
-/* The tried match's reading was above the accept limit: the selected search from its own start. */
+/* Neither the tried match nor bypass within the accept limit: the selected search from its own
+ * start; bypass is read already, so the stock's starts at its first set. */
 static void search_from_start(tun_t *t)
 {
     t->trying = 0;
     t->stage = ST_COARSE; t->side = 0; t->grid = 0; t->li = 0; t->ci = 0;
     t->best_side = 0; t->best_li = 0; t->best_ci = 0; t->best_swr = TUN_SWR_INF; t->best_rho = 2.0f;
-    if (t->cfg.search == TUN_SEARCH_STOCK) { t->stage = ST_STOCK; stock_side(t, 0); t->sk_byp = 1; }
+    if (t->cfg.search == TUN_SEARCH_STOCK) { t->stage = ST_STOCK; stock_side(t, 0); t->sk_byp = !t->byp_read; }
     if (t->sk_byp) set_relays(t, t->lay->bypass ^ t->lay->invert); else set_cand(t);
 }
 
@@ -595,13 +598,24 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
             t->reads++;
             t->last_rho = rho;
             if (s != TUN_SWR_INF) t->got_reading = 1;
-            if (t->trying) {   /* the tried match: kept under the accept limit, else the search */
-                if (s <= tun_accept_x100(&t->cfg)) {
-                    t->phase = P_IDLE; t->trying = 0; t->kept = 1;
+            if (t->trying == TUN_TRY_BYP) {   /* bypass read: now the tried match */
+                t->byp_read = 1; t->byp_rho = rho; t->byp_swr = s;
+                if (t->reads >= t->cfg.step_limit) { t->trying = 0; end_search(t, TUN_RES_STEPS); }
+                else {
+                    t->trying = TUN_TRY_SET; t->phase = P_SETTLE; t->phase_ms = 0;
+                    set_relays(t, tun_pattern(t->lay, t->try_m.side, t->try_m.l_mask, t->try_m.c_mask));
+                }
+                break;
+            }
+            if (t->trying) {   /* the tried match: kept under the accept limit when it reads below bypass;
+                                * else bypass when within the limit, else the search */
+                t->trying = 0;
+                if (s <= tun_accept_x100(&t->cfg) && rho < t->byp_rho) {
+                    t->phase = P_IDLE; t->kept = 1; t->nb_set = 0;
                     t->state = TUN_MATCHED; t->result = TUN_RES_MATCHED; t->failed = 0;
                     t->slot = (int8_t)tun_mem_store(t, t->hz, t->try_m.side, t->try_m.l_mask, t->try_m.c_mask);
-                } else if (t->reads >= t->cfg.step_limit) {
-                    t->trying = 0; end_abort(t, TUN_RES_STEPS);
+                } else if (t->byp_swr <= tun_accept_x100(&t->cfg) || t->reads >= t->cfg.step_limit) {
+                    end_search(t, t->reads >= t->cfg.step_limit ? TUN_RES_STEPS : TUN_RES_NO_MATCH);
                 } else {
                     search_from_start(t); t->phase = P_SETTLE; t->phase_ms = 0;
                 }
@@ -836,12 +850,16 @@ int tun_mem_pick(const tun_t *t, uint32_t hz, _Bool *in_reach)
         if (!mh) { if (any < 0) any = (int)i; continue; }
         if (best < 0 || dist(hz, mh) < bd) { best = (int)i; bd = dist(hz, mh); }
     }
+    /* a tune here ended bypassed: no miss within that tune's reach (review of #83, finding 1) */
+    const _Bool nb = t->nb_set && t->nb_band == b && dist(hz, t->nb_hz) <= tun_reach_hz(t, t->nb_hz);
     if (best >= 0) {
         const uint32_t mh = tun_mem_hz(&t->mem[best]);
-        if (in_reach) *in_reach = dist(hz, mh) <= tun_reach_hz(t, mh);
+        const _Bool in = dist(hz, mh) <= tun_reach_hz(t, mh);
+        if (!in && nb) return -1;
+        if (in_reach) *in_reach = in;
         return best;
     }
-    return any;
+    return nb ? -1 : any;
 }
 
 int tun_mem_store(tun_t *t, uint32_t hz, uint8_t side, uint8_t l_mask, uint8_t c_mask)
@@ -885,6 +903,7 @@ int tun_mem_store(tun_t *t, uint32_t hz, uint8_t side, uint8_t l_mask, uint8_t c
 _Bool tun_mem_clear(tun_t *t, int slot)
 {
     if (!t->lay || t->phase != P_IDLE) return 0;
+    t->nb_set = 0;
     if (slot < 0) { memset(t->mem, 0, sizeof t->mem); t->slot = -1; return 1; }
     if ((unsigned)slot >= TUN_MEM_N) return 0;
     memset(&t->mem[slot], 0, sizeof t->mem[0]);
@@ -928,6 +947,7 @@ void tun_mem_load(tun_t *t, uint16_t v[TUN_MEM_IDS], _Bool mark)
             memset(&t->mem[k], 0, sizeof t->mem[0]);
     }
     t->slot = -1;
+    t->nb_set = 0;
 }
 
 void tun_mem_save(const tun_t *t, uint16_t v[TUN_MEM_IDS])
