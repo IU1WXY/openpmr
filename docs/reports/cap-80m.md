@@ -34,4 +34,5 @@ If step 2 reads well off 20 W, the square-law assumption is wrong and the scale 
 - `docs/reports/pa-safety.md` (draft PR #28) says the owner said no to a 20 W cap; the brief, dated later, says the owner said yes to 80 m on 16 Dec 2026. Followed the brief.
 
 ## Next
-When the build passes: `git merge origin/master`, push, draft PR. If it fails: fix in `eepromcal.c`, rerun.
+- The build chain (pid 1855784) was still waiting its turn for the build lock at hand-back (call budget reached); its result is not known. When `build exit 0` and the txtick line show in `build/cap-80m-build.log`: `git merge origin/master` (not done: it would change sources under the running build), push. If it fails: fix in `eepromcal.c`, rerun.
+- Draft PR opened without the merge; the brief named no issue number for a `Fixes`/`Part of` line.
