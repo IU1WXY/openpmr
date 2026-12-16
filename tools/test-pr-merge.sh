@@ -147,6 +147,30 @@ mix=$(mk "$(mk "$B" docs/reports/zz.md "r")" tools/zz-mix.sh "m"); pr 6 "$mix" O
 run 6 && ck no "docs plus code merged without a merge check" || { grep -q 'no passing merge-check' "$T/out" && ck ok || ck no "mixed: $(tail -1 "$T/out")"; }
 d=$(mk "$B" docs/reports/zz-report.md "a report"); pr 7 "$d" OPEN false master NONE
 timeout 300 bash -c 'cd "$1" && "$2" 7' _ "$M" "$P" >"$T/out" 2>&1 && merged "$d" && grep -q 'public-tree check on .*: pass' "$T/out" && rec_pass docs-check "$(git -C "$M" rev-parse "$d^{tree}")" && ck ok || ck no "docs-only not merged: $(tail -2 "$T/out" | tr '\n' ' ')"
+# an earlier tree's merge-check record stands when the head's tree differs from it only in docs-only plain files
+B=$(master); refuse() { run "$1" && ck no "$2 merged" || { ! merged "$3" && grep -q "${4:-no passing merge-check}" "$T/out" && ck ok || ck no "$2: $(tail -1 "$T/out")"; }; }
+k=$(mk "$B" tools/zz-k.sh k); rec_write merge-check "$k" "$(tr_ "$k")" pass
+md=$(mk "$B" docs/reports/zz-md.md "master moved"); git -C "$M" push -q origin "$md:refs/heads/master"
+hm=$(git -C "$M" commit-tree "$(git -C "$M" merge-tree --write-tree "$k" "$md")" -p "$k" -p "$md" -m "merge master")
+pr 14 "$hm" OPEN false master null
+run 14 && merged "$hm" && grep -q "earlier tree $(tr_ "$k" | cut -c1-8) stands" "$T/out" && grep -qx '  docs/reports/zz-md.md' "$T/out" &&
+  grep -q "^  tree $(tr_ "$k")" "$T/out" && ck ok || ck no "docs-only delta from a checked tree not merged: $(tail -1 "$T/out")"
+B=$(master); k2=$(mk "$B" tools/zz-k2.sh k2); rec_write merge-check "$k2" "$(tr_ "$k2")" pass
+x=$(mk "$k2" tools/zz-k2b.sh b); pr 15 "$x" OPEN false master null; refuse 15 "a non-docs delta from a checked tree" "$x"
+x=$(mk "$(mk "$k2" tools/zz-k2c.sh c)" docs/reports/zz-k2c.md r); pr 15 "$x" OPEN false master null; refuse 15 "docs on top of an unchecked code change" "$x"
+x=$(mk "$k2" docs/reports/zz-k2.md r); rec_write merge-check "$x" "$(tr_ "$x")" "FAIL: x"; pr 15 "$x" OPEN false master null
+refuse 15 "a FAIL on the head's tree with an earlier pass" "$x"
+for m in 100755 120000; do
+  x=$(mk "$k2" docs/reports/zz-k2-$m.md "../STATUS.md" $m); pr 15 "$x" OPEN false master null; refuse 15 "a docs delta of mode $m" "$x"
+done
+k3=$(mk "$(mk "$B" docs/reports/zz-x.md x 100755)" tools/zz-k3.sh k3); rec_write merge-check "$k3" "$(tr_ "$k3")" pass
+x=$(mk "$k3" docs/reports/zz-x.md x); pr 15 "$x" OPEN false master null; refuse 15 "a docs file's mode change 100755 to 100644" "$x"
+f2=$(mk "$k2" docs/reports/zz-f.md a); rec_write merge-check "$f2" "$(tr_ "$f2")" "FAIL: x"
+x=$(mk "$f2" docs/reports/zz-f.md b); pr 15 "$x" OPEN false master null; refuse 15 "a newer FAIL of an earlier tree over an older pass" "$x" "is a FAIL"
+u=$(mk "$B" tools/zz-u.sh u); o=$(mk "$(mk "$B" docs/reports/zz-u.md other)" tools/zz-u.sh u)
+[ "$(git -C "$M" diff --name-only "$o" "$u")" = docs/reports/zz-u.md ] || ck no "unrelated branch set-up"
+git -C "$M" push -q origin "$o:refs/heads/zz-unrelated"; rec_write merge-check "$o" "$(tr_ "$o")" pass
+pr 15 "$u" OPEN false master null; refuse 15 "a docs-only twin's record from an unrelated branch" "$u"
 # doc-pr.sh
 D="$M/tools/doc-pr.sh"
 (cd "$M" && "$D" "Bad" tools/pr-merge.sh) >"$T/out" 2>&1 && ck no "doc-pr took a tool" || { grep -q 'not on the docs-only list' "$T/out" && ck ok || ck no "doc-pr tool: $(tail -1 "$T/out")"; }
