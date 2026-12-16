@@ -68,6 +68,9 @@ int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf);
  * HF path that reads it: the key-up is refused, with a message naming the setting (fails safe: read as
  * steps, it would key at the hidden step, up to step 25). */
 int Pmr171EepromCal_PwrWBad(uint32_t hz);
+/* review of 0c30e230 on #66, blocking 1: power in watts set, hz on the HF path and its band's power table refused
+ * (pwrtab_tx_refused): its pwrtab_status_t (PWRTAB_FALLING, ...), and the key-up is refused naming the table; else 0 */
+int Pmr171EepromCal_PwrTableBad(uint32_t hz);
 /* pwr-hold-20: the power in watts setting's refusal over the hold (pwrtab_hold_refused), NULL when taken */
 const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n);
 /* pwr-hold-20: AM's cap step from its hold am (pwrtab_am_hold_step): am in steps, 0 with power in watts */

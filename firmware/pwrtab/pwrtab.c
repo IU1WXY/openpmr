@@ -12,8 +12,11 @@ static const pwrtab_model_t models[] = {
      * digital modes and TUNE peak at 1.037 against FM's 0.875 at one factor (docs/reports/tx-power-b.md,
      * the figure EEPROMCAL_CAP_80M uses), so they take 0.875 / 1.037 of the table's drive, the set figure
      * then their peak, taking power as the square of the drive: from tx-power-b, not measured on air here.
-     * AM: FM's, read at a quarter of the set peak (its hold at step 2 is lifted with power in watts, pwrtab_am_hold_step). CW: FM's until cw-drive-2 measures it
-     * (CW runs under the set figure: 9.3 W against FM's 23 W at one step, power-watts.md §1).
+     * AM: FM's, read at a quarter of the set peak (its hold at step 2 is lifted with power in watts, pwrtab_am_hold_step).
+     * CW: 0.875 until cw-drive-2 measures it (review of 0c30e230 on #66): tx-power-b gives CW 1.000 against
+     * FM's 0.875 at one factor, so FM's drive would give CW about 26 W at 20 W set (calculated, power as the
+     * square of the drive); 0.875 keeps it at or under the set figure. power-watts.md §1 measured CW under it
+     * (9.3 W against FM's 23 W at one step): with that reading CW runs lower still, never higher.
      * The hold, 20 W (pwr-hold-20, power-watts.md §4): the 5 A supply fuse. With 1.0 A in receive and an
      * efficiency of 0.5 (both choices there), 4.0 A (80 % of the fuse) falls at 19.5-20.7 W for 13.0-13.8 V keyed.
      * Lifted once a supply current reading exists. A larger fuse (7.5 A, open with the owner) may move it to 30 W:
@@ -21,7 +24,7 @@ static const pwrtab_model_t models[] = {
     { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, eepromcal_hfp_row_ids, 880u, 1u,
       (uint8_t)EEPROMCAL_POWER_STEPS, 10u, 500u, 20u, 1072u,
       { [PWRTAB_K_STEADY] = 10000u, [PWRTAB_K_SSB] = 8438u, [PWRTAB_K_AM] = 10000u,
-        [PWRTAB_K_CW] = 10000u, [PWRTAB_K_DIGI] = 8438u, [PWRTAB_K_TUNE] = 8438u },
+        [PWRTAB_K_CW] = 8750u, [PWRTAB_K_DIGI] = 8438u, [PWRTAB_K_TUNE] = 8438u },
       200u, 1u },
 };
 
@@ -448,4 +451,23 @@ int pwrtab_tx_factor_held(uint8_t model, uint8_t variant, const eepromcal_hfp_t 
 uint8_t pwrtab_am_hold_step(uint16_t set_dw, uint8_t am_step)
 {
     return set_dw == 0u ? am_step : 0u;
+}
+
+pwrtab_status_t pwrtab_tx_refused(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
+                                  const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, pwrtab_kind_t kind,
+                                  uint16_t set_dw, uint8_t user_step, int current_read)
+{
+    if (set_dw == 0u)
+        return PWRTAB_OK;               /* steps: no table is read */
+    const pwrtab_model_t *m = pwrtab_model(model, variant);
+    const int r = m ? pwrtab_row(m, slot) : -1;
+    if (r < 0 || (unsigned)r >= PWRTAB_ROWS)
+        return PWRTAB_OK;               /* no table here: the step, as slot_factor */
+    if (!t || !tab)
+        return PWRTAB_BADARG;
+    const uint16_t h = pwrtab_hold_dw(m, current_read);
+    pwrtab_drive_t d;
+    const pwrtab_status_t st = pwrtab_drive(model, variant, t, slot, range, tab[r], kind,
+                                            h != 0u && set_dw > h ? h : set_dw, user_step, &d);
+    return st == PWRTAB_FALLING || st == PWRTAB_NOFACTOR || st == PWRTAB_BADARG ? st : PWRTAB_OK;
 }

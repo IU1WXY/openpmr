@@ -132,6 +132,16 @@ int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf)
 
 static pwrtab_drive_t pmr171_pwr_last;   /* pwr-watts: the key-up band's drive, for the FM loop's target */
 
+/* review-66 finding 3: the kind's drive ratio (pwrtab's model table); TUNE runs in SSB, CW and DIGI only */
+static pwrtab_kind_t tx_kind(void)
+{
+    return ts.dmod_mode == DEMOD_AM ? PWRTAB_K_AM
+         : RadioManagement_Tuning() ? PWRTAB_K_TUNE
+         : (ts.dmod_mode == DEMOD_LSB || ts.dmod_mode == DEMOD_USB) ? PWRTAB_K_SSB
+         : ts.dmod_mode == DEMOD_CW ? PWRTAB_K_CW
+         : ts.dmod_mode == DEMOD_DIGI ? PWRTAB_K_DIGI : PWRTAB_K_STEADY;
+}
+
 static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_drive_t *d, uint16_t *set_out)
 {
     const int known = rfp_board_known(&pmr171_board);
@@ -145,12 +155,7 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
     const pwrtab_model_t *m = pwrtab_model(known ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a);
     const uint16_t set = m != NULL && m->store_first == EEPROM_PMR171_PWRTAB ? pmr171_pwr_w : 0u;
     *set_out = set;
-    /* review-66 finding 3: the kind's drive ratio (pwrtab's model table); TUNE runs in SSB, CW and DIGI only */
-    const pwrtab_kind_t kind = ts.dmod_mode == DEMOD_AM ? PWRTAB_K_AM
-                             : RadioManagement_Tuning() ? PWRTAB_K_TUNE
-                             : (ts.dmod_mode == DEMOD_LSB || ts.dmod_mode == DEMOD_USB) ? PWRTAB_K_SSB
-                             : ts.dmod_mode == DEMOD_CW ? PWRTAB_K_CW
-                             : ts.dmod_mode == DEMOD_DIGI ? PWRTAB_K_DIGI : PWRTAB_K_STEADY;
+    const pwrtab_kind_t kind = tx_kind();
     uint8_t other;
     const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
     float f = 0;
@@ -194,6 +199,24 @@ const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n)
 uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am)
 {
     return pwrtab_am_hold_step(pmr171_pwr_w, am);
+}
+
+int Pmr171EepromCal_PwrTableBad(uint32_t hz)
+{
+    if (pmr171_pwr_w == 0u)
+        return 0;
+    const int known = rfp_board_known(&pmr171_board);
+    const txsw_row_t *r = txsw_row(known ? pmr171_board.model : pmr171_rfpath_model, TXSW_ANY_VARIANT);
+    if (eepromcal_hfp_path(known, pmr171_board.model, pmr171_rfpath_model, r != NULL && txsw_band(r, hz) == TXSW_HF) <= 0)
+        return 0;                       /* V/UHF and other models: no table read */
+    const pwrtab_model_t *m = pwrtab_model(known ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a);
+    if (m == NULL || m->store_first != EEPROM_PMR171_PWRTAB)
+        return 0;
+    uint8_t other;
+    const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
+    return (int)pwrtab_tx_refused(pmr171_board.model, pmr171_board.a, &pmr171_hfp, pmr171_txcal.range,
+                                  (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, bi, tx_kind(), pmr171_pwr_w,
+                                  RadioManagement_PowerStep(), PWRTAB_CURRENT_READ);
 }
 
 int Pmr171EepromCal_PwrWBad(uint32_t hz)

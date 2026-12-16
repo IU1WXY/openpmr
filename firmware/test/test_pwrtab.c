@@ -626,7 +626,8 @@ static void test_kinds_and_notes(void)
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, ratio[i], 200, 25, &k) == PWRTAB_OK);
         CHECK(near(k.step, fm.step) && near(k.factor, fm.factor * 8438.0f / 10000.0f));
     }
-    CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_CW, 200, 25, &k) == PWRTAB_OK && k.factor == fm.factor);
+    CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_CW, 200, 25, &k) == PWRTAB_OK);
+    CHECK(near(k.step, fm.step) && near(k.factor, fm.factor * 8750.0f / 10000.0f));   /* #66: CW 0.875 until measured */
     CHECK(near(k.carrier_dw, 200.0f));
     CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_KINDS, 200, 25, &k) == PWRTAB_BADARG);
     /* not measured: the user's step, no ratio (the step as before) */
@@ -771,6 +772,77 @@ static void test_am_watts(void)
                                 pwrtab_am_hold_step(0, 2), PWRTAB_CURRENT_READ, &f, &d) == 1 && near(f, f2));
 }
 
+/* Review of 0c30e230 on #66, blocking 1: watts set and the band's table refused: the key-up is refused, on
+ * every band and in every mode (the 28 MHz FM loop would fall back to the step's watts). His 10 m example. */
+static void test_tx_refused(void)
+{
+    eepromcal_hfp_t t;
+    hfp_fill(&t);
+    const pwrtab_model_t *m = pwrtab_model(P6, 2);
+    uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS];
+    const uint8_t s[] = { 5, 10, 15, 20 };
+    const uint16_t bad[] = { 20, 80, 18, 180 };     /* 5/2.0, 10/8.0, 15/1.8 (mistyped), 20/18.0 W */
+    const uint16_t good[] = { 20, 80, 130, 180 };
+    unsigned rows = 0;
+    for (uint8_t slot = 0; slot < 64u; slot++) {
+        if (pwrtab_row(m, slot) < 0)
+            continue;
+        rows++;
+        for (unsigned k = 0; k < (unsigned)PWRTAB_KINDS; k++) {
+            const pwrtab_kind_t kind = (pwrtab_kind_t)k;
+            for (unsigned r = 0; r < PWRTAB_ROWS; r++)
+                set(tab[r], s, bad, 4);
+            CHECK(pwrtab_tx_refused(P6, 2, &t, 0, tab, slot, kind, 50, 25, 0) == PWRTAB_FALLING);    /* 5 W */
+            CHECK(pwrtab_tx_refused(P6, 2, &t, 0, tab, slot, kind, 500, 25, 0) == PWRTAB_FALLING);   /* over the hold */
+            CHECK(pwrtab_tx_refused(P6, 2, &t, 0, tab, slot, kind, 50, 25, 1) == PWRTAB_FALLING);    /* no hold */
+            float f = 1.0f;
+            CHECK(pwrtab_tx_factor_held(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, kind, 50, 25, 0, 0, &f, NULL) == 0);
+            CHECK(pwrtab_tx_refused(P6, 2, &t, 0, tab, slot, kind, 0, 25, 0) == PWRTAB_OK);          /* steps */
+            for (unsigned r = 0; r < PWRTAB_ROWS; r++)
+                set(tab[r], s, good, 4);
+            CHECK(pwrtab_tx_refused(P6, 2, &t, 0, tab, slot, kind, 50, 25, 0) == PWRTAB_OK);
+            memset(tab, 0xFF, sizeof tab);                                                         /* not measured: Q2 */
+            CHECK(pwrtab_tx_refused(P6, 2, &t, 0, tab, slot, kind, 50, 25, 0) == PWRTAB_OK);
+        }
+    }
+    CHECK(rows == pwrtab_rows(m) && rows > 0u);
+    CHECK(pwrtab_tx_refused(P6, 2, &t, 0, NULL, 0, PWRTAB_K_STEADY, 50, 25, 0) != PWRTAB_OK || pwrtab_row(m, 0) < 0);
+}
+
+/* Review of 0c30e230 on #66: with the setting off (0), the drive is the step's, as before power in watts, in every
+ * mode and whatever the table holds (a falling one included). */
+static void test_off_unchanged(void)
+{
+    eepromcal_hfp_t t;
+    hfp_fill(&t);
+    const pwrtab_model_t *m = pwrtab_model(P6, 2);
+    uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS];
+    const uint8_t s[] = { 5, 10, 15, 20 };
+    const uint16_t bad[] = { 20, 80, 18, 180 };
+    for (unsigned r = 0; r < PWRTAB_ROWS; r++) {
+        if (r % 2u)
+            set(tab[r], s, bad, 4);
+        else
+            square_law(tab[r]);
+    }
+    unsigned n = 0;
+    for (uint8_t slot = 0; slot < 64u; slot++) {
+        if (pwrtab_row(m, slot) < 0)
+            continue;
+        for (unsigned k = 0; k < (unsigned)PWRTAB_KINDS; k++)
+            for (uint8_t step = 1; step <= 25u; step++) {
+                float f = -1.0f, g = -2.0f;
+                pwrtab_drive_t d;
+                CHECK(eepromcal_hfp_factor(P6, 2, &t, slot, 0, eepromcal_hfp_step(step, 0), &g));
+                CHECK(pwrtab_tx_factor_held(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, (pwrtab_kind_t)k, 0, step, 0, 0, &f, &d) == 1);
+                CHECK(f == g && !d.measured && !d.held);
+                CHECK(pwrtab_loop_target_w(&d, 0, 7.0f, 20.0f) == 7.0f && pwrtab_loop_cap_step(&d, 0, step) == step);
+                n++;
+            }
+    }
+    CHECK(n > 0u);
+}
+
 int main(void)
 {
     test_ids();
@@ -787,6 +859,8 @@ int main(void)
     test_kinds_and_notes();
     test_hold();
     test_am_watts();
+    test_tx_refused();
+    test_off_unchanged();
     printf("pwrtab: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;
 }

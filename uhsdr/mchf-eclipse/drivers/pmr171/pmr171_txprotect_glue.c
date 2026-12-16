@@ -207,9 +207,15 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     if (pending != TXPR_OK && !in.keyed)
     {
         const char *txt = txpr_text(pending);
+        int tb;
         if (pending == TXPR_BAD_SETTING && Pmr171EepromCal_PwrWBad(RadioManagement_GetTXDialFrequency()))
         {
             txt = "NO TX: POWER IN WATTS UNDER 1 W\nSET 1-50 W OR STEPS";   // review-66 note 6: names the setting
+        }
+        else if (pending == TXPR_BAD_SETTING && (tb = Pmr171EepromCal_PwrTableBad(RadioManagement_GetTXDialFrequency())) != 0)
+        {
+            txt = tb == PWRTAB_FALLING ? "NO TX: POWER TABLE NOT RISING\nFIX THE BAND'S POINTS OR STEPS"
+                                       : "NO TX: POWER TABLE REFUSED\nCHECK THE BAND'S POINTS OR STEPS";   // #66 blocking 1
         }
         if (pending == TXPR_WATT_HIGH && p->latch == TXPR_WATT_HIGH)
         {

@@ -174,6 +174,14 @@ const char *pwrtab_hold_refused(const pwrtab_model_t *m, int current_read, uint1
  * on any band (a stored figure over it, kept from before the hold, runs at the hold). out->hold_dw, held and
  * hold_step set; pwrtab_loop_cap_step then keeps the 28 MHz loop's cap step at or under hold_step. Steps (set_dw 0)
  * and a band not measured run on the user's step as before: the hold has no watts there. */
+/* Review of 0c30e230 on #66, blocking 1: with power in watts set (set_dw not 0), the slot's table as the
+ * key-up would use it (held as pwrtab_tx_factor_held holds it): PWRTAB_FALLING, PWRTAB_NOFACTOR or
+ * PWRTAB_BADARG when pwrtab_drive refuses it, and the key-up is refused, in every mode (the 28 MHz FM loop
+ * would fall back to the power step's watts). PWRTAB_OK otherwise: steps, a slot with no row, a table
+ * not measured (Q2: the step) and a usable table. */
+pwrtab_status_t pwrtab_tx_refused(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
+                                  const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, pwrtab_kind_t kind,
+                                  uint16_t set_dw, uint8_t user_step, int current_read);
 int pwrtab_tx_factor_held(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
                           const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
                           pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, uint8_t cap_step, int current_read,
