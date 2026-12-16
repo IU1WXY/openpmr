@@ -136,7 +136,7 @@ void          txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out);
 txpr_reason_t txpr_keyup(const txpr_t *p);   /* the last tick's answer */
 const char   *txpr_text(txpr_reason_t r);    /* the status text, as the stock names it */
 /* The last watt trip's message, two lines split by '\n', each at most 32 characters:
- * "WATT PROTECTION: 24.3 W > 21 W" and "TX OFF: LOWER POWER OR LIMIT" (the V/UHF cap: "TX OFF: V/UHF CAP, LOWER POWER"). */
+ * "WATT PROTECTION: 24.3 W > 21 W" and "TX OFF: LOWER PWR OR RAISE LIMIT" (the V/UHF cap: "TX OFF: V/UHF CAP, LOWER POWER"). */
 void          txpr_watt_text(const txpr_t *p, char *buf, unsigned n);
 /* watt-protect: the watt protection's limit at freq_hz, W: the setting, at or under the row's V/UHF cap from
  * vu_from_hz and with the frequency unknown (0). A setting out of range or no row: TXPR_WATT_MIN (sooner, never later). */

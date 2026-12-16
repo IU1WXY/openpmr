@@ -198,7 +198,7 @@ static void test_watt(void)
     watt(24.3f, 1);
     CHECK(out.unkey && out.pa_off && out.tripped == TXPR_WATT_HIGH, "25 over in a row trips: PA off, unkey");
     txpr_watt_text(&p, t, sizeof t);
-    CHECK(!strcmp(t, "WATT PROTECTION: 24.3 W > 21 W\nTX OFF: LOWER POWER OR LIMIT"), "the message: %s", t);
+    CHECK(!strcmp(t, "WATT PROTECTION: 24.3 W > 21 W\nTX OFF: LOWER PWR OR RAISE LIMIT"), "the message: %s", t);
     in.keyed = 0; tick();
     CHECK(out.keyup == TXPR_WATT_HIGH, "unkeyed, PTT held: key-up refused with the watt reason");
     in.key_req = 0; ticks(50); CHECK(out.keyup == TXPR_OK, "500 ms quiet: latch cleared");
@@ -232,7 +232,7 @@ static void test_watt(void)
     fresh(); swr_auto = 0; in.watt_w = 4; in.freq_hz = 145000000u; tick(); key();
     watt(4.5f, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "V/UHF: a setting under the cap acts");
     txpr_watt_text(&p, t, sizeof t);
-    CHECK(!strcmp(t, "WATT PROTECTION: 4.5 W > 4 W\nTX OFF: LOWER POWER OR LIMIT"), "the message: %s", t);
+    CHECK(!strcmp(t, "WATT PROTECTION: 4.5 W > 4 W\nTX OFF: LOWER PWR OR RAISE LIMIT"), "the message: %s", t);
 
     fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
     watt(NAN, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "unknown power counts as over");
@@ -240,6 +240,11 @@ static void test_watt(void)
     watt(500.0f, 25); txpr_watt_text(&p, t, sizeof t);
     CHECK(out.tripped == TXPR_WATT_HIGH && strchr(t, '\n') - t <= 32 && strlen(strchr(t, '\n') + 1) <= 32,
           "the widest message fits two 32-character lines: %s", t);
+    /* watt-protect fix round: the HF message says raise the limit, not lower it, and fits too */
+    fresh(); swr_auto = 0; in.watt_w = 50; in.freq_hz = 7100000u; tick(); key();
+    watt(500.0f, 25); txpr_watt_text(&p, t, sizeof t);
+    CHECK(out.tripped == TXPR_WATT_HIGH && strstr(t, "RAISE LIMIT") && !strstr(t, "OR LIMIT")
+          && strchr(t, '\n') - t <= 32 && strlen(strchr(t, '\n') + 1) <= 32, "the HF message: raise the limit, two 32-character lines: %s", t);
     fresh(); swr_auto = 0; in.watt_w = 21; tick(); key(); in.swr_scan = 1;
     watt(30.0f, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "the watt limit holds during the scan and tune");
 

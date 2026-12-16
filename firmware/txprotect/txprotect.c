@@ -216,7 +216,7 @@ void txpr_watt_text(const txpr_t *p, char *buf, unsigned n)
         return;
     snprintf(buf, n, "WATT PROTECTION: %u.%u W > %u W\n%s",
              (unsigned)(p->watt_read_dw / 10u), (unsigned)(p->watt_read_dw % 10u),
-             (unsigned)p->watt_limit, p->watt_vu ? "TX OFF: V/UHF CAP, LOWER POWER" : "TX OFF: LOWER POWER OR LIMIT");
+             (unsigned)p->watt_limit, p->watt_vu ? "TX OFF: V/UHF CAP, LOWER POWER" : "TX OFF: LOWER PWR OR RAISE LIMIT");
 }
 
 uint8_t txpr_watt_limit(const txpr_board_t *b, uint8_t watt_w, uint32_t freq_hz)
