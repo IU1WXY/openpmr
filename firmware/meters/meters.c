@@ -90,6 +90,10 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
         meter_scale = METERS_SCALE_DEFAULT;
     power_from_adc(b, fwd_avg, null_v, 0.0f, &p->fwd_w, &p->fwd_dbm);
     power_from_adc(b, rev_avg, null_v, c, &p->rev_w, &p->rev_dbm);
+    float rev_raw_w, rev_raw_dbm;   /* fix-67-1: reflected before the coupling factor, for the fault rule */
+    power_from_adc(b, rev_avg, null_v, 0.0f, &rev_raw_w, &rev_raw_dbm);
+    const bool kept_fault = p->swr_fault;
+    p->swr_fault = false;
     p->fwd_w *= 1.0f + ((int)fwd_scale - 100) / 100.0f;
 
     /* meter-users: the stock's floors and its share of forward read the stock's own watts, before the
@@ -104,10 +108,17 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
             rev_none = true;
         }
         /* meter-followup (review of #30, item 2): reflected at the 0.08 W forward floor or above with no
-         * forward is a fault (a detector, its null or the coupling), not a match: the most, as reflected
-         * above forward */
-        p->swr = p->rev_w >= 0.08 ? b->swr_max : 1.0f;
-    } else if (p->fwd_w >= 0.08) {
+         * forward is a fault (a detector or its null), not a match: the most, as reflected above forward.
+         * fix-67-1 (review of #67, 1): tested before the coupling factor, which can lift a detector's rest
+         * level (about 62 counts) past 0.08 W at factors from about 121 up and trip with no RF */
+        p->swr_fault = rev_raw_w >= METERS_REV_FAULT_W;
+        p->swr = p->swr_fault ? b->swr_max : 1.0f;
+    } else if (p->fwd_w < 0.08) {
+        /* between the floors the last SWR is kept, as the stock does; fix-67-1 (review of #67, 2): never
+         * one from the fault rule, which reads as #30 kept it there (1.0) */
+        if (kept_fault)
+            p->swr = 1.0f;
+    } else {
         if (p->fwd_w > p->rev_w) {
             /* the stock takes a share of forward off reflected (the bridge's directivity) */
             double r = p->rev_w - p->fwd_w * 0.1;

@@ -64,7 +64,12 @@ typedef struct {
     float swr;                 /* kept from the last call when no rule sets it */
     float fwd_x1_w;            /* meter-users: forward in the stock's own watts (curve x trim, after its floors), no meter scale */
     float fwd_count, rev_count; /* meter-users: the average ADC counts the reading came from, before any floor */
+    bool swr_fault;            /* fix-67-1: swr came from the no-forward fault rule; never kept between 0.05 and 0.08 W */
 } meters_power_t;
+
+/* fix-67-1: the no-forward fault rule's reflected floor, in the stock's own watts before the coupling factor
+ * (about 118 counts on the curve; the detectors rest at about 61 to 65 counts in receive, tx-power-a.md) */
+#define METERS_REV_FAULT_W  0.08f
 
 /* meter-users: the watt limit's fixed factor on fwd_x1_w, x100: the stock's 16 x 30 / 34 = 14.12 (its over-power
  * cut 0x080483c0 and shown watts, HF 20 W range; stock-meter.md). The limit reads the larger of this x fwd_x1_w
