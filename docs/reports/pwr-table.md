@@ -20,5 +20,17 @@ Brief: `docs/briefs/pwr-table.md`. Design: `docs/reports/power-watts.md` §1 and
 - "Points read at 2 W or more": points under 2 W are left out of the drive entirely; a slot with only such points is not measured.
 - AM: the set figure is the peak; past the slot's top the peak is the top and the carrier a quarter of it.
 
+## Tests
+- Run by hand on the tree committed as 8fa72db9: test_pwrtab ok (0 failures), test_settings 6432632 checks 0 failed, test_uiapps 67890 checks 0 failed, test_fmapp ok, test_menuwalk ok.
+- Not yet run when this was written: `tools/build-uhsdr.sh firmware-pmr171` (pid 1877799, log `build/pwr-table-uhsdr.log`, waiting on the machine's build lock behind another job's build) and the full host suite (`make -C firmware check test` under the lock, chained after the build: pid 1891161, log `build/pwr-table-tests.log`; it also merges `origin/master` first if not already merged, and stops on a conflict).
+
+## Radio (the owner there; receive only, no key-up)
+1. Flash the image built from this branch (stock backup at hand).
+2. Over the link, set "Power table band" 3, "Power table point" 1, "Point step" 10, "Point watts" 123: the row reads "12.3 W".
+3. Power cycle; the same rows read step 10 and 12.3 W. A band with no row (12) refuses a set.
+
+## Docs made out of date
+`docs/settings-app.md` and `docs/protocol.md` if they list the Transmit rows or store ids; `docs/reports/power-watts.md` §1's free ids (877-1022 free: now 880-963 taken here).
+
 ## Next
-Link rows and the store (ConfigEntry, EEPROM_FIRST_UNUSED 964), then the full suite and one uhsdr build.
+Read the two logs above: the build's last line and the suite's "suite exit" line. A failure there is real and unchecked by this job.
