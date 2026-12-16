@@ -30,5 +30,12 @@ Brief: `~/.local/state/openpmr/briefs/protect-forced.md` (tx-plan §3 F, tx-prot
 ## Docs made out of date
 None known.
 
+## Round 2: Aram's review of e7b98bc1 (fix-73-1, 16 Dec 2026)
+- Merged `origin/master` (78 commits) in `45b1533a`: one conflict, `firmware/Makefile` (this branch's `test_txpforce` beside master's `test_pwrtab`, both kept); `test_txpforce` and `test_pwrtab` pass.
+- Point 1 (blocking), `f2d11b33`: under `PMR171_PROTECT_FORCED`, `RadioManagement_Request_TxOn` asks `Pmr171TxProtect_KeyUp()` (main loop only) and tells the links its reason; the receive-only note is noted only when the protection lets the press through, or from an interrupt. `SwitchTxRx` and `Tune` unchanged. The plain receive-only image is unchanged.
+- Test: `test_txpforce` now cuts the real `Request_TxOn` out of `radio_management.c` and builds it twice (forced, plain receive only). On e7b98bc1's `Request_TxOn` it fails 17 checks (each press showed nothing, `seen[]` stayed 0xff, the links got the receive-only reason); on `f2d11b33` 0 failed. The glue's `KeyUp` and the showing part of its tick are copied into the test, not built from the glue.
+- Also pass on `f2d11b33`: `test_txchain`, `test_txp_glue`, `test_txprotect`, `test_vupower`.
+- `tools/build-uhsdr.sh firmware-pmr171` on `f2d11b33`: rc=0, errors=0; bank 1 806500 B used, 111004 B free; layout ok, legacy check ok, the negative tests ok. `firmware-pmr171-protect` was not built in this round.
+
 ## Next
 The coordinator: build `firmware-pmr171` on `66ffc7f3` and compare with this branch's image if the stamp-only proof is wanted; the owner says whether row 22 needs them at the radio.
