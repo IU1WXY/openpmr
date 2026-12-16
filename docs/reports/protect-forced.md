@@ -20,13 +20,15 @@ Brief: `~/.local/state/openpmr/briefs/protect-forced.md` (tx-plan §3 F, tx-prot
 
 ## Tests on `8fd240e5`
 - `test_txpforce` 0 failed, `test_txprotect` 0 failed (the touched binaries; the full suite is the merge queue's).
-- Builds: see Builds below.
+- Builds: below.
 
 ## Builds
-Pending.
+- `firmware-pmr171-protect` on `8fd240e5`: rc 0; flash guard 59 checks 0 failed; layout ok (it fits the floor); legacy symbols, EEPROM and pins `--full --rx` (53 pins, all on the allow-list) ok.
+- `firmware-pmr171` on `8fd240e5`: rc 0, 36 warnings, 0 errors; layout FAIL, 65168 B free in bank 1 under the 65536 B floor: expected until PR #64 merges, not fixed here. Its negative tests ok.
+- The normal image against the base: compared with `fw-i40h7-pmr171.bin` in the `pa-temp-limit` worktree, built at 04:14 local, before that branch's last merge of `master` (`fd4dfee7`), so not a build of `66ffc7f3`: 17 bytes differ, offsets c9d27-ca503, sizes 1177028 B against 1177028 B. A clean proof needs `firmware-pmr171` built once on `66ffc7f3`; not run (the brief allows one). In source, the normal build differs only by the macro `PROT_MODEL`, which expands to the same token.
 
 ## Docs made out of date
 None known.
 
 ## Next
-Builds of `firmware-pmr171-protect` and `firmware-pmr171`, then a draft PR.
+The coordinator: build `firmware-pmr171` on `66ffc7f3` and compare with this branch's image if the stamp-only proof is wanted; the owner says whether row 22 needs them at the radio.
