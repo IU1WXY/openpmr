@@ -57,3 +57,11 @@ Brief against the owner: the brief's "watts per band" and the coordinator's corr
 The real meter ratio (rows 5-9); this unit's PA parts, drain feed and NTC place (rows 49-52); receive current and efficiency; the supply's and lead's resistance; the heat rise per key-up; CW's drive (`cw-drive-2`).
 
 Docs made out of date once built: `tx-plan.md` and `pa-safety.md` rows for the watt limit (HF and VHF/UHF figures). Next: none for this job; the coordinator merges, then jobs 1-3.
+
+## The owner's answers (16 Dec 2026, 04:27 UTC)
+@picocryptfan: "Yes up to 5. Its always on. But the user should be able to set the limit. With safe defaults on our firmware." and "Yes up to 8. No I don't. 9. I'm not sure. I guess yes. 10. Yes, with a notification why."
+- Q1-Q4 yes. Q5 yes: the watt protection is always on, its limit set by the user, with safe defaults in our firmware. Q6, Q7 yes.
+- Q8 no: no DC ammeter and no known load, so §4's current reading can't be taken yet.
+- Q9 a tentative yes: the 4.0 A stop and the 20 W hold until a current reading.
+- Q10 yes: a power setting above the watt protection is refused, with a message saying why.
+- Also asked: a setting for auto tune SWR, with the SWR protection standing aside while a tune is being attempted (its meaning asked back, 16 Dec).
