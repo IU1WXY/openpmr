@@ -7,9 +7,8 @@ Brief: `~/.local/state/openpmr/briefs/pwr-watts.md`; design: `docs/reports/power
 - 12b443ac, `firmware/pwrtab`: `pwrtab_tx_factor`, the drive for the setting: 0 ("steps") the user's step; no row the step; else `pwrtab_drive`'s factor, never past the slot's top (Q1), the user's step where not measured (Q2); falling table, out of range or no factor refused; between bands never over the neighbour. Every factor goes through `eepromcal_hfp_factor` (0.55 ceiling, 80 m cap). `pwrtab_loop_target_w`: the 28 MHz FM loop's target, the table's carrier, at most 20 W; off or not measured, step x 20 / 25.
 - 835616eb, radio side: store 964 `EEPROM_PMR171_PWR_W` (0.1 W); `Pmr171EepromCal_TxFactor` (mode kind from `ts.dmod_mode`) in `SetBandPowerFactor` and `MoveFactor`; `txc_fmpl_step_w` takes a watts target; row "Power in watts", 0 "steps" or 1-50 W in 0.5 W, 0.5 W refused ("1 W at least, or steps").
 - 4cb23160, 43cd442c, 5c58cb13: the row beside the power table rows, help in three lines, "Point watts" help in tenths (#53 review point 1); `test_fmapp` first unused 965; `test_settings` pins store 964; `docs/settings-app.md` §1.
-
-## Tests that failed before the change
-`test_watts` in `test_pwrtab` (every slot with a row, variants 2 and 3: table drive, top, 80 m cap, unmeasured, 0, neighbour, refusals, SSB and AM, loop target). Mutations of pwrtab.c: setting ignored 298 failures, neighbour rule dropped 1, loop target ignoring the setting 3, refused drive passed 2.
+- Tests that failed before (round 1): `test_watts` in `test_pwrtab` (every slot with a row, variants 2 and 3: table drive, top, 80 m cap, unmeasured, 0, neighbour, refusals, SSB and AM, loop target). Mutations of pwrtab.c: setting ignored 298 failures, neighbour rule dropped 1, loop target ignoring the setting 3, refused drive passed 2.
+- Earlier rounds: host binaries and the rows check passed on 43cd442c, 27ae44bb and f3251493; builds rc 0, bank 1 under the floor before #64 (63824 B free on 43cd442c, 62912 B on f3251493). Bytes this job adds: not measured (a build of 34b5ba7b would settle it).
 
 ## Choices (mine, for review)
 - Default 0, "steps": nothing changes until the owner sets watts. With watts set, every band runs on its step until its table is typed in, since no band is measured today.
@@ -19,24 +18,19 @@ Brief: `~/.local/state/openpmr/briefs/pwr-watts.md`; design: `docs/reports/power
 ## Not built (open points)
 - The trim (±1 dB from the scaled meter) is not built. `power-watts.md` §2 has the scaled meter reading about 1 W at 23-25 W real at the default scale, and tx-plan rows 5-9 have not been done, so a trim from that meter would push the drive toward +1 dB. It waits for those rows.
 - The on-screen text for Q1 ("14 W MAX") and Q2 ("STEP n, NOT MEASURED") is not built. `pwrtab_drive_t` carries what it needs (`st`, `top_dw`, `measured`).
-- Review points 2 and 3 on #53 are not done: step and watts are still saved apart, and the web backup covers one point. Point 2 matters now: a half-edited point that still rises is used once the setting is on.
-- Not checked: whether a mode change recomputes the factor before key-up. The kind (SSB, AM, steady) is read when `RadioManagement_SetPowerLevel` runs. `radio_management.c:1701` calls it, but I did not read that context.
+- Review point 3 on #53 is not done: the web backup covers one point (point 2: second round).
 - V/UHF cap: `TxFactor` returns 0 off the HF path, as `HfFactor` did, so V/UHF keeps UHSDR's factor at its lowest level. The glue is not host-tested, so no test covers this.
-
-## Tests
-- Earlier rounds: host binaries and the rows check passed on 43cd442c, 27ae44bb and f3251493; builds rc 0, bank 1 under the floor before #64 (63824 B free on 43cd442c, 62912 B on f3251493). Bytes this job adds: not measured (a build of 34b5ba7b would settle it).
 
 ## Radio rows (the owner there, every key-up with the owner's OK; for the runner)
 1. Flash this branch's image, with the stock backup at hand.
 2. 40 m: type in the 40 m slot's points from a step sitting (pa-safety §3 A) through "Power table band/point", "Point step" and "Point watts".
-3. 40 m FM, "Power in watts" 5 W: key up, read the owner's meter. Pass is 4.5-5.5 W.
-4. The same at 10 W (pass 9-11 W) and 20 W (pass 18-22 W).
-5. 20 W on each band that has its table, FM: within 10 %. A band whose top is under 20 W gives its top (Q1). On 80 m the cap holds.
-6. A band with no table, 20 W set: the step's power, as today.
+3. 40 m FM, "Power in watts" 5 W: key up, read the owner's meter. Pass is 4.5-5.5 W.  Then the same at 10 W (pass 9-11 W) and 20 W (pass 18-22 W).
+4. 20 W on each band that has its table, FM: within 10 %. A band whose top is under 20 W gives its top (Q1). On 80 m the cap holds.
+5. A band with no table, 20 W set: the step's power, as today.
+6. Settings, "Power in watts" 21 W: refused, the note "20 W MAX UNTIL SUPPLY CURRENT IS READ" whole on the bottom line (no key-up).
 
 ## Docs made out of date
-- `power-watts.md` §1: store id 964 is now used, and the trim is not built.
-- `pwr-table.md` Next: review point 1 is done.
+- `power-watts.md` §1 (store id 964 used; the trim not built; §4's hold now built, at 20 W); `pwr-table.md` Next (review point 1 done).
 
 ## Second round (brief pwr-watts-2)
 - 4f283336, #53 point 2: `pwrtab_edit_open`/`pwrtab_edit_set` save a point's step and watts together as one u16; a half alone is held, step 0 empties the point. Test `test_edit` (27ae44bb); mutation (each half written at once): 5 failures.
@@ -73,5 +67,14 @@ Commit f3251493 (code and tests). Each test below failed with its fix taken out 
 - Tests on ad6967b7: test_mainview, test_setstate_glue, test_linkkeys_glue, test_send_glue ok; settings-rows-check 0 failing; node web/test 303 pass, 0 fail.
 - Build `firmware-pmr171` on d8b050cc (code as ad6967b7): rc 0, 0 errors, 36 warnings, flash guard 59 checks 0 failed; layout FAIL, bank 1 60152 B free (600 B under round 2's 60752), under the 65536 floor until #64 merges.
 
+## Round 5 (pwr-hold-20: the owner's answers of 16 Dec: the 20 W hold yes, AM lifted in watts yes, 21 W protection stays)
+- bc8e6e54, the hold: `hold_dw` 200 (0.1 W) and `hold_until_current` 1 in the PMR-171's `pwrtab` model row, the fuse reason in its comment; `PWRTAB_CURRENT_READ` 0 (no sensor, no reading: Q8), so nothing lifts it. The glue now calls `pwrtab_tx_factor_held`: the set figure at most the hold, so a figure stored over it runs at 20 W; `hold_step` (the slot's step at its 20 W point) keeps the 28 MHz loop's cap step at or under that point (rounded down there, up under it as before). The "Power in watts" row refuses more with "20 W MAX UNTIL SUPPLY CURRENT IS READ" (`pwrtab_hold_refused`, built from `hold_dw`: 30 W gives "30 W MAX ..."), before Q10's check. The link: ERROR 3 with detail 0 (a detail 3 needs `protocol.md` and the web app: not done). Its fit on the Settings page's bottom line (F11): not checked.
+- bc8e6e54, AM: `pwrtab_am_hold_step` gives the step-2 cap in steps only, `radio_management.c` takes it through `Pmr171EepromCal_AmHoldStep`. In watts AM reads the table at a quarter of the set peak (20 W set: the 5 W point's drive); a tune and the temperature step-down still win (`pmr171_cap_now`); a band not measured still runs on `st`, held at AM's step 2.
+- Tests that failed before (mutants of a scratch `pwrtab.c`; the unchanged copy 0 failures): set figure not held 449 (`test_hold`), loop cap past the 20 W point 112, a reading not lifting the hold 30, AM's hold kept in watts 3 (`test_am_watts`). No existing test changed. `radio_management.c` and the glue: no host test.
+- Not held: steps mode, and a band not measured in watts (Q2, the user's step). Today a step keys at whatever it gives: step 25 gave 22-27 W on FM on 80, 60, 40 and 17 m (`power-watts.md` §2), 80 m under cap-80m's scale. Proposal for the owner, not built: (a) a measured band: the step capped at its table's 20 W point, rounded down, the strip showing it; (b) a band not measured: a model-table step ceiling, the highest step under 20 W on every band in a measured run. Which step that is: not known here (`power-run-16dec.md` holds the readings; not read for this job).
+- The watt protection's default stays 21 W: no change. Brief against the code: `PMR171_BUILD_WAIT` is not in `tools/build-uhsdr.sh`; it waits 25 min on the lock itself (`flock -w 1500`).
+- Tests on bc8e6e54: test_pwrtab ok; settings-rows-check 0 failing. No other host binary builds a changed file.
+- Build `firmware-pmr171` on bc8e6e54: running.
+
 ## Next
-- The owner's answer on AM (finding 2), Q9 and finding 5's margin; channels and CAT (review-66 finding 10); whether Q2 names the step in use or the step set.
+- The owner: the steps-mode and not-measured hold (proposal above); channels and CAT (review-66 finding 10); finding 5's margin.
