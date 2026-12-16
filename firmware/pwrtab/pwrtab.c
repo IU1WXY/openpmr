@@ -147,6 +147,17 @@ int pwrtab_edit_save(const pwrtab_model_t *m, pwrtab_edit_t *e, uint16_t *store)
     return 1;
 }
 
+int pwrtab_point_save(const pwrtab_model_t *m, pwrtab_edit_t *e, int edit_on, int tx_busy, uint16_t *store)
+{
+    if (tx_busy)
+        return PWRTAB_SAVE_BUSY;
+    if (!store)
+        return PWRTAB_SAVE_NONE;
+    if (!edit_on)
+        return PWRTAB_SAVE_SAME;
+    return pwrtab_edit_save(m, e, store) > 0 ? PWRTAB_SAVE_DONE : PWRTAB_SAVE_WATTS;
+}
+
 void pwrtab_check(const pwrtab_model_t *m, const uint16_t pts[PWRTAB_POINTS], pwrtab_slot_t *out)
 {
     if (!out)
@@ -378,8 +389,15 @@ int pwrtab_tx_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, u
     return pwrtab_tx_factor_cap(model, variant, t, range, tab, slot, other, kind, set_dw, user_step, 0u, f, out);
 }
 
+static int loop_refused(const pwrtab_drive_t *d)
+{
+    return d->st == PWRTAB_FALLING || d->st == PWRTAB_NOFACTOR || d->st == PWRTAB_BADARG;
+}
+
 uint8_t pwrtab_loop_cap_step(const pwrtab_drive_t *d, uint16_t set_dw, uint8_t step_cap)
 {
+    if (set_dw != 0u && d && loop_refused(d))
+        return 1u;                      /* #66 round 7: a refused table lowers the loop, never the step's cap */
     if (set_dw == 0u || !d || !d->measured || (d->st != PWRTAB_OK && d->st != PWRTAB_MAX) || !(d->step > 0.0f))
         return step_cap;
     unsigned c = d->step < 255.0f ? (unsigned)d->step : 255u;
@@ -398,6 +416,8 @@ uint8_t pwrtab_loop_cap_step(const pwrtab_drive_t *d, uint16_t set_dw, uint8_t s
 
 float pwrtab_loop_target_w(const pwrtab_drive_t *d, uint16_t set_dw, float step_w, float max_w)
 {
+    if (set_dw != 0u && d && loop_refused(d))
+        return 0.0f;                    /* #66 round 7: a refused table lowers the loop, never the step's watts */
     if (set_dw == 0u || !d || !d->measured || (d->st != PWRTAB_OK && d->st != PWRTAB_MAX))
         return step_w;
     float w = d->carrier_dw / 10.0f;

@@ -115,6 +115,15 @@ int pwrtab_edit_set(const pwrtab_model_t *m, pwrtab_edit_t *e, uint8_t half, uin
 /* The edit stored: step 0 empties the point (0), else its step and watts as one u16; the edit opens again from
  * it. 1: written. -1: a step with 0.0 W (the watts never set) or a bad argument: nothing written. */
 int pwrtab_edit_save(const pwrtab_model_t *m, pwrtab_edit_t *e, uint16_t *store);
+/* #66 round 7 (Aram's review of 8008eb39, point 1 and 2): the Save point row, on the radio's page and over the link.
+ * tx_busy (TX on or asked for) refuses it first, the edit kept; store NULL: no table on the band; edit_on 0: nothing
+ * changed; else pwrtab_edit_save. */
+#define PWRTAB_SAVE_DONE   1           /* stored */
+#define PWRTAB_SAVE_SAME   0           /* nothing changed to save */
+#define PWRTAB_SAVE_NONE  (-1)         /* no power table on this band */
+#define PWRTAB_SAVE_WATTS (-2)         /* a step with 0.0 W: set the watts first */
+#define PWRTAB_SAVE_BUSY  (-3)         /* not while transmitting */
+int pwrtab_point_save(const pwrtab_model_t *m, pwrtab_edit_t *e, int edit_on, int tx_busy, uint16_t *store);
 
 /* A slot's PWRTAB_POINTS stored points checked: the top by the 0.3 dB rule (walking up from the
  * anchor, the first of two points in a row each under rise_x1000 over the point below ends it; the
@@ -156,11 +165,13 @@ int pwrtab_tx_factor_cap(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
                          const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
                          pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, uint8_t cap_step,
                          float *f, pwrtab_drive_t *out);
-/* With d->lower (a lower level asked for), never above step_w either. */
+/* With d->lower (a lower level asked for), never above step_w either. #66 round 7: with power in watts and the
+ * table refused (PWRTAB_FALLING, NOFACTOR, BADARG: a bad point saved while keyed), 0 W (the loop lowers), never step_w. */
 float pwrtab_loop_target_w(const pwrtab_drive_t *d, uint16_t set_dw, float step_w, float max_w);
 /* fix-66-2 (review-protect finding 1): the 28 MHz FM loop's cap step. step_cap (the lower of the step set and the
  * step in effect) where pwrtab_loop_target_w gives step_w; with power in watts, the drive's step rounded up, at most
- * the slot's top, at least 1, and with d->lower never above step_cap. */
+ * the slot's top, at least 1, and with d->lower never above step_cap. #66 round 7: with power in watts and the table
+ * refused, 1 (the lowest), never step_cap. */
 uint8_t pwrtab_loop_cap_step(const pwrtab_drive_t *d, uint16_t set_dw, uint8_t step_cap);
 
 /* pwr-hold-20 (docs/reports/power-watts.md §4; the owner's Q9 and Q11, 16 Dec 2026): until a supply current

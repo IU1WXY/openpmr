@@ -129,6 +129,9 @@ static char q10_note[TXPR_Q10_NOTE];   /* fix-66-2 (Q10): power in watts against
 static const char busy[] ST_BANK2 = "Not while transmitting";
 static pwrtab_edit_t pt_edit;   /* pwr-watts: the point's step and watts, saved only together */
 static uint8_t pt_edit_on;
+/* #66 round 7 (Aram's review of 8008eb39): Save point on the page and over the link, refused while TX is on or asked
+ * for as the other TX rows are (a bad point saved while keyed would change the table mid-transmission). */
+static int pt_save(const char **msg);
 static uint8_t pt_slot, pt_point = 1u;   /* pwr-table: the power table point the Point rows show */
 static uint8_t sat_row;            /* settings-g11: the Satellite row's pick */
 static uint16_t act_armed = 0xFFFFu;   /* settings-g11: the replacing action row asked once, or none */
@@ -1151,6 +1154,23 @@ uint8_t Pmr171UiApps_LinkWhy(const char **note)
     return w;
 }
 void Pmr171UiApps_RowSet(unsigned row, int32_t v) { (void)row_set(NULL, row, v); }
+static int pt_save(const char **msg)
+{
+    uint16_t *p = Pmr171EepromCal_PwrPoint(pt_slot, (uint8_t)(pt_point - 1u));
+    const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT);
+    const int r = pwrtab_point_save(m, &pt_edit, pt_edit_on, ts.txrx_mode == TRX_MODE_TX || ts.ptt_req, p);
+    if (r == PWRTAB_SAVE_DONE) pt_edit_on = 0u;
+    *msg = r == PWRTAB_SAVE_BUSY ? busy : r == PWRTAB_SAVE_NONE ? m_ptnone : r == PWRTAB_SAVE_SAME ? m_ptsame
+         : r == PWRTAB_SAVE_DONE ? m_ptsaved : m_ptwatts;
+    return r;
+}
+
+int Pmr171UiApps_PointSaveLink(const char **msg)
+{
+    const int r = pt_save(msg);
+    return r == PWRTAB_SAVE_BUSY ? 7 : r < 0 ? 3 : 0;
+}
+
 int Pmr171UiApps_TextSetLink(unsigned row, const char *t)
 {
     const char *keep = refused;
@@ -2630,12 +2650,7 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
         const unsigned r = (unsigned)o.arg;
         if (r == ST_R_PT_SAVE)   /* #66 blocking 2: the point as the rows show it, stored only here */
         {
-            uint16_t *p = Pmr171EepromCal_PwrPoint(pt_slot, (uint8_t)(pt_point - 1u));
-            const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT);
-            if (p == NULL) s.msg = m_ptnone;
-            else if (!pt_edit_on) s.msg = m_ptsame;
-            else if (pwrtab_edit_save(m, &pt_edit, p) > 0) { pt_edit_on = 0u; s.msg = m_ptsaved; }
-            else s.msg = m_ptwatts;
+            (void)pt_save(&s.msg);
         }
 #ifdef PMR171_CAT
         if (r == ST_R_SAT_GO)   /* UHSDR's SAT LIST DEFLT: the set shown, on the dial's frequency */

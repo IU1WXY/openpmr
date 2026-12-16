@@ -31,6 +31,9 @@ unsigned Pmr171UiApps_AboutHidden(void);   /* panel simulator only: its characte
 const char *Pmr171UiApps_SetSelLabel(void);   /* panel simulator only (PMR171_PANELSIM) */
 /* The link's SET_TEXT on a text row: 0, 7 (busy) or 3 (refused). */
 int Pmr171UiApps_TextSetLink(unsigned row, const char *t);
+/* #66 round 7: Save point from a link, as the page runs it: 0 stored or nothing changed, 7 (busy: TX on or asked
+ * for) or 3 (no table, watts not set); *msg its words. */
+int Pmr171UiApps_PointSaveLink(const char **msg);
 bool Pmr171UiApps_Up(void);      /* one of our screens covers the main view */
 bool Pmr171UiApps_Linked(void);  /* the linked view alone is up: a knob turn closes it and tunes (encoder-fix) */
 void Pmr171UiApps_AcallSlot(unsigned slot);   /* dead-keys: long 1-4, A-CALL's slot 0-3 */

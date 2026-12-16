@@ -524,6 +524,26 @@ static void test_edit(void)
 /* Not a fix (the key-up recomputes, radio_management.c's switch to TX): the drive at key-up after a mode,
  * a band and a frequency change, each from the state at that key-up, as RadioManagement_SetPowerLevel's
  * call to Pmr171EepromCal_TxFactor gives it. A drive left from the state before would differ. */
+/* #66 round 7 (Aram's review of 8008eb39, point 1): Save point refused while TX is on or asked for, the edit kept;
+ * the same call after unkey stores it. */
+static void test_point_save(void)
+{
+    const pwrtab_model_t *m = pwrtab_model(P6, 2);
+    pwrtab_edit_t e;
+    uint16_t store = pwrtab_pack(10, 80);
+    pwrtab_edit_open(&e, store);
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_STEP, 15) == 0 && pwrtab_edit_set(m, &e, PWRTAB_EDIT_DW, 18) == 0);
+    CHECK(pwrtab_point_save(m, &e, 1, 1, &store) == PWRTAB_SAVE_BUSY && store == pwrtab_pack(10, 80));   /* keyed */
+    CHECK(e.step == 15u && e.dw == 18u);                                                     /* the edit kept */
+    CHECK(pwrtab_point_save(m, &e, 1, 1, NULL) == PWRTAB_SAVE_BUSY);                         /* busy first */
+    CHECK(pwrtab_point_save(m, &e, 1, 0, NULL) == PWRTAB_SAVE_NONE);
+    CHECK(pwrtab_point_save(m, &e, 0, 0, &store) == PWRTAB_SAVE_SAME && store == pwrtab_pack(10, 80));
+    CHECK(pwrtab_point_save(m, &e, 1, 0, &store) == PWRTAB_SAVE_DONE && store == pwrtab_pack(15, 18));
+    pwrtab_edit_open(&e, 0);
+    CHECK(pwrtab_edit_set(m, &e, PWRTAB_EDIT_STEP, 12) == 0);
+    CHECK(pwrtab_point_save(m, &e, 1, 0, &store) == PWRTAB_SAVE_WATTS && store == pwrtab_pack(15, 18));
+}
+
 static void test_keyup_after_change(void)
 {
     eepromcal_hfp_t t;
@@ -826,6 +846,14 @@ static void test_tx_refused(void)
             CHECK(pwrtab_tx_refused(P6, 2, &t, 0, tab, slot, kind, 50, 25, 1) == PWRTAB_FALLING);    /* no hold */
             float f = 1.0f;
             CHECK(pwrtab_tx_factor_held(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, kind, 50, 25, 0, 0, &f, NULL) == 0);
+            {   /* #66 round 7 (Aram, 10 m FM at 5 W): the table refused while keyed lowers the loop, never the step's 20 W
+                 * and cap 25 */
+                pwrtab_drive_t d;
+                CHECK(pwrtab_tx_factor_held(P6, 2, &t, 0, tab, slot, EEPROMCAL_NO_BAND, kind, 50, 25, 0, 0, &f, &d) == 0
+                      && d.st == PWRTAB_FALLING);
+                CHECK(pwrtab_loop_target_w(&d, 50, 20.0f, 20.0f) == 0.0f && pwrtab_loop_cap_step(&d, 50, 25) == 1u);
+                CHECK(pwrtab_loop_target_w(&d, 0, 20.0f, 20.0f) == 20.0f && pwrtab_loop_cap_step(&d, 0, 25) == 25u);   /* steps */
+            }
             CHECK(pwrtab_tx_refused(P6, 2, &t, 0, tab, slot, kind, 0, 25, 0) == PWRTAB_OK);          /* steps */
             for (unsigned r = 0; r < PWRTAB_ROWS; r++)
                 set(tab[r], s, good, 4);
@@ -883,6 +911,7 @@ int main(void)
     test_saturating();
     test_watts();
     test_edit();
+    test_point_save();
     test_keyup_after_change();
     test_lower();
     test_kinds_and_notes();
