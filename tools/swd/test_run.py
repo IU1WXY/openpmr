@@ -3129,7 +3129,8 @@ def test_swd_khz_sets_adapter_speed(rig):
 # tx-rows: run.py tx-row N, one call per TX radio row; the stand-in openocd, a stand-in gdb, never a key-up
 TXL, EXPS = 0x24000804, 0x24003000
 TXF = {"ts.power_level": (0x2400940C, 1), "ts.txrx_mode": (0x2400938A, 1), "df.tune_new": (0x2400BD38, 4),
-       "ts.dmod_mode": (0x24009394, 1), "ts.cw_sidetone_freq": (0x240093A0, 2)}
+       "ts.dmod_mode": (0x24009394, 1), "ts.cw_sidetone_freq": (0x240093A0, 2), "ts.vfo_mem_mode": (0x24009390, 1),
+       "ts.tune_power_level": (0x2400940D, 1)}
 FAKE_GDB = r'''import json, os, sys
 f = json.loads(os.environ.get("STANDIN_GDB", "{}"))
 with open(os.environ["STANDIN_GDB_LOG"], "a") as log:
@@ -3153,7 +3154,7 @@ for i, x in enumerate(a[:-1]):
 
 
 def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1, 1, 1, 1, 1),
-           flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True):
+           flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=25):
     """A diag image with pmr171_txlast and pmr171_expanders; the key-up's words change across sessions."""
     nm = "2400219c 00000040 B pmr171_diag"
     if syms:
@@ -3168,7 +3169,8 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
                    STANDIN_GDB_LOG=str(rig.tmp / "gdb.log"), PMR171_TXROW_POLL_S="0")
     b = rig.mem["bytes"]
     b.update({"0x%08x" % TXF["ts.power_level"][0]: 25 - step, "0x%08x" % TXF["ts.txrx_mode"][0]: txrx,
-              "0x%08x" % TXF["ts.dmod_mode"][0]: mode, "0x240030be": 1})
+              "0x%08x" % TXF["ts.dmod_mode"][0]: mode, "0x240030be": 1,
+              "0x%08x" % TXF["ts.vfo_mem_mode"][0]: split, "0x%08x" % TXF["ts.tune_power_level"][0]: tune})
     b.update({"0x%08x" % (TXF["df.tune_new"][0] + i): hz >> 8 * i & 0xFF for i in range(4)})
     b.update({"0x%08x" % (TXF["ts.cw_sidetone_freq"][0] + i): pitch >> 8 * i & 0xFF for i in range(2)})
     w = [0x54584C31, 0, 7165000, ms, 5000, 100, 110, step, 1000, 1000, 100 | 2300 << 16, 0, 31, 0]
@@ -3183,7 +3185,7 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
 
 
 def tx_run(rig, *a):
-    return rig.run("tx-row", *a, "--rows-dir", str(rig.tmp / "rows"))
+    return rig.run("tx-row", *a, "--rows-dir", str(rig.tmp / "rows"), "--antenna", "dummy load")
 
 
 def tx_file(p):
@@ -3202,7 +3204,8 @@ def test_tx_row_waits_for_the_owner_reads_keyed_and_after(rig):
     p = tx_run(rig, "5", elf)
     assert p.returncode == 0, p.stdout
     for line in ("power step read back: 5 (ts.power_level = 20)", "dial 7165000 Hz (40 m)",
-                 "the owner keys now: PTT on the mic, 3 s; this call waits 120 s", "keyed: key-up 1 since start, at 7165000 Hz",
+                 "the owner keys now: PTT on the mic, 3 s; 7165000 Hz FM, step 5, keyed 3 s at most, antenna: dummy load; "
+                 "this call waits 120 s", "keyed: key-up 1 since start, at 7165000 Hz",
                  "unkeyed: 3010 ms keyed", "exp 2 after the unkey: 0x1848, the row needs 0x1848: yes",
                  "peak forward 5.00 W, reflected 0.10 W, SWR 1.10, step 5 at the peak"):
         assert line in p.stdout, (line, p.stdout)
@@ -3228,6 +3231,9 @@ def test_tx_row_waits_for_the_owner_reads_keyed_and_after(rig):
     ("20", dict(), (), "row 20 is not served over SWD"),
     ("5", dict(syms=False), (), "has no pmr171_txlast: an image before tx-meter"),
     ("5", dict(fields={}), (), "the power step could not be read"),
+    ("5", dict(split=0x80), (), "split is on (ts.vfo_mem_mode = 0x80): the row keys on the dial"),
+    ("5", dict(fields={k: v for k, v in TXF.items() if k != "ts.vfo_mem_mode"}), (), "split could not be read"),
+    ("16", dict(step=25, tune=24), (), "power step 1, the row needs step 25"),
 ])
 def test_tx_row_guards_refuse_before_any_key_up(rig, n, kw, extra, why):
     if n == "2" and kw.get("step") == 1 and "--swd-khz" in extra:
@@ -3236,7 +3242,7 @@ def test_tx_row_guards_refuse_before_any_key_up(rig, n, kw, extra, why):
     p = tx_run(rig, n, elf, *extra)
     assert p.returncode == 2 and "refused: " in p.stdout and why in p.stdout, p.stdout
     assert "keys now" not in p.stdout and "key-up step" not in p.stdout
-    poll = ["init", "mdw 0x%08x 14" % TXL, "mdw 0x%08x 7" % EXPS, "shutdown"]
+    poll = ["init", "mdb 0x%08x 1" % TXF["ts.power_level"][0], "mdw 0x%08x 14" % TXL, "mdw 0x%08x 7" % EXPS, "shutdown"]
     assert poll not in rig.calls(), "a poll ran after a refusal"
     no_writes(rig)
 
@@ -3265,8 +3271,9 @@ def test_tx_row_coordinator_step_and_no_key_up(rig):
     elf = tx_rig(rig, step=1, count=(0,), flags=(0,))
     p = tx_run(rig, "18", elf, "--key-by", "coordinator", "--owner-ok", "--wait", "1")
     assert p.returncode == 4, p.stdout
-    assert ("key-up step for the coordinator, with the owner's OK only: PTT held past 40 s, then released at "
-            "step 1, 7165000 Hz FM; this call waits 1 s") in p.stdout
+    assert ("key-up step for the coordinator, with the owner's OK only: PTT held past 40 s, then released; "
+            "7165000 Hz FM, step 1, keyed 40 s at most, antenna: dummy load, set first: TX timer 40 s; "
+            "this call waits 1 s") in p.stdout
     assert "no key-up within 1 s: nothing keyed, the row is not settled" in p.stdout
     assert "set: TX timer 40 s" in p.stdout
     no_writes(rig)
@@ -3283,6 +3290,7 @@ def test_tx_row_watt_limit_and_timer_checks(rig):
     elf = tx_rig(rig, step=1, ms=40100, count=(0, 0, 1, 1, 1, 1, 1, 2), flags=(0, 0, 1, 1, 2 << 8, 2 << 8, 2 << 8, 2 << 8))
     p = tx_run(rig, "18", elf)
     assert "check: no key-up again for 10 s with PTT held: no" in p.stdout, p.stdout
+    assert p.returncode == 3 and "result: 1 check failed: exit 3" in p.stdout, p.stdout
 
 
 def test_tx_row_exp0_bit3_keyed(rig):
@@ -3327,3 +3335,68 @@ def test_tx_row_dry_run_caches_the_fields(rig):
         assert p.returncode == 0 and "step 0x2400940c/1" in p.stdout and "pitch 0x240093a0/2" in p.stdout, p.stdout
     assert (rig.tmp / "gdb.log").read_text() == "gdb\n"
     assert rig.calls() == []
+
+
+def test_tx_row_shown_lines_print_at_once(capsys):
+    import importlib.util
+    import types
+    spec = importlib.util.spec_from_file_location("pmr171_txrows_t", os.path.join(os.path.dirname(
+        os.path.abspath(__file__)), "txrows.py"))
+    t = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(t)
+    r = types.SimpleNamespace(lines=[], summary=[], fails=[], flush=lambda: None)
+    t.Row.add(r, "the keyed frequency 1 Hz is not the row's 2 Hz: unkey now", show=True)
+    assert capsys.readouterr().out == "the keyed frequency 1 Hz is not the row's 2 Hz: unkey now\n"
+    t.Row.add(r, "only in the file")
+    assert capsys.readouterr().out == "" and r.lines[-1] == "only in the file"
+
+
+def test_tx_row_failed_checks_exit_3(rig):
+    elf = tx_rig(rig, step=25)
+    p = tx_run(rig, "10", elf)
+    assert p.returncode == 3 and "check: the watt limit acted: no" in p.stdout, p.stdout
+    elf = tx_rig(rig, step=1)
+    p = tx_run(rig, "18", elf)
+    assert p.returncode == 3 and "check: TX timer after 3010 ms: no (reason 0)" in p.stdout, p.stdout
+    elf = tx_rig(rig)
+    rig.mem["persist"]["0x%08x" % DIAG] = [0x44494147, 0x44494147, 0, 0, 0x44494147]
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 3 and "check: the keyed diag read: no (exit 3)" in p.stdout, p.stdout
+    elf = tx_rig(rig)
+    rig.mem["words"]["0x%08x" % (TXL + 28)] = 4
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 3 and "check: step at the peak 4, the row's 5: no" in p.stdout, p.stdout
+
+
+def test_tx_row_keyed_off_the_row_says_unkey_now(rig):
+    elf = tx_rig(rig)
+    rig.mem["persist"]["0x%08x" % (TXL + 8)] = [7165000, 7165000, 7100000]
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 3, p.stdout
+    assert "the keyed frequency 7100000 Hz is not the row's 7165000 Hz: unkey now" in p.stdout, p.stdout
+    elf = tx_rig(rig)
+    rig.mem["persist"]["0x%08x" % TXF["ts.power_level"][0]] = [20, 24]
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 3, p.stdout
+    assert "keyed at step 1 (ts.power_level = 24), the row's is 5: unkey now" in p.stdout, p.stdout
+    elf = tx_rig(rig)
+    rig.mem["persist"]["0x%08x" % TXL] = [0x54584C31, 0x54584C31, 0x54584C31, 0]
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 1 and "the SWD read failed while keyed: unkey now" in p.stdout, p.stdout
+
+
+def test_tx_row_key_up_needs_the_antenna(rig):
+    elf = tx_rig(rig)
+    p = rig.run("tx-row", "5", elf, "--rows-dir", str(rig.tmp / "rows"))
+    assert p.returncode == 2 and "row 5 keys up: name what it keys into with --antenna" in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
+def test_tx_row_tune_reads_the_tune_power_level(rig):
+    elf = tx_rig(rig, step=1, tune=0)
+    rig.mem["words"]["0x%08x" % (TXL + 28)] = 25
+    p = tx_run(rig, "16", elf)
+    assert p.returncode == 0 and "power step read back: 25 (ts.tune_power_level = 0)" in p.stdout, p.stdout
+    elf = tx_rig(rig, step=25)
+    p = tx_run(rig, "16", elf)
+    assert p.returncode == 0 and "power step read back: 25 (ts.power_level = 0)" in p.stdout, p.stdout

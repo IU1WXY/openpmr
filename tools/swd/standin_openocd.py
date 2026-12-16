@@ -213,6 +213,8 @@ def main():
     seenb = {}
 
     def byte(a):
+        if a in persist:
+            return word(a) & 0xFF
         v = bytes_.get(a, 0)
         if isinstance(v, list):
             n = seenb.get(a, 0)

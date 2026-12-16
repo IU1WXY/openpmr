@@ -33,7 +33,10 @@ STEPS = 25                                   # PMR171_POWER_STEPS: the step is 2
 # The bands the rows use, as allocated in all three IARU regions; a dial outside them is refused.
 TX_BANDS = ((7000000, 7200000, "40 m"), (14000000, 14350000, "20 m"), (144000000, 146000000, "2 m"))
 FIELDS = {"step": "ts.power_level", "dial": "df.tune_new", "mode": "ts.dmod_mode",
-          "txrx": "ts.txrx_mode", "pitch": "ts.cw_sidetone_freq"}
+          "txrx": "ts.txrx_mode", "pitch": "ts.cw_sidetone_freq", "split": "ts.vfo_mem_mode",
+          "tune": "ts.tune_power_level"}
+SPLIT_BIT = 0x80                             # VFO_MEM_MODE_SPLIT in ts.vfo_mem_mode
+TUNE_KEEP = 25                               # PA_LEVEL_TUNE_KEEP_CURRENT: TUNE keeps ts.power_level
 POLL_S = float(os.environ.get("PMR171_TXROW_POLL_S", "0.5"))
 WAIT_MAX_S = 600
 
@@ -72,7 +75,7 @@ ROWS = {r["n"]: r for r in (
       watts=True, settles="the CW watts at pitch 400 Hz"),
     R(15, "CW step 25, pitch 1500 Hz", mode=CW, step=25, hz=7030000, key="straight key down, 3 s", pitch=1500,
       watts=True, settles="the CW watts at pitch 1500 Hz"),
-    R(16, "TUNE at step 25: watts against row 12", mode=None, step=25, key="press TUNE, 3 s", watts=True,
+    R(16, "TUNE at step 25: watts against row 12", mode=None, step=25, tune=True, key="press TUNE, 3 s", watts=True,
       against=12, settles="TUNE's watts against CW's"),
     R(17, "USB by the mic at step 25, a whistle", mode=USB, step=25, key="PTT on the mic, whistle, 3 s",
       watts=True, settles="USB's watts from the mic"),
@@ -105,7 +108,9 @@ def resolve(elf, rows_dir):
     cache = os.path.join(rows_dir, "fields-%s.json" % h)
     if os.path.exists(cache):
         with open(cache) as f:
-            return {k: tuple(v) if v else None for k, v in json.load(f).items()}
+            c = json.load(f)
+        if set(FIELDS) <= set(c):                # a cache from before a field was added is made again
+            return {k: tuple(v) if v else None for k, v in c.items()}
     exe = gdb_exe()
     if not exe:
         raise Refused("no gdb on PATH to find the fields %s" % ", ".join(FIELDS.values()))
@@ -179,14 +184,24 @@ class Row:
         while os.path.exists(self.path):
             self.path = os.path.join(args.rows_dir, "row-%02d-%s.%d.txt" % (args.n, stamp, k))
             k += 1
-        self.lines, self.summary = [], []
+        self.lines, self.summary, self.fails = [], [], []
         self.rec = run.Record(args.runs_dir, "tx-row-%02d" % args.n)
 
     def add(self, *lines, show=False):
+        """show: printed at once, so a warning reaches the person while keyed, and kept for the record."""
         self.lines.extend(lines)
         if show:
             self.summary.extend(lines)
+            print("\n".join(lines), flush=True)
         self.flush()
+
+    def fail(self, line):
+        """A check that failed: printed at once; the row exits 3."""
+        self.fails.append(line)
+        self.add(line, show=True)
+
+    def check(self, line, ok):
+        self.add(line, show=True) if ok else self.fail(line)
 
     def flush(self):
         with open(self.path, "w") as f:
@@ -295,19 +310,36 @@ def against_lines(rows_dir, n, watts):
     return ["against row %d: %.2f W here, %.2f W there (%+.1f %%)" % (n, watts, other, (watts - other) / other * 100 if other else 0)]
 
 
+def row_step(sp, reads, f):
+    """The step the row keys at: ts.power_level; TUNE's (row 16) ts.tune_power_level unless that keeps the
+    current level. (step or None, the field read, its value); a field not read refuses."""
+    v, src = field(reads, f["step"]), FIELDS["step"]
+    if v is None:
+        raise Refused("the power step could not be read (%s)" % src)
+    if sp.get("tune"):
+        t = field(reads, f["tune"])
+        if t is None:
+            raise Refused("TUNE's power level could not be read (%s)" % FIELDS["tune"])
+        if t != TUNE_KEEP:
+            v, src = t, FIELDS["tune"]
+    return (STEPS - v if v < STEPS else None), src, v
+
+
 def guards(row, st, f):
     """The state read before any key-up; a refusal names the first guard that fails."""
     sp, a = row.spec, row.args
-    step_v = field(st, f["step"])
-    if step_v is None:
-        raise Refused("the power step could not be read (%s)" % FIELDS["step"])
-    step = STEPS - step_v if step_v < STEPS else None
-    row.add("power step read back: %s (%s = %d)" % (step, FIELDS["step"], step_v), show=True)
+    step, src, step_v = row_step(sp, st, f)
+    row.add("power step read back: %s (%s = %d)" % (step, src, step_v), show=True)
     if step is None or step != sp["step"]:
         raise Refused("power step %s, the row needs step %d: set it first" % (step, sp["step"]))
     txrx = field(st, f["txrx"])
     if txrx is None or txrx != 0:
         raise Refused("the radio is not in receive (%s = %s)" % (FIELDS["txrx"], txrx))
+    split = field(st, f["split"])
+    if split is None:
+        raise Refused("split could not be read (%s)" % FIELDS["split"])
+    if split & SPLIT_BIT:
+        raise Refused("split is on (%s = 0x%02x): the row keys on the dial; turn split off" % (FIELDS["split"], split))
     dial = field(st, f["dial"])
     band = [b for b in TX_BANDS if dial is not None and b[0] <= dial <= b[1]]
     if not band:
@@ -330,57 +362,73 @@ def guards(row, st, f):
                       if sp["step"] == 1 else "step %d: only the owner keys this row" % sp["step"])
 
 
-def keyup(row, txl, exps, c0, extra):
-    """Wait for the key-up, read keyed, wait for the unkey; never keys. Returns the last txlast words."""
+def keyup(row, f, txl, exps, c0, extra):
+    """Wait for the key-up, read keyed, wait for the unkey; never keys. Returns the last txlast words.
+    Every warning prints at once; a check that fails goes in row.fails."""
     sp, a = row.spec, row.args
-    poll = ["init", "mdw 0x%08x %d" % (txl, run.TXL_WORDS)] + (
-        ["mdw 0x%08x %d" % (exps, run.EXPS_WORDS)] if exps is not None else []) + ["shutdown"]
+    pf = [f[k] for k in (("step", "tune") if sp.get("tune") else ("step",)) if f.get(k)]
+    poll = (["init"] + ["mdb 0x%08x %d" % v for v in pf] + ["mdw 0x%08x %d" % (txl, run.TXL_WORDS)]
+            + (["mdw 0x%08x %d" % (exps, run.EXPS_WORDS)] if exps is not None else []) + ["shutdown"])
+    what = "%d Hz %s, step %d%s, keyed %d s at most, antenna: %s" % (
+        sp["hz"], "TUNE, any mode" if sp["mode"] is None else run.DEMOD_NAMES[sp["mode"]], sp["step"],
+        " (TUNE's power level)" if sp.get("tune") else "", sp["hold"], a.antenna)
+    if sp.get("set"):
+        what += ", set first: %s" % sp["set"]
     if a.key_by == "coordinator":
-        line = ("key-up step for the coordinator, with the owner's OK only: %s at step 1, %d Hz %s; "
-                "this call waits %d s" % (sp["key"], sp["hz"], run.DEMOD_NAMES.get(sp["mode"], "any mode"), a.wait))
+        line = "key-up step for the coordinator, with the owner's OK only: %s; %s; this call waits %d s" % (
+            sp["key"], what, a.wait)
     else:
-        line = "the owner keys now: %s; this call waits %d s" % (sp["key"], a.wait)
-    print(line, flush=True)
-    row.add(line)
+        line = "the owner keys now: %s; %s; this call waits %d s" % (sp["key"], what, a.wait)
+    row.add(line, show=True)
     t0, keyed_at, w = time.monotonic(), None, None
-    while time.monotonic() - t0 < a.wait:
-        rd = row.session("poll", poll)
-        w = txl_state(rd, txl)
-        if w[1] > c0 or w[11] & 1:
-            keyed_at = time.monotonic()
-            break
-        time.sleep(POLL_S)
-    if keyed_at is None:
-        row.add("no key-up within %d s: nothing keyed, the row is not settled" % a.wait, show=True)
-        return None
-    row.add("keyed: key-up %d since start, at %d Hz" % (w[1], w[2]), show=True)
-    if not w[2] or not any(lo <= w[2] <= hi for lo, hi, _ in TX_BANDS):
-        row.add("the keyed frequency %d Hz is outside the row's bands: unkey now" % w[2], show=True)
-    row.sub("diag keyed", ["diag", a.elf])
-    for s in extra:
-        row.sub("keyed %s" % s, ["symbol", a.elf, "--sym", s])
-    e = exp_rows(rd, exps)
-    if sp.get("exp0_bit3", "x") != "x" and e is not None:
-        b = e[0] >> 3 & 1
-        want = sp["exp0_bit3"]
-        row.add("keyed exp 0 0x%04x: bit 3 %d%s" % (e[0], b, "" if want is None else
-                                                    " (the row needs %d: %s)" % (want, "yes" if b == want else "no")), show=True)
-    cap = sp["hold"] + 60
-    while time.monotonic() - keyed_at < cap:
-        rd = row.session("poll", poll)
-        w = txl_state(rd, txl)
-        if not w[11] & 1:
-            break
-        time.sleep(POLL_S)
-    else:
-        row.add("still keyed %d s after the key-up: unkey now; the row is not settled" % cap, show=True)
-        return None
+    try:
+        while time.monotonic() - t0 < a.wait:
+            rd = row.session("poll", poll)
+            w = txl_state(rd, txl)
+            if w[1] > c0 or w[11] & 1:
+                keyed_at = time.monotonic()
+                break
+            time.sleep(POLL_S)
+        if keyed_at is None:
+            row.add("no key-up within %d s: nothing keyed, the row is not settled" % a.wait, show=True)
+            return None
+        row.add("keyed: key-up %d since start, at %d Hz" % (w[1], w[2]), show=True)
+        if w[2] != sp["hz"]:
+            row.fail("the keyed frequency %d Hz is not the row's %d Hz: unkey now" % (w[2], sp["hz"]))
+        ks, src, v = row_step(sp, rd, f)
+        if ks != sp["step"]:
+            row.fail("keyed at step %s (%s = %d), the row's is %d: unkey now" % (ks, src, v, sp["step"]))
+        c, _ = row.sub("diag keyed", ["diag", a.elf])
+        if c != 0:
+            row.fail("check: the keyed diag read: no (exit %d)" % c)
+        for s in extra:
+            row.sub("keyed %s" % s, ["symbol", a.elf, "--sym", s])
+        e = exp_rows(rd, exps)
+        if sp.get("exp0_bit3", "x") != "x" and e is not None:
+            b = e[0] >> 3 & 1
+            want = sp["exp0_bit3"]
+            row.check("keyed exp 0 0x%04x: bit 3 %d%s" % (e[0], b, "" if want is None else
+                      " (the row needs %d: %s)" % (want, "yes" if b == want else "no")), want is None or b == want)
+        cap = sp["hold"] + 60
+        while time.monotonic() - keyed_at < cap:
+            rd = row.session("poll", poll)
+            w = txl_state(rd, txl)
+            if not w[11] & 1:
+                break
+            time.sleep(POLL_S)
+        else:
+            row.fail("still keyed %d s after the key-up: unkey now; the row is not settled" % cap)
+            return None
+    except (run.RunError, Refused, run.Refused) as x:
+        row.fail("the SWD read failed while keyed: unkey now (%s)" % x if keyed_at is not None else
+                 "the SWD read failed before the key-up: do not key up; if keyed, unkey now (%s)" % x)
+        raise
     row.add("unkeyed: %d ms keyed" % w[3], show=True)
     e = exp_rows(rd, exps)
     if sp.get("exp2_after") is not None:
         ok = e is not None and e[2] == sp["exp2_after"]
-        row.add("exp 2 after the unkey: %s, the row needs 0x%04x: %s"
-                % ("0x%04x" % e[2] if e else "not read", sp["exp2_after"], "yes" if ok else "no"), show=True)
+        row.check("exp 2 after the unkey: %s, the row needs 0x%04x: %s"
+                  % ("0x%04x" % e[2] if e else "not read", sp["exp2_after"], "yes" if ok else "no"), ok)
     return w
 
 
@@ -390,14 +438,16 @@ def checks(row, w, txl, exps):
             "SWR: %.2f" % (w[6] / 100.0), "step at the peak: %d" % w[7])
     row.add("peak forward %.2f W, reflected %.2f W, SWR %.2f, step %d at the peak"
             % (w[4] / 1000.0, w[5] / 1000.0, w[6] / 100.0, w[7]), show=True)
+    if w[7] != sp["step"]:
+        row.fail("check: step at the peak %d, the row's %d: no" % (w[7], sp["step"]))
     fl, reason = w[11], w[11] >> 8 & 0xFF
     if sp.get("flag_after"):
         b, name = sp["flag_after"]
-        row.add("check: %s: %s" % (name, "yes" if fl & b else "no"), show=True)
+        row.check("check: %s: %s" % (name, "yes" if fl & b else "no"), fl & b)
     if sp.get("trip"):
         r, lo, hi = sp["trip"]
         ok = reason == r and lo <= w[3] <= hi
-        row.add("check: %s after %d ms: %s (reason %d)" % (run.TXL_TRIPS[r], w[3], "yes" if ok else "no", reason), show=True)
+        row.check("check: %s after %d ms: %s (reason %d)" % (run.TXL_TRIPS[r], w[3], "yes" if ok else "no", reason), ok)
     if sp.get("no_rekey_s"):
         c, t0 = w[1], time.monotonic()
         again = False
@@ -407,7 +457,8 @@ def checks(row, w, txl, exps):
                 again = True
                 break
             time.sleep(POLL_S)
-        row.add("check: no key-up again for %d s with PTT held: %s" % (sp["no_rekey_s"], "no" if again else "yes"), show=True)
+        row.check("check: no key-up again for %d s with PTT held: %s" % (sp["no_rekey_s"], "no" if again else "yes"),
+                  not again)
     if sp.get("watts"):
         row.add("then, no radio: run.py tx-row %d --owner-watts W --row-file %s" % (sp["n"], row.path), show=True)
 
@@ -420,6 +471,8 @@ def do_row(row):
         raise Refused("row %d is not served over SWD: %s" % (sp["n"], sp["serve"]))
     if sp.get("khz") and a.swd_khz != sp["khz"]:
         raise Refused("row %d reads at --swd-khz %d" % (sp["n"], sp["khz"]))
+    if sp["keyup"] and not a.antenna:
+        raise Refused("row %d keys up: name what it keys into with --antenna" % sp["n"])
     if sp.get("set"):
         row.add("set: %s" % sp["set"], show=True)
     row.add(phone_guard(a), show=True)
@@ -453,13 +506,14 @@ def do_row(row):
         raise Refused("the radio reads keyed before the row: unkey first")
     guards(row, st, f)
     row.add(phone_guard(a))
-    w = keyup(row, txl, exps, w0[1], a.extra or [])
-    if w is None:
-        row.sub("diag after", ["diag", a.elf])
-        return 4
+    w = keyup(row, f, txl, exps, w0[1], a.extra or [])
     row.sub("diag after", ["diag", a.elf])
-    checks(row, w, txl, exps)
-    return 0
+    if w is not None:
+        checks(row, w, txl, exps)
+    if row.fails:
+        row.add("result: %d check%s failed: exit 3" % (len(row.fails), "" if len(row.fails) == 1 else "s"), show=True)
+        return 3
+    return 0 if w is not None else 4
 
 
 def main(argv):
@@ -470,6 +524,7 @@ def main(argv):
     ap.add_argument("--key-by", choices=("owner", "coordinator"), default="owner")
     ap.add_argument("--owner-ok", action="store_true", help="the owner said OK to the coordinator's key-up")
     ap.add_argument("--wait", type=int, default=120, help="seconds to wait for the key-up (at most %d)" % WAIT_MAX_S)
+    ap.add_argument("--antenna", help="what a key-up row keys into, shown in the key-up line; needed by every key-up row")
     ap.add_argument("--phone", help="adb serial of the phone, when the row uses the phone app")
     ap.add_argument("--app", help="the app under test's package, with --phone")
     ap.add_argument("--extra", action="append", help="a symbol read keyed (the link's, job E)")
@@ -512,6 +567,5 @@ def main(argv):
         row.add("error: %s" % e, show=True)
         code = 1
     row.rec.write(row.summary)
-    s = row.summary[:18] + (["... (more in the file)"] if len(row.summary) > 18 else [])
-    print("\n".join(s + ["row file: %s" % row.path]))
+    print("row file: %s" % row.path)
     return code
