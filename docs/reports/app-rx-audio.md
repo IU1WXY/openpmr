@@ -32,7 +32,7 @@ The CDC ring is 2048 B (`usbd_cdc_if.c:85`), so a frame waits for 747 B free. Wh
 
 ## Builds
 - Build 1 (`firmware-pmr171`): rc=0, warnings 36, layout ok, bank 1 112 100 B free (#64 at 016a2de4: 112 708 B, the base here also holds master's merge). It ran while b315e105 was made, so which tap it compiled is not known; it counts for no commit.
-- Build 2 on b315e105: see Next.
+- Build 2 on b315e105: `firmware-pmr171 rc=0 139s warnings=36 errors=0`; `layout: bank 1 805516 B used, 111988 B free; sectors 8-9 256991 B` (#64 at 016a2de4: 112 708 B).
 
 ## Tests on b315e105
 `test_oproto`: 0 failed (124 good and 152 bad vectors). `node --test web/test/`: 310 of 310 (c8e70f3c; no web change after). `tools/layout-check.js`: pass in 152 cases of 19 views, 4 known failures (front panel keys on a phone), on c8e70f3c.
@@ -46,4 +46,4 @@ The CDC ring is 2048 B (`usbd_cdc_if.c:85`), so a frame waits for 747 B free. Wh
 6. DWT cycle counter around `oprxa_tap` for the real cost per block.
 
 ## Next
-- Build 2's result on b315e105 (bank 1 free), then the radio rows.
+- The radio rows above, after #64 merges.
