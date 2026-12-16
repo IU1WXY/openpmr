@@ -81,6 +81,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     uint16_t trim, trim_other;
     Pmr171EepromCal_FwdTrimsTx(tx_hz, &trim, &trim_other);
     m->meter_scale = pmr171_meter_scale;   /* tx-meter: forward and reflected x the unit's scale */
+    m->vu = tx_hz >= txpr_board(pmr171_rfpath_model, TXPR_ANY_VARIANT)->vu_from_hz;   /* the watt limit's factor */
     if (!meters_feed_pwr_trip(m, fwd, rev, swrm.sensor_null, coupling, trim, trim_other))
         return false;
     swrm.fwd_pwr = m->pwr.fwd_w;

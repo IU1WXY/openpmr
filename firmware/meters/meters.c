@@ -9,7 +9,8 @@
 static const meters_board_t rows[] = {
     /* PMR-171, every variant: traced in its stock image */
     { METERS_PMR171, METERS_ANY_VARIANT, 1, { 1, 3, 1, 9, 3, 1, 3, 2 },
-      2500, 210, 2000, 10000, 3435, -40, 125, 70, 64, 25, 14.0f },
+      2500, 210, 2000, 10000, 3435, -40, 125, 70, 64, 25, 14.0f,
+      { METERS_LIMIT_X100, 0 } },   /* V/UHF's factor not known (stock-meter.md: its own k, not traced) */
 };
 
 const meters_board_t *meters_board(uint8_t model, uint8_t variant)
@@ -102,7 +103,10 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
             p->rev_w = 0.001f;
             rev_none = true;
         }
-        p->swr = 1.0f;
+        /* meter-followup (review of #30, item 2): reflected at the 0.08 W forward floor or above with no
+         * forward is a fault (a detector, its null or the coupling), not a match: the most, as reflected
+         * above forward */
+        p->swr = p->rev_w >= 0.08 ? b->swr_max : 1.0f;
     } else if (p->fwd_w >= 0.08) {
         if (p->fwd_w > p->rev_w) {
             /* the stock takes a share of forward off reflected (the bridge's directivity) */
@@ -234,7 +238,8 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
      * trim (power-watts.md 2): a mis-set meter scale can make the limit act sooner, never later; NaN stays NaN */
     const float x1 = m->pwr_other.fwd_x1_w > m->pwr.fwd_x1_w ? m->pwr_other.fwd_x1_w : m->pwr.fwd_x1_w;
     const float shown = m->pwr_other.fwd_w > m->pwr.fwd_w ? m->pwr_other.fwd_w : m->pwr.fwd_w;
-    const float k = x1 * (METERS_LIMIT_X100 / 100.0f);
+    const uint16_t f = m->b->limit_x100[m->vu ? 1 : 0];   /* meter-followup: 0, not known: NaN (over) */
+    const float k = f ? x1 * (f / 100.0f) : NAN;
     m->trip_fwd_w = (k != k || shown != shown) ? NAN : (shown > k ? shown : k);
     m->have_pwr = true;
     m->fwd_sum = 0;

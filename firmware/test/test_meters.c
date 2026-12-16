@@ -222,6 +222,49 @@ static void test_meter_floors(void)
     }
 }
 
+/* meter-followup (review of #30, items 2 and 3) */
+static void test_followup(void)
+{
+    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    /* item 2: no forward, reflected over the 0.08 W floor: a fault, the most SWR, at x1 and scaled */
+    const uint16_t scales[] = { 100, 2300 };
+    for (unsigned k = 0; k < 2; k++) {
+        meters_power_t p = { .swr = 1.0f };
+        meters_power_scaled(b, 0.0f, 400.0f, 100, 100, 100, scales[k], &p);
+        CHECK(p.swr == b->swr_max, "scale %u: no forward, %.3f W reflected: SWR %.2f, want %.1f", scales[k], p.rev_w, p.swr, b->swr_max);
+        p = (meters_power_t){ .swr = 1.0f };
+        meters_power_scaled(b, 0.0f, 30.0f, 100, 100, 100, scales[k], &p);   /* about 0.03 W: under the floor */
+        CHECK(p.swr == 1.0f, "scale %u: no forward, low reflected: SWR %.2f, want 1.0", scales[k], p.swr);
+        p = (meters_power_t){ .swr = 1.0f };
+        meters_power_scaled(b, 0.0f, 0.0f, 100, 100, 100, scales[k], &p);
+        CHECK(p.swr == 1.0f, "scale %u: no carrier: SWR %.2f, want 1.0", scales[k], p.swr);
+    }
+    meters_t m;
+    meters_init(&m, METERS_PMR171, 0);
+    bool done = false;
+    for (unsigned i = 0; i < 10 && !done; i++)
+        done = meters_feed_pwr_trip(&m, 0, 400, 100, 100, 100, 100);
+    uint8_t n = 0;
+    bool trip = false;
+    for (unsigned i = 0; i < b->swr_trip_count; i++)
+        trip = meters_swr_trip(b, m.trip_swr, 3, &n);
+    CHECK(done && trip, "no forward, high reflected: trip SWR %.2f, tripped %d", m.trip_swr, trip);
+    /* item 3: the HF factor on HF; V/UHF's is not known, so the limit reads NaN (counted as over) */
+    CHECK(b->limit_x100[0] == METERS_LIMIT_X100 && b->limit_x100[1] == 0, "factors %u %u", b->limit_x100[0], b->limit_x100[1]);
+    for (unsigned vu = 0; vu < 2; vu++) {
+        meters_init(&m, METERS_PMR171, 0);
+        m.vu = vu;
+        done = false;
+        for (unsigned i = 0; i < 10 && !done; i++)
+            done = meters_feed_pwr_trip(&m, 1000, 0, 100, 100, 100, 100);
+        const float want = m.pwr.fwd_x1_w * (METERS_LIMIT_X100 / 100.0f);
+        if (!vu)
+            CHECK(done && fabsf(m.trip_fwd_w - want) <= 0.001f * want, "HF limit reads %.2f W, want %.2f", m.trip_fwd_w, want);
+        else
+            CHECK(done && m.trip_fwd_w != m.trip_fwd_w, "V/UHF limit reads %.2f W, want NaN", m.trip_fwd_w);
+    }
+}
+
 static void test_txlast(void)
 {
     meters_txlast_t r;
@@ -266,6 +309,7 @@ int main(void)
     test_tick();
     test_meter_scale();
     test_meter_floors();
+    test_followup();
     test_txlast();
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
     for (unsigned m = 0; m < 8; m++)

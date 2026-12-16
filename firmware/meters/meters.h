@@ -42,6 +42,8 @@ typedef struct {
     uint8_t  temp_clear_c;     /* at or below: cleared */
     uint8_t  swr_trip_count;   /* reads in a row above the SWR limit */
     float    swr_max;          /* SWR cap and the reflected-above-forward value */
+    uint16_t limit_x100[2];    /* meter-followup: the watt limit's factor on fwd_x1_w, x100, [0] HF, [1] V/UHF
+                                * (meters_t.vu); 0: not known, the limit reads NaN, which the trip counts as over */
 } meters_board_t;
 
 /* The row for (model, variant): an exact one, then the model's any-variant row,
@@ -147,6 +149,7 @@ typedef struct {
     uint32_t last_ms;              /* meters_tick: the last read, or the first tick */
     bool ticking;
     uint16_t meter_scale;          /* tx-meter: METERS_SCALE_*, the glue sets it from the setting */
+    bool vu;                       /* meter-followup: TX dial at or above txprotect's vu_from_hz (limit_x100[1]) */
 } meters_t;
 
 void meters_init(meters_t *m, uint8_t model, uint8_t variant);
