@@ -69,8 +69,8 @@ Brief: `~/.local/state/openpmr/briefs/pwr-watts.md`; design: `docs/reports/power
 - 83c77428, blocking 2: `pwrtab_edit_set` edits only; `pwrtab_edit_save` stores what the rows show (step 0 empties, a step with 0.0 W refused). New row "Save point" (ST_ACTION, ST_KEY_NONE + 58, after Point watts): messages "Point saved", "Nothing changed to save", "No power table on this band", "Set the point's watts first". `test_edit` sets each half up to three times, his 2, 3, 0 after step 25 stores 23.0 W, a 2.0 W point going up stores nothing at 3.0 W and the drive stays. `test_settings` TX rows 17 to 18. Not run against the old code (the signature changed).
 - Open, not this job: finding 10 (a lower level from CAT, a channel or the app on a measured band: the owner's question), the meter curve, his 10 m FM note beyond refusing a bad table, his 2.3 W note (a meter check or a clearer unit).
 - Tests on 83c77428: test_pwrtab ok, test_settings 6434696 checks 0 failed, test_uiapps 68212 checks 0 failed, test_menuwalk ok, test_setstate_glue ok; settings-rows-check 0 failing.
-- Build `firmware-pmr171` on 83c77428: running (log `build-83c77428.log` in the job folder).
+- Build `firmware-pmr171` on 83c77428: rc 0, 0 errors, 36 warnings, flash guard 59 checks 0 failed; layout ok, bank 1 105796 B free.
 
 ## Next
 - The owner: the steps-mode and not-measured hold (round 5); channels and CAT (review-66 finding 10); finding 5's margin.
-- Next step: the build result, then the PR #66 comment.
+- Next step: Aram's re-review of round 6 (PR #66 comment posted).
