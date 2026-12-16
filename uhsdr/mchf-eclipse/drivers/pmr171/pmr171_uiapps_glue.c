@@ -31,6 +31,7 @@
 #include "pmr171_cat_glue.h"   /* pmr171_hvol */
 #include "pmr171_afx.h"
 #include "pmr171_txprotect_glue.h"
+#include "txprotect.h"
 #include "pmr171_meters_glue.h"   /* pmr171_tot_timer */
 #include "pmr171_vox_glue.h"
 #include "cw_decoder.h"   /* cw_decoder_config */
@@ -121,6 +122,7 @@ static uint32_t bottom_ms, links_ms, last_ms, linked_hz;
 static bool bottom_on;
 static ua_links_t links;
 static const char *refused;   /* SET's message when the TX policy refused a value */
+static char q10_note[TXPR_Q10_NOTE];   /* fix-66-2 (Q10): power in watts against the watt limit, the figures named */
 static const char busy[] ST_BANK2 = "Not while transmitting";
 static pwrtab_edit_t pt_edit;   /* pwr-watts: the point's step and watts, saved only together */
 static uint8_t pt_edit_on;
@@ -886,10 +888,14 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_TOT:       pmr171_tot_timer = (uint8_t)v; break;   /* 40-60 s, 61 off; the TX protection reads it */
     case ST_R_PWR_W:                                       /* pwr-watts: 0 steps, else 1-50 W; the factor again */
         if (v != 0 && v < 10) { refused = "1 W at least, or steps"; return 1; }
+        if ((refused = txpr_pwr_w_refused((uint16_t)v, pmr171_watt_w, q10_note, sizeof q10_note)) != NULL) return 1;   /* Q10 */
         pmr171_pwr_w = (uint16_t)v;
         RadioManagement_SetPowerLevel(RadioManagement_GetBand(df.tune_new), ts.power_level);
         break;
-    case ST_R_WATT:      pmr171_watt_w = (uint8_t)v; break;      /* watt-protect: the TX protection reads it, 1-50 W, every band */
+    case ST_R_WATT:                                        /* watt-protect: the TX protection reads it, 1-50 W, every band */
+        if ((refused = txpr_watt_refused((uint8_t)v, pmr171_pwr_w, q10_note, sizeof q10_note)) != NULL) return 1;   /* Q10 */
+        pmr171_watt_w = (uint8_t)v;
+        break;
     case ST_R_PA_TEMP:   pmr171_pa_temp_limit = (uint8_t)v; break;   /* pa-temp-limit: 40-70 degC */
     case ST_R_METER_SCALE: pmr171_meter_scale = (uint16_t)v; break;   /* tx-meter: the meters read it at their next result */
     case ST_R_PT_SLOT:   pt_slot = (uint8_t)v; pt_edit_on = 0u; break;   /* pwr-table; another point drops a half edit */

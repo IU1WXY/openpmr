@@ -23,6 +23,7 @@
 #ifndef PMR171_TXPROTECT_H
 #define PMR171_TXPROTECT_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #define TXPR_ANY_VARIANT  0u
@@ -141,6 +142,12 @@ void          txpr_watt_text(const txpr_t *p, char *buf, unsigned n);
 /* watt-protect: the watt protection's limit at freq_hz, W: the setting, at or under the row's V/UHF cap from
  * vu_from_hz and with the frequency unknown (0). A setting out of range or no row: TXPR_WATT_MIN (sooner, never later). */
 uint8_t       txpr_watt_limit(const txpr_board_t *b, uint8_t watt_w, uint32_t freq_hz);
+/* fix-66-2 (Q10, the owner: "Yes, with a notification why"): power in watts (0.1 W, 0 steps) never over the watt
+ * limit (whole W). Each returns NULL when the new value is taken, else the refusal naming both figures, written
+ * into buf (n bytes, TXPR_Q10_NOTE is room). In steps (pwr_dw 0) there is no watts figure: never refused. */
+#define TXPR_Q10_NOTE 40u
+const char   *txpr_pwr_w_refused(uint16_t pwr_dw, uint8_t watt_w, char *buf, size_t n);
+const char   *txpr_watt_refused(uint8_t watt_w, uint16_t pwr_dw, char *buf, size_t n);
 
 /* The step-down held: fed each tick after txpr_tick with power_min and keyed, the
  * power level now, the user's level (before tune, when tuning) and the lowest level.
