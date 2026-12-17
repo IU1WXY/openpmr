@@ -237,6 +237,115 @@ static void test_meter_floors(void)
     }
 }
 
+/* meter-followup (review of #30, items 2 and 3) */
+static void test_followup(void)
+{
+    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    /* item 2: no forward, reflected over the 0.08 W floor: a fault, the most SWR, at x1 and scaled */
+    const uint16_t scales[] = { 100, 2300 };
+    for (unsigned k = 0; k < 2; k++) {
+        meters_power_t p = { .swr = 1.0f };
+        meters_power_scaled(b, 0.0f, 400.0f, 100, 100, 100, scales[k], &p);
+        CHECK(p.swr == b->swr_max, "scale %u: no forward, %.3f W reflected: SWR %.2f, want %.1f", scales[k], p.rev_w, p.swr, b->swr_max);
+        p = (meters_power_t){ .swr = 1.0f };
+        meters_power_scaled(b, 0.0f, 30.0f, 100, 100, 100, scales[k], &p);   /* about 0.03 W: under the floor */
+        CHECK(p.swr == 1.0f, "scale %u: no forward, low reflected: SWR %.2f, want 1.0", scales[k], p.swr);
+        p = (meters_power_t){ .swr = 1.0f };
+        meters_power_scaled(b, 0.0f, 0.0f, 100, 100, 100, scales[k], &p);
+        CHECK(p.swr == 1.0f, "scale %u: no carrier: SWR %.2f, want 1.0", scales[k], p.swr);
+    }
+    meters_t m;
+    meters_init(&m, METERS_PMR171, 0);
+    bool done = false;
+    for (unsigned i = 0; i < 10 && !done; i++)
+        done = meters_feed_pwr_trip(&m, 0, 400, 100, 100, 100, 100);
+    uint8_t n = 0;
+    bool trip = false;
+    for (unsigned i = 0; i < b->swr_trip_count; i++)
+        trip = meters_swr_trip(b, m.trip_swr, 3, &n);
+    CHECK(done && trip, "no forward, high reflected: trip SWR %.2f, tripped %d", m.trip_swr, trip);
+    /* item 3: the HF factor on HF; V/UHF's is not known, so the limit reads NaN (counted as over) */
+    CHECK(b->limit_x100[0] == METERS_LIMIT_X100 && b->limit_x100[1] == 0, "factors %u %u", b->limit_x100[0], b->limit_x100[1]);
+    for (unsigned vu = 0; vu < 2; vu++) {
+        meters_init(&m, METERS_PMR171, 0);
+        m.vu = vu;
+        done = false;
+        for (unsigned i = 0; i < 10 && !done; i++)
+            done = meters_feed_pwr_trip(&m, 1000, 0, 100, 100, 100, 100);
+        const float want = m.pwr.fwd_x1_w * (METERS_LIMIT_X100 / 100.0f);
+        if (!vu)
+            CHECK(done && fabsf(m.trip_fwd_w - want) <= 0.001f * want, "HF limit reads %.2f W, want %.2f", m.trip_fwd_w, want);
+        else
+            CHECK(done && m.trip_fwd_w != m.trip_fwd_w, "V/UHF limit reads %.2f W, want NaN", m.trip_fwd_w);
+    }
+}
+
+/* fix-67-1 (review of #67 on aa2f05b8) */
+static void test_fix67(void)
+{
+    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    /* 1: both detectors at their rest level (about 62 counts, tx-power-a.md) at every coupling factor up to
+     * 150: no fault, SWR 1.0, though the factor lifts reflected past 0.08 W */
+    for (unsigned c = 100; c <= 150; c++) {
+        meters_power_t p = { .swr = 1.0f };
+        meters_power_scaled(b, 62.0f, 62.0f, 100, (uint8_t)c, 100, 100, &p);
+        CHECK(p.swr == 1.0f && !p.swr_fault, "62/62, coupling %u: SWR %.2f (reflected %.3f W), want 1.0", c, p.swr, p.rev_w);
+        if (c == 150)
+            CHECK(p.rev_w >= 0.08f, "62 counts at coupling 150: %.3f W, the case the fix covers wants 0.08 W or more", p.rev_w);
+    }
+    /* a long keyed gap at 62/62, coupling 150: no trip at the lowest SWR limit */
+    meters_t m;
+    meters_init(&m, METERS_PMR171, 0);
+    uint8_t n = 0;
+    unsigned reads = 0, trips = 0;
+    for (unsigned i = 0; i < 20000; i++)
+        if (meters_feed_pwr_trip(&m, 62, 62, 100, 150, 100, 100)) {
+            reads++;
+            trips += meters_swr_trip(b, m.trip_swr, 2, &n);
+        }
+    CHECK(reads > 100 && trips == 0 && m.trip_swr == 1.0f, "62/62 gap: %u reads, %u trips, trip SWR %.2f", reads, trips, m.trip_swr);
+
+    /* 2: steady 80/20 counts (forward between the 0.05 and 0.08 W floors) after one fault read as #30 reads: 1.0 */
+    meters_power_t p = { .swr = 1.0f };
+    meters_power_scaled(b, 0.0f, 400.0f, 100, 100, 100, 100, &p);
+    CHECK(p.swr == b->swr_max && p.swr_fault, "fault read: SWR %.2f, fault %d", p.swr, p.swr_fault);
+    for (unsigned i = 0; i < 5; i++) {
+        meters_power_scaled(b, 80.0f, 20.0f, 100, 100, 100, 100, &p);
+        CHECK(p.fwd_w >= 0.05f && p.fwd_w < 0.08f, "80 counts: %.3f W, want between the floors", p.fwd_w);
+        CHECK(p.swr == 1.0f, "80/20 read %u after a fault: SWR %.2f, want 1.0", i, p.swr);
+    }
+    /* through the trip path too */
+    meters_init(&m, METERS_PMR171, 0);
+    bool done = false;
+    for (unsigned i = 0; i < 10 && !done; i++)
+        done = meters_feed_pwr_trip(&m, 0, 400, 100, 100, 100, 100);
+    CHECK(done && m.trip_swr == b->swr_max, "fault: trip SWR %.2f", m.trip_swr);
+    for (unsigned k = 0; k < 3; k++) {
+        done = false;
+        for (unsigned i = 0; i < 10 && !done; i++)
+            done = meters_feed_pwr_trip(&m, 80, 20, 100, 100, 100, 100);
+        CHECK(done && m.trip_swr == 1.0f, "80/20 after a fault, read %u: trip SWR %.2f, want 1.0", k, m.trip_swr);
+    }
+    /* a kept SWR from a real reading stays kept between the floors (the stock's rule, unchanged) */
+    p = (meters_power_t){ .swr = 1.0f };
+    meters_power_scaled(b, 1000.0f, 300.0f, 100, 100, 100, 100, &p);
+    const float real = p.swr;
+    meters_power_scaled(b, 80.0f, 20.0f, 100, 100, 100, 100, &p);
+    CHECK(real > 1.0f && real < b->swr_max && p.swr == real, "kept %.2f, read %.2f", real, p.swr);
+
+    /* 3: the threshold pinned: no forward, reflected between 0.04 and 0.08 W (before the factor) is no fault;
+     * at 0.08 W or more it is */
+    p = (meters_power_t){ .swr = 1.0f };
+    meters_power_scaled(b, 0.0f, 100.0f, 100, 100, 100, 100, &p);
+    CHECK(p.rev_w > 0.04f && p.rev_w < 0.08f, "100 counts: %.3f W, want between 0.04 and 0.08", p.rev_w);
+    CHECK(p.swr == 1.0f && !p.swr_fault, "no forward, %.3f W reflected: SWR %.2f, want 1.0", p.rev_w, p.swr);
+    p = (meters_power_t){ .swr = 1.0f };
+    meters_power_scaled(b, 0.0f, 125.0f, 100, 100, 100, 100, &p);
+    CHECK(p.rev_w >= 0.08f && p.swr == b->swr_max && p.swr_fault, "no forward, %.3f W reflected: SWR %.2f, want %.1f",
+          p.rev_w, p.swr, b->swr_max);
+    CHECK(METERS_REV_FAULT_W == 0.08f, "fault floor %.3f W", METERS_REV_FAULT_W);
+}
+
 static void test_txlast(void)
 {
     meters_txlast_t r;
@@ -281,6 +390,8 @@ int main(void)
     test_tick();
     test_meter_scale();
     test_meter_floors();
+    test_followup();
+    test_fix67();
     test_txlast();
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
     for (unsigned m = 0; m < 8; m++)
@@ -372,7 +483,7 @@ int main(void)
     CHECK(isnan(p.swr), "an SWR under 1 is invalid: NaN, not 1.0, %f", p.swr);
     /* no forward */
     meters_power(b, 0, 1000, 100, 100, 100, &p);
-    CHECK(p.fwd_w == 0.01f && p.swr == 1.0f && near(p.rev_w, bridge_w(1000, 0, 0), 1e-3), "no forward: %f %f %f", p.fwd_w, p.rev_w, p.swr);
+    CHECK(p.fwd_w == 0.01f && p.swr == b->swr_max && near(p.rev_w, bridge_w(1000, 0, 0), 1e-3), "no forward, reflected over 0.08 W: the highest SWR: %f %f %f", p.fwd_w, p.rev_w, p.swr);
     meters_power(b, 0, 0, 100, 100, 100, &p);
     CHECK(p.fwd_w == 0.01f && p.rev_w == 0.001f && p.swr == 1.0f && p.fwd_dbm == METERS_DBM_NONE, "nothing: %f %f %f", p.fwd_w, p.rev_w, p.swr);
 
