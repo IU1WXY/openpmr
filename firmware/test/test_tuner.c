@@ -173,6 +173,16 @@ static void setup(tun_t *t, pctx_t *pc, const tun_cfg_t *c)
 
 static tun_t T;   /* big: keep it off the stack */
 
+/* One 10 ms tick, keyed when the engine asked the tick before; rd: a reading of swr. */
+static void tk(tun_in_t *in, tun_out_t *out, int rd, double swr)
+{
+    double g = (swr - 1.0) / (swr + 1.0);
+    in->dt_ms = 10; in->keyed = out->key; in->power_is_lowest = 1; in->tot_s = 61;
+    in->tripped = TXPR_OK; in->ptt = 0; in->stop_key = 0;
+    in->reading = rd && in->keyed; in->fwd_w = 1.0f; in->rev_w = (float)(g * g);
+    tun_tick(&T, in, out);
+}
+
 int main(void)
 {
     pctx_t pc;
@@ -352,6 +362,107 @@ int main(void)
                   && (e[i].kept || !tun_decode(L, T.relays, &sd, &lm, &cm)) && (want_reads == 0 || T.reads == want_reads),
                   "%s, limit %u, every reading %u: result %d, %u readings", e[i].search ? "ours" : "stock", e[i].acc, e[i].at, T.result, T.reads);
         }
+    }
+    {   /* review of PR #38, point 3: no match is kept over the SWR trip */
+        tun_cfg_t ct = cstock; ct.trip_x100 = 300;
+        CHECK(tun_cfg_check(&ct) == TUN_RES_NONE && tun_accept_x100(&ct) == 285, "stock, limit 3, trip 3: up to 2.85, 95 %% of it (%u)", tun_accept_x100(&ct));
+        tun_cfg_t cl = ct; cl.search = TUN_SEARCH_LONG; cl.accept_x100 = 500;
+        CHECK(tun_accept_x100(&cl) == 285, "ours, limit 5, trip 3: up to 2.85 (%u)", tun_accept_x100(&cl));
+        tun_cfg_t c2t = cl; c2t.accept_x100 = 200; c2t.trip_x100 = 200;
+        CHECK(tun_accept_x100(&c2t) == 190, "ours, limit 2, trip 2: up to 1.90 (%u)", tun_accept_x100(&c2t));
+        cl.trip_x100 = 199; CHECK(tun_cfg_check(&cl) == TUN_RES_BAD_CFG, "trip 1.99 refused");
+        sim_t s0 = { 7.1e6, 50.0, 1.0f };
+        static uint16_t two[2][2] = { { 999, 286 }, { 999, 285 } };   /* review of PR #68: 95 % of the trip */
+        for (int i = 0; i < 2; i++) {
+            seq = two[i]; seq_n = 2;
+            setup(&T, &pc, &ct); tun_start(&T, 7100000u); run(&T, &s0, 0, 0, TXPR_OK, &pc);
+            seq = NULL;
+            CHECK((T.result == TUN_RES_MATCHED) == (i == 1) && (T.state == TUN_MATCHED) == (i == 1),
+                  "stock, limit 3, trip 3, every set at %u: result %d", two[i][1], T.result);
+        }
+    }
+    {   /* point 5: the key-up is asked only after the tick that sends the first relay set */
+        tun_cfg_t cl = cstock; cl.search = TUN_SEARCH_LONG;
+        int bad = 0, moved = 0;
+        for (int sr = 0; sr < 2; sr++) {
+            tun_in_t in; tun_out_t out; memset(&in, 0, sizeof in); memset(&out, 0, sizeof out);
+            setup(&T, &pc, sr ? &cl : &cstock); T.relays = ~0u; tun_start(&T, 7100000u);
+            int m = 0;
+            for (int i = 0; i < 5; i++) {
+                tk(&in, &out, 0, 1.0);
+                if (out.relays_changed) m++;
+                if (out.key && (out.relays_changed || !m)) bad++;
+            }
+            moved += m == 1;
+        }
+        CHECK(bad == 0 && moved == 2, "key-up after the relays: %d asked with or before them, %d searches moved once", bad, moved);
+    }
+    {   /* point 4: a meter slower than the dwell (one reading per 50 ms) */
+        tun_in_t in; tun_out_t out; memset(&in, 0, sizeof in); memset(&out, 0, sizeof out);
+        setup(&T, &pc, &cstock); tun_start(&T, 14200000u);
+        int k = 0;
+        for (int i = 0; i < 50 && k < 8; i++) { tk(&in, &out, 0, 1.0); if (in.keyed) k++; }
+        unsigned r0 = T.reads;          /* key, settle 30 ms, dwell 40 ms with no reading */
+        tk(&in, &out, 1, 1.20);         /* the first reading may hold samples from before the settle's end */
+        unsigned r1 = T.reads;
+        tk(&in, &out, 1, 5.00);
+        CHECK(k == 8 && r0 == 0 && r1 == 0 && T.reads == 1 && T.byp_read && T.byp_swr >= 495 && T.byp_swr <= 505 && T.state == TUN_TUNING,
+              "slow meter: %u readings after the dwell, %u after the first, %u after the second (bypass %u)", r0, r1, T.reads, T.byp_swr);
+        setup(&T, &pc, &cstock); tun_start(&T, 14200000u); memset(&out, 0, sizeof out);
+        for (int i = 0; i < 40; i++) tk(&in, &out, 0, 1.0);
+        CHECK(T.reads == 1 && T.byp_swr == TUN_SWR_INF && T.result == TUN_RES_NO_READING && T.state == TUN_BYPASSED,
+              "no reading at all: judged unread after the wait, and the tune ends (%u, result %d)", T.reads, T.result);
+    }
+    {   /* review of PR #68, point 1: the defaults set the trip, whatever the struct held */
+        tun_cfg_t cd; memset(&cd, 0xA5, sizeof cd); tun_cfg_default(&cd);
+        CHECK(cd.trip_x100 == 0 && tun_cfg_check(&cd) == TUN_RES_NONE, "defaults from a filled struct: trip %u, check %d", cd.trip_x100, tun_cfg_check(&cd));
+    }
+    {   /* review of PR #68, point 2: no meter readings at all: the first dwell ends the tune */
+        tun_cfg_t cl = cstock; cl.search = TUN_SEARCH_LONG;
+        for (int sr = 0; sr < 2; sr++) {
+            const tun_cfg_t *cc = sr ? &cl : &cstock;
+            tun_in_t in; tun_out_t out; memset(&in, 0, sizeof in); memset(&out, 0, sizeof out);
+            setup(&T, &pc, cc); tun_start(&T, 7100000u);
+            int keyed = 0;
+            for (int i = 0; i < 3000 && T.state == TUN_TUNING; i++) { tk(&in, &out, 0, 1.0); if (in.keyed) keyed++; }
+            unsigned most = cc->settle_ms + cc->dwell_ms + TUN_READ_WAIT_MS + 20u;
+            CHECK(T.result == TUN_RES_NO_READING && T.state == TUN_BYPASSED && T.reads == 1 && (unsigned)keyed * 10u <= most && !out.key,
+                  "%s, no meter: result %d after %u readings, keyed %d ms (at most %u)", sr ? "ours" : "stock", T.result, T.reads, keyed * 10, most);
+        }
+    }
+    {   /* review of PR #68, round 2: readings that stop mid-tune end it at that dwell */
+        tun_cfg_t cl = cstock; cl.search = TUN_SEARCH_LONG;
+        for (int sr = 0; sr < 2; sr++) {
+            const tun_cfg_t *cc = sr ? &cl : &cstock;
+            tun_in_t in; tun_out_t out; memset(&in, 0, sizeof in); memset(&out, 0, sizeof out);
+            setup(&T, &pc, cc); tun_start(&T, 7100000u);
+            for (int i = 0; i < 50 && T.state == TUN_TUNING; i++) tk(&in, &out, 1, 5.0);   /* 500 ms of a hard load */
+            int tuning = T.state == TUN_TUNING, keyed = 0;
+            for (int i = 0; i < 3000 && T.state == TUN_TUNING; i++) { tk(&in, &out, 0, 1.0); if (in.keyed) keyed++; }
+            unsigned most = cc->settle_ms + cc->dwell_ms + TUN_READ_WAIT_MS + 20u;
+            CHECK(tuning && T.result == TUN_RES_NO_READING && T.state == TUN_BYPASSED && (unsigned)keyed * 10u <= most && !out.key,
+                  "%s, readings stop at 500 ms: result %d, keyed %d ms more (at most %u)", sr ? "ours" : "stock", T.result, keyed * 10, most);
+        }
+    }
+    {   /* review of PR #68: a recalled match is held to the trip's cap too */
+        tun_cfg_t cn = cstock; cn.trip_x100 = 0;
+        static uint16_t two[2] = { 999, 290 };
+        seq = two; seq_n = 2;
+        setup(&T, &pc, &cn); tun_start(&T, 7100000u); run(&T, NULL, 0, 0, TXPR_OK, &pc);
+        seq = NULL;
+        int stored = T.result == TUN_RES_MATCHED && T.match[tun_band(7100000u)].swr_x100 >= 285;
+        T.cfg.trip_x100 = 300;   /* cap 2.85: the stored match is over it */
+        tun_result_t r1 = tun_recall(&T, 7100000u, &out);
+        int out1 = out.state == TUN_BYPASSED && !tun_decode(L, out.relays, &sd, &lm, &cm);
+        tun_key_in_t k = { .allowed = 1, .on = 1 };
+        tun_key_t k1 = tun_key(&T, &k, 1, 7100000u);   /* round 2: long TUNE tunes, never the match over the cap */
+        T.cfg.trip_x100 = 400;   /* cap 3.80 */
+        tun_key_t k2 = tun_key(&T, &k, 1, 7100000u);
+        tun_result_t r2 = tun_recall(&T, 7100000u, &out);
+        CHECK(stored && r1 == TUN_RES_NO_MATCH && out1 && r2 == TUN_RES_RECALLED && out.state == TUN_MATCHED,
+              "recall under the cap: stored %d, trip 3 gives %d, trip 4 gives %d", stored, r1, r2);
+        CHECK(k1 == TUN_KEY_START && k2 == TUN_KEY_RECALL,
+              "long TUNE under the cap: trip 3 gives %d (a tune), trip 4 gives %d (the match)", k1, k2);
     }
     {   /* bypass first (review of PR #38): a good antenna stays bypassed, never a worse set */
         sim_t s50 = { 14.2e6, 50.0, 1.0f };
