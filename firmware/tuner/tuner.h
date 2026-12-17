@@ -64,12 +64,14 @@
 #define TUN_TIME_MAX_MS     40000u  /* under TOT-TIMER's lowest, 40 s */
 #define TUN_SETTLE_DEFAULT_MS 30u   /* the stock's wait after the relays move */
 #define TUN_DWELL_DEFAULT_MS  20u
+#define TUN_READ_WAIT_MS    250u    /* past the dwell: the longest wait for a reading (TXPR_SWR_STALL_MS) */
 #define TUN_PREP_MAX_MS     1000u   /* the lowest power step and the key-up must come by then */
 #define TUN_MIN_CALC_W      0.25f   /* UHSDR's SWR_MIN_CALC_POWER: under it, unread */
 #define TUN_SWR_INF         0xFFFFu /* reflected at or above forward, or unread */
 #define TUN_SEARCH_STOCK    0u      /* the stock's short search (the default) */
 #define TUN_SEARCH_LONG     1u      /* ours: grid, lines and polish, aiming at TUN_GOOD_X100 */
 #define TUN_STOCK_MARGIN_PCT 105u   /* the stock keeps a match up to 5 % over VSWR-TUNER */
+#define TUN_TRIP_CAP_PCT      95u   /* a match at most 95 % of the SWR trip: the trip takes the larger of two readings */
 
 enum { TUN_BYPASSED = 0, TUN_MATCHED = 1, TUN_TUNING = 2 };   /* the state byte */
 
@@ -96,6 +98,7 @@ typedef struct {
     uint16_t time_limit_ms;
     uint16_t settle_ms, dwell_ms;
     uint8_t  search;                /* TUN_SEARCH_STOCK (default) or TUN_SEARCH_LONG */
+    uint16_t trip_x100;             /* the SWR trip (VSWR-THRESHOLD) x100: no match kept over it; 0 none */
 } tun_cfg_t;
 
 /* One band's stored match.  For the config store later: 8 bytes per band. */
@@ -168,6 +171,7 @@ typedef struct {
     uint32_t      phase_ms, keyed_ms;
     float         fwd_sum, rev_sum;
     uint16_t      n_read, reads;
+    uint8_t       dropped;          /* this dwell's first reading came (and was dropped) */
     /* the search */
     uint8_t       stage, side, li, ci, grid, step, dir, got_reading;
     uint8_t       best_side, best_li, best_ci, base_li, base_ci;
@@ -198,6 +202,7 @@ typedef struct {
 const tun_layout_t *tun_layout(uint8_t model, uint8_t variant);
 void         tun_cfg_default(tun_cfg_t *c);
 tun_result_t tun_cfg_check(const tun_cfg_t *c);
+uint16_t     tun_trip_cap_x100(const tun_cfg_t *c);
 uint16_t     tun_accept_x100(const tun_cfg_t *c);   /* the highest SWR x100 kept as a match */
 /* lay NULL: no tuner. */
 void         tun_init(tun_t *t, const tun_layout_t *lay, const tun_cfg_t *c, const tun_port_t *port);
