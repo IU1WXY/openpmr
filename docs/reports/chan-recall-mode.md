@@ -41,3 +41,14 @@ all pass. The scan path has no host test (its retune needs `scan_step`); it got 
 No full host suite run (the merge-check queue runs it).
 
 ## test.11
+Yes: test.11 has the same fault. The fork's tag `v1.0-beta1-test.11` (eaf48bce4, in the old fork repository)
+has `recall()` calling `set_cat_mode()` before `df.tune_new`, and `set_mode()` asking
+`RadioManagement_IsApplicableDemodMode()`. For the known-bugs list.
+
+## Firmware build
+`tools/build-uhsdr.sh firmware-pmr171` on e2f2b81d, started detached (pid 3616302); it waited on CPU
+load, then built. It had not finished when the job's call budget ran out, so bank 1 free is not known.
+
+## Next
+Read the build log's end for its result and bank 1 free (pid 3616302; log
+`scratchpad/chan-recall-mode/build1.log` of the job's session), then put them here.
