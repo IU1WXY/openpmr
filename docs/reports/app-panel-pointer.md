@@ -38,6 +38,14 @@ The fakes cover the event order these tests use. No real browser or phone was us
 - `node --test web/test/` on 8c731c7d: 330 tests, 330 passed.
 - Still not checked in a real browser by us; Aram's table is the evidence. Follow-ups not done here (left for the next review): `letGoAll()` in `closed()` and before a redraw; the report line on the second RELEASE removed after focus loss.
 
+## Follow-ups from Aram's review of 98591f16 (fix-99-2, 17 Dec 2026)
+
+- cb650924, `letGoAll()` in `closed()` and before a redraw: `web/settings-ui.js:230` `closed()` now calls `buttons.letGoAll()` (was `panel.releaseAll()` only, which left button timers running and `held` set); `connected()` calls it first, line 225, before the old `Panel` is replaced and `drawPanel()` binds the keys again. `bind()` (`web/settings.js:341`) also stops the timer of the button it replaces. New tests in `panel-buttons.test.js`: "a key bound again ... never holds from the old button's timer" and "the page lets every key go when the link closes and before the panel is drawn again" (reads `settings-ui.js`, as `activations.test.js` reads `spots-ui.js`) both fail on 8819654e; "letGoAll stops a hold not yet started and lets go of a held key, once" passes there too (a guard, not a fix).
+- `setPointerCapture` throwing: already fixed in 8c731c7d (`web/settings.js:358`, a refused capture returns before `hold`).
+- The second RELEASE: at f66e2923 the window's blur (`settings-ui.js:229`) stopped the timers and called `panel.releaseAll()` but left each button's `isHeld` set, so the pointer's later `pointerup` or `pointerleave` (line 200) sent a second RELEASE. `letGoAll()` clears `held`, so it no longer does; the test "the page hidden lets every key go" checks it. This came with 2d5c8756, so that commit was not unchanged behaviour in this one point.
+- How a held key lets go: panel or window left (blur, page hidden) and control lost: `watch()` and `follow()`, `settings.js:374-378`. Redraw: `connected()` line 225. Link closed: `app.js:200` calls `pmrViews.closed()`, which calls `letGoAll()`; with the link gone its RELEASE can't be sent (the error is dropped in `releaseAll()`), so the radio's own end of a hold decides. `settings.js:285` says the radio lets go after 5 s with no release; not checked against the firmware in this job.
+- `node --test web/test/` on cb650924: 333 tests, 333 passed. Not run in a browser.
+
 ## Next
 
 The coordinator retargets this PR to `master` once #81 merges, and runs the merge check.
