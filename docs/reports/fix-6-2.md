@@ -25,4 +25,4 @@ test_chs2 `fix62` 17974 checks 0 failed, `damaged` 1090 checks 0 failed; test_ch
 `docs/flash-design.md` doesn't describe `T_GAP` or the `H_NOHDR` rule.
 
 ## Next
-Full test_chs2 waits on a running merge check; then `tools/build-uhsdr.sh firmware-pmr171` detached, then a PR comment on #6.
+Done: findings 1-6, the PR comment on #6 (issuecomment-7804275817). Left, owed because merge checks held the machine from before 11:17 UTC to this hand-back: on 56bfdfe5 or later, `cd firmware && make build/test_chs2 && timeout 900 ./build/test_chs2` (when `pgrep -f 'tools/merge-chec[k].sh'` prints nothing), then `tools/build-uhsdr.sh firmware-pmr171` started detached. Not known yet: whether the cut sweeps (`t_migrate_cuts`, `t_copy_cuts`) still give 0 bad with the `H_NOHDR` rule.
