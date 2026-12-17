@@ -8,7 +8,7 @@ src() { if [ -n "$rev" ]; then git -C "$root" show "$rev:$1"; else cat "$root/$1
 T=$(mktemp -d "${TMPDIR:-/tmp}/test-mc.XXXXXX") || exit 2; trap 'rm -rf "${T:?}"' EXIT
 R=$T/repo; mkdir -p "$R/tools" "$R/pmr171" "$R/app" "$R/firmware" "$T/venv/bin" "$T/bin" "$T/checks"
 src tools/merge-check.sh >"$R/tools/mc-under-test.sh" && src tools/check-record.sh >"$R/tools/check-record.sh" || exit 2
-REALCAT=$(command -v cat) REALAWK=$(command -v awk); export REALCAT REALAWK
+REALCAT=$(command -v cat) REALAWK=$(command -v awk) REALGIT=$(command -v git); export REALCAT REALAWK REALGIT
 # one stub for every tool: STUB_FAIL, STUB_KILL (kills the lane that runs it) and STUB_TRUNC (empties the fw lane's
 # file, so that lane still exits 0) match against "tool args @folder"; the negative pin check exits 1, as it should
 stub='#!/bin/bash
@@ -25,6 +25,8 @@ for f in "$T/venv/bin/python" "$T"/bin/{python3,make,node,cargo,arm-none-eabi-nm
 printf '%s\n' '#!/bin/bash' 'if [ -n "$STUB_JOIN" ] && [ $# -eq 1 ] && [ "$1" = "build/mc-lanes/$STUB_JOIN.txt" ]; then "$REALCAT" "$1" | grep -vF "$STUB_JOIN_DROP"; exit 1; fi' 'exec "$REALCAT" "$@"' >"$T/bin/cat"
 # the verdict's awk (the one whose program names "want non-zero") fails with STUB_AWK set
 printf '%s\n' '#!/bin/bash' '[ -n "$STUB_AWK" ] && [[ "$*" == *"want non-zero"* ]] && exit 2' 'exec "$REALAWK" "$@"' >"$T/bin/awk"
+# git status on uhsdr/ fails with STUB_GIT set
+printf '%s\n' '#!/bin/bash' '[ -n "$STUB_GIT" ] && [ "$*" = "status --short -- uhsdr" ] && exit 128' 'exec "$REALGIT" "$@"' >"$T/bin/git"
 printf '%s\n' '#!/bin/bash' 'case "$1" in [0-9]*[GM]) shift ;; esac' 'exec "$@"' >"$R/tools/capped.sh"
 printf '%s 0\n' both firmware-pmr171 firmware-pmr171-boot firmware-pmr171-negtest firmware-pmr171-rx >"$R/tools/warnings-baseline"
 chmod +x "$T"/venv/bin/* "$T"/bin/* "$R"/tools/*; echo build/ >"$R/.gitignore"
@@ -50,6 +52,8 @@ case_ "a killed lane" "FAIL: *lanes*" "^lanes rc=[1-9]" STUB_KILL=tools/swd
 case_ "a lane that exits 0 with a phase missing" "FAIL: *missing*" "fw 0, cargo" STUB_TRUNC=hamlib
 case_ "a failed join that loses a failing line" "FAIL: *" "" STUB_FAIL=tools/swd STUB_JOIN=4-host STUB_JOIN_DROP="swd tests"
 case_ "a failed verdict awk" "FAIL: *" "" STUB_AWK=1
+case_ "a failed layout check under flash free" "FAIL: *flash free*" "" STUB_FAIL=check-pmr171-layout
+case_ "a failed git status under uhsdr dirty" "FAIL: *uhsdr dirty*" "" STUB_GIT=1
 # busy(): at 99 % CPU a build waits, unless PMR171_BUILD_CPU_WAIT=0 (the merge check's builds); low memory still waits
 b=$(src tools/build-uhsdr.sh | sed -n '/^busy() {/,/^}/p')
 bz() { ( eval "$b"; cpu_ticks() { local t; t=$(( $(cat "$T/ticks") + 100 )); echo $t >"$T/ticks"; echo "$t 0"; }
