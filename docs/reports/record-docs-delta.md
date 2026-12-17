@@ -25,5 +25,14 @@ Not changed. It runs only as the pre-push hook on a direct push of `master`, the
 - Before the change (new tests against the old scripts): 51 passed, 2 failed (the motivating case and the newer-FAIL message).
 - On c053a73a: pr-merge tests 53 passed, 0 failed. No other suite run (brief: only these).
 
+## Round 2: Aram's review (17 Dec 2026)
+Merged `origin/master` first (71 commits, no conflicts): 2685cb1e. Tests in 1242baa0 and e7f16bae, fix in 5f5da986.
+1. Submodule move hidden by `ignore = all`: `docs_delta`'s `git diff-tree` and the docs-only loop's `git diff` now pass `--ignore-submodules=none`. Tests: `docs_delta` on a gitlink move plus a report, a pull request with that delta from a checked tree, and a docs-only pull request with a gitlink move, each with `ignore = all` in `.gitmodules`.
+2. Files added after the checked tree: of the two fixes offered, the safer one. When an earlier tree's record stands, `pr-merge.sh` runs the public-tree check on the head (recorded as docs-check for the head's tree) and refuses on a FAIL. `docs_only` is unchanged. Test: a `.github/ISSUE_TEMPLATE/key.pem` added after a passed check refuses; the motivating case now also needs the check's pass line.
+3. Follow-up: a merge-check record met in the walk with no well-formed `time` line (`YYYY-MM-DDTHH:MM:SSZ`) or no `result pass`/`result FAIL...` line refuses. Tests: time line removed, time cut off, result line removed.
+- On e7f16bae (new tests, old scripts): 51 passed, 9 failed; the first six are the new cases, the rest follow from the old script merging them (master moved).
+- On 5f5da986: pr-merge tests 60 passed, 0 failed. No other suite run.
+- Cost: a docs-only delta now runs the public-tree check (about 30 s) where it ran none.
+
 ## Next
 Coordinator: review (it changes a merge gate) and merge.
