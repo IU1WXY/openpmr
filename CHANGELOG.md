@@ -5,6 +5,7 @@
 ### Transmit and protection
 
 - The watt protection is always on now, with one limit for every band (Settings › Transmit, 1 to 50 W, default 21 W; VHF and UHF stop at 6 W at most). There is no off: if you had the watt limit off, it is on after this update. It acts on real watts only once Power meter scale is set; until then it can act above the limit you set. Once the scale is set, power step 25 can go over 21 W on some HF bands, so the default can trip there. Built and tested on a computer, not yet tried on the radio. <!-- TX -->
+- Auto tune at SWR (Settings › Radio) is on by default now, at 2.0: once the Antenna tuner setting is on, the tuner tunes when the SWR goes above 2.0. The Antenna tuner setting itself stays off by default, so nothing tunes until you turn it on. A radio that already has this setting saved keeps its value. Built and tested on a computer, not yet tried on the radio. <!-- TX -->
 
 ## 1.0-beta1-test.11 - 2026-12-15
 

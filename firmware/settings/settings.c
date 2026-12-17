@@ -427,7 +427,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 566, 8, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "Antenna tuner", "", "", o_offon, NULL,
       "The radio's own tuner, off by default. Tunes are held off for now: its relays are untested." },
     { 567, 8, ST_LIST, ST_F_TX, A, 1, 14, 80, 1, "Auto tune at SWR", "", "", o_swr, NULL,
-      "Off by default. Else the tuner tunes when the SWR goes above this, once tunes are allowed." },
+      "2.0 by default. The tuner tunes when the SWR goes above this, once it is on. Off: never." },
     { 568, 8, ST_LIST, ST_F_TX, A, 1, 15, 80, 1, "Tuner accepts SWR", "", "", o_swr + 1, NULL,
       "The highest SWR a tune keeps as a match (5 % more with the stock search)." },
     { 877, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Tuner search", "", "", o_tsearch, NULL,

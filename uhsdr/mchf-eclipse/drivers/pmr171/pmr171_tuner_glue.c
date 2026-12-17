@@ -44,7 +44,7 @@
 #include <string.h>
 
 uint8_t pmr171_tuner_on = 0;
-uint8_t pmr171_tuner_auto = PMR171_TUNER_AUTO_OFF;
+uint8_t pmr171_tuner_auto = PMR171_TUNER_AUTO_DEFAULT;
 uint8_t pmr171_tuner_accept = TUN_ACCEPT_DEFAULT / 10u;
 uint8_t pmr171_tuner_time = TUN_TIME_DEFAULT_MS / 1000u;
 uint8_t pmr171_tuner_steps = TUN_STEPS_DEFAULT / 10u;
