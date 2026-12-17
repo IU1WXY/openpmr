@@ -857,6 +857,14 @@ static void RadioManagement_Pmr171RxTune(void)
 
 bool RadioManagement_IsTxAtZeroIF(uint8_t dmod_mode, uint8_t digital_mode)
 {
+#ifdef PMR171_BOARD
+    // cw-fix (docs/reports/cw-pitch.md): a CW tone near DC is cut after the codec, so CW's power followed the pitch.
+    // CW goes out at the translate frequency instead, as FM (TxProcessor_CW, txc_si_offset).
+    if (dmod_mode == DEMOD_CW)
+    {
+        return false;
+    }
+#endif
     return  (
                 dmod_mode == DEMOD_CW ||
                 (dmod_mode == DEMOD_DIGI &&

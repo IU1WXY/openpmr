@@ -99,6 +99,12 @@ int32_t Pmr171TxCarrier_CwOffset(uint32_t hz)
     return txc_cw_offset(&in);
 }
 
+/* cw-fix: CW's TX baseband to its envelope on 0 Hz (txc_cw_envelope); TxProcessor_CW then shifts it as SSB */
+void Pmr171TxCarrier_CwEnvelope(float *i, float *q, uint16_t n)
+{
+    txc_cw_envelope(i, q, n);
+}
+
 int Pmr171TxCarrier_IfRefused(uint32_t hz)
 {
     txc_in_t in;

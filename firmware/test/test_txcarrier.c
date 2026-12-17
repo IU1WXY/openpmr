@@ -321,7 +321,7 @@ int main(void)
             const int64_t rf = (int64_t)bk_hz * 10 - (int64_t)out / 4 + tr[m];
             CHECK(rf == 14200000, "iq mode %d: RF %lld, not the dial", (int)m, (long long)rf);
         }
-        CHECK(txc_si_offset(4, TXC_CW, 0, TXC_IQ_PLAIN) == 0 && txc_si_offset(3, TXC_SSB, 1, TXC_IQ_PLAIN) == 0
+        CHECK(txc_si_offset(4, TXC_CW, 0, TXC_IQ_PLAIN) == -12000 && txc_si_offset(3, TXC_SSB, 1, TXC_IQ_PLAIN) == 0
               && txc_si_offset(5, TXC_SSB, 0, TXC_IQ_PLAIN) == 0 && txc_si_offset(-1, TXC_AM, 0, TXC_IQ_PLAIN) == 0
               && txc_si_offset(1, TXC_AM, 0, TXC_IQ_PLAIN) == 6000 && txc_si_offset(2, TXC_FM, 0, TXC_IQ_PLAIN) == -6000,
               "no offset in CW, at zero IF or outside 1-4");
@@ -574,36 +574,35 @@ int main(void)
             in.cw_lsb ^= 1u;   /* sideband-free round 5: either side, the carrier stays at the dial */
             CHECK(txc_cw_offset(&in) == 0, "CW mode %u, other side: no offset", m);
         }
-        in.cw_offset_mode = 6; in.cw_lsb = 0;
-        CHECK(txc_cw_offset(&in) == 600, "CW-U shift: + sidetone (%d)", (int)txc_cw_offset(&in));
-        in.cw_offset_mode = 7; in.cw_lsb = 1;
-        CHECK(txc_cw_offset(&in) == -600, "CW-L shift: - sidetone (%d)", (int)txc_cw_offset(&in));
-        in.cw_offset_mode = 8; in.cw_lsb = 0; in.tune = 1;
-        CHECK(txc_cw_offset(&in) == 750, "CW-U shift, tune: + 750 (%d)", (int)txc_cw_offset(&in));
-        in.cw_lsb = 1;
-        CHECK(txc_cw_offset(&in) == -750, "CW-L shift, tune: - 750 (%d)", (int)txc_cw_offset(&in));
-        in.iq_path = TXC_IQ_MIRROR;
-        CHECK(txc_cw_offset(&in) == 750, "mirrored exciter: negated (%d)", (int)txc_cw_offset(&in));
-        in.iq_path = TXC_IQ_PLAIN; in.tune = 0; in.cw_offset_mode = 9;
-        CHECK(txc_cw_offset(&in) == 0, "CW mode 9: no offset");
+        /* cw-fix: the owner's yes (17 Dec 2026): the carrier on the dial in the shift modes 6-8 too, no BK4819 offset */
+        for (uint8_t m = 6; m <= 9; m++)
+        {
+            for (unsigned v = 0; v < 8; v++)
+            {
+                in.cw_offset_mode = m; in.cw_lsb = v & 1u; in.tune = (v >> 1) & 1u;
+                in.iq_path = (v & 4u) ? TXC_IQ_MIRROR : TXC_IQ_PLAIN;
+                CHECK(txc_cw_offset(&in) == 0, "CW mode %u (%u): no offset (%d)", m, v, (int)txc_cw_offset(&in));
+            }
+        }
+        in.iq_path = TXC_IQ_PLAIN; in.tune = 0;
         in.cw_offset_mode = 6; in.mode = TXC_SSB;
         CHECK(txc_cw_offset(&in) == 0, "USB: no CW offset");
         /* key-ups: BK4819 at dial + IF + offset, Si5351 with no offset, the HF tail */
-        const want_t t0[] = HF_TAIL(59200000u, 2), tu[] = HF_TAIL(59200600u, 2), tl[] = HF_TAIL(59199400u, 2);
+        const want_t t0[] = HF_TAIL(59200000u, 2), tu[] = HF_TAIL(59200000u, 2), tl[] = HF_TAIL(59200000u, 2);
         in = base(14200000u, TXC_CW);
         in.cw_sidetone_hz = 600;
         key_if("CW 14.2 mode 0", &in, 59200000u, t0, sizeof t0 / sizeof t0[0]);
         in.cw_offset_mode = 6;
-        key_if("CW-U 14.2 shift", &in, 59200600u, tu, sizeof tu / sizeof tu[0]);
+        key_if("CW-U 14.2 shift", &in, 59200000u, tu, sizeof tu / sizeof tu[0]);
         in.cw_offset_mode = 7; in.cw_lsb = 1;
-        key_if("CW-L 14.2 shift", &in, 59199400u, tl, sizeof tl / sizeof tl[0]);
+        key_if("CW-L 14.2 shift", &in, 59200000u, tl, sizeof tl / sizeof tl[0]);
         in = base(7030000u, TXC_CW);
         in.cw_offset_mode = 8; in.cw_lsb = 1; in.tune = 1; in.cw_sidetone_hz = 600;
-        const want_t t7[] = HF_TAIL(52029250u, 2);
-        key_if("CW-L 7.03 shift, tune", &in, 52029250u, t7, sizeof t7 / sizeof t7[0]);
+        const want_t t7[] = HF_TAIL(52030000u, 2);
+        key_if("CW-L 7.03 shift, tune", &in, 52030000u, t7, sizeof t7 / sizeof t7[0]);
         txc_seq_t s;
         in.cw_lsb = 0;
-        CHECK(txc_retune(&in, &s) == TXC_MAY && s.op[s.n - 2u].v == LO(52030750u), "CW retune: the offset kept");
+        CHECK(txc_retune(&in, &s) == TXC_MAY && s.op[s.n - 2u].v == LO(52030000u), "CW retune: on the dial");
     }
     /* cw-fix (docs/reports/cw-pitch.md, cw-fix.md): the carrier on the dial in every CW offset mode, 0-8 (the owner's
      * yes, 17 Dec 2026), at pitches 400, 750 and 1500 Hz, either side, tune or not, plain or mirrored exciter, each
