@@ -1404,6 +1404,25 @@ static void case_save_batch_fails(void)
     CHECK(Flash_UpdateVariable(40, 0x222u) == HAL_OK);
     CHECK(Flash_Init() == HAL_OK && Flash_ReadVariable(40, &v) == 0 && v == 0x222u);
 }
+/* fix-6-5 1: more than a batch changed: the mid-save batch fails, the rest goes in, and SaveEnd still
+ * reports the failure (the caller's retval is overwritten by each later entry that goes well) */
+static void case_save_batch_mid_fails(void)
+{
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    Pmr171Flash_SaveBegin();
+    drop_period = 1;
+    uint16_t last = HAL_OK;
+    for (uint16_t id = 100; id < 148; id++) last = Flash_UpdateVariable(id, (uint16_t)(id + 0x400u));
+    CHECK(last != HAL_OK);                                   /* the 48th fills the batch, and its write fails */
+    drop_period = 0;
+    for (uint16_t id = 148; id < 152; id++) CHECK(Flash_UpdateVariable(id, (uint16_t)(id + 0x400u)) == HAL_OK);
+    CHECK(Pmr171Flash_SaveEnd() != HAL_OK);
+    uint16_t v = 0;
+    CHECK(Flash_Init() == HAL_OK && Flash_ReadVariable(151, &v) == 0 && v == 151u + 0x400u);
+    Pmr171Flash_SaveBegin();                                 /* the next save starts clean */
+    CHECK(Flash_UpdateVariable(160, 1u) == HAL_OK && Pmr171Flash_SaveEnd() == HAL_OK);
+}
 /* store-v2-fix 6: a valid page beside a receiving one (a v1 transfer cut): the receive page's records first */
 static void fw_put(uint32_t addr, const void* w) { memcpy((void*)(uintptr_t)addr, w, FW); programmed[(addr - WIN_BASE) / FW] = 1; }
 static void case_valid_beside_receive(void)
@@ -1618,6 +1637,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "v1: a valid page, either sector, the other erased or stock", case_v1_valid },
     { "store-v2-fix 5: a save's settings six a word", case_save_batch },
     { "store-v2-fix-3 4: a batched save that fails", case_save_batch_fails },
+    { "fix-6-5 1: a mid-save batch that fails", case_save_batch_mid_fails },
     { "store-v2-fix 6: valid page beside a receiving one", case_valid_beside_receive },
     { "v1: power lost while copying (valid and receiving)", case_v1_copying },
     { "v1: power lost while marking the copy valid (DONE)", case_v1_done },

@@ -1046,6 +1046,7 @@ uint16_t Flash_Init(void)
 static uint16_t pmr171_batch_id[PMR171_BATCH], pmr171_batch_val[PMR171_BATCH];
 static uint32_t pmr171_batch_n;
 static bool pmr171_batching;
+static uint16_t pmr171_batch_err;   /* fix-6-5 1: the first failed batch since SaveBegin, for SaveEnd */
 static uint16_t pmr171_batch_flush(void)
 {
     uint16_t retval = HAL_OK;
@@ -1100,7 +1101,16 @@ uint16_t Flash_WriteVariable(uint16_t addr, uint16_t value)
         pmr171_batch_id[pmr171_batch_n] = addr;
         pmr171_batch_val[pmr171_batch_n] = value;
         pmr171_batch_n++;
-        return pmr171_batch_n < PMR171_BATCH ? HAL_OK : pmr171_batch_flush();
+        if (pmr171_batch_n < PMR171_BATCH)
+        {
+            return HAL_OK;
+        }
+        const uint16_t retval = pmr171_batch_flush();   /* a full batch goes mid-save: its error waits for SaveEnd */
+        if (retval != HAL_OK && pmr171_batch_err == HAL_OK)
+        {
+            pmr171_batch_err = retval;
+        }
+        return retval;
     }
     const uint16_t retval = Pmr171Store_SetPut(addr, value) == 0 ? HAL_OK : HAL_ERROR;
     pmr171_store_state[1] = ((pmr171_store_state[1] & 0xFFFF0000u) + 0x10000u) | retval;
@@ -1109,12 +1119,16 @@ uint16_t Flash_WriteVariable(uint16_t addr, uint16_t value)
 void Pmr171Flash_SaveBegin(void)
 {
     (void)pmr171_batch_flush();
+    pmr171_batch_err = HAL_OK;
     pmr171_batching = true;
 }
 uint16_t Pmr171Flash_SaveEnd(void)
 {
     pmr171_batching = false;
-    return pmr171_batch_flush();
+    const uint16_t retval = pmr171_batch_flush();
+    const uint16_t first = pmr171_batch_err;
+    pmr171_batch_err = HAL_OK;
+    return first != HAL_OK ? first : retval;   /* fix-6-5 1: any failed batch of this save */
 }
 
 int Pmr171Flash_KeyGet(uint8_t slot, uint8_t rec[48])
