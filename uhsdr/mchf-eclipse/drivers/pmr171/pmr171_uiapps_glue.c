@@ -2578,7 +2578,7 @@ static void rs_page_draw(void)
     const uint16_t bg = col(c->bg), fg = col(c->fg);
     rect(0, 0, W, FU_LEFT_Y, bg);
     fu_centre(30, ua_rs_title, fg, bg, F17B);
-    const char *const *ln = s.store_closed == 2u ? ua_rs_other : ua_rs_lines;   /* store-asks 3: another build's store */
+    const char *const *ln = s.store_closed == 2u ? ua_rs_other : s.store_closed == 3u ? ua_rs_moved : ua_rs_lines;   /* store-asks 3: another build's store */
     for (unsigned i = 0; i < UA_RS_LINES; i++) { fu_centre(62 + 20 * (int)i, ln[i], fg, bg, F11); }
     fu_key_box(128, ua_rs_yes, true, fg, col(c->strip));
     fu_key_box(168, fu_no, false, fg, col(c->strip));

@@ -229,10 +229,9 @@ static void scan_log(struct chs2 *s, int i, uint32_t w, bool v1)
     while (w < WORDS) {
         const uint8_t *e = b + w * FW;
         if (!rdok(s, i, w)) {
-            if (gap < 0) {
+            if (gap < 0)
                 gap = (int32_t)w;
-                gap_id = -1;                /* unreadable: its name can't be read */
-            }
+            gap_id = -1;                    /* unreadable: its name can't be read; fix-123-1 4: or a longer run */
             s->next = (uint16_t)++w;
             continue;
         }
@@ -253,6 +252,8 @@ static void scan_log(struct chs2 *s, int i, uint32_t w, bool v1)
             gap = (int32_t)w;
             gap_id = e[0] == TAG0 && e[1] == T_SET && e[2] == 1u && e[3] == 0u && rd16(e + 4) < CHS2_SETTINGS
                      ? (int32_t)rd16(e + 4) : -1;
+        } else if (!ok) {
+            gap_id = -1;                  /* fix-123-1 4: a second bad entry in the run: none named */
         } else if (ok && gap >= 0) {      /* a cut tears only the last write, which the next save marks */
             if (!v1 && !(e[1] == T_GAP && w - (uint32_t)gap <= a))
                 s->lost_set = (int16_t)(s->lost++ == 0u ? gap_id : -1);
@@ -396,6 +397,14 @@ bool chs2_damaged(const struct chs2 *s) { return s->damaged; }
 bool chs2_in_use(const struct chs2 *s) { return s && s->active >= 0; }
 unsigned chs2_lost(const struct chs2 *s) { return s ? s->lost : 0u; }
 int chs2_lost_set(const struct chs2 *s) { return s && s->lost == 1u ? s->lost_set : -1; }
+unsigned chs2_good_sectors(const struct chs2 *s)
+{
+    unsigned m = 0;
+    for (int i = 0; s && i < 2; i++)
+        if (s->kind[i] == H_V2 || s->kind[i] == H_V1)
+            m |= 1u << i;
+    return m;
+}
 unsigned chs2_reset_sectors(const struct chs2 *s)
 {
     if (!s || !s->damaged)

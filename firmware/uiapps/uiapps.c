@@ -235,14 +235,19 @@ unsigned ua_set_rows(const ua_state_t *s, uint16_t *o)   /* settings-time: a row
 }
 const char ua_rs_title[] = "Reset store, restart?";
 const char *const ua_rs_lines[UA_RS_LINES] = {
-    "Settings and keys as before the",    /* store-v2-fix-5 1: SetPut and KeyPut went */
-    "move: later changes are lost, and",  /* to 12-13 only after the move */
-    "channels not in the app's backup.",
+    "Switch off and on first. Goes back", /* fix-123-1 3: a power-off clears the count */
+    "to before the move: later changes,", /* store-v2-fix-5 1: SetPut and KeyPut went */
+    "channels not in app's backup lost.", /* to 12-13 only after the move */
 };
 const char *const ua_rs_other[UA_RS_LINES] = {   /* store-asks 3: READ ONLY, TX OFF or not moved */
     "Erases the store the other build",
     "wrote, its channels, settings and",
     "keys: ours start as before the move.",
+};
+const char *const ua_rs_moved[UA_RS_LINES] = {   /* fix-123-1 1: not moved, the earlier build's channels */
+    "Erases channels the earlier build",
+    "saved: those not in the app's",
+    "backup lost; settings, keys kept.",
 };
 const char ua_rs_yes[] = "Yes, reset";
 const char ua_rs_refused[] = "Not reset: in TX, or the erase failed";

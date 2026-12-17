@@ -35,7 +35,6 @@ _Static_assert(CHAN_EXT_SIZE == CHANSTORE_EXT_SIZE, "channel_manager's ext is th
 static struct chs2 cs;          /* store-v2: channels, settings and keys in one store */
 static bool cs_open;
 static bool cs_closed;            /* three faults in a row at boot: not opened */
-static bool cs_other;             /* store-asks 3: another build's store (READ ONLY, TX OFF) or not moved: Reset store offered */
 static bool first_start;          /* no store of ours at this boot: the channel sets go in */
 static const char *note;           /* for the screen, once */
 static uint16_t import_skipped;    /* records out of range at the last import */
@@ -121,7 +120,12 @@ static char lost_buf[sizeof LOST_NOTE + ST_LABEL_W];
 static const char *lost_note(void)
 {
     const int id = chs2_lost_set(&cs);
-    const int row = id >= 0 ? st_find((unsigned)id) : -1;
+    int row = -1;                                /* fix-123-1 4: an id that holds several settings: none named */
+    for (unsigned i = 0; id >= 0 && i < ST_ROWS; i++)
+        if (st_table[i].key == (unsigned)id)
+            row = row < 0 ? (int)i : ST_ROWS;
+    if (row == ST_ROWS)
+        row = -1;
     const char *l = row >= 0 ? st_table[row].label : NULL;
     const size_t n = l != NULL ? strlen(l) : 0u;
     if (n == 0u || n >= ST_LABEL_W)
@@ -147,7 +151,6 @@ static void chan_open(void)
         note = chs2_in_use(&cs) ? "CH STORE READ ONLY" : "STORE READ ONLY, TX OFF";   /* no settings: TX off */
     else if (chs2_lost(&cs))                     /* fix-6-2 2: a save in the log failed its check: shown once, */
         note = lost_note();                      /* TX stays on; the next copy keeps the older value */
-    cs_other = chs2_readonly(&cs) && !chs2_in_use(&cs);   /* store-asks 3: STORE READ ONLY, TX OFF */
     if (chs2_needs_migration(&cs)) {             /* once: the settings page, its keys and CHS1 (or the stock's channels) move in */
         first_start = chs2_import_ok(&cs);        /* only when neither sector holds our magic */
         if (first_start && import_ready()) {
@@ -156,10 +159,7 @@ static void chan_open(void)
             mig_src.chan = chanimport_src;
         }
         if (chs2_migrate(&cs, &mig_src, true) != CHS_OK)
-        {
             note = "STORE NOT MOVED, TX OFF: RESTART";   /* the old stores stay whole: the next boot tries again */
-            cs_other = true;                     /* store-asks 3: or Reset store erases them */
-        }
         import_skipped = mig_im.skipped;
     }
     (void)chs2_service(&cs, may_erase());   /* boot: an erase left from the last session */
@@ -174,7 +174,7 @@ void Pmr171Chan_Init(void)
      * through clears that count, so a fault then a good start never adds up */
     if (Pmr171Fault_StoreFaults() >= PMR171_FAULTS_CLOSE || Pmr171Fault_Count() >= PMR171_FAULTS_CLOSE) {
         cs_closed = true;
-        note = "STORE CLOSED, TX OFF";
+        note = "STORE CLOSED, TX OFF\nSWITCH OFF AND ON";   /* fix-123-1 3: the count goes at a power-off */
         return;
     }
     store_in();
@@ -187,9 +187,24 @@ int Pmr171Chan_Closed(void)
     return cs_closed ? 1 : 0;
 }
 
+/* fix-123-1 2: worked out from the store each time, so a save that completes the move ends the offer */
 int Pmr171Chan_ResetOffer(void)
 {
-    return cs_closed ? 1 : cs_other ? 2 : 0;
+    if (cs_closed)
+        return 1;
+    if (!cs_open)
+        return 0;
+    if (chs2_readonly(&cs) && !chs2_in_use(&cs))
+        return 2;                                /* STORE READ ONLY, TX OFF: another build's store */
+    if (chs2_needs_migration(&cs) && !chs2_blank(&cs))
+        return 3;                                /* fix-123-1 1: not moved, the earlier build's channels kept */
+    return 0;                                    /* not moved with no old store: a restart tries again */
+}
+
+static int erase_sectors(unsigned m)
+{
+    return ((m & 1u) && Pmr171Flash_ChanErase(CHANSTORE_SECTOR_A) != 0)
+        || ((m & 2u) && Pmr171Flash_ChanErase(CHANSTORE_SECTOR_B) != 0) ? -1 : 0;
 }
 
 /* store-v2-fix-3 5: the way out of a closed store, the user's choice after a confirm. Only sectors
@@ -198,12 +213,12 @@ int Pmr171Chan_ResetOffer(void)
  * again. 0: not closed, in TX, or an erase failed (the store stays closed). */
 int Pmr171Chan_ResetStore(void)
 {
-    if (!(cs_closed || cs_other) || !may_erase())   /* store-asks 3: another build's store too, after its confirm */
+    if (Pmr171Chan_ResetOffer() == 0 || !may_erase())   /* store-asks 3: another build's store too, after its confirm */
         return 0;
     /* fix-6-2 4: a damaged store keeps a good copy beside it (ours, or CHS1 with test.11's channels) */
     const unsigned m = chs2_damaged(&cs) ? chs2_reset_sectors(&cs) : 3u;
-    if (((m & 1u) && Pmr171Flash_ChanErase(CHANSTORE_SECTOR_A) != 0)
-        || ((m & 2u) && Pmr171Flash_ChanErase(CHANSTORE_SECTOR_B) != 0))
+    const unsigned good = chs2_good_sectors(&cs);   /* fix-123-1 1: a good copy last: a failed erase */
+    if (erase_sectors(m & ~good) != 0 || erase_sectors(m & good) != 0)   /* before it stops with it whole */
         return 0;
     Pmr171Fault_StoreClear();
     return 1;
