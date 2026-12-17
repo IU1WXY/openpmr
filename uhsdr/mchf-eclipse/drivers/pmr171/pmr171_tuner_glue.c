@@ -466,12 +466,20 @@ int Pmr171Tuner_State(uint8_t *state, uint8_t *band, uint16_t *swr_x100, uint16_
     return 1;
 }
 
-/* ---- the tuner memory (tuner-memory): TUN_MEM_N slots, 2 ids each, from EEPROM_PMR171_TUNER_MATCH
- * (571-618, today's 12 band records' ids); EEPROM_PMR171_TUNER_MEM marks the new form ----- */
+/* ---- the tuner memory (tuner-memory): TUN_MEM_N slots, A and B from EEPROM_PMR171_TUNER_MATCH
+ * (571-618, today's 12 band records' ids), C (the SWR and the check) from EEPROM_PMR171_TUNER_SWR;
+ * EEPROM_PMR171_TUNER_MEM marks the new form ----- */
+_Static_assert(EEPROM_PMR171_TUNER_SWR + TUN_MEM_N <= EEPROM_FIRST_UNUSED && TUN_MEM_IDS == 3u * TUN_MEM_N,
+               "the tuner memory's C ids must be below EEPROM_FIRST_UNUSED");
+static uint16_t mem_id(unsigned i)
+{
+    return (uint16_t)(i < 2u * TUN_MEM_N ? EEPROM_PMR171_TUNER_MATCH + i : EEPROM_PMR171_TUNER_SWR + (i - 2u * TUN_MEM_N));
+}
+
 static void write_changed(const uint16_t v[TUN_MEM_IDS])
 {
-    for (int i = (int)TUN_MEM_IDS - 1; i >= 0; i--) {   /* the highest first: a power cut leaves each band readable */
-        const uint16_t id = (uint16_t)(EEPROM_PMR171_TUNER_MATCH + (unsigned)i);
+    for (int i = (int)TUN_MEM_IDS - 1; i >= 0; i--) {   /* C first: a power cut half-way fails the slot's check, never a wrong match */
+        const uint16_t id = mem_id((unsigned)i);
         uint16_t now = 0;
         if (ConfigStorage_ReadVariable(id, &now) != 0 || now != v[i])
             (void)ConfigStorage_WriteVariable(id, v[i]);   /* only what changed */
@@ -495,7 +503,7 @@ void Pmr171Tuner_LoadMatches(void)
 {
     uint16_t v[TUN_MEM_IDS], mark = 0;
     for (unsigned i = 0; i < TUN_MEM_IDS; i++)
-        if (ConfigStorage_ReadVariable((uint16_t)(EEPROM_PMR171_TUNER_MATCH + i), &v[i]) != 0)
+        if (ConfigStorage_ReadVariable(mem_id(i), &v[i]) != 0)
             v[i] = 0;
     if (ConfigStorage_ReadVariable(EEPROM_PMR171_TUNER_MEM, &mark) != 0)
         mark = 0;

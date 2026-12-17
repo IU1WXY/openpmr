@@ -186,13 +186,23 @@ static const tun_match_t *bm(unsigned band)
 }
 
 /* tuner-memory: a match for each part of a band */
+/* A match put straight into slot k, with its SWR (1.20 when none) and check, as tun_mem_store sets them */
+static void put(tun_t *t, unsigned k, tun_match_t m)
+{
+    uint16_t e[3];
+    if (!m.swr_x100) m.swr_x100 = 120u;
+    tun_mem_encode(&m, e);
+    m.chk = tun_mem_check(k, e[0], e[1], m.swr_x100);
+    t->mem[k] = m;
+}
+
 static void test_mem(void)
 {
     pctx_t pc; tun_cfg_t c; tun_out_t o; _Bool near;
     tun_cfg_default(&c);
     setup(&T, &pc, &c);
     /* store and recall by part; the position is quantized to the band's unit (20 m: 500 Hz) */
-    int a = tun_mem_store(&T, 14100240u, 0, 0x01, 0x02), b = tun_mem_store(&T, 14300000u, 1, 0x04, 0x08);
+    int a = tun_mem_store(&T, 14100240u, 0, 0x01, 0x02, 120u), b = tun_mem_store(&T, 14300000u, 1, 0x04, 0x08, 120u);
     CHECK(a >= 0 && b >= 0 && a != b && T.mem[a].pos == 200 && tun_mem_hz(&T.mem[a]) == 14100000u, "store by part");
     CHECK(tun_reach_hz(&T, 14100000u) == 70500u, "reach +-0.5 %%: %u", tun_reach_hz(&T, 14100000u));
     CHECK(tun_mem_pick(&T, 14105000u, &near) == a && near && tun_mem_pick(&T, 14250000u, &near) == b && near, "pick in reach");
@@ -201,15 +211,15 @@ static void test_mem(void)
     CHECK(tun_recall(&T, 14300000u, &o) == TUN_RES_RECALLED && T.relays == tun_pattern(L, 1, 0x04, 0x08) && o.relays_changed, "recall another part");
     CHECK(tun_recall(&T, 7100000u, &o) == TUN_RES_NO_MATCH && T.state == TUN_BYPASSED && T.slot == -1, "none on the band: bypassed");
     /* overlapping reaches: the one in use holds while the dial is in its reach */
-    int d = tun_mem_store(&T, 14200000u, 0, 0x10, 0x20);
+    int d = tun_mem_store(&T, 14200000u, 0, 0x10, 0x20, 120u);
     (void)tun_recall(&T, 14100000u, &o);
     CHECK(tun_recall(&T, 14160000u, &o) == TUN_RES_RECALLED && T.slot == a && !o.relays_changed, "in reach: nothing moves");
     CHECK(tun_recall(&T, 14175000u, &o) == TUN_RES_RECALLED && T.slot == d && o.relays_changed, "out of its reach: the nearest");
-    CHECK(tun_mem_store(&T, 14120000u, 1, 0x03, 0x03) == a && T.mem[a].pos == 240, "within reach: replaces");
+    CHECK(tun_mem_store(&T, 14120000u, 1, 0x03, 0x03, 120u) == a && T.mem[a].pos == 240, "within reach: replaces");
     {   /* midway between two matches (14.0 and 14.35 MHz, both out of reach): small dial moves move no relays */
         tun_t H; pctx_t hp; tun_out_t ho;
         setup(&H, &hp, &c);
-        const int lo = tun_mem_store(&H, 14000000u, 0, 0x01, 0x01), hi = tun_mem_store(&H, 14350000u, 1, 0x02, 0x02);
+        const int lo = tun_mem_store(&H, 14000000u, 0, 0x01, 0x01, 120u), hi = tun_mem_store(&H, 14350000u, 1, 0x02, 0x02, 120u);
         (void)tun_recall(&H, 14174000u, &ho);
         unsigned moves = 0;
         for (unsigned k = 0; k < 10u; k++) {
@@ -220,18 +230,18 @@ static void test_mem(void)
         CHECK(tun_recall(&H, 14240000u, &ho) == TUN_RES_RECALLED && H.slot == hi && ho.relays_changed, "nearer by more: it moves (slot %d, hi %d, changed %d)", H.slot, hi, ho.relays_changed);
     }
     /* the fallback: a carried-over match anywhere on its band, replaced by the first part stored there */
-    T.mem[20] = (tun_match_t){ .stored = 1, .band = 3, .side = 1, .l_mask = 7, .c_mask = 9, .pos = TUN_POS_ANY };
+    put(&T, 20, (tun_match_t){ .stored = 1, .band = 3, .side = 1, .l_mask = 7, .c_mask = 9, .pos = TUN_POS_ANY });
     CHECK(tun_mem_pick(&T, 7290000u, &near) == 20 && !near && tun_recall(&T, 7290000u, &o) == TUN_RES_RECALLED
           && T.relays == tun_pattern(L, 1, 7, 9), "the band's fallback");
-    CHECK(tun_mem_store(&T, 7050000u, 0, 1, 1) == 20 && T.mem[20].pos == 100, "a part replaces the fallback");
+    CHECK(tun_mem_store(&T, 7050000u, 0, 1, 1, 120u) == 20 && T.mem[20].pos == 100, "a part replaces the fallback");
     /* clear one and all; refused while tuning */
     CHECK(tun_mem_clear(&T, b) && !T.mem[b].stored && T.mem[a].stored, "clear one");
     CHECK(tun_mem_clear(&T, -1) && !T.mem[a].stored && !T.mem[20].stored && T.slot == -1, "clear all");
     /* full: of the two closest on one band (in reaches), the higher gives way */
     for (unsigned k = 0; k < TUN_MEM_N; k++)
-        T.mem[k] = (tun_match_t){ .stored = 1, .band = (uint8_t)(k / 2u), .pos = (uint16_t)(k % 2u ? 199u : 0u) };
-    T.mem[11].pos = 20;   /* 20 m: 14.000 and 14.010 MHz */
-    int e = tun_mem_store(&T, 7150000u, 0, 1, 1);
+        put(&T, k, (tun_match_t){ .stored = 1, .band = (uint8_t)(k / 2u), .pos = (uint16_t)(k == 11u ? 20u : k % 2u ? 199u : 0u) });
+    /* slot 11 at 20 = 20 m: 14.000 and 14.010 MHz */
+    int e = tun_mem_store(&T, 7150000u, 0, 1, 1, 120u);
     CHECK(e == 11 && T.mem[11].band == 3 && T.mem[10].band == 5, "full: slot %d gives way", e);
     /* the tune: a miss reads bypass first (#38), then its nearest match, and keeps the match under the
      * accept limit when it reads below bypass */
@@ -239,7 +249,7 @@ static void test_mem(void)
                           aram[] = { 100, 300 }, both[] = { 500, 500, 500, 130 };
     tun_key_in_t kq = { 0, 1, 0, 0, 1 };
     setup(&T, &pc, &c);
-    a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06);
+    a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06, 120u);
     seq = keep; seq_n = 2;
     CHECK(tun_start(&T, 14250000u) == TUN_RES_NONE && T.trying == TUN_TRY_BYP && T.relays == (L->bypass ^ L->invert)
           && tun_swr_trip_held(&T), "a miss: bypass read first");
@@ -264,7 +274,7 @@ static void test_mem(void)
     (void)run(&T, NULL, 0, 0, TXPR_OK, &pc);
     /* review of #83, finding 2: the saved set 3.00 (within the limit), bypass 1.00: bypassed */
     setup(&T, &pc, &c);
-    a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06);
+    a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06, 120u);
     seq = aram; seq_n = 2;
     CHECK(tun_accept_x100(&T.cfg) >= 300 && tun_start(&T, 14250000u) == TUN_RES_NONE && T.trying, "saved 3.00, bypass 1.00");
     (void)run(&T, NULL, 0, 0, TXPR_OK, &pc);
@@ -276,7 +286,7 @@ static void test_mem(void)
     (void)run(&T, NULL, 0, 0, TXPR_OK, &pc);
     CHECK(T.result == TUN_RES_MATCHED && !T.kept && T.reads == 4 && T.nb_hz[tun_band(14350000u)] == 0, "neither: the stock's search, result %d, %u readings", T.result, T.reads);
     c.search = TUN_SEARCH_LONG; setup(&T, &pc, &c);
-    a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06);
+    a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06, 120u);
     seq = miss_l; seq_n = 3;
     (void)tun_start(&T, 14250000u);
     (void)run(&T, NULL, 0, 0, TXPR_OK, &pc);
@@ -284,7 +294,7 @@ static void test_mem(void)
     /* in reach: a new tune for the part, no try; a trip during the try still ends it */
     CHECK(tun_start(&T, 14110000u) == TUN_RES_NONE && !T.trying && !T.mem[a].stored, "in reach: a new tune");
     (void)run(&T, NULL, 0, 0, TXPR_OK, &pc);
-    a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06);
+    a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06, 120u);
     seq = keep; seq_n = 2;
     (void)tun_start(&T, 14300000u);
     (void)run(&T, NULL, 1, 1, TXPR_HIGH_TEMP, &pc);
@@ -298,7 +308,7 @@ static void test_mem(void)
         for (unsigned sr = 0; sr < 2u; sr++)
             for (int ev = 1; ev <= 5; ev++) {
                 c.search = sr ? TUN_SEARCH_LONG : TUN_SEARCH_STOCK; setup(&T, &pc, &c);
-                a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06);
+                a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06, 120u);
                 seq = rej; seq_n = 3;
                 CHECK(tun_start(&T, 14250000u) == TUN_RES_NONE && T.trying, "round 2: a try (%s)", evn[ev]);
                 (void)run(&T, NULL, 2 * per + per / 2, ev, TXPR_HIGH_TEMP, &pc);
@@ -311,7 +321,7 @@ static void test_mem(void)
         /* a tried match that gave no reading isn't rejected: still tried next time */
         static const uint16_t unread[] = { 150, SEQ_NO_FWD };
         c.search = TUN_SEARCH_STOCK; setup(&T, &pc, &c);
-        a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06);
+        a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06, 120u);
         seq = unread; seq_n = 2;
         (void)tun_start(&T, 14250000u);
         (void)run(&T, NULL, 0, 0, TXPR_OK, &pc);
@@ -320,7 +330,7 @@ static void test_mem(void)
         /* the long search: bypass 2.90 (within the limit) and the match 5.00 go on to the search, as with no match saved */
         static const uint16_t long29[] = { 290, 500, 110 };
         c.search = TUN_SEARCH_LONG; setup(&T, &pc, &c);
-        a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06);
+        a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06, 120u);
         seq = long29; seq_n = 3;
         (void)tun_start(&T, 14250000u);
         (void)run(&T, NULL, 0, 0, TXPR_OK, &pc);
@@ -328,7 +338,7 @@ static void test_mem(void)
               "round 2: the long search goes on past bypass 2.90 (result %d, %u readings)", T.result, T.reads);
         /* at the edge of the rejected zone (14.0 MHz, reach 70 kHz), small dial moves move no relays */
         setup(&T, &pc, &c);
-        const int hi = tun_mem_store(&T, 14300000u, 1, 0x02, 0x02);
+        const int hi = tun_mem_store(&T, 14300000u, 1, 0x02, 0x02, 120u);
         T.nb_hz[tun_band(14000000u)] = 14000000u;
         const uint32_t edge = 14000000u + tun_reach_hz(&T, 14000000u);
         (void)tun_recall(&T, edge - 1000u, &o);
@@ -345,7 +355,7 @@ static void test_mem(void)
         static const uint16_t allr[] = { 150, SEQ_ALL_REFL };
         const uint8_t b20 = tun_band(14000000u), b40 = tun_band(7100000u);
         c.search = TUN_SEARCH_STOCK; setup(&T, &pc, &c);
-        a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06);
+        a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06, 120u);
         seq = allr; seq_n = 2;
         (void)tun_start(&T, 14250000u);
         (void)run(&T, NULL, 0, 0, TXPR_OK, &pc);
@@ -378,7 +388,7 @@ static void test_mem(void)
     c.search = TUN_SEARCH_STOCK; c.auto_x100 = 200; setup(&T, &pc, &c);
     CHECK(tun_auto_want(&T, 14100000u, 300) && !tun_auto_want(&T, 14120000u, 300) && tun_auto_want(&T, 14250000u, 300), "auto: once per part");
     /* the key: a miss with its fallback in use starts a tune (which tries it first) */
-    T.mem[0] = (tun_match_t){ .stored = 1, .band = 5, .side = 0, .l_mask = 1, .c_mask = 1, .pos = TUN_POS_ANY };
+    put(&T, 0, (tun_match_t){ .stored = 1, .band = 5, .side = 0, .l_mask = 1, .c_mask = 1, .pos = TUN_POS_ANY });
     tun_key_in_t ki = { 0, 1, 0, 0, 1 };
     CHECK(tun_key(&T, &ki, 1, 14200000u) == TUN_KEY_RECALL, "the fallback not in use: recall");
     (void)tun_recall(&T, 14200000u, &o);
@@ -387,11 +397,15 @@ static void test_mem(void)
     uint16_t v[TUN_MEM_IDS] = { 0 }, w[TUN_MEM_IDS];
     v[20] = 1u | 1u << 8; v[21] = 0x0402; v[22] = 130; v[23] = 0;      /* band 5, side 1 */
     v[4] = 0; v[5] = 0x1111; v[6] = 200;                                 /* band 1: not stored */
-    v[12] = (uint16_t)(4u << 12 | 0u << 10 | 1023u); v[13] = 0x0101;     /* band 3: carried already */
+    v[12] = (uint16_t)(4u << 12 | 0u << 10 | 1023u); v[13] = 0x0101;     /* band 3: carried already, its C first */
+    v[2u * TUN_MEM_N + 6u] = (uint16_t)(150u | tun_mem_check(6u, v[12], v[13], 150u) << 10);
+    v[28] = 1u | 0u << 8; v[29] = 0x0101; v[30] = 0;                     /* band 7: no SWR (below 1.00): dropped */
     v[36] = 1u | 3u << 8; v[37] = 0x0101;                                /* band 9: a side not valid */
     tun_mem_load(&T, v, 0);
     CHECK(T.mem[10].stored && T.mem[10].band == 5 && T.mem[10].side == 1 && T.mem[10].l_mask == 2 && T.mem[10].c_mask == 4
           && T.mem[10].pos == TUN_POS_ANY && !T.mem[11].stored && v[22] == 0 && v[23] == 0, "old store: band 5 carried over");
+    CHECK(T.mem[10].swr_x100 == 130 && (v[2u * TUN_MEM_N + 10u] & 0x3FFu) == 130u && !v[2u * TUN_MEM_N + 11u]
+          && T.mem[6].swr_x100 == 150 && !T.mem[14].stored, "old store: the SWR carried with its match; none, no match");
     CHECK(v[20] == (6u << 12 | 1u << 10 | 1023u) && (v[20] >> 8) >= 3u, "an older build sees no match there");
     CHECK(!T.mem[2].stored && v[4] == 0 && v[5] == 0 && v[6] == 0 && T.mem[6].stored && T.mem[6].band == 3
           && !T.mem[18].stored && v[36] == 0, "empty, carried and not valid");
@@ -401,6 +415,30 @@ static void test_mem(void)
     tun_mem_save(&T, w);
     CHECK(!memcmp(w, v, sizeof v), "save: the same ids");
     CHECK(tun_mem_pick(&T, 14000000u, &near) == 10 && tun_mem_pick(&T, 14350000u, &near) == 10 && !near, "the fallback anywhere on its band");
+    /* review of #83 after #68 (Aram): each match's check, before any relay moves; a bad one is no match */
+    uint16_t y[TUN_MEM_IDS];
+    memcpy(y, v, sizeof v); y[2u * TUN_MEM_N + 10u] = 0;   /* its C never written (#83's 2-id form, or a power cut) */
+    tun_mem_load(&T, y, 1);
+    CHECK(!T.mem[10].stored && T.mem[6].stored, "check: no C, no match");
+    memcpy(y, v, sizeof v); y[21] ^= 0x0100u;   /* one capacitor bit changed */
+    tun_mem_load(&T, y, 1);
+    CHECK(!T.mem[10].stored && T.mem[6].stored, "check: a changed word, no match");
+    memcpy(y, v, sizeof v); y[12] = v[20]; y[13] = v[21]; y[2u * TUN_MEM_N + 6u] = v[2u * TUN_MEM_N + 10u];
+    tun_mem_load(&T, y, 1);
+    CHECK(!T.mem[6].stored && T.mem[10].stored, "check: slot 10's words in slot 6, no match");
+    tun_mem_load(&T, v, 1);
+    T.mem[10].c_mask ^= 0x02u;   /* changed in RAM after the load */
+    tun_key_in_t kc = { 0, 1, 0, 0, 1 };
+    uint8_t sd, lm, cm;
+    CHECK(tun_mem_pick(&T, 14200000u, &near) == -1 && tun_recall(&T, 14200000u, &o) == TUN_RES_NO_MATCH
+          && T.state == TUN_BYPASSED && !tun_decode(L, T.relays, &sd, &lm, &cm) && tun_key(&T, &kc, 1, 14200000u) == TUN_KEY_START,
+          "check: a match changed in RAM is never switched in");
+    /* the SWR stored with each match; one over the trip's cap is neither recalled nor tried */
+    setup(&T, &pc, &c);
+    a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06, 290u);
+    T.cfg.trip_x100 = 300;   /* cap 2.85 */
+    CHECK(a >= 0 && T.mem[a].swr_x100 == 290 && tun_mem_pick(&T, 14100000u, &near) == -1
+          && tun_start(&T, 14250000u) == TUN_RES_NONE && !T.trying, "over the cap: not picked, not tried");
 }
 
 /* One 10 ms tick, keyed when the engine asked the tick before; rd: a reading of swr. */
@@ -674,13 +712,28 @@ int main(void)
                   "%s, readings stop at 500 ms: result %d, keyed %d ms more (at most %u)", sr ? "ours" : "stock", T.result, keyed * 10, most);
         }
     }
+    {   /* #68's rule on #83's try path: a dwell unread ends the tune, bypass's or the tried match's */
+        for (int set = 0; set < 2; set++) {
+            tun_in_t in; tun_out_t out; memset(&in, 0, sizeof in); memset(&out, 0, sizeof out);
+            setup(&T, &pc, &cstock);
+            (void)tun_mem_store(&T, 14100000u, 1, 0x05, 0x06, 120u);
+            int st = tun_start(&T, 14250000u) == TUN_RES_NONE && T.trying == TUN_TRY_BYP, keyed = 0;
+            for (int i = 0; set && i < 3000 && T.trying == TUN_TRY_BYP; i++) tk(&in, &out, 1, 5.0);   /* bypass reads 5.0 */
+            int tset = !set || T.trying == TUN_TRY_SET;
+            for (int i = 0; i < 3000 && T.state == TUN_TUNING; i++) { tk(&in, &out, 0, 1.0); if (in.keyed) keyed++; }
+            unsigned most = cstock.settle_ms + cstock.dwell_ms + TUN_READ_WAIT_MS + 20u;
+            CHECK(st && tset && T.result == TUN_RES_NO_READING && T.state == TUN_BYPASSED && !T.kept && !T.trying
+                  && (unsigned)keyed * 10u <= most && !out.key,
+                  "try path, %s unread: result %d, keyed %d ms (at most %u)", set ? "the tried match" : "bypass", T.result, keyed * 10, most);
+        }
+    }
     {   /* review of PR #68: a recalled match is held to the trip's cap too */
         tun_cfg_t cn = cstock; cn.trip_x100 = 0;
         static uint16_t two[2] = { 999, 290 };
         seq = two; seq_n = 2;
         setup(&T, &pc, &cn); tun_start(&T, 7100000u); run(&T, NULL, 0, 0, TXPR_OK, &pc);
         seq = NULL;
-        int stored = T.result == TUN_RES_MATCHED && T.match[tun_band(7100000u)].swr_x100 >= 285;
+        int stored = T.result == TUN_RES_MATCHED && T.slot >= 0 && T.mem[T.slot].swr_x100 >= 285;   /* #83: the SWR kept with the match */
         T.cfg.trip_x100 = 300;   /* cap 2.85: the stored match is over it */
         tun_result_t r1 = tun_recall(&T, 7100000u, &out);
         int out1 = out.state == TUN_BYPASSED && !tun_decode(L, out.relays, &sd, &lm, &cm);

@@ -752,7 +752,8 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_PA_TEMP_LIMIT                 878     // PMR-171 pa-temp-limit: PA TEMP LIMIT, degC, 40-70, default 70; 877 is tuner-stock-search's
 #define EEPROM_PMR171_TUNER_MEM                     879     // PMR-171 tuner memory: 1 once 571-618 hold the 24-match form
 #define EEPROM_PMR171_PWRTAB                        880     // PMR-171 pwr-table: 880-963 the power table, 6 points per drive slot with a row (firmware/pwrtab), one u16 each: step in bits 15-11, 0.1 W in 10-0; 0 empty
-#define EEPROM_FIRST_UNUSED                         964		// change this if new value ids are introduced, must be correct at any time
+#define EEPROM_PMR171_TUNER_SWR                     964     // PMR-171 tuner memory: 964-987 each match's SWR x100 (bits 9-0) and check (15-10), slot k at 964+k (firmware/tuner)
+#define EEPROM_FIRST_UNUSED                         988		// change this if new value ids are introduced, must be correct at any time
 #else
 #define EEPROM_FIRST_UNUSED                         432		// change this if new value ids are introduced, must be correct at any time
 #endif

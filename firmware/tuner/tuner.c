@@ -504,7 +504,7 @@ static void end_search(tun_t *t, tun_result_t above)
         t->result = TUN_RES_MATCHED;
         t->failed = 0;
         note_clear(t);
-        t->slot = (int8_t)tun_mem_store(t, t->hz, t->best_side, lm, cm);
+        t->slot = (int8_t)tun_mem_store(t, t->hz, t->best_side, lm, cm, t->best_swr);
         return;
     }
     if (t->got_reading && !t->try_open) note_bypassed(t);   /* nothing better here; a tried match with no reading isn't rejected */
@@ -630,6 +630,9 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
             t->reads++;
             t->last_rho = rho;
             if (read) t->got_reading = 1;
+            if (t->trying && !t->n_read) {   /* #68's rule on the try path too: any dwell unread ends the tune */
+                t->trying = 0; end_abort(t, TUN_RES_NO_READING); break;
+            }
             if (t->trying == TUN_TRY_BYP) {   /* bypass read: now the tried match */
                 t->byp_read = 1; t->byp_rho = rho; t->byp_swr = s;
                 if (t->reads >= t->cfg.step_limit) { t->trying = 0; end_search(t, TUN_RES_STEPS); }
@@ -646,7 +649,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
                 if (s <= acc && rho < t->byp_rho) {
                     t->phase = P_IDLE; t->kept = 1; note_clear(t); t->try_open = 0;
                     t->state = TUN_MATCHED; t->result = TUN_RES_MATCHED; t->failed = 0;
-                    t->slot = (int8_t)tun_mem_store(t, t->hz, t->try_m.side, t->try_m.l_mask, t->try_m.c_mask);
+                    t->slot = (int8_t)tun_mem_store(t, t->hz, t->try_m.side, t->try_m.l_mask, t->try_m.c_mask, s);
                     break;
                 }
                 /* rejected: noted now, so a tune that ends any way after this keeps it (review of #83, round 2);
@@ -854,9 +857,41 @@ _Bool tun_swr_trip_held(const tun_t *t)
 }
 
 /* ---- the tuner memory ---------------------------------------------------- */
-static _Bool mem_ok(const tun_t *t, const tun_match_t *m)
+static void enc_ab(const tun_match_t *m, uint16_t *a, uint16_t *b)
 {
-    return m->stored && m->band < TUN_BANDS && t->lay && m->side < t->lay->n_sides;
+    *a = (uint16_t)((m->band + 1u) << 12 | (m->side & 3u) << 10 | (m->pos & 0x3FFu));
+    *b = (uint16_t)(m->l_mask | m->c_mask << 8);
+}
+
+uint8_t tun_mem_check(unsigned k, uint16_t a, uint16_t b, uint16_t swr_x100)
+{
+    const uint8_t by[7] = { (uint8_t)k, (uint8_t)a, (uint8_t)(a >> 8), (uint8_t)b, (uint8_t)(b >> 8),
+                            (uint8_t)swr_x100, (uint8_t)(swr_x100 >> 8) };
+    uint16_t crc = 0xFFFFu;
+    for (unsigned i = 0; i < sizeof by; i++) {
+        crc ^= (uint16_t)(by[i] << 8);
+        for (unsigned j = 0; j < 8u; j++) crc = (uint16_t)(crc & 0x8000u ? (unsigned)crc << 1 ^ 0x1021u : (unsigned)crc << 1);
+    }
+    return (uint8_t)((crc ^ crc >> 6 ^ crc >> 12) & 0x3Fu);
+}
+
+/* Slot k holds a match for this layout and its check holds (review of #83, after #68: checked
+ * before the relays are turned on; a bad check is no match). */
+static _Bool mem_ok(const tun_t *t, unsigned k)
+{
+    const tun_match_t *m = &t->mem[k];
+    if (!(m->stored && m->band < TUN_BANDS && t->lay && m->side < t->lay->n_sides)) return 0;
+    if (m->swr_x100 < TUN_MEM_SWR_MIN || m->swr_x100 > TUN_MEM_SWR_MAX) return 0;
+    uint16_t a, b;
+    enc_ab(m, &a, &b);
+    return m->chk == tun_mem_check(k, a, b, m->swr_x100);
+}
+
+/* ...and it may be switched in: not over the SWR trip's cap (#68's rule for a recalled match) */
+static _Bool mem_use(const tun_t *t, unsigned k)
+{
+    const uint16_t cap = tun_trip_cap_x100(&t->cfg);
+    return mem_ok(t, k) && (!cap || t->mem[k].swr_x100 <= cap);
 }
 
 uint32_t tun_mem_hz(const tun_match_t *m)
@@ -877,7 +912,7 @@ int tun_mem_pick(const tun_t *t, uint32_t hz, _Bool *in_reach)
     if (in_reach) *in_reach = 0;
     const uint8_t b = tun_band(hz);
     if (!t->lay || b == TUN_NO_BAND) return -1;
-    if (t->slot >= 0 && (unsigned)t->slot < TUN_MEM_N && mem_ok(t, &t->mem[t->slot]) && t->mem[t->slot].band == b) {
+    if (t->slot >= 0 && (unsigned)t->slot < TUN_MEM_N && mem_use(t, (unsigned)t->slot) && t->mem[t->slot].band == b) {
         const uint32_t mh = tun_mem_hz(&t->mem[t->slot]);   /* the one in use, while still in reach */
         if (mh && dist(hz, mh) <= tun_reach_hz(t, mh)) { if (in_reach) *in_reach = 1; return t->slot; }
     }
@@ -885,7 +920,7 @@ int tun_mem_pick(const tun_t *t, uint32_t hz, _Bool *in_reach)
     uint32_t bd = 0;
     for (unsigned i = 0; i < TUN_MEM_N; i++) {
         const tun_match_t *m = &t->mem[i];
-        if (!mem_ok(t, m) || m->band != b) continue;
+        if (!mem_use(t, i) || m->band != b) continue;
         const uint32_t mh = tun_mem_hz(m);
         if (!mh) { if (any < 0) any = (int)i; continue; }
         if (best < 0 || dist(hz, mh) < bd) { best = (int)i; bd = dist(hz, mh); }
@@ -900,7 +935,7 @@ int tun_mem_pick(const tun_t *t, uint32_t hz, _Bool *in_reach)
         if (!in && nb) return -1;
         /* a miss: the one in use holds unless another is nearer by a quarter of the reach, so small
          * dial moves midway between two matches don't move relays (review of #83, follow-up) */
-        if (!in && best != t->slot && t->slot >= 0 && (unsigned)t->slot < TUN_MEM_N && mem_ok(t, &t->mem[t->slot])
+        if (!in && best != t->slot && t->slot >= 0 && (unsigned)t->slot < TUN_MEM_N && mem_use(t, (unsigned)t->slot)
             && t->mem[t->slot].band == b) {
             const uint32_t sh = tun_mem_hz(&t->mem[t->slot]);
             if (sh && dist(hz, sh) <= bd + tun_reach_hz(t, hz) / 4u) return t->slot;
@@ -911,7 +946,7 @@ int tun_mem_pick(const tun_t *t, uint32_t hz, _Bool *in_reach)
     return nb ? -1 : any;
 }
 
-int tun_mem_store(tun_t *t, uint32_t hz, uint8_t side, uint8_t l_mask, uint8_t c_mask)
+int tun_mem_store(tun_t *t, uint32_t hz, uint8_t side, uint8_t l_mask, uint8_t c_mask, uint16_t swr_x100)
 {
     const uint8_t b = tun_band(hz);
     if (!t->lay || b == TUN_NO_BAND || side >= t->lay->n_sides) return -1;
@@ -924,7 +959,7 @@ int tun_mem_store(tun_t *t, uint32_t hz, uint8_t side, uint8_t l_mask, uint8_t c
     uint32_t bd = 0;
     for (unsigned i = 0; i < TUN_MEM_N; i++) {
         const tun_match_t *m = &t->mem[i];
-        if (!mem_ok(t, m)) { if (empty < 0) empty = (int)i; continue; }
+        if (!mem_ok(t, i)) { if (empty < 0) empty = (int)i; continue; }
         if (m->band != b) continue;
         const uint32_t mh = tun_mem_hz(m);
         if (!mh) { at = (int)i; bd = 0; continue; }   /* the band's carried-over match gives way */
@@ -945,7 +980,14 @@ int tun_mem_store(tun_t *t, uint32_t hz, uint8_t side, uint8_t l_mask, uint8_t c
             }
     }
     if (at < 0) return -1;
-    t->mem[at] = (tun_match_t){ .stored = 1, .band = b, .side = side, .l_mask = l_mask, .c_mask = c_mask, .pos = (uint16_t)pos };
+    if (swr_x100 > TUN_MEM_SWR_MAX) swr_x100 = TUN_MEM_SWR_MAX;
+    if (swr_x100 < TUN_MEM_SWR_MIN) swr_x100 = TUN_MEM_SWR_MIN;   /* SWR is 1.00 at least */
+    tun_match_t *m = &t->mem[at];
+    *m = (tun_match_t){ .stored = 1, .band = b, .side = side, .l_mask = l_mask, .c_mask = c_mask, .pos = (uint16_t)pos,
+                        .swr_x100 = swr_x100 };
+    uint16_t ea, eb;
+    enc_ab(m, &ea, &eb);
+    m->chk = tun_mem_check((unsigned)at, ea, eb, swr_x100);
     return at;
 }
 
@@ -959,21 +1001,24 @@ _Bool tun_mem_clear(tun_t *t, int slot)
     return 1;
 }
 
-void tun_mem_encode(const tun_match_t *m, uint16_t v[2])
+void tun_mem_encode(const tun_match_t *m, uint16_t v[3])
 {
-    if (!m->stored || m->band >= TUN_BANDS) { v[0] = v[1] = 0; return; }
-    v[0] = (uint16_t)((m->band + 1u) << 12 | (m->side & 3u) << 10 | (m->pos & 0x3FFu));
-    v[1] = (uint16_t)(m->l_mask | m->c_mask << 8);
+    if (!m->stored || m->band >= TUN_BANDS) { v[0] = v[1] = v[2] = 0; return; }
+    enc_ab(m, &v[0], &v[1]);
+    v[2] = (uint16_t)((m->swr_x100 & 0x3FFu) | (m->chk & 0x3Fu) << 10);
 }
 
-_Bool tun_mem_decode(uint16_t a, uint16_t b, tun_match_t *m)
+_Bool tun_mem_decode(uint16_t a, uint16_t b, uint16_t c, unsigned k, tun_match_t *m)
 {
     memset(m, 0, sizeof *m);
+    const uint16_t swr = c & 0x3FFu;
+    if (swr < TUN_MEM_SWR_MIN || (c >> 10) != tun_mem_check(k, a, b, swr)) return 0;   /* a bad check: no match */
     const unsigned band = a >> 12u, side = a >> 10 & 3u, pos = a & 0x3FFu;
     if (band == 0u || band > TUN_BANDS || side >= TUN_SIDES_MAX) return 0;
     if (pos != TUN_POS_ANY && pos > (band_edges[band - 1u][1] - band_edges[band - 1u][0]) / band_unit[band - 1u]) return 0;
     *m = (tun_match_t){ .stored = 1, .band = (uint8_t)(band - 1u), .side = (uint8_t)side,
-                        .l_mask = (uint8_t)b, .c_mask = (uint8_t)(b >> 8), .pos = (uint16_t)pos };
+                        .l_mask = (uint8_t)b, .c_mask = (uint8_t)(b >> 8), .pos = (uint16_t)pos,
+                        .swr_x100 = swr, .chk = (uint8_t)(c >> 10) };
     return 1;
 }
 
@@ -983,15 +1028,20 @@ void tun_mem_load(tun_t *t, uint16_t v[TUN_MEM_IDS], _Bool mark)
         for (unsigned b = 0; b < TUN_BANDS; b++) {
             uint16_t *r = &v[4u * b];
             if (r[0] >> 12) continue;   /* carried already (a power cut half-way) */
-            if ((r[0] & 0xFFu) == 1u && (r[0] >> 8) < TUN_SIDES_MAX) {
-                const tun_match_t m = { .stored = 1, .band = (uint8_t)b, .side = (uint8_t)(r[0] >> 8),
-                                        .l_mask = (uint8_t)r[1], .c_mask = (uint8_t)(r[1] >> 8), .pos = TUN_POS_ANY };
-                tun_mem_encode(&m, r);
-            } else r[0] = r[1] = 0;
-            r[2] = r[3] = 0;
+            if ((r[0] & 0xFFu) == 1u && (r[0] >> 8) < TUN_SIDES_MAX && r[2] >= TUN_MEM_SWR_MIN) {   /* no SWR (below 1.00): no match */
+                const uint16_t s = r[2] > TUN_MEM_SWR_MAX ? TUN_MEM_SWR_MAX : r[2];
+                tun_match_t m = { .stored = 1, .band = (uint8_t)b, .side = (uint8_t)(r[0] >> 8),
+                                  .l_mask = (uint8_t)r[1], .c_mask = (uint8_t)(r[1] >> 8), .pos = TUN_POS_ANY, .swr_x100 = s };
+                uint16_t e[3];
+                enc_ab(&m, &e[0], &e[1]);
+                m.chk = tun_mem_check(2u * b, e[0], e[1], s);
+                tun_mem_encode(&m, e);
+                r[0] = e[0]; r[1] = e[1]; v[2u * TUN_MEM_N + 2u * b] = e[2];
+            } else r[0] = r[1] = v[2u * TUN_MEM_N + 2u * b] = 0;
+            r[2] = r[3] = v[2u * TUN_MEM_N + 2u * b + 1u] = 0;
         }
     for (unsigned k = 0; k < TUN_MEM_N; k++) {
-        if (!tun_mem_decode(v[2u * k], v[2u * k + 1u], &t->mem[k]) || (t->lay && t->mem[k].side >= t->lay->n_sides))
+        if (!tun_mem_decode(v[2u * k], v[2u * k + 1u], v[2u * TUN_MEM_N + k], k, &t->mem[k]) || (t->lay && t->mem[k].side >= t->lay->n_sides))
             memset(&t->mem[k], 0, sizeof t->mem[0]);
     }
     t->slot = -1;
@@ -1000,5 +1050,9 @@ void tun_mem_load(tun_t *t, uint16_t v[TUN_MEM_IDS], _Bool mark)
 
 void tun_mem_save(const tun_t *t, uint16_t v[TUN_MEM_IDS])
 {
-    for (unsigned k = 0; k < TUN_MEM_N; k++) tun_mem_encode(&t->mem[k], &v[2u * k]);
+    for (unsigned k = 0; k < TUN_MEM_N; k++) {
+        uint16_t e[3];
+        tun_mem_encode(&t->mem[k], e);
+        v[2u * k] = e[0]; v[2u * k + 1u] = e[1]; v[2u * TUN_MEM_N + k] = e[2];
+    }
 }

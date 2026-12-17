@@ -105,10 +105,14 @@ typedef struct {
 /* The tuner memory (tuner-memory): TUN_MEM_N matches, each for a part of a band, a pool not a grid.
  * A match holds within the layout's reach_ppm of its frequency; outside every reach the nearest
  * on the band is switched in anyway (a miss).  A carried-over match (pos TUN_POS_ANY, today's one
- * match per band) is its band's fallback until a tune there stores a part.  The SWR at the store
- * is not kept. */
+ * match per band) is its band's fallback until a tune there stores a part.  Each match keeps the SWR
+ * it was stored at and a check over the slot's number, its words and that SWR (review of #83, after
+ * #68): a match whose check fails is no match, and one over the SWR trip's cap
+ * (tun_trip_cap_x100) is never switched in, tried or recalled.  Both are checked before any relay moves. */
 #define TUN_MEM_N           24u
-#define TUN_MEM_IDS         (2u * TUN_MEM_N)   /* the config ids the store uses */
+#define TUN_MEM_IDS         (3u * TUN_MEM_N)   /* the config ids the store uses */
+#define TUN_MEM_SWR_MIN     100u    /* a stored SWR x100 below this is not valid (a word never written reads 0) */
+#define TUN_MEM_SWR_MAX     1023u   /* stored SWR x100, 10 bits: higher is stored as this, over any cap */
 #define TUN_POS_ANY         1023u
 #define TUN_TRY_SET         1u      /* tun_t.trying: the tried match's reading is under way */
 #define TUN_TRY_BYP         2u      /* tun_t.trying: bypass's reading, before the tried match's */
@@ -118,6 +122,8 @@ typedef struct {
     uint8_t  side;                  /* index into the layout's side[] */
     uint8_t  l_mask, c_mask;        /* bit i: bank relay i in */
     uint16_t pos;                   /* above the band's low edge, in the band's unit; TUN_POS_ANY carried over */
+    uint16_t swr_x100;              /* the SWR it was stored at, TUN_MEM_SWR_MIN-TUN_MEM_SWR_MAX */
+    uint8_t  chk;                   /* tun_mem_check() for its slot, set when stored or loaded */
 } tun_match_t;
 
 typedef enum {
@@ -247,15 +253,18 @@ uint32_t     tun_mem_hz(const tun_match_t *m);       /* 0: carried over (anywher
 uint32_t     tun_reach_hz(const tun_t *t, uint32_t hz);
 /* Store a match for hz: replaces the band's carried-over one or one within reach, else an empty
  * slot, else one of the two closest matches on one band (in reaches).  The slot, or -1. */
-int          tun_mem_store(tun_t *t, uint32_t hz, uint8_t side, uint8_t l_mask, uint8_t c_mask);
+int          tun_mem_store(tun_t *t, uint32_t hz, uint8_t side, uint8_t l_mask, uint8_t c_mask, uint16_t swr_x100);
 /* Clear one slot, or every one (slot -1).  0: refused (a tune is running, or no tuner). */
 _Bool        tun_mem_clear(tun_t *t, int slot);
-/* The store: 2 ids a slot, slot k at ids 2k, 2k+1 from the first.  A: bits 15-12 the band + 1 (0
- * empty), 11-10 the side, 9-0 the position; B: inductor bits 7-0, capacitor bits 15-8. */
-void         tun_mem_encode(const tun_match_t *m, uint16_t v[2]);
-_Bool        tun_mem_decode(uint16_t a, uint16_t b, tun_match_t *m);   /* 0: empty or not valid */
+/* The store: 3 ids a slot, slot k's A and B at 2k, 2k+1 and its C at 2 x TUN_MEM_N + k.  A: bits
+ * 15-12 the band + 1 (0 empty), 11-10 the side, 9-0 the position; B: inductor bits 7-0, capacitor
+ * bits 15-8; C: bits 9-0 the SWR x100, 15-10 the check.  The check: 6 bits of a CRC-16 (CCITT) over
+ * k, A, B and the SWR, so a changed word or one written for another slot passes about 1 time in 64. */
+uint8_t      tun_mem_check(unsigned k, uint16_t a, uint16_t b, uint16_t swr_x100);
+void         tun_mem_encode(const tun_match_t *m, uint16_t v[3]);   /* A, B, C */
+_Bool        tun_mem_decode(uint16_t a, uint16_t b, uint16_t c, unsigned k, tun_match_t *m);   /* 0: empty or not valid */
 /* Load the ids.  mark 0: today's 12 band records (4 ids a band: stored | side << 8, l | c << 8, the
- * SWR, 0) are carried over in place, band b to slot 2b, slot 2b+1 emptied; a band already carried
+ * SWR, 0) are carried over in place, band b to slot 2b with that SWR, slot 2b+1 emptied; a band already carried
  * (a power cut half-way) is read as it is.  v is rewritten to the new form: the glue writes the
  * ids that changed, the highest first, then the mark. */
 void         tun_mem_load(tun_t *t, uint16_t v[TUN_MEM_IDS], _Bool mark);
