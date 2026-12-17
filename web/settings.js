@@ -345,8 +345,15 @@
         if (e.button !== 0) return;   // the main button only: a right click or a pen's barrel button holds nothing
         k.wasHeld = false; stop();
         if (!canHold) return;
-        try { b.setPointerCapture(e.pointerId); } catch (_) { /* the pointer is gone already: its pointerup or cancel follows */ }
-        k.timer = c.setTimeout(() => { k.timer = null; k.held = k.wasHeld = true; this.act('hold', name); }, HOLD_AFTER_MS);
+        // The capture is taken only when the hold starts: before that, a mouse that slides off fires pointerleave and
+        // cancels the key, and its click lands elsewhere. Once held, the capture keeps the release on this button.
+        // A capture refused means the pointer is gone: no hold then, as nothing would surely let it go.
+        const id = e.pointerId;
+        k.timer = c.setTimeout(() => {
+          k.timer = null;
+          try { b.setPointerCapture(id); } catch (_) { return; }
+          k.held = k.wasHeld = true; this.act('hold', name);
+        }, HOLD_AFTER_MS);
       });
       for (const ev of ['pointerup', 'pointerleave', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, up);
       // The click that ends a hold is not a press. A keyboard's click (detail 0: Enter or Space) always is: after a

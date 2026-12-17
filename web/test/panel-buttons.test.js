@@ -16,6 +16,13 @@ function target(extra) {
   }, extra);
 }
 const button = () => target({ captured: [], setPointerCapture(id) { this.captured.push(id); } });
+// What a browser sends a button when a mouse slides off it and is let go elsewhere: pointerleave only while the button
+// does not hold the pointer's capture; with the capture, the pointerup, lostpointercapture and click come to it.
+function slideOffAndUp(b, e) {
+  const captured = b.captured.includes(e.pointerId);
+  if (!captured) { b.fire('pointerleave', e); return; }
+  b.fire('pointerup', e); b.fire('lostpointercapture', e); b.fire('click', e);
+}
 function clock() {
   let due = [], n = 0;
   return {
@@ -53,9 +60,27 @@ test('only the main button starts a hold, and it captures the pointer', () => {
   assert.deepEqual(acts, []);
   assert.deepEqual(b.captured, []);
   b.fire('pointerdown', MAIN);
-  assert.deepEqual(b.captured, [7]);
+  assert.deepEqual(b.captured, []);   // not before the hold starts: a mouse sliding off must still cancel
   c.run();
+  assert.deepEqual(b.captured, [7]);
   assert.deepEqual(acts, ['hold MENU']);
+});
+
+test('a mouse pressed, slid off and let go elsewhere sends nothing before the hold, and lets go after it', () => {
+  let { acts, c, b } = rig();
+  b.fire('pointerdown', MAIN); slideOffAndUp(b, MAIN); c.run();
+  assert.deepEqual(acts, []);
+  assert.equal(c.waiting, 0);
+  ({ acts, c, b } = rig());
+  b.fire('pointerdown', MAIN); c.run(); slideOffAndUp(b, MAIN);
+  assert.deepEqual(acts, ['hold MENU', 'release MENU']);
+});
+
+test('a capture refused when the hold would start holds nothing', () => {
+  const { acts, c, b } = rig();
+  b.setPointerCapture = () => { throw new Error('NotFoundError'); };
+  b.fire('pointerdown', MAIN); c.run(); b.fire('pointerup', MAIN);
+  assert.deepEqual(acts, []);
 });
 
 test('a hold is let go when the button loses the pointer\'s capture', () => {
