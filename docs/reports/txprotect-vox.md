@@ -40,3 +40,10 @@ needs a new magic (TXL4) so `run.py diag` knows the half is filled, and the driv
 the meters glue. Not changed here, as the brief says.
 
 ## Firmware
+Not built. `tools/build-uhsdr.sh firmware-pmr171` on b733b0df was started detached at 06:18:57 UTC; it
+waited on the build lock (another run held it) with an empty log until 06:25 UTC, past the job's call
+budget, so it was stopped to leave nothing waiting on the lock. No result line and no bank 1 free.
+
+## Next
+Run `tools/build-uhsdr.sh firmware-pmr171` on this branch once the lock is free, and add its result line
+and bank 1 free here.
