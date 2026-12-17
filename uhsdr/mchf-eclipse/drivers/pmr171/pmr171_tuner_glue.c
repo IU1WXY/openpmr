@@ -436,7 +436,7 @@ int Pmr171Tuner_SimState(int s)
     tun_out_t o;
     pmr171_tuner_on = s != 0;
     if (s == 2 && b != TUN_NO_BAND)
-        (void)tun_mem_store(&tn, hz, 0, 0, 0);
+        (void)tun_mem_store(&tn, hz, 0, 0, 0, TUN_GOOD_X100);   /* no reading here: stored at 1.20 */
     const int r = s == 3 ? (int)tun_start(&tn, hz) : -1;
     if (r == TUN_RES_NONE)
         tun_bypass(&tn, &o);
