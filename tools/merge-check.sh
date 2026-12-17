@@ -40,7 +40,7 @@ lane_elf() {  # reads the builds' ELFs: runs after lane_builds
   $py -I tools/check-pmr171-pins.py --full --rx build/uhsdr/fw-i40h7-pmr171-rx.elf >/dev/null 2>&1; echo "pin check on fw-i40h7-pmr171-rx.elf rc=$? (want 0)"
   $py -I tools/check-pmr171-pins.py build/uhsdr/fw-i40h7.elf >/dev/null 2>&1; echo "pin check on fw-i40h7.elf rc=$? (want non-zero)"
   echo "flash free (B): $(for e in fw-i40h7-pmr171 fw-i40h7-pmr171-rx; do tools/check-pmr171-layout.sh build/uhsdr/$e.elf 2>/dev/null | awk -v e=$e '/^layout: bank 1/ { b2 = 262144 - $12; printf "%s bank 1 %d, sectors 8-9 %d, total %d; ", e, $7, b2, $7 + b2 }'; done)"
-  b=$(ls -t build/flash/merge*.elf 2>/dev/null | head -1); out=$(timeout 300 $py -I tools/app-sizes.py --top 10 ${b:+--base "$b"} build/uhsdr/fw-i40h7-pmr171.elf 2>&1) && { echo "app sizes, top 10 (B), fw-i40h7-pmr171.elf against ${b:-no merge ELF}:"; echo "$out" | sed 's/^/  /'; } || echo "app sizes: failed: $(echo "$out" | tail -1 | cut -c1-160)"
+  b=$(ls -t build/flash/merge*.elf 2>/dev/null | head -1); out=$(timeout 300 $py -I tools/app-sizes.py --top 10 ${b:+--base "$b"} build/uhsdr/fw-i40h7-pmr171.elf 2>&1) && { echo "app sizes, top 10 (B), fw-i40h7-pmr171.elf against ${b:-no merge ELF}:"; echo "$out" | sed 's/^/  /'; } || echo "app sizes rc=1: failed: $(echo "$out" | tail -1 | cut -c1-160)"
   tm "pin checks, flash free, app sizes"
   for c in tools/rfswitch/check.py tools/boardio/check.py tools/boardchips/check.py tools/pinmap/check.py; do hostcheck $c; done
 }
