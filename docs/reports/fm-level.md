@@ -23,8 +23,8 @@ Branch `fm-level`. Code commit 6985baea. No radio was used and nothing was keyed
 - What would show hunting on a radio: in the normal image, choose a step whose target lies between two levels' watts (from the table below). Key 10 m FM and look at the envelope at 50 ms/div. Two levels switching at about two readings per cycle means the loop hunts. Over SWD, `txc_fmpl_36` changing on every reading shows it too.
 
 ## 3. Radio rows (the owner's OK for each key-up; ham bands only; not run)
-1. Flash `firmware-pmr171-fmlevel` (from this branch). Use a load rated for the band's full power, an outside power meter and a supply that holds the full current (a 3 A supply browned out on 15 Dec).
-2. 10 m, 28.500 MHz FM, no tone. For steps 1 to 8 (levels 0 to 7), make one key-up of about 0.5 s each. Record the meter's watts, the current, the radio's shown W and `pmr171_fm_level_hold`.
+1. Flash `firmware-pmr171-fmlevel` (from this branch). Key into the antenna through the tuner, or a load rated for the band's full power, with an outside power meter and a supply that holds the full current (a 3 A supply browned out on 15 Dec).
+2. 10 m, 29.600 MHz FM, no tone. For steps 1 to 8 (levels 0 to 7), make one key-up of about 0.5 s each. Record the meter's watts, the current, the radio's shown W and `pmr171_fm_level_hold`.
 3. 6 m, 52.525 MHz FM: the same 8 key-ups and readings.
 4. Fill in the table: band, level 0 to 7, watts out, current. Then check section 2's hunt test against it.
 
