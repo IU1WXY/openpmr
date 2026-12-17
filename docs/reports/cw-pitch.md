@@ -50,7 +50,6 @@ Why not built:
 What each result means (Aram's list):
 - The same drop in dB on every band, already there at the codec's output or just after it: the baseband (a high-pass between the codec and the mixer).
 - A change between CW-U and CW-L: the IF side.
-- No drop at the codec's output but one at the mixer's I input: the part between them.
 
 ## Checks
 No code change, so no tests, no build. Owed by the fix job: the host tests above, then `tools/build-uhsdr.sh firmware-pmr171`.
