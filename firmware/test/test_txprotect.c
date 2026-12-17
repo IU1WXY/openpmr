@@ -338,11 +338,11 @@ static void test_vox(void)
     for (unsigned i = 0; i < sizeof sw / sizeof sw[0]; i++) {
         char what[96];
         snprintf(what, sizeof what, "VOX, %u ms switch, results every 50 ms: no NO_SWR in 2 s", (unsigned)sw[i]);
-        CHECK(vox_keyup(sw[i], 1) == 0, what);
+        CHECK(vox_keyup(sw[i], 1) == 0, "%s", what);
         const uint32_t t = vox_keyup(sw[i], 0);
         snprintf(what, sizeof what, "VOX, %u ms switch, no results: NO_SWR 250 ms after the drive-on (%u)",
                  (unsigned)sw[i], (unsigned)t);
-        CHECK(t >= TXPR_SWR_STALL_MS && t <= TXPR_SWR_STALL_MS + 10, what);
+        CHECK(t >= TXPR_SWR_STALL_MS && t <= TXPR_SWR_STALL_MS + 10, "%s", what);
     }
     CHECK(txpr_post_drive_ms(1245, 1250) == 5, "drive-on after ms: the rest");
     CHECK(txpr_post_drive_ms(1245, 1245) == 0 && txpr_post_drive_ms(1245, 1100) == 0, "at or before ms: none");
