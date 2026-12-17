@@ -904,6 +904,37 @@ int main(void)
     CHECK(!tun_auto_want(&T, 3600000u, 900), "not while tuning");
     CHECK(strcmp(tun_result_text(TUN_RES_MATCHED), "Matched") == 0, "text");
 
+    /* fix-83-6 (PR #83 review, point 2): no key-up while a relay moves or inside its settle */
+    {
+        tun_rly_t R; memset(&R, 0, sizeof R);
+        tun_rly_startup(&R);
+        CHECK(tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "after start-up: quiet");
+        uint8_t cur[3] = { 4, 0xB, 0xA };
+        R.want = R.latched ^ 1u;   /* one relay to move */
+        CHECK(!tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "a relay to move: not quiet");
+        tun_rly_act_t a;
+        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
+        CHECK(a.kind == TUN_RLY_PULSE && !tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "coil held: not quiet");
+        tun_rly_age(&R, TUN_RLY_HOLD_MS);
+        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
+        CHECK(a.kind == TUN_RLY_RELEASE && !tun_rly_busy(&R) && !tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS),
+              "released: nothing to move, still settling");
+        tun_rly_age(&R, TUN_SETTLE_DEFAULT_MS - 1u);
+        CHECK(!tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "1 ms short of the settle: not quiet");
+        tun_rly_age(&R, 1u);
+        CHECK(tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "settled: quiet");
+        tun_rly_age(&R, 100000u);
+        CHECK(R.quiet_ms == 0xFFFFu && tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "the time held at its top");
+    }
+    /* fix-83-6 (point 1): the match by the frequency that transmits: split's TX dial, XIT, the CW offset */
+    {
+        CHECK(tun_tx_hz(14250000u, 0, 0, 0) == 14250000u, "the dial");
+        CHECK(tun_tx_hz(14250000u, 0, 2500, 0) == 14252500u, "XIT in receive");
+        CHECK(tun_tx_hz(14252500u, 1, 2500, 0) == 14252500u, "keyed: XIT is in the dial already");
+        CHECK(tun_tx_hz(7030000u, 1, 0, -700) == 7029300u && tun_tx_hz(7030000u, 0, 1000, 700) == 7031700u, "the CW offset");
+        CHECK(tun_tx_hz(100u, 0, -1000, 0) == 0u && tun_tx_hz(UINT32_MAX - 1u, 0, 1000, 0) == UINT32_MAX, "clamped");
+    }
+
     /* the relay planner: coil codes, one coil at a time, only changed relays, 10 ms */
     {
         CHECK(tun_rly_group(0) == 0 && tun_rly_group(3) == 0 && tun_rly_group(4) == 1 && tun_rly_group(11) == 1 &&

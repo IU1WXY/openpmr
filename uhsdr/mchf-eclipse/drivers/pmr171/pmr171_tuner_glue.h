@@ -26,6 +26,7 @@ const char *Pmr171Tuner_Key(int is_long);
 /* The main loop's 10 ms tick, before txprotect's.  Returns a text to show once
  * (the end of a tune, in plain words), else NULL. */
 const char *Pmr171Tuner_Tick(uint32_t ms);
+int         Pmr171Tuner_RelaysQuiet(void);   /* fix-83-6: 0 while a tuner relay moves or settles: no key-up */
 int         Pmr171Tuner_Busy(void);   /* 1 while a tune runs or waits for its relays */
 /* The main view's T: tuner.h's tun_icon_t (0 no tuner, 1 off, 2 on, 3 matched, 4 a failed tune). */
 int         Pmr171Tuner_Icon(void);

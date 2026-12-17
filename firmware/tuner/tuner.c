@@ -770,6 +770,24 @@ void tun_rly_startup(tun_rly_t *r)
     r->want = r->latched = TUN_RLY_START;
     r->known = (1u << TUN_RLY_N) - 1u;
     r->hold = 0;
+    r->quiet_ms = 0xFFFFu;   /* the start-up sequence ended long before */
+}
+
+void tun_rly_age(tun_rly_t *r, uint32_t dt_ms)
+{
+    const uint32_t q = (uint32_t)r->quiet_ms + dt_ms;
+    r->quiet_ms = (uint16_t)(q > 0xFFFFu ? 0xFFFFu : q);
+}
+
+_Bool tun_rly_quiet(const tun_rly_t *r, uint16_t settle_ms)
+{
+    return !tun_rly_busy(r) && r->quiet_ms >= settle_ms;
+}
+
+uint32_t tun_tx_hz(uint32_t tx_dial_hz, _Bool keyed, int32_t xit_hz, int32_t cw_hz)
+{
+    const int64_t f = (int64_t)tx_dial_hz + (keyed ? 0 : xit_hz) + cw_hz;
+    return f < 0 ? 0u : f > (int64_t)UINT32_MAX ? UINT32_MAX : (uint32_t)f;
 }
 
 static uint32_t rly_todo(const tun_rly_t *r)
@@ -787,6 +805,7 @@ void tun_rly_step(tun_rly_t *r, _Bool allowed, const uint8_t cur[3], tun_rly_act
         act->group = r->g;
         act->code = r->prev;
         r->hold = 0;
+        r->quiet_ms = 0;   /* the settle counts from the coil's release */
         return;
     }
     const uint32_t todo = rly_todo(r);
@@ -804,6 +823,7 @@ void tun_rly_step(tun_rly_t *r, _Bool allowed, const uint8_t cur[3], tun_rly_act
     r->g = (uint8_t)g;
     r->prev = (uint8_t)(cur[g] & 0xFu);
     r->hold = 1;   /* released on the next tick: held at least one 10 ms tick */
+    r->quiet_ms = 0;
 }
 
 void tun_rly_done(tun_rly_t *r, const tun_rly_act_t *act, _Bool ok)

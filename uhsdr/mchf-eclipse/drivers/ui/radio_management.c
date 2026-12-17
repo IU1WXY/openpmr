@@ -70,6 +70,7 @@ extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pmr171_txcarrier_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_txprotect_glue.h"
+#include "pmr171_tuner_glue.h"   // fix-83-6: no key-up while a tuner relay moves or settles
 #include "pttpin.h"
 #include "pmr171_txswitch_glue.h"
 #include "pmr171_eepromcal_glue.h"
@@ -1376,6 +1377,10 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
     if (txrx_mode != TRX_MODE_RX && RadioManagement_FmRefuse())
     {
         return; // broadcast FM open: whatever path asked, no TX
+    }
+    if (txrx_mode != TRX_MODE_RX && ts.txrx_mode == TRX_MODE_RX && !Pmr171Tuner_RelaysQuiet())
+    {
+        return; // fix-83-6: a tuner relay moves or settles: no key-up yet; the request stays (ptt_req, CAT, the tune) and asks again next pass
     }
 #endif
 #ifdef PMR171_RX_ONLY

@@ -308,6 +308,7 @@ typedef struct {
     uint32_t want, latched, known;   /* bit = relay number */
     uint8_t  hold, g, prev;          /* hold: a coil's code is latched in group g; prev: its code before */
     uint32_t pulses, fails;
+    uint16_t quiet_ms;               /* fix-83-6: ms since the last coil change (pulse or release), held at 0xFFFF */
 } tun_rly_t;
 unsigned tun_rly_group(unsigned relay);
 uint8_t  tun_rly_code(unsigned relay, unsigned on);   /* the coil code that sets relay to on */
@@ -315,6 +316,15 @@ uint8_t  tun_rly_code(unsigned relay, unsigned on);   /* the coil code that sets
  * the first move pulses only the relays that differ. */
 void     tun_rly_startup(tun_rly_t *r);
 _Bool    tun_rly_busy(const tun_rly_t *r);
+/* fix-83-6 (PR #83 review): no key-up of any kind while a relay moves or settles.  tun_rly_age adds dt_ms
+ * to the time since the last coil change; tun_rly_quiet is 1 with nothing to move, no coil held and
+ * settle_ms since the last change (the tune's own settle, the stock's wait after the relays move). */
+void     tun_rly_age(tun_rly_t *r, uint32_t dt_ms);
+_Bool    tun_rly_quiet(const tun_rly_t *r, uint16_t settle_ms);
+/* fix-83-6 (PR #83 review): the frequency the match is picked by, the one the radio transmits on: the TX dial
+ * (in split the TX VFO's), plus XIT unless keyed (keyed, the dial has it already), plus the CW carrier's offset
+ * from the dial (0 outside CW).  Clamped to 0..UINT32_MAX. */
+uint32_t tun_tx_hz(uint32_t tx_dial_hz, _Bool keyed, int32_t xit_hz, int32_t cw_hz);
 /* The next step, at most one per tick: the release of the coil held since the
  * last tick, or the next relay's pulse (allowed 0: only the release).  cur is
  * each group's code now.  The glue latches act->code in act->group, then reports
