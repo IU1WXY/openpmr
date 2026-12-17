@@ -21,27 +21,63 @@ echo "start $(date -u +%H:%MZ) $(git log --oneline -1 | cut -c1-50)"
 echo "checked commit $c0 tree $t0"
 echo "files changed or untracked at start rc=$(git status --porcelain | wc -l) (want 0: the record is for the commit's tree)"
 git submodule update --init -q --depth 1 >/dev/null 2>&1; echo "submodules rc=$?"
-for t in both firmware-pmr171 firmware-pmr171-boot firmware-pmr171-negtest firmware-pmr171-rx; do
-  out=$(tools/build-uhsdr.sh $t 2>&1); rc=$?; w=$(echo "$out" | grep -o 'warnings=[0-9]*' | tail -1 | cut -d= -f2); wb=$(awk -v t=$t '$1==t{print $2}' tools/warnings-baseline); [ -n "$w" ] && [ -n "$wb" ] && [ "$w" -gt "$wb" ] && rc=9; echo "build $t rc=$rc $(echo "$out" | grep -o 'warnings=[0-9]* errors=[0-9]*' | tail -1) (want $(awk -v t=$t '$1==t{print $2}' tools/warnings-baseline)): $(echo "$out" | tail -2 | tr '\n' ' ' | cut -c1-160)"
-done
-elf=$(ls build/uhsdr/*pmr171-boot*.elf 2>/dev/null | head -1)
-$py -I tools/check-pmr171-pins.py "$elf" >/dev/null 2>&1; echo "pin check on $elf rc=$? (want 0)"
-$py -I tools/check-pmr171-pins.py --full --rx build/uhsdr/fw-i40h7-pmr171-rx.elf >/dev/null 2>&1; echo "pin check on fw-i40h7-pmr171-rx.elf rc=$? (want 0)"
-$py -I tools/check-pmr171-pins.py build/uhsdr/fw-i40h7.elf >/dev/null 2>&1; echo "pin check on fw-i40h7.elf rc=$? (want non-zero)"
-echo "flash free (B): $(for e in fw-i40h7-pmr171 fw-i40h7-pmr171-rx; do tools/check-pmr171-layout.sh build/uhsdr/$e.elf 2>/dev/null | awk -v e=$e '/^layout: bank 1/ { b2 = 262144 - $12; printf "%s bank 1 %d, sectors 8-9 %d, total %d; ", e, $7, b2, $7 + b2 }'; done)"
-b=$(ls -t build/flash/merge*.elf 2>/dev/null | head -1); out=$(timeout 300 $py -I tools/app-sizes.py --top 10 ${b:+--base "$b"} build/uhsdr/fw-i40h7-pmr171.elf 2>&1) && { echo "app sizes, top 10 (B), fw-i40h7-pmr171.elf against ${b:-no merge ELF}:"; echo "$out" | sed 's/^/  /'; } || echo "app sizes: failed: $(echo "$out" | tail -1 | cut -c1-160)"
-out=$($py -I tools/txtick/check.py 2>&1); echo "txtick check rc=$?: $(echo "$out" | tail -1 | cut -c1-200)"
-for c in tools/panelsim/check.py tools/rfswitch/check.py tools/boardio/check.py tools/boardchips/check.py tools/pinmap/check.py; do l=build/mc-$(basename $(dirname $c)).log; tools/capped.sh $py -I $c >$l 2>&1; r=$?; echo "$c rc=$r"; [ $r -eq 0 ] || grep -i -m3 -E "fail|error|cover" $l | cut -c1-200 | sed "s/^/  /"; done
-tools/capped.sh python3 -I -m pytest -q -o tmp_path_retention_policy=failed tools/swd >/dev/null 2>&1; echo "swd tests rc=$?"
-tools/capped.sh $py -I -m pytest -q -p no:cacheprovider tools/txtick >/dev/null 2>&1; echo "txtick tests rc=$?"
-tools/capped.sh make -s -C firmware check test >/dev/null 2>&1; echo "firmware check test rc=$?"
-tools/capped.sh timeout 600 make -s -C firmware hamlib >/dev/null 2>&1; echo "firmware hamlib rc=$?"
-(cd pmr171 && ../tools/capped.sh $py -m pytest -q -o tmp_path_retention_policy=failed >/dev/null 2>&1); echo "pmr171 tests rc=$?"
-tools/capped.sh timeout 300 node --test web/test/ >/dev/null 2>&1; echo "web tests rc=$?"
-out=$(tools/capped.sh timeout 120 node tools/page-load.js 2>&1); r=$?; echo "web page load rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"
-out=$(tools/capped.sh timeout 240 node tools/layout-check.js 2>&1); r=$?; echo "web layout rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"
-(cd app && ../tools/capped.sh 8G timeout 2400 cargo test -q >/dev/null 2>&1); echo "app cargo tests rc=$?"
-tools/capped.sh timeout 200 node tools/mockup-shot.js build/mockup-shot >/dev/null 2>&1; echo "mockup render rc=$? (every scene drawn, no script error)"
+# The phases that share no files or build outputs run side by side, in lanes (mcq-speed, 17 Dec 2026: one after
+# the other took about 57 min). Each lane writes its own file, gathered into the record when all are done, in the
+# order below; build/merge-check-times.txt gets the time each phase ended. The builds lane keeps the build lock
+# (tools/build-uhsdr.sh, niced); the cargo tests start when the builds end, so the two biggest compiles never overlap.
+L=build/mc-lanes; rm -rf "${L:?}"; mkdir -p "$L"; T=build/merge-check-times.txt; echo "$(date -u +%T) start" >"$T"
+tm() { echo "$(date -u +%T) $1" >>"$T"; }
+hostcheck() { local c=$1 l r; l=build/mc-$(basename $(dirname $c)).log; tools/capped.sh $py -I $c >$l 2>&1; r=$?; echo "$c rc=$r"; [ $r -eq 0 ] || grep -i -m3 -E "fail|error|cover" $l | cut -c1-200 | sed "s/^/  /"; tm $c; }
+lane_builds() {
+  for t in both firmware-pmr171 firmware-pmr171-boot firmware-pmr171-negtest firmware-pmr171-rx; do
+    out=$(tools/build-uhsdr.sh $t 2>&1); rc=$?; w=$(echo "$out" | grep -o 'warnings=[0-9]*' | tail -1 | cut -d= -f2); wb=$(awk -v t=$t '$1==t{print $2}' tools/warnings-baseline); [ -n "$w" ] && [ -n "$wb" ] && [ "$w" -gt "$wb" ] && rc=9; echo "build $t rc=$rc $(echo "$out" | grep -o 'warnings=[0-9]* errors=[0-9]*' | tail -1) (want $(awk -v t=$t '$1==t{print $2}' tools/warnings-baseline)): $(echo "$out" | tail -2 | tr '\n' ' ' | cut -c1-160)"
+    tm "build $t"
+  done
+}
+lane_elf() {  # reads the builds' ELFs: runs after lane_builds
+  elf=$(ls build/uhsdr/*pmr171-boot*.elf 2>/dev/null | head -1)
+  $py -I tools/check-pmr171-pins.py "$elf" >/dev/null 2>&1; echo "pin check on $elf rc=$? (want 0)"
+  $py -I tools/check-pmr171-pins.py --full --rx build/uhsdr/fw-i40h7-pmr171-rx.elf >/dev/null 2>&1; echo "pin check on fw-i40h7-pmr171-rx.elf rc=$? (want 0)"
+  $py -I tools/check-pmr171-pins.py build/uhsdr/fw-i40h7.elf >/dev/null 2>&1; echo "pin check on fw-i40h7.elf rc=$? (want non-zero)"
+  echo "flash free (B): $(for e in fw-i40h7-pmr171 fw-i40h7-pmr171-rx; do tools/check-pmr171-layout.sh build/uhsdr/$e.elf 2>/dev/null | awk -v e=$e '/^layout: bank 1/ { b2 = 262144 - $12; printf "%s bank 1 %d, sectors 8-9 %d, total %d; ", e, $7, b2, $7 + b2 }'; done)"
+  b=$(ls -t build/flash/merge*.elf 2>/dev/null | head -1); out=$(timeout 300 $py -I tools/app-sizes.py --top 10 ${b:+--base "$b"} build/uhsdr/fw-i40h7-pmr171.elf 2>&1) && { echo "app sizes, top 10 (B), fw-i40h7-pmr171.elf against ${b:-no merge ELF}:"; echo "$out" | sed 's/^/  /'; } || echo "app sizes: failed: $(echo "$out" | tail -1 | cut -c1-160)"
+  tm "pin checks, flash free, app sizes"
+  for c in tools/rfswitch/check.py tools/boardio/check.py tools/boardchips/check.py tools/pinmap/check.py; do hostcheck $c; done
+}
+lane_panelsim() { hostcheck tools/panelsim/check.py; }  # the fork's sources into build/panelsim, no ELF of the builds
+lane_fw() {  # firmware/build only (firmware/Makefile builds nothing next to its sources)
+  tools/capped.sh make -s -C firmware check test >/dev/null 2>&1; echo "firmware check test rc=$?"; tm "firmware check test"
+  tools/capped.sh timeout 600 make -s -C firmware hamlib >/dev/null 2>&1; echo "firmware hamlib rc=$?"; tm "firmware hamlib"
+}
+lane_host() {
+  out=$($py -I tools/txtick/check.py 2>&1); echo "txtick check rc=$?: $(echo "$out" | tail -1 | cut -c1-200)"; tm "txtick check"
+  tools/capped.sh python3 -I -m pytest -q -o tmp_path_retention_policy=failed tools/swd >/dev/null 2>&1; echo "swd tests rc=$?"; tm "swd tests"
+  tools/capped.sh $py -I -m pytest -q -p no:cacheprovider tools/txtick >/dev/null 2>&1; echo "txtick tests rc=$?"; tm "txtick tests"
+  (cd pmr171 && ../tools/capped.sh $py -m pytest -q -o tmp_path_retention_policy=failed >/dev/null 2>&1); echo "pmr171 tests rc=$?"; tm "pmr171 tests"
+  tools/capped.sh timeout 300 node --test web/test/ >/dev/null 2>&1; echo "web tests rc=$?"; tm "web tests"
+  out=$(tools/capped.sh timeout 120 node tools/page-load.js 2>&1); r=$?; echo "web page load rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"; tm "web page load"
+  out=$(tools/capped.sh timeout 240 node tools/layout-check.js 2>&1); r=$?; echo "web layout rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"; tm "web layout"
+  tools/capped.sh timeout 200 node tools/mockup-shot.js build/mockup-shot >/dev/null 2>&1; echo "mockup render rc=$? (every scene drawn, no script error)"; tm "mockup render"
+}
+lane_cargo() { (cd app && ../tools/capped.sh 8G timeout 2400 cargo test -q >/dev/null 2>&1); echo "app cargo tests rc=$?"; tm "app cargo tests"; }
+lanes="1-builds 2-elf 3-panelsim 4-host 5-fw 6-cargo"
+lane_panelsim >$L/3-panelsim.txt 2>&1 & p3=$!
+lane_host >$L/4-host.txt 2>&1 & p4=$!
+lane_fw >$L/5-fw.txt 2>&1 & p5=$!
+lane_builds >$L/1-builds.txt 2>&1; r1=$?
+lane_cargo >$L/6-cargo.txt 2>&1 & p6=$!
+lane_elf >$L/2-elf.txt 2>&1; r2=$?
+wait $p3; r3=$?; wait $p4; r4=$?; wait $p5; r5=$?; wait $p6; r6=$?
+for f in $lanes; do cat "$L/$f.txt" 2>/dev/null; done
+echo "lanes rc=$((r1 + r2 + r3 + r4 + r5 + r6)) (want 0: builds $r1, elf $r2, panelsim $r3, host $r4, fw $r5, cargo $r6)"
+# every phase's result line is there: a lane that stopped part-way fails the check, naming what's missing
+miss=$(for p in "build both " "build firmware-pmr171 " "build firmware-pmr171-boot " "build firmware-pmr171-negtest " "build firmware-pmr171-rx " \
+  "pin check on build/" "pin check on fw-i40h7-pmr171-rx.elf " "pin check on fw-i40h7.elf " "flash free " "app sizes" "txtick check " \
+  "tools/panelsim/check.py " "tools/rfswitch/check.py " "tools/boardio/check.py " "tools/boardchips/check.py " "tools/pinmap/check.py " \
+  "swd tests " "txtick tests " "firmware check test " "firmware hamlib " "pmr171 tests " "web tests " "web page load " "web layout " \
+  "app cargo tests " "mockup render "; do cat $L/*.txt 2>/dev/null | grep -qF -- "$p" || echo "$p"; done | sed 's/ $//' | paste -sd ';')
+echo "phase lines missing${miss:+ ($miss)} rc=$([ -z "$miss" ] && echo 0 || echo 1) (want 0)"
+tm "lanes gathered"
 echo "fx_tx symbols in the rx image: $(arm-none-eabi-nm build/uhsdr/fw-i40h7-pmr171-rx.elf 2>/dev/null | grep -c fx_tx_) (want 0)"
 echo "uhsdr dirty after: $(git status --short -- uhsdr | wc -l)"
 echo "head moved rc=$([ "$(git rev-parse HEAD)" = "$c0" ] && echo 0 || echo 1) (want 0)"
