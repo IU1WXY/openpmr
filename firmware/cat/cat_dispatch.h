@@ -93,10 +93,13 @@ enum cat_param_pos {
     CAT_P_NR,         /* 11 NR strength (0x1E)                             */
     CAT_P_NB,         /* 12 NB (0x1F)                                      */
     CAT_P_PEAK,       /* 13 peak Hz / 50, / 100 with the 10 kHz flag (0x20)*/
-    CAT_P_14,         /* 14 untraced (the app reads it as the span)        */
+    CAT_P_14,         /* 14 spectrum span (0x22): 5 - span (inferred), 0-5  */
     CAT_P_REF,        /* 15 21 - reference level (0x23)                    */
     CAT_P_SPEC_SPEED, /* 16 31 - spectrum speed (0x24)                     */
-    CAT_P_17, CAT_P_18, CAT_P_19, CAT_P_20, /* 17-20 untraced setters      */
+    CAT_P_17,         /* 17 TX subaudible-tone index 0-56 (0x26 d0)        */
+    CAT_P_18,         /* 18 RX subaudible-tone index 0-56 (0x26 d1)        */
+    CAT_P_19,         /* 19 FM tone burst 0-2 (0x26 d2, stock +0x230, L-Voice) */
+    CAT_P_20,         /* 20 untraced u16, GET-only (no set opcode)          */
     CAT_P_KEY_MODE,   /* 21 AUTO-L 1, AUTO-R 2, KEY 0 (0x2F sets 0, 1, 2)  */
     CAT_P_DELAY,      /* 22 TX-to-RX delay (0x32)                          */
     CAT_P_TRAINING,   /* 23 practice (0x34)                                */
