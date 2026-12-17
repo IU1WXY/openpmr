@@ -31,3 +31,11 @@ Unchanged. All three were and stay in the config table (`ui_configuration.c`: AU
 
 ## Next
 Run `tools/build-uhsdr.sh firmware-pmr171` with the lock and record bank 1 free against #64's; run `node tools/layout-check.js` with a longer timeout; then the radio rows above.
+
+## Round 2: Aram's review (fix-78-1, 17 Dec 2026 UTC)
+- Merged origin/master (71 commits, no conflicts): 329202cb.
+- 1, blocking: `pmr171_uiapps_glue.c` now includes `rxpanel.h` (9b986655). Failing before: the merge check at 24b91a86 (4 errors in each image, panelsim check failed).
+- 2, volume limit: `rxp_svol_limit()` in `firmware/rxpanel`, used in the shared panel path (`glue_rx_ctl`, RXP_SVOL), so the app, the Audio panel and CAT stop at the user's limit (9b986655). Host test `test_rxpanel`: ok, 0 failures; the old head has no clamp to the limit (it set 30 over a limit of 20).
+- Minor, slider moved by a push while dragged: `rxHeld()` in `web/strip.js`, used by `web/app.js`; a push held during a drag shows on blur (d9c31fbc). `web/test/strip.test.js`: 20 pass, 0 fail.
+- Builds on d9c31fbc: firmware-pmr171 rc=0, 36 warnings, bool order check 202 files, 0 failing, bank 1 110344 B free; firmware-pmr171-negtest rc=0.
+- Next: firmware-pmr171-rx was still building at hand-back (job's run, pgid 3399006, log build/fix78/builds.log), then `tools/panelsim/check.py` chained after it (pid 3422921; its log build/fix78/panelsim.log was not there when read, cause not known). Read both results, then the merge check.
