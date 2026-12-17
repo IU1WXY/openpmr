@@ -37,7 +37,7 @@ static struct chanui cui;
 static uint8_t cui_ready, cui_dirty, cui_label_shown, list_up;
 static enum chanui_act tx_held = CUI_A_NONE;   /* a close TX forced: its recall waits for RX */
 static const char *cui_note;
-static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power; uint16_t filter; } saved;
+static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, digi_lsb, split, gen, det, power; uint16_t filter; } saved;
 static struct scan cui_scan;
 static uint8_t sc_key, sc_mem;
 static uint16_t sc_last = SCAN_NO_MEM;
@@ -58,10 +58,16 @@ static uint8_t mode_to_cat(uint8_t dmod)
     }
 }
 
-static void set_mode(uint8_t dmod, uint8_t cw_lsb)
+/* chan-recall-mode: a channel's (or the saved VFO's) own mode and side, exactly. Not through
+ * RadioManagement_IsApplicableDemodMode: its LSB/USB auto-select judged the side by df.tune_new, the
+ * dial before the recall, and its mode skips are the mode key's, so a recall could stay in the old
+ * mode and a TX go out in it. FM still needs the I/Q shift. */
+static void set_mode(uint8_t dmod, uint8_t cw_lsb, uint8_t digi_lsb)
 {
-    if (RadioManagement_IsApplicableDemodMode(dmod) && (dmod != ts.dmod_mode || cw_lsb != ts.cw_lsb)) {
+    if (dmod == DEMOD_FM && ts.iq_freq_mode == FREQ_IQ_CONV_MODE_OFF) return;
+    if (dmod != ts.dmod_mode || cw_lsb != ts.cw_lsb || digi_lsb != ts.digi_lsb) {
         ts.cw_lsb = cw_lsb;
+        ts.digi_lsb = digi_lsb;
         RadioManagement_SetDemodMode(dmod);
     }
 }
@@ -70,15 +76,15 @@ static void set_mode(uint8_t dmod, uint8_t cw_lsb)
 static void set_cat_mode(uint8_t m)
 {
     switch (m) {
-    case CAT_M_LSB:  set_mode(DEMOD_LSB, ts.cw_lsb); break;
-    case CAT_M_USB:  set_mode(DEMOD_USB, ts.cw_lsb); break;
-    case CAT_M_CWR:  set_mode(DEMOD_CW, 0); break;
-    case CAT_M_CWL:  set_mode(DEMOD_CW, 1); break;
-    case CAT_M_AM:   set_mode(DEMOD_AM, ts.cw_lsb); break;
-    case CAT_M_DIGI:   /* plain DIGI, no codec, unless a DIGI mode is on already */
+    case CAT_M_LSB:  set_mode(DEMOD_LSB, ts.cw_lsb, ts.digi_lsb); break;
+    case CAT_M_USB:  set_mode(DEMOD_USB, ts.cw_lsb, ts.digi_lsb); break;
+    case CAT_M_CWR:  set_mode(DEMOD_CW, 0, ts.digi_lsb); break;
+    case CAT_M_CWL:  set_mode(DEMOD_CW, 1, ts.digi_lsb); break;
+    case CAT_M_AM:   set_mode(DEMOD_AM, ts.cw_lsb, ts.digi_lsb); break;
+    case CAT_M_DIGI:   /* plain DIGI, no codec, unless a DIGI mode is on already; the record holds no side: USB */
         if (ts.dmod_mode != DEMOD_DIGI) ts.digital_mode = DigitalMode_None;
-        set_mode(DEMOD_DIGI, ts.cw_lsb); break;
-    default:         set_mode(DEMOD_FM, ts.cw_lsb); break;
+        set_mode(DEMOD_DIGI, ts.cw_lsb, 0); break;
+    default:         set_mode(DEMOD_FM, ts.cw_lsb, ts.digi_lsb); break;
     }
 }
 
@@ -115,9 +121,9 @@ static void recall(uint16_t idx)
 {
     const chan_record_t *r = chan_get(idx);
     if (!chanui_in_use(idx)) return;
-    set_cat_mode(r->rx_mode);
-    set_filter_path(chanui_filter(idx));             /* 0: the mode's, as set_cat_mode left it */
     df.tune_new = Pmr171BandPull_Recall(Pmr171Tune_Clamp(r->rx_hz)); /* applied by the main loop, as a CAT set; OUT-BAND-EN */
+    set_cat_mode(r->rx_mode);                        /* after the frequency: nothing judges by the old dial */
+    set_filter_path(chanui_filter(idx));             /* 0: the mode's, as set_cat_mode left it */
     set_split(r->rx_hz, r->tx_hz);
     set_tones(r->tx_ctcss, r->rx_ctcss);
     if (Pmr171EepromCal_PowerSteps()) {             /* chan-steps: the stored step 1-25, as the VFO's step path */
@@ -154,6 +160,7 @@ static void save_vfo(void)
     saved.other = other_vfo()->dial_value;
     saved.dmod = ts.dmod_mode;
     saved.cw_lsb = ts.cw_lsb;
+    saved.digi_lsb = ts.digi_lsb;
     saved.gen = (uint8_t)ts.fm_subaudible_tone_gen_select;
     saved.det = (uint8_t)ts.fm_subaudible_tone_det_select;
     saved.power = ts.power_level;
@@ -165,9 +172,9 @@ static void save_vfo(void)
 
 static void restore_vfo(void)
 {
-    set_mode(saved.dmod, saved.cw_lsb);
-    set_filter_path(saved.filter);
     df.tune_new = saved.rx;
+    set_mode(saved.dmod, saved.cw_lsb, saved.digi_lsb);
+    set_filter_path(saved.filter);
     set_split(saved.rx, saved.split ? saved.other : saved.rx);
     set_tones(saved.gen, saved.det);
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)saved.power);
@@ -357,8 +364,8 @@ static void scan_tick(void)
     sc_key = SCAN_KEY_NONE;
     const struct scan_out o = scan_step(&cui_scan, &in);
     if (o.retune) {
-        if (sc_mem) set_cat_mode(o.mode);
         df.tune_new = o.hz;
+        if (sc_mem) set_cat_mode(o.mode);
         if (o.active) { chanui_scan_hz(&cui, o.hz); cui_dirty = 1; }   /* the scan line shows it */
     }
     if (!o.active) {
