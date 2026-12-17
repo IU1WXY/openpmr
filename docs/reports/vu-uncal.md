@@ -36,9 +36,9 @@ Conditions for the pass (`firmware/txprotect/txprotect.c`, the watt block):
 
 ## Tests (ab81610e)
 - Host: test_txprotect, test_meters, test_eepromcal, test_rtsrule, test_txcarrier, test_txchain: 0 failures each (the same on 8f22c9a5).
-- `tools/build-uhsdr.sh firmware-pmr171`: rc=0, 0 errors on 8f22c9a5 (265 s). For ab81610e, see the Build line.
+- `tools/build-uhsdr.sh firmware-pmr171`: rc=0, 0 errors on 8f22c9a5 (265 s). On ab81610e: rc=0, 0 errors (276 s), with the layout, eeprom, nor and legacy checks ok.
 - Panelsim: not run. No scene shows either text (the tick is stubbed), and no call was added to a file panelsim links (`Pmr171Meters_SwrLive` is called only from the txprotect glue, which panelsim stubs).
 - Docs now out of date: `docs/reports/power-limit.md` names the 99.9 W text (a past report, left as it is). The local `vu-tx-assess.md` gate h is out of date too.
 
 ## Next
-- The firmware build on ab81610e, then the draft PR.
+- Draft PR #134. Waits on the coordinator's review and merge check, and on @picocryptfan's approval (protections path). A decision is open: keep the `swr_live` condition, or close the pass outright until a V/UHF reading exists.
