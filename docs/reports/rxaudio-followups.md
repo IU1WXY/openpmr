@@ -29,7 +29,7 @@ The two firmware follow-ups from Aram's reviews of #79, on top of `app-rx-audio`
 - 66b771db: `web/oproto.js` ERRORS[16] has its text; new test in `web/test/rxaudio.test.js` (failed before: ERRORS[16] undefined). rxaudio, oproto, keys-ui and send web tests: 51 pass, 0 fail.
 - Retry question: yes, `read()` in `web/serial-update.js` asks a FLASH_READ again up to 3 tries when no FLASH_DATA comes; a refusal (ERROR) is not asked again.
 - Not changed: the page still shows audio as on during the pause (not a one-line fix).
-- Build on 66b771db: see the PR #96 comment (`~/.cache/openpmr-jobs/fix-96-1/build.log`).
+- Build: `tools/build-uhsdr.sh firmware-pmr171` on 66b771db, detached, ended by 03:50 UTC: rc=0, 192 s, 36 warnings, 0 errors; bank 1 109608 B free (`~/.cache/openpmr-jobs/fix-96-1/build.log`).
 
 ## Next
 Review; merge on top of #79. Optional: show the pause in `web/rxaudio.js`.
