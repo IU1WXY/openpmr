@@ -12,8 +12,8 @@ The follow-ups from Aram's review of #81, on branch `app-panel-pointer`, stacked
 ## Tests that failed before each fix
 
 Run on 2d5c8756, which is f66e2923's behaviour moved unchanged: 2 passed, 5 failed.
-- Point 2 (fixed in dcd8c962): "only the main button starts a hold, and it captures the pointer"; "a hold is let go when the button loses the pointer's capture"; "the page hidden lets every key go; shown again, nothing"; "control lost lets every key go; control kept, nothing".
-- Point 3 (fixed in 05481945): "after a finger slides off a held button, the next keyboard press of it is a press". It still failed on dcd8c962.
+- Main button, capture, hidden page and lost control (Done 2, fixed in dcd8c962): "only the main button starts a hold, and it captures the pointer"; "a hold is let go when the button loses the pointer's capture"; "the page hidden lets every key go; shown again, nothing"; "control lost lets every key go; control kept, nothing".
+- Keyboard press after sliding off (Done 3, fixed in 05481945): "after a finger slides off a held button, the next keyboard press of it is a press". It still failed on dcd8c962.
 
 On f66e2923 itself, the whole new test file fails because `PanelButtons` doesn't exist there.
 
