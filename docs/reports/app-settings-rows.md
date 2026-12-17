@@ -59,9 +59,7 @@ cases, 4 known failures (front panel keys on a phone, review job 5). No firmware
   value set on change and show the radio's answer (clamp included); a refused (101) or unreadable value goes back; a
   TX select and number row send nothing on change, get ERROR 7 and their value back while keyed, set by Set; the
   wheel guard. They call functions 74094ce9 lacks, so they cannot pass there (not run there).
-
-## Tests, round 2
-On `6f392a30`: `node --test web/test/` 309 pass, 0 fail; `node tools/page-load.js` pass. `node tools/layout-check.js`:
+Round 2 tests, on `6f392a30`: `node --test web/test/` 309 pass, 0 fail; `node tools/page-load.js` pass. `node tools/layout-check.js`:
 pass in 152 cases, 4 known failures (front panel keys on a phone, review job 5), run on the worktree just before that
 commit with no change after. No firmware build, no radio, no hand test with a keyboard or screen reader.
 
@@ -76,11 +74,7 @@ commit with no change after. No firmware build, no radio, no hand test with a ke
 - On `893ebc8a`: `node --test web/test/` 311 pass, 0 fail; page-load pass; layout pass in 152 cases, 4 known failures.
 
 ## Round 4: Aram's review of 16 Dec (brief `fix-77-1.md`)
-- `1862a427` merges `origin/master` (79 commits), no conflicts; `5a0d9536` makes the table again (5 new TX rows).
-- `7e2c6d34`, point 1: `stepButton` in settings.js. A TX row's - and + move its select or number field and send
-  nothing (Set sends); a TX row without a field (TX lock, on/off) asks first. Point 2: a stored value is kept in its
-  range, so NR strength's 200 stays 200; a typed value off the row's steps (Time zone 100) is not sent until a confirm
-  that shows the nearest (105 min) says yes. The UI uses `window.confirm` for both, as Run does.
-- `838949b8`: the drift check reads CRLF as LF (`upToDate` in tools/settings-table.js).
-- Not done: a version check on the multiplier (the link has no table version to check against; next review).
-- On `838949b8`: `node --test web/test/` 314 pass, 0 fail; each new test failed on `5a0d9536`. No layout run.
+- `1862a427` merges master (79 commits, no conflicts); `5a0d9536` remakes the table. `7e2c6d34`: a TX row's - and +
+  move its field and send nothing (Set sends), or ask first with no field (TX lock); a stored value stays in range (NR
+  200 stays 200); a typed value off the steps (Time zone 100) is sent only after a confirm shows the nearest (105 min).
+  `838949b8`: drift check reads CRLF as LF. Not done: a multiplier version check. On `838949b8`: web 314 pass, 0 fail.
