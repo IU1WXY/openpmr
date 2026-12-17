@@ -3,8 +3,9 @@
 Reached as `run.py tune-compare ELF --owner-watching --write --antenna TEXT`. For each search in turn (the
 stock's, then ours) it puts the glue's RAM byte `pmr171_tuner_search` to that search, waits for the owner's
 long TUNE press (the row never keys), polls the tuner's state by SWD, and records the readings count, the
-time, the end SWR and result and the match's relay bits. Then it puts the byte back as it was: nothing is
-saved as the default (the byte is RAM; the settings row, id 877, is never written). The owner's meter SWR
+time, the match's and the bypass's SWR, the result and the relay bits. Then it puts the byte back as it was.
+The row never writes the settings row (id 877), but the byte is in the settings table and the autosave may
+store it while the row waits: the row reads the autosave's count and says what the store holds. The owner's meter SWR
 goes in afterwards, no radio: `run.py tune-compare --owner-swr-stock X --owner-swr-long Y --row-file FILE`.
 Refuses unless the image drives the tuner relays (#113: the static `grp` table exists only then) and
 --owner-watching is given. Every line goes to one file under build/tx-rows/.
@@ -34,13 +35,18 @@ SEARCH_SYM = "pmr171_tuner_search"
 SEARCHES = (("stock", 0), ("long", 1))                  # TUN_SEARCH_STOCK, TUN_SEARCH_LONG
 FIELDS = {"search": SEARCH_SYM, "state": "tn.state", "reads": "tn.reads", "result": "tn.result",
           "relays": "tn.relays", "swr": "last_swr", "txrx": "ts.txrx_mode", "dial": "df.tune_new",
+          "best": "tn.best_swr", "byp": "tn.byp_swr", "cfg_search": "tn.cfg.search",
+          "saves": "pmr171_autosave[0]",
           "step": "ts.power_level"}
-TUN_TUNING = 2                                          # firmware/tuner/tuner.h: the state byte
+TUN_MATCHED, TUN_TUNING = 1, 2                          # firmware/tuner/tuner.h: the state byte
+TUN_RES_RECALLED = 2                                    # tuner.h tun_result_t: a stored match, no search, no carrier
+SAVE_WAIT_S = 15        # the autosave: 10 s quiet (UITIME_SAVE_QUIET_MS, firmware/uitime/uitime.h), looked at every 500 ms
 SWR_INF = 0xFFFF
 RESULTS = ("running or never", "matched", "recalled", "no match, bypassed", "step limit, bypassed",
            "time limit, bypassed", "policy refused", "protect trip", "stop key", "PTT", "not the lowest step",
            "unkeyed", "no reading", "no tuner", "out of range", "busy", "bad config", "bypass within the limit")
-TX_BANDS = ((7000000, 7200000, "40 m"), (14000000, 14350000, "20 m"), (144000000, 146000000, "2 m"))
+# The tuner's range ends at 74 MHz (firmware/tuner/tuner.c, the PMR-171's layout row) and tun_start() refuses above it.
+TX_BANDS = ((7000000, 7200000, "40 m"), (14000000, 14350000, "20 m"))
 POLL_S = float(os.environ.get("PMR171_TXROW_POLL_S", "0.5"))
 WRITE_RE = re.compile(r"mwb 0x[0-9a-f]{8} 0x0[01]")
 
@@ -141,54 +147,117 @@ def read_cmds(f, names):
 
 
 def set_search(row, f, v):
-    """Write the RAM byte, wait for the glue's idle tick to take it, read it back. Returns the byte before."""
-    a = f["search"][0]
+    """Write the RAM byte, wait for the glue's idle tick to take it (cfg_now), read it back and read what the
+    core took, tn.cfg.search: a debug read of the byte goes around the data cache (docs/device-runs.md), so the
+    byte read back alone does not show the core saw it. Returns the byte before."""
+    a, c = f["search"][0], f["cfg_search"][0]
     rd = row.session("set search %d" % v, ["init", "mdb 0x%08x 1" % a, "mwb 0x%08x 0x%02x" % (a, v),
-                                           "sleep 500", "mdb 0x%08x 1" % a, "shutdown"])
+                                           "sleep 500", "mdb 0x%08x 1" % a, "mdb 0x%08x 1" % c, "shutdown"])
     vals = [r[2][0] for r in rd if r[0] == a]
     if len(vals) != 2:
         raise run.RunError("%d reads of %s" % (len(vals), SEARCH_SYM))
     if vals[1] != v:
         raise run.RunError("%s reads %d after writing %d" % (SEARCH_SYM, vals[1], v))
+    took = val(rd, f["cfg_search"])
+    if took != v:
+        raise run.RunError("tn.cfg.search reads %s 500 ms after writing %s = %d: the core has not taken it, "
+                           "so this run would be the other search" % (took, SEARCH_SYM, v))
     return vals[0]
+
+
+def swr_text(x):
+    return "none" if x == SWR_INF else "%.2f" % (x / 100)
+
+
+def recalled(pre, now):
+    """A long TUNE on a band with a stored match switches it in with no carrier (tun_key: TUN_KEY_RECALL,
+    tun_recall): result TUN_RES_RECALLED, state matched, tn.reads unchanged."""
+    return now["result"] == TUN_RES_RECALLED and (pre["result"] != TUN_RES_RECALLED or pre["state"] != TUN_MATCHED
+                                                  or pre["relays"] != now["relays"])
 
 
 def one_tune(row, f, name):
     a = row.a
-    base = ["state", "reads", "result", "relays", "swr", "txrx"]
+    base = ["state", "reads", "result", "relays", "swr", "best", "byp"]
     poll = read_cmds(f, base)
+
+    def read():
+        rd = row.session("poll", poll)
+        got = {k: val(rd, f[k]) for k in base}
+        if None in got.values():
+            raise run.RunError("a tuner field read back empty: %s" % ", ".join(k for k, v in got.items() if v is None))
+        return got
+
+    pre = read()
     row.add("the owner long-presses TUNE now on %s (one key-up, the lowest step, antenna: %s); search: %s; this call "
             "waits %d s" % (row.band, a.antenna, name, a.wait), show=True)
-    t0 = time.monotonic()
+    t0 = t_prev = time.monotonic()
     t_start = t_end = None
-    polls, last = 0, {}
+    polls, last, short, recall = 0, pre, None, False
     while time.monotonic() - t0 < a.wait:
-        rd = row.session("poll", poll)
+        last = read()
         polls += 1
-        last = {k: val(rd, f[k]) for k in base}
-        if None in last.values():
-            raise run.RunError("a tuner field read back empty: %s" % ", ".join(k for k, v in last.items() if v is None))
         now = time.monotonic()
-        if t_start is None and (last["state"] == TUN_TUNING or last["txrx"] != 0):
-            t_start = now
-        if t_start is not None and last["state"] != TUN_TUNING and last["txrx"] == 0:
+        if t_start is None:
+            # only the state byte starts the clock: a PTT keys without a tune (review of #116)
+            if last["state"] == TUN_TUNING:
+                t_start = now
+            elif last["reads"] != pre["reads"]:     # a tune that started and ended between two polls
+                t_start, t_end, short = t_prev, now, now - t_prev
+                break
+            elif recalled(pre, last):
+                recall = True
+                row.add("%s: a recall, not a tune: the band's stored match was switched in with no carrier "
+                        "(result %d, no readings); long-press TUNE again to start the tune" % (name, last["result"]),
+                        show=True)
+                pre = last
+        elif last["state"] != TUN_TUNING:
             t_end = now
             break
+        t_prev = now
         time.sleep(POLL_S)
     if t_start is None:
-        row.fail("%s: no tune started in %d s: did the long TUNE press register?" % (name, a.wait))
+        row.fail("%s: no tune started in %d s%s: did the long TUNE press register?" % (
+            name, a.wait, " (only a recall)" if recall else ""))
         return
     if t_end is None:
         row.fail("%s: the tune did not end in %d s (state %s): press TUNE to stop it" % (name, a.wait, last["state"]))
         return
-    swr, res = last["swr"], last["result"]
-    row.add("%s: readings %d, time %.1f s (to the poll that saw it end; %d polls about %.1f s apart at most), end SWR %s, "
-            "result %s (%d), relay bits 0x%08x, state %d" % (
-                name, last["reads"], t_end - t_start, polls, (t_end - t0) / polls,
-                "none" if swr == SWR_INF else "%.2f" % (swr / 100), RESULTS[res] if res < len(RESULTS) else "?", res,
-                last["relays"], last["state"]), show=True)
+    res = last["result"]
+    took = ("under one poll (it started and ended between two polls %.1f s apart)" % short if short is not None
+            else "%.1f s (to the poll that saw it end; %d polls about %.1f s apart at most)" % (
+                t_end - t_start, polls, (t_end - t0) / polls))
+    row.add("%s: readings %d, time %s, match SWR %s (tn.best_swr), bypass SWR %s (tn.byp_swr), last reading %s "
+            "(last_swr), result %s (%d), relay bits 0x%08x, state %d" % (
+                name, last["reads"], took, swr_text(last["best"]), swr_text(last["byp"]), swr_text(last["swr"]),
+                RESULTS[res] if res < len(RESULTS) else "?", res, last["relays"], last["state"]), show=True)
     row.add("%s: the owner's meter SWR: not given yet: run.py tune-compare --owner-swr-%s X --row-file %s" % (
         name, name, row.path), show=True)
+
+
+def check_store(row, f, saves0, byte):
+    """The search byte is in the settings table (ui_configuration.c) and the autosave writes the table once it has
+    stood 10 s unchanged in receive (UiDriver_AutoSave): a save during the row may have stored the other search.
+    After the put-back, a save that comes stores the byte put back; with none, the store is not known."""
+    rd = row.session("autosave", read_cmds(f, ["saves"]))
+    saves1 = val(rd, f["saves"])
+    if saves1 == saves0:
+        row.add("the autosave: no save during the row (pmr171_autosave[0] %d): the store kept its search byte" % saves0,
+                show=True)
+        return
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < SAVE_WAIT_S:
+        time.sleep(1)
+        rd = row.session("autosave", read_cmds(f, ["saves"]))
+        saves2 = val(rd, f["saves"])
+        if saves2 is not None and saves2 != saves1:
+            row.add("the autosave: %d save(s) during the row, then one after the put-back (pmr171_autosave[0] %d to "
+                    "%d): the store holds search byte %d" % ((saves1 - saves0) % 2 ** 32, saves1, saves2, byte),
+                    show=True)
+            return
+    row.fail("the autosave: %d save(s) during the row (pmr171_autosave[0] %d to %d) and none in %d s after the "
+             "put-back: the store may hold the other search; set the tuner search in the menu and save" % (
+                 (saves1 - saves0) % 2 ** 32, saves0, saves1, SAVE_WAIT_S))
 
 
 def do_row(row):
@@ -200,8 +269,8 @@ def do_row(row):
     missing = [FIELDS[k] for k, v in f.items() if v is None]
     if missing:
         raise Refused("the ELF has no usable %s" % ", ".join(missing))
-    st = row.session("state", read_cmds(f, ["search", "state", "txrx", "dial", "step"]))
-    cur = {k: val(st, f[k]) for k in ("search", "state", "txrx", "dial", "step")}
+    st = row.session("state", read_cmds(f, ["search", "state", "txrx", "dial", "step", "saves"]))
+    cur = {k: val(st, f[k]) for k in ("search", "state", "txrx", "dial", "step", "saves")}
     if None in cur.values():
         raise Refused("a field could not be read: %s" % ", ".join(k for k, v in cur.items() if v is None))
     if cur["txrx"] != 0:
@@ -214,8 +283,9 @@ def do_row(row):
     if not band:
         raise Refused("dial %d Hz is outside the bands these rows use" % cur["dial"])
     row.band = "%d Hz (%s)" % (cur["dial"], band[0])
-    row.add("start: dial %s, power step %d, search byte %d (%s), the owner watching; never saved: the byte is RAM, "
-            "put back at the end" % (row.band, 25 - cur["step"], cur["search"], SEARCHES[cur["search"]][0]), show=True)
+    row.add("start: dial %s, power step %d, search byte %d (%s), the owner watching; the byte is in the settings "
+            "table, so the autosave may store it while the row waits: put back at the end and the store checked" % (
+                row.band, 25 - cur["step"], cur["search"], SEARCHES[cur["search"]][0]), show=True)
     try:
         for name, v in SEARCHES:
             set_search(row, f, v)
@@ -223,8 +293,15 @@ def do_row(row):
             if row.fails:
                 break
     finally:
-        back = set_search(row, f, cur["search"])
-        row.add("the search byte put back to %d (it read %d before)" % (cur["search"], back), show=True)
+        try:
+            back = set_search(row, f, cur["search"])
+        except (run.RunError, Refused) as e:
+            row.fail("the put-back of the search byte to %d failed (%s): the byte may still be the other search, and "
+                     "the autosave stores it after 10 s in receive: set the tuner search in the menu" % (cur["search"], e))
+            raise
+        row.add("the search byte put back to %d (it read %d before), and tn.cfg.search took it" % (cur["search"], back),
+                show=True)
+    check_store(row, f, cur["saves"], cur["search"])
     return 3 if row.fails else 0
 
 

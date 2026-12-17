@@ -3479,11 +3479,14 @@ def test_probe_type_jlink_verify_app(rig):
 # tune-compare (tuner-gap J2): run.py tune-compare, the stock's search against ours; stand-in openocd and gdb
 TCF = {"pmr171_tuner_search": (0x24000100, 1), "tn.state": (0x24000104, 1), "tn.reads": (0x24000108, 2),
        "tn.result": (0x2400010C, 1), "tn.relays": (0x24000110, 4), "last_swr": (0x24000114, 2),
-       "ts.txrx_mode": (0x24000118, 1), "df.tune_new": (0x2400011C, 4), "ts.power_level": (0x24000120, 1)}
+       "ts.txrx_mode": (0x24000118, 1), "df.tune_new": (0x2400011C, 4), "ts.power_level": (0x24000120, 1),
+       "tn.best_swr": (0x24000124, 2), "tn.byp_swr": (0x24000128, 2), "tn.cfg.search": (0x2400012C, 1),
+       "pmr171_autosave[0]": (0x24000130, 4)}
 TC_NM = "24000100 00000001 D pmr171_tuner_search\n24056680 00000018 r grp.lto_priv.0"
 
 
-def tc_rig(rig, nm=TC_NM, state=(0, 0, 2, 1, 2, 2, 1), search=(0, 0, 0, 0, 1, 1, 0), txrx=0, hz=7100000, result=1):
+def tc_rig(rig, nm=TC_NM, state=(0, 0, 2, 1, 1, 2, 1), search=(0, 0, 0, 0, 1, 1, 0), txrx=0, hz=7100000, result=1,
+           cfg=(0, 1, 0)):
     elf = diag_rig(rig, nm)
     g = rig.bindir / "arm-none-eabi-gdb"
     g.write_text("#!/bin/sh\nexec %s -I -c %s \"$@\"\n" % (shlex.quote(sys.executable), shlex.quote(FAKE_GDB)))
@@ -3492,9 +3495,11 @@ def tc_rig(rig, nm=TC_NM, state=(0, 0, 2, 1, 2, 2, 1), search=(0, 0, 0, 0, 1, 1,
                    STANDIN_GDB_LOG=str(rig.tmp / "gdb.log"), PMR171_TXROW_POLL_S="0")
     b = rig.mem["bytes"]
     for k, v in (("tn.reads", 44), ("tn.result", result), ("tn.relays", 0x0F05), ("last_swr", 135),
-                 ("ts.txrx_mode", txrx), ("df.tune_new", hz), ("ts.power_level", 24)):
+                 ("ts.txrx_mode", txrx), ("df.tune_new", hz), ("ts.power_level", 24),
+                 ("tn.best_swr", 130), ("tn.byp_swr", 300), ("pmr171_autosave[0]", 7)):
         b.update({"0x%08x" % (TCF[k][0] + i): v >> 8 * i & 0xFF for i in range(TCF[k][1])})
-    rig.mem["persist"] = {"0x%08x" % TCF["tn.state"][0]: list(state), "0x%08x" % TCF["pmr171_tuner_search"][0]: list(search)}
+    rig.mem["persist"] = {"0x%08x" % TCF["tn.state"][0]: list(state), "0x%08x" % TCF["pmr171_tuner_search"][0]: list(search),
+                          "0x%08x" % TCF["tn.cfg.search"][0]: list(cfg)}
     p = rig.memf.with_name(rig.memf.name + ".persist")
     if p.exists():
         p.unlink()
@@ -3513,7 +3518,8 @@ def tc_writes(rig):
 def test_tune_compare_runs_both_searches_and_puts_the_byte_back(rig):
     p = tc_run(rig, tc_rig(rig))
     assert p.returncode == 0, p.stdout
-    for part in ("search byte 0 (stock)", "search: stock", "search: long", "readings 44", "end SWR 1.35",
+    for part in ("search byte 0 (stock)", "search: stock", "search: long", "readings 44", "match SWR 1.30 (tn.best_swr)",
+                 "bypass SWR 3.00 (tn.byp_swr)", "last reading 1.35 (last_swr)", "no save during the row",
                  "result matched (1)", "relay bits 0x00000f05", "the search byte put back to 0 (it read 1 before)",
                  "tune-compare --owner-swr-stock X", "tune-compare --owner-swr-long X"):
         assert part in p.stdout, (part, p.stdout)
@@ -3551,7 +3557,7 @@ def test_tune_compare_needs_write_and_dry_run_writes_nothing(rig):
 
 
 def test_tune_compare_no_tune_started_still_puts_the_byte_back(rig):
-    p = tc_run(rig, tc_rig(rig, state=(0,), search=(0, 0, 0, 0, 0, 0, 0)))
+    p = tc_run(rig, tc_rig(rig, state=(0,), search=(0, 0, 0, 0, 0, 0, 0), cfg=(0,)))
     assert p.returncode == 3, p.stdout
     assert "stock: no tune started in 5 s" in p.stdout and "put back to 0" in p.stdout, p.stdout
     assert tc_writes(rig) == ["mwb 0x24000100 0x00", "mwb 0x24000100 0x00"]
