@@ -185,6 +185,25 @@ static void case_reset_tx(void)
     ts.txrx_mode = TRX_MODE_RX;
     CHECK(r == 0 && erased == 0 && cleared == 0 && store_faults == 3 && s12[0] == 0x00);
 }
+/* fix-6-2 4: Reset store on a damaged store erases only the damaged sector: the good copy beside stays */
+static void case_reset_damaged(void)
+{
+    static struct chs2 t;
+    const uint16_t id = 7, v = 70, w = 71;
+    CHECK(chs2_open(&t, &flash_ops, CHANSTORE_SECTOR_A, CHANSTORE_SECTOR_B, CHANSTORE_MODEL_PMR171) == CHS_OK);
+    CHECK(chs2_migrate(&t, NULL, true) == CHS_OK && chs2_set_put(&t, &id, &v, 1, true) == CHS_OK);
+    const unsigned a = t.sector[t.active], o = t.sector[1 - t.active];
+    uint8_t* pa = (uint8_t*)(uintptr_t)(0x08000000u + a * CHANSTORE_SECTOR_SIZE);
+    uint8_t* po = (uint8_t*)(uintptr_t)(0x08000000u + o * CHANSTORE_SECTOR_SIZE);
+    memcpy(po, pa, CHANSTORE_SECTOR_SIZE);           /* a good copy beside */
+    CHECK(chs2_set_put(&t, &id, &w, 1, true) == CHS_OK);
+    pa[28] ^= 1;                                     /* the newest header fails its check, a save after it */
+    erased = 0;
+    CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 1);
+    const char* n = Pmr171Chan_Note();
+    CHECK(n && strcmp(n, "STORE DAMAGED, TX OFF") == 0);
+    CHECK(Pmr171Chan_ResetStore() == 1 && erased == 1u << a && po[0] != 0xFF && pa[0] == 0xFF);
+}
 static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "import: an unreadable word in sector 14", case_import_unreadable },
     { "menu import: waiting saves kept when it won't run", case_menu_import_keeps },
@@ -197,6 +216,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "store-v2-fix-3 5: Reset store refused while open", case_reset_open },
     { "store-v2-fix-3 5: Reset store erases 12-13 only", case_reset_closed },
     { "store-v2-fix-5 6: Reset store refused in TX", case_reset_tx },
+    { "fix-6-2 4: Reset store keeps a good copy beside a damaged one", case_reset_damaged },
 };
 
 int main(void)
