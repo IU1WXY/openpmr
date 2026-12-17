@@ -28,10 +28,13 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (16 Dec 2026 22:25 UTC)
+## Pick up here (17 Dec 2026 02:57 UTC)
 
-My last message: 16 Dec 2026 about 22:05 UTC ("Yes to both").
+My last message: 17 Dec 2026 about 02:45 UTC ("Get ready for testing now. When I say I'm ready I want to start right away").
 
+- **Testing sitting (prepared 17 Dec 03:00 UTC)**: test image master ef75940b (with #30, #36, #53, #67) installed 02:56 UTC, running, audio muted. You key every key-up; we read the radio's record after each. Blocks: A. 10 m FM at 29.600 MHz, step 1, twice (#36's fix; 21 W on 16 Dec); B. 12 m tune carrier at step 15, CW (SWR trip raised to 10 while you tune, then back to 3); C. CW against FM at step 5 on 40, 12 and 80 m; D. the stock's top on 6 m, 2 m and 70 cm (stock put back by SWD, setting 20 in the 20 W range, FM, 5 s, then our image back); E. CW against a second receiver, if you have one. The step-table scripts stay off the radio until Aram clears #94.
+- **Your answers (17 Dec about 02:25 UTC, "Yes to all")**: watts mode's top is the stock's 20 W on every HF band; 6 m, 2 m and 70 cm keep the power steps until measured (fix-66-7); the stock's V/UHF top on the testing list; you raise the SWR trip while tuning an outside ATU; a low-power tune limit waits on Aram's meter review; SSTV starts on LSB at 3845, 3735 and 7171 kHz (fix-72-3); #91's old commit stays; keys 1 to 4 and PA short press only from the app (fix-81-3). The 12 m tune's mode and watts: not remembered, re-measured in block B.
+- **Merged 17 Dec**: #30 (95c774a2), #89 (watts-top report), #67 (ef75940b). Queued fix jobs, waiting on the usage gauge: chan-recall-mode (a recalled channel can come up in the wrong mode, master too), fix-94-2, fix-72-3, fix-97-1, fix-81-3, fix-66-7, fix-96-1, fix-95-1. Next merges: #90 with this status, then #93's real check.
 - **Power steps (16 Dec 16:53-18:04 UTC, the owner at the radio watching)**: FM power per step on 160, 80, 40, 20 and 17 m, the owner's meter against ours: `docs/reports/power-steps-16dec.md`. 10 m: step 1 gives about 21 W (the step doesn't set the drive there); 12 m: the antenna wouldn't tune. Jobs queued (`job-queue.txt`): the 10 m drive, the NO_SWR trip after 25 ms, no SWR trip at our SWR 14, our SWR 5.3 where the owner read 3. #48 merged 18:05 UTC.
 
 - **Standing rule (16 Dec about 03:22 UTC)**: full steam on TX, the TX meter and the tuner, never stop; at least 3 agents; the private rules are in the guides' `projects/openpmr.md` (loaded through `CLAUDE.local.md`). New starts paced by `usage-pace.sh` (goal 95-98% of the week; running agents are never cut). Never assume anything (CORE §1.2, 16 Dec).
@@ -54,6 +57,7 @@ My last message: 16 Dec 2026 about 22:05 UTC ("Yes to both").
 - **Known, open**: control ending during a link press; keypad entry and RIT/XIT by link not tried on the radio; the audio rate not in `diag`; the dial's speed curve (dial-own); whether the RTC keeps a date (FT2's slots need it); the 48,467-pixel screen-read difference (a decode shift is the lead).
 
 ## Waiting on me
+- (17 Dec 02:25 UTC) Answered: yes to all nine questions (see Pick up here).
 - (16 Dec 22:05 UTC) Answered: yes to the three saved questions below and to the testing line (see Pick up here).
 - (16 Dec 18:10 UTC) Saved during the tests, each a yes or no (`~/.local/state/openpmr/owner-questions.md`, local): (1) once the 7.5 A fuse is in, match the stock's top power per band in watts mode (now measured: 160 m 18 W, 80 m 25 W, 40 m 23 W, 20 m 21-22 W, 17 m 22-23 W)? (2) merge #82 once Aram approves and its check passes? (3) merge #83 once Aram approves and its check passes (he asked for changes first)?
 - (16 Dec 08:48 UTC) Questions from the night, each a yes or no: (1) #50 holds 80 m to about 20 W SSB, 14 W FM and 12 W CW (calculated): give FM and CW a cap of their own, so they get more? (2) #50: below 3.5 MHz in the ALL region plan is not capped: cap it too? (3) test.11's known issues (public): add "don't key FM from 28 MHz" (#15, fixed in #36) and "a high meter scale can give false SWR trips at low power" (fixed in #30)? (4) Approve Aram's #56 (one line in his maintainer file: his 3 A supply)? (5) #59: 1.0 tagged when both maintainers agree, after Aram checks the finished TX work (his ask)? (6) #59: README "their own radio" to "his own radio" (his ask, public text)? (7) #61: the CHANGELOG line "the watt protection is now always on" (public text)? (8-13) The six tuner-memory questions in `docs/reports/tuner-memory.md`. My call, for your check: a power table flat at its top is accepted, its top the first point of the highest reading (#53).
