@@ -15,6 +15,12 @@ Brief `~/.local/state/openpmr/briefs/link-ptt-log.md` (17 Dec 2026); Opus high, 
    - Before the fix: the six link tests run against the old link.py (its port and import path set from the environment, nothing else changed) all fail. Timed on the fake radio: on and off in one read, old 6.9 s for a 6 s hold, 25 PTT on sent, no reason printed; new 0.9 s, exit 3, 1 PTT on, reason printed. A fake that answers every PTT on with off: old sent 498 PTT on in its 0.5 s window, since `recv` returned at once on each answer and it sent again; new sends 1.
    - On 472d3caa: `test_link.py` 10 passed (`python3 -m pytest -q tools/swd/test_link.py`, about 10 s).
 5. Checked every line of the three files for personal details, serial numbers, machine ports and paths, and calibration values. None are left: the old hard-coded port, the worktree paths and the import path are gone.
+6. Round 2, Aram's review of 3ed72c07 (17 Dec 2026). Commit b65b0b57.
+   - Blocking 1: only a hold that link.py ended with exit 0 lets the next step go. Any other end (the owner's PTT, a refusal, a trip, no reply, the port closing, a usage error, the 60 s time-out) stops the run with exit 5 and "the key-up did not end as asked, stopping, no later step keyed: <link.py's reason line>". A link.py `step` call that doesn't exit 0 stops it too (exit 2).
+   - Blocking 2: the trip mask is `0xFF1E` (watt, SWR, invalid SWR, heat, the reason in bits 8-15); the log names the reason from `txprotect.h`'s order (0xC00: "reason 12 (NO_SWR)").
+   - 3: `--owner-watching` is required; without it nothing is keyed. 4: link.py gets SIGTERM when steptable dies (`PR_SET_PDEATHSIG`, Linux), and link.py now sends PTT off and BYE on SIGTERM and SIGHUP (exit 6; Aram's follow-up). 5: a PA temperature not known (-32768) at key-up, peak or unkey stops; SWR stops per pa-safety §3 (our peak SWR more than 0.3 over the run's first step, or reflected a ninth of forward or more, SWR 2, from 0.08 W forward); the rest counts from the unkey and is skipped after the last step. 6: the frequency must be inside a Region 2 ham band (`tools/rx-trial.py`'s table). `steptable.log` is in `.gitignore`.
+   - Not done: FM from 28 MHz needs #36 in the image (#36 is in this branch's base, but no symbol in the ELF shows it, so a check isn't clear); the step left set at the end; TXL2's 14 words against #71 (open).
+   - Tests: 37 new in `test_link.py`; all 37 fail against 3ed72c07's steptable.py and link.py, and again with only the `--owner-watching` flag let through (the trip tests for 0x2, 0x4 and 0x10 fail there only on the reason line: the old mask stopped those). Four existing tests changed: two steptable calls gained `--owner-watching`, two read `ptt_record`'s new tuple. On b65b0b57: 47 passed.
 
 ## Defaults chosen
 - The port comes from `LINK_PORT`, with no default: a machine's port name doesn't go in the repository. Without it, link.py prints its usage and exits.
@@ -32,4 +38,4 @@ No dependencies or permission changes. Out of date: #92's `docs/reports/txprotec
 None: no radio, no port, no key-up.
 
 ## Next
-Draft pull request against `master`. Next step: the next TX sitting the owner OKs runs `LINK_PORT=... tools/swd/steptable.py` from this repository, so a missed key-up's reason is in the log.
+Draft pull request #94; round 2 waits on Aram's re-read. Next step: the next TX sitting the owner OKs runs `LINK_PORT=... tools/swd/steptable.py --owner-watching` from this repository, so a missed key-up's reason is in the log.
