@@ -1,0 +1,32 @@
+# range1-hold: power range 1 runs to the stock's full drive (issue #15)
+
+Branch `range1-hold` on #61 (`watt-protect`, d2c21a69). Code commit 9f6e275e. No radio, no key-up.
+
+## What the stock does
+- From issue #15, comment 7798502500 (stock V3.7.2 code and RAM on a tester's radio): with variant 2 the drive is row / 100 x 0.55 x S1 / 10 on range 1 (`0x08045d86`-`0x08045de8`), capped at 0.55 (`0x08045d3e`). CAT 0x28 sets S1 = d0 / 10, clamped to 0-10 (`0x08058416`), so S1 10 gives row x 0.55, as S0 20 on range 0. The front panel's path (`0x08056a3a`) wasn't checked by the commenter.
+- Our own notes disagree in part: `hf-review.md` finding 1 says the stock's saved S1 (id 584) holds 0-5, reached 10 only through CAT 0x28, and that the stock's menu handler wasn't traced; `pa-study.md` gives S1 0-10. So full drive on range 1 through CAT is checked; through the stock's front panel it is not known. The hold at 12 came from that finding 1.
+- The comment's figures fit the hold: a row of 40 gives 0.0968 at step 11 and 0.1056 at 12-25, as `pmr171_txlast` read.
+
+## Changes (9f6e275e)
+1. `eepromcal_hfp_stepmax(1)` is 25 (was 12), so `eepromcal_hfp_step` and `eepromcal_hfp_factor` take steps 13-25 on range 1: variant 2 gives row x 0.55 x step / 25, as range 0. Variant 3 and up: k = step x 10 / 25 now reaches 10 (B[i][9]); which B entry the stock reads on range 1 (k from `0x08048dd8`) was not compared.
+2. `cat_power_step` held range 1 at 12 as well (a second copy of the hold); it now runs to 25 (d0 100 gives step 25).
+3. Every trip is unchanged: the watt protection, SWR trip and the rest don't read the step or the range. The stock's range-1 DAC cap of 200 above band index 3 is already in `txsw_stock_drive` (`test_txswitch.c:427`).
+
+## The range in one place: not done here
+Three places today, as the comment found: `pmr171_txcal.range` (from the EEPROM, sets the drive), the `pmr171_pwr_range` static in `pmr171_cat_glue.c` (RAM, 0 at start, 0x28's scale, stepped by 0x2C), and `ts.power_level == PA_LEVEL_FULL` (CAT status bit 5). Why not here: in the stock, 0x2C changes the range the drive uses and with it the pre-PA bias entry (id 478 or 479, `0x0804caec`) and the trim set. Tying 0x2C to `pmr171_txcal.range` would let CAT change the TX bias path, which nobody has compared with our code. With the hold gone, 0x28's two scales give the same step to within rounding (d0 / 5 x 25 / 20 against d0 / 10 x 25 / 10), so the split no longer changes the drive. Bit 5 could follow `pmr171_txcal.range` on its own (the stock clears it on range 1, `0x08053116`, not re-checked by the commenter); left for a review.
+
+## Tests (on 9f6e275e)
+- Changed expectations, each with its reason beside it: `test_eepromcal` (range 1 at steps 13-25, FULL, `stepmax(1)`, variant 3 at step 25) and `test_cat` (`cat_power_step(1, 100)` is 25).
+- New: `test_eepromcal` range-1 radio with a row of 40 (the issue's 0.0968 and 0.1056, then rising at every step to row x 0.55 at 25); `test_txprotect` `test_range1_above12`: at each step 13-25 on range 1 the drive is above step 12's, and the 21 W watt trip and the SWR trip act on 40 m. The Makefile links eepromcal into `test_txprotect` for it.
+- Built against d2c21a69's `eepromcal.c/.h` and `cat_dispatch.c/.h` with the new tests: `test_eepromcal` exit 1 (46 FAIL lines), `test_txprotect` exit 1 (18), `test_cat` exit 1 (2).
+- Pass on 9f6e275e: test_eepromcal, test_txprotect, test_cat, test_catmode, test_txchain, test_txswitch, test_keyup_ops, test_rfp_startup, test_fmchip, test_fmapp, test_txsweep, test_power. There is no `test_pwrtab` in the tree; `test_power` ran in its place. No full suite.
+- Build: `tools/build-uhsdr.sh firmware-pmr171` started detached at the end; its result is in the pull request.
+
+## Docs made out of date
+`hf-review.md` finding 1 and `hf-power.md` finding 1 (range 1 held at S1 5) are superseded by this report.
+
+## First radio try (not run here; Aram's ask)
+1. A radio whose power range is 1 (id 12, `ts+0x128`), this build installed, the HF port into a 50 ohm dummy load with a watt meter; watt protection at 21 W, SWR trip at 3. Each key-up with its maintainer's OK.
+2. 40 m, 7.200 MHz, FM, step 12: key 2-3 s; note the output and `pmr171_txlast`'s drive (row / 100 x 0.55 x 12 / 25).
+3. Step 13, then one step at a time: the drive should rise by row / 100 x 0.55 / 25 a step. Stop at the dummy load's rating or before the supply's current limit (a 3 A limit browned a radio out once).
+4. Set the watt limit just under a reading already seen and key the next step: the watt trip should end the key-up within 25 readings.
