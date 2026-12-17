@@ -1002,7 +1002,8 @@ static void test_rs_text(void)
 {
     char all[160] = "";
     for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_lines[i]); strcat(all, " "); }
-    CHECK(strstr(all, "before the move") && strstr(all, "later changes") && strstr(all, "app's backup") && !strstr(all, "come back"),
+    CHECK(strstr(all, "before the move") && strstr(all, "later changes") && strstr(all, "app's backup") && !strstr(all, "come back")
+          && strstr(all, "off and on first"),
           "Reset store's text: %s", all);
 }
 /* store-asks 3: for another build's store the question says it erases the store that build wrote */
@@ -1012,8 +1013,16 @@ static void test_rs_other(void)
     for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_other[i]); strcat(all, " "); }
     CHECK(strstr(all, "Erases the store the other build wrote"), "Reset store's other text: %s", all);
 }
+/* fix-123-1 1: not moved: the question says it erases the earlier build's channels */
+static void test_rs_moved(void)
+{
+    char all[160] = "";
+    for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_moved[i]); strcat(all, " "); }
+    CHECK(strstr(all, "Erases channels the earlier build") && strstr(all, "app's backup"), "Reset store's moved text: %s", all);
+}
 int main(void)
 {
+    test_rs_moved();
     test_open_kind();
     test_rs_other();
     test_aprs();

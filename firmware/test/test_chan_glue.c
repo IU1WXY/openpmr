@@ -24,7 +24,8 @@ static int fails;
 uint32_t HAL_GetTick(void) { return 0; }
 static uint32_t store_faults;
 static int mark, begins, unmarked, cleared, prog_fail;
-static uint32_t erased;
+static uint32_t erased, erase_fail;   /* fix-123-1: erase_fail, a sector whose erase fails */
+static unsigned erase_log[4], n_erase;  /* fix-123-1: the order of the erases */
 uint32_t Pmr171Fault_StoreFaults(void) { return store_faults; }
 void Pmr171Fault_StoreBegin(void) { mark = 1; begins++; }
 void Pmr171Fault_StoreEnd(void) { mark = 0; }
@@ -39,6 +40,8 @@ int Pmr171Flash_V1Key(uint8_t slot, uint8_t rec[48]) { (void)slot; memset(rec, 0
 int Pmr171Flash_ChanErase(uint32_t sector)
 {
     if (sector != 12 && sector != 13) return -1;
+    if (n_erase < 4) erase_log[n_erase++] = sector;
+    if (erase_fail >> sector & 1u) return -1;
     erased |= 1u << sector;
     memset((void*)(uintptr_t)(0x08000000u + sector * CHANSTORE_SECTOR_SIZE), 0xFF, CHANSTORE_SECTOR_SIZE);
     return 0;
@@ -105,6 +108,7 @@ static void case_any_faults(void)
     CHECK(Pmr171Chan_ResetOffer() == 1);
     const char* n = Pmr171Chan_Note();
     CHECK(n && strstr(n, "TX OFF"));
+    CHECK(strstr(n, "\nSWITCH OFF AND ON"));          /* fix-123-1 3: a power-off clears the count */
 }
 /* store-asks 1: one lost save names its setting on the note's second line, the Settings row's label;
  * an id with no row keeps the note as it was */
@@ -157,13 +161,59 @@ static void case_not_moved(void)
     const char* n = Pmr171Chan_Note();
     CHECK(n && strstr(n, "NOT MOVED") && strstr(n, "TX OFF") && strstr(n, "RESTART"));
 }
-/* store-asks 3: not moved: Reset store offered for another build's store, and it erases 12-13 */
+/* fix-123-1 1: not moved with no old store: no Reset store, a restart tries the move again */
 static void case_reset_not_moved(void)
 {
     prog_fail = 1;
-    CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 0 && Pmr171Chan_ResetOffer() == 2);
+    CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 0 && Pmr171Chan_ResetOffer() == 0);
     erased = 0;
-    CHECK(Pmr171Chan_ResetStore() == 1 && erased == (1u << 12 | 1u << 13) && cleared == 1);
+    CHECK(Pmr171Chan_ResetStore() == 0 && erased == 0 && cleared == 0);
+}
+/* fix-123-1: test.11's channels (a CHS1 store), then a move that fails: STORE NOT MOVED */
+static void moved_v1(void)
+{
+    static struct chanstore c1;
+    chan_record_t r;
+    rec_fill(&r, 0x11);
+    CHECK(chanstore_open(&c1, &flash_ops, CHANSTORE_SECTOR_A, CHANSTORE_SECTOR_B, CHANSTORE_MODEL_PMR171) == CHS_OK);
+    CHECK(chanstore_put(&c1, 0, (const uint8_t*)&r, true) == CHS_OK);
+    prog_fail = 1;
+    CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 0 && cs.v1 >= 0 && cs.active < 0);
+    prog_fail = 0;
+}
+/* fix-123-1 1: its own confirm (offer 3); the failed target erased first, and a failed erase stops
+ * with test.11's channels whole */
+static void case_reset_moved_v1(void)
+{
+    moved_v1();
+    CHECK(!fails);
+    const unsigned old = cs.sector[cs.v1], tgt = cs.sector[1 - cs.v1];
+    const uint8_t* po = (const uint8_t*)(uintptr_t)(0x08000000u + old * CHANSTORE_SECTOR_SIZE);
+    CHECK(Pmr171Chan_ResetOffer() == 3);
+    erase_fail = 1u << tgt; erased = 0;
+    CHECK(Pmr171Chan_ResetStore() == 0 && erased == 0 && po[0] != 0xFF && cleared == 0);
+    CHECK(n_erase == 1 && erase_log[0] == tgt);
+    erase_fail = 0; n_erase = 0;
+    CHECK(Pmr171Chan_ResetStore() == 1 && n_erase == 2 && erase_log[0] == tgt && erase_log[1] == old && cleared == 1);
+}
+/* fix-123-1 2: a save that completes the move ends the offer */
+static void case_reset_moved_then_saved(void)
+{
+    moved_v1();
+    CHECK(!fails && Pmr171Chan_ResetOffer() == 3);
+    CHECK(Pmr171Store_SetPut(7, 70) == 0 && chs2_in_use(&cs));
+    erased = 0;
+    CHECK(Pmr171Chan_ResetOffer() == 0 && Pmr171Chan_ResetStore() == 0 && erased == 0);
+}
+/* fix-123-1 4: an id that holds several settings (170) names none */
+static void case_lost_shared_id(void)
+{
+    unsigned rows = 0;
+    for (unsigned i = 0; i < ST_ROWS; i++) rows += st_table[i].key == 170u;
+    CHECK(rows > 1);
+    lost_one(170);
+    const char* n = Pmr171Chan_Note();
+    CHECK(n && strcmp(n, "SAVE LOST: OLDER VALUE USED") == 0);
 }
 /* store-v3-fix-3 2 (store-v3-review finding 2): a read-only store with no CHS2 copy (store-v2's 0x82
  * header) isn't up: the config store is ERROR, so TX is refused (17), and the note says TX is off */
@@ -289,7 +339,10 @@ static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "store-asks 2: three boot faults of any cause close it", case_any_faults },
     { "store-asks 1: a lost save names its setting", case_lost_named },
     { "store-asks 1: a lost save with no row: the note as before", case_lost_no_row },
-    { "store-asks 3: Reset store on a store not moved", case_reset_not_moved },
+    { "fix-123-1 1: not moved with no old store: no Reset store", case_reset_not_moved },
+    { "fix-123-1 1: not moved: failed target first, test.11's channels kept", case_reset_moved_v1 },
+    { "fix-123-1 2: a save after not moved ends the offer", case_reset_moved_then_saved },
+    { "fix-123-1 4: id 170 holds several settings: none named", case_lost_shared_id },
     { "store-asks 3: Reset store on another build's read-only store", case_reset_readonly },
 };
 
