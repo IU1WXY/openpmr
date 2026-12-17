@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """The step table on one band (pa-safety §3 A), the owner at the radio reading their meter.
-Usage: LINK_PORT=<port> steptable.py --owner-watching FREQ_HZ STEP [STEP ...]
+Usage: LINK_PORT=<port> steptable.py --owner-watching [--swr-skip-owner] FREQ_HZ STEP [STEP ...]
        (env KEY_S=5, GAP_S=35; ELF, default build/uhsdr/fw-i40h7-pmr171.elf in this repository;
        STEPTABLE_LOG, default steptable.log in the current folder)
 --owner-watching is required: the owner is at the radio watching and agreed to these key-ups. Without it nothing
-is keyed. FREQ_HZ must be inside a Region 2 ham band.
+is keyed. --swr-skip-owner: the owner said at the radio to go on without an SWR reading on the run's first step
+(as run.py tx-row); every later step needs one. FREQ_HZ must be inside a Region 2 ham band. STEPs run 1 to 25,
+each higher than the one before; KEY_S over 0 and at most 50 s, GAP_S over 0.
 Per step: set the step over the link (link.py), check the state (FM, RX = TX = FREQ, the step), key KEY_S by the
 link's PTT (it drops within 1 s if the repeats stop), read pmr171_txlast over SWD, log one record, then rest GAP_S
 from the end of the key-up before the next step.
@@ -14,8 +16,14 @@ Only a key-up that ended as the script asked lets the next step go. Any other en
 later step keyed, with the reason in the log: link.py ending other than cleanly (a PTT off from the radio, the owner
 pressing PTT, a refusal, a trip, no reply, the port closing, a time-out), the state wrong, no new key-up, TX frequency
 or step wrong, any trip flag or trip reason in the record (flags & 0xFF1E), PA peak 60 C or more or a PA temperature
-not known, our peak SWR up more than 0.3 on the run's first step, or reflected a ninth of forward or more (SWR 2) from
-0.08 W forward.
+not known, no SWR reading (forward under the meter's 0.08 W floor before its scale, or no SWR in the record), our
+peak SWR up more than 0.3 on the first step that had a reading, reflected a ninetieth of forward or more, the record
+still keyed after the hold, or a keyed time more than 1 s off KEY_S.
+The ninetieth: the radio has already taken 0.1 x forward off reflected (meters_power_scaled), so a ninth before that
+cut, SWR 2 (pa-safety §3), is a ninetieth after it: SWR 1.24 on the record's own figure. Where the radio took only
+0.05 x forward or nothing off, the record can't show it, and the rule then acts below SWR 2.
+Through the rest, every POLL_S, and again just before each key-up, pmr171_txlast is read: a record not read, a key-up
+not ours (the owner's PTT, or a restart) or the record keyed ends the run before the next step keys.
 link.py gets SIGTERM if this script dies, and ends its hold with a PTT off."""
 import ctypes
 import os
@@ -30,6 +38,12 @@ W = os.path.normpath(os.path.join(S, "..", ".."))
 LINK_TIMEOUT_S = 60
 TRIP_MASK = 0xFF1E      # meters.h METERS_TXL_*: watt, SWR, invalid SWR, heat; bits 8-15 the trip's reason
 TEMP_NONE = -32768      # METERS_TXL_TEMP_NONE
+KEYED = 0x1             # METERS_TXL_KEYED: keyed now
+FWD_FLOOR_W = 0.08      # meters.c: under this forward, before the meter scale, the radio has no SWR reading
+CUT_RATIO = 90          # reflected over forward after the radio's 0.1 x forward cut, at SWR 2 before it: 1/9 - 1/10
+POLL_S = 5.0            # pmr171_txlast read this often through the rest
+KEY_TOL_S = 1.0         # keyed time allowed off KEY_S (the link's PTT drops within 1 s of its last repeat)
+PTT_CAP_S = 50.0        # link.py's PTT_CAP
 # txprotect.h txpr_reason_t, in order from TXPR_OK = 0
 TRIP_REASONS = ("none", "VSWR_HIGH", "TOT", "HIGH_TEMP", "LOW_VOLTAGE", "HIGH_VOLTAGE", "NO_MODEL", "NO_BAND",
                 "NO_TEMP", "NO_VOLTAGE", "BAD_SETTING", "NO_CLOCK", "NO_SWR", "TX_NOT_KNOWN", "TX_PATH_UNKNOWN",
@@ -79,9 +93,11 @@ def txlast(elf):
     if len(words) < 14 or words[0] != 0x54584C32:
         return None
     s16 = lambda v: v - 0x10000 if v & 0x8000 else v
+    scale = words[10] >> 16     # the meter scale x100; meters_power_scaled takes x1 outside 50 to 5000
     return dict(keyups=words[1], tx_hz=words[2], keyed_ms=words[3], fwd=words[4] / 1000, rev=words[5] / 1000,
                 swr=words[6] / 100, step=words[7], flags=words[11], t_key=s16(words[12] & 0xFFFF),
-                t_peak=s16(words[12] >> 16), t_un=s16(words[13] & 0xFFFF))
+                t_peak=s16(words[12] >> 16), t_un=s16(words[13] & 0xFFFF),
+                scale=scale / 100 if 50 <= scale <= 5000 else 1.0)
 
 
 def ptt_record(step, key_s):
@@ -102,7 +118,25 @@ def ptt_record(step, key_s):
     return False, why or "the radio never reported PTT on"
 
 
-def stop_reasons(r, freq, step, base_swr):
+def swr_read(r):
+    """The record has an SWR reading: forward at or over the meter's floor, before its scale, and an SWR in it."""
+    return r["fwd"] / r["scale"] >= FWD_FLOOR_W and r["swr"] >= 1.0
+
+
+def idle_check(elf, last_keyups):
+    """Why the radio isn't as the last key-up left it, None when it is: read through the rest and just before each
+    key-up, so the owner's PTT, a restart or a key-up still on ends the run before the next step keys."""
+    r = txlast(elf)
+    if not r:
+        return "pmr171_txlast not read"
+    if r["keyups"] != last_keyups:
+        return "key-ups %d, not %d: a key-up not ours (the owner's PTT?) or a restart" % (r["keyups"], last_keyups)
+    if r["flags"] & KEYED:
+        return "the record says keyed now (flags 0x%x)" % r["flags"]
+    return None
+
+
+def stop_reasons(r, freq, step, base_swr, key_s, need_swr=True):
     why = []
     if r["tx_hz"] != freq:
         why.append("TX at %d Hz, not %d" % (r["tx_hz"], freq))
@@ -116,23 +150,38 @@ def stop_reasons(r, freq, step, base_swr):
         why.append("PA temperature not known")
     elif r["t_peak"] >= 60:
         why.append("PA peak %d C" % r["t_peak"])
+    if r["flags"] & KEYED:
+        why.append("the record still says keyed after the hold (KEYED, flags 0x%x)" % r["flags"])
+    if abs(r["keyed_ms"] - key_s * 1000) > KEY_TOL_S * 1000:
+        why.append("keyed %d ms, more than %.0f s off the %.1f s asked" % (r["keyed_ms"], KEY_TOL_S, key_s))
+    fwd_x1 = r["fwd"] / r["scale"]
+    if need_swr and not swr_read(r):
+        why.append("no SWR reading: forward %.3f W before the meter scale (the floor is %.2f W), SWR %.2f in the "
+                   "record" % (fwd_x1, FWD_FLOOR_W, r["swr"]))
     if base_swr is not None and r["swr"] > base_swr + 0.3:
-        why.append("peak SWR %.2f, up more than 0.3 on the first step's %.2f" % (r["swr"], base_swr))
-    if r["fwd"] >= 0.08 and r["rev"] * 9 >= r["fwd"]:
-        why.append("reflected %.2f W of %.2f W forward: SWR 2 or more" % (r["rev"], r["fwd"]))
+        why.append("peak SWR %.2f, up more than 0.3 on the first reading's %.2f" % (r["swr"], base_swr))
+    if fwd_x1 >= FWD_FLOOR_W and r["rev"] * CUT_RATIO >= r["fwd"]:
+        why.append("reflected %.3f W of %.2f W forward after the radio's 0.1 x forward cut: SWR 2 or more before it"
+                   % (r["rev"], r["fwd"]))
     return why
 
 
 def main(argv):
     global log
-    args = [a for a in argv[1:] if a != "--owner-watching"]
-    if len(args) == len(argv) - 1:
+    args = [a for a in argv[1:] if a not in ("--owner-watching", "--swr-skip-owner")]
+    if "--owner-watching" not in argv[1:]:
         sys.exit("steptable.py keys the radio: it needs --owner-watching, the owner at the radio watching")
+    skip_swr = "--swr-skip-owner" in argv[1:]
     freq = int(args[0])
     steps = [int(x) for x in args[1:]]
     if not any(lo <= freq <= hi for lo, hi in HAM_HZ):
         sys.exit("%d Hz is outside the Region 2 ham bands: nothing keyed" % freq)
     key_s, gap_s = float(os.environ.get("KEY_S", "5")), float(os.environ.get("GAP_S", "35"))
+    if not steps or any(not 1 <= s <= 25 for s in steps) or any(b <= a for a, b in zip(steps, steps[1:])):
+        sys.exit("steps %s: each 1 to 25 and higher than the one before: nothing keyed" % steps)
+    if not 0 < key_s <= PTT_CAP_S or not gap_s > 0:
+        sys.exit("KEY_S %g must be over 0 and at most %.0f s, GAP_S %g over 0: nothing keyed"
+                 % (key_s, PTT_CAP_S, gap_s))
     elf = os.environ.get("ELF", os.path.join(W, "build", "uhsdr", "fw-i40h7-pmr171.elf"))
     log = open(os.environ.get("STEPTABLE_LOG", "steptable.log"), "a")
     first = txlast(elf)
@@ -149,6 +198,10 @@ def main(argv):
             say("state wrong before step %d (link.py step %s), stopping: %s" % (
                 step, "exit %d" % code if code is not None else "stopped", out.strip()[-200:]))
             sys.exit(2)
+        why = idle_check(elf, last_keyups)
+        if why:
+            say("before step %d's key-up: %s, stopping, no later step keyed" % (step, why))
+            sys.exit(6)
         say("step %d: keying %.0f s" % (step, key_s))
         keyed, ended = ptt_record(step, key_s)
         t_end = time.time()
@@ -160,19 +213,24 @@ def main(argv):
         say("step %d: keyed %d ms at %d Hz, ours %.2f W fwd %.2f W ref SWR %.2f, step at peak %d, flags 0x%x, "
             "PA %d/%d/%d C" % (step, r["keyed_ms"], r["tx_hz"], r["fwd"], r["rev"], r["swr"], r["step"], r["flags"],
                                r["t_key"], r["t_peak"], r["t_un"]))
-        why = stop_reasons(r, freq, step, base_swr)
+        why = stop_reasons(r, freq, step, base_swr, key_s, not (skip_swr and i == 0))
         if why:
             say("stop rule met at step %d, stopping, no later step keyed: %s" % (step, "; ".join(why)))
             sys.exit(4)
         if ended:
             say("step %d: the key-up did not end as asked, stopping, no later step keyed: %s" % (step, ended))
             sys.exit(5)
-        if base_swr is None:
+        if base_swr is None and swr_read(r):
             base_swr = r["swr"]
-        if i + 1 < len(steps):
-            waited = time.time() - t_end
-            if waited < gap_s:
-                time.sleep(gap_s - waited)
+        while i + 1 < len(steps):       # the rest, from the end of the key-up, watched
+            why = idle_check(elf, last_keyups)
+            if why:
+                say("in the rest after step %d: %s, stopping, no later step keyed" % (step, why))
+                sys.exit(6)
+            left = gap_s - (time.time() - t_end)
+            if left <= 0:
+                break
+            time.sleep(min(left, POLL_S))
     say("band done")
 
 

@@ -6,7 +6,8 @@ The link's PTT drops on the radio within 1 s if the repeats stop (PTT_TIMEOUT_MS
 PTT is capped at 50 s. Every exit sends PTT off and BYE.
 Every PTT_STATE the radio sends is printed as it comes, with its time and reason, from the first byte on.
 A PTT_STATE off during the hold (a refusal or a trip) ends the hold at once.
-Exit: 0 done; 3 the radio reported PTT off during the hold; 4 no PTT_STATE answered the PTT request;
+Exit: 0 done; 3 the radio reported PTT off during the hold, or in the closing drain for a reason other than
+as asked or the link closed; 4 no PTT_STATE answered the PTT request;
 5 the port closed; 6 stopped by SIGTERM or SIGHUP (PTT off sent as on every exit);
 anything else a usage error or no HELLO_ACK."""
 import os
@@ -206,9 +207,18 @@ def run(argv):
         code = EXIT_CLOSED
     finally:
         try:
+            n = len(link.ptt)
             link.send(o.T.PTT, {"on": 0})
             link.send(o.T.BYE)
             link.drain(0.2)       # the radio's answer to the PTT off is printed too
+            # an off for any reason but our PTT off (0) or our BYE (5) in the drain: the hold didn't end clean
+            late = [ps for _, ps in link.ptt[n:] if not ps.get("on") and ps.get("reason") not in (0, 5)]
+            if late and code == 0:
+                ps = late[0]
+                print("radio reports PTT off: reason %d (%s) txcheck %d in the closing drain: not a clean end" % (
+                    ps.get("reason", -1), PTT_REASONS.get(ps.get("reason"), "unknown"), ps.get("txcheck", -1)),
+                    flush=True)
+                code = EXIT_PTT_OFF
         except OSError:
             pass
         finally:

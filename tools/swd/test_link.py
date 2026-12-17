@@ -25,14 +25,14 @@ spec.loader.exec_module(st)
 
 class FakeRadio:
     """Answers HELLO with HELLO_ACK; each PTT on goes to on_ptt(n, seconds since the first, reply);
-    a PTT off gets PTT_STATE off, reason 0. at(seconds, frames) sends frames that long after the first PTT on."""
+    a PTT off gets PTT_STATE off, reason off_reason (0 unless a test sets it). at(seconds, frames) sends frames that long after the first PTT on."""
 
     def __init__(self, on_ptt=None):
         self.master, self.slave = os.openpty()
         tty.setraw(self.slave)
         self.port = os.ttyname(self.slave)
         self.on_ptt, self.seq, self.got, self.timed = on_ptt, 0, [], []
-        self.t_first = None
+        self.t_first, self.off_reason = None, 0
         self.stop = threading.Event()
         self.th = threading.Thread(target=self.loop, daemon=True)
         self.th.start()
@@ -78,7 +78,7 @@ class FakeRadio:
                     if self.on_ptt:
                         self.on_ptt(n, time.monotonic() - self.t_first, self)
                 elif t == o.T.PTT:
-                    self.reply(self.ptt_state(0, 0, 0))
+                    self.reply(self.ptt_state(0, self.off_reason, 0))
 
     def ptt_ons(self):
         return sum(1 for g in self.got if g[1] == o.T.PTT and g[2]["on"])
@@ -179,10 +179,11 @@ def test_no_reply_says_so(radio):
 
 
 def setup_table(monkeypatch, tmp_path, ptt_result, keyups_after):
-    monkeypatch.setenv("GAP_S", "0")
+    monkeypatch.setenv("GAP_S", "35")
     monkeypatch.setenv("STEPTABLE_LOG", str(tmp_path / "steptable.log"))
-    reads = iter([dict(keyups=41, t_un=30), dict(keyups=keyups_after, tx_hz=7165000, keyed_ms=4900, fwd=1.0,
-                                                 rev=0.1, swr=1.5, step=19, flags=0, t_key=30, t_peak=33, t_un=31)])
+    idle = dict(keyups=41, t_un=30, flags=0)        # at the start and just before the key-up
+    reads = iter([idle, idle, dict(keyups=keyups_after, tx_hz=7165000, keyed_ms=4900, fwd=1.0, rev=0.004, swr=1.14,
+                                   step=19, flags=0, t_key=30, t_peak=33, t_un=31, scale=1.0)])
     monkeypatch.setattr(st, "txlast", lambda elf: next(reads))
 
     def link(*args):
@@ -266,20 +267,22 @@ class Clock:
         self.now += secs
 
 
-def table(monkeypatch, tmp_path, steps, freq=7165000, ptt=None, over=None, key_s=5, watching=True):
-    """main() on steps; ptt(step) gives link.py ptt's (exit code, output); over[step] changes that step's record.
+def table(monkeypatch, tmp_path, steps, freq=7165000, ptt=None, over=None, key_s=5, watching=True, gap_s=35,
+          extra=(), on_read=None, step_code=0):
+    """main() on steps; ptt(step) gives link.py ptt's (exit code, output); over[step] changes that step's record;
+    on_read(s, clock) runs at each pmr171_txlast read; step_code is link.py step's exit code.
     Returns (exit code, the steps keyed, the log, the clock)."""
-    monkeypatch.setenv("GAP_S", "35")
+    monkeypatch.setenv("GAP_S", str(gap_s))
     monkeypatch.setenv("KEY_S", str(key_s))
     monkeypatch.setenv("STEPTABLE_LOG", str(tmp_path / "steptable.log"))
     clock = Clock()
     monkeypatch.setattr(st, "time", clock)
-    s = dict(keyups=41, step=None, keyed=[])
+    s = dict(keyups=41, step=None, keyed=[], flags=0)
 
     def link(*args):
         if args[0] == "step":
             s["step"] = int(args[1])
-            return 0, "hello ack: model 1 variant 0 access 1\nstate: {'rx_hz': %d, 'tx_hz': %d, 'mode': 5, " \
+            return step_code, "hello ack: model 1 variant 0 access 1\nstate: {'rx_hz': %d, 'tx_hz': %d, 'mode': 5, " \
                       "'power_step': %d}\n" % (freq, freq, s["step"])
         s["keyed"].append(s["step"])
         s["keyups"] += 1
@@ -287,17 +290,21 @@ def table(monkeypatch, tmp_path, steps, freq=7165000, ptt=None, over=None, key_s
         return ptt(s["step"]) if ptt else (0, CLEAN)
 
     def txlast(elf):
+        if on_read:
+            on_read(s, clock)
+        if s.get("unread"):
+            return None
         if not s["keyed"]:
-            return dict(keyups=41, t_un=30)
-        rec = dict(keyups=s["keyups"], tx_hz=freq, keyed_ms=4900, fwd=1.0, rev=0.1, swr=1.5, step=s["step"], flags=0,
-                   t_key=30, t_peak=33, t_un=31)
+            return dict(keyups=s["keyups"], t_un=30, flags=s["flags"])
+        rec = dict(keyups=s["keyups"], tx_hz=freq, keyed_ms=key_s * 1000 - 100, fwd=1.0, rev=0.004, swr=1.14,
+                   step=s["step"], flags=s["flags"], t_key=30, t_peak=33, t_un=31, scale=1.0)
         rec.update((over or {}).get(s["step"], {}))
         return rec
     monkeypatch.setattr(st, "link", link)
     monkeypatch.setattr(st, "txlast", txlast)
     code = 0
     try:
-        st.main(["steptable.py"] + (["--owner-watching"] if watching else []) + [str(freq)] + [str(x) for x in steps])
+        st.main(["steptable.py"] + (["--owner-watching"] if watching else []) + list(extra) + [str(freq)] + [str(x) for x in steps])
     except SystemExit as e:
         code = e.code
     logf = tmp_path / "steptable.log"
@@ -307,7 +314,7 @@ def table(monkeypatch, tmp_path, steps, freq=7165000, ptt=None, over=None, key_s
 def test_table_clean_run_every_step_rest_after_keyup(monkeypatch, tmp_path):
     code, keyed, log, clock = table(monkeypatch, tmp_path, [19, 20, 21], key_s=40)
     assert code == 0 and keyed == [19, 20, 21] and log.rstrip().endswith("band done")
-    assert clock.slept == [35, 35]          # the rest counts from the end of the key-up, none after the last
+    assert clock.slept == [5] * 14          # each rest 35 s from the end of the key-up, read every 5 s; none after the last
 
 
 def test_table_owner_ptt_stop_keys_nothing_more(monkeypatch, tmp_path):
@@ -343,7 +350,8 @@ def test_table_unknown_pa_temperature_stops(monkeypatch, tmp_path, field):
     assert code == 4 and keyed == [19] and "PA temperature not known" in log
 
 
-@pytest.mark.parametrize("rec", [dict(swr=1.81), dict(fwd=0.9, rev=0.1)])
+@pytest.mark.parametrize("rec", [dict(swr=1.81), dict(fwd=0.9, rev=0.1), dict(rev=0.012), dict(fwd=0.04, swr=1.0),
+                                 dict(fwd=0.1, scale=2.0, swr=1.0), dict(swr=0.0)])
 def test_table_swr_limits_of_pa_safety(monkeypatch, tmp_path, rec):
     code, keyed, log, _ = table(monkeypatch, tmp_path, [19, 20, 21], over={20: rec})
     assert code == 4 and keyed == [19, 20]
@@ -390,3 +398,86 @@ def test_link_sigterm_sends_ptt_off(radio):
     time.sleep(0.1)
     assert p.returncode == 6, out
     assert any(g[1] == o.T.PTT and not g[2]["on"] for g in rd.got)
+
+
+# Aram's review of 7acbabfe (#94): the rest watched, no SWR reading stops, the record keyed, the setup checked
+
+REST_HITS = {"the owner's PTT": lambda s: s.update(keyups=s["keyups"] + 1), "keyed now": lambda s: s.update(flags=1),
+             "not read": lambda s: s.update(unread=True)}
+
+
+@pytest.mark.parametrize("when", ["rest", "before the key-up"])
+@pytest.mark.parametrize("hit", sorted(REST_HITS))
+def test_table_rest_watched_stops_before_next_key_up(monkeypatch, tmp_path, hit, when):
+    def on_read(s, clock):
+        due = clock.now >= 1015 if when == "rest" else s["step"] == 20
+        if s["keyed"] == [19] and due and not s.get("hit"):
+            s["hit"] = True
+            REST_HITS[hit](s)
+    code, keyed, log, _ = table(monkeypatch, tmp_path, [19, 20, 21], on_read=on_read)
+    assert code == 6 and keyed == [19], log
+    assert ("in the rest after step 19" if when == "rest" else "before step 20's key-up") in log
+    assert "no later step keyed" in log and "band done" not in log
+
+
+def test_table_keyed_after_hold_stops_by_name(monkeypatch, tmp_path):
+    code, keyed, log, _ = table(monkeypatch, tmp_path, [19, 20], over={19: dict(flags=0x1)})
+    assert code == 4 and keyed == [19] and "the record still says keyed after the hold (KEYED" in log
+
+
+@pytest.mark.parametrize("keyed_ms", [3900, 6100, 60000])
+def test_table_keyed_time_checked(monkeypatch, tmp_path, keyed_ms):
+    code, keyed, log, _ = table(monkeypatch, tmp_path, [19, 20], over={19: dict(keyed_ms=keyed_ms)})
+    assert code == 4 and keyed == [19] and "keyed %d ms" % keyed_ms in log
+
+
+def test_table_no_swr_reading_stops_unless_owner_skips_first(monkeypatch, tmp_path):
+    none = dict(fwd=0.04, swr=1.0)
+    for d in "abc":
+        (tmp_path / d).mkdir()
+    code, keyed, log, _ = table(monkeypatch, tmp_path / "a", [19, 20], over={19: none})
+    assert code == 4 and keyed == [19] and "no SWR reading" in log
+    code, keyed, log, _ = table(monkeypatch, tmp_path / "b", [19, 20, 21], extra=["--swr-skip-owner"], over={19: none})
+    assert code == 0 and keyed == [19, 20, 21], log
+    code, keyed, log, _ = table(monkeypatch, tmp_path / "c", [19, 20, 21], extra=["--swr-skip-owner"],
+                                over={19: none, 20: none})
+    assert code == 4 and keyed == [19, 20] and "no SWR reading" in log
+
+
+@pytest.mark.parametrize("steps,key_s,gap_s", [([20, 19], 5, 35), ([19, 19], 5, 35), ([19, 26], 5, 35),
+                                               ([0, 19], 5, 35), ([19], 5, 0), ([19], 5, -1), ([19], 0, 35),
+                                               ([19], 51, 35)])
+def test_table_refuses_bad_setup(monkeypatch, tmp_path, steps, key_s, gap_s):
+    code, keyed, _, _ = table(monkeypatch, tmp_path, steps, key_s=key_s, gap_s=gap_s)
+    assert isinstance(code, str) and "nothing keyed" in code and keyed == []
+
+
+def test_table_step_exit_code_checked(monkeypatch, tmp_path):
+    code, keyed, log, _ = table(monkeypatch, tmp_path, [19], step_code=1)
+    assert code == 2 and keyed == [] and "state wrong before step 19 (link.py step exit 1)" in log
+
+
+def test_table_link_dies_with_the_table(monkeypatch, tmp_path):
+    (tmp_path / "link.py").write_text("import ctypes\nv = ctypes.c_int(0)\nctypes.CDLL(None).prctl(2, ctypes.byref(v))\n"
+                                      "print('pdeathsig', v.value)\n")
+    monkeypatch.setattr(st, "S", str(tmp_path))
+    code, out = st.link("ptt", 1)
+    assert code == 0 and "pdeathsig %d" % signal.SIGTERM in out, out
+
+
+@pytest.mark.parametrize("scale_x100,scale", [(200, 2.0), (100, 1.0), (20, 1.0)])
+def test_txlast_reads_the_record(monkeypatch, scale_x100, scale):
+    words = [0x54584C32, 42, 7165000, 4900, 2000, 30, 125, 19, 0, 0, scale_x100 << 16 | 100, 0x401, 33 << 16 | 30, 31]
+    out = "".join("+%03x: %s\n" % (4 * i, " ".join("%08x" % w for w in words[i:i + 4])) for i in range(0, 14, 4))
+    monkeypatch.setattr(st.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, out, ""))
+    r = st.txlast("x.elf")
+    assert (r["keyups"], r["fwd"], r["rev"], r["swr"], r["flags"], r["t_key"], r["t_peak"], r["scale"]) == \
+        (42, 2.0, 0.03, 1.25, 0x401, 30, 33, scale)
+
+
+def test_off_in_closing_drain_not_clean(radio):
+    rd = radio(keyed_first)
+    rd.off_reason = 6           # the owner's PTT right at the end of the hold
+    code, out, _ = run_link(rd.port, "ptt", 1.0)
+    assert code == 3, out
+    assert "radio reports PTT off: reason 6 (the operator unkeyed) txcheck 0 in the closing drain" in out
