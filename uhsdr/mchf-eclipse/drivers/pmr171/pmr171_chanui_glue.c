@@ -73,7 +73,7 @@ static void set_cat_mode(uint8_t m)
     case CAT_M_LSB:  set_mode(DEMOD_LSB, ts.cw_lsb); break;
     case CAT_M_USB:  set_mode(DEMOD_USB, ts.cw_lsb); break;
     case CAT_M_CWR:  set_mode(DEMOD_CW, 0); break;
-    case CAT_M_CWL:  set_mode(DEMOD_CW, 1); break;
+    case CAT_M_CWL:  set_mode(DEMOD_CW, 0); break;   /* CW has no side: a CW-L record tunes as CW */
     case CAT_M_AM:   set_mode(DEMOD_AM, ts.cw_lsb); break;
     case CAT_M_DIGI:   /* plain DIGI, no codec, unless a DIGI mode is on already */
         if (ts.dmod_mode != DEMOD_DIGI) ts.digital_mode = DigitalMode_None;

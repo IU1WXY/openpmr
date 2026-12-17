@@ -829,7 +829,11 @@ int32_t RadioManagement_GetCWDialOffset()
     case CW_OFFSET_USB_SHIFT:    // Yes - USB?
     case CW_OFFSET_LSB_SHIFT:   // LSB?
     case CW_OFFSET_AUTO_SHIFT:  // Auto mode?  Check flag
+#ifdef PMR171_BOARD
+        if(false)   // PMR-171: CW has no side, ts.cw_lsb never moves the carrier (cw-r-cat)
+#else
         if(ts.cw_lsb)
+#endif
         {
             retval += ts.cw_sidetone_freq;          // it was LSB - raise by sidetone amount
         }
@@ -1785,6 +1789,9 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 bool RadioManagement_CalculateCWSidebandMode()
 {
     bool retval = false;
+#ifdef PMR171_BOARD
+    return retval;   // PMR-171: CW has no side, the LSB and auto offset modes too (cw-r-cat)
+#endif
     switch(RadioManagement_CWConfigValueToModeEntry(ts.cw_offset_mode)->sideband_mode)
     {
     case CW_SB_AUTO:                     // For "auto" modes determine if we are above or below threshold frequency
@@ -2362,8 +2369,10 @@ uint32_t RadioManagement_NextAlternativeDemodMode(uint32_t loc_mode)
     case DEMOD_CW:
         // FIXME: get rid of ts.cw_lsb
         // better use it generally to indicate selected side band (also in SSB)
+#ifndef PMR171_BOARD
         ts.cw_lsb = !ts.cw_lsb;
-        break;
+#endif
+        break;   // PMR-171: CW has no side to flip (sideband-free round 5)
     case DEMOD_AM:
         retval = DEMOD_SAM;
         break;
