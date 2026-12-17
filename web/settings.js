@@ -325,7 +325,40 @@
     releaseAll() { return Promise.all([...this.held].map(n => this.release(n).catch(() => null))); }
   }
 
-  const api = { Settings, Panel, panelFor, keyLabel, keyLinked, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue };
+  // The front panel's buttons, without the page: a click presses the key; the main button held down HOLD_AFTER_MS
+  // holds it until let go. act(what, name): 'press', 'hold', 'release', or 'releaseAll' (no name) when every key is
+  // let go at once. clock: { setTimeout, clearTimeout }, a fake one in tests.
+  const HOLD_AFTER_MS = 500;
+  class PanelButtons {
+    constructor(act, clock) {
+      this.act = act; this.keys = new Map();
+      this.clock = clock || { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: t => clearTimeout(t) };
+    }
+    // b: the button (addEventListener, setPointerCapture); canHold: false for a short-press-only key (keyHolds).
+    // Each button keeps its own timer and hold, so with two fingers on the panel each key's release is sent.
+    bind(b, name, canHold) {
+      const k = { timer: null, held: false, wasHeld: false }, c = this.clock;
+      this.keys.set(name, k);
+      const stop = () => { if (k.timer !== null) c.clearTimeout(k.timer); k.timer = null; };
+      const up = () => { stop(); if (k.held) { k.held = false; this.act('release', name); } };
+      b.addEventListener('pointerdown', () => {
+        k.wasHeld = false; stop();
+        if (!canHold) return;
+        k.timer = c.setTimeout(() => { k.timer = null; k.held = k.wasHeld = true; this.act('hold', name); }, HOLD_AFTER_MS);
+      });
+      for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, up);
+      b.addEventListener('click', () => { if (!k.wasHeld) this.act('press', name); k.wasHeld = false; });
+    }
+    // Every button let go at once (focus lost): no RELEASE each, one releaseAll for the lot
+    letGoAll() {
+      for (const k of this.keys.values()) { if (k.timer !== null) this.clock.clearTimeout(k.timer); k.timer = null; k.held = false; }
+      this.act('releaseAll');
+    }
+    // win: the window (blur)
+    watch(win) { win.addEventListener('blur', () => this.letGoAll()); }
+  }
+
+  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue };
   root.OprotoSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

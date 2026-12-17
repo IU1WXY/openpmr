@@ -171,7 +171,7 @@
   // The front panel. A click presses the key; holding the button half a second holds it until let go. Each button
   // keeps its own timer and hold, so with two fingers on the panel each key's release is sent. A key whose long press
   // can transmit or change TX (settings.js pressOnly) is never held: a click presses it.
-  const holds = new Map();   // key name -> its button's timer while pressed down
+  const buttons = new S.PanelButtons((what, name) => what === 'releaseAll' ? panel && panel.releaseAll() : key(what, name));
   async function key(what, name) {
     if (!control()) { pnSay('Ask for control first: the keys change the radio.'); return; }
     const shown = S.keyLabel(name);
@@ -189,17 +189,9 @@
     }
     const b = el('button', { type: 'button', disabled: true }, S.keyLabel(name));
     b.dataset.key = name;
-    const canHold = S.keyHolds(radio, name), note = S.holdNote(radio, name);
+    const note = S.holdNote(radio, name);
     if (note) b.title = note;
-    let wasHeld = false, isHeld = false;
-    b.addEventListener('pointerdown', () => {
-      wasHeld = false; clearTimeout(holds.get(name));
-      if (!canHold) return;
-      holds.set(name, setTimeout(() => { isHeld = wasHeld = true; key('hold', name); }, 500));
-    });
-    const up = () => { clearTimeout(holds.get(name)); holds.delete(name); if (isHeld) { isHeld = false; key('release', name); } };
-    b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up); b.addEventListener('pointercancel', up);
-    b.addEventListener('click', () => { if (!wasHeld) key('press', name); wasHeld = false; });
+    buttons.bind(b, name, S.keyHolds(radio, name));   // settings.js PanelButtons: press, hold and let go
     return b;
   }
   // The keys for this radio's model and variant (settings.js PANELS), each block as on the radio; none, with a line
@@ -226,7 +218,7 @@
   };
   $('pn-ccw').addEventListener('click', () => turn(-1));
   $('pn-cw').addEventListener('click', () => turn(1));
-  window.addEventListener('blur', () => { for (const t of holds.values()) clearTimeout(t); holds.clear(); if (panel) panel.releaseAll(); });
+  buttons.watch(window);
 
   window.pmrViews = {
     connected(s) {
