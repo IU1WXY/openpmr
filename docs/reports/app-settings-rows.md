@@ -65,9 +65,6 @@ On `6f392a30`: `node --test web/test/` 309 pass, 0 fail; `node tools/page-load.j
 pass in 152 cases, 4 known failures (front panel keys on a phone, review job 5), run on the worktree just before that
 commit with no change after. No firmware build, no radio, no hand test with a keyboard or screen reader.
 
-## For review
-- One layout run timed out at 270 s with `--shots` while another job's layout check ran at the same time.
-
 ## Round 3: a typed number is the value as shown (brief `app-settings-rows-3.md`)
 - `7fe4604c` merges `origin/master`, no conflicts. No row stores tenths of a watt (the brief's example); 7 rows have a
   multiplier, Screen sleep to FM station. `893ebc8a`: `shownValue` in settings.js, both ways, rounded to the row's
@@ -77,3 +74,13 @@ commit with no change after. No firmware build, no radio, no hand test with a ke
   cases for Screen sleep, FM station and TX to RX delay (a TX row). Not done: Brightness and LED brightness
   (ST_F_REV) show hi minus the value; the table lacks the flag, so their field takes the stored value (next review).
 - On `893ebc8a`: `node --test web/test/` 311 pass, 0 fail; page-load pass; layout pass in 152 cases, 4 known failures.
+
+## Round 4: Aram's review of 16 Dec (brief `fix-77-1.md`)
+- `1862a427` merges `origin/master` (79 commits), no conflicts; `5a0d9536` makes the table again (5 new TX rows).
+- `7e2c6d34`, point 1: `stepButton` in settings.js. A TX row's - and + move its select or number field and send
+  nothing (Set sends); a TX row without a field (TX lock, on/off) asks first. Point 2: a stored value is kept in its
+  range, so NR strength's 200 stays 200; a typed value off the row's steps (Time zone 100) is not sent until a confirm
+  that shows the nearest (105 min) says yes. The UI uses `window.confirm` for both, as Run does.
+- `838949b8`: the drift check reads CRLF as LF (`upToDate` in tools/settings-table.js).
+- Not done: a version check on the multiplier (the link has no table version to check against; next review).
+- On `838949b8`: `node --test web/test/` 314 pass, 0 fail; each new test failed on `5a0d9536`. No layout run.
