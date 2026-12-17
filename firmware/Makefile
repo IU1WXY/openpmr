@@ -330,7 +330,7 @@ build/test_txswitch_fill: $(TXSW) test/test_txswitch_fill.c | build
 build/test_pttpin: $(PTTP) test/test_pttpin.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_txprotect: $(TXPR) $(MTR) test/test_txprotect.c | build
+build/test_txprotect: $(TXPR) $(MTR) $(EXP) $(EEC) test/test_txprotect.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 
 build/test_txsweep: $(TXP) $(EXP) $(EEC) $(TXSW) txcarrier/txcarrier.c $(BK) $(SIP) test/test_txsweep.c | build

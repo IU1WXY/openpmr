@@ -608,7 +608,10 @@ static void t_cw_cat(void)
     /* power-steps-3: steps 1-25, the same drive rounded down; range 1 at most 12 */
     CHECK(cat_power_step(0, 100) == 25 && cat_power_step(0, 75) == 18 && cat_power_step(0, 5) == 1 && cat_power_step(0, 0) == 1);
     CHECK(cat_power_step(0, 255) == 25 && cat_power_step(0, 49) == 11);
-    CHECK(cat_power_step(1, 50) == 12 && cat_power_step(1, 30) == 7 && cat_power_step(1, 100) == 12 && cat_power_step(1, 9) == 1);
+    /* range-1-hold (issue #15): the stock's 0x28 takes S1 to 10 of /10 on range 1, its full drive, so step 25
+     * at d0 100 (was held at 12, half the stock's top) */
+    CHECK(cat_power_step(1, 50) == 12 && cat_power_step(1, 30) == 7 && cat_power_step(1, 100) == 25 && cat_power_step(1, 9) == 1);
+    CHECK(cat_power_step(1, 60) == 15 && cat_power_step(1, 80) == 20 && cat_power_step(1, 255) == 25);
     /* 0x2E: 30 bytes, each position where the fill put it */
     static struct cat_radio_ops ops;
     ops = *kc.ops; ops.fill_params = k_params; ops.cal_get = k_cal_get; ops.cal_set = k_cal_set;
