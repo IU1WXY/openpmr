@@ -73,6 +73,9 @@ struct chs2 {
     bool     magic[2];
     bool     readonly;             /* a good header of another layout: never erased or written */
     bool     damaged;              /* fix-6-1 2: our newest copy's base fails its check: nothing used */
+    uint8_t  kind[2];              /* fix-6-2: each sector's header kind at the open (chs2_reset_sectors) */
+    uint16_t lost;                 /* fix-6-2 2: entries that failed with a good one after (chs2_lost) */
+    uint16_t gap_from;             /* fix-6-2 2: a cut's bad words start here; the next save marks them */
     bool     migrating;            /* chs2_migrate was called: a copy may build the first base */
     uint8_t  erase_fails[2];
     uint32_t gen;
@@ -97,13 +100,13 @@ int  chs2_migrate(struct chs2 *s, const struct chs2_v1 *src, bool may_erase);
 bool chs2_blank(const struct chs2 *s);
 bool chs2_import_ok(const struct chs2 *s);     /* neither sector ever held our magic */
 bool chs2_readonly(const struct chs2 *s);
-bool chs2_damaged(const struct chs2 *s);
+bool chs2_damaged(const struct chs2 *s);   /* fix-6-1 2, fix-6-2 1: read only, no copy, a flash fault to show */
 /* fix-6-2 2: log entries of our copy that didn't check with a good one after them (a flash fault,
  * not a cut): their older values are used; for a note */
 unsigned chs2_lost(const struct chs2 *s);
 /* fix-6-2 4: the sectors Reset store erases (bit 0 sector_a, bit 1 sector_b): on a damaged store
  * a good copy beside the damaged one (ours or CHS1) is kept; otherwise both */
-unsigned chs2_reset_sectors(const struct chs2 *s);   /* fix-6-1 2: read only, no copy, a flash fault to show */
+unsigned chs2_reset_sectors(const struct chs2 *s);
 bool chs2_in_use(const struct chs2 *s);       /* a good CHS2 copy is the store (HELLO_ACK bit 30) */
 
 const uint8_t *chs2_get(const struct chs2 *s, uint16_t ch);

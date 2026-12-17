@@ -126,6 +126,8 @@ static void chan_open(void)
     }
     if (chs2_readonly(&cs))                      /* another layout: kept, saves refused; with no CHS2 copy */
         note = chs2_in_use(&cs) ? "CH STORE READ ONLY" : "STORE READ ONLY, TX OFF";   /* no settings: TX off */
+    else if (chs2_lost(&cs))                     /* fix-6-2 2: a save in the log failed its check: shown once, */
+        note = "SAVE LOST: OLDER VALUE USED";    /* TX stays on; the next copy keeps the older value */
     if (chs2_needs_migration(&cs)) {             /* once: the settings page, its keys and CHS1 (or the stock's channels) move in */
         first_start = chs2_import_ok(&cs);        /* only when neither sector holds our magic */
         if (first_start && import_ready()) {
@@ -161,14 +163,17 @@ int Pmr171Chan_Closed(void)
 }
 
 /* store-v2-fix-3 5: the way out of a closed store, the user's choice after a confirm. Only sectors
- * 12 and 13 are erased; the store's fault count is cleared, so the restart the caller makes opens
+ * 12 and 13 are erased (on a damaged store only the damaged one when the other holds a good copy); the store's fault count is cleared, so the restart the caller makes opens
  * the store and migrates the settings and keys from 10-11 (only read) and the stock channels
  * again. 0: not closed, in TX, or an erase failed (the store stays closed). */
 int Pmr171Chan_ResetStore(void)
 {
     if (!cs_closed || !may_erase())
         return 0;
-    if (Pmr171Flash_ChanErase(CHANSTORE_SECTOR_A) != 0 || Pmr171Flash_ChanErase(CHANSTORE_SECTOR_B) != 0)
+    /* fix-6-2 4: a damaged store keeps a good copy beside it (ours, or CHS1 with test.11's channels) */
+    const unsigned m = chs2_damaged(&cs) ? chs2_reset_sectors(&cs) : 3u;
+    if (((m & 1u) && Pmr171Flash_ChanErase(CHANSTORE_SECTOR_A) != 0)
+        || ((m & 2u) && Pmr171Flash_ChanErase(CHANSTORE_SECTOR_B) != 0))
         return 0;
     Pmr171Fault_StoreClear();
     return 1;

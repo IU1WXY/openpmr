@@ -6,9 +6,9 @@
 #include "chs2.h"
 #include <string.h>
 
-enum { T_CHAN = 1, T_EXT = 2, T_KEY = 3, T_SET = 4, T_CHANX = 5, T_CHANI = 6 };
+enum { T_CHAN = 1, T_EXT = 2, T_KEY = 3, T_SET = 4, T_CHANX = 5, T_CHANI = 6, T_GAP = 7 };   /* fix-6-2 2: T_GAP marks the bad words before it as a cut's, not a fault */
 #define T_V1_CHANX 3u   /* a v1 layout 3 store's chan+ext entry (chanstore.c T_CHANX) */
-enum { H_NONE, H_V1, H_V2, H_OTHER, H_DAMAGED };
+enum { H_NONE, H_V1, H_V2, H_OTHER, H_DAMAGED, H_NOHDR };   /* fix-6-2 1: H_NOHDR, no good header over a log */
 #define TAG0  0xA5u
 #define FW    CHANSTORE_FW
 #define WORDS CHANSTORE_WORDS
@@ -147,16 +147,50 @@ static uint16_t entry_words(const struct chs2 *s, uint8_t type, bool v1)
     return type == T_KEY ? 2u : 1u;
 }
 
+/* fix-6-2 1: an entry of ours (CHS2 or CHS1 sizes) that checks, anywhere past word 0. The header goes
+ * last and the log only after it, so a cut copy never holds one: a sector with one under a header
+ * that doesn't check held our saves, and its header word failed. */
+static bool has_entry(const struct chs2 *s, int i)
+{
+    const uint8_t *b = smap(s, i);
+    for (uint32_t w = 1; w < WORDS; w++) {
+        if (!rdok(s, i, w))
+            continue;
+        const uint8_t *e = b + w * FW;
+        if (e[0] != TAG0)
+            continue;
+        for (int v1 = 0; v1 < 2; v1++) {
+            const bool both = v1 ? e[1] == T_V1_CHANX : e[1] == T_CHANX || (e[1] == T_CHANI && inline_room(s));
+            if (!both && !(e[1] >= T_CHAN && e[1] <= (v1 ? T_EXT : T_SET)) && (v1 || e[1] != T_GAP))
+                continue;
+            const uint32_t n = entry_words(s, e[1], v1 != 0);
+            bool ok = w + n <= WORDS;
+            for (uint32_t k = 1; k < n && ok; k++)
+                ok = rdok(s, i, w + k);
+            if (ok && rd32(e + n * FW - 4u) == chanstore_crc32(e, n * FW - 4u))
+                return true;
+        }
+    }
+    return false;
+}
+static int no_header(struct chs2 *s, int i)
+{
+    if (!has_entry(s, i))
+        return H_NONE;                            /* blank, a cut copy, or not ours */
+    s->magic[i] = true;
+    return H_NOHDR;
+}
+
 static int header_kind(struct chs2 *s, int i, uint32_t *gen)
 {
     if (!rdok(s, i, 0))
-        return H_NONE;
+        return no_header(s, i);
     const uint8_t *h = smap(s, i);
     if (rd32(h) != CHANSTORE_MAGIC)
-        return H_NONE;
+        return blank(h, FW) ? H_NONE : no_header(s, i);   /* blank: an erase cut part way */
     s->magic[i] = true;
     if (rd32(h + 28) != chanstore_crc32(h, 28))
-        return H_NONE;
+        return no_header(s, i);
     *gen = rd32(h + 4);
     const bool same = rd16(h + 8) == s->model->channels && rd16(h + 10) == s->model->rec_size
         && h[12] == s->model->model && h[13] == CHANSTORE_EXT_SIZE;
@@ -189,10 +223,13 @@ static int header_kind(struct chs2 *s, int i, uint32_t *gen)
 static void scan_log(struct chs2 *s, int i, uint32_t w, bool v1)
 {
     const uint8_t *b = smap(s, i);
+    int32_t gap = -1;                     /* fix-6-2 2: the first word of a run that didn't check */
     s->next = (uint16_t)w;
     while (w < WORDS) {
         const uint8_t *e = b + w * FW;
         if (!rdok(s, i, w)) {
+            if (gap < 0)
+                gap = (int32_t)w;
             s->next = (uint16_t)++w;
             continue;
         }
@@ -203,12 +240,19 @@ static void scan_log(struct chs2 *s, int i, uint32_t w, bool v1)
         /* store-v3: a v1 store of layout 3 also holds chan+ext entries (chanstore.c's rule) */
         const bool both = v1 ? e[1] == T_V1_CHANX && s->v1_layout[i] == CHANSTORE_REC_LAYOUT && inline_room(s)
                              : e[1] == T_CHANX || (e[1] == T_CHANI && inline_room(s));
-        bool ok = e[0] == TAG0 && (both || (e[1] >= T_CHAN && e[1] <= (v1 ? T_EXT : T_SET))) && n == entry_words(s, e[1], v1);
+        bool ok = e[0] == TAG0 && (both || (e[1] >= T_CHAN && e[1] <= (v1 ? T_EXT : T_SET)) || (!v1 && e[1] == T_GAP)) && n == entry_words(s, e[1], v1);
         for (uint32_t k = 1; k < n && ok; k++)
             ok = rdok(s, i, w + k);
         ok = ok && rd32(e + n * FW - 4u) == chanstore_crc32(e, n * FW - 4u);
         const uint16_t a = rd16(e + 2);
         const uint16_t at = (uint16_t)(w * (FW / 4u) + 1u);
+        if (!ok && gap < 0)
+            gap = (int32_t)w;
+        else if (ok && gap >= 0) {        /* a cut tears only the last write, which the next save marks */
+            if (!v1 && !(e[1] == T_GAP && w - (uint32_t)gap <= a))
+                s->lost++;
+            gap = -1;
+        }
         if (ok && e[1] == T_CHAN && a < s->model->channels)
             s->chan[a] = at;
         else if (ok && e[1] == T_EXT && a < s->model->channels)
@@ -231,6 +275,7 @@ static void scan_log(struct chs2 *s, int i, uint32_t w, bool v1)
         w += n;
         s->next = (uint16_t)w;
     }
+    s->gap_from = (uint16_t)(!v1 && gap >= 0 ? gap : 0);
 }
 
 static void index_store(struct chs2 *s)
@@ -244,6 +289,8 @@ static void index_store(struct chs2 *s)
         memset(s->set_has, 0, sizeof s->set_has);
     }
     s->next = 1;
+    s->lost = 0;
+    s->gap_from = 0;
     if (s->active < 0) {
         if (s->v1 >= 0)
             scan_log(s, s->v1, 1, true);
@@ -297,6 +344,8 @@ int chs2_open(struct chs2 *s, const struct chanstore_flash *fl, unsigned sector_
      * stays off) until the user picks Reset store. One older than a good copy is an old copy (an
      * erase cut part way, or a fault there) and is copied over as before. */
     for (int i = 0; i < 2; i++) {
+        if (k[i] == H_NOHDR)
+            s->damaged = true;                    /* fix-6-2 1: its generation unknown: never taken as older */
         if (k[i] != H_DAMAGED)
             continue;
         if (k[1 - i] == H_V2 && (int32_t)(gen[1 - i] - gen[i]) > 0)
@@ -304,6 +353,8 @@ int chs2_open(struct chs2 *s, const struct chanstore_flash *fl, unsigned sector_
         else
             s->damaged = true;
     }
+    s->kind[0] = (uint8_t)k[0];
+    s->kind[1] = (uint8_t)k[1];
     if (s->damaged) {
         s->readonly = true;
         index_store(s);
@@ -336,8 +387,17 @@ bool chs2_import_ok(const struct chs2 *s) { return cur(s) < 0 && !s->magic[0] &&
 bool chs2_readonly(const struct chs2 *s) { return s->readonly; }
 bool chs2_damaged(const struct chs2 *s) { return s->damaged; }
 bool chs2_in_use(const struct chs2 *s) { return s && s->active >= 0; }
-unsigned chs2_lost(const struct chs2 *s) { (void)s; return 0; }
-unsigned chs2_reset_sectors(const struct chs2 *s) { (void)s; return 3u; }
+unsigned chs2_lost(const struct chs2 *s) { return s ? s->lost : 0u; }
+unsigned chs2_reset_sectors(const struct chs2 *s)
+{
+    if (!s || !s->damaged)
+        return 3u;
+    unsigned m = 0;
+    for (int i = 0; i < 2; i++)
+        if (s->kind[i] != H_V2 && s->kind[i] != H_V1)
+            m |= 1u << i;
+    return m ? m : 3u;
+}
 
 static const uint8_t *at_ptr(const struct chs2 *s, uint16_t a) { return a ? smap(s, cur(s)) + (uint32_t)a * 4u : NULL; }
 const uint8_t *chs2_get(const struct chs2 *s, uint16_t ch)
@@ -584,6 +644,7 @@ int chs2_migrate(struct chs2 *s, const struct chs2_v1 *src, bool may_erase)
  * channel is refused when the next base and CHS2_EXT_FREE words don't fit (store-v3-fix-3: a
  * migrated store can be past the reserve; a copy can't help, the base is live data). Inside the
  * reserve, which counts every channel, a new channel always fits. */
+static void make_entry(const struct chs2 *s, uint8_t *e, uint8_t type, uint16_t a, const uint8_t *data, size_t n);
 static int append(struct chs2 *s, const uint8_t *e, uint16_t words, int dn, int dx, int din, uint32_t *at, bool may_erase)
 {
     if (s->readonly)
@@ -605,19 +666,30 @@ static int append(struct chs2 *s, const uint8_t *e, uint16_t words, int dn, int 
     if (dn > 0
         && 1u + base_words(s, nch + (uint32_t)dn, (uint32_t)((int)nx + dx), (uint32_t)((int)nin + din)) + CHS2_EXT_FREE > WORDS)
         return CHS_ERR_FULL;
-    if (s->next + words > WORDS) {
+    if (s->next + (s->gap_from ? 1u : 0u) + words > WORDS) {
         if (!may_erase)
             return CHS_BUSY;
         const int r = copy(s, NULL, NULL, may_erase);
         if (r)
             return r;
     }
+    if (s->gap_from) {                            /* fix-6-2 2: the cut or failed write before is known */
+        uint8_t g[FW];
+        make_entry(s, g, T_GAP, (uint16_t)(s->next - s->gap_from), NULL, 0);
+        const uint32_t gw = s->next++;
+        const int r = prog(s, s->active, gw, g);
+        if (r)
+            return r;                             /* the gap takes this word too: the next save marks it */
+        s->gap_from = 0;
+    }
     *at = s->next;
     s->next = (uint16_t)(*at + words);           /* used even if the write fails */
     for (uint16_t k = 0; k < words; k++) {
         const int r = prog(s, s->active, *at + k, e + (uint32_t)k * FW);
-        if (r)
+        if (r) {
+            s->gap_from = (uint16_t)*at;
             return r;
+        }
     }
     return CHS_OK;
 }
