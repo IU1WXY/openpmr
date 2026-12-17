@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""SWD test rows for the PMR-171 (STM32H743) through openocd and an ST-Link V2.
+"""SWD test rows for the PMR-171 (STM32H743) through openocd and an ST-Link V2
+(the default) or, with --probe-type jlink, a SEGGER J-Link.
 
 One row per call: python3 -I tools/swd/run.py <row> [options]. The guards run
 first, in their own openocd session; then the row runs in a second one. Read
@@ -271,6 +272,24 @@ BANK_CFG = "set DUAL_BANK 1"
 OPENOCD_CFG = ["-f", "interface/stlink.cfg", "-c", BANK_CFG, "-f", "target/stm32h7x.cfg",
                "-c", "gdb_port disabled", "-c", "tcl_port disabled",
                "-c", "telnet_port disabled"]
+# --probe: each probe's interface arguments (the first two of OPENOCD_CFG), the line that shows
+# it answered at init, its target voltage line and its open-failure text, as openocd 0.12's
+# drivers print them (hla for the ST-Link; jlink.c "VTarget = %u.%03u V", "No J-Link device
+# found"). The J-Link driver lists JTAG first, so it needs "transport select swd"; P6 is SWD only.
+PROBE_CFG = {"stlink": ["-f", "interface/stlink.cfg"],
+             "jlink": ["-f", "interface/jlink.cfg", "-c", "transport select swd"]}
+PROBE_LINES = {"stlink": (r"Target voltage|STLINK", r"Target voltage: ([0-9.]+)", "open failed"),
+               "jlink": (r"J-Link|VTarget", r"VTarget = ([0-9.]+) V", "No J-Link device found")}
+PROBE = "stlink"
+SERIAL_FORM = re.compile(r"[0-9A-Za-z]{1,40}")
+
+
+def set_probe(name, serial=None):
+    """Put the probe's interface arguments, and "adapter serial" if one is named, in place of the
+    ST-Link's at the front of OPENOCD_CFG. stlink with no serial leaves it exactly as it was."""
+    global PROBE
+    PROBE = name
+    OPENOCD_CFG[0:2] = PROBE_CFG[name] + (["-c", "adapter serial %s" % serial] if serial else [])
 
 
 def set_swd_khz(khz):
@@ -930,9 +949,10 @@ def run_guards(rec):
     if pids:
         raise Refused("another openocd is running (pid %s)" % ", ".join(pids))
     rc, out = openocd(GUARD_CMDS, 60, rec, "guards")
-    if "open failed" in out or not re.search(r"Target voltage|STLINK", out):
+    alive, volt, failed = PROBE_LINES[PROBE]
+    if failed in out or not re.search(alive, out):
         raise Refused("probe not answering: %s" % first_error(out))
-    m = re.search(r"Target voltage: ([0-9.]+)", out)
+    m = re.search(volt, out)
     if not m:
         raise Refused("probe gave no target voltage")
     v = float(m.group(1))
@@ -1431,7 +1451,8 @@ def dial_lines(reads, ctx):
 
 
 # tx-meter: the last key-up's record, the fork's pmr171_txlast (firmware/meters/meters.h meters_txlast_t)
-TXL_SYM, TXL_WORDS, TXL_MAGIC = "pmr171_txlast", 14, 0x54584C31
+TXL_SYM, TXL_WORDS, TXL_MAGIC = "pmr171_txlast", 15, 0x54584C32
+TXL_MAGIC_14 = 0x54584C31   # "TXL1": an image before meter-users' counts word, 14 words
 TXL_TRIPS = {1: "SWR trip", 2: "TX timer", 3: "PA too hot", 4: "battery low", 5: "battery high", 11: "audio clock stopped",
              12: "no SWR result"}
 
@@ -1443,7 +1464,7 @@ def txlast_lines(reads, ctx):
     w = words_at(reads, ctx["txl"], TXL_WORDS, 0)
     if w is None:
         return ["last key-up: the read of %s missing" % TXL_SYM]
-    if w[0] != TXL_MAGIC:
+    if w[0] not in (TXL_MAGIC, TXL_MAGIC_14):
         return ["last key-up: %s magic 0x%08x, not 0x%08x" % (TXL_SYM, w[0], TXL_MAGIC)]
     if w[1] == 0:
         return ["last key-up: none since start"]
@@ -1451,9 +1472,11 @@ def txlast_lines(reads, ctx):
     acted = [n for b, n in ((2, "the watt limit acted"), (4, "the SWR trip acted"), (16, "the heat guard acted")) if fl & b]
     if reason and not acted:
         acted.append("tripped: %s (%d)" % (TXL_TRIPS.get(reason, "reason"), reason))
-    return ["last key-up (%d since start, %s): %d Hz, %d ms; peak forward %.2f W, reflected %.2f W, SWR %.2f%s"
+    counts = ("" if w[0] == TXL_MAGIC_14 else      # meter-users: the counts tell a dead forward path from a weak one
+              "; raw counts at the forward peak: forward %d, reflected %d" % (w[14] & 0xFFFF, w[14] >> 16))
+    return ["last key-up (%d since start, %s): %d Hz, %d ms; peak forward %.2f W, reflected %.2f W, SWR %.2f%s%s"
             % (w[1], "keyed now" if fl & 1 else "ended", w[2], w[3], w[4] / 1000.0, w[5] / 1000.0, w[6] / 100.0,
-               ", an invalid SWR read" if fl & 8 else ""),
+               ", an invalid SWR read" if fl & 8 else "", counts),
             "last key-up drive at the forward peak: step %d, DAC1 %d and %d, factor %.3f; forward trim %d, meter scale %d %%; %s"
             % (w[7], w[8] & 0xFFFF, w[8] >> 16, w[9] / 1000.0, w[10] & 0xFFFF, w[10] >> 16,
                ", ".join(acted) if acted else "no trip"),
@@ -3912,6 +3935,13 @@ def on_stop(signum, frame):
 
 
 def main(argv=None):
+    av = sys.argv[1:] if argv is None else argv
+    if av[:1] == ["tx-row"]:        # one call per TX radio row (docs/device-runs.md, TX rows): tools/swd/txrows.py
+        spec = importlib.util.spec_from_file_location("pmr171_txrows", os.path.join(os.path.dirname(
+            os.path.abspath(__file__)), "txrows.py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return m.main(av[1:])
     ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
                                  "has each row.")
     ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS + NOR_ROWS + SCREEN_ROWS)
@@ -3973,9 +4003,17 @@ def main(argv=None):
     ap.add_argument("--swd-khz", type=int,
                     help="the SWD clock in kHz (OpenOCD's adapter speed, set after the target "
                     "file), e.g. 1000 for keyed reads; default: the target file's")
+    ap.add_argument("--probe-type", dest="probe_type", choices=tuple(PROBE_CFG), default="stlink",
+                    help="the SWD probe: stlink (default, interface/stlink.cfg) or jlink "
+                    "(interface/jlink.cfg, transport select swd, its VTref on P6's 3V3)")
+    ap.add_argument("--probe-serial", help="the probe's serial number (openocd's adapter serial), "
+                    "when more than one is plugged in")
     ap.add_argument("--runs-dir", default=os.path.expanduser(DEFAULT_RUNS),
                     help="where records go (default %s)" % DEFAULT_RUNS)
     args = ap.parse_args(argv)
+    if args.probe_serial is not None and not SERIAL_FORM.fullmatch(args.probe_serial):
+        ap.error("--probe-serial: 1-40 letters and digits")
+    set_probe(args.probe_type, args.probe_serial)
     if args.swd_khz is not None:
         if args.swd_khz <= 0:
             ap.error("--swd-khz: a positive number of kHz")
