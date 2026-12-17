@@ -930,6 +930,18 @@ static void test_watts_top(void)
         CHECK(pwrtab_watts_top_dw(P6, variant, 13u) == 0u && pwrtab_watts_set(P6, variant, 13u, 200u) == 0u);
         CHECK(pwrtab_watts_note(P6, variant, 12u) != NULL && pwrtab_watts_note(P6, variant, 13u) != NULL);
         CHECK(strlen(pwrtab_watts_note(P6, variant, 12u)) <= 84u);   /* about the length of the row's own help */
+        /* fix-66-9 (Aram, 17 Dec): with watts set, "STEP n, NOT MEASURED" on every band that runs on steps */
+        static const uint8_t on_steps[] = { 10u, 12u, 13u, 14u };
+        for (unsigned i = 0; i < sizeof on_steps; i++) {
+            CHECK(pwrtab_unmeasured_step(P6, variant, on_steps[i], 200u, 25u, 0) == 25u);
+            CHECK(pwrtab_unmeasured_step(P6, variant, on_steps[i], 20u, 3u, 1) == 3u);
+            CHECK(pwrtab_unmeasured_step(P6, variant, on_steps[i], 0u, 25u, 0) == 0u);
+        }
+        for (unsigned i = 0; i < sizeof hf; i++) {
+            CHECK(pwrtab_unmeasured_step(P6, variant, hf[i], 200u, 7u, 0) == 0u);
+            CHECK(pwrtab_unmeasured_step(P6, variant, hf[i], 200u, 7u, 1) == 7u);
+            CHECK(pwrtab_unmeasured_step(P6, variant, hf[i], 0u, 7u, 1) == 0u);
+        }
     }
     /* a model with no rows (TBR-119, Q900 not traced): watts off on every band */
     for (uint8_t b = 0; b < 17u; b++)

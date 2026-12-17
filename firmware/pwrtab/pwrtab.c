@@ -69,6 +69,14 @@ const char *pwrtab_watts_note(uint8_t model, uint8_t variant, uint8_t band)
          : "Watts mode isn't used on this band yet (not measured): the power steps set it.";
 }
 
+uint8_t pwrtab_unmeasured_step(uint8_t model, uint8_t variant, uint8_t band, uint16_t set_dw, uint8_t step,
+                               int watts_unmeasured)
+{
+    if (set_dw == 0u)
+        return 0u;
+    return pwrtab_watts_top_dw(model, variant, band) == 0u || watts_unmeasured ? step : 0u;
+}
+
 const pwrtab_model_t *pwrtab_model(uint8_t model, uint8_t variant)
 {
     for (size_t i = 0; i < sizeof models / sizeof models[0]; i++)

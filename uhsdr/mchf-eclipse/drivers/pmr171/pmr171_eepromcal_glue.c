@@ -214,10 +214,14 @@ uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void)
     if (pmr171_pwr_w == 0u)
         return 0;
     const uint8_t step = RadioManagement_PowerStep();
+    const uint32_t hz = RadioManagement_GetTXDialFrequency();
     pwrtab_drive_t d;
     uint16_t set;
-    return tx_factor(RadioManagement_GetTXDialFrequency(), step, 0, NULL, &d, &set) == 1 && set != 0u && !d.measured
-         ? step : 0;
+    const int unmeasured = tx_factor(hz, step, 0, NULL, &d, &set) == 1 && set != 0u && !d.measured;
+    const int known = rfp_board_known(&pmr171_board);
+    uint8_t other;   /* fix-66-9: a band with top 0 (6 m, 2 m, 70 cm) runs on steps: shown there too */
+    return pwrtab_unmeasured_step(known ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a,
+                                  Pmr171EepromCal_TxBandIndex(hz, &other), pmr171_pwr_w, step, unmeasured);
 }
 
 const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n)

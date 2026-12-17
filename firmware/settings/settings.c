@@ -186,7 +186,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { ST_KEY_NONE + 57, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 2047, 1, "Point watts", "", "", NULL, NULL,
       "In tenths of a watt (123: 12.3 W), as an outside meter read at that step on FM. Stored by Save point." },
     /* #66 blocking 2: the point is stored only here, as the two rows above show it */
-    { ST_KEY_NONE + 58, 2, ST_ACTION, ST_F_TX, A, 1, 0, 0, 1, "Save point", "", "", o_open, NULL,
+    { ST_KEY_NONE + 60, 2, ST_ACTION, ST_F_TX, A, 1, 0, 0, 1, "Save point", "", "", o_open, NULL,
       "Stores the point's step and watts as shown above. Nothing is stored before this." },
     { 437, 2, ST_NUM, ST_F_TX | ST_F_HIOFF, A, 1, 40, 61, 1, "TX timer", " s", "off", NULL, NULL,
       "Transmit ends after this long, at every power level. Release PTT to key again." },

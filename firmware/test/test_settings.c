@@ -45,6 +45,8 @@ static void test_table(void)
         CHECK(e->key < 879u || e->key == 964u ||   /* acall: 675-813; usb-control: 817; small-fixes: 874-875; tx-meter: 876; pa-temp-limit: 878; pwr-watts: 964 */ (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
         CHECK(e->group < ST_GROUPS && (r == 0 || e->group >= st_table[r - 1].group), "row %u group in order", r);
         CHECK(e->key != ST_KEY_NONE + 50u || !strcmp(e->label, "Reset store"), "row %u: 0x1000 + 50 is store-v3's Reset store (PR #6)", r);
+        CHECK((e->key != ST_KEY_NONE + 58u || !strcmp(e->label, "Volume")) && (e->key != ST_KEY_NONE + 59u || !strcmp(e->label, "RF gain")),
+              "row %u: 0x1000 + 58 and 59 are ctl-rx's Volume and RF gain (PR #78)", r);   /* fix-66-9 */
         CHECK((e->models & ST_M_ALL) == ST_M_ALL || (e->models == ST_M_NONE && (e->key == 523u || e->key == 540u || e->key == 410u || e->key == ST_KEY_NONE + 37u)), "row %u on every model", r);
         CHECK(e->step >= 1 && e->mul >= 1, "row %u step and multiplier", r);
         CHECK(e->kind <= ST_INFO, "row %u kind", r);

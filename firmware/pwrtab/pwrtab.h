@@ -191,6 +191,11 @@ uint16_t pwrtab_watts_top_dw(uint8_t model, uint8_t variant, uint8_t band);
 uint16_t pwrtab_watts_set(uint8_t model, uint8_t variant, uint8_t band, uint16_t set_dw);
 /* The power in watts setting's help on a band with top 0; NULL where watts mode is used. */
 const char *pwrtab_watts_note(uint8_t model, uint8_t variant, uint8_t band);
+/* fix-66-9 (Aram, 17 Dec 2026): the step shown as "STEP n, NOT MEASURED", 0 for none. With watts set (set_dw):
+ * every band whose top is 0 (6 m, 2 m, 70 cm: it runs on steps), and a band in watts mode whose drive point isn't
+ * measured (watts_unmeasured, from the drive). */
+uint8_t pwrtab_unmeasured_step(uint8_t model, uint8_t variant, uint8_t band, uint16_t set_dw, uint8_t step,
+                               int watts_unmeasured);
 /* The hold in force, 0.1 W: m's hold_dw, or 0 (none) for no model, or once current_read when the hold waits on it. */
 uint16_t pwrtab_hold_dw(const pwrtab_model_t *m, int current_read);
 /* The power in watts setting's refusal: NULL for steps (0) or a figure at or under the hold, else the note
