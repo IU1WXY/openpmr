@@ -27,19 +27,23 @@ export TZ=UTC
 # One build at a time on this machine, from any worktree, held for the whole run (30 Nov 2026:
 # two builds in one tree deleted each other's objects mid-link). The busy check below only paces.
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/pmr171-build.lock"
-flock -w 1500 9 || { echo "gave up: another build held the lock for 25 min"; exit 3; }
+# The wait is capped (PMR171_BUILD_WAIT seconds, 25 min by default); merge checks wait longer, as their builds queue
+# behind other jobs' builds and host tests.
+w=${PMR171_BUILD_WAIT:-1500}
+flock -w "$w" 9 || { echo "gave up: another build held the lock for $((w / 60)) min"; exit 3; }
 # One heavy build at a time on this machine, which other projects share: wait while the
 # machine is busy (half the CPU time or more in use over 2 s, or under 4 GB available) or
 # another build of this project runs, capped at 20 minutes; then build at low priority.
 # CPU time, not the load average: the load counts tasks waiting on disk, so a backup or a
-# large copy reads as busy while the CPU is idle.
+# large copy reads as busy while the CPU is idle. PMR171_BUILD_CPU_WAIT=0 skips the CPU test only: tools/merge-check.sh
+# sets it for its own builds, whose CPU load is its own test lanes beside them; every other build waits as before.
 cpu_ticks() { awk '/^cpu / { print $2+$3+$4+$7+$8+$9, $5+$6 }' /proc/stat; }
 busy() {
   local avail b0 i0 b1 i1 pct
   read -r b0 i0 < <(cpu_ticks); sleep 2; read -r b1 i1 < <(cpu_ticks)
   pct=$(( (b1 - b0) * 100 / ((b1 - b0) + (i1 - i0) + 1) ))
   avail=$(awk '/MemAvailable/ {print int($2/1048576)}' /proc/meminfo)
-  [ "$pct" -ge 50 ] && { why="CPU ${pct}% in use"; return 0; }
+  [ "${PMR171_BUILD_CPU_WAIT:-1}" != 0 ] && [ "$pct" -ge 50 ] && { why="CPU ${pct}% in use"; return 0; }
   [ "$avail" -lt 4 ] && { why="${avail} GB available"; return 0; }
   pgrep -f "[m]ake .*-C [^ ]*/(pmr171-open-source|pmr171-wt)/" >/dev/null && { why="another build of this project"; return 0; }
   return 1

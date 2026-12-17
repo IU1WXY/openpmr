@@ -21,7 +21,7 @@ static void pfresh(void)
 {
     txpr_init(&pr, TXPR_PMR171, TXPR_ANY_VARIANT);
     pin = (txpr_in_t){ .temp_known = 1, .temp_c = 30, .bat_known = 1, .bat_10mv = 1380,
-                       .freq_hz = 14200000u, .swr_threshold = 3, .tot_s = 60, .dt_ms = 10 };
+                       .freq_hz = 14200000u, .swr_threshold = 3, .tot_s = 60, .temp_limit_c = 70, .dt_ms = 10 };
     ptick(1);
 }
 static int rts_keys(const txp_settings_t *s, bool rts)
