@@ -37,7 +37,7 @@ file under `build/mc-lanes/`; when all are done they go into `build/merge-check.
 Checked for "share no files": `firmware/Makefile` builds nothing next to its sources; the fork build leaves only its
 own `.o`/`.d` files and `build-ftl/`; panelsim builds into `build/panelsim`; txtick reads sources. Cargo starts when
 the builds end, so the two biggest compiles don't overlap (15 GB of memory here).
-Every result line is kept. Added: `lanes rc=`, `lanes joined rc=` and `result lines missing rc=` (round 2 below).
+Every result line is kept. Added: `lanes rc=`, `lanes joined rc=` and `missing result lines rc=` (round 2 below; renamed in round 3).
 New file: `build/merge-check-times.txt`, the time each phase ended.
 
 ## Time expected after
@@ -60,7 +60,7 @@ known; the real run gives it, phase by phase.
    a failing line, failed verdict awk, failed layout check, failed `git status`, `busy()` with and without the setting.
 5. `flash free rc=1` when the layout check or its `awk` fails or finds no bank 1 line (both ELFs here gave rc 0); uhsdr
    dirty and both file counts are `rc=<count>`, and a failed `git status` gives its own non-zero rc. Lines changed: `flash free rc=N (B):`, `app sizes rc=0, top 10`, `fx_tx symbols in the rx image rc=N`, `uhsdr dirty
-after rc=N`; `phase lines missing (...)` is now `result lines missing rc=N (want 0): <list>`.
+after rc=N`; `phase lines missing (...)` is now `missing result lines rc=N (want 0): <list>` (round 3's name).
 
 ## Tests
 
@@ -70,11 +70,10 @@ Round 1's stub copy was named `tools/merge-check.sh`; about 01:10 to 01:11Z the 
 
 ## Risks and findings
 
-- Not done: `make -j` in `firmware/`, panelsim in parallel (both lanes are shorter than builds then cargo).
 - Line order changes a little; layout (2 min 5 s of 240 s) and mockup (1 min 41 s of 200 s) have less headroom.
 - Unchanged: if `arm-none-eabi-nm` fails, fx_tx reads 0; a missing rx ELF fails its build and pin check anyway.
 - A watcher of the record for timing sees lines only at the end; read `merge-check-times.txt`.
 
-## Next
-
-The coordinator queues this branch's real merge check, ideally beside a run of the old script on the same commit.
+## Round 4 (ff5d6372, b4f0988a; round 3, b49ef166, renamed `missing result lines`)
+`firmware check test` at `make -jN -O` (N = `nproc`, at most 4): no two of its targets write one file (only the `-size` targets, outside it, share `build/m7` and `build/*.arm.o`); `test`'s own recipe still runs its binaries in order. panelsim's scenes run in a `ProcessPoolExecutor` of at most 4, printed in order; a killed worker fails its scene at once (Aram's review: `Pool.imap` hung), `tools/panelsim/test_pool.py` 2 of 2. The check holds `$XDG_RUNTIME_DIR/pmr171-merge-check.lock`; a `tools/build-uhsdr.sh` outside it (no `PMR171_MERGE_CHECK`) prints `waiting: a merge check is running (at most 25 min)` and waits inside its 25-min cap, else `gave up: a merge check ran for 25 min`, rc 3. `tools/test-merge-check.sh` 13 of 13 (10 of 13 on b49ef166).
+Times alone not measured yet: a serial before run was stopped at 10 min for the call budget; an after run (both lanes, from 06:32:27Z, load 32 on 8 CPUs) was still going at 06:37Z. Next: the coordinator reads its times and counts, then queues the real check.
