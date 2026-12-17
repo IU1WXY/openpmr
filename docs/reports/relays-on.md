@@ -20,3 +20,16 @@ test_tuner 1048 checks, 0 failed; test_tune ok; test_txprotect ok; test_pttwait 
 
 ## Next
 Start `tools/build-uhsdr.sh firmware-pmr171` when no merge check runs (log under `~/.cache/openpmr-jobs/relays-on/`), note bank 1 room; then the panelsim relays-on scene above.
+
+## Round 2 (relays-on-2, 17 Dec 2026)
+Brief `~/.local/state/openpmr/briefs/relays-on-2.md`.
+- 377ac925, 0e981736: panelsim builds a second elf with `-DPMR171_TUNER_RELAYS` (`mainbuild.build(relays=True)`, only the glue, `sim_main.c` and `stubs.c` rebuilt); `check.py` runs `RELAY_SCENES` on it. Normal elf and `tunoff` keep the hold.
+- Scenes, each failing when its behaviour is undone: `rlykeys` (short TUNE on and off texts, long TUNE "start" text, "Setting relays", relay writes, a press stops it); `rlyauto` (Auto tune at SWR 2.0, a TX reading of SWR about 3.4, back in receive the tick says "Auto tune, lowest power: TUNE stops" and a tune is pending); `rlyfail` (every bus write fails: status "Relay fault: bypass", then "Relay fault: off", no write after that, long TUNE then says "Tune: tuner relays failed"); `rlywait` (gate GO when settled, WAIT while the tune's relays move, GO again after they settle); `rlystrobe` (txswitch.c's HF key-up strobes code 5, its unkey 6 then 4; `Pmr171Tuner_SourceCode` 6 and 4 log "64" through the glue's latch).
+- Brief and code differ: codes 6 then 4 (txswitch.c 316) are the HF unkey's, not the key-up's; the key-up strobes `tuner_tx` (5 on HF). Both are in `rlystrobe`.
+- Finding: nothing makes a `TXSW_OP_TUNER` op (only the enum in txswitch.h), so `Pmr171Tuner_SourceCode` is never called in the firmware; the strobe goes out through txswitch.c's own `TXSW_OP_EXP` ops, which `PMR171_TUNER_RELAYS` does not gate (`PMR171_TUNER_SOURCE` 1). Round 1's line that the flag turns on the key-up strobe does not match the code.
+- Possible finding, not run: in `Pmr171Tuner_Tick` a relay failure during `pend_start` sets the "Tuner relay failed: bypass" text, then the pend branch overwrites it with "Tune stopped" in the same tick (glue 332-344). `rlyfail` logs what was said.
+- Not covered: the key texts drawn on screen through the uikeys notice (`st.msg`); the scenes check the glue's returned texts and the status text, not the drawn notice.
+- Tests: compile of the glue, `sim_main.c` and `stubs.c` with and without the flag, no warning (0e981736). Panelsim not run: a merge check ran (12:16 to at least 12:21 UTC). test_tuner and test_pttwait not run (no change to their code since round 1's pass on c1fa0884).
+
+## Next (round 2)
+When `pgrep -f tools/merge-check.sh` is empty: `cd ~/Work/pmr171-wt/relays-on && timeout 1500 python3 -I ~/.cache/openpmr-jobs/relays-on-2/run-scenes.py $PWD` (builds both elfs, runs tun* and rly* scenes only), fix what fails, then post the results on #113.
