@@ -9,7 +9,9 @@
 # merge-check record of an earlier tree stands for it if that tree is the tree of one of the head's first-parent
 # ancestors and differs from the head's tree only in docs-only plain files (docs_delta in tools/check-record.sh); the
 # walk stops at the first ancestor whose tree differs in any other way, and of the records found the newest counts (a
-# FAIL wins a tie). A FAIL record on the head's own tree still refuses. Then `gh pr merge <n> --merge --match-head-commit <head>`; then
+# FAIL wins a tie; a record with no well-formed time or result line refuses). Such a delta also needs the public-tree
+# check on the head, as a docs-only pull request does: the docs-only files it adds were never checked. A FAIL record
+# on the head's own tree still refuses. Submodules are compared whatever .gitmodules says. Then `gh pr merge <n> --merge --match-head-commit <head>`; then
 # it checks the merge commit's tree is the checked tree and prints the authors. GitHub makes the merge commit, so its
 # author is the merging account's GitHub noreply address: that is expected, not a wrong identity.
 # Exit 0 merged, 1 refused or failed, 2 usage. It changes no file of the checkout it runs in.
@@ -59,7 +61,7 @@ while IFS= read -r -d '' p; do
   mode=$(git ls-tree "$sha" -- "$p" | awk '{ print $1 }')
   { docs_only "$p" && { [ -z "$mode" ] || [ "$mode" = 100644 ]; }; } || docs=0
   o=$(owners_of "$p" "$master") && owned+=("$p"$'\t'"$o")
-done < <(git -c core.quotePath=false diff -z --name-only --no-renames "$master" "$sha")
+done < <(git -c core.quotePath=false diff -z --name-only --no-renames --ignore-submodules=none "$master" "$sha")
 [ $count -gt 0 ] || die "#$n changes nothing against master"
 case $review in
   APPROVED | NONE) ;;
@@ -83,9 +85,9 @@ if [ ${#owned[@]} -gt 0 ]; then   # GitHub's APPROVED alone isn't enough: it hol
   echo "#$n: ${#owned[@]} CODEOWNERS path(s), approved at ${sha:0:8} by a code owner other than @$author"
 fi
 
-kind=merge-check
-if [ $docs = 1 ] && ! rec_pass merge-check "$tree"; then
-  kind=docs-check
+# pubcheck: unless a passing docs-check record is there for the head's tree, run the public-tree check on the head
+# and record it
+pubcheck() {
   if ! rec_pass docs-check "$tree"; then
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/pr-merge.XXXXXX") || die "no temporary folder"
     trap 'rm -rf "${tmp:?}"' EXIT
@@ -98,6 +100,11 @@ if [ $docs = 1 ] && ! rec_pass merge-check "$tree"; then
     rec_write docs-check "$sha" "$tree" "$r" || die "can't write the record"
     echo "public-tree check on ${sha:0:8}: $r"
   fi
+}
+kind=merge-check
+if [ $docs = 1 ] && ! rec_pass merge-check "$tree"; then
+  kind=docs-check
+  pubcheck
 fi
 rtree=$tree delta=
 if [ $kind = merge-check ] && [ ! -e "$(rec_dir)/$tree.merge-check" ]; then
@@ -111,6 +118,8 @@ if [ $kind = merge-check ] && [ ! -e "$(rec_dir)/$tree.merge-check" ]; then
     f="$(rec_dir)/$t.merge-check"
     [ -f "$f" ] && grep -qx "tree $t" "$f" && grep -qx "kind merge-check" "$f" || continue
     tm=$(awk '$1 == "time" { print $2 }' "$f")
+    [[ $tm =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && grep -qE '^result (pass$|FAIL)' "$f" ||
+      die "the merge-check record of tree ${t:0:8} in #$n's history has no well-formed time or result line: run tools/merge-check.sh in a worktree at ${sha:0:8}"
     if [ -z "$bt" ] || [[ $tm > $btime ]] || { [ "$tm" = "$btime" ] && ! grep -qx 'result pass' "$f"; }; then
       bt=$t btime=$tm bpaths=$paths
     fi
@@ -119,6 +128,8 @@ if [ $kind = merge-check ] && [ ! -e "$(rec_dir)/$tree.merge-check" ]; then
     rtree=$bt delta=1
     echo "#$n: the head's tree ${tree:0:8} has no merge-check record; the passing record of earlier tree ${bt:0:8} stands, as the trees differ only in these docs-only paths:"
     printf '%s\n' "$bpaths" | head -40 | sed 's/^/  /'
+    pubcheck
+    rec_pass docs-check "$tree" || die "#$n's docs-only delta from earlier tree ${bt:0:8} failed the public-tree check on its head ${sha:0:8}"
   elif [ -n "$bt" ]; then
     die "the newest merge-check record of #$n's history within docs-only changes, tree ${bt:0:8}, is a FAIL: run tools/merge-check.sh in a worktree at ${sha:0:8}"
   fi
