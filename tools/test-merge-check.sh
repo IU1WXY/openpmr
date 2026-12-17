@@ -17,6 +17,8 @@ case "$a" in *" build/uhsdr/fw-i40h7.elf"*) exit 1 ;; esac
 [ -n "$STUB_KILL" ] && [[ $a == *"$STUB_KILL"* ]] && kill -9 $PPID
 [ -n "$STUB_TRUNC" ] && [[ $a == *"$STUB_TRUNC"* ]] && : >build/mc-lanes/5-fw.txt
 [ -n "$STUB_FAIL" ] && [[ $a == *"$STUB_FAIL"* ]] && { echo "1 failed"; exit 1; }
+# STUB_LOG: each call, and for each build whether the merge-check lock is held and PMR171_MERGE_CHECK is set
+[ -n "$STUB_LOG" ] && { echo "$a"; case "$a" in build-uhsdr.sh*) flock -n -s "$PMR171_MC_LOCK" true && echo "mclock free" || echo "mclock held, merge check ${PMR171_MERGE_CHECK:-unset}" ;; esac; } >>"$STUB_LOG"
 echo "warnings=0 errors=0"
 case "$a" in check-pmr171-layout.sh*) echo "layout: bank 1 x x x 1000 x x x x 2000" ;; esac
 exit 0'
@@ -39,7 +41,7 @@ case_() {
   local name=$1 want=$2 log=$3 got; shift 3
   rm -rf "${R:?}/build" "$T/lock"; rm -f "$T"/checks/*
   mkdir -p "$R/build/uhsdr" && : >"$R/build/uhsdr/fw-i40h7-pmr171-boot.elf"  # the pin check finds the boot ELF by name
-  (cd "$R" && env "$@" PATH="$T/bin:$PATH" OPENPMR_VENV="$T/venv" OPENPMR_CHECKS="$T/checks" MERGE_CHECK_LOCK="$T/lock" \
+  (cd "$R" && env "$@" PATH="$T/bin:$PATH" OPENPMR_VENV="$T/venv" OPENPMR_CHECKS="$T/checks" MERGE_CHECK_LOCK="$T/lock" PMR171_MC_LOCK="$T/mclock" \
     timeout 120 bash tools/mc-under-test.sh </dev/null >/dev/null 2>&1)
   got=$(sed -n 's/^result //p' "$T"/checks/*.merge-check 2>/dev/null)
   if [[ $got != $want ]]; then ck no "$name" "result \"$got\", want \"$want\""
@@ -47,6 +49,16 @@ case_() {
   else ck ok "$name"; fi
 }
 case_ "all pass" "pass" ""
+# only the verdict starts with "result": the queue runner reads ^result (pass|FAIL)
+c=$(grep -c '^result' "$R/build/merge-check.txt"); m=$(grep -c '^missing result lines rc=0 (want 0)$' "$R/build/merge-check.txt")
+[ "$c $m" = "1 1" ] && ck ok "only the verdict line starts with result" || ck no "only the verdict line starts with result" "$c lines start with result, $m missing-lines lines"
+# the fw lane's make runs at -j (nproc, at most 4) with its output kept per target; the check holds the
+# merge-check lock while its builds run, marks them as its own, and lets it go at its end
+mj=$(nproc); [ "$mj" -gt 4 ] && mj=4; rm -f "$T/stub.log"
+case_ "all pass, calls logged" "pass" "^builds outside the check wait for it: yes" STUB_LOG="$T/stub.log"
+c=$(grep -c "^make -s -j$mj -O -C firmware check test @" "$T/stub.log"); h=$(grep -c '^mclock held, merge check 1$' "$T/stub.log"); f=$(grep -c '^mclock free' "$T/stub.log")
+flock -n "$T/mclock" true && e=free || e=held
+[ "$c $h $f $e" = "1 5 0 free" ] && ck ok "fw lane at -j$mj; the merge-check lock held through its builds, free after" || ck no "fw lane at -j$mj; the merge-check lock held through its builds, free after" "make -j$mj -O lines $c, builds seeing it held $c/$h, free $f, after the check $e (want 1 5 0 free)"
 case_ "a failing phase" "FAIL: *swd tests*" "^swd tests rc=1" STUB_FAIL=tools/swd
 case_ "a killed lane" "FAIL: *lanes*" "^lanes rc=[1-9]" STUB_KILL=tools/swd
 case_ "a lane that exits 0 with a phase missing" "FAIL: *missing*" "fw 0, cargo" STUB_TRUNC=hamlib
@@ -60,4 +72,13 @@ bz() { ( eval "$b"; cpu_ticks() { local t; t=$(( $(cat "$T/ticks") + 100 )); ech
   sleep() { :; }; pgrep() { return 1; }; awk() { echo "$mem"; }; echo 0 >"$T/ticks"; busy && echo busy || echo free ); }
 r=$(mem=16 bz) r0=$(mem=16 PMR171_BUILD_CPU_WAIT=0 bz) rm=$(mem=2 PMR171_BUILD_CPU_WAIT=0 bz)
 [ "$r $r0 $rm" = "busy free busy" ] && ck ok "busy(): CPU wait only for builds outside the merge check" || ck no "busy(): CPU wait only for builds outside the merge check" "default $r, merge check $r0, low memory $rm (want busy free busy)"
+# mc_wait(): a build outside a merge check waits while one holds the lock, gives up at its cap, and the check's own
+# builds (PMR171_MERGE_CHECK set) don't wait
+m=$(src tools/build-uhsdr.sh | sed -n '/^mc_wait() {/,/^}/p'); rm -f "$T/took"
+mw() { env "$@" mclock="$T/mclock" bash -c "$m"'; mc_wait $W; echo rc=$?' | tr '\n' ' '; }
+( exec 7>"$T/mclock"; flock 7; : >"$T/took"; sleep 3 ) </dev/null >/dev/null 2>&1 & hp=$!
+for i in $(seq 50); do [ -e "$T/took" ] && break; sleep 0.1; done  # at most 5 s for the holder to take the lock
+w1=$(mw W=1) w2=$(mw W=1 PMR171_MERGE_CHECK=1) w3=$(mw W=10); wait $hp; w4=$(mw W=1)
+want="waiting: a merge check is running (at most 0 min) gave up: a merge check ran for 0 min rc=1 |rc=0 |waiting: a merge check is running (at most 0 min) rc=0 |rc=0 "
+[ "$w1|$w2|$w3|$w4" = "$want" ] && ck ok "mc_wait(): waits for a merge check, gives up at its cap, not for the check's own builds" || ck no "mc_wait(): waits for a merge check, gives up at its cap, not for the check's own builds" "got \"$w1|$w2|$w3|$w4\""
 echo "$ok of $n ok"; [ "$ok" = "$n" ]

@@ -31,7 +31,22 @@ exec 9>"${XDG_RUNTIME_DIR:-/tmp}/pmr171-build.lock"
 # The wait is capped (PMR171_BUILD_WAIT seconds, 25 min by default); merge checks wait longer, as their builds queue
 # behind other jobs' builds and host tests.
 w=${PMR171_BUILD_WAIT:-1500}
-flock -w "$w" 9 || { echo "gave up: another build held the lock for $((w / 60)) min"; exit 3; }
+# A merge check goes first (mcq-speed-4, 17 Dec 2026): tools/merge-check.sh holds this lock for its whole run, and a
+# build outside it waits for its end before taking the build lock, both waits within the one cap above. The
+# check's own builds have PMR171_MERGE_CHECK set and go straight to the build lock. A lock file that can't be
+# opened doesn't stop a build: it builds as before.
+mclock=${PMR171_MC_LOCK:-${XDG_RUNTIME_DIR:-/tmp}/pmr171-merge-check.lock}
+mc_wait() {  # $1: seconds at most; rc 1 when a merge check still ran at the end of them
+  [ -n "${PMR171_MERGE_CHECK:-}" ] && return 0
+  { exec 8>>"$mclock"; } 2>/dev/null || return 0
+  if ! flock -n -s 8; then
+    echo "waiting: a merge check is running (at most $(($1 / 60)) min)"
+    flock -w "$1" -s 8 || { exec 8>&-; echo "gave up: a merge check ran for $(($1 / 60)) min"; return 1; }
+  fi
+  exec 8>&-; return 0
+}
+t0=$SECONDS; mc_wait "$w" || exit 3; left=$((w - (SECONDS - t0))); [ "$left" -ge 1 ] || left=1
+flock -w "$left" 9 || { echo "gave up: another build held the lock for $((w / 60)) min"; exit 3; }
 # One heavy build at a time on this machine, which other projects share: wait while the
 # machine is busy (half the CPU time or more in use over 2 s, or under 4 GB available) or
 # another build of this project runs, capped at 20 minutes; then build at low priority.
