@@ -70,7 +70,7 @@ Never key up without an antenna or a dummy load connected. A dummy load rated fo
 
 On test.11: <!-- TX -->
 
-- Don't key FM on 10 m from 28 MHz up. There a low step can put out far more than it asks: step 1 gave about 21 W on 10 m FM on 16 Dec 2026, on a build after test.11 without the fix (issue #15). The fix, pull request #36, is in the next build. <!-- TX -->
+- Don't key FM on 10 m from 28 MHz up. There a low step can put out far more than it asks: step 1 gave about 21 W on 10 m FM on 16 Dec 2026, on a build after test.11 without the fix (issue #15). Pull request #36, in the next build, fixes it only in part: the power loop stops at the step's share of the band's level, but a key-up still starts at the loop's lowest level, and on a tester's radio that gave more than 6.5 W at step 1 from the first cycle. Until that is fixed too, expect several watts at any step on FM from 28 MHz; from the code, 6 m FM starts the same way. <!-- TX -->
 - A recalled channel can come up in another mode than the one saved. Check the mode on the screen before you transmit on a channel. Pull request #98, open, fixes it. <!-- TX -->
 - Holding keys 1 to 4, on the radio or on the app's front panel, starts that key's A-CALL slot, which can transmit. Don't hold them unless you mean to send. <!-- TX -->
 

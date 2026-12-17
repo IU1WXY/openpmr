@@ -70,7 +70,7 @@ Gap: the meaning column is written from the message table and the notes beside e
 
 These are merged and come in the next build: <!-- TX -->
 
-- FM on 10 m from 28 MHz keeps each power step to its share of the power loop's target (pull request #36, issue #15). <!-- TX -->
+- FM on 10 m from 28 MHz: the power loop stops at each power step's share of the band's level (pull request #36, issue #15), but a key-up still starts at the loop's lowest level, so expect several watts at any step until that is fixed too. <!-- TX -->
 - The Power meter scale no longer lowers the noise floors, so a high scale no longer reads noise as a high SWR, and the watt limit stays at the stock's own factor at any scale (pull request #30). <!-- TX -->
 - High reflected power with no forward power reads as a fault and counts toward the SWR trip (pull request #67). <!-- TX -->
 - No false NO_SWR trip from the time before a key-up (pull request #86). <!-- TX -->
