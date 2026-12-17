@@ -2,7 +2,7 @@
 
 Brief `~/.local/state/openpmr/briefs/relays-on.md` (tuner-gap J1, `docs/reports/tuner-gap.md` §4 on PR #111). Branch `relays-on`, stacked on `origin/tuner-relay-safe` (#104) at 19cca997.
 
-Merges only after tuner-plan rows 1 and 2 pass on the radio and #104 is in.
+Draft PR #113 (base `tuner-relay-safe`). Merges only after tuner-plan rows 1 and 2 pass on the radio and #104 is in.
 
 ## Done
 1. **The flag** (c1fa0884): `tools/build-uhsdr.sh firmware-pmr171` builds with `-DPMR171_TUNER_RELAYS`, and its `boolscan` takes the same flags. The hold in `pmr171_tuner_glue.c` stays as code; its comment now says which build sets the flag. The receive-only image (`-DPMR171_RX_ONLY`, driver compiled out), the boot image and panelsim keep the hold, so panelsim's T scene 1 (no exp 5 or 6 write while held) still tests the hold.
