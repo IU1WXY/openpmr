@@ -904,7 +904,17 @@ def other_openocd():
     return found
 
 
-def openocd(cmds, timeout, rec, title):
+def hide_words(out, addr, n):
+    """fix-6-5 2: out with each read line inside addr..addr+4n replaced, for the run record."""
+    keep = []
+    for line in out.splitlines():
+        m = LINE.match(line.strip())
+        keep.append("0x%s: (not recorded)" % m.group(1) if m and addr <= int(m.group(1), 16) < addr + 4 * n else line)
+    return "\n".join(keep)
+
+
+def openocd(cmds, timeout, rec, title, hide=None):
+    """hide: (addr, n words) whose read is kept out of the run record (fix-6-5 2)."""
     exe = shutil.which("openocd")
     if not exe:
         raise RunError("openocd not found on PATH")
@@ -917,11 +927,11 @@ def openocd(cmds, timeout, rec, title):
     except subprocess.TimeoutExpired as e:
         out = e.output or ""
         out = out if isinstance(out, str) else out.decode()
-        rec.session(title, argv, "timeout", out)
+        rec.session(title, argv, "timeout", hide_words(out, *hide) if hide else out)
         err = RunError("openocd took longer than %d s and was stopped" % timeout)
         err.out = out
         raise err
-    rec.session(title, argv, p.returncode, p.stdout)
+    rec.session(title, argv, p.returncode, hide_words(p.stdout, *hide) if hide else p.stdout)
     return p.returncode, p.stdout
 
 
@@ -979,7 +989,7 @@ def run_guards(rec, unit=False):
     if pids:
         raise Refused("another openocd is running (pid %s)" % ", ".join(pids))
     rc, out = openocd(GUARD_CMDS[:-1] + ["mdw 0x%08x 3" % UID_ADDR, "shutdown"] if unit else GUARD_CMDS,
-                      60, rec, "guards")
+                      60, rec, "guards", hide=(UID_ADDR, 3) if unit else None)
     alive, volt, failed = PROBE_LINES[PROBE]
     if failed in out or not re.search(alive, out):
         raise Refused("probe not answering: %s" % first_error(out))

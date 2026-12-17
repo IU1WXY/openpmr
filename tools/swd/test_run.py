@@ -3301,6 +3301,9 @@ def test_save_store_records_the_radio(rig):
     assert p.returncode == 0, p.stdout
     assert (stores(rig)[0] / "sectors10-13.bin.unit").read_text().split()[0] == UNIT
     assert "mdw 0x1ff1e800 3" in rig.calls()[0]
+    rec = "".join(f.read_text() for f in rig.runs.glob("*.txt"))   # fix-6-5 2: the ID itself stays out of the record
+    assert "0x1ff1e800: (not recorded)" in rec, rec
+    assert not any(w in rec.lower() for w in ("00360035", "3532510b", "30383934")), rec
 
 
 def from_args(rig, row, f, *more):
