@@ -15,6 +15,12 @@
  * unknown reading refuses key-up and, while keyed, trips.
  * The watt limit (power-limit) is a setting: HF and VHF/UHF in whole watts, on or
  * off; over it for the SWR trip's count of results in a row trips as the SWR does.
+ * The SWR trip (issue #103): the stock's count of results in a row over VSWR-THRESHOLD
+ * still trips, and so does keyed time over it: each result over adds the time since the
+ * previous one, weighted by (SWR / threshold)^2 within 1 and the row's cap, and the trip
+ * comes at the row's time once two results in a row are over.  A result under the
+ * threshold, the scan or tune, and unkeyed time take it down at half the time passed,
+ * so short key-ups into a bad load add up while a brief spike fades.
  *
  * Portable C11, no hardware dependencies, host-tested (test/test_txprotect.c).
  * _Bool, not bool, and no <stdbool.h>: UHSDR has its own `typedef int bool`.
@@ -35,6 +41,8 @@
 #define TXPR_RELEASE_MS     500u /* a trip's latch drops after this long with no key request */
 #define TXPR_CLOCK_STALL_MS 100u /* keyed: the audio clock not moving this long trips */
 #define TXPR_SWR_STALL_MS   250u /* keyed, threshold on: no SWR result this long trips */
+#define TXPR_SWR_TRIP_MIN   2u   /* results in a row over the threshold before the SWR time can trip */
+#define TXPR_SWR_FADE_DIV   2u   /* the SWR time fades at the time passed over this */
 #define TXPR_LEVEL_KEEP   0xffu  /* txpr_step: leave the power level as it is */
 #define TXPR_WATT_MIN     1u     /* the watt limit's settings, whole watts */
 #define TXPR_WATT_MAX     50u
@@ -79,6 +87,8 @@ typedef struct {
     uint16_t bat_high_on_10mv[2];   /* [0] HF, [1] VHF/UHF: at or above: high */
     uint16_t bat_high_off_10mv[2];  /* at or below: no longer high */
     uint8_t  swr_trip_count;     /* results in a row over the threshold */
+    uint16_t swr_trip_ms;        /* weighted keyed time over the threshold that trips */
+    uint8_t  swr_weight_max;     /* the cap on (SWR / threshold)^2 */
 } txpr_board_t;
 
 const txpr_board_t *txpr_board(uint8_t model, uint8_t variant);
@@ -125,6 +135,7 @@ typedef struct {
     _Bool    hot, low, high; /* the bounds' states, with their hysteresis */
     _Bool    was_keyed, hot_keyed;
     uint8_t  swr_count;
+    float    swr_dose_ms;    /* the weighted time over the threshold, ms (not cleared at unkey: it fades) */
     uint8_t  watt_count;     /* results in a row over the watt limit */
     uint8_t  watt_limit;     /* at the last watt trip: the limit, W */
     _Bool    watt_vu;        /*   and the band, 1 VHF/UHF */

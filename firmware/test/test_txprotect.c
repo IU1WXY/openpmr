@@ -180,8 +180,66 @@ static void test_swr(void)
 
     fresh(); tick(); key(); in.swr_scan = 1;
     swr(14.0f, 100); CHECK(!out.unkey, "VSWR scan: no trip");
-    in.swr_scan = 0; swr(14.0f, 24); CHECK(!out.unkey, "after the scan the count starts at 0");
-    swr(14.0f, 1); CHECK(out.unkey, "then 25 trips");
+    in.swr_scan = 0; swr(3.5f, 24); CHECK(!out.unkey, "after the scan the count starts at 0");
+    swr(3.5f, 1); CHECK(out.unkey, "then 25 trips");
+}
+
+/* one SWR result every g ticks of 10 ms, n results: the result that tripped VSWR_HIGH, 0 if none */
+static unsigned swr_every(float s, unsigned n, unsigned g)
+{
+    for (unsigned i = 1; i <= n; i++) {
+        for (unsigned k = 1; k < g; k++)
+            if (tick(), out.tripped == TXPR_VSWR_HIGH)
+                return i;
+        in.swr_new = 1; in.swr = s; tick(); in.swr_new = 0;
+        if (out.tripped == TXPR_VSWR_HIGH)
+            return i;
+    }
+    return 0;
+}
+
+/* issue #103: keyed time over the threshold, weighted by how far over, fading instead of clearing */
+static void test_swr_time(void)
+{
+    unsigned k, r = 0;
+    /* the issue's case: key-ups of 24 results (1.2 s), 40 ms apart, just over the threshold */
+    fresh(); swr_auto = 0; tick();
+    for (k = 1; k <= 20; k++) {
+        key(); if ((r = swr_every(3.05f, 24, 5)) != 0) break;
+        in.keyed = 0; ticks(4);
+    }
+    CHECK(r == 2 && k == 2, "short key-ups into a bad load add up: trip at key-up 2's second result (key-up %u, result %u)", k, r);
+    /* SWR 14 at 50 ms results: the 4th result (200 ms) trips, not the 25th */
+    fresh(); swr_auto = 0; tick(); key();
+    r = swr_every(14.0f, 24, 5); CHECK(r == 4, "SWR 14 trips at the 4th result (got %u)", r);
+    fresh(); swr_auto = 0; tick(); key();
+    r = swr_every(14.0f, 1, 24); CHECK(!r && !out.unkey, "one result never trips, even 240 ms at SWR 14");
+    r = swr_every(14.0f, 1, 24); CHECK(r == 1, "the second in a row does");
+    /* a slow main loop: results 240 ms apart don't stretch it to 25 results (6 s) */
+    fresh(); swr_auto = 0; tick(); key();
+    r = swr_every(3.05f, 25, 24); CHECK(r == 6, "slow loop: trips at the first result past 1.25 s, the 6th (got %u)", r);
+    /* the stock's cadence (60 ms), just over the threshold: never later than its 25 results */
+    fresh(); swr_auto = 0; tick(); key();
+    r = swr_every(3.01f, 25, 6); CHECK(r == 21, "60 ms results at 3.01: trips at 1.25 s, the 21st (got %u)", r);
+    /* brief spikes under the limit's time don't trip, and fade */
+    fresh(); swr_auto = 0; tick(); key();
+    r = swr_every(3.5f, 18, 5);  CHECK(!r, "3.5 for 900 ms: no trip");
+    swr_every(1.0f, 20, 5);
+    r = swr_every(3.5f, 7, 5);   CHECK(!r && !out.unkey, "a second 350 ms after 1 s good: no trip, the first faded by half");
+    r = swr_every(3.5f, 1, 5);   CHECK(r == 1, "but it still adds up: the next one trips");
+    fresh(); swr_auto = 0; tick(); key();
+    r = swr_every(14.0f, 3, 5);  CHECK(!r, "SWR 14 for 3 results (150 ms): no trip");
+    swr_every(1.0f, 60, 5);
+    r = swr_every(14.0f, 3, 5);  CHECK(!r && !out.unkey, "faded after 3 s good: 3 more don't trip");
+    /* unkeyed, it fades over time: 2.5 s clears a near trip */
+    fresh(); swr_auto = 0; tick(); key();
+    r = swr_every(3.05f, 24, 5); in.keyed = 0; in.key_req = 0; ticks(250); key();
+    r += swr_every(3.05f, 24, 5); CHECK(!r && !out.unkey, "2.5 s unkeyed: the next 1.2 s key-up doesn't trip");
+    /* the tune's own carrier keeps its stand-aside (#68, tuner-plan row 15), and adds nothing */
+    fresh(); swr_auto = 0; tick(); key(); in.swr_scan = 1;
+    r = swr_every(14.0f, 200, 5); CHECK(!r && !out.unkey, "tune: 10 s at SWR 14, no trip");
+    in.swr_scan = 0;
+    r = swr_every(14.0f, 4, 5);  CHECK(r == 4, "after the tune: SWR 14 trips at the 4th result, as from a fresh start (got %u)", r);
 }
 
 /* power-limit: forward power over the band's limit, the SWR trip's count in a row, trips */
@@ -293,7 +351,7 @@ static void test_unknown(void)
 
 static void test_rekey(void)
 {
-    fresh(); tick(); key(); swr(14.0f, 25);
+    fresh(); tick(); key(); swr(3.5f, 25);
     CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "trip");
     in.keyed = 0; tick(); in.key_req = 0; ticks(30);
     in.key_req = 1; CHECK(tick() == TXPR_VSWR_HIGH, "a sender asks again at 310 ms: no key-up");
@@ -497,6 +555,7 @@ int main(void)
     test_temp_store();
     test_battery();
     test_swr();
+    test_swr_time();
     test_watt();
     test_step_down();
     test_timer();
