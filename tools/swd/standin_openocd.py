@@ -2,8 +2,8 @@
 """Stand-in for openocd in the tools/swd tests: no probe, no device.
 
 The tests put a wrapper named openocd on PATH that runs this file. It answers
-the commands run.py sends, the way openocd 0.12 with an ST-Link prints them,
-from these settings:
+the commands run.py sends, the way openocd 0.12 with an ST-Link prints them
+(with -f interface/jlink.cfg, as its J-Link driver prints them), from these settings:
 
 STANDIN_LOG      file: each call's argv is appended as one JSON line
 STANDIN_MODE     ok (default), noprobe or notarget
@@ -232,6 +232,8 @@ def main():
             continue
         if parts[:2] == ["adapter", "speed"] and len(parts) == 3 and parts[2].isdigit():
             continue   # run.py --swd-khz; the real one only sets the clock
+        if c == "transport select swd" or (parts[:2] == ["adapter", "serial"] and len(parts) == 3):
+            continue   # run.py --probe-type jlink, --probe-serial: set-up only
         if (hang and c.startswith(hang)) or hang_next:
             time.sleep(3600)
         hang_next = bool(hang_after and c.startswith(hang_after))
@@ -239,11 +241,17 @@ def main():
             say("Error: stand-in failure at %s" % c)
             return 1
         if c == "init":
+            jlink = "interface/jlink.cfg" in argv
             if mode == "noprobe":
-                say("Error: open failed")
+                say("Error: No J-Link device found" if jlink else "Error: open failed")
                 return 1
-            say("Info : STLINK V2J37S7 (API v2) VID:PID 0483:3748")
-            say("Info : Target voltage: %s" % os.environ.get("STANDIN_VOLTAGE", "3.208471"))
+            if jlink:
+                say("Info : J-Link EDU Mini V1 compiled Jan  1 2026 00:00:00")
+                say("Info : Hardware version: 1.00")
+                say("Info : VTarget = %s V" % os.environ.get("STANDIN_VOLTAGE", "3.208"))
+            else:
+                say("Info : STLINK V2J37S7 (API v2) VID:PID 0483:3748")
+                say("Info : Target voltage: %s" % os.environ.get("STANDIN_VOLTAGE", "3.208471"))
             if mode == "notarget":
                 say("Error: init mode failed (unable to connect to the target)")
                 return 1

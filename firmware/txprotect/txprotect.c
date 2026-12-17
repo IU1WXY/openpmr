@@ -6,8 +6,8 @@
 #include "txprotect.h"
 
 /* Units: degC, 10 mV (firmware/meters' battery, VOLTMETER applied), Hz.
- * PMR-171, from protect-trace and adc-meters: hot above 70 degC (71 in whole
- * degrees), clear at or below 64; the stock compares the battery in 0.1 mV
+ * PMR-171: PA TEMP LIMIT's ceiling 70 degC, the stock's 70/64 as the limit less 6
+ * (thermal-review section 4; the stock's figures from protect-trace and adc-meters); the stock compares the battery in 0.1 mV
  * (55001, 175099, 180099), so /100 gives 10 mV: low at or below 5.50 V, clear
  * from 5.52 V; high from 18.01 V (HF) or 17.51 V (VHF/UHF), clear at or below
  * 17.99 or 17.49 V (the high side's clear point is not traced: ours mirrors the
@@ -16,7 +16,7 @@
  * readings: -40 to 125 degC (meters), 1.00 to 50.00 V (full scale 52.5 V).
  * TBR-119 and Q900: model ids and limits unknown, so no rows: key-up refused. */
 static const txpr_board_t rows[] = {
-    { TXPR_PMR171, TXPR_ANY_VARIANT, 1, -40, 125, 71, 64, 100, 5000, 550, 552,
+    { TXPR_PMR171, TXPR_ANY_VARIANT, 1, -40, 125, 70, 6, 5, 100, 5000, 550, 552,
       100000000u, { 1801, 1751 }, { 1799, 1749 }, 25 },
 };
 
@@ -51,10 +51,25 @@ static _Bool swr_over(float swr, uint8_t threshold)
     return !(swr >= 1.0f && swr <= (float)threshold);
 }
 
+uint32_t txpr_pre_drive_ms(uint32_t last_ms, uint32_t now_ms, uint32_t drive_ms)
+{
+    const uint32_t dt = now_ms - last_ms;
+    const uint32_t before = drive_ms - last_ms;
+    if (before <= dt)
+        return before;                  /* the drive went on inside this tick's span */
+    /* after now_ms: all of dt was before the drive; the time from now_ms to the drive-on is then
+     * counted as keyed by the next tick (the safe side, at most one main-loop pass).
+     * Before last_ms (wrapped, a stale stamp): nothing is left out. */
+    return (int32_t)before > 0 ? dt : 0u;
+}
+
 void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
 {
     const txpr_board_t *b = p->b;
     const _Bool keyed = in->keyed;
+    /* the first keyed tick's dt_ms began before the key-up: the SWR watchdog counts only the part
+     * after the drive went on; every later keyed tick counts in full (a stall while keyed) */
+    const uint32_t pre = (keyed && !p->was_keyed) ? (in->pre_key_ms < in->dt_ms ? in->pre_key_ms : in->dt_ms) : 0u;
     *out = (txpr_out_t){ .keyup = TXPR_OK, .tripped = TXPR_OK };
 
     if (!keyed || !p->was_keyed) {   /* each key-up starts the timer and the count afresh */
@@ -88,14 +103,18 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
          in->watt_w[1] >= TXPR_WATT_MIN && in->watt_w[1] <= TXPR_WATT_MAX);
     const _Bool temp_ok = b && in->temp_known &&
                           in->temp_c >= b->temp_min_c && in->temp_c <= b->temp_max_c;
+    /* PA TEMP LIMIT: out of its range refuses key-up; the row's ceiling acts meanwhile */
+    const _Bool tlim_ok = in->temp_limit_c >= TXPR_TEMP_MIN && in->temp_limit_c <= TXPR_TEMP_MAX;
+    const int16_t tlim = !b ? 0 : (tlim_ok && in->temp_limit_c < b->temp_limit_max_c)
+                                  ? (int16_t)in->temp_limit_c : b->temp_limit_max_c;
     const _Bool bat_ok = b && in->bat_known &&
                          in->bat_10mv >= b->bat_min_10mv && in->bat_10mv <= b->bat_max_10mv;
 
     /* the bounds, with their hysteresis; an unknown reading leaves the state */
     if (temp_ok) {
-        if (in->temp_c >= b->temp_on_c)
+        if (in->temp_c >= tlim)
             p->hot = 1;
-        else if (in->temp_c <= b->temp_off_c)
+        else if (in->temp_c <= tlim - b->temp_clear_k)
             p->hot = 0;
     }
     if (bat_ok && in->freq_hz != 0) {
@@ -113,10 +132,13 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     if (keyed && b && p->latch == TXPR_OK) {
         if (p->clock_still_ms >= TXPR_CLOCK_STALL_MS)
             p->latch = TXPR_NO_CLOCK;
+        /* the PA temperature: at the limit, or no reading, trips as the SWR does */
+        if (p->latch == TXPR_OK && (!temp_ok || p->hot))
+            p->latch = temp_ok ? TXPR_HIGH_TEMP : TXPR_NO_TEMP;
         /* the SWR result watchdog, with the threshold on and outside the scan */
         if (in->swr_new || in->swr_scan || !swr_ok)
             p->swr_wait_ms = 0;
-        else if ((p->swr_wait_ms = sat_add(p->swr_wait_ms, in->dt_ms)) >= TXPR_SWR_STALL_MS
+        else if ((p->swr_wait_ms = sat_add(p->swr_wait_ms, in->dt_ms - pre)) >= TXPR_SWR_STALL_MS
                  && p->latch == TXPR_OK)
             p->latch = TXPR_NO_SWR;
         if (p->latch != TXPR_OK) {
@@ -155,8 +177,8 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         }
         if (p->latch != TXPR_OK)
             out->tripped = p->latch;
-        if (p->hot)
-            p->hot_keyed = 1;        /* for the rest of this transmission */
+        if (temp_ok && in->temp_c >= tlim - b->temp_drop_k)
+            p->hot_keyed = 1;        /* the lowest step for the rest of this transmission */
     }
 
     out->unkey     = keyed && (p->latch != TXPR_OK || !b);
@@ -166,7 +188,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     txpr_reason_t r = TXPR_OK;
     if (p->latch != TXPR_OK)       r = p->latch;
     else if (!b)                   r = TXPR_NO_MODEL;
-    else if (!swr_ok || !tot_ok || !watt_ok) r = TXPR_BAD_SETTING;
+    else if (!swr_ok || !tot_ok || !watt_ok || !tlim_ok) r = TXPR_BAD_SETTING;
     else if (p->clock_still_ms >= TXPR_CLOCK_STALL_MS) r = TXPR_NO_CLOCK;
     else if (in->freq_hz == 0)     r = TXPR_NO_BAND;
     else if (!temp_ok)             r = TXPR_NO_TEMP;
