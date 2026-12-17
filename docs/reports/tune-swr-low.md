@@ -16,6 +16,7 @@ The case (`steptable-readings.txt` line 79): 16 Dec 17:45:02Z, 12 m 24.940 MHz, 
 - The maths (`meters.c:106-115`): forward 0.17 W is above the 0.08 W floor, so the SWR is worked out. Before that, 0.1 x forward comes off reflected. The 0.077 W shown is after that cut, so the reflected path read about 0.094 W before it. 0.077/0.165 gives 5.30, matching the reading with forward rounded.
 - The detector's rest level: #67 (fix-67-1) found both detectors resting at about 62 counts with no RF. That reads 0.081 W reflected at coupling 121. Our 0.094 W raw reflected is close to that rest level, so most or all of it may be detector offset, not reflected power. The coupling in use on 12 m that day is not known (default `SWR_COUPLING_DEFAULT` 100; `eepromcal_cpl_factor` per band). The key-up record's raw counts (meter-users item 2) were not in the reading.
 - Scale: forward reads about 1/15-1/20 of the owner's meter. The reflected path's own scale was never measured. A ratio of two uncalibrated readings near the rest level carries both errors.
+- Round 2, Aram's figures (group, 17 Dec): 62 counts read 0.050 W at coupling 100, 0.081 W at 121 and about 0.094 W at 127, so all of the 12 m reflected reading is rest level only if 12 m's factor is near 127. 12 m's stored factor was read over SWD, read only (`run.py symbol` on `swrm.coupling_calc`, band 6, which covers 16-32 MHz; the txrows-followup ELF, its `pmr171_diag` magic matched). The value is kept out of this report, which is public. At that factor, the rest level from Aram's law (0.050 W x 10^((factor - 100)/100), fitted to his three points) is about 24 % of the 0.094 W raw reflected, and 29 % of the 0.077 W after the cut. So rest level does not explain the 12 m reading: most of the reflected reading was above it. Limits: a 62-count rest level at 12 m and that law at this factor were not measured, and it is not confirmed that the image read is the TXL2 image.
 - What the data shows: on the tuned antenna our SWR read 1.0-2.6 (`power-steps-16dec.md`, findings) where the owner's meter showed a match. At 12 m ours read 5.30 against the owner's 3.
 - Error at 0.17 W: no bound can be worked out from the data. It is at least the 1.0-2.6 spread seen on matched loads. The reflected reading can't be told apart from the detector's rest level. What would settle it: the raw counts of a carrier at this level into a known load (Aram's dummy load), with no RF for the rest level, on the same coupling.
 - Even an exact meter may have tripped here. The trip counts a reading over the setting (`swr_over`: over when above 3.0) 25 times in a row. The owner's meter read 3 against a 3:1 setting, and that meter's resolution is not known.
@@ -26,21 +27,24 @@ Every option keeps the watt limit, the PA temperature trip and the stall watchdo
 - B. The owner raises VSWR-THRESHOLD (2-10, item 16810) for the tune, then sets it back. No code. The PA is guarded only at the higher figure for that time, and it relies on the owner remembering to set it back.
 - C. A tune carrier at the lowest step gets its own threshold, for example the maximum 10, only while `ts.tune` is set and the level is the lowest. That keeps a trip at 10:1 and NaN as over, and tunes at the least power. The cost: forward at the lowest step may sit at or under the 0.05/0.08 W floors (steps 1-6 read 0.01 W on 40-17 m), so the SWR may not be worked out at all. That needs #67's floor rule checked first, and the owner's word.
 - D. Raise the carrier to a fixed higher step, so forward is further from the floor. The reading becomes more trustworthy, at the cost of more power into a mismatch. The owner's rule (CLAUDE.local §7) bars higher power until the tuner saves tunes under 2:1.
+- F (Aram's). A tune carrier does not judge SWR while forward is under a set floor. Under it the result neither counts toward the trip nor clears its count, and it is not a match. The trip still acts once forward is over the floor, and the watt, temperature and stall trips act throughout. #68 holds: under the floor counts as no reading, so the internal tuner's tune ends (`TUN_RES_NO_READING`) and never stores a match there; NaN still counts as over. The cost: a real mismatch under the floor goes unseen by the SWR trip, with the PA at that low power for the 30 s carrier limit. The floor has to be set from measured readings, not this report.
 - E. Fix the meter (scale, reflected coupling, rest-level offset). The real cure for A-D, but it waits on Aram's review, so not touched here.
-- Recommendation: B for now (no code, the owner's own choice), and E for the cause. C only with the owner's yes, after E.
+- Recommendation: B for now (no code, the owner's own choice), and E for the cause. C or F only with the owner's yes, after E.
 
 ## 4. Fix
 None. The carrier power follows the code's design (`KEEP_CURRENT` gives the user's step). The trip acted on a reading over its setting. The doubt is the meter's accuracy near its floor, and that waits on Aram (brief item 4).
 
 ## Needs the owner
-1. Option B, C or none for tuning an outside ATU. If nothing is said: none, and B stays the owner's to do by hand.
+1. Option B, C, F or none for tuning an outside ATU. If nothing is said: none, and B stays the owner's to do by hand.
 2. The mode used for the 12 m tune and the owner's meter watts, if known (settles section 1).
 
 ## Needs Aram
 1. Raw forward and reflected counts with no RF (the rest level) and into his dummy load at low steps on HF, coupling noted. Ask in the group (bounds section 2's error).
 
 ## Open questions
-- Key-ups went from 103 to 109 during one 15 s carrier (line 79), and link.py hung after the radio reported PTT off. Neither was traced here.
+- The key-ups went from 103 to 109 during the one 15 s carrier (line 79) because the owner keyed (the owner confirmed it on 16 Dec). Each key-up starts the SWR count over (`txprotect.c:60-62`), so each trip came from 25 readings over 3:1 within a single key-up.
+- link.py hung after the radio reported PTT off. Not traced here.
 
 ## Record
 - Branch `tune-swr-low` from master d0d49621. Docs only. No tests run (no code changed).
+- Round 2: one read-only SWD read of 12 m's coupling factor (no write, halt or key-up). The value was printed only as the fit above, and the run's record was deleted.
