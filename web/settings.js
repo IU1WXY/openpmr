@@ -349,7 +349,9 @@
         k.timer = c.setTimeout(() => { k.timer = null; k.held = k.wasHeld = true; this.act('hold', name); }, HOLD_AFTER_MS);
       });
       for (const ev of ['pointerup', 'pointerleave', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, up);
-      b.addEventListener('click', () => { if (!k.wasHeld) this.act('press', name); k.wasHeld = false; });
+      // The click that ends a hold is not a press. A keyboard's click (detail 0: Enter or Space) always is: after a
+      // finger slides off a held button no click comes, and wasHeld would otherwise eat the next key press.
+      b.addEventListener('click', e => { const ends = k.wasHeld && e.detail !== 0; k.wasHeld = false; if (!ends) this.act('press', name); });
     }
     // Every button let go at once (focus or control lost, the page hidden): no RELEASE each, one releaseAll for the lot
     letGoAll() {
