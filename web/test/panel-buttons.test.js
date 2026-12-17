@@ -123,3 +123,37 @@ test('after a finger slides off a held button, the next keyboard press of it is 
   b.fire('pointerdown', MAIN); c.run(); b.fire('pointercancel', MAIN); b.fire('click', { detail: 0 });
   assert.deepEqual(acts.slice(3), ['hold MENU', 'release MENU', 'press MENU']);
 });
+
+test('a key bound again (the panel redrawn) never holds from the old button\'s timer', () => {
+  const { acts, c, b, pb } = rig();
+  b.fire('pointerdown', MAIN);   // pressed as the panel is drawn again
+  const b2 = button();
+  pb.bind(b2, 'MENU', true);
+  c.run();
+  assert.deepEqual(acts, []);
+  assert.deepEqual(b.captured, []);
+  b2.fire('pointerdown', MAIN); c.run(); b2.fire('pointerup', MAIN);   // the new button works as before
+  assert.deepEqual(acts, ['hold MENU', 'release MENU']);
+});
+
+test('letGoAll stops a hold not yet started and lets go of a held key, once', () => {
+  const { acts, c, b, pb } = rig(), b2 = button();
+  pb.bind(b2, 'UP', true);
+  b.fire('pointerdown', MAIN); c.run();          // MENU held
+  b2.fire('pointerdown', MAIN);                  // UP's timer running
+  pb.letGoAll(); c.run();
+  assert.deepEqual(acts, ['hold MENU', 'releaseAll']);
+  b.fire('pointerup', MAIN); b2.fire('pointerup', MAIN);
+  assert.deepEqual(acts, ['hold MENU', 'releaseAll']);
+});
+
+// settings-ui.js is the page and has no test rig of its own: these read its source, as activations.test.js does.
+test('the page lets every key go when the link closes and before the panel is drawn again', () => {
+  const ui = require('fs').readFileSync(require('path').join(__dirname, '..', 'settings-ui.js'), 'utf8');
+  const body = name => { const m = ui.match(new RegExp('\\n    ' + name + '\\(s?\\) \\{([\\s\\S]*?)\\n    \\}?,?\\n')); assert.ok(m, name); return m[1]; };
+  const closed = ui.match(/\n {4}closed\(\) \{(.*)\},/);
+  assert.ok(closed && closed[1].includes('buttons.letGoAll()'), 'closed() calls buttons.letGoAll()');
+  const conn = body('connected');
+  const let_ = conn.indexOf('buttons.letGoAll()'), made = conn.indexOf('new S.Panel('), drawn = conn.indexOf('drawPanel(');
+  assert.ok(let_ >= 0 && let_ < made && made < drawn, 'connected() lets go before the panel is made and drawn');
+});

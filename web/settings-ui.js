@@ -222,11 +222,12 @@
 
   window.pmrViews = {
     connected(s) {
+      buttons.letGoAll();   // before the old panel goes and the keys are drawn again: no timer or hold left behind
       session = s; settings = null; panel = new S.Panel(s); buttons.follow(s); $('set-tree').textContent = ''; drawPanel(s.radio);
       s.on('setting', f => { const i = settings && settings.apply(f); if (i) { showValue(i); say(settings.path(i) + ' changed on the radio: ' + f.text + '.'); } });
       enable();
     },
-    closed() { if (panel) panel.releaseAll(); session = null; enable(); },
+    closed() { buttons.letGoAll(); session = null; enable(); },   // every timer stopped, every held key let go
     withSettings(channelFile) { return settings ? S.backup(settings, session.radio, channelFile) : channelFile; },
   };
 })();

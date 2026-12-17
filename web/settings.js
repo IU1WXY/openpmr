@@ -336,8 +336,11 @@
     }
     // b: the button (addEventListener, setPointerCapture); canHold: false for a short-press-only key (keyHolds).
     // Each button keeps its own timer and hold, so with two fingers on the panel each key's release is sent.
+    // A key bound again (the panel redrawn) first loses the old button's timer, so a hold the old button started on its
+    // way out of the page never starts; the page calls letGoAll() before each redraw, which also lets go of a held one.
     bind(b, name, canHold) {
-      const k = { timer: null, held: false, wasHeld: false }, c = this.clock;
+      const k = { timer: null, held: false, wasHeld: false }, c = this.clock, old = this.keys.get(name);
+      if (old && old.timer !== null) { c.clearTimeout(old.timer); old.timer = null; }
       this.keys.set(name, k);
       const stop = () => { if (k.timer !== null) c.clearTimeout(k.timer); k.timer = null; };
       const up = () => { stop(); if (k.held) { k.held = false; this.act('release', name); } };
@@ -360,7 +363,8 @@
       // finger slides off a held button no click comes, and wasHeld would otherwise eat the next key press.
       b.addEventListener('click', e => { const ends = k.wasHeld && e.detail !== 0; k.wasHeld = false; if (!ends) this.act('press', name); });
     }
-    // Every button let go at once (focus or control lost, the page hidden): no RELEASE each, one releaseAll for the lot
+    // Every button let go at once (focus or control lost, the page hidden, the link closed, the panel about to be
+    // redrawn): no RELEASE each, one releaseAll for the lot
     letGoAll() {
       for (const k of this.keys.values()) { if (k.timer !== null) this.clock.clearTimeout(k.timer); k.timer = null; k.held = false; }
       this.act('releaseAll');
