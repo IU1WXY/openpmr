@@ -24,6 +24,14 @@ auto-select from the old dial too (a 14.074 MHz DIGI channel came up DI-L from 7
 - `recall()`, `restore_vfo()` and the scan set `df.tune_new` first, then the mode.
 - `save_vfo()` keeps `ts.digi_lsb`, so leaving the channels restores DI-L or DI-U as it was.
 
+Round 2, Aram's review of 28fff6a3 (fix-98-1, commit 201495d6):
+1. FM channel with Settings' "Freq. translation" off (it is offered off in every mode but AM, SAM and FM):
+   `recall()` refuses the whole channel with a note before the dial moves; both scans skip such a channel
+   (`scan_mem()` for the memory scan, `scan_prio()` for the priority channel).
+2. DIGI channel while RTTY or PSK is on: the side in use is kept; plain DIGI comes up USB.
+3. Band scan: a retune whose mode differs from the radio's sets the target's mode, so an FM priority
+   channel comes up FM and the band comes back in its own mode. A SAM band scan stays SAM while stepping.
+
 ## Defaults chosen
 - A DIGI channel comes up DI-U: the channel record has no DIGI side field (stock CAT modes), and USB is
   the project's default. Saving DI-L to a channel still stores plain DIGI; a side field would need a
@@ -37,7 +45,14 @@ real `set_mode`, `set_cat_mode`, `recall`, `restore_vfo` out of the glue and the
 `radio_management.c`. 12 checks: 7.1 LSB from 145 FM and from 14.2 USB; 14.2 USB from 7.1 LSB; 3.6 USB
 under auto ON; FM with FM off for the mode key; CW-L, AM and DIGI with mode skips; DIGI side from a
 7.1 dial; a split channel; `restore_vfo` to USB and to DI-L. On master's glue all 12 fail; on the fix,
-all pass. The scan path has no host test (its retune needs `scan_step`); it got the same order change.
+all pass.
+
+Round 2 adds `fm_refused`, `scan_mem`, `scan_prio`, `mode_to_cat` and `scan_tick` to the cut
+(`scan_step` stubbed), and 11 checks: the dial when the mode is set (fails with the mode put before the
+frequency again); case 1 in `recall()` and both scan filters; case 2 with RTTY and plain DIGI; case 3,
+LSB band scan to an FM priority channel and back, and SAM kept. On 28fff6a3's glue the case 1 recall,
+case 2 and case 3 checks fail (the scan filter checks don't build there: the functions are new); on
+201495d6 all pass (`build/test_chanrecall_glue`: ok).
 No full host suite run (the merge-check queue runs it).
 
 ## test.11
@@ -46,9 +61,17 @@ has `recall()` calling `set_cat_mode()` before `df.tune_new`, and `set_mode()` a
 `RadioManagement_IsApplicableDemodMode()`. For the known-bugs list.
 
 ## Firmware build
-`tools/build-uhsdr.sh firmware-pmr171` on e2f2b81d, started detached (pid 3616302); it waited on CPU
-load, then built. It had not finished when the job's call budget ran out, so bank 1 free is not known.
+`tools/build-uhsdr.sh firmware-pmr171`:
+- e2f2b81d (read from the job's log by the coordinator): firmware-pmr171 rc=0 161s warnings=36
+  errors=0; layout: bank 1 807140 B used, 110364 B free.
+- 201495d6 (fix-98-1): running, log `~/.cache/openpmr-jobs/fix-98-1/build1.log`.
+
+## Not changed (Aram's follow-ups, on master too)
+- UP, DOWN and the knob reach `recall()` in channel mode with no TX check in this file.
+- `save_vfo()` doesn't keep `digital_mode`: an RTTY VFO can come back as plain DIGI.
+- `RadioManagement_SetDemodMode()` can move the dial by the sidetone ("CW Shift Keeps Signal").
+- AM: `set_mode()` sets AM whatever the translation setting; Settings doesn't offer it off in AM.
+- The CW-L check expects `cw_lsb` set; #72 and #97 make CW-L plain CW, so it follows them at merge.
 
 ## Next
-Read the build log's end for its result and bank 1 free (pid 3616302; log
-`scratchpad/chan-recall-mode/build1.log` of the job's session), then put them here.
+Put the 201495d6 build's result here.
