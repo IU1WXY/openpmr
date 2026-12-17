@@ -124,9 +124,6 @@ int Pmr171Tuner_SourceCode(uint8_t code)
 }
 
 static int rly_busy(void) { return tun_rly_busy(&rly); }
-/* fix-83-6: nothing to move, no coil held, and the tune's settle (TUN_SETTLE_DEFAULT_MS) since the last change.
- * Relays held off: no coil is ever driven, always quiet. */
-static int rly_quiet(void) { return !TUN_RELAYS_ON || tun_rly_quiet(&rly, tn.cfg.settle_ms); }
 static void rly_forget(void) { rly.known = 0; }
 
 /* One step per 10 ms tick: release the coil held since the last tick, or pulse
@@ -160,6 +157,10 @@ static uint8_t saved_level, rec_dirty, recall_req;
 static volatile uint8_t rd_new;
 static volatile float rd_fwd, rd_rev;
 static uint16_t last_swr = TUN_SWR_INF;
+
+/* fix-83-6: nothing to move, no coil held, and the tune's settle (TUN_SETTLE_DEFAULT_MS) since the last change.
+ * Relays held off: no coil is ever driven, always quiet. */
+static int rly_quiet(void) { return !TUN_RELAYS_ON || tun_rly_quiet(&rly, tn.cfg.settle_ms); }
 static uint32_t last_ms, wall_ms, last_hz;
 #ifdef PMR171_CAT
 static uint8_t push_state = 0xFF, push_band, push_end;
