@@ -19,8 +19,8 @@
  * threshold, the weight capped at 8 (SWR 8.5 and up at threshold 3: 4 results at 50 ms).
  * The time's forward floor, 0.25 W in the stock's own watts: UHSDR's SWR_MIN_CALC_POWER
  * (ui_driver.h, under it UHSDR's meter keeps the old SWR).  With the reflected detector at
- * its rest level (62 counts) into a perfect load, the meter reads 1.96 there at coupling
- * 100 and 2.86 at 121, but 3.26 at 127: not measured while keyed (swr-trip-103 report). */
+ * its rest level (62 counts) into a perfect load, the meter reads 1.96 at 0.244 W (330
+ * counts) at coupling 100, 2.86 at 121, 3.26 at 127: not measured while keyed (swr-trip-103 report). */
 static const txpr_board_t rows[] = {
     { TXPR_PMR171, TXPR_ANY_VARIANT, 1, -40, 125, 70, 6, 5, 100, 5000, 550, 552,
       100000000u, { 1801, 1751 }, { 1799, 1749 }, 25, 1250, 8, 250 },
