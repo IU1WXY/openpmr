@@ -37,8 +37,8 @@
  * included); the SWR trip stays armed (no scan flag).  Relays move only unkeyed
  * (tune-power): each new set drops the key, moves, settles, keys again and reads.
  * Any trip, the stop key, PTT, power not the tune's step, the radio leaving TX in
- * a reading, the step limit, the time limit (the tune's whole time) or TOT (its
- * keyed time) ends the tune; it then bypasses unless the best so far is within
+ * a reading, the step limit, the time limit (the tune's whole time, relay busy
+ * time included) or TOT (its keyed time) ends the tune; it then bypasses unless the best so far is within
  * the accept limit and the end was a limit (steps or time). */
 #ifndef TUNER_H
 #define TUNER_H
