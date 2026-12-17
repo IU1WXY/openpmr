@@ -8,7 +8,7 @@
 
 enum { T_CHAN = 1, T_EXT = 2, T_KEY = 3, T_SET = 4, T_CHANX = 5, T_CHANI = 6 };
 #define T_V1_CHANX 3u   /* a v1 layout 3 store's chan+ext entry (chanstore.c T_CHANX) */
-enum { H_NONE, H_V1, H_V2, H_OTHER };
+enum { H_NONE, H_V1, H_V2, H_OTHER, H_DAMAGED };
 #define TAG0  0xA5u
 #define FW    CHANSTORE_FW
 #define WORDS CHANSTORE_WORDS
@@ -166,21 +166,22 @@ static int header_kind(struct chs2 *s, int i, uint32_t *gen)
     }
     if (!same || h[14] != CHS2_LAYOUT || rd16(h + 22) != CHS2_SETTINGS)
         return H_OTHER;
-    /* a good header over a base that doesn't check: never read, as a torn copy */
+    /* fix-6-1 2: a good header over a base that doesn't check: the header goes last, so never a cut
+     * copy but a flash fault (chs2_open) */
     const uint32_t bw = rd16(h + 16), nch = rd16(h + 18), nx = rd16(h + 20);
     if (nch > s->model->channels || nx > s->model->channels || bw < base_words(s, 0, 0, 0) || 1u + bw > WORDS)
-        return H_NONE;
+        return H_DAMAGED;
     for (uint32_t w = 1; w <= bw; w++)
         if (!rdok(s, i, w))
-            return H_NONE;
+            return H_DAMAGED;
     const uint8_t *b = h + FW;
     const uint32_t nin = popcount(b + OFF_INMAP, s->model->channels);
     for (unsigned k = 0; k < MAPB; k++)
         if (b[OFF_INMAP + k] & (uint8_t)~b[OFF_EXMAP + k])
-            return H_NONE;                         /* an inline bit with no ext */
+            return H_DAMAGED;                         /* an inline bit with no ext */
     if (nin > nx || bw != base_words(s, nch, nx, nin) || ~crc_up(~0u, b, base_bytes(s, nch, nx, nin)) != rd32(h + 24)
         || popcount(b + OFF_CHMAP, s->model->channels) != nch || popcount(b + OFF_EXMAP, s->model->channels) != nx)
-        return H_NONE;
+        return H_DAMAGED;
     return H_V2;
 }
 
@@ -291,6 +292,23 @@ int chs2_open(struct chs2 *s, const struct chanstore_flash *fl, unsigned sector_
         if (k[i] == H_OTHER)
             s->readonly = true;
     }
+    /* fix-6-1 2: a damaged copy newer than every good copy of ours (or with none) stops the store: no
+     * copy is used, migrated, written or erased (read only, with no copy: no settings load, so TX
+     * stays off) until the user picks Reset store. One older than a good copy is an old copy (an
+     * erase cut part way, or a fault there) and is copied over as before. */
+    for (int i = 0; i < 2; i++) {
+        if (k[i] != H_DAMAGED)
+            continue;
+        if (k[1 - i] == H_V2 && (int32_t)(gen[1 - i] - gen[i]) > 0)
+            k[i] = H_NONE;
+        else
+            s->damaged = true;
+    }
+    if (s->damaged) {
+        s->readonly = true;
+        index_store(s);
+        return CHS_OK;
+    }
     for (int want = H_V2; want >= H_V1 && s->active < 0 && s->v1 < 0; want--) {
         int pick = -1;
         if (k[0] == want && k[1] == want)
@@ -316,6 +334,7 @@ bool chs2_needs_migration(const struct chs2 *s) { return s->active < 0 && !s->re
 bool chs2_blank(const struct chs2 *s) { return cur(s) < 0; }
 bool chs2_import_ok(const struct chs2 *s) { return cur(s) < 0 && !s->magic[0] && !s->magic[1]; }
 bool chs2_readonly(const struct chs2 *s) { return s->readonly; }
+bool chs2_damaged(const struct chs2 *s) { return s->damaged; }
 bool chs2_in_use(const struct chs2 *s) { return s && s->active >= 0; }
 
 static const uint8_t *at_ptr(const struct chs2 *s, uint16_t a) { return a ? smap(s, cur(s)) + (uint32_t)a * 4u : NULL; }

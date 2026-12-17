@@ -118,6 +118,12 @@ static void chan_open(void)
                              CHANSTORE_MODEL_PMR171) == CHS_OK;
     if (!cs_open)
         return;
+    if (chs2_damaged(&cs)) {                     /* fix-6-1 2: a flash fault in our newest copy: closed, so */
+        cs_open = false;                         /* no settings load (TX off) and nothing is erased until */
+        cs_closed = true;                        /* the user picks Reset store (Pmr171Chan_ResetStore) */
+        note = "STORE DAMAGED, TX OFF";
+        return;
+    }
     if (chs2_readonly(&cs))                      /* another layout: kept, saves refused; with no CHS2 copy */
         note = chs2_in_use(&cs) ? "CH STORE READ ONLY" : "STORE READ ONLY, TX OFF";   /* no settings: TX off */
     if (chs2_needs_migration(&cs)) {             /* once: the settings page, its keys and CHS1 (or the stock's channels) move in */

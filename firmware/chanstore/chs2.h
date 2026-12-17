@@ -72,6 +72,7 @@ struct chs2 {
     bool     fresh[2];             /* erased this boot: a copy may go in without another erase */
     bool     magic[2];
     bool     readonly;             /* a good header of another layout: never erased or written */
+    bool     damaged;              /* fix-6-1 2: our newest copy's base fails its check: nothing used */
     bool     migrating;            /* chs2_migrate was called: a copy may build the first base */
     uint8_t  erase_fails[2];
     uint32_t gen;
@@ -96,6 +97,7 @@ int  chs2_migrate(struct chs2 *s, const struct chs2_v1 *src, bool may_erase);
 bool chs2_blank(const struct chs2 *s);
 bool chs2_import_ok(const struct chs2 *s);     /* neither sector ever held our magic */
 bool chs2_readonly(const struct chs2 *s);
+bool chs2_damaged(const struct chs2 *s);   /* fix-6-1 2: read only, no copy, a flash fault to show */
 bool chs2_in_use(const struct chs2 *s);       /* a good CHS2 copy is the store (HELLO_ACK bit 30) */
 
 const uint8_t *chs2_get(const struct chs2 *s, uint16_t ch);

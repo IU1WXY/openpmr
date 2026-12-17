@@ -1764,9 +1764,7 @@ uint16_t UiConfiguration_SaveEepromValues(void)
         }
 
         retval = ConfigStorage_CopyArray2Serial(EEPROM_KEYER_MEMORY_ADDRESS, (uint8_t *)ts.keyer_mode.macro, sizeof(ts.keyer_mode.macro));
-#else
-        retval = HAL_OK; // as upstream off I2C, where the keyer copy's HAL_OK replaced it
-#endif // !PMR171_BOARD
+#endif // !PMR171_BOARD; fix-6-1 1: the PMR-171 keeps the save's own result, SaveEnd's error included
 
     }
     return retval;

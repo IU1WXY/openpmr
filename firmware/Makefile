@@ -584,6 +584,7 @@ build/test_osc_own: test/test_osc_own.c $(OSCG_SRC) $(dir $(OSCG_SRC))pmr171_osc
 run-oscown: $(OSCG_T)
 	$(if $(OSCG_T),./build/test_osc_own,@echo "osc-own: skipped, no $(OSCG_SRC)")
 	sh test/test_osc_guard.sh ../tools/check-legacy-symbols.sh ../tools/legacy-symbols.txt build/oscguard
+	sh test/test_save_result.sh
 test: run-oscown
 
 build/test_flash_store: test/test_flash_store.c ../tools/swd/storedump.c chanstore/chanstore.c chanstore/chs2.c $(wildcard test/flash_stub/*.h) $(FLASH_SRC) $(dir $(FLASH_SRC))../config_storage.h | build build/storedump

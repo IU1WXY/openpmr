@@ -736,8 +736,44 @@ static void t_reserve_migrated(void)
           && !chs2_get(&st, 776 + added));
 }
 
-int main(void)
+/* fix-6-1 2: one word of our newest copy's base unreadable, a v1 store beside it: never taken as a
+ * cut copy, so no v1 settings come back, nothing is migrated, written or erased */
+static void t_damaged(void)
 {
+    wipe();
+    make_v1(&A);
+    boot();
+    const int v1 = st.v1;
+    CHECK(v1 >= 0 && chs2_migrate(&st, &SRC, true) == CHS_OK && st.active == 1 - v1);
+    const int a = st.active;
+    bad[a][1] = 1;
+    save();
+    boot();
+    CHECK(chs2_damaged(&st) && chs2_readonly(&st) && !chs2_in_use(&st) && st.v1 < 0);
+    CHECK(!chs2_needs_migration(&st) && !chs2_import_ok(&st));
+    unsigned got = 0;
+    for (uint16_t id = 0; id < CHS2_SETTINGS; id++) {
+        uint16_t v;
+        got += chs2_set_get(&st, id, &v);
+    }
+    CHECK(got == 0);
+    (void)chs2_service(&st, true);
+    CHECK(memcmp(fl, snap, sizeof fl) == 0);
+    /* the same damage with the other sector blank: still no migration from the old page */
+    memset(fl[1 - a], 0xFF, SEC);
+    boot();
+    CHECK(chs2_damaged(&st) && !chs2_needs_migration(&st) && !chs2_in_use(&st));
+    wipe();
+}
+
+int main(int argc, char **argv)
+{
+    if (argc > 1 && strcmp(argv[1], "damaged") == 0) {   /* fix-6-1: this case alone (the whole run takes minutes) */
+        t_damaged();
+        printf("chs2 damaged: %d checks, %d failed\n", checks, fails);
+        return fails != 0;
+    }
+    t_damaged();
     t_migrate();
     t_reserve();
     t_reserve_migrated();
