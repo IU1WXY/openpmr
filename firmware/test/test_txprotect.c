@@ -407,6 +407,32 @@ static void test_watt(void)
     CHECK(!strcmp(txpr_text(TXPR_WATT_HIGH), "TX OFF: WATT PROTECTION"), "the short text");
 }
 
+/* merge-118: #118's SWR time and #61's always-on watt protection side by side; neither trips later than alone */
+static unsigned both(float swr, float fwd_w, float fwd_x1_w, unsigned max)
+{
+    unsigned n = 0;
+    while (n < max && !out.unkey) {
+        in.swr_new = 1; in.swr = swr; in.fwd_w = fwd_w; in.swr_fwd_w = fwd_x1_w;
+        tick(); in.swr_new = 0; n++;
+        if (!out.unkey)
+            ticks(4);                    /* a result every 50 ms */
+    }
+    return n;
+}
+static void test_swr_watt(void)
+{
+    unsigned n;
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    n = both(9.0f, 30.0f, 30.0f, 30);
+    CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH && n == 4, "SWR 9 at 30 W: the SWR time trips at 4, before the watt count (%u)", n);
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    n = both(1.0f, 24.3f, 0.1f, 30);
+    CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH && n == 25, "under the SWR time's floor the watt protection still trips at 25 (%u)", n);
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    n = both(9.0f, 24.3f, 0.1f, 30);
+    CHECK(out.unkey && n == 25, "SWR over under the floor, watt over: a trip at 25, no later (%u)", n);
+}
+
 static void test_step_down(void)
 {
     fresh(); tick(); key();
@@ -676,6 +702,7 @@ int main(void)
     test_swr_time();
     test_swr_floor();
     test_watt();
+    test_swr_watt();
     test_step_down();
     test_timer();
     test_unknown();
