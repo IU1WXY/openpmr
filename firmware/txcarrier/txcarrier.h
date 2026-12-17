@@ -131,6 +131,10 @@ uint16_t txc_fmpl_held(uint16_t p, uint8_t step_set, uint8_t step_now, float fwd
  * SHIFT modes (cw_offset_mode 6-8) + the sidetone (750 Hz in tune), negated in CW-L; 0 in modes 0-5. Times
  * q as txc_si_offset (-1 on a mirrored exciter, the model of tx-review-5; the stock's sign on a plain one). */
 int32_t txc_cw_offset(const txc_in_t *in);
+/* cw-fix: CW's TX baseband, in place: the CW generator's I/Q (its envelope on the sidetone DDS, I and Q swapped
+ * in CW-L) to that envelope on a carrier at 0 Hz (I = |I + jQ|, Q = 0), the level kept. UHSDR's FreqShift then
+ * moves it to the translate frequency, where SSB's carrier and FM go, whatever the pitch (docs/reports/cw-fix.md). */
+void txc_cw_envelope(float *i, float *q, unsigned n);
 /* The BK4819 0x07 word for a sub-tone in 0.1 Hz: floor(t x 20.64888 / 10), the stock's scale (0x0805f7e0);
  * -1 outside TXC_TONE_MIN_DHZ-MAX. The stock first cuts the tone to whole Hz (0x0805f7ae); ours keeps the tenth. */
 int32_t txc_tone_word(uint16_t tone_dhz);

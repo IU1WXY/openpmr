@@ -124,6 +124,11 @@ int32_t txc_cw_offset(const txc_in_t *in)
     return in->iq_path == TXC_IQ_MIRROR ? -hz : hz;
 }
 
+void txc_cw_envelope(float *i, float *q, unsigned n)
+{
+    (void)i; (void)q; (void)n;   /* master's CW baseband: the tone at the pitch, unchanged */
+}
+
 int32_t txc_tone_word(uint16_t tone_dhz)
 {
     if (tone_dhz < TXC_TONE_MIN_DHZ || tone_dhz > TXC_TONE_MAX_DHZ)

@@ -605,6 +605,72 @@ int main(void)
         in.cw_lsb = 0;
         CHECK(txc_retune(&in, &s) == TXC_MAY && s.op[s.n - 2u].v == LO(52030750u), "CW retune: the offset kept");
     }
+    /* cw-fix (docs/reports/cw-pitch.md, cw-fix.md): the carrier on the dial in every CW offset mode, 0-8 (the owner's
+     * yes, 17 Dec 2026), at pitches 400, 750 and 1500 Hz, either side, tune or not, plain or mirrored exciter, each
+     * translate mode: CW's baseband carrier at -translate (FM's place), CLK2's offset by txc_si_offset as FM's, and the
+     * exciter model of txcarrier.h (IF = CLK2/4 + q x baseband, RF = BK4819 - IF) */
+    {
+        static const uint16_t pitch[3] = { 400, 750, 1500 };
+        static const int32_t tr[5] = { 0, 6000, -6000, 12000, -12000 };   /* AudioDriver_GetTranslateFreq, iq modes 0-4 */
+        int off = 0, n = 0;
+        for (int32_t m = 1; m <= 4; m++)
+            for (unsigned p = 0; p < 3; p++)
+                for (uint8_t om = 0; om <= 8; om++)
+                    for (unsigned v = 0; v < 8; v++, n++)
+                    {
+                        txc_in_t in = base(7030000u, TXC_CW);
+                        in.cw_sidetone_hz = pitch[p]; in.cw_offset_mode = om;
+                        in.cw_lsb = v & 1u; in.tune = (v >> 1) & 1u;
+                        in.iq_path = (v & 4u) ? TXC_IQ_MIRROR : TXC_IQ_PLAIN;
+                        const int64_t q = in.iq_path == TXC_IQ_MIRROR ? -1 : 1;
+                        const int64_t si = txc_si_offset(m, TXC_CW, 0, in.iq_path);
+                        const int64_t rf = (int64_t)txc_bk_hz(&in) - ((int64_t)in.tx_if_hz + si + q * -tr[m]);
+                        if (rf != (int64_t)in.dial_hz && off++ < 3)
+                        {
+                            printf("  iq mode %d, pitch %u, offset mode %u, lsb %u tune %u %s: carrier %lld Hz from the dial\n",
+                                   (int)m, pitch[p], om, in.cw_lsb, in.tune, q < 0 ? "mirrored" : "plain",
+                                   (long long)(rf - (int64_t)in.dial_hz));
+                        }
+                    }
+        CHECK(off == 0, "CW: the carrier off the dial in %d of %d cases (offset modes 0-8)", off, n);
+    }
+    /* cw-fix: the transmitted tone's level at pitches 400, 750 and 1500 Hz, CW-U and CW-L: the CW generator's I/Q
+     * (a 5 ms raised-cosine rise and fall on the sidetone DDS) through txc_cw_envelope, read at 0 Hz, the frequency
+     * FreqShift moves to the translate offset for every pitch: the same level each time, the generator's own */
+    {
+        enum { N = 4800, B = 32 };   /* 100 ms at 48 kHz, in the TX processor's 32-sample blocks */
+        static float bi[N], bq[N];
+        static const uint16_t pitch[3] = { 400, 750, 1500 };
+        const double a = 0.7, r = 240.0, M_PI = 3.14159265358979323846;
+        double want = 0;
+        for (unsigned k = 0; k < N; k++)
+        {
+            want += a * (k < r ? 0.5 - 0.5 * cos(M_PI * k / r) : k >= N - r ? 0.5 - 0.5 * cos(M_PI * (N - k) / r) : 1.0);
+        }
+        for (unsigned side = 0; side < 2; side++)
+            for (unsigned p = 0; p < 3; p++)
+            {
+                for (unsigned k = 0; k < N; k++)
+                {
+                    const double e = a * (k < r ? 0.5 - 0.5 * cos(M_PI * k / r) : k >= N - r ? 0.5 - 0.5 * cos(M_PI * (N - k) / r) : 1.0);
+                    const double ph = 2.0 * M_PI * pitch[p] * k / 48000.0;
+                    bi[k] = (float)(e * (side ? sin(ph) : cos(ph)));   /* CW-L: TxProcessor_CW swaps I and Q */
+                    bq[k] = (float)(e * (side ? cos(ph) : sin(ph)));
+                }
+                for (unsigned k = 0; k < N; k += B)
+                {
+                    txc_cw_envelope(&bi[k], &bq[k], B);
+                }
+                double si = 0, sq = 0;
+                for (unsigned k = 0; k < N; k++)
+                {
+                    si += bi[k]; sq += bq[k];
+                }
+                const double db = 10.0 * log10((si * si + sq * sq) / (want * want) + 1e-30);
+                CHECK(fabs(db) < 0.01, "CW-%c pitch %u Hz: level at the carrier %.3f dB from the generator's (within 0.01 dB)",
+                      side ? 'L' : 'U', pitch[p], db);
+            }
+    }
     /* txc-cw-tone: the tone words, floor(t x 2.064888) in 0.1 Hz, for every tone of the stock's table */
     {
         static const uint16_t dhz[55] = { 670, 693, 719, 744, 770, 797, 825, 854, 885, 915, 948, 974, 1000, 1035,
