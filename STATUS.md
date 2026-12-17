@@ -29,6 +29,7 @@ Last pull request merged: none
 Outside decisions read to: 27 Nov 2026
 
 ## Pick up here (17 Dec 2026 21:35 UTC)
+- **Running (21:56 UTC)**: autotune-default (Sonnet, from master), test11-known-3 (Sonnet, on #59), tune-power (Opus, from relays-on/#113), vu-uncal (Opus, from master); briefs in `~/.local/state/openpmr/briefs/`. Owed: find why `usage-report.py` counts fewer calls for all coordinating sessions since 10 Dec (4,339) than this one session's transcript holds (4,844).
 
 My last message: 17 Dec 2026 21:26 UTC ("What have I missed since my last message?"). Before it: 13:33 UTC, answers to 16 questions (`~/.local/state/openpmr/owner-questions.md`, local).
 
@@ -41,7 +42,8 @@ My last message: 17 Dec 2026 21:26 UTC ("What have I missed since my last messag
 - **Agents**: none running at 21:35 UTC; job log `~/.local/state/openpmr/job-queue.txt` (local).
 
 ## Waiting on me
-- (17 Dec 21:35 UTC) Questions, each a yes or no: (1) "Auto tune at SWR" on by default at 2.0 for everyone? (2) Add "don't turn the knob or press UP or DOWN while keyed" to test.11's known bugs? (3) Tune at the lowest step that gives a readable 0.25 W on the band (40 m: step 14), relays moved only while unkeyed? (4) Until the V/UHF reading is calibrated, let a 2 m / 70 cm key-up pass the watt protection at the lowest step only, every other protection on, with a warning? (5) Does your outside meter read 2 m and 70 cm watts? Then say "ready" at the radio for the sitting.
+- (17 Dec 21:56 UTC) Questions on this session's cost, each a yes or no: (1) set Opus 5.5's compaction back to 200k (`autoCompactWindow` in `~/.claude/settings.json`, 400k today)? (2) restart this session at the next quiet point, when the four jobs hand back? (3) turn off, for this project only, the plugins it never uses (small-business, legal, design, brand-voice, productivity, pdf-viewer)? Silence: nothing changes, asked again at the next quiet point.
+- (17 Dec 21:50 UTC) Answered: yes to 1-4 (jobs autotune-default, test11-known-3, tune-power, vu-uncal started about 21:58 UTC); (5) no, the owner can't measure 2 m / 70 cm watts, so that calibration waits on Aram. The sitting still waits on "ready" at the radio.
 - (17 Dec 02:25 UTC) Answered: yes to all nine questions (see Pick up here).
 - (16 Dec 22:05 UTC) Answered: yes to the three saved questions below and to the testing line (see Pick up here).
 - (16 Dec 18:10 UTC) Saved during the tests, each a yes or no (`~/.local/state/openpmr/owner-questions.md`, local): (1) once the 7.5 A fuse is in, match the stock's top power per band in watts mode (now measured: 160 m 18 W, 80 m 25 W, 40 m 23 W, 20 m 21-22 W, 17 m 22-23 W)? (2) merge #82 once Aram approves and its check passes? (3) merge #83 once Aram approves and its check passes (he asked for changes first)?
