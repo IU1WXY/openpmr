@@ -18,7 +18,7 @@ Brief: store-review-1-0 (17 Dec 2026). Reviewed #6's head 33aab1b4 (fix-store-v3
 - Update from test.11 (v1.0-beta1-test.11): the migration reads 10-11 and the CHS1 sector, writes the other sector with the header last, and never writes 10-11 again. Going back to stock V3.7.7 by stick erases sectors 1-11, not 12-13 (`flash-design.md:8, 36`), so a later update finds our store as it was. Going back to test.11 and updating again: Aram's point 4, now in `install.md` and the web app.
 
 ## Tests on 33aab1b4
-test_chs2: no summary line, stopped by its `timeout 900` (real 15m0.024s), last section printed: "migration cuts: 3732 steps, 3731 kept the old stores, 1 the "; test_flash_store 49/49, test_chan_glue 11/11, test_chanstore 0 failed, test_fault 8/8, `test_save_result.sh` ok. Scratch checks (findings 1-3): 4,699 checks, 0 failed; its findings are printed values, not failures. Not run: images, panelsim, `pytest tools/swd`, web tests, the full suite.
+test_chs2: no summary line, stopped by its `timeout 900` (real 15m0.024s), user 7m33s, so the machine was shared; the last line it printed: "migration cuts: 3732 steps, 3731 kept the old stores, 1 the new, 0 bad"; lines naming a failure before the stop: 0. Whether it passes on 33aab1b4 is not known; test_flash_store 49/49, test_chan_glue 11/11, test_chanstore 0 failed, test_fault 8/8, `test_save_result.sh` ok. Scratch checks (findings 1-3): 4,699 checks, 0 failed; its findings are printed values, not failures. Not run: images, panelsim, `pytest tools/swd`, web tests, the full suite.
 
 ## Radio rows (the owner's OK for store writes; no TX)
 Before each: a full flash backup of the radio, read back and compared (Aram, #100), and `verify-protected`.
