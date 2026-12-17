@@ -5,11 +5,16 @@ Usage: LINK_PORT=<port> steptable.py --owner-watching [--swr-skip-owner] FREQ_HZ
        STEPTABLE_LOG, default steptable.log in the current folder)
 --owner-watching is required: the owner is at the radio watching and agreed to these key-ups. Without it nothing
 is keyed. --swr-skip-owner: the owner said at the radio to go on without an SWR reading on the run's first step
-(as run.py tx-row); every later step needs one. FREQ_HZ must be inside a Region 2 ham band. STEPs run 1 to 25,
-each higher than the one before; KEY_S over 0 and at most 50 s, GAP_S over 0.
+(as run.py tx-row), and only when that first STEP is power step 1 (picocryptfan's maintainer file: "at step 1");
+every later step needs one. FREQ_HZ must be inside a Region 2 ham band. STEPs run 1 to 25, each higher than the one
+before; KEY_S over 0 and at most 50 s, GAP_S over 0.
 Per step: set the step over the link (link.py), check the state (FM, RX = TX = FREQ, the step), key KEY_S by the
 link's PTT (it drops within 1 s if the repeats stop), read pmr171_txlast over SWD, log one record, then rest GAP_S
 from the end of the key-up before the next step.
+The owner's meter is the real limit (pa-safety §3: SWR 2.0 on the owner's meter): after each key-up that has a next
+step, the script asks on its standard input for the owner's SWR reading of that key-up, as the coordinator relays it,
+one line, and logs it beside the record's. Over 2.0, no reading (a blank line, the input closed) or not a reading
+(not a number, under 1.0) stops the run, no later step keyed.
 Each key-up's record in the log holds link.py's whole output (every PTT_STATE with its time and reason) and says
 plainly when the PTT request got no key-up.
 Only a key-up that ended as the script asked lets the next step go. Any other end stops the whole run at once, no
@@ -17,11 +22,11 @@ later step keyed, with the reason in the log: link.py ending other than cleanly 
 pressing PTT, a refusal, a trip, no reply, the port closing, a time-out), the state wrong, no new key-up, TX frequency
 or step wrong, any trip flag or trip reason in the record (flags & 0xFF1E), PA peak 60 C or more or a PA temperature
 not known, no SWR reading (forward under the meter's 0.08 W floor before its scale, or no SWR in the record), our
-peak SWR up more than 0.3 on the first step that had a reading, reflected a ninetieth of forward or more, the record
-still keyed after the hold, or a keyed time more than 1 s off KEY_S.
-The ninetieth: the radio has already taken 0.1 x forward off reflected (meters_power_scaled), so a ninth before that
-cut, SWR 2 (pa-safety §3), is a ninetieth after it: SWR 1.24 on the record's own figure. Where the radio took only
-0.05 x forward or nothing off, the record can't show it, and the rule then acts below SWR 2.
+peak SWR up more than 0.3 on the first step that had a reading, reflected over a ninth of forward, the record still
+keyed after the hold, or a keyed time more than 1 s off KEY_S.
+The ninth is the automatic backstop on the record's own figure: SWR 2 on the radio's figure, which is after the
+radio's 0.1 x forward cut for the bridge's own leakage (meters_power_scaled), so about SWR 2.7 before that cut, still
+under the trip's 3. It is not a true SWR; the owner's meter is the limit.
 Through the rest, every POLL_S, and again just before each key-up, pmr171_txlast is read: a record not read, a key-up
 not ours (the owner's PTT, or a restart) or the record keyed ends the run before the next step keys.
 link.py gets SIGTERM if this script dies, and ends its hold with a PTT off."""
@@ -40,7 +45,8 @@ TRIP_MASK = 0xFF1E      # meters.h METERS_TXL_*: watt, SWR, invalid SWR, heat; b
 TEMP_NONE = -32768      # METERS_TXL_TEMP_NONE
 KEYED = 0x1             # METERS_TXL_KEYED: keyed now
 FWD_FLOOR_W = 0.08      # meters.c: under this forward, before the meter scale, the radio has no SWR reading
-CUT_RATIO = 90          # reflected over forward after the radio's 0.1 x forward cut, at SWR 2 before it: 1/9 - 1/10
+REV_RATIO = 9          # reflected over 1/9 of forward on the record's own figure (SWR 2 there) stops the run
+OWNER_SWR_MAX = 2.0     # pa-safety §3: the limit on the owner's meter
 POLL_S = 5.0            # pmr171_txlast read this often through the rest
 KEY_TOL_S = 1.0         # keyed time allowed off KEY_S (the link's PTT drops within 1 s of its last repeat)
 PTT_CAP_S = 50.0        # link.py's PTT_CAP
@@ -160,10 +166,34 @@ def stop_reasons(r, freq, step, base_swr, key_s, need_swr=True):
                    "record" % (fwd_x1, FWD_FLOOR_W, r["swr"]))
     if base_swr is not None and r["swr"] > base_swr + 0.3:
         why.append("peak SWR %.2f, up more than 0.3 on the first reading's %.2f" % (r["swr"], base_swr))
-    if fwd_x1 >= FWD_FLOOR_W and r["rev"] * CUT_RATIO >= r["fwd"]:
-        why.append("reflected %.3f W of %.2f W forward after the radio's 0.1 x forward cut: SWR 2 or more before it"
+    if fwd_x1 >= FWD_FLOOR_W and r["rev"] * REV_RATIO > r["fwd"]:
+        why.append("reflected %.3f W of %.2f W forward, over a ninth: over SWR 2 on the radio's own figure"
                    % (r["rev"], r["fwd"]))
     return why
+
+
+def ask(prompt):
+    """One line from standard input, None when it is closed."""
+    print(prompt, flush=True)
+    line = sys.stdin.readline()
+    return line.strip() if line else None
+
+
+def owner_swr(step, r):
+    """Ask for the owner's SWR reading of this step's key-up and log it beside the record's.
+    Returns None when the run may go on, else why it may not."""
+    text = ask("step %d: the owner's SWR reading on their meter for this key-up (blank for none):" % step)
+    try:
+        v = float(text) if text else None
+    except ValueError:
+        v = None
+    say("step %d: SWR on the owner's meter %s, the record's %.2f" % (step, "%.2f" % v if v is not None
+                                                                     else "none (%r)" % text, r["swr"]))
+    if v is None or not v >= 1.0:
+        return "no SWR reading from the owner's meter (%r)" % text
+    if v > OWNER_SWR_MAX:
+        return "SWR %.2f on the owner's meter, over %.1f" % (v, OWNER_SWR_MAX)
+    return None
 
 
 def main(argv):
@@ -179,6 +209,8 @@ def main(argv):
     key_s, gap_s = float(os.environ.get("KEY_S", "5")), float(os.environ.get("GAP_S", "35"))
     if not steps or any(not 1 <= s <= 25 for s in steps) or any(b <= a for a, b in zip(steps, steps[1:])):
         sys.exit("steps %s: each 1 to 25 and higher than the one before: nothing keyed" % steps)
+    if skip_swr and steps[0] != 1:
+        sys.exit("--swr-skip-owner covers power step 1 only, and the first step is %d: nothing keyed" % steps[0])
     if not 0 < key_s <= PTT_CAP_S or not gap_s > 0:
         sys.exit("KEY_S %g must be over 0 and at most %.0f s, GAP_S %g over 0: nothing keyed"
                  % (key_s, PTT_CAP_S, gap_s))
@@ -222,6 +254,11 @@ def main(argv):
             sys.exit(5)
         if base_swr is None and swr_read(r):
             base_swr = r["swr"]
+        if i + 1 < len(steps):
+            why = owner_swr(step, r)
+            if why:
+                say("before step %d: %s, stopping, no later step keyed" % (steps[i + 1], why))
+                sys.exit(7)
         while i + 1 < len(steps):       # the rest, from the end of the key-up, watched
             why = idle_check(elf, last_keyups)
             if why:
