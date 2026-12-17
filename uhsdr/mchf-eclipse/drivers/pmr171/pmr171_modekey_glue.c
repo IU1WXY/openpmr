@@ -24,6 +24,9 @@ _Static_assert(UK_ID_MODE_KEYS == EEPROM_PMR171_MODE_KEYS, "the MODE key's id");
 _Static_assert(PMR171_MODE_KEYS_DEF == UK_MODE_KEYS_DEF && PMR171_MODE_KEYS_ALL == UK_MODE_KEYS_ALL, "the press list's bits");
 
 static uint8_t sb_mem[UK_MODES];           /* sideband-free: each mode's last sideband (uk_sb_*), RAM only */
+static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV on its start side, not a pick (the table's LSB at 3845,
+                                                   * 3735, 7171 kHz, USB elsewhere, until the user's first pick);
+                                                   * UK_MODES none */
 static uint8_t last_ft = 1, last_js = 3;   /* id 523's last FT8 or FT4, and last JS8 submode */
 static uint32_t dial_mem[UM_DIAL_ROWS];    /* the operator's last frequency per dial row: mode and band */
 uint16_t pmr171_dial_keep[UM_DIAL_KEEP_IDS];   /* small-fixes: the most recent of them, saved with the settings (826-873) */
@@ -83,8 +86,11 @@ unsigned Pmr171ModeKey_Now(void)
     }
     const unsigned h = uk_mode_heard(base, pmr171_ft8_mode, pmr171_decoder);
     const int lsb = sb_now(h);
-    if (lsb >= 0)
-        uk_sb_note(sb_mem, h, lsb);   /* a flip by any way in (STATE_SET, CAT, UHSDR's menu) is the mode's pick */
+    if (lsb >= 0 && !(h == sb_auto && lsb == sb_auto_lsb))
+    {   /* a flip by any way in (STATE_SET, CAT, UHSDR's menu) is the mode's pick; SSTV's start side isn't one */
+        uk_sb_note(sb_mem, h, lsb);
+        sb_auto = UK_MODES;
+    }
     return h;
 }
 
@@ -150,10 +156,12 @@ int Pmr171ModeKey_Set(unsigned m)
     if (flip >= 0)
     {   /* sideband-free: LSB or USB picked in a mode that keeps itself: the sideband flips, mode and dial stay */
         uk_sb_note(sb_mem, was, flip);
+        sb_auto = UK_MODES;
         UiDriver_SetDemodMode(sb_set(was, flip));
         return 1;
     }
     const uint32_t hz = df.tune_new;
+    sb_auto = UK_MODES;   /* a new mode starts */
     if (!dial_restored)
     {
         um_dial_restore(pmr171_dial_keep, pmr171_region, dial_mem);   /* the last start's, saved at power off */
@@ -185,8 +193,12 @@ int Pmr171ModeKey_Set(unsigned m)
     if (uk_sb_kind(m) == UK_SB_DMOD && (dm == DEMOD_USB || dm == DEMOD_LSB))
     {   /* sideband-free: USB the first time, then the mode's last pick; a table dial moves up 3 kHz on LSB, so
          * the passband holds the same signals (sbflip.h), a remembered one is where the user left it. Round 6:
-         * not SSTV's, which isn't mirrored (pmr171_dec_glue.c dec_mirror): its picture is on the side picked */
-        const bool lsb = uk_sb_pick(sb_mem, m);
+         * not SSTV's, which isn't mirrored (pmr171_dec_glue.c dec_mirror): its picture is on the side picked.
+         * #72 (the owner, 17 Dec 2026): SSTV starts on the table's LSB at 3845, 3735 and 7171 kHz until the
+         * user's first pick, USB everywhere else; neither start is noted as a pick */
+        const bool table_lsb = m == UK_MD_SSTV && !sb_mem[m] && d.hz && d.sb == UM_SB_LSB;
+        const bool lsb = table_lsb || uk_sb_pick(sb_mem, m);
+        if (m == UK_MD_SSTV && !sb_mem[m]) { sb_auto = (uint8_t)m; sb_auto_lsb = table_lsb; }
         if (lsb && d.hz && !d.remembered && dm == DEMOD_USB && m != UK_MD_SSTV) d.hz += SBF_SPAN_HZ;
         dm = lsb ? DEMOD_LSB : DEMOD_USB;
     }

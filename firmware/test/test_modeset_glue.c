@@ -34,6 +34,7 @@ static struct { uint32_t tune_new, tune_old; } df;
 static struct { struct { uint32_t dial_value; uint16_t decod_mode, digital_mode; } band[2]; } vfo[2];
 static struct { uint8_t first_time; } nr_params;
 static uint8_t sb_mem[UK_MODES];
+static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV's start side, not a pick */
 static uint8_t last_ft = 1, last_js = 3;
 static uint32_t dial_mem[UM_DIAL_ROWS];
 static uint16_t pmr171_dial_keep[UM_DIAL_KEEP_IDS];
@@ -70,6 +71,7 @@ bool RadioManagement_IsApplicableDemodMode(uint32_t demod_mode);
 static void reset(uint8_t region, uint32_t hz)
 {
     for (unsigned i = 0; i < UK_MODES; i++) sb_mem[i] = 0;
+    sb_auto = UK_MODES;
     for (unsigned i = 0; i < UM_DIAL_ROWS; i++) dial_mem[i] = 0;
     for (unsigned i = 0; i < UM_DIAL_KEEP_IDS; i++) pmr171_dial_keep[i] = 0;
     dial_restored = 1;
@@ -84,21 +86,46 @@ static void reset(uint8_t region, uint32_t hz)
 
 int main(void)
 {
-    /* point 1, the 80 m and 40 m SSTV dials (3845, 3735, 7171 kHz; the table says LSB): what the branch does now,
-     * USB until the user's first pick. Master gives LSB. Which one is right waits on the owner (#72). */
+    /* point 1, the 80 m and 40 m SSTV dials (3845, 3735, 7171 kHz; the table says LSB): the owner's rule (#72,
+     * 17 Dec 2026): SSTV starts there on the table's LSB until the user's first pick, USB everywhere else. The
+     * table's LSB isn't a pick: back on 20 m SSTV starts on USB, and on the low dial on LSB again */
     const struct { uint8_t rg; uint32_t from, dial; } lo[] = {
         { UM_RG_ITU2, 3800000u, 3845000u }, { UM_RG_ITU1, 3700000u, 3735000u }, { UM_RG_ITU2, 7100000u, 7171000u } };
     for (unsigned i = 0; i < sizeof lo / sizeof lo[0]; i++) {
         reset(lo[i].rg, lo[i].from);
         CHECK(Pmr171ModeKey_Set(UK_MD_SSTV) == 1);
-        CHECK(df.tune_new == lo[i].dial && ts.dmod_mode == DEMOD_USB);
-        CHECK(Pmr171ModeKey_Now() == UK_MD_SSTV);
+        CHECK(df.tune_new == lo[i].dial && ts.dmod_mode == DEMOD_LSB);
+        CHECK(Pmr171ModeKey_Now() == UK_MD_SSTV && sb_mem[UK_MD_SSTV] == 0);
+        CHECK(Pmr171ModeKey_Set(UK_MD_FM) == 1 && ts.dmod_mode == DEMOD_FM && sb_mem[UK_MD_SSTV] == 0);
+        df.tune_new = 14100000u;
+        CHECK(Pmr171ModeKey_Set(UK_MD_SSTV) == 1 && ts.dmod_mode == DEMOD_USB && df.tune_new != lo[i].dial);
+        CHECK(Pmr171ModeKey_Set(UK_MD_FM) == 1);
+        df.tune_new = lo[i].from;
+        CHECK(Pmr171ModeKey_Set(UK_MD_SSTV) == 1 && ts.dmod_mode == DEMOD_LSB && df.tune_new == lo[i].dial);
     }
 
-    /* point 1, 20 m SSTV after an LSB pick: SSTV isn't mirrored, so its table dial stays put (no 3 kHz move) */
+    /* the user's later USB pick at those dials is kept: the flip, then leaving and coming back to the same dial */
+    for (unsigned i = 0; i < sizeof lo / sizeof lo[0]; i++) {
+        reset(lo[i].rg, lo[i].from);
+        CHECK(Pmr171ModeKey_Set(UK_MD_SSTV) == 1 && ts.dmod_mode == DEMOD_LSB);
+        CHECK(Pmr171ModeKey_Set(UK_MD_USB) == 1 && ts.dmod_mode == DEMOD_USB && df.tune_new == lo[i].dial);
+        CHECK(Pmr171ModeKey_Now() == UK_MD_SSTV && ts.dmod_mode == DEMOD_USB);
+        CHECK(Pmr171ModeKey_Set(UK_MD_FM) == 1);
+        df.tune_new = lo[i].from;
+        CHECK(Pmr171ModeKey_Set(UK_MD_SSTV) == 1 && ts.dmod_mode == DEMOD_USB && df.tune_new == lo[i].dial);
+    }
+    /* and a USB flip by another way in (CAT, UHSDR's menu: the demod changed under it) is a pick too */
     reset(UM_RG_ITU2, 3800000u);
-    CHECK(Pmr171ModeKey_Set(UK_MD_SSTV) == 1);
-    CHECK(Pmr171ModeKey_Set(UK_MD_LSB) == 1 && ts.dmod_mode == DEMOD_LSB && df.tune_new == 3845000u);   /* the pick */
+    CHECK(Pmr171ModeKey_Set(UK_MD_SSTV) == 1 && ts.dmod_mode == DEMOD_LSB);
+    ts.dmod_mode = DEMOD_USB;
+    CHECK(Pmr171ModeKey_Set(UK_MD_FM) == 1);
+    df.tune_new = 3800000u;
+    CHECK(Pmr171ModeKey_Set(UK_MD_SSTV) == 1 && ts.dmod_mode == DEMOD_USB && df.tune_new == 3845000u);
+
+    /* point 1, 20 m SSTV after an LSB pick: SSTV isn't mirrored, so its table dial stays put (no 3 kHz move) */
+    reset(UM_RG_ITU2, 14100000u);
+    CHECK(Pmr171ModeKey_Set(UK_MD_SSTV) == 1 && ts.dmod_mode == DEMOD_USB && df.tune_new == 14230000u);
+    CHECK(Pmr171ModeKey_Set(UK_MD_LSB) == 1 && ts.dmod_mode == DEMOD_LSB && df.tune_new == 14230000u);   /* the pick */
     CHECK(Pmr171ModeKey_Set(UK_MD_FM) == 1 && ts.dmod_mode == DEMOD_FM);
     df.tune_new = 14100000u;
     CHECK(Pmr171ModeKey_Set(UK_MD_SSTV) == 1);
