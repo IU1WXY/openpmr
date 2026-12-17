@@ -2971,9 +2971,11 @@ static uitime_note_t ui_note;
 // parity-fix-2: the settings saved once they have stood 10 s unchanged, in RX only, so a pulled
 // battery or a crash keeps them. Looked at every 500 ms; a save writes only the values that
 // differ from the store (Flash_UpdateVariable). Word: [0] saves done, [1] saves failed,
-// [2] saves skipped (pf2-fix): fewer free slots in the store's page than values (MAX_VAR_ADDR), so
-// the save might start a page transfer (about 2 s of erase in use); left for the power-off save or
-// a menu save, and tried again after 60 s. A battery pulled meanwhile loses what changed since the last save.
+// [2] saves skipped: Pmr171Flash_FreeSlots() under MAX_VAR_ADDR, tried again after 60 s. With the
+// store in 12-13 (store-v3) that is 0 only while the store takes no saves (closed, read only, not
+// moved: Pmr171Store_SetRoom), so a save is never put off for room: one that fills the log copies
+// the whole store into the other sector, in RX use, the main loop held (fix-6-3; 1-4 s a copy by
+// docs/flash-design.md's estimate, not measured). A battery pulled meanwhile loses what changed since the last save.
 volatile uint32_t pmr171_autosave[3] __attribute__((used));
 static void UiDriver_AutoSave(void)
 {

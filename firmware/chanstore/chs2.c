@@ -666,32 +666,39 @@ static int append(struct chs2 *s, const uint8_t *e, uint16_t words, int dn, int 
     if (dn > 0
         && 1u + base_words(s, nch + (uint32_t)dn, (uint32_t)((int)nx + dx), (uint32_t)((int)nin + din)) + CHS2_EXT_FREE > WORDS)
         return CHS_ERR_FULL;
-    if (s->next + (s->gap_from ? 1u : 0u) + words > WORDS) {
-        if (!may_erase)
-            return CHS_BUSY;
-        const int r = copy(s, NULL, NULL, may_erase);
-        if (r)
-            return r;
-    }
-    if (s->gap_from) {                            /* fix-6-2 2: the cut or failed write before is known */
-        uint8_t g[FW];
-        make_entry(s, g, T_GAP, (uint16_t)(s->next - s->gap_from), NULL, 0);
-        const uint32_t gw = s->next++;
-        const int r = prog(s, s->active, gw, g);
-        if (r)
-            return r;                             /* the gap takes this word too: the next save marks it */
-        s->gap_from = 0;
-    }
-    *at = s->next;
-    s->next = (uint16_t)(*at + words);           /* used even if the write fails */
-    for (uint16_t k = 0; k < words; k++) {
-        const int r = prog(s, s->active, *at + k, e + (uint32_t)k * FW);
-        if (r) {
-            s->gap_from = (uint16_t)*at;
-            return r;
+    /* fix-6-3: a word torn by a cut can read all ones (taken as free) yet take no program; a failed
+     * write is tried once more past it, behind a T_GAP, so the save isn't dropped */
+    int first = CHS_OK;
+    for (int tries = 0; tries < 2; tries++) {
+        if (s->next + (s->gap_from ? 1u : 0u) + words > WORDS) {
+            if (!may_erase)
+                return tries ? first : CHS_BUSY;
+            const int r = copy(s, NULL, NULL, may_erase);
+            if (r)
+                return r;
         }
+        int r = CHS_OK;
+        if (s->gap_from) {                        /* fix-6-2 2: the cut or failed write before is known */
+            uint8_t g[FW];
+            make_entry(s, g, T_GAP, (uint16_t)(s->next - s->gap_from), NULL, 0);
+            const uint32_t gw = s->next++;
+            r = prog(s, s->active, gw, g);        /* failed, the gap takes this word too */
+            if (!r)
+                s->gap_from = 0;
+        }
+        if (!r) {
+            *at = s->next;
+            s->next = (uint16_t)(*at + words);   /* used even if the write fails */
+            for (uint16_t k = 0; k < words && !r; k++)
+                if ((r = prog(s, s->active, *at + k, e + (uint32_t)k * FW)) != CHS_OK)
+                    s->gap_from = (uint16_t)*at;
+        }
+        if (!r)
+            return CHS_OK;
+        if (!tries)
+            first = r;
     }
-    return CHS_OK;
+    return first;                                 /* the next save marks the gap */
 }
 
 static void make_entry(const struct chs2 *s, uint8_t *e, uint8_t type, uint16_t a, const uint8_t *data, size_t n)

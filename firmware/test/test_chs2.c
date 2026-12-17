@@ -906,12 +906,46 @@ static void t_wear(void)
     wipe();
 }
 
+/* fix-6-3 (Aram's follow-up 1): a torn word at the log's end that reads all ones is taken as free
+ * space, yet takes no program: the save tries the word after it once, behind a T_GAP, so nothing of
+ * the save is dropped and nothing is counted lost; two such words fail that save, and the next lands */
+static void t_torn_blank(void)
+{
+    uint16_t ids[12], vals[12], v = 0;
+    for (unsigned k = 0; k < 12; k++) {
+        ids[k] = (uint16_t)(900u + k);
+        vals[k] = (uint16_t)(0x6000u + k);
+    }
+    for (unsigned nbad = 1; nbad <= 2; nbad++) {
+        wipe();
+        make_v1(&A);
+        boot();
+        CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+        const uint16_t wt = st.next;
+        for (unsigned k = 0; k < nbad; k++)
+            bad[st.active][wt + k] = 2;                  /* torn, its cells still all ones */
+        boot();
+        CHECK(chs2_in_use(&st) && !chs2_damaged(&st) && chs2_lost(&st) == 0 && st.next == wt);
+        const int r = chs2_set_put(&st, ids, vals, 12, true);
+        CHECK(nbad == 1 ? r == CHS_OK : r != CHS_OK);
+        if (nbad == 2)
+            CHECK(chs2_set_put(&st, ids, vals, 12, true) == CHS_OK);
+        boot();
+        unsigned nw = 0;
+        for (unsigned k = 0; k < 12; k++)
+            nw += chs2_set_get(&st, ids[k], &v) && v == vals[k];
+        CHECK(nw == 12 && chs2_lost(&st) == 0 && !chs2_damaged(&st));
+    }
+    wipe();
+}
+
 static void fix62(void)
 {
     t_hdr_lost();
     t_mid_bad();
     t_batch_cut();
     t_wear();
+    t_torn_blank();
 }
 
 int main(int argc, char **argv)
