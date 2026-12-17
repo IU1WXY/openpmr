@@ -40,7 +40,8 @@ bool oprxa_hold(struct oprxa *a, uint32_t now_ms)
 
 bool oprxa_hold_poll(struct oprxa *a, uint32_t now_ms)
 {
-    if (!a->held || now_ms - a->hold_ms < OPRXA_HOLD_MS)
+    /* signed: a poll whose time was read before the last FLASH_READ's is a little older, not 49 days later */
+    if (!a->held || (int32_t)(now_ms - a->hold_ms) < (int32_t)OPRXA_HOLD_MS)
         return false;
     a->held = 0;
     if (!a->want)

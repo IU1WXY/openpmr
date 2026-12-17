@@ -1590,6 +1590,7 @@ static void t_rxaudio_hold(void)
     for (int k = 0; k < 60; k++) oprxa_tap(&a, blk, 32);
     CHECK(a.head == a.tail, "held: the tap makes nothing");
     CHECK(!oprxa_hold(&a, 600), "the next read: still held, told once");
+    CHECK(!oprxa_hold_poll(&a, 599) && a.held && !a.on, "a poll whose time is 1 ms older than the last read's: still held, no wrap");
     CHECK(oprxa_subscribe(&a, OPL_USB, 1024, 1, &r) == OPE_BUSY && r == 0, "a SUBSCRIBE during the backup: ERROR 7, busy");
     oprxa_set(&a, true);
     CHECK(!a.on, "a SUBSCRIBE that got through waits for the hold's end");
