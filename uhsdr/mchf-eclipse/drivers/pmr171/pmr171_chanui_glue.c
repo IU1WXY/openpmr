@@ -81,9 +81,12 @@ static void set_cat_mode(uint8_t m)
     case CAT_M_CWR:  set_mode(DEMOD_CW, 0, ts.digi_lsb); break;
     case CAT_M_CWL:  set_mode(DEMOD_CW, 1, ts.digi_lsb); break;
     case CAT_M_AM:   set_mode(DEMOD_AM, ts.cw_lsb, ts.digi_lsb); break;
-    case CAT_M_DIGI:   /* plain DIGI, no codec, unless a DIGI mode is on already; the record holds no side: USB */
-        if (ts.dmod_mode != DEMOD_DIGI) ts.digital_mode = DigitalMode_None;
-        set_mode(DEMOD_DIGI, ts.cw_lsb, 0); break;
+    case CAT_M_DIGI: { /* plain DIGI, no codec, unless a DIGI mode is on already. The record holds no side:
+                        * RTTY or PSK staying on keeps the side in use, plain DIGI is USB (Aram, #98) */
+        const bool keep = ts.dmod_mode == DEMOD_DIGI && ts.digital_mode != DigitalMode_None;
+        if (!keep) ts.digital_mode = DigitalMode_None;
+        set_mode(DEMOD_DIGI, ts.cw_lsb, keep ? ts.digi_lsb : 0); break;
+    }
     default:         set_mode(DEMOD_FM, ts.cw_lsb, ts.digi_lsb); break;
     }
 }
@@ -117,10 +120,21 @@ static void set_filter_path(uint16_t p)
     AudioDriver_SetProcessingChain(ts.dmod_mode, false);
 }
 
+/* An FM channel while Settings' "Freq. translation" is off: set_mode() can't set FM then, so the
+ * channel is refused whole, before the dial moves, here and in the scans (Aram, #98). */
+static bool fm_refused(uint8_t m)
+{
+    switch (m) {
+    case CAT_M_LSB: case CAT_M_USB: case CAT_M_CWR: case CAT_M_CWL: case CAT_M_AM: case CAT_M_DIGI: return false;
+    default: return ts.iq_freq_mode == FREQ_IQ_CONV_MODE_OFF;   /* set_cat_mode()'s FM */
+    }
+}
+
 static void recall(uint16_t idx)
 {
     const chan_record_t *r = chan_get(idx);
     if (!chanui_in_use(idx)) return;
+    if (fm_refused(r->rx_mode)) { cui_note = "FM channel: needs Freq. translation on"; cui_dirty = 1; return; }
     df.tune_new = Pmr171BandPull_Recall(Pmr171Tune_Clamp(r->rx_hz)); /* applied by the main loop, as a CAT set; OUT-BAND-EN */
     set_cat_mode(r->rx_mode);                        /* after the frequency: nothing judges by the old dial */
     set_filter_path(chanui_filter(idx));             /* 0: the mode's, as set_cat_mode left it */
@@ -182,6 +196,16 @@ static void restore_vfo(void)
     cui_dirty = 1;
 }
 
+static bool scan_mem(void *ctx, uint16_t idx, struct scan_target *t)
+{
+    return chanui_scan_mem(ctx, idx, t) && !fm_refused(t->mode);
+}
+
+static bool scan_prio(struct scan_target *t)
+{
+    return chanui_prio(pmr171_scan_prio, t) && !fm_refused(t->mode);
+}
+
 static void scan_begin(bool mem)
 {
     struct scan_cfg c;
@@ -193,7 +217,7 @@ static void scan_begin(bool mem)
     int e;
     if (mem) {
         const struct chanui_range *g = chanui_scan_ctx(&cui);   /* SET's two channels, or all */
-        e = scan_start_memory(&cui_scan, &c, chanui_scan_mem, (void *)(uintptr_t)g, CHAN_COUNT, chanui_scan_first(&cui), now);
+        e = scan_start_memory(&cui_scan, &c, scan_mem, (void *)(uintptr_t)g, CHAN_COUNT, chanui_scan_first(&cui), now);
     } else {
         const rfp_tune_limits_t l = Pmr171Tune_Limits();
         uint32_t lo = ts.band->tune, hi = ts.band->tune + ts.band->size;
@@ -203,7 +227,7 @@ static void scan_begin(bool mem)
     }
     if (e) { cui_note = mem ? "No channels to scan" : "No band to scan"; cui_dirty = 1; return; }
     struct scan_target pt;
-    if (chanui_prio(pmr171_scan_prio, &pt))         /* SET's priority channel */
+    if (scan_prio(&pt))                             /* SET's priority channel */
         scan_set_priority(&cui_scan, &pt);
     sc_mem = mem;
     sc_key = cui.scan_dir < 0 ? SCAN_KEY_DOWN : SCAN_KEY_NONE;
@@ -365,7 +389,7 @@ static void scan_tick(void)
     const struct scan_out o = scan_step(&cui_scan, &in);
     if (o.retune) {
         df.tune_new = o.hz;
-        if (sc_mem) set_cat_mode(o.mode);
+        if (sc_mem || o.mode != mode_to_cat(ts.dmod_mode)) set_cat_mode(o.mode);   /* a band scan's priority channel too */
         if (o.active) { chanui_scan_hz(&cui, o.hz); cui_dirty = 1; }   /* the scan line shows it */
     }
     if (!o.active) {
