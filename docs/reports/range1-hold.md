@@ -20,7 +20,7 @@ Three places today, as the comment found: `pmr171_txcal.range` (from the EEPROM,
 - New: `test_eepromcal` range-1 radio with a row of 40 (the issue's 0.0968 and 0.1056, then rising at every step to row x 0.55 at 25); `test_txprotect` `test_range1_above12`: at each step 13-25 on range 1 the drive is above step 12's, and the 21 W watt trip and the SWR trip act on 40 m. The Makefile links eepromcal into `test_txprotect` for it.
 - Built against d2c21a69's `eepromcal.c/.h` and `cat_dispatch.c/.h` with the new tests: `test_eepromcal` exit 1 (46 FAIL lines), `test_txprotect` exit 1 (18), `test_cat` exit 1 (2).
 - Pass on 9f6e275e: test_eepromcal, test_txprotect, test_cat, test_catmode, test_txchain, test_txswitch, test_keyup_ops, test_rfp_startup, test_fmchip, test_fmapp, test_txsweep, test_power. There is no `test_pwrtab` in the tree; `test_power` ran in its place. No full suite.
-- Build: `tools/build-uhsdr.sh firmware-pmr171` started detached at the end; its result is in the pull request.
+- Build: `tools/build-uhsdr.sh firmware-pmr171` not run: a merge check was running at the end (17 Dec 2026), and the brief says heavy runs wait for it. The build is owed.
 
 ## Docs made out of date
 `hf-review.md` finding 1 and `hf-power.md` finding 1 (range 1 held at S1 5) are superseded by this report.
