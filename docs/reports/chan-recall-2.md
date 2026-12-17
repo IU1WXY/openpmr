@@ -34,3 +34,12 @@ The new checks were run against copies of the new glue with one fix undone at a 
 ## Next
 
 - The firmware build, owed: a merge check was running at hand-back (2026-12-17 08:40 UTC), so it wasn't started, per the brief.
+
+## Round 2: Aram's review of #108 (17 Dec 2026)
+
+1. Merge of #98 as approved (807dcb93): commit 59f3ee3c, conflicts in the glue and the Makefile, both resolved. `set_mode_dig()` now calls `set_mode_sides()` with the saved RTTY/PSK side; `set_mode()` takes two arguments as in #98; the Makefile's function list holds both sets of names (`mode_to_cat` left out: nothing in the test uses it, and -Werror refuses it unused). test_chanrecall_glue passed on the merge.
+2. VFO lost after A/B in TX then BAND held: commit c77806a0. The key queue skips `save_vfo()` while a LEAVE waits for RX, and the TX list close no longer stores a DRAW over a waiting action. Test: drives `Pmr171ChanUi_Tick()` through A/B, BAND held, the TX list close and RX; before the fix lines 264, 266 and 268 failed (saved.rx was the channel, tx_held DRAW, the radio stayed on the channel).
+3. Scan return on the air: commit c77806a0. A scan retune that comes while keyed (`ts.ptt_req` or TX) is held in `sc_ret` and done by `tx_release()` at RX, before a held recall or restore. Test: PTT during the priority visit through `Pmr171ChanUi_Tick()`; before the fix lines 278 and 280 failed (the dial and mode moved to the old channel while keyed).
+- The test's `chanui_key()` is a stub that does what chanui.c's does for A/B and BAND held (list_open, list_close, line 423); the glue functions are the real ones, extracted.
+- Tests on c77806a0: test_chanrecall_glue ok. Firmware not built (the coordinator queues it). No radio.
+- Next: the coordinator's build and merge check of chan-recall-2.
