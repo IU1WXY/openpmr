@@ -22,7 +22,7 @@ The two firmware follow-ups from Aram's reviews of #79, on top of `app-rx-audio`
 - Web and Python codec tests: not run, nothing in `web/` or `pmr171/` changed.
 
 ## Build
-`tools/build-uhsdr.sh firmware-pmr171` on d75416d0, started detached at 01:27 UTC (pid 3467846), ended by 01:40 UTC with nothing in its log (`~/.cache/openpmr-jobs/rxaudio-followups/build1.log`, 0 bytes) and no `build/uhsdr-*.log`; its exit code wasn't kept. The result and bank 1 free are not known. Next: run it again in the foreground, or check the merge check's build.
+`tools/build-uhsdr.sh firmware-pmr171` on d75416d0, started detached at 01:27 UTC (pid 3467846), waited on the build lock and ended by 01:42 UTC: rc=0, 36 warnings, 0 errors; bank 1 109608 B free (`~/.cache/openpmr-jobs/rxaudio-followups/build1.log`, read by the coordinator; the job's earlier read found it still empty).
 
 ## Next
-Confirm the firmware build and bank 1 free (above); review; merge on top of #79. Optional: show the pause in `web/rxaudio.js`.
+Review; merge on top of #79. Optional: show the pause in `web/rxaudio.js`.
