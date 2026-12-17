@@ -29,11 +29,16 @@ Conditions for the pass (`firmware/txprotect/txprotect.c`, the watt block):
 ## Commits
 - 8f22c9a5: the code and the tests (test_txprotect `test_vu_uncal`, test_meters live checks). The new tests use fields master lacks, so they don't build on master. On master an unknown V/UHF reading trips at 25 results, and the closed-pass cases still check that.
 
-## Conflicts with PR #118 (swr-trip)
-- `git merge-tree` against origin/swr-trip at 8f22c9a5: conflict in `meters.h` (both add a field after `trip_swr, trip_fwd_w`). The other six files auto-merge.
+- ab81610e: the `meters.h` field moved after `vu`, away from #118's line.
 
-## Tests
-- See the Tests line below for the final commit.
+## Conflicts with PR #118 (swr-trip)
+- At 8f22c9a5, `git merge-tree` against origin/swr-trip found one conflict, in `meters.h` (both add a field after `trip_swr, trip_fwd_w`). At ab81610e it finds none. All seven shared files auto-merge: txprotect.c/.h, meters.c/.h, test_txprotect.c and both glue files. Both PRs change the input struct in the txprotect glue and the watt block's neighbourhood, so a review of whichever merges second should reread the watt block.
+
+## Tests (ab81610e)
+- Host: test_txprotect, test_meters, test_eepromcal, test_rtsrule, test_txcarrier, test_txchain: 0 failures each (the same on 8f22c9a5).
+- `tools/build-uhsdr.sh firmware-pmr171`: rc=0, 0 errors on 8f22c9a5 (265 s). For ab81610e, see the Build line.
+- Panelsim: not run. No scene shows either text (the tick is stubbed), and no call was added to a file panelsim links (`Pmr171Meters_SwrLive` is called only from the txprotect glue, which panelsim stubs).
+- Docs now out of date: `docs/reports/power-limit.md` names the 99.9 W text (a past report, left as it is). The local `vu-tx-assess.md` gate h is out of date too.
 
 ## Next
-- Build `firmware-pmr171`, move the `meters.h` field away from #118's line, rerun, then open the draft PR.
+- The firmware build on ab81610e, then the draft PR.
