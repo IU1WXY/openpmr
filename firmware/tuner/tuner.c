@@ -22,7 +22,10 @@ static const tun_layout_t layouts[] = {
       { 4, 5, 6, 7, 8, 9, 10, 11 }, { 12, 13, 14, 15, 16, 17, 18, 19 },
       { 160, 200, 260, 320, 620, 1100, 2100, 4000 },
       { 15, 25, 45, 88, 155, 330, 660, 1200 },
-      0x0000Bu, 2, { 0x8u, 0xCu, 0 }, 0xFu, 0, 5000u },   /* reach +-0.5 %: a default, not measured */
+      0x0000Bu, 2, { 0x8u, 0xCu, 0 }, 0xFu, 0, 5000u,   /* reach +-0.5 %: a default, not measured */
+      /* tune-power: docs/reports/power-steps-16dec.md, our forward meter's first step at 0.25 W or more:
+       * 160 m 8 (0.32 W), 80 m 9 (0.32), 40 m 14 (0.29), 20 m 14 (0.34), 17 m 13 (0.40); no data elsewhere */
+      { 8, 9, 0, 14, 0, 14, 13, 0, 0, 0, 0, 0 } },
 };
 
 static const uint32_t band_edges[TUN_BANDS][2] = {
@@ -98,6 +101,20 @@ uint8_t tun_band(uint32_t hz)
     for (uint8_t i = 0; i < TUN_BANDS; i++)
         if (hz >= band_edges[i][0] && hz <= band_edges[i][1]) return i;
     return TUN_NO_BAND;
+}
+
+uint8_t tun_tune_step(const tun_layout_t *lay, uint32_t hz)
+{
+    const uint8_t b = tun_band(hz);
+    return lay && b < TUN_BANDS && lay->tune_step[b] ? lay->tune_step[b] : 1u;
+}
+
+/* tune-power: a new set goes out unkeyed: the key drops, the relays move and settle, the key-up comes back
+ * through P_PREP (the policy asked again) and P_KEY; unchanged relays stay keyed. */
+static void rekey(tun_t *t)
+{
+    t->phase = t->relays_dirty ? P_PREP : P_SETTLE;
+    t->phase_ms = 0;
 }
 
 /* The bank's combinations sorted by total value (insertion sort, once). */
@@ -545,7 +562,7 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
     t->failed = 0;
     t->state = TUN_TUNING;
     t->phase = P_PREP;
-    t->phase_ms = t->keyed_ms = 0;
+    t->phase_ms = t->keyed_ms = t->run_ms = 0;
     t->reads = 0;
     t->got_reading = 0;
     t->was_keyed = 0;
@@ -591,6 +608,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
     tun_result_t rb = t->result;
     if (t->phase == P_IDLE || !t->lay) { emit(t, out); return; }
     t->phase_ms += in->dt_ms;
+    t->run_ms += in->dt_ms;
     if (in->keyed) { t->keyed_ms += in->dt_ms; t->was_keyed = 1; }
     uint32_t cap = (in->tot_s >= 40u && in->tot_s <= TXPR_TOT_MAX ? in->tot_s : TXPR_TOT_MAX) * 1000u;
     if (t->cfg.time_limit_ms < cap) cap = t->cfg.time_limit_ms;
@@ -600,7 +618,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
     else if (in->stop_key) end_abort(t, TUN_RES_STOP);
     else if (t->phase >= P_SETTLE && !in->keyed) end_abort(t, TUN_RES_UNKEYED);
     else if ((t->phase >= P_KEY || in->keyed) && !in->power_is_lowest) end_abort(t, TUN_RES_POWER);
-    else if (t->keyed_ms >= cap) end_search(t, TUN_RES_TIME);
+    else if (t->keyed_ms >= cap || t->run_ms >= t->cfg.time_limit_ms) end_search(t, TUN_RES_TIME);   /* TOT on the keyed time */
     else switch (t->phase) {
     case P_PREP:
         if (in->power_is_lowest && !in->keyed && !t->relays_dirty) {   /* the relays go out a tick before the key-up */
@@ -643,8 +661,9 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
                 t->byp_read = 1; t->byp_rho = rho; t->byp_swr = s;
                 if (t->reads >= t->cfg.step_limit) { t->trying = 0; end_search(t, TUN_RES_STEPS); }
                 else {
-                    t->trying = TUN_TRY_SET; t->phase = P_SETTLE; t->phase_ms = 0;
+                    t->trying = TUN_TRY_SET;
                     set_relays(t, tun_pattern(t->lay, t->try_m.side, t->try_m.l_mask, t->try_m.c_mask));
+                    rekey(t);
                 }
                 break;
             }
@@ -665,7 +684,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
                     || t->reads >= t->cfg.step_limit) {
                     end_search(t, t->reads >= t->cfg.step_limit ? TUN_RES_STEPS : TUN_RES_NO_MATCH);
                 } else {
-                    search_from_start(t); t->phase = P_SETTLE; t->phase_ms = 0;
+                    search_from_start(t); rekey(t);
                 }
                 break;
             }
@@ -682,7 +701,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
             else if (t->best_swr <= (t->stage == ST_STOCK ? tun_accept_x100(&t->cfg) : TUN_GOOD_X100))
                 end_search(t, TUN_RES_NO_MATCH);   /* the stock's: the first reading within its limit */
             else if (t->reads >= t->cfg.step_limit) end_search(t, TUN_RES_STEPS);
-            else if (next_cand(t)) { set_cand(t); t->phase = P_SETTLE; t->phase_ms = 0; }
+            else if (next_cand(t)) { set_cand(t); rekey(t); }
             else end_search(t, TUN_RES_NO_MATCH);
         }
         break;

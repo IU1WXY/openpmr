@@ -132,10 +132,10 @@ static void seq_read(const tun_t *t, float *fwd, float *rev)
     *fwd = 1.0f; *rev = (float)(g * g);
 }
 
-typedef struct { int keyed_max, key_seen, ticks; uint32_t relays_at_key; int moved_keyed; } run_t;
+typedef struct { int keyed_max, key_seen, ticks; uint32_t relays_at_key; int moved_keyed, moved_hot, key_ups; } run_t;
 static run_t run(tun_t *t, const sim_t *s, int ev_tick, int ev, txpr_reason_t trip, pctx_t *pc)
 {
-    run_t r = { 0, 0, 0, 0, 0 };
+    run_t r = { 0, 0, 0, 0, 0, 0, 0 };
     tun_in_t in; tun_out_t out;
     memset(&in, 0, sizeof in);
     memset(&out, 0, sizeof out);
@@ -161,10 +161,26 @@ static run_t run(tun_t *t, const sim_t *s, int ev_tick, int ev, txpr_reason_t tr
         tun_tick(t, &in, &out);
         if (out.key) r.key_seen = 1;
         if (in.keyed && out.relays_changed && out.relays != before) r.moved_keyed++;
+        if (out.key && out.relays_changed) r.moved_hot++;   /* tune-power: a move asked with the key still on */
+        if (out.key && !in.keyed) r.key_ups++;
         r.ticks++;
         if (out.state != TUN_TUNING) break;
     }
     return r;
+}
+
+/* tune-power: the band's tune step, docs/reports/power-steps-16dec.md (our meter's first 0.25 W); no data: step 1 */
+static void test_tune_power(void)
+{
+    static const struct { uint32_t hz; uint8_t step; } want[] = {
+        { 1850000u, 8 }, { 3600000u, 9 }, { 7100000u, 14 }, { 14200000u, 14 }, { 18100000u, 13 },
+        { 5300000u, 1 }, { 10120000u, 1 }, { 21200000u, 1 }, { 24940000u, 1 }, { 28500000u, 1 },
+        { 50100000u, 1 }, { 70200000u, 1 }, { 9000000u, 1 },
+    };
+    for (size_t i = 0; i < sizeof want / sizeof want[0]; i++)
+        CHECK(tun_tune_step(L, want[i].hz) == want[i].step, "tune step at %u Hz: %u, want %u",
+              (unsigned)want[i].hz, tun_tune_step(L, want[i].hz), want[i].step);
+    CHECK(tun_tune_step(NULL, 7100000u) == 1u, "no tuner: the lowest step");
 }
 
 static void setup(tun_t *t, pctx_t *pc, const tun_cfg_t *c)
@@ -311,7 +327,8 @@ static void test_mem(void)
                 a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06, 120u);
                 seq = rej; seq_n = 3;
                 CHECK(tun_start(&T, 14250000u) == TUN_RES_NONE && T.trying, "round 2: a try (%s)", evn[ev]);
-                (void)run(&T, NULL, 2 * per + per / 2, ev, TXPR_HIGH_TEMP, &pc);
+                /* tune-power: a reading after a move is per + 1 keyed ticks (the re-key's tick): mid third reading */
+                (void)run(&T, NULL, 2 * (per + 1) + per / 2, ev, TXPR_HIGH_TEMP, &pc);
                 CHECK(T.state == TUN_BYPASSED && T.failed && T.reads == 2 && T.result != TUN_RES_NONE
                       && tun_mem_pick(&T, 14250010u, &near) == -1 && tun_recall(&T, 14250010u, &o) == TUN_RES_NO_MATCH
                       && !o.relays_changed && tun_key(&T, &kq, 1, 14250010u) == TUN_KEY_START,
@@ -514,6 +531,9 @@ int main(void)
             CHECK(tun_start(&T, (uint32_t)s.hz) == TUN_RES_NONE, "start %g", s.hz);
             run_t r = run(&T, &s, 0, 0, TXPR_OK, &pc);
             uint8_t band = tun_band((uint32_t)s.hz);
+            CHECK(r.moved_hot == 0, "%.1f MHz: relays move only unkeyed (%d asked keyed)", s.hz / 1e6, r.moved_hot);
+            CHECK(r.key_ups >= 1 && r.key_ups <= (int)T.reads, "%.1f MHz: a key-up per reading at most (%d, %u reads)",
+                  s.hz / 1e6, r.key_ups, T.reads);
             CHECK(T.reads <= cfg.step_limit && T.phase == 0, "ends within the step limit");
             if (b <= 2.5) {
                 n_match++; rsum += T.reads; if (T.reads > rmax) rmax = T.reads;
@@ -873,7 +893,7 @@ int main(void)
     for (size_t i = 0; i < 4; i++) {
         setup(&T, &pc, &cfg);
         tun_start(&T, 7100000u);
-        run(&T, &hard, 7, stops[i].ev, TXPR_OK, &pc);
+        run(&T, &hard, 8, stops[i].ev, TXPR_OK, &pc);   /* tune-power: keyed tick 8, the second reading's settle (7: its re-key) */
         CHECK(T.result == stops[i].want && T.state == TUN_BYPASSED && !tun_decode(L, T.relays, &sd, &lm, &cm), "stop %d", stops[i].ev);
     }
     tun_out_t o2; tun_in_t in1; memset(&in1, 0, sizeof in1); in1.dt_ms = 10;
@@ -1152,6 +1172,7 @@ int main(void)
     }
 
     test_mem();
+    test_tune_power();
     printf("test_tuner: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

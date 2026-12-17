@@ -10,12 +10,12 @@
  * start-up leaves them known where the stock's sequence ends (tun_rly_startup);
  * a tune's start and bypass forget every position, as the stock.  The codes are
  * the stock's table (tuner.h); which position puts an element in, and the
- * hold's polarity: to confirm by SWD before any key-up.  Relays never move during TX unless this tune keyed it at the
- * lowest power step.
+ * hold's polarity: to confirm by SWD before any key-up.  Relays never move during TX (tune-power: a tune unkeys
+ * for each move, too).
  *
  * The tune: firmware/tuner's engine, keyed through RadioManagement_Tune (the TX
- * policy's key-up check and txprotect, as any key-up) at PA_LEVEL_MINIMAL, as
- * the SWR sweep.  The engine asks the policy at start and before each key-up;
+ * policy's key-up check and txprotect, as any key-up) at the band's tune step
+ * (tun_tune_step; the lowest step without data, or not in steps).  The engine asks the policy at start and before each key-up;
  * a txprotect trip (the SWR trip included), PTT, a TUNE press, power up, an
  * unkey, its time or step limit and TOT end it.  While relays move, the engine's
  * clock and readings are held, so it settles after the last pulse; the glue's
@@ -159,7 +159,7 @@ static void rly_step(int allowed)
 /* ---- the tune ---------------------------------------------------------------- */
 static tun_t tn;
 static uint8_t inited, tuning, start_req, stop_req, pend_start, auto_pend, last_on = 0xFF, last_band = TUN_NO_BAND;
-static uint8_t saved_level, rec_dirty, recall_req;
+static uint8_t saved_level, tune_level, rec_dirty, recall_req;
 static volatile uint8_t rd_new;
 static volatile float rd_fwd, rd_rev;
 static uint16_t last_swr = TUN_SWR_INF;
@@ -315,6 +315,15 @@ static void end_tune(void)
 
 static void save_record(void);
 
+/* tune-power: the level of the band's tune step (tun_tune_step); not in steps (UHSDR's levels) or no data, the lowest. */
+static uint8_t level_for(uint32_t hz)
+{
+    const uint8_t st = tun_tune_step(tn.lay, hz);
+    if (RadioManagement_PowerStepSet() == 0u || st <= 1u || st > PMR171_POWER_STEPS)
+        return RadioManagement_PowerLevelMin();
+    return (uint8_t)(PMR171_POWER_STEPS - st);
+}
+
 const char *Pmr171Tuner_Tick(uint32_t ms)
 {
     const char *say = NULL;
@@ -326,7 +335,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
     const int keyed = tx && ts.tune;
     tun_rly_age(&rly, dt);
     rly.safe = tn.lay->bypass;
-    rly_step(!tx || (tuning && keyed && ts.power_level == RadioManagement_PowerLevelMin()));
+    rly_step(!tx);   /* tune-power: never in TX, a tune's key-up included */
     if (rly.failed != rly_failed_said) {   /* fix-104-1 (point 4): writes that kept failing: said once */
         rly_failed_said = rly.failed;
         say = rly.failed == TUN_RLY_FALLBACK ? "Tuner relay failed: bypass" : "Tuner relays failed: off";
@@ -350,7 +359,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             } else {
                 pmr171_tuner_on = last_on = 1;   /* a tune uses the tuner */
                 saved_level = ts.tune_power_level;
-                ts.tune_power_level = RadioManagement_PowerLevelMin();   /* the lowest step, never more */
+                ts.tune_power_level = tune_level = level_for(hz);   /* the band's tune step, never more */
                 tuning = 1;
                 wall_ms = 0;
                 end_res = TUN_RES_NONE;
@@ -365,7 +374,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             .stop_key = stop_req || rly.failed != TUN_RLY_OK || sweep_running() || wall_ms > tn.cfg.time_limit_ms + 3000u,
             .ptt = ts.ptt_req || CatDriver_CatPttActive() || Board_PttDahLinePressed(),
             .keyed = keyed,
-            .power_is_lowest = (keyed ? ts.power_level : ts.tune_power_level) == RadioManagement_PowerLevelMin(),
+            .power_is_lowest = (keyed ? ts.power_level : ts.tune_power_level) == tune_level,
             .tripped = (txpr_reason_t)Pmr171TxProtect_KeyUp(),
             .tot_s = pmr171_tot_timer,
             .reading = rd_new && !busy,
