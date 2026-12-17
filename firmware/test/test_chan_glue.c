@@ -190,7 +190,7 @@ static void case_reset_moved_v1(void)
     const unsigned old = cs.sector[cs.v1], tgt = cs.sector[1 - cs.v1];
     const uint8_t* po = (const uint8_t*)(uintptr_t)(0x08000000u + old * CHANSTORE_SECTOR_SIZE);
     CHECK(Pmr171Chan_ResetOffer() == 3);
-    erase_fail = 1u << tgt; erased = 0;
+    erase_fail = 1u << tgt; erased = 0; n_erase = 0;   /* the boot's own erases not counted */
     CHECK(Pmr171Chan_ResetStore() == 0 && erased == 0 && po[0] != 0xFF && cleared == 0);
     CHECK(n_erase == 1 && erase_log[0] == tgt);
     erase_fail = 0; n_erase = 0;
