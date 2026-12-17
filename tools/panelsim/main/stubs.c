@@ -423,6 +423,28 @@ expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16
     if (n < 16u) sim_exp_out[n] = (uint16_t)((sim_exp_out[n] & ~mask) | (value & mask));
     return EXP_OK;
 }
+#ifdef PMR171_TUNER_RELAYS
+/* update-113: the glue's relay pulse (expander_relay_pulse, fix-104-2) as the relay scenes see it: each pulse's
+ * group and code as two digits, and whether its 10 ms strobe waits on the cycle counter (Pmr171Expander_WaitMs).
+ * The pulse's own steps (exp 5 bit 10 for relays 4-19, no code put back) are test_expander's. */
+unsigned sim_pulse_n, sim_pulse_cc;
+char sim_pulse_log[64];
+void Pmr171Expander_WaitMs(unsigned ms) { }
+expander_status_t expander_relay_pulse(expander_t *ex, unsigned g, uint8_t code, void (*wait_ms)(unsigned ms))
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    if (!ex || g > 2u || code > 15u) return EXP_BADARG;
+    if ((ex->started & both) != both) return EXP_NOT_STARTED;
+    if (2u * sim_pulse_n + 2u < sizeof sim_pulse_log)
+    {
+        sim_pulse_log[2u * sim_pulse_n] = (char)('0' + g);
+        sim_pulse_log[2u * sim_pulse_n + 1u] = "0123456789ABCDEF"[code];
+        sim_pulse_log[2u * sim_pulse_n + 2u] = 0;
+    }
+    sim_pulse_n++; sim_pulse_cc += wait_ms == Pmr171Expander_WaitMs; sim_relay_writes++;
+    return sim_i2c_fail ? EXP_IO : EXP_OK;
+}
+#endif
 uint16_t expander_output(const expander_t *ex, unsigned n) { return n < 16u ? sim_exp_out[n] : 0u; }
 static void sim_i2c_delay(void *ctx) { }   /* relays-on-3: the latch's strobe wait calls the bus delay; the firmware's bus has one */
 static const softi2c_bus_t sim_i2c = { .delay = sim_i2c_delay };

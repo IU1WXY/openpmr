@@ -1383,6 +1383,10 @@ int main(int argc, char** argv)
         extern unsigned sim_relay_writes, sim_rly_n;
         extern int sim_bus_free, sim_i2c_fail;
         extern char sim_rly_log[32];
+        extern unsigned sim_pulse_n, sim_pulse_cc;   /* update-113: the glue's whole pulses (stubs.c), fix-104-2 */
+        extern char sim_pulse_log[64];
+        const unsigned rw0 = sim_relay_writes;
+        sim_pulse_n = sim_pulse_cc = 0; sim_pulse_log[0] = 0;
         uint32_t ms = 200000u;
         const char *t = NULL;
 #define RLY_TICK() (t = Pmr171Tuner_Tick(ms += 10u))
@@ -1458,7 +1462,7 @@ int main(int argc, char** argv)
             RLY_WANT(g0 == PMR171_TUNER_GO && g1 == PMR171_TUNER_WAIT && waiting, "rlywaitmove");
             RLY_WANT(go_at > 0, "rlywaitgo");
         }
-        else   /* the HF key-up's and unkey's group 0 codes (txswitch.c), and the same codes through the glue's latch */
+        else if (rly == 5)   /* the HF key-up's and unkey's group 0 codes (txswitch.c), and the same codes through the glue's latch */
         {
             const txsw_row_t *r = txsw_row(rfp_board_rows[0].model, rfp_board_rows[0].a);
             txsw_op_t ops[64];
@@ -1481,7 +1485,19 @@ int main(int argc, char** argv)
             fprintf(man, "# strobe: key-up codes '%s', unkey codes '%s', glue latch %d %d log '%s'\n", got[0], got[1], l6, l4, sim_rly_log);
             RLY_WANT(r && !strcmp(got[0], "5") && !strcmp(got[1], "64"), "rlystrobetx");
             RLY_WANT(l6 && l4 && !strcmp(sim_rly_log, "64"), "rlystrobeglue");
+            RLY_WANT(sim_pulse_n == 0u, "rlystrobenopulse");   /* the TX source codes are latched, never a relay pulse */
         }
+        /* update-113 (fix-104-2): relays move only by the stock's whole pulse, its 10 ms strobe on the cycle counter,
+         * and nothing else is written: no code put back at a pulse's end */
+        const unsigned other = sim_relay_writes - rw0 - sim_pulse_n;
+        fprintf(man, "# relay writes: pulses %u (cycle-counter waits %u) '%s', other writes %u\n", sim_pulse_n, sim_pulse_cc, sim_pulse_log, other);
+        if (rly == 1 || rly == 2 || rly == 4)
+        {
+            RLY_WANT(sim_pulse_n > 0u && sim_pulse_cc == sim_pulse_n, "rlypulsewhole");
+            RLY_WANT(other == 0u, "rlynoputback");
+        }
+        if (rly == 3)   /* every pulse failed: each still a whole pulse, and none put back after it */
+            RLY_WANT(sim_pulse_n > 0u && sim_pulse_cc == sim_pulse_n && other == 0u, "rlyfailpulse");
 #undef RLY_TICK
 #undef RLY_WANT
     }
