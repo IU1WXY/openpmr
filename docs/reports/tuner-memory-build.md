@@ -68,7 +68,7 @@ Tests on 9d2a1a58: test_tuner 989 checks, 0 failed (4 of the 5 new ones fail wit
 - Ids: 964-987 `EEPROM_PMR171_TUNER_SWR` (slot k at 964+k), `EEPROM_FIRST_UNUSED` 988 (the store takes ids up to 1022). The glue writes C first: a power cut half-way fails the slot's check, never a wrong match.
 - Defaults I chose: 6 check bits in one id, not 16 bits in a fourth (24 ids against 48 of the 59 left); a changed or swapped word passes about 1 in 64, the SWR floor catches a missing C every time. #83's own 2-id form (mark 1, never on master) loads with no C, so its matches drop: the test radio's are lost once. Over the cap: kept, not used (as #68).
 - Tests on a284bd16: test_tuner 1013 checks, 0 failed; test_fmapp ok; test_tune, test_si5351, test_osc_own 0 failures. Full host suite not run (merge-check queue).
-- Build: `tools/build-uhsdr.sh firmware-pmr171` on a284bd16 started 06:08 UTC; its log was still empty at 06:15 UTC (why not known: the lock holder was not checked), so I stopped it to leave nothing on the lock. Bank 1 free and the layout check: not known for this commit; the coordinator's merge check or a fresh build settles it.
+- Build: `tools/build-uhsdr.sh firmware-pmr171` on a284bd16 started 06:08 UTC; its log was still empty at 06:15 UTC (it was waiting in `flock`, on the build lock, seen with pstree), so I stopped it to leave nothing on the lock. Bank 1 free and the layout check: not known for this commit; the coordinator's merge check or a fresh build settles it.
 
 ## Next
 Aram's review of round 4. Then his follow-up at the zone edge, the auto-tune list, and the link messages and the app page (a job of its own).
