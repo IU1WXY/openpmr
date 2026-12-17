@@ -141,6 +141,7 @@
 {"name": "tuner_mem_clear", "expect": "ok", "type": 175, "seq": 71, "frame": "c35a0100af4702e99e", "fields": {"slot": 2}},
 {"name": "tuner_mem_clear_all", "expect": "ok", "type": 175, "seq": 72, "frame": "c35a0100af48ff65b0", "fields": {"slot": 255}},
 {"name": "error_tuner_clear_tuning", "expect": "ok", "type": 6, "seq": 73, "frame": "c35a0400064907af4902305d", "fields": {"code": 7, "about_type": 175, "about_seq": 73, "detail": 2}},
+{"name": "audio_12k", "expect": "ok", "type": 112, "seq": 0, "frame": "c35a0f007000ffff020000e80318fcff7f008001005835", "fields": {"counter": 65535, "format": 2, "samples": "0000e80318fcff7f00800100"}},
 {"name": "chan_set_tag_size", "expect": "bad_length", "type": 108, "seq": 30, "frame": "c35a07006c1e07000103010203da5a"},
 {"name": "chan_set_past_end", "expect": "bad_length", "type": 108, "seq": 30, "frame": "c35a07006c1e0700080a61626336fd"},
 {"name": "chan_set_no_index", "expect": "bad_length", "type": 108, "seq": 30, "frame": "c35a01006c1e07cc05"},
@@ -304,5 +305,6 @@
 {"name": "tuner_mem_flags", "expect": "bad_value", "type": 167, "seq": 30, "frame": "c35a0c00a71e0104000000000000000000005d81"},
 {"name": "tuner_mem_band", "expect": "bad_value", "type": 167, "seq": 30, "frame": "c35a0c00a71e01010c0000000000000000002def"},
 {"name": "tuner_mem_clear_24", "expect": "bad_value", "type": 175, "seq": 30, "frame": "c35a0100af1e18b599"},
-{"name": "tuner_mem_clear_empty", "expect": "bad_length", "type": 175, "seq": 30, "frame": "c35a0000af1e7f7a"}
+{"name": "tuner_mem_clear_empty", "expect": "bad_length", "type": 175, "seq": 30, "frame": "c35a0000af1e7f7a"},
+{"name": "audio_format_3", "expect": "bad_value", "type": 112, "seq": 30, "frame": "c35a0700701e010003000000007fa3"}
 ]}

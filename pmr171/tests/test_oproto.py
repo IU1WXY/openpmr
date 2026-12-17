@@ -602,6 +602,9 @@ SPECS_15 = [
     ("diag_hash", T.DIAG, 81, {"section": 3, "arg": 15, "data": _SHA}),
     ("restart", T.RESTART, 82, {"how": 0}),
     ("restart_not_saved", T.RESTART, 83, {"how": 2}),
+    # 1.6, app-rx-audio: the receive audio, format 2 (12 kHz), the counter at its wrap
+    ("audio_12k", T.AUDIO, 0, {"counter": 65535, "format": 2,
+                               "samples": struct.pack("<6h", 0, 1000, -1000, 32767, -32768, 1)}),
 ]
 
 
@@ -654,6 +657,7 @@ BAD_PAYLOAD_15 = [
     ("diag_hash_long", "bad_length", T.DIAG, bytes((3, 14)) + bytes(36)),
     ("restart_empty", "bad_length", T.RESTART, b""),
     ("restart_3", "bad_value", T.RESTART, b"\x03"),
+    ("audio_format_3", "bad_value", T.AUDIO, struct.pack("<HB", 1, 3) + bytes(4)),
 ]
 
 
