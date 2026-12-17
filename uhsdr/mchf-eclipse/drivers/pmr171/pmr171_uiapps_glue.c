@@ -1146,7 +1146,7 @@ int Pmr171UiApps_TextSetLink(unsigned row, const char *t)
 static unsigned sg_top, sp_top, sp_n;
 static uint16_t sp_idx[ST_ROWS];   /* apps-join: 16-bit row indices */
 
-static void sp_load(void) { s.store_closed = (uint8_t)Pmr171Chan_Closed(); sp_n = ua_set_rows(&s, sp_idx); }
+static void sp_load(void) { s.store_closed = (uint8_t)Pmr171Chan_ResetOffer(); sp_n = ua_set_rows(&s, sp_idx); }
 static bool set_page(void) { return s.view == UA_V_SETPAGE; }
 static int mid(int y, int h, uint8_t f) { return y + (h - (int)Pmr171Font_Height(f)) / 2 + (int)Pmr171Font_Ascent(f); }
 
@@ -2577,7 +2577,8 @@ static void rs_page_draw(void)
     const uint16_t bg = col(c->bg), fg = col(c->fg);
     rect(0, 0, W, FU_LEFT_Y, bg);
     fu_centre(30, ua_rs_title, fg, bg, F17B);
-    for (unsigned i = 0; i < UA_RS_LINES; i++) { fu_centre(62 + 20 * (int)i, ua_rs_lines[i], fg, bg, F11); }
+    const char *const *ln = s.store_closed == 2u ? ua_rs_other : ua_rs_lines;   /* store-asks 3: another build's store */
+    for (unsigned i = 0; i < UA_RS_LINES; i++) { fu_centre(62 + 20 * (int)i, ln[i], fg, bg, F11); }
     fu_key_box(128, ua_rs_yes, true, fg, col(c->strip));
     fu_key_box(168, fu_no, false, fg, col(c->strip));
     rs_left_draw();
@@ -2643,7 +2644,7 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
         rs_answer(key == UK_LR && !is_long && arg > 0);
         return false;
     }
-    s.store_closed = (uint8_t)Pmr171Chan_Closed();
+    s.store_closed = (uint8_t)Pmr171Chan_ResetOffer();
     const uint8_t was = s.app, vwas = s.view;
     if (s.view == UA_V_APRS) aprs_read();   /* the counts the keys hold the pick to */
     const ua_out_t o = ua_press(&s, key, is_long, arg, &io);

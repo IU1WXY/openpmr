@@ -1005,9 +1005,17 @@ static void test_rs_text(void)
     CHECK(strstr(all, "before the move") && strstr(all, "later changes") && strstr(all, "app's backup") && !strstr(all, "come back"),
           "Reset store's text: %s", all);
 }
+/* store-asks 3: for another build's store the question says it erases the store that build wrote */
+static void test_rs_other(void)
+{
+    char all[160] = "";
+    for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_other[i]); strcat(all, " "); }
+    CHECK(strstr(all, "Erases the store the other build wrote"), "Reset store's other text: %s", all);
+}
 int main(void)
 {
     test_open_kind();
+    test_rs_other();
     test_aprs();
     test_acall_keys();
     test_ft8();

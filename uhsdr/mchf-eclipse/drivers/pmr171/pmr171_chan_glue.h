@@ -18,7 +18,8 @@ int Pmr171Chan_ImportStock(void);
 int Pmr171Chan_IsChs2(void);       /* store-v3-2: 1 the store is CHS2 (HELLO_ACK bit 30) */
 int Pmr171Chan_Closed(void);       /* 1: three store faults at boot, not opened (STORE CLOSED, TX OFF) */
 void Pmr171Chan_Restart(void);   /* store-v2-fix-4: the restart after Reset store (NVIC_SystemReset) */
-int Pmr171Chan_ResetStore(void);   /* closed only: sectors 12-13 erased for a migration at the restart; 1 done */
+int Pmr171Chan_ResetStore(void);   /* closed, another build's store or not moved: sectors 12-13 erased for a migration at the restart; 1 done */
+int Pmr171Chan_ResetOffer(void);   /* store-asks 3: 0 no Reset store, 1 closed, 2 another build's store (READ ONLY, TX OFF) or not moved */
 
 /* A note for the screen once (a save refused, the store read only or closed), else NULL. */
 const char *Pmr171Chan_Note(void);

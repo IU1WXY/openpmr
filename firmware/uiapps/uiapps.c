@@ -239,6 +239,11 @@ const char *const ua_rs_lines[UA_RS_LINES] = {
     "move: later changes are lost, and",  /* to 12-13 only after the move */
     "channels not in the app's backup.",
 };
+const char *const ua_rs_other[UA_RS_LINES] = {   /* store-asks 3: READ ONLY, TX OFF or not moved */
+    "Erases the store the other build",
+    "wrote, its channels, settings and",
+    "keys: ours start as before the move.",
+};
 const char ua_rs_yes[] = "Yes, reset";
 const char ua_rs_refused[] = "Not reset: in TX, or the erase failed";
 const char ua_rs_going[] = "Store reset, restarting";

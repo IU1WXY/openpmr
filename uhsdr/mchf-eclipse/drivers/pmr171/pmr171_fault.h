@@ -9,7 +9,9 @@
 
 /* From the fault entries: watchdog (normal image), TX to RX, count, reset. */
 void Pmr171Fault_Reset(void) __attribute__((noreturn));
-/* Faults in a row before the boot was done (0 after a power-on). */
+/* Faults in a row before the boot was done (0 after a power-on). store-asks 2: at PMR171_FAULTS_CLOSE
+ * the store stays closed; a boot that gets through clears it below that, Reset store clears it. */
+uint32_t Pmr171Fault_Count(void);
 /* The boot got through: the count starts over (unless the store was closed). */
 void Pmr171Fault_BootDone(void);
 /* store-v2-fix 1: faults that hit inside the store's own boot code (StoreBegin to StoreEnd) before

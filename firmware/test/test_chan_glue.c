@@ -30,6 +30,7 @@ void Pmr171Fault_StoreBegin(void) { mark = 1; begins++; }
 void Pmr171Fault_StoreEnd(void) { mark = 0; }
 void Pmr171Fault_StoreClear(void) { cleared++; store_faults = 0; }
 void Pmr171Fault_BootDone(void) {}
+uint32_t Pmr171Fault_Count(void) { return faults; }   /* store-asks 2: every boot fault */
 int Pmr171Flash_Readable(uint32_t addr, uint32_t len) { if (!mark) unmarked++; return !(bad && bad - addr < len); }
 int Pmr171Flash_ChanReadable(uint32_t addr) { return Pmr171Flash_Readable(addr, 32); }
 /* store-v2: no old settings page here */
@@ -93,8 +94,53 @@ static void case_menu_import_keeps(void)
 /* store-v2-fix 1: three boot faults outside the store's code leave it open; three in it close it, TX off */
 static void case_boot_faults(void)
 {
+    faults = 2;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetPut(7, 70) == 0 && Pmr171Chan_Closed() == 0);
+}
+/* store-asks 2: three boot faults in a row of any cause close it, Reset store offered */
+static void case_any_faults(void)
+{
     faults = 3;
-    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetPut(7, 70) == 0);
+    CHECK(Pmr171Store_Open() != 0 && Pmr171Store_SetPut(7, 70) != 0 && Pmr171Chan_Closed() == 1);
+    CHECK(Pmr171Chan_ResetOffer() == 1);
+    const char* n = Pmr171Chan_Note();
+    CHECK(n && strstr(n, "TX OFF"));
+}
+/* store-asks 1: one lost save names its setting on the note's second line, the Settings row's label;
+ * an id with no row keeps the note as it was */
+static void lost_one(uint16_t id)
+{
+    static struct chs2 t;
+    const uint16_t v = 70, w = 71, id2 = (uint16_t)(id ^ 1u);
+    CHECK(chs2_open(&t, &flash_ops, CHANSTORE_SECTOR_A, CHANSTORE_SECTOR_B, CHANSTORE_MODEL_PMR171) == CHS_OK);
+    CHECK(chs2_migrate(&t, NULL, true) == CHS_OK && chs2_set_put(&t, &id, &v, 1, true) == CHS_OK);
+    const uint16_t at = t.next;
+    CHECK(chs2_set_put(&t, &id, &w, 1, true) == CHS_OK && chs2_set_put(&t, &id2, &w, 1, true) == CHS_OK);
+    uint8_t* e = (uint8_t*)(uintptr_t)(0x08000000u + t.sector[t.active] * CHANSTORE_SECTOR_SIZE + at * 32u);
+    e[6] ^= 1;                                       /* the value's bit: the check fails, the id reads */
+    uint16_t r = 0;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetGet(id, &r) == 1 && r == v);
+}
+static void case_lost_named(void)
+{
+    unsigned id = 0;
+    for (unsigned i = 0; i < ST_ROWS && !id; i++)
+        if (st_table[i].key > 0 && st_table[i].key < CHS2_SETTINGS && st_table[i].label[0]) id = st_table[i].key;
+    CHECK(id != 0);
+    lost_one((uint16_t)id);
+    const char* n = Pmr171Chan_Note();
+    char want[64];
+    snprintf(want, sizeof want, "SAVE LOST: OLDER VALUE USED\n%s", st_table[st_find(id)].label);
+    CHECK(n && strcmp(n, want) == 0);
+}
+static void case_lost_no_row(void)
+{
+    unsigned id = CHS2_SETTINGS - 2u;
+    while (id > 0 && (st_find(id) >= 0 || st_find(id ^ 1u) >= 0)) id -= 2u;
+    CHECK(id != 0);
+    lost_one((uint16_t)id);
+    const char* n = Pmr171Chan_Note();
+    CHECK(n && strcmp(n, "SAVE LOST: OLDER VALUE USED") == 0);
 }
 static void case_store_faults(void)
 {
@@ -111,9 +157,17 @@ static void case_not_moved(void)
     const char* n = Pmr171Chan_Note();
     CHECK(n && strstr(n, "NOT MOVED") && strstr(n, "TX OFF") && strstr(n, "RESTART"));
 }
+/* store-asks 3: not moved: Reset store offered for another build's store, and it erases 12-13 */
+static void case_reset_not_moved(void)
+{
+    prog_fail = 1;
+    CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 0 && Pmr171Chan_ResetOffer() == 2);
+    erased = 0;
+    CHECK(Pmr171Chan_ResetStore() == 1 && erased == (1u << 12 | 1u << 13) && cleared == 1);
+}
 /* store-v3-fix-3 2 (store-v3-review finding 2): a read-only store with no CHS2 copy (store-v2's 0x82
  * header) isn't up: the config store is ERROR, so TX is refused (17), and the note says TX is off */
-static void case_readonly_no_copy(void)
+static void other_header(void)
 {
     uint8_t* h = (uint8_t*)(uintptr_t)WIN;
     const uint32_t m = CHANSTORE_MAGIC, gen = 1;
@@ -122,10 +176,25 @@ static void case_readonly_no_copy(void)
     h[12] = CHANSTORE_MODEL_PMR171; h[13] = CHANSTORE_EXT_SIZE; h[14] = 0x82;
     const uint32_t c = chanstore_crc32(h, 28);
     memcpy(h + 28, &c, 4);
+}
+static void case_readonly_no_copy(void)
+{
+    other_header();
     CHECK(Pmr171Store_Open() != 0 && chs2_readonly(&cs) && !chs2_in_use(&cs) && Pmr171Chan_IsChs2() == 0);
     CHECK(Pmr171Store_SetPut(7, 70) != 0);
     const char* n = Pmr171Chan_Note();
     CHECK(n && strstr(n, "READ ONLY") && strstr(n, "TX OFF"));
+}
+/* store-asks 3: STORE READ ONLY, TX OFF: Reset store offered, it erases the other build's store */
+static void case_reset_readonly(void)
+{
+    uint8_t* h = (uint8_t*)(uintptr_t)WIN;
+    other_header();
+    CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 0 && Pmr171Chan_ResetOffer() == 2);
+    erased = 0; ts.txrx_mode = TRX_MODE_TX;
+    CHECK(Pmr171Chan_ResetStore() == 0 && erased == 0);   /* in TX: refused */
+    ts.txrx_mode = TRX_MODE_RX;
+    CHECK(Pmr171Chan_ResetStore() == 1 && erased == (1u << 12 | 1u << 13) && h[0] == 0xFF);
 }
 /* and a healthy CHS2 store is up (config store FLASH: never 17), its note not TX OFF */
 static void case_chs2_up(void)
@@ -207,7 +276,7 @@ static void case_reset_damaged(void)
 static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "import: an unreadable word in sector 14", case_import_unreadable },
     { "menu import: waiting saves kept when it won't run", case_menu_import_keeps },
-    { "store-v2-fix 1: faults outside the store leave it open", case_boot_faults },
+    { "store-v2-fix 1: two boot faults leave it open", case_boot_faults },
     { "store-v3-fix-3 2: read only with no CHS2 copy: not up, TX off", case_readonly_no_copy },
     { "store-v3-fix-3 2: a healthy CHS2 store is up", case_chs2_up },
     { "store-v2-fix 1: faults in the store close it, TX off", case_store_faults },
@@ -217,6 +286,11 @@ static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "store-v2-fix-3 5: Reset store erases 12-13 only", case_reset_closed },
     { "store-v2-fix-5 6: Reset store refused in TX", case_reset_tx },
     { "fix-6-2 4: Reset store keeps a good copy beside a damaged one", case_reset_damaged },
+    { "store-asks 2: three boot faults of any cause close it", case_any_faults },
+    { "store-asks 1: a lost save names its setting", case_lost_named },
+    { "store-asks 1: a lost save with no row: the note as before", case_lost_no_row },
+    { "store-asks 3: Reset store on a store not moved", case_reset_not_moved },
+    { "store-asks 3: Reset store on another build's read-only store", case_reset_readonly },
 };
 
 int main(void)
