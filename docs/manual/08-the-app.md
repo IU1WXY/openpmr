@@ -5,7 +5,7 @@ The app controls and updates the radio over its USB-C cable. It runs in your bro
 ## Start it
 
 - Linux: run `./start-linux.sh`. It needs `python3`. It offers to install the rule the updater needs, in a password window.
-- Windows: double-click `start-windows.bat`. It uses PowerShell and opens Edge. This script has not been tried on Windows yet, so tell the project if it fails. The updater needs the WinUSB driver.
+- Windows: double-click `start-windows.bat`. It uses PowerShell and opens Edge. This script has not been tried on Windows yet, so tell the project if it fails. The WinUSB driver is needed only when the app updates through the chip's own updater, for a radio on a build before test.3 ([chapter 2](02-install-update-back.md)).
 - Either script serves the app on your own computer only (127.0.0.1) and opens an app window in Chromium, Chrome or Edge, whichever is installed. If none is found, it prints an address to open yourself.
 
 Use Chrome, Chromium or Edge. It was tested in Chromium. Firefox 151 and later may work and is untested. Safari and phones aren't supported yet. An Android app is planned.

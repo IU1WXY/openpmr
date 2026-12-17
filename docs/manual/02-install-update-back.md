@@ -4,7 +4,7 @@ Three ways to put OpenPMR on, and two ways back. The first install over stock is
 
 ## Install by USB stick
 
-1. Use the USB stick that came with the radio: it is the only one tried so far. Another stick must be FAT32 with an MBR or no partition table, 32 GB or less. Most larger sticks come as exFAT, and Macs often use GPT. The radio's updater reads neither. Card readers, sticks with a built-in hub and live-boot sticks with several partitions won't work.
+1. Use the USB stick that came with the radio: it is the only one tried so far. Another stick must be FAT32 with an MBR or no partition table, 8 GB or less. Most larger sticks come as exFAT, and Macs often use GPT. The radio's updater reads neither. Card readers, sticks with a built-in hub and live-boot sticks with several partitions won't work.
 2. Copy `FW-NEW.bin` to the top folder of the stick. The name must be exactly `FW-NEW.bin`, and Windows must not have added a second `.bin`.
 3. Check the file: in the download's `firmware/` folder run `sha256sum -c SHA256SUMS`. On Windows, `certutil -hashfile FW-NEW.bin SHA256` and compare by eye.
 4. Turn the radio off and put the stick in the USB-A port.
@@ -24,7 +24,7 @@ The first start sets up OpenPMR's own settings and copies the stock channels acr
 
 ## Install or update by cable, from the app
 
-Once the radio runs OpenPMR, later builds go on over its USB-C cable. No updater mode and no driver are needed from test.3 on.
+Once the radio runs OpenPMR, later builds go on over its USB-C cable. From test.3 on, the update goes over the radio's usual link, with no updater mode and no driver. Only for a radio on a build before test.3 does the app use the chip's own updater, which needs the WinUSB driver on Windows and a udev rule on Linux (the Linux start script offers it).
 
 1. Start the app and connect the radio (Connect radio), with control. Press ▶ on the radio when it asks.
 2. Press Update the radio. The app backs the radio up by itself, then offers Write the update.
@@ -44,7 +44,7 @@ Your stock channels, settings and calibration stay on the radio while OpenPMR ru
 1. Copy the stock `FW-NEW.bin` to a FAT32 stick, top folder.
 2. Follow "Install by USB stick" above.
 
-Use the version your radio ran before if you have its file. Otherwise V3.7.6 (1,134,380 bytes) is the tested choice. Some owners report lower VHF/UHF power, and the radio naming itself a Q900, after moving between stock versions, so your own version is the safest way back.
+Use the version your radio ran before if you have its file. Going back by stick has been checked with V3.7.2, the version the test radio came with, byte for byte against its original backup (7 Dec 2026). If you don't have your own version's file, V3.7.6 (1,134,380 bytes) is the other choice; going back to it is not recorded as checked. Some owners report lower VHF/UHF power, and the radio naming itself a Q900, after moving between stock versions, so your own version is the safest way back.
 
 V3.7.7 is about 1.37 MB. It reaches flash sector 11 and erases OpenPMR's settings along with the app, so they start from defaults if you come back. Go back to V3.7.7 by stick: the app's cable update writes only up to sector 9.
 

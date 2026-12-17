@@ -19,7 +19,8 @@ On a radio that isn't a PMR-171, the radio asks at start-up: "Is this radio a PM
 - The radio, charged. A power cut part way through an update leaves no working firmware. An update needs 11.0 V or more, from the battery or a 12 V supply.
 - Stock V3.6.0 or later on the radio now. Guohetec says versions below V3.6.0 kept the factory data differently. OpenPMR hasn't been tried over one, so don't install it over one yet.
 - A copy of the stock `FW-NEW.bin` for the version your radio runs now. That file is your way back. It belongs to Guohetec and isn't in this project.
-- A USB stick for the first install: the one that came with the radio. Only that stick has been tried so far; another must be FAT32, 32 GB or less (see the install chapter).
+- A USB stick for the first install: the one that came with the radio. Only that stick has been tried so far; another must be FAT32, 8 GB or less (see the install chapter).
+- For transmitting: an antenna matched for the band, or a dummy load, the safest load for a first test. Never key up with neither connected.
 - For the app: a computer with Chrome, Chromium or Edge, and a USB-C cable to the radio.
 
 <!-- source: docs/tester-guide.md, README.md, docs/install.md -->

@@ -179,6 +179,6 @@ Some of UHSDR's and the stock's settings are left out on purpose. Each is listed
 | CW threshold and 3 Goertzel | OpenPMR's own CW decoder sets its threshold from the noise. |
 | Settings backup and restore, FT817 clone, EEPROM reset | Test aids or EEPROM writers. Our firmware never writes the serial EEPROM. The app's backup file does the job. |
 
-Coming: the PA temperature limit as a setting (pull request #48, in a draft: 40 to 70 °C, default 70). Not in any build yet.
+In the next build: the PA temperature limit as a setting (pull request #48, merged after test.11: 40 to 70 °C, default 70).
 
 <!-- source: development/hidden-settings.md, docs/settings-app.md §1, pull request #48 -->

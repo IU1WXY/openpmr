@@ -39,7 +39,7 @@ Everything else:
 
 Send:
 
-- a photo of the screen;
+- a photo of the screen, with the serial number covered if it shows (the ABOUT page shows it);
 - what you did, what you expected, and what happened;
 - the firmware name, from the radio's ABOUT page;
 - the radio model and its hardware version.

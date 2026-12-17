@@ -27,7 +27,7 @@ The watt limit's second line, with the readings: "TX OFF: 24.3 W OVER 21 W HF", 
 
 The SWR trip and the watt limit act on the radio's own meter, which reads far low until you set the Power meter scale ([chapter 5](05-transmitting.md)). Until then they don't protect you. <!-- TX -->
 
-These are built and tested on a computer. A real trip on a radio has not been seen: the key-ups so far did not reach the limits, because the radio's meter read low. <!-- TX -->
+These are built and tested on a computer. On 16 Dec 2026, on a build after test.11, the SWR trip acted quickly on 60 m at an SWR of 4 by an outside meter. <!-- TX -->
 
 <!-- source: firmware/txprotect/txprotect.c, firmware/txprotect/txprotect.h, firmware/txrefuse/txrefuse.c, README.md, docs/public/release-notes-test11.md -->
 
@@ -66,9 +66,21 @@ Gap: the meaning column is written from the message table and the notes beside e
 
 <!-- source: firmware/txrefuse/txrefuse.c, firmware/txpolicy/txpolicy.h, firmware/txprotect/txprotect.h, README.md -->
 
+## Fixed after test.11
+
+These are merged and come in the next build: <!-- TX -->
+
+- FM on 10 m from 28 MHz keeps each power step to its share of the power loop's target (pull request #36, issue #15). <!-- TX -->
+- The Power meter scale no longer lowers the noise floors, so a high scale no longer reads noise as a high SWR, and the watt limit stays at the stock's own factor at any scale (pull request #30). <!-- TX -->
+- High reflected power with no forward power reads as a fault and counts toward the SWR trip (pull request #67). <!-- TX -->
+- No false NO_SWR trip from the time before a key-up (pull request #86). <!-- TX -->
+- The PA temperature limit as a setting (pull request #48), below. <!-- TX -->
+
+<!-- source: pull requests #30, #36, #48, #67, #86, docs/reports/power-run-16dec.md -->
+
 ## Coming
 
-- One watt protection on every band, always on, with one limit you set (1 to 50 W, default 21 W). The separate on/off and the VHF/UHF limit go away. VHF and UHF keep a 6 W cap in the model table. Pull request #61, in a draft. It acts on real watts only once the Power meter scale is set. Not in any build yet. <!-- TX -->
-- The PA temperature limit as a setting: 40 to 70 °C, default 70, never past the model's row. At the limit the PA turns off and the radio unkeys, held until PTT is released. A key-up is refused from the limit until 6 °C under it, and at 5 °C under the limit the power drops to step 1 for the rest of the key-up. An unknown or out-of-range PA reading refuses key-up, and trips while keyed. With the default 70 it acts at 70, not 71. Pull request #48, in a draft. Not in any build yet. <!-- TX -->
+- One watt protection on every band, always on, with one limit you set (1 to 50 W, default 21 W). The separate on/off and the VHF/UHF limit go away. VHF and UHF keep a 6 W cap in the model table. Pull request #61, open. It acts on real watts only once the Power meter scale is set. Not in any build yet. <!-- TX -->
+- The PA temperature limit as a setting: 40 to 70 °C, default 70, never past the model's row. At the limit the PA turns off and the radio unkeys, held until PTT is released. A key-up is refused from the limit until 6 °C under it, and at 5 °C under the limit the power drops to step 1 for the rest of the key-up. An unknown or out-of-range PA reading refuses key-up, and trips while keyed. With the default 70 it acts at 70, not 71. Pull request #48, merged after test.11: in the next build, not in test.11. <!-- TX -->
 
 <!-- source: pull request #61, pull request #48 -->
