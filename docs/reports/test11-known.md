@@ -16,7 +16,7 @@ Both bullets sit after the 40 m meter bullets, with the TX marker, in both files
 ## GitHub release body text for test.11's known bugs (for the coordinator to apply)
 
 ```
-- FM from 28 MHz (10 m) can give far more power than a low power step asks for (issue #15). The radio's power loop there is steered by its forward reading, which reads far low, and from the code it can climb to the band's full level, about 20 W on 10 m, even at step 1. I haven't measured step 1 on 10 m yet. On test.11, don't key FM from 28 MHz. Fixed in the next build: the loop stops at the step's share of the band's level.
+- FM from 28 MHz (10 m) can give far more power than a low power step asks for (issue #15). The radio's power loop there is steered by its forward reading, which reads far low, and from the code it can climb to the band's full level, about 20 W on 10 m, even at step 1. On 16 Dec 2026, on a later test build without the fix, FM at step 1 on 29.000 MHz put about 21 W into my antenna by an outside meter. On test.11, don't key FM from 28 MHz. Fixed in the next build: the loop stops at the step's share of the band's level.
 - A high Power meter scale can trip the SWR protection falsely at low power. At a scale of 2300, noise at the radio's meter read as an SWR of 14 in the host tests, and that counts toward the SWR trip; I haven't seen it on the radio. If a low-power key-up stops on an SWR trip after you set the scale, set the scale back to 100 and send me the readings. Fixed in the next build: the scale now applies after the meter's no-carrier and SWR floors.
 ```
 
