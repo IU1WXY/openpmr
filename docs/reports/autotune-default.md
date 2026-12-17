@@ -18,4 +18,8 @@ Brief: `autotune-default` (17 Dec 2026). The owner said yes (17 Dec 2026, about 
 
 ## Checks
 - `tools/build-uhsdr.sh firmware-pmr171`: exit 0.
-- `make -s -j4 -O -C firmware check test`: see the final line of this section.
+- `make -C firmware check` part ran in the first `check test` run: settings-rows-check 0 failing, the other checks ok (that run was cut off by my own timeout in the test part).
+- The full `test` target was started again and stopped by me: it sat in `test_flash_store` (unrelated) for over 10 minutes on the shared machine; it had passed `test_fwwriter`, `test_ft2` and earlier with 0 failures. Not a full run.
+- The tests the change touches, built and run on commit 4fdd9351 (code unchanged since the first commit): test_settings 6433141 checks, 0 failed; test_tuner 942 checks, 0 failed; test_menuwalk ok; test_tune ok; test_uiapps 67780 checks, 0 failed.
+- No test sets the default of 567 (they check the range 14-80); none was added: the default is in `ui_configuration.c`, which no host test builds.
+- Not run: the full host suite (merge-check queue), the radio.
