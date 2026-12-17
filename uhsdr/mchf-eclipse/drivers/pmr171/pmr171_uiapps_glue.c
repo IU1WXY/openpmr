@@ -71,6 +71,7 @@
 #include "uiapps.h"
 #include "uimodes.h"   /* um_wrap: the help's word wrap */
 #include "keyscreen.h"
+#include "rxpanel.h"   /* fix-78: RXP_SVOL, RXP_RFG for the Volume and RF gain rows */
 #include "fwupdate.h"
 #include "pmr171_crypt_glue.h"
 #include "pmr171_swrsweep_glue.h"
