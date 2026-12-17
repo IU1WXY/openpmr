@@ -16,6 +16,11 @@ flock -n 9 || { echo "merge check already running: $(date -u +%H:%MZ)" >&2; exit
 # Its builds wait up to 3 h for the build lock (tools/build-uhsdr.sh gives up after 25 min by default).
 export PMR171_BUILD_WAIT=${PMR171_BUILD_WAIT:-10800}
 exec >build/merge-check.txt 2>&1
+# The check goes first on the build lock (mcq-speed-4): it holds this lock for its whole run, and a
+# tools/build-uhsdr.sh outside it waits while it's held (its own builds have PMR171_MERGE_CHECK set).
+export PMR171_MERGE_CHECK=1
+exec 8>>"${PMR171_MC_LOCK:-${XDG_RUNTIME_DIR:-/tmp}/pmr171-merge-check.lock}"
+flock -w 60 8 && echo "builds outside the check wait for it: yes" || echo "builds outside the check wait for it: no (lock not taken in 60 s)"
 c0=$(git rev-parse HEAD); t0=$(git rev-parse 'HEAD^{tree}')
 echo "start $(date -u +%H:%MZ) $(git log --oneline -1 | cut -c1-50)"
 echo "checked commit $c0 tree $t0"
@@ -51,7 +56,9 @@ lane_elf() {  # reads the builds' ELFs: runs after lane_builds
 }
 lane_panelsim() { hostcheck tools/panelsim/check.py; }  # the fork's sources into build/panelsim, no ELF of the builds
 lane_fw() {  # firmware/build only (firmware/Makefile builds nothing next to its sources)
-  tools/capped.sh make -s -C firmware check test >/dev/null 2>&1; echo "firmware check test rc=$?"; tm "firmware check test"
+  # -j: no two targets of check or test write one file (mcq-speed-4); at most 4 jobs, the machine is shared
+  local mj; mj=$(nproc 2>/dev/null) || mj=1; [ "$mj" -gt 4 ] && mj=4
+  tools/capped.sh make -s -j"$mj" -O -C firmware check test >/dev/null 2>&1; echo "firmware check test rc=$?"; tm "firmware check test"
   tools/capped.sh timeout 600 make -s -C firmware hamlib >/dev/null 2>&1; echo "firmware hamlib rc=$?"; tm "firmware hamlib"
 }
 lane_host() {
@@ -66,12 +73,13 @@ lane_host() {
 }
 lane_cargo() { (cd app && ../tools/capped.sh 8G timeout 2400 cargo test -q >/dev/null 2>&1); echo "app cargo tests rc=$?"; tm "app cargo tests"; }
 lanes="1-builds 2-elf 3-panelsim 4-host 5-fw 6-cargo"
-lane_panelsim >$L/3-panelsim.txt 2>&1 & p3=$!
-lane_host >$L/4-host.txt 2>&1 & p4=$!
-lane_fw >$L/5-fw.txt 2>&1 & p5=$!
-lane_builds >$L/1-builds.txt 2>&1; r1=$?
-lane_cargo >$L/6-cargo.txt 2>&1 & p6=$!
-lane_elf >$L/2-elf.txt 2>&1; r2=$?
+# 8>&-: a process a lane leaves behind can't keep the check's place on the build lock after it ends
+lane_panelsim >$L/3-panelsim.txt 2>&1 8>&- & p3=$!
+lane_host >$L/4-host.txt 2>&1 8>&- & p4=$!
+lane_fw >$L/5-fw.txt 2>&1 8>&- & p5=$!
+lane_builds >$L/1-builds.txt 2>&1 8>&-; r1=$?
+lane_cargo >$L/6-cargo.txt 2>&1 8>&- & p6=$!
+lane_elf >$L/2-elf.txt 2>&1 8>&-; r2=$?
 wait $p3; r3=$?; wait $p4; r4=$?; wait $p5; r5=$?; wait $p6; r6=$?
 jr=0; for f in $lanes; do cat "$L/$f.txt" || jr=1; done  # a failed join (a full disk) fails the check
 echo "lanes rc=$((r1 + r2 + r3 + r4 + r5 + r6)) (want 0: builds $r1, elf $r2, panelsim $r3, host $r4, fw $r5, cargo $r6)"
@@ -81,7 +89,7 @@ echo "fx_tx symbols in the rx image rc=$(arm-none-eabi-nm build/uhsdr/fw-i40h7-p
 echo "uhsdr dirty after $(gcount --short -- uhsdr) (want 0)"
 echo "head moved rc=$([ "$(git rev-parse HEAD)" = "$c0" ] && echo 0 || echo 1) (want 0)"
 echo "tracked files changed at end $(gcount --porcelain --untracked-files=no) (want 0)"
-# every result line is in build/merge-check.txt itself, starts a line and has an rc=: a lane that stopped part-way, or
+# every result line is in build/merge-check.txt itself (only the verdict line starts with "result": the queue runner greps it), starts a line and has an rc=: a lane that stopped part-way, or
 # a line lost in the writing (a full disk), fails the check, naming what's missing (the 26 phases, then the rest)
 want="build both ;build firmware-pmr171 ;build firmware-pmr171-boot ;build firmware-pmr171-negtest ;build firmware-pmr171-rx ;\
 pin check on build/;pin check on fw-i40h7-pmr171-rx.elf ;pin check on fw-i40h7.elf ;flash free ;app sizes ;txtick check ;\
@@ -92,14 +100,14 @@ fx_tx symbols in the rx image ;uhsdr dirty after ;head moved ;tracked files chan
 miss=$(awk -v want="$want" 'BEGIN { n = split(want, w, ";") }
   { for (i = 1; i <= n; i++) if (index($0, w[i]) == 1 && $0 ~ / rc=[0-9]/) seen[i] = 1 }
   END { for (i = 1; i <= n; i++) if (!seen[i]) { sub(/ $/, "", w[i]); printf "%s%s", s, w[i]; s = ";" } }' build/merge-check.txt) || miss="the check itself failed"
-echo "result lines missing rc=$([ -z "$miss" ] && echo 0 || echo 1) (want 0)${miss:+: $miss}"
+echo "missing result lines rc=$([ -z "$miss" ] && echo 0 || echo 1) (want 0)${miss:+: $miss}"
 # the verdict the pre-push guard reads: every rc as wanted, no fx_tx symbols, uhsdr/ clean
 fl=$(awk '/\(want non-zero\)/ { if ($0 ~ / rc=0 /) { split($0, a, " rc="); print a[1] } next }
   / rc=[0-9]+/ { match($0, / rc=[0-9]+/); if (substr($0, RSTART + 4, RLENGTH - 4) != "0") { split($0, a, " rc="); print a[1] } next }
 ' build/merge-check.txt) || fl="verdict awk rc=$?"  # a failed awk must not read as no failures
 # the join and the missing lines also count when their own line didn't make it into the file
 fails=${fl//$'\n'/;}; add() { case ";$fails;" in *";$1;"*) ;; *) fails=${fails:+$fails;}$1 ;; esac; }
-[ "$jr" = 0 ] || add "lanes joined"; [ -z "$miss" ] || add "result lines missing"
+[ "$jr" = 0 ] || add "lanes joined"; [ -z "$miss" ] || add "missing result lines"
 if [ -z "$fails" ]; then r=pass; else r="FAIL: $fails"; fi
 echo "result $r"
 rec_write merge-check "$c0" "$t0" "$r" && echo "record $(rec_dir)/$t0.merge-check" || echo "record not written"
