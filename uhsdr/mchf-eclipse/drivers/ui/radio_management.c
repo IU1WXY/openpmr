@@ -1737,6 +1737,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
                 // legacy-startup (T2): UHSDR's RadioManagement_SetPaBias stood here and wrote nothing (its value is
                 // at least BIAS_OFFSET 25, and Board_SetPaBiasValue writes only for 0): firmware/test/test_keyup_ops.c
                 Pmr171TxSwitch_Run(txsw_ops, Pmr171TxSwitch_DriveOps(txsw_ops), 0); // step 10, after the codec (step 9)
+                Pmr171TxProtect_DriveOn(); // the SWR watchdog counts from here, not from its last tick
 #else
                 RadioManagement_SetPaBias();
 #endif

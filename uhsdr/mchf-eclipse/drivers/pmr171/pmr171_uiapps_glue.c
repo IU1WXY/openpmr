@@ -479,6 +479,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_TUNER_ACCEPT: return pmr171_tuner_accept;
     case ST_R_TUNER_TIME: return pmr171_tuner_time;
     case ST_R_TUNER_STEPS: return pmr171_tuner_steps;
+    case ST_R_TUNER_SEARCH: return pmr171_tuner_search;
     /* menu-out-fix-5: the last ROW_NEXT fields; a bit field's row reads its own bits */
     case ST_R_TXLINE_COL: return ts.spectrum_centre_line_colour;
     case ST_R_SM_ATTACK: return sm.config.alphaSplit.AttackAlpha;
@@ -996,6 +997,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_TUNER_ACCEPT: pmr171_tuner_accept = (uint8_t)v; break;
     case ST_R_TUNER_TIME: pmr171_tuner_time = (uint8_t)v; break;
     case ST_R_TUNER_STEPS: pmr171_tuner_steps = (uint8_t)v; break;
+    case ST_R_TUNER_SEARCH: pmr171_tuner_search = (uint8_t)v; break;
     /* menu-out-fix-5: each bit field or half of a pair changes only its own bits */
     case ST_R_TXLINE_COL: ts.spectrum_centre_line_colour = (uint8_t)v; break;
     case ST_R_SM_ATTACK: sm.config.alphaSplit.AttackAlpha = (uint8_t)v; break;
