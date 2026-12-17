@@ -41,17 +41,17 @@ test('comeBack: already up, nothing tried', async () => {
   assert.equal(tries, 0);
 });
 
-// usb-control: after a restart the page that held control comes back and asks for it again by itself
+// after a restart the page comes back by itself and never asks for control, even if it held it (#95 review)
 function held(answerAt, access = 0) {
   const p = page(answerAt), asked = [];
   let s = null;
   const reconnect = async () => { const ok = await p.reconnect(); if (ok) s = { connected: true, access, askControl: async () => asked.push(1) }; return ok; };
   return { p, asked, o: { reconnect, open: () => !!(s && s.connected), session: () => s, now: p.now, sleep: p.sleep } };
 }
-test('rejoin: held control, the link lost: back and control asked again', async () => {
+test('rejoin: held control, the link lost: back by itself, control not asked (#95 review)', async () => {
   const h = held(2500);
-  assert.equal(await R.rejoin({ ...h.o, had: true, why: 'lost' }), 'asked');
-  assert.equal(h.asked.length, 1);
+  assert.equal(await R.rejoin({ ...h.o, had: true, why: 'lost' }), 'back');
+  assert.equal(h.asked.length, 0);
 });
 test('rejoin: no control held: back by itself, control not asked (app-replug)', async () => {
   const h = held(2500);
@@ -67,9 +67,9 @@ test('rejoin: the radio never back: gone, nothing asked', async () => {
   assert.equal(await R.rejoin({ ...h.o, had: true, why: 'lost', capMs: 3000 }), 'gone');
   assert.equal(h.asked.length, 0);
 });
-test('rejoin: control already given back by the radio: not asked twice', async () => {
+test('rejoin: control already given back by the radio: back, not asked', async () => {
   const h = held(2500, 2);
-  assert.equal(await R.rejoin({ ...h.o, had: true, why: 'lost' }), 'asked');
+  assert.equal(await R.rejoin({ ...h.o, had: true, why: 'lost' }), 'back');
   assert.equal(h.asked.length, 0);
 });
 
@@ -159,4 +159,89 @@ test('replug with a real session: the reconnect sends only the usual start-up (H
   for (const ty of types) assert.ok(first.has(ty), 'sent on reconnect but not on the first connect: ' + ty);
   for (const ty of [O.T.PTT, O.T.CONTROL, O.T.STATE_SET, O.T.TEXT_SEND]) assert.ok(!types.includes(ty), 'sent ' + ty);
   await s.close();
+});
+
+// #95 review: Connect, Disconnect or Demo pressed while an automatic try waits for HELLO. A stand-in port that opens
+// once at a time, like a serial port, and a radio whose HELLO comes when the test says; the page as app.js: one
+// session, the button through R.userTakes.
+function bench() {
+  const port = { vid: 0x5680, pid: 0x5740, serial: 'A2A', holder: null };
+  const hellos = [], sessions = [];
+  let session = null;
+  class StandIn {
+    constructor(p) { this.port = p; this.connected = false; sessions.push(this); }
+    async open() {
+      if (this.port) { if (this.port.holder) throw new Error('The port is already open.'); this.port.holder = this; }
+      const ok = this.port ? await new Promise(r => hellos.push(r)) : true;   // HELLO's answer, when the test gives it
+      if (!ok) throw new Error('The radio did not answer HELLO.');
+      this.connected = true;
+    }
+    async close() { this.connected = false; if (this.port && this.port.holder === this) this.port.holder = null; }
+  }
+  const connect = async p => {   // app.js connect(): the new session replaces the page's, a failed open closes it
+    const s = session = new StandIn(p);
+    try { await s.open(); } catch (e) { await s.close(); }
+  };
+  const reconnect = R.once(() => R.reconnect({ last: port, ports: async () => [port], session: () => session, connect }));
+  let stopped = false;
+  const press = act => R.userTakes({ stop: () => { stopped = true; }, reconnect, session: () => session, act });
+  const tick = () => new Promise(r => setImmediate(r));
+  const answer = async (ok = true) => { await tick(); hellos.shift()(ok); await tick(); };
+  const live = () => sessions.filter(x => x.connected);
+  return { port, hellos, reconnect, connect, press, tick, answer, live, sessions, session: () => session, stopped: () => stopped };
+}
+test('userTakes: Connect during an automatic try that then answers: one session, on the port, the try\'s closed', async () => {
+  const b = bench();
+  const auto = b.reconnect();
+  await b.tick();
+  const pressed = b.press(() => b.connect(b.port));   // the user picks the same port in the picker
+  await b.answer();                                   // the automatic try's HELLO comes
+  assert.equal(await auto, true);
+  await b.answer();                                   // the user's HELLO
+  await pressed;
+  assert.ok(b.stopped());
+  assert.equal(b.sessions.length, 2);
+  assert.deepEqual(b.live(), [b.session()]);
+  assert.equal(b.port.holder, b.session());
+});
+test('userTakes: Disconnect during an automatic try that then answers: no session live, the port closed', async () => {
+  const b = bench();
+  const auto = b.reconnect();
+  await b.tick();
+  const pressed = b.press();
+  await b.answer();
+  await Promise.all([auto, pressed]);
+  assert.ok(b.stopped());
+  assert.deepEqual(b.live(), []);
+  assert.equal(b.port.holder, null);
+});
+test('userTakes: Demo during an automatic try that then answers: only the demo live, the port closed', async () => {
+  const b = bench();
+  const auto = b.reconnect();
+  await b.tick();
+  const pressed = b.press(() => b.connect(null));   // the demo radio: no port
+  await b.answer();
+  await Promise.all([auto, pressed]);
+  assert.deepEqual(b.live(), [b.session()]);
+  assert.equal(b.session().port, null);
+  assert.equal(b.port.holder, null);
+});
+test('userTakes: Connect during the update\'s tries after its restart: none opens the port while the picker is up', async () => {
+  const b = bench();
+  let t = 0, picked;
+  const picker = new Promise(r => { picked = r; });
+  const back = R.comeBack({ reconnect: b.reconnect, open: () => !!(b.session() && b.session().connected),
+    now: () => t, sleep: async ms => { t += ms; await b.tick(); } });
+  await b.tick();
+  await b.answer(false);                  // the radio still restarting: the first try fails
+  const pressed = b.press(async () => { await picker; await b.connect(b.port); });
+  for (let i = 0; i < 10; i++) await b.tick();
+  assert.equal(b.hellos.length, 0, 'a try opened the port while the picker was up');
+  assert.equal(b.port.holder, null);
+  picked();
+  await b.answer();
+  await pressed;
+  assert.equal(await back, true);
+  assert.deepEqual(b.live(), [b.session()]);
+  assert.equal(b.port.holder, b.session());
 });

@@ -190,14 +190,13 @@
     return R.reconnect({ last: lastPort, session: () => session, connect: (port, o) => connect(false, port, o), ports: listPorts });
   });
   // app-replug: after a dropped link, the page reconnects by itself (R.rejoin) until the radio is back or the user
-  // presses Disconnect, Connect or Demo; auto is that wait ({ stopped, by }) while it runs
+  // presses Disconnect, Connect or Demo; auto is that wait ({ stopped }) while it runs
   let auto = null;
-  const stopAuto = by => { if (auto) { auto.stopped = true; auto.by = by; } };   // the last word wins
+  const stopAuto = () => { if (auto) auto.stopped = true; };
   let hush = false;
   let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
   window.pmrApp = { reconnect, session: () => session, why: () => quietWhy };
   function closed(why) {
-    const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin below
     const again = why === 'lost' && !hush && !demo && !!lastPort;   // app-replug: back by itself when the radio is
     stopTicker();
     ui.drops.textContent = ''; ui.drops.hidden = true;
@@ -213,26 +212,26 @@
     session = null; demo = null; modeRow = null; rowAt = -1;
     enableControls();
     if (!hush) say(why !== 'lost' ? 'Disconnected.' : again
-      ? 'The link to the radio dropped. Transmit was stopped. It reconnects by itself when the radio is back; Disconnect stops that.'
+      ? 'The link to the radio dropped. Transmit was stopped. It reconnects by itself when the radio is back, or press Connect; Disconnect stops that.'
       : 'The link to the radio dropped. Transmit was stopped. Connect again when it is back.');
     if (again && (!auto || auto.stopped)) {   // a restart or a pulled cable: back on its own, nothing keyed
-      const me = auto = { stopped: false, by: null };
-      R.rejoin({ had, why, reconnect, last: lastPort, ports: listPorts, session: () => session,
+      const me = auto = { stopped: false };
+      R.rejoin({ why, reconnect, last: lastPort, ports: listPorts, session: () => session,
         open: () => !!(session && session.connected), capMs: 60000, stop: () => me.stopped })
         .then(r => {
           if (auto === me) auto = null;
-          if (r === 'stopped' && me.by === 'off' && session) session.close();   // a try that opened as Disconnect was pressed
-          else if (r === 'asked') say('The radio is back. Control asked for again.');
           if (!session) ui.disconnect.hidden = true;
         });
     }
     ui.disconnect.hidden = !(auto && !auto.stopped);   // while it waits, Disconnect stops the tries
   }
-  ui.connect.onclick = () => { stopAuto('connect'); connect(false); };
-  ui.demo.onclick = () => { stopAuto('demo'); connect(true); };
+  // the buttons first end a running automatic try and close what it opened (R.userTakes)
+  const take = act => R.userTakes({ stop: stopAuto, reconnect, session: () => session, act });
+  ui.connect.onclick = () => take(() => connect(false));
+  ui.demo.onclick = () => take(() => connect(true));
   ui.disconnect.onclick = () => {
-    if (auto && !auto.stopped) { stopAuto('off'); ui.disconnect.hidden = true; say('Disconnected. It won\'t reconnect by itself.'); }
-    if (session) session.close();
+    const waiting = auto && !auto.stopped;
+    take().then(() => { if (waiting) { ui.disconnect.hidden = true; say('Disconnected. It won\'t reconnect by itself.'); } });
   };
   window.addEventListener('pagehide', () => { if (session) session.close(); });
 

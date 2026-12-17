@@ -52,11 +52,11 @@
   // The link dropped by itself (a pulled cable, a restart), not by the user's Disconnect: come back on its own, with
   // the page's usual start-up and nothing more (app-replug, #82). First comeBack for capMs (a restart); then, so a radio
   // whose port stays but doesn't answer isn't asked again every few seconds, a new try only when its port shows up
-  // again after being gone (a replug), for as long as the user lets it. usb-control: a page that held control asks
-  // for it again, which the radio grants at once on "USB control: Allow" (Bluetooth asks the person at the radio).
-  // o: comeBack's (stop() included: the user's Disconnect, Connect or Demo), last and ports() (as reconnect's), had
-  // (the page held control when the link dropped), why ('lost': not the page's own close), session(), replugMs.
-  // Resolves 'none' (nothing to do), 'gone' (no ports to watch, the radio not back), 'stopped', 'back' or 'asked'.
+  // again after being gone (a replug), for as long as the user lets it. It never asks for control: with "USB control:
+  // Allow" the radio would grant it at once, and a replug shouldn't take control by itself (#95 review).
+  // o: comeBack's (stop() included: the user's Disconnect, Connect or Demo), last and ports() (as reconnect's), why
+  // ('lost': not the page's own close), replugMs. Resolves 'none' (nothing to do), 'gone' (no ports to watch, the
+  // radio not back), 'stopped' or 'back'.
   async function rejoin(o) {
     if (o.why !== 'lost') return 'none';
     const stop = o.stop || (() => false), sleep = o.sleep || (ms => new Promise(r => setTimeout(r, ms)));
@@ -70,17 +70,32 @@
       else if (gone) { gone = false; up = await comeBack(Object.assign({}, o, { capMs: o.replugMs || 30000 })); continue; }
       await sleep(o.stepMs || 2000);
     }
-    if (stop()) return 'stopped';
-    if (!o.had) return 'back';
-    const s = o.session();
-    if (s && s.connected && s.access !== 2) await s.askControl();   // 2: Access.CONTROL (oproto.js)
-    return 'asked';
+    return stop() ? 'stopped' : 'back';
   }
   // One reconnect at a time: a caller that asks while one runs (the update's link and rejoin after the same drop)
-  // waits for that one instead of opening the port a second time.
+  // waits for that one instead of opening the port a second time. hold() lets no new try start (each resolves false)
+  // and resolves once the running one has ended; release() undoes one hold().
   function once(fn) {
-    let running = null;
-    return () => running || (running = Promise.resolve().then(fn).finally(() => { running = null; }));
+    let running = null, held = 0;
+    const run = () => (held ? Promise.resolve(false)
+      : running || (running = Promise.resolve().then(fn).finally(() => { running = null; })));
+    run.hold = () => { held++; return running ? running.then(() => {}, () => {}) : Promise.resolve(); };
+    run.release = () => { if (held) held--; };
+    return run;
+  }
+  // The user's Connect, Disconnect or Demo while the page reconnects by itself (rejoin's tries, or the update's after
+  // its restart): no more automatic tries, the running one ended and what it opened closed, then the button's own
+  // action, with no automatic try until that has ended. So the page never has two sessions, nor a port left open with
+  // no live session (#95 review). o: stop() (rejoin's tries stop), reconnect (a once()), session() (the page's),
+  // act() (the button's connect; none for Disconnect).
+  async function userTakes(o) {
+    if (o.stop) o.stop();
+    await o.reconnect.hold();
+    try {
+      const s = o.session();
+      if (s) await Promise.resolve().then(() => s.close()).catch(() => {});
+      if (o.act) await o.act();
+    } finally { o.reconnect.release(); }
   }
   // After HELLO: the page's start-up requests, unless the radio runs the update's writer. Resolves whether they ran.
   async function startUp(ack, steps) {
@@ -93,7 +108,7 @@
   const updateSession = (win, own) => (win && win.pmrApp && win.pmrApp.session ? win.pmrApp.session() : own);
   const updateReconnect = win => () => (win && win.pmrApp && win.pmrApp.reconnect ? win.pmrApp.reconnect() : Promise.resolve(false));
 
-  const api = { UPDATER, isWriter, ids, same, reconnect, RESTART_MS, comeBack, rejoin, once, startUp, updateSession, updateReconnect };
+  const api = { UPDATER, isWriter, ids, same, reconnect, RESTART_MS, comeBack, rejoin, once, userTakes, startUp, updateSession, updateReconnect };
   root.PmrRelink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
