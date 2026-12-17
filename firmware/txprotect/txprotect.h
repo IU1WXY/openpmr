@@ -99,6 +99,8 @@ typedef struct {
     uint8_t  tot_s;          /* TOT-TIMER: 40-60 s, 61 off */
     uint32_t clock;          /* the audio clock (UHSDR's ts.sysclock): must move while keyed */
     uint32_t dt_ms;          /* time since the last tick, in full (SysTick) */
+    uint32_t pre_key_ms;     /* the first keyed tick only: of dt_ms, the part before the PA's drive went on,
+                              * which the SWR watchdog doesn't count; 0: all of dt_ms counts (fail safe) */
     float    fwd_w;          /* the forward power of the swr_new result, W (NaN: unknown, counts as over) */
     _Bool    watt_on;        /* the watt limit on (power-limit) */
     uint8_t  watt_w[2];      /* the limit, [0] HF, [1] VHF/UHF (vu_from_hz), TXPR_WATT_MIN-MAX W */
@@ -133,6 +135,10 @@ typedef struct {
 
 void          txpr_init(txpr_t *p, uint8_t model, uint8_t variant);
 void          txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out);
+/* pre_key_ms for the first keyed tick, from SysTick stamps: the last tick's, this tick's, and the
+ * drive-on's. Inside [last_ms, now_ms]: the part before it. Later than now_ms (the key-up ran in the
+ * same pass, after the tick's ms was taken): all of dt. Earlier than last_ms: 0 (all of dt counts). */
+uint32_t      txpr_pre_drive_ms(uint32_t last_ms, uint32_t now_ms, uint32_t drive_ms);
 txpr_reason_t txpr_keyup(const txpr_t *p);   /* the last tick's answer */
 const char   *txpr_text(txpr_reason_t r);    /* the status text, as the stock names it */
 /* The last watt trip's message, two lines split by '\n', each at most 32 characters:

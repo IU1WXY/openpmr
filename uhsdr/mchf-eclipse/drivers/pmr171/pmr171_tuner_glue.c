@@ -58,6 +58,7 @@ uint8_t pmr171_tuner_auto = PMR171_TUNER_AUTO_OFF;
 uint8_t pmr171_tuner_accept = TUN_ACCEPT_DEFAULT / 10u;
 uint8_t pmr171_tuner_time = TUN_TIME_DEFAULT_MS / 1000u;
 uint8_t pmr171_tuner_steps = TUN_STEPS_DEFAULT / 10u;
+uint8_t pmr171_tuner_search = TUN_SEARCH_STOCK;
 
 static const tun_layout_t *layout(void)
 {
@@ -233,8 +234,11 @@ static void cfg_now(tun_cfg_t *c)
     c->auto_x100 = pmr171_tuner_auto <= PMR171_TUNER_AUTO_OFF ? TUN_AUTO_OFF : (uint16_t)(pmr171_tuner_auto * 10u);
     c->time_limit_ms = (uint16_t)(pmr171_tuner_time * 1000u);
     c->step_limit = (uint16_t)(pmr171_tuner_steps * 10u);
+    c->search = pmr171_tuner_search ? TUN_SEARCH_LONG : TUN_SEARCH_STOCK;
     if (tun_cfg_check(c) != TUN_RES_NONE)
         tun_cfg_default(c);
+    const uint8_t th = ts.vswr_protection_threshold;   /* no match kept over the SWR trip; out of range: the lowest */
+    c->trip_x100 = (uint16_t)((th >= TXPR_SWR_MIN && th <= TXPR_SWR_MAX ? th : TXPR_SWR_MIN) * 100u);
 }
 
 static int setup(void)
@@ -317,7 +321,7 @@ static void end_tune(void)
     if (ts.txrx_mode != TRX_MODE_TX)
         mode_back();   /* else on the next tick in RX (PTT refused till then: Pmr171Tuner_CwHeld) */
     end_res = tn.result;
-    if (end_res == TUN_RES_MATCHED)
+    if (end_res == TUN_RES_MATCHED || end_res == TUN_RES_BYPASS_OK)   /* tuner-stock-search: bypass kept, the band's match cleared */
         rec_dirty = 1;   /* written after the unkey */
     change_n++;
 }
@@ -382,7 +386,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         rd_new = 0;
         tun_tick(&tn, &in, &o);
         apply(&o);
-        if (o.key && !keyed && !busy) {
+        if (o.key && !keyed && !busy && !rly_busy()) {   /* after apply(): never key with relays still to move */
             /* CW and the key-up in one tick: no receive gap in CW for PTT or FT8's restore to act in */
             if (mode_cw() < 0)
                 stop_req = 1;   /* the dial, band or mode moved since the start: no key-up, the tune stops */
