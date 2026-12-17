@@ -37,5 +37,18 @@ No dependencies or permission changes. Out of date: #92's `docs/reports/txprotec
 ## Device steps
 None: no radio, no port, no key-up.
 
+## Round 3: Aram's review of 7acbabfe (commit 33e289d0)
+Host tests: `tools/swd/test_link.py` 76 passed on 33e289d0. Run against 7acbabfe's `link.py` and `steptable.py`, 29 fail: each new case below, and two whose stand-ins changed.
+1. The rest is watched: `pmr171_txlast` is read every 5 s through the rest and again just before each key-up. A record not read, a changed key-up count (the owner's PTT, a restart) or KEYED set ends the run (exit 6) before the next step keys. Test: `test_table_rest_watched_stops_before_next_key_up`, 6 cases; on 7acbabfe each keyed one more step or went on.
+2. SWR 2 after the cut: the ratio rule acts at reflected 1/90 of forward, which is 1/9 (pa-safety §3's SWR 2) before the radio's 0.1 x forward cut. Test: `test_table_swr_limits_of_pa_safety[rec2]`. Finding: on the record's own figure this is about SWR 1.24. Where the radio took only 0.05 x forward or nothing off (SWR under about 1.9 before the cut), the record can't show it, so the rule can stop a run on a match well under 2. Raw counts would settle it, but turning them into watts needs the unit's sensor null and coupling, which the script doesn't read. A question for the owner and Aram.
+3. No SWR reading stops the run: forward under 0.08 W before the meter scale (the meter's floor; `txlast` now gives the scale from the record's `scales` word), or no SWR in the record. `--swr-skip-owner` lets the first step only go on without one, as `run.py tx-row`. Tests: `test_table_swr_limits_of_pa_safety[rec3-rec5]`, `test_table_no_swr_reading_stops_unless_owner_skips_first`, `test_txlast_reads_the_record`.
+Follow-ups:
+- KEYED still set after the hold stops the run by name: `test_table_keyed_after_hold_stops_by_name`.
+- `link.py`: a PTT_STATE off in the closing 0.2 s drain for a reason other than 0 (as asked) or 5 (the link closed) exits 3 and prints the reason: `test_off_in_closing_drain_not_clean`. Aram asked for any reason but 0; 5 is left out because our own BYE can bring it.
+- A keyed time more than 1 s off KEY_S stops the run (`test_table_keyed_time_checked`). KEY_S outside 0 to 50 s, GAP_S of 0 or less, and steps outside 1 to 25 or not rising are refused before anything keys (`test_table_refuses_bad_setup`).
+- Two tests pass on 7acbabfe but fail when their guard is removed (checked by removing each): `test_table_step_exit_code_checked` (link.py step's exit code) and `test_table_link_dies_with_the_table` (`preexec_fn`, read back with `PR_GET_PDEATHSIG`).
+Defaults chosen: the rest is read every 5 s (`POLL_S`); a keyed time may be 1 s off KEY_S (`KEY_TOL_S`).
+Stand-ins changed, no assertion dropped: the table's records now say 0.004 W reflected and SWR 1.14 (the old 0.1 W of 1 W is over the new SWR rule) and a keyed time of KEY_S less 0.1 s. The clean run expects 14 sleeps of 5 s for its two 35 s rests, not [35, 35]. `setup_table` gives one more idle read, and GAP_S 35, as 0 is now refused.
+
 ## Next
-Draft pull request #94; round 2 waits on Aram's re-read. Next step: the next TX sitting the owner OKs runs `LINK_PORT=... tools/swd/steptable.py --owner-watching` from this repository, so a missed key-up's reason is in the log.
+Draft pull request #94; round 3 waits on Aram's re-read and on the question in round 3's item 2. No radio until then. Next step: the owner and Aram answer item 2; then the next TX sitting the owner OKs runs `LINK_PORT=... tools/swd/steptable.py --owner-watching` from this repository.
