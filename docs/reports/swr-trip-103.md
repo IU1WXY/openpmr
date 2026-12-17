@@ -49,10 +49,26 @@ Defaults chosen (in the PMR-171's row, so other models can differ): trip time 12
 
 test_txprotect ok (0 failed); test_hop 77 checks, 0 failed; test_hoprun 16, 0; test_hopsync 56, 0; test_rtsrule 0 failed. Panelsim not run: its stubs did not change. Full host suite not run (merge-check queue).
 
+## Aram's review of #118 (swr-trip-2, `17b0bbb3`)
+
+1. Low forward reads a false SWR: the weighted time now takes only results whose forward, in the stock's own watts (the meter's `fwd_x1_w`, the larger of the two trims, new `trip_fwd_x1_w` and `txpr_in_t.swr_fwd_w`), is at or over the row's floor, `swr_time_fwd_mw` 250. Under it a result neither adds nor takes off. Where 0.25 W comes from: UHSDR's `SWR_MIN_CALC_POWER` (`ui_driver.h`), under which UHSDR's meter keeps the old SWR; the stock's own floor is 0.08 W, where Aram's figures put a perfect load at SWR 6. Worked through `meters_power_scaled` with reflected at its 62-count rest level: at 0.25 W the meter reads 1.96 at coupling 100, 2.86 at 121, 3.26 at 127 and 6.7 at 150. So at couplings from about 125 up the rest level alone still reads over 3 there; the rest level while keyed into a good load is not measured.
+2. A kept SWR counts as new: a kept one (0.05-0.08 W) is under the floor, so it adds nothing. The kept value surviving unkey still feeds the count in a row, as on master and in the stock (not changed).
+3. No ceiling: the time is capped at `swr_trip_ms`, so it is gone after 2.5 s unkeyed.
+4. Outside tuner, 1 s earlier at SWR 8.5 and up: not changed in code; a line for the release notes is in the reply on #118.
+5. Test from the meter's counts: `test_swr_floor` in `test_txprotect.c`, through `meters_feed_pwr_trip` and `txpr_tick`.
+
+Before the change (d32db757's `txprotect.c`, same test) 6 checks fail: SSB voice into a good load trips in syllable 2 at coupling 100 and syllable 1 at 121 (now: none in 30 s); one bad result then 1 s of kept SWR 14 trips in word 1 (now: none in 10); a bad load at 200 counts (0.137 W, under the floor) trips at the 4th result (now: the 25th, as master and the stock); the time is not capped (now: gone after 2.6 s unkeyed). Passing on both: a bad load at steady 800 counts trips at the same result (SWR 14: the 4th; SWR 3.33: the 21st).
+
+The rule kept: the count in a row is unchanged, so no SWR trips later than on master or in the stock. Under the floor it trips later than d32db757 did (the 25th result, not the 4th): that is master's timing.
+
+Tests on `17b0bbb3`: test_txprotect ok (0 failed), test_meters ok, test_rtsrule 0 failed, test_swrsweep 65 checks, 0 failed. Firmware not built (the coordinator queues it). Full host suite not run.
+
 ## Docs made out of date
 
 `docs/reports/tuner-plan.md` row 20 (ours: about 1.25 s); `development/hidden-settings.md` VSWR-THRESHOLD row, if it describes ours; `docs/stock-firmware.md` row 122's "Ours" column could name the time rule. Not changed here.
 
 ## Next
+
+After swr-trip-2: the coordinator's firmware build and merge check of the branch; Aram's re-review of #118.
 
 Firmware build `tools/build-uhsdr.sh firmware-pmr171` started detached at the end; pid and log in the hand-back. Then: a receive-only check is not possible for this; the owner's radio test with an outside tuner and a short key-up into a bad load (TX: needs the owner).
