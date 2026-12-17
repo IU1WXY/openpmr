@@ -181,6 +181,8 @@ static void cfg_now(tun_cfg_t *c)
     c->search = pmr171_tuner_search ? TUN_SEARCH_LONG : TUN_SEARCH_STOCK;
     if (tun_cfg_check(c) != TUN_RES_NONE)
         tun_cfg_default(c);
+    const uint8_t th = ts.vswr_protection_threshold;   /* no match kept over the SWR trip; out of range: the lowest */
+    c->trip_x100 = (uint16_t)((th >= TXPR_SWR_MIN && th <= TXPR_SWR_MAX ? th : TXPR_SWR_MIN) * 100u);
 }
 
 static int setup(void)
@@ -321,7 +323,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         rd_new = 0;
         tun_tick(&tn, &in, &o);
         apply(&o);
-        if (o.key && !keyed && !busy)
+        if (o.key && !keyed && !rly_busy())   /* after apply(): never key with relays still to move */
             ts.tune = RadioManagement_Tune(true);
         else if (!o.key && keyed)
             ts.tune = RadioManagement_Tune(false);
