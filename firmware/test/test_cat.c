@@ -605,7 +605,7 @@ static void t_cw_cat(void)
     CHECK(cat_power_range_step(0, 1, 2) == 0 && cat_power_range_step(1, 0, 2) == 1
           && cat_power_range_step(1, 9, 2) == 1);
     /* power-steps: 0x28 as our step, range 0 d0 / 5, range 1 2 x (d0 / 10) held at 10; the stock's 0 is step 1 */
-    /* power-steps-3: steps 1-25, the same drive rounded down; range 1 at most 12 */
+    /* power-steps-3: steps 1-25, the same drive rounded down; range 1 to 25 too (range-1-hold) */
     CHECK(cat_power_step(0, 100) == 25 && cat_power_step(0, 75) == 18 && cat_power_step(0, 5) == 1 && cat_power_step(0, 0) == 1);
     CHECK(cat_power_step(0, 255) == 25 && cat_power_step(0, 49) == 11);
     /* range-1-hold (issue #15): the stock's 0x28 takes S1 to 10 of /10 on range 1, its full drive, so step 25

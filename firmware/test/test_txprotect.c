@@ -267,8 +267,9 @@ static void test_watt(void)
     CHECK(!strcmp(txpr_text(TXPR_WATT_HIGH), "TX OFF: WATT PROTECTION"), "the short text");
 }
 
-/* range-1-hold (issue #15): on a range-1 radio the drive now rises past step 12; the watt and SWR trips
- * still act at every step 13-25 (a row of 40: the issue's 40 m, 0.1056 at step 12) */
+/* range-1-hold (issue #15): on a range-1 radio the drive now rises past step 12 (a row of 40: the issue's
+ * 40 m, 0.1056 at step 12). txprotect takes no step (txpr_in_t): the watt and SWR trips act on the
+ * reading alone, so one check of each covers every step 13-25 (PR #105 review) */
 static void test_range1_above12(void)
 {
     eepromcal_hfp_t t;
@@ -280,12 +281,12 @@ static void test_range1_above12(void)
         float f = 0.0f;
         CHECK(eepromcal_hfp_factor(EEPROMCAL_MODEL_PMR171, 2, &t, 3, 1, eepromcal_hfp_step(s, 1), &f) && f > f12,
               "range 1, step %u: drive %.4f above step 12's %.4f", s, f, f12);
-        fresh(); swr_auto = 0; in.freq_hz = 7200000u; tick(); key();
-        watt(21.0f, 25); CHECK(!out.unkey, "range 1, step %u: at the 21 W limit, still keyed", s);
-        watt(21.5f, 25); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_WATT_HIGH, "range 1, step %u: watt trip", s);
-        fresh(); in.freq_hz = 7200000u; tick(); key();
-        swr(3.5f, 25); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_VSWR_HIGH, "range 1, step %u: SWR trip", s);
     }
+    fresh(); swr_auto = 0; in.freq_hz = 7200000u; tick(); key();
+    watt(21.0f, 25); CHECK(!out.unkey, "range 1: at the 21 W limit, still keyed");
+    watt(21.5f, 25); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_WATT_HIGH, "range 1: watt trip");
+    fresh(); in.freq_hz = 7200000u; tick(); key();
+    swr(3.5f, 25); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_VSWR_HIGH, "range 1: SWR trip");
 }
 
 static void test_step_down(void)
