@@ -24,5 +24,12 @@ The two firmware follow-ups from Aram's reviews of #79, on top of `app-rx-audio`
 ## Build
 `tools/build-uhsdr.sh firmware-pmr171` on d75416d0, started detached at 01:27 UTC (pid 3467846), waited on the build lock and ended by 01:42 UTC: rc=0, 36 warnings, 0 errors; bank 1 109608 B free (`~/.cache/openpmr-jobs/rxaudio-followups/build1.log`, read by the coordinator; the job's earlier read found it still empty).
 
+## Review round 1 (Aram, on 7a33d5e2; fix-96-1)
+- 601491d6: `oprxa_hold_poll` compares `now_ms - hold_ms` as signed, so a poll whose `now` was read before the FLASH_READ's newer tick keeps the pause instead of wrapping and ending it. New check (a poll 1 ms older than the last read): failed on 7a33d5e2 (4 failed in test_oproto), passes after (oproto: 0 failed).
+- 66b771db: `web/oproto.js` ERRORS[16] has its text; new test in `web/test/rxaudio.test.js` (failed before: ERRORS[16] undefined). rxaudio, oproto, keys-ui and send web tests: 51 pass, 0 fail.
+- Retry question: yes, `read()` in `web/serial-update.js` asks a FLASH_READ again up to 3 tries when no FLASH_DATA comes; a refusal (ERROR) is not asked again.
+- Not changed: the page still shows audio as on during the pause (not a one-line fix).
+- Build on 66b771db: see the PR #96 comment (`~/.cache/openpmr-jobs/fix-96-1/build.log`).
+
 ## Next
 Review; merge on top of #79. Optional: show the pause in `web/rxaudio.js`.
