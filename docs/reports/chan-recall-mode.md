@@ -64,7 +64,8 @@ has `recall()` calling `set_cat_mode()` before `df.tune_new`, and `set_mode()` a
 `tools/build-uhsdr.sh firmware-pmr171`:
 - e2f2b81d (read from the job's log by the coordinator): firmware-pmr171 rc=0 161s warnings=36
   errors=0; layout: bank 1 807140 B used, 110364 B free.
-- 201495d6 (fix-98-1): running, log `~/.cache/openpmr-jobs/fix-98-1/build1.log`.
+- 201495d6 (fix-98-1): firmware-pmr171 rc=0 246s warnings=36 errors=0; layout: bank 1 807308 B
+  used, 110196 B free (168 B more used than e2f2b81d); bool order check 0 failing.
 
 ## Not changed (Aram's follow-ups, on master too)
 - UP, DOWN and the knob reach `recall()` in channel mode with no TX check in this file.
@@ -74,4 +75,4 @@ has `recall()` calling `set_cat_mode()` before `df.tune_new`, and `set_mode()` a
 - The CW-L check expects `cw_lsb` set; #72 and #97 make CW-L plain CW, so it follows them at merge.
 
 ## Next
-Put the 201495d6 build's result here.
+Aram's re-review of 201495d6; the follow-ups above are for separate jobs.
