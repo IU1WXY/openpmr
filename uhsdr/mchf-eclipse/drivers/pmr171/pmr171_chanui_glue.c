@@ -37,7 +37,8 @@ static struct chanui cui;
 static uint8_t cui_ready, cui_dirty, cui_label_shown, list_up;
 static enum chanui_act tx_held = CUI_A_NONE;   /* a close TX forced: its recall waits for RX */
 static const char *cui_note;
-static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, digi_lsb, split, gen, det, power; uint16_t filter; } saved;
+static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, digi_lsb, digital, split, gen, det, power; uint16_t filter; } saved;
+static struct { uint8_t dmod, cw_lsb, digi_lsb, digital; } sc_own;   /* a band scan's own mode, side and DIGI codec */
 static struct scan cui_scan;
 static uint8_t sc_key, sc_mem;
 static uint16_t sc_last = SCAN_NO_MEM;
@@ -71,6 +72,19 @@ static void set_mode(uint8_t dmod, uint8_t cw_lsb, uint8_t digi_lsb)
         RadioManagement_SetDemodMode(dmod);
     }
 }
+
+/* A mode with its DIGI codec (RTTY, PSK), as the mode key sets one: the old codec off first. */
+static void set_mode_dig(uint8_t dmod, uint8_t cw_lsb, uint8_t digi_lsb, uint8_t dig)
+{
+    if (dmod == DEMOD_DIGI) {
+        if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode != dig) RadioManagement_SetDemodMode(DEMOD_USB);
+        ts.digital_mode = dig;
+    }
+    set_mode(dmod, cw_lsb, digi_lsb);
+}
+
+/* TX requested or on: nothing may change the frequency or mode on the air (Aram, #98). */
+static bool keyed(void) { return ts.ptt_req || ts.txrx_mode == TRX_MODE_TX; }
 
 /* The record's modes are the stock CAT modes; WFM, packet and DMR have no UHSDR mode: FM. */
 static void set_cat_mode(uint8_t m)
@@ -135,8 +149,10 @@ static void recall(uint16_t idx)
     const chan_record_t *r = chan_get(idx);
     if (!chanui_in_use(idx)) return;
     if (fm_refused(r->rx_mode)) { cui_note = "FM channel: needs Freq. translation on"; cui_dirty = 1; return; }
-    df.tune_new = Pmr171BandPull_Recall(Pmr171Tune_Clamp(r->rx_hz)); /* applied by the main loop, as a CAT set; OUT-BAND-EN */
+    const uint32_t hz = Pmr171BandPull_Recall(Pmr171Tune_Clamp(r->rx_hz));
+    df.tune_new = hz;                                /* applied by the main loop, as a CAT set; OUT-BAND-EN */
     set_cat_mode(r->rx_mode);                        /* after the frequency: nothing judges by the old dial */
+    df.tune_new = hz;                                /* again: a CW shift that keeps the signal moves the dial */
     set_filter_path(chanui_filter(idx));             /* 0: the mode's, as set_cat_mode left it */
     set_split(r->rx_hz, r->tx_hz);
     set_tones(r->tx_ctcss, r->rx_ctcss);
@@ -175,6 +191,7 @@ static void save_vfo(void)
     saved.dmod = ts.dmod_mode;
     saved.cw_lsb = ts.cw_lsb;
     saved.digi_lsb = ts.digi_lsb;
+    saved.digital = ts.digital_mode;                 /* RTTY or PSK comes back as itself, not plain DIGI */
     saved.gen = (uint8_t)ts.fm_subaudible_tone_gen_select;
     saved.det = (uint8_t)ts.fm_subaudible_tone_det_select;
     saved.power = ts.power_level;
@@ -187,7 +204,8 @@ static void save_vfo(void)
 static void restore_vfo(void)
 {
     df.tune_new = saved.rx;
-    set_mode(saved.dmod, saved.cw_lsb, saved.digi_lsb);
+    set_mode_dig(saved.dmod, saved.cw_lsb, saved.digi_lsb, saved.digital);
+    df.tune_new = saved.rx;                          /* again: the CW shift */
     set_filter_path(saved.filter);
     set_split(saved.rx, saved.split ? saved.other : saved.rx);
     set_tones(saved.gen, saved.det);
@@ -204,6 +222,11 @@ static bool scan_mem(void *ctx, uint16_t idx, struct scan_target *t)
 static bool scan_prio(struct scan_target *t)
 {
     return chanui_prio(pmr171_scan_prio, t) && !fm_refused(t->mode);
+}
+
+static void scan_own_save(void)
+{
+    sc_own.dmod = ts.dmod_mode; sc_own.cw_lsb = ts.cw_lsb; sc_own.digi_lsb = ts.digi_lsb; sc_own.digital = ts.digital_mode;
 }
 
 static void scan_begin(bool mem)
@@ -230,6 +253,7 @@ static void scan_begin(bool mem)
     if (scan_prio(&pt))                             /* SET's priority channel */
         scan_set_priority(&cui_scan, &pt);
     sc_mem = mem;
+    scan_own_save();
     sc_key = cui.scan_dir < 0 ? SCAN_KEY_DOWN : SCAN_KEY_NONE;
     sc_last = SCAN_NO_MEM;
     chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
@@ -238,6 +262,11 @@ static void scan_begin(bool mem)
 
 static void act(enum chanui_act a)
 {
+    if ((a == CUI_A_ENTER || a == CUI_A_LEAVE || a == CUI_A_RECALL) && keyed()) {
+        tx_held = a;                                /* UP, DOWN, the knob, a list close: done at RX */
+        cui_dirty = 1;
+        return;
+    }
     switch (a) {
     case CUI_A_ENTER:     recall(cui.cur); break;
     case CUI_A_LEAVE:     restore_vfo(); break;
@@ -252,6 +281,12 @@ static void act(enum chanui_act a)
     case CUI_A_DRAW:      cui_dirty = 1; break;
     default: break;
     }
+}
+
+/* A recall or VFO restore held by TX, done once the radio is back in RX. */
+static void tx_release(void)
+{
+    if (!keyed() && tx_held != CUI_A_NONE) { const enum chanui_act a = tx_held; tx_held = CUI_A_NONE; act(a); }
 }
 
 static volatile uint8_t cat_mode_req = 0xFFu;   /* CAT 0x42's request: 0 VFO, 1 channel, 0xFF none */
@@ -389,7 +424,9 @@ static void scan_tick(void)
     const struct scan_out o = scan_step(&cui_scan, &in);
     if (o.retune) {
         df.tune_new = o.hz;
-        if (sc_mem || o.mode != mode_to_cat(ts.dmod_mode)) set_cat_mode(o.mode);   /* a band scan's priority channel too */
+        if (sc_mem || o.on_prio) set_cat_mode(o.mode);   /* a channel's mode: a band scan's priority channel too */
+        else set_mode_dig(sc_own.dmod, sc_own.cw_lsb, sc_own.digi_lsb, sc_own.digital);   /* the band's: the scan's own */
+        df.tune_new = o.hz;                             /* again: the CW shift */
         if (o.active) { chanui_scan_hz(&cui, o.hz); cui_dirty = 1; }   /* the scan line shows it */
     }
     if (!o.active) {
@@ -417,7 +454,7 @@ void Pmr171ChanUi_Tick(void)
         if (list_up) list_hide();
         cui_dirty = 1;
     }
-    if (!tx && tx_held != CUI_A_NONE) { const enum chanui_act a = tx_held; tx_held = CUI_A_NONE; act(a); }
+    tx_release();
     if (cat_mode_req != 0xFFu) {        /* CAT 0x42 (link-fix): 1 channel mode without the list, 0 VFO mode */
         const uint8_t want = cat_mode_req;
         cat_mode_req = 0xFFu;
