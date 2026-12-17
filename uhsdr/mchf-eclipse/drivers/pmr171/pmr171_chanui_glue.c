@@ -42,6 +42,7 @@ static struct { uint8_t dmod, cw_lsb, digi_lsb, digital; } sc_own;   /* a band s
 static struct scan cui_scan;
 static uint8_t sc_key, sc_mem;
 static uint16_t sc_last = SCAN_NO_MEM;
+static struct { uint8_t on, cat, mode; uint32_t hz; } sc_ret;   /* a scan's retune PTT came before: done at RX */
 
 #define QN 8u
 static volatile uint8_t q_key[QN], q_head, q_tail;
@@ -289,10 +290,21 @@ static void act(enum chanui_act a)
     }
 }
 
-/* A recall or VFO restore held by TX, done once the radio is back in RX. */
+/* A scan's frequency and mode: a channel's (cat), or the band scan's own. */
+static void scan_retune(uint32_t hz, uint8_t mode, bool cat)
+{
+    df.tune_new = hz;
+    if (cat) set_cat_mode(mode);                    /* a channel's mode: a band scan's priority channel too */
+    else set_mode_dig(sc_own.dmod, sc_own.cw_lsb, sc_own.digi_lsb, sc_own.digital);   /* the band's: the scan's own */
+    df.tune_new = hz;                               /* again: the CW shift */
+}
+
+/* A scan's retune, then a recall or VFO restore, held by TX: done once the radio is back in RX. */
 static void tx_release(void)
 {
-    if (!keyed() && tx_held != CUI_A_NONE) { const enum chanui_act a = tx_held; tx_held = CUI_A_NONE; act(a); }
+    if (keyed()) return;
+    if (sc_ret.on) { sc_ret.on = 0; scan_retune(sc_ret.hz, sc_ret.mode, sc_ret.cat); cui_dirty = 1; }
+    if (tx_held != CUI_A_NONE) { const enum chanui_act a = tx_held; tx_held = CUI_A_NONE; act(a); }
 }
 
 static volatile uint8_t cat_mode_req = 0xFFu;   /* CAT 0x42's request: 0 VFO, 1 channel, 0xFF none */
@@ -429,10 +441,10 @@ static void scan_tick(void)
     sc_key = SCAN_KEY_NONE;
     const struct scan_out o = scan_step(&cui_scan, &in);
     if (o.retune) {
-        df.tune_new = o.hz;
-        if (sc_mem || o.on_prio) set_cat_mode(o.mode);   /* a channel's mode: a band scan's priority channel too */
-        else set_mode_dig(sc_own.dmod, sc_own.cw_lsb, sc_own.digi_lsb, sc_own.digital);   /* the band's: the scan's own */
-        df.tune_new = o.hz;                             /* again: the CW shift */
+        const bool cat = sc_mem || o.on_prio;
+        if (keyed()) {                                  /* PTT first (the priority visit's return): at RX (Aram, #108) */
+            sc_ret.on = 1; sc_ret.hz = o.hz; sc_ret.mode = o.mode; sc_ret.cat = cat;
+        } else scan_retune(o.hz, o.mode, cat);
         if (o.active) { chanui_scan_hz(&cui, o.hz); cui_dirty = 1; }   /* the scan line shows it */
     }
     if (!o.active) {
@@ -456,7 +468,8 @@ void Pmr171ChanUi_Tick(void)
      * state is only read; the close's recall or VFO restore waits for RX. */
     const bool tx = ts.txrx_mode == TRX_MODE_TX;
     if (tx && !cui.scanning && chanui_in_list(&cui)) {
-        tx_held = chanui_key(&cui, CUI_K_AF_LONG);
+        const enum chanui_act a = chanui_key(&cui, CUI_K_AF_LONG);
+        if (a != CUI_A_NONE && a != CUI_A_DRAW) tx_held = a;   /* a DRAW never replaces a waiting restore (Aram, #108) */
         if (list_up) list_hide();
         cui_dirty = 1;
     }
@@ -475,7 +488,8 @@ void Pmr171ChanUi_Tick(void)
     while (q_tail != q_head) {
         const uint8_t k = q_key[q_tail % QN];
         q_tail++;
-        if (k == CUI_K_AF_LONG && cui.state == CUI_VFO && !cui.scanning) save_vfo();
+        /* the VFO saved, unless a restore waits for RX: the radio is still on the channel (Aram, #108) */
+        if (k == CUI_K_AF_LONG && cui.state == CUI_VFO && !cui.scanning && tx_held != CUI_A_LEAVE) save_vfo();
         else if (k == CUI_K_AF_LONG && cui.state == CUI_CHAN && !cui.scanning) {   /* a save from the list: the radio now */
             struct chanui_vfo v;
             read_vfo(&v);
