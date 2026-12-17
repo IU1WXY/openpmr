@@ -3,7 +3,7 @@
 Brief `~/.local/state/openpmr/briefs/cw-pitch.md`. Read at base `07961821` (master). No code change, no host test, no build: the stage that cuts the carrier is analog and not in the code, and the fix the brief names would move the CW sidetone (point 3), which needs the owner's answer first. The brief allows this hand-back ("don't change the drive blind").
 
 ## The radio's answer (16 Dec 2026, tx-plan rows 14-15, from the brief)
-40 m (from the plan, not a record), straight key, step 25: pitch 400 Hz 3.3 W, 1500 Hz 23 W (-8.4 dB between them); step 5 at 1500 Hz 0 W. FM at step 25 gives 14-27 W by band, about 23 W on 40 m (`docs/reports/power-run-16dec.md`).
+40 m (from the plan, not a record), straight key, step 25: pitch 400 Hz 3.3 W, 1500 Hz 23 W (-8.4 dB in power between them, about 5.7 dB in drive: see section 2); step 5 at 1500 Hz 0 W (no sign of the pitch: FM at step 5 on 40 m also reads 0 W). FM at step 25 gives 14-27 W by band, about 23 W on 40 m (`docs/reports/power-run-16dec.md`).
 
 ## 1. Where the carrier sits now (read in code, high)
 - CW transmits at zero IF: `RadioManagement_IsTxAtZeroIF` is true for CW (`uhsdr/mchf-eclipse/drivers/ui/radio_management.c:857-860`), so no translate in TX (`:891-894`), and the Si5351 gets no offset in CW (`firmware/txcarrier/txcarrier.c:303`).
@@ -17,9 +17,12 @@ Ruled out by reasoning from the code (inference, high):
 - The Si5351 and TX IF placement: CLK2 doesn't change with the pitch in CW, so it can't make watts follow the pitch.
 - The exciter's IF filter: CW's IF is TX IF plus or minus the pitch, FM's is TX IF exactly (the 9 Dec IF sweep found the pass at the unit's own IF, `docs/reports/txif-import.md`). A filter centred there would favour 400 Hz over 1500 Hz, the opposite of what was measured. An off-centre or narrow filter isn't ruled out: its shape is not known.
 
-Left, not known: the analog chain from the codec's DAC to the exciter's I/Q mixer (the DAC's output coupling, the GS8554 stage and the analog switches, `docs/hardware-reference.md:732`, `:744`), which carries the I/Q at audio frequency. A high-pass anywhere there (a coupling capacitor, say) cuts a 400 Hz baseband carrier and passes FM's 12 kHz. That fits the pitch result, but no schematic or measurement names the part. Two things it doesn't explain: step 5 at 1500 Hz giving 0 W (a high-pass scales, it doesn't zero; the meter's floor is one possibility, not checked), and the band pattern in `docs/reports/cw-drive-2.md` (40 m and 12 m 0.40 of FM, 80 m 0.81): a baseband high-pass is the same on every band. So the pitch explains part of the gap at most.
+Left, not known: the analog chain from the codec's DAC to the exciter's I/Q mixer (the DAC's output coupling, the GS8554 stage and the analog switches, `docs/hardware-reference.md:732`, `:744`), which carries the I/Q at audio frequency. A high-pass anywhere there (a coupling capacitor, say) cuts a 400 Hz baseband carrier and passes FM's 12 kHz. That fits the pitch result, but no schematic or measurement names the part. Aram's review (#110, arithmetic on `power-steps-16dec.md` and `power-run-16dec.md`, not re-derived here) corrects two points I had as misfits:
+- Step 5 at 0 W says nothing about the pitch: FM at step 5 on 40 m also reads 0 W on that meter (`power-steps-16dec.md`, 40 m steps 1-6 all 0).
+- The band pattern fits a high-pass once watts are turned into drive. Taking the FM step that gives each band's CW watts, the CW drive is down about 3.6 dB on 160 m, 3.3 on 80 m, 3.2 on 40 m, 3.0 on 20 m and 2.7 on 17 m: a gap of about 3 to 4 dB on all five bands in the step table, so one high-pass in the baseband fits all of them. 40 m looks far worse in watts (0.40 of FM in `docs/reports/cw-drive-2.md`) only because its power is still climbing at step 25, while the other bands have flattened.
+- The 8.4 dB between 400 and 1500 Hz is output power. 3.3 W on 40 m is FM step 13 (`power-steps-16dec.md`), so the drive difference is about 5.7 dB (Aram's figure). A first-order high-pass somewhere under 1 kHz would fit that roughly. This is a model, not a measurement: no part is named.
 
-Side finding (read in code, high): DIGI on this radio also goes out at zero IF with its audio as the baseband (`tx_processor.c:851`, `:878`, translate 0), so a digital mode with a low audio tone gets the same cut. FT8 near 1500 Hz is less affected than RTTY or PSK at low audio offsets, if the cut is the one above.
+Side finding (read in code, high; corrected after Aram's review): only RTTY and PSK (and FreeDV where built) go out at zero IF with their tone as the baseband (`RadioManagement_IsTxAtZeroIF`, `radio_management.c:857-871`; `tx_processor.c:851`, `:878`, translate 0), so those get the same cut at a low tone, if the cut is the one above. Other digital modes such as FT8 run in USB, translated, and are not affected. My first text said "DIGI" for all of them, which was wrong.
 
 ## 3. The fix, and why it waits for an answer
 Design, for a fresh job once the owner answers. Not built.
@@ -41,7 +44,13 @@ Why not built:
 1. Steps 5 and 25, pitch 400, 750 and 1500 Hz, 3 s each: your watts, and a second receiver's reading of where the carrier lands (on 7.030 MHz, or which side and how far). Also `run.py diag`'s last key-up record each time.
 2. During each key-down in row 1: does the speaker play a tone, and does it follow the pitch? If yes, the speaker hears the I channel (question 1).
 3. Same as row 1 at step 25, pitch 750, offset mode 6 (CW-U shift): the second receiver's reading. By the model it lands on the dial.
-4. If row 1's watts follow the pitch again: USB (translated) and DIGI (zero IF) at step 25 with a single 400 Hz audio tone from the computer, 3 s each. DIGI low and USB at full power puts the cut near DC in the baseband, the analog I/Q chain. On Aram's bench, a scope on the codec's line-out and on the mixer's I input at 400 and 1500 Hz would name the stage directly.
+4. If row 1's watts follow the pitch again: USB (translated) and RTTY or PSK (zero IF) at step 25, 3 s each, RTTY or PSK at a low tone and at 1500 Hz, USB with a single 400 Hz audio tone from the computer. Not DIGI with no codec: it doesn't go out at zero IF, and by Aram's reading of `tx_processor.c` it sends no computer audio, so it would read 0 W and seem to prove the cut. A scope on the codec's line-out and the mixer's I input at 400 and 1500 Hz would name the stage, for whoever has the radio open.
+5. Put FM at the same steps beside every CW result, so the rows compare in drive and not only in watts.
+
+What each result means (Aram's list):
+- The same drop in dB on every band, already there at the codec's output or just after it: the baseband (a high-pass between the codec and the mixer).
+- A change between CW-U and CW-L: the IF side.
+- No drop at the codec's output but one at the mixer's I input: the part between them.
 
 ## Checks
 No code change, so no tests, no build. Owed by the fix job: the host tests above, then `tools/build-uhsdr.sh firmware-pmr171`.
