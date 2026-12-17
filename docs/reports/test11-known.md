@@ -1,6 +1,6 @@
 # test11-known: two known bugs of test.11 in the public text
 
-Branch of PR #59 (draft). Text commit: `ed10db70` (README.md known bugs, docs/public/release-notes-test11.md known issues). Docs only; no build, no tests, no radio. The release itself is not touched.
+Branch of PR #59 (draft). Text commits: `ed10db70`, `cf299bbd`, and the README catch-up after it (README.md known bugs, docs/public/release-notes-test11.md known issues). Docs only; no build, no tests, no radio. The release itself is not touched.
 
 ## What was added
 Both bullets sit after the 40 m meter bullets, with the TX marker, in both files.
