@@ -27,6 +27,7 @@ extern uint8_t pmr171_pa_temp_limit;
 /* 0: a key-up is allowed; else the refusal's reason (txpr_reason_t), its text shown
  * once by the next tick.  While keyed only a trip refuses. */
 int         Pmr171TxProtect_KeyUp(void);
+void        Pmr171TxProtect_DriveOn(void);   /* the key-up's drive went on (step 10): the SWR watchdog's start */
 /* A new SWR result (from the meters glue). */
 void        Pmr171TxProtect_SwrResult(float swr, float fwd_w);   /* and its forward power, W */
 /* For the link's TX_STATE (power-limit): the last result's untrimmed SWR, and the watt limit at hz

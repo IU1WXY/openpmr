@@ -51,10 +51,25 @@ static _Bool swr_over(float swr, uint8_t threshold)
     return !(swr >= 1.0f && swr <= (float)threshold);
 }
 
+uint32_t txpr_pre_drive_ms(uint32_t last_ms, uint32_t now_ms, uint32_t drive_ms)
+{
+    const uint32_t dt = now_ms - last_ms;
+    const uint32_t before = drive_ms - last_ms;
+    if (before <= dt)
+        return before;                  /* the drive went on inside this tick's span */
+    /* after now_ms: all of dt was before the drive; the time from now_ms to the drive-on is then
+     * counted as keyed by the next tick (the safe side, at most one main-loop pass).
+     * Before last_ms (wrapped, a stale stamp): nothing is left out. */
+    return (int32_t)before > 0 ? dt : 0u;
+}
+
 void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
 {
     const txpr_board_t *b = p->b;
     const _Bool keyed = in->keyed;
+    /* the first keyed tick's dt_ms began before the key-up: the SWR watchdog counts only the part
+     * after the drive went on; every later keyed tick counts in full (a stall while keyed) */
+    const uint32_t pre = (keyed && !p->was_keyed) ? (in->pre_key_ms < in->dt_ms ? in->pre_key_ms : in->dt_ms) : 0u;
     *out = (txpr_out_t){ .keyup = TXPR_OK, .tripped = TXPR_OK };
 
     if (!keyed || !p->was_keyed) {   /* each key-up starts the timer and the count afresh */
@@ -121,7 +136,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         /* the SWR result watchdog, with the threshold on and outside the scan */
         if (in->swr_new || in->swr_scan || !swr_ok)
             p->swr_wait_ms = 0;
-        else if ((p->swr_wait_ms = sat_add(p->swr_wait_ms, in->dt_ms)) >= TXPR_SWR_STALL_MS
+        else if ((p->swr_wait_ms = sat_add(p->swr_wait_ms, in->dt_ms - pre)) >= TXPR_SWR_STALL_MS
                  && p->latch == TXPR_OK)
             p->latch = TXPR_NO_SWR;
         if (p->latch != TXPR_OK) {
