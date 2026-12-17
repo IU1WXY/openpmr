@@ -3844,6 +3844,13 @@ def on_stop(signum, frame):
 
 
 def main(argv=None):
+    av = sys.argv[1:] if argv is None else argv
+    if av[:1] == ["tx-row"]:        # one call per TX radio row (docs/device-runs.md, TX rows): tools/swd/txrows.py
+        spec = importlib.util.spec_from_file_location("pmr171_txrows", os.path.join(os.path.dirname(
+            os.path.abspath(__file__)), "txrows.py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return m.main(av[1:])
     ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
                                  "has each row.")
     ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS + NOR_ROWS + SCREEN_ROWS)

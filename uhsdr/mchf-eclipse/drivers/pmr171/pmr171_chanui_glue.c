@@ -51,7 +51,7 @@ static uint8_t mode_to_cat(uint8_t dmod)
 {
     switch (dmod) {
     case DEMOD_LSB:  return CAT_M_LSB;
-    case DEMOD_CW:   return ts.cw_lsb ? CAT_M_CWL : CAT_M_CWR;
+    case DEMOD_CW:   return CAT_M_CWR;   /* sideband-free round 5: CW has no side */
     case DEMOD_AM: case DEMOD_SAM: return CAT_M_AM;
     case DEMOD_FM:   return CAT_M_NFM;
     case DEMOD_DIGI: return CAT_M_DIGI;
@@ -63,7 +63,7 @@ static uint8_t mode_to_cat(uint8_t dmod)
  * RadioManagement_IsApplicableDemodMode: its LSB/USB auto-select judged the side by df.tune_new, the
  * dial before the recall, and its mode skips are the mode key's, so a recall could stay in the old
  * mode and a TX go out in it. FM still needs the I/Q shift. */
-static void set_mode(uint8_t dmod, uint8_t cw_lsb, uint8_t digi_lsb)
+static void set_mode_sides(uint8_t dmod, uint8_t cw_lsb, uint8_t digi_lsb)
 {
     if (dmod == DEMOD_FM && ts.iq_freq_mode == FREQ_IQ_CONV_MODE_OFF) return;
     if (dmod != ts.dmod_mode || cw_lsb != ts.cw_lsb || digi_lsb != ts.digi_lsb) {
@@ -80,28 +80,34 @@ static void set_mode_dig(uint8_t dmod, uint8_t cw_lsb, uint8_t digi_lsb, uint8_t
         if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode != dig) RadioManagement_SetDemodMode(DEMOD_USB);
         ts.digital_mode = dig;
     }
-    set_mode(dmod, cw_lsb, digi_lsb);
+    set_mode_sides(dmod, cw_lsb, digi_lsb);
 }
 
 /* TX requested or on: nothing may change the frequency or mode on the air (Aram, #98). */
 static bool keyed(void) { return ts.ptt_req || ts.txrx_mode == TRX_MODE_TX; }
 
+/* the mode with the DIGI side in use (sideband-free, #72: RTTY and PSK keep the user's side) */
+static void set_mode(uint8_t dmod, uint8_t cw_lsb)
+{
+    set_mode_sides(dmod, cw_lsb, ts.digi_lsb);
+}
+
 /* The record's modes are the stock CAT modes; WFM, packet and DMR have no UHSDR mode: FM. */
 static void set_cat_mode(uint8_t m)
 {
     switch (m) {
-    case CAT_M_LSB:  set_mode(DEMOD_LSB, ts.cw_lsb, ts.digi_lsb); break;
-    case CAT_M_USB:  set_mode(DEMOD_USB, ts.cw_lsb, ts.digi_lsb); break;
-    case CAT_M_CWR:  set_mode(DEMOD_CW, 0, ts.digi_lsb); break;
-    case CAT_M_CWL:  set_mode(DEMOD_CW, 1, ts.digi_lsb); break;
-    case CAT_M_AM:   set_mode(DEMOD_AM, ts.cw_lsb, ts.digi_lsb); break;
+    case CAT_M_LSB:  set_mode(DEMOD_LSB, ts.cw_lsb); break;
+    case CAT_M_USB:  set_mode(DEMOD_USB, ts.cw_lsb); break;
+    case CAT_M_CWR:  set_mode(DEMOD_CW, 0); break;
+    case CAT_M_CWL:  set_mode(DEMOD_CW, 0); break;   /* a stock CW-L record: CW (round 5) */
+    case CAT_M_AM:   set_mode(DEMOD_AM, ts.cw_lsb); break;
     case CAT_M_DIGI: { /* plain DIGI, no codec, unless a DIGI mode is on already. The record holds no side:
                         * RTTY or PSK staying on keeps the side in use, plain DIGI is USB (Aram, #98) */
         const bool keep = ts.dmod_mode == DEMOD_DIGI && ts.digital_mode != DigitalMode_None;
         if (!keep) ts.digital_mode = DigitalMode_None;
-        set_mode(DEMOD_DIGI, ts.cw_lsb, keep ? ts.digi_lsb : 0); break;
+        set_mode_sides(DEMOD_DIGI, ts.cw_lsb, keep ? ts.digi_lsb : 0); break;
     }
-    default:         set_mode(DEMOD_FM, ts.cw_lsb, ts.digi_lsb); break;
+    default:         set_mode(DEMOD_FM, ts.cw_lsb); break;
     }
 }
 
