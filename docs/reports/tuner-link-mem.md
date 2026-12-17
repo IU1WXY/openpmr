@@ -31,10 +31,10 @@ Brief: `~/.local/state/openpmr/briefs/tuner-link-mem.md` (tuner-gap J3). Branch 
 - The radio row's message is unchanged (done or busy); it could show the reason later.
 
 ## Build
-- `tools/build-uhsdr.sh firmware-pmr171`: see the hand-back for its pid and log, or "owed" when a merge check ran.
+- `tools/build-uhsdr.sh firmware-pmr171`: owed. A merge check held the build machine at hand-back (11:1x UTC), so it was not started (no build left waiting on the lock). The glue changes are not compiled yet.
 
 ## Docs made out of date
 - None found. `docs/reports/tuner-memory.md` "The app and the radio" said the id and frame were for this job; they are set now.
 
 ## Next
-- Draft PR with base `tuner-memory-build`; retarget to master after #83 merges.
+- Draft PR #115, base `tuner-memory-build`; retarget to master after #83 merges. Next step: run `tools/build-uhsdr.sh firmware-pmr171` in this worktree once no merge check runs.
