@@ -114,7 +114,7 @@ int main(void)
     ts.flags2 = FLAGS2_FM_MODE_ENABLE;
     ts.demod_mode_disable = DEMOD_CW_DISABLE | DEMOD_AM_DISABLE | DEMOD_DIGI_DISABLE;   /* mode skips */
     dial(14200000u, DEMOD_USB, 0, 0, &b20);
-    recall(4); CHECK(ts.dmod_mode == DEMOD_CW && ts.cw_lsb == 1);
+    recall(4); CHECK(ts.dmod_mode == DEMOD_CW && ts.cw_lsb == 0);   /* CW has no sideband (#72): a CW-L record recalls as CW */
     dial(14200000u, DEMOD_USB, 0, 0, &b20);
     recall(7); CHECK(ts.dmod_mode == DEMOD_AM);
     dial(7100000u, DEMOD_LSB, 0, 1, &b20);                  /* DIGI: the record holds no side: USB */
