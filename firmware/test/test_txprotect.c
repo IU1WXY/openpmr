@@ -490,6 +490,7 @@ static void test_meters_fed(void)
 
 int main(void)
 {
+    CHECK(TXPR_WATT_HF_DEFAULT == 25 && TXPR_WATT_VU_DEFAULT == 6, "the watt limit defaults: 25 W HF, 6 W VHF/UHF (17 Dec 2026)");
     test_meters_fed();
     test_temp();
     test_temp_setting();

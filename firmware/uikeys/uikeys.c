@@ -83,7 +83,7 @@ static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
     [UK_P_PA] = { "Power", UK_PA, 6, {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
         NUM("Power step", "", 1, 25, 1, 5, PWR, UK_PWR_STEP),
         /* keys-ind: the Transmit group's power rows, their ranges and defaults (settings.c 672-674, 490, 313) */
-        OPT("Watt limit", o_offon, 1, SET, UK_SET_WATT_ON), NUM("HF limit", " W", 1, 50, 1, 21, SET, UK_SET_WATT_HF),
+        OPT("Watt limit", o_offon, 1, SET, UK_SET_WATT_ON), NUM("HF limit", " W", 1, 50, 1, 25, SET, UK_SET_WATT_HF),
         NUM("VHF/UHF limit", " W", 1, 50, 1, 6, SET, UK_SET_WATT_VU), OPT("TX range", o_txrange, 0, SET, UK_SET_TX_RANGE),
         OPT("Tune power", o_tunepwr, 25, SET, UK_SET_TUNE_PWR) } },
     [UK_P_CW] = { "CW keyer", UK_BAND, 4, {
