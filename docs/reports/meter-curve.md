@@ -29,7 +29,7 @@ Brief `meter-curve` (17 Dec 2026). Branch `meter-curve` from master `07961821`. 
 - Passed on `b00e8465`: test_meters 0 failures, test_txprotect 0, test_pwrtab 0, test_settings 0 of 6433129, test_uiapps 0 of 68257. A first help text ran to 4 lines and failed test_settings 11 times; shortened.
 - For the coordinator: `test_meter_scale`, `test_meter_floors` and `test_followup` check today's figure (the scale on the stock's watts, 14.12 x F). They now run on the PMR-171 row with its HF curve set to 0 (`today_init`, 6 `meters_init` calls swapped). Every assertion is unchanged. On the curved row, 10 of them failed, by design.
 - Not run: panelsim (the help text changed), the full host suite, hamlib.
-- Build owed: `tools/build-uhsdr.sh firmware-pmr171` was not started. Two merge checks were running (17 Dec, about 09:00 UTC), and the brief holds heavy runs while one does.
+- Build owed: `tools/build-uhsdr.sh firmware-pmr171` was not started. Two merge checks were running (17 Dec, 08:35 UTC), and the brief holds heavy runs while one does.
 
 ## Next
 - The build above once no merge check runs; then the radio rows below.
