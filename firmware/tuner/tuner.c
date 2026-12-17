@@ -814,7 +814,7 @@ _Bool tun_recall_due(const tun_t *t, const tun_due_in_t *d)
 
 uint32_t tun_key_wait_ms(uint16_t settle_ms)
 {
-    return 3u * TUN_RLY_N * TUN_RLY_HOLD_MS + settle_ms + TUN_KEY_SPARE_MS;
+    return 2u * TUN_RLY_N * TUN_RLY_HOLD_MS + settle_ms + TUN_KEY_SPARE_MS;
 }
 
 _Bool tun_rly_quiet(const tun_rly_t *r, uint16_t settle_ms)

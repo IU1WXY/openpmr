@@ -347,8 +347,7 @@ typedef struct { uint32_t t0, last; uint8_t on; } tun_kwait_t;
 #define TUN_KEY_GAP_MS   200u
 #define TUN_KEY_SPARE_MS 200u
 tun_gate_t tun_key_gate(tun_kwait_t *w, uint32_t now_ms, _Bool quiet, _Bool due, uint32_t limit_ms);
-/* the wait's limit: every relay moved once (a pulse and its end, one 10 ms tick each, and the pulse's own
- * 10 ms strobe, fix-104-2), the settle, a spare */
+/* the wait's limit: every relay moved once (a pulse and its end, one 10 ms tick each), the settle, a spare */
 uint32_t tun_key_wait_ms(uint16_t settle_ms);
 /* fix-104-1 (#104 review, points 3 and 5): 1 when the next tick switches in another match: the tuner turned
  * on or off, a new band, a recall asked for, or a dial move to another stored match.  The key-up waits for it
