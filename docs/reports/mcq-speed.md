@@ -12,12 +12,9 @@ From the meter-users check of 16 Dec (dc5539cb, start 22:28:12Z, end 23:25:51Z, 
 | pin checks, flash free, app sizes, txtick check | 22:39:56 | about 19 s | panelsim's first file |
 | `tools/panelsim/check.py` | 22:52:36 | 12 min 40 s | `build/mc-panelsim.log` |
 | rfswitch, boardio, boardchips, pinmap checks | 22:54:11 | 15, 19, 15, 46 s | their `build/mc-*.log` |
-| swd tests | about 23:00:32 | about 6 min 21 s | txtick test cache written |
-| txtick tests | about 23:00:42 | about 10 s | firmware check's first file |
-| firmware check test | 23:12:40 | about 12 min | timing file |
-| firmware hamlib | 23:13:44 | 64 s | timing file |
-| pmr171 tests | 23:14:07 | 23 s | timing file |
-| web tests, page load, layout | 23:16:45 | 25 s, 8 s, 2 min 5 s | timing file |
+| swd tests, txtick tests | about 23:00:42 | about 6 min 21 s, 10 s | txtick test cache; firmware check's first file |
+| firmware check test, hamlib | 23:13:44 | about 12 min, 64 s | timing file |
+| pmr171 tests, web tests, page load, layout | 23:16:45 | 23 s, 25 s, 8 s, 2 min 5 s | timing file |
 | app cargo tests | 23:24:09 | 7 min 24 s | timing file |
 | mockup render, closing checks | 23:25:51 | 1 min 41 s, 1 s | timing file |
 
@@ -37,44 +34,47 @@ file under `build/mc-lanes/`; when all are done they go into `build/merge-check.
 | fw | firmware check test, then hamlib (`firmware/build` only) | about 13 min 5 s |
 | cargo, after builds | app cargo tests (`app/target` only) | 7 min 24 s |
 
-What was checked for "share no files": `firmware/Makefile` builds nothing next to its sources and reads only the
-fork's sources; the fork build leaves only `.o`/`.d` files and `build-ftl/` in `uhsdr/`, and its `.o` files in
-`firmware/` are its own (removed by its `clean-firmware`); panelsim builds into `build/panelsim`; txtick reads sources.
-The cargo tests start when the builds end, so the two biggest compiles don't overlap (memory: 15 GB on this machine).
-
-Every result line is kept. Added: `lanes rc=` (each lane's exit, so a killed lane fails the check) and
-`phase lines missing (...) rc=` (each of the 26 phase lines must be there; the result names the missing ones).
-`fx_tx`, `uhsdr dirty`, head moved and tracked files changed stay last, in that order. New file: `build/merge-check-times.txt`, the time each phase ended.
+Checked for "share no files": `firmware/Makefile` builds nothing next to its sources; the fork build leaves only its
+own `.o`/`.d` files and `build-ftl/`; panelsim builds into `build/panelsim`; txtick reads sources. Cargo starts when
+the builds end, so the two biggest compiles don't overlap (15 GB of memory here).
+Every result line is kept. Added: `lanes rc=`, `lanes joined rc=` and `result lines missing rc=` (round 2 below).
+New file: `build/merge-check-times.txt`, the time each phase ended.
 
 ## Time expected after
 
-At least about 19 min: the longest lane is builds then cargo, 11 min 25 s plus 7 min 24 s. The others run about
-11 to 13 min. How much four lanes beside a `-j8` niced build stretch each other is not known; the coordinator's
-queued check of this branch gives the real time, phase by phase.
+At least about 19 min (builds then cargo: 11 min 25 s plus 7 min 24 s). How much the lanes stretch each other is not
+known; the real run gives it, phase by phase.
+
+## Round 2: Aram's review of a814fe37 (5a02d0a1, a2cd71c9)
+
+1. Blocking: the 26 phase lines and 8 more (start counts, submodules, lanes, join, fx_tx, uhsdr dirty, head moved,
+   tracked files) are looked for in `build/merge-check.txt` itself, each starting a line and with an `rc=` digit. A
+   failed joining `cat` gives `lanes joined rc=1`. Both go into the verdict in the shell too, so they fail the check
+   even when their own line was lost.
+2. The verdict's `awk` must succeed, or the result is `FAIL: verdict awk rc=N`; the line check's `awk` likewise.
+3. `PMR171_BUILD_CPU_WAIT=0` skips only `busy()`'s CPU test (`tools/build-uhsdr.sh`); the merge check sets it on its five
+   builds alone; other callers wait as before. Default chosen: those builds wait for no CPU load, other projects'
+   included; low memory, another make of this project and the build lock still hold them.
+4. `tools/test-merge-check.sh [REV]`: a copy named `tools/mc-under-test.sh` in a temp git repository, every tool a stub,
+   about 15 s. Cases: all pass, failing phase, killed lane, lane exiting 0 with a phase missing, failed join dropping
+   a failing line, failed verdict awk, failed layout check, failed `git status`, `busy()` with and without the setting.
+5. `flash free rc=1` when the layout check or its `awk` fails or finds no bank 1 line (both ELFs here gave rc 0); uhsdr
+   dirty and both file counts are `rc=<count>`, and a failed `git status` gives its own non-zero rc. Lines changed: `flash free rc=N (B):`, `app sizes rc=0, top 10`, `fx_tx symbols in the rx image rc=N`, `uhsdr dirty
+after rc=N`; `phase lines missing (...)` is now `result lines missing rc=N (want 0): <list>`.
 
 ## Tests
 
-A copy of the new script with stub tools (builds, `capped.sh` and Python that sleep 2 to 3 s), in my job folder:
-- all pass: 26 phase lines, `lanes rc=0`, `phase lines missing rc=0`; 24 s against 55 s of stub time in series.
-- panelsim stub fails: result `FAIL: tools/panelsim/check.py`.
-- host lane killed at swd: `lanes rc=137`, result names `lanes` and the eight missing phase lines.
-That copy kept the name `tools/merge-check.sh`, so from about 01:10 to 01:11Z the queue saw it and waited: it held up
-#67's check (by how long is not known). Nothing of it runs now. A later test copy goes under another name.
-
-## Not done, and why
-
-- `make -j` in `firmware/Makefile`: its lane (about 13 min) is shorter than builds then cargo, so it wouldn't shorten the
-  check. Not shown safe either: many recipes write helper files that aren't their target; one scan found no path two recipes write.
-- Panelsim's scenes in parallel: same reason (12 min 40 s, under 19 min).
-- Nothing found built twice: the five builds use different flags; panelsim, cargo and `firmware/` build their own.
+`tools/test-merge-check.sh` on a2cd71c9: 9 of 9 ok. With `a814fe37`: 4 of 9; the join, verdict awk, layout check,
+`git status` and `busy()` cases fail there, as the review said. Not run: a real merge check, a build, the host suite.
+Round 1's stub copy was named `tools/merge-check.sh`; about 01:10 to 01:11Z the queue waited on it (#67's check).
 
 ## Risks and findings
 
-- The record's line order changes a little (panelsim after the four ELF checks, the firmware lines after the web ones).
-- Under load, layout (2 min 5 s of its 240 s limit) and mockup (1 min 41 s of 200 s) have less headroom.
-- Found, unchanged: a failed `app sizes` line has no `rc=`, so it doesn't fail the check.
-- Whatever wrote the timing file by watching the record now sees the lines only at the end; read `merge-check-times.txt`.
+- Not done: `make -j` in `firmware/`, panelsim in parallel (both lanes are shorter than builds then cargo).
+- Line order changes a little; layout (2 min 5 s of 240 s) and mockup (1 min 41 s of 200 s) have less headroom.
+- Unchanged: if `arm-none-eabi-nm` fails, fx_tx reads 0; a missing rx ELF fails its build and pin check anyway.
+- A watcher of the record for timing sees lines only at the end; read `merge-check-times.txt`.
 
 ## Next
 
-The coordinator queues this branch's merge check; if it passes and memory holds, moving the cargo tests to the start could bring the check to about 13 min (the fw and elf lanes).
+The coordinator queues this branch's real merge check, ideally beside a run of the old script on the same commit.
