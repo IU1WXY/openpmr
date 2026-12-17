@@ -13,8 +13,10 @@ link's PTT (it drops within 1 s if the repeats stop), read pmr171_txlast over SW
 from the end of the key-up before the next step.
 The owner's meter is the real limit (pa-safety §3: SWR 2.0 on the owner's meter): after each key-up that has a next
 step, the script asks on its standard input for the owner's SWR reading of that key-up, as the coordinator relays it,
-one line, and logs it beside the record's. Over 2.0, no reading (a blank line, the input closed) or not a reading
-(not a number, under 1.0) stops the run, no later step keyed.
+one line naming the step and the reading ("19 1.3" for step 19), and logs it beside the record's. Over 2.0, no
+reading (a blank line, the input closed), not a reading (not "STEP SWR", the SWR not a number or under 1.0) or a
+step other than the one just keyed (a line sent twice answering the next question too) stops the run, no later
+step keyed.
 Each key-up's record in the log holds link.py's whole output (every PTT_STATE with its time and reason) and says
 plainly when the PTT request got no key-up.
 Only a key-up that ended as the script asked lets the next step go. Any other end stops the whole run at once, no
@@ -44,6 +46,7 @@ LINK_TIMEOUT_S = 60
 TRIP_MASK = 0xFF1E      # meters.h METERS_TXL_*: watt, SWR, invalid SWR, heat; bits 8-15 the trip's reason
 TEMP_NONE = -32768      # METERS_TXL_TEMP_NONE
 KEYED = 0x1             # METERS_TXL_KEYED: keyed now
+TXL_MAGICS = (0x54584C32, 0x54584C33)   # "TXL2"; "TXL3" (pa-record) adds supply words after these 14, not read here
 FWD_FLOOR_W = 0.08      # meters.c: under this forward, before the meter scale, the radio has no SWR reading
 REV_RATIO = 9          # reflected over 1/9 of forward on the record's own figure (SWR 2 there) stops the run
 OWNER_SWR_MAX = 2.0     # pa-safety §3: the limit on the owner's meter
@@ -96,7 +99,7 @@ def txlast(elf):
         m = re.match(r"^\+0[0-9a-f]+: (.*)$", line)
         if m:
             words += [int(x, 16) for x in m.group(1).split()]
-    if len(words) < 14 or words[0] != 0x54584C32:
+    if len(words) < 14 or words[0] not in TXL_MAGICS:
         return None
     s16 = lambda v: v - 0x10000 if v & 0x8000 else v
     scale = words[10] >> 16     # the meter scale x100; meters_power_scaled takes x1 outside 50 to 5000
@@ -182,15 +185,21 @@ def ask(prompt):
 def owner_swr(step, r):
     """Ask for the owner's SWR reading of this step's key-up and log it beside the record's.
     Returns None when the run may go on, else why it may not."""
-    text = ask("step %d: the owner's SWR reading on their meter for this key-up (blank for none):" % step)
+    text = ask("step %d: the owner's SWR reading on their meter for this key-up, as \"%d SWR\" (blank for none):"
+               % (step, step))
+    parts = text.split() if text else []
+    named, v = None, None
     try:
-        v = float(text) if text else None
+        named = int(parts[0]) if len(parts) == 2 else None
+        v = float(parts[1]) if named is not None else None
     except ValueError:
         v = None
-    say("step %d: SWR on the owner's meter %s, the record's %.2f" % (step, "%.2f" % v if v is not None
+    say("step %d: SWR on the owner's meter %s, the record's %.2f" % (step, "%.2f" % v if v is not None and named == step
                                                                      else "none (%r)" % text, r["swr"]))
+    if named is not None and named != step:
+        return "the owner's reading names step %d, not step %d (%r): a line meant for another step" % (named, step, text)
     if v is None or not v >= 1.0:
-        return "no SWR reading from the owner's meter (%r)" % text
+        return "no SWR reading from the owner's meter as \"%d SWR\" (%r)" % (step, text)
     if v > OWNER_SWR_MAX:
         return "SWR %.2f on the owner's meter, over %.1f" % (v, OWNER_SWR_MAX)
     return None

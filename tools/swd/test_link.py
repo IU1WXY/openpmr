@@ -269,10 +269,11 @@ class Clock:
 
 
 def table(monkeypatch, tmp_path, steps, freq=7165000, ptt=None, over=None, key_s=5, watching=True, gap_s=35,
-          extra=(), on_read=None, step_code=0, owner=None):
+          extra=(), on_read=None, step_code=0, owner=None, stdin=None):
     """main() on steps; ptt(step) gives link.py ptt's (exit code, output); over[step] changes that step's record;
     on_read(s, clock) runs at each pmr171_txlast read; step_code is link.py step's exit code; owner[step] is the
-    line typed in for the owner's SWR reading of that step, "1.3" when not given, None for the input closed.
+    line typed in for the owner's SWR reading of that step, "STEP 1.3" when not given, None for the input closed;
+    stdin, when given, is the whole input as typed, read by the real ask() instead.
     Returns (exit code, the steps keyed, the log, the clock)."""
     monkeypatch.setenv("GAP_S", str(gap_s))
     monkeypatch.setenv("KEY_S", str(key_s))
@@ -304,10 +305,13 @@ def table(monkeypatch, tmp_path, steps, freq=7165000, ptt=None, over=None, key_s
         return rec
     def ask(prompt):
         s.setdefault("asked", []).append(s["step"])
-        return (owner or {}).get(s["step"], "1.3")
+        return (owner or {}).get(s["step"], "%d 1.3" % s["step"])
     monkeypatch.setattr(st, "link", link)
     monkeypatch.setattr(st, "txlast", txlast)
-    monkeypatch.setattr(st, "ask", ask, raising=False)
+    if stdin is None:
+        monkeypatch.setattr(st, "ask", ask, raising=False)
+    else:
+        monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
     code = 0
     try:
         st.main(["steptable.py"] + (["--owner-watching"] if watching else []) + list(extra) + [str(freq)] + [str(x) for x in steps])
@@ -464,20 +468,72 @@ def test_table_backstop_is_a_ninth_of_forward(monkeypatch, tmp_path, rec):
 
 
 def test_table_owner_swr_asked_before_each_higher_step_and_logged(monkeypatch, tmp_path):
-    code, keyed, log, _ = table(monkeypatch, tmp_path, [19, 20, 21], owner={19: "1.3", 20: "2.0"})
+    code, keyed, log, _ = table(monkeypatch, tmp_path, [19, 20, 21], owner={19: "19 1.3", 20: "20 2.0"})
     assert code == 0 and keyed == [19, 20, 21], log
     assert "step 19: SWR on the owner's meter 1.30, the record's 1.14" in log
     assert "step 20: SWR on the owner's meter 2.00, the record's 1.14" in log
     assert "step 21: SWR on the owner's meter" not in log        # no step after it: not asked
 
 
-@pytest.mark.parametrize("text,why", [("2.01", "over 2.0"), ("2.6", "over 2.0"), ("", "no SWR reading"),
-                                      (None, "no SWR reading"), ("high", "no SWR reading"),
-                                      ("0.5", "no SWR reading"), ("nan", "no SWR reading")])
+@pytest.mark.parametrize("text,why", [("19 2.01", "over 2.0"), ("19 2.6", "over 2.0"), ("", "no SWR reading"),
+                                      (None, "no SWR reading"), ("19 high", "no SWR reading"),
+                                      ("19 0.5", "no SWR reading"), ("19 nan", "no SWR reading"),
+                                      ("1.3", "no SWR reading"), ("19", "no SWR reading"),
+                                      ("19 1.3 x", "no SWR reading"), ("20 1.3", "names step 20, not step 19"),
+                                      ("18 1.3", "names step 18, not step 19")])
 def test_table_owner_swr_over_2_or_missing_stops(monkeypatch, tmp_path, text, why):
     code, keyed, log, _ = table(monkeypatch, tmp_path, [19, 20, 21], owner={19: text})
     assert code == 7 and keyed == [19], log
     assert "before step 20: " in log and why in log and "no later step keyed" in log and "band done" not in log
+
+
+def test_table_line_sent_twice_stops_at_the_next_step(monkeypatch, tmp_path):
+    """Aram's review of 77dca5dc: through the FIFO a line sent twice answers the next step's question too.
+    The reading names its step, so the second copy stops the run before step 21 keys."""
+    code, keyed, log, _ = table(monkeypatch, tmp_path, [19, 20, 21], stdin="19 1.3\n19 1.3\n20 1.3\n")
+    assert code == 7 and keyed == [19, 20], log
+    assert "step 19: SWR on the owner's meter 1.30" in log
+    assert "before step 21: the owner's reading names step 19, not step 20" in log and "band done" not in log
+
+
+def test_table_readings_typed_in_through_stdin(monkeypatch, tmp_path):
+    code, keyed, log, _ = table(monkeypatch, tmp_path, [19, 20, 21], stdin="19 1.3\n20 1.5\n")
+    assert code == 0 and keyed == [19, 20, 21] and "step 20: SWR on the owner's meter 1.50" in log, log
+
+
+def symbol_out(words):
+    """run.py symbol's output for these words, four to a line."""
+    return "".join("+%03x: %s\n" % (i * 4, " ".join("%08x" % w for w in words[i:i + 4])) for i in range(0, len(words), 4))
+
+
+def txl_words(magic):
+    """A record in #71's (pa-record) layout: TXL3 has 17 words, the last two the supply; TXL2 the first 15."""
+    w = [magic, 42, 7165000, 4900, 5100, 120, 114, 19, 900 | 905 << 16, 1000, 512 | 100 << 16, 0x1 << 8 | 0x4,
+         30 | 33 << 16, 31, 700 | 12 << 16]
+    return w + [1380 | 1310 << 16, 1290 | 250 << 16] if magic == 0x54584C33 else w
+
+
+@pytest.mark.parametrize("magic", [0x54584C32, 0x54584C33])
+def test_txlast_reads_txl2_and_txl3(monkeypatch, magic):
+    """#71 (pa-record) makes the record TXL3, 17 words: the first 14 as TXL2's, so both read the same."""
+    asked = []
+
+    def run(cmd, **k):
+        asked.append(cmd)
+        n = int(cmd[cmd.index("--words") + 1])
+        return subprocess.CompletedProcess(cmd, 0, symbol_out(txl_words(magic)[:n]), "")
+    monkeypatch.setattr(st.subprocess, "run", run)
+    r = st.txlast("fw.elf")
+    assert r is not None and asked[0][asked[0].index("--sym") + 1] == "pmr171_txlast"
+    assert (r["keyups"], r["tx_hz"], r["keyed_ms"], r["step"], r["flags"]) == (42, 7165000, 4900, 19, 0x104)
+    assert (r["fwd"], r["rev"], r["swr"], r["t_key"], r["t_peak"], r["t_un"], r["scale"]) == (5.1, 0.12, 1.14, 30, 33, 31, 1.0)
+
+
+@pytest.mark.parametrize("magic", [0x54584C31, 0x54584C34, 0])
+def test_txlast_other_records_not_read(monkeypatch, magic):
+    monkeypatch.setattr(st.subprocess, "run",
+                        lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, symbol_out(txl_words(magic)[:14]), ""))
+    assert st.txlast("fw.elf") is None
 
 
 def test_ask_reads_one_line_none_when_closed(monkeypatch):
