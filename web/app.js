@@ -60,8 +60,10 @@
   const rxEl = {};
   let rxFor = null;   // the session the three were read for
   for (const c of S.RX_CTL) rxEl[c.key] = { input: document.getElementById('rx-' + c.key), out: document.getElementById('rx-' + c.key + '-v') };
+  const rxHold = {}, rxLater = {};   // fix-78: the control being dragged, and the push that came meanwhile
   function rxShow(f) {
-    const s = S.rxShown(f), e = s && rxEl[s.key];
+    const s0 = S.rxShown(f), s = S.rxHeld(rxHold, s0), e = s && rxEl[s.key];
+    if (s0 && !s) rxLater[s0.key] = f;
     if (!e || !e.input) return;
     e.input.min = s.min; e.input.max = s.max; e.input.value = s.value;
     e.input.setAttribute('aria-valuetext', s.text);
@@ -72,7 +74,17 @@
     const c = S.rxCtl(key);
     session.request(O.T.SET_GET, { item: c.item }, [O.T.SETTING]).then(rxShow).catch(() => {});
   }
+  for (const c of S.RX_CTL) if (rxEl[c.key].input) {
+    rxEl[c.key].input.oninput = () => { rxHold[c.key] = true; };
+    rxEl[c.key].input.onblur = () => {   // a drag let go on its start value sends nothing: show what came meanwhile
+      if (!rxHold[c.key]) return;
+      rxHold[c.key] = false;
+      const f = rxLater[c.key]; rxLater[c.key] = null;
+      if (f) rxShow(f);
+    };
+  }
   for (const c of S.RX_CTL) if (rxEl[c.key].input) rxEl[c.key].input.onchange = e => {
+    rxHold[c.key] = false; rxLater[c.key] = null;
     if (!control()) { rxRead(c.key); return; }
     const p = S.rxSet(c.key, +e.target.value);
     session.request(p.type, p.fields, [O.T.SETTING]).then(rxShow).catch(err => { say(c.name + ': ' + (err.message || err)); rxRead(c.key); });

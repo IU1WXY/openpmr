@@ -276,3 +276,12 @@ test('ctl-rx: the Receive view has a labelled control for each', () => {
     assert.ok(html.includes('<output id="rx-' + c.key + '-v" for="rx-' + c.key + '">'));
   }
 });
+
+// fix-78: a push while the user drags a control doesn't move it
+test('fix-78: a held control ignores pushes; others show', () => {
+  const S = require('../strip.js');
+  const s = S.rxShown({ item: 0x1000 + 58, flags: 0, value: 9, min: 0, max: 0, text: '' });
+  assert.equal(S.rxHeld({ vol: true }, s), null);
+  assert.equal(S.rxHeld({ vol: false, rfg: true }, s), s);
+  assert.equal(S.rxHeld({}, null), null);
+});

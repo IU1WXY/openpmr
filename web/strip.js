@@ -134,7 +134,10 @@
       text: f.text ? String(f.text) : String(f.value) };
   }
 
-  const api = { RX_CTL, rxCtl, rxSet, rxShown, OTHER, ROW_OF_STATE, SIDE_OF_STATE, USB_FIRST, SHEETS, choices, pick, shown, sidebands, sideFor, sideMode, keep, dock, toggled, onEsc, tapCloses, labels, keyed, refresh, wire };
+  // fix-78: a control the user is dragging keeps its place; a value the radio pushes meanwhile waits for the release.
+  const rxHeld = (held, s) => (s && held && held[s.key] ? null : s);
+
+  const api = { RX_CTL, rxCtl, rxSet, rxShown, rxHeld, OTHER, ROW_OF_STATE, SIDE_OF_STATE, USB_FIRST, SHEETS, choices, pick, shown, sidebands, sideFor, sideMode, keep, dock, toggled, onEsc, tapCloses, labels, keyed, refresh, wire };
   if (typeof document !== 'undefined' && root.document === document) api.wired = wire(document);
   root.PmrStrip = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
