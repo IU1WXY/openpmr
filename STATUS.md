@@ -29,7 +29,7 @@ Last pull request merged: none
 Outside decisions read to: 27 Nov 2026
 
 ## Pick up here (17 Dec 2026 21:35 UTC)
-- **Running (21:56 UTC)**: autotune-default (Sonnet, from master), test11-known-3 (Sonnet, on #59), tune-power (Opus, from relays-on/#113), vu-uncal (Opus, from master); briefs in `~/.local/state/openpmr/briefs/`. Owed: find why `usage-report.py` counts fewer calls for all coordinating sessions since 10 Dec (4,339) than this one session's transcript holds (4,844).
+- **Running (22:28 UTC)**: review-133-134 (Opus xhigh, read-only, PR comments), guides-fix-1 (guides repo: tests.sh wtclean, usage-report count gap). Done today evening: #135 autotune-default, #133 tune-power, #134 vu-uncal, #138 tune-timestop (on #133), test11-known-3 on #59 (4601a563). Merge-check queue: tune-power running, then autotune-default, vu-uncal, tune-timestop. Build queue: tune-timestop image for sitting block J. Briefs in `~/.local/state/openpmr/briefs/`, log in `job-queue.txt`.
 
 My last message: 17 Dec 2026 21:26 UTC ("What have I missed since my last message?"). Before it: 13:33 UTC, answers to 16 questions (`~/.local/state/openpmr/owner-questions.md`, local).
 
