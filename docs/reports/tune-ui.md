@@ -36,3 +36,13 @@ Brief: `~/.local/state/openpmr/briefs/tune-ui.md`. Branch `tune-ui`: `tuner-cw-c
 3. Minor, power-off: `sws_halt` stops the engine (stop SWS_STOP_KEY), so a later Start is allowed. Test: `test_edges`, halted, new start OK.
 The new tests don't build against ba5be6af's engine (the functions are new). The glue itself still has no host test.
 Tests on 126de61c: test_swrsweep 88 checks, 0 failed. Build `firmware-pmr171` on 126de61c: rc=0, errors 0; bank 1 109600 B free; layout ok.
+
+## Round 3: Aram's review of d23951bc (17 Dec 2026)
+- #68 merged in first (214fc5e0, master at 104 commits ahead, 2 conflicts): `pmr171_tuner_glue.c` keeps both #68's `!rly_busy()` key-up check after `apply()` and this branch's CW-and-key-up block; `test_tuner.c` keeps both sets of tests.
+- 1 (d4b8207a): `sws_in_t.tx_other` (in TX, not keyed by the sweep: VOX, a beacon, CAT, a dit); `sws_tick` ends the sweep with `SWS_STOP_PTT` on it before any key-up, as #69 does for the tuner. Glue: `.tx_other = TX && !ts.tune`. Test `test_review2`: TX by another source at the tune tick and at the key-up tick ends the sweep with no key-up; without it, it keys at tick 2.
+- 2 (d4b8207a): `sws_cfg_fit` moves the inset range's ends to what the policy allows (a 256-step grid, then to the hertz at each end, the first allowed run only); the glue calls it after the inset. Nothing allowed leaves the range as it was, so point 0 still says why. Every point is still checked as it is tuned. Test: every band of `uk_bands`, every region and TX range, inset, fit and start as the glue does, with each band's own filter row selection: all 234 sweep every point.
+- Both tests fail to build on d23951bc (no `tx_other`, no `sws_cfg_fit`); not run against the old behaviour otherwise.
+- A gap inside the allowed range (US 60 m channels) ends the fitted range at the first channel; skipping refused points was not done.
+- The fit's start-up cost on the radio (up to about 270 policy checks, each five in CW) is not measured.
+- Tests on d4b8207a: test_swrsweep 565 checks, 0 failed; test_tuner 1520 checks, 0 failed.
+- Next: the coordinator reads the firmware-pmr171 build log (below) and posts the result.
