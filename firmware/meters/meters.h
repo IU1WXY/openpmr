@@ -42,6 +42,8 @@ typedef struct {
     float    swr_max;          /* SWR cap and the reflected-above-forward value */
     uint16_t limit_x100[2];    /* meter-followup: the watt limit's factor on fwd_x1_w, x100, [0] HF, [1] V/UHF
                                 * (meters_t.vu); 0: not known, the limit reads NaN, which the trip counts as over */
+    float    curve_k[2], curve_e[2]; /* meter-curve: shown forward W = k x F^e, F the stock's watts (fwd_x1_w), [0] HF,
+                                * [1] V/UHF (meters_t.vu); k or e 0: no curve, the shown watts are today's */
 } meters_board_t;
 
 /* The row for (model, variant): an exact one, then the model's any-variant row,
@@ -74,6 +76,13 @@ typedef struct {
  * and the shown watts (the meter scale, setting 876; power-watts.md 2): a mis-set scale can make it act sooner,
  * never later. V/UHF's factor is not known (V/UHF drive is refused today). */
 #define METERS_LIMIT_X100   1412u
+/* meter-curve: the PMR-171's HF forward curve, fit to 80 readings of an outside meter against F on 16 Dec 2026
+ * (FM, 160, 80, 40, 20 and 17 m; docs/reports/meter-curve.md): within -8..+7 % from 5 W, +1 % under 5 W */
+#define METERS_CURVE_K      17.6f
+#define METERS_CURVE_E      1.14f
+/* meter-curve: the board's curve on F (fwd_x1_w); F itself when the board has none for the band, or F is
+ * under the stock's 0.05 W no-carrier floor or not a number */
+float meters_curve_w(const meters_board_t *b, bool vu, float x1_w);
 
 /* Forward and reflected power and SWR from the average counts.
  * sensor_null: the bridge's zero (100 = none); coupling: reflected coupling for
@@ -91,7 +100,8 @@ bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config); /* bit
 bool meters_swr_trip(const meters_board_t *b, float swr, uint8_t threshold, uint8_t *count);
 
 /* tx-meter: the power meter's scale, a per-unit setting in percent of the stock's watts (100 = the
- * stock's formula, x1). Applied to forward and reflected alike, after the stock's floors and SWR
+ * stock's formula, x1); meter-curve: on a board with a curve, forward is that percent of the curve's watts
+ * (meters_feed_pwr_trip), the radio's own correction to it. Applied to forward and reflected alike, after the stock's floors and SWR
  * (meter-users), so the SWR and the no-carrier figures are the stock's at any scale. Out of range: x1. */
 #define METERS_SCALE_DEFAULT 100u
 #define METERS_SCALE_MIN     50u
@@ -173,7 +183,9 @@ bool meters_feed_pwr(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
 /* tx-vu-4: as meters_feed_pwr (m->pwr at fwd_scale, the drive's band), and the same averages at
  * other_scale too: trip_swr the larger SWR (NaN when either is, as over), trip_fwd_w the larger of
  * METERS_LIMIT_X100 x the stock's forward watts and the shown watts, each the larger at the two scales,
- * so neither trip reads looser than at either scale. Equal scales: m->pwr's own. */
+ * so neither trip reads looser than at either scale. Equal scales: m->pwr's own. meter-curve: m->pwr's
+ * forward is the curve's (meters_curve_w x the meter scale), and trip_fwd_w the larger of that and today's
+ * figure (the scale on the stock's watts), so a curve reading low never makes the limit act later. */
 bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
                           uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale, uint16_t other_scale);
 /* The PA temperature in degC; false: unknown (no reading yet, or out of range).
