@@ -162,6 +162,7 @@ typedef struct {
 
 typedef struct {
     uint32_t      dt_ms;
+    uint32_t      busy_ms;          /* tune-timestop: time passed with relays moving (dt_ms 0 then): the tune's time and keyed time only */
     _Bool         stop_key, ptt;    /* pressed since the last tick */
     _Bool         keyed;            /* the radio is in TX now */
     _Bool         power_is_lowest;  /* the power is the tune's step (tun_tune_step; the lowest without data) */
