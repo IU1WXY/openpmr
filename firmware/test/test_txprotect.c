@@ -523,9 +523,87 @@ static void test_meters_fed(void)
     CHECK(fed_to_average(&n, &other) == TXPR_NO_TEMP, "a failed NTC allowed");
 }
 
+/* vu-uncal: an unknown V/UHF reading passes the watt protection at the lowest step only, every other protection on */
+static void vu_feed(float swr, float w, unsigned n)
+{
+    while (n--) {
+        in.swr_new = 1; in.swr = swr; in.fwd_w = w;
+        tick();
+        in.swr_new = 0;
+    }
+}
+static void vu_fresh(uint32_t hz)
+{
+    fresh(); swr_auto = 0; in.watt_w = 21; in.freq_hz = hz; in.lowest_step = 1; in.swr_live = 1;
+    tick(); key();
+}
+static void test_vu_uncal(void)
+{
+    char t[TXPR_WATT_TEXT_MAX];
+    static const uint32_t vu_hz[] = { 100000000u, 145000000u, 435000000u };
+    for (unsigned i = 0; i < 3; i++) {
+        vu_fresh(vu_hz[i]);
+        vu_feed(1.2f, NAN, 200);
+        CHECK(!out.unkey && out.tripped == TXPR_OK && out.watt_pass, "%u Hz, lowest step, live SWR: an unknown reading passes",
+              (unsigned)vu_hz[i]);
+    }
+    /* each condition alone closes the pass: the unknown reading counts as over again, as before */
+    for (unsigned c = 0; c < 7; c++) {
+        vu_fresh(145000000u);
+        switch (c) {
+        case 0: in.lowest_step = 0; break;            /* above the lowest step */
+        case 1: in.swr_live = 0; break;               /* forward under the meter's floor: the SWR is not the detectors' */
+        case 2: in.swr_scan = 1; break;               /* the scan or a tune: no SWR trip */
+        case 3: in.tot_s = TXPR_TOT_OFF; break;       /* the TX timer off */
+        case 4: in.freq_hz = 54000000u; break;        /* 6 m: HF's factor, NaN is a fault */
+        case 5: in.freq_hz = 14200000u; break;
+        case 6: in.freq_hz = 0; break;                /* no frequency known */
+        }
+        vu_feed(1.2f, NAN, 25);
+        CHECK(out.unkey && out.pa_off && out.tripped == TXPR_WATT_HIGH && !out.watt_pass, "case %u: the unknown reading trips", c);
+        CHECK(p.watt_read_dw == TXPR_WATT_READ_NONE, "case %u: the reading is kept as not known (%u)", c, (unsigned)p.watt_read_dw);
+    }
+    /* no 99.9 W made up: the message says the reading is not known, and fits two lines of 32 */
+    vu_fresh(145000000u); in.lowest_step = 0;
+    vu_feed(1.2f, NAN, 25); txpr_watt_text(&p, t, sizeof t);
+    CHECK(strcmp(t, "WATT READING NOT KNOWN > 6 W\nTX OFF: V/UHF CAP, LOWER POWER") == 0, "V/UHF text: %s", t);
+    vu_fresh(14200000u); in.watt_w = 50;
+    vu_feed(1.2f, NAN, 25); txpr_watt_text(&p, t, sizeof t);
+    CHECK(strcmp(t, "WATT READING NOT KNOWN > 50 W\nTX OFF: LOWER PWR OR RAISE LIMIT") == 0 && strchr(t, '\n') - t <= 32,
+          "HF text: %s", t);
+    CHECK(strlen(TXPR_WATT_PASS_TEXT) < TXPR_WATT_TEXT_MAX && strchr(TXPR_WATT_PASS_TEXT, '\n') - TXPR_WATT_PASS_TEXT <= 32
+          && strlen(strchr(TXPR_WATT_PASS_TEXT, '\n') + 1) <= 32, "the warning fits two lines of 32");
+    /* a known reading over the cap still trips at the lowest step */
+    vu_fresh(145000000u);
+    vu_feed(1.2f, 10.0f, 25);
+    CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH && p.watt_read_dw == 100, "lowest step, 10 W known: trips at 6 W");
+    /* the SWR trip stays on through the pass */
+    vu_fresh(145000000u);
+    vu_feed(5.0f, NAN, 25);
+    CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "unknown watts, SWR 5 over 3: the SWR trip acts (%d)", (int)out.tripped);
+    /* the TX timer stays on */
+    vu_fresh(145000000u); in.tot_s = 40;
+    for (unsigned k = 0; k < 4100 && !out.unkey; k++)
+        vu_feed(1.2f, NAN, 1);
+    CHECK(out.unkey && out.tripped == TXPR_TOT, "unknown watts at the lowest step: the 40 s timer acts (%d)", (int)out.tripped);
+    /* the temperature limit stays on */
+    vu_fresh(145000000u); vu_feed(1.2f, NAN, 5); in.temp_c = 70; vu_feed(1.2f, NAN, 1);
+    CHECK(out.unkey && out.tripped == TXPR_HIGH_TEMP, "unknown watts: the PA temperature acts (%d)", (int)out.tripped);
+    /* the pass ends with the TX, and the step back above the lowest closes it inside one */
+    vu_fresh(145000000u); vu_feed(1.2f, NAN, 10);
+    CHECK(out.watt_pass, "pass on");
+    in.keyed = 0; tick();
+    CHECK(!out.watt_pass && !p.watt_pass, "unkeyed: the pass is cleared");
+    key(); vu_feed(1.2f, NAN, 10); in.lowest_step = 0; vu_feed(1.2f, NAN, 24);
+    CHECK(!out.unkey, "24 over above the lowest step: not yet");
+    vu_feed(1.2f, NAN, 1);
+    CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "stepped up while keyed: the 25th unknown result trips");
+}
+
 int main(void)
 {
     test_meters_fed();
+    test_vu_uncal();
     test_temp();
     test_temp_setting();
     test_temp_keyed();

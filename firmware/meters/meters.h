@@ -69,6 +69,9 @@ typedef struct {
 /* fix-67-1: the no-forward fault rule's reflected floor, in the stock's own watts before the coupling factor
  * (about 118 counts on the curve; the detectors rest at about 61 to 65 counts in receive, tx-power-a.md) */
 #define METERS_REV_FAULT_W  0.08f
+/* vu-uncal: forward under this (the stock's own watts, after the forward trim) gives no SWR worked out:
+ * 1.0 under 0.05 W (no carrier) or the last SWR kept; at or over it the SWR is the two detectors' */
+#define METERS_SWR_FWD_MIN_W 0.08f
 
 /* meter-users: the watt limit's fixed factor on fwd_x1_w, x100: the stock's 16 x 30 / 34 = 14.12 (its over-power
  * cut 0x080483c0 and shown watts, HF 20 W range; stock-meter.md). The limit reads the larger of this x fwd_x1_w
@@ -151,6 +154,7 @@ typedef struct {
     meters_power_t pwr;
     meters_power_t pwr_other;      /* tx-vu-4: the same counts at the other neighbour's forward trim */
     float trip_swr, trip_fwd_w;    /* tx-vu-4: what the SWR trip and the watt limit take (meters_feed_pwr_trip) */
+    bool trip_swr_live;            /* vu-uncal: trip_swr came from a forward at or over METERS_SWR_FWD_MIN_W */
     float loop_fwd_w;              /* fm-10m: forward W at scale x1 (the stock's F), for the FM power loop */
     uint32_t last_ms;              /* meters_tick: the last read, or the first tick */
     bool ticking;

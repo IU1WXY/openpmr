@@ -44,6 +44,9 @@
 #define TXPR_TEMP_MAX     70u    /* nothing above 70 until the measurements in thermal-review section 5 */
 #define TXPR_TEMP_DEFAULT 70u
 #define TXPR_WATT_TEXT_MAX 64u   /* txpr_watt_text's buffer: two lines of up to 32 and the '\n' */
+#define TXPR_WATT_READ_NONE 0xffffu   /* watt_read_dw: the reading was not known (NaN) */
+/* vu-uncal: shown while keyed when an unknown V/UHF reading passed the watt protection (txpr_out_t.watt_pass) */
+#define TXPR_WATT_PASS_TEXT "WATT READING NOT KNOWN\nV/UHF: LOWEST STEP ONLY"
 
 typedef enum {
     TXPR_OK = 0,
@@ -96,6 +99,8 @@ typedef struct {
     _Bool    bat_known;
     uint32_t bat_10mv;
     uint32_t freq_hz;        /* the TX frequency; 0: unknown */
+    _Bool    lowest_step;    /* vu-uncal: the power is at its lowest step now */
+    _Bool    swr_live;       /* vu-uncal: the swr_new result's SWR came from a forward over the meter's floor */
     uint8_t  swr_threshold;  /* VSWR-THRESHOLD: 1 off, 2-10 */
     uint8_t  tot_s;          /* TOT-TIMER: 40-60 s, 61 off */
     uint32_t clock;          /* the audio clock (UHSDR's ts.sysclock): must move while keyed */
@@ -112,6 +117,7 @@ typedef struct {
     _Bool unkey;             /* keyed: unkey now */
     _Bool pa_off;            /* keyed: PA bias 0 and the TX enables off now */
     _Bool power_min;         /* keyed: power at the lowest level for this TX */
+    _Bool watt_pass;         /* keyed: an unknown V/UHF reading passed the watt protection in this TX (vu-uncal) */
     txpr_reason_t tripped;   /* set on the tick a trip happens, else TXPR_OK */
 } txpr_out_t;
 
@@ -128,9 +134,10 @@ typedef struct {
     uint8_t  watt_count;     /* results in a row over the watt limit */
     uint8_t  watt_limit;     /* at the last watt trip: the limit, W */
     _Bool    watt_vu;        /*   and 1 when the V/UHF cap set it */
-    uint16_t watt_read_dw;   /*   and the reading, 0.1 W (capped at 99.9 W) */
+    uint16_t watt_read_dw;   /*   and the reading, 0.1 W (capped at 99.9 W; TXPR_WATT_READ_NONE: not known) */
     uint32_t tx_ms;
     txpr_reason_t keyup;
+    _Bool    watt_pass;      /* vu-uncal: out.watt_pass, held for the rest of the TX */
 } txpr_t;
 
 void          txpr_init(txpr_t *p, uint8_t model, uint8_t variant);

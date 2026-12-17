@@ -156,14 +156,23 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         if (p->latch == TXPR_OK && in->swr_new) {
             const uint8_t lim = txpr_watt_limit(b, in->watt_w, in->freq_hz);
             const _Bool vu = watt_ok && lim < in->watt_w;   /* the V/UHF cap set it */
-            if (in->fwd_w <= (float)lim)          /* NaN is not: counts as over (fail safe) */
+            /* vu-uncal (the owner, 17 Dec 2026): until the V/UHF meter factor is measured, an unknown reading on
+             * V/UHF passes at the lowest step only, with the SWR trip on and live (its forward over the meter's
+             * floor, outside the scan and tune) and the TX timer on; anywhere else NaN still counts as over */
+            const _Bool pass = in->fwd_w != in->fwd_w && in->lowest_step && in->freq_hz >= b->vu_from_hz
+                               && swr_ok && !in->swr_scan && in->swr_live
+                               && in->tot_s >= TXPR_TOT_MIN && in->tot_s <= TXPR_TOT_MAX;
+            if (pass)
+                p->watt_pass = 1;
+            if (in->fwd_w <= (float)lim || pass)  /* NaN is not: counts as over (fail safe) */
                 p->watt_count = 0;
             else if (++p->watt_count >= b->swr_trip_count) {
                 p->watt_count = 0;
                 p->latch = TXPR_WATT_HIGH;
                 p->watt_limit = lim;
                 p->watt_vu = vu;
-                p->watt_read_dw = !(in->fwd_w < 99.9f) ? 999u : (uint16_t)(in->fwd_w * 10.0f + 0.5f);
+                p->watt_read_dw = in->fwd_w != in->fwd_w ? TXPR_WATT_READ_NONE
+                                : !(in->fwd_w < 99.9f) ? 999u : (uint16_t)(in->fwd_w * 10.0f + 0.5f);
             }
         }
         /* the timer at every power level; out of range: the longest limit */
@@ -182,6 +191,9 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     out->unkey     = keyed && (p->latch != TXPR_OK || !b);
     out->pa_off    = keyed && (p->latch != TXPR_OK || !b);   /* every trip */
     out->power_min = keyed && p->hot_keyed;
+    if (!keyed)
+        p->watt_pass = 0;
+    out->watt_pass = keyed && p->watt_pass;
 
     txpr_reason_t r = TXPR_OK;
     if (p->latch != TXPR_OK)       r = p->latch;
@@ -229,9 +241,12 @@ void txpr_watt_text(const txpr_t *p, char *buf, unsigned n)
 {
     if (n == 0)
         return;
-    snprintf(buf, n, "WATT PROTECTION: %u.%u W > %u W\n%s",
-             (unsigned)(p->watt_read_dw / 10u), (unsigned)(p->watt_read_dw % 10u),
-             (unsigned)p->watt_limit, p->watt_vu ? "TX OFF: V/UHF CAP, LOWER POWER" : "TX OFF: LOWER PWR OR RAISE LIMIT");
+    const char *what = p->watt_vu ? "TX OFF: V/UHF CAP, LOWER POWER" : "TX OFF: LOWER PWR OR RAISE LIMIT";
+    if (p->watt_read_dw == TXPR_WATT_READ_NONE)   /* vu-uncal: never a made-up 99.9 W */
+        snprintf(buf, n, "WATT READING NOT KNOWN > %u W\n%s", (unsigned)p->watt_limit, what);
+    else
+        snprintf(buf, n, "WATT PROTECTION: %u.%u W > %u W\n%s",
+                 (unsigned)(p->watt_read_dw / 10u), (unsigned)(p->watt_read_dw % 10u), (unsigned)p->watt_limit, what);
 }
 
 uint8_t txpr_watt_limit(const txpr_board_t *b, uint8_t watt_w, uint32_t freq_hz)
