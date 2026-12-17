@@ -128,3 +128,55 @@ test('a link that does not carry audio, or a radio without cap bit 8, says so an
   assert.equal(g.p.state, 'off'); assert.match(note, /cap bit 8/); assert.equal(g.subs.length, 0);
   near(A.gainOf(70, false), 0.49); assert.equal(A.gainOf('x', false), 0);
 });
+
+// Stop pressed while it says "Starting...": each wait in start() held open in turn (Aram's review of #79)
+function held() { let open; const p = new Promise(r => { open = r; }); return { p, open }; }
+for (const at of ['module', 'resume', 'subscribe']) {
+  test('Stop during the ' + at + ' wait stays stopped: off, the radio unsubscribed, no frame played', async () => {
+    const f = fakes(50), states = [], h = held();
+    f.p.onstate = s => states.push(s);
+    if (at === 'module') { const add = f.ctx.audioWorklet.addModule; f.ctx.audioWorklet.addModule = u => h.p.then(() => add(u)); }
+    if (at === 'resume') f.ctx.resume = () => h.p;
+    if (at === 'subscribe') { const sub = f.session.subscribe; f.session.subscribe = (s, r) => { const sent = sub(s, r); return r ? h.p.then(() => sent) : sent; }; }
+    const starting = f.p.start(f.session);
+    await Promise.resolve();
+    assert.equal(f.p.state, 'starting');
+    await f.p.stop(f.session);
+    h.open(); await starting;
+    assert.equal(f.p.state, 'off', 'Stop is not undone');
+    assert.deepEqual(states, ['starting', 'off']);
+    const on = f.subs.filter(s => s[1]).length, last = f.subs[f.subs.length - 1];
+    assert.ok(!on || f.subs.findIndex(s => s[1]) < f.subs.length - 1, 'no subscribe after the unsubscribe');
+    assert.deepEqual(last, [O.Stream.AUDIO, 0]);
+    const n = f.posts.length;
+    if (f.handlers.audio) f.handlers.audio({ counter: 1, format: 2, samples: new Uint8Array(4) });
+    assert.equal(f.posts.length, n, 'no frame handed to the player');
+    assert.equal(f.ctx.suspended, 1);
+  });
+}
+
+test('Stop then Play while the first start still waits: one start wins, on once, nodes made once', async () => {
+  const f = fakes(50), states = [], h = held(); let made = 0;
+  f.p.env.node = () => { made++; return { port: { postMessage: m => f.posts.push({ m }) }, connect: g => g }; };
+  const add = f.ctx.audioWorklet.addModule; let first = true;
+  f.ctx.audioWorklet.addModule = u => { if (first) { first = false; return h.p.then(() => add(u)); } return add(u); };
+  f.p.onstate = s => states.push(s);
+  const a = f.p.start(f.session);
+  await f.p.stop(f.session);
+  const b = f.p.start(f.session);
+  h.open(); await a; await b;
+  assert.equal(f.p.state, 'on'); assert.equal(made, 1);
+  assert.deepEqual(states, ['starting', 'off', 'starting', 'on']);
+  assert.deepEqual(f.subs[f.subs.length - 1], [O.Stream.AUDIO, 1]);
+});
+
+test('the link closing during the start leaves it off without an error note', async () => {
+  const f = fakes(50), notes = [], h = held();
+  f.ctx.resume = () => h.p;
+  f.p.onstate = (s, n) => notes.push([s, n]);
+  const a = f.p.start(f.session);
+  f.p.closed(); f.session.connected = false;
+  f.session.subscribe = () => Promise.reject(new Error('link closed'));
+  h.open(); await a;
+  assert.equal(f.p.state, 'off'); assert.deepEqual(notes, [['starting', 'Starting...'], ['off', '']]);
+});
