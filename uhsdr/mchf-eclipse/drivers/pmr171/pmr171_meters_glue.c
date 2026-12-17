@@ -106,7 +106,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     Pmr171TxProtect_SwrResult(m->trip_swr, m->trip_fwd_w);  /* the SWR and watt trips count results; NaN counts as over */
     Pmr171SwrSweep_Reading(m->pwr.fwd_w, m->pwr.rev_w);
     Pmr171Tuner_Reading(m->pwr.fwd_w, m->pwr.rev_w);
-    Pmr171TxCarrier_Reading(m->pwr.fwd_w);   /* txc-fm-digi-2: the FM power loop */
+    Pmr171TxCarrier_Reading(m->loop_fwd_w);   /* txc-fm-digi-2: the FM power loop; fm-10m: the stock's F, x1 */
     return true;
 }
 
