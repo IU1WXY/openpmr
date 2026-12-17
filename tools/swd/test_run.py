@@ -1743,19 +1743,25 @@ def test_diag_knob(rig):
 def test_diag_txlast(rig):
     """tx-meter: pmr171_txlast, the last key-up's peaks, drive and trips, read with the diag block."""
     txl = 0x24003400
-    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_txlast" % (txl, 4 * 15))
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_txlast" % (txl, 4 * 16))
     diag_mem(rig)
-    w = [0x54584C31, 3, 7165000, 3010, 23000, 2150, 190, 25, 1000 | 2000 << 16, 1500, 100 | 2300 << 16, 2 | 16 | 3 << 8, 31 | 45 << 16, 0x8000]
+    w = [0x54584C32, 3, 7165000, 3010, 23000, 2150, 190, 25, 1000 | 2000 << 16, 1500, 100 | 2300 << 16, 2 | 16 | 3 << 8, 31 | 45 << 16, 0x8000,
+         1234 | 57 << 16]
     rig.mem["words"].update({"0x%08x" % (txl + 4 * i): v for i, v in enumerate(w)})
     p = rig.run("diag", elf)
     assert p.returncode == 0, p.stdout
-    assert "mdw 0x%08x 14" % txl in rig.calls()[1]
-    for line in ("last key-up (3 since start, ended): 7165000 Hz, 3010 ms; peak forward 23.00 W, reflected 2.15 W, SWR 1.90",
+    assert "mdw 0x%08x 15" % txl in rig.calls()[1]
+    for line in ("last key-up (3 since start, ended): 7165000 Hz, 3010 ms; peak forward 23.00 W, reflected 2.15 W, SWR 1.90; "
+                 "raw counts at the forward peak: forward 1234, reflected 57",
                  "last key-up drive at the forward peak: step 25, DAC1 1000 and 2000, factor 1.500; forward trim 100, "
                  "meter scale 2300 %; the watt limit acted, the heat guard acted",
                  "last key-up PA temperature: at key-up 31 degC, peak while keyed 45 degC, at unkey not known"):
         rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()   # stdout is capped at SUMMARY_MAX
         assert line in rec, (line, rec)
+    rig.mem["words"].update({"0x%08x" % txl: 0x54584C31})   # "TXL1", an image before the counts word
+    p = rig.run("diag", elf)
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "peak forward 23.00 W, reflected 2.15 W, SWR 1.90\n" in rec and "raw counts" not in rec, rec
     w[1] = 0
     rig.mem["words"].update({"0x%08x" % (txl + 4): 0})
     p = rig.run("diag", elf)
