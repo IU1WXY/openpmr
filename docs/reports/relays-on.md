@@ -33,3 +33,14 @@ Brief `~/.local/state/openpmr/briefs/relays-on-2.md`.
 
 ## Next (round 2)
 When `pgrep -f tools/merge-check.sh` is empty: `cd ~/Work/pmr171-wt/relays-on && timeout 1500 python3 -I ~/.cache/openpmr-jobs/relays-on-2/run-scenes.py $PWD` (builds both elfs, runs tun* and rly* scenes only), fix what fails, then post the results on #113.
+
+## Round 3 (relays-on-3, 17 Dec 2026)
+Brief `~/.local/state/openpmr/briefs/relays-on-3.md`.
+- Cause of the five relay scenes' crash (4661789e): the sim, not the firmware. The scenes set `pmr171_expanders.started` (sim_main.c 1391) but left `pmr171_expanders.bus` NULL; the glue's `latch` (pmr171_tuner_glue.c 106) calls `pmr171_expanders.bus->delay` in its strobe wait: SIGSEGV there, from `rly_step` (157) in `Pmr171Tuner_Tick` (331), read from the qemu core with gdb. In the firmware `expander_start_ms` (firmware/expander/expander.c 167) sets `bus` to `pmr171_i2c`, which has a delay, before any `started` bit, so no firmware fix and no host test.
+- 9fc021fd: panelsim's stubs give `pmr171_expanders` a bus with an empty delay, as the firmware's has one.
+- Scenes on 9fc021fd (`run-scenes.py`): tunoff, tunon, tunmatch, tunfail, rlykeys, rlyauto, rlyfail, rlywait, rlystrobe all pass; scenes failed 0.
+- Each relay scene fails with its behaviour undone in the glue (`~/.cache/openpmr-jobs/relays-on-3/undo.py`, the glue restored after): rlykeys ("Setting relays" status removed: rlykeystart), rlyauto (auto pend skipped: rlyautotune), rlyfail (the refuse on failed relays skipped: rlyfailrefuse), rlywait (the gate told the relays are quiet: rlywaitmove, rlywaitgo), rlystrobe (`Pmr171Tuner_SourceCode` without its latch: rlystrobeglue).
+- Confirmed: the "Tune stopped" over "bypass" bug. rlyfail logs said 'Tune stopped; Tuner relays failed: off; ': "Tuner relay failed: bypass" is set at glue 334 and overwritten by "Tune stopped" at 343 in the same tick, so it is never said (the status text still shows "Relay fault: bypass"). Not fixed: outside this brief.
+
+## Next (round 3)
+The coordinator: decide on the lost "Tuner relay failed: bypass" text (glue 332-344), a firmware fix with a host test; then the merge check.
