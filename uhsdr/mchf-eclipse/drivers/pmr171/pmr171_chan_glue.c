@@ -117,9 +117,15 @@ static void store_out(void) { if (store_depth != 0u && --store_depth == 0u) Pmr1
  * Settings row's label (under ST_LABEL_W, so it fits the note's line); otherwise the note as before */
 #define LOST_NOTE "SAVE LOST: OLDER VALUE USED"
 static char lost_buf[sizeof LOST_NOTE + ST_LABEL_W];
+/* fix-123-1 4: ids that hold several switches, one per bit (ui_configuration.h: EEPROM_FLAGS1,
+ * EEPROM_FLAGS2, EEPROM_EXPFLAGS1, EEPROM_CW_DECODER_FLAGS): no one row names them */
+static const uint16_t flag_ids[] = { 170, 298, 427, 430 };
 static const char *lost_note(void)
 {
-    const int id = chs2_lost_set(&cs);
+    int id = chs2_lost_set(&cs);
+    for (unsigned i = 0; i < sizeof flag_ids / sizeof flag_ids[0]; i++)
+        if (id == (int)flag_ids[i])
+            id = -1;
     int row = -1;                                /* fix-123-1 4: an id that holds several settings: none named */
     for (unsigned i = 0; id >= 0 && i < ST_ROWS; i++)
         if (st_table[i].key == (unsigned)id)

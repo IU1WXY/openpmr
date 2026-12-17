@@ -208,9 +208,7 @@ static void case_reset_moved_then_saved(void)
 /* fix-123-1 4: an id that holds several settings (170) names none */
 static void case_lost_shared_id(void)
 {
-    unsigned rows = 0;
-    for (unsigned i = 0; i < ST_ROWS; i++) rows += st_table[i].key == 170u;
-    CHECK(rows > 1);
+    CHECK(st_find(170) >= 0);                       /* a row names it, but EEPROM_FLAGS1 holds 16 switches */
     lost_one(170);
     const char* n = Pmr171Chan_Note();
     CHECK(n && strcmp(n, "SAVE LOST: OLDER VALUE USED") == 0);
