@@ -13,7 +13,7 @@
 - `app-gaps.md` job 2 says KEY carries every key already. It does not: SPLIT, R/X, DSP, A/B, `.` and the four keys with no name (codes 11, 14, 16, 30, `keys_map.c`) have no KEY id, so the app can't press them. Left out; adding them needs new KEY ids in the firmware.
 
 ## TX keys
-None on the panel. KEY has no PTT or TUNE id (`oproto.h:216-221`); `key_code` maps none, and `Panel.send` refuses a name not in `O.KEYS` (tested with PTT). TUNE is the mic's `*` (code 14, likely) and has no KEY id. PA is the power key, not a key-up.
+KEY has no PTT or TUNE id (`oproto.h:216-221`); `key_code` maps none, and `Panel.send` refuses a name not in `O.KEYS` (tested with PTT). TUNE is the mic's `*` (code 14, likely) and has no KEY id. That alone does not keep TX off the panel (Aram's review of 670618ab): a long press on 1 to 4 starts that A-CALL slot (`UK_A_AUTOCALL`, `firmware/uikeys/uikeys.c`), which sends after A-CALL's own TX check, and PA's long press switches the TX lock. Since round 3 the app sends those five as a short press only (below). Whether a short press of any key can key TX on some screen was not checked.
 
 ## Not known
 - Where each key sits on the radio: not in `docs/hardware-reference.md` or `firmware/keys/keys_map.c` (matrix pairs only), so the keys are grouped by what they do, not laid out as on the radio. A photo of the front panel or the manual's panel drawing would settle it.
@@ -48,3 +48,16 @@ Radio rows (receive only), added:
 Tests on `34fb2b45`: `node --test web/test/` 316 of 316 pass (`panel.test.js`: the layout row by row, and a new test that the 9 unlinked keys send nothing); `tools/page-load.js` pass, 2 cases; `tools/layout-check.js` pass in 152 cases of 19 views, 0 known failures (the 390 px panel looked at in its screenshot: three keys a row, both blocks and the knob fit).
 
 Next: the coordinator's review of the draft pull request; then the radio row above.
+
+## Round 3 (17 Dec 2026): Aram's review of 670618ab
+- `9e3066e0`, point 1: `Panel.hold` marks the key held when HOLD is asked for, not on its answer, and waits up to 6 s for that answer (`HOLD_MS`: the radio answers at its 1.5 s long press or on release, and lets go itself after 5 s). `Session.request` takes a reply time and a tag per request. `release` drops a HOLD not yet sent; while a sent HOLD is unanswered, RELEASE goes at once, past the queue (the radio then answers the HOLD at once, `docs/protocol.md` KEY_DONE); else in turn. Blur and a closed link release every held key, in-flight holds included.
+- `9e3066e0`, point 2, the owner's decision (17 Dec 2026, "Yes to all"): 1 to 4 and PA short press only, `pressOnly` in `PANELS['6/0']` with each key's reason; `keyHolds` and `holdNote`. Their buttons start no hold timer and say why on hover.
+- Tests (`web/test/panel.test.js`), each failing on 670618ab: a HOLD answered at 1.2 s; focus lost 300 ms and 1200 ms into a hold (RELEASE within 100 ms, no long press at 1.5 s), against a fake radio that answers as protocol.md says; a hold let go before its HOLD goes out sends nothing; 1 to 4 and PA refuse a hold and press. The key-code test now expects no HOLD for those five.
+- The TX wording: corrected above and in the pull request's description, its safety box ticked.
+- Not done: point 3 (#77's fa0f225b): the coordinator brings the branch up to date. The follow-ups (main button only, pointer capture, `visibilitychange` and control lost, `wasHeld` after a slide off): not changed; the panel's pointer handling has no test harness here, and the brief asks for a failing test with each fix.
+- Not known: whether the radio takes a RELEASE sent before the HOLD's answer as the protocol says; radio row 6 settles it.
+
+Radio row (receive only), added:
+6. Hold MENU in the app, switch to another window after 1 s; the radio does not do MENU's long press, and holds no key after.
+
+Tests on `9e3066e0`: `node --test web/test/` 321 of 321 pass.
