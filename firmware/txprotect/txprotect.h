@@ -20,7 +20,11 @@
  * previous one, weighted by (SWR / threshold)^2 within 1 and the row's cap, and the trip
  * comes at the row's time once two results in a row are over.  A result under the
  * threshold, the scan or tune, and unkeyed time take it down at half the time passed,
- * so short key-ups into a bad load add up while a brief spike fades.
+ * so short key-ups into a bad load add up while a brief spike fades.  Only a result whose
+ * forward, in the stock's own watts, is at or over the row's floor moves that time (adds or
+ * takes off); under it the meter's SWR is the detectors' rest level or the last one kept,
+ * so speech and CW edges into a good load add nothing.  The time never goes over the row's
+ * time.  The count in a row takes every result, as before.
  *
  * Portable C11, no hardware dependencies, host-tested (test/test_txprotect.c).
  * _Bool, not bool, and no <stdbool.h>: UHSDR has its own `typedef int bool`.
@@ -89,6 +93,7 @@ typedef struct {
     uint8_t  swr_trip_count;     /* results in a row over the threshold */
     uint16_t swr_trip_ms;        /* weighted keyed time over the threshold that trips */
     uint8_t  swr_weight_max;     /* the cap on (SWR / threshold)^2 */
+    uint16_t swr_time_fwd_mw;    /* forward floor, the stock's own watts in mW: a result under it moves no SWR time */
 } txpr_board_t;
 
 const txpr_board_t *txpr_board(uint8_t model, uint8_t variant);
@@ -112,6 +117,8 @@ typedef struct {
     uint32_t pre_key_ms;     /* the first keyed tick only: of dt_ms, the part before the PA's drive went on,
                               * which the SWR watchdog doesn't count; 0: all of dt_ms counts (fail safe) */
     float    fwd_w;          /* the forward power of the swr_new result, W (NaN: unknown, counts as over) */
+    float    swr_fwd_w;      /* that result's forward in the stock's own watts (the meter's fwd_x1_w, the larger
+                              * trim), W: under the row's floor it moves no SWR time; NaN: unknown, it does */
     _Bool    watt_on;        /* the watt limit on (power-limit) */
     uint8_t  watt_w[2];      /* the limit, [0] HF, [1] VHF/UHF (vu_from_hz), TXPR_WATT_MIN-MAX W */
     uint8_t  temp_limit_c;   /* PA TEMP LIMIT, TXPR_TEMP_MIN-MAX degC; out of range: refused, the row's ceiling acts */

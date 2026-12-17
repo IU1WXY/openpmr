@@ -16,10 +16,14 @@
  * readings: -40 to 125 degC (meters), 1.00 to 50.00 V (full scale 52.5 V).
  * TBR-119 and Q900: model ids and limits unknown, so no rows: key-up refused.
  * The SWR trip: the stock's 25 results in a row, or 1250 ms of weighted time over the
- * threshold, the weight capped at 8 (SWR 8.5 and up at threshold 3: 4 results at 50 ms). */
+ * threshold, the weight capped at 8 (SWR 8.5 and up at threshold 3: 4 results at 50 ms).
+ * The time's forward floor, 0.25 W in the stock's own watts: UHSDR's SWR_MIN_CALC_POWER
+ * (ui_driver.h, under it UHSDR's meter keeps the old SWR).  With the reflected detector at
+ * its rest level (62 counts) into a perfect load, the meter reads 1.96 there at coupling
+ * 100 and 2.86 at 121, but 3.26 at 127: not measured while keyed (swr-trip-103 report). */
 static const txpr_board_t rows[] = {
     { TXPR_PMR171, TXPR_ANY_VARIANT, 1, -40, 125, 70, 6, 5, 100, 5000, 550, 552,
-      100000000u, { 1801, 1751 }, { 1799, 1749 }, 25, 1250, 8 },
+      100000000u, { 1801, 1751 }, { 1799, 1749 }, 25, 1250, 8, 250 },
 };
 
 const txpr_board_t *txpr_board(uint8_t model, uint8_t variant)
@@ -170,15 +174,23 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
             p->swr_count = 0;        /* no trip during the VSWR scan and tune */
             swr_fade(p, in->dt_ms);
         } else if (in->swr_new && swr_ok) {
+            /* swr-trip-2 (review of #118, 1 and 2): under the floor the SWR is the detectors' rest
+             * level or the meter's kept one: it neither adds nor takes off time (the count takes it) */
+            const _Bool timed = !(in->swr_fwd_w < (float)b->swr_time_fwd_mw / 1000.0f);
             if (!swr_over(in->swr, in->swr_threshold)) {
                 p->swr_count = 0;
-                swr_fade(p, gap);
+                if (timed)
+                    swr_fade(p, gap);
             } else {
                 ++p->swr_count;
-                p->swr_dose_ms += (float)gap * swr_weight(in->swr, in->swr_threshold, b->swr_weight_max);
+                if (timed) {
+                    p->swr_dose_ms += (float)gap * swr_weight(in->swr, in->swr_threshold, b->swr_weight_max);
+                    if (p->swr_dose_ms > (float)b->swr_trip_ms)
+                        p->swr_dose_ms = (float)b->swr_trip_ms;   /* review 3: a ceiling, gone in 2.5 s unkeyed */
+                }
                 /* the stock's count in a row, or the weighted time: whichever comes first */
                 if (p->swr_count >= b->swr_trip_count ||
-                    (p->swr_count >= TXPR_SWR_TRIP_MIN && p->swr_dose_ms >= (float)b->swr_trip_ms)) {
+                    (timed && p->swr_count >= TXPR_SWR_TRIP_MIN && p->swr_dose_ms >= (float)b->swr_trip_ms)) {
                     p->swr_count = 0;
                     p->swr_dose_ms = 0.0f;
                     p->latch = TXPR_VSWR_HIGH;

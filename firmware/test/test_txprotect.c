@@ -24,7 +24,8 @@ static void fresh(void)
 {
     txpr_init(&p, TXPR_PMR171, TXPR_ANY_VARIANT);
     in = (txpr_in_t){ .temp_known = 1, .temp_c = 30, .bat_known = 1, .bat_10mv = 1380,
-                      .freq_hz = 14200000u, .swr_threshold = 3, .tot_s = 60, .temp_limit_c = 70, .dt_ms = 10 };
+                      .freq_hz = 14200000u, .swr_threshold = 3, .tot_s = 60, .temp_limit_c = 70, .dt_ms = 10,
+                      .swr_fwd_w = 1.0f };   /* over the SWR time's floor */
     clock_stop = 0; swr_auto = 1; swr_n = 0;
 }
 /* each tick moves the audio clock and, every 5th, brings an SWR result of 1.0 (50 ms) */
@@ -240,6 +241,88 @@ static void test_swr_time(void)
     r = swr_every(14.0f, 200, 5); CHECK(!r && !out.unkey, "tune: 10 s at SWR 14, no trip");
     in.swr_scan = 0;
     r = swr_every(14.0f, 4, 5);  CHECK(r == 4, "after the tune: SWR 14 trips at the 4th result, as from a fresh start (got %u)", r);
+}
+
+/* swr-trip-2 (Aram's review of #118): the trip fed from the meter's counts, as the glue feeds it:
+ * METERS_PWR_SAMPLES samples into meters_feed_pwr_trip, then one result 50 ms after the last.
+ * Returns 1 when that result's 50 ms tripped VSWR_HIGH. */
+static meters_t mt;
+static unsigned counts(uint16_t f, uint16_t r, uint8_t cpl)
+{
+    unsigned t = 0;
+    for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+        meters_feed_pwr_trip(&mt, f, r, 100, cpl, 100, 100);
+    for (unsigned i = 0; i < 4; i++)
+        if (tick(), out.tripped == TXPR_VSWR_HIGH)
+            t = 1;
+    in.swr_new = 1; in.swr = mt.trip_swr; in.fwd_w = mt.trip_fwd_w; in.swr_fwd_w = mt.trip_fwd_x1_w;
+    tick(); in.swr_new = 0;
+    return t || out.tripped == TXPR_VSWR_HIGH;
+}
+/* n results of the same counts: the one that tripped, 0 if none */
+static unsigned counts_n(uint16_t f, uint16_t r, uint8_t cpl, unsigned n)
+{
+    for (unsigned i = 1; i <= n; i++)
+        if (counts(f, r, cpl))
+            return i;
+    return 0;
+}
+static void counts_start(void)
+{
+    fresh(); swr_auto = 0; tick();
+    meters_init(&mt, METERS_PMR171, METERS_ANY_VARIANT);
+    key();
+}
+static void test_swr_floor(void)
+{
+    /* SSB voice into a good load, reflected at its rest level (62 counts) throughout: each syllable
+     * peaks, falls through the meter's floors (the 0.05-0.08 W kept SWR included), then a pause */
+    static const uint16_t syl[] = { 800, 800, 800, 500, 300, 200, 150, 120, 100, 90, 70, 60, 60, 60, 60 };
+    static const uint8_t cpls[] = { 100, 121 };
+    for (unsigned c = 0; c < 2; c++) {
+        unsigned r = 0, k;
+        counts_start();
+        for (k = 1; k <= 40 && !r; k++)            /* 40 syllables, 30 s */
+            for (unsigned i = 0; i < sizeof syl / sizeof syl[0] && !r; i++)
+                r = counts(syl[i], 62, cpls[c]);
+        CHECK(!r && !out.unkey, "SSB voice, good load, coupling %u: 30 s, no trip (tripped in syllable %u)",
+              cpls[c], r ? k - 1 : 0);
+    }
+    /* one real bad result at the end of a word, then the kept SWR (0.05-0.08 W) for 1 s, then a pause:
+     * the kept one adds no time (review 2); 21 in a row stays under the count */
+    {
+        unsigned r = 0, k;
+        counts_start();
+        for (k = 1; k <= 10 && !r; k++) {
+            r = counts(800, 800, 100);
+            for (unsigned i = 0; i < 20 && !r; i++) r = counts(100, 62, 100);
+            for (unsigned i = 0; i < 5 && !r; i++) r = counts(60, 62, 100);
+        }
+        CHECK(!r && !out.unkey, "a kept SWR 14 after one bad result adds no time: no trip (tripped in word %u)", r ? k - 1 : 0);
+    }
+    /* a bad load at steady forward trips as before */
+    counts_start();
+    unsigned r = counts_n(800, 800, 100, 30);
+    CHECK(r == 4, "steady 800 counts, reflected at forward (SWR 14): the 4th result, as before (got %u)", r);
+    counts_start();
+    r = counts_n(800, 400, 100, 30);
+    CHECK(r == 21, "steady 800 counts, SWR %.2f: the 21st result, as at d32db757 (got %u)", mt.trip_swr, r);
+    /* under the floor only the count trips: master's and the stock's 25 in a row (d32db757: the 4th) */
+    counts_start();
+    r = counts_n(200, 200, 100, 30);
+    CHECK(r == 25, "a bad load at 200 counts (under the floor): the 25th result, as master's and the stock's (got %u)", r);
+    /* review 3: the time's ceiling. Single bad results between good ones for 30 s, 2.6 s unkeyed:
+     * then two bad in a row don't trip, as from a fresh start */
+    counts_start();
+    r = 0;
+    for (unsigned i = 0; i < 300 && !r; i++) {
+        r = counts(800, 400, 100);
+        if (!r) r = counts(800, 62, 100);
+    }
+    CHECK(!r, "single bad results never trip");
+    in.keyed = 0; in.key_req = 0; ticks(260); key();
+    r = counts_n(800, 400, 100, 2);
+    CHECK(!r && !out.unkey, "the time is capped: gone after 2.6 s unkeyed, two bad results then don't trip");
 }
 
 /* power-limit: forward power over the band's limit, the SWR trip's count in a row, trips */
@@ -556,6 +639,7 @@ int main(void)
     test_battery();
     test_swr();
     test_swr_time();
+    test_swr_floor();
     test_watt();
     test_step_down();
     test_timer();
