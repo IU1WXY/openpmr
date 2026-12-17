@@ -565,8 +565,8 @@ static void glue_set_clock(const uint8_t t[6])
 }
 
 /* 0x23 REF: the spectrum/waterfall reference level (1..20), kept for the 0x2E echo. Maps to the
- * AGC floor row (scope_set_floor). ponytail: rows = value 1:1 is the on-device tuning knob
- * (scale and polarity) — swap here if the display moves the wrong way or too far. */
+ * AGC floor row (scope_set_floor), rows = value 1:1. Not checked on a radio: the scale and the
+ * direction the picture moves when REF changes — rescale or swap the sign here if it moves wrong. */
 static uint8_t pmr171_ref_level = 5;   /* 5 ~ SCOPE_FLOOR_ROWS default */
 
 static void glue_set_level(uint8_t cmd, int32_t v)
