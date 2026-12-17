@@ -1179,8 +1179,8 @@ static void test_sideband(void)
     }
     CHECK(uk_sb_pick(mem, UK_MD_FT8) == 1 && uk_sb_pick(mem, UK_MD_RTTY) == 0);
     uk_sb_note(mem, UK_MD_LSB, 1);   /* plain SSB is its own mode: nothing kept */
-    CHECK(mem[UK_MD_LSB] == 0 && !uk_sb_mode(UK_MD_LSB) && !uk_sb_mode(UK_MD_USB) && !uk_sb_mode(UK_MD_RTTY));
-    CHECK(uk_sb_flip(UK_MD_LSB, 1, UK_MD_USB) == -1 && uk_sb_flip(UK_MD_RTTY, 0, UK_MD_LSB) == -1);
+    CHECK(mem[UK_MD_LSB] == 0 && !uk_sb_mode(UK_MD_LSB) && !uk_sb_mode(UK_MD_USB) && uk_sb_mode(UK_MD_RTTY));   /* part 3: RTTY keeps its mode on either side */
+    CHECK(uk_sb_flip(UK_MD_LSB, 1, UK_MD_USB) == -1 && uk_sb_flip(UK_MD_RTTY, 0, UK_MD_LSB) == 1);
     CHECK(uk_mode_of(UK_MD_LSB, 0) == UK_MD_LSB && uk_mode_of(UK_MD_CW, 1) == UK_MD_CW);
 }
 
@@ -1221,6 +1221,38 @@ static void bw_knob_tests(void)
     CHECK(!uk_bw_open(&s) && o.closed == 4 && o.act != UK_A_BW_STEP && o.act != UK_A_BW_CLOSE && o.act != UK_A_NONE);
 }
 
+/* sideband-free part 3: RTTY, PSK and the decoders on SSB audio keep their mode on either side; each mode's
+ * side lives where UHSDR keeps it (the demod, ts.digi_lsb); a pick is noted and comes back. Round 5: CW has none */
+static void test_sideband3(void)
+{
+    static const struct { uint8_t m; int kind; } t[] = {
+        { UK_MD_RTTY, UK_SB_DIGI }, { UK_MD_PSK, UK_SB_DIGI },
+        { UK_MD_NAVTEX, UK_SB_DMOD }, { UK_MD_DSC, UK_SB_DMOD }, { UK_MD_HELL, UK_SB_DMOD },
+        { UK_MD_SSTV, UK_SB_DMOD }, { UK_MD_WEFAX, UK_SB_DMOD }, { UK_MD_FT8, UK_SB_DMOD } };
+    uint8_t mem[UK_MODES];
+    memset(mem, 0, sizeof mem);
+    for (unsigned k = 0; k < sizeof t / sizeof t[0]; k++) {
+        const uint8_t m = t[k].m;
+        CHECK(uk_sb_kind(m) == t[k].kind && uk_sb_mode(m));
+        CHECK(uk_sb_pick(mem, m) == 0);                                   /* nothing picked yet */
+        CHECK(uk_sb_flip(m, 0, UK_MD_LSB) == 1 && uk_sb_flip(m, 1, UK_MD_USB) == 0);   /* the other side: flips, keeps the mode */
+        CHECK(uk_sb_flip(m, 1, UK_MD_LSB) == -1 && uk_sb_flip(m, 0, UK_MD_USB) == -1); /* the side it has: leaves for SSB */
+        uk_sb_note(mem, m, 1);
+        CHECK(uk_sb_pick(mem, m) == 1 && mem[m] == 2u);
+        uk_sb_note(mem, m, 0);
+        CHECK(uk_sb_pick(mem, m) == 0 && mem[m] == 1u);
+    }
+    /* no side: CW (its own mode, round 5), AM, FM, APRS (FM audio), DIGI, FreeDV, plain LSB and USB */
+    static const uint8_t none[] = { UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_APRS, UK_MD_DIGI, UK_MD_FDV, UK_MD_LSB, UK_MD_USB };
+    for (unsigned k = 0; k < sizeof none; k++) {
+        CHECK(uk_sb_kind(none[k]) == UK_SB_NONE && uk_sb_flip(none[k], 0, UK_MD_LSB) == -1);
+        uk_sb_note(mem, none[k], 1);
+        CHECK(mem[none[k]] == 0);
+    }
+    /* the decoders on LSB stay the decoder heard */
+    CHECK(uk_mode_heard(UK_MD_LSB, 0, 1) == UK_MD_NAVTEX && uk_mode_heard(UK_MD_LSB, 0, 4) == UK_MD_HELL);
+}
+
 int main(void)
 {
     test_step_default();
@@ -1234,6 +1266,7 @@ int main(void)
     test_power_key();
     test_map();
     test_sideband();
+    test_sideband3();
     test_codes();
     test_bands();
     test_band_mode();
