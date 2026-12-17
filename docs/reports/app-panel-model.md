@@ -33,4 +33,18 @@ None on the panel. KEY has no PTT or TUNE id (`oproto.h:216-221`); `key_code` ma
 - Exact match on model and variant, no fallback to another variant: a variant with no row shows no panel.
 - No dependencies added; no permission changes. Docs made out of date: `app-gaps.md` A-8 and A-5 (the panel grid), `docs/app-nav-design.md` §6's review job 5 for the panel grid.
 
+## Round 2 (17 Dec 2026): the panel as on the radio
+- Merge of `origin/master` (79 commits, no conflicts, no rerere resolution): `d2ef2f66`. It made `web/settings-table.js` out of date (settings.c changed on master); written again in `34fb2b45` (5 rows added).
+- `34fb2b45`: `PANELS['6/0']` now holds the radio's layout (the front-panel photo's text, `docs/hardware-reference.md` Front panel): two blocks of 3 x 5 and the knob beside R/X, 30 keys and the knob press. Keys with no KEY id (power, SPLIT, R/X, `.`, PTT, TUNE, A/B, NR, DSP) are drawn dashed, never enabled by control, send nothing, and their hover text and click say the app has no link id for them; PTT and TUNE say they key up and the app has no key for them. `Panel.send` still refuses any name not in `O.KEYS`.
+- Aram's first point (two fingers: the first key's release never sent): fixed in `34fb2b45`. The hold timer and held key were one shared pair, so a second key's hold overwrote the first; each button now keeps its own timer and hold. The firmware holds one link key at a time (`pmr171_oproto_glue.c:774`, `lk_code`), so the second hold lets the first key go there anyway; the app's release of the first is then answered at once. No automated test: the web tests have no DOM; the radio row below covers it.
+- Aram's second point (a slow tap counts as a long press): not changed, the fix is not clear. The app sends HOLD 500 ms into a touch, and the radio's long press is 1500 ms of hold (`keys.c:4`, `long_ms`), so by the code a 0.6 s tap holds the key about 0.1 s on the radio, a short press. A radio row settles it (row 4).
+- Aram's third point (390 px not checked): `tools/layout-check.js` below.
+- `3fd72cd7`: `docs/hardware-reference.md` Front panel, in our own words from the layout text only.
+
+Radio rows (receive only), added:
+4. Hold MENU in the app for 0.6 s, then for 2.5 s; note which one does MENU's long-press action.
+5. Hold BAND with one finger, then hold MODE with another, let go of both; the app says "Let go of" for each, and the radio holds no key after.
+
+Tests on `34fb2b45`: `node --test web/test/` 316 of 316 pass (`panel.test.js`: the layout row by row, and a new test that the 9 unlinked keys send nothing); `tools/page-load.js` pass, 2 cases; `tools/layout-check.js` pass in 152 cases of 19 views, 0 known failures (the 390 px panel looked at in its screenshot: three keys a row, both blocks and the knob fit).
+
 Next: the coordinator's review of the draft pull request; then the radio row above.
