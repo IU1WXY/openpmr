@@ -42,6 +42,7 @@ My last message: 17 Dec 2026 21:26 UTC ("What have I missed since my last messag
 - **Agents**: none running at 21:35 UTC; job log `~/.local/state/openpmr/job-queue.txt` (local).
 
 ## Waiting on me
+- (17 Dec 22:22 UTC) Approval: #135 ("Auto tune at SWR" on at 2.0 by default; a tuner trigger, so it needs your GitHub approval). Say "approve 135" and I run `gh pr review 135 --approve`, once its merge check (queued) passes. Also new: #133 (tune at the lowest readable step, relays moved only while unkeyed; contains #113).
 - (17 Dec 21:56 UTC) Questions on this session's cost, each a yes or no: (1) set Opus 5.5's compaction back to 200k (`autoCompactWindow` in `~/.claude/settings.json`, 400k today)? (2) restart this session at the next quiet point, when the four jobs hand back? (3) turn off, for this project only, the plugins it never uses (small-business, legal, design, brand-voice, productivity, pdf-viewer)? Silence: nothing changes, asked again at the next quiet point.
 - (17 Dec 21:50 UTC) Answered: yes to 1-4 (jobs autotune-default, test11-known-3, tune-power, vu-uncal started about 21:58 UTC); (5) no, the owner can't measure 2 m / 70 cm watts, so that calibration waits on Aram. The sitting still waits on "ready" at the radio.
 - (17 Dec 02:25 UTC) Answered: yes to all nine questions (see Pick up here).
