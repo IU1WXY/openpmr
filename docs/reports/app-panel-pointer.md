@@ -31,6 +31,13 @@ On f66e2923 itself, the whole new test file fails because `PanelButtons` doesn't
 
 The fakes cover the event order these tests use. No real browser or phone was used, so what a browser sends after a captured pointer slides off (whether a click comes) was not checked.
 
+## Fix after Aram's review of 98591f16 (17 Dec 2026)
+
+- 8c731c7d: the pointer capture is taken in the hold timer, just before `hold`, not on `pointerdown`. In Aram's Chromium run with a mouse, capture from the first moment stopped `pointerleave`, so a press slid off and let go elsewhere pressed or held the key. A capture refused at that point holds nothing (Aram's second follow-up), since no release on this button would be certain.
+- Tests: a new fake (`slideOffAndUp`) sends what Aram's table shows a browser sends: `pointerleave` without capture; `pointerup`, `lostpointercapture` and `click` on the button with it. On 98591f16's `settings.js`, 3 of 9 tests in `panel-buttons.test.js` fail: the slide-off case (it got a press), the capture-refused case, and "only the main button starts a hold", whose assertion now checks the capture comes at the hold, not at the press.
+- `node --test web/test/` on 8c731c7d: 330 tests, 330 passed.
+- Still not checked in a real browser by us; Aram's table is the evidence. Follow-ups not done here (left for the next review): `letGoAll()` in `closed()` and before a redraw; the report line on the second RELEASE removed after focus loss.
+
 ## Next
 
 The coordinator retargets this PR to `master` once #81 merges, and runs the merge check.
