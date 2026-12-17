@@ -1,5 +1,16 @@
 # Changelog
 
+## Not released yet
+
+### Settings, key slots and channels
+- They now live together in flash sectors 12-13. The first start of this build moves them in once: the settings and key slots from sectors 10-11, which it only reads, and the channels from our older channel store or, on a radio coming from stock, from the stock's sector 14. Sectors 14 and 15 and the serial EEPROM are never written.
+- Going back to stock: use the stock release's own `FW-NEW.bin`. The stock firmware doesn't touch sectors 12-13, so your OpenPMR settings, key slots and channels are still there when you update to OpenPMR again. Channels you change on the stock firmware in between are not brought in: the import from the stock runs only while 12-13 hold no OpenPMR store.
+- Going back to an OpenPMR build from before this one, then updating again, changes settings with no message on the radio. The older build starts from the settings in 10-11 as they were at this build's first start, so a TX lock set since is gone, and it opens the channels read only. When you update again, this build carries on from its own copy, so whatever you changed on the older build is dropped. Check the TX lock and your settings after each step.
+- "STORE DAMAGED, TX OFF" at start: the newest copy of the store failed its check, a flash fault. Nothing in it is used, moved or erased, and TX stays off. Reset store (a row in SET while the store is closed; a short RIGHT confirms, then the radio restarts) erases the damaged sector. When the other sector holds a good older copy, the radio starts from that one. Otherwise it erases both, and the restart moves the settings and key slots in again from 10-11, as they were at this build's first start; channels saved since are gone. Either way, check your settings, TX lock and channels after.
+- "SAVE LOST: OLDER VALUE USED" at start, once: a change saved earlier failed its check in flash, so the value from before that change is used. TX stays on. The screen can't name the setting: check your TX lock, power limit and other settings, and set again what's wrong.
+- A save that fills the store copies it into the other sector while you use the radio in receive. The radio pauses for it, about 1 to 4 s by our estimate (not measured yet).
+- A key slot you clear or change keeps its old bytes readable in flash for a while (`docs/install.md`).
+
 ## 1.0-beta1-test.11 - 2026-12-15
 
 The eleventh build for testers, not a release. TX Lock is on in this build when your radio has no TX Lock setting saved yet. The news since test.10 is about the power meter more than the power: on 15 Dec 2026, on an earlier build of the same day, FM on 40 m at power step 25 put 23 to 25 W into my antenna by the tuner's meter, while the radio's own meter read about 1 W. The radio's meter reads far below the real output, and this build adds a setting to scale it. "Tried on the radio" names the check that ran it; everything else is built and tested on a computer only. Changes since test.10:
