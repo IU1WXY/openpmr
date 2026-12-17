@@ -52,7 +52,9 @@ import time
 
 FLASH_BASE, SECTOR = 0x08000000, 0x20000
 NEVER = (0, 14, 15)
-DEFAULT_WORDS = {0xE000ED00: 0x411FC271, 0x5C001000: 0x20036450, 0x5200201C: 0x0BC6AAF0}
+DEFAULT_WORDS = {0xE000ED00: 0x411FC271, 0x5C001000: 0x20036450, 0x5200201C: 0x0BC6AAF0,
+                 0x1FF1E800: 0x00360035,
+                 0x1FF1E804: 0x3532510B, 0x1FF1E808: 0x30383934}   # fix-6-1: a made-up chip ID
 PORT_CMDS = ("gdb_port disabled", "tcl_port disabled", "telnet_port disabled")
 
 

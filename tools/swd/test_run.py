@@ -3231,7 +3231,11 @@ def test_span_and_from_only_on_their_rows(rig):
     assert p.returncode == 2 and "only restore-store takes --from" in p.stdout, p.stdout
 
 
-def saved_stores(rig, data, sha=True):
+# fix-6-1 3: standin_openocd's made-up chip ID, as save-store records it
+UNIT = hashlib.sha256(b"".join(w.to_bytes(4, "little") for w in (0x00360035, 0x3532510B, 0x30383934))).hexdigest()[:16]
+
+
+def saved_stores(rig, data, sha=True, unit=UNIT):
     d = rig.tmp / "stores" / "store-x"
     d.mkdir(parents=True)
     f = d / "sectors10-13.bin"
@@ -3239,7 +3243,48 @@ def saved_stores(rig, data, sha=True):
     if sha:
         (d / "sectors10-13.bin.sha256").write_text(
             "%s  sectors10-13.bin\n" % hashlib.sha256(data[:4 * SEC]).hexdigest())
+    if unit:
+        (d / "sectors10-13.bin.unit").write_text(unit + "  chip unique ID\n")
     return f
+
+
+def test_save_store_records_the_radio(rig):
+    rig.flash.write_bytes(pattern(7))
+    p = rig.run("save-store", "--span", "10-13", "--store-dir", str(rig.tmp / "stores"))
+    assert p.returncode == 0, p.stdout
+    assert (stores(rig)[0] / "sectors10-13.bin.unit").read_text().split()[0] == UNIT
+    assert "mdw 0x1ff1e800 3" in rig.calls()[0]
+
+
+def from_args(rig, row, f, *more):
+    elf = [str(make_elf(rig.tmp / "a.elf", [(0x08020000, b"\1" * 256)]))] if row == "flash-boot-test" else []
+    return [row] + elf + ["--from", str(f), "--write"] + list(more)
+
+
+@pytest.mark.parametrize("row", ["restore-store", "flash-boot-test"])
+@pytest.mark.parametrize("unit,line", [("0123456789abcdef", "was saved from another radio (chip ID hash 0123456789abcdef"),
+                                       (None, ".unit missing: no record of which radio")], ids=["other radio", "no record"])
+def test_store_file_from_another_radio_refused(rig, row, unit, line):
+    record_hash(rig)
+    f = saved_stores(rig, pattern(9)[ST], unit=unit)
+    old = rig.flash.read_bytes()
+    p = rig.run(*from_args(rig, row, f))
+    assert p.returncode == 2 and line in p.stdout and "--allow-other-radio writes it anyway" in p.stdout, p.stdout
+    assert not any("write_image" in c for cmds in rig.calls() for c in cmds)
+    assert rig.flash.read_bytes() == old
+
+
+def test_store_file_from_another_radio_with_the_flag(rig):
+    record_hash(rig)
+    f = saved_stores(rig, pattern(9)[ST], unit="0123456789abcdef")
+    p = rig.run(*from_args(rig, "restore-store", f, "--allow-other-radio"))
+    assert p.returncode == 0 and "--allow-other-radio given: written anyway" in p.stdout, p.stdout
+    assert rig.flash.read_bytes()[ST] == pattern(9)[ST]
+
+
+def test_allow_other_radio_only_with_from(rig):
+    p = rig.run("restore-store", "--allow-other-radio", "--write")
+    assert p.returncode == 2 and "--allow-other-radio goes only with --from" in p.stdout, p.stdout
 
 
 def test_restore_store_from_file(rig):

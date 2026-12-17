@@ -191,6 +191,13 @@ test('store-v3-2: HELLO_ACK bit 30 names the CHS2 store; without it the older la
   assert.equal(S.storeWords(null), '');
 });
 
+test('fix-6-1 4: both store lines warn that going back and updating again changes settings', async () => {
+  const a = rig({ caps: O.Cap.UPDATE | O.Cap.CHS2 }), b = rig();
+  await a.open(); await b.open();
+  assert.match(S.storeWords(a.session()), /older build .* TX lock set since is gone.* dropped at the next update/);
+  assert.match(S.storeWords(b.session()), /run a CHS2 build before.* drops changes made since.* TX lock/);
+});
+
 test('backup: FLASH_READ sector by sector, the blank sectors skipped, a startable verdict, kept and pruned', async () => {
   const r = rig();
   await r.open();

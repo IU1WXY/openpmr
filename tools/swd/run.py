@@ -63,6 +63,7 @@ CPUID = 0xE000ED00
 IDCODE = 0x5C001000                    # DBGMCU_IDC
 OPTSR_CUR = 0x5200201C                 # FLASH_OPTSR_CUR, RDP in bits 15:8
 DEV_IDS = {0x450: "STM32H742/743/753/750"}
+UID_ADDR = 0x1FF1E800                 # RM0433: the 96-bit unique device ID; fix-6-1 3: which radio a store file is from
 IWDG1_SW_BIT, SWAP_BANK_BIT = 4, 31    # in FLASH_OPTSR_CUR; write and reset rows need 1, 0
 
 # reset rows: chanstore-reread's device checks 3 (DTCM over a reset), 4 (a system reset
@@ -968,11 +969,17 @@ def first_error(out):
     return "no error line from openocd"
 
 
-def run_guards(rec):
+def unit_hash(words):
+    """fix-6-1 3: the chip's unique ID as a short hash (the ID itself is never written out)."""
+    return hashlib.sha256(b"".join(w.to_bytes(4, "little") for w in words)).hexdigest()[:16]
+
+
+def run_guards(rec, unit=False):
     pids = other_openocd()
     if pids:
         raise Refused("another openocd is running (pid %s)" % ", ".join(pids))
-    rc, out = openocd(GUARD_CMDS, 60, rec, "guards")
+    rc, out = openocd(GUARD_CMDS[:-1] + ["mdw 0x%08x 3" % UID_ADDR, "shutdown"] if unit else GUARD_CMDS,
+                      60, rec, "guards")
     alive, volt, failed = PROBE_LINES[PROBE]
     if failed in out or not re.search(alive, out):
         raise Refused("probe not answering: %s" % first_error(out))
@@ -1005,7 +1012,32 @@ def run_guards(rec):
             "RDP level %d (0x%02x), IWDG1_SW %d, SWAP_BANK %d"
             % (v, (cpuid >> 20) & 0xF, cpuid & 0xF, idc[0] & 0xFFF, idc[0] >> 16,
                DEV_IDS[idc[0] & 0xFFF], level, rdp, sw, swap))
+    if unit:
+        u = words_at(reads, UID_ADDR, 3)
+        if u is None:
+            raise Refused("the chip's unique ID (0x%08x) not readable: can't tell which radio this is" % UID_ADDR)
+        g["unit"] = unit_hash(u)
     return g, line
+
+
+def check_unit(path, unit, allow, rec):
+    """fix-6-1 3: a store file goes back only to the radio it was saved from. save-store keeps a hash
+    of the chip's unique ID beside it (FILE.unit, local only): another radio's file would bring its PA
+    bias, its meter trims and its mark that the calibration is imported."""
+    try:
+        with open(path + ".unit") as f:
+            was = f.read().split()[0]
+    except (OSError, IndexError):
+        was = None
+    if was == unit:
+        rec.add("unit %s: %s saved from this radio" % (unit, path))
+        return "unit: %s was saved from this radio (chip ID hash %s)" % (os.path.basename(path), unit)
+    why = ("%s.unit missing: no record of which radio it came from" % path if was is None
+           else "%s was saved from another radio (chip ID hash %s, this one %s)" % (path, was, unit))
+    if not allow:
+        raise Refused(why + ": nothing written; --allow-other-radio writes it anyway, with that radio's calibration")
+    rec.add(why + "; --allow-other-radio given")
+    return why + "; --allow-other-radio given: written anyway"
 
 
 def load_backup(args, need_record, dry_run):
@@ -1883,6 +1915,8 @@ def prepare(args, tmp, dry_run):
         raise Refused("only diag takes --since")
     if getattr(args, "span", "14") != "14" and row != "save-store":
         raise Refused("only save-store takes --span")
+    if getattr(args, "allow_other_radio", False) and not getattr(args, "from_file", None):
+        raise Refused("--allow-other-radio goes only with --from")
     if getattr(args, "from_file", None) and row not in ("restore-store", "flash-boot-test"):
         raise Refused("only restore-store takes --from (and flash-boot-test: the stores, then its ELF)")
     if row in WRITE_ROWS and not args.write and not dry_run:
@@ -3043,6 +3077,9 @@ def decode_save(ctx, rec):
             f.write(a)
         with open(p + ".sha256", "w") as f:
             f.write("%s  %s\n" % (ha, name))
+        if ctx.get("unit"):   # fix-6-1 3: which radio it came from
+            with open(p + ".unit", "w") as f:
+                f.write("%s  chip unique ID, sha256 first 16 hex\n" % ctx["unit"])
     except OSError as e:
         raise RunError("can't save to %s: %s" % (ctx["folder"], e.strerror))
     rec.add("saved %s sha256 %s" % (p, ha[:16]))
@@ -4137,6 +4174,9 @@ def main(argv=None):
                     help="restore-store: write sectors 10-13 from this save-store --span 10-13 file "
                          "(checked against its .sha256) instead of the backup; flash-boot-test: write "
                          "them first, then the ELF, in one halted session with one reset")
+    ap.add_argument("--allow-other-radio", action="store_true",
+                    help="restore-store, flash-boot-test --from: write a file saved from another radio, or "
+                         "one with no FILE.unit record; it brings that radio's PA bias and meter trims")
     ap.add_argument("--sym", help="symbol: the variable to read by name (default %s, decoded "
                     "field by field); address and size from the ELF" % SYM_DEFAULT)
     ap.add_argument("--offset", type=lambda v: int(v, 0), help="symbol: the byte offset into it to start "
@@ -4222,7 +4262,8 @@ def main(argv=None):
                       "to %d s, record its interface strings" % (USB_DEVICES, ROM_WAIT_S))
                 print("leave (always, whatever happened): " + "; ".join(ROM_LEAVE_CMDS))
             return 0
-        g, line = run_guards(rec)
+        from_file = getattr(args, "from_file", None)
+        g, line = run_guards(rec, unit=args.row == "save-store" or bool(from_file))
         summary.append(line)
         if cmds:
             if args.row in FLASH_ROWS + RESET_ROWS + RAM_ROWS and g["level"] != 0:
@@ -4233,6 +4274,9 @@ def main(argv=None):
                 raise Refused("IWDG1_SW %d, SWAP_BANK %d: write and reset rows need IWDG1_SW "
                               "1 (IWDG started by software) and SWAP_BANK 0 (banks not swapped)"
                               % (g["iwdg1_sw"], g["swap_bank"]))
+            ctx["unit"] = g.get("unit")
+            if from_file:   # fix-6-1 3: before any write
+                summary.append(check_unit(from_file, g["unit"], args.allow_other_radio, rec))
             pids = other_openocd()
             if pids:
                 raise Refused("another openocd started (pid %s)" % ", ".join(pids))
