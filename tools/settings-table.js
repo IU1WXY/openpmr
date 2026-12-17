@@ -87,12 +87,15 @@ function generate(src, hdr) {
     '\n  ],\n  rows: [\n' + out.map(r => '    ' + JSON.stringify(r) + ',').join('\n') + '\n  ],\n  };\n' +
     '  root.OprotoSettingsTable = api;\n  if (typeof module !== \'undefined\' && module.exports) module.exports = api;\n})(typeof window !== \'undefined\' ? window : globalThis);\n';
 }
-const build = () => generate(fs.readFileSync(SRC, 'utf8'), fs.readFileSync(HDR, 'utf8'));
-module.exports = { generate, build, OUT };
+// A checkout with CRLF line endings (Windows, core.autocrlf) reads the same as one with LF (#77 round 4).
+const lf = s => s.replace(/\r\n/g, '\n');
+const build = () => generate(lf(fs.readFileSync(SRC, 'utf8')), lf(fs.readFileSync(HDR, 'utf8')));
+const upToDate = (text, want) => lf(text) === (want === undefined ? build() : want);
+module.exports = { generate, build, upToDate, OUT };
 if (require.main === module) {
   const want = build();
   if (process.argv.includes('--check')) {
-    const ok = fs.existsSync(OUT) && fs.readFileSync(OUT, 'utf8') === want;
+    const ok = fs.existsSync(OUT) && upToDate(fs.readFileSync(OUT, 'utf8'), want);
     console.log(ok ? 'settings-table: up to date' : 'settings-table: web/settings-table.js is out of date; run node tools/settings-table.js');
     process.exit(ok ? 0 : 1);
   }
