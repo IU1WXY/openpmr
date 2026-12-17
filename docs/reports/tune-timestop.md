@@ -21,4 +21,6 @@ Branch `tune-timestop`, from `tune-power` (PR #133, which holds #113). No radio,
 - cc80b740 put this report's first version in the same commit as the test; later report changes are docs-only commits.
 
 ## Next
-- Build `firmware-pmr171` (started, waiting on a merge check), the draft PR, then panelsim tuner scenes (owed while a merge check runs).
+- Owed: `tools/build-uhsdr.sh firmware-pmr171` on 04301724 or later. Started at call 25; it waited on a running merge check (`waiting: a merge check is running`) until the call budget ran out, and was stopped by its process group at 22:25 UTC (checked: nothing left). Not built, so not known to compile in the firmware.
+- Owed: panelsim tuner scenes, `timeout 1500 python3 -I ~/.cache/openpmr-jobs/relays-on-2/run-scenes.py ~/Work/pmr171-wt/tune-timestop`, while no merge check runs.
+- Then the radio: a tune on a load that moves many relays ends at the time limit with its best set (no key-up done here).
