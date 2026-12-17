@@ -328,6 +328,10 @@ static void test_watchdogs(void)
     ticks(22); CHECK(!out.unkey, "235 ms keyed with no SWR result");
     tick(); CHECK(!out.unkey, "245 ms keyed: still keyed");
     tick(); CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "255 ms keyed: NO_SWR");
+    /* txprotect-stall case 1, 17 m step 17 (16 Dec 17:34:55Z): the TXL2 image tripped NO_SWR with 25 ms keyed */
+    fresh(); swr_auto = 0; tick(); key(); in.dt_ms = 240; in.pre_key_ms = 225; tick();
+    in.dt_ms = 10; in.pre_key_ms = 0; tick();
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "225 ms before drive-on, 25 ms keyed (17 m step 17): no NO_SWR");
     fresh(); swr_auto = 0; tick(); key(); in.dt_ms = 300; in.pre_key_ms = 50; tick();
     CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "a stall after the key-up counts in full (250 of 300 ms)");
     fresh(); swr_auto = 0; tick(); key(); in.dt_ms = 300; in.pre_key_ms = 0; tick();
