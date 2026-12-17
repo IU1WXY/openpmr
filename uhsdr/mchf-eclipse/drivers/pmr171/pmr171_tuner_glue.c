@@ -4,9 +4,9 @@
  * Relays (docs/hardware-reference.md, Tuner relays): 20 latching relays, two
  * coil codes each (code and code + 1, one per position) on expander 6's three
  * 4-bit groups: relays 0-3 bits 0-3 (latched by exp 5 bit 14), 4-11 bits 4-7
- * (exp 6 bit 13), 12-19 bits 8-11 (exp 5 bit 10).  One coil at a time: the code
- * is latched, held 10 ms (one tick), then the group's code from before is
- * latched back.  Only relays whose position changed or is not known are pulsed;
+ * (exp 6 bit 13), 12-19 bits 8-11 (exp 5 bit 10).  One coil at a time, the stock's
+ * pulse (expander_relay_pulse, fix-104-2): the code on the lines, the strobe low
+ * 10 ms (exp 5 bit 10 for relays 4-19), back at rest; no code is put back.  Only relays whose position changed or is not known are pulsed;
  * start-up leaves them known where the stock's sequence ends (tun_rly_startup);
  * a tune's start and bypass forget every position, as the stock.  The codes are
  * the stock's table (tuner.h); which position puts an element in, and the
@@ -146,14 +146,12 @@ static void rly_step(int allowed)
     }
     if (!Pmr171Codec_BusFree())
         return;
-    const uint16_t now = expander_output(&pmr171_expanders, EXP_ROW_LATCH);
-    uint8_t cur[3];
-    for (unsigned g = 0; g < 3u; g++)
-        cur[g] = (uint8_t)((now >> grp[g].shift) & 0xFu);
     tun_rly_act_t a;
-    tun_rly_step(&rly, allowed != 0, cur, &a);
-    if (a.kind != TUN_RLY_NONE)
-        tun_rly_done(&rly, &a, latch(a.group, a.code) != 0);
+    tun_rly_step(&rly, allowed != 0, &a);
+    if (a.kind == TUN_RLY_PULSE)   /* fix-104-2: the stock's whole pulse, strobe low 10 ms, ended at rest */
+        tun_rly_done(&rly, &a, expander_relay_pulse(&pmr171_expanders, a.group, a.code, Pmr171Expander_WaitMs) == EXP_OK);
+    else if (a.kind == TUN_RLY_RELEASE)
+        tun_rly_done(&rly, &a, 1);   /* the pulse ended its own strobe: nothing to write; the settle starts here */
 #endif
 }
 

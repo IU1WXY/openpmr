@@ -296,17 +296,20 @@ _Bool        tun_swr_trip_held(const tun_t *t);
  * group 1.  A position is the stock's "wanted" value; which one puts an element
  * in is not known (the layout's invert).  The stock's start-up sequence
  * (expander_start_ms) leaves relays 0, 1 and 3 at 1, the rest at 0: TUN_RLY_START.
- * One coil at a time: a pulse latches a coil's code for one 10 ms tick, the next
- * tick latches the group's code from before back.  Only relays whose position
+ * One coil at a time: a pulse is the stock's whole pulse (the glue's expander_relay_pulse: the code on the
+ * group's lines, its strobe low 10 ms, back at rest); the next tick is its end, which writes nothing and puts
+ * no code back (fix-104-2: the stock never does, and after start-up the groups' codes 0xB and 0xA are the
+ * codes that set relays 11 and 19 to 0).  Only relays whose position
  * differs from the wanted one, or is not known, are pulsed. */
 #define TUN_RLY_N       20u
 #define TUN_RLY_HOLD_MS 10u
 #define TUN_RLY_START   0x0000Bu   /* positions after the start-up sequence, bit = relay */
+#define TUN_RLY_NO_CODE 0xFFu      /* fix-104-2: a pulse's end (TUN_RLY_RELEASE) writes no code */
 typedef enum { TUN_RLY_NONE, TUN_RLY_PULSE, TUN_RLY_RELEASE } tun_rly_kind_t;
 typedef struct { uint8_t kind, group, code, relay, on; } tun_rly_act_t;
 typedef struct {
     uint32_t want, latched, known;   /* bit = relay number */
-    uint8_t  hold, g, prev;          /* hold: a coil's code is latched in group g; prev: its code before */
+    uint8_t  hold, g;                /* hold: a pulse in group g went out this tick; its end is the next */
     uint32_t pulses, fails;
     uint16_t quiet_ms;               /* fix-83-6: ms since the last coil change (pulse or release), held at 0xFFFF */
     uint32_t safe;                   /* fix-104-1: where every relay goes when a write keeps failing (the bypass) */
@@ -344,7 +347,8 @@ typedef struct { uint32_t t0, last; uint8_t on; } tun_kwait_t;
 #define TUN_KEY_GAP_MS   200u
 #define TUN_KEY_SPARE_MS 200u
 tun_gate_t tun_key_gate(tun_kwait_t *w, uint32_t now_ms, _Bool quiet, _Bool due, uint32_t limit_ms);
-/* the wait's limit: every relay moved once (a pulse and a release, one 10 ms tick each), the settle, a spare */
+/* the wait's limit: every relay moved once (a pulse and its end, one 10 ms tick each, and the pulse's own
+ * 10 ms strobe, fix-104-2), the settle, a spare */
 uint32_t tun_key_wait_ms(uint16_t settle_ms);
 /* fix-104-1 (#104 review, points 3 and 5): 1 when the next tick switches in another match: the tuner turned
  * on or off, a new band, a recall asked for, or a dial move to another stored match.  The key-up waits for it
@@ -352,10 +356,9 @@ uint32_t tun_key_wait_ms(uint16_t settle_ms);
  * moves recall nothing, so its key-ups aren't held back. */
 typedef struct { uint32_t hz, last_hz; uint8_t on, last_on, band, last_band, recall_req, sweep; } tun_due_in_t;
 _Bool    tun_recall_due(const tun_t *t, const tun_due_in_t *d);
-/* The next step, at most one per tick: the release of the coil held since the
- * last tick, or the next relay's pulse (allowed 0: only the release).  cur is
- * each group's code now.  The glue latches act->code in act->group, then reports
- * with tun_rly_done. */
-void     tun_rly_step(tun_rly_t *r, _Bool allowed, const uint8_t cur[3], tun_rly_act_t *act);
+/* The next step, at most one per tick: the end of the pulse sent last tick, or the next relay's pulse
+ * (allowed 0: only the end).  The glue sends a pulse of act->code in act->group (an end sends nothing:
+ * act->code is TUN_RLY_NO_CODE), then reports with tun_rly_done. */
+void     tun_rly_step(tun_rly_t *r, _Bool allowed, tun_rly_act_t *act);
 void     tun_rly_done(tun_rly_t *r, const tun_rly_act_t *act, _Bool ok);
 #endif
