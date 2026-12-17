@@ -187,7 +187,7 @@ B=$(master); k4=$(mk "$B" tools/zz-k4.sh k4); rec_write merge-check "$k4" "$(tr_
 x=$(mk "$k4" .github/ISSUE_TEMPLATE/key.pem "not a key"); pr 18 "$x" OPEN false master null
 refuse 18 "a key.pem added by a docs-only delta after a passed check" "$x" "failed the public-tree check"
 # a newer record with no time line, or a cut-off one, refuses rather than losing to an older pass (follow-up)
-k5=$(mk "$B" tools/zz-k5.sh k5); rec_write merge-check "$k5" "$(tr_ "$k5")" pass
+k5=$(mk "$(master)" tools/zz-k5.sh k5); rec_write merge-check "$k5" "$(tr_ "$k5")" pass
 for e in '/^time /d' 's/^time .*/time 2026-12-1/' '/^result /d'; do
   f5=$(mk "$k5" docs/reports/zz-f5.md "$e"); rec_write merge-check "$f5" "$(tr_ "$f5")" "FAIL: x"; sed -i "$e" "$T/rec/$(tr_ "$f5").merge-check"
   x=$(mk "$f5" docs/reports/zz-f5.md b); pr 19 "$x" OPEN false master null; refuse 19 "a damaged newer record ($e) over an older pass" "$x" "no well-formed time or result"
