@@ -2463,7 +2463,11 @@ bool RadioManagement_LSBActive(uint16_t dmod_mode)
         is_lsb = true;      // it is LSB
         break;
     case DEMOD_CW:
+#ifdef PMR171_BOARD
+        is_lsb = false;     // PMR-171: CW has no side, ts.cw_lsb never swaps the CW I/Q in TX or RX (cw-r-cat round 2)
+#else
         is_lsb = ts.cw_lsb; // is this USB RX mode?  (LSB of mode byte was zero)
+#endif
         break;
     case DEMOD_DIGI:
         is_lsb = ts.digi_lsb;
