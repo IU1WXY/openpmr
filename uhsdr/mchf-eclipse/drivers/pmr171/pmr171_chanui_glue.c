@@ -60,7 +60,12 @@ static uint8_t mode_to_cat(uint8_t dmod)
 
 static void set_mode(uint8_t dmod, uint8_t cw_lsb)
 {
-    if (RadioManagement_IsApplicableDemodMode(dmod) && (dmod != ts.dmod_mode || cw_lsb != ts.cw_lsb)) {
+    /* sideband-free round 6: UHSDR's DIGI enable sets ts.digi_lsb by the frequency under the LSB/USB auto-select;
+     * RTTY and PSK keep the user's side (as the CAT path, pmr171_cat_glue.c) */
+    const uint8_t digi_lsb = ts.digi_lsb;
+    const bool en = RadioManagement_IsApplicableDemodMode(dmod);
+    ts.digi_lsb = digi_lsb;
+    if (en && (dmod != ts.dmod_mode || cw_lsb != ts.cw_lsb)) {
         ts.cw_lsb = cw_lsb;
         RadioManagement_SetDemodMode(dmod);
     }

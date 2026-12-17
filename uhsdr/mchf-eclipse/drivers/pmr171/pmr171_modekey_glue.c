@@ -176,9 +176,10 @@ int Pmr171ModeKey_Set(unsigned m)
         dm = d.sb == UM_SB_LSB ? DEMOD_LSB : d.sb == UM_SB_FM ? DEMOD_FM : DEMOD_USB;
     if (uk_sb_kind(m) == UK_SB_DMOD && (dm == DEMOD_USB || dm == DEMOD_LSB))
     {   /* sideband-free: USB the first time, then the mode's last pick; a table dial moves up 3 kHz on LSB, so
-         * the passband holds the same signals (sbflip.h), a remembered one is where the user left it */
+         * the passband holds the same signals (sbflip.h), a remembered one is where the user left it. Round 6:
+         * not SSTV's, which isn't mirrored (pmr171_dec_glue.c dec_mirror): its picture is on the side picked */
         const bool lsb = uk_sb_pick(sb_mem, m);
-        if (lsb && d.hz && !d.remembered && dm == DEMOD_USB) d.hz += SBF_SPAN_HZ;
+        if (lsb && d.hz && !d.remembered && dm == DEMOD_USB && m != UK_MD_SSTV) d.hz += SBF_SPAN_HZ;
         dm = lsb ? DEMOD_LSB : DEMOD_USB;
     }
     Pmr171Ft8_SetMode(uk_mode_523(m, last_ft, last_js));
