@@ -3455,7 +3455,7 @@ def set_boot_action(states):
     return "the next start erases sector %d if needed and marks sector %d valid" % (o, b)
 
 
-def dial_lines(find):
+def store_dial_lines(find):
     """the --dials lines, from a finder: id -> the latest value or None."""
     lines = []
     lines.append("dials, per band: VFO, the stored 32-bit dial value, mode (digital mode); "
@@ -3499,7 +3499,7 @@ def settings_verdict(secs, ids=(), dials=False):
         lines.append("id %d: %s" % (i, "nothing stored (the firmware loads its default)" if v is None
                                     else "%d (0x%04x)" % (v, v)))
     if dials:
-        lines += dial_lines(lambda i: set_find(sec, i, end))
+        lines += store_dial_lines(lambda i: set_find(sec, i, end))
     keys = []
     for k in range(KEY_SLOTS):
         v, torn = key_verdict(sec, k, end)
@@ -3595,7 +3595,7 @@ def settings_v3(secs, ids=(), dials=False, model=CHS_MODEL):
         lines.append("id %d: %s" % (i, "nothing stored (the firmware loads its default)" if v is None
                                     else "%d (0x%04x)" % (v, v)))
     if dials:
-        lines += dial_lines(r["vals"].get)
+        lines += store_dial_lines(r["vals"].get)
     lines.append("key slots (1-4, as the Keys screen names them): " + ", ".join(
         "%d %s" % (j + 1, "in use" if j in r["keyset"] else "empty") for j in range(KEY_SLOTS)))
     return 0, lines + ["settings-read: valid, live sector %d (CHS2 store, generation %d)" % (CHS_SECTORS[a], kg[a][1])]

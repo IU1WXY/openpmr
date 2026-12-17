@@ -3168,13 +3168,13 @@ class SrRec:
         self.lines.append(line)
 
 
-@pytest.mark.parametrize("data", [b"\xff" * 100, sr_page(sr_key(0, SR_KEY)) + SR_BLANK], ids=["short", "whole"])
+@pytest.mark.parametrize("data", [b"\xff" * 100, sr_page(sr_key(0, SR_KEY)) + SR_BLANK + b"\xff" * (2 * S)], ids=["short", "whole"])   # sectors 10-13; 12-13 blank: the old copy
 def test_settings_dump_removed(tmp_path, data):   # the dump holds key bytes: gone after the decode, raise or not
     m = load_run()
     d = tmp_path / "settings-readback.bin"
     d.write_bytes(data)
     ctx = {"dump": str(d), "ids": [], "dials": False}
-    if len(data) != 2 * S:
+    if len(data) != 4 * S:
         with pytest.raises(m.RunError):
             m.decode_settings(ctx, SrRec())
     else:
