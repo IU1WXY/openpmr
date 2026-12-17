@@ -241,8 +241,8 @@ const char *const ua_rs_lines[UA_RS_LINES] = {
 };
 const char *const ua_rs_other[UA_RS_LINES] = {   /* store-asks 3: READ ONLY, TX OFF or not moved */
     "Erases the store the other build",
-    "wrote, its channels, settings and",
-    "keys: ours start as before the move.",
+    "wrote: its channels, settings, keys.",
+    "To keep it, install that build.",     /* fix-123-2: its store is kept when it is installed again */
 };
 const char *const ua_rs_moved[UA_RS_LINES] = {   /* fix-123-1 1: not moved, the earlier build's channels */
     "Erases channels the earlier build",

@@ -1011,7 +1011,8 @@ static void test_rs_other(void)
 {
     char all[160] = "";
     for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_other[i]); strcat(all, " "); }
-    CHECK(strstr(all, "Erases the store the other build wrote"), "Reset store's other text: %s", all);
+    CHECK(strstr(all, "Erases the store the other build wrote") && strstr(all, "To keep it, install that build"),   /* fix-123-2: the other build keeps its store */
+          "Reset store's other text: %s", all);
 }
 /* fix-123-1 1: not moved: the question says it erases the earlier build's channels */
 static void test_rs_moved(void)
