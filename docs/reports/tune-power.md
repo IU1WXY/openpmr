@@ -23,11 +23,11 @@ All stay on: the SWR trip and every txprotect trip or refusal (`tripped`), PTT, 
 ## Tests
 - `firmware/test/test_tuner.c`: `test_tune_power` (13 frequencies and no tuner) and, in the 85-load simulator loop, "relays move only unkeyed" (no output asks for a relay move with the key on) and "a key-up per reading at most". With the old engine (in a copy: `rekey` back to `P_SETTLE`, `tun_tune_step` returning 1) 82 of 1239 checks failed: 77 "relays move only unkeyed", 5 "tune step".
 - Two fixtures moved, no assertion changed: the round 2 event tick (`2 * per + per / 2` to `2 * (per + 1) + per / 2`) and the stops' tick (7 to 8). A reading after a move now takes one more keyed tick (the re-key), so the old ticks fell on a re-key, where an unkey is not yet a fault. Both pass on the old engine too. The coordinator may want to review these two.
-- Results on the final commit: see below.
+- On 2174fce5: `test_tuner` 1239 checks, 0 failed (again on 416b76ef, docs only since). `tools/build-uhsdr.sh firmware-pmr171`: built, flash guard 59 checks 0 failed, layout, EEPROM, NOR, pins and bool-order checks and their negative tests passed. Panelsim tuner scenes: not run (call budget); owed.
 
 ## Findings (not changed)
 - The glue's wall stop (`time_limit_ms + 3000`) counts relay busy time; the engine does not (dt 0 while busy). A tune moving many relays can still be stopped by the wall first, as before this change.
 - Whether RF has fallen to zero by the next tick's relay pulse after `RadioManagement_Tune(false)` is not measured; `txrx_mode` is RX when the call returns.
 
 ## Next
-- Build `firmware-pmr171`, panelsim tuner scenes, draft PR.
+- Owed: panelsim tuner scenes, `timeout 1500 python3 -I ~/.cache/openpmr-jobs/relays-on-2/run-scenes.py ~/Work/pmr171-wt/tune-power`, while no merge check runs. Then the radio: a tune at 40 m keys at step 14, relays click only between key-ups.
