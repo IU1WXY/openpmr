@@ -66,6 +66,7 @@
 #include "pmr171_crypt_clear.h"
 #endif
 #include "pmr171_txrefuse_glue.h"
+#include "pmr171_modekey_glue.h"
 extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pmr171_txcarrier_glue.h"
 #include "pmr171_txpolicy_glue.h"
@@ -2307,12 +2308,14 @@ bool RadioManagement_IsApplicableDemodMode(uint32_t demod_mode)
         break;
     case DEMOD_DIGI:
         retval = (ts.demod_mode_disable & DEMOD_DIGI_DISABLE) == 0;      // is DIGI enabled?
+#ifndef PMR171_BOARD   /* sideband-free (#72): on the PMR-171 only the user's pick sets the DIGI side, never this check */
         if((ts.lsb_usb_auto_select) && retval == true)       // is auto-select LSB/USB mode enabled AND mode-skip NOT enabled?
         {
             // TODO: this is only true for FreeDV, but since we have only FreeDV...
             ts.digi_lsb = RadioManagement_SSB_AutoSideBand(df.tune_new) == DEMOD_LSB;
             // is this a voice mode, subject to "auto" LSB/USB select?
         }
+#endif
         break;
     case DEMOD_CW:
         retval = (ts.demod_mode_disable & DEMOD_CW_DISABLE) == 0;      // is CW enabled?
@@ -2740,6 +2743,12 @@ void RadioManagement_ToggleVfoAB()
 
     if(ts.dmod_mode != vfo[vfo_new].band[ts.band->band_mode].decod_mode || (newIsDigitalMode &&  digitalModeDiffers) )
     {
+#ifdef PMR171_BOARD
+        if (newIsDigitalMode)
+        {
+            Pmr171ModeKey_DigiStart();   /* sideband-free (#72): RTTY and PSK share ts.digi_lsb: the new one's own pick */
+        }
+#endif
         RadioManagement_SetDemodMode(vfo[vfo_new].band[ts.band->band_mode].decod_mode);
     }
     nr_params.first_time = 1; // restart in case of VFO-Toggle

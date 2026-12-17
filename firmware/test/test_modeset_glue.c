@@ -11,11 +11,28 @@
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
-enum { DEMOD_USB = 1, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_FM, DEMOD_DIGI, DEMOD_SAM };
+#define PMR171_BOARD 1   /* the PMR-171 image's side of UHSDR's #ifdefs */
+/* UHSDR's own values (uhsdr_board.h): the MODE key steps through them in this order */
+enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_DIGI, DEMOD_NUM_MODE };
+#define DEMOD_MAX_MODE (DEMOD_NUM_MODE - 1)
+#define DEMOD_AM_DISABLE 0x0001
+#define DEMOD_CW_DISABLE 0x0002
+#define DEMOD_DIGI_DISABLE 0x0004
+#define FLAGS1_SAM_ENABLE 0x0001
+#define FLAGS2_FM_MODE_ENABLE 0x0001
+#define FREQ_IQ_CONV_MODE_OFF 0
+#define BAND_MODE_10 9
+#define VFO_MEM_MODE_VFO_B 0x80
+enum { VFO_A = 0, VFO_B = 1 };
 enum { DigitalMode_None = 0, DigitalMode_RTTY = 1, DigitalMode_BPSK = 2 };
 enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
-static struct { uint8_t dmod_mode, digi_lsb, digital_mode, tune, txrx_mode; bool cw_lsb; } ts;
-static struct { uint32_t tune_new; } df;
+typedef struct { uint8_t band_mode; } BandInfo;
+static const BandInfo bands[2] = { { 0 }, { 1 } };
+static struct { uint8_t dmod_mode, digi_lsb, digital_mode, tune, txrx_mode, lsb_usb_auto_select, iq_freq_mode, vfo_mem_mode;
+                uint16_t demod_mode_disable; uint32_t flags1, flags2; bool cw_lsb; const BandInfo *band; } ts;
+static struct { uint32_t tune_new, tune_old; } df;
+static struct { struct { uint32_t dial_value; uint16_t decod_mode, digital_mode; } band[2]; } vfo[2];
+static struct { uint8_t first_time; } nr_params;
 static uint8_t sb_mem[UK_MODES];
 static uint8_t last_ft = 1, last_js = 3;
 static uint32_t dial_mem[UM_DIAL_ROWS];
@@ -27,17 +44,28 @@ static void set_filter(uint32_t hz) { filter_hz = hz; }
 static void UiDriver_SetDemodMode(uint8_t d) { ts.dmod_mode = d; }
 static void UiDriver_FrequencyUpdateLOandDisplay(bool full) { (void)full; }
 static void Pmr171Ft8_SetMode(uint8_t v) { pmr171_ft8_mode = v; }
-/* UHSDR's DIGI enable: under the LSB/USB auto-select it sets ts.digi_lsb by the frequency, LSB below 10 MHz */
-static int RadioManagement_IsApplicableDemodMode(uint8_t d)
-{
-    if (d == DEMOD_DIGI) ts.digi_lsb = df.tune_new < 10000000u;
-    return 1;
-}
+/* UHSDR's side by frequency, which its DIGI enable used under the LSB/USB auto-select: LSB below 10 MHz */
+static uint8_t RadioManagement_SSB_AutoSideBand(uint32_t hz) { return hz < 10000000u ? DEMOD_LSB : DEMOD_USB; }
 static void RadioManagement_SetDemodMode(uint8_t d) { ts.dmod_mode = d; }
+static bool is_vfo_b(void) { return (ts.vfo_mem_mode & VFO_MEM_MODE_VFO_B) != 0; }
+/* the next three: UHSDR's digital mode box uses them off the PMR-171 only (the side it came from) */
+__attribute__((unused)) static bool is_ssb(uint8_t d) { return d == DEMOD_LSB || d == DEMOD_USB; }
+__attribute__((unused)) static bool RadioManagement_LSBActive(uint8_t d) { return d == DEMOD_LSB; }
+static uint32_t RadioManagement_NextAlternativeDemodMode(uint32_t d) { return d; }
+static void RadioManagement_MuteTemporarilyRxAudio(void) { }
+static const BandInfo *RadioManagement_GetBandInfo(uint8_t i) { return &bands[i]; }
+static void UiDriver_UpdateDisplayAfterParamChange(void) { }
+__attribute__((unused)) static void UiDriver_UpdateDemodSpecificDisplayAfterParamChange(void) { }
+static void UiVk_Redraw(void) { }
 static int sb_now(unsigned h);
+void Pmr171ModeKey_DigiStart(void);
+int Pmr171ModeKey_CwLsb(void);
+bool RadioManagement_IsApplicableDemodMode(uint32_t demod_mode);
 
+#include RM_FN
 #include MKG_FN
 #include CHUIG_FN
+#include UID_FN
 
 static void reset(uint8_t region, uint32_t hz)
 {
@@ -49,7 +77,9 @@ static void reset(uint8_t region, uint32_t hz)
     pmr171_region = region;
     ts.dmod_mode = DEMOD_USB; ts.digi_lsb = 0; ts.digital_mode = DigitalMode_None; ts.cw_lsb = false;
     ts.tune = 0; ts.txrx_mode = TRX_MODE_RX;
-    df.tune_new = hz;
+    ts.lsb_usb_auto_select = 1; ts.demod_mode_disable = 0; ts.flags1 = ts.flags2 = 0; ts.iq_freq_mode = 1;
+    ts.vfo_mem_mode = 0; ts.band = &bands[0];
+    df.tune_new = df.tune_old = hz;
 }
 
 int main(void)
@@ -111,9 +141,51 @@ int main(void)
     set_mode(DEMOD_DIGI, false);
     CHECK(ts.digi_lsb == 0);
     /* set_mode from DIGI to USB: the mode changes, the DIGI side is left alone */
-    ts.digi_lsb = 0; df.tune_new = 7040000u;
+    /* (the auto-select off: under it UHSDR's real enable refuses USB below 10 MHz, its own setting's rule) */
+    ts.digi_lsb = 0; df.tune_new = 7040000u; ts.lsb_usb_auto_select = 0;
     set_mode(DEMOD_USB, false);
     CHECK(ts.dmod_mode == DEMOD_USB && ts.digi_lsb == 0);
+
+    /* round 7 (Aram's review of 109daec1, point 1): the MODE key's next mode, UHSDR's real one, stepping from FM
+     * into RTTY at 7.085 MHz under the LSB/USB auto-select: USB until a pick, and that stays the pick */
+    reset(UM_RG_ITU2, 7085000u);
+    ts.dmod_mode = DEMOD_FM; ts.digital_mode = DigitalMode_RTTY;
+    UiDriver_ChangeToNextDemodMode(0);
+    CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 0);
+    CHECK(Pmr171ModeKey_Now() == UK_MD_RTTY && sb_mem[UK_MD_RTTY] == 1u);
+    /* the user's LSB pick above 10 MHz holds too (the side by frequency would be USB) */
+    CHECK(Pmr171ModeKey_Set(UK_MD_LSB) == 1 && ts.digi_lsb == 1);
+    df.tune_new = 14085000u; ts.dmod_mode = DEMOD_FM;
+    UiDriver_ChangeToNextDemodMode(0);
+    CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1 && sb_mem[UK_MD_RTTY] == 2u);
+    /* and the DIGI enable itself never moves the side, either way */
+    ts.digi_lsb = 0; df.tune_new = 7085000u; CHECK(RadioManagement_IsApplicableDemodMode(DEMOD_DIGI) && ts.digi_lsb == 0);
+    ts.digi_lsb = 1; df.tune_new = 14085000u; CHECK(RadioManagement_IsApplicableDemodMode(DEMOD_DIGI) && ts.digi_lsb == 1);
+
+    /* point 3: RTTY on LSB (the user's pick) on A, PSK with no pick on B: the A/B swap gives PSK its own USB, and
+     * back on A RTTY's LSB */
+    reset(UM_RG_ITU2, 7085000u);
+    CHECK(Pmr171ModeKey_Set(UK_MD_RTTY) == 1 && Pmr171ModeKey_Set(UK_MD_LSB) == 1 && ts.digi_lsb == 1);
+    vfo[VFO_B].band[0].dial_value = 7040000u; vfo[VFO_B].band[0].decod_mode = DEMOD_DIGI;
+    vfo[VFO_B].band[0].digital_mode = DigitalMode_BPSK;
+    RadioManagement_ToggleVfoAB();
+    CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_BPSK && ts.digi_lsb == 0);
+    CHECK(Pmr171ModeKey_Now() == UK_MD_PSK && sb_mem[UK_MD_PSK] == 1u && sb_mem[UK_MD_RTTY] == 2u);
+    RadioManagement_ToggleVfoAB();
+    CHECK(ts.digital_mode == DigitalMode_RTTY && ts.digi_lsb == 1 && Pmr171ModeKey_Now() == UK_MD_RTTY);
+    /* a band change from RTTY on LSB to a band last left in PSK: PSK's own side */
+    vfo[VFO_A].band[1].dial_value = 14070000u; vfo[VFO_A].band[1].decod_mode = DEMOD_DIGI;
+    vfo[VFO_A].band[1].digital_mode = DigitalMode_BPSK;
+    UiDriver_SelectBandMemory(VFO_A, 1);
+    CHECK(ts.digital_mode == DigitalMode_BPSK && ts.digi_lsb == 0 && ts.band == &bands[1]);
+    CHECK(Pmr171ModeKey_Now() == UK_MD_PSK && sb_mem[UK_MD_RTTY] == 2u);
+    /* UHSDR's digital mode box from LSB voice into RTTY: RTTY's pick (LSB), and into PSK from LSB: PSK's (USB) */
+    ts.dmod_mode = DEMOD_LSB; ts.digital_mode = DigitalMode_RTTY; ts.digi_lsb = 0;
+    UiDriver_ToggleDigitalMode();
+    CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1);
+    ts.dmod_mode = DEMOD_LSB; ts.digital_mode = DigitalMode_BPSK; ts.digi_lsb = 1;
+    UiDriver_ToggleDigitalMode();
+    CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 0);
 
     /* refused while sending or tuning */
     reset(UM_RG_ITU2, 14100000u);

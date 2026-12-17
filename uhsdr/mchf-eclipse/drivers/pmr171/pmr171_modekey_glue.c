@@ -109,6 +109,14 @@ static void sb_start(unsigned m)
     if (m == UK_MD_CW) ts.cw_lsb = false;   /* sideband-free round 5: CW has one side, the upper */
 }
 
+/* sideband-free (#72, round 7): RTTY and PSK share ts.digi_lsb, so a way into DIGI that changes ts.digital_mode
+ * (the A/B swap, a band change, UHSDR's digital mode box) sets the side to the new mode's own pick, USB until one */
+void Pmr171ModeKey_DigiStart(void)
+{
+    if (ts.digital_mode == DigitalMode_RTTY) sb_start(UK_MD_RTTY);
+    else if (ts.digital_mode == DigitalMode_BPSK) sb_start(UK_MD_PSK);
+}
+
 /* sideband-free part 3: mode was flipped to side flip (1 LSB, 0 USB), written where UHSDR keeps it; the demod to set */
 static uint8_t sb_set(unsigned was, int flip)
 {

@@ -799,10 +799,14 @@ static void UiDriver_ToggleDigitalMode()
 				// this will switch to the corresponding sideband if we come from
 				// SSB, otherwise the automatically selected default (AUTO LSB/USB ON) or the previously used
 				// will be the selected one.
+#ifdef PMR171_BOARD
+				Pmr171ModeKey_DigiStart();   // sideband-free (#72): the digital mode's own pick, not the SSB side it came from
+#else
 				if (is_ssb(ts.dmod_mode))
 				{
 					ts.digi_lsb = RadioManagement_LSBActive(ts.dmod_mode);
 				}
+#endif
 				RadioManagement_SetDemodMode(DEMOD_DIGI);
 			}
 		}
@@ -3619,6 +3623,12 @@ void UiDriver_SelectBandMemory(uint16_t vfo_sel, uint8_t new_band_index)
 		{
 			// Update mode
 			ts.cw_lsb = new_lsb;
+#ifdef PMR171_BOARD
+			if (new_dmod_mode == DEMOD_DIGI)
+			{
+				Pmr171ModeKey_DigiStart();   // sideband-free (#72): RTTY and PSK share ts.digi_lsb: the new one's own pick
+			}
+#endif
 			RadioManagement_SetDemodMode(new_dmod_mode);
 		}
 
