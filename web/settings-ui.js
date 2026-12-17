@@ -218,11 +218,11 @@
   };
   $('pn-ccw').addEventListener('click', () => turn(-1));
   $('pn-cw').addEventListener('click', () => turn(1));
-  buttons.watch(window);
+  buttons.watch(window, document);
 
   window.pmrViews = {
     connected(s) {
-      session = s; settings = null; panel = new S.Panel(s); $('set-tree').textContent = ''; drawPanel(s.radio);
+      session = s; settings = null; panel = new S.Panel(s); buttons.follow(s); $('set-tree').textContent = ''; drawPanel(s.radio);
       s.on('setting', f => { const i = settings && settings.apply(f); if (i) { showValue(i); say(settings.path(i) + ' changed on the radio: ' + f.text + '.'); } });
       enable();
     },

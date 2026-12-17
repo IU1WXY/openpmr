@@ -341,21 +341,28 @@
       this.keys.set(name, k);
       const stop = () => { if (k.timer !== null) c.clearTimeout(k.timer); k.timer = null; };
       const up = () => { stop(); if (k.held) { k.held = false; this.act('release', name); } };
-      b.addEventListener('pointerdown', () => {
+      b.addEventListener('pointerdown', e => {
+        if (e.button !== 0) return;   // the main button only: a right click or a pen's barrel button holds nothing
         k.wasHeld = false; stop();
         if (!canHold) return;
+        try { b.setPointerCapture(e.pointerId); } catch (_) { /* the pointer is gone already: its pointerup or cancel follows */ }
         k.timer = c.setTimeout(() => { k.timer = null; k.held = k.wasHeld = true; this.act('hold', name); }, HOLD_AFTER_MS);
       });
-      for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, up);
+      for (const ev of ['pointerup', 'pointerleave', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, up);
       b.addEventListener('click', () => { if (!k.wasHeld) this.act('press', name); k.wasHeld = false; });
     }
-    // Every button let go at once (focus lost): no RELEASE each, one releaseAll for the lot
+    // Every button let go at once (focus or control lost, the page hidden): no RELEASE each, one releaseAll for the lot
     letGoAll() {
       for (const k of this.keys.values()) { if (k.timer !== null) this.clock.clearTimeout(k.timer); k.timer = null; k.held = false; }
       this.act('releaseAll');
     }
-    // win: the window (blur)
-    watch(win) { win.addEventListener('blur', () => this.letGoAll()); }
+    // win: the window (blur); doc: the page (hidden)
+    watch(win, doc) {
+      win.addEventListener('blur', () => this.letGoAll());
+      doc.addEventListener('visibilitychange', () => { if (doc.hidden) this.letGoAll(); });
+    }
+    // session: each link's (access); every key let go when this page no longer has control
+    follow(session) { session.on('access', f => { if (f.access !== O.Access.CONTROL) this.letGoAll(); }); }
   }
 
   const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue };
