@@ -154,7 +154,8 @@ md=$(mk "$B" docs/reports/zz-md.md "master moved"); git -C "$M" push -q origin "
 hm=$(git -C "$M" commit-tree "$(git -C "$M" merge-tree --write-tree "$k" "$md")" -p "$k" -p "$md" -m "merge master")
 pr 14 "$hm" OPEN false master null
 run 14 && merged "$hm" && grep -q "earlier tree $(tr_ "$k" | cut -c1-8) stands" "$T/out" && grep -qx '  docs/reports/zz-md.md' "$T/out" &&
-  grep -q "^  tree $(tr_ "$k")" "$T/out" && ck ok || ck no "docs-only delta from a checked tree not merged: $(tail -1 "$T/out")"
+  grep -q "^  tree $(tr_ "$k")" "$T/out" && grep -q 'public-tree check on .*: pass' "$T/out" && ck ok ||
+  ck no "docs-only delta from a checked tree not merged, or its head's public-tree check not run: $(tail -1 "$T/out")"
 B=$(master); k2=$(mk "$B" tools/zz-k2.sh k2); rec_write merge-check "$k2" "$(tr_ "$k2")" pass
 x=$(mk "$k2" tools/zz-k2b.sh b); pr 15 "$x" OPEN false master null; refuse 15 "a non-docs delta from a checked tree" "$x"
 x=$(mk "$(mk "$k2" tools/zz-k2c.sh c)" docs/reports/zz-k2c.md r); pr 15 "$x" OPEN false master null; refuse 15 "docs on top of an unchecked code change" "$x"
@@ -171,6 +172,26 @@ u=$(mk "$B" tools/zz-u.sh u); o=$(mk "$(mk "$B" docs/reports/zz-u.md other)" too
 [ "$(git -C "$M" diff --name-only "$o" "$u")" = docs/reports/zz-u.md ] || ck no "unrelated branch set-up"
 git -C "$M" push -q origin "$o:refs/heads/zz-unrelated"; rec_write merge-check "$o" "$(tr_ "$o")" pass
 pr 15 "$u" OPEN false master null; refuse 15 "a docs-only twin's record from an unrelated branch" "$u"
+# a submodule move is never docs only, even with ignore = all in .gitmodules (Aram's review of #76, point 1)
+printf '[submodule "zz-sub"]\n\tpath = zz-sub\n\turl = ./zz-sub\n\tignore = all\n' >"$M/.gitmodules"
+B=$(master); s1=$(mk "$B" zz-sub x 160000); rec_write merge-check "$s1" "$(tr_ "$s1")" pass
+x=$(mk "$(mk "$s1" zz-sub y 160000)" docs/reports/zz-s.md r)
+(cd "$M" && docs_delta "$(tr_ "$s1")" "$(tr_ "$x")") >/dev/null && ck no "docs_delta hid a submodule move (ignore = all)" || ck ok
+pr 16 "$x" OPEN false master null; refuse 16 "a submodule move behind a docs-only delta (ignore = all)" "$x"
+git -C "$O" update-ref refs/heads/master "$s1"
+x=$(mk "$(mk "$s1" zz-sub y 160000)" docs/reports/zz-s2.md r); pr 17 "$x" OPEN false master null
+refuse 17 "a submodule move in a docs-only pull request (ignore = all)" "$x"
+git -C "$O" update-ref refs/heads/master "$B"; rm -f "$M/.gitmodules"
+# a file added under a docs-only path after the checked tree gets the public-tree check on the head (point 2)
+B=$(master); k4=$(mk "$B" tools/zz-k4.sh k4); rec_write merge-check "$k4" "$(tr_ "$k4")" pass
+x=$(mk "$k4" .github/ISSUE_TEMPLATE/key.pem "not a key"); pr 18 "$x" OPEN false master null
+refuse 18 "a key.pem added by a docs-only delta after a passed check" "$x" "failed the public-tree check"
+# a newer record with no time line, or a cut-off one, refuses rather than losing to an older pass (follow-up)
+k5=$(mk "$B" tools/zz-k5.sh k5); rec_write merge-check "$k5" "$(tr_ "$k5")" pass
+for e in '/^time /d' 's/^time .*/time 2026-12-1/' '/^result /d'; do
+  f5=$(mk "$k5" docs/reports/zz-f5.md "$e"); rec_write merge-check "$f5" "$(tr_ "$f5")" "FAIL: x"; sed -i "$e" "$T/rec/$(tr_ "$f5").merge-check"
+  x=$(mk "$f5" docs/reports/zz-f5.md b); pr 19 "$x" OPEN false master null; refuse 19 "a damaged newer record ($e) over an older pass" "$x" "no well-formed time or result"
+done
 # doc-pr.sh
 D="$M/tools/doc-pr.sh"
 (cd "$M" && "$D" "Bad" tools/pr-merge.sh) >"$T/out" 2>&1 && ck no "doc-pr took a tool" || { grep -q 'not on the docs-only list' "$T/out" && ck ok || ck no "doc-pr tool: $(tail -1 "$T/out")"; }
