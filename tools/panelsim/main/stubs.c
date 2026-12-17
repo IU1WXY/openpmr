@@ -425,7 +425,9 @@ expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16
     return EXP_OK;
 }
 uint16_t expander_output(const expander_t *ex, unsigned n) { return n < 16u ? sim_exp_out[n] : 0u; }
-expander_t pmr171_expanders;
+static void sim_i2c_delay(void *ctx) { }   /* relays-on-3: the latch's strobe wait calls the bus delay; the firmware's bus has one */
+static const softi2c_bus_t sim_i2c = { .delay = sim_i2c_delay };
+expander_t pmr171_expanders = { .bus = &sim_i2c };
 const expander_init_t expander_startup[EXPANDER_COUNT] = {{0}};
 #pragma GCC diagnostic pop
 uint8_t Pmr171Dec_Covers(void) { return 0; }   /* SSTV holds the spectrum window: never in the panel */
