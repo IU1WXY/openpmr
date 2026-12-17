@@ -183,17 +183,22 @@
   }
   // In a cable update the radio hands over to its writer, then restarts into the new firmware, and each time its
   // serial port comes back with the same USB ids: connect to it again with no picker (the browser remembers the
-  // permission). Resolves true once connected.
-  function reconnect() {
+  // permission). Resolves true once connected. One at a time: the update's link and rejoin share a try (R.once).
+  const listPorts = () => (native ? NativeTransport.find() : navigator.serial ? navigator.serial.getPorts() : []);
+  const reconnect = R.once(() => {
     quietWhy = '';
-    return R.reconnect({ last: lastPort, session: () => session, connect: (port, o) => connect(false, port, o),
-      ports: () => (native ? NativeTransport.find() : navigator.serial ? navigator.serial.getPorts() : []) });
-  }
+    return R.reconnect({ last: lastPort, session: () => session, connect: (port, o) => connect(false, port, o), ports: listPorts });
+  });
+  // app-replug: after a dropped link, the page reconnects by itself (R.rejoin) until the radio is back or the user
+  // presses Disconnect, Connect or Demo; auto is that wait ({ stopped, by }) while it runs
+  let auto = null;
+  const stopAuto = by => { if (auto) { auto.stopped = true; auto.by = by; } };   // the last word wins
   let hush = false;
   let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
   window.pmrApp = { reconnect, session: () => session, why: () => quietWhy };
   function closed(why) {
     const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin below
+    const again = why === 'lost' && !hush && !demo && !!lastPort;   // app-replug: back by itself when the radio is
     stopTicker();
     ui.drops.textContent = ''; ui.drops.hidden = true;
     ui.secure.textContent = ''; ui.secure.hidden = true;
@@ -207,15 +212,28 @@
     cwStop();
     session = null; demo = null; modeRow = null; rowAt = -1;
     enableControls();
-    if (!hush) say(why === 'lost' ? 'The link to the radio dropped. Transmit was stopped. Connect again when it is back.' : 'Disconnected.');
-    if (had && why === 'lost') {      // usb-control: a restart or a pulled cable: back on its own, control asked again
-      R.rejoin({ had, why, reconnect, session: () => session, open: () => !!(session && session.connected), capMs: 60000 })
-        .then(r => { if (r === 'asked') say('The radio is back. Control asked for again.'); });
+    if (!hush) say(why !== 'lost' ? 'Disconnected.' : again
+      ? 'The link to the radio dropped. Transmit was stopped. It reconnects by itself when the radio is back; Disconnect stops that.'
+      : 'The link to the radio dropped. Transmit was stopped. Connect again when it is back.');
+    if (again && (!auto || auto.stopped)) {   // a restart or a pulled cable: back on its own, nothing keyed
+      const me = auto = { stopped: false, by: null };
+      R.rejoin({ had, why, reconnect, last: lastPort, ports: listPorts, session: () => session,
+        open: () => !!(session && session.connected), capMs: 60000, stop: () => me.stopped })
+        .then(r => {
+          if (auto === me) auto = null;
+          if (r === 'stopped' && me.by === 'off' && session) session.close();   // a try that opened as Disconnect was pressed
+          else if (r === 'asked') say('The radio is back. Control asked for again.');
+          if (!session) ui.disconnect.hidden = true;
+        });
     }
+    ui.disconnect.hidden = !(auto && !auto.stopped);   // while it waits, Disconnect stops the tries
   }
-  ui.connect.onclick = () => connect(false);
-  ui.demo.onclick = () => connect(true);
-  ui.disconnect.onclick = () => session && session.close();
+  ui.connect.onclick = () => { stopAuto('connect'); connect(false); };
+  ui.demo.onclick = () => { stopAuto('demo'); connect(true); };
+  ui.disconnect.onclick = () => {
+    if (auto && !auto.stopped) { stopAuto('off'); ui.disconnect.hidden = true; say('Disconnected. It won\'t reconnect by itself.'); }
+    if (session) session.close();
+  };
   window.addEventListener('pagehide', () => { if (session) session.close(); });
 
   // --- access ------------------------------------------------------------------------------------------

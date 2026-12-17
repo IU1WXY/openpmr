@@ -34,29 +34,53 @@
     return !!(n && n.connected);
   }
   // After a restart: try reconnect() every stepMs until the link is up, for capMs and never less than RESTART_MS (as
-  // long as a restart can take). o: reconnect(), open() (the link is up), capMs, stepMs, now(), sleep(ms).
-  // Resolves true once up, false if the radio never came back; saying so is the caller's.
+  // long as a restart can take). o: reconnect(), open() (the link is up), capMs, stepMs, now(), sleep(ms), stop() (true
+  // once the user wants no more tries). Resolves true once up, false if the radio never came back or the user stopped
+  // it; saying so is the caller's.
   const RESTART_MS = 10000;
   async function comeBack(o) {
     const now = o.now || (() => Date.now()), sleep = o.sleep || (ms => new Promise(r => setTimeout(r, ms)));
     const end = now() + Math.max(RESTART_MS, o.capMs || 90000);
     for (;;) {
       if (o.open && o.open()) return true;
+      if (o.stop && o.stop()) return false;
       if (await o.reconnect().catch(() => false)) return true;
       if (now() >= end) return false;
       await sleep(o.stepMs || 2000);
     }
   }
-  // usb-control: the radio restarted (or the cable was pulled) while this page held control: come back on its own
-  // (comeBack) and ask for control again, which the radio grants at once on "USB control: Allow" (Bluetooth asks
-  // the person at the radio). o: comeBack's, had (the page held control when the link dropped), why ('lost': not the
-  // page's own close), session(). Resolves 'none' (nothing to do), 'gone' (the radio never came back) or 'asked'.
+  // The link dropped by itself (a pulled cable, a restart), not by the user's Disconnect: come back on its own, with
+  // the page's usual start-up and nothing more (app-replug, #82). First comeBack for capMs (a restart); then, so a radio
+  // whose port stays but doesn't answer isn't asked again every few seconds, a new try only when its port shows up
+  // again after being gone (a replug), for as long as the user lets it. usb-control: a page that held control asks
+  // for it again, which the radio grants at once on "USB control: Allow" (Bluetooth asks the person at the radio).
+  // o: comeBack's (stop() included: the user's Disconnect, Connect or Demo), last and ports() (as reconnect's), had
+  // (the page held control when the link dropped), why ('lost': not the page's own close), session(), replugMs.
+  // Resolves 'none' (nothing to do), 'gone' (no ports to watch, the radio not back), 'stopped', 'back' or 'asked'.
   async function rejoin(o) {
-    if (!o.had || o.why !== 'lost') return 'none';
-    if (!await comeBack(o)) return 'gone';
+    if (o.why !== 'lost') return 'none';
+    const stop = o.stop || (() => false), sleep = o.sleep || (ms => new Promise(r => setTimeout(r, ms)));
+    let up = await comeBack(o), gone = false;
+    while (!up) {
+      if (stop()) return 'stopped';
+      if (!o.ports || !o.last) return 'gone';
+      if (o.open && o.open()) { up = true; break; }
+      const here = (await Promise.resolve().then(o.ports).catch(() => [])).some(p => same(o.last, p));
+      if (!here) gone = true;
+      else if (gone) { gone = false; up = await comeBack(Object.assign({}, o, { capMs: o.replugMs || 30000 })); continue; }
+      await sleep(o.stepMs || 2000);
+    }
+    if (stop()) return 'stopped';
+    if (!o.had) return 'back';
     const s = o.session();
     if (s && s.connected && s.access !== 2) await s.askControl();   // 2: Access.CONTROL (oproto.js)
     return 'asked';
+  }
+  // One reconnect at a time: a caller that asks while one runs (the update's link and rejoin after the same drop)
+  // waits for that one instead of opening the port a second time.
+  function once(fn) {
+    let running = null;
+    return () => running || (running = Promise.resolve().then(fn).finally(() => { running = null; }));
   }
   // After HELLO: the page's start-up requests, unless the radio runs the update's writer. Resolves whether they ran.
   async function startUp(ack, steps) {
@@ -69,7 +93,7 @@
   const updateSession = (win, own) => (win && win.pmrApp && win.pmrApp.session ? win.pmrApp.session() : own);
   const updateReconnect = win => () => (win && win.pmrApp && win.pmrApp.reconnect ? win.pmrApp.reconnect() : Promise.resolve(false));
 
-  const api = { UPDATER, isWriter, ids, same, reconnect, RESTART_MS, comeBack, rejoin, startUp, updateSession, updateReconnect };
+  const api = { UPDATER, isWriter, ids, same, reconnect, RESTART_MS, comeBack, rejoin, once, startUp, updateSession, updateReconnect };
   root.PmrRelink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
