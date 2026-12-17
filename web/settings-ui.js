@@ -15,7 +15,7 @@
     $('set-read').disabled = !(on && session.has(O.Cap.SETTINGS));
     $('set-search').disabled = $('set-backup').disabled = !settings;
     $('set-restore').disabled = !(settings && on);
-    for (const b of document.querySelectorAll('#panel button')) b.disabled = !keys;
+    for (const b of document.querySelectorAll('#panel button:not([data-none])')) b.disabled = !keys;
   }
   function row(i, label) {   // label: the radio page's name for it, the menu's shown on hover
     const tr = el('tr', { className: i.on ? '' : 'dim', title: i.on ? '' : 'Not in use in this mode or band' });
@@ -168,8 +168,9 @@
       (r.errors.length ? '; refused: ' + r.errors.map(x => x.label + ' (' + x.error + ')').join(', ') : '') + '.');
   });
 
-  // The front panel. A click presses the key; holding the button half a second holds it until let go.
-  let holdTimer = null, held = null, wasHeld = false;
+  // The front panel. A click presses the key; holding the button half a second holds it until let go. Each button
+  // keeps its own timer and hold, so with two fingers on the panel each key's release is sent.
+  const holds = new Map();   // key name -> its button's timer while pressed down
   async function key(what, name) {
     if (!control()) { pnSay('Ask for control first: the keys change the radio.'); return; }
     const shown = S.keyLabel(name);
@@ -179,15 +180,26 @@
     } catch (e) { pnSay('The radio refused ' + shown + ' (' + S.errorText(e) + ').'); }
   }
   function keyButton(name) {
+    if (!S.keyLinked(name)) {   // drawn as on the radio, but the link has no id for it: does nothing
+      const b = el('button', { type: 'button', className: 'pn-none', title: S.keyNote(name) }, S.keyLabel(name));
+      b.dataset.key = name; b.dataset.none = '1'; b.setAttribute('aria-disabled', 'true');
+      b.addEventListener('click', () => pnSay(S.keyNote(name)));
+      return b;
+    }
     const b = el('button', { type: 'button', disabled: true }, S.keyLabel(name));
     b.dataset.key = name;
-    b.addEventListener('pointerdown', () => { wasHeld = false; clearTimeout(holdTimer); holdTimer = setTimeout(() => { held = name; wasHeld = true; key('hold', name); }, 500); });
-    const up = () => { clearTimeout(holdTimer); if (held === name) { held = null; key('release', name); } };
+    let wasHeld = false, isHeld = false;
+    b.addEventListener('pointerdown', () => {
+      wasHeld = false; clearTimeout(holds.get(name));
+      holds.set(name, setTimeout(() => { isHeld = wasHeld = true; key('hold', name); }, 500));
+    });
+    const up = () => { clearTimeout(holds.get(name)); holds.delete(name); if (isHeld) { isHeld = false; key('release', name); } };
     b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up); b.addEventListener('pointercancel', up);
     b.addEventListener('click', () => { if (!wasHeld) key('press', name); wasHeld = false; });
     return b;
   }
-  // The keys for this radio's model and variant (settings.js PANELS); none, with a line saying so, for one with no table
+  // The keys for this radio's model and variant (settings.js PANELS), each block as on the radio; none, with a line
+  // saying so, for one with no table
   function drawPanel(radio) {
     const box = $('pn-keys'), p = S.panelFor(radio);
     box.textContent = '';
@@ -196,8 +208,8 @@
       box.append(el('p', {}, radio ? 'The app has no front panel for this radio (model ' + radio.model + ', board ' + radio.variant + '), so it shows no keys.' : 'Connect to a radio to see its keys.'));
       return;
     }
-    for (const g of p.groups) {
-      const div = el('div', { className: 'pn-group' });
+    for (const g of p.blocks) {
+      const div = el('div', { className: 'pn-group' + (g.knob ? ' pn-knob' : '') });
       div.setAttribute('role', 'group'); div.setAttribute('aria-label', g.label);
       for (const r of g.rows) { const row = el('div', { className: 'pn-row' }); for (const name of r) row.append(keyButton(name)); div.append(row); }
       box.append(div);
@@ -210,7 +222,7 @@
   };
   $('pn-ccw').addEventListener('click', () => turn(-1));
   $('pn-cw').addEventListener('click', () => turn(1));
-  window.addEventListener('blur', () => { clearTimeout(holdTimer); if (panel) panel.releaseAll(); held = null; });
+  window.addEventListener('blur', () => { for (const t of holds.values()) clearTimeout(t); holds.clear(); if (panel) panel.releaseAll(); });
 
   window.pmrViews = {
     connected(s) {

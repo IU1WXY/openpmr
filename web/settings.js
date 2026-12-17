@@ -249,21 +249,27 @@
 
   // The front panel by model and board variant, as HELLO_ACK gives them (oproto.c:484): the PMR-171 is model 6
   // (pmr171_rfpath_glue.h), variant 0 (pmr171_oproto_glue.c:1587); the TBR-119 and Q900 get their rows here later.
-  // Keys are the link's names (O.KEYS, oproto.h enum oproto_key), every key KEY carries; ENCODER is the knob's turn,
-  // drawn as its own buttons. Where each key sits on the radio is not in docs/hardware-reference.md or
-  // firmware/keys/keys_map.c, so the keys are grouped by what they do. The radio's SPLIT, R/X, DSP, A/B and '.' keys
-  // and the four with no name (codes 11, 14, 16, 30) have no KEY id, so the app can't press them: left out.
+  // Each block is drawn as on the radio, row by row (docs/hardware-reference.md, Front panel). A name in O.KEYS
+  // (oproto.h enum oproto_key) is a key the link carries; ENCODER is the knob's turn, drawn as its own buttons. Any
+  // other name is drawn but does nothing: SPLIT, R/X, DSP, A/B, '.' and the four keys with no firmware name (power,
+  // PTT, TUNE, NR; by count codes 11, 14, 16 and 30 in keys_map.c, which is which not known) have no KEY id. PTT and
+  // TUNE key up: the link never carries them (PTT is the PTT message).
   const PANELS = {
-    '6/0': { name: 'PMR-171', groups: [
-      { label: 'Keypad', rows: [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['0']] },
-      { label: 'Function keys', rows: [['MODE', 'BAND', 'MENU'], ['RF', 'BW', 'AF'], ['PA']] },
-      { label: 'Arrows and knob', rows: [['UP', 'DOWN'], ['LEFT', 'RIGHT'], ['KNOB']] },
+    '6/0': { name: 'PMR-171', blocks: [
+      { label: 'Keys left of the screen', rows: [['POWER', 'BAND', 'SPLIT'], ['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['PTT', '0', '.']] },
+      { label: 'Keys right of the screen', rows: [['AF', 'RF', 'RX'], ['MODE', 'UP', 'TUNE'], ['LEFT', 'MENU', 'RIGHT'], ['AB', 'DOWN', 'NR'], ['DSP', 'PA', 'BW']] },
+      { label: 'Tuning knob, beside R/X', knob: true, rows: [['KNOB']] },
     ] },
   };
-  const KEY_LABELS = { KNOB: 'Knob press' };
+  const KEY_LABELS = { KNOB: 'Knob press', POWER: 'Power', RX: 'R/X', AB: 'A/B', UP: 'Up', DOWN: 'Down', LEFT: 'Left', RIGHT: 'Right' };
   // radio: { model, variant } from HELLO_ACK; null for a model and variant with no table (no panel is shown)
   function panelFor(radio) { return (radio && PANELS[radio.model + '/' + radio.variant]) || null; }
   const keyLabel = name => KEY_LABELS[name] || name;
+  // A key the app can press: the link has an id for it (the knob's turn is not a key)
+  const keyLinked = name => name in O.KEYS && name !== 'ENCODER';
+  // What a key with no link id says on hover
+  const keyNote = name => name === 'PTT' || name === 'TUNE' ? keyLabel(name) + ' keys up the radio; the app has no key for it.'
+    : keyLabel(name) + ': the app has no link id for this key yet, so it does nothing.';
 
   // The front panel: press, hold and release by the key map's names, and the tuning encoder.
   class Panel {
@@ -279,7 +285,7 @@
     releaseAll() { return Promise.all([...this.held].map(n => this.release(n).catch(() => null))); }
   }
 
-  const api = { Settings, Panel, panelFor, keyLabel, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue };
+  const api = { Settings, Panel, panelFor, keyLabel, keyLinked, keyNote, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue };
   root.OprotoSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

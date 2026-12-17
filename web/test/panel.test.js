@@ -6,17 +6,40 @@ const O = require('../oproto.js');
 const S = require('../settings.js');
 const TABLE = require('../settings-table.js');
 
-const keysOf = p => p.groups.flatMap(g => g.rows.flat());
+const keysOf = p => p.blocks.flatMap(g => g.rows.flat());
+const linkedOf = p => keysOf(p).filter(S.keyLinked);
 
-test('the PMR-171 (model 6, variant 0) has every key KEY carries but the encoder, once each, knob press included', () => {
+test('the PMR-171 (model 6, variant 0) is laid out as on the radio, with every key KEY carries but the encoder, once each', () => {
   const p = S.panelFor({ model: 6, variant: 0 });
   assert.ok(p);
+  const [left, right, knob] = p.blocks;
+  assert.deepEqual(left.rows, [['POWER', 'BAND', 'SPLIT'], ['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['PTT', '0', '.']]);
+  assert.deepEqual(right.rows, [['AF', 'RF', 'RX'], ['MODE', 'UP', 'TUNE'], ['LEFT', 'MENU', 'RIGHT'], ['AB', 'DOWN', 'NR'], ['DSP', 'PA', 'BW']]);
+  assert.deepEqual(knob.rows, [['KNOB']]);
+  assert.ok(knob.knob);
   const keys = keysOf(p);
-  assert.deepEqual([...keys].sort(), Object.keys(O.KEYS).filter(k => k !== 'ENCODER').sort());
+  assert.equal(keys.length, 31);   // 30 keys and the knob press
   assert.equal(new Set(keys).size, keys.length);
-  assert.ok(keys.includes('KNOB'));
+  assert.deepEqual([...linkedOf(p)].sort(), Object.keys(O.KEYS).filter(k => k !== 'ENCODER').sort());
+  assert.deepEqual(keys.filter(k => !S.keyLinked(k)).sort(), ['.', 'AB', 'DSP', 'NR', 'POWER', 'PTT', 'RX', 'SPLIT', 'TUNE'].sort());
   assert.equal(S.keyLabel('KNOB'), 'Knob press');
-  for (const g of p.groups) for (const r of g.rows) assert.ok(r.length <= 3, g.label + ': three keys a row at most, to fit 390 px');
+  assert.equal(S.keyLabel('RX'), 'R/X');
+  assert.ok(!S.keyLinked('ENCODER'));
+  for (const g of p.blocks) for (const r of g.rows) assert.ok(r.length <= 3, g.label + ': three keys a row at most, to fit 390 px');
+});
+
+test('a key with no link id does nothing and says so; PTT and TUNE never reach the link', async () => {
+  const sent = [];
+  const panel = new S.Panel({ request(type, f) { sent.push(f); return Promise.resolve({}); } });
+  for (const name of ['POWER', 'SPLIT', 'RX', 'AB', 'DSP', 'NR', '.', 'PTT', 'TUNE']) {
+    assert.ok(!(name in O.KEYS), name);
+    await assert.rejects(panel.press(name), /No key/);
+    await assert.rejects(panel.hold(name), /No key/);
+    assert.match(S.keyNote(name), /the app has no/);
+  }
+  assert.equal(sent.length, 0);
+  assert.match(S.keyNote('PTT'), /keys up the radio/);
+  assert.match(S.keyNote('TUNE'), /keys up the radio/);
 });
 
 test('an unknown model or variant has no panel', () => {
@@ -27,7 +50,7 @@ test('each key sends its KEY code: press, hold and release; the knob turns as EN
   const sent = [];
   const session = { request(type, f, want) { sent.push({ type, f, want }); return Promise.resolve({}); } };
   const panel = new S.Panel(session);
-  for (const name of keysOf(S.panelFor({ model: 6, variant: 0 }))) {
+  for (const name of linkedOf(S.panelFor({ model: 6, variant: 0 }))) {
     sent.length = 0;
     await panel.press(name); await panel.hold(name); await panel.release(name);
     assert.deepEqual(sent.map(m => [m.type, m.f.key, m.f.action]), [[O.T.KEY, O.KEYS[name], O.KeyAction.PRESS],
