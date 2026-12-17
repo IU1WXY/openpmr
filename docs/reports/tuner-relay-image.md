@@ -37,6 +37,16 @@ The brief names `tools/run.py`; the row is in `tools/swd/run.py` (the file that 
 - `053cc173` merges `origin/master`: 74 commits, 0 conflicts.
 - Not done in budget: `tools/build-uhsdr.sh firmware-pmr171-tunerrelays` started 06:35:56 UTC, pid 2009882 (`build/fix-relay-image-build.log`), still running (lock wait or build: not known) at 06:43 UTC; the full host suite not run. Not checked: that the new ELF lists `Pmr171TxPolicy_RxOnlyRefuse`.
 
-## Next
+## Next (fix round, done)
 - Build done 06:47 UTC on `053cc173`, its log's last lines: writer: ITCM 22712 B of 65536, DTCM 9788 B of 126976 (stack 117188 B), blob at 0x08100000 layout ok: 5 sections in 0x08020000-0x0813ffff, reset 0x080202f9, store 0x08140000-0x0817ffff, guard 0x08140000-0x081bffff legacy check ok: none of the 163 listed old UHSDR symbols is linked eeprom ok: guard ta; `Pmr171TxPolicy_RxOnlyRefuse` in the ELF: 1. Next: the full host suite under the build lock.
 - The owner at the radio: `docs/device-runs.md`, "Plan: the tuner relays on our image" (no key-up; listen for clicks).
+
+## Update to master (update-26, 17 Dec 2026)
+- `38d7b87a` merges `origin/master` (258 commits): one conflict, `tools/swd/test_run.py`, both sides added tests at the same place (this branch's `tuner-relays` row tests, master's `tx-row` tests); both kept, nothing else changed. The tuner glue merged on its own: master's stock search (#38), bypass kept (`TUN_RES_BYPASS_OK`) and "never key with relays still to move" (#68) stay, with `TUN_TUNE_ON` still gating the long TUNE, CAT's TUNE and the auto tune.
+- Row 2's expected bytes checked against master: `firmware/expander` unchanged since the last merge; master's `tuner.c` changes add the search only, not the relay planner, the start-up positions or the layout. exp 5 `0x4400`, exp 6 `0x5ab4`, start `0x0000b`, bypass `0xffff4` stand.
+- Master's new fork code (radio_management.c, txcarrier, txprotect, modekey) adds no key-up path around `Pmr171TxPolicy_CheckTx`.
+- Tests on `38d7b87a`: `test_txp_glue` all passed; `test_txp_glue_relays` all passed (6 refusals); `test_tuner` 934 checks, 0 failed; `tools/swd/test_run.py -k "tuner_relays or tx_row or symbol"` 53 passed.
+- Not run: `tools/build-uhsdr.sh firmware-pmr171-tunerrelays`. A merge check held its lock at 11:05 UTC, and a build left waiting on it breaks the job rules; the build is owed. Full host suite: the merge-check queue.
+
+## Next
+- `tools/build-uhsdr.sh firmware-pmr171-tunerrelays` on `38d7b87a` once no merge check runs; then the queue's merge check; then row 2 with the owner there.
