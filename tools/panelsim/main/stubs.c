@@ -409,9 +409,9 @@ int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n) { if (n >= sizeof sim_sta
 #include "softi2c.h"
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
+int sim_bus_free, sim_i2c_fail;   /* relays-on-2: the relay scenes free the codec's bus and fail every bus write */
 softi2c_status_t softi2c_write(const softi2c_bus_t *bus, uint8_t addr7,
                                const uint8_t *data, size_t len) { sim_relay_writes++; return sim_i2c_fail ? SOFTI2C_NACK : SOFTI2C_OK; }
-int sim_bus_free, sim_i2c_fail;   /* relays-on-2: the relay scenes free the codec's bus and fail every bus write */
 char sim_rly_log[32];             /* relays-on-2: each group 0 code put on exp 6 bits 0-3, as a digit */
 unsigned sim_rly_n;
 static uint16_t sim_exp_out[16];  /* the expanders' outputs as written, read back by expander_output */
