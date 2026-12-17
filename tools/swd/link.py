@@ -7,9 +7,11 @@ PTT is capped at 50 s. Every exit sends PTT off and BYE.
 Every PTT_STATE the radio sends is printed as it comes, with its time and reason, from the first byte on.
 A PTT_STATE off during the hold (a refusal or a trip) ends the hold at once.
 Exit: 0 done; 3 the radio reported PTT off during the hold; 4 no PTT_STATE answered the PTT request;
-5 the port closed; anything else a usage error or no HELLO_ACK."""
+5 the port closed; 6 stopped by SIGTERM or SIGHUP (PTT off sent as on every exit);
+anything else a usage error or no HELLO_ACK."""
 import os
 import select
+import signal
 import sys
 import termios
 import time
@@ -20,7 +22,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from pmr171 import oproto as o  # noqa: E402
 
 PTT_CAP = 50.0
-EXIT_PTT_OFF, EXIT_NO_REPLY, EXIT_CLOSED = 3, 4, 5
+EXIT_PTT_OFF, EXIT_NO_REPLY, EXIT_CLOSED, EXIT_SIGNAL = 3, 4, 5, 6
 # PTT_STATE reasons, docs/protocol.md §5; txcheck is firmware/txrefuse's code (0 none)
 PTT_REASONS = {0: "as asked", 1: "refused by the TX check", 2: "listen-only", 3: "the keep-alive lapsed",
                4: "another source is keying", 5: "the link closed", 6: "the operator unkeyed"}
@@ -183,6 +185,10 @@ def main(link, argv):
     return 0
 
 
+def _stopped(signum, frame):
+    raise SystemExit(EXIT_SIGNAL)   # through run's finally: PTT off and BYE are sent
+
+
 def run(argv):
     port = os.environ.get("LINK_PORT")
     if not port or len(argv) < 2:
@@ -191,6 +197,8 @@ def run(argv):
     old = termios.tcgetattr(fd)
     tty.setraw(fd)
     link, code = Link(fd), 0
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, _stopped)
     try:
         code = main(link, argv)
     except PortClosed as e:
