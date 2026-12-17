@@ -18,6 +18,7 @@ must hold at least its count of non-black pixels.  Fork code must build with no
 warnings beyond the firmware build's own (KNOWN_FORK_WARNINGS).
 Run: ~/Work/.venv/bin/python -I tools/panelsim/check.py
 """
+import concurrent.futures
 import multiprocessing
 import os
 import pathlib
@@ -694,6 +695,19 @@ def run_scene(job):
     return scene, lines, int(bool(errs)), p.frame, covered, sh
 
 
+def scene_results(jobs, worker=None):
+    """run_scene (or worker) on each job in a pool of at most 4, results in the jobs' order. A worker that dies (killed,
+    out of memory) fails its scene and the ones not yet done, at once: never a wait for ever (Aram's review of
+    ff5d6372: multiprocessing.Pool.imap hangs there). Tested by tools/panelsim/test_pool.py."""
+    with concurrent.futures.ProcessPoolExecutor(min(4, os.cpu_count() or 1), mp_context=multiprocessing.get_context("fork")) as ex:
+        futs = [ex.submit(worker or run_scene, j) for j in jobs]
+        for j, f in zip(jobs, futs):
+            try:
+                yield f.result()
+            except Exception as e:   # BrokenProcessPool after a worker died, or an error in the worker itself
+                yield j[0], [f"{j[0]}: sim failed: its worker ended ({type(e).__name__}: {str(e)[:120]})"], 1, None, [], None
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     warnings = build()
@@ -709,16 +723,15 @@ def main():
     scenes = SCENES + (MAIN_SCENES if ok and not fork_w else ())
     # the scenes run in a pool of at most 4 (the machine is shared; mcq-speed-4, 17 Dec 2026: one by one took about
     # 20 min of the merge check), their lines printed in the scenes' order, as before
-    with multiprocessing.get_context("fork").Pool(min(4, os.cpu_count() or 1)) as pool:
-        for scene, lines, bad1, frame, covered, sh in pool.imap(run_scene, [(sc, expected, msg) for sc in scenes]):
-            for line in lines:
-                print(line)
-            if frame is not None:
-                frames[scene] = frame
-            covers.update(covered)
-            if sh is not None:
-                shown[scene] = sh
-            failed += bad1
+    for scene, lines, bad1, frame, covered, sh in scene_results([(sc, expected, msg) for sc in scenes]):
+        for line in lines:
+            print(line)
+        if frame is not None:
+            frames[scene] = frame
+        covers.update(covered)
+        if sh is not None:
+            shown[scene] = sh
+        failed += bad1
     failed += check_differ(shown)
     failed += check_grid_clean(frames)
     failed += check_apps_grid(frames)
