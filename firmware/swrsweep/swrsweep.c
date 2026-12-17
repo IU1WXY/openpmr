@@ -37,6 +37,55 @@ sws_err_t sws_cfg_inset(sws_cfg_t *c, uint32_t margin_hz)
     return SWS_OK;
 }
 
+static _Bool fit_ok(const sws_port_t *p, uint32_t hz) { return p->check(p->ctx, hz) == TXP_OK; }
+
+/* refused and allowed differ in the policy's answer: the allowed frequency at the edge between them */
+static uint32_t fit_edge(const sws_port_t *p, uint32_t refused, uint32_t allowed)
+{
+    while (refused + 1u != allowed && allowed + 1u != refused)
+    {
+        const uint32_t mid = refused < allowed ? refused + (allowed - refused) / 2u
+                                               : allowed + (refused - allowed) / 2u;
+        if (fit_ok(p, mid)) allowed = mid; else refused = mid;
+    }
+    return allowed;
+}
+
+sws_err_t sws_cfg_fit(sws_cfg_t *c, const sws_port_t *port)
+{
+    if (!port || !port->check) return SWS_ERR_PORT;
+    if (c->hi_hz <= c->lo_hz) return SWS_ERR_RANGE;
+    const uint32_t span = c->hi_hz - c->lo_hz;
+    const uint32_t step = span / SWS_FIT_STEPS ? span / SWS_FIT_STEPS : 1u;
+    uint32_t hz = c->lo_hz, prev = 0, lo = 0, hi = 0;
+    _Bool found = 0;
+    for (;;)
+    {
+        const _Bool ok = fit_ok(port, hz);
+        if (!found && ok)
+        {
+            lo = hz == c->lo_hz ? hz : fit_edge(port, prev, hz);
+            found = 1;
+        }
+        else if (found && !ok)
+        {
+            hi = fit_edge(port, hz, prev);
+            break;
+        }
+        if (hz == c->hi_hz)
+        {
+            hi = hz;   /* allowed to the end (unused when nothing was found) */
+            break;
+        }
+        prev = hz;
+        hz = c->hi_hz - hz > step ? hz + step : c->hi_hz;
+    }
+    if (!found || hi <= lo) return SWS_ERR_RANGE;
+    c->lo_hz = lo;
+    c->hi_hz = hi;
+    return SWS_OK;
+}
+
 sws_err_t sws_may_start(const sws_t *s, _Bool tx)
 {
     if (tx) return SWS_ERR_TX;
@@ -164,7 +213,9 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
     o->power_lowest = 1;
 
     if (in->stop_key) { stop(s, SWS_STOP_KEY, o); return; }
-    if (in->ptt) { stop(s, SWS_STOP_PTT, o); return; }
+    /* PTT, or TX the sweep didn't key (VOX or a beacon between Start and the first key-up): a key-up
+     * now would ride that TX at the user's power (Aram's review of #74, d23951bc) */
+    if (in->ptt || in->tx_other) { stop(s, SWS_STOP_PTT, o); return; }
     if (in->tripped != TXPR_OK && in->tripped != TXPR_VSWR_HIGH)
     {
         s->tripped = in->tripped;

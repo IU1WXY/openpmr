@@ -83,6 +83,7 @@ typedef struct {
 typedef struct {
     uint32_t      dt_ms;            /* since the last tick */
     _Bool         stop_key, ptt;    /* pressed since the last tick */
+    _Bool         tx_other;         /* in TX, not keyed by the sweep (VOX, a beacon, CAT, a dit): ends it as PTT does */
     _Bool         keyed;            /* the radio is in TX now */
     _Bool         power_is_lowest;  /* the power level is the lowest step now */
     txpr_reason_t tripped;          /* txprotect: a trip, its latch, or its key-up refusal */
@@ -127,6 +128,15 @@ uint32_t    sws_cw_margin_hz(uint32_t sidetone_hz);
 /* Both ends moved inward by margin_hz, so a sweep over a band's edges keys no carrier past them;
  * SWS_ERR_RANGE (c unchanged) when nothing is left. */
 sws_err_t   sws_cfg_inset(sws_cfg_t *c, uint32_t margin_hz);
+/* Fits a band's range to what the TX policy allows (port.check, as each point is checked): lo moves up
+ * to the lowest allowed frequency, hi down to the highest of the run of allowed frequencies that starts
+ * there, found on a grid of SWS_FIT_STEPS steps and to the hertz at each end.  A sweep over a band list's
+ * edges then sweeps what the user's TX settings allow instead of stopping at its first point (Aram's
+ * review of #74, d23951bc: 60 m, and the narrower regional bands).  Every point is still checked as it
+ * is tuned.  SWS_ERR_RANGE, c unchanged: nothing allowed on the grid (the sweep's first point then says
+ * why), or under 2 Hz; SWS_ERR_PORT: no check function. */
+#define SWS_FIT_STEPS 256u
+sws_err_t   sws_cfg_fit(sws_cfg_t *c, const sws_port_t *port);
 /* Whether a sweep may start now: SWS_ERR_TX while the radio is in TX, SWS_ERR_BUSY while one runs. */
 sws_err_t   sws_may_start(const sws_t *s, _Bool tx);
 /* Ends a running sweep at once (power off): stop SWS_STOP_KEY, unkeyed; a later start is allowed. */

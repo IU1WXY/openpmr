@@ -5,19 +5,22 @@
 #include <string.h>
 #include <math.h>
 #include "swrsweep.h"
+#include "uikeys.h"
+
+extern const unsigned uk_band_count;
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 /* ---- a fake port: the policy refuses from refuse_hz up; one relay edge at edge_hz ---- */
-typedef struct { uint32_t refuse_hz, edge_hz; int checked; txp_settings_t pol; int real; } port_ctx_t;
+typedef struct { uint32_t refuse_hz, edge_hz; int checked; txp_settings_t pol; int real; int own_sel; txp_sel_t sel; } port_ctx_t;
 static txp_result_t f_check(void *ctx, uint32_t hz)
 {
     port_ctx_t *p = ctx;
     p->checked++;
     if (p->real)
     {
-        const txp_sel_t sel = { 4, 3 };
+        const txp_sel_t sel = p->own_sel ? p->sel : (txp_sel_t){ 4, 3 };
         txp_result_t r = txp_check_tx(&p->pol, hz, TXP_MODE_CW, &sel, NULL);
         /* real 2: as the glue's Pmr171TxPolicy_CheckTx in CW, also the dial plus and minus a 600 Hz
          * sidetone and plus and minus 750 Hz */
@@ -312,6 +315,75 @@ static void test_edges(void)
           "halted: idle, a new start allowed");
 }
 
+/* Aram's review of #74 (d23951bc): 1. TX the sweep didn't key (VOX, a beacon) between Start and the
+ * first key-up; 2. bands whose list edges sit outside what the TX settings allow */
+static void test_review2(void)
+{
+    sws_t s; rig_t r; sws_out_t o; sws_cfg_t c;
+    port_ctx_t pc = { 0 };
+    sws_port_t p = port_of(&pc);
+    for (int at = 0; at < 2; at++)   /* 0: the tune tick, 1: the key-up tick */
+    {
+        sws_cfg_default(&c, 14000000u, 14350000u);
+        sws_init(&s); rig_reset(&r);
+        CHECK(sws_start(&s, &c, &p) == SWS_OK, "start");
+        if (at) { o = tick(&s, &r); CHECK(!o.key && o.freq_hz == 14000000u, "tick 1: point 0 tuned, unkeyed"); }
+        r.in.tx_other = 1;
+        o = tick(&s, &r);
+        CHECK(!sws_running(&s) && s.stop == SWS_STOP_PTT && !o.key && !o.swr_scan && r.keyed_ticks == 0,
+              "TX by another source at tick %d: the sweep ends, no key-up: stop %d key %d", at + 1, s.stop, o.key);
+    }
+    sws_init(&s); rig_reset(&r);
+    sws_start(&s, &c, &p);
+    tick(&s, &r);
+    o = tick(&s, &r);
+    CHECK(sws_running(&s) && o.key, "no other TX: keys at tick 2");
+
+    /* fit: to the hertz at each end; nothing allowed leaves the range as it was */
+    pc.refuse_hz = 14100000u;
+    sws_cfg_default(&c, 14000000u, 14350000u);
+    CHECK(sws_cfg_fit(&c, &p) == SWS_OK && c.lo_hz == 14000000u && c.hi_hz == 14099999u, "fit: hi %u", c.hi_hz);
+    pc.refuse_hz = 1u;
+    sws_cfg_default(&c, 14000000u, 14350000u);
+    CHECK(sws_cfg_fit(&c, &p) == SWS_ERR_RANGE && c.lo_hz == 14000000u && c.hi_hz == 14350000u, "fit: none allowed, unchanged");
+
+    /* every band of the list, every region and TX range, as the glue starts it: inset, fit, start */
+    port_ctx_t real = { 0 };
+    real.real = 2;
+    sws_port_t rp = port_of(&real);
+    int n = 0;
+    for (int reg = 0; reg < TXP_REGION_COUNT; reg++)
+        for (int rg = 0; rg < TXP_RANGE_COUNT; rg++)
+            for (unsigned b = 0; b < uk_band_count; b++)
+            {
+                /* the selection the policy's own filter row ties to the band's middle, as the switch picks it */
+                txp_settings_t d; txp_settings_default(&d);
+                const uint32_t mid = uk_bands[b].lo / 2u + uk_bands[b].hi / 2u;
+                real.own_sel = 0;
+                for (unsigned e = 0; e < 16u && !real.own_sel; e++)
+                    for (unsigned l = 0; l <= 8u && !real.own_sel; l++)
+                    {
+                        real.sel = (txp_sel_t){ (uint8_t)e, l == 8u ? TXP_LPF_NONE : (uint8_t)l };
+                        real.own_sel = txp_check_tx(&d, mid, TXP_MODE_CW, &real.sel, NULL) == TXP_OK;
+                    }
+                CHECK(real.own_sel, "%s: a filter row's selection", uk_bands[b].name);
+                txp_settings_default(&real.pol);
+                txp_set_region(&real.pol, reg);
+                txp_set_tx_range(&real.pol, rg);
+                sws_cfg_default(&c, uk_bands[b].lo, uk_bands[b].hi);
+                const sws_err_t ei = sws_cfg_inset(&c, sws_cw_margin_hz(600));
+                const sws_err_t ef = sws_cfg_fit(&c, &rp);
+                sws_init(&s); rig_reset(&r);
+                const sws_err_t es = sws_start(&s, &c, &rp);
+                if (es == SWS_OK) run_until_idle(&s, &r, 100000);
+                n++;
+                CHECK(ei == SWS_OK && ef == SWS_OK && es == SWS_OK && s.stop == SWS_STOP_DONE && r.ntuned == c.points,
+                      "region %d range %d %s: fit %d [%u, %u] start %d: stop %d refused %d, %d of %u points",
+                      reg, rg, uk_bands[b].name, ef, c.lo_hz, c.hi_hz, es, s.stop, s.refused, r.ntuned, c.points);
+            }
+    CHECK(n == TXP_REGION_COUNT * TXP_RANGE_COUNT * 13, "every band: %d sweeps", n);
+}
+
 static void test_tot_live(void)
 {
     sws_t s; rig_t r; port_ctx_t pc = { 0 };
@@ -418,6 +490,7 @@ int main(void)
     test_tot_live();
     test_cw_mode();
     test_edges();
+    test_review2();
     printf("test_swrsweep: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

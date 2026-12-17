@@ -84,6 +84,7 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
     if (e != SWS_OK)
         return sws_err_text(e);
     const sws_port_t p = { check, select_of, NULL };
+    (void)sws_cfg_fit(&c, &p);   /* to what the TX settings allow; nothing allowed: point 0 says why */
     e = sws_start(&sw, &c, &p);
     if (e != SWS_OK)
         return sws_err_text(e);
@@ -114,6 +115,7 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
         .dt_ms = ms - last_ms,
         .stop_key = stop_req,
         .ptt = ts.ptt_req || CatDriver_CatPttActive() || Board_PttDahLinePressed(),
+        .tx_other = ts.txrx_mode == TRX_MODE_TX && !ts.tune,   /* VOX, a beacon, CAT, a dit: ends the sweep */
         .keyed = keyed,
         /* unkeyed: the level the tune key-up will set */
         .power_is_lowest = (keyed ? ts.power_level : ts.tune_power_level) == RadioManagement_PowerLevelMin(),
