@@ -81,7 +81,7 @@ echo "fx_tx symbols in the rx image rc=$(arm-none-eabi-nm build/uhsdr/fw-i40h7-p
 echo "uhsdr dirty after $(gcount --short -- uhsdr) (want 0)"
 echo "head moved rc=$([ "$(git rev-parse HEAD)" = "$c0" ] && echo 0 || echo 1) (want 0)"
 echo "tracked files changed at end $(gcount --porcelain --untracked-files=no) (want 0)"
-# every result line is in build/merge-check.txt itself, starts a line and has an rc=: a lane that stopped part-way, or
+# every result line is in build/merge-check.txt itself (only the verdict line starts with "result": the queue runner greps it), starts a line and has an rc=: a lane that stopped part-way, or
 # a line lost in the writing (a full disk), fails the check, naming what's missing (the 26 phases, then the rest)
 want="build both ;build firmware-pmr171 ;build firmware-pmr171-boot ;build firmware-pmr171-negtest ;build firmware-pmr171-rx ;\
 pin check on build/;pin check on fw-i40h7-pmr171-rx.elf ;pin check on fw-i40h7.elf ;flash free ;app sizes ;txtick check ;\
@@ -92,14 +92,14 @@ fx_tx symbols in the rx image ;uhsdr dirty after ;head moved ;tracked files chan
 miss=$(awk -v want="$want" 'BEGIN { n = split(want, w, ";") }
   { for (i = 1; i <= n; i++) if (index($0, w[i]) == 1 && $0 ~ / rc=[0-9]/) seen[i] = 1 }
   END { for (i = 1; i <= n; i++) if (!seen[i]) { sub(/ $/, "", w[i]); printf "%s%s", s, w[i]; s = ";" } }' build/merge-check.txt) || miss="the check itself failed"
-echo "result lines missing rc=$([ -z "$miss" ] && echo 0 || echo 1) (want 0)${miss:+: $miss}"
+echo "missing result lines rc=$([ -z "$miss" ] && echo 0 || echo 1) (want 0)${miss:+: $miss}"
 # the verdict the pre-push guard reads: every rc as wanted, no fx_tx symbols, uhsdr/ clean
 fl=$(awk '/\(want non-zero\)/ { if ($0 ~ / rc=0 /) { split($0, a, " rc="); print a[1] } next }
   / rc=[0-9]+/ { match($0, / rc=[0-9]+/); if (substr($0, RSTART + 4, RLENGTH - 4) != "0") { split($0, a, " rc="); print a[1] } next }
 ' build/merge-check.txt) || fl="verdict awk rc=$?"  # a failed awk must not read as no failures
 # the join and the missing lines also count when their own line didn't make it into the file
 fails=${fl//$'\n'/;}; add() { case ";$fails;" in *";$1;"*) ;; *) fails=${fails:+$fails;}$1 ;; esac; }
-[ "$jr" = 0 ] || add "lanes joined"; [ -z "$miss" ] || add "result lines missing"
+[ "$jr" = 0 ] || add "lanes joined"; [ -z "$miss" ] || add "missing result lines"
 if [ -z "$fails" ]; then r=pass; else r="FAIL: $fails"; fi
 echo "result $r"
 rec_write merge-check "$c0" "$t0" "$r" && echo "record $(rec_dir)/$t0.merge-check" || echo "record not written"

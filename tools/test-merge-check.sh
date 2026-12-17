@@ -47,6 +47,9 @@ case_() {
   else ck ok "$name"; fi
 }
 case_ "all pass" "pass" ""
+# only the verdict starts with "result": the queue runner reads ^result (pass|FAIL)
+c=$(grep -c '^result' "$R/build/merge-check.txt"); m=$(grep -c '^missing result lines rc=0 (want 0)$' "$R/build/merge-check.txt")
+[ "$c $m" = "1 1" ] && ck ok "only the verdict line starts with result" || ck no "only the verdict line starts with result" "$c lines start with result, $m missing-lines lines"
 case_ "a failing phase" "FAIL: *swd tests*" "^swd tests rc=1" STUB_FAIL=tools/swd
 case_ "a killed lane" "FAIL: *lanes*" "^lanes rc=[1-9]" STUB_KILL=tools/swd
 case_ "a lane that exits 0 with a phase missing" "FAIL: *missing*" "fw 0, cargo" STUB_TRUNC=hamlib
