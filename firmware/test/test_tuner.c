@@ -909,14 +909,13 @@ int main(void)
         tun_rly_t R; memset(&R, 0, sizeof R);
         tun_rly_startup(&R);
         CHECK(tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "after start-up: quiet");
-        uint8_t cur[3] = { 4, 0xB, 0xA };
         R.want = R.latched ^ 1u;   /* one relay to move */
         CHECK(!tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "a relay to move: not quiet");
         tun_rly_act_t a;
-        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
+        tun_rly_step(&R, 1, &a); tun_rly_done(&R, &a, 1);
         CHECK(a.kind == TUN_RLY_PULSE && !tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "coil held: not quiet");
         tun_rly_age(&R, TUN_RLY_HOLD_MS);
-        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
+        tun_rly_step(&R, 1, &a); tun_rly_done(&R, &a, 1);
         CHECK(a.kind == TUN_RLY_RELEASE && !tun_rly_busy(&R) && !tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS),
               "released: nothing to move, still settling");
         tun_rly_age(&R, TUN_SETTLE_DEFAULT_MS - 1u);
@@ -930,16 +929,15 @@ int main(void)
     {
         tun_rly_t R; memset(&R, 0, sizeof R);
         tun_rly_startup(&R);
-        uint8_t cur[3] = { 4, 0xB, 0xA };
         tun_rly_act_t a;
         R.want = R.latched ^ 1u;
-        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
+        tun_rly_step(&R, 1, &a); tun_rly_done(&R, &a, 1);
         tun_rly_age(&R, TUN_RLY_HOLD_MS);
-        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 0);
+        tun_rly_step(&R, 1, &a); tun_rly_done(&R, &a, 0);
         CHECK(a.kind == TUN_RLY_RELEASE && R.hold && tun_rly_busy(&R), "release failed: still held, still busy");
         tun_rly_age(&R, 1000u);
         CHECK(!tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "release failed: never quiet, however long");
-        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
+        tun_rly_step(&R, 1, &a); tun_rly_done(&R, &a, 1);
         CHECK(a.kind == TUN_RLY_RELEASE && !R.hold && R.tries == 1u && !tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS),
               "the release again, out: settling from here");
         tun_rly_age(&R, TUN_SETTLE_DEFAULT_MS);
@@ -950,33 +948,32 @@ int main(void)
         tun_rly_t R; memset(&R, 0, sizeof R);
         tun_rly_startup(&R);
         R.safe = 0x00005u;
-        uint8_t cur[3] = { 4, 0xB, 0xA };
         tun_rly_act_t a;
         R.want = 0x00F00u;
         unsigned steps = 0;
         while (R.failed == TUN_RLY_OK && steps < 50u) {
-            tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 0); steps++;
+            tun_rly_step(&R, 1, &a); tun_rly_done(&R, &a, 0); steps++;
         }
         CHECK(R.failed == TUN_RLY_FALLBACK && R.want == 0x00005u && R.known == 0 && steps == TUN_RLY_TRIES,
               "failed TUN_RLY_TRIES times in a row: every relay to the bypass");
         while (R.failed != TUN_RLY_DEAD && steps < 50u) {
-            tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 0); steps++;
+            tun_rly_step(&R, 1, &a); tun_rly_done(&R, &a, 0); steps++;
         }
         CHECK(R.failed == TUN_RLY_DEAD && steps == 2u * TUN_RLY_TRIES, "the bypass failed too: given up");
         R.want = 0x0FFFFu;   /* a recall after it */
-        tun_rly_step(&R, 1, cur, &a);
+        tun_rly_step(&R, 1, &a);
         CHECK(a.kind == TUN_RLY_NONE && !tun_rly_busy(&R), "given up: no coil driven, nothing to move");
         tun_rly_age(&R, TUN_SETTLE_DEFAULT_MS);
         CHECK(tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "given up: the key-up no longer waits on it");
         tun_rly_t S; memset(&S, 0, sizeof S);
         tun_rly_startup(&S);
         S.want = 0x1u;
-        tun_rly_step(&S, 1, cur, &a); tun_rly_done(&S, &a, 0);
-        tun_rly_step(&S, 1, cur, &a); tun_rly_done(&S, &a, 1);
-        tun_rly_step(&S, 1, cur, &a); tun_rly_done(&S, &a, 0);
+        tun_rly_step(&S, 1, &a); tun_rly_done(&S, &a, 0);
+        tun_rly_step(&S, 1, &a); tun_rly_done(&S, &a, 1);
+        tun_rly_step(&S, 1, &a); tun_rly_done(&S, &a, 0);
         CHECK(S.tries == 2u && S.failed == TUN_RLY_OK, "a pulse failing between releases that go out: still counted");
-        tun_rly_step(&S, 1, cur, &a); tun_rly_done(&S, &a, 1);
-        tun_rly_step(&S, 1, cur, &a); tun_rly_done(&S, &a, 1);
+        tun_rly_step(&S, 1, &a); tun_rly_done(&S, &a, 1);
+        tun_rly_step(&S, 1, &a); tun_rly_done(&S, &a, 1);
         CHECK(a.kind == TUN_RLY_PULSE && S.tries == 0u && S.failed == TUN_RLY_OK, "a pulse that went out starts the count again");
     }
     /* fix-104-1 (point 2): the key-up's wait keeps the request, then keys, or refuses past its limit */
@@ -1028,13 +1025,12 @@ int main(void)
         CHECK(tun_rly_group(0) == 0 && tun_rly_group(3) == 0 && tun_rly_group(4) == 1 && tun_rly_group(11) == 1 &&
               tun_rly_group(12) == 2 && tun_rly_group(19) == 2, "groups");
         tun_rly_t R; memset(&R, 0, sizeof R);
-        uint8_t cur[3] = { 4, 0xB, 0xA };   /* each group's code at rest */
         tun_rly_act_t a;
         int pulses = 0, held = 0, ms = 0, bad_code = 0, bad_restore = 0, hold_ms = 0, min_hold = 1000;
         uint32_t seen = 0;
         R.want = 0x5A5A5u & ((1u << TUN_RLY_N) - 1u);
         for (int tick = 0; tick < 100 && tun_rly_busy(&R); tick++, ms += TUN_RLY_HOLD_MS) {
-            tun_rly_step(&R, 1, cur, &a);
+            tun_rly_step(&R, 1, &a);
             if (a.kind == TUN_RLY_PULSE) {
                 CHECK(!held, "one coil at a time (tick %d)", tick);
                 static const uint8_t base[TUN_RLY_N] = { 0, 10, 8, 14, 0, 2, 4, 6, 12, 14, 8, 10, 0, 2, 4, 6, 12, 14, 8, 10 };
@@ -1043,7 +1039,7 @@ int main(void)
                     bad_code++;
                 seen |= 1u << a.relay; held = 1; hold_ms = ms; pulses++;
             } else if (a.kind == TUN_RLY_RELEASE) {
-                if (a.code != cur[a.group]) bad_restore++;
+                if (a.code != TUN_RLY_NO_CODE) bad_restore++;
                 if (ms - hold_ms < min_hold) min_hold = ms - hold_ms;
                 held = 0;
             }
@@ -1051,37 +1047,59 @@ int main(void)
         }
         CHECK(!tun_rly_busy(&R) && pulses == (int)TUN_RLY_N && seen == (1u << TUN_RLY_N) - 1u, "unknown relays: each pulsed once (%d)", pulses);
         CHECK(bad_code == 0, "coil codes: the stock's table, row 45 (%d bad)", bad_code);
-        CHECK(bad_restore == 0, "the group's code from before latched back (%d bad)", bad_restore);
+        CHECK(bad_restore == 0, "fix-104-2: a pulse's end puts no code back (%d bad)", bad_restore);
         CHECK(min_hold >= (int)TUN_RLY_HOLD_MS, "each coil held at least 10 ms (%d)", min_hold);
         CHECK(R.latched == R.want && R.known == (1u << TUN_RLY_N) - 1u && R.pulses == TUN_RLY_N, "positions known");
         /* only changed relays */
         R.want ^= (1u << 2) | (1u << 9) | (1u << 17);
         pulses = 0; seen = 0;
         for (int tick = 0; tick < 20 && tun_rly_busy(&R); tick++) {
-            tun_rly_step(&R, 1, cur, &a);
+            tun_rly_step(&R, 1, &a);
             if (a.kind == TUN_RLY_PULSE) { pulses++; seen |= 1u << a.relay; }
             tun_rly_done(&R, &a, 1);
         }
         CHECK(pulses == 3 && seen == ((1u << 2) | (1u << 9) | (1u << 17)), "only the changed relays (%d)", pulses);
-        tun_rly_step(&R, 1, cur, &a);
+        tun_rly_step(&R, 1, &a);
         CHECK(a.kind == TUN_RLY_NONE, "nothing to do");
         /* not allowed: no pulse, but a held coil is still released */
         R.want ^= 1u << 5;
-        tun_rly_step(&R, 0, cur, &a);
+        tun_rly_step(&R, 0, &a);
         CHECK(a.kind == TUN_RLY_NONE && tun_rly_busy(&R), "not allowed: no pulse");
-        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
+        tun_rly_step(&R, 1, &a); tun_rly_done(&R, &a, 1);
         CHECK(a.kind == TUN_RLY_PULSE && a.relay == 5 && a.group == 1 && !a.on && a.code == 3, "relay 5 off: group 1 code 3");
-        tun_rly_step(&R, 0, cur, &a); tun_rly_done(&R, &a, 1);
-        CHECK(a.kind == TUN_RLY_RELEASE && a.group == 1 && a.code == 0xB, "released while not allowed");
+        tun_rly_step(&R, 0, &a); tun_rly_done(&R, &a, 1);
+        CHECK(a.kind == TUN_RLY_RELEASE && a.group == 1 && a.code == TUN_RLY_NO_CODE, "ended while not allowed");
         /* a failed pulse leaves the relay unknown and is retried */
         R.want ^= 1u << 0;
-        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 0);
+        tun_rly_step(&R, 1, &a); tun_rly_done(&R, &a, 0);
         CHECK(R.fails == 1 && ((R.latched ^ R.want) & 1u), "a failed pulse: not counted as moved");
-        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
-        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
+        tun_rly_step(&R, 1, &a); tun_rly_done(&R, &a, 1);
+        tun_rly_step(&R, 1, &a); tun_rly_done(&R, &a, 1);
         CHECK(a.kind == TUN_RLY_PULSE && a.relay == 0 && !a.on && a.code == 0 && tun_rly_busy(&R), "retried, held a tick");
-        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
+        tun_rly_step(&R, 1, &a); tun_rly_done(&R, &a, 1);
         CHECK(!tun_rly_busy(&R), "then done");
+    }
+    {   /* fix-104-2 (point 3): the end of a pulse puts no code back.  After start-up the groups hold 4, 0xB and
+         * 0xA, and 0xB and 0xA are the codes that set relays 11 and 19 to 0; the stock never puts a code back. */
+        static const uint8_t base[TUN_RLY_N] = { 0, 10, 8, 14, 0, 2, 4, 6, 12, 14, 8, 10, 0, 2, 4, 6, 12, 14, 8, 10 };
+        int bad = 0, ends = 0;
+        for (unsigned n = 0; n < TUN_RLY_N; n++) {
+            tun_rly_t R; memset(&R, 0, sizeof R);
+            tun_rly_startup(&R);
+            tun_rly_act_t a;
+            R.want = R.latched ^ (1u << n);
+            for (int tick = 0; tick < 10 && tun_rly_busy(&R); tick++) {
+                tun_rly_age(&R, TUN_RLY_HOLD_MS + 1u);
+                tun_rly_step(&R, 1, &a); tun_rly_done(&R, &a, 1);
+                if (a.kind != TUN_RLY_RELEASE)
+                    continue;
+                ends++;
+                for (unsigned k = 0; k < TUN_RLY_N; k++)
+                    if (tun_rly_group(k) == a.group && (a.code & 0xFEu) == base[k])
+                        bad++, printf("relay %u's end puts back code %u, relay %u's coil\n", n, a.code, k);
+            }
+        }
+        CHECK(ends == (int)TUN_RLY_N && bad == 0, "no pulse's end drives a coil (%d ends, %d coil codes)", ends, bad);
     }
     {   /* the relays after the stock's start-up sequence (row 45) */
         static const uint8_t seq[TUN_RLY_N] = { 1, 11, 8, 15, 1, 3, 5, 7, 13, 15, 9, 11, 0, 2, 4, 6, 12, 14, 8, 10 };
@@ -1093,11 +1111,10 @@ int main(void)
         tun_rly_startup(&R);
         CHECK(R.want == 0xBu && R.latched == 0xBu && R.known == (1u << TUN_RLY_N) - 1u && !tun_rly_busy(&R),
               "start-up: relays 0, 1 and 3 at 1, all known, nothing to move");
-        uint8_t cur[3] = { 4, 0xB, 0xA };   /* the codes the sequence ends with */
         tun_rly_act_t a; int pulses = 0; uint32_t seen = 0;
         R.want = 0xBu ^ (1u << 2) ^ (1u << 4) ^ (1u << 13);   /* the first band match */
         for (int tick = 0; tick < 20 && tun_rly_busy(&R); tick++) {
-            tun_rly_step(&R, 1, cur, &a);
+            tun_rly_step(&R, 1, &a);
             if (a.kind == TUN_RLY_PULSE) { pulses++; seen |= 1u << a.relay; }
             tun_rly_done(&R, &a, 1);
         }

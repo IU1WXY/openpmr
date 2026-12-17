@@ -835,7 +835,7 @@ static uint32_t rly_todo(const tun_rly_t *r)
 
 _Bool tun_rly_busy(const tun_rly_t *r) { return r->failed != TUN_RLY_DEAD && (r->hold || rly_todo(r) != 0u); }
 
-void tun_rly_step(tun_rly_t *r, _Bool allowed, const uint8_t cur[3], tun_rly_act_t *act)
+void tun_rly_step(tun_rly_t *r, _Bool allowed, tun_rly_act_t *act)
 {
     memset(act, 0, sizeof *act);
     if (r->failed == TUN_RLY_DEAD)
@@ -843,7 +843,7 @@ void tun_rly_step(tun_rly_t *r, _Bool allowed, const uint8_t cur[3], tun_rly_act
     if (r->hold) {
         act->kind = TUN_RLY_RELEASE;
         act->group = r->g;
-        act->code = r->prev;
+        act->code = TUN_RLY_NO_CODE;   /* fix-104-2: no group's earlier code put back */
         r->hold = 0;
         r->quiet_ms = 0;   /* the settle counts from the coil's release */
         return;
@@ -861,7 +861,6 @@ void tun_rly_step(tun_rly_t *r, _Bool allowed, const uint8_t cur[3], tun_rly_act
     act->on = (uint8_t)((r->want >> n) & 1u);
     act->code = tun_rly_code(n, act->on);
     r->g = (uint8_t)g;
-    r->prev = (uint8_t)(cur[g] & 0xFu);
     r->hold = 1;   /* released on the next tick: held at least one 10 ms tick */
     r->quiet_ms = 0;
 }
