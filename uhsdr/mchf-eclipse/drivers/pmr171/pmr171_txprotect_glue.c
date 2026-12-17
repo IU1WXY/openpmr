@@ -178,7 +178,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         const uint8_t user = (ts.tune && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT) ? ts.power_temp : ts.power_level;
         /* fix-66-2: with power in watts, set again on the step-down's first tick and release, even at step 1 */
         const uint8_t lvl = txpr_step_w(&step, out.power_min, in.keyed, ts.power_level, user, RadioManagement_PowerLevelMin(),   /* power-steps: step 1 */
-                                        pmr171_pwr_w != 0u);
+                                        Pmr171EepromCal_PwrWOn(freq) != 0);   /* fix-66-8: steps on a band with top 0 */
         if (lvl != TXPR_LEVEL_KEEP)
         {
             (void)RadioManagement_SetPowerLevel(RadioManagement_GetBand(freq), lvl);

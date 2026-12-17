@@ -900,6 +900,42 @@ static void test_off_unchanged(void)
     CHECK(n > 0u);
 }
 
+/* fix-66-8: the watts top per band (the owner, 17 Dec 2026): 20 W on every HF band, watts off (0, the steps) on
+ * 6 m, 2 m and 70 cm until measured; keyed by model and variant, nothing for a model with no rows. */
+static void test_watts_top(void)
+{
+    eepromcal_hfp_t t;
+    hfp_fill(&t);
+    uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS];
+    for (unsigned r = 0; r < PWRTAB_ROWS; r++)
+        square_law(tab[r]);
+    static const uint8_t hf[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 15, 16 };
+    for (uint8_t variant = 2; variant <= 3; variant++) {
+        /* HF: 20 W, the figure at most the top, the setting's help as it is */
+        for (unsigned i = 0; i < sizeof hf; i++) {
+            CHECK(pwrtab_watts_top_dw(P6, variant, hf[i]) == 200u);
+            CHECK(pwrtab_watts_set(P6, variant, hf[i], 150u) == 150u && pwrtab_watts_set(P6, variant, hf[i], 300u) == 200u);
+            CHECK(pwrtab_watts_set(P6, variant, hf[i], 0u) == 0u && pwrtab_watts_note(P6, variant, hf[i]) == NULL);
+        }
+        /* 6 m (10, on the HF drive path): watts off, the drive as at steps, the help says why */
+        CHECK(pwrtab_watts_top_dw(P6, variant, 10u) == 0u && pwrtab_watts_set(P6, variant, 10u, 200u) == 0u);
+        CHECK(pwrtab_watts_note(P6, variant, 10u) != NULL);
+        float fw = -1, fs = -2;
+        const int rw = pwrtab_tx_factor_held(P6, variant, &t, 0, tab, 10u, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY,
+                                             pwrtab_watts_set(P6, variant, 10u, 200u), 12u, 0u, PWRTAB_CURRENT_READ, &fw, NULL);
+        CHECK(rw == pwrtab_tx_factor_held(P6, variant, &t, 0, tab, 10u, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY,
+                                          0u, 12u, 0u, PWRTAB_CURRENT_READ, &fs, NULL) && fw == fs);
+        /* 2 m (12) and 70 cm (13): watts off, the help says why */
+        CHECK(pwrtab_watts_top_dw(P6, variant, 12u) == 0u && pwrtab_watts_set(P6, variant, 12u, 200u) == 0u);
+        CHECK(pwrtab_watts_top_dw(P6, variant, 13u) == 0u && pwrtab_watts_set(P6, variant, 13u, 200u) == 0u);
+        CHECK(pwrtab_watts_note(P6, variant, 12u) != NULL && pwrtab_watts_note(P6, variant, 13u) != NULL);
+        CHECK(strlen(pwrtab_watts_note(P6, variant, 12u)) <= 84u);   /* about the length of the row's own help */
+    }
+    /* a model with no rows (TBR-119, Q900 not traced): watts off on every band */
+    for (uint8_t b = 0; b < 17u; b++)
+        CHECK(pwrtab_watts_top_dw(0u, 2u, b) == 0u && pwrtab_watts_set(0u, 2u, b, 200u) == 0u);
+}
+
 int main(void)
 {
     test_ids();
@@ -919,6 +955,7 @@ int main(void)
     test_am_watts();
     test_tx_refused();
     test_off_unchanged();
+    test_watts_top();
     printf("pwrtab: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;
 }

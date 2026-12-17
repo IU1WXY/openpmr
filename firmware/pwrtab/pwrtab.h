@@ -179,6 +179,18 @@ uint8_t pwrtab_loop_cap_step(const pwrtab_drive_t *d, uint16_t set_dw, uint8_t s
  * sensor and no reading has been taken (Q8), so PWRTAB_CURRENT_READ is 0 and nothing lifts the hold today. */
 #define PWRTAB_CURRENT_READ 0
 #define PWRTAB_HOLD_NOTE    40u         /* room for pwrtab_hold_refused's note */
+/* fix-66-8 (the owner, 17 Dec 2026): power in watts' top per band, 0.1 W, keyed by model id, board variant and
+ * the drive's band index (eepromcal_band_index_tx), as the receive filters are. 0 or no row: not measured, so watts
+ * mode is off on that band and the power steps set the power, as with the setting at steps. */
+typedef struct {
+    uint8_t model, variant, band;
+    uint16_t top_dw;
+} pwrtab_top_t;
+uint16_t pwrtab_watts_top_dw(uint8_t model, uint8_t variant, uint8_t band);
+/* The figure the band runs on: 0 (steps) where its top is 0, else set_dw, never past the top. */
+uint16_t pwrtab_watts_set(uint8_t model, uint8_t variant, uint8_t band, uint16_t set_dw);
+/* The power in watts setting's help on a band with top 0; NULL where watts mode is used. */
+const char *pwrtab_watts_note(uint8_t model, uint8_t variant, uint8_t band);
 /* The hold in force, 0.1 W: m's hold_dw, or 0 (none) for no model, or once current_read when the hold waits on it. */
 uint16_t pwrtab_hold_dw(const pwrtab_model_t *m, int current_read);
 /* The power in watts setting's refusal: NULL for steps (0) or a figure at or under the hold, else the note

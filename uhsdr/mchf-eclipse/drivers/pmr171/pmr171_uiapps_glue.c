@@ -1313,7 +1313,8 @@ static void set_help_draw(void)
     const bool page = set_page();
     const int top = page ? SET_HELP : SG_DESC;
     const int e = page && s.row < sp_n ? sp_idx[s.row] : -1;
-    const char *h = s.msg ? s.msg : e >= 0 ? st_help((unsigned)e, row_get(NULL, (unsigned)e))
+    const char *wn = e == (int)ST_R_PWR_W ? Pmr171EepromCal_PwrWNote(RadioManagement_GetTXDialFrequency()) : NULL;   /* fix-66-8 */
+    const char *h = s.msg ? s.msg : wn ? wn : e >= 0 ? st_help((unsigned)e, row_get(NULL, (unsigned)e))
                                            : st_groups[s.group < ST_GROUPS ? s.group : 0].desc;
     char line[48];
     um_span_t r[ST_HELP_LINES];

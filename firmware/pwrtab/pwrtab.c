@@ -28,6 +28,47 @@ static const pwrtab_model_t models[] = {
       200u, 1u },
 };
 
+/* fix-66-8: the watts top per band (the owner, 17 Dec 2026): the stock's 20 W on every HF band (0-9 160-10 m,
+ * 11 26-28 MHz in the ITU plans, 15 2200 m, 16 630 m); 6 m (10), 2 m (12), 70 cm (13) and 14 (no HF band in any
+ * plan) 0 until measured. Band indices: eepromcal.c stock_plans. */
+static const pwrtab_top_t tops[] = {
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 0u, 200u }, { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 1u, 200u },
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 2u, 200u }, { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 3u, 200u },
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 4u, 200u }, { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 5u, 200u },
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 6u, 200u }, { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 7u, 200u },
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 8u, 200u }, { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 9u, 200u },
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 10u, 0u },  { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 11u, 200u },
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 12u, 0u },  { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 13u, 0u },
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 14u, 0u },  { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 15u, 200u },
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 16u, 200u },
+};
+
+uint16_t pwrtab_watts_top_dw(uint8_t model, uint8_t variant, uint8_t band)
+{
+    const pwrtab_top_t *any = NULL;
+    for (size_t i = 0; i < sizeof tops / sizeof tops[0]; i++) {
+        if (tops[i].model != model || tops[i].band != band)
+            continue;
+        if (tops[i].variant == variant)
+            return tops[i].top_dw;
+        if (tops[i].variant == EEPROMCAL_ANY_VARIANT && !any)
+            any = &tops[i];
+    }
+    return any ? any->top_dw : 0u;
+}
+
+uint16_t pwrtab_watts_set(uint8_t model, uint8_t variant, uint8_t band, uint16_t set_dw)
+{
+    const uint16_t top = pwrtab_watts_top_dw(model, variant, band);
+    return top == 0u ? 0u : set_dw > top ? top : set_dw;
+}
+
+const char *pwrtab_watts_note(uint8_t model, uint8_t variant, uint8_t band)
+{
+    return pwrtab_watts_top_dw(model, variant, band) != 0u ? NULL
+         : "Watts mode isn't used on this band yet (not measured): the power steps set it.";
+}
+
 const pwrtab_model_t *pwrtab_model(uint8_t model, uint8_t variant)
 {
     for (size_t i = 0; i < sizeof models / sizeof models[0]; i++)
