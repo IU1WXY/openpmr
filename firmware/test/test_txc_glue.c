@@ -40,7 +40,7 @@ static void ev(int e, unsigned a, unsigned v)
 }
 static uint8_t var_a = 1, var_b = 0;
 int Pmr171RfPath_GetVariant(rfp_variant_t *v) { memset(v, 0, sizeof *v); v->a = var_a; v->b = var_b; return 1; }
-bool RadioManagement_IsTxAtZeroIF(uint8_t d, uint8_t g) { (void)g; return d == DEMOD_CW || zero_if; }
+bool RadioManagement_IsTxAtZeroIF(uint8_t d, uint8_t g) { (void)d; (void)g; return zero_if; }   /* cw-fix: CW translated on the PMR-171 */
 void HAL_Delay(uint32_t ms) { delays++; busy_ms = busy_ms > ms ? busy_ms - ms : 0; }
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len) { (void)val; if (si_fail) { si_fail--; return 1; } ev(EV_SI, reg, (unsigned)len); return 0; }
 int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed)
@@ -118,7 +118,8 @@ int main(void)
         CHECK(txc_fill(&in, 14200000u) && in.si_offset_hz == 0, "zero IF: no offset");
         zero_if = 0;
         ts.dmod_mode = DEMOD_CW;
-        CHECK(txc_fill(&in, 14200000u) && in.si_offset_hz == 0, "CW: no offset");
+        CHECK(txc_fill(&in, 14200000u) && in.si_offset_hz == (in.iq_path == TXC_IQ_MIRROR ? 12000 : -12000),
+              "cw-fix: CW: CLK2's offset as FM's (%ld)", (long)in.si_offset_hz);
         ts.dmod_mode = DEMOD_AM;
         ts.iq_freq_mode = 0;
     }
