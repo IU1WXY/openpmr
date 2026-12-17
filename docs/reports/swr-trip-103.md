@@ -67,8 +67,12 @@ Tests on `17b0bbb3`: test_txprotect ok (0 failed), test_meters ok, test_rtsrule 
 
 `docs/reports/tuner-plan.md` row 20 (ours: about 1.25 s); `development/hidden-settings.md` VSWR-THRESHOLD row, if it describes ours; `docs/stock-firmware.md` row 122's "Ours" column could name the time rule. Not changed here.
 
+## Master merged in after #61 (17 Dec 2026, brief merge-118)
+
+- Merge 680f2f18 (origin/master 0de59b68): 4 files conflicted. txprotect.h: #61's watt comment and `vu_watt_cap_w` kept beside #118's SWR time text and its 3 row fields; `txpr_in_t` keeps `swr_fwd_w` with #61's one `watt_w` (no `watt_on`). txprotect.c: the row is `25, 1250, 8, 250, 6`. Glue: `.swr_fwd_w = fwd_x1_last` with #61's `.watt_w = pmr171_watt_w`. test_txprotect fixture: both `.watt_w` and `.swr_fwd_w`.
+- e67f66cf: `test_swr_watt`: SWR 9 at 30 W trips on time at 4 results; under the floor the watt protection still trips at 25; both over under the floor trips at 25. Gating the watt trip on the floor fails it (1 failed).
+- Host tests on e67f66cf: txprotect, txcarrier, meters, settings (6433141), uikeys (11110), rtsrule, txrefuse: 0 failed. Firmware build and panelsim: not run (the coordinator queues them).
+
 ## Next
 
-After swr-trip-2: the coordinator's firmware build and merge check of the branch; Aram's re-review of #118.
-
-Firmware build `tools/build-uhsdr.sh firmware-pmr171` started detached at the end; pid and log in the hand-back. Then: a receive-only check is not possible for this; the owner's radio test with an outside tuner and a short key-up into a bad load (TX: needs the owner).
+After merge-118: the coordinator's firmware build and merge check on e67f66cf or later; Aram's re-review of #118.
