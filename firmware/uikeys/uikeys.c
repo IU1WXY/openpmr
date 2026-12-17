@@ -441,10 +441,17 @@ unsigned uk_mode_of(unsigned base, uint8_t v523)
     }
 }
 
-int uk_sb_mode(unsigned m)
+int uk_sb_kind(unsigned m)
 {
-    return m == UK_MD_FT8 || m == UK_MD_FT4 || m == UK_MD_JS8 || m == UK_MD_WSPR || m == UK_MD_OLIVIA;
+    switch (m) {
+    case UK_MD_FT8: case UK_MD_FT4: case UK_MD_JS8: case UK_MD_WSPR: case UK_MD_OLIVIA:
+    case UK_MD_NAVTEX: case UK_MD_DSC: case UK_MD_HELL: case UK_MD_SSTV: case UK_MD_WEFAX: return UK_SB_DMOD;
+    case UK_MD_RTTY: case UK_MD_PSK: return UK_SB_DIGI;
+    default: return UK_SB_NONE;
+    }
 }
+
+int uk_sb_mode(unsigned m) { return uk_sb_kind(m) != UK_SB_NONE; }
 
 int uk_sb_pick(const uint8_t *mem, unsigned m) { return m < UK_MODES && mem[m] == 2u; }
 
