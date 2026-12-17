@@ -2154,7 +2154,7 @@ def prepare(args, tmp, dry_run):
     if row == "settings-read":  # settings-check: read only, no backup; key slots never print their bytes
         ctx.update(dump=os.path.join(tmp, "settings-readback.bin"), ids=args.ids or [], dials=args.dials)
         return ["init", "dump_image %s 0x%08x 0x%x" % (tcl_path(ctx["dump"]), SET_LO,
-                                                       len(SET_SECTORS) * SECTOR), "shutdown"], ctx
+                                                       (len(SET_SECTORS) + len(CHS_SECTORS)) * SECTOR), "shutdown"], ctx
     backup, h = load_backup(args, row in WRITE_ROWS, dry_run)
     ctx["backup"], ctx["hash"] = backup, h
     if row == "verify-app":
@@ -3163,6 +3163,7 @@ CHS2_KEYS_AT = CHS2_SETVAL + 2 * CHS2_SETTINGS
 CHS2_CHMAP = CHS2_KEYS_AT + CHS2_KEYS * CHS2_KEY
 CHS2_EXMAP, CHS2_INMAP, CHS2_RECS = CHS2_CHMAP + CHS2_MAPB, CHS2_CHMAP + 2 * CHS2_MAPB, CHS2_CHMAP + 3 * CHS2_MAPB
 CHS2_CHAN, CHS2_EXT, CHS2_KEYE, CHS2_SET, CHS2_CHANX, CHS2_CHANI = 1, 2, 3, 4, 5, 6
+CHS2_GAP = 7   # T_GAP: marks the bad words before it as a cut's, not a fault
 CHS_INLINE, CHS_MAX_REC = 4, 4 * CHS_FW - 8   # CHANSTORE_EXT_INLINE, CHANSTORE_MAX_REC
 
 
@@ -3214,7 +3215,8 @@ def chs2_scan(sec, model=CHS_MODEL):
             return (8 + rec + (CHS_INLINE if t == CHS2_CHANI else CHS_EXT) + CHS_FW - 1) // CHS_FW
         return 2 if t == CHS2_KEYE else 1
     kinds = dict.fromkeys((CHS2_CHAN, CHS2_EXT, CHS2_KEYE, CHS2_SET, CHS2_CHANX, CHS2_CHANI), 0)
-    bad, w, nxt = 0, 1 + bw, 1 + bw
+    vals = {i: struct.unpack_from("<H", b, CHS2_SETVAL + 2 * i)[0] for i in sets}
+    bad, w, nxt, gap, lost = 0, 1 + bw, 1 + bw, -1, 0
     while w < words:
         e = sec[w * CHS_FW:(w + 1) * CHS_FW]
         if e == b"\xff" * CHS_FW:
@@ -3224,8 +3226,13 @@ def chs2_scan(sec, model=CHS_MODEL):
         e, k = sec[w * CHS_FW:(w + n) * CHS_FW], n * CHS_FW - 4
         t, a = e[1], struct.unpack_from("<H", e, 2)[0]
         both = t == CHS2_CHANX or (t == CHS2_CHANI and room)
-        ok = (e[0] == CHS_TAG and (both or CHS2_CHAN <= t <= CHS2_SET) and n == words_of(t)
+        ok = (e[0] == CHS_TAG and (both or CHS2_CHAN <= t <= CHS2_SET or t == CHS2_GAP) and n == words_of(t)
               and struct.unpack_from("<I", e, k)[0] == zlib.crc32(e[:k]))
+        if not ok and gap < 0:      # fix-6-2 2: scan_log's run of words that didn't check
+            gap = w
+        elif ok and gap >= 0:       # a cut tears only the last write, which the next save marks with a T_GAP
+            lost += not (t == CHS2_GAP and w - gap <= a)
+            gap = -1
         used = True
         if ok and t == CHS2_CHAN and a < n_ch:
             chan.add(a)
@@ -3237,8 +3244,14 @@ def chs2_scan(sec, model=CHS_MODEL):
         elif ok and t == CHS2_KEYE and a < CHS2_KEYS:
             (keys.add if e[4] else keys.discard)(a)
         elif ok and t == CHS2_SET and 1 <= e[2] <= CHS2_PAIRS and e[3] == 0:
-            sets.update(i for i in (struct.unpack_from("<H", e, 4 + 4 * j)[0] for j in range(e[2]))
-                        if i < CHS2_SETTINGS)
+            for j in range(e[2]):
+                i = struct.unpack_from("<H", e, 4 + 4 * j)[0]
+                if i < CHS2_SETTINGS:
+                    sets.add(i)
+                    vals[i] = struct.unpack_from("<H", e, 6 + 4 * j)[0]
+        elif ok and t == CHS2_GAP:
+            used = False
+            bad -= 1
         else:
             used = False
         if used:
@@ -3248,7 +3261,8 @@ def chs2_scan(sec, model=CHS_MODEL):
         w += n
         nxt = w
     return {"settings": len(sets), "keys": len(keys), "channels": len(chan), "exts": len(ext),
-            "inline": sum(ext.values()), "kinds": kinds, "bad": bad, "free": words - nxt}
+            "inline": sum(ext.values()), "kinds": kinds, "bad": bad, "free": words - nxt,
+            "lost": lost, "vals": vals, "keyset": sorted(keys)}
 
 
 def chs_newer(kinds, good):
@@ -3324,7 +3338,8 @@ def decode_store_check(ctx, rec):
     return code, lines
 
 
-# settings-read (settings-check): ours' settings store in sectors 10-11, judged by the fork's own
+# settings-read (settings-check; fix-6-4: the live CHS2 store in sectors 12-13 first, settings_v3; this is the
+# old copy in sectors 10-11, read only when 12-13 hold no CHS2 store): judged by the fork's own
 # store code (misc/v_eprom/uhsdr_flash.c, the PMR171_BOARD part: pmr171_page_state,
 # pmr171_valid_page, Flash_InitA, pmr171_next_free_slot, pmr171_find, pmr171_key_find) and
 # keyslot.c's load. Read only. The sectors hold the key slots' masters: a slot prints only its
@@ -3440,6 +3455,25 @@ def set_boot_action(states):
     return "the next start erases sector %d if needed and marks sector %d valid" % (o, b)
 
 
+def dial_lines(find):
+    """the --dials lines, from a finder: id -> the latest value or None."""
+    lines = []
+    lines.append("dials, per band: VFO, the stored 32-bit dial value, mode (digital mode); "
+                 "- nothing stored, the firmware loads its default")
+    bands = []
+    for b in range(DIAL_BANDS):
+        vfo = []
+        for name, mode_id, hi_id, lo_id in DIAL_IDS:
+            m, hi, lo = (find(x + b) for x in (mode_id, hi_id, lo_id))
+            dial = "-" if hi is None or lo is None else "%d" % (hi << 16 | lo)
+            mode = "-" if m is None else "%s (%d)" % (
+                SET_DEMODS[m >> 8] if m >> 8 < len(SET_DEMODS) else "mode %d" % (m >> 8), m & 0xFF)
+            vfo.append("%s %s %s" % (name, dial, mode))
+        bands.append("band %d: %s" % (b, ", ".join(vfo)))
+    lines += ["; ".join(bands[k:k + 2]) for k in range(0, len(bands), 2)]
+    return lines
+
+
 def settings_verdict(secs, ids=(), dials=False):
     """(code, lines) for sectors 10 and 11's bytes: 0 a valid page, 3 none."""
     states = [set_page_state(s) for s in secs]
@@ -3465,25 +3499,106 @@ def settings_verdict(secs, ids=(), dials=False):
         lines.append("id %d: %s" % (i, "nothing stored (the firmware loads its default)" if v is None
                                     else "%d (0x%04x)" % (v, v)))
     if dials:
-        lines.append("dials, per band: VFO, the stored 32-bit dial value, mode (digital mode); "
-                     "- nothing stored, the firmware loads its default")
-        bands = []
-        for b in range(DIAL_BANDS):
-            vfo = []
-            for name, mode_id, hi_id, lo_id in DIAL_IDS:
-                m, hi, lo = (set_find(sec, x + b, end) for x in (mode_id, hi_id, lo_id))
-                dial = "-" if hi is None or lo is None else "%d" % (hi << 16 | lo)
-                mode = "-" if m is None else "%s (%d)" % (
-                    SET_DEMODS[m >> 8] if m >> 8 < len(SET_DEMODS) else "mode %d" % (m >> 8), m & 0xFF)
-                vfo.append("%s %s %s" % (name, dial, mode))
-            bands.append("band %d: %s" % (b, ", ".join(vfo)))
-        lines += ["; ".join(bands[k:k + 2]) for k in range(0, len(bands), 2)]
+        lines += dial_lines(lambda i: set_find(sec, i, end))
     keys = []
     for k in range(KEY_SLOTS):
         v, torn = key_verdict(sec, k, end)
         keys.append("%d %s%s" % (k + 1, v, " (%d torn parts skipped)" % torn if torn else ""))
     lines.append("key slots (1-4, as the Keys screen names them): " + ", ".join(keys))
     return 0, lines + ["settings-read: valid, live sector %d" % SET_SECTORS[live]]
+
+
+H_NONE, H_NOHDR, H_OTHER, H_V1, H_V2, H_DAMAGED = range(6)   # chs2.c header_kind's results
+H_NAMES = ("no store", "our magic, header torn (CRC fails)", "another layout or model", "CHS1",
+           "CHS2", "CHS2 header good, base doesn't check")
+CHS_T_V1CHANX = 3   # chs2.c T_V1_CHANX
+
+
+def chs2_has_entry(sec, model=CHS_MODEL):
+    """chs2.c has_entry: an entry of ours (CHS2 or CHS1 sizes) that checks, anywhere past word 0."""
+    rec, words = CHS_MODELS[model][1], len(sec) // CHS_FW
+    room = rec + CHS_INLINE <= CHS_MAX_REC
+    for w in range(1, words):
+        e = sec[w * CHS_FW:(w + 1) * CHS_FW]
+        if e[0] != CHS_TAG:
+            continue
+        for v1 in (False, True):
+            t = e[1]
+            both = t == CHS_T_V1CHANX if v1 else t == CHS2_CHANX or (t == CHS2_CHANI and room)
+            if not both and not (CHS2_CHAN <= t <= (CHS2_EXT if v1 else CHS2_SET)) and (v1 or t != CHS2_GAP):
+                continue
+            n = 4 if t == CHS2_CHAN or (v1 and t == CHS_T_V1CHANX) else 1 if v1 else \
+                (8 + rec + (CHS_INLINE if t == CHS2_CHANI else CHS_EXT) + CHS_FW - 1) // CHS_FW \
+                if t in (CHS2_CHANI, CHS2_CHANX) else 2 if t == CHS2_KEYE else 1
+            if w + n <= words:
+                k = n * CHS_FW - 4
+                f = sec[w * CHS_FW:(w + n) * CHS_FW]
+                if struct.unpack_from("<I", f, k)[0] == zlib.crc32(f[:k]):
+                    return True
+    return False
+
+
+def chs2_kind(sec, model=CHS_MODEL):
+    """chs2.c header_kind: (kind, generation)."""
+    def none():
+        return (H_NOHDR if chs2_has_entry(sec, model) else H_NONE), 0
+    if sec[:4] != struct.pack("<I", CHS_MAGIC):
+        return (H_NONE, 0) if sec[:CHS_FW] == b"\xff" * CHS_FW else none()
+    if struct.unpack_from("<I", sec, 28)[0] != zlib.crc32(sec[:28]):
+        return none()
+    k, g, _ = chs_header(sec, model)
+    gen = struct.unpack_from("<I", sec, 4)[0]
+    if k == 1:
+        return H_V1, gen
+    if k == 3:
+        return H_V2, gen
+    if k == 2:
+        return H_OTHER, gen
+    return H_DAMAGED, gen   # chs_header 0 with a good CRC: a CHS2 header over a base that doesn't check
+
+
+def settings_v3(secs, ids=(), dials=False, model=CHS_MODEL):
+    """settings-read for sectors 12 and 13's bytes: None when they hold no CHS2 store (the settings
+    are then the old copy in sectors 10-11), else (code, lines) as chs2_open picks and the glue shows:
+    STORE DAMAGED (no values), SAVE LOST (the older values), CH STORE READ ONLY."""
+    kg = [chs2_kind(s, model) for s in secs]
+    k = [x[0] for x in kg]
+    lines = ["; ".join("sector %d: %s" % (n, H_NAMES[x] + (", generation %d" % g if x in (H_V1, H_V2, H_DAMAGED) else ""))
+                       for n, (x, g) in zip(CHS_SECTORS, kg))]
+    damaged = H_NOHDR in k
+    for i in (0, 1):
+        if k[i] == H_DAMAGED:
+            if k[1 - i] == H_V2 and 0 < ((kg[1 - i][1] - kg[i][1]) & 0xFFFFFFFF) < 0x80000000:
+                k[i] = H_NONE   # an older damaged copy beside a good newer one: an old copy
+            else:
+                damaged = True
+    if damaged:
+        return 3, lines + ["STORE DAMAGED, TX OFF: no copy is read (a damaged newest copy; the firmware "
+                           "reads no setting until the user picks Reset store)",
+                           "settings-read: not valid: store damaged, no value to show"]
+    if H_V2 not in k:
+        if H_OTHER in k:
+            return 3, lines + ["STORE READ ONLY, TX OFF: another layout, no CHS2 copy, so no settings load",
+                               "settings-read: not valid: store read only, no value to show"]
+        return None
+    a = chs_newer([(0, g) for _, g in kg], [x == H_V2 for x in k])
+    r = chs2_scan(secs[a], model)
+    if H_OTHER in k:
+        lines.append("CH STORE READ ONLY: another layout beside the CHS2 copy; saves are refused")
+    if r["lost"]:
+        lines.append("SAVE LOST: OLDER VALUE USED (%d save%s in the log failed its check; the values "
+                     "below are the older ones)" % (r["lost"], "" if r["lost"] == 1 else "s"))
+    lines.append("live: sector %d, CHS2 copy, generation %d (the newest good copy), %d settings stored, "
+                 "%d key slots in use, %d log entries skipped" % (CHS_SECTORS[a], kg[a][1], r["settings"], r["keys"], r["bad"]))
+    for i in ids:
+        v = r["vals"].get(i)
+        lines.append("id %d: %s" % (i, "nothing stored (the firmware loads its default)" if v is None
+                                    else "%d (0x%04x)" % (v, v)))
+    if dials:
+        lines += dial_lines(r["vals"].get)
+    lines.append("key slots (1-4, as the Keys screen names them): " + ", ".join(
+        "%d %s" % (j + 1, "in use" if j in r["keyset"] else "empty") for j in range(KEY_SLOTS)))
+    return 0, lines + ["settings-read: valid, live sector %d (CHS2 store, generation %d)" % (CHS_SECTORS[a], kg[a][1])]
 
 
 def decode_settings(ctx, rec):
@@ -3494,10 +3609,16 @@ def decode_settings(ctx, rec):
             os.remove(ctx["dump"])      # it holds the key slots' masters
         except OSError:
             pass
-    if got is None or len(got) != len(SET_SECTORS) * SECTOR:
-        raise RunError("readback of sectors 10-11 missing or short")
-    code, lines = settings_verdict([got[i * SECTOR:(i + 1) * SECTOR] for i in range(len(SET_SECTORS))],
-                                   ctx["ids"], ctx["dials"])
+    if got is None or len(got) != (len(SET_SECTORS) + len(CHS_SECTORS)) * SECTOR:
+        raise RunError("readback of sectors 10-13 missing or short")
+    sec = [got[i * SECTOR:(i + 1) * SECTOR] for i in range(len(SET_SECTORS) + len(CHS_SECTORS))]
+    v3 = settings_v3(sec[2:], ctx["ids"], ctx["dials"])
+    if v3 is not None:
+        code, lines = v3
+    else:
+        code, lines = settings_verdict(sec[:2], ctx["ids"], ctx["dials"])
+        lines.insert(0, "sectors 12-13 hold no CHS2 store: reading sectors 10-11, the old copy (a firmware "
+                        "with the CHS2 store keeps its live settings in sectors 12-13)")
     del got
     for line in lines:
         rec.add(line)

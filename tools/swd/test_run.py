@@ -3076,7 +3076,7 @@ def test_settings_read(rig, s10, s11, args, code, lines):
     for line in lines:
         assert (line[1:] not in p.stdout) if line[0] == "!" else (line in p.stdout), (line, p.stdout)
     cmds = rig.calls()[1]
-    assert len(cmds) == 3 and cmds[1].startswith("dump_image {") and cmds[1].endswith("} 0x08140000 0x40000")
+    assert len(cmds) == 3 and cmds[1].startswith("dump_image {") and cmds[1].endswith("} 0x08140000 0x80000")
     assert not any(f in c.split(" {")[0] for c in cmds for f in FORBIDDEN)
     assert rig.flash.read_bytes() == bytes(dev)
     assert not any((rig.tmp / "t").iterdir())      # no dump of the key slots left behind
@@ -3095,12 +3095,59 @@ def test_settings_read(rig, s10, s11, args, code, lines):
     assert not leaked, leaked
 
 
+# fix-6-4: after the store move the live settings are in sectors 12-13 (CHS2); sectors 10-11 are read
+# only when 12-13 hold no CHS2 store, and are then said to be the old copy.
+SR3_LIVE = chs2_sec(9, sets={5: 7, 900: 1}, keys=(0,), log=(chs2_entry(4, 2, struct.pack("<HHHH", 5, 21, 6, 2)),))
+SR3_OLDER = chs2_sec(8, sets={5: 3})
+SR3_TORN_SAVE = chs2_sec(9, sets={5: 7}, log=(chs2_entry(4, 1, struct.pack("<HH", 5, 21)),
+                                              torn(chs2_entry(4, 1, struct.pack("<HH", 5, 44)), 20),
+                                              chs2_entry(4, 1, struct.pack("<HH", 6, 2))))
+
+
+@pytest.mark.parametrize("s12,s13,args,code,lines", [
+    (SR3_LIVE, BLANK, ["--id", "5", "--id", "6", "--id", "7"], 0,
+     ["live: sector 12, CHS2 copy, generation 9", "id 5: 21 (0x0015)", "id 6: 2 (0x0002)", "id 7: nothing stored",
+      "key slots (1-4, as the Keys screen names them): 1 in use, 2 empty, 3 empty, 4 empty",
+      "settings-read: valid, live sector 12 (CHS2 store, generation 9)", "!old copy", "!sector 10:"]),
+    (SR3_OLDER, SR3_LIVE, ["--id", "5"], 0, ["live: sector 13, CHS2 copy, generation 9", "id 5: 21", "!id 5: 3"]),
+    (BLANK, BLANK, ["--id", "5"], 0,
+     ["sectors 12-13 hold no CHS2 store: reading sectors 10-11, the old copy", "id 5: 7", "live sector 10"]),
+    (GOOD3, BLANK, ["--id", "5"], 0, ["sectors 12-13 hold no CHS2 store", "id 5: 7", "live sector 10"]),
+    (torn(SR3_LIVE, 20), BLANK, ["--id", "5"], 3,
+     ["sector 12: our magic, header torn", "STORE DAMAGED, TX OFF", "not valid: store damaged", "!id 5:"]),
+    (torn(chs2_sec(10, sets={5: 9}), 32 + 500), SR3_LIVE, ["--id", "5"], 3,
+     ["sector 12: CHS2 header good, base doesn't check, generation 10", "STORE DAMAGED, TX OFF", "!id 5:"]),
+    (SR3_LIVE, torn(chs2_sec(8, sets={5: 1}), 32 + 500), ["--id", "5"], 0,
+     ["live: sector 12, CHS2 copy, generation 9", "id 5: 21", "!STORE DAMAGED"]),
+    (SR3_TORN_SAVE, BLANK, ["--id", "5", "--id", "6"], 0,
+     ["SAVE LOST: OLDER VALUE USED (1 save in the log", "id 5: 21 (0x0015)", "id 6: 2 (0x0002)",
+      "settings-read: valid, live sector 12"]),
+    (chs2_sec(9, sets={5: 7}, log=(chs2_entry(4, 1, struct.pack("<HH", 5, 21)),
+                                   torn(chs2_entry(4, 1, struct.pack("<HH", 5, 44)), 20))), BLANK, ["--id", "5"], 0,
+     ["id 5: 21", "!SAVE LOST"]),
+], ids=["live-12-13", "newest-13", "none-10-11", "chs1-only-10-11", "damaged-newest-header", "damaged-newer-than-good",
+        "damaged-older-than-good", "torn-save-lost", "torn-last-write-not-lost"])
+def test_settings_read_chs2(rig, s12, s13, args, code, lines):
+    dev = bytearray(pattern(0))
+    dev[10 * S:11 * S], dev[11 * S:12 * S] = sr_page(sr_var(5, 7)), sr_page(sr_var(5, 7))
+    dev[12 * S:13 * S], dev[13 * S:14 * S] = s12, s13
+    rig.flash.write_bytes(bytes(dev))
+    (rig.tmp / "t").mkdir()
+    rig.env["TMPDIR"] = str(rig.tmp / "t")
+    p = rig.run("settings-read", *args)
+    assert p.returncode == code, p.stdout
+    for line in lines:
+        assert (line[1:] not in p.stdout) if line[0] == "!" else (line in p.stdout), (line, p.stdout)
+    assert rig.calls()[1][1].endswith("} 0x08140000 0x80000")
+    assert rig.flash.read_bytes() == bytes(dev) and not any((rig.tmp / "t").iterdir())
+
+
 def test_settings_read_args(rig):
     for args in (["store-check", "--dials"], ["settings-read", "--id", "22015"], ["settings-read", "--id", "-1"]):
         p = rig.run(*args)
         assert p.returncode == 2 and not rig.calls(), (args, p.stderr)
     p = rig.run("settings-read", "--id", "22014", "--dials", "--dry-run")
-    assert p.returncode == 0 and "0x08140000 0x40000" in p.stdout
+    assert p.returncode == 0 and "0x08140000 0x80000" in p.stdout
 
 
 def test_settings_read_page_end(rig):   # a key record's part 0 in a full page's last slot: no part 1 past the page
