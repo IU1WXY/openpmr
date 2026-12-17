@@ -336,6 +336,8 @@ bool chs2_import_ok(const struct chs2 *s) { return cur(s) < 0 && !s->magic[0] &&
 bool chs2_readonly(const struct chs2 *s) { return s->readonly; }
 bool chs2_damaged(const struct chs2 *s) { return s->damaged; }
 bool chs2_in_use(const struct chs2 *s) { return s && s->active >= 0; }
+unsigned chs2_lost(const struct chs2 *s) { (void)s; return 0; }
+unsigned chs2_reset_sectors(const struct chs2 *s) { (void)s; return 3u; }
 
 static const uint8_t *at_ptr(const struct chs2 *s, uint16_t a) { return a ? smap(s, cur(s)) + (uint32_t)a * 4u : NULL; }
 const uint8_t *chs2_get(const struct chs2 *s, uint16_t ch)

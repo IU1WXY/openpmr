@@ -766,11 +766,166 @@ static void t_damaged(void)
     wipe();
 }
 
+/* fix-6-2 1: our newest copy with its header word unreadable but a saved entry in its log is damaged:
+ * never the CHS1 sector or an older copy used, nothing erased; Reset store erases that sector only */
+static void t_hdr_lost(void)
+{
+    const uint16_t id = 1000, v1 = 0x1234, v2 = 0x4321;
+    wipe();
+    make_v1(&A);
+    boot();
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+    const int a = st.active;
+    CHECK(chs2_set_put(&st, &id, &v1, 1, true) == CHS_OK);
+    bad[a][0] = 1;
+    save();
+    boot();
+    CHECK(chs2_damaged(&st) && !chs2_needs_migration(&st));
+    (void)chs2_service(&st, true);
+    CHECK(memcmp(fl, snap, sizeof fl) == 0);
+    CHECK(chs2_reset_sectors(&st) == 1u << a);            /* the CHS1 sector stays */
+    /* two copies of ours: the newest one's header unreadable */
+    wipe();
+    make_v1(&A);
+    boot();
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+    const int g = st.active;
+    for (uint16_t v = 1; st.active == g && v < 20000; v++) {
+        const uint16_t i9 = 9;
+        CHECK(chs2_set_put(&st, &i9, &v, 1, true) == CHS_OK);
+    }
+    CHECK(st.active == 1 - g);
+    const int b = st.active;
+    CHECK(chs2_set_put(&st, &id, &v2, 1, true) == CHS_OK);
+    bad[b][0] = 1;
+    save();
+    boot();
+    CHECK(chs2_damaged(&st) && !chs2_needs_migration(&st));
+    (void)chs2_service(&st, true);
+    CHECK(memcmp(fl, snap, sizeof fl) == 0);
+    CHECK(chs2_reset_sectors(&st) == 1u << b);
+    memset(fl[b], 0xFF, SEC);                            /* Reset store: the restart uses the older copy */
+    memset(bad[b], 0, NW);
+    boot();
+    CHECK(!chs2_damaged(&st) && chs2_in_use(&st) && st.active == g);
+    wipe();
+}
+
+/* fix-6-2 2: one bad entry with a good one after it is a fault: counted for a note, the older value
+ * used; a power cut's torn last save is marked by the next save, so never counted */
+static void t_mid_bad(void)
+{
+    const uint16_t i1 = 1000, v1 = 0x1111, i2 = 1002, v2 = 0x2222;
+    wipe();
+    make_v1(&A);
+    boot();
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+    const int a = st.active;
+    uint16_t old = 0, r1 = 0, r2 = 0;
+    const bool had = chs2_set_get(&st, i1, &old);
+    const uint16_t w1 = st.next;
+    CHECK(chs2_set_put(&st, &i1, &v1, 1, true) == CHS_OK && chs2_set_put(&st, &i2, &v2, 1, true) == CHS_OK);
+    bad[a][w1] = 1;
+    boot();
+    const bool h1 = chs2_set_get(&st, i1, &r1);
+    CHECK(!chs2_damaged(&st) && chs2_in_use(&st) && chs2_lost(&st) == 1);
+    CHECK(h1 == had && (!had || r1 == old) && chs2_set_get(&st, i2, &r2) && r2 == v2);
+    for (uint8_t f = 1; f <= 2; f++) {                  /* the torn word faulting on read, or read */
+        wipe();
+        make_v1(&A);
+        boot();
+        CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+        const uint16_t wt = st.next;
+        cut_at = ops;
+        CHECK(chs2_set_put(&st, &i1, &v1, 1, true) != CHS_OK);
+        bad[st.active][wt] = f;
+        boot();
+        CHECK(chs2_lost(&st) == 0);
+        CHECK(chs2_set_put(&st, &i2, &v2, 1, true) == CHS_OK);
+        boot();
+        CHECK(chs2_lost(&st) == 0 && chs2_set_get(&st, i2, &r2) && r2 == v2);
+        CHECK(chs2_set_put(&st, &i1, &v2, 1, true) == CHS_OK);
+        boot();
+        CHECK(chs2_lost(&st) == 0 && chs2_set_get(&st, i1, &r1) && r1 == v2);
+    }
+    wipe();
+}
+
+/* fix-6-2 3: a save of 12 settings cut in its second entry: each entry lands whole, so the first 6
+ * read new and the rest old (a mix across entries is allowed; no two settings must change together) */
+static void t_batch_cut(void)
+{
+    wipe();
+    make_v1(&A);
+    boot();
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+    uint16_t ids[12], vals[12], old[12];
+    bool has[12];
+    for (unsigned k = 0; k < 12; k++) {
+        ids[k] = (uint16_t)(900u + k);
+        vals[k] = (uint16_t)(0x5000u + k);
+        has[k] = chs2_set_get(&st, ids[k], &old[k]);
+    }
+    cut_at = ops + 1;
+    CHECK(chs2_set_put(&st, ids, vals, 12, true) != CHS_OK);
+    boot();
+    unsigned nw = 0, odd = 0;
+    for (unsigned k = 0; k < 12; k++) {
+        uint16_t v = 0;
+        const bool h = chs2_set_get(&st, ids[k], &v);
+        if (h && v == vals[k])
+            nw += k < CHS2_SET_PAIRS;
+        else if (h != has[k] || (h && v != old[k]))
+            odd++;
+    }
+    CHECK(odd == 0 && nw == CHS2_SET_PAIRS);
+    wipe();
+}
+
+/* fix-6-2 5: erases over 10,000 one-entry saves on a full store (t_full's 1,000 channels and exts) */
+static void t_wear(void)
+{
+    wipe();
+    make_v1(&A);
+    boot();
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+    for (uint16_t c = 50; c < NCH; c++) {
+        uint8_t x[CHANSTORE_EXT_SIZE];
+        ext_of(x, c, 2);
+        if (chs2_put_ext(&st, c, x, true) != CHS_OK)
+            break;
+    }
+    const long e0 = n_erase;
+    for (uint32_t v = 0; v < 10000; v++) {
+        const uint16_t id = (uint16_t)(v % 50u), val = (uint16_t)(v + 1u);
+        CHECK(chs2_set_put(&st, &id, &val, 1, true) == CHS_OK);
+        (void)chs2_service(&st, true);
+    }
+    printf("wear: %ld erases over 10000 one-entry saves on a full store\n", n_erase - e0);
+    CHECK(n_erase - e0 <= 10000 / 30);
+    wipe();
+}
+
+static void fix62(void)
+{
+    t_hdr_lost();
+    t_mid_bad();
+    t_batch_cut();
+    t_wear();
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "damaged") == 0) {   /* fix-6-1: this case alone (the whole run takes minutes) */
         t_damaged();
+        CHECK(outside == 0);
         printf("chs2 damaged: %d checks, %d failed\n", checks, fails);
+        return fails != 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "fix62") == 0) {     /* fix-6-2's cases alone */
+        fix62();
+        CHECK(outside == 0);
+        printf("chs2 fix62: %d checks, %d failed\n", checks, fails);
         return fails != 0;
     }
     t_damaged();
@@ -785,6 +940,8 @@ int main(int argc, char **argv)
     t_full();
     t_migrate_cuts();
     t_copy_cuts();
+    fix62();
+    CHECK(outside == 0);                 /* fix-6-2 6: no write or erase outside 12-13 in any case */
     printf("chs2: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

@@ -97,7 +97,13 @@ int  chs2_migrate(struct chs2 *s, const struct chs2_v1 *src, bool may_erase);
 bool chs2_blank(const struct chs2 *s);
 bool chs2_import_ok(const struct chs2 *s);     /* neither sector ever held our magic */
 bool chs2_readonly(const struct chs2 *s);
-bool chs2_damaged(const struct chs2 *s);   /* fix-6-1 2: read only, no copy, a flash fault to show */
+bool chs2_damaged(const struct chs2 *s);
+/* fix-6-2 2: log entries of our copy that didn't check with a good one after them (a flash fault,
+ * not a cut): their older values are used; for a note */
+unsigned chs2_lost(const struct chs2 *s);
+/* fix-6-2 4: the sectors Reset store erases (bit 0 sector_a, bit 1 sector_b): on a damaged store
+ * a good copy beside the damaged one (ours or CHS1) is kept; otherwise both */
+unsigned chs2_reset_sectors(const struct chs2 *s);   /* fix-6-1 2: read only, no copy, a flash fault to show */
 bool chs2_in_use(const struct chs2 *s);       /* a good CHS2 copy is the store (HELLO_ACK bit 30) */
 
 const uint8_t *chs2_get(const struct chs2 *s, uint16_t ch);
