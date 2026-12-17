@@ -169,7 +169,8 @@
   });
 
   // The front panel. A click presses the key; holding the button half a second holds it until let go. Each button
-  // keeps its own timer and hold, so with two fingers on the panel each key's release is sent.
+  // keeps its own timer and hold, so with two fingers on the panel each key's release is sent. A key whose long press
+  // can transmit or change TX (settings.js pressOnly) is never held: a click presses it.
   const holds = new Map();   // key name -> its button's timer while pressed down
   async function key(what, name) {
     if (!control()) { pnSay('Ask for control first: the keys change the radio.'); return; }
@@ -179,7 +180,7 @@
       pnSay({ press: 'Pressed ', hold: 'Holding ', release: 'Let go of ' }[what] + shown + '.');
     } catch (e) { pnSay('The radio refused ' + shown + ' (' + S.errorText(e) + ').'); }
   }
-  function keyButton(name) {
+  function keyButton(name, radio) {
     if (!S.keyLinked(name)) {   // drawn as on the radio, but the link has no id for it: does nothing
       const b = el('button', { type: 'button', className: 'pn-none', title: S.keyNote(name) }, S.keyLabel(name));
       b.dataset.key = name; b.dataset.none = '1'; b.setAttribute('aria-disabled', 'true');
@@ -188,9 +189,12 @@
     }
     const b = el('button', { type: 'button', disabled: true }, S.keyLabel(name));
     b.dataset.key = name;
+    const canHold = S.keyHolds(radio, name), note = S.holdNote(radio, name);
+    if (note) b.title = note;
     let wasHeld = false, isHeld = false;
     b.addEventListener('pointerdown', () => {
       wasHeld = false; clearTimeout(holds.get(name));
+      if (!canHold) return;
       holds.set(name, setTimeout(() => { isHeld = wasHeld = true; key('hold', name); }, 500));
     });
     const up = () => { clearTimeout(holds.get(name)); holds.delete(name); if (isHeld) { isHeld = false; key('release', name); } };
@@ -211,7 +215,7 @@
     for (const g of p.blocks) {
       const div = el('div', { className: 'pn-group' + (g.knob ? ' pn-knob' : '') });
       div.setAttribute('role', 'group'); div.setAttribute('aria-label', g.label);
-      for (const r of g.rows) { const row = el('div', { className: 'pn-row' }); for (const name of r) row.append(keyButton(name)); div.append(row); }
+      for (const r of g.rows) { const row = el('div', { className: 'pn-row' }); for (const name of r) row.append(keyButton(name, radio)); div.append(row); }
       box.append(div);
     }
   }

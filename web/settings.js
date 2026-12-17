@@ -254,8 +254,14 @@
   // other name is drawn but does nothing: SPLIT, R/X, DSP, A/B, '.' and the four keys with no firmware name (power,
   // PTT, TUNE, NR; by count codes 11, 14, 16 and 30 in keys_map.c, which is which not known) have no KEY id. PTT and
   // TUNE key up: the link never carries them (PTT is the PTT message).
+  // pressOnly: keys the app sends as a short press only, never a HOLD, each with why: their long press on the radio
+  // can transmit or change TX (the owner, 17 Dec 2026). On the PMR-171, the long press of 1 to 4 starts that A-CALL
+  // slot (UK_A_AUTOCALL, firmware/uikeys/uikeys.c), which sends after A-CALL's own TX check; PA's switches the TX lock.
   const PANELS = {
-    '6/0': { name: 'PMR-171', blocks: [
+    '6/0': { name: 'PMR-171', pressOnly: {
+      1: 'its long press starts A-CALL slot 1, which can transmit', 2: 'its long press starts A-CALL slot 2, which can transmit',
+      3: 'its long press starts A-CALL slot 3, which can transmit', 4: 'its long press starts A-CALL slot 4, which can transmit',
+      PA: 'its long press switches the TX lock' }, blocks: [
       { label: 'Keys left of the screen', rows: [['POWER', 'BAND', 'SPLIT'], ['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['PTT', '0', '.']] },
       { label: 'Keys right of the screen', rows: [['AF', 'RF', 'RX'], ['MODE', 'UP', 'TUNE'], ['LEFT', 'MENU', 'RIGHT'], ['AB', 'DOWN', 'NR'], ['DSP', 'PA', 'BW']] },
       { label: 'Tuning knob, beside R/X', knob: true, rows: [['KNOB']] },
@@ -268,24 +274,58 @@
   // A key the app can press: the link has an id for it (the knob's turn is not a key)
   const keyLinked = name => name in O.KEYS && name !== 'ENCODER';
   // What a key with no link id says on hover
+  // A key the app may hold on this radio: linked, and not short press only in its table (none with no table)
+  function keyHolds(radio, name) { const p = panelFor(radio); return !!p && keyLinked(name) && !(p.pressOnly && name in p.pressOnly); }
+  // What a short-press-only key says on hover; null for one the app may hold
+  function holdNote(radio, name) {
+    const p = panelFor(radio), why = p && p.pressOnly && p.pressOnly[name];
+    return why ? keyLabel(name) + ': a short press only from the app; ' + why + '.' : null;
+  }
+  // How long the app waits for a HOLD's answer: the radio answers at its long press (1500 ms, firmware/keys/keys.c
+  // long_ms) or when the key is let go, and lets go itself after 5 s with no release (docs/protocol.md, Keys).
+  const HOLD_MS = 6000;
   const keyNote = name => name === 'PTT' || name === 'TUNE' ? keyLabel(name) + ' keys up the radio; the app has no key for it.'
     : keyLabel(name) + ': the app has no link id for this key yet, so it does nothing.';
 
   // The front panel: press, hold and release by the key map's names, and the tuning encoder.
   class Panel {
-    constructor(session) { this.session = session; this.held = new Set(); }
-    send(name, action, steps) {
+    // held: each key whose HOLD went or waits to go, until its release; tags: each such key's HOLD request tag
+    constructor(session) { this.session = session; this.held = new Set(); this.tags = new Map(); }
+    send(name, action, steps, opts) {
       if (!(name in O.KEYS)) return Promise.reject(new Error('No key ' + name));
-      return this.session.request(T.KEY, { key: O.KEYS[name], action, steps: steps || 0 }, [T.KEY_DONE]);
+      return this.session.request(T.KEY, { key: O.KEYS[name], action, steps: steps || 0 }, [T.KEY_DONE], undefined, opts);
     }
     press(name) { return this.send(name, O.KeyAction.PRESS); }
-    hold(name) { return this.send(name, O.KeyAction.HOLD).then(r => { this.held.add(name); return r; }); }
-    release(name) { this.held.delete(name); return this.send(name, O.KeyAction.RELEASE); }
+    // Held from the moment HOLD is asked for, not from its answer, so a release always follows it.
+    hold(name) {
+      if (!(name in O.KEYS)) return Promise.reject(new Error('No key ' + name));
+      if (!keyHolds(this.session.radio, name)) return Promise.reject(new Error(keyLabel(name) + ' takes a short press only from the app.'));
+      const tag = { name };
+      this.tags.set(name, tag); this.held.add(name);
+      return this.send(name, O.KeyAction.HOLD, 0, { ms: HOLD_MS, tag }).catch(e => {
+        if (this.tags.get(name) === tag) { this.tags.delete(name); this.held.delete(name); }   // refused or never answered
+        throw e;
+      });
+    }
+    // A HOLD not yet sent is dropped; one sent and still unanswered gets its RELEASE at once, past the queue (the
+    // radio then answers the HOLD at once: docs/protocol.md, KEY_DONE); else RELEASE takes its turn.
+    release(name) {
+      this.held.delete(name);
+      const tag = this.tags.get(name);
+      this.tags.delete(name);
+      if (tag && !tag.sent) { tag.cancelled = true; return Promise.resolve(null); }
+      const p = this.session.pending;
+      if (tag && p && p.tag === tag) {
+        const seq = this.session.send(T.KEY, { key: O.KEYS[name], action: O.KeyAction.RELEASE, steps: 0 });
+        return seq < 0 ? Promise.reject(new Error('Not connected.')) : Promise.resolve(null);
+      }
+      return this.send(name, O.KeyAction.RELEASE);
+    }
     turn(steps) { return this.send('ENCODER', O.KeyAction.TURN, steps); }
     releaseAll() { return Promise.all([...this.held].map(n => this.release(n).catch(() => null))); }
   }
 
-  const api = { Settings, Panel, panelFor, keyLabel, keyLinked, keyNote, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue };
+  const api = { Settings, Panel, panelFor, keyLabel, keyLinked, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue };
   root.OprotoSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
