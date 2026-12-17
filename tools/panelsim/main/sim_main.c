@@ -1439,7 +1439,7 @@ int main(int argc, char** argv)
             const unsigned w_end = sim_relay_writes;
             (void)Pmr171Tuner_Key(1); (void)RLY_TICK();
             fprintf(man, "# fail: bypass at tick %d, off at %d, writes after off %u, said '%s', long TUNE after '%s'\n", at_bypass, at_off, w_end - w_off, said, t ? t : "");
-            RLY_WANT(at_bypass >= 0 && at_off > at_bypass, "rlyfailbypass");
+            RLY_WANT(at_bypass >= 0 && at_off > at_bypass && strstr(said, "Tuner relay failed: bypass"), "rlyfailbypass");
             RLY_WANT(at_off >= 0 && w_end == w_off && strstr(said, "Tuner relays failed: off"), "rlyfailstop");
             RLY_WANT(t && !strcmp(t, "Tune: tuner relays failed") && sim_relay_writes == w_end, "rlyfailrefuse");
             sim_i2c_fail = 0;

@@ -340,7 +340,8 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         if (stop_req || rly.failed != TUN_RLY_OK) {
             pend_start = stop_req = 0;
             rly.want = tn.lay->bypass;
-            say = "Tune stopped";
+            if (!say)   /* relays-on-3: a relay failure said this tick wins over "Tune stopped" */
+                say = "Tune stopped";
         } else if (!rly_busy()) {
             pend_start = 0;
             const tun_result_t r = tun_start(&tn, hz);
