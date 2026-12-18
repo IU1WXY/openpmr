@@ -59,5 +59,15 @@ No merge needed: origin/master had no commits past this branch's base.
 - Tests on 6b770a05: `test_settings` (6433140 checks), `test_txp_glue`, `test_txc_glue`, `test_txcarrier`, `test_txpolicy`: 0 failed. Firmware build `firmware-pmr171`: not run; it waited behind a merge check from 06:20 UTC and was stopped at the job's call budget.
 - Docs out of date: `docs/settings-app.md` line 82 still lists the CW offset row (173) as a store row on the page.
 
+## Fix round 3 (18 Dec 2026, Aram's review of 8d13b4db; code 0a3c515f, changelog e6519460)
+- Translation off in CW: picking CW with "Freq. translation" off turns it on at FREQ_IQ_CONV_MODE_DEFAULT, -12 kHz (`RadioManagement_SetDemodMode`, PMR171_BOARD): the firmware's default and the mode the TX IF sweep keyed. The row can't go off while in CW (`pmr171_uiapps_glue.c`, as AM, SAM and FM: it stops at +6 kHz). Backstop for any path that skips both (a CW mode loaded with translation off): `Pmr171TxCarrier_Refused` refuses a CW key-up with no CLK2 offset (`txc_cw_untranslated`, reason TXC_NK_IQ, the strip's "TX not known" text). Kept out of `txc_refused`: its plan tests key CW at offset 0 (tried, 6 failures).
+- Tests: both agreement blocks in `test_txcarrier` loop translate modes 0-4; mode 0 must be refused, 1-4 must key and agree. Band edge: 7.000200 MHz, CW-L, 1500 Hz pitch: mode 0 refused, modes 1-4 the carrier on the dial. `test_txc_glue`: on the PMR-171 row (A 2, model 6) CW at translation off refused TXC_NK_IQ, at -12 kHz may key.
+- Not host-reachable: `SetDemodMode` and the row setter (no host test builds radio_management.c's SetDemodMode or the uiapps glue); the refusal is.
+- Sidetone: CHANGELOG says CW has none for now. Whether it comes back is @picocryptfan's call.
+- Line out in CW TX (codec.c 614-620): muted only when "TX mutes line out" is set, because UHSDR exempts CW (`ts.dmod_mode != DEMOD_CW`, written for an untranslated CW). Off by default, so the codec's right output stays at its receive level in CW TX. What it carries then (the translated tone or nothing) is not known from the code read here; a listen on the handset jack during a CW key-up, or tracing the TX DAC routing, would settle it. Muting it in translated CW like the other modes would be a one-line change, not made (not asked).
+- `Pmr171TxCarrier_CwTx` in `tx_processor.c`: no host test builds tx_processor.c (no Makefile rule names it; it needs UHSDR's whole audio driver), so removing the call still passes; only a firmware build and a key-up show it.
+- Tests at 0a3c515f: test_txcarrier ok, test_txc_glue ok, test_txpolicy passed, test_settings 6433140 checks 0 failed, test_modeset_glue ok. test_uiapps 67746 checks, 1 failed (line 223, rows on a page: 273), twice; its build rule (uiapps, settings, fmapp, musicapp, rxpanel) has no file this round changed.
+- Firmware build (round 2's and this one's): owed; a merge check held the machine at hand-back.
+
 ## Next
-The coordinator: `tools/build-uhsdr.sh firmware-pmr171` on 6b770a05 or later (owed by round 2), then the merge check; `docs/settings-app.md` line 82; the owner: rows 1 and 3-5, and whether the speaker amp stays off in CW TX.
+Build `firmware-pmr171` through `tools/build-uhsdr.sh` when no merge check runs; look into test_uiapps line 223 on master.
