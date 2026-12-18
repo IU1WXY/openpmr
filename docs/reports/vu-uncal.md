@@ -57,5 +57,24 @@ Merged origin/master first (clean, STATUS.md only; 1 merge commit). Code: 057ae5
 - Tests (057ae5ca): test_txprotect 0 failed, test_meters 0 failures. `tools/build-uhsdr.sh firmware-pmr171` on 057ae5ca: rc=0, 0 errors (318 s), flash guard, layout, legacy, eeprom, nor and bool order checks ok.
 - Not changed: the tuner and SWR sweep glue still compare with `PowerLevelMin()` for their own lowest-step checks.
 
+## Fix round 2 (Aram's review of d61540f5, 18 Dec 2026)
+Merged origin/master first (7cf47464: 14 commits, docs only, no conflicts). Code: 88aba2f7.
+- Point 1 (the pass needed `swr_live`, whose 0.08 W floor is about 7 or 14 W by the stock's V/UHF scale, over the 6 W
+  cap): `swr_live` is out of `txpr_in_t` and of the pass. While the V/UHF factor is not known, at step 1 of the steps,
+  on V/UHF, with the SWR trip and the TX timer on and outside the scan and tuner, an unknown reading passes for
+  `TXPR_WATT_PASS_MS` (5000) from the key-up, counted in full dt; then the key-up trips with "WATT READING NOT KNOWN > 6 W /
+  TX OFF: WATT PROTECTION", whatever the results since. The warning shows for the whole pass, as before. Each key-up has
+  its own 5 s. The 5 s figure is ours, to settle with Aram and the owner.
+- Point 2 (plain TUNE): `txpr_in_t.tune`, set by the glue from `ts.tune`, closes the pass as the scan and tuner do.
+- Point 3 (HF NaN said "LOWER PWR OR RAISE LIMIT"): a NaN trip on HF, or at the pass's end, says "TX OFF: WATT
+  PROTECTION". A NaN above step 1 on V/UHF keeps "V/UHF CAP, LOWER POWER" (step 1 is where the pass is).
+- "At once" in the tests means no pass: a NaN outside the pass still trips on the SWR trip's count of results, as before.
+- Tests (88aba2f7): `test_vu_uncal` now checks the pass holds at 4.99 s and trips at 5 s; trips at 5 s with known
+  readings after the pass opened; two 4 s key-ups both pass; TUNE (case 1, in place of the `swr_live` case) trips;
+  HF NaN text; a known factor trips a NaN on the count. The old 40 s TX timer check under a NaN pass went: a pass
+  can't reach 40 s now; `test_timer` still covers the timer. Not run on the old code: the new tests use the new inputs.
+  test_txprotect 0 failed, test_meters 0 failures; `tools/build-uhsdr.sh firmware-pmr171` rc=0, 0 errors, 36 warnings (136 s).
+- Left: `Pmr171Meters_SwrLive()` and `meters.trip_swr_live` stay (tested in test_meters), unused by txprotect now.
+
 ## Next
-- Draft PR #134. Waits on the coordinator's review and merge check, and on @picocryptfan's approval (protections path). A decision is open: keep the `swr_live` condition, or close the pass outright until a V/UHF reading exists.
+- Draft PR #134 (fix round 2 at 88aba2f7). Waits on the coordinator's review and merge check, and on @picocryptfan's approval (protections path). Open: the 5 s figure, for Aram and the owner.
