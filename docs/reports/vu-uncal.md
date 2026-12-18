@@ -40,5 +40,22 @@ Conditions for the pass (`firmware/txprotect/txprotect.c`, the watt block):
 - Panelsim: not run. No scene shows either text (the tick is stubbed), and no call was added to a file panelsim links (`Pmr171Meters_SwrLive` is called only from the txprotect glue, which panelsim stubs).
 - Docs now out of date: `docs/reports/power-limit.md` names the 99.9 W text (a past report, left as it is). The local `vu-tx-assess.md` gate h is out of date too.
 
+## Fix round 1 (review of 18 Dec 2026, `review-133-134`)
+Merged origin/master first (clean, STATUS.md only; 1 merge commit). Code: 057ae5ca.
+- Finding 2 (the pass followed NaN, not "uncalibrated"): `txpr_in_t.vu_uncal` added, set by the glue from
+  `meters_vu_uncal()` (the row's `limit_x100[1]` is 0); the pass needs it. With the factor known, a NaN counts as over again,
+  as before. No row: false, so no pass. Test: `test_vu_uncal` case 7 (factor known, NaN at the lowest step trips) failed
+  without the check (2 failures at test_txprotect.c:564-565), passes with it; a known 10 W trips at 6 W with the factor
+  known or not; `test_meters` checks `meters_vu_uncal` on the row, on a copy with the factor set, and on NULL.
+- Finding 3 (outside the steps, `PowerLevelMin` is UHSDR's last level): `txpr_lowest_step(level, steps)` is true only at
+  step 1 of the step table (level 24 of 25); the glue passes `RadioManagement_PowerStepSet() != 0` as "in steps". Any level
+  outside the steps fails it, so a NaN there trips with "WATT READING NOT KNOWN > 6 W / TX OFF: V/UHF CAP, LOWER POWER".
+  Test: `txpr_lowest_step` for every level in and out of steps, and the refusal text outside the steps. The function is
+  new, so there is no run of it before the fix; the old check sat in the glue, which no host test reaches.
+- Finding 1 (step 1 may not bound V/UHF power) stands: the owner accepted it with the rule for #134. The first V/UHF
+  key-up still wants a dummy load and an external meter.
+- Tests (057ae5ca): test_txprotect 0 failed, test_meters 0 failures. `tools/build-uhsdr.sh firmware-pmr171` on 057ae5ca: rc=0, 0 errors (318 s), flash guard, layout, legacy, eeprom, nor and bool order checks ok.
+- Not changed: the tuner and SWR sweep glue still compare with `PowerLevelMin()` for their own lowest-step checks.
+
 ## Next
 - Draft PR #134. Waits on the coordinator's review and merge check, and on @picocryptfan's approval (protections path). A decision is open: keep the `swr_live` condition, or close the pass outright until a V/UHF reading exists.
