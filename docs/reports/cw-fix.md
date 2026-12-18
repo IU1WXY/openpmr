@@ -56,8 +56,8 @@ No merge needed: origin/master had no commits past this branch's base.
 3. Keep-signal (`radio_management.c`, the mode switch): on the PMR-171 it acts in every offset mode, matching round 1. No host test covers it. Not checked: whether anything on the PMR-171 can turn `cw_offset_shift_keep_signal` on (no settings row; UHSDR's debug menu item).
 4. Phase trim: `AudioDriver_IQPhaseAdjust` takes the trans-off pair in CW TX only when CW is at zero IF, the gain's rule; on the PMR-171 CW is never at zero IF, so both now take trans-on. Not changed, for the next review: DIGI at zero IF takes trans-off for the gain and trans-on for the phase, in UHSDR's code as before.
 5. Host test of the CW block: `TxProcessor_CW`'s PMR-171 block moved to `Pmr171TxCarrier_CwTx` (glue), called from `tx_processor.c` in one line. `test_txc_glue` gains `t_cw_tx`: the envelope on 0 Hz and one shift to the translate frequency; untouched with no signal, at zero IF and at 0 Hz translate. It failed to compile before (the function did not exist). Limit: dropping the one call line in `tx_processor.c` still passes every host test.
-- Tests on 6b770a05: `test_settings` (6433140 checks), `test_txp_glue`, `test_txc_glue`, `test_txcarrier`, `test_txpolicy`: 0 failed. Firmware build: see Next.
-- Docs out of date: `docs/settings-app.md`, if it lists the CW offset row (not checked).
+- Tests on 6b770a05: `test_settings` (6433140 checks), `test_txp_glue`, `test_txc_glue`, `test_txcarrier`, `test_txpolicy`: 0 failed. Firmware build `firmware-pmr171`: not run; it waited behind a merge check from 06:20 UTC and was stopped at the job's call budget.
+- Docs out of date: `docs/settings-app.md` line 82 still lists the CW offset row (173) as a store row on the page.
 
 ## Next
-The coordinator: the merge check; the owner: rows 1 and 3-5, and whether the speaker amp stays off in CW TX.
+The coordinator: `tools/build-uhsdr.sh firmware-pmr171` on 6b770a05 or later (owed by round 2), then the merge check; `docs/settings-app.md` line 82; the owner: rows 1 and 3-5, and whether the speaker amp stays off in CW TX.
