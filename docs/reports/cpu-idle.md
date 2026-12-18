@@ -38,4 +38,9 @@ cpu peaks since boot: audio 22.75 %, PendSV 1.50 %, both 24.10 %; longest audio 
 4. A build with `-DPMR171_CPULOAD=0` and one without, the same scene: the difference in pass count bounds the per-pass cost.
 
 ## Checks
-See the pull request. The firmware build and `make -C firmware test` were not run on this machine.
+Run on 18 Dec 2026 in WSL Ubuntu with Arm GNU Toolchain 15.2.Rel1, not the pinned Arch GCC 16.2.0 (`tools/toolchain.txt`), so sizes and warning counts may differ from the owner's build. Master 3c85c3cc was built the same way for the deltas.
+- `firmware-pmr171`: rc 0, 33 warnings (master 33 with this toolchain; baseline 37 with the pinned one), layout ok, bank 1 free 110824 B (master 111848 B, 1024 B less).
+- `firmware-pmr171-rx`: rc 0, 33 warnings (master 33), layout ok, bank 1 free 186816 B (master 188128 B, 1312 B less).
+- The pin check didn't run for either image: `tools/check-pmr171-pins.py` needs `capstone` in `~/Work/.venv`, which needs `python3.12-venv` installed first. The EEPROM, NOR, legacy and bool-order checks passed.
+- `make -C firmware check`: rc 0. `test`: 114 of its 116 runs passed with none failing, `test_cpuload` included. `test_datac` wasn't built, since codec2's host build needs `cmake`. `si5351` skips by its own rule.
+- The panel simulator's build (`tools/panelsim/mainbuild.py`): ok, 0 fork and 0 own warnings. Its `check.py` needs `qemu-arm`, which isn't installed.
