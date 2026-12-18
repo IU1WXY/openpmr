@@ -82,8 +82,30 @@ static int plan_eq(const si5351_plan_t *a, const si5351_plan_t *b)
 }
 static void unkey(void) { Pmr171TxCarrier_Unkey(0); Pmr171TxCarrier_Unkey(1); }
 
+/* fix-130-2 (Aram's review of #130): TxProcessor_CW's PMR-171 block, now Pmr171TxCarrier_CwTx: off zero IF the
+ * CW envelope on 0 Hz, shifted to the translate frequency; at zero IF, with no signal or no translation, untouched */
+static int32_t tr_hz = 6000;
+static int32_t shift_hz; static unsigned nshift;
+int32_t AudioDriver_GetTranslateFreq(void) { return tr_hz; }
+void FreqShift(float *i, float *q, size_t n, int32_t s) { (void)i; (void)q; (void)n; shift_hz = s; nshift++; }
+static void t_cw_tx(void)
+{
+    float i[4] = { 0.3f, -0.3f, 0.0f, 0.6f }, q[4] = { 0.4f, 0.4f, -0.5f, 0.8f };
+    zero_if = 0; nshift = 0;
+    Pmr171TxCarrier_CwTx(i, q, 4, 1, 0, 0);
+    CHECK(nshift == 1u && shift_hz == 6000, "CW TX: shifted to the translate frequency (%u, %ld)", nshift, (long)shift_hz);
+    CHECK(i[0] > 0.499f && i[0] < 0.501f && i[1] > 0.499f && i[2] > 0.499f && i[3] > 0.999f && q[0] == 0.0f && q[3] == 0.0f,
+          "CW TX: the envelope on 0 Hz (%f %f)", (double)i[0], (double)q[0]);
+    float j[2] = { 0.3f, 0.1f }, r[2] = { 0.4f, 0.2f };
+    Pmr171TxCarrier_CwTx(j, r, 2, 0, 0, 0);                       /* no signal */
+    zero_if = 1; Pmr171TxCarrier_CwTx(j, r, 2, 1, 0, 0); zero_if = 0;   /* zero IF */
+    tr_hz = 0; Pmr171TxCarrier_CwTx(j, r, 2, 1, 0, 0); tr_hz = 6000;    /* no translation */
+    CHECK(nshift == 1u && j[0] == 0.3f && r[1] == 0.2f, "CW TX: untouched without signal, at zero IF or 0 Hz translate (%u)", nshift);
+}
+
 int main(void)
 {
+    t_cw_tx();
     /* tx-review-5 finding 1: the exciter's mirror not known on any board (the model table): SSB
      * refused at every translation, AM and FM refused when translated, AM at zero translation keys
      * with CLK2 = 4 x IF and the BK4819 at dial + IF; the TX DSP's sideband is left as UHSDR's */

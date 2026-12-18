@@ -1987,7 +1987,13 @@ void RadioManagement_SetDemodMode(uint8_t new_mode)
         // ads.fm_sql_avg = 1;
     }
 
+#ifdef PMR171_BOARD
+    // fix-130-2: the receiver shifts in every CW offset mode (fix-130-1, GetCWDialOffset), so the switch keeps the
+    // signal in every mode, not only UHSDR's SHIFT modes 6-8
+    if (ts.cw_offset_shift_keep_signal == true)
+#else
     if (ts.cw_offset_shift_keep_signal == true && (ts.cw_offset_mode == CW_OFFSET_AUTO_SHIFT || ts.cw_offset_mode == CW_OFFSET_LSB_SHIFT || ts.cw_offset_mode == CW_OFFSET_USB_SHIFT))
+#endif
     {
         static  int16_t sidetone_mult = 0;
 

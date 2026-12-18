@@ -927,12 +927,8 @@ static bool TxProcessor_CW(audio_block_t a_block, iq_buffer_t* iq_buf_p, uint16_
     // cw-fix (docs/reports/cw-pitch.md, cw-fix.md): off zero IF the CW envelope goes out on a carrier at the
     // translate frequency, where FM and SSB's carrier go, whatever the pitch; CLK2 follows (txc_si_offset) and the
     // carrier lands on the dial. The audio block above keeps the tone at the pitch.
-    const int32_t translate_freq = AudioDriver_GetTranslateFreq();
-    if (signal_active && translate_freq != 0 && RadioManagement_IsTxAtZeroIF(ts.dmod_mode, ts.digital_mode) == false)
-    {
-        Pmr171TxCarrier_CwEnvelope(iq_buf_p->i_buffer, iq_buf_p->q_buffer, blockSize);
-        FreqShift(iq_buf_p->i_buffer, iq_buf_p->q_buffer, blockSize, translate_freq);
-    }
+    // fix-130-2: the block is Pmr171TxCarrier_CwTx, so test_txc_glue compiles it
+    Pmr171TxCarrier_CwTx(iq_buf_p->i_buffer, iq_buf_p->q_buffer, blockSize, signal_active, ts.dmod_mode, ts.digital_mode);
 #endif
 
     return signal_active;

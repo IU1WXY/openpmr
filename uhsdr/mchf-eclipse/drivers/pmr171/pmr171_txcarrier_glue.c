@@ -353,3 +353,18 @@ void Pmr171TxCarrier_Abort(void (*rx_tune)(void))
     Pmr171TxCarrier_Unkey(1);
     (void)Pmr171TxSwitch_Run(ops, Pmr171TxSwitch_UnkeyOps(ops), 0);
 }
+
+/* fix-130-2 (Aram's review of #130): TxProcessor_CW's PMR-171 block, here so test_txc_glue compiles it. Off zero IF
+ * the CW envelope goes out on a carrier at the translate frequency, where FM and SSB's carrier go, whatever the
+ * pitch; CLK2 follows (txc_si_offset) and the carrier lands on the dial. The audio block keeps the tone at the pitch. */
+int32_t AudioDriver_GetTranslateFreq(void);                                      /* audio_driver.h */
+void FreqShift(float *i_buffer, float *q_buffer, size_t blockSize, int32_t shift);   /* freq_shift.h */
+void Pmr171TxCarrier_CwTx(float *i, float *q, uint16_t n, int signal_active, uint8_t dmod_mode, uint8_t digital_mode)
+{
+    const int32_t translate_freq = AudioDriver_GetTranslateFreq();
+    if (signal_active && translate_freq != 0 && RadioManagement_IsTxAtZeroIF(dmod_mode, digital_mode) == false)
+    {
+        txc_cw_envelope(i, q, n);
+        FreqShift(i, q, n, translate_freq);
+    }
+}
