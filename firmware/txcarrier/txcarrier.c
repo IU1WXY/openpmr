@@ -128,6 +128,18 @@ void txc_cw_envelope(float *i, float *q, unsigned n)
     }
 }
 
+int32_t txc_cw_rx_offset(uint8_t cw_offset_mode, int lsb, uint32_t pitch_hz)
+{
+    (void)cw_offset_mode;   /* fix-130-1: every mode as UHSDR's SHIFT modes 6-8 */
+    return lsb ? (int32_t)pitch_hz : -(int32_t)pitch_hz;
+}
+
+int32_t txc_cw_shown_offset(uint8_t cw_offset_mode, int lsb, uint32_t pitch_hz)
+{
+    (void)cw_offset_mode; (void)lsb; (void)pitch_hz;
+    return 0;               /* fix-130-1: the dial, where the carrier goes out, in every mode */
+}
+
 int32_t txc_tone_word(uint16_t tone_dhz)
 {
     if (tone_dhz < TXC_TONE_MIN_DHZ || tone_dhz > TXC_TONE_MAX_DHZ)

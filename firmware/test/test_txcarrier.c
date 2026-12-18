@@ -633,6 +633,45 @@ int main(void)
                     }
         CHECK(off == 0, "CW: the carrier off the dial in %d of %d cases (offset modes 0-8)", off, n);
     }
+    /* fix-130-1 (Aram's review of #130, point 1): in every offset mode 0-8, either side, pitches 400, 750 and 1500 Hz,
+     * tune or not, plain or mirrored exciter, each translate mode, three frequencies agree: the station heard at the
+     * pitch (the receiver at the dial + txc_cw_rx_offset; UHSDR's CW-U hears the receiver + the pitch, CW-L the
+     * receiver - the pitch), the carrier (the exciter model above) and the frequency shown (dial + txc_cw_shown_offset).
+     * UHSDR's own rules (receiver shifted in modes 6-8 only, the pitch shown in modes 3-5) are checked as the bug. */
+    {
+        static const uint16_t pitch[3] = { 400, 750, 1500 };
+        static const int32_t tr[5] = { 0, 6000, -6000, 12000, -12000 };
+        int bad = 0, n = 0, uhsdr_rx = 0, uhsdr_shown = 0;
+        for (int32_t m = 1; m <= 4; m++)
+            for (unsigned p = 0; p < 3; p++)
+                for (uint8_t om = 0; om <= 8; om++)
+                    for (unsigned v = 0; v < 8; v++, n++)
+                    {
+                        txc_in_t in = base(7030000u, TXC_CW);
+                        in.cw_sidetone_hz = pitch[p]; in.cw_offset_mode = om;
+                        in.cw_lsb = v & 1u; in.tune = (v >> 1) & 1u;
+                        in.iq_path = (v & 4u) ? TXC_IQ_MIRROR : TXC_IQ_PLAIN;
+                        const int64_t q = in.iq_path == TXC_IQ_MIRROR ? -1 : 1, d = in.dial_hz;
+                        const int64_t heard_side = in.cw_lsb ? -(int64_t)pitch[p] : (int64_t)pitch[p];
+                        const int64_t si = txc_si_offset(m, TXC_CW, 0, in.iq_path);
+                        const int64_t carrier = (int64_t)txc_bk_hz(&in) - ((int64_t)in.tx_if_hz + si + q * -tr[m]);
+                        const int64_t heard = d + txc_cw_rx_offset(om, in.cw_lsb, pitch[p]) + heard_side;
+                        const int64_t shown = d + txc_cw_shown_offset(om, in.cw_lsb, pitch[p]);
+                        if ((heard != carrier || shown != carrier) && bad++ < 3)
+                        {
+                            printf("  iq mode %d, pitch %u, offset mode %u, lsb %u tune %u: heard %lld, carrier %lld, shown %lld\n",
+                                   (int)m, pitch[p], om, in.cw_lsb, in.tune, (long long)heard, (long long)carrier, (long long)shown);
+                        }
+                        /* UHSDR's GetCWDialOffset and ui_driver.c's display offset, before this fix */
+                        const int64_t u_rx = om >= 6 ? -heard_side : 0, u_shown = om >= 3 && om <= 5 ? heard_side : 0;
+                        uhsdr_rx += d + u_rx + heard_side != carrier;
+                        uhsdr_shown += d + u_shown != carrier;
+                    }
+        CHECK(bad == 0, "CW: heard, carrier and shown apart in %d of %d cases (offset modes 0-8)", bad, n);
+        CHECK(uhsdr_rx == n * 6 / 9 && uhsdr_shown == n * 3 / 9,
+              "CW: UHSDR's rules put the heard station off the carrier in %d (modes 0-5) and the screen in %d (modes 3-5)",
+              uhsdr_rx, uhsdr_shown);
+    }
     /* cw-fix: the transmitted tone's level at pitches 400, 750 and 1500 Hz, CW-U and CW-L: the CW generator's I/Q
      * (a 5 ms raised-cosine rise and fall on the sidetone DDS) through txc_cw_envelope, read at 0 Hz, the frequency
      * FreqShift moves to the translate offset for every pitch: the same level each time, the generator's own */

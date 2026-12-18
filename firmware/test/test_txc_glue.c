@@ -292,6 +292,15 @@ int main(void)
         (void)txc_fill(&in, 7030000u);
         CHECK(in.mode == TXC_CW && in.cw_offset_mode == 7 && in.cw_lsb == 1 && in.tune == 1 && in.cw_sidetone_hz == 650,
               "CW inputs: %u %u %u %u", in.cw_offset_mode, in.cw_lsb, in.tune, (unsigned)in.cw_sidetone_hz);
+        /* fix-130-1: the receiver a pitch below the dial in CW-U and above it in CW-L, the screen on the dial, every mode */
+        for (uint8_t om = 0; om <= 8; om++)
+            for (uint8_t side = 0; side < 2; side++)
+            {
+                ts.cw_offset_mode = om; ts.cw_lsb = side; ts.tune = 0;
+                CHECK(Pmr171TxCarrier_CwRxOffset() == (side ? 650 : -650) && Pmr171TxCarrier_CwShownOffset() == 0,
+                      "CW mode %u side %u: receive %ld, shown %ld", om, side,
+                      (long)Pmr171TxCarrier_CwRxOffset(), (long)Pmr171TxCarrier_CwShownOffset());
+            }
         ts.cw_offset_mode = 0; ts.cw_lsb = 0; ts.tune = 0;
         ts.dmod_mode = DEMOD_FM;
         ts.fm_subaudible_tone_gen_select = 3;

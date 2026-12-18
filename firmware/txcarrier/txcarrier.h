@@ -135,6 +135,14 @@ int32_t txc_cw_offset(const txc_in_t *in);
  * in CW-L) to that envelope on a carrier at 0 Hz (I = |I + jQ|, Q = 0), the level kept. UHSDR's FreqShift then
  * moves it to the translate frequency, where SSB's carrier and FM go, whatever the pitch (docs/reports/cw-fix.md). */
 void txc_cw_envelope(float *i, float *q, unsigned n);
+/* fix-130-1 (Aram's review of #130, point 1): CW's receive offset, UHSDR's RadioManagement_GetCWDialOffset on the
+ * PMR-171: the receiver tuned a pitch below the dial in CW-U (lsb 0) and a pitch above it in CW-L, in every offset
+ * mode, so the station heard at the pitch sits on the dial, where the carrier goes out (txc_cw_offset 0). UHSDR
+ * shifted the receiver in the SHIFT modes 6-8 only, so in modes 0-5 that station sat a pitch off the carrier. */
+int32_t txc_cw_rx_offset(uint8_t cw_offset_mode, int lsb, uint32_t pitch_hz);
+/* fix-130-1 (point 1): what the screen adds to the dial in CW: 0 in every offset mode, so it shows the carrier's
+ * frequency. UHSDR added the pitch in its RX display modes 3-5 (ui_driver.c), a pitch off the carrier. */
+int32_t txc_cw_shown_offset(uint8_t cw_offset_mode, int lsb, uint32_t pitch_hz);
 /* The BK4819 0x07 word for a sub-tone in 0.1 Hz: floor(t x 20.64888 / 10), the stock's scale (0x0805f7e0);
  * -1 outside TXC_TONE_MIN_DHZ-MAX. The stock first cuts the tone to whole Hz (0x0805f7ae); ours keeps the tenth. */
 int32_t txc_tone_word(uint16_t tone_dhz);

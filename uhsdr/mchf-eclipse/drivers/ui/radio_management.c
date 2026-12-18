@@ -822,6 +822,11 @@ bool RadioManagement_Tune(bool tune)
  */
 int32_t RadioManagement_GetCWDialOffset()
 {
+#ifdef PMR171_BOARD
+    // fix-130-1 (Aram's review of #130, point 1): the receiver shifts in every offset mode, as UHSDR's SHIFT modes,
+    // so the station heard at the pitch is on the dial, where the carrier goes out (txc_cw_rx_offset)
+    return Pmr171TxCarrier_CwRxOffset();
+#endif
 
     int32_t retval = 0;
 

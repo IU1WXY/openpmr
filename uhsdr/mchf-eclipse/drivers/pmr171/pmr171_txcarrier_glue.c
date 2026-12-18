@@ -99,6 +99,17 @@ int32_t Pmr171TxCarrier_CwOffset(uint32_t hz)
     return txc_cw_offset(&in);
 }
 
+/* fix-130-1: CW's receive offset and the screen's, from the offset mode, the side and the pitch */
+int32_t Pmr171TxCarrier_CwRxOffset(void)
+{
+    return txc_cw_rx_offset(ts.cw_offset_mode, ts.cw_lsb ? 1 : 0, ts.cw_sidetone_freq);
+}
+
+int32_t Pmr171TxCarrier_CwShownOffset(void)
+{
+    return txc_cw_shown_offset(ts.cw_offset_mode, ts.cw_lsb ? 1 : 0, ts.cw_sidetone_freq);
+}
+
 /* cw-fix: CW's TX baseband to its envelope on 0 Hz (txc_cw_envelope); TxProcessor_CW then shifts it as SSB */
 void Pmr171TxCarrier_CwEnvelope(float *i, float *q, uint16_t n)
 {
