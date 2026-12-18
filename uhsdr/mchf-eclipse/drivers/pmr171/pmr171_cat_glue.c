@@ -420,10 +420,16 @@ static void glue_cw_ctl(cwp_ctl_t c, int32_t f)
 #define PMR171_PWR_RANGES 2u
 static uint8_t pmr171_pwr_range;
 
-/* Calibration values with no UHSDR field yet (bw-cat-trace § 4: ids 2-10 are
- * per-band or per-mode words not traced): kept per band in RAM, read back, used
- * by nothing and never saved. */
+/* Ids 5, 6 and 7 are UHSDR's dBm, voltmeter and frequency calibration
+ * (docs/reports/cat-cal-fields.md): read and set as the SET page's System rows
+ * do, with their clamps, side effects and TX check. The rest have no UHSDR field
+ * yet: kept per band in RAM, read back, used by nothing and never saved. */
 static int16_t pmr171_cal_ram[11][MAX_BAND_NUM];
+
+static unsigned cal_row(uint8_t id)
+{
+    return id == 5 ? ST_R_DBM_CAL : id == 6 ? ST_R_VOLT_CAL : id == 7 ? ST_R_FREQ_CAL : ST_ROWS;
+}
 
 static uint32_t cal_band(void)
 {
@@ -437,6 +443,8 @@ static int32_t glue_cal_get(uint8_t id)
 {
     if (id == 1)
         return ts.pwr_adj[ts.power_level == PA_LEVEL_FULL ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()];
+    if (cal_row(id) < ST_ROWS)
+        return Pmr171UiApps_RowGet(cal_row(id));
     return id < 11 ? pmr171_cal_ram[id][cal_band()] : 0;
 }
 
@@ -452,8 +460,12 @@ static void glue_cal_set(uint8_t id, int32_t v)
         RadioManagement_SetPowerLevel(ts.band, ts.power_level);   /* as the menu */
         return;
     }
+    if (cal_row(id) < ST_ROWS) {   /* refused in TX (frequency cal is a TX row) */
+        Pmr171UiApps_RowSet(cal_row(id), v);
+        return;
+    }
     if (id < 11) {
-        const int32_t lo = (id == 3 || id == 7) ? -100 : 0, hi = lo + 255;
+        const int32_t lo = id == 3 ? -100 : 0, hi = lo + 255;
         pmr171_cal_ram[id][cal_band()] = (int16_t)(v < lo ? lo : v > hi ? hi : v);
     }
 }
