@@ -70,4 +70,4 @@ No merge needed: origin/master had no commits past this branch's base.
 - Firmware build (round 2's and this one's): owed; a merge check held the machine at hand-back.
 
 ## Next
-Build `firmware-pmr171` through `tools/build-uhsdr.sh` when no merge check runs; look into test_uiapps line 223 on master.
+Build `firmware-pmr171` through `tools/build-uhsdr.sh` when no merge check runs; look into test_uiapps line 223 on master. The owner: rows 1 and 3-5, and whether CW gets a sidetone back.
