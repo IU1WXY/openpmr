@@ -259,6 +259,11 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     return true;
 }
 
+bool meters_vu_uncal(const meters_board_t *b)
+{
+    return b && b->limit_x100[1] == 0;
+}
+
 bool meters_pa_temp_c(const meters_t *m, int16_t *deg_c)
 {
     if (!m->have_temp)

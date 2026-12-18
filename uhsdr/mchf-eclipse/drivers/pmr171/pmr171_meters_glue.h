@@ -20,6 +20,8 @@ int Pmr171Meters_Tick(uint32_t ms);
 int Pmr171Meters_UpdatePowerAndVSWR(void);
 /* vu-uncal: the last result's SWR came from a forward over the meter's floor (meters_t.trip_swr_live) */
 int Pmr171Meters_SwrLive(void);
+/* fix-134-1: the V/UHF watt factor is not known (meters_vu_uncal) */
+int Pmr171Meters_VuUncal(void);
 /* tx-meter: the power meter's scale (setting 876, % of the stock's watts) */
 extern uint16_t pmr171_meter_scale;
 /* tx-meter: the last key-up's record (pmr171_txlast, meters_txlast_t), read by run.py diag */

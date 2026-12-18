@@ -158,8 +158,9 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
             const _Bool vu = watt_ok && lim < in->watt_w;   /* the V/UHF cap set it */
             /* vu-uncal (the owner, 17 Dec 2026): until the V/UHF meter factor is measured, an unknown reading on
              * V/UHF passes at the lowest step only, with the SWR trip on and live (its forward over the meter's
-             * floor, outside the scan and tune) and the TX timer on; anywhere else NaN still counts as over */
-            const _Bool pass = in->fwd_w != in->fwd_w && in->lowest_step && in->freq_hz >= b->vu_from_hz
+             * floor, outside the scan and tune) and the TX timer on; anywhere else NaN still counts as over.
+             * fix-134-1: only while the factor is not known: with it known, a NaN is a fault and counts as over */
+            const _Bool pass = in->fwd_w != in->fwd_w && in->vu_uncal && in->lowest_step && in->freq_hz >= b->vu_from_hz
                                && swr_ok && !in->swr_scan && in->swr_live
                                && in->tot_s >= TXPR_TOT_MIN && in->tot_s <= TXPR_TOT_MAX;
             if (pass)
@@ -298,6 +299,11 @@ uint8_t txpr_level_held(uint8_t level, int steps)
 uint8_t txpr_step_set(uint8_t level, int steps)
 {
     return steps ? (uint8_t)(TXPR_POWER_STEPS - txpr_level_held(level, steps)) : 0u;
+}
+
+_Bool txpr_lowest_step(uint8_t level, int steps)
+{
+    return steps && level == TXPR_POWER_STEPS - 1u;
 }
 
 int txpr_power_fresh(uint8_t *level, uint8_t *done, int steps)

@@ -275,6 +275,9 @@ static void test_followup(void)
     CHECK(done && trip, "no forward, high reflected: trip SWR %.2f, tripped %d", m.trip_swr, trip);
     /* item 3: the HF factor on HF; V/UHF's is not known, so the limit reads NaN (counted as over) */
     CHECK(b->limit_x100[0] == METERS_LIMIT_X100 && b->limit_x100[1] == 0, "factors %u %u", b->limit_x100[0], b->limit_x100[1]);
+    /* fix-134-1: the pass's "not calibrated" is that factor at 0; a known factor or no row is not */
+    meters_board_t kb = *b; kb.limit_x100[1] = 100;
+    CHECK(meters_vu_uncal(b) && !meters_vu_uncal(&kb) && !meters_vu_uncal(NULL), "V/UHF factor not known: row only");
     for (unsigned vu = 0; vu < 2; vu++) {
         meters_init(&m, METERS_PMR171, 0);
         m.vu = vu;

@@ -99,7 +99,8 @@ typedef struct {
     _Bool    bat_known;
     uint32_t bat_10mv;
     uint32_t freq_hz;        /* the TX frequency; 0: unknown */
-    _Bool    lowest_step;    /* vu-uncal: the power is at its lowest step now */
+    _Bool    lowest_step;    /* vu-uncal: the power is at the step table's step 1 now (txpr_lowest_step); 0 outside the steps */
+    _Bool    vu_uncal;       /* fix-134-1: the V/UHF meter factor is not known (meters_vu_uncal); 0: a NaN is a fault, over */
     _Bool    swr_live;       /* vu-uncal: the swr_new result's SWR came from a forward over the meter's floor */
     uint8_t  swr_threshold;  /* VSWR-THRESHOLD: 1 off, 2-10 */
     uint8_t  tot_s;          /* TOT-TIMER: 40-60 s, 61 off */
@@ -197,6 +198,8 @@ int           txpr_power_fresh(uint8_t *level, uint8_t *done, int steps);
 uint8_t       txpr_level_held(uint8_t level, int steps);
 /* The step a level is: 1-25 in steps, 0 not in steps. */
 uint8_t       txpr_step_set(uint8_t level, int steps);
+/* fix-134-1: the level is the step table's step 1; never outside the steps, whose V/UHF power is not known. */
+_Bool         txpr_lowest_step(uint8_t level, int steps);
 
 
 #endif

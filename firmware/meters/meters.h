@@ -48,6 +48,8 @@ typedef struct {
 /* The row for (model, variant): an exact one, then the model's any-variant row,
  * then the PMR-171 row. Never NULL. */
 const meters_board_t *meters_board(uint8_t model, uint8_t variant);
+/* fix-134-1: the row's V/UHF watt factor (limit_x100[1]) is not known; no row: false (a NaN stays a fault) */
+bool meters_vu_uncal(const meters_board_t *b);
 
 /* Battery in 10 mV from the average count; cal is the VOLTMETER calibration
  * (id 178, 100 = x1.000, 0-200). */

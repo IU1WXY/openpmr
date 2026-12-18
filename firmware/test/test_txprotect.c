@@ -534,7 +534,7 @@ static void vu_feed(float swr, float w, unsigned n)
 }
 static void vu_fresh(uint32_t hz)
 {
-    fresh(); swr_auto = 0; in.watt_w = 21; in.freq_hz = hz; in.lowest_step = 1; in.swr_live = 1;
+    fresh(); swr_auto = 0; in.watt_w = 21; in.freq_hz = hz; in.lowest_step = 1; in.vu_uncal = 1; in.swr_live = 1;
     tick(); key();
 }
 static void test_vu_uncal(void)
@@ -548,7 +548,7 @@ static void test_vu_uncal(void)
               (unsigned)vu_hz[i]);
     }
     /* each condition alone closes the pass: the unknown reading counts as over again, as before */
-    for (unsigned c = 0; c < 7; c++) {
+    for (unsigned c = 0; c < 8; c++) {
         vu_fresh(145000000u);
         switch (c) {
         case 0: in.lowest_step = 0; break;            /* above the lowest step */
@@ -558,6 +558,7 @@ static void test_vu_uncal(void)
         case 4: in.freq_hz = 54000000u; break;        /* 6 m: HF's factor, NaN is a fault */
         case 5: in.freq_hz = 14200000u; break;
         case 6: in.freq_hz = 0; break;                /* no frequency known */
+        case 7: in.vu_uncal = 0; break;               /* fix-134-1: the factor known: a NaN is a fault */
         }
         vu_feed(1.2f, NAN, 25);
         CHECK(out.unkey && out.pa_off && out.tripped == TXPR_WATT_HIGH && !out.watt_pass, "case %u: the unknown reading trips", c);
@@ -577,6 +578,18 @@ static void test_vu_uncal(void)
     vu_fresh(145000000u);
     vu_feed(1.2f, 10.0f, 25);
     CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH && p.watt_read_dw == 100, "lowest step, 10 W known: trips at 6 W");
+    vu_fresh(145000000u); in.vu_uncal = 0;
+    vu_feed(1.2f, 10.0f, 25);
+    CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH && p.watt_read_dw == 100, "factor known, 10 W: trips at 6 W");
+    /* fix-134-1: the lowest step is the step table's step 1 only; outside the steps no level is */
+    CHECK(txpr_lowest_step(TXPR_POWER_STEPS - 1u, 1) && !txpr_lowest_step(TXPR_POWER_STEPS - 2u, 1)
+          && !txpr_lowest_step(TXPR_POWER_STEPS, 1) && !txpr_lowest_step(0, 1), "in steps: step 1 only");
+    for (unsigned l = 0; l <= TXPR_POWER_STEPS; l++)
+        CHECK(!txpr_lowest_step((uint8_t)l, 0), "outside the steps: level %u is not the lowest step", l);
+    vu_fresh(145000000u); in.lowest_step = txpr_lowest_step(4, 0);   /* UHSDR's own last level */
+    vu_feed(1.2f, NAN, 25); txpr_watt_text(&p, t, sizeof t);
+    CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH && strcmp(t, "WATT READING NOT KNOWN > 6 W\nTX OFF: V/UHF CAP, LOWER POWER") == 0,
+          "outside the steps: refused, %s", t);
     /* the SWR trip stays on through the pass */
     vu_fresh(145000000u);
     vu_feed(5.0f, NAN, 25);
