@@ -748,8 +748,8 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_METER_SCALE                   876     // PMR-171 tx-meter: the power meter's scale, % of the stock's watts, 50-5000, default 100 (the stock's)
 #define EEPROM_PMR171_PA_TEMP_LIMIT                 878     // PMR-171 pa-temp-limit: PA TEMP LIMIT, degC, 40-70, default 70; 877 is tuner-stock-search's
 #define EEPROM_PMR171_PWRTAB                        880     // PMR-171 pwr-table: 880-963 the power table, 6 points per drive slot with a row (firmware/pwrtab), one u16 each: step in bits 15-11, 0.1 W in 10-0; 0 empty
-#define EEPROM_PMR171_PWR_W                         964     // PMR-171 pwr-watts: the power setting in watts, 0.1 W, 0 steps (off), 10-500
-#define EEPROM_FIRST_UNUSED                         965		// change this if new value ids are introduced, must be correct at any time
+#define EEPROM_PMR171_PWR_W                         989     // PMR-171 pwr-watts: the power setting in watts, 0.1 W, 0 steps (off), 10-500; 964-987 are the tuner's (tuner-memory, #83), 988 the meter scale (#107)
+#define EEPROM_FIRST_UNUSED                         990		// change this if new value ids are introduced, must be correct at any time
 #else
 #define EEPROM_FIRST_UNUSED                         432		// change this if new value ids are introduced, must be correct at any time
 #endif
