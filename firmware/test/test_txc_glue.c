@@ -142,6 +142,15 @@ int main(void)
         ts.dmod_mode = DEMOD_CW;
         CHECK(txc_fill(&in, 14200000u) && in.si_offset_hz == (in.iq_path == TXC_IQ_MIRROR ? 12000 : -12000),
               "cw-fix: CW: CLK2's offset as FM's (%ld)", (long)in.si_offset_hz);
+        {   /* fix-130-3: on the PMR-171 (A 2, model 6, plain) CW keys translated and is refused with translation off */
+            const uint8_t sa = var_a, sb = var_b;
+            var_a = 2; var_b = 6;
+            ts.iq_freq_mode = 0;
+            CHECK(Pmr171TxCarrier_Refused(14200000u) == (unsigned)TXC_NK_IQ, "fix-130-3: CW with translation off refused");
+            ts.iq_freq_mode = 4;
+            CHECK(Pmr171TxCarrier_Refused(14200000u) == 0u, "fix-130-3: CW translated may key (%u)", Pmr171TxCarrier_Refused(14200000u));
+            var_a = sa; var_b = sb;
+        }
         ts.dmod_mode = DEMOD_AM;
         ts.iq_freq_mode = 0;
     }

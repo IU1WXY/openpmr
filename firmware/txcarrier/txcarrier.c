@@ -183,6 +183,13 @@ int txc_fm_hi_unknown(const txc_in_t *in)
     return txc_fm_hi(in) && (r == TXC_NK_TONE || r == TXC_NK_FM_PA || r == TXC_NK_FM_BW);
 }
 
+/* fix-130-3: CW with no CLK2 offset (translation off) goes out untranslated, its carrier a pitch off the dial:
+ * the glue refuses that key-up (Pmr171TxCarrier_Refused). Kept out of txc_refused, whose plan tests key CW at 0. */
+int txc_cw_untranslated(const txc_in_t *in)
+{
+    return in->mode == TXC_CW && !txc_fm_hi(in) && in->si_offset_hz == 0;
+}
+
 txc_refuse_t txc_refused(const txc_in_t *in)
 {
     uint16_t lo, hi;

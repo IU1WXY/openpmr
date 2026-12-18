@@ -140,6 +140,10 @@ unsigned Pmr171TxCarrier_Refused(uint32_t hz)
     {
         return 0x100u;
     }
+    if (txc_cw_untranslated(&in))
+    {
+        return (unsigned)TXC_NK_IQ;   /* fix-130-3: CW with translation off: the carrier would be a pitch off the dial */
+    }
     return (unsigned)txc_refused(&in);
 }
 

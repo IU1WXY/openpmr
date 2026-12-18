@@ -612,7 +612,8 @@ int main(void)
         static const uint16_t pitch[3] = { 400, 750, 1500 };
         static const int32_t tr[5] = { 0, 6000, -6000, 12000, -12000 };   /* AudioDriver_GetTranslateFreq, iq modes 0-4 */
         int off = 0, n = 0;
-        for (int32_t m = 1; m <= 4; m++)
+        int keyed_wrong = 0;
+        for (int32_t m = 0; m <= 4; m++)
             for (unsigned p = 0; p < 3; p++)
                 for (uint8_t om = 0; om <= 8; om++)
                     for (unsigned v = 0; v < 8; v++, n++)
@@ -621,6 +622,10 @@ int main(void)
                         in.cw_sidetone_hz = pitch[p]; in.cw_offset_mode = om;
                         in.cw_lsb = v & 1u; in.tune = (v >> 1) & 1u;
                         in.iq_path = (v & 4u) ? TXC_IQ_MIRROR : TXC_IQ_PLAIN;
+                        in.si_offset_hz = (int32_t)txc_si_offset(m, TXC_CW, 0, in.iq_path);
+                        /* fix-130-3: translation off (mode 0) never keys CW; modes 1-4 may */
+                        if ((txc_refused(&in) == TXC_MAY && !txc_cw_untranslated(&in)) != (m != 0)) { keyed_wrong++; continue; }
+                        if (m == 0) continue;
                         const int64_t q = in.iq_path == TXC_IQ_MIRROR ? -1 : 1;
                         const int64_t si = txc_si_offset(m, TXC_CW, 0, in.iq_path);
                         const int64_t rf = (int64_t)txc_bk_hz(&in) - ((int64_t)in.tx_if_hz + si + q * -tr[m]);
@@ -632,6 +637,18 @@ int main(void)
                         }
                     }
         CHECK(off == 0, "CW: the carrier off the dial in %d of %d cases (offset modes 0-8)", off, n);
+        CHECK(keyed_wrong == 0, "CW: translation off keyed, or on refused, in %d of %d cases", keyed_wrong, n);
+        /* fix-130-3 (Aram's review r3): 200 Hz inside 40 m's lower edge, CW-L at a 1500 Hz pitch, the case where an
+         * untranslated carrier a pitch below the dial left the band: translation off refuses, every on mode puts it on the dial */
+        for (int32_t m = 0; m <= 4; m++)
+        {
+            txc_in_t in = base(7000200u, TXC_CW);
+            in.cw_sidetone_hz = 1500; in.cw_lsb = 1; in.iq_path = TXC_IQ_PLAIN;
+            in.si_offset_hz = (int32_t)txc_si_offset(m, TXC_CW, 0, in.iq_path);
+            const int64_t rf = (int64_t)txc_bk_hz(&in) - ((int64_t)in.tx_if_hz + in.si_offset_hz + -tr[m]);
+            CHECK(m == 0 ? txc_cw_untranslated(&in) : (!txc_cw_untranslated(&in) && txc_refused(&in) == TXC_MAY && rf == 7000200),
+                  "CW at 7.000200 MHz, iq mode %d: %s", (int)m, m == 0 ? "refused" : "the carrier on the dial, in the band");
+        }
     }
     /* fix-130-1 (Aram's review of #130, point 1): in every offset mode 0-8, either side, pitches 400, 750 and 1500 Hz,
      * tune or not, plain or mirrored exciter, each translate mode, three frequencies agree: the station heard at the
@@ -642,7 +659,8 @@ int main(void)
         static const uint16_t pitch[3] = { 400, 750, 1500 };
         static const int32_t tr[5] = { 0, 6000, -6000, 12000, -12000 };
         int bad = 0, n = 0, uhsdr_rx = 0, uhsdr_shown = 0;
-        for (int32_t m = 1; m <= 4; m++)
+        int keyed_wrong = 0;
+        for (int32_t m = 0; m <= 4; m++)
             for (unsigned p = 0; p < 3; p++)
                 for (uint8_t om = 0; om <= 8; om++)
                     for (unsigned v = 0; v < 8; v++, n++)
@@ -651,6 +669,10 @@ int main(void)
                         in.cw_sidetone_hz = pitch[p]; in.cw_offset_mode = om;
                         in.cw_lsb = v & 1u; in.tune = (v >> 1) & 1u;
                         in.iq_path = (v & 4u) ? TXC_IQ_MIRROR : TXC_IQ_PLAIN;
+                        in.si_offset_hz = (int32_t)txc_si_offset(m, TXC_CW, 0, in.iq_path);
+                        /* fix-130-3: translation off (mode 0) never keys CW; modes 1-4 may */
+                        if ((txc_refused(&in) == TXC_MAY && !txc_cw_untranslated(&in)) != (m != 0)) { keyed_wrong++; continue; }
+                        if (m == 0) continue;
                         const int64_t q = in.iq_path == TXC_IQ_MIRROR ? -1 : 1, d = in.dial_hz;
                         const int64_t heard_side = in.cw_lsb ? -(int64_t)pitch[p] : (int64_t)pitch[p];
                         const int64_t si = txc_si_offset(m, TXC_CW, 0, in.iq_path);
@@ -668,6 +690,8 @@ int main(void)
                         uhsdr_shown += d + u_shown != carrier;
                     }
         CHECK(bad == 0, "CW: heard, carrier and shown apart in %d of %d cases (offset modes 0-8)", bad, n);
+        CHECK(keyed_wrong == 0, "CW: translation off keyed, or on refused, in %d of %d cases (agreement)", keyed_wrong, n);
+        n = n * 4 / 5;   /* the UHSDR counts below are over the translated modes 1-4 only */
         CHECK(uhsdr_rx == n * 6 / 9 && uhsdr_shown == n * 3 / 9,
               "CW: UHSDR's rules put the heard station off the carrier in %d (modes 0-5) and the screen in %d (modes 3-5)",
               uhsdr_rx, uhsdr_shown);

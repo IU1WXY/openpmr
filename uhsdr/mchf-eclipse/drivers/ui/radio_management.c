@@ -1981,6 +1981,15 @@ void RadioManagement_SetDemodMode(uint8_t new_mode)
             AudioNr_Prepare(); // prepare AudioNr for use after FreeDV using the same buffer
     }
 
+#ifdef PMR171_BOARD
+    // fix-130-3: CW goes out translated (Pmr171TxCarrier_CwTx); with translation off its carrier would land a pitch
+    // off the dial, so picking CW turns translation on, at the firmware's default (-12 kHz, the mode the TX IF sweep used)
+    if (new_mode == DEMOD_CW && ts.iq_freq_mode == FREQ_IQ_CONV_MODE_OFF)
+    {
+        ts.iq_freq_mode = FREQ_IQ_CONV_MODE_DEFAULT;
+    }
+#endif
+
     if (new_mode == DEMOD_FM && ts.dmod_mode != DEMOD_FM)
     {
         // ads.fm_squelched = true;
