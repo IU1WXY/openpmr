@@ -196,6 +196,35 @@ static void case_reset_moved_v1(void)
     erase_fail = 0; n_erase = 0;
     CHECK(Pmr171Chan_ResetStore() == 1 && n_erase == 2 && erase_log[0] == tgt && erase_log[1] == old && cleared == 1);
 }
+/* review of #123: two good CHS1 copies (test.11 failed to erase its older one) and the move fails. Both
+ * sectors are good, but only the newer copy is in use: the older one, the move's target, is erased first,
+ * and a failed erase there stops with the newer channels whole. The newer copy is in sector 12, so
+ * erasing every good sector in sector order would take it first. */
+static void case_reset_two_v1(void)
+{
+    static struct chanstore c1;
+    chan_record_t r;
+    rec_fill(&r, 0x22);
+    CHECK(chanstore_open(&c1, &flash_ops, CHANSTORE_SECTOR_A, CHANSTORE_SECTOR_B, CHANSTORE_MODEL_PMR171) == CHS_OK);
+    CHECK(chanstore_put(&c1, 0, (const uint8_t*)&r, true) == CHS_OK);
+    uint8_t* sa = (uint8_t*)(uintptr_t)(0x08000000u + CHANSTORE_SECTOR_A * CHANSTORE_SECTOR_SIZE);
+    uint8_t* sb = (uint8_t*)(uintptr_t)(0x08000000u + CHANSTORE_SECTOR_B * CHANSTORE_SECTOR_SIZE);
+    uint8_t* from = sa[0] != 0xFF ? sa : sb;
+    memcpy(from == sa ? sb : sa, from, CHANSTORE_SECTOR_SIZE);   /* the same copy in both sectors */
+    uint32_t g;
+    memcpy(&g, sb + 4, 4); g -= 1; memcpy(sb + 4, &g, 4);        /* sector 13's is the older one */
+    const uint32_t c = chanstore_crc32(sb, 28);
+    memcpy(sb + 28, &c, 4);
+    prog_fail = 1;
+    CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 0 && cs.v1 == 0 && cs.active < 0);
+    prog_fail = 0;
+    CHECK(chs2_good_sectors(&cs) == 3u && chs2_used_sector(&cs) == 1u && Pmr171Chan_ResetOffer() == 3);
+    erase_fail = 1u << CHANSTORE_SECTOR_B; erased = 0; n_erase = 0;
+    CHECK(Pmr171Chan_ResetStore() == 0 && n_erase == 1 && erase_log[0] == CHANSTORE_SECTOR_B && sa[0] != 0xFF);
+    erase_fail = 0; n_erase = 0;
+    CHECK(Pmr171Chan_ResetStore() == 1 && n_erase == 2 && erase_log[0] == CHANSTORE_SECTOR_B
+          && erase_log[1] == CHANSTORE_SECTOR_A);
+}
 /* fix-123-1 2: a save that completes the move ends the offer */
 static void case_reset_moved_then_saved(void)
 {
@@ -340,6 +369,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "fix-123-1 1: not moved with no old store: no Reset store", case_reset_not_moved },
     { "fix-123-1 1: not moved: failed target first, test.11's channels kept", case_reset_moved_v1 },
     { "fix-123-1 2: a save after not moved ends the offer", case_reset_moved_then_saved },
+    { "review of #123: two CHS1 copies, the one in use erased last", case_reset_two_v1 },
     { "fix-123-1 4: id 170 holds several settings: none named", case_lost_shared_id },
     { "store-asks 3: Reset store on another build's read-only store", case_reset_readonly },
 };

@@ -405,6 +405,11 @@ unsigned chs2_good_sectors(const struct chs2 *s)
             m |= 1u << i;
     return m;
 }
+unsigned chs2_used_sector(const struct chs2 *s)
+{
+    const int i = s ? cur(s) : -1;
+    return i >= 0 ? 1u << i : 0u;
+}
 unsigned chs2_reset_sectors(const struct chs2 *s)
 {
     if (!s || !s->damaged)

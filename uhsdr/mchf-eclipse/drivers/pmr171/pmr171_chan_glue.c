@@ -223,8 +223,11 @@ int Pmr171Chan_ResetStore(void)
         return 0;
     /* fix-6-2 4: a damaged store keeps a good copy beside it (ours, or CHS1 with test.11's channels) */
     const unsigned m = chs2_damaged(&cs) ? chs2_reset_sectors(&cs) : 3u;
-    const unsigned good = chs2_good_sectors(&cs);   /* fix-123-1 1: a good copy last: a failed erase */
-    if (erase_sectors(m & ~good) != 0 || erase_sectors(m & good) != 0)   /* before it stops with it whole */
+    /* fix-123-1 1: the copy in use last, so a failed erase stops with it whole; with two good CHS1 copies
+     * only the newer one is in use, and the older one is the move's target (review of #123) */
+    const unsigned used = chs2_used_sector(&cs);
+    const unsigned keep = used ? used : chs2_good_sectors(&cs);
+    if (erase_sectors(m & ~keep) != 0 || erase_sectors(m & keep) != 0)
         return 0;
     Pmr171Fault_StoreClear();
     return 1;
