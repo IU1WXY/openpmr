@@ -45,6 +45,9 @@
 #define TXPR_TEMP_DEFAULT 70u
 #define TXPR_WATT_TEXT_MAX 64u   /* txpr_watt_text's buffer: two lines of up to 32 and the '\n' */
 #define TXPR_WATT_READ_NONE 0xffffu   /* watt_read_dw: the reading was not known (NaN) */
+/* fix-134-2: how long an unknown V/UHF reading passes the watt protection, from the key-up; then it trips.
+ * Ours to settle with Aram and the owner (5 s: a first reading into a dummy load, never a minute's run) */
+#define TXPR_WATT_PASS_MS 5000u
 /* vu-uncal: shown while keyed when an unknown V/UHF reading passed the watt protection (txpr_out_t.watt_pass) */
 #define TXPR_WATT_PASS_TEXT "WATT READING NOT KNOWN\nV/UHF: LOWEST STEP ONLY"
 
@@ -101,7 +104,7 @@ typedef struct {
     uint32_t freq_hz;        /* the TX frequency; 0: unknown */
     _Bool    lowest_step;    /* vu-uncal: the power is at the step table's step 1 now (txpr_lowest_step); 0 outside the steps */
     _Bool    vu_uncal;       /* fix-134-1: the V/UHF meter factor is not known (meters_vu_uncal); 0: a NaN is a fault, over */
-    _Bool    swr_live;       /* vu-uncal: the swr_new result's SWR came from a forward over the meter's floor */
+    _Bool    tune;           /* fix-134-2: plain TUNE is on: no pass, as the scan and the tuner */
     uint8_t  swr_threshold;  /* VSWR-THRESHOLD: 1 off, 2-10 */
     uint8_t  tot_s;          /* TOT-TIMER: 40-60 s, 61 off */
     uint32_t clock;          /* the audio clock (UHSDR's ts.sysclock): must move while keyed */
@@ -135,10 +138,12 @@ typedef struct {
     uint8_t  watt_count;     /* results in a row over the watt limit */
     uint8_t  watt_limit;     /* at the last watt trip: the limit, W */
     _Bool    watt_vu;        /*   and 1 when the V/UHF cap set it */
+    _Bool    watt_timed;     /*   and 1 when the pass's TXPR_WATT_PASS_MS ran out (fix-134-2) */
     uint16_t watt_read_dw;   /*   and the reading, 0.1 W (capped at 99.9 W; TXPR_WATT_READ_NONE: not known) */
     uint32_t tx_ms;
     txpr_reason_t keyup;
     _Bool    watt_pass;      /* vu-uncal: out.watt_pass, held for the rest of the TX */
+    uint32_t pass_ms;        /* fix-134-2: keyed this long in this TX (all of dt), for the pass's end */
 } txpr_t;
 
 void          txpr_init(txpr_t *p, uint8_t model, uint8_t variant);

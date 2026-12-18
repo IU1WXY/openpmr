@@ -163,7 +163,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .freq_hz = freq,
         .lowest_step = txpr_lowest_step(ts.power_level, RadioManagement_PowerStepSet() != 0u),   // fix-134-1: step 1 of the steps only (tune's too)
         .vu_uncal = Pmr171Meters_VuUncal() != 0,   // fix-134-1: the pass only while the V/UHF factor is not known
-        .swr_live = Pmr171Meters_SwrLive() != 0,   // vu-uncal: of the last result, as fwd_last
+        .tune = ts.tune != 0,           // fix-134-2: plain TUNE: no pass
         .swr_threshold = ts.vswr_protection_threshold,
         .tot_s = pmr171_tot_timer,
         .clock = ts.sysclock,           // must move while keyed
