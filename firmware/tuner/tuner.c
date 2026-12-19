@@ -546,7 +546,7 @@ static void end_search(tun_t *t, tun_result_t above)
     end_abort(t, t->got_reading ? above : TUN_RES_NO_READING);
 }
 
-tun_result_t tun_start(tun_t *t, uint32_t hz)
+tun_result_t tun_start_check(tun_t *t, uint32_t hz)
 {
     if (!t->lay) return TUN_RES_NO_TUNER;
     if (t->phase != P_IDLE) return TUN_RES_BUSY;
@@ -555,7 +555,15 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
     if (!t->port.check) { t->refused = TXP_REFUSED_HW_BOUND; return TUN_RES_POLICY; }
     t->refused = t->port.check(t->port.ctx, hz);
     if (t->refused != TXP_OK) return TUN_RES_POLICY;     /* nothing tuned, nothing moved */
-    if (!tun_tune_step_known(t->lay, hz)) return TUN_RES_NO_STEP;   /* fix-133-tune: never at a power not measured */
+    const uint8_t b = tun_band(hz);
+    if (b < TUN_BANDS && !t->lay->tune_step[b]) return TUN_RES_NO_STEP;   /* fix-133-tune: never at a power not measured */
+    return TUN_RES_NONE;
+}
+
+tun_result_t tun_start(tun_t *t, uint32_t hz)
+{
+    const tun_result_t r = tun_start_check(t, hz);
+    if (r != TUN_RES_NONE) return r;
     t->hz = hz;
     t->band = tun_band(hz);
     _Bool near = 0;

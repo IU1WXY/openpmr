@@ -33,7 +33,7 @@
  * TX safety: the frequency goes through the TX policy (the port) at the start
  * and again just before each key-up; a refusal tunes nothing.  The carrier is the
  * band's tune step (tun_tune_step: the lowest measured to read TUN_MIN_CALC_W;
- * a band without one refuses the tune, TUN_RES_NO_STEP), keyed through the radio's normal key-up (txprotect
+ * a band without one refuses the tune, TUN_RES_NO_STEP; TUN_NO_BAND the lowest step), keyed through the radio's normal key-up (txprotect
  * included); the SWR trip acts only over the board's tune limit (tun_swr_trip_held).  Relays move only unkeyed
  * (tune-power): each new set drops the key, moves, settles, keys again and reads.
  * Any trip, the stop key, PTT, power not the tune's step, the radio leaving TX in
@@ -238,8 +238,10 @@ uint16_t     tun_accept_x100(const tun_cfg_t *c);   /* the highest SWR x100 kept
 void         tun_init(tun_t *t, const tun_layout_t *lay, const tun_cfg_t *c, const tun_port_t *port);
 uint8_t      tun_band(uint32_t hz);                 /* TUN_NO_BAND outside the bands */
 uint8_t      tun_tune_step(const tun_layout_t *lay, uint32_t hz);   /* tune-power: the tune's power step, 1 without data */
-_Bool        tun_tune_step_known(const tun_layout_t *lay, uint32_t hz);   /* fix-133-tune: a measured step: a tune may start */
+_Bool        tun_tune_step_known(const tun_layout_t *lay, uint32_t hz);   /* fix-133-tune: a measured step for hz's band */
 tun_result_t tun_start(tun_t *t, uint32_t hz);      /* TUN_RES_NONE: started */
+tun_result_t tun_start_check(tun_t *t, uint32_t hz);   /* fix-133-3: tun_start's refusals, nothing started or moved
+                                                          (only tun_t.refused set): TUN_RES_NONE, it would start */
 void         tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out);
 /* A band change, a dial move, or the tuner switched on: the match in reach (the one in use while
  * still in its reach), else the nearest on the band, else bypass. */

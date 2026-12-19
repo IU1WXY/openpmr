@@ -324,6 +324,23 @@ static uint8_t level_for(uint32_t hz)
     return (uint8_t)(PMR171_POWER_STEPS - st);
 }
 
+/* fix-133-3 (review-133-2, M2): a tune the engine refuses moves nothing.  The refusal is asked before any relay
+ * move, so the relays, the match and the tuner's state stay as they were.  NULL: started (every relay to bypass,
+ * then tun_start once they're idle); else the refusal's text.  firmware/test/test_tune_glue.c cuts this out. */
+static const char *start_tune(uint32_t hz)
+{
+    const tun_result_t r = tun_start_check(&tn, hz);
+    if (r != TUN_RES_NONE) {
+        end_res = r;
+        change_n++;
+        return tun_result_text(r);
+    }
+    rly_forget();
+    rly.want = tn.lay->bypass;
+    pend_start = 1;
+    return NULL;
+}
+
 const char *Pmr171Tuner_Tick(uint32_t ms)
 {
     const char *say = NULL;
@@ -402,9 +419,9 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             say = "Tune: tuner relays failed";
         } else if (!tx && start_req) {
             start_req = 0;
-            rly_forget();
-            rly.want = tn.lay->bypass;
-            pend_start = 1;
+            const char *no = start_tune(hz);
+            if (no)
+                say = no;
         } else if (!tx) {
             const uint8_t band = tun_band(hz);
             /* tuner-memory: a dial move recalls only when the match to switch in changes */
@@ -426,10 +443,8 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             if (auto_pend) {
                 auto_pend = 0;
                 if (pmr171_tuner_on && !sweep_running() && rly.failed == TUN_RLY_OK) {
-                    rly_forget();
-                    rly.want = tn.lay->bypass;
-                    pend_start = 1;
-                    say = "Auto tune, lowest power: TUNE stops";
+                    const char *no = start_tune(hz);
+                    say = no ? no : "Auto tune, lowest power: TUNE stops";
                 }
             }
             if (rec_dirty)

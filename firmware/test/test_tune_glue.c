@@ -1,0 +1,108 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * fix-133-3 (review-133-2, M2 and M4): two pieces of the fork's glue, cut out of its own text by the Makefile.
+ * START: pmr171_tuner_glue.c's start_tune, over the real engine: a refused tune moves no relay and leaves the
+ * tuner's state and match as they were; a tune that starts sends every relay to bypass first.
+ * IN: pmr171_txprotect_glue.c's txpr_in_t, as Pmr171TxProtect_Tick fills it: swr_tune follows the tuner's
+ * tun_swr_trip_held, so a running tune gets the board's tune limit and nothing else does.
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "tuner.h"
+#include "txprotect.h"
+#include "txpolicy.h"
+#include "oproto.h"
+
+_Static_assert(OPROTO_TUNER_END_MAX == TUN_RES_COUNT - 1, "TUNER_STATE's end reason: every tun_result_t, no more");
+
+static int fails;
+#define CHECK(x, ...) do { if (!(x)) { printf("FAIL %s:%d  ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); fails++; } } while (0)
+
+/* ---- start_tune's world, as in the glue ---- */
+static tun_t tn;
+static tun_rly_t rly;
+static uint8_t pend_start;
+static tun_result_t end_res;
+static uint32_t change_n;
+static int forgets;
+#define ALL ((1u << TUN_RLY_N) - 1u)   /* every relay's position known */
+static void rly_forget(void) { rly.known = 0; forgets++; }
+#include START
+
+/* ---- Pmr171TxProtect_Tick's inputs ---- */
+static struct { uint8_t txrx_mode; _Bool ptt_req; _Bool tune; uint8_t vswr_protection_threshold; uint32_t sysclock; } ts;
+static struct { uint16_t voltage; } pwmt = { 1380 };
+static uint8_t req_seen, swr_new, pmr171_tot_timer = 3, pmr171_pa_temp_limit = 70;
+static float swr_last = 1.5f, fwd_last = 0.3f, pmr171_watt_w = 0.3f;
+static int CatDriver_CatPttActive(void) { return 0; }
+static int Board_PttDahLinePressed(void) { return 0; }
+static int CwGen_SenderBusy(void) { return 0; }
+static int Pmr171SwrSweep_Scan(void) { return 0; }
+static int Pmr171Tuner_SwrHeld(void) { return tun_swr_trip_held(&tn); }   /* the glue's, over this tn */
+static int Pmr171Meters_PaTempC(int16_t *c) { *c = 30; return 1; }
+static txpr_in_t tick_in(void)
+{
+    const _Bool keyed = 1;
+    const uint32_t freq = 14200000u, dt = 10u, pre = 0u;
+    int16_t temp_c = 0;
+#include IN
+    return in;
+}
+
+static txp_result_t verdict = TXP_OK;
+static txp_result_t check(void *ctx, uint32_t hz) { (void)ctx; (void)hz; return verdict; }
+
+static void fresh(void)
+{
+    tun_cfg_t c;
+    tun_cfg_default(&c);
+    tun_port_t p = { check, NULL };
+    tun_init(&tn, tun_layout(TUN_PMR171, 1), &c, &p);
+    memset(&rly, 0, sizeof rly);
+    pend_start = 0; end_res = TUN_RES_NONE; change_n = 0; forgets = 0; verdict = TXP_OK;
+}
+
+int main(void)
+{
+    const tun_layout_t *L = tun_layout(TUN_PMR171, 1);
+    CHECK(L != NULL, "the PMR-171's row");
+    static const struct { uint32_t hz; txp_result_t policy; tun_result_t r; } refused[] = {
+        { 10120000u, TXP_OK, TUN_RES_NO_STEP },          /* 30 m: no measured tune step */
+        { 21200000u, TXP_OK, TUN_RES_NO_STEP },          /* 15 m */
+        { 1000000u, TXP_OK, TUN_RES_RANGE },
+        { 14200000u, TXP_REFUSED_TX_LOCK, TUN_RES_POLICY },
+    };
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        fresh();
+        tn.state = TUN_MATCHED;   /* a match in: the relays hold it */
+        tn.relays = rly.want = rly.latched = 0x1234u;
+        rly.known = ALL;
+        verdict = refused[i].policy;
+        const char *say = start_tune(refused[i].hz);
+        CHECK(say && !strcmp(say, tun_result_text(refused[i].r)) && end_res == refused[i].r && change_n == 1,
+              "%u Hz: refused %d, said %s", refused[i].hz, end_res, say ? say : "nothing");
+        CHECK(!forgets && rly.known == ALL && rly.want == 0x1234u && !pend_start && tn.state == TUN_MATCHED && tn.relays == 0x1234u
+              && !tun_swr_trip_held(&tn), "%u Hz: refused, no relay moved, the match kept", refused[i].hz);
+        CHECK(!tick_in().swr_tune, "%u Hz: refused, no tune limit", refused[i].hz);
+    }
+    fresh();
+    tn.state = TUN_MATCHED;
+    rly.want = rly.latched = 0x1234u; rly.known = ALL;
+    CHECK(start_tune(14200000u) == NULL && forgets == 1 && !rly.known && rly.want == L->bypass && pend_start == 1,
+          "20 m: started, every relay to bypass first");
+    CHECK(start_tune(1900000u) == NULL && start_tune(15000000u) == NULL, "160 m and TUN_NO_BAND: started");
+
+    /* M4: the txprotect glue arms the tune's SWR limit from the tuner, and only while a tune runs */
+    fresh();
+    CHECK(!tick_in().swr_tune, "no tune: the user's SWR limit");
+    CHECK(tun_start(&tn, 14200000u) == TUN_RES_NONE && tun_swr_trip_held(&tn), "a tune runs");
+    const txpr_in_t in = tick_in();
+    CHECK(in.swr_tune && !in.swr_scan && in.keyed, "a tune: swr_tune set");
+    tun_in_t s; memset(&s, 0, sizeof s); s.stop_key = 1; s.dt_ms = 10;
+    tun_out_t o; memset(&o, 0, sizeof o);
+    tun_tick(&tn, &s, &o);
+    CHECK(!tun_swr_trip_held(&tn) && !tick_in().swr_tune, "the tune stopped: swr_tune off");
+
+    printf("test_tune_glue: %d failed\n", fails);
+    return fails != 0;
+}
