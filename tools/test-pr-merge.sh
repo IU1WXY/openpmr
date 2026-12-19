@@ -276,6 +276,17 @@ run 27 && ck no "a code-owned file changed on both sides merged" ||
 x27=$(git -C "$M" commit-tree "$(mt "$h27")" -p "$h27" -p "$m27" -m "merge master"); pr 27 "$x27" OPEN false master null
 rv 27 "aramder APPROVED $x27"; rec_write merge-check "$x27" "$(mt "$x27")" pass
 run 27 && merged "$x27" && ck ok || ck no "both sides' file, the head containing master and approved, not merged: $(tail -1 "$T/out")"
+# a record's head line counts only for the head's own commits, not master's below its branch point, and only with
+# a base line on master
+h28=$(mk "$B0" tools/zz-28.sh 28); pr 28 "$h28" OPEN false master null; m28=$(mt "$h28")
+c28=$(git -C "$M" commit-tree "$m28" -p "$(master)" -p "$h28" -m m28); d28=$(mk "$c28" docs/reports/zz-28.md x28)
+REC_BASE=$(master) REC_HEAD=$B0 rec_write merge-check "$d28" "$(tr_ "$d28")" pass
+refuse 28 "a record whose head line is master's commit below the branch point" "$h28"
+REC_BASE=$h28 REC_HEAD=$h28 rec_write merge-check "$d28" "$(tr_ "$d28")" pass
+refuse 28 "a record whose base line is not on master" "$h28"
+REC_BASE=$(master) REC_HEAD=$h28 rec_write merge-check "$d28" "$(tr_ "$d28")" pass
+timeout 300 bash -c 'cd "$1" && "$2" 28' _ "$M" "$P" >"$T/out" 2>&1 && merged "$h28" && grep -q "earlier tree $(tr_ "$d28" | cut -c1-8) stands" "$T/out" && ck ok ||
+  ck no "a record of the head's own commit with its base on master not kept: $(tail -1 "$T/out")"
 # doc-pr.sh
 D="$M/tools/doc-pr.sh"
 (cd "$M" && "$D" "Bad" tools/pr-merge.sh) >"$T/out" 2>&1 && ck no "doc-pr took a tool" || { grep -q 'not on the docs-only list' "$T/out" && ck ok || ck no "doc-pr tool: $(tail -1 "$T/out")"; }

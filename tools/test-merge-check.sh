@@ -76,9 +76,12 @@ case_ "a failed git status under uhsdr dirty" "FAIL: *uhsdr dirty*" "" STUB_GIT=
 grep -q '^base \|^head ' "$T"/checks/*.merge-check && ck no "a one-parent HEAD writes no base or head line" || ck ok "a one-parent HEAD writes no base or head line"
 c1=$(git -C "$R" rev-parse HEAD); tt=$(git -C "$R" rev-parse 'HEAD^{tree}'); gi() { git -C "$R" -c user.name=t -c user.email=t@example.invalid "$@"; }
 s1=$(gi commit-tree "$tt" -p "$c1" -m side) && mg=$(gi commit-tree "$tt" -p "$c1" -p "$s1" -m merge) && git -C "$R" checkout -q --detach "$mg"
-case_ "a two-parent HEAD" "pass" ""
+case_ "a two-parent HEAD no check ref names" "pass" ""
+grep -q '^base \|^head ' "$T"/checks/*.merge-check && ck no "a merge no check ref names writes no base or head line" || ck ok "a merge no check ref names writes no base or head line"
+git -C "$R" update-ref refs/openpmr/check/7 "$mg"
+case_ "a check commit named by refs/openpmr/check/7" "pass" ""
 bh=$(sed -n '/^tree /,/^result /{/^base \|^head /p}' "$T"/checks/*.merge-check | tr '\n' ' ')
-[ "$bh" = "base $c1 head $s1 " ] && ck ok "a two-parent HEAD records base and head" || ck no "a two-parent HEAD records base and head" "got \"$bh\""
+[ "$bh" = "base $c1 head $s1 " ] && ck ok "a check commit records base and head" || ck no "a check commit records base and head" "got \"$bh\""
 git -C "$R" checkout -q --detach "$c1"
 # busy(): at 99 % CPU a build waits, unless PMR171_BUILD_CPU_WAIT=0 (the merge check's builds); low memory still waits
 b=$(src tools/build-uhsdr.sh | sed -n '/^busy() {/,/^}/p')

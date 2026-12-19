@@ -15,7 +15,8 @@
 # check, which this script runs and records itself. When the head's tree has no merge-check record at all, a passing
 # merge-check record of an earlier tree stands for it if that tree is the tree of one of the head's first-parent
 # ancestors (the walk stops at the first whose tree differs in any other way), or the record's head line names the
-# head or one of those ancestors (tools/pr-check-prep.sh's check of master merged with it), and that tree differs
+# head or one of its own first-parent ancestors not on master, and its base line a commit on master
+# (tools/pr-check-prep.sh's check of master merged with it), and that tree differs
 # from M's only in docs-only plain files (docs_delta in tools/check-record.sh); of the records found the newest counts (a
 # FAIL wins a tie; a record with no well-formed time or result line refuses). Such a delta also needs the public-tree
 # check on the head, as a docs-only pull request does: the docs-only files it adds were never checked. A FAIL record
@@ -164,9 +165,9 @@ if [ $docs = 1 ] && ! rec_pass merge-check "$tree"; then
 fi
 rtree=$tree delta=
 if [ $kind = merge-check ] && [ ! -e "$(rec_dir)/$tree.merge-check" ]; then
-  # an earlier tree's record: only trees of the head's own first-parent history, so a record of another branch's
-  # tree is never tried (a tree id names its content: the same id is the same files, whichever commit holds it)
-  # and records whose head line names one of those commits: checks of an earlier master merged with them
+  # an earlier tree's record: trees of the head's first-parent history (a tree id names its content: the same id is
+  # the same files, whichever commit holds it), and records whose head line names one of the head's own commits (not
+  # on master) and whose base line is on master: tools/pr-check-prep.sh's checks of an earlier master merged with them
   bt= btime= bpaths=
   consider() { # FILE TREE PATHS: keep the newest well-formed record (a FAIL wins a tie)
     local tm
@@ -179,6 +180,7 @@ if [ $kind = merge-check ] && [ ! -e "$(rec_dir)/$tree.merge-check" ]; then
     fi
   }
   anc=$(git rev-list --first-parent --max-count=300 "$sha") || die "can't list #$n's history"
+  own=$(git rev-list --first-parent --max-count=300 "$sha" --not "$master") || die "can't list #$n's own commits"
   for c in $anc; do
     t=$(git rev-parse "$c^{tree}") || break
     [ "$t" = "$tree" ] && continue
@@ -187,10 +189,11 @@ if [ $kind = merge-check ] && [ ! -e "$(rec_dir)/$tree.merge-check" ]; then
     [ -f "$f" ] && consider "$f" "$t" "$paths"
   done
   while IFS= read -r f; do
-    t=$(awk '$1 == "tree" { print $2; exit }' "$f")
-    [[ $t =~ ^[0-9a-f]{40}$ ]] && [ "$t" != "$tree" ] && paths=$(docs_delta "$t" "$tree") || continue
+    t=$(awk '$1 == "tree" { print $2; exit }' "$f") b=$(awk '$1 == "base" { print $2; exit }' "$f")
+    [[ $t =~ ^[0-9a-f]{40}$ && $b =~ ^[0-9a-f]{40}$ ]] && [ "$t" != "$tree" ] && git merge-base --is-ancestor "$b" "$master" 2>/dev/null &&
+      paths=$(docs_delta "$t" "$tree") || continue
     consider "$f" "$t" "$paths"
-  done < <(rec_by_head merge-check $anc)
+  done < <(rec_by_head merge-check $own)
   if [ -n "$bt" ] && rec_pass merge-check "$bt"; then
     rtree=$bt delta=1
     echo "#$n: the head's tree ${tree:0:8} has no merge-check record; the passing record of earlier tree ${bt:0:8} stands, as the trees differ only in these docs-only paths:"

@@ -115,8 +115,10 @@ fails=${fl//$'\n'/;}; add() { case ";$fails;" in *";$1;"*) ;; *) fails=${fails:+
 [ "$jr" = 0 ] || add "lanes joined"; [ -z "$miss" ] || add "missing result lines"
 if [ -z "$fails" ]; then r=pass; else r="FAIL: $fails"; fi
 echo "result $r"
-# a two-parent commit (tools/pr-check-prep.sh's merge) records its parents: tools/pr-merge.sh finds the record by its head
-b0= h0=; if git rev-parse -q --verify "$c0^2" >/dev/null && ! git rev-parse -q --verify "$c0^3" >/dev/null; then
+# tools/pr-check-prep.sh's check commit (two parents, named by a refs/openpmr/check/* ref) records its parents, and
+# tools/pr-merge.sh finds the record by its head; any other merge (master merged into a branch) records neither
+b0= h0=; if [ -n "$(git for-each-ref --points-at "$c0" --format=x refs/openpmr/check/ 2>/dev/null)" ] &&
+  git rev-parse -q --verify "$c0^2" >/dev/null && ! git rev-parse -q --verify "$c0^3" >/dev/null; then
   b0=$(git rev-parse "$c0^1") h0=$(git rev-parse "$c0^2"); fi
 REC_BASE=$b0 REC_HEAD=$h0 rec_write merge-check "$c0" "$t0" "$r" && echo "record $(rec_dir)/$t0.merge-check" || echo "record not written"
 echo "DONE $(date -u +%H:%MZ)"
