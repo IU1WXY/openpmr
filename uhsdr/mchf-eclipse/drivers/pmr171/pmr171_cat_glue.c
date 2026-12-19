@@ -49,6 +49,8 @@ typedef bool uhsdr_bool;
 
 /* UHSDR's FT-817 driver, built beside this glue under its own prefix (pmr171_ft817.c). */
 int        Ft817Cat_InterfaceBufferAddData(uint8_t c);
+int        Ft817Cat_AddDataOn(uint8_t c, uint8_t port);   /* pmr171_ft817.c: the byte and its link */
+uint8_t    Ft817Cat_KeyPort(void);                       /* the link of the command that keyed */
 void       Ft817Cat_HandleProtocol(void);
 uhsdr_bool Ft817Cat_CloneOutStart(void);
 uhsdr_bool Ft817Cat_CloneInStart(void);
@@ -91,7 +93,7 @@ struct pmr171_ft817_link pmr171_ft817_link;
 static int ft817_put(enum cat_iface port, uint8_t c)
 {
     ft817_port = (uint8_t)port;
-    return Ft817Cat_InterfaceBufferAddData(c);
+    return Ft817Cat_AddDataOn(c, (uint8_t)port);
 }
 static uint32_t pmr_last_ms;           /* main loop: when the open frame last grew */
 #define PMR171_FRAME_IDLE_MS 500u      /* a partial frame idle this long is dropped */
@@ -1011,14 +1013,15 @@ uint8_t Pmr171Cat_Ft817Send(uint8_t *buf, uint16_t len)
 /* Main loop (ui_driver.c), never the USB interrupt. */
 static void cat_usb_service(void);
 
-/* The FT-817 driver's loop. A key-up it makes notes the link it came on (the link its bytes
- * last came from), so a later byte on another link doesn't move it (cat-ptt-unplug). */
+/* The FT-817 driver's loop. A key-up it makes notes the link of the command that made it,
+ * tagged when its bytes were queued, so a byte on another link, before the pass or after,
+ * doesn't move it (cat-ptt-unplug). */
 static void ft817_service(void)
 {
     const bool was = Ft817Cat_CatPttActive();
     Ft817Cat_HandleProtocol();
     if (!was && Ft817Cat_CatPttActive())
-        ft817_ptt_iface = (enum cat_iface)ft817_port;
+        ft817_ptt_iface = (enum cat_iface)Ft817Cat_KeyPort();
 }
 
 void CatDriver_HandleProtocol(void)
