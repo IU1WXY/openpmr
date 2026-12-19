@@ -643,8 +643,9 @@ int main(void)
         CHECK(Pmr171Keyer_Fill(3, tone, 100) == KEYER_OK && Pmr171Keyer_Fill(0, z, all - min + 2u) == KEYER_OK
               && Pmr171Keyer_RecRoom(3) == min - 2u && Pmr171Keyer_RecRoom(0) == all - 100u && Pmr171Keyer_RecRoom(4) == 0u,
               "a slot's room counts its own clip: %u", Pmr171Keyer_RecRoom(3));
+        const uint8_t why0 = Pmr171Keyer_RecWhy();   /* the last recording's end, which a refusal leaves */
         CHECK(Pmr171Keyer_RecStart(3) == KEYER_EROOM && !Pmr171Keyer_Recording() && keyer_samples(&K, 3) == 100u
-              && keyer_free(&K) == min - 102u && Pmr171Keyer_RecWhy() == PMR171_KEYER_REC_NONE,
+              && keyer_free(&K) == min - 102u && Pmr171Keyer_RecWhy() == why0,
               "under 1 s of room: refused, the old clip kept: %u samples", keyer_samples(&K, 3));
         CHECK(Pmr171Keyer_Fill(0, z, all - min) == KEYER_OK && Pmr171Keyer_RecRoom(3) == min
               && Pmr171Keyer_RecStart(3) == KEYER_OK && Pmr171Keyer_Recording() && keyer_samples(&K, 3) == 0u,
