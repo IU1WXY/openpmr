@@ -181,6 +181,19 @@ void meters_init(meters_t *m, uint8_t model, uint8_t variant)
 
 bool meters_feed_adc1(meters_t *m, uint16_t bat_count, uint16_t temp_count, uint16_t cal)
 {
+    if (bat_count == METERS_READ_FAILED || temp_count == METERS_READ_FAILED) {
+        if (m->adc1_fail >= 255u || ++m->adc1_fail != METERS_ADC1_FAIL_RUN)
+            return false;
+        /* meter-reads: a run of failed reads ends unknown (refused, the trip), never on the last good value */
+        m->have_bat = m->have_temp = m->have_first = false;
+        m->temp_tried = true;
+        m->battery_10mv = 0;
+        m->bat_sum = 0;
+        m->temp_sum = 0;
+        m->bat_n = 0;
+        return true;
+    }
+    m->adc1_fail = 0;
     m->bat_sum += bat_count;
     m->temp_sum += temp_count;
     if (!m->temp_tried && m->bat_n + 1u == METERS_TEMP_FIRST) {
@@ -221,9 +234,35 @@ bool meters_feed_pwr(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     return meters_feed_pwr_trip(m, fwd_count, rev_count, sensor_null, coupling, fwd_scale, fwd_scale);
 }
 
+static void meters_pwr_restart(meters_t *m)
+{
+    m->fwd_sum = 0;
+    m->rev_sum = 0;
+    m->pwr_n = 0;
+}
+
+void meters_key(meters_t *m, bool keyed)
+{
+    if (keyed != m->keyed) {
+        m->keyed = keyed;
+        meters_pwr_restart(m);
+    }
+}
+
+bool meters_pwr_failing(const meters_t *m)
+{
+    return m->pwr_fail >= METERS_PWR_FAIL_RUN;
+}
+
 bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
                           uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale, uint16_t other_scale)
 {
+    if (fwd_count == METERS_READ_FAILED || rev_count == METERS_READ_FAILED) {
+        if (m->pwr_fail < 255u && ++m->pwr_fail == METERS_PWR_FAIL_RUN)
+            meters_pwr_restart(m);   /* a result after the run holds only reads after it */
+        return false;
+    }
+    m->pwr_fail = 0;
     m->fwd_sum += fwd_count;
     m->rev_sum += rev_count;
     if (++m->pwr_n < METERS_PWR_SAMPLES)
@@ -251,9 +290,7 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     const float k = f ? x1 * (f / 100.0f) : NAN;
     m->trip_fwd_w = (k != k || shown != shown) ? NAN : (shown > k ? shown : k);
     m->have_pwr = true;
-    m->fwd_sum = 0;
-    m->rev_sum = 0;
-    m->pwr_n = 0;
+    meters_pwr_restart(m);
     return true;
 }
 

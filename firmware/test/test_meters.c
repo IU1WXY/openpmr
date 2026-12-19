@@ -393,6 +393,127 @@ static void test_txlast(void)
     CHECK(r.flags == (METERS_TXL_KEYED | METERS_TXL_HEAT | 3u << 8), "heat guard flag 0x%x", r.flags);
 }
 
+/* meter-reads: one pair into the meters as the glue feeds it: meters_key first, then the counts */
+static bool rd_feed(meters_t *m, bool keyed, uint16_t fwd, uint16_t rev)
+{
+    meters_key(m, keyed);
+    return meters_feed_pwr_trip(m, fwd, rev, 100, 100, 100, 100);
+}
+static void test_reads_keyup(void)
+{
+    meters_t m, ref;
+    meters_init(&ref, METERS_PMR171, METERS_ANY_VARIANT);
+    for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+        (void)rd_feed(&ref, true, 800, 80);
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    for (unsigned i = 0; i < METERS_PWR_SAMPLES - 1u; i++)
+        CHECK(!rd_feed(&m, false, 3, 3), "receive read %u: no result yet", i);
+    unsigned n = 0;
+    bool done = false;
+    while (!done && n < 20u) {
+        done = rd_feed(&m, true, 800, 80);
+        n++;
+    }
+    CHECK(n == METERS_PWR_SAMPLES, "the first TX result after %u TX reads, want %u", n, METERS_PWR_SAMPLES);
+    CHECK(m.pwr.fwd_count == ref.pwr.fwd_count && m.pwr.rev_count == ref.pwr.rev_count && m.pwr.fwd_w == ref.pwr.fwd_w,
+          "the first TX result holds TX reads only: fwd %.1f, want %.1f", m.pwr.fwd_count, ref.pwr.fwd_count);
+    for (unsigned i = 0; i < 2u; i++)
+        (void)rd_feed(&m, true, 800, 80);
+    n = 0; done = false;
+    while (!done && n < 20u) {
+        done = rd_feed(&m, false, 3, 3);
+        n++;
+    }
+    CHECK(n == METERS_PWR_SAMPLES && m.pwr.fwd_count == 3.0f, "the unkey restarts it too: %u reads, fwd %.1f", n, m.pwr.fwd_count);
+}
+static void test_reads_failed(void)
+{
+    meters_t m, ref;
+    meters_init(&ref, METERS_PMR171, METERS_ANY_VARIANT);
+    for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+        (void)rd_feed(&ref, true, 800, 80);
+    /* a single failed read (the glue gave 0 before) is dropped: the result waits for a fifth good read */
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    bool done = false;
+    unsigned good = 0;
+    for (unsigned i = 0; i < 6u; i++) {
+        const bool fail = i == 2u;
+        done = rd_feed(&m, true, fail ? METERS_READ_FAILED : 800, fail ? 80 : 80);
+        good += !fail;
+        CHECK(done == (good == METERS_PWR_SAMPLES && !fail), "read %u: result %d", i, done);
+    }
+    CHECK(m.pwr.fwd_count == ref.pwr.fwd_count && m.pwr.fwd_w == ref.pwr.fwd_w && !meters_pwr_failing(&m),
+          "a failed forward read is not averaged: fwd %.1f, want %.1f", m.pwr.fwd_count, ref.pwr.fwd_count);
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    for (unsigned i = 0; i < 6u; i++)
+        done = rd_feed(&m, true, 800, i == 0u ? METERS_READ_FAILED : 80);
+    CHECK(done && m.pwr.rev_count == ref.pwr.rev_count, "a failed reflected read is not averaged: rev %.1f", m.pwr.rev_count);
+    /* a real 0 count is a reading: averaged in */
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+        done = rd_feed(&m, true, 800, 0);
+    CHECK(done && m.pwr.rev_count == 0.0f, "a 0 reflected count counts: rev %.1f", m.pwr.rev_count);
+    /* a run of failures: failing from the METERS_PWR_FAIL_RUN-th on, no result, and a result after it holds
+     * only reads after it */
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    for (unsigned i = 0; i < 3u; i++)
+        (void)rd_feed(&m, true, 100, 10);
+    for (unsigned i = 1; i <= 300u; i++) {
+        CHECK(!rd_feed(&m, true, METERS_READ_FAILED, METERS_READ_FAILED), "failed read %u: no result", i);
+        CHECK(meters_pwr_failing(&m) == (i >= METERS_PWR_FAIL_RUN), "failed read %u: failing %d", i, meters_pwr_failing(&m));
+    }
+    unsigned n = 0;
+    done = false;
+    while (!done && n < 20u) {
+        done = rd_feed(&m, true, 800, 80);
+        n++;
+        CHECK(!meters_pwr_failing(&m), "a good read ends the run");
+    }
+    CHECK(n == METERS_PWR_SAMPLES && m.pwr.fwd_count == ref.pwr.fwd_count,
+          "after the run: %u reads, fwd %.1f, want %.1f", n, m.pwr.fwd_count, ref.pwr.fwd_count);
+}
+/* meter-reads: battery and NTC reads that keep failing end unknown, never on the last good value */
+static bool adc1_fail;
+static uint16_t adc1_read(uint8_t adc, uint8_t ch)
+{
+    return adc1_fail ? METERS_READ_FAILED : tick_read(adc, ch);
+}
+static void test_reads_adc1(void)
+{
+    meters_t m;
+    int16_t d;
+    tick_ntc = ntc_count_for(30);
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    adc1_fail = false;
+    uint32_t ms = 0;
+    (void)meters_tick(&m, ms, adc1_read, 100);
+    bool avg = false;
+    for (unsigned i = 0; i < METERS_BAT_SAMPLES; i++)
+        avg = meters_tick(&m, ms += METERS_READ_MS, adc1_read, 100);
+    CHECK(avg && meters_pa_temp_c(&m, &d) && d == 30 && m.battery_10mv != 0, "a good average first");
+    const uint32_t bat = m.battery_10mv;
+    adc1_fail = true;
+    for (unsigned i = 1; i < METERS_ADC1_FAIL_RUN; i++) {
+        CHECK(!meters_tick(&m, ms += METERS_READ_MS, adc1_read, 100), "failed read %u: nothing new", i);
+        CHECK(meters_pa_temp_c(&m, &d) && d == 30 && m.battery_10mv == bat, "failed read %u: dropped, the average stands", i);
+    }
+    CHECK(meters_tick(&m, ms += METERS_READ_MS, adc1_read, 100), "the run's end is news (the glue sets the battery)");
+    CHECK(!meters_pa_temp_c(&m, &d) && !meters_fan_temp_c(&m, &d) && meters_temp_failed(&m) && m.battery_10mv == 0,
+          "after %u failed reads: temperature and battery unknown", METERS_ADC1_FAIL_RUN);
+    for (unsigned i = 0; i < 100u; i++)
+        CHECK(!meters_tick(&m, ms += METERS_READ_MS, adc1_read, 100), "still failing: nothing new");
+    CHECK(!meters_pa_temp_c(&m, &d) && m.battery_10mv == 0, "still unknown");
+    adc1_fail = false;
+    unsigned n = 0;
+    avg = false;
+    while (!avg && n < 100u) {
+        avg = meters_tick(&m, ms += METERS_READ_MS, adc1_read, 100);
+        n++;
+    }
+    CHECK(n == METERS_BAT_SAMPLES && meters_pa_temp_c(&m, &d) && d == 30 && m.battery_10mv == bat,
+          "back after a full average of good reads: %u", n);
+}
+
 int main(void)
 {
     test_temp_row();
@@ -402,6 +523,9 @@ int main(void)
     test_followup();
     test_fix67();
     test_txlast();
+    test_reads_keyup();
+    test_reads_failed();
+    test_reads_adc1();
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
     for (unsigned m = 0; m < 8; m++)
         for (unsigned v = 0; v <= 3; v++) {
