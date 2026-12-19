@@ -26,6 +26,7 @@
     say('Reading the radio...');
     try {
       try { conn = await B.connectSerial(port); } catch (e) {
+        if (e.code === 'lines') throw e;                    // the port did open: its own words only
         throw new Error('The port didn\'t open: ' + e.message + ' If this page is connected to it, disconnect first.');
       }
       const doc = await B.backup(conn.link, {
@@ -38,6 +39,7 @@
       say(e.message);
     } finally {
       if (conn) await conn.close();
+      $('sb-txoff').checked = false;                        // TX-EN can come back on at a power-up: ask each time
       $('sb-start').disabled = false; $('sb-progress').hidden = true;
     }
   });

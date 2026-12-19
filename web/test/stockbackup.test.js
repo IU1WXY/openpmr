@@ -231,3 +231,52 @@ test('Web Serial: when the lines can\'t be set low, the port closes and nothing 
   assert.deepEqual(log, ['open 115200', 'close']);
   assert.equal(radio.got.length, 0);
 });
+
+// The page section (stockbackup-ui.js) in a stand-in page: just the elements, events and APIs it uses.
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+function page(port) {
+  const el = {}, saved = [], asked = [];
+  const make = () => ({ checked: false, disabled: false, hidden: true, value: '', textContent: '', files: [], on: {},
+    addEventListener(t, f) { this.on[t] = f; }, click() { return this.on.click && this.on.click(); } });
+  for (const id of ['sb-start', 'sb-txoff', 'sb-progress', 'sb-say', 'sb-holds', 'sb-version', 'sb-open', 'sb-file']) el[id] = make();
+  const ctx = {
+    document: { getElementById: id => el[id], createElement: () => ({ click() { saved.push(this.download); } }) },
+    navigator: { serial: { requestPort: async o => { asked.push(o); return port; } } },
+    URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} }, Blob: class {}, setTimeout, clearTimeout,
+  };
+  ctx.window = ctx; ctx.StockBackup = B;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'stockbackup-ui.js'), 'utf8'), ctx);
+  return { el, saved, asked };
+}
+
+test('page: the TX-EN box must be ticked, the picker asks only for the radio, and the box clears after each read', async () => {
+  const radio = new FakeStock(), log = [];
+  const { port, push } = fakePort(radio, log);
+  radio.attach({ feed: b => push({ value: b, done: false }) });
+  const p = page(port);
+  await p.el['sb-start'].click();
+  assert.equal(p.asked.length, 0, 'no port asked for without the tick');
+  assert.match(p.el['sb-say'].textContent, /TX-EN off/);
+  p.el['sb-txoff'].checked = true;
+  await p.el['sb-start'].click();
+  assert.equal(JSON.stringify(p.asked), JSON.stringify([{ filters: [{ usbVendorId: 0x5680, usbProductId: 0x5740 }] }]));   // objects from the page's own realm
+  assert.equal(p.saved.length, 1);
+  assert.match(p.el['sb-say'].textContent, /^Saved 1000 channels/);
+  assert.equal(p.el['sb-txoff'].checked, false, 'ticked again for the next read');
+  await p.el['sb-start'].click();
+  assert.equal(p.asked.length, 1);
+});
+
+test('page: when the lines can\'t be set, it shows that error\'s own words, and the box clears', async () => {
+  const radio = new FakeStock(), log = [];
+  const { port } = fakePort(radio, log, () => { throw new Error('NetworkError'); });
+  const p = page(port);
+  p.el['sb-txoff'].checked = true;
+  await p.el['sb-start'].click();
+  assert.match(p.el['sb-say'].textContent, /^The page couldn't set the port's RTS and DTR lines low/);
+  assert.doesNotMatch(p.el['sb-say'].textContent, /didn't open|disconnect/);
+  assert.equal(p.el['sb-txoff'].checked, false);
+  assert.equal(radio.got.length, 0);
+});
