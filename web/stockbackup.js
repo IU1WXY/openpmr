@@ -203,11 +203,13 @@
 
   // Web Serial: opens the port (the USB-C serial port ignores the baud rate) and feeds the link from it. Opening raises
   // DTR and RTS, and an RTS rise can key a stock radio (docs/reports/stock-protocol-bench.md), so both go low before
-  // any byte is written; if they can't be set, the port closes and nothing is sent.
+  // any byte is written; if they can't be set, the port closes and nothing is sent. The call is made twice: on Windows
+  // (Chrome 159, a stock V3.7.2 radio, watched over SWD, #161) one call brought only DTR low and RTS stayed high until
+  // the port closed, with no error; the same call twice brought both low in 5 tries of 5. TX-EN stays the guard.
   const LINES_LOW = Object.freeze({ dataTerminalReady: false, requestToSend: false });
   async function connectSerial(port, opts) {
     await port.open({ baudRate: 115200 });
-    try { await port.setSignals(LINES_LOW); } catch (e) {
+    try { await port.setSignals(LINES_LOW); await port.setSignals(LINES_LOW); } catch (e) {
       try { await port.close(); } catch (e2) { /* gone */ }
       throw new StockError('lines', 'The page couldn\'t set the port\'s RTS and DTR lines low, so it closed the port and sent nothing. Try another browser or computer.');
     }

@@ -214,14 +214,14 @@ function fakePort(radio, log, signals) {
   return { port, push };
 }
 
-test('Web Serial: DTR and RTS go low before the first byte, and again before the port closes', async () => {
+test('Web Serial: DTR and RTS go low twice before the first byte (one call left RTS high on Windows), and again before the port closes', async () => {
   const radio = new FakeStock(), log = [];
   const { port, push } = fakePort(radio, log);
   const conn = await B.connectSerial(port, { timeout: 20, tries: 2 });
   radio.attach({ feed: b => push({ value: b, done: false }) });
   assert.equal((await conn.link.read(0x53))[0], 6);
   await conn.close();
-  assert.deepEqual(log, ['open 115200', 'lines false false', 'write', 'lines false false', 'reader free', 'writer free', 'close']);
+  assert.deepEqual(log, ['open 115200', 'lines false false', 'lines false false', 'write', 'lines false false', 'reader free', 'writer free', 'close']);
 });
 
 test('Web Serial: when the lines can\'t be set low, the port closes and nothing is written', async () => {
