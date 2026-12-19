@@ -25,5 +25,25 @@ Brief: `~/.local/state/openpmr/briefs/acall-trip.md`. Branch `acall-trip`, from 
 Pass: TXPR_WATT_HIGH (ends ACL_E_TRIP, its text). Fail: TOT, VSWR_HIGH, HIGH_TEMP, NO_TEMP, NO_CLOCK, NO_SWR, each ended
 as ACL_E_DROP (9) with no note (two checks each). TX ends in every case (the sender's queue cleared once).
 
-## Next
-Fix: a per-trip counter in the protection glue that ACALL reads beside `pmr171_txr_count`.
+## Fix (4d6c3ee1)
+
+- `pmr171_txprotect_glue.c/.h`: `pmr171_txpr_trip_count` and `pmr171_txpr_trip_last` (the txpr_reason_t), set once per
+  trip where the tick handles `out.tripped` (the latch is set once per trip, so it counts each trip once).
+- `pmr171_acall_glue.c`: `send()` stores the trip count beside `txr_at`; the poll ends the run when either count moved,
+  the reason taken from the trip when the trip count moved (txr_from_txpr), else from `pmr171_txr_last` as before.
+  TXR_TOT ends as ACL_E_TXTIMER, the rest as ACL_E_TRIP, the reason's text as the note.
+- `pmr171_txr_count` is unchanged: same writer, same meaning. `tools/panelsim/main/stubs.c` defines the two new
+  counters, as it does `pmr171_txr_count` (panelsim builds the ACALL glue, not the protection glue).
+- The test's trip model now counts the trip too, as the glue does after the fix. Its run on 4d6c3ee1: 127 checks, 0 failed.
+
+## Checks on 4d6c3ee1
+
+- `build/test_acall_glue`: 127 checks, 0 failed (before the fix, on 604430ff: 12 failed, above).
+- `tools/build-uhsdr.sh firmware-pmr171`: rc=0, errors=0, warnings=36, none in the changed files; flash guard 59 checks, 0 failed.
+- Not run: panelsim (heavy; its change is two variable definitions), the full host suite (merge check's job).
+
+## Notes
+
+- 604430ff put the report's first version in the same commit as the test; docs should have gone in a commit of their own.
+- Not known: whether the radio ever reported these trips right before the fix through a refused key-up landing first
+  (finding 3). The bench would show it with an ACALL run and a short TOT; no radio was used here.
