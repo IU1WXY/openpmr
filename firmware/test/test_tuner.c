@@ -513,6 +513,35 @@ int main(void)
     CHECK(tun_band(1900000u) == 0 && tun_band(28500000u) == 9 && tun_band(70200000u) == 11 && tun_band(15000000u) == TUN_NO_BAND, "bands");
     CHECK(tun_swr_x100(10, 0) == 100 && tun_swr_x100(0.1f, 0) == TUN_SWR_INF && tun_swr_x100(1, 1) == TUN_SWR_INF, "swr");
     CHECK(tun_start(&T, 1000000u) == TUN_RES_RANGE && tun_start(&T, 144000000u) == TUN_RES_RANGE, "range");
+    {   /* fix-133-tune (review of #133, 2): a band with no measured tune step refuses the tune, unkeyed */
+        static const uint8_t want[TUN_BANDS] = { 8, 9, 0, 14, 0, 14, 13, 0, 0, 0, 0, 0 };   /* power-steps-16dec.md */
+        static const uint32_t mid[TUN_BANDS] = { 1900000u, 3700000u, 5350000u, 7100000u, 10120000u, 14200000u,
+                                                 18100000u, 21200000u, 24940000u, 28500000u, 50200000u, 70200000u };
+        for (uint8_t b = 0; b < TUN_BANDS; b++) {
+            setup(&T, &pc, &cfg);
+            const _Bool pol = txp_check(&pc.pol, mid[b], TXP_MODE_CW) == TXP_OK;   /* the policy first (4 m by default) */
+            const tun_result_t r = tun_start(&T, mid[b]);
+            CHECK(L->tune_step[b] == want[b] && tun_tune_step_known(L, mid[b]) == (want[b] != 0)
+                  && r == (!pol ? TUN_RES_POLICY : want[b] ? TUN_RES_NONE : TUN_RES_NO_STEP),
+                  "band %u: step %u, policy %d, start %d", b, L->tune_step[b], pol, r);
+            if (r != TUN_RES_NONE) {
+                tun_in_t in0; memset(&in0, 0, sizeof in0); in0.dt_ms = 10; in0.power_is_lowest = 1;
+                tun_tick(&T, &in0, &out);
+                CHECK(!out.key && !out.relays_changed && !out.power_lowest && T.state == TUN_BYPASSED && !tun_swr_trip_held(&T),
+                      "band %u: refused, nothing keyed or moved", b);
+            }
+        }
+        setup(&T, &pc, &cfg);
+        CHECK(tun_start(&T, 15000000u) == TUN_RES_NO_STEP && !tun_tune_step_known(L, 15000000u), "no band: refused");
+        CHECK(!strcmp(tun_result_text(TUN_RES_NO_STEP), "Tune power not measured here"), "its text");
+    }
+    /* the searches below run on every band: a copy of the row with a step everywhere (the search never reads it) */
+    static tun_layout_t Lsteps;
+    const tun_layout_t *const Lreal = L;
+    Lsteps = *L;
+    for (uint8_t b = 0; b < TUN_BANDS; b++)
+        if (!Lsteps.tune_step[b]) Lsteps.tune_step[b] = 1;
+    L = &Lsteps;
 
     /* simulated loads */
     static const double freqs[] = { 1.9e6, 3.6e6, 7.1e6, 14.2e6, 21.2e6, 28.5e6, 50.2e6 };
@@ -780,6 +809,7 @@ int main(void)
                   && T.relays == (L->bypass ^ L->invert) && !bm(tun_band((uint32_t)fb[f]))->stored,
                   "50 ohm on %.1f MHz: bypass kept after 1 reading, result %d, %u readings, best %u", fb[f] / 1e6, T.result, T.reads, T.best_swr);
         }
+        L = Lreal;   /* the measured row again */
         static const uint16_t sb2[] = { 200, 250 };   /* bypass 2.00, every set 2.50: both within 3.15 */
         seq = sb2; seq_n = 2;
         setup(&T, &pc, &cstock); tun_start(&T, 14200000u); run(&T, &s50, 0, 0, TXPR_OK, &pc);
@@ -870,7 +900,9 @@ int main(void)
                 txp_set_tx_lock(&pc.pol, (_Bool)lock);
                 txp_result_t want = txp_check(&pc.pol, probe[i], TXP_MODE_CW);
                 tun_result_t got = tun_start(&T, probe[i]);
-                CHECK((want == TXP_OK) == (got == TUN_RES_NONE) && (got != TUN_RES_POLICY || T.refused == want),
+                const _Bool step = tun_tune_step_known(L, probe[i]);   /* fix-133-tune: after the policy, the step */
+                CHECK((want == TXP_OK && step) == (got == TUN_RES_NONE) && (got != TUN_RES_POLICY || T.refused == want)
+                      && (got != TUN_RES_NO_STEP || (want == TXP_OK && !step)),
                       "range %u lock %d %u Hz: policy %d, tuner %d", range, lock, probe[i], want, got);
             }
     setup(&T, &pc, &cfg);

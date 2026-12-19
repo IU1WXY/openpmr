@@ -80,6 +80,8 @@ typedef struct {
     uint16_t bat_high_off_10mv[2];  /* at or below: no longer high */
     uint8_t  swr_trip_count;     /* results in a row over the threshold */
     uint8_t  vu_watt_cap_w;      /* watt-protect (Q6): at or above vu_from_hz, the watt protection acts at the smaller of the setting and this */
+    uint8_t  swr_tune_max;       /* fix-133-tune: during a tune (swr_tune) the SWR trip acts over this SWR, or over
+                                  * VSWR-THRESHOLD when that is higher; 0: VSWR-THRESHOLD (the trip as outside a tune) */
 } txpr_board_t;
 
 const txpr_board_t *txpr_board(uint8_t model, uint8_t variant);
@@ -91,6 +93,8 @@ typedef struct {
     _Bool    swr_new;        /* a new SWR result this tick */
     float    swr;            /* that result */
     _Bool    swr_scan;       /* the VSWR scan is running: no SWR trip */
+    _Bool    swr_tune;       /* a tune runs (tun_swr_trip_held): the SWR trip only over the board's swr_tune_max,
+                              * its count kept across the tune's key-ups; no SWR watchdog, as in the scan */
     _Bool    temp_known;
     int16_t  temp_c;
     _Bool    bat_known;
@@ -125,6 +129,7 @@ typedef struct {
     _Bool    hot, low, high; /* the bounds' states, with their hysteresis */
     _Bool    was_keyed, hot_keyed;
     uint8_t  swr_count;
+    uint8_t  tune_count;     /* fix-133-tune: results in a row over swr_tune_max during a tune, across its key-ups */
     uint8_t  watt_count;     /* results in a row over the watt limit */
     uint8_t  watt_limit;     /* at the last watt trip: the limit, W */
     _Bool    watt_vu;        /*   and 1 when the V/UHF cap set it */

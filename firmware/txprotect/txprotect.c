@@ -17,7 +17,8 @@
  * TBR-119 and Q900: model ids and limits unknown, so no rows: key-up refused. */
 static const txpr_board_t rows[] = {
     { TXPR_PMR171, TXPR_ANY_VARIANT, 1, -40, 125, 70, 6, 5, 100, 5000, 550, 552,
-      100000000u, { 1801, 1751 }, { 1799, 1749 }, 25, 6 },
+      100000000u, { 1801, 1751 }, { 1799, 1749 }, 25, 6,
+      10 },   /* fix-133-tune: the top of VSWR-THRESHOLD's range (2-10), not measured: for the owner to confirm */
 };
 
 const txpr_board_t *txpr_board(uint8_t model, uint8_t variant)
@@ -95,6 +96,8 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     p->clock_last = in->clock;
     p->clock_seen = 1;
     p->was_keyed = keyed;
+    if (!in->swr_tune)
+        p->tune_count = 0;   /* a tune's count runs across its key-ups, never past its end */
 
     const _Bool swr_ok = in->swr_threshold >= TXPR_SWR_MIN && in->swr_threshold <= TXPR_SWR_MAX;
     const _Bool tot_ok = in->tot_s >= TXPR_TOT_MIN && in->tot_s <= TXPR_TOT_OFF;
@@ -134,7 +137,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         if (p->latch == TXPR_OK && (!temp_ok || p->hot))
             p->latch = temp_ok ? TXPR_HIGH_TEMP : TXPR_NO_TEMP;
         /* the SWR result watchdog, with the threshold on and outside the scan */
-        if (in->swr_new || in->swr_scan || !swr_ok)
+        if (in->swr_new || in->swr_scan || in->swr_tune || !swr_ok)
             p->swr_wait_ms = 0;
         else if ((p->swr_wait_ms = sat_add(p->swr_wait_ms, in->dt_ms - pre)) >= TXPR_SWR_STALL_MS
                  && p->latch == TXPR_OK)
@@ -143,6 +146,20 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
             /* a watchdog tripped: no SWR count or timer this tick */
         } else if (in->swr_scan) {
             p->swr_count = 0;        /* no trip during the VSWR scan */
+        } else if (in->swr_tune) {
+            /* fix-133-tune (review of #133): a tune keys at the band's tune step (about 4-6 W on the 16 Dec
+             * meter) into sets far from a match: only readings over the tune's limit trip, counted across
+             * the re-keys, which each start swr_count afresh */
+            const uint8_t lim = b->swr_tune_max > in->swr_threshold ? b->swr_tune_max : in->swr_threshold;
+            p->swr_count = 0;
+            if (in->swr_new && swr_ok) {
+                if (!swr_over(in->swr, lim))
+                    p->tune_count = 0;
+                else if (++p->tune_count >= b->swr_trip_count) {
+                    p->tune_count = 0;
+                    p->latch = TXPR_VSWR_HIGH;
+                }
+            }
         } else if (in->swr_new && swr_ok) {
             if (!swr_over(in->swr, in->swr_threshold))
                 p->swr_count = 0;

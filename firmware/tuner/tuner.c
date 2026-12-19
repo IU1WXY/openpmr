@@ -109,6 +109,12 @@ uint8_t tun_tune_step(const tun_layout_t *lay, uint32_t hz)
     return lay && b < TUN_BANDS && lay->tune_step[b] ? lay->tune_step[b] : 1u;
 }
 
+_Bool tun_tune_step_known(const tun_layout_t *lay, uint32_t hz)
+{
+    const uint8_t b = tun_band(hz);
+    return lay && b < TUN_BANDS && lay->tune_step[b];
+}
+
 /* tune-power: a new set goes out unkeyed: the key drops, the relays move and settle, the key-up comes back
  * through P_PREP (the policy asked again) and P_KEY; unchanged relays stay keyed. */
 static void rekey(tun_t *t)
@@ -549,6 +555,7 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
     if (!t->port.check) { t->refused = TXP_REFUSED_HW_BOUND; return TUN_RES_POLICY; }
     t->refused = t->port.check(t->port.ctx, hz);
     if (t->refused != TXP_OK) return TUN_RES_POLICY;     /* nothing tuned, nothing moved */
+    if (!tun_tune_step_known(t->lay, hz)) return TUN_RES_NO_STEP;   /* fix-133-tune: never at a power not measured */
     t->hz = hz;
     t->band = tun_band(hz);
     _Bool near = 0;
@@ -772,7 +779,7 @@ const char *tun_result_text(tun_result_t r)
         "Time limit: bypassed", "TX not allowed here", "Protection tripped", "Stopped",
         "PTT pressed", "Power not lowest", "Radio left TX", "No forward power",
         "No tuner on this model", "Outside the tuner's range", "Tuning", "Bad tuner setting",
-        "Bypass within limit",
+        "Bypass within limit", "Tune power not measured here",
     };
     return (unsigned)r < TUN_RES_COUNT ? txt[r] : "?";
 }

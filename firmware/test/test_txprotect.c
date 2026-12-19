@@ -186,6 +186,36 @@ static void test_swr(void)
     swr(14.0f, 1); CHECK(out.unkey, "then 25 trips");
 }
 
+/* fix-133-tune (review of #133): during a tune the SWR trip acts only over the board's tune limit, its
+ * count kept across the tune's key-ups; a reading at the limit, or the tune's end, starts it afresh */
+static void test_swr_tune(void)
+{
+    const txpr_board_t *b = txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT);
+    CHECK(b->swr_tune_max == 10, "PMR-171 tune limit 10: %u", b->swr_tune_max);
+    fresh(); swr_auto = 0; tick(); key(); in.swr_tune = 1;
+    swr(10.0f, 100); CHECK(!out.unkey, "tune: 10 at the tune limit, threshold 3: no trip");
+    swr(14.0f, 24); CHECK(!out.unkey, "tune: 24 over the tune limit: no trip");
+    swr(10.0f, 1); swr(14.0f, 24); CHECK(!out.unkey, "tune: one at the limit starts the count afresh");
+    swr(14.0f, 1); CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "tune: 25 over the tune limit trip");
+    fresh(); swr_auto = 0; tick(); in.swr_tune = 1;
+    for (int k = 0; k < 4; k++) {   /* the tune's re-keys: 6 results each, unkeyed between */
+        key(); swr(14.0f, 6); in.keyed = 0; tick();
+    }
+    CHECK(out.tripped == TXPR_OK && txpr_keyup(&p) == TXPR_OK, "tune: 24 over across 4 key-ups: no trip yet");
+    key(); swr(14.0f, 1); CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "tune: the 25th, after a re-key, trips");
+    fresh(); swr_auto = 0; tick(); in.swr_tune = 1; key(); swr(NAN, 25);
+    CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "tune: unknown SWR counts as over");
+    fresh(); swr_auto = 0; tick(); in.swr_tune = 1; key(); swr(14.0f, 24);
+    in.swr_tune = 0; tick(); in.swr_tune = 1; key(); swr(14.0f, 24);
+    CHECK(!out.unkey, "tune: a tune's end starts the count afresh");
+    fresh(); swr_auto = 0; tick(); key(); in.swr_tune = 1; ticks(100);
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "tune: no SWR watchdog, as before");
+    fresh(); swr_auto = 0; tick(); key(); in.swr_tune = 1; in.swr_scan = 1;
+    swr(14.0f, 100); CHECK(!out.unkey, "the VSWR scan wins: no trip");
+    fresh(); swr_auto = 0; tick(); key(); in.swr_tune = 0; swr(3.5f, 25);
+    CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "outside a tune: the threshold's trip unchanged");
+}
+
 /* power-limit: forward power over the band's limit, the SWR trip's count in a row, trips */
 static void watt(float w, unsigned n) { in.swr_new = 1; in.swr = 1.0f; in.fwd_w = w; while (n--) tick(); in.swr_new = 0; }
 static void test_watt(void)
@@ -555,6 +585,7 @@ int main(void)
     test_temp_store();
     test_battery();
     test_swr();
+    test_swr_tune();
     test_watt();
     test_range1_above12();
     test_step_down();
