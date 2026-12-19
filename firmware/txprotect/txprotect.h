@@ -94,7 +94,8 @@ typedef struct {
     float    swr;            /* that result */
     _Bool    swr_scan;       /* the VSWR scan is running: no SWR trip */
     _Bool    swr_tune;       /* a tune runs (tun_swr_trip_held): the SWR trip only over the board's swr_tune_max,
-                              * its count kept across the tune's key-ups; no SWR watchdog, as in the scan */
+                              * its count kept across the tune's key-ups; no SWR watchdog, as in the scan;
+                              * the watt trip's count and the TX timer kept across them too (fix-133-watt) */
     _Bool    temp_known;
     int16_t  temp_c;
     _Bool    bat_known;
@@ -131,10 +132,12 @@ typedef struct {
     uint8_t  swr_count;
     uint8_t  tune_count;     /* fix-133-tune: results in a row over swr_tune_max during a tune, across its key-ups */
     uint8_t  watt_count;     /* results in a row over the watt limit */
+    uint8_t  tune_watt_count; /* fix-133-watt: during a tune, results in a row over the watt limit, across its key-ups */
     uint8_t  watt_limit;     /* at the last watt trip: the limit, W */
     _Bool    watt_vu;        /*   and 1 when the V/UHF cap set it */
     uint16_t watt_read_dw;   /*   and the reading, 0.1 W (capped at 99.9 W) */
     uint32_t tx_ms;
+    uint32_t tune_tx_ms;     /* fix-133-watt: during a tune, the keyed time across its key-ups; 0 outside a tune */
     txpr_reason_t keyup;
 } txpr_t;
 

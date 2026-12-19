@@ -96,8 +96,11 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     p->clock_last = in->clock;
     p->clock_seen = 1;
     p->was_keyed = keyed;
-    if (!in->swr_tune)
-        p->tune_count = 0;   /* a tune's count runs across its key-ups, never past its end */
+    if (!in->swr_tune) {     /* a tune's counts run across its key-ups, never past its end */
+        p->tune_count = 0;
+        p->tune_watt_count = 0;   /* fix-133-watt */
+        p->tune_tx_ms = 0;
+    }
 
     const _Bool swr_ok = in->swr_threshold >= TXPR_SWR_MIN && in->swr_threshold <= TXPR_SWR_MAX;
     const _Bool tot_ok = in->tot_s >= TXPR_TOT_MIN && in->tot_s <= TXPR_TOT_OFF;
@@ -169,25 +172,30 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
             }
         }
         /* the watt protection (watt-protect): always on, as the SWR trip; the SWR trip's count of results
-         * in a row over it, during the scan and tune too; its limit from txpr_watt_limit */
+         * in a row over it, during the scan and tune too; its limit from txpr_watt_limit. fix-133-watt: during
+         * a tune the count runs across the tune's re-keys (tune_watt_count), as the SWR trip's does */
         if (p->latch == TXPR_OK && in->swr_new) {
             const uint8_t lim = txpr_watt_limit(b, in->watt_w, in->freq_hz);
             const _Bool vu = watt_ok && lim < in->watt_w;   /* the V/UHF cap set it */
+            uint8_t *const wc = in->swr_tune ? &p->tune_watt_count : &p->watt_count;
             if (in->fwd_w <= (float)lim)          /* NaN is not: counts as over (fail safe) */
-                p->watt_count = 0;
-            else if (++p->watt_count >= b->swr_trip_count) {
-                p->watt_count = 0;
+                *wc = 0;
+            else if (++*wc >= b->swr_trip_count) {
+                *wc = 0;
                 p->latch = TXPR_WATT_HIGH;
                 p->watt_limit = lim;
                 p->watt_vu = vu;
                 p->watt_read_dw = !(in->fwd_w < 99.9f) ? 999u : (uint16_t)(in->fwd_w * 10.0f + 0.5f);
             }
         }
-        /* the timer at every power level; out of range: the longest limit */
+        /* the timer at every power level; out of range: the longest limit. fix-133-watt: during a tune the
+         * keyed time also adds up across the tune's re-keys (tune_tx_ms; 0 outside a tune) */
         const uint8_t tot = tot_ok ? in->tot_s : TXPR_TOT_MAX;
         if (p->latch == TXPR_OK && tot <= TXPR_TOT_MAX) {
             p->tx_ms = sat_add(p->tx_ms, in->dt_ms);
-            if (p->tx_ms >= (uint32_t)tot * 1000u)
+            if (in->swr_tune)
+                p->tune_tx_ms = sat_add(p->tune_tx_ms, in->dt_ms);
+            if (p->tx_ms >= (uint32_t)tot * 1000u || p->tune_tx_ms >= (uint32_t)tot * 1000u)
                 p->latch = TXPR_TOT;
         }
         if (p->latch != TXPR_OK)

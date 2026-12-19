@@ -938,8 +938,12 @@ int main(void)
     none = (sim_t){ 7.1e6, 1.0 - I * 800, 1.0f };
     c2 = cfg; c2.step_limit = 20; setup(&T, &pc, &c2); tun_start(&T, 7100000u); run(&T, &none, 0, 0, TXPR_OK, &pc);
     CHECK(T.result == TUN_RES_STEPS && T.reads == 20 && T.state == TUN_BYPASSED, "step limit bypasses");
-    c2 = cfg; c2.time_limit_ms = 2000; setup(&T, &pc, &c2); tun_start(&T, 7100000u); run(&T, &none, 0, 0, TXPR_OK, &pc);
+    c2 = cfg; c2.time_limit_ms = 2000; setup(&T, &pc, &c2); tun_start(&T, 7100000u);
+    run_t rt = run(&T, &none, 0, 0, TXPR_OK, &pc);
     CHECK(T.result == TUN_RES_TIME && T.keyed_ms <= 2000 && T.state == TUN_BYPASSED, "time limit bypasses");
+    /* fix-133-watt (#133): the tune's time counts across its re-keys, never from the last key-up */
+    CHECK(rt.key_ups > 1 && T.run_ms >= 2000 && rt.ticks <= 201, "time limit across %d key-ups: %u ms, %d ticks",
+          rt.key_ups, (unsigned)T.run_ms, rt.ticks);
     sim_t weak = { 14.2e6, 100.0 + I * 0, 0.1f };
     setup(&T, &pc, &cfg); tun_start(&T, 14200000u); run(&T, &weak, 0, 0, TXPR_OK, &pc);
     CHECK(T.result == TUN_RES_NO_READING && T.state == TUN_BYPASSED, "no forward power");

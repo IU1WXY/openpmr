@@ -576,6 +576,55 @@ static void test_meters_fed(void)
     CHECK(fed_to_average(&n, &other) == TXPR_NO_TEMP, "a failed NTC allowed");
 }
 
+/* fix-133-watt (#133): the watt trip and the TX timer count across a tune's key-ups, as the SWR trip does
+ * (fix-133-tune), and start afresh at the tune's end; the temperature trip acts on every keyed tick. Outside a
+ * tune each key-up starts them afresh, as before. */
+static void test_tune_limits(void)
+{
+    const txpr_board_t *b = txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT);
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); in.swr_tune = 1;
+    for (int k = 0; k < 4; k++) {   /* the tune's re-keys: 6 results each, unkeyed between */
+        key(); watt(30.0f, 6); in.keyed = 0; tick();
+    }
+    CHECK(out.tripped == TXPR_OK && txpr_keyup(&p) == TXPR_OK, "tune: 24 over the watt limit across 4 key-ups: no trip yet");
+    key(); watt(30.0f, 1);
+    CHECK(out.unkey && out.pa_off && out.tripped == TXPR_WATT_HIGH, "tune: the 25th over the watt limit, after a re-key, trips");
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); in.swr_tune = 1;
+    key(); watt(30.0f, 24); in.keyed = 0; tick(); key(); watt(21.0f, 1); watt(30.0f, 24);
+    CHECK(!out.unkey, "tune: one at the watt limit starts the count afresh");
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); in.swr_tune = 1;
+    key(); watt(30.0f, 24); in.keyed = 0; tick(); in.swr_tune = 0; tick(); in.swr_tune = 1; key(); watt(30.0f, 24);
+    CHECK(!out.unkey, "tune: a tune's end starts the watt count afresh");
+    fresh(); swr_auto = 0; in.watt_w = 21; tick();
+    key(); watt(30.0f, 24); in.keyed = 0; tick(); key(); watt(30.0f, 24);
+    CHECK(!out.unkey, "outside a tune: each key-up starts the watt count afresh, as before");
+
+    fresh(); in.tot_s = 40; tick(); in.swr_tune = 1;
+    for (int k = 0; k < 13; k++) {  /* 13 key-ups of 3 s: 39 s keyed */
+        key(); ticks(300); in.keyed = 0; tick();
+    }
+    CHECK(out.tripped == TXPR_OK && txpr_keyup(&p) == TXPR_OK, "tune: 39 s keyed across 13 key-ups, TOT 40: no trip yet");
+    key(); ticks(100);
+    CHECK(out.unkey && out.pa_off && out.tripped == TXPR_TOT, "tune: 40 s keyed across the key-ups: the TX timer trips");
+    fresh(); in.tot_s = 40; tick(); in.swr_tune = 1;
+    key(); ticks(3900); in.keyed = 0; tick(); in.swr_tune = 0; tick(); in.swr_tune = 1; key(); ticks(3900);
+    CHECK(!out.unkey, "tune: a tune's end starts the TX timer afresh");
+    fresh(); in.tot_s = 40; tick();
+    key(); ticks(3900); in.keyed = 0; tick(); key(); ticks(3900);
+    CHECK(!out.unkey, "outside a tune: each key-up starts the TX timer afresh, as before");
+    fresh(); in.tot_s = TXPR_TOT_OFF; tick(); in.swr_tune = 1;
+    for (int k = 0; k < 30; k++) { key(); ticks(300); in.keyed = 0; tick(); }
+    CHECK(out.tripped == TXPR_OK, "tune: TOT off: no TX timer trip");
+
+    fresh(); tick(); in.swr_tune = 1;
+    for (int k = 0; k < 3; k++) { key(); ticks(10); in.keyed = 0; tick(); }
+    key(); in.temp_c = 70; tick();
+    CHECK(out.unkey && out.pa_off && out.tripped == TXPR_HIGH_TEMP, "tune: the temperature trips on a re-key's first tick");
+    fresh(); tick(); in.swr_tune = 1; key(); ticks(10); in.keyed = 0; tick();
+    in.temp_c = (int16_t)(70 - b->temp_drop_k); key(); tick();
+    CHECK(!out.unkey && out.power_min, "tune: the temperature's lowest step acts on a re-key's first tick");
+}
+
 int main(void)
 {
     test_meters_fed();
@@ -587,6 +636,7 @@ int main(void)
     test_swr();
     test_swr_tune();
     test_watt();
+    test_tune_limits();
     test_range1_above12();
     test_step_down();
     test_timer();
