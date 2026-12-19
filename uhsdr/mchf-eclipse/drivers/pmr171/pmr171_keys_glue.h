@@ -80,6 +80,14 @@ typedef struct {
     uint32_t dial_last_ms;   /* the last: ms from its first detent (SysTick poll) to its LO write */
     uint32_t dial_max_ms;    /* the longest of those */
     uint32_t boot_pass_ms;   /* the longest time between two main-loop passes since boot */
+    /* ft8-stall-2: the parts of a mode, band or FT8 screen change, each the longest since boot (kept by the clear) */
+    uint32_t mode_set_ms;    /* Pmr171ModeKey_Set, all of it */
+    uint32_t demod_ms;       /* its UiDriver_SetDemodMode */
+    uint32_t freq_set_ms;    /* its LO update, and Pmr171UiKeys_TuneBand (a band pick, CAT's or the link's frequency) */
+    uint32_t ft_open_ms;     /* the mode screen's open_screen (its first draw) */
+    uint32_t ft_close_ms;    /* its close_screen (the staged uncover's start) */
+    uint32_t ft_draw_ms;     /* its draw(): the whole screen */
+    uint32_t ft_list_ms;     /* one FT8 list redraw pass: a row while staged, all ten from a key in receive */
 } pmr171_linkdiag_t;
 extern volatile pmr171_linkdiag_t pmr171_linkdiag;
 void Pmr171LinkDiag_Clear(void);

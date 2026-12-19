@@ -1085,6 +1085,10 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         break;
     case OP_FT8_CTL:                        /* the link lets these through only in control */
     case OP_FT8_CLOCK: {
+        if (m->type == OP_FT8_CTL && (tx_busy() || ts.tune) && m->u.ft8.mode != 0u && m->u.ft8.mode != pmr171_ft8_mode) {
+            send_error(OPE_BUSY, m->type, seq);   /* ft8-stall-2: no new decoder while keyed (its screen's open is one long pass); 0, a stop, goes through */
+            break;
+        }
         if (m->type == OP_FT8_CTL) Pmr171Ft8_SetMode(m->u.ft8.mode);
         else Pmr171Ft8_SetUtc(m->u.ft8.utc_ms);
         P->ft8_on = true;

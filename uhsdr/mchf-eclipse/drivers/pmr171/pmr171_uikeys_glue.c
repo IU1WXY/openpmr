@@ -318,7 +318,9 @@ static void tune_by(int64_t delta)
 void Pmr171UiKeys_TuneBand(uint32_t hz)
 {
     if (!ready) { df.tune_new = hz; return; }   /* before the key line's start: as before */
+    const uint32_t t0 = HAL_GetTick();
     band_to(hz, true);
+    Pmr171LinkDiag_Max(&pmr171_linkdiag.freq_set_ms, t0);   /* ft8-stall-2 */
 }
 
 static void set_step(void)

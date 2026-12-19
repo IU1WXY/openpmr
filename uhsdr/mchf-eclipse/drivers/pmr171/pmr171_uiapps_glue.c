@@ -837,7 +837,10 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_FDV_LVL:       Pmr171Fdv_PanelSet(PMR171_FDV_LVL, v); break;
 #endif
     /* settings-move-7: as UHSDR's menu set them, the value alone; each runner reads it in the main loop */
-    case ST_R_FT8:           pmr171_ft8_mode = (uint8_t)v; break;
+    case ST_R_FT8:   /* ft8-stall-2: no new decoder while keyed or tuning (its screen's open is one long pass); off, a stop, goes through */
+        if (v != 0 && (uint8_t)v != pmr171_ft8_mode && (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || ts.tune)) { refused = busy; return 1; }
+        pmr171_ft8_mode = (uint8_t)v;
+        break;
     case ST_R_FT8_WD:        pmr171_ft8_wd = (uint8_t)v; break;          /* a TX row */
     case ST_R_OLIVIA_PAIR:   pmr171_olivia_pair = (uint8_t)v; break;     /* a TX row */
     case ST_R_OLIVIA_CENTRE: pmr171_olivia_centre = (uint16_t)v; break;  /* a TX row */
