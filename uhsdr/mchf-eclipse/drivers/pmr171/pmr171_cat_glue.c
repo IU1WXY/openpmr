@@ -74,6 +74,7 @@ static volatile uint32_t rx_head, rx_tail;
 
 static struct cat_ctx ctx;
 static bool inited, was_connected, cat_ptt_active;
+static enum cat_iface cat_ptt_iface;   /* the link CAT's key-up came on (cat-ptt-unplug) */
 
 /* A PMR-171 frame is open: set by the USB interrupt on an A5 A5 packet, cleared by
  * the main loop once the ring is drained and the parser holds no partial frame
@@ -282,6 +283,7 @@ static void glue_set_ptt(bool tx)
         if (RadioManagement_IsTxDisabled() == false) {
             RadioManagement_Request_TxOnCat();   /* the stock's PTT source 2 (keyup-exp-2) */
             cat_ptt_active = true;
+            cat_ptt_iface = ctx.active;
         }
     } else {
         cat_ptt_active = false;
@@ -1033,6 +1035,20 @@ void CatDriver_HandleProtocol(void)
 /* parity-fix-2: the USB bytes parsed and answered (the stock frames, the open protocol) at more
  * points of the main loop's pass than its start, so a reply doesn't wait behind the panel draws
  * or a retune's relay waits. Main loop context only, as at the pass's start. */
+/* cat-ptt-unplug: the USB link went (unplugged, or the host suspended it: dev_state leaves
+ * CONFIGURED). A CAT key-up it carried, ours or the FT-817 driver's, ends as that driver's own
+ * unkey does, at the point the open protocol's link drops its own (Pmr171Oproto_Poll); the
+ * release then runs as usual. A key-up from the serial port or Bluetooth stays. */
+static void cat_usb_gone(void)
+{
+    if (cat_ptt_active && cat_ptt_iface == CAT_IF_USB)
+        glue_set_ptt(false);
+    if (ft817_port == CAT_IF_USB && Ft817Cat_CatPttActive()) {
+        Ft817Cat_DropPtt();                     /* CatDriver_CatEnableTX(false) in cat_driver.c */
+        RadioManagement_Request_TxOff();
+    }
+}
+
 static void cat_usb_service(void)
 {
     static bool in;
@@ -1045,6 +1061,7 @@ static void cat_usb_service(void)
             cat_parser_init(&ctx.parser[CAT_IF_USB]);
             pmr_open = false;
             was_connected = false;
+            cat_usb_gone();
         }
     } else {
         uint8_t chunk[64];
