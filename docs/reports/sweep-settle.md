@@ -30,14 +30,15 @@ Code commit 9f056e6c.
 - With the change undone: I built the new test against `swrsweep.c` from 7ea70c92 (new header, old engine). All 6 new checks failed and every other check passed: 26 and 36 points off, 36 unread at 55 ms, sweeps "done" with 26 points read on the wrong frequency, 1656 keyed ticks with no result.
 - No full suite (brief).
 
-## Builds
+## Builds (on 9f056e6c)
 
-See Next.
+`tools/build-uhsdr.sh firmware-pmr171` and `firmware-pmr171-rx` both exited 0, with no merge check running. The rx build's flash guard: 59 checks, 0 failed. The worktree's submodules were not initialised, so I stopped a first attempt while it waited on the build lock, before it compiled anything, ran the submodule init and built again.
 
 ## Docs made out of date
 
-None found. The `restart` comment is fixed in this commit.
+None found. The `restart` comment is fixed in the code commit.
 
 ## Next
 
-- Builds `firmware-pmr171` and `firmware-pmr171-rx` through `tools/build-uhsdr.sh` (pid 3496667, log in the job folder), then a draft pull request with base `meter-reads`.
+- Draft pull request with base `meter-reads`, then review. Panelsim's sweep scene was not run (one-line change). Not tried on a radio.
+- Points 3 to 5 of the same review (glue tests, start-up fifth read, first read after the switch to TX) are not in this job.
