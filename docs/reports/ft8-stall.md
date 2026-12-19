@@ -40,15 +40,28 @@ Read before and after each step: the longest pass (#151's cpu lines), and from `
 ## Checks
 None run: no code changed. No radio.
 
-## Radio run (ft8-stall-radio, 19 Dec 2026): stopped before the radio
-Not run. Stopped at 19:02 UTC before any radio step: the probe wasn't opened, nothing was written, no key pressed. The plan can't be run as briefed, for the three reasons below; each needs the coordinator's choice.
-1. A fresh restart for each step: no row restarts the radio on its own without the owner. `dtcm-reset`, `iwdg-reset` and `fault-ignore` need the owner at the radio (`docs/device-runs.md`, reset rows); `core-state` only halts and resumes. The only other restart is the install's own `reset run` (`flash-boot-test ELF --write`), so a restart per step means writing sectors 1-8 again each time: five installs.
-2. MODE opens the Modes list (`firmware/uikeys/uikeys.c:21`); picking FT8 needs moves in that list and a pick, more than MODE alone.
-3. FT8 from MODE starts on the band's usual FT8 frequency (`pmr171_modekey_glue.h`). The band now wasn't read; the last radio job left the dial at 3.9 MHz. 14.074 MHz needs a band change (the BAND key), which the brief's key rule doesn't allow.
+## Radio run (ft8-stall-radio, 19 Dec 2026, receive only)
+Our radio, #151's receive-only image (`fw-i40h7-pmr171-rx.elf` at d08dddc8), installed with `run.py flash-boot-test ELF --write` at 19:06 UTC (sectors 1-9, read back ok). That image links no FT8 send (`ft_send`, `Pmr171Ft8_Send`, `fx_run_start`: checked with `arm-none-eabi-nm`), so nothing could key. Audio: `ts.rx_gain[0].value` read 0 at every reading. The install's reset was the one restart. Before each step, the since-boot maxima were zeroed by an SWD RAM write: `pmr171_cpuload.pass_max` (word 17) and `pmr171_linkdiag` `max_uikeys_ms`, `max_pass_ms`, `uc_max_ms`. `uc_clear_ms` and `uc_frame_ms` hold the last uncover's values and were read after each step. The decode slice's maximum (`slice_max`, cycles at 400 MHz) wasn't zeroed and was read as it stood. Readings 5 s after each step unless noted.
 
-Found while preparing, for the run:
-- Install path: `run.py flash-boot-test ELF --write`, the write rows in `docs/device-runs.md`, as the last radio jobs used it. #151's receive-only image (`fw-i40h7-pmr171-rx.elf` built at d08dddc8, 967563 bytes of text, so sectors 1-8, never 0, 14 or 15) links none of `ft_send`, `Pmr171Ft8_Send` or `fx_run_start` (checked with `arm-none-eabi-nm`): on it FT8 can't send at all, from the panel or the link. That settles "nothing can key" for the run.
-- The radio's image now: the last install on record is ft2-rx-radio's full image (66beafc9, 18 Dec 21:56 UTC), not read back today. It has the panel's FT8 send (MENU calls CQ, ENC answers), so the run should use #151's rx image.
-- Readings: `diag` with #151's `run.py` prints the cpu lines, the longest main-loop pass among them. The `pmr171_linkdiag` words the plan names, 0-based from `pmr171_keys_glue.h`: `max_uikeys_ms` 23, `max_pass_ms` 25, `uc_clear_ms` 30, `uc_frame_ms` 31, `uc_max_ms` 35, readable with `symbol ELF --sym pmr171_linkdiag`. Whether `diag`'s `dial:` line prints them wasn't checked.
+| Step (UTC) | Longest pass | `max_uikeys_ms` | Uncover (`uc_max`/`clear`/`frame`, ms) | Slice max |
+|---|---|---|---|---|
+| Idle, FM 3.9 MHz, read back right after a zero (19:07) | 46.6 ms | 0 | - | - |
+| 1 open: `pmr171_ft8_mode` 1 by SWD, FM 3.9 MHz, 16 s (19:07:54) | 46.7 ms | 1 | 0/0/0 | 0 |
+| 1 close: back to 0 by SWD (19:08:05) | 45.6 ms | 1 | 0/0/0 | 0 |
+| Band pick 80 m to 20 m, FM, no FT8 (19:08:29, 14.200 MHz) | 95.6 ms | 95 | 16/0/6 | 0 |
+| 2: FT8 opened with MODE, the Modes list and MENU (19:08:58, USB 14.074 MHz) | 93.1 ms | 93 | 0/0/6 | 0 |
+| 3: FT8 running 5 min on 20 m (19:09-19:14) | 55.8 ms | 55 | 0/0/6 | 8.51 ms |
+| 4: FT8 closed with MODE, back to FM (19:14:31) | 205.3 ms | 205 | 17/40/5 | 8.51 ms |
+| 5: reopened with MODE (20 s), then `pmr171_ft8_mode` 0 by SWD alone (19:15:24) | 59.6 ms | 10 | 10/36/5 | 8.50 ms |
+| Put back: MODE to FM, BAND to 80 m (19:16:11) | 92.9 ms | 92 | 16/36/5 | - |
 
-Next: the coordinator chooses (a) restart by a reinstall each step, or the owner turns the radio off and on, and (b) the keys allowed: MODE, the list's moves and pick, and BAND to 20 m. Then one script: install the rx image, step 1 by `ft8-mode --write`, steps 2 to 5 as the plan says, each reading `diag` and the linkdiag words with `date -u`.
+Which branch the readings take:
+- Engine alone (step 1): no. Its open and close stay at the idle peak (about 46 ms on FM). `slice_max` read 0 after 16 s on FM, so whether any decode slice ran is not known.
+- Open (step 2): inside the key poll (93 of 93 ms). That poll does both the mode change and the FT8 screen's first draw, so they aren't split. A band pick with no FT8 takes 95 ms in the same poll, so the mode or frequency change alone can account for it. The screen draw isn't shown to be the cause.
+- Running (step 3): 55.8 ms passes, all inside the key poll. The longest decode slice is 8.5 ms, so the screen's redraws (the list, at most 55 ms) are the long part, not the engine.
+- Close (step 4): 205 ms, all inside the key poll. The staged uncover's longest pass was 17 ms, so the mode change or the FT8 screen's close inside the key poll causes it, not the uncover. This is longer than #151's 153 ms.
+- Engine close alone (step 5): 59.6 ms, outside the key poll (10 ms). An uncover ran (up to 10 ms a pass); the other 50 ms is outside both, and isn't traced.
+
+What a fix should split, with counters first: inside `Pmr171UiKeys_Poll` on a mode or band pick, time `Pmr171ModeKey_Set` (with `UiDriver_SetDemodMode`), the frequency set and the FT8 screen's `open_screen`, `close_screen` and `draw()` separately; while FT8 runs, the list redraw (`ft_load`, `ft_list`). Then spread the long one across passes, as the uncover does. Not known: whether 20 m had decodable signals (the decode count wasn't read), and what makes FM idle passes about 46 ms when USB with FT8 shows 7 ms.
+
+Left: #151's rx image, FM on 3.900 MHz, `pmr171_ft8_mode` 0 (FT8 closed), audio gain 0. The key log's last event was our MENU press. No TX, no send. Flash writes: the one install only. RAM writes: `pmr171_ft8_mode` and the four maxima above.
