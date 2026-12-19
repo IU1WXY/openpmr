@@ -37,8 +37,9 @@ Why 8 results for `steady` (`METERS_TXL_STEADY`): it averages 40 reads, which sm
 - `firmware/test/test_meters.c`, `test_txlast_raw`: a fake key-up gets two unkeyed results, then 12 keyed ones (a rise of 4, then 8 alternating 1000/1002 forward and 120/122 reflected, step 5 at the first and 6 after). The test checks rest 64/62, first 200/30, steady 1001/121 over 8 of 12 results, and step 5. It also checks steady over 3 of 3 after the third result, that an unkeyed result while the record is keyed leaves `rest` alone, and that `rest` moves on at the next key-up. On the base commit the test does not compile: 35 errors, since the fields and `meters_txlast_idle` are missing. On fe7a5f28: "meters: ok (0 failures)".
 - `test_txlast`'s size check `sizeof r == (METERS_TXLAST_WORDS + 1) * 4` became `offsetof(meters_txlast_t, start_ms) == METERS_TXLAST_WORDS * 4`, since the record now holds unread state after `start_ms`. It still checks that the read words come first.
 - `tools/swd/test_run.py`, new `test_diag_txlast_raw`; `pytest -k 'txlast or txrow or tx_row or diag'`: 55 passed on fe7a5f28.
-- Firmware build: see below.
+- Firmware build `tools/build-uhsdr.sh firmware-pmr171` on fe7a5f28: rc=0, warnings=36, errors=0. The layout, legacy, EEPROM, NOR, pins and bool-order checks all passed. In `fw-i40h7-pmr171.elf`, `pmr171_txlast` is 0x9c bytes (39 words: 20 read, then `start_ms`, `rest_next`, `results` and the two 8-float rings), so `run.py diag` reads 20 words.
+- No full host suite was run (the merge check runs it). Not tried on a radio.
 
 ## Next
 
-Firmware build `tools/build-uhsdr.sh firmware-pmr171` on fe7a5f28, then the draft pull request.
+The coordinator runs the merge check. Aram's bench reads words 15-19 with `run.py diag` after each key-up.
