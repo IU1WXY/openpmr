@@ -80,6 +80,26 @@ int main(void)
     /* dead-settings: CW practice on: 60, its own text */
     CHECK(txr_wire(TXR_PRACTICE) == 60 && !strcmp(txr_text(TXR_PRACTICE), "TX off: CW practice"));
     CHECK(txr_wire(TXR_PATH_MISMATCH) == 61 && !strcmp(txr_text(TXR_PATH_MISMATCH), "TX off: band filter not set"));
+    /* ft8-stall-3: keyed or tuning, each source alone, and none */
+    {
+        txr_keyed_t k = { 0 };
+        CHECK(!txr_keyed(&k));
+        uint8_t *f[] = { &k.tx, &k.ptt_req, &k.cat_ptt, &k.link_ptt, &k.bt_ptt, &k.vox, &k.tune };
+        for (unsigned i = 0; i < sizeof f / sizeof f[0]; i++) {
+            *f[i] = 1;
+            CHECK(txr_keyed(&k));
+            *f[i] = 0;
+        }
+        /* review-176 3: a key-up asked but not yet switched (the pass before TX) is keyed */
+        k.ptt_req = 1;
+        CHECK(txr_mode_busy(txr_keyed(&k), 3u, 1u));
+    }
+    /* a decoder start: keyed, a new mode refused; a stop and the open mode go through; receive, all go through */
+    CHECK(txr_mode_busy(1, 1u, 0u) && txr_mode_busy(1, 3u, 1u) && txr_mode_busy(1, 6u, 3u));
+    CHECK(!txr_mode_busy(1, 0u, 1u) && !txr_mode_busy(1, 1u, 1u) && !txr_mode_busy(1, 0u, 0u));
+    CHECK(!txr_mode_busy(0, 1u, 0u) && !txr_mode_busy(0, 3u, 1u));
+    /* a band move: keyed, another band refused, the same band goes on; receive, both go on */
+    CHECK(txr_band_busy(1, 0) && !txr_band_busy(1, 1) && !txr_band_busy(0, 0) && !txr_band_busy(0, 1));
     printf("test_txrefuse: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;
 }

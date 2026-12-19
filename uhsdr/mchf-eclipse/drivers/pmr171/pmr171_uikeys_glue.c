@@ -30,6 +30,7 @@
 #include "settings.h"
 #include "txpolicy.h"
 #include "pmr171_txpolicy_glue.h"
+#include "pmr171_txrefuse_glue.h"   /* ft8-stall-3: Pmr171TxRefuse_Keyed */
 #include "pmr171_fdv.h"
 _Static_assert((int)UK_FDV_SUB == (int)PMR171_FDV_SUB && (int)UK_FDV_SQL == (int)PMR171_FDV_SQL && (int)UK_FDV_LVL == (int)PMR171_FDV_LVL, "FreeDV's panel rows");
 #include "rxpanel.h"
@@ -905,8 +906,12 @@ static void apply(unsigned key, uint8_t kind, int arg)
     case UK_A_TUNE100:  tune_by((int64_t)o.arg * 100 * (int64_t)uk_steps[st.step]); break;
     case UK_A_NEXT_STEP: set_step(); break;
     case UK_A_ENTRY: case UK_A_ENTRY_EDIT: draw_entry(); break;
-    case UK_A_SET_FREQ: band_to(o.hz, true); break;
+    case UK_A_SET_FREQ:   /* ft8-stall-3: keyed or tuning, no move to another band (as MODE and CAT's band set) */
+        if (txr_band_busy(Pmr171TxRefuse_Keyed(), RadioManagement_GetBand(o.hz) == ts.band)) { st.msg = "No band change while sending"; break; }
+        band_to(o.hz, true);
+        break;
     case UK_A_SET_BAND:   /* in FT8 o.hz is the band's FT8 dial, and FT8 stays over the new band's memory */
+        if (txr_band_busy(Pmr171TxRefuse_Keyed(), RadioManagement_GetBand(o.hz) == ts.band)) { st.msg = "No band change while sending"; break; }
         band_pick(o.hz);
         if (st.mode_now == UK_MD_FT8 && Pmr171ModeKey_Now() != UK_MD_FT8)
             (void)Pmr171ModeKey_Set(UK_MD_FT8);

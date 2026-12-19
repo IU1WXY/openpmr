@@ -18,4 +18,7 @@ void Pmr171TxRefuse_Note(uint8_t reason);
 const char *Pmr171TxRefuse_Tick(void);
 extern volatile uint32_t pmr171_txr_count;   /* refusals noted, for SWD */
 extern volatile uint8_t  pmr171_txr_last;    /* the last one's txr_reason_t */
+/* ft8-stall-3: keyed or tuning (txr_keyed): TX, a PTT request, CAT's, the link's or Bluetooth's PTT,
+ * VOX holding, tune. Main loop. */
+int Pmr171TxRefuse_Keyed(void);
 #endif

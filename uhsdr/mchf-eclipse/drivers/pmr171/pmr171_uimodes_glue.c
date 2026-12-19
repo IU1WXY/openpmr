@@ -21,6 +21,7 @@
 #include "pmr171_uiapps_glue.h"
 #include "pmr171_uimodes_glue.h"
 #include "pmr171_keys_glue.h"   /* ft8-stall-2: pmr171_linkdiag */
+#include "pmr171_txrefuse_glue.h"   /* ft8-stall-3: Pmr171TxRefuse_Keyed */
 #include "pmr171_ft8_glue.h"
 #include "pmr171_js8_ui.h"
 #include "pmr171_wspr_ui.h"
@@ -503,7 +504,7 @@ static void ft_list(void)
 static void ft_list_staged(void) { ft_row_next = 0; }
 static void ft_list_key(void)
 {
-    if (ts.txrx_mode != TRX_MODE_RX || ts.tune || ts.ptt_req) ft_list_staged(); else ft_list();
+    if (Pmr171TxRefuse_Keyed()) ft_list_staged(); else ft_list();
 }
 static void ft_tx(void)
 {
@@ -698,11 +699,11 @@ void Pmr171UiModes_Poll(bool home_free)
         shown_stats[0] = 0;
         if (up)
         {
-            if (s.home == UM_H_MAIN) close_screen(); else draw();
+            if (s.home == UM_H_MAIN || Pmr171TxRefuse_Keyed()) close_screen(); else draw();   /* ft8-stall-3: keyed, no whole-screen draw; the open below draws it at receive */
         }
     }
     drain();
-    if (!up && s.home != UM_H_MAIN && home_free && C() != NULL && ts.txrx_mode == TRX_MODE_RX && !ts.tune)
+    if (!up && s.home != UM_H_MAIN && home_free && C() != NULL && !Pmr171TxRefuse_Keyed())
         open_screen();   /* ft8-stall-2: never while keyed (back from the apps during a send): its whole-screen draw waits for receive */   /* the mode's home: at a mode change, and back from the apps or a list */
     if (!up && s.home == UM_H_MAIN)
         pend_msg = NULL;   /* no screen of its own: the main view's key line said it */

@@ -88,6 +88,7 @@ typedef struct {
     uint32_t ft_close_ms;    /* its close_screen (the staged uncover's start) */
     uint32_t ft_draw_ms;     /* its draw(): the whole screen */
     uint32_t ft_list_ms;     /* one FT8 list redraw pass: a row while staged, all ten from a key in receive */
+    uint32_t fx_switch_ms;   /* ft8-stall-3, word 55: Pmr171Ft8_Tick's decoder close and open (a stop, a mode change) */
 } pmr171_linkdiag_t;
 extern volatile pmr171_linkdiag_t pmr171_linkdiag;
 void Pmr171LinkDiag_Clear(void);
