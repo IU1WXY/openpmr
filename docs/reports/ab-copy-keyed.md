@@ -10,8 +10,7 @@ Brief: `ab-copy-keyed` (19 Dec 2026), from Aram's review of #176, item 5. Branch
 
 ## Tests
 - Host test: none. The `firmware/` host tests don't build `ui_driver.c`. Panelsim does build it (`tools/panelsim/mainbuild.py`), but it checks drawn screens, and its `HAL_Delay` and key input would need a new scene and stubs to show the wait is gone; not written in this job's budget.
-- Builds: see the end of this file.
-- No radio.
+- Builds through `tools/build-uhsdr.sh` on 5374ab58 (code as 1bcffc35): `firmware-pmr171` rc=0, 36 warnings, 0 errors; `firmware-pmr171-rx` rc=0, 36 warnings, 0 errors; no warning names `ui_driver.c`. Flash guard 59 checks, 0 failed. No radio.
 
 ## Audit: waits of 10 ms or more in our firmware's sources
 `git grep -n HAL_Delay uhsdr/mchf-eclipse firmware`, 158 lines; the ST HAL and USB/Ethernet driver files under `basesw/` (timeouts and init), the bootloader, the boot test and `fwprog` left out. "Keyed" is whether it can run with the radio keyed; "not traced" means not checked.
@@ -37,4 +36,4 @@ Brief: `ab-copy-keyed` (19 Dec 2026), from Aram's review of #176, item 5. Branch
 Keyed hits found: the A/B hold (fixed), the TX error note at the TX/RX switch (3 s or 1 s, when its PA condition holds), and the key-up's own waits (10 ms codec, 150 or 200 ms carrier). The rest is for the coordinator.
 
 ## Next
-Builds of both firmware targets on the final commit, then the draft pull request.
+Swap `UiDriver_AbCopyKeyed` for `Pmr171TxRefuse_Keyed` when #176 merges; a panelsim scene for the A/B note if wanted; the audit's keyed hits and "not traced" rows for the coordinator.
