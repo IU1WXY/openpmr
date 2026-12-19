@@ -54,6 +54,12 @@ Each with a test that fails without it (shown by building the test against the o
 - `tools/build-uhsdr.sh firmware-pmr171`: started 02:22 UTC on 004190ca, ran after a merge check let go, ended 02:29 UTC with every check in its log passing (layout, legacy, eeprom, nor, pins, bool order); 686eacd3 changed only comments in the firmware sources, `tuner.h`. Log `~/.cache/openpmr-jobs/fix-133-3/build-004190ca.log`. This covers the build owed by fix-133-watt. The panelsim tuner scenes stay owed.
 - Tests on 686eacd3: `test_tuner` 1274 checks 0 failed, `test_tune_glue` 0 failed, `test_txprotect` ok, `test_oproto` 0 failed (125 good, 152 bad vectors), `pmr171/tests/test_oproto.py` 22 passed.
 
+## fix-133-4: review-133-2's L1 (19 Dec 2026, commits 5ecc5e56, 035ead07, 5bc0cc35)
+- L1 fixed: while a tune ran, any key-up got the tune's SWR limit (10) and no SWR watchdog for up to about 1 s (P_PREP, P_KEY). New `txpr_in_t.tune_other`, set by the txprotect glue as `keyed && !ts.tune` (the tuner glue's own keyed is TX and ts.tune): such a key-up gets the user's SWR trip, the watchdog, the normal watt count and timer; the tune's three counts are kept, not reset or added to, until its next key-up.
+- Tests that failed before (5ecc5e56, header field only): test_txprotect 3 (the threshold's trip, the watchdog at 250 ms, the tune's count kept across another key-up), test_tune_glue 1 (tune_other set). 5bc0cc35 moved my own watchdog check to the trip's tick (`out.tripped` holds only there); it fails on the old txprotect.c too.
+- On 5bc0cc35: test_txprotect ok (0 failed, test_tune_limits included), test_tuner 1274 checks 0 failed, test_tune_glue 0 failed. firmware-pmr171: build ended, last line: bool order check: 202 PMR-171 files, 0 failing.
+- Not checked: whether the stock TUNE key can set ts.tune while the ATU tunes (pmr171_uikeys_glue.c:810 tests Pmr171Tuner_Busy first).
+
 ## Findings (not changed)
 - The glue's wall stop (`time_limit_ms + 3000`) counts relay busy time; the engine does not (dt 0 while busy). A tune moving many relays can still be stopped by the wall first, as before this change.
 - Whether RF has fallen to zero by the next tick's relay pulse after `RadioManagement_Tune(false)` is not measured; `txrx_mode` is RX when the call returns.
