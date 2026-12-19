@@ -46,4 +46,4 @@ Not done, Aram's conditions for ever turning auto tune on by default:
 3. The correct power text.
 Also from that review, not done here: the 0.25 W floor applies to the scaled reading, so a Power meter scale of 500 % or more lets readings from 0.05 W through; #107 fixes this by passing the stock's own pair.
 
-Checks on b3aba097: test_settings 6433143 checks, 0 failed; test_tuner 945, 0 failed; firmware-pmr171: not run. `tools/build-uhsdr.sh` waited on a merge check running in another worktree (store-asks) from 01:39 UTC, and I stopped it at 01:45 UTC rather than leave it on the build lock; the build is owed, and #135's own merge check builds it. Not run: the full host suite (merge-check queue).
+Checks on b3aba097: test_settings 6433143 checks, 0 failed; test_tuner 945, 0 failed; firmware-pmr171: not run. `tools/build-uhsdr.sh` waited on a merge check running in another worktree (store-asks) from 01:39 UTC, and I stopped it at 01:46 UTC rather than leave it on the build lock (a first stop at 01:45 hit only its wrapper); the build is owed, and #135's own merge check builds it. Not run: the full host suite (merge-check queue).
