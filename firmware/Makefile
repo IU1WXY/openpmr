@@ -872,7 +872,7 @@ build/test_catfreq_glue: test/test_catfreq_glue.c $(CATG_SRC) | build
 	awk '/^static void glue_set_freq\(/{p=1} p{print} p&&/^}/{exit}' $(CATG_SRC) > build/catfreq_fn.c
 	$(CC) $(CFLAGS) -DCATFREQ='"$(abspath build/catfreq_fn.c)"' test/test_catfreq_glue.c -o $@
 build/test_catptt_glue: test/test_catptt_glue.c $(CATG_SRC) | build
-	awk '/^static void (glue_set_ptt|cat_usb_gone|cat_usb_service)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) > build/catptt_fns.c
+	awk '/^(static )?void (glue_set_ptt|cat_link_gone|cat_usb_service|ft817_service|Pmr171Cat_BtGone)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) > build/catptt_fns.c
 	$(CC) $(CFLAGS) -DCATPTT='"$(abspath build/catptt_fns.c)"' test/test_catptt_glue.c -o $@
 
 build/test_kbdrx_glue: test/test_kbdrx_glue.c $(KBDG_SRC) $(dir $(KBDG_SRC))pmr171_kbdrx_glue.h | build

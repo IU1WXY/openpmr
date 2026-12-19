@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * cat-ptt-unplug: a CAT key-up carried by USB ends when the USB link goes (unplugged, or the
- * host suspends it), on both CAT paths, ours and the FT-817 driver's. glue_set_ptt,
- * cat_usb_gone and cat_usb_service are taken from pmr171_cat_glue.c by the Makefile, as
+ * host suspends it), on both CAT paths, ours and the FT-817 driver's, and one carried by
+ * Bluetooth ends on the module's DISCONNECT. glue_set_ptt, ft817_service, Pmr171Cat_BtGone,
+ * cat_link_gone and cat_usb_service are taken from pmr171_cat_glue.c by the Makefile, as
  * written, with stubs for what they call. */
 #include <stdbool.h>
 #include <stddef.h>
@@ -25,6 +26,7 @@ static bool was_connected, cat_ptt_active;
 static enum cat_iface cat_ptt_iface;
 static volatile bool pmr_open;
 static volatile uint8_t ft817_port = CAT_IF_USB;
+static enum cat_iface ft817_ptt_iface;
 
 /* the radio and the FT-817 driver */
 static int tx_on, tx_off, presses, ft817_ptt;
@@ -35,6 +37,8 @@ static void RadioManagement_Request_TxOnCat(void) { tx_on++; }
 static void RadioManagement_Request_TxOff(void) { tx_off++; }
 static bool Ft817Cat_CatPttActive(void) { return ft817_ptt != 0; }
 static void Ft817Cat_DropPtt(void) { ft817_ptt = 0; }
+static int ft817_cmd;                       /* 1: the driver's loop meets a PTT-on command */
+static void Ft817Cat_HandleProtocol(void) { if (ft817_cmd) ft817_ptt = 1; ft817_cmd = 0; }
 
 static int rx_calls, parser_inits;
 void cat_parser_init(cat_parser_t *p) { (void)p; parser_inits++; }
@@ -45,6 +49,7 @@ void cat_rx(struct cat_ctx *c, enum cat_iface iface, const uint8_t *data, size_t
 }
 static void pmr_frame_poll(bool grew) { (void)grew; }
 
+static void cat_link_gone(enum cat_iface i);
 #include CATPTT
 
 /* what CatDriver_CatPttActive() reads from the two CAT paths */
@@ -58,6 +63,14 @@ static void reset(void)
     ft817_port = CAT_IF_USB;
     tx_on = tx_off = presses = 0;
     cat_usb_service();                      /* connected, nothing keyed */
+}
+
+/* the FT-817 driver keys on a command whose bytes came on link i */
+static void ft817_key(enum cat_iface i)
+{
+    ft817_port = (uint8_t)i;
+    ft817_cmd = 1;
+    ft817_service();
 }
 
 /* a PMR-171 CAT frame keys on interface i */
@@ -99,7 +112,7 @@ int main(void)
 
     /* 3. the FT-817 driver keyed on USB: dropped, then TX off as its own unkey */
     reset();
-    ft817_ptt = 1;
+    ft817_key(CAT_IF_USB);
     link_state = CAT_DISCONNECTED;
     cat_usb_service();
     CHECK(!cat_keyed() && tx_off == 1);
@@ -110,7 +123,7 @@ int main(void)
     /* 4. both keyed on USB: both dropped */
     reset();
     cat_key(CAT_IF_USB);
-    ft817_ptt = 1;
+    ft817_key(CAT_IF_USB);
     link_state = CAT_DISCONNECTED;
     cat_usb_service();
     CHECK(!cat_keyed() && tx_off >= 1);
@@ -133,11 +146,68 @@ int main(void)
     cat_usb_service();
     CHECK(cat_ptt_active && tx_off == 0);
     reset();
-    ft817_ptt = 1;
-    ft817_port = CAT_IF_RS232;
+    ft817_key(CAT_IF_RS232);                /* the FT-817 driver keyed on the serial port */
     link_state = CAT_DISCONNECTED;
     cat_usb_service();
     CHECK(Ft817Cat_CatPttActive() && tx_off == 0);
+
+    /* 8. another link's bytes after the key-up don't move it (review-162 finding 1) */
+    reset();
+    ft817_key(CAT_IF_USB);
+    ft817_port = CAT_IF_RS232;              /* then a byte on the serial port */
+    link_state = CAT_DISCONNECTED;
+    cat_usb_service();
+    CHECK(!cat_keyed() && tx_off == 1);
+    reset();
+    cat_key(CAT_IF_USB);
+    ctx.active = CAT_IF_RS232;              /* then a frame on the serial port */
+    ft817_port = CAT_IF_RS232;
+    link_state = CAT_DISCONNECTED;
+    cat_usb_service();
+    CHECK(!cat_keyed() && tx_off == 1);
+    reset();
+    ft817_key(CAT_IF_USB);
+    ft817_port = CAT_IF_RS232;
+    ft817_service();                        /* a later pass while keyed keeps the key-up's link */
+    link_state = CAT_DISCONNECTED;
+    cat_usb_service();
+    CHECK(!cat_keyed() && tx_off == 1);
+    reset();
+    ft817_key(CAT_IF_RS232);
+    ft817_port = CAT_IF_USB;                /* a serial key-up, then a byte on USB: it stays */
+    link_state = CAT_DISCONNECTED;
+    cat_usb_service();
+    CHECK(Ft817Cat_CatPttActive() && tx_off == 0);
+
+    /* 9. Bluetooth's DISCONNECT ends a Bluetooth key-up, as an unplug does a USB one */
+    reset();
+    cat_key(CAT_IF_BT);
+    Pmr171Cat_BtGone();
+    CHECK(!cat_keyed() && tx_off == 1);
+    Pmr171Cat_BtGone();                     /* a second DISCONNECT changes nothing */
+    CHECK(tx_off == 1 && tx_on == 1);
+    /* and leaves USB and serial key-ups, on both paths, alone */
+    reset();
+    cat_key(CAT_IF_USB);
+    Pmr171Cat_BtGone();
+    CHECK(cat_keyed() && tx_off == 0);
+    reset();
+    cat_key(CAT_IF_RS232);
+    Pmr171Cat_BtGone();
+    CHECK(cat_keyed() && tx_off == 0);
+    reset();
+    ft817_key(CAT_IF_USB);
+    Pmr171Cat_BtGone();
+    CHECK(cat_keyed() && tx_off == 0);
+    reset();
+    ft817_key(CAT_IF_RS232);
+    Pmr171Cat_BtGone();
+    CHECK(cat_keyed() && tx_off == 0);
+    reset();
+    ft817_key(CAT_IF_USB);                  /* a Bluetooth frame after a USB key-up: no move */
+    ctx.active = CAT_IF_BT;
+    Pmr171Cat_BtGone();
+    CHECK(cat_keyed() && tx_off == 0);
 
     /* 7. a refused key-up (TX disabled) leaves nothing to drop */
     reset();
