@@ -65,5 +65,7 @@ Branch `trip-push` from `acall-trip` 7e29b794 (#154); pull request #157 (draft, 
    retries.
 
 Checks on 3febd3af: test_txrefuse_glue 47 checks, 0 failed; test_txrefuse ok; test_acall_glue 163 checks, 0 failed;
-test_txchain 15 alone, 102 pairs, 0 failed. Firmware build not run: a merge check (autotune-default) was running.
-Next: `tools/build-uhsdr.sh firmware-pmr171` on this branch once no merge check runs (the firmware build is owed).
+test_txchain 15 alone, 102 pairs, 0 failed. `tools/build-uhsdr.sh firmware-pmr171` on ab588170 (same code as
+3febd3af), run once no merge check ran (02:26 UTC): rc=0, errors=0, warnings=36 (none in the txrefuse glue), its
+layout, legacy, EEPROM, NOR and bool order checks ok.
+Next: the coordinator's merge check and review of #157.
