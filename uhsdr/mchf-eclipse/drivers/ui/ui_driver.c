@@ -1331,8 +1331,46 @@ void UiAction_CopyVfoABQuiet(void)
 	UiDriver_FrequencyUpdateLOandDisplay(true);
 }
 
+#ifdef PMR171_BOARD
+#ifdef PMR171_CAT
+#include "pmr171_oproto_glue.h"
+#include "pmr171_bt_glue.h"
+#endif
+static void UiDriver_ShowTxProtect(const char *txt);   // the message line; the main loop clears it after 1 s
+/* ab-copy-keyed: keyed or tuning, by any route.  The same test as Pmr171TxRefuse_Keyed
+ * (pmr171_txrefuse_glue.c on #176's branch): swap this for it once that is on master. */
+static bool UiDriver_AbCopyKeyed(void)
+{
+	if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || ts.tune)
+	{
+		return true;
+	}
+#ifdef PMR171_CAT
+	if (CatDriver_CatPttActive() || Pmr171Oproto_PttActive() || Pmr171Bt_PttActive() || Pmr171Vox_Holding())
+	{
+		return true;
+	}
+#endif
+	return false;
+}
+#endif
+
 void UiAction_CopyVfoAB()
 {
+#ifdef PMR171_BOARD
+	// ab-copy-keyed: was a note held by HAL_Delay(3000), which stopped the main loop (the SWR,
+	// watt and temperature trips, the TX timer, PTT's release) for 3 s, keyed or not
+	if (UiDriver_AbCopyKeyed())
+	{
+		UiDriver_ShowTxProtect("A=B: not while keyed");
+		return;
+	}
+	UiAction_CopyVfoABQuiet();
+	if (ts.menu_mode == false)
+	{
+		UiDriver_ShowTxProtect(is_vfo_b()?"VFO B -> VFO A":"VFO A -> VFO B");
+	}
+#else
 	UiAction_CopyVfoABQuiet();
 
 	if (ts.menu_mode == false)
@@ -1342,6 +1380,7 @@ void UiAction_CopyVfoAB()
 		HAL_Delay(3000);
 		UiSpectrum_Init();           // init spectrum scope
 	}
+#endif
 }
 
 void UiAction_ToggleVfoAB()
