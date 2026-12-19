@@ -870,8 +870,7 @@ build/test_refuse_glue: test/test_refuse_glue.c $(OPG_SRC) $(RFG_UK) $(RFG_UA) t
 	awk '/^    case OP_FT8_CTL:/{p=1} /^    case OP_JS8_TABLE:/{p=0} p' $(OPG_SRC) > build/rfg_link.c
 	awk '/^    case ST_R_FT8: +\/\*/{p=1} /^    case ST_R_FT8_WD:/{p=0} p' $(RFG_UA) > build/rfg_523.c
 	awk '/^    case UK_A_SET_FREQ:/{p=1} /^    case UK_A_LIST_ROW:/{p=0} p' $(RFG_UK) > build/rfg_keys.c
-	awk '/^static bool kp_keyed_refuse\(/{p=1} p{print} p&&/^}/{p=0}' $(RFG_UK) > build/rfg_kp.c
-	$(CC) $(CFLAGS) -DRFG_LINK='"$(abspath build/rfg_link.c)"' -DRFG_523='"$(abspath build/rfg_523.c)"' -DRFG_KEYS='"$(abspath build/rfg_keys.c)"' -DRFG_KP='"$(abspath build/rfg_kp.c)"' test/test_refuse_glue.c txrefuse/txrefuse.c -o $@
+	$(CC) $(CFLAGS) -DRFG_LINK='"$(abspath build/rfg_link.c)"' -DRFG_523='"$(abspath build/rfg_523.c)"' -DRFG_KEYS='"$(abspath build/rfg_keys.c)"' test/test_refuse_glue.c txrefuse/txrefuse.c -o $@
 build/test_linkkeys_glue: test/test_linkkeys_glue.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_keys_glue.h $(OPR) keys/keys.c | build
 	awk '/^static (void|bool) (keydone_flush|keydone_due_now|link_keys_off|link_keys_hello|link_keys_poll|key_msg)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/linkkeys_fns.c
 	$(CC) $(CFLAGS) -I$(dir $(OPG_SRC)) -DGLUE_FNS='"$(abspath build/linkkeys_fns.c)"' test/test_linkkeys_glue.c $(OPR) keys/keys.c -o $@

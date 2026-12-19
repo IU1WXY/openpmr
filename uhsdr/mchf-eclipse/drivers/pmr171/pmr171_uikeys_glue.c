@@ -882,20 +882,6 @@ bool Pmr171UiKeys_TxStop(void)
 #define KP_SPAN(w, call) do { const uint32_t t0_ = HAL_GetTick(); call; \
     Pmr171LinkDiag_Span(&pmr171_linkdiag.w##_ms, &pmr171_linkdiag.w##_n, t0_); } while (0)   /* ft8-stall-4 */
 
-/* ft8-stall-4: keyed or tuning, a list, panel or apps grid neither opens nor closes: each is one long main-loop
- * pass (60-95 ms on the radio, ft8-stall-radio-2) that the TX protections wait out. True: refused, st as
- * before the key. The apps grid's own close (Pmr171UiApps_Key) is not refused here. */
-static bool kp_keyed_refuse(const uk_state_t *was, const uk_out_t *o)
-{
-    if (!Pmr171TxRefuse_Keyed()
-        || !(o->act == UK_A_PANEL || o->act == UK_A_APPS || o->act == UK_A_MODE_LIST || o->closed == 1u || o->closed == 3u))
-        return false;
-    st = *was;
-    st.msg = "Not while sending";
-    pmr171_linkdiag.kp_refused++;
-    return true;
-}
-
 /* ft8-stall-4: a key that opened or closed a list, panel or the apps grid, all of it */
 static void kp_time(bool was, uint32_t t0)
 {
@@ -913,11 +899,8 @@ static void apply(unsigned key, uint8_t kind, int arg)
         st.step = (uint8_t)si;
     limits();
     st.mode_now = (uint8_t)Pmr171ModeKey_Now();
-    const uk_state_t was = st;
     const uk_out_t o = kind == 2u ? uk_double(&st, key, arg) : uk_press(&st, key, kind == 1u, arg);
     last_act = (uint8_t)o.act;
-    if (kp_keyed_refuse(&was, &o))
-        return;
     UiDriver_LcdBlankingStartTimer();
     if (uk_covered(&st) && Pmr171UiModes_Up())
         KP_SPAN(kp_cover, Pmr171UiModes_Cover());   /* a mode's screen closes (and uncovers) before the list or panel draws, not after: nothing of the list under its clear */

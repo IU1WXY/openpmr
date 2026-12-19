@@ -24,6 +24,7 @@ uint32_t HAL_GetTick(void) { return now_ms; }
 #include "pmr171_keys_glue.h"
 volatile pmr171_linkdiag_t pmr171_linkdiag;   /* ft8-stall-3: the stop pass's counter, not read here */
 void Pmr171LinkDiag_Max(volatile uint32_t *max, uint32_t t0) { (void)max; (void)t0; }
+void Pmr171LinkDiag_Span(volatile uint32_t *max, volatile uint32_t *calls, uint32_t t0) { (void)max; (void)t0; *calls += 1u; }   /* ft8-stall-5: the ft8 glue times its switch here */
 bool RadioManagement_IsTxDisabled(void) { return ts.tx_disable != 0; }
 void RadioManagement_Request_TxOn(void) { requests++; ts.ptt_req = true; }
 void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; }

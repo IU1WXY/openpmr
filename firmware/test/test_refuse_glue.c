@@ -65,7 +65,6 @@ static const BandInfo *RadioManagement_GetBand(uint32_t hz)
 static struct { const BandInfo *band; } ts = { &b40 };
 static struct { uint32_t tune_new; } df = { 7074000u };
 static uk_state_t st;
-static struct { uint32_t kp_refused; } pmr171_linkdiag;
 static uint32_t moved_to, picked;
 static void band_to(uint64_t hz, bool jump) { (void)jump; moved_to = (uint32_t)hz; }
 static void band_pick(uint32_t hz) { picked = hz; }
@@ -79,7 +78,6 @@ static void key_act(uk_out_t o)
     default: break;
     }
 }
-#include RFG_KP
 
 static void link_case(uint8_t type, unsigned mode, bool want_err)
 {
@@ -137,31 +135,6 @@ int main(void)
     keyed = 0;
     key_case(UK_A_SET_FREQ, 7100000u, false);
     key_case(UK_A_SET_BAND, 7074000u, false);
-
-    /* the key poll: keyed, a list, panel or apps grid neither opens nor closes, st as before the key */
-    const unsigned opens[] = { UK_A_PANEL, UK_A_APPS, UK_A_MODE_LIST };
-    for (unsigned i = 0; i < 3; i++)
-    {
-        uk_state_t was;
-        memset(&was, 0, sizeof was);
-        st = was; st.panel = 1;   /* as uk_press left it */
-        keyed = 1;
-        CHECK(kp_keyed_refuse(&was, &(uk_out_t){ .act = (uint8_t)opens[i] }));
-        CHECK(st.panel == 0 && st.msg != NULL);
-        keyed = 0; st = was;
-        CHECK(!kp_keyed_refuse(&was, &(uk_out_t){ .act = (uint8_t)opens[i] }));
-    }
-    keyed = 1;
-    {
-        uk_state_t was;
-        memset(&was, 0, sizeof was);
-        was.panel = 1; st = was; st.panel = 0;
-        CHECK(kp_keyed_refuse(&was, &(uk_out_t){ .act = UK_A_CLOSE, .closed = 3 }));
-        CHECK(st.panel == 1);
-        st = was;
-        CHECK(!kp_keyed_refuse(&was, &(uk_out_t){ .act = UK_A_PANEL_ROW }));   /* a row inside an open panel: not an open */
-    }
-    CHECK(pmr171_linkdiag.kp_refused == 4u);
 
     printf("refuse glue: %s\n", fails ? "FAILED" : "all passed");
     return fails != 0;

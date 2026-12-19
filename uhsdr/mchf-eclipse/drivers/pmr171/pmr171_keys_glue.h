@@ -99,7 +99,7 @@ typedef struct {
     uint32_t kp_apps_ms, kp_apps_n;       /* 72: Pmr171UiApps_Open */
     uint32_t kp_uncover_ms, kp_uncover_n; /* 74: apply's uncover() (the staged uncover's start) */
     uint32_t kp_cover_ms, kp_cover_n;     /* 76: Pmr171UiModes_Cover (a mode's screen closing under a list) */
-    uint32_t kp_refused;                  /* 78: opens and closes refused while keyed (kp_keyed_refuse) */
+    uint32_t kp_refused;                  /* 78: not counted since ft8-stall-5 (lists and panels open while keyed again); kept so the offsets after it hold */
 } pmr171_linkdiag_t;
 extern volatile pmr171_linkdiag_t pmr171_linkdiag;
 void Pmr171LinkDiag_Clear(void);

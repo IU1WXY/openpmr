@@ -709,17 +709,18 @@ void Pmr171UiModes_Poll(bool home_free)
         pend_msg = NULL;   /* no screen of its own: the main view's key line said it */
     if (!up)
         return;
-    if (ft_row_next < FT_ROWS)   /* ft8-stall-2: the staged list redraw, a row a pass, on the FT8 list only */
+    if (ft_row_next < FT_ROWS)   /* ft8-stall-2: the staged list redraw, a row a pass, on the FT8 list only (JS8's: Pmr171Js8Ui_Step) */
     {
         if (s.home == UM_H_FT8 && !Pmr171Js8Ui_On() && !Pmr171WsprUi_On())
         {
             const uint32_t t0 = HAL_GetTick();
-            ft_row(ft_row_next++);
+            ft_row(um_stage_row(ft_row_next++, s.sel >= FT_ROWS ? FT_ROWS - 1u : s.sel, FT_ROWS));   /* ft8-stall-5: the selected row first, so the row ENC answers shows on the first pass */
             Pmr171LinkDiag_Span(&pmr171_linkdiag.ft_list_ms, &pmr171_linkdiag.ft_list_n, t0);
         }
         else
             ft_row_next = FT_ROWS;
     }
+    Pmr171Js8Ui_Step(s.home == UM_H_FT8 && Pmr171Js8Ui_On());   /* ft8-stall-5: JS8's staged list, a row a pass */
     if (pend_msg != NULL)   /* the screen was up already (the same mode picked again) */
     {
         s.msg = pend_msg;
