@@ -4,6 +4,8 @@
  * tuner's state and match as they were; a tune that starts sends every relay to bypass first.
  * IN: pmr171_txprotect_glue.c's txpr_in_t, as Pmr171TxProtect_Tick fills it: swr_tune follows the tuner's
  * tun_swr_trip_held, so a running tune gets the board's tune limit and nothing else does.
+ * METERS: pmr171_meters_glue.c's Pmr171TxProtect_SwrResult line: the tune floor reads fwd_x1_w, the stock's own
+ * watts without the Power meter scale (fix-133-8, Aram's review of 334d76c3, point 1).
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -48,6 +50,15 @@ static txpr_in_t tick_in(void)
     int16_t temp_c = 0;
 #include IN
     return in;
+}
+
+/* ---- the meters glue's tune floor line ---- */
+#include "meters.h"
+static float floor_w = -1.0f, trip_w = -1.0f;
+static void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float shown_w) { (void)swr; trip_w = fwd_w; floor_w = shown_w; }
+static void feed(const meters_t *m)
+{
+#include METERS
 }
 
 static txp_result_t verdict = TXP_OK;
@@ -110,6 +121,12 @@ int main(void)
     verdict = TXP_OK;
     CHECK(auto_start(14200000u, 0) != NULL && auto_start(21200000u, 0) != NULL, "back on 15 m after a tune: said again");
     CHECK(TXPR_TUNE_FLOOR_W == TUN_MIN_CALC_W, "txprotect's tune floor is the tuner's reading floor");
+    /* fix-133-8: a first result partly averaged over receive, 0.1 W raw, over the floor once scaled: still under it */
+    static meters_t mt;
+    mt.pwr.fwd_x1_w = 0.1f; mt.pwr.fwd_w = 0.4f; mt.trip_fwd_w = 0.6f; mt.trip_swr = 1.5f;
+    feed(&mt);
+    CHECK(floor_w == 0.1f && floor_w < TXPR_TUNE_FLOOR_W && mt.pwr.fwd_w > TXPR_TUNE_FLOOR_W && trip_w == 0.6f,
+          "the tune floor reads fwd_x1_w, not the scaled fwd_w: passed %.2f W, trip %.2f W", (double)floor_w, (double)trip_w);
 
     /* M4: the txprotect glue arms the tune's SWR limit from the tuner, and only while a tune runs */
     fresh();

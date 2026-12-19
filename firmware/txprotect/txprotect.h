@@ -44,7 +44,8 @@
 #define TXPR_TEMP_MAX     70u    /* nothing above 70 until the measurements in thermal-review section 5 */
 #define TXPR_TEMP_DEFAULT 70u
 #define TXPR_TUNE_FLOOR_W 0.25f  /* fix-133-5: during a tune, a result under this shown forward power (shown_w, the
-                                  * tuner's TUN_MIN_CALC_W on the tuner's watts; fix-133-6) neither adds to the tune's SWR
+                                  * tuner's TUN_MIN_CALC_W on the stock's own watts, fwd_x1_w, no meter scale; fix-133-8)
+                                  * neither adds to the tune's SWR
                                   * count nor resets it, and doesn't reset its watt count; over the watt limit it adds */
 #define TXPR_WATT_TEXT_MAX 64u   /* txpr_watt_text's buffer: two lines of up to 32 and the '\n' */
 
