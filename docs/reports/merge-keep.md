@@ -32,3 +32,10 @@ Brief `~/.local/state/openpmr/briefs/merge-keep.md`, design `~/.cache/openpmr-jo
 
 ## Next
 - Coordinator: an Opus xhigh review, then one merge check of this branch through the queue, then a first real use on one of #119, #118, #134 or #107.
+
+## Fix round: Aram's review and review-156 (fix-156)
+
+- Review M2, the path diff fails closed: ca36727b. Each `git diff` list goes to a file with `|| die`, and an empty list refuses. Test: a git wrapper that fails `diff -z --name-only`.
+- Aram's point 2, a code-owned path changed on both sides: 1f1176c0. Refuses unless the head contains master when a CODEOWNERS path is in both diff(merge-base, master) and diff(merge-base, head). Test: master and the head change different lines of one owned file; refused with the head approved, merged once the head contains master.
+
+Next: review M1 (stale test merge), L4 (base and head lines only on a check-N merge), L5 (tests), then the test runs.
