@@ -750,7 +750,7 @@ check: check-keyer
 run-keyer: build/test_keyer
 	./build/test_keyer
 check-keyer:
-	$(CC) $(CFLAGS) -Ikeyer -fsyntax-only $(KYR) keyer/keyer_up.c
+	$(CC) $(CFLAGS) -Ikeyer -fsyntax-only $(KYR) keyer/keyer_up.c keyer/keyer_down.c
 	! grep -L 'SPDX-License-Identifier' keyer/*.[ch] test/test_keyer.c test/test_keyer_glue.c | grep .
 build/test_keyer: $(KYR) keyer/keyer.h test/test_keyer.c | build
 	$(CC) $(CFLAGS) -Ikeyer $(filter %.c,$^) -o $@ -lm
@@ -761,9 +761,9 @@ test: run-keyer-glue
 .PHONY: run-keyer-glue
 run-keyer-glue: $(KEYERG_T)
 	$(if $(KEYERG_T),timeout 60 ./build/test_keyer_glue,@echo "keyer glue: skipped, no $(KEYERG_SRC)")
-build/test_keyer_glue: test/test_keyer_glue.c $(wildcard test/keyerglue_stub/*.h) $(KEYERG_SRC) $(dir $(KEYERG_SRC))pmr171_keyer_glue.h $(KYR) keyer/keyer_up.c keyer/keyer.h keyer/keyer_up.h $(TXP) | build
+build/test_keyer_glue: test/test_keyer_glue.c $(wildcard test/keyerglue_stub/*.h) $(KEYERG_SRC) $(dir $(KEYERG_SRC))pmr171_keyer_glue.h $(KYR) keyer/keyer_up.c keyer/keyer_down.c keyer/keyer.h keyer/keyer_up.h keyer/keyer_down.h $(TXP) | build
 	cp $(KEYERG_SRC) build/keyerg_src.c
-	$(CC) $(CFLAGS) -DKEYER_GLUE_HOST -Itest/keyerglue_stub -Ikeyer -I$(dir $(KEYERG_SRC)) -DGLUE_SRC='"$(abspath build/keyerg_src.c)"' test/test_keyer_glue.c $(KYR) keyer/keyer_up.c $(TXP) -o $@ -lm
+	$(CC) $(CFLAGS) -DKEYER_GLUE_HOST -Itest/keyerglue_stub -Ikeyer -I$(dir $(KEYERG_SRC)) -DGLUE_SRC='"$(abspath build/keyerg_src.c)"' test/test_keyer_glue.c $(KYR) keyer/keyer_up.c keyer/keyer_down.c $(TXP) -o $@ -lm
 # keymsg (keys-screen): KEY_LIST, KEY_SET, KEY_CLEAR answered over keyslot
 KMS      = keyslot/keymsg.c
 test: run-keymsg

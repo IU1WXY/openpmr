@@ -16,6 +16,12 @@
  * it, TX timer or not) or Pmr171Keyer_Stop ends it, unkeyed through
  * RadioManagement_Request_TxOff (another source's TX is left to it). Nothing here keys at power-up
  * or after a reset: the clip area starts empty and only Pmr171Keyer_Send asks for a key-up.
+ * Recording (audio-rec): Pmr171Keyer_RxAudio, the RX audio's tap, copies the received audio, decimated
+ * to 8 kHz (keyer_down), into a ring only while a recording runs; the main loop (Pmr171Keyer_Tick)
+ * encodes it into the slot through keyer_rec_put. The slot is marked as being written (the core's
+ * rec_on) until the stop, so a send or a fill of any slot is refused meanwhile. A recording never
+ * keys, can't start while keyed or while a send runs, and ends at TX; it stays in the clip area's
+ * own RAM (no arena, no flash).
  */
 #include <string.h>
 #include "uhsdr_board.h"                /* first: UHSDR's bool */
@@ -37,6 +43,7 @@
 #include "txprotect.h"
 #include "keyer.h"
 #include "keyer_up.h"
+#include "keyer_down.h"
 #include "pmr171_keyer_glue.h"
 
 static uint8_t refused, refused_txp, refused_txpr;   /* the last refusal: PMR171_KEYER_R_*, the policy's and the protection's reason */
@@ -97,6 +104,15 @@ static volatile uint8_t ptt_press;      /* Pmr171Keyer_PttPress, maybe from an i
 static uint32_t t0;
 static uint32_t f_rx, f_tx;             /* the dial at the send, and once TX is on (in split the two differ) */
 static uint8_t m_send;                  /* the mode at the send */
+/* recording: the tap's 8 kHz samples, a ring from the audio interrupt to the main loop */
+#define REC_RING 2048u                  /* 256 ms at 8 kHz, a power of two */
+#define REC_FENCE() __asm__ __volatile__("" ::: "memory")   /* the ring's data before its index */
+static struct keyer_down D;
+static int16_t rec_ring[REC_RING];
+static volatile uint32_t rec_w, rec_r;  /* free-running: the interrupt writes rec_w, the main loop rec_r */
+static volatile uint8_t tap;            /* the tap copies only while set */
+static volatile uint32_t rec_lost;      /* samples the ring had no room for */
+static uint8_t rec_why;                 /* PMR171_KEYER_REC_* of the last recording's end */
 
 /* SSB, AM or FM (the user's sideband stands), on the voice path */
 static int mode_ok(void)
@@ -149,6 +165,7 @@ static void kg_unkey(void *ctx)
 void Pmr171Keyer_Init(void)
 {
     static const struct keyer_io io = { kg_key, kg_unkey, NULL };
+    tap = 0;
     aud = 0;
     ph = G_IDLE;
     refused = PMR171_KEYER_R_NONE;
@@ -200,6 +217,84 @@ static void stop(enum keyer_why why, uint8_t r)
 void Pmr171Keyer_Stop(void) { if (inited) stop(KEYER_WHY_KEY, 0); }
 void Pmr171Keyer_PttPress(void) { ptt_press = 1; }
 
+/* keyed, asked for, or a send's key-up or unkey running: no recording */
+static int rec_keyed(void) { return ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || ph != G_IDLE; }
+
+/* the ring into the slot; at the slot's cap (the clip area full) the recording ends */
+static void rec_drain(void)
+{
+    while (K.rec_on && rec_r != rec_w) {
+        const uint32_t w = rec_w;
+        REC_FENCE();
+        uint32_t r = rec_r, n = 0;
+        int16_t b[64];
+        while (r != w && n < 64u) b[n++] = rec_ring[r++ & (REC_RING - 1u)];
+        rec_r = r;
+        if (keyer_rec_put(&K, b, n) < n) {
+            tap = 0;
+            rec_why = PMR171_KEYER_REC_FULL;
+            (void)keyer_rec_stop(&K);
+        }
+    }
+}
+
+static void rec_end(uint8_t why)
+{
+    if (!K.rec_on) return;
+    tap = 0;
+    REC_FENCE();
+    rec_drain();                        /* what the tap wrote before it stopped */
+    if (!K.rec_on) return;              /* full on the way: that's its end */
+    rec_why = why;
+    (void)keyer_rec_stop(&K);
+}
+
+int Pmr171Keyer_RecStart(unsigned slot)
+{
+    if (!inited) Pmr171Keyer_Init();
+    if (slot >= KEYER_SLOTS) return KEYER_EBAD;
+    if (rec_keyed()) return KEYER_EBUSY;
+    const int r = keyer_rec_start(&K, slot);   /* KEYER_EBUSY while sending or recording */
+    if (r != KEYER_OK) return r;
+    keyer_down_reset(&D);
+    rec_r = rec_w = 0;
+    rec_lost = 0;
+    rec_why = PMR171_KEYER_REC_NONE;
+    REC_FENCE();
+    tap = 1;                            /* last: the interrupt starts on a clean ring */
+    return KEYER_OK;
+}
+
+uint32_t Pmr171Keyer_RecStop(void)
+{
+    if (!inited) return 0;
+    rec_end(PMR171_KEYER_REC_STOP);
+    return keyer_samples(&K, K.rec_slot);
+}
+
+int Pmr171Keyer_Recording(void) { return inited && K.rec_on; }
+uint8_t Pmr171Keyer_RecWhy(void) { return rec_why; }
+uint32_t Pmr171Keyer_RecLost(void) { return rec_lost; }
+
+void Pmr171Keyer_RxAudio(const float *a, uint16_t n, int muted, float gain)
+{
+    static const float zero[48];
+    if (!tap || ts.txrx_mode == TRX_MODE_TX) return;
+    uint32_t w = rec_w;
+    for (uint16_t i = 0; i < n; ) {
+        const uint16_t left = (uint16_t)(n - i), m = left < 48u ? left : 48u;
+        int16_t s[48u / KEYER_DOWN + 1u];
+        const uint32_t got = keyer_down_run(&D, muted ? zero : a + i, m, gain, s);
+        for (uint32_t j = 0; j < got; j++) {
+            if (w - rec_r >= REC_RING) { rec_lost++; continue; }
+            rec_ring[w++ & (REC_RING - 1u)] = s[j];
+        }
+        i = (uint16_t)(i + m);
+    }
+    REC_FENCE();
+    rec_w = w;
+}
+
 /* the key-up's request gone with no TX: the refusal's reason, the protection's or the policy's if
  * either refuses now, else R_NO_TX */
 static void no_tx(void)
@@ -216,6 +311,10 @@ void Pmr171Keyer_Tick(void)
 {
     if (!inited) Pmr171Keyer_Init();
     const uint32_t now = HAL_GetTick();
+    if (K.rec_on) {
+        if (rec_keyed()) rec_end(PMR171_KEYER_REC_TX);   /* TX started: the recording ends */
+        else rec_drain();
+    }
     keyer_max_set(&K, tot_ms());
     const uint8_t st = (uint8_t)keyer_state(&K);
     const uint8_t press = ptt_press;
@@ -285,6 +384,12 @@ int Pmr171Keyer_Holding(void) { return 0; }
 uint8_t Pmr171Keyer_State(void) { return 0u; }
 uint8_t Pmr171Keyer_Why(void) { return 0u; }
 int Pmr171Keyer_TxAudio(float *a, uint16_t n) { (void)a; (void)n; return 0; }
+int Pmr171Keyer_RecStart(unsigned slot) { (void)slot; return KEYER_EBAD; }
+uint32_t Pmr171Keyer_RecStop(void) { return 0; }
+int Pmr171Keyer_Recording(void) { return 0; }
+uint8_t Pmr171Keyer_RecWhy(void) { return 0u; }
+uint32_t Pmr171Keyer_RecLost(void) { return 0; }
+void Pmr171Keyer_RxAudio(const float *a, uint16_t n, int muted, float gain) { (void)a; (void)n; (void)muted; (void)gain; }
 #endif
 
 uint8_t Pmr171Keyer_Refused(void) { return refused; }

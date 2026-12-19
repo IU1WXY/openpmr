@@ -4,7 +4,8 @@
  * (firmware/txpolicy), asked by the glue up front and again by the stubbed key-up, as
  * RadioManagement_SwitchTxRx does; a protection refusing the key-up or dropping TX is stubbed.
  * The PTT handler's chain drops TX once nothing holds it. The TX audio is checked for its level,
- * its rate and the interpolator's images.
+ * its rate and the interpolator's images. Recording (audio-rec): the decimator's response, the
+ * ADPCM round trip, the cap, a stop, a ring overrun, and no recording while keyed.
  */
 #include <stdio.h>
 #include <math.h>
@@ -521,6 +522,118 @@ int main(void)
     ts.powering_down = 1;                       /* CAT's power-off in the gap */
     pass(30000);
     CHECK(requests == 1 && Pmr171Keyer_Refused() == PMR171_KEYER_R_BUSY, "powering down: a loop's repeat doesn't key");
+
+    /* audio-rec: the decimator's response, tone in at 48 kHz, its level out at 8 kHz */
+    {
+        static const double pass_hz[] = { 300, 1000, 2000, 2700 }, stop_hz[] = { 4000, 4500, 6000, 9000, 12000, 20000 };
+        static float in[48000];
+        static int16_t out[8001];
+        struct keyer_down d;
+        double worst_pass = 0, worst_stop = -200;
+        for (unsigned t = 0; t < 11; t++) {
+            const double f = t < 4 ? pass_hz[t] : t == 4 ? 3000 : stop_hz[t - 5];
+            for (int i = 0; i < 48000; i++) in[i] = (float)(10000.0 * sin(2.0 * M_PI * f * i / 48000.0));
+            keyer_down_reset(&d);
+            const uint32_t got = keyer_down_run(&d, in, 48000, 1.0f, out);
+            double sq = 0;
+            for (uint32_t i = 400; i < got; i++) sq += (double)out[i] * out[i];
+            const double db = 10.0 * log10(sq / (got - 400) + 1e-9) - 20.0 * log10(10000.0 / sqrt(2.0));
+            if (t == 0) CHECK(got == 8000u, "48,000 inputs give 8,000 clip samples: %u", got);
+            if (t < 4 && fabs(db) > fabs(worst_pass)) worst_pass = db;
+            if (t == 4) CHECK(db > -0.6 && db < -0.3, "3 kHz: %.2f dB", db);
+            if (t > 4 && db > worst_stop) worst_stop = db;
+        }
+        CHECK(fabs(worst_pass) < 0.1, "pass band 300 Hz-2.7 kHz flat to 0.1 dB: worst %.3f dB", worst_pass);
+        CHECK(worst_stop < -55.0, "4 kHz and up at least 55 dB down (folded or not): worst %.1f dB", worst_stop);
+    }
+
+    /* audio-rec: received audio into a slot, through the RX tap and the main loop */
+    {
+        static float blk[48];
+        static double ph1;
+        fresh();
+        ts.txrx_mode = TRX_MODE_RX;
+        uint32_t free0 = keyer_free(&K);
+        CHECK(Pmr171Keyer_RecStart(4) == KEYER_EBAD, "no slot 4");
+        CHECK(Pmr171Keyer_RecStart(1) == KEYER_OK && Pmr171Keyer_Recording(), "a recording starts in slot 1");
+        CHECK(Pmr171Keyer_Send(0, 0) == KEYER_EBUSY && Pmr171Keyer_Send(1, 0) == KEYER_EBUSY && requests == 0,
+              "no send while recording: the slot is being written");
+        CHECK(Pmr171Keyer_Fill(0, tone, 100) == KEYER_EBUSY && Pmr171Keyer_RecStart(2) == KEYER_EBUSY, "no fill, no second recording");
+        /* 0.5 s of a 1 kHz tone, 1 ms blocks, the main loop every 10 ms; a reference decimated beside it */
+        static int16_t ref[8000];
+        uint32_t nref = 0;
+        struct keyer_down dr;
+        keyer_down_reset(&dr);
+        for (int ms = 0; ms < 500; ms++) {
+            for (int i = 0; i < 48; i++) { blk[i] = (float)(800.0 * sin(ph1)); ph1 += 2.0 * M_PI * 1000.0 / 48000.0; }
+            Pmr171Keyer_RxAudio(blk, 48, 0, 10.0f);
+            nref += keyer_down_run(&dr, blk, 48, 10.0f, ref + nref);
+            now_ms++;
+            if (ms % 10 == 9) Pmr171Keyer_Tick();
+        }
+        CHECK(Pmr171Keyer_RecStop() == 4000u && !Pmr171Keyer_Recording() && Pmr171Keyer_RecWhy() == PMR171_KEYER_REC_STOP,
+              "a stop while recording: 4,000 samples kept, %u", keyer_samples(&K, 1));
+        CHECK(keyer_free(&K) == free0 - 4000u && requests == 0 && ts.txrx_mode == TRX_MODE_RX && Pmr171Keyer_RecLost() == 0,
+              "RAM only, nothing keyed, nothing lost");
+        /* the clip back through the core's decoder, the one keyer_read plays with */
+        static int16_t dec[4000];
+        struct keyer_adpcm st;
+        keyer_adpcm_reset(&st);
+        keyer_adpcm_decode(&st, clips + K.slot[1].off, 4000, dec);
+        double es = 0, ss = 0;
+        for (int i = 400; i < 4000; i++) { const double e = dec[i] - ref[i]; es += e * e; ss += (double)ref[i] * ref[i]; }
+        const double snr = 10.0 * log10(ss / (es + 1e-9));
+        CHECK(snr > 20.0, "the ADPCM round trip within 20 dB SNR of the decimated audio: %.1f dB", snr);
+        CHECK(ss / 3600.0 > 3.0e7 && ss / 3600.0 < 3.4e7, "the line out's level: 8,000 x 0.707 RMS, %.0f mean square", ss / 3600.0);
+        CHECK(Pmr171Keyer_Send(1, 0) == KEYER_OK && requests == 1, "after the stop the clip sends");
+        CHECK(Pmr171Keyer_RecStart(2) == KEYER_EBUSY, "no recording while a send runs");
+    }
+    {
+        static float blk[48];
+        /* refused while keyed or asked for, and TX mid-recording ends it */
+        fresh();
+        ts.txrx_mode = TRX_MODE_TX;
+        CHECK(Pmr171Keyer_RecStart(1) == KEYER_EBUSY, "refused while keyed");
+        ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = 1;
+        CHECK(Pmr171Keyer_RecStart(1) == KEYER_EBUSY, "refused while TX is asked for");
+        ts.ptt_req = 0;
+        CHECK(Pmr171Keyer_RecStart(1) == KEYER_OK, "starts in receive");
+        for (int i = 0; i < 48; i++) blk[i] = 500.0f;
+        for (int ms = 0; ms < 100; ms++) Pmr171Keyer_RxAudio(blk, 48, 0, 10.0f);
+        ts.txrx_mode = TRX_MODE_TX;             /* the mic's PTT, say */
+        for (int ms = 0; ms < 100; ms++) Pmr171Keyer_RxAudio(blk, 48, 0, 10.0f);
+        Pmr171Keyer_Tick();
+        CHECK(!Pmr171Keyer_Recording() && Pmr171Keyer_RecWhy() == PMR171_KEYER_REC_TX && keyer_samples(&K, 1) == 800u,
+              "TX ends the recording; nothing taken while keyed: %u", keyer_samples(&K, 1));
+        CHECK(requests == 0 && offs == 0, "the recording keyed nothing and unkeyed nothing");
+        ts.txrx_mode = TRX_MODE_RX;
+        /* muted audio is silence; the cap; a ring the main loop didn't drain */
+        fresh();
+        uint32_t free0 = keyer_free(&K);
+        CHECK(Pmr171Keyer_RecStart(2) == KEYER_OK, "a long recording starts");
+        for (int ms = 0; ms < 5000; ms++) {
+            Pmr171Keyer_RxAudio(blk, 48, ms < 100, 10.0f);
+            now_ms++;
+            if (ms % 10 == 9) Pmr171Keyer_Tick();
+        }
+        CHECK(!Pmr171Keyer_Recording() && Pmr171Keyer_RecWhy() == PMR171_KEYER_REC_FULL && keyer_samples(&K, 2) == free0 && keyer_free(&K) == 0,
+              "capped at the clip area's room: %u of %u", keyer_samples(&K, 2), free0);
+        {
+            int16_t d0[400];
+            struct keyer_adpcm st;
+            keyer_adpcm_reset(&st);
+            keyer_adpcm_decode(&st, clips + K.slot[2].off, 400, d0);
+            int loud = 0;
+            for (int i = 0; i < 780 / 2; i++) if (d0[i] > 16 || d0[i] < -16) loud++;
+            CHECK(loud == 0, "muted blocks recorded as silence: %d loud", loud);
+        }
+        fresh();
+        CHECK(Pmr171Keyer_RecStart(3) == KEYER_OK, "starts");
+        for (int ms = 0; ms < 400; ms++) Pmr171Keyer_RxAudio(blk, 48, 0, 10.0f);   /* 3,200 samples, no main loop */
+        CHECK(Pmr171Keyer_RecLost() == 3200u - REC_RING && Pmr171Keyer_RecStop() == REC_RING,
+              "a full ring loses the newest, counted: %u lost", Pmr171Keyer_RecLost());
+        CHECK(requests == 0, "no key-up from any recording");
+    }
 
     printf("keyer glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;

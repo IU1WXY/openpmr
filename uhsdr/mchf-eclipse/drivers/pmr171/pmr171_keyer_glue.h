@@ -30,7 +30,7 @@ enum {
 };
 
 void Pmr171Keyer_Init(void);    /* empty slots, idle; never keys */
-/* A stand-in for recording until audio-rec: replaces slot's clip with n 8 kHz samples. */
+/* Replaces slot's clip with n 8 kHz samples at once (the host tests). */
 int  Pmr171Keyer_Fill(unsigned slot, const int16_t *pcm, uint32_t n);
 int  Pmr171Keyer_Send(unsigned slot, unsigned loop);   /* keyer_send's results (keyer.h) */
 void Pmr171Keyer_Stop(void);    /* a stop from the app: as a panel key */
@@ -45,5 +45,23 @@ uint8_t Pmr171Keyer_RefusedTxpr(void);/* txpr_reason_t when PMR171_KEYER_R_PROTE
 /* The TX processor, after the mic's fill: while a clip is keyed its samples replace the mic's
  * (silence from the key-up until TX is on and from the end until TX is off). 1: replaced. */
 int  Pmr171Keyer_TxAudio(float *a, uint16_t n);
+
+/* Recording received audio into a slot (audio-rec), from code only; RAM only, never keys. */
+enum {
+    PMR171_KEYER_REC_NONE = 0,
+    PMR171_KEYER_REC_STOP,      /* Pmr171Keyer_RecStop */
+    PMR171_KEYER_REC_FULL,      /* the clip area full: the slot's cap */
+    PMR171_KEYER_REC_TX         /* TX keyed or asked for */
+};
+/* Starts replacing slot's clip with the received audio: KEYER_EBUSY while keyed, asked for,
+ * sending or recording; KEYER_EBAD for a bad slot (and in the receive-only image). */
+int  Pmr171Keyer_RecStart(unsigned slot);
+uint32_t Pmr171Keyer_RecStop(void);    /* ends a recording: the slot's samples */
+int  Pmr171Keyer_Recording(void);      /* 1 while the slot is being written: no send, no fill */
+uint8_t Pmr171Keyer_RecWhy(void);      /* PMR171_KEYER_REC_* of the last end */
+uint32_t Pmr171Keyer_RecLost(void);    /* 8 kHz samples lost to a full ring (a stalled main loop) */
+/* The RX audio's tap (audio interrupt), 48 kHz, a copy only: muted blocks are recorded as silence,
+ * gain scales to int16 units (the line out's level). Does nothing unless recording. */
+void Pmr171Keyer_RxAudio(const float *a, uint16_t n, int muted, float gain);
 
 #endif
