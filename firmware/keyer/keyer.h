@@ -68,7 +68,8 @@ enum {
     KEYER_EBUSY = -2,      /* sending or recording */
     KEYER_EEMPTY = -3,     /* the slot holds no clip */
     KEYER_ELONG = -4,      /* the clip is longer than the TX timer allows */
-    KEYER_EREFUSED = -5    /* the glue refused the key-up */
+    KEYER_EREFUSED = -5,   /* the glue refused the key-up */
+    KEYER_EROOM = -6       /* the glue: too little room left to record; the slot's old clip kept */
 };
 
 /* The glue. key: 0 keyed (the clip plays from its start), anything else

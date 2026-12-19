@@ -53,9 +53,15 @@ enum {
     PMR171_KEYER_REC_FULL,      /* the clip area full: the slot's cap */
     PMR171_KEYER_REC_TX         /* TX keyed or asked for */
 };
+#define PMR171_KEYER_REC_MIN_S 1u      /* the least room a recording starts with, seconds */
 /* Starts replacing slot's clip with the received audio: KEYER_EBUSY while keyed, asked for,
- * sending or recording; KEYER_EBAD for a bad slot (and in the receive-only image). */
+ * sending or recording; KEYER_EROOM when Pmr171Keyer_RecRoom(slot) is under PMR171_KEYER_REC_MIN_S
+ * (nothing changes: the slot's old clip stays); KEYER_EBAD for a bad slot (and in the receive-only
+ * image). */
 int  Pmr171Keyer_RecStart(unsigned slot);
+/* 8 kHz samples a recording into slot can hold: the free room plus the slot's own clip, which a
+ * recording replaces (0 for a bad slot and in the receive-only image). */
+uint32_t Pmr171Keyer_RecRoom(unsigned slot);
 uint32_t Pmr171Keyer_RecStop(void);    /* ends a recording: the slot's samples */
 int  Pmr171Keyer_Recording(void);      /* 1 while the slot is being written: no send, no fill */
 uint8_t Pmr171Keyer_RecWhy(void);      /* PMR171_KEYER_REC_* of the last end */

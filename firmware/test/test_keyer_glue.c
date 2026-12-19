@@ -633,6 +633,22 @@ int main(void)
         CHECK(Pmr171Keyer_RecLost() == 3200u - REC_RING && Pmr171Keyer_RecStop() == REC_RING,
               "a full ring loses the newest, counted: %u lost", Pmr171Keyer_RecLost());
         CHECK(requests == 0, "no key-up from any recording");
+        /* almost no room left: the start refused, the old clip kept (Aram's review of #171) */
+        static int16_t z[2u * PMR171_KEYER_BYTES];
+        const uint32_t min = PMR171_KEYER_REC_MIN_S * KEYER_RATE_HZ;
+        fresh();
+        ts.txrx_mode = TRX_MODE_RX;
+        const uint32_t all = keyer_free(&K);
+        CHECK(Pmr171Keyer_Fill(3, tone, 100) == KEYER_OK && Pmr171Keyer_Fill(0, z, all - min + 2u) == KEYER_OK
+              && Pmr171Keyer_RecRoom(3) == min - 2u && Pmr171Keyer_RecRoom(0) == all - 100u && Pmr171Keyer_RecRoom(4) == 0u,
+              "a slot's room counts its own clip: %u", Pmr171Keyer_RecRoom(3));
+        CHECK(Pmr171Keyer_RecStart(3) == KEYER_EROOM && !Pmr171Keyer_Recording() && keyer_samples(&K, 3) == 100u
+              && keyer_free(&K) == min - 102u && Pmr171Keyer_RecWhy() == PMR171_KEYER_REC_NONE,
+              "under 1 s of room: refused, the old clip kept: %u samples", keyer_samples(&K, 3));
+        CHECK(Pmr171Keyer_Fill(0, z, all - min) == KEYER_OK && Pmr171Keyer_RecRoom(3) == min
+              && Pmr171Keyer_RecStart(3) == KEYER_OK && Pmr171Keyer_Recording() && keyer_samples(&K, 3) == 0u,
+              "1 s of room: the recording starts");
+        CHECK(Pmr171Keyer_RecStop() == 0u && !Pmr171Keyer_Recording() && requests == 0, "stopped, nothing keyed");
     }
 
     printf("keyer glue: %d checks, %d failed\n", checks, fails);

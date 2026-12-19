@@ -249,12 +249,23 @@ static void rec_end(uint8_t why)
     (void)keyer_rec_stop(&K);
 }
 
+uint32_t Pmr171Keyer_RecRoom(unsigned slot)
+{
+    if (!inited) Pmr171Keyer_Init();
+    if (slot >= KEYER_SLOTS) return 0;
+    return (uint32_t)((uint64_t)(K.size - K.used + KEYER_BYTES(keyer_samples(&K, slot))) * 8u / KEYER_BITS);
+}
+
 int Pmr171Keyer_RecStart(unsigned slot)
 {
     if (!inited) Pmr171Keyer_Init();
     if (slot >= KEYER_SLOTS) return KEYER_EBAD;
     if (rec_keyed()) return KEYER_EBUSY;
-    const int r = keyer_rec_start(&K, slot);   /* KEYER_EBUSY while sending or recording */
+    const uint8_t st = (uint8_t)keyer_state(&K);
+    if (K.rec_on || st == KEYER_PLAYING || st == KEYER_GAP) return KEYER_EBUSY;
+    /* almost no room: refused before keyer_rec_start drops the old clip (Aram's review of #171) */
+    if (Pmr171Keyer_RecRoom(slot) < PMR171_KEYER_REC_MIN_S * KEYER_RATE_HZ) return KEYER_EROOM;
+    const int r = keyer_rec_start(&K, slot);
     if (r != KEYER_OK) return r;
     keyer_down_reset(&D);
     rec_r = rec_w = 0;
@@ -385,6 +396,7 @@ uint8_t Pmr171Keyer_State(void) { return 0u; }
 uint8_t Pmr171Keyer_Why(void) { return 0u; }
 int Pmr171Keyer_TxAudio(float *a, uint16_t n) { (void)a; (void)n; return 0; }
 int Pmr171Keyer_RecStart(unsigned slot) { (void)slot; return KEYER_EBAD; }
+uint32_t Pmr171Keyer_RecRoom(unsigned slot) { (void)slot; return 0; }
 uint32_t Pmr171Keyer_RecStop(void) { return 0; }
 int Pmr171Keyer_Recording(void) { return 0; }
 uint8_t Pmr171Keyer_RecWhy(void) { return 0u; }
