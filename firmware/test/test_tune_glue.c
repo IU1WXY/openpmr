@@ -93,6 +93,24 @@ int main(void)
           "20 m: started, every relay to bypass first");
     CHECK(start_tune(1900000u) == NULL && start_tune(15000000u) == NULL, "160 m and 15 MHz: started");
 
+    /* fix-133-5 (review of #133 at 4f2555d0, Small): the auto start's message, and a refusal once per band */
+    fresh();
+    const char *a = auto_start(14200000u, 0);
+    CHECK(a && !strcmp(a, "Auto tune at tune step: TUNE stops"), "20 m auto: at the tune step, said %s", a ? a : "nothing");
+    fresh();
+    a = auto_start(14200000u, 1);
+    CHECK(a && strstr(a, "lowest power"), "auto, no step: lowest power, said %s", a ? a : "nothing");
+    fresh();
+    const char *r1 = auto_start(21200000u, 0), *r2 = auto_start(21250000u, 0), *r3 = auto_start(21200000u, 0);
+    CHECK(r1 && !strcmp(r1, tun_result_text(TUN_RES_NO_STEP)) && !r2 && !r3, "15 m auto refused: said once, %s %s",
+          r2 ? r2 : "-", r3 ? r3 : "-");
+    CHECK(auto_start(24900000u, 0) != NULL, "12 m auto refused: said again, a new band");
+    verdict = TXP_REFUSED_HW_BOUND;
+    CHECK(auto_start(24900000u, 0) != NULL, "12 m: another reason, said");
+    verdict = TXP_OK;
+    CHECK(auto_start(14200000u, 0) != NULL && auto_start(21200000u, 0) != NULL, "back on 15 m after a tune: said again");
+    CHECK(TXPR_TUNE_FLOOR_W == TUN_MIN_CALC_W, "txprotect's tune floor is the tuner's reading floor");
+
     /* M4: the txprotect glue arms the tune's SWR limit from the tuner, and only while a tune runs */
     fresh();
     CHECK(!tick_in().swr_tune, "no tune: the user's SWR limit");

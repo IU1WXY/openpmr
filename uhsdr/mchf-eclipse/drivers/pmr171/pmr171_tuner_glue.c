@@ -341,6 +341,26 @@ static const char *start_tune(uint32_t hz)
     return NULL;
 }
 
+/* fix-133-5 (review of #133 at 4f2555d0, Small): the auto trigger's start.  The tune keys at the band's tune step
+ * (level_for; lowest: no step there, or UHSDR's levels), and the message says which.  A refusal shows once per
+ * band and reason: the trigger asks again after a TX on that band, and a refused tune moves nothing.
+ * firmware/test/test_tune_glue.c cuts this out. */
+static uint8_t auto_no_band = TUN_NO_BAND;
+static const char *auto_no;
+static const char *auto_start(uint32_t hz, _Bool lowest)
+{
+    const char *no = start_tune(hz);
+    if (!no) {
+        auto_no = NULL;
+        return lowest ? "Auto tune, lowest power: TUNE stops" : "Auto tune at tune step: TUNE stops";
+    }
+    if (no == auto_no && tun_band(hz) == auto_no_band)
+        return NULL;
+    auto_no = no;
+    auto_no_band = tun_band(hz);
+    return no;
+}
+
 const char *Pmr171Tuner_Tick(uint32_t ms)
 {
     const char *say = NULL;
@@ -443,8 +463,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             if (auto_pend) {
                 auto_pend = 0;
                 if (pmr171_tuner_on && !sweep_running() && rly.failed == TUN_RLY_OK) {
-                    const char *no = start_tune(hz);
-                    say = no ? no : "Auto tune, lowest power: TUNE stops";
+                    say = auto_start(hz, level_for(hz) == RadioManagement_PowerLevelMin());
                 }
             }
             if (rec_dirty)
