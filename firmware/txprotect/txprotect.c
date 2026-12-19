@@ -158,7 +158,9 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
              * the re-keys, which each start swr_count afresh */
             const uint8_t lim = b->swr_tune_max > in->swr_threshold ? b->swr_tune_max : in->swr_threshold;
             p->swr_count = 0;
-            if (in->swr_new && swr_ok) {
+            /* fix-133-5 (review of #133 at 4f2555d0, point 1): a result under the reading floor is left over from
+             * receive (each set's first) or unread: it neither adds nor resets.  NaN is not under: counts as over */
+            if (in->swr_new && swr_ok && !(in->fwd_w < TXPR_TUNE_FLOOR_W)) {
                 if (!swr_over(in->swr, lim))
                     p->tune_count = 0;
                 else if (++p->tune_count >= b->swr_trip_count) {
@@ -181,7 +183,9 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
             const uint8_t lim = txpr_watt_limit(b, in->watt_w, in->freq_hz);
             const _Bool vu = watt_ok && lim < in->watt_w;   /* the V/UHF cap set it */
             uint8_t *const wc = tune_key ? &p->tune_watt_count : &p->watt_count;
-            if (in->fwd_w <= (float)lim)          /* NaN is not: counts as over (fail safe) */
+            if (tune_key && in->fwd_w < TXPR_TUNE_FLOOR_W)
+                ;                                 /* fix-133-5: under the floor during a tune: neither */
+            else if (in->fwd_w <= (float)lim)     /* NaN is not: counts as over (fail safe) */
                 *wc = 0;
             else if (++*wc >= b->swr_trip_count) {
                 *wc = 0;

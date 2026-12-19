@@ -43,6 +43,8 @@
 #define TXPR_TEMP_MIN     40u    /* PA TEMP LIMIT, degC (thermal-review section 4) */
 #define TXPR_TEMP_MAX     70u    /* nothing above 70 until the measurements in thermal-review section 5 */
 #define TXPR_TEMP_DEFAULT 70u
+#define TXPR_TUNE_FLOOR_W 0.25f  /* fix-133-5: during a tune, a result under this forward power neither adds to the
+                                  * tune's SWR and watt counts nor resets them (the tuner's TUN_MIN_CALC_W) */
 #define TXPR_WATT_TEXT_MAX 64u   /* txpr_watt_text's buffer: two lines of up to 32 and the '\n' */
 
 typedef enum {
