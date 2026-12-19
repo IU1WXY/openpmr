@@ -77,9 +77,11 @@ struct il2p_rx {
     uint16_t need, got;
     uint8_t buf[IL2P_CODED_MAX];
     uint8_t frame[AX25_FRAME_MAX];
+    uint8_t low;                  /* 1: the last frame handed to cb was decoded at the lower
+                                   * FEC level (no CRC, more likely wrong); in a padding byte */
     uint32_t frames, bad_header, bad_payload, fixed;   /* counters */
     uint32_t low_fec;             /* of frames, those at the lower FEC level */
-    uint32_t bad_addr;            /* lower-level frames refused: no well-formed AX.25 address field */
+    uint32_t bad_ax25;            /* lower-level frames refused by their AX.25 head */
 };
 
 void il2p_rx_init(struct il2p_rx *r);

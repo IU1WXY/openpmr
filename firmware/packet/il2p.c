@@ -326,8 +326,26 @@ static int hdr_decode(const uint8_t *in, struct hdr *h, int *fixed, uint8_t *fra
     return head;
 }
 
+/* a lower-level frame's AX.25 head: a well-formed address field, a control
+ * byte of a known type (I; S: RR, RNR, REJ, SREJ; a U type IL2P's header
+ * carries, or SABME) and, for UI, a PID IL2P's header carries. Dire Wolf
+ * 1.8.1 passed a frame with control 0x0B and PID 0x74 and its addresses
+ * intact (Aram, #179): the address field alone isn't enough. */
+static bool low_frame_ok(const uint8_t *f, size_t w)
+{
+    size_t k = ax25_addr_len(f, w);
+    if (!k) return false;
+    uint8_t c = f[k];
+    if (!(c & 1u) || (c & 3u) == 1u) return true;
+    uint8_t u = (uint8_t)(c & 0xEFu);                   /* U, P/F cleared */
+    if (u == 0x03u) return k + 1u < w && pid_code(f[k + 1u]) >= 0;   /* UI */
+    if (u == 0x6Fu) return true;                        /* SABME */
+    for (unsigned i = 0; i < 8u; i++) if (u_ax[i] == u) return true;
+    return false;
+}
+
 /* il2p_decode; *refused is set when a lower-level frame's blocks decoded
- * but it has no well-formed AX.25 address field */
+ * but its AX.25 head failed low_frame_ok */
 static size_t decode(const uint8_t *in, size_t n, uint8_t *frame, size_t max, int *fixed, size_t *used,
                      bool *refused)
 {
@@ -364,9 +382,9 @@ static size_t decode(const uint8_t *in, size_t n, uint8_t *frame, size_t max, in
     /* with 2 to 8 parity bytes a block and no CRC, random bytes behind a
      * sound header pass as a lower-level frame too often (one 60-byte block
      * with 2 parity bytes in test_il2p's random run): those frames are taken
-     * only with a well-formed address field. Type 1 rebuilt it from the
+     * only with a sound AX.25 head. Type 1 rebuilt its addresses from the
      * header, whose callsigns call_ok has checked already. */
-    if (!h.max_fec && !ax25_addr_len(frame, w)) {
+    if (!h.max_fec && !low_frame_ok(frame, w)) {
         if (refused) *refused = true;
         return 0;
     }
@@ -478,11 +496,12 @@ void il2p_rx_level(struct il2p_rx *r, int level, hdlc_frame_cb cb, void *ctx)
     size_t len = decode(r->buf, r->got, r->frame, sizeof r->frame, &fx, NULL, &refused);
     if (len) {
         r->frames++;
-        if (r->state == RX_PAYLOAD_LOW) r->low_fec++;
+        r->low = r->state == RX_PAYLOAD_LOW;
+        r->low_fec += r->low;
         r->fixed += (uint32_t)fx;
         cb(ctx, r->frame, len);
     } else if (refused) {
-        r->bad_addr++;
+        r->bad_ax25++;
     } else {
         r->bad_payload++;
     }

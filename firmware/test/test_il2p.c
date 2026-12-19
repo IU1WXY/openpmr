@@ -629,7 +629,7 @@ static void test_low_level(void)
             struct il2p_rx r;
             struct got g = { 0 };
             rx_one(low, m, &r, &g);
-            if (r.frames != 1 || r.low_fec != 1 || r.bad_header || r.bad_payload || r.bad_addr || g.n != 1 ||
+            if (r.frames != 1 || r.low_fec != 1 || r.bad_header || r.bad_payload || r.bad_ax25 || r.low != 1 || g.n != 1 ||
                 g.len[0] != len || memcmp(g.f[0], f, len) != 0) bad_rx++;
         }
     }
@@ -650,7 +650,7 @@ static int low_refused(const uint8_t *good, const uint8_t *pl, size_t count)
     struct il2p_rx r;
     struct got g = { 0 };
     rx_one(low, m, &r, &g);
-    return r.bad_addr == 1 && r.frames == 0 && r.bad_header == 0 && r.bad_payload == 0 && g.n == 0;
+    return r.bad_ax25 == 1 && r.frames == 0 && r.bad_header == 0 && r.bad_payload == 0 && g.n == 0;
 }
 
 static void test_low_addr(void)
@@ -675,6 +675,13 @@ static void test_low_addr(void)
             size_t bs[3], nb;
             size_t m = mk_low(good, f, len, low, bs, &nb);
             if (il2p_decode(low, m, back, sizeof back, NULL, NULL) != len || memcmp(back, f, len) != 0) good_bad++;
+            /* the receiver marks it, and not the same frame at the higher level */
+            struct il2p_rx r;
+            struct got g = { 0 };
+            rx_one(good, n, &r, &g);
+            if (r.frames != 1 || r.low) good_bad++;
+            rx_one(low, m, &r, &g);
+            if (r.frames != 1 || r.low != 1) good_bad++;
             /* random bytes behind the same sound header, in sound blocks */
             for (int t = 0; t < 200; t++) {
                 for (size_t k = 0; k < len; k++) pl[k] = (uint8_t)rnd();
@@ -683,7 +690,7 @@ static void test_low_addr(void)
             }
             /* one bad character, a misplaced space or extension bit */
             size_t na = 2u + (p == 1u ? 2u : p == 2u ? 8u : 0u), last = 7u * na - 1u;
-            for (int k = 0; k < 9; k++) {
+            for (int k = 0; k < 12; k++) {
                 memcpy(e, f, len);
                 switch (k) {
                 case 0: e[1] = (uint8_t)('!' << 1); break;           /* not A-Z or 0-9 */
@@ -694,7 +701,10 @@ static void test_low_addr(void)
                 case 5: e[6] |= 1u; break;                           /* extension bit on the first address */
                 case 6: e[last] &= 0xFEu; break;                     /* none on the last */
                 case 7: e[2] |= 1u; break;                           /* on a callsign byte */
-                default: e[5] = (uint8_t)('X' << 1); break;          /* a character after the padding */
+                case 8: e[5] = (uint8_t)('X' << 1); break;           /* a character after the padding */
+                case 9: e[last + 1u] = 0x0Bu; e[last + 2u] = 0x74u; break;   /* Dire Wolf's pass (Aram, #179) */
+                case 10: e[last + 1u] = 0x0Bu; break;                /* a U type AX.25 doesn't have */
+                default: e[last + 2u] = 0x74u; break;                /* a UI PID IL2P doesn't carry */
                 }
                 edits++;
                 edit_taken += !low_refused(good, e, len);
@@ -703,8 +713,9 @@ static void test_low_addr(void)
     }
     CHECK(good_bad == 0);
     CHECK(rand_taken == 0 && rand_trials > 3000);
-    CHECK(edit_taken == 0 && edits > 200);
-    printf("  lower level: %d random payloads behind a sound header, %d taken; %d bad address fields, %d taken\n",
+    CHECK(edit_taken == 0 && edits > 300);
+    CHECK(sizeof(struct il2p_rx) == 740u);
+    printf("  lower level: %d random payloads behind a sound header, %d taken; %d bad AX.25 heads, %d taken\n",
            rand_trials, rand_taken, edits, edit_taken);
 }
 
