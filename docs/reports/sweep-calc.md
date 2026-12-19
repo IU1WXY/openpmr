@@ -28,4 +28,4 @@ The screen text and markers (they wait on #74), the link and the web app. Nothin
 
 ## Next
 
-Open draft pull request, then the coordinator's merge check.
+Draft pull request #160 is open; next is the coordinator's merge check.
