@@ -246,6 +246,11 @@ h25=$(mk "$B0" tools/zz-25.sh 25); pr 25 "$h25" OPEN false master null; prep 25 
 md=$(mk "$(master)" docs/reports/zz-m25.md a); git -C "$M" push -q origin "$md:refs/heads/master"; prep 25 >/dev/null; mcrec 25 "FAIL: x"
 md=$(mk "$(master)" docs/reports/zz-m25.md b); git -C "$M" push -q origin "$md:refs/heads/master"; refuse 25 "a newer FAIL through a head line" "$h25" "is a FAIL"
 prep 25 >/dev/null; mcrec 25 "FAIL: y"; refuse 25 "a FAIL of the merge tree itself" "$h25"
+# a path list that can't be read refuses (an empty one would read as docs-only): git diff --name-only fails under a wrapper
+mkdir -p "$T/bin2"; printf '#!/bin/bash\n[[ " $* " == *" diff -z --name-only "* ]] && exit 1\nexec %q "$@"\n' "$(command -v git)" >"$T/bin2/git"; chmod +x "$T/bin2/git"
+h26=$(mk "$(master)" tools/zz-26.sh 26); pr 26 "$h26" OPEN false master null
+(cd "$M" && PATH="$T/bin2:$PATH" "$P" 26) >"$T/out" 2>&1 && ck no "a failed path diff merged" ||
+  { ! merged "$h26" && grep -q "changed paths of #26 can't be read" "$T/out" && ck ok || ck no "a failed path diff: $(tail -1 "$T/out")"; }
 # doc-pr.sh
 D="$M/tools/doc-pr.sh"
 (cd "$M" && "$D" "Bad" tools/pr-merge.sh) >"$T/out" 2>&1 && ck no "doc-pr took a tool" || { grep -q 'not on the docs-only list' "$T/out" && ck ok || ck no "doc-pr tool: $(tail -1 "$T/out")"; }

@@ -28,6 +28,8 @@ n=${1:-}
 [ $# -eq 1 ] && [[ $n =~ ^[1-9][0-9]*$ ]] || { echo "usage: tools/pr-merge.sh <number>" >&2; exit 2; }
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) && cd "$ROOT" || exit 2
 . tools/check-record.sh
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/pr-merge.XXXXXX") || die "no temporary folder"
+trap 'rm -rf "${tmp:?}"' EXIT
 
 # covers PATTERN PATH: 0 when a CODEOWNERS pattern covers PATH (a * may cross a /: stricter)
 covers() {
@@ -82,13 +84,17 @@ if [ "$tree" = "$(git rev-parse "$sha^{tree}")" ]; then cc=$sha
 else cc=$(git commit-tree "$tree" -p "$master" -p "$sha" -m "check: #$n") || die "can't make a commit of #$n's merge tree"; fi
 mb=$(git merge-base "$master" "$sha") || die "#$n has no merge base with master"
 
+# the changed paths: each list is read in full or the script refuses, as an empty list would read as docs-only
+pd() { git -c core.quotePath=false diff -z --name-only --no-renames --ignore-submodules=none "$1" "$2"; }
+pd "$master" "$tree" >"$tmp/mp" && pd "$mb" "$sha" >"$tmp/hp" || die "the changed paths of #$n can't be read (git diff failed)"
+LC_ALL=C sort -zu "$tmp/mp" "$tmp/hp" >"$tmp/all" || die "can't sort the changed paths of #$n"
+[ -s "$tmp/all" ] || die "#$n: no changed path read, though its merge changes master's tree"
 docs=1 owned=()
 while IFS= read -r -d '' p; do
   mode=$(git ls-tree "$tree" -- "$p" | awk '{ print $1 }')
   { docs_only "$p" && { [ -z "$mode" ] || [ "$mode" = 100644 ]; }; } || docs=0
   o=$(owners_of "$p" "$master") && owned+=("$p"$'\t'"$o")
-done < <({ git -c core.quotePath=false diff -z --name-only --no-renames --ignore-submodules=none "$master" "$tree" &&
-  git -c core.quotePath=false diff -z --name-only --no-renames --ignore-submodules=none "$mb" "$sha"; } | sort -zu)
+done <"$tmp/all"
 case $review in
   APPROVED | NONE) ;;
   *) die "#$n: GitHub's review decision is $review" ;;
@@ -115,8 +121,6 @@ fi
 # and record it
 pubcheck() {
   if ! rec_pass docs-check "$tree"; then
-    tmp=$(mktemp -d "${TMPDIR:-/tmp}/pr-merge.XXXXXX") || die "no temporary folder"
-    trap 'rm -rf "${tmp:?}"' EXIT
     if tools/source-archive.sh "$cc" "$tmp/src" >"$tmp/log" 2>&1 && mkdir "$tmp/pub" &&
       tar -xzf "$tmp"/src/*.tar.gz -C "$tmp/pub" --strip-components=1 && tools/public-tree-check.sh "$cc" "$tmp/pub" >>"$tmp/log" 2>&1; then
       r=pass
