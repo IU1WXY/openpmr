@@ -638,6 +638,7 @@ int main(void)
         const uint32_t min = PMR171_KEYER_REC_MIN_S * KEYER_RATE_HZ;
         fresh();
         ts.txrx_mode = TRX_MODE_RX;
+        for (unsigned i = 0; i < KEYER_SLOTS; i++) (void)keyer_clear(&K, i);   /* fresh's clip in slot 0 too */
         const uint32_t all = keyer_free(&K);
         CHECK(Pmr171Keyer_Fill(3, tone, 100) == KEYER_OK && Pmr171Keyer_Fill(0, z, all - min + 2u) == KEYER_OK
               && Pmr171Keyer_RecRoom(3) == min - 2u && Pmr171Keyer_RecRoom(0) == all - 100u && Pmr171Keyer_RecRoom(4) == 0u,
