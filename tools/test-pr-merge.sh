@@ -15,7 +15,7 @@ git -C "$O" update-ref refs/heads/master "$(git -C "$ROOT" rev-parse HEAD)" && g
 git clone -q --no-checkout "$O" "$M" && git -C "$M" checkout -q master -- tools .github STATUS.md || exit 9
 cp "$ROOT"/tools/{pr-merge,pr-check-prep,doc-pr,check-record,merge-push-guard,source-archive,public-tree-check}.sh "$M/tools/"
 git -C "$M" config user.name t; git -C "$M" config user.email t@t
-mkdir -p "$T/tmpd"; export OPENPMR_CHECKS=$T/rec PATH="$T/bin:$PATH" FAKE=$T/gh O TMPDIR=$T/tmpd
+mkdir -p "$T/tmpd"; export OPENPMR_CHECKS=$T/rec PATH="$T/bin:$PATH" FAKE=$T/gh O TMPDIR=$T/tmpd OPENPMR_TM_TRIES=3 OPENPMR_TM_STEP=0
 cat >"$T/bin/gh" <<'GH'
 #!/usr/bin/env bash
 # fake gh: pr view, pr merge, pr create and api repos/{owner}/{repo}/pulls/N/reviews, answering from JSON in $FAKE
@@ -30,7 +30,15 @@ out() {
   if [ -n "$jqx" ]; then jq -r "$jqx" <<<"$j"; else echo "$j"; fi
 }
 case "$1 $2" in
-  "pr view") out "$FAKE/pr-$3.json" ;;
+  "pr view")   # asked, GitHub rebuilds its test merge refs/pull/N/merge: here at once, unless stale-N holds a count of
+    # reads left before it does; tm-N holds a tree for it other than the merge's (GitHub's engine differing)
+    n=$3; h=$(jq -r .headRefOid "$FAKE/pr-$n.json"); s=$(cat "$FAKE/stale-$n" 2>/dev/null)
+    if [ "${s:-0}" -gt 0 ]; then echo $((s - 1)) >"$FAKE/stale-$n"
+    elif t=$(cat "$FAKE/tm-$n" 2>/dev/null || git -C "$O" merge-tree --write-tree master "$h" 2>/dev/null) &&
+      c=$(GIT_AUTHOR_NAME=gh GIT_AUTHOR_EMAIL=1+gh@users.noreply.github.com GIT_COMMITTER_NAME=GitHub GIT_COMMITTER_EMAIL=noreply@github.com \
+        git -C "$O" commit-tree "$t" -p master -p "$h" -m "test merge" 2>/dev/null); then git -C "$O" update-ref "refs/pull/$n/merge" "$c"
+    else git -C "$O" update-ref -d "refs/pull/$n/merge" 2>/dev/null; fi
+    out "$FAKE/pr-$n.json" ;;
   "pr merge")
     n=$3; sha=$(jq -r .headRefOid "$FAKE/pr-$n.json")
     [[ " $* " == *" --merge "* && " $* " == *" --match-head-commit $sha "* ]] || { echo "fake: bad merge args" >&2; exit 1; }
@@ -38,7 +46,7 @@ case "$1 $2" in
     if [ -s "$FAKE/move-master" ]; then   # another pull request merged first: master moves to the commit named there
       git -C "$O" update-ref refs/heads/master "$(cat "$FAKE/move-master")" || exit 1
     fi
-    t=$(git -C "$O" merge-tree --write-tree master "$sha") || exit 1
+    t=$(cat "$FAKE/gm-$n" 2>/dev/null || git -C "$O" merge-tree --write-tree master "$sha") || exit 1   # gm-N: GitHub's merge differs
     m=$(GIT_AUTHOR_NAME=gh GIT_AUTHOR_EMAIL=1+gh@users.noreply.github.com GIT_COMMITTER_NAME=GitHub GIT_COMMITTER_EMAIL=noreply@github.com \
       git -C "$O" commit-tree "$t" -p master -p "$sha" -m "Merge pull request #$n") && git -C "$O" update-ref refs/heads/master "$m" &&
       jq --arg m "$m" '.mergeCommit = {oid: $m}' "$FAKE/pr-$n.json" >"$FAKE/next.json" && mv "$FAKE/next.json" "$FAKE/pr-$n.json" ;;
@@ -216,11 +224,16 @@ prep 21 && ck no "prep of a conflict passed" || { grep -q "doesn't merge cleanly
 run 21 && ck no "a conflict merged" || { grep -q "doesn't merge cleanly" "$T/out" && ck ok || ck no "conflict: $(tail -1 "$T/out")"; }
 y=$(mk "$B0" tools/zz-21y.sh y); rec_write merge-check "$y" "$(mt "$y")" pass; MGBL=CONFLICTING pr 21 "$y" OPEN false master null
 run 21 && ck no "gh's CONFLICTING merged" || { ! merged "$y" && grep -q "conflicts with master" "$T/out" && ck ok || ck no "CONFLICTING: $(tail -1 "$T/out")"; }
-# a fresh GitHub test merge must agree with the local merge; a stale one is only noted
-pr 21 "$y" OPEN false master null; pmerge 21 "$B" "$y" "$(git -C "$M" rev-parse "$B^{tree}")"
+# GitHub's test merge must be of this master and a head lacking master, and agree with the local merge: a stale one
+# is read again (OPENPMR_TM_TRIES reads), and refuses while it stays stale
+pr 21 "$y" OPEN false master null; git -C "$M" rev-parse "$(master)^{tree}" >"$T/gh/tm-21"
 run 21 && ck no "a fresh test merge of another tree merged" || { ! merged "$y" && grep -q "they disagree" "$T/out" && ck ok || ck no "fresh test merge: $(tail -1 "$T/out")"; }
-pmerge 21 "$B^1" "$y" "$(mt "$y")"
-run 21 && merged "$y" && grep -q 'is of other parents (stale)' "$T/out" && ck ok || ck no "stale test merge: $(tail -1 "$T/out")"
+rm -f "$T/gh/tm-21"; pmerge 21 "$(master)^1" "$y" "$(mt "$y")"; echo 100 >"$T/gh/stale-21"
+run 21 && ck no "a test merge that stays stale merged" ||
+  { ! merged "$y" && grep -q 'is still not of them after 3 reads' "$T/out" && ck ok || ck no "stale test merge: $(tail -1 "$T/out")"; }
+pmerge 21 "$(master)^1" "$y" "$(mt "$y")"; echo 2 >"$T/gh/stale-21"
+run 21 && merged "$y" && grep -q "has the local merge's tree" "$T/out" && ck ok || ck no "a test merge rebuilt on a later read: $(tail -1 "$T/out")"
+rm -f "$T/gh/stale-21"
 # the check of check-20 stands after a docs-only move of master (through its head line, with the public-tree check),
 # and the head's approval of a code-owned path counts though the head lacks master
 prep 20 >/dev/null; mcrec 20; tm20=$(git -C "$T/wt/check-20" rev-parse 'HEAD^{tree}')

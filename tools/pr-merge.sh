@@ -4,7 +4,8 @@
 # on master (the head's own tree when the head contains master), so nothing need be pushed to the branch when master
 # moves and an approval of the head stands. It refuses unless the pull request is open, not a draft and based on
 # master; it merges with origin/master without a conflict (GitHub's mergeable isn't CONFLICTING and the local merge
-# succeeds) and GitHub's test merge refs/pull/<n>/merge, when its parents are that master and the head, has M's tree;
+# succeeds); when the head lacks master, GitHub's test merge refs/pull/<n>/merge is of that master and the head and
+# has M's tree (a stale one is read again for about 3 minutes, then refuses);
 # GitHub's review decision is APPROVED or none; for each changed path the base's .github/CODEOWNERS covers, one of
 # its owners other than the author has, as their latest review, APPROVED the head commit itself (the reviews API's
 # commit_id: an approval of an earlier push doesn't count, nor the author's own; team owners never match; the changed
@@ -65,19 +66,36 @@ master=$(git rev-parse refs/remotes/origin/master)
 tree=$(git merge-tree --write-tree "$master" "$sha" 2>/dev/null) && [[ $tree =~ ^[0-9a-f]{40}$ ]] ||
   die "#$n's head ${sha:0:8} doesn't merge cleanly with origin/master ${master:0:8}: merge master into the branch and push"
 [ "$tree" != "$(git rev-parse "$master^{tree}")" ] || die "#$n changes nothing against master"
-# GitHub's test merge is only a cross-check: it is often of an older master (stale), and then it says nothing
-git update-ref -d "refs/remotes/origin/pr-merge/$n" 2>/dev/null
-if git fetch -q origin "+refs/pull/$n/merge:refs/remotes/origin/pr-merge/$n" 2>/dev/null &&
-  gm=$(git rev-parse -q --verify "refs/remotes/origin/pr-merge/$n^{commit}"); then
-  if [ "$(git rev-list --parents -n 1 "$gm" | cut -d' ' -f2-)" = "$master $sha" ]; then
-    gt=$(git rev-parse "$gm^{tree}")
-    [ "$gt" = "$tree" ] || die "GitHub's test merge ${gm:0:8} of #$n has tree ${gt:0:8}, the local merge of master and the head ${tree:0:8}: they disagree"
-    echo "#$n: GitHub's test merge ${gm:0:8} has the local merge's tree ${tree:0:8}"
-  else
-    echo "#$n: GitHub's test merge ${gm:0:8} is of other parents (stale): the local merge stands, and the merged tree is checked after the merge"
+# GitHub's test merge refs/pull/<n>/merge. When the head lacks master, GitHub's merge is a three-way merge by its own
+# engine, so before anything merges its test merge must be of this master and the head, with M's tree. It is often
+# of an older master (stale), and asking for mergeable makes GitHub rebuild it: up to OPENPMR_TM_TRIES reads
+# (default 18), OPENPMR_TM_STEP seconds apart (default 10: about 3 minutes), then it refuses. When the head contains
+# master, M is the head's own tree whatever engine merges, and the test merge is only a cross-check.
+if git merge-base --is-ancestor "$master" "$sha"; then lacks=; else lacks=1; fi
+tries=${OPENPMR_TM_TRIES:-18} step=${OPENPMR_TM_STEP:-10}
+[[ $tries =~ ^[1-9][0-9]{0,2}$ && $step =~ ^[0-9]{1,3}$ ]] || die "OPENPMR_TM_TRIES and OPENPMR_TM_STEP must be small whole numbers"
+gt= i=0
+while :; do
+  i=$((i + 1)) gm=
+  git update-ref -d "refs/remotes/origin/pr-merge/$n" 2>/dev/null
+  if git fetch -q origin "+refs/pull/$n/merge:refs/remotes/origin/pr-merge/$n" 2>/dev/null &&
+    gm=$(git rev-parse -q --verify "refs/remotes/origin/pr-merge/$n^{commit}") &&
+    [ "$(git rev-list --parents -n 1 "$gm" | cut -d' ' -f2-)" = "$master $sha" ]; then
+    gt=$(git rev-parse "$gm^{tree}") || die "can't read the tree of GitHub's test merge ${gm:0:8}"
+    break
   fi
+  [ -n "$lacks" ] || break
+  [ $i -lt "$tries" ] ||
+    die "#$n's head ${sha:0:8} lacks master ${master:0:8}, and GitHub's test merge ${gm:-(none)} is still not of them after $i reads: run it again later, or merge master into the branch and push"
+  sleep "$step"
+  mg=$(gh pr view "$n" --json mergeable --jq '.mergeable // "UNKNOWN"') || die "gh pr view $n failed"
+  [ "$mg" != CONFLICTING ] || die "#$n conflicts with master (GitHub's mergeable): merge master into the branch and push"
+done
+if [ -n "$gt" ]; then
+  [ "$gt" = "$tree" ] || die "GitHub's test merge ${gm:0:8} of #$n has tree ${gt:0:8}, the local merge of master and the head ${tree:0:8}: they disagree"
+  echo "#$n: GitHub's test merge ${gm:0:8} has the local merge's tree ${tree:0:8}"
 else
-  echo "#$n: no GitHub test merge to compare: the local merge stands, and the merged tree is checked after the merge"
+  echo "#$n: the head contains master, so the merged tree is the head's own; GitHub's test merge is stale or missing (only a cross-check here)"
 fi
 # cc: a commit of M's tree for the public-tree check (the head itself when it has that tree; never pushed)
 if [ "$tree" = "$(git rev-parse "$sha^{tree}")" ]; then cc=$sha
