@@ -47,5 +47,4 @@ trips, three checks each, and the trip after a refusal). Watt passed.
 - Not known: the radio's behaviour; no radio was used. A bench check: key into a short TX timer with a link open
   and see PTT_STATE off, reason 1, 34 arrive once.
 Branch `trip-push` from `acall-trip` 7e29b794 (#154); pull request #157 (draft, base `acall-trip`).
-
 Next: `tools/build-uhsdr.sh firmware-pmr171` on this branch once no merge check runs (the firmware build is owed).
