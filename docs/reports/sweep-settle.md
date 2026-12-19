@@ -34,6 +34,13 @@ Code commit 9f056e6c.
 
 `tools/build-uhsdr.sh firmware-pmr171` and `firmware-pmr171-rx` both exited 0, with no merge check running. The rx build's flash guard: 59 checks, 0 failed. The worktree's submodules were not initialised, so I stopped a first attempt while it waited on the build lock, before it compiled anything, ran the submodule init and built again.
 
+## Review-166 follow-up (88df2c8c)
+
+1. The settle counts from the landing (finding 1). Before, `PH_LAND` fell through into `PH_SETTLE` and added the landing tick's whole time, so the 10 ms settle was spent before the retune. Now landing sets `phase_ms` 0 and returns. A point is one tick longer. Model figures (the same `test_retune` model): 10 ms passes, 36 points keyed 2860 ms, 79 ms a point (about 4.7 s for 59 points). 55 ms passes, 15730 ms, 436 ms a point (about 25.7 s for 59). A point still fits the 8-tick retune round.
+2. New `test_leave` (finding 2): the settle waits after landing (restart 6 ticks after the tune at settle 50, 10 ms ticks), a move off mid-settle starts the settle again (9 ticks), and a radio moved off for one tick in every 11 keeps each point's own value. Each fails with its fix undone, checked by building the test against three copies of `swrsweep.c`: fall-through back (3 failures: 216 keyed ticks, restart at 5 and 8), dwell drop removed (12 points off), settle drop removed (restart at 6).
+3. Two test changes the fix made necessary, for review. In `test_sweep`, the keyed-tick expectation went from 36 x 6 to 36 x 7, minus one for the last tick, which unkeys. The landing tick is now its own tick. #163's cadence control (`bad > 0` without the restart) found 0 off with the fix, at 1, 2 and 3 reads a tick, because with a retune that lands at once the extra tick fills the window with this point's reads. It now runs with the retune landing every 8th tick, as the UI does, at 1 read a tick, and shows the effect again. Its assertion is unchanged.
+4. test_swrsweep on 88df2c8c: 306 checks, 0 failed. Finding 2b (the glue line has no host test) stays open: only a radio run covers it.
+
 ## Docs made out of date
 
 None found. The `restart` comment is fixed in the code commit.
