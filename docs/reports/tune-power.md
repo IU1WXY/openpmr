@@ -72,4 +72,5 @@ Each with a test that fails without it (shown by building the test against the o
 - Tests at 5976062f: test_tuner 1274 checks, 0 failed; test_tune_glue, test_txprotect, test_oproto 0 failed. `tools/build-uhsdr.sh firmware-pmr171`: rc=0, 138 s, errors 0, warnings 36 (as on 22662ac1, fix-133-6), flash guard 59 checks 0 failed, layout, legacy, eeprom, nor and pins checks ok.
 
 ## Next
-- The coordinator's full scenes run on 5976062f or later.
+- Done: the full scenes run at a707b17b (19 Dec 2026, 06:04 UTC): 9 of 9 pass (tunoff, tunon, tunmatch, tunfail, rlykeys, rlyauto, rlyfail, rlywait, rlystrobe), both panelsim builds with no warnings of our own.
+- Aram's re-review; tunes outside the 12 bands wait on the owner. Then the radio: a tune at 40 m keys at step 14, relays click only between key-ups.
