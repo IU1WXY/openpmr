@@ -48,3 +48,10 @@ Not done (the brief leaves them out): CONTRIBUTING.md and the template (Aram's p
 Docs out of date, not changed: docs/working.md line 38 ("GitHub enforces nothing yet"; ruleset 29605225 is active), and its text on records should name the base-line and own-commit rules and the test-merge wait.
 
 Next: the coordinator reviews and queues the merge check; the owner confirms item 2's choice.
+
+## Fix round 2: case 31 (fix-156-2)
+
+- Cause: a test set-up mistake, not pr-merge.sh or the fake `gh`. cf6f436e added a `#` comment in the middle of case 31's set-up line, so `pr 31 ...; rec_write ...` became part of the comment: no pr-31.json, hence "gh pr view 31 failed". 9283b06a kept it. Fix c0a8a3bd: the comment on its own line, the commands back in force.
+- The head's parent keeps its date 7 s after now, so it is never m31 itself: merge-base..head then holds the owned file and master..M does not, which is what the case's name says it tests. Refused as expected ("no code owner other than the author").
+- Tests, each run with its own temp dir: test-pr-merge.sh 87 passed, 0 failed, twice; test-merge-check.sh 20 of 20 ok, twice. The first pr-merge run started just before c0a8a3bd was committed, on the same tree (the commit changed no file after). test-merge-check.sh has no `MC_TEST_DIR`: it takes `mktemp` under `TMPDIR`, given a folder of this job's.
+- Next: the coordinator reviews and queues the merge check.
