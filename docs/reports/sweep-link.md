@@ -7,11 +7,12 @@ Branch `sweep-link` from `origin/master` 4ba3bc82. Roadmap item 26. No radio, no
 2. `web/sweep-ui.js`, a view Radio › SWR sweep (`nav.js`, `index.html`): SWR or return loss curve, the 2:1 band shaded, the lowest point marked, dotted lines at 1.5 and 2.0; a summary (lowest SWR, return loss there, both bands, points not read); save with a name; saved sweeps ticked to draw dashed over it; CSV download of the shown or any saved sweep; open a CSV. The page says reading from the radio comes later and that it sends nothing to the radio.
 3. `web/test/sweep.test.js`, 12 tests: every value of #160's `test_sweepcalc.c` (return loss, both edges, open edge, unread run, no known point, no band, all infinite, infinite neighbour, on the limit, tie and point rounding), the SWR formula, an empty, one-point, falling and too-long sweep, CSV out and back, CSV in (MHz, kHz, semicolons, power columns, seven errors), save, load, delete, the limit, storage off, full or broken, the stand-in, and a check that `sweep.js` and `sweep-ui.js` hold no session, request, send or TX code.
 4. `web/README.md`: the two files and a short SWR sweep section.
+5. `web/test/sweep-ui.test.js`, 1 test: the view in a stand-in page (no browser): the stand-in's figures, return loss, save, compare, CSV download, a CSV file in, a bad file, delete.
 
-Commits: see the PR; the code commit and this report's commits are separate.
+Commits: f78666b1 (items 1 to 4), 5eaa8904 (item 5); this report in docs-only commits.
 
 ## Tests
-`node --test --test-reporter=tap web/test/sweep.test.js web/test/nav.test.js` (as the other web tests run, `node --test web/test/`): 16 tests, 16 pass, 0 fail. The first run failed one test of my own: the no-TX check matched the colour name `--tx`; the test now skips colour names. No full suite.
+On 5eaa8904: `node --test --test-reporter=tap web/test/` (how the web tests run, per `web/README.md`): 315 tests, 315 pass, 0 fail; of them `sweep.test.js` 12, `sweep-ui.test.js` 1, `nav.test.js` 4. The first run failed one test of my own: the no-TX check matched the colour name `--tx`; the test now skips colour names. No full suite.
 
 ## Where the web results differ from #160, and why
 - Return loss is worked in double precision, the firmware's in float (`log10f`): every #160 value agrees within its own 0.01 dB tolerance.
@@ -39,4 +40,4 @@ Commits: see the PR; the code commit and this report's commits are separate.
 None. `web/README.md` names `test_sweepcalc.c`, which arrives with #160.
 
 ## Next
-Open the draft PR. When #115 and #133 merge: add the message (protocol doc, `firmware/oproto`, `web/oproto.js`), a demo-radio sweep, and a "Read from the radio" button that feeds `Sweep.fromRadio`.
+Draft PR open; the coordinator's review and merge. When #115 and #133 merge: add the message (protocol doc, `firmware/oproto`, `web/oproto.js`), a demo-radio sweep, and a "Read from the radio" button that feeds `Sweep.fromRadio`.
