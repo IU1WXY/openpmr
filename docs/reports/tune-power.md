@@ -60,6 +60,11 @@ Each with a test that fails without it (shown by building the test against the o
 - On 5bc0cc35: test_txprotect ok (0 failed, test_tune_limits included), test_tuner 1274 checks 0 failed, test_tune_glue 0 failed. firmware-pmr171: build ended, last line: bool order check: 202 PMR-171 files, 0 failing.
 - Not checked: whether the stock TUNE key can set ts.tune while the ATU tunes (pmr171_uikeys_glue.c:810 tests Pmr171Tuner_Busy first).
 
+## fix-133-5: Aram's review of 4f2555d0 (19 Dec 2026)
+- Point 1 (TXSW1): during a tune, a result whose forward power is under 0.25 W (`TXPR_TUNE_FLOOR_W`, the tuner's `TUN_MIN_CALC_W`) neither adds to nor resets the tune's SWR and watt counts. Chosen over counting only the tuner's own results: it stays inside txprotect (no new glue input), and it keeps counting the results taken while a set settles, which are real power into the mismatch; the tuner reads only a set's dwell. NaN forward still counts as over. Not covered: a first result averaged partly over receive with forward at 0.25 W or more counts as a reading; whether such a result reads under the limit is not measured.
+- Test that failed before: test_txprotect `test_tune_floor`, 5 of its checks (realistic sets: a leftover result at 0.01 W and SWR 1.0 first, then 2 or 3 at the tune's power). The older tune checks now feed 5 W with their SWR results (they fed 0 W, which no tune reads).
+- Next: item 3 (the auto tune message), then item 2 (docs).
+
 ## Findings (not changed)
 - The glue's wall stop (`time_limit_ms + 3000`) counts relay busy time; the engine does not (dt 0 while busy). A tune moving many relays can still be stopped by the wall first, as before this change.
 - Whether RF has fallen to zero by the next tick's relay pulse after `RadioManagement_Tune(false)` is not measured; `txrx_mode` is RX when the call returns.
