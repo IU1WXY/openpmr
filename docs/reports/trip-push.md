@@ -38,7 +38,8 @@ trips, three checks each, and the trip after a refusal). Watt passed.
 
 - `test_txrefuse_glue`: 45 checks, 0 failed (19 failed before, above).
 - `test_acall_glue`: 163 checks, 0 failed. `test_txrefuse`: ok. `test_txchain`: 15 checks alone, 102 pairs, 0 failed.
-- `tools/build-uhsdr.sh firmware-pmr171`: pending (waiting on a merge check's lock at 02:04 UTC).
+- `tools/build-uhsdr.sh firmware-pmr171`: not run. It waited on a merge check (autotune-default, started 01:59 UTC) from 02:04
+  to 02:17 UTC; the call budget ran out first, so I stopped it (its process group checked empty). Still owed.
 - Not run: the full host suite (merge check's job), panelsim (it builds neither glue changed here), txtick (no such
   target in `firmware/Makefile`).
 
@@ -49,4 +50,6 @@ trips, three checks each, and the trip after a refusal). Watt passed.
 - Not known: the radio's behaviour; no radio was used. A bench check: key into a short TX timer with a link open
   and see PTT_STATE off, reason 1, 34 arrive once.
 
-Next: open the draft pull request (base `acall-trip`).
+Pull request: #157 (draft, base `acall-trip`).
+
+Next: `tools/build-uhsdr.sh firmware-pmr171` on this branch once no merge check runs (the firmware build is owed).
