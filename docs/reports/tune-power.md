@@ -51,6 +51,7 @@ Each with a test that fails without it (shown by building the test against the o
 3. M3 (004190ca): as the brief asks, the refusal from 246f87f4 now applies only to the bands in the table with no measured step, and its sentence in item 2 is removed. `test_tuner`'s checks changed with it and fail against bb666149's engine.
 4. M4, nothing pinned the glue line arming the tune's SWR limit (004190ca): `test_tune_glue` cuts `txpr_in_t in = {...}` out of `pmr171_txprotect_glue.c` and checks `swr_tune` is set while a tune runs and clear before and after it. With the `swr_tune` line taken out it fails (1 check).
 - Not done: L1 (a key-up that isn't the tune's gets the tune's SWR limit while a tune is held unkeyed, at most `TUN_PREP_MAX_MS` 1 s): left for the next job, no call budget for it and its test. L2-L5 not changed.
+- `tools/build-uhsdr.sh firmware-pmr171`: started 02:22 UTC on 004190ca, ran after a merge check let go, ended 02:29 UTC with every check in its log passing (layout, legacy, eeprom, nor, pins, bool order); 686eacd3 changed only comments in the firmware sources, `tuner.h`. Log `~/.cache/openpmr-jobs/fix-133-3/build-004190ca.log`. This covers the build owed by fix-133-watt. The panelsim tuner scenes stay owed.
 - Tests on 686eacd3: `test_tuner` 1274 checks 0 failed, `test_tune_glue` 0 failed, `test_txprotect` ok, `test_oproto` 0 failed (125 good, 152 bad vectors), `pmr171/tests/test_oproto.py` 22 passed.
 
 ## Findings (not changed)
