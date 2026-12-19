@@ -172,6 +172,7 @@ static char sel_full[64];   /* the selected row's text when the list clips it, s
 #define STG_NONE 0xFFu
 static uint8_t stg_next = STG_NONE, stg_sel;   /* ft8-stall-5: the staged redraw's next step (rows, then ROWS the side column) */
 static bool stg_side;                           /* the side column owed at its end */
+static void side(void);
 static uint8_t clamp_sel(uint8_t sel) { return n_l && sel >= n_l ? (uint8_t)(n_l - 1u) : sel; }
 /* one row of the list; full gets the selected row's text when the list clips it */
 static void row(unsigned i, uint8_t sel, char *full)
