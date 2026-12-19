@@ -44,7 +44,7 @@ Each item with its commit and the test that failed on e9becec3 (the new tests ru
 
 Tests on 4bf0b649, each with its own temp dir: test-pr-merge.sh 87 passed, 0 failed; test-merge-check.sh 20 of 20 ok (19 of 20 with the scripts of e9becec3). No build, no full host suite, nothing queued.
 
-Not done (the brief leaves them out): CONTRIBUTING.md and the template (Aram's point 1, both maintainers decide), wt-clean.sh and check-N clean-up (M3), mcq.lock in pr-check-prep.sh (L5 of the review's item 5). The queue's merge check still doesn't run test-pr-merge.sh or test-merge-check.sh: run both by hand on the merge result. Not tested: the queue runner on a detached check-N.
+Not done (the brief leaves them out): CONTRIBUTING.md and the template (Aram's point 1, both maintainers decide), wt-clean.sh and check-N clean-up (M3), mcq.lock in pr-check-prep.sh (the review's item 5; the brief's L5 is the review's item 6, tests). The queue's merge check still doesn't run test-pr-merge.sh or test-merge-check.sh: run both by hand on the merge result. Not tested: the queue runner on a detached check-N.
 Docs out of date, not changed: docs/working.md line 38 ("GitHub enforces nothing yet"; ruleset 29605225 is active), and its text on records should name the base-line and own-commit rules and the test-merge wait.
 
 Next: the coordinator reviews and queues the merge check; the owner confirms item 2's choice.
