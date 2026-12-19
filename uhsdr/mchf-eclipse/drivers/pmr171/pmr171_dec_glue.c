@@ -328,7 +328,7 @@ static void push_rec(void)
     if (r->decoder == DECRX_DEC_PACKET) {   /* an AX.25 frame: PACKET (0x98), port, flags, the frame */
         m.type = OP_PACKET;
         m.u.packet.port = r->b[0];
-        m.u.packet.flags = r->b[1];
+        m.u.packet.flags = r->b[1] & OPROTO_PACKET_OWN;   /* DECRX_PKT_LOW_FEC stays on the radio: PACKET has no bit for it */
         if (opened != r) {
             Pmr171Hop_FrameRx(r->b + 2, (uint16_t)(r->len - 2u));   /* a sync burst on the rendezvous channel (receive only) */
             opass = Pmr171Crypt_Open(r->b + 2, (uint16_t)(r->len - 2u), ob, sizeof ob, &obn);
