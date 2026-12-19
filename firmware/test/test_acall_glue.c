@@ -183,6 +183,38 @@ int main(void)
         }
         ts.txrx_mode = TRX_MODE_RX;
     }
+    {   /* review-154: a refused key-up with no trip (TX lock, the latch refusing a re-key, the TX timer) ends the run by
+         * its own reason; a refusal and a trip in the same poll take the trip's reason */
+        static const struct { txr_reason_t refused; int trip; txpr_reason_t r; } rows[] = {
+            { TXR_TX_LOCK, 0, TXPR_OK }, { TXR_VSWR_HIGH, 0, TXPR_OK }, { TXR_TOT, 0, TXPR_OK },
+            { TXR_TX_LOCK, 1, TXPR_VSWR_HIGH }, { TXR_TOT, 1, TXPR_HIGH_TEMP }, { TXR_TX_LOCK, 1, TXPR_TOT },
+        };
+        policy = TXP_OK;
+        ts.dmod_mode = DEMOD_CW;
+        for (unsigned i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+            const int f0 = fails;
+            const unsigned s0 = sends, c0 = clears;
+            ts.txrx_mode = TRX_MODE_RX;
+            Pmr171Acall_Ui(UA_ACL_SEND + 2, 0);
+            CHECK(sends == s0 + 1 && Pmr171Acall_Running());
+            ts.txrx_mode = TRX_MODE_TX;                                 /* keyed, sending: the refusal is a re-key's */
+            now_ms += 1000;
+            (void)Pmr171Acall_Poll(1);
+            CHECK(Pmr171Acall_Running());
+            pmr171_txr_last = (uint8_t)rows[i].refused;                 /* the refusal, as Pmr171TxRefuse_Note keeps it */
+            pmr171_txr_count++;
+            if (rows[i].trip) trip(rows[i].r);
+            const txr_reason_t why = rows[i].trip ? txr_from_txpr(rows[i].r) : rows[i].refused;
+            now_ms += 10;
+            (void)Pmr171Acall_Poll(1);
+            CHECK(!Pmr171Acall_Running());
+            CHECK(clears == c0 + 1);
+            CHECK(run.end == (why == TXR_TOT ? ACL_E_TXTIMER : ACL_E_TRIP));
+            CHECK(note != NULL && !strcmp(note, txr_text(why)));
+            if (fails != f0) printf("  refusal row %u (%s): ended as %d, \"%s\"\n", i, txr_text(why), run.end, note ? note : "");
+        }
+        ts.txrx_mode = TRX_MODE_RX;
+    }
     printf("test_acall_glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
