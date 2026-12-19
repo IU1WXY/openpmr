@@ -287,6 +287,30 @@ refuse 28 "a record whose base line is not on master" "$h28"
 REC_BASE=$(master) REC_HEAD=$h28 rec_write merge-check "$d28" "$(tr_ "$d28")" pass
 timeout 300 bash -c 'cd "$1" && "$2" 28' _ "$M" "$P" >"$T/out" 2>&1 && merged "$h28" && grep -q "earlier tree $(tr_ "$d28" | cut -c1-8) stands" "$T/out" && ck ok ||
   ck no "a record of the head's own commit with its base on master not kept: $(tail -1 "$T/out")"
+# GitHub's merge with a tree other than the checked one (the fake merges with gm-N's tree): caught after the merge
+h29=$(mk "$(master)" tools/zz-29.sh 29); pr 29 "$h29" OPEN false master null; rec_write merge-check "$h29" "$(tr_ "$h29")" pass
+git -C "$O" rev-parse 'master^{tree}' >"$T/gh/gm-29"
+run 29 && ck no "GitHub's merge of another tree passed" || { merged "$h29" && grep -q "tree is not the checked tree" "$T/out" && ck ok || ck no "GitHub's merge differing: $(tail -1 "$T/out")"; }
+rm -f "$T/gh/gm-29"
+# master moving to a commit of the same tree before GitHub's merge: merged, and said so
+h30=$(mk "$(master)" tools/zz-30.sh 30); pr 30 "$h30" OPEN false master null; rec_write merge-check "$h30" "$(tr_ "$h30")" pass
+e30=$(git -C "$M" commit-tree "$(git -C "$O" rev-parse 'master^{tree}')" -p "$(master)" -m same); git -C "$M" push -q origin "$e30:refs/heads/zz-e30"
+echo "$e30" >"$T/gh/move-master"
+run 30 && merged "$h30" && grep -q 'master moved from .* to the same tree as checked' "$T/out" && ck ok || ck no "master moved to the same tree: $(tail -1 "$T/out")"
+rm -f "$T/gh/move-master"
+# the changed paths are the union of master..M and merge-base..head: each half alone misses an owned path
+bs=$(master); m31=$(mk "$bs" "$F" same31); git -C "$M" push -q origin "$m31:refs/heads/master"
+h31=$(mk "$(mk "$bs" "$F" same31)" tools/zz-31.sh 31); pr 31 "$h31" OPEN false master null; rec_write merge-check "$h31" "$(mt "$h31")" pass
+refused 31 "an owned path the head changed as master did (only in merge-base..head)" "$h31"
+mv_() { local idx=$T/idx t; rm -f "$idx"   # mv_ BASE OLD NEW: a commit on BASE that renames OLD to NEW
+  GIT_INDEX_FILE=$idx git -C "$M" read-tree "$1" && GIT_INDEX_FILE=$idx git -C "$M" update-index --add --cacheinfo "100644,$(git -C "$M" rev-parse "$1:$2"),$3" &&
+    GIT_INDEX_FILE=$idx git -C "$M" update-index --force-remove "$2" && t=$(GIT_INDEX_FILE=$idx git -C "$M" write-tree) && git -C "$M" commit-tree "$t" -p "$1" -m "mv $2"; }
+L=$'1\n2\n3\n4\n5\n6\n7\n8\n9\n10'
+b32=$(mk "$(master)" tools/zz-32.sh "$L"); git -C "$M" push -q origin "$b32:refs/heads/master"
+m32=$(mv_ "$b32" tools/zz-32.sh firmware/txswitch/zz-32.c); git -C "$M" push -q origin "$m32:refs/heads/master"
+h32=$(mk "$b32" tools/zz-32.sh "${L/10/ten}"); pr 32 "$h32" OPEN false master null; rec_write merge-check "$h32" "$(mt "$h32")" pass
+[ "$(git -C "$M" show "$(mt "$h32"):firmware/txswitch/zz-32.c" | tail -1)" = ten ] || ck no "set-up: master's rename didn't carry the head's change"
+refused 32 "an owned path only master's rename brings in (only in master..M)" "$h32"
 # doc-pr.sh
 D="$M/tools/doc-pr.sh"
 (cd "$M" && "$D" "Bad" tools/pr-merge.sh) >"$T/out" 2>&1 && ck no "doc-pr took a tool" || { grep -q 'not on the docs-only list' "$T/out" && ck ok || ck no "doc-pr tool: $(tail -1 "$T/out")"; }
