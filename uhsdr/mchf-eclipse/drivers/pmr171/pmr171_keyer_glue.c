@@ -55,6 +55,7 @@ int env_keyup(void);
 int env_latch(void);
 int env_music_end(void);
 uint8_t env_tot_s(void);
+uint32_t env_freq(void);
 #else
 static uint32_t env_keys(void) { return Pmr171Keys_Physical(); }   /* the panel keys, not the link's */
 static int env_ptt(void) { return Board_PttDahLinePressed() ? 1 : 0; }   /* the mic PTT */
@@ -79,6 +80,7 @@ static int env_keyup(void) { return Pmr171TxProtect_KeyUpAnswer(); }
 static int env_latch(void) { return Pmr171TxProtect_Latch(); }
 static int env_music_end(void) { return Pmr171Music_End(MU_END_TX); }
 static uint8_t env_tot_s(void) { return pmr171_tot_timer; }
+static uint32_t env_freq(void) { return df.tune_new; }   /* the dial; the panel's and CAT's moves both land here */
 #endif
 
 enum { G_IDLE = 0, G_KEY, G_ON, G_OFF };
@@ -93,12 +95,22 @@ static uint32_t held;                   /* the panel keys down at the send, unti
 static volatile uint8_t aud;            /* 0 the mic, 1 silence, 2 the clip */
 static volatile uint8_t ptt_press;      /* Pmr171Keyer_PttPress, maybe from an interrupt: the next tick stops */
 static uint32_t t0;
+static uint32_t f_rx, f_tx;             /* the dial at the send, and once TX is on (in split the two differ) */
+static uint8_t m_send;                  /* the mode at the send */
 
 /* SSB, AM or FM (the user's sideband stands), on the voice path */
 static int mode_ok(void)
 {
     return (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB || ts.dmod_mode == DEMOD_AM
             || ts.dmod_mode == DEMOD_FM) && env_path();
+}
+
+/* the dial or the mode moved since the send: a send or a loop ends, as APRS_S_FREQ ends an APRS send */
+static int moved(void)
+{
+    if (ts.dmod_mode != m_send) return 1;
+    if (ts.txrx_mode == TRX_MODE_TX) return f_tx != 0u && env_freq() != f_tx;
+    return env_freq() != f_rx;
 }
 
 /* keyer_io.key: every check up front, then the request; the key-up's own check runs again in
@@ -114,7 +126,7 @@ static int kg_key(void *ctx)
     if (pr != (int)TXPR_OK) { refused = PMR171_KEYER_R_PROTECT; refused_txpr = (uint8_t)pr; return -1; }
     if (RadioManagement_IsTxDisabled()) { refused = PMR171_KEYER_R_DISABLED; return -1; }
     if (env_other() || env_ptt() || ts.txrx_mode != TRX_MODE_RX || ts.ptt_req || ts.tx_stop_req
-        || env_music_end() != 0) { refused = PMR171_KEYER_R_BUSY; return -1; }
+        || ts.powering_down || env_music_end() != 0) { refused = PMR171_KEYER_R_BUSY; return -1; }
     keyer_up_reset(&U);                 /* aud is not 2 here: the audio interrupt leaves U alone */
     other_stop = 0;
     aud = 1;                            /* silence, not the mic, while the key-up runs */
@@ -172,6 +184,9 @@ int Pmr171Keyer_Send(unsigned slot, unsigned loop)
     held = env_keys();                  /* the key that started it may still be down */
     ptt_press = 0;
     cur = (uint8_t)slot;
+    f_rx = env_freq();
+    f_tx = 0u;
+    m_send = ts.dmod_mode;
     return keyer_send(&K, slot, loop);
 }
 
@@ -215,10 +230,12 @@ void Pmr171Keyer_Tick(void)
         } else if (env_ptt()) stop(KEYER_WHY_PTT, 0);
         else if (env_other()) stop(KEYER_WHY_OTHER, 0);
         else if (!mode_ok()) stop(KEYER_WHY_REFUSED, PMR171_KEYER_R_MODE);
+        else if (moved()) stop(KEYER_WHY_REFUSED, PMR171_KEYER_R_MOVED);
     }
     if (ph == G_KEY) {
         if (ts.txrx_mode == TRX_MODE_TX) {
             ph = G_ON;
+            if (!f_tx) f_tx = env_freq();   /* the first key-up's TX dial, as APRS's f_on */
             __DSB();
             aud = 2;
         } else if (!ts.ptt_req || now - t0 >= PMR171_KEYER_KEY_MS)
@@ -231,7 +248,7 @@ void Pmr171Keyer_Tick(void)
     }
     keyer_poll(&K, now);                /* played out: unkey; a gap's end asks kg_key again; the key-up's own limit */
     if (ph == G_OFF && ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req) { ph = G_IDLE; aud = 0; }
-    if (ph == G_OFF && env_other()) { ph = G_IDLE; aud = 0; }   /* another took TX in the unkey: its audio */
+    if (ph == G_OFF && (env_other() || env_ptt())) { ph = G_IDLE; aud = 0; }   /* another or the mic PTT took TX in the unkey: its audio */
 }
 
 int Pmr171Keyer_Holding(void) { return inited && keyer_holding(&K); }

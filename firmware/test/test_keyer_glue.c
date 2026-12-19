@@ -54,6 +54,7 @@ int env_policy(void) { return (int)txp_check(&S, freq, tmode()); }
 int env_latch(void) { return latch; }
 int env_music_end(void) { return music; }
 uint8_t env_tot_s(void) { return tot_s; }
+uint32_t env_freq(void) { return freq; }
 
 /* the TX audio while the clip is keyed, and what went out otherwise */
 #define LOG_MAX 96000u
@@ -459,6 +460,67 @@ int main(void)
     tot_s = 40;                                 /* the TX timer set in the gap */
     pass(10);
     CHECK(K.max_ms == 40000u, "the TX timer's limit follows the setting during a loop");
+
+    /* review 165, 1: the mic PTT at a clip's end, before TX has dropped: TX stays on, with the mic */
+    for (int lp = 0; lp < 2; lp++) {
+        fresh(); off_ticks = lp ? 60 : 10;
+        if (lp) keyer_loop_set(&K, 5, 2000);
+        Pmr171Keyer_Send(0, (unsigned)lp);
+        for (int i = 0; i < 300 && offs == 0; i++) pass(10);
+        CHECK(offs == 1 && ts.txrx_mode == TRX_MODE_TX, "mic PTT case %d: at the unkey, TX still on", lp);
+        ptt = 1; ts.ptt_req = 1;                /* the press, before the PTT handler drops TX */
+        pass(3000);
+        {
+            float b[480];
+            for (int i = 0; i < 480; i++) b[i] = 1234.0f;
+            CHECK(ts.txrx_mode == TRX_MODE_TX && Pmr171Keyer_TxAudio(b, 480) == 0 && b[0] == 1234.0f,
+                  "mic PTT at the clip's end (%s): 3 s later the mic, not silence", lp ? "loop" : "single");
+        }
+        CHECK(!lp || Pmr171Keyer_Why() == KEYER_WHY_PTT, "mic PTT in the gap stops the loop");
+        ptt = 0;
+        pass(30000);
+        CHECK(ts.txrx_mode == TRX_MODE_RX && requests == 1, "mic PTT case %d: let go, RX and no key-up after", lp);
+    }
+
+    /* review 165, 2: a loop ends when the frequency, band or mode changes (the panel's dial and CAT
+     * both write df.tune_new and ts.dmod_mode; the host has the one variable for each) */
+    for (int w = 0; w < 3; w++) {
+        fresh();
+        keyer_loop_set(&K, 5, 2000);
+        Pmr171Keyer_Send(0, 1);
+        for (int i = 0; i < 300 && offs == 0; i++) pass(10);
+        CHECK(Pmr171Keyer_State() == KEYER_GAP && requests == 1, "move case %d: in the gap", w);
+        if (w != 1) freq = 7100000u;            /* 20 m to 40 m */
+        if (w != 0) ts.dmod_mode = DEMOD_LSB;
+        pass(30000);
+        CHECK(requests == 1 && Pmr171Keyer_Why() == KEYER_WHY_REFUSED && Pmr171Keyer_Refused() == PMR171_KEYER_R_MOVED,
+              "move case %d in the gap: the loop ends, no key-up (requests %d)", w, requests);
+    }
+    fresh();
+    Pmr171Keyer_Send(0, 0);
+    pass(300);
+    CHECK(ts.txrx_mode == TRX_MODE_TX, "keyed");
+    freq = 14210000u;                           /* a move inside the filter, keyed */
+    pass(30);
+    CHECK(!Pmr171Keyer_Holding() && Pmr171Keyer_Refused() == PMR171_KEYER_R_MOVED && offs == 1,
+          "a move while keyed ends the send and unkeys");
+    fresh();
+    keyer_loop_set(&K, 3, 2000);
+    Pmr171Keyer_Send(0, 1);
+    pass(12000);
+    CHECK(requests == 3 && Pmr171Keyer_Why() == KEYER_WHY_CAP, "no move: the loop runs to its cap (%d)", requests);
+
+    /* review 165, 3: no key-up during a power-off */
+    fresh(); ts.powering_down = 1;
+    CHECK(Pmr171Keyer_Send(0, 0) != KEYER_OK && requests == 0 && Pmr171Keyer_Refused() == PMR171_KEYER_R_BUSY,
+          "powering down: a send is refused");
+    fresh();
+    keyer_loop_set(&K, 5, 2000);
+    Pmr171Keyer_Send(0, 1);
+    for (int i = 0; i < 300 && offs == 0; i++) pass(10);
+    ts.powering_down = 1;                       /* CAT's power-off in the gap */
+    pass(30000);
+    CHECK(requests == 1 && Pmr171Keyer_Refused() == PMR171_KEYER_R_BUSY, "powering down: a loop's repeat doesn't key");
 
     printf("keyer glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;

@@ -8,7 +8,7 @@
 enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_FM };
 enum { TRX_MODE_RX = 0, TRX_MODE_TX };
 struct stub_ts {
-    uint8_t dmod_mode, txrx_mode, tx_disable, tune, ptt_req, tx_stop_req;
+    uint8_t dmod_mode, txrx_mode, tx_disable, tune, ptt_req, tx_stop_req, powering_down;
 };
 extern struct stub_ts ts;
 uint32_t HAL_GetTick(void);

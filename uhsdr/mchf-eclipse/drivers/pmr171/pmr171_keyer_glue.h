@@ -22,10 +22,11 @@ enum {
     PMR171_KEYER_R_MODE,        /* not SSB, AM or FM */
     PMR171_KEYER_R_POLICY,      /* the TX check: TX lock, the TX range, the region, the bound, receive only */
     PMR171_KEYER_R_DISABLED,    /* UHSDR's TX disable */
-    PMR171_KEYER_R_BUSY,        /* another source holds or asks for TX, a key or the PTT is down, MUSIC won't end */
+    PMR171_KEYER_R_BUSY,        /* another source holds or asks for TX, a key or the PTT is down, MUSIC won't end, a power-off */
     PMR171_KEYER_R_NO_TX,       /* the request gone with no TX: the key-up refused it (a protection) */
     PMR171_KEYER_R_DROPPED,     /* TX dropped while keyed by a protection (the TX timer has its own stop) */
-    PMR171_KEYER_R_PROTECT      /* the protection refuses the key-up: Pmr171Keyer_RefusedTxpr has its reason */
+    PMR171_KEYER_R_PROTECT,     /* the protection refuses the key-up: Pmr171Keyer_RefusedTxpr has its reason */
+    PMR171_KEYER_R_MOVED        /* the frequency, band or mode changed since the send: the send or loop ends */
 };
 
 void Pmr171Keyer_Init(void);    /* empty slots, idle; never keys */
