@@ -27,4 +27,21 @@ Code commit: 603eb20f. Result: not done. `test_il2p` fails 1 check of 1158 (see 
 ## Docs made out of date
 - `docs/reports/il2p.md` item 4 (lower level refused) and the `low_fec` line in its Tests section.
 
-Next: the coordinator picks an option above; then Aram checks this receiver against his 256 `-I 0` files.
+Next: see il2p-4 below.
+
+## il2p-4: lower-level frames need a sound AX.25 head (19 Dec 2026)
+- Cause confirmed (a copy of the test with a print, not committed): the frame taken was type 0, lower level (bit 7 = 0), count 60, one block with 2 parity bytes.
+- 4bc14f14, 7bfd1f87: a frame decoded at the lower level is taken only when `low_frame_ok` passes: `ax25_addr_len` (new in `ax25.c`, now also used by `ax25_decode`: 2 to 10 addresses, the extension bit on the last only, callsigns of `A`-`Z` and `0`-`9` with trailing space padding and at least one character, a control byte after), a control byte of a known type (I; S; a U type IL2P's header carries, or SABME) and, for UI, a PID IL2P's header carries (`pid_code`: 0x01, 0x06, 0x07, 0x08, 0xCC to 0xCF, 0xF0). The higher level is unchanged.
+- Type 1: both callsigns were already held to the same rules by `call_ok` in the header; the rebuilt frame then goes through the same check.
+- Aram's Dire Wolf 1.8.1 pass (control 0x03 to 0x0B, PID 0xF0 to 0x74, addresses intact): refused, tested.
+- Counter `bad_ax25` in `struct il2p_rx`: lower-level frames whose blocks decoded but whose AX.25 head failed. Flag `low` in `struct il2p_rx`: 1 while the frame handed to the callback, and until the next one, was decoded at the lower level. `low` sits in a padding byte; the struct is 740 B (was 736, +4 for the counter; checked by the test). `il2p_decode` itself gives no flag.
+- Choices: I-frame PIDs are not checked (the request named UI only); SABME is taken though IL2P's header can't carry it.
+- New `test_low_addr`: type 0 frames with no path, 2 and 8 digipeaters, 16 to 328 bytes, at the lower level decode and leave the receiver with `low` 1 (the higher-level copy with `low` 0); random payloads in sound blocks behind a sound type 0 header are all refused and counted in `bad_ax25`; edited frames are all refused (a bad character, lower case, a space first, a space inside, no character, the extension bit on the first address, missing on the last, on a callsign byte, a character after the padding, Aram's pass, control 0x0B alone, PID 0x74 alone). `test_low_level` now also checks `bad_ax25` 0 and `low` 1. `taken == 0` is unchanged and passes.
+- lower level: 5400 random payloads behind a sound header, 0 taken; 324 bad AX.25 heads, 0 taken
+- My own first test case was wrong: the extension bit on the address before the last makes, with digipeaters, a shorter well-formed field (17 of 243 taken); replaced by a character after the padding.
+- `make run-il2p` on 7bfd1f87: 1243 checks, 0 failed. Host only, no firmware build.
+- Sizes as above (M7, il2p.o): code 2974 to 3122 B, static RAM 135 B; stack `il2p_decode`'s work (decode.part.0) 432 to 432 B, `il2p_decode` 40 B, `il2p_rx_level` 88 to 96 B. ax25.o code 1826 to 1874 B, `ax25_addr_len` stack 40 B.
+- Not covered: a random type 1 payload behind a sound type 1 header is still taken (its info is free-form, its addresses come from the checked header).
+- Follow-ups, not this job: show the lower-level mark in the displays; any setting for it; carry `low` through `pktrx` to the packet display and KISS.
+
+Next: Aram's 256 `-I 0` files through this receiver are the next check.
