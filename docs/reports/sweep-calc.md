@@ -16,7 +16,7 @@ Branch `sweep-calc`, from origin/master 4ba3bc82. Roadmap item 26 (the VSWR band
 - An outside point of `SWS_SWR_INF` puts the edge on the last point inside (the limit of linear interpolation toward an infinite SWR): the narrowest band the readings allow.
 - The lowest point: the first one at the lowest known SWR, the same rule as `swrsweep`'s `best_update`. An infinite reading can be the lowest point when nothing else is known (0 dB, no band).
 - Edges rounded to the nearest Hz, halves away from zero, in 64-bit integers.
-- Not added to the Makefile's `check` target: it would need `-Isweepcalc` in the shared `CFLAGS` line. The test's own rule adds the include instead.
+- Makefile `check`: the core's `$(SWC)` is in its compile list (no `CFLAGS` change needed: the header sits beside the source, and `-Iswrsweep` is already there). `check` only compiles the cores; the merge check runs `make check test`, and `test` builds and runs `test_sweepcalc`. The test's rule adds `-Isweepcalc` in its recipe, as `test_txcarrier` and `test_menuwalk` do. `make check` passed after the submodules were set up.
 
 ## Tests on 685a3240
 
