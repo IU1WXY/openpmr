@@ -43,8 +43,9 @@
 #define TXPR_TEMP_MIN     40u    /* PA TEMP LIMIT, degC (thermal-review section 4) */
 #define TXPR_TEMP_MAX     70u    /* nothing above 70 until the measurements in thermal-review section 5 */
 #define TXPR_TEMP_DEFAULT 70u
-#define TXPR_TUNE_FLOOR_W 0.25f  /* fix-133-5: during a tune, a result under this forward power neither adds to the
-                                  * tune's SWR and watt counts nor resets them (the tuner's TUN_MIN_CALC_W) */
+#define TXPR_TUNE_FLOOR_W 0.25f  /* fix-133-5: during a tune, a result under this shown forward power (shown_w, the
+                                  * tuner's TUN_MIN_CALC_W on the tuner's watts; fix-133-6) neither adds to the tune's SWR
+                                  * count nor resets it, and doesn't reset its watt count; over the watt limit it adds */
 #define TXPR_WATT_TEXT_MAX 64u   /* txpr_watt_text's buffer: two lines of up to 32 and the '\n' */
 
 typedef enum {
@@ -112,6 +113,8 @@ typedef struct {
     uint32_t pre_key_ms;     /* the first keyed tick only: of dt_ms, the part before the PA's drive went on,
                               * which the SWR watchdog doesn't count; 0: all of dt_ms counts (fail safe) */
     float    fwd_w;          /* the forward power of the swr_new result, W (NaN: unknown, counts as over) */
+    float    shown_w;        /* fix-133-6: the same result's shown forward watts, the tuner's (m->pwr.fwd_w): only the
+                              * tune floor reads it; NaN is not under the floor */
     uint8_t  watt_w;         /* the watt protection, TXPR_WATT_MIN-MAX W, every band, always on (watt-protect) */
     uint8_t  temp_limit_c;   /* PA TEMP LIMIT, TXPR_TEMP_MIN-MAX degC; out of range: refused, the row's ceiling acts */
 } txpr_in_t;

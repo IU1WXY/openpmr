@@ -21,6 +21,7 @@ uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 uint8_t pmr171_watt_w = TXPR_WATT_HF_DEFAULT;
 uint8_t pmr171_pa_temp_limit = TXPR_TEMP_DEFAULT;   /* pa-temp-limit: setting 878 */
 static float  fwd_last;                /* the last result's forward power, W */
+static float  shown_last;              /* fix-133-6: its shown forward power (the tuner's), W: the tune floor's */
 static char   watt_text[TXPR_WATT_TEXT_MAX];
 
 static txpr_t prot;
@@ -72,10 +73,11 @@ void Pmr171TxProtect_Refused(int reason)
     }
 }
 
-void Pmr171TxProtect_SwrResult(float swr, float fwd_w)
+void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float shown_w)
 {
     swr_last = swr;
     fwd_last = fwd_w;
+    shown_last = shown_w;
     swr_new = 1;
 }
 
@@ -167,6 +169,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .dt_ms = dt,
         .pre_key_ms = pre,              // the first keyed tick: txpr counts only the keyed part for the SWR watchdog
         .fwd_w = fwd_last,
+        .shown_w = shown_last,          // fix-133-6: the tune floor's, the tuner's watts
         .watt_w = pmr171_watt_w,
         .temp_limit_c = pmr171_pa_temp_limit,
     };

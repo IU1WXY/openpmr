@@ -159,8 +159,9 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
             const uint8_t lim = b->swr_tune_max > in->swr_threshold ? b->swr_tune_max : in->swr_threshold;
             p->swr_count = 0;
             /* fix-133-5 (review of #133 at 4f2555d0, point 1): a result under the reading floor is left over from
-             * receive (each set's first) or unread: it neither adds nor resets.  NaN is not under: counts as over */
-            if (in->swr_new && swr_ok && !(in->fwd_w < TXPR_TUNE_FLOOR_W)) {
+             * receive (each set's first) or unread: it neither adds nor resets.  NaN is not under: counts as over.
+             * fix-133-6 (review-133-3, H1): on the shown watts, the tuner's; fwd_w, the trip's, is 14.12 x them */
+            if (in->swr_new && swr_ok && !(in->shown_w < TXPR_TUNE_FLOOR_W)) {
                 if (!swr_over(in->swr, lim))
                     p->tune_count = 0;
                 else if (++p->tune_count >= b->swr_trip_count) {
@@ -183,8 +184,9 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
             const uint8_t lim = txpr_watt_limit(b, in->watt_w, in->freq_hz);
             const _Bool vu = watt_ok && lim < in->watt_w;   /* the V/UHF cap set it */
             uint8_t *const wc = tune_key ? &p->tune_watt_count : &p->watt_count;
-            if (tune_key && in->fwd_w < TXPR_TUNE_FLOOR_W)
-                ;                                 /* fix-133-5: under the floor during a tune: neither */
+            if (tune_key && in->shown_w < TXPR_TUNE_FLOOR_W && in->fwd_w <= (float)lim)
+                ;   /* fix-133-5: under the floor during a tune: no reset.  fix-133-6: the floor on the shown watts covers
+                     * up to about 3.5 W on fwd_w, over the 1 W setting: a result over the limit still adds */
             else if (in->fwd_w <= (float)lim)     /* NaN is not: counts as over (fail safe) */
                 *wc = 0;
             else if (++*wc >= b->swr_trip_count) {

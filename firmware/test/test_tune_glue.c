@@ -33,7 +33,7 @@ static void rly_forget(void) { rly.known = 0; forgets++; }
 static struct { uint8_t txrx_mode; _Bool ptt_req; _Bool tune; uint8_t vswr_protection_threshold; uint32_t sysclock; } ts;
 static struct { uint16_t voltage; } pwmt = { 1380 };
 static uint8_t req_seen, swr_new, pmr171_tot_timer = 3, pmr171_pa_temp_limit = 70;
-static float swr_last = 1.5f, fwd_last = 0.3f, pmr171_watt_w = 0.3f;
+static float swr_last = 1.5f, fwd_last = 0.3f, shown_last = 0.02f, pmr171_watt_w = 0.3f;
 static int CatDriver_CatPttActive(void) { return 0; }
 static int Board_PttDahLinePressed(void) { return 0; }
 static int CwGen_SenderBusy(void) { return 0; }
@@ -117,6 +117,7 @@ int main(void)
     CHECK(tun_start(&tn, 14200000u) == TUN_RES_NONE && tun_swr_trip_held(&tn), "a tune runs");
     const txpr_in_t in = tick_in();
     CHECK(in.swr_tune && !in.swr_scan && in.keyed, "a tune: swr_tune set");
+    CHECK(in.shown_w == shown_last && in.fwd_w == fwd_last, "fix-133-6: the tune floor's shown watts passed, apart from the trip's");
     /* fix-133-4 (review-133-2, L1): the tune's limit only for the tune's own key-ups (ts.tune) */
     ts.tune = 1;
     CHECK(!tick_in().tune_other, "the tune's own key-up: the tune's limit");
