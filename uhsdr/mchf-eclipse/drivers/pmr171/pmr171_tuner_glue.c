@@ -21,6 +21,7 @@
  * clock and readings are held, so it settles after the last pulse; the glue's
  * own clock ends a tune 3 s past the time limit whatever the engine does.
  */
+#include <math.h>
 #include "uhsdr_board.h"
 #include "radio_management.h"
 #include "ui_driver.h"
@@ -280,6 +281,8 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
     rly_step(!tx || (tuning && keyed && ts.power_level == RadioManagement_PowerLevelMin()));
     const uint32_t hz = df.tune_new;
     tun_out_t o = { 0 };
+    if (!tx)
+        tun_auto_restart(&tn);   /* autotune-run: each key-up starts the auto trigger's run again */
     if (pend_start) {   /* every relay to a known position (bypass), then the search */
         if (stop_req) {
             pend_start = stop_req = 0;
@@ -369,7 +372,8 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             tn.cfg = c;
         } else if (!ts.tune && pmr171_tuner_on && rd_new) {   /* a normal TX: the auto trigger */
             rd_new = 0;
-            if (tun_auto_want(&tn, hz, rd_fwd, tun_swr_x100(rd_fwd, rd_rev)))
+            const int ok = isfinite(rd_fwd) && isfinite(rd_rev);   /* a failed reading never counts */
+            if (tun_auto_want(&tn, hz, rd_fwd, ok ? tun_swr_x100(rd_fwd, rd_rev) : TUN_SWR_FAILED))
                 auto_pend = TUN_RELAYS_ON;
         }
         rd_new = 0;

@@ -183,6 +183,23 @@ static void tk(tun_in_t *in, tun_out_t *out, int rd, double swr)
     tun_tick(&T, in, out);
 }
 
+/* autotune-run: n results in a row; the count of those that fired, and the index of the first */
+static int auto_feed(tun_t *t, uint32_t hz, float fwd_w, uint16_t swr_x100, int n, int *first)
+{
+    int fired = 0;
+    *first = -1;
+    for (int i = 0; i < n; i++)
+        if (tun_auto_want(t, hz, fwd_w, swr_x100)) { if (!fired) *first = i; fired++; }
+    return fired;
+}
+
+/* true when TUN_AUTO_RUN results fire on the last one and not before */
+static int auto_run(tun_t *t, uint32_t hz, float fwd_w, uint16_t swr_x100)
+{
+    int first;
+    return auto_feed(t, hz, fwd_w, swr_x100, TUN_AUTO_RUN, &first) == 1 && first == TUN_AUTO_RUN - 1;
+}
+
 int main(void)
 {
     pctx_t pc;
@@ -613,9 +630,9 @@ int main(void)
     setup(&T, &pc, &cfg);
     CHECK(!tun_auto_want(&T, 14200000u, 10.0f, 900), "off by default");
     c2 = cfg; c2.auto_x100 = 200; setup(&T, &pc, &c2);
-    CHECK(!tun_auto_want(&T, 14200000u, 10.0f, 190), "under the setting");
-    CHECK(tun_auto_want(&T, 14200000u, 10.0f, 250) && !tun_auto_want(&T, 14200000u, 10.0f, 250), "once per band");
-    CHECK(tun_auto_want(&T, 7100000u, 10.0f, 250), "another band");
+    { int f; CHECK(auto_feed(&T, 14200000u, 10.0f, 190, 20, &f) == 0, "under the setting"); }
+    CHECK(auto_run(&T, 14200000u, 10.0f, 250) && !auto_run(&T, 14200000u, 10.0f, 250), "once per band");
+    CHECK(auto_run(&T, 7100000u, 10.0f, 250), "another band");
     CHECK(!tun_auto_want(&T, 144000000u, 10.0f, 900) && !tun_auto_want(&T, 15000000u, 10.0f, 900), "outside the bands");
     /* review of #135: an SSB pause reads as infinite SWR; under TUN_MIN_CALC_W it is no reading */
     setup(&T, &pc, &c2);
@@ -623,8 +640,40 @@ int main(void)
           "0.10 W: no tune");
     CHECK(tun_swr_x100(10.0f, 0.0982f) == 122 && !tun_auto_want(&T, 14200000u, 10.0f, tun_swr_x100(10.0f, 0.0982f)),
           "10 W at SWR 1.22: no tune");
-    CHECK(tun_swr_x100(10.0f, 2.5f) == 300 && tun_auto_want(&T, 14200000u, 10.0f, tun_swr_x100(10.0f, 2.5f)),
+    CHECK(tun_swr_x100(10.0f, 2.5f) == 300 && auto_run(&T, 14200000u, 10.0f, tun_swr_x100(10.0f, 2.5f)),
           "10 W at SWR 3.0: a tune, the band not used up by the low readings");
+    /* autotune-run: a run of results, never one */
+    {
+        int f, fired = 0;
+        CHECK(TUN_AUTO_RUN >= 2u && TUN_AUTO_RUN * 50u <= 500u, "the run: 2 results or more, inside 500 ms");
+        setup(&T, &pc, &c2);
+        for (int i = 0; i < 40; i++)   /* one high result in every 3: never a run */
+            fired += tun_auto_want(&T, 14200000u, 10.0f, i % 3 == 1 ? 900 : 150);
+        CHECK(fired == 0, "one high result among low ones: no tune");
+        setup(&T, &pc, &c2);
+        CHECK(auto_feed(&T, 14200000u, 10.0f, 300, TUN_AUTO_RUN + 5, &f) == 1 && f == TUN_AUTO_RUN - 1,
+              "a steady high SWR: a tune on the run's last result, once");
+        /* a run broken by a low, an under-floor, a failed or a NaN result starts again */
+        const uint16_t brk_swr[4] = { 150, 300, TUN_SWR_FAILED, 300 };
+        const float brk_fwd[4] = { 10.0f, 0.10f, 10.0f, NAN };
+        const char *brk[4] = { "a low SWR", "under the floor", "a failed reading", "NaN forward" };
+        for (int k = 0; k < 4; k++) {
+            setup(&T, &pc, &c2);
+            int a = auto_feed(&T, 14200000u, 10.0f, 300, TUN_AUTO_RUN - 1, &f);
+            a += tun_auto_want(&T, 14200000u, brk_fwd[k], brk_swr[k]);
+            a += auto_feed(&T, 14200000u, 10.0f, 300, TUN_AUTO_RUN - 1, &f);
+            CHECK(a == 0 && tun_auto_want(&T, 14200000u, 10.0f, 300), "a run broken by %s starts again", brk[k]);
+        }
+        setup(&T, &pc, &c2);
+        int a = auto_feed(&T, 14200000u, 10.0f, 300, TUN_AUTO_RUN - 1, &f);
+        tun_auto_restart(&T);   /* an unkey and a new key-up */
+        a += auto_feed(&T, 14200000u, 10.0f, 300, TUN_AUTO_RUN - 1, &f);
+        CHECK(a == 0 && tun_auto_want(&T, 14200000u, 10.0f, 300), "a new key-up starts the run again");
+        setup(&T, &pc, &c2);
+        a = auto_feed(&T, 14200000u, 10.0f, 300, TUN_AUTO_RUN - 1, &f);
+        a += auto_feed(&T, 7100000u, 10.0f, 300, TUN_AUTO_RUN - 1, &f);
+        CHECK(a == 0 && tun_auto_want(&T, 7100000u, 10.0f, 300), "a band change starts the run again");
+    }
     tun_start(&T, 3600000u);
     CHECK(!tun_auto_want(&T, 3600000u, 10.0f, 900), "not while tuning");
     CHECK(strcmp(tun_result_text(TUN_RES_MATCHED), "Matched") == 0, "text");
