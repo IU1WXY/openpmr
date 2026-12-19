@@ -13,7 +13,7 @@ O=$T/o.git M=$T/m
 git clone -q --bare --local "$ROOT" "$O" || exit 9
 git -C "$O" update-ref refs/heads/master "$(git -C "$ROOT" rev-parse HEAD)" && git -C "$O" symbolic-ref HEAD refs/heads/master
 git clone -q --no-checkout "$O" "$M" && git -C "$M" checkout -q master -- tools .github STATUS.md || exit 9
-cp "$ROOT"/tools/{pr-merge,doc-pr,check-record,merge-push-guard,source-archive,public-tree-check}.sh "$M/tools/"
+cp "$ROOT"/tools/{pr-merge,pr-check-prep,doc-pr,check-record,merge-push-guard,source-archive,public-tree-check}.sh "$M/tools/"
 git -C "$M" config user.name t; git -C "$M" config user.email t@t
 mkdir -p "$T/tmpd"; export OPENPMR_CHECKS=$T/rec PATH="$T/bin:$PATH" FAKE=$T/gh O TMPDIR=$T/tmpd
 cat >"$T/bin/gh" <<'GH'
@@ -70,7 +70,7 @@ mk() {
 # pr: the same, its head pushed to refs/pull/N/head; rv N "LOGIN STATE COMMIT"...: its reviews, oldest first
 prj() {
   jq -n --arg s "${3:-OPEN}" --argjson d "${4:-false}" --arg b "${5:-master}" --arg h "$2" --arg r "${6-APPROVED}" --arg a "${7:-dev1}" --arg n "$1" \
-    '{state: $s, isDraft: $d, baseRefName: $b, headRefOid: $h, reviewDecision: (if $r == "null" then null else $r end),
+    --arg mg "${MGBL:-MERGEABLE}" '{state: $s, isDraft: $d, baseRefName: $b, headRefOid: $h, reviewDecision: (if $r == "null" then null else $r end), mergeable: $mg,
       url: ("https://github.com/x/y/pull/" + $n), author: {login: $a}}' >"$T/gh/pr-$1.json"
 }
 pr() { git -C "$M" push -q origin "+$2:refs/pull/$1/head" || exit 9; prj "$@"; }
@@ -86,6 +86,7 @@ merged() { git -C "$O" merge-base --is-ancestor "$1" master; }
 
 run; [ $? = 2 ] && ck ok || ck no "no argument not usage"
 run 12x; [ $? = 2 ] && ck ok || ck no "bad number not usage"
+B0=$(master)
 B=$(master)
 c=$(mk "$B" tools/zz-code.sh "echo 1")
 pr 1 "$c"; run 1 && ck no "code without a record merged" || { ! merged "$c" && grep -q 'no passing merge-check' "$T/out" && ck ok || ck no "code without a record: $(tail -1 "$T/out")"; }
@@ -103,7 +104,7 @@ grep -q "GitHub's merge commit" "$T/out" && grep -q '1 t <t@t>' "$T/out" && ck o
 B=$(master)
 old=$(mk "$B^1" tools/zz-old.sh "echo 2"); pr 2 "$old"
 rec_write merge-check "$old" "$(git -C "$M" rev-parse "$old^{tree}")" pass
-run 2 && ck no "head without master merged" || { grep -q "doesn't contain origin/master" "$T/out" && ck ok || ck no "stale head: $(tail -1 "$T/out")"; }
+run 2 && ck no "head without master, a record of its own tree only, merged" || { grep -q "no passing merge-check" "$T/out" && ck ok || ck no "stale head: $(tail -1 "$T/out")"; }
 o=$(mk "$B" tools/merge-check.sh "# changed"); pr 3 "$o" OPEN false master NONE
 rec_write merge-check "$o" "$(git -C "$M" rev-parse "$o^{tree}")" pass
 run 3 && ck no "CODEOWNERS path without approval merged" || { grep -q 'CODEOWNERS' "$T/out" && ck ok || ck no "owned: $(tail -1 "$T/out")"; }
@@ -192,6 +193,59 @@ for e in '/^time /d' 's/^time .*/time 2026-12-1/' '/^result /d'; do
   f5=$(mk "$k5" docs/reports/zz-f5.md "$e"); rec_write merge-check "$f5" "$(tr_ "$f5")" "FAIL: x"; sed -i "$e" "$T/rec/$(tr_ "$f5").merge-check"
   x=$(mk "$f5" docs/reports/zz-f5.md b); pr 19 "$x" OPEN false master null; refuse 19 "a damaged newer record ($e) over an older pass" "$x" "no well-formed time or result"
 done
+# merges of master and a head that lacks it (tools/pr-check-prep.sh, records with base and head lines): the approval of
+# the head stands when master moves, as nothing is pushed to the branch
+B=$(master); git -C "$M" fetch -q origin master
+# the test clone can't fetch the submodules: update = none makes the prep's submodule update skip them
+git -C "$M" show master:.gitmodules >"$T/gm" && for sm in $(git config -f "$T/gm" --name-only --get-regexp '\.path$' | sed 's/^submodule\.//; s/\.path$//'); do
+  git -C "$M" config "submodule.$sm.update" none; done
+mt() { git -C "$M" fetch -q origin master && git -C "$M" merge-tree --write-tree origin/master "$1"; }
+prep() { (cd "$M" && OPENPMR_WT=$T/wt OPENPMR_MCQ_QUEUE=$T/q tools/pr-check-prep.sh "$1") >"$T/out" 2>&1; }
+mcrec() { local w=$T/wt/check-$1   # what tools/merge-check.sh records in check-N: M's tree, its parents as base and head
+  REC_BASE=$(git -C "$w" rev-parse HEAD^1) REC_HEAD=$(git -C "$w" rev-parse HEAD^2) rec_write merge-check "$(git -C "$w" rev-parse HEAD)" "$(git -C "$w" rev-parse 'HEAD^{tree}')" "${2:-pass}"; }
+pmerge() { local c; c=$(git -C "$M" commit-tree "$4" -p "$2" -p "$3" -m "test merge") && git -C "$M" push -q origin "+$c:refs/pull/$1/merge"; }
+h20=$(mk "$B0" tools/zz-20.sh 20); pr 20 "$h20" OPEN false master null
+prep 20 && w=$T/wt/check-20 && [ "$(git -C "$w" rev-parse HEAD)" = "$(git -C "$M" rev-parse refs/openpmr/check/20)" ] &&
+  [ "$(git -C "$w" rev-parse 'HEAD^{tree}')" = "$(mt "$h20")" ] && [ "$(git -C "$w" rev-parse HEAD^1) $(git -C "$w" rev-parse HEAD^2)" = "$B $h20" ] &&
+  [ "$(grep -cx check-20 "$T/q")" = 1 ] && ck ok || ck no "prep: worktree, ref or queue wrong: $(tail -1 "$T/out")"
+prep 20 && grep -q 'queued already' "$T/out" && [ "$(grep -cx check-20 "$T/q")" = 1 ] && ck ok || ck no "prep run twice queued twice"
+echo x >"$T/wt/check-20/zz-dirty"; prep 20 && ck no "prep moved a worktree with changes" || { grep -q 'has changes' "$T/out" && ck ok || ck no "prep dirty: $(tail -1 "$T/out")"; }
+rm -f "$T/wt/check-20/zz-dirty"
+x=$(mk "$B0" tools/zz-k.sh "not k"); pr 21 "$x" OPEN false master null
+prep 21 && ck no "prep of a conflict passed" || { grep -q "doesn't merge cleanly" "$T/out" && ! grep -qx check-21 "$T/q" && ck ok || ck no "prep conflict: $(tail -1 "$T/out")"; }
+run 21 && ck no "a conflict merged" || { grep -q "doesn't merge cleanly" "$T/out" && ck ok || ck no "conflict: $(tail -1 "$T/out")"; }
+y=$(mk "$B0" tools/zz-21y.sh y); rec_write merge-check "$y" "$(mt "$y")" pass; MGBL=CONFLICTING pr 21 "$y" OPEN false master null
+run 21 && ck no "gh's CONFLICTING merged" || { ! merged "$y" && grep -q "conflicts with master" "$T/out" && ck ok || ck no "CONFLICTING: $(tail -1 "$T/out")"; }
+# a fresh GitHub test merge must agree with the local merge; a stale one is only noted
+pr 21 "$y" OPEN false master null; pmerge 21 "$B" "$y" "$(git -C "$M" rev-parse "$B^{tree}")"
+run 21 && ck no "a fresh test merge of another tree merged" || { ! merged "$y" && grep -q "they disagree" "$T/out" && ck ok || ck no "fresh test merge: $(tail -1 "$T/out")"; }
+pmerge 21 "$B^1" "$y" "$(mt "$y")"
+run 21 && merged "$y" && grep -q 'is of other parents (stale)' "$T/out" && ck ok || ck no "stale test merge: $(tail -1 "$T/out")"
+# the check of check-20 stands after a docs-only move of master (through its head line, with the public-tree check),
+# and the head's approval of a code-owned path counts though the head lacks master
+prep 20 >/dev/null; mcrec 20; tm20=$(git -C "$T/wt/check-20" rev-parse 'HEAD^{tree}')
+md=$(mk "$(master)" docs/reports/zz-moved.md "master moved"); git -C "$M" push -q origin "$md:refs/heads/master"
+[ "$(mt "$h20")" != "$tm20" ] && ck ok || ck no "set-up: master's move didn't change the merge tree"
+timeout 300 bash -c 'cd "$1" && "$2" 20' _ "$M" "$P" >"$T/out" 2>&1 && merged "$h20" && grep -q "earlier tree ${tm20:0:8} stands" "$T/out" &&
+  grep -qx '  docs/reports/zz-moved.md' "$T/out" && grep -q 'public-tree check on .*: pass' "$T/out" && [ "$(git -C "$O" rev-parse master^2)" = "$h20" ] &&
+  [ "$(git -C "$O" rev-parse 'master^{tree}')" = "$(git -C "$O" merge-tree --write-tree master^1 "$h20")" ] && ck ok ||
+  ck no "a check of master merged with the head not kept over a docs-only move: $(tail -1 "$T/out")"
+h22=$(mk "$B0" uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txswitch_glue.c "x22"); pr 22 "$h22" OPEN false master null
+prep 22 >/dev/null; mcrec 22; refused 22 "a code-owned path on the head side with no approval" "$h22"
+rv 22 "aramder APPROVED $h22"; run 22 && merged "$h22" && ck ok || ck no "an approval of a head without master not counted: $(tail -1 "$T/out")"
+# master's own changes to an owned path (tools/merge-check.sh, merged above) need no approval on a head that lacks them
+[ -n "$(git -C "$M" diff --name-only "$B0" "$(master)" -- tools/merge-check.sh)" ] || ck no "set-up: master never changed an owned path"
+h23=$(mk "$B0" tools/zz-23.sh 23); pr 23 "$h23" OPEN false master null; rec_write merge-check "$h23" "$(mt "$h23")" pass
+run 23 && merged "$h23" && ck ok || ck no "master's owned path asked for an approval: $(tail -1 "$T/out")"
+# a code move of master after the check refuses; a record of the head's own tree only refuses
+h24=$(mk "$B0" tools/zz-24.sh 24); pr 24 "$h24" OPEN false master null; prep 24 >/dev/null; mcrec 24
+rec_write merge-check "$h24" "$(tr_ "$h24")" pass
+mc=$(mk "$(master)" tools/zz-moved.sh "code moved"); git -C "$M" push -q origin "$mc:refs/heads/master"; refuse 24 "a check of master merged with the head after a code move of master" "$h24"
+# a newer FAIL through a head line wins over an older pass; a FAIL of M's own tree refuses despite a pass
+h25=$(mk "$B0" tools/zz-25.sh 25); pr 25 "$h25" OPEN false master null; prep 25 >/dev/null; mcrec 25
+md=$(mk "$(master)" docs/reports/zz-m25.md a); git -C "$M" push -q origin "$md:refs/heads/master"; prep 25 >/dev/null; mcrec 25 "FAIL: x"
+md=$(mk "$(master)" docs/reports/zz-m25.md b); git -C "$M" push -q origin "$md:refs/heads/master"; refuse 25 "a newer FAIL through a head line" "$h25" "is a FAIL"
+prep 25 >/dev/null; mcrec 25 "FAIL: y"; refuse 25 "a FAIL of the merge tree itself" "$h25"
 # doc-pr.sh
 D="$M/tools/doc-pr.sh"
 (cd "$M" && "$D" "Bad" tools/pr-merge.sh) >"$T/out" 2>&1 && ck no "doc-pr took a tool" || { grep -q 'not on the docs-only list' "$T/out" && ck ok || ck no "doc-pr tool: $(tail -1 "$T/out")"; }
