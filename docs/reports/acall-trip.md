@@ -47,3 +47,7 @@ as ACL_E_DROP (9) with no note (two checks each). TX ends in every case (the sen
 - 604430ff put the report's first version in the same commit as the test; docs should have gone in a commit of their own.
 - Not known: whether the radio ever reported these trips right before the fix through a refused key-up landing first
   (finding 3). The bench would show it with an ACALL run and a short TOT; no radio was used here.
+
+## Pull request
+
+Draft #154. It touches a CODEOWNERS path (`pmr171_tx*_glue.*`), so it needs the other maintainer's approval.
