@@ -33,7 +33,7 @@
  * TX safety: the frequency goes through the TX policy (the port) at the start
  * and again just before each key-up; a refusal tunes nothing.  The carrier is the
  * band's tune step (tun_tune_step: the lowest measured to read TUN_MIN_CALC_W;
- * a band without one refuses the tune, TUN_RES_NO_STEP; TUN_NO_BAND the lowest step), keyed through the radio's normal key-up (txprotect
+ * a band without one refuses the tune, TUN_RES_NO_STEP), keyed through the radio's normal key-up (txprotect
  * included); the SWR trip acts only over the board's tune limit (tun_swr_trip_held).  Relays move only unkeyed
  * (tune-power): each new set drops the key, moves, settles, keys again and reads.
  * Any trip, the stop key, PTT, power not the tune's step, the radio leaving TX in

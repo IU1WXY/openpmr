@@ -532,10 +532,10 @@ int main(void)
             }
         }
         setup(&T, &pc, &cfg);
-        {   /* fix-133-3 (review-133-2, M3): TUN_NO_BAND starts as before 246f87f4, at the lowest step */
+        {   /* fix-133-3 (review-133-2, M3) */
             const _Bool pol = txp_check(&pc.pol, 15000000u, TXP_MODE_CW) == TXP_OK;
             const tun_result_t r = tun_start(&T, 15000000u);
-            CHECK(r == (pol ? TUN_RES_NONE : TUN_RES_POLICY) && tun_tune_step(L, 15000000u) == 1u, "no band: start %d, policy %d", r, pol);
+            CHECK(r == (pol ? TUN_RES_NONE : TUN_RES_POLICY) && tun_tune_step(L, 15000000u) == 1u, "15 MHz: start %d, policy %d", r, pol);
             setup(&T, &pc, &cfg);
             for (uint8_t b = 0; b < TUN_BANDS; b++) {   /* the check gives what tun_start gives, and starts nothing */
                 const _Bool ok = txp_check(&pc.pol, mid[b], TXP_MODE_CW) == TXP_OK;
@@ -912,7 +912,7 @@ int main(void)
                 txp_set_tx_lock(&pc.pol, (_Bool)lock);
                 txp_result_t want = txp_check(&pc.pol, probe[i], TXP_MODE_CW);
                 tun_result_t got = tun_start(&T, probe[i]);
-                const _Bool step = tun_tune_step_known(L, probe[i]) || tun_band(probe[i]) == TUN_NO_BAND;   /* after the policy, the step (fix-133-3: TUN_NO_BAND the lowest) */
+                const _Bool step = tun_tune_step_known(L, probe[i]) || tun_band(probe[i]) == TUN_NO_BAND;   /* after the policy, the step (fix-133-3) */
                 CHECK((want == TXP_OK && step) == (got == TUN_RES_NONE) && (got != TUN_RES_POLICY || T.refused == want)
                       && (got != TUN_RES_NO_STEP || (want == TXP_OK && !step)),
                       "range %u lock %d %u Hz: policy %d, tuner %d", range, lock, probe[i], want, got);

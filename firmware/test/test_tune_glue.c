@@ -90,7 +90,7 @@ int main(void)
     rly.want = rly.latched = 0x1234u; rly.known = ALL;
     CHECK(start_tune(14200000u) == NULL && forgets == 1 && !rly.known && rly.want == L->bypass && pend_start == 1,
           "20 m: started, every relay to bypass first");
-    CHECK(start_tune(1900000u) == NULL && start_tune(15000000u) == NULL, "160 m and TUN_NO_BAND: started");
+    CHECK(start_tune(1900000u) == NULL && start_tune(15000000u) == NULL, "160 m and 15 MHz: started");
 
     /* M4: the txprotect glue arms the tune's SWR limit from the tuner, and only while a tune runs */
     fresh();
