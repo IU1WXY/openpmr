@@ -47,4 +47,23 @@ trips, three checks each, and the trip after a refusal). Watt passed.
 - Not known: the radio's behaviour; no radio was used. A bench check: key into a short TX timer with a link open
   and see PTT_STATE off, reason 1, 34 arrive once.
 Branch `trip-push` from `acall-trip` 7e29b794 (#154); pull request #157 (draft, base `acall-trip`).
+
+## fix-157: review-157's two Lows
+
+1. A Note could replace a trip (3febd3af). The trip shared the one `pending` slot with refusals, so a
+   `Pmr171TxRefuse_Note` between the trip and that pass's tick dropped the trip's push. Can a Note run in an
+   interrupt? Yes, in one build: with `PMR171_RX_ONLY`, `RadioManagement_Request_TxOn` notes `TXR_RX_ONLY`, and
+   `cw_gen.c:625` calls it from the I2S callback (`CwGen_Process`, `audio_driver.c:3031`); the comment at
+   `radio_management.c:2166-2168` says so. In the normal build, `Request_TxOn` notes nothing from an interrupt
+   (`FmRefuse` runs only with IPSR 0). The other Note calls sit in `FmRefuse`, `Pmr171TxRecheck` and `SwitchTxRx`,
+   whose callers are main-loop ticks and polls by their names; not traced further. Fix: the trip has a slot of
+   its own (`tripped`); the tick drains both with interrupts off, pushes the trip first (always told), then the
+   refusal under its quiet time. The watt trip still counts and sets `pmr171_txr_last`, now without the slot.
+   Test before the fix: `test_txrefuse_glue`'s new case (a trip, then a Note, one tick) failed on 03c40146's glue,
+   "pushed 1, first code 51 (want 2 pushes, 34 then 51)", 1 of 47 failed.
+2. `docs/protocol.md` §3 (19f45f80): the push is at most once per trip; a full link buffer drops it and nothing
+   retries.
+
+Checks on 3febd3af: test_txrefuse_glue 47 checks, 0 failed; test_txrefuse ok; test_acall_glue 163 checks, 0 failed;
+test_txchain 15 alone, 102 pairs, 0 failed. Firmware build not run: a merge check (autotune-default) was running.
 Next: `tools/build-uhsdr.sh firmware-pmr171` on this branch once no merge check runs (the firmware build is owed).
