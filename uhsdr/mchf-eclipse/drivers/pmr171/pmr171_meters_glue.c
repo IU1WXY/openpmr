@@ -155,6 +155,11 @@ const char *Pmr171Meters_StartupTempRow(void)
     return meters_temp_row(&s);
 }
 
+void Pmr171Meters_PwrRestart(void)
+{
+    meters_pwr_restart(Pmr171Meters_State());
+}
+
 int Pmr171Meters_PwrFailing(void)
 {
     return meters_pwr_failing(Pmr171Meters_State());

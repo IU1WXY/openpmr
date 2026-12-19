@@ -179,6 +179,8 @@ bool meters_tick(meters_t *m, uint32_t ms, meters_read_fn read, uint16_t cal);
 /* meter-reads: before each forward and reflected read, keyed or not: a key-up or an unkey restarts the average,
  * so a result holds reads of one state only. */
 void meters_key(meters_t *m, bool keyed);
+/* meter-reads: restart the forward and reflected average now (the SWR sweep, at each point's dwell) */
+void meters_pwr_restart(meters_t *m);
 /* meter-reads: METERS_PWR_FAIL_RUN or more forward or reflected reads failed in a row (no result comes). */
 bool meters_pwr_failing(const meters_t *m);
 /* One forward and one reflected read; true when new power and SWR are ready. meter-reads: a pair with a

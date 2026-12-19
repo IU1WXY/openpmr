@@ -234,7 +234,7 @@ bool meters_feed_pwr(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     return meters_feed_pwr_trip(m, fwd_count, rev_count, sensor_null, coupling, fwd_scale, fwd_scale);
 }
 
-static void meters_pwr_restart(meters_t *m)
+void meters_pwr_restart(meters_t *m)
 {
     m->fwd_sum = 0;
     m->rev_sum = 0;

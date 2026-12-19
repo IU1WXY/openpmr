@@ -20,6 +20,8 @@ int Pmr171Meters_Tick(uint32_t ms);
 int Pmr171Meters_UpdatePowerAndVSWR(void);
 /* meter-reads: forward or reflected reads failing in a row (meters_pwr_failing) */
 int Pmr171Meters_PwrFailing(void);
+/* meter-reads: restart the forward and reflected average (the SWR sweep's points) */
+void Pmr171Meters_PwrRestart(void);
 /* tx-meter: the power meter's scale (setting 876, % of the stock's watts) */
 extern uint16_t pmr171_meter_scale;
 /* tx-meter: the last key-up's record (pmr171_txlast, meters_txlast_t), read by run.py diag */
