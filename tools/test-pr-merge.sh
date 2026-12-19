@@ -251,6 +251,18 @@ mkdir -p "$T/bin2"; printf '#!/bin/bash\n[[ " $* " == *" diff -z --name-only "* 
 h26=$(mk "$(master)" tools/zz-26.sh 26); pr 26 "$h26" OPEN false master null
 (cd "$M" && PATH="$T/bin2:$PATH" "$P" 26) >"$T/out" 2>&1 && ck no "a failed path diff merged" ||
   { ! merged "$h26" && grep -q "changed paths of #26 can't be read" "$T/out" && ck ok || ck no "a failed path diff: $(tail -1 "$T/out")"; }
+# a code-owned file changed on both sides since the merge base refuses, though the merge is clean and the head
+# approved, until the head contains master
+F=uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txswitch_glue.c
+b27=$(mk "$(master)" "$F" $'a\nb\nc\nd\ne\nf\ng'); git -C "$M" push -q origin "$b27:refs/heads/master"
+m27=$(mk "$b27" "$F" $'A\nb\nc\nd\ne\nf\ng'); git -C "$M" push -q origin "$m27:refs/heads/master"
+h27=$(mk "$b27" "$F" $'a\nb\nc\nd\ne\nf\nG'); pr 27 "$h27" OPEN false master null; rv 27 "aramder APPROVED $h27"; rec_write merge-check "$h27" "$(mt "$h27")" pass
+[ "$(git -C "$M" show "$(mt "$h27"):$F" | tr -d '\n')" = AbcdefG ] || ck no "set-up: the two sides' changes don't merge"
+run 27 && ck no "a code-owned file changed on both sides merged" ||
+  { ! merged "$h27" && grep -q "both changed the code-owned path $F" "$T/out" && ck ok || ck no "both sides: $(tail -1 "$T/out")"; }
+x27=$(git -C "$M" commit-tree "$(mt "$h27")" -p "$h27" -p "$m27" -m "merge master"); pr 27 "$x27" OPEN false master null
+rv 27 "aramder APPROVED $x27"; rec_write merge-check "$x27" "$(mt "$x27")" pass
+run 27 && merged "$x27" && ck ok || ck no "both sides' file, the head containing master and approved, not merged: $(tail -1 "$T/out")"
 # doc-pr.sh
 D="$M/tools/doc-pr.sh"
 (cd "$M" && "$D" "Bad" tools/pr-merge.sh) >"$T/out" 2>&1 && ck no "doc-pr took a tool" || { grep -q 'not on the docs-only list' "$T/out" && ck ok || ck no "doc-pr tool: $(tail -1 "$T/out")"; }

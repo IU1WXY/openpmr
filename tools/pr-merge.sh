@@ -116,6 +116,14 @@ if [ ${#owned[@]} -gt 0 ]; then   # GitHub's APPROVED alone isn't enough: it hol
   done
   echo "#$n: ${#owned[@]} CODEOWNERS path(s), approved at ${sha:0:8} by a code owner other than @$author"
 fi
+# a code-owned path that both the head and master changed since their merge base: no review saw the merged file, so
+# the head must contain master (then master changed nothing since the merge base, and this list is empty)
+pd "$mb" "$master" >"$tmp/bp" && LC_ALL=C sort -zu "$tmp/hp" >"$tmp/hs" && LC_ALL=C sort -zu "$tmp/bp" >"$tmp/bs" &&
+  LC_ALL=C comm -z -12 "$tmp/hs" "$tmp/bs" >"$tmp/both" || die "the paths both #$n and master changed can't be read"
+while IFS= read -r -d '' p; do
+  o=$(owners_of "$p" "$master") &&
+    die "#$n's head ${sha:0:8} and master ${master:0:8} both changed the code-owned path $p (CODEOWNERS: $o) since their merge base ${mb:0:8}, so no review saw the merged file: merge master into the branch and push, for a new approval"
+done <"$tmp/both"
 
 # pubcheck: unless a passing docs-check record is there for the head's tree, run the public-tree check on the head
 # and record it
