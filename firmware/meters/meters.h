@@ -19,8 +19,9 @@
 #define METERS_READ_MS      80u    /* one battery and one NTC read every 80 ms (UHSDR's voltage state did it before) */
 #define METERS_PWR_SAMPLES  5u     /* stock: ADC3 inputs 1 and 2, 5 reads per average */
 #define METERS_READ_FAILED  0xFFFFu /* meter-reads: a failed conversion, never a count (the glue caps a count below it) */
-#define METERS_PWR_FAIL_RUN 5u     /* meter-reads: forward or reflected reads failed in a row: meters_pwr_failing */
-#define METERS_ADC1_FAIL_RUN 4u    /* meter-reads: battery or NTC reads failed in a row: both unknown */
+#define METERS_PWR_FAIL_RUN 5u     /* meter-reads: failed forward or reflected reads in one average's window:
+                                   * the window starts again and meters_pwr_failing holds until a full result */
+#define METERS_ADC1_FAIL_RUN 4u    /* meter-reads: failed battery or NTC pairs of the last 8: both unknown */
 #define METERS_DBM_NONE     (-99.0f)
 
 /* ADC inputs, as the stock reads them on the PMR-171 */
@@ -160,13 +161,16 @@ typedef struct {
     uint16_t meter_scale;          /* tx-meter: METERS_SCALE_*, the glue sets it from the setting */
     bool vu;                       /* meter-followup: TX dial at or above txprotect's vu_from_hz (limit_x100[1]) */
     bool keyed;                    /* meter-reads: meters_key's last state */
-    uint8_t pwr_fail, adc1_fail;   /* meter-reads: failed reads in a row (saturate at 255) */
+    uint8_t pwr_fail;              /* meter-reads: failed reads in the average's window */
+    uint8_t adc1_hist;             /* meter-reads: the last 8 battery and NTC pairs, bit set: failed */
+    bool pwr_bad, adc1_bad;        /* meter-reads: failing, until a full result (power) or average (ADC1) */
 } meters_t;
 
 void meters_init(meters_t *m, uint8_t model, uint8_t variant);
 /* One battery and one NTC read; true when a new average is ready. meter-reads: a pair with a failed read
- * (METERS_READ_FAILED) is dropped; the METERS_ADC1_FAIL_RUN-th in a row makes the battery (0) and the PA
- * temperature unknown, and returns true once: key-up refused, keyed the PA temperature trip unkeys. */
+ * (METERS_READ_FAILED) is dropped; with METERS_ADC1_FAIL_RUN or more of the last 8 pairs failed, the battery (0)
+ * and the PA temperature are unknown (true once) and the average starts again: key-up refused, keyed the PA
+ * temperature trip unkeys. A full average of good pairs brings them back. */
 bool meters_feed_adc1(meters_t *m, uint16_t bat_count, uint16_t temp_count, uint16_t cal);
 /* The ADC read the glue gives meters_tick: (ADC, input) to a count, METERS_READ_FAILED on a failed conversion. */
 typedef uint16_t (*meters_read_fn)(uint8_t adc, uint8_t ch);
@@ -181,10 +185,10 @@ bool meters_tick(meters_t *m, uint32_t ms, meters_read_fn read, uint16_t cal);
 void meters_key(meters_t *m, bool keyed);
 /* meter-reads: restart the forward and reflected average now (the SWR sweep, at each point's dwell) */
 void meters_pwr_restart(meters_t *m);
-/* meter-reads: METERS_PWR_FAIL_RUN or more forward or reflected reads failed in a row (no result comes). */
+/* meter-reads: METERS_PWR_FAIL_RUN reads failed in one average's window, and no full result since. */
 bool meters_pwr_failing(const meters_t *m);
 /* One forward and one reflected read; true when new power and SWR are ready. meter-reads: a pair with a
- * failed read (METERS_READ_FAILED) is dropped, never averaged; the run's METERS_PWR_FAIL_RUN-th restarts it. */
+ * failed read (METERS_READ_FAILED) is dropped, never averaged; the window's METERS_PWR_FAIL_RUN-th restarts it. */
 bool meters_feed_pwr(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
                      uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale);
 /* tx-vu-4: as meters_feed_pwr (m->pwr at fwd_scale, the drive's band), and the same averages at

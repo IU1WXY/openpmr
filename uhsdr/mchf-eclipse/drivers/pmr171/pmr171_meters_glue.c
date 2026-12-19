@@ -148,8 +148,8 @@ const char *Pmr171Meters_StartupTempRow(void)
     meters_t s;   /* a state of its own: the running meters and the fan rule's timing stay as they are */
     meters_init(&s, pmr171_rfpath_model, METERS_ANY_VARIANT);
     for (unsigned i = 0; i < METERS_TEMP_FIRST; i++) {
-        uint16_t bat = Pmr171Meters_Read(s.b->in.battery_adc, s.b->in.battery_ch);
-        uint16_t ntc = Pmr171Meters_Read(s.b->in.temp_adc, s.b->in.temp_ch);
+        uint16_t bat = Pmr171Meters_ReadCount(s.b->in.battery_adc, s.b->in.battery_ch);   /* meter-reads: a failed */
+        uint16_t ntc = Pmr171Meters_ReadCount(s.b->in.temp_adc, s.b->in.temp_ch);         /* read dropped, not 0 */
         meters_feed_adc1(&s, bat, ntc, (uint16_t)ts.voltmeter_calibrate);
     }
     return meters_temp_row(&s);

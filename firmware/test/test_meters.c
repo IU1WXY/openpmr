@@ -467,7 +467,7 @@ static void test_reads_failed(void)
     while (!done && n < 20u) {
         done = rd_feed(&m, true, 800, 80);
         n++;
-        CHECK(!meters_pwr_failing(&m), "a good read ends the run");
+        CHECK(meters_pwr_failing(&m) == !done, "failing until a full result: read %u", n);
     }
     CHECK(n == METERS_PWR_SAMPLES && m.pwr.fwd_count == ref.pwr.fwd_count,
           "after the run: %u reads, fwd %.1f, want %.1f", n, m.pwr.fwd_count, ref.pwr.fwd_count);
@@ -514,6 +514,58 @@ static void test_reads_adc1(void)
           "back after a full average of good reads: %u", n);
 }
 
+/* review-163 1 and 2: failures with good reads in between */
+static void test_reads_mixed(void)
+{
+    static const struct { unsigned period, nfail; bool results; } pat[] = {
+        { 6, 5, false }, { 5, 4, false }, { 3, 1, true }, { 5, 1, true },
+    };
+    for (unsigned k = 0; k < sizeof pat / sizeof pat[0]; k++) {
+        meters_t m;
+        meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+        unsigned results = 0, failing = 0;
+        for (unsigned i = 0; i < 600u; i++) {
+            const bool f = i % pat[k].period < pat[k].nfail;
+            results += rd_feed(&m, true, f ? METERS_READ_FAILED : 800, f ? METERS_READ_FAILED : 80);
+            failing += i >= 60u && meters_pwr_failing(&m);
+        }
+        if (pat[k].results)
+            CHECK(results > 0 && failing == 0, "%u of %u failing: results come (%u), not failing", pat[k].nfail, pat[k].period, results);
+        else
+            CHECK(results == 0 && failing == 540u, "%u of %u failing: no result, failing throughout (%u, %u)",
+                  pat[k].nfail, pat[k].period, results, failing);
+    }
+    /* battery and NTC: 3 of 4 pairs failing goes unknown and stays; 1 of 4 stays known */
+    for (unsigned share = 1; share <= 3u; share += 2u) {
+        meters_t m;
+        int16_t d;
+        tick_ntc = ntc_count_for(30);
+        meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+        adc1_fail = false;
+        uint32_t ms = 0;
+        (void)meters_tick(&m, ms, adc1_read, 100);
+        for (unsigned i = 0; i < METERS_BAT_SAMPLES; i++)
+            (void)meters_tick(&m, ms += METERS_READ_MS, adc1_read, 100);
+        CHECK(meters_pa_temp_c(&m, &d) && d == 30, "a good average first");
+        unsigned unknown_at = 0, known_after = 0;
+        for (unsigned i = 0; i < 400u; i++) {
+            adc1_fail = i % 4u < share;
+            (void)meters_tick(&m, ms += METERS_READ_MS, adc1_read, 100);
+            const bool known = meters_pa_temp_c(&m, &d) && m.battery_10mv != 0;
+            if (!known && !unknown_at)
+                unknown_at = i + 1u;
+            if (unknown_at && known)
+                known_after++;
+        }
+        adc1_fail = false;
+        if (share == 3u)
+            CHECK(unknown_at && unknown_at <= 8u && known_after == 0, "3 of 4 failing: unknown at pair %u, then stays (%u)",
+                  unknown_at, known_after);
+        else
+            CHECK(!unknown_at && meters_pa_temp_c(&m, &d) && d == 30, "1 of 4 failing: stays known (unknown at %u)", unknown_at);
+    }
+}
+
 int main(void)
 {
     test_temp_row();
@@ -526,6 +578,7 @@ int main(void)
     test_reads_keyup();
     test_reads_failed();
     test_reads_adc1();
+    test_reads_mixed();
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
     for (unsigned m = 0; m < 8; m++)
         for (unsigned v = 0; v <= 3; v++) {
