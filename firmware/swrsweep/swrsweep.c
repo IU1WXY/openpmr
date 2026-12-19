@@ -187,8 +187,8 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
     case PH_LAND:   /* keyed: the settle starts only once the radio has retuned to the point */
         if (!on_point(s, in)) { (void)wait_land(s, o); return; }
         s->phase = PH_SETTLE;
-        s->phase_ms = 0;
-        /* fall through */
+        s->phase_ms = 0;   /* the settle counts from the landing: this tick's time passed before it */
+        return;
     case PH_SETTLE:
         if (!on_point(s, in)) { s->phase = PH_LAND; (void)wait_land(s, o); return; }
         s->phase_ms += in->dt_ms;

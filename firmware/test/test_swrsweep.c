@@ -154,8 +154,8 @@ static void test_sweep(void)
     CHECK(unread == 0, "every point read");
     CHECK(s.best_idx == 15 && s.best_swr == 120 && sws_freq(&s, s.best_idx) == 14150000u, "best match at the resonance: %u %u", s.best_idx, s.best_swr);
     CHECK(s.swr[0] > 300 && s.swr[35] > 300, "edges high");
-    /* the keyed time: settle and dwell per point, the first tick unkeyed */
-    CHECK(r.keyed_ticks >= 36 * 6 && r.keyed_ticks <= 36 * 6 + 2, "settle 10 + dwell 20 at 5 ms: %d keyed ticks", r.keyed_ticks);
+    /* the keyed time: the landing tick (the key-up tick for point 0), settle and dwell per point; the last tick unkeys */
+    CHECK(r.keyed_ticks >= 36 * 7 - 1 && r.keyed_ticks <= 36 * 7 + 1, "landing + settle 10 + dwell 20 at 5 ms: %d keyed ticks", r.keyed_ticks);
     /* markers */
     s.marker = 0;
     sws_marker_move(&s, -3); CHECK(s.marker == 0, "marker clamps low");
@@ -365,9 +365,10 @@ static void test_meter_cadence(void)
         CHECK(bad == 0 && unread == 0, "%u reads a tick: each point its own value, none unread (%u off, %u unread)",
               reads, bad, unread);
     }
-    /* control: with one read a tick the point's end lines up with the meter's window by itself; with two, the
-     * reads after a result in the same pass carry the point before into the next point's first result */
-    const unsigned bad = cad_run(0, 2, 1, 10, &unread, NULL);
+    /* control: without the restart, the point before's reads reach the next point's first result. review-166:
+     * with the settle starting a tick after the landing, a retune that lands at once leaves the window full of
+     * this point's reads by itself; one that lands late, as the UI's one state of eight does, doesn't */
+    const unsigned bad = cad_run(0, 1, 8, 10, &unread, NULL);
     CHECK(bad > 0, "control, the average not restarted: points hold reads from the point before (%u off)", bad);
 }
 
@@ -418,6 +419,58 @@ static void test_retune(void)
           "no meter result: ends unkeyed (stop %d, %d keyed ticks)", s.stop, r.keyed_ticks);
 }
 
+/* review-166: ticks from point 1's tune to its restart, 10 ms ticks, settle 50; off_at: the radio is off the point
+ * on that tick after the tune (0: never) */
+static int restart_after(int off_at)
+{
+    port_ctx_t pc = { 0 };
+    sws_port_t p = port_of(&pc);
+    sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
+    c.points = 36; c.settle_ms = 50;
+    sws_t s; sws_init(&s);
+    rig_t r; rig_reset(&r); r.res_hz = 14150000u; r.in.dt_ms = 10;
+    sws_start(&s, &c, &p);
+    int t = 0;
+    while (sws_running(&s) && t++ < 1000) { const sws_out_t o = tick(&s, &r); if (o.freq_hz == sws_freq(&s, 1)) break; }
+    for (int k = 1; k < 100 && sws_running(&s); k++)
+    {
+        if (k == off_at) r.on_hz = 13000000u;   /* the dial moved; the next landing step puts it back */
+        if (tick(&s, &r).restart) return k;
+    }
+    return -1;
+}
+
+/* review-166: the settle waits after the landing, and a radio that leaves a point it landed on */
+static void test_leave(void)
+{
+    int k = restart_after(0);
+    CHECK(k == 6, "settle 50 at 10 ms: the landing tick, then five settle ticks before the restart (%d)", k);
+    k = restart_after(3);
+    CHECK(k == 9, "off the point mid-settle: the settle starts again from the next landing (%d)", k);
+
+    /* off the point for a tick every 11, landed or not: each point keeps only its own value */
+    port_ctx_t pc = { 0 };
+    sws_port_t p = port_of(&pc);
+    sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
+    c.points = 36;
+    sws_t s, clean; rig_t r;
+    sws_init(&clean); rig_reset(&r); r.res_hz = 14150000u;
+    sws_start(&clean, &c, &p);
+    run_until_idle(&clean, &r, 100000);
+    sws_init(&s); rig_reset(&r); r.res_hz = 14150000u;
+    sws_start(&s, &c, &p);
+    int t = 0, bumps = 0;
+    while (sws_running(&s) && t < 100000)
+    {
+        if (++t % 11 == 0 && r.keyed) { r.on_hz = 13000000u; bumps++; }
+        tick(&s, &r);
+    }
+    int bad = 0;
+    for (int i = 0; i < 36; i++) bad += s.swr[i] != clean.swr[i];
+    CHECK(clean.stop == SWS_STOP_DONE && s.stop == SWS_STOP_DONE && bumps > 30 && bad == 0 && !r.keyed,
+          "off the point now and then: done, every point its own value (stop %d, %d moves, %d off)", s.stop, bumps, bad);
+}
+
 int main(void)
 {
     test_cfg();
@@ -426,6 +479,7 @@ int main(void)
     test_unread();
     test_meter_cadence();
     test_retune();
+    test_leave();
     test_stops();
     test_policy_mid();
     test_tot_live();
