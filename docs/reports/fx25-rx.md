@@ -31,17 +31,13 @@ Brief: fx25-rx (19 Dec 2026). Branch `fx25-rx`, from `il2p` at 40aa0bdb; draft p
   - Plain AX.25 still decodes, with FX.25 untouched. Two blocks in a row, including the same frame twice, are each passed once.
 - The test encoder is written from the same Dire Wolf source as the decoder, so a misreading the two share would not show. The next check is Aram's Dire Wolf `gen_packets -X` files, one per tag.
 
-## Tests
 - `test_fx25`: 255 checks, 0 failed. `test_il2p`: 1081 checks, 0 failed. Both were built from the tree committed as ace5022e. Their outputs on the final commit are in the pull request.
-
 ## Sizes (arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -Os -std=c11, as il2p measured)
 - Code: fx25 960 B (tag table included); pktrx went from 116 to 276 B; rs and il2p are unchanged (1444 and 2882 B).
 - Static RAM: 202 B for the three codes (16, 32 and 64 parity bytes). Each `pk_rx` went from 1084 to 1624 B (host `sizeof`): the FX.25 receiver is 296 B, and the dedup copy is 235 B plus its length and counter. No heap.
 - Stack (`-fstack-usage`), deepest path: `pk_rx_bit` 40, `fx25_rx_bit` 32, `fx25_block_decode` 24 and `rs_decode` 488, so 584 B. Any other function in rs.c uses at most 56 B more.
 
-## Firmware images
 - `pktrx.c`, `il2p.c` and `fx25.c` are in no firmware image yet: no entry in `uhsdr/mchf-eclipse/Makefile`. The build results are in the pull request.
-
 ## Open points
 1. While a block is being read, the tag search waits, as Dire Wolf's does. A false tag match from noise blocks the search for at most 2,040 bits.
 2. Only the first frame in a block is taken. Dire Wolf also takes only one.
@@ -50,4 +46,4 @@ Brief: fx25-rx (19 Dec 2026). Branch `fx25-rx`, from `il2p` at 40aa0bdb; draft p
 - `docs/coverage.md` still lists FX.25 as planned, and `docs/reports/aprs-modem.md` describes it as future work. They are left for the coordinator.
 
 ## Next
-- Build both firmware images and add the results here, then Aram's Dire Wolf FX.25 files.
+- Build both firmware images (owed: a merge check held the build lock when this job ended), then Aram's Dire Wolf FX.25 files.
