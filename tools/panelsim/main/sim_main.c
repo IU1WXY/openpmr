@@ -1328,6 +1328,9 @@ int main(int argc, char** argv)
      * expanders, so pmr171_board stays unknown and the tuner glue has no layout: no T);
      * tunoff starts with the tuner row on, as a start-up with the row set */
     if (tun || rly) { pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a }; }
+    /* fix-133-8: the TX check asks the filter selection before any relay moves (fix-133-3): these scenes start a
+     * tune, so their selection answers from rfpath's tables for that board (stubs.c); tunfail keeps it unknown */
+    if (rly == 1 || rly == 2 || rly == 4) { extern int sim_rfp_tables; sim_rfp_tables = 1; }
     if (tun == 1) { pmr171_tuner_on = 1; }
     enum { TICKS = 2000 };
     for (uint32_t tick = 0; tick < TICKS; tick++)

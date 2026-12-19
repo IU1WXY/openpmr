@@ -306,14 +306,34 @@ void UiMenu_MapColors(uint32_t color, char* options, volatile uint32_t* clr_ptr)
 }
 
 /* pmr171_rfpath_glue.c pulls in the expanders, so the TX check's filter
- * selection is a stub here: always unknown, which the check refuses. */
+ * selection is a stub here: unknown, which the check refuses. fix-133-8: the relay
+ * scenes that start a tune (rlykeys, rlyauto, rlywait) set sim_rfp_tables, and the
+ * selection then answers from rfpath's own tables (rfp_variant_for, rfp_target) for
+ * board row 0, as the glue does with that board; tunfail and the rest keep unknown. */
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_power_glue.h" /* after the UHSDR headers */
+#include "rfpath.h"
+#include "rfp_board.h"
 
 volatile pmr171_diag_t pmr171_diag; /* the fork's counters (rx-screen) land here */
+int sim_rfp_tables;
+/* rfpath.c's variant read (rfp_variant_a_read), not called here: no expanders in the sim */
+expander_status_t expander_read_inputs(expander_t *ex, unsigned n, uint16_t *pins)
+{
+    (void)ex; (void)n; (void)pins;
+    return EXP_IO;
+}
 int Pmr171RfPath_Selection(uint32_t hz, uint8_t *bpf_entry, uint8_t *lpf)
 {
-    (void)hz;
+    rfp_variant_t v;
+    rfp_target_t t;
+    if (sim_rfp_tables && rfp_variant_for(rfp_board_rows[0].a, 0xFFu, rfp_board_rows[0].model, &v) == RFP_OK
+        && rfp_target(hz, &v, 0, &t) == RFP_OK)
+    {
+        *bpf_entry = t.bpf_entry;
+        *lpf = t.lpf;
+        return 1;
+    }
     *bpf_entry = 0;
     *lpf = 0;
     return 0;
