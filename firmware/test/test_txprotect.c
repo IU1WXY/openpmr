@@ -218,8 +218,9 @@ static void test_swr_tune(void)
      * trip and watchdog; the tune's count waits for the tune's next key-up */
     fresh(); swr_auto = 0; tick(); in.swr_tune = 1; in.tune_other = 1; key(); swr(3.5f, 25);
     CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "a tune runs, another key-up: the threshold's trip");
-    fresh(); swr_auto = 0; tick(); in.swr_tune = 1; in.tune_other = 1; key(); ticks(100);
-    CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "a tune runs, another key-up: the SWR watchdog");
+    fresh(); swr_auto = 0; tick(); in.swr_tune = 1; in.tune_other = 1; key(); ticks(24);
+    CHECK(!out.unkey, "a tune runs, another key-up: 240 ms with no SWR result");
+    tick(); CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "a tune runs, another key-up: the SWR watchdog at 250 ms");
     fresh(); swr_auto = 0; tick(); in.swr_tune = 1; key(); swr(14.0f, 24); in.keyed = 0; tick();
     in.tune_other = 1; key(); swr(2.0f, 3); in.keyed = 0; in.tune_other = 0; tick();
     CHECK(!out.unkey && out.tripped == TXPR_OK, "another key-up under the threshold: no trip");
