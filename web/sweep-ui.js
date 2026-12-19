@@ -10,6 +10,7 @@
   const say = t => { $('sweep-note').textContent = t; };
   const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const OVER = ['--ok', '--tx', '--tune', '--muted'];   // compared sweeps' colours, in turn
+  const label = s => (s.madeUp ? 'Made up, not read from a radio: ' : '') + (s.name || 'Not named');
   const when = at => at ? new Date(at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'time not known';
 
   function draw() {
@@ -53,7 +54,7 @@
     const r = cur ? S.calc(cur) : null, put = (id, t) => { $(id).textContent = t; };
     $('sweep-save').disabled = $('sweep-csv').disabled = !cur;
     if (!cur) { for (const id of ['sweep-what', 'sweep-low', 'sweep-rl', 'sweep-b21', 'sweep-b15', 'sweep-unread']) put(id, '-'); return; }
-    put('sweep-what', (cur.name || 'Not named') + ', ' + when(cur.at) + ', ' + cur.points.length + ' points');
+    put('sweep-what', label(cur) + ', ' + when(cur.at) + ', ' + cur.points.length + ' points');
     if (!r.known) { put('sweep-low', r.why); for (const id of ['sweep-rl', 'sweep-b21', 'sweep-b15']) put(id, '-'); put('sweep-unread', String(r.unread)); return; }
     put('sweep-low', S.swrText(r.best.swr) + ' at ' + S.mhz(r.best.hz) + ' MHz');
     put('sweep-rl', S.rlText(r.best.rl));
@@ -77,7 +78,7 @@
       box.type = 'checkbox'; box.checked = compare.has(s.id);
       box.addEventListener('change', () => { if (box.checked) compare.add(s.id); else compare.delete(s.id); draw(); });
       const sw = document.createElement('span'); sw.className = 'sweep-swatch'; sw.style.borderColor = css(OVER[i % OVER.length]);
-      lab.append(box, sw, ' ' + (s.name || 'Not named') + ', ' + when(s.at));
+      lab.append(box, sw, ' ' + label(s) + ', ' + when(s.at));
       li.appendChild(lab);
       for (const [text, fn] of [['Show', () => { cur = s; $('sweep-name').value = s.name || ''; show(); }], ['Download CSV', () => download(s)],
         ['Delete', () => { st.remove(s.id); compare.delete(s.id); saved(); draw(); say('Deleted ' + (s.name || 'the sweep') + '.'); }]]) {

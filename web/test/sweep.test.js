@@ -155,6 +155,24 @@ test('the stand-in: 59 points over 7.000 to 7.300 MHz, one not read, a 2:1 band 
   assert.ok(r.known && r.best.swr === 115 && r.band21.bwKnown && r.band15.bwKnown);
 });
 
+test('a made-up sweep stays marked: renamed, saved, loaded, CSV out and back; real ones are not marked', () => {
+  const s = Object.assign(S.standIn(Date.UTC(2026, 11, 19)), { name: 'Dipole, 10 m up' });
+  assert.equal(s.madeUp, true);
+  const m = mem(), st = S.store(m), real = S.fromRadio(7000000, 7300000, [300, U, 120], 'Real', 1);
+  assert.equal(real.madeUp, false);
+  st.save(s); st.save(real);
+  assert.deepEqual(S.store(m).list().map(x => [x.name, x.madeUp]), [['Dipole, 10 m up', true], ['Real', false]], 'a new page load');
+  assert.deepEqual(S.store(m).get(1), Object.assign({ id: 1 }, s));
+  const csv = S.toCsv(s);
+  assert.ok(csv.startsWith(S.MADE_UP + '\r\nfrequency_hz,swr,return_loss_db\r\n'), 'the CSV says made up');
+  assert.deepEqual(S.parseCsv(csv, s.name, s.at).sweep, s, 'and reads back marked');
+  assert.ok(!S.toCsv(real).includes('#'));
+  assert.equal(S.parseCsv(S.toCsv(real)).sweep.madeUp, false);
+  assert.equal(S.parseCsv('# from a bench run\nfrequency_hz,swr\n1,2\n2,3\n').sweep.madeUp, false, 'another comment is not the mark');
+  const old = mem(); old.setItem(S.KEY, JSON.stringify([{ v: 1, id: 1, name: 'Old', at: 0, hz: [1, 2], swr: [150, 160] }]));
+  assert.equal(S.store(old).get(1).madeUp, false, 'a sweep saved before the mark');
+});
+
 test('the sweep page sends nothing to the radio: no session, request or TX in its code', () => {
   for (const f of ['sweep.js', 'sweep-ui.js']) {
     const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '').replace(/'--[a-z-]+'/g, '');   // colour names such as --tx are not TX

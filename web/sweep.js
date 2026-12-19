@@ -9,7 +9,9 @@
  * (the 2:1 band at or under 2.00, the 1.5:1 band under 1.50), then interpolating linearly in Hz between the last point
  * inside and the first outside, rounded to the nearest Hz. An edge is "open" when the band runs to the sweep's end,
  * and "unknown" when the next point was not read; in both cases its hz is the last point inside, never the edge.
- * An outside point of infinite SWR puts the edge on the last point inside. */
+ * An outside point of infinite SWR puts the edge on the last point inside.
+ * A sweep's madeUp is true for made-up data (the stand-in): it stays with the sweep through renaming, saving, loading
+ * and CSV out and back, so made-up data is never taken for a real sweep. */
 (function (root) {
   'use strict';
   const UNREAD = 0, INF = 0xFFFF;               // the firmware's swr[] values, used in saved sweeps
@@ -46,7 +48,7 @@
   function fromRadio(lo, hi, arr, name, at) {
     const n = arr.length;
     const points = Array.from(arr, (v, i) => ({ hz: pointHz(lo, hi, n, i), swr: v === UNREAD ? null : v === INF ? Infinity : v }));
-    return { name: name || '', at: at || 0, points };
+    return { name: name || '', at: at || 0, madeUp: false, points };
   }
 
   const inside = (v, limit, strict) => v !== null && v !== Infinity && (strict ? v < limit : v <= limit);
@@ -122,9 +124,11 @@
     return out;
   }
 
-  // CSV: frequency in Hz, SWR to two places ("inf" for no match), return loss in dB; a point not read has empty cells
+  // CSV: frequency in Hz, SWR to two places ("inf" for no match), return loss in dB; a point not read has empty cells.
+  // A made-up sweep starts with the MADE_UP comment line, and parseCsv reads it back.
+  const MADE_UP = '# made up: not read from a radio, only to show how a sweep looks';
   function toCsv(sweep) {
-    const rows = ['frequency_hz,swr,return_loss_db'];
+    const rows = (sweep.madeUp ? [MADE_UP] : []).concat('frequency_hz,swr,return_loss_db');
     for (const x of sweep.points) {
       if (x.swr === null) { rows.push(x.hz + ',,'); continue; }
       const rl = returnLoss(x.swr);
@@ -141,7 +145,9 @@
   // forward and reflected power columns in watts. An empty cell, "-" or "not read" is a point not read; "inf" is no match.
   // Returns { sweep } or { error }.
   function parseCsv(text, name, at) {
-    const lines = String(text).split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+    const all = String(text).split(/\r?\n/).map(l => l.trim());
+    const madeUp = all.some(l => /^#\s*made up\b/i.test(l));
+    const lines = all.filter(l => l && !l.startsWith('#'));
     if (!lines.length) return { error: 'The file is empty.' };
     const sep = lines[0].includes(';') && !lines[0].includes(',') ? ';' : lines[0].includes('\t') ? '\t' : ',';
     const head = lines[0].split(sep).map(h => h.trim().toLowerCase().replace(/^"|"$/g, ''));
@@ -173,16 +179,16 @@
       }
       points.push({ hz, swr });
     }
-    const sweep = { name: name || '', at: at || 0, points };
+    const sweep = { name: name || '', at: at || 0, madeUp, points };
     const why = check(points);
     return why ? { error: why } : { sweep };
   }
 
   // Saved sweeps, in a Storage (localStorage on the page); a storage that is off keeps nothing. Each kept as the radio
   // keeps it: hz[] and swr[] x100 with 0 not read and 65535 no match.
-  const pack = (s, id) => ({ v: 1, id, name: s.name || '', at: s.at || 0, hz: s.points.map(x => x.hz),
+  const pack = (s, id) => ({ v: 1, id, name: s.name || '', at: s.at || 0, madeUp: !!s.madeUp, hz: s.points.map(x => x.hz),
     swr: s.points.map(x => x.swr === null ? UNREAD : x.swr === Infinity ? INF : x.swr) });
-  const unpack = o => ({ id: o.id, name: o.name, at: o.at,
+  const unpack = o => ({ id: o.id, name: o.name, at: o.at, madeUp: o.madeUp === true,
     points: o.hz.map((hz, i) => ({ hz, swr: o.swr[i] === UNREAD ? null : o.swr[i] === INF ? Infinity : o.swr[i] })) });
   function store(st) {
     const read = () => {
@@ -217,10 +223,10 @@
       const d = (i - 34) / 14;
       arr.push(i === 9 ? UNREAD : Math.round(115 + 110 * d * d));
     }
-    return fromRadio(7000000, 7300000, arr, 'Stand-in (made up)', at);
+    return Object.assign(fromRadio(7000000, 7300000, arr, 'Stand-in (made up)', at), { madeUp: true });
   }
 
-  const api = { UNREAD, INF, POINTS_MIN, POINTS_MAX, LIMIT_2_1, LIMIT_15_1, RL_CAP_DB, SAVED_MAX, KEY,
+  const api = { UNREAD, INF, MADE_UP, POINTS_MIN, POINTS_MAX, LIMIT_2_1, LIMIT_15_1, RL_CAP_DB, SAVED_MAX, KEY,
     swrX100, returnLoss, pointHz, fromRadio, calc, runs, toCsv, csvName, parseCsv, store, standIn,
     mhz, swrText, rlText, bandText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
