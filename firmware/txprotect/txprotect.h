@@ -96,6 +96,8 @@ typedef struct {
     _Bool    swr_tune;       /* a tune runs (tun_swr_trip_held): the SWR trip only over the board's swr_tune_max,
                               * its count kept across the tune's key-ups; no SWR watchdog, as in the scan;
                               * the watt trip's count and the TX timer kept across them too (fix-133-watt) */
+    _Bool    tune_other;     /* fix-133-4: keyed while swr_tune, but not by the tune (no ts.tune): this key-up gets
+                              * the normal SWR trip, watchdog, watt count and timer; the tune's counts wait, kept */
     _Bool    temp_known;
     int16_t  temp_c;
     _Bool    bat_known;

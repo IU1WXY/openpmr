@@ -40,9 +40,10 @@ static int CwGen_SenderBusy(void) { return 0; }
 static int Pmr171SwrSweep_Scan(void) { return 0; }
 static int Pmr171Tuner_SwrHeld(void) { return tun_swr_trip_held(&tn); }   /* the glue's, over this tn */
 static int Pmr171Meters_PaTempC(int16_t *c) { *c = 30; return 1; }
+static _Bool tk_keyed = 1;
 static txpr_in_t tick_in(void)
 {
-    const _Bool keyed = 1;
+    const _Bool keyed = tk_keyed;
     const uint32_t freq = 14200000u, dt = 10u, pre = 0u;
     int16_t temp_c = 0;
 #include IN
@@ -98,6 +99,14 @@ int main(void)
     CHECK(tun_start(&tn, 14200000u) == TUN_RES_NONE && tun_swr_trip_held(&tn), "a tune runs");
     const txpr_in_t in = tick_in();
     CHECK(in.swr_tune && !in.swr_scan && in.keyed, "a tune: swr_tune set");
+    /* fix-133-4 (review-133-2, L1): the tune's limit only for the tune's own key-ups (ts.tune) */
+    ts.tune = 1;
+    CHECK(!tick_in().tune_other, "the tune's own key-up: the tune's limit");
+    ts.tune = 0;
+    CHECK(tick_in().tune_other && tick_in().swr_tune, "a key-up not the tune's: the normal limits, the tune's counts kept");
+    tk_keyed = 0;
+    CHECK(!tick_in().tune_other && tick_in().swr_tune, "unkeyed while a tune runs: the tune's counts kept");
+    tk_keyed = 1;
     tun_in_t s; memset(&s, 0, sizeof s); s.stop_key = 1; s.dt_ms = 10;
     tun_out_t o; memset(&o, 0, sizeof o);
     tun_tick(&tn, &s, &o);

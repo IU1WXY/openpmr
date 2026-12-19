@@ -214,6 +214,17 @@ static void test_swr_tune(void)
     swr(14.0f, 100); CHECK(!out.unkey, "the VSWR scan wins: no trip");
     fresh(); swr_auto = 0; tick(); key(); in.swr_tune = 0; swr(3.5f, 25);
     CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "outside a tune: the threshold's trip unchanged");
+    /* fix-133-4 (review-133-2, L1): a key-up that isn't the tune's, while a tune runs, gets the normal SWR
+     * trip and watchdog; the tune's count waits for the tune's next key-up */
+    fresh(); swr_auto = 0; tick(); in.swr_tune = 1; in.tune_other = 1; key(); swr(3.5f, 25);
+    CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "a tune runs, another key-up: the threshold's trip");
+    fresh(); swr_auto = 0; tick(); in.swr_tune = 1; in.tune_other = 1; key(); ticks(100);
+    CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "a tune runs, another key-up: the SWR watchdog");
+    fresh(); swr_auto = 0; tick(); in.swr_tune = 1; key(); swr(14.0f, 24); in.keyed = 0; tick();
+    in.tune_other = 1; key(); swr(2.0f, 3); in.keyed = 0; in.tune_other = 0; tick();
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "another key-up under the threshold: no trip");
+    key(); swr(14.0f, 1);
+    CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "the tune's count kept across another key-up: the 25th trips");
 }
 
 /* power-limit: forward power over the band's limit, the SWR trip's count in a row, trips */
