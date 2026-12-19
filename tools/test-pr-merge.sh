@@ -300,7 +300,7 @@ run 30 && merged "$h30" && grep -q 'master moved from .* to the same tree as che
 rm -f "$T/gh/move-master"
 # the changed paths are the union of master..M and merge-base..head: each half alone misses an owned path
 bs=$(master); m31=$(mk "$bs" "$F" same31); git -C "$M" push -q origin "$m31:refs/heads/master"
-h31=$(mk "$(GIT_COMMITTER_DATE="@1000000000 +0000" mk "$bs" "$F" same31)" tools/zz-31.sh 31)   # its own date: a commit made in the same second as m31 would be m31 itself; pr 31 "$h31" OPEN false master null; rec_write merge-check "$h31" "$(mt "$h31")" pass
+h31=$(mk "$(GIT_COMMITTER_DATE="@$(( $(date +%s) + 7 )) +0000" mk "$bs" "$F" same31)" tools/zz-31.sh 31)   # its own date: a commit made in the same second as m31 would be m31 itself; pr 31 "$h31" OPEN false master null; rec_write merge-check "$h31" "$(mt "$h31")" pass
 refused 31 "an owned path the head changed as master did (only in merge-base..head)" "$h31"
 mv_() { local idx=$T/idx t; rm -f "$idx"   # mv_ BASE OLD NEW: a commit on BASE that renames OLD to NEW
   GIT_INDEX_FILE=$idx git -C "$M" read-tree "$1" && GIT_INDEX_FILE=$idx git -C "$M" update-index --add --cacheinfo "100644,$(git -C "$M" rev-parse "$1:$2"),$3" &&
