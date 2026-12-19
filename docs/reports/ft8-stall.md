@@ -65,3 +65,26 @@ Which branch the readings take:
 What a fix should split, with counters first: inside `Pmr171UiKeys_Poll` on a mode or band pick, time `Pmr171ModeKey_Set` (with `UiDriver_SetDemodMode`), the frequency set and the FT8 screen's `open_screen`, `close_screen` and `draw()` separately; while FT8 runs, the list redraw (`ft_load`, `ft_list`). Then spread the long one across passes, as the uncover does. Not known: whether 20 m had decodable signals (the decode count wasn't read), and what makes FM idle passes about 46 ms when USB with FT8 shows 7 ms.
 
 Left: #151's rx image, FM on 3.900 MHz, `pmr171_ft8_mode` 0 (FT8 closed), audio gain 0. The key log's last event was our MENU press. No TX, no send. Flash writes: the one install only. RAM writes: `pmr171_ft8_mode` and the four maxima above.
+
+## Fix (ft8-stall-2, 19 Dec 2026, code b814cdff, no radio)
+What can run while keyed, from a read of the code at c2785edd (fork paths under `drivers/pmr171/`):
+| Path | Keyed before | Now |
+|---|---|---|
+| `Pmr171ModeKey_Set` (MODE key, Modes list, apps mode row, FT8 panel) | refused, `pmr171_modekey_glue.c:151` | as before |
+| CAT mode and frequency | refused, `pmr171_cat_glue.c` `glue_set_mode`, `glue_set_freq` | as before |
+| Link STATE_SET frequency and mode | refused, `pmr171_oproto_glue.c` `set_state` | as before |
+| Link `OP_FT8_CTL` | ran: a new decoder opens the FT8 screen (93 ms measured from MODE, same draw) | refused with BUSY while keyed or tuning, but 0 (a stop) |
+| Setting 523 (`ST_R_FT8`, apps and the link's SET_VALUE, `row_set`) | ran, a row with no TX flag | the same rule, "Not while transmitting" |
+| FT8 screen reopened back from the apps or a list during a send | ran: `draw()` whole screen (93 ms from MODE, measured with the mode change) | waits for receive |
+| FT8 list redraw on new decodes during a send | ran: all ten rows in one pass (55.8 ms pass measured while running) | a row a pass (one 216 x 16 fill plus text, estimate 2 ms) |
+| FT8 list move by a key (SEL, sort) | all ten rows | staged while keyed or tuning, at once in receive |
+
+Still runs keyed, not split here: a stop (link 0 or setting off) closes FT8 while keyed: `ft8_close`, then `close_screen`'s staged uncover (17 ms at most a pass, measured); step 5's 59.6 ms pass outside the key poll is in that path and isn't traced. Band picks by the BAND key while keyed: not checked whether the key line refuses them (`band_to` itself only skips the band memory in TX); the 95 ms band pick could be keyed exposure.
+
+New `pmr171_linkdiag` words 48-54, each the longest since boot, kept by the HELLO clear: `mode_set_ms` (all of `Pmr171ModeKey_Set`), `demod_ms` (its `UiDriver_SetDemodMode`), `freq_set_ms` (its LO update and `Pmr171UiKeys_TuneBand`), `ft_open_ms`, `ft_close_ms`, `ft_draw_ms`, `ft_list_ms` (one list pass). `tools/swd/run.py` still reads 48 words (`LKD_WORDS`): the next radio run reads these by offset, or a later change adds them there with 48 kept as the older size.
+
+Not changed: where or how the protections run (#152), #158's lines. No host test: the FT8 screen glue isn't built by a host test, only by panelsim, which wasn't run.
+
+Checks on b814cdff: `tools/build-uhsdr.sh` firmware-pmr171 rc=0 (190 s, 36 warnings, 0 errors) and firmware-pmr171-rx rc=0 (113 s, 36 warnings, 0 errors), each with its checks passed. No host tests run (none build this code).
+
+Next: the radio run, receive only, reads words 48-54 over steps 2, 4 and 5 and a band pick; then split the long one.
