@@ -1015,12 +1015,12 @@ static void cat_usb_service(void);
 
 /* The FT-817 driver's loop. A key-up it makes notes the link of the command that made it,
  * tagged when its bytes were queued, so a byte on another link, before the pass or after,
- * doesn't move it (cat-ptt-unplug). */
+ * doesn't move it (cat-ptt-unplug); the driver notes it as it keys (Ft817Cat_TxOnCat), so a
+ * PTT-off then a PTT-on from another link in one pass gives the PTT-on's. */
 static void ft817_service(void)
 {
-    const bool was = Ft817Cat_CatPttActive();
     Ft817Cat_HandleProtocol();
-    if (!was && Ft817Cat_CatPttActive())
+    if (Ft817Cat_CatPttActive())
         ft817_ptt_iface = (enum cat_iface)Ft817Cat_KeyPort();
 }
 
@@ -1083,8 +1083,10 @@ static void cat_usb_service(void)
             cat_parser_init(&ctx.parser[CAT_IF_USB]);
             pmr_open = false;
             was_connected = false;
-            cat_link_gone(CAT_IF_USB);
         }
+        /* every pass, not the edge only: a USB PTT-on still queued can key after the edge,
+         * once a serial byte makes the driver's link the serial port (review-162) */
+        cat_link_gone(CAT_IF_USB);
     } else {
         uint8_t chunk[64];
         size_t n = 0;

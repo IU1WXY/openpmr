@@ -40,12 +40,21 @@ static uint8_t ft817_tag[CAT_BUFFER_SIZE];
 static uint8_t ft817_key_port;
 int Ft817Cat_AddDataOn(uint8_t c, uint8_t port)
 {
-    ft817_tag[cat_head] = port;              /* before the byte goes in: read after it */
-    return Ft817Cat_InterfaceBufferAddData(c);
+    /* the USB interrupt and the main loop (serial) both add: the tag and the byte go in as one,
+     * and neither writer's cat_head is lost to the other */
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    ft817_tag[cat_head] = port;
+    const int r = Ft817Cat_InterfaceBufferAddData(c);
+    __set_PRIMASK(primask);
+    return r;
 }
 void Ft817Cat_TxOnCat(void)
 {
-    ft817_key_port = ft817_tag[(cat_tail + CAT_BUFFER_SIZE - 1) % CAT_BUFFER_SIZE];
+    /* the link of the command that keyed: a PTT-on while keyed doesn't move it, and a PTT-off
+     * then a PTT-on in one pass of the driver's loop takes the PTT-on's (review-162) */
+    if (!cat_driver.cat_ptt_active)
+        ft817_key_port = ft817_tag[(cat_tail + CAT_BUFFER_SIZE - 1) % CAT_BUFFER_SIZE];
     RadioManagement_Request_TxOnCat();
 }
 uint8_t Ft817Cat_KeyPort(void)

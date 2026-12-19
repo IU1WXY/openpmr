@@ -30,28 +30,51 @@ static volatile uint8_t ft817_port = CAT_IF_USB;
 static enum cat_iface ft817_ptt_iface;
 
 /* the radio and the FT-817 driver */
-static int tx_on, tx_off, presses, ft817_ptt;
+static int tx_on, tx_off, presses;
 static bool tx_disabled;
 static void Pmr171Ptt_Press(void) { presses++; }
 static bool RadioManagement_IsTxDisabled(void) { return tx_disabled; }
 static void RadioManagement_Request_TxOnCat(void) { tx_on++; }
 static void RadioManagement_Request_TxOff(void) { tx_off++; }
-static bool Ft817Cat_CatPttActive(void) { return ft817_ptt != 0; }
-static void Ft817Cat_DropPtt(void) { ft817_ptt = 0; }
 /* the driver's buffer, each byte with its link, as pmr171_ft817.c keeps them; its loop
  * takes whole 5-byte commands, and a PTT-on (08) keys with the link of its last byte */
-static uint8_t q_byte[64], q_tag[64], key_port;
-static int q_n;
-static int Ft817Cat_AddDataOn(uint8_t c, uint8_t port) { q_byte[q_n] = c; q_tag[q_n] = port; q_n++; return 1; }
-static uint8_t Ft817Cat_KeyPort(void) { return key_port; }
+/* The driver's own code, as pmr171_ft817.c builds it, cut out by the Makefile: its ring and
+ * PTT flag (cat_driver.c), and the link tags and key-up note (pmr171_ft817.c). Only the
+ * command loop, which needs the whole driver, is modelled (Ft817Cat_HandleProtocol below). */
+#define __IO volatile
+#define CAT_BUFFER_SIZE 256
+static __IO uint8_t cat_buffer[CAT_BUFFER_SIZE];
+static __IO int32_t cat_head, cat_tail;
+typedef struct { bool cat_ptt_active; uint32_t lastbufferadd_time; } CatDriver;
+static CatDriver cat_driver;
+static struct { uint32_t sysclock; } ts;
+static uint32_t irq_masked;
+static uint32_t __get_PRIMASK(void) { return irq_masked; }
+static void __disable_irq(void) { irq_masked = 1; }
+static void __set_PRIMASK(uint32_t m) { irq_masked = m; }
+#define CatDriver_InterfaceBufferAddData Ft817Cat_InterfaceBufferAddData
+#define CatDriver_CatPttActive           Ft817Cat_CatPttActive
+void Ft817Cat_TxOnCat(void);
+#define RadioManagement_Request_TxOnCat  Ft817Cat_TxOnCat
+#include FT817DRV
+#undef RadioManagement_Request_TxOnCat
+static uint8_t ft817_tag[CAT_BUFFER_SIZE];
+static uint8_t ft817_key_port;
+#include FT817TAG
+
+/* the driver's command loop: whole 5-byte commands; PTT-on (08) and PTT-off (88) call
+ * CatDriver_CatEnableTX as cat_driver.c's FT817_PTT_ON and FT817_PTT_OFF do */
 static void Ft817Cat_HandleProtocol(void)
 {
-    int i = 0;
-    for (; i + 5 <= q_n; i += 5)
-        if (q_byte[i + 4] == 0x08 && !ft817_ptt) { ft817_ptt = 1; key_port = q_tag[i + 4]; }
-    memmove(q_byte, q_byte + i, (size_t)(q_n - i));
-    memmove(q_tag, q_tag + i, (size_t)(q_n - i));
-    q_n -= i;
+    uint8_t cmd[5];
+    while (CatDriver_InterfaceBufferHasData() >= 5) {
+        for (int k = 0; k < 5; k++)
+            (void)cat_buffer_remove(&cmd[k]);
+        if (cmd[4] == 0x08)
+            CatDriver_CatEnableTX(true);
+        else if (cmd[4] == 0x88)
+            CatDriver_CatEnableTX(false);
+    }
 }
 
 static int rx_calls, parser_inits;
@@ -73,8 +96,8 @@ static void reset(void)
 {
     link_state = CAT_CONNECTED;
     cat_ptt_active = false;
-    ft817_ptt = 0;
-    q_n = 0;
+    cat_driver.cat_ptt_active = false;
+    cat_head = cat_tail = 0;
     ft817_port = CAT_IF_USB;
     tx_on = tx_off = presses = 0;
     cat_usb_service();                      /* connected, nothing keyed */
@@ -134,7 +157,7 @@ int main(void)
     CHECK(!cat_keyed() && tx_off == 1);
     link_state = CAT_CONNECTED;
     cat_usb_service();
-    CHECK(!cat_keyed() && tx_on == 0);
+    CHECK(!cat_keyed() && tx_on == 1);      /* the driver's one key-up, none after */
 
     /* 4. both keyed on USB: both dropped */
     reset();
@@ -223,6 +246,43 @@ int main(void)
     (void)ft817_put(CAT_IF_USB, 0x00);
     ft817_service();
     CHECK(ft817_ptt_iface == CAT_IF_RS232);
+    link_state = CAT_DISCONNECTED;
+    cat_usb_service();
+    CHECK(Ft817Cat_CatPttActive() && tx_off == 0);
+
+    /* 8c. a USB PTT-on queued, USB gone before the driver's pass, then a serial byte makes
+     * the driver's link the serial port and the pass keys from the USB bytes: the next pass
+     * ends it (review-162 item 1) */
+    reset();
+    for (int k = 0; k < 5; k++)
+        (void)ft817_put(CAT_IF_USB, k == 4 ? 0x08 : 0);
+    link_state = CAT_DISCONNECTED;
+    cat_usb_service();                      /* the edge: nothing keyed yet */
+    (void)ft817_put(CAT_IF_RS232, 0x00);
+    CHECK(irq_masked == 0);                 /* the mask is put back */
+    ft817_service();
+    CHECK(Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB);
+    cat_usb_service();                      /* still gone */
+    CHECK(!cat_keyed() && tx_off == 1);
+
+    /* 8d. serial keyed; a serial PTT-off then a USB PTT-on in one pass: USB keyed it, and an
+     * unplug ends it (review-162 item 2) */
+    reset();
+    ft817_key(CAT_IF_RS232);
+    for (int k = 0; k < 5; k++)
+        (void)ft817_put(CAT_IF_RS232, k == 4 ? 0x88 : 0);
+    for (int k = 0; k < 5; k++)
+        (void)ft817_put(CAT_IF_USB, k == 4 ? 0x08 : 0);
+    ft817_service();
+    CHECK(Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB && tx_on == 2);
+    link_state = CAT_DISCONNECTED;
+    cat_usb_service();
+    CHECK(!cat_keyed() && tx_off == 2);     /* the serial PTT-off's, then the drop's */
+    /* a USB PTT-on while the serial key-up holds doesn't take it over: an unplug leaves it */
+    reset();
+    ft817_key(CAT_IF_RS232);
+    ft817_key(CAT_IF_USB);
+    CHECK(Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_RS232);
     link_state = CAT_DISCONNECTED;
     cat_usb_service();
     CHECK(Ft817Cat_CatPttActive() && tx_off == 0);
