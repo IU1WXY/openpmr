@@ -39,3 +39,16 @@ Read before and after each step: the longest pass (#151's cpu lines), and from `
 
 ## Checks
 None run: no code changed. No radio.
+
+## Radio run (ft8-stall-radio, 19 Dec 2026): stopped before the radio
+Not run. Stopped at 19:02 UTC before any radio step: the probe wasn't opened, nothing was written, no key pressed. The plan can't be run as briefed, for the three reasons below; each needs the coordinator's choice.
+1. A fresh restart for each step: no row restarts the radio on its own without the owner. `dtcm-reset`, `iwdg-reset` and `fault-ignore` need the owner at the radio (`docs/device-runs.md`, reset rows); `core-state` only halts and resumes. The only other restart is the install's own `reset run` (`flash-boot-test ELF --write`), so a restart per step means writing sectors 1-8 again each time: five installs.
+2. MODE opens the Modes list (`firmware/uikeys/uikeys.c:21`); picking FT8 needs moves in that list and a pick, more than MODE alone.
+3. FT8 from MODE starts on the band's usual FT8 frequency (`pmr171_modekey_glue.h`). The band now wasn't read; the last radio job left the dial at 3.9 MHz. 14.074 MHz needs a band change (the BAND key), which the brief's key rule doesn't allow.
+
+Found while preparing, for the run:
+- Install path: `run.py flash-boot-test ELF --write`, the write rows in `docs/device-runs.md`, as the last radio jobs used it. #151's receive-only image (`fw-i40h7-pmr171-rx.elf` built at d08dddc8, 967563 bytes of text, so sectors 1-8, never 0, 14 or 15) links none of `ft_send`, `Pmr171Ft8_Send` or `fx_run_start` (checked with `arm-none-eabi-nm`): on it FT8 can't send at all, from the panel or the link. That settles "nothing can key" for the run.
+- The radio's image now: the last install on record is ft2-rx-radio's full image (66beafc9, 18 Dec 21:56 UTC), not read back today. It has the panel's FT8 send (MENU calls CQ, ENC answers), so the run should use #151's rx image.
+- Readings: `diag` with #151's `run.py` prints the cpu lines, the longest main-loop pass among them. The `pmr171_linkdiag` words the plan names, 0-based from `pmr171_keys_glue.h`: `max_uikeys_ms` 23, `max_pass_ms` 25, `uc_clear_ms` 30, `uc_frame_ms` 31, `uc_max_ms` 35, readable with `symbol ELF --sym pmr171_linkdiag`. Whether `diag`'s `dial:` line prints them wasn't checked.
+
+Next: the coordinator chooses (a) restart by a reinstall each step, or the owner turns the radio off and on, and (b) the keys allowed: MODE, the list's moves and pick, and BAND to 20 m. Then one script: install the rx image, step 1 by `ft8-mode --write`, steps 2 to 5 as the plan says, each reading `diag` and the linkdiag words with `date -u`.
