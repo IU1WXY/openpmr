@@ -69,7 +69,7 @@ Each with a test that fails without it (shown by building the test against the o
 - Not a firmware fault: on the radio a tune refuses the same way only while the user's TX Lock is on, as it should.
 - The fix, commit 5976062f: rlykeys, rlyauto and rlywait clear `TX_DISABLE_ALWAYS` just before their steps (`sim_main.c`), as the user turning TX Lock off. No check changed, no scene dropped. `three-scenes.py` on the rebuilt relays ELF (log `~/.cache/openpmr-jobs/fix-133-9/three-scenes-2.log`): rlykeys, rlyauto and rlywait ok, 0 failed (rlywait: "gate settled 0, moving 1 waiting 1, go after 42 ticks").
 - Finding (not changed): a tune refused by TX Lock says "TX not allowed here", the text for a refused frequency; "TX Lock on" would tell the user what to change.
-- Tests at 5976062f: test_tuner 1274 checks, 0 failed; test_tune_glue, test_txprotect, test_oproto 0 failed. `tools/build-uhsdr.sh firmware-pmr171`: rc=0, 138 s, errors 0, warnings 36 (the change is sim-only; whether 36 is the usual count was not checked), flash guard 59 checks 0 failed, layout, legacy, eeprom, nor and pins checks ok.
+- Tests at 5976062f: test_tuner 1274 checks, 0 failed; test_tune_glue, test_txprotect, test_oproto 0 failed. `tools/build-uhsdr.sh firmware-pmr171`: rc=0, 138 s, errors 0, warnings 36 (as on 22662ac1, fix-133-6), flash guard 59 checks 0 failed, layout, legacy, eeprom, nor and pins checks ok.
 
 ## Next
 - The coordinator's full scenes run on 5976062f or later.
