@@ -212,11 +212,11 @@ static int mk_set(unsigned m)
             UiDriver_SetDemodMode(DEMOD_USB);   /* the old codec off first */
         ts.digital_mode = dig;
     }
-    { const uint32_t t0 = HAL_GetTick(); UiDriver_SetDemodMode(dm); Pmr171LinkDiag_Max(&pmr171_linkdiag.demod_ms, t0); }
+    { const uint32_t t0 = HAL_GetTick(); UiDriver_SetDemodMode(dm); Pmr171LinkDiag_Span(&pmr171_linkdiag.demod_ms, &pmr171_linkdiag.demod_n, t0); }
     if (d.hz)
     {
         df.tune_new = d.hz;
-        { const uint32_t t0 = HAL_GetTick(); UiDriver_FrequencyUpdateLOandDisplay(true); Pmr171LinkDiag_Max(&pmr171_linkdiag.freq_set_ms, t0); }
+        { const uint32_t t0 = HAL_GetTick(); UiDriver_FrequencyUpdateLOandDisplay(true); Pmr171LinkDiag_Span(&pmr171_linkdiag.freq_set_ms, &pmr171_linkdiag.freq_set_n, t0); }
         if (d.width)
             set_filter(d.width);
     }
@@ -227,6 +227,6 @@ int Pmr171ModeKey_Set(unsigned m)
 {   /* ft8-stall-2: timed for the next radio run (pmr171_linkdiag.mode_set_ms) */
     const uint32_t t0 = HAL_GetTick();
     const int r = mk_set(m);
-    Pmr171LinkDiag_Max(&pmr171_linkdiag.mode_set_ms, t0);
+    Pmr171LinkDiag_Span(&pmr171_linkdiag.mode_set_ms, &pmr171_linkdiag.mode_set_n, t0);
     return r;
 }

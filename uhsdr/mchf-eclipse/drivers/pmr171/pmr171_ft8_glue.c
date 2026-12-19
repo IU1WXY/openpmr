@@ -497,7 +497,7 @@ void Pmr171Ft8_Tick(void)
     {
         if (want == OLIVIA_MODE) olivia_start(rate); else if (want == WSPR_MODE) wspr_start(rate); else if (want >= JS8_MODE_FIRST) js8_start(want, rate); else ft8_open(want, rate);
     }
-    Pmr171LinkDiag_Max(&pmr171_linkdiag.fx_switch_ms, t_sw);
+    Pmr171LinkDiag_Span(&pmr171_linkdiag.fx_switch_ms, &pmr171_linkdiag.fx_switch_n, t_sw);
     if (pushed_mode != pmr171_ft8_mode) {          /* the menu's change too */
         struct oproto_msg m;
         Pmr171Ft8_StateMsg(&m);

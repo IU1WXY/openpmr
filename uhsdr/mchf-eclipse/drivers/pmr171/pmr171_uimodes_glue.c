@@ -497,7 +497,7 @@ static void ft_list(void)
     for (unsigned i = 0; i < FT_ROWS; i++)
         ft_row(i);
     ft_row_next = FT_ROWS;   /* all drawn: any staged redraw is done */
-    Pmr171LinkDiag_Max(&pmr171_linkdiag.ft_list_ms, t0);
+    Pmr171LinkDiag_Span(&pmr171_linkdiag.ft_list_ms, &pmr171_linkdiag.ft_list_n, t0);
 }
 /* ft8-stall-2: a list redraw a row a pass (Pmr171UiModes_Poll), so no pass while keyed draws all ten. New decodes
  * always; a key's move only while keyed or tuning, in receive it draws at once as before */
@@ -539,7 +539,7 @@ static void draw(void)
     rect(0, 0, W, 240, col(c->bg));
     if (s.home == UM_H_TEXT) draw_dec(); else if (s.home == UM_H_FDV) draw_fdv(); else if (Pmr171Js8Ui_On()) Pmr171Js8Ui_Draw(s.sel, s.sort); else if (Pmr171WsprUi_On()) Pmr171WsprUi_Draw(s.sel); else draw_ft8();
     bar_draw();
-    Pmr171LinkDiag_Max(&pmr171_linkdiag.ft_draw_ms, t0);
+    Pmr171LinkDiag_Span(&pmr171_linkdiag.ft_draw_ms, &pmr171_linkdiag.ft_draw_n, t0);
 }
 static void open_screen(void)
 {
@@ -552,7 +552,7 @@ static void open_screen(void)
     if (pend_msg != NULL) { s.msg = pend_msg; pend_msg = NULL; }   /* owner-asks: the pick's note, seen over the screen */
     const uint32_t t0 = HAL_GetTick();
     draw();   /* its first fill waits out any panel DMA run (the driver's CS wait) */
-    Pmr171LinkDiag_Max(&pmr171_linkdiag.ft_open_ms, t0);
+    Pmr171LinkDiag_Span(&pmr171_linkdiag.ft_open_ms, &pmr171_linkdiag.ft_open_n, t0);
 }
 static void close_screen(void)
 {
@@ -560,7 +560,7 @@ static void close_screen(void)
     up = false;
     ft_row_next = FT_ROWS;
     Pmr171UiKeys_UncoverClear(0, (uint16_t)W);   /* linked-off-2: the clear and the main view's parts a pass each */
-    Pmr171LinkDiag_Max(&pmr171_linkdiag.ft_close_ms, t0);
+    Pmr171LinkDiag_Span(&pmr171_linkdiag.ft_close_ms, &pmr171_linkdiag.ft_close_n, t0);
 }
 void Pmr171UiModes_Cover(void)
 {
@@ -715,7 +715,7 @@ void Pmr171UiModes_Poll(bool home_free)
         {
             const uint32_t t0 = HAL_GetTick();
             ft_row(ft_row_next++);
-            Pmr171LinkDiag_Max(&pmr171_linkdiag.ft_list_ms, t0);
+            Pmr171LinkDiag_Span(&pmr171_linkdiag.ft_list_ms, &pmr171_linkdiag.ft_list_n, t0);
         }
         else
             ft_row_next = FT_ROWS;
