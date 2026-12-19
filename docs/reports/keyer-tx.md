@@ -36,37 +36,38 @@ Brief `keyer-tx` (the coordinator, 19 Dec 2026), design job 2 of roadmap 40, wit
 - No radio. The clip's level on air, the tail's length against the radio's own audio latency, and the RAM the 16,000 B area costs beside the image's other use are for keyer-radio.
 - Docs: `docs/` names no keyer yet; none made out of date. No dependencies or permissions changed.
 
-## Review-165 fixes (2a3d018d, test stub 2nd commit below)
-From `review-165` on #165. Each test was checked by undoing its fix in a copy of the glue and running
-`test_keyer_glue` on it (a script, `KEYERG_SRC=` the copy): every undo failed 1 or 2 named checks.
-1. Any PTT stops a clip: `Pmr171Ptt_Press` (cwtext glue) calls `Pmr171Keyer_PttPress`, which only sets a
-   flag: `Pmr171Ptt_Press` runs in the PTT and paddle EXTI interrupt (uhsdr_main.c), so the stop
-   (KEYER_WHY_PTT) is taken at the next Tick; when the pressing source holds TX it is left to it. A
-   correction to the review: Bluetooth PTT was already in `env_other`, through `CatDriver_CatPttActive`
-   (pmr171_cat_glue.c), so it stopped the clip as "another source" one tick later; with this fix undone
-   the test shows why 7 (OTHER) where PTT is wanted, and a press with no hold (the dit paddle) didn't stop it.
-2. Another source taking TX in the unkey: `if (ph == G_OFF && env_other()) { ph = G_IDLE; aud = 0; }` in
-   Tick, as the review gave it. Checked for a stop in GAP too: there keyer_stop doesn't unkey, and this
-   line still hands that source the mic (its own test).
-3. `env_other` = the old sources (`env_src`) or `Pmr171Tuner_Busy()` or a running SWR sweep
-   (`Pmr171SwrSweep_State()`, `sws_running`). A loop sees either in its gap, stops (OTHER), never asks.
-4. Reasons: new `PMR171_KEYER_R_PROTECT` (last in the enum) with `Pmr171Keyer_RefusedTxpr()`. kg_key asks
-   the protection's key-up answer up front (`Pmr171TxProtect_KeyUpAnswer`, new: `txpr_keyup`, nothing
-   marked); a request gone with no TX takes the protection's answer or latch, then the policy's, before
-   R_NO_TX. Keys: the keys down at Send are remembered one by one (`held`); any other key stops it, and a
-   starting key stops it once let go and pressed again.
-5. Tests (`test_keyer_glue`): the stub latch now clears 500 ms after its last key request, as
-   `TXPR_RELEASE_MS`; `off_ticks` gives a TX off that takes ticks and that a PTT request cancels. New:
-   Bluetooth PTT mid-clip; a press with no hold; a press while idle; the unkey's wait (silence, Send
-   EBUSY); CAT PTT in the unkey and in a gap; a tune and a sweep in a gap; the latch clearing; a repeat
-   refused in the key-up and one refused up front (HIGH_TEMP); a second key with the first held.
-   Changed: "the repeat after a trip is refused" expected R_NO_TX with a latch that never cleared; it now
-   checks the latch clears and the repeat keys up, as on the radio. `test_cwtext_glue` gained an empty
-   `Pmr171Keyer_PttPress` stub (link only).
-- Tests on 2a3d018d: `test_keyer_glue` 152, `test_keyer` 113, `test_cwtext_glue` 322 and rx 1, 0 failed;
-  `make check-keyer` built. Firmware builds: see the hand-back (started on 2a3d018d).
-- Open, for keyer-ui (the owner's call): a loop has no overall time limit; each send is a fresh key-up,
-  so the TX timer never trips across a loop (up to 99 sends of 4 s, gaps of 1 s or more).
-- Not tested on the host: that `Pmr171Ptt_Press` calls the keyer (no test builds both glues together).
+## Review-165 fixes (2a3d018d, stub c8ef4b78)
+1. Any PTT stops a clip: `Pmr171Ptt_Press` (cwtext glue, called from the PTT and paddle EXTI) calls
+   `Pmr171Keyer_PttPress`, a flag taken at the next Tick; a pressing source that holds TX keeps it.
+2. Another source taking TX in the unkey (G_OFF) gets the mic, also in a loop's gap.
+3. `env_other` also counts the tuner and a running SWR sweep: a loop stops in its gap, never asks.
+4. `PMR171_KEYER_R_PROTECT` with `Pmr171Keyer_RefusedTxpr()`; the keys down at Send are held one by one.
+5. Test stub: the latch clears as `TXPR_RELEASE_MS`; `off_ticks` gives a TX off a PTT request cancels.
+- On 2a3d018d: `test_keyer_glue` 152, `test_keyer` 113, `test_cwtext_glue` 322 and rx 1, 0 failed.
+- Open, for keyer-ui: a loop has no overall time limit (each send is a fresh key-up for the TX timer).
+
+## Aram's review of #165 at f9bea23d (4754de1c)
+Each fix was checked by undoing it in a copy of the glue (`KEYERG_SRC=`, `FT8G_SRC=`, `CWG_SRC=`):
+1. Mic PTT at a clip's end: Tick's G_OFF line now hands back the audio on `env_other() || env_ptt()`.
+   Undone: "mic PTT at the clip's end: 3 s later the mic, not silence" fails, single and loop.
+2. A move ends a send or loop: Send records the dial (`df.tune_new`) and the mode; the first key-up
+   records the TX dial (as APRS's `f_on`; in split the two differ). While playing or in the gap a
+   change of either stops it, `KEYER_WHY_REFUSED` with new `PMR171_KEYER_R_MOVED` (last in the enum).
+   The panel's dial and CAT both write `df.tune_new` (cat_driver.c) and the mode: the host has one
+   variable for each, so one case covers both. Cases: dial, mode, both in the gap; a move while keyed;
+   a loop with no move runs to its cap. Undone: 4 checks fail. A same check in `kg_key` was tried and
+   dropped: no case failed without it (Tick checks before `keyer_poll` asks for the repeat).
+3. `kg_key` refuses while `ts.powering_down` (R_BUSY): a send and a loop's repeat. Undone: 2 fail.
+4. Now tested: FT8's `other_holds` clause (`test_send_glue`: the stub `Pmr171Keyer_Holding` set, FT8
+   counts it and doesn't key; undone: 2 fail) and the `Pmr171Ptt_Press` call (`test_cwtext_glue`
+   counts the keyer's presses; undone: 1 fails). Not reachable on the host: the PTT handler's hold
+   clause (radio_management.c) and the `tx_processor.c` hook (no host build of either), and the APRS
+   clause (`test_aprs_glue` supplies its own `env_other`).
+- Not checked: split on the radio. A false stop there would end a loop early, never key one.
+- Tests on 4754de1c: `test_keyer_glue` 180, `test_send_glue` 74 and rx 7, `test_cwtext_glue` 323 and
+  rx 1, 0 failed. Firmware on 4754de1c through `tools/build-uhsdr.sh`: `firmware-pmr171` exit 0, 0 "error:" lines;
+  `firmware-pmr171-rx` exit not known, 0 "error:" lines.
+- Owed before the app may start a send (keyer-ui, from the review): app key presses don't stop a send
+  (`Pmr171Keys_Physical` is the panel only), and a loop started from the app has no stop for a lost link.
 
 Next: `keyer-ui` (the app, the sends' callers), then `keyer-radio`.
