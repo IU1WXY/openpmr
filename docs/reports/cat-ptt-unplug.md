@@ -22,6 +22,19 @@ Job report, 19 Dec 2026. Brief: tx-review-7 finding 3; follow-up: review-162 fin
 - Race cases (f5974172): a serial byte, and a whole serial command, queued between a USB PTT-on and the pass: the key-up stays USB and an unplug ends it; a serial PTT-on then a USB byte stays serial. With `ft817_service` reading `ft817_port` again the test fails 6 checks; on f5974172 it passes (0 failed).
 - Before the fixes: the base glue (4ba3bc82) fails 9 checks. The a784ba41 test, with the drop testing `ft817_port` again, fails 3; with `Pmr171Cat_BtGone` emptied, fails 2. On a784ba41: 0 failed. `test_catfreq_glue` ok on a545e931 (not touched since). No full suite (brief).
 
+## Review fixes (Aram's approval at c96a862d, items 1 to 3), commit 02751f07
+1. `cat_usb_service` calls `cat_link_gone(CAT_IF_USB)` on every disconnected pass, not only on the edge: a USB PTT-on still queued at the edge, keyed once a serial byte makes `ft817_port` RS232, ends on the next pass (it is keyed for that one pass).
+2. `Ft817Cat_TxOnCat` notes the link only while the driver's PTT flag is off (`cat_driver.cat_ptt_active`), and `ft817_service` copies it whenever keyed: a serial PTT-off then a USB PTT-on in one pass gives USB, and a PTT-on from another link while keyed doesn't take it over.
+3. `Ft817Cat_AddDataOn` masks interrupts (`__get_PRIMASK`, `__disable_irq`, `__set_PRIMASK`, as `pmr171_afx.c` does) around the tag write and `Ft817Cat_InterfaceBufferAddData`. The brief said no call inside the mask; that call is the byte write (a few lines, no loop), so it stays inside, as Aram asked ("both lines").
+
+Tests (`test_catptt_glue`): the stub ring is gone; the Makefile cuts the real functions out of `cat_driver.c` (the ring, `CatDriver_CatEnableTX`, the PTT flag) and `pmr171_ft817.c` (`Ft817Cat_AddDataOn`, `Ft817Cat_TxOnCat`, `Ft817Cat_KeyPort`, `Ft817Cat_DropPtt`), as it does for the glue. Only the driver's command loop is modelled (whole 5-byte commands, 08 and 88 calling `CatDriver_CatEnableTX` as its PTT_ON and PTT_OFF cases do): the whole driver doesn't build on the host. Case 3's `tx_on == 0` became `tx_on == 1`: the real key-up path now counts the one key-up. New cases 8c (item 1) and 8d (item 2). Each checked by building the test on a copy with one change undone (`CATG_SRC`, `FT817_SRC` overrides): item 1 undone, 1 failed (8c); `ft817_service` back to its off-to-on check, 2 failed (8d); the flag check in `Ft817Cat_TxOnCat` removed, 2 failed (8d's second part); the tag write removed, 6 failed. Not tested: the masking (a host test can't race an interrupt; 8c checks only that the mask is put back), and the `Pmr171Cat_BtGone` call in `pmr171_bt_glue.c` (`Pmr171Bt_Poll` needs the Bluetooth module's whole glue).
+
+Known limits, not fixed here (Aram's review):
+- A CAT program that crashes or closes the port with the cable in keeps its key-up until the TX timer: only the open protocol and RTS watch DTR.
+- A CAT-started tune isn't ended by an unplug, only by its own time limit.
+- With VBUS sensing off, an unplug shows only as a bus suspend, not measured on this board: the radio test below is what proves the fix.
+- Found here, not checked further: the FT-817 driver's RTS-pin key-up (`CatDriver_HandleProtocol`, `#if 1` block) also goes through `Ft817Cat_TxOnCat`, so it takes the link of the last byte the driver took, not USB's. Whether an unplug ends it then rests on the RTS line state; not known.
+
 ## Overlap with open pull requests
 IU1WXY's #122, #125 and #144 change `pmr171_cat_glue.c` at lines 22, 509, 563-613 and 713 (their hunks); this branch's hunks are at 74-81, 284-290, 990-1002, 1011-1026, 1047-1073 and 1080-1086 (new numbering). No shared lines; a merge with them was not tried.
 
@@ -34,6 +47,7 @@ None found.
 ## Builds (`tools/build-uhsdr.sh`, no merge check running)
 - a545e931: `firmware-pmr171` rc=0, 0 errors, flash guard 59 checks 0 failed; `firmware-pmr171-rx` rc=0, 0 errors.
 - a784ba41 and f5974172: `firmware-pmr171` and `firmware-pmr171-rx` rc=0, 0 errors, flash guard 59 checks 0 failed, on each.
+- 02751f07 (the review fixes): `firmware-pmr171` rc=0, 0 errors, flash guard 59 checks 0 failed; `firmware-pmr171-rx` rc=0, 0 errors. `test_catptt_glue` ok (0 failed) and `test_catfreq_glue` ok on it; no full suite.
 
 ## Next
 The coordinator's merge check. A device check needs a key-up, so it waits for the owner: a CAT key-up at the lowest power with the owner watching, then the USB cable pulled (or Bluetooth turned off on the phone), noting when TX ends.
