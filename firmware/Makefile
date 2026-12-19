@@ -302,7 +302,7 @@ build/test_eepromcal: $(EXP) $(EEC) $(MTR) test/test_eepromcal.c | build
 build/test_bk4819: $(BK) test/test_bk4819.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_txcarrier: txcarrier/txcarrier.c $(BK) $(SIP) $(MTR) test/test_txcarrier.c | build
+build/test_txcarrier: txcarrier/txcarrier.c $(BK) $(SIP) $(EXP) $(EEC) $(MTR) test/test_txcarrier.c | build
 	$(CC) $(CFLAGS) -Itxcarrier -Imeters $^ -o $@ -lm
 
 build/test_exp4: $(EXP) $(RFP) $(RX4) test/test_exp4.c | build
@@ -342,7 +342,7 @@ build/test_pttpin: $(PTTP) test/test_pttpin.c | build
 build/test_pwrtab: $(PWRT) $(EXP) $(EEC) test/test_pwrtab.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 
-build/test_txprotect: $(TXPR) $(MTR) test/test_txprotect.c | build
+build/test_txprotect: $(TXPR) $(MTR) $(EXP) $(EEC) test/test_txprotect.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 
 build/test_txsweep: $(TXP) $(EXP) $(EEC) $(TXSW) txcarrier/txcarrier.c $(BK) $(SIP) test/test_txsweep.c | build
