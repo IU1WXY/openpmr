@@ -64,6 +64,7 @@ int Pmr171TxProtect_KeyUp(void)
 
 /* The latched trip's reason: the voice keyer tells the TX timer from a trip */
 int Pmr171TxProtect_Latch(void) { return (int)Pmr171TxProtect_State()->latch; }
+int Pmr171TxProtect_KeyUpAnswer(void) { return (int)txpr_keyup(Pmr171TxProtect_State()); }
 
 /* Another check's refusal (txswitch), shown and latched as the protection's own */
 void Pmr171TxProtect_Refused(int reason)

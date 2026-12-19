@@ -30,6 +30,8 @@
 #include "pmr171_fm_glue.h"             /* Pmr171Music_End, MU_END_TX */
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_txprotect_glue.h"
+#include "pmr171_tuner_glue.h"
+#include "pmr171_swrsweep_glue.h"
 #endif
 #include "txpolicy.h"
 #include "txprotect.h"
@@ -37,28 +39,35 @@
 #include "keyer_up.h"
 #include "pmr171_keyer_glue.h"
 
-static uint8_t refused, refused_txp;    /* the last refusal: PMR171_KEYER_R_*, and the policy's reason */
+static uint8_t refused, refused_txp, refused_txpr;   /* the last refusal: PMR171_KEYER_R_*, the policy's and the protection's reason */
 
 #ifndef PMR171_RX_ONLY
 /* the radio around a send; the host test (firmware/test/test_keyer_glue.c) gives its own */
 #ifdef KEYER_GLUE_HOST
 uint32_t env_keys(void);
 int env_ptt(void);
-int env_other(void);
+int env_src(void);
+int env_tuner(void);
+int env_sweep(void);
 int env_path(void);
 int env_policy(void);
+int env_keyup(void);
 int env_latch(void);
 int env_music_end(void);
 uint8_t env_tot_s(void);
 #else
 static uint32_t env_keys(void) { return Pmr171Keys_Physical(); }   /* the panel keys, not the link's */
 static int env_ptt(void) { return Board_PttDahLinePressed() ? 1 : 0; }   /* the mic PTT */
-/* another source holds TX or asks for it: CAT, the link's PTT, VOX, tune, FT8/FT4/JS8/SSTV/Olivia, APRS */
-static int env_other(void)
+/* another source holds TX or asks for it: CAT (with Bluetooth's PTT), the link's PTT, VOX, tune,
+ * FT8/FT4/JS8/SSTV/Olivia, APRS */
+static int env_src(void)
 {
     return CatDriver_CatPttActive() || Pmr171Oproto_PttActive() || Pmr171Vox_Holding() || ts.tune
            || Pmr171Ft8_Holding() || Pmr171Aprs_Holding();
 }
+/* the tuner and the SWR sweep, also between their own key-ups (ts.tune is false there) */
+static int env_tuner(void) { return Pmr171Tuner_Busy(); }
+static int env_sweep(void) { const sws_t *w = Pmr171SwrSweep_State(); return w && sws_running(w); }
 /* the TX processor's voice path runs: not FreeDV or USB IQ, and AM and FM need frequency translation */
 static int env_path(void)
 {
@@ -66,6 +75,7 @@ static int env_path(void)
            && ((ts.dmod_mode != DEMOD_AM && ts.dmod_mode != DEMOD_FM) || ts.iq_freq_mode);
 }
 static int env_policy(void) { return (int)Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode); }
+static int env_keyup(void) { return Pmr171TxProtect_KeyUpAnswer(); }
 static int env_latch(void) { return Pmr171TxProtect_Latch(); }
 static int env_music_end(void) { return Pmr171Music_End(MU_END_TX); }
 static uint8_t env_tot_s(void) { return pmr171_tot_timer; }
@@ -73,11 +83,15 @@ static uint8_t env_tot_s(void) { return pmr171_tot_timer; }
 
 enum { G_IDLE = 0, G_KEY, G_ON, G_OFF };
 
+static int env_other(void) { return env_src() || env_tuner() || env_sweep(); }
+
 static struct keyer K;
 static struct keyer_up U;
 static uint8_t clips[PMR171_KEYER_BYTES];
-static uint8_t inited, ph, cur, keys_up, other_stop;
+static uint8_t inited, ph, cur, other_stop;
+static uint32_t held;                   /* the panel keys down at the send, until each is let go */
 static volatile uint8_t aud;            /* 0 the mic, 1 silence, 2 the clip */
+static volatile uint8_t ptt_press;      /* Pmr171Keyer_PttPress, maybe from an interrupt: the next tick stops */
 static uint32_t t0;
 
 /* SSB, AM or FM (the user's sideband stands), on the voice path */
@@ -96,6 +110,8 @@ static int kg_key(void *ctx)
     if (!mode_ok()) { refused = PMR171_KEYER_R_MODE; return -1; }
     const int txp = env_policy();
     if (txp != (int)TXP_OK) { refused = PMR171_KEYER_R_POLICY; refused_txp = (uint8_t)txp; return -1; }
+    const int pr = env_keyup();
+    if (pr != (int)TXPR_OK) { refused = PMR171_KEYER_R_PROTECT; refused_txpr = (uint8_t)pr; return -1; }
     if (RadioManagement_IsTxDisabled()) { refused = PMR171_KEYER_R_DISABLED; return -1; }
     if (env_other() || env_ptt() || ts.txrx_mode != TRX_MODE_RX || ts.ptt_req || ts.tx_stop_req
         || env_music_end() != 0) { refused = PMR171_KEYER_R_BUSY; return -1; }
@@ -153,7 +169,8 @@ int Pmr171Keyer_Send(unsigned slot, unsigned loop)
     if (ph != G_IDLE) return KEYER_EBUSY;   /* the last send's unkey still running */
     keyer_max_set(&K, tot_ms());
     refused = PMR171_KEYER_R_NONE;
-    keys_up = 0;                        /* the key that started it may still be down */
+    held = env_keys();                  /* the key that started it may still be down */
+    ptt_press = 0;
     cur = (uint8_t)slot;
     return keyer_send(&K, slot, loop);
 }
@@ -166,6 +183,19 @@ static void stop(enum keyer_why why, uint8_t r)
 }
 
 void Pmr171Keyer_Stop(void) { if (inited) stop(KEYER_WHY_KEY, 0); }
+void Pmr171Keyer_PttPress(void) { ptt_press = 1; }
+
+/* the key-up's request gone with no TX: the refusal's reason, the protection's or the policy's if
+ * either refuses now, else R_NO_TX */
+static void no_tx(void)
+{
+    int pr = env_keyup();
+    if (pr == (int)TXPR_OK) pr = env_latch();
+    const int txp = env_policy();
+    if (pr != (int)TXPR_OK) { refused_txpr = (uint8_t)pr; stop(KEYER_WHY_REFUSED, PMR171_KEYER_R_PROTECT); }
+    else if (txp != (int)TXP_OK) { refused_txp = (uint8_t)txp; stop(KEYER_WHY_REFUSED, PMR171_KEYER_R_POLICY); }
+    else stop(KEYER_WHY_REFUSED, PMR171_KEYER_R_NO_TX);
+}
 
 void Pmr171Keyer_Tick(void)
 {
@@ -173,11 +203,16 @@ void Pmr171Keyer_Tick(void)
     const uint32_t now = HAL_GetTick();
     keyer_max_set(&K, tot_ms());
     const uint8_t st = (uint8_t)keyer_state(&K);
+    const uint8_t press = ptt_press;
+    ptt_press = 0;
     if (st == KEYER_PLAYING || st == KEYER_GAP) {
         const uint32_t keys = env_keys();
-        if (keys == 0u) keys_up = 1;
-        if (keys_up && keys != 0u) stop(KEYER_WHY_KEY, 0);
-        else if (env_ptt()) stop(KEYER_WHY_PTT, 0);
+        held &= keys;                   /* a starting key let go: from then on it stops the send too */
+        if (keys & ~held) stop(KEYER_WHY_KEY, 0);
+        else if (press) {               /* any PTT source: TX left to it if it holds TX */
+            if (env_other()) other_stop = 1;
+            stop(KEYER_WHY_PTT, 0);
+        } else if (env_ptt()) stop(KEYER_WHY_PTT, 0);
         else if (env_other()) stop(KEYER_WHY_OTHER, 0);
         else if (!mode_ok()) stop(KEYER_WHY_REFUSED, PMR171_KEYER_R_MODE);
     }
@@ -187,7 +222,7 @@ void Pmr171Keyer_Tick(void)
             __DSB();
             aud = 2;
         } else if (!ts.ptt_req || now - t0 >= PMR171_KEYER_KEY_MS)
-            stop(KEYER_WHY_REFUSED, PMR171_KEYER_R_NO_TX);   /* the request gone and no TX */
+            no_tx();                    /* the request gone and no TX */
     } else if (ph == G_ON) {
         if (ts.txrx_mode != TRX_MODE_TX) {
             if (env_latch() == (int)TXPR_TOT) stop(KEYER_WHY_TX_TIMER, 0);
@@ -196,6 +231,7 @@ void Pmr171Keyer_Tick(void)
     }
     keyer_poll(&K, now);                /* played out: unkey; a gap's end asks kg_key again; the key-up's own limit */
     if (ph == G_OFF && ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req) { ph = G_IDLE; aud = 0; }
+    if (ph == G_OFF && env_other()) { ph = G_IDLE; aud = 0; }   /* another took TX in the unkey: its audio */
 }
 
 int Pmr171Keyer_Holding(void) { return inited && keyer_holding(&K); }
@@ -226,6 +262,7 @@ int Pmr171Keyer_Send(unsigned slot, unsigned loop)
     return KEYER_EREFUSED;
 }
 void Pmr171Keyer_Stop(void) {}
+void Pmr171Keyer_PttPress(void) {}
 void Pmr171Keyer_Tick(void) {}
 int Pmr171Keyer_Holding(void) { return 0; }
 uint8_t Pmr171Keyer_State(void) { return 0u; }
@@ -235,3 +272,4 @@ int Pmr171Keyer_TxAudio(float *a, uint16_t n) { (void)a; (void)n; return 0; }
 
 uint8_t Pmr171Keyer_Refused(void) { return refused; }
 uint8_t Pmr171Keyer_RefusedTxp(void) { return refused_txp; }
+uint8_t Pmr171Keyer_RefusedTxpr(void) { return refused_txpr; }

@@ -24,7 +24,8 @@ enum {
     PMR171_KEYER_R_DISABLED,    /* UHSDR's TX disable */
     PMR171_KEYER_R_BUSY,        /* another source holds or asks for TX, a key or the PTT is down, MUSIC won't end */
     PMR171_KEYER_R_NO_TX,       /* the request gone with no TX: the key-up refused it (a protection) */
-    PMR171_KEYER_R_DROPPED      /* TX dropped while keyed by a protection (the TX timer has its own stop) */
+    PMR171_KEYER_R_DROPPED,     /* TX dropped while keyed by a protection (the TX timer has its own stop) */
+    PMR171_KEYER_R_PROTECT      /* the protection refuses the key-up: Pmr171Keyer_RefusedTxpr has its reason */
 };
 
 void Pmr171Keyer_Init(void);    /* empty slots, idle; never keys */
@@ -32,12 +33,14 @@ void Pmr171Keyer_Init(void);    /* empty slots, idle; never keys */
 int  Pmr171Keyer_Fill(unsigned slot, const int16_t *pcm, uint32_t n);
 int  Pmr171Keyer_Send(unsigned slot, unsigned loop);   /* keyer_send's results (keyer.h) */
 void Pmr171Keyer_Stop(void);    /* a stop from the app: as a panel key */
+void Pmr171Keyer_PttPress(void);/* any PTT source (Pmr171Ptt_Press), interrupts too: the next tick stops the send */
 void Pmr171Keyer_Tick(void);    /* the main loop: stop causes, the key-up's outcome, the clip's end, a loop's gap */
 int  Pmr171Keyer_Holding(void); /* 1 from a granted key-up to its unkey: the PTT handler holds TX on */
 uint8_t Pmr171Keyer_State(void);     /* enum keyer_state */
 uint8_t Pmr171Keyer_Why(void);       /* enum keyer_why of the last stop */
 uint8_t Pmr171Keyer_Refused(void);   /* PMR171_KEYER_R_* of the last refusal */
 uint8_t Pmr171Keyer_RefusedTxp(void);/* txp_result_t when PMR171_KEYER_R_POLICY */
+uint8_t Pmr171Keyer_RefusedTxpr(void);/* txpr_reason_t when PMR171_KEYER_R_PROTECT */
 /* The TX processor, after the mic's fill: while a clip is keyed its samples replace the mic's
  * (silence from the key-up until TX is on and from the end until TX is off). 1: replaced. */
 int  Pmr171Keyer_TxAudio(float *a, uint16_t n);

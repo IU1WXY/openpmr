@@ -16,8 +16,8 @@
 struct stub_ts ts;
 static uint32_t now_ms = 1000, keys, freq = 14200000u;
 static int fails, checks, requests, offs, ptt, other, path = 1, music, latch, protect_refuse, stick, no_audio;
-static int trip_why, slow;
-static uint32_t trip_at;
+static int trip_why, slow, tuner, sweep, keyup_ans, switch_latch, off_ticks, off_left;
+static uint32_t trip_at, latch_at;
 static uint8_t tot_s = 61;
 static txp_settings_t S;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -25,7 +25,14 @@ static txp_settings_t S;
 uint32_t HAL_GetTick(void) { return now_ms; }
 int RadioManagement_IsTxDisabled(void) { return ts.tx_disable != 0; }
 void RadioManagement_Request_TxOn(void) { requests++; ts.ptt_req = 1; }
-void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = 0; ts.txrx_mode = TRX_MODE_RX; }
+/* TX off at once, or as the PTT handler does: after off_ticks ticks, unless a PTT request comes first */
+void RadioManagement_Request_TxOff(void)
+{
+    offs++;
+    ts.ptt_req = 0;
+    if (off_ticks && ts.txrx_mode == TRX_MODE_TX) { ts.tx_stop_req = 1; off_left = off_ticks; }
+    else ts.txrx_mode = TRX_MODE_RX;
+}
 static txp_mode_t tmode(void)
 {
     switch (ts.dmod_mode) {
@@ -38,7 +45,10 @@ static txp_mode_t tmode(void)
 }
 uint32_t env_keys(void) { return keys; }
 int env_ptt(void) { return ptt; }
-int env_other(void) { return other; }
+int env_src(void) { return other; }
+int env_tuner(void) { return tuner; }
+int env_sweep(void) { return sweep; }
+int env_keyup(void) { return keyup_ans ? keyup_ans : latch; }   /* txpr_keyup: the latch first */
 int env_path(void) { return path; }
 int env_policy(void) { return (int)txp_check(&S, freq, tmode()); }
 int env_latch(void) { return latch; }
@@ -59,11 +69,19 @@ static void pass(int ms)
             slow -= 10;                         /* a key-up that takes its time */
         else if (ts.ptt_req && !stick && ts.txrx_mode == TRX_MODE_RX) {
             ts.ptt_req = 0;
-            if (!ts.tx_disable && txp_check(&S, freq, tmode()) == TXP_OK && !protect_refuse && latch == TXPR_OK)
+            if (switch_latch) { latch = switch_latch; latch_at = now_ms; switch_latch = 0; }   /* Pmr171TxProtect_Refused */
+            else if (latch) latch_at = now_ms;  /* a key request keeps the latch */
+            if (!ts.tx_disable && txp_check(&S, freq, tmode()) == TXP_OK && !protect_refuse && latch == TXPR_OK
+                && !keyup_ans)
                 ts.txrx_mode = TRX_MODE_TX;
         }
-        if (ts.txrx_mode == TRX_MODE_TX && !Pmr171Keyer_Holding() && !other && !ptt) ts.txrx_mode = TRX_MODE_RX;
-        if (trip_at && now_ms >= trip_at && ts.txrx_mode == TRX_MODE_TX) { ts.txrx_mode = TRX_MODE_RX; latch = trip_why; trip_at = 0; }
+        if (ts.tx_stop_req && ts.txrx_mode == TRX_MODE_TX) {
+            if (ts.ptt_req) ts.tx_stop_req = ts.ptt_req = 0;   /* a PTT request cancels the stop */
+            else if (--off_left <= 0) { ts.tx_stop_req = 0; ts.txrx_mode = TRX_MODE_RX; }
+        }
+        if (latch && now_ms - latch_at >= TXPR_RELEASE_MS && !ts.ptt_req) latch = TXPR_OK;   /* as the radio's */
+        if (ts.txrx_mode == TRX_MODE_TX && !Pmr171Keyer_Holding() && !other && !ptt && !ts.tx_stop_req) ts.txrx_mode = TRX_MODE_RX;
+        if (trip_at && now_ms >= trip_at && ts.txrx_mode == TRX_MODE_TX) { ts.txrx_mode = TRX_MODE_RX; latch = trip_why; latch_at = now_ms; trip_at = 0; }
         Pmr171Keyer_Tick();
         if (!no_audio) {
             float a[480];
@@ -86,6 +104,7 @@ static void fresh(void)
     memset(&ts, 0, sizeof ts);
     ts.dmod_mode = DEMOD_USB;
     keys = 0; ptt = other = music = latch = protect_refuse = stick = no_audio = trip_why = slow = 0; trip_at = 0;
+    tuner = sweep = keyup_ans = switch_latch = off_ticks = off_left = 0; latch_at = 0;
     path = 1; tot_s = 61; freq = 14200000u;
     txp_settings_default(&S);
     Pmr171Keyer_Init();
@@ -268,11 +287,32 @@ int main(void)
     keyer_loop_set(&K, 5, 2000);
     Pmr171Keyer_Send(0, 1);
     pass(1500);
-    latch = TXPR_VSWR_HIGH;                     /* a trip latched after the first send */
+    latch = TXPR_VSWR_HIGH; latch_at = now_ms;  /* a trip latched after the first send */
+    pass(400);
+    CHECK(latch == TXPR_VSWR_HIGH, "the latch holds under 500 ms");
+    pass(200);
+    CHECK(latch == TXPR_OK, "and clears after 500 ms with no key request, as the radio's");
+    pass(1500);
+    CHECK(requests == 2 && Pmr171Keyer_Refused() == PMR171_KEYER_R_NONE, "so the repeat 2 s on keys up: %d", requests);
+    fresh();
+    keyer_loop_set(&K, 5, 2000);
+    Pmr171Keyer_Send(0, 1);
+    pass(1500);
+    switch_latch = TXPR_TX_NOT_KNOWN;           /* the key-up's own check refuses and latches the reason */
     pass(3000);
-    CHECK(requests == 2 && Pmr171Keyer_Why() == KEYER_WHY_REFUSED && Pmr171Keyer_Refused() == PMR171_KEYER_R_NO_TX, "the repeat after a trip is refused");
+    CHECK(requests == 2 && Pmr171Keyer_Why() == KEYER_WHY_REFUSED && Pmr171Keyer_Refused() == PMR171_KEYER_R_PROTECT
+          && Pmr171Keyer_RefusedTxpr() == TXPR_TX_NOT_KNOWN, "a repeat refused in the key-up shows the protection's reason: %u %u",
+          Pmr171Keyer_Refused(), Pmr171Keyer_RefusedTxpr());
     pass(30000);
     CHECK(requests == 2 && ts.txrx_mode == TRX_MODE_RX, "and the loop ends: %d", requests);
+    fresh();
+    keyer_loop_set(&K, 5, 2000);
+    Pmr171Keyer_Send(0, 1);
+    pass(1500);
+    keyup_ans = TXPR_HIGH_TEMP;                 /* the protection's answer in the gap */
+    pass(30000);
+    CHECK(requests == 1 && Pmr171Keyer_Refused() == PMR171_KEYER_R_PROTECT && Pmr171Keyer_RefusedTxpr() == TXPR_HIGH_TEMP,
+          "the PA hot in the gap: the repeat refused before asking, with the reason: %d %u", requests, Pmr171Keyer_Refused());
     fresh();
     keyer_loop_set(&K, 5, 2000);
     Pmr171Keyer_Send(0, 1);
@@ -297,6 +337,113 @@ int main(void)
     ptt = 0;
     pass(30000);
     CHECK(requests == 1, "no key-up after");
+
+    /* any PTT source (Pmr171Ptt_Press): Bluetooth's PTT mid-clip; TX left to it, with the mic */
+    fresh();
+    Pmr171Keyer_Send(0, 0);
+    pass(400);
+    Pmr171Keyer_PttPress(); other = 1;          /* the press, then its own hold (CatDriver_CatPttActive) */
+    pass(10);
+    CHECK(Pmr171Keyer_Why() == KEYER_WHY_PTT && !Pmr171Keyer_Holding() && offs == 0 && ts.txrx_mode == TRX_MODE_TX,
+          "Bluetooth PTT mid-clip stops the clip, TX left to it: why %u, offs %d", Pmr171Keyer_Why(), offs);
+    {
+        float b[480];
+        for (int i = 0; i < 480; i++) b[i] = 1234.0f;
+        CHECK(Pmr171Keyer_TxAudio(b, 480) == 0 && b[0] == 1234.0f, "and its TX gets the mic");
+    }
+    other = 0;
+    pass(30000);
+    CHECK(requests == 1 && ts.txrx_mode == TRX_MODE_RX, "no key-up after");
+    fresh();
+    Pmr171Keyer_Send(0, 0);
+    pass(400);
+    Pmr171Keyer_PttPress();                     /* a press with no hold of its own (the dit paddle) */
+    pass(10);
+    CHECK(Pmr171Keyer_Why() == KEYER_WHY_PTT && offs == 1, "a PTT press from any source stops the clip and unkeys");
+    fresh();
+    Pmr171Keyer_PttPress();                     /* a press while idle */
+    pass(10);
+    Pmr171Keyer_Send(0, 0);
+    pass(400);
+    CHECK(Pmr171Keyer_Holding() && ts.txrx_mode == TRX_MODE_TX, "a press before the send doesn't stop it");
+
+    /* TX off that takes several ticks: the unkey waits for it */
+    fresh(); off_ticks = 10;
+    Pmr171Keyer_Send(0, 0);
+    for (int i = 0; i < 300 && offs == 0; i++) pass(10);
+    {
+        float b[480];
+        for (int i = 0; i < 480; i++) b[i] = 1234.0f;
+        CHECK(offs == 1 && ts.txrx_mode == TRX_MODE_TX && Pmr171Keyer_TxAudio(b, 480) == 1 && b[0] == 0.0f,
+              "unkeying, TX still on: silence, not the mic");
+    }
+    CHECK(Pmr171Keyer_Send(0, 0) == KEYER_EBUSY && requests == 1, "and a send waits for TX off");
+    pass(200);
+    CHECK(ts.txrx_mode == TRX_MODE_RX && Pmr171Keyer_Send(0, 0) == KEYER_OK && requests == 2, "TX off: a send goes");
+    pass(3000);
+    CHECK(loud_silence == 0 && mic_in_tx == 0, "no mic or noise in either key-up");
+    /* CAT PTT during the unkey: TX stays on, with the mic */
+    fresh(); off_ticks = 10;
+    Pmr171Keyer_Send(0, 0);
+    for (int i = 0; i < 300 && offs == 0; i++) pass(10);
+    other = 1; ts.ptt_req = 1;                  /* CAT's PTT and its request, before the PTT handler drops TX */
+    pass(50);
+    {
+        float b[480];
+        for (int i = 0; i < 480; i++) b[i] = 1234.0f;
+        CHECK(ts.txrx_mode == TRX_MODE_TX && Pmr171Keyer_TxAudio(b, 480) == 0 && b[0] == 1234.0f,
+              "CAT PTT during the unkey gets the mic, not silence");
+    }
+    other = 0;
+    pass(1000);
+    CHECK(ts.txrx_mode == TRX_MODE_RX && Pmr171Keyer_Send(0, 0) == KEYER_OK, "then RX, and a send goes");
+    /* the same in a loop's gap: the stop there doesn't unkey */
+    fresh(); off_ticks = 60;
+    keyer_loop_set(&K, 5, 2000);
+    Pmr171Keyer_Send(0, 1);
+    for (int i = 0; i < 300 && offs == 0; i++) pass(10);
+    CHECK(Pmr171Keyer_State() == KEYER_GAP && ts.txrx_mode == TRX_MODE_TX, "in the gap, TX still going off");
+    other = 1; ts.ptt_req = 1;
+    pass(50);
+    {
+        float b[480];
+        for (int i = 0; i < 480; i++) b[i] = 1234.0f;
+        CHECK(Pmr171Keyer_Why() == KEYER_WHY_OTHER && ts.txrx_mode == TRX_MODE_TX && Pmr171Keyer_TxAudio(b, 480) == 0,
+              "CAT PTT in the gap: the loop stops, its TX gets the mic");
+    }
+    other = 0;
+    pass(30000);
+    CHECK(requests == 1, "no key-up after");
+
+    /* a tune or an SWR sweep between its own key-ups: the repeat is held */
+    for (int w = 0; w < 2; w++) {
+        fresh();
+        keyer_loop_set(&K, 5, 2000);
+        Pmr171Keyer_Send(0, 1);
+        pass(1500);
+        if (w) sweep = 1; else tuner = 1;
+        pass(30000);
+        CHECK(requests == 1 && Pmr171Keyer_Why() == KEYER_WHY_OTHER, "%s in the gap: no repeat key-up: %d",
+              w ? "a sweep" : "a tune", requests);
+    }
+
+    /* the key that started a send still held: another panel key stops it */
+    fresh();
+    keys = 1u << 5;
+    Pmr171Keyer_Send(0, 0);
+    pass(300);
+    keys |= 1u << 2;
+    pass(10);
+    CHECK(Pmr171Keyer_Why() == KEYER_WHY_KEY && offs == 1, "another key, the starting one held: stopped");
+    fresh();
+    keys = 1u << 5;
+    Pmr171Keyer_Send(0, 0);
+    pass(300);
+    keys = 0;
+    pass(20);
+    keys = 1u << 5;
+    pass(10);
+    CHECK(Pmr171Keyer_Why() == KEYER_WHY_KEY, "the starting key, let go and pressed again: stopped");
 
     /* the TX timer bounds the clip up front */
     fresh(); tot_s = 40;
