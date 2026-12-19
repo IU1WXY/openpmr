@@ -13,8 +13,12 @@ static int fails, checks;
 
 static uint32_t now_ms = 100000;
 uint32_t HAL_GetTick(void) { return now_ms; }
-static struct { unsigned n; uint8_t code; int listeners; } sent;
-void Pmr171Oproto_TxRefusedAll(uint8_t txcheck, int listeners) { sent.n++; sent.code = txcheck; sent.listeners = listeners; }
+static struct { unsigned n; uint8_t code; int listeners; uint8_t first; int first_listeners; } sent;
+void Pmr171Oproto_TxRefusedAll(uint8_t txcheck, int listeners)
+{
+    if (sent.n == 0) { sent.first = txcheck; sent.first_listeners = listeners; }
+    sent.n++; sent.code = txcheck; sent.listeners = listeners;
+}
 
 /* what the trip branch touches besides the refusal glue */
 volatile uint32_t pmr171_txpr_trip_count;
@@ -80,7 +84,21 @@ int main(void)
     Pmr171TxRefuse_Note(TXR_VSWR_HIGH);
     (void)Pmr171TxRefuse_Tick();
     CHECK(sent.n == 1 && sent.listeners == 0, "repeated refusal: listeners %d (want 0)", sent.listeners);
-    CHECK(last_trips == 8, "the trip branch ran %u times", last_trips);
+    /* fix-157: a refusal noted after a trip, before that pass's tick (an interrupt's Note), doesn't replace the trip:
+     * the tick pushes both, the trip first, and the refusal keeps its own quiet time */
+    now_ms += 5000;
+    memset(&sent, 0, sizeof sent);
+    trip_branch(TXPR_TOT);
+    Pmr171TxRefuse_Note(TXR_BUSY);
+    (void)Pmr171TxRefuse_Tick();
+    CHECK(sent.n == 2 && sent.first == 34 && sent.first_listeners == 1 && sent.code == txr_wire(TXR_BUSY) && sent.listeners == 1,
+          "a Note after a trip, same pass: pushed %u, first code %u (want 2 pushes, 34 then %u)", sent.n, sent.first, txr_wire(TXR_BUSY));
+    memset(&sent, 0, sizeof sent);
+    now_ms += 200;
+    Pmr171TxRefuse_Note(TXR_BUSY);
+    (void)Pmr171TxRefuse_Tick();
+    CHECK(sent.n == 1 && sent.listeners == 0, "the refusal after the trip, repeated within the quiet time: listeners %d (want 0)", sent.listeners);
+    CHECK(last_trips == 9, "the trip branch ran %u times", last_trips);
 
     printf("txrefuse glue: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
