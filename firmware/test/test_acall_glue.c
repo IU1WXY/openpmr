@@ -26,6 +26,8 @@ int Pmr171Gps_Grid(char *out, int chars) { (void)out; (void)chars; return 0; }
 int Pmr171Gps_UtcMs(uint32_t *ms) { *ms = 0; return 0; }
 volatile uint32_t pmr171_txr_count;
 volatile uint8_t pmr171_txr_last;
+volatile uint32_t pmr171_txpr_trip_count;
+volatile uint8_t pmr171_txpr_trip_last;
 static char sent[300];
 static unsigned sends, sent_target, clears;
 int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *text, uint16_t len)
@@ -40,10 +42,12 @@ int Pmr171CwText_Busy(void) { return 0; }
 static int drop;   /* the sender's tick saw TX go down under a send */
 int Pmr171CwText_TakeDrop(void) { const int d = drop; drop = 0; return d; }
 
-/* acall-trip: a protection trip while keyed, as pmr171_txprotect_glue.c's tick takes it: TX down under the
- * sender (its own tick then notes the drop); only the watt trip notes a refusal (Pmr171TxRefuse_Note) too */
+/* acall-trip: a protection trip while keyed, as pmr171_txprotect_glue.c's tick takes it: the trip counted, TX down
+ * under the sender (its own tick then notes the drop); only the watt trip notes a refusal (Pmr171TxRefuse_Note) too */
 static void trip(txpr_reason_t r)
 {
+    pmr171_txpr_trip_last = (uint8_t)r;
+    pmr171_txpr_trip_count++;
     ts.txrx_mode = TRX_MODE_RX;
     drop = 1;
     if (r == TXPR_WATT_HIGH) { pmr171_txr_last = TXR_WATT_HIGH; pmr171_txr_count++; }
