@@ -1,7 +1,5 @@
 # trip-push: every TX protection trip reported to the app when it happens (issue #155)
 
-Branch `trip-push`, from `acall-trip` 7e29b794 (#154). Brief: `~/.local/state/openpmr/briefs/trip-push.md`.
-
 ## Findings
 
 1. Before the fix only TXPR_WATT_HIGH reached the links at the trip (`pmr171_txprotect_glue.c` trip branch,
@@ -45,11 +43,9 @@ trips, three checks each, and the trip after a refusal). Watt passed.
 
 ## Notes
 
-- The Makefile edit was first refused by the permission check (a `python3` heredoc whose text held `$<` and `$@`,
-  deleting nothing); redone with the Edit tool.
+- The Makefile edit was refused once by the permission check (a heredoc holding $< and $@, deleting nothing); redone with Edit.
 - Not known: the radio's behaviour; no radio was used. A bench check: key into a short TX timer with a link open
   and see PTT_STATE off, reason 1, 34 arrive once.
-
-Pull request: #157 (draft, base `acall-trip`).
+Branch `trip-push` from `acall-trip` 7e29b794 (#154); pull request #157 (draft, base `acall-trip`).
 
 Next: `tools/build-uhsdr.sh firmware-pmr171` on this branch once no merge check runs (the firmware build is owed).
