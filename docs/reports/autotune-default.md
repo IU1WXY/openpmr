@@ -31,3 +31,19 @@ Brief: `autotune-default` (17 Dec 2026). The owner said yes (17 Dec 2026, about 
 - Other triggers checked for the same fault, none found: in tuner.c, the tune's own readings (an unread step counts as rho 2.0 and ends as "No forward power" through `got_reading`), the bypass and accept limits (`byp_swr`, `best_swr`: infinite is never within a limit), `match_usable` (stored values only) and `tun_swr_trip_held` (no reading). In the glue, `last_swr` is shown only, and the other `tun_swr_x100` call is in the tune's own path. The SWR trip outside the tuner (txprotect, meters) was not part of this check.
 - Not known: whether the first reading after a key-up, at 0.25 W or more, can read high while power ramps; the review marked it plausible, not checked. Only a radio run with the relay build flag (#113/#133) would settle it.
 - Checks on 076ffa37 (tests run on that tree before its commit, the build after): test_tuner 945 checks, 0 failed; test_settings 6433141 checks, 0 failed; `tools/build-uhsdr.sh firmware-pmr171` finished with no error lines, its PMR-171 file checks 0 failing. The glue's auto path builds in it; it is live only with the relay flag, which this build lacks. Not run: the full host suite, the radio.
+
+## Off by default (Aram's review of #135)
+
+Aram's review (18 Dec 2026, 04:28 UTC, changes requested) asked that "Auto tune at SWR" stay off by default for now; the owner agreed. So "What changed" above no longer holds: 567's default is off (14) again, and this pull request now brings only the reading floor (00493d97) and the help, comment and changelog text.
+- Merge of `origin/master`: cceff639, 41 commits, no conflicts.
+- b3aba097: `PMR171_TUNER_AUTO_DEFAULT` is now `PMR171_TUNER_AUTO_OFF` (14), so the start value (`pmr171_tuner_glue.c`) and the store's default (`ui_configuration.c`) are both off. The comments in `pmr171_tuner_glue.h` and `ui_configuration.h`, 567's help (`settings.c`) and the CHANGELOG line say so; the CHANGELOG line now describes the 0.25 W floor. The range (off, 1.5 to 8.0) is unchanged.
+- No settings migration or first-boot value exists for 567 apart from the store's default, found by a search for `TUNER_AUTO` and "Auto tune at SWR". A radio that already holds a value keeps it.
+- New check in test_settings (test_settings.c:467): the store's line uses `PMR171_TUNER_AUTO_DEFAULT`, the glue defines it as `PMR171_TUNER_AUTO_OFF` (14), and the start value uses it. With the branch's earlier `pmr171_tuner_glue.h` (default 20) it fails: 1 failed. The library default (test_tuner "defaults") was off all along.
+
+Not done, Aram's conditions for ever turning auto tune on by default:
+1. No auto tune after a transmission from CAT, the app, a digital mode or the beacon.
+2. A message on every link.
+3. The correct power text.
+Also from that review, not done here: the 0.25 W floor applies to the scaled reading, so a Power meter scale of 500 % or more lets readings from 0.05 W through; #107 fixes this by passing the stock's own pair.
+
+Checks on b3aba097: test_settings 6433143 checks, 0 failed; test_tuner 945, 0 failed; firmware-pmr171: not run. `tools/build-uhsdr.sh` waited on a merge check running in another worktree (store-asks) from 01:39 UTC, and I stopped it at 01:45 UTC rather than leave it on the build lock; the build is owed, and #135's own merge check builds it. Not run: the full host suite (merge-check queue).
