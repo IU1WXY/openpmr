@@ -226,8 +226,9 @@ static void test_header_map(void)
     /* worked by hand from the draft's field map: 6-bit calls in bits 0-5,
      * UI in byte 0 bit 6, PID F (F0) in bytes 1-4 bit 6, control 0101100
      * (UI opcode 101, command) in bytes 5-11 bit 6, type 1 in byte 1 bit 7,
-     * count 2 in bytes 2-11 bit 7, SSIDs 0 and 9 in byte 12 */
-    static const uint8_t want[13] = { 0x61, 0xF0, 0x72, 0x73, 0x40, 0x00, 0x6E, 0x10, 0x63, 0x61, 0xAC, 0x2C, 0x09 };
+     * count 2 in bytes 2-11 bit 7, SSIDs 0 and 9 in byte 12, and the FEC
+     * level 1 (16 parity bytes a block) in byte 0 bit 7, as Dire Wolf reads it */
+    static const uint8_t want[13] = { 0xE1, 0xF0, 0x72, 0x73, 0x40, 0x00, 0x6E, 0x10, 0x63, 0x61, 0xAC, 0x2C, 0x09 };
     CHECK(memcmp(coded, want, 13) == 0);
 }
 
@@ -521,6 +522,66 @@ static void test_modem(void)
     }
 }
 
+/* header byte 0 bit 7 at 0, Dire Wolf's lower FEC level, whose parity
+ * counts the draft doesn't give: refused at the header and counted, and the
+ * frame after it still taken */
+static void put8(uint8_t *l, size_t *at, uint8_t b)
+{
+    for (int i = 7; i >= 0; i--, (*at)++) {
+        uint8_t m = (uint8_t)(1u << (*at & 7u));
+        if ((b >> i) & 1u) l[*at >> 3] |= m; else l[*at >> 3] &= (uint8_t)~m;
+    }
+}
+
+static void test_low_fec(void)
+{
+    struct ax25_frame fr;
+    uint8_t f[AX25_FRAME_MAX], good[IL2P_CODED_MAX], low[IL2P_CODED_MAX], t0[IL2P_CODED_MAX];
+    uint8_t back[AX25_FRAME_MAX];
+    CHECK(ax25_ui(&fr, "APRS", "N0CALL-9", NULL, (const uint8_t *)"hello", 5));
+    size_t len = ax25_encode(&fr, f, sizeof f);
+    size_t n = il2p_encode(f, len, true, good, sizeof good);
+    CHECK(n && il2p_header_type(good, n) == 1);
+    size_t n0 = il2p_encode(f, len, false, t0, sizeof t0);
+    CHECK(n0 && il2p_header_type(t0, n0) == 0);
+    /* our encoder sets the bit in both header types */
+    uint8_t h[IL2P_HDR_BYTES], h0[IL2P_HDR_BYTES];
+    memcpy(h, good, sizeof h);
+    memcpy(h0, t0, sizeof h0);
+    il2p_descramble(h, sizeof h);
+    il2p_descramble(h0, sizeof h0);
+    CHECK((h[0] & 0x80u) && (h0[0] & 0x80u));
+    /* the type 1 header with it cleared, scrambled again and new parity */
+    memcpy(low, good, n);
+    h[0] &= 0x7Fu;
+    il2p_scramble(h, sizeof h);
+    memcpy(low, h, sizeof h);
+    struct rs_code c;
+    CHECK(rs_init(&c, IL2P_HDR_PARITY, 0));
+    rs_encode(&c, low, IL2P_HDR_BYTES, low + IL2P_HDR_BYTES);
+    CHECK(il2p_header_type(low, n) == 1);           /* the header itself is sound */
+    CHECK(il2p_decode(low, n, back, sizeof back, NULL, NULL) == 0);
+    CHECK(il2p_decode(good, n, back, sizeof back, NULL, NULL) == len && memcmp(back, f, len) == 0);
+    /* through the receiver: that frame, then ours, back to back */
+    static uint8_t l[2u * (4u + IL2P_SYNC_BYTES + IL2P_CODED_MAX) + 8u];
+    size_t at = 0;
+    for (int k = 0; k < 2; k++) {
+        const uint8_t *p = k ? good : low;
+        for (unsigned i = 0; i < 4u; i++) put8(l, &at, 0x55u);
+        put8(l, &at, (uint8_t)(IL2P_SYNC >> 16));
+        put8(l, &at, (uint8_t)(IL2P_SYNC >> 8));
+        put8(l, &at, (uint8_t)IL2P_SYNC);
+        for (size_t i = 0; i < n; i++) put8(l, &at, p[i]);
+    }
+    for (unsigned i = 0; i < 2u; i++) put8(l, &at, 0x55u);
+    struct il2p_rx r;
+    struct got g = { 0 };
+    il2p_rx_init(&r);
+    for (size_t i = 0; i < at; i++) il2p_rx_level(&r, (l[i >> 3] >> (i & 7u)) & 1u, on_frame, &g);
+    CHECK(r.low_fec == 1 && r.bad_header == 0 && r.bad_payload == 0 && r.frames == 1);
+    CHECK(g.n == 1 && g.len[0] == len && memcmp(g.f[0], f, len) == 0);
+}
+
 int main(void)
 {
     test_gf();
@@ -532,6 +593,7 @@ int main(void)
     test_blocks();
     test_errors();
     test_stream();
+    test_low_fec();
     test_modem();
     printf("test_il2p: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

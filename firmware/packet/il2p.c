@@ -4,7 +4,11 @@
  * Choices the draft leaves open (docs/reports/il2p.md lists them):
  * - payload blocks: the larger blocks (one byte longer) go first;
  * - "zero as its first root" is read as 2^0, with 2 the primitive element;
- * - header bit 7 of byte 0 (reserved): sent as 0, ignored on receive;
+ * - header bit 7 of byte 0, reserved in the draft, is the FEC level in
+ *   Dire Wolf 1.8.1 (#170): 1 for 16 parity bytes a block, the only level
+ *   the draft describes. Sent as 1. A received header with it 0 is refused
+ *   before any payload is collected and counted in low_fec: the draft
+ *   gives no parity counts for the lower level, so it isn't decoded;
  * - IL2P PID 2 ("yy10yyyy or yy01yyyy") can't name one AX.25 PID, so the
  *   encoder sends those frames as type 0, and a received PID 2 gives 0x20;
  * - the S-frame control map has no P/F bit: an S frame with P/F set goes as
@@ -82,9 +86,12 @@ void il2p_descramble(uint8_t *p, size_t n)
 
 struct hdr {
     uint8_t dst[6], src[6];       /* 6-bit codes, the character less 0x20 */
-    uint8_t dssid, sssid, ui, pid, ctl, type;
+    uint8_t dssid, sssid, ui, pid, ctl, type, max_fec;
     uint16_t count;
 };
+
+/* header byte 0 bit 7, both types: 1 = 16 parity bytes a payload block */
+#define HDR_MAX_FEC 0x80u
 
 static const uint8_t pid_ax[16] = { 0, 0, 0x20, 0x01, 0x06, 0x07, 0x08, 0, 0, 0, 0,
                                     0xCC, 0xCD, 0xCE, 0xCF, 0xF0 };
@@ -127,6 +134,7 @@ static void hdr_pack(const struct hdr *h, uint8_t *b)
         b[1] |= 0x80u;
     }
     for (unsigned i = 0; i < 10u; i++) if ((h->count >> (9u - i)) & 1u) b[2u + i] |= 0x80u;
+    b[0] |= HDR_MAX_FEC;                /* our blocks always carry 16 */
 }
 
 static void hdr_unpack(const uint8_t *b, struct hdr *h)
@@ -139,6 +147,7 @@ static void hdr_unpack(const uint8_t *b, struct hdr *h)
     for (unsigned i = 0; i < 4u; i++) h->pid = (uint8_t)((h->pid << 1) | ((b[1u + i] >> 6) & 1u));
     for (unsigned i = 0; i < 7u; i++) h->ctl = (uint8_t)((h->ctl << 1) | ((b[5u + i] >> 6) & 1u));
     h->type = b[1] >> 7;
+    h->max_fec = (b[0] & HDR_MAX_FEC) ? 1u : 0u;
     for (unsigned i = 0; i < 10u; i++) h->count = (uint16_t)((h->count << 1) | (b[2u + i] >> 7));
 }
 
@@ -285,7 +294,8 @@ size_t il2p_encode(const uint8_t *frame, size_t len, bool type1, uint8_t *out, s
 }
 
 /* header bytes (coded) to fields and the AX.25 head in frame: the head's
- * length, or -1. fixed gets the bytes corrected. */
+ * length, -2 when the header names the lower FEC level, or -1. fixed gets
+ * the bytes corrected. */
 static int hdr_decode(const uint8_t *in, struct hdr *h, int *fixed, uint8_t *frame, size_t max)
 {
     uint8_t c[IL2P_HDR_CODED];
@@ -295,6 +305,7 @@ static int hdr_decode(const uint8_t *in, struct hdr *h, int *fixed, uint8_t *fra
     il2p_descramble(c, IL2P_HDR_BYTES);
     hdr_unpack(c, h);
     *fixed = f;
+    if (!h->max_fec) return -2;
     if (h->count > IL2P_PAYLOAD_MAX) return -1;
     if (!h->type && h->count < AX25_FRAME_MIN) return -1;
     int head = rebuild_head(h, frame, max);
@@ -413,8 +424,9 @@ void il2p_rx_level(struct il2p_rx *r, int level, hdlc_frame_cb cb, void *ctx)
     if (r->state == RX_HEADER) {
         struct hdr h;
         int fx;
-        if (hdr_decode(r->buf, &h, &fx, r->frame, sizeof r->frame) < 0) {
-            r->bad_header++;
+        int hd = hdr_decode(r->buf, &h, &fx, r->frame, sizeof r->frame);
+        if (hd < 0) {
+            if (hd == -2) r->low_fec++; else r->bad_header++;
             rx_hunt(r);
             return;
         }
