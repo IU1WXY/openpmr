@@ -5,7 +5,8 @@
  * radio transmits on (the glue's tx_hz(): split's TX VFO, XIT in receive, the CW carrier's
  * offset), at the TUNE key, the tick and the recall; without split, XIT or CW, the dial.
  * tune-split-2 (review of #174, finding 1): a split change, a VFO swap or a dial move to
- * another band between the tune's start and its key-up stops the tune.
+ * another band, or further than a stored match's reach, between the tune's start and its key-up
+ * stops the tune (#175 review: the match is stored at the frequency the tune started on).
  */
 #include <stdbool.h>
 #include <stdio.h>
@@ -297,9 +298,21 @@ int main(void)
     tick();
     (void)Pmr171Tuner_Key(1);
     run_to_start();
-    rx_dial = df.tune_new = 7150000u;   /* the dial moved on the same band: the tune goes on */
+    rx_dial = df.tune_new = 7150000u;   /* 50 kHz on the same band: outside the reach (35.5 kHz at 7.1 MHz) */
+    CHECK(7150000u - tn.hz > tun_reach_hz(&tn, tn.hz), "50 kHz is outside the reach");
     run();
-    CHECK(keyups >= 1u && end_res == TUN_RES_MATCHED && mem_has(b40), "dial on the same band: the tune goes on");
+    CHECK(keyups == 0u && end_res == TUN_RES_STOP && !mem_has(b40) && !rec_has(b40),
+          "dial 50 kHz on the same band before the key-up: the tune stopped, nothing saved");
+    reset(0);
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    run_to_start();
+    rx_dial = df.tune_new = 7110000u;   /* 10 kHz: within the reach, the tune goes on */
+    CHECK(7110000u - tn.hz <= tun_reach_hz(&tn, tn.hz), "10 kHz is within the reach");
+    run();
+    CHECK(keyups >= 1u && keyed_hz == 7110000u && end_res == TUN_RES_MATCHED && mem_has(b40) && rec_has(b40),
+          "dial 10 kHz before the key-up: the tune goes on");
 
     /* no split, XIT or CW: as before, the dial */
     reset(0);

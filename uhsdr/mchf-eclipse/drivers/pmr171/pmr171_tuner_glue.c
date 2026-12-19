@@ -360,11 +360,12 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         wall_ms += dt;
         tun_in_t in = {
             .dt_ms = busy ? 0u : dt,
-            /* tune-split-2 (review of #174, finding 1): a split change, a VFO swap or a dial move to another band
-               (in the RX ticks before the key-up, or keyed) stops the tune: never a carrier on the new
-               frequency with its match saved to the band the tune started on.  Bands, not hz: keyed, hz has XIT. */
+            /* tune-split-2 (review of #174, finding 1; #175 review): a split change, a VFO swap or a dial move to
+               another band, or further than a stored match's reach (tun_reach_hz), in the RX ticks before the
+               key-up or keyed, stops the tune: the match is stored at tn.hz, so never one measured elsewhere.
+               A move within reach (small moves, XIT's clamp, rounding) lets it go on. */
             .stop_key = stop_req || rly.failed != TUN_RLY_OK || sweep_running() || wall_ms > tn.cfg.time_limit_ms + 3000u ||
-                        tun_band(hz) != tn.band,
+                        tun_band(hz) != tn.band || (hz > tn.hz ? hz - tn.hz : tn.hz - hz) > tun_reach_hz(&tn, tn.hz),
             .ptt = ts.ptt_req || CatDriver_CatPttActive() || Board_PttDahLinePressed(),
             .keyed = keyed,
             .power_is_lowest = (keyed ? ts.power_level : ts.tune_power_level) == RadioManagement_PowerLevelMin(),
