@@ -33,9 +33,7 @@ None found.
 
 ## Builds (`tools/build-uhsdr.sh`, no merge check running)
 - a545e931: `firmware-pmr171` rc=0, 0 errors, flash guard 59 checks 0 failed; `firmware-pmr171-rx` rc=0, 0 errors.
-- a784ba41: `firmware-pmr171` rc=0, 0 errors, flash guard 59 checks 0 failed; `firmware-pmr171-rx` rc=0, 0 errors, flash guard 59 checks 0 failed.
-
-- f5974172: BUILDS
+- a784ba41 and f5974172: `firmware-pmr171` and `firmware-pmr171-rx` rc=0, 0 errors, flash guard 59 checks 0 failed, on each.
 
 ## Next
 The coordinator's merge check. A device check needs a key-up, so it waits for the owner: a CAT key-up at the lowest power with the owner watching, then the USB cable pulled (or Bluetooth turned off on the phone), noting when TX ends.
