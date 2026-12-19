@@ -673,6 +673,23 @@ int main(void)
         a = auto_feed(&T, 14200000u, 10.0f, 300, TUN_AUTO_RUN - 1, &f);
         a += auto_feed(&T, 7100000u, 10.0f, 300, TUN_AUTO_RUN - 1, &f);
         CHECK(a == 0 && tun_auto_want(&T, 7100000u, 10.0f, 300), "a band change starts the run again");
+        /* review of #168: a tune started part-way through a run ends it (a result while it runs never counts) */
+        setup(&T, &pc, &c2);
+        a = auto_feed(&T, 14200000u, 10.0f, 300, TUN_AUTO_RUN - 1, &f);
+        CHECK(tun_start(&T, 14200000u) == TUN_RES_NONE, "a tune part-way through a run: started");
+        a += tun_auto_want(&T, 14200000u, 10.0f, 300);
+        run(&T, &weak, 0, 0, TXPR_OK, &pc);   /* the tune ends (no forward power) */
+        a += auto_feed(&T, 14200000u, 10.0f, 300, TUN_AUTO_RUN - 1, &f);
+        CHECK(a == 0 && tun_auto_want(&T, 14200000u, 10.0f, 300), "a tune part-way through a run starts it again");
+        /* and auto turned off part-way: on the radio the setting reaches the tuner only in RX (the glue's
+         * cfg_now), where the RX tick restarts the run anyway; the tuner restarts it on its own too */
+        setup(&T, &pc, &c2);
+        a = auto_feed(&T, 14200000u, 10.0f, 300, TUN_AUTO_RUN - 1, &f);
+        T.cfg.auto_x100 = TUN_AUTO_OFF;
+        a += tun_auto_want(&T, 14200000u, 10.0f, 300);
+        T.cfg.auto_x100 = c2.auto_x100;
+        a += auto_feed(&T, 14200000u, 10.0f, 300, TUN_AUTO_RUN - 1, &f);
+        CHECK(a == 0 && tun_auto_want(&T, 14200000u, 10.0f, 300), "auto turned off part-way through a run starts it again");
     }
     tun_start(&T, 3600000u);
     CHECK(!tun_auto_want(&T, 3600000u, 10.0f, 900), "not while tuning");
