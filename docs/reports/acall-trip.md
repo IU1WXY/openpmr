@@ -51,3 +51,14 @@ as ACL_E_DROP (9) with no note (two checks each). TX ends in every case (the sen
 ## Pull request
 
 Draft #154. It touches a CODEOWNERS path (`pmr171_tx*_glue.*`), so it needs the other maintainer's approval.
+
+## Review-154 follow-up (fix-154-tests)
+
+- Low 1, 2f63d2a2: `tools/txtick/check.py` pins the two trip stores in `Pmr171TxProtect_Tick` (each once, inside
+  `if (out.tripped != TXPR_OK)`, under settled conditions, no top-level return before them); 7 new pytest rows.
+  With the two lines deleted from the glue, txtick fails ("0 stores") and 19 of 53 rows fail; restored after.
+- Low 2, e0d42263: test_acall_glue gains 6 rows for the poll's refusal path (TX lock, SWR, TX timer refused alone;
+  three refusals beside a trip take the trip's reason). With line 284's `pmr171_txr_last` read replaced by TXR_NONE:
+  163 checks, 4 failed; restored: 0 failed.
+- 35018214 merges origin/master (11 commits, no conflicts). On it: test_acall_glue 163 checks, 0 failed;
+  test_txprotect ok, 0 failed; txtick ok; pytest tools/txtick 53 passed; build-uhsdr.sh firmware-pmr171: firmware-pmr171 rc=0 138s warnings=36 errors=0.
