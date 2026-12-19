@@ -101,6 +101,9 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         p->tune_watt_count = 0;   /* fix-133-watt */
         p->tune_tx_ms = 0;
     }
+    /* fix-133-4 (review-133-2, L1): the tune's limits only for its own key-ups; another key-up while a
+     * tune runs gets the normal ones, and the tune's counts wait for its next key-up */
+    const _Bool tune_key = in->swr_tune && !in->tune_other;
 
     const _Bool swr_ok = in->swr_threshold >= TXPR_SWR_MIN && in->swr_threshold <= TXPR_SWR_MAX;
     const _Bool tot_ok = in->tot_s >= TXPR_TOT_MIN && in->tot_s <= TXPR_TOT_OFF;
@@ -140,7 +143,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         if (p->latch == TXPR_OK && (!temp_ok || p->hot))
             p->latch = temp_ok ? TXPR_HIGH_TEMP : TXPR_NO_TEMP;
         /* the SWR result watchdog, with the threshold on and outside the scan */
-        if (in->swr_new || in->swr_scan || in->swr_tune || !swr_ok)
+        if (in->swr_new || in->swr_scan || tune_key || !swr_ok)
             p->swr_wait_ms = 0;
         else if ((p->swr_wait_ms = sat_add(p->swr_wait_ms, in->dt_ms - pre)) >= TXPR_SWR_STALL_MS
                  && p->latch == TXPR_OK)
@@ -149,7 +152,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
             /* a watchdog tripped: no SWR count or timer this tick */
         } else if (in->swr_scan) {
             p->swr_count = 0;        /* no trip during the VSWR scan */
-        } else if (in->swr_tune) {
+        } else if (tune_key) {
             /* fix-133-tune (review of #133): a tune keys at the band's tune step (about 4-6 W on the 16 Dec
              * meter) into sets far from a match: only readings over the tune's limit trip, counted across
              * the re-keys, which each start swr_count afresh */
@@ -177,7 +180,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         if (p->latch == TXPR_OK && in->swr_new) {
             const uint8_t lim = txpr_watt_limit(b, in->watt_w, in->freq_hz);
             const _Bool vu = watt_ok && lim < in->watt_w;   /* the V/UHF cap set it */
-            uint8_t *const wc = in->swr_tune ? &p->tune_watt_count : &p->watt_count;
+            uint8_t *const wc = tune_key ? &p->tune_watt_count : &p->watt_count;
             if (in->fwd_w <= (float)lim)          /* NaN is not: counts as over (fail safe) */
                 *wc = 0;
             else if (++*wc >= b->swr_trip_count) {
@@ -193,7 +196,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         const uint8_t tot = tot_ok ? in->tot_s : TXPR_TOT_MAX;
         if (p->latch == TXPR_OK && tot <= TXPR_TOT_MAX) {
             p->tx_ms = sat_add(p->tx_ms, in->dt_ms);
-            if (in->swr_tune)
+            if (tune_key)
                 p->tune_tx_ms = sat_add(p->tune_tx_ms, in->dt_ms);
             if (p->tx_ms >= (uint32_t)tot * 1000u || p->tune_tx_ms >= (uint32_t)tot * 1000u)
                 p->latch = TXPR_TOT;

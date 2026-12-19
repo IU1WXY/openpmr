@@ -155,6 +155,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .swr = swr_last,
         .swr_scan = Pmr171SwrSweep_Scan() != 0, // only while the sweep is keyed
         .swr_tune = Pmr171Tuner_SwrHeld() != 0, // a tune runs: the trip only over the board's tune limit (fix-133-tune)
+        .tune_other = keyed && !ts.tune,  // fix-133-4: a key-up not the tune's (the tuner's keyed is TX and ts.tune) gets the normal limits
         .temp_known = Pmr171Meters_PaTempC(&temp_c) != 0,
         .temp_c = temp_c,
         .bat_known = 1,                 // 0 until read: out of range, refused
