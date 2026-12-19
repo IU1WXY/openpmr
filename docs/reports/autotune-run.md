@@ -14,7 +14,7 @@ Branch `autotune-run`, stacked on `autotune-default` at 4b21b5a8 (#135). Finding
 ## Tests
 - test_tuner on e432f8e2: 954 checks, 0 failed. New checks: one high result in every 3 over 40 results: no tune; a steady high SWR: a tune on the 4th result, once; a run broken by a low SWR, a result under the floor, a failed reading, NaN forward: starts again; a new key-up (`tun_auto_restart`): starts again; a band change: starts again. The earlier auto checks now feed a run (helper `auto_run`).
 - Checked against the change undone, in copies outside the tree: the run test removed (the trigger fires on one result): 11 checks fail, every new one and the three earlier ones that expect a run; `tun_auto_restart` emptied: 1 fails, the key-up check.
-- Builds: see below.
+- Builds on a852a0fe (code as e432f8e2), through tools/build-uhsdr.sh: firmware-pmr171 exit 0, firmware-pmr171-rx exit 0. No full suite (the merge-check queue runs it).
 
 ## Next
-- Builds `firmware-pmr171` and `firmware-pmr171-rx` through `tools/build-uhsdr.sh`, then the draft pull request with base `autotune-default`.
+- Draft pull request open, base `autotune-default`; the coordinator's merge check and review. Not tried on the radio.
