@@ -78,7 +78,7 @@ struct il2p_rx {
     uint8_t buf[IL2P_CODED_MAX];
     uint8_t frame[AX25_FRAME_MAX];
     uint32_t frames, bad_header, bad_payload, fixed;   /* counters */
-    uint32_t low_fec;             /* headers naming the lower FEC level, refused */
+    uint32_t low_fec;             /* of frames, those at the lower FEC level */
 };
 
 void il2p_rx_init(struct il2p_rx *r);

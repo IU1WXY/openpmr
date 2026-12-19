@@ -6,9 +6,14 @@
  * - "zero as its first root" is read as 2^0, with 2 the primitive element;
  * - header bit 7 of byte 0, reserved in the draft, is the FEC level in
  *   Dire Wolf 1.8.1 (#170): 1 for 16 parity bytes a block, the only level
- *   the draft describes. Sent as 1. A received header with it 0 is refused
- *   before any payload is collected and counted in low_fec: the draft
- *   gives no parity counts for the lower level, so it isn't decoded;
+ *   the draft describes. Sent as 1, always. A received header with it 0 is
+ *   decoded at the lower level, by the rule Aram measured with Dire Wolf
+ *   1.8.1 on #170 over payloads of 2 to 257 bytes: blocks of up to 247
+ *   bytes, and 2 * (small / 62 + 1) parity bytes in every block of the
+ *   frame. Not measured, so done as at the higher level: a 1-byte payload,
+ *   payloads over 257 bytes (none fit a frame here past 328), which of two
+ *   unequal blocks goes first (the larger here), and the blocks'
+ *   scrambling and first root;
  * - IL2P PID 2 ("yy10yyyy or yy01yyyy") can't name one AX.25 PID, so the
  *   encoder sends those frames as type 0, and a received PID 2 gives 0x20;
  * - the S-frame control map has no P/F bit: an S frame with P/F set goes as
@@ -245,18 +250,27 @@ static int rebuild_head(const struct hdr *h, uint8_t *out, size_t max)
 
 /* ---- payload blocks ---- */
 
-static size_t blocks(size_t count, size_t *small, size_t *nlarge)
+/* the lower FEC level (header bit 7 = 0): most data bytes in a block */
+#define LOW_BLOCK_DATA 247u
+
+struct layout { size_t nb, small, nlarge, parity; };
+
+/* payload blocks for a count at a FEC level (true = the higher, 16 parity
+ * bytes): the coded bytes. The larger blocks are one byte longer. */
+static size_t lay_out(size_t count, bool max_fec, struct layout *l)
 {
-    size_t nb = (count + IL2P_BLOCK_DATA - 1u) / IL2P_BLOCK_DATA;
-    *small = nb ? count / nb : 0u;
-    *nlarge = nb ? count - nb * *small : 0u;
-    return nb;
+    size_t data = max_fec ? IL2P_BLOCK_DATA : LOW_BLOCK_DATA;
+    l->nb = (count + data - 1u) / data;
+    l->small = l->nb ? count / l->nb : 0u;
+    l->nlarge = l->nb ? count - l->nb * l->small : 0u;
+    l->parity = max_fec ? IL2P_BLOCK_PARITY : 2u * (l->small / 62u + 1u);
+    return count + l->nb * l->parity;
 }
 
 size_t il2p_payload_coded(size_t count)
 {
-    size_t s, l;
-    return count + blocks(count, &s, &l) * IL2P_BLOCK_PARITY;
+    struct layout l;
+    return lay_out(count, true, &l);
 }
 
 size_t il2p_encode(const uint8_t *frame, size_t len, bool type1, uint8_t *out, size_t max)
@@ -280,10 +294,11 @@ size_t il2p_encode(const uint8_t *frame, size_t len, bool type1, uint8_t *out, s
     hdr_pack(&h, out);
     il2p_scramble(out, IL2P_HDR_BYTES);
     rs_encode(&rs_hdr, out, IL2P_HDR_BYTES, out + IL2P_HDR_BYTES);
-    size_t small, nlarge, o = IL2P_HDR_CODED;
-    size_t nb = blocks(h.count, &small, &nlarge);
-    for (size_t b = 0; b < nb; b++) {
-        size_t sz = small + (b < nlarge ? 1u : 0u);
+    struct layout l;
+    size_t o = IL2P_HDR_CODED;
+    lay_out(h.count, true, &l);
+    for (size_t b = 0; b < l.nb; b++) {
+        size_t sz = l.small + (b < l.nlarge ? 1u : 0u);
         memcpy(out + o, pl, sz);
         il2p_scramble(out + o, sz);
         rs_encode(&rs_blk, out + o, sz, out + o + sz);
@@ -294,8 +309,7 @@ size_t il2p_encode(const uint8_t *frame, size_t len, bool type1, uint8_t *out, s
 }
 
 /* header bytes (coded) to fields and the AX.25 head in frame: the head's
- * length, -2 when the header names the lower FEC level, or -1. fixed gets
- * the bytes corrected. */
+ * length, or -1. fixed gets the bytes corrected. */
 static int hdr_decode(const uint8_t *in, struct hdr *h, int *fixed, uint8_t *frame, size_t max)
 {
     uint8_t c[IL2P_HDR_CODED];
@@ -305,7 +319,6 @@ static int hdr_decode(const uint8_t *in, struct hdr *h, int *fixed, uint8_t *fra
     il2p_descramble(c, IL2P_HDR_BYTES);
     hdr_unpack(c, h);
     *fixed = f;
-    if (!h->max_fec) return -2;
     if (h->count > IL2P_PAYLOAD_MAX) return -1;
     if (!h->type && h->count < AX25_FRAME_MIN) return -1;
     int head = rebuild_head(h, frame, max);
@@ -321,21 +334,29 @@ size_t il2p_decode(const uint8_t *in, size_t n, uint8_t *frame, size_t max, int 
     int fx = 0;
     int head = hdr_decode(in, &h, &fx, frame, max);
     if (head < 0) return 0;
-    size_t coded = il2p_payload_coded(h.count);
+    struct layout l;
+    size_t coded = lay_out(h.count, h.max_fec, &l);
     if (IL2P_HDR_CODED + coded > n) return 0;
-    size_t small, nlarge, o = IL2P_HDR_CODED, w = (size_t)head;
-    size_t nb = blocks(h.count, &small, &nlarge);
-    for (size_t b = 0; b < nb; b++) {
-        size_t sz = small + (b < nlarge ? 1u : 0u);
+    /* the lower level's codes: 2 parity bytes is the header's code; 4, 6
+     * and 8 are made here, once a frame, so they hold no RAM between frames */
+    struct rs_code low;
+    const struct rs_code *rc = &rs_blk;
+    if (!h.max_fec) {
+        if (l.parity == IL2P_HDR_PARITY) rc = &rs_hdr;
+        else { rs_init(&low, (unsigned)l.parity, 0u); rc = &low; }
+    }
+    size_t o = IL2P_HDR_CODED, w = (size_t)head;
+    for (size_t b = 0; b < l.nb; b++) {
+        size_t sz = l.small + (b < l.nlarge ? 1u : 0u);
         uint8_t blk[RS_NN];
-        memcpy(blk, in + o, sz + IL2P_BLOCK_PARITY);
-        int f = rs_decode(&rs_blk, blk, sz + IL2P_BLOCK_PARITY);
+        memcpy(blk, in + o, sz + l.parity);
+        int f = rs_decode(rc, blk, sz + l.parity);
         if (f < 0) return 0;
         fx += f;
         il2p_descramble(blk, sz);
         memcpy(frame + w, blk, sz);
         w += sz;
-        o += sz + IL2P_BLOCK_PARITY;
+        o += sz + l.parity;
     }
     if (fixed) *fixed = fx;
     if (used) *used = o;
@@ -387,7 +408,7 @@ size_t il2p_tx_build(const uint8_t *frame, size_t len, unsigned pre, unsigned ta
 
 /* ---- receive ---- */
 
-enum { RX_HUNT, RX_HEADER, RX_PAYLOAD };
+enum { RX_HUNT, RX_HEADER, RX_PAYLOAD, RX_PAYLOAD_LOW };
 
 void il2p_rx_init(struct il2p_rx *r)
 {
@@ -426,18 +447,20 @@ void il2p_rx_level(struct il2p_rx *r, int level, hdlc_frame_cb cb, void *ctx)
         int fx;
         int hd = hdr_decode(r->buf, &h, &fx, r->frame, sizeof r->frame);
         if (hd < 0) {
-            if (hd == -2) r->low_fec++; else r->bad_header++;
+            r->bad_header++;
             rx_hunt(r);
             return;
         }
-        r->need = (uint16_t)(IL2P_HDR_CODED + il2p_payload_coded(h.count));
-        r->state = RX_PAYLOAD;
+        struct layout l;    /* at most IL2P_CODED_MAX at either level */
+        r->need = (uint16_t)(IL2P_HDR_CODED + lay_out(h.count, h.max_fec, &l));
+        r->state = h.max_fec ? RX_PAYLOAD : RX_PAYLOAD_LOW;
         if (r->got < r->need) return;
     }
     int fx = 0;
     size_t len = il2p_decode(r->buf, r->got, r->frame, sizeof r->frame, &fx, NULL);
     if (len) {
         r->frames++;
+        if (r->state == RX_PAYLOAD_LOW) r->low_fec++;
         r->fixed += (uint32_t)fx;
         cb(ctx, r->frame, len);
     } else {

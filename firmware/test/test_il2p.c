@@ -533,6 +533,113 @@ static void put8(uint8_t *l, size_t *at, uint8_t b)
     }
 }
 
+/* a frame at the lower FEC level as Aram measured Dire Wolf 1.8.1 send it
+ * (#170), built here from his table, not from il2p.c: the header of our
+ * coded frame with bit 7 cleared, then blocks of up to 247 bytes, the larger
+ * first (not measured), each with the same parity count. bs gets each
+ * block's start and the end. */
+static size_t low_par(size_t small)
+{
+    return small <= 61u ? 2u : small <= 123u ? 4u : small <= 185u ? 6u : 8u;
+}
+
+static size_t mk_low(const uint8_t *good, const uint8_t *pl, size_t count, uint8_t *out,
+                     size_t *bs, size_t *nbo)
+{
+    uint8_t h[IL2P_HDR_BYTES];
+    memcpy(h, good, sizeof h);
+    il2p_descramble(h, sizeof h);
+    h[0] &= 0x7Fu;
+    il2p_scramble(h, sizeof h);
+    memcpy(out, h, sizeof h);
+    struct rs_code c;
+    rs_init(&c, IL2P_HDR_PARITY, 0);
+    rs_encode(&c, out, IL2P_HDR_BYTES, out + IL2P_HDR_BYTES);
+    size_t nb = count <= 247u ? 1u : 2u, small = count / nb, nlarge = count - nb * small;
+    size_t par = low_par(small), o = IL2P_HDR_CODED;
+    rs_init(&c, (unsigned)par, 0);
+    for (size_t b = 0; b < nb; b++) {
+        size_t sz = small + (b < nlarge ? 1u : 0u);
+        bs[b] = o;
+        memcpy(out + o, pl, sz);
+        il2p_scramble(out + o, sz);
+        rs_encode(&c, out + o, sz, out + o + sz);
+        o += sz + par;
+        pl += sz;
+    }
+    bs[nb] = o;
+    *nbo = nb;
+    return o;
+}
+
+/* one coded frame through the bit receiver, with preamble and tail */
+static void rx_one(const uint8_t *p, size_t n, struct il2p_rx *r, struct got *g)
+{
+    static uint8_t l[4u + IL2P_SYNC_BYTES + IL2P_CODED_MAX + 2u];
+    size_t at = 0;
+    for (unsigned i = 0; i < 4u; i++) put8(l, &at, 0x55u);
+    put8(l, &at, (uint8_t)(IL2P_SYNC >> 16));
+    put8(l, &at, (uint8_t)(IL2P_SYNC >> 8));
+    put8(l, &at, (uint8_t)IL2P_SYNC);
+    for (size_t i = 0; i < n; i++) put8(l, &at, p[i]);
+    for (unsigned i = 0; i < 2u; i++) put8(l, &at, 0x55u);
+    il2p_rx_init(r);
+    for (size_t i = 0; i < at; i++) il2p_rx_level(r, (l[i >> 3] >> (i & 7u)) & 1u, on_frame, g);
+}
+
+/* the lower level at sizes across each parity step, both header types */
+static void test_low_level(void)
+{
+    static const size_t sizes[] = { 2, 61, 62, 123, 124, 185, 186, 247, 248, 257 };
+    uint8_t info[256], f[AX25_FRAME_MAX], good[IL2P_CODED_MAX], low[IL2P_CODED_MAX];
+    uint8_t bad[IL2P_CODED_MAX], back[AX25_FRAME_MAX];
+    for (unsigned i = 0; i < sizeof info; i++) info[i] = (uint8_t)rnd();
+    struct ax25_frame fr;
+    int cases = 0, shorter = 0, bad_dec = 0, bad_fix = 0, bad_rx = 0, two = 0;
+    for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+        size_t s = sizes[i];
+        for (int type0 = 0; type0 < 2; type0++) {
+            if (type0 ? s < 16u : s > 256u) continue;
+            size_t il = type0 ? s - 16u : s;
+            CHECK(ax25_ui(&fr, "APRS", "VE1ABC-7", NULL, info, il));
+            size_t len = ax25_encode(&fr, f, sizeof f);
+            CHECK(len == il + 16u);
+            size_t n = il2p_encode(f, len, !type0, good, sizeof good);
+            CHECK(n && il2p_header_type(good, n) == (type0 ? 0 : 1));
+            size_t count = type0 ? len : il, bs[3], nb;
+            CHECK(count == s);
+            size_t m = mk_low(good, f + len - count, count, low, bs, &nb);
+            cases++;
+            if (m < n) shorter++;
+            if (nb == 2u) two++;
+            int fx = -1;
+            size_t used = 0;
+            size_t got = il2p_decode(low, m, back, sizeof back, &fx, &used);
+            if (got != len || memcmp(back, f, len) != 0 || fx != 0 || used != m) bad_dec++;
+            /* one bad byte in the header and one in each block */
+            for (int t = 0; t < 50; t++) {
+                memcpy(bad, low, m);
+                bad[rnd() % IL2P_HDR_CODED] ^= (uint8_t)(1u + rnd() % 255u);
+                for (size_t b = 0; b < nb; b++)
+                    bad[bs[b] + rnd() % (bs[b + 1] - bs[b])] ^= (uint8_t)(1u + rnd() % 255u);
+                fx = -1;
+                got = il2p_decode(bad, m, back, sizeof back, &fx, NULL);
+                if (got != len || memcmp(back, f, len) != 0 || fx != (int)nb + 1) bad_fix++;
+            }
+            struct il2p_rx r;
+            struct got g = { 0 };
+            rx_one(low, m, &r, &g);
+            if (r.frames != 1 || r.low_fec != 1 || r.bad_header || r.bad_payload || g.n != 1 ||
+                g.len[0] != len || memcmp(g.f[0], f, len) != 0) bad_rx++;
+        }
+    }
+    CHECK(cases == 18 && two == 3);
+    CHECK(shorter == cases);
+    CHECK(bad_dec == 0);
+    CHECK(bad_fix == 0);
+    CHECK(bad_rx == 0);
+}
+
 static void test_low_fec(void)
 {
     struct ax25_frame fr;
@@ -551,35 +658,33 @@ static void test_low_fec(void)
     il2p_descramble(h, sizeof h);
     il2p_descramble(h0, sizeof h0);
     CHECK((h[0] & 0x80u) && (h0[0] & 0x80u));
-    /* the type 1 header with it cleared, scrambled again and new parity */
-    memcpy(low, good, n);
-    h[0] &= 0x7Fu;
-    il2p_scramble(h, sizeof h);
-    memcpy(low, h, sizeof h);
-    struct rs_code c;
-    CHECK(rs_init(&c, IL2P_HDR_PARITY, 0));
-    rs_encode(&c, low, IL2P_HDR_BYTES, low + IL2P_HDR_BYTES);
-    CHECK(il2p_header_type(low, n) == 1);           /* the header itself is sound */
-    CHECK(il2p_decode(low, n, back, sizeof back, NULL, NULL) == 0);
+    /* the same frame at the lower level: 2 parity bytes, not 16 */
+    size_t bs[3], nb;
+    size_t m = mk_low(good, f + len - 5u, 5u, low, bs, &nb);
+    CHECK(nb == 1u && m == IL2P_HDR_CODED + 5u + 2u && m < n);
+    CHECK(il2p_header_type(low, m) == 1);
+    CHECK(il2p_decode(low, m, back, sizeof back, NULL, NULL) == len && memcmp(back, f, len) == 0);
     CHECK(il2p_decode(good, n, back, sizeof back, NULL, NULL) == len && memcmp(back, f, len) == 0);
     /* through the receiver: that frame, then ours, back to back */
     static uint8_t l[2u * (4u + IL2P_SYNC_BYTES + IL2P_CODED_MAX) + 8u];
     size_t at = 0;
     for (int k = 0; k < 2; k++) {
         const uint8_t *p = k ? good : low;
+        size_t pn = k ? n : m;
         for (unsigned i = 0; i < 4u; i++) put8(l, &at, 0x55u);
         put8(l, &at, (uint8_t)(IL2P_SYNC >> 16));
         put8(l, &at, (uint8_t)(IL2P_SYNC >> 8));
         put8(l, &at, (uint8_t)IL2P_SYNC);
-        for (size_t i = 0; i < n; i++) put8(l, &at, p[i]);
+        for (size_t i = 0; i < pn; i++) put8(l, &at, p[i]);
     }
     for (unsigned i = 0; i < 2u; i++) put8(l, &at, 0x55u);
     struct il2p_rx r;
     struct got g = { 0 };
     il2p_rx_init(&r);
     for (size_t i = 0; i < at; i++) il2p_rx_level(&r, (l[i >> 3] >> (i & 7u)) & 1u, on_frame, &g);
-    CHECK(r.low_fec == 1 && r.bad_header == 0 && r.bad_payload == 0 && r.frames == 1);
-    CHECK(g.n == 1 && g.len[0] == len && memcmp(g.f[0], f, len) == 0);
+    CHECK(r.low_fec == 1 && r.bad_header == 0 && r.bad_payload == 0 && r.frames == 2);
+    CHECK(g.n == 2 && g.len[0] == len && memcmp(g.f[0], f, len) == 0 &&
+          g.len[1] == len && memcmp(g.f[1], f, len) == 0);
 }
 
 int main(void)
@@ -594,6 +699,7 @@ int main(void)
     test_errors();
     test_stream();
     test_low_fec();
+    test_low_level();
     test_modem();
     printf("test_il2p: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
