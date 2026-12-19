@@ -44,13 +44,17 @@ class Transport(abc.ABC):
 # --------------------------------------------------------------------- serial
 def _open_lines_set(port: str, baud: int, *, dtr: bool):
     """Open `port` with RTS low and DTR as given. pyserial applies line states set before
-    open() as it opens, where Serial(port) would open with both raised."""
+    open() as it opens, where Serial(port) would open with both raised. Both are set once
+    more after the open: on Windows an RTS change reached a stock radio only with the next
+    DTR request (#161, watched over SWD)."""
     import serial  # pyserial; imported lazily so BLE-only users don't need it
     s = serial.Serial(None, baud, timeout=0, write_timeout=2)
     s.port = port
     s.rts = False
     s.dtr = dtr
     s.open()
+    s.rts = False
+    s.dtr = dtr
     return s
 
 
