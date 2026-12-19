@@ -19,7 +19,7 @@ Branch `tune-split-2`, from `tuner-relay-safe` at b8ca1c58 (#104). 19 Dec 2026. 
 
 ## Tests and builds, on bd93d2ed
 - `test_tuner_glue` 60/60; `test_tuner` 1049/1049. No full host suite (the merge-check queue runs it).
-- Builds: see below.
+- Builds through `tools/build-uhsdr.sh` on bd93d2ed: `firmware-pmr171` rc=0, 36 warnings, 0 errors; `firmware-pmr171-rx` rc=0, 36 warnings, 0 errors; their layout, EEPROM, legacy and pin checks ok.
 
 ## Next
 Review, then Aram's look at the stop on a band change (it changes #104's glue, which he approved at b8ca1c58). Finding 3 waits for a host test of the uikeys glue, or goes in with the radio check.
