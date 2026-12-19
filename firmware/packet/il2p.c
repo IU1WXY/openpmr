@@ -326,7 +326,10 @@ static int hdr_decode(const uint8_t *in, struct hdr *h, int *fixed, uint8_t *fra
     return head;
 }
 
-size_t il2p_decode(const uint8_t *in, size_t n, uint8_t *frame, size_t max, int *fixed, size_t *used)
+/* il2p_decode; *refused is set when a lower-level frame's blocks decoded
+ * but it has no well-formed AX.25 address field */
+static size_t decode(const uint8_t *in, size_t n, uint8_t *frame, size_t max, int *fixed, size_t *used,
+                     bool *refused)
 {
     codes();
     if (n < IL2P_HDR_CODED) return 0;
@@ -358,9 +361,23 @@ size_t il2p_decode(const uint8_t *in, size_t n, uint8_t *frame, size_t max, int 
         w += sz;
         o += sz + l.parity;
     }
+    /* with 2 to 8 parity bytes a block and no CRC, random bytes behind a
+     * sound header pass as a lower-level frame too often (one 60-byte block
+     * with 2 parity bytes in test_il2p's random run): those frames are taken
+     * only with a well-formed address field. Type 1 rebuilt it from the
+     * header, whose callsigns call_ok has checked already. */
+    if (!h.max_fec && !ax25_addr_len(frame, w)) {
+        if (refused) *refused = true;
+        return 0;
+    }
     if (fixed) *fixed = fx;
     if (used) *used = o;
     return w;
+}
+
+size_t il2p_decode(const uint8_t *in, size_t n, uint8_t *frame, size_t max, int *fixed, size_t *used)
+{
+    return decode(in, n, frame, max, fixed, used, NULL);
 }
 
 int il2p_header_type(const uint8_t *in, size_t n)
@@ -457,12 +474,15 @@ void il2p_rx_level(struct il2p_rx *r, int level, hdlc_frame_cb cb, void *ctx)
         if (r->got < r->need) return;
     }
     int fx = 0;
-    size_t len = il2p_decode(r->buf, r->got, r->frame, sizeof r->frame, &fx, NULL);
+    bool refused = false;
+    size_t len = decode(r->buf, r->got, r->frame, sizeof r->frame, &fx, NULL, &refused);
     if (len) {
         r->frames++;
         if (r->state == RX_PAYLOAD_LOW) r->low_fec++;
         r->fixed += (uint32_t)fx;
         cb(ctx, r->frame, len);
+    } else if (refused) {
+        r->bad_addr++;
     } else {
         r->bad_payload++;
     }

@@ -629,7 +629,7 @@ static void test_low_level(void)
             struct il2p_rx r;
             struct got g = { 0 };
             rx_one(low, m, &r, &g);
-            if (r.frames != 1 || r.low_fec != 1 || r.bad_header || r.bad_payload || g.n != 1 ||
+            if (r.frames != 1 || r.low_fec != 1 || r.bad_header || r.bad_payload || r.bad_addr || g.n != 1 ||
                 g.len[0] != len || memcmp(g.f[0], f, len) != 0) bad_rx++;
         }
     }
@@ -638,6 +638,74 @@ static void test_low_level(void)
     CHECK(bad_dec == 0);
     CHECK(bad_fix == 0);
     CHECK(bad_rx == 0);
+}
+
+/* lower-level frames need a well-formed AX.25 address field (il2p-4) */
+static int low_refused(const uint8_t *good, const uint8_t *pl, size_t count)
+{
+    uint8_t low[IL2P_CODED_MAX], back[AX25_FRAME_MAX];
+    size_t bs[3], nb;
+    size_t m = mk_low(good, pl, count, low, bs, &nb);
+    if (il2p_decode(low, m, back, sizeof back, NULL, NULL)) return 0;
+    struct il2p_rx r;
+    struct got g = { 0 };
+    rx_one(low, m, &r, &g);
+    return r.bad_addr == 1 && r.frames == 0 && r.bad_header == 0 && r.bad_payload == 0 && g.n == 0;
+}
+
+static void test_low_addr(void)
+{
+    static const size_t sizes[] = { 16, 61, 62, 123, 124, 185, 186, 247, 248, 257, 328 };
+    uint8_t info[256], f[AX25_FRAME_MAX], good[IL2P_CODED_MAX], low[IL2P_CODED_MAX], back[AX25_FRAME_MAX];
+    uint8_t pl[AX25_FRAME_MAX], e[AX25_FRAME_MAX];
+    for (unsigned i = 0; i < sizeof info; i++) info[i] = (uint8_t)rnd();
+    struct ax25_frame fr;
+    static const char *const paths[] = { NULL, "WIDE1-1,WIDE2-1", "A1,A2,A3,A4,A5,A6,A7,A8" };
+    int good_bad = 0, rand_taken = 0, rand_trials = 0, edit_taken = 0, edits = 0;
+    for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+        for (unsigned p = 0; p < 3u; p++) {
+            size_t over = 16u + (p == 1u ? 14u : p == 2u ? 56u : 0u);
+            if (sizes[i] < over || sizes[i] - over > 256u) continue;
+            CHECK(ax25_ui(&fr, "APRS", "VE1ABC-7", paths[p], info, sizes[i] - over));
+            size_t len = ax25_encode(&fr, f, sizeof f);
+            CHECK(len == sizes[i]);
+            size_t n = il2p_encode(f, len, false, good, sizeof good);
+            CHECK(n && il2p_header_type(good, n) == 0);
+            /* the real frame, digipeaters too, still decodes */
+            size_t bs[3], nb;
+            size_t m = mk_low(good, f, len, low, bs, &nb);
+            if (il2p_decode(low, m, back, sizeof back, NULL, NULL) != len || memcmp(back, f, len) != 0) good_bad++;
+            /* random bytes behind the same sound header, in sound blocks */
+            for (int t = 0; t < 200; t++) {
+                for (size_t k = 0; k < len; k++) pl[k] = (uint8_t)rnd();
+                rand_trials++;
+                rand_taken += !low_refused(good, pl, len);
+            }
+            /* one bad character, a misplaced space or extension bit */
+            size_t na = 2u + (p == 1u ? 2u : p == 2u ? 8u : 0u), last = 7u * na - 1u;
+            for (int k = 0; k < 9; k++) {
+                memcpy(e, f, len);
+                switch (k) {
+                case 0: e[1] = (uint8_t)('!' << 1); break;           /* not A-Z or 0-9 */
+                case 1: e[8] = (uint8_t)('a' << 1); break;           /* lower case */
+                case 2: e[1] = (uint8_t)(' ' << 1); break;           /* a space before a character */
+                case 3: e[7] = (uint8_t)(' ' << 1); break;           /* a space first */
+                case 4: memset(e + 7, ' ' << 1, 6); break;           /* no character at all */
+                case 5: e[6] |= 1u; break;                           /* extension bit on the first address */
+                case 6: e[last] &= 0xFEu; break;                     /* none on the last */
+                case 7: e[2] |= 1u; break;                           /* on a callsign byte */
+                default: e[5] = (uint8_t)('X' << 1); break;          /* a character after the padding */
+                }
+                edits++;
+                edit_taken += !low_refused(good, e, len);
+            }
+        }
+    }
+    CHECK(good_bad == 0);
+    CHECK(rand_taken == 0 && rand_trials > 3000);
+    CHECK(edit_taken == 0 && edits > 200);
+    printf("  lower level: %d random payloads behind a sound header, %d taken; %d bad address fields, %d taken\n",
+           rand_trials, rand_taken, edits, edit_taken);
 }
 
 static void test_low_fec(void)
@@ -700,6 +768,7 @@ int main(void)
     test_stream();
     test_low_fec();
     test_low_level();
+    test_low_addr();
     test_modem();
     printf("test_il2p: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

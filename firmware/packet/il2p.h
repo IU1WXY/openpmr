@@ -70,7 +70,7 @@ size_t il2p_tx_build(const uint8_t *frame, size_t len, unsigned pre, unsigned ta
 
 /* receive: line levels in, one at a time. The sync word is taken with at most
  * one bit wrong, and inverted too (the demodulator's NRZI output gives the
- * levels only up to polarity, and some FM radios invert). RAM: 736 bytes. */
+ * levels only up to polarity, and some FM radios invert). RAM: 740 bytes. */
 struct il2p_rx {
     uint32_t sr;                  /* the last 24 levels */
     uint8_t state, invert, nbits, byte;
@@ -79,6 +79,7 @@ struct il2p_rx {
     uint8_t frame[AX25_FRAME_MAX];
     uint32_t frames, bad_header, bad_payload, fixed;   /* counters */
     uint32_t low_fec;             /* of frames, those at the lower FEC level */
+    uint32_t bad_addr;            /* lower-level frames refused: no well-formed AX.25 address field */
 };
 
 void il2p_rx_init(struct il2p_rx *r);
