@@ -19,21 +19,25 @@
   const PMR171 = 6;
   const REGIONS = ['ALL', 'ITU_R1', 'ITU_R2', 'ITU_R3', 'AIR'];   // 0x54's byte, ts+0x5bd
   const CHANNELS = 1000;                                          // 0x41 and 0x44 clamp the number to 0-999
-  // 0x2E's 30 bytes, in the stock's order (firmware/cat/cat_dispatch.h, enum cat_param_pos). Each is the wire value
-  // the matching level command takes, so part 2 can send it back as read.
+  // 0x2E's 30 bytes, in the stock's order (firmware/cat/cat_dispatch.h, enum cat_param_pos), kept as read. Not every
+  // byte is the value its setter takes (CW key mode, byte 29 and others: docs/reports/stock-backup.md, part 2).
   const PARAMS = ['volume', 'hvol', 'mic', 'compression', 'bass', 'treble', 'rf_gain', 'agc_threshold', 'squelch',
     'agc_mode', 'ab', 'nr', 'nb', 'peak', 'byte_14', 'ref_level', 'spectrum_speed', 'byte_17', 'byte_18', 'byte_19',
     'byte_20', 'cw_key_mode', 'cw_delay', 'cw_practice', 'cw_sidetone_hz', 'cw_sidetone_gain', 'cw_speed',
     'cw_decode', 'cw_threshold', 'cw_0x33'];
 
-  // The only frames this file can send: command, request data, reply data length.
+  // The stock's USB id (VID, PID), from the V3.7.6 image (docs/reports/usb-trace.md, static; not yet seen on a stock
+  // radio). The port picker shows only this device, so a read can't go to another serial port.
+  const USB_ID = Object.freeze({ usbVendorId: 0x5680, usbProductId: 0x5740 });
+  // The only frames this file can send: command, fixed request data, or the channel number (2 bytes, BE) for the two
+  // channel reads; reply data length. Frozen to the last array: no script on the page can change a read into a set.
+  const entry = (what, data, channel, reply) => Object.freeze({ what, data: Object.freeze(data), channel, reply });
   const READS = Object.freeze({
-    0x53: { what: 'model id', data: () => [], reply: 1 },
-    0x66: { what: 'model id and counter', data: () => [], reply: 5 },
-    0x54: { what: 'region', data: () => [0x00], reply: 2 },
-    0x2E: { what: 'settings', data: () => [], reply: 30 },
-    0x41: { what: 'channel', data: n => [n >> 8, n & 0xFF], reply: 26 },
-    0x44: { what: 'channel DMR fields', data: n => [n >> 8, n & 0xFF], reply: 26 },
+    0x53: entry('model id', [], false, 1),
+    0x54: entry('region', [0x00], false, 2),       // d0 0: the query; never anything else
+    0x2E: entry('settings', [], false, 30),
+    0x41: entry('channel', [], true, 26),
+    0x44: entry('channel DMR fields', [], true, 26),
   });
 
   function crc16(bytes) {
@@ -52,8 +56,9 @@
   function request(cmd, n) {
     const r = Object.prototype.hasOwnProperty.call(READS, cmd) ? READS[cmd] : null;
     if (!r) throw new Error('Command 0x' + cmd.toString(16) + ' is not a read: this page sends reads only.');
-    if (r.data.length && !(Number.isInteger(n) && n >= 0 && n < CHANNELS)) throw new Error('No channel ' + n + '.');
-    return encode(cmd, r.data(n));
+    if (!r.channel) return encode(cmd, r.data);
+    if (!(Number.isInteger(n) && n >= 0 && n < CHANNELS)) throw new Error('No channel ' + n + '.');
+    return encode(cmd, [n >> 8, n & 0xFF]);
   }
 
   // Frames out of a byte stream, as the stock scans them (docs/reports/cat-trace.md): four A5, more A5 skipped, LEN,
@@ -114,7 +119,7 @@
         const f = await this.once(cmd, n);
         if (!f) continue;
         if (f.data.length !== want) { wrong = f.data.length; continue; }
-        if (READS[cmd].data.length && ((f.data[0] << 8) | f.data[1]) !== n) { wrong = 'channel ' + ((f.data[0] << 8) | f.data[1]); continue; }
+        if (READS[cmd].channel && ((f.data[0] << 8) | f.data[1]) !== n) { wrong = 'channel ' + ((f.data[0] << 8) | f.data[1]); continue; }
         return f.data;
       }
       if (wrong !== null) {
@@ -124,7 +129,7 @@
       }
       if (this.frames.bad > bad0) throw new StockError('bad', 'The radio\'s replies to ' + label(cmd) + ' arrived damaged (' + (this.frames.bad - bad0) + ' bad checksums). Try another USB cable or port.');
       throw new StockError('silent', this.heard
-        ? 'The radio stopped answering at ' + label(cmd) + (READS[cmd].data.length ? ', channel ' + n : '') + '. Check the cable and that the radio is on, then start again.'
+        ? 'The radio stopped answering at ' + label(cmd) + (READS[cmd].channel ? ', channel ' + n : '') + '. Check the cable and that the radio is on, then start again.'
         : 'The radio didn\'t answer. Check that it is on, connected by its USB-C port and running the stock firmware, and that no other program has the port open.');
     }
   }
@@ -152,7 +157,7 @@
     if (id !== PMR171) {
       throw new StockError('model', 'This radio reports model ' + (MODELS[id] || 'number ' + id) + ', not a PMR-171. This backup is for a PMR-171 on the stock firmware, so it stopped here. Nothing was saved.');
     }
-    const t = await link.read(0x66), reg = await link.read(0x54), p = await link.read(0x2E);
+    const reg = await link.read(0x54), p = await link.read(0x2E);
     const settings = {};
     PARAMS.forEach((k, i) => { settings[k] = p[i]; });
     const channels = [];
@@ -165,7 +170,7 @@
       format: 'pmr171-stock-backup', version: 1, read_only: true,
       model: { id, name: MODELS[id] }, stock_version: opts.stockVersion || null,
       time: (opts.now ? opts.now() : new Date()).toISOString(),
-      counter_0x66: be32(t, 1), region: { value: reg[1], name: REGIONS[reg[1]] || null },
+      region: { value: reg[1], name: REGIONS[reg[1]] || null },
       settings, settings_raw: hex(p), channels,
     };
     return Object.assign(body, { checksum: sum(body) });
@@ -196,9 +201,16 @@
     return lines;
   }
 
-  // Web Serial: opens the port (the USB-C serial port ignores the baud rate) and feeds the link from it.
+  // Web Serial: opens the port (the USB-C serial port ignores the baud rate) and feeds the link from it. Opening raises
+  // DTR and RTS, and an RTS rise can key a stock radio (docs/reports/stock-protocol-bench.md), so both go low before
+  // any byte is written; if they can't be set, the port closes and nothing is sent.
+  const LINES_LOW = Object.freeze({ dataTerminalReady: false, requestToSend: false });
   async function connectSerial(port, opts) {
     await port.open({ baudRate: 115200 });
+    try { await port.setSignals(LINES_LOW); } catch (e) {
+      try { await port.close(); } catch (e2) { /* gone */ }
+      throw new StockError('lines', 'The page couldn\'t set the port\'s RTS and DTR lines low, so it closed the port and sent nothing. Try another browser or computer.');
+    }
     const writer = port.writable.getWriter(), reader = port.readable.getReader();
     const link = new StockLink(b => writer.write(b), opts);
     let open = true;
@@ -207,6 +219,7 @@
     })();
     async function close() {
       if (!open) return; open = false;
+      try { await port.setSignals(LINES_LOW); } catch (e) { /* gone */ }
       try { await reader.cancel(); } catch (e) { /* gone */ }
       await pump;
       reader.releaseLock(); writer.releaseLock();
@@ -215,8 +228,9 @@
     return { link, close };
   }
 
-  const api = { READS, MODELS, PMR171, REGIONS, PARAMS, CHANNELS, crc16, request, Frames, StockLink, StockError,
+  const api = { READS, USB_ID, MODELS, PMR171, REGIONS, PARAMS, CHANNELS, crc16, request, Frames, StockLink, StockError,
     backup, toText, openBackup, summary, inUse, connectSerial, hex, fromHex };
+  Object.freeze(api);
   root.StockBackup = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

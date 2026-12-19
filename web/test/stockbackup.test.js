@@ -63,12 +63,16 @@ function linked(o, lo) {
   radio.attach(link);
   return { radio, link };
 }
-// Every frame the page sent was one of the six reads, 0x54 in its query form only.
+// Every frame the page sent was one of the five reads, with its own data: none for 0x53 and 0x2E, d0 0 for 0x54
+// (the query), a channel 0-999 for 0x41 and 0x44.
 function onlyReads(radio) {
   assert.ok(radio.got.length > 0);
   for (const f of radio.got) {
-    assert.ok([0x53, 0x66, 0x54, 0x2E, 0x41, 0x44].includes(f.cmd), 'sent 0x' + f.cmd.toString(16));
-    if (f.cmd === 0x54) assert.deepEqual(Array.from(f.data), [0]);
+    const d = Array.from(f.data);
+    if (f.cmd === 0x53 || f.cmd === 0x2E) assert.deepEqual(d, []);
+    else if (f.cmd === 0x54) assert.deepEqual(d, [0]);
+    else if (f.cmd === 0x41 || f.cmd === 0x44) assert.ok(d.length === 2 && ((d[0] << 8) | d[1]) < 1000);
+    else assert.fail('sent 0x' + f.cmd.toString(16));
   }
 }
 
@@ -82,12 +86,24 @@ test('the CRC and the requests match the frames the bench sent a stock radio', (
 });
 
 test('only reads can be built: writes, sets and the model set are refused before anything is sent', () => {
-  for (const cmd of [0x00, 0x07, 0x09, 0x0B, 0x1D, 0x40, 0x43, 0x49, 0x50, 0x52, 0x55, 0x56, 0x65, 0x67])
-    assert.throws(() => B.request(cmd, 0), /not a read/);
+  for (let cmd = 0; cmd < 256; cmd++)
+    if (![0x2E, 0x41, 0x44, 0x53, 0x54].includes(cmd)) assert.throws(() => B.request(cmd, 0), /not a read/);
   assert.throws(() => B.request(0x41, 1000), /No channel/);
   assert.throws(() => B.request(0x41), /No channel/);
-  assert.deepEqual(Object.keys(B.READS).map(Number).sort((a, b) => a - b), [0x2E, 0x41, 0x44, 0x53, 0x54, 0x66]);
-  assert.ok(Object.isFrozen(B.READS));
+  assert.deepEqual(Object.keys(B.READS).map(Number).sort((a, b) => a - b), [0x2E, 0x41, 0x44, 0x53, 0x54]);
+});
+
+test('no page script can turn a read into a set: the table, its entries, their data and the module are frozen', () => {
+  assert.ok(Object.isFrozen(B.READS) && Object.isFrozen(B) && Object.isFrozen(B.USB_ID));
+  for (const r of Object.values(B.READS)) assert.ok(Object.isFrozen(r) && Object.isFrozen(r.data));
+  assert.throws(() => { B.READS[0x54].data[0] = 1; }, TypeError);
+  assert.throws(() => { B.READS[0x54].data = [1, 4]; }, TypeError);
+  assert.throws(() => { B.READS[0x40] = B.READS[0x41]; }, TypeError);
+  assert.throws(() => { B.request = () => Uint8Array.of(0); }, TypeError);
+  assert.deepEqual(Array.from(B.request(0x54)), Array.from(enc(0x54, [0])));
+  const a = B.request(0x53); a[5] = 0x67;
+  assert.deepEqual(Array.from(B.request(0x53)), Array.from(enc(0x53, [])), 'each request is a fresh copy');
+  assert.deepEqual(B.USB_ID, { usbVendorId: 0x5680, usbProductId: 0x5740 });
 });
 
 test('the frame scanner takes split frames and extra A5, and drops bad checksums and spectrum headers', () => {
@@ -111,7 +127,7 @@ test('a backup reads the model, region, settings and every channel, and the file
   assert.equal(doc.stock_version, 'V3.7.2');
   assert.equal(doc.time, '2026-12-19T12:00:00.000Z');
   assert.deepEqual(doc.region, { value: 3, name: 'ITU_R3' });
-  assert.equal(doc.counter_0x66, 0x01020304);
+  assert.ok(!('counter_0x66' in doc), 'the 0x66 value (likely the chip\'s serial) is neither read nor kept');
   assert.equal(doc.settings.volume, 1);
   assert.equal(doc.settings.cw_0x33, 30);
   assert.equal(Object.keys(doc.settings).length, 30);
@@ -181,24 +197,37 @@ test('a saved file that was changed, cut short or isn\'t a backup is refused in 
   assert.throws(() => B.openBackup(text.replace('"version": 1', '"version": 2')), /format 2/);
 });
 
-test('Web Serial: the port opens, replies feed the link, and close releases everything', async () => {
-  const radio = new FakeStock(), log = [];
+function fakePort(radio, log, signals) {
   const queue = [];
   let wake = null;
   const push = r => { if (wake) { const w = wake; wake = null; w(r); } else queue.push(r); };
   const port = {
     async open(o) { log.push('open ' + o.baudRate); },
+    async setSignals(o) { if (signals) signals(); log.push('lines ' + o.dataTerminalReady + ' ' + o.requestToSend); },
     async close() { log.push('close'); },
-    writable: { getWriter: () => ({ write: b => radio.write(b), releaseLock: () => log.push('writer free') }) },
+    writable: { getWriter: () => ({ write: b => { log.push('write'); return radio.write(b); }, releaseLock: () => log.push('writer free') }) },
     readable: { getReader: () => ({
       read: () => queue.length ? Promise.resolve(queue.shift()) : new Promise(r => { wake = r; }),
       cancel: async () => { push({ done: true }); },
       releaseLock: () => log.push('reader free') }) },
   };
+  return { port, push };
+}
+
+test('Web Serial: DTR and RTS go low before the first byte, and again before the port closes', async () => {
+  const radio = new FakeStock(), log = [];
+  const { port, push } = fakePort(radio, log);
   const conn = await B.connectSerial(port, { timeout: 20, tries: 2 });
   radio.attach({ feed: b => push({ value: b, done: false }) });
-  const id = await conn.link.read(0x53);
-  assert.equal(id[0], 6);
+  assert.equal((await conn.link.read(0x53))[0], 6);
   await conn.close();
-  assert.deepEqual(log, ['open 115200', 'reader free', 'writer free', 'close']);
+  assert.deepEqual(log, ['open 115200', 'lines false false', 'write', 'lines false false', 'reader free', 'writer free', 'close']);
+});
+
+test('Web Serial: when the lines can\'t be set low, the port closes and nothing is written', async () => {
+  const radio = new FakeStock(), log = [];
+  const { port } = fakePort(radio, log, () => { throw new Error('NetworkError'); });
+  await assert.rejects(B.connectSerial(port), e => e.code === 'lines' && /sent nothing/.test(e.message));
+  assert.deepEqual(log, ['open 115200', 'close']);
+  assert.equal(radio.got.length, 0);
 });

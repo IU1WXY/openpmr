@@ -15,8 +15,12 @@
   }
   $('sb-start').addEventListener('click', async () => {
     if (!('serial' in navigator)) { say('This browser can\'t open a serial port. Use Chrome or Edge on a computer.'); return; }
+    if (!$('sb-txoff').checked) { say('Turn SET › TX-EN off on the radio first, then tick the box.'); return; }
     let port;
-    try { port = await navigator.serial.requestPort(); } catch (e) { return; }      // the picker was closed
+    try { port = await navigator.serial.requestPort({ filters: [B.USB_ID] }); } catch (e) {   // only the radio's USB port
+      if (e && e.name === 'NotFoundError') say('No radio was picked. The list shows only a PMR-171 connected by its USB-C port.');
+      return;
+    }
     let conn = null;
     $('sb-start').disabled = true; $('sb-progress').hidden = false; $('sb-progress').value = 0;
     say('Reading the radio...');
