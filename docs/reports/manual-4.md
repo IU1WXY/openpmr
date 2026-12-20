@@ -32,10 +32,17 @@ What decides it, in the code: a row's model mask. `settings.c` rows with `ST_M_N
 - CAT in sandbox (Links, `ST_KEY_NONE + 48`, line 419) and CAT IQ frequency (System, id 315, line 589) have rows on every model's page (mask `A`): not hidden. The docs were wrong: `hidden-settings.md` line 46, `settings-app.md` line 128 (which also contradicted its own table lines 103 and 124) and chapter 4 lines 150 and 195. Fixed; the manual now gives both rows. UHSDR's on-radio menu is out of the build (`pmr171_menu_glue.c` line 4), so the Settings app is the only place.
 - Digital decoding and Text decoder: also on no page, but chapter 4 listed them as settings. Removed from the tables; the hidden table now names them. `hidden-settings.md` doesn't mention them: not added (a design doc, left for the next review).
 
-## Not done (Aram's other findings, 7 to 13)
+## Findings 7 to 13 (second part of the job)
 
-7 (other things that key the radio), 8 (FM tune refusal under test.11), 9 ("24.3 W > 25 W" needs a number over 25; chapter 6 line 26), 10 (A-CALL keys 1 to 4 only, chapter 3 lines 16 and 36), 12 (the 5.50 V refusal has not been seen to act), 13 (one radio: "mine has now transmitted on HF", a972d84a). 11 is done by section 3. Not read for this job: chapters 1, 2, 3, 7-10 beyond the greps.
+Commits (checked with `git show --stat`): chapter 3 `0059d7aa`, chapter 5 and the manual's README `808c6184`, chapter 6 `998d9a09`.
+- 7: agrees. Chapter 5 "Ways to key up" now names VOX (`firmware/vox/vox.h` lines 1-16: USB audio source only, same TX request and check, locks after a refused or ended key-up until turned off and on), the CW beacon (`pmr171_cwtext_glue.c` lines 1-8 and 58), the APRS beacon and the frames a link or the KISS port sends (`pmr171_aprs_glue.c` lines 2-24: the TX check and every protection hold). Not read: the KISS port's own file.
+- 8: agrees. #191 came after test.11, so the bullet under "On test.11" was wrong. It now says test.11 keys such a tune as plain FM and #191, merged since, refuses it.
+- 9: chapter 6's example is now "27.3 W > 25 W" (format from `txprotect.c` `txpr_watt_text`).
+- 10: agrees. `pmr171_uikeys_glue.c` line 949: `UK_A_AUTOCALL` acts only for `o.arg` 1 to 4 (`acall.h` has 8 slots, but the hold sends 1 to 4). Chapter 3 lines 16 and 36 fixed.
+- 12: chapter 6's Supply low row says the refusal has not been seen to act, with Aram's 5.6 V / 6.0 V figures (the review; not checked by me).
+- 13: chapter 5's opening and the manual's README now say two radios; the second keyed on HF on test.11 into a 50 ohm dummy load with no outside wattmeter (issue #15's first comment). The code can't confirm it: that is Aram's report. a972d84a is the merge of #162 (the CAT key-up ending), not a TX test.
+- Not changed: `README.md` (the repository's) lines 25, 94 and 103 still say one radio, the owner's own; for the owner to decide.
 
 ## Next
 
-Fix findings 7 to 10, 12 and 13, then ask Aram to review again. Defaults still owed: FM deviation and the rest under "Not settled".
+Ask Aram to review again. Defaults still owed: FM deviation and the rest under "Not settled".
