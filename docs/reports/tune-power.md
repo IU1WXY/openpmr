@@ -70,5 +70,12 @@ All stay on (the SWR trip only over its tune limit since fix-133-tune, below): e
 4. Tests from clean on 6cda038b: test_txprotect ok (0 failed), test_tuner 1294 checks 0 failed, test_tune_glue 0 failed, test_settings 6433173 checks 0 failed, test_fmapp ok, test_meters ok (0 failures), test_oproto 0 failed.
 5. Point 4 still owed: a merge check was running, so panelsim waited.
 
+## fix-133-16 (Aram's review of #133 at 31071126)
+
+1. rlykeys: 33ce50b7. The scene compared long TUNE's text with the engine's "Tuning: TUNE stops"; it now wants the glue's "Tuning, lowest power: TUNE stops" (the sim has no measured step, so `level_for` gives the lowest). The "at tune step" variant is not drawn by any scene.
+2. The "Bypassed" width: 7e93e903 (the walk, in the `set` scene), 9a6d9f3e (the texts). Not fitting: the row draws label, 8 px and value in 14 px bold at most 312 px (the value right-aligned, over the label when wider). "Bypassed: tune power not measured here" takes 438 px and "Bypassed: too little power to tune" 405, both past 312 (the label "Tuner state" takes the rest). Shortened in every copy: "Too little power to tune" is now "Low power" (tuner.c, test_tuner.c, oproto.h's comment, the tester guide, the CHANGELOG), and "Tune power not measured here" (never returned since fix-133-10) is "No tune step". The walk (`tuner_state_width_walk`, `set` scene) fails on these two ends past 312 px and lists every end's width in `build/panelsim/set.man`.
+3. Still too wide, not changed (older texts, not this PR's, or also a spoken message): "Bypassed: no tune in FM from 28 MHz" (413 px; #191's, also test_tune_glue's `say`), "outside the tuner's range" (413), "no tuner on this model" (388), "TX not allowed here" (363), "protection tripped" (355), "bypass within limit" (363), "bad tuner setting" (346), "power not lowest" and "no forward power" (338), "radio left TX" (313). They overlap the label in the row. For the owner or Aram to decide: shorten them too, or let the row use the smaller font for the label.
+4. Tests on 9a6d9f3e: panelsim 135/135 scenes pass (run 4, the whole set; 134/135 before, rlykeys the one that failed); test_tuner 1294 checks 0 failed; test_tune_glue 0 failed; test_oproto 0 failed (host builds in firmware/build, no merge check running).
+
 ## Next
-Panelsim render of "Bypassed: tune power not measured here" (38) and "Bypassed: too little power to tune" (34) in the Tuner state row, once no merge check runs; shorten if cut. Then `tools/build-uhsdr.sh firmware-pmr171` (the coordinator).
+The coordinator builds `tools/build-uhsdr.sh firmware-pmr171`; Aram re-reviews points 1 and 2 (the FM text and the older long texts in item 3 are open).
