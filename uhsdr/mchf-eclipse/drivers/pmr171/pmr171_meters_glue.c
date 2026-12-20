@@ -64,6 +64,16 @@ int Pmr171Meters_Tick(uint32_t ms)
     return changed;   /* the low-battery setting does not act yet */
 }
 
+int Pmr171Meters_SwrLive(void)
+{
+    return Pmr171Meters_State()->trip_swr_live;
+}
+
+int Pmr171Meters_VuUncal(void)
+{
+    return meters_vu_uncal(Pmr171Meters_State()->b);
+}
+
 int Pmr171Meters_UpdatePowerAndVSWR(void)
 {
     meters_t *m = Pmr171Meters_State();
@@ -100,14 +110,15 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
             .fwd_trim = trim, .meter_scale = m->meter_scale,
         };
         meters_txlast_reading(&pmr171_txlast, &m->pwr, &d);
-    }
+    } else
+        meters_txlast_idle(&pmr171_txlast, &m->pwr);   /* txlast-raw: the detectors' rest counts */
     /* the meter shows the trimmed SWR (the stock's rule, which only lowers it; its
      * gate flag ts+0x143 is not traced); the trip keeps the untrimmed one, the larger */
     /* with a tuner, the band trim applies only matched, in TX (tun_trim_applies) */
     float shown = Pmr171Tuner_TrimApplies(ts.txrx_mode == TRX_MODE_TX)
                 ? eepromcal_swr_trimmed(m->pwr.swr, eepromcal_swr_trim(&pmr171_cal_bands, band), band) : m->pwr.swr;
     swrm.vswr = shown >= 1.0f ? shown : 1.0f;   /* clamped only for the bar and UHSDR's uses */
-    Pmr171TxProtect_SwrResult(m->trip_swr, m->trip_fwd_w);  /* the SWR and watt trips count results; NaN counts as over */
+    Pmr171TxProtect_SwrResult(m->trip_swr, m->trip_fwd_w, m->trip_fwd_x1_w);  /* the SWR and watt trips count results; NaN counts as over */
     Pmr171SwrSweep_Reading(m->pwr.fwd_w, m->pwr.rev_w);
     Pmr171Tuner_Reading(m->pwr.fwd_w, m->pwr.rev_w);
     Pmr171TxCarrier_Reading(m->loop_fwd_w);   /* txc-fm-digi-2: the FM power loop; fm-10m: the stock's F, x1 */
