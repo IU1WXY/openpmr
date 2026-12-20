@@ -174,7 +174,9 @@ static uint16_t push_reads;
 static uint32_t push_ms;
 #endif
 static tun_result_t end_res;
-static char status[24];
+static tun_result_t byp_res;   /* fix-133-12: the last run's end when it left the relays at bypass; any relay move clears it */
+static char end_note[48];
+static char status[48];
 static uint32_t change_n;
 
 /* fix-83-6 (PR #83 review, point 1): the match is picked by the frequency the radio transmits on, not the
@@ -232,6 +234,17 @@ static void cfg_now(tun_cfg_t *c)
     c->trip_x100 = (uint16_t)((th >= TXPR_SWR_MIN && th <= TXPR_SWR_MAX ? th : TXPR_SWR_MIN) * 100u);
 }
 
+/* fix-133-12 (Aram's review of #133 at 819921e5): #191's test, the txcarrier glue's FM from 28 MHz refusal
+ * (txc_fm_hi: FM, 2.5 kHz deviation, dial at or above TXC_FM_HI_HZ) as a tune's key-up would meet it */
+static int tune_fm_hi(void *ctx, uint32_t hz)
+{
+    (void)ctx;
+    Pmr171TxCarrier_TuneKeyUp(1);
+    const int r = Pmr171TxCarrier_FmHiRefused(hz);
+    Pmr171TxCarrier_TuneKeyUp(0);
+    return r;
+}
+
 static int setup(void)
 {
     if (!inited) {
@@ -240,7 +253,7 @@ static int setup(void)
             return 0;
         tun_cfg_t c;
         cfg_now(&c);
-        const tun_port_t p = { check, NULL };
+        const tun_port_t p = { check, NULL, tune_fm_hi };
         tun_init(&tn, lay, &c, &p);
         Pmr171Tuner_LoadMatches();   /* the record, read once (the config is loaded by now) */
         /* expander_start_ms keeps both rows only when the start-up sequence ran: the
@@ -255,6 +268,8 @@ static int setup(void)
 
 static void apply(const tun_out_t *o)
 {
+    if (o->relays_changed)
+        byp_res = TUN_RES_NONE;
     if ((o->relays_changed || o->state == TUN_BYPASSED) && rly.failed == TUN_RLY_OK)   /* failed: kept at the bypass */
         rly.want = o->relays;
     if (o->changed)
@@ -308,6 +323,7 @@ static void end_tune(void)
     ts.tune_power_level = saved_level;
     tuning = 0;
     end_res = tn.result;
+    byp_res = tn.state == TUN_BYPASSED ? tn.result : TUN_RES_NONE;   /* fix-133-12 */
     if (end_res == TUN_RES_MATCHED || end_res == TUN_RES_BYPASS_OK)   /* tuner-stock-search: bypass kept, the band's match cleared */
         rec_dirty = 1;   /* written after the unkey */
     change_n++;
@@ -430,7 +446,8 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             ts.tune = RadioManagement_Tune(false);
         if (tn.state != TUN_TUNING || tn.result != TUN_RES_NONE) {
             end_tune();
-            say = tn.result == TUN_RES_STOP && wall_ms > tn.cfg.time_limit_ms + 3000u ? "Tune: time limit" : tun_result_text(tn.result);
+            say = tn.result == TUN_RES_STOP && wall_ms > tn.cfg.time_limit_ms + 3000u ? "Tune: time limit"
+                : byp_res != TUN_RES_NONE ? tun_end_text(byp_res, 1, end_note, sizeof end_note) : tun_result_text(tn.result);
         }
     } else {
         stop_req = 0;
@@ -510,6 +527,8 @@ const char *Pmr171Tuner_StatusText(void)
         else
             snprintf(status, sizeof status, "Matched");
     }
+    else if (byp_res != TUN_RES_NONE)   /* fix-133-12: the last tune ended here: why */
+        tun_end_text(byp_res, 1, status, sizeof status);
     else
         snprintf(status, sizeof status, "Bypassed");
     return status;

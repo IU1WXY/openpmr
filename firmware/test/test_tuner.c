@@ -187,7 +187,7 @@ static void setup(tun_t *t, pctx_t *pc, const tun_cfg_t *c)
 {
     memset(pc, 0, sizeof *pc);
     txp_settings_default(&pc->pol);
-    tun_port_t port = { pcheck, pc };
+    tun_port_t port = { pcheck, pc, NULL };
     tun_init(t, L, c, &port);
 }
 
@@ -466,6 +466,29 @@ static void tk(tun_in_t *in, tun_out_t *out, int rd, double swr)
     in->tripped = TXPR_OK; in->ptt = 0; in->stop_key = 0;
     in->reading = rd && in->keyed; in->fwd_w = 1.0f; in->rev_w = (float)(g * g);
     tun_tick(&T, in, out);
+}
+
+static int fm_hi_at(void *ctx, uint32_t hz) { (void)ctx; return hz >= 28000000u; }
+
+/* fix-133-12: FM from 28 MHz refused at the start, before any relay moves; a bypassed end says so */
+static void test_fm_hi(void)
+{
+    pctx_t pc;
+    tun_cfg_t c;
+    tun_cfg_default(&c);
+    setup(&T, &pc, &c);
+    T.port.fm_hi = fm_hi_at;
+    CHECK(tun_start_check(&T, 28400000u) == TUN_RES_FM_HI && tun_start(&T, 28400000u) == TUN_RES_FM_HI
+          && T.state != TUN_TUNING, "FM at 28.4 MHz: refused at the start");
+    CHECK(!strcmp(tun_result_text(TUN_RES_FM_HI), "No tune in FM from 28 MHz"), "FM from 28 MHz: its text");
+    CHECK(tun_start(&T, 14200000u) == TUN_RES_NONE && T.state == TUN_TUNING, "14.2 MHz: started");
+    char b[48];
+    CHECK(!strcmp(tun_end_text(TUN_RES_LOW_POWER, 1, b, sizeof b), "Bypassed: too little power to tune"), "%s", b);
+    CHECK(!strcmp(tun_end_text(TUN_RES_NO_MATCH, 1, b, sizeof b), "Bypassed: no match"), "%s", b);
+    CHECK(!strcmp(tun_end_text(TUN_RES_PTT, 1, b, sizeof b), "Bypassed: PTT pressed"), "%s", b);
+    CHECK(!strcmp(tun_end_text(TUN_RES_MATCHED, 1, b, sizeof b), "Matched"), "%s", b);
+    CHECK(!strcmp(tun_end_text(TUN_RES_NO_MATCH, 0, b, sizeof b), "No match: bypassed"), "%s", b);
+    CHECK(!strcmp(tun_end_text(TUN_RES_LOW_POWER, 1, b, 9), "Bypassed"), "short buffer: %s", b);
 }
 
 int main(void)
@@ -1274,6 +1297,7 @@ int main(void)
 
     test_mem();
     test_tune_power();
+    test_fm_hi();
     printf("test_tuner: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

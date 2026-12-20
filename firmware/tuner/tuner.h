@@ -152,6 +152,7 @@ typedef enum {
     TUN_RES_BYPASS_OK,    /* the stock's search: bypass read within the accept limit, no set better: bypassed */
     TUN_RES_NO_STEP,      /* not returned since fix-133-10 (no row tunes at step 1); kept so TUNER_STATE's end codes stay */
     TUN_RES_LOW_POWER,    /* fix-133-11: the band table has no row and a dwell read forward under TUN_MIN_CALC_W */
+    TUN_RES_FM_HI,        /* fix-133-12: FM from 28 MHz (tun_port_t.fm_hi, #191's test): refused at the start, nothing moved */
     TUN_RES_COUNT
 } tun_result_t;
 
@@ -160,6 +161,9 @@ typedef struct {
      * switch's selection, in the mode the tune keys). */
     txp_result_t (*check)(void *ctx, uint32_t hz);
     void *ctx;
+    /* fix-133-12: 1 when a tune at hz would key FM from 28 MHz (the glue: Pmr171TxCarrier_FmHiRefused with the
+     * tune flag set, #191's test); NULL: never.  Asked at the start, before any relay moves or key-up. */
+    int (*fm_hi)(void *ctx, uint32_t hz);
 } tun_port_t;
 
 typedef struct {
@@ -258,6 +262,9 @@ _Bool        tun_decode(const tun_layout_t *lay, uint32_t relays, uint8_t *side,
                         uint8_t *l_mask, uint8_t *c_mask);   /* 0: bypassed */
 uint16_t     tun_swr_x100(float fwd_w, float rev_w);
 const char  *tun_result_text(tun_result_t r);
+/* fix-133-12: a tune's end in words: "Bypassed: <reason>" when it ended with the relays at bypass (the
+ * reason's own ": bypassed" dropped), else the reason's text.  Writes buf (n bytes) and returns it. */
+const char  *tun_end_text(tun_result_t r, int bypassed, char *buf, unsigned n);
 /* The tuner memory.  pick: the slot tun_recall switches in at hz (-1 none); in_reach: within its reach. */
 int          tun_mem_pick(const tun_t *t, uint32_t hz, _Bool *in_reach);
 uint32_t     tun_mem_hz(const tun_match_t *m);       /* 0: carried over (anywhere on its band) */

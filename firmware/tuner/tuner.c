@@ -1,5 +1,6 @@
 /* tuner: see tuner.h. */
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 #include "tuner.h"
 
@@ -555,6 +556,7 @@ tun_result_t tun_start_check(tun_t *t, uint32_t hz)
     if (!t->port.check) { t->refused = TXP_REFUSED_HW_BOUND; return TUN_RES_POLICY; }
     t->refused = t->port.check(t->port.ctx, hz);
     if (t->refused != TXP_OK) return TUN_RES_POLICY;     /* nothing tuned, nothing moved */
+    if (t->port.fm_hi && t->port.fm_hi(t->port.ctx, hz)) return TUN_RES_FM_HI;   /* fix-133-12: refused at once */
     return TUN_RES_NONE;   /* fix-133-10: no row in the band table tunes at step 1 (tun_tune_step) */
 }
 
@@ -791,8 +793,25 @@ const char *tun_result_text(tun_result_t r)
         "PTT pressed", "Power not lowest", "Radio left TX", "No forward power",
         "No tuner on this model", "Outside the tuner's range", "Tuning", "Bad tuner setting",
         "Bypass within limit", "Tune power not measured here", "Too little power to tune",
+        "No tune in FM from 28 MHz",
     };
     return (unsigned)r < TUN_RES_COUNT ? txt[r] : "?";
+}
+
+const char *tun_end_text(tun_result_t r, int bypassed, char *buf, unsigned n)
+{
+    const char *s = tun_result_text(r);
+    if (!n) return buf;
+    if (!bypassed || r == TUN_RES_NONE || r == TUN_RES_MATCHED || r == TUN_RES_RECALLED) {
+        snprintf(buf, n, "%s", s);
+        return buf;
+    }
+    static const char tail[] = ": bypassed";
+    size_t len = strlen(s);
+    if (len >= sizeof tail - 1 && !strcmp(s + len - (sizeof tail - 1), tail)) len -= sizeof tail - 1;
+    const int lower = len > 1 && s[0] >= 'A' && s[0] <= 'Z' && s[1] >= 'a' && s[1] <= 'z';   /* not "PTT" or "TX" */
+    snprintf(buf, n, "Bypassed: %c%.*s", lower ? s[0] - 'A' + 'a' : s[0], (int)(len ? len - 1 : 0), s + 1);
+    return buf;
 }
 
 /* ---- the relay planner ------------------------------------------------------ */

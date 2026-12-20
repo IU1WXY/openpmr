@@ -72,11 +72,13 @@ static void fresh(void)
 {
     tun_cfg_t c;
     tun_cfg_default(&c);
-    tun_port_t p = { check, NULL };
+    tun_port_t p = { check, NULL, NULL };
     tun_init(&tn, tun_layout(TUN_PMR171, 1), &c, &p);
     memset(&rly, 0, sizeof rly);
     pend_start = 0; end_res = TUN_RES_NONE; change_n = 0; forgets = 0; verdict = TXP_OK;
 }
+
+static int fm_hi_at(void *ctx, uint32_t hz) { (void)ctx; return hz >= 28000000u; }
 
 int main(void)
 {
@@ -172,6 +174,15 @@ int main(void)
     tun_tick(&tn, &s, &o);
     CHECK(!tun_swr_trip_held(&tn) && !tick_in().swr_tune, "the tune stopped: swr_tune off");
 
+    {   /* fix-133-12: FM from 28 MHz refused by start_tune before any relay moves, with its own reason */
+        fresh();
+        tn.port.fm_hi = fm_hi_at;
+        rly.want = 0x5u;
+        const char *say = start_tune(28400000u);
+        CHECK(say && !strcmp(say, "No tune in FM from 28 MHz") && end_res == TUN_RES_FM_HI && end_res == 20
+              && !pend_start && !forgets && rly.want == 0x5u, "FM at 28.4 MHz: refused, nothing moved (%s)", say ? say : "started");
+        CHECK(start_tune(14200000u) == NULL && pend_start == 1, "FM rule off below 28 MHz: started");
+    }
     printf("test_tune_glue: %d failed\n", fails);
     return fails != 0;
 }
