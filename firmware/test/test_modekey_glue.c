@@ -85,8 +85,16 @@ int main(void)
     struct cat_rsel w = { CAT_RM_DIGI, 0, 0 };
     ts.dmod_mode = DEMOD_USB; ts.digi_lsb = 0; auto_lsb = 1;
     CHECK(Pmr171Cat_ModeApply(&w, 0) == 1 && ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 0);
-    ts.dmod_mode = DEMOD_USB; ts.digi_lsb = 1; auto_lsb = 0;   /* the user's LSB above 10 MHz */
-    CHECK(Pmr171Cat_ModeApply(&w, 0) == 1 && ts.digi_lsb == 1);
+    /* sb-digi round 2 (the coordinator's decision, 20 Dec 2026): no side named gives plain DIGI its own pick, never the
+     * side another mode left in ts.digi_lsb; round 3 kept that side because DIGI had no pick of its own then */
+    ts.dmod_mode = DEMOD_USB; ts.digi_lsb = 1; auto_lsb = 0;   /* an LSB left over, above 10 MHz */
+    CHECK(Pmr171Cat_ModeApply(&w, 0) == 1 && ts.digi_lsb == 0);   /* DIGI's own: USB, none picked */
+    sb_mem[UK_MD_RTTY] = 2u; ts.dmod_mode = DEMOD_USB; ts.digital_mode = DigitalMode_RTTY; ts.digi_lsb = 1;   /* after RTTY on LSB */
+    CHECK(Pmr171Cat_ModeApply(&w, 0) == 1 && ts.digital_mode == DigitalMode_None && ts.digi_lsb == 0);
+    CHECK(sb_mem[UK_MD_DIGI] == 0 && sb_mem[UK_MD_RTTY] == 2u);   /* not counted as a pick */
+    sb_mem[UK_MD_DIGI] = 2u; ts.dmod_mode = DEMOD_USB; ts.digi_lsb = 0;   /* DIGI's own LSB, a USB left over */
+    CHECK(Pmr171Cat_ModeApply(&w, 0) == 1 && ts.digi_lsb == 1 && sb_mem[UK_MD_DIGI] == 2u);
+    sb_mem[UK_MD_DIGI] = 0; sb_mem[UK_MD_RTTY] = 0; ts.digital_mode = DigitalMode_None;
     ts.dmod_mode = DEMOD_USB; ts.digi_lsb = 0; auto_lsb = 0; w.digi_lsb = 1;
     CHECK(Pmr171Cat_ModeApply(&w, 1) == 1 && ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1);
     /* round 3, SSTV: sends on LSB as on USB, with the digital source; never on FM; its audio isn't mirrored */

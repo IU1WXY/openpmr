@@ -8,6 +8,7 @@
 #include "codec.h"   /* Codec_VolumeLineOut: HVOL (dead-settings) */
 #include "pmr171_chanui_glue.h"
 #include "pmr171_cat_glue.h"
+#include "pmr171_modekey_glue.h"   /* sb-digi: Pmr171ModeKey_DigiStart */
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_fm_glue.h"
 #include "pmr171_compass_glue.h"
@@ -229,10 +230,13 @@ int Pmr171Cat_ModeApply(const struct cat_rsel *want, int digi_named)
     if (!cat_rsel_set(&now, &w, en, ts.iq_freq_mode != FREQ_IQ_CONV_MODE_OFF)) // tx-vu-2: FM needs the I/Q shift
         return 0;
     const uint8_t d = Pmr171Cat_ModeDemod(now.mode);
-    if (d == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI)
+    const int into_digi = d == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI;
+    if (into_digi)
         ts.digital_mode = DigitalMode_None;
     ts.cw_lsb = false;   /* sideband-free round 5: CW's one side, whatever the wire said */
     ts.digi_lsb = now.digi_lsb;
+    if (into_digi && !digi_named)
+        Pmr171ModeKey_DigiStart();   /* sb-digi: plain DIGI's own pick, USB until one, never a side another mode left */
     RadioManagement_SetDemodMode(d);
     return 1;
 }
