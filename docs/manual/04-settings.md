@@ -37,11 +37,11 @@ Gap: the design lists ranges and defaults, not the final help text. Where a row 
 | Linked view | never, when linked | never |
 | Screen layout | 1/3, 2/5, 1/2, waterfall only, spectrum only | 2/5 |
 | Apps shown | all, used ones first | all |
-| Key light; LED brightness | off, on; 0-5 | off; 5 |
-| Signal in dBm | off, UHSDR's two dBm readouts | off |
-| Spectrum speed, waterfall speed, waterfall colours | UHSDR's choices | factory |
-| Scope smoothing; scope AGC rate | 1-20; 1-50 | factory |
-| Waterfall contrast; waterfall step | 10-225; 1-5 | factory |
+| Key light; LED brightness | off, on; 0-5 | on; 5 |
+| Signal in dBm | off, dBm, dBm/Hz | off |
+| Spectrum speed; waterfall speed; waterfall colours | 0 (off) to 30; 0 (off) to 30; grey, hot and cold, rainbow, blue, grey inverted | 5; 10; grey |
+| Scope smoothing; scope AGC rate | 1-20; 1-50 | 4; 25 |
+| Waterfall contrast; waterfall step | 10-225 in 5; 1-5 | 120; 2 |
 | TX carrier colour | 0-18 | grey 4 |
 | S-meter attack; decay | 1-100 | 50; 5 |
 | TX meter | SWR, audio, ALC | SWR |
@@ -51,12 +51,12 @@ Gap: the design lists ranges and defaults, not the final help text. Where a row 
 
 | Setting | Values | Default |
 |---|---|---|
-| Key beep; beep pitch | off, 1-20; Hz | 10 |
+| Key beep; beep pitch | off, 1-20; 200-3000 Hz in 25 | 10; 1000 Hz |
 | Volume limit; handset volume | UHSDR's; 50-80 in 2 | 16; 64 |
-| Line out level | UHSDR's | factory |
+| Line out level | 1-80 | 73 |
 | RX bass, treble | -20 to 20 dB | 2, 0 |
 | RX EQ 500 Hz, 1 kHz, 2 kHz | -20 to 20 dB | 0 |
-| Bluetooth volume, mic, music | 0 up | factory |
+| Bluetooth volume, mic, music | 0-15 | 5, 5, 15 |
 | Broadcast FM: on, station, volume | moved to the Broadcast FM group (section 13) | |
 
 The design says handset volume defaults to 73. The default changed to 64, and a store that held 73 loads 64 once.
@@ -75,12 +75,12 @@ Most rows here are amber: refused while transmitting. VOX, the TX compressor and
 | PA temp limit | 40-70 °C | 70 |
 | Power meter scale | 50-5000 % | 100 |
 | SWR trip | 2-10, never off | 3 |
-| Tune power | UHSDR's levels, keep current | keep current |
-| Mic gain; line in gain; mic or line | UHSDR's | factory |
+| Tune power | steps 25 down to 1, or as TX power | as TX power |
+| Mic gain; line in gain; TX audio from | 2-99; 3-31; mic, line in left, line in right, USB audio, USB I/Q | 15; 12; mic |
 | TX compressor | off, 1-10 | off |
 | TX bass, treble; TX EQ 500 Hz, 1 kHz, 2 kHz | -20 to 5 dB; -20 to 20 dB | 4, 4; 0 |
-| VOX; VOX level | off, on; 0-100 | off; 1 |
-| Mic type | electret, dynamic | factory |
+| VOX; VOX level | off, on; 0 (off) to 100 % | off; 10 |
+| Mic type | electret, dynamic | electret |
 | TX audio filter | standard, soprano, tenor, bass | standard |
 | SSB TX filter; AM TX filter | off, on | on |
 | TX mutes line out | off, on | off |
@@ -91,32 +91,36 @@ The Power meter scale and PA temp limit rows are not in the design. Power meter 
 
 | Setting | Values | Default |
 |---|---|---|
-| Tuning step | 1 Hz to 1 MHz, 7 steps (test.11 starts at 100 Hz and adds 50 Hz) | 100 Hz |
-| AGC; AGC threshold; AGC hang, slope, decay times | UHSDR's | factory |
-| NB level; NB time | UHSDR's | 0; factory |
-| NR strength; NR type; LMS gain | UHSDR's; spectral, leaky LMS | factory; spectral |
-| Notch width; notch speed | 10-600 Hz; 0-40 | factory |
+| Tuning step | 1 Hz, 10 Hz, 50 Hz, 100 Hz, 1 kHz, 10 kHz, 100 kHz, 1 MHz (8 steps; test.11 starts at 100 Hz and adds 50 Hz) | 100 Hz |
+| AGC; AGC hang; AGC slope | very long, long, slow, medium, fast, off; off, on; 0-200 | slow; off; 70 |
+| AGC decay (very long, long, slow, medium, fast); AGC hang decay | 100-5000 ms in 10 | 4000, 2000, 500, 250, 50 ms; 500 ms |
+| AGC threshold | -20 to 120 dB | factory |
+| NB level; NB time | 0-15; 0-1000 ms in 10 | 0; 0 |
+| NR strength; NR type; LMS gain | 1-200 in 5; spectral, leaky LMS; 1-1000 | 160; spectral; 50 |
+| Notch width; notch speed | 10-600 Hz; 0-40 | 80 Hz; 10 |
 | SSB edges; CW edges | 0-1000 and 1000-5000 Hz; 0-1500 and 200-2000 Hz | 300 and 2700; 500 and 1000 |
-| Band pull; keep out-of-band frequency | off, on | factory |
+| Band pull; keep out-of-band frequency | off, on | off; factory |
 | Receive filter model | 0-7, not set | the board's (6 on the PMR-171) |
-| SAM lock range, step response, PLL bandwidth, fade leveler | UHSDR's ranges | factory |
+| SAM lock range; step response; PLL bandwidth; fade leveler | 50-8000 Hz in 10; 1-100; 15-1000 Hz in 5; off, on | 2500 Hz; 65; 250 Hz; on |
 | Dynamic tuning; smooth tuning | off, on | off; off |
 
 ### 5 Modes
 
 | Setting | Values | Default |
 |---|---|---|
-| CW: speed, keyer, weight, pitch, sidetone level, paddles reversed, TX-to-RX delay | 5-48 wpm; iambic B, iambic A, straight, ultimatic; 50-150 %; 400-2000 Hz; 0-15; off, on; 0-500 ms | factory |
-| CW: decoder, threshold, practice, break-in | off, on | factory; off |
+| CW: speed, keyer, weight, pitch, sidetone level, paddles reversed, TX-to-RX delay | 5-48 wpm; iambic B, iambic A, straight, ultimatic; 50-150 %; 400-2000 Hz; 0 (off) to 15; off, on; 0-500 ms in 10 | 20 wpm; iambic B; 100 %; 750 Hz; 5; off; 80 ms |
+| CW: decoder, practice | off, on | on; off |
+| CW: decoder threshold; decoder block | 1000-50000 in 500; 8-128 | 32000; 88 |
+| CW: break-in | shown, not a choice: semi | semi |
 | FM: squelch, deviation, TX tone, RX tone, tone burst | 0-20; 2.5, 5 kHz; off, 67.0-254.1 Hz; off, 1750, 2135 Hz | 12; factory; off |
-| FreeDV: submode, squelch | UHSDR's | factory; off |
-| FT8: decoding, TX watchdog, station (call and grid, text) | UHSDR's; text | factory; empty |
-| Olivia: pair, centre | 16 pairs; 500-2500 Hz | factory |
+| FreeDV: submode, squelch | 1600, 700D; off, on | factory; off |
+| Digital decoding; FT8 TX watchdog; FT8 station (call and grid, text) | off, FT8, FT4, JS8, JS8 fast, JS8 turbo, JS8 slow, WSPR, Olivia; 1-30 min; text | off; 6 min; none |
+| Olivia: pair, centre | 16 pairs; 500-2500 Hz | factory; 1500 Hz |
 | WeFax: lines a minute, IOC; text decoder | 60, 90, 120, 240; 576, 288 | 120; 576 |
 | CW offset | TX, RX, shift | factory |
 | CW beacon: on, mode, dot length | off, on; off, QRSS, DFCW; 1-120 s | off; off; 3 s |
 | Koch trainer: on, lesson, speed, overall speed | off, on; 1-39; 5-60 wpm; none, 1-60 | off; 1; 20; none |
-| LSB/USB auto | off, on, on with USB on 60m | factory |
+| LSB/USB auto | off, on, on with USB on 60m | on with USB on 60m |
 | AM on Mode; CW on Mode; Digital on Mode; FM on Mode; SAM on Mode | off means the MODE key skips that mode | on, on, on, off, off |
 | CW decoder: noise cut, spike cut, 3 Goertzel, tune helper, LED | off, on | on, off, off, on, on |
 
@@ -135,21 +139,21 @@ Range (the band, two channels, the channel list), from and to (1-1000), what to 
 | Daylight time (adds one hour to the clock shown) | off, on | off |
 | Time zone (the clock shown only) | -12:00 to +14:00 in 15 min | UTC |
 | Time (shown when set by hand) | hour, minute, second | |
-| GPS; grid shown | off, on | factory |
-| APRS beacon, SSID, path, symbol; KISS TNC | UHSDR's; off, on | factory |
+| GPS; grid from GPS | off, on | on; on |
+| APRS beacon, SSID, path, symbol; KISS TNC | off or 1-60 min; 0-15; none, WIDE1-1, WIDE1-1,WIDE2-1; car, house, walker, bicycle, truck, boat; off, on | off; 9; WIDE1-1; car; off |
 | GPS sets the clock | off, on | on |
 
 GPS, FT8, FT4, WSPR, JS8 and logs always keep UTC.
 
 ### 8 Links
 
-USB to the PC (audio or SDR), RS-232 CAT (a list; its choices show on the radio), PTT by USB RTS (off by default; it goes through the same TX rules and protections), USB control. CAT in sandbox is hidden (see below).
+USB to the PC (receive audio, the default, or I/Q for SDR), RS-232 CAT (off, stock baud, 4800, 9600, 19200, 38400, 57600 or 115200; the default is the stock baud), PTT by USB RTS (off by default; it goes through the same TX rules and protections), USB control. CAT in sandbox is hidden (see below).
 
 USB control: "Allow" by default on USB only. Bluetooth and other links still ask. "Ask on the radio" brings the question back.
 
 ### 9 Radio
 
-Fan on at (30-70 °C, default 45) and fan follows temperature (default on). Antenna tuner (off by default; its tunes are held off while the relays are untested), Auto tune at SWR (off by default; SWR 1.4 to 8.0), Tuner accepts SWR (1.5 to 8.0), Tuner search (the stock's, which stops at the first match, or a longer one that goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, and Tuner state (read only). Low voltage at (3.0 to 15.6 V). Coming: pull request #135 keeps Auto tune at SWR off by default and makes an auto tune start only from a reading of at least 0.25 W forward, so a pause in SSB no longer starts one. It is a draft, not in any build.
+Fan on at (30-70 °C, default 45) and fan follows temperature (default on). Antenna tuner (off by default; its tunes are held off while the relays are untested), Auto tune at SWR (off by default; SWR 1.5 to 8.0), Tuner accepts SWR (1.5 to 8.0), Tuner search (the stock's, which stops at the first match, or a longer one that goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, and Tuner state (read only). Low voltage at (3.0 to 15.6 V). Coming: pull request #135 keeps Auto tune at SWR off by default and makes an auto tune start only from a reading of at least 0.25 W forward, so a pause in SSB no longer starts one. It is a draft, not in any build.
 
 ### 10 Crypt and hopping
 
@@ -169,7 +173,7 @@ A-CALL mode (CW, RTTY or PSK31; the radio must be in that mode), A-CALL count (1
 
 ### 13 Broadcast FM
 
-Broadcast FM (off at power-up; PTT or any TX turns it off first), FM station (87.5 to 108.0 MHz in 100 kHz), FM volume (0 to 15). This is the RADIO app's receiver. State: built, not seen on a radio.
+Broadcast FM (off at power-up; PTT or any TX turns it off first), FM station (87.5 to 108.0 MHz in 100 kHz, default 93.8), FM volume (0 to 15, default 6). This is the RADIO app's receiver. State: built, not seen on a radio.
 
 State of the Settings app: works in part. It was seen on a radio with its help text and Handset volume 64 (10 Dec 2026), and some screens still have drawing faults (README). The rows added since are built, not seen. The dBm display, Clock seconds, Daylight time and the tuning step starting at 100 Hz are built, not yet seen on a radio.
 
