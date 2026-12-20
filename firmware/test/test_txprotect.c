@@ -10,6 +10,7 @@
 #include <string.h>
 #include "txprotect.h"
 #include "meters.h"
+#include "eepromcal.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -433,6 +434,28 @@ static void test_swr_watt(void)
     CHECK(out.unkey && n == 25, "SWR over under the floor, watt over: a trip at 25, no later (%u)", n);
 }
 
+/* range-1-hold (issue #15): on a range-1 radio the drive now rises past step 12 (a row of 40: the issue's
+ * 40 m, 0.1056 at step 12). txprotect takes no step (txpr_in_t): the watt and SWR trips act on the
+ * reading alone, so one check of each covers every step 13-25 (PR #105 review) */
+static void test_range1_above12(void)
+{
+    eepromcal_hfp_t t;
+    memset(&t, 0, sizeof t);
+    t.row_ok = 1u; t.row[3] = 40u;
+    float f12 = 0.0f;
+    CHECK(eepromcal_hfp_factor(EEPROMCAL_MODEL_PMR171, 2, &t, 3, 1, 12, &f12), "range 1, step 12: a drive");
+    for (uint8_t s = 13; s <= 25; s++) {
+        float f = 0.0f;
+        CHECK(eepromcal_hfp_factor(EEPROMCAL_MODEL_PMR171, 2, &t, 3, 1, eepromcal_hfp_step(s, 1), &f) && f > f12,
+              "range 1, step %u: drive %.4f above step 12's %.4f", s, f, f12);
+    }
+    fresh(); swr_auto = 0; in.watt_w = 21; in.freq_hz = 7200000u; tick(); key();
+    watt(21.0f, 25); CHECK(!out.unkey, "range 1: at the 21 W limit, still keyed");
+    watt(21.5f, 25); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_WATT_HIGH, "range 1: watt trip");
+    fresh(); in.freq_hz = 7200000u; tick(); key();
+    swr(3.5f, 25); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_VSWR_HIGH, "range 1: SWR trip");
+}
+
 static void test_step_down(void)
 {
     fresh(); tick(); key();
@@ -692,6 +715,7 @@ static void test_meters_fed(void)
 
 int main(void)
 {
+    CHECK(TXPR_WATT_HF_DEFAULT == 25 && txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT)->vu_watt_cap_w == 6, "the watt protection: 25 W by default (17 Dec 2026), V/UHF cap 6 W");
     test_meters_fed();
     test_temp();
     test_temp_setting();
@@ -703,6 +727,7 @@ int main(void)
     test_swr_floor();
     test_watt();
     test_swr_watt();
+    test_range1_above12();
     test_step_down();
     test_timer();
     test_unknown();
