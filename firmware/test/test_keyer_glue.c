@@ -510,6 +510,24 @@ int main(void)
     Pmr171Keyer_Send(0, 1);
     pass(12000 + 2 * (KEYER_LOOP_GAP_MS_MIN - 2000));
     CHECK(requests == 3 && Pmr171Keyer_Why() == KEYER_WHY_CAP, "no move: the loop runs to its cap (%d)", requests);
+    /* Aram's note on #171: in split the dial may read the TX frequency a pass after TX drops: no move then */
+    fresh();
+    {
+        const uint32_t f0 = freq;
+        m_send = ts.dmod_mode; f_rx = 14200000u; f_tx = 14250000u; freq = f_tx;
+        ts.txrx_mode = TRX_MODE_RX;
+        ph = G_OFF;
+        CHECK(!moved(now_ms), "split: the TX dial while the unkey runs is no move");
+        ph = G_IDLE; t_idle = now_ms;
+        CHECK(!moved(now_ms + PMR171_KEYER_SETTLE_MS - 1u), "split: the TX dial just after TX ends is no move");
+        CHECK(moved(now_ms + PMR171_KEYER_SETTLE_MS), "split: still the TX dial after the settle: a move");
+        freq = 14210000u;
+        CHECK(moved(now_ms), "split: another frequency is a move at once");
+        freq = 14200000u;
+        CHECK(!moved(now_ms + 99999u), "back on the RX dial: no move");
+        freq = f0;
+    }
+    fresh();
 
     /* review 165, 3: no key-up during a power-off */
     fresh(); ts.powering_down = 1;

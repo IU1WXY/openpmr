@@ -6,6 +6,8 @@
  *
  *  Licence: GNU GPLv3
  */
+#include "keyer.h"
+#include "pmr171_keyer_glue.h"
 #include <string.h>
 /* what each pointer stub returns: 4 KB of zeros (an empty string, a zeroed struct) */
 static const unsigned char sim_zero[4096] __attribute__((aligned(8)));
@@ -626,6 +628,23 @@ int Pmr171Audio_Music(int open) { (void)open; return 0; }
 int Pmr171Audio_MusicOn(void) { return 1; }
 int Pmr171Audio_MusicWaiting(void) { return 0; }
 int Pmr171Music_End(unsigned cause) { (void)cause; return 0; }
+/* keyer-ui: the KEYER screen's reads; slot 1 received (listen only), slot 3 from elsewhere, a loop done */
+uint32_t Pmr171Keyer_Ms(unsigned slot) { return slot == 0 ? 3200u : slot == 2 ? 2500u : 0u; }
+uint8_t Pmr171Keyer_Src(unsigned slot) { return slot == 0 ? PMR171_KEYER_SRC_RX : slot == 2 ? PMR171_KEYER_SRC_OTHER : 0u; }
+uint8_t Pmr171Keyer_State(void) { return KEYER_STOPPED; }
+uint8_t Pmr171Keyer_Why(void) { return KEYER_WHY_CAP; }
+unsigned Pmr171Keyer_Sends(void) { return 0u; }
+int Pmr171Keyer_Playing(void) { return 0; }
+int Pmr171Keyer_Recording(void) { return 0; }
+uint8_t Pmr171Keyer_RecWhy(void) { return 0u; }
+uint8_t Pmr171Keyer_Refused(void) { return 0u; }
+void Pmr171Keyer_LoopSet(unsigned sends, uint32_t gap_ms) { (void)sends; (void)gap_ms; }
+int Pmr171Keyer_RecStart(unsigned slot) { (void)slot; return KEYER_EBAD; }
+uint32_t Pmr171Keyer_RecStop(void) { return 0u; }
+int Pmr171Keyer_Play(unsigned slot) { (void)slot; return KEYER_EBAD; }
+void Pmr171Keyer_PlayStop(void) {}
+void Pmr171Keyer_Stop(void) {}
+int Pmr171Keyer_Send(unsigned slot, unsigned loop) { (void)slot; (void)loop; return KEYER_EBAD; }
 uint8_t Pmr171Bt_Family(void) { pmr171_bt_music_vol = 9; return 2; }
 void Pmr171Cat_SetSplit(int on) { (void)on; }   /* dead-keys: the SPLIT key calls it (pmr171_cat_glue.c); a no-op here, no scene presses SPLIT */
 
