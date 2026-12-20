@@ -55,5 +55,20 @@ All stay on (the SWR trip only over its tune limit since fix-133-tune, below): e
 4. Firmware build and host tests not run on 340900b2: `tools/build-uhsdr.sh` waited on the merge check ("waiting: a merge check is running (at most 25 min)"), and the job's call budget ran out, so the run was stopped before its build or tests started.
 5. Process: 340900b2 holds code and docs (tester guide, CHANGELOG) in one commit; already pushed, left as is.
 
+## fix-133-15 (merge of master; 20 Dec 2026)
+1. test_tune_glue failed to compile since 340900b2 (not 05ab032f or b5296a4e): it added a prototype of `level_for`, and the Makefile's awk cut from that line to the next `}`, which was `Pmr171Tuner_Key`'s body. 35c1b780 cuts only a line without `;` and checks for the definition's line.
+2. Merge 6cda038b, 8 files in conflict, each resolved as below:
+   - txprotect.h: both inputs (`shown_w`, the tune floor's; `swr_fwd_w`, master's SWR time floor) and both states (`tune_count`, `swr_dose_ms`).
+   - txprotect.c row: master's 25, 1250 ms, 8, 250 mW, 6, then the branch's `swr_tune_max` 10.
+   - txprotect.c watchdog: master's `gap`, with the branch's `tune_key` reset (master reset it in a tune through `swr_scan`).
+   - txprotect.c scan and tune: the branch's tune count kept; the SWR time fades in the scan and in a tune, as on master, where `swr_scan` held the tune.
+   - txprotect.c watt: master's vu-uncal pass, closed also while `swr_tune` (on master the tune was in `swr_scan`, which closed it); the branch's `tune_watt_count` and tune floor kept.
+   - txprotect.c timer: master's pass time-out trip, then the branch's tune timer.
+   - Glue: `Pmr171TxProtect_SwrResult(swr, fwd_w, fwd_x1_w, shown_w)` takes both: master's `trip_fwd_x1_w` (larger trim) for the SWR time, the branch's `pwr.fwd_x1_w` for the tune floor; the meters line, panelsim's stub and test_tune_glue follow.
+   - test_txprotect.c: both sides' tests and calls; CHANGELOG: master's 25 W watt line, the branch's two tuner lines.
+3. test_tune_glue after the merge (in 6cda038b): links txprotect.c (master's glue calls `txpr_lowest_step`), stubs `ts.power_level` and `Pmr171Meters_VuUncal`, and checks that both stock-watt readings are passed apart.
+4. Tests from clean on 6cda038b: test_txprotect ok (0 failed), test_tuner 1294 checks 0 failed, test_tune_glue 0 failed, test_settings 6433173 checks 0 failed, test_fmapp ok, test_meters ok (0 failures), test_oproto 0 failed.
+5. Point 4 still owed: a merge check was running, so panelsim waited.
+
 ## Next
-Point 4 (panelsim render of the two longest Bypassed reasons in the Tuner state row; shorten if they don't fit), then `tools/build-uhsdr.sh firmware-pmr171` and test_tuner, test_tune_glue, test_txprotect, test_oproto, test_meters from clean on the head, once no merge check runs.
+Panelsim render of "Bypassed: tune power not measured here" (38) and "Bypassed: too little power to tune" (34) in the Tuner state row, once no merge check runs; shorten if cut. Then `tools/build-uhsdr.sh firmware-pmr171` (the coordinator).
