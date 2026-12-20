@@ -1,5 +1,4 @@
 # cw-fix: CW power at every pitch, and the carrier on the dial (17 Dec 2026)
-
 Brief `~/.local/state/openpmr/briefs/cw-fix.md`. Base `0de59b68` (master). Design: `docs/reports/cw-pitch.md` (#110, on branch `cw-pitch`) section 3. Firmware not built (the coordinator queues it); no radio.
 
 Where the brief and #110 differ: #110 says the fix waits for the owner's answer to its question 1 (the sidetone) and row 2; the brief says build it now. Built as the brief says; question 1 is still open (see Risk).
@@ -76,5 +75,6 @@ No merge needed: origin/master had no commits past this branch's base.
 - Test: `test_txc_glue` `t_lineout`: CW at translate modes 0-4 gives 0 in TX and the receive level in RX; `Pmr171TxCarrier_CwTx`'s output is the same either side; USB keeps UHSDR's rule. Built against UHSDR's old rule (`translated && !cw`) it fails 5 checks. codec.c itself has no host build.
 - Tests at fd6361c0: test_txc_glue ok, test_txcarrier ok. Firmware build owed: a merge check ran at hand-back. No screen changed, so no panelsim.
 
-## Next
-Build `firmware-pmr171` through `tools/build-uhsdr.sh` when no merge check runs (rounds 2-4); look into test_uiapps line 223 on master. The owner: rows 1 and 3-5, and on the radio the handset silent during a CW key-up. Aram re-approves after this push.
+## Merge of master (20 Dec 2026, fix-130-5, Aram's ask; merge ad5b5bbb)
+- Master 3760ca18 (163 commits, 125 not merges) in; 2 conflicts. CHANGELOG.md: #130's CW line, master's power range 1 line, and master's 25 W watt limit line (#130 never changed that line). test_txc_glue.c: both blocks, #130's `t_cw_tx`/`t_lineout` then master's tune-fm28 `RadioManagement_Tune` harness; its `TRX_MODE_*` defines match #130's stub, and `main` keeps both sides' calls. `git diff origin/master...HEAD --stat` the same before and after: 26 files, +508 -79. Tests at ad5b5bbb, rebuilt with `make -B`, all pass: test_txc_glue ok, test_txcarrier ok, test_txp_glue ok, test_txsweep 160374 checks, test_settings 6433141, test_uiapps 67746, test_acall_glue 163, test_keyscreen 33, test_menuwalk, test_fmapp, test_modeset_glue, test_vupower ok. Firmware not built.
+- Next: the coordinator builds `firmware-pmr171` through `tools/build-uhsdr.sh`; Aram measures CW at step 25 on 80, 40 and 20 m against his before figures; look into test_uiapps line 223 on master; the owner: rows 1 and 3-5 and the handset silent in CW TX; Aram re-approves.
