@@ -410,8 +410,8 @@ build/test_rtsrule: $(RTSR) $(TXP) $(BRD) $(TXPR) $(MTR) test/test_rtsrule.c | b
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 build/test_cwprac: $(CWPR) test/test_cwprac.c | build
 	$(CC) $(CFLAGS) $^ -o $@
-build/test_mainview: $(MV) test/test_mainview.c | build
-	$(CC) $(CFLAGS) $^ -o $@
+build/test_mainview: $(MV) $(MTR) test/test_mainview.c | build
+	$(CC) $(CFLAGS) $^ -o $@ -lm
 build/test_wfrows: $(MV) test/test_wfrows.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_uikeys: $(UIK) $(KEY) $(TXP) $(BRD) rxpanel/rxpanel.c rxpanel/cwpanel.c test/test_uikeys.c | build

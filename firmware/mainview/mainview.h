@@ -115,6 +115,16 @@ unsigned mv_smeter_milli(int dbm);
 unsigned mv_smeter_milli_count(unsigned count);
 /* the TX power bar's fill, 0-1000 of full_w watts, from milliwatts (smeter-fix); 0 when full_w is 0 */
 unsigned mv_txpower_milli(unsigned mw, unsigned full_w);
+/* tx-readout: the VFO line's right while transmitting, MV_TX_CHARS characters whatever the values, so
+ * each text covers the one before: "16.2 W SWR 1.3 ", "100 W" from 99.95 (999 at most), "-- W" for a
+ * NaN or negative watts; "SWR 14" from 9.95 (99 at most), "SWR --" under floor_w or for an SWR that is
+ * NaN or under 1. out holds 16. */
+#define MV_TX_CHARS 15
+const char *mv_tx_text(float watts, float swr, float floor_w, char *out);
+/* tx-readout: the shown forward watts from which the meters work the SWR out: 0.08 W before the
+ * Power meter scale (firmware/meters, meters_power_scaled; test_mainview checks the two agree), times
+ * the scale, x1 outside its 50-5000 %. Under it they give 1.0, the last key-up's or the fault's. */
+float mv_tx_swr_floor(unsigned scale_pct);
 
 /* Key labels: pairs of key and what it does, as the mockup's BAR. */
 typedef struct { const char *key, *what; } mv_key_t;

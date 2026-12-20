@@ -222,7 +222,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -1006,6 +1006,36 @@ static void ui_scene(const char* s)
             fprintf(man, "none %u %u %u %u %04X\n", b.x, b.y, b.w, b.h, red);
         }
         ts.txrx_mode = TRX_MODE_RX;   /* the scene's end checks run on the receive screen's state */
+    }
+    else if (!strncmp(s, "txread", 6))   /* tx-readout: the watts and SWR; the other VFO, or in split the TX one, stays */
+    {
+        const mv_layout_t* m = Pmr171MainView_Layout();
+        const int split = !strcmp(s, "txreadsplit");
+        const unsigned rw = (unsigned)Pmr171Font_Width("000000000000000", P171_FONT_16B);
+        if (split) { ts.vfo_mem_mode |= VFO_MEM_MODE_SPLIT; }
+        Pmr171MainView_MeterMode(true);
+        put(REC_SCENE, 0);
+        Pmr171MainView_TxInfo(0.01f, 1.0f);    /* "0.0 W SWR --" */
+        steps(30);
+        Pmr171MainView_TxInfo(16.2f, NAN);     /* wider and narrower values, each over the last with no clear */
+        steps(30);
+        Pmr171MainView_TxInfo(99.9f, 14.0f);
+        steps(30);
+        Pmr171MainView_TxInfo(16.2f, 1.3f);
+        steps(5);
+        area("txright", m->step_x, 55, rw, 17, 350);
+        fprintf(man, "only txright %u 54 %u 20 %04X 0000\n", m->step_x, rw, (unsigned)mv_rgb565(m->col->fg));
+        fprintf(man, "most txgap %u 54 %u 20 0\n", m->step_x + rw, m->vfo.x + m->vfo.w - m->step_x - rw);   /* no S label left */
+        area("txvfo", m->vfo.x, 54, m->step_x - m->vfo.x, 18, 250);
+        fprintf(man, "only txvfo %u 54 %u 20 %04X 0000\n", m->vfo.x, m->step_x - m->vfo.x, (unsigned)mv_rgb565(split ? m->col->amb : m->col->dim));
+    }
+    else if (!strcmp(s, "txback") || !strcmp(s, "rxback"))   /* tx-readout: after a key-up the top rows are as with none (check.py FU_SAME) */
+    {
+        const int key = s[0] == 't';
+        if (key) { Pmr171MainView_MeterMode(true); put(REC_SCENE, 0); }
+        for (int i = 0; i < 5; i++) { if (key) { Pmr171MainView_TxInfo(99.9f - (float)i, 14.0f); } steps(30); }
+        if (key) { Pmr171MainView_MeterMode(false); }
+        steps(30);
     }
     else if (!strcmp(s, "txmeter"))   /* smeter-fix: the bar as on transmit, red forward power on a 0-25 W scale; the S-meter must not draw over it */
     {
