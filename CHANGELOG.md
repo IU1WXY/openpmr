@@ -7,6 +7,10 @@
 - Power range 1 now runs to step 25, the stock's full drive, as range 0 does. Before, a radio on range 1 stopped rising at step 12. Read this before you update: a range 1 radio left at step 13 to 25, a channel stored with such a step, or a tune set to "as TX power" gets the higher power at the first key-up. The drive at step 25 is about twice what it was, and the watts rise much more than that. On 16 Dec 2026, FM into a tuned antenna on a test radio without the hold, the watt meter read 1.8 W at step 12 and 23 W at step 25 on 40 m, and 2 W and 22 W on 20 m (`docs/reports/power-steps-16dec.md`). Before your first key-up after this update, set the power step low, and use a load and a supply good for full power. On 10 m FM the power loop's ceiling follows the step too: 48 % of the band's level at step 12, up to 100 % at step 25, where range 1 kept it at 48 %. The watt protection and the SWR trip work as before. Not tried on the radio.
 - The watt protection is always on now, with one limit for every band (Settings › Transmit, 1 to 50 W, default 25 W; VHF and UHF stop at 6 W at most). There is no off: if you had the watt limit off, it is on after this update. It acts on real watts only once Power meter scale is set; until then it can act above the limit you set. If it trips at a high power step, lower the step or raise the limit. Built and tested on a computer, not yet tried on the radio. <!-- TX -->
 
+### Receive and screen
+
+- The spectrum/waterfall Reference level (CAT 0x23) now does something: it moves the scope's AGC floor, so the picture can be raised or lowered. The default keeps it as it is until you set REF. Not tried on the radio: the scale, and which way it moves.
+
 ### Digital modes
 
 - The sideband you pick for a digital mode is kept over a power-off: RTTY, PSK, FT8, FT4, JS8, WSPR, Olivia, NavTex, DSC, Feld Hell, SSTV and WeFax come back on the side you last used, USB until you pick one. Plain DIGI keeps no pick of its own yet. Built and tested on a computer, not yet tried on the radio.
