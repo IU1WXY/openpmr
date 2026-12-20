@@ -570,6 +570,11 @@ decoders-size: | build
 # the modem's decode table, 500 frames a cell (a few minutes)
 packet-table: build/test_packet
 	timeout 900 ./build/test_packet --table
+# the demodulator's sensitivity at 12 kHz, not in the suite (about 30 s)
+build/bench_afsk: packet/afsk.c packet/ax25.c packet/aprs.c test/bench_afsk.c | build
+	$(CC) $(CFLAGS) $^ -o $@ -lm
+afsk-bench: build/bench_afsk
+	timeout 600 ./build/bench_afsk
 # the module on the M7 at -Os, and one receive channel's RAM
 packet-size: | build
 	printf '#include "afsk.h"\n#include "ax25.h"\nstruct afsk_demod pk_dm; struct hdlc_rx pk_hr;\n' > build/pk_ram.c
