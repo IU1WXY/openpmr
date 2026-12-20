@@ -46,3 +46,17 @@ At 20 dB, every cell decodes 400 of 400. Below 5 dB, every cell decodes none. Ne
 1. Fix the clean-twist loss. Either normalise each tone by a slowly tracked peak before the ratio, or centre the threshold on the tracked levels at the crossing, not only when sampling. Then rerun `build/test_packet` (every clean cell must be 50/50) and `make afsk-bench`.
 2. Build both images with `tools/build-uhsdr.sh firmware-pmr171` and `tools/build-uhsdr.sh firmware-pmr171-rx`.
 3. Then ask Aram to rerun his Dire Wolf comparison on this branch.
+
+## afsk-sens-2 (20 Dec 2026): Next option 1 tried, and it is the wrong fix
+No code commit: the branch's code is still `1886b4db`, so the benchmark, cost and tests above stand, and `test_packet` still fails its 4 checks. The images were not built: a build of code that fails its tests shows nothing. Option 2 is already what the code does: `thr` is the tracked levels' centre at every sample, crossings included.
+- Tried: each tone's amplitude tracked mid-run (2nd bit of a run, while locked, 1/16 per bit, the pair held within 12 dB), and the ratio taken as (a1/pk1 - a0/pk0) / (a1/pk1 + a0/pk0).
+- First form, both amplitudes starting at 1: 9 checks failed, flat clean at 300 Bd too (46/50, 40/50). Cause: the preamble's flags give one tone runs of 7 bits and the other only lone bits, so only one tone learns its level and the pair skews to the 12 dB limit.
+- Second form, each amplitude starting from its first reading, cleared on loss of lock: 6 checks failed. Low tone 6 dB down: 1200 Bd 48/50 (12 kHz) and 46/50 (48 kHz), 300 Bd 1/50 and 2/50; high tone 6 dB down at 300 Bd 33/50 and 35/50 (these passed on `1886b4db`).
+- Why, worked out on paper, not measured in the code: each detector also passes some of the other tone (at 300 Bd the tones are 200 Hz apart and the low pass is at 120 Hz, a leak L of about 0.35). Unweighted, that leak scales with its tone, so the steady ratio stays symmetric whatever the twist (about +0.48 and -0.47). The weights break that: with the low tone 6 dB down they give about +0.18 and -0.70, and the slicer's learning gate (|v - thr| > 0.3) then hardly learns the high level.
+- It did not fix 1200 Bd either, where the leak is small. So "lone bits of the weaker tone come out short" is not shown to be the cause of the 1200 Bd loss, and why only the low tone down fails (high tone down passes) is not known.
+- The attempt's diff is kept outside the repository, local only: `~/.cache/tmp/afsk-sens-2/attempt-weights.diff`.
+
+## Next (afsk-sens-3)
+1. Find the cause before another fix: for one failing 1200 Bd frame with the low tone 6 dB down, log each bit's sample value, threshold and clock error (a debug build of `test_packet`), and compare with the same frame flat.
+2. Fixes to try once the cause is known: undo the twist at the input (a first order tilt whose slope is learned from the two tones' amplitudes, so the detectors see level tones and the leak stays symmetric), or two slicers, flat and tilted, with duplicate removal in `decrx.c`.
+3. Then the benchmark against master, the M7 cost and both images, as afsk-sens-2's brief asks.
