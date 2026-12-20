@@ -13,7 +13,7 @@ Every limit is in a table keyed by the radio's model and board variant. The PMR-
 | SWR trip | The SWR stays over your setting for 25 results in a row, or for 1250 ms of keyed time, weighted by the SWR over the setting squared (1 to 8 times), once at least 2 results in a row are over. A result under the setting, a tune or scan, and unkeyed time each fade the time by half of what passed. Setting 2 to 10, default 3. There is no off. | PA off, unkey, held until PTT is released. | VSWR-HIGH (TX off: SWR too high) |
 | TX timer | You've keyed longer than the setting, 40 to 60 s, or off. | PA off, unkey. | TOT-TIMER (TX off: TX timer ran out) |
 | PA temperature | The PA reaches your PA temp limit (Settings › Transmit, 40 to 70 °C, default 70, never past the model's row). A key-up is refused from the limit until 6 °C under it. At 5 °C under the limit, the power drops to step 1 for the rest of the key-up. An unknown or out-of-range PA reading refuses a key-up and trips while keyed. | PA off, unkey, held until PTT is released. | HIGH_TEMP (TX off: PA too hot) |
-| Supply low | The supply reads 5.50 V or less. It clears from 5.52 V. | A key-up is refused. | LOW_VOLTAGE (TX off: battery low) |
+| Supply low | The supply reads 5.50 V or less. It clears from 5.52 V. Not seen to act: on a tester's radio it restarted at 5.6 V at the supply, while its own reading was about 6.0 V. | A key-up is refused. | LOW_VOLTAGE (TX off: battery low) |
 | Supply high | The supply reads 18.01 V or more on HF (below 100 MHz), 17.51 V or more on VHF and UHF. | A key-up is refused. | HIGH_VOLTAGE (TX off: supply too high) |
 | Watt protection | Forward power stays over the limit for 25 results in a row. One limit for every band, 1 to 50 W, default 25 W, always on; VHF and UHF stop at 6 W at most. | PA off, unkey. | WATT PROTECTION and the reading, with a second line, below (TX off: over the watt limit) |
 | Audio clock | The audio clock stops for 100 ms while keyed. | PA off, unkey. | NO TX: AUDIO CLOCK (TX off: audio clock stopped) |
@@ -23,7 +23,7 @@ The supply limits only refuse a key-up. A supply reading outside them never trip
 
 The numbers for the supply limits are the stock firmware's, read from its code. The high side's clear points are the project's own, mirrored from the low side. The stock firmware's band split is read as HF below 100 MHz (medium confidence in the source).
 
-The watt protection's two lines, with the readings: "WATT PROTECTION: 24.3 W > 25 W", then "TX OFF: LOWER PWR OR RAISE LIMIT". The number is an example. On VHF and UHF a reading that isn't known passes for the first 5 s at the lowest step, with the SWR trip live, then trips ("WATT READING NOT KNOWN", "V/UHF: LOWEST STEP ONLY"). VHF and UHF key-ups are refused today, so this is built, not seen.
+The watt protection's two lines, with the readings: "WATT PROTECTION: 27.3 W > 25 W", then "TX OFF: LOWER PWR OR RAISE LIMIT". The number is an example. On VHF and UHF a reading that isn't known passes for the first 5 s at the lowest step, with the SWR trip live, then trips ("WATT READING NOT KNOWN", "V/UHF: LOWEST STEP ONLY"). VHF and UHF key-ups are refused today, so this is built, not seen.
 
 The radio's own power reading is far low until you set the Power meter scale ([chapter 5](05-transmitting.md)), but the watt protection and the SWR trip don't wait for it. The watt limit takes the larger of the shown watts and 14.12 times the unscaled reading, so it works at 100 %. The scale never changes the SWR. <!-- TX -->
 
