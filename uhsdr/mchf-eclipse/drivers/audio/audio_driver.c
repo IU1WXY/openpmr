@@ -2856,6 +2856,7 @@ static void AudioDriver_RxProcessor(IqSample_t * const srcCodec, AudioSample_t *
     Pmr171Keyer_RxAudio(adb.a_buffer[1], blockSize, do_mute_output, LINE_OUT_SCALING_FACTOR);   // the voice keyer's recorder: a copy only, every mode, at the line out's level
     if (Pmr171Keyer_SpkAudio(adb.a_buffer[1], blockSize, LINE_OUT_SCALING_FACTOR))   // KEYER's PLAY: the clip in place of receive
     {
+        arm_copy_f32(adb.a_buffer[1], adb.a_buffer[0], blockSize);   // both channels: in stereo receive [0] would keep the received audio
         do_mute_output = false;
     }
 #endif
