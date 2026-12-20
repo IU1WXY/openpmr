@@ -31,7 +31,7 @@
 #define KEYER_LOOP_SENDS_MIN    1u
 #define KEYER_LOOP_SENDS_MAX    99u
 #define KEYER_LOOP_GAP_MS_DEF   10000u
-#define KEYER_LOOP_GAP_MS_MIN   1000u
+#define KEYER_LOOP_GAP_MS_MIN   5000u
 #define KEYER_LOOP_GAP_MS_MAX   120000u
 #define KEYER_KEY_SLACK_MS      2000u   /* a key-up's own limit: the clip's length plus this, the TX timer on or off */
 

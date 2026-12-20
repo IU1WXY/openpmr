@@ -297,14 +297,14 @@ static void loops(void)
 
     /* a refusal mid-loop (the third key-up) ends the loop */
     setup(&k, &g, buf, sizeof buf, 800);
-    keyer_loop_set(&k, 5, 2000);
+    keyer_loop_set(&k, 5, KEYER_LOOP_GAP_MS_MIN);
     g.refuse_at = 3;
     keyer_send(&k, 0, 1);
     t = 0;
     for (int i = 0; i < 3; i++) {
         play_out(&k, NULL, 0);
         keyer_poll(&k, t += 100);
-        keyer_poll(&k, t += 2000);
+        keyer_poll(&k, t += KEYER_LOOP_GAP_MS_MIN);
     }
     CHECK(keyer_state(&k) == KEYER_STOPPED && keyer_why(&k) == KEYER_WHY_REFUSED && keyer_sends(&k) == 2
           && g.asks == 3 && g.keys == 2 && g.unkeys == 2 && !g.bad, "third key-up refused: stopped after 2 sends");
@@ -410,7 +410,7 @@ static void review(void)
     keyer_poll(&k, 0);
     CHECK(keyer_state(&k) == KEYER_GAP && g.unkeys == 1, "5: in the gap");
     keyer_max_set(&k, 99);                                 /* the TX timer shortened in the gap */
-    keyer_poll(&k, 1000);
+    keyer_poll(&k, KEYER_LOOP_GAP_MS_MIN);
     CHECK(g.asks == 1 && keyer_state(&k) == KEYER_STOPPED && keyer_why(&k) == KEYER_WHY_TX_TIMER, "5: the repeat refused before its key-up");
     for (uint32_t t = 1000; t < 60000u; t += 100u) keyer_poll(&k, t);
     CHECK(g.asks == 1 && g.bad == 0, "5: and never asked again");

@@ -69,5 +69,20 @@ uint32_t Pmr171Keyer_RecLost(void);    /* 8 kHz samples lost to a full ring (a s
 /* The RX audio's tap (audio interrupt), 48 kHz, a copy only: muted blocks are recorded as silence,
  * gain scales to int16 units (the line out's level). Does nothing unless recording. */
 void Pmr171Keyer_RxAudio(const float *a, uint16_t n, int muted, float gain);
+/* keyer-ui: each slot's source (keyerapp.h enum ka_src); a clip recorded from received audio is listen-only:
+ * Pmr171Keyer_Send refuses it with PMR171_KEYER_ELISTEN (the owner, 19 Dec 2026) */
+enum { PMR171_KEYER_SRC_NONE = 0, PMR171_KEYER_SRC_RX, PMR171_KEYER_SRC_OTHER };
+#define PMR171_KEYER_ELISTEN    (-7)
+#define PMR171_KEYER_SETTLE_MS  500u   /* after an unkey, the dial may show the TX frequency this long (split) */
+uint8_t  Pmr171Keyer_Src(unsigned slot);
+uint32_t Pmr171Keyer_Ms(unsigned slot);
+void     Pmr171Keyer_LoopSet(unsigned sends, uint32_t gap_ms);   /* clamped as keyer_loop_set */
+unsigned Pmr171Keyer_Sends(void);      /* key-ups granted in this send or loop */
+/* PLAY: a slot to the speaker, never keyed; refused in TX, while sending or recording. Stops on TX. */
+int  Pmr171Keyer_Play(unsigned slot);
+void Pmr171Keyer_PlayStop(void);
+int  Pmr171Keyer_Playing(void);
+/* the receive path, after the recorder's tap: while PLAY runs, the clip replaces the speaker's audio (1) */
+int  Pmr171Keyer_SpkAudio(float *a, uint16_t n, float gain);
 
 #endif

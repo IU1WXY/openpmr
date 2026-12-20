@@ -281,9 +281,9 @@ int main(void)
 
     /* the loop: every repeat a fresh key-up */
     fresh();
-    keyer_loop_set(&K, 3, 2000);
+    keyer_loop_set(&K, 3, KEYER_LOOP_GAP_MS_MIN);
     CHECK(Pmr171Keyer_Send(0, 1) == KEYER_OK, "a loop of 3");
-    pass(12000);
+    pass(12000 + 2 * (KEYER_LOOP_GAP_MS_MIN - 2000));
     CHECK(requests == 3 && offs == 3 && Pmr171Keyer_Why() == KEYER_WHY_CAP && ts.txrx_mode == TRX_MODE_RX, "3 key-ups, 3 unkeys, the cap: %d %d", requests, offs);
     fresh();
     keyer_loop_set(&K, 5, 2000);
@@ -294,14 +294,14 @@ int main(void)
     CHECK(latch == TXPR_VSWR_HIGH, "the latch holds under 500 ms");
     pass(200);
     CHECK(latch == TXPR_OK, "and clears after 500 ms with no key request, as the radio's");
-    pass(1500);
+    pass(1500 + KEYER_LOOP_GAP_MS_MIN - 2000);
     CHECK(requests == 2 && Pmr171Keyer_Refused() == PMR171_KEYER_R_NONE, "so the repeat 2 s on keys up: %d", requests);
     fresh();
     keyer_loop_set(&K, 5, 2000);
     Pmr171Keyer_Send(0, 1);
     pass(1500);
     switch_latch = TXPR_TX_NOT_KNOWN;           /* the key-up's own check refuses and latches the reason */
-    pass(3000);
+    pass(3000 + KEYER_LOOP_GAP_MS_MIN - 2000);
     CHECK(requests == 2 && Pmr171Keyer_Why() == KEYER_WHY_REFUSED && Pmr171Keyer_Refused() == PMR171_KEYER_R_PROTECT
           && Pmr171Keyer_RefusedTxpr() == TXPR_TX_NOT_KNOWN, "a repeat refused in the key-up shows the protection's reason: %u %u",
           Pmr171Keyer_Refused(), Pmr171Keyer_RefusedTxpr());
@@ -506,9 +506,9 @@ int main(void)
     CHECK(!Pmr171Keyer_Holding() && Pmr171Keyer_Refused() == PMR171_KEYER_R_MOVED && offs == 1,
           "a move while keyed ends the send and unkeys");
     fresh();
-    keyer_loop_set(&K, 3, 2000);
+    keyer_loop_set(&K, 3, KEYER_LOOP_GAP_MS_MIN);
     Pmr171Keyer_Send(0, 1);
-    pass(12000);
+    pass(12000 + 2 * (KEYER_LOOP_GAP_MS_MIN - 2000));
     CHECK(requests == 3 && Pmr171Keyer_Why() == KEYER_WHY_CAP, "no move: the loop runs to its cap (%d)", requests);
 
     /* review 165, 3: no key-up during a power-off */
@@ -585,7 +585,22 @@ int main(void)
         const double snr = 10.0 * log10(ss / (es + 1e-9));
         CHECK(snr > 20.0, "the ADPCM round trip within 20 dB SNR of the decimated audio: %.1f dB", snr);
         CHECK(ss / 3600.0 > 3.0e7 && ss / 3600.0 < 3.4e7, "the line out's level: 8,000 x 0.707 RMS, %.0f mean square", ss / 3600.0);
-        CHECK(Pmr171Keyer_Send(1, 0) == KEYER_OK && requests == 1, "after the stop the clip sends");
+        CHECK(Pmr171Keyer_Send(1, 0) == PMR171_KEYER_ELISTEN && requests == 0 && Pmr171Keyer_Src(1) == PMR171_KEYER_SRC_RX,
+              "after the stop the received clip is listen-only: never sent");
+        CHECK(Pmr171Keyer_Play(1) == KEYER_OK && Pmr171Keyer_Playing(), "it plays to the speaker");
+        {
+            float sp[480];
+            int any = 0;
+            for (int b = 0; b < 4; b++) {
+                CHECK(Pmr171Keyer_SpkAudio(sp, 480, 1.0f) == 1, "the speaker takes the clip");
+                for (int i = 0; i < 480; i++) any |= sp[i] != 0.0f;
+            }
+            CHECK(any, "the speaker's samples are the clip's, not silence");
+        }
+        CHECK(Pmr171Keyer_Send(0, 0) == KEYER_EBUSY && requests == 0, "no send while it plays");
+        Pmr171Keyer_PlayStop();
+        CHECK(!Pmr171Keyer_Playing() && Pmr171Keyer_SpkAudio(blk, 4, 1.0f) == 0, "PLAY stopped: receive again");
+        CHECK(Pmr171Keyer_Send(0, 0) == KEYER_OK && requests == 1, "a clip from elsewhere sends");
         CHECK(Pmr171Keyer_RecStart(2) == KEYER_EBUSY, "no recording while a send runs");
     }
     {

@@ -113,6 +113,12 @@ static volatile uint32_t rec_w, rec_r;  /* free-running: the interrupt writes re
 static volatile uint8_t tap;            /* the tap copies only while set */
 static volatile uint32_t rec_lost;      /* samples the ring had no room for */
 static uint8_t rec_why;                 /* PMR171_KEYER_REC_* of the last recording's end */
+static uint8_t src[KEYER_SLOTS];        /* PMR171_KEYER_SRC_*: received audio is listen-only */
+static struct keyer P;                  /* PLAY: a keyer over the same clips whose key-up never keys */
+static struct keyer_up UP;
+static uint32_t t_idle;                 /* the clock when the last unkey's TX ended */
+static int p_key(void *c) { (void)c; return 0; }
+static void p_unkey(void *c) { (void)c; }
 
 /* SSB, AM or FM (the user's sideband stands), on the voice path */
 static int mode_ok(void)
@@ -122,11 +128,14 @@ static int mode_ok(void)
 }
 
 /* the dial or the mode moved since the send: a send or a loop ends, as APRS_S_FREQ ends an APRS send */
-static int moved(void)
+static int moved(uint32_t now)
 {
     if (ts.dmod_mode != m_send) return 1;
-    if (ts.txrx_mode == TRX_MODE_TX) return f_tx != 0u && env_freq() != f_tx;
-    return env_freq() != f_rx;
+    const uint32_t f = env_freq();
+    if (ts.txrx_mode == TRX_MODE_TX) return f_tx != 0u && f != f_tx;
+    /* Aram's note on #171: in split the dial may still read the TX frequency a pass after TX drops */
+    if (f_tx != 0u && f == f_tx && (ph == G_OFF || now - t_idle < PMR171_KEYER_SETTLE_MS)) return 0;
+    return f != f_rx;
 }
 
 /* keyer_io.key: every check up front, then the request; the key-up's own check runs again in
@@ -170,6 +179,7 @@ void Pmr171Keyer_Init(void)
     ph = G_IDLE;
     refused = PMR171_KEYER_R_NONE;
     keyer_init(&K, &io, clips, sizeof clips);
+    memset(src, 0, sizeof src);
     keyer_tail_set(&K, PMR171_KEYER_TAIL);
     keyer_up_reset(&U);
     inited = 1;
@@ -180,6 +190,7 @@ int Pmr171Keyer_Fill(unsigned slot, const int16_t *pcm, uint32_t n)
     if (!inited) Pmr171Keyer_Init();
     int r = keyer_rec_start(&K, slot);
     if (r != KEYER_OK) return r;
+    src[slot] = PMR171_KEYER_SRC_OTHER;
     const uint32_t took = keyer_rec_put(&K, pcm, n);
     (void)keyer_rec_stop(&K);
     return took == n ? KEYER_OK : KEYER_EBAD;
@@ -196,6 +207,8 @@ int Pmr171Keyer_Send(unsigned slot, unsigned loop)
 {
     if (!inited) Pmr171Keyer_Init();
     if (ph != G_IDLE) return KEYER_EBUSY;   /* the last send's unkey still running */
+    if (keyer_state(&P) == KEYER_PLAYING || K.rec_on) return KEYER_EBUSY;
+    if (slot < KEYER_SLOTS && src[slot] == PMR171_KEYER_SRC_RX) return PMR171_KEYER_ELISTEN;   /* never on the air */
     keyer_max_set(&K, tot_ms());
     refused = PMR171_KEYER_R_NONE;
     held = env_keys();                  /* the key that started it may still be down */
@@ -262,11 +275,12 @@ int Pmr171Keyer_RecStart(unsigned slot)
     if (slot >= KEYER_SLOTS) return KEYER_EBAD;
     if (rec_keyed()) return KEYER_EBUSY;
     const uint8_t st = (uint8_t)keyer_state(&K);
-    if (K.rec_on || st == KEYER_PLAYING || st == KEYER_GAP) return KEYER_EBUSY;
+    if (K.rec_on || st == KEYER_PLAYING || st == KEYER_GAP || keyer_state(&P) == KEYER_PLAYING) return KEYER_EBUSY;
     /* almost no room: refused before keyer_rec_start drops the old clip (Aram's review of #171) */
     if (Pmr171Keyer_RecRoom(slot) < PMR171_KEYER_REC_MIN_S * KEYER_RATE_HZ) return KEYER_EROOM;
     const int r = keyer_rec_start(&K, slot);
     if (r != KEYER_OK) return r;
+    src[slot] = PMR171_KEYER_SRC_RX;      /* received audio: listen-only */
     keyer_down_reset(&D);
     rec_r = rec_w = 0;
     rec_lost = 0;
@@ -340,7 +354,7 @@ void Pmr171Keyer_Tick(void)
         } else if (env_ptt()) stop(KEYER_WHY_PTT, 0);
         else if (env_other()) stop(KEYER_WHY_OTHER, 0);
         else if (!mode_ok()) stop(KEYER_WHY_REFUSED, PMR171_KEYER_R_MODE);
-        else if (moved()) stop(KEYER_WHY_REFUSED, PMR171_KEYER_R_MOVED);
+        else if (moved(now)) stop(KEYER_WHY_REFUSED, PMR171_KEYER_R_MOVED);
     }
     if (ph == G_KEY) {
         if (ts.txrx_mode == TRX_MODE_TX) {
@@ -357,13 +371,52 @@ void Pmr171Keyer_Tick(void)
         }
     }
     keyer_poll(&K, now);                /* played out: unkey; a gap's end asks kg_key again; the key-up's own limit */
-    if (ph == G_OFF && ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req) { ph = G_IDLE; aud = 0; }
+    if (ph == G_OFF && ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req) { ph = G_IDLE; aud = 0; t_idle = now; }
+    if (keyer_state(&P) == KEYER_PLAYING) {   /* PLAY: ends at the clip's end, and on TX or a send */
+        if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || ph != G_IDLE || K.rec_on) keyer_stop(&P, KEYER_WHY_OTHER);
+        else keyer_poll(&P, now);
+    }
     if (ph == G_OFF && (env_other() || env_ptt())) { ph = G_IDLE; aud = 0; }   /* another or the mic PTT took TX in the unkey: its audio */
 }
 
 int Pmr171Keyer_Holding(void) { return inited && keyer_holding(&K); }
 uint8_t Pmr171Keyer_State(void) { return inited ? (uint8_t)keyer_state(&K) : 0u; }
 uint8_t Pmr171Keyer_Why(void) { return inited ? (uint8_t)keyer_why(&K) : 0u; }
+uint8_t Pmr171Keyer_Src(unsigned slot) { return inited && slot < KEYER_SLOTS && keyer_samples(&K, slot) ? src[slot] : 0u; }
+uint32_t Pmr171Keyer_Ms(unsigned slot) { return inited ? keyer_ms(&K, slot) : 0u; }
+unsigned Pmr171Keyer_Sends(void) { return inited ? keyer_sends(&K) : 0u; }
+void Pmr171Keyer_LoopSet(unsigned sends, uint32_t gap_ms)
+{
+    if (!inited) Pmr171Keyer_Init();
+    keyer_loop_set(&K, sends, gap_ms);
+}
+
+int Pmr171Keyer_Play(unsigned slot)
+{
+    static const struct keyer_io pio = { p_key, p_unkey, NULL };
+    if (!inited) Pmr171Keyer_Init();
+    if (slot >= KEYER_SLOTS) return KEYER_EBAD;
+    const uint8_t st = (uint8_t)keyer_state(&K);
+    if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || ph != G_IDLE || K.rec_on || st == KEYER_PLAYING || st == KEYER_GAP)
+        return KEYER_EBUSY;
+    keyer_stop(&P, KEYER_WHY_KEY);
+    keyer_init(&P, &pio, clips, sizeof clips);   /* the same clips, read only */
+    memcpy(P.slot, K.slot, sizeof P.slot);
+    P.used = K.used;
+    keyer_up_reset(&UP);                         /* P is idle: the audio interrupt leaves UP alone */
+    return keyer_send(&P, slot, 0);
+}
+void Pmr171Keyer_PlayStop(void) { if (inited) keyer_stop(&P, KEYER_WHY_KEY); }
+int Pmr171Keyer_Playing(void) { return inited && keyer_state(&P) == KEYER_PLAYING; }
+
+/* the receive path, in the audio interrupt: the clip at the speaker, in the line out's units as the recorder */
+int Pmr171Keyer_SpkAudio(float *a, uint16_t n, float gain)
+{
+    if (!inited || keyer_state(&P) != KEYER_PLAYING || ts.txrx_mode == TRX_MODE_TX || gain <= 0.0f) return 0;
+    (void)keyer_up_run(&UP, &P, a, n);
+    for (uint16_t i = 0; i < n; i++) a[i] /= gain;
+    return 1;
+}
 
 /* the TX processor, in the audio interrupt, after the mic's fill: the clip replaces it */
 int Pmr171Keyer_TxAudio(float *a, uint16_t n)
@@ -402,6 +455,14 @@ int Pmr171Keyer_Recording(void) { return 0; }
 uint8_t Pmr171Keyer_RecWhy(void) { return 0u; }
 uint32_t Pmr171Keyer_RecLost(void) { return 0; }
 void Pmr171Keyer_RxAudio(const float *a, uint16_t n, int muted, float gain) { (void)a; (void)n; (void)muted; (void)gain; }
+uint8_t Pmr171Keyer_Src(unsigned slot) { (void)slot; return 0u; }
+uint32_t Pmr171Keyer_Ms(unsigned slot) { (void)slot; return 0u; }
+unsigned Pmr171Keyer_Sends(void) { return 0u; }
+void Pmr171Keyer_LoopSet(unsigned sends, uint32_t gap_ms) { (void)sends; (void)gap_ms; }
+int Pmr171Keyer_Play(unsigned slot) { (void)slot; return KEYER_EBAD; }
+void Pmr171Keyer_PlayStop(void) {}
+int Pmr171Keyer_Playing(void) { return 0; }
+int Pmr171Keyer_SpkAudio(float *a, uint16_t n, float gain) { (void)a; (void)n; (void)gain; return 0; }
 #endif
 
 uint8_t Pmr171Keyer_Refused(void) { return refused; }
