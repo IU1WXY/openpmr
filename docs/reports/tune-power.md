@@ -64,7 +64,15 @@ Each with a test that fails without it (shown by building the test against the o
 - New tests: no row at 10.12, 21.2 and 50.2 MHz starts, every relay to bypass first, step 1, the lowest level (the Makefile now cuts `level_for` into test_tune_glue too); no row with TX lock on, or outside a TX range that refuses 70.2 MHz, is refused and moves nothing; auto tune's once-per-band message is tested with TX lock and with no tuner.
 - Tests at 93513ed9: test_tuner 1272 checks, 0 failed; test_tune_glue 0 failed; test_txprotect 0 failed. firmware-pmr171: not built yet, a merge check was running in another worktree. The relay scenes were not run again (not in this job).
 
+## fix-133-11: the band table has no row, too little power (819921e5)
+- Aram's review of #133 at e173f71c, point 2. Where the band table has no row (the tune keys at step 1), a dwell whose forward reading averages under `TUN_MIN_CALC_W` (0.25 W) ends the tune at once: `TUN_RES_LOW_POWER`, 19, "Too little power to tune" (24 characters; 18's text is 28), bypassed through `end_abort` as every abort, on the try path too. A dwell with no reading still ends as `TUN_RES_NO_READING`. A band with a row is unchanged (under the floor is no reading; the search keys on to its limit).
+- Codecs: `OPROTO_TUNER_END_MAX` 19 in C and `pmr171/pmr171/oproto.py`, vector `tuner_state_end_top` now end 19, the bad-value cases 20, `test_oproto` sends and reads back 18 and 19; `test_tune_glue`'s static assert holds. The glue shows `tun_result_text`, its test unchanged.
+- Test (test_tuner, both searches): 21.2 MHz at 0.01 W and 10.12 MHz at 0.24 W end after one reading, bypassed, no relay move or key in 100 ticks after; 21.2 MHz at 1 W, 14.2 MHz at 0.01 W and 7.1 MHz at 1 W run past their first reading. With the new check disabled: 4 FAIL (end 12 after 160 and 33 readings).
+- Tests at 819921e5: test_tuner 1283 checks 0 failed, test_tune_glue, test_txprotect, test_oproto and test_tune 0 failed; pytest `pmr171/tests/test_oproto.py` 22 passed. Firmware build: owed, run at 819921e5 waited on the build lock behind a merge check and was stopped. Panelsim not run (a merge check was running).
+- Not done, out of calls: the coordinator's two added points from Aram's review (20 Dec 03:27 and 03:29 UTC): (a) the tuner's start check refuses FM from 28 MHz with its own reason, nothing moved; (b) a tune that ends at bypass says "Bypassed". Both with tests, (a) first.
+
 ## Next
 - Done: the full scenes run at a707b17b (19 Dec 2026, 06:04 UTC): 9 of 9 pass (tunoff, tunon, tunmatch, tunfail, rlykeys, rlyauto, rlyfail, rlywait, rlystrobe), both panelsim builds with no warnings of our own.
-- Owed by fix-133-10: `tools/build-uhsdr.sh firmware-pmr171` once no merge check runs.
+- fix-133-10 and fix-133-11's firmware build: owed, run at 819921e5 waited on the build lock behind a merge check and was stopped.
+- Next job: Aram's 20 Dec points (a), then (b), from fix-133-11's section.
 - Aram's re-review; tunes outside the 12 bands wait on the owner. Then the radio: a tune at 40 m keys at step 14, relays click only between key-ups.
