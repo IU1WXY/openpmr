@@ -5,13 +5,15 @@
  * packet pair) for SSB. Written from the public descriptions of Bell 202 and
  * AX.25 HDLC; no code from any other modem.
  *
- * Receive: the band's centre is mixed to 0 Hz, low-passed (4th order
- * Butterworth), and an FM discriminator (the phase step between samples,
- * normalised by the power) gives the instantaneous frequency. That is blind to
- * the tones' amplitudes, so de-emphasised and flat audio (twist either way)
- * slice the same. The slicer tracks the two tone levels (an offset tone pair
- * moves both) and a bit clock (a phase accumulator nudged at each transition)
- * samples mid-bit. Output: NRZI-decoded data bits for the HDLC deframer.
+ * Receive: two tone detectors, each a mixer to 0 Hz and a 2nd order
+ * Butterworth low pass at 0.4 x the baud rate, give each tone's amplitude;
+ * their difference over their sum is the slicer's input (the mark and space
+ * amplitude detectors of WB2OSZ's "A Better APRS Packet Demodulator, Part 1",
+ * normalised by the sum instead of an AGC: measured better here). The ratio
+ * is level-free, and twist from de-emphasis only moves its centre, which the
+ * slicer's tracked levels follow. The slicer tracks the two tone levels (an
+ * offset tone pair moves both) and a bit clock (a phase accumulator nudged at
+ * each transition) samples mid-bit. Output: NRZI-decoded data bits for the HDLC deframer.
  *
  * Float32 throughout: the H743's FPU does single precision in one cycle and
  * UHSDR's FM path already hands float32 samples on, so fixed point would save
@@ -36,11 +38,9 @@ void afsk_cfg_bell202(struct afsk_cfg *c, float fs);   /* 1200 baud, 1200/2200 H
 void afsk_cfg_hf300(struct afsk_cfg *c, float fs);     /* 300 baud, 1600/1800 Hz */
 
 struct afsk_demod {
-    float rot_re, rot_im, osc_re, osc_im;   /* mixer at the band's centre */
-    float lp[2][5], zi[2][2], zq[2][2];     /* pre-detection low pass, I and Q */
-    float post[5], zp[2];                   /* post-detection low pass */
-    float pi, pq;                           /* last baseband sample */
-    float norm;                             /* 1 / sin(deviation per sample) */
+    float rot_re[2], rot_im[2];             /* tone mixers: [0] the lower tone, [1] the higher */
+    float osc_re[2], osc_im[2];
+    float lp[5], z[2][2][2];                /* tone low pass; z[tone][I/Q] */
     float hi, lo, prev;                     /* tracked tone levels, last value */
     float phase, step, gain;                /* bit clock */
     float dcd;                              /* clock lock quality, 0..1 */

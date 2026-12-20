@@ -7,6 +7,12 @@
 
 #define PK_PI 3.14159265358979f
 
+/* the tone low pass's cut-off as a fraction of the baud rate: the best of
+ * 0.35 to 0.8, one section or two, in bench_afsk.c (docs/reports/afsk-sens.md) */
+#ifndef AFSK_TBW
+#define AFSK_TBW 0.4f
+#endif
+
 void afsk_cfg_bell202(struct afsk_cfg *c, float fs)
 {
     c->fs = fs; c->baud = 1200.0f; c->mark_hz = 1200.0f; c->space_hz = 2200.0f;
@@ -49,44 +55,42 @@ bool afsk_demod_init(struct afsk_demod *d, const struct afsk_cfg *c)
 {
     if (!cfg_ok(c)) return false;
     memset(d, 0, sizeof *d);
-    float fc = 0.5f * (c->mark_hz + c->space_hz);
-    float shift = fabsf(c->space_hz - c->mark_hz);
-    float w = -2.0f * PK_PI * fc / c->fs;
-    d->rot_re = cosf(w); d->rot_im = sinf(w);
-    d->osc_re = 1.0f;
-    float bw = 0.5f * shift + 0.6f * c->baud + 50.0f;  /* 50 Hz for a mistuned SSB signal */
-    lp_design(d->lp[0], bw, c->fs, 0.54119610f);
-    lp_design(d->lp[1], bw, c->fs, 1.30656296f);
-    lp_design(d->post, 0.75f * c->baud, c->fs, 0.70710678f);
-    d->norm = 1.0f / sinf(PK_PI * shift / c->fs);
-    d->hi = 1.0f; d->lo = -1.0f;
+    float f[2] = { c->mark_hz < c->space_hz ? c->mark_hz : c->space_hz,
+                   c->mark_hz < c->space_hz ? c->space_hz : c->mark_hz };
+    for (int t = 0; t < 2; t++) {
+        float w = -2.0f * PK_PI * f[t] / c->fs;
+        d->rot_re[t] = cosf(w); d->rot_im[t] = sinf(w);
+        d->osc_re[t] = 1.0f;
+    }
+    lp_design(d->lp, AFSK_TBW * c->baud, c->fs, 0.70710678f);
     d->step = c->baud / c->fs;
+    d->hi = 1.0f; d->lo = -1.0f;
     d->gain = 0.25f;
     return true;
 }
 
+/* one tone's amplitude: mixed to 0 Hz, low-passed, |I + jQ| */
+static inline float tone(struct afsk_demod *d, int t, float x)
+{
+    float i = x * d->osc_re[t], q = x * d->osc_im[t];
+    float re = d->osc_re[t] * d->rot_re[t] - d->osc_im[t] * d->rot_im[t];
+    float im = d->osc_re[t] * d->rot_im[t] + d->osc_im[t] * d->rot_re[t];
+    float g = 1.5f - 0.5f * (re * re + im * im);      /* keeps the phasor on the unit circle */
+    d->osc_re[t] = re * g; d->osc_im[t] = im * g;
+    i = bq(d->lp, d->z[t][0], i);
+    q = bq(d->lp, d->z[t][1], q);
+    return sqrtf(i * i + q * q);
+}
+
 int afsk_demod_feed(struct afsk_demod *d, float x)
 {
-    float i = x * d->osc_re, q = x * d->osc_im;
-    float re = d->osc_re * d->rot_re - d->osc_im * d->rot_im;
-    float im = d->osc_re * d->rot_im + d->osc_im * d->rot_re;
-    float g = 1.5f - 0.5f * (re * re + im * im);      /* keeps the phasor on the unit circle */
-    d->osc_re = re * g; d->osc_im = im * g;
-    i = bq(d->lp[1], d->zi[1], bq(d->lp[0], d->zi[0], i));
-    q = bq(d->lp[1], d->zq[1], bq(d->lp[0], d->zq[0], q));
-
-    float cross = d->pi * q - d->pq * i;
-    float den = i * i + q * q + d->pi * d->pi + d->pq * d->pq;
-    d->pi = i; d->pq = q;
-    float v = den > 1e-30f ? 2.0f * cross / den * d->norm : 0.0f;
-    /* a limit on clicks: noise, and the rounding as a signal fades out, give
-     * steps far past the tones, which would drag the levels away */
-    if (v > 2.5f) v = 2.5f;
-    if (v < -2.5f) v = -2.5f;
-    v = bq(d->post, d->zp, v);
+    float a0 = tone(d, 0, x), a1 = tone(d, 1, x), den = a0 + a1;
+    /* the difference over the sum: -1 to 1 whatever the level; twist only
+     * moves the centre, which the slicer's tracked levels follow */
+    float v = den > 1e-6f ? (a1 - a0) / den : 0.0f;
 
     float thr = 0.5f * (d->hi + d->lo);
-    uint8_t lvl = v > thr;
+    uint8_t lvl = v > thr;                              /* 1 on the higher tone */
     int out = -1;
     d->phase += d->step;
     if (lvl != d->level) {
