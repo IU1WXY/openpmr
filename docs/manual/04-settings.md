@@ -186,7 +186,6 @@ Some of UHSDR's and the stock's settings are left out on purpose. Each is listed
 | Calibration editing | Wrong values spoil frequency, power readings or the drive. Shown read only in System. |
 | The stock's TX IF | It is your radio's own value, read at start-up. Missing or out of range, every key-up that uses it is refused ("TX IF not known"). |
 | UHSDR's five power levels (full, 5 W, 2 W, 1 W, 0.5 W) | Never measured on this radio. The power is a step from 1 to 25 instead. |
-| A second TX-outside-the-bands switch | TX range and TX lock govern where the radio transmits. |
 | Watt limit on or off, and the VHF/UHF watt limit | Removed. The watt protection is always on, as the SWR trip is, with one limit for every band. |
 | The PA key panel's Range and Drive rows | Removed. Nothing on the radio read them. The panel's row is the real power step, 1 to 25. |
 | CAT in sandbox, FT817 clone, CAT IQ, TX audio via USB | Test aids or EEPROM writers. The link, CAT and the app's backup do the job. |
