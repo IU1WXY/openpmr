@@ -15,6 +15,21 @@ static const meters_board_t rows[] = {
       { METERS_LIMIT_X100, 0 }, 0, 62u, 0.343f, 0.002125f },   /* V/UHF's factor not known (stock-meter.md: its own k, not traced); not measured on this model */
 };
 
+float pmr171_meter_curve_live[3];   /* meter-fit-4: read over SWD (meters.h) */
+
+void meters_curve_live(const meters_board_t *b)
+{
+    const bool c = b && b->fwd_curve_a > 0.0f;
+    pmr171_meter_curve_live[0] = c ? (float)b->fwd_rest_count : 0.0f;
+    pmr171_meter_curve_live[1] = c ? b->fwd_curve_a : 0.0f;
+    pmr171_meter_curve_live[2] = c ? b->fwd_curve_b : 0.0f;
+}
+
+float meters_swr_gate_w(const meters_power_t *p)
+{
+    return p->fwd_w;
+}
+
 const meters_board_t *meters_board(uint8_t model, uint8_t variant)
 {
     const meters_board_t *any = NULL;
@@ -191,6 +206,7 @@ void meters_init(meters_t *m, uint8_t model, uint8_t variant)
     *m = (meters_t){ .b = meters_board(model, variant), .pwr = { .swr = 1.0f }, .pwr_other = { .swr = 1.0f },
                      .trip_swr = 1.0f, .meter_scale = METERS_SCALE_DEFAULT };
     m->temp_tried = false;
+    meters_curve_live(m->b);   /* meter-fit-4 */
 }
 
 bool meters_feed_adc1(meters_t *m, uint16_t bat_count, uint16_t temp_count, uint16_t cal)
@@ -243,16 +259,24 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     if (++m->pwr_n < METERS_PWR_SAMPLES)
         return false;
     const float fa = m->fwd_sum / METERS_PWR_SAMPLES, ra = m->rev_sum / METERS_PWR_SAMPLES;
-    meters_power_scaled(m->b, fa, ra, sensor_null, coupling, fwd_scale, m->meter_scale, &m->pwr);
+    /* meter-fit-4 (review of #198, 6): the counts curve is an HF fit; at V/UHF (m->vu) the row's stock path */
+    meters_board_t nb;
+    const meters_board_t *b = m->b;
+    if (m->vu && b->fwd_curve_a > 0.0f) {
+        nb = *b;
+        nb.fwd_curve_a = 0.0f;
+        b = &nb;
+    }
+    meters_power_scaled(b, fa, ra, sensor_null, coupling, fwd_scale, m->meter_scale, &m->pwr);
     if (m->meter_scale == METERS_SCALE_DEFAULT)
         m->loop_fwd_w = m->pwr.fwd_w;
     else {
         meters_power_t x1;         /* fm-10m: the FM loop takes 14.12 x F, never the scale's watts */
-        meters_power_scaled(m->b, fa, ra, sensor_null, coupling, fwd_scale, METERS_SCALE_DEFAULT, &x1);
+        meters_power_scaled(b, fa, ra, sensor_null, coupling, fwd_scale, METERS_SCALE_DEFAULT, &x1);
         m->loop_fwd_w = x1.fwd_w;
     }
     if (other_scale != fwd_scale)
-        meters_power_scaled(m->b, fa, ra, sensor_null, coupling, other_scale, m->meter_scale, &m->pwr_other);
+        meters_power_scaled(b, fa, ra, sensor_null, coupling, other_scale, m->meter_scale, &m->pwr_other);
     else
         m->pwr_other = m->pwr;
     const float s = m->pwr.swr, so = m->pwr_other.swr;

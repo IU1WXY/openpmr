@@ -54,6 +54,15 @@ typedef struct {
  * then the PMR-171 row. Never NULL. */
 const meters_board_t *meters_board(uint8_t model, uint8_t variant);
 
+/* meter-fit-4: the active meter row's forward curve, { fwd_rest_count, fwd_curve_a, fwd_curve_b }, all 0 when the
+ * row has none. Set where the row is chosen (meters_init); tools/swd/txrows.py reads it over SWD for its scale
+ * advice, and an image without it is one before the marker. */
+extern float pmr171_meter_curve_live[3];
+void meters_curve_live(const meters_board_t *b);
+
+/* meter-fit-4 (review of #198, 4): the forward watts the SWR display's gate (SWR_MIN_CALC_POWER) compares: the
+ * stock's (fwd_w, x1 on a curve row), never the curve's shown watts, which pass 0.25 W near 0.3 W real */
+
 /* Battery in 10 mV from the average count; cal is the VOLTMETER calibration
  * (id 178, 100 = x1.000, 0-200). */
 uint32_t meters_battery_10mv(const meters_board_t *b, uint32_t avg_count, uint16_t cal);
@@ -177,6 +186,7 @@ typedef struct {
 } meters_t;
 
 void meters_init(meters_t *m, uint8_t model, uint8_t variant);
+float meters_swr_gate_w(const meters_power_t *p);
 /* One battery and one NTC read; true when a new average is ready. */
 bool meters_feed_adc1(meters_t *m, uint16_t bat_count, uint16_t temp_count, uint16_t cal);
 /* The ADC read the glue gives meters_tick: (ADC, input) to a count, 0 on a failed conversion. */

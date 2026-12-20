@@ -557,6 +557,45 @@ static void test_txlast_raw(void)
           "the next key-up: rest 0x%08x info 0x%08x", r.rest, r.info);
 }
 
+/* meter-fit-4: the live curve marker, the SWR display's gate and the V/UHF gate */
+static void test_meter_fit4(void)
+{
+    meters_t m;
+    meters_init(&m, METERS_PMR171, 0);
+    const float *c = pmr171_meter_curve_live;
+    CHECK(c[0] == 62.0f && c[1] == 0.343f && c[2] == 0.002125f, "marker %g %g %g, want the row's 62 0.343 0.002125",
+          c[0], c[1], c[2]);
+    meters_curve_live(nocurve());
+    CHECK(c[0] == 0.0f && c[1] == 0.0f && c[2] == 0.0f, "marker on a row with no curve: %g %g %g", c[0], c[1], c[2]);
+    meters_curve_live(NULL);
+    CHECK(c[0] == 0.0f && c[1] == 0.0f && c[2] == 0.0f, "marker with no row: %g %g %g", c[0], c[1], c[2]);
+    meters_init(&m, METERS_PMR171, 0);
+    CHECK(c[1] == 0.343f, "marker after a second init: %g", c[1]);
+    /* 4: at 300 counts the curve shows about 0.72 W, the stock's watts stay under the 0.25 W gate */
+    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    meters_power_t p = { .swr = 1.0f };
+    meters_power_scaled(b, 300.0f, 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+    CHECK(p.shown_w >= 0.25f && meters_swr_gate_w(&p) == p.fwd_w && meters_swr_gate_w(&p) < 0.25f,
+          "300 counts: shown %.3f W, gate %.3f W (want the stock's, under 0.25)", p.shown_w, meters_swr_gate_w(&p));
+    meters_power_scaled(b, 1933.0f, 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+    CHECK(meters_swr_gate_w(&p) >= 0.25f, "1933 counts: gate %.3f W, want 0.25 or more", meters_swr_gate_w(&p));
+    /* 6: the same counts at V/UHF show the stock's watts, at HF the curve */
+    for (int vu = 0; vu <= 1; vu++) {
+        meters_init(&m, METERS_PMR171, 0);
+        m.vu = vu;
+        bool done = false;
+        for (unsigned i = 0; i < 64 && !done; i++)
+            done = meters_feed_pwr_trip(&m, 1933, 62, 100, 100, 100, 100);
+        const float v = 0.343f + 0.002125f * (1933.0f - 62.0f);
+        CHECK(done, "vu %d: no result in 64 feeds", vu);
+        if (vu)
+            CHECK(m.pwr.shown_w == m.pwr.fwd_w && fabsf(m.pwr.shown_w - v * v) > 1.0f,
+                  "V/UHF: shown %.3f W, want the stock's %.3f W", m.pwr.shown_w, m.pwr.fwd_w);
+        else
+            CHECK(fabsf(m.pwr.shown_w - v * v) <= 1e-3f, "HF: shown %.3f W, want the curve's %.3f W", m.pwr.shown_w, v * v);
+    }
+}
+
 int main(void)
 {
     test_temp_row();
@@ -565,6 +604,7 @@ int main(void)
     test_meter_floors();
     test_meter_fit();
     test_meter_fit78();
+    test_meter_fit4();
     test_followup();
     test_fix67();
     test_txlast();

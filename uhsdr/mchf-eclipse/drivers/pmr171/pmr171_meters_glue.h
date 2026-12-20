@@ -18,6 +18,8 @@ uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch);
 int Pmr171Meters_Tick(uint32_t ms);
 /* RadioManagement_UpdatePowerAndVSWR on this board: the swrm readings. */
 int Pmr171Meters_UpdatePowerAndVSWR(void);
+/* meter-fit-4 (review of #198, 4): the forward watts the SWR display's gate compares (the stock's, meters_swr_gate_w) */
+float Pmr171Meters_SwrGateW(void);
 /* tx-meter: the power meter's scale (setting 876, % of the stock's watts) */
 extern uint16_t pmr171_meter_scale;
 /* tx-meter: the last key-up's record (pmr171_txlast, meters_txlast_t), read by run.py diag */
