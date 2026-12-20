@@ -103,9 +103,42 @@ static void t_cw_tx(void)
     CHECK(nshift == 1u && j[0] == 0.3f && r[1] == 0.2f, "CW TX: untouched without signal, at zero IF or 0 Hz translate (%u)", nshift);
 }
 
+/* fix-130-4 (the owner's Q29): the handset's line out (register 3) is 0 while CW is keyed, back at the unkey, and
+ * the TX samples are the same either side of it; UHSDR's rule holds for the other modes */
+static void t_lineout(void)
+{
+    const uint16_t lov = 0x55;   /* made up: a line-out step */
+    ts.flags1 = 0;
+    ts.dmod_mode = DEMOD_CW;
+    for (int32_t m = 0; m <= 4; m++)
+    {
+        ts.iq_freq_mode = m;
+        if (Pmr171TxCarrier_LineOutReg(TRX_MODE_TX, lov) != 0) { printf("FAIL lineout: CW TX at iq mode %d not muted\n", (int)m); fails++; }
+        if (Pmr171TxCarrier_LineOutReg(TRX_MODE_RX, lov) != lov) { printf("FAIL lineout: CW RX at iq mode %d not restored\n", (int)m); fails++; }
+    }
+    ts.iq_freq_mode = 4;
+    float i0[4] = { 1, 0.5f, -0.25f, 0 }, q0[4] = { 0, 0.5f, 0.25f, -1 }, i1[4], q1[4];
+    for (int k = 0; k < 4; k++) { i1[k] = i0[k]; q1[k] = q0[k]; }
+    Pmr171TxCarrier_CwTx(i0, q0, 4, 1, DEMOD_CW, 0);
+    (void)Pmr171TxCarrier_LineOutReg(TRX_MODE_TX, lov);
+    Pmr171TxCarrier_CwTx(i1, q1, 4, 1, DEMOD_CW, 0);
+    (void)Pmr171TxCarrier_LineOutReg(TRX_MODE_RX, lov);
+    for (int k = 0; k < 4; k++)
+        if (i0[k] != i1[k] || q0[k] != q1[k]) { printf("FAIL lineout: TX sample %d changed\n", k); fails++; }
+    ts.dmod_mode = DEMOD_USB;
+    ts.iq_freq_mode = 0;
+    if (Pmr171TxCarrier_LineOutReg(TRX_MODE_TX, lov) != lov) { printf("FAIL lineout: USB TX untranslated muted\n"); fails++; }
+    ts.flags1 = FLAGS1_MUTE_LINEOUT_TX;
+    if (Pmr171TxCarrier_LineOutReg(TRX_MODE_TX, lov) != 0) { printf("FAIL lineout: USB TX with the mute setting not muted\n"); fails++; }
+    ts.flags1 = 0; ts.iq_freq_mode = 4;
+    if (Pmr171TxCarrier_LineOutReg(TRX_MODE_TX, lov) != 0) { printf("FAIL lineout: USB TX translated not muted\n"); fails++; }
+    if (Pmr171TxCarrier_LineOutReg(TRX_MODE_RX, lov) != lov) { printf("FAIL lineout: USB RX not restored\n"); fails++; }
+}
+
 int main(void)
 {
     t_cw_tx();
+    t_lineout();
     /* tx-review-5 finding 1: the exciter's mirror not known on any board (the model table): SSB
      * refused at every translation, AM and FM refused when translated, AM at zero translation keys
      * with CLK2 = 4 x IF and the BK4819 at dial + IF; the TX DSP's sideband is left as UHSDR's */

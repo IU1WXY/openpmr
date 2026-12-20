@@ -190,6 +190,11 @@ int txc_cw_untranslated(const txc_in_t *in)
     return in->mode == TXC_CW && !txc_fm_hi(in) && in->si_offset_hz == 0;
 }
 
+int txc_lineout_muted(int tx, int mute_setting, int translated, int cw)
+{
+    return tx && (mute_setting || translated || cw);
+}
+
 txc_refuse_t txc_refused(const txc_in_t *in)
 {
     uint16_t lo, hi;

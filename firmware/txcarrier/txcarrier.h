@@ -164,6 +164,9 @@ int txc_unkey(const txc_in_t *in, txc_seq_t *s);
  * translated on the PMR-171, as FM, so CW gets the offset too; mode is kept for the callers).
  * tx-review-5 finding 1: times q, -1 on a mirrored exciter (txc_iq_t); the stock's sign otherwise. */
 int txc_cw_untranslated(const txc_in_t *in);   /* fix-130-3: CW with translation off, refused by the glue */
+/* fix-130-4 (the owner's Q29): the handset's line out (codec register 3) muted in TX by UHSDR's rule (its TX mute
+ * setting, or translation on) and in CW always: CW goes out translated and the right slot carries its Q */
+int txc_lineout_muted(int tx, int mute_setting, int translated, int cw);
 int32_t txc_si_offset(int32_t iq_mode, uint8_t mode, int zero_if, uint8_t iq_path);
 /* The model table: the exciter's txc_iq_t by board variant A (1-3) and model B (0-7); TXC_IQ_NK for
  * every board until a receiver check of a USB key-up (docs/hardware-unknowns.md row 9). */

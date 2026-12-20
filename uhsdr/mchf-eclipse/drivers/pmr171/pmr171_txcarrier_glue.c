@@ -110,6 +110,14 @@ int32_t Pmr171TxCarrier_CwShownOffset(void)
     return txc_cw_shown_offset(ts.cw_offset_mode, ts.cw_lsb ? 1 : 0, ts.cw_sidetone_freq);
 }
 
+/* fix-130-4 (the owner's Q29): register 3, the handset's line out, for codec.c (txc_lineout_muted): 0 in TX by
+ * UHSDR's rule and in CW TX always, lov otherwise. Only the register: the DAC and the TX samples are untouched. */
+uint16_t Pmr171TxCarrier_LineOutReg(uint8_t txrx_mode, uint16_t lov)
+{
+    return txc_lineout_muted(txrx_mode == TRX_MODE_TX, (ts.flags1 & FLAGS1_MUTE_LINEOUT_TX) != 0,
+                             ts.iq_freq_mode != 0, ts.dmod_mode == DEMOD_CW) ? 0 : lov;
+}
+
 /* cw-fix: CW's TX baseband to its envelope on 0 Hz (txc_cw_envelope); TxProcessor_CW then shifts it as SSB */
 void Pmr171TxCarrier_CwEnvelope(float *i, float *q, uint16_t n)
 {
