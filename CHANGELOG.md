@@ -2,10 +2,52 @@
 
 ## Not released yet
 
+Changes since test.11. "Tried on the radio" names the check that ran it; everything else is built and tested on a computer only.
+
+### Keys and knob
+
+- Holding A/B (copy VFO) no longer stops the main loop for 3 s, and the copy is refused while keyed or tuning. Not tried on the radio.
+
 ### Transmit and protection
 
 - Power range 1 now runs to step 25, the stock's full drive, as range 0 does. Before, a radio on range 1 stopped rising at step 12. Read this before you update: a range 1 radio left at step 13 to 25, a channel stored with such a step, or a tune set to "as TX power" gets the higher power at the first key-up. The drive at step 25 is about twice what it was, and the watts rise much more than that. On 16 Dec 2026, FM into a tuned antenna on a test radio without the hold, the watt meter read 1.8 W at step 12 and 23 W at step 25 on 40 m, and 2 W and 22 W on 20 m (`docs/reports/power-steps-16dec.md`). Before your first key-up after this update, set the power step low, and use a load and a supply good for full power. On 10 m FM the power loop's ceiling follows the step too: 48 % of the band's level at step 12, up to 100 % at step 25, where range 1 kept it at 48 %. The watt protection and the SWR trip work as before. Not tried on the radio.
-- The watt protection is always on now, with one limit for every band (Settings › Transmit, 1 to 50 W, default 25 W; VHF and UHF stop at 6 W at most). There is no off: if you had the watt limit off, it is on after this update. It acts on real watts only once Power meter scale is set; until then it can act above the limit you set. If it trips at a high power step, lower the step or raise the limit. Built and tested on a computer, not yet tried on the radio. <!-- TX -->
+- The watt protection is always on now, with one limit for every band (Settings › Transmit, 1 to 50 W, default 25 W; VHF and UHF stop at 6 W at most). There is no off: if you had the watt limit off, it is on after this update. The limit takes the larger of 14.12 times the stock's own watts and the watts shown, so the Power meter scale can make it act sooner, never later. If it trips at a high power step, lower the step or raise the limit. Built and tested on a computer, not yet tried on the radio. <!-- TX -->
+- Over the watt limit for 25 readings in a row ends the key-up, as the SWR trip does. On 2 m and 70 cm the radio has no watt factor, so the reading is not known and counts as over the limit. It passes only at the lowest power step, for 5 s from the key-up, with the SWR trip on and reading and the TX timer on,, with a note on screen. Every other protection stays on. 2 m and 70 cm TX is still refused. Not tried on the radio. <!-- TX -->
+- Power meter scale (Settings › Transmit) now works after the stock's own floors (no carrier under 0.05 W, no SWR under 0.08 W). It sets the watts on the main screen and the meter, and what the app is sent. The SWR comes from the ratio of the two readings, so the scale doesn't move it, and the 10 m FM power loop takes the stock's watts, not the scale's. Not tried on the radio. <!-- TX -->
+- With no forward power and reflected power of 0.08 W or more, the SWR reads the highest value (14) and counts toward the SWR trip. Before, it read 1.0. Not tried on the radio. <!-- TX -->
+- PA temp limit (Settings › Transmit), 40 to 70 C, default 70. At the limit the PA turns off and the key-up ends; a key-up is refused from the limit until 6 C under it; 5 C under it the power drops to step 1 for the rest of the key-up. An unknown or out-of-range PA temperature refuses a key-up. Not tried on the radio. <!-- TX -->
+- The SWR trip also counts time over its threshold, weighted by how far over it is, and that time fades across key-ups instead of clearing at each one. The stock's 25 results in a row still trips as before. Not tried on the radio. <!-- TX -->
+- A false "no SWR reading" trip 25 ms into a 17 m key-up (step 17, seen on the radio on 16 Dec 2026) is fixed: the watchdog counted time from before the key-up. Not tried on the radio since. <!-- TX -->
+- Every trip while keyed ends the run in A-CALL with its reason, and is pushed to the app at once with its own code (SWR, TX timer, PA too hot, PA temperature unknown, audio clock stopped, no SWR reading, watt). A CAT key-up, by USB or Bluetooth, ends when its link drops. Not tried on the radio. <!-- TX -->
+- Tune key-ups are known as tunes, so FM from 28 MHz refuses them as it refuses other FM there. FM from 28 MHz sets its power from a copy of the stock's power loop, held at each step's share of the band's level. Not tried on the radio. <!-- TX -->
+- A per-radio power table (watts to drive step, per band) with its own Transmit rows. It stores what you enter; nothing keys from it yet. Not tried on the radio.
+- The PA error text at the TX switch no longer holds the main loop for 3 s: the message line shows it instead. Not tried on the radio.
+
+### Tuner
+
+- The stock firmware's short tuner search is the default: bypass is read first and kept unless a set reads lower, then each inductor alone, then capacitors from the largest down, stopping within the VSWR-TUNER setting plus the stock's 5 % margin. A Tuner search setting (Settings › Transmit) keeps the longer search as a choice. Not tried on the radio. <!-- TX -->
+- A tune never keeps or recalls a match worse than 95 % of the SWR trip, waits for a fresh SWR reading after each relay move (no reading ends the tune), and keys only after the relays have moved. Not tried on the radio. <!-- TX -->
+- The tuner's bypass and sides use the stock's wanted relay positions. Before, the first tick after start-up would have moved all 20 relays the wrong way. Not tried on the radio. <!-- TX -->
+- Tunes are still held off: the relays are untested. Hold TUNE says so. <!-- TX -->
+
+### Digital modes
+
+- The sideband is your choice in every mode, USB by default. RTTY and PSK keep their mode on either sideband, and only your pick sets their side. FT8, FT4, JS8, WSPR, Olivia, NAVTEX, DSC on HF, Hellschreiber and WeFax decode on LSB too. SSTV isn't mirrored: it starts on LSB at 3845, 3735 and 7171 kHz and on USB elsewhere, and your pick is kept. CW is its own mode, with no sideband choice. Not tried on the radio.
+- The first AFSK receive groundwork (tone detectors, three slicers and a sensitivity benchmark) is in, with no decoder using it yet. Not tried on the radio.
+
+### The app
+
+- The web app can back up a radio on the stock firmware before the first install: over USB-C it reads the model, region, settings and all 1000 channels into a checked file, and opens a saved file to show what it holds. It sends reads only, for a radio still on the stock firmware, with TX-EN off. Tried against a stock radio on Windows by a tester on 19 Dec 2026, which showed the RTS fault below.
+- The app's serial link and the `pmr171` tool now hold RTS low and never raise it, setting the lines twice after the port opens. A radio on the stock firmware with PTT by RTS on would have keyed for as long as the tool ran. Not tried on the radio since the fix.
+- Radio › SWR sweep (web app): the curve of SWR or return loss, the lowest point, the 2:1 and 1.5:1 bandwidths, saved sweeps to compare antennas, and CSV in and out. It shows made-up stand-in data, marked as such, until the radio's sweep message is built.
+- CAT channel read and write (0x40 and 0x41) put the TX tone before the RX tone, as the stock firmware does, and the `pmr171` tool follows. A program written for the stock, and the old `pmr171` tool, had them swapped; a channel written with different tones by an older build is stored swapped: write it again. Update the firmware and the `pmr171` tool together. Not tried on the radio.
+
+### Tools and build
+
+- `tools/swd/run.py tx-row N ELF` runs one TX test row per call with guards (the power step, the dial and mode read back before a key-up, the phone check) and writes each row's reads to a file; `--owner-watts` adds the ratio to an outside meter. Not tried on the radio. `run.py` also takes `--probe-type jlink` for a SEGGER J-Link. Tried on a radio on 15 Dec 2026 (probe, flash backup twice, then the verify rows: `docs/device-runs.md`).
+- The last key-up's record (`run.py diag`) keeps the forward and reflected detectors' counts at rest, first, steady and now (record id TXL3, 20 words); words 0 to 14 are where they were. Not tried on the radio.
+- The PMR-171's screens, menus and link code build at -Os, which gives about 46 KB more room in flash bank 1.
+- The firmware source is now in this repository under `uhsdr/`, and the daily release and source archive come from one repository.
 
 ## 1.0-beta1-test.11 - 2026-12-15
 

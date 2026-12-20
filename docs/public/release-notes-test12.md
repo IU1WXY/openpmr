@@ -17,7 +17,7 @@ The PMR-171 only. The model tables for the TBR-119 and Q900 haven't shipped yet;
 ## Read this before you update
 
 - Power range 1 now runs to step 25, as range 0 does. Before, a radio on range 1 stopped rising at step 12. A radio left at step 13 to 25 on range 1, a channel stored with such a step, or a tune set to "as TX power" gets the higher power at the first key-up. On 16 Dec 2026, FM into a tuned antenna, my outside meter read 1.8 W at step 12 and 23 W at step 25 on 40 m, and 2 W and 22 W on 20 m. Before your first key-up, set the power step low, and use an antenna and a supply good for full power. <!-- TX -->
-- The watt limit is always on, one limit for every band (Settings › Transmit, 1 to 50 W; default 25 W on HF, with VHF and UHF capped at 6 W). There is no off: if you had it off, it is on now. It acts on real watts only once the Power meter scale is set, so until then it can act above the limit you set. <!-- TX -->
+- The watt limit is always on, one limit for every band (Settings › Transmit, 1 to 50 W; default 25 W on HF, with VHF and UHF capped at 6 W). There is no off: if you had it off, it is on now. It takes the larger of 14.12 times the radio's own watts and the watts shown, so the Power meter scale can make it act sooner, never later. <!-- TX -->
 - CAT channel read and write (0x40 and 0x41) now put the TX tone before the RX tone, as the stock firmware does. A program written for the stock, and the `pmr171` tool, had them swapped. A channel written with different tones by an older build is stored swapped: write it again. Update the firmware and the `pmr171` tool together.
 
 ## What it brings in
@@ -26,8 +26,9 @@ Transmit and protections (all <!-- TX -->):
 
 - One watt protection on every band, always on. Over the limit for 25 readings in a row stops transmit, as the SWR trip does.
 - PA temp limit (Settings › Transmit), 40 to 70 C, default 70. At the limit the PA turns off and the key-up ends; a key-up is refused from the limit until 6 C under it; 5 C under it the power drops to step 1 for the rest of the key-up. An unknown or out-of-range PA temperature refuses a key-up.
+- Power meter scale now works after the stock's own floors (no carrier under 0.05 W, no SWR under 0.08 W). It sets the watts on the main screen and the meter, and what the app is sent. The SWR comes from the ratio of the two readings, so the scale doesn't move it, and the 10 m FM power loop takes the stock's watts, not the scale's.
 - The SWR trip also counts time over its threshold, weighted by how far over it is, and that time fades across key-ups instead of clearing at each one. The stock's 25 results in a row still trips as before.
-- High reflected power with no forward power is a fault and counts toward the SWR trip. A watt reading that isn't known on 2 m and 70 cm counts as over the limit, except at the lowest power step, where it passes with a warning on screen. 2 m and 70 cm TX is still refused.
+- High reflected power with no forward power is a fault and counts toward the SWR trip. A watt reading that isn't known on 2 m and 70 cm counts as over the limit. It passes only at the lowest power step, for 5 s from the key-up, with the SWR trip on and reading and the TX timer on, and the screen says so. 2 m and 70 cm TX is still refused.
 - Every trip while keyed ends the run in A-CALL with its reason, and is pushed to the app at once with its own code. A CAT key-up ends when its USB or Bluetooth link drops.
 - Tune key-ups are known as tunes, so FM from 28 MHz refuses them as it refuses other FM there. FM from 28 MHz sets its power from a copy of the stock's power loop, now held at each step's share of the band's level.
 - A per-radio power table (watts to drive step, per band) with its own Transmit rows. It stores what you enter; nothing keys from it yet.
@@ -35,7 +36,7 @@ Transmit and protections (all <!-- TX -->):
 
 Tuner:
 
-- The stock firmware's short tuner search is the default (each inductor alone, then capacitors from the largest down, stopping within the VSWR-TUNER setting plus the stock's 5 % margin). A Tuner search setting keeps the longer search as a choice. A tune never keeps a match worse than the SWR trip, waits for a fresh reading after each relay move, and keys only after the relays have moved.
+- The stock firmware's short tuner search is the default (each inductor alone, then capacitors from the largest down, stopping within the VSWR-TUNER setting plus the stock's 5 % margin). A Tuner search setting keeps the longer search as a choice. A tune never keeps or recalls a match worse than 95 % of the SWR trip, waits for a fresh reading after each relay move, and keys only after the relays have moved.
 - The tuner's bypass and sides now use the stock's wanted relay positions. Before, the first tick after start-up would have moved all 20 relays the wrong way.
 - Tunes are still held off: the relays are untested. Hold TUNE says so.
 
@@ -51,8 +52,9 @@ The apps:
 - Radio › SWR sweep: the curve of SWR or return loss, the lowest point, the 2:1 and 1.5:1 bandwidths, saved sweeps to compare antennas, and CSV in and out. It shows stand-in data until the radio's sweep message is built.
 - The app's serial link and the `pmr171` tool now hold RTS low and never raise it. A radio on the stock firmware with PTT by RTS on would have keyed for as long as the tool ran.
 
-Build and project:
+Build, tools and project:
 
+- `tools/swd/run.py tx-row N ELF` runs one TX test row per call with guards and writes each row's reads to a file; `run.py` takes `--probe-type jlink`, which ran on a radio on 15 Dec 2026 ([docs/device-runs.md](../device-runs.md)); `run.py diag` shows the detectors' counts in the last key-up's record. Only the J-Link path has been on a radio.
 - The PMR-171's screens, menus and link code build at -Os, which gives about 46 KB more room in flash bank 1.
 - The firmware source is now in this repository under `uhsdr/`, not only in picocryptfan/pmr171-uhsdr. Changes come in by pull request ([CONTRIBUTING.md](../../CONTRIBUTING.md)).
 
@@ -74,7 +76,7 @@ Everything else under "What it brings in" is built and tested on a computer only
 
 ## Known issues
 
-- The radio's power meter reads far below the real output (see "Why this build"). The watt limit and the SWR trip act on that reading, so they don't protect you at the limit you set until the Power meter scale is set against an outside meter. No single scale fits every step. To get the best you can: key 3 s at steps 5, 10, 15 and 25 into an outside wattmeter, divide outside by radio at each step, and if the four agree within 10 % set Settings › Transmit › Power meter scale to their mean times 100, to the nearest 10. If they don't agree, leave it at 100 and send me the pairs. <!-- TX -->
+- The radio's power meter reads far below the real output (see "Why this build"). The watt limit works from 14.12 times the radio's own watts, or the watts shown if larger, so how near it acts to the limit you set isn't known until you compare with an outside meter. No single Power meter scale fits every step. To get the best you can: key 3 s at steps 5, 10, 15 and 25 into an outside wattmeter, divide outside by radio at each step, and if the four agree within 10 % set Settings › Transmit › Power meter scale to their mean times 100, to the nearest 10. If they don't agree, leave it at 100 and send me the pairs. <!-- TX -->
 - Steps 1 to 6 give no power on 40, 20 and 17 m, and power flattens above step 20. At 10 m FM from 28 MHz, one report had step 1 give 21 W. Whether the new step cap fixes that isn't known. <!-- TX -->
 - The radio showed no SWR where the tuner's meter read 1.9. CW gave about 10 W where FM gave 23 to 25 W at the same step on 40 m, cause not found. SSB hasn't been measured at full power or checked on a receiver. <!-- TX -->
 - 17 m at step 21 read 33 W on the outside meter, falling to 20 W, a spike the radio's meter could not see. <!-- TX -->
