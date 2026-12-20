@@ -2,11 +2,14 @@
 
 ## Known issues
 
-From the README and test.11's release notes, as of 16 Dec 2026.
+From the README and test.11's release notes, with the changes merged on `master` since, as of 20 Dec 2026. [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing and what is coming.
 
 Transmit (see [chapter 5](05-transmitting.md)):
 
 - The radio's power meter reads far below the real output until you set the Power meter scale. <!-- TX -->
+- Range 1 radios: after the update that lets range 1 run to step 25, a radio left at step 13 to 25 gets the higher power at the first key-up (see [chapter 5](05-transmitting.md), Power). Set the step low first. <!-- TX -->
+- FM from 28 MHz on 10 m can put out several watts at any step. The cap since test.11 fixes it only in part. <!-- TX -->
+- A recalled channel can come up in another mode than the one saved. Pull request #98 is open. <!-- TX -->
 - The radio showed no SWR where an outside meter read 1.9. <!-- TX -->
 - CW gave about 10 W where FM gave 23 to 25 W at the same step. The cause isn't found. <!-- TX -->
 - SSB hasn't been measured at full power, and which sideband it goes out on hasn't been checked on a receiver. <!-- TX -->
@@ -16,6 +19,9 @@ Transmit (see [chapter 5](05-transmitting.md)):
 Everything else:
 
 - The radio's own tuner can't tune yet.
+- In test.10, the web app and the desktop app didn't start: a script error at load left every button doing nothing. Fixed in test.11.
+- The Settings app has drawing faults on some screens. The Apps grid's help line was cut off in test.6, and later builds haven't been looked at on a radio.
+- PSK31, APRS and NAVTEX showed no decode when chosen from a client. FT8 and the other digital decoders have no recorded real signal decoded on the radio.
 - The USB audio panel drives nothing yet.
 - The S-meter uses your radio's own calibration and isn't checked against a known signal. Noise reduction hasn't been listened to.
 - Some frequencies show birdies, and the waterfall shows marks while you tune.
@@ -26,7 +32,7 @@ Everything else:
 - Whether your radio has a GPS or compass module is not known; without one the GPS app says "No GPS data".
 - JS8 has never decoded a real signal on the radio.
 
-<!-- source: README.md, docs/public/release-notes-test11.md, docs/tester-guide.md -->
+<!-- source: README.md, docs/public/release-notes-test11.md, docs/tester-guide.md, CHANGELOG.md -->
 
 ## If the radio won't start
 
