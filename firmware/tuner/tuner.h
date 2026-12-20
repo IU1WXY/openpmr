@@ -175,6 +175,7 @@ typedef struct {
     uint8_t       tot_s;            /* TOT-TIMER: 40-60, 61 off */
     _Bool         reading;
     float         fwd_w, rev_w;
+    uint32_t      hz;               /* fix-133-13: the frequency a key-up now would use (the glue's tx_hz in receive); 0: not given */
 } tun_in_t;
 
 typedef struct {

@@ -1016,6 +1016,28 @@ int main(void)
         run(&T, &hard, 8, stops[i].ev, TXPR_OK, &pc);   /* tune-power: keyed tick 8, the second reading's settle (7: its re-key) */
         CHECK(T.result == stops[i].want && T.state == TUN_BYPASSED && !tun_decode(L, T.relays, &sd, &lm, &cm), "stop %d", stops[i].ev);
     }
+    {   /* fix-133-13 (review at a74b47f1, point 1): 40 m to 80 m in the first gap between key-ups ends the tune there */
+        setup(&T, &pc, &cfg);
+        CHECK(tun_start(&T, 7100000u) == TUN_RES_NONE, "moved: 40 m started");
+        tun_in_t mi; tun_out_t mo;
+        memset(&mi, 0, sizeof mi); memset(&mo, 0, sizeof mo);
+        mi.tot_s = 61;
+        int was_keyed = 0, moved = 0, keys_after = 0, calls_at = 0, ticks = 0;
+        while (T.state == TUN_TUNING && ticks++ < 20000) {
+            mi.dt_ms = 10;
+            mi.keyed = mo.key;
+            mi.power_is_lowest = mo.power_lowest;
+            mi.reading = mi.keyed;
+            if (mi.keyed) { was_keyed = 1; sim_read(&hard, mo.relays, &mi.fwd_w, &mi.rev_w); }
+            else if (was_keyed && !moved) { moved = 1; calls_at = pc.calls; }
+            mi.hz = moved ? 3600000u : 7100000u;
+            tun_tick(&T, &mi, &mo);
+            if (moved && mo.key) keys_after++;
+        }
+        CHECK(moved && keys_after == 0 && T.result == TUN_RES_STOP && T.state == TUN_BYPASSED && pc.calls == calls_at
+              && !(*bm(3)).stored && !(*bm(tun_band(3600000u))).stored,
+              "moved in a gap: ends, no key-up after (%d), result %d, policy asked %d more", keys_after, (int)T.result, pc.calls - calls_at);
+    }
     tun_out_t o2; tun_in_t in1; memset(&in1, 0, sizeof in1); in1.dt_ms = 10;
     setup(&T, &pc, &cfg); tun_start(&T, 7100000u);
     for (int i = 0; i < 101 && T.state == TUN_TUNING; i++) tun_tick(&T, &in1, &o2);

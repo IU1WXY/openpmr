@@ -409,7 +409,7 @@ build/test_fwupdate: fwupdate/fwupdate.c test/test_fwupdate.c | build
 build/test_serupd: fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c test/test_serupd.c | build
 	$(CC) $(CFLAGS) -Ifwwriter -o $@ fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c test/test_serupd.c
 
-build/test_oproto: $(OPR) test/test_oproto.c oproto/vectors.json | build
+build/test_oproto: $(OPR) oproto/oproto.h test/test_oproto.c oproto/vectors.json | build
 	$(CC) $(CFLAGS) -DVECTORS='"$(abspath oproto/vectors.json)"' $(OPR) test/test_oproto.c -o $@
 build/test_dmr: $(DMRP) test/test_dmr.c | build
 	$(CC) $(CFLAGS) $^ -o $@
