@@ -1,0 +1,128 @@
+# OpenPMR 1.0-beta1-test.12
+
+Open firmware for the Guohetec PMR-171, with a companion app that controls and updates the radio over its USB-C cable (Linux today). This is a test build, not a release. TX Lock is on when your radio has no TX Lock setting saved yet (Settings › Transmit). <!-- to confirm at release: the build's PMR171_TX_LOCK_DEFAULT -->
+
+[CHANGELOG.md](../../CHANGELOG.md) has each build's own list. Everything in [test.11's notes](release-notes-test11.md) still applies unless this text says otherwise. The manual for this build is in [docs/manual/](../manual/README.md): what the firmware and the apps do, what they don't do, and what is still to come. <!-- to confirm at release: the manual (#65) is merged -->
+
+## Why this build
+
+test.11 found that the radio's own power meter reads far below the real output. Since then, on 16 Dec 2026, I measured the power at each step on 160, 80, 40, 20 and 17 m, FM into my antenna through the tuner, against an outside meter. The radio's forward reading is about 1/15 to 1/20 of the outside meter from step 10 up, and no single Power meter scale fixes it at every step. Steps 1 to 6 gave no power at all on 40, 20 and 17 m. Power flattens above step 20. The table is in [the report](../reports/power-steps-16dec.md).
+
+So this build is mostly protections and tuner groundwork: one watt limit that is always on, an SWR trip that counts time over its threshold, a PA temperature setting, and a tuner that follows the stock firmware's search. All of it is built and tested on a computer, and most of it is not yet tried on the radio.
+
+## Where it runs
+
+The PMR-171 only. The model tables for the TBR-119 and Q900 haven't shipped yet; on either, test receive only.
+
+## Read this before you update
+
+- Power range 1 now runs to step 25, as range 0 does. Before, a radio on range 1 stopped rising at step 12. A radio left at step 13 to 25 on range 1, a channel stored with such a step, or a tune set to "as TX power" gets the higher power at the first key-up. On 16 Dec 2026, FM into a tuned antenna, my outside meter read 1.8 W at step 12 and 23 W at step 25 on 40 m, and 2 W and 22 W on 20 m. Before your first key-up, set the power step low, and use an antenna and a supply good for full power. <!-- TX -->
+- The watt limit is always on, one limit for every band (Settings › Transmit, 1 to 50 W; default 25 W on HF, with VHF and UHF capped at 6 W). There is no off: if you had it off, it is on now. It acts on real watts only once the Power meter scale is set, so until then it can act above the limit you set. <!-- TX -->
+- CAT channel read and write (0x40 and 0x41) now put the TX tone before the RX tone, as the stock firmware does. A program written for the stock, and the `pmr171` tool, had them swapped. A channel written with different tones by an older build is stored swapped: write it again. Update the firmware and the `pmr171` tool together.
+
+## What it brings in
+
+Transmit and protections (all <!-- TX -->):
+
+- One watt protection on every band, always on. Over the limit for 25 readings in a row stops transmit, as the SWR trip does.
+- PA temp limit (Settings › Transmit), 40 to 70 C, default 70. At the limit the PA turns off and the key-up ends; a key-up is refused from the limit until 6 C under it; 5 C under it the power drops to step 1 for the rest of the key-up. An unknown or out-of-range PA temperature refuses a key-up.
+- The SWR trip also counts time over its threshold, weighted by how far over it is, and that time fades across key-ups instead of clearing at each one. The stock's 25 results in a row still trips as before.
+- High reflected power with no forward power is a fault and counts toward the SWR trip. A watt reading that isn't known on 2 m and 70 cm counts as over the limit, except at the lowest power step, where it passes with a warning on screen. 2 m and 70 cm TX is still refused.
+- Every trip while keyed ends the run in A-CALL with its reason, and is pushed to the app at once with its own code. A CAT key-up ends when its USB or Bluetooth link drops.
+- Tune key-ups are known as tunes, so FM from 28 MHz refuses them as it refuses other FM there. FM from 28 MHz sets its power from a copy of the stock's power loop, now held at each step's share of the band's level.
+- A per-radio power table (watts to drive step, per band) with its own Transmit rows. It stores what you enter; nothing keys from it yet.
+- A false "no SWR reading" trip 25 ms into a 17 m key-up (seen 16 Dec) is fixed. Not tried on the radio.
+
+Tuner:
+
+- The stock firmware's short tuner search is the default (each inductor alone, then capacitors from the largest down, stopping within the VSWR-TUNER setting plus the stock's 5 % margin). A Tuner search setting keeps the longer search as a choice. A tune never keeps a match worse than the SWR trip, waits for a fresh reading after each relay move, and keys only after the relays have moved.
+- The tuner's bypass and sides now use the stock's wanted relay positions. Before, the first tick after start-up would have moved all 20 relays the wrong way.
+- Tunes are still held off: the relays are untested. Hold TUNE says so.
+
+Modes and keys:
+
+- The sideband is your choice in every mode, USB by default. RTTY and PSK keep their mode on either sideband. FT8, FT4, JS8, WSPR, Olivia, NAVTEX, DSC on HF, Hellschreiber and WeFax decode on LSB too. SSTV isn't mirrored; it starts on LSB at 3845, 3735 and 7171 kHz and on USB elsewhere, and your pick is kept. CW is its own mode with no sideband choice.
+- Holding A/B no longer stops the main loop for 3 s, and refuses the copy while keyed or tuning. The PA error text at the TX switch no longer holds the main loop for 3 s.
+- The first AFSK receive groundwork (tone detectors and a sensitivity benchmark) is in, with no decoder using it yet.
+
+The apps:
+
+- The web app can back up a radio on the stock firmware before the first install: over USB-C it reads the model, region, settings and all 1000 channels into a checked file, and opens a saved file to show what it holds. It sends reads only.
+- Radio › SWR sweep: the curve of SWR or return loss, the lowest point, the 2:1 and 1.5:1 bandwidths, saved sweeps to compare antennas, and CSV in and out. It shows stand-in data until the radio's sweep message is built.
+- The app's serial link and the `pmr171` tool now hold RTS low and never raise it. A radio on the stock firmware with PTT by RTS on would have keyed for as long as the tool ran.
+
+Build and project:
+
+- The PMR-171's screens, menus and link code build at -Os, which gives about 46 KB more room in flash bank 1.
+- The firmware source is now in this repository under `uhsdr/`, not only in picocryptfan/pmr171-uhsdr. Changes come in by pull request ([CONTRIBUTING.md](../../CONTRIBUTING.md)).
+
+## Coming <!-- to confirm at release: each line stays only if merged before the release is built -->
+
+Open pull requests the coordinator may merge first: #133 (tune at the band's readable power step, relays moved only while unkeyed), #135 (auto tune at SWR: its default and the 0.25 W floor), #196 and #197 (the `tx-row hf` test rows), #198 (the forward watts from counts on a bench fit), #200 (output power and SWR as text on the main screen while transmitting), #65 (the manual). Delete this section if none merge.
+
+## Tried on the radio
+
+Since test.11, on earlier builds, FM only, into my antenna through the tuner:
+
+- 16 Dec 2026: power at every step on 160, 80, 40, 20 and 17 m, with the outside meter's watts beside the radio's reading ([report](../reports/power-steps-16dec.md)). 10 m, 12 m, 60 m, 30 m and 15 m weren't measured: the antenna wouldn't tune or wasn't matched.
+- 16 Dec 2026: two protection trips seen on the radio, a false "no SWR reading" 25 ms into a 17 m key-up (fixed here, not tried since) and the SWR trip stopping a 12 m tune.
+- The web app's stock backup page ran against a second PMR-171 on its stock firmware from Windows, which showed the RTS line staying high; the fix is in this build. That radio's tests so far have been on the stock firmware.
+
+## Not yet tried
+
+Everything else under "What it brings in" is built and tested on a computer only. The exact test.12 image hasn't run on a radio yet. <!-- to confirm at release: the must-pass rows' results go here --> Transmit on other HF bands, SSB at full power, CW power, the tuner's relays, VHF and UHF TX, and the FM-from-28 MHz loop's cap haven't been tried.
+
+## Known issues
+
+- The radio's power meter reads far below the real output (see "Why this build"). The watt limit and the SWR trip act on that reading, so they don't protect you at the limit you set until the Power meter scale is set against an outside meter. No single scale fits every step. To get the best you can: key 3 s at steps 5, 10, 15 and 25 into an outside wattmeter, divide outside by radio at each step, and if the four agree within 10 % set Settings › Transmit › Power meter scale to their mean times 100, to the nearest 10. If they don't agree, leave it at 100 and send me the pairs. <!-- TX -->
+- Steps 1 to 6 give no power on 40, 20 and 17 m, and power flattens above step 20. At 10 m FM from 28 MHz, one report had step 1 give 21 W. Whether the new step cap fixes that isn't known. <!-- TX -->
+- The radio showed no SWR where the tuner's meter read 1.9. CW gave about 10 W where FM gave 23 to 25 W at the same step on 40 m, cause not found. SSB hasn't been measured at full power or checked on a receiver. <!-- TX -->
+- 17 m at step 21 read 33 W on the outside meter, falling to 20 W, a spike the radio's meter could not see. <!-- TX -->
+- The radio's own tuner can't tune yet. On HF, use an external tuner or a band your antenna already matches. <!-- TX -->
+- Whether test.10's PA9 change fixed the current with no power out on a tester's radio is not known yet. <!-- TX -->
+- The first start after installing over the stock firmware can fail to set up OpenPMR's settings store: TX then says "TX off: no calibration loaded" and settings aren't kept. Turn the radio off and on again.
+- A knob turn from the app failed in one case in radio-check-11, and control can end during a key press sent from the app. The sideband you pick for each digital mode is lost at power-off.
+- The S-meter isn't checked against a known signal. Noise reduction hasn't been listened to. JS8 has never decoded a real signal on the radio, and its word list is capped at 10,800 words. Some frequencies show birdies.
+- The power, SWR and S-meter trims from your radio's calibration are shown read only. <!-- TX -->
+- The app and the web app are Linux-first. [docs/manual/10-what-it-doesnt-do-yet.md](../manual/10-what-it-doesnt-do-yet.md) lists what the firmware and the apps don't do yet. <!-- to confirm at release: with #65 -->
+
+## What to test
+
+You need an outside wattmeter into your antenna, and a supply current meter if you have one. Keep each key-up to 3 seconds, and don't go above what your antenna and your meter are rated for.
+
+1. Install test.12, turn TX Lock off (hold PA, or Settings › Transmit › TX lock), and pick a band your antenna is matched on.
+2. At power steps 5, 10, 15, 20 and 25 in FM, note the outside watts and the radio's own reading, and send me the pairs with the band.
+3. If a protection trips or a key-up is refused, send the text the radio showed and the band, step and mode.
+4. In CW at step 25, key for 3 s and note the outside watts.
+5. Receive only: RTTY and PSK on LSB and USB, FT8 on LSB, A/B hold, the Settings › Transmit rows, and the web app's SWR sweep and stock backup pages.
+6. Report the band, frequency, mode, step, watts and SWR on both meters, the supply current, and the firmware name from the radio's About page.
+
+## Install
+
+Before you start, keep a copy of the stock `FW-NEW.bin` for the version your radio runs now: that file is your way back. It belongs to Guohetec and isn't in these repositories. Read [docs/tester-guide.md](../tester-guide.md) first. Install over stock V3.6.0 or later, with the radio on its battery or a 12 V supply (an update needs 11.0 V or more).
+
+Check the files first, in the folder you downloaded them to: `sha256sum -c SHA256SUMS`. <!-- to confirm at release: the SHA256SUMS lines go here, from the candidate's out/ folder -->
+
+1. By USB stick, through the stock bootloader: the first install. [docs/install.md](../install.md) has the steps.
+2. From the app, over the USB-C cable, once the radio runs OpenPMR (Linux for now): "Update the radio" backs up, writes, checks and restarts.
+3. From the command line: `pmr171 fw update FW-NEW.bin`.
+
+After the first install over the stock firmware, turn the radio off and on once before you use it.
+
+## Going back to stock
+
+OpenPMR never writes the part of the radio's memory where the stock firmware keeps your channels and settings, or the chip that holds your calibration, and never touches the bootloader. To go back, put your stock `FW-NEW.bin` on the stick and install it the same way ([docs/install.md](../install.md)). I did this on my own radio on 7 Dec 2026, checked byte for byte against the radio's original backup; it hasn't been repeated on test.12. If the radio won't start at all, the debug port route is in the [README](../../README.md#recovery-and-development-swd).
+
+## Report a problem
+
+Send a photo of the screen, what you did and what happened, the firmware name from the radio's About page, and the radio model and hardware version. Use a GitHub issue, the Facebook group, or the SimpleX group.
+
+- GitHub: https://github.com/picocryptfan/openpmr
+- SimpleX: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
+- Facebook group: https://www.facebook.com/share/g/1AQC6XLp1Q/
+
+## Thanks
+
+Thank you to Aram (aramder) for the public [PMR-171 teardown](https://aramd.net/PMR-171-Teardown/), for the bench findings and the pull request reviews, and for finding the RTS fault on Windows.
+
+GPLv3 or later ([LICENSE](../../LICENSE)). The firmware code is in this repository under `uhsdr/`.
