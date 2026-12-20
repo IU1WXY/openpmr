@@ -45,3 +45,7 @@ Next: check the curve on our radio at the sitting's meter rows before the watt l
 4. Also changed: `test_meter_scale` runs on `nocurve()`, assertions unchanged, as f882c5ca did for three others: it tests the stock x scale path, which the PMR-171 row no longer takes (31 failures on the curve row). For the coordinator to judge.
 - Not run on a1ff6cac: whether the new checks fail there (`cat_po_bar_w` and the 988 id don't exist there, so test_cat and test_fmapp would not build or would fail; not checked).
 - Not done (his should-fix 3-6, outside the brief): `txrows.py` on the old `fwd_mw`; the SWR display's 0.25 W gate now about 0.3 W real; the 0.01 to 0.33 W jump where the curve starts; no V/UHF gate.
+- Firmware build (`tools/build-uhsdr.sh firmware-pmr171`): not run. It waited on a merge check's build lock and was stopped at 12:49 UTC 20 Dec, so nothing waits on the lock (brief). Owed on this branch's head.
+- Tests on 96dbf391, rebuilt from clean: test_meters 0 failures, test_cat passed, test_txprotect 0 failed, test_settings 6433420 checks 0 failed, test_fmapp ok.
+
+Next: the firmware build on this head once no merge check runs; then the curve checked on our radio at the sitting's meter rows.
