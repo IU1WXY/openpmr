@@ -282,7 +282,7 @@ static void test_range1_above12(void)
         CHECK(eepromcal_hfp_factor(EEPROMCAL_MODEL_PMR171, 2, &t, 3, 1, eepromcal_hfp_step(s, 1), &f) && f > f12,
               "range 1, step %u: drive %.4f above step 12's %.4f", s, f, f12);
     }
-    fresh(); swr_auto = 0; in.freq_hz = 7200000u; tick(); key();
+    fresh(); swr_auto = 0; in.watt_w = 21; in.freq_hz = 7200000u; tick(); key();
     watt(21.0f, 25); CHECK(!out.unkey, "range 1: at the 21 W limit, still keyed");
     watt(21.5f, 25); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_WATT_HIGH, "range 1: watt trip");
     fresh(); in.freq_hz = 7200000u; tick(); key();
@@ -548,6 +548,7 @@ static void test_meters_fed(void)
 
 int main(void)
 {
+    CHECK(TXPR_WATT_HF_DEFAULT == 25 && txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT)->vu_watt_cap_w == 6, "the watt protection: 25 W by default (17 Dec 2026), V/UHF cap 6 W");
     test_meters_fed();
     test_temp();
     test_temp_setting();
