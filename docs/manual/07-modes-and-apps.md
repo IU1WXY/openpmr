@@ -25,7 +25,7 @@ Press MODE for the Modes list. Picking a mode turns its decoder on and tunes to 
 | WSPR, Olivia | built. |
 | Hellschreiber, DSC, SSTV, WeFax | built. The modes list has them. |
 | NAVTEX | in part. Built; a decode did not show when chosen from a client. |
-| APRS, KISS TNC (1200 baud) | in part. The APRS tile is receive only. A decode did not show when APRS was chosen from a client on 10 Dec 2026. Mic-E, object, item and weather positions show as "no position". Since test.11 the AFSK receiver uses tone amplitude detectors with three slicers (pull request #187, built, measured on a computer only). |
+| APRS, KISS TNC (1200 baud) | in part. The APRS tile is receive only. A decode did not show when APRS was chosen from a client on 10 Dec 2026. Mic-E, object, item and weather positions show as "no position". Since test.11 the packet receiver measures each tone's amplitude with its own detector and runs three slicers at once (level, and the lower tone weighted +3 dB and -3 dB, to undo the audio's twist), and a frame the slicers decode twice shows once (pull request #187, tested on a computer only). |
 | FreeDV | built. |
 | DMR | later. Groundwork only, tested on a computer; the screen says "TX off: DMR TX not traced yet". |
 | WFM | not a mode. The broadcast FM receiver is the RADIO app. |
