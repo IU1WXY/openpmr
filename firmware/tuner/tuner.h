@@ -33,7 +33,7 @@
  * TX safety: the frequency goes through the TX policy (the port) at the start
  * and again just before each key-up; a refusal tunes nothing.  The carrier is the
  * band's tune step (tun_tune_step: the lowest measured to read TUN_MIN_CALC_W;
- * a band without one refuses the tune, TUN_RES_NO_STEP), keyed through the radio's normal key-up (txprotect
+ * no row in the band table: step 1, fix-133-10), keyed through the radio's normal key-up (txprotect
  * included); the SWR trip acts only over the board's tune limit (tun_swr_trip_held).  Relays move only unkeyed
  * (tune-power): each new set drops the key, moves, settles, keys again and reads.
  * Any trip, the stop key, PTT, power not the tune's step, the radio leaving TX in
@@ -94,7 +94,7 @@ typedef struct {
     uint32_t invert;                /* relays whose 1 means the element is out */
     uint16_t reach_ppm;             /* a stored match holds within this of its frequency (tuner-memory: radio row 1 sets it) */
     uint8_t  tune_step[TUN_BANDS];  /* tune-power: per band (tun_band), the lowest power step measured to give our meter's
-                                     * TUN_MIN_CALC_W; 0 no data: a tune there is refused (TUN_RES_NO_STEP) */
+                                     * TUN_MIN_CALC_W; 0 no row: a tune there keys at step 1 (fix-133-10) */
 } tun_layout_t;
 
 typedef struct {
@@ -150,7 +150,7 @@ typedef enum {
     TUN_RES_BUSY,         /* a tune is running */
     TUN_RES_BAD_CFG,
     TUN_RES_BYPASS_OK,    /* the stock's search: bypass read within the accept limit, no set better: bypassed */
-    TUN_RES_NO_STEP,      /* fix-133-tune: no measured tune step for this band (layout tune_step 0): nothing tuned */
+    TUN_RES_NO_STEP,      /* not returned since fix-133-10 (no row tunes at step 1); kept so TUNER_STATE's end codes stay */
     TUN_RES_COUNT
 } tun_result_t;
 

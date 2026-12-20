@@ -555,9 +555,7 @@ tun_result_t tun_start_check(tun_t *t, uint32_t hz)
     if (!t->port.check) { t->refused = TXP_REFUSED_HW_BOUND; return TUN_RES_POLICY; }
     t->refused = t->port.check(t->port.ctx, hz);
     if (t->refused != TXP_OK) return TUN_RES_POLICY;     /* nothing tuned, nothing moved */
-    const uint8_t b = tun_band(hz);
-    if (b < TUN_BANDS && !t->lay->tune_step[b]) return TUN_RES_NO_STEP;   /* fix-133-tune: never at a power not measured */
-    return TUN_RES_NONE;
+    return TUN_RES_NONE;   /* fix-133-10: no row in the band table tunes at step 1 (tun_tune_step) */
 }
 
 tun_result_t tun_start(tun_t *t, uint32_t hz)

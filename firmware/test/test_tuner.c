@@ -513,7 +513,7 @@ int main(void)
     CHECK(tun_band(1900000u) == 0 && tun_band(28500000u) == 9 && tun_band(70200000u) == 11 && tun_band(15000000u) == TUN_NO_BAND, "bands");
     CHECK(tun_swr_x100(10, 0) == 100 && tun_swr_x100(0.1f, 0) == TUN_SWR_INF && tun_swr_x100(1, 1) == TUN_SWR_INF, "swr");
     CHECK(tun_start(&T, 1000000u) == TUN_RES_RANGE && tun_start(&T, 144000000u) == TUN_RES_RANGE, "range");
-    {   /* fix-133-tune (review of #133, 2): a band with no measured tune step refuses the tune, unkeyed */
+    {   /* fix-133-10: a band with no row in the band table tunes at step 1, through the same checks as any tune */
         static const uint8_t want[TUN_BANDS] = { 8, 9, 0, 14, 0, 14, 13, 0, 0, 0, 0, 0 };   /* power-steps-16dec.md */
         static const uint32_t mid[TUN_BANDS] = { 1900000u, 3700000u, 5350000u, 7100000u, 10120000u, 14200000u,
                                                  18100000u, 21200000u, 24940000u, 28500000u, 50200000u, 70200000u };
@@ -522,7 +522,7 @@ int main(void)
             const _Bool pol = txp_check(&pc.pol, mid[b], TXP_MODE_CW) == TXP_OK;   /* the policy first (4 m by default) */
             const tun_result_t r = tun_start(&T, mid[b]);
             CHECK(L->tune_step[b] == want[b] && tun_tune_step_known(L, mid[b]) == (want[b] != 0)
-                  && r == (!pol ? TUN_RES_POLICY : want[b] ? TUN_RES_NONE : TUN_RES_NO_STEP),
+                  && r == (!pol ? TUN_RES_POLICY : TUN_RES_NONE) && tun_tune_step(L, mid[b]) == (want[b] ? want[b] : 1u),
                   "band %u: step %u, policy %d, start %d", b, L->tune_step[b], pol, r);
             if (r != TUN_RES_NONE) {
                 tun_in_t in0; memset(&in0, 0, sizeof in0); in0.dt_ms = 10; in0.power_is_lowest = 1;
@@ -539,13 +539,13 @@ int main(void)
             setup(&T, &pc, &cfg);
             for (uint8_t b = 0; b < TUN_BANDS; b++) {   /* the check gives what tun_start gives, and starts nothing */
                 const _Bool ok = txp_check(&pc.pol, mid[b], TXP_MODE_CW) == TXP_OK;
-                const tun_result_t want_r = !ok ? TUN_RES_POLICY : want[b] ? TUN_RES_NONE : TUN_RES_NO_STEP;
+                const tun_result_t want_r = !ok ? TUN_RES_POLICY : TUN_RES_NONE;
                 CHECK(tun_start_check(&T, mid[b]) == want_r && !tun_swr_trip_held(&T) && T.state == TUN_BYPASSED,
                       "band %u: start check", b);
             }
             CHECK(tun_start_check(&T, 1000000u) == TUN_RES_RANGE, "start check: range");
         }
-        CHECK(!strcmp(tun_result_text(TUN_RES_NO_STEP), "Tune power not measured here"), "its text");
+        CHECK(!strcmp(tun_result_text(TUN_RES_NO_STEP), "Tune power not measured here"), "its text (kept, never returned)");
     }
     /* the searches below run on every band: a copy of the row with a step everywhere (the search never reads it) */
     static tun_layout_t Lsteps;
@@ -903,6 +903,24 @@ int main(void)
     tun_in_t in0; memset(&in0, 0, sizeof in0); in0.dt_ms = 10; in0.power_is_lowest = 1;
     tun_tick(&T, &in0, &out);
     CHECK(!out.key && !out.relays_changed && !out.power_lowest, "a refusal tunes nothing");
+    /* fix-133-10: no row in the band table, and still refused by the TX lock or the TX range */
+    setup(&T, &pc, &cfg);
+    txp_set_tx_lock(&pc.pol, 1);
+    CHECK(tun_start(&T, 21200000u) == TUN_RES_POLICY && T.refused == TXP_REFUSED_TX_LOCK && T.state == TUN_BYPASSED,
+          "no row (21.2 MHz), TX lock: refused");
+    {
+        _Bool seen = 0;
+        for (uint8_t range = 0; range < TXP_RANGE_COUNT; range++) {
+            setup(&T, &pc, &cfg);
+            txp_set_tx_range(&pc.pol, range);
+            const txp_result_t w = txp_check(&pc.pol, 70200000u, TXP_MODE_CW);
+            if (w == TXP_OK) continue;
+            seen = 1;
+            CHECK(tun_start(&T, 70200000u) == TUN_RES_POLICY && T.refused == w && T.state == TUN_BYPASSED,
+                  "no row (70.2 MHz), TX range %u: refused", range);
+        }
+        CHECK(seen, "no row (70.2 MHz): a TX range that refuses it");
+    }
     static const uint32_t probe[] = { 1850000u, 3700000u, 5000000u, 5350000u, 7150000u, 11000000u, 14200000u, 27000000u, 29000000u, 51000000u, 70100000u };
     for (uint8_t range = 0; range < TXP_RANGE_COUNT; range++)
         for (int lock = 0; lock < 2; lock++)
@@ -912,9 +930,8 @@ int main(void)
                 txp_set_tx_lock(&pc.pol, (_Bool)lock);
                 txp_result_t want = txp_check(&pc.pol, probe[i], TXP_MODE_CW);
                 tun_result_t got = tun_start(&T, probe[i]);
-                const _Bool step = tun_tune_step_known(L, probe[i]) || tun_band(probe[i]) == TUN_NO_BAND;   /* after the policy, the step (fix-133-3) */
-                CHECK((want == TXP_OK && step) == (got == TUN_RES_NONE) && (got != TUN_RES_POLICY || T.refused == want)
-                      && (got != TUN_RES_NO_STEP || (want == TXP_OK && !step)),
+                CHECK((want == TXP_OK) == (got == TUN_RES_NONE) && (got != TUN_RES_POLICY || T.refused == want)
+                      && got != TUN_RES_NO_STEP,   /* fix-133-10: no row in the band table refuses nothing */
                       "range %u lock %d %u Hz: policy %d, tuner %d", range, lock, probe[i], want, got);
             }
     setup(&T, &pc, &cfg);

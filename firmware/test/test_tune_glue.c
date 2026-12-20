@@ -29,6 +29,10 @@ static uint32_t change_n;
 static int forgets;
 #define ALL ((1u << TUN_RLY_N) - 1u)   /* every relay's position known */
 static void rly_forget(void) { rly.known = 0; forgets++; }
+/* fix-133-10: level_for's world, stubs: the power is a step (level 25 - step), its lowest level step 1's */
+#define PMR171_POWER_STEPS 25u
+static uint8_t RadioManagement_PowerStepSet(void) { return 5u; }
+static uint8_t RadioManagement_PowerLevelMin(void) { return PMR171_POWER_STEPS - 1u; }
 #include START
 
 /* ---- Pmr171TxProtect_Tick's inputs ---- */
@@ -79,8 +83,8 @@ int main(void)
     const tun_layout_t *L = tun_layout(TUN_PMR171, 1);
     CHECK(L != NULL, "the PMR-171's row");
     static const struct { uint32_t hz; txp_result_t policy; tun_result_t r; } refused[] = {
-        { 10120000u, TXP_OK, TUN_RES_NO_STEP },          /* 30 m: no measured tune step */
-        { 21200000u, TXP_OK, TUN_RES_NO_STEP },          /* 15 m */
+        { 21200000u, TXP_REFUSED_TX_LOCK, TUN_RES_POLICY },   /* fix-133-10: no row in the band table, TX lock on */
+        { 10120000u, TXP_REFUSED_HW_BOUND, TUN_RES_POLICY },  /* no row, outside the TX range */
         { 1000000u, TXP_OK, TUN_RES_RANGE },
         { 14200000u, TXP_REFUSED_TX_LOCK, TUN_RES_POLICY },
     };
@@ -103,6 +107,19 @@ int main(void)
     CHECK(start_tune(14200000u) == NULL && forgets == 1 && !rly.known && rly.want == L->bypass && pend_start == 1,
           "20 m: started, every relay to bypass first");
     CHECK(start_tune(1900000u) == NULL && start_tune(15000000u) == NULL, "160 m and 15 MHz: started");
+    CHECK(level_for(14200000u) == PMR171_POWER_STEPS - 14u && level_for(1900000u) == PMR171_POWER_STEPS - 8u,
+          "20 m and 160 m: their rows' steps");
+    /* fix-133-10: the band table has no row for 30 m and 15 m: the tune starts as any other, at step 1 */
+    static const uint32_t no_row[] = { 10120000u, 21200000u, 50200000u };
+    for (size_t i = 0; i < sizeof no_row / sizeof no_row[0]; i++) {
+        fresh();
+        tn.state = TUN_MATCHED;
+        rly.want = rly.latched = 0x1234u; rly.known = ALL;
+        CHECK(start_tune(no_row[i]) == NULL && end_res == TUN_RES_NONE && forgets == 1 && rly.want == L->bypass && pend_start == 1,
+              "%u Hz, no row: started, every relay to bypass first", no_row[i]);
+        CHECK(!tun_tune_step_known(L, no_row[i]) && tun_tune_step(L, no_row[i]) == 1u
+              && level_for(no_row[i]) == RadioManagement_PowerLevelMin(), "%u Hz, no row: step 1, the lowest level", no_row[i]);
+    }
 
     /* fix-133-5 (review of #133 at 4f2555d0, Small): the auto start's message, and a refusal once per band */
     fresh();
@@ -112,12 +129,19 @@ int main(void)
     a = auto_start(14200000u, 1);
     CHECK(a && strstr(a, "lowest power"), "auto, no step: lowest power, said %s", a ? a : "nothing");
     fresh();
-    const char *r1 = auto_start(21200000u, 0), *r2 = auto_start(21250000u, 0), *r3 = auto_start(21200000u, 0);
-    CHECK(r1 && !strcmp(r1, tun_result_text(TUN_RES_NO_STEP)) && !r2 && !r3, "15 m auto refused: said once, %s %s",
+    a = auto_start(21200000u, level_for(21200000u) == RadioManagement_PowerLevelMin());
+    CHECK(a && !strcmp(a, "Auto tune, lowest power: TUNE stops"), "15 m auto, no row: started at the lowest, said %s",
+          a ? a : "nothing");
+    fresh();
+    verdict = TXP_REFUSED_TX_LOCK;
+    const char *r1 = auto_start(21200000u, 1), *r2 = auto_start(21250000u, 1), *r3 = auto_start(21200000u, 1);
+    CHECK(r1 && !strcmp(r1, tun_result_text(TUN_RES_POLICY)) && !r2 && !r3, "15 m auto refused: said once, %s %s",
           r2 ? r2 : "-", r3 ? r3 : "-");
-    CHECK(auto_start(24900000u, 0) != NULL, "12 m auto refused: said again, a new band");
-    verdict = TXP_REFUSED_HW_BOUND;
-    CHECK(auto_start(24900000u, 0) != NULL, "12 m: another reason, said");
+    CHECK(auto_start(24900000u, 1) != NULL, "12 m auto refused: said again, a new band");
+    const tun_layout_t *const lay = tn.lay;
+    tn.lay = NULL;   /* another reason: no tuner */
+    CHECK(auto_start(24900000u, 1) != NULL, "12 m: another reason, said");
+    tn.lay = lay;
     verdict = TXP_OK;
     CHECK(auto_start(14200000u, 0) != NULL && auto_start(21200000u, 0) != NULL, "back on 15 m after a tune: said again");
     CHECK(TXPR_TUNE_FLOOR_W == TUN_MIN_CALC_W, "txprotect's tune floor is the tuner's reading floor");
