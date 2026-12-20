@@ -55,3 +55,11 @@ Next: the coordinator reviews and queues the merge check; the owner confirms ite
 - The head's parent keeps its date 7 s after now, so it is never m31 itself: merge-base..head then holds the owned file and master..M does not, which is what the case's name says it tests. Refused as expected ("no code owner other than the author").
 - Tests, each run with its own temp dir: test-pr-merge.sh 87 passed, 0 failed, twice; test-merge-check.sh 20 of 20 ok, twice. The first pr-merge run started just before c0a8a3bd was committed, on the same tree (the commit changed no file after). test-merge-check.sh has no `MC_TEST_DIR`: it takes `mktemp` under `TMPDIR`, given a folder of this job's.
 - Next: the coordinator reviews and queues the merge check.
+
+## Fix round 3: CONTRIBUTING and the template (fix-156-3)
+
+- da43e642 merges `origin/master` in (4 commits, no conflicts; #159 among them).
+- 9131e915: `CONTRIBUTING.md` step 3 now says the checks run once on the merge of `master` and the head (`tools/pr-check-prep.sh`), that merging `master` in is needed only when `tools/pr-merge.sh` refuses (no clean merge, or a code-owned path both the head and `master` changed since their merge base), what it needs (a passing record for that tree, a code owner's approval of the head commit itself), and that after such a merge the new head needs a new approval. Step 4 and the Checks section's merge-check line say the same. `.github/pull_request_template.md`: the Checks comment and the "Before merging" box. `docs/working.md` step 1: names the both-changed guard beside the conflict.
+- Left as they are: the `tools/*.sh` messages "merge master into the branch and push" (pr-merge.sh, pr-check-prep.sh): each is a refusal, the one case the new rule still asks for that merge. `tools/merge-check.sh` l.2: describes both worktrees it accepts, still true. `docs/maintainers/aramder.md` l.17 ("bring it up to date with `master` first"): a maintainer's own file, about a hand-reviewed docs merge without `pr-merge.sh`'s check; its owner decides whether it changes.
+- No test runs: docs only, no tool message changed.
+- Next: the coordinator reviews and queues the merge check; Aram re-reviews #156.
