@@ -78,3 +78,9 @@ Branch `keyer-ui`, from `audio-rec` fc2b8172 (#171). Brief: keyer-ui (the owner'
 - Not done (call budget): item 2, the builds and the clip area's growth; item 4, panelsim with the `keyer` scene (owed).
 - Clip area facts for item 2 (coordinator, space study on master dfd90147): AXI `ram` has 162,716 B free above .bss, shared by stack and heap, peak stack depth not known. DTCM (0x20000000, 128 KB) is not linked, only 3 fault/heartbeat words by address (`pmr171_fault.c`, `pmr171_fault.h`). The clips are read and written only by the CPU through `struct keyer` (`keyer_init(&K/&P, ..., clips, sizeof clips)`, `pmr171_keyer_glue.c` lines 99, 181, 403): no DMA, so DTCM suits them. Not measured on this branch's build.
 - Next: build firmware-pmr171 and -rx with `tools/build-uhsdr.sh` on this branch; move `clips` to DTCM above the fault words with a margin (a fixed address as `pmr171_fault.c` does, or a NOLOAD section in `arm-gcc-link_h7_pmr171.ld`), size `PMR171_KEYER_BYTES` for 4 slots, rebuild both, check `flash guard: ... 0 failed`; then panelsim `keyer` when no merge check runs.
+
+## Coordinator build, 20 Dec 2026 20:22 UTC (fd0fde55)
+- firmware-pmr171 and firmware-pmr171-rx: rc 0, no keyerclip overflow, flash guard 59 checks, 0 failed (the build runs the layout check).
+- `.keyerclip`: 0x20001000, size 0x1e000 in the full image; size 0 in -rx. `size -A`: .bss 362948 B (the clips are no longer in it).
+- Panelsim: 131/131 scenes pass, `keyer` included.
+- Host: test_keyer 113/0, test_keyerapp ok, test_keyer_glue 240/0 (the long recording now runs until the larger area is full).
