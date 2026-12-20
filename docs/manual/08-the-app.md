@@ -82,7 +82,7 @@ Gap: which pages were checked on a real radio, beyond connecting, control, setti
 
 ## Safety in the page
 
-- The page lowers RTS the moment the port opens and never raises it, so opening the port can't key the radio. Only PTT frames key it.
+- The page lowers RTS as soon as the port opens, twice, because on Windows one call left it high until the port closed. It never raises it. Only PTT frames key the radio.
 - While you hold transmit, the page repeats PTT every 250 ms from a background worker. If the repeats stop (a crashed tab, a pulled cable, a phone out of range), the radio unkeys within a second.
 - Every key-up still passes the radio's own TX check. The page can't remove any of it. <!-- TX -->
 
