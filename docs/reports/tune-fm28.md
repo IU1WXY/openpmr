@@ -27,8 +27,8 @@ test_txc_glue ok, test_txcarrier ok, test_txprotect ok, test_tuner 942/0 failed,
 
 ## Firmware builds
 
-Owed: a merge check was running at 03:15 UTC (5 processes of `tools/merge-check.sh`). The result of the one capped wait goes here.
+Owed, not run: a merge check was running at 03:15 UTC (5 processes of `tools/merge-check.sh`), and when it ended (by 03:22 UTC) the job had too few calls of its budget left to run and wait on two builds.
 
 ## Next
 
-- Builds firmware-pmr171 and -rx if the wait allows, then the draft pull request.
+- `tools/build-uhsdr.sh firmware-pmr171` and `firmware-pmr171-rx` on the branch head, when no merge check runs; the draft pull request is open.
