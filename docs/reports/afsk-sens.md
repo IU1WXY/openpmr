@@ -1,6 +1,6 @@
 # afsk-sens: AFSK 1200 receive sensitivity
 
-Branch `afsk-sens`, code commit `1886b4db`. Status: not done. The new demodulator hears weaker packets, but it loses frames in clean audio with 6 dB of twist, so `test_packet` fails 4 checks. It needs one more change before it can merge (Next, below).
+Branch `afsk-sens`, code commits `1886b4db` and `981b0a0a`. Status: `1886b4db` heard weaker packets but lost clean frames with 6 dB of twist (`test_packet` 4 failed); `981b0a0a` (afsk-sens-3, at the end) adds three slicers, hears more, and passes.
 
 ## What changed (1886b4db)
 - `firmware/test/bench_afsk.c` and `make afsk-bench`, outside the suite: 1200 Bd APRS frames at 12 kHz (the radio's packet rate: FM audio at 48 kHz decimated by 4, `DECRX_FS_SSB` in `decrx.h`) through white noise (SNR in 3 kHz) at 20 to 2 dB, flat and with the high tone 6 dB down (de-emphasis) or up (pre-emphasis). The noise is seeded, so two builds compare frame for frame. 400 frames a cell take about 25 s on this PC.
@@ -60,3 +60,20 @@ No code commit: the branch's code is still `1886b4db`, so the benchmark, cost an
 1. Find the cause before another fix: for one failing 1200 Bd frame with the low tone 6 dB down, log each bit's sample value, threshold and clock error (a debug build of `test_packet`), and compare with the same frame flat.
 2. Fixes to try once the cause is known: undo the twist at the input (a first order tilt whose slope is learned from the two tones' amplitudes, so the detectors see level tones and the leak stays symmetric), or two slicers, flat and tilted, with duplicate removal in `decrx.c`.
 3. Then the benchmark against master, the M7 cost and both images, as afsk-sens-2's brief asks.
+
+## afsk-sens-3 (20 Dec 2026): three slicers, and `test_packet` passes
+Code commit `981b0a0a`, Aram's suggestion (several slicers, as in Dire Wolf), tried first. The one pair of tone detectors feeds three slicers, each with its own weight on the lower tone (level, +3 dB, -3 dB), tracked levels, bit clock and DCD (`struct afsk_slicer`). `afsk_demod_feed_n` gives each slicer's bit; `hdlc_multi` (`ax25.c`) runs a deframer per slicer and delivers the first good copy, dropping a copy with the same FCS and length that ends within 32 bit times. `decrx`'s APRS path runs all three; `dsc.c` and `afsk_demod_feed` use slicer 0 alone, as before.
+- Weights in `test_packet` (lower tone up and down by): 3 dB 0 failed; 4.5 dB 2 failed and 6 dB 2 failed (300 Bd, lower tone 6 dB down: 49/50 at 12 and 48 kHz); 9 dB 3; 12 dB 4. Why 6 dB, which undoes the twist exactly, does worse than 3 dB is not known.
+
+| 400 frames a cell, 12 kHz | 14 dB | 12 dB | 10 dB | 9 dB | 8 dB | 7 dB | 6 dB | total, 20 to 2 dB |
+|---|---|---|---|---|---|---|---|---|
+| flat: master / #187 / slicers | 400 / 400 / 400 | 400 / 399 / 400 | 396 / 389 / 400 | 380 / 376 / 397 | 276 / 328 / 381 | 115 / 226 / 268 | 9 / 69 / 79 | 2777 / 2993 / 3133 |
+| high -6 dB | 249 / 376 / 392 | 16 / 224 / 303 | 0 / 8 / 47 | 0 / 0 / 9 | 0 | 0 | 0 | 1055 / 1404 / 1551 |
+| high +6 dB | 285 / 398 / 400 | 28 / 320 / 363 | 0 / 48 / 127 | 0 / 3 / 22 | 0 | 0 | 0 | 1102 / 1569 / 1712 |
+
+- Master's cells are the table above; its totals add 400 at 20 dB and 0 below 5 dB, as that table says. A build with `-DAFSK_SLICERS=1` gave #187's rows cell for cell, so the benchmark is the same. Slicers at 16 dB: 400 in every row. With +-6 dB weights the totals were 2994 / 1417 / 1571, barely above #187. Every run: duplicates 0, false frames 0 (the benchmark counts the copies its callback gets).
+- Tests on `981b0a0a`: `test_packet` 0 failed (every clean cell 50/50; new check: 6 copies of 2 frames, 2 delivered, 4 dropped), `test_decrx` ok, `test_dsc` passed, `test_aprs_glue` 88/0 failed, `test_aprs_glue_rx` 4/0 failed. `test_aprs_glue` still drives one slicer and one deframer; it was not changed.
+- M7 cost (flags as above): `afsk.o` text 1788 -> 1960 bytes, `ax25.o` 1826 -> 2112. `struct afsk_demod` 116 -> 180 bytes (a slicer is 28); the APRS deframers 344 (`hdlc_rx`) -> 1064 (`hdlc_multi`), so `decrx`'s packet member is 460 -> 1244 bytes. Whether `decrx`'s union grew is not measured here. Work per sample: #187's (2 oscillators, 4 biquad sections, 2 `sqrtf`) plus, per slicer, a multiply, a divide and the slicer: 3 divides. `test_packet` timed 103.1 TSC cycles a sample at 1200 Bd, 12 kHz (84.5 on #187), but three benchmark runs shared the machine then, so the two figures don't compare cleanly.
+- FX.25, for the second of #187 and #182 to merge: #182's `struct pk_rx` holds one deframer and the FX.25 receiver, and drops an FX.25 copy its own deframer already passed (`fx25_dups`). With slicers, either each slicer gets its own `pk_rx` (the tag search and RS decode run on that slicer's bits) or FX.25 stays on slicer 0; every delivery, plain or FX.25, of every slicer goes through the one cross-slicer check; and that check's window must cover an FX.25 block (the RS code block, up to 255 bytes, ends after the plain frame inside it), since 32 bit times would let another slicer's FX.25 copy through. `t_fx25`'s clean case must still give one record.
+- Images, both on `981b0a0a` through `tools/build-uhsdr.sh`: `firmware-pmr171` rc=0, 0 errors (text 1064787, data 4264, bss 623680); `firmware-pmr171-rx` rc=0, 0 errors (968187, 4148, 615336); each 36 warnings (not read). Not compared with a master build.
+- Next: Aram's Dire Wolf comparison on this branch, then a receive test on the radio.
