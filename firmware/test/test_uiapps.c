@@ -965,6 +965,9 @@ static void test_apps_used_first(void)
     ua_open_apps(&s); s.app = 3;                          /* slot 0 */
     o = ua_press(&s, UK_TURN, 0, 1, &io);
     CHECK(s.app == 5 && o.act == UA_A_SEL && o.arg == 0, "a turn goes to slot 1 (app 5), got app %u", s.app);
+    for (unsigned k = 0; k < 3; k++) ua_use_note(UA_APPS - 1u);   /* keyer-ui-2: KEYER, the last app, counts too */
+    CHECK(ua_use_count(UA_APPS - 1u) == 3 && ua_app_at(0) == 3 && ua_app_at(1) == UA_APPS - 1u && ua_app_at(2) == 5 && !strcmp(ua_apps[UA_APPS - 1u].name, "KEYER"),
+          "KEYER counted %u, after app 3 (128), before app 5 (1)", ua_use_count(UA_APPS - 1u));
     ua_apps_order = 0;
     CHECK(ua_app_at(0) == 0 && ua_slot_of(5) == 5, "all: the apps' own order");
     (void)o;

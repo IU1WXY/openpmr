@@ -1932,16 +1932,14 @@ static void ka_apply(int32_t arg)
     ka_read();
     banded(16, 208, ka_body);
 }
-static void ka_leave(void)   /* leaving KEYER ends a play or a recording; a send ends on the key that left */
+static void ka_leave(void)   /* leaving KEYER by any way, the link's keys too, ends a send, a loop, a play or a recording */
 {
     if (s.view == UA_V_KEYER)
         ka_mine = 1;
     else if (ka_mine)
     {
         ka_mine = 0;
-        if (Pmr171Keyer_Recording())
-            (void)Pmr171Keyer_RecStop();
-        Pmr171Keyer_PlayStop();
+        ka_stop_all();
     }
 }
 static void mu_leave(void)   /* leaving MUSIC by any way ends it, the phone told to stop (roadmap item 40) */

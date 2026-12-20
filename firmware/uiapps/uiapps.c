@@ -115,10 +115,9 @@ static ua_out_t none(ua_state_t *s)
 
 uint8_t ua_apps_order;
 uint16_t ua_app_use[UA_USE_WORDS];
-/* KEYER, the 15th app, has no use count: the store's ids after 825 are taken (826-873), so a new word needs its
- * own id. It counts 0 and sorts after the used apps. */
+/* keyer-ui-2: KEYER, the 15th app, counts in word 7 (store id 991) */
 #define UA_USE_APPS (2u * UA_USE_WORDS)
-_Static_assert(UA_APPS <= UA_USE_APPS + 1u, "a use count for each app but KEYER");
+_Static_assert(UA_APPS <= UA_USE_APPS, "a use count for each app");
 
 unsigned ua_use_count(unsigned app)
 {

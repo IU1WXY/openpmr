@@ -13,6 +13,12 @@
 #define M_PI 3.14159265358979323846
 #endif
 #include GLUE_SRC
+#ifdef LEAVE_SRC   /* keyer-ui-2: ka_stop_all and ka_leave, cut from pmr171_uiapps_glue.c (Makefile) */
+enum { T_V_OTHER, UA_V_KEYER };
+static struct { int view; } s;
+static uint8_t ka_mine;
+#include LEAVE_SRC
+#endif
 
 struct stub_ts ts;
 static uint32_t now_ms = 1000, keys, freq = 14200000u;
@@ -686,6 +692,28 @@ int main(void)
         CHECK(Pmr171Keyer_RecStop() == 0u && !Pmr171Keyer_Recording() && requests == 0, "stopped, nothing keyed");
     }
 
+#ifdef LEAVE_SRC
+    /* keyer-ui-2 (Aram's review of #190): KEYER left by a link key, which the glue's own key path never sees,
+     * while a loop runs: the loop stops, in its gap and mid-clip, and keys up no more */
+    ka_stop_all();                              /* the panel's STOP: nothing left from the cases above */
+    for (int mid = 0; mid < 2; mid++) {
+        fresh();
+        keyer_loop_set(&K, 99, 2000);
+        s.view = UA_V_KEYER;
+        ka_leave();
+        CHECK(Pmr171Keyer_Send(0, 1) == KEYER_OK, "leave %d: a loop of 99", mid);
+        pass(mid ? 400 : 1500 + 1000);
+        CHECK(requests == 1 && (mid ? ts.txrx_mode == TRX_MODE_TX : ts.txrx_mode == TRX_MODE_RX), "leave %d: %s", mid, mid ? "keyed" : "in the gap");
+        s.view = T_V_OTHER;                     /* the link's key changed the screen */
+        ka_leave();
+        pass(20);
+        CHECK(Pmr171Keyer_State() == KEYER_STOPPED && !Pmr171Keyer_Holding(), "leave %d: the loop stopped", mid);
+        pass(120000);
+        CHECK(requests == 1 && ts.txrx_mode == TRX_MODE_RX, "leave %d: no key-up after leaving: %d", mid, requests);
+    }
+#else
+    printf("keyer glue: the leave test skipped, no uiapps glue\n");
+#endif
     printf("keyer glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
