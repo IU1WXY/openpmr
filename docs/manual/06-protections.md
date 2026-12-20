@@ -2,30 +2,30 @@
 
 The protections are always on, in all three TX ranges. A protection that trips unkeys the radio and turns the power amplifier off. The trip is held until you release PTT and no key request has come for 0.5 s. A refused key-up shows its reason, and a TX mark on the main screen. <!-- TX -->
 
-The texts below are the ones in the firmware's message tables. How they are laid out on the screen is not checked in this draft. The tables also hold a second, shorter name for each reason (for example VSWR-HIGH), which the link and the app may show.
+A trip while keyed, and a refusal by the protections' own checks, are drawn on the screen as the short names in the second column of the firmware's table (VSWR-HIGH, TOT-TIMER, HIGH_TEMP, LOW_VOLTAGE, HIGH_VOLTAGE, NO TX: and a word). A trip is drawn once PTT is released, a refusal at the key-up (`firmware/txprotect/txprotect.c` `txpr_text`, `pmr171_txprotect_glue.c`). The longer "TX off: ..." texts of these reasons are what the links and A-CALL's note are told; the screen doesn't draw them (`firmware/txrefuse/txrefuse.c`, the screen flag is 0). How the text is laid out on the screen is not checked in this draft.
 
-Every limit is in a table keyed by the radio's model and board variant. The PMR-171's row is filled in. The TBR-119 and Q900 have none, so on them every key-up is refused (the text "TX off: no limits for model" is the one for a missing row).
+Every limit is in a table keyed by the radio's model and board variant. The PMR-171's row is filled in. The TBR-119 and Q900 have none, so on them every key-up is refused (the text "TX off: no limits for model" is the one for a missing row), unless the start-up question is answered "is a PMR-171" or "TX at own risk" ([chapter 1](01-before-you-start.md)). Then the radio uses the PMR-171's tables and can transmit (`rfp_board_apply` in `firmware/rfpath/rfp_board.c`). The answer "no TX" leaves it receive only.
 
 ## The protections
 
-| Protection | Acts when | Then | Screen text |
+| Protection | Acts when | Then | Screen text (links are told the text in brackets) |
 |---|---|---|---|
-| SWR trip | The SWR stays over your setting for 25 results in a row, or for 1250 ms of keyed time, weighted by the SWR over the setting squared (1 to 8 times), once at least 2 results in a row are over. A result under the setting, a tune or scan, and unkeyed time each fade the time by half of what passed. Setting 2 to 10, default 3. There is no off. | PA off, unkey, held until PTT is released. | TX off: SWR too high (VSWR-HIGH) |
-| TX timer | You've keyed longer than the setting, 40 to 60 s, or off. | PA off, unkey. | TX off: TX timer ran out (TOT-TIMER) |
-| PA temperature | The PA reaches your PA temp limit (Settings › Transmit, 40 to 70 °C, default 70, never past the model's row). A key-up is refused from the limit until 6 °C under it. At 5 °C under the limit, the power drops to step 1 for the rest of the key-up. An unknown or out-of-range PA reading refuses a key-up and trips while keyed. | PA off, unkey, held until PTT is released. | TX off: PA too hot (HIGH_TEMP) |
-| Supply low | The supply reads 5.50 V or less. It clears from 5.52 V. | A key-up is refused. | TX off: battery low (LOW_VOLTAGE) |
-| Supply high | The supply reads 18.01 V or more on HF (below 100 MHz), 17.51 V or more on VHF and UHF. | A key-up is refused. | TX off: supply too high (HIGH_VOLTAGE) |
-| Watt protection | Forward power stays over the limit for 25 results in a row. One limit for every band, 1 to 50 W, default 25 W, always on; VHF and UHF stop at 6 W at most. | PA off, unkey. | TX off: over the watt limit, with a second line. |
-| Audio clock | The audio clock stops for 100 ms while keyed. | PA off, unkey. | TX off: audio clock stopped |
-| No SWR result | Keyed, and no SWR result for 250 ms. | PA off, unkey. | TX off: no SWR reading |
+| SWR trip | The SWR stays over your setting for 25 results in a row, or for 1250 ms of keyed time, weighted by the SWR over the setting squared (1 to 8 times), once at least 2 results in a row are over. A result under the setting, a tune or scan, and unkeyed time each fade the time by half of what passed. Setting 2 to 10, default 3. There is no off. | PA off, unkey, held until PTT is released. | VSWR-HIGH (TX off: SWR too high) |
+| TX timer | You've keyed longer than the setting, 40 to 60 s, or off. | PA off, unkey. | TOT-TIMER (TX off: TX timer ran out) |
+| PA temperature | The PA reaches your PA temp limit (Settings › Transmit, 40 to 70 °C, default 70, never past the model's row). A key-up is refused from the limit until 6 °C under it. At 5 °C under the limit, the power drops to step 1 for the rest of the key-up. An unknown or out-of-range PA reading refuses a key-up and trips while keyed. | PA off, unkey, held until PTT is released. | HIGH_TEMP (TX off: PA too hot) |
+| Supply low | The supply reads 5.50 V or less. It clears from 5.52 V. | A key-up is refused. | LOW_VOLTAGE (TX off: battery low) |
+| Supply high | The supply reads 18.01 V or more on HF (below 100 MHz), 17.51 V or more on VHF and UHF. | A key-up is refused. | HIGH_VOLTAGE (TX off: supply too high) |
+| Watt protection | Forward power stays over the limit for 25 results in a row. One limit for every band, 1 to 50 W, default 25 W, always on; VHF and UHF stop at 6 W at most. | PA off, unkey. | WATT PROTECTION and the reading, with a second line, below (TX off: over the watt limit) |
+| Audio clock | The audio clock stops for 100 ms while keyed. | PA off, unkey. | NO TX: AUDIO CLOCK (TX off: audio clock stopped) |
+| No SWR result | Keyed, and no SWR result for 250 ms. | PA off, unkey. | NO TX: NO SWR READING (TX off: no SWR reading) |
 
-Gap: the sources don't say whether a supply reading outside its limits also trips while keyed. Check on the radio.
+The supply limits only refuse a key-up. A supply reading outside them never trips while keyed: the low and high limits set the key-up refusal and nothing else. What can trip a key-up that is under way is the PA temperature, the SWR trip, the watt protection, the TX timer, the audio clock and the SWR result check (`txpr_tick` in `firmware/txprotect/txprotect.c`). There is nothing to test by running the supply outside its limits, and it isn't needed.
 
 The numbers for the supply limits are the stock firmware's, read from its code. The high side's clear points are the project's own, mirrored from the low side. The stock firmware's band split is read as HF below 100 MHz (medium confidence in the source).
 
 The watt protection's two lines, with the readings: "WATT PROTECTION: 24.3 W > 25 W", then "TX OFF: LOWER PWR OR RAISE LIMIT". The number is an example. On VHF and UHF a reading that isn't known passes for the first 5 s at the lowest step, with the SWR trip live, then trips ("WATT READING NOT KNOWN", "V/UHF: LOWEST STEP ONLY"). VHF and UHF key-ups are refused today, so this is built, not seen.
 
-The SWR trip and the watt protection act on the radio's own meter, which reads far low until you set the Power meter scale ([chapter 5](05-transmitting.md)). Until then they don't protect you. <!-- TX -->
+The radio's own power reading is far low until you set the Power meter scale ([chapter 5](05-transmitting.md)), but the watt protection and the SWR trip don't wait for it. The watt limit takes the larger of the shown watts and 14.12 times the unscaled reading, so it works at 100 %. The scale never changes the SWR. <!-- TX -->
 
 Every protection trip ends an A-CALL run (a refused key-up and the TX timer end one too), and each trip tells the app's links the moment it happens: PTT off, with the trip's reason code, even when the same reason was told a moment before (merged since test.11, tested on a computer; pull requests #154 and #157). These are built and tested on a computer. On 16 Dec 2026, on a build after test.11, the SWR trip acted quickly on 60 m at an SWR of 4 by an outside meter. <!-- TX -->
 
@@ -56,8 +56,8 @@ Every protection trip ends an A-CALL run (a refused key-up and the TX timer end 
 | TX off: TX IF not known | Your radio's TX value is missing or out of range. |
 | TX off: V/UHF drive not known, FM >28 MHz not known, meter cal not known | A value for this band isn't known yet. |
 | TX off: CW practice | CW practice is on. Key-ups are refused while it is. |
-| TX off: SWR/timer/watt setting | One of those settings is out of range. Set it again. |
-| TX off: PA temp unknown, battery unknown, TX frequency unknown | The reading is missing or out of its range (PA -40 to 125 °C, supply 1.00 to 50.00 V). |
+| NO TX: SETTING (TX off: SWR/timer/watt setting) | One of those settings is out of range. Set it again. |
+| NO TX: PA TEMP, NO TX: BATTERY, NO TX: FREQ (TX off: PA temp unknown, battery unknown, TX frequency unknown) | The reading is missing or out of its range (PA -40 to 125 °C, supply 1.00 to 50.00 V). |
 | TX off: TX values not known, TX path not known here | This band's TX switching values aren't known for this radio. |
 
 A start-up row checks the PA temperature and shows ok, or failed in red.
@@ -75,7 +75,7 @@ These are merged and come in the next build (built, not seen on a radio unless a
 - High reflected power with no forward power reads as a fault and counts toward the SWR trip (pull request #67). <!-- TX -->
 - No false NO_SWR trip from the time before a key-up (pull request #86). <!-- TX -->
 - The PA temperature limit as a setting, 40 to 70 °C, default 70 (pull request #48). <!-- TX -->
-- One watt protection on every band, always on, one limit you set (1 to 50 W, default 25 W). The separate on/off and the VHF/UHF limit are gone. VHF and UHF keep a 6 W cap in the model table (pull requests #61 and #119). It acts on real watts only once the Power meter scale is set. <!-- TX -->
+- One watt protection on every band, always on, one limit you set (1 to 50 W, default 25 W). The separate on/off and the VHF/UHF limit are gone. VHF and UHF keep a 6 W cap in the model table (pull requests #61 and #119). It acts near the limit you set at a scale of 100 %, as the watt limit takes the larger of the shown watts and 14.12 times the unscaled reading. <!-- TX -->
 - The SWR trip also trips on weighted keyed time (pull request #118), so a high SWR trips sooner than 25 results. <!-- TX -->
 - Until the V/UHF meter factor is measured, a watt reading that isn't known on V/UHF passes the watt protection at the lowest power step only, for 5 s from the key-up, while the SWR trip is on and the TX timer is set to 40 to 60 s. The screen then shows "WATT READING NOT KNOWN / V/UHF: LOWEST STEP ONLY". After 5 s, at any other step, in a tune or an SWR sweep, an unknown reading trips as before. On HF an unknown reading still counts as over the limit (pull request #134). <!-- TX -->
 - Range 1 runs to step 25, with the trips tested above step 12 (pull request #105). <!-- TX -->
