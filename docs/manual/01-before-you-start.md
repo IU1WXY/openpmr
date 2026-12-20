@@ -35,12 +35,14 @@ OpenPMR copies your stock channels into its own store once, at the first start. 
 
 ## Test builds
 
-These are early test builds, buggy at first. Each build's own list of what changed is in the CHANGELOG, and the release notes say what was seen on a radio. This manual describes test.11. If you find a difference, tell the project (see [chapter 9](09-troubleshooting.md)).
+These are early test builds, buggy at first. Each build's own list of what changed is in the CHANGELOG, and the release notes say what was seen on a radio. This manual describes what is merged on `master` on 20 Dec 2026, the code the next test build (test.12) is made from. test.11 is the last build out. Where a feature came after test.11, its chapter says so. If you find a difference, tell the project (see [chapter 9](09-troubleshooting.md)).
+
+Every feature in this manual carries one of these states: works, built, in part, coming or later. The table is in the [contents page](README.md). [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing in one place.
 
 <!-- source: README.md, docs/public/release-notes-test11.md -->
 
 ## TX lock
 
-OpenPMR has a TX lock setting. It is off by default in a release. The test builds, test.11 included, start with it on when the radio has no TX lock setting saved, so the radio won't transmit until you turn it off. A radio that has the setting saved keeps it. [Chapter 5](05-transmitting.md) says how to turn it on and off.
+OpenPMR has a TX lock setting. It is off by default in a release. The test builds, test.11 included, start with it on when the radio has no TX lock setting saved, so the radio won't transmit until you turn it off. On `master` the release header still sets that default to on for a tester build (`pmr171_release.h`, 20 Dec 2026). A radio that has the setting saved keeps it. [Chapter 5](05-transmitting.md) says how to turn it on and off.
 
-<!-- source: README.md, docs/public/release-notes-test11.md, uhsdr/mchf-eclipse/drivers/pmr171/pmr171_release.h -->
+<!-- source: README.md, docs/public/release-notes-test11.md, uhsdr/mchf-eclipse/drivers/pmr171/pmr171_release.h, CHANGELOG.md -->

@@ -17,7 +17,7 @@ This is the main screen's key table. Other screens use the same keys differently
 | MODE | The Modes list. | The mode's own settings. |
 | BAND | The band list. | Channel mode. |
 | BW | Opens the filter width for the knob. Each press steps through every width the mode allows, then Custom, then back to the narrowest. | The Spectrum panel. |
-| A/B | Swaps VFO A and B. | Copies A to B. |
+| A/B | Swaps VFO A and B. | Copies A to B. Refused while keyed or tuning. |
 | SPLIT | Split on or off. | The CTCSS panel. |
 | AF | The Audio panel. | Mute. |
 | RF | The RF and IF panel. | The USB audio panel. |
@@ -32,6 +32,8 @@ This is the main screen's key table. Other screens use the same keys differently
 Gap: the sources say AF hold and NR hold act, but not exactly what they do. Volume 0 mutes the radio, and holding AF brings the last volume back (test.11 release notes). The NR hold's choices aren't listed. Check both on the radio.
 
 Gap: the keypad's long press for A-CALL is key-dependent: the stock uses keys 1 to 4 (RTTY 1 to 5), and the app's A-CALL has 8 slots. Which keys hold which slot is not in the sources.
+
+State of the keys: works, seen on a radio: the short presses of R/X and SPLIT and their panels, the band list recalling a band's memory, a frequency jump keeping the mode, and the dial kept through a restart. Built, not seen on a radio: the rest of the key table, including the holds, BW stepping through every width, volume 0 muting with AF hold bringing it back, and the PA key's panel. The holds that transmit (`.`, PA, TUNE, 1 to 9 for A-CALL) are covered in [chapter 5](05-transmitting.md). <!-- TX -->
 
 A USB keyboard on the radio's USB-A port works as on the stock firmware: F1 PA, F2 BAND, F3 BW, F4 RF gain, F6 MODE, F8 AF, F9 or ENTER MENU short, F10 MENU long, arrows.
 
@@ -49,7 +51,7 @@ A panel is a short list of settings a key opens. Turn the knob to pick a row, pr
 | RF and IF | RF | RF gain, AGC (I to V, off), IF gain, Squelch, Preamp A/B |
 | Spectrum | BW hold | Span (48 to 1.5 kHz), Range (5 dB/div to 3 S/div), Waterfall speed |
 | DSP | DSP | NR, NR type (spectral or LMS), NR strength, NB, NB threshold, Auto notch, Manual notch, Notch, Notch width, TONE |
-| Power | PA | Power step (1-25, new setting starts at 5), Watt limit, HF limit, VHF/UHF limit, TX range, Tune power |
+| Power | PA | Power step (1-25, new setting starts at 5), Watt protection (1-50 W, default 25), TX range, Tune power |
 | CTCSS | SPLIT hold | TX tone, RX tone, Tone burst (off, 1750 Hz, 2135 Hz) |
 | USB audio | RF hold | Format (receive audio, or I/Q for SDR), USB/line in gain |
 | RIT and XIT | R/X hold | RIT and XIT, plus or minus 1200 Hz in 20 Hz steps |
@@ -79,6 +81,8 @@ The screen has a two-part notice, "TX off: hold PA. Muted: hold AF". Whether it 
 
 Gap: this is not a picture of the screen. The project has no screenshots in the sources for this draft.
 
+State: the screen, the spectrum and the waterfall work (seen on a radio, 1 Dec 2026). The waterfall and scope code is OpenPMR's own and was checked against the old pictures on a computer only. The battery colours, the clock seconds, the red power bar and the T icon are built, not yet seen on a radio.
+
 <!-- source: docs/stock-firmware.md §1, docs/tester-guide.md, docs/settings-app.md §1, docs/public/release-notes-test11.md, README.md -->
 
 ## The Apps grid
@@ -100,4 +104,8 @@ The tiles named in this project's notes: Settings (press 8), APRS, HFSS, TEXT, A
 
 Gap: the full list of tiles and their numbers is not in the sources for this draft. The Apps shown setting (all, or used ones first) changes their order.
 
-<!-- source: docs/tester-guide.md, README.md, docs/screen-plan.md, docs/settings-app.md §1 -->
+State: every tile above is built and tested on a computer. None is recorded as seen on a radio, and the GPS app and its compass need a module that this project doesn't know the test radio has. The scope and waterfall tiles' own pictures work (seen on a radio).
+
+Coming, in draft pull requests and not in any build: a voice keyer, the KEYER app (pull requests #164, #165, #171 and #190: it records received audio into a RAM clip, plays it back through every TX check, with a 5 s minimum gap between plays). <!-- TX -->
+
+<!-- source: docs/tester-guide.md, README.md, docs/screen-plan.md, docs/settings-app.md §1, firmware/uikeys/uikeys.c (the Power panel), commit 1bcffc35 (A/B hold), pull requests #164, #165, #171, #190 -->
