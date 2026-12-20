@@ -670,6 +670,11 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
             if (t->trying && !t->n_read) {   /* #68's rule on the try path too: any dwell unread ends the tune */
                 t->trying = 0; end_abort(t, TUN_RES_NO_READING); break;
             }
+            /* fix-133-11 (Aram's review of #133, point 2): the band table has no row, so the tune keys at step 1;
+             * a dwell read under TUN_MIN_CALC_W ends it at once, bypassed, instead of keying on to a limit */
+            if (t->n_read && !read && !tun_tune_step_known(t->lay, t->hz)) {
+                t->trying = 0; end_abort(t, TUN_RES_LOW_POWER); break;
+            }
             if (t->trying == TUN_TRY_BYP) {   /* bypass read: now the tried match */
                 t->byp_read = 1; t->byp_rho = rho; t->byp_swr = s;
                 if (t->reads >= t->cfg.step_limit) { t->trying = 0; end_search(t, TUN_RES_STEPS); }
@@ -785,7 +790,7 @@ const char *tun_result_text(tun_result_t r)
         "Time limit: bypassed", "TX not allowed here", "Protection tripped", "Stopped",
         "PTT pressed", "Power not lowest", "Radio left TX", "No forward power",
         "No tuner on this model", "Outside the tuner's range", "Tuning", "Bad tuner setting",
-        "Bypass within limit", "Tune power not measured here",
+        "Bypass within limit", "Tune power not measured here", "Too little power to tune",
     };
     return (unsigned)r < TUN_RES_COUNT ? txt[r] : "?";
 }

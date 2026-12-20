@@ -151,6 +151,7 @@ typedef enum {
     TUN_RES_BAD_CFG,
     TUN_RES_BYPASS_OK,    /* the stock's search: bypass read within the accept limit, no set better: bypassed */
     TUN_RES_NO_STEP,      /* not returned since fix-133-10 (no row tunes at step 1); kept so TUNER_STATE's end codes stay */
+    TUN_RES_LOW_POWER,    /* fix-133-11: the band table has no row and a dwell read forward under TUN_MIN_CALC_W */
     TUN_RES_COUNT
 } tun_result_t;
 

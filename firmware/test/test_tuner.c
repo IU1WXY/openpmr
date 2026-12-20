@@ -547,6 +547,42 @@ int main(void)
         }
         CHECK(!strcmp(tun_result_text(TUN_RES_NO_STEP), "Tune power not measured here"), "its text (kept, never returned)");
     }
+    {   /* fix-133-11 (Aram's review of #133, point 2): the band table has no row and step 1 reads under the floor:
+         * the first dwell ends the tune, bypassed, and nothing keys or moves after it. Over the floor, or on a band
+         * with a row, the tune runs as before (keys on past its first reading). Both searches. */
+        tun_cfg_t cs = cfg; cs.search = TUN_SEARCH_STOCK;
+        static const struct { uint32_t hz; float fwd; } rw[] = {
+            { 21200000u, 0.01f }, { 10120000u, 0.24f }, { 21200000u, 1.0f }, { 14200000u, 0.01f }, { 7100000u, 1.0f } };
+        for (int sr = 0; sr < 2; sr++)
+            for (size_t i = 0; i < sizeof rw / sizeof rw[0]; i++) {
+                setup(&T, &pc, sr ? &cs : &cfg);
+                const _Bool low = !tun_tune_step_known(L, rw[i].hz) && rw[i].fwd < TUN_MIN_CALC_W;
+                const tun_result_t r = tun_start(&T, rw[i].hz);
+                tun_in_t in; tun_out_t o; memset(&in, 0, sizeof in); memset(&o, 0, sizeof o);
+                for (int k = 0; k < 6000 && T.state == TUN_TUNING; k++) {
+                    in.dt_ms = 10; in.keyed = o.key; in.power_is_lowest = 1; in.tot_s = 61;
+                    in.reading = in.keyed; in.fwd_w = rw[i].fwd; in.rev_w = rw[i].fwd * 0.444f;   /* SWR 5 */
+                    tun_tick(&T, &in, &o);
+                }
+                const unsigned reads = T.reads; const tun_result_t res = T.result;
+                const uint32_t rl = T.relays;
+                int moved = 0, keyed = 0;
+                for (int k = 0; k < 100; k++) {
+                    in.keyed = o.key; in.reading = 0; tun_tick(&T, &in, &o);
+                    moved += o.relays_changed; keyed += o.key;
+                }
+                if (low)
+                    CHECK(r == TUN_RES_NONE && res == TUN_RES_LOW_POWER && reads == 1 && T.state == TUN_BYPASSED
+                          && rl == (L->bypass ^ L->invert) && !moved && !keyed && !o.key,
+                          "%s, %u Hz at %.2f W, no row: start %d, end %d after %u readings, moved %d, keyed %d",
+                          sr ? "stock" : "ours", rw[i].hz, rw[i].fwd, r, res, reads, moved, keyed);
+                else
+                    CHECK(r == TUN_RES_NONE && res != TUN_RES_LOW_POWER && reads > 1,
+                          "%s, %u Hz at %.2f W: start %d, end %d after %u readings (as before)",
+                          sr ? "stock" : "ours", rw[i].hz, rw[i].fwd, r, res, reads);
+            }
+        CHECK(!strcmp(tun_result_text(TUN_RES_LOW_POWER), "Too little power to tune"), "too little power: its text");
+    }
     /* the searches below run on every band: a copy of the row with a step everywhere (the search never reads it) */
     static tun_layout_t Lsteps;
     const tun_layout_t *const Lreal = L;
