@@ -370,7 +370,7 @@ void Pmr171MainView_SMeterScale(void)
     const mv_layout_t* m = Pmr171MainView_Layout();
     if (m == NULL) { return; }
     const uint16_t x0 = m->smeter.x + 8, w = m->smeter.w - 8, y = m->smeter.y;
-    UiLcdHy28_DrawFullRect(m->smeter.x, y, m->smeter.h, m->smeter.w, Black);
+    UiLcdHy28_DrawFullRect(m->smeter.x, y, m->smeter.h, 320 - m->smeter.x, Black);   /* to the panel's edge: the last labels (+40, 25) run past the bar */
     if (tx_meter)   /* smeter-fix: on transmit the bar is forward power in watts, red */
     {
         Pmr171Font_Print(m->smeter.x, text_top(y, m->smeter.h, 21, MV_F_SCALE), "W", C(red), Black, MV_F_SCALE);
@@ -476,8 +476,8 @@ void Pmr171MainView_TxInfo(float watts, float swr)
     char t[16];
     mv_tx_text(watts, swr, mv_tx_swr_floor(pmr171_meter_scale), t);
     if (strcmp(t, tx_last) == 0 || (tx_last[0] != 0 && ms - tx_last_ms < TX_TEXT_MS)) { return; }
-    /* always MV_TX_CHARS wide: drawn over in place, no clear */
-    Pmr171Font_Print(m->step_x, text_top(m->vfo.y, m->vfo.h, 15, MV_F_VFOB), t, C(fg), Black, MV_F_VFOB);
+    /* always MV_TX_CHARS wide: drawn over in place, no clear; 8 px in, clear of split's "TX B" frequency */
+    Pmr171Font_Print(m->step_x + 8, text_top(m->vfo.y, m->vfo.h, 15, MV_F_VFOB), t, C(fg), Black, MV_F_VFOB);
     snprintf(tx_last, sizeof tx_last, "%s", t);
     tx_last_ms = ms;
 }
