@@ -1400,6 +1400,7 @@ int main(int argc, char** argv)
          * refuses every tune with it (TXP_REFUSED_TX_LOCK): the scenes that start a tune turn it off, as the user does */
         if (rly == 1 || rly == 2 || rly == 4) { ts.tx_disable &= (uint8_t)~TX_DISABLE_ALWAYS; }
         if (rly == 1)   /* the key texts: short TUNE on, off; long TUNE with no stored match a tune, its relays first; a press stops it */
+        /* fix-133-16: long TUNE says the power as the glue does (340900b2): the sim has no measured step, so level_for gives the lowest */
         {
             pmr171_tuner_on = 0; (void)RLY_TICK();
             const char *k1 = Pmr171Tuner_Key(0); (void)RLY_TICK();
@@ -1412,7 +1413,7 @@ int main(int argc, char** argv)
             for (int i = 0; i < 100; i++) (void)RLY_TICK();
             fprintf(man, "# keys '%s' '%s' '%s' busy %d status '%s' writes %u, stop '%s' busy after %d\n", k1, k2, k3, busy, st, sim_relay_writes - w0, k4, Pmr171Tuner_Busy());
             RLY_WANT(!strcmp(k1, tun_key_text(TUN_KEY_ON)) && !strcmp(k2, tun_key_text(TUN_KEY_OFF)), "rlykeyonoff");
-            RLY_WANT(!strcmp(k3, tun_key_text(TUN_KEY_START)) && busy && !strcmp(st, "Setting relays") && sim_relay_writes > w0, "rlykeystart");
+            RLY_WANT(!strcmp(k3, "Tuning, lowest power: TUNE stops") && busy && !strcmp(st, "Setting relays") && sim_relay_writes > w0, "rlykeystart");
             RLY_WANT(!strcmp(k4, tun_key_text(TUN_KEY_STOP)) && !Pmr171Tuner_Busy(), "rlykeystop");
         }
         else if (rly == 2)   /* Auto tune at SWR 2.0: a TX reading over it, then back in receive, a tune starts (glue 430-436) */
