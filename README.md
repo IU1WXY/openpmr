@@ -22,9 +22,9 @@ OpenPMR will be buggy at first too. It relies on you: tell me what doesn't work 
 
 ## Status
 
-These are early test builds. The latest is 1.0-beta1-test.11 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release: the firmware, the Linux app (`.deb` and AppImage), the tester zip and the source, on the [Releases](https://github.com/picocryptfan/openpmr/releases) page. It has run on one radio, mine. On 15 Dec 2026, on an earlier build of the same day, FM on 40 m at power step 25 put 23 to 25 W into my antenna by the tuner's meter while the radio's own meter read about 1 W: the radio's meter reads far low, and test.11 adds a setting to scale it (see the known bugs). TX lock is on when your radio has no setting saved (Settings › Transmit › TX lock). <!-- TX -->
+These are early test builds. The latest is 1.0-beta1-test.12 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release: the firmware, the Linux app (`.deb` and AppImage), the tester zip and the source, on the [Releases](https://github.com/picocryptfan/openpmr/releases) page. Two radios are in the project's tests: mine, where the OpenPMR tests so far were run, and a second PMR-171 whose tests so far were on the stock firmware. On 15 Dec 2026, FM on 40 m at power step 25 put 23 to 25 W into my antenna by the tuner's meter while the radio's own meter read about 1 W. On 16 Dec 2026 I measured the power at each step on 160, 80, 40, 20 and 17 m against an outside meter: the radio's reading is about 1/15 to 1/20 of it from step 10 up, so no single Power meter scale fits every step (see the known bugs). test.12 is mostly protections and tuner groundwork, built and tested on a computer. TX lock is on when your radio has no setting saved (Settings › Transmit › TX lock). <!-- TX -->
 
-The release text for this build is [docs/public/release-notes-test11.md](docs/public/release-notes-test11.md); test.10's is [docs/public/release-notes-test10.md](docs/public/release-notes-test10.md).
+The release text for this build is [docs/public/release-notes-test12.md](docs/public/release-notes-test12.md); test.11's is [docs/public/release-notes-test11.md](docs/public/release-notes-test11.md) and test.10's is [docs/public/release-notes-test10.md](docs/public/release-notes-test10.md). The manual, covering what the firmware and the apps do, don't do, and will do, is in [docs/manual/](docs/manual/README.md). <!-- to confirm at release: the manual (#65) is merged -->
 
 ## What works on the radio
 
@@ -37,12 +37,13 @@ Only what I have seen work on the radio:
 - Installing by USB stick, and going back to stock V3.7.2 by stick (checked byte for byte against the radio's original backup), on 7 Dec 2026.
 - Seen on the merged test.10 build on 10 Dec 2026, receive only: every radio mode set and read back by CAT and by the link (14.200 and 3.503 MHz, 0 failures); the power step set from the link and read back; Handset volume 64, Frequency font gone; USB control back by itself with no question 4.8 s after a reset. The RTTY and FT8 decoders chosen from a client ran on an earlier build the same day.
 - Seen before test.11, receive only: R/X's and SPLIT's short presses and their panels (radio-check-2); channel mode by CAT 0x42, all 1000 channels read at once and the stock firmware's channels imported (radio-check-5); the band list recalling a band's memory and a frequency jump keeping the mode (radio-check-10); the dial kept through a restart (radio-check-13); the linked view off by default (radio-check-14).
+- On 16 Dec 2026, on an earlier build, FM into my antenna through the tuner: the power at every step on 160, 80, 40, 20 and 17 m, outside meter against the radio's reading ([docs/reports/power-steps-16dec.md](docs/reports/power-steps-16dec.md)). 10 m, 12 m, 60 m, 30 m and 15 m weren't measured. <!-- TX -->
 - On 15 Dec 2026, on an earlier build of the same day: receive on 80 m and 20 m, one supply readout, the 3.2 kHz LSB filter, VFO B right, the scope and waterfall drawn, audio normal. FM on 40 m at step 25 gave 23 to 25 W on the tuner's meter, CW about 10 W. <!-- TX -->
 - RF on 40 m in test.9, on 9 Dec 2026, at a low step and at full power, by the radio's own meter only.
 
 ## What doesn't work yet
 
-- The radio's power and SWR readings: power reads far low until you set the Power meter scale, and SWR read nothing where the tuner read 1.9 (see the known bugs). <!-- TX -->
+- The radio's power and SWR readings: power reads about 1/15 to 1/20 of the outside meter from step 10 up and no single Power meter scale fits every step, and SWR read nothing where the tuner read 1.9 (see the known bugs). <!-- TX -->
 - Transmitting while hopping is refused, and so are VHF and UHF TX. SSB hasn't been measured at full power. <!-- TX -->
 - The USB audio panel drives nothing yet.
 - The radio's own tuner can't tune yet (relays untested).
@@ -52,6 +53,7 @@ Only what I have seen work on the radio:
 
 Written and tested on a computer, never tried on the radio. [docs/coverage.md](docs/coverage.md) lists every row and its state.
 
+- New in test.12, built and tested on a computer, not yet seen on the radio (the full list is in [docs/public/release-notes-test12.md](docs/public/release-notes-test12.md)): one watt protection on every band, always on, 1 to 50 W, default 25 W on HF; the PA temp limit setting (40 to 70 C); an SWR trip that counts weighted time over its threshold; every protection trip ending A-CALL and being pushed to the app; power range 1 running to step 25; the stock's short tuner search as the default (tunes are still held off); sideband free in every mode, RTTY and PSK on either sideband and more decoders on LSB; the web app's stock-radio backup and SWR sweep view; the CAT channel tone order (TX tone first, as the stock has it). <!-- TX -->
 - New in test.11, built and tested on a computer, not yet seen on the radio: the Power meter scale setting (Settings › Transmit); FM on 17 m to 10 m below 28 MHz no longer refused, FM on 10 m from 28 MHz with its sub-tone and its power from your radio's calibration, and DIGI under SSB's rules; the PA key's six-row panel and PA hold for TX lock; volume 0 mutes and AF hold brings it back; the tuning step starting at 100 Hz and a 50 Hz step; the BW key stepping through every width; FT8 and FT4 free text, directed CQs and compound calls; FT8, FT4, JS8, WSPR and Olivia on LSB as well as USB (USB stays the default); OpenPMR's own CW, RTTY and PSK decoders; the receive filters following every way the dial moves; each mode's last frequency; Clock seconds and Daylight time; 1000 channels each with a power step, level and DCS; the app's control strip. CW now transmits (tried on 15 Dec, see What works). <!-- TX -->
 - New in test.10, built and tested on a computer, not yet seen on the radio: on an HF key-up by the mic's PTT or the paddle the radio no longer raises PA9, as the newer stock firmware doesn't (the possible fix; nothing keyed on a radio with it yet); the PA key's panel sets the real power step (1 to 25; Range and Drive rows removed); Handset volume works (default 64, was 73); CW practice (receive only; key-ups are refused while it is on); the dBm display; Apps shown orders the Apps screen by use; PTT on RTS (off by default, through the same TX rules and protections); and a refused key-up keeps its first reason. <!-- TX -->
 - New in test.10, seen on the radio (see What works): USB control with no question on the radio ("USB control", Allow by default, on USB only; Bluetooth and other links still ask; "Ask on the radio" brings the question back), every decoder chosen from a client by a Mode settings row, and the mode fixes by CAT and the link (AM, NFM, the USB/LSB side, DIGI-L).
@@ -91,7 +93,7 @@ The Settings app is still moving UHSDR's menu into it, and custom TX regions are
 
 ## The hardware
 
-I own one radio, and every test so far is on it:
+I own one radio, and every OpenPMR test so far is on it. A second PMR-171, with a board also marked "V4.2" and on stock V3.7.2, is in the project's tests, on a bench with a current-limited supply and a dummy load; its tests so far have been on the stock firmware. Mine:
 
 - Guohetec PMR-171, main board marked "PMR-171 V4.2 GUOHE".
 - The stock firmware's About screen calls it hardware V4.0. The stock firmware doesn't report the board's version correctly, so the number on screen may not match your board. If you've had your radio open, tell me the board's marking as well as what the About screen says.
@@ -100,7 +102,7 @@ I own one radio, and every test so far is on it:
 
 OpenPMR never touches the bootloader, the stock's own small program at the start of the flash that installs `FW-NEW.bin` from a USB stick. So the stick route back to stock stays the same on every radio. In theory any PMR-171, whatever its board version, should take OpenPMR and go back to stock without trouble, and so should Guohetec's other radios on this platform, the Q900 and TBR-119. That's theory until it's tested. OpenPMR's filter and power tables are only filled in for the PMR-171 so far, so on a Q900 or TBR-119 test receive only and keep TX Lock on.
 
-Hardware compatibility tests on other radios are needed to be sure, and they help me develop for those radios properly. I only own this one radio. Hardware donations or loans are welcome.
+Hardware compatibility tests on other radios are needed to be sure, and they help me develop for those radios properly. Two PMR-171s are in the tests so far, both boards marked V4.2, and I own one of them. Hardware donations or loans are welcome.
 
 [docs/hardware-reference.md](docs/hardware-reference.md) has the board, the chips and the pins.
 
@@ -126,6 +128,7 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 
 ## Known bugs
 
+- Power per step (16 Dec 2026, FM, outside meter): steps 1 to 6 gave no power on 40, 20 and 17 m, power flattens above step 20, and 17 m step 21 read 33 W falling to 20 W. On 10 m FM one report had step 1 give 21 W; whether test.12's step cap fixes that is not known. <!-- TX -->
 - The radio's power meter reads far below the real output: 23 to 25 W read as about 1 W on 40 m (15 Dec 2026). The watt limit and the SWR trip act on that low reading, so they don't protect you until the Power meter scale is set. To set it, key 40 m FM for 3 s at steps 5, 10, 15 and 25 into an outside wattmeter, divide the outside watts by the radio's reading at each step, and if the four agree within 10 % set Settings › Transmit › Power meter scale to their mean times 100 (23 W against 1.0 W gives 2300). If they don't agree, leave it at 100 and report the pairs. [docs/public/release-notes-test11.md](docs/public/release-notes-test11.md) has the steps. <!-- TX -->
 - The radio showed no SWR where the tuner's meter read 1.9, and the scale doesn't change SWR. CW gave about 10 W where FM gave 23 to 25 W at the same step; cause not found. <!-- TX -->
 - In test.10 the web app and the desktop app don't start: a script error at load leaves every button doing nothing. Fixed in test.11.
@@ -150,7 +153,7 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 
 ## Testing
 
-Testers are welcome. The most useful things now: the S-meter against a known signal, FT8 on 7.074 MHz and JS8 on 7.078 MHz (the mode pick tunes there), the new APRS, HFSS, TEXT, A-CALL, RADIO and MUSIC tiles, the GPS compass, the scope and waterfall, the ABOUT and GPS apps, and the Apps grid and Settings screens. If you have an outside wattmeter, the most useful test is test.11's: on 40 m FM, TX lock off, key for 3 s at steps 5, 10, 15 and 25 and note the outside watts against the radio's own reading, then set the Power meter scale; also CW at step 25. [docs/public/release-notes-test11.md](docs/public/release-notes-test11.md) has the steps. Otherwise, with an outside power or SWR meter: HF only, TX lock off, power step 1, then up one step at a time only while the SWR stays low, and no step above what your antenna and meter are rated for. Report the band, frequency, mode, power step, the meter's forward watts and SWR, which meter, and what the radio's own meter showed. Please don't key a transmitter on this firmware without being ready to stop it. The tester guide has the first key-up steps. <!-- TX -->
+Testers are welcome. The most useful things now: the S-meter against a known signal, FT8 on 7.074 MHz and JS8 on 7.078 MHz (the mode pick tunes there), the new APRS, HFSS, TEXT, A-CALL, RADIO and MUSIC tiles, the GPS compass, the scope and waterfall, the ABOUT and GPS apps, and the Apps grid and Settings screens. If you have an outside wattmeter, the most useful test is test.11's, repeated on test.12 at steps 5, 10, 15, 20 and 25: on 40 m FM, TX lock off, key for 3 s at steps 5, 10, 15 and 25 and note the outside watts against the radio's own reading, then set the Power meter scale; also CW at step 25. [docs/public/release-notes-test12.md](docs/public/release-notes-test12.md) has the steps. Otherwise, with an outside power or SWR meter: HF only, TX lock off, power step 1, then up one step at a time only while the SWR stays low, and no step above what your antenna and meter are rated for. Report the band, frequency, mode, power step, the meter's forward watts and SWR, which meter, and what the radio's own meter showed. Please don't key a transmitter on this firmware without being ready to stop it. The tester guide has the first key-up steps. <!-- TX -->
 
 ## Report a problem
 
