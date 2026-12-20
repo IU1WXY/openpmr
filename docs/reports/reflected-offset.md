@@ -50,13 +50,19 @@ Reflected watts = curve(null_v + count x 2.5/4095) x 10^(c/10). Three terms feed
 
 The rest count is the root cause. The null and the factor only set how many milliwatts it becomes, and neither can create a reading with the count at zero. The data fits a fixed count: the reading is flat across steps 1-25 and varies by less than 0.6 dB across the four bands. This draft leaves out this unit's factors. The stock's 0.02 W reflected floor only applies while forward is at its own floor, and 24 mW sits just above it. Not verified: that the keyed rest count equals the receive one.
 
+What the stock does, from IU1WXY's static read of a stock V3.7.6 image (pull request #150, comment 7838193813; not checked on a radio):
+
+- It doesn't subtract the rest count. The meter tick and the tuner's SWR measure both pass the plain average count to the curve.
+- The meter tick applies the null to both detectors and the per-band coupling to reflected only. The tuner's measure uses a null of 0.
+- On band index 0-5 the tuner's measure reports every SWR under 1.5 as 1.1, which hides most of this offset there. A stock radio whose tuner doesn't show the problem is therefore no proof that its reflected reading is right.
+
 A related missed-trip effect (verified arithmetic, inferred consequence): if the bridge leaks much less than 10 % of forward into reflected, the share subtraction under-reads real mismatches. A true 3:1 at 1 W meter forward reads 2.43, and a 4:1 reads 3.28. The offset pushes toward false trips at low forward, and the share pushes toward missed trips higher up. This assumes reflected is on forward's scale, which has not been tested.
 
 ## 3. Correction options
 
 | Option | False-trip effect | Missed-trip risk |
 |---|---|---|
-| A. Subtract the rest count before the curve, down to the curve's zero: live from the last unkeyed results, or stored per unit and band | Removes the offset at all powers, the rise included | Over-subtraction when the unkeyed count is raised (a nearby transmitter, rest count drift with heat, keyed rest different from unkeyed). Bound it by capping at a measured maximum |
+| A. Subtract the rest count before the curve (the stock doesn't, see section 2), down to the curve's zero: live from the last unkeyed results, or stored per unit and band | Removes the offset at all powers, the rise included | Over-subtraction when the unkeyed count is raised (a nearby transmitter, rest count drift with heat, keyed rest different from unkeyed). Bound it by capping at a measured maximum |
 | B. Reflected floor, in the stock's watts before the factor | Removes the offset under the floor | Hides real reflection at low forward: a 3:1 at 0.1 W meter forward reads about 25 mW. Only matters at low power. May need to be per unit |
 | C. Keep the formula. Results under a minimum forward neither count toward the trip nor clear it (as tune-swr-low option F and the tuner's 0.25 W) | Removes the rise and low-forward readings | The trip cannot see a mismatch under the gate. A dead forward detector blinds it, so keep the no-forward fault rule and the watt limit |
 | D. Blank results for the first part of a key-up or while forward rises | Removes the rise peaks only | The trip comes later by the blanking time |
