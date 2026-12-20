@@ -49,3 +49,12 @@ Next: check the curve on our radio at the sitting's meter rows before the watt l
 - Tests on 96dbf391, rebuilt from clean: test_meters 0 failures, test_cat passed, test_txprotect 0 failed, test_settings 6433420 checks 0 failed, test_fmapp ok.
 
 Next: the firmware build on this head once no merge check runs; then the curve checked on our radio at the sitting's meter rows.
+
+## 6. meter-fit-3: the runner's scale advice (Aram, #198 issue comment 20 Dec 12:49 UTC): not fixed, blocked
+- Found: `txrows.py` rows 5-8 divide the owner's watts by the TXL3 `fwd_mw` (`meters_txlast_reading` takes `p->fwd_w`, the stock's watts, x1 on a curve row), so `ratio_lines` advises about 1300 % (his 7.200 MHz USB step 25 key-up: 18.46 / 1.396 = 13.2). From the steady count the curve gives (0.343 + 0.002125 x (1933 - 62))^2 = 18.65 W, ratio 0.990, scale 100 %. The steady count is TXL3 word 17, but `txrows.py` reads only `run.TXL_WORDS` (15) words; it needs the 20 words, as `run.py` tries.
+- Blocker: nothing tells the runner whether an image has the curve. TXL3 predates meter-fit (txlast-raw), no new global symbol came with the curve (`pmr171_meter_scale` is older), and the curve constants are in the static `rows[]` of `meters.c`. A gdb read of `'meters.c'::rows` could not be checked: no `arm-none-eabi-gdb` on this PC, and the host gdb refuses the ARM ELF. Advice from the curve for every TXL3 image would be wrong on images before it, so no code was changed.
+- Proposed (needs a firmware change and a build): export the curve as a global, for example `const float pmr171_meter_curve[3]` (rest, a, b, all 0 without a curve), read by the runner from the ELF with `arm-none-eabi-nm` and `arm-none-eabi-readelf` (both here); or a TXL flag bit set on a curve row. Then: rows 5-8 record the steady count and the curve's watts, the ratio is owner / curve W and the advice is the curve's trim (about 100 %); row 9 compares the shown watts (curve W x scale); a no-curve image keeps today's advice. Host test: his 18.46 W key-up above, expecting 0.990 and 100.
+- Should-fix 4-6 left: the SWR display's 0.25 W gate, the 0.01 to 0.33 W jump at the curve's start, no V/UHF gate.
+- Tests: none run; no code changed in this round (head f7f7b0ed for code).
+
+Next: the coordinator picks the marker (global or flag bit); then meter-fit-4 does the runner change and its test as above.
