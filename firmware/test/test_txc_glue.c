@@ -283,7 +283,6 @@ int main(void)
         exp_fail = 0;
         CHECK(Pmr171TxCarrier_Faulted() && pmr171_txc_unkey_fails == 1u, "exp 7 code never out: latched");
     }
-    printf("txc glue: %s\n", fails ? "FAILED" : "ok");
     {   /* txif-import: the TX IF not loaded, or out of range: a key-up that uses it refused, nothing written */
         static const struct { int ok; uint32_t hz; } c[] = { { 0, 58500000u }, { 1, 44999999u }, { 1, 200000001u } };
         ts.iq_freq_mode = 0;
@@ -466,5 +465,6 @@ int main(void)
         var_a = 1;
         var_b = 0;
     }
+    printf("txc glue: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }
