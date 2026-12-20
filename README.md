@@ -43,10 +43,10 @@ Only what I have seen work on the radio:
 
 ## What doesn't work yet
 
-- The radio's power and SWR readings: power reads about 1/15 to 1/20 of the outside meter from step 10 up and no single Power meter scale fits every step, and SWR read nothing where the tuner read 1.9 (see the known bugs). <!-- TX -->
+- The radio's power and SWR readings: power reads about 1/15 to 1/20 of the outside meter from step 10 up and no single Power meter scale fits every step, and SWR read nothing where the tuner read 1.9 (see the known bugs). <!-- to confirm at release: #198 --> <!-- TX -->
 - Transmitting while hopping is refused, and so are VHF and UHF TX. SSB hasn't been measured at full power. <!-- TX -->
 - The USB audio panel drives nothing yet.
-- The radio's own tuner can't tune yet (relays untested).
+- The radio's own tuner can't tune yet (relays untested). <!-- to confirm at release: #133 -->
 - PSK31, APRS and NAVTEX chosen from a client showed no decode.
 
 ## Built, not yet checked on the radio
@@ -93,7 +93,7 @@ The Settings app is still moving UHSDR's menu into it, and custom TX regions are
 
 ## The hardware
 
-I own one radio, and every OpenPMR test so far is on it. A second PMR-171, with a board also marked "V4.2" and on stock V3.7.2, is in the project's tests, on a bench with a current-limited supply and a dummy load; its tests so far have been on the stock firmware. Mine:
+I own one radio, and every OpenPMR test so far is on it. A second PMR-171, with a board also marked "V4.2" and on stock V3.7.2, is in the project's tests, on a bench with a current-limited supply and a dummy load, and later an attenuator and a spectrum analyzer; it has run OpenPMR test.11 and master as well as the stock firmware. Mine:
 
 - Guohetec PMR-171, main board marked "PMR-171 V4.2 GUOHE".
 - The stock firmware's About screen calls it hardware V4.0. The stock firmware doesn't report the board's version correctly, so the number on screen may not match your board. If you've had your radio open, tell me the board's marking as well as what the About screen says.
@@ -128,16 +128,16 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 
 ## Known bugs
 
-- Power per step (16 Dec 2026, FM, outside meter): steps 1 to 6 gave no power on 40, 20 and 17 m, power flattens above step 20, and 17 m step 21 read 33 W falling to 20 W. On 10 m FM one report had step 1 give 21 W; whether test.12's step cap fixes that is not known. <!-- TX -->
-- The radio's power meter reads far below the real output: 23 to 25 W read as about 1 W on 40 m (15 Dec 2026). The watt limit and the SWR trip act on that low reading, so they don't protect you until the Power meter scale is set. To set it, key 40 m FM for 3 s at steps 5, 10, 15 and 25 into an outside wattmeter, divide the outside watts by the radio's reading at each step, and if the four agree within 10 % set Settings › Transmit › Power meter scale to their mean times 100 (23 W against 1.0 W gives 2300). If they don't agree, leave it at 100 and report the pairs. [docs/public/release-notes-test11.md](docs/public/release-notes-test11.md) has the steps. <!-- TX -->
-- The radio showed no SWR where the tuner's meter read 1.9, and the scale doesn't change SWR. CW gave about 10 W where FM gave 23 to 25 W at the same step; cause not found. <!-- TX -->
+- Power per step (16 Dec 2026, FM, outside meter): steps 1 to 6 gave no power on 40, 20 and 17 m, power flattens above step 20, and 17 m step 21 read 33 W falling to 20 W. On 10 m FM one report had step 1 give 21 W; on a second test radio step 1 gave 14.7 W, the same as step 5, so test.12's step cap doesn't lower it. <!-- TX -->
+- The radio's power meter reads far below the real output: 23 to 25 W read as about 1 W on 40 m (15 Dec 2026). The watt limit and the SWR trip act on that low reading, so they don't protect you until the Power meter scale is set. To set it, key 40 m FM for 3 s at steps 5, 10, 15 and 25 into an outside wattmeter, divide the outside watts by the radio's reading at each step, and if the four agree within 10 % set Settings › Transmit › Power meter scale to their mean times 100 (23 W against 1.0 W gives 2300). If they don't agree, leave it at 100 and report the pairs. [docs/public/release-notes-test11.md](docs/public/release-notes-test11.md) has the steps. <!-- to confirm at release: #198 --> <!-- TX -->
+- The radio showed no SWR where the tuner's meter read 1.9, and the scale doesn't change SWR. CW gave about 10 W where FM gave 23 to 25 W at the same step; on a second test radio CW at step 25 gave 9.4, 4.0 and 9.2 W on 80, 40 and 20 m against 15.8, 16.2 and 14.4 W in FM, and #130 (not merged) is the proposed fix. <!-- TX -->
 - In test.10 the web app and the desktop app don't start: a script error at load leaves every button doing nothing. Fixed in test.11.
 - The first start after installing over the stock firmware can fail to set up OpenPMR's settings store: TX then says "TX off: no calibration loaded" and settings aren't kept. Turn the radio off and on again. I've seen it after installing through the debug port; I don't know yet whether a USB stick install does it.
 - The S-meter since test.7 uses the radio's own calibration, since test.6 read 15 to 20 dB high, and isn't yet checked against a known signal.
 - Right after an update the app can show one "did not answer HELLO" line before it connects: the restarted radio takes about 2.5 s to answer.
 - Noise reduction had no audible effect on the radio in test.6. since test.7 it turns on from the DSP panel and the NR key, and the noise blanker's default is stronger, but I haven't listened to it yet.
 - On the Apps grid, the help line is cut off and the selected tile's small label is too faint to read in test.6. test.7 and test.8 number every tile and have fixes for the rest, not yet seen on the radio.
-- The radio's own tuner can't tune yet: short TUNE switches it on and off, but the relays are untested, so holding TUNE says the tune is held off. On HF, use an external tuner or a band your antenna already matches. A-CALL's slots start empty: you type the texts. <!-- TX -->
+- The radio's own tuner can't tune yet: short TUNE switches it on and off, but the relays are untested, so holding TUNE says the tune is held off. On HF, use an external tuner or a band your antenna already matches. A-CALL's slots start empty: you type the texts. <!-- to confirm at release: #133 --> <!-- TX -->
 - The JS8 word list is capped at 10,800 words, so a word outside it shows as "?". In my test text about 9.6% of words and 53% of lines showed one; grid squares were the worst, 97%. Whether to raise the cap waits on flash space.
 - I looked for the extra memory chip (NOR flash) on the radio and found no chip answering. test.8 has a fix so the radio's BK4819 chip gets every setting even while the screen is drawing; on my radio a test build sent all of them on 20 m, 2 m and 70 cm (receive only).
 - Some frequencies show birdies, and the waterfall shows marks while you tune.
