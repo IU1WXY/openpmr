@@ -63,6 +63,13 @@ Branch `keyer-ui`, from `audio-rec` fc2b8172 (#171). Brief: keyer-ui (the owner'
 2. Record about 30 s across the slots, play each back.
 3. `tools/swd/run.py heartbeat`: the words at 0x20000000 and 0x2001ff00 read as before.
 
+### Panelsim: owed
+- Started on 9dd5e223 at 19:01 UTC once the merge check ended; after about 17 minutes it had printed only the band rule line (4 scene workers running). Stopped by its process group at the call budget: no scene result.
+
+### Next
+1. Coordinator: decide on the test change above, build firmware-pmr171 and -rx, check the list above.
+2. Panelsim (`tools/panelsim/check.py`, `keyer` scene) when no merge check runs.
+
 ## keyer-ui-2 (#190 review fixes), 19 Dec 2026
 - Aram's review: leaving KEYER by a link key left a loop running. `ka_leave` now calls `ka_stop_all()` (send, loop, play, recording). Test: `test_keyer_glue` cuts `ka_stop_all` and `ka_leave` out of `pmr171_uiapps_glue.c` (Makefile, awk) and leaves the app while a 99-send loop runs, in its gap and mid-clip. Before the fix: 4 checks failed (the loop went on to 20 and 21 key-ups); after: 240 checks, 0 failed. Commit 6367dac3.
 - CHANGELOG line: leaving KEYER stops a send or loop; SEND and LOOP refuse while every clip is received audio.
