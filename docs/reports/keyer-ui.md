@@ -21,7 +21,7 @@ Branch `keyer-ui`, from `audio-rec` fc2b8172 (#171). Brief: keyer-ui (the owner'
 
 ## Defaults I chose
 - The gap changes 5 s per LEFT/RIGHT step. The loop settings live in RAM only (no store id) and go back to keyer.h's defaults after a restart.
-- KEYER has no use count for the "used first" apps order. Ids 819-825 hold 14 counts and 826-873 are taken (`pmr171_dial_keep`), so a 15th count needs a new store id: a question for the owner. KEYER counts 0 and sorts after the apps that have been used.
+- KEYER's use count: store id 991 since keyer-ui-2 (below).
 - Keys: the knob or UP/DOWN picks a row; LEFT/RIGHT sets the loop rows; 1 REC, 2 PLAY, 3 SEND, 4 LOOP; the knob press is PLAY; MENU held goes back.
 - In the receive-only image the app is listed, but the glue stubs refuse REC and PLAY ("Not in this build").
 
@@ -42,3 +42,12 @@ Branch `keyer-ui`, from `audio-rec` fc2b8172 (#171). Brief: keyer-ui (the owner'
 ## Next
 1. Once `pgrep -f tools/merge-check.sh` prints nothing, run `tools/build-uhsdr.sh` for firmware-pmr171 and firmware-pmr171-rx. Read `arm-none-eabi-size` and the map's `ram` use. Then set `PMR171_KEYER_BYTES` (4 slots kept) and state the margin left.
 2. Run panelsim with the `keyer` scene and look at the screen.
+
+## keyer-ui-2 (#190 review fixes), 19 Dec 2026
+- Aram's review: leaving KEYER by a link key left a loop running. `ka_leave` now calls `ka_stop_all()` (send, loop, play, recording). Test: `test_keyer_glue` cuts `ka_stop_all` and `ka_leave` out of `pmr171_uiapps_glue.c` (Makefile, awk) and leaves the app while a 99-send loop runs, in its gap and mid-clip. Before the fix: 4 checks failed (the loop went on to 20 and 21 key-ups); after: 240 checks, 0 failed. Commit 6367dac3.
+- CHANGELOG line: leaving KEYER stops a send or loop; SEND and LOOP refuse while every clip is received audio.
+- Store id: `EEPROM_PMR171_APP_USE_7` 991 (KEYER is app 14, word 7), `EEPROM_FIRST_UNUSED` 992. 964-990 are claimed by open branches (relays-on 879 and 964-987, fx25-diag and fx25-tx up to 990; the highest `EEPROM_FIRST_UNUSED` on any remote branch is 991). 879 is free on master but relays-on takes it. `UA_USE_WORDS` 8; test_uiapps checks KEYER counts and sorts (not run before the change). hidden-settings.md lists it. Commit 6367dac3.
+- Tests on 6367dac3, host only: test_keyer_glue 240/0 failed, test_uiapps 67793/0, test_keyer 113/0, test_keyerapp ok, test_settings 6433141/0, test_menuwalk ok.
+- Not done (call budget): item 2, the builds and the clip area's growth; item 4, panelsim with the `keyer` scene (owed).
+- Clip area facts for item 2 (coordinator, space study on master dfd90147): AXI `ram` has 162,716 B free above .bss, shared by stack and heap, peak stack depth not known. DTCM (0x20000000, 128 KB) is not linked, only 3 fault/heartbeat words by address (`pmr171_fault.c`, `pmr171_fault.h`). The clips are read and written only by the CPU through `struct keyer` (`keyer_init(&K/&P, ..., clips, sizeof clips)`, `pmr171_keyer_glue.c` lines 99, 181, 403): no DMA, so DTCM suits them. Not measured on this branch's build.
+- Next: build firmware-pmr171 and -rx with `tools/build-uhsdr.sh` on this branch; move `clips` to DTCM above the fault words with a margin (a fixed address as `pmr171_fault.c` does, or a NOLOAD section in `arm-gcc-link_h7_pmr171.ld`), size `PMR171_KEYER_BYTES` for 4 slots, rebuild both, check `flash guard: ... 0 failed`; then panelsim `keyer` when no merge check runs.

@@ -69,7 +69,7 @@ Not settings: the firmware keeps them itself. Each has no row on purpose (menu-o
 - `BAND_REGION`: UHSDR's band-edge set; it follows our region setting (`Pmr171TxPolicy_BandFollow`, menu-out-fix-4), so a second control would let the two disagree.
 - `PMR171_FM_PRESET_9`, `PMR171_FM_PRESET_10`: broadcast FM presets 9 and 10 (keys 9 and 0), stored by a long press on the RADIO screen, as presets 1-8 are; presets are set from that screen, not from Settings.
 - `PMR171_HVOL_MARK` (818): 1 once the handset volume drives the handset; a store without it loads the handset volume once as 64 (dead-settings-2).
-- `PMR171_APP_USE_0`, `PMR171_APP_USE_1`, `PMR171_APP_USE_2`, `PMR171_APP_USE_3`, `PMR171_APP_USE_4`, `PMR171_APP_USE_5`, `PMR171_APP_USE_6` (819-825): the apps' use counts behind Apps shown's "used ones first", two 8-bit counts a word, counted each time an app opens from the apps screen (dead-settings-3).
+- `PMR171_APP_USE_0`, `PMR171_APP_USE_1`, `PMR171_APP_USE_2`, `PMR171_APP_USE_3`, `PMR171_APP_USE_4`, `PMR171_APP_USE_5`, `PMR171_APP_USE_6`, `PMR171_APP_USE_7` (819-825, 991; 991 is KEYER's, keyer-ui-2): the apps' use counts behind Apps shown's "used ones first", two 8-bit counts a word, counted each time an app opens from the apps screen (dead-settings-3).
 
 Counts on the check's lists (8 Dec, main 6b6f10b4): held 11 store fields and 2 flag bits, not read 25 store fields and 7 flag bits, touch only 2 flag bits, internal 30 store fields.
 
