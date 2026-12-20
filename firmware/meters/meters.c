@@ -113,7 +113,7 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
          * level (about 62 counts) past 0.08 W at factors from about 121 up and trip with no RF */
         p->swr_fault = rev_raw_w >= METERS_REV_FAULT_W;
         p->swr = p->swr_fault ? b->swr_max : 1.0f;
-    } else if (p->fwd_w < 0.08) {
+    } else if (p->fwd_w < METERS_SWR_FWD_MIN_W) {
         /* between the floors the last SWR is kept, as the stock does; fix-67-1 (review of #67, 2): never
          * one from the fault rule, which reads as #30 kept it there (1.0) */
         if (kept_fault)
@@ -243,6 +243,8 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
         m->pwr_other = m->pwr;
     const float s = m->pwr.swr, so = m->pwr_other.swr;
     m->trip_swr = (s != s || so != so) ? NAN : (so > s ? so : s);
+    /* vu-uncal: the larger SWR is the one the trip takes; it is worked out at either trim's forward over the floor */
+    m->trip_swr_live = !(m->pwr.fwd_x1_w < METERS_SWR_FWD_MIN_W) || !(m->pwr_other.fwd_x1_w < METERS_SWR_FWD_MIN_W);
     /* meter-users: the larger of a fixed factor on the stock's watts and the shown (scaled) watts, at either
      * trim (power-watts.md 2): a mis-set meter scale can make the limit act sooner, never later; NaN stays NaN */
     const float x1 = m->pwr_other.fwd_x1_w > m->pwr.fwd_x1_w ? m->pwr_other.fwd_x1_w : m->pwr.fwd_x1_w;
@@ -250,11 +252,17 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     const uint16_t f = m->b->limit_x100[m->vu ? 1 : 0];   /* meter-followup: 0, not known: NaN (over) */
     const float k = f ? x1 * (f / 100.0f) : NAN;
     m->trip_fwd_w = (k != k || shown != shown) ? NAN : (shown > k ? shown : k);
+    m->trip_fwd_x1_w = x1;
     m->have_pwr = true;
     m->fwd_sum = 0;
     m->rev_sum = 0;
     m->pwr_n = 0;
     return true;
+}
+
+bool meters_vu_uncal(const meters_board_t *b)
+{
+    return b && b->limit_x100[1] == 0;
 }
 
 bool meters_pa_temp_c(const meters_t *m, int16_t *deg_c)
@@ -300,9 +308,12 @@ void meters_txlast_key(meters_txlast_t *r, bool keyed, uint32_t now_ms, uint32_t
 {
     const bool was = (r->flags & METERS_TXL_KEYED) != 0;
     if (keyed && !was) {
-        const uint32_t n = r->keyups + 1u;
+        const uint32_t n = r->keyups + 1u, rest = r->rest_next, now = r->now;
         meters_txlast_init(r);
         r->keyups = n;
+        r->rest = rest;       /* txlast-raw: the rest level just before the key-up */
+        r->rest_next = rest;
+        r->now = now;
         r->tx_hz = tx_hz;
         r->start_ms = now_ms;
         r->flags = METERS_TXL_KEYED;
@@ -330,10 +341,45 @@ static uint32_t txl_mw(float w)
     return w > 0.0f ? (w < 4.0e6f ? (uint32_t)(w * 1000.0f + 0.5f) : 4000000000u) : 0u;
 }
 
+static uint32_t txl_pair(float fwd, float rev)
+{
+    return txl_c16(fwd) | txl_c16(rev) << 16;
+}
+
+void meters_txlast_idle(meters_txlast_t *r, const meters_power_t *p)
+{
+    r->now = txl_pair(p->fwd_count, p->rev_count);
+    if (!(r->flags & METERS_TXL_KEYED))
+        r->rest_next = r->now;
+}
+
+/* txlast-raw: the first, steady and now counts, and the step at the first result */
+static void txl_raw(meters_txlast_t *r, const meters_power_t *p, uint8_t step)
+{
+    const uint32_t i = r->results % METERS_TXL_STEADY;
+    if (r->results == 0u)
+        r->first = r->now;
+    r->ring_fwd[i] = p->fwd_count;
+    r->ring_rev[i] = p->rev_count;
+    if (r->results < UINT32_MAX)
+        r->results++;
+    const uint32_t n = r->results < METERS_TXL_STEADY ? r->results : METERS_TXL_STEADY;
+    float f = 0.0f, rv = 0.0f;
+    for (uint32_t k = 0; k < n; k++) {
+        f += r->ring_fwd[k];
+        rv += r->ring_rev[k];
+    }
+    r->steady = txl_pair(f / (float)n, rv / (float)n);
+    const uint32_t step_first = r->results == 1u ? step : (r->info & 0xFFu);
+    r->info = step_first | n << 8 | (r->results < 65535u ? r->results : 65535u) << 16;
+}
+
 void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const meters_drive_t *d)
 {
+    r->now = txl_pair(p->fwd_count, p->rev_count);
     if (!(r->flags & METERS_TXL_KEYED))
         return;
+    txl_raw(r, p, d->step);
     const uint32_t f = txl_mw(p->fwd_w), rv = txl_mw(p->rev_w);
     if (f > r->fwd_mw || r->step == 0u) {
         if (f > r->fwd_mw)
