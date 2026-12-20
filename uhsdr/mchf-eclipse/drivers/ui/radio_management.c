@@ -790,7 +790,13 @@ bool RadioManagement_Tune(bool tune)
                 ts.power_level = ts.tune_power_level;
             }
 
+#ifdef PMR171_BOARD
+            Pmr171TxCarrier_TuneKeyUp(1); // tune-fm28: the key-up checks know it's a tune (ts.tune is set from our return)
+#endif
             RadioManagement_SwitchTxRx(TRX_MODE_TX,true);
+#ifdef PMR171_BOARD
+            Pmr171TxCarrier_TuneKeyUp(0);
+#endif
             // tune ON, this will also update the power to use our
             // to our temporarily changed level
 
