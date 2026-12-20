@@ -15,6 +15,12 @@
  * offset tone pair moves both) and a bit clock (a phase accumulator nudged at
  * each transition) samples mid-bit. Output: NRZI-decoded data bits for the HDLC deframer.
  *
+ * Several slicers can share the one pair of tone detectors, each with its own
+ * weight on the lower tone (level, lower tone +3 dB, -3 dB), its own tracked
+ * levels and its own bit clock; each feeds its own deframer, and the
+ * deframers' copies of one frame are dropped (hdlc_multi in ax25.h). The
+ * slicer whose weight undoes the audio's twist sees the tones level.
+ *
  * Float32 throughout: the H743's FPU does single precision in one cycle and
  * UHSDR's FM path already hands float32 samples on, so fixed point would save
  * nothing and cost the scaling. sinf, cosf and tanf run at init only.
@@ -37,19 +43,34 @@ struct afsk_cfg {
 void afsk_cfg_bell202(struct afsk_cfg *c, float fs);   /* 1200 baud, 1200/2200 Hz */
 void afsk_cfg_hf300(struct afsk_cfg *c, float fs);     /* 300 baud, 1600/1800 Hz */
 
+#define AFSK_SLICERS_MAX 3
+#ifndef AFSK_SLICERS
+#define AFSK_SLICERS AFSK_SLICERS_MAX       /* how many the packet receiver runs */
+#endif
+
+struct afsk_slicer {
+    float g;                                /* weight on the lower tone */
+    float hi, lo, prev;                     /* tracked levels, last value */
+    float phase, dcd;                       /* bit clock; its lock quality, 0..1 */
+    uint8_t level, bit_level, sampled;
+};
+
 struct afsk_demod {
     float rot_re[2], rot_im[2];             /* tone mixers: [0] the lower tone, [1] the higher */
     float osc_re[2], osc_im[2];
     float lp[5], z[2][2][2];                /* tone low pass; z[tone][I/Q] */
-    float hi, lo, prev;                     /* tracked tone levels, last value */
-    float phase, step, gain;                /* bit clock */
-    float dcd;                              /* clock lock quality, 0..1 */
-    uint8_t level, bit_level, sampled;
+    float step, gain;                       /* bit clock */
+    uint8_t n;                              /* slicers in use, 1 after init */
+    struct afsk_slicer s[AFSK_SLICERS_MAX];
 };
 
 bool afsk_demod_init(struct afsk_demod *d, const struct afsk_cfg *c);
-/* one audio sample in; -1, or a data bit (0 or 1) after NRZI */
+/* use n slicers (1 to AFSK_SLICERS_MAX) */
+bool afsk_demod_slicers(struct afsk_demod *d, unsigned n);
+/* one audio sample in; -1, or slicer 0's data bit (0 or 1) after NRZI */
 int  afsk_demod_feed(struct afsk_demod *d, float x);
+/* one audio sample in; bits[k] is -1 or slicer k's data bit; returns n */
+unsigned afsk_demod_feed_n(struct afsk_demod *d, float x, int *bits);
 /* a signal with a steady bit clock is there (for the channel access) */
 bool afsk_demod_dcd(const struct afsk_demod *d);
 

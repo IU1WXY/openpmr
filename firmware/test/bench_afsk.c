@@ -54,13 +54,26 @@ static const char *cond_name[C_N] = { "flat", "high tone -6 dB (de-emphasis)", "
 static float sbuf[1 << 14];
 static uint8_t lvb[HDLC_TX_BITS(AX25_FRAME_MAX, 64, 4) / 8 + 1];
 
+static void rx_feed(struct afsk_demod *d, struct hdlc_multi *h, float x)
+{
+    int b[AFSK_SLICERS_MAX];
+    afsk_demod_feed_n(d, x, b);
+    hdlc_multi_feed(h, b);
+}
+
+static void rx_init(struct afsk_demod *d, struct hdlc_multi *h, const struct afsk_cfg *c, hdlc_frame_cb cb, void *ctx)
+{
+    afsk_demod_init(d, c); afsk_demod_slicers(d, AFSK_SLICERS);
+    hdlc_multi_init(h, AFSK_SLICERS, (uint32_t)(HDLC_MULTI_BITS * c->fs / c->baud), cb, ctx);
+}
+
 static int run_cell(float fs, enum cond c, float snr_db, int nframes, struct got *g)
 {
     struct afsk_cfg cfg; afsk_cfg_bell202(&cfg, fs);
-    struct afsk_demod d; struct afsk_mod m; struct hdlc_rx h;
+    struct afsk_demod d; struct afsk_mod m; struct hdlc_multi h;
     memset(g, 0, sizeof *g); g->want = nframes;
     rng = 0x9E3779B97F4A7C15ull ^ ((uint64_t)c << 40) ^ (uint64_t)(int)(snr_db * 10.0f); have = 0;
-    afsk_demod_init(&d, &cfg); afsk_mod_init(&m, &cfg, 1.0f); hdlc_rx_init(&h);
+    rx_init(&d, &h, &cfg, on_frame, g); afsk_mod_init(&m, &cfg, 1.0f);
     if (c == C_TWIST_HI) afsk_mod_twist(&m, 1.0f, 0.5f);
     if (c == C_TWIST_LO) afsk_mod_twist(&m, 0.5f, 1.0f);
     /* SNR in 3 kHz, for a tone of amplitude 1 (power 0.5) */
@@ -79,14 +92,12 @@ static int run_cell(float fs, enum cond c, float snr_db, int nframes, struct got
             else got = afsk_mod_render(&m, sbuf, sizeof sbuf / sizeof sbuf[0]);
             if (!got) break;
             for (size_t i = 0; i < got; i++) {
-                int b = afsk_demod_feed(&d, sbuf[i] + sigma * gauss());
-                if (b >= 0) hdlc_rx_bit(&h, b, on_frame, g);
+                rx_feed(&d, &h, sbuf[i] + sigma * gauss());
             }
         }
     }
     for (size_t i = 0; i < (size_t)(fs * 0.1f); i++) {
-        int b = afsk_demod_feed(&d, sigma * gauss());
-        if (b >= 0) hdlc_rx_bit(&h, b, on_frame, g);
+        rx_feed(&d, &h, sigma * gauss());
     }
     int ok = 0;
     for (int k = 0; k < nframes; k++) ok += g->seen[k];
