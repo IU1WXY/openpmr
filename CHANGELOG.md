@@ -9,7 +9,7 @@
 
 ### Digital modes
 
-- The sideband you pick for a digital mode is kept over a power-off: RTTY, PSK, plain DIGI, FT8, FT4, JS8, WSPR, Olivia, NavTex, DSC, Feld Hell, SSTV and WeFax come back on the side you last used, USB until you pick one. Plain DIGI now keeps a side of its own, apart from RTTY's and PSK's: in DIGI, LSB or USB from the MODE key's list moves DIGI to that side and stays in DIGI, and the side it is already on leaves for plain SSB, as in RTTY and PSK. Built and tested on a computer, not yet tried on the radio.
+- The sideband you pick for a digital mode is kept over a power-off: RTTY, PSK, plain DIGI, FreeDV, FT8, FT4, JS8, WSPR, Olivia, NavTex, DSC, Feld Hell, SSTV and WeFax come back on the side you last used, USB until you pick one. Plain DIGI and FreeDV now keep a side of their own, apart from RTTY's and PSK's: in either, LSB or USB from the MODE key's list moves it to that side and stays in the mode, and the side it is already on leaves for plain SSB, as in RTTY and PSK. DIGI set by CAT with no side named, and a band change that keeps DIGI, start on DIGI's own side. Built and tested on a computer, not yet tried on the radio.
 
 ## 1.0-beta1-test.11 - 2026-12-15
 
