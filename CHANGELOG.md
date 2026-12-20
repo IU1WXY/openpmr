@@ -9,7 +9,7 @@
 
 ### The app
 
-- CAT 0x61, 0x62 and 0x63 now read and set the radio's frequency, dBm and voltmeter calibration (the Settings › System rows, with their limits). 0x62 carries the value + 100, as the stock does, and a set replies with the byte sent. Frequency calibration moves the TX frequency too, so it is refused while transmitting. Not tried on the radio. <!-- TX -->
+- CAT 0x61, 0x62 and 0x63 now read and set the radio's frequency, dBm and voltmeter calibration (the Settings › System rows, with their limits). 0x62 carries the value + 100, as the stock does, and a set replies with the byte sent. A value set this way is saved, like a change on the Settings page. Frequency calibration is refused while transmitting, as on the Settings page, and no frequency follows it yet; one byte reaches only -10.0 to 15.5 ppm of its ±149.9. Voltmeter calibration also scales the battery reading the TX protection uses. Not tried on the radio. <!-- TX -->
 
 ## 1.0-beta1-test.11 - 2026-12-15
 
