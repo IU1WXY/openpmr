@@ -36,16 +36,18 @@ static uint8_t RadioManagement_PowerLevelMin(void) { return PMR171_POWER_STEPS -
 #include START
 
 /* ---- Pmr171TxProtect_Tick's inputs ---- */
-static struct { uint8_t txrx_mode; _Bool ptt_req; _Bool tune; uint8_t vswr_protection_threshold; uint32_t sysclock; } ts;
+static struct { uint8_t txrx_mode; _Bool ptt_req; _Bool tune; uint8_t vswr_protection_threshold; uint32_t sysclock;
+                uint8_t power_level; } ts;   /* power_level: the txprotect glue's lowest_step (fix-134-1) */
 static struct { uint16_t voltage; } pwmt = { 1380 };
 static uint8_t req_seen, swr_new, pmr171_tot_timer = 3, pmr171_pa_temp_limit = 70;
-static float swr_last = 1.5f, fwd_last = 0.3f, shown_last = 0.02f, pmr171_watt_w = 0.3f;
+static float swr_last = 1.5f, fwd_last = 0.3f, shown_last = 0.02f, fwd_x1_last = 0.04f, pmr171_watt_w = 0.3f;
 static int CatDriver_CatPttActive(void) { return 0; }
 static int Board_PttDahLinePressed(void) { return 0; }
 static int CwGen_SenderBusy(void) { return 0; }
 static int Pmr171SwrSweep_Scan(void) { return 0; }
 static int Pmr171Tuner_SwrHeld(void) { return tun_swr_trip_held(&tn); }   /* the glue's, over this tn */
 static int Pmr171Meters_PaTempC(int16_t *c) { *c = 30; return 1; }
+static int Pmr171Meters_VuUncal(void) { return 1; }   /* fix-134-1: the factor not known, as on a new radio */
 static _Bool tk_keyed = 1;
 static txpr_in_t tick_in(void)
 {
@@ -58,8 +60,8 @@ static txpr_in_t tick_in(void)
 
 /* ---- the meters glue's tune floor line ---- */
 #include "meters.h"
-static float floor_w = -1.0f, trip_w = -1.0f;
-static void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float shown_w) { (void)swr; trip_w = fwd_w; floor_w = shown_w; }
+static float floor_w = -1.0f, trip_w = -1.0f, x1_w = -1.0f;
+static void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w) { (void)swr; trip_w = fwd_w; x1_w = fwd_x1_w; floor_w = shown_w; }
 static void feed(const meters_t *m)
 {
 #include METERS
@@ -149,9 +151,9 @@ int main(void)
     CHECK(TXPR_TUNE_FLOOR_W == TUN_MIN_CALC_W, "txprotect's tune floor is the tuner's reading floor");
     /* fix-133-8: a first result partly averaged over receive, 0.1 W raw, over the floor once scaled: still under it */
     static meters_t mt;
-    mt.pwr.fwd_x1_w = 0.1f; mt.pwr.fwd_w = 0.4f; mt.trip_fwd_w = 0.6f; mt.trip_swr = 1.5f;
+    mt.pwr.fwd_x1_w = 0.1f; mt.pwr.fwd_w = 0.4f; mt.trip_fwd_w = 0.6f; mt.trip_fwd_x1_w = 0.2f; mt.trip_swr = 1.5f;
     feed(&mt);
-    CHECK(floor_w == 0.1f && floor_w < TXPR_TUNE_FLOOR_W && mt.pwr.fwd_w > TXPR_TUNE_FLOOR_W && trip_w == 0.6f,
+    CHECK(floor_w == 0.1f && floor_w < TXPR_TUNE_FLOOR_W && mt.pwr.fwd_w > TXPR_TUNE_FLOOR_W && trip_w == 0.6f && x1_w == 0.2f,
           "the tune floor reads fwd_x1_w, not the scaled fwd_w: passed %.2f W, trip %.2f W", (double)floor_w, (double)trip_w);
 
     /* M4: the txprotect glue arms the tune's SWR limit from the tuner, and only while a tune runs */
@@ -160,7 +162,7 @@ int main(void)
     CHECK(tun_start(&tn, 14200000u) == TUN_RES_NONE && tun_swr_trip_held(&tn), "a tune runs");
     const txpr_in_t in = tick_in();
     CHECK(in.swr_tune && !in.swr_scan && in.keyed, "a tune: swr_tune set");
-    CHECK(in.shown_w == shown_last && in.fwd_w == fwd_last, "fix-133-6: the tune floor's shown watts passed, apart from the trip's");
+    CHECK(in.shown_w == shown_last && in.fwd_w == fwd_last && in.swr_fwd_w == fwd_x1_last, "fix-133-6: the tune floor's shown watts passed, apart from the trip's");
     /* fix-133-4 (review-133-2, L1): the tune's limit only for the tune's own key-ups (ts.tune) */
     ts.tune = 1;
     CHECK(!tick_in().tune_other, "the tune's own key-up: the tune's limit");
