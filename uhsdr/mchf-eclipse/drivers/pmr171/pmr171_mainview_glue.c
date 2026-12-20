@@ -19,7 +19,6 @@
 #include "pmr171_crypt_glue.h"   /* the lock and the last receive in the strip */
 #include "pmr171_hop_glue.h"     /* the hop mark */
 #include "pmr171_oproto_glue.h"  /* who holds control (usb-control) */
-#include "pmr171_meters_glue.h"  /* tx-readout: the meter scale, read only */
 #pragma weak Pmr171UiKeys_Message   /* panelsim builds the main view without the key map */
 #pragma weak Pmr171UiKeys_Notice
 #pragma weak Pmr171UiKeys_Bar
@@ -474,7 +473,7 @@ void Pmr171MainView_TxInfo(float watts, float swr)
     if (m == NULL || ts.Layout != &layout) { return; }
     const uint32_t ms = HAL_GetTick();
     char t[16];
-    mv_tx_text(watts, swr, mv_tx_swr_floor(pmr171_meter_scale), t);
+    mv_tx_text(watts, swr, t);
     if (strcmp(t, tx_last) == 0 || (tx_last[0] != 0 && ms - tx_last_ms < TX_TEXT_MS)) { return; }
     /* always MV_TX_CHARS wide: drawn over in place, no clear; 8 px in, clear of split's "TX B" frequency */
     Pmr171Font_Print(m->step_x + 8, text_top(m->vfo.y, m->vfo.h, 15, MV_F_VFOB), t, C(fg), Black, MV_F_VFOB);

@@ -115,11 +115,6 @@ void mv_wf_palette(const mv_colours_t *c, uint16_t *out, size_t n)
     }
 }
 
-float mv_tx_swr_floor(unsigned scale_pct)
-{
-    return 0.08f * (float)(scale_pct >= 50u && scale_pct <= 5000u ? scale_pct : 100u) / 100.0f;
-}
-
 /* v as "16.2", from 99.95 (dec_max 1000 tenths) or 9.95 (100) as whole numbers up to max */
 static void tx_number(float v, unsigned dec_max, unsigned max, char out[8])
 {
@@ -128,12 +123,12 @@ static void tx_number(float v, unsigned dec_max, unsigned max, char out[8])
     else snprintf(out, 8, "%u", (t + 5u) / 10u % 1000u);
 }
 
-const char *mv_tx_text(float watts, float swr, float floor_w, char *out)
+const char *mv_tx_text(float watts, float swr, char *out)
 {
     char w[8] = "--", s[8] = "--";
     if (watts >= 0.0f)   /* false for a NaN, here and below */
         tx_number(watts, 1000, 999, w);
-    if (watts >= floor_w && swr >= 1.0f)
+    if (watts >= 0.0f && swr >= 1.0f)
         tx_number(swr, 100, 99, s);
     snprintf(out, 16, "%4.4s W SWR %-4.4s", w, s);
     return out;

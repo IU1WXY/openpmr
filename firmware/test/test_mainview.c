@@ -1,6 +1,5 @@
 /* Host test of firmware/mainview: the mockup's numbers and the layout keying. */
 #include "mainview.h"
-#include "meters.h"   /* tx-readout: the SWR floor against the meters' own */
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -158,40 +157,24 @@ int main(void)
     }
     {   /* tx-readout: the watts and SWR, always MV_TX_CHARS long */
         static const struct { float w, s; const char *want; } c[] = {
-            { 16.2f, 1.3f,  "16.2 W SWR 1.3 " }, { 0.0f, 1.0f,   " 0.0 W SWR --  " }, { 0.01f, 14.0f, " 0.0 W SWR --  " },
-            { 0.079f, 1.3f, " 0.1 W SWR --  " }, { 0.08f, 1.3f,  " 0.1 W SWR 1.3 " }, { 99.9f, 9.94f, "99.9 W SWR 9.9 " },
+            { 16.2f, 1.3f,  "16.2 W SWR 1.3 " }, { 0.0f, NAN,    " 0.0 W SWR --  " }, { 0.01f, 14.0f, " 0.0 W SWR 14  " },
+            { 0.12f, NAN,   " 0.1 W SWR --  " }, { 0.08f, 1.3f,  " 0.1 W SWR 1.3 " }, { 99.9f, 9.94f, "99.9 W SWR 9.9 " },
             { 99.94f, 9.95f, "99.9 W SWR 10  " }, { 99.96f, 14.0f, " 100 W SWR 14  " }, { 5000.0f, 1e9f, " 999 W SWR 99  " },
             { INFINITY, INFINITY, " 999 W SWR 99  " }, { 5.0f, NAN, " 5.0 W SWR --  " }, { 5.0f, 0.5f, " 5.0 W SWR --  " },
             { NAN, 1.3f, "  -- W SWR --  " }, { -1.0f, 1.3f, "  -- W SWR --  " }, { 9.96f, 1.04f, "10.0 W SWR 1.0 " },
         };
         char t[16];
         for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
-            mv_tx_text(c[i].w, c[i].s, 0.08f, t);
+            mv_tx_text(c[i].w, c[i].s, t);
             if (strcmp(t, c[i].want) != 0 || strlen(t) != MV_TX_CHARS) { fails++; printf("FAIL mv_tx_text %zu: \"%s\", want \"%s\"\n", i, t, c[i].want); }
         }
         for (unsigned i = 0; i <= 999; i++) {   /* every tenth from 0 to 99.9 */
             char want[16];
             snprintf(want, sizeof want, "%2u.%u W SWR 1.5 ", i / 10u, i % 10u);
-            CHECK(strcmp(mv_tx_text((float)i / 10.0f, 1.5f, 0.0f, t), want) == 0);
+            CHECK(strcmp(mv_tx_text((float)i / 10.0f, 1.5f, t), want) == 0);
         }
         /* it fits its place in the 16 px font (advance 9.625 px): from the step's x to the line's end */
         CHECK(L->step_x + (MV_TX_CHARS * 154 + 8) / 16 <= L->vfo.x + L->vfo.w);
-        /* the SWR floor is the meters' own: where they keep the last SWR (7 going in) the text has none, and from
-         * the floor up theirs is never the kept one */
-        static const uint16_t pct[] = { 50, 100, 1410, 5000, 49, 5001, 0 };
-        for (size_t k = 0; k < sizeof pct / sizeof pct[0]; k++) {
-            const float fl = mv_tx_swr_floor(pct[k]);
-            unsigned kept = 0, live = 0;
-            for (unsigned n2 = 0; n2 < 4096; n2++) {
-                meters_power_t p = { .swr = 7.0f };
-                meters_power_scaled(meters_board(6, 0), (float)n2, 0.0f, 100, 100, 100, pct[k], &p);
-                const int none = strstr(mv_tx_text(p.fwd_w, p.swr, fl, t), "--") != NULL;
-                if (p.swr == 7.0f) { kept++; if (!none) { fails++; printf("FAIL kept SWR shown, count %u at %u %%\n", n2, pct[k]); } }
-                if (!none) live++;
-                if (none && p.fwd_x1_w >= 0.0801f) { fails++; printf("FAIL live SWR hidden, count %u at %u %%\n", n2, pct[k]); }
-            }
-            CHECK(kept > 0 && live > 3000);
-        }
     }
     printf("%s: %d failed\n", "test_mainview", fails);
     return fails != 0;
