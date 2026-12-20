@@ -66,6 +66,7 @@
 #include "pmr171_crypt_clear.h"
 #endif
 #include "pmr171_txrefuse_glue.h"
+#include "pmr171_modekey_glue.h"
 extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pmr171_txcarrier_glue.h"
 #include "pmr171_txpolicy_glue.h"
@@ -699,7 +700,8 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
 
 #ifdef PMR171_BOARD
         /* power-steps: the step in effect: AM keeps UHSDR's AM limit as the step it gave (max_am_power / 1000, step 2),
-         * and the stock's power range holds it at its top (12 on range 1); either marks the power modified */
+         * and the stock's power range holds it at its top (eepromcal_hfp_stepmax: 25 on ranges 0 and 1 since range-1-hold);
+         * either marks the power modified */
         pmr171_step_now = 0;
         if (lv != &mchf_power_levelsInfo)
         {
@@ -787,7 +789,13 @@ bool RadioManagement_Tune(bool tune)
                 ts.power_level = ts.tune_power_level;
             }
 
+#ifdef PMR171_BOARD
+            Pmr171TxCarrier_TuneKeyUp(1); // tune-fm28: the key-up checks know it's a tune (ts.tune is set from our return)
+#endif
             RadioManagement_SwitchTxRx(TRX_MODE_TX,true);
+#ifdef PMR171_BOARD
+            Pmr171TxCarrier_TuneKeyUp(0);
+#endif
             // tune ON, this will also update the power to use our
             // to our temporarily changed level
 
@@ -2308,12 +2316,14 @@ bool RadioManagement_IsApplicableDemodMode(uint32_t demod_mode)
         break;
     case DEMOD_DIGI:
         retval = (ts.demod_mode_disable & DEMOD_DIGI_DISABLE) == 0;      // is DIGI enabled?
+#ifndef PMR171_BOARD   /* sideband-free (#72): on the PMR-171 only the user's pick sets the DIGI side, never this check */
         if((ts.lsb_usb_auto_select) && retval == true)       // is auto-select LSB/USB mode enabled AND mode-skip NOT enabled?
         {
             // TODO: this is only true for FreeDV, but since we have only FreeDV...
             ts.digi_lsb = RadioManagement_SSB_AutoSideBand(df.tune_new) == DEMOD_LSB;
             // is this a voice mode, subject to "auto" LSB/USB select?
         }
+#endif
         break;
     case DEMOD_CW:
         retval = (ts.demod_mode_disable & DEMOD_CW_DISABLE) == 0;      // is CW enabled?
@@ -2363,8 +2373,10 @@ uint32_t RadioManagement_NextAlternativeDemodMode(uint32_t loc_mode)
     case DEMOD_CW:
         // FIXME: get rid of ts.cw_lsb
         // better use it generally to indicate selected side band (also in SSB)
+#ifndef PMR171_BOARD
         ts.cw_lsb = !ts.cw_lsb;
-        break;
+#endif
+        break;   // PMR-171: CW has no side to flip (sideband-free round 5)
     case DEMOD_AM:
         retval = DEMOD_SAM;
         break;
@@ -2739,6 +2751,12 @@ void RadioManagement_ToggleVfoAB()
 
     if(ts.dmod_mode != vfo[vfo_new].band[ts.band->band_mode].decod_mode || (newIsDigitalMode &&  digitalModeDiffers) )
     {
+#ifdef PMR171_BOARD
+        if (newIsDigitalMode)
+        {
+            Pmr171ModeKey_DigiStart();   /* sideband-free (#72): RTTY and PSK share ts.digi_lsb: the new one's own pick */
+        }
+#endif
         RadioManagement_SetDemodMode(vfo[vfo_new].band[ts.band->band_mode].decod_mode);
     }
     nr_params.first_time = 1; // restart in case of VFO-Toggle

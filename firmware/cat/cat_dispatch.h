@@ -118,7 +118,7 @@ uint8_t cat_power_percent(uint8_t range, uint8_t v);
  * of count, wrapping; any other d0 leaves it. */
 /* power-steps-3: 0x28's value as our step 1-25 (step / 25 of the row), rounded down, never more
  * drive: range 0 the stock's S0 = d0 / 5 (0-20) as S0 x 25 / 20; range 1 its S1 = d0 / 10 of /10
- * as S1 x 25 / 10, at most 12; the stock's 0 (no drive) is step 1. */
+ * as S1 x 25 / 10, to 25 at the stock's S1 10 (range-1-hold); the stock's 0 (no drive) is step 1. */
 uint8_t cat_power_step(uint8_t range, uint8_t d0);
 uint8_t cat_power_range_step(uint8_t range, uint8_t d0, uint8_t count);
 /* cat-fill-2: 0x0B d22 in TX, the stock's power bar (0x0804f1a4-0x0804f1ba): forward W x 16 in
@@ -216,7 +216,8 @@ int cat_mode_applies(uint8_t cat_mode, int enabled, int fm_path);
  * link's STATE read them back, one rule for both routes.  The glue maps UHSDR's demod modes to
  * these (SAM reads as AM; a mode none of these is CAT_RM_COUNT, read back as USB). */
 enum cat_rmode { CAT_RM_LSB, CAT_RM_USB, CAT_RM_CW, CAT_RM_AM, CAT_RM_FM, CAT_RM_DIGI, CAT_RM_COUNT };
-struct cat_rsel { uint8_t mode, cw_lsb, digi_lsb; };   /* cw_lsb: CW-L (CAT) or CW reverse (link) */
+struct cat_rsel { uint8_t mode, cw_lsb, digi_lsb; };   /* cw_lsb: always 0, CW has no side (sideband-free round 5):
+                                                         * CAT's CW-L and the link's CW-R set CW, read back as CW */
 /* A wire mode into s, the sides it doesn't name kept: 1, or 0 for no radio mode (CAT's WFM, PKT, DMR,
  * anything past DMR; the link's past 7), s untouched.  CAT's DIGI keeps DIGI's side. */
 int     cat_rsel_from_cat(uint8_t cat_mode, struct cat_rsel *s);
