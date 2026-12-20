@@ -207,11 +207,14 @@ void uk_row_text(const uk_row_t *r, int32_t v, char *buf, size_t n);
  * DIGI with that submode, DIGI is UHSDR's DIGI with none (the audio to and from the USB sound card).
  * A uk_mode is also its bit in the stored mask (id 553, the old press list), so a mode's number
  * never changes and a new mode takes the next free bit: FreeDV is bit 9, WSPR bit 10, DIGI bit 11.
- * The list's order (DIGI and FreeDV after FM, WSPR after FT8) is uk_mode_list, apart from the numbers. */
+ * The list's order (DIGI and FreeDV after FM, WSPR after FT8) is uk_mode_list, apart from the numbers.
+ * The sideband picks (store ids 992-994, sb-poweroff) are packed by these numbers too: add new modes at the end only. */
 enum uk_mode { UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_RTTY, UK_MD_PSK,
                UK_MD_FT8, UK_MD_JS8, UK_MD_FDV, UK_MD_WSPR, UK_MD_DIGI,
                UK_MD_FT4, UK_MD_OLIVIA, UK_MD_NAVTEX, UK_MD_DSC, UK_MD_HELL, UK_MD_APRS, UK_MD_SSTV, UK_MD_WEFAX,   /* decoders-mode */
                UK_MODES };
+_Static_assert(UK_MD_RTTY == 5 && UK_MD_PSK == 6 && UK_MD_FT8 == 7 && UK_MD_DIGI == 11 && UK_MD_WEFAX == 19 && UK_MODES == 20,
+               "uk_mode numbers are stored (id 553, the sideband picks 992-994): add new modes at the end only");
 extern const char *const uk_mode_name[UK_MODES];   /* by uk_mode */
 extern const uint8_t uk_mode_list[UK_MODES];       /* the list's row -> uk_mode: the press order */
 unsigned uk_mode_row(unsigned m);                  /* uk_mode -> its row, 0 for one not in the list */
