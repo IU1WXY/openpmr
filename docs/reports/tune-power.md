@@ -48,5 +48,12 @@ All stay on (the SWR trip only over its tune limit since fix-133-tune, below): e
 3. Not done (budget): his point 3 (the "Tuning, lowest power: TUNE stops" text in `tun_key_text`, and the tester guide's lines), point 4 (the Bypassed text's width, the panelsim check), point 5 (CHANGELOG's FM line, 2.5 kHz deviation only).
 4. Firmware: `tools/build-uhsdr.sh firmware-pmr171` on b5296a4e: rc=0, 176 s, 36 warnings, 0 errors; flash guard 59 checks 0 failed; layout, EEPROM, pins, legacy and bool order checks ok (image fw-i40h7-pmr171.bin). Host tests from clean on b5296a4e: test_tuner 1294 checks 0 failed, test_tune_glue 0 failed, test_txprotect 0 failed, test_oproto 0 failed, test_meters 0 failures; pytest pmr171/tests/test_oproto.py 22 passed.
 
+## fix-133-14 (Aram's review at a74b47f1, points 3 to 5; 20 Dec 2026)
+1. Point 3 (commit 340900b2): holding TUNE now says the power, as the auto start does: "Tuning at tune step: TUNE stops", or "Tuning, lowest power: TUNE stops" where `level_for` gives the lowest (no measured step, or UHSDR's levels); the text is chosen in `Pmr171Tuner_Key`, and the engine's generic `tun_key_text` reads "Tuning: TUNE stops". Tester guide: on a band with no measured step the tuner tunes at step 1 and ends bypassed ("Too little power to tune") when the meter reads too little; holding TUNE recalls the band's stored match with no carrier, else starts a tune at the band's tune step. No test for the held-TUNE text: test_tune_glue does not cut out `Pmr171Tuner_Key` (budget).
+2. Point 5 (340900b2): the CHANGELOG line says FM at 2.5 kHz deviation from 28 MHz (`txc_fm_hi`: `!in->fm_5k`), and that FM at 5 kHz deviation isn't refused by this check.
+3. Point 4 not done: a merge check was running the whole job, so panelsim (a heavy run) waited. The longest reason by characters is "Bypassed: tune power not measured here" (38), then "Bypassed: too little power to tune" (34); neither rendered.
+4. Firmware build and host tests not run on 340900b2: `tools/build-uhsdr.sh` waited on the merge check ("waiting: a merge check is running (at most 25 min)"), and the job's call budget ran out, so the run was stopped before its build or tests started.
+5. Process: 340900b2 holds code and docs (tester guide, CHANGELOG) in one commit; already pushed, left as is.
+
 ## Next
-Points 3 to 5 of Aram's review at a74b47f1 (above); then a firmware build after the text change.
+Point 4 (panelsim render of the two longest Bypassed reasons in the Tuner state row; shorten if they don't fit), then `tools/build-uhsdr.sh firmware-pmr171` and test_tuner, test_tune_glue, test_txprotect, test_oproto, test_meters from clean on the head, once no merge check runs.
