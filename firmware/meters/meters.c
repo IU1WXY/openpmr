@@ -143,7 +143,10 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
     p->fwd_x1_w = p->fwd_w;
     /* the scale last: the shown watts and the links take it (the watt limit takes fwd_x1_w); the SWR,
      * a ratio, and the no-carrier figures stay the stock's */
-    if (meter_scale != METERS_SCALE_DEFAULT) {
+    /* meter-fit-2 (review of #198, 1): on a row with a counts curve the scale is the curve's trim only: the stock's
+     * watts (fwd_w, rev_w, their dBm) for the SWR, the sweep and the tuner stay x1 */
+    const bool curve = b->fwd_curve_a > 0.0f;
+    if (meter_scale != METERS_SCALE_DEFAULT && !curve) {
         const float k = meter_scale / 100.0f, g = 10.0f * log10f(k);
         if (!fwd_none)
             p->fwd_w *= k;
@@ -155,8 +158,8 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
             p->rev_dbm += g;
     }
     /* meter-fit: the shown forward watts from the row's counts curve, the meter scale a per-unit trim on top. No
-     * carrier keeps the floor's figure; fwd_w (the stock's, x the scale) still feeds the SWR and its users */
-    if (fwd_none || !(b->fwd_curve_a > 0.0f))
+     * carrier keeps the floor's figure; fwd_w (the stock's, x1 on a curve row) still feeds the SWR and its users */
+    if (fwd_none || !curve)
         p->shown_w = p->fwd_w;
     else {
         const float n = fwd_avg > b->fwd_rest_count ? fwd_avg - b->fwd_rest_count : 0.0f;

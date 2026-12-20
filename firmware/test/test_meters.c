@@ -126,7 +126,7 @@ static const meters_board_t *nocurve(void)
 
 static void test_meter_scale(void)
 {
-    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    const meters_board_t *b = nocurve();   /* meter-fit-2: the stock x scale path, which a curve row no longer takes */
     const unsigned fwd[] = { 300, 800, 1500, 2600, 4000 };
     const uint16_t scales[] = { 100, 230, 2300, 4000 };
     for (unsigned i = 0; i < 5; i++)
@@ -313,6 +313,57 @@ static void test_meter_fit(void)
                   "16.2 W real: shown %.2f W, the limit reads %.2f W", m.pwr.shown_w, m.trip_fwd_w);
     }
     CHECK(bad == 0, "the watt limit wrong in %u of 9 (1.5-20 W under 21, 21 W at or over)", bad);
+}
+
+/* meter-fit-2: aramder's 78 key-ups on nine bands (test/data/meter-fit-78.txt, his numbers as posted in his review of
+ * #198, 20 Dec 2026). The curve on the steady forward counts is within his stated fit error, -5 to +6 % from 1 W up
+ * and -3 to +3 % at step 25 (whole per cent, as he states them: his worst are -5.2 % and -3.1 %). With the curve in
+ * use the watt limit (21 W) reads under 21 W on all 78 (0.11 to 19.23 W real) at his trims (43 %), the scale at its
+ * default: the setting moved to store id 988 (test_settings, test_fmapp), so a scale stored at 876 for the old low
+ * meter (1300 %, say) is not read. On this row a scale leaves the stock's watts (SWR, sweep, tuner) as they are */
+static void test_meter_fit78(void)
+{
+    FILE *f = fopen("test/data/meter-fit-78.txt", "r");
+    CHECK(f != NULL, "test/data/meter-fit-78.txt: not found (run from firmware/)");
+    if (!f)
+        return;
+    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    char line[200];
+    unsigned n = 0, bad = 0, bad25 = 0, trip = 0, x1 = 0;
+    while (fgets(line, sizeof line, f)) {
+        char mode[8];
+        double mhz, real;
+        unsigned step, rf, rr, sf, sr, mw;
+        if (line[0] == '#' || sscanf(line, "%lf %7s %u %lf %u %u %u %u %u", &mhz, mode, &step, &real, &rf, &rr, &sf, &sr, &mw) != 9)
+            continue;
+        n++;
+        meters_power_t p = { .swr = 1.0f }, q = { .swr = 1.0f };
+        meters_power_scaled(b, (float)sf, (float)sr, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+        const long e = lround(100.0 * (p.shown_w / real - 1.0));
+        if (real >= 1.0 && (e < -5 || e > 6)) {
+            bad++;
+            printf("  %.3f MHz %s step %u: %.2f W real, shown %.2f W (%+ld %%)\n", mhz, mode, step, real, p.shown_w, e);
+        }
+        if (step == 25 && (e < -3 || e > 3))
+            bad25++;
+        meters_power_scaled(b, (float)sf, (float)sr, 100, 100, 100, 1300, &q);
+        x1 += q.fwd_w != p.fwd_w || q.rev_w != p.rev_w || q.fwd_x1_w != p.fwd_x1_w;
+        meters_t m;
+        meters_init(&m, METERS_PMR171, 0);
+        bool done = false;
+        for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+            done = meters_feed_pwr_trip(&m, (uint16_t)sf, (uint16_t)sr, 100, 100, 43, 43);
+        if (!done || !(m.trip_fwd_w < 21.0f)) {
+            trip++;
+            printf("  %.3f MHz step %u: %.2f W real, the limit reads %.2f W\n", mhz, step, real, m.trip_fwd_w);
+        }
+    }
+    fclose(f);
+    CHECK(n == 78, "%u key-ups read, want 78", n);
+    CHECK(bad == 0, "the curve outside -5..+6 %% on %u of his key-ups from 1 W", bad);
+    CHECK(bad25 == 0, "the curve outside -3..+3 %% on %u of his step-25 key-ups", bad25);
+    CHECK(trip == 0, "the watt limit at 21 W or over on %u of his 78 (all under 21 W real)", trip);
+    CHECK(x1 == 0, "a scale of 1300 %% moved the stock's watts on %u of 78 (it trims the curve only)", x1);
 }
 
 static void test_followup(void)
@@ -513,6 +564,7 @@ int main(void)
     test_meter_scale();
     test_meter_floors();
     test_meter_fit();
+    test_meter_fit78();
     test_followup();
     test_fix67();
     test_txlast();

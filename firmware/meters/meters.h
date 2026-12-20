@@ -172,7 +172,7 @@ typedef struct {
     float loop_fwd_w;              /* fm-10m: forward W at scale x1 (the stock's F), for the FM power loop */
     uint32_t last_ms;              /* meters_tick: the last read, or the first tick */
     bool ticking;
-    uint16_t meter_scale;          /* tx-meter: METERS_SCALE_*, the glue sets it from the setting */
+    uint16_t meter_scale;          /* tx-meter: METERS_SCALE_*, the glue sets it from the setting (store id 988); meter-fit-2: on a row with a counts curve it trims the shown watts only */
     bool vu;                       /* meter-followup: TX dial at or above txprotect's vu_from_hz (limit_x100[1]) */
 } meters_t;
 
