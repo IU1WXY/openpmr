@@ -52,7 +52,7 @@ Gap: the design lists ranges and defaults, not the final help text. Where a row 
 | Setting | Values | Default |
 |---|---|---|
 | Key beep; beep pitch | off, 1-20; 200-3000 Hz in 25 | 10; 1000 Hz |
-| Volume limit; handset volume | UHSDR's; 50-80 in 2 | 16; 64 |
+| Volume limit; handset volume | 8-30; 50-80 in 2 | 30; 64 |
 | Line out level | 1-80 | 73 |
 | RX bass, treble | -20 to 20 dB | 2, 0 |
 | RX EQ 500 Hz, 1 kHz, 2 kHz | -20 to 20 dB | 0 |
@@ -85,7 +85,7 @@ Most rows here are amber: refused while transmitting. VOX, the TX compressor and
 | SSB TX filter; AM TX filter | off, on | on |
 | TX mutes line out | off, on | off |
 
-The Power meter scale and PA temp limit rows are not in the design. Power meter scale is test.11's. Watt protection (one row, always on) and PA temp limit came after test.11 (pull requests #61 and #48). The PA key's Power panel has the Power step, Watt protection, TX range and Tune power rows. Arming VOX is refused while transmitting. Turning it off or down never is. <!-- TX -->
+The Power meter scale and PA temp limit rows are not in the design. Power meter scale is test.11's. Watt protection (one row, always on) and PA temp limit came after test.11 (pull requests #61 and #48). The PA key's Power panel has the Power step, Watt protection, TX range and Tune power rows. The Transmit page also holds the power table's rows: Power table band (0 to 16, the drive's band index) and Power table point (1 to 6) pick one of a band's six measured points, and Point step (0 to 25, empty: the point isn't used) and Point watts (the forward power an outside meter read at that step on FM) show or set it. Arming VOX is refused while transmitting. Turning it off or down never is. <!-- TX -->
 
 ### 4 Receive
 
@@ -94,7 +94,7 @@ The Power meter scale and PA temp limit rows are not in the design. Power meter 
 | Tuning step | 1 Hz, 10 Hz, 50 Hz, 100 Hz, 1 kHz, 10 kHz, 100 kHz, 1 MHz (8 steps; test.11 starts at 100 Hz and adds 50 Hz) | 100 Hz |
 | AGC; AGC hang; AGC slope | very long, long, slow, medium, fast, off; off, on; 0-200 | slow; off; 70 |
 | AGC decay (very long, long, slow, medium, fast); AGC hang decay | 100-5000 ms in 10 | 4000, 2000, 500, 250, 50 ms; 500 ms |
-| AGC threshold | -20 to 120 dB | factory |
+| AGC threshold | -20 to 120 dB | 5 dB |
 | NB level; NB time | 0-15; 0-1000 ms in 10 | 0; 0 |
 | NR strength; NR type; LMS gain | 1-200 in 5; spectral, leaky LMS; 1-1000 | 160; spectral; 50 |
 | Notch width; notch speed | 10-600 Hz; 0-40 | 80 Hz; 10 |
@@ -114,14 +114,14 @@ The Power meter scale and PA temp limit rows are not in the design. Power meter 
 | CW: break-in | shown, not a choice: semi | semi |
 | FM: squelch, deviation, TX tone, RX tone, tone burst | 0-20; 2.5, 5 kHz; off, 67.0-254.1 Hz; off, 1750, 2135 Hz | 12; factory; off |
 | FreeDV: submode, squelch | 1600, 700D; off, on | factory; off |
-| Digital decoding; FT8 TX watchdog; FT8 station (call and grid, text) | off, FT8, FT4, JS8, JS8 fast, JS8 turbo, JS8 slow, WSPR, Olivia; 1-30 min; text | off; 6 min; none |
+| FT8 TX watchdog; FT8 station (call and grid, text) | 1-30 min; text | 6 min; none |
 | Olivia: pair, centre | 16 pairs; 500-2500 Hz | factory; 1500 Hz |
-| WeFax: lines a minute, IOC; text decoder | 60, 90, 120, 240; 576, 288 | 120; 576 |
-| CW offset | TX, RX, shift | factory |
+| WeFax: lines a minute, IOC | 60, 90, 120, 240; 576, 288 | 120; 576 |
+| CW offset | TX, RX, shift | TX |
 | CW beacon: on, mode, dot length | off, on; off, QRSS, DFCW; 1-120 s | off; off; 3 s |
 | Koch trainer: on, lesson, speed, overall speed | off, on; 1-39; 5-60 wpm; none, 1-60 | off; 1; 20; none |
 | LSB/USB auto | off, on, on with USB on 60m | on with USB on 60m |
-| AM on Mode; CW on Mode; Digital on Mode; FM on Mode; SAM on Mode | off means the MODE key skips that mode | on, on, on, off, off |
+| AM on Mode; CW on Mode; Digital on Mode; FM on Mode; SAM on Mode | off means the MODE key skips that mode | off, on, on, off, off |
 | CW decoder: noise cut, spike cut, 3 Goertzel, tune helper, LED | off, on | on, off, off, on, on |
 
 Sideband is your choice in every mode, digital modes too. USB is the default. The sideband you pick for each digital mode is lost at power-off.
@@ -147,7 +147,7 @@ GPS, FT8, FT4, WSPR, JS8 and logs always keep UTC.
 
 ### 8 Links
 
-USB to the PC (receive audio, the default, or I/Q for SDR), RS-232 CAT (off, stock baud, 4800, 9600, 19200, 38400, 57600 or 115200; the default is the stock baud), PTT by USB RTS (off by default; it goes through the same TX rules and protections), USB control. CAT in sandbox is hidden (see below).
+USB to the PC (receive audio, the default, or I/Q for SDR), RS-232 CAT (off, stock baud, 4800, 9600, 19200, 38400, 57600 or 115200; the default is the stock baud), PTT by USB RTS (off by default; it goes through the same TX rules and protections), USB control. CAT in sandbox (off by default: on, frequency changes by CAT don't switch bands or change the frequencies set by hand).
 
 USB control: "Allow" by default on USB only. Bluetooth and other links still ask. "Ask on the radio" brings the question back.
 
@@ -164,6 +164,8 @@ Crypt on, key slot (1-4), receive, own id (1-255), target id (0-255). Hop on, se
 Firmware update by USB is a row with a confirm. The rows below are the ones the Settings table holds.
 
 Firmware update by USB, import channels, load channel sets (each an action with a confirm). About, with firmware, build, bootloader, CPU, flash and RF board. Calibration, read only: frequency, S-meter, voltmeter, per-band power and SWR trims. Frequency, dBm and voltmeter calibration values, frequency translation, ALC release, Model check, satellites, transverter factor (off, 1-10), IQ corrections, RTC calibration and CAT IQ frequency.
+
+CAT IQ frequency is a System row: in digital I/Q mode, CAT reports the frequency shown when on (the default) and the centre frequency when off.
 
 Model check says what the radio does when its saved model names another radio. A matching radio is never asked.
 
@@ -192,10 +194,10 @@ Some of UHSDR's and the stock's settings are left out on purpose. Each is listed
 | UHSDR's five power levels (full, 5 W, 2 W, 1 W, 0.5 W) | Never measured on this radio. The power is a step from 1 to 25 instead. |
 | Watt limit on or off, and the VHF/UHF watt limit | Removed. The watt protection is always on, as the SWR trip is, with one limit for every band. |
 | The PA key panel's Range and Drive rows | Removed. Nothing on the radio read them. The panel's row is the real power step, 1 to 25. |
-| CAT in sandbox, FT817 clone, CAT IQ, TX audio via USB | Test aids or EEPROM writers. The link, CAT and the app's backup do the job. |
+| FT817 clone, TX audio via USB | Test aids or EEPROM writers. The link, CAT and the app's backup do the job. |
 | Touchscreen, SI570, TCXO and the other parts this board doesn't have | Not on this board. |
 | Frequency font | Removed. Our screen draws the frequency in one font. |
-| CW threshold and 3 Goertzel | OpenPMR's own CW decoder sets its threshold from the noise. |
+| CW threshold, 3 Goertzel, Digital decoding, Text decoder | On no page: the row's model mask is 0 (`ST_M_NONE` in `firmware/settings/settings.c`), kept only for its store id. For the first two, OpenPMR's own CW decoder sets its threshold from the noise. |
 | Settings backup and restore, FT817 clone, EEPROM reset | Test aids or EEPROM writers. Our firmware never writes the serial EEPROM. The app's backup file does the job. |
 
 Since test.11: the PA temperature limit is a setting, Settings › Transmit › PA temp limit (pull request #48: 40 to 70 °C, default 70). Coming: pull request #188 would hide the Freq. calibration row until it works. It is a draft, not in any build.
