@@ -79,7 +79,7 @@ On test.11: <!-- TX -->
 - On test.11 a tune on FM from 28 MHz keys as plain FM, whichever tune it is: the tune carrier, the SWR sweep or the tuner. Pull request #191, merged since test.11 and not in that build, refuses every such tune ("TX off: FM >28 MHz not known"); it is tested on a computer. <!-- TX -->
 - Holding keys 1 to 4, on the radio or on the app's front panel, starts that key's A-CALL slot, which can transmit. Don't hold them unless you mean to send. <!-- TX -->
 
-1. Set the power step to 1 in the PA key's Power panel, set Tune power (Settings › Transmit) to step 1 (not "as TX power"), and switch the TX timer on at 40 to 60 s. Then turn TX lock off. Step 1 is not low power in FM on 10 m: on a second test radio 10 m FM gave about 14.5 W at step 5 with the FM power loop already at its lowest level, and steps 1 and 2 use that same level, so start in CW or SSB there, with a meter that reads 15 W or more. <!-- TX -->
+1. Set the power step to 1 in the PA key's Power panel, set Tune power (Settings › Transmit) to step 1 (not "as TX power"), and switch the TX timer on at 40 to 60 s. Then turn TX lock off. Step 1 is not low power in FM on 10 m: on a second test radio 10 m FM gave about 14.5 W at step 5 with the FM power loop already at its lowest level, and steps 1 and 2 use that same level, so a first 10 m FM key-up can be about 15 W: have an antenna and a meter ready for that. <!-- TX -->
 2. Key up with PTT first, on a band your antenna matches. Watch the red power bar and your SWR meter. <!-- TX -->
 3. Step the power up slowly. HF only. No step above what your antenna and meter are rated for. <!-- TX -->
 
