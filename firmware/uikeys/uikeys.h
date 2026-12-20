@@ -239,6 +239,11 @@ enum { UK_SB_NONE = 0, UK_SB_DMOD, UK_SB_DIGI };
 int uk_sb_kind(unsigned m);
 int uk_sb_pick(const uint8_t *mem, unsigned m);
 void uk_sb_note(uint8_t *mem, unsigned m, int lsb);
+/* sb-poweroff: mem kept over power off in UK_SB_KEEP_IDS settings ids, 2 bits a mode (mem's 0, 1 or 2), 8 modes an
+ * id; uk_sb_restore puts them back, a pair of 3 and a mode with no sideband (CW too) as none */
+#define UK_SB_KEEP_IDS 3u
+void uk_sb_keep(uint16_t *keep, const uint8_t *mem);
+void uk_sb_restore(uint8_t *mem, const uint16_t *keep);
 int uk_sb_flip(unsigned was, int lsb_now, unsigned m);
 /* decoders-mode: a decoder comes on with its mode and goes off when the mode is left (the owner,
  * 7 Dec 2026). FT4 is 523's 2, Olivia its 8. uk_mode_dec: id 540's value for a mode (NavTex 1,
