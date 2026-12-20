@@ -565,8 +565,29 @@ static void set_write_check(void)
     if (strcmp(st, "VE1ABC FN85") != 0) sw_fail(ST_R_FT8_STATION, "the text does not read back");
     if (Pmr171UiApps_TextSetLink(ST_R_FT8_STATION, "") != 0) sw_fail(ST_R_FT8_STATION, "the empty text was refused");
 }
+/* fix-133-16 (Aram's review of #133, point 2): the Tuner state row (Settings, Radio) shows tun_end_text's "Bypassed: <reason>"
+ * for every end that leaves the relays at bypass.  The page draws the value right-aligned at x 312 (the list scrolls) or 314,
+ * in the row's font, and the 14 px bold one when label, 8 px gap and value would pass it (sp_row_draw): the longest text, in
+ * the selected row's bold fonts, must still fit there, or it runs over the label. */
+static void tuner_state_width_walk(void)
+{
+    unsigned worst = 0;
+    for (int r = TUN_RES_NONE + 1; r <= TUN_RES_FM_HI; r++)
+    {
+        if (r == TUN_RES_MATCHED || r == TUN_RES_RECALLED) continue;
+        char b[64];
+        (void)tun_end_text((tun_result_t)r, 1, b, sizeof b);
+        const unsigned w = 6u + Pmr171Font_Width("Tuner state", P171_FONT_16B) + 8u + Pmr171Font_Width(b, P171_FONT_14B);
+        const unsigned w16 = 6u + Pmr171Font_Width("Tuner state", P171_FONT_16B) + 8u + Pmr171Font_Width(b, P171_FONT_16B);
+        fprintf(man, "# tuner state %d '%s' (%zu chars): 14 px bold %u, 16 px bold %u of 312\n", r, b, strlen(b), w, w16);
+        if (w > worst) worst = w;
+        if (w > 312u) { fprintf(stderr, "Tuner state: '%s' is %u px with its label in the 14 px bold font, past 312\n", b, w); host_exit(2); }
+    }
+    fprintf(man, "# tuner state: the widest text takes %u px of 312\n", worst);
+}
 static void set_help_walk(void)
 {
+    tuner_state_width_walk();
     for (unsigned i = 0; i < ST_ROWS; i++)
     {
         if (Pmr171Font_Width(st_table[i].label, P171_FONT_16) > ST_LABEL_PX) { fprintf(stderr, "Settings row %u: label past 180 px\n", i); host_exit(2); }
