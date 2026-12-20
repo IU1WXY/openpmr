@@ -39,9 +39,29 @@ Branch `keyer-ui`, from `audio-rec` fc2b8172 (#171). Brief: keyer-ui (the owner'
 - The recording's length on screen is counted with the main loop's clock from its start, not read from the clip.
 - No radio steps were run (the brief says no radio).
 
-## Next
-1. Once `pgrep -f tools/merge-check.sh` prints nothing, run `tools/build-uhsdr.sh` for firmware-pmr171 and firmware-pmr171-rx. Read `arm-none-eabi-size` and the map's `ram` use. Then set `PMR171_KEYER_BYTES` (4 slots kept) and state the margin left.
-2. Run panelsim with the `keyer` scene and look at the screen.
+## keyer-ui-3: the clip area in DTCM, 20 Dec 2026
+- Commit a9e58ecd. `arm-gcc-link_h7_pmr171.ld`: region `keyerclip`, 0x20001000 to 0x2001efff (0x1E000 B), and a NOLOAD section `.keyerclip` (`_skeyerclip`, `_ekeyerclip`) holding only `clips` (`KEYER_CLIPS` in `pmr171_keyer_glue.c`, ARM builds only; the host tests keep a plain array).
+- Margins: below it, the heartbeat's 11 words at 0x20000000 and the update handoff block (`FW_HANDOFF_SPACE`, 4 KB), so 4052 B clear above the heartbeat; above it, 3840 B clear below the fault words at 0x2001ff00.
+- `PMR171_KEYER_BYTES` 16000 to 122880, the whole region: 30.72 s at 4000 B/s (4-bit ADPCM, 8 kHz), shared by the 4 slots (was 4 s).
+- Zeroing (my choice, not at reset): the start-up code neither loads nor clears a NOLOAD section, and `startup_stm32h743xx.S` also serves UHSDR's other H7 linker scripts, which lack the symbols. `Pmr171Keyer_Init` clears the area with volatile word writes; every entry point calls it first (`if (!inited)`) or returns without touching them, so no read or byte write reaches it before (`pmr171_fault.c`: DTCM holds no valid ECC after a power-on).
+- The update writer (`fwprog.ld`, DTCM from 0x20001000) overwrites the clips during an update; the update restarts the radio, so they are lost as at power-off.
+- The boot test's script includes this one: `.keyerclip` is empty there and does not overlap `.pmr171_heartbeat`.
+
+### Test finding (not fixed: the rule leaves test changes to the coordinator)
+- `test_keyer_glue.c` line 652 records for 5000 ms (40,000 samples) and line 658 expects the area full by then. With 122,880 B, 237,760 samples are free, so the check fails: 240 checks, 1 failed on a9e58ecd. The test sizes its recording to the old area. Proposed: `ms < (int)(free0 / 8u) + 1000` in place of `ms < 5000`. Tried uncommitted: 240 checks, 0 failed; reverted.
+
+### Tests on a9e58ecd (host)
+- test_keyer 113 checks, 0 failed; test_keyer_glue 240, 1 failed (above); test_keyerapp ok, 0 failures.
+
+### What the coordinator's builds must show (firmware-pmr171 and -rx)
+- Both link with no "region `keyerclip' overflowed"; `flash guard: ... 0 failed`; `tools/check-pmr171-layout.sh` passes (`.keyerclip` is not LOAD, so not in its section list).
+- `objdump -h`: `.keyerclip` VMA 0x20001000, size 0x1e000, ALLOC only; `nm`: `clips` at 0x20001000, `_ekeyerclip` 0x2001f000; `.bss` about 16000 B smaller than at a9e58ecd^ (AXI `ram` gains it).
+- Clip time: 122880 / 4000 = 30.72 s.
+
+### Radio steps (not run: no radio in this job)
+1. Power on, open KEYER at once: no fault, empty slots.
+2. Record about 30 s across the slots, play each back.
+3. `tools/swd/run.py heartbeat`: the words at 0x20000000 and 0x2001ff00 read as before.
 
 ## keyer-ui-2 (#190 review fixes), 19 Dec 2026
 - Aram's review: leaving KEYER by a link key left a loop running. `ka_leave` now calls `ka_stop_all()` (send, loop, play, recording). Test: `test_keyer_glue` cuts `ka_stop_all` and `ka_leave` out of `pmr171_uiapps_glue.c` (Makefile, awk) and leaves the app while a 99-send loop runs, in its gap and mid-clip. Before the fix: 4 checks failed (the loop went on to 20 and 21 key-ups); after: 240 checks, 0 failed. Commit 6367dac3.
