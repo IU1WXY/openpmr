@@ -793,7 +793,7 @@ const char *tun_result_text(tun_result_t r)
         "Time limit: bypassed", "TX not allowed here", "Protection tripped", "Stopped",
         "PTT pressed", "Power not lowest", "Radio left TX", "No forward power",
         "No tuner on this model", "Outside the tuner's range", "Tuning", "Bad tuner setting",
-        "Bypass within limit", "Tune power not measured here", "Too little power to tune",
+        "Bypass within limit", "No tune step", "Low power",
         "No tune in FM from 28 MHz",
     };
     return (unsigned)r < TUN_RES_COUNT ? txt[r] : "?";

@@ -483,7 +483,7 @@ static void test_fm_hi(void)
     CHECK(!strcmp(tun_result_text(TUN_RES_FM_HI), "No tune in FM from 28 MHz"), "FM from 28 MHz: its text");
     CHECK(tun_start(&T, 14200000u) == TUN_RES_NONE && T.state == TUN_TUNING, "14.2 MHz: started");
     char b[48];
-    CHECK(!strcmp(tun_end_text(TUN_RES_LOW_POWER, 1, b, sizeof b), "Bypassed: too little power to tune"), "%s", b);
+    CHECK(!strcmp(tun_end_text(TUN_RES_LOW_POWER, 1, b, sizeof b), "Bypassed: low power"), "%s", b);
     CHECK(!strcmp(tun_end_text(TUN_RES_NO_MATCH, 1, b, sizeof b), "Bypassed: no match"), "%s", b);
     CHECK(!strcmp(tun_end_text(TUN_RES_PTT, 1, b, sizeof b), "Bypassed: PTT pressed"), "%s", b);
     CHECK(!strcmp(tun_end_text(TUN_RES_MATCHED, 1, b, sizeof b), "Matched"), "%s", b);
@@ -568,7 +568,7 @@ int main(void)
             }
             CHECK(tun_start_check(&T, 1000000u) == TUN_RES_RANGE, "start check: range");
         }
-        CHECK(!strcmp(tun_result_text(TUN_RES_NO_STEP), "Tune power not measured here"), "its text (kept, never returned)");
+        CHECK(!strcmp(tun_result_text(TUN_RES_NO_STEP), "No tune step"), "its text (kept, never returned)");
     }
     {   /* fix-133-11 (Aram's review of #133, point 2): the band table has no row and step 1 reads under the floor:
          * the first dwell ends the tune, bypassed, and nothing keys or moves after it. Over the floor, or on a band
@@ -604,7 +604,7 @@ int main(void)
                           "%s, %u Hz at %.2f W: start %d, end %d after %u readings (as before)",
                           sr ? "stock" : "ours", rw[i].hz, rw[i].fwd, r, res, reads);
             }
-        CHECK(!strcmp(tun_result_text(TUN_RES_LOW_POWER), "Too little power to tune"), "too little power: its text");
+        CHECK(!strcmp(tun_result_text(TUN_RES_LOW_POWER), "Low power"), "too little power: its text");
     }
     /* the searches below run on every band: a copy of the row with a step everywhere (the search never reads it) */
     static tun_layout_t Lsteps;
