@@ -3096,10 +3096,14 @@ static void UiDriver_ShowTxErrorMessages()
 
     if (RadioManagement_IsTxDisabled() == false && (no_tx_power || no_bias))
     {
+#ifndef PMR171_BOARD
         UiDriver_DisplayMessageStart();
+#endif
 		int display_time = 3000;
 		
+#ifndef PMR171_BOARD
         const uint16_t scope_middle_y = sd.Slayout->full.h/2+sd.Slayout->full.y;
+#endif
         
 		const char* txp = NULL;
 		
@@ -3140,11 +3144,20 @@ static void UiDriver_ShowTxErrorMessages()
     	
 		if (display_time > 0 && txp != NULL)
 		{
+#ifdef PMR171_BOARD
+			// tx-error-wait: was the text held by HAL_Delay(display_time), 3 s (1 s in the menu),
+			// in the main loop at the TX switch, which held the SWR, watt and temperature trips,
+			// the TX timer and PTT's release with it; now the message line, cleared by the main loop
+			UiDriver_ShowTxProtect(txp);
+#else
         	UiLcdHy28_PrintTextCentered(sd.Slayout->full.x, scope_middle_y-6, sd.Slayout->full.w,txp,Red,Black,0);
 
         	HAL_Delay(display_time);
+#endif
 		}
+#ifndef PMR171_BOARD
         UiDriver_DisplayMessageStop();
+#endif
     }
 }
 
