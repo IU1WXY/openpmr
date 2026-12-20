@@ -19,17 +19,22 @@
 /* EEPROM_PMR171_TOT_TIMER: TOT-TIMER, 40-60 s, 61 off; 60 by default */
 extern uint8_t pmr171_tot_timer;
 #define PMR171_TOT_DEFAULT 60u
-/* EEPROM_PMR171_WATT: the watt protection (watt-protect), every band, always on, 21 W by default */
+/* EEPROM_PMR171_WATT: the watt protection (watt-protect), every band, always on, 25 W by default */
 extern uint8_t pmr171_watt_w;
 /* EEPROM_PMR171_PA_TEMP_LIMIT: PA TEMP LIMIT, degC, TXPR_TEMP_MIN-MAX, default TXPR_TEMP_DEFAULT (pa-temp-limit) */
 extern uint8_t pmr171_pa_temp_limit;
+/* acall-trip: every trip while keyed counted, and its txpr_reason_t, so a run on the TEXT sender (A-CALL) ends on
+ * any of them; pmr171_txr_count counts refusals and only the watt trip (every trip is pushed to the links:
+ * Pmr171TxRefuse_Trip, trip-push) */
+extern volatile uint32_t pmr171_txpr_trip_count;
+extern volatile uint8_t  pmr171_txpr_trip_last;
 
 /* 0: a key-up is allowed; else the refusal's reason (txpr_reason_t), its text shown
  * once by the next tick.  While keyed only a trip refuses. */
 int         Pmr171TxProtect_KeyUp(void);
 void        Pmr171TxProtect_DriveOn(void);   /* the key-up's drive went on (step 10): the SWR watchdog's start */
 /* A new SWR result (from the meters glue). */
-void        Pmr171TxProtect_SwrResult(float swr, float fwd_w);   /* and its forward power, W */
+void        Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w);   /* its forward power, W, and in the stock's own watts */
 /* For the link's TX_STATE (power-limit): the last result's untrimmed SWR, and the watt limit at hz
  * (0: off) and its band (0 HF, 1 VHF/UHF, by the protection's split; 0xff: no row for the model). */
 float       Pmr171TxProtect_SwrLast(void);

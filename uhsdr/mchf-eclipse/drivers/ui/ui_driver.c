@@ -1332,8 +1332,46 @@ void UiAction_CopyVfoABQuiet(void)
 	UiDriver_FrequencyUpdateLOandDisplay(true);
 }
 
+#ifdef PMR171_BOARD
+#ifdef PMR171_CAT
+#include "pmr171_oproto_glue.h"
+#include "pmr171_bt_glue.h"
+#endif
+static void UiDriver_ShowTxProtect(const char *txt);   // the message line; the main loop clears it after 1 s
+/* ab-copy-keyed: keyed or tuning, by any route.  The same test as Pmr171TxRefuse_Keyed
+ * (pmr171_txrefuse_glue.c on #176's branch): swap this for it once that is on master. */
+static bool UiDriver_AbCopyKeyed(void)
+{
+	if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || ts.tune)
+	{
+		return true;
+	}
+#ifdef PMR171_CAT
+	if (CatDriver_CatPttActive() || Pmr171Oproto_PttActive() || Pmr171Bt_PttActive() || Pmr171Vox_Holding())
+	{
+		return true;
+	}
+#endif
+	return false;
+}
+#endif
+
 void UiAction_CopyVfoAB()
 {
+#ifdef PMR171_BOARD
+	// ab-copy-keyed: was a note held by HAL_Delay(3000), which stopped the main loop (the SWR,
+	// watt and temperature trips, the TX timer, PTT's release) for 3 s, keyed or not
+	if (UiDriver_AbCopyKeyed())
+	{
+		UiDriver_ShowTxProtect("A=B: not while keyed");
+		return;
+	}
+	UiAction_CopyVfoABQuiet();
+	if (ts.menu_mode == false)
+	{
+		UiDriver_ShowTxProtect(is_vfo_b()?"VFO B -> VFO A":"VFO A -> VFO B");
+	}
+#else
 	UiAction_CopyVfoABQuiet();
 
 	if (ts.menu_mode == false)
@@ -1343,6 +1381,7 @@ void UiAction_CopyVfoAB()
 		HAL_Delay(3000);
 		UiSpectrum_Init();           // init spectrum scope
 	}
+#endif
 }
 
 void UiAction_ToggleVfoAB()
@@ -3058,10 +3097,14 @@ static void UiDriver_ShowTxErrorMessages()
 
     if (RadioManagement_IsTxDisabled() == false && (no_tx_power || no_bias))
     {
+#ifndef PMR171_BOARD
         UiDriver_DisplayMessageStart();
+#endif
 		int display_time = 3000;
 		
+#ifndef PMR171_BOARD
         const uint16_t scope_middle_y = sd.Slayout->full.h/2+sd.Slayout->full.y;
+#endif
         
 		const char* txp = NULL;
 		
@@ -3102,11 +3145,20 @@ static void UiDriver_ShowTxErrorMessages()
     	
 		if (display_time > 0 && txp != NULL)
 		{
+#ifdef PMR171_BOARD
+			// tx-error-wait: was the text held by HAL_Delay(display_time), 3 s (1 s in the menu),
+			// in the main loop at the TX switch, which held the SWR, watt and temperature trips,
+			// the TX timer and PTT's release with it; now the message line, cleared by the main loop
+			UiDriver_ShowTxProtect(txp);
+#else
         	UiLcdHy28_PrintTextCentered(sd.Slayout->full.x, scope_middle_y-6, sd.Slayout->full.w,txp,Red,Black,0);
 
         	HAL_Delay(display_time);
+#endif
 		}
+#ifndef PMR171_BOARD
         UiDriver_DisplayMessageStop();
+#endif
     }
 }
 
