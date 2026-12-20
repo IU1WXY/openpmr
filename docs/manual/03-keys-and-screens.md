@@ -13,7 +13,7 @@ This is the main screen's key table. Other screens use the same keys differently
 | MENU | Nothing on the main screen. | The Apps grid. |
 | Up, down | Tunes. | Ten steps at each repeat while held. |
 | Left, right | One tuning step. | Scan. |
-| 0-9 | Frequency entry. | A-CALL: sends the stored text for the key. <!-- TX --> |
+| 0-9 | Frequency entry. | Keys 1 to 4: A-CALL sends that slot's stored text. The other keys do nothing on a hold. <!-- TX --> |
 | MODE | The Modes list. | The mode's own settings. |
 | BAND | The band list. | Channel mode. |
 | BW | Opens the filter width for the knob. Each press steps through every width the mode allows, then Custom, then back to the narrowest. | The Spectrum panel. |
@@ -33,7 +33,7 @@ Gap: the sources say AF hold and NR hold act, but not exactly what they do. Volu
 
 Gap: the keypad's long press for A-CALL is key-dependent: the stock uses keys 1 to 4 (RTTY 1 to 5), and the app's A-CALL has 8 slots. Which keys hold which slot is not in the sources.
 
-State of the keys: works, seen on a radio: the short presses of R/X and SPLIT and their panels, the band list recalling a band's memory, a frequency jump keeping the mode, and the dial kept through a restart. Built, not seen on a radio: the rest of the key table, including the holds, BW stepping through every width, volume 0 muting with AF hold bringing it back, and the PA key's panel. The holds that transmit (`.`, PA, TUNE, 1 to 9 for A-CALL) are covered in [chapter 5](05-transmitting.md). <!-- TX -->
+State of the keys: works, seen on a radio: the short presses of R/X and SPLIT and their panels, the band list recalling a band's memory, a frequency jump keeping the mode, and the dial kept through a restart. Built, not seen on a radio: the rest of the key table, including the holds, BW stepping through every width, volume 0 muting with AF hold bringing it back, and the PA key's panel. The holds that transmit (`.`, PA, TUNE, 1 to 4 for A-CALL) are covered in [chapter 5](05-transmitting.md). <!-- TX -->
 
 A USB keyboard on the radio's USB-A port works as on the stock firmware: F1 PA, F2 BAND, F3 BW, F4 RF gain, F6 MODE, F8 AF, F9 or ENTER MENU short, F10 MENU long, arrows.
 
