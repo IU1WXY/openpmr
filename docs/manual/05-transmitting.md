@@ -2,7 +2,7 @@
 
 Only your own settings restrict where the radio transmits: TX lock and the TX range. The protections in [chapter 6](06-protections.md) are always on. <!-- TX -->
 
-All of this is built to transmit and has been tried on one radio. On 16 Dec 2026, a build after test.11 went out in FM and CW on every HF band from 160 m to 10 m (What has been tried, below). Treat your first key-up as the test. <!-- TX -->
+All of this is built to transmit and has been tried on two radios. On 16 Dec 2026, a build after test.11 went out in FM and CW on every HF band from 160 m to 10 m on the first (What has been tried, below). The second keyed on HF on test.11 into a 50 ohm dummy load, without an outside wattmeter (issue #15). Treat your first key-up as the test. <!-- TX -->
 
 ## TX lock
 
@@ -76,7 +76,7 @@ On test.11: <!-- TX -->
 
 - Don't key FM on 10 m from 28 MHz up. There a low step can put out far more than it asks: step 1 gave about 21 W on 10 m FM on 16 Dec 2026, on a build after test.11 without the fix (issue #15). Pull request #36, merged since test.11, fixes it only in part: the power loop stops at the step's share of the band's level, but a key-up still starts at the loop's lowest level, and on a tester's radio that gave more than 6.5 W at step 1 from the first cycle. Until that is fixed too, expect several watts at any step on FM from 28 MHz; from the code, 6 m FM starts the same way. <!-- TX -->
 - A recalled channel can come up in another mode than the one saved. Check the mode on the screen before you transmit on a channel. Pull request #98, open, fixes it. <!-- TX -->
-- A tune on FM from 28 MHz is refused ("TX off: FM >28 MHz not known"). This holds for every tune: the tune carrier, the SWR sweep and the tuner. Before, a tune there keyed as plain FM. Merged since test.11, tested on a computer (pull request #191). <!-- TX -->
+- On test.11 a tune on FM from 28 MHz keys as plain FM, whichever tune it is: the tune carrier, the SWR sweep or the tuner. Pull request #191, merged since test.11 and not in that build, refuses every such tune ("TX off: FM >28 MHz not known"); it is tested on a computer. <!-- TX -->
 - Holding keys 1 to 4, on the radio or on the app's front panel, starts that key's A-CALL slot, which can transmit. Don't hold them unless you mean to send. <!-- TX -->
 
 1. Set the power step to 1 in the PA key's Power panel, set Tune power (Settings › Transmit) to step 1 (not "as TX power"), and switch the TX timer on at 40 to 60 s. Then turn TX lock off. <!-- TX -->
@@ -89,7 +89,7 @@ Report the band, frequency, mode, power step and what your outside meters read.
 
 ## Ways to key up
 
-PTT on the mic, CAT and the app's Hold to transmit all key up through the same TX rules and protections. A CAT frequency change while keyed doesn't move the transmit frequency. A CAT key-up ends when the link it came on goes: the USB cable pulled or the host suspending it, the app's link dropping, or the Bluetooth module disconnecting. A key-up that came on another link stays. The serial port has no line state to watch, so a key-up that came on it doesn't end when the cable goes (merged since test.11, tested on a computer; pull request #162). PTT by the virtual RTS line is off by default and goes through the same rules. Leave it off unless you need it: with it on, a program on the computer that raises the RTS line keys the radio, and some programs raise it as soon as they open the USB port. The wired mic PTT is read. <!-- TX -->
+PTT on the mic, CAT and the app's Hold to transmit all key up through the same TX rules and protections. So do the other things that can key the radio on their own: VOX, when the TX audio source is USB audio (any sound from the PC over the threshold keys it; after a refused or ended key-up it stays locked until VOX is turned off and on: `firmware/vox/vox.h`), the CW beacon (sent by the typed-CW sender, `pmr171_cwtext_glue.c`), the APRS beacon, and the frames a link or a KISS TNC sends on FM at 1200 baud (`pmr171_aprs_glue.c`). Keep VOX off and the beacons off unless you mean to transmit. A CAT frequency change while keyed doesn't move the transmit frequency. A CAT key-up ends when the link it came on goes: the USB cable pulled or the host suspending it, the app's link dropping, or the Bluetooth module disconnecting. A key-up that came on another link stays. The serial port has no line state to watch, so a key-up that came on it doesn't end when the cable goes (merged since test.11, tested on a computer; pull request #162). PTT by the virtual RTS line is off by default and goes through the same rules. Leave it off unless you need it: with it on, a program on the computer that raises the RTS line keys the radio, and some programs raise it as soon as they open the USB port. The wired mic PTT is read. <!-- TX -->
 
 A key-up that is refused says why, with a TX mark on the main screen. A refused key-up keeps its first reason. <!-- TX -->
 
