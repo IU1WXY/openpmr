@@ -15,7 +15,7 @@ static const meters_board_t rows[] = {
       { METERS_LIMIT_X100, 0 }, 0, 62u, 0.343f, 0.002125f },   /* V/UHF's factor not known (stock-meter.md: its own k, not traced); not measured on this model */
 };
 
-float pmr171_meter_curve_live[3];   /* meter-fit-4: read over SWD (meters.h) */
+__attribute__((used)) float pmr171_meter_curve_live[3];   /* meter-fit-4: read over SWD (meters.h); used: only written here, so LTO would drop it (review of #198, 20 Dec) */
 
 void meters_curve_live(const meters_board_t *b)
 {
