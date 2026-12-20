@@ -7,10 +7,12 @@
 #include "meters.h"
 
 static const meters_board_t rows[] = {
-    /* PMR-171, every variant: traced in its stock image */
+    /* PMR-171, every variant: traced in its stock image. meter-fit: the shown forward curve (0.343 + 0.002125 x
+     * (count - 62))^2 W is aramder's bench fit on one PMR-171 (issue #15, comment 7883473566: 14 pairs, 0.65 to 16.2 W,
+     * -2 % to +4 %), not checked on a second radio yet */
     { METERS_PMR171, METERS_ANY_VARIANT, 1, { 1, 3, 1, 9, 3, 1, 3, 2 },
       2500, 210, 2000, 10000, 3435, -40, 125, 25, 14.0f,
-      { METERS_LIMIT_X100, 0 }, 0 },   /* V/UHF's factor not known (stock-meter.md: its own k, not traced); not measured on this model */
+      { METERS_LIMIT_X100, 0 }, 0, 62u, 0.343f, 0.002125f },   /* V/UHF's factor not known (stock-meter.md: its own k, not traced); not measured on this model */
 };
 
 const meters_board_t *meters_board(uint8_t model, uint8_t variant)
@@ -152,6 +154,15 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
         if (p->rev_dbm != METERS_DBM_NONE)
             p->rev_dbm += g;
     }
+    /* meter-fit: the shown forward watts from the row's counts curve, the meter scale a per-unit trim on top. No
+     * carrier keeps the floor's figure; fwd_w (the stock's, x the scale) still feeds the SWR and its users */
+    if (fwd_none || !(b->fwd_curve_a > 0.0f))
+        p->shown_w = p->fwd_w;
+    else {
+        const float n = fwd_avg > b->fwd_rest_count ? fwd_avg - b->fwd_rest_count : 0.0f;
+        const float v = b->fwd_curve_a + b->fwd_curve_b * n;
+        p->shown_w = v * v * (meter_scale / 100.0f);
+    }
 }
 
 bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config)
@@ -246,7 +257,7 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     /* meter-users: the larger of a fixed factor on the stock's watts and the shown (scaled) watts, at either
      * trim (power-watts.md 2): a mis-set meter scale can make the limit act sooner, never later; NaN stays NaN */
     const float x1 = m->pwr_other.fwd_x1_w > m->pwr.fwd_x1_w ? m->pwr_other.fwd_x1_w : m->pwr.fwd_x1_w;
-    const float shown = m->pwr_other.fwd_w > m->pwr.fwd_w ? m->pwr_other.fwd_w : m->pwr.fwd_w;
+    const float shown = m->pwr_other.shown_w > m->pwr.shown_w ? m->pwr_other.shown_w : m->pwr.shown_w;   /* meter-fit */
     const uint16_t f = m->b->limit_x100[m->vu ? 1 : 0];   /* meter-followup: 0, not known: NaN (over) */
     const float k = f ? x1 * (f / 100.0f) : NAN;
     m->trip_fwd_w = (k != k || shown != shown) ? NAN : (shown > k ? shown : k);

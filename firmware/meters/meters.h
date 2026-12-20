@@ -43,6 +43,11 @@ typedef struct {
     uint16_t limit_x100[2];    /* meter-followup: the watt limit's factor on fwd_x1_w, x100, [0] HF, [1] V/UHF
                                 * (meters_t.vu); 0: not known, the limit reads NaN, which the trip counts as over */
     uint8_t  limit_measured;   /* 1: the factors measured on this model (tx-plan rows 5-9); 0: not measured, the stock's figure */
+    /* meter-fit: the shown forward watts, (fwd_curve_a + fwd_curve_b x (count - fwd_rest_count))^2, from the average
+     * ADC count; fwd_curve_a 0: no curve, the shown watts are the stock's (fwd_w). The watt limit's fixed factor never
+     * multiplies these: it stays on fwd_x1_w, the stock's curve */
+    uint16_t fwd_rest_count;   /* the forward detector's resting count */
+    float    fwd_curve_a, fwd_curve_b;
 } meters_board_t;
 
 /* The row for (model, variant): an exact one, then the model's any-variant row,
@@ -62,6 +67,7 @@ typedef struct {
     float fwd_dbm, rev_dbm;
     float swr;                 /* kept from the last call when no rule sets it */
     float fwd_x1_w;            /* meter-users: forward in the stock's own watts (curve x trim, after its floors), no meter scale */
+    float shown_w;             /* meter-fit: the shown forward watts: the row's counts curve x the meter scale (fwd_w with no curve) */
     float fwd_count, rev_count; /* meter-users: the average ADC counts the reading came from, before any floor */
     bool swr_fault;            /* fix-67-1: swr came from the no-forward fault rule; never kept between 0.05 and 0.08 W */
 } meters_power_t;

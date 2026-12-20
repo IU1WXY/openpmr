@@ -87,7 +87,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     m->vu = !tpb || tx_hz >= tpb->vu_from_hz;
     if (!meters_feed_pwr_trip(m, fwd, rev, swrm.sensor_null, coupling, trim, trim_other))
         return false;
-    swrm.fwd_pwr = m->pwr.fwd_w;
+    swrm.fwd_pwr = m->pwr.shown_w;   /* meter-fit: the counts curve; the SWR sweep and the tuner keep fwd_w, beside rev_w */
     swrm.rev_pwr = m->pwr.rev_w;
     swrm.fwd_dbm = m->pwr.fwd_dbm;
     swrm.rev_dbm = m->pwr.rev_dbm;
