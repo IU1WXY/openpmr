@@ -149,7 +149,7 @@ USB control: "Allow" by default on USB only. Bluetooth and other links still ask
 
 ### 9 Radio
 
-Fan on at (30-70 °C, default 45) and fan follows temperature (default on). Antenna tuner (off by default; its tunes are held off while the relays are untested), Auto tune at SWR (off by default; SWR 1.4 to 8.0), Tuner accepts SWR (1.5 to 8.0), Tuner search (the stock's, which stops at the first match, or a longer one that goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, and Tuner state (read only). Low voltage at (3.0 to 15.6 V). Coming: pull request #135 would turn Auto tune at SWR on by default at 2.0, and you could set 2, 3, 4 and so on, or turn the tuner off. It is a draft, not in any build.
+Fan on at (30-70 °C, default 45) and fan follows temperature (default on). Antenna tuner (off by default; its tunes are held off while the relays are untested), Auto tune at SWR (off by default; SWR 1.4 to 8.0), Tuner accepts SWR (1.5 to 8.0), Tuner search (the stock's, which stops at the first match, or a longer one that goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, and Tuner state (read only). Low voltage at (3.0 to 15.6 V). Coming: pull request #135 keeps Auto tune at SWR off by default and makes an auto tune start only from a reading of at least 0.25 W forward, so a pause in SSB no longer starts one. It is a draft, not in any build.
 
 ### 10 Crypt and hopping
 
