@@ -126,7 +126,7 @@ unsigned ua_use_count(unsigned app)
 
 static void use_put(unsigned app, unsigned n)
 {
-    if (app >= UA_USE_APPS)   /* KEYER: no word in the store */
+    if (app >= UA_USE_APPS)   /* an app past the store's words (UA_USE_APPS): no count kept */
         return;
     const unsigned sh = 8u * (app & 1u);
     ua_app_use[app / 2u] = (uint16_t)((ua_app_use[app / 2u] & ~(0xffu << sh)) | ((n & 0xffu) << sh));
