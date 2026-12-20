@@ -96,7 +96,13 @@ static int env_other(void) { return env_src() || env_tuner() || env_sweep(); }
 
 static struct keyer K;
 static struct keyer_up U;
-static uint8_t clips[PMR171_KEYER_BYTES];
+#if defined(__arm__)
+#define KEYER_CLIPS __attribute__((section(".keyerclip"), aligned(4)))   /* DTCM: the linker script */
+#else
+#define KEYER_CLIPS __attribute__((aligned(4)))
+#endif
+_Static_assert(PMR171_KEYER_BYTES % 4u == 0u, "the clip area is cleared a word at a time");
+static uint8_t clips[PMR171_KEYER_BYTES] KEYER_CLIPS;
 static uint8_t inited, ph, cur, other_stop;
 static uint32_t held;                   /* the panel keys down at the send, until each is let go */
 static volatile uint8_t aud;            /* 0 the mic, 1 silence, 2 the clip */
@@ -178,6 +184,9 @@ void Pmr171Keyer_Init(void)
     aud = 0;
     ph = G_IDLE;
     refused = PMR171_KEYER_R_NONE;
+    /* The DTCM clip area is NOLOAD, so not cleared at reset, and holds no valid ECC after a power-on:
+     * whole-word writes (volatile, so not a memset of byte stores) before any read or byte write. */
+    for (volatile uint32_t *w = (volatile uint32_t *)(void *)clips; w < (volatile uint32_t *)(void *)(clips + sizeof clips); w++) *w = 0u;
     keyer_init(&K, &io, clips, sizeof clips);
     memset(src, 0, sizeof src);
     keyer_tail_set(&K, PMR171_KEYER_TAIL);

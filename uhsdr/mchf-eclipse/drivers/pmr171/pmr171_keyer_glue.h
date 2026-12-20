@@ -6,9 +6,11 @@
 #define PMR171_KEYER_GLUE_H
 #include <stdint.h>
 
-/* The RAM clip area (no storage yet): 16,000 B, 4 s of 8 kHz 4-bit ADPCM, lost at power-off. */
+/* The RAM clip area (no storage yet), shared by the 4 slots: 122,880 B, the whole `keyerclip`
+ * region in DTCM (arm-gcc-link_h7_pmr171.ld), 30.72 s of 8 kHz 4-bit ADPCM (4000 B/s), lost at
+ * power-off. A multiple of 4: Pmr171Keyer_Init clears it a word at a time. */
 #ifndef PMR171_KEYER_BYTES
-#define PMR171_KEYER_BYTES  16000u
+#define PMR171_KEYER_BYTES  122880u
 #endif
 #define PMR171_KEYER_KEY_MS 1000u   /* TX not on this long after the request: refused (as APRS) */
 /* 8 kHz silent samples read after a clip before its unkey (20 ms): the interpolator's 0.6 ms delay
