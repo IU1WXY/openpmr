@@ -650,7 +650,7 @@ int main(void)
         fresh();
         uint32_t free0 = keyer_free(&K);
         CHECK(Pmr171Keyer_RecStart(2) == KEYER_OK, "a long recording starts");
-        for (int ms = 0; ms < 5000; ms++) {
+        for (int ms = 0; ms < (int)(free0 / 8u) + 1000; ms++) {
             Pmr171Keyer_RxAudio(blk, 48, ms < 100, 10.0f);
             now_ms++;
             if (ms % 10 == 9) Pmr171Keyer_Tick();
