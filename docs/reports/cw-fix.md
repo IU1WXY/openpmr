@@ -69,5 +69,12 @@ No merge needed: origin/master had no commits past this branch's base.
 - Tests at 0a3c515f: test_txcarrier ok, test_txc_glue ok, test_txpolicy passed, test_settings 6433140 checks 0 failed, test_modeset_glue ok. test_uiapps 67746 checks, 1 failed (line 223, rows on a page: 273), twice; its build rule (uiapps, settings, fmapp, musicapp, rxpanel) has no file this round changed.
 - Firmware build (round 2's and this one's): owed; a merge check held the machine at hand-back.
 
+## Fix round 4 (19 Dec 2026, the owner's Q29: the handset line out in CW TX; code fd6361c0)
+- Cause (found by cw-sidetone): CW goes out translated since #130, so the right slot (register 3, the handset's line out) carries its Q, and UHSDR's TX rule exempts CW (`ts.dmod_mode != DEMOD_CW`); the handset played the tone. This settles round 3's open line-out point.
+- Fix: on the PMR-171 `Codec_VolumeLineOut` writes `Pmr171TxCarrier_LineOutReg`: 0 in TX by UHSDR's rule (the mute setting, or translation on) and in CW TX always (`txc_lineout_muted`), the receive level otherwise. Only register 3 changes, as UHSDR's rule already does in the other translated modes; the DAC, its slots and the TX samples don't. mcHF keeps UHSDR's rule. No sidetone (Q30).
+- Every CW path (key, paddle, CAT, app, beacon): `Codec_SwitchTxRxMode` has one caller, `RadioManagement_SwitchTxRx`, which writes register 3 at key-up and unkey; no code sets `ts.txrx_mode` to TRX_MODE_TX directly (grep). Volume and HVOL changes pass `ts.txrx_mode`, so in TX they keep it at 0.
+- Test: `test_txc_glue` `t_lineout`: CW at translate modes 0-4 gives 0 in TX and the receive level in RX; `Pmr171TxCarrier_CwTx`'s output is the same either side; USB keeps UHSDR's rule. Built against UHSDR's old rule (`translated && !cw`) it fails 5 checks. codec.c itself has no host build.
+- Tests at fd6361c0: test_txc_glue ok, test_txcarrier ok. Firmware build owed: a merge check ran at hand-back. No screen changed, so no panelsim.
+
 ## Next
-Build `firmware-pmr171` through `tools/build-uhsdr.sh` when no merge check runs; look into test_uiapps line 223 on master. The owner: rows 1 and 3-5, and whether CW gets a sidetone back.
+Build `firmware-pmr171` through `tools/build-uhsdr.sh` when no merge check runs (rounds 2-4); look into test_uiapps line 223 on master. The owner: rows 1 and 3-5, and on the radio the handset silent during a CW key-up. Aram re-approves after this push.
