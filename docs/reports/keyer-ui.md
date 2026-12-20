@@ -47,28 +47,12 @@ Branch `keyer-ui`, from `audio-rec` fc2b8172 (#171). Brief: keyer-ui (the owner'
 - The update writer (`fwprog.ld`, DTCM from 0x20001000) overwrites the clips during an update; the update restarts the radio, so they are lost as at power-off.
 - The boot test's script includes this one: `.keyerclip` is empty there and does not overlap `.pmr171_heartbeat`.
 
-### Test finding (not fixed: the rule leaves test changes to the coordinator)
-- `test_keyer_glue.c` line 652 records for 5000 ms (40,000 samples) and line 658 expects the area full by then. With 122,880 B, 237,760 samples are free, so the check fails: 240 checks, 1 failed on a9e58ecd. The test sizes its recording to the old area. Proposed: `ms < (int)(free0 / 8u) + 1000` in place of `ms < 5000`. Tried uncommitted: 240 checks, 0 failed; reverted.
-
-### Tests on a9e58ecd (host)
-- test_keyer 113 checks, 0 failed; test_keyer_glue 240, 1 failed (above); test_keyerapp ok, 0 failures.
-
-### What the coordinator's builds must show (firmware-pmr171 and -rx)
-- Both link with no "region `keyerclip' overflowed"; `flash guard: ... 0 failed`; `tools/check-pmr171-layout.sh` passes (`.keyerclip` is not LOAD, so not in its section list).
-- `objdump -h`: `.keyerclip` VMA 0x20001000, size 0x1e000, ALLOC only; `nm`: `clips` at 0x20001000, `_ekeyerclip` 0x2001f000; `.bss` about 16000 B smaller than at a9e58ecd^ (AXI `ram` gains it).
-- Clip time: 122880 / 4000 = 30.72 s.
+- The test finding (a recording sized to the old area) was fixed in fd0fde55; the builds and panelsim are in the coordinator's section below.
 
 ### Radio steps (not run: no radio in this job)
 1. Power on, open KEYER at once: no fault, empty slots.
 2. Record about 30 s across the slots, play each back.
 3. `tools/swd/run.py heartbeat`: the words at 0x20000000 and 0x2001ff00 read as before.
-
-### Panelsim: owed
-- Started on 9dd5e223 at 19:01 UTC once the merge check ended; after about 17 minutes it had printed only the band rule line (4 scene workers running). Stopped by its process group at the call budget: no scene result.
-
-### Next
-1. Coordinator: decide on the test change above, build firmware-pmr171 and -rx, check the list above.
-2. Panelsim (`tools/panelsim/check.py`, `keyer` scene) when no merge check runs.
 
 ## keyer-ui-2 (#190 review fixes), 19 Dec 2026
 - Aram's review: leaving KEYER by a link key left a loop running. `ka_leave` now calls `ka_stop_all()` (send, loop, play, recording). Test: `test_keyer_glue` cuts `ka_stop_all` and `ka_leave` out of `pmr171_uiapps_glue.c` (Makefile, awk) and leaves the app while a 99-send loop runs, in its gap and mid-clip. Before the fix: 4 checks failed (the loop went on to 20 and 21 key-ups); after: 240 checks, 0 failed. Commit 6367dac3.
@@ -81,3 +65,12 @@ Branch `keyer-ui`, from `audio-rec` fc2b8172 (#171). Brief: keyer-ui (the owner'
 
 ## Coordinator build, 20 Dec 2026 20:22 UTC (fd0fde55)
 - Both images rc 0, no keyerclip overflow, flash guard 59/0; `.keyerclip` 0x20001000 size 0x1e000 (0 in -rx); panelsim 131/131 incl. `keyer`; test_keyer 113/0, test_keyerapp ok, test_keyer_glue 240/0.
+
+## keyer-ui-4 (Aram's review of 0ff1cd55), 20 Dec 2026
+- a1388ef6: origin/master merged in (157 commits), one conflict, the `firmware/Makefile` test line: both sides kept (`$(CATPG_T)` and `build/test_keyerapp`). `EEPROM_FIRST_UNUSED` stays 992 (master has 964).
+- 6c36643c, item 1: `Pmr171UiApps_Key` runs `ka_leave()` after `mu_leave()`, so a visit shorter than one 250 ms poll still ends a loop, a play or a recording. Item 3: new `keyer_gap_hold` (keyer core) restarts the gap while the glue is in `G_OFF` (unkey asked, TX not yet off), so the gap counts from TX off.
+- Tests in `test_keyer_glue`: the Makefile cuts `Pmr171UiApps_Key` to `build/keyer_key_src.txt` and the test checks it calls `ka_leave();` after `ua_press(` (a source check: no host test builds `Pmr171UiApps_Key`); a short-visit sequence of `ka_leave` calls; a loop with TX going off 600 ms after the unkey gets 5000 to 5030 ms of receive before its next key-up. Run against the glue sources of a1388ef6: 249 checks, 2 failed (4400 ms of receive; no `ka_leave` in the key path). The short-visit sequence passes there too, since it drives `ka_leave` directly.
+- fed0c135, item 2: PLAY copies `a_buffer[1]` to `a_buffer[0]` (`audio_driver.c`), so both channels carry the clip in stereo receive. No host test reaches `audio_driver.c`.
+- 92b49d87, item 4: the `use_put` comment; the pull request's test and build lines updated.
+- The loop whose link drops is unchanged (the owner's question).
+- Tests on 92b49d87, host only: test_keyer 113/0, test_keyerapp ok, test_keyer_glue 249/0, test_uiapps 67793/0. No constant changed. Firmware builds and panelsim not run here: owed on this head (coordinator).
