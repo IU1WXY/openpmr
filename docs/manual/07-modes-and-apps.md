@@ -22,7 +22,8 @@ Press MODE for the Modes list. Picking a mode turns its decoder on and tunes to 
 | PSK31 | in part. Built; a decode did not show when chosen from a client. Sending (A-CALL, TEXT) is built. <!-- TX --> |
 | FT8, FT4 | built: decoding, free text, directed CQs, compound calls, and the CQ call. Receive decoded real signals on the radio on 10 Dec 2026: FT8 on 40 m (165 decodes) and 80 m (53), FT4 on 40 m (44). That run was receive only; sending these on the radio has not been tried, and no later run is recorded. <!-- TX --> |
 | JS8 | built. Receive decoded a real signal on the radio on 10 Dec 2026: 7 messages on 40 m, receive only. Sending JS8 on the radio has not been tried. Free text keeps its first word. Its word list holds 10,800 words, and a word outside it shows as "?". |
-| WSPR, Olivia | built. |
+| WSPR | built. |
+| Olivia, Contestia | built: receive on the radio, and sending text from the app, tested on a computer. Not yet seen decoding a real signal on the radio. |
 | Hellschreiber, DSC, SSTV, WeFax | built. The modes list has them. |
 | NAVTEX | in part. Built; a decode did not show when chosen from a client. |
 | APRS, KISS TNC (1200 baud) | in part. The APRS tile is receive only. A decode did not show when APRS was chosen from a client on 10 Dec 2026. Mic-E, object, item and weather positions show as "no position". Since test.11 the packet receiver measures each tone's amplitude with its own detector and runs three slicers at once (level, and the lower tone weighted +3 dB and -3 dB, to undo the audio's twist), and a frame the slicers decode twice shows once (pull request #187, tested on a computer only). |
@@ -53,7 +54,7 @@ In open pull requests, not in any build. Each is described by what it does:
 
 ## Later
 
-Left out for now, with nothing built: ATAK output, a mesh dashboard and the JS8Call API bridge for JS8; Subspace decoding on the radio, and JTTY; Olivia, Contestia, MFSK, THOR and DominoEX on the radio itself (the web app first); DMR, D-STAR, Fusion, P25 and NXDN; RDS on the broadcast FM screen; our own ARQ data modes with FreeDATA and a Winlink gateway. `docs/deferred-features.md` has each one with what brings it back.
+Left out for now, with nothing built: ATAK output, a mesh dashboard and the JS8Call API bridge for JS8; Subspace decoding on the radio, and JTTY; MFSK, THOR and DominoEX; DMR, D-STAR, Fusion, P25 and NXDN; RDS on the broadcast FM screen; our own ARQ data modes with FreeDATA and a Winlink gateway. `docs/deferred-features.md` has each one with what brings it back.
 
 ## Not planned
 

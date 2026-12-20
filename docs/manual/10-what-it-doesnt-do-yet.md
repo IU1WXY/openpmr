@@ -54,7 +54,7 @@ Not in any build. The pull request's number is the source.
 | Bluetooth and phone control, the LAN page, an Android app | Planned, after the Linux app. |
 | The Windows and Mac desktop apps | Not scheduled; Mac is last priority. |
 | Writing a stock backup back to a stock radio | Planned. |
-| More data modes: Olivia and its relatives on the radio itself, FreeDATA | The web app has Olivia and Contestia; the radio's own would follow if flash and RAM allow. |
+| More data modes: MFSK, THOR and DominoEX, FreeDATA | Not built. Olivia and Contestia are built (chapter 7). |
 | JS8 sending from the web page, ATAK output, a mesh dashboard, the JS8Call API bridge | Left out for now. |
 | Subspace decoding and JTTY | Left out for now. |
 | RDS on the broadcast FM screen | The chip's part isn't confirmed. |
