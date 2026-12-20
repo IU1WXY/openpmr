@@ -37,7 +37,7 @@ None added; no permission changes.
 ## Device steps (for the coordinator, receive only)
 1. Build and flash; pick DIGI (DI-U); pick LSB from the MODE key: DI-L, still DIGI. Pick RTTY: RT-U. Pick DIGI: DI-L.
 2. Power off and on in DIGI: DI-L.
-3. In USB, set DIGI by CAT with no side: DI-L (DIGI's pick). Type a frequency on another band (keypad entry, a jump, which keeps DIGI): DI-L.
+3. In USB, set DIGI by CAT with no side: DI-L (DIGI's pick). Recall a channel stored as DIGI from USB: DI-L. Type a frequency on another band (keypad entry, a jump, which keeps DIGI): DI-L.
 
 ## Next
 Coordinator: firmware build, merge check, flash and the device steps.
