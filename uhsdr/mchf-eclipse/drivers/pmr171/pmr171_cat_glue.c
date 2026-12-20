@@ -461,7 +461,7 @@ static void glue_cal_set(uint8_t id, int32_t v)
         return;
     }
     if (cal_row(id) < ST_ROWS) {   /* refused in TX (frequency cal is a TX row) */
-        Pmr171UiApps_RowSet(cal_row(id), v);
+        (void)Pmr171UiApps_RowSetLink(cal_row(id), v);   /* keeps the page's own message */
         return;
     }
     if (id < 11) {
