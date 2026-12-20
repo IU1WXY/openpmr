@@ -15,6 +15,7 @@ Brief: `sb-digi` (coordinator's brief file), round 2 from the coordinator's mess
    - test_modekey_glue mirrors UHSDR's codec order with `USE_FREEDV`; new block: DIGI and FreeDV on USB the first time, each on its own pick, kept apart from RTTY's and PSK's, restored after a restart, USB from an empty store.
 2. Docs, f6228a2e, and 3adb3872: CHANGELOG's Digital modes line (#203) names plain DIGI and FreeDV, the MODE key's LSB/USB in them, and CAT and the band change. README's known-bug sentence about plain DIGI is gone. `development/hidden-settings.md` unchanged: no setting hidden or removed.
 3. Round 2, bcaf3b2a (the coordinator's decision): CAT DIGI with no side named (`Pmr171Cat_ModeApply`) and a band move that keeps DIGI (`band_to`, its mode step now `band_modes` in `pmr171_uikeys_glue.c`) call `DigiStart`: DIGI's own saved pick, USB until one, never a side another mode left, and no pick noted. test_modekey_glue's old line-87 check (a leftover LSB kept) now expects DIGI's own USB, with a comment saying why; new checks: CAT DIGI after an RTTY LSB pick stays on DIGI's pick and notes nothing; DIGI's own LSB beats a leftover USB. test_modeset_glue now cuts `band_modes` (Makefile `UKG_SRC`); new checks: a jump onto a band whose memory holds RTTY on LSB, and onto one holding USB with a stale side, both keep DIGI's pick. Failed without the two calls: test_modekey_glue 3, test_modeset_glue 2.
+4. Round 3, 84550819 (Aram's review of #206 at 8bc842ed): recalling a channel stored as DIGI (`set_cat_mode`, `pmr171_chanui_glue.c`) from another mode now calls `DigiStart` after setting the codec to none and before `set_mode`, so it takes DIGI's own pick, not the side RTTY or PSK left, and the next look saves no pick the user never made. test_modeset_glue cuts `set_cat_mode` too; new checks: RTTY on LSB, then USB, then the recall gives DIGI's USB and DIGI's pick stays unset; DIGI's own LSB comes back; already in RTTY, the recall keeps RTTY and its side. Failed without the call: test_modeset_glue 3. Not done: the review's note that the MODE key's flip in DIGI and FreeDV belongs in the manual's keys chapter too (left for the coordinator).
 
 ## Which pick wins when the codec changes
 The new codec's own pick, at every caller of `DigiStart`: RTTY -> none gives DIGI's pick, none -> FreeDV gives FreeDV's, back to RTTY gives RTTY's. Each codec's pick is kept for it. RTTY and PSK act as in #203 (its checks pass unchanged).
@@ -28,8 +29,8 @@ In plain DIGI and FreeDV, LSB or USB from the MODE key's list (or the Modes row)
 - Plain DIGI's transmit: `tx_processor.c` has no DEMOD_DIGI branch without a codec, except the DIGIQ audio source; not traced further.
 - PR Safety box ticked to be safe: FreeDV's transmit side follows the pick; two more modes' bits in #203's existing ids.
 
-## Tests, on bcaf3b2a (host, single binaries, no warnings)
-test_uikeys 11124 checks 0 failed; test_modekey_glue ok; test_modeset_glue ok; test_settings 6433142 checks 0 failed. No full suite, no firmware build (`pmr171_uikeys_glue.c` and `pmr171_cat_glue.c` changed, so the firmware build will be their first compile), no panelsim, no radio.
+## Tests, on 84550819 (host, single binaries, no warnings)
+test_uikeys 11124 checks 0 failed; test_modekey_glue ok; test_modeset_glue ok; test_settings 6433142 checks 0 failed. No full suite, no firmware build (`pmr171_uikeys_glue.c`, `pmr171_cat_glue.c` and `pmr171_chanui_glue.c` changed, so the firmware build will be their first compile), no panelsim, no radio.
 
 ## Dependencies, permissions
 None added; no permission changes.
