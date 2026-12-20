@@ -27,7 +27,7 @@ The watt protection's two lines, with the readings: "WATT PROTECTION: 24.3 W > 2
 
 The SWR trip and the watt protection act on the radio's own meter, which reads far low until you set the Power meter scale ([chapter 5](05-transmitting.md)). Until then they don't protect you. <!-- TX -->
 
-Every trip ends an A-CALL run and is reported, and each pushes PTT off, with its code, to the links (merged since test.11, built). These are built and tested on a computer. On 16 Dec 2026, on a build after test.11, the SWR trip acted quickly on 60 m at an SWR of 4 by an outside meter. <!-- TX -->
+Every protection trip ends an A-CALL run (a refused key-up and the TX timer end one too), and each trip tells the app's links the moment it happens: PTT off, with the trip's reason code, even when the same reason was told a moment before (merged since test.11, tested on a computer; pull requests #154 and #157). These are built and tested on a computer. On 16 Dec 2026, on a build after test.11, the SWR trip acted quickly on 60 m at an SWR of 4 by an outside meter. <!-- TX -->
 
 <!-- source: firmware/txprotect/txprotect.c, firmware/txprotect/txprotect.h, firmware/txrefuse/txrefuse.c, README.md, docs/public/release-notes-test11.md -->
 
@@ -77,9 +77,9 @@ These are merged and come in the next build (built, not seen on a radio unless a
 - The PA temperature limit as a setting, 40 to 70 °C, default 70 (pull request #48). <!-- TX -->
 - One watt protection on every band, always on, one limit you set (1 to 50 W, default 25 W). The separate on/off and the VHF/UHF limit are gone. VHF and UHF keep a 6 W cap in the model table (pull requests #61 and #119). It acts on real watts only once the Power meter scale is set. <!-- TX -->
 - The SWR trip also trips on weighted keyed time (pull request #118), so a high SWR trips sooner than 25 results. <!-- TX -->
-- A V/UHF watt reading that isn't known passes for 5 s at the lowest step, then trips (pull request #134). <!-- TX -->
+- Until the V/UHF meter factor is measured, a watt reading that isn't known on V/UHF passes the watt protection at the lowest power step only, for 5 s from the key-up, while the SWR trip is on and the TX timer is set to 40 to 60 s. The screen then shows "WATT READING NOT KNOWN / V/UHF: LOWEST STEP ONLY". After 5 s, at any other step, in a tune or an SWR sweep, an unknown reading trips as before. On HF an unknown reading still counts as over the limit (pull request #134). <!-- TX -->
 - Range 1 runs to step 25, with the trips tested above step 12 (pull request #105). <!-- TX -->
-- No 3 s wait for the PA error text at the TX switch (pull request #178). <!-- TX -->
+- The text "PA TX Power Factor is 0" at the TX switch no longer holds the radio for 3 s (1 s in the menu): it shows on the message line instead. Before, that wait also held up the SWR, watt and temperature trips, the TX timer and the release of PTT (pull request #178). <!-- TX -->
 
 <!-- source: pull requests #30, #36, #48, #67, #86, docs/reports/power-run-16dec.md -->
 
@@ -95,4 +95,4 @@ Not in any pull request, and so later: a supply-current stop (no current can be 
 
 State of the protections: SWR trip, TX timer, watt protection, PA temperature, supply limits, audio clock and no-SWR-result are built. The SWR trip acted on 60 m at an SWR of 4 on 16 Dec 2026 (seen, in part: the trip time and the other protections weren't seen). <!-- TX -->
 
-<!-- source: firmware/txprotect/txprotect.h, firmware/txprotect/txprotect.c, docs/reports/swr-trip-103.md, CHANGELOG.md, docs/reports/stable-plan.md, pull requests #48, #61, #102, #107, #118, #119, #134, #163, #178 -->
+<!-- source: firmware/txprotect/txprotect.h, firmware/txprotect/txprotect.c, docs/reports/swr-trip-103.md, CHANGELOG.md, docs/reports/stable-plan.md, pull requests #48, #61, #102, #107, #118, #119, #134, #154, #157, #163, #178 -->
