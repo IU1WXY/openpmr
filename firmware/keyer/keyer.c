@@ -281,6 +281,11 @@ void keyer_stop(struct keyer *k, enum keyer_why why)
     }
 }
 
+void keyer_gap_hold(struct keyer *k, uint32_t now_ms)
+{
+    if (k->state == KEYER_GAP) k->gap_t0 = now_ms;
+}
+
 enum keyer_state keyer_state(const struct keyer *k) { return (enum keyer_state)k->state; }
 enum keyer_why keyer_why(const struct keyer *k) { return (enum keyer_why)k->why; }
 unsigned keyer_sends(const struct keyer *k) { return k->sends; }

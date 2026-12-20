@@ -2726,6 +2726,7 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
         mu_on();
     }
     mu_leave();
+    ka_leave();   /* as fm_leave and mu_leave: a visit shorter than one poll still ends its loop */
     if (s.view == UA_V_KEYS && vwas != UA_V_KEYS)
         ks_open(&kscr, Pmr171Crypt_Io());
     else if (s.view != UA_V_KEYS && vwas == UA_V_KEYS)

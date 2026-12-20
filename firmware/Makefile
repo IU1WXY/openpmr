@@ -777,7 +777,8 @@ run-keyer-glue: $(KEYERG_T)
 build/test_keyer_glue: test/test_keyer_glue.c $(wildcard test/keyerglue_stub/*.h) $(KEYERG_SRC) $(wildcard $(UIAG_SRC)) $(dir $(KEYERG_SRC))pmr171_keyer_glue.h $(KYR) keyer/keyer_up.c keyer/keyer_down.c keyer/keyer.h keyer/keyer_up.h keyer/keyer_down.h $(TXP) | build
 	cp $(KEYERG_SRC) build/keyerg_src.c
 	$(if $(wildcard $(UIAG_SRC)),awk '/^static void ka_(stop_all|leave)\(void\)/{p=1} p{print} p&&/^}/{p=0}' $(UIAG_SRC) > build/keyer_leave_src.c)
-	$(CC) $(CFLAGS) -DKEYER_GLUE_HOST -Itest/keyerglue_stub -Ikeyer -I$(dir $(KEYERG_SRC)) -DGLUE_SRC='"$(abspath build/keyerg_src.c)"' $(if $(wildcard $(UIAG_SRC)),-DLEAVE_SRC='"$(abspath build/keyer_leave_src.c)"') test/test_keyer_glue.c $(KYR) keyer/keyer_up.c keyer/keyer_down.c $(TXP) -o $@ -lm
+	$(if $(wildcard $(UIAG_SRC)),awk '/^bool Pmr171UiApps_Key[^A-Za-z_]/{p=1} p{print} p&&/^}/{p=0}' $(UIAG_SRC) > build/keyer_key_src.txt)
+	$(CC) $(CFLAGS) -DKEYER_GLUE_HOST -Itest/keyerglue_stub -Ikeyer -I$(dir $(KEYERG_SRC)) -DGLUE_SRC='"$(abspath build/keyerg_src.c)"' $(if $(wildcard $(UIAG_SRC)),-DLEAVE_SRC='"$(abspath build/keyer_leave_src.c)"' -DKEY_SRC='"$(abspath build/keyer_key_src.txt)"') test/test_keyer_glue.c $(KYR) keyer/keyer_up.c keyer/keyer_down.c $(TXP) -o $@ -lm
 # keymsg (keys-screen): KEY_LIST, KEY_SET, KEY_CLEAR answered over keyslot
 KMS      = keyslot/keymsg.c
 test: run-keymsg

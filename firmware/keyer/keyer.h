@@ -147,6 +147,10 @@ void keyer_poll(struct keyer *k, uint32_t now_ms);
  * and never keys again until the next keyer_send. */
 void keyer_stop(struct keyer *k, enum keyer_why why);
 
+/* In a loop's gap: the gap starts again at now_ms. The glue calls it while TX
+ * is still going off after the unkey, so the gap counts from TX off. */
+void keyer_gap_hold(struct keyer *k, uint32_t now_ms);
+
 enum keyer_state keyer_state(const struct keyer *k);
 enum keyer_why keyer_why(const struct keyer *k);
 unsigned keyer_sends(const struct keyer *k);   /* key-ups granted in this send or loop */

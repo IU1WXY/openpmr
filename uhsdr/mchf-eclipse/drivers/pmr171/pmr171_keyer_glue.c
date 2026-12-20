@@ -379,6 +379,7 @@ void Pmr171Keyer_Tick(void)
             else stop(KEYER_WHY_REFUSED, PMR171_KEYER_R_DROPPED);
         }
     }
+    if (ph == G_OFF) keyer_gap_hold(&K, now);   /* the gap counts from TX off, not from the unkey request */
     keyer_poll(&K, now);                /* played out: unkey; a gap's end asks kg_key again; the key-up's own limit */
     if (ph == G_OFF && ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req) { ph = G_IDLE; aud = 0; t_idle = now; }
     if (keyer_state(&P) == KEYER_PLAYING) {   /* PLAY: ends at the clip's end, and on TX or a send */

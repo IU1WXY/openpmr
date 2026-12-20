@@ -692,6 +692,22 @@ int main(void)
         CHECK(Pmr171Keyer_RecStop() == 0u && !Pmr171Keyer_Recording() && requests == 0, "stopped, nothing keyed");
     }
 
+    /* keyer-ui-4 (Aram's review of 0ff1cd55): the gap counts from TX off, not from the unkey request */
+    fresh(); off_ticks = 60;                    /* TX goes off 600 ms after the unkey request */
+    keyer_loop_set(&K, 5, 5000);
+    CHECK(Pmr171Keyer_Send(0, 1) == KEYER_OK, "gap from TX off: a loop");
+    {
+        uint32_t t_unkey = 0, t_off = 0, t_key2 = 0;
+        for (int i = 0; i < 3000 && !t_key2; i++) {
+            pass(10);
+            if (!t_unkey && offs) t_unkey = now_ms;
+            if (t_unkey && !t_off && ts.txrx_mode == TRX_MODE_RX && !ts.tx_stop_req) t_off = now_ms;
+            if (requests >= 2) t_key2 = now_ms;
+        }
+        CHECK(t_unkey && t_off >= t_unkey + 500u && t_key2, "gap from TX off: unkey %u, TX off %u, key-up %u", t_unkey, t_off, t_key2);
+        CHECK(t_key2 - t_off >= 5000u && t_key2 - t_off <= 5030u, "gap from TX off: %u ms of receive before the next key-up", t_key2 - t_off);
+    }
+
 #ifdef LEAVE_SRC
     /* keyer-ui-2 (Aram's review of #190): KEYER left by a link key, which the glue's own key path never sees,
      * while a loop runs: the loop stops, in its gap and mid-clip, and keys up no more */
@@ -710,6 +726,27 @@ int main(void)
         CHECK(Pmr171Keyer_State() == KEYER_STOPPED && !Pmr171Keyer_Holding(), "leave %d: the loop stopped", mid);
         pass(120000);
         CHECK(requests == 1 && ts.txrx_mode == TRX_MODE_RX, "leave %d: no key-up after leaving: %d", mid, requests);
+    }
+    /* keyer-ui-4 (Aram's review of 0ff1cd55): a visit shorter than one 250 ms poll (KEYER opened, LOOP, left),
+     * with ka_leave run by each key as Pmr171UiApps_Key runs it, and no poll between: the loop stops */
+    fresh();
+    keyer_loop_set(&K, 99, 5000);
+    s.view = T_V_OTHER; ka_mine = 0;
+    s.view = UA_V_KEYER; ka_leave();            /* the key that opens KEYER */
+    CHECK(Pmr171Keyer_Send(0, 1) == KEYER_OK, "short visit: LOOP");
+    ka_leave();                                 /* the LOOP key */
+    s.view = T_V_OTHER; ka_leave();             /* the key that leaves */
+    CHECK(Pmr171Keyer_State() == KEYER_STOPPED, "short visit: the loop stopped by the leaving key, no poll needed");
+    pass(120000);
+    CHECK(requests <= 1 && ts.txrx_mode == TRX_MODE_RX, "short visit: no key-up after leaving: %d", requests);
+    {   /* and Pmr171UiApps_Key runs ka_leave after ua_press, as fm_leave and mu_leave (cut by the Makefile) */
+        static char src[1 << 16];
+        FILE *f = fopen(KEY_SRC, "r");
+        const size_t n = f ? fread(src, 1, sizeof src - 1, f) : 0;
+        if (f) fclose(f);
+        src[n] = 0;
+        const char *press = strstr(src, "ua_press(");
+        CHECK(n > 0 && press && strstr(press, "ka_leave();"), "Pmr171UiApps_Key calls ka_leave after ua_press");
     }
 #else
     printf("keyer glue: the leave test skipped, no uiapps glue\n");
