@@ -282,6 +282,8 @@ static int sweep_running(void)
     return w && sws_running(w);
 }
 
+static uint8_t level_for(uint32_t hz);
+
 /* As the stock's handlers (tun_key): short, the tuner on or off; long, the band's stored match, else a tune
    (held off until the relays are tested: TUN_RELAYS_ON); any press stops a tune. */
 const char *Pmr171Tuner_Key(int is_long)
@@ -296,7 +298,9 @@ const char *Pmr171Tuner_Key(int is_long)
     case TUN_KEY_ON:     pmr171_tuner_on = 1; break;
     case TUN_KEY_OFF:    pmr171_tuner_on = 0; break;
     case TUN_KEY_RECALL: pmr171_tuner_on = 1; recall_req = 1; break;   /* switched in on the next tick, outside TX */
-    case TUN_KEY_START:  start_req = 1; break;
+    case TUN_KEY_START:  start_req = 1;   /* fix-133-14 (Aram's point 3): the power said, as auto_start */
+        return level_for(tx_hz()) == RadioManagement_PowerLevelMin() ? "Tuning, lowest power: TUNE stops"
+                                                                       : "Tuning at tune step: TUNE stops";
     default: break;
     }
     return tun_key_text(a);

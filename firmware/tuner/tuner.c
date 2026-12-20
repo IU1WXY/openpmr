@@ -971,7 +971,7 @@ const char *tun_key_text(tun_key_t k)
     static const char *const txt[TUN_KEY_COUNT] = {
         "No tuner on this board", "Stopping the tune", "Tuner on", "Tuner off", "The SWR sweep is running",
         "No tune while sending", "Tuner on: the band's match", "Tune held off: relays untested",
-        "Tuning, lowest power: TUNE stops",
+        "Tuning: TUNE stops",
     };
     return (unsigned)k < TUN_KEY_COUNT ? txt[k] : "";
 }

@@ -34,14 +34,14 @@ If your radio has no TX Lock setting saved, a fresh install turns it on. A radio
 
 Treat it as the test. Use an antenna matched for the band, a clear frequency, and be ready to stop.
 
-1. In Settings › Transmit, set TX power and tune power to their lowest step (not "keep current"), and switch the TX timer on, at 40 to 60 s. Then turn TX lock off. Tune power sets the carrier you send by holding `.`. The radio's own tuner doesn't use it: it tunes at a step measured for each band, about 4 to 6 W, and refuses on a band with no measured step yet. When the radio uses UHSDR's power levels instead of the power steps, it tunes at the lowest level. <!-- TX -->
+1. In Settings › Transmit, set TX power and tune power to their lowest step (not "keep current"), and switch the TX timer on, at 40 to 60 s. Then turn TX lock off. Tune power sets the carrier you send by holding `.`. The radio's own tuner doesn't use it: it tunes at a step measured for each band, about 4 to 6 W. On a band with no measured step yet it tunes at step 1, and ends bypassed ("Too little power to tune") when the meter reads too little there. When the radio uses UHSDR's power levels instead of the power steps, it tunes at the lowest level. <!-- TX -->
 2. Key up with PTT first, on a band your antenna matches, and watch the red power bar and your SWR meter. <!-- TX -->
 3. To send a carrier for tuning, hold `.`. Any key, PTT or 30 seconds ends it, whatever the TX timer is set to. It refuses while a tune or an SWR sweep runs. <!-- TX -->
 4. Step the power up slowly. The bar reads 0 to 25 W.
 
 Things that differ in this build:
 
-- The radio's own tuner: a short press of TUNE switches it on and off ("Tuner on", "Tuner off"). The T icon shows it: grey when off, white when on, green when matched, grey again when a tune failed. Holding TUNE says "Tune held off: relays untested" and sends nothing. On HF, use an external tuner or a band your antenna already matches. <!-- TX -->
+- The radio's own tuner: a short press of TUNE switches it on and off ("Tuner on", "Tuner off"). The T icon shows it: grey when off, white when on, green when matched, grey again when a tune failed. Holding TUNE puts back the band's stored match, with no carrier, when it has one; else it starts a tune at the band's tune step ("Tuning at tune step: TUNE stops", or "Tuning, lowest power" at step 1), and any press of TUNE stops it. The tune ends "Matched", or "Bypassed:" and the reason. On HF, use an external tuner or a band your antenna already matches. <!-- TX -->
 - The SWR trip's lowest setting is 2, and there is no off. <!-- TX -->
 - Auto-call (hold NUM 1) has no texts stored yet and says so.
 - On a radio that isn't a PMR-171, the radio asks at start-up: "Is this radio a PMR-171?", showing the model it has saved. The knob picks, MENU or a press answers. If you say no, it asks "Enable TX at your own risk?". Both start on No, so two presses leave the radio receive only. The answer is kept in Settings › System › Model check. The filter and power tables are only filled in for the PMR-171.
