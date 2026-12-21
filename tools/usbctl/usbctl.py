@@ -77,11 +77,15 @@ KEY_LIST, LOG_GET, LOG_REC, LOG_END = 0xA0, 0x68, 0x69, 0x6A   # firmware/oproto
 RX_ITEMS = {"hp_vol": 488, "agc": 375, "agc_thresh": 376, "nb": 76, "nr": 161, "fm_sql": 304}   # R5 (settings.c)
 CTCSS_ROWS = (302, 307)                        # FM TX tone, FM RX tone (settings.c): R6 reads them by SET_GET only
 CAT_QUERY_D0 = {0x54} | set(range(0x55, 0x5A)) | set(range(0x60, 0x65))   # with d0 0 only: queries
-CAT_SET = ({0x08, 0x09, 0x0A, 0x0D, 0x0E, 0x0F, 0x10, 0x1C, 0x1D, 0x26, 0x28, 0x29, 0x2A, 0x39, 0x42, 0x49, 0x52}
+CAT_SET = ({0x08, 0x09, 0x0A, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x1C, 0x1D, 0x26, 0x28, 0x29, 0x2A, 0x39, 0x42, 0x49, 0x52}
            | set(range(0x13, 0x1B)) | set(range(0x1E, 0x21)) | set(range(0x22, 0x26)) | {0x2F, 0x30, 0x31, 0x32, 0x33}
            | {0x35, 0x36, 0x37})
 CAT_TX = {0x00}                  # and 0x07 d0 0, 0x21 d0 2: key-ups, --tx only
 CAT_UNKNOWN = 0xF0               # L6's unknown command (above CAT_CMD_MAX: echoed), raw frames only
+CAT_IDENTIFY = 0xF0              # the same byte on tuner-bit firmware (#261): "OPMR" + layout version, a read
+CAT_QUERY = {0x27, 0x53, 0x66, CAT_IDENTIFY}   # device type, model byte, model and tick, identify: no data
+CAT_BFM = {0x02: (0, 1, 2), 0x03: None, 0x04: None, 0x05: (1,)}   # broadcast FM: ours echoes or drops, acts on none
+                                               # (cat_dispatch.c remap and handle); None: no data byte
 
 
 class Refused(Exception):
@@ -108,6 +112,14 @@ def cat_guard(out: bytes, tx: bool) -> int:
     cmd, d = out[5], out[6:-2]
     if cmd in CAT_READ:
         return cmd
+    if cmd in CAT_QUERY:
+        if not d:
+            return cmd
+        raise Refused(f"CAT 0x{cmd:02X} only as a query with no data")
+    if cmd in CAT_BFM:
+        if (not d) if CAT_BFM[cmd] is None else (len(d) == 1 and d[0] in CAT_BFM[cmd]):
+            return cmd
+        raise Refused(f"CAT 0x{cmd:02X} only as {CAT_BFM[cmd] or 'no data'}")
     if cmd in CAT_CHAN_READ:
         if len(d) == 2:
             return cmd
@@ -190,7 +202,9 @@ def link_guard(data: bytes, tx: bool) -> int:
     raise Refused(f"link type 0x{mtype:02X} is never sent by this runner")
 
 
-RIG_ARGS = {"F": 1, "f": 0, "M": 2, "m": 0, "V": 1, "v": 0, "S": 2, "s": 0, "t": 0, "T": 1}
+RIG_ARGS = {"F": 1, "f": 0, "M": 2, "m": 0, "V": 1, "v": 0, "S": 2, "s": 0, "t": 0, "T": 1, "l": 1, "L": 2, "u": 1,
+            "U": 2}
+RIG_LEVELS_READ = {"STRENGTH", "RAWSTR", "RFPOWER", "RFPOWER_METER", "SWR"}   # `l`: reads only
 
 
 def rig_guard(args, tx: bool) -> None:
@@ -202,6 +216,13 @@ def rig_guard(args, tx: bool) -> None:
         n = RIG_ARGS[c]
         if i + n > len(args) - 1:
             raise Refused(f"rigctl {c} needs {n} argument(s)")
+        if c == "l" and args[i + 1] not in RIG_LEVELS_READ:
+            raise Refused(f"rigctl l {args[i + 1]} is never sent by this runner")
+        if c == "L" and not (args[i + 1] == "RFPOWER" and re.fullmatch(r"(0|1)(\.[0-9]+)?", args[i + 2])
+                             and 0 < float(args[i + 2]) <= 1):
+            raise Refused("rigctl L: only RFPOWER, above 0 and at most 1")
+        if c in "uU" and args[i + 1] != "TUNER" or c == "U" and args[i + 2] not in ("0", "1"):
+            raise Refused("rigctl u/U: only TUNER, set 0 or 1 (CAT 0x21 d0 0/1, a short TUNE press)")
         if c == "T" and args[i + 1] != "0" and not (tx and args[i + 1] == "1"):
             raise Refused("rigctl T 1 keys TX: only with --tx")
         i += 1 + n
@@ -767,7 +788,12 @@ CW = {0x2F: ("key mode", 0, 2, 1, 0, 0, 2, 0, 2, 21), 0x30: ("sidetone gain", 0,
       0x35: ("keyer speed", 5, 48, 1, 0, 5, 48, 5, 48, 26), 0x08: ("keyer speed (0x08)", 5, 48, 1, 0, 5, 48, 5, 48, 26),
       0x36: ("decoder", 0, 1, 1, 0, 0, 1, 0, 1, 27), 0x37: ("decoder threshold", 1, 50, 1, 0, 1, 50, 1, 50, 28)}
 SPEC = {0x23: ("reference level", 1, 20, 1, 0, 1, 20, 1, 20, 15), 0x24: ("spectrum speed", 1, 31, 1, 0, 1, 31, 1, 31, 16)}
-PANEL = {**LEVELS, **CW, **SPEC}
+# R12: the levels no other row sends; the 0x2E bytes 2-5 of cat_dispatch.h, bass and treble rxpanel.c's RXP_BAS, RXP_TRB
+GAP_LEVELS = {0x0F: ("mic gain", 0, 100, 1, 0, 0, 100, 0, 100, 2),
+              0x10: ("compression", 0, 14, 1, 0, 0, 14, 0, 14, 3),         # 0x2E reads (d0 - 1) + 1
+              0x11: ("bass", 0, 40, 1, -20, -20, 20, -20, 20, 4),
+              0x12: ("treble", 0, 40, 1, -20, -20, 20, -20, 20, 5)}
+PANEL = {**LEVELS, **CW, **SPEC, **GAP_LEVELS}
 RFG_B_MAX = 48
 
 
@@ -1987,7 +2013,140 @@ def row_X(ctx):
     return ctx.fails == 0 and done > 0, figs
 
 
-ROWS = {"R9": row_R9, "R1": row_R1, "R2": row_R2, "R3": row_R3, "R4": row_R4, "R7": row_R7, "R8": row_R8, "L1": row_L1,
+# --- R10-R12: Hamlib's levels and tuner, and the CAT commands no other row sends (remote-ctl-plan gaps 1 and 3) ---
+RAWSTR_MAX = 33                  # the patched driver's S-meter count, 1-33 (Hamlib pmr171-levels c2b2de2e3)
+RFPOWER_SETS = (0.05, 0.5, 1.0)  # radio-hamlib-1 row 4: the driver sends d0 5, 50, 100
+TUNER_BIT = 0x40                 # 0x0B d21 bit 6 on tuner-bit firmware (#261): the tuner on
+
+
+def row_R10(ctx):
+    """Hamlib's levels in receive: STRENGTH, RAWSTR (0-33) with CAT 0x2D d0 beside it (no TX bit, 0-33),
+    RFPOWER_METER 0, SWR 0 and `t` 0 (the probe's TX off too); then `L RFPOWER` 0.05, 0.5, 1.0, each read back by
+    `l RFPOWER` in the same rigctl and by the radio's step (link STATE, the probe) against cat_power_step; the start
+    step put back by STATE_SET."""
+    ok = n = 0
+    for _ in range(3):
+        o = ctx.rig("l", "STRENGTH", "l", "RAWSTR", "l", "RFPOWER_METER", "l", "SWR", "t")
+        with ctx.cat() as c:
+            m = c.send(0x2D)
+        st, raw, po, swr, ptt = int(float(o[0])), int(float(o[1])), float(o[2]), float(o[3]), int(o[4])
+        d0 = None if not m else m[0]
+        txrx = ctx.probe_read("txrx")
+        good = (0 <= raw <= RAWSTR_MAX and d0 is not None and not d0 & 0x80 and d0 <= RAWSTR_MAX and po == 0
+                and swr == 0 and ptt == 0 and txrx in (None, 0))
+        ok, n = ok + bool(ctx.rec("rig", "l STRENGTH RAWSTR RFPOWER_METER SWR, t; CAT 0x2D d0; probe txrx", "",
+                                  f"{st} {raw} {po} {swr} {ptt}; {d0}; {txrx}", good,
+                                  "RAWSTR and 0x2D are read apart: each in range, not compared")), n + 1
+    with ctx.link(control=False) as k:
+        st0 = k.state()["power_step"]
+    try:
+        for v in RFPOWER_SETS:
+            back = float(ctx.rig("L", "RFPOWER", v, "l", "RFPOWER")[-1])
+            want = {cat_power_step(0, round(v * 100)), cat_power_step(1, round(v * 100))}
+            with ctx.link(control=False) as k:
+                got = k.state()["power_step"]
+            lvl = ctx.probe_read("step")
+            good = abs(back - v) < 0.005 and got in want and (lvl is None or STEPS - lvl == got)
+            ok, n = ok + bool(ctx.rec("rig", "L RFPOWER, l RFPOWER; STATE step; probe 25 - power_level", v,
+                                      f"{back}; {got}; {'' if lvl is None else STEPS - lvl}", good,
+                                      f"want step in {sorted(want)}")), n + 1
+    finally:
+        if st0:
+            with ctx.link() as k:
+                back = k.state_set(step=st0)["power_step"]
+            ctx.rec("link", "step restored", st0, back, back == st0)
+    return ok == n and ctx.fails == 0, f"{ok}/{n} level reads and RFPOWER sets, step restored"
+
+
+def tuner_bit(c):
+    return 1 if c.status()["raw"][21] & TUNER_BIT else 0
+
+
+def row_R11(ctx):
+    """Hamlib's TUNER: `u TUNER` against CAT 0x0B d21 bit 6, then `U TUNER` to the state it has (no press), the other state and back (the driver
+    sends CAT 0x21 d0 0/1, a short TUNE press; rig_guard never lets 2 or a vfo op through), each read by the bit and
+    a fresh rigctl's `u TUNER`, with TX off after each press (0x0B d0, the probe). Needs firmware that reports the
+    bit: CAT 0xF0 replies "OPMR" and layout 1 or later (tuner-bit, #261)."""
+    with ctx.cat() as c:
+        ident = c.send(CAT_IDENTIFY)
+        if not ident or ident[:4] != b"OPMR" or len(ident) < 5 or ident[4] < 1:
+            ctx.rec("cat", "0xF0 identify", "", "" if ident is None else ident.hex(), False,
+                    "this firmware reports no tuner state")
+            return False, "not run: the firmware reports no tuner state (CAT 0xF0, tuner-bit #261)"
+        b0 = cur = tuner_bit(c)
+    ok = n = 0
+    u = int(ctx.rig("u", "TUNER")[-1])
+    ok, n = ok + bool(ctx.rec("rig", "u TUNER; 0x0B d21 bit 6", "", f"{u}; {b0}", u == b0)), n + 1
+    try:
+        for want in (b0, 1 - b0, b0):    # first a set to the state it has: no press (radio-hamlib-1 row 8)
+            ctx.rig("U", "TUNER", want)
+            with ctx.cat() as c:
+                s = c.status()
+            cur = 1 if s["raw"][21] & TUNER_BIT else 0
+            u = int(ctx.rig("u", "TUNER")[-1])
+            txrx = ctx.probe_read("txrx")
+            good = cur == want and u == want and s["tx"] == 0 and txrx in (None, 0)
+            ok, n = ok + bool(ctx.rec("rig", "U TUNER; 0x0B d21 bit 6; u TUNER; TX off (0x0B d0, probe)", want,
+                                      f"{cur}; {u}; {s['tx']}/{txrx}", good)), n + 1
+    finally:
+        if cur != b0:
+            ctx.rig("U", "TUNER", b0)
+            with ctx.cat() as c:
+                back = tuner_bit(c)
+            ctx.rec("rig", "tuner restored", b0, back, back == b0)
+    return ok == n and ctx.fails == 0, f"{ok}/{n} tuner reads and presses, start state {b0} kept"
+
+
+def row_R12(ctx):
+    """The CAT commands no other row sends (remote-ctl-plan gap 3): 0x0F mic, 0x10 compression, 0x11 bass, 0x12
+    treble by 0x2E (bytes 2-5); 0x19 NR, 0x1A NB by 0x0B d12 (NR on 1, else NB on 2, else 0: cat_status.c); 0x18
+    put back on the filter path 0x0B d15 shows (the firmware takes path d0 - 1); 0x27, 0x53, 0x66 and 0xF0 replies;
+    broadcast FM 0x02-0x05, which ours echoes or drops and never acts on, with 0x0B d0-d16 unchanged. Not sent:
+    0x1D (needs a band-to-frequency table), 0x22 (its wire-to-code order, cat_dispatch.h, not traced here), 0x39
+    (its 512-byte reply is no CAT frame this runner parses)."""
+    with ctx.cat() as c:
+        ok, n = cat_sweep(ctx, c, GAP_LEVELS)
+        s0 = c.status()["raw"]
+        try:
+            for cmd, v, want in ((0x19, 1, (1,)), (0x19, 0, (0, 2)), (0x1A, 1, (2,)), (0x1A, 0, (0,))):
+                echo = c.send(cmd, bytes([v]))
+                got = c.status()["raw"][12]
+                ok, n = ok + bool(ctx.rec("cat", f"0x{cmd:02X} {'NR' if cmd == 0x19 else 'NB'}, 0x0B d12", v, got,
+                                          echo is not None and got in want, f"want {want}")), n + 1
+        finally:
+            if s0[12] in (1, 2):
+                c.send(0x19 if s0[12] == 1 else 0x1A, b"\x01")
+            back = c.status()["raw"][12]
+            ctx.rec("cat", "NR, NB restored, 0x0B d12", s0[12], back, back == s0[12],
+                    "NB under NR on is not readable: left off" if s0[12] == 1 else "")
+        echo = c.send(0x18, bytes([s0[15] + 1]))
+        got = c.status()["raw"][15]
+        ok, n = ok + bool(ctx.rec("cat", "0x18 its own filter path, 0x0B d15", s0[15] + 1, got,
+                                  echo is not None and got == s0[15])), n + 1
+        dev, model, tick, ident = c.send(0x27), c.send(0x53), c.send(0x66), c.send(CAT_IDENTIFY)
+        ok, n = ok + bool(ctx.rec("cat", "0x27 device type", "", "" if dev is None else dev.hex(),
+                                  dev is not None and dev[:1] == b"\x00")), n + 1
+        good = bool(model) and tick is not None and len(tick) == 5 and tick[:1] == model[:1]
+        ok, n = ok + bool(ctx.rec("cat", "0x53 model byte, 0x66 id and tick", "",
+                                  f"{'' if model is None else model.hex()} {'' if tick is None else tick.hex()}",
+                                  good, "the byte must match; its value is logged, not checked")), n + 1
+        ctx.rec("cat", "0xF0 identify", "", "" if ident is None else ident.hex(), None, "logged")
+        b0 = c.status()["raw"]
+        for cmd, data, answers in ((0x02, b"\x00", True), (0x02, b"\x01", False), (0x02, b"\x02", False),
+                                   (0x03, b"", True), (0x04, b"", False), (0x05, b"\x01", True)):
+            got = c.send(cmd, data, timeout=0.6)
+            ok, n = ok + bool(ctx.rec("cat", f"0x{cmd:02X} broadcast FM", data.hex(),
+                                      "reply" if got is not None else "none", (got is not None) == answers)), n + 1
+        b1 = c.status()["raw"]
+        same = b1[:17] == b0[:17]
+        ok, n = ok + bool(ctx.rec("cat", "broadcast FM: 0x0B d0-d16 unchanged", b0[:17].hex(), b1[:17].hex(), same)), n + 1
+    for cmd, why in ((0x1D, "needs a band-to-frequency table"), (0x22, "wire-to-code order not traced here"),
+                     (0x39, "512-byte reply: not a CAT frame this runner parses")):
+        ctx.rec("cat", f"0x{cmd:02X}", "", "", None, f"not sent: {why}")
+    return ok == n and ctx.fails == 0, f"{ok}/{n} checks of the CAT gap commands, restored"
+
+
+ROWS = {"R10": row_R10, "R11": row_R11, "R12": row_R12, "R9": row_R9, "R1": row_R1, "R2": row_R2, "R3": row_R3, "R4": row_R4, "R7": row_R7, "R8": row_R8, "L1": row_L1,
         "L2": row_L2, "L3": row_L3, "L6": row_L6, "L7": row_L7, "L8": row_L8,
         "R5": row_R5, "R6": row_R6, "L4": row_L4, "L5": row_L5,
         "T1": row_T1, "T2": row_T2, "T3": row_T3, "T4": row_T4, "T5": row_T5, "X": row_X}

@@ -48,6 +48,8 @@ class FakeRadio:
                        (21, 1), (22, 8), (24, 75), (25, 5), (26, 20), (27, 1), (28, 32)):
             self.params[pos] = v
         self.rit = self.xit = 0
+        self.smeter, self.rfpower, self.tuner, self.blind_tuner = 18, 0.05, 1, False   # R10, R11
+        self.nr, self.nb, self.filt, self.model, self.ident = False, False, 2, 3, b"OPMR\x01"   # R11, R12
         self.hms, self.resets, self.down_until, self.never_back, self.level_fault = (12, 0, 0), 0, 0.0, False, False
 
     # --- TX
@@ -98,6 +100,8 @@ class FakeRadio:
         s[3:11] = struct.pack(">II", self.fa, self.fb)
         s[11] = self.vfo_b
         s[18:21] = bytes(self.hms)
+        s[12], s[15] = 1 if self.nr else 2 if self.nb else 0, self.filt
+        s[21] = self.tuner << 6 if self.ident else 0
         return bytes(s)
 
     def write(self, data):
@@ -131,6 +135,19 @@ class FakeRadio:
             return self.cat_reply(0x0B, self.status())
         if cmd == 0x2E:
             return self.cat_reply(0x2E, bytes(self.params))
+        if cmd == 0x2D:
+            return self.cat_reply(0x2D, bytes([self.smeter, 0]))
+        if cmd in (0x27, 0x53, 0x66, 0xF0):
+            r = {0x27: b"\x00", 0x53: bytes([self.model]), 0x66: bytes([self.model, 0, 0, 1, 2]), 0xF0: self.ident}[cmd]
+            return self.cat_reply(cmd, r) if r else self.cat_reply(cmd, d)
+        if cmd == 0x04 or cmd == 0x02 and d[:1] in (b"\x01", b"\x02"):
+            return
+        if cmd in (0x19, 0x1A):
+            setattr(self, "nr" if cmd == 0x19 else "nb", d[0] != 0)
+        elif cmd == 0x18:
+            self.filt = max(d[0] - 1, 0)
+        elif cmd == 0x21 and d[0] in (0, 1):
+            self.tuner ^= 1                  # a short TUNE press toggles, whatever d0 says
         if cmd in (0x41, 0x44):
             if struct.unpack(">H", d)[0] < 5:
                 self.cat_reply(cmd, bytes(26))
@@ -158,7 +175,7 @@ class FakeRadio:
         elif cmd == 0x1C:
             self.split = int(d[0] != 0)
         elif cmd == 0x28:
-            self.step = 1 + d[0] * 24 // 100
+            self.step = U.cat_power_step(0, d[0])
         elif cmd in (0x00, 0x07):
             if cmd == 0x00 or d[0] == 0:
                 self.key("cat")
@@ -168,6 +185,30 @@ class FakeRadio:
         elif cmd == 0x21 and d[0] == 2:
             self.key("tune")
         self.cat_reply(cmd, d)
+
+    def rigctl_rx(self, argv, **kw):
+        """rigctl with the patched driver: one process, one argv; U TUNER presses only to change the state
+        (blind_tuner: the old driver, which pressed on every set, as radio-hamlib-1 row 8 found)."""
+        a, out, i = argv[7:], [], 0
+        while i < len(a):
+            c = a[i]
+            if c == "l":
+                out.append({"STRENGTH": "60", "RAWSTR": str(min(self.smeter, 33)), "RFPOWER": f"{self.rfpower:.6f}",
+                            "RFPOWER_METER": "0.000000", "SWR": "0.000000"}[a[i + 1]])
+            elif c == "L":
+                self.rfpower = float(a[i + 2])
+                self.step = U.cat_power_step(0, round(self.rfpower * 100))
+            elif c == "u":
+                out.append(str(self.tuner))
+            elif c == "U":
+                if self.blind_tuner or int(a[i + 2]) != self.tuner:
+                    self.tuner ^= 1
+            elif c == "t":
+                out.append(str(int(self.tx)))
+            else:
+                raise AssertionError(c)
+            i += 1 + U.RIG_ARGS[c]
+        return U.subprocess.CompletedProcess(argv, 0, "\n".join(out) + "\n", "")
 
     def state(self):
         return struct.pack("<IIBBHHBhh", self.fa, self.fa, U.CAT_TO_LINK.get(self.ma, 6), 0, 2400, 0, self.step,
@@ -294,7 +335,7 @@ def rig(tmp_path):
         out = io.StringIO()
         code = U.main(list(argv) + ["--run", str(tmp_path / "run"), "--port", "fake"],
                       opener=lambda path: FakePort(radio), clock=clock, sleep=clock.sleep, out=out,
-                      probe=FakeProbe(radio) if probe else None)
+                      probe=FakeProbe(radio) if probe else None, rig_run=radio.rigctl_rx)
         return code, out.getvalue()
     return radio, run
 
@@ -331,6 +372,54 @@ def test_link_and_rig_guards():
     with pytest.raises(U.Refused):
         U.raw_guard(U.cat_frame(0x0C, b"\x00")[:-1])
     U.rig_guard(["F", "7074000", "M", "USB", "0", "T", "0"], tx=False)
+
+
+def test_level_and_tuner_guards():
+    for args in (["L", "AF", "0.5"], ["L", "RFPOWER", "1.5"], ["L", "RFPOWER", "0"], ["L", "RFPOWER", "-0.1"],
+                 ["l", "KEYSPD"], ["U", "TUNER", "2"], ["U", "NB", "1"], ["u", "NB"], ["G", "TUNE"]):
+        with pytest.raises(U.Refused):
+            U.rig_guard(args, tx=True)
+    U.rig_guard(["l", "RAWSTR", "l", "SWR", "L", "RFPOWER", "0.05", "u", "TUNER", "U", "TUNER", "1"], tx=False)
+    for cmd, data in ((0x27, b""), (0x53, b""), (0x66, b""), (0xF0, b""), (0x02, b"\x02"), (0x03, b""), (0x04, b""),
+                      (0x05, b"\x01"), (0x11, b"\x14"), (0x12, b"\x14")):
+        assert U.cat_guard(U.cat_frame(cmd, data), tx=False) == cmd
+    for cmd, data in ((0x27, b"\x01"), (0x53, b"\x01"), (0x02, b"\x03"), (0x03, b"\x00"), (0x05, b"\x00"), (0x21, b"\x02")):
+        with pytest.raises(U.Refused):
+            U.cat_guard(U.cat_frame(cmd, data), tx=False)
+
+
+@pytest.mark.parametrize("row", ["R10", "R11", "R12"])
+def test_level_rows_pass(rig, row):
+    radio, run = rig
+    radio.nr, radio.step = True, 7
+    code, out = run(row, "--paths", "cat,link,rig")
+    assert code == 0, out
+    assert out.startswith(row + " pass"), out
+    assert radio.keyups == 0 and radio.tuner == 1 and radio.step == 7 and radio.nr
+    assert not any(k == "cat" and (m in (0x00, 0x0C) or m == 0x21 and p[:1] == b"\x02") for k, m, p in radio.sent)
+
+
+@pytest.mark.parametrize("fault", ["smeter", "blind_tuner", "no_bit", "bfm_acts"])
+def test_level_rows_catch_faults(rig, fault):
+    radio, run = rig
+    row = {"smeter": "R10", "blind_tuner": "R11", "no_bit": "R11", "bfm_acts": "R12"}[fault]
+    if fault == "smeter":
+        radio.smeter = 0x85                  # a TX bit in receive
+    elif fault == "blind_tuner":
+        radio.blind_tuner = True             # the old driver: radio-hamlib-1 row 8's inversion
+    elif fault == "no_bit":
+        radio.ident = b""                    # firmware before tuner-bit: 0xF0 only echoes
+    else:
+        on_cat = radio.on_cat
+
+        def acts(cmd, d):
+            if cmd == 0x05:
+                radio.fa += 1000
+            return on_cat(cmd, d)
+        radio.on_cat = acts
+    code, out = run(row, "--paths", "cat,link,rig")
+    assert code != 0 and out.startswith(row + " FAIL"), out
+    assert radio.keyups == 0 and radio.tuner == 1
 
 
 # --- receive rows on the fake radio
