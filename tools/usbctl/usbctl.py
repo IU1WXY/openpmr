@@ -7,7 +7,7 @@ Paths: Hamlib (`rigctl -m 40001`), the stock CAT frames (tools/rx-trial.py's fra
 (rx-trial's hello; firmware/oproto/oproto.h), and probe reads (`tools/swd/run.py symbol`). The probe checks, it
 never controls. Each row writes DIR/ROW-STAMP.csv (one line per check) and DIR/ROW-STAMP.frames.jsonl (the link's
 frames), prints one summary line and appends it to DIR/summary.txt. Exit 0 pass, 1 fail, 2 stopped (see the
-loud line), 3 refused before anything was sent.
+loud line), 3 refused before anything was sent, 4 skipped (a gate the firmware doesn't answer: R11).
 
 Every frame and command is checked on the bytes that go out (cat_guard, link_guard, raw_guard, rig_guard):
 the plan's never-sent commands (power off, model, region and calibration writes, channel writes and wipes,
@@ -92,6 +92,10 @@ CAT_BFM = {0x02: (0, 1, 2), 0x03: None, 0x04: None, 0x05: (1,)}   # broadcast FM
 
 class Refused(Exception):
     """The runner refused before sending (exit 3)."""
+
+
+class Skipped(Exception):
+    """The row did not run: its gate got no answer, nothing it tests was sent (exit 4)."""
 
 
 class Stop(Exception):
@@ -911,7 +915,8 @@ CW = {0x2F: ("key mode", 0, 2, 1, 0, 0, 2, 0, 2, 21), 0x30: ("sidetone gain", 0,
       0x36: ("decoder", 0, 1, 1, 0, 0, 1, 0, 1, 27), 0x37: ("decoder threshold", 1, 50, 1, 0, 1, 50, 1, 50, 28)}
 SPEC = {0x23: ("reference level", 1, 20, 1, 0, 1, 20, 1, 20, 15), 0x24: ("spectrum speed", 1, 31, 1, 0, 1, 31, 1, 31, 16)}
 # R12: the levels no other row sends; the 0x2E bytes 2-5 of cat_dispatch.h, bass and treble rxpanel.c's RXP_BAS, RXP_TRB
-GAP_LEVELS = {0x0F: ("mic gain", 0, 100, 1, 0, 0, 100, 0, 100, 2),
+GAP_LEVELS = {0x0F: ("mic gain", 0, 100, 1, 0, 0, 100, 2, 99, 2),     # the Mic gain row's 2-99 (glue CAT_MIC_GAIN,
+              # uhsdr_board.h MIC_GAIN_MIN/MAX): 0 reads 2, 100 reads 99 (radio-rx-6)
               0x10: ("compression", 0, 14, 1, 0, 0, 14, 0, 14, 3),         # 0x2E reads (d0 - 1) + 1
               0x11: ("bass", 0, 40, 1, -20, -20, 20, -20, 20, 4),
               0x12: ("treble", 0, 40, 1, -20, -20, 20, -20, 20, 5)}
@@ -2171,7 +2176,7 @@ def row_R10(ctx):
                 got = k.state()["power_step"]
             lvl = ctx.probe_read("step")
             good = abs(back - v) < 0.005 and got in want and (lvl is None or STEPS - lvl == got)
-            ok, n = ok + bool(ctx.rec("rig", "L RFPOWER, l RFPOWER; STATE step; probe 25 - power_level", v,
+            ok, n = ok + bool(ctx.rec("rig", f"L RFPOWER, l RFPOWER; STATE step; probe {STEPS} - power_level", v,
                                       f"{back}; {got}; {'' if lvl is None else STEPS - lvl}", good,
                                       f"want step in {sorted(want)}")), n + 1
     finally:
@@ -2193,7 +2198,11 @@ def row_R11(ctx):
     bit: CAT 0xF0 replies "OPMR" and layout 1 or later (tuner-bit, #261)."""
     with ctx.cat() as c:
         ident = c.send(CAT_IDENTIFY)
-        if not ident or ident[:4] != b"OPMR" or len(ident) < 5 or ident[4] < 1:
+        if not ident:                    # none, or an echo with no data: firmware before tuner-bit (radio-rx-6)
+            ctx.rec("cat", "0xF0 identify", "", "" if ident is None else "echo, no data", None,
+                    "no identify answer: R11 skipped, no tuner command sent")
+            raise Skipped("no answer to CAT 0xF0 identify (tuner-bit #261 not on this image): no tuner command sent")
+        if ident[:4] != b"OPMR" or len(ident) < 5 or ident[4] < 1:
             ctx.rec("cat", "0xF0 identify", "", "" if ident is None else ident.hex(), False,
                     "this firmware reports no tuner state")
             return False, "not run: the firmware reports no tuner state (CAT 0xF0, tuner-bit #261)"
@@ -2231,22 +2240,33 @@ def row_R12(ctx):
     with ctx.cat() as c:
         ok, n = cat_sweep(ctx, c, GAP_LEVELS)
         s0 = c.status()["raw"]
+        fm = s0[1] == CAT_READS.get(CAT_FM, CAT_FM)   # no DSP state in FM: NR stays off (menu glue UK_MENU_DSP_MODE)
         try:
-            for cmd, v, want in ((0x19, 1, (1,)), (0x19, 0, (0, 2)), (0x1A, 1, (2,)), (0x1A, 0, (0,))):
+            for cmd, v, want in ((0x19, 1, (0,) if fm else (1,)), (0x19, 0, (0, 2)), (0x1A, 1, (2,)), (0x1A, 0, (0,))):
                 echo = c.send(cmd, bytes([v]))
                 got = c.status()["raw"][12]
                 ok, n = ok + bool(ctx.rec("cat", f"0x{cmd:02X} {'NR' if cmd == 0x19 else 'NB'}, 0x0B d12", v, got,
-                                          echo is not None and got in want, f"want {want}")), n + 1
+                                          echo is not None and got in want,
+                                          f"want {want}" + (", FM: no NR" if fm and cmd == 0x19 and v else ""))), n + 1
         finally:
             if s0[12] in (1, 2):
                 c.send(0x19 if s0[12] == 1 else 0x1A, b"\x01")
             back = c.status()["raw"][12]
             ctx.rec("cat", "NR, NB restored, 0x0B d12", s0[12], back, back == s0[12],
                     "NB under NR on is not readable: left off" if s0[12] == 1 else "")
-        echo = c.send(0x18, bytes([s0[15] + 1]))
-        got = c.status()["raw"][15]
-        ok, n = ok + bool(ctx.rec("cat", "0x18 its own filter path, 0x0B d15", s0[15] + 1, got,
-                                  echo is not None and got == s0[15])), n + 1
+        # 0x18 d0 p: the next path the mode has from p - 1 up (stock 0x0805143c, bw-cat-trace), so p itself when the
+        # mode has it, and 0x0B d15 reads it as sent (cat-fill): one up reads above the start, the start reads back
+        try:
+            if s0[15] < 87:
+                echo = c.send(0x18, bytes([s0[15] + 1]))
+                got = c.status()["raw"][15]
+                ok, n = ok + bool(ctx.rec("cat", "0x18 one path up, 0x0B d15", s0[15] + 1, got,
+                                          echo is not None and got > s0[15], f"want over {s0[15]}")), n + 1
+        finally:
+            echo = c.send(0x18, bytes([s0[15]]))
+            got = c.status()["raw"][15]
+            ok, n = ok + bool(ctx.rec("cat", "0x18 its own filter path, 0x0B d15", s0[15], got,
+                                      echo is not None and got == s0[15], f"want {s0[15]}")), n + 1
         dev, model, tick, ident = c.send(0x27), c.send(0x53), c.send(0x66), c.send(CAT_IDENTIFY)
         ok, n = ok + bool(ctx.rec("cat", "0x27 device type", "", "" if dev is None else dev.hex(),
                                   dev is not None and dev[:1] == b"\x00")), n + 1
@@ -2329,6 +2349,8 @@ def main(argv=None, **inject) -> int:
         code, word = (0, "pass") if ok and ctx.fails == 0 else (1, "FAIL")
     except Refused as e:
         code, word, figs = 3, "refused", str(e)
+    except Skipped as e:
+        code, word, figs = 4, "skipped", str(e)
     except Stop as e:
         code, word, figs = 2, "STOPPED", loud(ctx, str(e))
     except Exception as e:       # a lost link, a refusal, or a bug: a TX row unkeys on every path first

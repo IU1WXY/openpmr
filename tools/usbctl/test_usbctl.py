@@ -46,6 +46,7 @@ class FakeRadio:
         self.settings.update({488: [73, 50, 80], 375: [2, 0, 5], 376: [20, -20, 120], 76: [0, 0, 15], 161: [160, 1, 200],
                               304: [12, 0, 20], 302: [0, 0, 56], 307: [0, 0, 56]})
         self.params = bytearray(30)
+        self.params[2] = 15                  # mic gain: the Mic gain row holds 2-99, never 0 (radio-rx-6 started at 15)
         for pos, v in ((0, 16), (1, 23), (6, 40), (7, 40), (8, 12), (9, 3), (11, 160), (13, 15), (15, 10), (16, 20),
                        (21, 1), (22, 8), (24, 75), (25, 5), (26, 20), (27, 1), (28, 32)):
             self.params[pos] = v
@@ -151,9 +152,10 @@ class FakeRadio:
         if cmd == 0x04 or cmd == 0x02 and d[:1] in (b"\x01", b"\x02"):
             return
         if cmd in (0x19, 0x1A):
-            setattr(self, "nr" if cmd == 0x19 else "nb", d[0] != 0)
+            if not (cmd == 0x19 and self.ma == U.CAT_READS.get(U.CAT_FM, U.CAT_FM)):   # no NR in FM
+                setattr(self, "nr" if cmd == 0x19 else "nb", d[0] != 0)
         elif cmd == 0x18:
-            self.filt = max(d[0] - 1, 0)
+            self.filt = min(max(d[0], 1), 87)   # the next path from d0 - 1 up: every path applies here
         elif cmd == 0x21 and d[0] in (0, 1):
             self.tuner ^= 1                  # a short TUNE press toggles, whatever d0 says
         if cmd in (0x41, 0x44):
@@ -414,6 +416,27 @@ def test_level_rows_pass(rig, row):
     assert not any(k == "cat" and (m in (0x00, 0x0C) or m == 0x21 and p[:1] == b"\x02") for k, m, p in radio.sent)
 
 
+@pytest.mark.parametrize("ident", [None, b""])
+def test_R11_skips_without_identify(rig, ident):
+    radio, run = rig
+    radio.ident = ident                      # radio-rx-6: usb-rerun-22dec gave 0xF0 no answer
+    if ident is None:
+        on_cat = radio.on_cat
+        radio.on_cat = lambda cmd, d: None if cmd == 0xF0 else on_cat(cmd, d)
+    code, out = run("R11", "--paths", "cat,link,rig")
+    assert code == 4 and out.startswith("R11 skipped: no answer to CAT 0xF0"), out
+    assert not any(m == 0x21 for k, m, p in radio.sent if k == "cat") and radio.tuner == 1
+
+
+def test_mic_gain_ends_and_R12_in_fm(rig):
+    assert [U.level_read(0x0F, d) for d in (0, 1, 2, 50, 99, 100, 101)] == [2, 2, 2, 50, 99, 99, 99]
+    radio, run = rig
+    radio.ma, radio.filt = U.CAT_READS.get(U.CAT_FM, U.CAT_FM), 1   # radio-rx-6: FM, path 1
+    code, out = run("R12", "--paths", "cat,link,rig")
+    assert code == 0 and out.startswith("R12 pass"), out
+    assert radio.filt == 1 and not radio.nr
+
+
 @pytest.mark.parametrize("fault", ["smeter", "blind_tuner", "no_bit", "bfm_acts"])
 def test_level_rows_catch_faults(rig, fault):
     radio, run = rig
@@ -423,7 +446,7 @@ def test_level_rows_catch_faults(rig, fault):
     elif fault == "blind_tuner":
         radio.blind_tuner = True             # the old driver: radio-hamlib-1 row 8's inversion
     elif fault == "no_bit":
-        radio.ident = b""                    # firmware before tuner-bit: 0xF0 only echoes
+        radio.ident = b"OPMR\x00"            # answers, but layout 0: no tuner bit
     else:
         on_cat = radio.on_cat
 
