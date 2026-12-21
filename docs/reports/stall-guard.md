@@ -60,6 +60,16 @@ Not built: `firmware-pmr171` is left to the coordinator.
 
 - `docs/reports/watchdog.md` and any doc that says a stalled keyed main loop waits for the IWDG: not searched.
 
+## Review fixes (stall-guard-2, review of 9b755204; code in 27e5230d)
+
+1. Priority-0 hang (medium): fixed by the IWDG, not a timer. Nothing outranks priority 0 but the faults and NMI, so a timer above the SAI DMA and SPI2 needs those moved to 1 (`Src/dma.c:75-87`, `Src/spi.c:229`), and their timing can't be measured without the radio; it would still miss a hang with interrupts off. Instead `Pmr171Fault_WdgKeyed` (`pmr171_fault.c`) sets the reload to 156 at /256 (about 1.25 s at 32 kHz; the LSI's spread on this unit is not known) when the key-up's latch is set (`Pmr171TxSwitch_KeyOps`), and back to 0xFFF (about 32 s) after the unkey's steps. Same prescaler, only the reload changes. Costs: a hang there resets with no stall record (the IWDG writes none); TX off is the reset's (pins and DACs), so expander 2 bits 3 and 4 stay as they were until the boot; each key-up and unkey waits out an IWDG update (about 5 LSI periods); with lost ticks a keyed pass longer than 1.25 s of real time resets though the guard counted under 1 s. `Pmr171Fault_Reset` now waits out an update under way and refreshes after writing /4, else what a keyed 1.25 s had left would run at /4 (a few ms).
+2. Pins before I2C (medium): `Pmr171TxProtect_PaOff` drops PB1 and PA9 right after the PA bias DAC, before the expander writes. It is the one TX-off of the trips and the faults (`FaultOff` and the trip branch both call it). Test: `test_txprotect` `test_paoff_pins_first` failed before it (line 996).
+3. Keyed until the steps ran (low): `Pmr171TxSwitch_Keyed` reads its own flag, set with the latch and cleared by `Pmr171TxSwitch_Ran` at `Pmr171TxSwitch_Run`'s end once `UnkeyOps` built the unkey; the latch itself still clears when the steps are built, as other callers need. Test: `test_fault` `t_keyed_until_run` (from the glue's text: the glue isn't built on the host) failed before it (line 225).
+4. POWER held with BAND+ (low): not a risk. `UiAction_BandPlusHold` (`ui_driver.c:7690-7702`) sits under `#if !defined(PMR171_BOARD)`, so it isn't built for the PMR-171. Not fixed; no issue needed for this radio.
+5. SysTick entry never built: not settled here. A merge check (in `check-218`) held the machine past this job's budget, so `tools/build-uhsdr.sh firmware-pmr171` and the disassembly are left to the coordinator.
+
+Tests on 27e5230d: fault 10/10, txprotect 0 failed, txrefuse glue 47 checks 0 failed, tune glue 0 failed, keyup_ops 0 failures. `t_wdg_keyed` covers fix 1 on the host stub.
+
 ## Next
 
-- Run `tools/build-uhsdr.sh firmware-pmr171` in `~/Work/pmr171-wt/stall-guard` (submodules now there) and put its result line in the pull request's Checks.
+- Run `tools/build-uhsdr.sh firmware-pmr171` in `~/Work/pmr171-wt/stall-guard` on the branch's head, give text, data and bss, and disassemble the SysTick vector, stub and body (review finding 5); put the result line in the pull request's Checks.
