@@ -51,18 +51,18 @@ static int carries(unsigned mode, int lsb)
 int main(void)
 {
     /* the default: UHSDR's side by frequency was LSB (7 MHz); no pick yet: USB */
-    ts.digi_lsb = 1; sb_start(UK_MD_RTTY); CHECK(ts.digi_lsb == 0);
-    ts.digi_lsb = 1; sb_start(UK_MD_PSK);  CHECK(ts.digi_lsb == 0);
-    ts.cw_lsb = true; sb_start(UK_MD_CW);  CHECK(!ts.cw_lsb);
+    ts.digi_lsb = 1; sb_start(UK_MD_RTTY, df.tune_new); CHECK(ts.digi_lsb == 0);
+    ts.digi_lsb = 1; sb_start(UK_MD_PSK, df.tune_new);  CHECK(ts.digi_lsb == 0);
+    ts.cw_lsb = true; sb_start(UK_MD_CW, df.tune_new);  CHECK(!ts.cw_lsb);
     /* after a pick of LSB, LSB; a pick of USB, USB */
-    uk_sb_note(sb_mem, UK_MD_RTTY, 1); ts.digi_lsb = 0; sb_start(UK_MD_RTTY); CHECK(ts.digi_lsb == 1);
-    ts.digi_lsb = 1; sb_start(UK_MD_PSK); CHECK(ts.digi_lsb == 0);   /* PSK's own pick, not RTTY's */
+    uk_sb_note(sb_mem, UK_MD_RTTY, 1); ts.digi_lsb = 0; sb_start(UK_MD_RTTY, df.tune_new); CHECK(ts.digi_lsb == 1);
+    ts.digi_lsb = 1; sb_start(UK_MD_PSK, df.tune_new); CHECK(ts.digi_lsb == 0);   /* PSK's own pick, not RTTY's */
     /* round 5: CW has no side to pick: a note is not kept, and CW starts on its one side, the upper */
-    uk_sb_note(sb_mem, UK_MD_CW, 1); CHECK(sb_mem[UK_MD_CW] == 0); ts.cw_lsb = true; sb_start(UK_MD_CW); CHECK(!ts.cw_lsb);
+    uk_sb_note(sb_mem, UK_MD_CW, 1); CHECK(sb_mem[UK_MD_CW] == 0); ts.cw_lsb = true; sb_start(UK_MD_CW, df.tune_new); CHECK(!ts.cw_lsb);
     /* modes with no side, or kept in the demod, leave both flags */
     const unsigned other[] = { UK_MD_FM, UK_MD_AM, UK_MD_USB, UK_MD_FT8, UK_MD_APRS };
     for (unsigned i = 0; i < sizeof other / sizeof other[0]; i++) {
-        ts.digi_lsb = 1; ts.cw_lsb = true; sb_start(other[i]); CHECK(ts.digi_lsb == 1 && ts.cw_lsb);
+        ts.digi_lsb = 1; ts.cw_lsb = true; sb_start(other[i], df.tune_new); CHECK(ts.digi_lsb == 1 && ts.cw_lsb);
     }
     /* sb_now: the side each mode keeps, read where it lives; -1 when the demod isn't that mode's */
     ts.dmod_mode = DEMOD_DIGI; ts.digi_lsb = 1; CHECK(sb_now(UK_MD_RTTY) == 1 && sb_now(UK_MD_PSK) == 1);
@@ -113,10 +113,10 @@ int main(void)
     for (unsigned i = 0; i < UK_MODES; i++) sb_mem[i] = 0;
     pmr171_ft8_mode = 0; pmr171_decoder = 0;
     ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = DigitalMode_RTTY;
-    ts.digi_lsb = 1; sb_start(UK_MD_RTTY); CHECK(carries(UK_MD_RTTY, 0));          /* the first pick: USB */
+    ts.digi_lsb = 1; sb_start(UK_MD_RTTY, df.tune_new); CHECK(carries(UK_MD_RTTY, 0));          /* the first pick: USB */
     ts.dmod_mode = sb_set(UK_MD_RTTY, 1); CHECK(carries(UK_MD_RTTY, 1));           /* MODE key or Mode row: LSB */
     ts.digi_lsb = 0; CHECK(carries(UK_MD_RTTY, 0));                                /* UHSDR's menu: USB, noted */
-    ts.digi_lsb = 1; sb_start(UK_MD_RTTY); CHECK(carries(UK_MD_RTTY, 0));          /* so back in RTTY: USB */
+    ts.digi_lsb = 1; sb_start(UK_MD_RTTY, df.tune_new); CHECK(carries(UK_MD_RTTY, 0));          /* so back in RTTY: USB */
     w.mode = CAT_RM_DIGI; w.digi_lsb = 1; auto_lsb = 0;
     CHECK(Pmr171Cat_ModeApply(&w, 1) == 1 && carries(UK_MD_RTTY, 1));             /* CAT or STATE_SET names LSB */
     ts.digital_mode = DigitalMode_BPSK; ts.digi_lsb = 0; CHECK(carries(UK_MD_PSK, 0));
@@ -250,9 +250,9 @@ int main(void)
         for (unsigned i = 0; i < UK_MODES; i++) sb_mem[i] = 0;
         sb_auto = UK_MODES; pmr171_decoder = 0; pmr171_ft8_mode = 0;
         df.tune_new = 7080000u; ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = DigitalMode_RTTY; ts.digi_lsb = 1;
-        sb_start(UK_MD_RTTY); CHECK(ts.digi_lsb == 0 && Pmr171ModeKey_Now() == UK_MD_RTTY && sb_mem[UK_MD_RTTY] == 0);
+        sb_start(UK_MD_RTTY, df.tune_new); CHECK(ts.digi_lsb == 0 && Pmr171ModeKey_Now() == UK_MD_RTTY && sb_mem[UK_MD_RTTY] == 0);
         ts.digi_lsb = 1; CHECK(Pmr171ModeKey_Now() == UK_MD_RTTY && sb_mem[UK_MD_RTTY] == 2u);   /* LSB picked */
-        df.tune_new = 14080000u; ts.digi_lsb = 0; sb_start(UK_MD_RTTY); CHECK(ts.digi_lsb == 1);
+        df.tune_new = 14080000u; ts.digi_lsb = 0; sb_start(UK_MD_RTTY, df.tune_new); CHECK(ts.digi_lsb == 1);
     }
     printf("test_modekey_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;

@@ -64,7 +64,8 @@ static void set_mode(uint8_t dmod, uint8_t cw_lsb)
     /* sideband-free round 6: UHSDR's DIGI enable sets ts.digi_lsb by the frequency under the LSB/USB auto-select;
      * RTTY and PSK keep the user's side (as the CAT path, pmr171_cat_glue.c) */
     const uint8_t digi_lsb = ts.digi_lsb;
-    const bool en = RadioManagement_IsApplicableDemodMode(dmod);
+    /* sideband-auto-2 (review-239, finding 3): a stored LSB or USB is the user's pick, not refused by the auto-select */
+    const bool en = dmod == DEMOD_LSB || dmod == DEMOD_USB || RadioManagement_IsApplicableDemodMode(dmod);
     ts.digi_lsb = digi_lsb;
     if (en && (dmod != ts.dmod_mode || cw_lsb != ts.cw_lsb)) {
         ts.cw_lsb = cw_lsb;

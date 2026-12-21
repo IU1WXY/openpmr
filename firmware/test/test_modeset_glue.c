@@ -24,13 +24,19 @@ enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_
 #define FREQ_IQ_CONV_MODE_OFF 0
 #define BAND_MODE_10 9
 #define VFO_MEM_MODE_VFO_B 0x80
+#define MAX_BANDS 2
+/* UHSDR's (ui_configuration.h, radio_management.h): its own LSB/USB auto-select, for the real one below */
+#define AUTO_LSB_USB_ON 1
+#define AUTO_LSB_USB_60M 2
+#define USB_FREQ_THRESHOLD (10000000)
+#define BAND_MODE_60 1
 enum { VFO_A = 0, VFO_B = 1 };
 enum { DigitalMode_None = 0, DigitalMode_RTTY = 1, DigitalMode_BPSK = 2 };
 enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
 typedef struct { uint8_t band_mode; } BandInfo;
 static const BandInfo bands[2] = { { 0 }, { 1 } };
 static struct { uint8_t dmod_mode, digi_lsb, digital_mode, tune, txrx_mode, lsb_usb_auto_select, iq_freq_mode, vfo_mem_mode;
-                uint16_t demod_mode_disable; uint32_t flags1, flags2; bool cw_lsb; const BandInfo *band; } ts;
+                uint16_t demod_mode_disable; uint8_t cat_band_index; uint32_t flags1, flags2; bool cw_lsb; const BandInfo *band; } ts;
 static struct { uint32_t tune_new, tune_old; } df;
 static struct { struct { uint32_t dial_value; uint16_t decod_mode, digital_mode; } band[2]; } vfo[2];
 static struct { uint8_t first_time; } nr_params;
@@ -48,9 +54,21 @@ static void UiDriver_SetDemodMode(uint8_t d) { ts.dmod_mode = d; }
 static void UiDriver_FrequencyUpdateLOandDisplay(bool full) { (void)full; }
 static void Pmr171Ft8_SetMode(uint8_t v) { pmr171_ft8_mode = v; }
 /* UHSDR's side by frequency, which its DIGI enable used under the LSB/USB auto-select: LSB below 10 MHz */
-static uint8_t RadioManagement_SSB_AutoSideBand(uint32_t hz) { return hz < 10000000u ? DEMOD_LSB : DEMOD_USB; }
+/* sideband-auto-2: the band list for band_to and UHSDR's auto-select: below 10 MHz band 0, else band 1 */
+static const BandInfo *RadioManagement_GetBand(uint32_t hz) { return &bands[hz < 10000000u ? 0 : 1]; }
+static const BandInfo *band_file(uint32_t hz) { return RadioManagement_GetBand(hz); }
+static bool RadioManagement_IsGenericBand(const BandInfo *b) { (void)b; return false; }
+static uint8_t Pmr171UiKeys_BandMode(uint32_t hz) { (void)hz; return DEMOD_USB; }
+static void tune_to(uint64_t hz) { df.tune_new = (uint32_t)hz; }
+static uk_state_t st = { .lo = 100000u, .hi = 500000000u };
+static bool ready = true;
+uint32_t Pmr171ModeKey_SsbSide(uint32_t hz);
+uint16_t Pmr171ModeKey_SideAt(unsigned h, uint16_t dm, uint32_t hz);
+uint16_t Pmr171ModeKey_BandDemod(uint16_t dm, uint32_t hz);
 static void RadioManagement_SetDemodMode(uint8_t d) { ts.dmod_mode = d; }
 static bool is_vfo_b(void) { return (ts.vfo_mem_mode & VFO_MEM_MODE_VFO_B) != 0; }
+typedef uint8_t vfo_name_t;
+static vfo_name_t get_active_vfo(void) { return is_vfo_b() ? VFO_B : VFO_A; }
 /* the next three: UHSDR's digital mode box uses them off the PMR-171 only (the side it came from) */
 __attribute__((unused)) static bool is_ssb(uint8_t d) { return d == DEMOD_LSB || d == DEMOD_USB; }
 __attribute__((unused)) static bool RadioManagement_LSBActive(uint8_t d) { return d == DEMOD_LSB; }
@@ -83,7 +101,7 @@ static void reset(uint8_t region, uint32_t hz)
     ts.dmod_mode = DEMOD_USB; ts.digi_lsb = 0; ts.digital_mode = DigitalMode_None; ts.cw_lsb = false;
     ts.tune = 0; ts.txrx_mode = TRX_MODE_RX;
     ts.lsb_usb_auto_select = 1; ts.demod_mode_disable = 0; ts.flags1 = ts.flags2 = 0; ts.iq_freq_mode = 1;
-    ts.vfo_mem_mode = 0; ts.band = &bands[0];
+    ts.vfo_mem_mode = 0; ts.band = &bands[0]; ts.cat_band_index = 255;
     df.tune_new = df.tune_old = hz;
 }
 
@@ -276,6 +294,78 @@ int main(void)
     CHECK(Pmr171ModeKey_BandDemod(DEMOD_AM, 7074000u) == DEMOD_AM);
     reset(UM_RG_ITU2, 14200000u);
     CHECK(Pmr171ModeKey_Set(UK_MD_USB) == 1 && Pmr171ModeKey_BandDemod(DEMOD_LSB, 7150000u) == DEMOD_LSB);
+
+    /* sideband-auto-2 (review-239, finding 1): a frequency jump in SSTV across 10 MHz (keypad entry: band_to; CAT's
+     * frequency set and the link's STATE_SET: Pmr171UiKeys_TuneBand) lands on the table's side for the new band, the
+     * band memory's SSB side or not, and notes no pick; the user's pick then holds across jumps */
+    reset(UM_RG_ITU2, 14100000u);
+    ts.band = &bands[1];
+    CHECK(Pmr171ModeKey_Set(UK_MD_SSTV) == 1 && ts.dmod_mode == DEMOD_USB && df.tune_new == 14230000u);
+    vfo[VFO_A].band[0].dial_value = 7150000u; vfo[VFO_A].band[0].decod_mode = DEMOD_USB;
+    vfo[VFO_A].band[0].digital_mode = DigitalMode_None;
+    Pmr171UiKeys_TuneBand(3845000u);                                                            /* CAT, STATE_SET */
+    CHECK(df.tune_new == 3845000u && ts.band == &bands[0] && ts.dmod_mode == DEMOD_LSB);
+    CHECK(Pmr171ModeKey_Now() == UK_MD_SSTV && sb_mem[UK_MD_SSTV] == 0);
+    vfo[VFO_A].band[1].decod_mode = DEMOD_LSB;                                                  /* 20 m left in LSB */
+    band_to(14230000u, true);                                                                   /* keypad entry */
+    CHECK(df.tune_new == 14230000u && ts.band == &bands[1] && ts.dmod_mode == DEMOD_USB);
+    CHECK(Pmr171ModeKey_Now() == UK_MD_SSTV && sb_mem[UK_MD_SSTV] == 0);
+    vfo[VFO_A].band[0].decod_mode = DEMOD_FM;                                                   /* 80 m left in FM */
+    Pmr171UiKeys_TuneBand(3735000u);
+    CHECK(df.tune_new == 3735000u && ts.dmod_mode == DEMOD_LSB);
+    CHECK(Pmr171ModeKey_Now() == UK_MD_SSTV && sb_mem[UK_MD_SSTV] == 0);
+    CHECK(Pmr171ModeKey_Set(UK_MD_USB) == 1 && ts.dmod_mode == DEMOD_USB && sb_mem[UK_MD_SSTV] == 1u);   /* the pick */
+    Pmr171UiKeys_TuneBand(14230000u);
+    CHECK(ts.dmod_mode == DEMOD_USB && Pmr171ModeKey_Now() == UK_MD_SSTV);
+    Pmr171UiKeys_TuneBand(3845000u);
+    CHECK(ts.dmod_mode == DEMOD_USB && Pmr171ModeKey_Now() == UK_MD_SSTV && sb_mem[UK_MD_SSTV] == 1u);
+    /* plain SSB keeps its own mode on a jump */
+    reset(UM_RG_ITU2, 14200000u);
+    ts.band = &bands[1];
+    CHECK(Pmr171ModeKey_Set(UK_MD_USB) == 1);
+    vfo[VFO_A].band[0].decod_mode = DEMOD_LSB;
+    Pmr171UiKeys_TuneBand(7150000u);
+    CHECK(ts.dmod_mode == DEMOD_USB && Pmr171ModeKey_Now() == UK_MD_USB);
+
+    /* finding 2: the A/B swap in FT8 to a VFO B last left in LSB: FT8's own USB, no pick; the user's LSB pick holds;
+     * SSTV from 20 m to a VFO B dial on 80 m left in USB: the table's LSB, no pick */
+    reset(UM_RG_ITU2, 14074000u);
+    CHECK(Pmr171ModeKey_Set(UK_MD_FT8) == 1 && ts.dmod_mode == DEMOD_USB);
+    vfo[VFO_B].band[0].dial_value = 14200000u; vfo[VFO_B].band[0].decod_mode = DEMOD_LSB;
+    vfo[VFO_B].band[0].digital_mode = DigitalMode_None;
+    df.tune_old = df.tune_new;
+    RadioManagement_ToggleVfoAB();
+    CHECK(df.tune_new == 14200000u && ts.dmod_mode == DEMOD_USB);
+    CHECK(Pmr171ModeKey_Now() == UK_MD_FT8 && sb_mem[UK_MD_FT8] == 0);
+    CHECK(Pmr171ModeKey_Set(UK_MD_LSB) == 1 && ts.dmod_mode == DEMOD_LSB && sb_mem[UK_MD_FT8] == 2u);   /* the pick */
+    vfo[VFO_A].band[0].decod_mode = DEMOD_USB;
+    df.tune_old = df.tune_new;
+    RadioManagement_ToggleVfoAB();
+    CHECK(ts.dmod_mode == DEMOD_LSB && Pmr171ModeKey_Now() == UK_MD_FT8 && sb_mem[UK_MD_FT8] == 2u);
+    reset(UM_RG_ITU2, 14100000u);
+    CHECK(Pmr171ModeKey_Set(UK_MD_SSTV) == 1 && ts.dmod_mode == DEMOD_USB);
+    vfo[VFO_B].band[0].dial_value = 3845000u; vfo[VFO_B].band[0].decod_mode = DEMOD_USB;
+    df.tune_old = df.tune_new;
+    RadioManagement_ToggleVfoAB();
+    CHECK(df.tune_new == 3845000u && ts.dmod_mode == DEMOD_LSB);
+    CHECK(Pmr171ModeKey_Now() == UK_MD_SSTV && sb_mem[UK_MD_SSTV] == 0);
+
+    /* finding 3: UHSDR's LSB/USB auto-select takes the table's side, 60 m USB under "ON" and "60M" alike, and a
+     * channel's stored side (set_mode) stands against it */
+    reset(UM_RG_ITU2, 5357000u);
+    for (uint8_t a = AUTO_LSB_USB_ON; a <= AUTO_LSB_USB_60M; a++) {
+        ts.lsb_usb_auto_select = a;
+        CHECK(RadioManagement_SSB_AutoSideBand(5357000u) == DEMOD_USB);
+        CHECK(RadioManagement_SSB_AutoSideBand(7150000u) == DEMOD_LSB);
+        CHECK(RadioManagement_SSB_AutoSideBand(14200000u) == DEMOD_USB);
+    }
+    ts.lsb_usb_auto_select = AUTO_LSB_USB_60M; ts.dmod_mode = DEMOD_LSB; df.tune_new = 7150000u;
+    set_mode(DEMOD_USB, false);
+    CHECK(ts.dmod_mode == DEMOD_USB);
+    df.tune_new = 14200000u;
+    set_mode(DEMOD_LSB, false);
+    CHECK(ts.dmod_mode == DEMOD_LSB);
+
     printf("test_modeset_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

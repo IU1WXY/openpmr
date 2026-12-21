@@ -271,6 +271,7 @@ static void band_to(uint64_t hz, bool jump)
     const uint8_t cur = ts.band->band_mode;
     if (ts.txrx_mode != TRX_MODE_TX && nb->band_mode != cur)
     {
+        const unsigned heard = jump ? Pmr171ModeKey_Now() : UK_MODES;   /* sideband-auto-2: the mode kept */
         const vfo_name_t v = get_active_vfo();
         if (cur < MAX_BANDS && !RadioManagement_IsGenericBand(ts.band) && ts.cat_band_index == 255)
         {
@@ -283,7 +284,10 @@ static void band_to(uint64_t hz, bool jump)
         if (!RadioManagement_IsGenericBand(nb) && nb->band_mode < MAX_BANDS)
         {
             UiDriver_SelectBandMemory(v, nb->band_mode);
-            band_modes(uk_move_modes(jump, now, (uk_modes_t){ ts.dmod_mode, ts.digital_mode }), jump, lsb);
+            uk_modes_t want = uk_move_modes(jump, now, (uk_modes_t){ ts.dmod_mode, ts.digital_mode });
+            if (jump)   /* sideband-auto-2 (review-239): SSTV and the like on their side at hz, not the one left */
+                want.mode = Pmr171ModeKey_SideAt(heard, want.mode, (uint32_t)hz);
+            band_modes(want, jump, lsb);
         }
     }
     if (ts.txrx_mode != TRX_MODE_TX && RadioManagement_IsGenericBand(RadioManagement_GetBand((uint32_t)hz))
