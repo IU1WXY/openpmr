@@ -66,7 +66,7 @@ enum chanui_act {
     CUI_A_SCAN_UP, CUI_A_SCAN_DOWN, CUI_A_SCAN_STOP,
     CUI_A_REFUSED     /* the store refused a write: say so                              */
 };
-enum chanui_item { CUI_I_TXTONE = 0, CUI_I_RXTONE, CUI_I_DCS, CUI_I_OFFSET, CUI_I_POWER, CUI_I_SKIP,
+enum chanui_item { CUI_I_TXTONE = 0, CUI_I_RXTONE, CUI_I_DCS, CUI_I_OFFSET, CUI_I_POWER, CUI_I_SKIP, CUI_I_TX,
                    CUI_I_NAME, CUI_I_CLEAR, CUI_I_SAVE /* the list's menu only */, CUI_ITEMS };
 enum chanui_colour { CUI_C_NORMAL = 0, CUI_C_PICK, CUI_C_SCAN };
 
@@ -74,6 +74,7 @@ enum chanui_colour { CUI_C_NORMAL = 0, CUI_C_PICK, CUI_C_SCAN };
 struct chanui_vfo { uint32_t rx_hz, tx_hz; uint8_t mode, tx_tone, rx_tone; uint16_t filter; uint8_t power, step; };
 /* filter: UHSDR's filter path (0 the mode's); power: 0 as the VFO, 1 minimal .. 5 full; step: the VFO's
  * power step 1..25 on a radio in steps (stored as is), else 0 (the step stored is the level's). */
+#define CHANUI_ON_NONE 0xFFFFu
 struct chanui_range { uint16_t lo, hi; };   /* channel indexes, both included */
 
 struct chanui_name { char c[CHAN_NAME_LEN + 1]; uint8_t len, cur; };
@@ -86,6 +87,7 @@ struct chanui {
     struct chanui_range range;           /* SET's two channels, as indexes */
     int8_t   scan_dir;
     uint16_t cur, pick, count;
+    uint16_t on;                         /* chan-txoff: the channel the radio is tuned to, CHANUI_ON_NONE the VFO */
     struct chanui_vfo vfo;
     struct chanui_name name;
     uint32_t scan_hz;                    /* the scan's frequency, shown after its direction (0 none) */
@@ -93,6 +95,11 @@ struct chanui {
 
 void chanui_init(struct chanui *u, uint16_t count);
 void chanui_set_vfo(struct chanui *u, const struct chanui_vfo *v);
+/* chan-txoff: the glue names the channel it tuned to (a recall, a channel scan's step; CHANUI_ON_NONE
+ * the VFO). chanui_tx_off: true while channel mode is on that channel and its TX row is off (read
+ * live, so an edit counts at once); false on the VFO, another channel or an empty one. */
+void chanui_set_on(struct chanui *u, uint16_t idx);
+bool chanui_tx_off(const struct chanui *u);
 enum chanui_act chanui_key(struct chanui *u, uint8_t key);
 enum chanui_act chanui_turn(struct chanui *u, int delta);
 /* CAT 0x42 (link-fix): 1 channel mode on the channel in use, without the list; 0 VFO mode. CUI_A_NONE and

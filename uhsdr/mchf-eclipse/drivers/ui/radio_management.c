@@ -66,6 +66,7 @@
 #include "pmr171_crypt_clear.h"
 #endif
 #include "pmr171_txrefuse_glue.h"
+#include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_TxOff
 #include "pmr171_modekey_glue.h"
 extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pmr171_txcarrier_glue.h"
@@ -1557,6 +1558,11 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
         {
             tx_ok = false;
             why = TXR_PRACTICE;
+        }
+        else if (Pmr171ChanUi_TxOff()) // chan-txoff: the channel in use has its TX row off (the channel programmer)
+        {
+            tx_ok = false;
+            why = TXR_CHAN_TX_OFF;
         }
         else if (Pmr171TxCarrier_Faulted()) // tx-review-4 finding 2: an unkey's BK4819 write never went out: no key-up until a restart
         {

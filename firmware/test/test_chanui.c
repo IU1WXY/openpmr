@@ -568,6 +568,64 @@ static void t_cat(void)   /* CAT 0x42 (link-fix): 1 channel mode without the lis
     CHECK(chanui_cat_mode(&u, 1) == CUI_A_NONE && u.state == CUI_MENU && u.list);
 }
 
+/* chan-txoff: the TX row, stored with the record; refused on that channel, lifted on leaving it */
+static void t_txoff(void)
+{
+    memset(ROM, 0, sizeof ROM); memset(has_ext, 0, sizeof has_ext); refuse = 0;
+    put(3, 145500000, 145500000, "SIMPLEX", 0);
+    put(4, 146520000, 146520000, "CALL", CHAN_FLAG_SKIP);       /* a record from before: no TX-off bit */
+    put(5, 0, 0, "", CHAN_FLAG_TX_OFF);                          /* an empty one with the bit left over */
+    chan_init(&BE);
+    struct chanui u;
+    chanui_init(&u, CHAN_COUNT);
+    CHECK(u.on == CHANUI_ON_NONE && !chanui_tx_off(&u));
+    char label[9], line[CHANUI_LINE + 1];
+    int cursor;
+    /* default and old records: TX on, shown "on" */
+    u.state = CUI_CHAN; u.cur = 3; chanui_set_on(&u, 3);
+    CHECK(!chanui_tx_off(&u));
+    u.cur = 4; chanui_set_on(&u, 4);
+    CHECK(!chanui_tx_off(&u));
+    u.cur = 3; chanui_set_on(&u, 3);
+    u.state = CUI_MENU; u.item = CUI_I_TX;
+    chanui_text(&u, label, line, &cursor);
+    CHECK(strstr(line, "TX") && strstr(line, " on") && !strstr(line, " off"));
+    /* the TX row turned: off, stored, shown, refused at once (still on the channel, in its menu) */
+    CHECK(chanui_edit(3, CUI_I_TX, 1) == 0 && (ROM[3].flags & CHAN_FLAG_TX_OFF));
+    chanui_text(&u, label, line, &cursor);
+    CHECK(strstr(line, " off") != NULL);
+    CHECK(chanui_tx_off(&u));
+    u.state = CUI_CHAN;
+    CHECK(chanui_tx_off(&u));
+    chanui_text(&u, label, line, &cursor);
+    CHECK(strstr(line, "TXOFF") != NULL);
+    /* the store round trip: kept over a reload, the rest of the record as it was */
+    chan_init(&BE);
+    CHECK((chan_get(3)->flags & CHAN_FLAG_TX_OFF) && chan_get(3)->rx_hz == 145500000 && !(chan_get(4)->flags & CHAN_FLAG_TX_OFF));
+    /* another channel: lifted; back to it: refused again */
+    CHECK(chanui_turn(&u, 1) == CUI_A_RECALL && u.cur == 4);
+    chanui_set_on(&u, u.cur);
+    CHECK(!chanui_tx_off(&u));
+    CHECK(chanui_turn(&u, -1) == CUI_A_RECALL && u.cur == 3);
+    chanui_set_on(&u, u.cur);
+    CHECK(chanui_tx_off(&u));
+    /* the VFO: lifted the moment channel mode is left, before the glue's restore names it */
+    CHECK(chanui_key(&u, CUI_K_AB) == CUI_A_LEAVE && u.state == CUI_VFO && !chanui_tx_off(&u));
+    chanui_set_on(&u, CHANUI_ON_NONE);
+    CHECK(!chanui_tx_off(&u));
+    /* a band scan's retune or a channel out of range names no channel */
+    u.state = CUI_CHAN; chanui_set_on(&u, CHAN_COUNT);
+    CHECK(u.on == CHANUI_ON_NONE && !chanui_tx_off(&u));
+    /* a new channel stored over an empty record: TX on */
+    const struct chanui_vfo v = { 147000000, 147000000, 5, 0, 0, 0, 0, 0 };
+    char nm[CHAN_NAME_LEN] = "NEW";
+    CHECK(chanui_store_vfo(5, &v, nm) == 0 && ROM[5].rx_hz == 147000000 && !(ROM[5].flags & CHAN_FLAG_TX_OFF));
+    /* the TX row turned back: TX on */
+    CHECK(chanui_edit(3, CUI_I_TX, -1) == 0 && !(ROM[3].flags & CHAN_FLAG_TX_OFF));
+    u.cur = 3; chanui_set_on(&u, 3);
+    CHECK(!chanui_tx_off(&u));
+}
+
 int main(void)
 {
     t_steps();
@@ -580,6 +638,7 @@ int main(void)
     t_filter();
     t_scanrange();
     t_cat();
+    t_txoff();
     printf("test_chanui: %d failed\n", fails);
     return fails != 0;
 }

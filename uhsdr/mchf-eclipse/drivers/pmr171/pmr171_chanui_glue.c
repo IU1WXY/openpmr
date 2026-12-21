@@ -123,6 +123,7 @@ static void set_filter_path(uint16_t p)
 static void recall(uint16_t idx)
 {
     const chan_record_t *r = chan_get(idx);
+    chanui_set_on(&cui, idx);                       /* chan-txoff: its TX row counts from here */
     if (!chanui_in_use(idx)) return;
     set_cat_mode(r->rx_mode);
     set_filter_path(chanui_filter(idx));             /* 0: the mode's, as set_cat_mode left it */
@@ -174,6 +175,7 @@ static void save_vfo(void)
 
 static void restore_vfo(void)
 {
+    chanui_set_on(&cui, CHANUI_ON_NONE);            /* chan-txoff: no channel's TX row counts */
     set_mode(saved.dmod, saved.cw_lsb);
     set_filter_path(saved.filter);
     df.tune_new = saved.rx;
@@ -261,6 +263,8 @@ void Pmr171ChanUi_Turn(int32_t detents) { q_turn += detents; }
 int Pmr171ChanUi_OwnsKeys(void) { return cui_ready && chanui_owns_keys(&cui); }
 
 int Pmr171ChanUi_Scanning(void) { return cui_ready && cui.scanning; }
+
+int Pmr171ChanUi_TxOff(void) { return cui_ready && chanui_tx_off(&cui); }
 
 int Pmr171ChanUi_ListUp(void) { return cui_ready && chanui_in_list(&cui); }
 
@@ -366,6 +370,7 @@ static void scan_tick(void)
     sc_key = SCAN_KEY_NONE;
     const struct scan_out o = scan_step(&cui_scan, &in);
     if (o.retune) {
+        chanui_set_on(&cui, sc_mem ? o.mem : CHANUI_ON_NONE);   /* chan-txoff: a band scan leaves the channel */
         if (sc_mem) set_cat_mode(o.mode);
         df.tune_new = o.hz;
         if (o.active) { chanui_scan_hz(&cui, o.hz); cui_dirty = 1; }   /* the scan line shows it */
