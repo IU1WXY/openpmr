@@ -623,8 +623,11 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
     tun_result_t rb = t->result;
     if (t->phase == P_IDLE || !t->lay) { emit(t, out); return; }
     t->phase_ms += in->dt_ms;
-    t->run_ms += in->dt_ms;
-    if (in->keyed) { t->keyed_ms += in->dt_ms; t->was_keyed = 1; }
+    /* tune-timestop: the tune's time and keyed time count relay busy time too (the phase's doesn't), so the
+     * time limit ends the tune by the clock the glue's wall stop counts, before that stop can lose the best set */
+    const uint32_t all_ms = in->dt_ms + in->busy_ms;
+    t->run_ms += all_ms;
+    if (in->keyed) { t->keyed_ms += all_ms; t->was_keyed = 1; }
     uint32_t cap = (in->tot_s >= 40u && in->tot_s <= TXPR_TOT_MAX ? in->tot_s : TXPR_TOT_MAX) * 1000u;
     if (t->cfg.time_limit_ms < cap) cap = t->cfg.time_limit_ms;
 

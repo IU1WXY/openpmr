@@ -37,8 +37,8 @@
  * included); the SWR trip acts only over the board's tune limit (tun_swr_trip_held).  Relays move only unkeyed
  * (tune-power): each new set drops the key, moves, settles, keys again and reads.
  * Any trip, the stop key, PTT, power not the tune's step, the radio leaving TX in
- * a reading, the step limit, the time limit (the tune's whole time) or TOT (its
- * keyed time) ends the tune; it then bypasses unless the best so far is within
+ * a reading, the step limit, the time limit (the tune's whole time, relay busy
+ * time included) or TOT (its keyed time) ends the tune; it then bypasses unless the best so far is within
  * the accept limit and the end was a limit (steps or time). */
 #ifndef TUNER_H
 #define TUNER_H
@@ -168,6 +168,7 @@ typedef struct {
 
 typedef struct {
     uint32_t      dt_ms;
+    uint32_t      busy_ms;          /* tune-timestop: time passed with relays moving (dt_ms 0 then): the tune's time and keyed time only */
     _Bool         stop_key, ptt;    /* pressed since the last tick */
     _Bool         keyed;            /* the radio is in TX now */
     _Bool         power_is_lowest;  /* the power is the tune's step (tun_tune_step; the lowest without data) */
