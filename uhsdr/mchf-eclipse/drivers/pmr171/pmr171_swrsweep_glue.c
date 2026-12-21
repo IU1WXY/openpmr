@@ -76,6 +76,7 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
         .stop_key = stop_req,
         .ptt = ts.ptt_req || CatDriver_CatPttActive() || Board_PttDahLinePressed(),
         .keyed = keyed,
+        .hold = Pmr171ChanUi_KeyUpWait() != 0,   /* review-260f 5: a channel apply waits: the key-up would be refused */
         /* unkeyed: the level the tune key-up will set */
         .power_is_lowest = (keyed ? ts.power_level : ts.tune_power_level) == RadioManagement_PowerLevelMin(),
         .tripped = (txpr_reason_t)Pmr171TxProtect_KeyUp(),

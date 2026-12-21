@@ -194,7 +194,8 @@ static void list_vfo(void)
     chanui_set_vfo(&cui, &v);
 }
 
-static void scan_begin(bool mem)
+/* false: nothing to scan, no scan started (review-260f 1) */
+static bool scan_begin(bool mem)
 {
     struct scan_cfg c;
     scan_defaults(&c);
@@ -213,7 +214,7 @@ static void scan_begin(bool mem)
         e = scan_start_band(&cui_scan, &c, lo, hi, df.tuning_step ? df.tuning_step : 1000u, mode_to_cat(ts.dmod_mode),
                             df.tune_new, now);
     }
-    if (e) { cui_note = mem ? "No channels to scan" : "No band to scan"; cui_dirty = 1; return; }
+    if (e) { cui_note = mem ? "No channels to scan" : "No band to scan"; cui_dirty = 1; return false; }
     struct scan_target pt;
     if (chanui_prio(pmr171_scan_prio, &pt))         /* SET's priority channel */
     {
@@ -225,6 +226,7 @@ static void scan_begin(bool mem)
     sc_last = SCAN_NO_MEM;
     chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
     cui_dirty = 1;
+    return true;
 }
 
 static void act(enum chanui_act a)
@@ -236,9 +238,12 @@ static void act(enum chanui_act a)
     case CUI_A_EMPTY:     cui_note = "No channels stored"; cui_dirty = 1; break;
     case CUI_A_SCAN_MEM:  /* fall through */
     case CUI_A_SCAN_BAND:   /* recall-keyed-8: no channel applied: the VFO's own, before the scan moves the frequency */
-        if (cui.on == CHANUI_ON_NONE) { vfo_snap(); own_kept = 1; }
-        scan_begin(a == CUI_A_SCAN_MEM);
+    {   /* review-260f 1: kept only for a scan that started; else the next recall takes the VFO's own again */
+        const bool none = cui.on == CHANUI_ON_NONE;
+        if (none) vfo_snap();
+        own_kept = scan_begin(a == CUI_A_SCAN_MEM) && none;
         break;
+    }
     case CUI_A_SCAN_UP:   sc_key = SCAN_KEY_UP; break;
     case CUI_A_SCAN_DOWN: sc_key = SCAN_KEY_DOWN; break;
     case CUI_A_SCAN_STOP: sc_key = SCAN_KEY_STOP; break;
@@ -280,6 +285,9 @@ int Pmr171ChanUi_Scanning(void) { return cui_ready && cui.scanning; }
 
 /* recall-keyed-8: the PTT handler holds every key-up while a scan runs or a request waits for its apply (CAT 0x42's
  * too): the key-up goes out after the next Tick's apply_named, on one channel in full or on none, never a mix */
+/* review-260f 2: a channel's settings in effect, or a request waiting: the autosave waits */
+int Pmr171ChanUi_Named(void) { return cui_ready && (cui.on != CHANUI_ON_NONE || want.set); }
+
 int Pmr171ChanUi_KeyUpWait(void) { return cui_ready && (cui.scanning || want.set || cat_mode_req != 0xFFu); }
 
 int Pmr171ChanUi_TxOff(void) { return cui_ready && chanui_tx_off(&cui); }
@@ -487,8 +495,12 @@ static void apply_named(void)
  * own at once, so the saves never store a channel's settings as the VFO's */
 void Pmr171ChanUi_PowerOff(void)
 {
-    if (!cui_ready || cui.on == CHANUI_ON_NONE) return;
-    want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE);
+    if (!cui_ready) return;
+    /* review-260f 4: a move or band key not yet taken (HERE) is the last writer: its frequency stays, saved under the
+     * band the band key set; RESTORE would put the VFO's frequency under that band */
+    const bool here = want.set && want.how == W_HERE;
+    if (cui.on == CHANUI_ON_NONE && !here) return;
+    if (!here) want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE);
     apply_named();
 }
 

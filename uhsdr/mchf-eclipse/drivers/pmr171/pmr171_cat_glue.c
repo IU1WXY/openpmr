@@ -646,7 +646,9 @@ static int glue_chan_read(uint16_t idx, uint8_t out24[24])
 
 static int glue_chan_write(uint16_t idx, const uint8_t rec[32])
 {
-    return chan_write_wire(idx, rec);
+    const int e = chan_write_wire(idx, rec);
+    if (!e) Pmr171ChanUi_ChanTouched(idx);   /* review-260f 3: the channel applied, from its new record */
+    return e;
 }
 
 static uint8_t glue_fill_status(uint8_t out[27])

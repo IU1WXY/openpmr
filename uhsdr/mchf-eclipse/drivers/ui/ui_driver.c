@@ -3050,7 +3050,11 @@ static void UiDriver_AutoSave(void)
     last_ms = ms;
     // the save resets a CAT band sandbox (cat_band_index): none while one is up
     const bool may = ts.txrx_mode == TRX_MODE_RX && !ts.ptt_req && !ts.powering_down
-            && ts.cat_band_index == 255 && ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH;
+            && ts.cat_band_index == 255 && ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH
+#if defined(PMR171_CAT)
+            && !Pmr171ChanUi_Named()   // review-260f 2: never a channel's settings saved as the VFO's
+#endif
+            ;
     if (uitime_save_due(&sv, ms, UiConfiguration_SettingsHash(), may))
     {
         if (Pmr171Flash_FreeSlots() < MAX_VAR_ADDR)

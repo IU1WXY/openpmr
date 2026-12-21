@@ -156,10 +156,16 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
     switch (s->phase)
     {
     case PH_TUNE:   /* tune point 0 and ask for the lowest power, unkeyed */
-        if (tune(s, o)) { s->phase = PH_KEY; o->changed = 1; }
+        if (tune(s, o)) { s->phase = PH_KEY; s->phase_ms = 0; o->changed = 1; }
         return;
     case PH_KEY:    /* key only at the lowest power */
         if (!in->power_is_lowest) { stop(s, SWS_STOP_POWER, o); return; }
+        if (in->hold)   /* review-260f 5: a key-up now would be refused and the next tick stop unkeyed: wait */
+        {
+            s->phase_ms += in->dt_ms;
+            if (s->phase_ms >= SWS_HOLD_MAX_MS) stop(s, SWS_STOP_UNKEYED, o);
+            return;
+        }
         s->phase = PH_SETTLE;
         s->phase_ms = 0;
         o->key = o->swr_scan = 1;

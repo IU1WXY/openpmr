@@ -289,6 +289,40 @@ static void test_tot_live(void)
     CHECK(s.stop == SWS_STOP_TOT && s.sweeps == 0, "a long single sweep stops at TOT");
 }
 
+static void test_first_key(void)   /* review-260f 5: point 0's key-up from a channel, its apply waiting */
+{
+    sws_t s; rig_t r; port_ctx_t pc = { 0 };
+    sws_port_t p = port_of(&pc);
+    sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
+    for (int held = 0; held < 3; held++)
+    {
+        sws_init(&s); rig_reset(&r); r.res_hz = 14100000u;
+        sws_start(&s, &c, &p);
+        sws_out_t o = tick(&s, &r);
+        CHECK(sws_running(&s) && o.freq_hz != 0 && !o.key, "point 0 tuned unkeyed");
+        if (held == 0)   /* no hold: the key-up refused (the apply not taken), the next tick stops unkeyed */
+        {
+            o = tick(&s, &r); CHECK(o.key, "point 0 keys");
+            r.keyed = 0;
+            o = tick(&s, &r);
+            CHECK(!sws_running(&s) && s.stop == SWS_STOP_UNKEYED, "a refused first key-up stops the sweep");
+            continue;
+        }
+        r.in.hold = 1;
+        const int n = held == 1 ? 3 : (int)(SWS_HOLD_MAX_MS / r.in.dt_ms);
+        for (int i = 0; i < n; i++) o = tick(&s, &r);
+        if (held == 2)
+        {
+            CHECK(!sws_running(&s) && s.stop == SWS_STOP_UNKEYED && !o.key, "a hold past SWS_HOLD_MAX_MS stops unkeyed");
+            continue;
+        }
+        CHECK(sws_running(&s) && !o.key, "held: unkeyed, still running");
+        r.in.hold = 0;
+        o = tick(&s, &r); CHECK(o.key, "the apply taken: point 0 keys");
+        o = tick(&s, &r); CHECK(sws_running(&s) && o.key, "and stays keyed");
+    }
+}
+
 int main(void)
 {
     test_cfg();
@@ -298,6 +332,7 @@ int main(void)
     test_stops();
     test_policy_mid();
     test_tot_live();
+    test_first_key();
     printf("test_swrsweep: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

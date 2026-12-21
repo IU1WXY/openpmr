@@ -76,7 +76,8 @@ struct scan_out scan_step(struct scan *s, const struct scan_in *in)
 
 #define PMR171_CHANUI_ALL 0xFFFFu                  /* pmr171_chanui_glue.h */
 #include CKG_DECL
-STUB void scan_begin(bool mem) { (void)mem; }
+static bool scan_fail;                         /* scan_begin finds nothing to scan */
+STUB bool scan_begin(bool mem) { (void)mem; return !scan_fail; }
 STUB void draw(void) { n_draw++; shown = cui_note; cui_note = NULL; }
 #include CKG_FN
 
@@ -788,6 +789,7 @@ static void k_poweroff_vfo(void)   /* row 14: powering off in the VFO state chan
 static void k_scan_fail(void)   /* review-260f 1: a memory scan from the VFO that finds nothing keeps no snapshot */
 {
     setup2(false);
+    scan_fail = true;
     act(CUI_A_SCAN_MEM);                                            /* the stub's start: nothing to scan */
     CHECK(!cui.scanning);
     ts.power_level = 3u; df.tune_new = MOVE_HZ; Pmr171ChanUi_FreqMoved(VFO_HZ, MOVE_HZ);   /* the VFO changed after */

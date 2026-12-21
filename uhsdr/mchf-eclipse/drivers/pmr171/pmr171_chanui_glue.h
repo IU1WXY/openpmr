@@ -26,6 +26,7 @@ void Pmr171ChanUi_Turn(int32_t detents);
 int  Pmr171ChanUi_OwnsKeys(void);
 int  Pmr171ChanUi_ListUp(void);     /* the channels list is up: only its keys act */
 int  Pmr171ChanUi_Scanning(void);   /* a scan runs: every key and the knob stop or skip it */
+int  Pmr171ChanUi_Named(void);       /* review-260f 2: a channel applied or a request waiting: the autosave waits */
 int  Pmr171ChanUi_KeyUpWait(void);   /* recall-keyed-8: a scan, or a request waiting for its apply: the key-up waits */
 #define PMR171_CHANUI_ALL 0xFFFFu    /* Pmr171ChanUi_ChanTouched: every channel (a region's set) */
 void Pmr171ChanUi_ChanTouched(uint16_t idx);   /* a channel written or deleted over USB */
