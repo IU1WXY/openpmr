@@ -41,6 +41,10 @@ Code commit 9f056e6c.
 3. Two test changes the fix made necessary, for review. In `test_sweep`, the keyed-tick expectation went from 36 x 6 to 36 x 7, minus one for the last tick, which unkeys. The landing tick is now its own tick. #163's cadence control (`bad > 0` without the restart) found 0 off with the fix, at 1, 2 and 3 reads a tick, because with a retune that lands at once the extra tick fills the window with this point's reads. It now runs with the retune landing every 8th tick, as the UI does, at 1 read a tick, and shows the effect again. Its assertion is unchanged.
 4. test_swrsweep on 88df2c8c: 306 checks, 0 failed. Finding 2b (the glue line has no host test) stays open: only a radio run covers it.
 
+## meter-reads merged in, with master (meter-sync, 21 Dec 2026)
+- de890c89 merges origin/meter-reads f5ec228e, which holds master a299ea5f: no conflicts.
+- test_swrsweep on de890c89: 306 checks, 0 failed. No firmware build, no panelsim (`sim_main.c` is changed here; the coordinator's merge check covers it).
+
 ## Docs made out of date
 
 None found. The `restart` comment is fixed in the code commit.
