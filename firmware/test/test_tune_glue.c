@@ -27,7 +27,7 @@ static uint8_t pend_start;
 static tun_result_t end_res;
 static uint32_t change_n;
 static int forgets;
-#define ALL ((1u << TUN_RLY_N) - 1u)   /* every relay's position known */
+#define ALL tun_rly_all(tun_layout(TUN_PMR171, 0u)->rly)   /* every relay's position known (fix-26-5: the row's relays) */
 static void rly_forget(void) { rly.known = 0; forgets++; }
 /* fix-133-10: level_for's world, stubs: the power is a step (level 25 - step), its lowest level step 1's */
 #define PMR171_POWER_STEPS 25u
