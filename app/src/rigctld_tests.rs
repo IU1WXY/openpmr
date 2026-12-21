@@ -629,3 +629,68 @@ fn a_new_quiet_time_applies_from_the_next_key_up() {
     srv.set_quiet(None);
     assert_eq!(*srv.shared.quiet.lock().unwrap(), None);
 }
+
+/// A link whose key-up waits for the test's go (2 s at most), as the radio's PTT_STATE wait does.
+struct Gate {
+    inner: Arc<Fake>,
+    entered: Mutex<mpsc::Sender<()>>,
+    go: Mutex<mpsc::Receiver<()>>,
+}
+
+impl Link for Gate {
+    fn call(&self, op: Op) -> Result<Answer, LinkErr> {
+        if op == (Op::Ptt { on: true }) {
+            let _ = self.entered.lock().unwrap().send(());
+            let _ = self.go.lock().unwrap().recv_timeout(Duration::from_secs(2));
+        }
+        self.inner.call(op)
+    }
+}
+
+fn gated() -> (Arc<Shared>, Arc<Fake>, mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let f = fake();
+    let (entered, entered_rx) = mpsc::channel();
+    let (go, go_rx) = mpsc::channel();
+    let g = Arc::new(Gate { inner: f.clone(), entered: Mutex::new(entered), go: Mutex::new(go_rx) });
+    (Arc::new(Shared::new(g, Some(KEY_QUIET))), f, entered_rx, go)
+}
+
+#[test]
+fn two_clients_keying_at_once_cannot_both_hold() {
+    let (sh, f, entered, go) = gated();
+    let s1 = sh.clone();
+    let first = std::thread::spawn(move || s1.handle(1, "T 1\n").0);
+    entered.recv_timeout(Duration::from_secs(2)).unwrap(); // client 1 is inside its key-up call
+    assert_eq!(sh.handle(2, "T 1\n").0, "RPRT -9\n"); // refused at once, not a second key-up behind the first
+    go.send(()).unwrap();
+    assert_eq!(first.join().unwrap(), "RPRT 0\n");
+    assert_eq!(*sh.ptt.lock().unwrap(), Some(1));
+    assert_eq!(f.count(&Op::Ptt { on: true }), 1);
+    sh.release(1); // the program on the air goes: its key-up ends with it
+    assert_eq!(f.last(), Op::Ptt { on: false });
+    assert_eq!(*sh.ptt.lock().unwrap(), None);
+}
+
+#[test]
+fn an_unkey_during_a_key_up_call_wins() {
+    let (sh, f, entered, go) = gated();
+    let s1 = sh.clone();
+    let first = std::thread::spawn(move || s1.handle(1, "T 1\n").0);
+    entered.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(sh.handle(2, "T 0\n").0, "RPRT 0\n");
+    go.send(()).unwrap();
+    assert_eq!(first.join().unwrap(), "RPRT 0\n");
+    assert_eq!(f.last(), Op::Ptt { on: false }); // the key-up answered after the unkey is unkeyed again
+    assert_eq!(*sh.ptt.lock().unwrap(), None);
+}
+
+#[test]
+fn a_refused_key_up_leaves_nobody_holding() {
+    let f = fake();
+    let sh = shared(f.clone());
+    *f.refuse.lock().unwrap() = Some(1);
+    assert_ne!(sh.handle(1, "T 1\n").0, "RPRT 0\n");
+    assert_eq!(*sh.ptt.lock().unwrap(), None);
+    *f.refuse.lock().unwrap() = None;
+    assert_eq!(sh.handle(2, "T 1\n").0, "RPRT 0\n"); // the claim of the refused key-up doesn't block the next
+}
