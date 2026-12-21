@@ -27,15 +27,21 @@ Before the fix: a copy of the test with the lines that use the new state (`rest_
 
 After, on c714bd98: test_expander all pass; test_tune 0 failures; test_tune_glue 0 failed; and 18 other binaries built on the expander, all 0 failures: test_bandfollow, test_board, test_eepromcal, test_exp4, test_fmapp, test_fmchip, test_hop, test_hoprun, test_hopsync, test_pwrtab, test_rfpath, test_rfp_startup, test_tuner, test_txcarrier, test_txpath, test_txp_glue, test_txprotect, test_txsweep.
 
-## Follow-up 2 (TUN_RLY_DEAD and the key gate): not changed, the owner's call
+## Follow-up 2: the relay gate (dd6d6631; the owner's "Yes", 21 Dec 2026 about 18:26 UTC)
 
-`tun_rly_busy` returns false when DEAD (`firmware/tuner/tuner.c:902`), so `rly_quiet()` (`pmr171_tuner_glue.c:169`) is true and `Pmr171Tuner_KeyGate` (`:208-214`) gives GO with `rly.known` short of every relay. The change, if the owner chooses to refuse TX, would go in `Pmr171Tuner_KeyGate`: return a refusal when `rly.failed == TUN_RLY_DEAD && rly.known != tun_rly_all(map)`, perhaps also while `pmr171_expanders.rest_due` is set. It would touch `RadioManagement_TunerHoldsKeyUp` (`radio_management.c:1393`; LATE refuses and drops CAT's PTT, with `TXR_TUNER_WAIT` or a new reason in txrefuse), test_tune_glue, and panelsim's relay scenes. With DEAD the radio could not transmit until reboot.
+- Before: `tun_rly_busy` is false when DEAD (`tuner.c:902`), so `Pmr171Tuner_KeyGate` gave GO with relays not known.
+- Now: `tun_rly_unknown` (`firmware/tuner/tuner.c:855`) is 1 when the planner is DEAD with a relay not known, or a relay row's rest write is still due. `Pmr171Tuner_KeyGate` (`pmr171_tuner_glue.c:211`, the check at `:227`) then returns the new `PMR171_TUNER_UNKNOWN`, after the tuner's init: a model and variant with no tuner layout gets GO before it. `RadioManagement_TunerHoldsKeyUp` (`radio_management.c:1400`) refuses it as it refuses LATE: the request and CAT's PTT dropped, reason `TXR_TUNER_RELAYS` ("TX off: tuner relays unknown", wire 63), on screen and pushed to the links. Every key-up (PTT, CAT, links, apps, TUNE) goes through `RadioManagement_SwitchTxRx`.
+- Retries: each 10 ms tick writes a due rest again (`rly_step`, c714bd98), and so does the key-up check. A refused key-up, at most once per `TUN_RLY_RETRY_MS` (1000 ms, a default chosen here), sends a stopped planner back to the bypass (`tun_rly_retry`: FALLBACK, 3 tries anew; failing, DEAD again). Idle, a dead planner drives no coil. The gate lifts by itself once the writes go through and every relay is known.
+- Never refused by it: relays known (at rest or a match, tuner on or off, DEAD with every relay known); boards with no tuner layout; images built without `PMR171_TUNER_RELAYS` (every relay counted known).
+- Wire code 63 clashes with open #251 (chan-txoff, `TXR_CHAN_TX_OFF`, 63). Both add a line after `TXR_TUNER_WAIT`, so the second to merge conflicts in `txrefuse.h`, `txrefuse.c`, test_txrefuse and `docs/protocol.md`, and its code becomes 64 (test_pttwait here checks 63 too): the coordinator picks the order.
+- Tests: on fc1e5fac the new checks don't compile (the names don't exist). On dd6d6631: test_tuner 1320 checks (8 new: unknown when DEAD with relays not known or a rest due; a retry goes to the bypass; writes through lift it; a failing retry stops again; known at rest, or DEAD with all known, never refused), test_pttwait (UNKNOWN refused with 63 and CAT's PTT dropped; a TUNE press too), test_txrefuse (63, its text, on screen), test_tune_glue, test_expander, test_tune, test_txchain: 0 failures each. `arm-none-eabi-gcc -fsyntax-only` with panelsim's flags on the glue (relays off, on, on with CAT) and radio_management.c: no errors or warnings.
 
 ## Not covered
 
 - Panelsim not built (it is a heavy run, and the merge-check queue runs it). The firmware build is the coordinator's.
-- The glue's two new calls have no host test: test_tune_glue doesn't take in `rly_step` or `Pmr171Tuner_KeyGate`.
+- The glue's calls (`rly_step`'s rest write, `Pmr171Tuner_KeyGate` with the relay gate and its retry clock) have no host test: test_tune_glue doesn't take them in. The pure parts (`tun_rly_unknown`, `tun_rly_retry`) and the refusal (test_pttwait) have.
+- Panelsim's relay scenes not changed and not run. The rly==3 scene checks that no write goes out after the planner stops (rlyfailstop); a key-up in it would now retry the bypass. Whether its ticks ask the gate is not known.
 
 ## Next
 
-Coordinator: firmware build and merge check.
+Coordinator: panelsim, firmware build and merge check; the 63/64 order with #251.
