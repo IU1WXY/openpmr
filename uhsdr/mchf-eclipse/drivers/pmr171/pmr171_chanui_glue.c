@@ -42,6 +42,7 @@ static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power
 static struct scan cui_scan;
 static uint8_t sc_key, sc_mem;
 static uint16_t sc_last = SCAN_NO_MEM;
+static struct { uint32_t hz; uint16_t mem; uint8_t mode, set; } sc_held;   /* recall-keyed: a scan stop's retune keyed waits for RX */
 
 #define QN 8u
 static volatile uint8_t q_key[QN], q_head, q_tail;
@@ -377,6 +378,14 @@ static void draw(void)
     }
 }
 
+/* The channel a scan tuned: its frequency, and its mode on a channel scan. */
+static void scan_retune(uint16_t mem, uint8_t mode, uint32_t hz)
+{
+    chanui_scan_on(&cui, mem);   /* chan-txoff: the channel tuned, the priority one too (review-251 F2); a band step none */
+    if (sc_mem) set_cat_mode(mode);
+    df.tune_new = hz;
+}
+
 static void scan_tick(void)
 {
     const bool fm = ts.dmod_mode == DEMOD_FM;
@@ -385,9 +394,10 @@ static void scan_tick(void)
     sc_key = SCAN_KEY_NONE;
     const struct scan_out o = scan_step(&cui_scan, &in);
     if (o.retune) {
-        chanui_scan_on(&cui, o.mem);   /* chan-txoff: the channel tuned, the priority one too (review-251 F2); a band step none */
-        if (sc_mem) set_cat_mode(o.mode);
-        df.tune_new = o.hz;
+        /* recall-keyed: a PTT stop during a priority look goes back to the scan's channel (scan.c stop); keyed,
+         * that mode and frequency wait for RX, as a recall does */
+        if (ts.txrx_mode == TRX_MODE_TX) { sc_held.hz = o.hz; sc_held.mem = o.mem; sc_held.mode = o.mode; sc_held.set = 1; }
+        else scan_retune(o.mem, o.mode, o.hz);
         if (o.active) { chanui_scan_hz(&cui, o.hz); cui_dirty = 1; }   /* the scan line shows it */
     }
     if (!o.active) {
@@ -415,7 +425,19 @@ void Pmr171ChanUi_Tick(void)
         if (list_up) list_hide();
         cui_dirty = 1;
     }
-    if (!tx && tx_held != CUI_A_NONE) { const enum chanui_act a = tx_held; tx_held = CUI_A_NONE; act(a); }
+    /* recall-keyed (review-251b R7): keyed, or a key-up asked, no channel's settings are applied. A step, the list,
+     * A/B or CAT's channel mode would set the mode, filter, tones, split and power mid-transmission: the
+     * keys and the knob are dropped, with a note at RX; the list close and a scan stop's retune wait for RX. */
+    const bool keyed = tx || ts.ptt_req;
+    if (!keyed && sc_held.set) { sc_held.set = 0; scan_retune(sc_held.mem, sc_held.mode, sc_held.hz); }
+    if (keyed && !cui.scanning && (q_tail != q_head || q_turn)) {
+        q_tail = q_head;
+        const int32_t t = q_turn;
+        q_turn -= t;
+        cui_note = "Channel keys do nothing in TX";
+        cui_dirty = 1;
+    }
+    if (!keyed && tx_held != CUI_A_NONE) { const enum chanui_act a = tx_held; tx_held = CUI_A_NONE; act(a); }
     if (moved_left) {                   /* review-251b R11: VFO mode at the new frequency, the list gone */
         moved_left = 0;
         if (list_up) list_hide();
@@ -424,7 +446,7 @@ void Pmr171ChanUi_Tick(void)
     if (cat_mode_req != 0xFFu) {        /* CAT 0x42 (link-fix): 1 channel mode without the list, 0 VFO mode */
         const uint8_t want = cat_mode_req;
         cat_mode_req = 0xFFu;
-        if (!tx && !ts.menu_mode) {     /* refused in TX and with UHSDR's menu up; the rest in chanui_cat_mode */
+        if (!keyed && !ts.menu_mode) {  /* refused keyed and with UHSDR's menu up; the rest in chanui_cat_mode */
             const uint8_t from = cui.state;
             const enum chanui_act a = chanui_cat_mode(&cui, want);
             if (a == CUI_A_ENTER && from == CUI_VFO) save_vfo();   /* as BAND held does before the list */
