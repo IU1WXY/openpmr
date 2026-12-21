@@ -35,7 +35,7 @@ Job of 21 Dec 2026 (UTC), branch `usb-run` from `origin/usb-plan` (PR #212's pla
 - SUBSCRIBE meters at rate 5 per second.
 - The probe finds field addresses by `tools/swd/txrows.py`'s `resolve` (gdb, cached per ELF in the run folder) and symbol bases by `arm-none-eabi-nm`.
 
-## Tests (host only; on the commit after `746c2613`)
+## Tests (host only; run on `d748d8d8`, code as in `500da39f`)
 
 `pytest tools/usbctl/test_usbctl.py`: 51 passed, 1 failed (the L6 catsim finding above). Fake radio (CAT and link on one fake port, fake probe, fake clock): the receive rows pass with no key command sent; refusals (no `--tx`, no `--elf`, TX timer off, probe read-back mismatch, gap under 30 s); T1 nothing keys and T1 stops when a key-up gets through; T2 on link and CAT; failed unkey (one path stuck: unkey on every path, stop, TX off; every path stuck: loud line with "CHECK THE RADIO NOW"); T3 four cases; T4. catsim (`make -C firmware build/catsim`): R1, R2, R3, L2, L7 on CAT, R1 with Hamlib `rigctl -m 40001`; L6 fails as above. Probe parsing of `run.py symbol` lines and a failed read.
 
