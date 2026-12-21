@@ -43,6 +43,7 @@
 - [ ] 5.2 `cd $R/source && sha256sum -c SHA256SUMS` passes. Nothing under `vendor/` or `swd/`, no key, dump or build output, and no file holding this unit's calibration or the owner's personal details is in either (`tar -tzf` each and look; `tools/swd/` is our own tooling and is expected).
 - [ ] 5.3 Every released bundle is kept in `~/Work/rc/` with its notes, so a later release can reuse an upstream archive that has gone.
 - [ ] 5.4 The release folder, one checksum file for all: `mkdir $R/out && cp $R/FW-NEW.bin $R/source/*.tar.gz $R/out/ && cd $R/out && sha256sum FW-NEW.bin *.tar.gz > SHA256SUMS && sha256sum -c SHA256SUMS`. Its `FW-NEW.bin` line equals 3.6's hash. This is the `SHA256SUMS` of 6.1, 7.1 and 7.3 (by hand until gap C's script). Tool: `tools/release-files.sh $R` does this, with the size and extra-file refusals.
+- [ ] 5.5 The Linux app's packages are built with `tools/build-app-portable.sh $R`, never by `cargo tauri build` on the build machine: it builds them in a container on Ubuntu 22.04 and puts the `.deb` and AppImage in `$R/app/`, where `tools/publish-firmware.sh` takes them (a build on the build machine's newer glibc does not load on older distros: test.11's AppImage, 21 Dec 2026). Then `tools/check-app-launch.sh $R/app/*.AppImage <logs> ubuntu:22.04 fedora:41 host` passes on each.
 
 ## 6. The release notes (coordinator, under `STYLE.md`)
 
