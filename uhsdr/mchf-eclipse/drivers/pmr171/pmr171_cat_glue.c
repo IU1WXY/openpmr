@@ -735,7 +735,7 @@ static uint8_t glue_fill_params(uint8_t out[30])
     out[CAT_P_MIC]    = ts.tx_gain[TX_AUDIO_MIC];
     out[CAT_P_CMP]    = (uint8_t)(ts.tx_comp_level + 1);   /* cat-fill: as 0x10 sets it */
     out[CAT_P_REF]    = (uint8_t)(0x15 - pmr171_ref_level);   /* 0x23 readback; wire = 0x15 - level */
-    out[CAT_P_SPEC_SPEED] = ts.scope_speed >= 1 && ts.scope_speed <= 30 ? (uint8_t)(31 - ts.scope_speed) : 0;
+    out[CAT_P_SPEC_SPEED] = cat_spec_speed_byte(ts.scope_speed);   /* off reads 31 (r6-speed-2) */
     out[CAT_P_17]     = (uint8_t)ts.fm_subaudible_tone_gen_select;   /* 0x26's d0, d1 */
     out[CAT_P_18]     = (uint8_t)ts.fm_subaudible_tone_det_select;
     out[CAT_P_BASS]   = rxp_param_byte(r, RXP_BAS, ab, ts.dsp.bass_gain);

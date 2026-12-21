@@ -561,6 +561,11 @@ void cat_push_status(struct cat_ctx *c)
         reply(c, CAT_STATUS, p, n);
 }
 
+uint8_t cat_spec_speed_byte(int32_t speed)
+{
+    return speed >= 1 && speed <= 30 ? (uint8_t)(31 - speed) : 31;
+}
+
 uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2])
 {
     switch (cmd) {

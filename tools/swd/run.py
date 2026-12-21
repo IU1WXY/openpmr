@@ -1108,9 +1108,11 @@ def symbol_span(elf, sym, offset=0, words=None):
                           % (sym, addr, size))
         a, end = addr & ~3, (addr + size + 3) & ~3
         n = (end - a) // 4
-        if n > SYM_MAX_WORDS or not any(lo <= a and end <= hi for lo, hi in RAM_SPANS):
-            raise Refused("%s at 0x%08x, %d bytes: not RAM, or past %d words"
-                          % (sym, addr, size, SYM_MAX_WORDS))
+        if n > SYM_MAX_WORDS:
+            raise Refused("%s at 0x%08x, %d bytes: %d words, past the %d a byte or unaligned symbol can read"
+                          % (sym, addr, size, n, SYM_MAX_WORDS))
+        if not any(lo <= a and end <= hi for lo, hi in RAM_SPANS):
+            raise Refused("%s at 0x%08x, %d bytes: not RAM" % (sym, addr, size))
         return a, n, (addr, size)
     total = max(size // 4, 1)
     if offset < 0 or offset % 4 or offset // 4 >= total:
@@ -1133,7 +1135,7 @@ def decode_symbol(reads, ctx, rec):
     """The symbol's two reads: pmr171_wspr_time field by field, any other as words."""
     a, n, sym, off = ctx["sym_a"], ctx["sym_n"], ctx["sym"], ctx.get("sym_off", 0)
     w0, w = words_at(reads, a, n, 0), words_at(reads, a, n, 1)
-    if w is None:
+    if w0 is None or w is None:
         raise RunError("the reads of %s missing in openocd output" % sym)
     rec.add("%s 0x%08x, %d words, first read: %s" % (sym, a, n, hexes(w0)))
     rec.add("%s 0x%08x, %d words, 1 s later: %s" % (sym, a, n, hexes(w)))
@@ -3937,7 +3939,9 @@ def main(argv=None):
                          "(default %d)" % WATCH_STUCK_S)
     ap.add_argument("--value", type=int, help="ft8-mode: the value to write (0-%d), with --write" % FT8_MODE_MAX)
     ap.add_argument("--sym", help="symbol: the variable to read by name (default %s, decoded "
-                    "field by field); address and size from the ELF" % SYM_DEFAULT)
+                    "field by field); address and size from the ELF. A word-aligned symbol reads as its words in hex; "
+                    "a byte or unaligned one (at most %d words) as the aligned words holding it, then its "
+                    "bytes and, up to 4 bytes, its value" % (SYM_DEFAULT, SYM_MAX_WORDS))
     ap.add_argument("--offset", type=lambda v: int(v, 0), help="symbol: the byte offset into it to start "
                     "at (a multiple of 4, e.g. 0x190)")
     ap.add_argument("--words", type=int, help="symbol: words to read (default up to %d; at most %d, "
