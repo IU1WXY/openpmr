@@ -146,6 +146,13 @@ static bool same(struct snap a, struct snap b)
            a.cur == b.cur && a.on == b.on;
 }
 
+/* the radio's settings and the channel applied as in a, the screen aside */
+static bool radio_same(struct snap a)
+{
+    return n_mode == a.mode && n_filter == a.filter && n_tones == a.tones && n_split == a.split && n_power == a.power &&
+           df.tune_new == a.hz && vfo_other.dial_value == a.tx_vfo && cui.on == a.on;
+}
+
 /* the radio on 7.074 MHz USB in the VFO, the glue started; chan: then channel mode on 5 by CAT 0x42 at RX */
 static void setup(bool chan)
 {
@@ -209,26 +216,33 @@ static void c_list_close(void)   /* the list up at key-up: closed, its recall on
     CHECK(!chanui_in_list(&cui));
     CHECK(n_mode == a.mode && n_split == a.split && n_tones == a.tones && n_filter == a.filter && df.tune_new == a.hz);
     asked();
-    tick();
-    CHECK(n_mode == a.mode && n_split == a.split && n_tones == a.tones && n_filter == a.filter);
-    rx();
-    tick();
+    CHECK(Pmr171ChanUi_KeyUpWait());                                /* recall-keyed-9: held for the close's recall */
+    tick();                                                         /* design section 3: applied, the switch held */
     CHECK(n_split == a.split + 1 && n_mode == a.mode + 1 && cui.state == CUI_CHAN && df.tune_new == 146520000u);
+    CHECK(!Pmr171ChanUi_KeyUpWait());
     const struct snap b = snap();
-    tick(); tick(); CHECK(same(b, snap()));
+    rx(); tick(); tick(); CHECK(same(b, snap()));
 }
 
-static void c_cat(void)   /* CAT 0x42 keyed: waits, acts once at RX; with the menu up refused */
+static void c_cat_asked(void)   /* recall-keyed-9: CAT 0x42 with a key-up asked: applied at the Tick, the switch held */
 {
     setup(false);
-    const struct snap a = snap();
     asked();
-    Pmr171ChanUi_CatMode(1); tick(); CHECK(same(a, snap()));
+    Pmr171ChanUi_CatMode(1);
+    CHECK(Pmr171ChanUi_KeyUpWait());                                /* recall-keyed-9: the key-up held for it */
+    tick(); CHECK(cui.state == CUI_CHAN && df.tune_new == 146520000u);   /* design section 3: applied, switch held */
+}
+static void c_cat(void)   /* CAT 0x42 in TX: waits, acts once at RX; with the menu up refused */
+{
+    setup(false);
+    const struct snap a2 = snap();
     tx();
-    Pmr171ChanUi_CatMode(1); tick(); CHECK(same(a, snap()));
-    tick(); CHECK(same(a, snap()) && cui.state == CUI_VFO);
+    /* recall-keyed-9: the 0x42 is taken at the Tick as a request (design section 5); the screen may show channel
+     * mode at once (cui.state is the screen, design section 1), the radio's settings wait for RX */
+    Pmr171ChanUi_CatMode(1); tick(); CHECK(radio_same(a2) && Pmr171ChanUi_KeyUpWait());
+    tick(); CHECK(radio_same(a2) && Pmr171ChanUi_KeyUpWait());
     rx();
-    tick();                                                         /* at RX it acts, once */
+    tick();                                                         /* in TX it waits; at RX it acts, once */
     CHECK(cui.state == CUI_CHAN && df.tune_new == 146520000u);
     const struct snap b = snap();
     tick(); tick(); CHECK(same(b, snap()));
@@ -255,14 +269,12 @@ static void c_scan_stop(void)   /* a PTT stop's retune to the scan's channel in 
     CHECK(n_mode == a.mode && df.tune_new == a.hz && cui.on == a.on && n_split == a.split);
     tick();
     asked();
-    tick();
-    CHECK(n_mode == a.mode && df.tune_new == a.hz && cui.on == a.on);
-    rx();
-    tick();
+    CHECK(Pmr171ChanUi_KeyUpWait());
+    tick();                                                         /* design row 10, section 3: 9 in full, switch held */
     CHECK(n_mode == a.mode + 1 && ts.dmod_mode == 2 && df.tune_new == 147000000u && cui.on == 9);
-    CHECK(n_split == a.split && n_tones == a.tones);                /* a PTT stop recalls nothing more */
+    CHECK(n_split == a.split + 1 && n_tones > a.tones && !Pmr171ChanUi_KeyUpWait());
     const struct snap b = snap();
-    tick(); tick(); CHECK(same(b, snap()));
+    rx(); tick(); tick(); CHECK(same(b, snap()));
 }
 
 static void scan_on(void)   /* a channel scan on 5, as scan_begin leaves it, steps faked */
@@ -337,7 +349,8 @@ static void c_scan_vfo_txoff(void)   /* review-260c 1: a memory scan from the VF
         chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
         next_out = (struct scan_out){ .active = true, .retune = true, .mem = 9, .hz = 147000000u, .mode = 2 };
         tick();
-        CHECK(cui.state == CUI_VFO && cui.on == 9 && chanui_tx_off(&cui) == off);
+        /* row 9: a scan step leaves `on` as it was (none; the second pass starts on 9, applied by the first's stop) */
+        CHECK(cui.state == CUI_VFO && cui.on == (off ? CHANUI_ON_NONE : 9) && cui.scan_on == 9 && chanui_tx_off(&cui) == off);
         CHECK(Pmr171ChanUi_KeyUpWait());
         asked();
         next_out = (struct scan_out){ .active = false, .mem = 9, .stop = SCAN_STOP_PTT };
@@ -374,7 +387,8 @@ static void c_cat_sweep(void)   /* review-260c 3: a CAT 0x42 held in TX, the SWR
     Pmr171ChanUi_FreqMoved(7074000u, 7100000u);                     /* swrsweep_glue's step */
     tick();
     ts.tune = false; rx(); tick();
-    CHECK(cui.state == CUI_CHAN && df.tune_new == 146520000u);
+    /* review-260c 3 given up by the design (section 6, "last writer wins"): the sweep's step drops the 0x42 */
+    CHECK(cui.state == CUI_VFO && df.tune_new == 7100000u);
 }
 static void c_cat_moved(void)   /* review-260b 3: a CAT 0x42 held in TX from the VFO, then a move in TX: dropped */
 {
@@ -434,7 +448,7 @@ static void c_prio_look(void)   /* scan.c's own step: a key-up asked in the prio
     chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
     for (int i = 0; i < 1000 && !cui_scan.on_prio; i++) { CHECK(Pmr171ChanUi_KeyUpWait()); tick(); }
     CHECK(cui_scan.on_prio && Pmr171ChanUi_KeyUpWait());
-    CHECK(df.tune_new == 147000000u && cui.on == 9 && chanui_tx_off(&cui));   /* a key-up now: the priority row */
+    CHECK(df.tune_new == 147000000u && cui.on == 5 && cui.scan_on == 9 && chanui_tx_off(&cui));   /* row 9: the look's row */
     asked();                                                        /* the PTT handler holds it (test_pttwait) */
     tick();
     CHECK(!cui.scanning && !Pmr171ChanUi_KeyUpWait() && ts.ptt_req);  /* the hold ends: the handler keys */
@@ -591,16 +605,18 @@ static void setup2(bool chan)
     tick();
     CHECK(cui.state == CUI_CHAN && cui.cur == 5 && df.tune_new == 146520000u);
 }
-enum { E5, E9, EV, EH, E5W };   /* 5, 9, the VFO's own, HERE (a frequency, split off, the VFO's tone and power), 5 rewritten */
+enum { E5, E9, EV, EH, E5W, E5T, E9U };   /* 5, 9, the VFO's own, HERE (a frequency, split off, the VFO's tone and power), 5 rewritten */
 static bool went(int e, uint32_t here_hz)
 {
-    static const char *const nm[] = { "5", "9", "VFO", "here", "5 rewritten" };
+    static const char *const nm[] = { "5", "9", "VFO", "here", "5 rewritten", "5 TX on", "9 in USB" };
     const struct { uint32_t hz, txhz, tone; uint8_t mode, power; bool split, txoff; } x[] = {
         { 146520000u, 147120000u, 12, DEMOD_FM, VFO_PWR, true, true },
         { 146940000u, 0, 20, 2, CHANUI_POWERS - 2u, false, false },
         { VFO_HZ, 0, 0, DEMOD_FM, VFO_PWR, false, false },
         { here_hz, 0, 0, 0xFF, VFO_PWR, false, false },
-        { 146550000u, 147150000u, 12, DEMOD_FM, VFO_PWR, true, true } };
+        { 146550000u, 147150000u, 12, DEMOD_FM, VFO_PWR, true, true },
+        { 146520000u, 147120000u, 12, DEMOD_FM, VFO_PWR, true, false },
+        { 146940000u, 0, 20, DEMOD_USB, CHANUI_POWERS - 2u, false, false } };
     const bool ok = keyed_on.n == 1 && keyed_on.hz == x[e].hz && keyed_on.tone == x[e].tone && keyed_on.power == x[e].power
                     && keyed_on.split == x[e].split && keyed_on.txoff == x[e].txoff && chanui_tx_off(&cui) == x[e].txoff
                     && (!x[e].split || keyed_on.tx_vfo == x[e].txhz) && (x[e].mode == 0xFF || keyed_on.mode == x[e].mode);
@@ -620,6 +636,21 @@ static void g_move(void)  { const uint32_t f = df.tune_new; df.tune_new = MOVE_H
 static void g_write5(void) { chan_record_t r = *chan_get(5); r.rx_hz = 146550000u; r.tx_hz = 147150000u; CHECK(chan_write_record(5, &r) == 0); Pmr171ChanUi_ChanTouched(5); }
 static void g_del5(void)   { chan_record_t r = *chan_get(5); r.rx_hz = r.tx_hz = 0; CHECK(chan_write_record(5, &r) == 0); Pmr171ChanUi_ChanTouched(5); }
 #endif
+static void p_list5(void)  { key(KEYS_EV_LONG, KEY_BAND); tick(); CHECK(chanui_in_list(&cui));   /* 5 edited in the list */
+                            chan_record_t r = *chan_get(5); r.rx_hz = 146550000u; r.tx_hz = 147150000u; CHECK(chan_write_record(5, &r) == 0); }
+static void g_listclose(void) { key(KEYS_EV_LONG, KEY_BAND); }      /* BAND held again: the list closed, 5 recalled */
+static void g_edit5(void) { CHECK(chanui_edit(5, CUI_I_TX, -1) == 0); act(CUI_A_RECALL); }   /* the menu's edit, its recall */
+static void g_clear5(void) { chan_record_t r = *chan_get(5); r.rx_hz = r.tx_hz = 0; r.flags &= ~(CHAN_FLAG_SKIP | CHAN_FLAG_TX_OFF);
+                             CHECK(chan_write_record(5, &r) == 0); cui.cur = 9; act(CUI_A_RECALL); }   /* as chanui's Clear steps on */
+static void g_mode(void)  { ts.dmod_mode = DEMOD_USB; CHECK(!Pmr171ChanUi_KeyUpWait()); }   /* row 7: not a transition */
+static void g_scan(void)  { act(CUI_A_SCAN_MEM); sc_mem = 1; chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
+                            CHECK(Pmr171ChanUi_KeyUpWait());
+                            next_out = (struct scan_out){ .active = false, .retune = true, .hz = VFO_HZ, .mode = DEMOD_FM,
+                                                          .mem = SCAN_NO_MEM, .stop = SCAN_STOP_PTT }; }
+#ifndef CKG_OLD
+static void g_region(void) { chan_record_t r = *chan_get(5); r.rx_hz = 146550000u; r.tx_hz = 147150000u; CHECK(chan_write_record(5, &r) == 0);
+                             Pmr171ChanUi_ChanTouched(PMR171_CHANUI_ALL); }   /* a region's set: every channel */
+#endif
 struct krow { const char *name; bool chan; void (*pre)(void); void (*go)(void); int e[3]; };
 static const struct krow KROWS[] = {
     { "1 step 5 to 9",                 true,  NULL, g_up,   { E9, E5, E5 } },   /* keys are dropped keyed */
@@ -629,9 +660,16 @@ static const struct krow KROWS[] = {
     { "3 A/B from 5",                  true,  NULL, g_ab,   { EV, E5, E5 } },
     { "6 move off 5 (review-260e 1)",  true,  NULL, g_move, { EH, EH, EH } },
     { "6 move off 9",                  true,  to9,  g_move, { EH, EH, EH } },
+    { "4 list closed on 5, 5 edited in it", true, p_list5, g_listclose, { E5W, E5, E5W } },
+    { "5 menu edit: 5's TX row on",     true,  NULL, g_edit5,  { E5T, E5T, E5T } },
+    { "5 Clear of 5: on to 9",          true,  NULL, g_clear5, { E9, E9, E9 } },
+    { "7 mode change on 9, no move",    true,  to9,  g_mode,   { E9U, E9U, E9U } },
+    { "8 scan from the VFO, stopped where it began", false, NULL, g_scan, { EV, EV, EV } },
 #ifndef CKG_OLD
     { "12 USB write of 5 in use",      true,  NULL, g_write5, { E5W, E5W, E5W } },
     { "12 USB delete of 5 in use",     true,  NULL, g_del5, { E9, E9, E9 } },
+    { "12 region set, 5 in use",       true,  NULL, g_region, { E5W, E5W, E5W } },
+    { "12 region set in the VFO state", false, NULL, g_region, { EV, EV, EV } },
 #endif
 };
 static const struct krow *KR;
@@ -669,6 +707,68 @@ static void k_vfo_stop_saves(void)   /* review-260e 3: after a VFO-mode stop on 
     key_up();
     CHECK(went(EV, 0));
 }
+static void k_look_chan(void)   /* rows 9 and 11 in channel mode on 5: a look on 9 moves the frequency and mode only */
+{
+    setup2(true);
+    sc_mem = 1;
+    chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
+    next_out = (struct scan_out){ .active = true, .retune = true, .mem = 9, .hz = 146940000u, .mode = 2 };
+    tick();
+    CHECK(df.tune_new == 146940000u && ts.dmod_mode == 2 && cui.on == 5 && cui.scan_on == 9 && Pmr171ChanUi_KeyUpWait());
+    CHECK(ts.fm_subaudible_tone_gen_select == 12 && split_on && chanui_tx_off(&cui));   /* 5's still: `on` unchanged */
+    next_out = (struct scan_out){ .active = true, .retune = true, .mem = 5, .hz = 146520000u, .mode = DEMOD_FM };
+    tick();                                                         /* row 11: the return */
+    CHECK(df.tune_new == 146520000u && cui.on == 5 && Pmr171ChanUi_KeyUpWait());
+    next_out = (struct scan_out){ .active = false, .mem = 5, .stop = SCAN_STOP_PTT };
+    key_up();
+    CHECK(!cui.scanning && went(E5, 0));
+}
+static void k_look_vfo(void)   /* rows 9 and 11 from the VFO: a look on 9 and the band's return keep the VFO's tone and power */
+{
+    setup2(false);
+    sc_mem = 0;
+    chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
+    next_out = (struct scan_out){ .active = true, .retune = true, .mem = 9, .hz = 146940000u, .mode = 2 };
+    tick();
+    CHECK(df.tune_new == 146940000u && cui.on == CHANUI_ON_NONE && !chanui_tx_off(&cui) && Pmr171ChanUi_KeyUpWait());
+    CHECK(ts.fm_subaudible_tone_gen_select == 0 && ts.power_level == VFO_PWR && !split_on);
+    next_out = (struct scan_out){ .active = true, .retune = true, .mem = SCAN_NO_MEM, .hz = MOVE_HZ, .mode = DEMOD_FM };
+    tick();
+    next_out = (struct scan_out){ .active = false, .retune = true, .hz = MOVE_HZ, .mode = DEMOD_FM, .mem = SCAN_NO_MEM,
+                                  .stop = SCAN_STOP_PTT };
+    key_up();
+    CHECK(!cui.scanning && went(EH, MOVE_HZ));
+}
+static void k_scan_cat_move(void)   /* review-260e 4 (the owner's call, as built): a CAT move in a scan is the scan's; a PTT
+                                       stop on 9 keys 9 in full, never the move's frequency with 9's settings */
+{
+    setup2(true);
+    sc_mem = 1;
+    chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
+    next_out = (struct scan_out){ .active = true, .retune = true, .mem = 9, .hz = 146940000u, .mode = 2 };
+    tick();
+    g_move();
+    CHECK(cui.scanning && Pmr171ChanUi_KeyUpWait());
+    next_out = (struct scan_out){ .active = false, .mem = 9, .stop = SCAN_STOP_PTT };
+    key_up();
+    CHECK(!cui.scanning && went(E9, 0));
+}
+#ifndef CKG_OLD
+static void k_del_vfo(void)   /* row 12: 9 applied in the VFO state (a VFO-mode stop), deleted over USB: HERE, not 9's */
+{
+    setup2(false);
+    mem_to(false, 5, 9);
+    key_up();
+    CHECK(went(E9, 0) && cui.state == CUI_VFO);
+    rx(); real_scan = false;
+    chan_record_t r = *chan_get(9); r.rx_hz = r.tx_hz = 0;
+    CHECK(chan_write_record(9, &r) == 0);
+    Pmr171ChanUi_ChanTouched(9);
+    CHECK(Pmr171ChanUi_KeyUpWait());
+    key_up();
+    CHECK(went(EH, 146940000u) && cui.on == CHANUI_ON_NONE && cui.state == CUI_VFO);
+}
+#endif
 #ifndef CKG_OLD
 static void k_poweroff(void)   /* row 14: powering off on 9: the saves see the VFO's own, no channel named */
 {
@@ -707,6 +807,7 @@ int main(void)
     run("BAND held keyed", c_band_held);
     run("list close at key-up", c_list_close);
     run("CAT 0x42 keyed", c_cat);
+    run("CAT 0x42 with the key-up asked", c_cat_asked);
     run("scan PTT stop in TX", c_scan_stop);
     run("scan return with the key-up asked", c_scan_asked);
     run("move in TX over the scan return", c_scan_moved);
@@ -732,6 +833,12 @@ int main(void)
         }
     run("review-260e 2: a scan started on 9 in the VFO state", k_scan_start_named);
     run("review-260e 3: BAND held and 0x42 after a VFO-mode stop", k_vfo_stop_saves);
+    run("rows 9, 11: a look and return in channel mode", k_look_chan);
+    run("rows 9, 11: a look and the band's return from the VFO", k_look_vfo);
+    run("review-260e 4: a CAT move in a scan, a PTT stop on 9", k_scan_cat_move);
+#ifndef CKG_OLD
+    run("row 12: 9 deleted in the VFO state", k_del_vfo);
+#endif
 #ifndef CKG_OLD
     run("power-off on 9", k_poweroff);
     run("power-off in the VFO state", k_poweroff_vfo);
