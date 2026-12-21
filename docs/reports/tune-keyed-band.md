@@ -36,10 +36,10 @@ Paths that write the dial, and whether they are refused while keyed (file:line u
 ## Tests (on c85c66ab)
 - test_tuner: 1322 checks, 0 failed. New block "keyed move" (`firmware/test/test_tuner.c`, before "lowest power never came"): keyed at 7.1006 and 7.135 MHz ends as a run without the input; 7.136 and 7.000 MHz end at the first keyed tick with `TUN_RES_STOP`, no key-up after, no match stored. With the new core check turned off: 2 failed (rows 3 and 4, test_tuner.c:1117, "keyed ticks 960, result 1").
 - test_tune_glue: 0 failed.
-- Firmware: see the build section below.
+- Firmware: not built. `tools/build-uhsdr.sh firmware-pmr171` on c85c66ab, started 13:09 UTC, waited the whole time on a merge check running in another worktree ("waiting: a merge check is running (at most 25 min)"); stopped at 13:19 UTC before its build started, as the call budget was out.
 
 ## Docs out of date
 None found by name; the tester guide was not searched for a line on dial keys during a tune.
 
 ## Next
-Firmware build `tools/build-uhsdr.sh firmware-pmr171` on c85c66ab, then the draft pull request.
+Draft pull request #226 is open. Left: the firmware build `tools/build-uhsdr.sh firmware-pmr171` on c85c66ab (or on the merge check's merge, which builds it anyway).
