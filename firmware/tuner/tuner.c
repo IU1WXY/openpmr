@@ -647,6 +647,11 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
     else if (in->ptt) end_abort(t, TUN_RES_PTT);
     else if (in->stop_key) end_abort(t, TUN_RES_STOP);
     else if (in->hz && in->hz != t->hz) end_abort(t, TUN_RES_STOP);   /* fix-133-13: moved (dial, BAND, CAT, recall) in a gap: no key-up at the old band's step */
+    /* tune-keyed-band: moved while keyed (the panel's LEFT/RIGHT, a typed frequency: RadioManagement_ChangeFrequency lets a TX
+     * move inside the key-up's filter go on): ends, as in a gap (#226, Aram's review). Not moved, keyed_hz is t->hz to the
+     * hertz: the glue's tx_hz adds XIT only in receive, the key-up having put it in the TX dial; the CW offset is 0
+     * (txc_cw_offset); the key-up's clamp (100 kHz-2 GHz) is outside the tuner's range. */
+    else if (in->keyed && in->keyed_hz && in->keyed_hz != t->hz) end_abort(t, TUN_RES_STOP);
     else if (t->phase >= P_SETTLE && !in->keyed) end_abort(t, TUN_RES_UNKEYED);
     else if ((t->phase >= P_KEY || in->keyed) && !in->power_is_lowest) end_abort(t, TUN_RES_POWER);
     else if (t->keyed_ms >= cap || t->run_ms >= t->cfg.time_limit_ms) end_search(t, TUN_RES_TIME);   /* TOT on the keyed time */
@@ -1152,6 +1157,24 @@ _Bool tun_mem_clear(tun_t *t, int slot)
     memset(&t->mem[slot], 0, sizeof t->mem[0]);
     if (t->slot == slot) t->slot = -1;
     return 1;
+}
+
+_Bool tun_mem_row(const tun_t *t, unsigned k, tun_mem_row_t *r)
+{
+    memset(r, 0, sizeof *r);
+    if (!t->lay || k >= TUN_MEM_N || !t->mem[k].stored) return 0;
+    const tun_match_t *m = &t->mem[k];
+    r->flags = (uint8_t)(TUN_ROW_STORED | (m->pos == TUN_POS_ANY ? TUN_ROW_CARRIED : 0u));
+    r->band = m->band; r->side = m->side; r->l_mask = m->l_mask; r->c_mask = m->c_mask;
+    r->hz = tun_mem_hz(m); r->swr_x100 = m->swr_x100;
+    return 1;
+}
+
+int tun_mem_clear_why(tun_t *t, int slot, _Bool keyed, _Bool tuning)
+{
+    if (keyed) return TUN_CLR_TX;
+    if (tuning || t->phase != P_IDLE) return TUN_CLR_TUNING;
+    return tun_mem_clear(t, slot) ? TUN_CLR_OK : TUN_CLR_NO_TUNER;
 }
 
 void tun_mem_encode(const tun_match_t *m, uint16_t v[3])

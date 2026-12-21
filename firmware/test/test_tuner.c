@@ -464,6 +464,39 @@ static void test_mem(void)
 }
 
 /* One 10 ms tick, keyed when the engine asked the tick before; rd: a reading of swr. */
+/* tuner-link-mem: the list and the clear the link uses, through the same store */
+static void test_mem_link(void)
+{
+    pctx_t pc; tun_cfg_t c; tun_mem_row_t r; unsigned n = 0;
+    tun_cfg_default(&c);
+    setup(&T, &pc, &c);
+    const int a = tun_mem_store(&T, 14100240u, 1, 0x05, 0x06, 130u), b = tun_mem_store(&T, 7050000u, 0, 0x01, 0x02, 120u);
+    put(&T, 20, (tun_match_t){ .stored = 1, .band = tun_band(3600000u), .l_mask = 0x03, .c_mask = 0x04, .pos = TUN_POS_ANY });
+    CHECK(a >= 0 && b >= 0 && a != b && a != 20 && b != 20, "link: two saved (%d, %d)", a, b);
+    CHECK(tun_mem_row(&T, (unsigned)a, &r) && r.flags == TUN_ROW_STORED && r.band == tun_band(14100000u) && r.hz == 14100000u
+          && r.side == 1 && r.l_mask == 0x05 && r.c_mask == 0x06 && r.swr_x100 == 130u, "link: a row as saved");
+    CHECK(tun_mem_row(&T, 20, &r) && r.flags == (TUN_ROW_STORED | TUN_ROW_CARRIED) && r.hz == 0 && r.band == tun_band(3600000u)
+          && r.l_mask == 0x03 && r.c_mask == 0x04, "link: the carried-over row");
+    for (unsigned k = 0; k < TUN_MEM_N; k++) n += tun_mem_row(&T, k, &r);
+    CHECK(n == 3, "link: three rows listed (%u)", n);
+    CHECK(!tun_mem_row(&T, TUN_MEM_N, &r) && r.flags == 0 && r.hz == 0, "link: past the end, empty");
+    CHECK(tun_mem_clear_why(&T, a, 1, 0) == TUN_CLR_TX && T.mem[a].stored, "link: a clear refused while keyed");
+    CHECK(tun_mem_clear_why(&T, -1, 1, 1) == TUN_CLR_TX && T.mem[a].stored && T.mem[b].stored, "link: keyed is the reason first");
+    CHECK(tun_mem_clear_why(&T, -1, 0, 1) == TUN_CLR_TUNING && T.mem[a].stored && T.mem[20].stored, "link: refused as a tune starts");
+    CHECK(tun_mem_clear_why(&T, b, 0, 0) == TUN_CLR_OK && !tun_mem_row(&T, (unsigned)b, &r) && T.mem[a].stored && T.mem[20].stored,
+          "link: clear one");
+    CHECK(tun_start(&T, 14250000u) == TUN_RES_NONE && tun_mem_clear_why(&T, -1, 0, 0) == TUN_CLR_TUNING && T.mem[a].stored,
+          "link: refused during a tune");
+    setup(&T, &pc, &c);
+    CHECK(tun_mem_store(&T, 14100000u, 0, 1, 1, 120u) >= 0 && tun_mem_store(&T, 7050000u, 0, 1, 1, 120u) >= 0, "link: saved again");
+    n = 0;
+    CHECK(tun_mem_clear_why(&T, -1, 0, 0) == TUN_CLR_OK, "link: clear all");
+    for (unsigned k = 0; k < TUN_MEM_N; k++) n += tun_mem_row(&T, k, &r);
+    CHECK(n == 0 && T.slot == -1, "link: none listed after clear all (%u)", n);
+    tun_t U; memset(&U, 0, sizeof U);
+    CHECK(tun_mem_clear_why(&U, -1, 0, 0) == TUN_CLR_NO_TUNER && !tun_mem_row(&U, 0, &r), "link: no tuner");
+}
+
 static void tk(tun_in_t *in, tun_out_t *out, int rd, double swr)
 {
     double g = (swr - 1.0) / (swr + 1.0);
@@ -1139,6 +1172,40 @@ int main(void)
               && !(*bm(3)).stored && !(*bm(tun_band(3600000u))).stored,
               "moved in a gap: ends, no key-up after (%d), result %d, policy asked %d more", keys_after, (int)T.result, pc.calls - calls_at);
     }
+    {   /* tune-keyed-band (#226, Aram's question): keyed, any move ends the tune at once, as in a gap: 1 Hz, a CW
+         * offset's worth (600 Hz), past the match's reach (35.5 kHz at 7.1 MHz) or down the band; not moved (the tune's
+         * own frequency) or 0 (not given) runs to the same end as without the input */
+        static const struct { uint32_t keyed_hz; int moves; } kc[] = { { 0u, 0 }, { 7100000u, 0 }, { 7100001u, 1 }, { 7100600u, 1 },
+                                                                       { 7136000u, 1 }, { 7000000u, 1 } };
+        tun_result_t base = TUN_RES_NONE;
+        for (size_t i = 0; i < sizeof kc / sizeof kc[0]; i++) {
+            setup(&T, &pc, &cfg);
+            CHECK(tun_start(&T, 7100000u) == TUN_RES_NONE, "keyed move %zu: started", i);
+            tun_in_t ki; tun_out_t ko;
+            memset(&ki, 0, sizeof ki); memset(&ko, 0, sizeof ko);
+            ki.tot_s = 61;
+            int keyed_ticks = 0, key_after = 0, ticks = 0;
+            while (T.state == TUN_TUNING && ticks++ < 20000) {
+                ki.dt_ms = 10;
+                ki.keyed = ko.key;
+                ki.power_is_lowest = ko.power_lowest;
+                ki.reading = ki.keyed;
+                if (ki.keyed) { keyed_ticks++; sim_read(&hard, ko.relays, &ki.fwd_w, &ki.rev_w); }
+                ki.hz = ki.keyed ? 0u : 7100000u;
+                ki.keyed_hz = ki.keyed ? kc[i].keyed_hz : 0u;
+                tun_tick(&T, &ki, &ko);
+                if (kc[i].moves && keyed_ticks > 0 && ko.key) key_after++;
+            }
+            if (i == 0) base = T.result;
+            if (kc[i].moves)
+                CHECK(T.result == TUN_RES_STOP && T.state == TUN_BYPASSED && keyed_ticks == 1 && key_after == 0 && !ko.key
+                      && !(*bm(3)).stored, "keyed move %zu: ends at once (keyed ticks %d), result %d",
+                      i, keyed_ticks, (int)T.result);
+            else
+                CHECK(T.state != TUN_TUNING && T.result == base && keyed_ticks > 1,
+                      "keyed %zu, not moved: same end as without (%d, %d), keyed ticks %d", i, (int)T.result, (int)base, keyed_ticks);
+        }
+    }
     tun_out_t o2; tun_in_t in1; memset(&in1, 0, sizeof in1); in1.dt_ms = 10;
     setup(&T, &pc, &cfg); tun_start(&T, 7100000u);
     for (int i = 0; i < 101 && T.state == TUN_TUNING; i++) tun_tick(&T, &in1, &o2);
@@ -1285,6 +1352,12 @@ int main(void)
         CHECK(tun_tx_hz(14252500u, 1, 2500, 0) == 14252500u, "keyed: XIT is in the dial already");
         CHECK(tun_tx_hz(7030000u, 1, 0, -700) == 7029300u && tun_tx_hz(7030000u, 0, 1000, 700) == 7031700u, "the CW offset");
         CHECK(tun_tx_hz(100u, 0, -1000, 0) == 0u && tun_tx_hz(UINT32_MAX - 1u, 0, 1000, 0) == UINT32_MAX, "clamped");
+        /* tune-keyed-band (#226): nothing moved, the keyed frequency is the gap's to the hertz: the key-up puts XIT in the
+         * TX dial (RadioManagement_SwitchTxRx, txp_tx_hz) and tx_hz adds it only in receive */
+        static const int32_t xits[] = { -9990, -1, 0, 1, 600, 9990 };
+        for (size_t i = 0; i < sizeof xits / sizeof xits[0]; i++)
+            CHECK(tun_tx_hz(txp_tx_hz(7100000u, xits[i]), 1, xits[i], 0) == tun_tx_hz(7100000u, 0, xits[i], 0),
+                  "XIT %ld: keyed the same as in a gap", (long)xits[i]);
     }
 
     /* the relay planner: coil codes, one coil at a time, only changed relays, 10 ms */
@@ -1419,6 +1492,7 @@ int main(void)
     }
 
     test_mem();
+    test_mem_link();
     test_tune_power();
     test_timestop();
     test_fm_hi();
