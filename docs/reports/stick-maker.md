@@ -22,10 +22,7 @@ Brief `stick-maker` (job 3 of the USB control plan, #237), branch `stick-maker` 
 
 ## Tests
 
-- `node --test web/test/stick.test.js`: 5 pass, 0 fail (commit 74e6f65c).
-- `cargo test --offline stick` (commit 8b188825, code as at 5f7218a0): 7 pass, 0 fail (6 filtered out). The first run, on 9496f2a6, stopped on a lifetime error in `stick_tests.rs`, fixed in 5f7218a0.
-- `cargo test --offline`, whole app (8b188825): 13 pass, 0 fail.
-- `node --test web/test/` (8b188825): 337 tests, 336 pass, 1 fail: `stockbackup.test.js` "by default it reads all 1000 channels" (a `deepStrictEqual` on the channel list). Run again once on its own: 15 pass, 0 fail. Why it failed in the full run is not known.
+The counts on the latest code are under "Review 244 by Aram"; earlier runs are in this file's history.
 
 ## Review 244 (stick-maker-3, 21 Dec 2026): code 5d143351, docs 4b5f90d2
 
@@ -48,6 +45,32 @@ Fixtures: `LSBLK`'s USB drives gained an `hctl` (lsblk is now asked for it). Har
 
 Tests for these fixes (code at 5d143351): `node --test web/test/stick.test.js` 6 pass, 0 fail. `cargo test --offline --no-fail-fast` (app): not run, so the Rust changes have not been compiled yet. The run waited on a merge check from 16:14 to 16:33 UTC (still running then) and was stopped at the job's call budget; it is left to the coordinator. That each new test fails on the old code is by reading; none was run on 786f80a1.
 
+## Review 244 by Aram (stick-maker-4, 21 Dec 2026): code 1e7f0918
+
+- Medium 1, a swap in the password window: the drive is opened before the format (no O_EXCL, as mkfs.vfat opens it
+  exclusively), and the descriptor must reach the drive checked: its fstat device number and size against the listing's
+  MAJ:MIN and size, and a listing made after the open showing the same path, model, size, serial and WWN at that
+  number, nothing mounted (`same_device`). After the format the write goes through a new O_EXCL descriptor only if
+  the one held across the format still reads its drive past the cache and both read the same first block
+  (`alive_same`). On this machine's udisks2 policy file, OpenDevice is `auth_admin_keep` and the device-change action
+  Format uses (non-system drives) is `yes`, so the password window comes at the open, before the format; other
+  distributions' rules not checked. Test: `a_stick_swapped_between_the_check_and_the_open_is_refused`.
+- Medium 2: `stick_confirm` (new command) re-checks the drive and gives a one-time token for its key when the page
+  shows its confirm step; `stick_make` formats only with that token, used once, under 300 s old, the last one issued
+  (`Confirm`, `allow_format`). Tests: `a_format_needs_this_drives_fresh_confirmation_once`; web "a format goes to the
+  app only with its confirm step's token". Limit: a script running in the page could still call both commands; the
+  CSP loads scripts only from the app's own files. A native confirm dialog would close that, but needs a new
+  dependency (tauri-plugin-dialog), left for the owner to decide.
+- Low 3: a failure after the format says the stick was formatted (`formatted_but`); test
+  `a_failure_after_the_format_says_the_stick_was_formatted`.
+- Low 4 (no serial): the write after the format now goes only to the drive held across it (`alive_same`), not by ident.
+- Low 5: the page says where the stick is mounted and that the app unmounts it first; web test "a mounted stick is
+  said to be unmounted before the write".
+- Low 6: not changed. Whether a udisks2 version ignores O_EXCL is not known (needs a run on such a version); the open
+  is now refused if the drive shows a mount right after it.
+- Tests (1e7f0918): web `stick.test.js` 8 pass; the two new web tests fail on 6c9c1e97's stick.js. The Rust tests call
+  functions the fix adds, so they don't build on 6c9c1e97. `cargo test --offline`: not run yet (waiting for a merge check to end). Not run on a real stick.
+
 ## Radio rows (for the coordinator)
 
 With an SWD backup first, a FAT32 stick, and the rows of `docs/reports/usb-update.md` § What a device run would confirm:
@@ -60,4 +83,4 @@ With an SWD backup first, a FAT32 stick, and the rows of `docs/reports/usb-updat
 
 ## Next
 
-Coordinator review of 5d143351 and 4b5f90d2 (review-244 fixes); hardware rows 6-10; the radio rows above.
+Aram's re-review of 1e7f0918; a real-stick run of the format path (swap rows); hardware rows 6-10; the radio rows above.
