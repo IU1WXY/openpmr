@@ -3780,6 +3780,9 @@ static bool UiDriver_CheckFrequencyEncoder()
 			{
 				df.tune_new = Pmr171Tune_Steps(df.tune_new, link_steps, df.tuning_step);
 				retval = true;
+#if defined(PMR171_CAT)
+				Pmr171ChanUi_FreqMoved();   // chan-txoff (review-251): the dial's frequency, no channel's
+#endif
 			}
 			else if (ts.txrx_mode != TRX_MODE_RX) pmr171_linkdiag.drop_tx++;   // encoder-first: why it moved nothing
 			else if (ks.button_just_pressed) pmr171_linkdiag.drop_btn++;

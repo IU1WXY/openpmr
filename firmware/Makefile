@@ -385,6 +385,18 @@ build/test_txchain: test/test_txchain.c build/txchain_frag.c txrefuse/txrefuse.c
 	@test "$$(grep -c 'Pmr171TxRefuse_Note(why)' build/txchain_frag.c)" = 1 || { echo "txchain: the chain's text not found in $(RM_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -DFRAG='"$(abspath build/txchain_frag.c)"' test/test_txchain.c txrefuse/txrefuse.c -o $@
 
+# chan-txoff-2 (review-251 F1): ChangeFrequency's keyed move, cut out of the fork's radio_management.c
+TXMV_T = $(if $(wildcard $(RM_SRC)),build/test_txmove)
+test: run-txmove
+.PHONY: run-txmove
+run-txmove: $(TXMV_T)
+	$(if $(TXMV_T),timeout 60 ./build/test_txmove,@echo "txmove: skipped, no $(RM_SRC)")
+build/txmove_frag.c: $(RM_SRC) tools/txmove_cut.awk | build
+	awk -v f="$(abspath $(RM_SRC))" -f tools/txmove_cut.awk $< > $@
+build/test_txmove: test/test_txmove.c build/txmove_frag.c | build
+	@test "$$(grep -c 'Pmr171ChanUi_TxOff()' build/txmove_frag.c)" = 1 || { echo "txmove: the keyed move's text not found in $(RM_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -Itxpolicy -DFRAG='"$(abspath build/txmove_frag.c)"' test/test_txmove.c -o $@
+
 # fix-104-1: the key-up's wait for the tuner's relays (RadioManagement_TunerHoldsKeyUp) and the PTT request it
 # keeps (RadioManagement_HandlePttOnOff), cut out of radio_management.c's text and run over stubs
 PTTW_T = $(if $(wildcard $(RM_SRC)),build/test_pttwait)

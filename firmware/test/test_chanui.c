@@ -624,6 +624,27 @@ static void t_txoff(void)
     CHECK(chanui_edit(3, CUI_I_TX, -1) == 0 && !(ROM[3].flags & CHAN_FLAG_TX_OFF));
     u.cur = 3; chanui_set_on(&u, 3);
     CHECK(!chanui_tx_off(&u));
+    /* review-251 F7: a save from the VFO over a channel with TX off: TX on, its skip kept */
+    CHECK(chanui_edit(4, CUI_I_TX, 1) == 0 && (ROM[4].flags & CHAN_FLAG_TX_OFF));
+    CHECK(chanui_store_vfo(4, &v, nm) == 0 && !(ROM[4].flags & CHAN_FLAG_TX_OFF) && (ROM[4].flags & CHAN_FLAG_SKIP));
+    /* review-251 F2: a scan's channel (a band scan's priority look) counts in the VFO state too */
+    CHECK(chanui_edit(3, CUI_I_TX, 1) == 0);
+    u.state = CUI_VFO; chanui_scan_on(&u, 3);
+    CHECK(u.on == 3 && chanui_tx_off(&u));
+    chanui_set_on(&u, CHANUI_ON_NONE);           /* F3: a CAT, link or dial frequency: no channel's */
+    CHECK(!chanui_tx_off(&u));
+    chanui_set_on(&u, 3);                        /* named outside a scan in the VFO: not counted, as before */
+    CHECK(!chanui_tx_off(&u));
+    chanui_scan_on(&u, 3); chanui_scan_on(&u, CHANUI_ON_NONE);   /* a band step after the look */
+    CHECK(u.on == CHANUI_ON_NONE && !chanui_tx_off(&u));
+    /* review-251 (d): a record with other high flag bits set and bit 29 clear: TX on */
+    put(6, 145600000, 145600000, "HIBITS", 0xD0000080u);
+    chan_init(&BE);
+    u.state = CUI_CHAN; u.cur = 6; chanui_set_on(&u, 6);
+    CHECK(chanui_in_use(6) && !chanui_tx_off(&u));
+    put(6, 145600000, 145600000, "HIBITS", 0xF0000080u);
+    chan_init(&BE);
+    CHECK(chanui_tx_off(&u));
 }
 
 int main(void)

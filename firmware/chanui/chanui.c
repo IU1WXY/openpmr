@@ -109,7 +109,8 @@ int chanui_store_vfo(uint16_t idx, const struct chanui_vfo *v, const char name[C
     r.rx_mode = r.tx_mode = v->mode;
     r.tx_ctcss = v->tx_tone;
     r.rx_ctcss = v->rx_tone;
-    if (!was) r.flags &= ~(CHAN_FLAG_SKIP | CHAN_FLAG_TX_OFF);   /* a new channel: TX on */
+    if (!was) r.flags &= ~CHAN_FLAG_SKIP;            /* a new channel: not skipped */
+    r.flags &= ~CHAN_FLAG_TX_OFF;                    /* a save from the VFO: TX on (review-251 F7); the programmer's TX row keeps the user's */
     memcpy(r.name, name, CHAN_NAME_LEN);
     r.filter_path = v->filter < CHANUI_FILTER_PATHS ? v->filter : 0;
     uint8_t x[CHAN_EXT_SIZE], o[CHAN_EXT_SIZE];      /* the power; a new channel's extension starts clean */
@@ -287,6 +288,7 @@ void chanui_init(struct chanui *u, uint16_t count)
     u->count = count;
     u->scan_dir = 1;
     u->on = CHANUI_ON_NONE;
+    u->on_scan = 0;
 }
 
 void chanui_set_vfo(struct chanui *u, const struct chanui_vfo *v) { u->vfo = *v; }
@@ -695,10 +697,11 @@ void chanui_list_row(uint16_t idx, struct chanui_row *w)
 }
 
 /* chan-txoff (chanui.h) */
-void chanui_set_on(struct chanui *u, uint16_t idx) { u->on = idx < u->count ? idx : CHANUI_ON_NONE; }
+void chanui_set_on(struct chanui *u, uint16_t idx) { u->on = idx < u->count ? idx : CHANUI_ON_NONE; u->on_scan = 0; }
+void chanui_scan_on(struct chanui *u, uint16_t idx) { chanui_set_on(u, idx); u->on_scan = u->on != CHANUI_ON_NONE; }
 
 bool chanui_tx_off(const struct chanui *u)
 {
-    if (u->state == CUI_VFO || u->on >= u->count || !chanui_in_use(u->on)) return false;
+    if ((u->state == CUI_VFO && !u->on_scan) || u->on >= u->count || !chanui_in_use(u->on)) return false;
     return (chan_get(u->on)->flags & CHAN_FLAG_TX_OFF) != 0;
 }

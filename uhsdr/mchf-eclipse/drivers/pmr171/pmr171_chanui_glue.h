@@ -28,6 +28,7 @@ int  Pmr171ChanUi_ListUp(void);     /* the channels list is up: only its keys ac
 int  Pmr171ChanUi_Scanning(void);   /* a scan runs: every key and the knob stop or skip it */
 /* chan-txoff: 1 while the channel in use has its TX row off: every key-up refused (TXR_CHAN_TX_OFF) */
 int  Pmr171ChanUi_TxOff(void);
+void Pmr171ChanUi_FreqMoved(void);   /* chan-txoff: a frequency set by CAT, the link or the VFO: no channel's TX row counts */
 /* The main loop, every 10 ms: the queued keys, the scan step and its retune, the screen. */
 void Pmr171ChanUi_Tick(void);
 #endif

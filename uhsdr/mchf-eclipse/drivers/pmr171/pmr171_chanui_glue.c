@@ -208,7 +208,10 @@ static void scan_begin(bool mem)
     if (e) { cui_note = mem ? "No channels to scan" : "No band to scan"; cui_dirty = 1; return; }
     struct scan_target pt;
     if (chanui_prio(pmr171_scan_prio, &pt))         /* SET's priority channel */
+    {
         scan_set_priority(&cui_scan, &pt);
+        scan_set_priority_mem(&cui_scan, (uint16_t)(pmr171_scan_prio - 1u));   /* chanui_prio: 1..CHAN_COUNT */
+    }
     sc_mem = mem;
     sc_key = cui.scan_dir < 0 ? SCAN_KEY_DOWN : SCAN_KEY_NONE;
     sc_last = SCAN_NO_MEM;
@@ -265,6 +268,10 @@ int Pmr171ChanUi_OwnsKeys(void) { return cui_ready && chanui_owns_keys(&cui); }
 int Pmr171ChanUi_Scanning(void) { return cui_ready && cui.scanning; }
 
 int Pmr171ChanUi_TxOff(void) { return cui_ready && chanui_tx_off(&cui); }
+
+/* chan-txoff (review-251 F3): a frequency set outside channel mode's own steps (CAT, Hamlib, the link,
+ * the VFO's dial or keypad) names no channel; a scan keeps its own. */
+void Pmr171ChanUi_FreqMoved(void) { if (cui_ready && !cui.scanning) chanui_set_on(&cui, CHANUI_ON_NONE); }
 
 int Pmr171ChanUi_ListUp(void) { return cui_ready && chanui_in_list(&cui); }
 
@@ -370,7 +377,7 @@ static void scan_tick(void)
     sc_key = SCAN_KEY_NONE;
     const struct scan_out o = scan_step(&cui_scan, &in);
     if (o.retune) {
-        chanui_set_on(&cui, sc_mem ? o.mem : CHANUI_ON_NONE);   /* chan-txoff: a band scan leaves the channel */
+        chanui_scan_on(&cui, o.mem);   /* chan-txoff: the channel tuned, the priority one too (review-251 F2); a band step none */
         if (sc_mem) set_cat_mode(o.mode);
         df.tune_new = o.hz;
         if (o.active) { chanui_scan_hz(&cui, o.hz); cui_dirty = 1; }   /* the scan line shows it */

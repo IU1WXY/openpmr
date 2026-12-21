@@ -253,6 +253,7 @@ static void glue_set_freq(uint32_t a_hz, uint32_t b_hz)
     if (act) {
         const uint32_t f = act - freq_delta();
         if (f != df.tune_new) {
+            Pmr171ChanUi_FreqMoved();   /* chan-txoff (review-251 F3): no channel's frequency */
             if (ts.flags1 & FLAGS1_CAT_IN_SANDBOX) {
                 sandbox_note();
                 df.tune_new = f;          /* applied by the main loop; the sandbox keeps the band memory out */

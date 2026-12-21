@@ -28,6 +28,7 @@
 #include "config_storage.h"
 #include "ui_configuration.h"
 #include "pmr171_mainview_glue.h"
+#include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_rfpath_glue.h"
@@ -217,6 +218,7 @@ int Pmr171Tuner_KeyWaiting(void) { return kwait.on; }
 static txp_result_t check(void *ctx, uint32_t hz)
 {
     (void)ctx;
+    if (Pmr171ChanUi_TxOff()) return TXP_REFUSED_TX_LOCK;   /* chan-txoff (review-251 F5): the channel's TX row off */
     return Pmr171TxPolicy_CheckTx(hz, ts.dmod_mode, NULL);
 }
 

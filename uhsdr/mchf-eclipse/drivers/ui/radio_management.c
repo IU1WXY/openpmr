@@ -991,7 +991,10 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
         // where the path or a value is not known, unkeys fully first; the stock's own is not known.
         // tx-carrier-2: also where step 8's frequency set can't be redone (Pmr171TxCarrier_Move)
         const bool off_band = txp == TXP_OK && (Pmr171TxSwitch_MoveRefused(dial_freq) || Pmr171TxCarrier_MoveRefused(dial_freq));
-        if (txp != TXP_OK || off_band)
+        // chan-txoff (review-251 F1): a channel step while keyed (the knob or a link's turn) onto a
+        // channel whose TX row is off unkeys; the step stands, so RX comes back on that channel
+        const bool chan_off = txp == TXP_OK && !off_band && Pmr171ChanUi_TxOff();
+        if (txp != TXP_OK || off_band || chan_off)
         {
             ts.ptt_req = false;
 #ifdef PMR171_CAT
@@ -1017,7 +1020,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             {
                 ts.tx_stop_req = true;
             }
-            if (off_band && ts.txrx_mode == TRX_MODE_RX && !is_splitmode())
+            if ((off_band || chan_off) && ts.txrx_mode == TRX_MODE_RX && !is_splitmode())
             {
                 df.tune_new = dial_freq; // unkeyed at the old frequency: the main loop moves there in RX
             }

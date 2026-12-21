@@ -192,6 +192,7 @@ static void tune_to(uint64_t hz)
 {
     if (hz < st.lo) hz = st.lo;
     if (hz > st.hi) hz = st.hi;
+    Pmr171ChanUi_FreqMoved();   /* chan-txoff (review-251): a typed frequency, no channel's */
     df.tune_new = (uint32_t)hz;
     UiDriver_FrequencyUpdateLOandDisplay(true);
 }

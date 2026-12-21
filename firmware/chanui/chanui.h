@@ -88,6 +88,7 @@ struct chanui {
     int8_t   scan_dir;
     uint16_t cur, pick, count;
     uint16_t on;                         /* chan-txoff: the channel the radio is tuned to, CHANUI_ON_NONE the VFO */
+    uint8_t  on_scan;                    /* review-251 F2: `on` named by a scan's step: counted in the VFO too */
     struct chanui_vfo vfo;
     struct chanui_name name;
     uint32_t scan_hz;                    /* the scan's frequency, shown after its direction (0 none) */
@@ -99,6 +100,8 @@ void chanui_set_vfo(struct chanui *u, const struct chanui_vfo *v);
  * the VFO). chanui_tx_off: true while channel mode is on that channel and its TX row is off (read
  * live, so an edit counts at once); false on the VFO, another channel or an empty one. */
 void chanui_set_on(struct chanui *u, uint16_t idx);
+void chanui_scan_on(struct chanui *u, uint16_t idx);   /* review-251 F2: a scan's channel, the priority one too:
+                                                          counted in the VFO state as well, until the next set_on */
 bool chanui_tx_off(const struct chanui *u);
 enum chanui_act chanui_key(struct chanui *u, uint8_t key);
 enum chanui_act chanui_turn(struct chanui *u, int delta);
