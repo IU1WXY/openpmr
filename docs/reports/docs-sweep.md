@@ -38,7 +38,7 @@ Brief: docs-sweep (21 Dec 2026). Branch `docs-sweep` from master 1e030df4. Docs 
 | TX lock off by default; on in a tester build (`CLAUDE.md`, 27 Nov; 4 Dec 2026) | Code: `pmr171_release.h:8` (1 in a tester build, else 0). Docs that say a fresh tester install has TX lock on match |
 | TX range: three choices, filters the default (`CLAUDE.md`, 30 Nov 2026) | No contrary hit |
 | Power as the step, not watts, until measured; no H/L range on the PA panel (9 and 10 Dec 2026) | `development/hidden-settings.md:54` lists the hidden H/L rows; no contrary hit |
-| Watt limit 21 W HF, 6 W VHF/UHF, can be turned off (8 Dec 2026) | Code help text, listed not changed: `firmware/settings/settings.c:170` says "Always on", and `docs/manual/03-keys-and-screens.md:54` gives 1-50 W, default 25, while `README.md:77` and `CHANGELOG.md:101` (test.9, history) say 21 W and 6 W, on by default. Whether the owner later chose "always on" is not in the sources read; the coordinator to settle |
+| Watt limit 21 W HF, 6 W VHF/UHF, can be turned off (8 Dec 2026) | Superseded by later decisions: one watt protection, always on, its limit set by the user (the owner, mid-Dec, `docs/status-archive.md:741`), and the HF default 25 W (#119, the owner's OK of 17 Dec 2026). `settings.c:170` and the manual match them: nothing to change |
 | PA bias settable by the user (8 Dec 2026) | Not built; `development/hidden-settings.md:9` still holds it, as the decision says until the job lands |
 | Name OpenPMR; model-specific parts in tables keyed by model (`CLAUDE.md`) | No contrary hit in `README.md` or `docs/manual/01-before-you-start.md` |
 | Public text says nothing about TX outside the ham bands (`CLAUDE.md`, 9 Dec 2026) | No hit: `CHANGELOG.md:203` names channel sets, not TX |
