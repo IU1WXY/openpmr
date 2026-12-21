@@ -468,6 +468,58 @@ static void tk(tun_in_t *in, tun_out_t *out, int rd, double swr)
     tun_tick(&T, in, out);
 }
 
+/* tune-timestop: the glue gives dt_ms 0 while relays move (2 ticks of 10 ms per relay) and stops the tune at
+ * its wall time, time limit + 3 s.  The engine must count that time too and end first: at the limit, unkeyed,
+ * with its best set or bypass, never stopped by the wall with the best set lost. */
+static void test_timestop(void)
+{
+    static const double loads[][2] = { { 150, 75 }, { 300, -150 }, { 1, -800 } };
+    for (size_t k = 0; k < sizeof loads / sizeof loads[0]; k++) {
+        pctx_t pc; tun_cfg_t c; tun_cfg_default(&c); c.time_limit_ms = 2000; c.search = TUN_SEARCH_LONG;   /* ours: longer than 2 s */
+        sim_t s = { 7.1e6, loads[k][0] + I * loads[k][1], 1.0f };
+        setup(&T, &pc, &c);
+        CHECK(tun_start(&T, 7100000u) == TUN_RES_NONE, "timestop: start");
+        tun_in_t in; tun_out_t out;
+        memset(&in, 0, sizeof in); memset(&out, 0, sizeof out);
+        out.relays = T.relays;
+        in.tot_s = 61;
+        uint32_t wall = 0, keyed_wall = 0, latched = T.relays;
+        int busy = 0, keyed = 0, moves = 0, hot = 0;
+        for (int tick = 0; tick < 20000 && T.state == TUN_TUNING; tick++) {
+            wall += 10;
+            if (keyed) keyed_wall += 10;
+            in.dt_ms = busy ? 0u : 10u;
+            in.busy_ms = busy ? 10u : 0u;
+            in.stop_key = wall > c.time_limit_ms + 3000u;   /* the glue's wall stop */
+            in.keyed = keyed;
+            in.power_is_lowest = 1;
+            in.reading = keyed && !busy;
+            if (in.reading) sim_read(&s, latched, &in.fwd_w, &in.rev_w);
+            tun_tick(&T, &in, &out);
+            if (busy) busy--;
+            if (out.relays_changed && out.relays != latched) {   /* the glue moves them next tick, unkeyed */
+                if (out.key) hot++;
+                busy += 2 * __builtin_popcount(out.relays ^ latched);
+                latched = out.relays; moves++;
+            }
+            if (out.key && !keyed && !busy) keyed = 1;
+            else if (!out.key && keyed) keyed = 0;
+        }
+        CHECK(moves > 0 && hot == 0, "timestop %zu: relays moved (%d), none asked keyed (%d)", k, moves, hot);
+        CHECK(T.state != TUN_TUNING && T.phase == 0 && !out.key, "timestop %zu: ended, key off", k);
+        CHECK(T.result != TUN_RES_STOP && wall <= c.time_limit_ms + 10u,
+              "timestop %zu: the engine ends it at the limit, not the glue's wall stop (result %d, %u ms)",
+              k, (int)T.result, (unsigned)wall);
+        CHECK(keyed_wall <= c.time_limit_ms && T.keyed_ms <= c.time_limit_ms, "timestop %zu: keyed %u ms", k, (unsigned)keyed_wall);
+        if (T.state == TUN_MATCHED)
+            CHECK(T.result == TUN_RES_MATCHED && T.best_swr <= tun_accept_x100(&c) && latched == T.relays,
+                  "timestop %zu: the best set switched in", k);
+        else
+            CHECK(T.relays == L->bypass && (T.result == TUN_RES_TIME || T.result == TUN_RES_BYPASS_OK),
+                  "timestop %zu: bypass, the time limit's message (result %d)", k, (int)T.result);
+    }
+}
+
 static int fm_hi_at(void *ctx, uint32_t hz) { (void)ctx; return hz >= 28000000u; }
 
 /* fix-133-12: FM from 28 MHz refused at the start, before any relay moves; a bypassed end says so */
@@ -1319,6 +1371,7 @@ int main(void)
 
     test_mem();
     test_tune_power();
+    test_timestop();
     test_fm_hi();
     printf("test_tuner: %d checks, %d failed\n", checks, fails);
     return fails != 0;
