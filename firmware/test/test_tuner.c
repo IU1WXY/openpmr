@@ -543,6 +543,10 @@ static void test_fm_hi(void)
     CHECK(!strcmp(tun_end_text(TUN_RES_LOW_POWER, 1, b, 9), "Bypassed"), "short buffer: %s", b);
 }
 
+/* relay-gate-2: the gate's probe of rows 5 and 6 */
+static int probe_ok, probes;
+static _Bool rly_probe_fn(void *ctx) { (void)ctx; probes++; return probe_ok != 0; }
+
 int main(void)
 {
     pctx_t pc;
@@ -1200,6 +1204,63 @@ int main(void)
             CHECK(!tun_rly_unknown(&K, 0), "relay-gate: relays known at rest (the tuner off or on): never refused");
             tun_rly_dead(&K);
             CHECK(!tun_rly_unknown(&K, 0) && !tun_rly_retry(&K), "relay-gate: stopped with every relay known: not refused");
+        }
+        {   /* relay-gate-2 (review-255): the glue's gate (tun_rly_gate) and its retry clock */
+            tun_rly_t G = R;
+            tun_rly_clk_t c;
+            memset(&c, 0, sizeof c);
+            tun_rly_gate_in_t in = { .inited = 0, .rest_due = 1, .now_ms = 5u };
+            CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_UNKNOWN, "1.1: a rest due refuses before the tuner is set up");
+            in.rest_due = 0;
+            CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_GO, "no tuner set up, no rest due: GO");
+            in.inited = 1, in.rest_due = 1;
+            CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_UNKNOWN && G.failed == TUN_RLY_DEAD && !c.set,
+                  "a rest due: refused, no retry round");
+            in.rest_due = 0, in.keyed = 1;
+            CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_UNKNOWN && G.failed == TUN_RLY_DEAD && !c.set,
+                  "2.2: keyed: refused, no retry round");
+            in.keyed = 0, in.probe = rly_probe_fn, probe_ok = 0, probes = 0;
+            CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_UNKNOWN && G.failed == TUN_RLY_DEAD && !c.set && probes == 1,
+                  "2.2 and 4.1: rows 5 and 6 not answering: no round, the clock not started");
+            probe_ok = 1;
+            in.now_ms = UINT32_MAX - 500u;   /* the clock wraps on the next round */
+            CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_UNKNOWN && G.failed == TUN_RLY_FALLBACK && c.set &&
+                  c.gap == TUN_RLY_RETRY_MS, "the first round at once");
+            uint32_t at = in.now_ms, gap = TUN_RLY_RETRY_MS;
+            unsigned n = 0, pulses_failed = 0;
+            for (n = 0; G.failed != TUN_RLY_DEAD && n < 50u; n++) { tun_rly_step(&G, 1, &a); tun_rly_done(&G, &a, 0); }
+            CHECK(n == TUN_RLY_TRIES && tun_rly_gate(&G, &c, &in) == TUN_RGATE_UNKNOWN && G.failed == TUN_RLY_DEAD,
+                  "2.2: a round fails after TUN_RLY_TRIES pulses; no new round before the gap");
+            for (unsigned k = 0; k < 10u; k++) {
+                in.now_ms = at + gap - 1u;
+                CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_UNKNOWN && G.failed == TUN_RLY_DEAD, "2.2: before the gap, no round (%u)", k);
+                in.now_ms = at + gap;
+                CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_UNKNOWN && G.failed == TUN_RLY_FALLBACK, "2.2: at the gap, a round (%u)", k);
+                for (n = 0; G.failed != TUN_RLY_DEAD && n < 50u; n++) { tun_rly_step(&G, 1, &a); tun_rly_done(&G, &a, 0); }
+                pulses_failed += n;
+                at = in.now_ms;
+                gap = gap >= TUN_RLY_RETRY_MAX_MS / 2u ? TUN_RLY_RETRY_MAX_MS : 2u * gap;
+                CHECK(c.gap == gap && c.at == at, "2.2: the gap doubles (%u: %u)", k, (unsigned)c.gap);
+            }
+            CHECK(gap == TUN_RLY_RETRY_MAX_MS && pulses_failed == 10u * TUN_RLY_TRIES,
+                  "2.2: the gap stops at TUN_RLY_RETRY_MAX_MS; TUN_RLY_TRIES failed pulses a round");
+            in.now_ms = at + gap;
+            CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_UNKNOWN && G.failed == TUN_RLY_FALLBACK, "a round");
+            for (n = 0; tun_rly_busy(&G) && n < 200u; n++) { tun_rly_step(&G, 1, &a); tun_rly_done(&G, &a, 1); }
+            CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_ON && !c.set && G.known == TUN_RLY_ALL,
+                  "3.1: the writes went through: the gate lifts by itself, the clock reset");
+            tun_rly_t P;
+            memset(&P, 0, sizeof P);
+            tun_rly_startup(&P);
+            P.want = P.latched ^ 1u;
+            tun_rly_step(&P, 1, &a);
+            tun_rly_done(&P, &a, 0);
+            CHECK(a.kind == TUN_RLY_PULSE && a.relay == 0u && !(P.known & 1u), "1.2: a failed pulse: that relay not known");
+            tun_rly_step(&P, 1, &a);   /* its release */
+            tun_rly_done(&P, &a, 1);
+            P.want = P.latched;   /* want back where it was: the relay still pulsed */
+            tun_rly_step(&P, 1, &a);
+            CHECK(a.kind == TUN_RLY_PULSE && a.relay == 0u, "1.2: want back: the relay not known is pulsed again");
         }
         tun_rly_age(&R, TUN_SETTLE_DEFAULT_MS);
         CHECK(tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "given up: the key-up no longer waits on it");

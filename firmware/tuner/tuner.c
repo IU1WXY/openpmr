@@ -867,6 +867,28 @@ _Bool tun_rly_retry(tun_rly_t *r)
     return 1;
 }
 
+unsigned tun_rly_gate(tun_rly_t *r, tun_rly_clk_t *c, const tun_rly_gate_in_t *in)
+{
+    if (in->rest_due)
+        return TUN_RGATE_UNKNOWN;
+    if (!in->inited)
+        return TUN_RGATE_GO;
+    if ((r->known & TUN_RLY_ALL) == TUN_RLY_ALL) {
+        c->set = 0;
+        c->gap = 0;
+    }
+    if (!tun_rly_unknown(r, 0))
+        return TUN_RGATE_ON;
+    const _Bool due = !c->set || in->now_ms - c->at >= c->gap;
+    if (!in->keyed && due && (!in->probe || in->probe(in->ctx)) && tun_rly_retry(r)) {
+        c->gap = !c->set ? TUN_RLY_RETRY_MS
+               : c->gap >= TUN_RLY_RETRY_MAX_MS / 2u ? TUN_RLY_RETRY_MAX_MS : 2u * c->gap;
+        c->set = 1;
+        c->at = in->now_ms;
+    }
+    return TUN_RGATE_UNKNOWN;
+}
+
 tun_gate_t tun_key_gate(tun_kwait_t *w, uint32_t now_ms, _Bool quiet, _Bool due, uint32_t limit_ms)
 {
     if (quiet && !due) {
@@ -950,6 +972,8 @@ void tun_rly_done(tun_rly_t *r, const tun_rly_act_t *act, _Bool ok)
 {
     if (!ok) {
         r->fails++;
+        if (act->kind == TUN_RLY_PULSE)   /* relay-gate-2 (review-255, 1.2): the strobe may have gone low: moved */
+            r->known &= ~(1u << act->relay);
         if (act->kind == TUN_RLY_RELEASE)
             r->hold = 1;   /* fix-104-1 (point 6): the coil may still be driven: released again, no settle yet */
         if (++r->tries >= TUN_RLY_TRIES) {   /* fix-104-1 (point 4): give up on it */

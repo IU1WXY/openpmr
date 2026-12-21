@@ -198,8 +198,8 @@ static uint32_t tx_hz(void)
 _Static_assert(PMR171_TUNER_GO == (int)TUN_GATE_GO && PMR171_TUNER_WAIT == (int)TUN_GATE_WAIT &&
                PMR171_TUNER_LATE == (int)TUN_GATE_LATE, "the gate's values");
 static tun_kwait_t kwait;
-static uint8_t rly_failed_said, rly_retry_set;
-static uint32_t rly_retry_ms;
+static uint8_t rly_failed_said;
+static tun_rly_clk_t rly_clk;
 static int sweep_running(void);
 static int recall_due(uint32_t hz)
 {
@@ -208,28 +208,35 @@ static int recall_due(uint32_t hz)
                              .sweep = (uint8_t)(sweep_running() != 0) };
     return tun_recall_due(&tn, &d);
 }
+#ifdef PMR171_TUNER_RELAYS
+/* relay-gate-2 (review-255, 2.2 and 3.1): a retry round only when rows 5 and 6 answer: rows that didn't start
+ * are started again (no pulse), then both are read back.  Reads and start-up writes drive no coil. */
+static _Bool rly_probe(void *ctx)
+{
+    (void)ctx;
+    uint16_t pins;
+    return Pmr171Codec_BusFree() && expander_relay_restart(&pmr171_expanders) == EXP_OK &&
+           expander_read_inputs(&pmr171_expanders, EXP_ROW_STROBE, &pins) == EXP_OK &&
+           expander_read_inputs(&pmr171_expanders, EXP_ROW_LATCH, &pins) == EXP_OK;
+}
+#endif
 int Pmr171Tuner_KeyGate(void)
 {
 #ifdef PMR171_TUNER_RELAYS
     if (pmr171_expanders.rest_due && Pmr171Codec_BusFree())   /* relay-rest: the key-up check writes rest again */
         (void)expander_relay_rest(&pmr171_expanders);
-#endif
-    if (!inited)
-        return PMR171_TUNER_GO;   /* no tuner on this model and variant (tun_layout): never refused here */
-#ifdef PMR171_TUNER_RELAYS
-    const int rest_due = pmr171_expanders.rest_due != 0;
+    const tun_rly_gate_in_t gin = { .inited = inited != 0, .rest_due = pmr171_expanders.rest_due != 0,
+                                    .keyed = ts.txrx_mode == TRX_MODE_TX, .now_ms = last_ms, .probe = rly_probe };
 #else
-    const int rest_due = 0;
+    const tun_rly_gate_in_t gin = { .inited = inited != 0, .keyed = ts.txrx_mode == TRX_MODE_TX, .now_ms = last_ms };
 #endif
     /* relay-gate (#227 review; the owner, 21 Dec 2026): the relays' state not known: refused until a write goes
      * through and every relay is known.  Meanwhile each tick writes a due rest again (rly_step), and a refused
      * key-up, at most once per TUN_RLY_RETRY_MS, sends a stopped planner back to the bypass (tun_rly_retry). */
-    if (tun_rly_unknown(&rly, rest_due != 0)) {
-        if (!rly_retry_set || (uint32_t)(last_ms - rly_retry_ms) >= TUN_RLY_RETRY_MS) {
-            rly_retry_set = 1;
-            rly_retry_ms = last_ms;
-            (void)tun_rly_retry(&rly);
-        }
+    const unsigned rg = tun_rly_gate(&rly, &rly_clk, &gin);   /* a rest due first, a tuner set up or not (1.1) */
+    if (rg == TUN_RGATE_GO)
+        return PMR171_TUNER_GO;   /* no tuner on this model and variant (tun_layout) */
+    if (rg == TUN_RGATE_UNKNOWN) {
         kwait.on = 0;
         return PMR171_TUNER_UNKNOWN;
     }
@@ -283,7 +290,7 @@ static int setup(void)
         /* expander_start_ms keeps both rows only when the start-up sequence ran: the
          * relays sit where it left them, so the first match moves only what differs */
         if ((pmr171_expanders.started & (1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH)) ==
-            (1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH))
+            (1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH) && pmr171_expanders.relays_set)   /* review-255, 3.1 */
             tun_rly_startup(&rly);
         inited = 1;
     }

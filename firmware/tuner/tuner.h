@@ -368,6 +368,22 @@ void     tun_rly_dead(tun_rly_t *r);
 #define TUN_RLY_RETRY_MS 1000u
 _Bool    tun_rly_unknown(const tun_rly_t *r, _Bool rest_due);
 _Bool    tun_rly_retry(tun_rly_t *r);
+/* relay-gate-2 (review-255): the relay part of the glue's key-up gate, ahead of tun_key_gate.  A rest write due
+ * refuses on every model, a tuner set up or not (1.1); no tuner: GO; relays not known: UNKNOWN, and a retry
+ * round (tun_rly_retry) runs only out of TX, when probe says rows 5 and 6 answer, the first at once and each
+ * next one gap ms after the last (TUN_RLY_RETRY_MS, doubled each round up to TUN_RLY_RETRY_MAX_MS: at most
+ * TUN_RLY_TRIES failed pulses a round, 2.2); the clock starts only when a round ran (4.1) and is reset once
+ * every relay is known.  ON: carry on to the tune's own wait. */
+#define TUN_RLY_RETRY_MAX_MS 60000u
+typedef struct { uint32_t at, gap; uint8_t set; } tun_rly_clk_t;
+typedef struct {
+    _Bool inited, rest_due, keyed;
+    uint32_t now_ms;
+    _Bool (*probe)(void *ctx);   /* NULL: no probe */
+    void *ctx;
+} tun_rly_gate_in_t;
+enum { TUN_RGATE_ON, TUN_RGATE_GO, TUN_RGATE_UNKNOWN };
+unsigned tun_rly_gate(tun_rly_t *r, tun_rly_clk_t *c, const tun_rly_gate_in_t *in);
 /* fix-104-1 (#104 review, point 2): the key-up's wait.  GO: key now; WAIT: not yet, the request stays set;
  * LATE: waited limit_ms since the first WAIT: refuse it.  quiet: no relay to move, no coil held, settled;
  * due: the match for the TX frequency is still to be switched in (tun_recall_due).  A wait not asked about

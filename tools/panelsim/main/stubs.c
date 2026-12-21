@@ -474,6 +474,13 @@ expander_status_t expander_relay_pulse(expander_t *ex, unsigned g, uint8_t code,
     return sim_i2c_fail ? EXP_IO : EXP_OK;
 }
 expander_status_t expander_relay_rest(expander_t *ex) { return ex && ex->rest_due ? EXP_IO : EXP_OK; }   /* relay-rest */
+expander_status_t expander_relay_restart(expander_t *ex)   /* relay-gate-2: the sim's rows answer unless sim_i2c_fail */
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    if (!ex) return EXP_BADARG;
+    if (!sim_i2c_fail) ex->started |= both;
+    return (ex->started & both) == both ? EXP_OK : EXP_IO;
+}
 #endif
 uint16_t expander_output(const expander_t *ex, unsigned n) { return n < 16u ? sim_exp_out[n] : 0u; }
 static void sim_i2c_delay(void *ctx) { }   /* relays-on-3: the latch's strobe wait calls the bus delay; the firmware's bus has one */

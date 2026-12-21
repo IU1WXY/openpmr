@@ -292,19 +292,55 @@ static void test_relay_rest(void)
         sim_reset(1);
         nwaits = 0, nack_at = 32, nack_arm = sarms[i];
         CHECK(expander_start_ms(&ex, &bus, nack_wait) == 1u << EXP_ROW_STROBE && nwaits == 36);
-        CHECK(armed_r5 == 0x4000 && (armed_r6 & 0x4F00) == 0x4A00 && !(ex.started & 1u << EXP_ROW_STROBE));
+        CHECK(armed_r5 == 0x4000 && (armed_r6 & 0x4F00) == 0x4A00 && ex.started == 0xFF && !ex.relays_set); /* review-255 3.1 */
         if (r16(&devs[5], 2) != 0x4400)
             printf("relay rest: start-up rest NACKed %d time(s): row 5 left at %04X\n", sarms[i], r16(&devs[5], 2));
         if (sarms[i] > 0) {
             CHECK(r16(&devs[5], 2) == 0x4400 && devs[5].nack == 0);
             CHECK(ex.rest_due == 0); /* new state */
+            CHECK(expander_relay_pulse(&ex, 2, 0xA, log_wait) == EXP_OK && r16(&devs[5], 2) == 0x4400); /* review-255 3.1 */
             continue;
         }
         CHECK(r16(&devs[5], 2) == 0x4000 && ex.rest_due == 1u << EXP_ROW_STROBE); /* new state */
-        CHECK(expander_relay_pulse(&ex, 2, 0xA, log_wait) == EXP_NOT_STARTED);
+        nlog = 0;
+        CHECK(expander_relay_pulse(&ex, 2, 0xA, log_wait) == EXP_IO && nlog == 0); /* review-255 3.1: rest first */
         devs[5].nack = 0;
         CHECK(expander_relay_rest(&ex) == EXP_OK && ex.rest_due == 0 && r16(&devs[5], 2) == 0x4400); /* new state */
+        CHECK(expander_relay_pulse(&ex, 2, 0xA, log_wait) == EXP_OK && r16(&devs[5], 2) == 0x4400); /* review-255 3.1 */
     }
+}
+
+/* relay-gate-2 (review-255): put()'s NACKed strobe-high (2.1), rest_due kept by a strobe-low (4.2), and rows 5 and
+ * 6 that didn't start, started again (3.1) */
+static void test_relay_gate2(void)
+{
+    expander_t ex;
+    sim_reset(1);
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && ex.started == 0xFF && ex.relays_set);
+    CHECK(expander_key_set(&ex, 5, 0x4000, 0x0000) == EXP_OK && r16(&devs[5], 2) == 0x0400 && ex.rest_due == 0);
+    devs[5].nack = -1;   /* the unkey's strobe-high NACKed (txswitch.c:321) */
+    CHECK(expander_key_set(&ex, 5, 0x4000, 0x4000) == EXP_IO && r16(&devs[5], 2) == 0x0400);
+    CHECK(expander_output(&ex, 5) == 0x4400 && ex.rest_due == 1u << EXP_ROW_STROBE); /* 2.1: the rest due */
+    nlog = 0;
+    CHECK(expander_relay_pulse(&ex, 2, 0xA, log_wait) == EXP_IO && nlog == 0 && r16(&devs[5], 2) == 0x0400);
+    devs[5].nack = 0;
+    CHECK(expander_relay_rest(&ex) == EXP_OK && ex.rest_due == 0 && r16(&devs[5], 2) == 0x4400);
+    devs[5].nack = 1;
+    CHECK(expander_key_set(&ex, 5, 0x4000, 0x4000) == EXP_IO && ex.rest_due == 1u << EXP_ROW_STROBE);
+    CHECK(expander_key_set(&ex, 5, 0x4000, 0x0000) == EXP_OK && ex.rest_due == 1u << EXP_ROW_STROBE); /* 4.2 */
+    CHECK(expander_relay_rest(&ex) == EXP_IO && r16(&devs[5], 2) == 0x0400); /* 4.2: shadow strobe low: still due */
+    CHECK(expander_key_set(&ex, 5, 0x4000, 0x4000) == EXP_OK && ex.rest_due == 0 && r16(&devs[5], 2) == 0x4400);
+    /* 3.1: row 5 doesn't answer at start-up, then does */
+    sim_reset(1);
+    devs[5].nack = -1;
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 1u << EXP_ROW_STROBE && ex.started == (0xFF & ~(1u << EXP_ROW_STROBE)));
+    CHECK(!ex.relays_set && expander_relay_pulse(&ex, 2, 0xA, log_wait) == EXP_NOT_STARTED);
+    CHECK(expander_relay_restart(&ex) == EXP_IO && !(ex.started & 1u << EXP_ROW_STROBE));
+    devs[5].nack = 0;
+    CHECK(expander_relay_restart(&ex) == EXP_OK && ex.started == 0xFF && !ex.relays_set);
+    CHECK(r16(&devs[5], 2) == expander_output(&ex, 5) && r16(&devs[5], 6) == expander_startup[5].config);
+    CHECK(expander_relay_pulse(&ex, 2, 0xA, log_wait) == EXP_OK && r16(&devs[5], 2) == expander_output(&ex, 5));
+    CHECK(expander_relay_restart(&ex) == EXP_OK);
 }
 
 static void test_tx_refused(void)
@@ -451,6 +487,7 @@ int main(void)
     test_relay_pulse();
     test_relay_rest();
     test_tx_refused();
+    test_relay_gate2();
     test_exp2_band();
     test_fuzz();
     if (failures) {

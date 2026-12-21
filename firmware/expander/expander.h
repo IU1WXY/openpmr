@@ -39,6 +39,7 @@
 #define EXP_STROBE_LOW_NIBBLE   (1u << 14)
 #define EXP_STROBE_HIGH_NIBBLE  (1u << 10)
 #define EXP_LATCH_SEL(g)        (1u << (12u + (g)))  /* row 6: group g's select */
+#define EXP_STROBES             (EXP_STROBE_LOW_NIBBLE | EXP_STROBE_HIGH_NIBBLE)  /* row 5's strobes, at rest high */
 #define EXP_REST_RETRIES        3u  /* relay-rest: retries of a NACKed last write of a relay sequence */
 #define EXP_STROBE_WAIT         8u  /* bus half-bit delays per millisecond of the sequence's
                                      * waits when no millisecond wait is given (host) */
@@ -69,6 +70,8 @@ typedef struct {
     uint8_t started;                 /* bit n: expander n took its whole start-up */
     uint8_t fm_audio;                /* 1 while expander_fm_audio allows its bits */
     uint32_t fm_refused;             /* moves of the held FM bits refused to other callers */
+    uint8_t relays_set;              /* relay-gate-2 (review-255, 3.1): the tuner relays' start-up sequence went
+                                      * through, every write acknowledged: the relays sit where it left them */
     uint8_t rest_due;                /* bit n (rows 5, 6): a relay sequence's last write NACKed, its retries
                                       * too: the chip may hold a strobe low, a coil driven; the shadow holds
                                       * the rest value, which expander_relay_rest writes again */
@@ -103,6 +106,10 @@ expander_status_t expander_relay_pulse(expander_t *ex, unsigned g, uint8_t code,
  * value), started or not; an acknowledged write clears the mark.  No waits, no retries: the caller's next
  * safe point (the tuner tick, the key-up check) calls again.  EXP_OK: nothing marked now. */
 expander_status_t expander_relay_rest(expander_t *ex);
+/* relay-gate-2 (review-255, 3.1): rows 5 and 6 that didn't start (their start-up writes NACKed) are started
+ * again: the shadow (never written since, put() refuses a row not started), the polarity and the config.  No
+ * relay pulse.  EXP_OK when both rows have started. */
+expander_status_t expander_relay_restart(expander_t *ex);
 
 /* Output bits under mask take value's bits; the others keep the shadow. */
 expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value);

@@ -123,6 +123,12 @@ static void seq_put(relay_seq_t *q, unsigned row, uint16_t v)
     q->bad = (uint8_t)(w ? q->bad & ~(1u << row) : q->bad | 1u << row);
 }
 
+/* relay-gate-2 (review-255, 4.2): the row's shadow leaves no coil driven: row 5's strobes high */
+static int at_rest(const expander_t *ex, unsigned n)
+{
+    return n != EXP_ROW_STROBE || (ex->output[n] & EXP_STROBES) == EXP_STROBES;
+}
+
 /* relay-rest (#227 review, follow-up 1): a row whose last write was NACKed may hold a strobe low, a coil
  * driven, while the shadow says rest: its whole value is written again, EXP_REST_RETRIES times at most,
  * row 5 (the strobes) first.  Returns the rows still not acknowledged. */
@@ -142,9 +148,29 @@ expander_status_t expander_relay_rest(expander_t *ex)
         return EXP_BADARG;
     for (unsigned row = EXP_ROW_STROBE; row <= EXP_ROW_LATCH; row++)
         if ((ex->rest_due & (1u << row)) &&
-            write_reg(ex->bus, expander_startup[row].addr7, EXP_REG_OUTPUT, ex->output[row]) == SOFTI2C_OK)
+            write_reg(ex->bus, expander_startup[row].addr7, EXP_REG_OUTPUT, ex->output[row]) == SOFTI2C_OK &&
+            at_rest(ex, row))
             ex->rest_due &= (uint8_t)~(1u << row);
     return ex->rest_due ? EXP_IO : EXP_OK;
+}
+
+expander_status_t expander_relay_restart(expander_t *ex)
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    if (!ex || !ex->bus)
+        return EXP_BADARG;
+    for (unsigned n = EXP_ROW_STROBE; n <= EXP_ROW_LATCH; n++) {
+        const expander_init_t *e = &expander_startup[n];
+        if (!(ex->started & (1u << n)) &&
+            write_reg(ex->bus, e->addr7, EXP_REG_OUTPUT, ex->output[n]) == SOFTI2C_OK &&
+            write_reg(ex->bus, e->addr7, EXP_REG_POLARITY, e->polarity) == SOFTI2C_OK &&
+            write_reg(ex->bus, e->addr7, EXP_REG_CONFIG, e->config) == SOFTI2C_OK) {
+            ex->started |= (uint8_t)(1u << n);
+            if (at_rest(ex, n))
+                ex->rest_due &= (uint8_t)~(1u << n);
+        }
+    }
+    return (ex->started & both) == both ? EXP_OK : EXP_IO;
 }
 
 /* The end of a pulse: the strobe back high, and group 0's select high again (0x0805cc5c). */
@@ -228,6 +254,7 @@ uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_
     ex->started = 0;
     ex->fm_audio = 0;
     ex->rest_due = 0;
+    ex->relays_set = 0;
     for (unsigned n = 0; n < EXPANDER_COUNT; n++) {
         const expander_init_t *e = &expander_startup[n];
         ex->output[n] = e->output;
@@ -238,9 +265,12 @@ uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_
         else
             failed |= (uint8_t)(1u << n);
         const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
-        if (n == EXP_ROW_LATCH && (ex->started & both) == both && !relay_startup(ex, bus, wait_ms)) {
-            ex->started &= (uint8_t)~(1u << EXP_ROW_STROBE);
-            failed |= (uint8_t)(1u << EXP_ROW_STROBE);
+        /* relay-gate-2 (review-255, 3.1): a NACK in the sequence leaves both rows started (their own writes went
+         * through) and relays_set 0: the relays' places not known, so the tuner moves every one before a key-up */
+        if (n == EXP_ROW_LATCH && (ex->started & both) == both) {
+            ex->relays_set = (uint8_t)relay_startup(ex, bus, wait_ms);
+            if (!ex->relays_set)
+                failed |= (uint8_t)(1u << EXP_ROW_STROBE);
         }
     }
     return failed;
@@ -267,10 +297,17 @@ static expander_status_t put(expander_t *ex, unsigned n, uint16_t mask, uint16_t
         return EXP_REFUSED_TX; /* two FM source bits at once: never seen */
     if (band & (band - 1u))
         return EXP_REFUSED_TX; /* two band selects high at once: never seen */
-    if (write_reg(ex->bus, e->addr7, EXP_REG_OUTPUT, next) != SOFTI2C_OK)
+    if (write_reg(ex->bus, e->addr7, EXP_REG_OUTPUT, next) != SOFTI2C_OK) {
+        if (n == EXP_ROW_STROBE || n == EXP_ROW_LATCH) {   /* relay-gate-2 (review-255, 2.1): the chip may hold */
+            if (n == EXP_ROW_STROBE)                       /* a strobe low: the rest written again (rest_due) */
+                ex->output[n] |= EXP_STROBES;
+            ex->rest_due |= (uint8_t)(1u << n);
+        }
         return EXP_IO;
+    }
     ex->output[n] = next;
-    ex->rest_due &= (uint8_t)~(1u << n);   /* the whole row written: the chip holds the shadow again */
+    if (at_rest(ex, n))   /* the whole row written, no strobe low (review-255, 4.2): the chip holds the rest again */
+        ex->rest_due &= (uint8_t)~(1u << n);
     return EXP_OK;
 }
 
