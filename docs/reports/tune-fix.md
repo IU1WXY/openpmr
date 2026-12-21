@@ -68,7 +68,7 @@ SWR 8 in 18 ticks (the normal speed, unchanged); our tuner's tune keeps its own 
 
 ## Checks on d28db5c4
 - Host: test_txprotect 0 failed; test_tune_glue 0 failed; test_rtsrule 0 failed; `tools/txtick` ok.
-  The full suite is for the merge check.
+  Draft PR #208.
 - Firmware build (`tools/build-uhsdr.sh firmware-pmr171`): not run. A merge check (check-198) held the
   build lock from 01:40 UTC; the build is owed.
 
