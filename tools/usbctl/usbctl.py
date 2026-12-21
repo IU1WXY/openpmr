@@ -68,7 +68,11 @@ TX_ITEMS = {"tx_lock": 169, "tx_range": 490, "swr_trip": 426, "watt_prot": 673, 
 STEPS = 25                       # the step is 25 - ts.power_level
 
 # --- the allowlists, checked on the very bytes sent --------------------------------------------------------
-CAT_READ = {0x0B, 0x2D}
+CAT_READ = {0x0B, 0x2D, 0x2E}                  # 0x2E: the parameter sync, 30 bytes (cat_dispatch.c:313-318)
+CAT_CHAN_READ = {0x41, 0x44}                   # one channel's record or summary: two data bytes, the number, only
+KEY_LIST, LOG_GET, LOG_REC, LOG_END = 0xA0, 0x68, 0x69, 0x6A   # firmware/oproto/oproto.h:47, :57; reads only
+RX_ITEMS = {"hp_vol": 488, "agc": 375, "agc_thresh": 376, "nb": 76, "nr": 161, "fm_sql": 304}   # R5 (settings.c)
+CTCSS_ROWS = (302, 307)                        # FM TX tone, FM RX tone (settings.c): R6 reads them by SET_GET only
 CAT_QUERY_D0 = {0x54} | set(range(0x55, 0x5A)) | set(range(0x60, 0x65))   # with d0 0 only: queries
 CAT_SET = ({0x08, 0x09, 0x0A, 0x0D, 0x0E, 0x0F, 0x10, 0x1C, 0x1D, 0x26, 0x28, 0x29, 0x2A, 0x39, 0x42, 0x49, 0x52}
            | set(range(0x13, 0x1B)) | set(range(0x1E, 0x21)) | set(range(0x22, 0x26)) | {0x2F, 0x30, 0x31, 0x32, 0x33}
@@ -101,6 +105,10 @@ def cat_guard(out: bytes, tx: bool) -> int:
     cmd, d = out[5], out[6:-2]
     if cmd in CAT_READ:
         return cmd
+    if cmd in CAT_CHAN_READ:
+        if len(d) == 2:
+            return cmd
+        raise Refused(f"CAT 0x{cmd:02X} only as a read of one channel (two bytes)")
     if cmd in CAT_QUERY_D0:
         if len(d) >= 1 and d[0] == 0:
             return cmd
@@ -158,13 +166,17 @@ def link_guard(data: bytes, tx: bool) -> int:
     mtype, p = data[4], data[6:6 + n]
     if mtype in LINK_ALWAYS:
         return mtype
+    if mtype == KEY_LIST and not p:
+        return mtype                         # the ask: a reply never carries a master
+    if mtype == LOG_GET and len(p) == 6:
+        return mtype
     if mtype == T.CONTROL and len(p) == 1 and p[0] <= 1:
         return mtype
     if mtype == T.SUBSCRIBE and p and p[0] in (Stream.STATE, Stream.METERS, Stream.SPECTRUM):
         return mtype
     if mtype == T.STATE_SET and p and not p[0] & ~0x3F:
         return mtype
-    if mtype == T.SET_VALUE and len(p) >= 2 and struct.unpack_from("<H", p)[0] in {ITEM + s for s in TX_ITEMS.values()}:
+    if mtype == T.SET_VALUE and len(p) >= 2 and struct.unpack_from("<H", p)[0] in {ITEM + s for s in (*TX_ITEMS.values(), *RX_ITEMS.values())}:
         return mtype
     if mtype == T.PTT and len(p) == 1 and p[0] == 0:
         return mtype                         # PTT off: always allowed
@@ -295,7 +307,9 @@ class Link(rx.Link):
 def parse_state(p):
     rx_hz, tx_hz, mode, flags, filt, pdw = struct.unpack_from("<IIBBHH", p)
     return {"rx_hz": rx_hz, "tx_hz": tx_hz, "mode": mode, "flags": flags,
-            "power_step": p[14] if len(p) > 14 else None}
+            "power_step": p[14] if len(p) > 14 else None,      # rit_hz, xit_hz: sent when either is not 0
+            "rit_hz": struct.unpack_from("<h", p, 15)[0] if len(p) >= 19 else 0,
+            "xit_hz": struct.unpack_from("<h", p, 17)[0] if len(p) >= 19 else 0}
 
 
 class Rig:
@@ -357,6 +371,14 @@ class Probe:
 
     def txlast(self):
         return self._words("pmr171_txlast", 0, 15)
+
+    def reset(self):
+        """`reset run` by tools/swd/run.py's reset-run row (its guards); never a routine step of a TX row."""
+        argv = [sys.executable, "-I", SWD_RUN, "reset-run", "--reset"]
+        p = self.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                     timeout=120)
+        if p.returncode != 0:
+            raise Stop(f"probe reset failed (exit {p.returncode})")
 
 
 # --- a row's context -----------------------------------------------------------------------------------------
@@ -636,12 +658,33 @@ def row_R7(ctx):
 def row_R8(ctx):
     ok = n = 0
     with ctx.cat() as c:
-        for cmd, data in [(0x0B, b""), (0x2D, b"")] + [(q, b"\x00") for q in sorted(CAT_QUERY_D0)]:
+        for cmd, data in [(0x0B, b""), (0x2D, b""), (0x2E, b"")] + [(q, b"\x00") for q in sorted(CAT_QUERY_D0)]:
             d = c.send(cmd, data)
             good = ctx.rec("cat", f"0x{cmd:02X}", data.hex(), "none" if d is None else len(d), d is not None)
             ok, n = ok + bool(good), n + 1
+        for idx in range(ctx.a.count or 10):        # 0x41 and 0x44 answer 26 bytes, or nothing when the channel
+            for cmd in sorted(CAT_CHAN_READ):      # read does not return 0 (cat_dispatch.c:364-402)
+                d = c.send(cmd, struct.pack(">H", idx), timeout=0.5)
+                if d is None:
+                    ctx.rec("cat", f"0x{cmd:02X} channel {idx}", idx, "none", None, "no reply: logged")
+                    continue
+                ok, n = ok + bool(ctx.rec("cat", f"0x{cmd:02X} channel {idx}", idx, len(d), len(d) == 26)), n + 1
         bad = c.bad
     ctx.rec("cat", "frames with a bad CRC or length", "", bad, bad == 0)
+    if "link" in ctx.paths:
+        with ctx.link() as k:
+            for name, mtype, payload, want in (("KEY_LIST", KEY_LIST, b"", {KEY_LIST}),
+                                               ("LOG_GET 0, 5", LOG_GET, struct.pack("<IH", 0, 5), {LOG_END})):
+                try:
+                    p = k.request(mtype, payload, want)
+                    if mtype == KEY_LIST:            # u8 n, then per slot (oproto.h:369-371): never a master key
+                        got, good = f"{p[0] if p else '?'} slots", len(p) >= 1 and p[0] <= 4
+                    else:
+                        recs = k.take(LOG_REC)
+                        got, good = f"{len(recs)} records", len(recs) <= 5
+                except (RadioRefused, LinkLost) as e:
+                    got, good = str(e), False
+                ok, n = ok + bool(ctx.rec("link", name, payload.hex(), got, good)), n + 1
     return ok == n and bad == 0, f"{ok}/{n} replies, {bad} bad frames"
 
 
@@ -675,6 +718,224 @@ def row_R9(ctx):
     ctx.rec("link", "state pushes (on a change only)", "", len(seen[T.STATE]), True,
             "S-meter with a known signal: at the radio")
     return good and ctx.fails == 0, f"meters and spectrum for {secs} s, longest gap {worst:.2f} s (2 s or less)"
+
+
+# --- R5 and R6: the CAT level commands, their 0x2E byte and the firmware's clamps: the PMR-171's rows of
+# firmware/rxpanel/rxpanel.c:12-23 and cwpanel.c:12-20, the 0x2E positions of cat_dispatch.h:77-108, the
+# dispatcher's clamps of cat_dispatch.c:265-305. A row: name, wire lo, wire hi, mul, off, CAT lo, CAT hi, lo, hi,
+# its 0x2E byte. The field is clamp(clamp(d x mul + off, CAT lo, CAT hi), lo, hi).
+LEVELS = {0x17: ("A/B", 0, 1, 1, 0, 0, 1, 0, 1, 10),            # first: B narrows RF gain (RXP_RFG_B_MAX)
+          0x0D: ("speaker volume", 0, 30, 1, 0, 0, 30, 0, 30, 0),
+          0x0E: ("handset volume", 0, 30, 1, 50, 50, 80, 50, 80, 1),
+          0x13: ("RF gain", 0, 100, 1, 0, 0, 100, 0, 100, 6),
+          0x14: ("AGC threshold", 0, 80, 1, -20, -20, 60, -20, 60, 7),
+          0x15: ("squelch", 0, 20, 1, 0, 0, 20, 0, 20, 8),
+          0x16: ("AGC", 0, 6, 1, -1, 0, 5, 0, 5, 9),
+          0x1E: ("NR strength", 0, 200, 1, 0, 1, 200, 1, 200, 11),
+          0x1F: ("NB", 0, 15, 1, 0, 0, 15, 0, 15, 12),
+          0x20: ("peak", 0, 20, 250, 0, 200, 5000, 200, 5000, 13)}
+CW = {0x2F: ("key mode", 0, 2, 1, 0, 0, 2, 0, 2, 21), 0x30: ("sidetone gain", 0, 15, 1, 0, 0, 15, 0, 15, 25),
+      0x31: ("sidetone Hz", 40, 200, 10, 0, 400, 2000, 400, 2000, 24),
+      0x32: ("TX to RX delay", 0, 50, 1, 0, 0, 50, 0, 50, 22), 0x33: ("0x33", 0, 4, 1, 1, 1, 5, 1, 2, 29),
+      0x35: ("keyer speed", 5, 48, 1, 0, 5, 48, 5, 48, 26), 0x08: ("keyer speed (0x08)", 5, 48, 1, 0, 5, 48, 5, 48, 26),
+      0x36: ("decoder", 0, 1, 1, 0, 0, 1, 0, 1, 27), 0x37: ("decoder threshold", 1, 50, 1, 0, 1, 50, 1, 50, 28)}
+SPEC = {0x23: ("reference level", 1, 20, 1, 0, 1, 20, 1, 20, 15), 0x24: ("spectrum speed", 1, 31, 1, 0, 1, 31, 1, 31, 16)}
+PANEL = {**LEVELS, **CW, **SPEC}
+RFG_B_MAX = 48
+
+
+def level_read(cmd, d, ab=0):
+    """The 0x2E byte the firmware reports after CAT cmd with wire byte d (rxp_from_cat, rxp_param_byte, cwp_to_cat)."""
+    name, wlo, whi, mul, off, clo, chi, lo, hi, pos = PANEL[cmd]
+    if cmd == 0x13 and ab:
+        hi = RFG_B_MAX
+    v = min(hi, max(lo, min(chi, max(clo, d * mul + off))))
+    if cmd == 0x16 and v == hi:
+        return 0                             # AGC OFF reports 0
+    if cmd == 0x20:
+        return v // 50                       # peak: Hz / 50
+    if cmd == 0x2F:
+        return (v + 1) % 3                   # key mode 0, 1, 2 reads back 1, 2, 0
+    return (v - off) // mul
+
+
+def level_wire(cmd, b):
+    """The wire byte that puts back the value 0x2E reported as b."""
+    if cmd == 0x16 and b == 0:
+        return 6
+    if cmd == 0x20:
+        return b * 50 // 250
+    if cmd == 0x2F:
+        return (b + 2) % 3
+    return b
+
+
+def sample(lo, hi, n=20):
+    """The plan's values: the full range when 30 or fewer, else n sampled with both ends."""
+    if hi - lo + 1 <= 30:
+        return list(range(lo, hi + 1))
+    return sorted({lo + (hi - lo) * i // (n - 1) for i in range(n)})
+
+
+def params(c):
+    p = c.send(0x2E)
+    if p is None or len(p) < 30:
+        raise LinkLost("no 30-byte 0x2E reply")
+    return p
+
+
+def cat_sweep(ctx, c, table):
+    """Each command of table over its wire range and one past each end; 0x2E's byte must be the firmware's clamp of
+    it; then the start value back, read by 0x2E. Returns (good, checks)."""
+    ok = n = 0
+    p0 = params(c)
+    for cmd, row in table.items():
+        name, wlo, whi, pos = row[0], row[1], row[2], row[9]
+        try:
+            for d in sample(wlo, whi) + [v for v in (wlo - 1, whi + 1) if 0 <= v <= 255]:
+                echo = c.send(cmd, bytes([d]))
+                want, got = level_read(cmd, d, params(c)[10] if cmd == 0x13 else 0), None
+                got = params(c)[pos]
+                note = ("" if wlo <= d <= whi else "out of range") + ("" if echo is not None else ", no echo")
+                ok, n = ok + bool(ctx.rec("cat", f"0x{cmd:02X} {name}", d, got, echo is not None and got == want,
+                                          f"want {want} {note}".strip())), n + 1
+        finally:
+            c.send(cmd, bytes([level_wire(cmd, p0[pos])]))
+            back = params(c)[pos]
+            ctx.rec("cat", f"0x{cmd:02X} {name} restored", p0[pos], back, back == p0[pos])
+    return ok, n
+
+
+def setting_sweep(ctx, items):
+    """Each settings row over its range (sample) and one past each end by SET_VALUE, read by the SETTING reply:
+    the value clamped, or out of range refused with ERROR 3; then the start value back."""
+    ok = n = 0
+    with ctx.link() as k:
+        for name, store in items.items():
+            v0, lo, hi, flags = k.setting(store)
+            if not flags & 1:
+                ctx.rec("link", f"{name} {store} SET_GET", "", v0, False, "no value, min and max")
+                n += 1
+                continue
+            try:
+                for v in sample(lo, hi) + [lo - 1, hi + 1]:
+                    want = min(hi, max(lo, v))
+                    try:
+                        got, note = k.setting(store, v)[0], "" if v == want else "clamped"
+                        good = got == want
+                    except RadioRefused as e:
+                        got, note, good = str(e), "refused", v != want and "code 3 " in str(e)
+                    ok, n = ok + bool(ctx.rec("link", f"{name} {store}", v, got, good, note)), n + 1
+            finally:
+                back = k.setting(store, v0)[0]
+                ctx.rec("link", f"{name} {store} restored", v0, back, back == v0)
+    return ok, n
+
+
+def row_R5(ctx):
+    """Receive levels: each CAT level command over its range, read back by 0x2E; then (link in --paths) the
+    matching settings rows by SET_VALUE, read by SET_GET. 0x18 (filter), 0x19 (NR on), 0x1A (NB on) have no read
+    back, so their start value could not be put back: not sent."""
+    with ctx.cat() as c:
+        ok, n = cat_sweep(ctx, c, LEVELS)
+    for cmd, name in ((0x18, "filter"), (0x19, "NR on"), (0x1A, "NB on")):
+        ctx.rec("cat", f"0x{cmd:02X} {name}", "", "", None, "not sent: no read-back to restore it by")
+    k_ok = k_n = 0
+    if "link" in ctx.paths:
+        k_ok, k_n = setting_sweep(ctx, RX_ITEMS)
+    return ok == n and k_ok == k_n and ctx.fails == 0, f"CAT {ok}/{n}, link {k_ok}/{k_n} level values, restored"
+
+
+def rit_xit(ctx):
+    ok = n = 0
+    s0 = ctx.link_state()
+    if s0["rit_hz"] or s0["xit_hz"]:
+        ctx.rec("link", "RIT and XIT at the start", "0 0", f"{s0['rit_hz']} {s0['xit_hz']}", False,
+                "not 0: set them to 0 first, so the row can put them back")
+        return 0, 1
+    for cmd, key in ((0x29, "rit_hz"), (0x2A, "xit_hz")):
+        try:
+            with ctx.cat() as c:
+                for d in sample(0, 120) + [121]:
+                    e = c.send(cmd, bytes([d]))
+                    ok, n = ok + bool(ctx.rec("cat", f"0x{cmd:02X}", d, "echo" if e is not None else "none",
+                                              e is not None)), n + 1
+            s = ctx.link_state()
+            ok, n = ok + bool(ctx.rec("link", f"0x{cmd:02X} 121 (clamped to 120) in STATE {key}", "not 0", s[key],
+                                      s[key] != 0)), n + 1
+        finally:
+            with ctx.cat() as c:
+                c.send(cmd, bytes([60]))
+            s = ctx.link_state()
+            ctx.rec("link", f"0x{cmd:02X} restored (d0 60)", 0, s[key], s[key] == 0)
+    return ok, n
+
+
+def ctcss(ctx):
+    """0x26 by CAT (tx, rx, lead 0): the echo is the check; SET_GET of rows 302 and 307 is logged beside it, since
+    the CAT index against the row's list was not checked; the start values go back by CAT and must read as before."""
+    ok = n = 0
+    with ctx.link() as k:
+        (t0, lo, hi, _), (r0, _, _, _) = [k.setting(s) for s in CTCSS_ROWS]
+    try:
+        for v in sorted({lo, hi} | {lo + (hi - lo) * i // 4 for i in (1, 2, 3)}):
+            with ctx.cat() as c:
+                e = c.send(0x26, bytes([v, v, 0]))
+            with ctx.link() as k:
+                got = [k.setting(s)[0] for s in CTCSS_ROWS]
+            ok, n = ok + bool(ctx.rec("cat", "0x26 CTCSS tx, rx", v, f"echo {e is not None}; SET_GET {got[0]} {got[1]}",
+                                      e is not None, "SET_GET logged, not judged")), n + 1
+    finally:
+        with ctx.cat() as c:
+            c.send(0x26, bytes([t0, r0, 0]))
+        with ctx.link() as k:
+            back = [k.setting(s)[0] for s in CTCSS_ROWS]
+        ctx.rec("cat", "0x26 restored, by SET_GET", f"{t0} {r0}", f"{back[0]} {back[1]}", back == [t0, r0])
+    return ok, n
+
+
+def clock_rows(ctx):
+    """0x52, read by 0x0B d18-20 (cat_status.c:49-51, utc h, m, s): an out-of-range set clamped as the stock, then
+    the host's UTC now, which also leaves the radio's clock right."""
+    ok = n = 0
+    g = time.gmtime()
+    for name, t in (("out of range, clamped", (99, 13, 32, 24, 60, 60)),
+                    ("UTC now", (g.tm_year % 100, g.tm_mon, g.tm_mday, g.tm_hour, g.tm_min, g.tm_sec))):
+        if name == "UTC now":
+            g = time.gmtime()
+            t = (g.tm_year % 100, g.tm_mon, g.tm_mday, g.tm_hour, g.tm_min, g.tm_sec)
+        want = (min(t[3], 23), min(t[4], 59), min(t[5], 59))
+        with ctx.cat() as c:
+            e = c.send(0x52, bytes(t))
+            raw = c.status()["raw"]
+        got = tuple(raw[18:21]) if len(raw) >= 21 else (0, 0, 0)
+        diff = ((got[0] * 60 + got[1]) * 60 + got[2] - ((want[0] * 60 + want[1]) * 60 + want[2])) % 86400
+        good = e is not None and min(diff, 86400 - diff) <= 2
+        ok, n = ok + bool(ctx.rec("cat", f"0x52 clock, {name}", "%02d:%02d:%02d" % want, "%02d:%02d:%02d" % got,
+                                  good, "0x0B d18-20, 2 s allowed")), n + 1
+    return ok, n
+
+
+def row_R6(ctx):
+    """RIT, XIT, spectrum, the CW panel, CTCSS and the clock by CAT, read back where a read exists (0x2E, link
+    STATE, SET_GET, 0x0B d18-20), else the echo."""
+    with ctx.cat() as c:
+        ok, n = cat_sweep(ctx, c, {**SPEC, **CW})
+    for cmd, why in ((0x22, "span: its 0x2E byte (14) is untraced, so no read to restore it by"),
+                     (0x25, "spectrum type: no read to restore it by"), (0x39, "the spectrum frame: R9's stream"),
+                     (0x34, "CW practice: never sent")):
+        ctx.rec("cat", f"0x{cmd:02X}", "", "", None, "not sent: " + why)
+    parts = ["spectrum", "CW panel"]
+    if "link" in ctx.paths:
+        for fn in (rit_xit, ctcss):
+            o, m = fn(ctx)
+            ok, n = ok + o, n + m
+        parts += ["RIT", "XIT", "CTCSS"]
+    else:
+        ctx.rec("cat", "0x29, 0x2A, 0x26", "", "", None, "not sent: their start values are read by the link only")
+    o, m = clock_rows(ctx)
+    ok, n = ok + o, n + m
+    return ok == n and ctx.fails == 0, f"{ok}/{n} values ({', '.join(parts + ['clock'])}), restored"
 
 
 def cycle(ctx, path, i, s0):
@@ -782,6 +1043,70 @@ def row_L6(ctx):
     return ok == len(cases) and same, f"{ok}/{len(cases)} bad-frame cases, state {'unchanged' if same else 'CHANGED'}"
 
 
+def row_L4(ctx):
+    """A second program on the port while the first runs: a second CAT session (and rigctl reads with rig in
+    --paths) beside the first. Which one gets the replies is logged; no 0x0B reply shows TX on; the first answers
+    again once the second closes."""
+    n, seen, keyed = ctx.a.count or 20, {"first": 0, "second": 0, "rigctl": 0}, 0
+    p1 = ctx.opener(ctx.a.port)
+    try:
+        c1 = Cat(p1, ctx.a.tx, ctx.clock)
+        c1.status()
+        p2 = ctx.opener(ctx.a.port)
+        try:
+            c2 = Cat(p2, ctx.a.tx, ctx.clock)
+            for i in range(n):
+                for name, c in (("first", c1), ("second", c2)):
+                    d = c.send(0x0B, timeout=0.5)
+                    seen[name] += d is not None
+                    keyed += bool(d) and d[0] != 0
+                if "rig" in ctx.paths and i % 5 == 0:
+                    try:
+                        ctx.rig("f")
+                        seen["rigctl"] += 1
+                    except LinkLost as e:
+                        ctx.rec("rig", "rigctl f beside two sessions", i, str(e), None)
+        finally:
+            p2.close()
+        after = sum(c1.send(0x0B, timeout=1.0) is not None for _ in range(5))
+    finally:
+        p1.close()
+    ctx.rec("cat", "replies: first, second, rigctl", n, f"{seen['first']} {seen['second']} {seen['rigctl']}", None,
+            "logged: which program gets them")
+    ctx.rec("cat", "0x0B replies showing TX on", 0, keyed, keyed == 0)
+    ctx.rec("cat", "first answered after the second closed", 5, after, after == 5)
+    return keyed == 0 and after == 5 and ctx.fails == 0, \
+        f"first {seen['first']}/{n}, second {seen['second']}/{n}, after the second closed {after}/5, TX on: {keyed}"
+
+
+def row_L5(ctx):
+    """The radio restarts (a probe `reset run`, in receive) while the runner polls: the port must answer again
+    within 30 s and the state read back as before."""
+    if not ctx.a.reset or ctx.probe is None:
+        raise Refused("L5 resets the radio by the probe: it needs --reset and --elf")
+    s0 = ctx.cat_status()
+    if s0["tx"] or ctx.probe.read("txrx"):
+        raise Refused("L5 runs in receive only: TX reads on")
+    k0 = ctx.link_state() if "link" in ctx.paths else None
+    for i in range(3):
+        ctx.rec("cat", "poll before the reset", i, ctx.cat_status()["fa"], True)
+    ctx.probe.reset()
+    back = wait_back(ctx, 30.0)
+    ctx.rec("cat", "answered again after the reset, s", 30, "none" if back is None else round(back, 2),
+            back is not None)
+    if back is None:
+        return False, "no CAT reply within 30 s of the reset"
+    s1 = ctx.cat_status()
+    same = all(s1[key] == s0[key] for key in ("fa", "fb", "mode_a", "mode_b"))
+    ctx.rec("cat", "state as before (fa fb mode_a mode_b)", f"{s0['fa']} {s0['fb']} {s0['mode_a']} {s0['mode_b']}",
+            f"{s1['fa']} {s1['fb']} {s1['mode_a']} {s1['mode_b']}", same)
+    if k0 is not None:
+        k1 = ctx.link_state()
+        ctx.rec("link", "STATE as before (rx_hz mode)", f"{k0['rx_hz']} {k0['mode']}", f"{k1['rx_hz']} {k1['mode']}",
+                (k1["rx_hz"], k1["mode"]) == (k0["rx_hz"], k0["mode"]))
+    return ctx.fails == 0, f"answered again {back:.1f} s after the reset, state {'as before' if same else 'CHANGED'}"
+
+
 def pct(v, q):
     v = sorted(v)
     return v[min(len(v) - 1, int(round(q * (len(v) - 1))))]
@@ -848,10 +1173,43 @@ def unkey_all(ctx):
     if "rig" in ctx.paths and shutil.which("rigctl"):
         with contextlib.suppress(Exception):
             ctx.rig("T", 0)
+    p, c = tx_reads(ctx)
+    if p == 0 and c == 0:
+        return True
+    if not (ctx.a.reset and (p or c)):
+        return False                         # the reset only once a read shows TX still on
+    ctx.rec("probe", "reset run: the unkey on every path failed", f"probe {p}, 0x0B d0 {c}", "", None,
+            "tools/swd/run.py reset-run")
+    with contextlib.suppress(Exception):
+        ctx.probe.reset()
+        wait_back(ctx, 30.0)
+    p, c = tx_reads(ctx)
+    return p == 0 and c == 0
+
+
+def tx_reads(ctx):
+    """(probe ts.txrx_mode, CAT 0x0B d0); None for a read that failed."""
     try:
-        return ctx.probe.read("txrx") == 0 and ctx.cat_status()["tx"] == 0
+        p = ctx.probe.read("txrx")
     except Exception:
-        return False
+        p = None
+    try:
+        c = ctx.cat_status()["tx"]
+    except Exception:
+        c = None
+    return p, c
+
+
+def wait_back(ctx, secs):
+    """Seconds until a CAT poll is answered again (the port gone and back after a reset), or None after secs."""
+    t0 = ctx.clock()
+    while ctx.clock() - t0 < secs:
+        try:
+            ctx.cat_status()
+            return ctx.clock() - t0
+        except (LinkLost, OSError):
+            ctx.sleep(1.0)
+    return None
 
 
 def tx_setup(ctx, lock_want):
@@ -1198,9 +1556,9 @@ def row_T5(ctx):
 
 ROWS = {"R9": row_R9, "R1": row_R1, "R2": row_R2, "R3": row_R3, "R4": row_R4, "R7": row_R7, "R8": row_R8, "L1": row_L1,
         "L2": row_L2, "L3": row_L3, "L6": row_L6, "L7": row_L7, "L8": row_L8,
+        "R5": row_R5, "R6": row_R6, "L4": row_L4, "L5": row_L5,
         "T1": row_T1, "T2": row_T2, "T3": row_T3, "T4": row_T4, "T5": row_T5}
-NOT_YET = {"R5": "receive levels: needs the menu's item ids by label", "R6": "RIT, XIT, spectrum, CW, CTCSS, clock",
-           "L4": "a second program on the port", "L5": "a probe reset while polling"}
+NOT_YET = {}
 
 
 def parser():
@@ -1211,6 +1569,8 @@ def parser():
     ap.add_argument("--elf", help="the running image's ELF, for probe reads (TX rows need it)")
     ap.add_argument("--paths", default="cat,link,rig", help="comma list of cat, link, rig")
     ap.add_argument("--tx", action="store_true", help="section 4: let the row key TX")
+    ap.add_argument("--reset", action="store_true", help="L5, and the TX rows' last backstop once the unkey on "
+                    "every path failed: reset the radio by the probe (tools/swd/run.py reset-run)")
     ap.add_argument("--hz", type=int, default=7165000, help="TX rows: the frequency (a ham band, clear first)")
     ap.add_argument("--mode", type=int, default=CAT_FM, help="TX rows: CAT mode (6 FM)")
     ap.add_argument("--step", type=int, default=1, help="TX rows: the power step (lowest first)")

@@ -41,6 +41,14 @@ class FakeRadio:
         self.out, self.cat_buf, self.link_mode, self.dec = bytearray(), b"", False, U.rx.Decoder()
         self.sent, self.cw_side, self.refuse = [], False, set()
         self.subs, self.gap, self.next_push = {}, None, {}
+        self.settings.update({488: [73, 50, 80], 375: [2, 0, 5], 376: [20, -20, 120], 76: [0, 0, 15], 161: [160, 1, 200],
+                              304: [12, 0, 20], 302: [0, 0, 56], 307: [0, 0, 56]})
+        self.params = bytearray(30)
+        for pos, v in ((0, 16), (1, 23), (6, 40), (7, 40), (8, 12), (9, 3), (11, 160), (13, 15), (15, 10), (16, 20),
+                       (21, 1), (22, 8), (24, 75), (25, 5), (26, 20), (27, 1), (28, 32)):
+            self.params[pos] = v
+        self.rit = self.xit = 0
+        self.hms, self.resets, self.down_until, self.never_back, self.level_fault = (12, 0, 0), 0, 0.0, False, False
 
     # --- TX
     def key(self, src):
@@ -86,6 +94,7 @@ class FakeRadio:
         s[0], s[1], s[2] = int(self.tx), self.ma, self.mb
         s[3:11] = struct.pack(">II", self.fa, self.fb)
         s[11] = self.vfo_b
+        s[18:21] = bytes(self.hms)
         return bytes(s)
 
     def write(self, data):
@@ -117,6 +126,21 @@ class FakeRadio:
     def on_cat(self, cmd, d):
         if cmd == 0x0B:
             return self.cat_reply(0x0B, self.status())
+        if cmd == 0x2E:
+            return self.cat_reply(0x2E, bytes(self.params))
+        if cmd in (0x41, 0x44):
+            if struct.unpack(">H", d)[0] < 5:
+                self.cat_reply(cmd, bytes(26))
+            return
+        if cmd in U.PANEL:
+            pos = U.PANEL[cmd][9]
+            self.params[pos] = d[0] if self.level_fault else U.level_read(cmd, d[0], self.params[10])
+        elif cmd in (0x29, 0x2A):
+            setattr(self, "rit" if cmd == 0x29 else "xit", (min(d[0], 120) - 60) * 10)
+        elif cmd == 0x26:
+            self.settings[302][0], self.settings[307][0] = d[0], d[1]
+        elif cmd == 0x52:
+            self.hms = (min(d[3], 23), min(d[4], 59), min(d[5], 59))
         if cmd == 0x09:
             self.fa, self.fb = struct.unpack(">II", d)
         elif cmd == 0x0A:
@@ -143,7 +167,8 @@ class FakeRadio:
         self.cat_reply(cmd, d)
 
     def state(self):
-        return struct.pack("<IIBBHHB", self.fa, self.fa, U.CAT_TO_LINK.get(self.ma, 6), 0, 2400, 0, self.step)
+        return struct.pack("<IIBBHHBhh", self.fa, self.fa, U.CAT_TO_LINK.get(self.ma, 6), 0, 2400, 0, self.step,
+                           self.rit, self.xit)
 
     def on_link(self, m, seq, p):
         r = lambda mt, pl: self.push(mt, pl, seq)   # noqa: E731
@@ -196,6 +221,12 @@ class FakeRadio:
                     r(T.PTT_STATE, bytes([0, 1, 50 if self.settings[169][0] else 51]))
             elif self.unkey("link"):
                 r(T.PTT_STATE, bytes([0, 0, 0]))
+        elif m == U.KEY_LIST:
+            r(U.KEY_LIST, bytes([0]))
+        elif m == U.LOG_GET:
+            for i in range(2):
+                r(U.LOG_REC, struct.pack("<I", i))
+            r(U.LOG_END, b"")
         elif m == T.BYE:
             self.unkey("link")
 
@@ -211,6 +242,8 @@ class FakeRadio:
 
 class FakePort:
     def __init__(self, radio):
+        if radio.clock() < radio.down_until:
+            raise FileNotFoundError("the port is gone (the radio restarts)")
         self.r = radio
 
     def write(self, data):
@@ -235,6 +268,11 @@ class FakeProbe:
     def read(self, name):
         return {"txrx": int(self.r.tx), "step": 25 - self.r.step, "dial": self.r.fa + self.r.dial_off,
                 "split": 0x80 if self.r.split else 0, "mode": 0}[name]
+
+    def reset(self):
+        r = self.r
+        r.resets, r.tx, r.stuck = r.resets + 1, False, set()
+        r.down_until = r.clock() + (1e9 if r.never_back else 5.0)
 
     def txlast(self):
         r = self.r
@@ -292,7 +330,7 @@ def test_link_and_rig_guards():
 
 
 # --- receive rows on the fake radio
-@pytest.mark.parametrize("argv", [["R1", "--points", "4"], ["R2"], ["R3", "--count", "2"], ["R4"], ["R7"], ["R8"],
+@pytest.mark.parametrize("argv", [["R1", "--points", "4"], ["R2"], ["R3", "--count", "2"], ["R4"], ["R7"], ["R8"], ["R5"], ["R6"], ["L4", "--count", "4"],
                                   ["L1", "--count", "6"], ["L2"], ["L3", "--count", "6"], ["L6"],
                                   ["L7", "--count", "20"], ["L8", "--secs", "5"]])
 def test_receive_rows_pass(rig, argv):
@@ -350,7 +388,7 @@ def test_receive_row_mismatch_fails(rig):
 
 def test_not_yet_and_t5(rig):
     _, run = rig
-    assert run("R5")[0] == 3
+    assert run("L5")[0] == 3
     code, out = run("T5", "--tx")
     assert code == 3 and "refused" in out
 
@@ -474,7 +512,7 @@ def catsim(tmp_path):
 
 
 @pytest.mark.parametrize("argv", [["R2"], ["R3", "--count", "2"], ["L2"], ["L6"], ["L7", "--count", "20"],
-                                  ["R1", "--points", "3"]])
+                                  ["R1", "--points", "3"], ["R5"], ["R6"], ["R8"], ["L4", "--count", "3"]])
 def test_catsim_cat_rows(catsim, tmp_path, argv):
     out = io.StringIO()
     code = U.main(argv + ["--run", str(tmp_path / "run"), "--port", catsim, "--paths", "cat"], out=out)
@@ -521,3 +559,83 @@ def test_probe_failed_read_stops():
     p, _ = _probe("openocd: no device\n", code=1)
     with pytest.raises(U.Stop):
         p.read("txrx")
+
+
+# --- usb-run-3: R5, R6, R8's channel and key reads, L4, L5, the reset backstop, run.py's reset-run row
+def test_level_model():
+    assert [U.level_read(0x16, d) for d in (0, 1, 2, 5, 6, 9)] == [1, 1, 2, 5, 0, 0]     # AGC: OFF reads 0
+    assert [U.level_read(0x20, d) for d in (0, 1, 3, 20, 21)] == [4, 5, 15, 100, 100]   # peak: Hz / 50
+    assert U.level_read(0x13, 90, ab=1) == 48 and U.level_read(0x13, 90) == 90         # RF gain: B is 0-48
+    assert [U.level_read(0x2F, d) for d in (0, 1, 2, 3)] == [1, 2, 0, 0]               # key mode reads 1, 2, 0
+    assert all(U.level_read(c, U.level_wire(c, b)) == b for c, b in ((0x16, 0), (0x16, 3), (0x20, 15), (0x2F, 0),
+                                                                     (0x31, 75), (0x0E, 23)))
+    assert U.sample(0, 29) == list(range(30)) and len(U.sample(0, 30)) == 20 and len(U.sample(0, 200)) == 20 and U.sample(5, 48)[-1] == 48
+
+
+def test_r5_wrong_readback_fails(rig):
+    radio, run = rig
+    radio.level_fault = True
+    code, out = run("R5", "--paths", "cat")
+    assert code == 1 and out.startswith("R5 FAIL"), out
+
+
+def test_r8_channel_and_key_reads(rig):
+    radio, run = rig
+    code, out = run("R8", "--paths", "cat,link")
+    assert code == 0, out
+    assert sum(k == "cat" and m == 0x41 for k, m, _ in radio.sent) == 10
+    assert any(k == "link" and m == U.KEY_LIST for k, m, _ in radio.sent)
+    assert any(k == "link" and m == U.LOG_GET for k, m, _ in radio.sent)
+
+
+def test_new_guards():
+    for out in (U.cat_frame(0x41, b"\x00"), U.cat_frame(0x44, b"\x00\x01\x02"), U.cat_frame(0x40, b"\x00\x01")):
+        with pytest.raises(U.Refused):
+            U.cat_guard(out, tx=True)
+    assert U.cat_guard(U.cat_frame(0x41, b"\x00\x01"), tx=False) == 0x41
+    for m, p in ((U.KEY_LIST, b"\x00"), (U.LOG_GET, b"\x00" * 5)):
+        with pytest.raises(U.Refused):
+            U.link_guard(U.frame(m, 1, p), tx=True)
+    assert U.link_guard(U.frame(T.SET_VALUE, 1, struct.pack("<Hi", U.ITEM + 376, 0)), tx=False) == T.SET_VALUE
+
+
+def test_l5_reset_and_back(rig):
+    radio, run = rig
+    code, out = run("L5", "--reset", "--paths", "cat,link")
+    assert code == 0, out
+    assert radio.resets == 1
+
+
+def test_l5_not_back_fails(rig):
+    radio, run = rig
+    radio.never_back = True
+    code, out = run("L5", "--reset", "--paths", "cat")
+    assert code == 1 and radio.resets == 1, out
+
+
+def test_l5_needs_reset_and_probe(rig):
+    radio, run = rig
+    assert run("L5")[0] == 3
+    assert run("L5", "--reset", probe=False)[0] == 3
+    assert radio.resets == 0
+
+
+def test_reset_only_after_every_unkey_failed(rig):
+    radio, run = rig
+    radio.settings[169][0] = 0
+    code, out = run("T2", "--paths", "cat", "--tx", "--reset", "--count", "1")
+    assert code == 0 and radio.resets == 0, out
+    radio.stuck = {"cat", "link", "lapse", "timer"}
+    code, out = run("T2", "--paths", "cat", "--tx", "--reset", "--count", "1")
+    assert code == 2 and radio.resets == 1 and not radio.tx, out
+
+
+def test_run_py_reset_run_row():
+    import sys
+    sys.path.insert(0, os.path.join(REPO, "tools", "swd"))
+    import txrows
+    R = txrows.run
+    assert "reset-run" in R.RESET_ROWS
+    R.check_ops("reset-run", R.RESET_RUN_CMDS)
+    with pytest.raises(R.Refused):
+        R.check_ops("reset-run", ["init", "reset halt", "shutdown"])
