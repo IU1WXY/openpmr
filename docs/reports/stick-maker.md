@@ -50,26 +50,21 @@ Tests for these fixes (code at 5d143351): `node --test web/test/stick.test.js` 6
 - Medium 1, a swap in the password window: the drive is opened before the format (no O_EXCL, as mkfs.vfat opens it
   exclusively), and the descriptor must reach the drive checked: its fstat device number and size against the listing's
   MAJ:MIN and size, and a listing made after the open showing the same path, model, size, serial and WWN at that
-  number, nothing mounted (`same_device`). After the format the write goes through a new O_EXCL descriptor only if
-  the one held across the format still reads its drive past the cache and both read the same first block
-  (`alive_same`). On this machine's udisks2 policy file, OpenDevice is `auth_admin_keep` and the device-change action
-  Format uses (non-system drives) is `yes`, so the password window comes at the open, before the format; other
-  distributions' rules not checked. Test: `a_stick_swapped_between_the_check_and_the_open_is_refused`.
+  number, nothing mounted (`same_device`). The write after a format needs the descriptor held across it to still read
+  its drive and match the new one (`alive_same`). Local udisks2 policy: OpenDevice `auth_admin_keep`, Format's action
+  `yes`, so the password window is at the open (other distributions not checked). Test:
+  `a_stick_swapped_between_the_check_and_the_open_is_refused`.
 - Medium 2: `stick_confirm` (new command) re-checks the drive and gives a one-time token for its key when the page
   shows its confirm step; `stick_make` formats only with that token, used once, under 300 s old, the last one issued
   (`Confirm`, `allow_format`). Tests: `a_format_needs_this_drives_fresh_confirmation_once`; web "a format goes to the
-  app only with its confirm step's token". Limit: a script running in the page could still call both commands; the
-  CSP loads scripts only from the app's own files. A native confirm dialog would close that, but needs a new
-  dependency (tauri-plugin-dialog), left for the owner to decide.
-- Low 3: a failure after the format says the stick was formatted (`formatted_but`); test
-  `a_failure_after_the_format_says_the_stick_was_formatted`.
+  app only with its confirm step's token". Limit: a script in the page could call both (the CSP allows only the
+  app's files); a native dialog would close it but needs tauri-plugin-dialog, the owner's call.
+- Low 3: a failure after the format says so (`formatted_but`); test `a_failure_after_the_format_says_the_stick_was_formatted`.
 - Low 4 (no serial): the write after the format now goes only to the drive held across it (`alive_same`), not by ident.
-- Low 5: the page says where the stick is mounted and that the app unmounts it first; web test "a mounted stick is
-  said to be unmounted before the write".
-- Low 6: not changed. Whether a udisks2 version ignores O_EXCL is not known (needs a run on such a version); the open
-  is now refused if the drive shows a mount right after it.
+- Low 5: the page says the stick is unmounted first; web test "a mounted stick is said to be unmounted before the write".
+- Low 6: not known whether a udisks2 version ignores O_EXCL; the open is refused if a mount shows right after it.
 - Tests (1e7f0918): web `stick.test.js` 8 pass; the two new web tests fail on 6c9c1e97's stick.js. The Rust tests call
-  functions the fix adds, so they don't build on 6c9c1e97. `cargo test --offline`: not run yet (waiting for a merge check to end). Not run on a real stick.
+  functions the fix adds, so they don't build on 6c9c1e97. `cargo test --offline`: 23 pass, 0 fail, 0 warnings (4 of them new). Not run on a real stick.
 
 ## Radio rows (for the coordinator)
 
