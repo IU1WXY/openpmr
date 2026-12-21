@@ -49,7 +49,7 @@ Brief `docs/briefs/pa-study.md`. Static only: the SWD dump's app through `tools/
 |---|---|---|
 | DAC formula and inputs | known, static (high) | a keyed VHF/UHF read (tx-cal-2) |
 | HF ch2 follows "PRE PA Bias" | known for the code; mapping medium | none needed for the code |
-| Role of each DAC channel at the PA | not known | photo of PA4/PA5's path to the PA boards; then forward watts at two values |
+| Role of each DAC channel at the PA | not known | forward watts at two values |
 | `ts+0x22` "PA Bias" reader, loader | not known | static trace (one job) |
 | PA parts | HF: an RD06HHF1 driving a push-pull RD15HVF1 pair, known from the photos we have (a collaborator's unit, 16 Dec 2026; the corrected teardown); VHF/UHF finals not known | done for HF (the owner, 21 Dec 2026: no more PA photos) |
 | Datasheet figures | not known | the PDFs saved by hand |
