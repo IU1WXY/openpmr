@@ -1257,6 +1257,28 @@ build/test_modeset_glue: test/test_modeset_glue.c $(MKG_SRC) $(CHUIG_SRC) $(RM_S
 	awk '/^(bool RadioManagement_IsApplicableDemodMode|uint32_t RadioManagement_NextNormalDemodMode|void RadioManagement_ToggleVfoAB)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/mset_rm.c
 	awk '/^(static void UiDriver_ToggleDigitalMode|static void UiDriver_ChangeToNextDemodMode|void UiDriver_SelectBandMemory)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(UID_SRC) > build/mset_uid.c
 	$(CC) $(CFLAGS) -DMKG_FN='"$(abspath build/mset_fn.c)"' -DCHUIG_FN='"$(abspath build/chuig_fn.c)"' -DRM_FN='"$(abspath build/mset_rm.c)"' -DUID_FN='"$(abspath build/mset_uid.c)"' -DUKG_FN='"$(abspath build/mset_ukg.c)"' test/test_modeset_glue.c $(UIM) $(UIK) -o $@
+
+# small-fixes-1: the S-meter's table search, cut from ui_driver.c, against a guard page past the table
+SMT_T = $(if $(wildcard $(UID_SRC)),build/test_smeter_loop)
+test: run-smeterloop
+.PHONY: run-smeterloop
+run-smeterloop: $(SMT_T)
+	$(if $(SMT_T),timeout 60 ./build/test_smeter_loop,@echo "smeter loop: skipped, no $(UID_SRC)")
+build/test_smeter_loop: test/test_smeter_loop.c $(UID_SRC) | build
+	awk '/^#define[ \t]+S_Meter_Cal_Size/{print} /^const float S_Meter_Cal_dbm\[/{p=1} p{print} p&&/^};/{p=0}' $(UID_SRC) > build/smeter_tab.c
+	awk '/\/\/ find corresponding signal level/{p=1} p{print} p&&/nothing to do here/{q=1} q&&/^[ \t]*}[ \t]*$$/{exit}' $(UID_SRC) > build/smeter_loop.c
+	$(CC) $(CFLAGS) -DSMT_TAB='"$(abspath build/smeter_tab.c)"' -DSMT_LOOP='"$(abspath build/smeter_loop.c)"' test/test_smeter_loop.c -o $@
+
+# small-fixes-1: Pmr171Nor_Snapshot's CFG1 put back, cut from the NOR glue, on a stubbed SPI2
+NORG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_nor_glue.c
+NORSNAP_T = $(if $(wildcard $(NORG_SRC)),build/test_nor_snap)
+test: run-norsnap
+.PHONY: run-norsnap
+run-norsnap: $(NORSNAP_T)
+	$(if $(NORSNAP_T),timeout 60 ./build/test_nor_snap,@echo "nor snapshot: skipped, no $(NORG_SRC)")
+build/test_nor_snap: test/test_nor_snap.c $(NORG_SRC) | build
+	awk '/^#define NOR_MBR_/{print} /^static void Pmr171Nor_(Cfg1|Snapshot)\(/{p=1} p{print} p&&/^}/{p=0}' $(NORG_SRC) > build/norsnap_fn.c
+	$(CC) $(CFLAGS) -DNORSNAP_FN='"$(abspath build/norsnap_fn.c)"' test/test_nor_snap.c -o $@
 build/test_modekey_glue: test/test_modekey_glue.c $(MKG_SRC) $(CATG_SRC) $(DECG_SRC) $(OPG_SRC) sbflip/sbflip.c $(UIK) $(KEY) $(TXP) $(BRD) $(CORE) | build
 	awk '/^(static (int sb_now|void sb_start|uint8_t sb_set|void note)|int Pmr171ModeKey_CwLsb|void Pmr171ModeKey_CwStart|unsigned Pmr171ModeKey_Now|void Pmr171ModeKey_DigiStart|void Pmr171ModeKey_SbLoad)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(MKG_SRC) > build/mkg_fn.c
 	awk '/^(void Pmr171Cat_ModeNow|uint8_t Pmr171Cat_ModeDemod|int Pmr171Cat_ModeApply)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) > build/catg_fn.c
