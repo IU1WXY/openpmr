@@ -34,7 +34,8 @@ extern volatile uint8_t  pmr171_txpr_trip_last;
 int         Pmr171TxProtect_KeyUp(void);
 void        Pmr171TxProtect_DriveOn(void);   /* the key-up's drive went on (step 10): the SWR watchdog's start */
 /* A new SWR result (from the meters glue). */
-void        Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w);   /* its forward power, W, and in the stock's own watts */
+void        Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w);   /* its forward power, W, in the stock's own watts
+                                                                                     (the larger trim: the SWR time's floor) and the shown trim's (the tune floor's) */
 /* For the link's TX_STATE (power-limit): the last result's untrimmed SWR, and the watt limit at hz
  * (0: off) and its band (0 HF, 1 VHF/UHF, by the protection's split; 0xff: no row for the model). */
 float       Pmr171TxProtect_SwrLast(void);
