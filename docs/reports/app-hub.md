@@ -51,12 +51,14 @@ Branch `app-hub`, stacked on `app-rigctld` (#220, a draft): its pull request is 
   ends at once); PTT repeats through and PTT off at exactly 1000 ms after the last; a client detached or failing
   while keyed is unkeyed at once; reason 6 ends every client's control; the hub's PING keeps the session open for
   12 s; replies go to their own client; the role hook refuses before the radio sees a frame; rigctld over TCP through
-  `HubLink` keys with repeats past 1.6 s, and nothing goes out after its unkey. Results: see Runs.
+  `HubLink` keys with repeats past 1.6 s, and nothing goes out after its unkey. Not compiled or run yet: see Runs.
 - Node: `web/test/hub-page.test.js` (3 tests: no page PING on the hub, the page's PING elsewhere, the hub's commands).
   `native-transport.test.js` now expects the hub's commands in place of `serial_*`; its assertions are otherwise the same.
 - Runs on 873750ef: `node --test web/test/` 342 tests, 340 passed, 2 failed (the demo Keys page,
   `demo-caps.test.js`, and the 1000-channel read, `stockbackup.test.js`). Both passed when run again alone, here and
-  on the base commit's files, with the load average at 19 during a merge check. Cargo: see Runs below.
+  on the base commit's files, with the load average at 19 during a merge check.
+- Cargo: not run. A merge check (check-115) ran from 16:45 to past 17:12 UTC with one more queued, and the job's
+  calls ran out; the waiter was stopped before cargo started. So hub.rs and hub_tests.rs have never been compiled.
 
 ## Part 2
 1. The remote server (job 8): TLS WebSocket clients attached as `Role::Remote`; pairing and roles fill `Policy`
@@ -80,4 +82,5 @@ radio only by the app's rigctld (`rigctl -m 2`) until job 8's remote server exis
 6. Then one key-up row (the owner's rules): `rigctl -m 2` `T 1` for 3 s and `T 0`, at the lowest power.
 
 ## Next
-Cargo results on 873750ef, then the draft pull request.
+Draft pull request #250 is open. Next step: with no merge check running, `cd app && ../tools/capped.sh 8G timeout 2400
+nice cargo test --offline --no-fail-fast 2>&1 | tail -25` on the branch head; fix what fails to compile, then the tests.
