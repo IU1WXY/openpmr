@@ -121,7 +121,7 @@ fn wrong_layouts_are_refused_and_left_untouched() {
         p
     };
     assert_eq!(refuse("blank", &|_| {}), Problem::Blank);
-    let sector = |b: [(usize, &[u8]); 2]| {
+    let sector = |b: [(usize, &'static [u8]); 2]| {
         move |p: &Path| {
             let mut s = [0u8; 512];
             for (o, v) in b {
