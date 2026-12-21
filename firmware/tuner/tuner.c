@@ -635,6 +635,11 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
     else if (in->ptt) end_abort(t, TUN_RES_PTT);
     else if (in->stop_key) end_abort(t, TUN_RES_STOP);
     else if (in->hz && in->hz != t->hz) end_abort(t, TUN_RES_STOP);   /* fix-133-13: moved (dial, BAND, CAT, recall) in a gap: no key-up at the old band's step */
+    /* tune-keyed-band: moved while keyed (the panel's LEFT/RIGHT, a typed frequency: RadioManagement_ChangeFrequency lets a TX
+     * move inside the key-up's filter go on) past the match's reach: no match stored for a frequency it didn't measure.
+     * Within the reach (a CW offset, rounding) the tune goes on, as a match covers its reach anyway. */
+    else if (in->keyed && in->keyed_hz && (in->keyed_hz > t->hz ? in->keyed_hz - t->hz : t->hz - in->keyed_hz) > tun_reach_hz(t, t->hz))
+        end_abort(t, TUN_RES_STOP);
     else if (t->phase >= P_SETTLE && !in->keyed) end_abort(t, TUN_RES_UNKEYED);
     else if ((t->phase >= P_KEY || in->keyed) && !in->power_is_lowest) end_abort(t, TUN_RES_POWER);
     else if (t->keyed_ms >= cap || t->run_ms >= t->cfg.time_limit_ms) end_search(t, TUN_RES_TIME);   /* TOT on the keyed time */

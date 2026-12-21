@@ -1090,6 +1090,38 @@ int main(void)
               && !(*bm(3)).stored && !(*bm(tun_band(3600000u))).stored,
               "moved in a gap: ends, no key-up after (%d), result %d, policy asked %d more", keys_after, (int)T.result, pc.calls - calls_at);
     }
+    {   /* tune-keyed-band: keyed, a move past the match's reach (0.5 % at 7.1 MHz: 35.5 kHz) ends the tune at once; a
+         * CW offset's worth (600 Hz) or 0 (not given) runs to the same end as without the input */
+        static const struct { uint32_t keyed_hz; int moves; } kc[] = { { 0u, 0 }, { 7100600u, 0 }, { 7135000u, 0 }, { 7136000u, 1 }, { 7000000u, 1 } };
+        tun_result_t base = TUN_RES_NONE;
+        for (size_t i = 0; i < sizeof kc / sizeof kc[0]; i++) {
+            setup(&T, &pc, &cfg);
+            CHECK(tun_start(&T, 7100000u) == TUN_RES_NONE, "keyed move %zu: started", i);
+            tun_in_t ki; tun_out_t ko;
+            memset(&ki, 0, sizeof ki); memset(&ko, 0, sizeof ko);
+            ki.tot_s = 61;
+            int keyed_ticks = 0, key_after = 0, ticks = 0;
+            while (T.state == TUN_TUNING && ticks++ < 20000) {
+                ki.dt_ms = 10;
+                ki.keyed = ko.key;
+                ki.power_is_lowest = ko.power_lowest;
+                ki.reading = ki.keyed;
+                if (ki.keyed) { keyed_ticks++; sim_read(&hard, ko.relays, &ki.fwd_w, &ki.rev_w); }
+                ki.hz = ki.keyed ? 0u : 7100000u;
+                ki.keyed_hz = ki.keyed ? kc[i].keyed_hz : 0u;
+                tun_tick(&T, &ki, &ko);
+                if (kc[i].moves && keyed_ticks > 0 && ko.key) key_after++;
+            }
+            if (i == 0) base = T.result;
+            if (kc[i].moves)
+                CHECK(T.result == TUN_RES_STOP && T.state == TUN_BYPASSED && keyed_ticks == 1 && key_after == 0 && !ko.key
+                      && !(*bm(3)).stored, "keyed move %zu past the reach: ends at once (keyed ticks %d), result %d",
+                      i, keyed_ticks, (int)T.result);
+            else
+                CHECK(T.state != TUN_TUNING && T.result == base && keyed_ticks > 1,
+                      "keyed move %zu within the reach: same end as without (%d, %d), keyed ticks %d", i, (int)T.result, (int)base, keyed_ticks);
+        }
+    }
     tun_out_t o2; tun_in_t in1; memset(&in1, 0, sizeof in1); in1.dt_ms = 10;
     setup(&T, &pc, &cfg); tun_start(&T, 7100000u);
     for (int i = 0; i < 101 && T.state == TUN_TUNING; i++) tun_tick(&T, &in1, &o2);
