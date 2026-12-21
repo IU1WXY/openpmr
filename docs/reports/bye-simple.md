@@ -41,17 +41,14 @@ No firmware build and no radio run by this job: the coordinator builds.
   replacing 392 of stamps). Whether it fits, and the flash: not known until the coordinator's build.
 
 ## Tests (host, on 3eefe079)
-- New `test_usbq` (real decoder, KISS port and usbq; the CAT side recorded): 69 checks, 0 failed.
-  Built `-DUSBQ_AS_MASTER` (the decoder never calls `usbq_bye`: master's routing), 19 failed, all
-  marked "new": BYE then CAT in one packet and in the next; BYE then FT-817 PTT ON then OFF, both, in
-  order, the OFF queued while the ON waits at the cap; the runner's BYE, close, reopen, CAT 3 ms
-  later; 400 sessions round the ring. Unchanged both ways: KISS data holding C3 5A and a whole BYE
-  frame (split and whole) never ends a session nor reaches FT-817; BYE then HELLO at once claims
-  again; a claimed session with no BYE keeps every packet. Each run at ticks 1000, 2^31 and 2^32.
-  Command: `make build/test_usbq && ./build/test_usbq`; master's: the same gcc line plus `-DUSBQ_AS_MASTER`.
-- On 0c610065: test_usbq 98 checks, 0 failed (18 failed on 1493095b's code);
-  test_oproto, test_cat, test_rtsrule, test_opports, test_kissport, test_catptt_glue, test_catfreq_glue: 0 failed each.
-- On afc2b9be: test_usbq 77 checks, 0 failed; test_oproto, test_cat, test_rtsrule, test_opports, test_kissport, test_catptt_glue, test_catfreq_glue: 0 failed each (run with no merge check running).
+- New `test_usbq` (real decoder, KISS port and usbq): 69 checks, 0 failed; `-DUSBQ_AS_MASTER` (no
+  `usbq_bye`), 19 failed, all "new": BYE then CAT in one packet and in the next; FT-817 PTT ON then
+  OFF in order; BYE, close, reopen, CAT 3 ms later; 400 sessions round the ring. Unchanged both ways:
+  KISS data holding a whole BYE ends nothing; BYE then HELLO claims again; a claimed session keeps
+  every packet. Ticks 1000, 2^31 and 2^32. `make build/test_usbq && ./build/test_usbq`.
+- On afc2b9be: test_usbq 77 checks, 0 failed. On 0c610065: test_usbq 98 checks, 0 failed (18 failed
+  on 1493095b's code); test_oproto, test_cat, test_rtsrule, test_opports, test_kissport,
+  test_catptt_glue, test_catfreq_glue: 0 failed each on both (no merge check running).
 
 ## Review-264 fixes (bye-simple-2, 42922ddc)
 - R1: the drain judges and feeds each packet at its own arrival (`take_stamp`); `r1_stall` failed
@@ -63,7 +60,7 @@ No firmware build and no radio run by this job: the coordinator builds.
   `cat_waits` counts); `Ft817Cat_DropPort` drops only the USB bytes past the last whole 5-byte
   command from `cat_tail`. Gap marks are taken, and the CAT side told, before the hand-off (not
   after, as the review put it): the cut must go before the next command lands behind it.
-- N2: a 16-bit tick per start slot (`at_ms`), rebuilt from the newest arrival; no fallback.
+- N2: a 16-bit tick per start slot (`at_ms`), rebuilt from the newest arrival; exact under 65.5 s behind it.
 - N3: `usbq_settle` clears a mark at `head` as the queue closes, telling the CAT side if the last
   packet was its. N4: the A5 hand-off needs room in the stock ring for the whole packet.
 - N5 (R3c): test_usbq runs the glue's real routing, gate, link side, hand-off, FT-817 buffer and
@@ -75,7 +72,6 @@ No firmware build and no radio run by this job: the coordinator builds.
 - A port closed without a BYE, then a CAT frame within ms of the reopen: still lost, as on master
   (the bytes behind a DTR change aren't marked).
 - A lone `A5` packet behind a BYE goes to FT-817, as master's gate does with no session.
-- A packet that waited 65.5 s or more behind the newest one gets a wrong arrival (N2's tick).
 - The cut-command drop assumes 5-byte commands: in clone mode, or with another link's bytes
   in the cut, what it drops is not the cut alone. A CAT wait holds the USB bytes behind it.
 
