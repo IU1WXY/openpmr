@@ -29,15 +29,15 @@ The SWR trip, the watt protection, the PA temperature limit and its fold-back, t
 
 test_txprotect ok (0 failed), test_eepromcal ok, test_mainview 0 failed, test_txcarrier ok, test_settings 6433349 checks 0 failed, test_uikeys 11143 checks 0 failed, test_cat passed, test_oproto 0 failed, test_pwrtab ok, test_chanui 0 failed, test_vupower ok, test_setstate_glue ok, test_tune_glue 0 failed, test_txc_glue ok. The new checks were not run against the base commit, so whether each failed before the change is not checked. No full suite (merge-check queue).
 
-Firmware build (`tools/build-uhsdr.sh firmware-pmr171`): see Build below.
+Firmware build: ok, see Build below.
 
 ## Build
 
-Started 02:07 UTC on `2ac51342`; result below when it ends.
+`tools/build-uhsdr.sh firmware-pmr171` on `2ac51342`, 02:07-02:23 UTC (13 min waiting on a merge check's lock): rc=0, 129 s, 36 warnings, 0 errors; flash guard 59 checks 0 failed, layout ok (bank 1 98136 B free), legacy, EEPROM, pins, NOR and bool order checks ok. Warnings not compared with the base.
 
 ## Docs made out of date
 
-`docs/reports/power-steps.md` (1-25), the help text of any user guide that names steps 1-25 (not searched), `development/hidden-settings.md` if it lists the tune power range (not checked).
+Name steps 1-25 (by a search for "1-25", not read through): `docs/manual/03-keys-and-screens.md`, `docs/manual/04-settings.md`, `docs/settings-app.md`, `docs/stock-firmware.md` (the stock, likely right as is), `docs/reports/power-steps.md`. `docs/protocol.md`'s 1-25 for the link stays right.
 
 ## Next
 
