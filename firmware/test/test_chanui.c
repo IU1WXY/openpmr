@@ -651,6 +651,24 @@ static void t_txoff(void)
     CHECK(chanui_tx_off(&u));
     chanui_freq_moved(&u, 145500000u, 145505000u);               /* the knob's step: lifted */
     CHECK(u.on == CHANUI_ON_NONE && !chanui_tx_off(&u));
+    /* review-251b R11 (the owner, 21 Dec 2026): a real move leaves channel mode for the VFO state, as A/B does */
+    u.state = CUI_CHAN; u.cur = 3; u.list = 0; chanui_set_on(&u, 3);
+    CHECK(!chanui_freq_moved(&u, 145500000u, 145500000u) && u.state == CUI_CHAN && u.on == 3);   /* no move */
+    u.scanning = 1;
+    CHECK(!chanui_freq_moved(&u, 145500000u, 145510000u) && u.state == CUI_CHAN);               /* a scan's own */
+    u.scanning = 0;
+    CHECK(chanui_freq_moved(&u, 145500000u, 146520000u) && u.state == CUI_VFO && !chanui_owns_keys(&u)
+          && u.on == CHANUI_ON_NONE && !chanui_tx_off(&u));                                      /* CAT, Hamlib, link */
+    u.state = CUI_MENU; u.item = CUI_I_TX;                                                       /* the channel's menu */
+    CHECK(chanui_freq_moved(&u, 145500000u, 146520000u) && u.state == CUI_VFO);
+    u.state = CUI_NAME; u.renaming = 1;                                                          /* a rename */
+    CHECK(chanui_freq_moved(&u, 145500000u, 146520000u) && u.state == CUI_VFO && !u.renaming);
+    u.state = CUI_LIST; u.list = 1; u.list_from = CUI_CHAN; u.list_back = 3; u.cur = 7;          /* the list from it */
+    CHECK(chanui_freq_moved(&u, 145500000u, 146520000u) && u.state == CUI_VFO && !u.list && u.cur == 3);
+    u.state = CUI_LIST; u.list = 1; u.list_from = CUI_VFO; u.cur = 7;                            /* from the VFO: stays */
+    CHECK(!chanui_freq_moved(&u, 145500000u, 146520000u) && u.state == CUI_LIST && u.list && u.cur == 7);
+    u.list = 0; u.state = CUI_VFO;
+    CHECK(!chanui_freq_moved(&u, 145500000u, 146520000u) && u.state == CUI_VFO);                /* the VFO: nothing */
     /* review-251 (d): a record with other high flag bits set and bit 29 clear: TX on */
     put(6, 145600000, 145600000, "HIBITS", 0xD0000080u);
     chan_init(&BE);

@@ -120,7 +120,10 @@ static void set_filter_path(uint16_t p)
     AudioDriver_SetProcessingChain(ts.dmod_mode, false);
 }
 
-static void recall(uint16_t idx)
+static uint8_t in_recall;   /* review-251b R11: a recall's own frequency set leaves nothing */
+static void recall_body(uint16_t idx);
+static void recall(uint16_t idx) { in_recall = 1; recall_body(idx); in_recall = 0; }
+static void recall_body(uint16_t idx)
 {
     const chan_record_t *r = chan_get(idx);
     chanui_set_on(&cui, idx);                       /* chan-txoff: its TX row counts from here */
@@ -272,7 +275,11 @@ int Pmr171ChanUi_TxOff(void) { return cui_ready && chanui_tx_off(&cui); }
 /* chan-txoff (review-251 F3, review-251b R1/R2): a frequency set outside channel mode's own steps (CAT, Hamlib,
  * the link, the dial or keypad, a band or mode key, an app, the SWR sweep, the satellite app), from_hz the
  * frequency before and to_hz after: only a real move names no channel (chanui_freq_moved); a scan keeps its own. */
-void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz) { if (cui_ready) chanui_freq_moved(&cui, from_hz, to_hz); }
+static volatile uint8_t moved_left;   /* review-251b R11: a move left channel mode: the poll closes the list */
+void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz)
+{
+    if (cui_ready && !in_recall && chanui_freq_moved(&cui, from_hz, to_hz)) { moved_left = 1; cui_dirty = 1; }
+}
 
 int Pmr171ChanUi_ListUp(void) { return cui_ready && chanui_in_list(&cui); }
 
@@ -409,6 +416,11 @@ void Pmr171ChanUi_Tick(void)
         cui_dirty = 1;
     }
     if (!tx && tx_held != CUI_A_NONE) { const enum chanui_act a = tx_held; tx_held = CUI_A_NONE; act(a); }
+    if (moved_left) {                   /* review-251b R11: VFO mode at the new frequency, the list gone */
+        moved_left = 0;
+        if (list_up) list_hide();
+        cui_dirty = 1;
+    }
     if (cat_mode_req != 0xFFu) {        /* CAT 0x42 (link-fix): 1 channel mode without the list, 0 VFO mode */
         const uint8_t want = cat_mode_req;
         cat_mode_req = 0xFFu;

@@ -699,9 +699,18 @@ void chanui_list_row(uint16_t idx, struct chanui_row *w)
 /* chan-txoff (chanui.h) */
 void chanui_set_on(struct chanui *u, uint16_t idx) { u->on = idx < u->count ? idx : CHANUI_ON_NONE; u->on_scan = 0; }
 void chanui_scan_on(struct chanui *u, uint16_t idx) { chanui_set_on(u, idx); u->on_scan = u->on != CHANUI_ON_NONE; }
-void chanui_freq_moved(struct chanui *u, uint32_t from_hz, uint32_t to_hz)
+bool chanui_freq_moved(struct chanui *u, uint32_t from_hz, uint32_t to_hz)
 {
-    if (!u->scanning && from_hz != to_hz) chanui_set_on(u, CHANUI_ON_NONE);
+    if (u->scanning || from_hz == to_hz) return false;
+    chanui_set_on(u, CHANUI_ON_NONE);
+    /* review-251b R11 (the owner, 21 Dec 2026): channel mode, its menu, pick, name entry or list with it, gives way
+     * to VFO mode at the new frequency, as A/B leaves it; a list opened from the VFO stays up */
+    if (u->list ? u->list_from != CUI_CHAN : u->state == CUI_VFO) return false;
+    if (u->list) { u->list = 0; u->cur = u->list_back; }
+    u->renaming = 0;
+    u->confirm = 0;
+    u->state = CUI_VFO;
+    return true;
 }
 
 bool chanui_tx_off(const struct chanui *u)

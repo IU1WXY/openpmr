@@ -14,6 +14,7 @@
 #include "txprotect.h"
 #include "txpolicy.h"
 #include "oproto.h"
+#include "txrefuse.h"
 
 _Static_assert(OPROTO_TUNER_END_MAX == TUN_RES_COUNT - 1, "TUNER_STATE's end reason: every tun_result_t, no more");
 
@@ -33,6 +34,9 @@ static void rly_forget(void) { rly.known = 0; forgets++; }
 #define PMR171_POWER_STEPS 25u
 static uint8_t RadioManagement_PowerStepSet(void) { return 5u; }
 static uint8_t RadioManagement_PowerLevelMin(void) { return PMR171_POWER_STEPS - 1u; }
+static uint8_t chan_off;   /* review-251b R5: the glue's check() sets it; here the test does */
+static uint8_t noted;
+static void Pmr171TxRefuse_Note(uint8_t r) { noted = r; }
 #include START
 
 /* ---- Pmr171TxProtect_Tick's inputs ---- */
@@ -186,5 +190,20 @@ int main(void)
         CHECK(start_tune(14200000u) == NULL && pend_start == 1, "FM rule off below 28 MHz: started");
     }
     printf("test_tune_glue: %d failed\n", fails);
+    {   /* review-251b R5: a TX-off channel's refusal says the channel's own reason, 63 to the links, moves nothing */
+        fresh();
+        tn.state = TUN_MATCHED;
+        tn.relays = rly.want = rly.latched = 0x1234u;
+        rly.known = ALL;
+        verdict = TXP_REFUSED_TX_LOCK; chan_off = 1; noted = 0;
+        const char *say = start_tune(14200000u);
+        CHECK(say && !strcmp(say, txr_text(TXR_CHAN_TX_OFF)) && !strcmp(say, "TX off: set off for channel")
+              && noted == TXR_CHAN_TX_OFF && txr_wire((txr_reason_t)noted) == 63 && end_res == TUN_RES_POLICY,
+              "TX-off channel: said %s, noted %u", say ? say : "nothing", noted);
+        CHECK(rly.want == 0x1234u && rly.known == ALL && pend_start == 0 && forgets == 0, "TX-off channel: no relay moved");
+        fresh(); chan_off = 0; noted = 0; verdict = TXP_REFUSED_TX_LOCK;   /* TX lock itself: its own text, nothing noted */
+        say = start_tune(14200000u);
+        CHECK(say && !strcmp(say, tun_result_text(TUN_RES_POLICY)) && noted == 0, "TX lock: said %s", say ? say : "nothing");
+    }
     return fails != 0;
 }
