@@ -682,6 +682,24 @@ static void t_txoff(void)
     CHECK(chanui_tx_off(&u));
 }
 
+/* review-260f 7: the channel in use emptied (a USB delete) while the list from channel mode is up */
+static void t_gone(void)
+{
+    three();
+    struct chanui u;
+    chanui_init(&u, CHAN_COUNT);
+    u.state = CUI_LIST; u.list = 1; u.list_from = CUI_CHAN; u.list_back = 5; u.cur = 900;
+    put(5, 0, 0, "", 0); chan_init(&BE);
+    CHECK(chanui_gone(&u) == 9 && u.list && u.state == CUI_LIST && u.list_back == 9 && u.cur == 900);  /* the next */
+    put(9, 0, 0, "", 0); put(900, 0, 0, "", 0); chan_init(&BE);
+    CHECK(chanui_gone(&u) == CHANUI_ON_NONE && !u.list && u.state == CUI_VFO && !chanui_owns_keys(&u));  /* none left */
+    three();
+    u.state = CUI_LIST; u.list = 1; u.list_from = CUI_VFO; u.list_back = 5; u.cur = 7;       /* from the VFO: stays */
+    CHECK(chanui_gone(&u) == CHANUI_ON_NONE && u.list && u.state == CUI_LIST && u.cur == 7);
+    u.list = 0; u.state = CUI_CHAN; u.cur = 5; put(5, 0, 0, "", 0); chan_init(&BE);            /* no list: as before */
+    CHECK(chanui_gone(&u) == 9 && u.state == CUI_CHAN && u.cur == 9);
+}
+
 int main(void)
 {
     t_steps();
@@ -695,6 +713,7 @@ int main(void)
     t_scanrange();
     t_cat();
     t_txoff();
+    t_gone();
     printf("test_chanui: %d failed\n", fails);
     return fails != 0;
 }

@@ -720,7 +720,17 @@ bool chanui_tx_off(const struct chanui *u) { return row_off(u, u->on) || (u->sca
 
 uint16_t chanui_gone(struct chanui *u)
 {
-    if (u->state == CUI_VFO || u->list) return CHANUI_ON_NONE;
+    if (u->state == CUI_VFO || (u->list && u->list_from != CUI_CHAN)) return CHANUI_ON_NONE;
+    if (u->list) {   /* review-260f 7: the list from channel mode: the channel in use moves on as without the list */
+        const int n = chanui_next(u->list_back, 1, u->count);
+        if (n >= 0) { u->list_back = (uint16_t)n; return u->list_back; }
+        u->list = 0;                                 /* none left: VFO mode, as the list's own Clear leaves it */
+        u->cur = u->list_back;
+        u->renaming = 0;
+        u->confirm = 0;
+        u->state = CUI_VFO;
+        return CHANUI_ON_NONE;
+    }
     u->renaming = 0;
     u->confirm = 0;
     const int n = chanui_next(u->cur, 1, u->count);

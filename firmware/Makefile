@@ -1278,7 +1278,10 @@ build/test_chanui_keyed: test/test_chanui_keyed.c $(CKG_SRC) $(CATG_SRC) $(UID_S
 	@test "$$(grep -c Pmr171ChanUi_KeyUpWait build/ckg_req.c)" = 1 || { echo "chanui keyed: the PTT request's text not found in $(RM_SRC)"; exit 1; }
 	awk '/^#define (QN|LIST_W) / ||/^static [^(]*;/ || /^enum want_how / || /^static void recall_body\(uint16_t idx\);/' $(CKG_SRC) > build/ckg_decl.c
 	awk '/^(static void (recall|recall_body|read_vfo|save_vfo|restore_vfo|scan_vfo|vfo_snap|want_put|list_vfo|apply_named|act|list_hide|scan_retune|scan_tick)|void Pmr171ChanUi_(KeyEvent|Turn|CatMode|Tick|FreqMoved|ChanTouched|PowerOff)|int Pmr171ChanUi_(KeyUpWait|Named))\(/{p=1} p{print} p&&(/^}/||/^[a-z].*\{.*\}$$/){p=0}' $(CKG_SRC) > build/ckg_fn.c
-	@test "$$(grep -rhoE 'chanui_set_on\((&|u,)' chanui ../uhsdr/mchf-eclipse/drivers | wc -l)" = 1 || { echo "chanui keyed: chanui_set_on has a caller besides apply_named"; exit 1; }
+	@L="$$(grep -rlE --include='*.[ch]' --exclude-dir=test --exclude-dir=build 'chanui\.h"|struct chanui|chanui_set_on' . ../uhsdr | grep -vE '(^|/)chanui/chanui\.[ch]$$' | xargs -r grep -nE 'chanui_set_on\(|[.>]on[[:space:]]*([-+*/|&^]|<<|>>)?=([^=]|$$)')"; \
+	test "$$(printf '%s\n' "$$L" | grep -c .)" = 1 && printf '%s\n' "$$L" | grep -q 'pmr171_chanui_glue\.c:[0-9]*: *chanui_set_on(&cui, ' \
+	  && test "$$(awk '/^static void apply_named\(/{p=1} p{print} p&&/^}/{exit}' $(CKG_SRC) | grep -c 'chanui_set_on(')" = 1 \
+	  || { echo "chanui keyed: the channel in use is written besides apply_named's chanui_set_on: $$L"; exit 1; }
 	$(CC) $(CFLAGS) -c -Dscan_step=scan_step_real $(SCN) -o build/ckg_scan.o
 	awk '/^static int glue_chan_write\(/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) > build/ckg_cat.c
 	$(CC) $(CFLAGS) -DCKG_DECL='"$(abspath build/ckg_decl.c)"' -DCKG_FN='"$(abspath build/ckg_fn.c)"' -DCKG_REQ='"$(abspath build/ckg_req.c)"' -DCKG_CAT='"$(abspath build/ckg_cat.c)"' -DCKG_AUTOSAVE_NAMED=$$(grep -c 'Pmr171ChanUi_Named()' $(UID_SRC)) $$(grep -q '^int Pmr171ChanUi_Named' $(CKG_SRC) && echo -DCKG_NAMED) test/test_chanui_keyed.c build/ckg_scan.o $(CUI) $(MMP) channel/channel_manager.c $(OPR) -o $@

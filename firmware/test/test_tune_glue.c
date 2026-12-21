@@ -39,6 +39,8 @@ static uint8_t noted;
 static void Pmr171TxRefuse_Note(uint8_t r) { noted = r; }
 static int scanning;   /* review-260b 1: Pmr171ChanUi_Scanning */
 static __attribute__((unused)) int Pmr171ChanUi_Scanning(void) { return scanning; }
+static int waiting;    /* review-260f 6: a request waiting for its apply; Pmr171ChanUi_KeyUpWait is a scan or that */
+static __attribute__((unused)) int Pmr171ChanUi_KeyUpWait(void) { return scanning || waiting; }
 #include START
 
 /* ---- Pmr171TxProtect_Tick's inputs ---- */
@@ -103,6 +105,19 @@ int main(void)
               say ? say : "started");
     }
     scanning = 0;
+    /* review-260f 6: a tune start while a channel, frequency or mode request waits for its apply: refused, nothing moved */
+    fresh();
+    waiting = 1;
+    {
+        const char *say = start_tune(14200000u);
+        CHECK(say && !strcmp(say, "Tune: busy, try again") && pend_start == 0 && forgets == 0 && end_res == TUN_RES_NONE
+              && change_n == 0, "a tune with a request waiting: refused (%s), pend %u", say ? say : "started", pend_start);
+        fresh();
+        say = auto_start(14200000u, 1);
+        CHECK(say && !strcmp(say, "Tune: busy, try again") && pend_start == 0, "auto tune with a request waiting: refused (%s)",
+              say ? say : "started");
+    }
+    waiting = 0;
     fresh();
     const tun_layout_t *L = tun_layout(TUN_PMR171, 1);
     CHECK(L != NULL, "the PMR-171's row");
