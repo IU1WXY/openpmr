@@ -21,5 +21,12 @@ Branch `tune-split-2`, from `tuner-relay-safe` at b8ca1c58 (#104). 19 Dec 2026. 
 - `test_tuner_glue` 65/65; `test_tuner` 1049/1049. The 50 kHz case fails on bd93d2ed's glue (65 checks, 1 failed). On bd93d2ed: 60/60. No full host suite (the merge-check queue runs it).
 - Builds through `tools/build-uhsdr.sh` on f64eaea4 (and on bd93d2ed, the same): `firmware-pmr171` rc=0, 36 warnings, 0 errors; `firmware-pmr171-rx` rc=0, 36 warnings, 0 errors; their layout, EEPROM, legacy and pin checks ok.
 
+## Up to master (tune-split-3, 21 Dec 2026), f1b91e18
+- Merged master (a merge commit). `firmware/Makefile` conflicted: the branch's `TUNG_T` clashed with master's (fix-133-3's tune glue test), so the branch's is `TUNGR_T`. The glue merged without a conflict, but its two stops overlapped.
+- The coordinator's choice: master's stop as it is (fix-133-13, merged with review in #133): `tuner.c:634` ends a tune on any change of the glue's `.hz` in the gaps between key-ups. The branch's `.stop_key` addition (another band, or past `tun_reach_hz`) is removed, so the glue is master's again and this pull request changes no firmware.
+- `test_tuner_glue.c`'s 10 kHz case now expects the tune to stop with nothing saved, with a comment naming fix-133-13; before that edit, on the merge: 65 checks, 1 failed (`:317`, "the tune goes on"). Stubs for master's `RadioManagement_PowerStepSet`, `PMR171_POWER_STEPS`, `Pmr171TxCarrier_FmHiRefused` and `Pmr171TxCarrier_TuneKeyUp` added.
+- Not covered now: master's `.hz` is 0 while keyed (`tx ? 0u : hz`), so a band change while keyed no longer stops the tune through the glue as the branch's stop did. No test here checks that case.
+- Tests on f1b91e18: `test_tuner_glue` 65 checks, 0 failed; `test_tuner` 1294, 0 failed; `test_tune_glue` 0 failed. No firmware build, no full host suite (the merge-check queue runs it).
+
 ## Next
-Review, then Aram's look at the stop on a band change (it changes #104's glue, which he approved at b8ca1c58). Finding 3 waits for a host test of the uikeys glue, or goes in with the radio check.
+The push dismissed Aram's approval of 2139eda8: his review again. Finding 3 waits for a host test of the uikeys glue, or goes in with the radio check.
