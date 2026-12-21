@@ -65,7 +65,7 @@ static int Pmr171Nor_Xfer(void *ctx, const uint8_t *tx, unsigned ntx, uint8_t *r
 static int Pmr171Nor_Xfer(void *ctx, const uint8_t *tx, unsigned ntx, uint8_t *rx, unsigned nrx)
 {
     (void)ctx; (void)tx; (void)ntx;
-    if (ipsr != 0)
+    if (__get_IPSR() != 0)
     {
         return 1;
     }
