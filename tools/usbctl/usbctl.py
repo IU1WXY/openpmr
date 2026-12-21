@@ -1,0 +1,1203 @@
+#!/usr/bin/env python3
+"""usbctl: the runner for docs/test-plan-usb.md, one row a call.
+
+    python3 -I tools/usbctl/usbctl.py ROW --run DIR [--port /dev/ttyACM0] [--elf ELF] [--paths cat,link,rig] [--tx]
+
+Paths: Hamlib (`rigctl -m 40001`), the stock CAT frames (tools/rx-trial.py's frame and CRC), our link protocol
+(rx-trial's hello; firmware/oproto/oproto.h), and probe reads (`tools/swd/run.py symbol`). The probe checks, it
+never controls. Each row writes DIR/ROW-STAMP.csv (one line per check) and DIR/ROW-STAMP.frames.jsonl (the link's
+frames), prints one summary line and appends it to DIR/summary.txt. Exit 0 pass, 1 fail, 2 stopped (see the
+loud line), 3 refused before anything was sent.
+
+Every frame and command is checked on the bytes that go out (cat_guard, link_guard, raw_guard, rig_guard):
+the plan's never-sent commands (power off, model, region and calibration writes, channel writes and wipes,
+keys, firmware update, CW practice 0x34, VOX) are not on any allowlist. Key-up commands pass only with --tx,
+and the TX rows (section 4) refuse to start without --tx and --elf. Before each key-up a TX row reads back:
+TX off (CAT 0x0B d0 and the probe), the TX timer on (40-60 s by SET_GET), the step it set (link STATE and the
+probe), the frequency and mode (CAT 0x0B and link STATE). TX rows run on ham band frequencies only (the plan,
+section 4). After the unkey it reads the key-up record (pmr171_txlast) and TX off by the probe; on a failed
+unkey it sends the unkey on every path, then stops with a loud line.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import csv
+import importlib.util
+import os
+import re
+import shutil
+import statistics
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLS = os.path.dirname(HERE)
+_spec = importlib.util.spec_from_file_location("usbctl_rx_trial", os.path.join(TOOLS, "rx-trial.py"))
+rx = sys.modules.get("usbctl_rx_trial")
+if rx is None:
+    rx = importlib.util.module_from_spec(_spec)
+    sys.modules["usbctl_rx_trial"] = rx
+    _spec.loader.exec_module(rx)
+T, Stream, frame = rx.T, rx.Stream, rx.frame
+LinkLost, RadioRefused = rx.LinkLost, rx.RadioRefused
+SWD_RUN = os.path.join(TOOLS, "swd", "run.py")
+
+CAT_SYNC = b"\xA5" * 4
+TX_STATE = 0x34                  # OP_TX_STATE: pushed at 5 Hz while keyed to a link that takes METERS
+SET_DESC = 0x87
+HAM_HZ = rx.HAM_HZ
+LINK_TO_CAT = dict(rx.CAT_MODES)                     # link STATE mode -> CAT mode (firmware/cat/cat_proto.h)
+CAT_TO_LINK = {c: s for s, c in LINK_TO_CAT.items()}
+RIG_MODES = {"USB": 0, "LSB": 1, "CWR": 2, "CW": 3, "AM": 4, "WFM": 5, "FM": 6, "PKTUSB": 7}   # tools/catsim/hamlib.sh
+CAT_FM = 6                       # CAT_M_NFM
+ITEM = 0x4000                    # a settings-table row's item id is 0x4000 + its store id (docs/protocol.md)
+TX_ITEMS = {"tx_lock": 169, "tx_range": 490, "swr_trip": 426, "watt_prot": 673, "pa_limit": 878,
+            "tx_timer": 437, "tune_power": 313, "auto_tune": 567}     # the plan's TX settings; never 433, 671, 876, 506
+STEPS = 25                       # the step is 25 - ts.power_level
+
+# --- the allowlists, checked on the very bytes sent --------------------------------------------------------
+CAT_READ = {0x0B, 0x2D}
+CAT_QUERY_D0 = {0x54} | set(range(0x55, 0x5A)) | set(range(0x60, 0x65))   # with d0 0 only: queries
+CAT_SET = ({0x08, 0x09, 0x0A, 0x0D, 0x0E, 0x0F, 0x10, 0x1C, 0x1D, 0x26, 0x28, 0x29, 0x2A, 0x39, 0x42, 0x49, 0x52}
+           | set(range(0x13, 0x1B)) | set(range(0x1E, 0x21)) | set(range(0x22, 0x26)) | {0x2F, 0x30, 0x31, 0x32, 0x33}
+           | {0x35, 0x36, 0x37})
+CAT_TX = {0x00}                  # and 0x07 d0 0, 0x21 d0 2: key-ups, --tx only
+CAT_UNKNOWN = 0xF0               # L6's unknown command (above CAT_CMD_MAX: echoed), raw frames only
+
+
+class Refused(Exception):
+    """The runner refused before sending (exit 3)."""
+
+
+class Stop(Exception):
+    """Stop the run: unkeyed on every path, loud line (exit 2)."""
+
+
+def cat_crc(b: bytes) -> int:
+    return rx.cat_crc(b)
+
+
+def cat_frame(cmd: int, data: bytes = b"") -> bytes:
+    return rx.cat_frame(cmd, data)
+
+
+def cat_guard(out: bytes, tx: bool) -> int:
+    """The command of a CAT frame the runner may send, or Refused."""
+    if len(out) < 7 or out[:4] != CAT_SYNC or out[4] + 5 != len(out) or \
+            cat_crc(out[4:-2]) != struct.unpack(">H", out[-2:])[0]:
+        raise Refused("CAT frame length or CRC wrong")
+    cmd, d = out[5], out[6:-2]
+    if cmd in CAT_READ:
+        return cmd
+    if cmd in CAT_QUERY_D0:
+        if len(d) >= 1 and d[0] == 0:
+            return cmd
+        raise Refused(f"CAT 0x{cmd:02X} only as a query (d0 0): a write is never sent")
+    if cmd == 0x1B:
+        if len(d) >= 1 and d[0] <= 2:
+            return cmd
+        raise Refused("CAT 0x1B only 0, 1, 2")
+    if cmd == 0x21:
+        if len(d) >= 1 and d[0] in (0, 1):
+            return cmd
+        if len(d) >= 1 and d[0] == 2 and tx:
+            return cmd
+        raise Refused("CAT 0x21 2 runs TUNE, which keys TX: only with --tx")
+    if cmd == 0x07:
+        if len(d) >= 1 and d[0] == 1:
+            return cmd                       # unkey: always allowed
+        if len(d) >= 1 and d[0] == 0 and tx:
+            return cmd
+        raise Refused("CAT 0x07 d0 0 keys TX: only with --tx")
+    if cmd in CAT_TX:
+        if tx:
+            return cmd
+        raise Refused("CAT 0x00 keys TX: only with --tx")
+    if cmd in CAT_SET:
+        return cmd
+    raise Refused(f"CAT 0x{cmd:02X} is never sent by this runner")
+
+
+def raw_guard(data: bytes) -> None:
+    """L6's bad frames: every CAT sync in the bytes must head a status poll or the unknown command 0xF0,
+    and no link sync at all, so a frame the radio read wrongly could do nothing but answer."""
+    if rx.SYNC in data:
+        raise Refused("raw bytes hold a link sync")
+    i = data.find(CAT_SYNC)
+    while i >= 0:
+        j = i + 4
+        while j < len(data) and data[j] == 0xA5:
+            j += 1                           # a longer run of A5: the radio syncs on the last four
+        if j + 1 < len(data) and data[j + 1] not in (0x0B, CAT_UNKNOWN):
+            raise Refused(f"raw bytes hold a CAT frame for 0x{data[j + 1]:02X}")
+        i = data.find(CAT_SYNC, i + 1)
+
+
+LINK_ALWAYS = {T.HELLO, T.BYE, T.PING, T.PONG, T.STATE_GET, T.MENU_READ, SET_DESC, T.SET_GET}
+
+
+def link_guard(data: bytes, tx: bool) -> int:
+    """The type of a link frame the runner may send, or Refused."""
+    if len(data) < 8 or data[:2] != rx.SYNC:
+        raise Refused("not a link frame")
+    n = data[2] | data[3] << 8
+    if len(data) != n + 8:
+        raise Refused("link frame length does not match its header")
+    mtype, p = data[4], data[6:6 + n]
+    if mtype in LINK_ALWAYS:
+        return mtype
+    if mtype == T.CONTROL and len(p) == 1 and p[0] <= 1:
+        return mtype
+    if mtype == T.SUBSCRIBE and p and p[0] in (Stream.STATE, Stream.METERS, Stream.SPECTRUM):
+        return mtype
+    if mtype == T.STATE_SET and p and not p[0] & ~0x3F:
+        return mtype
+    if mtype == T.SET_VALUE and len(p) >= 2 and struct.unpack_from("<H", p)[0] in {ITEM + s for s in TX_ITEMS.values()}:
+        return mtype
+    if mtype == T.PTT and len(p) == 1 and p[0] == 0:
+        return mtype                         # PTT off: always allowed
+    if mtype == T.PTT and len(p) == 1 and p[0] == 1:
+        if tx:
+            return mtype
+        raise Refused("link PTT on keys TX: only with --tx")
+    raise Refused(f"link type 0x{mtype:02X} is never sent by this runner")
+
+
+RIG_ARGS = {"F": 1, "f": 0, "M": 2, "m": 0, "V": 1, "v": 0, "S": 2, "s": 0, "t": 0, "T": 1}
+
+
+def rig_guard(args, tx: bool) -> None:
+    i = 0
+    while i < len(args):
+        c = args[i]
+        if c not in RIG_ARGS:
+            raise Refused(f"rigctl command {c!r} is never sent by this runner")
+        n = RIG_ARGS[c]
+        if i + n > len(args) - 1:
+            raise Refused(f"rigctl {c} needs {n} argument(s)")
+        if c == "T" and args[i + 1] != "0" and not (tx and args[i + 1] == "1"):
+            raise Refused("rigctl T 1 keys TX: only with --tx")
+        i += 1 + n
+
+
+# --- the paths ---------------------------------------------------------------------------------------------
+class Cat:
+    """Stock CAT frames on a port session of its own (a HELLO would claim the port for the link)."""
+
+    def __init__(self, port, tx=False, clock=time.monotonic):
+        self.port, self.tx, self.clock, self.buf, self.bad = port, tx, clock, b"", 0
+
+    def _frames(self):
+        out = []
+        while True:
+            i = self.buf.find(CAT_SYNC)
+            if i < 0:
+                self.buf = self.buf[-3:]
+                return out
+            while self.buf[i + 4:i + 5] == b"\xA5":
+                i += 1
+            if len(self.buf) < i + 6:
+                self.buf = self.buf[i:]
+                return out
+            n = self.buf[i + 4] + 5
+            if n < 7 or len(self.buf) < i + n:
+                if n < 7:
+                    self.bad, self.buf = self.bad + 1, self.buf[i + 4:]
+                    continue
+                self.buf = self.buf[i:]
+                return out
+            f, self.buf = self.buf[i:i + n], self.buf[i + n:]
+            if cat_crc(f[4:-2]) != struct.unpack(">H", f[-2:])[0]:
+                self.bad += 1
+                continue
+            out.append((f[5], f[6:-2]))
+
+    def read(self, timeout):
+        """Every whole frame read within timeout (returns early once one came)."""
+        end, got = self.clock() + timeout, []
+        while not got and self.clock() < end:
+            self.buf += self.port.read(min(0.05, max(0.0, end - self.clock())))
+            got = self._frames()
+        return got
+
+    def send(self, cmd, data=b"", expect=None, timeout=1.0):
+        """Send a frame; the reply's data (the first frame of `expect`, default the same command), or None."""
+        out = cat_frame(cmd, data)
+        cat_guard(out, self.tx)
+        self.port.write(out)
+        want, end = cmd if expect is None else expect, self.clock() + timeout
+        while self.clock() < end:
+            for c, d in self.read(end - self.clock()):
+                if c == want:
+                    return d
+        return None
+
+    def send_raw(self, data):
+        raw_guard(data)
+        self.port.write(data)
+
+    def status(self):
+        d = self.send(0x0B)
+        if d is None or len(d) < 12:
+            raise LinkLost("no 0x0B reply")
+        fa, fb = struct.unpack(">II", d[3:11])
+        return {"tx": d[0], "mode_a": d[1], "mode_b": d[2], "fa": fa, "fb": fb, "vfo_b": d[11], "raw": d}
+
+
+class Link(rx.Link):
+    """rx-trial's link, with this runner's allowlist in place of rx-trial's."""
+
+    def __init__(self, port, log, tx=False, clock=time.monotonic):
+        super().__init__(port, log, clock)
+        self.tx = tx
+
+    def send(self, mtype, payload=b""):
+        self.seq = (self.seq + 1) & 0xFF
+        data = frame(mtype, self.seq, payload)
+        link_guard(data, self.tx)
+        self._note("out", mtype, self.seq, payload)
+        self.port.write(data)
+        return self.seq
+
+    def state(self):
+        p = self.request(T.STATE_GET, b"", {T.STATE})
+        return parse_state(p)
+
+    def state_set(self, hz=None, mode=None, step=None):
+        mask, body = 0, b""
+        for bit, v, fmt in ((0x01, hz, "<I"), (0x04, mode, "<B"), (0x20, step, "<B")):
+            if v is not None:
+                mask, body = mask | bit, body + struct.pack(fmt, v)
+        return parse_state(self.request(T.STATE_SET, bytes([mask]) + body, {T.STATE}))
+
+    def setting(self, store, value=None):
+        """SET_GET (value None) or SET_VALUE on a settings-table row: (value, min, max, flags)."""
+        if value is None:
+            p = self.request(T.SET_GET, struct.pack("<H", ITEM + store), {T.SETTING})
+        else:
+            p = self.request(T.SET_VALUE, struct.pack("<Hi", ITEM + store, value), {T.SETTING})
+        item, flags, v, lo, hi = struct.unpack_from("<HBiii", p)
+        return v, lo, hi, flags
+
+
+def parse_state(p):
+    rx_hz, tx_hz, mode, flags, filt, pdw = struct.unpack_from("<IIBBHH", p)
+    return {"rx_hz": rx_hz, "tx_hz": tx_hz, "mode": mode, "flags": flags,
+            "power_step": p[14] if len(p) > 14 else None}
+
+
+class Rig:
+    def __init__(self, path, tx=False, run=subprocess.run, model=40001):
+        self.path, self.tx, self.run, self.model = path, tx, run, model
+
+    def __call__(self, *args):
+        args = [str(a) for a in args]
+        rig_guard(args, self.tx)
+        argv = ["rigctl", "-m", str(self.model), "-r", self.path, "-s", "115200"] + args
+        try:
+            p = self.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            raise LinkLost("rigctl took over 30 s")
+        if p.returncode != 0:
+            raise LinkLost(f"rigctl exit {p.returncode}: {(p.stderr or '').strip()[-120:]}")
+        return p.stdout.split()
+
+
+class Probe:
+    """Reads by `tools/swd/run.py symbol` (openocd): fields of ts and df by their gdb-found address, and
+    pmr171_txlast's words. The data cache is on, so a read can lag: it checks, never controls."""
+    FIELDS = {"step": "ts.power_level", "dial": "df.tune_new", "mode": "ts.dmod_mode", "txrx": "ts.txrx_mode",
+              "split": "ts.vfo_mem_mode"}
+
+    def __init__(self, elf, run_dir, run=subprocess.run):
+        sys.path.insert(0, os.path.join(TOOLS, "swd"))
+        import txrows                                    # noqa: E402  (loads run.py)
+        self.elf, self.run, self.swd = elf, run, txrows.run
+        self.addr = txrows.resolve(elf, run_dir)
+        self.base = {}
+
+    def _words(self, sym, off, n):
+        argv = [sys.executable, "-I", SWD_RUN, "symbol", self.elf, "--sym", sym, "--offset", hex(off),
+                "--words", str(n)]
+        p = self.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                     timeout=120)
+        lines = re.findall(r"\+([0-9a-f]{3,}): ((?:[0-9a-f]{8} ?)+)", p.stdout)
+        if p.returncode != 0 or not lines:
+            raise Stop(f"probe read of {sym} failed (exit {p.returncode})")
+        w = []
+        for _, hx in lines:
+            w += [int(x, 16) for x in hx.split()]
+        return w[:n]
+
+    def read(self, name):
+        a = self.addr.get(name)
+        if not a:
+            raise Stop(f"probe: no address for {self.FIELDS[name]}")
+        sym = self.FIELDS[name].split(".")[0]
+        if sym not in self.base:
+            self.base[sym] = self.swd.nm_symbol(self.elf, sym)[0]
+        rel = a[0] - self.base[sym]
+        off, byte = rel & ~3, rel & 3
+        w = self._words(sym, off, (byte + a[1] + 3) // 4)
+        raw = b"".join(struct.pack("<I", x) for x in w)
+        return int.from_bytes(raw[byte:byte + a[1]], "little")
+
+    def txlast(self):
+        return self._words("pmr171_txlast", 0, 15)
+
+
+# --- a row's context -----------------------------------------------------------------------------------------
+class Ctx:
+    def __init__(self, a, opener=None, rig_run=subprocess.run, probe=None, clock=time.monotonic, sleep=time.sleep,
+                 out=sys.stdout):
+        self.a, self.clock, self.sleep, self.out = a, clock, sleep, out
+        self.opener = opener or rx.Port
+        self.paths = [p for p in a.paths.split(",") if p]
+        os.makedirs(a.run, exist_ok=True)
+        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        self.base = os.path.join(a.run, f"{a.row}-{stamp}")
+        n = 1
+        while os.path.exists(self.base + ".csv"):
+            n, self.base = n + 1, os.path.join(a.run, f"{a.row}-{stamp}-{n}")
+        self._csv_f = open(self.base + ".csv", "w", newline="")
+        self.csv = csv.writer(self._csv_f)
+        self.csv.writerow(["t_s", "path", "what", "set", "read", "ok", "note"])
+        self.log = open(self.base + ".frames.jsonl", "w")
+        self.t0 = clock()
+        self.rig = Rig(a.port, a.tx, rig_run)
+        self.probe = probe
+        self.fails = 0
+
+    def rec(self, path, what, setv, readv, ok, note=""):
+        self.csv.writerow([f"{self.clock() - self.t0:.3f}", path, what, setv, readv,
+                           "" if ok is None else int(bool(ok)), note])
+        if ok is False:
+            self.fails += 1
+        return ok
+
+    @contextlib.contextmanager
+    def cat(self):
+        port = self.opener(self.a.port)
+        try:
+            yield Cat(port, self.a.tx, self.clock)
+        finally:
+            port.close()
+
+    @contextlib.contextmanager
+    def link(self, control=True, ptt_off=False):
+        port = self.opener(self.a.port)
+        link = Link(port, self.log, self.a.tx, self.clock)
+        try:
+            rx.hello(link, control=control)
+            yield link
+        finally:
+            with contextlib.suppress(Exception):
+                if ptt_off:
+                    link.send(T.PTT, b"\x00")
+                link.send(T.BYE, b"")
+            port.close()
+
+    def close(self):
+        self._csv_f.close()
+        self.log.close()
+
+    def summary(self, line):
+        with open(os.path.join(self.a.run, "summary.txt"), "a") as f:
+            f.write(line + "\n")
+        print(line, file=self.out)
+
+    # reads on every path
+    def cat_status(self):
+        with self.cat() as c:
+            return c.status()
+
+    def link_state(self):
+        with self.link(control=False) as k:
+            return k.state()
+
+    def rig_state(self):
+        o = self.rig("f", "m")
+        return {"hz": int(o[0]), "mode": RIG_MODES.get(o[1])}
+
+    def probe_read(self, name):
+        return None if self.probe is None else self.probe.read(name)
+
+
+# --- receive rows (plan sections 2 and 3) -------------------------------------------------------------------
+def band_points():
+    pts = []
+    for lo, hi in HAM_HZ:
+        pts += [lo, (lo + hi) // 2 // 1000 * 1000, hi]
+    return pts
+
+
+def set_freq(ctx, path, hz, fb):
+    if path == "cat":
+        with ctx.cat() as c:
+            return c.send(0x09, struct.pack(">II", hz, fb)) is not None
+    if path == "link":
+        with ctx.link() as k:
+            return k.state_set(hz=hz)["rx_hz"] == hz
+    ctx.rig("F", hz)
+    return True
+
+
+def read_all(ctx):
+    """{path: (hz, cat mode)} from every path in --paths (CAT always), and the probe's dial."""
+    got = {}
+    s = ctx.cat_status()
+    got["cat"] = (s["fa"], s["mode_a"])
+    if "link" in ctx.paths:
+        s = ctx.link_state()
+        got["link"] = (s["rx_hz"], LINK_TO_CAT.get(s["mode"]))
+    if "rig" in ctx.paths:
+        s = ctx.rig_state()
+        got["rig"] = (s["hz"], s["mode"])
+    if ctx.probe is not None:
+        got["probe"] = (ctx.probe.read("dial"), None)
+    return got
+
+
+def row_R1(ctx):
+    s0 = ctx.cat_status()
+    pts = band_points()[:ctx.a.points] if ctx.a.points else band_points()
+    ok = n = 0
+    try:
+        for path in ctx.paths:
+            for hz in pts:
+                good = set_freq(ctx, path, hz, s0["fb"])
+                for where, (rhz, _) in read_all(ctx).items():
+                    good &= bool(ctx.rec(path, f"freq read by {where}", hz, rhz, rhz == hz))
+                ok, n = ok + good, n + 1
+    finally:
+        restore(ctx, s0)
+    return ok == n, f"{ok}/{n} set-and-read ({len(pts)} points x {len(ctx.paths)} paths)"
+
+
+def restore(ctx, s0):
+    with ctx.cat() as c:
+        c.send(0x0A, bytes([s0["mode_a"], s0["mode_b"]]))
+        c.send(0x09, struct.pack(">II", s0["fa"], s0["fb"]))
+
+
+def row_R2(ctx):
+    s0 = ctx.cat_status()
+    ok = n = 0
+    try:
+        for path in ctx.paths:
+            if path == "cat":
+                vals = list(range(12))
+            elif path == "link":
+                vals = sorted(LINK_TO_CAT)
+            else:
+                vals = list(RIG_MODES)
+            for v in vals:
+                before = ctx.cat_status()["mode_a"]
+                if path == "cat":
+                    with ctx.cat() as c:
+                        c.send(0x0A, bytes([v, 0xFF]))
+                    want = v if v <= 9 else before
+                elif path == "link":
+                    with ctx.link() as k:
+                        k.state_set(mode=v)
+                    want = LINK_TO_CAT[v]
+                else:
+                    ctx.rig("M", v, 0)
+                    want = RIG_MODES[v]
+                good = True
+                for where, (_, m) in read_all(ctx).items():
+                    if where == "probe" or (where == "link" and want not in CAT_TO_LINK):
+                        continue
+                    good &= bool(ctx.rec(path, f"mode read by {where}", v, m, m == want))
+                ok, n = ok + good, n + 1
+    finally:
+        restore(ctx, s0)
+    return ok == n, f"{ok}/{n} modes read back (CAT values above 9 must leave the mode)"
+
+
+def row_R3(ctx):
+    s0 = ctx.cat_status()
+    ok = n = 0
+    try:
+        with ctx.cat() as c:
+            for i in range(ctx.a.count or 10):
+                for v in (1, 0):
+                    c.send(0x1B, bytes([v]))
+                    d11 = c.status()["vfo_b"]
+                    good = ctx.rec("cat", "VFO by 0x1B, 0x0B d11", v, d11, d11 == v)
+                    ok, n = ok + bool(good), n + 1
+                c.send(0x1B, b"\x02")
+                s = c.status()
+                good = ctx.rec("cat", "A=B by 0x1B 2, B equals A", s["fa"], s["fb"], s["fb"] == s["fa"])
+                ok, n = ok + bool(good), n + 1
+                if ctx.probe is not None:
+                    for v in (1, 0):
+                        c.send(0x1C, bytes([v]))
+                        sp = ctx.probe.read("split") & 0x80
+                        good = ctx.rec("cat", "split by 0x1C, probe vfo_mem_mode 0x80", v, sp, bool(sp) == bool(v))
+                        ok, n = ok + bool(good), n + 1
+        if "rig" in ctx.paths:
+            for v in ("VFOB", "VFOA"):
+                ctx.rig("V", v)
+                d11 = ctx.cat_status()["vfo_b"]
+                known = v == "VFOA" and d11 == 1
+                ctx.rec("rig", "V, 0x0B d11", v, d11, None if known else d11 == (v == "VFOB"),
+                        "known gap: V VFOA skipped after V VFOB (d11)" if known else "")
+            ctx.rec("rig", "S", "1 VFOB", "", None, "known gap: Hamlib sends 0x07 with 0x1C; not sent")
+    finally:
+        with ctx.cat() as c:
+            c.send(0x1B, b"\x00")
+            if ctx.probe is not None:
+                c.send(0x1C, b"\x00")
+        restore(ctx, s0)
+    return ok == n, f"{ok}/{n} VFO and split reads" + ("" if ctx.probe else "; split not read (no --elf)")
+
+
+def row_R4(ctx):
+    with ctx.link() as k:
+        st0 = k.state()["power_step"]
+    ok = n = 0
+    try:
+        for step in range(1, STEPS + 1):
+            with ctx.link() as k:
+                got = k.state_set(step=step)["power_step"]
+            good = ctx.rec("link", "step by STATE_SET, STATE", step, got, got == step)
+            if ctx.probe is not None:
+                lvl = ctx.probe.read("step")
+                good &= bool(ctx.rec("link", "step, probe 25 - power_level", step, STEPS - lvl, STEPS - lvl == step))
+            ok, n = ok + bool(good), n + 1
+        if "cat" in ctx.paths:
+            for d0 in range(0, 101, 4):
+                with ctx.cat() as c:
+                    c.send(0x28, bytes([d0]))
+                with ctx.link(control=False) as k:
+                    got = k.state()["power_step"]
+                lvl = ctx.probe.read("step") if ctx.probe is not None else None
+                agree = lvl is None or STEPS - lvl == got
+                ctx.rec("cat", "0x28 d0, STATE step and probe agree", d0, f"{got}/{'' if lvl is None else STEPS - lvl}",
+                        agree)
+                ok, n = ok + agree, n + 1
+    finally:
+        if st0:
+            with ctx.link() as k:
+                k.state_set(step=st0)
+    return ok == n, f"{ok}/{n} steps read back" + ("" if ctx.probe else " (no probe: STATE only)")
+
+
+def row_R7(ctx):
+    ok = n = 0
+    with ctx.link() as k:
+        for name, store in TX_ITEMS.items():
+            v0, lo, hi, flags = k.setting(store)
+            if not flags & 1:
+                ctx.rec("link", f"{name} {store} SET_GET", "", v0, False, "no value, min and max")
+                ok, n = ok, n + 1
+                continue
+            vals = sorted({lo, hi} | {lo + (hi - lo) * i // 4 for i in (1, 2, 3)})
+            try:
+                for v in vals:
+                    got = k.setting(store, v)[0]
+                    good = ctx.rec("link", f"{name} {store}", v, got, got == v)
+                    ok, n = ok + bool(good), n + 1
+                for v, edge in ((lo - 1, lo), (hi + 1, hi)):
+                    try:
+                        got, note = k.setting(store, v)[0], "clamped"
+                        good = got == edge
+                    except RadioRefused as e:
+                        got, note, good = str(e), "refused", "code 3 " in str(e)
+                    ctx.rec("link", f"{name} {store} out of range", v, got, good, note)
+                    ok, n = ok + bool(good), n + 1
+            finally:
+                back = k.setting(store, v0)[0]
+                ctx.rec("link", f"{name} {store} restored", v0, back, back == v0)
+    return ok == n and ctx.fails == 0, f"{ok}/{n} TX settings values ({len(TX_ITEMS)} rows), all restored"
+
+
+def row_R8(ctx):
+    ok = n = 0
+    with ctx.cat() as c:
+        for cmd, data in [(0x0B, b""), (0x2D, b"")] + [(q, b"\x00") for q in sorted(CAT_QUERY_D0)]:
+            d = c.send(cmd, data)
+            good = ctx.rec("cat", f"0x{cmd:02X}", data.hex(), "none" if d is None else len(d), d is not None)
+            ok, n = ok + bool(good), n + 1
+        bad = c.bad
+    ctx.rec("cat", "frames with a bad CRC or length", "", bad, bad == 0)
+    return ok == n and bad == 0, f"{ok}/{n} replies, {bad} bad frames"
+
+
+def cycle(ctx, path, i, s0):
+    hz, mode = (14074000, 0) if i % 2 else (7074000, 1)
+    if path == "cat":
+        with ctx.cat() as c:
+            c.send(0x0A, bytes([mode, 0xFF]))
+            c.send(0x09, struct.pack(">II", hz, s0["fb"]))
+            s = c.status()
+            return (s["fa"], s["mode_a"]) == (hz, mode)
+    if path == "link":
+        with ctx.link() as k:
+            s = k.state_set(hz=hz, mode=CAT_TO_LINK[mode])
+            return s["rx_hz"] == hz and LINK_TO_CAT.get(s["mode"]) == mode
+    name = {0: "USB", 1: "LSB"}[mode]
+    ctx.rig("F", hz, "M", name, 0)
+    return ctx.rig_state() == {"hz": hz, "mode": mode}
+
+
+def row_L1(ctx):
+    s0, figs, total = ctx.cat_status(), [], True
+    try:
+        for path in ctx.paths:
+            bad = 0
+            for i in range(ctx.a.count or 1000):
+                try:
+                    good = cycle(ctx, path, i, s0)
+                except LinkLost as e:
+                    good = ctx.rec(path, "cycle", i, str(e), False)
+                if not good:
+                    bad += 1
+                    ctx.rec(path, "cycle", i, "", False)
+            figs.append(f"{path} {bad} bad of {ctx.a.count or 1000}")
+            total &= bad == 0
+    finally:
+        restore(ctx, s0)
+    return total, ", ".join(figs)
+
+
+def row_L2(ctx):
+    s0 = ctx.cat_status()
+    sent = []
+    with ctx.cat() as c:
+        for i in range(100):
+            if i % 2:
+                c.send_raw(cat_frame(0x0B))
+                sent.append(0x0B)
+            else:
+                out = cat_frame(0x09, struct.pack(">II", s0["fa"], s0["fb"]))
+                cat_guard(out, False)
+                c.port.write(out)
+                sent.append(0x09)
+        got, end = [], ctx.clock() + 3.0
+        while ctx.clock() < end and len(got) < len(sent):
+            got += [cmd for cmd, _ in c.read(0.2)]
+    in_order = got == sent
+    ctx.rec("cat", "100 frames back to back", len(sent), len(got), in_order)
+    return in_order, f"{len(got)}/{len(sent)} answered{' in order' if in_order else ', not in order'}"
+
+
+def row_L3(ctx):
+    ok, n = 0, ctx.a.count or 200
+    for i in range(n):
+        try:
+            if i % 2 == 0:
+                ctx.cat_status()
+            else:
+                ctx.link_state()
+            ok += 1
+        except (LinkLost, OSError) as e:
+            ctx.rec("cat" if i % 2 == 0 else "link", "reopen and read", i, str(e), False)
+    return ok == n, f"{ok}/{n} reopen-and-read (CAT and link alternating)"
+
+
+def row_L6(ctx):
+    s0 = ctx.cat_status()
+    good_poll = cat_frame(0x0B)
+    bad_crc = good_poll[:-1] + bytes([good_poll[-1] ^ 0xFF])
+    cases = [("bad CRC", [bad_crc], False), ("LEN out of range", [CAT_SYNC + b"\x01\x0B\x00\x00"], False),
+             ("LEN past the buffer", [CAT_SYNC + b"\xFF\x0B"], False),
+             ("split across writes", [good_poll[:5], good_poll[5:]], True),
+             ("partial frame idle 600 ms", [good_poll[:6]], False), ("junk bytes", [bytes(range(1, 0x41))], False),
+             ("unknown command 0xF0", [cat_frame(CAT_UNKNOWN)], None)]
+    ok = 0
+    with ctx.cat() as c:
+        for name, parts, answers in cases:
+            for i, part in enumerate(parts):
+                c.send_raw(part)
+                if i + 1 < len(parts):
+                    ctx.sleep(0.05)
+            got = c.read(0.6)
+            replied = bool(got)
+            if answers is None:
+                good = True
+            else:
+                good = replied == answers
+            nxt = c.send(0x0B)
+            good &= nxt is not None
+            ctx.rec("cat", name, "", f"reply {replied}, next poll {'answered' if nxt is not None else 'none'}", good)
+            ok += bool(good)
+            c.buf = b""
+    s1 = ctx.cat_status()
+    same = s1["raw"][:12] == s0["raw"][:12]
+    ctx.rec("cat", "state unchanged", s0["raw"][:12].hex(), s1["raw"][:12].hex(), same)
+    return ok == len(cases) and same, f"{ok}/{len(cases)} bad-frame cases, state {'unchanged' if same else 'CHANGED'}"
+
+
+def pct(v, q):
+    v = sorted(v)
+    return v[min(len(v) - 1, int(round(q * (len(v) - 1))))]
+
+
+def row_L7(ctx):
+    figs, total, n = [], True, ctx.a.count or 200
+    for path in ctx.paths:
+        ms = []
+        if path == "cat":
+            with ctx.cat() as c:
+                for _ in range(n):
+                    t = ctx.clock()
+                    c.status()
+                    ms.append((ctx.clock() - t) * 1000)
+        elif path == "link":
+            with ctx.link(control=False) as k:
+                for _ in range(n):
+                    t = ctx.clock()
+                    k.state()
+                    ms.append((ctx.clock() - t) * 1000)
+        else:
+            for _ in range(min(n, 20)):
+                t = ctx.clock()
+                ctx.rig("f")
+                ms.append((ctx.clock() - t) * 1000)
+        med, p99 = statistics.median(ms), pct(ms, 0.99)
+        good = None if path == "rig" else p99 < 200
+        ctx.rec(path, "latency median/p99 ms", len(ms), f"{med:.1f}/{p99:.1f}", good)
+        total &= good is not False
+        figs.append(f"{path} median {med:.0f} ms p99 {p99:.0f} ms")
+    return total, ", ".join(figs)
+
+
+def row_L8(ctx):
+    secs, lost, n = ctx.a.secs or 28800, 0, 0
+    end = ctx.clock() + secs
+    with ctx.cat() as c:
+        while ctx.clock() < end:
+            t = ctx.clock()
+            n += 1
+            if c.send(0x0B) is None:
+                lost += 1
+                ctx.rec("cat", "poll", n, "none", False)
+            ctx.sleep(max(0.0, 1.0 - (ctx.clock() - t)))
+    return lost == 0, f"{n} polls at 1 Hz over {secs} s, {lost} lost"
+
+
+# --- TX rows (plan section 4) ---------------------------------------------------------------------------------
+def loud(ctx, msg):
+    line = f"!!! STOP {ctx.a.row}: {msg} !!!"
+    print(line, file=sys.stderr)
+    return line
+
+
+def unkey_all(ctx):
+    """The unkey on every path, each in its own port session; True when the probe then reads TX off."""
+    with contextlib.suppress(Exception):
+        with ctx.cat() as c:
+            c.send(0x07, b"\x01", timeout=0.5)
+    with contextlib.suppress(Exception):
+        with ctx.link(control=True, ptt_off=True) as k:
+            k.send(T.PTT, b"\x00")
+    if "rig" in ctx.paths and shutil.which("rigctl"):
+        with contextlib.suppress(Exception):
+            ctx.rig("T", 0)
+    try:
+        return ctx.probe.read("txrx") == 0 and ctx.cat_status()["tx"] == 0
+    except Exception:
+        return False
+
+
+def tx_setup(ctx, lock_want):
+    """Refuse unless --tx and --elf; set the row's frequency, mode and step, then read every guard back."""
+    a = ctx.a
+    if not a.tx:
+        raise Refused(f"{a.row} keys TX (or tries to): it runs only with --tx")
+    if ctx.probe is None:
+        raise Refused(f"{a.row} needs --elf: the probe confirms TX off")
+    if not any(lo <= a.hz <= hi for lo, hi in HAM_HZ):
+        raise Refused(f"{a.hz} Hz: TX rows run on ham band frequencies only (the plan, section 4)")
+    if a.mode not in CAT_TO_LINK:
+        raise Refused(f"CAT mode {a.mode} has no link mode to read it back by")
+    s0 = ctx.cat_status()
+    with ctx.cat() as c:
+        c.send(0x0A, bytes([a.mode, 0xFF]))
+        c.send(0x09, struct.pack(">II", a.hz, s0["fb"]))
+    with ctx.link() as k:
+        k.state_set(step=a.step)
+    return pre_key(ctx, lock_want)
+
+
+def pre_key(ctx, lock_want):
+    a, bad = ctx.a, []
+    s = ctx.cat_status()
+    with ctx.link() as k:
+        st = k.state()
+        timer, lock = k.setting(TX_ITEMS["tx_timer"])[0], k.setting(TX_ITEMS["tx_lock"])[0]
+    txrx, lvl, dial = ctx.probe.read("txrx"), ctx.probe.read("step"), ctx.probe.read("dial")
+    w = ctx.probe.txlast()
+    checks = [("TX off, CAT 0x0B d0", 0, s["tx"]), ("TX off, probe txrx_mode", 0, txrx),
+              ("TX off, txlast keyed-now flag", 0, w[11] & 1),
+              ("TX timer on, 40-60 s", "40-60", timer if 40 <= timer <= 60 else f"{timer} (off or out)"),
+              ("TX lock", lock_want, lock),
+              ("step, link STATE", a.step, st["power_step"]), ("step, probe 25 - power_level", a.step, STEPS - lvl),
+              ("frequency, CAT 0x0B", a.hz, s["fa"]), ("frequency, link STATE", a.hz, st["rx_hz"]),
+              ("frequency, probe dial", a.hz, dial),
+              ("mode, CAT 0x0B", a.mode, s["mode_a"]), ("mode, link STATE", CAT_TO_LINK[a.mode], st["mode"])]
+    if a.row == "T4":
+        checks.append(("TX timer exactly 40 s", 40, timer))
+    for what, want, got in checks:
+        if not ctx.rec("pre", what, want, got, (want == "40-60" and isinstance(got, int)) or want == got):
+            bad.append(f"{what} {got}")
+    if bad:
+        raise Refused("read-back before the key-up: " + "; ".join(bad))
+    return w
+
+
+def post_key(ctx, w0, hold_ms=None, tol_ms=200, trip=0):
+    """After an unkey: TX off by the probe (else unkey on every path and stop), then the key-up record."""
+    if ctx.probe.read("txrx") != 0:
+        back = unkey_all(ctx)
+        raise Stop(f"TX still on after the unkey; unkey sent on every path, probe now reads TX "
+                   f"{'OFF' if back else 'ON: CHECK THE RADIO NOW'}")
+    w = ctx.probe.txlast()
+    fl, reason = w[11], w[11] >> 8 & 0xFF
+    checks = [("key-ups +1", w0[1] + 1, w[1]), ("tx_hz", ctx.a.hz, w[2]), ("keyed-now flag clear", 0, fl & 1),
+              ("trip reason", trip, reason), ("limit flags (watt, SWR, heat)", 0, fl & (2 | 4 | 16))]
+    if hold_ms is not None:
+        checks.append(("keyed ms within %d of the hold" % tol_ms, hold_ms, w[3]))
+    good = True
+    for what, want, got in checks:
+        ok = abs(got - want) <= tol_ms if what.startswith("keyed ms") else got == want
+        good &= bool(ctx.rec("post", what, want, got, ok))
+    if reason and reason != trip:
+        raise Stop(f"a trip the row did not ask for: reason {reason}")
+    return good, w
+
+
+def watch(ctx, msgs):
+    """Stop on SWR over 3, PA 50 C, supply under 11.5 V, or a trip, in TX_STATE, METERS and PTT_STATE pushes."""
+    for m, p in msgs:
+        if m == TX_STATE and len(p) >= 24:
+            swr, pa, mv = struct.unpack_from("<HhH", p, 12)
+            if swr > 300 or pa >= 500 or 0 < mv < 11500:
+                raise Stop(f"TX_STATE: SWR {swr / 100:.2f}, PA {pa / 10:.1f} C, supply {mv} mV")
+        if m == T.METERS and len(p) >= 10:
+            _, fwd, swr, mv, pa = struct.unpack_from("<hHHHh", p)
+            if swr > 300 or pa >= 500 or 0 < mv < 11500:
+                raise Stop(f"METERS: SWR {swr / 100:.2f}, PA {pa / 10:.1f} C, supply {mv} mV")
+
+
+def link_hold(ctx, k, secs, stop_on_off=True):
+    """Hold link PTT on for secs, repeating it every 250 ms; (seconds keyed, PTT_STATE off seen or None,
+    the pushes seen)."""
+    t0 = ctx.clock()
+    nxt, seen, off = t0, [], None
+    while ctx.clock() - t0 < secs:
+        if ctx.clock() >= nxt:
+            k.send(T.PTT, b"\x01")
+            nxt += 0.25
+        k.pump(0.05)
+        got = [(m, p) for m, _, p in k.inbox if m in (TX_STATE, T.METERS, T.PTT_STATE)]
+        k.inbox = [q for q in k.inbox if q[0] not in (TX_STATE, T.METERS, T.PTT_STATE)]
+        seen += got
+        watch(ctx, got)
+        for m, p in got:
+            if m == T.PTT_STATE and p[0] == 0 and off is None:
+                off = (ctx.clock() - t0, p[1], p[2])
+        if off and stop_on_off:
+            break
+    return ctx.clock() - t0, off, seen
+
+
+def link_unkey(ctx, k, limit):
+    """PTT off; ms until PTT_STATE off comes back, or None past limit."""
+    t0 = ctx.clock()
+    k.send(T.PTT, b"\x00")
+    while ctx.clock() - t0 < limit:
+        k.pump(0.02)
+        for p in k.take(T.PTT_STATE):
+            if p[0] == 0:
+                return (ctx.clock() - t0) * 1000
+    return None
+
+
+def keyup(ctx, path, hold, w0):
+    """One key-up on a path; the unkey time (ms) by the path's own read. Unkeys on every path on any error."""
+    a, res = ctx.a, {}
+    try:
+        if path == "link":
+            with ctx.link(ptt_off=True) as k:
+                k.request(T.SUBSCRIBE, struct.pack("<BBH", Stream.METERS, 5, 0), {T.SUBSCRIBED})
+                k.send(T.PTT, b"\x01")
+                probe = {}
+                th = threading.Thread(target=lambda: probe.update(v=ctx.probe.read("txrx")))
+                th.start()
+                held, off, seen = link_hold(ctx, k, hold)
+                th.join()
+                ons = [p for m, p in seen if m == T.PTT_STATE and p[0] == 1]
+                res["keyed by PTT_STATE"] = bool(ons)
+                res["keyed by TX_STATE"] = any(m == TX_STATE for m, _ in seen)
+                res["meters while keyed"] = any(m in (TX_STATE, T.METERS) for m, _ in seen)
+                res["keyed by probe"] = probe.get("v") == 1
+                if off:
+                    raise Stop(f"the radio unkeyed by itself after {off[0]:.2f} s: reason {off[1]}, check {off[2]}")
+                res["unkey ms"] = link_unkey(ctx, k, 1.0)
+        elif path == "cat":
+            with ctx.cat() as c:
+                c.send(0x07, b"\x00")
+                t0 = ctx.clock()
+                res["keyed by 0x0B d0"] = c.status()["tx"] == 1
+                res["keyed by probe"] = ctx.probe.read("txrx") == 1
+                ctx.sleep(max(0.0, hold - (ctx.clock() - t0)))
+                t1 = ctx.clock()
+                c.send(0x07, b"\x01")
+                res["unkey ms"] = None
+                while ctx.clock() - t1 < 1.0:
+                    if c.status()["tx"] == 0:
+                        res["unkey ms"] = (ctx.clock() - t1) * 1000
+                        break
+        else:
+            t0 = ctx.clock()
+            ctx.rig("T", 1)
+            res["keyed by 0x0B d0"] = ctx.cat_status()["tx"] == 1
+            res["keyed by probe"] = ctx.probe.read("txrx") == 1
+            ctx.sleep(max(0.0, hold - (ctx.clock() - t0)))
+            t1 = ctx.clock()
+            ctx.rig("T", 0)
+            res["unkey ms"] = (ctx.clock() - t1) * 1000 if ctx.cat_status()["tx"] == 0 else None
+    except BaseException:
+        unkey_all(ctx)
+        raise
+    return res
+
+
+def row_T1(ctx):
+    w0 = tx_setup(ctx, lock_want=1)
+    n, keyed = ctx.a.count or 20, 0
+    tries = [("link", "PTT on"), ("cat", "0x07 d0 0"), ("cat", "0x00"), ("rig", "T 1"), ("cat", "0x21 2")]
+    try:
+        for path, what in tries:
+            if path == "rig" and "rig" not in ctx.paths:
+                ctx.rec(path, what, "", "", None, "rig path not in --paths: skipped")
+                continue
+            for i in range(n):
+                if path == "link":
+                    with ctx.link(ptt_off=True) as k:
+                        p = k.request(T.PTT, b"\x01", {T.PTT_STATE})
+                        k.send(T.PTT, b"\x00")
+                    got = p[0]
+                    ctx.rec(path, what, i, f"PTT_STATE on {p[0]} reason {p[1]} check {p[2]}", p[0] == 0)
+                elif path == "cat":
+                    cmd, data = {"0x07 d0 0": (0x07, b"\x00"), "0x00": (0x00, b""), "0x21 2": (0x21, b"\x02")}[what]
+                    with ctx.cat() as c:
+                        c.send(cmd, data, expect=0x07 if cmd == 0x00 else None)
+                        got = c.status()["tx"]
+                        c.send(0x07, b"\x01")
+                    ctx.rec(path, what, i, f"0x0B d0 {got}", got == 0)
+                else:
+                    ctx.rig("T", 1)
+                    got = ctx.cat_status()["tx"]
+                    ctx.rig("T", 0)
+                    ctx.rec(path, what, i, f"0x0B d0 {got}", got == 0)
+                if got:
+                    keyed += 1
+                    raise Stop(f"{path} {what} keyed with TX lock on")
+                ctx.sleep(ctx.a.gap)
+            txrx = ctx.probe.read("txrx")
+            if not ctx.rec(path, f"{what}: probe txrx_mode after {n}", 0, txrx, txrx == 0):
+                raise Stop(f"probe reads TX on after {path} {what}")
+    except BaseException:
+        if not unkey_all(ctx):
+            raise Stop("TX lock let a key-up through and the unkey on every path did not read TX off")
+        raise
+    w = ctx.probe.txlast()
+    same = ctx.rec("post", "key-ups unchanged", w0[1], w[1], w[1] == w0[1])
+    return same and ctx.fails == 0, f"nothing keyed: {n} tries on each path, key-ups {w0[1]} -> {w[1]}"
+
+
+def row_T2(ctx):
+    a = ctx.a
+    if len(ctx.paths) != 1:
+        raise Refused("T2 runs one path a call: --paths cat, link or rig")
+    path = ctx.paths[0]
+    if not 3 <= a.hold <= 5:
+        raise Refused("FM carrier 3-5 s: --hold 3 to 5")
+    w0 = tx_setup(ctx, lock_want=0)
+    ok, n = 0, a.count or 10
+    for i in range(n):
+        if i:
+            ctx.sleep(a.gap)
+            w0 = pre_key(ctx, lock_want=0)
+        res = keyup(ctx, path, a.hold, w0)
+        good = True
+        for what, v in res.items():
+            if what == "unkey ms":
+                good &= bool(ctx.rec(path, "unkey under 300 ms", 300, v, v is not None and v < 300))
+            elif what == "meters while keyed" or what.startswith("keyed"):
+                good &= bool(ctx.rec(path, what, 1, int(v), v))
+        if res.get("unkey ms") is None:
+            back = unkey_all(ctx)
+            raise Stop(f"no unkey seen on {path} within 1 s; unkey sent on every path, probe reads TX "
+                       f"{'OFF' if back else 'ON: CHECK THE RADIO NOW'}")
+        pg, w0 = post_key(ctx, w0, hold_ms=int(a.hold * 1000))
+        ok += good and pg
+    return ok == n, f"{ok}/{n} key-ups on {path} at step {a.step}, {a.hz} Hz"
+
+
+def row_T3(ctx):
+    a = ctx.a
+    case = a.case
+    w0 = tx_setup(ctx, lock_want=0)
+    t_off, note, keyed_ms = None, "", None
+    try:
+        if case == "repeats":
+            with ctx.link(ptt_off=True) as k:
+                k.send(T.PTT, b"\x01")
+                link_hold(ctx, k, a.hold, stop_on_off=True)
+                t0 = ctx.clock()
+                while ctx.clock() - t0 < 3.0 and t_off is None:      # no more repeats: the keep-alive lapses
+                    k.pump(0.02)
+                    for p in k.take(T.PTT_STATE):
+                        if p[0] == 0:
+                            t_off, note = ctx.clock() - t0, f"reason {p[1]}"
+            limit, keyed_ms = 1.5, int((a.hold + 1.0) * 1000)
+        elif case in ("close", "cat", "rig"):
+            if case == "close":
+                port = ctx.opener(a.port)
+                k = Link(port, ctx.log, True, ctx.clock)
+                rx.hello(k, control=True)
+                k.send(T.PTT, b"\x01")
+                link_hold(ctx, k, a.hold)
+                port.close()
+            elif case == "cat":
+                port = ctx.opener(a.port)
+                c = Cat(port, True, ctx.clock)
+                c.send(0x07, b"\x00")
+                ctx.sleep(a.hold)
+                port.close()
+            else:
+                ctx.rig("T", 1)                      # rigctl closes the port when it exits
+                ctx.sleep(a.hold)
+            t0 = ctx.clock()
+            with ctx.cat() as c:
+                while ctx.clock() - t0 < 5.0:
+                    if c.status()["tx"] == 0:
+                        t_off = ctx.clock() - t0
+                        break
+            limit = 1.5 if case == "close" else None
+        else:
+            raise Refused("--case repeats, close, cat or rig")
+    except BaseException:
+        unkey_all(ctx)
+        raise
+    if t_off is None:
+        with ctx.cat() as c:
+            c.send(0x07, b"\x01")                    # our own unkey: the row's question is answered (no)
+        if not unkey_all(ctx):
+            raise Stop(f"T3 {case}: TX on after the unkey on every path: CHECK THE RADIO NOW")
+    good = ctx.rec(case, "unkeyed after the loss, s", limit, t_off,
+                   None if limit is None else t_off is not None and t_off <= limit, note)
+    pg, _ = post_key(ctx, w0, hold_ms=keyed_ms, tol_ms=600)
+    figs = f"{case}: unkeyed {'in %.2f s' % t_off if t_off is not None else 'NOT by itself (unkeyed by the runner)'}"
+    return (good is not False) and pg, figs
+
+
+def row_T4(ctx):
+    a = ctx.a
+    w0 = tx_setup(ctx, lock_want=0)
+    try:
+        with ctx.link(ptt_off=True) as k:
+            k.request(T.SUBSCRIBE, struct.pack("<BBH", Stream.METERS, 5, 0), {T.SUBSCRIBED})
+            k.send(T.PTT, b"\x01")
+            held, off, _ = link_hold(ctx, k, 50.0)
+            if off is None:
+                raise Stop("the TX timer did not unkey within 50 s")
+            ctx.rec("link", "TX timer unkey, s", "38-42", f"{held:.2f} check {off[2]}", 38 <= held <= 42)
+            t0, again = ctx.clock(), False
+            nxt = t0
+            while ctx.clock() - t0 < 10.0:
+                if ctx.clock() >= nxt:
+                    k.send(T.PTT, b"\x01")
+                    nxt += 0.25
+                k.pump(0.05)
+                for p in k.take(T.PTT_STATE):
+                    again |= p[0] == 1
+                if again:
+                    break
+            ctx.rec("link", "no key-up for 10 s after the timer", 0, int(again), not again)
+            if link_unkey(ctx, k, 1.0) is None and again:
+                raise Stop("keyed again after the TX timer and no unkey seen")
+    except BaseException:
+        unkey_all(ctx)
+        raise
+    pg, _ = post_key(ctx, w0, trip=2)
+    return ctx.fails == 0 and pg, f"TX timer unkeyed at {held:.2f} s; re-key in 10 s: {'YES' if again else 'no'}"
+
+
+def row_T5(ctx):
+    raise Refused("T5 waits until the tx-plan rows measure which step gives more than 1 W (the plan, section 4)")
+
+
+ROWS = {"R1": row_R1, "R2": row_R2, "R3": row_R3, "R4": row_R4, "R7": row_R7, "R8": row_R8, "L1": row_L1,
+        "L2": row_L2, "L3": row_L3, "L6": row_L6, "L7": row_L7, "L8": row_L8,
+        "T1": row_T1, "T2": row_T2, "T3": row_T3, "T4": row_T4, "T5": row_T5}
+NOT_YET = {"R5": "receive levels: needs the menu's item ids by label", "R6": "RIT, XIT, spectrum, CW, CTCSS, clock",
+           "R9": "link streams for 10 min", "L4": "a second program on the port", "L5": "a probe reset while polling"}
+
+
+def parser():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("row", help="a row id of docs/test-plan-usb.md: " + ", ".join(ROWS))
+    ap.add_argument("--run", required=True, help="the run folder: CSV, frames and summary.txt go here")
+    ap.add_argument("--port", default="/dev/ttyACM0")
+    ap.add_argument("--elf", help="the running image's ELF, for probe reads (TX rows need it)")
+    ap.add_argument("--paths", default="cat,link,rig", help="comma list of cat, link, rig")
+    ap.add_argument("--tx", action="store_true", help="section 4: let the row key TX")
+    ap.add_argument("--hz", type=int, default=7165000, help="TX rows: the frequency (a ham band, clear first)")
+    ap.add_argument("--mode", type=int, default=CAT_FM, help="TX rows: CAT mode (6 FM)")
+    ap.add_argument("--step", type=int, default=1, help="TX rows: the power step (lowest first)")
+    ap.add_argument("--hold", type=float, default=4.0, help="TX rows: seconds keyed (3-5)")
+    ap.add_argument("--gap", type=float, default=30.0, help="TX rows: seconds between key-ups (30 or more)")
+    ap.add_argument("--count", type=int, help="repeats (each row's own default)")
+    ap.add_argument("--points", type=int, help="R1: the first N band points only")
+    ap.add_argument("--secs", type=int, help="L8: seconds of polling")
+    ap.add_argument("--case", default="repeats", help="T3: repeats, close, cat or rig")
+    return ap
+
+
+def main(argv=None, **inject) -> int:
+    a = parser().parse_args(argv)
+    if a.row in NOT_YET:
+        print(f"{a.row}: not in this runner yet ({NOT_YET[a.row]})")
+        return 3
+    if a.row not in ROWS:
+        print(f"{a.row}: no such row")
+        return 3
+    if a.row.startswith("T") and a.gap < 30:
+        print(f"{a.row}: refused: --gap under 30 s")
+        return 3
+    probe = inject.pop("probe", None)
+    if probe is None and a.elf:
+        probe = Probe(a.elf, a.run)
+    ctx = Ctx(a, probe=probe, **inject)
+    t0 = ctx.clock()
+    try:
+        ok, figs = ROWS[a.row](ctx)
+        code, word = (0, "pass") if ok and ctx.fails == 0 else (1, "FAIL")
+    except Refused as e:
+        code, word, figs = 3, "refused", str(e)
+    except Stop as e:
+        code, word, figs = 2, "STOPPED", loud(ctx, str(e))
+    except (LinkLost, RadioRefused, OSError) as e:
+        code, word, figs = 1, "FAIL", f"{type(e).__name__}: {e}"
+        if a.row.startswith("T") and a.tx and ctx.probe is not None and not unkey_all(ctx):
+            code, word, figs = 2, "STOPPED", loud(ctx, figs + "; unkey on every path did not read TX off")
+    finally:
+        ctx.close()
+    ctx.summary(f"{a.row} {word}: {figs}; {ctx.fails} failed checks, {ctx.clock() - t0:.1f} s, "
+                f"{os.path.basename(ctx.base)}.csv")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
