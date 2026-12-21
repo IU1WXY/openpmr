@@ -273,6 +273,11 @@ int Pmr171ChanUi_Scanning(void) { return cui_ready && cui.scanning; }
 
 int Pmr171ChanUi_PrioLook(void) { return cui_ready && cui.scanning && scan_ptt_returns(&cui_scan); }
 
+/* review-260b 2: the PTT handler holds a key-up while a memory scan runs, or a band scan is in its priority look:
+ * the next Tick stops the scan and, at RX, recalls the channel in full (tones, split, power, TX row), so the key-up
+ * goes out on that channel's settings */
+int Pmr171ChanUi_KeyUpWait(void) { return cui_ready && cui.scanning && (sc_mem || scan_ptt_returns(&cui_scan)); }
+
 int Pmr171ChanUi_TxOff(void) { return cui_ready && chanui_tx_off(&cui); }
 
 /* chan-txoff (review-251 F3, review-251b R1/R2): a frequency set outside channel mode's own steps (CAT, Hamlib,
@@ -281,8 +286,13 @@ int Pmr171ChanUi_TxOff(void) { return cui_ready && chanui_tx_off(&cui); }
 static volatile uint8_t moved_left;   /* review-251b R11: a move left channel mode: the poll closes the list */
 void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz)
 {
-    /* review-260 R5: a move made in TX wins over a scan stop's retune held for RX */
-    if (cui_ready && !in_recall && chanui_freq_moved(&cui, from_hz, to_hz)) { sc_held.set = 0; moved_left = 1; cui_dirty = 1; }
+    /* review-260 R5, review-260b 4: a move made in TX wins over a scan stop's retune held for RX, a band scan's too.
+     * review-260b 3: a move made keyed wins over a CAT 0x42 asked keyed */
+    if (!in_recall && from_hz != to_hz) {
+        sc_held.set = 0;
+        if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req) cat_mode_req = 0xFFu;
+    }
+    if (cui_ready && !in_recall && chanui_freq_moved(&cui, from_hz, to_hz)) { moved_left = 1; cui_dirty = 1; }
 }
 
 int Pmr171ChanUi_ListUp(void) { return cui_ready && chanui_in_list(&cui); }
@@ -396,18 +406,21 @@ static void scan_tick(void)
                                 ts.ptt_req || ts.txrx_mode == TRX_MODE_TX, sc_key };
     sc_key = SCAN_KEY_NONE;
     const struct scan_out o = scan_step(&cui_scan, &in);
+    /* review-260b 2: a memory scan's stop recalls the channel (tones, split, power too); a PTT stop at RX too, the
+     * key-up held for it (Pmr171ChanUi_KeyUpWait). In TX the retune waits for RX, the rest is not applied. */
+    const bool full = !o.active && sc_mem && o.mem != SCAN_NO_MEM && (o.stop != SCAN_STOP_PTT || ts.txrx_mode != TRX_MODE_TX);
     if (o.retune) {
         /* recall-keyed: a PTT stop during a priority look goes back to the scan's channel (scan.c stop). In TX that
          * mode and frequency wait for RX, as a recall does. With the key-up only asked (review-260 R3) they land now,
          * before the switch: the PTT handler holds a key-up asked during a look (Pmr171ChanUi_PrioLook) until this
          * stop, so it goes out on the scan's channel, its TX row included. */
         if (ts.txrx_mode == TRX_MODE_TX) { sc_held.hz = o.hz; sc_held.mem = o.mem; sc_held.mode = o.mode; sc_held.set = 1; }
-        else scan_retune(o.mem, o.mode, o.hz);
+        else if (!full) scan_retune(o.mem, o.mode, o.hz);   /* full: the recall sets the same channel */
         if (o.active) { chanui_scan_hz(&cui, o.hz); cui_dirty = 1; }   /* the scan line shows it */
     }
     if (!o.active) {
         chanui_scan_state(&cui, false, o.stop, o.mem);
-        if (sc_mem && o.mem != SCAN_NO_MEM && o.stop != SCAN_STOP_PTT) recall(o.mem);   /* tones, split, power too */
+        if (full) recall(o.mem);
         cui_dirty = 1;
     } else if (o.mem != sc_last) {
         chanui_scan_state(&cui, true, SCAN_STOP_NONE, o.mem);

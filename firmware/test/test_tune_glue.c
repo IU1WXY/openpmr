@@ -37,6 +37,8 @@ static uint8_t RadioManagement_PowerLevelMin(void) { return PMR171_POWER_STEPS -
 static uint8_t chan_off;   /* review-251b R5: the glue's check() sets it; here the test does */
 static uint8_t noted;
 static void Pmr171TxRefuse_Note(uint8_t r) { noted = r; }
+static int scanning;   /* review-260b 1: Pmr171ChanUi_Scanning */
+static __attribute__((unused)) int Pmr171ChanUi_Scanning(void) { return scanning; }
 #include START
 
 /* ---- Pmr171TxProtect_Tick's inputs ---- */
@@ -88,6 +90,20 @@ static int fm_hi_at(void *ctx, uint32_t hz) { (void)ctx; return hz >= 28000000u;
 
 int main(void)
 {
+    /* review-260b 1: a tune start (long TUNE, CAT 0x21 data 2, the auto trigger) while a scan runs: refused, nothing moved */
+    fresh();
+    scanning = 1;
+    {
+        const char *say = start_tune(14200000u);
+        CHECK(say && !strcmp(say, "Tune: stop the scan first") && pend_start == 0 && forgets == 0 && end_res == TUN_RES_NONE
+              && change_n == 0, "a tune while scanning: refused (%s), pend %u", say ? say : "started", pend_start);
+        fresh();
+        say = auto_start(14200000u, 1);
+        CHECK(say && !strcmp(say, "Tune: stop the scan first") && pend_start == 0, "auto tune while scanning: refused (%s)",
+              say ? say : "started");
+    }
+    scanning = 0;
+    fresh();
     const tun_layout_t *L = tun_layout(TUN_PMR171, 1);
     CHECK(L != NULL, "the PMR-171's row");
     static const struct { uint32_t hz; txp_result_t policy; tun_result_t r; } refused[] = {

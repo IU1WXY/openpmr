@@ -267,6 +267,66 @@ static void c_scan_moved(void)   /* a move made in TX wins over the scan's held 
     rx(); tick(); tick();
     CHECK(df.tune_new == 7100000u && n_mode == a.mode && cui.state == CUI_VFO);
 }
+static void c_scan_ptt_full(void)   /* review-260b 2: a PTT stop of a memory scan at RX recalls the channel in full */
+{
+    scan_on();
+    CHECK(Pmr171ChanUi_KeyUpWait());                                /* a key-up waits for the stop */
+    const struct snap a = snap();
+    asked();
+    next_out = (struct scan_out){ .active = false, .mem = 9, .stop = SCAN_STOP_PTT };   /* outside a look: no retune */
+    tick();
+    CHECK(!cui.scanning && !Pmr171ChanUi_KeyUpWait() && ts.ptt_req);
+    CHECK(cui.on == 9 && df.tune_new == 147000000u && ts.dmod_mode == 2 && n_mode == a.mode + 1);
+    CHECK(n_tones == a.tones + 1 && ts.fm_subaudible_tone_gen_select == 20 && n_split == a.split + 1
+          && vfo_other.dial_value == 147600000u);                 /* tones and split: channel 9's */
+    rx(); Pmr171ChanUi_CatMode(0); tick();                          /* back to the VFO, as setup expects */
+    scan_on();                                                      /* a look's return: recalled once, not retuned too */
+    const struct snap b = snap();
+    asked();
+    next_out = (struct scan_out){ .active = false, .retune = true, .hz = 147000000u, .mode = 2, .mem = 9, .stop = SCAN_STOP_PTT };
+    tick();
+    CHECK(cui.on == 9 && n_mode == b.mode + 1 && n_tones == b.tones + 1 && n_split == b.split + 1);
+    setup(false);                                                   /* a band scan holds nothing outside a look */
+    sc_mem = 0;
+    chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
+    CHECK(!Pmr171ChanUi_KeyUpWait());
+    chanui_scan_state(&cui, false, SCAN_STOP_NONE, SCAN_NO_MEM);
+}
+static void c_cat_moved(void)   /* review-260b 3: a CAT 0x42 held in TX from the VFO, then a move in TX: dropped */
+{
+    setup(false);
+    tx();
+    Pmr171ChanUi_CatMode(1); tick();
+    df.tune_new = 7100000u;                                         /* CAT, the dial or an app, in TX */
+    Pmr171ChanUi_FreqMoved(7074000u, 7100000u);
+    tick();
+    rx(); tick(); tick();
+    CHECK(cui.state == CUI_VFO && df.tune_new == 7100000u);
+    asked();                                                        /* the same with the key-up only asked */
+    Pmr171ChanUi_CatMode(1); tick();
+    df.tune_new = 7120000u;
+    Pmr171ChanUi_FreqMoved(7100000u, 7120000u);
+    rx(); tick(); tick();
+    CHECK(cui.state == CUI_VFO && df.tune_new == 7120000u);
+    Pmr171ChanUi_CatMode(1); tick();                                /* at RX it still acts */
+    CHECK(cui.state == CUI_CHAN && df.tune_new == 146520000u);
+}
+static void c_scan_moved_vfo(void)   /* review-260b 4: a band scan's held return, then a move in TX: the move wins */
+{
+    setup(false);
+    sc_mem = 0;
+    chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
+    next_out = (struct scan_out){ .active = true, .mem = SCAN_NO_MEM, .hz = 7080000u };
+    tick();
+    tx();
+    next_out = (struct scan_out){ .active = false, .retune = true, .hz = 7074000u, .mode = DEMOD_USB, .mem = SCAN_NO_MEM, .stop = SCAN_STOP_PTT };
+    tick();
+    CHECK(!cui.scanning);
+    df.tune_new = 7100000u;
+    Pmr171ChanUi_FreqMoved(7080000u, 7100000u);
+    rx(); tick(); tick();
+    CHECK(df.tune_new == 7100000u && cui.state == CUI_VFO);
+}
 static bool only5(void *ctx, uint16_t i, struct scan_target *t)
 {
     (void)ctx;
@@ -345,6 +405,9 @@ int main(void)
     run("scan return with the key-up asked", c_scan_asked);
     run("move in TX over the scan return", c_scan_moved);
     run("priority look, real scan step", c_prio_look);
+    run("memory scan PTT stop: full recall", c_scan_ptt_full);
+    run("CAT 0x42 keyed, then a move", c_cat_moved);
+    run("band scan return, then a move in TX", c_scan_moved_vfo);
     printf("test_chanui_keyed: %d failed\n", total);
     return total != 0;
 }

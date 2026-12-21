@@ -36,7 +36,7 @@ static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (vo
 static bool Board_PttDahLinePressed(void) { return line_pressed; }
 static void CatDriver_DropPtt(void) { drops++; }
 static void Pmr171TxRefuse_Note(uint8_t r) { notes++; noted = r; }
-int Pmr171ChanUi_PrioLook(void) { return look; }
+int Pmr171ChanUi_KeyUpWait(void) { return look; }
 
 #include GATE
 

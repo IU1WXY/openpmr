@@ -2300,7 +2300,7 @@ void RadioManagement_HandlePttOnOff()
                 // 10 ms Tick stops the scan on ptt_req and goes back to its own channel at RX, so the key-up goes
                 // out on that channel's frequency, mode and TX row. The mic's PTT, CAT, VOX, keys and apps all key
                 // up here. The hold ends with the scan's stop, on Request_TxOff, or with the mic's PTT let go.
-                if (Pmr171ChanUi_PrioLook())
+                if (Pmr171ChanUi_KeyUpWait())   // review-260b 2: a memory scan's stop too
                 {
                     held = !(tx_by == TXSW_BY_LINE && Board_PttDahLinePressed() == false);
                 }
