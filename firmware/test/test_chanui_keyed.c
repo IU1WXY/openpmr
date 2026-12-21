@@ -279,8 +279,10 @@ static void c_scan_ptt_full(void)   /* review-260b 2: a PTT stop of a memory sca
     CHECK(cui.on == 9 && df.tune_new == 147000000u && ts.dmod_mode == 2 && n_mode == a.mode + 1);
     CHECK(n_tones == a.tones + 1 && ts.fm_subaudible_tone_gen_select == 20 && n_split == a.split + 1
           && vfo_other.dial_value == 147600000u);                 /* tones and split: channel 9's */
-    rx(); Pmr171ChanUi_CatMode(0); tick();                          /* back to the VFO, as setup expects */
-    scan_on();                                                      /* a look's return: recalled once, not retuned too */
+    rx();                                                           /* a look's return: recalled once, not retuned too */
+    chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
+    next_out = (struct scan_out){ .active = true, .mem = 5, .hz = 146520000u };
+    tick();
     const struct snap b = snap();
     asked();
     next_out = (struct scan_out){ .active = false, .retune = true, .hz = 147000000u, .mode = 2, .mem = 9, .stop = SCAN_STOP_PTT };
