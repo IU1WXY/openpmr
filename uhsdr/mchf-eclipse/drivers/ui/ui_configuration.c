@@ -50,6 +50,7 @@ extern uint8_t pmr171_mv_disp;   /* pmr171_mainview_glue.c: the main view's layo
 #endif
 #ifdef PMR171_BOARD
 #include "pmr171_txpolicy_glue.h"
+#include "pmr171_modekey_glue.h"   /* sb-poweroff: Pmr171ModeKey_SbLoad, in every PMR-171 build (panelsim has no PMR171_CAT) */
 #include "pmr171_cwtext_glue.h"   /* the beacon and Koch rows are in both images and every build */
 #include "pmr171_koch_glue.h"
 #include "pmr171_rfpath_glue.h"
@@ -98,7 +99,7 @@ uint8_t pmr171_key_labels, pmr171_linked_view, pmr171_clock_src, pmr171_meter;
 extern uint8_t ua_apps_order;      /* firmware/uiapps/uiapps.h: Apps shown (dead-settings-3) */
 extern uint16_t pmr171_dial_keep[PMR171_DIAL_KEEP_IDS];   /* pmr171_modekey_glue.c: firmware/uimodes um_dial_keep's slots */
 extern uint16_t pmr171_sb_keep[PMR171_SB_KEEP_IDS];       /* pmr171_modekey_glue.c: firmware/uikeys uk_sb_keep (sb-poweroff) */
-extern uint16_t ua_app_use[7];     /* firmware/uiapps/uiapps.h: UA_USE_WORDS, the apps' use counts */
+extern uint16_t ua_app_use[8];     /* firmware/uiapps/uiapps.h: UA_USE_WORDS, the apps' use counts */
 uint8_t pmr171_model_ask;   /* owner-asks: RFP_ASK_* */
 uint8_t pmr171_dst, pmr171_clock_secs = 1;   // EEPROM_PMR171_DST, _CLOCK_SECS: SET (pmr171_uiapps_glue.c)
 int32_t pmr171_tz;   // EEPROM_PMR171_TZ: SET (pmr171_uiapps_glue.c) // EEPROM_PMR171_KEY_LABELS to _CLOCK_SRC: SET (pmr171_uiapps_glue.c)
@@ -670,6 +671,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_PMR171_APP_USE_4, &ua_app_use[4], 0, 0, 0xffff},   /* dead-settings-3 */
     { ConfigEntry_UInt16, EEPROM_PMR171_APP_USE_5, &ua_app_use[5], 0, 0, 0xffff},   /* dead-settings-3 */
     { ConfigEntry_UInt16, EEPROM_PMR171_APP_USE_6, &ua_app_use[6], 0, 0, 0xffff},   /* dead-settings-3 */
+    { ConfigEntry_UInt16, EEPROM_PMR171_APP_USE_7, &ua_app_use[7], 0, 0, 0xffff},   /* keyer-ui-2: KEYER's count */
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 0, &pmr171_dial_keep[0], 0, 0, 0xffff},   /* small-fixes: the modes' last frequencies */
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 1, &pmr171_dial_keep[1], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 2, &pmr171_dial_keep[2], 0, 0, 0xffff},
