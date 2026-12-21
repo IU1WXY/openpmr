@@ -43,7 +43,7 @@ Read, but only for a touch panel, and none is fitted (kept apart from NOT_READ s
 
 Dropped menu entries (UHSDR's labels, no store id or one with no row; `docs/settings-app.md` §1, "Dropped, with why", menu-out and menu-out-fix, 8 Dec):
 - Touchscreen via Menu (6), SI570, HMC1023 (6), Si5351a PLL reset, TCXO (2), I2C bus speeds (2), step and band button swaps: not on this board.
-- FT817 clone TX and RX, CAT-DIQ-FREQ-XLAT, CAT in sandbox, TX audio via USB, show gains, debug info display, Rst Conf EEPROM, backup and restore config: test aids or EEPROM writers. Our link, CAT and the web app's backup file do these, and our firmware never writes the serial EEPROM.
+- FT817 clone TX and RX, TX audio via USB, show gains, debug info display, Rst Conf EEPROM, backup and restore config: test aids or EEPROM writers. Our link, CAT and the web app's backup file do these, and our firmware never writes the serial EEPROM.
 - Filter Selection (14): the BW key steps every path, as the stock does.
 - Scope, meter and waterfall-grid colours (7), menu inverse scrolling, step marker, filter width display, spectrum size, filter, AGC adjust and divisions: the main view's layout table sets them.
 - DSP NR and notch internals (8), NR beta, asnr, smoothing and leak (8), SAM PLL (7), AGC WDSP slope, decay and hang (5), TX ALC (2), max RX gain, stereo, restart codec, spectrum type and magnify, dynamic tune (2), LSB/USB auto select, digital mode: expert values kept at their defaults, or done by the Modes list and the BW panel.

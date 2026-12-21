@@ -14,7 +14,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | Key labels; linked view | 549; 550 | hide after 5 s, always on; never, when linked | hide; never |
 | | Screen layout | PMR171_SCREEN_LAYOUT (561) | 1/3, 2/5, 1/2, waterfall only, spectrum only | 2/5 |
 | | Apps shown (stored only) | 551 | all, used ones first | all |
-| | Key light; LED brightness | PMR171_KEY_LED; PMR171_LED_LEVEL | off, on; 0-5 | store (off; 5) |
+| | Key light; LED brightness | PMR171_KEY_LED; PMR171_LED_LEVEL | off, on; 0-5 | store (on; 5; `lights.h`: the stock's is off) |
 | | Signal in dBm | DISPLAY_DBM | off and UHSDR's two dBm readouts | off |
 | | Spectrum speed; waterfall speed; waterfall colours | SPEC_SCOPE_SPEED; WATERFALL_SPEED; WATERFALL_COLOR_SCHEME | UHSDR's | store |
 | | Scope smoothing | SPECTRUM_FILTER (82) | 1-20 | store |
@@ -125,7 +125,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 
 Dropped, with why (UHSDR's ids, so nothing else changes):
 - Touchscreen via Menu (6): no touch panel. SI570, HMC1023 (6), Si5351a PLL reset, TCXO (2), I2C bus speeds (2), step and band button swaps: not on this board (TCXO: checked in integ-11, nothing in the image reads it; the store keeps it, on the rows check's NOT_READ list).
-- FT817 clone TX and RX, CAT-DIQ-FREQ-XLAT, CAT in sandbox, TX audio via USB, show gains, debug info display, Rst Conf EEPROM, backup and restore config: test aids or EEPROM writers; our link, CAT and the web app's backup file do these, and our firmware never writes the EEPROM.
+- FT817 clone TX and RX, TX audio via USB, show gains, debug info display, Rst Conf EEPROM, backup and restore config: test aids or EEPROM writers; our link, CAT and the web app's backup file do these, and our firmware never writes the EEPROM.
 - Filter Selection (14): the BW key steps every path, as the stock does.
 - Per-band power adjust (30), coupling (11), Pwr. Det. Null, FWD/REV swap: the stock's calibration, shown read only in System. IQ balance and phase (24), Freq. Calibrate, Voltmeter Cal. and dBm calibrate came back in System (menu-out-fix): the image reads them.
 - Scope, meter and waterfall-grid colours (7), menu inverse scrolling, step marker, filter width display, spectrum size, filter, AGC adjust and divisions: the main view's layout table sets them. (The TX carrier colour, frequency font, S-meter attack and decay and TX meter came back as rows in menu-out-fix: the image reads them.)
