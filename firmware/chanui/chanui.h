@@ -102,6 +102,9 @@ void chanui_set_vfo(struct chanui *u, const struct chanui_vfo *v);
 void chanui_set_on(struct chanui *u, uint16_t idx);
 void chanui_scan_on(struct chanui *u, uint16_t idx);   /* review-251 F2: a scan's channel, the priority one too:
                                                           counted in the VFO state as well, until the next set_on */
+/* review-251b R1/R2: a frequency set outside channel mode's own steps, from_hz before, to_hz after: a real move
+ * names no channel (its TX off lifts); a set that leaves the frequency as it was keeps it; a scan keeps its own */
+void chanui_freq_moved(struct chanui *u, uint32_t from_hz, uint32_t to_hz);
 bool chanui_tx_off(const struct chanui *u);
 enum chanui_act chanui_key(struct chanui *u, uint8_t key);
 enum chanui_act chanui_turn(struct chanui *u, int delta);

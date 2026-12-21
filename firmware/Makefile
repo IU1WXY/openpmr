@@ -395,7 +395,7 @@ build/txmove_frag.c: $(RM_SRC) tools/txmove_cut.awk | build
 	awk -v f="$(abspath $(RM_SRC))" -f tools/txmove_cut.awk $< > $@
 build/test_txmove: test/test_txmove.c build/txmove_frag.c | build
 	@test "$$(grep -c 'Pmr171ChanUi_TxOff()' build/txmove_frag.c)" = 1 || { echo "txmove: the keyed move's text not found in $(RM_SRC)"; exit 1; }
-	$(CC) $(CFLAGS) -Itxpolicy -DFRAG='"$(abspath build/txmove_frag.c)"' test/test_txmove.c -o $@
+	$(CC) $(CFLAGS) -Itxpolicy -Itxrefuse -DFRAG='"$(abspath build/txmove_frag.c)"' test/test_txmove.c txrefuse/txrefuse.c -o $@
 
 # fix-104-1: the key-up's wait for the tuner's relays (RadioManagement_TunerHoldsKeyUp) and the PTT request it
 # keeps (RadioManagement_HandlePttOnOff), cut out of radio_management.c's text and run over stubs

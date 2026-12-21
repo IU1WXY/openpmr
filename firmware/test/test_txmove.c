@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include "txpolicy.h"
+#include "txrefuse.h"
 
 enum { TRX_MODE_RX, TRX_MODE_TX };
 static struct { uint8_t dmod_mode, txrx_mode; bool ptt_req, tune, tx_stop_req; } ts;
@@ -22,6 +23,8 @@ static bool Pmr171TxCarrier_MoveRefused(uint32_t hz) { (void)hz; return car_ref;
 static int Pmr171ChanUi_TxOff(void) { return chan_off; }
 static void CatDriver_DropPtt(void) { drops++; }
 static void Pmr171Oproto_TxRefused(uint8_t r) { (void)r; refused++; }
+static int noted = -1;
+static void Pmr171TxRefuse_Note(uint8_t r) { noted = r; }
 static bool RadioManagement_Tune(bool t) { (void)t; return false; }
 static bool RadioManagement_SwitchTxRx_Possible(void) { return possible; }
 static void RadioManagement_SwitchTxRx(uint8_t m, bool t) { (void)t; ts.txrx_mode = m; to_rx++; }
@@ -58,6 +61,11 @@ int main(void)
     CHECK(keyed_move(146520000u) && ts.tx_stop_req && !ts.ptt_req && to_rx == 0);
     setup(); chan_off = true; pol = TXP_REFUSED_TX_LOCK;   /* the policy's refusal first, its reason sent */
     CHECK(keyed_move(146520000u) && refused == 1 && !ts.ptt_req && df.tune_new == 145500000u);
+    /* review-251b R4: the chan_off unkey says why: 63 to the links, the refusal's text on screen */
+    setup(); chan_off = true; noted = -1;
+    CHECK(keyed_move(146520000u) && noted == TXR_CHAN_TX_OFF && txr_wire((txr_reason_t)noted) == 63);
+    setup(); noted = -1; pol = TXP_REFUSED_TX_LOCK;   /* the policy's refusal: sent as before, not noted here */
+    CHECK(keyed_move(146520000u) && noted == -1);
     printf("test_txmove: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

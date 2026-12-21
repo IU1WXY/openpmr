@@ -12,6 +12,7 @@
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_swrsweep_glue.h"
+#include "pmr171_chanui_glue.h"   // review-251b R2: a frequency set names no channel
 
 #ifndef PMR171_RX_ONLY
 static sws_t sw;
@@ -90,7 +91,10 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
     sws_tick(&sw, &in, &o);
     scan = o.swr_scan;
     if (o.freq_hz)
-        df.tune_new = o.freq_hz;   /* the policy allowed it (port.check) before it is tuned */
+    {
+        Pmr171ChanUi_FreqMoved(df.tune_new, o.freq_hz);   /* review-251b R2 */
+        df.tune_new = o.freq_hz;
+    }   /* the policy allowed it (port.check) before it is tuned */
     if (o.key && !keyed)
         ts.tune = RadioManagement_Tune(true);
     else if (!o.key && keyed)
@@ -101,6 +105,7 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
         if (ts.tune)
             ts.tune = RadioManagement_Tune(false);
         ts.tune_power_level = saved_level;
+        Pmr171ChanUi_FreqMoved(df.tune_new, saved_freq);
         df.tune_new = saved_freq;
         active = false;
     }

@@ -699,6 +699,10 @@ void chanui_list_row(uint16_t idx, struct chanui_row *w)
 /* chan-txoff (chanui.h) */
 void chanui_set_on(struct chanui *u, uint16_t idx) { u->on = idx < u->count ? idx : CHANUI_ON_NONE; u->on_scan = 0; }
 void chanui_scan_on(struct chanui *u, uint16_t idx) { chanui_set_on(u, idx); u->on_scan = u->on != CHANUI_ON_NONE; }
+void chanui_freq_moved(struct chanui *u, uint32_t from_hz, uint32_t to_hz)
+{
+    if (!u->scanning && from_hz != to_hz) chanui_set_on(u, CHANUI_ON_NONE);
+}
 
 bool chanui_tx_off(const struct chanui *u)
 {

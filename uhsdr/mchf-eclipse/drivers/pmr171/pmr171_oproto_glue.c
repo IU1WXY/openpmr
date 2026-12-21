@@ -405,7 +405,7 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
         return false;
     }
     if ((mask & OPROTO_SET_RX) && v->rx_hz > freq_delta()) {
-        Pmr171ChanUi_FreqMoved();   /* chan-txoff (review-251 F3) */
+        Pmr171ChanUi_FreqMoved(df.tune_new, v->rx_hz - freq_delta());   /* chan-txoff (review-251b R1): only a real move */
         Pmr171UiKeys_TuneBand(v->rx_hz - freq_delta());   /* dial-fix: as a typed frequency, the band with it */
     }
     if ((mask & OPROTO_SET_TX) && is_splitmode())

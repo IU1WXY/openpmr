@@ -269,9 +269,10 @@ int Pmr171ChanUi_Scanning(void) { return cui_ready && cui.scanning; }
 
 int Pmr171ChanUi_TxOff(void) { return cui_ready && chanui_tx_off(&cui); }
 
-/* chan-txoff (review-251 F3): a frequency set outside channel mode's own steps (CAT, Hamlib, the link,
- * the VFO's dial or keypad) names no channel; a scan keeps its own. */
-void Pmr171ChanUi_FreqMoved(void) { if (cui_ready && !cui.scanning) chanui_set_on(&cui, CHANUI_ON_NONE); }
+/* chan-txoff (review-251 F3, review-251b R1/R2): a frequency set outside channel mode's own steps (CAT, Hamlib,
+ * the link, the dial or keypad, a band or mode key, an app, the SWR sweep, the satellite app), from_hz the
+ * frequency before and to_hz after: only a real move names no channel (chanui_freq_moved); a scan keeps its own. */
+void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz) { if (cui_ready) chanui_freq_moved(&cui, from_hz, to_hz); }
 
 int Pmr171ChanUi_ListUp(void) { return cui_ready && chanui_in_list(&cui); }
 

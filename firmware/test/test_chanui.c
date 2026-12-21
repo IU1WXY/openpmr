@@ -637,6 +637,20 @@ static void t_txoff(void)
     CHECK(!chanui_tx_off(&u));
     chanui_scan_on(&u, 3); chanui_scan_on(&u, CHANUI_ON_NONE);   /* a band step after the look */
     CHECK(u.on == CHANUI_ON_NONE && !chanui_tx_off(&u));
+    /* review-251b R1/R2: a set that leaves the frequency as it is keeps the channel's TX off; a move lifts it */
+    u.state = CUI_CHAN; u.cur = 3; chanui_set_on(&u, 3);
+    CHECK(chanui_tx_off(&u));
+    chanui_freq_moved(&u, 145500000u, 145500000u);               /* R1: a link STATE_SET of the frequency it is on */
+    CHECK(u.on == 3 && chanui_tx_off(&u));
+    u.scanning = 1; chanui_freq_moved(&u, 145500000u, 145510000u);   /* a scan keeps its own */
+    CHECK(u.on == 3); u.scanning = 0;
+    chanui_freq_moved(&u, 145500000u, 145510000u);               /* a real move: lifted */
+    CHECK(u.on == CHANUI_ON_NONE && !chanui_tx_off(&u));
+    u.state = CUI_VFO; chanui_scan_on(&u, 3);                    /* R2 (b): the priority look's channel in the VFO */
+    chanui_freq_moved(&u, 145500000u, 145500000u);
+    CHECK(chanui_tx_off(&u));
+    chanui_freq_moved(&u, 145500000u, 145505000u);               /* the knob's step: lifted */
+    CHECK(u.on == CHANUI_ON_NONE && !chanui_tx_off(&u));
     /* review-251 (d): a record with other high flag bits set and bit 29 clear: TX on */
     put(6, 145600000, 145600000, "HIBITS", 0xD0000080u);
     chan_init(&BE);
