@@ -61,6 +61,11 @@ On aaf4a6d4 through `tools/build-uhsdr.sh` (no merge check running): `firmware-p
 0 errors. `firmware-pmr171-rx` is owed: it waited on the build lock (another build held it), so this job stopped it
 (process group checked empty) rather than leave it queued.
 
+## meter-reads merged in, with master (meter-sync, 21 Dec 2026)
+- ced37c4d merges origin/meter-reads f5ec228e, which holds master a299ea5f. One conflict: the `test:` line of `firmware/Makefile`, kept as the union (master's `$(CATPG_T)` and `build/test_keyerapp`, this branch's `$(MTRG_T)`).
+- test_meters_glue then needed three changes for master's glue, none to its checks: stubs for `RadioManagement_PowerStepSet` (fix-134-1's lowest step, 0: no step set) and `Pmr171TxRefuse_Trip` (trip-push), and its reference watts now `shown_w`, since master's meters glue (meter-fit) puts the shown watts in `swrm.fwd_pwr`. Before that change two checks failed (the first TX result and the sweep restart, 19.903 against 3.369 W and 5.458 against 1.106 W): the reference, not the glue.
+- test_meters_glue: 0 failed, run on the tree committed unchanged as ced37c4d (run just before the commit). No firmware build.
+
 ## Next
 
 The coordinator: run `firmware-pmr171-rx` (or let the merge check do it), then review this draft pull request
