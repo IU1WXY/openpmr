@@ -147,15 +147,18 @@ int Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len)
         return 1;
     const uint32_t primask = __get_PRIMASK();
     __disable_irq();
-    /* review-264 R3a: the FT-817 buffer takes the whole packet or none of it (0) */
-    const int room = pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5) || Ft817Cat_Room() >= len;
+    /* review-264 R3a: the FT-817 buffer takes the whole packet or none of it (0); the stock
+     * ring the same (review-264b N4) */
+    const int room = pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)
+                   ? PMR171_RX_SIZE - 1u - (rx_head - rx_tail + PMR171_RX_SIZE) % PMR171_RX_SIZE >= len
+                   : Ft817Cat_Room() >= len;
     if (room)
         cat_take(buf, len);
     __set_PRIMASK(primask);
     return room;
 }
-/* main loop: USB bytes behind a BYE were lost: the FT-817 driver drops the USB bytes it holds,
- * a cut command with them (review-264 R3b) */
+/* main loop: USB bytes behind a BYE were lost: the FT-817 driver drops the USB command they cut,
+ * whole commands kept (review-264 R3b, review-264b N1) */
 void Pmr171Cat_UsbLost(void) { Ft817Cat_DropPort((uint8_t)CAT_IF_USB); }
 #endif
 

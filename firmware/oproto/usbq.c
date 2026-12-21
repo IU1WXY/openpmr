@@ -31,12 +31,7 @@ int usbq_put(struct usbq *q, const struct usbq_io *io, const uint8_t *p, uint32_
         q->buf[h] = p[i];
         if (i == 0) {
             q->start[h >> 3] |= BIT(h);
-            const uint32_t sn = (q->st_head + 1u) % USBQ_STAMPS;
-            if (sn != q->st_tail) {         /* full: the drain gives it the time of the one before */
-                q->st_at[q->st_head] = (uint16_t)h;
-                q->st_ms[q->st_head] = now_ms;
-                q->st_head = sn;
-            }
+            q->at_ms[h] = (uint16_t)now_ms; /* review-264b N2: every packet its own arrival */
         }
         else        q->start[h >> 3] &= (uint8_t)~BIT(h);
         q->head = next;
@@ -55,13 +50,10 @@ static bool take_gap(struct usbq *q, const struct usbq_io *io, uint32_t t)
     return true;
 }
 
-/* the packet starting at slot t: its arrival, when the interrupt had room to note it */
-static void take_stamp(struct usbq *q, uint32_t t)
+/* the packet starting at slot t: its arrival, rebuilt from the newest packet's (rx_ms, no earlier) */
+static void take_stamp(struct usbq *q, uint32_t t, uint32_t rx_ms)
 {
-    if (q->st_tail != q->st_head && q->st_at[q->st_tail] == t) {
-        q->pkt_ms = q->st_ms[q->st_tail];
-        q->st_tail = (q->st_tail + 1u) % USBQ_STAMPS;
-    }
+    q->pkt_ms = rx_ms - (uint16_t)((uint16_t)rx_ms - q->at_ms[t]);
 }
 
 uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint32_t *rx_at)
@@ -72,9 +64,9 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
     while (q->tail != head && !io->hold(io->ctx)) {
         const uint32_t t = q->tail;
         if (HAS(q->start, t))
-            take_stamp(q, t);
+            take_stamp(q, t, rx_ms);
         if (q->byed) {                      /* behind a BYE: each packet through the gate, as fresh */
-            const bool fresh = q->cut || HAS(q->start, t);
+            const bool fresh = !q->cat_wait && (q->cut || HAS(q->start, t));
             if (fresh || q->to_cat) {
                 uint8_t p[USBQ_PKT];
                 size_t n = 0;
@@ -91,13 +83,15 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
                     bool lost = false;
                     for (uint32_t j = t; j != i; j = (j + 1u) % USBQ_RING)
                         lost |= take_gap(q, io, j);
-                    q->tail = i;
                     if (lost)               /* bytes cut before it: the CAT side drops its cut command */
                         io->cat_lost(io->ctx);
-                    if (!io->cat(io->ctx, p, n)) {   /* no room: dropped, as master drops at a full */
-                        q->cat_drops++;              /* CAT buffer, and the CAT side told */
-                        io->cat_lost(io->ctx);
+                    if (!io->cat(io->ctx, p, n)) {   /* review-264b N1: no room: it waits, queued, and */
+                        q->cat_waits++;              /* the drain stops; the driver's pass makes room */
+                        q->cat_wait = true;
+                        break;
                     }
+                    q->tail = i;
+                    q->cat_wait = false;
                     q->cat_last = true;
                     continue;
                 }
@@ -118,12 +112,17 @@ void usbq_settle(struct usbq *q, const struct usbq_io *io, bool busy)
 {
     if (!q->open || busy)
         return;
+    bool lost = false;
     const uint32_t pm = io->lock();
     if (q->tail == q->head) {
         q->open = false;                    /* and the drain with it: the interrupt routes again */
         q->to_cat = false;
+        lost = HAS(q->gap, q->head);        /* review-264b N3: bytes lost after the last packet: */
+        q->gap[q->head >> 3] &= (uint8_t)~BIT(q->head);   /* told now, never carried by a later one */
     }
     io->unlock(pm);
+    if (lost && q->cat_last)
+        io->cat_lost(io->ctx);
 }
 
 void usbq_bye(struct usbq *q, const struct usbq_io *io)
@@ -140,6 +139,7 @@ void usbq_hello(struct usbq *q, const struct usbq_io *io)
     q->byed = false;
     q->cut = false;
     q->to_cat = false;
+    q->cat_wait = false;
     io->unlock(pm);
 }
 
@@ -148,8 +148,8 @@ void usbq_reset(struct usbq *q, const struct usbq_io *io)
     const uint32_t pm = io->lock();
     q->tail = q->head;
     memset((void *)q->gap, 0, sizeof q->gap);
-    q->st_tail = q->st_head;
     q->cat_last = false;
+    q->cat_wait = false;
     q->open = false;
     q->byed = false;
     q->cut = false;

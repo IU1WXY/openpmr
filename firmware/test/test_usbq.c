@@ -1,11 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Host tests for the USB queue (oproto/usbq.c, bye-simple): the first CAT frame after a link
- * session's BYE. The interrupt is Pmr171Cat_UsbReceive's gate around usbq_put, the main loop
- * usbq_pass and usbq_settle, with the real decoder and KISS port; the CAT side records stock
- * A5 frames and FT-817 commands. Built with -DUSBQ_AS_MASTER the decoder never calls usbq_bye,
- * which is master's routing: the checks marked "new" then fail. */
+ * bye-simple: the USB queue (oproto/usbq.c) with the glue's real code around it, cut out of the
+ * sources by test/glue_cut.awk (review-264b N5): the interrupt's routing (Pmr171Cat_UsbReceive,
+ * Pmr171Oproto_UsbReceive), the gate (opq_wants), the link side (opq_link), the CAT hand-off
+ * (Pmr171Cat_UsbHandOff, cat_take, pmr_ring_put), the FT-817 buffer (Ft817Cat_AddDataOn,
+ * Ft817Cat_Room, Ft817Cat_DropPort and the driver's ring) and port_closed. The real oproto link
+ * decodes. What the cut-outs call besides is stubbed here. A pass is the glue's order: the drain,
+ * the settle, then the FT-817 driver and the stock parser (cat_seen). */
 #include <stdio.h>
 #include <string.h>
+#include <stdbool.h>
 #include "usbq.h"
 #include "kissport.h"
 #include "kiss.h"
@@ -14,98 +17,142 @@
 static int checks, fails;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
 
-static struct usbq Q;
-static struct kiss_port K;
-static struct oproto_dec D;
-static bool claimed, pmr_open, hold_on;
-static uint32_t rx_ms;
-static int byes, hellos, kiss_n, link_bytes;
-static uint8_t stock[256], ft[256], ft_ops[64];
+/* ---- what the cut-outs use ---- */
+#define __IO volatile
+#define PMR171_BOARD
+static uint32_t primask;
+static uint32_t __get_PRIMASK(void) { return primask; }
+static void __disable_irq(void) { primask = 1; }
+static void __set_PRIMASK(uint32_t v) { primask = v; }
+enum cat_iface { CAT_IF_USB, CAT_IF_RS232 };
+static struct { uint32_t lastbufferadd_time; } cat_driver;
+static struct { uint32_t sysclock; } ts;
+#define Ft817Cat_InterfaceBufferAddData CatDriver_InterfaceBufferAddData
+#define PMR171_RX_SIZE 512u
+static volatile uint8_t  rx_buf[PMR171_RX_SIZE];
+static volatile uint32_t rx_head, rx_tail;
+static volatile bool pmr_open;
+static volatile uint8_t ft817_port;
+static bool Ft817Cat_Cloning(void) { return false; }
+int Pmr171Oproto_UsbQueued(void);
+int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len);
+static uint32_t tick;
+static uint32_t HAL_GetTick(void) { return tick; }
+static struct usbq opq;
+static volatile uint32_t op_rx_ms;
+#define OP_PORTS 2
+struct op_port {
+    struct oproto_link link;
+    struct { uint8_t access; } ctl;
+    bool settings_on, ft8_on, held_on;
+    struct oproto_msg held;
+};
+static struct op_port ports[OP_PORTS], *P = &ports[0], *set_port;
+static struct kiss_port kp[OP_PORTS];
+static struct { bool hello; } rts;
+static bool hold_on;
+static bool port_hold(const struct op_port *p) { return hold_on || p->held_on; }   /* the pass's cap */
+static int kiss_n, closes;
+static uint32_t kiss_refused;
+static int Pmr171Aprs_SendKiss(int port, const uint8_t *f, uint16_t n) { (void)port; (void)f; (void)n; kiss_n++; return 0; }
+static void streams_off(void) {}
+static void link_keys_off(void) {}
+static void Pmr171Sstv_SessionEnd(int port) { (void)port; }
+static void Pmr171Aprs_KissClosed(int port) { (void)port; }
+static void Pmr171Menu_SetCancel(void) {}
+static int opctl_lines(void *ctl, struct oproto_link *l, uint32_t count) { (void)ctl; (void)l; (void)count; closes++; return 0; }
+#define run(x) ((void)(x))
+#include USBQ_GLUE
+
+/* ---- the test's side ---- */
+#define Q opq
+#define K kp[0]
+#define D ports[0].link.dec
+#define claimed rts.hello
+static int byes, hellos;
+static bool cap_on;                         /* the glue's frame cap: a BYE decoded is held (port.held) */
+static uint8_t stock[2048], ft[1024], ft_ops[256];
 static size_t stock_n, ft_n, ft_op_n;
 
-static uint32_t lock(void) { return 0; }
-static void unlock(uint32_t pm) { (void)pm; }
-static const struct usbq_io IO;
-static void got_op(void *c, uint8_t type, uint8_t seq, const uint8_t *p, uint16_t n)
+/* the glue's on_msg, for HELLO and BYE */
+static void on_msg(void *c, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
 {
-    (void)c; (void)seq; (void)p; (void)n;
-    if (type == OP_BYE) {
+    (void)c; (void)l; (void)seq;
+    if (m->type == OP_BYE) {
         byes++;
-#ifndef USBQ_AS_MASTER
-        usbq_bye(&Q, &IO);
-#endif
-    } else if (type == OP_HELLO) {
-        hellos++;
-        claimed = true;                     /* rtsrule_hello */
-        usbq_hello(&Q, &IO);
-    }
-}
-static void got_kiss(void *c, const uint8_t *f, size_t n) { (void)c; (void)f; (void)n; kiss_n++; }
-static bool wants(void *c, const uint8_t *p, size_t n, uint32_t now)
-{
-    (void)c;
-    const bool ours = oproto_dec_busy(&D, now) || (n && p[0] == OPROTO_SYNC0 && (n == 1 || p[1] == OPROTO_SYNC1));
-    return !pmr_open && (ours || kiss_port_wants(&K, p, n, now));
-}
-static void link_b(void *c, uint8_t b, bool gap, uint32_t t)
-{
-    (void)c;
-    link_bytes++;
-    if (gap) kiss_port_cut(&K);
-    if (kiss_port_take(&K, oproto_dec_busy(&D, t), b, t, got_kiss, NULL) < 0)
-        oproto_dec_feed(&D, b, t, got_op, NULL);
-}
-/* the glue's cat_take: A5 A5 (or a stock frame open) to the stock ring, else the FT-817 driver */
-static void cat_take(const uint8_t *p, size_t n)
-{
-    if (pmr_open || (n >= 2 && p[0] == 0xA5 && p[1] == 0xA5)) {
-        memcpy(stock + stock_n, p, n); stock_n += n;
-        pmr_open = true;
-    } else {
-        for (size_t i = 0; i < n; i++) {
-            ft[ft_n++] = p[i];
-            if (ft_n % 5 == 0) ft_ops[ft_op_n++] = p[i];   /* an FT-817 command's opcode */
+        if (cap_on) {
+            ports[0].held_on = true;
+            ports[0].held = *m;
+            return;
         }
+#ifndef USBQ_AS_MASTER
+        usbq_bye(&opq, &opq_io);
+#endif
+    } else if (m->type == OP_HELLO) {
+        hellos++;
+        rts.hello = true;                   /* rtsrule_hello */
+        usbq_hello(&opq, &opq_io);
     }
 }
-static size_t ft_room = sizeof ft;          /* the FT-817 buffer's room, as Ft817Cat_Room */
-static int cat_losts;
-/* the glue's Pmr171Cat_UsbHandOff: the FT-817 buffer takes the whole packet or none of it */
-static bool cat(void *c, const uint8_t *p, size_t n)
-{
-    (void)c;
-    if (!pmr_open && !(n >= 2 && p[0] == 0xA5 && p[1] == 0xA5) && ft_n + n > ft_room)
-        return false;
-    cat_take(p, n);
-    return true;
-}
-static void cat_lost(void *c) { (void)c; cat_losts++; }
-static bool hold(void *c) { (void)c; return hold_on; }
-static const struct usbq_io IO = { NULL, lock, unlock, wants, link_b, cat, hold, cat_lost };
+static void send_stub(void *c, const uint8_t *f, size_t n) { (void)c; (void)f; (void)n; }
+static const struct oproto_handlers H = { send_stub, on_msg, NULL, NULL };
 
-/* Pmr171Cat_UsbReceive: 1 when the packet was queued */
+/* the FT-817 driver's pass (whole 5-byte commands, as CatDriver_HandleCommands) and the stock parser */
+static void cat_seen(void)
+{
+    while (CatDriver_InterfaceBufferHasData() >= 5)
+        for (int k = 0; k < 5; k++) {
+            const uint8_t tag = ft817_tag[cat_tail];
+            uint8_t b = 0;
+            (void)cat_buffer_remove(&b);
+            if (tag != CAT_IF_USB)
+                continue;
+            if (ft_n < sizeof ft) ft[ft_n++] = b;
+            if (k == 4 && ft_op_n < sizeof ft_ops) ft_ops[ft_op_n++] = b;   /* an FT-817 command's opcode */
+        }
+    while (rx_tail != rx_head) {
+        if (stock_n < sizeof stock) stock[stock_n++] = rx_buf[rx_tail];
+        rx_tail = (rx_tail + 1u) % PMR171_RX_SIZE;
+    }
+}
+/* another link's FT-817 bytes (the serial port), taking room in the driver's buffer */
+static void ft_fill(int n)
+{
+    for (int i = 0; i < n; i++)
+        (void)Ft817Cat_AddDataOn(0x00, (uint8_t)CAT_IF_RS232);
+}
+
+/* the USB interrupt's packet (Pmr171Cat_UsbReceive): 1 when the queue took it */
 static int usb(const uint8_t *p, size_t n, uint32_t now)
 {
-    if ((Q.open || !pmr_open) && usbq_put(&Q, &IO, p, (uint32_t)n, claimed, now)) {
-        rx_ms = now;
-        return 1;
-    }
-    cat_take(p, n);
-    return 0;
+    tick = now;
+    const uint32_t h = opq.head, o = opq.overflows;
+    Pmr171Cat_UsbReceive(p, (uint32_t)n);
+    const int queued = opq.head != h || opq.overflows != o;
+    if (!queued)
+        cat_seen();
+    return queued;
 }
 static void pass(uint32_t now)
 {
-    (void)usbq_pass(&Q, &IO, &rx_ms);
-    usbq_settle(&Q, &IO, oproto_dec_busy(&D, now) || kiss_port_busy(&K, now));
+    tick = now;
+    (void)usbq_pass(&opq, &opq_io, &op_rx_ms);
+    usbq_settle(&opq, &opq_io, oproto_dec_busy(&D, now) || kiss_port_busy(&K, now));
+    cat_seen();
 }
 static void fresh(void)
 {
-    usbq_init(&Q); kiss_port_init(&K); oproto_dec_init(&D);
-    claimed = pmr_open = hold_on = false;
-    byes = hellos = kiss_n = link_bytes = 0;
+    usbq_init(&opq);
+    kiss_port_init(&kp[0]);
+    oproto_link_init(&ports[0].link, 0, 0, 0, 0, &H, NULL);
+    ports[0].held_on = false;
+    cap_on = hold_on = false;
+    rts.hello = false;
+    pmr_open = false;
+    byes = hellos = kiss_n = closes = 0;
     stock_n = ft_n = ft_op_n = 0;
-    ft_room = sizeof ft;
-    cat_losts = 0;
+    cat_head = cat_tail = 0;
+    rx_head = rx_tail = 0;
 }
 
 static uint8_t hello[OPROTO_FRAME_MAX], bye[OPROTO_FRAME_MAX], pk[512];
@@ -225,25 +272,102 @@ static void r1_stall(uint32_t t0, const char *at)
     CHECK(ft_n == 5 && ft_ops[0] == 0x88, "new: %s R1: only the FT-817 command reached the CAT (%zu bytes)", at, ft_n);
 }
 
-/* review-264 R3a, R3b: behind a BYE, an FT-817 packet the CAT has no room for is dropped whole
- * and the CAT side told; bytes lost at a full ring behind a CAT packet are told too */
+/* review-264b N1: behind a BYE, a CAT packet with no room waits, queued, for the driver's pass;
+ * no whole command is dropped to make room, an unkey handed earlier in the same drain included.
+ * A gap drops only the command it cut (R3b). N3: a mark left as the queue closes is told then.
+ * N4: the stock ring takes a frame whole or waits. */
 static void r3_cat(uint32_t t0, const char *at)
 {
+    static const uint8_t rd_a[] = { 0, 0, 0, 0, 0xE7 }, rd_b[] = { 0, 0, 0, 0, 0xF7 }, rd_c[] = { 0, 0, 0, 0, 0x03 };
     uint32_t t = t0;
     session(t);
-    ft_room = 7;                            /* room for one 5-byte command, not two */
+    ft_fill(250);                           /* room for one 5-byte command */
     (void)usb(bye, bn, t += 1);
     (void)usb(ptt_on, 5, t += 1);
     (void)usb(ptt_off, 5, t += 1);
     pass(t);
-    CHECK(ft_n == 5 && Q.cat_drops == 1 && cat_losts == 1, "new: %s R3a: no room, the command dropped whole and the CAT side told (%zu, %d)", at, ft_n, cat_losts);
-    session(t += 10);
+    CHECK(ft_op_n == 1 && ft_ops[0] == 0x08 && Q.open, "new: %s N1: no room: PTT ON taken, PTT OFF waits, queued (%zu)", at, ft_op_n);
+    pass(t += 1);
+    CHECK(ft_op_n == 2 && ft_ops[1] == 0x88 && !Q.open, "new: %s N1: PTT OFF taken on the next pass (%zu)", at, ft_op_n);
+
+    session(t += 10);                       /* the unkey and the full buffer in one drain call */
+    ft_fill(235);                           /* room for four commands */
     (void)usb(bye, bn, t += 1);
+    (void)usb(ptt_on, 5, t += 1);
     (void)usb(ptt_off, 5, t += 1);
-    Q.gap[Q.head >> 3] |= (uint8_t)(1u << (Q.head & 7u));   /* the interrupt's mark: bytes lost at a full ring */
+    (void)usb(rd_a, 5, t += 1);
+    (void)usb(rd_b, 5, t += 1);
+    (void)usb(rd_c, 5, t += 1);
+    pass(t);
+    CHECK(ft_op_n == 4 && ft_ops[0] == 0x08 && ft_ops[1] == 0x88 && ft_ops[3] == 0xF7,
+          "new: %s N1: the four that fit kept, PTT OFF with them (%zu)", at, ft_op_n);
+    pass(t += 1);
+    CHECK(ft_op_n == 5 && ft_ops[4] == 0x03 && !Q.open, "new: %s N1: the fifth on the next pass (%zu)", at, ft_op_n);
+
+    session(t += 10);                       /* R3b: a command cut at a full ring */
+    (void)usb(bye, bn, t += 1);
+    (void)usb(ptt_on, 5, t += 1);
+    (void)usb(ptt_off, 3, t += 1);          /* its last 2 bytes lost: the interrupt's mark */
+    Q.gap[Q.head >> 3] |= (uint8_t)(1u << (Q.head & 7u));
     (void)usb(ptt_off, 5, t += 1);
     pass(t);
-    CHECK(ft_n == 10 && cat_losts == 1, "new: %s R3b: bytes lost behind a CAT packet, the CAT side told (%zu, %d)", at, ft_n, cat_losts);
+    CHECK(ft_op_n == 2 && ft_ops[0] == 0x08 && ft_ops[1] == 0x88 && ft_n == 10,
+          "new: %s R3b: the cut command dropped, the whole ones kept (%zu ops, %zu bytes)", at, ft_op_n, ft_n);
+
+    session(t += 10);                       /* N3: the cut command is the last thing queued */
+    (void)usb(bye, bn, t += 1);
+    (void)usb(ptt_on, 3, t += 1);
+    const uint32_t m = Q.head;
+    Q.gap[m >> 3] |= (uint8_t)(1u << (m & 7u));
+    pass(t);
+    CHECK(!Q.open && !(Q.gap[m >> 3] & (1u << (m & 7u))) && cat_head == cat_tail,
+          "new: %s N3: the queue closed, its mark cleared, the cut command dropped", at);
+    CHECK(usb(ptt_off, 5, t += 1) == 0 && ft_op_n == 1 && ft_ops[0] == 0x88, "new: %s N3: the next command whole (%zu)", at, ft_op_n);
+
+    session(t += 10);                       /* N4: the stock ring with room for 3 bytes */
+    rx_head = PMR171_RX_SIZE - 4u;
+    (void)usb(bye, bn, t += 1);
+    (void)usb(cat_get, sizeof cat_get, t += 1);
+    pass(t);
+    pass(t += 1);
+    CHECK(stock_n == PMR171_RX_SIZE - 4u + sizeof cat_get && memcmp(stock + stock_n - sizeof cat_get, cat_get, sizeof cat_get) == 0,
+          "new: %s N4: no room in the stock ring: the frame waits and goes whole (%zu)", at, stock_n);
+}
+
+/* review-264b N2: past 64 queued packets each keeps its own arrival: an FT-817 packet 700 ms after
+ * an unfinished KISS frame, behind 72 packets, is the CAT's */
+static void n2_many(uint32_t t0, const char *at)
+{
+    static const uint8_t ks[] = { 0xC0, 0x00 }, kb[] = { 0x01 };
+    uint32_t t = t0;
+    session(t);
+    hold_on = true;                         /* the main loop held */
+    (void)usb(bye, bn, t += 1);
+    (void)usb(ks, sizeof ks, t += 1);
+    for (int i = 0; i < 70; i++)
+        (void)usb(kb, 1, t += 1);
+    CHECK(usb(ptt_off, 5, t += 700) == 1, "%s N2: 73 packets queued", at);
+    hold_on = false;
+    pass(t += 1);
+    CHECK(ft_op_n == 1 && ft_ops[0] == 0x88 && kiss_n == 0, "new: %s N2: the FT-817 packet 700 ms on reaches the CAT (%zu)", at, ft_op_n);
+}
+
+/* review-264 R2 in the real port_closed: a BYE held at the cap, then DTR falls; the FT-817
+ * packet queued behind the BYE goes to the CAT */
+static void r2_held(uint32_t t0, const char *at)
+{
+    uint32_t t = t0;
+    session(t);
+    cap_on = true;
+    memcpy(pk, bye, bn); memcpy(pk + bn, ptt_off, 5);
+    (void)usb(pk, bn + 5, t += 1);
+    pass(t);
+    CHECK(byes == 1 && ports[0].held_on && !Q.byed && Q.open && ft_op_n == 0, "%s R2: the BYE held at the cap, the rest waits", at);
+    rts.hello = false;                      /* DTR fell: rtsrule_lines, then link_closed */
+    port_closed(&ports[0], 0);
+    CHECK(Q.byed && !ports[0].held_on && closes == 1, "%s R2: port_closed ends the claim's queue", at);
+    pass(t += 3);
+    CHECK(ft_op_n == 1 && ft_ops[0] == 0x88 && !Q.open, "%s R2: the FT-817 command behind it reaches the CAT (%zu)", at, ft_op_n);
 }
 
 int main(void)
@@ -260,6 +384,10 @@ int main(void)
     r1_stall(1000u, "t=1000");
     r1_stall(0xFFFFFFF0u, "t~2^32");
     r3_cat(1000u, "t=1000");
+    r3_cat(0xFFFFFFF0u, "t~2^32");
+    n2_many(1000u, "t=1000");
+    n2_many(0xFFFFFFC0u, "t~2^32");
+    r2_held(1000u, "t=1000");
     /* the ring's indices wrap too: many sessions through one queue, ending at a BYE and a CAT frame */
     fresh();
     uint32_t t = 5000;

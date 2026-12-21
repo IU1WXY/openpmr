@@ -77,14 +77,16 @@ uint32_t Ft817Cat_Room(void)
 {
     return CAT_BUFFER_SIZE - 1u - CatDriver_InterfaceBufferHasData();
 }
-/* bye-simple (review-264 R3b): the bytes of one link not yet taken go, a cut command with them;
- * the other links' bytes stay, in order. The main loop, as the driver that takes them. */
+/* bye-simple (review-264b N1): one link's cut command goes: its bytes past the last whole
+ * 5-byte command from cat_tail, as the driver takes them. Whole commands and the other links'
+ * bytes stay, in order. The main loop, as the driver that takes them. */
 void Ft817Cat_DropPort(uint8_t port)
 {
     const uint32_t primask = __get_PRIMASK();
     __disable_irq();
-    int32_t w = cat_tail;
-    for (int32_t r = cat_tail; r != cat_head; r = (r + 1) % CAT_BUFFER_SIZE) {
+    const int32_t used = (cat_head - cat_tail + CAT_BUFFER_SIZE) % CAT_BUFFER_SIZE;
+    int32_t w = (cat_tail + used - used % 5) % CAT_BUFFER_SIZE;
+    for (int32_t r = w; r != cat_head; r = (r + 1) % CAT_BUFFER_SIZE) {
         if (ft817_tag[r] != port) {
             cat_buffer[w] = cat_buffer[r];
             ft817_tag[w] = ft817_tag[r];

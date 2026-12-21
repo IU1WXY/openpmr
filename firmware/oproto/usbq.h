@@ -22,7 +22,6 @@
 
 #define USBQ_RING 2048u   /* two whole frames */
 #define USBQ_PKT  64u     /* a full-speed packet; a longer run is handed over in pieces */
-#define USBQ_STAMPS 64u   /* packets' arrival times kept; past that a packet takes the time of the one before */
 
 struct usbq {
     volatile uint8_t  buf[USBQ_RING];
@@ -30,15 +29,17 @@ struct usbq {
     volatile uint8_t  start[USBQ_RING / 8u]; /* a packet starts here: written by the interrupt with each byte */
     volatile uint32_t head, tail;            /* interrupt writes head, the main loop tail */
     volatile uint32_t overflows;             /* packets cut at a full ring */
-    volatile uint32_t st_ms[USBQ_STAMPS];    /* review-264 R1: each packet's arrival, with its first slot */
-    volatile uint16_t st_at[USBQ_STAMPS];
-    volatile uint32_t st_head, st_tail;      /* interrupt writes st_head, the main loop st_tail */
-    volatile uint32_t cat_drops;             /* packets behind a BYE the CAT had no room for */
+    /* review-264b N2: each packet's arrival (the tick's low 16 bits) at its first slot, so every
+     * packet queued has its own; the drain rebuilds the tick from the newest arrival, exact while a
+     * packet waits under 65.5 s behind the newest */
+    volatile uint16_t at_ms[USBQ_RING];
+    volatile uint32_t cat_waits;             /* passes the drain stopped at a CAT packet with no room */
     volatile bool open;                      /* ours queued or open: every packet comes here */
     volatile bool byed;                      /* a BYE decoded: the queue no longer honours rts.hello (still set) */
     bool cut;                                /* main loop: the next byte starts a packet (behind the BYE) */
     bool to_cat;                             /* main loop: the packet being drained is the CAT's */
     bool cat_last;                           /* main loop: the last packet drained went to the CAT */
+    bool cat_wait;                           /* main loop: the packet at tail is the CAT's, waiting for room */
     uint32_t pkt_ms;                         /* main loop: the arrival of the packet being drained */
 };
 
@@ -50,10 +51,11 @@ struct usbq_io {
      * in a frame of its own); the interrupt asks with its packet, the drain with a queued one */
     bool (*wants)(void *ctx, const uint8_t *p, size_t n, uint32_t now_ms);
     void (*link)(void *ctx, uint8_t b, bool gap, uint32_t rx_ms);   /* one byte to KISS, else the decoder */
-    /* a drained packet to the CAT's side of the gate; false: no room for all of it, none taken */
+    /* a drained packet to the CAT's side of the gate; false: no room for all of it, none taken
+     * (it stays queued, and the drain stops until a later pass: review-264b N1) */
     bool (*cat)(void *ctx, const uint8_t *p, size_t n);
     bool (*hold)(void *ctx);                 /* the main loop's per-pass cap: the rest waits */
-    void (*cat_lost)(void *ctx);             /* CAT bytes behind a BYE were lost: the CAT side drops its cut command */
+    void (*cat_lost)(void *ctx);             /* CAT bytes behind a BYE were lost: the CAT side drops its cut command, only that */
 };
 
 void usbq_init(struct usbq *q);
