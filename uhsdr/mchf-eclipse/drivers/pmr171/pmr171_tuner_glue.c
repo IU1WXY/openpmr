@@ -249,6 +249,19 @@ static int tune_fm_hi(void *ctx, uint32_t hz)
     return r;
 }
 
+/* relay-want (#26's last review): the relays' start.  The start-up sequence ran: known where it left them.
+ * Else (a board made known later by the owner's answer) every relay is not known and wants the tuner's start,
+ * its bypass (tn.relays after tun_init), so the first moves pulse each relay once, straight there.  With want
+ * left 0, the first tick pulsed relay 0 to 0 before apply() asked for the bypass, and the next pulsed it back.
+ * firmware/test/test_tune_glue.c cuts this out. */
+static void rly_begin(const tun_layout_t *lay)
+{
+    rly.map = lay->rly;   /* fix-26-5: the row's relays, every one unknown until the start-up sequence ran */
+    rly.want = tn.relays;
+    if (expander_relays_set(&pmr171_expanders))
+        tun_rly_startup(&rly, lay->rly);
+}
+
 static int setup(void)
 {
     if (!inited) {
@@ -263,9 +276,7 @@ static int setup(void)
         /* fix-26-7: known only when the start-up sequence really ran and every write was acked: the relays
          * sit where it left them, so the first match moves only what differs.  A board made known later by
          * the owner's answer ran none: every relay stays not known, and the first move pulses each one. */
-        rly.map = lay->rly;   /* fix-26-5: the row's relays, every one unknown until the start-up sequence ran */
-        if (expander_relays_set(&pmr171_expanders))
-            tun_rly_startup(&rly, lay->rly);
+        rly_begin(lay);
         inited = 1;
     }
     return 1;

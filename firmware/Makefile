@@ -978,9 +978,11 @@ build/test_tune_glue: test/test_tune_glue.c $(TUNG_SRC) $(TXPRG_SRC) $(MTRG_SRC)
 	awk '/^static const char \*start_tune\(/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) > build/tuneglue_start.c
 	awk '/^    txpr_in_t in = \{/{p=1} p{print} p&&/^    \};/{exit}' $(TXPRG_SRC) > build/tuneglue_in.c
 	awk '/^static uint8_t auto_no_band/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) >> build/tuneglue_start.c
+	awk '/^static void rly_begin\(/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) >> build/tuneglue_start.c
 	awk '/^static uint8_t level_for\([^;]*$$/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) >> build/tuneglue_start.c
 	@test "$$(grep -c '^static uint8_t level_for(uint32_t hz)$$' build/tuneglue_start.c)" = 1 || { echo "tune glue: level_for's body not found in $(TUNG_SRC)"; exit 1; }
 	@test "$$(grep -c 'auto_start(uint32_t' build/tuneglue_start.c)" = 1 || { echo "tune glue: auto_start not found in $(TUNG_SRC)"; exit 1; }
+	@test "$$(grep -c '^static void rly_begin(' build/tuneglue_start.c)" = 1 || { echo "tune glue: rly_begin not found in $(TUNG_SRC)"; exit 1; }
 	@test "$$(grep -c rly_forget build/tuneglue_start.c)" = 1 || { echo "tune glue: start_tune not found in $(TUNG_SRC)"; exit 1; }
 	@test "$$(grep -c Pmr171Tuner_SwrHeld build/tuneglue_in.c)" = 1 || { echo "tune glue: swr_tune's line not found in $(TXPRG_SRC)"; exit 1; }
 	grep '^ *Pmr171TxProtect_SwrResult(m->' $(MTRG_SRC) > build/tuneglue_meters.c || true

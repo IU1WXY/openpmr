@@ -29,6 +29,10 @@ static uint32_t change_n;
 static int forgets;
 #define ALL tun_rly_all(tun_layout(TUN_PMR171, 0u)->rly)   /* every relay's position known (fix-26-5: the row's relays) */
 static void rly_forget(void) { rly.known = 0; forgets++; }
+/* relay-want: rly_begin's world: the expanders' start-up sequence ran (ex_set) or not */
+static struct { int unused; } pmr171_expanders;
+static int ex_set;
+static int expander_relays_set(const void *ex) { (void)ex; return ex_set; }
 /* fix-133-10: level_for's world, stubs: the power is a step (level 25 - step), its lowest level step 1's */
 #define PMR171_POWER_STEPS 25u
 static uint8_t RadioManagement_PowerStepSet(void) { return 5u; }
@@ -81,6 +85,39 @@ static void fresh(void)
 }
 
 static int fm_hi_at(void *ctx, uint32_t hz) { (void)ctx; return hz >= 28000000u; }
+
+/* relay-want (#26's last review): the relays' start, ticked as the glue's tick does (the planner's step, then
+ * apply() asking for the bypassed tuner's relays).  No start-up sequence (a board made known by the owner's
+ * answer): each of the row's relays pulsed once, straight to the tuner's start; with want left 0, relay 0 was
+ * pulsed twice.  The sequence ran: nothing pulsed. */
+static void test_rly_begin(void)
+{
+    for (int ran = 0; ran <= 1; ran++) {
+        const tun_layout_t *L = tun_layout(TUN_PMR171, 0u);
+        tun_init(&tn, L, NULL, NULL);
+        memset(&rly, 0, sizeof rly);
+        ex_set = ran;
+        rly_begin(L);
+        unsigned pulses[TUN_RLY_MAX] = { 0 }, wrong = 0, extra = 0;
+        for (int i = 0; i < 100; i++) {
+            tun_rly_act_t a;
+            tun_rly_step(&rly, 1, &a);
+            if (a.kind == TUN_RLY_PULSE && a.relay < TUN_RLY_MAX) {
+                pulses[a.relay]++;
+                wrong += a.on != ((tn.relays >> a.relay) & 1u);
+            }
+            if (a.kind != TUN_RLY_NONE)
+                tun_rly_done(&rly, &a, 1);
+            if (tn.state == TUN_BYPASSED)
+                rly.want = tn.relays;   /* apply(): bypassed, the tuner's relays */
+        }
+        for (unsigned n = 0; n < TUN_RLY_MAX; n++)
+            extra += pulses[n] != (ran ? 0u : (ALL >> n) & 1u);
+        CHECK(!extra && !wrong && rly.known == ALL && rly.latched == tn.relays && !tun_rly_busy(&rly),
+              "relay start, start-up sequence %s: relay 0 pulsed %u times, %u relays off their count, %u to the wrong side",
+              ran ? "ran" : "not run", pulses[0], extra, wrong);
+    }
+}
 
 int main(void)
 {
@@ -185,6 +222,7 @@ int main(void)
               && !pend_start && !forgets && rly.want == 0x5u, "FM at 28.4 MHz: refused, nothing moved (%s)", say ? say : "started");
         CHECK(start_tune(14200000u) == NULL && pend_start == 1, "FM rule off below 28 MHz: started");
     }
+    test_rly_begin();
     printf("test_tune_glue: %d failed\n", fails);
     return fails != 0;
 }
