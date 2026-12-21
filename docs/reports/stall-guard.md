@@ -50,7 +50,11 @@ Not covered: the key-up side's wait (`:1672`) runs before `KeyOps` (`:1687`), so
 
 ## Build
 
-Pending: a merge check held the build lock when the code was committed.
+Not built: `firmware-pmr171` is left to the coordinator.
+
+- First run (13:47-14:05 UTC) waited 18 min for a merge check, then failed in the guard checks at `firmware/crypt/crypt.c:8: monocypher.h: No such file` (rc=2): the worktree had no submodules. That is the setup `tools/wt-new.sh` does; the worktree had skipped it. Submodules and the reference ELFs are now in place (`git submodule update --init`, as `docs/working.md` line 18).
+- Second run (from 14:02 UTC) waited on the build lock (`flock -w 1500`), held by another build, for over 11 min. I stopped it by its process group at 14:14 UTC (checked: no process left), so nothing of this job waits on the lock.
+- So the new code in `stm32h7xx_it.c` (the naked `SysTick_Handler`, `Pmr171_SysTickC`) and `pmr171_txswitch_glue.c` has not been compiled for the target yet. `pmr171_fault.c` is compiled on the host by the test.
 
 ## Docs out of date
 
@@ -58,4 +62,4 @@ Pending: a merge check held the build lock when the code was committed.
 
 ## Next
 
-- Build `firmware-pmr171` once the merge check ends, then open the draft pull request (Part of #152).
+- Run `tools/build-uhsdr.sh firmware-pmr171` in `~/Work/pmr171-wt/stall-guard` (submodules now there) and put its result line in the pull request's Checks.
