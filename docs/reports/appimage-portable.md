@@ -1,48 +1,60 @@
 # Report: appimage-portable (21 Dec 2026)
 
-The Linux app's AppImage and .deb, to be built in a container on Ubuntu 22.04 so they run on more distros than the
-build machine's. Brief: `appimage-portable.md` (coordinator's state folder). Branch `appimage-portable` from master
-1e3423c9. The build itself was not run: a merge check ran for the whole job (see Next).
+The Linux app's AppImage and .deb, built in a container on Ubuntu 22.04 so they run on more distros than the build
+machine's. Branch `appimage-portable` from master 1e3423c9, draft pull request #249.
 
 ## Files
-- `tools/app-portable.Containerfile` (171b80c8): the build image, Ubuntu 22.04 pinned by digest (sha256:9040fa52...,
-  pulled 21 Dec 2026), Rust 1.100.1 and tauri-cli 2.13.0 (the build machine's versions), linuxdeploy without FUSE.
-- `tools/build-app-portable.sh R` (171b80c8, 41ae9566): builds the image when missing, then copies `app/` and `web/`
-  into a container (the checkout is not written to), runs `cargo tauri build` there with the 8G cap
-  (`tools/capped.sh` and the container's own limit), and puts the .deb and AppImage in `R/app/`, where
-  `tools/publish-firmware.sh` takes them. Waits for a merge check, then the build lock, like `tools/build-uhsdr.sh`
-  (60 min cap). Cargo registry, target folder and the last full log in `~/.cache/openpmr-app-portable/`.
-- `tools/check-app-launch.sh FILE.AppImage LOGDIR SYSTEM...` (171b80c8, 41ae9566): the launch check below.
+- `tools/app-portable.Containerfile` (171b80c8): the build image, Ubuntu 22.04 pinned by digest, Rust 1.100.1 and
+  tauri-cli 2.13.0 (the build machine's versions), linuxdeploy without FUSE.
+- `tools/build-app-portable.sh R` (171b80c8, 41ae9566): builds in a container with the 8G cap and puts the .deb and
+  AppImage in `R/app/`, where `tools/publish-firmware.sh` takes them. Waits for a merge check, then the build lock.
+- `tools/check-app-launch.sh FILE.AppImage LOGDIR SYSTEM...` (171b80c8, 41ae9566, e7a0b8dd, e62e5dbd): the launch check.
 - `docs/release-checklist.md` 5.5 (a8107004): release builds of the app are made with the script, then checked.
 
-## The base
-Ubuntu 22.04 (glibc 2.35): the oldest Ubuntu with webkit2gtk-4.1, which Tauri 2 needs (20.04 has only 4.0). What
-the new files need (`objdump -T`): not known yet, the build has not run.
+## The build (coordinator, about 20:07 UTC, from e7a0b8dd's tree)
+AppImage 82 MB, .deb 4 MB. Extracted (`--appimage-extract`): 174 ELF files, 201 bundled library names, GTK 3,
+WebKitGTK 4.1 with its WebKitWebProcess and WebKitNetworkProcess, GStreamer core, ICU 70, libepoxy.
+- Highest symbol versions needed (`objdump -T`, binary and every bundled library): GLIBC_2.35 (3 files),
+  GLIBCXX_3.4.30. The floor is glibc 2.35, Ubuntu 22.04's; test.11's build needed up to GLIBC_2.44.
+- Libraries it expects from the host (NEEDED of every ELF, minus what it carries): 23; besides glibc's and
+  libstdc++/libgcc_s: libdrm, libEGL, libexpat, libfontconfig, libfreetype, libfribidi, libgbm, libGL, libgmp,
+  libgpg-error, libcom_err, libharfbuzz, libwayland-client, libX11, libX11-xcb, libxcb, libz. Also libGLESv2.so.2,
+  which the bundled libepoxy opens at run time.
+- Every one is in a stock desktop's package set. Ubuntu 22.04: the closure of `apt-get install -s ubuntu-desktop`
+  (Depends and Recommends, 1454 packages) and the base image. Fedora 41: the closure of
+  `dnf install --assumeno @workstation-product-environment` (1855 packages) and the base image, packages found with
+  `dnf repoquery --whatprovides` (libGLESv2 is `libglvnd-gles`). Scripts and lists in the job folder
+  `~/.cache/tmp/appimage-portable-2/` (not committed). WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`) is not in Ubuntu
+  22.04's desktop set, so carrying it is needed there; Fedora Workstation has `webkit2gtk4.1`.
 
-## Cause, as found
-- test.11's AppImage (103 MB, the main checkout's `app/target/release/bundle/appimage/`; .deb 4 MB) was built on
-  this machine's glibc 2.44 (the brief's figures: binary GLIBC_2.39, bundled libraries up to GLIBC_2.44).
-- On a plain `ubuntu:22.04` container with only Xvfb, xauth and dbus added, it stops at once (rc 127):
-  `openpmr: error while loading shared libraries: libfribidi.so.0: cannot open shared object file`.
-  The loader names the first missing library only, so the GLIBC errors behind it did not show here.
-- On this machine (host, below) it stays up 15 s with no output: it runs where it was built.
-- Whether that is what failed on the owner's other PC is not known: its distro and the error it showed are not.
+## Why the coordinator's check failed: the containers, not the bundle
+- ubuntu:22.04 (rc 127, `libfontconfig.so.1`): the check reused its stub image `localhost/openpmr-launch-ubuntu-22.04`,
+  made about 3 hours earlier by the older install line without GTK 3; the image name did not change with the line.
+  So that run did not have e7a0b8dd's GTK 3 line in effect. libfontconfig1 is in the desktop set.
+- fedora:41 (rc 124, `Couldn't open libGLESv2.so.2`, libepoxy's message): that image was new and had GTK 3, but
+  `gtk3` does not pull in `libglvnd-gles`, which the Workstation set has.
+- Fix (e62e5dbd): stub images are tagged by a hash of their install line, so a changed line makes a new image; the
+  install lines add fontconfig and mesa's GL, GLES, EGL, GBM and drivers, each found in the desktop sets above:
+  - Ubuntu and Debian: `xvfb xauth dbus libgtk-3-0 libfontconfig1 libgl1 libegl1 libgles2 libgbm1 libgl1-mesa-dri`
+  - Fedora: `xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon which util-linux gtk3 fontconfig libglvnd-gles
+    libglvnd-egl libglvnd-glx mesa-libEGL mesa-libGL mesa-libgbm mesa-dri-drivers`
+  - Arch: `xorg-server-xvfb xorg-xauth dbus gtk3 fontconfig libglvnd mesa` (not checked against a package list or run)
+  Only Xvfb and xauth are outside the desktop sets (the display stub). The bundle was not changed: nothing it
+  expects is missing from a stock Ubuntu 22.04 or Fedora 41 desktop.
 
-## Launch checks (`tools/check-app-launch.sh`)
-- Pass: still running after 15 s, no missing-library, GLIBC, crash or panic line. Containers run with `--init`, so a
-  stop reaches them; none outlives the script. `host` runs the AppImage on this machine with `env -i`, a scratch
-  home, no Wayland and no desktop session bus, against Xvfb in a container on the host network (its abstract
-  socket): no window on the desktop, and the app's single-instance check can't reach a copy open on the desktop.
-- Old AppImage (test.11), finished by 16:52 UTC: `ubuntu:22.04: FAIL, rc 127, ... libfribidi.so.0 ...`; `host: pass, up 15 s`.
-- Finding: a plain container with only a display stub lacks libraries every desktop has and the AppImage does not
-  carry (libfribidi first; the rest not known), so it fails there whatever base it was built on. The check's install
-  lines likely need a desktop's base set added (for example `libgtk-3-0` on Ubuntu, `gtk3` on Fedora and Arch):
-  not done, as the brief says "only a display stub"; the coordinator's call.
+## Launch checks with e62e5dbd's script, the coordinator's AppImage, no rebuild
+- ubuntu:22.04: pass, up 15 s (new stub image).
+- fedora:41: not finished when this was written.
+- host: not finished when this was written.
+Logs: `~/.cache/tmp/appimage-portable-2/launch/`. The old untagged image `localhost/openpmr-launch-ubuntu-22.04` and
+`localhost/openpmr-launch-fedora-41` are no longer used and can go (`podman rmi`).
+
+## Not known
+- The owner's other PC: its distro, glibc version and the error it showed. The GitHub AppImage (test.11) needed
+  GLIBC_2.44, so a system with an older glibc fails with it; this build needs 2.35. The error text, or the output
+  of `ldd --version | head -1` there, would settle it.
+- Whether a desktop with no GLES driver (some virtual machines) runs it: not checked.
 
 ## Next
-1. Coordinator, with no merge check running: `tools/build-app-portable.sh <R>` from this branch (first run builds the
-   image and compiles tauri-cli, time not known).
-2. `objdump -T` the binary and bundled libraries (`--appimage-extract`) for the highest GLIBC_ needed, and the .deb's
-   `Depends` for the webkit2gtk-4.1 version.
-3. `tools/check-app-launch.sh <R>/app/*.AppImage <logs> ubuntu:22.04 fedora:41 host` (after the finding above).
-4. Fill in sizes and results here. Stub image kept: `localhost/openpmr-launch-ubuntu-22.04` (372 MB).
+1. Coordinator: the merge check, then publish this build (or a rebuild from the merged tree with
+   `tools/build-app-portable.sh <R>`), and the owner tries it on the other PC.
