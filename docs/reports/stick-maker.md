@@ -23,7 +23,9 @@ Brief `stick-maker` (job 3 of the USB control plan, #237), branch `stick-maker` 
 ## Tests
 
 - `node --test web/test/stick.test.js`: 5 pass, 0 fail (commit 74e6f65c).
-- `cargo test`: not yet run (a merge check held the machine). Next.
+- `cargo test --offline stick` (commit 8b188825, code as at 5f7218a0): 7 pass, 0 fail (6 filtered out). The first run, on 9496f2a6, stopped on a lifetime error in `stick_tests.rs`, fixed in 5f7218a0.
+- `cargo test --offline`, whole app (8b188825): 13 pass, 0 fail.
+- `node --test web/test/` (8b188825): 337 tests, 336 pass, 1 fail: `stockbackup.test.js` "by default it reads all 1000 channels" (a `deepStrictEqual` on the channel list). Run again once on its own: 15 pass, 0 fail. Why it failed in the full run is not known.
 
 ## Radio rows (for the coordinator)
 
