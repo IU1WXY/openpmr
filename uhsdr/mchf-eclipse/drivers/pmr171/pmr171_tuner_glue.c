@@ -440,6 +440,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             .fwd_w = rd_fwd,
             .rev_w = rd_rev,
             .hz = tx ? 0u : hz,   /* fix-133-13: in receive (the gaps), the frequency a key-up would use; the core ends the tune when it moved */
+            .keyed_hz = keyed ? hz : 0u,   /* tune-keyed-band: keyed, the carrier's; the core ends the tune when it moved, as in the gaps */
         };
         if (in.reading)
             last_swr = tun_swr_x100(rd_fwd, rd_rev);

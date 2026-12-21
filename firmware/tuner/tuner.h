@@ -177,6 +177,7 @@ typedef struct {
     _Bool         reading;
     float         fwd_w, rev_w;
     uint32_t      hz;               /* fix-133-13: the frequency a key-up now would use (the glue's tx_hz in receive); 0: not given */
+    uint32_t      keyed_hz;         /* tune-keyed-band: the frequency the tune's carrier is on (the glue's tx_hz while keyed); 0: not given */
 } tun_in_t;
 
 typedef struct {

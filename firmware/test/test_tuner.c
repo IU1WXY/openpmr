@@ -1123,6 +1123,40 @@ int main(void)
               && !(*bm(3)).stored && !(*bm(tun_band(3600000u))).stored,
               "moved in a gap: ends, no key-up after (%d), result %d, policy asked %d more", keys_after, (int)T.result, pc.calls - calls_at);
     }
+    {   /* tune-keyed-band (#226, Aram's question): keyed, any move ends the tune at once, as in a gap: 1 Hz, a CW
+         * offset's worth (600 Hz), past the match's reach (35.5 kHz at 7.1 MHz) or down the band; not moved (the tune's
+         * own frequency) or 0 (not given) runs to the same end as without the input */
+        static const struct { uint32_t keyed_hz; int moves; } kc[] = { { 0u, 0 }, { 7100000u, 0 }, { 7100001u, 1 }, { 7100600u, 1 },
+                                                                       { 7136000u, 1 }, { 7000000u, 1 } };
+        tun_result_t base = TUN_RES_NONE;
+        for (size_t i = 0; i < sizeof kc / sizeof kc[0]; i++) {
+            setup(&T, &pc, &cfg);
+            CHECK(tun_start(&T, 7100000u) == TUN_RES_NONE, "keyed move %zu: started", i);
+            tun_in_t ki; tun_out_t ko;
+            memset(&ki, 0, sizeof ki); memset(&ko, 0, sizeof ko);
+            ki.tot_s = 61;
+            int keyed_ticks = 0, key_after = 0, ticks = 0;
+            while (T.state == TUN_TUNING && ticks++ < 20000) {
+                ki.dt_ms = 10;
+                ki.keyed = ko.key;
+                ki.power_is_lowest = ko.power_lowest;
+                ki.reading = ki.keyed;
+                if (ki.keyed) { keyed_ticks++; sim_read(&hard, ko.relays, &ki.fwd_w, &ki.rev_w); }
+                ki.hz = ki.keyed ? 0u : 7100000u;
+                ki.keyed_hz = ki.keyed ? kc[i].keyed_hz : 0u;
+                tun_tick(&T, &ki, &ko);
+                if (kc[i].moves && keyed_ticks > 0 && ko.key) key_after++;
+            }
+            if (i == 0) base = T.result;
+            if (kc[i].moves)
+                CHECK(T.result == TUN_RES_STOP && T.state == TUN_BYPASSED && keyed_ticks == 1 && key_after == 0 && !ko.key
+                      && !(*bm(3)).stored, "keyed move %zu: ends at once (keyed ticks %d), result %d",
+                      i, keyed_ticks, (int)T.result);
+            else
+                CHECK(T.state != TUN_TUNING && T.result == base && keyed_ticks > 1,
+                      "keyed %zu, not moved: same end as without (%d, %d), keyed ticks %d", i, (int)T.result, (int)base, keyed_ticks);
+        }
+    }
     tun_out_t o2; tun_in_t in1; memset(&in1, 0, sizeof in1); in1.dt_ms = 10;
     setup(&T, &pc, &cfg); tun_start(&T, 7100000u);
     for (int i = 0; i < 101 && T.state == TUN_TUNING; i++) tun_tick(&T, &in1, &o2);
@@ -1269,6 +1303,12 @@ int main(void)
         CHECK(tun_tx_hz(14252500u, 1, 2500, 0) == 14252500u, "keyed: XIT is in the dial already");
         CHECK(tun_tx_hz(7030000u, 1, 0, -700) == 7029300u && tun_tx_hz(7030000u, 0, 1000, 700) == 7031700u, "the CW offset");
         CHECK(tun_tx_hz(100u, 0, -1000, 0) == 0u && tun_tx_hz(UINT32_MAX - 1u, 0, 1000, 0) == UINT32_MAX, "clamped");
+        /* tune-keyed-band (#226): nothing moved, the keyed frequency is the gap's to the hertz: the key-up puts XIT in the
+         * TX dial (RadioManagement_SwitchTxRx, txp_tx_hz) and tx_hz adds it only in receive */
+        static const int32_t xits[] = { -9990, -1, 0, 1, 600, 9990 };
+        for (size_t i = 0; i < sizeof xits / sizeof xits[0]; i++)
+            CHECK(tun_tx_hz(txp_tx_hz(7100000u, xits[i]), 1, xits[i], 0) == tun_tx_hz(7100000u, 0, xits[i], 0),
+                  "XIT %ld: keyed the same as in a gap", (long)xits[i]);
     }
 
     /* the relay planner: coil codes, one coil at a time, only changed relays, 10 ms */
