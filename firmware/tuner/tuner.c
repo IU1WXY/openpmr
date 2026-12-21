@@ -636,10 +636,10 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
     else if (in->stop_key) end_abort(t, TUN_RES_STOP);
     else if (in->hz && in->hz != t->hz) end_abort(t, TUN_RES_STOP);   /* fix-133-13: moved (dial, BAND, CAT, recall) in a gap: no key-up at the old band's step */
     /* tune-keyed-band: moved while keyed (the panel's LEFT/RIGHT, a typed frequency: RadioManagement_ChangeFrequency lets a TX
-     * move inside the key-up's filter go on) past the match's reach: no match stored for a frequency it didn't measure.
-     * Within the reach (a CW offset, rounding) the tune goes on, as a match covers its reach anyway. */
-    else if (in->keyed && in->keyed_hz && (in->keyed_hz > t->hz ? in->keyed_hz - t->hz : t->hz - in->keyed_hz) > tun_reach_hz(t, t->hz))
-        end_abort(t, TUN_RES_STOP);
+     * move inside the key-up's filter go on): ends, as in a gap (#226, Aram's review). Not moved, keyed_hz is t->hz to the
+     * hertz: the glue's tx_hz adds XIT only in receive, the key-up having put it in the TX dial; the CW offset is 0
+     * (txc_cw_offset); the key-up's clamp (100 kHz-2 GHz) is outside the tuner's range. */
+    else if (in->keyed && in->keyed_hz && in->keyed_hz != t->hz) end_abort(t, TUN_RES_STOP);
     else if (t->phase >= P_SETTLE && !in->keyed) end_abort(t, TUN_RES_UNKEYED);
     else if ((t->phase >= P_KEY || in->keyed) && !in->power_is_lowest) end_abort(t, TUN_RES_POWER);
     else if (t->keyed_ms >= cap || t->run_ms >= t->cfg.time_limit_ms) end_search(t, TUN_RES_TIME);   /* TOT on the keyed time */
