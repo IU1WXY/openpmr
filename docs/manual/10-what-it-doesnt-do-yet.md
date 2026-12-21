@@ -47,7 +47,7 @@ Not in any build. The pull request's number is the source.
 | Feature | Note |
 |---|---|
 | VHF and UHF transmit | Refused with a reason until the power meter work is done. <!-- TX --> |
-| The radio's own tuner tuning | Relays untested; tunes held off. <!-- TX --> |
+| The radio's own tuner tuning | Built in builds after test.11 (holding TUNE starts a tune); no relay has been seen to move on a radio yet. <!-- TX --> |
 | Custom TX regions | Planned. Regions today are the choices in Settings › Transmit: IARU 1, 2 and 3, Canada and the United States. <!-- TX --> |
 | Transmitting while hopping, hop sets from memories | Refused. <!-- TX --> |
 | DMR | Groundwork only. D-STAR, Fusion, P25 and NXDN are listed as later, with no design. |
