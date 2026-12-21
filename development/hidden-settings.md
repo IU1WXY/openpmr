@@ -43,7 +43,7 @@ Read, but only for a touch panel, and none is fitted (kept apart from NOT_READ s
 
 Dropped menu entries (UHSDR's labels, no store id or one with no row; `docs/settings-app.md` §1, "Dropped, with why", menu-out and menu-out-fix, 8 Dec):
 - Touchscreen via Menu (6), SI570, HMC1023 (6), Si5351a PLL reset, TCXO (2), I2C bus speeds (2), step and band button swaps: not on this board.
-- FT817 clone TX and RX, CAT-DIQ-FREQ-XLAT, CAT in sandbox, TX audio via USB, show gains, debug info display, Rst Conf EEPROM, backup and restore config: test aids or EEPROM writers. Our link, CAT and the web app's backup file do these, and our firmware never writes the serial EEPROM.
+- FT817 clone TX and RX, TX audio via USB, show gains, debug info display, Rst Conf EEPROM, backup and restore config: test aids or EEPROM writers. Our link, CAT and the web app's backup file do these, and our firmware never writes the serial EEPROM.
 - Filter Selection (14): the BW key steps every path, as the stock does.
 - Scope, meter and waterfall-grid colours (7), menu inverse scrolling, step marker, filter width display, spectrum size, filter, AGC adjust and divisions: the main view's layout table sets them.
 - DSP NR and notch internals (8), NR beta, asnr, smoothing and leak (8), SAM PLL (7), AGC WDSP slope, decay and hang (5), TX ALC (2), max RX gain, stereo, restart codec, spectrum type and magnify, dynamic tune (2), LSB/USB auto select, digital mode: expert values kept at their defaults, or done by the Modes list and the BW panel.
@@ -69,7 +69,7 @@ Not settings: the firmware keeps them itself. Each has no row on purpose (menu-o
 - `BAND_REGION`: UHSDR's band-edge set; it follows our region setting (`Pmr171TxPolicy_BandFollow`, menu-out-fix-4), so a second control would let the two disagree.
 - `PMR171_FM_PRESET_9`, `PMR171_FM_PRESET_10`: broadcast FM presets 9 and 10 (keys 9 and 0), stored by a long press on the RADIO screen, as presets 1-8 are; presets are set from that screen, not from Settings.
 - `PMR171_HVOL_MARK` (818): 1 once the handset volume drives the handset; a store without it loads the handset volume once as 64 (dead-settings-2).
-- `PMR171_APP_USE_0`, `PMR171_APP_USE_1`, `PMR171_APP_USE_2`, `PMR171_APP_USE_3`, `PMR171_APP_USE_4`, `PMR171_APP_USE_5`, `PMR171_APP_USE_6` (819-825): the apps' use counts behind Apps shown's "used ones first", two 8-bit counts a word, counted each time an app opens from the apps screen (dead-settings-3).
+- `PMR171_APP_USE_0`, `PMR171_APP_USE_1`, `PMR171_APP_USE_2`, `PMR171_APP_USE_3`, `PMR171_APP_USE_4`, `PMR171_APP_USE_5`, `PMR171_APP_USE_6`, `PMR171_APP_USE_7` (819-825, 991; 991 is KEYER's, keyer-ui-2): the apps' use counts behind Apps shown's "used ones first", two 8-bit counts a word, counted each time an app opens from the apps screen (dead-settings-3).
 
 Counts on the check's lists (8 Dec, main 6b6f10b4): held 11 store fields and 2 flag bits, not read 25 store fields and 7 flag bits, touch only 2 flag bits, internal 30 store fields.
 

@@ -71,6 +71,7 @@ extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pmr171_txcarrier_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_txprotect_glue.h"
+#include "pmr171_tuner_glue.h"   // fix-83-6: no key-up while a tuner relay moves or settles
 #include "pttpin.h"
 #include "pmr171_txswitch_glue.h"
 #include "pmr171_eepromcal_glue.h"
@@ -86,6 +87,7 @@ extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pmr171_vox_glue.h"
 #include "pmr171_ft8_glue.h"
 #include "pmr171_aprs_glue.h"
+#include "pmr171_keyer_glue.h"
 #endif
 #endif
 
@@ -1383,6 +1385,34 @@ bool RadioManagement_SwitchTxRx_Possible()
 static volatile uint8_t tx_by; // who asked for the pending key-up (txsw_by_t): a line (tx-review-3 finding 5), CAT (keyup-exp-2), VOX (keyup-exp-3)
 #endif
 
+#ifdef PMR171_BOARD
+// fix-104-1 (#104 review, point 2): a key-up waits while a tuner relay moves or settles, or the TX frequency's
+// match is still to be switched in; the asker's request stays set (RadioManagement_HandlePttOnOff). Past the
+// wait's limit it is refused with its own reason, CAT's PTT dropped as for any refusal. A TUNE press (tune_mode,
+// one call that nothing repeats) is refused at once; the tuner's own key-up (Pmr171Tuner_Busy) asks again itself.
+static bool RadioManagement_TunerHoldsKeyUp(bool tune_mode)
+{
+    const int g = Pmr171Tuner_KeyGate();
+    if (g == PMR171_TUNER_GO)
+    {
+        return false;
+    }
+    if (g == PMR171_TUNER_LATE)
+    {
+        ts.ptt_req = false;
+#ifdef PMR171_CAT
+        CatDriver_DropPtt();
+#endif
+        Pmr171TxRefuse_Note(TXR_TUNER_WAIT);
+    }
+    else if (tune_mode && Pmr171Tuner_Busy() == 0)
+    {
+        Pmr171TxRefuse_Note(TXR_TUNER_WAIT);
+    }
+    return true;
+}
+#endif
+
 void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 {
 #ifdef PMR171_BOARD
@@ -1397,6 +1427,10 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
     if (txrx_mode != TRX_MODE_RX && RadioManagement_FmRefuse())
     {
         return; // broadcast FM open: whatever path asked, no TX
+    }
+    if (txrx_mode != TRX_MODE_RX && ts.txrx_mode == TRX_MODE_RX && RadioManagement_TunerHoldsKeyUp(tune_mode))
+    {
+        return; // fix-104-1: the tuner holds the key-up: not yet, or refused (RadioManagement_TunerHoldsKeyUp)
     }
 #endif
 #ifdef PMR171_RX_ONLY
@@ -2241,6 +2275,7 @@ void RadioManagement_HandlePttOnOff()
         // we are asked to start TX
         if(ts.ptt_req)
         {
+            bool held = false; // fix-104-1: the tuner holds the key-up: the request stays set
             if(ts.txrx_mode == TRX_MODE_RX && (RadioManagement_IsTxDisabled() == false || ts.dmod_mode == DEMOD_CW || ts.cw_text_entry)) // FIXME cw_text_entry situation is not correctly processed
             {
 #ifdef PMR171_RX_ONLY
@@ -2248,6 +2283,13 @@ void RadioManagement_HandlePttOnOff()
                 ts.ptt_req = false;
 #else
                 RadioManagement_SwitchTxRx(TRX_MODE_TX,false);
+#ifdef PMR171_BOARD
+                // fix-104-1 (#104 review, point 2): while the tuner holds the key-up the request stays, so a held
+                // PTT, VOX, CAT, a key or an app keys once the relays are quiet (or is refused past the wait's
+                // limit); Request_TxOff clears it as before. The mic's PTT let go before then drops it.
+                held = ts.txrx_mode == TRX_MODE_RX && Pmr171Tuner_KeyWaiting()
+                       && !(tx_by == TXSW_BY_LINE && Board_PttDahLinePressed() == false);
+#endif
 #endif
             }
 #ifdef PMR171_BOARD
@@ -2259,12 +2301,15 @@ void RadioManagement_HandlePttOnOff()
 
             // if we have a ptt request, all stop requests are cancelled
             ts.tx_stop_req = false;
-            // the ptt request has been processed
-            ts.ptt_req = false;
+            // the ptt request has been processed, unless the tuner holds it (fix-104-1)
+            if (held == false)
+            {
+                ts.ptt_req = false;
+            }
         }
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
         else if (CatDriver_CatPttActive() == false
-                 && ((Pmr171Vox_Holding() == false && Pmr171Ft8_Holding() == false && Pmr171Aprs_Holding() == false) || ts.tx_stop_req == true)) // VOX and a keyed FT8/FT4 or APRS send hold TX as CAT does
+                 && ((Pmr171Vox_Holding() == false && Pmr171Ft8_Holding() == false && Pmr171Aprs_Holding() == false && Pmr171Keyer_Holding() == 0) || ts.tx_stop_req == true)) // VOX, a keyed FT8/FT4 or APRS send and a keyed voice keyer clip hold TX as CAT does
 #else
         else if (CatDriver_CatPttActive() == false)
 #endif

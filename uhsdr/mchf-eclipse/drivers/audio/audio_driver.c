@@ -50,6 +50,8 @@
 #ifdef PMR171_BOARD
 void Pmr171TextRx_Rtty(float32_t * const src, int16_t blockSize);
 void Pmr171TextRx_Psk(float32_t * const src, int16_t blockSize);
+void Pmr171Keyer_RxAudio(const float *a, uint16_t n, int muted, float gain);   // pmr171_keyer_glue.c
+int Pmr171Keyer_SpkAudio(float *a, uint16_t n, float gain);                   // pmr171_keyer_glue.c
 #endif
 #include "freedv_uhsdr.h"
 #include "freq_shift.h"
@@ -2857,6 +2859,14 @@ static void AudioDriver_RxProcessor(IqSample_t * const srcCodec, AudioSample_t *
     // if signal_active is true and we're ready to send it out
 
     bool do_mute_output = external_mute == true || (signal_active == false);
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    Pmr171Keyer_RxAudio(adb.a_buffer[1], blockSize, do_mute_output, LINE_OUT_SCALING_FACTOR);   // the voice keyer's recorder: a copy only, every mode, at the line out's level
+    if (Pmr171Keyer_SpkAudio(adb.a_buffer[1], blockSize, LINE_OUT_SCALING_FACTOR))   // KEYER's PLAY: the clip in place of receive
+    {
+        arm_copy_f32(adb.a_buffer[1], adb.a_buffer[0], blockSize);   // both channels: in stereo receive [0] would keep the received audio
+        do_mute_output = false;
+    }
+#endif
 
     if (do_mute_output)
     // fill audio buffers with zeroes if we are to mute the receiver completely while still processing data OR it is in FM and squelched
