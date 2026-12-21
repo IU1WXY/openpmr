@@ -785,6 +785,55 @@ static void k_poweroff_vfo(void)   /* row 14: powering off in the VFO state chan
     Pmr171ChanUi_PowerOff();
     CHECK(df.tune_new == VFO_HZ && n_tones + n_power + n_split == n);
 }
+static void k_scan_fail(void)   /* review-260f 1: a memory scan from the VFO that finds nothing keeps no snapshot */
+{
+    setup2(false);
+    act(CUI_A_SCAN_MEM);                                            /* the stub's start: nothing to scan */
+    CHECK(!cui.scanning);
+    ts.power_level = 3u; df.tune_new = MOVE_HZ; Pmr171ChanUi_FreqMoved(VFO_HZ, MOVE_HZ);   /* the VFO changed after */
+    Pmr171ChanUi_CatMode(1); tick();
+    CHECK(cui.on == 5);
+    key_up();
+    CHECK(keyed_on.n == 1 && keyed_on.power == 3u);                /* 5 stores no power: the VFO's own now */
+    rx(); Pmr171ChanUi_CatMode(0); tick();
+    CHECK(cui.on == CHANUI_ON_NONE && df.tune_new == MOVE_HZ && ts.power_level == 3u);
+}
+static void k_autosave(void)   /* review-260f 2: the autosave waits while a channel is applied or a request waits */
+{
+    CHECK(CKG_AUTOSAVE_NAMED == 1);                                 /* ui_driver.c's autosave asks Pmr171ChanUi_Named */
+#ifdef CKG_NAMED
+    setup2(false);
+    CHECK(!Pmr171ChanUi_Named());
+    Pmr171ChanUi_CatMode(1); tick();
+    CHECK(cui.on == 5 && Pmr171ChanUi_Named());
+    g_move(); CHECK(Pmr171ChanUi_Named());                          /* HERE waiting: 5's settings still in effect */
+    tick(); CHECK(!Pmr171ChanUi_Named());
+#endif
+}
+static int fake_write_wire(uint16_t i, const uint8_t rec[32])   /* the wire's decode is channel_manager's own: 5 rewritten */
+{
+    (void)rec; chan_record_t r = *chan_get(i); r.rx_hz = 146550000u; r.tx_hz = 147150000u; return chan_write_record(i, &r);
+}
+#define chan_write_wire fake_write_wire
+#include CKG_CAT
+#undef chan_write_wire
+static void k_cat_write(void)   /* review-260f 3: the stock CAT 0x40 write of the channel applied: applied again */
+{
+    setup2(true);
+    uint8_t rec[32] = { 0 };
+    CHECK(glue_chan_write(5, rec) == 0);
+    key_up();
+    CHECK(went(E5W, 0));
+}
+static void k_poweroff_moved(void)   /* review-260f 4: a band key or move on 9 not yet taken at power-off: its frequency
+                                       * stays (the band key set ts.band to its band), not the VFO's from the old band */
+{
+    setup2(true);
+    to9();
+    g_move();
+    Pmr171ChanUi_PowerOff();
+    CHECK(df.tune_new == MOVE_HZ && cui.on == CHANUI_ON_NONE && !want.set && ts.power_level == VFO_PWR);
+}
 #endif
 
 static int total;
@@ -842,6 +891,10 @@ int main(void)
 #ifndef CKG_OLD
     run("power-off on 9", k_poweroff);
     run("power-off in the VFO state", k_poweroff_vfo);
+    run("review-260f 1: a memory scan from the VFO finds nothing", k_scan_fail);
+    run("review-260f 2: the autosave waits on a channel", k_autosave);
+    run("review-260f 3: CAT 0x40 write of the channel applied", k_cat_write);
+    run("review-260f 4: power-off with a move on 9 waiting", k_poweroff_moved);
 #endif
     printf("test_chanui_keyed: %d failed\n", total);
     return total != 0;
