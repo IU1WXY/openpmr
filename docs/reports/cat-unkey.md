@@ -28,7 +28,7 @@ Job report, 21 Dec 2026. Brief: `cat-unkey` (the owner's yes, 21 Dec 2026, to "M
 - On 780dd5f2: `test_catptt_glue` ok (0 failed), `test_catfreq_glue` ok. No full suite (brief).
 
 ## Builds
-- `tools/build-uhsdr.sh firmware-pmr171` on 780dd5f2: started 06:56 UTC, waiting on the build lock behind a merge check. Result: see Next.
+- `tools/build-uhsdr.sh firmware-pmr171` on 780dd5f2 (started 06:56 UTC, waited on the lock behind a merge check): rc=0, errors=0, warnings=36 (not split by file: the log wasn't found in the worktree), flash guard 59 checks 0 failed, saicheck 15 of 15, bool order check 207 files 0 failing. `firmware-pmr171-rx` not built (brief names one target).
 
 ## Docs made out of date
 - `docs/test-plan-usb.md` (PR #212, not on master): row T3 and the CAT keep-alive gap say closing the port is not known to unkey; after this, it unkeys when DTR falls (Hamlib on Linux: not).
@@ -39,4 +39,4 @@ Job report, 21 Dec 2026. Brief: `cat-unkey` (the owner's yes, 21 Dec 2026, to "M
 2. The same with rigctl on Linux: expected to stay keyed until the TX timer (HUPCL off).
 
 ## Next
-Build result, then the draft PR.
+The coordinator: merge check, then review (safety box ticked). A device check needs a key-up with the owner watching (Device steps).
