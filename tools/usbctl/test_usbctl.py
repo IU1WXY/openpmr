@@ -54,6 +54,7 @@ class FakeRadio:
         self.smeter, self.rfpower, self.tuner, self.blind_tuner = 18, 0.05, 1, False   # R10, R11
         self.nr, self.nb, self.filt, self.model, self.ident = False, False, 2, 3, b"OPMR\x01"   # R11, R12
         self.span, self.band_ignored, self.span_inverted, self.toggle_acts = 2, False, False, False   # R13-R15
+        self.band_mem = {U.band_uhsdr(w): lo + 25000 for w, (lo, _) in U.BAND_WIRE.items()}   # VFO A's, inside
         self.hms, self.resets, self.down_until, self.never_back, self.level_fault = (12, 0, 0), 0, 0.0, False, False
         self.push_on, self.control, self.time_set, self.faults = False, False, None, set()   # R16-R19
         self.chans = {19: [145000000, 145000000, 6, b"TOP", 0]}   # R19: the top channel in use, 18 empty
@@ -163,7 +164,7 @@ class FakeRadio:
         elif cmd == 0x18:
             self.filt = min(max(d[0], 1), 87)   # the next path from d0 - 1 up: every path applies here
         elif cmd == 0x1D and d[0] in U.BAND_WIRE and not self.band_ignored:
-            self.fa = U.BAND_WIRE[d[0]][0] + 25000   # the band's memory, inside the band
+            self.fa = self.band_mem[U.band_uhsdr(d[0])]   # the band's memory as stored (BAND-PULL off)
         elif cmd == 0x22:
             self.span = min(d[0], 5)
         elif cmd == 0x21 and d[0] in (0, 1):
@@ -425,6 +426,9 @@ class FakeProbe:
     def read(self, name):
         return {"txrx": int(self.r.tx), "step": self.r.top - self.r.step, "dial": self.r.fa + self.r.dial_off,
                 "split": 0x80 if self.r.split else 0, "mode": 0}[name]
+
+    def band_memory(self, band):
+        return self.r.band_mem[band]
 
     def reset(self):
         r = self.r
@@ -1245,6 +1249,19 @@ def test_band_span_toggle_restored_and_guarded(rig):
     spans = [p[0] for k, m, p in radio.sent if k == "cat" and m == 0x22]
     bands = [p[0] for k, m, p in radio.sent if k == "cat" and m == 0x1D]
     assert spans == [0, 1, 2, 3, 4, 5, 6, 9, 4] and bands == list(range(1, 14)) + [0, 14, 255]
+
+
+def test_r13_band_memory_out_of_band(rig, monkeypatch):
+    assert [U.band_uhsdr(w) for w in (1, 2, 11, 12, 13)] == [16, 0, 9, 11, 12]
+    radio, run = rig
+    radio.band_mem[11] = 225000000                  # 2 m's memory as the radio held it (radio-rx-7, 21 Dec 2026)
+    code, out = run("R13", "--paths", "cat")        # probe: VFO A equals the stored memory, a pass
+    assert code == 0 and out.startswith("R13 pass") and "not read" not in out, out
+    code, out = run("R13", "--paths", "cat", probe=False)
+    assert code == 0 and out.startswith("R13 pass") and "1 out of band with the stored memory not read" in out, out
+    monkeypatch.setattr(FakeProbe, "band_memory", lambda self, b: self.r.band_mem[b] + (b == 11))
+    code, out = run("R13", "--paths", "cat")        # out of band and not the stored memory: a fail
+    assert code != 0 and out.startswith("R13 FAIL"), out
 
 
 @pytest.mark.parametrize("fault", ["band_ignored", "span_inverted", "toggle_acts"])

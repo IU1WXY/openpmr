@@ -539,6 +539,10 @@ class Probe:
     def txlast(self):
         return self._words("pmr171_txlast", 0, 15)
 
+    def band_memory(self, band):
+        """vfo[VFO_A].band[band].dial_value: VFO A's stored frequency for UHSDR band index `band`."""
+        return self._words("vfo", band * VFO_REG_BYTES, 1)[0]
+
     def x(self):
         if self._x is None:
             self._x = x_resolve(self.elf, self.run_dir)
@@ -650,6 +654,9 @@ class Ctx:
 
     def probe_read(self, name):
         return None if self.probe is None else self.probe.read(name)
+
+    def probe_band_memory(self, band):
+        return None if self.probe is None else self.probe.band_memory(band)
 
 
 CAT_SETTLE_TRIES = 5   # 0x2E reads at most, each waiting 1 s, before a CAT session after a link session gives up
@@ -2338,34 +2345,54 @@ def row_R12(ctx):
 # --- R13-R15: the plan's last CAT gaps (0x1D band, 0x22 span) and Hamlib's G TOGGLE ---------------------------
 # 0x1D d0 -> the stock band (cat_band_from_wire, cat_dispatch.c:52-75: 1-11 are bands 0-10, 12-13 as sent, the rest
 # none) -> UHSDR's band (glue_set_band, pmr171_cat_glue.c: 0 is 160 m, else band - 1). The edges: the union of
-# radio_management.c's region rows for that band. UiDriver_SelectBandMemory loads the band's memory, pulled into the
-# band unless OUT-BAND-EN is on (off by default).
+# radio_management.c's region rows for that band. UiDriver_SelectBandMemory (ui_driver.c:3648) loads the active VFO's
+# band memory as stored unless BAND-PULL (id 505, off by default) is on, as the stock's OUT-BAND-EN on does: a stored
+# frequency outside the band is kept (radio-rx-7: 2 m held 225000000). With --elf the probe reads that memory first.
 BAND_WIRE = {1: (1800000, 2000000), 2: (3500000, 4000000), 3: (5250000, 5450000), 4: (7000000, 7300000),
              5: (10100000, 10150000), 6: (14000000, 14350000), 7: (18068000, 18168000), 8: (21000000, 21450000),
              9: (24890000, 24990000), 10: (28000000, 29700000), 11: (50000000, 54000000),
              12: (144000000, 148000000), 13: (430000000, 450000000)}
 BAND_NONE = (0, 14, 255)         # no band for the PMR-171 (4 m, stock band 11, can't be reached): nothing changes
+VFO_REG_BYTES = 8                # VfoReg (uhsdr_board.h:235): dial_value u32, decod_mode, digital_mode, padded to 8
 SPAN_CODES = 6                   # 0x22 d0 0-5: 48 kHz >> code (cat_span_hz); past 5 clamped to 5 (cat_dispatch.c:286)
 SPAN_D16 = 16                    # 0x0B d16 reads 5 - code (cat_status.c:25, the glue's span_code = sd.magnify)
 TOGGLE_ANSWER = "Feature not available"   # rig_vfo_op's -11: vfo_op is NULL (catsim, Hamlib 08f351a5d)
 
 
+def band_uhsdr(w):
+    """UHSDR band index of 0x1D wire band w (1-13): stock band w - 1 for 1-11, w for 12-13; glue_set_band maps
+    stock 0 to BAND_MODE_160 (16) and the rest to stock - 1."""
+    stock = w - 1 if w <= 11 else w
+    return 16 if stock == 0 else stock - 1
+
+
 def row_R13(ctx):
-    """0x1D band: wire 1-13, each read by 0x0B VFO A inside that band (and the probe's dial equal to it with
-    --elf); 0, 14 and 255 select nothing, VFO A unchanged; then the start frequency and mode put back. Never keys,
-    so the plan's "ignored in TX" is not checked here."""
+    """0x1D band: wire 1-13, each read by 0x0B VFO A inside that band or, with --elf, equal to the band's stored
+    memory the probe read before the select (BAND-PULL off keeps a stored frequency outside the band), and the
+    probe's dial equal to it; without --elf an out-of-band landing is logged as "stored memory not read", not failed.
+    0, 14 and 255 select nothing, VFO A unchanged; then the start frequency and mode put back. Never keys, so the
+    plan's "ignored in TX" is not checked here. VFO A's memory is read: the glue loads the active VFO's."""
     s0 = ctx.cat_status()
-    ok = n = 0
+    ok = n = unread = 0
     try:
         with ctx.cat() as c:
             for w, (lo, hi) in BAND_WIRE.items():
+                mem = ctx.probe_band_memory(band_uhsdr(w))
                 echo = c.send(0x1D, bytes([w]))
                 s = c.status()
                 dial = ctx.probe_read("dial")
-                good = echo is not None and lo <= s["fa"] <= hi and s["tx"] == 0 and dial in (None, s["fa"])
-                ok, n = ok + bool(ctx.rec("cat", "0x1D band, 0x0B VFO A; probe dial", w,
-                                          f"{s['fa']}; {'' if dial is None else dial}", good,
-                                          f"want {lo}-{hi}")), n + 1
+                inside = lo <= s["fa"] <= hi
+                good = (echo is not None and (inside or s["fa"] == mem) and s["tx"] == 0
+                        and dial in (None, s["fa"]))
+                read = f"{s['fa']}; {'' if dial is None else dial}; {'' if mem is None else mem}"
+                want = f"want {lo}-{hi}" + ("" if mem is None else f" or the stored {mem}")
+                if good is False and mem is None and not inside and echo is not None and s["tx"] == 0:
+                    unread += 1
+                    ctx.rec("cat", "0x1D band, 0x0B VFO A; probe dial; stored", w, read, None,
+                            f"stored memory not read: out of band, {want} (run with --elf to check)")
+                    continue
+                ok, n = ok + bool(ctx.rec("cat", "0x1D band, 0x0B VFO A; probe dial; stored", w, read, good,
+                                          want)), n + 1
             c.send(0x09, struct.pack(">II", s0["fa"], s0["fb"]))
             before = c.status()["fa"]
             for w in BAND_NONE:
@@ -2378,7 +2405,8 @@ def row_R13(ctx):
         s = ctx.cat_status()
         ctx.rec("cat", "frequency and mode restored", f"{s0['fa']} {s0['mode_a']}", f"{s['fa']} {s['mode_a']}",
                 s["fa"] == s0["fa"] and s["mode_a"] == s0["mode_a"])
-    return ok == n and ctx.fails == 0, f"{ok}/{n} band selects, frequency and mode restored"
+    note = f", {unread} out of band with the stored memory not read" if unread else ""
+    return ok == n and ctx.fails == 0, f"{ok}/{n} band selects{note}, frequency and mode restored"
 
 
 def row_R14(ctx):
