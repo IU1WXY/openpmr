@@ -62,7 +62,15 @@ Code `71c47533`, doc `8a539d23`. The 60 s cap cut WSPR (about 110 s) and FST4W w
 - Tests: `a_key_up_lasts_while_the_program_keeps_talking` (0.5 s quiet time, polls every 0.1 s for 1.1 s, then quiet: unkeyed); `a_quiet_program_is_unkeyed` (the old 300 ms test, renamed).
 - Web on 8a539d23: `node --test web/test/`: 337 pass, 0 fail (web/app.js comment and the footer in web/index.html changed).
 
+## Quiet time setting (brief app-rigctld-4)
+
+Code `7517b356`, doc `496dedb6`. The owner's "Yes" (21 Dec 2026): the quiet time is a setting, 2 min by default.
+- Where: Settings, This app, Other programs (Hamlib), "Unkey a quiet program after": `web/index.html` `rigctld-quiet` (select and help line after the port), kept with the other two in localStorage by `web/rigctl.js` (`QUIET`, `load`, `setup`). Choices 2 min (default), 5, 10, 30 min, Off; a stored value not offered reads as 2 min.
+- Server: `rigctld_start` takes `quiet` (seconds, 0 Off, none = `KEY_QUIET`, `quiet_setting`); `rigctld_quiet` sets a running server's (`Server::set_quiet`) without a restart, which would drop every program and end a key-up on the air. Off: `key_left` is None, so `serve` waits on the client with no timeout; the key-up ends at the unkey, the disconnect (`ClientGuard`) or `Server::stop`, the radio's TX timer the only time limit.
+- A change applies from the next key-up: a key-up keeps the quiet time it started with (`Shared::until` holds it), so a program on the air isn't cut short, or kept on, by a change it didn't know of.
+- Tests (fake clock, `Shared::with_clock`): `the_quiet_time_is_2_min_by_default`, `each_quiet_time_is_honoured`, `off_never_unkeys_a_quiet_program_while_it_stays_connected`, `a_disconnect_still_unkeys_with_the_quiet_time_off` (real server), `a_new_quiet_time_applies_from_the_next_key_up`. On the old code they don't build (`with_clock`, `quiet_setting`, `set_quiet` are new). Web: two new tests and the load test's new field fail on e962b778's `rigctl.js` (3 failed, 4 passed).
+- Web on 7517b356: `node --test web/test/`: 339 pass, 0 fail. Cargo on 7517b356: not run: a merge check (worktree check-221) still ran at 16:31 UTC, past this job's call budget, so the run waiting on it was stopped before it started cargo; left to the coordinator: `cd app && ../tools/capped.sh 8G timeout 2400 nice cargo test --offline --no-fail-fast`.
+
 ## Next
 
-- Cargo run (brief app-rigctld-3, item 2), ended 16:15 UTC, worktree restored with 0 files changed. A, the whole `cargo test --offline --no-fail-fast` on 874894e2 (code as 71c47533): 31 passed, 0 failed. B, the two quiet-time tests on 12ed64d1's `rigctld.rs`: `a_key_up_lasts_while_the_program_keeps_talking` failed (`rigctld_tests.rs:533`), `a_quiet_program_is_unkeyed` passed, as expected. C, 12ed64d1's tests on 1065d35b's `rigctld.rs`: they don't build (5 errors: `KEY_LIMIT`, `Shared::new`, `Server::start_limited` and two `!` on `()`), so the review fixes' tests can't pass on the old code.
-- Owed: the owner's answer on a quiet-time setting for fldigi (STATUS Waiting on me); the radio rows above.
+- #220 stays a draft. Owed: the radio rows above; a check with fldigi of a transmission past 2 min with the setting at 5 min and at Off (not run: no radio in this job).
