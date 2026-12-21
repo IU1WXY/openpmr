@@ -14,8 +14,6 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-pub const DEFAULT_PORT: u16 = 4532;
-
 // Hamlib's error codes (include/hamlib/rig.h, rig_errcode_e), sent negated as "RPRT -n".
 pub const EINVAL: i32 = 1;
 pub const ETIMEOUT: i32 = 5;
@@ -272,7 +270,8 @@ impl Shared {
                 if arg(0)? == "?" {
                     return one("", LINK_MODES.map(|m| m.1).join(" "));
                 }
-                let mode = LINK_MODES.iter().find(|m| m.1.eq_ignore_ascii_case(arg(0)?)).ok_or(ENAVAIL)?.0;
+                let want = arg(0)?;
+                let mode = LINK_MODES.iter().find(|m| m.1.eq_ignore_ascii_case(want)).ok_or(ENAVAIL)?.0;
                 // A width of 0 (RIG_PASSBAND_NORMAL) or -1 (RIG_PASSBAND_NOCHANGE) leaves the filter as it is.
                 let width: i64 = args.get(1).map_or(Ok(0), |w| w.parse().map_err(|_| EINVAL))?;
                 let filter_hz = match width {
