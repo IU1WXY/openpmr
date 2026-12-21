@@ -93,7 +93,7 @@
       this.model = opts.model === undefined ? 6 : opts.model;   // the PMR-171's link model id (pmr171_rfpath_glue.h)
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
-      this.caps = O.Cap.STATE | O.Cap.VFO | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
+      this.caps = O.Cap.STATE | O.Cap.VFO | O.Cap.SCAN | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
         | O.Cap.SETTINGS | O.Cap.SETTAB | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | O.Cap.NOISE | O.Cap.SAT | O.Cap.SSTV | O.Cap.WEFAX | O.Cap.CRYPT | O.Cap.HOP | O.Cap.GPS | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
       this.keySlots = [null, null, null, null]; // each { net, id }: the net name and the key id only, never a master
       this.rxOnly = !!opts.rxOnly; // a receive-only image: FT8_SEND gets ERROR 14
@@ -132,6 +132,7 @@
     reset() {
       this.dec = new O.Decoder();
       this.hello = false; this.access = O.Access.LISTEN; this.clientName = ''; this.acceptNext = false;
+      this.scan = { state: 0, kind: 0, stop: 0, flags: 0, mem: 0xFFFF, hz: 0 }; this.scanDir = 1; this.scanFrom = this.scanAt = 0;
       this.streams = {}; this.frameNo = 0; this.pushSeq = 0; this.keyed = false; this.lastPtt = 0;
       this.cwq = ''; this.cwNext = 0;
       this.js8Linked = false; if (this.js8) this.js8.last = null; // JS8 pushes start once a link sent FT8_CTL, JS8_CTL or JS8_TABLE
@@ -167,6 +168,7 @@
           if (f.major !== O.VERSION.major) { this.hello = false; return this.error(Err.VERSION, type, seq); }
           this.hello = true; this.access = O.Access.LISTEN; this.clientName = f.name; this.frameNo = 0;
           this.push(T.NOISE_STATE, this.noiseState());
+          this.push(T.SCAN_STATE, this.scan);
           this.pushCrypt();
           if (this.caps & O.Cap.JS8_TX) this.push(T.JS8_TX, this.js8TxState()); // as the radio does after HELLO
           return;
@@ -224,6 +226,15 @@
           }
           return;
         case T.STATE_GET: return this.reply(T.STATE, seq, this.state);
+        case T.SCAN_CTL: {   // a made-up scan over 40 kHz, 1 kHz each quarter second
+          const c = this.scan;
+          if (f.action && (this.keyed || this.cwSending())) return this.error(Err.BUSY, type, seq);
+          if (f.action === 1 && c.state) return this.error(Err.BUSY, type, seq);
+          if (f.action === 1) { this.scan = { state: 1, kind: f.kind === 2 ? 1 : 0, stop: 0, flags: 0, mem: 0xFFFF, hz: this.state.rx_hz }; this.scanFrom = this.state.rx_hz; this.scanAt = now; }
+          if (f.action) this.scanDir = f.dir ? -1 : 1;
+          else if (c.state) Object.assign(c, { state: 0, stop: 1 });
+          return this.reply(T.SCAN_STATE, seq, this.scan);
+        }
         case T.VFO_CTL: {   // A/B, A=B and split; the demo's STATE has no RIT or XIT, so those are refused
           const s = this.state, b = !!(s.flags & 4), o = this.other;
           if (this.keyed || this.cwSending()) return this.error(Err.BUSY, type, seq);
@@ -693,6 +704,15 @@
       this.push(T.SSTV_TX, this.sstvTx());
     }
     tick(now) {
+      if (this.scan.state && this.out) {
+        if (this.keyed) { Object.assign(this.scan, { state: 0, stop: 2 }); this.push(T.SCAN_STATE, this.scan); }
+        else if (now - this.scanAt >= 250) {
+          this.scanAt = now;
+          this.scan.hz = this.state.rx_hz = this.scanFrom + (this.scan.hz - this.scanFrom + 1000 * this.scanDir) % 40000;
+          if (!(this.state.flags & 2)) this.state.tx_hz = this.state.rx_hz;
+          this.push(T.SCAN_STATE, this.scan); this.push(T.STATE, this.state);
+        }
+      }
       this.sstvTick(now);
       if (this.keyed && now - this.lastPtt >= O.PTT_TIMEOUT_MS) this.unkey(3);
       this.sendCw(now);
