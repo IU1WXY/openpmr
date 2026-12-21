@@ -861,6 +861,10 @@ static void t_cat_fill(void)
     CHECK(cat_ctl_map(CAT_NB, 0, m) == 1 && m[0].ctl == CAT_CTL_NB && m[0].v == 0);
     CHECK(cat_ctl_map(CAT_SPEC_RATE, 1, m) == 1 && m[0].ctl == CAT_CTL_SPEC_SPEED && m[0].v == 30);
     CHECK(cat_ctl_map(CAT_SPEC_RATE, 31, m) == 1 && m[0].v == 0);   /* cat-fill-2: off */
+    /* r6-speed-2: 0x2E byte 16 reads off as 31, so a read written back by 0x24 keeps it off */
+    CHECK(cat_spec_speed_byte(0) == 31 && cat_spec_speed_byte(1) == 30 && cat_spec_speed_byte(30) == 1);
+    for (int32_t s = 0; s <= 30; s++)
+        CHECK(cat_ctl_map(CAT_SPEC_RATE, cat_spec_speed_byte(s), m) == 1 && m[0].v == s);
     /* cat-fill-2: the stock's power bar, W x 16 (range 0) or x 70 (range 1), truncated, at most 127 */
     CHECK(cat_po_bar(0, 1.0f) == 16 && cat_po_bar(0, 2.5f) == 40 && cat_po_bar(0, 7.9f) == 126);
     CHECK(cat_po_bar(0, 0.06f) == 0 && cat_po_bar(0, 8.0f) == 127 && cat_po_bar(0, 20.0f) == 127);
@@ -892,6 +896,9 @@ static void t_cat_fill(void)
     CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(32)) == 1 && cf_lv == 30);   /* r6-speed: the stock's clamp, */
     CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(40)) == 1 && cf_lv == 30);   /* not off                      */
     CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(0)) == 1 && cf_lv == 1);
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(1)) == 1 && cf_lv == 1);   /* r6-speed-2: the edges */
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(30)) == 1 && cf_lv == 30);
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(255)) == 1 && cf_lv == 30);
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(1)) == 1 && cf_sel == 1 && cf_copy == 1);
     cf_tx = true;
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(2)) == 1 && cf_copy == 1);   /* never in TX */
