@@ -37,7 +37,10 @@ dropped; Erase: token once, the text names model, size, serial and device; a gon
 while the dialog was open: no token) and `one_format_dialog_at_a_time`. Before the change they don't compile
 (`confirm_format`, `Ask`, `Answer` don't exist).
 
-Results: pending.
+Results: none. Neither the cargo tests nor `node --test web/test/stick.test.js` ran, so the Rust change has not
+been compiled yet. The run waited on a merge check that started about 18:21 UTC and was still going at 18:55, when
+the job's call budget ran out. The run was stopped then (nothing left waiting). That the new tests fail before the
+change is by reading only.
 
 ## Limits
 
@@ -48,4 +51,7 @@ Results: pending.
 
 ## Next
 
-Run the app tests on 7f0ce5c9 once no merge check runs, then the draft pull request (base `stick-maker`).
+Draft pull request #257 (base `stick-maker`) is open. Left: once no merge check runs, in the worktree:
+`node --test web/test/stick.test.js` and `cd app && ../tools/capped.sh 8G timeout 2400 nice cargo test --no-fail-fast`.
+Then put the counts in this report and in #257's Checks. Show the dialog once on the desktop: press Format on a stick
+that needs one, then Leave it, and check that nothing changed.
