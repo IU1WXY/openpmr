@@ -106,6 +106,15 @@ uint16_t txc_fmpl_held_w(uint16_t p, float target_w, uint8_t cap_step, float fwd
     return q > cap ? cap : q;
 }
 
+float txc_fmpl_reading(float fwd_w, float fit_w, int fit)
+{
+    if (!fit || !(fit_w >= 0.0f))
+    {
+        return fwd_w;
+    }
+    return fit_w / txc_fmpl_meas_w(1.0f);
+}
+
 uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh)
 {
     return txc_fmpl_held(p, step, step, fwd_w, fresh);

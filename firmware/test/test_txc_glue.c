@@ -34,6 +34,7 @@ static float w_target = -1.0f;   /* fix-66-2: power in watts' loop target, -1 st
 static uint8_t w_cap;            /* and the cap step pwrtab worked out, 0 steps (then step_cap) */
 float Pmr171EepromCal_LoopTargetW(float step_w, float max_w) { (void)max_w; return w_target >= 0.0f ? w_target : step_w; }
 uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap) { return w_cap ? w_cap : step_cap; }
+int Pmr171EepromCal_LoopFit(void) { return w_target >= 0.0f; }   /* pwr-watts-up-2: the table's watts, the fit's reading */
 static int if_ok = 1;
 static uint32_t if_hz = 58500000u;  /* made up: the imported TX IF */
 int Pmr171EepromCal_TxIf(uint32_t *hz) { if (!if_ok) return -1; *hz = if_hz; return 0; }
@@ -472,7 +473,7 @@ int main(void)
             unsigned over = 0;
             for (unsigned i = 0; i < 200u; i++)
             {
-                Pmr171TxCarrier_Reading(0.01f);
+                Pmr171TxCarrier_Reading(0.01f, 0.01f);
                 over += txc_fmpl_p > txc_fmpl_cap(eff);
             }
             const int w36 = find(EV_BK, 0x36, txc_fm_pa36(7, txc_fmpl_cap(eff), 6, 0) & 0xFFFFu, 0);
@@ -500,13 +501,43 @@ int main(void)
             unsigned over = 0;
             for (unsigned i = 0; i < 200u; i++)
             {
-                Pmr171TxCarrier_Reading(0.01f);
+                Pmr171TxCarrier_Reading(0.01f, 0.01f);
                 over += txc_fmpl_p > txc_fmpl_cap(wc[k].cap);
             }
             CHECK(key == 0 && txc_fmpl_on && over == 0 && txc_fmpl_p == txc_fmpl_cap(wc[k].cap),
                   "FM 28.5 MHz, %.0f W set (cap step %u, step set %u), meter blind: key %d, P %u (cap %u), %u over",
                   (double)wc[k].w, wc[k].cap, wc[k].set, key, txc_fmpl_p, txc_fmpl_cap(wc[k].cap), over);
             Pmr171TxCarrier_Abort(rx_tune);
+        }
+        /* pwr-watts-up-2: with power in watts the loop reads meter-fit's watts at x1, not the stock's F. A made-up
+         * drive: the fit reads 12 W where the stock's F reads 0.5 (7.06 W by its x 14.12). 12 W set: the fit's
+         * reading holds P, the stock's would climb it; steps (20 W at step 25): the fit is not read, P climbs */
+        {
+            static const struct { float w, fit; } fc[3] = { { 12.0f, 12.0f }, { 12.0f, NAN }, { -1.0f, 20.0f } };
+            uint16_t p0[3], p1[3];
+            int key = 0;
+            for (unsigned k = 0; k < 3u; k++)
+            {
+                for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 7;
+                ts.dmod_mode = DEMOD_FM;
+                ts.tune = 0;
+                var_a = 2;
+                var_b = 6;
+                pwr_step = 25;
+                pwr_now = 0;
+                w_target = fc[k].w;
+                w_cap = fc[k].w >= 0.0f ? 25 : 0;
+                nev = 0;
+                key |= Pmr171TxCarrier_Key(28500000u);
+                p0[k] = txc_fmpl_p;
+                for (unsigned i = 0; i < 20u; i++)
+                    Pmr171TxCarrier_Reading(0.5f, fc[k].fit);
+                p1[k] = txc_fmpl_p;
+                Pmr171TxCarrier_Abort(rx_tune);
+            }
+            CHECK(key == 0 && p1[0] == p0[0] && p1[1] > p0[1] && p1[2] > p0[2],
+                  "FM 28.5 MHz loop: 12 W set, fit 12 W: P %u to %u (want held); no fit: %u to %u, steps: %u to %u (want up)",
+                  p0[0], p1[0], p0[1], p1[1], p0[2], p1[2]);
         }
         w_target = -1.0f;
         w_cap = 0;

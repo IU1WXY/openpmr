@@ -266,6 +266,11 @@ float Pmr171EepromCal_LoopTargetW(float step_w, float max_w)
     return pwrtab_loop_target_w(&pmr171_pwr_last, pmr171_pwr_last_set, step_w, max_w);
 }
 
+int Pmr171EepromCal_LoopFit(void)
+{
+    return pwrtab_loop_fit(&pmr171_pwr_last, pmr171_pwr_last_set);
+}
+
 uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap)
 {
     return pwrtab_loop_cap_step(&pmr171_pwr_last, pmr171_pwr_last_set, step_cap);

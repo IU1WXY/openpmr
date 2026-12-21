@@ -173,6 +173,9 @@ float pwrtab_loop_target_w(const pwrtab_drive_t *d, uint16_t set_dw, float step_
  * the slot's top, at least 1, and with d->lower never above step_cap. #66 round 7: with power in watts and the table
  * refused, 1 (the lowest), never step_cap. */
 uint8_t pwrtab_loop_cap_step(const pwrtab_drive_t *d, uint16_t set_dw, uint8_t step_cap);
+/* pwr-watts-up-2: 1 when pwrtab_loop_target_w gives the table's watts (power in watts, measured, not refused):
+ * the loop then reads meter-fit's watts at x1, which the table's outside-meter watts match; else 0, the stock's F */
+int pwrtab_loop_fit(const pwrtab_drive_t *d, uint16_t set_dw);
 
 /* pwr-hold-20 (docs/reports/power-watts.md §4; the owner's Q9 and Q11, 16 Dec 2026): until a supply current
  * reading exists, no key-up past the model's hold_dw on any band. No reading exists: the radio has no current

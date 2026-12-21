@@ -402,6 +402,10 @@ int main(void)
         CHECK(txc_fmpl_target_w(1) == 0.8f && txc_fmpl_target_w(25) == 20.0f && txc_fmpl_target_w(0) == 0.0f
               && txc_fmpl_target_w(26) == 0.0f, "loop: target W from the step");
         CHECK(txc_fmpl_meas_w(3.4f) > 47.99f && txc_fmpl_meas_w(3.4f) < 48.01f, "loop: measured x 16 x 30 / 34");
+        /* pwr-watts-up-2: with the table's watts, the loop measures meter-fit's watts; else the stock's F */
+        CHECK(fabsf(txc_fmpl_meas_w(txc_fmpl_reading(0.5f, 12.0f, 1)) - 12.0f) < 1e-3f && txc_fmpl_reading(0.5f, 12.0f, 0) == 0.5f
+              && txc_fmpl_reading(0.5f, NAN, 1) == 0.5f && txc_fmpl_reading(0.5f, -1.0f, 1) == 0.5f,
+              "loop: the reading, fit or the stock's F");
         for (uint16_t from = TXC_FMPL_START; from <= 100u; from += 90u)   /* from below and from above */
         {
             uint16_t p = from, last = 0;

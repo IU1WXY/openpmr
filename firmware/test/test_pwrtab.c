@@ -434,6 +434,12 @@ static void test_watts(void)
     CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 125, 25, &f, &o) == 1);
     CHECK(near(pwrtab_loop_target_w(&o, 125, 20.0f, 20.0f), 12.5f));
     CHECK(near(pwrtab_loop_target_w(&o, 0, 16.0f, 20.0f), 16.0f));       /* PWR-W off: the step's */
+    {   /* pwr-watts-up-2: the loop reads meter-fit's watts exactly when its target is the table's */
+        pwrtab_drive_t r = o;
+        r.st = PWRTAB_FALLING;
+        CHECK(pwrtab_loop_fit(&o, 125) == 1 && pwrtab_loop_fit(&o, 0) == 0 && pwrtab_loop_fit(NULL, 125) == 0
+              && pwrtab_loop_fit(&r, 125) == 0);
+    }
     {   /* fix-66-2 (review-protect finding 1): the loop's cap step: the drive's step rounded up, under the top */
         const uint8_t c = pwrtab_loop_cap_step(&o, 125, 25);
         CHECK(o.step > 1.0f && o.step < (float)o.top_step && (float)c >= o.step && (float)c < o.step + 1.0f && c <= o.top_step);
@@ -454,6 +460,7 @@ static void test_watts(void)
     CHECK(pwrtab_tx_factor(P6, 2, &t, 0, tab, 4, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY, 150, 25, &f, &o) == 1);
     CHECK(near(pwrtab_loop_target_w(&o, 150, 4.0f, 20.0f), 4.0f));
     CHECK(near(pwrtab_loop_target_w(NULL, 150, 4.0f, 20.0f), 4.0f));
+    CHECK(pwrtab_loop_fit(&o, 150) == 0);                                /* pwr-watts-up-2: not measured, the stock's F */
 }
 
 /* #53 review point 2, review of 0c30e230 on #66 blocking 2: a point is stored only by its save, as the rows

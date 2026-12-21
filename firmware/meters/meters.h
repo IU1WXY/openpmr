@@ -188,6 +188,8 @@ typedef struct {
     float trip_swr, trip_fwd_w;    /* tx-vu-4: what the SWR trip and the watt limit take (meters_feed_pwr_trip) */
     float trip_fwd_x1_w;           /* swr-trip-2: the larger fwd_x1_w of the two trims, for the SWR time's floor */
     float loop_fwd_w;              /* fm-10m: forward W at scale x1 (the stock's F), for the FM power loop */
+    float loop_fit_w;              /* pwr-watts-up-2: meter-fit's curve watts at scale x1, for the loop with power in
+                                    * watts; NaN where the row has no curve (V/UHF, a row without one) */
     uint32_t last_ms;              /* meters_tick: the last read, or the first tick */
     bool ticking;
     uint16_t meter_scale;          /* tx-meter: METERS_SCALE_*, the glue sets it from the setting (store id 988); meter-fit-2: on a row with a counts curve it trims the shown watts only */

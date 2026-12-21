@@ -268,13 +268,15 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
         b = &nb;
     }
     meters_power_scaled(b, fa, ra, sensor_null, coupling, fwd_scale, m->meter_scale, &m->pwr);
+    /* fm-10m: the FM loop takes 14.12 x F, never the scale's watts; pwr-watts-up-2: and, for power in watts, the
+     * curve's watts at x1 (meter-fit without the user's meter scale), NaN where the row has no curve */
+    meters_power_t ld;
     if (m->meter_scale == METERS_SCALE_DEFAULT)
-        m->loop_fwd_w = m->pwr.fwd_w;
-    else {
-        meters_power_t x1;         /* fm-10m: the FM loop takes 14.12 x F, never the scale's watts */
-        meters_power_scaled(b, fa, ra, sensor_null, coupling, fwd_scale, METERS_SCALE_DEFAULT, &x1);
-        m->loop_fwd_w = x1.fwd_w;
-    }
+        ld = m->pwr;
+    else
+        meters_power_scaled(b, fa, ra, sensor_null, coupling, fwd_scale, METERS_SCALE_DEFAULT, &ld);
+    m->loop_fwd_w = ld.fwd_w;
+    m->loop_fit_w = b->fwd_curve_a > 0.0f ? ld.shown_w : NAN;
     if (other_scale != fwd_scale)
         meters_power_scaled(b, fa, ra, sensor_null, coupling, other_scale, m->meter_scale, &m->pwr_other);
     else

@@ -85,6 +85,8 @@ uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void);
 float Pmr171EepromCal_LoopTargetW(float step_w, float max_w);
 /* fix-66-2: the 28 MHz FM loop's cap step, pwrtab_loop_cap_step on the last drive worked out */
 uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap);
+/* pwr-watts-up-2: 1 when the loop's target is the table's watts (pwrtab_loop_fit): the loop reads meter-fit's watts */
+int Pmr171EepromCal_LoopFit(void);
 /* power-steps-3: 1 when the power is steps 1-25: eepromcal_power_steps of the board's model, else the TX row's (a model not read too) */
 int Pmr171EepromCal_PowerSteps(void);
 /* power-steps: the step held to the stock's power range (eepromcal_hfp_step), the step itself when not loaded */

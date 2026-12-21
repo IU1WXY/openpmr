@@ -463,6 +463,11 @@ uint8_t pwrtab_loop_cap_step(const pwrtab_drive_t *d, uint16_t set_dw, uint8_t s
     return (uint8_t)c;
 }
 
+int pwrtab_loop_fit(const pwrtab_drive_t *d, uint16_t set_dw)
+{
+    return set_dw != 0u && d && !loop_refused(d) && d->measured && (d->st == PWRTAB_OK || d->st == PWRTAB_MAX);
+}
+
 float pwrtab_loop_target_w(const pwrtab_drive_t *d, uint16_t set_dw, float step_w, float max_w)
 {
     if (set_dw != 0u && d && loop_refused(d))

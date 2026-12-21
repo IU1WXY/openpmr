@@ -133,6 +133,10 @@ uint16_t txc_fmpl_held(uint16_t p, uint8_t step_set, uint8_t step_now, float fwd
  * target_w, held to txc_fmpl_cap(cap_step). In steps the glue passes the step set's target and the lower of the
  * step set and the step in effect, which is txc_fmpl_held; with power in watts, pwrtab_loop_cap_step's. */
 uint16_t txc_fmpl_held_w(uint16_t p, float target_w, uint8_t cap_step, float fwd_w, int fresh);
+/* pwr-watts-up-2: the loop's reading. With the target the power table's watts (fit), meter-fit's curve watts at
+ * x1 (fit_w) as the F that txc_fmpl_meas_w takes back to them; else, or fit_w not a number (no curve), the stock's
+ * F (fwd_w), as before */
+float    txc_fmpl_reading(float fwd_w, float fit_w, int fit);
 /* The CW carrier offset added to the BK4819's TX frequency, the stock's 0x080454a8(1). The stock shifts by the
  * sidetone in the SHIFT modes (cw_offset_mode 6-8); cw-fix: 0 in every mode, the carrier on the dial (the
  * owner's yes, 17 Dec 2026), since CW's baseband no longer holds the pitch (txc_cw_envelope). */
