@@ -65,6 +65,10 @@ pub const PTT_LAPSE: Duration = Duration::from_millis(1000);
 pub const PTT_REPEAT: Duration = Duration::from_millis(250);
 const ROUTE_AGE: Duration = Duration::from_secs(5);
 const REPLY_WAIT: Duration = Duration::from_millis(1000);
+/// What HubLink waits for; the rest (METERS, SPECTRUM, PONG) never reaches its queue.
+const LINK_READS: &[u8] = &[t::STATE, t::SETTING, t::PTT_STATE, t::ERROR];
+/// HubLink's queue: frames past it are dropped, so an idle client can't grow it (each request drains it first).
+const LINK_QUEUE: usize = 64;
 
 /// What a client without the lend may send: reads, and the session's own frames. PTT off too (`may_send`).
 const READS: &[u8] = &[
@@ -540,6 +544,19 @@ impl Hub {
         let g = lock(&self.inner);
         g.access == CONTROL && g.lend(id)
     }
+    /// One repeat of the key-up this client holds: PTT on, as its own PTT frame. False, with nothing sent, once that
+    /// key-up is over: the radio's PTT_STATE off, any client's unkey (the page's PTT 0 too), this client's control
+    /// gone, or the hub closed or lost. Checked and sent under one lock, so no repeat goes after the unkey.
+    pub fn repeat_ptt(&self, id: u32) -> bool {
+        let now = (self.clock)();
+        let mut g = lock(&self.inner);
+        if g.closed || g.keyed_by != Some(id) || g.access != CONTROL || !g.lend(id) {
+            return false;
+        }
+        g.client_frame(id, Frame { ty: t::PTT, seq: 0, payload: vec![1] }, now, &self.policy);
+        g.drop_gone();
+        g.keyed_by == Some(id)
+    }
     pub fn holder(&self) -> Option<Holder> { lock(&self.inner).holder }
     pub fn on_air(&self) -> bool { lock(&self.inner).on_air }
     /// The latest METERS payload and its age.
@@ -682,14 +699,16 @@ impl HubLink {
                 }
             }
         }
-        // Keyed: PTT on every 250 ms until rigctld unkeys, as the page's PttKeepAlive does.
+        // Keyed: PTT on every 250 ms until rigctld unkeys or the key-up ends (`Hub::repeat_ptt`), as the page's
+        // PttKeepAlive does. One repeat at a time: one left from an earlier key-up stops first.
+        m.stop_keep();
         let flag = Arc::new(Mutex::new(true));
         m.keep = Some(flag.clone());
         let (hub, id) = (m.hub.clone(), m.id);
         let _ = std::thread::Builder::new().name("hub-ptt".into()).spawn(move || loop {
             std::thread::sleep(PTT_REPEAT);
             let on = lock(&flag);
-            if !*on || !hub.from_client(id, &frame(t::PTT, 0, &[1])) {
+            if !*on || !hub.repeat_ptt(id) {
                 break;
             }
         });
@@ -702,11 +721,14 @@ impl Link for HubLink {
         let hub = lock(&self.slot).clone().ok_or(LinkErr::Link)?;
         let mut g = lock(&self.mine);
         if g.as_ref().map_or(true, |m| !Arc::ptr_eq(&m.hub, &hub)) {
-            let (tx, rx) = mpsc::channel();
+            let (tx, rx) = mpsc::sync_channel(LINK_QUEUE);
             let sink: Sink = Box::new(move |d| match d {
                 Delivery::Bytes(b) => {
                     let mut dec = Decoder::default();
-                    dec.feed(&b, Instant::now()).into_iter().all(|f| tx.send(f).is_ok())
+                    dec.feed(&b, Instant::now())
+                        .into_iter()
+                        .filter(|f| LINK_READS.contains(&f.ty))
+                        .all(|f| !matches!(tx.try_send(f), Err(mpsc::TrySendError::Disconnected(_))))
                 }
                 Delivery::Lost(_) => true,
             });

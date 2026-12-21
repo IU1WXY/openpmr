@@ -29,6 +29,8 @@ struct Radio {
     base: Instant,
     access_on_hello: u8,
     keyed: bool,
+    /// A trip: PTT on is ignored until the test clears it.
+    latched: bool,
     last_ptt: u64,
     last_rx: u64,
     closed: bool,
@@ -47,6 +49,7 @@ impl Radio {
             base,
             access_on_hello,
             keyed: false,
+            latched: false,
             last_ptt: 0,
             last_rx: 0,
             closed: false,
@@ -92,6 +95,7 @@ impl Radio {
                     }
                     Some((t::STATE, self.state()))
                 }
+                t::PTT if p[0] != 0 && self.latched => None,
                 t::PTT if p[0] != 0 => {
                     self.last_ptt = now;
                     if self.keyed {
@@ -419,4 +423,128 @@ fn rigctld_through_the_hub_keys_with_repeats_and_unkeys() {
     srv.stop();
     stop.store(true, Ordering::Relaxed);
     server_thread.join().unwrap();
+}
+
+/// A live radio (its own thread, the real clock), the page as a client, and rigctld's HubLink.
+struct Live {
+    radio: Arc<Mutex<Radio>>,
+    hub: Arc<Hub>,
+    page: Got,
+    link: Arc<HubLink>,
+    stop: Arc<AtomicBool>,
+    th: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Live {
+    fn new() -> Live {
+        let radio = Arc::new(Mutex::new(Radio::new(Arc::new(Instant::now), CONTROL)));
+        let hub = Hub::new(lock(&radio).writer(), Arc::new(Instant::now), Box::new(allow_all));
+        let page = Got::attach(&hub, Role::Local);
+        let link = Arc::new(HubLink::with_slot(Arc::new(Mutex::new(Some(hub.clone())))));
+        page.send(&hub, t::HELLO, 1, &[1, 6, 0, 4, 0]);
+        let stop = Arc::new(AtomicBool::new(false));
+        let (r, h, s) = (radio.clone(), hub.clone(), stop.clone());
+        let th = std::thread::spawn(move || {
+            while !s.load(Ordering::Relaxed) {
+                h.tick();
+                lock(&r).serve(&h);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        let t0 = Instant::now();
+        while !hub.session_open() && t0.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(hub.session_open());
+        Live { radio, hub, page, link, stop, th: Some(th) }
+    }
+    /// The radio ends TX by itself (a trip, the TX timer) and stays latched.
+    fn trip(&self) {
+        let mut r = lock(&self.radio);
+        r.keyed = false;
+        r.latched = true;
+        self.hub.from_radio(&frame(t::PTT_STATE, 0, &[0, 4, 0]));
+    }
+    fn ons(&self) -> usize { lock(&self.radio).count(t::PTT, Some(1)) }
+    /// No PTT on reaches the radio from 300 ms on, for 600 ms: no repeat is left running.
+    fn no_repeats(&self) -> bool {
+        std::thread::sleep(Duration::from_millis(300));
+        let n = self.ons();
+        std::thread::sleep(Duration::from_millis(600));
+        self.ons() == n
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(th) = self.th.take() {
+            let _ = th.join();
+        }
+    }
+}
+
+#[test]
+fn a_second_key_up_after_the_radio_ended_tx_leaves_one_repeat_and_t0_ends_it() {
+    let l = Live::new();
+    assert!(l.link.call(Op::Ptt { on: true }).is_ok());
+    l.trip(); // the radio ended TX: on_air goes false while the first repeat thread is asleep
+    lock(&l.radio).latched = false;
+    assert!(l.link.call(Op::Ptt { on: true }).is_ok()); // a re-assert with no T 0 between
+    assert!(lock(&l.radio).keyed);
+    assert!(l.link.call(Op::Ptt { on: false }).is_ok());
+    assert!(l.no_repeats(), "a PTT repeat went on after T 0");
+    assert!(!lock(&l.radio).keyed);
+}
+
+#[test]
+fn the_radios_ptt_state_off_stops_the_repeat() {
+    let l = Live::new();
+    assert!(l.link.call(Op::Ptt { on: true }).is_ok());
+    l.trip();
+    assert!(l.no_repeats(), "repeats went on after the radio's PTT_STATE off, holding its latch");
+}
+
+#[test]
+fn the_page_unkeys_a_rigctld_key_up() {
+    let l = Live::new();
+    assert!(l.link.call(Op::Ptt { on: true }).is_ok());
+    l.page.send(&l.hub, t::PTT, 9, &[0]); // the person at the computer unkeys from the page
+    assert!(l.no_repeats(), "the repeat re-keyed after the page's PTT 0");
+    assert!(!lock(&l.radio).keyed);
+}
+
+#[test]
+fn losing_control_stops_the_repeat() {
+    let l = Live::new();
+    assert!(l.link.call(Op::Ptt { on: true }).is_ok());
+    l.hub.from_radio(&frame(t::ACCESS, 0, &[LISTEN, REASON_TAKEN_BACK])); // the radio's operator took it back
+    assert!(l.no_repeats(), "repeats went on with the app's control gone");
+}
+
+#[test]
+fn the_page_taking_control_back_stops_the_repeat() {
+    let l = Live::new();
+    assert!(l.link.call(Op::Ptt { on: true }).is_ok());
+    l.page.send(&l.hub, t::CONTROL, 9, &[0]); // the page gives the radio's control back: every key-up ends
+    assert!(l.no_repeats(), "repeats went on after the page gave control back");
+}
+
+#[test]
+fn a_lost_hub_stops_the_repeat_thread() {
+    let l = Live::new();
+    assert!(l.link.call(Op::Ptt { on: true }).is_ok());
+    l.hub.lost("unplugged".into());
+    assert!(!l.hub.repeat_ptt(lock(&l.link.mine).as_ref().unwrap().id));
+    assert!(l.no_repeats());
+}
+
+#[test]
+fn an_idle_rigctld_link_queues_no_meters() {
+    let l = Live::new();
+    assert!(l.link.call(Op::State).is_ok());
+    for _ in 0..500 {
+        l.hub.from_radio(&frame(t::METERS, 0, &[0; 12]));
+    }
+    assert_eq!(lock(&l.link.mine).as_ref().unwrap().rx.try_iter().count(), 0);
 }
