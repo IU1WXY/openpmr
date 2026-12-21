@@ -10,6 +10,7 @@
 #include "uhsdr_keypad.h"
 #include "pmr171_full_pins.h"
 #include "pmr171_keys_glue.h"
+#include "pmr171_power_glue.h"
 #include "keys.h"
 #include "pmr171_fwupdate_glue.h"
 #if defined(PMR171_CAT)
@@ -71,11 +72,13 @@ static int km_read(void *ctx, unsigned line)
     }
 }
 
-/* Direct inputs: 0 PC8 is not set up and reads as released. */
+/* Direct inputs: 0 PC8, the Power key, set up and read by the power glue (keys-fix: its
+ * short press reaches the key map, the next meter; the 3 s off stays the power glue's). */
 static int km_direct(void *ctx, unsigned input)
 {
     (void)ctx;
     switch (input) {
+    case 0: return Pmr171Power_KeyDown();
     case 1: return (GPIOB->IDR & GPIO_PIN_2) == 0;
     case 2: return (GPIOG->IDR & GPIO_PIN_9) == 0;
     default: return 0;
