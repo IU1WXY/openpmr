@@ -89,4 +89,4 @@ The owner, 3 Dec 2026: "push daily updates on the github after release until the
 
 ## When
 
-1.0 is aimed at 31 Dec 2026, after the 1-week clean window above (the owner, 21 Dec 2026). Power steps 26-30 go into 1.0 only after Aram's harmonics check (the owner, 21 Dec 2026). Until 21 Dec this section said there was no date until the first key-ups on our build.
+1.0 comes after the 1-week clean window above. Power steps 26-30 go into 1.0 only after Aram's harmonics check (the owner, 21 Dec 2026).
