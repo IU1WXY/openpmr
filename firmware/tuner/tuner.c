@@ -852,6 +852,21 @@ void tun_rly_dead(tun_rly_t *r)
     r->tries = 0;
 }
 
+_Bool tun_rly_unknown(const tun_rly_t *r, _Bool rest_due)
+{
+    return rest_due || (r->failed == TUN_RLY_DEAD && (r->known & TUN_RLY_ALL) != TUN_RLY_ALL);
+}
+
+_Bool tun_rly_retry(tun_rly_t *r)
+{
+    if (r->failed != TUN_RLY_DEAD || (r->known & TUN_RLY_ALL) == TUN_RLY_ALL)
+        return 0;
+    r->failed = TUN_RLY_FALLBACK;
+    r->want = r->safe;
+    r->tries = 0;
+    return 1;
+}
+
 tun_gate_t tun_key_gate(tun_kwait_t *w, uint32_t now_ms, _Bool quiet, _Bool due, uint32_t limit_ms)
 {
     if (quiet && !due) {

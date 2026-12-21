@@ -198,7 +198,8 @@ static uint32_t tx_hz(void)
 _Static_assert(PMR171_TUNER_GO == (int)TUN_GATE_GO && PMR171_TUNER_WAIT == (int)TUN_GATE_WAIT &&
                PMR171_TUNER_LATE == (int)TUN_GATE_LATE, "the gate's values");
 static tun_kwait_t kwait;
-static uint8_t rly_failed_said;
+static uint8_t rly_failed_said, rly_retry_set;
+static uint32_t rly_retry_ms;
 static int sweep_running(void);
 static int recall_due(uint32_t hz)
 {
@@ -214,7 +215,24 @@ int Pmr171Tuner_KeyGate(void)
         (void)expander_relay_rest(&pmr171_expanders);
 #endif
     if (!inited)
-        return PMR171_TUNER_GO;
+        return PMR171_TUNER_GO;   /* no tuner on this model and variant (tun_layout): never refused here */
+#ifdef PMR171_TUNER_RELAYS
+    const int rest_due = pmr171_expanders.rest_due != 0;
+#else
+    const int rest_due = 0;
+#endif
+    /* relay-gate (#227 review; the owner, 21 Dec 2026): the relays' state not known: refused until a write goes
+     * through and every relay is known.  Meanwhile each tick writes a due rest again (rly_step), and a refused
+     * key-up, at most once per TUN_RLY_RETRY_MS, sends a stopped planner back to the bypass (tun_rly_retry). */
+    if (tun_rly_unknown(&rly, rest_due != 0)) {
+        if (!rly_retry_set || (uint32_t)(last_ms - rly_retry_ms) >= TUN_RLY_RETRY_MS) {
+            rly_retry_set = 1;
+            rly_retry_ms = last_ms;
+            (void)tun_rly_retry(&rly);
+        }
+        kwait.on = 0;
+        return PMR171_TUNER_UNKNOWN;
+    }
     const int due = TUN_RELAYS_ON && !tuning && !pend_start && rly.failed == TUN_RLY_OK && recall_due(tx_hz());
     return (int)tun_key_gate(&kwait, last_ms, rly_quiet(), due, tun_key_wait_ms(tn.cfg.settle_ms));
 }

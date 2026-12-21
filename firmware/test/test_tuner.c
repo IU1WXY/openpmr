@@ -1181,6 +1181,26 @@ int main(void)
         R.want = 0x0FFFFu;   /* a recall after it */
         tun_rly_step(&R, 1, &a);
         CHECK(a.kind == TUN_RLY_NONE && !tun_rly_busy(&R), "given up: no coil driven, nothing to move");
+        {   /* relay-gate: stopped with relays not known: the state is unknown; a retry goes back to the bypass */
+            tun_rly_t D = R, F = R, K;
+            CHECK(tun_rly_unknown(&D, 0) && tun_rly_unknown(&D, 1), "relay-gate: stopped, relays not known: unknown");
+            CHECK(tun_rly_retry(&D) && D.failed == TUN_RLY_FALLBACK && D.want == D.safe && D.tries == 0 && tun_rly_busy(&D),
+                  "relay-gate: a retry sends the relays to the bypass again");
+            unsigned n = 0;
+            while (tun_rly_busy(&D) && n < 200u) { tun_rly_step(&D, 1, &a); tun_rly_done(&D, &a, 1); n++; }
+            CHECK(D.known == TUN_RLY_ALL && D.latched == D.safe && !tun_rly_unknown(&D, 0) && !tun_rly_retry(&D),
+                  "relay-gate: the writes went through: every relay known, the gate lifts, nothing to retry");
+            CHECK(tun_rly_unknown(&D, 1), "relay-gate: a rest write still due: unknown");
+            CHECK(tun_rly_retry(&F), "relay-gate: retry");
+            for (n = 0; F.failed != TUN_RLY_DEAD && n < 50u; n++) { tun_rly_step(&F, 1, &a); tun_rly_done(&F, &a, 0); }
+            CHECK(F.failed == TUN_RLY_DEAD && n == TUN_RLY_TRIES && tun_rly_unknown(&F, 0),
+                  "relay-gate: a retry that fails stops again, still unknown");
+            memset(&K, 0, sizeof K);
+            tun_rly_startup(&K);
+            CHECK(!tun_rly_unknown(&K, 0), "relay-gate: relays known at rest (the tuner off or on): never refused");
+            tun_rly_dead(&K);
+            CHECK(!tun_rly_unknown(&K, 0) && !tun_rly_retry(&K), "relay-gate: stopped with every relay known: not refused");
+        }
         tun_rly_age(&R, TUN_SETTLE_DEFAULT_MS);
         CHECK(tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "given up: the key-up no longer waits on it");
         tun_rly_t S; memset(&S, 0, sizeof S);

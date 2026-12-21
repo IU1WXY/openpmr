@@ -359,6 +359,15 @@ uint32_t tun_tx_hz(uint32_t tx_dial_hz, _Bool keyed, int32_t xit_hz, int32_t cw_
 #define TUN_RLY_TRIES 3u
 enum { TUN_RLY_OK, TUN_RLY_FALLBACK, TUN_RLY_DEAD };
 void     tun_rly_dead(tun_rly_t *r);
+/* relay-gate (#227 review; the owner, 21 Dec 2026): the relays' state can't be confirmed: the planner stopped
+ * (TUN_RLY_DEAD) with a relay not known, or a relay row's rest write still due (the expander's rest_due).  Every
+ * key-up is refused while it holds.  tun_rly_retry sends a stopped planner with a relay not known back to the
+ * bypass (TUN_RLY_FALLBACK, TUN_RLY_TRIES tries anew; failing, it stops again); 1 when it did.  The glue calls
+ * it at a refused key-up, at most once per TUN_RLY_RETRY_MS. */
+#define TUN_RLY_ALL      ((1u << TUN_RLY_N) - 1u)
+#define TUN_RLY_RETRY_MS 1000u
+_Bool    tun_rly_unknown(const tun_rly_t *r, _Bool rest_due);
+_Bool    tun_rly_retry(tun_rly_t *r);
 /* fix-104-1 (#104 review, point 2): the key-up's wait.  GO: key now; WAIT: not yet, the request stays set;
  * LATE: waited limit_ms since the first WAIT: refuse it.  quiet: no relay to move, no coil held, settled;
  * due: the match for the TX frequency is still to be switched in (tun_recall_due).  A wait not asked about
