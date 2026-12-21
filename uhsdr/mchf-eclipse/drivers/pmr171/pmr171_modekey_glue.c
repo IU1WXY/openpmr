@@ -23,7 +23,10 @@
 _Static_assert(UK_ID_MODE_KEYS == EEPROM_PMR171_MODE_KEYS, "the MODE key's id");
 _Static_assert(PMR171_MODE_KEYS_DEF == UK_MODE_KEYS_DEF && PMR171_MODE_KEYS_ALL == UK_MODE_KEYS_ALL, "the press list's bits");
 
-static uint8_t sb_mem[UK_MODES];           /* sideband-free: each mode's last sideband (uk_sb_*), RAM only */
+static uint8_t sb_mem[UK_MODES];           /* sideband-free: each mode's last sideband (uk_sb_*) */
+uint16_t pmr171_sb_keep[PMR171_SB_KEEP_IDS];   /* sb-poweroff: sb_mem saved with the settings (992-994, uk_sb_keep) */
+_Static_assert(UK_SB_KEEP_IDS == PMR171_SB_KEEP_IDS && EEPROM_PMR171_SB_KEEP + PMR171_SB_KEEP_IDS <= EEPROM_FIRST_UNUSED,
+               "the kept sidebands' store ids");
 static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV on its start side, not a pick (the table's LSB at 3845,
                                                    * 3735, 7171 kHz, USB elsewhere, until the user's first pick);
                                                    * UK_MODES none */
@@ -89,6 +92,7 @@ unsigned Pmr171ModeKey_Now(void)
     if (lsb >= 0 && !(h == sb_auto && lsb == sb_auto_lsb))
     {   /* a flip by any way in (STATE_SET, CAT, UHSDR's menu) is the mode's pick; SSTV's start side isn't one */
         uk_sb_note(sb_mem, h, lsb);
+        uk_sb_keep(pmr171_sb_keep, sb_mem);   /* sb-poweroff: and saved at power off */
         sb_auto = UK_MODES;
     }
     return h;
@@ -121,6 +125,14 @@ void Pmr171ModeKey_DigiStart(void)
 {
     if (ts.digital_mode == DigitalMode_RTTY) sb_start(UK_MD_RTTY);
     else if (ts.digital_mode == DigitalMode_BPSK) sb_start(UK_MD_PSK);
+}
+
+/* sb-poweroff: after the settings load (UiConfiguration_LoadEepromValues), the picks saved at power off back in
+ * sb_mem, and a start in RTTY or PSK on its own pick: USB when none is saved (a new store, a settings reset) */
+void Pmr171ModeKey_SbLoad(void)
+{
+    uk_sb_restore(sb_mem, pmr171_sb_keep);
+    if (ts.dmod_mode == DEMOD_DIGI) Pmr171ModeKey_DigiStart();
 }
 
 /* sideband-free part 3: mode was flipped to side flip (1 LSB, 0 USB), written where UHSDR keeps it; the demod to set */
@@ -156,6 +168,7 @@ int Pmr171ModeKey_Set(unsigned m)
     if (flip >= 0)
     {   /* sideband-free: LSB or USB picked in a mode that keeps itself: the sideband flips, mode and dial stay */
         uk_sb_note(sb_mem, was, flip);
+        uk_sb_keep(pmr171_sb_keep, sb_mem);   /* sb-poweroff */
         sb_auto = UK_MODES;
         UiDriver_SetDemodMode(sb_set(was, flip));
         return 1;

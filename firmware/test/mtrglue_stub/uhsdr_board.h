@@ -79,6 +79,7 @@ void RadioManagement_SwitchTxRx(uint8_t mode, bool tune);
 bool RadioManagement_SetPowerLevel(uint8_t band, uint8_t level);
 uint8_t RadioManagement_GetBand(uint32_t hz);
 uint8_t RadioManagement_PowerLevelMin(void);
+uint8_t RadioManagement_PowerStepSet(void);   /* meter-sync: master's txprotect glue (fix-134-1) */
 void Board_SetPaBiasValue(uint32_t v);
 void Board_EnableTXSignalPath(bool on);
 bool Board_PttDahLinePressed(void);
