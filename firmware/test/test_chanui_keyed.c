@@ -306,14 +306,14 @@ static void c_scan_vfo_txoff(void)   /* review-260c 1: a memory scan from the VF
         chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
         next_out = (struct scan_out){ .active = true, .retune = true, .mem = 9, .hz = 147000000u, .mode = 2 };
         tick();
-        CHECK(cui.state == CUI_VFO && cui.on == 9 && Pmr171ChanUi_TxOff() == off);
+        CHECK(cui.state == CUI_VFO && cui.on == 9 && chanui_tx_off(&cui) == off);
         CHECK(Pmr171ChanUi_KeyUpWait());
         asked();
         next_out = (struct scan_out){ .active = false, .mem = 9, .stop = SCAN_STOP_PTT };
         tick();
         CHECK(!cui.scanning && !Pmr171ChanUi_KeyUpWait() && ts.ptt_req && cui.state == CUI_VFO);
         CHECK(cui.on == 9 && df.tune_new == 147000000u && ts.dmod_mode == 2 && vfo_other.dial_value == 147600000u);
-        CHECK(Pmr171ChanUi_TxOff() == off);                         /* the handler refuses on it (rm:1569), or keys */
+        CHECK(chanui_tx_off(&cui) == off);                         /* the handler refuses on it (rm:1569), or keys */
         CHECK(ts.power_level == CHANUI_POWERS - 4u);                /* at 9's stored power */
     }
 }
@@ -325,14 +325,14 @@ static void c_look_gone(void)   /* review-260c 2: a look return to a channel emp
     const uint8_t pw = ts.power_level;
     next_out = (struct scan_out){ .active = true, .retune = true, .mem = 9, .hz = 147000000u, .mode = 2 };
     tick();                                                         /* the look on the priority channel 9 */
-    CHECK(df.tune_new == 147000000u && ts.dmod_mode == 2 && Pmr171ChanUi_TxOff());
+    CHECK(df.tune_new == 147000000u && ts.dmod_mode == 2 && chanui_tx_off(&cui));
     ROM[5].rx_hz = 0;                                               /* 5 cleared during the look */
     asked();
     next_out = (struct scan_out){ .active = false, .retune = true, .hz = 146520000u, .mode = 5, .mem = 5, .stop = SCAN_STOP_PTT };
     tick();
     CHECK(!cui.scanning && ts.ptt_req);
     CHECK(df.tune_new == 146520000u && ts.dmod_mode == 5);          /* not the priority channel's */
-    CHECK(!Pmr171ChanUi_TxOff() && ts.power_level == pw);           /* nor its TX row or power */
+    CHECK(!chanui_tx_off(&cui) && ts.power_level == pw);           /* nor its TX row or power */
 }
 static void c_cat_sweep(void)   /* review-260c 3: a CAT 0x42 held in TX, the SWR sweep's own step: still acts at RX */
 {
