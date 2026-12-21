@@ -473,7 +473,7 @@ int main(void)
         CHECK(bad == 0 && badlow == 0 && badblind == 0, "fm-10m: guarded loop: %u over the cap, %u steps 1-2 off level 0, %u blind not at the cap",
               bad, badlow, badblind);
         CHECK(txc_fmpl_cap(0) == TXC_FMPL_FLOOR && txc_fmpl_cap(1) == TXC_FMPL_FLOOR && txc_fmpl_cap(2) == TXC_FMPL_FLOOR
-              && txc_fmpl_cap(3) == 12u && txc_fmpl_cap(13) == 52u && txc_fmpl_cap(25) == 100u && txc_fmpl_cap(26) == TXC_FMPL_FLOOR,
+              && txc_fmpl_cap(3) == 12u && txc_fmpl_cap(13) == 52u && txc_fmpl_cap(25) == 100u && txc_fmpl_cap(31) == TXC_FMPL_FLOOR,   /* steps-30: 26-30 as 25 */
               "fm-10m: the cap, 100 x step / 25, at least the floor");
         /* must move: where the loop's measure is the real W, every step under its cap settles within 20 %%,
          * and on the very same readings as the stock's loop */
