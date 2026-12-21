@@ -459,6 +459,25 @@ void uk_sb_note(uint8_t *mem, unsigned m, int lsb)
     if (uk_sb_mode(m)) mem[m] = lsb ? 2u : 1u;
 }
 
+_Static_assert(UK_SB_KEEP_IDS * 8u >= UK_MODES, "the kept sidebands' ids");
+
+void uk_sb_keep(uint16_t *keep, const uint8_t *mem)
+{
+    for (unsigned i = 0; i < UK_SB_KEEP_IDS; i++) keep[i] = 0;
+    for (unsigned m = 0; m < UK_MODES; m++)
+        if (uk_sb_mode(m) && (mem[m] == 1u || mem[m] == 2u))
+            keep[m / 8u] |= (uint16_t)((unsigned)mem[m] << (2u * (m % 8u)));
+}
+
+void uk_sb_restore(uint8_t *mem, const uint16_t *keep)
+{
+    for (unsigned m = 0; m < UK_MODES; m++)
+    {
+        const unsigned v = ((unsigned)keep[m / 8u] >> (2u * (m % 8u))) & 3u;
+        mem[m] = uk_sb_mode(m) && (v == 1u || v == 2u) ? (uint8_t)v : 0u;
+    }
+}
+
 int uk_sb_flip(unsigned was, int lsb_now, unsigned m)
 {
     if (!uk_sb_mode(was) || (m != UK_MD_LSB && m != UK_MD_USB)) return -1;
