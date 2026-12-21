@@ -17,8 +17,12 @@ Branch `screens-fix`, from master 55747a5f. Brief: `screens-fix` (the sitting of
 - The heat note's words: "PA HOT: POWER TO LOWEST", upper case as the other protection notes.
 - The heat note goes before the watt pass note when both hold (both mean the lowest step).
 
-## Tests (on 339f344a)
-- Pending.
+## Tests
+- None run. The build (`tools/build-uhsdr.sh firmware-pmr171`, started 01:42 UTC on 339f344a) waited on the build lock behind merge check check-198 (running since 01:40 UTC, one more queued) and was stopped at 01:56 UTC by its process group, checked gone, to leave nothing waiting on the lock within the call budget. So the code is not compiled yet: not known whether it builds clean.
+- Panelsim not run: a merge check was running the whole time (brief: heavy runs wait).
+- No host test covers these glue files; no host test file changed.
 
 ## Next
-- Build result and panelsim scenes `text`, `ft8`, `fdvtx`, `js8`; then the draft PR.
+1. `tools/build-uhsdr.sh firmware-pmr171` on the branch's last commit; fix any error or warning in the changed files.
+2. Panelsim scenes `text`, `ft8`, `fdv`, `fdvtx`, `js8`, `js8tx` (`tools/panelsim`): check the strip's right side (volts, T) and the red TX in the keyed scenes; `fdvtx` and `js8tx` must still pass their boxes.
+3. On the radio, receive only: open the PA panel, let a note show (any, for example A=B while keyed is not needed: a refused key-up's note), and check the panel comes back after 1 s.
