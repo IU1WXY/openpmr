@@ -313,6 +313,9 @@
     if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= 25) setState({ power_step: n }); return; } // power-steps
     const w = parseFloat(ui.power.value); if (w > 0) setState({ power_dw: Math.round(w * 10) });
   };
+  // rigctl.js: other programs through the app's rigctld server, keyed through the same PTT path as the button
+  window.pmrRig = { session: () => session, control: () => !!control(),
+    ptt: on => { if (on) pressPtt(); else releasePtt(); return !!(session && session.keep.held) === on; } };
   window.pmrTune = { may: () => !!control(), set: f => setState(f), now: () => (state ? { hz: state.rx_hz, mode: state.mode } : null) };   // spots and tune links (spots-ui.js): only with control, never PTT
   ui.up.onclick = () => tune(1);
   ui.down.onclick = () => tune(-1);

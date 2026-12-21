@@ -1,0 +1,428 @@
+// rigctld.rs on a fake link: each command, its mapping onto the link and Hamlib's error codes; the server over TCP,
+// a client that drops while keyed, the page bridge, and Hamlib's own rigctl (model 2) when it is installed.
+use super::*;
+use std::io::{BufRead, BufReader, Write};
+use std::time::Instant;
+
+/// A radio behind the link: STATE as the firmware keeps it, the latest METERS, the tuner row, and every op asked.
+struct Fake {
+    st: Mutex<Answer>,
+    meters: Mutex<Answer>,
+    tuner: Mutex<i32>,
+    ops: Mutex<Vec<Op>>,
+    fail: Mutex<Option<LinkErr>>,
+    refuse: Mutex<Option<u8>>,
+}
+
+fn fake() -> Arc<Fake> {
+    Arc::new(Fake {
+        st: Mutex::new(Answer {
+            rx_hz: Some(14_074_000),
+            tx_hz: Some(14_074_000),
+            mode: Some(7),
+            flags: Some(0),
+            filter_hz: Some(3000),
+            power_step: Some(10),
+            ..Default::default()
+        }),
+        meters: Mutex::new(Answer {
+            signal_dbm_x10: Some(-930),
+            fwd_dw: Some(0),
+            swr_x100: Some(0),
+            age_ms: Some(200),
+            ..Default::default()
+        }),
+        tuner: Mutex::new(1),
+        ops: Mutex::new(Vec::new()),
+        fail: Mutex::new(None),
+        refuse: Mutex::new(None),
+    })
+}
+
+impl Link for Fake {
+    fn call(&self, op: Op) -> Result<Answer, LinkErr> {
+        self.ops.lock().unwrap().push(op.clone());
+        if let Some(e) = self.fail.lock().unwrap().clone() {
+            return Err(e);
+        }
+        let mut st = self.st.lock().unwrap();
+        match op {
+            Op::State => Ok(st.clone()),
+            Op::SetState { fields: f } => {
+                let split = st.flags.unwrap() & 2 != 0;
+                if let Some(rx) = f.rx_hz {
+                    st.rx_hz = Some(rx);
+                    if !split {
+                        st.tx_hz = Some(rx); // without split TX is RX, as the firmware keeps it
+                    }
+                }
+                if f.tx_hz.is_some() && split {
+                    st.tx_hz = f.tx_hz;
+                }
+                st.mode = f.mode.or(st.mode);
+                st.filter_hz = f.filter_hz.or(st.filter_hz);
+                st.power_step = f.power_step.or(st.power_step);
+                Ok(st.clone())
+            }
+            Op::Meters => Ok(self.meters.lock().unwrap().clone()),
+            Op::Ptt { on } => {
+                if on {
+                    if let Some(reason) = *self.refuse.lock().unwrap() {
+                        return Err(LinkErr::Refused { reason });
+                    }
+                }
+                st.flags = Some(if on { st.flags.unwrap() | 1 } else { st.flags.unwrap() & !1 });
+                Ok(Answer { on: Some(on), ..Default::default() })
+            }
+            Op::GetSetting { .. } => Ok(Answer { value: Some(*self.tuner.lock().unwrap()), ..Default::default() }),
+            Op::SetSetting { value, .. } => {
+                *self.tuner.lock().unwrap() = value;
+                Ok(Answer { value: Some(value), ..Default::default() })
+            }
+        }
+    }
+}
+
+impl Fake {
+    fn flags(&self, f: u8) { self.st.lock().unwrap().flags = Some(f); }
+    fn last(&self) -> Op { self.ops.lock().unwrap().last().unwrap().clone() }
+    fn count(&self, op: &Op) -> usize { self.ops.lock().unwrap().iter().filter(|o| *o == op).count() }
+}
+
+fn shared(link: Arc<Fake>) -> Shared {
+    Shared {
+        link,
+        ptt: Mutex::new(None),
+        clients: Mutex::new(HashMap::new()),
+        next: AtomicU64::new(0),
+        stop: AtomicBool::new(false),
+    }
+}
+
+fn ask(sh: &Shared, line: &str) -> String { sh.handle(1, line).0 }
+
+#[test]
+fn chk_vfo_and_dump_state_in_netrigctls_order() {
+    let sh = shared(fake());
+    assert_eq!(ask(&sh, "\\chk_vfo\n"), "0\n");
+    let d = ask(&sh, "\\dump_state\n");
+    let lines: Vec<&str> = d.lines().collect();
+    assert_eq!(&lines[..3], ["1", "2", "0"]); // protocol 1, model 2, ITU region
+    assert_eq!(lines[3], "0.000000 4294967295.000000 0xc2f -1 -1 0x3 0x1");
+    assert_eq!(lines[4], "0 0 0 0 0 0 0");
+    assert_eq!(&lines[7..11], ["0xc2f 1", "0 0", "0xc2f 0", "0 0"]);
+    assert_eq!(&lines[11..17], ["0", "0", "0", "0", "", ""]);
+    // has_get_func, has_set_func: TUNER; get_level: RFPOWER, SWR, STRENGTH, RFPOWER_METER_WATTS; set_level: RFPOWER
+    assert_eq!(&lines[17..23], ["0x40000000", "0x40000000", "0x8050001000", "0x1000", "0x0", "0x0"]);
+    assert!(lines.contains(&"ptt_type=0x1"));
+    assert_eq!(*lines.last().unwrap(), "done");
+}
+
+#[test]
+fn frequency_reads_and_sets_rx() {
+    let f = fake();
+    let sh = shared(f.clone());
+    assert_eq!(ask(&sh, "f\n"), "14074000\n");
+    assert_eq!(ask(&sh, "F 7074000.000000\n"), "RPRT 0\n");
+    assert_eq!(f.last(), Op::SetState { fields: SetFields { rx_hz: Some(7_074_000), ..Default::default() } });
+    assert_eq!(ask(&sh, "\\get_freq\n"), "7074000\n");
+    assert_eq!(ask(&sh, "F banana\n"), "RPRT -1\n");
+    assert_eq!(ask(&sh, "F -5\n"), "RPRT -1\n");
+    assert_eq!(ask(&sh, "F 5000000000\n"), "RPRT -1\n");
+}
+
+#[test]
+fn mode_and_passband() {
+    let f = fake();
+    let sh = shared(f.clone());
+    assert_eq!(ask(&sh, "m\n"), "PKTUSB\n3000\n");
+    assert_eq!(ask(&sh, "M USB 2400\n"), "RPRT 0\n");
+    assert_eq!(f.last(), Op::SetState { fields: SetFields { mode: Some(1), filter_hz: Some(2400), ..Default::default() } });
+    assert_eq!(ask(&sh, "M LSB 0\n"), "RPRT 0\n"); // RIG_PASSBAND_NORMAL: the filter stays
+    assert_eq!(f.last(), Op::SetState { fields: SetFields { mode: Some(0), ..Default::default() } });
+    assert_eq!(ask(&sh, "M PKTLSB -1\n"), "RPRT 0\n");
+    assert_eq!(ask(&sh, "m\n"), "PKTLSB\n2400\n");
+    for (name, code) in [("CW", 2), ("AM", 4), ("FM", 5)] {
+        assert_eq!(ask(&sh, &format!("M {name} 0\n")), "RPRT 0\n");
+        assert_eq!(f.st.lock().unwrap().mode, Some(code));
+    }
+    f.st.lock().unwrap().mode = Some(3); // CW reverse is taken as CW
+    assert_eq!(ask(&sh, "m\n"), "CW\n2400\n");
+    let n = f.ops.lock().unwrap().len();
+    assert_eq!(ask(&sh, "M CWR 0\n"), "RPRT -11\n"); // no CW sideband: CW is its own mode
+    assert_eq!(ask(&sh, "M RTTY 0\n"), "RPRT -11\n");
+    assert_eq!(ask(&sh, "M USB 70000\n"), "RPRT -1\n");
+    assert_eq!(f.ops.lock().unwrap().len(), n, "a refused mode asks nothing of the link");
+    assert_eq!(ask(&sh, "M ?\n"), "LSB USB CW AM FM PKTLSB PKTUSB\n");
+    f.st.lock().unwrap().mode = Some(9);
+    assert_eq!(ask(&sh, "m\n"), "RPRT -8\n");
+}
+
+#[test]
+fn vfo_reads_and_only_the_one_in_use_is_set() {
+    let f = fake();
+    let sh = shared(f.clone());
+    assert_eq!(ask(&sh, "v\n"), "VFOA\n");
+    assert_eq!(ask(&sh, "V VFOA\n"), "RPRT 0\n");
+    assert_eq!(ask(&sh, "V currVFO\n"), "RPRT 0\n");
+    assert_eq!(ask(&sh, "V VFOB\n"), "RPRT -11\n");
+    f.flags(4);
+    assert_eq!(ask(&sh, "v\n"), "VFOB\n");
+    assert_eq!(ask(&sh, "V VFOB\n"), "RPRT 0\n");
+}
+
+#[test]
+fn split_reads_and_sets_tx_only_in_split() {
+    let f = fake();
+    let sh = shared(f.clone());
+    assert_eq!(ask(&sh, "s\n"), "0\nNone\n");
+    assert_eq!(ask(&sh, "S 0 VFOA\n"), "RPRT 0\n");
+    assert_eq!(ask(&sh, "S 1 VFOB\n"), "RPRT -11\n");
+    assert_eq!(ask(&sh, "I 14080000\n"), "RPRT -11\n");
+    assert_eq!(ask(&sh, "i\n"), "14074000\n");
+    f.flags(2);
+    assert_eq!(ask(&sh, "s\n"), "1\nVFOB\n");
+    assert_eq!(ask(&sh, "S 1 VFOB\n"), "RPRT 0\n");
+    assert_eq!(ask(&sh, "S 0 VFOA\n"), "RPRT -11\n");
+    assert_eq!(ask(&sh, "I 14080000\n"), "RPRT 0\n");
+    assert_eq!(f.last(), Op::SetState { fields: SetFields { tx_hz: Some(14_080_000), ..Default::default() } });
+    assert_eq!(ask(&sh, "i\n"), "14080000\n");
+    assert_eq!(ask(&sh, "x\n"), "RPRT -11\n");
+    assert_eq!(ask(&sh, "X USB 0\n"), "RPRT -11\n");
+}
+
+#[test]
+fn levels_from_state_and_meters() {
+    let f = fake();
+    let sh = shared(f.clone());
+    assert_eq!(ask(&sh, "l RFPOWER\n"), "0.400000\n"); // step 10 of 25
+    assert_eq!(ask(&sh, "L RFPOWER 1\n"), "RPRT 0\n");
+    assert_eq!(f.last(), Op::SetState { fields: SetFields { power_step: Some(25), ..Default::default() } });
+    assert_eq!(ask(&sh, "L RFPOWER 0\n"), "RPRT 0\n"); // held to step 1
+    assert_eq!(f.st.lock().unwrap().power_step, Some(1));
+    assert_eq!(ask(&sh, "L RFPOWER 1.5\n"), "RPRT -1\n");
+    assert_eq!(ask(&sh, "l STRENGTH\n"), "-20\n"); // -93 dBm on 20 m: 20 dB under S9 (-73 dBm)
+    f.st.lock().unwrap().rx_hz = Some(145_500_000);
+    assert_eq!(ask(&sh, "l STRENGTH\n"), "0\n"); // S9 is -93 dBm above 30 MHz
+    assert_eq!(ask(&sh, "l SWR\n"), "RPRT -11\n"); // no reading while receiving
+    assert_eq!(ask(&sh, "l RFPOWER_METER_WATTS\n"), "0.000000\n");
+    *f.meters.lock().unwrap() = Answer { signal_dbm_x10: Some(-500), fwd_dw: Some(48), swr_x100: Some(150), age_ms: Some(100), ..Default::default() };
+    assert_eq!(ask(&sh, "l SWR\n"), "1.500000\n");
+    assert_eq!(ask(&sh, "l RFPOWER_METER_WATTS\n"), "4.800000\n");
+    assert_eq!(ask(&sh, "l RFPOWER_METER\n"), "RPRT -11\n"); // no full-scale watts on the link
+    assert_eq!(ask(&sh, "l AF\n"), "RPRT -11\n");
+    assert_eq!(ask(&sh, "L AF 0.5\n"), "RPRT -11\n");
+    f.meters.lock().unwrap().age_ms = Some(5000);
+    assert_eq!(ask(&sh, "l STRENGTH\n"), "RPRT -11\n"); // stale
+    *f.meters.lock().unwrap() = Answer::default();
+    assert_eq!(ask(&sh, "l SWR\n"), "RPRT -11\n"); // none yet
+    f.st.lock().unwrap().power_step = None; // a radio whose power isn't steps
+    assert_eq!(ask(&sh, "l RFPOWER\n"), "RPRT -11\n");
+    assert_eq!(ask(&sh, "L RFPOWER 0.5\n"), "RPRT -11\n");
+}
+
+#[test]
+fn tuner_function_is_the_antenna_tuner_row() {
+    let f = fake();
+    let sh = shared(f.clone());
+    assert_eq!(ask(&sh, "u TUNER\n"), "1\n");
+    assert_eq!(f.last(), Op::GetSetting { item: 0x4236 });
+    assert_eq!(ask(&sh, "U TUNER 0\n"), "RPRT 0\n");
+    assert_eq!(f.last(), Op::SetSetting { item: 0x4236, value: 0 });
+    assert_eq!(ask(&sh, "u TUNER\n"), "0\n");
+    assert_eq!(ask(&sh, "U TUNER 2\n"), "RPRT -1\n");
+    assert_eq!(ask(&sh, "u NB\n"), "RPRT -11\n");
+}
+
+#[test]
+fn ptt_keys_through_the_link_and_a_refusal_is_rejected() {
+    let f = fake();
+    let sh = shared(f.clone());
+    assert_eq!(ask(&sh, "t\n"), "0\n");
+    assert_eq!(ask(&sh, "T 1\n"), "RPRT 0\n");
+    assert_eq!(f.last(), Op::Ptt { on: true });
+    assert_eq!(*sh.ptt.lock().unwrap(), Some(1));
+    assert_eq!(ask(&sh, "t\n"), "1\n");
+    assert_eq!(ask(&sh, "T 0\n"), "RPRT 0\n");
+    assert_eq!(f.last(), Op::Ptt { on: false });
+    assert_eq!(*sh.ptt.lock().unwrap(), None);
+    *f.refuse.lock().unwrap() = Some(1); // the radio's TX check said no
+    assert_eq!(ask(&sh, "T 1\n"), "RPRT -9\n");
+    assert_eq!(*sh.ptt.lock().unwrap(), None);
+    assert_eq!(ask(&sh, "T 7\n"), "RPRT -1\n");
+}
+
+#[test]
+fn link_errors_become_hamlib_codes() {
+    let f = fake();
+    let sh = shared(f.clone());
+    for (e, want) in [
+        (LinkErr::Link, "RPRT -6\n"),
+        (LinkErr::Control, "RPRT -9\n"),
+        (LinkErr::Timeout, "RPRT -5\n"),
+        (LinkErr::Page, "RPRT -7\n"),
+        (LinkErr::Radio { code: 4 }, "RPRT -9\n"),
+        (LinkErr::Radio { code: 7 }, "RPRT -9\n"),
+        (LinkErr::Radio { code: 3 }, "RPRT -1\n"),
+        (LinkErr::Radio { code: 14 }, "RPRT -11\n"),
+        (LinkErr::Radio { code: 99 }, "RPRT -8\n"),
+    ] {
+        *f.fail.lock().unwrap() = Some(e.clone());
+        assert_eq!(ask(&sh, "f\n"), want, "{e:?}");
+        assert_eq!(ask(&sh, "F 7074000\n"), want, "{e:?}");
+    }
+    assert_eq!(ask(&sh, "\\dump_state\n").lines().last(), Some("done")); // needs no link
+}
+
+#[test]
+fn extended_replies_and_unmapped_commands() {
+    let sh = shared(fake());
+    assert_eq!(ask(&sh, "+f\n"), "get_freq:\nFrequency: 14074000\nRPRT 0\n");
+    assert_eq!(ask(&sh, "+\\get_mode\n"), "get_mode:\nMode: PKTUSB\nPassband: 3000\nRPRT 0\n");
+    assert_eq!(ask(&sh, "+s\n"), "get_split_vfo:\nSplit: 0\nTX VFO: None\nRPRT 0\n");
+    assert_eq!(ask(&sh, "+F 7074000\n"), "set_freq: 7074000\nRPRT 0\n");
+    assert_eq!(ask(&sh, "+l SWR\n"), "get_level: SWR\nRPRT -11\n");
+    assert_eq!(ask(&sh, "\\get_powerstat\n"), "RPRT -11\n");
+    assert_eq!(ask(&sh, "+\\stream_caps\n"), "stream_caps:\nRPRT -11\n");
+    assert_eq!(ask(&sh, "Z\n"), "RPRT -11\n");
+    assert_eq!(ask(&sh, "\n"), "");
+    assert_eq!(ask(&sh, "f\r\n"), "14074000\n");
+    assert!(sh.handle(1, "q\n").1);
+    assert!(sh.handle(1, "\\quit\n").1);
+}
+
+/// A client on 127.0.0.1: writes `line`, reads `n` reply lines.
+fn talk(rd: &mut BufReader<TcpStream>, line: &str, n: usize) -> Vec<String> {
+    rd.get_mut().write_all(line.as_bytes()).unwrap();
+    (0..n)
+        .map(|_| {
+            let mut s = String::new();
+            rd.read_line(&mut s).unwrap();
+            s.trim_end().to_string()
+        })
+        .collect()
+}
+
+/// Waits up to 2 s for `cond`.
+fn within_2s(cond: impl Fn() -> bool) -> bool {
+    let end = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < end {
+        if cond() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    cond()
+}
+
+fn connect(port: u16) -> BufReader<TcpStream> {
+    let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    BufReader::new(s)
+}
+
+#[test]
+fn server_unkeys_when_the_keying_client_drops() {
+    let f = fake();
+    let mut srv = Server::start(0, f.clone()).unwrap();
+    let mut a = connect(srv.port());
+    let mut b = connect(srv.port());
+    assert_eq!(talk(&mut a, "f\nm\n", 3), ["14074000", "PKTUSB", "3000"]);
+    assert_eq!(talk(&mut a, "T 1\n", 1), ["RPRT 0"]);
+    drop(b.get_mut().shutdown(Shutdown::Both)); // a client that never keyed goes: nothing unkeys
+    drop(b);
+    assert_eq!(talk(&mut a, "t\n", 1), ["1"]);
+    assert_eq!(f.count(&Op::Ptt { on: false }), 0);
+    drop(a); // the keying client goes without T 0
+    assert!(within_2s(|| f.count(&Op::Ptt { on: false }) == 1), "the radio was not unkeyed");
+    assert_eq!(f.st.lock().unwrap().flags, Some(0));
+    srv.stop();
+    assert!(TcpStream::connect(("127.0.0.1", srv.port())).is_err(), "still listening after stop");
+}
+
+#[test]
+fn stopping_the_server_unkeys_and_closes_clients() {
+    let f = fake();
+    let mut srv = Server::start(0, f.clone()).unwrap();
+    let mut a = connect(srv.port());
+    assert_eq!(talk(&mut a, "T 1\n", 1), ["RPRT 0"]);
+    srv.stop();
+    assert!(f.count(&Op::Ptt { on: false }) >= 1);
+    let mut s = String::new();
+    assert_eq!(a.read_line(&mut s).unwrap_or(0), 0, "the client was not closed");
+}
+
+#[test]
+fn a_line_with_no_end_closes_the_client() {
+    let mut srv = Server::start(0, fake()).unwrap();
+    let mut a = connect(srv.port());
+    a.get_mut().write_all(&[b'x'; 5000]).unwrap();
+    let mut s = String::new();
+    assert_eq!(a.read_line(&mut s).unwrap_or(0), 0);
+    srv.stop();
+}
+
+#[test]
+fn page_link_waits_for_the_reply_with_its_id() {
+    let sent: Arc<Mutex<Vec<Request>>> = Arc::default();
+    let s2 = sent.clone();
+    let link = Arc::new(PageLink::new(Box::new(move |r| { s2.lock().unwrap().push(r); true }), Duration::from_millis(300)));
+    let l2 = link.clone();
+    let t = std::thread::spawn(move || l2.call(Op::Ptt { on: true }));
+    assert!(within_2s(|| !sent.lock().unwrap().is_empty()));
+    let req = sent.lock().unwrap()[0].clone();
+    assert_eq!(req.op, Op::Ptt { on: true });
+    link.reply(req.id + 100, Ok(Answer::default())); // another id: ignored
+    link.reply(req.id, Ok(Answer { on: Some(true), ..Default::default() }));
+    assert_eq!(t.join().unwrap(), Ok(Answer { on: Some(true), ..Default::default() }));
+    assert_eq!(link.call(Op::State), Err(LinkErr::Timeout)); // no reply
+    let gone = PageLink::new(Box::new(|_| false), Duration::from_millis(300));
+    assert_eq!(gone.call(Op::State), Err(LinkErr::Page));
+}
+
+#[test]
+fn requests_and_answers_in_the_pages_json() {
+    let r = Request { id: 3, op: Op::SetState { fields: SetFields { rx_hz: Some(7_074_000), ..Default::default() } } };
+    assert_eq!(serde_json::to_string(&r).unwrap(), r#"{"id":3,"op":"set_state","fields":{"rx_hz":7074000}}"#);
+    let r = Request { id: 4, op: Op::SetSetting { item: TUNER_ITEM, value: 1 } };
+    assert_eq!(serde_json::to_string(&r).unwrap(), r#"{"id":4,"op":"set_setting","item":16950,"value":1}"#);
+    let a: Answer = serde_json::from_str(r#"{"rx_hz":7074000,"flags":2,"age_ms":40}"#).unwrap();
+    assert_eq!((a.rx_hz, a.flags, a.age_ms, a.mode), (Some(7_074_000), Some(2), Some(40), None));
+    let e: LinkErr = serde_json::from_str(r#"{"why":"radio","code":7}"#).unwrap();
+    assert_eq!(e, LinkErr::Radio { code: 7 });
+    let e: LinkErr = serde_json::from_str(r#"{"why":"refused","reason":1}"#).unwrap();
+    assert_eq!(e.code(), ERJCTED);
+}
+
+/// Hamlib's rigctl with the NET rigctl model against the server, when rigctl is installed.
+#[test]
+fn hamlib_rigctl_model_2_against_the_server() {
+    let have = std::process::Command::new("rigctl").arg("--version").output().is_ok();
+    if !have {
+        eprintln!("rigctl not installed: skipped");
+        return;
+    }
+    let f = fake();
+    let mut srv = Server::start(0, f.clone()).unwrap();
+    let addr = format!("127.0.0.1:{}", srv.port());
+    let cmds = ["f", "m", "v", "t", "s", "i", "l", "RFPOWER", "l", "STRENGTH", "u", "TUNER", "F", "7074000", "f",
+        "M", "PKTUSB", "0", "m", "L", "RFPOWER", "0.2", "T", "1", "t", "T", "0", "t"];
+    let out = std::process::Command::new("timeout")
+        .args(["20", "rigctl", "-m", "2", "-r", &addr])
+        .args(cmds)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "rigctl failed: {:?}\n{}\n{}", out.status, text, String::from_utf8_lossy(&out.stderr));
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(
+        lines,
+        ["14074000", "PKTUSB", "3000", "VFOA", "0", "0", "None", "14074000", "0.400000", "-20", "1", "7074000",
+            "PKTUSB", "3000", "1", "0"],
+        "{text}"
+    );
+    assert_eq!(f.st.lock().unwrap().power_step, Some(5));
+    assert!(f.count(&Op::Ptt { on: true }) == 1 && f.count(&Op::Ptt { on: false }) >= 1);
+    srv.stop();
+}
