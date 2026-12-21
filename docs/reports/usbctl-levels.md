@@ -31,3 +31,24 @@ Cause: the Hamlib driver of that run (c62b57a99). CAT 0x21 d0 0 and 1 are both a
 ## Next
 - Device steps (need the radio, tuner-bit firmware for R11): 1. `usbctl.py R10 --paths cat,link,rig`; 2. `R11`; 3. `R12`; each restores what it changed.
 - Left: 0x1D, 0x22, 0x39 rows; keyed `l RFPOWER_METER`/`SWR`; link SET_STEP, TUNER_*, HOP, CRYPT, MEM writes (plan gaps 2, 4-7).
+
+## Round 2: radio-rx-6 (R10-R12 on usb-rerun-22dec)
+- `b0c28b7e`: merge of `origin/usb-run-2` (527d05a3): R4 and R10 take the top power step from the ELF (`STEPS`, usbctl.py:71). One conflict, the fake's 0x28 step (test_usbctl.py:186): kept `cat_power_step(0, d0)`, the firmware's (cat_dispatch.c:499). R10's failed probe values 29, 18, 5 give 30 - lvl = 1, 12, 25, the wanted steps; its label now names `STEPS` (usbctl.py:2179). Not run on the radio again.
+- `0741f6a8`, runner and fake:
+  - R11 (usbctl.py:2201): no 0xF0 answer, or an echo with no data, records why and exits 4 "skipped" (`Skipped`, usbctl.py:97, 2352), no tuner command sent; an answer that isn't "OPMR" layout 1 or later still fails the gate.
+  - R12 mic gain (usbctl.py:918): wanted 2-99, the Mic gain row's range: runner fault.
+  - R12 NR (usbctl.py:2243): in FM, NR on is wanted to read 0: runner fault.
+  - R12 0x18 (usbctl.py:2263): sends one path up (wanted over the start), then the start path back (wanted the start); each note says what it wants: runner fault.
+  - Fake: 0x18 keeps d0 (test_usbctl.py:158), no NR in FM (:155), mic gain starts at 15, not 0 (:49).
+- New tests: `test_R11_skips_without_identify` (none, empty), `test_mic_gain_ends_and_R12_in_fm`; the R11 fault case now answers "OPMR" layout 0. The first run of the new tests failed one check, "0x0F mic gain restored" 0 read 2: the fake started at 0, which the row can't hold, so the fake was changed, not the check.
+
+## R12 failures: causes
+1-3. 0x0F 0, 100, 101 read 2, 99, 99: the firmware clamps to UHSDR's Mic gain row on purpose (`pmr171_cat_glue.c:671-672` on usb-rerun-22dec, `MIC_GAIN_MIN` 2, `MIC_GAIN_MAX` 99, `uhsdr_board.h:113-114`). The row wanted the dispatcher's 0-100. Runner fixed. Whether the stock reads back 0 and 100 is not known: no doc records it. Sending 0x0F 0 and 100 to the stock and reading 0x2E byte 2 would settle it. If it does, a firmware job would scale 0-100 onto 2-99 in that glue case rather than clamp.
+4. 0x19 NR on read 0: no DSP state in FM by design (`pmr171_menu_glue.c:131-133`, `UK_MENU_DSP_MODE`: "none in FM"). The run ended on FM (review End state). R12's start mode isn't in the CSV, and the frames log wasn't read, so it is not checked that R12 ran in FM. NR on is only tested outside FM: running R12 on a USB frequency covers it.
+5. 0x18 set 2 read 2, wanted 1: the row's wanted value was wrong. The stock (`bw-cat-trace.md:13`) and ours (`pmr171_cat_glue.c:596-604`) take the next path the mode has from d0 - 1 up, so d0 itself when the mode has it; cat-fill.md:20 read 14 and 12 back as sent. Runner fixed.
+- No firmware fault found. No radio and no firmware build in this round.
+- Slip: one command held an empty heredoc (`python3 - <<'X'`, no body; it ran nothing), against the no-heredoc rule.
+
+## Next (round 2)
+- On the radio: R10 with `--elf`, R11 (expect "skipped" on usb-rerun-22dec, a run on tuner-bit #261 firmware), R12 on a USB frequency.
+- Tests 21 Dec 22:51 UTC at 0741f6a8: `pytest -q tools/usbctl/test_usbctl.py` 124 passed, 8 skipped (106 passed, 8 skipped on 22992c12; 121 passed, 8 skipped on the merge b0c28b7e).
