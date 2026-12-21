@@ -64,7 +64,14 @@ The rule (the coordinator's, from F3): a channel's TX off holds while the radio 
 ### Tests (host, on 053f1590)
 test_chanui 0 failed, test_memmap ok, test_txrefuse ok, test_txchain 0 failed (117 pairs), test_txrefuse_glue 0 failed (47), test_scan ok, test_txmove ok, test_tuner 0 failed (1312), test_setstate_glue ok, test_modeset_glue ok, test_modekey_glue ok. No firmware build, no radio.
 
-Next: the coordinator's firmware build of 053f1590 or later; the owner's calls on R5, R6 and R11.
 - Tests (host, 55ec4102): test_chanui 0 failed, test_memmap ok, test_txrefuse ok, test_txchain 16 alone 117 pairs 0 failed, test_txrefuse_glue 47 checks 0 failed, test_scan ok, test_txmove ok, test_tuner 1312 checks 0 failed. Not run: the firmware build, panelsim.
 
-Next: the coordinator's firmware build and merge check.
+## R11 and R5 (chan-txoff-4, 1155f26f)
+- R11 (the owner, 21 Dec 2026, "Yes"): a real move (`chanui_freq_moved`, from every `Pmr171ChanUi_FreqMoved` caller: CAT and Hamlib frequency and band sets, the link's STATE_SET, the keypad and band memory, the mode key's dial, the band key, the knob and the link's encoder, the virtual keyboard, the apps, the SWR sweep and its return, the satellite app) now leaves channel mode, its menu, pick, name entry or a list opened from it, for the VFO state; the glue's poll closes the list. Never during a scan (chanui) or a recall (`in_recall`, glue). A list opened from the VFO stays; a set to the same frequency stays.
+- Default chosen: the new frequency and the mode, tones, power and split the moving path left stay; `restore_vfo` is not called (it puts back the frequency saved on entry, and would undo a mode key's, band key's, app's or satellite split's own settings). The brief named `restore_vfo`; the code's restores the old frequency, so the leave is A/B's state change without it.
+- R11 test: test_chanui, 8 new checks (no move, scan, channel, its menu, a rename, the list from it, the list from the VFO, the VFO). On the old code it does not build (`chanui_freq_moved` returned nothing). No glue test reaches it: test_setstate_glue and test_modeset_glue stub `Pmr171ChanUi_FreqMoved`; the poll's list close is checked only on the radio (not run).
+- R5: `check()` records `chan_off`; `start_tune` (TUNE and the auto trigger) says `txr_text(TXR_CHAN_TX_OFF)` and notes it (63 to the links). TX lock keeps "TX not allowed here". Test: test_tune_glue, 2 new checks (the Makefile links txrefuse.c); against the old glue it does not build (the note stub has no caller).
+- Left for the next review: the key-up recheck (tuner.c:644) and `tun_start` after the relays idle still say "TX not allowed here" if a channel turns TX off mid-tune; whether the screen shows the R5 text twice (the tuner's line and the note) is not known.
+- Tests (host, tree of 1155f26f, run just before the commit; test_tune_glue again on it): test_chanui, test_memmap, test_txrefuse, test_txchain, test_txrefuse_glue, test_scan, test_txmove, test_tuner (1312 checks), test_setstate_glue, test_modeset_glue, test_modekey_glue, test_tune_glue: 0 failed. No firmware build.
+
+Next: the coordinator's firmware build of 1155f26f and merge check; a radio row: a CAT frequency set on a channel shows the VFO.
