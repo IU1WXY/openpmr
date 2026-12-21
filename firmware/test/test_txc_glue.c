@@ -3,6 +3,7 @@
  * hardware calls recorded; tx-carrier-2, the fixes of tx-review-4's findings 1, 2, 5, 6;
  * tx-carrier-3, tx-review-5's findings 1, 3, 4).
  */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "rfpath.h"
