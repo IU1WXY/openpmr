@@ -5323,6 +5323,11 @@ static void UiDriver_HandleTXMeters()
 		// calculate and display RF power reading
 #ifdef PMR171_BOARD
 		Pmr171MainView_TxPower(swrm.fwd_pwr);   // smeter-fix: watts, red, in the S-meter's bar
+		{
+			// tx-readout: no SWR under the meter's floor (swrm.vswr is then 1.0 or an old one) or from an invalid reading (held at 1.0)
+			const float trip_swr = Pmr171TxProtect_SwrLast();
+			Pmr171MainView_TxInfo(swrm.fwd_pwr, Pmr171Meters_SwrLive() && trip_swr == trip_swr ? swrm.vswr : NAN);
+		}
 #else
 		UiDriver_UpdateTopMeterA(swrm.fwd_pwr * 3);
 #endif
