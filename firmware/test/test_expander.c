@@ -238,6 +238,75 @@ static void test_relay_pulse(void)
     CHECK(expander_relay_pulse(&ex, 3, 0, log_wait) == EXP_BADARG && expander_relay_pulse(&ex, 0, 16, log_wait) == EXP_BADARG);
 }
 
+/* relay-rest (#227 review, follow-up 1): a NACKed rest write.  The wait inside a pulse, with its strobe low,
+ * arms devs[5].nack, so the row-5 writes after it go unanswered, the rest write first. */
+static int nack_at, nack_arm, nwaits;
+static uint16_t armed_r5, armed_r6;
+static void nack_wait(unsigned ms)
+{
+    (void)ms;
+    if (nwaits++ == nack_at) {
+        devs[EXP_ROW_STROBE].nack = nack_arm;
+        armed_r5 = r16(&devs[5], 2), armed_r6 = r16(&devs[6], 2);
+    }
+}
+
+static void test_relay_rest(void)
+{
+    expander_t ex;
+    /* A run-time pulse of relay 19 (group 2, code 0xA): its rest write NACKed once, EXP_REST_RETRIES times
+     * (the last retry answers), and always (rounds 2 and 3: put back by expander_relay_rest, or by txswitch's
+     * expander_key_set, which writes the whole row). */
+    static const int arms[4] = { 1, EXP_REST_RETRIES, -1, -1 };
+    for (unsigned i = 0; i < 4; i++) {
+        sim_reset(1);
+        CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && ex.started == 0xFF);
+        nwaits = 0, nack_at = 0, nack_arm = arms[i];
+        CHECK(expander_relay_pulse(&ex, 2, 0xA, nack_wait) == EXP_IO && nwaits == 1);
+        CHECK(armed_r5 == 0x4000 && (armed_r6 & 0x0F00) == 0x0A00 && expander_output(&ex, 5) == 0x4400);
+        if (r16(&devs[5], 2) != 0x4400)
+            printf("relay rest: pulse rest NACKed %d time(s): row 5 left at %04X\n", arms[i], r16(&devs[5], 2));
+        if (arms[i] > 0) {
+            CHECK(r16(&devs[5], 2) == 0x4400 && devs[5].nack == 0);
+            CHECK(ex.rest_due == 0); /* new state */
+            CHECK(expander_relay_pulse(&ex, 2, 0xA, log_wait) == EXP_OK && r16(&devs[5], 2) == 0x4400);
+            continue;
+        }
+        /* always: the chip keeps bit 10 low (relay 19's strobe), the row is marked, and every try fails */
+        CHECK(r16(&devs[5], 2) == 0x4000 && ex.rest_due == 1u << EXP_ROW_STROBE); /* new state */
+        CHECK(expander_relay_rest(&ex) == EXP_IO && ex.rest_due == 1u << EXP_ROW_STROBE); /* new state */
+        nlog = 0;
+        CHECK(expander_relay_pulse(&ex, 0, 9, log_wait) == EXP_IO && nlog == 0 && r16(&devs[6], 2) == 0x5AB4);
+        devs[5].nack = 0; /* the bus answers again: the next safe point puts row 5 back at rest */
+        if (i == 2)
+            CHECK(expander_relay_rest(&ex) == EXP_OK); /* new state */
+        else
+            CHECK(expander_key_set(&ex, 5, 0x4000, 0x4000) == EXP_OK);
+        CHECK(r16(&devs[5], 2) == 0x4400 && ex.rest_due == 0); /* new state */
+        CHECK(expander_relay_pulse(&ex, 2, 0xA, log_wait) == EXP_OK && r16(&devs[5], 2) == 0x4400);
+    }
+    /* The start-up: row 5 NACKed from relay 19's strobe-low wait (the 33rd of 36) on.  The six row-5 writes
+     * after it fail, then EXP_REST_RETRIES - 1 retries (the last retry answers), or all of them. */
+    static const int sarms[2] = { 6 + EXP_REST_RETRIES - 1, -1 };
+    for (unsigned i = 0; i < 2; i++) {
+        sim_reset(1);
+        nwaits = 0, nack_at = 32, nack_arm = sarms[i];
+        CHECK(expander_start_ms(&ex, &bus, nack_wait) == 1u << EXP_ROW_STROBE && nwaits == 36);
+        CHECK(armed_r5 == 0x4000 && (armed_r6 & 0x4F00) == 0x4A00 && !(ex.started & 1u << EXP_ROW_STROBE));
+        if (r16(&devs[5], 2) != 0x4400)
+            printf("relay rest: start-up rest NACKed %d time(s): row 5 left at %04X\n", sarms[i], r16(&devs[5], 2));
+        if (sarms[i] > 0) {
+            CHECK(r16(&devs[5], 2) == 0x4400 && devs[5].nack == 0);
+            CHECK(ex.rest_due == 0); /* new state */
+            continue;
+        }
+        CHECK(r16(&devs[5], 2) == 0x4000 && ex.rest_due == 1u << EXP_ROW_STROBE); /* new state */
+        CHECK(expander_relay_pulse(&ex, 2, 0xA, log_wait) == EXP_NOT_STARTED);
+        devs[5].nack = 0;
+        CHECK(expander_relay_rest(&ex) == EXP_OK && ex.rest_due == 0 && r16(&devs[5], 2) == 0x4400); /* new state */
+    }
+}
+
 static void test_tx_refused(void)
 {
     expander_t ex;
@@ -380,6 +449,7 @@ int main(void)
     test_eeprom_read();
     test_startup();
     test_relay_pulse();
+    test_relay_rest();
     test_tx_refused();
     test_exp2_band();
     test_fuzz();

@@ -473,6 +473,7 @@ expander_status_t expander_relay_pulse(expander_t *ex, unsigned g, uint8_t code,
     sim_pulse_n++; sim_pulse_cc += wait_ms == Pmr171Expander_WaitMs; sim_relay_writes++;
     return sim_i2c_fail ? EXP_IO : EXP_OK;
 }
+expander_status_t expander_relay_rest(expander_t *ex) { return ex && ex->rest_due ? EXP_IO : EXP_OK; }   /* relay-rest */
 #endif
 uint16_t expander_output(const expander_t *ex, unsigned n) { return n < 16u ? sim_exp_out[n] : 0u; }
 static void sim_i2c_delay(void *ctx) { }   /* relays-on-3: the latch's strobe wait calls the bus delay; the firmware's bus has one */

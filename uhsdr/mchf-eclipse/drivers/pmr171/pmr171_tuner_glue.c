@@ -137,6 +137,8 @@ static void rly_step(int allowed)
     rly.known = (1u << TUN_RLY_N) - 1u;
     rly.hold = 0;
 #else
+    if (pmr171_expanders.rest_due && Pmr171Codec_BusFree())   /* relay-rest: a NACKed rest write, again each tick */
+        (void)expander_relay_rest(&pmr171_expanders);
     if ((pmr171_expanders.started & (1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH)) !=
         (1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH)) {
         if (tun_rly_busy(&rly) && (allowed || rly.hold)) {   /* fix-104-1 (point 4): no expander: a failed write */
@@ -207,6 +209,10 @@ static int recall_due(uint32_t hz)
 }
 int Pmr171Tuner_KeyGate(void)
 {
+#ifdef PMR171_TUNER_RELAYS
+    if (pmr171_expanders.rest_due && Pmr171Codec_BusFree())   /* relay-rest: the key-up check writes rest again */
+        (void)expander_relay_rest(&pmr171_expanders);
+#endif
     if (!inited)
         return PMR171_TUNER_GO;
     const int due = TUN_RELAYS_ON && !tuning && !pend_start && rly.failed == TUN_RLY_OK && recall_due(tx_hz());

@@ -39,6 +39,7 @@
 #define EXP_STROBE_LOW_NIBBLE   (1u << 14)
 #define EXP_STROBE_HIGH_NIBBLE  (1u << 10)
 #define EXP_LATCH_SEL(g)        (1u << (12u + (g)))  /* row 6: group g's select */
+#define EXP_REST_RETRIES        3u  /* relay-rest: retries of a NACKed last write of a relay sequence */
 #define EXP_STROBE_WAIT         8u  /* bus half-bit delays per millisecond of the sequence's
                                      * waits when no millisecond wait is given (host) */
 
@@ -68,6 +69,9 @@ typedef struct {
     uint8_t started;                 /* bit n: expander n took its whole start-up */
     uint8_t fm_audio;                /* 1 while expander_fm_audio allows its bits */
     uint32_t fm_refused;             /* moves of the held FM bits refused to other callers */
+    uint8_t rest_due;                /* bit n (rows 5, 6): a relay sequence's last write NACKed, its retries
+                                      * too: the chip may hold a strobe low, a coil driven; the shadow holds
+                                      * the rest value, which expander_relay_rest writes again */
 } expander_t;
 
 /* Broadcast FM audio (docs/reports/radio-trace.md § 2): expander 5 bits 9 and 13,
@@ -90,8 +94,15 @@ uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_
  * bit 14; 4-11 and 12-19: exp 5 bit 10, and for 4-11 exp 6 bit 13 low after), 10 ms on wait_ms (0: bus
  * delays), the strobe high again (group 0: and exp 6 bit 12).  No code is put back.  Group 1's strobe goes
  * high at the end too, where the stock leaves it low until the next group-2 pulse: rows 5 and 6 end at
- * their rest levels, which the TX-side checks need.  Rows 5 and 6 must have started. */
+ * their rest levels, which the TX-side checks need.  Rows 5 and 6 must have started.
+ * relay-rest: a NACKed last write on row 5 or 6 is retried EXP_REST_RETRIES times, then marked in
+ * rest_due; while a row is marked, the pulse first tries expander_relay_rest and, failing, moves nothing
+ * (EXP_IO). */
 expander_status_t expander_relay_pulse(expander_t *ex, unsigned g, uint8_t code, void (*wait_ms)(unsigned ms));
+/* relay-rest (#227 review, follow-up 1): one write of each row marked in rest_due, its shadow (the rest
+ * value), started or not; an acknowledged write clears the mark.  No waits, no retries: the caller's next
+ * safe point (the tuner tick, the key-up check) calls again.  EXP_OK: nothing marked now. */
+expander_status_t expander_relay_rest(expander_t *ex);
 
 /* Output bits under mask take value's bits; the others keep the shadow. */
 expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value);
