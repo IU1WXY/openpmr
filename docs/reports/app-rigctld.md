@@ -55,4 +55,5 @@ Code `d3a98ea6`, doc `3dab3876`. Each new test fails or does not build on 1065d3
 
 ## Next
 
+- Owed first: the review fixes are not compiled or run yet. A merge check (check-218) ran with 2 more queued for the whole job, so no cargo run started, as the rules say. Next step: once `pgrep -f '[t]ools/merge-check.sh'` shows none, the command below on the branch head; the seven new tests named above should pass, and a compile error or failure is the fix's.
 - Owed (earlier brief): the whole `cargo test` on 2d87e52d, once `pgrep -f '[t]ools/merge-check.sh'` shows none: `cd ~/Work/pmr171-wt/app-rigctld/app && ../tools/capped.sh 8G timeout 2400 nice cargo test --no-fail-fast`. `app/target` is kept for it; delete it after.
