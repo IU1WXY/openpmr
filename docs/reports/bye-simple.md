@@ -8,8 +8,9 @@ No firmware build and no radio run by this job: the coordinator builds.
   (a HELLO since DTR rose, master `pmr171_oproto_glue.c:150`), and a BYE clears neither. With the
   port left open after a BYE, master gives every later packet to the link until DTR falls or the
   5 s idle close. The radio runner closes the port after its BYE (`tools/usbctl/usbctl.py:554-555`
-  on usb-run-2), so DTR fell; there `op_open` alone lost the frame. This branch also ends the claim
-  at a decoded BYE; the RTS rule (`rts.hello` blocks RTS keying until DTR falls) is unchanged.
+  on usb-run-2), so DTR fell; there `op_open` alone lost the frame. This branch leaves `rts.hello`
+  set at a decoded BYE, as master does: the queue only stops honouring it for routing (`byed`,
+  usbq.c `usbq_put`). The RTS rule (`rts.hello` blocks RTS keying until DTR falls) is unchanged.
 - "Draining" is not a flag of its own: it is `byed && open`, so it ends when `open` clears.
 
 ## Design as built
@@ -48,6 +49,24 @@ No firmware build and no radio run by this job: the coordinator builds.
   again; a claimed session with no BYE keeps every packet. Each run at ticks 1000, 2^31 and 2^32.
   Command: `make build/test_usbq && ./build/test_usbq`; master's: the same gcc line plus `-DUSBQ_AS_MASTER`.
 - The brief's suites: see the pull request (run once no merge check was running, or left with the command).
+
+## Review-264 fixes (bye-simple-2, 42922ddc)
+- R1: each packet's arrival is kept with its start mark (`st_ms`/`st_at`, 64 kept; past that a
+  packet takes the time of the one before it, which leans to the link), and the drain judges and
+  feeds each packet at that time (usbq.c `take_stamp`, the gate in `usbq_pass`). `usbq_pass` still
+  returns the newest packet's time for the 5 s idle close. Test `r1_stall` (KISS frame split
+  behind a BYE, the pass 700 ms late): on 3eefe079's usbq.c 4 of 75 checks failed (the tail and a
+  PTT OFF, 11 bytes, went to FT-817); on 42922ddc 0 failed.
+- R2: `port_closed` calls `usbq_bye` for a BYE held at the cap on port 0 (oproto glue). No host
+  test: the glue's `port_closed` isn't built on the host (R3c below).
+- R3a: `Pmr171Cat_UsbHandOff` hands a packet to FT-817 only when `Ft817Cat_Room` has room for all
+  of it; else it is dropped whole, counted (`cat_drops`) and the CAT side told. R3b: a gap mark
+  at a CAT packet, or behind one, calls `Pmr171Cat_UsbLost`: `Ft817Cat_DropPort` drops the USB
+  bytes the FT-817 driver hasn't taken (a cut command with them); other links' bytes stay.
+  Test `r3_cat`: 0 failed on 42922ddc. It can't build on 3eefe079 (no `cat_lost` hook there).
+- Not done: R3c, test_usbq driving the real glue (an awk cut-out of `opq_wants`, `opq_link`,
+  `port_closed` needs stubs for the port table, `set_port`, the KISS ports and clone mode); the
+  test's gate and CAT side are still copies. The held-BYE-then-DTR case waits on it.
 
 ## Limits
 - A port closed without a BYE, then a CAT frame within ms of the reopen: still lost, as on master
