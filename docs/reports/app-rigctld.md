@@ -50,10 +50,18 @@ Code `d3a98ea6`, doc `3dab3876`. Each new test fails or does not build on 1065d3
 - 7 (low) fixed: answers no longer go through `state.run`, so stop's unkey is answered; stopping and starting run in `spawn_blocking`, off the async threads.
 - 8 (low) fixed: at most 16 clients (`MAX_CLIENTS`); more are closed as they connect.
 - 9 (low) fixed: `docs/rigctld.md` gains "Who can reach it" (127.0.0.1 only, no password, as Hamlib's rigctld).
-- Defaults chosen: `KEY_LIMIT` 60 s, `MAX_CLIENTS` 16. A WSPR transmission (about 110 s) through the server is cut at 60 s.
+- Defaults chosen: `KEY_LIMIT` 60 s (replaced below by `KEY_QUIET`), `MAX_CLIENTS` 16.
 - Web on d3a98ea6: `node --test web/test/`: 337 pass, 0 fail. Rust: see Next.
+
+## Quiet time (brief app-rigctld-3)
+
+Code `71c47533`, doc `8a539d23`. The 60 s cap cut WSPR (about 110 s) and FST4W with the radio's TX timer off; the app now adds no time limit of its own.
+- A key-up ends at the holder's unkey, its connection closing (as before), the server stopping, or the holder sending nothing for `KEY_QUIET` = 120 s: any byte from it, a part line too, starts the quiet time again (`Shared::heard`). With the radio's TX timer on, the radio ends the key-up as any PTT.
+- Sources for 120 s: WSJT-X and JS8Call poll a Hamlib rig on a timer that keeps running while keyed (`PollingTransceiver.cpp`: the timer stops only at shutdown or interval 0), and each poll asks at least `get_ptt` when PTT is by CAT (JS8Call's `HamlibTransceiver::poll`; WSJT-X's not read). Their poll interval spin box (`Configuration.ui`, `CAT_poll_interval_spin_box`) sets a minimum of 1 s and no maximum, so Qt's QSpinBox default of 99 s holds: 120 s is above it. Read in JS8Call's copy at `firmware/third_party/js8call` and in a WSJT-X source mirror.
+- fldigi: `hamlib_set_ptt` sets `hamlib_bypass` while keyed, and its poll loop skips everything while that is set (fldigi `src/rigcontrol/hamlib.cxx`, master). So fldigi sends nothing during a key-up, and an fldigi transmission through the server longer than 120 s is cut. No quiet time fixes that and keeps the review's medium 4; the owner's or coordinator's call. `docs/rigctld.md` says so.
+- Tests: `a_key_up_lasts_while_the_program_keeps_talking` (0.5 s quiet time, polls every 0.1 s for 1.1 s, then quiet: unkeyed); `a_quiet_program_is_unkeyed` (the old 300 ms test, renamed).
+- Web on 8a539d23: `node --test web/test/`: 337 pass, 0 fail (web/app.js comment and the footer in web/index.html changed).
 
 ## Next
 
-- Owed first: the review fixes are not compiled or run yet. A merge check (check-218) ran with 2 more queued for the whole job, so no cargo run started, as the rules say. Next step: once `pgrep -f '[t]ools/merge-check.sh'` shows none, the command below on the branch head; the seven new tests named above should pass, and a compile error or failure is the fix's.
-- Owed (earlier brief): the whole `cargo test` on 2d87e52d, once `pgrep -f '[t]ools/merge-check.sh'` shows none: `cd ~/Work/pmr171-wt/app-rigctld/app && ../tools/capped.sh 8G timeout 2400 nice cargo test --no-fail-fast`. `app/target` is kept for it; delete it after.
+- Cargo run (brief app-rigctld-3, item 2): started 15:51 UTC as pid 4054322 (`run.sh` in the job's scratch folder): waits for no merge check, then the whole `cargo test` on HEAD, then the two quiet-time tests on 12ed64d1's `rigctld.rs`, then 12ed64d1's tests on 1065d35b's `rigctld.rs`; it puts the two files back after. Results below once in.
