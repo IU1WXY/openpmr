@@ -24,8 +24,38 @@ Every panelsim failure was a real link or count error, fixed by the next head: n
 panelsim was not changed or load-run. Two web failures are flakes. aa0bd144 holds neither #221 commit (12515f68,
 fc1a1967), so check-218's flake may be one #221 fixed; not shown either way.
 
-## Load runs
-Pending.
+Added by the coordinator: check-115, 21 Dec 17:39 (head 874a57fe), "firmware check test": `make: *** [Makefile:227:
+test] Error 124`, `test_chanstore` stopped by its `timeout 120` (`firmware/Makefile:227`), load 15-21. The same check
+passed at 18:19 (log line "check-115: done rc=0 result pass").
+
+## test_chanstore (firmware/Makefile:227, `timeout 120`)
+Built from 8b20de9d with `make build/test_chanstore`, timed with bash `time`:
+- Beside merge check check-115 (load 19.4-19.8): 91.2 s and 87.5 s wall, 44.2 s and 44.3 s CPU (user), rc 0.
+- Beside check-115's end and check-248's start plus 16 capped busy loops (load 30.5 at the end): 147.5 s wall, rc 0
+  (its CPU figure is not usable: the loops' time was counted in it).
+- So its wall time grows with load: about 44 s of CPU, stretched by the share it gets. 120 s holds at load 20 with
+  about 30 s to spare, and not at load 30. Alone on an idle machine: not measured.
+- Not changed here. The limit it needs: at least 150 s at load 30; 300 s (what `test_datac` has, line 230) leaves 2x.
+  The other way is to cut its 44 s of CPU; which part of `test/test_chanstore.c` uses it is not known.
+
+## Web tests on master since #221 (read, not run under a stall)
+- Fixed by #221 and shown there: the stockbackup 20 ms wait, demo-caps' 20 ms tick, serial-update's 100 ms ACK wait.
+- Still on the real clock: `serial-update.test.js` ACK wait 1500 ms (`stockbackup-flake.md` says the margin is 1.5 s,
+  not zero); `web/link.js:104` reply wait, 1000 ms by default, used by 16 test files: a stall over 1 s fails a test.
+  `web/test/dfu.test.js:270-273` asserts `rom.busy > 10` within a 3 s real-clock cap, 50 ms polls (line 53): fails
+  only if the polls average over 300 ms apart. None of these was seen to fail; not shown either way.
+- Safe: the `xferTimeoutMs: 30` dfu tests (lines 276-300): the stand-in answers from `async` methods (lines 42-74), so
+  the answer settles in a microtask, before any timer can run.
+
+## Load runs (12 or 16 capped busy loops, `timeout` each, stopped by pid)
+- Master's whole `web/test/` (8b20de9d, web files as 68c7a0ff), 12 loops, load 19.7: 1 run, 333 passed, 0 failed, 57 s
+  (the step's limit is 300 s). The other runs were stopped when the coordinator asked for runs under 5 minutes.
+- The 10-run before/after counts the brief asks for were not done: each segment waited on a merge check (check-115
+  17:42-18:19, check-248 from 18:21), and the job ran out of calls. No flake was reproduced, and no code was changed.
+- Every loop and run was stopped by pid; checked with `ps -o pid= -s <sid>` printing nothing.
 
 ## Next
-Load runs on master and on the pre-#221 copy of the three test files #221 changed.
+1. Coordinator: pick test_chanstore's limit (300 s, or cut its CPU time) and give it to a job; nothing here changes it.
+2. Before/after under load: the three files #221 changed, from 1e3423c9 (before) and 68c7a0ff (after), 10 runs each,
+   12 loops, segments under 5 minutes, none while a merge check runs (script `all.sh` in this job's scratchpad, not
+   committed; lost at a reboot).
