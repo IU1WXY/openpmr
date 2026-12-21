@@ -37,7 +37,8 @@ No firmware build and no radio run by this job: the coordinator builds.
 - CAT bytes behind a BYE act in the main loop's pass that decodes the BYE, not at the interrupt:
   one pass later at most, or the next pass when the frame cap (`MW_PASS_FRAMES`) stops the pass.
   The pass time on the radio: not known (not measured). CAT packets after the drain route as master.
-- RAM: one bitmap of 256 bytes. Flash: not known until the coordinator's build.
+- RAM: one bitmap of 256 bytes, and since review-264b a 16-bit tick per ring slot (4096 bytes,
+  replacing 392 of stamps). Whether it fits, and the flash: not known until the coordinator's build.
 
 ## Tests (host, on 3eefe079)
 - New `test_usbq` (real decoder, KISS port and usbq; the CAT side recorded): 69 checks, 0 failed.
@@ -48,30 +49,35 @@ No firmware build and no radio run by this job: the coordinator builds.
   frame (split and whole) never ends a session nor reaches FT-817; BYE then HELLO at once claims
   again; a claimed session with no BYE keeps every packet. Each run at ticks 1000, 2^31 and 2^32.
   Command: `make build/test_usbq && ./build/test_usbq`; master's: the same gcc line plus `-DUSBQ_AS_MASTER`.
+- On 0c610065: test_usbq 98 checks, 0 failed (18 failed on 1493095b's code);
+  test_oproto, test_cat, test_rtsrule, test_opports, test_kissport, test_catptt_glue, test_catfreq_glue: 0 failed each.
 - On afc2b9be: test_usbq 77 checks, 0 failed; test_oproto, test_cat, test_rtsrule, test_opports, test_kissport, test_catptt_glue, test_catfreq_glue: 0 failed each (run with no merge check running).
 
 ## Review-264 fixes (bye-simple-2, 42922ddc)
-- R1: each packet's arrival is kept with its start mark (`st_ms`/`st_at`, 64 kept; past that a
-  packet takes the time of the one before it, which leans to the link), and the drain judges and
-  feeds each packet at that time (usbq.c `take_stamp`, the gate in `usbq_pass`). `usbq_pass` still
-  returns the newest packet's time for the 5 s idle close. Test `r1_stall` (KISS frame split
-  behind a BYE, the pass 700 ms late): on 3eefe079's usbq.c 4 of 75 checks failed (the tail and a
-  PTT OFF, 11 bytes, went to FT-817); on 42922ddc 0 failed.
-- R2: `port_closed` calls `usbq_bye` for a BYE held at the cap on port 0 (oproto glue). No host
-  test: the glue's `port_closed` isn't built on the host (R3c below).
-- R3a: `Pmr171Cat_UsbHandOff` hands a packet to FT-817 only when `Ft817Cat_Room` has room for all
-  of it; else it is dropped whole, counted (`cat_drops`) and the CAT side told. R3b: a gap mark
-  at a CAT packet, or behind one, calls `Pmr171Cat_UsbLost`: `Ft817Cat_DropPort` drops the USB
-  bytes the FT-817 driver hasn't taken (a cut command with them); other links' bytes stay.
-  Test `r3_cat`: 0 failed on 42922ddc. It can't build on 3eefe079 (no `cat_lost` hook there).
-- Not done: R3c, test_usbq driving the real glue (an awk cut-out of `opq_wants`, `opq_link`,
-  `port_closed` needs stubs for the port table, `set_port`, the KISS ports and clone mode); the
-  test's gate and CAT side are still copies. The held-BYE-then-DTR case waits on it.
+- R1: the drain judges and feeds each packet at its own arrival (`take_stamp`); `r1_stall` failed
+  4 of 75 on 3eefe079's usbq.c. R2: `port_closed` calls `usbq_bye` for a BYE held at the cap.
+  R3a/R3b: the hand-off takes a packet whole or not at all; a gap tells the CAT side. N1 and N2 below change R3 and R1.
+
+## Review-264b fixes (bye-simple-3, 0c610065)
+- N1: a CAT packet with no room stays queued and the drain stops for the pass (usbq.c, `cat_wait`,
+  `cat_waits` counts); `Ft817Cat_DropPort` drops only the USB bytes past the last whole 5-byte
+  command from `cat_tail`. Gap marks are taken, and the CAT side told, before the hand-off (not
+  after, as the review put it): the cut must go before the next command lands behind it.
+- N2: a 16-bit tick per start slot (`at_ms`), rebuilt from the newest arrival; no fallback.
+- N3: `usbq_settle` clears a mark at `head` as the queue closes, telling the CAT side if the last
+  packet was its. N4: the A5 hand-off needs room in the stock ring for the whole packet.
+- N5 (R3c): test_usbq runs the glue's real routing, gate, link side, hand-off, FT-817 buffer and
+  `port_closed` (`test/glue_cut.awk`); the real oproto link decodes. New: N1 (the unkey waiting;
+  the unkey in one drain with a full buffer), R3b's cut command, N3, N4, N2 (73 packets), R2
+  (a held BYE, then DTR falls). On 1493095b's code 18 of 98 checks failed, every new N case.
 
 ## Limits
 - A port closed without a BYE, then a CAT frame within ms of the reopen: still lost, as on master
   (the bytes behind a DTR change aren't marked).
 - A lone `A5` packet behind a BYE goes to FT-817, as master's gate does with no session.
+- A packet that waited 65.5 s or more behind the newest one gets a wrong arrival (N2's tick).
+- The cut-command drop assumes 5-byte commands: in clone mode, or with another link's bytes
+  in the cut, what it drops is not the cut alone. A CAT wait holds the USB bytes behind it.
 
 ## What a radio re-run should show (R1, R2, R6 on the coordinator's build)
 - "0x2E after a link session" answered on try 1 every time: 0 retries (rx-3 had 19: R1 15, R2 3, R6 1).
