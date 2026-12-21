@@ -32,3 +32,11 @@ The glue tests (`test_catfreq_glue`, `test_catptt_glue`) extract single function
 
 ## Next
 The coordinator: `cd firmware && make build/test_cat && ./build/test_cat` on 5beb125c or later, then the firmware build through `tools/build-uhsdr.sh`.
+
+## Identify (hamlib-drv-4, 21 Dec 2026)
+
+A host can't tell our bit 6 from a stock radio's 0 by the bit alone, so CAT `0xF0` (ours only, read only)
+now replies "OPMR" and a layout version (1: d21 bit 6 is the tuner). The stock echoes it or sends nothing
+(`docs/hardware-reference.md`, CAT protocol). Code `c3592d4f`, test `t_identify` in `firmware/test/test_cat.c`
+(committed first in `94da6635`, where it failed 4 checks; passes with the handler). The Hamlib driver asks once at
+open (`docs/reports/hamlib-upstream.md` on `hamlib-drv`).
