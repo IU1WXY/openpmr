@@ -1,0 +1,53 @@
+# Other programs through the app (Hamlib NET rigctl)
+
+The desktop app can serve Hamlib's rigctld network protocol on `127.0.0.1`, so WSJT-X, JS8Call, fldigi and loggers tune and key the radio through the app while the app keeps the radio's USB link. Any Hamlib version works: the programs use Hamlib's "NET rigctl" model (number 2), which talks to the app the same way it talks to `rigctld`.
+
+It is off by default, and only in the desktop app (a browser page can't listen on a port).
+
+## Turn it on
+
+1. Connect the radio in the app and take control of it (key `C`).
+2. Open Settings, This app, "Other programs (Hamlib)", and tick "Let other programs on this computer use the radio". The port is 4532 unless you change it.
+3. The line under it says `On at 127.0.0.1:4532` when the server is listening.
+
+Reads (frequency, mode, meters) work while the app only listens. Tuning, mode changes and PTT need the app to have control, and answer "rejected" without it.
+
+## WSJT-X and JS8Call
+
+Settings, Radio:
+
+- Rig: `Hamlib NET rigctl`
+- Network Server: `127.0.0.1:4532`
+- PTT Method: `CAT`
+- Mode: `Data/Pkt` for DIG-U (or `USB`; the sideband is your choice)
+- Split Operation: `Fake It` or `None`. The link can't turn the radio's split on or off, so `Rig` works only when you've set split on the radio yourself.
+
+Then press "Test CAT".
+
+## fldigi
+
+In fldigi's configuration, Rig Control, Hamlib: tick "Use Hamlib", Rig `Hamlib NET rigctl`, Device `127.0.0.1:4532`, then tick "PTT via Hamlib command" and press Initialize.
+
+## Other programs and scripts
+
+Anything that speaks to `rigctld` works with host `127.0.0.1` and port 4532. From a shell, with Hamlib installed:
+
+```
+rigctl -m 2 -r 127.0.0.1:4532 f m l STRENGTH
+```
+
+## What it maps
+
+| Hamlib | The radio, over the link |
+|---|---|
+| `f`, `F` frequency | STATE's RX frequency; STATE_SET RX |
+| `m`, `M` mode and passband | LSB, USB, CW, AM, FM, PKTLSB (DIG-L), PKTUSB (DIG-U); the passband is the filter width (0 leaves it) |
+| `v`, `V` VFO | which VFO is in use; only that one can be picked |
+| `t`, `T` PTT | the app's own PTT, so the radio's TX lock, TX range and every protection apply. A program that disconnects while it keys the radio unkeys it |
+| `s`, `S`, `i`, `I` split | split and the TX frequency are read; the TX frequency is set only while split is on |
+| `l RFPOWER`, `L RFPOWER` | the power step, 1 to 25 as 0.04 to 1.0 |
+| `l STRENGTH` | the S-meter in dB over S9 (S9 is -73 dBm below 30 MHz, -93 dBm above) |
+| `l SWR`, `l RFPOWER_METER_WATTS` | the meters while transmitting |
+| `u`, `U TUNER` | the settings row "Antenna tuner", on or off |
+
+Everything else answers `RPRT -11` (not available): split on or off, the other VFO, the split mode, `RFPOWER_METER` (the link has no full-scale watts), and every other level and function. SWR answers `RPRT -11` while receiving, since the radio has no reading then.
