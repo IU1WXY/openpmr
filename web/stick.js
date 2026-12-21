@@ -21,13 +21,13 @@
   function offer(d) {
     const p = d.plan || {};
     if (p.action === 'write') return { action: 'write', button: 'Write the stick', say: 'Fits the radio: ' + p.layout + '. The page writes FW-NEW.bin to it and reads it back. Other files on the stick stay.' };
-    if (p.action === 'format') return { action: 'format', button: 'Format and write the stick', say: 'Doesn\'t fit the radio yet: ' + p.layout + '. ' + p.why + ' Formatting it as FAT32 fixes that and erases everything on it.' };
+    if (p.action === 'format') return { action: 'format', button: 'Format and write the stick', say: 'Doesn\'t fit the radio yet: ' + p.layout + '. ' + p.why + ' Formatting it (FAT32, or FAT16 on a small stick) fixes that and erases everything on it.' };
     return { action: 'never', button: null, say: 'Can\'t be used: ' + (p.layout || 'unknown layout') + '. ' + (p.why || '') };
   }
 
   // the confirmation a format needs: it names the drive so the wrong one is easy to spot
   function confirmText(d) {
-    return 'Erase everything on ' + d.model + ' (' + sizeText(d.size) + ', ' + d.path + ') and format it FAT32?';
+    return 'Erase everything on ' + d.model + ' (' + sizeText(d.size) + ', ' + d.path + ') and format it for the radio?';
   }
 
   // what the app's answer means for the page
