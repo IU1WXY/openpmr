@@ -57,8 +57,8 @@ Sizes are agent calls, all guesses. Host tests first; radio rows under the proje
 
 ## 6. Questions for the owner
 Checked against STATUS's Decisions in force and Parked; the parked timing (internet remote after Beta 1) is not asked again.
-1. A paired remote user in the full role may change the TX lock, TX range, watt limit, SWR trip and TX timer rows, each change shown on the radio's screen; guests never. Recommend yes. No answer: those rows stay read-only from remote, changed only at the computer or the radio.
-2. Behind carrier NAT (Starlink, cellular), the first internet version uses Tailscale on both computers (free, a sign-in; our app finds its address), and a relay of your own later if you want one. Recommend yes. No answer: remote works on the same network and on reachable addresses only.
-3. A remote user may switch the radio off, though nothing over USB is known to switch it back on. Recommend no. No answer: power-off refused from remote.
+1. A paired remote user in the full role may change the TX lock, TX range, watt limit, SWR trip and TX timer rows, each change shown on the radio's screen; guests never. Recommend yes. No answer: those rows stay read-only from remote, changed only at the computer or the radio. **Answered (the owner, 21 Dec 2026): yes.**
+2. Behind carrier NAT (Starlink, cellular), the first internet version uses Tailscale on both computers (free, a sign-in; our app finds its address), and a relay of your own later if you want one. Recommend yes. No answer: remote works on the same network and on reachable addresses only. **Not asked yet:** internet remote is parked until the owner raises it; asked when that job comes.
+3. A remote user may switch the radio off, though nothing over USB is known to switch it back on. Recommend no. No answer: power-off refused from remote. **Answered (the owner, 21 Dec 2026): refused from remote.**
 
 Next: the coordinator reviews this plan, takes the answers, and briefs job 1.
