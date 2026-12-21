@@ -34,7 +34,7 @@ test_chanui_keyed (6f23a5bb): the glue's Tick, key queue and `scan_tick` cut out
 
 ## The note in the asked window (recall-keyed-3)
 - Fix (cb87924a): the Tick's draw waits on `ts.ptt_req` too (pmr171_chanui_glue.c:472), so a key dropped in the asked window shows its note at RX, once, whatever the order (asked, TX, RX, or asked and refused).
-- Traced: an unkey never passes through "asked" at RX. `RadioManagement_Request_TxOff` clears `ptt_req` (radio_management.c:2269), the unkey sets only `tx_stop_req`, and every refusal path clears `ptt_req`. `ptt_req` stays set at RX only while the tuner holds a key-up (fix-104-1, radio_management.c:2305-2310): keys are dropped and the channel screen does not redraw until that ends.
+- Traced: an unkey never passes through "asked" at RX. `RadioManagement_Request_TxOff` clears `ptt_req` (radio_management.c:2269), the unkey sets only `tx_stop_req`, and every refusal path clears `ptt_req`. `ptt_req` stays set at RX only while the tuner holds a key-up (fix-104-1, radio_management.c:2303-2304, 2318): keys are dropped and the channel screen does not redraw until that ends.
 - A key-up asked and refused (TX disabled, TX lock) drops a key pressed in that tick, with the note, though no TX followed.
 - CAT 0x42 keyed: the dispatcher sends its echo before the request reaches the Tick (cat_dispatch.c:412-417), and the Tick clears it with no note: the client gets the echo and no reason.
 - test_chanui_keyed case "key in the asked window" (09055cdb): 5 checks failed on 09055cdb (before the fix); on cb87924a test_chanui_keyed 0 failed (6 cases), test_chanui 0 failed, test_scan ok, test_txmove ok. Firmware build not run.
