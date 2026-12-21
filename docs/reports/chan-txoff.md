@@ -16,7 +16,7 @@ Brief: `chan-txoff` (the owner's rule of 5 Dec 2026: no channel TX-locked by def
 - `chanui_set_on()` names the channel the radio is tuned to: the glue's `recall()` (entering channel mode, another channel, a channel scan's stop), each channel scan step; `restore_vfo()` and a band scan's step name none. `chanui_tx_off()` is true only while channel mode is on (state not VFO) and that channel is in use with its TX row off. It reads the record live, so a change in the programmer counts at once.
 - `RadioManagement_SwitchTxRx` refuses with the new `TXR_CHAN_TX_OFF` ("TX off: set off for channel", shown on screen as the other refusals; PTT_STATE third byte 63), right after CW practice. Every key-up goes through it: PTT, CAT PTT, the link's PTT (`RadioManagement_Request_TxOn`) and TUNE.
 - Not a new `txp_result_t`: the next one would be 17, which PTT_STATE keeps as "none named" (`docs/protocol.md`), and `test_txrefuse` holds the policy's numbers equal to their wire codes. So it is in the refusal list (`firmware/txrefuse`), not `Pmr171TxPolicy_Check`. Because of that, the tuner's own precheck (`pmr171_tuner_glue.c` `check()`) and DMR's `Pmr171TxPolicy_DmrPtt` don't see it; the key-up itself is refused in SwitchTxRx. Whether a DMR key-up passes through SwitchTxRx was not checked: not known.
-- Not checked: whether a CAT or link frequency set while in channel mode leaves channel mode. If it doesn't, the channel's TX off holds until the radio leaves channel mode or recalls another channel.
+- Answered by review-251 (F3): a CAT or link frequency set in channel mode left `on` set; fixed below.
 
 ## Link and page
 - The protocol already had it: CHAN tag 0x0C flags bit 1 TX off (`OPROTO_CF_TX_OFF`, accepted by `oproto.c`). The firmware dropped it; now `memmap_to_chan` sends it and `memmap_from_chan` stores it, and the bit is named (left out of the raw tag). No protocol change.
@@ -35,6 +35,19 @@ Brief: `chan-txoff` (the owner's rule of 5 Dec 2026: no channel TX-locked by def
 5. From the page: read channels, the TX off box is ticked for that channel; untick, write, read back.
 
 ## Docs made out of date
-- `docs/manual` channel programmer pages don't list the TX row (not updated here).
+- `docs/manual` has no page for the channel menu (only "BAND held: channel mode"), so the TX row is not in it; a page for the channel menu is a docs job (it needs STYLE.md).
+- "How the refusal works" above: `chanui_tx_off` also counts a scan's channel in the VFO state, and the tuner's pre-check now sees TX off (below).
+
+## Review-251 fixes (chan-txoff-2, 55ec4102)
+- F1, traced: `Pmr171Keys_EncoderCount` runs every main-loop pass, TX included, and in channel mode hands the knob's and the link's KEY turns to `Pmr171ChanUi_Turn` with no TX check; the tick's `chanui_turn` then `recall()`s, naming the channel and setting `df.tune_new`. Fixed in `RadioManagement_ChangeFrequency`'s keyed move: after the policy and switch checks, `Pmr171ChanUi_TxOff()` unkeys (CAT's PTT dropped too), and the step stands, so RX comes back on the channel shown. New `test_txmove` (the keyed move cut by `tools/txmove_cut.awk`): 4 failed on a53edc32's radio_management.c, 0 on 55ec4102.
+- F2: `scan_set_priority_mem` gives the scan the priority channel's number; `out.mem` reports it during the look and after a stop that stays there (a memory scan's `idx` becomes it). The glue names it with `chanui_scan_on`, which `chanui_tx_off` counts in the VFO state too (a band scan) until the next `chanui_set_on`. Tests: test_scan `t_prio_mem` (the look, then PTT in HOLD), test_chanui rows; on a53edc32 they don't build (new functions).
+- F3: the radio has no frequency entry in channel mode (its keys are channel mode's: `uk_route` UK_S_CHAN, MODE and BW beside), and `docs/stock-firmware.md` doesn't say what the stock does with a CAT set there. So a set from outside channel mode's steps names no channel (`Pmr171ChanUi_FreqMoved`), channel mode left as it is: CAT (`glue_set_freq`, Hamlib's path), the link's STATE_SET, and the VFO's dial and typed frequency (for a band scan's priority stop). A scan keeps its own. Glue only (no glue host test); test_chanui pins that `on` none refuses nothing.
+- Bit 29: the stock backup's sector 14 (block + 0x24, 0x74 stride, flags at record + 0x24), read only: 36 records with a frequency, 0 with bit 29, 0 with bit 30, 33 with bit 7. Kept.
+- F5: the tuner's `check()` returns `TXP_REFUSED_TX_LOCK` while the channel's TX row is off, so the tuner refuses before its relays. The text it shows for that is not checked on a radio.
+- F7: a save from the VFO into a channel gives TX on whether the slot was empty or not (the brief's "fresh save", read as any save from the VFO); the skip bit is kept as before; the programmer's TX row keeps the user's choice. test_chanui row (it fails on a53edc32's chanui.c by reading: `if (!was)` kept the bit; not run).
+- Review (d): a record with bits 31, 30, 28 and 7 set and 29 clear reads TX on; with 29 as well, TX off.
+- F6 (DMR): unchanged, no DMR key-up exists; when it is wired, `Pmr171TxPolicy_DmrPtt` must ask `Pmr171ChanUi_TxOff`.
+- Left for the next review: band keys (`band_to`) and the apps that set the frequency themselves (satellite, SWR sweep, mode key, apps glue) don't call `FreqMoved`, so after a band scan stopped by PTT on a TX-off priority channel the refusal holds until a dial turn, typed frequency, CAT or link set, or channel step.
+- Tests (host, 55ec4102): test_chanui 0 failed, test_memmap ok, test_txrefuse ok, test_txchain 16 alone 117 pairs 0 failed, test_txrefuse_glue 47 checks 0 failed, test_scan ok, test_txmove ok, test_tuner 1312 checks 0 failed. Not run: the firmware build, panelsim.
 
 Next: the coordinator's firmware build and merge check.
