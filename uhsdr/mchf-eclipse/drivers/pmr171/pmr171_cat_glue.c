@@ -1041,7 +1041,7 @@ uint8_t Pmr171Cat_Ft817Send(uint8_t *buf, uint16_t len)
 
 /* Main loop (ui_driver.c), never the USB interrupt. */
 static void cat_usb_service(void);
-static void cat_dtr_gone(void);
+static void cat_dtr_gone(bool ft817);
 
 /* The FT-817 driver's loop. A key-up it makes notes the link of the command that made it,
  * tagged when its bytes were queued, so a byte on another link, before the pass or after,
@@ -1052,7 +1052,7 @@ static void ft817_service(void)
     Ft817Cat_HandleProtocol();
     if (Ft817Cat_CatPttActive())
         ft817_ptt_iface = (enum cat_iface)Ft817Cat_KeyPort();
-    cat_dtr_gone();
+    cat_dtr_gone(true);
 }
 
 void CatDriver_HandleProtocol(void)
@@ -1115,15 +1115,17 @@ void Pmr171Cat_UsbLines(uint16_t wValue)
 }
 
 /* cat-unkey: a USB key-up whose bytes all came before the last DTR fall ends, as that driver's
- * own unkey does (cat_link_gone). The virtual RTS PTT's key-up is the RTS rule's to end: DTR
- * falling unkeys it there (rtsrule.h). */
-static void cat_dtr_gone(void)
+ * own unkey does (cat_link_gone). Each path is checked after its own pass over its bytes, so a
+ * new program's PTT-on queued behind the fall counts first. The virtual RTS PTT's key-up is the
+ * RTS rule's to end: DTR falling unkeys it there (rtsrule.h). */
+static void cat_dtr_gone(bool ft817)
 {
     if (ts.dmod_mode == DEMOD_CW)
         return;
-    if (cat_ptt_active && cat_ptt_iface == CAT_IF_USB && (int32_t)(cat_fall_at - cat_ptt_at) >= 0)
-        glue_set_ptt(false);
-    if (Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB && !Ft817Cat_KeyRts()
+    if (!ft817) {
+        if (cat_ptt_active && cat_ptt_iface == CAT_IF_USB && (int32_t)(cat_fall_at - cat_ptt_at) >= 0)
+            glue_set_ptt(false);
+    } else if (Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB && !Ft817Cat_KeyRts()
         && (int32_t)(ft817_fall_at - Ft817Cat_KeyAt()) >= 0) {
         Ft817Cat_DropPtt();                     /* CatDriver_CatEnableTX(false) in cat_driver.c */
         RadioManagement_Request_TxOff();
@@ -1165,7 +1167,7 @@ static void cat_usb_service(void)
         }
         if (n)
             cat_rx(&ctx, CAT_IF_USB, chunk, n);
-        cat_dtr_gone();
+        cat_dtr_gone(false);
         pmr_frame_poll(grew);
     }
 #ifdef PMR171_BOARD

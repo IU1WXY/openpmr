@@ -106,7 +106,7 @@ void cat_rx(struct cat_ctx *c, enum cat_iface iface, const uint8_t *data, size_t
 static void pmr_frame_poll(bool grew) { (void)grew; }
 
 static void cat_link_gone(enum cat_iface i);
-static void cat_dtr_gone(void);
+static void cat_dtr_gone(bool ft817);
 #include CATPTT
 
 /* bytes of a USB packet for our CAT's ring, as Pmr171Cat_UsbReceive puts them */
@@ -404,6 +404,22 @@ int main(void)
     usb_bytes("\x03\x04", 2);
     cat_usb_service();
     CHECK(!cat_ptt_active && tx_on == 1 && tx_off == 1);
+
+    /* 10e. keyed, the program closes (fall), the next opens and asks for PTT again before the
+     * pass: its request is after the fall, so both paths stay keyed */
+    reset();
+    Pmr171Cat_UsbLines(3);
+    usb_bytes("\xEE", 1);
+    ft817_key(CAT_IF_USB);
+    cat_usb_service();
+    Pmr171Cat_UsbLines(0);
+    Pmr171Cat_UsbLines(3);
+    usb_bytes("\xEE", 1);
+    ft817_queue(CAT_IF_USB);
+    cat_usb_service();
+    ft817_service();
+    cat_usb_service();
+    CHECK(cat_ptt_active && Ft817Cat_CatPttActive() && tx_off == 0);
 
     /* 11. DTR held low the whole time (no edge): both paths key and stay keyed */
     reset();
