@@ -28,7 +28,7 @@ Not built; I don't think it is worth it.
 
 ## Build
 
-`tools/build-uhsdr.sh firmware-pmr171`, started 13:12 UTC; it waited on a running merge check. Result: not yet known (see Next).
+`tools/build-uhsdr.sh firmware-pmr171`, started 13:12 UTC on 4f5e933d: it waited on a running merge check until 13:21 UTC, when the call budget ran out, and I stopped it (process group 3655203) so it would not sit on the build lock. Not built: result not known.
 
 ## Findings for later
 
@@ -41,4 +41,4 @@ Not built; I don't think it is worth it.
 
 ## Next
 
-Read the firmware build's result and add it here; then open the draft pull request into `cat-idle`.
+Draft pull request #225 into `cat-idle` is open. Left: `tools/build-uhsdr.sh firmware-pmr171` on this branch once no merge check runs; then review.
