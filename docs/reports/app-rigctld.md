@@ -5,6 +5,8 @@ Brief: `~/.local/state/openpmr/briefs/app-rigctld.md`. Branch `app-rigctld`, fro
 ## Done
 
 - `f3029abe` App: `app/src/rigctld.rs`, a rigctld-protocol server on 127.0.0.1 (port 4532 by default), off by default; `web/rigctl.js` answers its link requests through the page's own Session, control and PTT; the setting in Settings, This app; `link.js` keeps the latest METERS and gains `off()`; `app.js` exposes `window.pmrRig`.
+- `2d87e52d` Two failing tests fixed (brief app-rigctld-2): `extended_replies_and_unmapped_commands` expected the old frequency after `+F 7074000`, which the fake keeps (test wrong). `rigctl -m 2` hung on `M PKTUSB 0`: Hamlib 4.7.2's `rig_set_mode` first sends `\get_lock_mode`, and `netrigctl_get_lock_mode` reads a value line and then one more line (netrigctl.c 2794-2811); rigctld answers `0` then `RPRT 0` (rigctl_parse.c 5857-5887, no ARG_OUT at 384). The server answered `RPRT -11`, so rigctl waited for a second line until killed (server wrong; seen in a `rigctl -vvvvv` trace). The server now answers `\get_lock_mode` as rigctld does. The test's expectations also changed, from that run: `i` prints 0 while split is off (Hamlib answers it itself, rig.c `rig_get_split_freq`), and RFPOWER prints `0.4`.
+- Same commit: a port already in use now gives "Port N on 127.0.0.1 is already in use by another program (another rigctld?): choose another port." (`start_error`), tested on a port held by the test. Tests use port 0 (a free port); none uses 4532.
 - Docs: `docs/rigctld.md` (setting up WSJT-X, JS8Call, fldigi and others; what is mapped).
 
 ## Design
@@ -33,9 +35,9 @@ Not available (RPRT -11): split on or off and changing VFO (no link field), spli
 ## Tests
 
 - Web: `node --test web/test/rigctl.test.js web/test/cw.test.js`: 9 pass, 0 fail (on f3029abe's tree, before commit).
-- Rust: the first `cargo test` (07:47 UTC, on 995407c0) failed to compile: E0277, a `?` inside a `find` closure in `set_mode`. Fixed in the commit after 995407c0, with the one warning (an unused `DEFAULT_PORT`) gone. The rerun is owed: a second run I started by mistake beside merge check 212 was stopped before its tests ran (process groups 2947939 and 2947944, checked empty).
-- Not run yet: the 16 Rust tests in `app/src/rigctld_tests.rs`, including Hamlib 4.7.2's `rigctl -m 2` against the server on the fake link.
+- Rust, coordinator's run on 22c16f5b: 20 passed, 2 failed (the two above).
+- Rust, on 2d87e52d: `cargo test --no-fail-fast rigctld::tests::` (a merge check was running, so only the rigctld tests): 17 passed, 0 failed, 6 filtered out; Hamlib 4.7.2's `rigctl -m 2` test included (rigctl installed).
 
 ## Next
 
-- Once `pgrep -f '[t]ools/merge-check.sh'` shows none: `cd ~/Work/pmr171-wt/app-rigctld/app && ../tools/capped.sh 8G timeout 2400 nice cargo test --no-fail-fast`; fix what fails. The `rigctl -m 2` test's expected lines are what Hamlib's rigctl prints as I read its source; if only its float form differs (`0.4` against `0.400000`), the expectation is wrong, not the server.
+- Owed: the whole `cargo test` on 2d87e52d, once `pgrep -f '[t]ools/merge-check.sh'` shows none: `cd ~/Work/pmr171-wt/app-rigctld/app && ../tools/capped.sh 8G timeout 2400 nice cargo test --no-fail-fast`. `app/target` is kept for it; delete it after.
