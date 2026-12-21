@@ -1,0 +1,46 @@
+'use strict';
+// web/stick.js: what the page says and offers for each drive the app lists (app/src/stick.rs decides the plan).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const S = require('../stick.js');
+
+const stick = (action, layout, why) => ({ path: '/dev/sdb', name: 'sdb', size: 8004304896, model: 'Generic Flash Disk', plan: { action, layout, why: why || '' } });
+
+test('sizes read as on the box', () => {
+  assert.equal(S.sizeText(8004304896), '8.0 GB');
+  assert.equal(S.sizeText(1006632960), '1.0 GB');
+  assert.equal(S.sizeText(512000000), '512 MB');
+  assert.equal(S.sizeText(0), '0 bytes');
+});
+
+test('a fitting stick is written without a format', () => {
+  const o = S.offer(stick('write', 'FAT32 on partition 1'));
+  assert.equal(o.action, 'write');
+  assert.equal(o.button, 'Write the stick');
+  assert.match(o.say, /FAT32 on partition 1/);
+});
+
+test('a wrong layout is offered a format, and the confirmation names the drive', () => {
+  const d = stick('format', 'exfat on partition 1', 'The radio reads only FAT32 or FAT16.');
+  const o = S.offer(d);
+  assert.equal(o.action, 'format');
+  assert.match(o.say, /erases everything/);
+  const c = S.confirmText(d);
+  assert.match(c, /Generic Flash Disk/);
+  assert.match(c, /8\.0 GB/);
+  assert.match(c, /\/dev\/sdb/);
+});
+
+test('a drive no format can fix gets no button', () => {
+  const o = S.offer(stick('never', '4096-byte sectors', 'Use another stick.'));
+  assert.equal(o.button, null);
+  assert.match(o.say, /4096-byte sectors/);
+  assert.equal(S.offer({ model: 'x', size: 1, path: '/dev/sdz' }).button, null);   // no plan: nothing offered
+});
+
+test('the list and the next steps', () => {
+  assert.match(S.listSay([]), /No USB stick found/);
+  assert.equal(S.listSay([stick('write', 'FAT32')]), 'One USB drive found.');
+  assert.ok(S.NEXT_STEPS.some(s => /USB-A port/.test(s)));
+  assert.ok(S.NEXT_STEPS.some(s => /Remove USB drive to reboot/.test(s)));
+});

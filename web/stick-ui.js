@@ -1,0 +1,70 @@
+/* "Make an update stick" on the update page, only in the app as its own program (it needs app/src/stick.rs). Lists
+ * the removable USB drives, shows the picked one's model, size and layout, and writes the firmware chosen under
+ * "Firmware to write" to it as FW-NEW.bin. A format waits for a second button that names the drive. */
+(function () {
+  'use strict';
+  const t = window.__TAURI__ && window.__TAURI__.core;
+  const $ = id => document.getElementById(id);
+  if (!t || !$('stick') || !window.PmrStick) return;
+  const S = window.PmrStick;
+  let drives = [], picked = null, busy = false;
+  $('stick').hidden = false;
+
+  const say = s => { $('stick-say').textContent = s; };
+  function buttons(asking) {
+    const o = picked ? S.offer(picked) : null;
+    $('stick-write').hidden = !o || !o.button || asking;
+    if (o && o.button) $('stick-write').textContent = o.button;
+    $('stick-yes').hidden = !asking;
+    $('stick-no').hidden = !asking;
+    $('stick-look').disabled = busy;
+    $('stick-write').disabled = busy;
+    $('stick-list').querySelectorAll('input').forEach(r => { r.disabled = busy; });
+  }
+  function chosen() {
+    const f = window.pmrFirmware && window.pmrFirmware.chosen ? window.pmrFirmware.chosen() : null;
+    return f && f.ok && f.img ? f : null;
+  }
+
+  async function look() {
+    busy = true; picked = null; buttons(false);
+    $('stick-next').hidden = true;
+    say('Looking for USB drives...');
+    try { drives = await t.invoke('stick_list'); say(S.listSay(drives)); }
+    catch (e) { drives = []; say(String(e)); }
+    busy = false;
+    $('stick-list').replaceChildren(...drives.map((d, i) => {
+      const p = document.createElement('p'), l = document.createElement('label'), r = document.createElement('input');
+      r.type = 'radio'; r.name = 'stick-drive';
+      r.addEventListener('change', () => { picked = drives[i]; say(S.offer(picked).say); buttons(false); });
+      l.append(r, ' ' + S.driveLabel(d));
+      p.append(l);
+      return p;
+    }));
+    buttons(false);
+  }
+
+  async function write(format) {
+    const fw = chosen();
+    if (!fw) { say('No firmware chosen: pick one under "Firmware to write".'); buttons(false); return; }
+    busy = true; buttons(false);
+    say((format ? 'Formatting, then writing ' : 'Writing ') + (fw.label || 'the firmware') + ' to ' + picked.model + '. The desktop may ask for your password once.');
+    try {
+      const done = await t.invoke('stick_make', { path: picked.path, model: picked.model, size: picked.size, image: Array.from(fw.img), format });
+      say(done + ' Now, on the radio:');
+      $('stick-next').replaceChildren(...S.NEXT_STEPS.map(s => { const li = document.createElement('li'); li.textContent = s; return li; }));
+      $('stick-next').hidden = false;
+    } catch (e) { say('Not written: ' + e); }
+    busy = false; buttons(false);
+  }
+
+  $('stick-look').addEventListener('click', look);
+  $('stick-write').addEventListener('click', () => {
+    if (!picked || busy) return;
+    const o = S.offer(picked);
+    if (o.action === 'format') { say(S.confirmText(picked)); buttons(true); }
+    else if (o.action === 'write') write(false);
+  });
+  $('stick-yes').addEventListener('click', () => { if (picked && !busy) write(true); });
+  $('stick-no').addEventListener('click', () => { say('Nothing was changed.'); buttons(false); });
+})();

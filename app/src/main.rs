@@ -3,6 +3,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod serial;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod stick;
 
 use tauri::Manager;
 
@@ -14,6 +16,37 @@ fn builtin_firmware(app: tauri::AppHandle, name: String) -> Result<Vec<u8>, Stri
         return Err("not a file of the built-in firmware".into());
     }
     app.asset_resolver().get(format!("firmware/{name}")).map(|a| a.bytes).ok_or_else(|| "none".into())
+}
+
+/// A drive the update stick may go on, with what the page should offer for it (stick.rs).
+#[derive(serde::Serialize)]
+struct StickDrive {
+    #[serde(flatten)]
+    drive: stick::Drive,
+    plan: stick::Plan,
+}
+
+/// The removable USB drives, never a system or internal disk (stick::usb_drives says how).
+#[tauri::command(async)]
+fn stick_list() -> Result<Vec<StickDrive>, String> {
+    #[cfg(target_os = "linux")]
+    return Ok(stick::device::list()?.into_iter().map(|d| StickDrive { plan: stick::plan(&d), drive: d }).collect());
+    #[cfg(not(target_os = "linux"))]
+    Err("Making the stick from the app works on Linux only for now: use the steps in docs/install.md.".into())
+}
+
+/// Writes FW-NEW.bin (made as tools/make-update.py makes it) to the drive picked, formatting it first only when the
+/// page asks after its confirmation. Path, model and size must all still match, or nothing is written.
+#[tauri::command(async)]
+fn stick_make(path: String, model: String, size: u64, image: Vec<u8>, format: bool) -> Result<String, String> {
+    let file = stick::update_file(&image).map_err(|e| format!("This file can't go on the stick: {}", e.join("; ")))?;
+    #[cfg(target_os = "linux")]
+    return stick::device::make(&path, &model, size, &file, format);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (path, model, size, file, format);
+        Err("Making the stick from the app works on Linux only for now.".into())
+    }
 }
 
 fn main() {
@@ -46,7 +79,9 @@ fn main() {
             serial::serial_open,
             serial::serial_write,
             serial::serial_close,
-            builtin_firmware
+            builtin_firmware,
+            stick_list,
+            stick_make
         ])
         .run(tauri::generate_context!())
         .expect("OpenPMR could not open its window");
