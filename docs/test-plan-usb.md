@@ -127,3 +127,13 @@ Row X (`tools/usbctl/usbctl.py X --tx --elf ELF`) runs item 1's FM key-ups this 
 - Nothing over USB powers the radio on.
 - The probe runner's reset rows (`dtcm-reset`, `iwdg-reset`, `fault-ignore`, `core-state`) are diagnostics; none is a plain reset-and-run backstop yet.
 - The FT-817 command set is not in this plan.
+
+## R13-R15: the plan's last CAT gaps and Hamlib's G TOGGLE (receive only, never key)
+
+| Row | Sends | Read back by | Passes when |
+|---|---|---|---|
+| R13 | CAT 0x1D d0 1-13, then 0, 14, 255 | 0x0B VFO A; the probe's dial with `--elf` | each of 1-13 lands inside its band (160 m to 6 m, 2 m, 70 cm); 0, 14, 255 change nothing; frequency and mode put back |
+| R14 | CAT 0x22 d0 0-5, 6, 9 | 0x0B d16 (5 - code); 0x2E byte 14 logged | d16 is 5 - min(d0, 5); the start span put back |
+| R15 | `rigctl G TOGGLE` | rigctl's answer; 0x0B d3-d11 | the answer is "Feature not available" and A, B and the VFO are unchanged |
+
+Run: `python3 tools/usbctl/usbctl.py R13 --run RUN/R13 --elf ELF`, then `R14 --run RUN/R14`, `R15 --run RUN/R15` (RUN a new folder; `--elf` the running image's ELF, optional).
