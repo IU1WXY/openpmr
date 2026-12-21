@@ -24,7 +24,7 @@ Branch `fix-stockbackup-flake`, from master a299ea5f. Brief: `stockbackup-flake`
 - The Web Serial and page tests build the same stand-in, so their waits (20 ms and the page's 500 ms) are on the
   fake clock too.
 
-## The same pattern elsewhere (not changed)
+## The same pattern elsewhere (first look, before web-flake-2; see its section below)
 - `web/serial-update.js:264`, `nextAck()`: a real-clock wait; the test sets `ackMs: 100`
   (`web/test/serial-update.test.js:168, 352`), and on a timeout the chunks in flight are sent again. The test's
   assertions found by search check the flash contents and the saved images, not a count of chunks, so a resend under
@@ -34,10 +34,26 @@ Branch `fix-stockbackup-flake`, from master a299ea5f. Brief: `stockbackup-flake`
 - `web/test/demo-caps.test.js:17`, `demo-gps.test.js:15`: 20 ms sleeps waiting on the demo radio; not analysed.
 
 ## Loop runs (20 runs each, `node --test web/test/stockbackup.test.js`, commit 12515f68)
-- Not run: a merge check was running at 07:50 and 07:55 UTC, and heavy runs wait on it. One
-  single run on 12515f68: 16 tests, 16 passed, 0 failed.
-- Runner kept for the next job: `loops.sh` in this job's scratch folder (not committed): waits for no merge check,
-  then 20 runs idle and 20 beside one `yes` per CPU, stopped after.
+- Run by the coordinator on 21 Dec 2026, 08:24-08:26 UTC, on fc1a1967 (this branch with the web-flake-2 changes; stockbackup
+  files are the same as in 12515f68): idle 20 passed, 0 failed; beside 8 `yes` processes (load 10.85 at the start,
+  15.96 at the end) 20 passed, 0 failed.
 
-## Next
-- Run the two 20-run loops once no merge check is running, and put the counts here and in the pull request.
+## web-flake-2: serial-update and the demo tests (commit fc1a1967, tests only)
+Forced stalls are in `scratchpad/webflake/stall.js` (not committed): `STALL_AT=n` runs the n-th `setImmediate` (the stand-in's
+answer) from a timer callback that first busy-waits `STALL_MS`; `STALL_CRYPTO=ms` delays every `crypto.subtle.deriveBits`.
+- `web/test/serial-update.test.js:168, 352` (`ackMs: 100` against `web/serial-update.js:264`): CAN fail. On the old
+  code, a 150 ms stall at the 100th answer failed "write over Bluetooth" (1 of 16; 40 and 300 passed, so it depends on
+  where the stall falls). A late ACK loses to the timer, the chunks go again, and the stand-in's count or window checks
+  (`maxInflight <= 4`, `acks.every(a => a === 0)`) see the resend. I did not read which assertion fired.
+- `web/test/demo-caps.test.js:33`: CAN fail. `await tick()` (20 ms) waits for the KEY_LIST that comes after
+  `Keys.keyId`'s HKDF; with the HKDF slowed 30 ms, "a key set, a list ..." failed (`lists.length` 0, expected 1).
+  The wait at line 74 was already a loop of up to 50 ticks and was not changed.
+- `web/test/demo-gps.test.js:15`: cannot fail from a stall: `tick` is defined and never called. Not changed.
+- Fix: `serial-update.test.js` uses `ACK_MS = 1500` in both rigs; only "a bad CRC and a lost chunk" (it needs an ACK wait
+  that runs out) passes `ackMs: 100`. `demo-caps.test.js:33` waits in a loop (up to 500 ticks) until the list arrives.
+  Nothing asserted was weakened. Cost: the tests where a link drops wait 1.5 s instead of 0.1 s for it.
+- After the fix: 150 ms stall at the 100th answer: 16 passed; 1600 ms there: 16 passed (so that stall did not hit a
+  wait, not a proof that 1.5 s is safe); HKDF slowed 30 ms and 300 ms: 4 passed. The margin is 1.5 s, not zero: a stall
+  longer than that in the right place can still fail `serial-update.test.js`; not shown either way.
+- 10 runs each, fc1a1967: demo-caps 10/10 passed (4 tests), demo-gps 10/10 (2 tests), serial-update 10/10 (16 tests,
+  24-41 s each, beside a merge check).
