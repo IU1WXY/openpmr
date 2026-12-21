@@ -752,7 +752,9 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_TUNER_SWR                     964     // PMR-171 tuner memory: 964-987 each match's SWR x100 (bits 9-0) and check (15-10), slot k at 964+k (firmware/tuner)
 #define EEPROM_PMR171_METER_SCALE                   988     // PMR-171 meter-fit-2: the power meter scale, % of the shown watts (on a row with a counts curve, the curve's trim only), 50-5000, default 100; it was 876, where a scale set for the old low meter multiplied the curve
 #define EEPROM_PMR171_APP_USE_7                     991     // PMR-171 keyer-ui-2: apps 14 and 15 use counts (KEYER is 14; Apps shown, used ones first); 989-990 claimed by open branches
-#define EEPROM_FIRST_UNUSED                         992		// change this if new value ids are introduced, must be correct at any time
+#define EEPROM_PMR171_SB_KEEP                       992     // PMR-171 sb-poweroff: 992-994 each mode's last sideband, 2 bits a mode (firmware/uikeys uk_sb_keep), 0 none; 964-991 claimed by open branches
+#define PMR171_SB_KEEP_IDS                          3
+#define EEPROM_FIRST_UNUSED                         995		// change this if new value ids are introduced, must be correct at any time
 #else
 #define EEPROM_FIRST_UNUSED                         432		// change this if new value ids are introduced, must be correct at any time
 #endif
