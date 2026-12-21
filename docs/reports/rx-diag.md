@@ -19,3 +19,25 @@ Work from the run records of the receive-only radio job of 21 Dec (image `sittin
 2. `usb-run-2`: R8 LOG_GET passes ERROR 1 when HELLO_ACK cap bit 7 is clear; for RIT/XIT, open each CAT session after a link session with a 0x2E read retried (capped) until answered, so a lost first frame can't count as a fail, and log when a retry was needed (that settles finding 3 on the next run).
 3. NOR: read `docs/reports/nor-flash.md`, `firmware/norflash/`, `tools/swd/run.py` nor-read and the record `20261221T170730Z-nor-read.txt`; check what clock, pins and chip select the running image sets up for the NOR's SPI.
 4. A radio re-run on `sitting-22dec` with today's runner should show: 0x23 every value read as 21 - d and the restore failing with REF left at level 16 (0x23 with d0 5 puts it back); 0x24 31 and 32 still read 0; LOG_GET still ERROR 1.
+
+## usb-run-3: R1 and R2 link losses, R4's power steps (21 Dec 2026)
+From radio-rx-2's run folder (local only) and the runner at ef8408ae; no radio.
+
+R1 and R2, known:
+- Both ended in `Cat.status()` (`tools/usbctl/usbctl.py:271` before d58fb02d): one CAT 0x0B unanswered in 1 s.
+- Both came in the CAT session opened straight after a link session that changed the radio by STATE_SET: R1 at its first link point, 1.8 MHz set from 450 MHz (the run's only UHF to HF jump; the CSV's last rows are the CAT path's 450 MHz reads), R2 at its third link step (mode 2; modes 0 and 1 by the same path were followed by CAT answers). Those link sessions lasted 0.136 s and 0.040 s and ended with BYE (frames logs), and a CAT session holds no HELLO, so the radio's 5 s idle close (`RTSRULE_IDLE_MS`) is ruled out.
+- The 0x2E settle read before the 0x0B answered on its first try (no "0x2E after a link session" row in either CSV).
+- R2 took 1.05 s from its last CSV row (70.751 s) to its end (71.8 s), the 1 s 0x0B wait included, so the restore's 0x0A and 0x09 after it (1 s each without a reply) were answered: the radio answered CAT again at once. R1: 1.3 s.
+
+Not known: whether the 0x0B reached the radio, and whether its reply was lost or came after more than 1 s. The runner logged no CAT frames. The port is opened without an exclusive lock (`tools/rx-trial.py:128`), so another opener is not ruled out either. What settles it: a re-run with d58fb02d, whose frames log now holds the CAT frames (`"path": "cat"`) and the run time (`run_t`) of every frame: two 0x0B replies after the second ask mean a late reply, one means a lost one.
+
+Done (d58fb02d, `tools/usbctl/`):
+1. CAT frames in the frames log, both ways; link frames gain `run_t`.
+2. A 0x0B unanswered in 1 s is asked once more (2 s) and recorded as a failed check "0x0B reply", with how the second ask went; the row goes on. A second miss still ends it (LinkLost). TX rows (T, X) never ask twice, so an unkey never waits on it. Default chosen: a failed check, not a note, so a lost reply can't pass a row.
+3. R4: `STEPS` comes from the ELF, `pmr171_step_levelsInfo.count` checked against `pmr171_step_levels`' size (copied from runner-22dec's `txrows.py`; one copy once both merge). No readable count: the probe is refused ("never assumed"), and R4 without `--elf` is refused. Checked on the sitting-22dec ELF: 30. The TX rows' step labels follow it.
+
+Tests: `test_usbctl.py` 113 passed, 8 skipped on d58fb02d. Failing before the fix (9): `test_steps_top_read_from_the_elf[25,30]`, `test_steps_top_missing_is_refused` (3 cases), `test_r4_steps_follow_the_image[30]`, `test_r4_without_the_image_is_refused`, `test_lost_0x0b_reply_recorded` (2 cases).
+
+A re-run on sitting-22dec with d58fb02d should show: R1 and R2 pass if no 0x0B goes unanswered; if one does, a failed "0x0B reply" row with the frames to tell late from lost, and the rest of the row run. R3 pass. R4 30 STATE_SET steps and 26 0x28 points, the probe read as 30 - power_level: pass if STATE and the probe agree as on rx-2. R5, R7, R9 pass. R6: 0x23 and 0x24 still fail until an image with #254 is on the radio (item 4 above). R8 pass (LOG_GET ERROR 1 with cap bit 7 clear, d7aa7ef8).
+
+Next: the re-run above, `--elf` given (R4 needs it).
