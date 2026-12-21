@@ -5155,7 +5155,7 @@ static void UiDriver_HandleSMeter()
 			// find corresponding signal level
 			for (
 					s_count = 1;
-					(sm.dbm >= S_Meter_Cal_Ptr[s_count]) && (s_count < S_Meter_Cal_Size);
+					(s_count < S_Meter_Cal_Size) && (sm.dbm >= S_Meter_Cal_Ptr[s_count]); // bound first: no read past the table
 					s_count++)
 			{
 				// nothing to do here
