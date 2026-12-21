@@ -132,10 +132,10 @@ static void seq_read(const tun_t *t, float *fwd, float *rev)
     *fwd = 1.0f; *rev = (float)(g * g);
 }
 
-typedef struct { int keyed_max, key_seen, ticks; uint32_t relays_at_key; int moved_keyed; } run_t;
+typedef struct { int keyed_max, key_seen, ticks; uint32_t relays_at_key; int moved_keyed, moved_hot, key_ups; } run_t;
 static run_t run(tun_t *t, const sim_t *s, int ev_tick, int ev, txpr_reason_t trip, pctx_t *pc)
 {
-    run_t r = { 0, 0, 0, 0, 0 };
+    run_t r = { 0, 0, 0, 0, 0, 0, 0 };
     tun_in_t in; tun_out_t out;
     memset(&in, 0, sizeof in);
     memset(&out, 0, sizeof out);
@@ -161,17 +161,33 @@ static run_t run(tun_t *t, const sim_t *s, int ev_tick, int ev, txpr_reason_t tr
         tun_tick(t, &in, &out);
         if (out.key) r.key_seen = 1;
         if (in.keyed && out.relays_changed && out.relays != before) r.moved_keyed++;
+        if (out.key && out.relays_changed) r.moved_hot++;   /* tune-power: a move asked with the key still on */
+        if (out.key && !in.keyed) r.key_ups++;
         r.ticks++;
         if (out.state != TUN_TUNING) break;
     }
     return r;
 }
 
+/* tune-power: the band's tune step, docs/reports/power-steps-16dec.md (our meter's first 0.25 W); no data: step 1 */
+static void test_tune_power(void)
+{
+    static const struct { uint32_t hz; uint8_t step; } want[] = {
+        { 1850000u, 8 }, { 3600000u, 9 }, { 7100000u, 14 }, { 14200000u, 14 }, { 18100000u, 13 },
+        { 5300000u, 1 }, { 10120000u, 1 }, { 21200000u, 1 }, { 24940000u, 1 }, { 28500000u, 1 },
+        { 50100000u, 1 }, { 70200000u, 1 }, { 9000000u, 1 },
+    };
+    for (size_t i = 0; i < sizeof want / sizeof want[0]; i++)
+        CHECK(tun_tune_step(L, want[i].hz) == want[i].step, "tune step at %u Hz: %u, want %u",
+              (unsigned)want[i].hz, tun_tune_step(L, want[i].hz), want[i].step);
+    CHECK(tun_tune_step(NULL, 7100000u) == 1u, "no tuner: the lowest step");
+}
+
 static void setup(tun_t *t, pctx_t *pc, const tun_cfg_t *c)
 {
     memset(pc, 0, sizeof *pc);
     txp_settings_default(&pc->pol);
-    tun_port_t port = { pcheck, pc };
+    tun_port_t port = { pcheck, pc, NULL };
     tun_init(t, L, c, &port);
 }
 
@@ -311,7 +327,8 @@ static void test_mem(void)
                 a = tun_mem_store(&T, 14100000u, 1, 0x05, 0x06, 120u);
                 seq = rej; seq_n = 3;
                 CHECK(tun_start(&T, 14250000u) == TUN_RES_NONE && T.trying, "round 2: a try (%s)", evn[ev]);
-                (void)run(&T, NULL, 2 * per + per / 2, ev, TXPR_HIGH_TEMP, &pc);
+                /* tune-power: a reading after a move is per + 1 keyed ticks (the re-key's tick): mid third reading */
+                (void)run(&T, NULL, 2 * (per + 1) + per / 2, ev, TXPR_HIGH_TEMP, &pc);
                 CHECK(T.state == TUN_BYPASSED && T.failed && T.reads == 2 && T.result != TUN_RES_NONE
                       && tun_mem_pick(&T, 14250010u, &near) == -1 && tun_recall(&T, 14250010u, &o) == TUN_RES_NO_MATCH
                       && !o.relays_changed && tun_key(&T, &kq, 1, 14250010u) == TUN_KEY_START,
@@ -451,6 +468,29 @@ static void tk(tun_in_t *in, tun_out_t *out, int rd, double swr)
     tun_tick(&T, in, out);
 }
 
+static int fm_hi_at(void *ctx, uint32_t hz) { (void)ctx; return hz >= 28000000u; }
+
+/* fix-133-12: FM from 28 MHz refused at the start, before any relay moves; a bypassed end says so */
+static void test_fm_hi(void)
+{
+    pctx_t pc;
+    tun_cfg_t c;
+    tun_cfg_default(&c);
+    setup(&T, &pc, &c);
+    T.port.fm_hi = fm_hi_at;
+    CHECK(tun_start_check(&T, 28400000u) == TUN_RES_FM_HI && tun_start(&T, 28400000u) == TUN_RES_FM_HI
+          && T.state != TUN_TUNING, "FM at 28.4 MHz: refused at the start");
+    CHECK(!strcmp(tun_result_text(TUN_RES_FM_HI), "No tune in FM from 28 MHz"), "FM from 28 MHz: its text");
+    CHECK(tun_start(&T, 14200000u) == TUN_RES_NONE && T.state == TUN_TUNING, "14.2 MHz: started");
+    char b[48];
+    CHECK(!strcmp(tun_end_text(TUN_RES_LOW_POWER, 1, b, sizeof b), "Bypassed: low power"), "%s", b);
+    CHECK(!strcmp(tun_end_text(TUN_RES_NO_MATCH, 1, b, sizeof b), "Bypassed: no match"), "%s", b);
+    CHECK(!strcmp(tun_end_text(TUN_RES_PTT, 1, b, sizeof b), "Bypassed: PTT pressed"), "%s", b);
+    CHECK(!strcmp(tun_end_text(TUN_RES_MATCHED, 1, b, sizeof b), "Matched"), "%s", b);
+    CHECK(!strcmp(tun_end_text(TUN_RES_NO_MATCH, 0, b, sizeof b), "No match: bypassed"), "%s", b);
+    CHECK(!strcmp(tun_end_text(TUN_RES_LOW_POWER, 1, b, 9), "Bypassed"), "short buffer: %s", b);
+}
+
 int main(void)
 {
     pctx_t pc;
@@ -496,6 +536,83 @@ int main(void)
     CHECK(tun_band(1900000u) == 0 && tun_band(28500000u) == 9 && tun_band(70200000u) == 11 && tun_band(15000000u) == TUN_NO_BAND, "bands");
     CHECK(tun_swr_x100(10, 0) == 100 && tun_swr_x100(0.1f, 0) == TUN_SWR_INF && tun_swr_x100(1, 1) == TUN_SWR_INF, "swr");
     CHECK(tun_start(&T, 1000000u) == TUN_RES_RANGE && tun_start(&T, 144000000u) == TUN_RES_RANGE, "range");
+    {   /* fix-133-10: a band with no row in the band table tunes at step 1, through the same checks as any tune */
+        static const uint8_t want[TUN_BANDS] = { 8, 9, 0, 14, 0, 14, 13, 0, 0, 0, 0, 0 };   /* power-steps-16dec.md */
+        static const uint32_t mid[TUN_BANDS] = { 1900000u, 3700000u, 5350000u, 7100000u, 10120000u, 14200000u,
+                                                 18100000u, 21200000u, 24940000u, 28500000u, 50200000u, 70200000u };
+        for (uint8_t b = 0; b < TUN_BANDS; b++) {
+            setup(&T, &pc, &cfg);
+            const _Bool pol = txp_check(&pc.pol, mid[b], TXP_MODE_CW) == TXP_OK;   /* the policy first (4 m by default) */
+            const tun_result_t r = tun_start(&T, mid[b]);
+            CHECK(L->tune_step[b] == want[b] && tun_tune_step_known(L, mid[b]) == (want[b] != 0)
+                  && r == (!pol ? TUN_RES_POLICY : TUN_RES_NONE) && tun_tune_step(L, mid[b]) == (want[b] ? want[b] : 1u),
+                  "band %u: step %u, policy %d, start %d", b, L->tune_step[b], pol, r);
+            if (r != TUN_RES_NONE) {
+                tun_in_t in0; memset(&in0, 0, sizeof in0); in0.dt_ms = 10; in0.power_is_lowest = 1;
+                tun_tick(&T, &in0, &out);
+                CHECK(!out.key && !out.relays_changed && !out.power_lowest && T.state == TUN_BYPASSED && !tun_swr_trip_held(&T),
+                      "band %u: refused, nothing keyed or moved", b);
+            }
+        }
+        setup(&T, &pc, &cfg);
+        {   /* fix-133-3 (review-133-2, M3) */
+            const _Bool pol = txp_check(&pc.pol, 15000000u, TXP_MODE_CW) == TXP_OK;
+            const tun_result_t r = tun_start(&T, 15000000u);
+            CHECK(r == (pol ? TUN_RES_NONE : TUN_RES_POLICY) && tun_tune_step(L, 15000000u) == 1u, "15 MHz: start %d, policy %d", r, pol);
+            setup(&T, &pc, &cfg);
+            for (uint8_t b = 0; b < TUN_BANDS; b++) {   /* the check gives what tun_start gives, and starts nothing */
+                const _Bool ok = txp_check(&pc.pol, mid[b], TXP_MODE_CW) == TXP_OK;
+                const tun_result_t want_r = !ok ? TUN_RES_POLICY : TUN_RES_NONE;
+                CHECK(tun_start_check(&T, mid[b]) == want_r && !tun_swr_trip_held(&T) && T.state == TUN_BYPASSED,
+                      "band %u: start check", b);
+            }
+            CHECK(tun_start_check(&T, 1000000u) == TUN_RES_RANGE, "start check: range");
+        }
+        CHECK(!strcmp(tun_result_text(TUN_RES_NO_STEP), "No tune step"), "its text (kept, never returned)");
+    }
+    {   /* fix-133-11 (Aram's review of #133, point 2): the band table has no row and step 1 reads under the floor:
+         * the first dwell ends the tune, bypassed, and nothing keys or moves after it. Over the floor, or on a band
+         * with a row, the tune runs as before (keys on past its first reading). Both searches. */
+        tun_cfg_t cs = cfg; cs.search = TUN_SEARCH_STOCK;
+        static const struct { uint32_t hz; float fwd; } rw[] = {
+            { 21200000u, 0.01f }, { 10120000u, 0.24f }, { 21200000u, 1.0f }, { 14200000u, 0.01f }, { 7100000u, 1.0f } };
+        for (int sr = 0; sr < 2; sr++)
+            for (size_t i = 0; i < sizeof rw / sizeof rw[0]; i++) {
+                setup(&T, &pc, sr ? &cs : &cfg);
+                const _Bool low = !tun_tune_step_known(L, rw[i].hz) && rw[i].fwd < TUN_MIN_CALC_W;
+                const tun_result_t r = tun_start(&T, rw[i].hz);
+                tun_in_t in; tun_out_t o; memset(&in, 0, sizeof in); memset(&o, 0, sizeof o);
+                for (int k = 0; k < 6000 && T.state == TUN_TUNING; k++) {
+                    in.dt_ms = 10; in.keyed = o.key; in.power_is_lowest = 1; in.tot_s = 61;
+                    in.reading = in.keyed; in.fwd_w = rw[i].fwd; in.rev_w = rw[i].fwd * 0.444f;   /* SWR 5 */
+                    tun_tick(&T, &in, &o);
+                }
+                const unsigned reads = T.reads; const tun_result_t res = T.result;
+                const uint32_t rl = T.relays;
+                int moved = 0, keyed = 0;
+                for (int k = 0; k < 100; k++) {
+                    in.keyed = o.key; in.reading = 0; tun_tick(&T, &in, &o);
+                    moved += o.relays_changed; keyed += o.key;
+                }
+                if (low)
+                    CHECK(r == TUN_RES_NONE && res == TUN_RES_LOW_POWER && reads == 1 && T.state == TUN_BYPASSED
+                          && rl == (L->bypass ^ L->invert) && !moved && !keyed && !o.key,
+                          "%s, %u Hz at %.2f W, no row: start %d, end %d after %u readings, moved %d, keyed %d",
+                          sr ? "stock" : "ours", rw[i].hz, rw[i].fwd, r, res, reads, moved, keyed);
+                else
+                    CHECK(r == TUN_RES_NONE && res != TUN_RES_LOW_POWER && reads > 1,
+                          "%s, %u Hz at %.2f W: start %d, end %d after %u readings (as before)",
+                          sr ? "stock" : "ours", rw[i].hz, rw[i].fwd, r, res, reads);
+            }
+        CHECK(!strcmp(tun_result_text(TUN_RES_LOW_POWER), "Low power"), "too little power: its text");
+    }
+    /* the searches below run on every band: a copy of the row with a step everywhere (the search never reads it) */
+    static tun_layout_t Lsteps;
+    const tun_layout_t *const Lreal = L;
+    Lsteps = *L;
+    for (uint8_t b = 0; b < TUN_BANDS; b++)
+        if (!Lsteps.tune_step[b]) Lsteps.tune_step[b] = 1;
+    L = &Lsteps;
 
     /* simulated loads */
     static const double freqs[] = { 1.9e6, 3.6e6, 7.1e6, 14.2e6, 21.2e6, 28.5e6, 50.2e6 };
@@ -514,6 +631,9 @@ int main(void)
             CHECK(tun_start(&T, (uint32_t)s.hz) == TUN_RES_NONE, "start %g", s.hz);
             run_t r = run(&T, &s, 0, 0, TXPR_OK, &pc);
             uint8_t band = tun_band((uint32_t)s.hz);
+            CHECK(r.moved_hot == 0, "%.1f MHz: relays move only unkeyed (%d asked keyed)", s.hz / 1e6, r.moved_hot);
+            CHECK(r.key_ups >= 1 && r.key_ups <= (int)T.reads, "%.1f MHz: a key-up per reading at most (%d, %u reads)",
+                  s.hz / 1e6, r.key_ups, T.reads);
             CHECK(T.reads <= cfg.step_limit && T.phase == 0, "ends within the step limit");
             if (b <= 2.5) {
                 n_match++; rsum += T.reads; if (T.reads > rmax) rmax = T.reads;
@@ -760,6 +880,7 @@ int main(void)
                   && T.relays == (L->bypass ^ L->invert) && !bm(tun_band((uint32_t)fb[f]))->stored,
                   "50 ohm on %.1f MHz: bypass kept after 1 reading, result %d, %u readings, best %u", fb[f] / 1e6, T.result, T.reads, T.best_swr);
         }
+        L = Lreal;   /* the measured row again */
         static const uint16_t sb2[] = { 200, 250 };   /* bypass 2.00, every set 2.50: both within 3.15 */
         seq = sb2; seq_n = 2;
         setup(&T, &pc, &cstock); tun_start(&T, 14200000u); run(&T, &s50, 0, 0, TXPR_OK, &pc);
@@ -841,6 +962,24 @@ int main(void)
     tun_in_t in0; memset(&in0, 0, sizeof in0); in0.dt_ms = 10; in0.power_is_lowest = 1;
     tun_tick(&T, &in0, &out);
     CHECK(!out.key && !out.relays_changed && !out.power_lowest, "a refusal tunes nothing");
+    /* fix-133-10: no row in the band table, and still refused by the TX lock or the TX range */
+    setup(&T, &pc, &cfg);
+    txp_set_tx_lock(&pc.pol, 1);
+    CHECK(tun_start(&T, 21200000u) == TUN_RES_POLICY && T.refused == TXP_REFUSED_TX_LOCK && T.state == TUN_BYPASSED,
+          "no row (21.2 MHz), TX lock: refused");
+    {
+        _Bool seen = 0;
+        for (uint8_t range = 0; range < TXP_RANGE_COUNT; range++) {
+            setup(&T, &pc, &cfg);
+            txp_set_tx_range(&pc.pol, range);
+            const txp_result_t w = txp_check(&pc.pol, 70200000u, TXP_MODE_CW);
+            if (w == TXP_OK) continue;
+            seen = 1;
+            CHECK(tun_start(&T, 70200000u) == TUN_RES_POLICY && T.refused == w && T.state == TUN_BYPASSED,
+                  "no row (70.2 MHz), TX range %u: refused", range);
+        }
+        CHECK(seen, "no row (70.2 MHz): a TX range that refuses it");
+    }
     static const uint32_t probe[] = { 1850000u, 3700000u, 5000000u, 5350000u, 7150000u, 11000000u, 14200000u, 27000000u, 29000000u, 51000000u, 70100000u };
     for (uint8_t range = 0; range < TXP_RANGE_COUNT; range++)
         for (int lock = 0; lock < 2; lock++)
@@ -850,7 +989,8 @@ int main(void)
                 txp_set_tx_lock(&pc.pol, (_Bool)lock);
                 txp_result_t want = txp_check(&pc.pol, probe[i], TXP_MODE_CW);
                 tun_result_t got = tun_start(&T, probe[i]);
-                CHECK((want == TXP_OK) == (got == TUN_RES_NONE) && (got != TUN_RES_POLICY || T.refused == want),
+                CHECK((want == TXP_OK) == (got == TUN_RES_NONE) && (got != TUN_RES_POLICY || T.refused == want)
+                      && got != TUN_RES_NO_STEP,   /* fix-133-10: no row in the band table refuses nothing */
                       "range %u lock %d %u Hz: policy %d, tuner %d", range, lock, probe[i], want, got);
             }
     setup(&T, &pc, &cfg);
@@ -873,8 +1013,30 @@ int main(void)
     for (size_t i = 0; i < 4; i++) {
         setup(&T, &pc, &cfg);
         tun_start(&T, 7100000u);
-        run(&T, &hard, 7, stops[i].ev, TXPR_OK, &pc);
+        run(&T, &hard, 8, stops[i].ev, TXPR_OK, &pc);   /* tune-power: keyed tick 8, the second reading's settle (7: its re-key) */
         CHECK(T.result == stops[i].want && T.state == TUN_BYPASSED && !tun_decode(L, T.relays, &sd, &lm, &cm), "stop %d", stops[i].ev);
+    }
+    {   /* fix-133-13 (review at a74b47f1, point 1): 40 m to 80 m in the first gap between key-ups ends the tune there */
+        setup(&T, &pc, &cfg);
+        CHECK(tun_start(&T, 7100000u) == TUN_RES_NONE, "moved: 40 m started");
+        tun_in_t mi; tun_out_t mo;
+        memset(&mi, 0, sizeof mi); memset(&mo, 0, sizeof mo);
+        mi.tot_s = 61;
+        int was_keyed = 0, moved = 0, keys_after = 0, calls_at = 0, ticks = 0;
+        while (T.state == TUN_TUNING && ticks++ < 20000) {
+            mi.dt_ms = 10;
+            mi.keyed = mo.key;
+            mi.power_is_lowest = mo.power_lowest;
+            mi.reading = mi.keyed;
+            if (mi.keyed) { was_keyed = 1; sim_read(&hard, mo.relays, &mi.fwd_w, &mi.rev_w); }
+            else if (was_keyed && !moved) { moved = 1; calls_at = pc.calls; }
+            mi.hz = moved ? 3600000u : 7100000u;
+            tun_tick(&T, &mi, &mo);
+            if (moved && mo.key) keys_after++;
+        }
+        CHECK(moved && keys_after == 0 && T.result == TUN_RES_STOP && T.state == TUN_BYPASSED && pc.calls == calls_at
+              && !(*bm(3)).stored && !(*bm(tun_band(3600000u))).stored,
+              "moved in a gap: ends, no key-up after (%d), result %d, policy asked %d more", keys_after, (int)T.result, pc.calls - calls_at);
     }
     tun_out_t o2; tun_in_t in1; memset(&in1, 0, sizeof in1); in1.dt_ms = 10;
     setup(&T, &pc, &cfg); tun_start(&T, 7100000u);
@@ -886,8 +1048,12 @@ int main(void)
     none = (sim_t){ 7.1e6, 1.0 - I * 800, 1.0f };
     c2 = cfg; c2.step_limit = 20; setup(&T, &pc, &c2); tun_start(&T, 7100000u); run(&T, &none, 0, 0, TXPR_OK, &pc);
     CHECK(T.result == TUN_RES_STEPS && T.reads == 20 && T.state == TUN_BYPASSED, "step limit bypasses");
-    c2 = cfg; c2.time_limit_ms = 2000; setup(&T, &pc, &c2); tun_start(&T, 7100000u); run(&T, &none, 0, 0, TXPR_OK, &pc);
+    c2 = cfg; c2.time_limit_ms = 2000; setup(&T, &pc, &c2); tun_start(&T, 7100000u);
+    run_t rt = run(&T, &none, 0, 0, TXPR_OK, &pc);
     CHECK(T.result == TUN_RES_TIME && T.keyed_ms <= 2000 && T.state == TUN_BYPASSED, "time limit bypasses");
+    /* fix-133-watt (#133): the tune's time counts across its re-keys, never from the last key-up */
+    CHECK(rt.key_ups > 1 && T.run_ms >= 2000 && rt.ticks <= 201, "time limit across %d key-ups: %u ms, %d ticks",
+          rt.key_ups, (unsigned)T.run_ms, rt.ticks);
     sim_t weak = { 14.2e6, 100.0 + I * 0, 0.1f };
     setup(&T, &pc, &cfg); tun_start(&T, 14200000u); run(&T, &weak, 0, 0, TXPR_OK, &pc);
     CHECK(T.result == TUN_RES_NO_READING && T.state == TUN_BYPASSED, "no forward power");
@@ -1120,8 +1286,40 @@ int main(void)
         }
         CHECK(pulses == 3 && seen == ((1u << 2) | (1u << 4) | (1u << 13)), "the first band match: only what differs (%d)", pulses);
     }
+    {   /* bypass is the stock's wanted positions, not its latched copy (row 45: start-up and bypass
+         * want relays 0-3 at 1 1 0 1 and 4-19 at 0, the latched copy 0 0 1 0 and 1): so the first
+         * tick after start-up, the tuner off (bypass) or on with no match (recall: bypass), moves no relay */
+        static const uint32_t stock_latched[2] = { 0x7u, 0x3u };   /* the stock's 1 1 1 0 and 1 1 0 0, latched copy */
+        tun_t B; tun_out_t o; tun_rly_t R; tun_rly_act_t a;
+        uint8_t sd, lm, cm;
+        tun_init(&B, L, NULL, NULL);
+        CHECK(B.relays == TUN_RLY_START, "init: bypass at the start-up positions (%05x)", (unsigned)B.relays);
+        CHECK(!tun_decode(L, TUN_RLY_START, &sd, &lm, &cm), "the start-up positions decode as bypass");
+        for (uint8_t s = 0; s < L->n_sides && s < 2; s++)
+            CHECK((tun_pattern(L, s, 0, 0) & L->config_mask) == (stock_latched[s] ^ L->config_mask),
+                  "side %u: the inverse of the stock's latched pattern (%x)", s, (unsigned)tun_pattern(L, s, 0, 0));
+        for (int on = 0; on < 2; on++) {
+            tun_init(&B, L, NULL, NULL);
+            if (on) (void)tun_recall(&B, 14200000u, &o); else tun_bypass(&B, &o);
+            CHECK(o.relays == TUN_RLY_START, "tuner %s: the stock's wanted bypass (%05x)", on ? "on, no match" : "off",
+                  (unsigned)o.relays);
+            memset(&R, 0xA5, sizeof R); R.pulses = R.fails = 0;
+            tun_rly_startup(&R);
+            R.want = o.relays;   /* the glue's apply() on its first tick */
+            int pulses = 0;
+            for (int tick = 0; tick < 50; tick++) {
+                tun_rly_step(&R, 1, &a);
+                if (a.kind == TUN_RLY_PULSE) pulses++;
+                tun_rly_done(&R, &a, 1);
+            }
+            CHECK(pulses == 0 && !tun_rly_busy(&R), "tuner %s: the first tick after start-up moves no relay (%d)",
+                  on ? "on" : "off", pulses);
+        }
+    }
 
     test_mem();
+    test_tune_power();
+    test_fm_hi();
     printf("test_tuner: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

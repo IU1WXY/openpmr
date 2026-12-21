@@ -4,9 +4,10 @@
  * key-up, its band, the match it saves and the match recalled follow the frequency the
  * radio transmits on (the glue's tx_hz(): split's TX VFO, XIT in receive, the CW carrier's
  * offset), at the TUNE key, the tick and the recall; without split, XIT or CW, the dial.
- * tune-split-2 (review of #174, finding 1): a split change, a VFO swap or a dial move to
- * another band, or further than a stored match's reach, between the tune's start and its key-up
- * stops the tune (#175 review: the match is stored at the frequency the tune started on).
+ * tune-split-2 (review of #174, finding 1): a split change, a VFO swap or a dial move
+ * between the tune's start and its key-up stops the tune (#175 review: the match is stored at
+ * the frequency the tune started on). fix-133-13 (master): the core ends the tune on any move
+ * of that frequency in the gaps, however small, so no move within a match's reach goes on.
  */
 #include <stdbool.h>
 #include <stdio.h>
@@ -41,10 +42,13 @@ bool RadioManagement_Tune(bool on)                  /* SwitchTxRx: keyed on the 
     return on;
 }
 uint8_t RadioManagement_PowerLevelMin(void) { return 0; }
+uint8_t RadioManagement_PowerStepSet(void) { return 0; }   /* UHSDR levels: a tune at the lowest level, as before */
 bool Board_PttDahLinePressed(void) { return false; }
 bool CatDriver_CatPttActive(void) { return false; }
 int32_t Pmr171UiKeys_XitHz(void) { return xit; }
 int32_t Pmr171TxCarrier_CwOffset(uint32_t hz) { (void)hz; return cw_off; }
+int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tune-fm28 (master): no FM from 28 MHz here */
+void Pmr171TxCarrier_TuneKeyUp(int on) { (void)on; }
 txp_result_t Pmr171TxPolicy_CheckTx(uint32_t hz, uint8_t mode, uint8_t *pa)
 {
     (void)mode; (void)pa;
@@ -308,11 +312,12 @@ int main(void)
     tick();
     (void)Pmr171Tuner_Key(1);
     run_to_start();
-    rx_dial = df.tune_new = 7110000u;   /* 10 kHz: within the reach, the tune goes on */
+    rx_dial = df.tune_new = 7110000u;   /* 10 kHz: within the reach, and still a move */
     CHECK(7110000u - tn.hz <= tun_reach_hz(&tn, tn.hz), "10 kHz is within the reach");
     run();
-    CHECK(keyups >= 1u && keyed_hz == 7110000u && end_res == TUN_RES_MATCHED && mem_has(b40) && rec_has(b40),
-          "dial 10 kHz before the key-up: the tune goes on");
+    /* fix-133-13 (master's tuner.c, the glue's .hz): any move in the gaps ends the tune, within reach too */
+    CHECK(keyups == 0u && end_res == TUN_RES_STOP && !mem_has(b40) && !rec_has(b40),
+          "dial 10 kHz before the key-up: the tune stopped, nothing saved (fix-133-13)");
 
     /* no split, XIT or CW: as before, the dial */
     reset(0);

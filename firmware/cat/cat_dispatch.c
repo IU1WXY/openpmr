@@ -500,7 +500,7 @@ uint8_t cat_power_step(uint8_t range, uint8_t d0)
 {
     const uint8_t v = cat_power_scale(range, d0);
     const unsigned w = range ? v * 25u / 10u : v * 25u / 20u;   /* power-steps-3: the step of the same drive, rounded down */
-    const uint8_t s = (uint8_t)(range && w > 12u ? 12u : w > 25u ? 25u : w);
+    const uint8_t s = (uint8_t)(w > 25u ? 25u : w);   /* range-1-hold: range 1 to 25 too (issue #15) */
     return s < 1u ? 1u : s;
 }
 
@@ -509,6 +509,11 @@ uint8_t cat_po_bar(uint8_t range, float w)
     const float v = w * (range == 1 ? 70.0f : 16.0f);
     if (!(v > 0.0f)) return 0;
     return v >= 127.0f ? 127 : (uint8_t)v;   /* truncated, as the stock's vcvt.u32 */
+}
+
+uint8_t cat_po_bar_w(uint8_t range, float shown_w)
+{
+    return cat_po_bar(range, shown_w / (range == 1 ? 10.29f : 14.12f));   /* full at about 112 W or 18.7 W shown */
 }
 
 uint8_t cat_power_range_step(uint8_t range, uint8_t d0, uint8_t count)
