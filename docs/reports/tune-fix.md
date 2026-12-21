@@ -66,8 +66,8 @@ SWR 8 in 18 ticks (the normal speed, unchanged); our tuner's tune keeps its own 
 - Nothing else in `txprotect/` changed; the normal trip, the scan and the tuner's tune branch are as before.
 
 ## Checks on d28db5c4
-- Host: test_txprotect 0 failed; test_tune_glue 0 failed; test_rtsrule 0 failed; `tools/txtick` ok.
-  Draft PR #208.
+- Host: test_txprotect 0 failed; test_tune_glue 0 failed; test_rtsrule 0 failed; `tools/txtick` ok. Draft PR #208.
+- tune-text: `settings.c` 428 and 430 no longer say tunes are held off (code: `Pmr171Tuner_Key`, `tun_key` returns START when `TUN_RELAYS_ON`, `pmr171_tuner_glue.c:288-303`; auto trigger `:496-500`); test_settings 0 failed.
 - Firmware build (`tools/build-uhsdr.sh firmware-pmr171`): not run. A merge check (check-198) held the
   build lock from 01:40 UTC; the build is owed.
 
