@@ -29,9 +29,9 @@ static void test_table(void)
         for (unsigned i = 1; i < n; i++)
             CHECK(idx[i] > idx[i - 1], "group %u in table order", g);
     }
-    unsigned hidden = 0;   /* decoders-mode: 523 and 540 on no page, their store ids kept; decoders-own: 410 and the 3 Goertzel row */
+    unsigned hidden = 0;   /* decoders-mode: 523 and 540 on no page, their store ids kept; decoders-own: 410 and the 3 Goertzel row; fix-130-2: 173, CW offset */
     for (unsigned r = 0; r < ST_ROWS; r++) hidden += st_table[r].models == ST_M_NONE;
-    CHECK(hidden == 4u && in_groups == ST_ROWS - hidden, "every row but the four kept ids in a group on the PMR-171: %u", in_groups);
+    CHECK(hidden == 5u && in_groups == ST_ROWS - hidden, "every row but the five kept ids in a group on the PMR-171: %u", in_groups);
     for (unsigned r = 0; r < ST_ROWS; r++) {
         const st_entry_t *e = &st_table[r];
         CHECK(e->label && e->unit && e->zero && e->help && strlen(e->label) < ST_LABEL_W && strlen(e->unit) < ST_UNIT_W
@@ -42,12 +42,12 @@ static void test_table(void)
             CHECK(e->helps[v - e->lo] && strlen(e->helps[v - e->lo]) < ST_HELP_W, "row %u choice %ld help under %u bytes", r, (long)v, ST_HELP_W);
         CHECK(e->label[0], "row %u label", r);
         CHECK(st_find(e->key) == (int)r, "row %u: key %u its own", r, e->key);
-        CHECK(e->key < 879u || e->key == 989u ||   /* acall: 675-813; usb-control: 817; small-fixes: 874-875; tx-meter: 876; pa-temp-limit: 878; pwr-watts: 989 */ (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
+        CHECK((e->key < 879u && e->key != 876u) || e->key == 988u || e->key == 989u ||   /* acall: 675-813; usb-control: 817; small-fixes: 874-875; meter-fit-2: 988 the meter scale (876 not read); tuner-stock-search: 877; pa-temp-limit: 878; pwr-watts: 989 */ (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
         CHECK(e->group < ST_GROUPS && (r == 0 || e->group >= st_table[r - 1].group), "row %u group in order", r);
         CHECK(e->key != ST_KEY_NONE + 50u || !strcmp(e->label, "Reset store"), "row %u: 0x1000 + 50 is store-v3's Reset store (PR #6)", r);
         CHECK((e->key != ST_KEY_NONE + 58u || !strcmp(e->label, "Volume")) && (e->key != ST_KEY_NONE + 59u || !strcmp(e->label, "RF gain")),
               "row %u: 0x1000 + 58 and 59 are ctl-rx's Volume and RF gain (PR #78)", r);   /* fix-66-9 */
-        CHECK((e->models & ST_M_ALL) == ST_M_ALL || (e->models == ST_M_NONE && (e->key == 523u || e->key == 540u || e->key == 410u || e->key == ST_KEY_NONE + 37u)), "row %u on every model", r);
+        CHECK((e->models & ST_M_ALL) == ST_M_ALL || (e->models == ST_M_NONE && (e->key == 523u || e->key == 540u || e->key == 410u || e->key == ST_KEY_NONE + 37u || e->key == 173u)), "row %u on every model", r);
         CHECK(e->step >= 1 && e->mul >= 1, "row %u step and multiplier", r);
         CHECK(e->kind <= ST_INFO, "row %u kind", r);
         if (e->kind == ST_ACTION || e->kind == ST_INFO)   /* settings-move-8: an info row shows its one choice */
@@ -158,7 +158,7 @@ static void test_tx(void)
                        || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST
                        || r == ST_R_FT8_WD || r == ST_R_OLIVIA_PAIR || r == ST_R_OLIVIA_CENTRE
                        || r == ST_R_FDV_MODE || r == ST_R_FT8_STATION || r == ST_R_ACL_MODE   /* acall */
-                       || r == ST_R_PTT_RTS || (r >= ST_R_TUNER_ON && r <= ST_R_TUNER_STATE)   /* settings-g89 */
+                       || r == ST_R_PTT_RTS || (r >= ST_R_TUNER_ON && r <= ST_R_TUNER_CLEAR)   /* settings-g89; tuner-memory: the clear row */
                        || r == ST_R_MODEL_ASK
                        || r == ST_R_MIC_TYPE || r == ST_R_CW_OFFSET || (r >= ST_R_BEACON_ON && r <= ST_R_BEACON_DOT)   /* menu-out-fix */
                        || r == ST_R_FREQ_CAL || r == ST_R_IQ_MODE || r == ST_R_TX_MUTE || r == ST_R_ALC_REL || r == ST_R_ALC_GAIN
@@ -261,6 +261,7 @@ static void test_fork(void)
     CHECK(h && c, "the store's descriptor read");
     if (h == NULL || c == NULL)
         return;
+    CHECK(strstr(c, "EEPROM_PMR171_WATT, &pmr171_watt_w, TXPR_WATT_HF_DEFAULT,") != NULL, "store 673 defaults to TXPR_WATT_HF_DEFAULT (25 W)");
     /* review finding 3: every row with a store id, its range, mul, reverse and zero text pinned, and its range
        inside the store descriptor's where that is a number */
     static const struct { unsigned row; const char *id; int lo, hi, mul, rev; const char *zero; } all[] = {
@@ -326,7 +327,7 @@ static void test_fork(void)
         { ST_R_TX_FILTER, "EEPROM_TX_FILTER", 0, 3, 1, 0, "" },
         { ST_R_FAN_TEMP, "EEPROM_PMR171_FAN_TEMP", 30, 70, 1, 0, "" }, { ST_R_FAN_AUTO, "EEPROM_PMR171_FAN_AUTO", 0, 1, 1, 0, "" },
         { ST_R_TUNER_ON, "EEPROM_PMR171_TUNER_ON", 0, 1, 1, 0, "" }, { ST_R_TUNER_AUTO, "EEPROM_PMR171_TUNER_AUTO", 14, 80, 1, 0, "" },
-        { ST_R_TUNER_ACCEPT, "EEPROM_PMR171_TUNER_ACCEPT", 15, 80, 1, 0, "" }, { ST_R_TUNER_TIME, "EEPROM_PMR171_TUNER_TIME", 2, 40, 1, 0, "" },
+        { ST_R_TUNER_ACCEPT, "EEPROM_PMR171_TUNER_ACCEPT", 15, 80, 1, 0, "" }, { ST_R_TUNER_SEARCH, "EEPROM_PMR171_TUNER_SEARCH", 0, 1, 1, 0, "" }, { ST_R_TUNER_TIME, "EEPROM_PMR171_TUNER_TIME", 2, 40, 1, 0, "" },
         { ST_R_TUNER_STEPS, "EEPROM_PMR171_TUNER_STEPS", 2, 100, 10, 0, "" }, { ST_R_TUNER_STATE, "EEPROM_PMR171_TUNER_MATCH", 0, 0, 1, 0, "none" },
         { ST_R_LOWV_AT, "EEPROM_LOW_POWER_CONFIG", 30, 156, 100, 0, "" },   /* 0.1 V: the stored threshold + 30 */
         { ST_R_MODEL_ASK, "EEPROM_PMR171_MODEL_ASK", 0, 3, 1, 0, "" },   /* owner-asks */
@@ -599,8 +600,14 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
           && st_table[ST_R_WATT].lo == 1 && st_table[ST_R_WATT].hi == 50
           && st_table[ST_R_SWR].key == 426 && st_table[ST_R_TOT].key == 437, "watt protection beside the SWR trip, id 673");
     /* watt-protect fix round: the help says it needs the meter scale set (at scale 100 it acts above the setting) */
-    CHECK(strstr(st_table[ST_R_WATT].help, "Power meter scale") && strstr(st_table[ST_R_WATT].help, "Always on"),
-          "watt protection help names the Power meter scale: %s", st_table[ST_R_WATT].help);
+    CHECK(strstr(st_table[ST_R_WATT].help, "shown watts") && strstr(st_table[ST_R_WATT].help, "Always on")
+          && !strstr(st_table[ST_R_WATT].help, "Power meter scale"),   /* meter-fit-2: the curve, no scale to set */
+          "watt protection help says it acts at the shown watts: %s", st_table[ST_R_WATT].help);
+    /* meter-fit-2: the scale moved to 988; a value stored at 876 for the old low meter (1300 %, say) is never read */
+    CHECK(st_table[ST_R_METER_SCALE].key == 988 && !strcmp(st_table[ST_R_METER_SCALE].label, "Power meter scale"),
+          "the meter scale at store id 988: %u", st_table[ST_R_METER_SCALE].key);
+    for (unsigned r = 0; r < ST_ROWS; r++)
+        CHECK(st_table[r].key != 876, "row %u: 876 (the old meter scale) is no row's", r);
     for (unsigned r = 0; r < ST_ROWS; r++)
         CHECK(st_table[r].key != 672 && st_table[r].key != 674, "row %u: 672 and 674 are no row's", r);
     st_text(ST_R_MIC_SRC, 3, t, sizeof t);
