@@ -54,3 +54,16 @@ test('the format confirmation names the device, labels, partitions and used spac
   assert.match(S.confirmText(stick('format', 'no file system')), /no partitions and no file system/);
   assert.equal(S.yesText(d), 'Erase /dev/sdb and write');
 });
+
+test('a format goes to the app only with its confirm step\'s token', () => {
+  const d = Object.assign(stick('format', 'exfat on partition 1'), { key: 'K' });
+  assert.throws(() => S.makeArgs(d, new Uint8Array([1, 2]), true, null));
+  assert.deepEqual(S.makeArgs(d, new Uint8Array([1, 2]), true, 'T'), { key: 'K', image: [1, 2], format: true, token: 'T' });
+  assert.deepEqual(S.makeArgs(d, new Uint8Array([1]), false, 'T'), { key: 'K', image: [1], format: false, token: null });
+});
+
+test('a mounted stick is said to be unmounted before the write', () => {
+  const d = Object.assign(stick('write', 'FAT32 on partition 1'), { mounted: [['sdb1', '/mnt/stick']] });
+  assert.match(S.offer(d).say, /mounted at \/mnt\/stick: the app unmounts it first/);
+  assert.doesNotMatch(S.offer(stick('write', 'FAT32 on partition 1')).say, /unmounts/);
+});

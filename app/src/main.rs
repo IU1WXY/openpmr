@@ -35,11 +35,28 @@ fn stick_list() -> Result<Vec<StickDrive>, String> {
     Err("Making the stick from the app works on Linux only for now: use the steps in docs/install.md.".into())
 }
 
-/// Writes FW-NEW.bin (made as tools/make-update.py makes it) to the drive picked, formatting it first only when the
-/// page asks after its confirmation. The drive must still be listed with the same key (serial, path, model, size and layout) and plan, or nothing is
-/// written.
+/// The page's confirm step for a format: the drive must still be listed with that key and a "format" plan; the
+/// answer is a one-time token for that drive, which stick_make needs to format (stick::Confirm).
 #[tauri::command(async)]
-fn stick_make(key: String, image: Vec<u8>, format: bool) -> Result<String, String> {
+fn stick_confirm(confirm: tauri::State<'_, stick::Confirm>, key: String) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    {
+        stick::choose(stick::device::list()?, |x| x.key == key, "format")?;
+        return Ok(confirm.issue(&key, stick::device::token()?, stick::now_secs()));
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (confirm, key);
+        Err("Making the stick from the app works on Linux only for now.".into())
+    }
+}
+
+/// Writes FW-NEW.bin (made as tools/make-update.py makes it) to the drive picked, formatting it first only with the
+/// token of the page's confirm step for that drive (stick_confirm). The drive must still be listed with the same key
+/// (serial, path, model, size and layout) and plan, or nothing is written.
+#[tauri::command(async)]
+fn stick_make(confirm: tauri::State<'_, stick::Confirm>, key: String, image: Vec<u8>, format: bool, token: Option<String>) -> Result<String, String> {
+    stick::allow_format(&confirm, format, token.as_deref(), &key, stick::now_secs())?;
     let file = stick::update_file(&image).map_err(|e| format!("This file can't go on the stick: {}", e.join("; ")))?;
     #[cfg(target_os = "linux")]
     return stick::device::make(&key, &file, format);
@@ -75,6 +92,7 @@ fn main() {
             }
         }))
         .manage(serial::Ports::default())
+        .manage(stick::Confirm::default())
         .invoke_handler(tauri::generate_handler![
             serial::serial_find,
             serial::serial_open,
@@ -82,6 +100,7 @@ fn main() {
             serial::serial_close,
             builtin_firmware,
             stick_list,
+            stick_confirm,
             stick_make
         ])
         .run(tauri::generate_context!())

@@ -74,6 +74,8 @@ pub struct Drive {
     pub wwn: String,
     pub hctl: String,
     pub luns: usize,
+    /// The kernel's device number (MAJ:MIN), to match a descriptor udisks2 opened to this listing (`same_device`).
+    pub majmin: String,
     /// The file system on the whole drive, if any: label, UUID, used space (lsblk knows it only while mounted).
     pub label: String,
     pub uuid: String,
@@ -100,8 +102,8 @@ pub struct Part {
 /// The lsblk columns read (MOUNTPOINTS needs util-linux 2.37; older ones get MOUNTPOINT, and /proc/self/mounts adds
 /// the mounts it leaves out).
 pub const LSBLK_COLS: [&str; 2] = [
-    "NAME,PATH,TYPE,TRAN,RM,HOTPLUG,RO,SIZE,LOG-SEC,VENDOR,MODEL,FSTYPE,FSVER,PTTYPE,SERIAL,WWN,HCTL,LABEL,UUID,PTUUID,FSUSED,MOUNTPOINTS",
-    "NAME,PATH,TYPE,TRAN,RM,HOTPLUG,RO,SIZE,LOG-SEC,VENDOR,MODEL,FSTYPE,FSVER,PTTYPE,SERIAL,WWN,HCTL,LABEL,UUID,PTUUID,FSUSED,MOUNTPOINT",
+    "NAME,MAJ:MIN,PATH,TYPE,TRAN,RM,HOTPLUG,RO,SIZE,LOG-SEC,VENDOR,MODEL,FSTYPE,FSVER,PTTYPE,SERIAL,WWN,HCTL,LABEL,UUID,PTUUID,FSUSED,MOUNTPOINTS",
+    "NAME,MAJ:MIN,PATH,TYPE,TRAN,RM,HOTPLUG,RO,SIZE,LOG-SEC,VENDOR,MODEL,FSTYPE,FSVER,PTTYPE,SERIAL,WWN,HCTL,LABEL,UUID,PTUUID,FSUSED,MOUNTPOINT",
 ];
 /// Mounts a stick may have: the desktop's own places for removable drives. A drive mounted anywhere else (/, /boot,
 /// /home, swap...) is a disk the system is using and is never offered.
@@ -246,6 +248,7 @@ pub fn usb_drives_with(json: &str, extra: &[(String, String)]) -> Result<Vec<Dri
             wwn,
             hctl,
             luns,
+            majmin: text(&d["maj:min"]).trim().to_string(),
             label,
             uuid,
             ptuuid,
@@ -772,6 +775,80 @@ pub fn choose(drives: Vec<Drive>, same: impl Fn(&Drive) -> bool, want: &str) -> 
     Ok(d)
 }
 
+/// The device number as lsblk shows it (MAJ:MIN), from an fstat st_rdev (glibc's encoding).
+pub fn dev_majmin(r: u64) -> String {
+    let major = ((r >> 8) & 0xfff) | ((r >> 32) & 0xffff_f000);
+    let minor = (r & 0xff) | ((r >> 12) & 0xffff_ff00);
+    format!("{major}:{minor}")
+}
+
+/// What an opened descriptor reaches: its device number (fstat) and size (seek to the end).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Opened {
+    pub majmin: String,
+    pub size: u64,
+}
+
+/// After udisks2 opened the drive (and any password window it showed): the descriptor must reach the drive checked
+/// last, by device number and size, and a listing made after the open must show that same drive (path, model, size,
+/// serial, WWN) at that number, with nothing mounted. Another stick plugged in its place while the window was up is
+/// refused here, before anything is written.
+pub fn same_device(checked: &Drive, opened: &Opened, fresh: &[Drive]) -> Result<(), String> {
+    let ok = !checked.majmin.is_empty()
+        && opened.majmin == checked.majmin
+        && opened.size == checked.size
+        && fresh.iter().any(|d| d.majmin == opened.majmin && d.ident == checked.ident && d.mounted.is_empty());
+    if ok {
+        Ok(())
+    } else {
+        Err("The drive opened is not the one checked (another stick in its place?), or it was mounted again. Nothing was written: look for USB sticks again.".into())
+    }
+}
+
+/// A step after the format failed: the stick is erased already, so the answer says so, never "Nothing was changed".
+pub fn formatted_but(why: &str) -> String {
+    let why = why.find(" Nothing was").map_or(why, |i| &why[..i]);
+    format!("The stick was formatted, so everything that was on it is erased, but FW-NEW.bin is not on it yet: {why} Look for USB sticks again and write it.")
+}
+
+/// Seconds since 1970, for the confirmation's age and the file's date.
+pub fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|t| t.as_secs()).unwrap_or(0)
+}
+
+/// How long a format confirmation stays good, in seconds.
+pub const CONFIRM_SECS: u64 = 300;
+
+/// The format confirmation the page asked for when it showed its confirm step: one at a time, for one drive (its
+/// key), used once. A format needs it (`allow_format`), so no call to stick_make formats without that step.
+#[derive(Default)]
+pub struct Confirm(std::sync::Mutex<Option<(String, String, u64)>>);
+
+impl Confirm {
+    /// A new confirmation for `key`; an older one is dropped.
+    pub fn issue(&self, key: &str, token: String, now: u64) -> String {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some((token.clone(), key.to_string(), now));
+        token
+    }
+    /// The token must be the last one issued, for this key, and under CONFIRM_SECS old. Right or wrong, it is used up.
+    fn take(&self, token: Option<&str>, key: &str, now: u64) -> Result<(), String> {
+        let held = self.0.lock().unwrap_or_else(|e| e.into_inner()).take();
+        match (held, token) {
+            (Some((t, k, at)), Some(given)) if !t.is_empty() && t == given && k == key && now >= at && now - at <= CONFIRM_SECS => Ok(()),
+            _ => Err("The format wasn't confirmed for this drive, or the confirmation is too old. Nothing was changed: press the button again and confirm.".into()),
+        }
+    }
+}
+
+/// stick_make's gate: a write goes on (and leaves a confirmation alone); a format only with this drive's confirmation.
+pub fn allow_format(c: &Confirm, format: bool, token: Option<&str>, key: &str, now: u64) -> Result<(), String> {
+    if format {
+        c.take(token, key, now)
+    } else {
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 #[path = "stick_tests.rs"]
 mod tests;
@@ -782,6 +859,7 @@ mod tests;
 pub mod device {
     use super::*;
     use std::collections::HashMap;
+    use std::io::{Read, Seek, SeekFrom};
     use std::process::{Command, Stdio};
     use zbus::zvariant::{OwnedFd, Value as ZValue};
 
@@ -822,11 +900,13 @@ pub mod device {
         Ok(())
     }
 
-    /// The whole drive, opened read-write through udisks2 (the desktop's own password window, at most once).
-    fn open(d: &Drive) -> Result<std::fs::File, String> {
-        // O_EXCL: no automounter can mount it while the app writes
+    /// The whole drive, opened read-write through udisks2 (the desktop's own password window, at most once). `excl`:
+    /// O_EXCL, so no automounter can mount it while the app writes; off for the descriptor held across a format, as
+    /// mkfs.vfat opens the drive exclusively itself.
+    fn open(d: &Drive, excl: bool) -> Result<std::fs::File, String> {
         let mut opts: HashMap<&str, ZValue> = HashMap::new();
-        opts.insert("flags", ZValue::from(libc::O_EXCL | libc::O_CLOEXEC));
+        let flags = if excl { libc::O_EXCL | libc::O_CLOEXEC } else { libc::O_CLOEXEC };
+        opts.insert("flags", ZValue::from(flags));
         let fd: OwnedFd = call(&d.name, "org.freedesktop.UDisks2.Block", "OpenDevice", &("rw", opts))?;
         Ok(std::fs::File::from(std::os::fd::OwnedFd::from(fd)))
     }
@@ -838,25 +918,92 @@ pub mod device {
         call::<_, ()>(&d.name, "org.freedesktop.UDisks2.Block", "Format", &("vfat", opts))
     }
 
-    /// Formats first when the page asked (after its confirmation), then writes FW-NEW.BIN and reads it back from the
-    /// stick past the page cache. The drive must still be listed with the key the page showed and the same plan,
-    /// checked again right before the format and right before the write.
+    /// A random one-time token for a format confirmation (16 bytes from the kernel, as hex).
+    pub fn token() -> Result<String, String> {
+        let mut b = [0u8; 16];
+        std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).map_err(|e| format!("could not make a confirmation: {e}"))?;
+        Ok(b.iter().map(|x| format!("{x:02x}")).collect())
+    }
+
+    /// The device number and size an opened descriptor reaches.
+    fn opened(f: &std::fs::File) -> Result<Opened, String> {
+        use std::os::unix::fs::MetadataExt;
+        let rdev = f.metadata().map_err(|e| format!("could not read the opened drive: {e}"))?.rdev();
+        let mut g: &std::fs::File = f;
+        let size = g.seek(SeekFrom::End(0)).and_then(|n| g.seek(SeekFrom::Start(0)).map(|_| n)).map_err(|e| format!("could not read the opened drive: {e}"))?;
+        Ok(Opened { majmin: dev_majmin(rdev), size })
+    }
+
+    /// After the format: the descriptor opened before it still reads its drive past the cache (a drive pulled out
+    /// answers no more), and the one opened now has its number and size and reads the same first block. So the format
+    /// and the write both reached the drive checked before the format, even a stick with no serial number.
+    fn alive_same(held: &std::fs::File, f: &std::fs::File) -> Result<(), String> {
+        use std::os::fd::AsRawFd;
+        let gone = "The drive opened before the format no longer answers (pulled out?), so the format may have reached a drive plugged in its place: check your USB drives.";
+        let (a, b) = (opened(held)?, opened(f)?);
+        if a != b {
+            return Err(gone.into());
+        }
+        let fd = held.as_raw_fd();
+        // SAFETY: reads and sets the status flags of a descriptor we own
+        let ok = unsafe {
+            let fl = libc::fcntl(fd, libc::F_GETFL);
+            fl >= 0 && libc::fcntl(fd, libc::F_SETFL, fl | libc::O_DIRECT) == 0
+        };
+        let mut first = vec![0u8; 4096];
+        let direct = ok && held.try_clone().and_then(Aligned::new).and_then(|mut r| r.read_exact(&mut first)).is_ok();
+        if !direct {
+            return Err(gone.into());
+        }
+        let mut now = vec![0u8; 4096];
+        let mut g: &std::fs::File = f;
+        g.seek(SeekFrom::Start(0)).and_then(|_| g.read_exact(&mut now)).map_err(|e| format!("could not read the stick: {e}"))?;
+        g.seek(SeekFrom::Start(0)).map_err(|e| format!("could not read the stick: {e}"))?;
+        if first != now {
+            return Err(gone.into());
+        }
+        Ok(())
+    }
+
+    /// After the format, the drive as formatted: listed with the same path, model, size, serial and WWN and a "write"
+    /// plan, unmounted, opened exclusively, and the same drive as the descriptor held across the format.
+    fn after_format(d: &Drive, held: &std::fs::File) -> Result<std::fs::File, String> {
+        let same = |x: &Drive| x.ident == d.ident;
+        let n = choose(list()?, same, "write")?;
+        unmount_all(&n)?;
+        let n = choose(list()?, same, "write")?;
+        let f = open(&n, true)?;
+        same_device(&n, &opened(&f)?, &list()?)?;
+        alive_same(held, &f)?;
+        Ok(f)
+    }
+
+    /// Formats first when the page asked (stick_make checked its confirmation), then writes FW-NEW.BIN and reads it
+    /// back from the stick past the page cache. The drive must still be listed with the key the page showed and the
+    /// same plan right before the unmount and the open; the opened descriptor must reach that drive (`same_device`,
+    /// after any password window), and the format goes only to the drive that descriptor holds (`alive_same`).
     pub fn make(key: &str, file: &[u8], do_format: bool) -> Result<String, String> {
         let want = if do_format { "format" } else { "write" };
         let d = choose(list()?, |x| x.key == key, want)?;
-        let ident = d.ident.clone();
-        if do_format {
-            unmount_all(&d)?;
-            let d = choose(list()?, |x| x.key == key, "format")?;
-            format(&d)?;
-        }
-        let same = |x: &Drive| x.ident == ident && (do_format || x.key == key);
-        let d = choose(list()?, same, "write")?;
         unmount_all(&d)?;
-        let d = choose(list()?, same, "write")?;
-        let mut f = open(&d)?;
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|t| t.as_secs()).unwrap_or(0);
-        let v = write_and_verify(&mut f, file, now, |f| {
+        let d = choose(list()?, |x| x.key == key, want)?;
+        let mut f = open(&d, !do_format)?;
+        same_device(&d, &opened(&f)?, &list()?)?;
+        if do_format {
+            let held = f;
+            format(&d)?;
+            f = after_format(&d, &held).map_err(|e| formatted_but(&e))?;
+        }
+        let wrote = write(&mut f, file);
+        let fat = if do_format { wrote.map_err(|e| formatted_but(&e))? } else { wrote? };
+        let kind = if fat == Fat::Fat32 { "FAT32" } else { "FAT16" };
+        Ok(format!("FW-NEW.bin written to the {kind} volume of {} and read back the same ({} bytes).", d.model, file.len()))
+    }
+
+    /// FW-NEW.BIN onto the opened drive, read back past the page cache; which FAT the stick holds.
+    fn write(f: &mut std::fs::File, file: &[u8]) -> Result<Fat, String> {
+        let now = now_secs();
+        let v = write_and_verify(f, file, now, |f| {
             f.sync_all()?;
             // O_DIRECT for the read-back: posix_fadvise is only advice, and BLKFLSBUF needs CAP_SYS_ADMIN
             use std::os::fd::AsRawFd;
@@ -873,7 +1020,6 @@ pub mod device {
         })
         .map_err(|p| p.text())?;
         f.sync_all().map_err(|e| e.to_string())?;
-        let kind = if v.fat == Fat::Fat32 { "FAT32" } else { "FAT16" };
-        Ok(format!("FW-NEW.bin written to the {kind} volume of {} and read back the same ({} bytes).", d.model, file.len()))
+        Ok(v.fat)
     }
 }

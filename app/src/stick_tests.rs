@@ -309,3 +309,66 @@ fn the_read_back_goes_through_aligned_reads() {
     }
     assert!(read_at(&mut a, (16 << 20) - 1, 2).is_err()); // past the end
 }
+
+#[test]
+fn device_numbers_read_as_lsblk_shows_them() {
+    assert_eq!(dev_majmin(0x810), "8:16");
+    assert_eq!(dev_majmin(0x11032c), "259:300");
+}
+
+#[test]
+fn a_stick_swapped_between_the_check_and_the_open_is_refused() {
+    let with = |j: &str| j.replace(r#""name":"sdb","path""#, r#""name":"sdb","maj:min":"8:16","path""#);
+    let unmounted = |j: &str| with(j).replace(r#""mountpoints":["/run/media/user/PHOTOS"]"#, r#""mountpoints":[null]"#);
+    let a = usb_drives(&with(SWAP)).unwrap().remove(0);
+    assert_eq!(a.majmin, "8:16");
+    let here = Opened { majmin: "8:16".into(), size: a.size };
+    assert!(same_device(&a, &here, &usb_drives(&unmounted(SWAP)).unwrap()).is_ok());
+    // stick B plugged in A's place while the password window was up: sdb and 8:16 again, same model and size
+    let b = usb_drives(&unmounted(&SWAP.replace("AAA111", "BBB222"))).unwrap();
+    assert_eq!((b[0].majmin.as_str(), b[0].path.as_str(), b[0].size), ("8:16", "/dev/sdb", a.size));
+    assert!(same_device(&a, &here, &b).is_err());
+    // the descriptor on another number or size, the drive mounted again, or no number in the listing
+    let fresh = usb_drives(&unmounted(SWAP)).unwrap();
+    assert!(same_device(&a, &Opened { majmin: "8:32".into(), size: a.size }, &fresh).is_err());
+    assert!(same_device(&a, &Opened { majmin: "8:16".into(), size: a.size - 512 }, &fresh).is_err());
+    assert!(same_device(&a, &here, &usb_drives(&with(SWAP)).unwrap()).is_err());
+    let old = usb_drives(SWAP).unwrap().remove(0);
+    assert!(same_device(&old, &Opened { majmin: String::new(), size: a.size }, &usb_drives(SWAP).unwrap()).is_err());
+}
+
+#[test]
+fn a_format_needs_this_drives_fresh_confirmation_once() {
+    let c = Confirm::default();
+    // no confirmation: a write goes on, a format doesn't
+    assert!(allow_format(&c, false, None, "A", 100).is_ok());
+    assert!(allow_format(&c, true, None, "A", 100).is_err());
+    assert!(allow_format(&c, true, Some(""), "A", 100).is_err());
+    // this drive's token, once
+    let t = c.issue("A", "t1".into(), 100);
+    assert!(allow_format(&c, true, Some(&t), "A", 100 + CONFIRM_SECS).is_ok());
+    assert!(allow_format(&c, true, Some(&t), "A", 101).is_err());
+    // another drive's token; a wrong token, which uses up the right one; an old one; one a newer confirmation replaced
+    c.issue("B", "t2".into(), 100);
+    assert!(allow_format(&c, true, Some("t2"), "A", 100).is_err());
+    c.issue("A", "t3".into(), 100);
+    assert!(allow_format(&c, true, Some("t4"), "A", 100).is_err());
+    assert!(allow_format(&c, true, Some("t3"), "A", 100).is_err());
+    c.issue("A", "t5".into(), 100);
+    assert!(allow_format(&c, true, Some("t5"), "A", 101 + CONFIRM_SECS).is_err());
+    c.issue("A", "t6".into(), 100);
+    c.issue("A", "t7".into(), 100);
+    assert!(allow_format(&c, true, Some("t6"), "A", 100).is_err());
+    // a write leaves the confirmation for the format
+    c.issue("A", "t8".into(), 100);
+    assert!(allow_format(&c, false, None, "A", 100).is_ok());
+    assert!(allow_format(&c, true, Some("t8"), "A", 100).is_ok());
+}
+
+#[test]
+fn a_failure_after_the_format_says_the_stick_was_formatted() {
+    let gone = choose(vec![], |_| true, "write").unwrap_err();
+    assert!(gone.contains("Nothing was changed"));
+    let s = formatted_but(&gone);
+    assert!(s.contains("was formatted") && s.contains("That drive is gone") && !s.contains("Nothing was"), "{s}");
+}

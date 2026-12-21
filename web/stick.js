@@ -17,11 +17,17 @@
     return d.model + ', ' + sizeText(d.size) + ' (' + d.path + ')';
   }
 
+  // the app unmounts the drive before it writes: said before the button, so open files can be closed first
+  function unmountNote(d) {
+    const m = (d.mounted || []).map(x => x[1]);
+    return m.length ? ' It is mounted at ' + m.join(', ') + ': the app unmounts it first, so close any files open on it.' : '';
+  }
+
   // what the page offers for the picked drive
   function offer(d) {
     const p = d.plan || {};
-    if (p.action === 'write') return { action: 'write', button: 'Write the stick', say: 'Fits the radio: ' + p.layout + '. The page writes FW-NEW.bin to it and reads it back. Other files on the stick stay.' };
-    if (p.action === 'format') return { action: 'format', button: 'Format and write the stick', say: 'Doesn\'t fit the radio yet: ' + p.layout + '. ' + p.why + ' Formatting it (FAT32, or FAT16 on a small stick) fixes that and erases everything on it.' };
+    if (p.action === 'write') return { action: 'write', button: 'Write the stick', say: 'Fits the radio: ' + p.layout + '. The page writes FW-NEW.bin to it and reads it back. Other files on the stick stay.' + unmountNote(d) };
+    if (p.action === 'format') return { action: 'format', button: 'Format and write the stick', say: 'Doesn\'t fit the radio yet: ' + p.layout + '. ' + p.why + ' Formatting it (FAT32, or FAT16 on a small stick) fixes that and erases everything on it.' + unmountNote(d) };
     return { action: 'never', button: null, say: 'Can\'t be used: ' + (p.layout || 'unknown layout') + '. ' + (p.why || '') };
   }
 
@@ -60,7 +66,13 @@
     'Keep the stick out afterwards: with it in at power-on, the radio installs the file again.',
   ];
 
-  const api = { sizeText, driveLabel, offer, holds, confirmText, yesText, listSay, NEXT_STEPS };
+  // what stick_make gets: a format only with the token the app gave for this drive's confirm step (stick_confirm)
+  function makeArgs(d, img, format, token) {
+    if (format && !token) throw new Error('a format needs the token of its confirm step');
+    return { key: d.key, image: Array.from(img), format: !!format, token: format ? token : null };
+  }
+
+  const api = { sizeText, driveLabel, offer, holds, confirmText, yesText, listSay, makeArgs, NEXT_STEPS };
   root.PmrStick = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
