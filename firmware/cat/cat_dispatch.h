@@ -138,6 +138,12 @@ enum cat_ctl { CAT_CTL_COMP, CAT_CTL_FILTER, CAT_CTL_NR, CAT_CTL_NB, CAT_CTL_SPE
                CAT_CTL_TONE_TX, CAT_CTL_TONE_RX, CAT_CTL_XIT, CAT_CTL_TUNE, CAT_CTL_COUNT };
 struct cat_ctl_set { uint8_t ctl; int32_t v; };
 uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2]);
+/* 0x24 d0 as the spectrum speed, and the speed as 0x2E byte 16. */
+int32_t cat_spec_speed(int32_t d);
+uint8_t cat_p_spec_speed(uint8_t speed);
+/* 0x23 d0 as the reference level, and the level as 0x2E byte 15. */
+uint8_t cat_ref_level(int32_t d);
+uint8_t cat_p_ref(uint8_t level);
 /* 0x52's six bytes clamped as the stock (0x08058880): year 0-99, month 1-12, day 1-31, hour 0-23,
  * minute and second 0-59. */
 void    cat_clock_clamp(const uint8_t d[6], uint8_t t[6]);

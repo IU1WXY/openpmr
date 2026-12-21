@@ -566,7 +566,7 @@ uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2])
     case CAT_FILTER:      out[0] = (struct cat_ctl_set){ CAT_CTL_FILTER, v };            return 1;
     case CAT_NR:          out[0] = (struct cat_ctl_set){ CAT_CTL_NR, v != 0 };           return 1;
     case CAT_NB:          out[0] = (struct cat_ctl_set){ CAT_CTL_NB, v != 0 };           return 1;
-    case CAT_SPEC_RATE:   out[0] = (struct cat_ctl_set){ CAT_CTL_SPEC_SPEED, 31 - v };   return 1;
+    case CAT_SPEC_RATE:   out[0] = (struct cat_ctl_set){ CAT_CTL_SPEC_SPEED, cat_spec_speed(v) }; return 1;
     case CAT_XIT:         out[0] = (struct cat_ctl_set){ CAT_CTL_XIT, v };               return 1;
     case CAT_ATU:         out[0] = (struct cat_ctl_set){ CAT_CTL_TUNE, v >= 2 };         return 1;
     case CAT_CTCSS:
@@ -575,6 +575,26 @@ uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2])
         return 2;
     default: return 0;
     }
+}
+
+int32_t cat_spec_speed(int32_t d)
+{
+    return 31 - d;
+}
+
+uint8_t cat_p_spec_speed(uint8_t speed)
+{
+    return speed >= 1 && speed <= 30 ? (uint8_t)(31 - speed) : 0;
+}
+
+uint8_t cat_ref_level(int32_t d)
+{
+    return (uint8_t)(d < 1 ? 1 : d > 20 ? 20 : d);
+}
+
+uint8_t cat_p_ref(uint8_t level)
+{
+    return (uint8_t)(0x15 - level);
 }
 
 void cat_clock_clamp(const uint8_t d[6], uint8_t t[6])
