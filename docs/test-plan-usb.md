@@ -116,6 +116,8 @@ All of R1-R9 and L1-L8 pass on one image, then T1-T4 pass in three sessions on d
 3. T5 (watt protection), once the step watts are known.
 4. Higher steps only under the maintainers' rules for higher power.
 
+Row X (`tools/usbctl/usbctl.py X --tx --elf ELF`) runs item 1's FM key-ups this way: set-up over USB as an app would (Hamlib frequency and mode, CAT 0x28 step, the link's TX timer, each read back), keyed by Hamlib `T 1` for 3-5 s, 30 s apart, steps 1 to `--max-step`, the probe reading every pass within 250 ms, and the stops of section 4; an SWR trip in a key-up's first second is tried 3 times per band, then the band is recorded as no match. Details: `docs/reports/usb-run.md`, Row X.
+
 ## Gaps
 
 - Hamlib: no levels (no power step, no S-meter, no AF); split never reaches the radio (0x07 carrying 0x1C); `V VFOA` skipped after `V VFOB` (0x0B d11); 5 modes go out as 0xFF.
