@@ -36,6 +36,10 @@ Anything that speaks to `rigctld` works with host `127.0.0.1` and port 4532. Fro
 rigctl -m 2 -r 127.0.0.1:4532 f m l STRENGTH
 ```
 
+## Who can reach it
+
+The server listens on 127.0.0.1 only, so other machines can't reach it unless someone sets up a forward. It has no password, as Hamlib's own rigctld: while it's on, any program, and any other user signed in to this computer, can tune the radio and key it. Turn it off when no program needs it. A connection that starts like a web request (an HTTP request line or header) is closed before any command runs, so a web page can't drive it. At most 16 programs connect at once.
+
 ## What it maps
 
 | Hamlib | The radio, over the link |
@@ -43,7 +47,7 @@ rigctl -m 2 -r 127.0.0.1:4532 f m l STRENGTH
 | `f`, `F` frequency | STATE's RX frequency; STATE_SET RX |
 | `m`, `M` mode and passband | LSB, USB, CW, AM, FM, PKTLSB (DIG-L), PKTUSB (DIG-U); the passband is the filter width (0 leaves it) |
 | `v`, `V` VFO | which VFO is in use; only that one can be picked |
-| `t`, `T` PTT | the app's own PTT, so the radio's TX lock, TX range and every protection apply. A program that disconnects while it keys the radio unkeys it |
+| `t`, `T` PTT | the app's own PTT, so the radio's TX lock, TX range and every protection apply. A program that disconnects while it keys the radio unkeys it. A key-up ends after 60 s, the radio's longest TX timer setting, whether or not the program still talks. While one program holds PTT, another's `T 1` is rejected; any program's `T 0` unkeys. A program keys while the app is in the background: leaving the page ends only the page's own PTT |
 | `s`, `S`, `i`, `I` split | split and the TX frequency are read; the TX frequency is set only while split is on |
 | `l RFPOWER`, `L RFPOWER` | the power step, 1 to 25 as 0.04 to 1.0 |
 | `l STRENGTH` | the S-meter in dB over S9 (S9 is -73 dBm below 30 MHz, -93 dBm above) |
