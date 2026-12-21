@@ -48,7 +48,7 @@ No firmware build and no radio run by this job: the coordinator builds.
   frame (split and whole) never ends a session nor reaches FT-817; BYE then HELLO at once claims
   again; a claimed session with no BYE keeps every packet. Each run at ticks 1000, 2^31 and 2^32.
   Command: `make build/test_usbq && ./build/test_usbq`; master's: the same gcc line plus `-DUSBQ_AS_MASTER`.
-- The brief's suites: see the pull request (run once no merge check was running, or left with the command).
+- On afc2b9be: test_usbq 77 checks, 0 failed; test_oproto, test_cat, test_rtsrule, test_opports, test_kissport, test_catptt_glue, test_catfreq_glue: 0 failed each (run with no merge check running).
 
 ## Review-264 fixes (bye-simple-2, 42922ddc)
 - R1: each packet's arrival is kept with its start mark (`st_ms`/`st_at`, 64 kept; past that a
