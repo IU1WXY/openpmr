@@ -29,8 +29,9 @@ Traced on 8fda2588: keyed on split, the recall wrote the new TX frequency into t
 
 ## Tests (on e5fbba64)
 test_chanui 0 failed; test_memmap ok; test_txrefuse ok; test_txchain 0 failed; test_txmove ok; test_scan ok; test_modeset_glue ok (it extracts `set_mode` from this file).
-No test fails before the fix: no host test compiles `Pmr171ChanUi_Tick` or `scan_tick` (only test_modeset_glue extracts two functions by awk). The brief asked for one; that harness is left (see Next). The firmware build was not run (the coordinator builds).
+test_chanui_keyed (6f23a5bb): the glue's Tick, key queue and `scan_tick` cut out by the Makefile, with the real chanui and channel store, 5 cases. Keyed, channel keys and the knob change no mode, frequency, filter, tone, TX VFO, power or channel, and the note shows at RX; BAND held saves nothing; the list close waits for RX (past the key-up's asked window) and recalls once; CAT 0x42 is refused; a scan PTT stop's retune in TX is applied once at RX. On 8fda2588 (e5fbba64's parent, checkout `recall-keyed-pre`): 23 checks failed, in all 5 cases. On 6f23a5bb: 0 failed; test_chanui 0 failed, test_scan ok, test_txmove ok.
+- Found by the test: a key in the asked window (PTT asked, the switch not run) is dropped and its note drawn at once (the draw waits on TX only), so it shows before the TX screen and not again at RX. The test keys in the order asked, TX, RX; whether an unkey passes through "asked" with RX was not traced.
 
 ## Next
-- A host test for the glue's keyed gate, on test_modeset_glue's awk pattern: factor the gate into a static function, extract it and `scan_tick`, stub chanui and scan; check keys, turns and a PTT-stop retune change nothing while keyed.
+- The host test for the keyed gate: done, 6f23a5bb (above).
 - Radio check: in channel mode, key up, step the knob and UP: no change; at RX the note shows. Not run (no radio in this job).
