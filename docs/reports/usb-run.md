@@ -8,10 +8,10 @@ Job of 21 Dec 2026 (UTC), branch `usb-run` from `origin/usb-plan` (PR #212's pla
 
 ## Rows implemented
 
-- Receive: R1 (frequency by each path, read by the others and the probe), R2 (modes; CAT 10 and 11 must leave the mode), R3 (VFO A/B and A=B by 0x1B, split by 0x1C read by the probe; Hamlib `V`/`S` gaps logged as known), R4 (steps 1-25 by STATE_SET, read by STATE and the probe; CAT 0x28 d0 0-100 by 4, STATE and probe must agree), R7 (the eight TX settings rows: ends and 3 inside, both sides out of range, restored), R8 (0x0B, 0x2D, 0x54 and 0x55-0x59, 0x60-0x64 with d0 0; bad frames counted).
+- Receive: R1 (frequency by each path, read by the others and the probe), R2 (modes; CAT 10 and 11 must leave the mode), R3 (VFO A/B and A=B by 0x1B, split by 0x1C read by the probe; Hamlib `V`/`S` gaps logged as known), R4 (steps 1-25 by STATE_SET, read by STATE and the probe; CAT 0x28 d0 0-100 by 4, STATE and probe must agree), R7 (the eight TX settings rows: ends and 3 inside, both sides out of range, restored), R8 (0x0B, 0x2D, 0x54 and 0x55-0x59, 0x60-0x64 with d0 0; bad frames counted), R9 (SUBSCRIBE state, meters and spectrum for `--secs`, 600 by default: meters and spectrum never quiet over 2 s; state pushes, on a change only, counted; usb-run-2).
 - Reliability: L1 (set-and-read cycles per path), L2 (100 CAT frames back to back, answered in order), L3 (reopen and read, CAT and link alternating), L6 (bad CRC, LEN 1, LEN 255, a split frame, a partial frame idle 600 ms, junk, unknown command 0xF0; state unchanged), L7 (median and p99 per path; pass under 200 ms for CAT and link, Hamlib logged), L8 (CAT poll at 1 Hz for `--secs`).
 - TX, refused without `--tx` and `--elf`: T1 (TX lock on: link PTT, CAT 0x07 d0 0, CAT 0x00, Hamlib `T 1`, CAT 0x21 2, `--count` each; nothing keys, key-ups unchanged), T2 (one path a call, `--count` key-ups at `--step`, hold 3-5 s), T3 (`--case repeats|close|cat|rig`: keep-alive lapse, link port closed, CAT port closed, rigctl exit), T4 (TX timer exactly 40 s with link PTT held: unkey at 38-42 s, no key-up in the next 10 s). T5 is refused (the plan: it waits on the measured step watts).
-- Not in the runner yet (exit 3 with the reason): R5, R6, R9, L4, L5, T4's probe-reset case; R8's 0x41, 0x44, KEY_LIST and LOG_GET (their request data was not checked).
+- Not in the runner yet (exit 3 with the reason): R5, R6, L4, L5, T4's probe-reset case; R8's 0x41, 0x44, KEY_LIST and LOG_GET (their request data was not checked).
 
 ## The guards (on the bytes sent)
 
@@ -45,17 +45,18 @@ R1, R3, R4 and R8 passed. R2 and R7 failed; both were the runner's expectations,
 
 The plan's T3 row and its CAT gap now say a USB CAT key-up ends on DTR falling (#216), except in CW, and that Hamlib clears HUPCL on Linux, so the TX timer stays the backstop for Hamlib programs. T3 `--case cat` now sets HUPCL on its port before the close (`hupcl`): `tty.setraw` leaves HUPCL as the last program left it, so after a Hamlib run the close might not drop DTR (whether Linux keeps a cleared HUPCL across opens of a cdc-acm port was not checked). The case still only records how long the unkey took; a pass limit waits on an image with #216.
 
-## Tests (host only; run on `d748d8d8`, code as in `500da39f`)
+## Tests (host only; usb-run-2's run on `0c66037e`; the first job's on `d748d8d8`)
 
-`pytest tools/usbctl/test_usbctl.py`: 51 passed, 1 failed (the L6 catsim finding above). Fake radio (CAT and link on one fake port, fake probe, fake clock): the receive rows pass with no key command sent; refusals (no `--tx`, no `--elf`, TX timer off, probe read-back mismatch, gap under 30 s); T1 nothing keys and T1 stops when a key-up gets through; T2 on link and CAT; failed unkey (one path stuck: unkey on every path, stop, TX off; every path stuck: loud line with "CHECK THE RADIO NOW"); T3 four cases; T4. catsim (`make -C firmware build/catsim`): R1, R2, R3, L2, L7 on CAT, R1 with Hamlib `rigctl -m 40001`; L6 fails as above. Probe parsing of `run.py symbol` lines and a failed read.
+On `0c66037e`, `pytest tools/usbctl/test_usbctl.py -k 'not catsim'`: 51 passed, 7 deselected. The catsim cases were not run: a merge check was running and `firmware/build/catsim` was not built (owed; on `d748d8d8`: 51 passed, 1 failed, the L6 finding above). New in usb-run-2: `test_r2_cw_side_kept_fails`, `test_r7_regional_needs_region` (region none and set), `test_r7_refusal_recorded_and_row_goes_on`, `test_r9_streams` (no gap, a 3 s gap); the fake radio now follows the firmware's mode map and the TX policy's Regional refusal. None was run against the old runner. Fake radio (CAT and link on one fake port, fake probe, fake clock): the receive rows pass with no key command sent; refusals (no `--tx`, no `--elf`, TX timer off, probe read-back mismatch, gap under 30 s); T1 nothing keys and T1 stops when a key-up gets through; T2 on link and CAT; failed unkey (one path stuck: unkey on every path, stop, TX off; every path stuck: loud line with "CHECK THE RADIO NOW"); T3 four cases; T4. catsim (`make -C firmware build/catsim`): R1, R2, R3, L2, L7 on CAT, R1 with Hamlib `rigctl -m 40001`; L6 fails as above. Probe parsing of `run.py symbol` lines and a failed read.
 
 ## Device steps (for the coordinator, receive first)
 
 1. USB control at Allow; probe on P6; `ELF=` the running image's ELF; `RUN=` a new run folder.
-2. `python3 -I tools/usbctl/usbctl.py R1 --run $RUN --elf $ELF` (first run of the probe resolves fields with gdb, about 100 s), then R2, R3, R4, R7, R8.
+2. `python3 -I tools/usbctl/usbctl.py R1 --run $RUN --elf $ELF` (first run of the probe resolves fields with gdb, about 100 s), then R2, R3, R4, R7, R8, R9.
 3. L1 `--count 1000`, L2, L3, L6, L7; L8 detached with `--secs 28800`.
 4. TX, under the maintainers' rules: T1 `--tx --elf $ELF` with TX lock on; T2 `--tx --paths link` (then cat, then rig) with TX lock off; T3 each `--case`; T4.
+5. R2 and R7 again on this runner (the run of 21 Dec 2026 used the runner before `352195a1`).
 
 ## Next
 
-Rows not in the runner yet (R5, R6, R9, L4, L5, T4's reset case, R8's channel and key reads); the L6 parser finding needs a decision (an idle drop on the USB CAT path or not).
+Done in usb-run-2: R2 and R7 expectations (`352195a1`), plan T3 and report (`26c5e97a`), R9 (`0c66037e`). Left: R5, R6, L4, L5, T4's probe-reset case, R8's channel and key reads (still exit 3). Next step: L5 and T4's reset need a plain `reset run`; `tools/swd/run.py` has it only inside its diagnostic rows (lines 320-343, 724-735), so add a reset-and-run row there (its guards) and call it from usbctl only after the unkey on every path failed. R5 needs the inventory's receive-level item ids. Owed: the catsim cases with no merge check running; `docs/protocol.md:136` to name the TX policy's ERROR 3; the L6 parser decision.
