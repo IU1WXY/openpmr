@@ -52,6 +52,8 @@ typedef bool uhsdr_bool;
 /* UHSDR's FT-817 driver, built beside this glue under its own prefix (pmr171_ft817.c). */
 int        Ft817Cat_InterfaceBufferAddData(uint8_t c);
 int        Ft817Cat_AddDataOn(uint8_t c, uint8_t port);   /* pmr171_ft817.c: the byte and its link */
+uint32_t   Ft817Cat_Room(void);                          /* pmr171_ft817.c: free bytes in its buffer */
+void       Ft817Cat_DropPort(uint8_t port);              /* pmr171_ft817.c: a link's bytes not yet taken */
 uint8_t    Ft817Cat_KeyPort(void);                       /* the link of the command that keyed */
 void       Ft817Cat_HandleProtocol(void);
 uhsdr_bool Ft817Cat_CloneOutStart(void);
@@ -139,15 +141,22 @@ void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
 /* bye-simple, main loop: the open protocol may take a packet behind a BYE, as a fresh one */
 int Pmr171Cat_UsbLinkMay(void) { return !pmr_open && !Ft817Cat_Cloning(); }
 /* main loop: a packet behind a BYE the open protocol didn't take: the gate's CAT side, as the interrupt */
-void Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len)
+int Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len)
 {
     if (len == 0)
-        return;
+        return 1;
     const uint32_t primask = __get_PRIMASK();
     __disable_irq();
-    cat_take(buf, len);
+    /* review-264 R3a: the FT-817 buffer takes the whole packet or none of it (0) */
+    const int room = pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5) || Ft817Cat_Room() >= len;
+    if (room)
+        cat_take(buf, len);
     __set_PRIMASK(primask);
+    return room;
 }
+/* main loop: USB bytes behind a BYE were lost: the FT-817 driver drops the USB bytes it holds,
+ * a cut command with them (review-264 R3b) */
+void Pmr171Cat_UsbLost(void) { Ft817Cat_DropPort((uint8_t)CAT_IF_USB); }
 #endif
 
 /* USB interrupt (or the hand-off, masked): a packet that isn't the open protocol's */

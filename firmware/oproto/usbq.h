@@ -6,7 +6,8 @@
  * the decoder or the KISS port wants it (C3 5A, a FEND, a frame open). The main loop feeds
  * the queue to the KISS port and the decoder a byte at a time.
  *
- * A BYE decoded by the main loop ends the claim. The bytes queued behind it are "drained":
+ * A BYE decoded by the main loop leaves the RTS rule's claim (rts.hello) set, as on master;
+ * the queue only stops honouring it (`byed`). The bytes queued behind it are "drained":
  * the main loop takes them in ring order, a packet at a time (the interrupt marks each
  * packet's first byte), through the same gate as a fresh packet, and hands a packet the
  * gate doesn't want to the CAT (stock A5 A5 frames, FT-817). Until the ring is empty the
@@ -21,6 +22,7 @@
 
 #define USBQ_RING 2048u   /* two whole frames */
 #define USBQ_PKT  64u     /* a full-speed packet; a longer run is handed over in pieces */
+#define USBQ_STAMPS 64u   /* packets' arrival times kept; past that a packet takes the time of the one before */
 
 struct usbq {
     volatile uint8_t  buf[USBQ_RING];
@@ -28,10 +30,16 @@ struct usbq {
     volatile uint8_t  start[USBQ_RING / 8u]; /* a packet starts here: written by the interrupt with each byte */
     volatile uint32_t head, tail;            /* interrupt writes head, the main loop tail */
     volatile uint32_t overflows;             /* packets cut at a full ring */
+    volatile uint32_t st_ms[USBQ_STAMPS];    /* review-264 R1: each packet's arrival, with its first slot */
+    volatile uint16_t st_at[USBQ_STAMPS];
+    volatile uint32_t st_head, st_tail;      /* interrupt writes st_head, the main loop st_tail */
+    volatile uint32_t cat_drops;             /* packets behind a BYE the CAT had no room for */
     volatile bool open;                      /* ours queued or open: every packet comes here */
-    volatile bool byed;                      /* a BYE ended the session: the claim holds no more */
+    volatile bool byed;                      /* a BYE decoded: the queue no longer honours rts.hello (still set) */
     bool cut;                                /* main loop: the next byte starts a packet (behind the BYE) */
     bool to_cat;                             /* main loop: the packet being drained is the CAT's */
+    bool cat_last;                           /* main loop: the last packet drained went to the CAT */
+    uint32_t pkt_ms;                         /* main loop: the arrival of the packet being drained */
 };
 
 struct usbq_io {
@@ -42,15 +50,18 @@ struct usbq_io {
      * in a frame of its own); the interrupt asks with its packet, the drain with a queued one */
     bool (*wants)(void *ctx, const uint8_t *p, size_t n, uint32_t now_ms);
     void (*link)(void *ctx, uint8_t b, bool gap, uint32_t rx_ms);   /* one byte to KISS, else the decoder */
-    void (*cat)(void *ctx, const uint8_t *p, size_t n);  /* a drained packet to the CAT's side of the gate */
+    /* a drained packet to the CAT's side of the gate; false: no room for all of it, none taken */
+    bool (*cat)(void *ctx, const uint8_t *p, size_t n);
     bool (*hold)(void *ctx);                 /* the main loop's per-pass cap: the rest waits */
+    void (*cat_lost)(void *ctx);             /* CAT bytes behind a BYE were lost: the CAT side drops its cut command */
 };
 
 void usbq_init(struct usbq *q);
 /* USB interrupt: 1 when the packet is queued, 0 when it is the CAT's. claimed: a HELLO since DTR rose. */
 int  usbq_put(struct usbq *q, const struct usbq_io *io, const uint8_t *p, uint32_t n, bool claimed, uint32_t now_ms);
-/* Main loop: the queued bytes, as the cap allows. rx_ms: when the last packet came (the
- * interrupt's), read with the head; returns it, so the bytes and their time go together. */
+/* Main loop: the queued bytes, as the cap allows. Each packet is judged and fed at its own
+ * arrival (review-264 R1). rx_ms: when the last packet came (the interrupt's), read with the
+ * head; returns it, for the idle close. */
 uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint32_t *rx_ms);
 /* Main loop: nothing of ours queued or open (busy: the decoder or KISS port mid-frame): routes directly again. */
 void usbq_settle(struct usbq *q, const struct usbq_io *io, bool busy);

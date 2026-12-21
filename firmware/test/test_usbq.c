@@ -68,9 +68,20 @@ static void cat_take(const uint8_t *p, size_t n)
         }
     }
 }
-static void cat(void *c, const uint8_t *p, size_t n) { (void)c; cat_take(p, n); }
+static size_t ft_room = sizeof ft;          /* the FT-817 buffer's room, as Ft817Cat_Room */
+static int cat_losts;
+/* the glue's Pmr171Cat_UsbHandOff: the FT-817 buffer takes the whole packet or none of it */
+static bool cat(void *c, const uint8_t *p, size_t n)
+{
+    (void)c;
+    if (!pmr_open && !(n >= 2 && p[0] == 0xA5 && p[1] == 0xA5) && ft_n + n > ft_room)
+        return false;
+    cat_take(p, n);
+    return true;
+}
+static void cat_lost(void *c) { (void)c; cat_losts++; }
 static bool hold(void *c) { (void)c; return hold_on; }
-static const struct usbq_io IO = { NULL, lock, unlock, wants, link_b, cat, hold };
+static const struct usbq_io IO = { NULL, lock, unlock, wants, link_b, cat, hold, cat_lost };
 
 /* Pmr171Cat_UsbReceive: 1 when the packet was queued */
 static int usb(const uint8_t *p, size_t n, uint32_t now)
@@ -93,6 +104,8 @@ static void fresh(void)
     claimed = pmr_open = hold_on = false;
     byes = hellos = kiss_n = link_bytes = 0;
     stock_n = ft_n = ft_op_n = 0;
+    ft_room = sizeof ft;
+    cat_losts = 0;
 }
 
 static uint8_t hello[OPROTO_FRAME_MAX], bye[OPROTO_FRAME_MAX], pk[512];
@@ -194,6 +207,45 @@ static void scenarios(uint32_t t0, const char *at)
     CHECK(hellos == 2 && usb(cat_get, sizeof cat_get, t += 1) == 1, "%s 8: claimed again", at);
 }
 
+/* review-264 R1: each queued packet is judged at its own arrival, not the newest packet's. A KISS
+ * frame split across two packets behind a BYE, the main loop stalled 700 ms between its parts. */
+static void r1_stall(uint32_t t0, const char *at)
+{
+    static const uint8_t a[] = { 0xC0, 0x00, 0x01, 0x02 }, b[] = { 0x08, 0x08, 0x08, 0x08, 0x08, 0xC0 };
+    uint32_t t = t0;
+    session(t);
+    (void)usb(bye, bn, t += 1);
+    (void)usb(a, sizeof a, t += 1);
+    pass(t);
+    CHECK(byes == 1 && kiss_n == 0 && ft_n == 0 && Q.open, "%s R1: the BYE decoded, the frame's start to KISS", at);
+    (void)usb(b, sizeof b, t += 10);        /* the frame's tail, 10 ms on */
+    (void)usb(ptt_off, 5, t += 700);        /* an FT-817 command 700 ms later, before the stalled pass */
+    pass(t += 1);
+    CHECK(kiss_n == 1, "new: %s R1: the tail judged at its own time, KISS took the frame (%d)", at, kiss_n);
+    CHECK(ft_n == 5 && ft_ops[0] == 0x88, "new: %s R1: only the FT-817 command reached the CAT (%zu bytes)", at, ft_n);
+}
+
+/* review-264 R3a, R3b: behind a BYE, an FT-817 packet the CAT has no room for is dropped whole
+ * and the CAT side told; bytes lost at a full ring behind a CAT packet are told too */
+static void r3_cat(uint32_t t0, const char *at)
+{
+    uint32_t t = t0;
+    session(t);
+    ft_room = 7;                            /* room for one 5-byte command, not two */
+    (void)usb(bye, bn, t += 1);
+    (void)usb(ptt_on, 5, t += 1);
+    (void)usb(ptt_off, 5, t += 1);
+    pass(t);
+    CHECK(ft_n == 5 && Q.cat_drops == 1 && cat_losts == 1, "new: %s R3a: no room, the command dropped whole and the CAT side told (%zu, %d)", at, ft_n, cat_losts);
+    session(t += 10);
+    (void)usb(bye, bn, t += 1);
+    (void)usb(ptt_off, 5, t += 1);
+    Q.gap[Q.head >> 3] |= (uint8_t)(1u << (Q.head & 7u));   /* the interrupt's mark: bytes lost at a full ring */
+    (void)usb(ptt_off, 5, t += 1);
+    pass(t);
+    CHECK(ft_n == 10 && cat_losts == 1, "new: %s R3b: bytes lost behind a CAT packet, the CAT side told (%zu, %d)", at, ft_n, cat_losts);
+}
+
 int main(void)
 {
     struct oproto_msg m = { .type = OP_HELLO };
@@ -205,6 +257,9 @@ int main(void)
     scenarios(1000u, "t=1000");
     scenarios(0x7FFFFF00u, "t~2^31");       /* a long-running connection: tick values across 2^31 */
     scenarios(0xFFFFFF00u, "t~2^32");       /* and across the wrap */
+    r1_stall(1000u, "t=1000");
+    r1_stall(0xFFFFFFF0u, "t~2^32");
+    r3_cat(1000u, "t=1000");
     /* the ring's indices wrap too: many sessions through one queue, ending at a BYE and a CAT frame */
     fresh();
     uint32_t t = 5000;

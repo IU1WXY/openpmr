@@ -154,9 +154,10 @@ static void opq_link(void *ctx, uint8_t b, bool gap, uint32_t rx_ms)
     if (kiss_port_take(&kp[0], oproto_dec_busy(&P->link.dec, rx_ms), b, rx_ms, kiss_rx, &ports[0]) < 0)
         oproto_link_rx(&P->link, &b, 1, rx_ms);
 }
-static void opq_cat(void *ctx, const uint8_t *p, size_t n) { (void)ctx; Pmr171Cat_UsbHandOff(p, (uint32_t)n); }
+static bool opq_cat(void *ctx, const uint8_t *p, size_t n) { (void)ctx; return Pmr171Cat_UsbHandOff(p, (uint32_t)n) != 0; }
+static void opq_cat_lost(void *ctx) { (void)ctx; Pmr171Cat_UsbLost(); }
 static bool opq_hold(void *ctx) { (void)ctx; return port_hold(P); }
-static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold };
+static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost };
 
 int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len)
 {
@@ -1465,6 +1466,8 @@ static void port_closed(struct op_port *p, uint32_t count)
     Pmr171Sstv_SessionEnd((int)(p - ports));   /* an armed picture goes with its session */
     kiss_port_close(&kp[p - ports]);       /* no KISS out until it sends KISS again */
     Pmr171Aprs_KissClosed((int)(p - ports));   /* its queued KISS frame dropped, its KISS send ended */
+    if (p == &ports[0] && p->held_on && p->held.type == OP_BYE)
+        usbq_bye(&opq, &opq_io);            /* review-264 R2: a BYE held at the cap still ends the claim's queue */
     p->held_on = false;                     /* the old session's frame */
     if (set_port == p) {
         set_port = NULL;
