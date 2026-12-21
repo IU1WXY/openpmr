@@ -285,8 +285,10 @@ fn extended_replies_and_unmapped_commands() {
     assert_eq!(ask(&sh, "\\get_powerstat\n"), "RPRT -11\n");
     assert_eq!(ask(&sh, "+\\stream_caps\n"), "stream_caps:\nRPRT -11\n");
     assert_eq!(ask(&sh, "Z\n"), "RPRT -11\n");
+    assert_eq!(ask(&sh, "\\get_lock_mode\n"), "0\nRPRT 0\n"); // as rigctld 4.7.2: netrigctl reads both lines
+    assert_eq!(ask(&sh, "+\\get_lock_mode\n"), "get_lock_mode:\nLocked: 0\nRPRT 0\n");
     assert_eq!(ask(&sh, "\n"), "");
-    assert_eq!(ask(&sh, "f\r\n"), "14074000\n");
+    assert_eq!(ask(&sh, "f\r\n"), "7074000\n"); // the fake kept "+F 7074000" above
     assert!(sh.handle(1, "q\n").1);
     assert!(sh.handle(1, "\\quit\n").1);
 }
@@ -350,6 +352,15 @@ fn stopping_the_server_unkeys_and_closes_clients() {
     assert!(f.count(&Op::Ptt { on: false }) >= 1);
     let mut s = String::new();
     assert_eq!(a.read_line(&mut s).unwrap_or(0), 0, "the client was not closed");
+}
+
+#[test]
+fn a_port_in_use_is_named_plainly() {
+    let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let e = Server::start(port, fake()).err().expect("started on a port in use");
+    assert_eq!(e.kind(), std::io::ErrorKind::AddrInUse);
+    assert!(start_error(port, &e).starts_with(&format!("Port {port} on 127.0.0.1 is already in use")));
 }
 
 #[test]
@@ -418,7 +429,8 @@ fn hamlib_rigctl_model_2_against_the_server() {
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(
         lines,
-        ["14074000", "PKTUSB", "3000", "VFOA", "0", "0", "None", "14074000", "0.400000", "-20", "1", "7074000",
+        // `i` is answered by Hamlib itself, 0 while split is off (rig.c rig_get_split_freq); levels print as %g.
+        ["14074000", "PKTUSB", "3000", "VFOA", "0", "0", "None", "0", "0.4", "-20", "1", "7074000",
             "PKTUSB", "3000", "1", "0"],
         "{text}"
     );

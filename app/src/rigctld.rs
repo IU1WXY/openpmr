@@ -254,6 +254,8 @@ impl Shared {
         let arg = |i: usize| args.get(i).copied().ok_or(EINVAL);
         match name {
             "chk_vfo" => Ok(Out::Raw("0\n".into())),
+            // Hamlib's rig_set_mode asks this first; rigctld answers its own lock, which this server never sets.
+            "get_lock_mode" => one("Locked", 0),
             "dump_state" => Ok(Out::Raw(dump_state())),
             "get_info" => one("Info", "OpenPMR"),
             "get_freq" => one("Frequency", self.state()?.rx_hz),
@@ -425,7 +427,8 @@ fn reply(ext: bool, name: &str, args: &[&str], r: Result<Out, i32>) -> String {
                 s += value;
                 s += "\n";
             }
-            if ext || v.is_empty() {
+            // rigctld's table gives get_lock_mode no ARG_OUT, so its value is followed by RPRT 0, which netrigctl reads.
+            if ext || v.is_empty() || name == "get_lock_mode" {
                 s += "RPRT 0\n";
             }
         }
@@ -439,6 +442,15 @@ pub struct Server {
     addr: SocketAddr,
     shared: Arc<Shared>,
     accept: Option<JoinHandle<()>>,
+}
+
+/// The message the page shows when the server can't start.
+fn start_error(port: u16, e: &std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::AddrInUse {
+        format!("Port {port} on 127.0.0.1 is already in use by another program (another rigctld?): choose another port.")
+    } else {
+        format!("127.0.0.1:{port}: {e}")
+    }
 }
 
 impl Server {
@@ -582,7 +594,7 @@ pub async fn rigctld_start(
     let old = state.run.lock().unwrap().take(); // stopped outside the lock: it may unkey through the page
     drop(old);
     let link = Arc::new(PageLink::new(Box::new(move |r| requests.send(r).is_ok()), PAGE_WAIT));
-    let server = Server::start(port, link.clone()).map_err(|e| format!("127.0.0.1:{port}: {e}"))?;
+    let server = Server::start(port, link.clone()).map_err(|e| start_error(port, &e))?;
     let p = server.port();
     *state.run.lock().unwrap() = Some((server, link));
     Ok(p)
