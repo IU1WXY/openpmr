@@ -53,6 +53,12 @@ The review (21 Dec 2026, on 041f08b2) found 10 points. Code in c43e0ca2; the gat
 - Before the fix: the new checks use new names (`tun_rly_gate`, `relays_set`, `expander_relay_restart`), so they don't compile on 041f08b2; not run against the old code.
 - Tests on c43e0ca2: test_tuner 1362 checks, 0 failed; test_expander, test_tune, test_tune_glue, test_txrefuse, test_txchain, test_pttwait, test_exp4, test_rfp_startup, test_txswitch, test_txswitch_fill, test_keyup_ops, test_board, test_rfpath, test_txrefuse_glue, test_swrsweep: 0 failures each. `arm-none-eabi-gcc -fsyntax-only -Wall -Wextra` with panelsim's flags on the glue (relays off, on, on with CAT): 0 diagnostics.
 
+## Follow-up 4: HF only (c32aff83; the owner's yes, 21 Dec 2026)
+- The relays-unknown refusal (63) applies only when the key-up's TX frequency is on the HF path. `tun_rly_gate` (firmware/tuner/tuner.c, first lines) returns ON (GO with no tuner set up) when the new input `vu` is set, a rest write due or not, and runs no retry round. `Pmr171Tuner_KeyGate` (pmr171_tuner_glue.c) sets `vu` from `Pmr171TxSwitch_VuPath(tx_hz())`: the TX switch's own path table (`txsw_band(row(), hz) == TXSW_VU`, pmr171_txswitch_glue.c), on the frequency the tuner already keys by (split's TX VFO, XIT, the CW offset). No new frequency limit. Every key-up reaches the refusal through `RadioManagement_TunerHoldsKeyUp` only, so this one call covers them all. Every other refusal is unchanged.
+- Default chosen: a TX frequency on no TX path counts as not V/UHF, so it is still refused here (and by the TX switch's own no-path refusal).
+- Panelsim's stub of `Pmr171TxSwitch_VuPath` returns 0 (taken as HF), so its relay-gate runs are unchanged.
+- Tests: 12 new checks in test_tuner (HF refused; V/UHF passes, with a rest due, and with no tuner set up; HF with a rest due refused; split each way; XIT onto V/UHF across 118 MHz passes; XIT off HF onto no path still refused; keyed, XIT not added twice). test_tuner now links txswitch.c. Not run: a merge check (check-248) held the machine for the whole wait, so nothing was compiled or run on c32aff83. Expected before the fix (the two `in->vu` lines taken out of `tun_rly_gate`): the five V/UHF checks fail, the rest pass. Not checked.
+
 ## Not covered
 
 - Panelsim not run: a merge check ran the whole job, and the merge-check lane runs it. The relay scenes now set `relays_set` with `started`; rly==3 doesn't ask the gate, rly==4 asks it with every relay known. `stubs.c` gained `expander_relay_restart`. sim_main.c's own syntax check with the glue's flags fails on GPIO redefinitions outside this change; not checked further.
@@ -63,5 +69,4 @@ The review (21 Dec 2026, on 041f08b2) found 10 points. Code in c43e0ca2; the gat
 1. Skip the relay gate for a key-up outside the HF tuner's range (V/UHF), as the review suggests? Recommended: no until the tuner's place in the V/UHF path is known; with no answer it stays refused.
 
 ## Next
-
-Coordinator: panelsim, firmware build and merge check; the 63/64 order with #251; question 1.
+- Run, once no merge check runs: `cd ~/Work/pmr171-wt/relay-rest/firmware && for t in test_tuner test_expander test_tune test_tune_glue test_txrefuse test_txchain test_pttwait test_txswitch test_keyup_ops; do make -s build/$t && ./build/$t | tail -1; done`, then the before-run above, then the glue's syntax check with panelsim's flags as in Follow-up 3. Then the firmware build (the coordinator).
