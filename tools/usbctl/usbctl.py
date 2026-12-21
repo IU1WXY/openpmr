@@ -645,6 +645,38 @@ def row_R8(ctx):
     return ok == n and bad == 0, f"{ok}/{n} replies, {bad} bad frames"
 
 
+def row_R9(ctx):
+    """Link streams: SUBSCRIBE state, meters and spectrum for --secs (600); meters and spectrum never quiet over 2 s.
+    The state stream pushes on a change only (docs/protocol.md:132), so its count is logged; the S-meter against a
+    known signal needs someone at the radio (the plan's section 5)."""
+    secs = ctx.a.secs or 600
+    seen = {T.STATE: [], T.METERS: [], T.SPECTRUM: []}
+    subs = ((Stream.STATE, 1, 0), (Stream.METERS, 2, 0), (Stream.SPECTRUM, 2, 256))
+    with ctx.link() as k:
+        try:
+            for st, rate, pts in subs:
+                k.request(T.SUBSCRIBE, struct.pack("<BBH", st, rate, pts), {T.SUBSCRIBED})
+            t0 = ctx.clock()
+            end = t0 + secs
+            while ctx.clock() < end:
+                k.pump(0.25)
+                for m in seen:
+                    seen[m] += [ctx.clock()] * len(k.take(m))
+        finally:
+            for st, _, _ in subs:
+                k.send(T.SUBSCRIBE, struct.pack("<BBH", st, 0, 0))
+    good, worst = True, 0.0
+    for m, name in ((T.METERS, "meters"), (T.SPECTRUM, "spectrum")):
+        ts = [t0] + seen[m] + [max(end, ctx.clock())]
+        gap = max(b - a for a, b in zip(ts, ts[1:]))
+        worst = max(worst, gap)
+        good &= bool(ctx.rec("link", f"{name}: longest gap, s", 2.0, round(gap, 3), bool(seen[m]) and gap <= 2.0,
+                             f"{len(seen[m])} frames"))
+    ctx.rec("link", "state pushes (on a change only)", "", len(seen[T.STATE]), True,
+            "S-meter with a known signal: at the radio")
+    return good and ctx.fails == 0, f"meters and spectrum for {secs} s, longest gap {worst:.2f} s (2 s or less)"
+
+
 def cycle(ctx, path, i, s0):
     hz, mode = (14074000, 0) if i % 2 else (7074000, 1)
     if path == "cat":
@@ -1164,11 +1196,11 @@ def row_T5(ctx):
     raise Refused("T5 waits until the tx-plan rows measure which step gives more than 1 W (the plan, section 4)")
 
 
-ROWS = {"R1": row_R1, "R2": row_R2, "R3": row_R3, "R4": row_R4, "R7": row_R7, "R8": row_R8, "L1": row_L1,
+ROWS = {"R9": row_R9, "R1": row_R1, "R2": row_R2, "R3": row_R3, "R4": row_R4, "R7": row_R7, "R8": row_R8, "L1": row_L1,
         "L2": row_L2, "L3": row_L3, "L6": row_L6, "L7": row_L7, "L8": row_L8,
         "T1": row_T1, "T2": row_T2, "T3": row_T3, "T4": row_T4, "T5": row_T5}
 NOT_YET = {"R5": "receive levels: needs the menu's item ids by label", "R6": "RIT, XIT, spectrum, CW, CTCSS, clock",
-           "R9": "link streams for 10 min", "L4": "a second program on the port", "L5": "a probe reset while polling"}
+           "L4": "a second program on the port", "L5": "a probe reset while polling"}
 
 
 def parser():

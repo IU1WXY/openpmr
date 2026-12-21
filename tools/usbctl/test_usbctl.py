@@ -40,6 +40,7 @@ class FakeRadio:
         self.stuck, self.cat_close_unkeys, self.dial_off, self.cat_last = set(), True, 0, 0.0
         self.out, self.cat_buf, self.link_mode, self.dec = bytearray(), b"", False, U.rx.Decoder()
         self.sent, self.cw_side, self.refuse = [], False, set()
+        self.subs, self.gap, self.next_push = {}, None, {}
 
     # --- TX
     def key(self, src):
@@ -66,6 +67,11 @@ class FakeRadio:
         if self.tx and self.meters and self.link_mode and now >= self.next_ts:
             self.next_ts = now + 0.2
             self.push(U.TX_STATE, struct.pack("<BBHHHHHHhHIBB", 0, 3, 0, 0, 0, 5, 0, 110, 300, 13000, self.fa, 5, 0))
+        for st, mt in ((U.Stream.METERS, T.METERS), (U.Stream.SPECTRUM, T.SPECTRUM)):   # R9's streams
+            quiet = self.gap and self.gap[0] <= now < self.gap[1]
+            if self.subs.get(U.Stream.SPECTRUM) and self.subs.get(st) and now >= self.next_push.get(st, 0) and not quiet:
+                self.next_push[st] = now + 0.5
+                self.push(mt, bytes(32))
 
     # --- frames
     def push(self, mtype, p, seq=0):
@@ -176,7 +182,8 @@ class FakeRadio:
                 s[0] = min(s[2], max(s[1], v))
             r(T.SETTING, struct.pack("<HBiiiB", store + U.ITEM, 1, s[0], s[1], s[2], 0))
         elif m == T.SUBSCRIBE:
-            self.meters = p[0] == U.Stream.METERS
+            self.meters = self.meters or p[0] == U.Stream.METERS
+            self.subs[p[0]] = p[1]
             r(T.SUBSCRIBED, p)
         elif m == T.PTT:
             if p[0]:
@@ -198,6 +205,7 @@ class FakeRadio:
         elif self.cat_close_unkeys:
             self.unkey("cat")
         self.link_mode, self.meters, self.out, self.cat_buf = False, False, bytearray(), b""
+        self.subs = {}
         self.dec = U.rx.Decoder()
 
 
@@ -322,6 +330,15 @@ def test_r7_refusal_recorded_and_row_goes_on(rig, tmp_path):
     assert code == 1 and "FAIL" in out
     csv = next((tmp_path / "run").glob("R7-*.csv")).read_text()
     assert "auto_tune 567 restored" in csv and radio.settings[426][0] == 3
+
+
+@pytest.mark.parametrize("gap,code", [(None, 0), ((5.0, 8.0), 1)])
+def test_r9_streams(rig, gap, code):
+    radio, run = rig
+    radio.gap = gap and (radio.clock() + gap[0], radio.clock() + gap[1])
+    got, out = run("R9", "--secs", "20", "--paths", "link")
+    assert got == code, out
+    assert sum(k == "link" and m == T.SUBSCRIBE and p[1] == 0 for k, m, p in radio.sent) == 3   # each unsubscribed
 
 
 def test_receive_row_mismatch_fails(rig):
