@@ -21,7 +21,6 @@ Brief `stick-maker` (job 3 of the USB control plan, #237), branch `stick-maker` 
 - A dependency on `zbus` 5, `libc` and `serde_json`, all already in `Cargo.lock` through Tauri and the single-instance plugin: no new crates (checked after the build, see Tests).
 
 ## Tests
-
 The counts on the latest code are under "Review 244 by Aram"; earlier runs are in this file's history.
 
 ## Review 244 (stick-maker-3, 21 Dec 2026): code 5d143351, docs 4b5f90d2
