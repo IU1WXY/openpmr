@@ -21,7 +21,7 @@ Branch `recall-keyed` from `chan-txoff` (8fda2588). Fix: e5fbba64. File: `uhsdr/
 ## Fix (e5fbba64)
 - Keyed is `ts.txrx_mode == TRX_MODE_TX || ts.ptt_req`. Keyed and not scanning, the Tick drops queued channel keys and knob steps and shows "Channel keys do nothing in TX" at RX. Refused, not held: a knob turned in TX does not jump channels later.
 - The list close's held act, and CAT 0x42, now wait on keyed (was TX only).
-- A scan stop's retune that comes in TX is kept (`sc_held`) and applied at RX: the radio stays on the frequency and mode it keyed on.
+- A scan stop's retune that comes in TX is kept (`sc_held`) and applied at RX: the radio stays on the frequency and mode it keyed on. One that comes with the key-up only asked (RX, `ptt_req` set) lands at once, before the switch: the hold is on TX only (review-260 R3; recall-keyed-4 relies on it).
 - #251's TX-off unkey (radio_management.c:994-1029) and its reason are unchanged.
 
 ## R8: split channel after the TX-off unkey
@@ -36,8 +36,18 @@ test_chanui_keyed (6f23a5bb): the glue's Tick, key queue and `scan_tick` cut out
 - Fix (cb87924a): the Tick's draw waits on `ts.ptt_req` too (pmr171_chanui_glue.c:472), so a key dropped in the asked window shows its note at RX, once, whatever the order (asked, TX, RX, or asked and refused).
 - Traced: an unkey never passes through "asked" at RX. `RadioManagement_Request_TxOff` clears `ptt_req` (radio_management.c:2269), the unkey sets only `tx_stop_req`, and every refusal path clears `ptt_req`. `ptt_req` stays set at RX only while the tuner holds a key-up (fix-104-1, radio_management.c:2303-2304, 2318): keys are dropped and the channel screen does not redraw until that ends.
 - A key-up asked and refused (TX disabled, TX lock) drops a key pressed in that tick, with the note, though no TX followed.
-- CAT 0x42 keyed: the dispatcher sends its echo before the request reaches the Tick (cat_dispatch.c:412-417), and the Tick clears it with no note: the client gets the echo and no reason.
+- CAT 0x42 keyed: the dispatcher sends its echo before the request reaches the Tick (cat_dispatch.c:412-417), and the Tick clears it with no note: the client gets the echo and no reason. Changed by recall-keyed-4: it now runs at RX.
 - test_chanui_keyed case "key in the asked window" (09055cdb): 5 checks failed on 09055cdb (before the fix); on cb87924a test_chanui_keyed 0 failed (6 cases), test_chanui 0 failed, test_scan ok, test_txmove ok. Firmware build not run.
+
+## Review-260 (recall-keyed-4, fix 21549b81)
+- R1 fixed: `RadioManagement_HandlePttOnOff` holds a key-up asked during a scan's priority look, before `SwitchTxRx` (radio_management.c:2299-2307), through `Pmr171ChanUi_PrioLook` (glue:274) and `scan_ptt_returns` (scan.c:32, the test `stop()` uses to go back). The next 10 ms Tick sees `ptt_req`, stops the scan and retunes to its own channel at RX (glue:400); the next handler pass keys on that channel's frequency, mode and TX row.
+- Mic PTT: the line's interrupt (uhsdr_main.c:134, pmr171_pttpin_glue.c:90) calls `RadioManagement_Request_TxOnLine`, which only sets `ptt_req`; CAT, VOX, keys and apps do the same, and all key up in this handler (ui_driver.c:8329, 8354). Same route, same hold.
+- The hold ends when the scan stops (the next Tick; `PrioLook` needs `cui.scanning` and a phase other than idle), on `Request_TxOff`, or with the mic's PTT let go (dropped, as in the tuner's hold). It is checked again on each pass, so it can't outlast the scan. Key-ups that call `SwitchTxRx` directly (TUNE, the SWR sweep, the tuner's own) are not held; whether a TUNE press during a look stops the scan first: not checked.
+- R2 fixed: CAT 0x42 keyed waits and runs once at RX, the last one asked (glue:455); refused with UHSDR's menu up, as before.
+- R3: comments at glue:400-403 and 434-436 now say a scan return waits only in TX and lands at once with the key-up asked; code unchanged. Whether the tuner checks its match again after that move: not known.
+- R3, a move in TX: fixed, `Pmr171ChanUi_FreqMoved` clears the held scan return when it moves (glue:285). Whether its callers run in TX: not checked. The note after a refused key-up: left as it is (known).
+- Before (fafd02d3's sources, the new tests): test_pttwait 6 checks failed (a look did not hold VOX, CAT, other or mic key-ups; mic let go). test_chanui_keyed, on fafd02d3's glue with the one-line `PrioLook` added so it builds: 3 failed (CAT 0x42 keyed 2, move in TX 1). The cases "scan return with the key-up asked" and "priority look, real scan step" (scan.c's own step linked as `scan_step_real`) pass there too: the glue already retuned at once with the key-up asked; the fix is the handler's hold.
+- On 21549b81: test_chanui_keyed 0 failed (9 cases), test_pttwait 0 failed, test_chanui 0 failed, test_scan ok, test_txmove ok, test_txrefuse ok, test_txchain 0 failed, test_tune_glue 0 failed, test_modeset_glue ok, test_txc_glue ok, test_vupower ok. Firmware build not run (the coordinator builds).
 
 ## Next
 - The host test for the keyed gate: done, 6f23a5bb (above).
