@@ -33,8 +33,9 @@ Not available (RPRT -11): split on or off and changing VFO (no link field), spli
 ## Tests
 
 - Web: `node --test web/test/rigctl.test.js web/test/cw.test.js`: 9 pass, 0 fail (on f3029abe's tree, before commit).
-- Rust: pending (cargo waits while a merge check runs).
+- Rust: the first `cargo test` (07:47 UTC, on 995407c0) failed to compile: E0277, a `?` inside a `find` closure in `set_mode`. Fixed in the commit after 995407c0, with the one warning (an unused `DEFAULT_PORT`) gone. The rerun is owed: a second run I started by mistake beside merge check 212 was stopped before its tests ran (process groups 2947939 and 2947944, checked empty).
+- Not run yet: the 16 Rust tests in `app/src/rigctld_tests.rs`, including Hamlib 4.7.2's `rigctl -m 2` against the server on the fake link.
 
 ## Next
 
-- Run `cargo test` in `app/` once no merge check runs; fix what fails; open the draft PR.
+- Once `pgrep -f '[t]ools/merge-check.sh'` shows none: `cd ~/Work/pmr171-wt/app-rigctld/app && ../tools/capped.sh 8G timeout 2400 nice cargo test --no-fail-fast`; fix what fails. The `rigctl -m 2` test's expected lines are what Hamlib's rigctl prints as I read its source; if only its float form differs (`0.4` against `0.400000`), the expectation is wrong, not the server.
