@@ -467,5 +467,7 @@ void Pmr171ChanUi_Tick(void)
     }
     const int32_t t = q_turn;
     if (t) { q_turn -= t; act(chanui_turn(&cui, (int)t)); }
-    if (cui_dirty && ts.txrx_mode != TRX_MODE_TX && !ts.menu_mode) { cui_dirty = 0; draw(); }
+    /* recall-keyed-3: the draw waits while keyed or a key-up is asked, so a key's note in the asked window shows at RX,
+     * once, not before the TX screen. An unkey clears ptt_req (Request_TxOff) and never sets it: no asked window at RX. */
+    if (cui_dirty && ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req && !ts.menu_mode) { cui_dirty = 0; draw(); }
 }
