@@ -68,7 +68,9 @@ RANGE_REGIONAL = 1               # TXP_RANGE_REGIONAL (firmware/txpolicy/txpolic
 ITEM = 0x4000                    # a settings-table row's item id is 0x4000 + its store id (docs/protocol.md)
 TX_ITEMS = {"tx_lock": 169, "tx_range": 490, "swr_trip": 426, "watt_prot": 673, "pa_limit": 878,
             "tx_timer": 437, "tune_power": 313, "auto_tune": 567}     # the plan's TX settings; never 433, 671, 876, 506
-STEPS = 25                       # the step is 25 - ts.power_level
+STEPS = None    # the image's top power step, read from its ELF by steps_top() (25 on master, 30 on sitting-22dec,
+                # radio_management.h:124): the step is STEPS - ts.power_level; never assumed (usb-run-3)
+STEPS_SYM, STEPS_LEVELS_SYM, STEPS_DESC_BYTES = "pmr171_step_levelsInfo", "pmr171_step_levels", 8
 
 # --- the allowlists, checked on the very bytes sent --------------------------------------------------------
 CAT_READ = {0x0B, 0x2D, 0x2E}                  # 0x2E: the parameter sync, 30 bytes (cat_dispatch.c:313-318)
@@ -232,8 +234,15 @@ def rig_guard(args, tx: bool) -> None:
 class Cat:
     """Stock CAT frames on a port session of its own (a HELLO would claim the port for the link)."""
 
-    def __init__(self, port, tx=False, clock=time.monotonic, only=None):
+    def __init__(self, port, tx=False, clock=time.monotonic, only=None, log=None, t0=0.0, on_miss=None):
         self.port, self.tx, self.clock, self.buf, self.bad, self.only = port, tx, clock, b"", 0, only
+        self.log, self.t0, self.on_miss = log, t0, on_miss
+
+    def _note(self, way, cmd, d):
+        """usb-run-3: CAT frames go in the frames log beside the link's, so a lost reply shows which side lost it."""
+        if self.log is not None:
+            self.log.write(json.dumps({"run_t": round(self.clock() - self.t0, 3), "path": "cat", "dir": way,
+                                       "cmd": cmd, "hex": bytes(d).hex()}) + "\n")
 
     def _frames(self):
         out = []
@@ -259,6 +268,7 @@ class Cat:
                 self.bad += 1
                 continue
             out.append((f[5], f[6:-2]))
+            self._note("in", f[5], f[6:-2])
 
     def read(self, timeout):
         """Every whole frame read within timeout (returns early once one came)."""
@@ -275,6 +285,7 @@ class Cat:
         if self.only is not None and cmd not in self.only and not (cmd == 0x07 and data[:1] == b"\x01"):
             raise Refused(f"CAT 0x{cmd:02X} is not on this row's list")
         self.port.write(out)
+        self._note("out", cmd, data)
         want, end = cmd if expect is None else expect, self.clock() + timeout
         while self.clock() < end:
             for c, d in self.read(end - self.clock()):
@@ -288,6 +299,15 @@ class Cat:
 
     def status(self):
         d = self.send(0x0B)
+        if (d is None or len(d) < 12) and self.on_miss is not None:
+            # usb-run-3: R1 and R2 on radio-rx-2 each ended on one 0x0B unanswered in 1 s, the frames around it
+            # answered; asked once more and recorded as a failed check, so the row goes on and the frames log shows
+            # whether the reply came late (two replies) or never (one)
+            t = self.clock()
+            d = self.send(0x0B, timeout=2.0)
+            got = d is not None and len(d) >= 12
+            self.on_miss(f"answered on a second 0x0B after {self.clock() - t:.2f} s" if got
+                         else "none to a second 0x0B in 2 s")
         if d is None or len(d) < 12:
             raise LinkLost("no 0x0B reply")
         fa, fb = struct.unpack(">II", d[3:11])
@@ -297,9 +317,13 @@ class Cat:
 class Link(rx.Link):
     """rx-trial's link, with this runner's allowlist in place of rx-trial's."""
 
-    def __init__(self, port, log, tx=False, clock=time.monotonic):
+    def __init__(self, port, log, tx=False, clock=time.monotonic, run_t0=None):
         super().__init__(port, log, clock)
-        self.tx = tx
+        self.tx, self.run_t0 = tx, self.t0 if run_t0 is None else run_t0
+
+    def _note(self, way, mtype, seq, p):
+        self.log.write(json.dumps({"t": round(self.clock() - self.t0, 3), "run_t": round(self.clock() - self.run_t0, 3),
+                                   "dir": way, "type": mtype, "seq": seq, "hex": p.hex()}) + "\n")
 
     def send(self, mtype, payload=b""):
         self.seq = (self.seq + 1) & 0xFF
@@ -356,6 +380,72 @@ class Rig:
         return p.stdout.split()
 
 
+def nm_sized(elf):
+    """{name: [(address, size)]} from the symbol table, or {} with no nm on PATH (as runner-22dec's txrows.py)."""
+    nm = shutil.which("arm-none-eabi-nm")
+    if not nm:
+        return {}
+    p = subprocess.run([nm, "-S", elf], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       stderr=subprocess.DEVNULL, text=True, timeout=120)
+    out = {}
+    for ln in p.stdout.splitlines():
+        w = ln.split()
+        if len(w) == 4 and re.fullmatch(r"[0-9a-fA-F]+", w[0] + w[1]):
+            out.setdefault(w[3], []).append((int(w[0], 16), int(w[1], 16)))
+    return out
+
+
+def elf_bytes_at(elf, addr, n):
+    """The n bytes an ELF32 (little-endian) loads at addr, from a PT_LOAD's file bytes; None when none holds them."""
+    with open(elf, "rb") as fh:
+        d = fh.read()
+    if len(d) < 52 or d[:4] != b"\x7fELF" or d[4] != 1 or d[5] != 1:
+        return None
+    phoff, = struct.unpack_from("<I", d, 28)
+    phentsize, phnum = struct.unpack_from("<HH", d, 42)
+    for i in range(phnum):
+        if phoff + (i + 1) * phentsize > len(d):
+            return None
+        t, off, va, _, fsz = struct.unpack_from("<5I", d, phoff + i * phentsize)
+        if t == 1 and va <= addr and addr + n <= va + fsz and off + fsz <= len(d):
+            return d[off + addr - va:off + addr - va + n]
+    return None
+
+
+def one_sym(syms, base):
+    """(address, size) of base, or of its one LTO copy base.lto_priv.N; None when there is none or more than one."""
+    hits = [v for k, vs in syms.items() if k == base or re.fullmatch(re.escape(base) + r"\.lto_priv\.\d+", k)
+            for v in vs]
+    return hits[0] if len(hits) == 1 else None
+
+
+def read_steps_top(elf):
+    """(top, how): pmr171_step_levelsInfo's count (radio_management.c: .count = PMR171_POWER_STEPS), checked
+    against pmr171_step_levels' address and size; (None, why) when it can't be read."""
+    syms = nm_sized(elf)
+    if not syms:
+        return None, "no symbol table read from it (arm-none-eabi-nm)"
+    info, lev = one_sym(syms, STEPS_SYM), one_sym(syms, STEPS_LEVELS_SYM)
+    if info is None or lev is None:
+        return None, f"no single {STEPS_SYM} and {STEPS_LEVELS_SYM} in its symbol table"
+    b = elf_bytes_at(elf, info[0], 8) if info[1] == 8 else None
+    if b is None:
+        return None, f"{STEPS_SYM} at 0x{info[0]:08x}, {info[1]} bytes: not 8 bytes the image loads"
+    ptr, n = struct.unpack("<II", b)
+    if ptr != lev[0] or lev[1] != n * STEPS_DESC_BYTES or not 2 <= n <= 255:
+        return None, (f"{STEPS_SYM} gives {n} steps at 0x{ptr:08x}, but {STEPS_LEVELS_SYM} is {lev[1]} bytes "
+                      f"at 0x{lev[0]:08x}")
+    return n, f"{STEPS_SYM}.count in the ELF, {STEPS_LEVELS_SYM} {lev[1]} bytes"
+
+
+def steps_top(elf):
+    """(top, how), or refused: the step a probe read means is never assumed."""
+    n, how = read_steps_top(elf)
+    if n is None:
+        raise Refused(f"the image's top power step could not be read ({how}): it is never assumed")
+    return n, how
+
+
 class Probe:
     """Reads by `tools/swd/run.py symbol` (openocd): fields of ts and df by their gdb-found address, and
     pmr171_txlast's words. The data cache is on, so a read can lag: it checks, never controls."""
@@ -363,6 +453,7 @@ class Probe:
               "split": "ts.vfo_mem_mode"}
 
     def __init__(self, elf, run_dir, run=subprocess.run):
+        self.steps, self.steps_how = steps_top(elf)      # before anything else: refused without it
         sys.path.insert(0, os.path.join(TOOLS, "swd"))
         import txrows                                    # noqa: E402  (loads run.py)
         self.elf, self.run, self.swd, self.run_dir, self._x = elf, run, txrows.run, run_dir, None
@@ -447,6 +538,7 @@ class Ctx:
         self.probe = probe
         self.fails = 0
         self.cat_only, self.link_tx = None, None   # row X: CAT X_CAT only, no link PTT on
+        self.caps, self.after_link = None, False    # the last HELLO_ACK's capability bits; a link session just closed
 
     def rec(self, path, what, setv, readv, ok, note=""):
         self.csv.writerow([f"{self.clock() - self.t0:.3f}", path, what, setv, readv,
@@ -459,16 +551,22 @@ class Ctx:
     def cat(self):
         port = self.opener(self.a.port)
         try:
-            yield Cat(port, self.a.tx and self.cat_only is None, self.clock, self.cat_only)
+            miss = None if self.a.row[0] in "TX" else (   # a TX row's unkey never waits on a second ask
+                lambda how: self.rec("cat", "0x0B reply", "", how, False, "none in 1 s; CAT frames in the frames log"))
+            c = Cat(port, self.a.tx and self.cat_only is None, self.clock, self.cat_only, self.log, self.t0, miss)
+            if self.after_link and (self.cat_only is None or 0x2E in self.cat_only):
+                self.after_link = False
+                cat_settle(self, c)
+            yield c
         finally:
             port.close()
 
     @contextlib.contextmanager
     def link(self, control=True, ptt_off=False):
         port = self.opener(self.a.port)
-        link = Link(port, self.log, self.a.tx if self.link_tx is None else self.link_tx, self.clock)
+        link = Link(port, self.log, self.a.tx if self.link_tx is None else self.link_tx, self.clock, self.t0)
         try:
-            rx.hello(link, control=control)
+            self.caps = rx.hello(link, control=control).get("caps", self.caps)
             yield link
         finally:
             with contextlib.suppress(Exception):
@@ -476,6 +574,7 @@ class Ctx:
                     link.send(T.PTT, b"\x00")
                 link.send(T.BYE, b"")
             port.close()
+            self.after_link = True
 
     def close(self):
         self._csv_f.close()
@@ -501,6 +600,23 @@ class Ctx:
 
     def probe_read(self, name):
         return None if self.probe is None else self.probe.read(name)
+
+
+CAT_SETTLE_TRIES = 5   # 0x2E reads at most, each waiting 1 s, before a CAT session after a link session gives up
+
+
+def cat_settle(ctx, c, tries=CAT_SETTLE_TRIES):
+    """rx-fixes: on the radio the first CAT frame after a link session went unanswered (RIT, XIT d0 0; rx-diag
+    finding 3). Read 0x2E until it answers, at most `tries` times. A retry is recorded, so the next run shows
+    whether that was the cause; no answer at all is a fail."""
+    for i in range(1, tries + 1):
+        if c.send(0x2E) is not None:
+            if i > 1:
+                ctx.rec("cat", "0x2E after a link session", "", f"answered on try {i}", None, "retry needed")
+            return True
+    ctx.rec("cat", "0x2E after a link session", "", f"no answer in {tries} tries", False,
+            "gave up: the CAT session gets no answers")
+    return False
 
 
 # --- receive rows (plan sections 2 and 3) -------------------------------------------------------------------
@@ -634,6 +750,8 @@ def row_R3(ctx):
 
 
 def row_R4(ctx):
+    if STEPS is None:
+        raise Refused("R4 needs --elf: the image's top power step is read from it, never assumed")
     with ctx.link() as k:
         st0 = k.state()["power_step"]
     ok = n = 0
@@ -644,7 +762,7 @@ def row_R4(ctx):
             good = ctx.rec("link", "step by STATE_SET, STATE", step, got, got == step)
             if ctx.probe is not None:
                 lvl = ctx.probe.read("step")
-                good &= bool(ctx.rec("link", "step, probe 25 - power_level", step, STEPS - lvl, STEPS - lvl == step))
+                good &= bool(ctx.rec("link", f"step, probe {STEPS} - power_level", step, STEPS - lvl, STEPS - lvl == step))
             ok, n = ok + bool(good), n + 1
         if "cat" in ctx.paths:
             for d0 in range(0, 101, 4):
@@ -727,9 +845,13 @@ def row_R8(ctx):
                     else:
                         recs = k.take(LOG_REC)
                         got, good = f"{len(recs)} records", len(recs) <= 5
+                    note = ""
                 except (RadioRefused, LinkLost) as e:
-                    got, good = str(e), False
-                ok, n = ok + bool(ctx.rec("link", name, payload.hex(), got, good)), n + 1
+                    # a radio without a log (HELLO_ACK cap bit 7 clear) answers LOG_GET with ERROR 1 (protocol.md)
+                    no_log = mtype == LOG_GET and ctx.caps is not None and not ctx.caps >> 7 & 1
+                    good = no_log and isinstance(e, RadioRefused) and "code 1 " in str(e)
+                    got, note = str(e), "no log: cap bit 7 clear" if no_log else ""
+                ok, n = ok + bool(ctx.rec("link", name, payload.hex(), got, good, note)), n + 1
     return ok == n and bad == 0, f"{ok}/{n} replies, {bad} bad frames"
 
 
@@ -807,6 +929,8 @@ def level_read(cmd, d, ab=0):
         return 0                             # AGC OFF reports 0
     if cmd == 0x20:
         return v // 50                       # peak: Hz / 50
+    if cmd == 0x24 and d > 31:
+        return 30                            # the stock's clamp to 1-30 (0x0805829c); 31 is ours' off
     if cmd == 0x2F:
         return (v + 1) % 3                   # key mode 0, 1, 2 reads back 1, 2, 0
     return (v - off) // mul
@@ -1297,7 +1421,7 @@ def pre_key(ctx, lock_want):
               ("TX off, txlast keyed-now flag", 0, w[11] & 1),
               ("TX timer on, 40-60 s", "40-60", timer if 40 <= timer <= 60 else f"{timer} (off or out)"),
               ("TX lock", lock_want, lock),
-              ("step, link STATE", a.step, st["power_step"]), ("step, probe 25 - power_level", a.step, STEPS - lvl),
+              ("step, link STATE", a.step, st["power_step"]), (f"step, probe {STEPS} - power_level", a.step, STEPS - lvl),
               ("frequency, CAT 0x0B", a.hz, s["fa"]), ("frequency, link STATE", a.hz, st["rx_hz"]),
               ("frequency, probe dial", a.hz, dial),
               ("mode, CAT 0x0B", a.mode, s["mode_a"]), ("mode, link STATE", CAT_TO_LINK[a.mode], st["mode"])]
@@ -1825,7 +1949,7 @@ def x_bands(spec, plan):
 def x_checks(ctx, v, hz, step, tag):
     """The probe's frequency, mode and step: what the runner set (a difference is a front-panel change)."""
     return [(f"{tag}frequency, probe dial", hz, v["dial"]), (f"{tag}mode FM, probe dmod_mode", DMOD_FM, v["mode"]),
-            (f"{tag}step, probe 25 - power_level", step, STEPS - v["step"])]
+            (f"{tag}step, probe {STEPS} - power_level", step, STEPS - v["step"])]
 
 
 def x_set(ctx, hz, step, new_band):
@@ -2189,9 +2313,15 @@ def main(argv=None, **inject) -> int:
     if a.row[0] in "TX" and a.gap < 30:
         print(f"{a.row}: refused: --gap under 30 s")
         return 3
+    global STEPS
     probe = inject.pop("probe", None)
     if probe is None and a.elf:
-        probe = Probe(a.elf, a.run)
+        try:
+            probe = Probe(a.elf, a.run)
+        except Refused as e:
+            print(f"{a.row} refused: {e}", file=inject.get("out", sys.stdout))
+            return 3
+    STEPS = getattr(probe, "steps", None)
     ctx = Ctx(a, probe=probe, **inject)
     t0 = ctx.clock()
     try:

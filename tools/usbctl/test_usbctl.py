@@ -40,6 +40,8 @@ class FakeRadio:
         self.stuck, self.cat_close_unkeys, self.dial_off, self.cat_last = set(), True, 0, 0.0
         self.out, self.cat_buf, self.link_mode, self.dec = bytearray(), b"", False, U.rx.Decoder()
         self.sent, self.cw_side, self.refuse = [], False, set()
+        self.caps, self.log_error, self.drop_after_link, self.drop_cat = 0xFFFFFFFF, False, 0, 0
+        self.top, self.drop_0b = 25, 0     # the image's top power step; 0x0B frames to leave unanswered
         self.subs, self.gap, self.next_push, self.link_rx = {}, None, {}, 0.0
         self.settings.update({488: [73, 50, 80], 375: [2, 0, 5], 376: [20, -20, 120], 76: [0, 0, 15], 161: [160, 1, 200],
                               304: [12, 0, 20], 302: [0, 0, 56], 307: [0, 0, 56]})
@@ -126,6 +128,12 @@ class FakeRadio:
             if len(self.cat_buf) < i + n:
                 return
             f, self.cat_buf = self.cat_buf[i:i + n], self.cat_buf[i + n:]
+            if self.drop_cat and U.cat_crc(f[4:-2]) == struct.unpack(">H", f[-2:])[0]:
+                self.drop_cat -= 1      # rx-diag finding 3: a frame lost just after a link session
+                continue
+            if self.drop_0b and f[5] == 0x0B and U.cat_crc(f[4:-2]) == struct.unpack(">H", f[-2:])[0]:
+                self.drop_0b -= 1       # usb-run-3: a 0x0B left unanswered (R1, R2 on radio-rx-2)
+                continue
             if U.cat_crc(f[4:-2]) == struct.unpack(">H", f[-2:])[0]:
                 self.sent.append(("cat", f[5], f[6:-2]))
                 self.on_cat(f[5], f[6:-2])
@@ -219,7 +227,7 @@ class FakeRadio:
         self.link_rx = self.clock()
         if m == T.HELLO:
             self.link_mode = True
-            r(T.HELLO_ACK, struct.pack("<BBHBBIB", 1, 6, 1024, 1, 0, 0xFFFFFFFF, 0))
+            r(T.HELLO_ACK, struct.pack("<BBHBBIB", 1, 6, 1024, 1, 0, self.caps, 0))
         elif m == T.CONTROL:
             r(T.ACCESS, bytes([2, 0]))
         elif m == T.STATE_GET:
@@ -236,7 +244,7 @@ class FakeRadio:
                     elif name == "mode":
                         self.ma = U.CAT_READS.get(U.LINK_TO_CAT.get(v), self.ma)
                     elif name == "step":
-                        self.step = min(25, max(1, v))
+                        self.step = min(self.top, max(1, v))
             r(T.STATE, self.state())
         elif m in (T.SET_GET, T.SET_VALUE):
             store = struct.unpack_from("<H", p)[0] - U.ITEM
@@ -268,6 +276,8 @@ class FakeRadio:
                 r(T.PTT_STATE, bytes([0, 0, 0]))
         elif m == U.KEY_LIST:
             r(U.KEY_LIST, bytes([0]))
+        elif m == U.LOG_GET and (self.log_error or not self.caps >> 7 & 1):
+            r(T.ERROR, bytes([1, m, seq, 0]))      # the glue's unknown type (pmr171_oproto_glue.c:1291)
         elif m == U.LOG_GET:
             for i in range(2):
                 r(U.LOG_REC, struct.pack("<I", i))
@@ -278,6 +288,7 @@ class FakeRadio:
     def close(self):
         if self.link_mode:
             self.unkey("link")
+            self.drop_cat = self.drop_after_link
         elif self.cat_close_unkeys:
             self.unkey("cat")
         self.link_mode, self.meters, self.out, self.cat_buf = False, False, bytearray(), b""
@@ -310,8 +321,12 @@ class FakeProbe:
     def __init__(self, radio):
         self.r = radio
 
+    @property
+    def steps(self):                  # what the image's ELF gives (Probe.steps)
+        return self.r.top
+
     def read(self, name):
-        return {"txrx": int(self.r.tx), "step": 25 - self.r.step, "dial": self.r.fa + self.r.dial_off,
+        return {"txrx": int(self.r.tx), "step": self.r.top - self.r.step, "dial": self.r.fa + self.r.dial_off,
                 "split": 0x80 if self.r.split else 0, "mode": 0}[name]
 
     def reset(self):
@@ -662,6 +677,8 @@ def test_level_model():
     assert [U.level_read(0x2F, d) for d in (0, 1, 2, 3)] == [1, 2, 0, 0]               # key mode reads 1, 2, 0
     assert all(U.level_read(c, U.level_wire(c, b)) == b for c, b in ((0x16, 0), (0x16, 3), (0x20, 15), (0x2F, 0),
                                                                      (0x31, 75), (0x0E, 23)))
+    assert [U.level_read(0x24, d) for d in (0, 1, 30, 31, 32)] == [1, 1, 30, 31, 30]   # 31 off, 32 the stock's 30
+    assert [U.level_read(0x23, d) for d in (0, 1, 20, 21)] == [1, 1, 20, 20]          # REF reads back as set
     assert U.sample(0, 29) == list(range(30)) and len(U.sample(0, 30)) == 20 and len(U.sample(0, 200)) == 20 and U.sample(5, 48)[-1] == 48
 
 
@@ -679,6 +696,28 @@ def test_r8_channel_and_key_reads(rig):
     assert sum(k == "cat" and m == 0x41 for k, m, _ in radio.sent) == 10
     assert any(k == "link" and m == U.KEY_LIST for k, m, _ in radio.sent)
     assert any(k == "link" and m == U.LOG_GET for k, m, _ in radio.sent)
+
+
+@pytest.mark.parametrize("caps,log_error,code", [(0x3F9FFE7F, False, 0), (0xFFFFFFFF, True, 1)])
+def test_r8_log_get_error_1_needs_cap_bit_7_clear(rig, tmp_path, caps, log_error, code):
+    radio, run = rig
+    radio.caps, radio.log_error = caps, log_error
+    got, out = run("R8", "--paths", "cat,link")
+    assert got == code, out
+    csv = next((tmp_path / "run").glob("R8-*.csv")).read_text()
+    assert "ERROR code 1 to 0x" in csv and ("no log: cap bit 7 clear" in csv) == (code == 0)
+
+
+@pytest.mark.parametrize("drops,code,seen", [(0, 0, ""), (1, 0, "answered on try 2"), (9, 1, "no answer in 5 tries")])
+def test_cat_after_link_session_retried(rig, tmp_path, drops, code, seen):
+    radio, run = rig
+    radio.drop_after_link = drops
+    got, out = run("R6", "--paths", "cat,link")
+    assert got == code, out
+    csv = next((tmp_path / "run").glob("R6-*.csv")).read_text()
+    assert (seen in csv) if seen else "after a link session" not in csv
+    if code == 0:                              # RIT and XIT d0 0 each reached the radio once
+        assert sum(k == "cat" and m in (0x29, 0x2A) and p == b"\x00" for k, m, p in radio.sent) == 2
 
 
 def test_new_guards():
@@ -999,3 +1038,74 @@ def test_x_parse_gdb_lines():
     pa = list(U.X_FIELDS).index("pa")
     assert U.x_parse("\n".join(lines) + "\n", {"pa": 0x10})[0]["pa"] == (0x24001010 + 4 * pa, 4)
     assert plans[1] == [(7000000, 7200000, "40 m"), (14000000, 14350000, "20 m")] and plans[2] == [] and plans[5] == []
+
+
+# --- usb-run-3: the image's top power step, and a lost 0x0B reply
+def _steps_elf(tmp_path, n, levels_bytes=None):
+    """An ELF32 with one PT_LOAD holding pmr171_step_levelsInfo {levels, n}, and the symbols nm would give."""
+    base, info_at, lev_at = 0x08000000, 0x08000100, 0x08000200
+    body = bytearray(0x400)
+    struct.pack_into("<II", body, 0x100, lev_at, n)
+    hdr = bytearray(52)
+    hdr[:6] = b"\x7fELF\x01\x01"
+    struct.pack_into("<I", hdr, 28, 52)
+    struct.pack_into("<HH", hdr, 42, 32, 1)
+    ph = struct.pack("<8I", 1, 84, base, base, len(body), len(body), 5, 4)
+    p = tmp_path / f"steps{n}.elf"
+    p.write_bytes(bytes(hdr) + ph + bytes(body))
+    return str(p), {U.STEPS_SYM: [(info_at, 8)], U.STEPS_LEVELS_SYM: [(lev_at, levels_bytes or n * 8)]}
+
+
+@pytest.mark.parametrize("n", [25, 30])
+def test_steps_top_read_from_the_elf(tmp_path, monkeypatch, n):
+    elf, syms = _steps_elf(tmp_path, n)
+    monkeypatch.setattr(U, "nm_sized", lambda e: syms)
+    assert U.read_steps_top(elf)[0] == n
+    assert U.steps_top(elf)[0] == n
+
+
+@pytest.mark.parametrize("case", ["no nm", "no symbol", "levels size differs"])
+def test_steps_top_missing_is_refused(tmp_path, monkeypatch, case):
+    elf, syms = _steps_elf(tmp_path, 30, 25 * 8 if case == "levels size differs" else None)
+    if case == "no nm":
+        syms = {}
+    elif case == "no symbol":
+        syms = {U.STEPS_LEVELS_SYM: syms[U.STEPS_LEVELS_SYM]}
+    monkeypatch.setattr(U, "nm_sized", lambda e: syms)
+    assert U.read_steps_top(elf)[0] is None
+    with pytest.raises(U.Refused, match="never assumed"):
+        U.steps_top(elf)
+    out = io.StringIO()
+    assert U.main(["R4", "--elf", elf, "--run", str(tmp_path / "run"), "--port", "fake"], out=out) == 3
+    assert "never assumed" in out.getvalue()
+
+
+@pytest.mark.parametrize("top", [25, 30])
+def test_r4_steps_follow_the_image(rig, tmp_path, top):
+    radio, run = rig
+    radio.top = top
+    code, out = run("R4", "--paths", "cat,link")
+    assert code == 0, out
+    csv = next((tmp_path / "run").glob("R4-*.csv")).read_text()
+    assert csv.count("step by STATE_SET, STATE") == top
+    assert csv.count(f"step, probe {top} - power_level") == top
+
+
+def test_r4_without_the_image_is_refused(rig):
+    radio, run = rig
+    code, out = run("R4", "--paths", "cat,link", probe=False)
+    assert code == 3 and "never assumed" in out, out
+
+
+@pytest.mark.parametrize("drops,code,seen", [(1, 1, "answered on a second 0x0B"), (2, 1, "none to a second 0x0B")])
+def test_lost_0x0b_reply_recorded(rig, tmp_path, drops, code, seen):
+    radio, run = rig
+    radio.drop_0b = drops
+    got, out = run("R1", "--points", "2", "--paths", "cat,link")
+    assert got == code, out
+    run_dir = tmp_path / "run"
+    csv = next(run_dir.glob("R1-*.csv")).read_text()
+    assert seen in csv
+    assert ("LinkLost" in out) == (drops == 2), out       # one lost reply no longer ends the row
+    frames = next(run_dir.glob("R1-*.frames.jsonl")).read_text()
+    assert '"path": "cat", "dir": "out", "cmd": 11' in frames and '"run_t"' in frames
