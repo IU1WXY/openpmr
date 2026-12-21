@@ -2,10 +2,12 @@
 
 Branch `keys-fix` from master `2d58af90`. Brief `keys-fix` (four items), then brief `ptt-key` (part 2: items 2 and 4, the pull request). No radio used.
 
-## 1. A long `.` press keys TX: not changed, needs the owner's word
-- Path: code 29 is `.` (`firmware/keys/keys_map.c:18`, from the owner's taps, likely), mapped to `UK_DOT` (`firmware/uikeys/uikeys.c:238`); its long action is `UK_A_CARRIER` with the transmit flag set (`uikeys.c:33`), and the glue starts the carrier (`uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uikeys_glue.c:948`, `carrier()`, `uk_carrier_start` at line 834). The carrier ends on any key, a PTT press or 30 s (`UK_CARRIER_MAX_MS`, `uikeys.h:349`).
-- `docs/keys-plan.md` gives a held `.` that job ("5 W carrier, sends"; the owner's decisions of 2 Dec keep `.` "as today"), as the stock does (manual; `docs/reports/hold-trace.md` § 5), while the owner called it unwanted at the sitting. Not changed.
-- Question for the owner: should a held `.` stop keying TX (yes recommended: a carrier from a held key is easy to start by accident)? If yes: make `[UK_DOT]`'s long action `NONE` in `uikeys.c:33` and add a host test that `uk_key` for a long `UK_DOT` returns no transmit action.
+## 1. A long `.` press keys TX: fixed in 11e9dc4f (job dot-carrier)
+- The owner said yes (21 Dec 2026, about 02:20 UTC) to stopping it; TUNE gives a carrier.
+- Path: code 29 is `.` (`firmware/keys/keys_map.c:18`), mapped to `UK_DOT` (`firmware/uikeys/uikeys.c:238`). Its long action was `UK_A_CARRIER` with the transmit flag set (`uikeys.c:33`), and the glue started UHSDR's tune carrier (`pmr171_uikeys_glue.c`, `carrier()`).
+- Change: `[UK_DOT]`'s long action is now `NONE`, its transmit flag 0 (the short press, DMR settings, is kept; the key map gave the hold nothing else). The glue's `carrier()`, its `case UK_A_CARRIER` and the carrier's stops in `tx_watch` are gone (`tx_watch` keeps the FT8 stop). `uk_carrier_start`/`uk_carrier_tick` in `uikeys.c` and the enum value `UK_A_CARRIER` stay, with no firmware caller now; `test_carrier` still covers the ticker. Removing them is left to review.
+- Tests: new `test_dot_hold_no_tx` (both screens, every `uk_mode`, with nothing, the Modes list, a panel or an entry open first: a held `.` gives no transmit flag). Built against the old `uikeys.c` it failed 80 times at that check (83 failures in all); on 11e9dc4f 0. Two older checks asserted the carrier and were changed to the owner's new rule: `test_entry` (a held `.` after an entry: no TX, action none) and the transmit-flag loop in `test_route` (only NUM and TUNE holds send).
+- `docs/keys-plan.md`: the `.` row says the hold sends nothing (d883761d). No key-list text in the firmware names the carrier.
 
 ## 2. The front panel PTT does nothing: fixed in 3b0a1853
 - Cause: code 30, the matrix pair PD13 driven, PH6 read (`keys_map.c:17`, named "?"), had no case in `uk_key_of_code` (`uikeys.c:215-246`) and no other reader, so the key did nothing.
@@ -33,6 +35,6 @@ Branch `keys-fix` from master `2d58af90`. Brief `keys-fix` (four items), then br
 - Build `tools/build-uhsdr.sh firmware-pmr171` on 7d667f10: rc=0, 0 errors, 36 warnings, checks ok. On 3b0a1853: rc=0, 0 errors, 36 warnings, layout, saicheck and the negative tests ok; its last line: bool order check: 202 PMR-171 files, 0 failing
 
 ## Next
-1. Item 1, owed (the coordinator, about 02:20 UTC: the owner said yes, a held `.` must never key TX; this job's budget ran out): drop `UK_A_CARRIER` from `[UK_DOT]`'s long action (`uikeys.c:33`) and its glue use (`pmr171_uikeys_glue.c:948`), say in `docs/keys-plan.md` that a held `.` no longer sends a carrier (TUNE gives one), and add a host test that a held `.` never sets a TX request.
+1. Item 1: done (11e9dc4f); a device check that a held `.` no longer keys, receive only.
 2. Item 4: the owner's word on the FT8 tile's dial restore, or the radio reading above.
 3. Device check of item 2 (needs the owner there: it keys TX): a press keys and the release unkeys, at the lowest power, with TX lock on (refused) and off.
