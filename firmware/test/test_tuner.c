@@ -403,7 +403,7 @@ static void test_mem(void)
     seq = NULL; seq_n = 0;
     /* the auto trigger: once per part */
     c.search = TUN_SEARCH_STOCK; c.auto_x100 = 200; setup(&T, &pc, &c);
-    CHECK(tun_auto_want(&T, 14100000u, 300) && !tun_auto_want(&T, 14120000u, 300) && tun_auto_want(&T, 14250000u, 300), "auto: once per part");
+    CHECK(tun_auto_want(&T, 14100000u, 10.0f, 300) && !tun_auto_want(&T, 14120000u, 10.0f, 300) && tun_auto_want(&T, 14250000u, 10.0f, 300), "auto: once per part");
     /* the key: a miss with its fallback in use starts a tune (which tries it first) */
     put(&T, 0, (tun_match_t){ .stored = 1, .band = 5, .side = 0, .l_mask = 1, .c_mask = 1, .pos = TUN_POS_ANY });
     tun_key_in_t ki = { 0, 1, 0, 0, 1 };
