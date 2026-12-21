@@ -439,3 +439,36 @@ def test_catsim_rig_path(catsim, tmp_path):
     code = U.main(["R1", "--points", "2", "--run", str(tmp_path / "run"), "--port", catsim, "--paths", "cat,rig"],
                   out=out)
     assert code == 0, out.getvalue()
+
+
+# --- the probe: run.py symbol's lines to a field's value, and a failed read stops the row
+class _Swd:
+    @staticmethod
+    def nm_symbol(elf, sym):
+        return {"ts": 0x24009000, "df": 0x2400BD00}[sym], 0x800, 0
+
+
+def _probe(stdout, code=0):
+    calls = []
+
+    def run(argv, **kw):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, code, stdout=stdout)
+    p = U.Probe.__new__(U.Probe)
+    p.elf, p.run, p.swd, p.base = "x.elf", run, _Swd, {}
+    p.addr = {"txrx": (0x2400938A, 1), "dial": (0x2400BD38, 4), "step": (0x2400940C, 1)}
+    return p, calls
+
+
+def test_probe_field_from_symbol_lines():
+    p, calls = _probe("symbol: ts+0x388 at 0x24009388, 1 words\n+388: 00010000\n")
+    assert p.read("txrx") == 1                       # byte 2 of the word at ts+0x388
+    assert calls[0][calls[0].index("--offset") + 1] == "0x388" and calls[0][-1] == "1"
+    p, _ = _probe("+038: 006d5390\n")
+    assert p.read("dial") == 7164816
+
+
+def test_probe_failed_read_stops():
+    p, _ = _probe("openocd: no device\n", code=1)
+    with pytest.raises(U.Stop):
+        p.read("txrx")

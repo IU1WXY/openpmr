@@ -1188,7 +1188,7 @@ def main(argv=None, **inject) -> int:
         code, word, figs = 3, "refused", str(e)
     except Stop as e:
         code, word, figs = 2, "STOPPED", loud(ctx, str(e))
-    except (LinkLost, RadioRefused, OSError) as e:
+    except Exception as e:       # a lost link, a refusal, or a bug: a TX row unkeys on every path first
         code, word, figs = 1, "FAIL", f"{type(e).__name__}: {e}"
         if a.row.startswith("T") and a.tx and ctx.probe is not None and not unkey_all(ctx):
             code, word, figs = 2, "STOPPED", loud(ctx, figs + "; unkey on every path did not read TX off")
