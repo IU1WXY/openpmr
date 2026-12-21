@@ -26,6 +26,14 @@ Not built; I don't think it is worth it.
 - usbctl's catsim rows (`tools/usbctl/test_usbctl.py -k catsim`, from `usb-run-3` at 2fc6c9a7, run from a copy outside the worktree with `PYTHONPATH` set to its `pmr171/`): 7 passed, 1 failed, `test_catsim_cat_rows[argv0]`: "R2 FAIL: 8/12 modes read back (CW-L reads CW; WFM, PKT, DMR and CAT values above 9 leave the mode)". The same row fails the same way against catsim built from 59ee0d83, so it is not this change: usb-run-3's R2 expects mode handling `cat-idle` lacks.
 - Firmware: see Build below.
 
+## Review fix: the idle hunt (5af2c449; brief `cat-resync-2.md`, Aram's review)
+
+- `cat_parser_feed_at`: at the idle point only the stale frame's first sync byte is dropped and the rest hunted by `parse`, the bad-CRC path; every complete frame is handed out (the first by `feed_at`, the rest by `cat_parser_next`), then what is still incomplete is dropped and the new byte taken (new fields `pend`, `pend_byte`). A caller that stops before `cat_parser_next` returns false has the hunt ended at its next byte, the waiting byte first.
+- New `t_idle_hunt` in `test_cat`: LEN 0x60 + PTT off (07 d0 1) + 500 ms quiet + one byte hands out the PTT off, keeps the byte, and the rest of a poll after it is answered; two frames and a partial behind the header give PTT off then poll, partial dropped; 499 ms quiet still holds; a caller stopping early still gets the bytes in order. All pass on 5af2c449.
+- Two #219 checks change, because the brief's goal makes them: `t_idle`'s "a poll inside the gap is held" now counts 2 polls (the held one answered late at the gap), and its `cat_rx` case 2 replies, not 1. Both failed before the change to the expected count, and no other check did. The brief said the idle cases stay unchanged; the coordinator should confirm the new counts.
+- Not changed: the glue's own idle drops (`pmr_frame_poll`, `rs232_poll`) still drop everything held (not in the brief).
+- Tests on 5af2c449: `test_cat` all passed; `test_catmode` 64751 checks, 0 failed. Built and run while a merge check ran (only these two binaries). Firmware build: the coordinator's.
+
 ## Build
 
 `tools/build-uhsdr.sh firmware-pmr171`, started 13:12 UTC on 4f5e933d: it waited on a running merge check until 13:21 UTC, when the call budget ran out, and I stopped it (process group 3655203) so it would not sit on the build lock. Not built: result not known.
