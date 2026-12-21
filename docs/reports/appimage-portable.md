@@ -44,8 +44,8 @@ WebKitGTK 4.1 with its WebKitWebProcess and WebKitNetworkProcess, GStreamer core
 
 ## Launch checks with e62e5dbd's script, the coordinator's AppImage, no rebuild
 - ubuntu:22.04: pass, up 15 s (new stub image).
-- fedora:41: not finished when this was written.
-- host: not finished when this was written.
+- fedora:41: pass, up 15 s (new stub image; no missing-library, GLIBC or crash line).
+- host: pass, up 15 s. No container was left running.
 Logs: `~/.cache/tmp/appimage-portable-2/launch/`. The old untagged image `localhost/openpmr-launch-ubuntu-22.04` and
 `localhost/openpmr-launch-fedora-41` are no longer used and can go (`podman rmi`).
 
