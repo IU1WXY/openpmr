@@ -217,6 +217,28 @@ static void c_scan_stop(void)   /* a PTT stop's retune to the scan's channel in 
     tick(); tick(); CHECK(same(b, snap()));
 }
 
+static void c_keys_asked(void)   /* a key in the asked window only: its note waits for RX, drawn once */
+{
+    setup(true);
+    const struct snap a = snap();
+    shown = NULL;
+    asked();
+    key(KEYS_EV_SHORT, KEY_UP); tick(); CHECK(same(a, snap()));
+    CHECK(shown == NULL);                                           /* not before the TX screen */
+    tx(); tick(); CHECK(shown == NULL);
+    const unsigned d = n_draw;
+    rx(); tick();
+    CHECK(same(a, snap()));
+    CHECK(shown && !strcmp(shown, "Channel keys do nothing in TX"));
+    CHECK(n_draw == d + 1u);
+    shown = NULL; tick(); CHECK(shown == NULL && n_draw == d + 1u);   /* once */
+    asked(); key(KEYS_EV_SHORT, KEY_UP); tick();                    /* a key-up asked and refused: back to RX */
+    CHECK(shown == NULL);
+    rx(); tick();
+    CHECK(same(a, snap()));
+    CHECK(shown && !strcmp(shown, "Channel keys do nothing in TX"));
+}
+
 static int total;
 static void run(const char *name, void (*fn)(void))
 {
@@ -233,6 +255,7 @@ static void run(const char *name, void (*fn)(void))
 int main(void)
 {
     run("keys and knob keyed", c_keys);
+    run("key in the asked window", c_keys_asked);
     run("BAND held keyed", c_band_held);
     run("list close at key-up", c_list_close);
     run("CAT 0x42 keyed", c_cat);
