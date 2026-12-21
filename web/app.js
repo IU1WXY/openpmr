@@ -343,6 +343,7 @@
     if (!state) return;
     if (document.activeElement !== ui.freq) ui.freq.value = fmtHz(state.rx_hz);
     ui.txfreq.textContent = state.tx_hz !== state.rx_hz ? 'TX ' + fmtHz(state.tx_hz) : '';
+    showVfo();
     if (state.mode !== rowAt) readRow();
     showMode();
     const list = (FILTERS[state.mode] || []).slice();
@@ -408,6 +409,38 @@
   ui.freq.addEventListener('focus', () => ui.freq.select());
   ui.freq.addEventListener('blur', showState);
   ui.filter.onchange = () => setState({ filter_hz: +ui.filter.value });
+  // ctl-vfo: A/B, A=B, split, RIT and XIT by VFO_CTL (cap bit 21), as the radio's own keys; STATE answers, and the
+  // controls show what it says, after a refusal too
+  const vfoEl = id => document.getElementById(id);
+  function showVfo(all) {   // all: the box being typed in too, once the radio has answered it
+    const row = vfoEl('vfo-row'), V = window.OprotoVfo;
+    if (!row || !V) return;
+    row.hidden = !(session && session.has(O.Cap.VFO));
+    const v = V.view(state);
+    vfoEl('vfo-now').textContent = V.summary(state);
+    vfoEl('vfo-split').setAttribute('aria-pressed', String(v.split));
+    for (const [id, hz] of [['vfo-rit', v.rit], ['vfo-xit', v.xit]]) if (all || document.activeElement !== vfoEl(id)) vfoEl(id).value = String(hz);
+    for (const e of row.querySelectorAll('button, input')) e.disabled = !control();
+  }
+  async function vfo(what, value) {
+    const V = window.OprotoVfo;
+    if (!V || !session || !control()) return false;
+    while (busy) await new Promise(r => setTimeout(r, 20));   // a frequency still going out belongs to the VFO it was tuned on
+    if (!session || !control()) return false;
+    let ok = false;
+    try { state = await session.vfo(V.request(what, value)); ok = true; } catch (e) { say(e.message); }
+    showState(); showVfo(true);
+    return ok;
+  }
+  if (vfoEl('vfo-row')) {
+    vfoEl('vfo-swap').onclick = () => vfo('swap');
+    vfoEl('vfo-copy').onclick = () => vfo('copy');
+    vfoEl('vfo-split').onclick = () => vfo('split', !window.OprotoVfo.view(state).split);
+    vfoEl('vfo-rit').onchange = e => vfo('rit', e.target.value);
+    vfoEl('vfo-xit').onchange = e => vfo('xit', e.target.value);
+  }
+  // The front panel's A/B and SPLIT keys (settings-ui.js), on a radio with VFO_CTL
+  window.pmrVfo = name => (name === 'AB' ? vfo('swap') : vfo('split', !window.OprotoVfo.view(state).split));
   let arrows = false; // fix-364c: the box's last change came from its arrows or the arrow keys, not from typing, a paste or a delete
   ui.power.addEventListener('input', e => { arrows = !/^(insertText|insertComp|insertFrom|delete)/.test(e.inputType || ''); });
   ui.power.onchange = () => {

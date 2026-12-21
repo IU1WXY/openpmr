@@ -65,6 +65,7 @@ CAP_SSTV = 1 << 26                                # SSTV_ROW, SSTV_SEND, SSTV_PU
 CAP_CRYPT = 1 << 19                               # KEY_LIST, KEY_SET, KEY_CLEAR, CRYPT_STATE
 CAP_HOP = 1 << 20                                 # HOP_STATE, TIME_SET
 CAP_TUNER = 1 << 23                               # TUNER_STATE
+CAP_VFO = 1 << 21                                 # VFO_CTL (ctl-vfo)
 CAP_NOISE = 1 << 24                               # NOISE_STATE
 CAP_WEFAX = 1 << 27                               # WEFAX_LINE, WEFAX_STATE (1.4)
 CAP_CHS2 = 1 << 30                                # the store is CHS2 (store-v3-2)
@@ -186,6 +187,7 @@ class T(enum.IntEnum):
     CRYPT_STATE = 0xA5
     TIME_SET = 0xA6
     TUNER_MEM = 0xA7
+    VFO_CTL = 0xA3                               # ctl-vfo
     TUNER_STATE = 0xA8
     NOISE_STATE = 0xA9
     SAT_LIST = 0xAA
@@ -321,6 +323,7 @@ _LAYOUT = {
     T.SSTV_ROW: ("BBHH", ("pic", "mode", "row", "x0"), ("pixels", "rest", None, False)),
     T.SSTV_PUT: ("BBHH", ("pic", "mode", "row", "x0"), ("pixels", "rest", None, False)),
     T.SSTV_SEND: ("BB", ("action", "mode"), None),
+    T.VFO_CTL: ("Bh", ("action", "value"), None),   # ctl-vfo
     T.SSTV_TX: ("BBHHH", ("state", "mode", "want", "row", "late"), None),
     T.FT8_TX: ("BBBBHH", ("run", "step", "stop", "parity", "hz", "wd_s"), ("text", "rest", FT8_TEXT_MAX, True)),
 }
@@ -333,7 +336,7 @@ _SET_FIELDS = ((0x01, "rx_hz", "I"), (0x02, "tx_hz", "I"), (0x04, "mode", "B"),
 CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
                  T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL, T.JS8_SEND,
                  T.FT8_STATION, T.FT8_SEND, T.PACKET, T.SAT_SET, T.SAT_CLEAR, T.TUNER_MEM_CLEAR, T.SSTV_PUT,
-                 T.KEY_SET, T.KEY_CLEAR, T.TIME_SET,
+                 T.KEY_SET, T.KEY_CLEAR, T.TIME_SET, T.VFO_CTL,
                  T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ, T.RESTART}   # and PTT on; PACKET from a client sends it
 
 
@@ -597,6 +600,7 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.SAT_STATE and (f["state"] > SAT_STATE_MAX or f["time_src"] > 2 or f["pos_src"] > 2
                                          or f["az_x10"] >= 3600 or abs(f["el_x10"]) > 900 or f["peak_el"] > 90))
            or (mtype == T.SSTV_SEND and (f["action"] > 1 or (f["action"] and f["mode"] >= SSTV_MODES)))
+           or (mtype == T.VFO_CTL and vfo_ctl_bad(f["action"], f["value"]))
            or (mtype == T.SSTV_TX and (f["state"] > SSTV_STATE_MAX or f["mode"] >= SSTV_MODES)))
     if bad:
         raise OprotoError(Err.BAD_VALUE, f"{mtype.name}: {f}")
@@ -726,6 +730,17 @@ def frame(mtype: int, seq: int, payload: bytes = b"") -> bytes:
         raise OprotoError(Err.BAD_LENGTH, f"payload of {len(payload)} bytes")
     body = struct.pack("<HBB", len(payload), mtype, seq & 0xFF) + payload
     return SYNC + body + struct.pack("<H", crc16_ccitt(body))
+
+
+# VFO_CTL's actions: A/B, VFO A, VFO B, A=B, split (0 off, 1 on), RIT and XIT (Hz, +-1200, nearest 20, 0 off)
+VFO_SWAP, VFO_A, VFO_B, VFO_COPY, VFO_SPLIT, VFO_RIT, VFO_XIT = range(7)
+VFO_OFFSET_MAX = 1200
+
+
+def vfo_ctl_bad(action: int, value: int) -> bool:
+    """VFO_CTL's value checks, as firmware/oproto's oproto_vfo_ctl_check."""
+    return (action > VFO_XIT or (action == VFO_SPLIT and value not in (0, 1))
+            or (action in (VFO_RIT, VFO_XIT) and abs(value) > VFO_OFFSET_MAX))
 
 
 def encode(mtype: int, seq: int, fields: dict | None = None) -> bytes:

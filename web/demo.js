@@ -93,7 +93,7 @@
       this.model = opts.model === undefined ? 6 : opts.model;   // the PMR-171's link model id (pmr171_rfpath_glue.h)
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
-      this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
+      this.caps = O.Cap.STATE | O.Cap.VFO | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
         | O.Cap.SETTINGS | O.Cap.SETTAB | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | O.Cap.NOISE | O.Cap.SAT | O.Cap.SSTV | O.Cap.WEFAX | O.Cap.CRYPT | O.Cap.HOP | O.Cap.GPS | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
       this.keySlots = [null, null, null, null]; // each { net, id }: the net name and the key id only, never a master
       this.rxOnly = !!opts.rxOnly; // a receive-only image: FT8_SEND gets ERROR 14
@@ -109,6 +109,7 @@
     this.ext = this.mems.map(() => ({}));
     DEMO_SEED.forEach(([rx_hz, tx_hz, mode, tone_dhz, name, skip], i) => { this.mems[i] = { index: i, flags: 1 | skip, rx_hz, tx_hz, mode, tone_dhz, name }; });
       this.state = { rx_hz: 14074000, tx_hz: 14074000, mode: 7, flags: 0x20, filter_hz: 3000, power_dw: 50 };
+      this.other = { rx_hz: 7074000, mode: 7 };   // the VFO not in use
       this.out = null;
       this.random = rng(opts.seed || 171);
       this.onAsk = null; // the page shows the demo's "operator" prompt
@@ -223,6 +224,20 @@
           }
           return;
         case T.STATE_GET: return this.reply(T.STATE, seq, this.state);
+        case T.VFO_CTL: {   // A/B, A=B and split; the demo's STATE has no RIT or XIT, so those are refused
+          const s = this.state, b = !!(s.flags & 4), o = this.other;
+          if (this.keyed || this.cwSending()) return this.error(Err.BUSY, type, seq);
+          if (f.action >= 5) return this.error(Err.NOT_STORED, type, seq);
+          if (f.action === 0 || (f.action === 1 && b) || (f.action === 2 && !b)) {
+            this.other = { rx_hz: s.rx_hz, mode: s.mode };
+            s.rx_hz = o.rx_hz; s.mode = o.mode; s.flags ^= 4;
+            const row = this.menu.find(x => x.item === O.MODE_ROW);
+            if (row) row.value = DEMO_STATE_ROW[s.mode];
+          } else if (f.action === 3) this.other = { rx_hz: s.rx_hz, mode: s.mode };
+          else if (f.action === 4) s.flags = f.value ? s.flags | 2 : s.flags & ~2;
+          s.tx_hz = s.flags & 2 ? this.other.rx_hz : s.rx_hz;
+          return this.reply(T.STATE, seq, s);
+        }
         case T.STATE_SET: {
           const s = this.state, clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
           if (f.rx_hz !== undefined) s.rx_hz = clamp(f.rx_hz, 100000, 470000000);

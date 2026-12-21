@@ -395,6 +395,8 @@
   // How long the app waits for a HOLD's answer: the radio answers at its long press (1500 ms, firmware/keys/keys.c
   // long_ms) or when the key is let go, and lets go itself after 5 s with no release (docs/protocol.md, Keys).
   const HOLD_MS = 6000;
+  // Keys with no KEY id that VFO_CTL (cap bit 21) does instead, and what each says on hover
+  const VFO_KEYS = { AB: 'A/B: switch to the other VFO. A=B, the key held, is in the frequency\'s popup.', SPLIT: 'SPLIT: transmit on the other VFO, on or off.' };
   const keyNote = name => name === 'PTT' || name === 'TUNE' ? keyLabel(name) + ' keys up the radio; the app has no key for it.'
     : keyLabel(name) + ': the app has no link id for this key yet, so it does nothing.';
 
@@ -501,7 +503,7 @@
     follow(session) { session.on('access', f => { if (f.access !== O.Access.CONTROL) this.letGoAll(); }); }
   }
 
-  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue };
+  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, VFO_KEYS, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue };
   root.OprotoSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
