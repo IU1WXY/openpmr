@@ -579,12 +579,14 @@ uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2])
 
 int32_t cat_spec_speed(int32_t d)
 {
-    return 31 - d;
+    if (d == 31)
+        return 0;                                /* ours: off */
+    return 31 - (d < 1 ? 1 : d > 30 ? 30 : d);   /* the stock's 0x0805829c: 31 - clamp(d0, 1, 30) */
 }
 
 uint8_t cat_p_spec_speed(uint8_t speed)
 {
-    return speed >= 1 && speed <= 30 ? (uint8_t)(31 - speed) : 0;
+    return speed <= 30 ? (uint8_t)(31 - speed) : 0;   /* the stock: 31 - stored; off (0) reads 31 */
 }
 
 uint8_t cat_ref_level(int32_t d)
@@ -594,7 +596,7 @@ uint8_t cat_ref_level(int32_t d)
 
 uint8_t cat_p_ref(uint8_t level)
 {
-    return (uint8_t)(0x15 - level);
+    return level;   /* the stock stores 21 - d0 (0x08058266) and reports 21 - stored: d0 */
 }
 
 void cat_clock_clamp(const uint8_t d[6], uint8_t t[6])
