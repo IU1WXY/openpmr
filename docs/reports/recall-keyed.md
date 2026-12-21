@@ -32,6 +32,13 @@ test_chanui 0 failed; test_memmap ok; test_txrefuse ok; test_txchain 0 failed; t
 test_chanui_keyed (6f23a5bb): the glue's Tick, key queue and `scan_tick` cut out by the Makefile, with the real chanui and channel store, 5 cases. Keyed, channel keys and the knob change no mode, frequency, filter, tone, TX VFO, power or channel, and the note shows at RX; BAND held saves nothing; the list close waits for RX (past the key-up's asked window) and recalls once; CAT 0x42 is refused; a scan PTT stop's retune in TX is applied once at RX. On 8fda2588 (e5fbba64's parent, checkout `recall-keyed-pre`): 23 checks failed, in all 5 cases. On 6f23a5bb: 0 failed; test_chanui 0 failed, test_scan ok, test_txmove ok.
 - Found by the test: a key in the asked window (PTT asked, the switch not run) is dropped and its note drawn at once (the draw waits on TX only), so it shows before the TX screen and not again at RX. The test keys in the order asked, TX, RX; whether an unkey passes through "asked" with RX was not traced.
 
+## The note in the asked window (recall-keyed-3)
+- Fix (cb87924a): the Tick's draw waits on `ts.ptt_req` too (pmr171_chanui_glue.c:472), so a key dropped in the asked window shows its note at RX, once, whatever the order (asked, TX, RX, or asked and refused).
+- Traced: an unkey never passes through "asked" at RX. `RadioManagement_Request_TxOff` clears `ptt_req` (radio_management.c:2269), the unkey sets only `tx_stop_req`, and every refusal path clears `ptt_req`. `ptt_req` stays set at RX only while the tuner holds a key-up (fix-104-1, radio_management.c:2305-2310): keys are dropped and the channel screen does not redraw until that ends.
+- A key-up asked and refused (TX disabled, TX lock) drops a key pressed in that tick, with the note, though no TX followed.
+- CAT 0x42 keyed: the dispatcher sends its echo before the request reaches the Tick (cat_dispatch.c:412-417), and the Tick clears it with no note: the client gets the echo and no reason.
+- test_chanui_keyed case "key in the asked window" (09055cdb): 5 checks failed on 09055cdb (before the fix); on cb87924a test_chanui_keyed 0 failed (6 cases), test_chanui 0 failed, test_scan ok, test_txmove ok. Firmware build not run.
+
 ## Next
 - The host test for the keyed gate: done, 6f23a5bb (above).
 - Radio check: in channel mode, key up, step the knob and UP: no change; at RX the note shows. Not run (no radio in this job).
