@@ -118,13 +118,16 @@ uint8_t cat_power_percent(uint8_t range, uint8_t v);
  * of count, wrapping; any other d0 leaves it. */
 /* power-steps-3: 0x28's value as our step 1-25 (step / 25 of the row), rounded down, never more
  * drive: range 0 the stock's S0 = d0 / 5 (0-20) as S0 x 25 / 20; range 1 its S1 = d0 / 10 of /10
- * as S1 x 25 / 10, at most 12; the stock's 0 (no drive) is step 1. */
+ * as S1 x 25 / 10, to 25 at the stock's S1 10 (range-1-hold); the stock's 0 (no drive) is step 1. */
 uint8_t cat_power_step(uint8_t range, uint8_t d0);
 uint8_t cat_power_range_step(uint8_t range, uint8_t d0, uint8_t count);
 /* cat-fill-2: 0x0B d22 in TX, the stock's power bar (0x0804f1a4-0x0804f1ba): forward W x 16 in
  * power range 0, x 70 in range 1 (the literal at 0x0804f378), truncated. The stock keeps the
  * low byte, so it wraps past 255 W-units and runs into d22's TX bit past 127; ours stops at 127. */
 uint8_t cat_po_bar(uint8_t range, float w);
+/* meter-fit-2: the bar from the shown watts (the counts curve): as the stock's for the same shown watts, W x 16 / 14.12
+ * in range 0, W x 70 / 10.29 in range 1 (the stock shows 14.12 x F and 10.29 x F; docs/stock-firmware.md:193) */
+uint8_t cat_po_bar_w(uint8_t range, float shown_w);
 /* cat-fill: a level command's value as one or two of the radio's own controls, in ours' units.
  * 0x10 compression - 1 (UHSDR's -1 off .. 13; 0x2E byte 3 reads level + 1); 0x18 the filter path;
  * 0x19, 0x1A NR, NB on or off; 0x24 31 - d0 the spectrum speed (0x2E byte 16 reads 31 - speed);
@@ -216,7 +219,8 @@ int cat_mode_applies(uint8_t cat_mode, int enabled, int fm_path);
  * link's STATE read them back, one rule for both routes.  The glue maps UHSDR's demod modes to
  * these (SAM reads as AM; a mode none of these is CAT_RM_COUNT, read back as USB). */
 enum cat_rmode { CAT_RM_LSB, CAT_RM_USB, CAT_RM_CW, CAT_RM_AM, CAT_RM_FM, CAT_RM_DIGI, CAT_RM_COUNT };
-struct cat_rsel { uint8_t mode, cw_lsb, digi_lsb; };   /* cw_lsb: CW-L (CAT) or CW reverse (link) */
+struct cat_rsel { uint8_t mode, cw_lsb, digi_lsb; };   /* cw_lsb: always 0, CW has no side (sideband-free round 5):
+                                                         * CAT's CW-L and the link's CW-R set CW, read back as CW */
 /* A wire mode into s, the sides it doesn't name kept: 1, or 0 for no radio mode (CAT's WFM, PKT, DMR,
  * anything past DMR; the link's past 7), s untouched.  CAT's DIGI keeps DIGI's side. */
 int     cat_rsel_from_cat(uint8_t cat_mode, struct cat_rsel *s);
