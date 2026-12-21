@@ -89,7 +89,9 @@
       if (!(p >= 1024 && p <= 65535)) { text.textContent = 'Pick a port from 1024 to 65535.'; return; }
       const requests = new core.Channel();
       requests.onmessage = req => answer(rig, req).then(r =>
-        core.invoke('rigctld_reply', { id: req.id, answer: r.answer || null, error: r.error || null }).catch(() => {}));
+        core.invoke('rigctld_reply', { id: req.id, answer: r.answer || null, error: r.error || null })
+          .then(unkey => { if (unkey === true) rig.ptt(false); }) // a key-up answered after the server gave up on it
+          .catch(() => {}));
       try {
         const got = await core.invoke('rigctld_start', { port: p, requests });
         text.textContent = 'On at 127.0.0.1:' + got + '. In Hamlib, pick "NET rigctl" (model 2) with that address.';

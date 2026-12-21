@@ -6,13 +6,13 @@
 // link mapping answers Hamlib's "not available" (RPRT -11), never a made-up value. Set-up: docs/rigctld.md.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 // Hamlib's error codes (include/hamlib/rig.h, rig_errcode_e), sent negated as "RPRT -n".
 pub const EINVAL: i32 = 1;
@@ -47,6 +47,14 @@ pub const TUNER_ITEM: u16 = 0x4000 + 566;
 const POWER_STEPS: u8 = 25;
 /// METERS older than this (the app takes them at 5 Hz) count as none.
 const METERS_MAX_AGE_MS: u32 = 2000;
+/// The longest a client's key-up lasts, whether or not the client still talks: the radio's longest TX timer setting
+/// (40-60 s, or off).
+pub const KEY_LIMIT: Duration = Duration::from_secs(60);
+/// The most clients at once; more are closed as they connect.
+const MAX_CLIENTS: usize = 16;
+
+/// A lock that a panicked client thread can't poison for the others.
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
 /// What the server asks of the link. web/rigctl.js answers each through the page's Session.
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -203,12 +211,46 @@ struct Shared {
     link: Arc<dyn Link>,
     /// The client whose set_ptt keyed the radio, unkeyed when it goes.
     ptt: Mutex<Option<u64>>,
+    /// When that key-up ends (`key_limit` after it); set and cleared with `ptt` held.
+    until: Mutex<Option<Instant>>,
+    key_limit: Duration,
+    /// Key-ups asked of the link and not answered yet: `Server::stop` unkeys while any is.
+    keying: AtomicUsize,
     clients: Mutex<HashMap<u64, TcpStream>>,
     next: AtomicU64,
     stop: AtomicBool,
 }
 
 impl Shared {
+    fn new(link: Arc<dyn Link>, key_limit: Duration) -> Shared {
+        Shared {
+            link,
+            ptt: Mutex::new(None),
+            until: Mutex::new(None),
+            key_limit,
+            keying: AtomicUsize::new(0),
+            clients: Mutex::new(HashMap::new()),
+            next: AtomicU64::new(0),
+            stop: AtomicBool::new(false),
+        }
+    }
+
+    /// Records who holds PTT, and from now its key limit.
+    fn hold(&self, client: Option<u64>) {
+        let mut held = lock(&self.ptt);
+        *held = client;
+        *lock(&self.until) = client.map(|_| Instant::now() + self.key_limit);
+    }
+
+    /// How long this client's key-up has left; None when it holds none.
+    fn key_left(&self, client: u64) -> Option<Duration> {
+        let held = lock(&self.ptt);
+        if *held != Some(client) {
+            return None;
+        }
+        lock(&self.until).map(|u| u.saturating_duration_since(Instant::now()))
+    }
+
     fn state(&self) -> Result<State, i32> { State::of(self.link.call(Op::State).map_err(|e| e.code())?) }
 
     fn set_state(&self, fields: SetFields) -> Result<State, i32> {
@@ -217,9 +259,10 @@ impl Shared {
 
     /// Unkeys the radio if this client keyed it.
     fn release(&self, client: u64) {
-        let mut held = self.ptt.lock().unwrap();
+        let mut held = lock(&self.ptt);
         if *held == Some(client) {
             *held = None;
+            *lock(&self.until) = None;
             drop(held);
             let _ = self.link.call(Op::Ptt { on: false });
         }
@@ -235,12 +278,14 @@ impl Shared {
             Some(b) => (true, b.trim_start()),
             None => (false, line),
         };
+        // No slicing by byte count: the text is the client's, any bytes at all.
         let (name, rest) = if let Some(b) = body.strip_prefix('\\') {
-            let n = b.split_whitespace().next().unwrap_or("");
-            (n, &b[n.len()..])
+            let b = b.trim_start();
+            b.split_once(char::is_whitespace).unwrap_or((b, ""))
         } else {
-            let c = body.chars().next().unwrap_or(' ');
-            (SHORT.iter().find(|s| s.0 == c).map_or("", |s| s.1), &body[c.len_utf8()..])
+            let mut cs = body.chars();
+            let c = cs.next();
+            (c.and_then(|c| SHORT.iter().find(|s| s.0 == c)).map_or("", |s| s.1), cs.as_str())
         };
         if name == "quit" {
             return (String::new(), true);
@@ -297,8 +342,27 @@ impl Shared {
             "get_ptt" => one("PTT", self.state()?.transmitting() as u8),
             "set_ptt" => {
                 let on = match arg(0)? { "0" => false, "1" | "2" | "3" => true, _ => return Err(EINVAL) };
-                self.link.call(Op::Ptt { on }).map_err(|e| e.code())?;
-                *self.ptt.lock().unwrap() = if on { Some(client) } else { None };
+                if !on {
+                    // Any client's unkey is carried out, whoever keyed.
+                    self.link.call(Op::Ptt { on: false }).map_err(|e| e.code())?;
+                    self.hold(None);
+                    return set();
+                }
+                if lock(&self.ptt).is_some_and(|h| h != client) {
+                    return Err(ERJCTED); // another client is on the air: its key-up stays its own
+                }
+                self.keying.fetch_add(1, Ordering::SeqCst);
+                let r = self.link.call(Op::Ptt { on: true });
+                match &r {
+                    Ok(_) => self.hold(Some(client)),
+                    // No answer in time, or the page failed: the key-up may still land, so unkey now.
+                    Err(LinkErr::Timeout | LinkErr::Page) => {
+                        let _ = self.link.call(Op::Ptt { on: false });
+                    }
+                    Err(_) => {}
+                }
+                self.keying.fetch_sub(1, Ordering::SeqCst);
+                r.map_err(|e| e.code())?;
                 set()
             }
             "get_split_vfo" => {
@@ -455,16 +519,13 @@ fn start_error(port: u16, e: &std::io::Error) -> String {
 
 impl Server {
     /// Listens on 127.0.0.1:`port` (0: any free port, for tests).
-    pub fn start(port: u16, link: Arc<dyn Link>) -> std::io::Result<Server> {
+    pub fn start(port: u16, link: Arc<dyn Link>) -> std::io::Result<Server> { Server::start_limited(port, link, KEY_LIMIT) }
+
+    /// As `start`, with a client's key-up ending `key_limit` after it is made.
+    pub fn start_limited(port: u16, link: Arc<dyn Link>, key_limit: Duration) -> std::io::Result<Server> {
         let listener = TcpListener::bind(("127.0.0.1", port))?;
         let addr = listener.local_addr()?;
-        let shared = Arc::new(Shared {
-            link,
-            ptt: Mutex::new(None),
-            clients: Mutex::new(HashMap::new()),
-            next: AtomicU64::new(0),
-            stop: AtomicBool::new(false),
-        });
+        let shared = Arc::new(Shared::new(link, key_limit));
         let sh = shared.clone();
         let accept = std::thread::Builder::new().name("rigctld".into()).spawn(move || {
             for conn in listener.incoming() {
@@ -472,6 +533,9 @@ impl Server {
                     break;
                 }
                 let Ok(stream) = conn else { continue };
+                if lock(&sh.clients).len() >= MAX_CLIENTS {
+                    continue; // closed: too many at once
+                }
                 let id = sh.next.fetch_add(1, Ordering::Relaxed) + 1;
                 let Ok(keep) = stream.try_clone() else { continue };
                 sh.clients.lock().unwrap().insert(id, keep);
@@ -495,8 +559,12 @@ impl Server {
         for (_, c) in self.shared.clients.lock().unwrap().drain() {
             let _ = c.shutdown(Shutdown::Both);
         }
-        let held = self.shared.ptt.lock().unwrap().take();
-        if held.is_some() {
+        // Read together under the lock: a key-up answered meanwhile is either held or still counted.
+        let (held, keying) = {
+            let mut g = lock(&self.shared.ptt);
+            (g.take(), self.shared.keying.load(Ordering::SeqCst))
+        };
+        if held.is_some() || keying > 0 {
             let _ = self.shared.link.call(Op::Ptt { on: false });
         }
     }
@@ -506,30 +574,63 @@ impl Drop for Server {
     fn drop(&mut self) { self.stop(); }
 }
 
-/// One client: a command a line until it quits or goes; then the radio is unkeyed if this client keyed it.
+/// Ends a client however its thread ends (quit, error, panic): closes its connection and unkeys what it keyed.
+struct ClientGuard {
+    shared: Arc<Shared>,
+    id: u64,
+}
+
+impl Drop for ClientGuard {
+    fn drop(&mut self) {
+        if let Some(c) = lock(&self.shared.clients).remove(&self.id) {
+            let _ = c.shutdown(Shutdown::Both);
+        }
+        self.shared.release(self.id);
+    }
+}
+
+/// A line no rigctl client sends: an HTTP request line or header, as a web page's cross-origin POST starts with.
+fn looks_http(line: &str) -> bool {
+    let l = line.trim();
+    l.contains(" HTTP/")
+        || l.split_once(':').is_some_and(|(name, _)| name.len() > 1 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+}
+
+/// One client: a command a line until it quits or goes. A key-up it holds ends at the key limit, quiet or not.
 fn serve(shared: Arc<Shared>, id: u64, stream: TcpStream) {
-    if let Ok(mut out) = stream.try_clone() {
-        let mut rd = BufReader::new(stream);
-        let mut line = Vec::new();
-        loop {
-            line.clear();
-            match (&mut rd).take(4096).read_until(b'\n', &mut line) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {}
-            }
-            if line.last() != Some(&b'\n') && line.len() >= 4096 {
-                break; // no line end in 4 KiB: not a rigctl client
-            }
-            let (text, quit) = shared.handle(id, &String::from_utf8_lossy(&line));
-            if (!text.is_empty() && out.write_all(text.as_bytes()).is_err()) || quit {
-                break;
-            }
+    let _guard = ClientGuard { shared: shared.clone(), id };
+    let Ok(mut out) = stream.try_clone() else { return };
+    let mut rd = BufReader::new(stream);
+    let mut line = Vec::new();
+    loop {
+        let left = shared.key_left(id);
+        if left == Some(Duration::ZERO) {
+            shared.release(id);
+            continue;
+        }
+        if out.set_read_timeout(left).is_err() {
+            break;
+        }
+        match (&mut rd).take(4096 - line.len() as u64).read_until(b'\n', &mut line) {
+            Ok(0) => break,
+            Ok(_) => {}
+            // The key limit's wake-up; a part line read so far stays in `line`.
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted) => continue,
+            Err(_) => break,
+        }
+        if line.last() != Some(&b'\n') && line.len() >= 4096 {
+            break; // no line end in 4 KiB: not a rigctl client
+        }
+        let text = String::from_utf8_lossy(&line).into_owned();
+        line.clear();
+        if looks_http(&text) {
+            break; // a web page's request: closed before any command runs
+        }
+        let (reply, quit) = shared.handle(id, &text);
+        if (!reply.is_empty() && out.write_all(reply.as_bytes()).is_err()) || quit {
+            break;
         }
     }
-    if let Some(c) = shared.clients.lock().unwrap().remove(&id) {
-        let _ = c.shutdown(Shutdown::Both);
-    }
-    shared.release(id);
 }
 
 /// A request to the page: its id for the reply, and the op.
@@ -540,38 +641,51 @@ pub struct Request {
     pub op: Op,
 }
 
-/// The link through the page: each call goes out as a `Request` and waits for `reply` with its id.
+/// Request ids, unique across every server the app runs, so an answer can't reach a later server's call.
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+/// The calls waiting on the page, by id, whichever server made them: an answer reaches its call while its server stops.
+static WAITING: Mutex<BTreeMap<u64, mpsc::Sender<Result<Answer, LinkErr>>>> = Mutex::new(BTreeMap::new());
+
+/// The link through the page: each call goes out as a `Request` and waits for `page_reply` with its id.
 pub struct PageLink {
     send: Box<dyn Fn(Request) -> bool + Send + Sync>,
-    next: AtomicU64,
-    waiting: Mutex<HashMap<u64, mpsc::Sender<Result<Answer, LinkErr>>>>,
     wait: Duration,
 }
 
 impl PageLink {
-    pub fn new(send: Box<dyn Fn(Request) -> bool + Send + Sync>, wait: Duration) -> PageLink {
-        PageLink { send, next: AtomicU64::new(0), waiting: Mutex::new(HashMap::new()), wait }
-    }
+    pub fn new(send: Box<dyn Fn(Request) -> bool + Send + Sync>, wait: Duration) -> PageLink { PageLink { send, wait } }
 
-    pub fn reply(&self, id: u64, r: Result<Answer, LinkErr>) {
-        if let Some(tx) = self.waiting.lock().unwrap().remove(&id) {
-            let _ = tx.send(r);
-        }
+    /// As `page_reply`.
+    pub fn reply(&self, id: u64, r: Result<Answer, LinkErr>) -> bool { page_reply(id, r) }
+}
+
+/// Hands the page's answer to the call waiting on `id`. True when it is a key-up nobody waits for any more (answered
+/// after the call gave up, or its server stopped): the page then unkeys it.
+pub fn page_reply(id: u64, r: Result<Answer, LinkErr>) -> bool {
+    let keyed = matches!(&r, Ok(a) if a.on == Some(true));
+    match lock(&WAITING).remove(&id) {
+        Some(tx) => tx.send(r).is_err() && keyed,
+        None => keyed,
     }
 }
 
 impl Link for PageLink {
     fn call(&self, op: Op) -> Result<Answer, LinkErr> {
-        let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed) + 1;
         let (tx, rx) = mpsc::channel();
-        self.waiting.lock().unwrap().insert(id, tx);
+        lock(&WAITING).insert(id, tx);
         if !(self.send)(Request { id, op }) {
-            self.waiting.lock().unwrap().remove(&id);
+            lock(&WAITING).remove(&id);
             return Err(LinkErr::Page);
         }
-        let r = rx.recv_timeout(self.wait);
-        self.waiting.lock().unwrap().remove(&id);
-        r.unwrap_or(Err(LinkErr::Timeout))
+        match rx.recv_timeout(self.wait) {
+            Ok(r) => r,
+            Err(_) => {
+                // Gone from the map first: an answer after this is `page_reply`'s, one before it is still here.
+                lock(&WAITING).remove(&id);
+                rx.try_recv().unwrap_or(Err(LinkErr::Timeout))
+            }
+        }
     }
 }
 
@@ -592,7 +706,7 @@ pub async fn rigctld_start(
     requests: tauri::ipc::Channel<Request>,
 ) -> Result<u16, String> {
     let old = state.run.lock().unwrap().take(); // stopped outside the lock: it may unkey through the page
-    drop(old);
+    let _ = tauri::async_runtime::spawn_blocking(move || drop(old)).await; // off the async threads: it joins threads
     let link = Arc::new(PageLink::new(Box::new(move |r| requests.send(r).is_ok()), PAGE_WAIT));
     let server = Server::start(port, link.clone()).map_err(|e| start_error(port, &e))?;
     let p = server.port();
@@ -604,27 +718,19 @@ pub async fn rigctld_start(
 #[tauri::command]
 pub async fn rigctld_stop(state: tauri::State<'_, Rigctld>) -> Result<(), String> {
     let old = state.run.lock().unwrap().take();
-    drop(old);
+    let _ = tauri::async_runtime::spawn_blocking(move || drop(old)).await;
     Ok(())
 }
 
-/// The page's answer to request `id`: `answer`, or `error` saying why not.
+/// The page's answer to request `id`: `answer`, or `error` saying why not. True asks the page to unkey: a key-up
+/// answered after its call gave up, or after its server stopped.
 #[tauri::command]
-pub async fn rigctld_reply(
-    state: tauri::State<'_, Rigctld>,
-    id: u64,
-    answer: Option<Answer>,
-    error: Option<LinkErr>,
-) -> Result<(), String> {
-    let link = state.run.lock().unwrap().as_ref().map(|r| r.1.clone());
-    if let Some(link) = link {
-        link.reply(id, match (answer, error) {
-            (_, Some(e)) => Err(e),
-            (Some(a), None) => Ok(a),
-            (None, None) => Err(LinkErr::Page),
-        });
-    }
-    Ok(())
+pub async fn rigctld_reply(id: u64, answer: Option<Answer>, error: Option<LinkErr>) -> Result<bool, String> {
+    Ok(page_reply(id, match (answer, error) {
+        (_, Some(e)) => Err(e),
+        (Some(a), None) => Ok(a),
+        (None, None) => Err(LinkErr::Page),
+    }))
 }
 
 #[cfg(test)]

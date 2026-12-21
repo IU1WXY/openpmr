@@ -12,6 +12,8 @@ struct Fake {
     ops: Mutex<Vec<Op>>,
     fail: Mutex<Option<LinkErr>>,
     refuse: Mutex<Option<u8>>,
+    /// STATE panics, as any bug in a client's thread could.
+    boom: Mutex<bool>,
 }
 
 fn fake() -> Arc<Fake> {
@@ -36,12 +38,16 @@ fn fake() -> Arc<Fake> {
         ops: Mutex::new(Vec::new()),
         fail: Mutex::new(None),
         refuse: Mutex::new(None),
+        boom: Mutex::new(false),
     })
 }
 
 impl Link for Fake {
     fn call(&self, op: Op) -> Result<Answer, LinkErr> {
         self.ops.lock().unwrap().push(op.clone());
+        if *self.boom.lock().unwrap() && op == Op::State {
+            panic!("test: the link panicked");
+        }
         if let Some(e) = self.fail.lock().unwrap().clone() {
             return Err(e);
         }
@@ -89,15 +95,7 @@ impl Fake {
     fn count(&self, op: &Op) -> usize { self.ops.lock().unwrap().iter().filter(|o| *o == op).count() }
 }
 
-fn shared(link: Arc<Fake>) -> Shared {
-    Shared {
-        link,
-        ptt: Mutex::new(None),
-        clients: Mutex::new(HashMap::new()),
-        next: AtomicU64::new(0),
-        stop: AtomicBool::new(false),
-    }
-}
+fn shared(link: Arc<Fake>) -> Shared { Shared::new(link, KEY_LIMIT) }
 
 fn ask(sh: &Shared, line: &str) -> String { sh.handle(1, line).0 }
 
@@ -437,4 +435,98 @@ fn hamlib_rigctl_model_2_against_the_server() {
     assert_eq!(f.st.lock().unwrap().power_step, Some(5));
     assert!(f.count(&Op::Ptt { on: true }) == 1 && f.count(&Op::Ptt { on: false }) >= 1);
     srv.stop();
+}
+
+#[test]
+fn lines_that_panicked_the_parser_are_answered() {
+    let f = fake();
+    let sh = shared(f.clone());
+    for l in ["+\n", "+ \n", "\\ éé\n", "\\ \u{fffd}x 1\n", "+\\\n", "\\\n", "é\n", "\\ \u{fffd}\u{fffd}\n"] {
+        assert!(ask(&sh, l).contains("RPRT -"), "{l:?}");
+    }
+    assert_eq!(ask(&sh, "\\ set_freq 7074000\n"), "RPRT 0\n");
+    assert_eq!(f.st.lock().unwrap().rx_hz, Some(7_074_000));
+}
+
+#[test]
+fn a_client_thread_that_panics_unkeys_and_closes() {
+    let f = fake();
+    let mut srv = Server::start(0, f.clone()).unwrap();
+    let mut a = connect(srv.port());
+    assert_eq!(talk(&mut a, "T 1\n", 1), ["RPRT 0"]);
+    *f.boom.lock().unwrap() = true;
+    a.get_mut().write_all(b"f\n").unwrap();
+    assert!(within_2s(|| f.count(&Op::Ptt { on: false }) == 1), "a panicked client left the radio keyed");
+    let mut s = String::new();
+    assert_eq!(a.read_line(&mut s).unwrap_or(0), 0, "the client was not closed");
+    *f.boom.lock().unwrap() = false;
+    srv.stop();
+}
+
+#[test]
+fn a_key_up_with_no_answer_is_unkeyed() {
+    let f = fake();
+    let sh = shared(f.clone());
+    *f.fail.lock().unwrap() = Some(LinkErr::Timeout);
+    assert_eq!(ask(&sh, "T 1\n"), "RPRT -5\n");
+    assert_eq!(f.count(&Op::Ptt { on: false }), 1, "a key-up that may still land was not unkeyed");
+    assert_eq!(*sh.ptt.lock().unwrap(), None);
+}
+
+#[test]
+fn a_late_key_up_answer_asks_the_page_to_unkey_and_ids_never_repeat() {
+    let sent: Arc<Mutex<Vec<Request>>> = Arc::default();
+    let s2 = sent.clone();
+    let link = PageLink::new(Box::new(move |r| { s2.lock().unwrap().push(r); true }), Duration::from_millis(100));
+    assert_eq!(link.call(Op::Ptt { on: true }), Err(LinkErr::Timeout));
+    let late = sent.lock().unwrap()[0].id;
+    assert!(link.reply(late, Ok(Answer { on: Some(true), ..Default::default() })), "a late key-up was left keyed");
+    assert!(!link.reply(late, Ok(Answer { on: Some(false), ..Default::default() })));
+    // A new server's link (a restart) goes on from the old ids, so the late answer can't reach its calls.
+    let s3 = sent.clone();
+    let next = PageLink::new(Box::new(move |r| { s3.lock().unwrap().push(r); true }), Duration::from_millis(10));
+    let _ = next.call(Op::State);
+    assert!(sent.lock().unwrap()[1].id > late, "a restarted server reused an id");
+}
+
+#[test]
+fn a_web_request_is_closed_before_any_command_runs() {
+    let f = fake();
+    let mut srv = Server::start(0, f.clone()).unwrap();
+    for req in [
+        &b"POST / HTTP/1.1\r\nHost: 127.0.0.1:4532\r\nContent-Type: text/plain\r\n\r\nT 1\nF 7074000\n"[..],
+        &b"Origin: http://example.com\r\nT 1\n"[..],
+    ] {
+        let mut a = connect(srv.port());
+        a.get_mut().write_all(req).unwrap();
+        let mut s = String::new();
+        assert_eq!(a.read_line(&mut s).unwrap_or(0), 0, "answered a web request: {s:?}");
+    }
+    assert_eq!(f.count(&Op::Ptt { on: true }), 0);
+    assert_eq!(f.st.lock().unwrap().rx_hz, Some(14_074_000));
+    let mut b = connect(srv.port());
+    assert_eq!(talk(&mut b, "f\n", 1), ["14074000"]);
+    srv.stop();
+}
+
+#[test]
+fn a_key_up_ends_at_the_key_limit_while_the_client_is_quiet() {
+    let f = fake();
+    let mut srv = Server::start_limited(0, f.clone(), Duration::from_millis(300)).unwrap();
+    let mut a = connect(srv.port());
+    assert_eq!(talk(&mut a, "T 1\n", 1), ["RPRT 0"]);
+    assert!(within_2s(|| f.count(&Op::Ptt { on: false }) == 1), "the key-up outlived its limit");
+    assert_eq!(talk(&mut a, "t\n", 1), ["0"]);
+    srv.stop();
+}
+
+#[test]
+fn a_second_client_cannot_take_a_key_up() {
+    let f = fake();
+    let sh = shared(f.clone());
+    assert_eq!(sh.handle(1, "T 1\n").0, "RPRT 0\n");
+    assert_eq!(sh.handle(2, "T 1\n").0, "RPRT -9\n");
+    assert_eq!(*sh.ptt.lock().unwrap(), Some(1));
+    assert_eq!(sh.handle(2, "T 0\n").0, "RPRT 0\n"); // an unkey is carried out, whoever keyed
+    assert_eq!(*sh.ptt.lock().unwrap(), None);
 }
