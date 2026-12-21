@@ -509,21 +509,32 @@ static void set_write_check(void)
     int mm = sim_n_micmode, ed = sim_n_encdisp;
     Pmr171UiApps_RowSet(ST_R_MIC_GAIN, 40);
     if (sim_n_micmode - mm != 1 || sim_n_encdisp - ed != 1) sw_fail(ST_R_MIC_GAIN, "the codec or the display not set once a write");
+    /* usb-gain-fix (#248): with USB audio picked the write is refused (the link's 3, nothing stored, no display), the
+     * stored USB gains stay as they were, and the row reads "set by computer"; line left and right as before */
     static const uint8_t srcs[] = { TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG, TX_AUDIO_DIGIQ };
+    ts.tx_gain[TX_AUDIO_DIG] = 5, ts.tx_gain[TX_AUDIO_DIGIQ] = 6;
+    char lg[24];
     for (unsigned k = 0; k < sizeof srcs; k++)
     {
+        const int usb = srcs[k] == TX_AUDIO_DIG || srcs[k] == TX_AUDIO_DIGIQ;
+        const uint8_t keep = ts.tx_gain[srcs[k]];
         ed = sim_n_encdisp;
         Pmr171UiApps_RowSet(ST_R_MIC_SRC, srcs[k]);
         if (sim_n_encdisp - ed != 1) sw_fail(ST_R_MIC_SRC, "the display not refreshed once a write");
         ed = sim_n_encdisp, mm = sim_n_micmode;
+        if (usb && Pmr171UiApps_RowSetLink(ST_R_LINE_GAIN, 10 + (int32_t)k) != 3) sw_fail(ST_R_LINE_GAIN, "USB audio: the write not refused over the link");
         Pmr171UiApps_RowSet(ST_R_LINE_GAIN, 10 + (int32_t)k);
-        if (ts.tx_gain[srcs[k]] != 10 + k || ts.tx_gain[TX_AUDIO_LINEIN_L] != 10 || Pmr171UiApps_RowGet(ST_R_LINE_GAIN) != 10 + (int32_t)k)
-            sw_fail(ST_R_LINE_GAIN, "not the TX gain of the source picked, or line left changed with another picked");
-        if (sim_n_encdisp - ed != 1 || sim_n_micmode != mm) sw_fail(ST_R_LINE_GAIN, "the display not refreshed once a write");
+        const int32_t want = usb ? keep : 10 + (int32_t)k;
+        if (ts.tx_gain[srcs[k]] != want || ts.tx_gain[TX_AUDIO_LINEIN_L] != 10 || Pmr171UiApps_RowGet(ST_R_LINE_GAIN) != want)
+            sw_fail(ST_R_LINE_GAIN, "not the TX gain of the source picked, a USB gain written, or line left changed with another picked");
+        if (sim_n_encdisp - ed != (usb ? 0 : 1) || sim_n_micmode != mm) sw_fail(ST_R_LINE_GAIN, "the display not refreshed once a write, or refreshed on a refusal");
+        st_text(ST_R_LINE_GAIN, Pmr171UiApps_RowGet(ST_R_LINE_GAIN), lg, sizeof lg);
+        if ((strcmp(lg, "set by computer") == 0) != usb) sw_fail(ST_R_LINE_GAIN, "the row does not read set by computer with USB audio alone");
     }
     Pmr171UiApps_RowSet(ST_R_MIC_SRC, TX_AUDIO_MIC);   /* the mic picked: line left, the stored line in gain */
     Pmr171UiApps_RowSet(ST_R_LINE_GAIN, 20);
-    if (ts.tx_gain[TX_AUDIO_LINEIN_L] != 20 || ts.tx_gain[TX_AUDIO_DIG] != 12 || Pmr171UiApps_RowGet(ST_R_LINE_GAIN) != 20)
+    if (ts.tx_gain[TX_AUDIO_LINEIN_L] != 20 || ts.tx_gain[TX_AUDIO_LINEIN_R] != 11 || ts.tx_gain[TX_AUDIO_DIG] != 5 || ts.tx_gain[TX_AUDIO_DIGIQ] != 6
+        || Pmr171UiApps_RowGet(ST_R_LINE_GAIN) != 20)
         sw_fail(ST_R_LINE_GAIN, "with the mic picked, not line left alone");
     ts.tx_audio_source = src, ts.dmod_mode = dm;
     for (unsigned k = 0; k < sizeof gains; k++) ts.tx_gain[k] = gains[k];
