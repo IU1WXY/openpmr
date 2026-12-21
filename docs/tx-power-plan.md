@@ -33,7 +33,7 @@ For the owner. Brief `docs/briefs/tx-power-plan.md`. Static only: no device, bui
 | The radio's meter | both: UHSDR's mcHF bridge curve on ADC3 input 1, times the band's forward trim (`docs/reports/adc-meters.md`; sit §2; stock default 40, `docs/stock-firmware.md` "Per-band SWR trims"); raw counts come before trim and curve | never checked against an outside meter on HF; whether ours had this unit's 40 m trim or x1 on 9 Dec: not known (`docs/reports/import-boot.md` fixed a start that ran every calibration at its default) |
 
 ### VHF/UHF chain
-- The stock, FM from 17 MHz: no Si5351; the BK4819 at the dial with its own PA word (register 0x36, from per-band store bytes); FM3418 code 7; PA9 (`docs/reports/tx-carrier.md`; HUR 1, 3). DAC1 ch1 = 4 x (`ts+0x27` + (T[i] - 100)), 0 below 0; ch2 = 2 x L[i] (`docs/reports/tx-power.md`). Then two RD15HVF1 and the unread "BK 235" and "UFF 3E" on another unit (HUR 49, 64).
+- The stock, FM from 17 MHz: no Si5351; the BK4819 at the dial with its own PA word (register 0x36, from per-band store bytes); FM3418 code 7; PA9 (`docs/reports/tx-carrier.md`; HUR 1, 3). DAC1 ch1 = 4 x (`ts+0x27` + (T[i] - 100)), 0 below 0; ch2 = 2 x L[i] (`docs/reports/tx-power.md`). Then two RD15HVF1 and the unread "KB 235" and "UFF 3E" on another unit (HUR 49, 64).
 - Inference from that formula: with `ts+0x27` at 33-38, ch1 is 0 whenever T[i] is about 62-71 or under, so a low table entry keys with no V/UHF bias. This unit's T values: not read here.
 - Whether V/UHF output passes the forward bridge, and its coupling factor: not known (HUR 47). If it doesn't, the radio's meter reads nothing on 2 m and 70 cm with RF present (inference).
 - CAT 0x28 sets no power on 2 m and 70 cm (sit §1).
