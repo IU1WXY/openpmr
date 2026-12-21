@@ -22,7 +22,7 @@ Cause: the Hamlib driver of that run (c62b57a99). CAT 0x21 d0 0 and 1 are both a
 
 ## Tests (`tools/usbctl/test_usbctl.py`, run alone)
 - Before, on ef8408ae: 98 passed, 8 skipped.
-- After: see the Record line below.
+- After: not run. Merge checks ran back to back from 22:24 to past 22:37 UTC and the job ran out of calls waiting; the coordinator runs this file (one command: `python3 -m pytest -q tools/usbctl/test_usbctl.py`).
 - New: `test_level_and_tuner_guards`, `test_level_rows_pass` (R10, R11, R12), `test_level_rows_catch_faults` (TX bit in 0x2D, the old driver's blind press, no tuner bit, a broadcast FM command that moves the dial).
 
 ## Record
