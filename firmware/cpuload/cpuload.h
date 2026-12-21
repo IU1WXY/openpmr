@@ -19,13 +19,21 @@
                                         wraps every 2^32 cycles, 10.7 s at 400 MHz */
 #define CPULOAD_OVER   0xFFFFFFFFu   /* pass_max: a pass longer than CPULOAD_MAX_MS */
 
-/* Running totals, written only by the handlers; they wrap freely, the main loop reads deltas. */
+/* Running totals, written only by the handlers; they wrap freely, the main loop reads deltas.
+ * The blk_ fields time the audio blocks' arrival (cpuload_block): blk_period, blk_late_at and
+ * blk_seen are set once by the main loop (cpuload_block_arm), the rest only by the audio handler. */
 typedef struct {
     uint32_t audio_cyc, audio_n, audio_max;     /* the audio block handler: cycles, entries, longest */
     uint32_t pendsv_cyc, pendsv_n, pendsv_max;  /* PendSV, less the audio blocks nested in it */
+    uint32_t blk_period;   /* an audio block's nominal period, cycles; 0 until armed: no timing */
+    uint32_t blk_late_at;  /* a gap over this is late: 1.5 periods */
+    uint32_t blk_prev;     /* the cycle count at the last block's entry */
+    uint32_t blk_seen;     /* 1 once a block has been stamped since arming */
+    uint32_t blk_late, blk_missed, blk_gap_max;  /* since boot, saturating; the longest gap in cycles */
 } cpuload_acc_t;
 
-/* The block read over SWD by symbol (tools/swd/run.py diag's "cpu" lines). 19 words. */
+/* The block read over SWD by symbol (tools/swd/run.py diag's "cpu" lines). 23 words: words
+ * 19-22 came after the first 19 (audio-late), so a reader tells the layouts apart by size. */
 typedef struct {
     uint32_t magic;        /* 0  CPULOAD_MAGIC once the first window has started */
     uint32_t hz;           /* 1  cycles a second (SystemCoreClock): the window's length */
@@ -47,6 +55,10 @@ typedef struct {
     uint32_t pass_max;     /* 17 the longest main-loop pass since boot, cycles, interrupts in it
                                  included; CPULOAD_OVER past CPULOAD_MAX_MS */
     uint32_t dropped;      /* 18 windows dropped as longer than CPULOAD_MAX_MS */
+    uint32_t blk_period;   /* 19 an audio block's nominal period, cycles (0: not armed) */
+    uint32_t blk_late;     /* 20 audio blocks since boot that came over 1.5 periods after the last */
+    uint32_t blk_missed;   /* 21 audio blocks since boot implied by those gaps beyond the one expected */
+    uint32_t blk_gap_max;  /* 22 the longest gap between two audio blocks since boot, cycles */
 } cpuload_t;
 
 /* The main loop's own state between passes. */
@@ -70,6 +82,69 @@ static inline uint32_t cpuload_less_nested(uint32_t c0, uint32_t c1, uint32_t a0
 {
     const uint32_t span = c1 - c0, nested = a1 - a0;
     return nested < span ? span - nested : 0u;
+}
+
+/* Audio block timing (audio-late, issue #153): late and missed blocks from the cycle gap
+ * between one block's entry and the next, the rule agreed in #153. A gap over 1.5 periods is
+ * late, and implies round(gap / period) - 1 missed blocks.
+ *
+ * Why the gap and not a repeated half: the SAI2 receive DMA's stream (DMA2 stream 2) raises
+ * its half and full transfer flags one period apart, and HAL_DMA_IRQHandler reads the flags
+ * once and serves the half flag, then the full one, in the same call. When the interrupt comes
+ * so late that both are set, the handler runs twice back to back, "which" 1 then 0, so the
+ * halves still alternate and a repeated half never shows. On the cycle counter that case is
+ * one long gap (late, counted), then a gap of one handler's run, then a gap of under a period
+ * to the next flag; neither of the last two is over 1.5 periods, so the pair counts once. A
+ * block whose deadline passed counts as missed even though the handler later ran for it: its
+ * input half was partly overwritten or its output half played stale. The count is to the
+ * nearest period, so an entry 0.5-1 period late, which loses no data, still counts 1.
+ *
+ * The first block after arming has no stamp before it and is skipped. Gaps cross the 32-bit
+ * counter's wrap by unsigned subtraction, right for any gap under 2^32 cycles (10.7 s at
+ * 400 MHz); a longer stop aliases. The counter stops while a debugger halts the core and the
+ * DMA does not, so blocks lost in a halt don't show. */
+
+/* The main loop, once, with the counter running: period the block's nominal period, cycles. */
+static inline void cpuload_block_arm(volatile cpuload_acc_t *a, uint32_t period)
+{
+    a->blk_seen = 0u;
+    a->blk_late_at = period + period / 2u;
+    a->blk_period = period;        /* last: the handler times nothing while it is 0 */
+}
+
+static inline uint32_t cpuload_sat_add(uint32_t v, uint32_t d)
+{
+    return v + d < v ? 0xFFFFFFFFu : v + d;
+}
+
+/* The late path, rare, and the only division. gap is over 1.5 periods, so n is at least 2. */
+static inline void cpuload_block_late(volatile cpuload_acc_t *a, uint32_t gap, uint32_t period)
+{
+    uint32_t n = gap / period;
+    if (gap - n * period >= period - period / 2u)     /* to the nearest period, a half up */
+        n++;
+    a->blk_late = cpuload_sat_add(a->blk_late, 1u);
+    a->blk_missed = cpuload_sat_add(a->blk_missed, n - 1u);
+}
+
+/* Each audio block's entry: c the cycle count there. Until armed, a load and a compare; after,
+ * a subtraction, three compares and two stores on the usual path, no division. */
+static inline void cpuload_block(volatile cpuload_acc_t *a, uint32_t c)
+{
+    const uint32_t period = a->blk_period;
+    if (period == 0u)
+        return;
+    const uint32_t gap = c - a->blk_prev;
+    a->blk_prev = c;
+    if (!a->blk_seen)
+    {
+        a->blk_seen = 1u;
+        return;
+    }
+    if (gap > a->blk_gap_max)
+        a->blk_gap_max = gap;
+    if (gap > a->blk_late_at)
+        cpuload_block_late(a, gap, period);
 }
 
 /* part of whole in hundredths of a percent, at most CPULOAD_FULL. */
@@ -118,6 +193,10 @@ static inline void cpuload_close(cpuload_t *s, cpuload_win_t *w, const cpuload_a
     s->hz = hz;
     s->audio_max = acc->audio_max;
     s->pendsv_max = acc->pendsv_max;
+    s->blk_period = acc->blk_period;
+    s->blk_late = acc->blk_late;
+    s->blk_missed = acc->blk_missed;
+    s->blk_gap_max = acc->blk_gap_max;
     if (!w->started)
     {
         w->started = 1u;

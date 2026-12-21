@@ -25,6 +25,129 @@ static int pass(uint32_t cyc, uint32_t ms)
 static void audio(uint32_t d) { cpuload_add(&acc.audio_cyc, &acc.audio_n, &acc.audio_max, d); }
 static void pendsv(uint32_t d) { cpuload_add(&acc.pendsv_cyc, &acc.pendsv_n, &acc.pendsv_max, d); }
 
+/* audio-late: late and missed blocks from the gap between block entries (cpuload_block) */
+#define PER (HZ / 1500u)   /* 266666 (the glue rounds to 266667): 32 samples at 48 kHz */
+static void blocks(void)
+{
+    cpuload_acc_t b = {0};
+    uint32_t t = 1000u;
+
+    /* not armed: nothing timed */
+    cpuload_block(&b, t);
+    cpuload_block(&b, t + 10u * PER);
+    CHECK(b.blk_late == 0u && b.blk_missed == 0u && b.blk_gap_max == 0u && b.blk_seen == 0u);
+
+    /* armed: 1.5 periods; the first block after it is skipped, however far from the last stamp */
+    cpuload_block_arm(&b, PER);
+    CHECK(b.blk_period == PER && b.blk_late_at == PER + PER / 2u);
+    t += 50u * PER;
+    cpuload_block(&b, t);
+    CHECK(b.blk_seen == 1u && b.blk_late == 0u && b.blk_missed == 0u && b.blk_gap_max == 0u);
+
+    /* steady blocks with a little jitter: none late */
+    for (unsigned i = 0; i < 3000u; i++)
+    {
+        t += PER + (i & 1u ? 900u : -900u);
+        cpuload_block(&b, t);
+    }
+    CHECK(b.blk_late == 0u && b.blk_missed == 0u && b.blk_gap_max == PER + 900u);
+
+    /* 1.5 periods exactly is not late; one cycle more is, and implies one missed (rounds to 2) */
+    t += PER + PER / 2u;
+    cpuload_block(&b, t);
+    CHECK(b.blk_late == 0u);
+    t += PER + PER / 2u + 1u;
+    cpuload_block(&b, t);
+    CHECK(b.blk_late == 1u && b.blk_missed == 1u && b.blk_gap_max == PER + PER / 2u + 1u);
+
+    /* a gap of N periods: N - 1 missed, for N = 2..6, with entry jitter either way */
+    for (uint32_t n = 2u; n <= 6u; n++)
+    {
+        const uint32_t late0 = b.blk_late, miss0 = b.blk_missed;
+        t += n * PER - 3000u;
+        cpuload_block(&b, t);
+        CHECK(b.blk_late == late0 + 1u && b.blk_missed == miss0 + (n - 1u));
+        t += PER;
+        cpuload_block(&b, t);
+        CHECK(b.blk_late == late0 + 1u && b.blk_missed == miss0 + (n - 1u));
+    }
+    CHECK(b.blk_gap_max == 6u * PER - 3000u);
+    /* rounding: 2.49 periods counts 1, 2.5 counts 2 */
+    uint32_t m0 = b.blk_missed;
+    t += 2u * PER + PER * 49u / 100u;
+    cpuload_block(&b, t);
+    CHECK(b.blk_missed == m0 + 1u);
+    t += 2u * PER + (PER - PER / 2u);
+    cpuload_block(&b, t);
+    CHECK(b.blk_missed == m0 + 3u);
+
+    /* both halves in one interrupt call: a flag every PER, the last block on time at 1*PER,
+     * the flag at 2*PER held off until the next one at 3*PER is set too (to 3.3*PER); then
+     * HAL_DMA_IRQHandler runs the handler twice back to back (one handler run, 40000 cycles,
+     * apart), and the next flag comes at 4*PER. The pair counts once: late 1, missed
+     * round(2.3) - 1 = 1. */
+    const uint32_t late0 = b.blk_late;
+    m0 = b.blk_missed;
+    const uint32_t base = t;                     /* the block on time at 1*PER */
+    cpuload_block(&b, base + 23u * PER / 10u);   /* gap 2.3 periods: late */
+    cpuload_block(&b, base + 23u * PER / 10u + 40000u);   /* gap 40000 cycles: not late */
+    cpuload_block(&b, base + 3u * PER);          /* the flag at 4*PER, gap under 0.7 periods: not late */
+    cpuload_block(&b, base + 4u * PER);
+    CHECK(b.blk_late == late0 + 1u && b.blk_missed == m0 + 1u);
+    /* held off past a third flag (gap 3.2 periods): the same two calls, two missed */
+    t = base + 4u * PER;
+    cpuload_block(&b, t + 32u * PER / 10u);
+    cpuload_block(&b, t + 32u * PER / 10u + 40000u);
+    cpuload_block(&b, t + 4u * PER);
+    CHECK(b.blk_late == late0 + 2u && b.blk_missed == m0 + 3u);
+    t += 4u * PER;
+
+    /* the counter's wrap: blocks either side of 2^32 are one period apart */
+    const uint32_t late1 = b.blk_late, miss1 = b.blk_missed;
+    t = 0xFFFFFFFFu - PER / 3u - PER;
+    cpuload_block(&b, t);                        /* a gap from far back: late, its counts kept aside */
+    const uint32_t late2 = b.blk_late, miss2 = b.blk_missed;
+    CHECK(late2 == late1 + 1u && miss2 > miss1);
+    for (unsigned i = 0; i < 4u; i++)
+    {
+        t += PER;                                /* wraps on the second */
+        cpuload_block(&b, t);
+    }
+    CHECK(b.blk_late == late2 && b.blk_missed == miss2);
+    t += 3u * PER;                               /* a 3-period gap after the wrap */
+    cpuload_block(&b, t);
+    CHECK(b.blk_late == late2 + 1u && b.blk_missed == miss2 + 2u);
+
+    /* saturation: the counts stop at 2^32 - 1, a huge gap included */
+    b.blk_late = 0xFFFFFFFFu;
+    b.blk_missed = 0xFFFFFFF0u;
+    t += 0xF0000000u;                            /* about 15000 periods */
+    cpuload_block(&b, t);
+    CHECK(b.blk_late == 0xFFFFFFFFu && b.blk_missed == 0xFFFFFFFFu && b.blk_gap_max == 0xF0000000u);
+    t += 3u * PER;
+    cpuload_block(&b, t);
+    CHECK(b.blk_late == 0xFFFFFFFFu && b.blk_missed == 0xFFFFFFFFu);
+
+    /* arming again skips the next block again */
+    b.blk_late = b.blk_missed = 0u;
+    cpuload_block_arm(&b, PER);
+    cpuload_block(&b, t + 9u * PER);
+    CHECK(b.blk_late == 0u && b.blk_missed == 0u);
+    cpuload_block(&b, t + 10u * PER);
+    CHECK(b.blk_late == 0u && b.blk_missed == 0u);
+
+    /* the published block: words 19-22 from the totals, the first window included */
+    cpuload_t s2 = {0};
+    cpuload_win_t w2 = {0};
+    b.blk_late = 7u; b.blk_missed = 9u; b.blk_gap_max = 3u * PER;
+    cpuload_close(&s2, &w2, &b, 5u, 5u, HZ);
+    CHECK(s2.blk_period == PER && s2.blk_late == 7u && s2.blk_missed == 9u && s2.blk_gap_max == 3u * PER);
+    b.blk_late = 8u;
+    cpuload_close(&s2, &w2, &b, 5u + HZ, 1005u, HZ);
+    CHECK(s2.windows == 1u && s2.blk_late == 8u);
+    CHECK(sizeof(cpuload_t) == 23u * 4u);
+}
+
 int main(void)
 {
     /* shares */
@@ -102,6 +225,8 @@ int main(void)
     c += HZ; ms += 1000u;
     CHECK(pass(c + HZ - 1u, ms + 999u) == 0);
     CHECK(pass(c + HZ + 12345u, ms + 1000u) == 1 && s.win_cyc == HZ + 12345u);
+
+    blocks();
 
     printf("test_cpuload: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;

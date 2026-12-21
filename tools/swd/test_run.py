@@ -1818,6 +1818,7 @@ def test_diag_cpuload(rig):
                  "cpu peaks since boot: audio 22.75 %, PendSV 1.50 %, both 24.10 %; longest audio block 130.0 us, "
                  "longest PendSV 20.0 us, longest main-loop pass 100.0 ms"):
         assert line in rec, (line, rec)
+    assert "cpu audio blocks" not in rec, rec                 # 19 words: an image before audio-late
     rig.mem["words"].update({"0x%08x" % (cpu + 4 * 17): 0xFFFFFFFF, "0x%08x" % (cpu + 4 * 18): 2})
     p = rig.run("diag", elf)
     rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
@@ -1832,6 +1833,34 @@ def test_diag_cpuload(rig):
     assert "cpu: pmr171_cpuload magic 0x00000000, not 0x43505531" in rec, rec
     p = rig.run("diag", diag_rig(rig, "2400219c 00000040 B pmr171_diag"))   # an image before cpu-idle
     assert p.returncode == 0 and "cpu:" not in p.stdout, p.stdout
+
+
+def test_diag_cpuload_blocks(rig):
+    """audio-late (issue #153): pmr171_cpuload's 23-word layout adds the audio blocks' period,
+    late and missed counts and the longest gap, on a line of their own."""
+    cpu = 0x24003800
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_cpuload" % (cpu, 4 * 23))
+    diag_mem(rig)
+    hz = 400000000
+    w = [0x43505531, hz, 42, hz, 60000000, 4000000, 1500, 1500, 23456, 1500, 100, 8400,
+         2275, 150, 2410, 52000, 8000, 40000000, 0, 266667, 3, 5, 1066668]
+    rig.mem["words"].update({"0x%08x" % (cpu + 4 * i): v for i, v in enumerate(w)})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "mdw 0x%08x 23" % cpu in rig.calls()[1]
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    for line in ("cpu: free 84.00 % in the last 1000.0 ms (window 42)",
+                 "cpu audio blocks since boot: 3 late (a gap over 1.5 periods of 666.7 us), 5 missed; "
+                 "longest gap 2666.7 us"):
+        assert line in rec, (line, rec)
+    rig.mem["words"].update({"0x%08x" % (cpu + 4 * 20): 0xFFFFFFFF, "0x%08x" % (cpu + 4 * 21): 0xFFFFFFFF})
+    p = rig.run("diag", elf)
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "4294967295 or more late" in rec and "4294967295 or more missed" in rec, rec
+    rig.mem["words"].update({"0x%08x" % (cpu + 4 * 19): 0})
+    p = rig.run("diag", elf)
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "cpu audio blocks since boot: not timed yet" in rec, rec
 
 
 KEYLOG = 0x24001230

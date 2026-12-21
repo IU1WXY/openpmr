@@ -17,6 +17,9 @@ void Pmr171CpuLoad_Pass(void)
         CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;   /* the cycle counter (as the expander glue) */
         DWT->LAR = 0xC5ACCE55u;
         DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+        /* an audio block's period: IQ_BLOCK_SIZE samples at IQ_SAMPLE_RATE, IQ_INTERRUPT_FREQ
+         * blocks a second (uhsdr_board_config.h), 266667 cycles at 400 MHz */
+        cpuload_block_arm(&pmr171_cpuload_acc, (SystemCoreClock + IQ_INTERRUPT_FREQ / 2u) / IQ_INTERRUPT_FREQ);
     }
     const uint32_t cyc = DWT->CYCCNT, ms = HAL_GetTick(), hz = SystemCoreClock;
     cpuload_t *s = (cpuload_t *)&pmr171_cpuload;   /* written only here, read by SWD */
