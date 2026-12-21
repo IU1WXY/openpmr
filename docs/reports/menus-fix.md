@@ -28,3 +28,4 @@ Brief: the owner's menu design and menu bugs from the 21 Dec 2026 sitting. Branc
 
 ## Next
 - Firmware build result and panelsim checks of the Power, Spectrum and DSP panels and the key directory.
+- Firmware build not run: `tools/build-uhsdr.sh firmware-pmr171` waited on the build lock behind a merge check from about 01:50 UTC and was stopped by this job before hand-back (its last line: "waiting: a merge check is running (at most 25 min)"). Owed: that build, then panelsim of the Power, Spectrum and DSP panels and the key directory.
