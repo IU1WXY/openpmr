@@ -6,6 +6,8 @@
 #include "pmr171_uikeys_glue.h"   /* dial-fix */
 #include "pmr171_tuner_glue.h"
 #include "pmr171_swrsweep_glue.h"
+#include "pmr171_chanui_glue.h"   /* ctl-scan */
+#include "pmr171_uimodes_glue.h"  /* ctl-scan: Pmr171UiModes_Up */
 #include "pmr171_aprs_glue.h"
 #include "pmr171_vox_glue.h"
 #include "pmr171_gps_glue.h"
@@ -546,7 +548,10 @@ static bool vfo_ctl(const struct oproto_msg *m, uint8_t seq)
         send_error(OPE_BUSY, m->type, seq);
         return false;
     }
-    if (m->u.vfo_ctl.action == OPROTO_VFO_COPY && UiDriver_AbCopyKeyed()) {
+    const uint8_t what = m->u.vfo_ctl.action;
+    const bool swap = what == OPROTO_VFO_SWAP || (what == OPROTO_VFO_A && is_vfo_b()) || (what == OPROTO_VFO_B && !is_vfo_b());
+    /* a scan, or a channel's settings not yet applied: the radio's swap and A=B refuse, with a note on its screen only */
+    if ((what == OPROTO_VFO_COPY && UiDriver_AbCopyKeyed()) || ((swap || what == OPROTO_VFO_COPY) && Pmr171ChanUi_AbBusy())) {
         send_error(OPE_BUSY, m->type, seq);
         return false;
     }
@@ -1007,6 +1012,48 @@ int Pmr171Oproto_PushSat(void)
     return open ? sent : -1;
 }
 
+/* SCAN_STATE (cap bit 22, ctl-scan): the scan the radio's keys or SCAN_CTL started */
+static void scan_state(struct oproto_msg *a)
+{
+    memset(a, 0, sizeof *a);
+    a->type = OP_SCAN_STATE;
+    Pmr171ChanUi_ScanInfo(&a->u.scan_state.state, &a->u.scan_state.kind, &a->u.scan_state.stop, &a->u.scan_state.flags,
+                          &a->u.scan_state.mem, &a->u.scan_state.hz);
+}
+static void scan_push_here(void)
+{
+    struct oproto_msg a;
+    scan_state(&a);
+    oproto_link_send(&P->link, &a, -1);
+}
+/* a start or skip: never while keyed, a carrier's included, or with a key-up asked for on any route, as VFO_CTL; a start
+   only where the radio's own scan keys start one: no menu, app, page or question over the main screen */
+static bool scan_may(uint8_t action)
+{
+    struct opctl_radio r;
+    radio(&r);
+    if (!opctl_may_retune(&P->ctl, &r) || Pmr171TxRefuse_Keyed()) return false;
+    return action != OPROTO_SCAN_START
+        || !(ts.menu_mode || Pmr171MainView_Covered() || Pmr171UiModes_Up() || Pmr171UiApps_Up() || Pmr171Update_Up());
+}
+/* on a change to every session; a frequency change alone at most every 250 ms (a band scan steps about every 70) */
+static void scan_poll(void)
+{
+    static uint8_t was[4];
+    static uint16_t was_mem;
+    static uint32_t was_hz, sent_ms;
+    if (!inited) return;
+    uint8_t is[4];   /* state, kind, stop, flags */
+    uint16_t mem;
+    uint32_t hz;
+    Pmr171ChanUi_ScanInfo(&is[0], &is[1], &is[2], &is[3], &mem, &hz);
+    const uint32_t now = HAL_GetTick();
+    if (!memcmp(is, was, sizeof is) && mem == was_mem && (hz == was_hz || now - sent_ms < 250u)) return;
+    struct oproto_msg a;
+    scan_state(&a);
+    if (Pmr171Oproto_PushAll(&a) != 0) { memcpy(was, is, sizeof was); was_mem = mem; was_hz = hz; sent_ms = now; }
+}
+
 /* NOISE_STATE (cap bit 24): the noise tools as the DSP box shows them */
 static void noise_state(struct oproto_msg *a)
 {
@@ -1244,6 +1291,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         tuner_push_here();
         sat_push_here();
         noise_push_here();
+        scan_push_here();
         break;
     }
     case OP_BYE:
@@ -1260,6 +1308,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
             tuner_push_here();
         sat_push_here();
             noise_push_here();
+            scan_push_here();
         }
         break;
     case OP_STATE_GET:
@@ -1634,6 +1683,15 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         oproto_link_send(l, &a, seq);
         break;
     }
+    case OP_SCAN_CTL: {                     /* ctl-scan: the radio's own scan keys; a stop from any link */
+        const uint8_t sa = m->u.scan_ctl.action;
+        if (sa != OPROTO_SCAN_STOP && !scan_may(sa)) { send_error(OPE_BUSY, m->type, seq); break; }
+        if (Pmr171ChanUi_LinkScan(sa, m->u.scan_ctl.kind, m->u.scan_ctl.dir) != 0) { send_error(OPE_BUSY, m->type, seq); break; }
+        struct oproto_msg a;
+        scan_state(&a);                     /* as it stands: the start and stop follow as pushes */
+        oproto_link_send(l, &a, seq);
+        break;
+    }
     case OP_SAT_CTL: {                      /* the link takes a track in control only, a stop from any */
         static struct oproto_msg a;
         Pmr171Sat_Ctl(m->u.sat_ctl.action, m->u.sat_ctl.slot, m->u.sat_ctl.down_hz, m->u.sat_ctl.up_hz,
@@ -1957,13 +2015,14 @@ void Pmr171Oproto_Poll(int connected)
 {
     noise_poll();
     const bool hashing = upd_hash.busy;
+    scan_poll();
     upd_hash_poll();
     if (dl_hash.busy && !hashing) diag_hash_poll();   /* one hash's slice a poll, up to three a pass */
     const uint32_t now = HAL_GetTick();
     if (dl_restart.armed) restart_poll(now);
     if (!inited) {
         for (int i = 0; i < OP_PORTS; i++) {
-            oproto_link_init(&ports[i].link, i ? OPL_BT : OPL_USB, pmr171_rfpath_model, 0, OP_CAPS | OP_RXA_CAPS(i ? OPL_BT : OPL_USB) | OPROTO_CAP_NOISE | OPROTO_CAP_VFO | (Pmr171Tuner_Present() ? OPROTO_CAP_TUNER : 0u) | OPROTO_CAP_SAT | OPROTO_CAP_SSTV | OPROTO_CAP_WEFAX | OPROTO_CAP_TEXT
+            oproto_link_init(&ports[i].link, i ? OPL_BT : OPL_USB, pmr171_rfpath_model, 0, OP_CAPS | OP_RXA_CAPS(i ? OPL_BT : OPL_USB) | OPROTO_CAP_NOISE | OPROTO_CAP_VFO | OPROTO_CAP_SCAN | (Pmr171Tuner_Present() ? OPROTO_CAP_TUNER : 0u) | OPROTO_CAP_SAT | OPROTO_CAP_SSTV | OPROTO_CAP_WEFAX | OPROTO_CAP_TEXT
                             | OPROTO_CAP_UPDATE | OPROTO_CAP_SETTAB, &handlers, &ports[i]);   /* bit 28: the serial update passed on the radio (6 Dec 2026) */
             ports[i].link.release = Pmr171_FirmwareName();   /* HELLO_ACK's release name (1.3) */
             ports[i].link.caps2 = OPROTO_CAP2_DIAG;

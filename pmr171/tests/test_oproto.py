@@ -241,11 +241,11 @@ def vectors_text():
     lines += [json.dumps({"name": n, "expect": "ok", "type": int(t), "seq": s, "frame": encode(t, s, f).hex(),
                           "fields": _to_json(f)}) for n, t, s, _, f in SPECS_14 + SPECS_A]
     lines += [json.dumps({"name": n, "expect": "ok", "type": int(t), "seq": s, "frame": encode(t, s, f).hex(),
-                          "fields": _to_json(f)}) for n, t, s, f in SPECS_15]
+                          "fields": _to_json(f)}) for n, t, s, f in SPECS_15 + SPECS_SCAN]
     lines += [json.dumps({"name": n, "expect": "ok", "type": int(t), "seq": s, "frame": encode(t, s, f).hex(),
                           "fields": _to_json(f)}) for n, t, s, _, f in SPECS_16]
     lines += [json.dumps({"name": n, "expect": e, "type": int(t), "seq": 30, "frame": frame(t, 30, p).hex()})
-              for n, e, t, p in BAD_PAYLOAD + BAD_PAYLOAD_14 + BAD_PAYLOAD_15 + BAD_PAYLOAD_16]
+              for n, e, t, p in BAD_PAYLOAD + BAD_PAYLOAD_14 + BAD_PAYLOAD_15 + BAD_PAYLOAD_16 + BAD_PAYLOAD_SCAN]
     return ('{"protocol": "1.5", "spec": "docs/protocol.md", "vectors": [\n' + ",\n".join(lines) + "\n]}\n")
 
 
@@ -259,7 +259,7 @@ def test_vectors_file_is_current():
 
 def test_vectors_both_ways():
     ok = [v for v in _vectors() if v["expect"] == "ok"]
-    assert len(ok) == len(SPECS) + len(SPECS_14) + len(SPECS_A) + len(SPECS_15) + len(SPECS_16)
+    assert len(ok) == len(SPECS) + len(SPECS_14) + len(SPECS_A) + len(SPECS_15) + len(SPECS_16) + len(SPECS_SCAN)
     for v in ok:
         fields, fr = _from_json(v["fields"]), bytes.fromhex(v["frame"])
         assert encode(v["type"], v["seq"], fields) == fr, v["name"]
@@ -278,7 +278,7 @@ def test_bad_vectors_make_no_frame():
 
 def test_bad_payload_vectors_refused():
     bad = [v for v in _vectors() if v["expect"] in ("bad_length", "bad_value")]
-    assert len(bad) == len(BAD_PAYLOAD) + len(BAD_PAYLOAD_14) + len(BAD_PAYLOAD_15) + len(BAD_PAYLOAD_16)
+    assert len(bad) == len(BAD_PAYLOAD) + len(BAD_PAYLOAD_14) + len(BAD_PAYLOAD_15) + len(BAD_PAYLOAD_16) + len(BAD_PAYLOAD_SCAN)
     for v in bad:
         got = Decoder().feed(bytes.fromhex(v["frame"]))
         assert len(got) == 1, v["name"]
@@ -685,6 +685,36 @@ def test_update_messages():
                  (T.FLASH_READ, {"offset": UPD_END, "length": 1}), (T.UPDATE_GET, {"size": 0})):
         with pytest.raises(OprotoError):
             encode_payload(t, f)
+
+
+# ctl-scan: SCAN_CTL (0xD8) and SCAN_STATE (0xD9), cap bit 22
+SPECS_SCAN = [
+    ("scan_ctl", T.SCAN_CTL, 66, {"action": 1, "kind": 0, "dir": 1}),
+    ("scan_state", T.SCAN_STATE, 0, {"state": 2, "kind": 1, "stop": 0, "flags": 1, "mem": 12, "hz": 145500000}),
+]
+BAD_PAYLOAD_SCAN = [
+    ("scan_ctl_action", "bad_value", T.SCAN_CTL, bytes((3, 0, 0))),
+    ("scan_ctl_dir", "bad_value", T.SCAN_CTL, bytes((1, 0, 2))),
+    ("scan_ctl_short", "bad_length", T.SCAN_CTL, bytes(2)),
+    ("scan_state_stop", "bad_value", T.SCAN_STATE, struct.pack("<BBBBHI", 0, 0, 5, 0, 0, 0)),
+]
+
+
+def test_scan_ctl():
+    from pmr171.oproto import CAP_SCAN
+    assert (T.SCAN_CTL, T.SCAN_STATE, CAP_SCAN) == (0xD8, 0xD9, 1 << 22)
+    assert encode_payload(T.SCAN_CTL, SPECS_SCAN[0][3]) == bytes((1, 0, 1))
+    assert encode_payload(T.SCAN_STATE, SPECS_SCAN[1][3]) == struct.pack("<BBBBHI", 2, 1, 0, 1, 12, 145500000)
+    for n, t, s, f in SPECS_SCAN:
+        got = Decoder().feed(encode(t, s, f))
+        assert len(got) == 1 and got[0][:2] == (int(t), s) and decode_payload(t, got[0][2]) == f, n
+    assert needs_control(T.SCAN_CTL, {"action": 1}) and needs_control(T.SCAN_CTL, {"action": 2})
+    assert not needs_control(T.SCAN_CTL, {"action": 0}) and not needs_control(T.SCAN_STATE, {})
+    for n, e, t, p in BAD_PAYLOAD_SCAN:
+        with pytest.raises(OprotoError):
+            decode_payload(t, p)
+    names = {v["name"] for v in _vectors()}
+    assert {"scan_ctl", "scan_state", "scan_ctl_action", "scan_ctl_dir", "scan_ctl_short", "scan_state_stop"} <= names
 
 
 def test_one_version():

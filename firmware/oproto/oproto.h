@@ -62,6 +62,7 @@ enum oproto_type {
     OP_TUNER_MEM = 0xA7, OP_TUNER_MEM_CLEAR = 0xAF,   /* tuner-link-mem */
     OP_TUNER_STATE = 0xA8,
     OP_NOISE_STATE = 0xA9,
+    OP_SCAN_CTL = 0xD8, OP_SCAN_STATE = 0xD9,   /* ctl-scan */
     OP_SAT_LIST = 0xAA, OP_SAT_SET = 0xAB, OP_SAT_CLEAR = 0xAC, OP_SAT_CTL = 0xAD, OP_SAT_STATE = 0xAE,
     OP_SSTV_ROW = 0xB0, OP_SSTV_SEND = 0xB1, OP_SSTV_PUT = 0xB2, OP_SSTV_TX = 0xB3,
     OP_WEFAX_LINE = 0xB4, OP_WEFAX_STATE = 0xB5,
@@ -335,6 +336,8 @@ struct oproto_msg {
         struct { uint8_t answer, why; } fw_update;   /* FW_UPDATE_STATE (fwupdate.h fu_answer, fu_why) */
         struct { uint8_t state, band; uint16_t swr_x100, readings; uint8_t end; } tuner_state;   /* TUNER_STATE */
         struct { uint8_t flags, nr_type; uint32_t nb_pulses; uint16_t notch_hz, notch_bw_hz; } noise_state;   /* NOISE_STATE */
+        struct { uint8_t action, kind, dir; } scan_ctl;   /* SCAN_CTL */
+        struct { uint8_t state, kind, stop, flags; uint16_t mem; uint32_t hz; } scan_state;   /* SCAN_STATE */
         struct { bool ask; uint8_t n; struct { uint8_t present, name_len; uint32_t cat, epoch_s; const uint8_t *name; } slot[OPROTO_SAT_SLOTS]; } sat_list;   /* SAT_LIST (ask: a client's) */
         struct { uint8_t slot, name_len; const uint8_t *name, *l1, *l2; } sat_set;   /* SAT_SET: l1, l2 69 bytes each */
         struct { uint8_t slot; } sat_clear;   /* SAT_CLEAR */
@@ -454,6 +457,21 @@ enum { OPROTO_VFO_SWAP = 0, OPROTO_VFO_A = 1, OPROTO_VFO_B = 2, OPROTO_VFO_COPY 
        OPROTO_VFO_RIT = 5, OPROTO_VFO_XIT = 6, OPROTO_VFO_ACTION_MAX = 6 };
 #define OPROTO_VFO_OFFSET_MAX   1200   /* RIT and XIT, Hz: uikeys.h UK_RX_MAX_HZ */
 int oproto_vfo_ctl_check(uint8_t action, int16_t value);   /* 0: VFO_CTL's action and value hold */
+/* Scans (ctl-scan, cap bit 22). SCAN_CTL (0xD8, control but a stop)
+   u8 action (0 stop, 1 start, 2 skip), u8 kind (0 as the keys, 1 the band, 2 the channels), u8 dir (0 up, 1 down):
+   the radio acts as its own scan keys (chanui_link_scan). SCAN_STATE (0xD9) pushed on a change: u8 state (0 idle,
+   1 scanning, 2 held on a signal), u8 kind (0 band, 1 channels), u8 stop (why the last scan ended: scan.h's
+   enum scan_stop), u8 flags (bit 0 on the priority channel), u16 channel (0xFFFF none), u32 Hz. */
+#define OPROTO_CAP_SCAN         (1u << 22)
+#define OPROTO_SCAN_CTL_LEN     3u
+#define OPROTO_SCAN_STATE_LEN   10u
+#define OPROTO_SCAN_STOP        0u
+#define OPROTO_SCAN_START       1u
+#define OPROTO_SCAN_SKIP        2u
+#define OPROTO_SCAN_KEYS        0u
+#define OPROTO_SCAN_BAND        1u
+#define OPROTO_SCAN_CHANNELS    2u
+#define OPROTO_SCAN_STOP_MAX    4u
 #define OPROTO_NOISE_NR         0x01u
 #define OPROTO_NOISE_NB         0x02u
 #define OPROTO_NOISE_AUTO_NOTCH 0x04u

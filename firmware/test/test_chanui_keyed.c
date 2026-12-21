@@ -1088,6 +1088,31 @@ static void k_poweroff_vfo(void)   /* row 14: powering off in the VFO state chan
     Pmr171ChanUi_PowerOff();
     CHECK(df.tune_new == VFO_HZ && n_tones + n_power + n_split == n);
 }
+static void k_link_scan_no(void)   /* ctl-scan: nothing to stop or skip, and the starts the radio's keys would not make */
+{
+    setup(true);
+    CHECK(Pmr171ChanUi_LinkScan(CUI_LS_STOP, 0, 0) == 0 && Pmr171ChanUi_LinkScan(CUI_LS_SKIP, 0, 0) == 0 && !cui.scanning);
+    CHECK(Pmr171ChanUi_LinkScan(CUI_LS_START, CUI_LS_BAND, 0) == -1 && !cui.scanning);   /* channel mode: the channels only */
+    want_put(W_FULL, 9, 0, W_NO_MODE);
+    CHECK(Pmr171ChanUi_LinkScan(CUI_LS_START, CUI_LS_KEYS, 0) == -1 && !cui.scanning && want.set);
+}
+static void k_link_scan(void)   /* ctl-scan: SCAN_CTL's start and stop, and what SCAN_STATE tells */
+{
+    uint8_t st, kind, stop, fl; uint16_t mem; uint32_t hz;
+    setup(false);
+    row9();
+    CHECK(Pmr171ChanUi_LinkScan(CUI_LS_START, CUI_LS_CHANNELS, 1) == 0 && cui.scan_chan == 1 && cui.scan_dir == -1);
+    mem_to(false, 5, 9);
+    ads.fm_conf.squelched = false; sm.s_count = 40;                 /* 9 heard */
+    for (int i = 0; i < 1000 && cui_scan.phase != SCAN_HOLD; i++) tick();
+    Pmr171ChanUi_ScanInfo(&st, &kind, &stop, &fl, &mem, &hz);
+    CHECK(st == 2 && kind == 1 && stop == SCAN_STOP_NONE && mem == 9 && hz == 147000000u);
+    CHECK(Pmr171ChanUi_LinkScan(CUI_LS_START, CUI_LS_KEYS, 0) == -1);   /* one runs */
+    CHECK(Pmr171ChanUi_LinkScan(CUI_LS_STOP, 0, 0) == 0);
+    tick(); tick();
+    Pmr171ChanUi_ScanInfo(&st, &kind, &stop, &fl, &mem, &hz);
+    CHECK(!cui.scanning && st == 0 && stop == SCAN_STOP_KEY && hz == 147000000u && cui.on == 9);
+}
 static void k_scan_fail(void)   /* review-260f 1: a memory scan from the VFO that finds nothing keeps no snapshot */
 {
     setup2(false);
@@ -2328,6 +2353,8 @@ int main(void)
     run("recall-follow-4: two keyed moves, then a refusal", k_move_keyed_twice);
     run("recall-follow-3: a keyed move ChangeFrequency took at another dial", k_move_keyed_other_dial);
     run("recall-follow-2: a re-key before the RX apply", k_move_keyed_rekey);
+    run("ctl-scan: the link's start, its hold and stop", k_link_scan);
+    run("ctl-scan: the link's starts refused", k_link_scan_no);
     run("review-260f 1: a memory scan from the VFO finds nothing", k_scan_fail);
     run("review-260g 2: the autosave on a channel, the VFO's own", k_autosave);
     run("review-260g 1: power-off in a memory scan from the VFO", k_poweroff_scan);

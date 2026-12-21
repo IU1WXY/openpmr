@@ -40,6 +40,8 @@ static bool RadioManagement_IsTxDisabled(void) { return false; }
 static uint8_t RadioManagement_PowerStepSet(void) { return 0; }
 static uint8_t RadioManagement_PowerStepUse(uint8_t s) { return s; }
 static uint8_t RadioManagement_PowerStepTopIn(int fm) { (void)fm; return 0; }
+static int ab_wait;
+static int Pmr171ChanUi_AbBusy(void) { return ab_wait; }   /* a scan, or a request not yet applied */
 static bool Pmr171PttStop_ProgramWaits(void) { return false; }   /* no carrier and no program's send waits here */
 static bool Pmr171PttStop_Carrier(void) { return false; }
 static int on_air;
@@ -99,6 +101,17 @@ int main(void)
     m.u.vfo_ctl.action = OPROTO_VFO_COPY;
     CHECK(!vfo_ctl(&m, 4) && actions == 0 && last_error == OPE_BUSY);
 
+    ts.ptt_req = false; errors = 0; ab_wait = 1;   /* the radio would refuse a swap or A=B: ERROR 7, split and offsets go on */
+    static const uint8_t moves[] = { OPROTO_VFO_SWAP, OPROTO_VFO_B, OPROTO_VFO_COPY };
+    for (unsigned i = 0; i < sizeof moves; i++) {
+        m.u.vfo_ctl.action = moves[i];
+        CHECK(!vfo_ctl(&m, 6) && last_error == OPE_BUSY && actions == 0 && errors == (int)i + 1);
+    }
+    m.u.vfo_ctl.action = OPROTO_VFO_A;             /* on A already: nothing to refuse */
+    CHECK(vfo_ctl(&m, 6) && actions == 0);
+    m.u.vfo_ctl.action = OPROTO_VFO_SPLIT; m.u.vfo_ctl.value = 1;
+    CHECK(vfo_ctl(&m, 6) && split == 1 && errors == 3);
+    ab_wait = 0; errors = 0;
     ts.ptt_req = false; errors = 0;                /* a carrier on the air (TUNE, a tune, the sweep): every action busy */
     on_air = 1;
     static const uint8_t all[] = { OPROTO_VFO_SWAP, OPROTO_VFO_A, OPROTO_VFO_B, OPROTO_VFO_COPY, OPROTO_VFO_SPLIT, OPROTO_VFO_RIT, OPROTO_VFO_XIT };
