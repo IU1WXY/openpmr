@@ -983,9 +983,12 @@ build/test_tune_glue: test/test_tune_glue.c $(TUNG_SRC) $(TXPRG_SRC) $(MTRG_SRC)
 	@test "$$(grep -c 'auto_start(uint32_t' build/tuneglue_start.c)" = 1 || { echo "tune glue: auto_start not found in $(TUNG_SRC)"; exit 1; }
 	@test "$$(grep -c rly_forget build/tuneglue_start.c)" = 1 || { echo "tune glue: start_tune not found in $(TUNG_SRC)"; exit 1; }
 	@test "$$(grep -c Pmr171Tuner_SwrHeld build/tuneglue_in.c)" = 1 || { echo "tune glue: swr_tune's line not found in $(TXPRG_SRC)"; exit 1; }
+	awk '/^#define TUN_SAVE_TRIES/{p=1} p{print} p&&/^static const char \*save_after\(/{q=1} q&&/^}/{exit}' $(TUNG_SRC) > build/tuneglue_save.c
+	@test "$$(grep -c 'return "Tune: match not saved' build/tuneglue_save.c)" = 1 || { echo "tune glue: the record's retry (save_after) not found in $(TUNG_SRC)"; exit 1; }
+	@test "$$(grep -c 'if (!say && save_due(ms))' $(TUNG_SRC))" = 1 || { echo "tune glue: the tick's save_due not found in $(TUNG_SRC)"; exit 1; }
 	grep '^ *Pmr171TxProtect_SwrResult(m->' $(MTRG_SRC) > build/tuneglue_meters.c || true
 	@test "$$(grep -c 'Pmr171TxProtect_SwrResult(.*);$$' build/tuneglue_meters.c)" = 1 || { echo "tune glue: the tune floor's line not found in $(MTRG_SRC)"; exit 1; }
-	$(CC) $(CFLAGS) -Ituner -DSTART='"$(abspath build/tuneglue_start.c)"' -DIN='"$(abspath build/tuneglue_in.c)"' -DMETERS='"$(abspath build/tuneglue_meters.c)"' test/test_tune_glue.c $(ATU) $(TXP) $(TXPR) -o $@ -lm
+	$(CC) $(CFLAGS) -Ituner -DSTART='"$(abspath build/tuneglue_start.c)"' -DIN='"$(abspath build/tuneglue_in.c)"' -DMETERS='"$(abspath build/tuneglue_meters.c)"' -DSAVE='"$(abspath build/tuneglue_save.c)"' test/test_tune_glue.c $(ATU) $(TXP) $(TXPR) -o $@ -lm
 
 # ldpc16 (datac-ldpc): our int16 layered min-sum LDPC decoder for the DATAC
 # modes, checked against codec2's; a block of its own like crypt's
