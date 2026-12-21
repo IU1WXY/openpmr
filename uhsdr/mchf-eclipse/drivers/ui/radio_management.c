@@ -2295,6 +2295,18 @@ void RadioManagement_HandlePttOnOff()
                 Pmr171TxPolicy_RxOnlyRefuse(); // never reached: RadioManagement_Request_TxOn refuses first
                 ts.ptt_req = false;
 #else
+#ifdef PMR171_BOARD
+                // recall-keyed-4 (review-260 R1): a key-up asked during a scan's priority look waits: the next
+                // 10 ms Tick stops the scan on ptt_req and goes back to its own channel at RX, so the key-up goes
+                // out on that channel's frequency, mode and TX row. The mic's PTT, CAT, VOX, keys and apps all key
+                // up here. The hold ends with the scan's stop, on Request_TxOff, or with the mic's PTT let go.
+                if (Pmr171ChanUi_PrioLook())
+                {
+                    held = !(tx_by == TXSW_BY_LINE && Board_PttDahLinePressed() == false);
+                }
+                else
+#endif
+                {
                 RadioManagement_SwitchTxRx(TRX_MODE_TX,false);
 #ifdef PMR171_BOARD
                 // fix-104-1 (#104 review, point 2): while the tuner holds the key-up the request stays, so a held
@@ -2303,6 +2315,7 @@ void RadioManagement_HandlePttOnOff()
                 held = ts.txrx_mode == TRX_MODE_RX && Pmr171Tuner_KeyWaiting()
                        && !(tx_by == TXSW_BY_LINE && Board_PttDahLinePressed() == false);
 #endif
+                }
 #endif
             }
 #ifdef PMR171_BOARD

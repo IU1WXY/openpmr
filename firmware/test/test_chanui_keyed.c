@@ -3,8 +3,10 @@
  * (pmr171_chanui_glue.c, cut out by the Makefile) with the real chanui and channel store; UHSDR's setters
  * are counted stubs. Keyed (TX, or a key-up asked): a channel key or knob step changes no mode, frequency,
  * filter, tone, TX VFO, power or channel, and the refusal shows at RX; BAND held saves nothing; the list
- * close waits for RX and then acts once; CAT 0x42 is refused; a scan stop's retune that comes in TX is
- * applied once at RX. Each case runs in a child process, from the glue's start-up state. */
+ * close waits for RX and then acts once; CAT 0x42 waits for RX and acts once; a scan stop's retune that comes in
+ * TX is applied once at RX, and one that comes with the key-up asked lands at once; a move in TX wins over it; a
+ * real scan's priority look (scan.c, scan_step renamed scan_step_real) goes back to the scan's channel on a key-up
+ * the PTT handler holds (review-260). Each case runs in a child process, from the glue's start-up state. */
 #define _GNU_SOURCE
 #include <stdbool.h>
 #include <stdint.h>
@@ -62,7 +64,14 @@ STUB void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t p) { (v
 STUB uint8_t RadioManagement_PowerStepSet(void) { n_read++; return 0; }   /* read_vfo: a save from the radio */
 STUB void UiDriver_UpdateDisplayAfterParamChange(void) {}
 STUB void Pmr171UiKeys_UncoverClear(int x, int w) { (void)x; (void)w; }
-struct scan_out scan_step(struct scan *s, const struct scan_in *in) { (void)s; last_in = *in; n_step++; return next_out; }
+static bool real_scan;                         /* scan.c's own step */
+struct scan_out scan_step_real(struct scan *s, const struct scan_in *in);
+struct scan_out scan_step(struct scan *s, const struct scan_in *in)
+{
+    last_in = *in; n_step++;
+    if (real_scan) return scan_step_real(s, in);
+    (void)s; return next_out;
+}
 
 #include CKG_DECL
 STUB void scan_begin(bool mem) { (void)mem; }
@@ -176,7 +185,7 @@ static void c_list_close(void)   /* the list up at key-up: closed, its recall on
     tick(); tick(); CHECK(same(b, snap()));
 }
 
-static void c_cat(void)   /* CAT 0x42 keyed: refused, nothing at RX */
+static void c_cat(void)   /* CAT 0x42 keyed: waits, acts once at RX; with the menu up refused */
 {
     setup(false);
     const struct snap a = snap();
@@ -184,10 +193,16 @@ static void c_cat(void)   /* CAT 0x42 keyed: refused, nothing at RX */
     Pmr171ChanUi_CatMode(1); tick(); CHECK(same(a, snap()));
     tx();
     Pmr171ChanUi_CatMode(1); tick(); CHECK(same(a, snap()));
+    tick(); CHECK(same(a, snap()) && cui.state == CUI_VFO);
     rx();
-    tick(); tick(); CHECK(same(a, snap()) && cui.state == CUI_VFO);
-    Pmr171ChanUi_CatMode(1); tick();                               /* at RX it acts */
+    tick();                                                         /* at RX it acts, once */
     CHECK(cui.state == CUI_CHAN && df.tune_new == 146520000u);
+    const struct snap b = snap();
+    tick(); tick(); CHECK(same(b, snap()));
+    ts.menu_mode = 1;
+    Pmr171ChanUi_CatMode(0); tick(); CHECK(same(b, snap()));
+    ts.menu_mode = 0;
+    tick(); CHECK(same(b, snap()) && cui.state == CUI_CHAN);      /* refused, not held */
 }
 
 static void c_scan_stop(void)   /* a PTT stop's retune to the scan's channel in TX: held, applied once at RX */
@@ -217,6 +232,73 @@ static void c_scan_stop(void)   /* a PTT stop's retune to the scan's channel in 
     tick(); tick(); CHECK(same(b, snap()));
 }
 
+static void scan_on(void)   /* a channel scan on 5, as scan_begin leaves it, steps faked */
+{
+    setup(true);
+    sc_mem = 1;
+    chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
+    next_out = (struct scan_out){ .active = true, .mem = 5, .hz = 146520000u };
+    tick();
+}
+static void c_scan_asked(void)   /* the scan's return arrives with the key-up asked: it lands at once, before the switch */
+{
+    scan_on();
+    const struct snap a = snap();
+    asked();
+    next_out = (struct scan_out){ .active = false, .retune = true, .hz = 147000000u, .mode = 2, .mem = 9, .stop = SCAN_STOP_PTT };
+    tick();
+    CHECK(last_in.ptt && !cui.scanning);
+    CHECK(n_mode == a.mode + 1 && ts.dmod_mode == 2 && df.tune_new == 147000000u && cui.on == 9 && ts.ptt_req);
+    const struct snap b = snap();
+    tx(); tick(); CHECK(same(b, snap()));
+    rx(); tick(); tick(); CHECK(same(b, snap()));                  /* not again at RX */
+}
+static void c_scan_moved(void)   /* a move made in TX wins over the scan's held return */
+{
+    scan_on();
+    const struct snap a = snap();
+    tx();
+    next_out = (struct scan_out){ .active = false, .retune = true, .hz = 147000000u, .mode = 2, .mem = 9, .stop = SCAN_STOP_PTT };
+    tick();
+    CHECK(!cui.scanning && df.tune_new == a.hz);
+    df.tune_new = 7100000u;                                         /* the dial, CAT or an app, in TX */
+    Pmr171ChanUi_FreqMoved(146520000u, 7100000u);
+    tick();
+    rx(); tick(); tick();
+    CHECK(df.tune_new == 7100000u && n_mode == a.mode && cui.state == CUI_VFO);
+}
+static bool only5(void *ctx, uint16_t i, struct scan_target *t)
+{
+    (void)ctx;
+    if (i != 5) return false;
+    t->hz = 146520000u; t->mode = 5;
+    return true;
+}
+static void c_prio_look(void)   /* scan.c's own step: a key-up asked in the priority look goes back to 5, TX row on */
+{
+    setup(true);
+    ROM[9].flags |= CHAN_FLAG_TX_OFF;                               /* the priority channel has its TX off */
+    real_scan = true;
+    ts.fm_sql_threshold = 5; ads.fm_conf.squelched = true;          /* nothing heard */
+    struct scan_cfg c;
+    scan_defaults(&c);
+    CHECK(scan_start_memory(&cui_scan, &c, only5, NULL, CHAN_COUNT, 5, now_ms) == 0);
+    const struct scan_target pt = { 147000000u, 2 };
+    scan_set_priority(&cui_scan, &pt);
+    scan_set_priority_mem(&cui_scan, 9);
+    sc_mem = 1; sc_last = SCAN_NO_MEM;
+    chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
+    for (int i = 0; i < 1000 && !cui_scan.on_prio; i++) { CHECK(!Pmr171ChanUi_PrioLook()); tick(); }
+    CHECK(cui_scan.on_prio && Pmr171ChanUi_PrioLook());
+    CHECK(df.tune_new == 147000000u && cui.on == 9 && chanui_tx_off(&cui));   /* a key-up now: the priority row */
+    asked();                                                        /* the PTT handler holds it (test_pttwait) */
+    tick();
+    CHECK(!cui.scanning && !Pmr171ChanUi_PrioLook() && ts.ptt_req);  /* the hold ends: the handler keys */
+    CHECK(df.tune_new == 146520000u && ts.dmod_mode == 5 && cui.on == 5 && !chanui_tx_off(&cui));
+    const struct snap b = snap();
+    tx(); tick(); rx(); tick(); tick();
+    CHECK(same(b, snap()));
+}
 static void c_keys_asked(void)   /* a key in the asked window only: its note waits for RX, drawn once */
 {
     setup(true);
@@ -260,6 +342,9 @@ int main(void)
     run("list close at key-up", c_list_close);
     run("CAT 0x42 keyed", c_cat);
     run("scan PTT stop in TX", c_scan_stop);
+    run("scan return with the key-up asked", c_scan_asked);
+    run("move in TX over the scan return", c_scan_moved);
+    run("priority look, real scan step", c_prio_look);
     printf("test_chanui_keyed: %d failed\n", total);
     return total != 0;
 }

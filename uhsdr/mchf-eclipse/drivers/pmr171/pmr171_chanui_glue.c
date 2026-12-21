@@ -271,6 +271,8 @@ int Pmr171ChanUi_OwnsKeys(void) { return cui_ready && chanui_owns_keys(&cui); }
 
 int Pmr171ChanUi_Scanning(void) { return cui_ready && cui.scanning; }
 
+int Pmr171ChanUi_PrioLook(void) { return cui_ready && cui.scanning && scan_ptt_returns(&cui_scan); }
+
 int Pmr171ChanUi_TxOff(void) { return cui_ready && chanui_tx_off(&cui); }
 
 /* chan-txoff (review-251 F3, review-251b R1/R2): a frequency set outside channel mode's own steps (CAT, Hamlib,
@@ -279,7 +281,8 @@ int Pmr171ChanUi_TxOff(void) { return cui_ready && chanui_tx_off(&cui); }
 static volatile uint8_t moved_left;   /* review-251b R11: a move left channel mode: the poll closes the list */
 void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz)
 {
-    if (cui_ready && !in_recall && chanui_freq_moved(&cui, from_hz, to_hz)) { moved_left = 1; cui_dirty = 1; }
+    /* review-260 R5: a move made in TX wins over a scan stop's retune held for RX */
+    if (cui_ready && !in_recall && chanui_freq_moved(&cui, from_hz, to_hz)) { sc_held.set = 0; moved_left = 1; cui_dirty = 1; }
 }
 
 int Pmr171ChanUi_ListUp(void) { return cui_ready && chanui_in_list(&cui); }
@@ -394,8 +397,10 @@ static void scan_tick(void)
     sc_key = SCAN_KEY_NONE;
     const struct scan_out o = scan_step(&cui_scan, &in);
     if (o.retune) {
-        /* recall-keyed: a PTT stop during a priority look goes back to the scan's channel (scan.c stop); keyed,
-         * that mode and frequency wait for RX, as a recall does */
+        /* recall-keyed: a PTT stop during a priority look goes back to the scan's channel (scan.c stop). In TX that
+         * mode and frequency wait for RX, as a recall does. With the key-up only asked (review-260 R3) they land now,
+         * before the switch: the PTT handler holds a key-up asked during a look (Pmr171ChanUi_PrioLook) until this
+         * stop, so it goes out on the scan's channel, its TX row included. */
         if (ts.txrx_mode == TRX_MODE_TX) { sc_held.hz = o.hz; sc_held.mem = o.mem; sc_held.mode = o.mode; sc_held.set = 1; }
         else scan_retune(o.mem, o.mode, o.hz);
         if (o.active) { chanui_scan_hz(&cui, o.hz); cui_dirty = 1; }   /* the scan line shows it */
@@ -427,7 +432,8 @@ void Pmr171ChanUi_Tick(void)
     }
     /* recall-keyed (review-251b R7): keyed, or a key-up asked, no channel's settings are applied. A step, the list,
      * A/B or CAT's channel mode would set the mode, filter, tones, split and power mid-transmission: the
-     * keys and the knob are dropped, with a note at RX; the list close and a scan stop's retune wait for RX. */
+     * keys and the knob are dropped, with a note at RX; the list close and CAT 0x42 wait for RX. A scan stop's retune
+     * waits only in TX (scan_tick): with the key-up asked it lands before the switch (review-260 R3). */
     const bool keyed = tx || ts.ptt_req;
     if (!keyed && sc_held.set) { sc_held.set = 0; scan_retune(sc_held.mem, sc_held.mode, sc_held.hz); }
     if (keyed && !cui.scanning && (q_tail != q_head || q_turn)) {
@@ -443,10 +449,13 @@ void Pmr171ChanUi_Tick(void)
         if (list_up) list_hide();
         cui_dirty = 1;
     }
-    if (cat_mode_req != 0xFFu) {        /* CAT 0x42 (link-fix): 1 channel mode without the list, 0 VFO mode */
+    /* CAT 0x42 (link-fix): 1 channel mode without the list, 0 VFO mode. Keyed it waits and runs once at RX, the last
+     * one asked (review-260 R2: the client already has its echo); refused with UHSDR's menu up; the rest in
+     * chanui_cat_mode */
+    if (cat_mode_req != 0xFFu && !keyed) {
         const uint8_t want = cat_mode_req;
         cat_mode_req = 0xFFu;
-        if (!keyed && !ts.menu_mode) {  /* refused keyed and with UHSDR's menu up; the rest in chanui_cat_mode */
+        if (!ts.menu_mode) {
             const uint8_t from = cui.state;
             const enum chanui_act a = chanui_cat_mode(&cui, want);
             if (a == CUI_A_ENTER && from == CUI_VFO) save_vfo();   /* as BAND held does before the list */

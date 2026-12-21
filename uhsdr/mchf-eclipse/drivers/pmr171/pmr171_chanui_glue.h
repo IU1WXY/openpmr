@@ -26,6 +26,9 @@ void Pmr171ChanUi_Turn(int32_t detents);
 int  Pmr171ChanUi_OwnsKeys(void);
 int  Pmr171ChanUi_ListUp(void);     /* the channels list is up: only its keys act */
 int  Pmr171ChanUi_Scanning(void);   /* a scan runs: every key and the knob stop or skip it */
+/* recall-keyed-4 (review-260 R1): 1 during a scan's priority look that a PTT stop leaves: the PTT handler holds a
+ * key-up until the next Tick stops the scan and goes back to its own channel */
+int  Pmr171ChanUi_PrioLook(void);
 /* chan-txoff: 1 while the channel in use has its TX row off: every key-up refused (TXR_CHAN_TX_OFF) */
 int  Pmr171ChanUi_TxOff(void);
 void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz);   /* chan-txoff: a CAT, link, dial, band, mode-key or app set,
