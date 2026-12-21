@@ -74,6 +74,7 @@ struct scan_out scan_step(struct scan *s, const struct scan_in *in)
     (void)s; return next_out;
 }
 
+#define PMR171_CHANUI_ALL 0xFFFFu                  /* pmr171_chanui_glue.h */
 #include CKG_DECL
 STUB void scan_begin(bool mem) { (void)mem; }
 STUB void draw(void) { n_draw++; shown = cui_note; cui_note = NULL; }
@@ -555,7 +556,7 @@ static void k_mem_gone(void)   /* review-260d 2: from repeater 9, a stop on 5 em
 {
     setup(true);                                                    /* the VFO saved: USB, power 2, no tone */
     row9();
-    recall(9); cui.cur = 9;
+    key(KEYS_EV_SHORT, KEY_UP); tick();                             /* 5 to 9 at RX */
     CHECK(split_on && ts.fm_subaudible_tone_gen_select == 20 && ts.power_level == CHANUI_POWERS - 4u);
     mem_to(true, 9, 5);
     ROM[5].rx_hz = 0;                                               /* 5 cleared during the scan (USB, the link) */
@@ -564,6 +565,127 @@ static void k_mem_gone(void)   /* review-260d 2: from repeater 9, a stop on 5 em
     CHECK(!keyed_on.split && keyed_on.tone == 0 && keyed_on.power == 2);   /* not 9's split, tone or power */
     CHECK(!keyed_on.txoff && cui.on == CHANUI_ON_NONE);
 }
+
+/* recall-keyed-8: the design's table (docs/reports/recall-keyed-design.md section 5). Made-up values: the VFO on
+ * 145.500 MHz FM, no tone, split off, power level 1 (not 3: 9's stored 2 is level 3); 5: 146.520 RX, 147.120 TX,
+ * tone 12, power 0 ("as VFO"), TX row off; 9: 146.940 simplex, mode 2, tone 20, power 2, TX row on */
+#define VFO_HZ  145500000u
+#define VFO_PWR 1u
+#define MOVE_HZ 146600000u
+static void setup2(bool chan)
+{
+    memset(ROM, 0, sizeof ROM);
+    memset(EXT, 0, sizeof EXT);
+    put(5, 146520000u, 147120000u, DEMOD_FM, 12, 0);
+    ROM[5].flags |= CHAN_FLAG_TX_OFF;
+    put(9, 146940000u, 146940000u, 2, 20, 0);
+    EXT[9][0] = CHANUI_EXT_VERSION; EXT[9][CHANUI_EXT_POWER] = 2u;
+    chan_init(&BE);
+    df.tune_new = VFO_HZ; ts.dmod_mode = DEMOD_FM; ts.power_level = VFO_PWR;
+    ts.fm_subaudible_tone_gen_select = ts.fm_subaudible_tone_det_select = 0;
+    split_on = false; vfo_other.dial_value = 0;
+    rx();
+    tick();
+    if (!chan) return;
+    Pmr171ChanUi_CatMode(1);
+    tick();
+    CHECK(cui.state == CUI_CHAN && cui.cur == 5 && df.tune_new == 146520000u);
+}
+enum { E5, E9, EV, EH, E5W };   /* 5, 9, the VFO's own, HERE (a frequency, split off, the VFO's tone and power), 5 rewritten */
+static bool went(int e, uint32_t here_hz)
+{
+    static const char *const nm[] = { "5", "9", "VFO", "here", "5 rewritten" };
+    const struct { uint32_t hz, txhz, tone; uint8_t mode, power; bool split, txoff; } x[] = {
+        { 146520000u, 147120000u, 12, DEMOD_FM, VFO_PWR, true, true },
+        { 146940000u, 0, 20, 2, CHANUI_POWERS - 2u, false, false },
+        { VFO_HZ, 0, 0, DEMOD_FM, VFO_PWR, false, false },
+        { here_hz, 0, 0, 0xFF, VFO_PWR, false, false },
+        { 146550000u, 147150000u, 12, DEMOD_FM, VFO_PWR, true, true } };
+    const bool ok = keyed_on.n == 1 && keyed_on.hz == x[e].hz && keyed_on.tone == x[e].tone && keyed_on.power == x[e].power
+                    && keyed_on.split == x[e].split && keyed_on.txoff == x[e].txoff && chanui_tx_off(&cui) == x[e].txoff
+                    && (!x[e].split || keyed_on.tx_vfo == x[e].txhz) && (x[e].mode == 0xFF || keyed_on.mode == x[e].mode);
+    if (!ok)
+        printf("    keyed %d: %u/%u tone %u mode %u power %u split %d txoff %d; expected %s\n", keyed_on.n,
+               (unsigned)keyed_on.hz, (unsigned)keyed_on.tx_vfo, (unsigned)keyed_on.tone, keyed_on.mode, keyed_on.power,
+               keyed_on.split, keyed_on.txoff, nm[e]);
+    return ok;
+}
+static void to9(void)     { key(KEYS_EV_SHORT, KEY_UP); tick(); CHECK(cui.on == 9 && df.tune_new == 146940000u); }
+static void g_up(void)    { key(KEYS_EV_SHORT, KEY_UP); }
+static void g_ab(void)    { key(KEYS_EV_SHORT, KEY_AB); }
+static void g_cat1(void)  { Pmr171ChanUi_CatMode(1); }
+static void g_cat0(void)  { Pmr171ChanUi_CatMode(0); }
+static void g_move(void)  { const uint32_t f = df.tune_new; df.tune_new = MOVE_HZ; Pmr171ChanUi_FreqMoved(f, MOVE_HZ); }
+#ifndef CKG_OLD
+static void g_write5(void) { chan_record_t r = *chan_get(5); r.rx_hz = 146550000u; r.tx_hz = 147150000u; CHECK(chan_write_record(5, &r) == 0); Pmr171ChanUi_ChanTouched(5); }
+static void g_del5(void)   { chan_record_t r = *chan_get(5); r.rx_hz = r.tx_hz = 0; CHECK(chan_write_record(5, &r) == 0); Pmr171ChanUi_ChanTouched(5); }
+#endif
+struct krow { const char *name; bool chan; void (*pre)(void); void (*go)(void); int e[3]; };
+static const struct krow KROWS[] = {
+    { "1 step 5 to 9",                 true,  NULL, g_up,   { E9, E5, E5 } },   /* keys are dropped keyed */
+    { "1 step 9 to 5: power 0, the VFO's", true, to9, g_up, { E5, E9, E9 } },
+    { "2 CAT 0x42 1 from the VFO",     false, NULL, g_cat1, { E5, E5, E5 } },
+    { "3 CAT 0x42 0 from 9",           true,  to9,  g_cat0, { EV, EV, EV } },
+    { "3 A/B from 5",                  true,  NULL, g_ab,   { EV, E5, E5 } },
+    { "6 move off 5 (review-260e 1)",  true,  NULL, g_move, { EH, EH, EH } },
+    { "6 move off 9",                  true,  to9,  g_move, { EH, EH, EH } },
+#ifndef CKG_OLD
+    { "12 USB write of 5 in use",      true,  NULL, g_write5, { E5W, E5W, E5W } },
+    { "12 USB delete of 5 in use",     true,  NULL, g_del5, { E9, E9, E9 } },
+#endif
+};
+static const struct krow *KR;
+static int KT;   /* 0 done at RX, then a key-up; 1 done with the key-up asked; 2 done in TX, unkey, a key-up */
+static void t_krow(void)
+{
+    setup2(KR->chan);
+    if (KR->pre) KR->pre();
+    if (KT == 0) { KR->go(); tick(); key_up(); }
+    else if (KT == 1) { keyed_on.n = 0; asked(); KR->go(); ptt_pass(); tick(); ptt_pass(); }
+    else { tx(); KR->go(); tick(); rx(); key_up(); }
+    CHECK(went(KR->e[KT], MOVE_HZ));
+}
+static void k_scan_start_named(void)   /* review-260e 2: a scan started with 9 applied in the VFO state keeps the VFO's own */
+{
+    setup2(false);
+    mem_to(false, 5, 9);
+    key_up();
+    CHECK(went(E9, 0) && cui.state == CUI_VFO);
+    rx(); real_scan = false;
+    act(CUI_A_SCAN_BAND);                                           /* scan_begin is cut out: the glue's own start step */
+    g_move(); tick(); key_up();
+    CHECK(went(EH, MOVE_HZ));
+}
+static void k_vfo_stop_saves(void)   /* review-260e 3: after a VFO-mode stop on 9, BAND held and CAT 0x42 1 save nothing of 9's */
+{
+    setup2(false);
+    mem_to(false, 5, 9);
+    key_up();
+    CHECK(went(E9, 0) && cui.state == CUI_VFO);
+    rx(); real_scan = false;
+    key(KEYS_EV_LONG, KEY_BAND); tick();                            /* the list */
+    key(KEYS_EV_SHORT, KEY_LEFT); tick();                           /* closed */
+    g_cat1(); tick(); g_cat0(); tick();                             /* channel mode and back: the VFO's own */
+    key_up();
+    CHECK(went(EV, 0));
+}
+#ifndef CKG_OLD
+static void k_poweroff(void)   /* row 14: powering off on 9: the saves see the VFO's own, no channel named */
+{
+    setup2(true);
+    to9();
+    Pmr171ChanUi_PowerOff();
+    CHECK(df.tune_new == VFO_HZ && ts.dmod_mode == DEMOD_FM && ts.fm_subaudible_tone_gen_select == 0);
+    CHECK(ts.power_level == VFO_PWR && !split_on && cui.on == CHANUI_ON_NONE && !chanui_tx_off(&cui));
+}
+static void k_poweroff_vfo(void)   /* row 14: powering off in the VFO state changes nothing */
+{
+    setup2(false);
+    const uint32_t n = n_tones + n_power + n_split;
+    Pmr171ChanUi_PowerOff();
+    CHECK(df.tune_new == VFO_HZ && n_tones + n_power + n_split == n);
+}
+#endif
 
 static int total;
 static void run(const char *name, void (*fn)(void))
@@ -600,6 +722,20 @@ int main(void)
     run("handler: memory scan from the VFO", k_mem_vfo);
     run("handler: memory scan from channel mode", k_mem_chan);
     run("handler: memory scan, a channel emptied", k_mem_gone);
+    static const char *const tn[] = { "at RX", "key-up asked", "in TX" };
+    static char names[sizeof KROWS / sizeof KROWS[0]][3][80];
+    for (unsigned i = 0; i < sizeof KROWS / sizeof KROWS[0]; i++)
+        for (int t = 0; t < 3; t++) {
+            KR = &KROWS[i]; KT = t;
+            snprintf(names[i][t], sizeof names[i][t], "table: %s, %s", KROWS[i].name, tn[t]);
+            run(names[i][t], t_krow);
+        }
+    run("review-260e 2: a scan started on 9 in the VFO state", k_scan_start_named);
+    run("review-260e 3: BAND held and 0x42 after a VFO-mode stop", k_vfo_stop_saves);
+#ifndef CKG_OLD
+    run("power-off on 9", k_poweroff);
+    run("power-off in the VFO state", k_poweroff_vfo);
+#endif
     printf("test_chanui_keyed: %d failed\n", total);
     return total != 0;
 }

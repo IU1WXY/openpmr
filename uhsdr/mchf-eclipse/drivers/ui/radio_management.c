@@ -769,6 +769,10 @@ bool RadioManagement_Tune(bool tune)
     {
         return false; // tune is TX
     }
+    if (tune && Pmr171ChanUi_KeyUpWait())
+    {
+        return false; // recall-keyed-8: a scan, or a channel request not yet applied, as the PTT handler holds a key-up
+    }
 #endif
     bool retval = tune;
     const bool may_tune = RadioManagement_IsTxDisabled() == false &&  (ts.dmod_mode != DEMOD_SAM);

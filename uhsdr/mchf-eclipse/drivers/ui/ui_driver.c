@@ -5414,6 +5414,9 @@ static bool UiDriver_SaveConfiguration()
 /* The settings as the power-off save writes them, for a restart that skips it (pmr171_fwupdate_glue.c). */
 void UiDriver_SaveForRestart(void)
 {
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+	Pmr171ChanUi_PowerOff();   // recall-keyed-8: never a channel's settings saved as the VFO's
+#endif
 	UiDriver_SaveConfiguration();
 	UiConfiguration_SaveEepromValues();
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
@@ -5441,6 +5444,9 @@ static void UiDriver_PowerDownCleanup(bool saveConfiguration)
 
 	if (saveConfiguration)
 	{
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+		Pmr171ChanUi_PowerOff();   // recall-keyed-8: never a channel's settings saved as the VFO's
+#endif
 		UiDriver_SaveConfiguration();
 	}
 	else

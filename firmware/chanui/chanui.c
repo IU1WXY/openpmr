@@ -288,7 +288,7 @@ void chanui_init(struct chanui *u, uint16_t count)
     u->count = count;
     u->scan_dir = 1;
     u->on = CHANUI_ON_NONE;
-    u->on_scan = 0;
+    u->scan_on = CHANUI_ON_NONE;
 }
 
 void chanui_set_vfo(struct chanui *u, const struct chanui_vfo *v) { u->vfo = *v; }
@@ -303,7 +303,7 @@ void chanui_scan_state(struct chanui *u, bool scanning, uint8_t stop, uint16_t m
 {
     u->scanning = scanning;
     u->last_stop = stop;
-    if (!scanning) u->scan_hz = 0;
+    if (!scanning) { u->scan_hz = 0; u->scan_on = CHANUI_ON_NONE; }
     if (mem != SCAN_NO_MEM && mem < u->count) u->cur = mem;
 }
 
@@ -697,12 +697,11 @@ void chanui_list_row(uint16_t idx, struct chanui_row *w)
 }
 
 /* chan-txoff (chanui.h) */
-void chanui_set_on(struct chanui *u, uint16_t idx) { u->on = idx < u->count ? idx : CHANUI_ON_NONE; u->on_scan = 0; }
-void chanui_scan_on(struct chanui *u, uint16_t idx) { chanui_set_on(u, idx); u->on_scan = u->on != CHANUI_ON_NONE; }
+void chanui_set_on(struct chanui *u, uint16_t idx) { u->on = idx < u->count ? idx : CHANUI_ON_NONE; }
+void chanui_scan_on(struct chanui *u, uint16_t idx) { u->scan_on = idx < u->count ? idx : CHANUI_ON_NONE; }
 bool chanui_freq_moved(struct chanui *u, uint32_t from_hz, uint32_t to_hz)
 {
-    if (u->scanning || from_hz == to_hz) return false;
-    chanui_set_on(u, CHANUI_ON_NONE);
+    if (u->scanning || from_hz == to_hz) return false;   /* recall-keyed-8: `on` is the glue's apply's own */
     /* review-251b R11 (the owner, 21 Dec 2026): channel mode, its menu, pick, name entry or list with it, gives way
      * to VFO mode at the new frequency, as A/B leaves it; a list opened from the VFO stays up */
     if (u->list ? u->list_from != CUI_CHAN : u->state == CUI_VFO) return false;
@@ -713,8 +712,20 @@ bool chanui_freq_moved(struct chanui *u, uint32_t from_hz, uint32_t to_hz)
     return true;
 }
 
-bool chanui_tx_off(const struct chanui *u)
+static bool row_off(const struct chanui *u, uint16_t i)
 {
-    if ((u->state == CUI_VFO && !u->on_scan) || u->on >= u->count || !chanui_in_use(u->on)) return false;
-    return (chan_get(u->on)->flags & CHAN_FLAG_TX_OFF) != 0;
+    return i < u->count && chanui_in_use(i) && (chan_get(i)->flags & CHAN_FLAG_TX_OFF) != 0;
+}
+bool chanui_tx_off(const struct chanui *u) { return row_off(u, u->on) || (u->scanning && row_off(u, u->scan_on)); }
+
+uint16_t chanui_gone(struct chanui *u)
+{
+    if (u->state == CUI_VFO || u->list) return CHANUI_ON_NONE;
+    u->renaming = 0;
+    u->confirm = 0;
+    const int n = chanui_next(u->cur, 1, u->count);
+    if (n < 0) { u->state = CUI_VFO; return CHANUI_ON_NONE; }
+    u->cur = (uint16_t)n;
+    u->state = CUI_CHAN;
+    return u->cur;
 }
