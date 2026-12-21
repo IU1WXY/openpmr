@@ -209,7 +209,7 @@ def link_guard(data: bytes, tx: bool) -> int:
 
 
 RIG_ARGS = {"F": 1, "f": 0, "M": 2, "m": 0, "V": 1, "v": 0, "S": 2, "s": 0, "t": 0, "T": 1, "l": 1, "L": 2, "u": 1,
-            "U": 2}
+            "U": 2, "G": 1}
 RIG_LEVELS_READ = {"STRENGTH", "RAWSTR", "RFPOWER", "RFPOWER_METER", "SWR"}   # `l`: reads only
 
 
@@ -229,6 +229,8 @@ def rig_guard(args, tx: bool) -> None:
             raise Refused("rigctl L: only RFPOWER, above 0 and at most 1")
         if c in "uU" and args[i + 1] != "TUNER" or c == "U" and args[i + 2] not in ("0", "1"):
             raise Refused("rigctl u/U: only TUNER, set 0 or 1 (CAT 0x21 d0 0/1, a short TUNE press)")
+        if c == "G" and args[i + 1] != "TOGGLE":
+            raise Refused("rigctl G: only TOGGLE (R15: the driver has no vfo_op)")
         if c == "T" and args[i + 1] != "0" and not (tx and args[i + 1] == "1"):
             raise Refused("rigctl T 1 keys TX: only with --tx")
         i += 1 + n
@@ -382,6 +384,18 @@ class Rig:
         if p.returncode != 0:
             raise LinkLost(f"rigctl exit {p.returncode}: {(p.stderr or '').strip()[-120:]}")
         return p.stdout.split()
+
+    def answer(self, *args):
+        """rigctl's exit, stdout and stderr, for a command whose error is the answer (R15)."""
+        args = [str(a) for a in args]
+        rig_guard(args, self.tx)
+        argv = ["rigctl", "-m", str(self.model), "-r", self.path, "-s", "115200"] + args
+        try:
+            p = self.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            raise LinkLost("rigctl took over 30 s")
+        return p.returncode, p.stdout or "", p.stderr or ""
 
 
 def nm_sized(elf):
@@ -2234,9 +2248,8 @@ def row_R12(ctx):
     """The CAT commands no other row sends (remote-ctl-plan gap 3): 0x0F mic, 0x10 compression, 0x11 bass, 0x12
     treble by 0x2E (bytes 2-5); 0x19 NR, 0x1A NB by 0x0B d12 (NR on 1, else NB on 2, else 0: cat_status.c); 0x18
     put back on the filter path 0x0B d15 shows (the firmware takes path d0 - 1); 0x27, 0x53, 0x66 and 0xF0 replies;
-    broadcast FM 0x02-0x05, which ours echoes or drops and never acts on, with 0x0B d0-d16 unchanged. Not sent:
-    0x1D (needs a band-to-frequency table), 0x22 (its wire-to-code order, cat_dispatch.h, not traced here), 0x39
-    (its 512-byte reply is no CAT frame this runner parses)."""
+    broadcast FM 0x02-0x05, which ours echoes or drops and never acts on, with 0x0B d0-d16 unchanged. Not sent
+    here: 0x1D and 0x22 (R13, R14 send them), 0x39 (its 512-byte reply is no CAT frame this runner parses)."""
     with ctx.cat() as c:
         ok, n = cat_sweep(ctx, c, GAP_LEVELS)
         s0 = c.status()["raw"]
@@ -2284,13 +2297,95 @@ def row_R12(ctx):
         b1 = c.status()["raw"]
         same = b1[:17] == b0[:17]
         ok, n = ok + bool(ctx.rec("cat", "broadcast FM: 0x0B d0-d16 unchanged", b0[:17].hex(), b1[:17].hex(), same)), n + 1
-    for cmd, why in ((0x1D, "needs a band-to-frequency table"), (0x22, "wire-to-code order not traced here"),
+    for cmd, why in ((0x1D, "R13 sends it"), (0x22, "R14 sends it"),
                      (0x39, "512-byte reply: not a CAT frame this runner parses")):
         ctx.rec("cat", f"0x{cmd:02X}", "", "", None, f"not sent: {why}")
     return ok == n and ctx.fails == 0, f"{ok}/{n} checks of the CAT gap commands, restored"
 
 
-ROWS = {"R10": row_R10, "R11": row_R11, "R12": row_R12, "R9": row_R9, "R1": row_R1, "R2": row_R2, "R3": row_R3, "R4": row_R4, "R7": row_R7, "R8": row_R8, "L1": row_L1,
+# --- R13-R15: the plan's last CAT gaps (0x1D band, 0x22 span) and Hamlib's G TOGGLE ---------------------------
+# 0x1D d0 -> the stock band (cat_band_from_wire, cat_dispatch.c:52-75: 1-11 are bands 0-10, 12-13 as sent, the rest
+# none) -> UHSDR's band (glue_set_band, pmr171_cat_glue.c: 0 is 160 m, else band - 1). The edges: the union of
+# radio_management.c's region rows for that band. UiDriver_SelectBandMemory loads the band's memory, pulled into the
+# band unless OUT-BAND-EN is on (off by default).
+BAND_WIRE = {1: (1800000, 2000000), 2: (3500000, 4000000), 3: (5250000, 5450000), 4: (7000000, 7300000),
+             5: (10100000, 10150000), 6: (14000000, 14350000), 7: (18068000, 18168000), 8: (21000000, 21450000),
+             9: (24890000, 24990000), 10: (28000000, 29700000), 11: (50000000, 54000000),
+             12: (144000000, 148000000), 13: (430000000, 450000000)}
+BAND_NONE = (0, 14, 255)         # no band for the PMR-171 (4 m, stock band 11, can't be reached): nothing changes
+SPAN_CODES = 6                   # 0x22 d0 0-5: 48 kHz >> code (cat_span_hz); past 5 clamped to 5 (cat_dispatch.c:286)
+SPAN_D16 = 16                    # 0x0B d16 reads 5 - code (cat_status.c:25, the glue's span_code = sd.magnify)
+TOGGLE_ANSWER = "Feature not available"   # rig_vfo_op's -11: vfo_op is NULL (catsim, Hamlib 08f351a5d)
+
+
+def row_R13(ctx):
+    """0x1D band: wire 1-13, each read by 0x0B VFO A inside that band (and the probe's dial equal to it with
+    --elf); 0, 14 and 255 select nothing, VFO A unchanged; then the start frequency and mode put back. Never keys,
+    so the plan's "ignored in TX" is not checked here."""
+    s0 = ctx.cat_status()
+    ok = n = 0
+    try:
+        with ctx.cat() as c:
+            for w, (lo, hi) in BAND_WIRE.items():
+                echo = c.send(0x1D, bytes([w]))
+                s = c.status()
+                dial = ctx.probe_read("dial")
+                good = echo is not None and lo <= s["fa"] <= hi and s["tx"] == 0 and dial in (None, s["fa"])
+                ok, n = ok + bool(ctx.rec("cat", "0x1D band, 0x0B VFO A; probe dial", w,
+                                          f"{s['fa']}; {'' if dial is None else dial}", good,
+                                          f"want {lo}-{hi}")), n + 1
+            c.send(0x09, struct.pack(">II", s0["fa"], s0["fb"]))
+            before = c.status()["fa"]
+            for w in BAND_NONE:
+                echo = c.send(0x1D, bytes([w]))
+                got = c.status()["fa"]
+                ok, n = ok + bool(ctx.rec("cat", "0x1D no band, 0x0B VFO A", w, got,
+                                          echo is not None and got == before, f"want {before}, unchanged")), n + 1
+    finally:
+        restore(ctx, s0)
+        s = ctx.cat_status()
+        ctx.rec("cat", "frequency and mode restored", f"{s0['fa']} {s0['mode_a']}", f"{s['fa']} {s['mode_a']}",
+                s["fa"] == s0["fa"] and s["mode_a"] == s0["mode_a"])
+    return ok == n and ctx.fails == 0, f"{ok}/{n} band selects, frequency and mode restored"
+
+
+def row_R14(ctx):
+    """0x22 span: d0 0-5 and 6, 9 (clamped to 5), each read by 0x0B d16 (5 - code); 0x2E byte 14 logged, not
+    checked (no writer of it on the radio side was found, so its read-back is not known); the start code back."""
+    ok = n = 0
+    with ctx.cat() as c:
+        code0 = SPAN_CODES - 1 - min(c.status()["raw"][SPAN_D16], SPAN_CODES - 1)
+        try:
+            for d in list(range(SPAN_CODES)) + [6, 9]:
+                echo = c.send(0x22, bytes([d]))
+                got = c.status()["raw"][SPAN_D16]
+                want = SPAN_CODES - 1 - min(d, SPAN_CODES - 1)
+                p14 = params(c)[14]
+                ok, n = ok + bool(ctx.rec("cat", "0x22 span, 0x0B d16", d, got, echo is not None and got == want,
+                                          f"want {want} ({48000 >> min(d, 5)} Hz); 0x2E byte 14 {p14}, "
+                                          "not checked")), n + 1
+        finally:
+            c.send(0x22, bytes([code0]))
+            back = SPAN_CODES - 1 - c.status()["raw"][SPAN_D16]
+            ctx.rec("cat", "span restored", code0, back, back == code0)
+    return ok == n and ctx.fails == 0, f"{ok}/{n} span codes, code {code0} restored"
+
+
+def row_R15(ctx):
+    """Hamlib's G TOGGLE: the caps list RIG_OP_TOGGLE but the driver has no vfo_op, so Hamlib answers "Feature
+    not available" without a frame (catsim). Logs rigctl's answer; wants that answer and 0x0B's VFO, A and B
+    unchanged."""
+    s0 = ctx.cat_status()
+    rc, out, err = ctx.rig.answer("G", "TOGGLE")
+    s1 = ctx.cat_status()
+    text = " ".join((out + " " + err).split())
+    good = TOGGLE_ANSWER in text and s1["raw"][3:12] == s0["raw"][3:12]
+    ctx.rec("rig", "G TOGGLE; 0x0B A, B, VFO", "", f"exit {rc}: {text[-100:]}", good,
+            f"want {TOGGLE_ANSWER!r}, 0x0B d3-d11 unchanged")
+    return good and ctx.fails == 0, f"rigctl G TOGGLE: exit {rc}, {'unchanged' if good else 'see the CSV'}"
+
+
+ROWS = {"R13": row_R13, "R14": row_R14, "R15": row_R15, "R10": row_R10, "R11": row_R11, "R12": row_R12, "R9": row_R9, "R1": row_R1, "R2": row_R2, "R3": row_R3, "R4": row_R4, "R7": row_R7, "R8": row_R8, "L1": row_L1,
         "L2": row_L2, "L3": row_L3, "L6": row_L6, "L7": row_L7, "L8": row_L8,
         "R5": row_R5, "R6": row_R6, "L4": row_L4, "L5": row_L5,
         "T1": row_T1, "T2": row_T2, "T3": row_T3, "T4": row_T4, "T5": row_T5, "X": row_X}

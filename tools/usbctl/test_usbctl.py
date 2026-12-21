@@ -53,6 +53,7 @@ class FakeRadio:
         self.rit = self.xit = 0
         self.smeter, self.rfpower, self.tuner, self.blind_tuner = 18, 0.05, 1, False   # R10, R11
         self.nr, self.nb, self.filt, self.model, self.ident = False, False, 2, 3, b"OPMR\x01"   # R11, R12
+        self.span, self.band_ignored, self.span_inverted, self.toggle_acts = 2, False, False, False   # R13-R15
         self.hms, self.resets, self.down_until, self.never_back, self.level_fault = (12, 0, 0), 0, 0.0, False, False
 
     # --- TX
@@ -105,6 +106,7 @@ class FakeRadio:
         s[18:21] = bytes(self.hms)
         s[12], s[15] = 1 if self.nr else 2 if self.nb else 0, self.filt
         s[21] = self.tuner << 6 if self.ident else 0
+        s[16] = self.span if self.span_inverted else 5 - self.span
         return bytes(s)
 
     def write(self, data):
@@ -156,6 +158,10 @@ class FakeRadio:
                 setattr(self, "nr" if cmd == 0x19 else "nb", d[0] != 0)
         elif cmd == 0x18:
             self.filt = min(max(d[0], 1), 87)   # the next path from d0 - 1 up: every path applies here
+        elif cmd == 0x1D and d[0] in U.BAND_WIRE and not self.band_ignored:
+            self.fa = U.BAND_WIRE[d[0]][0] + 25000   # the band's memory, inside the band
+        elif cmd == 0x22:
+            self.span = min(d[0], 5)
         elif cmd == 0x21 and d[0] in (0, 1):
             self.tuner ^= 1                  # a short TUNE press toggles, whatever d0 says
         if cmd in (0x41, 0x44):
@@ -199,7 +205,7 @@ class FakeRadio:
     def rigctl_rx(self, argv, **kw):
         """rigctl with the patched driver: one process, one argv; U TUNER presses only to change the state
         (blind_tuner: the old driver, which pressed on every set, as radio-hamlib-1 row 8 found)."""
-        a, out, i = argv[7:], [], 0
+        a, out, err, i = argv[7:], [], [], 0
         while i < len(a):
             c = a[i]
             if c == "l":
@@ -215,10 +221,15 @@ class FakeRadio:
                     self.tuner ^= 1
             elif c == "t":
                 out.append(str(int(self.tx)))
+            elif c == "G":
+                if self.toggle_acts:
+                    self.vfo_b ^= 1
+                else:
+                    err.append("vfo_op: error = Feature not available")
             else:
                 raise AssertionError(c)
             i += 1 + U.RIG_ARGS[c]
-        return U.subprocess.CompletedProcess(argv, 0, "\n".join(out) + "\n", "")
+        return U.subprocess.CompletedProcess(argv, 0, "\n".join(out) + "\n", "\n".join(err))
 
     def state(self):
         return struct.pack("<IIBBHHBhh", self.fa, self.fa, U.CAT_TO_LINK.get(self.ma, 6), 0, 2400, 0, self.step,
@@ -405,7 +416,7 @@ def test_level_and_tuner_guards():
             U.cat_guard(U.cat_frame(cmd, data), tx=False)
 
 
-@pytest.mark.parametrize("row", ["R10", "R11", "R12"])
+@pytest.mark.parametrize("row", ["R10", "R11", "R12", "R13", "R14", "R15"])
 def test_level_rows_pass(rig, row):
     radio, run = rig
     radio.nr, radio.step = True, 7
@@ -1132,3 +1143,30 @@ def test_lost_0x0b_reply_recorded(rig, tmp_path, drops, code, seen):
     assert ("LinkLost" in out) == (drops == 2), out       # one lost reply no longer ends the row
     frames = next(run_dir.glob("R1-*.frames.jsonl")).read_text()
     assert '"path": "cat", "dir": "out", "cmd": 11' in frames and '"run_t"' in frames
+
+
+def test_band_span_toggle_restored_and_guarded(rig):
+    assert sorted(U.BAND_WIRE) == list(range(1, 14)) and all(lo < hi for lo, hi in U.BAND_WIRE.values())
+    for args in (["G", "CPY"], ["G", "XCHG"], ["G"]):
+        with pytest.raises(U.Refused):
+            U.rig_guard(args, tx=False)
+    U.rig_guard(["G", "TOGGLE"], tx=False)
+    radio, run = rig
+    radio.span = 4
+    fa, ma, vfo = radio.fa, radio.ma, radio.vfo_b
+    for row in ("R13", "R14", "R15"):
+        code, out = run(row, "--paths", "cat,link,rig")
+        assert code == 0 and out.startswith(row + " pass"), out
+    assert (radio.fa, radio.ma, radio.span, radio.vfo_b) == (fa, ma, 4, vfo) and radio.keyups == 0
+    spans = [p[0] for k, m, p in radio.sent if k == "cat" and m == 0x22]
+    bands = [p[0] for k, m, p in radio.sent if k == "cat" and m == 0x1D]
+    assert spans == [0, 1, 2, 3, 4, 5, 6, 9, 4] and bands == list(range(1, 14)) + [0, 14, 255]
+
+
+@pytest.mark.parametrize("fault", ["band_ignored", "span_inverted", "toggle_acts"])
+def test_band_span_toggle_rows_catch_faults(rig, fault):
+    radio, run = rig
+    setattr(radio, fault, True)
+    row = {"band_ignored": "R13", "span_inverted": "R14", "toggle_acts": "R15"}[fault]
+    code, out = run(row, "--paths", "cat,link,rig")
+    assert code != 0 and out.startswith(row + " FAIL"), out
