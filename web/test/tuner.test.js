@@ -52,6 +52,11 @@ test('failed holds until a match, a band change, off, or a later tune ends other
   const n = new U.Tracker(); n.setOn(1);
   assert.equal(n.state(fr(2, 0)), 'tuning');
   assert.equal(n.state(fr(0, 13)), 'on');               // no tuner on this model: a refusal, not a failed tune
+  const w = new U.Tracker(); w.setOn(1);
+  assert.equal(w.state(fr(2, 0)), 'tuning');
+  assert.equal(w.state(fr(0, 19)), 'failed');           // low power: the radio ends it bypassed and marks it failed
+  const f = new U.Tracker(); f.setOn(1);
+  assert.equal(f.state(fr(0, 20)), 'on');               // FM from 28 MHz: refused at the start, nothing keyed
 });
 
 test('end reasons, bands and SWR in words', () => {

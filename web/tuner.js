@@ -15,7 +15,7 @@
   // with no band row whose forward read under the floor, 20 FM from 28 MHz, refused at the start
   // the ends of a tune that ran and bypassed (the radio's end_abort and end_search: its grey T); 13-16 refuse a start
   // and leave the T as it was
-  const FAILED = new Set([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  const FAILED = new Set([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 19]);   // 19: low power, ended bypassed (tuner.c end_abort)
   // 6, the TX policy, also ends a start the radio refused (tun_start): its failed flag stays as it was then. Only a
   // tune already running that the policy stopped before its key-up sets it (end_abort), so 6 counts after tuning.
   const POLICY = 6;
