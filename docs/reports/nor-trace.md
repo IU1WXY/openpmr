@@ -28,6 +28,9 @@ Mode: the HAL init says mode 3 (`spi.c` hspi2 Init), but the CFG2 read shows CPO
 
 `Pmr171Nor_Snapshot` saves CFG1 at its start (glue 150) and writes it back at its end (glue 181). On 21 Dec that saved value was 0x00008007, taken while a pixel run was in flight, so TXDMAEN (bit 15) is put back on after `Pmr171Dma_Finish` cleared it. DMA1 stream 4 is off then, so it may be harmless; what it does on the radio is not known. Fix: restore only the MBR field. Next review's call.
 
+## Settled (21 Dec 2026)
+The owner confirmed the 28 Nov 2026 board photos are of the test radio. With U23 empty in them and every read 00, the test unit has no SPI NOR chip fitted: NOR work stops for this unit. The steps below stay for a unit that has the chip.
+
 ## Next radio step
 
 1. None needed first: the owner takes a close, sharp photo of U23 (above-left of the MCU, by the coin cell) on the test radio. Empty pads settle row 58 as "not fitted", and NOR work stops.
