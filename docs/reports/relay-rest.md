@@ -36,12 +36,32 @@ After, on c714bd98: test_expander all pass; test_tune 0 failures; test_tune_glue
 - Wire code 63 clashes with open #251 (chan-txoff, `TXR_CHAN_TX_OFF`, 63). Both add a line after `TXR_TUNER_WAIT`, so the second to merge conflicts in `txrefuse.h`, `txrefuse.c`, test_txrefuse and `docs/protocol.md`, and its code becomes 64 (test_pttwait here checks 63 too): the coordinator picks the order.
 - Tests: on fc1e5fac the new checks don't compile (the names don't exist). On dd6d6631: test_tuner 1320 checks (8 new: unknown when DEAD with relays not known or a rest due; a retry goes to the bypass; writes through lift it; a failing retry stops again; known at rest, or DEAD with all known, never refused), test_pttwait (UNKNOWN refused with 63 and CAT's PTT dropped; a TUNE press too), test_txrefuse (63, its text, on screen), test_tune_glue, test_expander, test_tune, test_txchain: 0 failures each. `arm-none-eabi-gcc -fsyntax-only` with panelsim's flags on the glue (relays off, on, on with CAT) and radio_management.c: no errors or warnings.
 
+## Follow-up 3: review-255's findings (c43e0ca2)
+
+The review (21 Dec 2026, on 041f08b2) found 10 points. Code in c43e0ca2; the gate's logic moved into `tun_rly_gate` (`firmware/tuner/tuner.c`) so a host test reaches it; the glue's `Pmr171Tuner_KeyGate` calls it.
+- 1.1 key-up before the first tuner tick, or a model with no layout: fixed. A rest write due now refuses before the "no tuner: GO" (`tun_rly_gate`). test_tuner "1.1".
+- 1.2 a failed pulse left its relay known: fixed. `tun_rly_done` clears that relay's known bit on a failed PULSE, so it is pulsed again and a stop with it not known is refused. test_tuner "1.2" (2 checks).
+- 2.1 the unkey's strobe-high NACKed: fixed. `put()` on a NACKed row 5 or 6 write marks the row in rest_due, row 5's shadow with both strobes (bits 14, 10) high, so the tick and the gate write the rest again. test_expander `test_relay_gate2`.
+- 2.2 the bypass retry with no limit: fixed. A retry round runs only out of TX (the gate's `keyed`; pulses already run only in receive, `rly_step(!tx)`), only when rows 5 and 6 answer a read-back (`rly_probe`), the first at once and each next one after a gap that doubles from `TUN_RLY_RETRY_MS` (1 s) up to `TUN_RLY_RETRY_MAX_MS` (60 s, a default chosen here): at most `TUN_RLY_TRIES` (3) failed pulses a round. test_tuner "2.2" (10 rounds, the gap, 30 failed pulses, the clock's wrap).
+- 3.1 a start-up NACK refused every key-up until reboot: fixed. The start-up keeps both rows started (their own writes went through) and sets the new `relays_set` only when the whole sequence was acknowledged; without it the glue skips `tun_rly_startup`, so the planner moves every relay (known 0) before a key-up, and the gate lifts once they're known. Rows that didn't start at all are started again by the probe (`expander_relay_restart`: the shadow, polarity and config, no pulse), and the next round moves the relays to the bypass. Tests: test_expander's start-up cases (NACK once: pulses work after; NACK always: refused while the rest is due, works once it's written) and `test_relay_gate2` (row 5 silent at start-up, then answering); test_tuner "3.1" (a round that goes through lifts the gate and resets the clock).
+- 3.2 a V/UHF key-up refused while the HF tuner's relays are unknown: not changed; the owner's call (question 1 below). Whether the tuner board sits in the V/UHF path is not known: `docs/hardware-reference.md` doesn't say.
+- 4.1 the retry clock started with no round: fixed. The clock starts only when a round ran (test_tuner "2.2 and 4.1": rows not answering, no clock).
+- 4.2 any acknowledged write cleared rest_due: fixed. `put()` and `expander_relay_rest` clear it only when row 5's shadow has both strobes high. test_expander `test_relay_gate2` (4.2).
+- 4.3 bus load: no change. The probe adds 2 reads (and up to 6 start-up writes for rows not started) per round, under `Pmr171Codec_BusFree`; not measured.
+- 4.4 tests: added as above. The glue's own lines (`Pmr171Tuner_KeyGate`, `rly_probe`) still have no host test of their own.
+- Test expectations changed: test_expander's start-up NACK cases asserted row 5 not started and a pulse `EXP_NOT_STARTED`, the state 3.1 names as the fault; they now assert both rows started, `relays_set` 0, and a pulse refused (`EXP_IO`, nothing written) while the rest is due.
+- Before the fix: the new checks use new names (`tun_rly_gate`, `relays_set`, `expander_relay_restart`), so they don't compile on 041f08b2; not run against the old code.
+- Tests on c43e0ca2: test_tuner 1362 checks, 0 failed; test_expander, test_tune, test_tune_glue, test_txrefuse, test_txchain, test_pttwait, test_exp4, test_rfp_startup, test_txswitch, test_txswitch_fill, test_keyup_ops, test_board, test_rfpath, test_txrefuse_glue, test_swrsweep: 0 failures each. `arm-none-eabi-gcc -fsyntax-only -Wall -Wextra` with panelsim's flags on the glue (relays off, on, on with CAT): 0 diagnostics.
+
 ## Not covered
 
-- Panelsim not built (it is a heavy run, and the merge-check queue runs it). The firmware build is the coordinator's.
-- The glue's calls (`rly_step`'s rest write, `Pmr171Tuner_KeyGate` with the relay gate and its retry clock) have no host test: test_tune_glue doesn't take them in. The pure parts (`tun_rly_unknown`, `tun_rly_retry`) and the refusal (test_pttwait) have.
-- Panelsim's relay scenes not changed and not run. The rly==3 scene checks that no write goes out after the planner stops (rlyfailstop); a key-up in it would now retry the bypass. Whether its ticks ask the gate is not known.
+- Panelsim not run: a merge check ran the whole job, and the merge-check lane runs it. The relay scenes now set `relays_set` with `started`; rly==3 doesn't ask the gate, rly==4 asks it with every relay known. `stubs.c` gained `expander_relay_restart`. sim_main.c's own syntax check with the glue's flags fails on GPIO redefinitions outside this change; not checked further.
+- The firmware build is the coordinator's.
+
+## Questions for the owner
+
+1. Skip the relay gate for a key-up outside the HF tuner's range (V/UHF), as the review suggests? Recommended: no until the tuner's place in the V/UHF path is known; with no answer it stays refused.
 
 ## Next
 
-Coordinator: panelsim, firmware build and merge check; the 63/64 order with #251.
+Coordinator: panelsim, firmware build and merge check; the 63/64 order with #251; question 1.
