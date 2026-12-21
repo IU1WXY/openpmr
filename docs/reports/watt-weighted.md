@@ -46,7 +46,7 @@ Changed existing assertions (please review; none weakened in what they claim):
 
 ## Not run
 
-No radio. No full host suite (the merge-check queue runs it). Firmware build: see Next.
+No radio. No full host suite (the merge-check queue runs it). No firmware build: see Next.
 
 ## Process note
 
@@ -55,4 +55,6 @@ ran nothing and changed nothing.
 
 ## Next
 
-Build `firmware-pmr171` through `tools/build-uhsdr.sh` once no merge check runs; open the draft pull request.
+Draft pull request #232 is open. The `firmware-pmr171` build was not run: at 13:50 UTC a merge check (check-222,
+started 13:29 UTC) was running with 2 more queued, past this job's budget, so the build is left to the coordinator
+(or to #232's merge check, which builds it).
