@@ -47,10 +47,21 @@ pub const TUNER_ITEM: u16 = 0x4000 + 566;
 const POWER_STEPS: u8 = 25;
 /// METERS older than this (the app takes them at 5 Hz) count as none.
 const METERS_MAX_AGE_MS: u32 = 2000;
-/// A client's key-up ends when the client has sent nothing for this long; there is no other limit of the app's own (the
-/// radio's TX timer, when on, ends any key-up). Above the longest poll interval WSJT-X and JS8Call offer (99 s, their
-/// CAT poll spin box), so a WSPR transmission (about 110 s) from a program that keeps polling goes on.
+/// The default quiet time: a client's key-up ends when the client has sent nothing for this long; there is no other
+/// limit of the app's own (the radio's TX timer, when on, ends any key-up). Above the longest poll interval WSJT-X and
+/// JS8Call offer (99 s, their CAT poll spin box), so a WSPR transmission (about 110 s) from a program that keeps polling
+/// goes on. The page's setting picks a longer one or Off (`quiet_setting`), for fldigi, which sends nothing while keyed.
 pub const KEY_QUIET: Duration = Duration::from_secs(120);
+
+/// The page's quiet time setting, in seconds, as the server takes it: none given is `KEY_QUIET`, 0 is Off (None: a
+/// key-up then ends only at the program's unkey, its disconnect or the server stopping).
+pub fn quiet_setting(secs: Option<u64>) -> Option<Duration> {
+    match secs {
+        None => Some(KEY_QUIET),
+        Some(0) => None,
+        Some(s) => Some(Duration::from_secs(s)),
+    }
+}
 /// The most clients at once; more are closed as they connect.
 const MAX_CLIENTS: usize = 16;
 
@@ -212,9 +223,13 @@ struct Shared {
     link: Arc<dyn Link>,
     /// The client whose set_ptt keyed the radio, unkeyed when it goes.
     ptt: Mutex<Option<u64>>,
-    /// When that key-up ends (`quiet` after the holder last sent anything); set and cleared with `ptt` held.
-    until: Mutex<Option<Instant>>,
-    quiet: Duration,
+    /// When that key-up ends (its quiet time after the holder last sent anything), with the quiet time it started with;
+    /// None with no key-up or with the quiet time Off. Set and cleared with `ptt` held.
+    until: Mutex<Option<(Instant, Duration)>>,
+    /// The quiet time for the next key-up; None: Off. A key-up keeps the one it started with.
+    quiet: Mutex<Option<Duration>>,
+    /// The clock: `Instant::now`, or a test's.
+    now: Box<dyn Fn() -> Instant + Send + Sync>,
     /// Key-ups asked of the link and not answered yet: `Server::stop` unkeys while any is.
     keying: AtomicUsize,
     clients: Mutex<HashMap<u64, TcpStream>>,
@@ -223,12 +238,15 @@ struct Shared {
 }
 
 impl Shared {
-    fn new(link: Arc<dyn Link>, quiet: Duration) -> Shared {
+    fn new(link: Arc<dyn Link>, quiet: Option<Duration>) -> Shared { Shared::with_clock(link, quiet, Box::new(Instant::now)) }
+
+    fn with_clock(link: Arc<dyn Link>, quiet: Option<Duration>, now: Box<dyn Fn() -> Instant + Send + Sync>) -> Shared {
         Shared {
             link,
             ptt: Mutex::new(None),
             until: Mutex::new(None),
-            quiet,
+            quiet: Mutex::new(quiet),
+            now,
             keying: AtomicUsize::new(0),
             clients: Mutex::new(HashMap::new()),
             next: AtomicU64::new(0),
@@ -240,24 +258,27 @@ impl Shared {
     fn hold(&self, client: Option<u64>) {
         let mut held = lock(&self.ptt);
         *held = client;
-        *lock(&self.until) = client.map(|_| Instant::now() + self.quiet);
+        let quiet = *lock(&self.quiet);
+        *lock(&self.until) = client.and(quiet).map(|q| ((self.now)() + q, q));
     }
 
     /// The client sent something: if it holds PTT, its quiet time starts again.
     fn heard(&self, client: u64) {
         let held = lock(&self.ptt);
         if *held == Some(client) {
-            *lock(&self.until) = Some(Instant::now() + self.quiet);
+            if let Some((until, q)) = lock(&self.until).as_mut() {
+                *until = (self.now)() + *q;
+            }
         }
     }
 
-    /// How long this client's key-up has left; None when it holds none.
+    /// How long this client's key-up has left; None when it holds none, or its quiet time is Off.
     fn key_left(&self, client: u64) -> Option<Duration> {
         let held = lock(&self.ptt);
         if *held != Some(client) {
             return None;
         }
-        lock(&self.until).map(|u| u.saturating_duration_since(Instant::now()))
+        lock(&self.until).map(|(u, _)| u.saturating_duration_since((self.now)()))
     }
 
     fn state(&self) -> Result<State, i32> { State::of(self.link.call(Op::State).map_err(|e| e.code())?) }
@@ -528,10 +549,10 @@ fn start_error(port: u16, e: &std::io::Error) -> String {
 
 impl Server {
     /// Listens on 127.0.0.1:`port` (0: any free port, for tests).
-    pub fn start(port: u16, link: Arc<dyn Link>) -> std::io::Result<Server> { Server::start_limited(port, link, KEY_QUIET) }
+    pub fn start(port: u16, link: Arc<dyn Link>) -> std::io::Result<Server> { Server::start_limited(port, link, Some(KEY_QUIET)) }
 
-    /// As `start`, with a client's key-up ending once the client has sent nothing for `quiet`.
-    pub fn start_limited(port: u16, link: Arc<dyn Link>, quiet: Duration) -> std::io::Result<Server> {
+    /// As `start`, with a client's key-up ending once the client has sent nothing for `quiet` (None: Off).
+    pub fn start_limited(port: u16, link: Arc<dyn Link>, quiet: Option<Duration>) -> std::io::Result<Server> {
         let listener = TcpListener::bind(("127.0.0.1", port))?;
         let addr = listener.local_addr()?;
         let shared = Arc::new(Shared::new(link, quiet));
@@ -558,6 +579,10 @@ impl Server {
     }
 
     pub fn port(&self) -> u16 { self.addr.port() }
+
+    /// The quiet time for key-ups from now on (None: Off); a key-up already held keeps the one it started with, so a
+    /// program on the air isn't cut short, or kept on, by a change it didn't know of.
+    pub fn set_quiet(&self, quiet: Option<Duration>) { *lock(&self.shared.quiet) = quiet; }
 
     /// Stops taking connections, closes every client and unkeys the radio if a client had keyed it.
     pub fn stop(&mut self) {
@@ -717,12 +742,13 @@ const PAGE_WAIT: Duration = Duration::from_millis(1500);
 pub async fn rigctld_start(
     state: tauri::State<'_, Rigctld>,
     port: u16,
+    quiet: Option<u64>,
     requests: tauri::ipc::Channel<Request>,
 ) -> Result<u16, String> {
     let old = state.run.lock().unwrap().take(); // stopped outside the lock: it may unkey through the page
     let _ = tauri::async_runtime::spawn_blocking(move || drop(old)).await; // off the async threads: it joins threads
     let link = Arc::new(PageLink::new(Box::new(move |r| requests.send(r).is_ok()), PAGE_WAIT));
-    let server = Server::start(port, link.clone()).map_err(|e| start_error(port, &e))?;
+    let server = Server::start_limited(port, link.clone(), quiet_setting(quiet)).map_err(|e| start_error(port, &e))?;
     let p = server.port();
     *state.run.lock().unwrap() = Some((server, link));
     Ok(p)
@@ -733,6 +759,16 @@ pub async fn rigctld_start(
 pub async fn rigctld_stop(state: tauri::State<'_, Rigctld>) -> Result<(), String> {
     let old = state.run.lock().unwrap().take();
     let _ = tauri::async_runtime::spawn_blocking(move || drop(old)).await;
+    Ok(())
+}
+
+/// Sets the running server's quiet time, in seconds (0: Off), from its next key-up; with no server running there is
+/// nothing to set: the page passes the setting again at `rigctld_start`.
+#[tauri::command]
+pub async fn rigctld_quiet(state: tauri::State<'_, Rigctld>, quiet: u64) -> Result<(), String> {
+    if let Some((server, _)) = state.run.lock().unwrap().as_ref() {
+        server.set_quiet(quiet_setting(Some(quiet)));
+    }
     Ok(())
 }
 

@@ -92,9 +92,42 @@ test('a refused key-up says why; one with no answer is let go', async () => {
 
 test('the setting is off by default and keeps its port', () => {
   const mem = { v: {}, getItem(k) { return this.v[k] || null; }, setItem(k, x) { this.v[k] = x; } };
-  assert.deepEqual(R.load(mem), { on: false, port: 4532 });
+  assert.deepEqual(R.load(mem), { on: false, port: 4532, quiet: 120 });
   mem.setItem(R.KEY, JSON.stringify({ on: true, port: 4600 }));
-  assert.deepEqual(R.load(mem), { on: true, port: 4600 });
+  assert.deepEqual(R.load(mem), { on: true, port: 4600, quiet: 120 });
   mem.setItem(R.KEY, 'not json');
-  assert.deepEqual(R.load(mem), { on: false, port: 4532 });
+  assert.deepEqual(R.load(mem), { on: false, port: 4532, quiet: 120 });
+});
+
+test('the quiet time is 2 min by default, keeps each choice and Off, and drops a value not offered', () => {
+  const mem = { v: {}, getItem(k) { return this.v[k] || null; }, setItem(k, x) { this.v[k] = x; } };
+  assert.deepEqual(R.QUIET, [120, 300, 600, 1800, 0]);
+  for (const q of R.QUIET) {
+    mem.setItem(R.KEY, JSON.stringify({ on: true, port: 4532, quiet: q }));
+    assert.equal(R.load(mem).quiet, q);
+  }
+  for (const q of [45, -1, '300', null]) {
+    mem.setItem(R.KEY, JSON.stringify({ on: true, port: 4532, quiet: q }));
+    assert.equal(R.load(mem).quiet, 120, JSON.stringify(q));
+  }
+});
+
+test('the server starts with the kept quiet time, and a change reaches it without a restart', async () => {
+  const el = id => ({ id, value: '', checked: false, hidden: true, textContent: '', on: {}, addEventListener(ev, f) { this.on[ev] = f; } });
+  const els = { rigctld: el('rigctld'), 'rigctld-on': el('rigctld-on'), 'rigctld-port': el('rigctld-port'),
+    'rigctld-text': el('rigctld-text'), 'rigctld-quiet': el('rigctld-quiet') };
+  const doc = { getElementById: id => els[id] || null };
+  const calls = [];
+  const core = { Channel: function () {}, invoke: (cmd, args) => { calls.push([cmd, args]); return Promise.resolve(4532); } };
+  const mem = { v: {}, getItem(k) { return this.v[k] || null; }, setItem(k, x) { this.v[k] = x; } };
+  mem.setItem(R.KEY, JSON.stringify({ on: true, port: 4532, quiet: 0 }));
+  R.setup(doc, core, {}, mem);
+  await new Promise(r => setImmediate(r));
+  assert.equal(els['rigctld-quiet'].value, '0');
+  assert.deepEqual(calls.map(c => [c[0], c[1].quiet]), [['rigctld_start', 0]]);
+  els['rigctld-quiet'].value = '1800';
+  els['rigctld-quiet'].on.change();
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(calls.slice(1), [['rigctld_quiet', { quiet: 1800 }]], 'a change restarted the server or was lost');
+  assert.equal(JSON.parse(mem.getItem(R.KEY)).quiet, 1800);
 });

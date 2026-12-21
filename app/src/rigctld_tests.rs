@@ -95,7 +95,7 @@ impl Fake {
     fn count(&self, op: &Op) -> usize { self.ops.lock().unwrap().iter().filter(|o| *o == op).count() }
 }
 
-fn shared(link: Arc<Fake>) -> Shared { Shared::new(link, KEY_QUIET) }
+fn shared(link: Arc<Fake>) -> Shared { Shared::new(link, Some(KEY_QUIET)) }
 
 fn ask(sh: &Shared, line: &str) -> String { sh.handle(1, line).0 }
 
@@ -512,7 +512,7 @@ fn a_web_request_is_closed_before_any_command_runs() {
 #[test]
 fn a_quiet_program_is_unkeyed() {
     let f = fake();
-    let mut srv = Server::start_limited(0, f.clone(), Duration::from_millis(300)).unwrap();
+    let mut srv = Server::start_limited(0, f.clone(), Some(Duration::from_millis(300))).unwrap();
     let mut a = connect(srv.port());
     assert_eq!(talk(&mut a, "T 1\n", 1), ["RPRT 0"]);
     assert!(within_2s(|| f.count(&Op::Ptt { on: false }) == 1), "the key-up outlived its quiet time");
@@ -524,7 +524,7 @@ fn a_quiet_program_is_unkeyed() {
 fn a_key_up_lasts_while_the_program_keeps_talking() {
     // A WSPR transmission (about 110 s) at 1/100 scale: 1.1 s keyed, the program polling every 0.1 s, a 0.5 s quiet time.
     let f = fake();
-    let mut srv = Server::start_limited(0, f.clone(), Duration::from_millis(500)).unwrap();
+    let mut srv = Server::start_limited(0, f.clone(), Some(Duration::from_millis(500))).unwrap();
     let mut a = connect(srv.port());
     assert_eq!(talk(&mut a, "T 1\n", 1), ["RPRT 0"]);
     let start = Instant::now();
@@ -547,4 +547,85 @@ fn a_second_client_cannot_take_a_key_up() {
     assert_eq!(*sh.ptt.lock().unwrap(), Some(1));
     assert_eq!(sh.handle(2, "T 0\n").0, "RPRT 0\n"); // an unkey is carried out, whoever keyed
     assert_eq!(*sh.ptt.lock().unwrap(), None);
+}
+
+/// A Shared on a fake clock: the returned offset is how far the test has moved it on.
+fn clocked(link: Arc<Fake>, quiet: Option<Duration>) -> (Shared, Arc<Mutex<Duration>>) {
+    let base = Instant::now();
+    let t = Arc::new(Mutex::new(Duration::ZERO));
+    let t2 = t.clone();
+    (Shared::with_clock(link, quiet, Box::new(move || base + *t2.lock().unwrap())), t)
+}
+
+fn wait(t: &Mutex<Duration>, d: Duration) { *t.lock().unwrap() += d; }
+
+const MIN: Duration = Duration::from_secs(60);
+
+#[test]
+fn the_quiet_time_is_2_min_by_default() {
+    assert_eq!(quiet_setting(None), Some(2 * MIN), "the page gave none");
+    let srv = Server::start(0, fake()).unwrap();
+    assert_eq!(*srv.shared.quiet.lock().unwrap(), Some(2 * MIN));
+    let (sh, t) = clocked(fake(), quiet_setting(None));
+    assert_eq!(sh.handle(1, "T 1\n").0, "RPRT 0\n");
+    wait(&t, 2 * MIN - Duration::from_secs(1));
+    assert_eq!(sh.key_left(1), Some(Duration::from_secs(1)));
+    wait(&t, Duration::from_secs(1));
+    assert_eq!(sh.key_left(1), Some(Duration::ZERO), "still keyed after 2 min of quiet");
+}
+
+#[test]
+fn each_quiet_time_is_honoured() {
+    for (secs, want) in [(120, 2 * MIN), (300, 5 * MIN), (600, 10 * MIN), (1800, 30 * MIN)] {
+        let (sh, t) = clocked(fake(), quiet_setting(Some(secs)));
+        assert_eq!(sh.handle(1, "T 1\n").0, "RPRT 0\n");
+        wait(&t, want - Duration::from_secs(1));
+        assert_eq!(sh.key_left(1), Some(Duration::from_secs(1)), "{secs} s: ended early");
+        sh.heard(1); // the program polls: its quiet time starts again
+        wait(&t, want - Duration::from_secs(1));
+        assert_eq!(sh.key_left(1), Some(Duration::from_secs(1)), "{secs} s: a poll didn't start it again");
+        wait(&t, Duration::from_secs(1));
+        assert_eq!(sh.key_left(1), Some(Duration::ZERO), "{secs} s: still keyed after its quiet time");
+    }
+}
+
+#[test]
+fn off_never_unkeys_a_quiet_program_while_it_stays_connected() {
+    assert_eq!(quiet_setting(Some(0)), None);
+    let (sh, t) = clocked(fake(), quiet_setting(Some(0)));
+    assert_eq!(sh.handle(1, "T 1\n").0, "RPRT 0\n");
+    for _ in 0..4 {
+        wait(&t, 24 * 60 * MIN);
+        assert_eq!(sh.key_left(1), None, "Off set a time limit"); // serve then waits on the client with no timeout
+        assert_eq!(*sh.ptt.lock().unwrap(), Some(1));
+    }
+}
+
+#[test]
+fn a_disconnect_still_unkeys_with_the_quiet_time_off() {
+    let f = fake();
+    let mut srv = Server::start_limited(0, f.clone(), None).unwrap();
+    let mut a = connect(srv.port());
+    assert_eq!(talk(&mut a, "T 1\n", 1), ["RPRT 0"]);
+    assert_eq!(talk(&mut a, "t\n", 1), ["1"]);
+    drop(a);
+    assert!(within_2s(|| f.count(&Op::Ptt { on: false }) == 1), "a program that went kept the radio keyed");
+    srv.stop();
+}
+
+#[test]
+fn a_new_quiet_time_applies_from_the_next_key_up() {
+    let f = fake();
+    let (sh, t) = clocked(f.clone(), Some(2 * MIN));
+    assert_eq!(sh.handle(1, "T 1\n").0, "RPRT 0\n");
+    *sh.quiet.lock().unwrap() = Some(10 * MIN); // as Server::set_quiet
+    wait(&t, 2 * MIN);
+    assert_eq!(sh.key_left(1), Some(Duration::ZERO), "the running key-up took the new quiet time");
+    sh.release(1);
+    assert_eq!(sh.handle(1, "T 1\n").0, "RPRT 0\n");
+    wait(&t, 2 * MIN);
+    assert_eq!(sh.key_left(1), Some(8 * MIN), "the next key-up kept the old quiet time");
+    let srv = Server::start(0, f).unwrap();
+    srv.set_quiet(None);
+    assert_eq!(*srv.shared.quiet.lock().unwrap(), None);
 }

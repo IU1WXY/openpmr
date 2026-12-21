@@ -51,6 +51,7 @@ fn main() {
             rigctld::rigctld_start,
             rigctld::rigctld_stop,
             rigctld::rigctld_reply,
+            rigctld::rigctld_quiet,
             builtin_firmware
         ])
         .run(tauri::generate_context!())

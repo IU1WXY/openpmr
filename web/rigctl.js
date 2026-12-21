@@ -1,12 +1,15 @@
 /* Other programs through the app: the app's rigctld server (app/src/rigctld.rs) speaks Hamlib's network protocol on
  * 127.0.0.1 and asks the page for the link work, which this answers through the page's own Session, control and PTT
  * (window.pmrRig, from app.js), so a client's key-up passes the same TX gate as the PTT button. Off by default; the
- * choice and the port are kept in localStorage. Only in the app: a browser has no server. Set-up: docs/rigctld.md.
+ * choice, the port and the quiet time are kept in localStorage. Only in the app: a browser has no server. Set-up: docs/rigctld.md.
  * A classic script: window.PmrRigctl in a page, a module in Node. */
 (function (root) {
   'use strict';
   const O = root.Oproto || (typeof require !== 'undefined' ? require('./oproto.js') : null);
   const KEY = 'rigctld', PORT = 4532, PTT_WAIT_MS = 1000;
+  // "Unkey a quiet program after", in seconds: a key-up ends when its program has sent nothing for this long. 0 is Off:
+  // it ends only at the program's unkey or disconnect or the server stopping, the radio's TX timer the only time limit.
+  const QUIET = [120, 300, 600, 1800, 0], QUIET_DEFAULT = 120;
 
   // A failed request as the server reads it (rigctld.rs, LinkErr).
   function failure(e, s) {
@@ -67,18 +70,25 @@
   }
 
   function load(store) {
-    try { const k = JSON.parse(store.getItem(KEY) || '{}') || {}; return { on: k.on === true, port: +k.port || PORT }; } catch (e) { return { on: false, port: PORT }; }
+    const off = { on: false, port: PORT, quiet: QUIET_DEFAULT };
+    try {
+      const k = JSON.parse(store.getItem(KEY) || '{}') || {};
+      return { on: k.on === true, port: +k.port || PORT, quiet: QUIET.includes(k.quiet) ? k.quiet : QUIET_DEFAULT };
+    } catch (e) { return off; }
   }
 
-  // The setting in This app: a box to turn the server on and its port.
+  // The setting in This app: a box to turn the server on, its port and the quiet time.
   function setup(doc, core, rig, store) {
     const box = doc.getElementById('rigctld');
     if (!box || !core) return null;
     const on = doc.getElementById('rigctld-on'), port = doc.getElementById('rigctld-port'), text = doc.getElementById('rigctld-text');
+    const quiet = doc.getElementById('rigctld-quiet');
     const kept = load(store);
     on.checked = kept.on; port.value = kept.port;
+    if (quiet) quiet.value = String(kept.quiet);
+    const quietSecs = () => { const q = quiet ? +quiet.value : kept.quiet; return QUIET.includes(q) ? q : QUIET_DEFAULT; };
     box.hidden = false;
-    const save = () => { try { store.setItem(KEY, JSON.stringify({ on: on.checked, port: +port.value || PORT })); } catch (e) { /* storage off */ } };
+    const save = () => { try { store.setItem(KEY, JSON.stringify({ on: on.checked, port: +port.value || PORT, quiet: quietSecs() })); } catch (e) { /* storage off */ } };
     async function apply() {
       if (!on.checked) {
         await core.invoke('rigctld_stop').catch(() => {});
@@ -93,7 +103,7 @@
           .then(unkey => { if (unkey === true) rig.ptt(false); }) // a key-up answered after the server gave up on it
           .catch(() => {}));
       try {
-        const got = await core.invoke('rigctld_start', { port: p, requests });
+        const got = await core.invoke('rigctld_start', { port: p, quiet: quietSecs(), requests });
         text.textContent = 'On at 127.0.0.1:' + got + '. In Hamlib, pick "NET rigctl" (model 2) with that address.';
       } catch (e) {
         text.textContent = 'Could not start: ' + (e && e.message ? e.message : e) + '. Is another program on that port?';
@@ -101,11 +111,13 @@
     }
     on.addEventListener('change', () => { save(); apply(); });
     port.addEventListener('change', () => { save(); if (on.checked) apply(); });
+    // From the next key-up, without a restart: a restart would drop every program and end a key-up on the air.
+    if (quiet) quiet.addEventListener('change', () => { save(); if (on.checked) core.invoke('rigctld_quiet', { quiet: quietSecs() }).catch(() => {}); });
     apply();
     return { apply };
   }
 
-  const api = { answer, load, setup, PORT, KEY };
+  const api = { answer, load, setup, PORT, KEY, QUIET };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else {
     root.PmrRigctl = api;
