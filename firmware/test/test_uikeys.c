@@ -44,7 +44,7 @@ static void test_keys_ind(void)
 {
     static const struct { const char *label; unsigned ctl; unsigned key; int lo, hi, def; } want[] = {
         {"Watt protection", UK_SET_WATT, 673, 1, 50, 25}, {"TX range", UK_SET_TX_RANGE, 490, 0, 2, 0},   /* watt-protect: one watt row */
-        {"Tune power", UK_SET_TUNE_PWR, 313, 0, 25, 25} };   /* settings.c's Transmit rows */
+        {"Tune power", UK_SET_TUNE_PWR, 313, 0, 30, 30} };   /* steps-30 */   /* settings.c's Transmit rows */
     const uk_panel_t *pp = uk_panel(UK_P_PA);
     CHECK(pp != NULL && pp->nrows == 4 && pp->row[0].src == UK_SRC_PWR);
     for (unsigned i = 0; pp != NULL && i < 3; i++) {
@@ -56,8 +56,10 @@ static void test_keys_ind(void)
     char t[24];
     uk_row_text(&pp->row[1], 21, t, sizeof t); CHECK(strcmp(t, "21 W") == 0);
     uk_row_text(&pp->row[2], 2, t, sizeof t); CHECK(strcmp(t, "wide open") == 0);
-    uk_row_text(&pp->row[3], 0, t, sizeof t); CHECK(strcmp(t, "25") == 0);
-    uk_row_text(&pp->row[3], 25, t, sizeof t); CHECK(strcmp(t, "as TX power") == 0);
+    uk_row_text(&pp->row[3], 0, t, sizeof t); CHECK(strcmp(t, "30") == 0);   /* steps-30 */
+    uk_row_text(&pp->row[3], 5, t, sizeof t); CHECK(strcmp(t, "25") == 0);
+    uk_row_text(&pp->row[3], 29, t, sizeof t); CHECK(strcmp(t, "1") == 0);
+    uk_row_text(&pp->row[3], 30, t, sizeof t); CHECK(strcmp(t, "as TX power") == 0);
     CHECK(strlen(UK_NOTE_TX) <= 36 && strlen(UK_NOTE_MUTE) <= 36 && strlen(UK_NOTE_BOTH) <= 36);   /* the line's longest message: 36 */
 
     uk_state_t s;
@@ -666,7 +668,7 @@ static void test_panels(void)
     {
         const uk_panel_t *pp = uk_panel(UK_P_PA);
         CHECK(pp != NULL && pp->nrows == 4 && strcmp(pp->row[0].label, "Power step") == 0 && pp->row[0].src == UK_SRC_PWR
-              && pp->row[0].ctl == UK_PWR_STEP && pp->row[0].lo == 1 && pp->row[0].hi == 25 && pp->row[0].step == 1 && !pp->row[0].wrap);
+              && pp->row[0].ctl == UK_PWR_STEP && pp->row[0].lo == 1 && pp->row[0].hi == 30 && pp->row[0].step == 1 && !pp->row[0].wrap);
         char t[24];
         uk_row_text(&pp->row[0], 17, t, sizeof t);
         CHECK(strcmp(t, "17") == 0);

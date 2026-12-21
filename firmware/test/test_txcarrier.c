@@ -400,7 +400,8 @@ int main(void)
         refused("FM 29.6, the level not held", &f, TXC_NK_FM_PA);
         /* txc-fm-digi-2: the power loop on made-up readings; plant: forward W = k x P */
         CHECK(txc_fmpl_target_w(1) == 0.8f && txc_fmpl_target_w(25) == 20.0f && txc_fmpl_target_w(0) == 0.0f
-              && txc_fmpl_target_w(26) == 0.0f, "loop: target W from the step");
+              && txc_fmpl_target_w(26) == 20.0f && txc_fmpl_target_w(30) == 20.0f && txc_fmpl_target_w(31) == 0.0f, "loop: target W from the step, 26-30 as 25 (steps-30)");
+        CHECK(txc_fmpl_cap(30) == txc_fmpl_cap(25) && txc_fmpl_cap(26) == 100u && txc_fmpl_cap(31) == TXC_FMPL_FLOOR, "cap: 26-30 as 25 (steps-30)");
         CHECK(txc_fmpl_meas_w(3.4f) > 47.99f && txc_fmpl_meas_w(3.4f) < 48.01f, "loop: measured x 16 x 30 / 34");
         for (uint16_t from = TXC_FMPL_START; from <= 100u; from += 90u)   /* from below and from above */
         {
