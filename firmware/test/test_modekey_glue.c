@@ -13,6 +13,7 @@ enum { DEMOD_USB = 1, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_FM, DEMOD_DIGI, DEMOD
 static struct { uint8_t dmod_mode, digi_lsb, digital_mode, iq_freq_mode, tx_audio_source; bool cw_lsb; } ts;
 static uint8_t sb_mem[UK_MODES];
 static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV's start side, not a pick */
+static struct { uint32_t tune_new; } df;   /* sideband-auto: sb_start reads the dial */
 /* round 4: Pmr171ModeKey_Now (what the pushed SETTING's Mode row sends) and note() cut out too */
 #define USE_FREEDV   /* sb-digi: FreeDV's pick too; UHSDR's order (radio_management.h) */
 enum { DigitalMode_None = 0, DigitalMode_FreeDV, DigitalMode_RTTY, DigitalMode_BPSK };
@@ -203,7 +204,7 @@ int main(void)
         memcpy(pmr171_sb_keep, store, sizeof store);                    /* start */
         ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = DigitalMode_None; ts.digi_lsb = 0;
         Pmr171ModeKey_SbLoad(); CHECK(ts.digi_lsb == 1);                /* back in plain DIGI on its LSB */
-        CHECK(sb_mem[UK_MD_DIGI] == 2u && sb_mem[UK_MD_FDV] == 2u && sb_mem[UK_MD_RTTY] == 1u && sb_mem[UK_MD_PSK] == 0);
+        CHECK(sb_mem[UK_MD_DIGI] == 2u && sb_mem[UK_MD_FDV] == 2u && sb_mem[UK_MD_RTTY] == 0 && sb_mem[UK_MD_PSK] == 0);   /* sideband-auto: RTTY's start isn't a pick */
         ts.digital_mode = DigitalMode_FreeDV; ts.digi_lsb = 0; Pmr171ModeKey_SbLoad(); CHECK(ts.digi_lsb == 1);
         ts.digital_mode = DigitalMode_RTTY; Pmr171ModeKey_DigiStart(); CHECK(ts.digi_lsb == 0);
         for (unsigned i = 0; i < UK_SB_KEEP_IDS; i++) pmr171_sb_keep[i] = 0;   /* an empty store: USB */
@@ -215,6 +216,43 @@ int main(void)
         for (unsigned i = 0; i < sizeof none / sizeof none[0]; i++) {
             uk_sb_note(sb_mem, none[i], 1); CHECK(sb_mem[none[i]] == 0 && sb_now(none[i]) == -1);
         }
+    }
+    /* sideband-auto: the table pinned (SSB and SSTV: the IARU Region 1 HF plan's sideband usage, 60 m USB; the
+     * data modes USB on every band; no side for CW, AM, FM, APRS), and the user's pick wins over it */
+    {
+        const uint32_t lo[] = { 1840000u, 3573000u, 3845000u, 5249999u, 5450001u, 7074000u, 7171000u, 9999999u };
+        for (unsigned i = 0; i < sizeof lo / sizeof lo[0]; i++)
+            CHECK(uk_sb_rec(UK_MD_LSB, lo[i]) == 1 && uk_sb_rec(UK_MD_USB, lo[i]) == 1 && uk_sb_rec(UK_MD_SSTV, lo[i]) == 1);
+        const uint32_t up[] = { 5250000u, 5357000u, 5450000u, 10000000u, 14230000u, 28680000u, 50125000u, 144300000u };
+        for (unsigned i = 0; i < sizeof up / sizeof up[0]; i++)
+            CHECK(uk_sb_rec(UK_MD_LSB, up[i]) == 0 && uk_sb_rec(UK_MD_USB, up[i]) == 0 && uk_sb_rec(UK_MD_SSTV, up[i]) == 0);
+        const unsigned data[] = { UK_MD_RTTY, UK_MD_PSK, UK_MD_FT8, UK_MD_JS8, UK_MD_FDV, UK_MD_WSPR, UK_MD_DIGI, UK_MD_FT4,
+                                  UK_MD_OLIVIA, UK_MD_NAVTEX, UK_MD_DSC, UK_MD_HELL, UK_MD_WEFAX };
+        const uint32_t any[] = { 0u, 1840000u, 3573000u, 5357000u, 7074000u, 14074000u, 144174000u, 0xFFFFFFFFu };
+        for (unsigned i = 0; i < sizeof data / sizeof data[0]; i++)
+            for (unsigned j = 0; j < sizeof any / sizeof any[0]; j++)
+                CHECK(uk_sb_rec(data[i], any[j]) == 0);
+        const unsigned none[] = { UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_APRS, UK_MODES };
+        for (unsigned i = 0; i < sizeof none / sizeof none[0]; i++) CHECK(uk_sb_rec(none[i], 7074000u) == -1);
+        for (unsigned m = 0; m < UK_MODES; m++)   /* every mode with a side has the table's, and only those */
+            CHECK((uk_sb_rec(m, 7074000u) >= 0) == (uk_sb_mode(m) || m == UK_MD_LSB || m == UK_MD_USB));
+        const uint32_t ssb[] = { 1840000u, 3700000u, 5357000u, 7150000u, 14200000u, 28400000u };   /* SSB's band default */
+        for (unsigned j = 0; j < sizeof ssb / sizeof ssb[0]; j++)
+            CHECK(uk_band_mode(0, 0, ssb[j]) == (uk_sb_rec(UK_MD_USB, ssb[j]) == 1 ? UK_BM_LSB : UK_BM_USB));
+        uint8_t mem[UK_MODES] = { 0 };
+        CHECK(uk_sb_side(mem, UK_MD_SSTV, 3845000u) == 1 && uk_sb_side(mem, UK_MD_SSTV, 14230000u) == 0);
+        uk_sb_note(mem, UK_MD_SSTV, 0); CHECK(uk_sb_side(mem, UK_MD_SSTV, 3845000u) == 0);   /* USB picked: on 80 m too */
+        uk_sb_note(mem, UK_MD_FT8, 1);
+        CHECK(uk_sb_side(mem, UK_MD_FT8, 14074000u) == 1 && uk_sb_side(mem, UK_MD_FT4, 14074000u) == 0);
+        uk_sb_note(mem, UK_MD_RTTY, 1); CHECK(uk_sb_side(mem, UK_MD_RTTY, 14080000u) == 1);
+        CHECK(uk_sb_side(mem, UK_MD_CW, 7030000u) == 0);
+        /* the glue: a start on the table's side isn't noted as a pick; a later pick is, and wins on another band */
+        for (unsigned i = 0; i < UK_MODES; i++) sb_mem[i] = 0;
+        sb_auto = UK_MODES; pmr171_decoder = 0; pmr171_ft8_mode = 0;
+        df.tune_new = 7080000u; ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = DigitalMode_RTTY; ts.digi_lsb = 1;
+        sb_start(UK_MD_RTTY); CHECK(ts.digi_lsb == 0 && Pmr171ModeKey_Now() == UK_MD_RTTY && sb_mem[UK_MD_RTTY] == 0);
+        ts.digi_lsb = 1; CHECK(Pmr171ModeKey_Now() == UK_MD_RTTY && sb_mem[UK_MD_RTTY] == 2u);   /* LSB picked */
+        df.tune_new = 14080000u; ts.digi_lsb = 0; sb_start(UK_MD_RTTY); CHECK(ts.digi_lsb == 1);
     }
     printf("test_modekey_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;

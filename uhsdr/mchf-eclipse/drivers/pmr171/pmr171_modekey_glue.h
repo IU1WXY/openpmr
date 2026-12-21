@@ -12,6 +12,7 @@ void Pmr171ModeKey_CwStart(void);   /* ts.cw_lsb cleared: CW's one side, the upp
 int Pmr171ModeKey_CwLsb(void);       /* CW's side after a band change: the user's last pick, USB until one */
 void Pmr171ModeKey_SbLoad(void);      /* sb-poweroff: each mode's sideband pick back after the settings load */
 void Pmr171ModeKey_DigiStart(void);   /* ts.digi_lsb: the codec's own pick (RTTY, PSK, plain DIGI, FreeDV), as ts.digital_mode (#72, sb-digi) */
+uint16_t Pmr171ModeKey_BandDemod(uint16_t dm, uint32_t hz);   /* sideband-auto: a band change's demod, FT8 and the like on their side */
 unsigned Pmr171ModeKey_Now(void);     /* the uk_mode heard, UK_MODES for one not in the list */
 int Pmr171ModeKey_Set(unsigned mode); /* 0: refused (sending or tuning, as UHSDR's own MODE); 1 set;
                                         2 set, a digital mode with no usual frequency here: tuned as it was */

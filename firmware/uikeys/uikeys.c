@@ -334,17 +334,14 @@ const uk_bmode_row_t uk_bmode_rows[] = {
     { UK_BM_ANY, UK_BM_ANY, 148000001u, 174000000u, UK_BM_FM },
     { UK_BM_ANY, UK_BM_ANY, 219000000u, 225000000u, UK_BM_FM },
     { UK_BM_ANY, UK_BM_ANY, 450000001u, 470000000u, UK_BM_FM },
-    { UK_BM_ANY, UK_BM_ANY,   5250000u,   5450000u, UK_BM_USB },  /* vhf-ui: 60 m is USB by convention */
     { UK_BM_ANY, UK_BM_ANY, 118000000u, 137000000u, UK_BM_AM },   /* the air band */
-    { UK_BM_ANY, UK_BM_ANY,          0u,   9999999u, UK_BM_LSB },
-    { UK_BM_ANY, UK_BM_ANY,   10000000u, 0xFFFFFFFFu, UK_BM_USB },
 };
 const unsigned uk_bmode_row_count = sizeof uk_bmode_rows / sizeof uk_bmode_rows[0];
 
 uint8_t uk_band_mode(uint8_t model, uint8_t a, uint32_t hz)
 {
     int best = 0;
-    uint8_t mode = hz < 10000000u ? UK_BM_LSB : UK_BM_USB;
+    uint8_t mode = uk_sb_rec(UK_MD_USB, hz) == 1 ? UK_BM_LSB : UK_BM_USB;   /* sideband-auto: SSB's side, uk_sb_rows */
     for (unsigned i = 0; i < uk_bmode_row_count; i++) {
         const uk_bmode_row_t *r = &uk_bmode_rows[i];
         if (hz < r->lo || hz > r->hi) continue;
@@ -483,6 +480,36 @@ int uk_sb_flip(unsigned was, int lsb_now, unsigned m)
     if (!uk_sb_mode(was) || (m != UK_MD_LSB && m != UK_MD_USB)) return -1;
     const int lsb = m == UK_MD_LSB;
     return lsb == !!lsb_now ? -1 : lsb;
+}
+
+#define SBM(m) (1ul << UK_MD_##m)
+_Static_assert(UK_MODES <= 32u, "a bit per mode in uk_sb_rows");
+/* sideband-auto: SSB voice and SSTV (sent in the voice segments) follow the IARU Region 1 HF band plan's
+ * "Sideband usage"; the data modes are USB on every band (WSJT-X's guide, PSK31's and FreeDV's practice) */
+const uk_sb_row_t uk_sb_rows[] = {
+    { SBM(LSB) | SBM(USB) | SBM(SSTV),   5250000u,    5450000u, 0 },   /* 60 m: USB, the plan's exception */
+    { SBM(LSB) | SBM(USB) | SBM(SSTV),         0u,    9999999u, 1 },   /* below 10 MHz: LSB */
+    { SBM(LSB) | SBM(USB) | SBM(SSTV),  10000000u, 0xFFFFFFFFu, 0 },   /* 10 MHz and up: USB */
+    { SBM(RTTY),                               0u, 0xFFFFFFFFu, 0 },   /* no fetched source settles it: USB, as before */
+    { SBM(FT8) | SBM(FT4) | SBM(JS8) | SBM(WSPR) | SBM(OLIVIA) | SBM(PSK) | SBM(DIGI) | SBM(FDV)
+      | SBM(NAVTEX) | SBM(DSC) | SBM(HELL) | SBM(WEFAX),     0u, 0xFFFFFFFFu, 0 },   /* data: USB */
+};
+const unsigned uk_sb_row_count = sizeof uk_sb_rows / sizeof uk_sb_rows[0];
+
+int uk_sb_rec(unsigned m, uint32_t hz)
+{
+    if (m >= UK_MODES) return -1;
+    for (unsigned i = 0; i < uk_sb_row_count; i++) {
+        const uk_sb_row_t *r = &uk_sb_rows[i];
+        if ((r->modes >> m & 1u) && hz >= r->lo && hz <= r->hi) return r->lsb;
+    }
+    return -1;
+}
+
+int uk_sb_side(const uint8_t *mem, unsigned m, uint32_t hz)
+{
+    if (m < UK_MODES && (mem[m] == 1u || mem[m] == 2u)) return mem[m] == 2u;
+    return uk_sb_rec(m, hz) == 1;
 }
 
 uint8_t uk_mode_dec(unsigned mode, uint32_t hz)

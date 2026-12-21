@@ -156,11 +156,11 @@ int main(void)
     CHECK(ts.digi_lsb == 0 && Pmr171ModeKey_Now() == UK_MD_RTTY);
 
     /* point 2: leaving the channel list (set_mode) with RTTY on USB at 7.085 MHz under the auto-select keeps USB,
-     * and the user's pick stays USB */
-    CHECK(Pmr171ModeKey_Now() == UK_MD_RTTY && sb_mem[UK_MD_RTTY] == 1u);
+     * and no pick is noted (sideband-auto: USB is the table's start side, not a pick) */
+    CHECK(Pmr171ModeKey_Now() == UK_MD_RTTY && sb_mem[UK_MD_RTTY] == 0);
     set_mode(DEMOD_DIGI, false);
     CHECK(ts.digi_lsb == 0 && ts.dmod_mode == DEMOD_DIGI);
-    CHECK(Pmr171ModeKey_Now() == UK_MD_RTTY && sb_mem[UK_MD_RTTY] == 1u);
+    CHECK(Pmr171ModeKey_Now() == UK_MD_RTTY && sb_mem[UK_MD_RTTY] == 0);
     /* a user's LSB pick survives it too (the auto side would be USB above 10 MHz) */
     CHECK(Pmr171ModeKey_Set(UK_MD_LSB) == 1 && ts.digi_lsb == 1);
     df.tune_new = 14085000u;
@@ -200,7 +200,7 @@ int main(void)
     vfo[VFO_B].band[0].digital_mode = DigitalMode_BPSK;
     RadioManagement_ToggleVfoAB();
     CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_BPSK && ts.digi_lsb == 0);
-    CHECK(Pmr171ModeKey_Now() == UK_MD_PSK && sb_mem[UK_MD_PSK] == 1u && sb_mem[UK_MD_RTTY] == 2u);
+    CHECK(Pmr171ModeKey_Now() == UK_MD_PSK && sb_mem[UK_MD_PSK] == 0 && sb_mem[UK_MD_RTTY] == 2u);   /* sideband-auto: PSK's start isn't a pick */
     RadioManagement_ToggleVfoAB();
     CHECK(ts.digital_mode == DigitalMode_RTTY && ts.digi_lsb == 1 && Pmr171ModeKey_Now() == UK_MD_RTTY);
     /* a band change from RTTY on LSB to a band last left in PSK: PSK's own side */
@@ -259,6 +259,23 @@ int main(void)
     set_cat_mode(CAT_M_DIGI); CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1);
     ts.digital_mode = DigitalMode_RTTY; ts.digi_lsb = 0;                                         /* in RTTY already: kept */
     set_cat_mode(CAT_M_DIGI); CHECK(ts.digital_mode == DigitalMode_RTTY && ts.digi_lsb == 0);
+    /* sideband-auto: a band change in SSTV or FT8 lands on the mode's side for the new band (uk_sb_rows), not the
+     * band memory's SSB side, and that start isn't a pick; the user's pick wins; plain SSB keeps the band memory's */
+    reset(UM_RG_ITU2, 14100000u);
+    CHECK(Pmr171ModeKey_Set(UK_MD_SSTV) == 1 && ts.dmod_mode == DEMOD_USB);
+    CHECK(Pmr171ModeKey_BandDemod(DEMOD_USB, 3845000u) == DEMOD_LSB && sb_mem[UK_MD_SSTV] == 0);
+    ts.dmod_mode = DEMOD_LSB; df.tune_new = 3845000u;
+    CHECK(Pmr171ModeKey_Now() == UK_MD_SSTV && sb_mem[UK_MD_SSTV] == 0);
+    CHECK(Pmr171ModeKey_BandDemod(DEMOD_LSB, 14230000u) == DEMOD_USB && sb_mem[UK_MD_SSTV] == 0);
+    ts.dmod_mode = DEMOD_USB; df.tune_new = 14230000u;
+    CHECK(Pmr171ModeKey_Set(UK_MD_LSB) == 1 && ts.dmod_mode == DEMOD_LSB && sb_mem[UK_MD_SSTV] == 2u);   /* the user's flip */
+    CHECK(Pmr171ModeKey_BandDemod(DEMOD_USB, 21340000u) == DEMOD_LSB);   /* kept on 15 m */
+    reset(UM_RG_ITU2, 14074000u);
+    CHECK(Pmr171ModeKey_Set(UK_MD_FT8) == 1 && ts.dmod_mode == DEMOD_USB);
+    CHECK(Pmr171ModeKey_BandDemod(DEMOD_LSB, 7074000u) == DEMOD_USB && sb_mem[UK_MD_FT8] == 0);
+    CHECK(Pmr171ModeKey_BandDemod(DEMOD_AM, 7074000u) == DEMOD_AM);
+    reset(UM_RG_ITU2, 14200000u);
+    CHECK(Pmr171ModeKey_Set(UK_MD_USB) == 1 && Pmr171ModeKey_BandDemod(DEMOD_LSB, 7150000u) == DEMOD_LSB);
     printf("test_modeset_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }
