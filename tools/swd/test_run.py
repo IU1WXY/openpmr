@@ -1649,6 +1649,7 @@ def test_restore_all_needs_write_and_names_itself(rig):
 
 
 DIAG = 0x2400219C
+HB_RD = ["mdw 0x20000000 11", "mdw 0x2001ff00 3"]   # diag's heartbeat and boot-fault count (issue #153)
 
 
 def diag_rig(rig, line="2400219c 00000040 B pmr171_diag"):
@@ -1674,7 +1675,7 @@ def test_diag_decodes_two_reads(rig):
     p = rig.run("diag", elf)
     assert p.returncode == 0, p.stdout
     rd = "mdw 0x2400219c 16"
-    assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, "shutdown"]
+    assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, *HB_RD, "shutdown"]
     for line in ("diag: magic ok at 0x2400219c",
                  "reset cause RCC_RSR 0x04600000 at main: BORRSTF, PINRSTF, IWDG1RSTF",
                  "dim_ticks 1000 -> 2500: moving, 1500 in 1 s",
@@ -1809,7 +1810,7 @@ def test_diag_decodes_rx_settings(rig):
     p = rig.run("diag", elf)
     assert p.returncode == 0, p.stdout
     rd = "mdw 0x2400219c 18"
-    assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, "shutdown"]
+    assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, *HB_RD, "shutdown"]
     for line in ("rx settings 0x00020901: mode LSB, DSP active 0x09 (NR 1, NB 1), AGC slow, NB setting 0",
                  "rx store 0xff02012c: filter 300 Hz, store flash, no record of ours: every setting at its default"):
         assert line in p.stdout, (line, p.stdout)
@@ -1883,6 +1884,69 @@ def test_diag_stopped_and_no_magic(rig):
     diag_mem(rig, w0=[0x44494147, 0xFFFFFFFF])
     p = rig.run("diag", elf)
     assert p.returncode == 3 and "diag: no magic in read 2" in p.stdout, p.stdout
+    assert "heartbeat: no magic (0x00000000), no uptime or fault record" in p.stdout, p.stdout
+
+
+def boot_count(rig, n, inv=None):
+    rig.mem["words"].update({"0x2001ff00": 0x464C5431, "0x2001ff04": n,
+                             "0x2001ff08": ~n & 0xFFFFFFFF if inv is None else inv})
+
+
+def test_diag_heartbeat_no_fault(rig):
+    """Issue #153: diag reads the heartbeat once, after the diag block's second read."""
+    elf = diag_rig(rig)
+    diag_mem(rig)
+    hb(rig, **{"0x20000004": 0x15, "0x2000000c": 3723456})
+    boot_count(rig, 0)
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert ("heartbeat: stage 0x15 main loop running, loops 100, uptime 1 h 02 min 03 s (tick 3723456 ms "
+            "at the last loop pass); last fault since power-on: none; boot faults: 0 in a row (count valid)"
+            in p.stdout), p.stdout
+    prob = [ln for ln in p.stdout.splitlines() if ln.startswith("problems: ")][0]
+    assert "fault since power-on" not in prob and "boot faults" not in prob, prob
+
+
+def test_diag_heartbeat_fault_and_boot_faults(rig):
+    elf = diag_rig(rig)
+    diag_mem(rig)
+    hb(rig, **{"0x20000004": 0x18, "0x20000008": 0, "0x20000010": 0xFA17FA17, "0x20000014": 0x08020ABC,
+               "0x20000018": 0x080201F3, "0x2000001c": 0x00000400, "0x20000020": 0x40000000,
+               "0x20000028": 3})
+    boot_count(rig, 2)
+    p = rig.run("diag", elf)
+    assert ("heartbeat: stage 0x18 config and channel stores, loops 0, no main loop pass yet; "
+            "last fault since power-on: PC 0x08020abc LR 0x080201f3 CFSR 0x00000400 HFSR 0x40000000 "
+            "BFAR 0x00000000, exception 3 HardFault; boot faults: 2 in a row (count valid)" in p.stdout), p.stdout
+    prob = [ln for ln in p.stdout.splitlines() if ln.startswith("problems: ")][0]
+    assert "fault since power-on: PC 0x08020abc" in prob and "boot faults 2" in prob, prob
+    rig.mem["words"]["0x20000028"] = 15        # the stall guard's mark (#238), or SysTick before it
+    boot_count(rig, 3)
+    p = rig.run("diag", elf)
+    assert "exception 15 SysTick" in p.stdout and "15 unknown" not in p.stdout, p.stdout
+    assert "boot faults: 3 in a row (count valid, the channel store stays closed)" in p.stdout, p.stdout
+
+
+@pytest.mark.parametrize("words,why", [
+    ((0x464C5431, 2, 0), "magic 0x464c5431, n 0x00000002, ~n 0x00000000"),
+    ((0x464C5431, 100, ~100 & 0xFFFFFFFF), "magic 0x464c5431, n 0x00000064, ~n 0xffffff9b"),
+    ((0, 0, 0), "magic 0x00000000, n 0x00000000, ~n 0x00000000")])
+def test_diag_boot_faults_invalid(rig, words, why):
+    elf = diag_rig(rig)
+    diag_mem(rig)
+    hb(rig)
+    rig.mem["words"].update({"0x%08x" % (0x2001FF00 + 4 * i): w for i, w in enumerate(words)})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "boot faults: no valid count (%s), the image reads 0" % why in p.stdout, p.stdout
+
+
+def test_diag_heartbeat_reads_missing():
+    """An openocd output without the two reads: a line says so, nothing raises."""
+    class R:
+        def add(self, *a):
+            raise AssertionError("nothing read, nothing recorded")
+    assert run_mod.hb_diag_line([], R()) == "heartbeat: not read; boot faults: not read"
 
 
 @pytest.mark.parametrize("line,why", [
@@ -1985,7 +2049,7 @@ def test_diag_reads_and_decodes_the_command_log(rig):
     p = rig.run("diag", elf)
     assert p.returncode == 0, p.stdout
     rd = "mdw 0x2400219c 16"
-    assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, "mdw 0x24002400 232", "shutdown"]
+    assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, "mdw 0x24002400 232", *HB_RD, "shutdown"]
     out = flat(p.stdout)
     for line in ("lcdlog: 4 commands, 1 through WriteIndexSpi; first 4:",
                  "0 100 ms 0x01 SWRESET bus data 0",
@@ -2034,7 +2098,7 @@ def test_diag_reads_the_band_path_variant(rig):
         [91, 0, 0, 145018000, 0x06FF0201])})
     p = rig.run("diag", elf)
     assert p.returncode == 0, p.stdout
-    assert rig.calls()[1][-2] == "mdw 0x24000cb0 5", rig.calls()
+    assert rig.calls()[1][-4] == "mdw 0x24000cb0 5", rig.calls()
     out = flat(p.stdout)
     for line in ("band path: 91 calls, 0 variant reads failed, last apply 0 (OK) at 145018000 Hz",
                  "band path variant: row 0 read, A 2, model setting 0xff, model used 6"):
@@ -2057,7 +2121,7 @@ def test_diag_reads_the_band_path(rig):
     assert p.returncode == 0, p.stdout
     rd = "mdw 0x2400219c 16"
     assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, "mdw 0x24016548 7",
-                              "mdw 0x24000cb0 4", "shutdown"]
+                              "mdw 0x24000cb0 4", *HB_RD, "shutdown"]
     out = flat(p.stdout)
     for line in ("expanders: started 0xff, FM audio 0, FM moves refused 2; outputs 0:0x0028 "
                  "1:0x408e 2:0x1840 3:0x0c00 4:0x1080 5:0x4400 6:0x5ab4 7:0x0803",
