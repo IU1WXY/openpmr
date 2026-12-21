@@ -965,13 +965,14 @@ static void t_idle(void)
     CHECK(idle_feed(&p, h255, sizeof h255, &t, 1, &bad) == 0);
     CHECK(idle_feed(&p, poll, np, &t, 1, &bad) == 1 && bad == 0 && p.len == 0);
 
-    /* LEN 0x60 with nothing behind it: a poll inside the gap is held, the first after it answered */
+    /* LEN 0x60 with nothing behind it: a poll inside the gap is held, then answered
+     * late at the gap with the first after it (the idle hunt, Aram's review of #225) */
     cat_parser_init(&p);
     CHECK(idle_feed(&p, h60, sizeof h60, &t, 1, &bad) == 0);
     t += 100;
     CHECK(idle_feed(&p, poll, np, &t, 1, &bad) == 0);
     t += CAT_IDLE_MS;
-    CHECK(idle_feed(&p, poll, np, &t, 1, &bad) == 1 && bad == 0 && p.len == 0);
+    CHECK(idle_feed(&p, poll, np, &t, 1, &bad) == 2 && bad == 0 && p.len == 0);
 
     /* a poll split across a pause just under the gap, bytes 1 ms apart (RS-232 at 9600 8N1),
      * across the clock's wrap: still parsed */
@@ -1026,7 +1027,7 @@ static void t_idle(void)
     idle_clock = 300; cat_rx(&c, CAT_IF_BT, poll, np);
     CHECK(sent_count == before);
     idle_clock = 800; cat_rx(&c, CAT_IF_BT, poll, np);
-    CHECK(sent_count == before + 1 && sent_cmd == CAT_STATUS && sent_if == CAT_IF_BT);
+    CHECK(sent_count == before + 2 && sent_cmd == CAT_STATUS && sent_if == CAT_IF_BT);   /* held poll too */
     ops.now_ms = NULL;
     cat_ctx_init(&c, &ops, my_send);
     before = sent_count;
@@ -1116,6 +1117,86 @@ static void t_resync(void)
     CHECK(!cat_parser_next(&p, &fr) && p.len == 1);
 }
 
+/* -- cat-idle-hunt: at the idle point a false header's frames are hunted, not
+ * cleared (Aram's review of #225) -- */
+/* feeds b from *t, 1 ms apart, as cat_rx does (cat_parser_next to false); puts
+ * each frame's cmd in cmds (0xFF a bad CRC, 0xFE a PTT that is not "off") */
+static int hunt_feed(cat_parser_t *p, const uint8_t *b, size_t n, uint32_t *t, uint8_t *cmds)
+{
+    int k = 0;
+    cat_frame_t fr;
+    for (size_t i = 0; i < n; i++, (*t)++) {
+        bool got = cat_parser_feed_at(p, b[i], *t, &fr);
+        while (got) {
+            uint8_t c = fr.crc_ok ? fr.cmd : 0xFF;
+            if (c == CAT_PTT && !(fr.data_len == 1 && fr.data[0] == 1)) c = 0xFE;
+            if (k < 8) cmds[k] = c;
+            k++;
+            got = cat_parser_next(p, &fr);
+        }
+    }
+    return k;
+}
+
+static void t_idle_hunt(void)
+{
+    static const uint8_t h60[] = { 0xA5, 0xA5, 0xA5, 0xA5, 0x60, 0x0B };   /* a LEN in range */
+    static const uint8_t off[] = { 1 };                                    /* 0x07 d0 1: unkey */
+    static const uint8_t junk[] = { 0x00 };
+    uint8_t ptt[CAT_MAX_FRAME], poll[CAT_MAX_FRAME], s[64], cmds[8];
+    const size_t nt = cat_frame_build(ptt, CAT_PTT, off, sizeof off);
+    const size_t np = cat_frame_build(poll, CAT_STATUS, NULL, 0);
+    cat_parser_t p;
+    cat_frame_t fr;
+    uint32_t t = 5000;
+    size_t ns;
+
+    /* Aram's case: LEN 0x60, a real PTT off, 500 ms quiet, one byte: the PTT off
+     * is handed out at that byte, the stale rest dropped, the byte kept */
+    memcpy(s, h60, sizeof h60);
+    memcpy(s + sizeof h60, ptt, nt);
+    ns = sizeof h60 + nt;
+    cat_parser_init(&p);
+    CHECK(hunt_feed(&p, s, ns, &t, cmds) == 0);
+    t += CAT_IDLE_MS - 1;                        /* 500 ms after the last byte */
+    CHECK(hunt_feed(&p, poll, 1, &t, cmds) == 1 && cmds[0] == CAT_PTT);
+    CHECK(p.len == 1 && !p.pend);
+    /* that byte began a poll: the rest of it is answered */
+    CHECK(hunt_feed(&p, poll + 1, np - 1, &t, cmds) == 1 && cmds[0] == CAT_STATUS && p.len == 0);
+
+    /* two frames behind the header and a partial third: both handed out in
+     * order, the partial dropped; a junk byte after the quiet goes too */
+    memcpy(s, h60, sizeof h60);
+    ns = sizeof h60;
+    memcpy(s + ns, ptt, nt);  ns += nt;
+    memcpy(s + ns, poll, np); ns += np;
+    memcpy(s + ns, poll, 5);  ns += 5;
+    cat_parser_init(&p);
+    CHECK(hunt_feed(&p, s, ns, &t, cmds) == 0);
+    t += CAT_IDLE_MS - 1;
+    CHECK(hunt_feed(&p, junk, 1, &t, cmds) == 2 && cmds[0] == CAT_PTT && cmds[1] == CAT_STATUS);
+    CHECK(p.len == 0 && !p.pend);
+    CHECK(hunt_feed(&p, poll, np, &t, cmds) == 1 && cmds[0] == CAT_STATUS && p.len == 0);
+
+    /* 499 ms quiet: no idle point, the header still waits for its LEN */
+    memcpy(s, h60, sizeof h60);
+    memcpy(s + sizeof h60, ptt, nt);
+    ns = sizeof h60 + nt;
+    cat_parser_init(&p);
+    CHECK(hunt_feed(&p, s, ns, &t, cmds) == 0);
+    t += CAT_IDLE_MS - 2;
+    CHECK(hunt_feed(&p, junk, 1, &t, cmds) == 0 && p.len == ns + 1);
+
+    /* a caller that stops before cat_parser_next returns false: the next byte
+     * ends the hunt first, so the byte after the quiet still comes before it */
+    cat_parser_init(&p);
+    CHECK(hunt_feed(&p, s, ns, &t, cmds) == 0);
+    t += CAT_IDLE_MS - 1;
+    CHECK(cat_parser_feed_at(&p, poll[0], t, &fr) && fr.cmd == CAT_PTT && fr.crc_ok && p.pend);
+    t++;
+    CHECK(hunt_feed(&p, poll + 1, np - 1, &t, cmds) == 1 && cmds[0] == CAT_STATUS && p.len == 0);
+}
+
 int main(void)
 {
     t_crc(); t_roundtrip(); t_parser_stream(); t_spectrum();
@@ -1123,7 +1204,7 @@ int main(void)
     t_echo(); t_remap(); t_band(); t_replies(); t_txpolicy(); t_badcrc_port();
     t_two_ports(); t_ports();
     t_pancat(); t_hamlib(); t_cw_cat(); t_spectrum_reply(); t_cat_mode(); t_cat_mode_keyed(); t_cat_vfo_keyed();
-    t_cat_fill(); t_idle(); t_resync();
+    t_cat_fill(); t_idle(); t_resync(); t_idle_hunt();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/cat + channel_manager self-tests passed\n");
     return 0;

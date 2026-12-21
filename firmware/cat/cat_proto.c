@@ -58,6 +58,8 @@ void cat_parser_init(cat_parser_t *p)
     p->len = 0;
     p->skip = 0;
     p->last_ms = 0;
+    p->pend = false;
+    p->pend_byte = 0;
 }
 
 static bool starts_with(const uint8_t *b, uint8_t v)
@@ -149,8 +151,20 @@ static bool parse(cat_parser_t *p, cat_frame_t *out)
     }
 }
 
+/* End an idle drop's hunt (cat_parser_feed_at): the stale bytes no complete
+ * frame was found in go, and the byte that came after the quiet is taken. */
+static void take_pend(cat_parser_t *p)
+{
+    apply_skip(p);
+    p->buf[0] = p->pend_byte;
+    p->len = 1;
+    p->pend = false;
+}
+
 bool cat_parser_feed(cat_parser_t *p, uint8_t byte, cat_frame_t *out)
 {
+    if (p->pend)                             /* the hunt was cut short */
+        take_pend(p);
     apply_skip(p);
     if (p->len < sizeof(p->buf))
         p->buf[p->len++] = byte;
@@ -164,16 +178,32 @@ bool cat_parser_feed(cat_parser_t *p, uint8_t byte, cat_frame_t *out)
 bool cat_parser_next(cat_parser_t *p, cat_frame_t *out)
 {
     apply_skip(p);
+    if (parse(p, out))
+        return true;
+    if (!p->pend)
+        return false;
+    take_pend(p);                            /* the idle hunt found no more */
     return parse(p, out);
 }
 
 bool cat_parser_feed_at(cat_parser_t *p, uint8_t byte, uint32_t now_ms,
                         cat_frame_t *out)
 {
-    if (p->len != 0 && (uint32_t)(now_ms - p->last_ms) >= CAT_IDLE_MS) {
-        p->len = 0;                          /* a partial frame left idle */
-        p->skip = 0;
-    }
+    if (p->pend)                             /* the hunt was cut short */
+        take_pend(p);
+    else
+        apply_skip(p);
+    const bool idle = p->len != 0 && (uint32_t)(now_ms - p->last_ms) >= CAT_IDLE_MS;
     p->last_ms = now_ms;
-    return cat_parser_feed(p, byte, out);
+    if (!idle)
+        return cat_parser_feed(p, byte, out);
+    /* A partial frame left idle: its first sync byte goes and the rest is
+     * hunted as after a bad CRC, so a real frame behind a false header (a PTT
+     * off the header's LEN swallowed) is handed out late, not lost.
+     * cat_parser_next hands out the rest, then drops what is still incomplete
+     * and takes this byte. */
+    memmove(p->buf, p->buf + 1, --p->len);
+    p->pend = true;
+    p->pend_byte = byte;
+    return cat_parser_next(p, out);
 }

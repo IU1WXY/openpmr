@@ -112,6 +112,8 @@ typedef struct {
     uint16_t len;
     uint16_t skip;               /* the handed-out frame's bytes, in front of len's */
     uint32_t last_ms;            /* cat_parser_feed_at: when the last byte came */
+    bool     pend;               /* an idle drop's hunt runs: pend_byte waits    */
+    uint8_t  pend_byte;          /* the byte after the quiet, taken once it ends */
 } cat_parser_t;
 
 typedef struct {
@@ -140,9 +142,14 @@ bool cat_parser_feed(cat_parser_t *p, uint8_t byte, cat_frame_t *out);
 bool cat_parser_next(cat_parser_t *p, cat_frame_t *out);
 
 /* cat_parser_feed with the time the byte came, in ms (any wrapping counter):
- * a partial frame whose last byte is CAT_IDLE_MS or more old is dropped first,
- * so a bad header (line noise, a wrong baud) can't hold the link until its LEN
- * of bytes arrives.  A complete frame is taken as cat_parser_feed takes it. */
+ * when the last byte is CAT_IDLE_MS or more old, a bad header (line noise, a
+ * wrong baud) can't hold the link until its LEN of bytes arrives: the stale
+ * frame's first sync byte is dropped and the rest hunted as after a bad CRC,
+ * so each complete frame behind it (a PTT off) is handed out, late, not lost;
+ * then what is still incomplete is dropped and the new byte taken.  As with
+ * cat_parser_feed, call cat_parser_next until it returns false: the hunt's
+ * later frames, and the new byte, come through it.  A complete frame is taken
+ * as cat_parser_feed takes it. */
 bool cat_parser_feed_at(cat_parser_t *p, uint8_t byte, uint32_t now_ms,
                         cat_frame_t *out);
 
