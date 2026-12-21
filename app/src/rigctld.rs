@@ -262,6 +262,29 @@ impl Shared {
         *lock(&self.until) = client.and(quiet).map(|q| ((self.now)() + q, q));
     }
 
+    /// A key-up this client claimed was answered: its quiet time starts, if it still holds PTT. False: an unkey
+    /// cleared the claim during the call.
+    fn keyed(&self, client: u64) -> bool {
+        let held = lock(&self.ptt);
+        if *held != Some(client) {
+            return false;
+        }
+        let quiet = *lock(&self.quiet);
+        *lock(&self.until) = quiet.map(|q| ((self.now)() + q, q));
+        true
+    }
+
+    /// A key-up this client claimed failed: PTT is held as it was before the claim, if nothing changed it since.
+    fn unclaim(&self, client: u64, before: Option<u64>) {
+        let mut held = lock(&self.ptt);
+        if *held == Some(client) {
+            *held = before;
+            if before.is_none() {
+                *lock(&self.until) = None;
+            }
+        }
+    }
+
     /// The client sent something: if it holds PTT, its quiet time starts again.
     fn heard(&self, client: u64) {
         let held = lock(&self.ptt);
@@ -378,18 +401,30 @@ impl Shared {
                     self.hold(None);
                     return set();
                 }
-                if lock(&self.ptt).is_some_and(|h| h != client) {
-                    return Err(ERJCTED); // another client is on the air: its key-up stays its own
-                }
-                self.keying.fetch_add(1, Ordering::SeqCst);
+                // The check and the claim are one step under the lock, before the link call of up to 1 s: two
+                // clients keying at once can never both pass. Counted under it too, for `Server::stop`.
+                let before = {
+                    let mut held = lock(&self.ptt);
+                    if held.is_some_and(|h| h != client) {
+                        return Err(ERJCTED); // another client is on the air: its key-up stays its own
+                    }
+                    self.keying.fetch_add(1, Ordering::SeqCst);
+                    held.replace(client)
+                };
                 let r = self.link.call(Op::Ptt { on: true });
                 match &r {
-                    Ok(_) => self.hold(Some(client)),
+                    Ok(_) => {
+                        if !self.keyed(client) {
+                            // An unkey came during the call (any client's T 0, or the server stopping): it wins.
+                            let _ = self.link.call(Op::Ptt { on: false });
+                        }
+                    }
                     // No answer in time, or the page failed: the key-up may still land, so unkey now.
                     Err(LinkErr::Timeout | LinkErr::Page) => {
                         let _ = self.link.call(Op::Ptt { on: false });
+                        self.unclaim(client, None);
                     }
-                    Err(_) => {}
+                    Err(_) => self.unclaim(client, before),
                 }
                 self.keying.fetch_sub(1, Ordering::SeqCst);
                 r.map_err(|e| e.code())?;
@@ -568,7 +603,7 @@ impl Server {
                 }
                 let id = sh.next.fetch_add(1, Ordering::Relaxed) + 1;
                 let Ok(keep) = stream.try_clone() else { continue };
-                sh.clients.lock().unwrap().insert(id, keep);
+                lock(&sh.clients).insert(id, keep);
                 let c = sh.clone();
                 let _ = std::thread::Builder::new()
                     .name(format!("rigctld-{id}"))
@@ -590,7 +625,7 @@ impl Server {
         self.shared.stop.store(true, Ordering::SeqCst);
         let _ = TcpStream::connect(self.addr); // wakes the accept loop
         let _ = accept.join();
-        for (_, c) in self.shared.clients.lock().unwrap().drain() {
+        for (_, c) in lock(&self.shared.clients).drain() {
             let _ = c.shutdown(Shutdown::Both);
         }
         // Read together under the lock: a key-up answered meanwhile is either held or still counted.
