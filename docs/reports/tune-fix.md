@@ -3,7 +3,6 @@
 Brief: `tune-fix` (21 Dec 2026). Branch `tune-fix` from master 55747a5f. Code commit d28db5c4.
 
 ## 1. Why TUNE latched TXPR_NO_CLOCK (reason 11)
-
 Cause (read in code, reproduced by a host test; not yet confirmed on the radio):
 - The main loop's 10 ms block takes `ms = HAL_GetTick()` at its start (`ui_driver.c` 8312), then runs
   `Pmr171SwrSweep_Tick(ms)` (8320) and `Pmr171Tuner_Tick(ms)` (8322) before `Pmr171TxProtect_Tick(ms)` (8341).
@@ -36,7 +35,6 @@ Test that failed before: `firmware/test/test_tune_glue.c` `test_tick_timing`, wh
 failed, and a real 100 ms stall still trips in 10 passes.
 
 ## 2. SWR hold on low-power TUNE (the owner's yes, 21 Dec)
-
 `firmware/txprotect/txprotect.h` 49, `txprotect.c` 132-133 and 203-216.
 - When: plain TUNE (`ts.tune`), power at step 1 of the steps (`lowest_step`, the input fix-134-1 already
   uses), our own tuner not tuning (`!swr_tune`), and the key-up's first `TXPR_TUNE_HOLD_MS`.
