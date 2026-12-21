@@ -36,7 +36,10 @@ Branch `sideband-auto` from master 642cfbdf. The owner, 21 Dec 2026: "Set the si
 - New: the table pinned (SSB and SSTV on each side of 10 MHz and the 60 m edges, each data mode on every band, the modes with no side, every mode with a side has a row, `uk_band_mode` agrees); `uk_sb_side` with and without a pick; the start not noted, a later pick kept on another band; `BandDemod` for SSTV, FT8, AM and plain SSB.
 - With the two `sb_auto` lines cut from the glue: test_modekey_glue 2 fail, test_modeset_glue 5 fail.
 - Four old checks held the old rule (a USB start noted as the user's pick: `sb_mem == 1`): changed to "no pick" (`test_modekey_glue.c:207`, `test_modeset_glue.c:160, 163, 203`). The side they check is unchanged.
-- Firmware build: see Build below.
+- Firmware build: not run. Another job's merge check (`tools/merge-check.sh`) ran from before 14:18 UTC to at least 14:26 UTC, past this job's call budget, so `tools/build-uhsdr.sh firmware-pmr171` on 9df84075 is left to the coordinator: text, data and bss are not known.
+
+## Next
+- Build `firmware-pmr171` on 9df84075 (rc, warnings, layout, text/data/bss), then the radio rows above, then the owner's answer to question 1.
 
 ## Not done, out of date
 - `pmr171_uikeys_glue.h:55`'s comment still says "LSB below 10 MHz, USB above" (60 m left out); the decoder rows' side column duplicates the table for their dials (`d.sb` is now used only for FM and the 3 kHz LSB shift).
