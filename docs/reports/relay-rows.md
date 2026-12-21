@@ -23,7 +23,7 @@ Master's `tools/swd/run.py` has no `tuner-relays` row (no `TRLY_` name or `tuner
 ## Tests (on 081f3d16)
 
 - test_tuner 1317 checks, 0 failed; test_expander all pass; test_tune_glue 0 failed (each commit's tree).
-- Builds and panelsim: see Next.
+- Builds and panelsim: not run. tools/build-uhsdr.sh waited on a running merge check from 13:07 to 13:18 UTC; stopped at the job's call budget (process group ended and checked).
 
 ## Left for later (from #26's review, not in this brief)
 
@@ -32,4 +32,4 @@ Master's `tools/swd/run.py` has no `tuner-relays` row (no `TRLY_` name or `tuner
 
 ## Next
 
-Builds `firmware-pmr171`, `firmware-pmr171-rx` and the panelsim check run detached (pid 3648924, `~/.local/state/openpmr/jobs/relay-rows/builds.sum`); then the draft PR and the comment on #26.
+Draft #227 is open; #26 has a comment pointing to it. Left: build firmware-pmr171 and firmware-pmr171-rx through tools/build-uhsdr.sh and run tools/panelsim/check.py (stubs.c and sim_main.c changed) on c85259ba or later; the merge check covers both. Decide (a) or (b) for 8deafefb.
