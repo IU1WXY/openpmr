@@ -502,7 +502,7 @@ int main(void)
             unsigned over = 0;
             for (unsigned i = 0; i < 200u; i++)
             {
-                Pmr171TxCarrier_Reading(0.01f, 0.01f);
+                Pmr171TxCarrier_Reading(0.01f, NAN);   /* pwr-watts-up-2: no curve, the stock's F floor: P climbs */
                 over += txc_fmpl_p > txc_fmpl_cap(wc[k].cap);
             }
             CHECK(key == 0 && txc_fmpl_on && over == 0 && txc_fmpl_p == txc_fmpl_cap(wc[k].cap),
@@ -512,12 +512,13 @@ int main(void)
         }
         /* pwr-watts-up-2: with power in watts the loop reads meter-fit's watts at x1, not the stock's F. A made-up
          * drive: the fit reads 12 W where the stock's F reads 0.5 (7.06 W by its x 14.12). 12 W set: the fit's
-         * reading holds P, the stock's would climb it; steps (20 W at step 25): the fit is not read, P climbs */
+         * reading holds P, the stock's would climb it; steps (20 W at step 25): the fit is not read, P climbs.
+         * The fit's no-carrier floor (0.01 W, as the strip shows) is under the loop's 0.1 W: P holds, never climbs */
         {
-            static const struct { float w, fit; } fc[3] = { { 12.0f, 12.0f }, { 12.0f, NAN }, { -1.0f, 20.0f } };
-            uint16_t p0[3], p1[3];
+            static const struct { float w, fit; } fc[4] = { { 12.0f, 12.0f }, { 12.0f, NAN }, { -1.0f, 20.0f }, { 12.0f, 0.01f } };
+            uint16_t p0[4], p1[4];
             int key = 0;
-            for (unsigned k = 0; k < 3u; k++)
+            for (unsigned k = 0; k < 4u; k++)
             {
                 for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 7;
                 ts.dmod_mode = DEMOD_FM;
@@ -536,9 +537,9 @@ int main(void)
                 p1[k] = txc_fmpl_p;
                 Pmr171TxCarrier_Abort(rx_tune);
             }
-            CHECK(key == 0 && p1[0] == p0[0] && p1[1] > p0[1] && p1[2] > p0[2],
-                  "FM 28.5 MHz loop: 12 W set, fit 12 W: P %u to %u (want held); no fit: %u to %u, steps: %u to %u (want up)",
-                  p0[0], p1[0], p0[1], p1[1], p0[2], p1[2]);
+            CHECK(key == 0 && p1[0] == p0[0] && p1[1] > p0[1] && p1[2] > p0[2] && p1[3] == p0[3],
+                  "FM 28.5 MHz loop: 12 W set, fit 12 W: P %u to %u (want held); no fit: %u to %u, steps: %u to %u (want up); "
+                  "fit floor: %u to %u (want held)", p0[0], p1[0], p0[1], p1[1], p0[2], p1[2], p0[3], p1[3]);
         }
         w_target = -1.0f;
         w_cap = 0;
