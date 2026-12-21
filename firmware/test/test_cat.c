@@ -1036,6 +1036,86 @@ static void t_idle(void)
     CHECK(sent_count == before);
 }
 
+/* -- cat-resync: after a bad CRC the hunt goes on from the byte after its first
+ * sync byte, so real frames among a false frame's bytes are still answered -- */
+static void t_resync(void)
+{
+    uint8_t poll[CAT_MAX_FRAME];
+    const size_t np = cat_frame_build(poll, CAT_STATUS, NULL, 0);
+    static const uint8_t h60[] = { 0xA5, 0xA5, 0xA5, 0xA5, 0x60, 0x0B };   /* LEN 0x60: 101 bytes */
+
+    /* a false header, then polls 10 ms apart (under CAT_IDLE_MS): the 11 polls
+     * inside its 95 bytes are held, the 12th completes it, its CRC fails, and
+     * all 12 are answered then; every poll after it at once */
+    struct cat_radio_ops ops = {0};
+    ops.fill_status = op_status; ops.now_ms = idle_now;
+    struct cat_ctx c;
+    cat_ctx_init(&c, &ops, my_send);
+    const int before = sent_count;
+    idle_clock = 5000; cat_rx(&c, CAT_IF_USB, h60, sizeof h60);
+    for (int i = 1; i <= 11; i++) { idle_clock += 10; cat_rx(&c, CAT_IF_USB, poll, np); }
+    CHECK(sent_count == before);
+    idle_clock += 10; cat_rx(&c, CAT_IF_USB, poll, np);
+    CHECK(sent_count == before + 12 && sent_cmd == CAT_STATUS && sent_if == CAT_IF_USB);
+    int ok = 1;
+    for (int i = 13; i <= 30; i++) {
+        idle_clock += 10; cat_rx(&c, CAT_IF_USB, poll, np);
+        ok &= sent_count == before + i && sent_cmd == CAT_STATUS;
+    }
+    CHECK(ok && c.parser[CAT_IF_USB].len == 0);
+
+    /* the same with the polls split across the header and one byte at a time */
+    cat_ctx_init(&c, &ops, my_send);
+    int b2 = sent_count;
+    for (size_t i = 0; i < sizeof h60; i++) { idle_clock++; cat_rx(&c, CAT_IF_BT, &h60[i], 1); }
+    for (int k = 0; k < 20; k++)
+        for (size_t i = 0; i < np; i++) { idle_clock++; cat_rx(&c, CAT_IF_BT, &poll[i], 1); }
+    CHECK(sent_count == b2 + 20 && c.parser[CAT_IF_BT].len == 0);
+
+    /* a bad CRC with real frames inside: a SET_FREQ and a poll in an 0x3A
+     * frame's data.  The 0x3A is handed on as crc_ok false, then each inner
+     * frame with its data intact while bytes still follow it */
+    static const uint8_t fq[8] = { 0, 0xD6, 0xC0, 0x90, 0, 0x6B, 0xF9, 0x28 };
+    uint8_t inner[2 * CAT_MAX_FRAME], outer[3 * CAT_MAX_FRAME];
+    size_t ni = cat_frame_build(inner, CAT_SET_FREQ, fq, sizeof fq);
+    ni += cat_frame_build(inner + ni, CAT_STATUS, NULL, 0);
+    size_t no = cat_frame_build(outer, 0x3A, inner, ni);
+    outer[no - 1] ^= 0x5A;
+    cat_parser_t p;
+    cat_parser_init(&p);
+    cat_frame_t fr;
+    int seen = 0, order_ok = 1;
+    for (size_t i = 0; i < no; i++) {
+        bool got = cat_parser_feed(&p, outer[i], &fr);
+        while (got) {
+            if (seen == 0)      order_ok &= fr.cmd == 0x3A && !fr.crc_ok && fr.data_len == ni;
+            else if (seen == 1) order_ok &= fr.cmd == CAT_SET_FREQ && fr.crc_ok && fr.data_len == 8
+                                            && memcmp(fr.data, fq, 8) == 0;
+            else if (seen == 2) order_ok &= fr.cmd == CAT_STATUS && fr.crc_ok && fr.data_len == 0;
+            seen++;
+            got = cat_parser_next(&p, &fr);
+        }
+    }
+    CHECK(seen == 3 && order_ok && p.len == 0);
+    /* through cat_rx: the bad 0x3A unanswered, the poll answered */
+    cat_ctx_init(&c, &ops, my_send);
+    b2 = sent_count;
+    cat_rx(&c, CAT_IF_USB, outer, no);
+    CHECK(sent_count == b2 + 2 && sent_cmd == CAT_STATUS);
+    /* with a good CRC the 0x3A is taken whole and its data is only data: one echo */
+    no = cat_frame_build(outer, 0x3A, inner, ni);
+    b2 = sent_count;
+    cat_rx(&c, CAT_IF_USB, outer, no);
+    CHECK(sent_count == b2 + 1 && sent_cmd == 0x3A && c.parser[CAT_IF_USB].len == 0);
+
+    /* junk too short for a header goes at once; a lone sync byte is kept */
+    cat_parser_init(&p);
+    CHECK(!cat_parser_feed(&p, 0x00, &fr) && p.len == 0);
+    CHECK(!cat_parser_feed(&p, 0xA5, &fr) && p.len == 1);
+    CHECK(!cat_parser_feed(&p, 0x7E, &fr) && p.len == 1);   /* A5 7E: no sync run */
+    CHECK(!cat_parser_next(&p, &fr) && p.len == 1);
+}
+
 int main(void)
 {
     t_crc(); t_roundtrip(); t_parser_stream(); t_spectrum();
@@ -1043,7 +1123,7 @@ int main(void)
     t_echo(); t_remap(); t_band(); t_replies(); t_txpolicy(); t_badcrc_port();
     t_two_ports(); t_ports();
     t_pancat(); t_hamlib(); t_cw_cat(); t_spectrum_reply(); t_cat_mode(); t_cat_mode_keyed(); t_cat_vfo_keyed();
-    t_cat_fill(); t_idle();
+    t_cat_fill(); t_idle(); t_resync();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/cat + channel_manager self-tests passed\n");
     return 0;
