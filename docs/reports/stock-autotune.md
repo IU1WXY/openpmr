@@ -1,5 +1,7 @@
 # stock-autotune: what starts the stock firmware's tune
 
+**Correction (21 Dec 2026):** the stock does tune on its own. The owner, from using it: a short TUNE press switches the tuner on and it tunes when the SWR goes over the VSWR-TUNER setting; a long press tunes at once. Finding 1 below is wrong: this read missed the path that does it.
+
 Brief `~/.local/state/openpmr/briefs/stock-autotune.md` (local). Docs only, static, 21 Dec 2026 (UTC). No radio, no builds, no tests (no code changed).
 
 ## Source and method
@@ -8,7 +10,7 @@ Brief `~/.local/state/openpmr/briefs/stock-autotune.md` (local). Docs only, stat
 - Searched: call sites of the tune step `0x0805d7f0`, the search `0x0805d5f4`, the keyer `0x08050d6c`, the key helper `0x08057234`, the TUNE wrapper `0x08057618`, the store `0x0805cef0` and recall `0x0805cf4c`; data words and `movw`/`movt` immediates holding those addresses; every reader of the tuner state `ts+0x143` and of VSWR-TUNER (`+0x262`); every call into the tuner's address range from outside it; the SWR routine's high-SWR branch.
 
 ## The observation
-- @picocryptfan, asked on 21 Dec 2026 (about 13:10 UTC) whether stock tuned on its own right at a key-up with a high SWR, answered "Yes". That is their observation of the radio, not something found in the code. Which stock version the radio ran then is not known.
+- the owner, asked on 21 Dec 2026 (about 13:10 UTC) whether stock tuned on its own right at a key-up with a high SWR, answered "Yes". That is their observation of the radio, not something found in the code. Which stock version the radio ran then is not known.
 
 ## Findings
 1. **No automatic tune in this image's code (high for direct calls and stored pointers).** The search `0x0805d5f4` has one call site, `0x0805d92a` in the tune step. The tune step has one, `0x08050db6` in the keyer. No data word or immediate load in the image holds the address of the keyer, the tune step or the key helper. A call through a computed address is not excluded, but nothing found builds one.
@@ -25,7 +27,7 @@ Brief `~/.local/state/openpmr/briefs/stock-autotune.md` (local). Docs only, stat
 - `stock-ana.sh callers` lists `0x0803a790` as a caller of the tune step; the full listing has no branch to it outside `0x08050db6`, so that entry is taken as a fault of the graph's function bounds (checked in the listing).
 
 ## So what was seen
-- Not known. Nothing in this image's code tunes at a key-up. What would settle it: the version the radio ran when it happened, and, on the radio, a receive-only check under SWD: break on `0x0805d7f0` and `0x0805d5f4` and key into a known high SWR at the lowest power (a key-up: needs @picocryptfan's OK). Also not ruled out: an external tuner's own automatic mode, or the relays heard at the SWR trip's PA changes (both unverified).
+- Not known. Nothing in this image's code tunes at a key-up. What would settle it: the version the radio ran when it happened, and, on the radio, a receive-only check under SWD: break on `0x0805d7f0` and `0x0805d5f4` and key into a known high SWR at the lowest power (a key-up: needs the owner's OK). Also not ruled out: an external tuner's own automatic mode, or the relays heard at the SWR trip's PA changes (both unverified).
 
 ## Compared with #168 (`autotune-run.md`, `tun_auto_want` on `origin/autotune-run`)
 1. Stock (this image): no automatic tune found; a tune starts only from long TUNE (and the unidentified caller of its switch). #168: a tune starts during TX on its own.
@@ -35,7 +37,7 @@ Brief `~/.local/state/openpmr/briefs/stock-autotune.md` (local). Docs only, stat
 5. If the observation is confirmed on a newer stock, #168's 4-result wait and floor should be checked against what that stock does; this read gives no stock figure to copy.
 
 ## Docs made out of date
-- `docs/stock-firmware.md` tuner bullet: its "no tune starts on its own" sentence now names this read and @picocryptfan's observation (this commit).
+- `docs/stock-firmware.md` tuner bullet: its "no tune starts on its own" sentence now names this read and the owner's observation (this commit).
 
 ## Next
-- Done. Open: which stock version @picocryptfan saw the tune on, and the SWD break test above if wanted.
+- Done. Open: which stock version the owner saw the tune on, and the SWD break test above if wanted.
