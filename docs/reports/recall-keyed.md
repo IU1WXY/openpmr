@@ -58,6 +58,14 @@ test_chanui_keyed (6f23a5bb): the glue's Tick, key queue and `scan_tick` cut out
 - On 950964a2 (recall-keyed-5, review-260b: no tune start while a scan runs; a memory scan's PTT stop recalls the channel in full; a keyed move drops a held CAT 0x42 and a band scan's held return): test_chanui_keyed, test_pttwait, test_chanui, test_scan, test_txmove, test_txrefuse, test_txchain, test_tune_glue, test_modeset_glue, test_txc_glue, test_vupower and test_tuner all passed (12 of 12). Before the fix (the new tests on 177aeae1's code): test_tune_glue 2 checks failed, test_chanui_keyed 7. The firmware build was not run.
 - A slip: the before runs (two test binaries) ran while a merge check ran in check-226; every later run waited for none.
 
+## Review-260c (recall-keyed-6, fix a0ac130f)
+- Finding 1 fixed as the review gave it: a memory scan's full recall is followed by `chanui_scan_on` (glue:428), so a PTT, signal or key stop of a memory scan started from the VFO keeps the channel's TX row in force (`on_scan`); in channel state nothing changes.
+- Finding 2 fixed a little differently: `full` also needs the channel in use (glue:415), not only the retune's guard. One condition then covers both lines: a channel emptied during the look gets the retune back to the scan's own frequency and mode, and no recall that would stop part-way.
+- Finding 3 fixed as given: a keyed move while a tune runs (the SWR sweep's steps, swrsweep_glue:95) no longer drops a held CAT 0x42 (glue:294). A dial or CAT move during a tune no longer drops it either. The Doppler step (sat_glue:249) is not changed: whether it runs keyed was not checked.
+- Not done: finding 4 (defer the full recall of a PTT stop in TX to RX) changes what c_scan_stop asserts ("a PTT stop recalls nothing more") and is more than two lines; finding 5 needs no fix. Both left for the next review.
+- Finding 6: the new cases c_scan_vfo_txoff (VFO-state memory scan on 9 with TX off then on, stored power 4: TX row and `ts.power_level` after the stop), c_look_gone (5 emptied during the look: back to 5's frequency and mode, not 9's TX row or power) and c_cat_sweep. Not covered: the handler with the real `KeyUpWait` (test_pttwait still stubs it).
+- Tests: TESTS_PENDING
+
 ## Next
 - The host test for the keyed gate: done, 6f23a5bb (above).
 - Radio check: in channel mode, key up, step the knob and UP: no change; at RX the note shows. Not run (no radio in this job).
