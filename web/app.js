@@ -469,7 +469,7 @@
   ui.ptt.addEventListener('contextmenu', e => e.preventDefault());
   ui.ptt.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
   // Leaving the page ends the page's own PTT. A program's key-up through rigctld goes on, as that program is in
-  // front while it keys; the server ends it at the program's unkey or disconnect, after 60 s, or when it stops.
+  // front while it keys; the server ends it at the program's unkey or disconnect, after 120 s with nothing from it, or when it stops.
   const leavePage = () => { if (!pttClient) releasePtt(); };
   window.addEventListener('blur', leavePage);
   document.addEventListener('visibilitychange', () => { if (document.hidden) leavePage(); });

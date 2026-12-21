@@ -47,9 +47,10 @@ pub const TUNER_ITEM: u16 = 0x4000 + 566;
 const POWER_STEPS: u8 = 25;
 /// METERS older than this (the app takes them at 5 Hz) count as none.
 const METERS_MAX_AGE_MS: u32 = 2000;
-/// The longest a client's key-up lasts, whether or not the client still talks: the radio's longest TX timer setting
-/// (40-60 s, or off).
-pub const KEY_LIMIT: Duration = Duration::from_secs(60);
+/// A client's key-up ends when the client has sent nothing for this long; there is no other limit of the app's own (the
+/// radio's TX timer, when on, ends any key-up). Above the longest poll interval WSJT-X and JS8Call offer (99 s, their
+/// CAT poll spin box), so a WSPR transmission (about 110 s) from a program that keeps polling goes on.
+pub const KEY_QUIET: Duration = Duration::from_secs(120);
 /// The most clients at once; more are closed as they connect.
 const MAX_CLIENTS: usize = 16;
 
@@ -211,9 +212,9 @@ struct Shared {
     link: Arc<dyn Link>,
     /// The client whose set_ptt keyed the radio, unkeyed when it goes.
     ptt: Mutex<Option<u64>>,
-    /// When that key-up ends (`key_limit` after it); set and cleared with `ptt` held.
+    /// When that key-up ends (`quiet` after the holder last sent anything); set and cleared with `ptt` held.
     until: Mutex<Option<Instant>>,
-    key_limit: Duration,
+    quiet: Duration,
     /// Key-ups asked of the link and not answered yet: `Server::stop` unkeys while any is.
     keying: AtomicUsize,
     clients: Mutex<HashMap<u64, TcpStream>>,
@@ -222,12 +223,12 @@ struct Shared {
 }
 
 impl Shared {
-    fn new(link: Arc<dyn Link>, key_limit: Duration) -> Shared {
+    fn new(link: Arc<dyn Link>, quiet: Duration) -> Shared {
         Shared {
             link,
             ptt: Mutex::new(None),
             until: Mutex::new(None),
-            key_limit,
+            quiet,
             keying: AtomicUsize::new(0),
             clients: Mutex::new(HashMap::new()),
             next: AtomicU64::new(0),
@@ -235,11 +236,19 @@ impl Shared {
         }
     }
 
-    /// Records who holds PTT, and from now its key limit.
+    /// Records who holds PTT, and from now its quiet time.
     fn hold(&self, client: Option<u64>) {
         let mut held = lock(&self.ptt);
         *held = client;
-        *lock(&self.until) = client.map(|_| Instant::now() + self.key_limit);
+        *lock(&self.until) = client.map(|_| Instant::now() + self.quiet);
+    }
+
+    /// The client sent something: if it holds PTT, its quiet time starts again.
+    fn heard(&self, client: u64) {
+        let held = lock(&self.ptt);
+        if *held == Some(client) {
+            *lock(&self.until) = Some(Instant::now() + self.quiet);
+        }
     }
 
     /// How long this client's key-up has left; None when it holds none.
@@ -519,13 +528,13 @@ fn start_error(port: u16, e: &std::io::Error) -> String {
 
 impl Server {
     /// Listens on 127.0.0.1:`port` (0: any free port, for tests).
-    pub fn start(port: u16, link: Arc<dyn Link>) -> std::io::Result<Server> { Server::start_limited(port, link, KEY_LIMIT) }
+    pub fn start(port: u16, link: Arc<dyn Link>) -> std::io::Result<Server> { Server::start_limited(port, link, KEY_QUIET) }
 
-    /// As `start`, with a client's key-up ending `key_limit` after it is made.
-    pub fn start_limited(port: u16, link: Arc<dyn Link>, key_limit: Duration) -> std::io::Result<Server> {
+    /// As `start`, with a client's key-up ending once the client has sent nothing for `quiet`.
+    pub fn start_limited(port: u16, link: Arc<dyn Link>, quiet: Duration) -> std::io::Result<Server> {
         let listener = TcpListener::bind(("127.0.0.1", port))?;
         let addr = listener.local_addr()?;
-        let shared = Arc::new(Shared::new(link, key_limit));
+        let shared = Arc::new(Shared::new(link, quiet));
         let sh = shared.clone();
         let accept = std::thread::Builder::new().name("rigctld".into()).spawn(move || {
             for conn in listener.incoming() {
@@ -596,7 +605,7 @@ fn looks_http(line: &str) -> bool {
         || l.split_once(':').is_some_and(|(name, _)| name.len() > 1 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
 }
 
-/// One client: a command a line until it quits or goes. A key-up it holds ends at the key limit, quiet or not.
+/// One client: a command a line until it quits or goes. A key-up it holds ends once it has sent nothing for the quiet time.
 fn serve(shared: Arc<Shared>, id: u64, stream: TcpStream) {
     let _guard = ClientGuard { shared: shared.clone(), id };
     let Ok(mut out) = stream.try_clone() else { return };
@@ -611,10 +620,15 @@ fn serve(shared: Arc<Shared>, id: u64, stream: TcpStream) {
         if out.set_read_timeout(left).is_err() {
             break;
         }
-        match (&mut rd).take(4096 - line.len() as u64).read_until(b'\n', &mut line) {
+        let before = line.len();
+        let got = (&mut rd).take(4096 - line.len() as u64).read_until(b'\n', &mut line);
+        if line.len() > before {
+            shared.heard(id); // any byte from the client, a part line too, starts its quiet time again
+        }
+        match got {
             Ok(0) => break,
             Ok(_) => {}
-            // The key limit's wake-up; a part line read so far stays in `line`.
+            // The quiet time's wake-up; a part line read so far stays in `line`.
             Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted) => continue,
             Err(_) => break,
         }

@@ -931,7 +931,7 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
   <p id="rigctld-text" role="status"></p>
 </details>
 <footer>
-  <p>Transmit from this page stops when you release the button or <kbd>Space</kbd>, switch tabs, leave the page or lose the link. A program's key-up through the rigctld server goes on while the app is in the background, and ends when the program unkeys or disconnects, after 60 s, or when the server stops. If the page stops sending its keep-alive, the radio unkeys within a second on its own.</p>
+  <p>Transmit from this page stops when you release the button or <kbd>Space</kbd>, switch tabs, leave the page or lose the link. A program's key-up through the rigctld server goes on while the app is in the background, and ends when the program unkeys, disconnects or sends nothing for 120 s, or when the server stops. If the page stops sending its keep-alive, the radio unkeys within a second on its own.</p>
 </footer>
 </section>
 </div>

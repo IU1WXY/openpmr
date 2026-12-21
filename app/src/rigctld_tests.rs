@@ -95,7 +95,7 @@ impl Fake {
     fn count(&self, op: &Op) -> usize { self.ops.lock().unwrap().iter().filter(|o| *o == op).count() }
 }
 
-fn shared(link: Arc<Fake>) -> Shared { Shared::new(link, KEY_LIMIT) }
+fn shared(link: Arc<Fake>) -> Shared { Shared::new(link, KEY_QUIET) }
 
 fn ask(sh: &Shared, line: &str) -> String { sh.handle(1, line).0 }
 
@@ -510,13 +510,31 @@ fn a_web_request_is_closed_before_any_command_runs() {
 }
 
 #[test]
-fn a_key_up_ends_at_the_key_limit_while_the_client_is_quiet() {
+fn a_quiet_program_is_unkeyed() {
     let f = fake();
     let mut srv = Server::start_limited(0, f.clone(), Duration::from_millis(300)).unwrap();
     let mut a = connect(srv.port());
     assert_eq!(talk(&mut a, "T 1\n", 1), ["RPRT 0"]);
-    assert!(within_2s(|| f.count(&Op::Ptt { on: false }) == 1), "the key-up outlived its limit");
+    assert!(within_2s(|| f.count(&Op::Ptt { on: false }) == 1), "the key-up outlived its quiet time");
     assert_eq!(talk(&mut a, "t\n", 1), ["0"]);
+    srv.stop();
+}
+
+#[test]
+fn a_key_up_lasts_while_the_program_keeps_talking() {
+    // A WSPR transmission (about 110 s) at 1/100 scale: 1.1 s keyed, the program polling every 0.1 s, a 0.5 s quiet time.
+    let f = fake();
+    let mut srv = Server::start_limited(0, f.clone(), Duration::from_millis(500)).unwrap();
+    let mut a = connect(srv.port());
+    assert_eq!(talk(&mut a, "T 1\n", 1), ["RPRT 0"]);
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(1100) {
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(talk(&mut a, "t\n", 1), ["1"], "the key-up ended while the program still talked");
+    }
+    assert_eq!(f.count(&Op::Ptt { on: false }), 0);
+    // Then it goes quiet: unkeyed after the quiet time.
+    assert!(within_2s(|| f.count(&Op::Ptt { on: false }) == 1), "a quiet program kept the radio keyed");
     srv.stop();
 }
 
