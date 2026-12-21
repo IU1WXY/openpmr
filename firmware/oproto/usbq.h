@@ -1,0 +1,62 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * The USB port's queue for the open protocol (bye-simple).
+ *
+ * The CDC interrupt offers each OUT packet here first. The gate is master's: a packet is
+ * queued when one of ours is already queued or open, when a HELLO claimed the port, or when
+ * the decoder or the KISS port wants it (C3 5A, a FEND, a frame open). The main loop feeds
+ * the queue to the KISS port and the decoder a byte at a time.
+ *
+ * A BYE decoded by the main loop ends the claim. The bytes queued behind it are "drained":
+ * the main loop takes them in ring order, a packet at a time (the interrupt marks each
+ * packet's first byte), through the same gate as a fresh packet, and hands a packet the
+ * gate doesn't want to the CAT (stock A5 A5 frames, FT-817). Until the ring is empty the
+ * interrupt keeps queuing, so nothing overtakes; then `open` clears with it masked and the
+ * interrupt routes directly again. A HELLO claims the port again: the rest is ours. No byte
+ * counters, so nothing to wrap. */
+#ifndef USBQ_H
+#define USBQ_H
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define USBQ_RING 2048u   /* two whole frames */
+#define USBQ_PKT  64u     /* a full-speed packet; a longer run is handed over in pieces */
+
+struct usbq {
+    volatile uint8_t  buf[USBQ_RING];
+    volatile uint8_t  gap[USBQ_RING / 8u];   /* bytes dropped at a full ring just before this one */
+    volatile uint8_t  start[USBQ_RING / 8u]; /* a packet starts here: written by the interrupt with each byte */
+    volatile uint32_t head, tail;            /* interrupt writes head, the main loop tail */
+    volatile uint32_t overflows;             /* packets cut at a full ring */
+    volatile bool open;                      /* ours queued or open: every packet comes here */
+    volatile bool byed;                      /* a BYE ended the session: the claim holds no more */
+    bool cut;                                /* main loop: the next byte starts a packet (behind the BYE) */
+    bool to_cat;                             /* main loop: the packet being drained is the CAT's */
+};
+
+struct usbq_io {
+    void *ctx;
+    uint32_t (*lock)(void);                  /* the interrupt masked; returns what unlock restores */
+    void (*unlock)(uint32_t);
+    /* master's gate for a fresh packet: the decoder or the KISS port takes it (and the CAT isn't
+     * in a frame of its own); the interrupt asks with its packet, the drain with a queued one */
+    bool (*wants)(void *ctx, const uint8_t *p, size_t n, uint32_t now_ms);
+    void (*link)(void *ctx, uint8_t b, bool gap, uint32_t rx_ms);   /* one byte to KISS, else the decoder */
+    void (*cat)(void *ctx, const uint8_t *p, size_t n);  /* a drained packet to the CAT's side of the gate */
+    bool (*hold)(void *ctx);                 /* the main loop's per-pass cap: the rest waits */
+};
+
+void usbq_init(struct usbq *q);
+/* USB interrupt: 1 when the packet is queued, 0 when it is the CAT's. claimed: a HELLO since DTR rose. */
+int  usbq_put(struct usbq *q, const struct usbq_io *io, const uint8_t *p, uint32_t n, bool claimed, uint32_t now_ms);
+/* Main loop: the queued bytes, as the cap allows. rx_ms: when the last packet came (the
+ * interrupt's), read with the head; returns it, so the bytes and their time go together. */
+uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint32_t *rx_ms);
+/* Main loop: nothing of ours queued or open (busy: the decoder or KISS port mid-frame): routes directly again. */
+void usbq_settle(struct usbq *q, const struct usbq_io *io, bool busy);
+/* Main loop, from the decoder: a BYE ended the session; a HELLO claimed the port again. */
+void usbq_bye(struct usbq *q, const struct usbq_io *io);
+void usbq_hello(struct usbq *q, const struct usbq_io *io);
+/* The port is gone (USB unplugged): the bytes, their marks and the session with them. */
+void usbq_reset(struct usbq *q, const struct usbq_io *io);
+#endif

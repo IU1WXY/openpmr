@@ -119,16 +119,40 @@ static int pmr_ring_put(uint8_t c)
 /* USB interrupt: one CDC OUT packet, sorted by its first two bytes as the stock
  * does.  The stock's "--" packets (a text path not traced yet) go to the FT-817
  * driver with every other packet. */
+static void cat_take(const uint8_t *buf, uint32_t len);
 void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
 {
     if (len == 0)
         return;
 #ifdef PMR171_BOARD
     /* the open protocol first (C3 5A, or one of its frames open); never during
-     * FT-817 clone mode, whose raw image bytes may start a packet with C3 5A */
-    if (!pmr_open && !Ft817Cat_Cloning() && Pmr171Oproto_UsbReceive(buf, len))
+     * FT-817 clone mode, whose raw image bytes may start a packet with C3 5A.
+     * bye-simple: while its ring holds packets (a BYE's drain hands them over in
+     * the main loop), every packet queues behind them, so none overtakes. */
+    if ((Pmr171Oproto_UsbQueued() || (!pmr_open && !Ft817Cat_Cloning())) && Pmr171Oproto_UsbReceive(buf, len))
         return;
 #endif
+    cat_take(buf, len);
+}
+
+#ifdef PMR171_BOARD
+/* bye-simple, main loop: the open protocol may take a packet behind a BYE, as a fresh one */
+int Pmr171Cat_UsbLinkMay(void) { return !pmr_open && !Ft817Cat_Cloning(); }
+/* main loop: a packet behind a BYE the open protocol didn't take: the gate's CAT side, as the interrupt */
+void Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len)
+{
+    if (len == 0)
+        return;
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    cat_take(buf, len);
+    __set_PRIMASK(primask);
+}
+#endif
+
+/* USB interrupt (or the hand-off, masked): a packet that isn't the open protocol's */
+static void cat_take(const uint8_t *buf, uint32_t len)
+{
     if (pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)) {
         pmr_open = true;
         for (uint32_t i = 0; i < len; i++)
