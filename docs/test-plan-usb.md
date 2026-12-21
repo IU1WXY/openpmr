@@ -92,7 +92,7 @@ Every key-up follows the maintainers' TX rules (`docs/maintainers/`). Ham bands 
 |---|---|---|
 | T1 | TX lock on: link PTT on, CAT 0x07 d0 0, CAT 0x00, Hamlib `T 1`, CAT 0x21 2, each 20 times. If the lock failed, these would key, so T1 runs under the key-up rules above | nothing keys: `ts.txrx_mode` stays 0 and `pmr171_txlast` keyups unchanged; the link answers PTT_STATE refused |
 | T2 | TX lock off. Key and unkey at step 1, 10 times per path | keyed seen on TX_STATE and the probe; unkey under 300 ms from the command by TX_STATE, then confirmed by the probe; `pmr171_txlast`: keyups + 1, tx_hz the set frequency, keyed_ms within 200 ms of the hold, no trip flags; METERS forward power, SWR and PA temperature arrive while keyed |
-| T3 | Link loss while keyed: stop the PTT repeats; close the port; for CAT and Hamlib, close the port | the link unkeys within 1.5 s (its timeout is 1000 ms); for CAT, whether closing the port unkeys is not known (the glue unkeys when the USB state reads disconnected): T3 settles it, and if it doesn't, the TX timer is the backstop |
+| T3 | Link loss while keyed: stop the PTT repeats; close the port; for CAT and Hamlib, close the port | the link unkeys within 1.5 s (its timeout is 1000 ms); for CAT, with #216 (`docs/reports/cat-unkey.md`) a USB CAT key-up ends when the port's DTR falls, which a close does when HUPCL is set (the runner sets it before its close), except in CW, where DTR keys CW; Hamlib clears HUPCL on Linux, so for Hamlib programs (`--case rig`) and in CW the TX timer stays the backstop |
 | T4 | Backstops: TX timer 40 s with link PTT held; a probe reset while keyed | the timer unkeys at 38-42 s and no key-up for 10 s (tx-plan row 18); the reset row is written once the runner has a plain reset-and-run step (gap below) |
 | T5 | Protection a remote test can cause: watt protection at its lowest, 1 W, keyed at a step above 1 W | waits until the tx-plan rows measure which step gives more than 1 W; then: TX stops, `pmr171_txlast` flags show the watt limit |
 
@@ -120,7 +120,7 @@ All of R1-R9 and L1-L8 pass on one image, then T1-T4 pass in three sessions on d
 
 - Hamlib: no levels (no power step, no S-meter, no AF); split never reaches the radio (0x07 carrying 0x1C); `V VFOA` skipped after `V VFOB` (0x0B d11); 5 modes go out as 0xFF.
 - Stock CAT: no TX timer, SWR trip, watt protection, PA temp limit, TX lock or TX range; region only by 0x54. Those are set only by the link's SET_VALUE (or the front panel).
-- CAT key-ups have no keep-alive: a CAT key-up holds until an unkey, the TX timer, or the glue seeing the USB link gone (what makes it read gone is not known).
+- CAT key-ups have no keep-alive: a CAT key-up holds until an unkey, the TX timer, the USB link gone, or (#216) the port's DTR falling, except in CW. Hamlib clears HUPCL on Linux, so a Hamlib program's close or crash leaves DTR high and the TX timer stays the backstop; on Windows, what a close sends is not known (`docs/reports/cat-unkey.md`).
 - The link: no VFO A/B select found in its message types (not checked further).
 - Nothing over USB powers the radio on.
 - The probe runner's reset rows (`dtcm-reset`, `iwdg-reset`, `fault-ignore`, `core-state`) are diagnostics; none is a plain reset-and-run backstop yet.

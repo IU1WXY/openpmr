@@ -22,6 +22,12 @@ Job of 21 Dec 2026 (UTC), branch `usb-run` from `origin/usb-plan` (PR #212's pla
 - While keyed on the link: TX_STATE and METERS pushes stop the row on SWR over 3, PA 50 C, supply under 11.5 V; a PTT_STATE off the row did not ask for stops it.
 - After the unkey: the probe must read TX off; else the unkey goes out on every path (CAT 0x07 d0 1, link PTT off and BYE, `rigctl T 0` when rig is in `--paths`), then a loud stop that says whether the probe now reads TX off. Then `pmr171_txlast`: key-ups +1, tx_hz, keyed ms within 200 ms of the hold, no trip (T4 wants trip 2), no limit flags. Any exception while keyed unkeys on every path first.
 
+## Radio results, 21 Dec 2026 (run `20261221T0703Z-rx`, image S+CW; usb-run-2)
+
+R1, R3, R4 and R8 passed. R2 and R7 failed; both were the runner's expectations, not the firmware:
+- R2, 20/27: every miss is the firmware's mode map by design. CAT 3 (CW-L) and the link's 3 (CW-R) set CW and read back as 2 (`firmware/cat/cat_dispatch.c:105-106`, :116-121, :126-130; `docs/protocol.md:132`; the owner's rule that CW has no side). CAT 5 (WFM), 8 (PKT), 9 (DMR) are no radio mode, so the mode stays as it was (`cat_dispatch.c:110`; `cat_dispatch.h:221-222`): 5 read 4 and 8, 9 read 7, the modes before them. Hamlib's CW goes out as CAT 3 (read 2) and WFM as 5 (read 4, the AM before it). The runner now expects `CAT_READS` (`usbctl.py`, from those lines); a radio keeping CW-L as 3 fails R2 (`test_r2_cw_side_kept_fails`). Confidence: high (code read; each failed value matches the map).
+- R7: the refused SET_VALUE was TX range = 1, Regional (link frames: item 0x41EA, value 1, then ERROR code 3), with no region set. `txp_set_tx_range` refuses Regional while the region is none (`firmware/txpolicy/txpolicy.c:27-29`), and the link answers a TX policy refusal with ERROR 3 (`pmr171_uiapps_glue.c:1117-1126`, via `pmr171_menu_glue.c:257-259`). By design, so no firmware fault; `docs/protocol.md:136` says a table row's SET_VALUE is clamped rather than refused, and does not name this refusal: out of date (not changed here). The runner now reads the region (SET_GET 433, never set) and expects ERROR 3 for Regional when it is none; any other in-range refusal is a failed check and the row goes on, restoring each row. Confidence: high.
+
 ## Finding: the CAT parser goes deaf after a long LEN (catsim, firmware/cat)
 
 `test_catsim_cat_rows[argv3]` (L6 on catsim) fails: after `A5 A5 A5 A5 FF 0B` the next good 0x0B polls are not answered (5 failed checks, the row ends LinkLost). Cause, from the code: `cat_parser_feed` (`firmware/cat/cat_proto.c`) takes LEN 255 as possible (260 bytes fit its buffer of `CAT_MAX_FRAME + 4` = 264) and waits for 260 bytes, with no idle drop, so the frames after it are eaten and dropped with the bad CRC. On the radio, the USB path's parser is reset when the port disconnects (`pmr171_cat_glue.c`, near line 1093); an idle drop like the UART's `PMR171_FRAME_IDLE_MS` was not found for USB in the lines read, so whether the radio shows the same is not known: L6 on the radio settles it. The test was left failing: it is the code under test, not the test. Confidence: high for catsim, not known for the radio.
@@ -34,6 +40,10 @@ Job of 21 Dec 2026 (UTC), branch `usb-run` from `origin/usb-plan` (PR #212's pla
 - `--gap` under 30 s is refused for every T row, T1 too (the plan: T1 runs under the key-up rules), so T1 at 20 tries on 5 paths takes about 50 minutes.
 - SUBSCRIBE meters at rate 5 per second.
 - The probe finds field addresses by `tools/swd/txrows.py`'s `resolve` (gdb, cached per ELF in the run folder) and symbol bases by `arm-none-eabi-nm`.
+
+## T3 and #216
+
+The plan's T3 row and its CAT gap now say a USB CAT key-up ends on DTR falling (#216), except in CW, and that Hamlib clears HUPCL on Linux, so the TX timer stays the backstop for Hamlib programs. T3 `--case cat` now sets HUPCL on its port before the close (`hupcl`): `tty.setraw` leaves HUPCL as the last program left it, so after a Hamlib run the close might not drop DTR (whether Linux keeps a cleared HUPCL across opens of a cdc-acm port was not checked). The case still only records how long the unkey took; a pass limit waits on an image with #216.
 
 ## Tests (host only; run on `d748d8d8`, code as in `500da39f`)
 
