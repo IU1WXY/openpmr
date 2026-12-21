@@ -43,7 +43,7 @@ echo "building $(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --q
 name=openpmr-app-build-$$
 # The container stops with this script, even on Ctrl-C.
 trap 'podman rm -f -t 5 "$name" >/dev/null 2>&1 || true' EXIT
-nice -n 10 "$ROOT/tools/capped.sh" 8G podman run --rm --name "$name" --memory=8g --memory-swap=8g \
+nice -n 10 "$ROOT/tools/capped.sh" 8G podman run --rm --init --name "$name" --memory=8g --memory-swap=8g \
   -v "$ROOT/app:/src/app:ro" -v "$ROOT/web:/src/web:ro" \
   -v "$CACHE/registry:/opt/cargo/registry" -v "$CACHE/target:/target" -v "$CACHE:/cache" -v "$OUT:/out" \
   -e CARGO_TARGET_DIR=/target "$IMG" bash -c '

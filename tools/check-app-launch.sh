@@ -22,14 +22,18 @@ judge() {  # $1 system, $2 rc, $3 log
   echo "$1: FAIL, rc $2, ${why:-$(tail -1 "$3")}"; return 1
 }
 fails=0
+# No container outlives the script, even when it is stopped (--init below passes the signal into a container).
+trap 'podman rm -f -t 2 "openpmr-launch-$$" "openpmr-launch-prep-$$" "openpmr-xvfb-$$" >/dev/null 2>&1' EXIT
+trap 'exit 130' INT TERM
 for s in "$@"; do
   log=$L/${s//[:\/]/_}.log
   if [ "$s" = host ]; then
     # Xvfb in a container on the host's network: its abstract socket @/tmp/.X11-unix/X<n> serves this machine.
     n=87; while grep -q "@/tmp/.X11-unix/X$n\$" /proc/net/unix; do n=$((n + 1)); done
     x=openpmr-xvfb-$$
-    podman run -d --rm --name "$x" --network host docker.io/library/ubuntu:22.04 bash -c \
-      "apt-get update -qq && apt-get install -y -qq --no-install-recommends xvfb >/dev/null && exec Xvfb :$n -ac -nolisten tcp" >/dev/null
+    xi=localhost/openpmr-launch-ubuntu-22.04
+    podman image exists "$xi" || { echo "host: FAIL, run ubuntu:22.04 first (its image has the stub)"; fails=$((fails + 1)); continue; }
+    podman run -d --rm --init --name "$x" --network host "$xi" Xvfb ":$n" -ac -nolisten tcp >/dev/null
     for _ in $(seq 120); do grep -q "@/tmp/.X11-unix/X$n\$" /proc/net/unix && break; timeout 1 tail -f /dev/null; done
     if ! grep -q "@/tmp/.X11-unix/X$n\$" /proc/net/unix; then
       echo "host: FAIL, the display stub did not start in 120 s"; fails=$((fails + 1)); podman rm -f -t 2 "$x" >/dev/null; continue
@@ -48,8 +52,16 @@ for s in "$@"; do
       archlinux*) inst='pacman -Sy --noconfirm --needed xorg-server-xvfb xorg-xauth dbus >/dev/null';;
       *) echo "$s: FAIL, no install line for this family"; fails=$((fails + 1)); continue;;
     esac
-    podman run --rm --name "openpmr-launch-$$" -v "$F:/app/OpenPMR.AppImage:ro" -e APPIMAGE_EXTRACT_AND_RUN=1 \
-      "docker.io/library/$s" bash -c "$inst && xvfb-run -a $RUN" > "$log" 2>&1
+    # The image with the stub added is kept (localhost/openpmr-launch-<system>), so a rerun needs no download.
+    img=localhost/openpmr-launch-${s//[:\/]/-}
+    if ! podman image exists "$img"; then
+      podman run --init --name "openpmr-launch-prep-$$" "docker.io/library/$s" bash -c "$inst" > "$log" 2>&1 \
+        && podman commit -q "openpmr-launch-prep-$$" "$img" >/dev/null
+      podman rm -f -t 2 "openpmr-launch-prep-$$" >/dev/null 2>&1
+      podman image exists "$img" || { echo "$s: FAIL, the display stub did not install: $(tail -1 "$log")"; fails=$((fails + 1)); continue; }
+    fi
+    podman run --rm --init --name "openpmr-launch-$$" -v "$F:/app/OpenPMR.AppImage:ro" -e APPIMAGE_EXTRACT_AND_RUN=1 \
+      "$img" bash -c "xvfb-run -a $RUN" > "$log" 2>&1
     rc=$?
   fi
   judge "$s" "$rc" "$log" || fails=$((fails + 1))
