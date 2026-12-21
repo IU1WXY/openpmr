@@ -1,5 +1,4 @@
 # tune-fix: TUNE trips "NO TX: AUDIO CLOCK" at once; an SWR hold for an external tuner
-
 Brief: `tune-fix` (21 Dec 2026). Branch `tune-fix` from master 55747a5f. Code commit d28db5c4.
 
 ## 1. Why TUNE latched TXPR_NO_CLOCK (reason 11)
