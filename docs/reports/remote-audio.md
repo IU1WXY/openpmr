@@ -57,4 +57,4 @@ TX, a later sitting under the TX rules (item 10, ham bands, lowest power):
 
 ## Questions
 
-1. Remote voice needs "TX audio from" on USB audio, which takes the radio's own mic off voice TX. Should the hub, for a full-role remote, switch it to USB audio at the remote's key-up and back to what it was at unkey? Recommend yes. No answer: the hub refuses remote voice while it isn't on USB audio and tells the remote to change it.
+1. Remote voice needs "TX audio from" on USB audio, which takes the radio's own mic off voice TX. Should the hub, for a full-role remote, switch it to USB audio at the remote's key-up and back to what it was at unkey? Recommend yes. No answer: the hub refuses remote voice while it isn't on USB audio and tells the remote to change it. **Answered (the owner, 21 Dec 2026): yes.**
