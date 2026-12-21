@@ -426,6 +426,7 @@ class Ctx:
         self.probe = probe
         self.fails = 0
         self.cat_only, self.link_tx = None, None   # row X: CAT X_CAT only, no link PTT on
+        self.caps, self.after_link = None, False    # the last HELLO_ACK's capability bits; a link session just closed
 
     def rec(self, path, what, setv, readv, ok, note=""):
         self.csv.writerow([f"{self.clock() - self.t0:.3f}", path, what, setv, readv,
@@ -438,7 +439,11 @@ class Ctx:
     def cat(self):
         port = self.opener(self.a.port)
         try:
-            yield Cat(port, self.a.tx and self.cat_only is None, self.clock, self.cat_only)
+            c = Cat(port, self.a.tx and self.cat_only is None, self.clock, self.cat_only)
+            if self.after_link and (self.cat_only is None or 0x2E in self.cat_only):
+                self.after_link = False
+                cat_settle(self, c)
+            yield c
         finally:
             port.close()
 
@@ -447,7 +452,7 @@ class Ctx:
         port = self.opener(self.a.port)
         link = Link(port, self.log, self.a.tx if self.link_tx is None else self.link_tx, self.clock)
         try:
-            rx.hello(link, control=control)
+            self.caps = rx.hello(link, control=control).get("caps", self.caps)
             yield link
         finally:
             with contextlib.suppress(Exception):
@@ -455,6 +460,7 @@ class Ctx:
                     link.send(T.PTT, b"\x00")
                 link.send(T.BYE, b"")
             port.close()
+            self.after_link = True
 
     def close(self):
         self._csv_f.close()
@@ -480,6 +486,23 @@ class Ctx:
 
     def probe_read(self, name):
         return None if self.probe is None else self.probe.read(name)
+
+
+CAT_SETTLE_TRIES = 5   # 0x2E reads at most, each waiting 1 s, before a CAT session after a link session gives up
+
+
+def cat_settle(ctx, c, tries=CAT_SETTLE_TRIES):
+    """rx-fixes: on the radio the first CAT frame after a link session went unanswered (RIT, XIT d0 0; rx-diag
+    finding 3). Read 0x2E until it answers, at most `tries` times. A retry is recorded, so the next run shows
+    whether that was the cause; no answer at all is a fail."""
+    for i in range(1, tries + 1):
+        if c.send(0x2E) is not None:
+            if i > 1:
+                ctx.rec("cat", "0x2E after a link session", "", f"answered on try {i}", None, "retry needed")
+            return True
+    ctx.rec("cat", "0x2E after a link session", "", f"no answer in {tries} tries", False,
+            "gave up: the CAT session gets no answers")
+    return False
 
 
 # --- receive rows (plan sections 2 and 3) -------------------------------------------------------------------
@@ -706,9 +729,13 @@ def row_R8(ctx):
                     else:
                         recs = k.take(LOG_REC)
                         got, good = f"{len(recs)} records", len(recs) <= 5
+                    note = ""
                 except (RadioRefused, LinkLost) as e:
-                    got, good = str(e), False
-                ok, n = ok + bool(ctx.rec("link", name, payload.hex(), got, good)), n + 1
+                    # a radio without a log (HELLO_ACK cap bit 7 clear) answers LOG_GET with ERROR 1 (protocol.md)
+                    no_log = mtype == LOG_GET and ctx.caps is not None and not ctx.caps >> 7 & 1
+                    good = no_log and isinstance(e, RadioRefused) and "code 1 " in str(e)
+                    got, note = str(e), "no log: cap bit 7 clear" if no_log else ""
+                ok, n = ok + bool(ctx.rec("link", name, payload.hex(), got, good, note)), n + 1
     return ok == n and bad == 0, f"{ok}/{n} replies, {bad} bad frames"
 
 
@@ -781,6 +808,8 @@ def level_read(cmd, d, ab=0):
         return 0                             # AGC OFF reports 0
     if cmd == 0x20:
         return v // 50                       # peak: Hz / 50
+    if cmd == 0x24 and d > 31:
+        return 30                            # the stock's clamp to 1-30 (0x0805829c); 31 is ours' off
     if cmd == 0x2F:
         return (v + 1) % 3                   # key mode 0, 1, 2 reads back 1, 2, 0
     return (v - off) // mul
