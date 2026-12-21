@@ -30,7 +30,7 @@ enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
 typedef uint8_t power_level_t;
 typedef struct { uint32_t tune, size; } BandInfo;
 static BandInfo band0;
-static struct { uint8_t txrx_mode, ptt_req, dmod_mode, menu_mode, power_level, fm_sql_threshold; bool cw_lsb;
+static struct { uint8_t txrx_mode, ptt_req, dmod_mode, menu_mode, power_level, fm_sql_threshold; bool cw_lsb, tune;
                 uint32_t fm_subaudible_tone_gen_select, fm_subaudible_tone_det_select; uint16_t filter_path;
                 const BandInfo *band; } ts = { .band = &band0 };
 static struct { uint32_t tune_new, tuning_step; } df;
@@ -83,7 +83,8 @@ static chan_record_t ROM[CHAN_COUNT];
 static void ld(uint16_t i, chan_record_t *r) { *r = ROM[i]; }
 static int st(uint16_t i, const chan_record_t *r) { ROM[i] = *r; return 0; }
 static uint8_t bandof(uint32_t hz) { return hz >= 100000000u ? 2 : 1; }
-static bool ldx(uint16_t i, uint8_t e[CHAN_EXT_SIZE]) { (void)i; (void)e; return false; }
+static uint8_t EXT[CHAN_COUNT][CHAN_EXT_SIZE];   /* the channels' extension: a stored power */
+static bool ldx(uint16_t i, uint8_t e[CHAN_EXT_SIZE]) { memcpy(e, EXT[i], CHAN_EXT_SIZE); return EXT[i][0] != 0; }
 static int stx(uint16_t i, const uint8_t e[CHAN_EXT_SIZE]) { (void)i; (void)e; return 0; }
 static const struct chan_backend BE = { ld, st, bandof, ldx, stx, NULL };
 static void put(uint16_t i, uint32_t rx, uint32_t tx, uint8_t mode, uint32_t tone, uint16_t filt)
@@ -118,6 +119,7 @@ static bool same(struct snap a, struct snap b)
 static void setup(bool chan)
 {
     memset(ROM, 0, sizeof ROM);
+    memset(EXT, 0, sizeof EXT);
     put(5, 146520000u, 146520000u, 5, 12, 40);
     put(9, 147000000u, 147600000u, 2, 20, 41);
     chan_init(&BE);
@@ -294,6 +296,55 @@ static void c_scan_ptt_full(void)   /* review-260b 2: a PTT stop of a memory sca
     CHECK(!Pmr171ChanUi_KeyUpWait());
     chanui_scan_state(&cui, false, SCAN_STOP_NONE, SCAN_NO_MEM);
 }
+static void c_scan_vfo_txoff(void)   /* review-260c 1: a memory scan from the VFO, a PTT stop: 9's TX row and power */
+{
+    for (int off = 1; off >= 0; off--) {                            /* 9 with its TX off, then on */
+        setup(false);
+        if (off) ROM[9].flags |= CHAN_FLAG_TX_OFF;
+        EXT[9][0] = CHANUI_EXT_VERSION; EXT[9][CHANUI_EXT_POWER] = 4u;  /* stored power 4 of 5 */
+        sc_mem = 1;
+        chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
+        next_out = (struct scan_out){ .active = true, .retune = true, .mem = 9, .hz = 147000000u, .mode = 2 };
+        tick();
+        CHECK(cui.state == CUI_VFO && cui.on == 9 && Pmr171ChanUi_TxOff() == off);
+        CHECK(Pmr171ChanUi_KeyUpWait());
+        asked();
+        next_out = (struct scan_out){ .active = false, .mem = 9, .stop = SCAN_STOP_PTT };
+        tick();
+        CHECK(!cui.scanning && !Pmr171ChanUi_KeyUpWait() && ts.ptt_req && cui.state == CUI_VFO);
+        CHECK(cui.on == 9 && df.tune_new == 147000000u && ts.dmod_mode == 2 && vfo_other.dial_value == 147600000u);
+        CHECK(Pmr171ChanUi_TxOff() == off);                         /* the handler refuses on it (rm:1569), or keys */
+        CHECK(ts.power_level == CHANUI_POWERS - 4u);                /* at 9's stored power */
+    }
+}
+static void c_look_gone(void)   /* review-260c 2: a look return to a channel emptied in the look: the scan's own */
+{
+    scan_on();                                                      /* channel mode on 5 */
+    ROM[9].flags |= CHAN_FLAG_TX_OFF;
+    EXT[9][0] = CHANUI_EXT_VERSION; EXT[9][CHANUI_EXT_POWER] = 1u;
+    const uint8_t pw = ts.power_level;
+    next_out = (struct scan_out){ .active = true, .retune = true, .mem = 9, .hz = 147000000u, .mode = 2 };
+    tick();                                                         /* the look on the priority channel 9 */
+    CHECK(df.tune_new == 147000000u && ts.dmod_mode == 2 && Pmr171ChanUi_TxOff());
+    ROM[5].rx_hz = 0;                                               /* 5 cleared during the look */
+    asked();
+    next_out = (struct scan_out){ .active = false, .retune = true, .hz = 146520000u, .mode = 5, .mem = 5, .stop = SCAN_STOP_PTT };
+    tick();
+    CHECK(!cui.scanning && ts.ptt_req);
+    CHECK(df.tune_new == 146520000u && ts.dmod_mode == 5);          /* not the priority channel's */
+    CHECK(!Pmr171ChanUi_TxOff() && ts.power_level == pw);           /* nor its TX row or power */
+}
+static void c_cat_sweep(void)   /* review-260c 3: a CAT 0x42 held in TX, the SWR sweep's own step: still acts at RX */
+{
+    setup(false);
+    tx(); ts.tune = true;
+    Pmr171ChanUi_CatMode(1); tick();
+    df.tune_new = 7100000u;
+    Pmr171ChanUi_FreqMoved(7074000u, 7100000u);                     /* swrsweep_glue's step */
+    tick();
+    ts.tune = false; rx(); tick();
+    CHECK(cui.state == CUI_CHAN && df.tune_new == 146520000u);
+}
 static void c_cat_moved(void)   /* review-260b 3: a CAT 0x42 held in TX from the VFO, then a move in TX: dropped */
 {
     setup(false);
@@ -410,6 +461,9 @@ int main(void)
     run("memory scan PTT stop: full recall", c_scan_ptt_full);
     run("CAT 0x42 keyed, then a move", c_cat_moved);
     run("band scan return, then a move in TX", c_scan_moved_vfo);
+    run("memory scan from the VFO, PTT stop: TX row, power", c_scan_vfo_txoff);
+    run("look return, the scan's channel emptied", c_look_gone);
+    run("CAT 0x42 keyed, the sweep's step", c_cat_sweep);
     printf("test_chanui_keyed: %d failed\n", total);
     return total != 0;
 }

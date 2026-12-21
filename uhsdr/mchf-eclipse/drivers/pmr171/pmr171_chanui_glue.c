@@ -287,10 +287,11 @@ static volatile uint8_t moved_left;   /* review-251b R11: a move left channel mo
 void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz)
 {
     /* review-260 R5, review-260b 4: a move made in TX wins over a scan stop's retune held for RX, a band scan's too.
-     * review-260b 3: a move made keyed wins over a CAT 0x42 asked keyed */
+     * review-260b 3: a move made keyed wins over a CAT 0x42 asked keyed; review-260c 3: not the SWR sweep's own
+     * steps, keyed by a tune */
     if (!in_recall && from_hz != to_hz) {
         sc_held.set = 0;
-        if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req) cat_mode_req = 0xFFu;
+        if ((ts.txrx_mode == TRX_MODE_TX && !ts.tune) || ts.ptt_req) cat_mode_req = 0xFFu;
     }
     if (cui_ready && !in_recall && chanui_freq_moved(&cui, from_hz, to_hz)) { moved_left = 1; cui_dirty = 1; }
 }
@@ -407,8 +408,10 @@ static void scan_tick(void)
     sc_key = SCAN_KEY_NONE;
     const struct scan_out o = scan_step(&cui_scan, &in);
     /* review-260b 2: a memory scan's stop recalls the channel (tones, split, power too); a PTT stop at RX too, the
-     * key-up held for it (Pmr171ChanUi_KeyUpWait). In TX the retune waits for RX, the rest is not applied. */
-    const bool full = !o.active && sc_mem && o.mem != SCAN_NO_MEM && (o.stop != SCAN_STOP_PTT || ts.txrx_mode != TRX_MODE_TX);
+     * key-up held for it (Pmr171ChanUi_KeyUpWait). In TX the retune waits for RX, the rest is not applied.
+     * review-260c 2: a channel emptied during a look is not recalled; the retune goes back to the scan's own. */
+    const bool full = !o.active && sc_mem && o.mem != SCAN_NO_MEM && chanui_in_use(o.mem)
+                      && (o.stop != SCAN_STOP_PTT || ts.txrx_mode != TRX_MODE_TX);
     if (o.retune) {
         /* recall-keyed: a PTT stop during a priority look goes back to the scan's channel (scan.c stop). In TX that
          * mode and frequency wait for RX, as a recall does. With the key-up only asked (review-260 R3) they land now,
@@ -420,7 +423,7 @@ static void scan_tick(void)
     }
     if (!o.active) {
         chanui_scan_state(&cui, false, o.stop, o.mem);
-        if (full) recall(o.mem);
+        if (full) { recall(o.mem); chanui_scan_on(&cui, o.mem); }   /* review-260c 1: its TX row counts in the VFO too */
         cui_dirty = 1;
     } else if (o.mem != sc_last) {
         chanui_scan_state(&cui, true, SCAN_STOP_NONE, o.mem);
