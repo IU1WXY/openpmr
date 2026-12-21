@@ -373,11 +373,13 @@ _Bool    tun_rly_retry(tun_rly_t *r);
  * round (tun_rly_retry) runs only out of TX, when probe says rows 5 and 6 answer, the first at once and each
  * next one gap ms after the last (TUN_RLY_RETRY_MS, doubled each round up to TUN_RLY_RETRY_MAX_MS: at most
  * TUN_RLY_TRIES failed pulses a round, 2.2); the clock starts only when a round ran (4.1) and is reset once
- * every relay is known.  ON: carry on to the tune's own wait. */
+ * every relay is known.  ON: carry on to the tune's own wait.  relay-rest-hf (the owner, 21 Dec 2026): only on
+ * the HF path: vu, the key-up's TX frequency on the V/UHF path (the TX switch's txsw_band, TXSW_VU), keys from its
+ * own port, outside the tuner's relays: ON (GO with no tuner set up), a rest due or not, and no retry round. */
 #define TUN_RLY_RETRY_MAX_MS 60000u
 typedef struct { uint32_t at, gap; uint8_t set; } tun_rly_clk_t;
 typedef struct {
-    _Bool inited, rest_due, keyed;
+    _Bool inited, rest_due, keyed, vu;
     uint32_t now_ms;
     _Bool (*probe)(void *ctx);   /* NULL: no probe */
     void *ctx;

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "tuner.h"
+#include "txswitch.h"
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -1249,6 +1250,47 @@ int main(void)
             for (n = 0; tun_rly_busy(&G) && n < 200u; n++) { tun_rly_step(&G, 1, &a); tun_rly_done(&G, &a, 1); }
             CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_ON && !c.set && G.known == TUN_RLY_ALL,
                   "3.1: the writes went through: the gate lifts by itself, the clock reset");
+          { /* relay-rest-hf (the owner, 21 Dec 2026): the relays-unknown refusal on the HF path only, by the TX
+             * switch's path for the TX frequency (txsw_band), split's TX VFO and XIT included (tun_tx_hz) */
+            const txsw_row_t *row = txsw_row(TXSW_PMR171, TXSW_ANY_VARIANT);
+            tun_rly_t H = R, V = R;
+            tun_rly_clk_t c;
+            memset(&c, 0, sizeof c);
+            tun_rly_gate_in_t in = { .inited = 1, .now_ms = 5u, .probe = rly_probe_fn };
+            probe_ok = 1, probes = 0;
+            in.vu = txsw_band(row, tun_tx_hz(14200000u, 0, 0, 0)) == TXSW_VU;
+            CHECK(row && !in.vu && tun_rly_gate(&H, &c, &in) == TUN_RGATE_UNKNOWN,
+                  "relay-rest-hf: an HF key-up, relays not known: refused");
+            memset(&c, 0, sizeof c);
+            in.vu = txsw_band(row, tun_tx_hz(145500000u, 0, 0, 0)) == TXSW_VU;
+            CHECK(in.vu && tun_rly_gate(&V, &c, &in) == TUN_RGATE_ON && V.failed == TUN_RLY_DEAD && !c.set && probes == 1,
+                  "relay-rest-hf: a V/UHF key-up, relays not known: passes, no retry round (%u)", (unsigned)probes);
+            in.rest_due = 1;
+            CHECK(tun_rly_gate(&V, &c, &in) == TUN_RGATE_ON, "relay-rest-hf: V/UHF, a rest write due: passes");
+            in.inited = 0;
+            CHECK(tun_rly_gate(&V, &c, &in) == TUN_RGATE_GO, "relay-rest-hf: V/UHF, no tuner set up, a rest due: GO");
+            in.inited = 1, in.vu = txsw_band(row, tun_tx_hz(7074000u, 0, 0, 0)) == TXSW_VU;
+            CHECK(!in.vu && tun_rly_gate(&V, &c, &in) == TUN_RGATE_UNKNOWN, "relay-rest-hf: HF, a rest write due: refused");
+            in.rest_due = 0;
+            /* split: receive on 2 m, the TX VFO on 20 m: the TX VFO decides */
+            in.vu = txsw_band(row, tun_tx_hz(14074000u, 0, 0, 0)) == TXSW_VU;
+            CHECK(!in.vu && tun_rly_gate(&V, &c, &in) == TUN_RGATE_UNKNOWN, "relay-rest-hf: split, TX on HF: refused");
+            /* split: receive on 20 m, the TX VFO on 2 m */
+            in.vu = txsw_band(row, tun_tx_hz(144300000u, 0, 0, 0)) == TXSW_VU;
+            CHECK(in.vu && tun_rly_gate(&H, &c, &in) == TUN_RGATE_ON, "relay-rest-hf: split, TX on V/UHF: passes");
+            /* XIT across the V/UHF path's lower edge (118 MHz): the dial on no path, the TX on V/UHF */
+            CHECK(txsw_band(row, 117998000u) == TXSW_BANDS && tun_tx_hz(117998000u, 0, 3000, 0) == 118001000u,
+                  "relay-rest-hf: XIT moves the TX onto V/UHF");
+            in.vu = txsw_band(row, tun_tx_hz(117998000u, 0, 3000, 0)) == TXSW_VU;
+            CHECK(in.vu && tun_rly_gate(&H, &c, &in) == TUN_RGATE_ON, "relay-rest-hf: XIT, TX on V/UHF: passes");
+            /* XIT across the HF path's upper edge (73.999999 MHz): the dial on HF, the TX on no path: not V/UHF */
+            in.vu = txsw_band(row, tun_tx_hz(73999000u, 0, 2000, 0)) == TXSW_VU;
+            CHECK(txsw_band(row, 73999000u) == TXSW_HF && !in.vu && tun_rly_gate(&H, &c, &in) == TUN_RGATE_UNKNOWN,
+                  "relay-rest-hf: XIT off HF onto no path: still refused");
+            /* keyed: XIT is in the dial already (tun_tx_hz), so the dial on no path stays refused */
+            in.keyed = 1, in.vu = txsw_band(row, tun_tx_hz(117998000u, 1, 3000, 0)) == TXSW_VU;
+            CHECK(!in.vu && tun_rly_gate(&H, &c, &in) == TUN_RGATE_UNKNOWN, "relay-rest-hf: keyed, XIT not added again");
+          }
             tun_rly_t P;
             memset(&P, 0, sizeof P);
             tun_rly_startup(&P);

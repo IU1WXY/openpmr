@@ -36,6 +36,7 @@
 #include "pmr171_tuner_glue.h"
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_txcarrier_glue.h"
+#include "pmr171_txswitch_glue.h"
 #include "rfp_board.h"
 #include "softi2c.h"
 #include "tuner.h"
@@ -222,13 +223,18 @@ static _Bool rly_probe(void *ctx)
 #endif
 int Pmr171Tuner_KeyGate(void)
 {
+    /* relay-rest-hf (the owner, 21 Dec 2026): the relays-unknown refusal on the HF path only; the TX frequency
+     * (split's TX VFO, XIT, the CW offset: tx_hz) on the TX switch's V/UHF path passes it.  No path: not V/UHF */
+    const _Bool vu = Pmr171TxSwitch_VuPath(tx_hz()) != 0;
 #ifdef PMR171_TUNER_RELAYS
     if (pmr171_expanders.rest_due && Pmr171Codec_BusFree())   /* relay-rest: the key-up check writes rest again */
         (void)expander_relay_rest(&pmr171_expanders);
     const tun_rly_gate_in_t gin = { .inited = inited != 0, .rest_due = pmr171_expanders.rest_due != 0,
-                                    .keyed = ts.txrx_mode == TRX_MODE_TX, .now_ms = last_ms, .probe = rly_probe };
+                                    .keyed = ts.txrx_mode == TRX_MODE_TX, .now_ms = last_ms, .probe = rly_probe,
+                                    .vu = vu };
 #else
-    const tun_rly_gate_in_t gin = { .inited = inited != 0, .keyed = ts.txrx_mode == TRX_MODE_TX, .now_ms = last_ms };
+    const tun_rly_gate_in_t gin = { .inited = inited != 0, .keyed = ts.txrx_mode == TRX_MODE_TX, .now_ms = last_ms,
+                                    .vu = vu };
 #endif
     /* relay-gate (#227 review; the owner, 21 Dec 2026): the relays' state not known: refused until a write goes
      * through and every relay is known.  Meanwhile each tick writes a due rest again (rly_step), and a refused
