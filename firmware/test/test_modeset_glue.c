@@ -35,6 +35,7 @@ static struct { struct { uint32_t dial_value; uint16_t decod_mode, digital_mode;
 static struct { uint8_t first_time; } nr_params;
 static uint8_t sb_mem[UK_MODES];
 static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV's start side, not a pick */
+static uint16_t pmr171_sb_keep[UK_SB_KEEP_IDS];   /* sb-poweroff: the picks saved with the settings */
 static uint8_t last_ft = 1, last_js = 3;
 static uint32_t dial_mem[UM_DIAL_ROWS];
 static uint16_t pmr171_dial_keep[UM_DIAL_KEEP_IDS];
