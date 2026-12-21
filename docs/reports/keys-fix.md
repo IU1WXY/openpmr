@@ -30,9 +30,9 @@ Branch `keys-fix` from master `2d58af90`. Brief `keys-fix` (four items), then br
 
 ## Tests and build
 - Host, on 3b0a1853: `test_pttpin` all passed; `test_keys` 0 failures; `test_keyscreen` 33 checks, 0 failed. No full suite (merge-check queue).
-- Build `tools/build-uhsdr.sh firmware-pmr171` on 7d667f10: rc=0, 0 errors, 36 warnings, checks ok. On 3b0a1853: owed (running when this was written).
+- Build `tools/build-uhsdr.sh firmware-pmr171` on 7d667f10: rc=0, 0 errors, 36 warnings, checks ok. On 3b0a1853: rc=0, 0 errors, 36 warnings, layout, saicheck and the negative tests ok; its last line: bool order check: 202 PMR-171 files, 0 failing
 
 ## Next
-1. Item 1: the owner's yes or no above.
+1. Item 1, owed (the coordinator, about 02:20 UTC: the owner said yes, a held `.` must never key TX; this job's budget ran out): drop `UK_A_CARRIER` from `[UK_DOT]`'s long action (`uikeys.c:33`) and its glue use (`pmr171_uikeys_glue.c:948`), say in `docs/keys-plan.md` that a held `.` no longer sends a carrier (TUNE gives one), and add a host test that a held `.` never sets a TX request.
 2. Item 4: the owner's word on the FT8 tile's dial restore, or the radio reading above.
 3. Device check of item 2 (needs the owner there: it keys TX): a press keys and the release unkeys, at the lowest power, with TX lock on (refused) and off.
