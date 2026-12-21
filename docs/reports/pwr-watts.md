@@ -55,7 +55,7 @@ Left for a decision (not changed here):
 - The FM power loop's reading. `Pmr171TxCarrier_Reading` gets master's `loop_fwd_w`, the stock's curve x1 (fm-10m: "never the scale's watts"), and with watts set the loop drives toward the power table's watts, which are an outside meter's. With master's fitted HF curve, the strip's watts (`shown_w`) and the loop's can differ for one key-up. Both are master's own choices or the branch's existing one, so this is a choice of behaviour, for the owner or Aram. Recommendation: with watts set, feed the loop master's fitted watts without the user's meter scale (`shown_w` at scale 100), and keep `loop_fwd_w` in steps; a test in `test_txc_glue` pinning each case.
 - The branch's HF top of 20 W for the setting and its 20 W hold sit under master's 25 W protection, so nothing is loosened; if #236 merges, both are 20 W.
 
-Tests on 76c216cd: pending (waiting on a merge check in another worktree).
+Tests on 8a84af96 (code as 76c216cd), 16:42-16:45 UTC: test_pwrtab, test_fmapp, test_txcarrier, test_menuwalk, test_txprotect, test_meters, test_txc_glue, test_eepromcal, test_setstate_glue ok; test_settings 6435350 checks, test_uiapps 68218, test_uikeys 11124, test_txsweep 160398, test_mainview: 0 failed; settings-rows-check 0 failing. Firmware build not run: a merge check started again in another worktree, and `radio_management.c` and `ui_configuration.c` compile only there; the merge-check queue builds it.
 
 ## Next
-- Build the touched host tests on 76c216cd, then the firmware build through `tools/build-uhsdr.sh`.
+- The firmware build of this head (the merge check). The FM loop's reading with watts set: the owner's or Aram's choice (above). Still open from round 10: the owner's round 5 points, finding 10, finding 5's margin.
