@@ -36,15 +36,16 @@ fn stick_list() -> Result<Vec<StickDrive>, String> {
 }
 
 /// Writes FW-NEW.bin (made as tools/make-update.py makes it) to the drive picked, formatting it first only when the
-/// page asks after its confirmation. Path, model and size must all still match, or nothing is written.
+/// page asks after its confirmation. The drive must still be listed with the same key (serial, path, model, size and layout) and plan, or nothing is
+/// written.
 #[tauri::command(async)]
-fn stick_make(path: String, model: String, size: u64, image: Vec<u8>, format: bool) -> Result<String, String> {
+fn stick_make(key: String, image: Vec<u8>, format: bool) -> Result<String, String> {
     let file = stick::update_file(&image).map_err(|e| format!("This file can't go on the stick: {}", e.join("; ")))?;
     #[cfg(target_os = "linux")]
-    return stick::device::make(&path, &model, size, &file, format);
+    return stick::device::make(&key, &file, format);
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (path, model, size, file, format);
+        let _ = (key, file, format);
         Err("Making the stick from the app works on Linux only for now.".into())
     }
 }

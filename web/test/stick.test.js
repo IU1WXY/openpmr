@@ -44,3 +44,13 @@ test('the list and the next steps', () => {
   assert.ok(S.NEXT_STEPS.some(s => /USB-A port/.test(s)));
   assert.ok(S.NEXT_STEPS.some(s => /Remove USB drive to reboot/.test(s)));
 });
+
+test('the format confirmation names the device, labels, partitions and used space', () => {
+  const d = Object.assign(stick('format', 'exfat on partition 1'), { parts: [{ name: 'sdb1', fstype: 'exfat', label: 'PHOTOS', used: 2147483648 }, { name: 'sdb2', fstype: 'ntfs', label: '', used: null }] });
+  const c = S.confirmText(d);
+  assert.match(c, /\/dev\/sdb/);
+  assert.match(c, /sdb1: exfat labelled "PHOTOS", 2\.1 GB used/);
+  assert.match(c, /sdb2: ntfs, used space not known/);
+  assert.match(S.confirmText(stick('format', 'no file system')), /no partitions and no file system/);
+  assert.equal(S.yesText(d), 'Erase /dev/sdb and write');
+});

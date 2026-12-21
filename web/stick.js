@@ -1,7 +1,7 @@
 /* The update stick, made by the app (app/src/stick.rs does the drive work): the words the page shows for each drive,
  * the confirmation a format needs, and what to do next on the radio (docs/install.md). Pure, so test/stick.test.js
  * runs it without a window. The app lists only removable USB drives; the page offers only what the app's plan says:
- * "write" (the layout fits), "format" (only after a confirmation naming the drive's model and size), "never". */
+ * "write" (the layout fits), "format" (only after a confirmation naming the drive and what is on it), "never". */
 (function (root) {
   'use strict';
 
@@ -25,9 +25,24 @@
     return { action: 'never', button: null, say: 'Can\'t be used: ' + (p.layout || 'unknown layout') + '. ' + (p.why || '') };
   }
 
-  // the confirmation a format needs: it names the drive so the wrong one is easy to spot
+  // what is on the drive: each partition (or the whole-drive file system) with its label and used space (lsblk knows
+  // the used space only while it is mounted)
+  function holds(d) {
+    const one = (name, fstype, label, used) => name + ': ' + (fstype || 'no file system') + (label ? ' labelled "' + label + '"' : '') +
+      ', ' + (used == null ? 'used space not known (not mounted)' : sizeText(used) + ' used');
+    const parts = d.parts || [];
+    if (parts.length) return parts.map(p => one(p.name, p.fstype, p.label, p.used)).join('; ');
+    if (d.fstype) return one(d.name, d.fstype, d.label, d.used);
+    return 'no partitions and no file system';
+  }
+
+  // the confirmation a format needs: it names the device, its size and what is on it, so the wrong one is easy to spot
   function confirmText(d) {
-    return 'Erase everything on ' + d.model + ' (' + sizeText(d.size) + ', ' + d.path + ') and format it for the radio?';
+    return 'Erase everything on ' + d.path + ' (' + d.model + ', ' + sizeText(d.size) + ')? It holds ' + holds(d) +
+      '. The format deletes all of it, and that can\'t be undone.';
+  }
+  function yesText(d) {
+    return 'Erase ' + d.path + ' and write';
   }
 
   // what the app's answer means for the page
@@ -45,7 +60,7 @@
     'Keep the stick out afterwards: with it in at power-on, the radio installs the file again.',
   ];
 
-  const api = { sizeText, driveLabel, offer, confirmText, listSay, NEXT_STEPS };
+  const api = { sizeText, driveLabel, offer, holds, confirmText, yesText, listSay, NEXT_STEPS };
   root.PmrStick = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -38,8 +38,8 @@ fn firmware(len: usize, seed: u8) -> Vec<u8> {
 fn used(f: &mut File, v: &Volume) -> usize {
     (2..v.nclst + 2).filter(|&c| v.get(f, c).unwrap() != 0).count()
 }
-fn none(_: &mut File) -> Result<(), Problem> {
-    Ok(())
+fn none(f: &mut File) -> Result<File, Problem> {
+    Ok(f.try_clone()?)
 }
 
 #[test]
@@ -144,16 +144,16 @@ const LSBLK: &str = r#"{"blockdevices": [
   "children":[{"name":"nvme0n1p1","path":"/dev/nvme0n1p1","type":"part","fstype":"vfat","fsver":"FAT32","mountpoints":["/boot"]},
               {"name":"nvme0n1p2","path":"/dev/nvme0n1p2","type":"part","fstype":"ext4","fsver":"1.0","mountpoints":["/"]}]},
  {"name":"sda","path":"/dev/sda","type":"disk","tran":"sata","rm":false,"hotplug":false,"ro":false,"size":500107862016,"log-sec":512,"vendor":"ATA     ","model":"Data disk","fstype":"vfat","fsver":"FAT32","pttype":null,"mountpoints":[null]},
- {"name":"sdb","path":"/dev/sdb","type":"disk","tran":"usb","rm":true,"hotplug":true,"ro":false,"size":8004304896,"log-sec":512,"vendor":"Generic ","model":"Flash Disk","fstype":null,"fsver":null,"pttype":"dos","mountpoints":[null],
+ {"name":"sdb","path":"/dev/sdb","type":"disk","tran":"usb","rm":true,"hotplug":true,"ro":false,"size":8004304896,"log-sec":512,"hctl":"6:0:0:0","vendor":"Generic ","model":"Flash Disk","fstype":null,"fsver":null,"pttype":"dos","mountpoints":[null],
   "children":[{"name":"sdb1","path":"/dev/sdb1","type":"part","fstype":"vfat","fsver":"FAT32","mountpoints":["/run/media/user/STICK"]}]},
  {"name":"sdc","path":"/dev/sdc","type":"disk","tran":"usb","rm":false,"hotplug":true,"ro":false,"size":256060514304,"log-sec":512,"vendor":"Samsung ","model":"Portable SSD","fstype":null,"fsver":null,"pttype":"gpt","mountpoints":[null],
   "children":[{"name":"sdc1","path":"/dev/sdc1","type":"part","fstype":"ext4","fsver":"1.0","mountpoints":["/"]}]},
- {"name":"sdd","path":"/dev/sdd","type":"disk","tran":"usb","rm":true,"hotplug":true,"ro":false,"size":64023257088,"log-sec":512,"vendor":"SanDisk ","model":"Ultra","fstype":null,"fsver":null,"pttype":"dos","mountpoints":[null],
+ {"name":"sdd","path":"/dev/sdd","type":"disk","tran":"usb","rm":true,"hotplug":true,"ro":false,"size":64023257088,"log-sec":512,"hctl":"7:0:0:0","vendor":"SanDisk ","model":"Ultra","fstype":null,"fsver":null,"pttype":"dos","mountpoints":[null],
   "children":[{"name":"sdd1","path":"/dev/sdd1","type":"part","fstype":"exfat","fsver":"1.0","mountpoints":[null]}]},
  {"name":"sde","path":"/dev/sde","type":"disk","tran":"usb","rm":true,"hotplug":true,"ro":false,"size":0,"log-sec":512,"vendor":"Generic ","model":"SD Reader","fstype":null,"fsver":null,"pttype":null,"mountpoints":[null]},
  {"name":"sdf","path":"/dev/sdf","type":"disk","tran":"usb","rm":true,"hotplug":true,"ro":true,"size":4004304896,"log-sec":512,"vendor":"Kingston","model":"Locked","fstype":"vfat","fsver":"FAT32","pttype":null,"mountpoints":[null]},
  {"name":"sdg","path":"/dev/sdg","type":"disk","tran":"usb","rm":true,"hotplug":true,"ro":false,"size":4004304896,"log-sec":512,"vendor":"Generic ","model":"Home disk","fstype":"ext4","fsver":"1.0","pttype":null,"mountpoints":["/home"]},
- {"name":"sdh","path":"/dev/sdh","type":"disk","tran":"usb","rm":true,"hotplug":true,"ro":false,"size":2000398934016,"log-sec":4096,"vendor":"WD      ","model":"Big disk","fstype":null,"fsver":null,"pttype":"gpt","mountpoints":[null],"children":[]},
+ {"name":"sdh","path":"/dev/sdh","type":"disk","tran":"usb","rm":true,"hotplug":true,"ro":false,"size":2000398934016,"log-sec":4096,"hctl":"8:0:0:0","vendor":"WD      ","model":"Big disk","fstype":null,"fsver":null,"pttype":"gpt","mountpoints":[null],"children":[]},
  {"name":"sr0","path":"/dev/sr0","type":"rom","tran":"usb","rm":true,"hotplug":true,"ro":false,"size":1073741312,"log-sec":2048,"vendor":"HL-DT-ST","model":"DVD","fstype":null,"fsver":null,"pttype":null,"mountpoints":[null]},
  {"name":"mmcblk0","path":"/dev/mmcblk0","type":"disk","tran":null,"rm":true,"hotplug":false,"ro":false,"size":31914983424,"log-sec":512,"vendor":null,"model":null,"fstype":"vfat","fsver":"FAT32","pttype":null,"mountpoints":[null]},
  {"name":"loop0","path":"/dev/loop0","type":"loop","tran":null,"rm":false,"hotplug":false,"ro":false,"size":104857600,"log-sec":512,"vendor":null,"model":null,"fstype":"vfat","fsver":"FAT32","pttype":null,"mountpoints":[null]},
@@ -173,7 +173,7 @@ fn only_removable_usb_drives_not_in_system_use_are_listed() {
     assert_eq!(plan(&d[2]).action, "never");
     // older lsblk: "0"/"1" strings, numbers as text, one MOUNTPOINT
     let old = r#"{"blockdevices":[
-      {"name":"sdb","type":"disk","tran":"usb","rm":"1","hotplug":"1","ro":"0","size":"1006632960","log-sec":"512","vendor":"","model":"","fstype":"vfat","fsver":"FAT32","pttype":"","mountpoint":null},
+      {"name":"sdb","type":"disk","tran":"usb","rm":"1","hotplug":"1","ro":"0","size":"1006632960","log-sec":"512","hctl":"6:0:0:0","vendor":"","model":"","fstype":"vfat","fsver":"FAT32","pttype":"","mountpoint":null},
       {"name":"sdc","type":"disk","tran":"usb","rm":"0","hotplug":"0","ro":"0","size":"1006632960","log-sec":"512","model":"Fixed","fstype":"vfat","mountpoint":null},
       {"name":"sdd","type":"disk","tran":"usb","rm":"1","hotplug":"1","ro":"0","size":"1006632960","log-sec":"512","model":"Root","mountpoint":"/"}]}"#;
     let d = usb_drives(old).unwrap();
@@ -189,7 +189,7 @@ fn plans_follow_the_bootloader() {
     let with = |pt: &str, parts: &[(&str, &str)]| {
         let mut d = base.clone();
         d.pttype = pt.into();
-        d.parts = parts.iter().map(|(t, v)| Part { name: "sdb1".into(), fstype: (*t).into(), fsver: (*v).into() }).collect();
+        d.parts = parts.iter().enumerate().map(|(i, (t, v))| Part { name: format!("sdb{}", i + 1), fstype: (*t).into(), fsver: (*v).into(), ..Default::default() }).collect();
         plan(&d)
     };
     assert_eq!(with("dos", &[("exfat", ""), ("vfat", "FAT16")]).layout, "FAT16 on partition 2");
@@ -203,4 +203,109 @@ fn fat_dates_are_utc_calendar_days() {
     let (date, time) = fat_time(1_797_811_200 + 13 * 3600 + 5 * 60 + 9); // 2026-12-21 13:05:09 UTC
     assert_eq!(((date >> 9) + 1980, (date >> 5) & 15, date & 31), (2026, 12, 21));
     assert_eq!((time >> 11, (time >> 5) & 63, (time & 31) * 2), (13, 5, 8));
+}
+
+// ---- review-244: only sticks, the same stick, what the loader reads ----
+
+const SWAP: &str = r#"{"blockdevices": [
+ {"name":"sdb","path":"/dev/sdb","type":"disk","tran":"usb","rm":true,"hotplug":true,"ro":false,"size":8004304896,"log-sec":512,"vendor":"Generic ","model":"Flash Disk","serial":"AAA111","wwn":null,"hctl":"6:0:0:0","label":null,"uuid":null,"ptuuid":"1234abcd","fstype":null,"fsver":null,"pttype":"dos","fsused":null,"mountpoints":[null],
+  "children":[{"name":"sdb1","path":"/dev/sdb1","type":"part","size":8003256320,"fstype":"exfat","fsver":"1.0","label":"PHOTOS","uuid":"1A2B-3C4D","fsused":2147483648,"mountpoints":["/run/media/user/PHOTOS"]}]},
+ {"name":"sdc","path":"/dev/sdc","type":"disk","tran":"usb","rm":false,"hotplug":true,"ro":false,"size":2000398934016,"log-sec":512,"vendor":"WD      ","model":"Backup","serial":"WD1","hctl":"7:0:0:0","fstype":"ntfs","label":"Backup","pttype":null,"fsused":900000000000,"mountpoints":["/run/media/user/Backup"]},
+ {"name":"sdd","path":"/dev/sdd","type":"disk","tran":"usb","rm":true,"hotplug":true,"ro":false,"size":128035676160,"log-sec":512,"vendor":"","model":"Big Stick","serial":"B1","hctl":"8:0:0:0","fstype":"exfat","pttype":null,"mountpoints":[null]},
+ {"name":"sde","path":"/dev/sde","type":"disk","tran":"usb","rm":true,"hotplug":true,"ro":false,"size":31914983424,"log-sec":512,"vendor":"","model":"Reader slot 2","serial":"R1","hctl":"9:0:0:1","fstype":"vfat","fsver":"FAT32","pttype":null,"mountpoints":[null]},
+ {"name":"sdf","path":"/dev/sdf","type":"disk","tran":"usb","rm":true,"hotplug":true,"ro":false,"size":15931539456,"log-sec":512,"vendor":"","model":"4-slot reader","serial":"R4","hctl":"10:0:0:0","fstype":"vfat","fsver":"FAT32","pttype":null,"mountpoints":[null]},
+ {"name":"sdg","path":"/dev/sdg","type":"disk","tran":"usb","rm":true,"hotplug":true,"ro":false,"size":0,"log-sec":512,"model":"4-slot reader","hctl":"10:0:0:1","mountpoints":[null]},
+ {"name":"sdh","path":"/dev/sdh","type":"disk","tran":"usb","rm":true,"hotplug":true,"ro":false,"size":0,"log-sec":512,"model":"4-slot reader","hctl":"10:0:0:2","mountpoints":[null]},
+ {"name":"sdi","path":"/dev/sdi","type":"disk","tran":"usb","rm":true,"hotplug":true,"ro":false,"size":4004304896,"log-sec":512,"model":"No address","fstype":"vfat","fsver":"FAT32","pttype":null,"mountpoints":[null]}
+]}"#;
+
+#[test]
+fn only_sticks_the_radio_reads_get_a_plan() {
+    let d = usb_drives(SWAP).unwrap();
+    let names: Vec<&str> = d.iter().map(|x| x.name.as_str()).collect();
+    assert_eq!(names, ["sdb", "sdd", "sde", "sdf", "sdi"]); // never sdc: a backup drive is hot-plugged, not removable
+    let acts: Vec<String> = d.iter().map(|x| plan(x).action).collect();
+    assert_eq!(acts, ["format", "never", "never", "never", "never"]); // over 64 GB, LUN 1, 3 LUNs on one device, no HCTL
+    assert_eq!(d[3].luns, 3);
+    // what the format confirmation names
+    assert_eq!((d[0].parts[0].label.as_str(), d[0].parts[0].used), ("PHOTOS", Some(2_147_483_648)));
+    assert_eq!(d[0].serial, "AAA111");
+}
+
+#[test]
+fn a_swapped_or_changed_stick_is_refused() {
+    let a = usb_drives(SWAP).unwrap().remove(0);
+    let key = a.key.clone();
+    assert_eq!(choose(usb_drives(SWAP).unwrap(), |x| x.key == key, "format").unwrap().name, "sdb");
+    assert!(choose(usb_drives(SWAP).unwrap(), |x| x.key == key, "write").is_err()); // a format plan is never written as is
+    // stick B: same model, size and path, another serial, FAT32: never formatted under A's confirmation
+    let b = SWAP.replace("AAA111", "BBB222").replace(
+        r#""fstype":"exfat","fsver":"1.0","label":"PHOTOS","uuid":"1A2B-3C4D""#,
+        r#""fstype":"vfat","fsver":"FAT32","label":"STICK","uuid":"5E6F-7A8B""#,
+    );
+    let bd = usb_drives(&b).unwrap();
+    assert_eq!((bd[0].path.as_str(), bd[0].model.as_str(), bd[0].size), (a.path.as_str(), a.model.as_str(), a.size));
+    assert!(choose(bd.clone(), |x| x.key == key, "format").is_err());
+    assert!(choose(bd, |x| x.ident == a.ident, "write").is_err());
+    // the same stick, formatted elsewhere in between: same serial, new layout
+    assert!(choose(usb_drives(&SWAP.replace("exfat", "ntfs")).unwrap(), |x| x.key == key, "format").is_err());
+}
+
+#[test]
+fn every_mount_counts_even_where_lsblk_shows_one() {
+    let old = r#"{"blockdevices":[
+      {"name":"sdb","type":"disk","tran":"usb","rm":"1","hotplug":"1","ro":"0","size":"1006632960","log-sec":"512","hctl":"6:0:0:0","model":"Two mounts","pttype":"dos","mountpoint":null,
+       "children":[{"name":"sdb1","type":"part","fstype":"vfat","fsver":"FAT32","mountpoint":"/mnt/stick"}]}]}"#;
+    assert_eq!(usb_drives(old).unwrap().len(), 1); // lsblk before 2.37 shows one of the two mounts
+    let m = proc_mounts("proc /proc proc rw 0 0\n/dev/sdb1 /mnt/stick vfat rw 0 0\n/dev/sdb1 /home/user/My\\040files vfat rw 0 0\n");
+    assert_eq!(m[1], ("sdb1".to_string(), "/home/user/My files".to_string()));
+    assert!(usb_drives_with(old, &m).unwrap().is_empty());
+}
+
+#[test]
+fn logical_partitions_are_not_planned_as_the_loader_skips_them() {
+    let mut d = usb_drives(LSBLK).unwrap().remove(0);
+    d.parts = vec![
+        Part { name: "sdb1".into(), ..Default::default() },
+        Part { name: "sdb5".into(), fstype: "vfat".into(), fsver: "FAT32".into(), ..Default::default() },
+    ];
+    let p = plan(&d);
+    assert_eq!((p.action.as_str(), p.layout.as_str()), ("format", "no file system on partition 1"));
+}
+
+#[test]
+fn the_file_system_must_fit_its_partition_and_the_drive() {
+    let i = img("extent", 16);
+    mkfs(&i.0, &["-F", "16", "-I"]);
+    assert!(find_volume(&mut open(&i.0)).is_ok());
+    let part = fs::read(&i.0).unwrap();
+    open(&i.0).set_len(12 << 20).unwrap(); // the boot sector still claims 16 MiB
+    assert!(matches!(find_volume(&mut open(&i.0)), Err(Problem::Damaged(_))));
+    // as partition 1, with an MBR entry 1 MiB shorter than the volume
+    let whole = img("extent-mbr", 18);
+    let mut w = open(&whole.0);
+    let mut mbr = [0u8; 512];
+    mbr[0x1BE + 4] = 0x0E;
+    mbr[0x1BE + 8..0x1BE + 12].copy_from_slice(&2048u32.to_le_bytes());
+    mbr[0x1BE + 12..0x1BE + 16].copy_from_slice(&((part.len() / 512 - 2048) as u32).to_le_bytes());
+    mbr[510] = 0x55;
+    mbr[511] = 0xAA;
+    write_at(&mut w, 0, &mbr).unwrap();
+    write_at(&mut w, 2048 * 512, &part).unwrap();
+    assert!(matches!(find_volume(&mut w), Err(Problem::Damaged(_))));
+}
+
+#[test]
+fn the_read_back_goes_through_aligned_reads() {
+    let i = img("aligned", 16);
+    mkfs(&i.0, &["-F", "16", "-I"]);
+    let file = update_file(&firmware(150_000, 7)).unwrap();
+    let v = write_and_verify(&mut open(&i.0), &file, 0, |f: &mut File| Ok(Aligned::new(f.try_clone()?)?)).unwrap();
+    let mut a = Aligned::new(open(&i.0)).unwrap();
+    assert_eq!(read_file(&mut a, &v).unwrap(), file);
+    let raw = fs::read(&i.0).unwrap();
+    for (off, len) in [(0u64, 512usize), (37, 5000), (4095, 2), ((16 << 20) - 3, 3)] {
+        assert_eq!(read_at(&mut a, off, len).unwrap(), raw[off as usize..off as usize + len].to_vec(), "at {off}");
+    }
+    assert!(read_at(&mut a, (16 << 20) - 1, 2).is_err()); // past the end
 }

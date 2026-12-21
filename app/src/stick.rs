@@ -68,23 +68,47 @@ pub struct Drive {
     pub pttype: String,
     pub parts: Vec<Part>,
     pub mounted: Vec<(String, String)>,
+    /// Serial number and WWN (either may be empty), SCSI address (host:channel:target:LUN), and how many drives (LUNs)
+    /// its USB device shows.
+    pub serial: String,
+    pub wwn: String,
+    pub hctl: String,
+    pub luns: usize,
+    /// The file system on the whole drive, if any: label, UUID, used space (lsblk knows it only while mounted).
+    pub label: String,
+    pub uuid: String,
+    pub ptuuid: String,
+    pub used: Option<u64>,
+    /// The same drive: path, model, size, serial and WWN.
+    pub ident: String,
+    /// The same drive with the same layout: `ident` plus the partition table, file systems, UUIDs and labels. The page
+    /// sends it back; nothing is formatted or written unless a fresh listing still has it (`choose`).
+    pub key: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Default)]
 pub struct Part {
     pub name: String,
     pub fstype: String,
     pub fsver: String,
+    pub label: String,
+    pub uuid: String,
+    pub size: u64,
+    pub used: Option<u64>,
 }
 
-/// The lsblk columns read (MOUNTPOINTS needs util-linux 2.37; older ones get MOUNTPOINT).
+/// The lsblk columns read (MOUNTPOINTS needs util-linux 2.37; older ones get MOUNTPOINT, and /proc/self/mounts adds
+/// the mounts it leaves out).
 pub const LSBLK_COLS: [&str; 2] = [
-    "NAME,PATH,TYPE,TRAN,RM,HOTPLUG,RO,SIZE,LOG-SEC,VENDOR,MODEL,FSTYPE,FSVER,PTTYPE,MOUNTPOINTS",
-    "NAME,PATH,TYPE,TRAN,RM,HOTPLUG,RO,SIZE,LOG-SEC,VENDOR,MODEL,FSTYPE,FSVER,PTTYPE,MOUNTPOINT",
+    "NAME,PATH,TYPE,TRAN,RM,HOTPLUG,RO,SIZE,LOG-SEC,VENDOR,MODEL,FSTYPE,FSVER,PTTYPE,SERIAL,WWN,HCTL,LABEL,UUID,PTUUID,FSUSED,MOUNTPOINTS",
+    "NAME,PATH,TYPE,TRAN,RM,HOTPLUG,RO,SIZE,LOG-SEC,VENDOR,MODEL,FSTYPE,FSVER,PTTYPE,SERIAL,WWN,HCTL,LABEL,UUID,PTUUID,FSUSED,MOUNTPOINT",
 ];
 /// Mounts a stick may have: the desktop's own places for removable drives. A drive mounted anywhere else (/, /boot,
 /// /home, swap...) is a disk the system is using and is never offered.
 const STICK_MOUNTS: [&str; 3] = ["/run/media/", "/media/", "/mnt/"];
+/// The largest drive the app formats or writes: 64 GiB, so every stick sold as 64 GB fits and a backup drive doesn't.
+/// The loader itself reads up to 2 TiB (Read Capacity(10), docs/reports/usb-stick.md); the cap is ours, for safety.
+pub const MAX_STICK: u64 = 64 << 30;
 
 fn flag(v: &Value) -> bool {
     match v {
@@ -101,11 +125,15 @@ fn num(v: &Value) -> u64 {
         _ => 0,
     }
 }
+fn opt(v: &Value) -> Option<u64> {
+    if v.is_null() { None } else { Some(num(v)) }
+}
 fn text(v: &Value) -> String {
     v.as_str().unwrap_or("").trim().to_string()
 }
-fn mounts(d: &Value, out: &mut Vec<(String, String)>) {
+fn mounts(d: &Value, extra: &[(String, String)], out: &mut Vec<(String, String)>) {
     let name = text(&d["name"]);
+    out.extend(extra.iter().filter(|(n, _)| *n == name).cloned());
     let mut add = |m: &Value| {
         if let Some(s) = m.as_str() {
             if !s.is_empty() { out.push((name.clone(), s.to_string())); }
@@ -116,7 +144,7 @@ fn mounts(d: &Value, out: &mut Vec<(String, String)>) {
         _ => add(&d["mountpoint"]),
     }
     if let Value::Array(c) = &d["children"] {
-        c.iter().for_each(|k| mounts(k, out));
+        c.iter().for_each(|k| mounts(k, extra, out));
     }
 }
 /// A kernel name safe to put in a udisks2 object path: letters and digits only.
@@ -124,20 +152,49 @@ fn plain_name(n: &str) -> bool {
     !n.is_empty() && n.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
 }
 
-/// The drives to offer, from `lsblk -J -b -o LSBLK_COLS`: whole disks on USB, removable or hot-plugged, writable,
-/// not empty, named sdX, and mounted nowhere but the removable-drive places. Everything else is left out.
+/// The drives to offer, from `lsblk -J -b -o LSBLK_COLS`: whole disks on USB that the kernel marks removable (RM;
+/// hot-plugged is not enough: every USB disk is, backup drives too), writable, not empty, named sdX, and mounted
+/// nowhere but the removable-drive places. Everything else is left out. `plan` then refuses drives over MAX_STICK
+/// and drives the loader can't read (not LUN 0, more than 2 LUNs on the device).
 pub fn usb_drives(json: &str) -> Result<Vec<Drive>, String> {
+    usb_drives_with(json, &[])
+}
+
+/// Mounts from /proc/self/mounts as (kernel name, mount point): every mount of a /dev node, so a drive mounted in two
+/// places is seen in both, whatever lsblk shows.
+pub fn proc_mounts(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter_map(|l| {
+            let mut w = l.split_whitespace();
+            let (src, mnt) = (w.next()?, w.next()?);
+            Some((src.strip_prefix("/dev/")?.to_string(), mnt.replace("\\040", " ")))
+        })
+        .collect()
+}
+
+fn host(hctl: &str) -> Option<String> {
+    hctl.split(':').next().filter(|h| !h.is_empty()).map(String::from)
+}
+fn lun(hctl: &str) -> Option<u32> {
+    hctl.split(':').nth(3)?.parse().ok()
+}
+
+/// As `usb_drives`, with the mounts `extra` names too (from `proc_mounts`).
+pub fn usb_drives_with(json: &str, extra: &[(String, String)]) -> Result<Vec<Drive>, String> {
     let v: Value = serde_json::from_str(json).map_err(|e| format!("could not read lsblk's list: {e}"))?;
+    let all: Vec<&Value> = v["blockdevices"].as_array().into_iter().flatten().collect();
     let mut out = Vec::new();
-    for d in v["blockdevices"].as_array().into_iter().flatten() {
+    for &d in &all {
         let name = text(&d["name"]);
         let path = text(&d["path"]);
         let path = if path.is_empty() { format!("/dev/{name}") } else { path };
         let mut mounted = Vec::new();
-        mounts(d, &mut mounted);
+        mounts(d, extra, &mut mounted);
+        mounted.sort();
+        mounted.dedup();
         let ok = text(&d["type"]) == "disk"
             && text(&d["tran"]) == "usb"
-            && (flag(&d["rm"]) || flag(&d["hotplug"]))
+            && flag(&d["rm"])
             && !flag(&d["ro"])
             && num(&d["size"]) > 0
             && name.starts_with("sd")
@@ -147,25 +204,54 @@ pub fn usb_drives(json: &str) -> Result<Vec<Drive>, String> {
         if !ok {
             continue;
         }
-        let parts = d["children"]
+        let hctl = text(&d["hctl"]);
+        let luns = match host(&hctl) {
+            Some(h) => all.iter().filter(|o| host(&text(&o["hctl"])).as_ref() == Some(&h)).count(),
+            None => 0,
+        };
+        let parts: Vec<Part> = d["children"]
             .as_array()
             .into_iter()
             .flatten()
             .filter(|c| text(&c["type"]) == "part" && plain_name(&text(&c["name"])))
-            .map(|c| Part { name: text(&c["name"]), fstype: text(&c["fstype"]), fsver: text(&c["fsver"]) })
+            .map(|c| Part {
+                name: text(&c["name"]),
+                fstype: text(&c["fstype"]),
+                fsver: text(&c["fsver"]),
+                label: text(&c["label"]),
+                uuid: text(&c["uuid"]),
+                size: num(&c["size"]),
+                used: opt(&c["fsused"]),
+            })
             .collect();
         let model = [text(&d["vendor"]), text(&d["model"])].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" ");
+        let model = if model.is_empty() { "USB drive".to_string() } else { model };
+        let (size, serial, wwn) = (num(&d["size"]), text(&d["serial"]), text(&d["wwn"]));
+        let (pttype, ptuuid, fstype, uuid, label) = (text(&d["pttype"]), text(&d["ptuuid"]), text(&d["fstype"]), text(&d["uuid"]), text(&d["label"]));
+        let ident = format!("{path}|{model}|{size}|{serial}|{wwn}");
+        let layout: Vec<String> = parts.iter().map(|p| format!("{}:{}:{}:{}", p.name, p.fstype, p.uuid, p.label)).collect();
+        let key = format!("{ident}|{pttype}|{ptuuid}|{fstype}|{uuid}|{label}|{}", layout.join(","));
         out.push(Drive {
             path,
             name,
-            size: num(&d["size"]),
-            model: if model.is_empty() { "USB drive".into() } else { model },
+            size,
+            model,
             sector: num(&d["log-sec"]),
-            fstype: text(&d["fstype"]),
+            fstype,
             fsver: text(&d["fsver"]),
-            pttype: text(&d["pttype"]),
+            pttype,
             parts,
             mounted,
+            serial,
+            wwn,
+            hctl,
+            luns,
+            label,
+            uuid,
+            ptuuid,
+            used: opt(&d["fsused"]),
+            ident,
+            key,
         });
     }
     Ok(out)
@@ -189,6 +275,17 @@ pub fn plan(d: &Drive) -> Plan {
     if d.sector != 512 {
         return p("never", format!("{}-byte sectors", d.sector), "The radio reads only drives with 512-byte sectors. Use another stick.");
     }
+    if d.size > MAX_STICK {
+        return p("never", "larger than 64 GB".into(), "The app makes update sticks only on drives of 64 GB or less, so a backup drive is never erased by mistake. Use a smaller stick.");
+    }
+    match lun(&d.hctl) {
+        Some(0) => {}
+        Some(n) => return p("never", format!("drive {} of its USB device", n + 1), "The radio reads only the first drive (LUN 0) of a USB device: this is another slot of a card reader, or a stick with a CD-ROM part first. Use a plain stick."),
+        None => return p("never", "SCSI address not known".into(), "lsblk gave no SCSI address (HCTL) for it, so the app can't check that the radio would read it."),
+    }
+    if d.luns > 2 {
+        return p("never", format!("{} drives on one USB device", d.luns), "The radio's loader handles at most 2 drives (LUNs) on one device; more likely hangs it. Use a plain stick.");
+    }
     let fat = |fstype: &str, fsver: &str, whr: String| -> Plan {
         if fstype != "vfat" {
             let what = if fstype.is_empty() { "no file system".to_string() } else { fstype.to_string() };
@@ -203,10 +300,21 @@ pub fn plan(d: &Drive) -> Plan {
         return fat(&d.fstype, &d.fsver, ", no partition table".into());
     }
     match d.pttype.as_str() {
-        "dos" => match d.parts.iter().position(|q| q.fstype == "vfat") {
-            Some(i) => fat("vfat", &d.parts[i].fsver, format!(" on partition {}", i + 1)),
-            None => fat(d.parts.first().map(|q| q.fstype.as_str()).unwrap_or(""), "", " on partition 1".into()),
-        },
+        "dos" => {
+            // the loader reads the four primary entries only: logical partitions (5 and up) don't count
+            let prim: Vec<(u32, &Part)> = d
+                .parts
+                .iter()
+                .filter_map(|q| q.name.strip_prefix(d.name.as_str())?.parse::<u32>().ok().filter(|n| (1..=4).contains(n)).map(|n| (n, q)))
+                .collect();
+            match prim.iter().find(|(_, q)| q.fstype == "vfat") {
+                Some((n, q)) => fat("vfat", &q.fsver, format!(" on partition {n}")),
+                None => match prim.first() {
+                    Some((n, q)) => fat(&q.fstype, "", format!(" on partition {n}")),
+                    None => fat("", "", ", no primary partition".into()),
+                },
+            }
+        }
         "gpt" => p("format", "GPT partition table".into(), "The radio can't read a GPT partition table."),
         o => p("format", format!("{o} partition table"), "The radio reads only an MBR partition table or none."),
     }
@@ -300,35 +408,38 @@ fn foreign(b: &[u8]) -> Option<String> {
 /// The volume the bootloader reads (its find_volume): sector 0 if that is a FAT boot sector, else the first of the
 /// four MBR entries whose first sector is one. GPT, exFAT, NTFS and blank sticks are refused, as the radio would.
 pub fn find_volume<D: Read + Seek>(d: &mut D) -> Result<Volume, Problem> {
+    let size = d.seek(SeekFrom::End(0))?;
     let s0 = read_at(d, 0, SS as usize)?;
     if s0[510] != 0x55 || s0[511] != 0xAA {
         return Err(Problem::Blank);
     }
     if is_fat(&s0) {
-        return volume(&s0, 0);
+        return volume(&s0, 0, size);
     }
     if let Some(w) = foreign(&s0) {
         return Err(Problem::NotFat(w));
     }
-    let ents: Vec<(u8, u64)> = (0..4).map(|i| (s0[0x1BE + 16 * i + 4], u32le(&s0, 0x1BE + 16 * i + 8) as u64)).collect();
+    let ents: Vec<(u8, u64, u64)> = (0..4).map(|i| (s0[0x1BE + 16 * i + 4], u32le(&s0, 0x1BE + 16 * i + 8) as u64, u32le(&s0, 0x1BE + 16 * i + 12) as u64)).collect();
     if ents.iter().any(|e| e.0 == 0xEE) {
         return Err(Problem::Gpt);
     }
     let mut first = None;
-    for &(t, lba) in &ents {
+    for &(t, lba, len) in &ents {
         if t == 0 || lba == 0 {
             continue;
         }
         let b = read_at(d, lba * SS, SS as usize)?;
         if is_fat(&b) {
-            return volume(&b, lba * SS);
+            let end = if len == 0 { size } else { size.min((lba + len) * SS) };
+            return volume(&b, lba * SS, end);
         }
         first = first.or_else(|| foreign(&b));
     }
     Err(Problem::NotFat(first.unwrap_or_else(|| "no FAT file system".into())))
 }
 
-fn volume(b: &[u8], start: u64) -> Result<Volume, Problem> {
+/// `end`: where its partition (or the drive) ends; a file system that claims more is refused.
+fn volume(b: &[u8], start: u64, end: u64) -> Result<Volume, Problem> {
     let bps = u16le(b, 11);
     if bps != 512 {
         return Err(Problem::SectorSize(bps));
@@ -343,6 +454,9 @@ fn volume(b: &[u8], start: u64) -> Result<Volume, Problem> {
     let sys = rsvd + nfats * fatsz + root_ents * 32 / SS;
     if total <= sys {
         return Err(Problem::Damaged("it is smaller than its own tables".into()));
+    }
+    if start + total * SS > end {
+        return Err(Problem::Damaged("its file system claims more space than its partition or the drive has".into()));
     }
     let nclst = (total - sys) / spc;
     let fat = if nclst <= 0xFF5 {
@@ -570,16 +684,92 @@ pub fn read_file<D: Read + Seek>(d: &mut D, v: &Volume) -> Result<Vec<u8>, Probl
     Ok(out)
 }
 
-/// Writes the file, then reads it back after `fresh` (on a stick: drop the cached blocks) and compares.
-pub fn write_and_verify<D: Read + Write + Seek>(d: &mut D, file: &[u8], now: u64, fresh: impl Fn(&mut D) -> Result<(), Problem>) -> Result<Volume, Problem> {
+/// Writes the file, then reads it back through the reader `fresh` gives (on a stick: one past the page cache) and
+/// compares.
+pub fn write_and_verify<D: Read + Write + Seek, R: Read + Seek>(d: &mut D, file: &[u8], now: u64, fresh: impl FnOnce(&mut D) -> Result<R, Problem>) -> Result<Volume, Problem> {
     let v = find_volume(d)?;
     write_file(d, &v, file, now)?;
-    fresh(d)?;
-    let v = find_volume(d)?;
-    if read_file(d, &v)? != file {
+    let mut r = fresh(d)?;
+    let v = find_volume(&mut r)?;
+    if read_file(&mut r, &v)? != file {
         return Err(Problem::Io("the file read back from the stick differs from what was written".into()));
     }
     Ok(v)
+}
+
+/// Reads a file or drive in 4096-byte-aligned blocks into an aligned buffer, as an O_DIRECT descriptor needs.
+#[cfg(unix)]
+pub struct Aligned {
+    f: std::fs::File,
+    pos: u64,
+    len: u64,
+}
+#[cfg(unix)]
+impl Aligned {
+    pub fn new(mut f: std::fs::File) -> std::io::Result<Self> {
+        let len = f.seek(SeekFrom::End(0))?;
+        Ok(Aligned { f, pos: 0, len })
+    }
+}
+#[cfg(unix)]
+impl Read for Aligned {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        use std::os::unix::fs::FileExt;
+        const A: u64 = 4096;
+        if out.is_empty() || self.pos >= self.len {
+            return Ok(0);
+        }
+        let want = (out.len() as u64).min(self.len - self.pos).min(1 << 20);
+        let start = self.pos / A * A;
+        let n = ((self.pos + want).div_ceil(A) * A - start) as usize;
+        let mut raw = vec![0u8; n + A as usize];
+        let at = raw.as_ptr().align_offset(A as usize);
+        let buf = &mut raw[at..at + n];
+        let mut got = 0;
+        while got < n {
+            let k = self.f.read_at(&mut buf[got..], start + got as u64)?;
+            if k == 0 {
+                break;
+            }
+            got += k;
+        }
+        let skip = (self.pos - start) as usize;
+        if got <= skip {
+            return Ok(0);
+        }
+        let k = (got - skip).min(want as usize);
+        out[..k].copy_from_slice(&buf[skip..skip + k]);
+        self.pos += k as u64;
+        Ok(k)
+    }
+}
+#[cfg(unix)]
+impl Seek for Aligned {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        let n = match to {
+            SeekFrom::Start(n) => n as i128,
+            SeekFrom::End(k) => self.len as i128 + k as i128,
+            SeekFrom::Current(k) => self.pos as i128 + k as i128,
+        };
+        if n < 0 {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "seek before the start"));
+        }
+        self.pos = n as u64;
+        Ok(self.pos)
+    }
+}
+
+/// The drive the page showed, from a fresh listing: only if `same` still picks it and its plan is still `want`.
+pub fn choose(drives: Vec<Drive>, same: impl Fn(&Drive) -> bool, want: &str) -> Result<Drive, String> {
+    let d = drives
+        .into_iter()
+        .find(|d| same(d))
+        .ok_or_else(|| "That drive is gone or has changed (another stick, or a new layout). Nothing was changed: look for USB sticks again and pick it again.".to_string())?;
+    let p = plan(&d);
+    if p.action != want {
+        return Err(format!("The drive's layout changed ({}). Nothing was changed: look for USB sticks again.", p.layout));
+    }
+    Ok(d)
 }
 
 #[cfg(test)]
@@ -596,23 +786,16 @@ pub mod device {
     use zbus::zvariant::{OwnedFd, Value as ZValue};
 
     pub fn list() -> Result<Vec<Drive>, String> {
+        let mtab = std::fs::read_to_string("/proc/self/mounts").map_err(|e| format!("could not read the mounts: {e}"))?;
         let mut last = String::new();
         for cols in LSBLK_COLS {
             match Command::new("lsblk").args(["-J", "-b", "-o", cols]).stdin(Stdio::null()).output() {
-                Ok(o) if o.status.success() => return usb_drives(&String::from_utf8_lossy(&o.stdout)),
+                Ok(o) if o.status.success() => return usb_drives_with(&String::from_utf8_lossy(&o.stdout), &proc_mounts(&mtab)),
                 Ok(o) => last = String::from_utf8_lossy(&o.stderr).trim().to_string(),
                 Err(e) => last = e.to_string(),
             }
         }
         Err(format!("could not list drives: {last}"))
-    }
-
-    /// The drive again, only if it is still offered with the same path, model and size.
-    pub fn pick(path: &str, model: &str, size: u64) -> Result<Drive, String> {
-        list()?
-            .into_iter()
-            .find(|d| d.path == path && d.model == model && d.size == size)
-            .ok_or_else(|| "That drive is gone or has changed. Pick it again.".into())
     }
 
     fn call<B, R>(name: &str, iface: &str, method: &str, body: &B) -> Result<R, String>
@@ -641,7 +824,9 @@ pub mod device {
 
     /// The whole drive, opened read-write through udisks2 (the desktop's own password window, at most once).
     fn open(d: &Drive) -> Result<std::fs::File, String> {
-        let opts: HashMap<&str, ZValue> = HashMap::new();
+        // O_EXCL: no automounter can mount it while the app writes
+        let mut opts: HashMap<&str, ZValue> = HashMap::new();
+        opts.insert("flags", ZValue::from(libc::O_EXCL | libc::O_CLOEXEC));
         let fd: OwnedFd = call(&d.name, "org.freedesktop.UDisks2.Block", "OpenDevice", &("rw", opts))?;
         Ok(std::fs::File::from(std::os::fd::OwnedFd::from(fd)))
     }
@@ -653,26 +838,38 @@ pub mod device {
         call::<_, ()>(&d.name, "org.freedesktop.UDisks2.Block", "Format", &("vfat", opts))
     }
 
-    /// Formats first when asked, then writes FW-NEW.BIN and reads it back from the stick, not the cache.
-    pub fn make(path: &str, model: &str, size: u64, file: &[u8], do_format: bool) -> Result<String, String> {
-        let d = pick(path, model, size)?;
-        if plan(&d).action == "never" {
-            return Err(plan(&d).why);
-        }
+    /// Formats first when the page asked (after its confirmation), then writes FW-NEW.BIN and reads it back from the
+    /// stick past the page cache. The drive must still be listed with the key the page showed and the same plan,
+    /// checked again right before the format and right before the write.
+    pub fn make(key: &str, file: &[u8], do_format: bool) -> Result<String, String> {
+        let want = if do_format { "format" } else { "write" };
+        let d = choose(list()?, |x| x.key == key, want)?;
+        let ident = d.ident.clone();
         if do_format {
             unmount_all(&d)?;
+            let d = choose(list()?, |x| x.key == key, "format")?;
             format(&d)?;
         }
-        let d = pick(path, model, size)?;
+        let same = |x: &Drive| x.ident == ident && (do_format || x.key == key);
+        let d = choose(list()?, same, "write")?;
         unmount_all(&d)?;
+        let d = choose(list()?, same, "write")?;
         let mut f = open(&d)?;
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|t| t.as_secs()).unwrap_or(0);
         let v = write_and_verify(&mut f, file, now, |f| {
             f.sync_all()?;
+            // O_DIRECT for the read-back: posix_fadvise is only advice, and BLKFLSBUF needs CAP_SYS_ADMIN
             use std::os::fd::AsRawFd;
-            // SAFETY: a plain advice call on a descriptor we own; drops the clean cached blocks so the read is the stick's
-            let r = unsafe { libc::posix_fadvise(f.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED) };
-            if r != 0 { Err(Problem::Io(format!("could not drop the cached blocks ({r})"))) } else { Ok(()) }
+            let fd = f.as_raw_fd();
+            // SAFETY: reads and sets the status flags of a descriptor we own
+            let ok = unsafe {
+                let fl = libc::fcntl(fd, libc::F_GETFL);
+                fl >= 0 && libc::fcntl(fd, libc::F_SETFL, fl | libc::O_DIRECT) == 0
+            };
+            if !ok {
+                return Err(Problem::Io("could not read the stick past the cache (O_DIRECT)".into()));
+            }
+            Ok(Aligned::new(f.try_clone()?)?)
         })
         .map_err(|p| p.text())?;
         f.sync_all().map_err(|e| e.to_string())?;

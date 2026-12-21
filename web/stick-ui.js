@@ -48,9 +48,9 @@
     const fw = chosen();
     if (!fw) { say('No firmware chosen: pick one under "Firmware to write".'); buttons(false); return; }
     busy = true; buttons(false);
-    say((format ? 'Formatting, then writing ' : 'Writing ') + (fw.label || 'the firmware') + ' to ' + picked.model + '. The desktop may ask for your password once.');
+    say((format ? 'Formatting, then writing ' : 'Writing ') + (fw.label || 'the firmware') + ' to ' + picked.model + '. The desktop may ask for your password.');
     try {
-      const done = await t.invoke('stick_make', { path: picked.path, model: picked.model, size: picked.size, image: Array.from(fw.img), format });
+      const done = await t.invoke('stick_make', { key: picked.key, image: Array.from(fw.img), format });
       say(done + ' Now, on the radio:');
       $('stick-next').replaceChildren(...S.NEXT_STEPS.map(s => { const li = document.createElement('li'); li.textContent = s; return li; }));
       $('stick-next').hidden = false;
@@ -62,7 +62,7 @@
   $('stick-write').addEventListener('click', () => {
     if (!picked || busy) return;
     const o = S.offer(picked);
-    if (o.action === 'format') { say(S.confirmText(picked)); buttons(true); }
+    if (o.action === 'format') { say(S.confirmText(picked)); $('stick-yes').textContent = S.yesText(picked); buttons(true); }
     else if (o.action === 'write') write(false);
   });
   $('stick-yes').addEventListener('click', () => { if (picked && !busy) write(true); });
