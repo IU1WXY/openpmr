@@ -741,7 +741,14 @@ static void t_tuner_state(void)
     b[0] = 3; CHECK(oproto_msg_decode(OP_TUNER_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "tuner state 3");
     b[0] = 2; b[1] = 12; CHECK(oproto_msg_decode(OP_TUNER_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "tuner band 12");
     b[1] = 0xFF; CHECK(oproto_msg_decode(OP_TUNER_STATE, b, (size_t)k, &d) == OPE_OK && d.u.tuner_state.band == 0xFF, "tuner no band");
-    b[6] = 18; CHECK(oproto_msg_decode(OP_TUNER_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "tuner end 18");
+    b[6] = 21; CHECK(oproto_msg_decode(OP_TUNER_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "tuner end 21");
+    for (uint8_t e = 18; e <= 20; e++) {   /* fix-133-3 (review-133-2, M1): 18; fix-133-11: 19, too little power; fix-133-13: 20, FM from 28 MHz, the top: sent and read back */
+        struct oproto_msg mt = m; uint8_t bt[OPROTO_TUNER_STATE_LEN];
+        mt.u.tuner_state.end = e;
+        const int kt = oproto_msg_encode(&mt, bt, sizeof bt);
+        CHECK(kt == (int)OPROTO_TUNER_STATE_LEN && bt[6] == e
+              && oproto_msg_decode(OP_TUNER_STATE, bt, (size_t)kt, &d) == OPE_OK && d.u.tuner_state.end == e, "tuner end %u", e);
+    }
     CHECK(oproto_msg_encode(&m, b, OPROTO_TUNER_STATE_LEN - 1u) < 0, "tuner state: no room");
     CHECK(OPROTO_CAP_TUNER == (1u << 23), "tuner cap bit 23");
 }

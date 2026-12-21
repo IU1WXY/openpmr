@@ -17,6 +17,9 @@ static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV's start side, not
 enum { DigitalMode_None = 0, DigitalMode_RTTY = 1, DigitalMode_BPSK = 2 };
 static uint8_t pmr171_ft8_mode, pmr171_decoder, last_ft = 1, last_js = 3;
 static int sb_now(unsigned h);
+static uint16_t pmr171_sb_keep[UK_SB_KEEP_IDS];   /* sb-poweroff: the picks saved with the settings */
+void Pmr171ModeKey_DigiStart(void);
+void Pmr171ModeKey_SbLoad(void);
 
 #include MKG_FN
 /* round 3: CAT's mode set (pmr171_cat_glue.c) and SSTV's send and mirror rule (pmr171_dec_glue.c), cut out too */
@@ -127,6 +130,42 @@ int main(void)
         open_rate = 24000; CHECK(dec_flip(x, 480, true) && DF.rate == 24000);
         open_rate = 8000; CHECK(!dec_flip(x, 480, true) && DF.rate == 8000 && !dec_flip(x, 480, true));
         open_rate = 12000; CHECK(dec_flip(x, 480, true) && DF.rate == 12000);
+    }
+    /* sb-poweroff: each mode's pick is saved with the settings and back after a restart (README's known bug:
+     * "The sideband you pick for a digital mode is lost at power-off"); USB when nothing is saved; CW keeps none */
+    {
+        for (unsigned i = 0; i < UK_MODES; i++) sb_mem[i] = 0;
+        for (unsigned i = 0; i < UK_SB_KEEP_IDS; i++) pmr171_sb_keep[i] = 0;
+        sb_auto = UK_MODES; pmr171_decoder = 0;
+        ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = DigitalMode_RTTY; ts.digi_lsb = 1;
+        CHECK(Pmr171ModeKey_Now() == UK_MD_RTTY);                       /* RTTY picked on LSB (UHSDR's menu) */
+        ts.digital_mode = DigitalMode_BPSK; ts.digi_lsb = 0;
+        CHECK(Pmr171ModeKey_Now() == UK_MD_PSK);                        /* PSK on USB */
+        ts.dmod_mode = DEMOD_LSB; ts.digital_mode = DigitalMode_None; pmr171_ft8_mode = 1;
+        CHECK(Pmr171ModeKey_Now() == UK_MD_FT8);                        /* FT8 on LSB */
+        pmr171_ft8_mode = 0;
+        uint16_t store[UK_SB_KEEP_IDS];                                 /* the settings saved at power off */
+        memcpy(store, pmr171_sb_keep, sizeof store);
+        for (unsigned i = 0; i < UK_MODES; i++) sb_mem[i] = 0;          /* power off: RAM gone */
+        for (unsigned i = 0; i < UK_SB_KEEP_IDS; i++) pmr171_sb_keep[i] = 0;
+        memcpy(pmr171_sb_keep, store, sizeof store);                    /* start: the settings load */
+        ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = DigitalMode_RTTY; ts.digi_lsb = 0;
+        Pmr171ModeKey_SbLoad();
+        CHECK(ts.digi_lsb == 1);                                        /* back in RTTY on its LSB */
+        CHECK(uk_sb_pick(sb_mem, UK_MD_RTTY) == 1 && sb_mem[UK_MD_PSK] == 1 && uk_sb_pick(sb_mem, UK_MD_FT8) == 1);
+        CHECK(sb_mem[UK_MD_SSTV] == 0 && sb_mem[UK_MD_JS8] == 0 && sb_mem[UK_MD_CW] == 0);   /* none picked: none */
+        ts.digital_mode = DigitalMode_BPSK; ts.digi_lsb = 1; Pmr171ModeKey_DigiStart(); CHECK(ts.digi_lsb == 0);
+        ts.digital_mode = DigitalMode_RTTY; Pmr171ModeKey_DigiStart(); CHECK(ts.digi_lsb == 1);
+        ts.dmod_mode = DEMOD_USB; ts.digi_lsb = 0; Pmr171ModeKey_SbLoad(); CHECK(ts.digi_lsb == 0);   /* not in DIGI: untouched */
+        for (unsigned i = 0; i < UK_SB_KEEP_IDS; i++) pmr171_sb_keep[i] = 0;   /* a new store, or a settings reset */
+        ts.dmod_mode = DEMOD_DIGI; ts.digi_lsb = 1; Pmr171ModeKey_SbLoad();
+        CHECK(ts.digi_lsb == 0 && !uk_sb_pick(sb_mem, UK_MD_RTTY) && !uk_sb_pick(sb_mem, UK_MD_FT8));   /* USB */
+        for (unsigned i = 0; i < UK_SB_KEEP_IDS; i++) pmr171_sb_keep[i] = 0xffffu;   /* a store with every pair 3 */
+        Pmr171ModeKey_SbLoad(); CHECK(ts.digi_lsb == 0 && sb_mem[UK_MD_RTTY] == 0 && sb_mem[UK_MD_CW] == 0);
+        for (unsigned i = 0; i < UK_SB_KEEP_IDS; i++) pmr171_sb_keep[i] = 0xaaaau;   /* every pair LSB: CW keeps none */
+        Pmr171ModeKey_SbLoad(); CHECK(ts.digi_lsb == 1 && sb_mem[UK_MD_CW] == 0 && sb_mem[UK_MD_AM] == 0 && sb_mem[UK_MD_RTTY] == 2);
+        ts.dmod_mode = DEMOD_CW; ts.digital_mode = DigitalMode_None; ts.cw_lsb = true;
+        Pmr171ModeKey_CwStart(); CHECK(!ts.cw_lsb);                     /* CW: its one side, as before */
     }
     printf("test_modekey_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
