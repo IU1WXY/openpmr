@@ -2296,11 +2296,10 @@ void RadioManagement_HandlePttOnOff()
                 ts.ptt_req = false;
 #else
 #ifdef PMR171_BOARD
-                // recall-keyed-4 (review-260 R1): a key-up asked during a scan's priority look waits: the next
-                // 10 ms Tick stops the scan on ptt_req and goes back to its own channel at RX, so the key-up goes
-                // out on that channel's frequency, mode and TX row. The mic's PTT, CAT, VOX, keys and apps all key
+                // recall-keyed-7 (review-260d): a key-up asked while any scan runs waits: the next 10 ms Tick
+                // stops the scan on ptt_req at RX, on one channel recalled in full or on the VFO's own settings. The mic's PTT, CAT, VOX, keys and apps all key
                 // up here. The hold ends with the scan's stop, on Request_TxOff, or with the mic's PTT let go.
-                if (Pmr171ChanUi_KeyUpWait())   // review-260b 2: a memory scan's stop too
+                if (Pmr171ChanUi_KeyUpWait())
                 {
                     held = !(tx_by == TXSW_BY_LINE && Board_PttDahLinePressed() == false);
                 }

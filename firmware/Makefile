@@ -1277,7 +1277,7 @@ build/test_chanui_keyed: test/test_chanui_keyed.c $(CKG_SRC) $(RM_SRC) $(CUI) $(
 	awk '/\/\/ we are asked to start TX/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/ckg_req.c
 	@test "$$(grep -c Pmr171ChanUi_KeyUpWait build/ckg_req.c)" = 1 || { echo "chanui keyed: the PTT request's text not found in $(RM_SRC)"; exit 1; }
 	awk '/^#define (QN|LIST_W) / ||/^static [^(]*;/ || /^static void recall_body\(uint16_t idx\);/' $(CKG_SRC) > build/ckg_decl.c
-	awk '/^(static void (recall|recall_body|read_vfo|save_vfo|restore_vfo|act|list_hide|scan_retune|scan_tick)|void Pmr171ChanUi_(KeyEvent|Turn|CatMode|Tick|FreqMoved)|int Pmr171ChanUi_(PrioLook|KeyUpWait))\(/{p=1} p{print} p&&(/^}/||/^[a-z].*\{.*\}$$/){p=0}' $(CKG_SRC) > build/ckg_fn.c
+	awk '/^(static void (recall|recall_body|read_vfo|save_vfo|restore_vfo|scan_vfo|act|list_hide|scan_retune|scan_tick)|void Pmr171ChanUi_(KeyEvent|Turn|CatMode|Tick|FreqMoved)|int Pmr171ChanUi_KeyUpWait)\(/{p=1} p{print} p&&(/^}/||/^[a-z].*\{.*\}$$/){p=0}' $(CKG_SRC) > build/ckg_fn.c
 	$(CC) $(CFLAGS) -c -Dscan_step=scan_step_real $(SCN) -o build/ckg_scan.o
 	$(CC) $(CFLAGS) -DCKG_DECL='"$(abspath build/ckg_decl.c)"' -DCKG_FN='"$(abspath build/ckg_fn.c)"' -DCKG_REQ='"$(abspath build/ckg_req.c)"' test/test_chanui_keyed.c build/ckg_scan.o $(CUI) $(MMP) channel/channel_manager.c $(OPR) -o $@
 build/test_modekey_glue: test/test_modekey_glue.c $(MKG_SRC) $(CATG_SRC) $(DECG_SRC) $(OPG_SRC) sbflip/sbflip.c $(UIK) $(KEY) $(TXP) $(BRD) $(CORE) | build

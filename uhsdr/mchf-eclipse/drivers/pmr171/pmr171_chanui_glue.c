@@ -190,6 +190,18 @@ static void restore_vfo(void)
     cui_dirty = 1;
 }
 
+/* recall-keyed-7 (review-260d 2): a scan's stop at RX naming no channel: the scan's own frequency and mode, no TX
+ * row, split off, the VFO's own tones and power (saved before the scan, or when channel mode was entered) */
+static void scan_vfo(void)
+{
+    chanui_set_on(&cui, CHANUI_ON_NONE);
+    set_split(df.tune_new, df.tune_new);
+    set_tones(saved.gen, saved.det);
+    RadioManagement_SetPowerLevel(ts.band, (power_level_t)saved.power);
+    UiDriver_UpdateDisplayAfterParamChange();
+    cui_dirty = 1;
+}
+
 static void scan_begin(bool mem)
 {
     struct scan_cfg c;
@@ -230,8 +242,11 @@ static void act(enum chanui_act a)
     case CUI_A_LEAVE:     restore_vfo(); break;
     case CUI_A_RECALL:    recall(cui.cur); break;
     case CUI_A_EMPTY:     cui_note = "No channels stored"; cui_dirty = 1; break;
-    case CUI_A_SCAN_MEM:  scan_begin(true); break;
-    case CUI_A_SCAN_BAND: scan_begin(false); break;
+    case CUI_A_SCAN_MEM:  /* fall through */
+    case CUI_A_SCAN_BAND:   /* recall-keyed-7: the VFO's own settings for a stop that names no channel (scan_vfo) */
+        if (cui.state == CUI_VFO && !cui.on_scan) save_vfo();
+        scan_begin(a == CUI_A_SCAN_MEM);
+        break;
     case CUI_A_SCAN_UP:   sc_key = SCAN_KEY_UP; break;
     case CUI_A_SCAN_DOWN: sc_key = SCAN_KEY_DOWN; break;
     case CUI_A_SCAN_STOP: sc_key = SCAN_KEY_STOP; break;
@@ -271,12 +286,10 @@ int Pmr171ChanUi_OwnsKeys(void) { return cui_ready && chanui_owns_keys(&cui); }
 
 int Pmr171ChanUi_Scanning(void) { return cui_ready && cui.scanning; }
 
-int Pmr171ChanUi_PrioLook(void) { return cui_ready && cui.scanning && scan_ptt_returns(&cui_scan); }
-
-/* review-260b 2: the PTT handler holds a key-up while a memory scan runs, or a band scan is in its priority look:
- * the next Tick stops the scan and, at RX, recalls the channel in full (tones, split, power, TX row), so the key-up
- * goes out on that channel's settings */
-int Pmr171ChanUi_KeyUpWait(void) { return cui_ready && cui.scanning && (sc_mem || scan_ptt_returns(&cui_scan)); }
+/* recall-keyed-7 (review-260d): the PTT handler holds every key-up while any scan runs. The next Tick stops the
+ * scan at RX (scan_tick): the key-up then goes out on one channel recalled in full, or on the scan's own frequency
+ * and mode with no channel named and the VFO's own settings, never a mix */
+int Pmr171ChanUi_KeyUpWait(void) { return cui_ready && cui.scanning; }
 
 int Pmr171ChanUi_TxOff(void) { return cui_ready && chanui_tx_off(&cui); }
 
@@ -407,23 +420,29 @@ static void scan_tick(void)
                                 ts.ptt_req || ts.txrx_mode == TRX_MODE_TX, sc_key };
     sc_key = SCAN_KEY_NONE;
     const struct scan_out o = scan_step(&cui_scan, &in);
-    /* review-260b 2: a memory scan's stop recalls the channel (tones, split, power too); a PTT stop at RX too, the
-     * key-up held for it (Pmr171ChanUi_KeyUpWait). In TX the retune waits for RX, the rest is not applied.
-     * review-260c 2: a channel emptied during a look is not recalled; the retune goes back to the scan's own. */
-    const bool full = !o.active && sc_mem && o.mem != SCAN_NO_MEM && chanui_in_use(o.mem)
-                      && (o.stop != SCAN_STOP_PTT || ts.txrx_mode != TRX_MODE_TX);
+    /* recall-keyed-7 (review-260d): a stop at RX, the key-up held for it (Pmr171ChanUi_KeyUpWait), names one channel
+     * recalled in full (tones, split, power, TX row) or none (scan_vfo). A memory scan names its channel; a band
+     * scan held on its priority channel names that one (scan.c names none there), a look's return none. A channel
+     * emptied during the scan is not recalled (review-260c 2). In TX (a key-up outside the handler) the retune waits
+     * for RX and the rest is not applied. */
+    const bool rx = ts.txrx_mode != TRX_MODE_TX;
+    uint16_t m = SCAN_NO_MEM;
+    if (!o.active && rx) {
+        m = o.mem != SCAN_NO_MEM ? o.mem : (!o.retune && cui.on_scan) ? cui.on : SCAN_NO_MEM;
+        if (m != SCAN_NO_MEM && !chanui_in_use(m)) m = SCAN_NO_MEM;
+    }
+    const bool full = m != SCAN_NO_MEM;
     if (o.retune) {
-        /* recall-keyed: a PTT stop during a priority look goes back to the scan's channel (scan.c stop). In TX that
-         * mode and frequency wait for RX, as a recall does. With the key-up only asked (review-260 R3) they land now,
-         * before the switch: the PTT handler holds a key-up asked during a look (Pmr171ChanUi_PrioLook) until this
-         * stop, so it goes out on the scan's channel, its TX row included. */
-        if (ts.txrx_mode == TRX_MODE_TX) { sc_held.hz = o.hz; sc_held.mem = o.mem; sc_held.mode = o.mode; sc_held.set = 1; }
+        /* recall-keyed: a PTT stop during a priority look goes back to the scan's own (scan.c stop). In TX that
+         * mode and frequency wait for RX, as a recall does; at RX they land before the held key-up */
+        if (!rx) { sc_held.hz = o.hz; sc_held.mem = o.mem; sc_held.mode = o.mode; sc_held.set = 1; }
         else if (!full) scan_retune(o.mem, o.mode, o.hz);   /* full: the recall sets the same channel */
         if (o.active) { chanui_scan_hz(&cui, o.hz); cui_dirty = 1; }   /* the scan line shows it */
     }
     if (!o.active) {
         chanui_scan_state(&cui, false, o.stop, o.mem);
-        if (full) { recall(o.mem); chanui_scan_on(&cui, o.mem); }   /* review-260c 1: its TX row counts in the VFO too */
+        if (full) { recall(m); chanui_scan_on(&cui, m); }   /* review-260c 1: its TX row counts in the VFO too */
+        else if (rx) scan_vfo();
         cui_dirty = 1;
     } else if (o.mem != sc_last) {
         chanui_scan_state(&cui, true, SCAN_STOP_NONE, o.mem);

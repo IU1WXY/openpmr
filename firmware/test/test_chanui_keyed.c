@@ -431,12 +431,12 @@ static void c_prio_look(void)   /* scan.c's own step: a key-up asked in the prio
     scan_set_priority_mem(&cui_scan, 9);
     sc_mem = 1; sc_last = SCAN_NO_MEM;
     chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
-    for (int i = 0; i < 1000 && !cui_scan.on_prio; i++) { CHECK(!Pmr171ChanUi_PrioLook()); tick(); }
-    CHECK(cui_scan.on_prio && Pmr171ChanUi_PrioLook());
+    for (int i = 0; i < 1000 && !cui_scan.on_prio; i++) { CHECK(Pmr171ChanUi_KeyUpWait()); tick(); }
+    CHECK(cui_scan.on_prio && Pmr171ChanUi_KeyUpWait());
     CHECK(df.tune_new == 147000000u && cui.on == 9 && chanui_tx_off(&cui));   /* a key-up now: the priority row */
     asked();                                                        /* the PTT handler holds it (test_pttwait) */
     tick();
-    CHECK(!cui.scanning && !Pmr171ChanUi_PrioLook() && ts.ptt_req);  /* the hold ends: the handler keys */
+    CHECK(!cui.scanning && !Pmr171ChanUi_KeyUpWait() && ts.ptt_req);  /* the hold ends: the handler keys */
     CHECK(df.tune_new == 146520000u && ts.dmod_mode == 5 && cui.on == 5 && !chanui_tx_off(&cui));
     const struct snap b = snap();
     tx(); tick(); rx(); tick(); tick();
