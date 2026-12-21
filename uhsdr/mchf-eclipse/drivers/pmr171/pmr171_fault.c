@@ -22,6 +22,7 @@ static bool boot_done;
 #define WDG_MAGIC 0x31474457u      /* "WDG1" in FAULT_WORDS[3]: the fault path started the IWDG */
 #define WDG_WAIT  200000u          /* cap on a register update wait (it takes about 5 LSI periods) */
 #define WDG_LONG  6u               /* prescaler /256, reload 0xFFF: about 32 s at 32 kHz */
+#define WDG_KEYED 156u             /* the reload while keyed, at /256: about 1.25 s at 32 kHz, past the stall guard's 1 s */
 /* The refresh key, written at every boot, stage and main-loop pass with or without the mark:
  * 0xAAAA only reloads the counter, and only 0xCCCC starts the IWDG (RM0433, IWDG key register;
  * the HAL's IWDG_KEY_RELOAD and IWDG_KEY_ENABLE), so it does nothing while the IWDG is stopped.
@@ -74,21 +75,30 @@ static uint32_t frame_word(const uint32_t *frame, unsigned i)
     return frame != NULL && (a & 3u) == 0 && ram ? guarded_read((volatile uint32_t *)a) : 0xFFFFFFFFu;
 }
 
-/* The IWDG's prescaler with the longest reload, after any update under way (capped). */
-static void wdg_set(uint32_t pr)
+/* Until an IWDG prescaler or reload update under way ends (capped). */
+static void wdg_wait(void)
 {
     for (uint32_t i = 0; i < WDG_WAIT && (IWDG1->SR & 3u) != 0; i++)
     {
         __NOP();
     }
+}
+
+/* The IWDG's prescaler and reload, after any update under way, then a refresh. */
+static void wdg_set_rl(uint32_t pr, uint32_t rl)
+{
+    wdg_wait();
     IWDG1->KR = 0x5555u;
     IWDG1->PR = pr;
-    IWDG1->RLR = 0xFFFu;
-    for (uint32_t i = 0; i < WDG_WAIT && (IWDG1->SR & 3u) != 0; i++)
-    {
-        __NOP();
-    }
+    IWDG1->RLR = rl;
+    wdg_wait();
     WDG_KICK();
+}
+
+/* The IWDG's prescaler with the longest reload. */
+static void wdg_set(uint32_t pr)
+{
+    wdg_set_rl(pr, 0xFFFu);
 }
 
 void Pmr171Fault_WdgBoot(void)
@@ -120,13 +130,30 @@ void Pmr171Fault_WdgKick(void)
     }
 }
 
+/* Thread mode, from the TX switch (issue #152, stall-guard-2): keyed, the reload drops to about
+ * 1.25 s at the same prescaler, so a hang the stall guard can't see (a priority-0 handler such as
+ * the SAI DMA's or SPI2's, or interrupts off) resets the radio, and with it PB1, PA9 and the DACs,
+ * in about 1.25 s instead of 32 s; unkeyed, about 32 s again. Each change waits out the IWDG's
+ * update (about 5 LSI periods) and refreshes it. */
+void Pmr171Fault_WdgKeyed(int keyed)
+{
+#ifndef PMR171_RX_ONLY
+    wdg_set_rl(WDG_LONG, keyed ? WDG_KEYED : 0xFFFu);
+#else
+    (void)keyed;
+#endif
+}
+
 void Pmr171Fault_Reset(void)
 {
 #ifndef PMR171_RX_ONLY
     FAULT_WORDS[3] = WDG_MAGIC;           /* the next boot finds the watchdog by this */
+    wdg_wait();                           /* a key-up's or unkey's reload change under way ends first */
     IWDG1->KR = 0x5555u;                  /* about 0.5 s, even if a boot stretched it while stopped */
     IWDG1->PR = 0u;
     IWDG1->RLR = 0xFFFu;
+    wdg_wait();                           /* then a refresh: 0.5 s from here, not what a keyed 1.25 s had left at /4 */
+    WDG_KICK();
     IWDG1->KR = 0xCCCCu;                  /* the watchdog first */
 #endif
     /* PMR171_RX_ONLY: no watchdog. Nothing can stay keyed, and a lock-up in this path

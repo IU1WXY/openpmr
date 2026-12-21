@@ -14,7 +14,7 @@
 stub_iwdg_t stub_iwdg;
 uint32_t stub_ipsr;
 stub_rcc_t stub_rcc;
-static uint32_t kr_at_tx_off, pr_at_tx_off;   /* the IWDG when TX goes off */
+static uint32_t kr_at_tx_off, pr_at_tx_off, rlr_at_tx_off;   /* the IWDG when TX goes off */
 stub_scb_t stub_scb;
 static char ev[64];
 static int nev, fails;
@@ -22,7 +22,7 @@ static jmp_buf jb;
 #define CHECK(c) do { if (!(c)) { printf("  FAIL line %d: %s (events %s)\n", __LINE__, #c, ev); fails++; return; } } while (0)
 
 void stub_event(char e) { if (nev < 63) { ev[nev++] = e; ev[nev] = 0; } }
-void Pmr171TxProtect_FaultOff(void) { kr_at_tx_off = stub_iwdg.KR; pr_at_tx_off = stub_iwdg.PR; stub_event('t'); }
+void Pmr171TxProtect_FaultOff(void) { kr_at_tx_off = stub_iwdg.KR; pr_at_tx_off = stub_iwdg.PR; rlr_at_tx_off = stub_iwdg.RLR; stub_event('t'); }
 void NVIC_SystemReset(void) { stub_event('r'); longjmp(jb, 1); }
 
 static void fault(void)
@@ -183,6 +183,56 @@ static void t_stall_mark_in_loop(void)
     CHECK(hi != NULL && m != NULL && m < hi);
 }
 
+/* stall-guard-2, finding 1: keyed, the IWDG's reload drops to about 1.25 s at the same prescaler
+ * (past the guard's 1 s), then 32 s again; a fault while keyed still starts from 0.5 s at /4. */
+static void t_wdg_keyed(void)
+{
+    stub_iwdg.SR = 0; stub_iwdg.PR = 6u; stub_iwdg.RLR = 0xFFFu; stub_iwdg.KR = 0;
+    Pmr171Fault_WdgKeyed(1);
+    CHECK(stub_iwdg.PR == 6u && stub_iwdg.RLR == WDG_KEYED && stub_iwdg.KR == 0xAAAAu);
+    const uint32_t ms = WDG_KEYED * 256u * 1000u / 32000u;          /* at the LSI's 32 kHz */
+    CHECK(ms > PMR171_STALL_MS + 200u && ms <= 1300u);
+    boot_done = true;
+    fault();
+    CHECK(pr_at_tx_off == 0u && rlr_at_tx_off == 0xFFFu);
+    Pmr171Fault_WdgKeyed(1);
+    Pmr171Fault_WdgKeyed(0);
+    CHECK(stub_iwdg.PR == 6u && stub_iwdg.RLR == 0xFFFu && stub_iwdg.KR == 0xAAAAu);
+}
+
+static int src_read(const char *path, char *buf, size_t size)
+{
+    FILE *f = fopen(path, "r");
+    if (f == NULL) return 0;
+    const size_t n = fread(buf, 1, size - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    return 1;
+}
+
+/* stall-guard-2, finding 3: the guard's keyed clears once the unkey's steps have run (Run's end),
+ * not when UnkeyOps builds them. From the glue's text: the glue isn't built here. */
+static void t_keyed_until_run(void)
+{
+    static char g[131072], h[65536];
+    CHECK(src_read("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txswitch_glue.c", g, sizeof g));
+    CHECK(src_read("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txswitch_glue.h", h, sizeof h));
+    const char *k = strstr(g, "int Pmr171TxSwitch_Keyed(void)\n{");
+    CHECK(k != NULL && strstr(k, "\n}\n") > strstr(k, "return guard_keyed;"));   /* not the latch, which the build clears */
+    const char *u = strstr(g, "unsigned Pmr171TxSwitch_UnkeyOps(txsw_op_t *ops)\n{");
+    CHECK(u != NULL);
+    const char *ue = strstr(u, "\n}\n"), *up = strstr(u, "unkey_run = 1u;"), *uc = strstr(u, "guard_keyed = 0");
+    CHECK(ue != NULL && up != NULL && up < ue && (uc == NULL || uc > ue));
+    const char *r = strstr(g, "void Pmr171TxSwitch_Ran(void)\n{");
+    CHECK(r != NULL);
+    const char *re = strstr(r, "\n}\n"), *rc = strstr(r, "guard_keyed = 0u;"), *rw = strstr(r, "Pmr171Fault_WdgKeyed(0);");
+    CHECK(re != NULL && rc != NULL && rc < re && rw != NULL && rw < re);
+    const char *run = strstr(h, "unsigned Pmr171TxSwitch_Run(");
+    CHECK(run != NULL);
+    const char *loop = strstr(run, "for (unsigned i = 0; i < n"), *ran = strstr(run, "Pmr171TxSwitch_Ran();"), *ret = strstr(run, "return first;");
+    CHECK(loop != NULL && ran != NULL && ret != NULL && loop < ran && ran < ret);   /* after the steps, every build */
+}
+
 int main(void)
 {
     void* m = mmap((void*)0x2001F000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
@@ -197,6 +247,8 @@ int main(void)
     t_kick_thread_only();
     t_stall();
     t_stall_mark_in_loop();
-    printf("fault: %s\n", fails ? "FAILED" : "8/8 tests passed");
+    t_wdg_keyed();
+    t_keyed_until_run();
+    printf("fault: %s\n", fails ? "FAILED" : "10/10 tests passed");
     return fails ? 1 : 0;
 }

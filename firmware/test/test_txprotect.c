@@ -983,6 +983,20 @@ static void test_vu_uncal(void)
     CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "stepped up while keyed: the 25th unknown result trips");
 }
 
+/* stall-guard-2, finding 2: the trips' and the faults' TX off drops PB1 and PA9 before any expander
+ * (I2C) write, so a guard firing mid-transfer still ends TX. */
+static void test_paoff_pins_first(void)
+{
+    char *g = slurp("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txprotect_glue.c");
+    CHECK(g != NULL, "the glue read");
+    const char *f = g ? strstr(g, "static void Pmr171TxProtect_PaOff(void)\n{") : NULL;
+    CHECK(f != NULL, "PaOff found");
+    const char *e = f ? strstr(f, "\n}\n") : NULL, *p = f ? strstr(f, "Pmr171TxSwitch_PinsLow();") : NULL;
+    const char *x = f ? strstr(f, "expander_set_bit(") : NULL;
+    CHECK(e && p && x && p < e && p < x, "PB1 and PA9 low before the expander writes");
+    free(g);
+}
+
 int main(void)
 {
     CHECK(TXPR_WATT_HF_DEFAULT == 25 && txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT)->vu_watt_cap_w == 6, "the watt protection: 25 W by default (17 Dec 2026), V/UHF cap 6 W");
@@ -992,6 +1006,7 @@ int main(void)
     test_temp_setting();
     test_temp_keyed();
     test_temp_store();
+    test_paoff_pins_first();
     test_battery();
     test_swr();
     test_swr_tune();
