@@ -1,5 +1,6 @@
 /* tuner: see tuner.h. */
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 #include "tuner.h"
 
@@ -107,6 +108,12 @@ uint8_t tun_tune_step(const tun_layout_t *lay, uint32_t hz)
 {
     const uint8_t b = tun_band(hz);
     return lay && b < TUN_BANDS && lay->tune_step[b] ? lay->tune_step[b] : 1u;
+}
+
+_Bool tun_tune_step_known(const tun_layout_t *lay, uint32_t hz)
+{
+    const uint8_t b = tun_band(hz);
+    return lay && b < TUN_BANDS && lay->tune_step[b];
 }
 
 /* tune-power: a new set goes out unkeyed: the key drops, the relays move and settle, the key-up comes back
@@ -540,7 +547,7 @@ static void end_search(tun_t *t, tun_result_t above)
     end_abort(t, t->got_reading ? above : TUN_RES_NO_READING);
 }
 
-tun_result_t tun_start(tun_t *t, uint32_t hz)
+tun_result_t tun_start_check(tun_t *t, uint32_t hz)
 {
     if (!t->lay) return TUN_RES_NO_TUNER;
     if (t->phase != P_IDLE) return TUN_RES_BUSY;
@@ -549,6 +556,14 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
     if (!t->port.check) { t->refused = TXP_REFUSED_HW_BOUND; return TUN_RES_POLICY; }
     t->refused = t->port.check(t->port.ctx, hz);
     if (t->refused != TXP_OK) return TUN_RES_POLICY;     /* nothing tuned, nothing moved */
+    if (t->port.fm_hi && t->port.fm_hi(t->port.ctx, hz)) return TUN_RES_FM_HI;   /* fix-133-12: refused at once */
+    return TUN_RES_NONE;   /* fix-133-10: no row in the band table tunes at step 1 (tun_tune_step) */
+}
+
+tun_result_t tun_start(tun_t *t, uint32_t hz)
+{
+    const tun_result_t r = tun_start_check(t, hz);
+    if (r != TUN_RES_NONE) return r;
     t->hz = hz;
     t->band = tun_band(hz);
     _Bool near = 0;
@@ -619,6 +634,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
     if (in->tripped != TXPR_OK) { t->tripped = in->tripped; end_abort(t, TUN_RES_PROTECT); }
     else if (in->ptt) end_abort(t, TUN_RES_PTT);
     else if (in->stop_key) end_abort(t, TUN_RES_STOP);
+    else if (in->hz && in->hz != t->hz) end_abort(t, TUN_RES_STOP);   /* fix-133-13: moved (dial, BAND, CAT, recall) in a gap: no key-up at the old band's step */
     else if (t->phase >= P_SETTLE && !in->keyed) end_abort(t, TUN_RES_UNKEYED);
     else if ((t->phase >= P_KEY || in->keyed) && !in->power_is_lowest) end_abort(t, TUN_RES_POWER);
     else if (t->keyed_ms >= cap || t->run_ms >= t->cfg.time_limit_ms) end_search(t, TUN_RES_TIME);   /* TOT on the keyed time */
@@ -659,6 +675,11 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
             if (read) t->got_reading = 1;
             if (t->trying && !t->n_read) {   /* #68's rule on the try path too: any dwell unread ends the tune */
                 t->trying = 0; end_abort(t, TUN_RES_NO_READING); break;
+            }
+            /* fix-133-11 (Aram's review of #133, point 2): the band table has no row, so the tune keys at step 1;
+             * a dwell read under TUN_MIN_CALC_W ends it at once, bypassed, instead of keying on to a limit */
+            if (t->n_read && !read && !tun_tune_step_known(t->lay, t->hz)) {
+                t->trying = 0; end_abort(t, TUN_RES_LOW_POWER); break;
             }
             if (t->trying == TUN_TRY_BYP) {   /* bypass read: now the tried match */
                 t->byp_read = 1; t->byp_rho = rho; t->byp_swr = s;
@@ -775,9 +796,26 @@ const char *tun_result_text(tun_result_t r)
         "Time limit: bypassed", "TX not allowed here", "Protection tripped", "Stopped",
         "PTT pressed", "Power not lowest", "Radio left TX", "No forward power",
         "No tuner on this model", "Outside the tuner's range", "Tuning", "Bad tuner setting",
-        "Bypass within limit",
+        "Bypass within limit", "No tune step", "Low power",
+        "No tune in FM from 28 MHz",
     };
     return (unsigned)r < TUN_RES_COUNT ? txt[r] : "?";
+}
+
+const char *tun_end_text(tun_result_t r, int bypassed, char *buf, unsigned n)
+{
+    const char *s = tun_result_text(r);
+    if (!n) return buf;
+    if (!bypassed || r == TUN_RES_NONE || r == TUN_RES_MATCHED || r == TUN_RES_RECALLED) {
+        snprintf(buf, n, "%s", s);
+        return buf;
+    }
+    static const char tail[] = ": bypassed";
+    size_t len = strlen(s);
+    if (len >= sizeof tail - 1 && !strcmp(s + len - (sizeof tail - 1), tail)) len -= sizeof tail - 1;
+    const int lower = len > 1 && s[0] >= 'A' && s[0] <= 'Z' && s[1] >= 'a' && s[1] <= 'z';   /* not "PTT" or "TX" */
+    snprintf(buf, n, "Bypassed: %c%.*s", lower ? s[0] - 'A' + 'a' : s[0], (int)(len ? len - 1 : 0), s + 1);
+    return buf;
 }
 
 /* ---- the relay planner ------------------------------------------------------ */
@@ -936,7 +974,7 @@ const char *tun_key_text(tun_key_t k)
     static const char *const txt[TUN_KEY_COUNT] = {
         "No tuner on this board", "Stopping the tune", "Tuner on", "Tuner off", "The SWR sweep is running",
         "No tune while sending", "Tuner on: the band's match", "Tune held off: relays untested",
-        "Tuning, lowest power: TUNE stops",
+        "Tuning: TUNE stops",
     };
     return (unsigned)k < TUN_KEY_COUNT ? txt[k] : "";
 }

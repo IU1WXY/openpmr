@@ -87,6 +87,7 @@ extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pmr171_vox_glue.h"
 #include "pmr171_ft8_glue.h"
 #include "pmr171_aprs_glue.h"
+#include "pmr171_keyer_glue.h"
 #endif
 #endif
 
@@ -701,7 +702,8 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
 
 #ifdef PMR171_BOARD
         /* power-steps: the step in effect: AM keeps UHSDR's AM limit as the step it gave (max_am_power / 1000, step 2),
-         * and the stock's power range holds it at its top (12 on range 1); either marks the power modified */
+         * and the stock's power range holds it at its top (eepromcal_hfp_stepmax: 25 on ranges 0 and 1 since range-1-hold);
+         * either marks the power modified */
         pmr171_step_now = 0;
         if (lv != &mchf_power_levelsInfo)
         {
@@ -789,7 +791,13 @@ bool RadioManagement_Tune(bool tune)
                 ts.power_level = ts.tune_power_level;
             }
 
+#ifdef PMR171_BOARD
+            Pmr171TxCarrier_TuneKeyUp(1); // tune-fm28: the key-up checks know it's a tune (ts.tune is set from our return)
+#endif
             RadioManagement_SwitchTxRx(TRX_MODE_TX,true);
+#ifdef PMR171_BOARD
+            Pmr171TxCarrier_TuneKeyUp(0);
+#endif
             // tune ON, this will also update the power to use our
             // to our temporarily changed level
 
@@ -823,6 +831,11 @@ bool RadioManagement_Tune(bool tune)
  */
 int32_t RadioManagement_GetCWDialOffset()
 {
+#ifdef PMR171_BOARD
+    // fix-130-1 (Aram's review of #130, point 1): the receiver shifts in every offset mode, as UHSDR's SHIFT modes,
+    // so the station heard at the pitch is on the dial, where the carrier goes out (txc_cw_rx_offset)
+    return Pmr171TxCarrier_CwRxOffset();
+#endif
 
     int32_t retval = 0;
 
@@ -858,6 +871,14 @@ static void RadioManagement_Pmr171RxTune(void)
 
 bool RadioManagement_IsTxAtZeroIF(uint8_t dmod_mode, uint8_t digital_mode)
 {
+#ifdef PMR171_BOARD
+    // cw-fix (docs/reports/cw-pitch.md): a CW tone near DC is cut after the codec, so CW's power followed the pitch.
+    // CW goes out at the translate frequency instead, as FM (TxProcessor_CW, txc_si_offset).
+    if (dmod_mode == DEMOD_CW)
+    {
+        return false;
+    }
+#endif
     return  (
                 dmod_mode == DEMOD_CW ||
                 (dmod_mode == DEMOD_DIGI &&
@@ -2001,13 +2022,28 @@ void RadioManagement_SetDemodMode(uint8_t new_mode)
             AudioNr_Prepare(); // prepare AudioNr for use after FreeDV using the same buffer
     }
 
+#ifdef PMR171_BOARD
+    // fix-130-3: CW goes out translated (Pmr171TxCarrier_CwTx); with translation off its carrier would land a pitch
+    // off the dial, so picking CW turns translation on, at the firmware's default (-12 kHz, the mode the TX IF sweep used)
+    if (new_mode == DEMOD_CW && ts.iq_freq_mode == FREQ_IQ_CONV_MODE_OFF)
+    {
+        ts.iq_freq_mode = FREQ_IQ_CONV_MODE_DEFAULT;
+    }
+#endif
+
     if (new_mode == DEMOD_FM && ts.dmod_mode != DEMOD_FM)
     {
         // ads.fm_squelched = true;
         // ads.fm_sql_avg = 1;
     }
 
+#ifdef PMR171_BOARD
+    // fix-130-2: the receiver shifts in every CW offset mode (fix-130-1, GetCWDialOffset), so the switch keeps the
+    // signal in every mode, not only UHSDR's SHIFT modes 6-8
+    if (ts.cw_offset_shift_keep_signal == true)
+#else
     if (ts.cw_offset_shift_keep_signal == true && (ts.cw_offset_mode == CW_OFFSET_AUTO_SHIFT || ts.cw_offset_mode == CW_OFFSET_LSB_SHIFT || ts.cw_offset_mode == CW_OFFSET_USB_SHIFT))
+#endif
     {
         static  int16_t sidetone_mult = 0;
 
@@ -2273,7 +2309,7 @@ void RadioManagement_HandlePttOnOff()
         }
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
         else if (CatDriver_CatPttActive() == false
-                 && ((Pmr171Vox_Holding() == false && Pmr171Ft8_Holding() == false && Pmr171Aprs_Holding() == false) || ts.tx_stop_req == true)) // VOX and a keyed FT8/FT4 or APRS send hold TX as CAT does
+                 && ((Pmr171Vox_Holding() == false && Pmr171Ft8_Holding() == false && Pmr171Aprs_Holding() == false && Pmr171Keyer_Holding() == 0) || ts.tx_stop_req == true)) // VOX, a keyed FT8/FT4 or APRS send and a keyed voice keyer clip hold TX as CAT does
 #else
         else if (CatDriver_CatPttActive() == false)
 #endif

@@ -174,7 +174,9 @@ static uint16_t push_reads;
 static uint32_t push_ms;
 #endif
 static tun_result_t end_res;
-static char status[24];
+static tun_result_t byp_res;   /* fix-133-12: the last run's end when it left the relays at bypass; any relay move clears it */
+static char end_note[48];
+static char status[48];
 static uint32_t change_n;
 
 /* fix-83-6 (PR #83 review, point 1): the match is picked by the frequency the radio transmits on, not the
@@ -232,6 +234,17 @@ static void cfg_now(tun_cfg_t *c)
     c->trip_x100 = (uint16_t)((th >= TXPR_SWR_MIN && th <= TXPR_SWR_MAX ? th : TXPR_SWR_MIN) * 100u);
 }
 
+/* fix-133-12 (Aram's review of #133 at 819921e5): #191's test, the txcarrier glue's FM from 28 MHz refusal
+ * (txc_fm_hi: FM, 2.5 kHz deviation, dial at or above TXC_FM_HI_HZ) as a tune's key-up would meet it */
+static int tune_fm_hi(void *ctx, uint32_t hz)
+{
+    (void)ctx;
+    Pmr171TxCarrier_TuneKeyUp(1);
+    const int r = Pmr171TxCarrier_FmHiRefused(hz);
+    Pmr171TxCarrier_TuneKeyUp(0);
+    return r;
+}
+
 static int setup(void)
 {
     if (!inited) {
@@ -240,7 +253,7 @@ static int setup(void)
             return 0;
         tun_cfg_t c;
         cfg_now(&c);
-        const tun_port_t p = { check, NULL };
+        const tun_port_t p = { check, NULL, tune_fm_hi };
         tun_init(&tn, lay, &c, &p);
         Pmr171Tuner_LoadMatches();   /* the record, read once (the config is loaded by now) */
         /* expander_start_ms keeps both rows only when the start-up sequence ran: the
@@ -255,6 +268,8 @@ static int setup(void)
 
 static void apply(const tun_out_t *o)
 {
+    if (o->relays_changed)
+        byp_res = TUN_RES_NONE;
     if ((o->relays_changed || o->state == TUN_BYPASSED) && rly.failed == TUN_RLY_OK)   /* failed: kept at the bypass */
         rly.want = o->relays;
     if (o->changed)
@@ -266,6 +281,8 @@ static int sweep_running(void)
     const sws_t *w = Pmr171SwrSweep_State();
     return w && sws_running(w);
 }
+
+static uint8_t level_for(uint32_t hz);
 
 /* As the stock's handlers (tun_key): short, the tuner on or off; long, the band's stored match, else a tune
    (held off until the relays are tested: TUN_RELAYS_ON); any press stops a tune. */
@@ -281,7 +298,9 @@ const char *Pmr171Tuner_Key(int is_long)
     case TUN_KEY_ON:     pmr171_tuner_on = 1; break;
     case TUN_KEY_OFF:    pmr171_tuner_on = 0; break;
     case TUN_KEY_RECALL: pmr171_tuner_on = 1; recall_req = 1; break;   /* switched in on the next tick, outside TX */
-    case TUN_KEY_START:  start_req = 1; break;
+    case TUN_KEY_START:  start_req = 1;   /* fix-133-14 (Aram's point 3): the power said, as auto_start */
+        return level_for(tx_hz()) == RadioManagement_PowerLevelMin() ? "Tuning, lowest power: TUNE stops"
+                                                                       : "Tuning at tune step: TUNE stops";
     default: break;
     }
     return tun_key_text(a);
@@ -308,6 +327,7 @@ static void end_tune(void)
     ts.tune_power_level = saved_level;
     tuning = 0;
     end_res = tn.result;
+    byp_res = tn.state == TUN_BYPASSED ? tn.result : TUN_RES_NONE;   /* fix-133-12 */
     if (end_res == TUN_RES_MATCHED || end_res == TUN_RES_BYPASS_OK)   /* tuner-stock-search: bypass kept, the band's match cleared */
         rec_dirty = 1;   /* written after the unkey */
     change_n++;
@@ -322,6 +342,43 @@ static uint8_t level_for(uint32_t hz)
     if (RadioManagement_PowerStepSet() == 0u || st <= 1u || st > PMR171_POWER_STEPS)
         return RadioManagement_PowerLevelMin();
     return (uint8_t)(PMR171_POWER_STEPS - st);
+}
+
+/* fix-133-3 (review-133-2, M2): a tune the engine refuses moves nothing.  The refusal is asked before any relay
+ * move, so the relays, the match and the tuner's state stay as they were.  NULL: started (every relay to bypass,
+ * then tun_start once they're idle); else the refusal's text.  firmware/test/test_tune_glue.c cuts this out. */
+static const char *start_tune(uint32_t hz)
+{
+    const tun_result_t r = tun_start_check(&tn, hz);
+    if (r != TUN_RES_NONE) {
+        end_res = r;
+        change_n++;
+        return tun_result_text(r);
+    }
+    rly_forget();
+    rly.want = tn.lay->bypass;
+    pend_start = 1;
+    return NULL;
+}
+
+/* fix-133-5 (review of #133 at 4f2555d0, Small): the auto trigger's start.  The tune keys at the band's tune step
+ * (level_for; lowest: no step there, or UHSDR's levels), and the message says which.  A refusal shows once per
+ * band and reason: the trigger asks again after a TX on that band, and a refused tune moves nothing.
+ * firmware/test/test_tune_glue.c cuts this out. */
+static uint8_t auto_no_band = TUN_NO_BAND;
+static const char *auto_no;
+static const char *auto_start(uint32_t hz, _Bool lowest)
+{
+    const char *no = start_tune(hz);
+    if (!no) {
+        auto_no = NULL;
+        return lowest ? "Auto tune, lowest power: TUNE stops" : "Auto tune at tune step: TUNE stops";
+    }
+    if (no == auto_no && tun_band(hz) == auto_no_band)
+        return NULL;
+    auto_no = no;
+    auto_no_band = tun_band(hz);
+    return no;
 }
 
 const char *Pmr171Tuner_Tick(uint32_t ms)
@@ -381,6 +438,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             .reading = rd_new && !busy,
             .fwd_w = rd_fwd,
             .rev_w = rd_rev,
+            .hz = tx ? 0u : hz,   /* fix-133-13: in receive (the gaps), the frequency a key-up would use; the core ends the tune when it moved */
         };
         if (in.reading)
             last_swr = tun_swr_x100(rd_fwd, rd_rev);
@@ -394,7 +452,8 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             ts.tune = RadioManagement_Tune(false);
         if (tn.state != TUN_TUNING || tn.result != TUN_RES_NONE) {
             end_tune();
-            say = tn.result == TUN_RES_STOP && wall_ms > tn.cfg.time_limit_ms + 3000u ? "Tune: time limit" : tun_result_text(tn.result);
+            say = tn.result == TUN_RES_STOP && wall_ms > tn.cfg.time_limit_ms + 3000u ? "Tune: time limit"
+                : byp_res != TUN_RES_NONE ? tun_end_text(byp_res, 1, end_note, sizeof end_note) : tun_result_text(tn.result);
         }
     } else {
         stop_req = 0;
@@ -403,9 +462,9 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             say = "Tune: tuner relays failed";
         } else if (!tx && start_req) {
             start_req = 0;
-            rly_forget();
-            rly.want = tn.lay->bypass;
-            pend_start = 1;
+            const char *no = start_tune(hz);
+            if (no)
+                say = no;
         } else if (!tx) {
             const uint8_t band = tun_band(hz);
             /* tuner-memory: a dial move recalls only when the match to switch in changes */
@@ -427,10 +486,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             if (auto_pend) {
                 auto_pend = 0;
                 if (pmr171_tuner_on && !sweep_running() && rly.failed == TUN_RLY_OK) {
-                    rly_forget();
-                    rly.want = tn.lay->bypass;
-                    pend_start = 1;
-                    say = "Auto tune, lowest power: TUNE stops";
+                    say = auto_start(hz, level_for(hz) == RadioManagement_PowerLevelMin());
                 }
             }
             if (rec_dirty)
@@ -477,6 +533,8 @@ const char *Pmr171Tuner_StatusText(void)
         else
             snprintf(status, sizeof status, "Matched");
     }
+    else if (byp_res != TUN_RES_NONE)   /* fix-133-12: the last tune ended here: why */
+        tun_end_text(byp_res, 1, status, sizeof status);
     else
         snprintf(status, sizeof status, "Bypassed");
     return status;
