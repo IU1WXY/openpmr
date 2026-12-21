@@ -57,8 +57,7 @@ Branch `app-hub`, stacked on `app-rigctld` (#220, a draft): its pull request is 
 - Runs on 873750ef: `node --test web/test/` 342 tests, 340 passed, 2 failed (the demo Keys page,
   `demo-caps.test.js`, and the 1000-channel read, `stockbackup.test.js`). Both passed when run again alone, here and
   on the base commit's files, with the load average at 19 during a merge check.
-- Cargo: not run. A merge check (check-115) ran from 16:45 to past 17:12 UTC with one more queued, and the job's
-  calls ran out; the waiter was stopped before cargo started. So hub.rs and hub_tests.rs have never been compiled.
+- Cargo: not run by this job on 873750ef (a merge check ran past its calls); first run by brief app-hub-2, below.
 
 ## Part 2
 1. The remote server (job 8): TLS WebSocket clients attached as `Role::Remote`; pairing and roles fill `Policy`
@@ -81,6 +80,21 @@ radio only by the app's rigctld (`rigctl -m 2`) until job 8's remote server exis
 5. L8 shape: an idle hour with no page activity; the session stays open on the hub's PING alone.
 6. Then one key-up row (the owner's rules): `rigctl -m 2` `T 1` for 3 s and `T 0`, at the lowest power.
 
+## Review fixes (brief app-hub-2; Aram's review at 1fa00a32)
+- High 1 (50143506): `ptt_on` stops an earlier repeat before arming one; at most one runs, T 0 ends it.
+- High 2 (50143506): each repeat goes through `Hub::repeat_ptt`, checked and sent under the hub's lock; it sends
+  nothing and the thread stops once the key-up is over (PTT_STATE off, any client's unkey, control gone, hub closed
+  or lost). The page's PTT 0 wins, and after a trip the repeats stop so the radio's latch can release.
+- Medium (bef8f544 on app-rigctld, merged in c2b9a789): the holder check and claim are one step.
+- Low: poison-safe `lock()` in rigctld (bef8f544); HubLink queues only STATE, SETTING, PTT_STATE and ERROR, at most
+  64 (50143506). Left as is, with the reason in the reply on #250: the holder kept across a hub reconnect, and a
+  rigctld T 1 while the page is keyed (both can only refuse or unkey, never key).
+- New tests in hub_tests.rs, each run with its fix taken out: the four High 2 tests (PTT_STATE off, the page's unkey,
+  control lost, the page giving control back) and `an_idle_rigctld_link_queues_no_meters` failed.
+  `a_second_key_up_after_the_radio_ended_tx_leaves_one_repeat_and_t0_ends_it` passed with either High fix taken out
+  alone (each one stops the old repeat); it was not run with both out, so whether it fails on 1fa00a32 is not known.
+  `a_lost_hub_stops_the_repeat_thread` passed with the old repeat too.
+- Cargo on 50143506, `cargo test --offline --no-fail-fast`: 55 passed, 0 failed.
+
 ## Next
-Draft pull request #250 is open. Next step: with no merge check running, `cd app && ../tools/capped.sh 8G timeout 2400
-nice cargo test --offline --no-fail-fast 2>&1 | tail -25` on the branch head; fix what fails to compile, then the tests.
+Pull request #250 waits on Aram's re-review of the fixes above.
