@@ -1287,9 +1287,8 @@ int main(void)
             in.vu = txsw_band(row, tun_tx_hz(73999000u, 0, 2000, 0)) == TXSW_VU;
             CHECK(txsw_band(row, 73999000u) == TXSW_HF && !in.vu && tun_rly_gate(&H, &c, &in) == TUN_RGATE_UNKNOWN,
                   "relay-rest-hf: XIT off HF onto no path: still refused");
-            /* keyed: XIT is in the dial already (tun_tx_hz), so the dial on no path stays refused */
-            in.keyed = 1, in.vu = txsw_band(row, tun_tx_hz(117998000u, 1, 3000, 0)) == TXSW_VU;
-            CHECK(!in.vu && tun_rly_gate(&H, &c, &in) == TUN_RGATE_UNKNOWN, "relay-rest-hf: keyed, XIT not added again");
+            /* the gate runs only in receive (review-255b): the glue's tx_hz, XIT and the CW offset once each, is
+             * checked in test_keygate_glue */
           }
             tun_rly_t P;
             memset(&P, 0, sizeof P);
