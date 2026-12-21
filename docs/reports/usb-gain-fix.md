@@ -15,6 +15,7 @@ Part of #237 (job 11c of the USB control plan), from the remote-audio report (#2
 ## Tests (on fc92b510)
 - test_settings: 6433455 checks, 0 failed; with the three source files at 642cfbdf, 1 failed ("Line in gain: its text from the glue").
 - test_menuwalk: passed; with the source files at 642cfbdf, 3 FAIL lines (the codec condition, the row text, the refused set). These are checks on the source text: the glue is not built on the host.
+- panelsim set scene (7c1d3d68, tools/panelsim/main/sim_main.c:512-538): with USB audio picked a Line gain write is refused (the link's 3), the stored USB gains and the display are unchanged and the row reads 'set by computer'; line left and right as before. #248's merge check had failed it, 139/140. Not run here: a merge check was running (check-226); test_settings and test_menuwalk passed on 7c1d3d68.
 - Firmware: not built (a merge check and coordinator builds were running). No full host suite (the merge-check queue runs it).
 
 ## Left
