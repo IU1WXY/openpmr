@@ -25,6 +25,16 @@ Brief `stick-maker` (job 3 of the USB control plan, #237), branch `stick-maker` 
 - `node --test web/test/stick.test.js`: 5 pass, 0 fail (commit 74e6f65c).
 - `cargo test`: not yet run (a merge check held the machine). Next.
 
+## Radio rows (for the coordinator)
+
+With an SWD backup first, a FAT32 stick, and the rows of `docs/reports/usb-update.md` § What a device run would confirm:
+
+1. In the app, "Make an update stick" with our build chosen under "Firmware to write", on a stick that already holds files. Pass: the page says the file was written and read back; `FW-NEW.BIN` on the stick is byte for byte the file `tools/make-update.py` makes from the same build (`cmp`).
+2. The same on a stick the page formats first (an exFAT or blank stick). Pass: as row 1, and the stick reads as FAT on the PC after.
+3. Radio off, the stick in, the update key held at power-on (usb-update row 1). Pass: the update screen, progress, "Finished", and our firmware starts once the stick is out (usb-update row 2).
+4. Power on normally with the stick still in. Pass: the app boots and nothing is reflashed (usb-update row 3).
+5. Going back to stock (usb-update row 5) uses the stock file: whether the page accepts it is not checked (its size against `update_file`'s sector 10 limit is not known); `docs/install.md`'s manual steps are the fallback.
+
 ## Next
 
-Build and run `cargo test stick` when no merge check runs; `node --test web/test/`; docs/install.md; draft pull request.
+Coordinator review; the radio rows above.
