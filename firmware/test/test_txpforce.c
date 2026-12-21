@@ -31,7 +31,7 @@ static void fresh(void)
     real = (txpr_in_t){
         .temp_known = 1, .temp_c = 30, .bat_known = 1, .bat_10mv = 1200,
         .freq_hz = 7165000u, .swr_threshold = 3, .tot_s = 60, .dt_ms = 10,
-        .fwd_w = 0.0f, .watt_on = 1, .watt_w = { TXPR_WATT_HF_DEFAULT, TXPR_WATT_VU_DEFAULT },
+        .fwd_w = 0.0f, .watt_w = TXPR_WATT_HF_DEFAULT,
         .temp_limit_c = TXPR_TEMP_DEFAULT,
     };
 }
