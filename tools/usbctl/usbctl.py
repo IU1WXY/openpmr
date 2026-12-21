@@ -388,7 +388,8 @@ class Probe:
     def watch(self, cap_s, clock=time.monotonic):
         """Row X's reads in one openocd session (Watch), pmr171_txlast's 15 words with them."""
         f = dict(self.x()[0])
-        missing = [X_FIELDS[k] for k, v in f.items() if not v]
+        missing = [str(X_FIELDS[k]) for k, v in f.items() if not v and k not in X_OPTIONAL]
+        f = {k: v for k, v in f.items() if v}
         if missing:
             raise Stop("probe: no address for " + ", ".join(missing))
         f["txl"] = (self.swd.nm_symbol(self.elf, "pmr171_txlast")[0], 60)
@@ -1590,12 +1591,29 @@ REGIONS = 6                      # TXP_REGION_COUNT (firmware/txpolicy/txpolicy.
 WATCH_GAP_S, WATCH_SLEEP_MS = 0.25, 100
 # The probe's fields for X, found in the ELF by gdb (no fixed addresses): the live SWR the trip takes
 # (Pmr171TxProtect_SwrLast), forward W, the PA temperature (Pmr171Meters_PaTempC), the supply in 10 mV
-# (the METERS battery_mv source) and the CAT power range 0x28 scales by (pmr171_cat_glue.c).
+# (the METERS battery_mv source) and the CAT power range 0x28 scales by (pmr171_cat_glue.c). A file's static
+# is (symbol, offset expression, size expression): its debug info may hold no address (gdb, 21 Dec 2026:
+# "not an lvalue" for swr_last and meters), so the symbol's address comes from nm and gdb gives the offset.
 X_FIELDS = {"txrx": "ts.txrx_mode", "step": "ts.power_level", "dial": "df.tune_new", "mode": "ts.dmod_mode",
-            "swr": "'pmr171_txprotect_glue.c'::swr_last", "fwd": "swrm.fwd_pwr",
-            "pa": "'pmr171_meters_glue.c'::meters.temp_c", "pa_known": "'pmr171_meters_glue.c'::meters.have_temp",
-            "volts": "pwmt.voltage", "range": "'pmr171_cat_glue.c'::pmr171_pwr_range"}
+            "swr": ("swr_last", "(char *) 0", "sizeof(float)"), "fwd": "swrm.fwd_pwr",
+            "pa": ("meters", "&((meters_t *) 0)->temp_c", "sizeof(((meters_t *) 0)->temp_c)"),
+            "pa_known": ("meters", "&((meters_t *) 0)->have_temp", "sizeof(((meters_t *) 0)->have_temp)"),
+            "volts": "pwmt.voltage", "range": ("pmr171_pwr_range", "(char *) 0", "sizeof(char)")}
 X_FLOATS, X_SIGNED = {"swr", "fwd"}, {"pa"}
+# Optional: an image may have none of these (fw-i40h7.elf of 18 Dec 2026: no swr_last or meters symbol). Then
+# the SWR is pmr171_txlast's (this key-up's highest) and the PA temperature its peak-while-keyed word.
+X_OPTIONAL = {"swr", "pa", "pa_known"}
+
+
+def x_pa(v, this):
+    """The PA temperature in C, None when not known: the live field, else pmr171_txlast's word 12 (high half:
+    peak while keyed, this key-up only)."""
+    if "pa" in v:
+        return v["pa"] if v["pa_known"] else None
+    if not this:
+        return None
+    t = v["txl"][12] >> 16 & 0xFFFF
+    return None if t == 0x8000 else t - 0x10000 if t & 0x8000 else t
 X_COLS = ["utc", "band", "hz", "mode", "step", "keyed_ms", "peak_fwd_w", "swr", "pa_c", "volts", "flags", "reason",
           "tries", "stop"]
 MDW_LINE = re.compile(r"^0x([0-9a-f]+): ((?:[0-9a-f]{8} ?)+)$")
@@ -1617,7 +1635,7 @@ def x_d0(rng, step):
     raise Refused(f"no CAT 0x28 value gives step {step} in power range {rng}")
 
 
-def x_parse(out):
+def x_parse(out, bases=None):
     """gdb's lines for X_FIELDS and the region plans: ({field: (address, size) or None}, {region: [(lo, hi, name)]})."""
     sys.path.insert(0, os.path.join(TOOLS, "swd"))
     import txrows                                    # noqa: E402  (loads run.py)
@@ -1627,9 +1645,13 @@ def x_parse(out):
     for i, k in enumerate(X_FIELDS):
         a = re.search(r"= (?:\([^)]*\) )?0x([0-9a-f]+)", got.get(str(i), ""))
         s = re.search(r"= ([0-9]+)\s*$", got.get(str(i), ""), flags=re.M)
-        ok = a and s and 1 <= int(s.group(1)) <= 4 and any(lo <= int(a.group(1), 16) < hi
-                                                           for lo, hi in txrows.run.RAM_SPANS)
-        fields[k] = (int(a.group(1), 16), int(s.group(1))) if ok else None
+        addr = int(a.group(1), 16) if a else None
+        if isinstance(X_FIELDS[k], tuple):
+            b = (bases or {}).get(k)
+            addr = None if b is None or addr is None else b + addr
+        ok = addr is not None and s and 1 <= int(s.group(1)) <= 4 and any(lo <= addr < hi
+                                                                       for lo, hi in txrows.run.RAM_SPANS)
+        fields[k] = (addr, int(s.group(1))) if ok else None
     plans = {r: [(int(lo), int(hi), n) for lo, hi, n in
                  re.findall(r'lo_hz = (\d+), hi_hz = (\d+), name = 0x[0-9a-f]+ "([^"]*)"', got.get(f"p{r}", ""))]
              for r in range(1, REGIONS)}
@@ -1651,8 +1673,13 @@ def x_resolve(elf, run_dir):
     if not exe:
         raise Refused("no gdb on PATH to find X's fields and the region table in the ELF")
     argv = [exe, "-batch", "-nx", "-iex", "set debuginfod enabled off", "-ex", "set print elements 0"]
-    for i, e in enumerate(X_FIELDS.values()):
-        argv += ["-ex", f"echo @@{i}\\n", "-ex", f"print/x &({e})", "-ex", f"print sizeof({e})"]
+    bases = {}
+    for i, (k, e) in enumerate(X_FIELDS.items()):
+        if isinstance(e, tuple):
+            bases[k] = txrows.run.nm_symbol(elf, e[0])[0]
+            argv += ["-ex", f"echo @@{i}\\n", "-ex", f"print/x {e[1]}", "-ex", f"print {e[2]}"]
+        else:
+            argv += ["-ex", f"echo @@{i}\\n", "-ex", f"print/x &({e})", "-ex", f"print sizeof({e})"]
     for r in range(1, REGIONS):
         argv += ["-ex", f"echo @@p{r}\\n", "-ex", f"print *txp_plans[{r}].ranges@txp_plans[{r}].count"]
     try:
@@ -1660,7 +1687,9 @@ def x_resolve(elf, run_dir):
                            text=True, timeout=300, env=dict(os.environ, DEBUGINFOD_URLS=""))
     except subprocess.TimeoutExpired:
         raise Refused(f"gdb took longer than 300 s on {elf}")
-    fields, plans = x_parse(p.stdout)
+    fields, plans = x_parse(p.stdout, bases)
+    if any(v is None for v in fields.values()):
+        return fields, plans                         # not cached: Probe.watch names what's missing
     with open(cache, "w") as f:
         json.dump({"fields": fields, "plans": plans}, f)
     return fields, plans
@@ -1805,9 +1834,9 @@ def x_keyup(ctx, hz, step):
         last, v = w.next(15.0)                       # openocd's init
         checks = x_checks(ctx, v, hz, step, "pre: ") + [
             ("pre: TX off, probe txrx_mode", 0, v["txrx"]), ("pre: TX off, txlast keyed-now flag", 0, v["txl"][11] & 1),
-            ("pre: PA temperature known", 1, int(bool(v["pa_known"])))]
+            ("pre: PA temperature known (live field)", 1, int(x_pa(v, False) is not None))][:3 if "pa" in v else 2]
         bad = [f"{what} {got}" for what, want, got in checks if not ctx.rec("probe", what, want, got, want == got)]
-        if v["pa_known"] and v["pa"] >= X_PA_MAX_C or v["volts"] * 10 < X_MV_MIN:
+        if (x_pa(v, False) or 0) >= X_PA_MAX_C or v["volts"] * 10 < X_MV_MIN:
             bad.append(f"PA {v['pa']} C, supply {v['volts'] * 10} mV")
         if bad:
             raise (Stop if ctx.x_keyups else Refused)("read-back before the key-up: " + "; ".join(bad))
@@ -1826,7 +1855,7 @@ def x_keyup(ctx, hz, step):
             swr = txl[6] / 100 if this else 0.0
             seen_on |= v["txrx"] == 1
             res.update(fwd=max(res["fwd"], v["fwd"]), txl=txl if this else res["txl"],
-                       pa=v["pa"] if res["pa"] is None else max(res["pa"], v["pa"]),
+                       pa=max([x for x in (res["pa"], x_pa(v, this)) if x is not None], default=None),
                        mv=v["volts"] * 10 if res["mv"] is None else min(res["mv"], v["volts"] * 10))
             moved = [f"{w_} {g}" for w_, want, g in x_checks(ctx, v, hz, step, "") if want != g]
             if moved:
@@ -1842,8 +1871,9 @@ def x_keyup(ctx, hz, step):
                 raise Stop("the radio unkeyed by itself (no trip recorded)")
             if not seen_on and el > X_UNKEY_S:
                 raise Stop("the key-up was not seen by the probe within 1 s (refused?)")
-            if not v["pa_known"] or v["pa"] >= X_PA_MAX_C:
-                raise Stop(f"PA {v['pa']} C (known: {v['pa_known']})")
+            pa = x_pa(v, this)
+            if ("pa" in v and pa is None) or (pa or 0) >= X_PA_MAX_C:
+                raise Stop(f"PA {pa} C")
             if v["volts"] * 10 < X_MV_MIN:
                 raise Stop(f"supply {v['volts'] * 10} mV")
         t_un = ctx.clock()

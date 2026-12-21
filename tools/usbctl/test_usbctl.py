@@ -706,10 +706,13 @@ class XWatch:
         if r.bad_read and r.tx:
             raise U.Stop("a failed probe read: openocd reported an error or a word was missing")
         w = [0x54584C33, r.keyups, r.txl_hz, r.keyed_ms, int(r.fwd * 1000), 0, int(r.swr * 100)] + [0] * 8
-        w[11], w[12] = int(r.tx) | r.reason << 8 | r.flags_x, r.pa
-        return r.clock(), {"txrx": int(r.tx), "step": 25 - r.step, "dial": r.fa + r.dial_off,
+        w[11], w[12] = int(r.tx) | r.reason << 8 | r.flags_x, (r.pa & 0xFFFF) << 16 | (r.pa & 0xFFFF)
+        v = {"txrx": int(r.tx), "step": 25 - r.step, "dial": r.fa + r.dial_off,
                            "mode": 5 if r.ma == 6 else r.ma, "swr": r.swr, "fwd": r.fwd if r.tx else 0.0, "pa": r.pa,
                            "pa_known": 1, "volts": r.mv // 10, "range": r.prange, "txl": w}
+        for k in (U.X_OPTIONAL if getattr(r, "no_live", False) else ()):
+            del v[k]                                  # an image without them: txlast's words
+        return r.clock(), v
 
     def close(self):
         pass
@@ -794,11 +797,14 @@ STOPS = {"swr": (1.5, lambda r: setattr(r, "swr", 3.5)), "pa": (1.5, lambda r: s
          "early-other-trip": (0.3, lambda r: r.unkey("bat", reason=4)), "refused": (0.0, lambda r: r.unkey("policy"))}
 
 
-@pytest.mark.parametrize("case", list(STOPS) + ["stuck"])
+@pytest.mark.parametrize("case", list(STOPS) + ["stuck", "pa-txlast", "swr-txlast"])
 def test_x_stops_and_unkeys(xrig, tmp_path, case, capsys):
     radio, run = xrig
     if case == "stuck":
         radio.stuck = {"rig"}
+    elif case.endswith("-txlast"):
+        radio.no_live = True
+        radio.events.append(STOPS[case.split("-")[0]])
     else:
         radio.events.append(STOPS[case])
     code, out = run()
@@ -896,5 +902,7 @@ def test_x_parse_gdb_lines():
     lines += ["@@p1", '$40 = {{lo_hz = 7000000, hi_hz = 7200000, name = 0x8012345 "40 m"}, '
               '{lo_hz = 14000000, hi_hz = 14350000, name = 0x8012349 "20 m"}}', "@@p2", "$41 = {}"]
     fields, plans = U.x_parse("\n".join(lines) + "\n")
-    assert fields["txrx"] is None and fields["step"] == (0x24001004, 4)
+    assert fields["txrx"] is None and fields["step"] == (0x24001004, 4) and fields["pa"] is None
+    pa = list(U.X_FIELDS).index("pa")
+    assert U.x_parse("\n".join(lines) + "\n", {"pa": 0x10})[0]["pa"] == (0x24001010 + 4 * pa, 4)
     assert plans[1] == [(7000000, 7200000, "40 m"), (14000000, 14350000, "20 m")] and plans[2] == [] and plans[5] == []
