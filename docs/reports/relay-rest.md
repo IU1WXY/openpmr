@@ -59,6 +59,12 @@ The review (21 Dec 2026, on 041f08b2) found 10 points. Code in c43e0ca2; the gat
 - Panelsim's stub of `Pmr171TxSwitch_VuPath` returns 0 (taken as HF), so its relay-gate runs are unchanged.
 - Tests: 12 new checks in test_tuner (HF refused; V/UHF passes, with a rest due, and with no tuner set up; HF with a rest due refused; split each way; XIT onto V/UHF across 118 MHz passes; XIT off HF onto no path still refused; keyed, XIT not added twice). test_tuner now links txswitch.c. Not run: a merge check (check-248) held the machine for the whole wait, so nothing was compiled or run on c32aff83. Expected before the fix (the two `in->vu` lines taken out of `tun_rly_gate`): the five V/UHF checks fail, the rest pass. Not checked.
 
+## Follow-up 5: review-255b's tests (4e37be50)
+- New `firmware/test/test_keygate_glue.c` (19 checks, from line 87; `build/test_keygate_glue`, in `make test`). The Makefile cuts `tx_hz`, `rly_quiet` and `Pmr171Tuner_KeyGate` out of pmr171_tuner_glue.c, and `row` and `Pmr171TxSwitch_VuPath` out of pmr171_txswitch_glue.c, built with `PMR171_TUNER_RELAYS` over the real tuner.c and txswitch.c. Covered: HF and V/UHF key-ups with the relays not known; a failing rest write due; split (the TX dial); XIT and the CW offset across 74 and 118 MHz; XIT and the CW offset added once in receive (replaces test_tuner's "keyed" check: the gate never runs keyed, radio_management.c:1431); the recall wait to LATE; V/UHF while the HF relays move or settle (line 145 on), today's rank-2 behaviour (waits, then LATE), flipped by `VU_WAITS_FOR_HF_RELAYS` (line 21).
+- Found: test_tuner.c:1288 ("XIT off HF onto no path: still refused") fails on cabca5e5 and 4e37be50. Its state is wrong, not the gate: the check at 1262 refuses H with `probe_ok` set, which starts a retry round (`tun_rly_retry` sets H.failed to FALLBACK), so H's later HF checks get ON. The removed keyed check failed the same way. test_keygate_glue refuses the same key-up. Fix left to the coordinator: `H = R, memset(&c, 0, sizeof c);` before line 1287.
+- Runs (under nice). cabca5e5: test_tuner 1373 checks, 2 failed (1288, 1292); test_tune_glue 0 failed; test_txswitch all passed. 4e37be50 (tests and Makefile only, the glue unchanged): test_keygate_glue 19 checks, 0 failed; test_tuner 1372 checks, 1 failed (1288); test_tune_glue 0 failed; test_txswitch all passed.
+- Review-255b's other rank 3: the CW-offset edge (the gate adds the offset and skips Pmr171Tune_Clamp, the switch doesn't) is in the safe direction and left as it is; the new test checks both sides of 118 MHz as the gate does today.
+
 ## Not covered
 
 - Panelsim not run: a merge check ran the whole job, and the merge-check lane runs it. The relay scenes now set `relays_set` with `started`; rly==3 doesn't ask the gate, rly==4 asks it with every relay known. `stubs.c` gained `expander_relay_restart`. sim_main.c's own syntax check with the glue's flags fails on GPIO redefinitions outside this change; not checked further.
@@ -66,7 +72,7 @@ The review (21 Dec 2026, on 041f08b2) found 10 points. Code in c43e0ca2; the gat
 
 ## Questions for the owner
 
-1. Skip the relay gate for a key-up outside the HF tuner's range (V/UHF), as the review suggests? Recommended: no until the tuner's place in the V/UHF path is known; with no answer it stays refused.
+1. Let a V/UHF key-up through without waiting for the HF relays to move or settle (review-255b rank 2: after pmr171_tuner_glue.c:244, `if (vu && rg == TUN_RGATE_ON) return PMR171_TUNER_GO;`)? Today it waits, and past the wait it is refused (TXR_TUNER_WAIT). Whether the HF relays' moving affects the V/UHF path is not known, so no recommendation here; with no answer it stays as it is.
 
 ## Next
-- Run, once no merge check runs: `cd ~/Work/pmr171-wt/relay-rest/firmware && for t in test_tuner test_expander test_tune test_tune_glue test_txrefuse test_txchain test_pttwait test_txswitch test_keyup_ops; do make -s build/$t && ./build/$t | tail -1; done`, then the before-run above, then the glue's syntax check with panelsim's flags as in Follow-up 3. Then the firmware build (the coordinator).
+- The coordinator: fix test_tuner.c:1288's state (Follow-up 5), then the full host suite, panelsim and the firmware build in the merge-check queue.
