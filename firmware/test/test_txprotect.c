@@ -492,13 +492,13 @@ static void test_watt(void)
     fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
     watt(NAN, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "unknown power counts as over");
     fresh(); swr_auto = 0; in.watt_w = 50; in.freq_hz = 430000000u; tick(); key();
-    watt(500.0f, 25); txpr_watt_text(&p, t, sizeof t);
-    CHECK(out.tripped == TXPR_WATT_HIGH && strchr(t, '\n') - t <= 32 && strlen(strchr(t, '\n') + 1) <= 32,
+    watt(500.0f, 25); txpr_watt_text(&p, t, sizeof t);   /* watt-weighted: trips at the 16th; the latch holds the reason */
+    CHECK(out.unkey && p.latch == TXPR_WATT_HIGH && strchr(t, '\n') - t <= 32 && strlen(strchr(t, '\n') + 1) <= 32,
           "the widest message fits two 32-character lines: %s", t);
     /* watt-protect fix round: the HF message says raise the limit, not lower it, and fits too */
     fresh(); swr_auto = 0; in.watt_w = 50; in.freq_hz = 7100000u; tick(); key();
     watt(500.0f, 25); txpr_watt_text(&p, t, sizeof t);
-    CHECK(out.tripped == TXPR_WATT_HIGH && strstr(t, "RAISE LIMIT") && !strstr(t, "OR LIMIT")
+    CHECK(out.unkey && p.latch == TXPR_WATT_HIGH && strstr(t, "RAISE LIMIT") && !strstr(t, "OR LIMIT")
           && strchr(t, '\n') - t <= 32 && strlen(strchr(t, '\n') + 1) <= 32, "the HF message: raise the limit, two 32-character lines: %s", t);
     fresh(); swr_auto = 0; in.watt_w = 21; tick(); key(); in.swr_scan = 1;
     watt(30.0f, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "the watt limit holds during the scan and tune");
@@ -521,6 +521,92 @@ static void test_watt(void)
     CHECK(!strcmp(txpr_text(TXPR_WATT_HIGH), "TX OFF: WATT PROTECTION"), "the short text");
 }
 
+/* one result every g ticks of 10 ms, n results at w watts (shown the same): the result that tripped WATT_HIGH, 0 if none */
+static unsigned watt_every(float w, unsigned n, unsigned g)
+{
+    for (unsigned i = 1; i <= n; i++) {
+        for (unsigned k = 1; k < g; k++)
+            if (tick(), out.tripped == TXPR_WATT_HIGH)
+                return i;
+        in.swr_new = 1; in.swr = 1.0f; in.fwd_w = in.shown_w = w; tick(); in.swr_new = 0;
+        if (out.tripped == TXPR_WATT_HIGH)
+            return i;
+    }
+    return 0;
+}
+
+/* watt-weighted (issue #103): keyed time over the watt limit, weighted by forward / limit, fading instead of clearing */
+static void test_watt_time(void)
+{
+    unsigned k, r = 0;
+    /* key-ups of 24 results (1.2 s), 40 ms apart, at 21.5 W over 21 W: the count never reaches 25, the time adds up */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick();
+    for (k = 1; k <= 20; k++) {
+        key(); if ((r = watt_every(21.5f, 24, 5)) != 0) break;
+        in.keyed = 0; ticks(4);
+    }
+    CHECK(r == 2 && k == 2, "short key-ups over the watt limit add up: trip at key-up 2's second result (key-up %u, result %u)", k, r);
+    CHECK(p.watt_limit == 21 && p.watt_read_dw == 215, "the message's figures: limit %u, reading %u", p.watt_limit, p.watt_read_dw);
+    /* unknown readings weigh 1 and still add up */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick();
+    for (k = 1; k <= 20; k++) {
+        key(); if ((r = watt_every(NAN, 24, 5)) != 0) break;
+        in.keyed = 0; ticks(4);
+    }
+    CHECK(r == 2 && k == 2, "short key-ups of unknown readings add up: trip at key-up 2's second result (key-up %u, result %u)", k, r);
+    /* at or under the limit never adds */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick();
+    for (k = 1, r = 0; k <= 40 && !r; k++) {
+        key(); r = watt_every(k % 2 ? 21.0f : 20.9f, 24, 5);
+        in.keyed = 0; ticks(4);
+    }
+    CHECK(!r && p.watt_dose_ms == 0.0f && txpr_keyup(&p) == TXPR_OK, "40 key-ups at or under 21 W: no trip, no time");
+    /* far over: the weight's cap (8) at 50 ms results trips at the 4th, not the 25th */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    r = watt_every(500.0f, 24, 5); CHECK(r == 4, "500 W over 21 W trips at the 4th result (got %u)", r);
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    r = watt_every(500.0f, 1, 24); CHECK(!r && !out.unkey, "one result never trips, even 240 ms far over");
+    r = watt_every(500.0f, 1, 24); CHECK(r == 1, "the second in a row does");
+    /* the stock's cadence (60 ms), just over: never later than its 25 results */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    r = watt_every(21.1f, 25, 6); CHECK(r == 21, "60 ms results at 21.1 W: trips at 1.25 s, the 21st (got %u)", r);
+    /* results under the limit fade it at half their time */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    r = watt_every(28.5f, 18, 5); CHECK(!r, "28.5 W for 900 ms: no trip");
+    watt_every(20.0f, 20, 5);
+    r = watt_every(28.5f, 7, 5);  CHECK(!r && !out.unkey, "a second 350 ms after 1 s under: no trip, the first faded by half");
+    r = watt_every(28.5f, 1, 5);  CHECK(r == 1, "but it still adds up: the next one trips");
+    /* unkeyed, it fades over time: 2.5 s clears a near trip */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    r = watt_every(21.5f, 24, 5); in.keyed = 0; in.key_req = 0; ticks(250); key();
+    r += watt_every(21.5f, 24, 5); CHECK(!r && !out.unkey, "2.5 s unkeyed: the next 1.2 s key-up doesn't trip");
+    CHECK(p.watt_count == 24, "the count in a row still starts at each key-up (%u)", p.watt_count);
+    /* the scan: the watt time adds up as the count does */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key(); in.swr_scan = 1;
+    r = watt_every(500.0f, 24, 5); CHECK(r == 4, "during the scan, 500 W trips at the 4th result too (got %u)", r);
+    /* fix-133-5/6: during a tune, a result under the shown floor and not over the limit neither adds nor takes off */
+    for (int over_floor = 0; over_floor <= 1; over_floor++) {
+        fresh(); swr_auto = 0; in.watt_w = 21; tick(); in.swr_tune = 1; key();
+        r = watt_every(30.0f, 16, 5);
+        for (k = 0; k < 40; k++) {
+            ticks(4); in.swr_new = 1; in.swr = 1.0f;
+            in.fwd_w = over_floor ? 5.0f : 0.141f; in.shown_w = over_floor ? 5.0f : 0.01f;
+            tick(); in.swr_new = 0;
+        }
+        r += watt_every(30.0f, 2, 5);
+        if (over_floor)
+            CHECK(!r && !out.unkey, "tune: 2 s of readings under the limit fade it: no trip");
+        else
+            CHECK(r == 2 && p.tune_watt_count == 0 && txpr_keyup(&p) == TXPR_WATT_HIGH,
+                  "tune: 2 s under the floor kept it: the 18th over trips, by the time (got %u)", r);
+    }
+    /* across a tune's re-keys the watt time adds up, and keeps adding after the tune */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); in.swr_tune = 1;
+    key(); r = watt_every(30.0f, 17, 5); in.keyed = 0; tick(); in.swr_tune = 0; in.swr_new = 0;
+    key(); r += watt_every(30.0f, 2, 5);
+    CHECK(r == 2 && txpr_keyup(&p) == TXPR_WATT_HIGH, "after a tune, a key-up's second result over trips on the tune's time (got %u)", r);
+}
+
 /* merge-118: #118's SWR time and #61's always-on watt protection side by side; neither trips later than alone */
 static unsigned both(float swr, float fwd_w, float fwd_x1_w, unsigned max)
 {
@@ -541,10 +627,11 @@ static void test_swr_watt(void)
     CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH && n == 4, "SWR 9 at 30 W: the SWR time trips at 4, before the watt count (%u)", n);
     fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
     n = both(1.0f, 24.3f, 0.1f, 30);
-    CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH && n == 25, "under the SWR time's floor the watt protection still trips at 25 (%u)", n);
+    CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH && n == 23,
+          "under the SWR time's floor the watt protection still trips: its time at the 23rd, before the 25 (%u)", n);
     fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
     n = both(9.0f, 24.3f, 0.1f, 30);
-    CHECK(out.unkey && n == 25, "SWR over under the floor, watt over: a trip at 25, no later (%u)", n);
+    CHECK(out.unkey && n == 23, "SWR over under the floor, watt over: the watt time trips at 23, no later than 25 (%u)", n);
 }
 
 /* range-1-hold (issue #15): on a range-1 radio the drive now rises past step 12 (a row of 40: the issue's
@@ -1002,6 +1089,7 @@ int main(void)
     test_swr_floor();
     test_watt();
     test_swr_watt();
+    test_watt_time();
     test_range1_above12();
     test_step_down();
     test_timer();

@@ -15,7 +15,12 @@
  * unknown reading refuses key-up and, while keyed, trips.
  * The watt protection (watt-protect) is always on, as the SWR trip: one setting in whole
  * watts for every band, under the row's V/UHF cap (power-watts.md 2, Q4-Q6); over it for
- * the SWR trip's count of results in a row trips as the SWR does, never a cut-back.
+ * the SWR trip's count of results in a row trips as the SWR does, never a cut-back, and so
+ * does keyed time over it (watt-weighted, issue #103), as the SWR trip's time below: each
+ * result over adds the time since the previous one, weighted by forward / limit within 1
+ * and the row's cap, at the row's time with two in a row over; a result under the limit
+ * and unkeyed time take it down at half the time passed.  During a tune a result under its
+ * floor (fix-133-5/6) neither adds nor takes off; the V/UHF pass (vu-uncal) neither either.
  * The SWR trip (issue #103): the stock's count of results in a row over VSWR-THRESHOLD
  * still trips, and so does keyed time over it: each result over adds the time since the
  * previous one, weighted by (SWR / threshold)^2 within 1 and the row's cap, and the trip
@@ -168,6 +173,8 @@ typedef struct {
     uint8_t  tune_count;     /* fix-133-tune: results in a row over swr_tune_max during a tune, across its key-ups */
     float    swr_dose_ms;    /* the weighted time over the threshold, ms (not cleared at unkey: it fades) */
     uint8_t  watt_count;     /* results in a row over the watt limit */
+    float    watt_dose_ms;   /* watt-weighted: the weighted time over the watt limit, ms (not cleared at unkey: it fades) */
+    uint32_t watt_wait_ms;   /* watt-weighted: keyed, since the last result */
     uint8_t  tune_watt_count; /* fix-133-watt: during a tune, results in a row over the watt limit, across its key-ups */
     uint8_t  watt_limit;     /* at the last watt trip: the limit, W */
     _Bool    watt_vu;        /*   and 1 when the V/UHF cap set it */
