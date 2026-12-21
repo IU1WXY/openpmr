@@ -47,9 +47,9 @@ for s in "$@"; do
     rm -rf "$h"
   else
     case "$s" in
-      ubuntu*|debian*) inst='apt-get update -qq && apt-get install -y -qq --no-install-recommends xvfb xauth dbus >/dev/null';;
-      fedora*) inst='dnf install -y -q xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon which util-linux >/dev/null';;
-      archlinux*) inst='pacman -Sy --noconfirm --needed xorg-server-xvfb xorg-xauth dbus >/dev/null';;
+      ubuntu*|debian*) inst='apt-get update -qq && apt-get install -y -qq --no-install-recommends xvfb xauth dbus libgtk-3-0 >/dev/null';;
+      fedora*) inst='dnf install -y -q xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon which util-linux gtk3 >/dev/null';;
+      archlinux*) inst='pacman -Sy --noconfirm --needed xorg-server-xvfb xorg-xauth dbus gtk3 >/dev/null';;
       *) echo "$s: FAIL, no install line for this family"; fails=$((fails + 1)); continue;;
     esac
     # The image with the stub added is kept (localhost/openpmr-launch-<system>), so a rerun needs no download.
