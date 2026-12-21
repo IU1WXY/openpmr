@@ -25,7 +25,7 @@ Commit 3ff1ba3f, all in `uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.c` 
 - Not reachable from a host test: `save_record` itself and the tick around it (the glue needs the fork's headers); the test copies their shape (`rx_save`, `ticks`).
 - The test catches the fault: three edits of the glue each made it fail (gap counted from the try's start: 4 failures; no limit: 3; tries not reset by a new record: 1). Before this change there was no retry to test.
 - `test_tuner`: 1312 checks, 0 failed.
-- `firmware-pmr171`: see Next.
+- `firmware-pmr171`: not built. A merge check (worktree `check-222`) was running from before this job's first commit and, at about 7 of a usual 46 minutes, would have outlasted the job's budget; heavy runs wait for it. Left for the coordinator. Panelsim, which also compiles the glue, was not run for the same reason.
 
 ## Docs
 
@@ -33,4 +33,4 @@ None out of date that this job found. `docs/reports/tuner-save-trace.md` (not on
 
 ## Next
 
-- Build `firmware-pmr171` through `tools/build-uhsdr.sh` once no merge check runs, then open the draft pull request.
+- Coordinator: `tools/build-uhsdr.sh firmware-pmr171` and panelsim on this branch, or the merge check, which runs both.
