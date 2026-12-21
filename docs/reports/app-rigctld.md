@@ -71,6 +71,13 @@ Code `7517b356`, doc `496dedb6`. The owner's "Yes" (21 Dec 2026): the quiet time
 - Tests (fake clock, `Shared::with_clock`): `the_quiet_time_is_2_min_by_default`, `each_quiet_time_is_honoured`, `off_never_unkeys_a_quiet_program_while_it_stays_connected`, `a_disconnect_still_unkeys_with_the_quiet_time_off` (real server), `a_new_quiet_time_applies_from_the_next_key_up`. On the old code they don't build (`with_clock`, `quiet_setting`, `set_quiet` are new). Web: two new tests and the load test's new field fail on e962b778's `rigctl.js` (3 failed, 4 passed).
 - Web on 7517b356: `node --test web/test/`: 339 pass, 0 fail. Cargo on 7517b356: not run: a merge check (worktree check-221) still ran at 16:31 UTC, past this job's call budget, so the run waiting on it was stopped before it started cargo; left to the coordinator: `cd app && ../tools/capped.sh 8G timeout 2400 nice cargo test --offline --no-fail-fast`.
 
+## Holder race (brief app-hub-2; Aram's finding 3 on #250, also here)
+- bef8f544: the holder check and the claim are one step under the `ptt` lock, before the link call of up to 1 s; a
+  failed key-up undoes the claim; an unkey during the call wins (the answered key-up is unkeyed again). `Server::stop`
+  and the accept loop use the poison-safe `lock()`.
+- Each new test on the code before its fix (the fix taken out for that run only): `two_clients_keying_at_once_cannot_both_hold` and `an_unkey_during_a_key_up_call_wins` failed; `a_refused_key_up_leaves_nobody_holding` passed (it guards the new claim's undo, not an old bug).
+- Cargo on bef8f544, `cargo test --offline --no-fail-fast`: 39 passed, 0 failed.
+
 ## Next
 
 - #220 stays a draft. Owed: the radio rows above; a check with fldigi of a transmission past 2 min with the setting at 5 min and at Off (not run: no radio in this job).
