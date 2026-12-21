@@ -157,7 +157,8 @@ static void opq_link(void *ctx, uint8_t b, bool gap, uint32_t rx_ms)
 static bool opq_cat(void *ctx, const uint8_t *p, size_t n) { (void)ctx; return Pmr171Cat_UsbHandOff(p, (uint32_t)n) != 0; }
 static void opq_cat_lost(void *ctx) { (void)ctx; Pmr171Cat_UsbLost(); }
 static bool opq_hold(void *ctx) { (void)ctx; return port_hold(P); }
-static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost };
+static void opq_cut(void *ctx) { (void)ctx; kiss_port_cut(&kp[0]); ports[0].link.dec.n = 0; }   /* the frames opq_wants reads */
+static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost, opq_cut };
 
 int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len)
 {

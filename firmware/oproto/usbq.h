@@ -56,6 +56,7 @@ struct usbq_io {
     bool (*cat)(void *ctx, const uint8_t *p, size_t n);
     bool (*hold)(void *ctx);                 /* the main loop's per-pass cap: the rest waits */
     void (*cat_lost)(void *ctx);             /* CAT bytes behind a BYE were lost: the CAT side drops its cut command, only that */
+    void (*cut)(void *ctx);                  /* bytes lost before a packet behind a BYE: the open KISS frame and our decoder's frame end */
 };
 
 void usbq_init(struct usbq *q);

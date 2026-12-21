@@ -50,10 +50,14 @@ static bool take_gap(struct usbq *q, const struct usbq_io *io, uint32_t t)
     return true;
 }
 
-/* the packet starting at slot t: its arrival, rebuilt from the newest packet's (rx_ms, no earlier) */
+/* the packet starting at slot t: its arrival, rebuilt from the newest packet's (rx_ms, no earlier).
+ * review-264c M1: past 65.5 s in the ring the 16-bit stamp aliases, so a packet is never taken as
+ * earlier than the one before it: both ages count back from rx_ms, so neither wraps. */
 static void take_stamp(struct usbq *q, uint32_t t, uint32_t rx_ms)
 {
-    q->pkt_ms = rx_ms - (uint16_t)((uint16_t)rx_ms - q->at_ms[t]);
+    const uint32_t m = rx_ms - (uint16_t)((uint16_t)rx_ms - q->at_ms[t]);
+    if (rx_ms - m <= rx_ms - q->pkt_ms)
+        q->pkt_ms = m;
 }
 
 uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint32_t *rx_at)
@@ -65,6 +69,7 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
         const uint32_t t = q->tail;
         if (HAS(q->start, t))
             take_stamp(q, t, rx_ms);
+        const bool gap = take_gap(q, io, t);  /* bytes lost just before this one */
         if (q->byed) {                      /* behind a BYE: each packet through the gate, as fresh */
             const bool fresh = !q->cat_wait && (q->cut || HAS(q->start, t));
             if (fresh || q->to_cat) {
@@ -77,10 +82,12 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
                 } while (i != head && n < sizeof p && !HAS(q->start, i));
                 if (fresh) {
                     q->cut = false;
+                    if (gap)                /* review-264c M2: the frame they cut ends before the gate judges */
+                        io->cut(io->ctx);
                     q->to_cat = !io->wants(io->ctx, p, n, q->pkt_ms);
                 }
                 if (q->to_cat) {
-                    bool lost = false;
+                    bool lost = gap;
                     for (uint32_t j = t; j != i; j = (j + 1u) % USBQ_RING)
                         lost |= take_gap(q, io, j);
                     if (lost)               /* bytes cut before it: the CAT side drops its cut command */
@@ -97,7 +104,6 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
                 }
             }
         }
-        const bool gap = take_gap(q, io, t);
         const uint8_t b = q->buf[t];
         q->tail = (t + 1u) % USBQ_RING;
         if (gap && q->cat_last)             /* the bytes lost may be the CAT packet's tail */

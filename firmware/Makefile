@@ -575,7 +575,7 @@ build/test_usbq: oproto/usbq.c oproto/usbq.h $(KPT) $(OPR) test/test_usbq.c test
 	awk -f test/glue_cut.awk -v re='^(#define CAT_BUFFER_SIZE|__IO (uint8_t|int32_t) cat_|static uint8_t CatDriver_InterfaceBufferHasData[(]|static int cat_buffer_remove[(]|int CatDriver_InterfaceBufferAddData[(])' $(CATDRV_SRC) > build/usbq_glue.c
 	awk -f test/glue_cut.awk -v re='^(static uint8_t ft817_tag[[]|int Ft817Cat_AddDataOn[(]|uint32_t Ft817Cat_Room[(]|void Ft817Cat_DropPort[(])' $(FT817_SRC) >> build/usbq_glue.c
 	awk -f test/glue_cut.awk -v re='^(static int (pmr_ring_put|ft817_put)[(]|static void cat_take[(]|void Pmr171Cat_UsbReceive[(]|int Pmr171Cat_Usb(LinkMay|HandOff)[(]|void Pmr171Cat_UsbLost[(])' $(CATG_SRC) >> build/usbq_glue.c
-	awk -f test/glue_cut.awk -v re='^(static (uint32_t|void|bool) (opq_lock|opq_unlock|opq_wants|opq_link|opq_cat|opq_cat_lost|opq_hold|kiss_rx|port_closed)[(]|static const struct usbq_io opq_io|int Pmr171Oproto_Usb(Receive|Queued)[(])' $(OPG_SRC) >> build/usbq_glue.c
+	awk -f test/glue_cut.awk -v re='^(static (uint32_t|void|bool) (opq_lock|opq_unlock|opq_wants|opq_link|opq_cat|opq_cat_lost|opq_hold|opq_cut|kiss_rx|port_closed)[(]|static const struct usbq_io opq_io|int Pmr171Oproto_Usb(Receive|Queued)[(])' $(OPG_SRC) >> build/usbq_glue.c
 	$(CC) $(CFLAGS) -DUSBQ_GLUE='"$(abspath build/usbq_glue.c)"' oproto/usbq.c $(KPT) $(OPR) test/test_usbq.c -o $@
 build/test_beacon: $(BCN) packet/beacon.h test/test_beacon.c | build
 	$(CC) $(CFLAGS) $(BCN) test/test_beacon.c -o $@

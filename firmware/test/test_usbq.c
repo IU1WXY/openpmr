@@ -168,6 +168,40 @@ static void session(uint32_t t)
     pass(t);
 }
 
+/* review-264c M1: a packet 65.5 s or more in the ring; M2: a gap before a fresh packet behind a BYE */
+static void m_264c(uint32_t t0, const char *at)
+{
+    static const uint8_t a[] = { 0xC0, 0x00, 0x01, 0x02 }, b[] = { 0x08, 0x08, 0x08, 0x08, 0x08, 0xC0 };
+    static const uint8_t ours[] = { 0xC3, 0x5A, 0x10 };
+    uint32_t t = t0;
+    session(t);
+    (void)usb(bye, bn, t += 1);
+    (void)usb(a, sizeof a, t += 1);
+    (void)usb(b, sizeof b, t + 1000u);      /* the frame's tail 1 s on */
+    (void)usb(ptt_off, 5, t + 66000u);      /* the drain stalled past 65.5 s */
+    pass(t + 66000u);
+    CHECK(kiss_n == 1 && ft_op_n == 1 && ft_ops[0] == 0x88 && ft_n == 5,
+          "new: %s M1: the tail's time doesn't go back, KISS kept it (kiss %d ft %zu)", at, kiss_n, ft_n);
+
+    t += 70000u;
+    session(t);                             /* M2: a KISS frame cut at a full ring, then a CAT command */
+    (void)usb(bye, bn, t += 1);
+    (void)usb(a, sizeof a, t += 1);
+    Q.gap[Q.head >> 3] |= (uint8_t)(1u << (Q.head & 7u));
+    (void)usb(ptt_off, 5, t += 1);
+    pass(t);
+    CHECK(kiss_n == 0 && ft_op_n == 1 && ft_ops[0] == 0x88, "new: %s M2: KISS cut first, the PTT OFF to the CAT (%zu)", at, ft_op_n);
+
+    session(t += 10);                       /* M2: one of our frames cut */
+    (void)usb(bye, bn, t += 1);
+    (void)usb(ours, sizeof ours, t += 1);
+    Q.gap[Q.head >> 3] |= (uint8_t)(1u << (Q.head & 7u));
+    (void)usb(ptt_off, 5, t += 1);
+    pass(t);
+    CHECK(ft_op_n == 1 && ft_ops[0] == 0x88 && !oproto_dec_busy(&ports[0].link.dec, t),
+          "new: %s M2: our frame cut first, the PTT OFF to the CAT (%zu)", at, ft_op_n);
+}
+
 static void scenarios(uint32_t t0, const char *at)
 {
     uint32_t t = t0;
@@ -388,6 +422,8 @@ int main(void)
     n2_many(1000u, "t=1000");
     n2_many(0xFFFFFFC0u, "t~2^32");
     r2_held(1000u, "t=1000");
+    m_264c(1000u, "t=1000");
+    m_264c(0xFFFFFFF0u, "t~2^32");
     /* the ring's indices wrap too: many sessions through one queue, ending at a BYE and a CAT frame */
     fresh();
     uint32_t t = 5000;
