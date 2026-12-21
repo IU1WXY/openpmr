@@ -16,7 +16,7 @@ The stock bootloader in sector 0 does the work. Neither our firmware nor the sto
 The app as its own program can make the stick: in "Update the radio", choose the firmware under "Firmware to write", then "Make an update stick", "Look for USB sticks", and pick the stick. Only removable USB drives are listed; a disk the computer runs from never is. The app shows the stick's model, size and layout:
 
 - FAT32 or FAT16, with an MBR partition table or none: "Write the stick" puts `FW-NEW.bin` in its top folder and reads it back. Other files stay.
-- exFAT, NTFS, GPT, FAT12 or no file system: "Format and write the stick" asks again, naming the stick's model and size, then formats it FAT32 (everything on it is lost) and writes the file.
+- exFAT, NTFS, GPT, FAT12 or no file system: "Format and write the stick" asks again, naming the stick's model and size, then formats it FAT32, or FAT16 on a stick of a few hundred MB (`mkfs.fat`'s choice; everything on it is lost), and writes the file.
 - Sectors other than 512 bytes: the radio can't read it. Use another stick.
 
 The desktop asks for your password once, to let the app open the stick. Then follow the steps below. On Windows and macOS, make the stick by hand for now (`docs/reports/usb-stick.md`, section 5). Not yet tried with a real stick.
