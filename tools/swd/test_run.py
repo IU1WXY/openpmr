@@ -2920,6 +2920,37 @@ def test_symbol_default_stays_64_words(rig):
     assert symbol_reads(rig) == ["mdw 0x24001000 64"] * 2
 
 
+def test_symbol_reads_a_byte_symbol(rig):
+    # r6-speed: a 1-byte flag at an odd half-word reads as the word around it, little-endian
+    elf = symbol_rig(rig, "2400b352 00000001 B pmr171_tuner_on")
+    rig.mem["words"]["0x2400b350"] = [0x00010000, 0xAB00CDEF]
+    p = rig.run("symbol", elf, "--sym", "pmr171_tuner_on")
+    assert p.returncode == 0, p.stdout
+    assert symbol_reads(rig) == ["mdw 0x2400b350 1"] * 2
+    assert "symbol: pmr171_tuner_on at 0x2400b352, 1 byte (in 1 word from 0x2400b350)" in p.stdout
+    assert "first read: 01 (1)" in p.stdout and "1 s later: 00 (0)" in p.stdout, p.stdout
+
+
+def test_symbol_reads_a_half_word_across_two_words(rig):
+    elf = symbol_rig(rig, "24001003 00000002 B two")
+    rig.mem["words"].update({"0x24001000": 0xAB000000, "0x24001004": 0x000000CD})
+    p = rig.run("symbol", elf, "--sym", "two")
+    assert p.returncode == 0, p.stdout
+    assert symbol_reads(rig) == ["mdw 0x24001000 2"] * 2
+    assert "first read: ab cd (52651)" in p.stdout, p.stdout
+
+
+@pytest.mark.parametrize("line,args,why", [
+    ("2400b352 00000001 B b", ("--offset", "4"), "no --offset or --words"),
+    ("2400b352 00000001 B b", ("--words", "1"), "no --offset or --words"),
+    ("08020001 00000001 B b", (), "not RAM")])
+def test_symbol_refuses_a_bad_byte_symbol(rig, line, args, why):
+    elf = symbol_rig(rig, line)
+    p = rig.run("symbol", elf, "--sym", "b", *args)
+    assert p.returncode == 2 and why in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
 @pytest.mark.parametrize("size,args,why", [
     (0x400, ("--offset", "2"), "a multiple of 4"),
     (0x400, ("--offset", "0x400"), "a multiple of 4 inside ts's 256 words"),

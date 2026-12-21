@@ -889,7 +889,8 @@ static void t_cat_fill(void)
     CHECK(send1(CAT_IF_USB, CAT_POWER, D(1)) == 1 && is_echo() && cf_off == 0);
     CHECK(send1(CAT_IF_USB, CAT_POWER, D(0)) == 1 && is_echo() && cf_off == 1 && cf_off_echoed);
     CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(31)) == 1 && cf_lcmd == CAT_SPEC_RATE && cf_lv == 31);
-    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(40)) == 1 && cf_lv == 31);
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(32)) == 1 && cf_lv == 30);   /* r6-speed: the stock's clamp, */
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(40)) == 1 && cf_lv == 30);   /* not off                      */
     CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(0)) == 1 && cf_lv == 1);
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(1)) == 1 && cf_sel == 1 && cf_copy == 1);
     cf_tx = true;
