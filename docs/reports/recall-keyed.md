@@ -49,6 +49,15 @@ test_chanui_keyed (6f23a5bb): the glue's Tick, key queue and `scan_tick` cut out
 - Before (fafd02d3's sources, the new tests): test_pttwait 6 checks failed (a look did not hold VOX, CAT, other or mic key-ups; mic let go). test_chanui_keyed, on fafd02d3's glue with the one-line `PrioLook` added so it builds: 3 failed (CAT 0x42 keyed 2, move in TX 1). The cases "scan return with the key-up asked" and "priority look, real scan step" (scan.c's own step linked as `scan_step_real`) pass there too: the glue already retuned at once with the key-up asked; the fix is the handler's hold.
 - On 21549b81: test_chanui_keyed 0 failed (9 cases), test_pttwait 0 failed, test_chanui 0 failed, test_scan ok, test_txmove ok, test_txrefuse ok, test_txchain 0 failed, test_tune_glue 0 failed, test_modeset_glue ok, test_txc_glue ok, test_vupower ok. Firmware build not run (the coordinator builds).
 
+## Review-260b (recall-keyed-5, fix 5238e9d8, test fix 950964a2)
+- Finding 1 fixed: `start_tune` refuses while a scan runs, "Tune: stop the scan first", moving nothing (tuner_glue:359-360). Placed in `start_tune`, not at tuner_glue:474 as the review said, so the long TUNE press, CAT 0x21 data 2 (`CAT_CTL_TUNE`) and the auto trigger all hit it, and test_tune_glue's cut-out drives it. The note text is a choice: no refusal note for a scan existed, so it goes out as the other refused tunes do (`say`); no TXR wire code was added.
+- Finding 2 fixed: the PTT handler holds every key-up while a memory scan runs, or a band scan is in its look (`Pmr171ChanUi_KeyUpWait`, glue:279; radio_management.c:2303). The next Tick stops the scan and, at RX, recalls the channel by the channel recall's path (glue:411, 423): tones, split, power, TX row. A look's return is then that recall, not a retune as well. In TX (only reached by a path that skips the handler) the retune waits as before and nothing more is applied.
+- Finding 3 fixed: a move made in TX or with the key-up asked drops a held CAT 0x42 (glue:293).
+- Finding 4 (rank 3) fixed: any real move clears the held scan return, band scans included (glue:292).
+- Finding 5 (rank 3): the VFO-state cases it asked for are added (c_cat_moved, c_scan_moved_vfo). Not covered: the real `set_mode` with `ptt_req` asked, and the main loop's order (handler before Tick); both stay stubbed.
+- On 950964a2 (recall-keyed-5, review-260b: no tune start while a scan runs; a memory scan's PTT stop recalls the channel in full; a keyed move drops a held CAT 0x42 and a band scan's held return): test_chanui_keyed, test_pttwait, test_chanui, test_scan, test_txmove, test_txrefuse, test_txchain, test_tune_glue, test_modeset_glue, test_txc_glue, test_vupower and test_tuner all passed (12 of 12). Before the fix (the new tests on 177aeae1's code): test_tune_glue 2 checks failed, test_chanui_keyed 7. The firmware build was not run.
+- A slip: the before runs (two test binaries) ran while a merge check ran in check-226; every later run waited for none.
+
 ## Next
 - The host test for the keyed gate: done, 6f23a5bb (above).
 - Radio check: in channel mode, key up, step the knob and UP: no change; at RX the note shows. Not run (no radio in this job).
