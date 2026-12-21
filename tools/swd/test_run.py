@@ -909,7 +909,7 @@ def test_verify_store_refusals_and_read_error(rig):
     assert p.returncode == 1 and "error: openocd failed: Error: stand-in failure" in p.stdout
     del rig.env["STANDIN_FAIL_AT"]
     p = rig.run("verify-store", "--reset")
-    assert p.returncode == 2 and "only dtcm-reset, iwdg-reset, fault-ignore, core-state take --reset" in p.stdout
+    assert p.returncode == 2 and "only dtcm-reset, iwdg-reset, fault-ignore, core-state, reset-run take --reset" in p.stdout
     rig.mem["words"][OPTSR] = 0x0BC6BBF0
     rig.log.unlink()
     p = rig.run("verify-store")

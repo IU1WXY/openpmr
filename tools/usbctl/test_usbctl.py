@@ -512,7 +512,7 @@ def catsim(tmp_path):
 
 
 @pytest.mark.parametrize("argv", [["R2"], ["R3", "--count", "2"], ["L2"], ["L6"], ["L7", "--count", "20"],
-                                  ["R1", "--points", "3"], ["L4", "--count", "3"]]))
+                                  ["R1", "--points", "3"], ["L4", "--count", "3"]])
 def test_catsim_cat_rows(catsim, tmp_path, argv):
     out = io.StringIO()
     code = U.main(argv + ["--run", str(tmp_path / "run"), "--port", catsim, "--paths", "cat"], out=out)
