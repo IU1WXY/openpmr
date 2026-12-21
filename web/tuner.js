@@ -10,7 +10,9 @@
   const ENDS = ['', 'Matched', 'Match recalled', 'No match: bypassed', 'Step limit: bypassed', 'Time limit: bypassed',
     'TX not allowed here', 'Protection tripped', 'Stopped', 'PTT pressed', 'Power not lowest', 'Radio left TX',
     'No forward power', 'No tuner on this model', "Outside the tuner's range", 'Tuning', 'Bad tuner setting',
-    'Bypass within limit'];
+    'Bypass within limit', 'No tune step', 'Low power', 'No tune in FM from 28 MHz'];
+  // 18-20 as firmware/tuner/tuner.c's tun_result_text: 18 is no longer sent (kept so the codes stay), 19 a tune
+  // with no band row whose forward read under the floor, 20 FM from 28 MHz, refused at the start
   // the ends of a tune that ran and bypassed (the radio's end_abort and end_search: its grey T); 13-16 refuse a start
   // and leave the T as it was
   const FAILED = new Set([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);

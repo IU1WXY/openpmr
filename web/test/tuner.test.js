@@ -55,8 +55,10 @@ test('failed holds until a match, a band change, off, or a later tune ends other
 });
 
 test('end reasons, bands and SWR in words', () => {
-  assert.equal(U.ENDS.length, 18);
+  assert.equal(U.ENDS.length, 21);
   assert.equal(U.endText(17), 'Bypass within limit');
+  assert.equal(U.endText(18), 'No tune step'); assert.equal(U.endText(19), 'Low power');
+  assert.equal(U.endText(20), 'No tune in FM from 28 MHz'); assert.equal(U.endText(21), 'reason 21');
   assert.equal(U.endText(0), 'none'); assert.equal(U.endText(6), 'TX not allowed here'); assert.equal(U.endText(40), 'reason 40');
   assert.equal(U.bandText(0), '160 m'); assert.equal(U.bandText(11), '4 m'); assert.equal(U.bandText(255), 'none');
   assert.equal(U.swrText(0), '-'); assert.equal(U.swrText(150), '1.50');
