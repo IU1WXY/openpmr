@@ -40,7 +40,7 @@ class FakeRadio:
         self.stuck, self.cat_close_unkeys, self.dial_off, self.cat_last = set(), True, 0, 0.0
         self.out, self.cat_buf, self.link_mode, self.dec = bytearray(), b"", False, U.rx.Decoder()
         self.sent, self.cw_side, self.refuse = [], False, set()
-        self.subs, self.gap, self.next_push = {}, None, {}
+        self.subs, self.gap, self.next_push, self.link_rx = {}, None, {}, 0.0
         self.settings.update({488: [73, 50, 80], 375: [2, 0, 5], 376: [20, -20, 120], 76: [0, 0, 15], 161: [160, 1, 200],
                               304: [12, 0, 20], 302: [0, 0, 56], 307: [0, 0, 56]})
         self.params = bytearray(30)
@@ -67,6 +67,9 @@ class FakeRadio:
 
     def tick(self):
         now = self.clock()
+        if self.link_mode and now - self.link_rx >= 5.0:   # no frame for 5 s: the session closes, as the firmware's
+            self.unkey("link")                             # idle rule (rtsrule.h RTSRULE_IDLE_MS): streams stop
+            self.link_mode, self.meters, self.subs = False, False, {}
         if self.tx and self.src == "link" and now - self.last_ptt > 1.0 and self.unkey("lapse"):
             self.push(T.PTT_STATE, bytes([0, 3, 0]))
         t = self.settings[437][0]
@@ -172,6 +175,7 @@ class FakeRadio:
 
     def on_link(self, m, seq, p):
         r = lambda mt, pl: self.push(mt, pl, seq)   # noqa: E731
+        self.link_rx = self.clock()
         if m == T.HELLO:
             self.link_mode = True
             r(T.HELLO_ACK, struct.pack("<BBHBBIB", 1, 6, 1024, 1, 0, 0xFFFFFFFF, 0))

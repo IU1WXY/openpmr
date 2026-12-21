@@ -724,9 +724,12 @@ def row_R9(ctx):
             for st, rate, pts in subs:
                 k.request(T.SUBSCRIBE, struct.pack("<BBH", st, rate, pts), {T.SUBSCRIBED})
             t0 = ctx.clock()
-            end = t0 + secs
+            end, ping = t0 + secs, t0 + 1.5
             while ctx.clock() < end:
                 k.pump(0.25)
+                if ctx.clock() >= ping:      # the radio closes a session with no frame for 5 s (docs/protocol.md:26)
+                    k.send(T.PING, struct.pack("<I", k.seq))
+                    ping = ctx.clock() + 1.5
                 for m in seen:
                     seen[m] += [ctx.clock()] * len(k.take(m))
         finally:
