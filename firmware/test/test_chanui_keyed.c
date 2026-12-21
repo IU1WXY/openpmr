@@ -30,7 +30,7 @@ enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
 typedef uint8_t power_level_t;
 typedef struct { uint32_t tune, size; } BandInfo;
 static BandInfo band0;
-static struct { uint8_t txrx_mode, ptt_req, dmod_mode, menu_mode, power_level, fm_sql_threshold; bool cw_lsb, tune;
+static struct { uint8_t txrx_mode, ptt_req, dmod_mode, menu_mode, power_level, fm_sql_threshold; bool cw_lsb, tune, cw_text_entry, tx_stop_req;
                 uint32_t fm_subaudible_tone_gen_select, fm_subaudible_tone_det_select; uint16_t filter_path;
                 const BandInfo *band; } ts = { .band = &band0 };
 static struct { uint32_t tune_new, tuning_step; } df;
@@ -47,13 +47,14 @@ static const char *shown;                      /* the note the last draw showed 
 static uint32_t now_ms;
 static struct scan_out next_out;               /* what scan_step gives next */
 static struct scan_in last_in;
+static bool split_on;                          /* set_split's last: split on */
 
 STUB uint32_t HAL_GetTick(void) { return now_ms; }
 STUB uint8_t mode_to_cat(uint8_t d) { return d; }
 STUB void set_mode(uint8_t d, uint8_t cw_lsb) { ts.dmod_mode = d; ts.cw_lsb = cw_lsb; n_mode++; }
 STUB void set_cat_mode(uint8_t m) { ts.dmod_mode = m; n_mode++; }
 STUB void set_tones(uint32_t gen, uint32_t det) { ts.fm_subaudible_tone_gen_select = gen; ts.fm_subaudible_tone_det_select = det; n_tones++; }
-STUB void set_split(uint32_t rx, uint32_t tx) { (void)rx; vfo_other.dial_value = tx; n_split++; }
+STUB void set_split(uint32_t rx, uint32_t tx) { vfo_other.dial_value = tx; split_on = tx && tx != rx; n_split++; }
 STUB void set_filter_path(uint16_t p) { ts.filter_path = p; n_filter++; }
 STUB bool is_splitmode(void) { return false; }
 STUB struct vfo_s *other_vfo(void) { return &vfo_other; }
@@ -77,6 +78,35 @@ struct scan_out scan_step(struct scan *s, const struct scan_in *in)
 STUB void scan_begin(bool mem) { (void)mem; }
 STUB void draw(void) { n_draw++; shown = cui_note; cui_note = NULL; }
 #include CKG_FN
+
+/* recall-keyed-7: radio_management.c's PTT request (cut out by the Makefile, as test_pttwait's) over the real
+ * KeyUpWait, with the settings recorded at the TX switch */
+enum { TXSW_BY_OTHER, TXSW_BY_LINE };
+enum { TXP_OK, TXP_REFUSED_TX_LOCK };
+enum { TXR_TX_LOCK = 1, TXR_TX_DISABLED };
+static uint8_t tx_by = TXSW_BY_OTHER;
+STUB bool RadioManagement_IsTxDisabled(void) { return false; }
+STUB bool Board_PttDahLinePressed(void) { return true; }
+STUB int Pmr171Tuner_KeyWaiting(void) { return 0; }
+STUB int Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return TXP_OK; }
+STUB void Pmr171TxRefuse_Note(int r) { (void)r; }
+static struct { int n; uint32_t hz, tx_vfo, tone; uint8_t mode, power; bool split, txoff; } keyed_on;
+STUB void RadioManagement_SwitchTxRx(uint8_t m, bool tune)
+{
+    (void)tune;
+    if (m == TRX_MODE_TX) {
+        keyed_on.n++; keyed_on.hz = df.tune_new; keyed_on.tx_vfo = vfo_other.dial_value;
+        keyed_on.tone = ts.fm_subaudible_tone_gen_select; keyed_on.mode = ts.dmod_mode; keyed_on.power = ts.power_level;
+        keyed_on.split = split_on; keyed_on.txoff = chanui_tx_off(&cui);
+    }
+    ts.txrx_mode = m;
+}
+static void ptt_pass(void)
+{
+#define PMR171_BOARD 1
+#include CKG_REQ
+#undef PMR171_BOARD
+}
 
 /* the channel store: 5 FM simplex, 9 a repeater pair in another mode */
 static chan_record_t ROM[CHAN_COUNT];
@@ -290,10 +320,10 @@ static void c_scan_ptt_full(void)   /* review-260b 2: a PTT stop of a memory sca
     next_out = (struct scan_out){ .active = false, .retune = true, .hz = 147000000u, .mode = 2, .mem = 9, .stop = SCAN_STOP_PTT };
     tick();
     CHECK(cui.on == 9 && n_mode == b.mode + 1 && n_tones == b.tones + 1 && n_split == b.split + 1);
-    setup(false);                                                   /* a band scan holds nothing outside a look */
+    setup(false);                                                   /* recall-keyed-7: a band scan holds every key-up */
     sc_mem = 0;
     chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
-    CHECK(!Pmr171ChanUi_KeyUpWait());
+    CHECK(Pmr171ChanUi_KeyUpWait());
     chanui_scan_state(&cui, false, SCAN_STOP_NONE, SCAN_NO_MEM);
 }
 static void c_scan_vfo_txoff(void)   /* review-260c 1: a memory scan from the VFO, a PTT stop: 9's TX row and power */
@@ -434,6 +464,107 @@ static void c_keys_asked(void)   /* a key in the asked window only: its note wai
     CHECK(shown && !strcmp(shown, "Channel keys do nothing in TX"));
 }
 
+/* recall-keyed-7: the main loop's order: the PTT handler, the Tick, the handler again */
+static void key_up(void) { keyed_on.n = 0; asked(); ptt_pass(); tick(); ptt_pass(); }
+/* recall-keyed-7: scan.c's own steps through the PTT handler; 5 and 9 while stored */
+static bool rom_mem(void *ctx, uint16_t i, struct scan_target *t)
+{
+    (void)ctx;
+    if ((i != 5 && i != 9) || !ROM[i].rx_hz) return false;
+    t->hz = ROM[i].rx_hz; t->mode = ROM[i].rx_mode;
+    return true;
+}
+static void quiet(void) { ts.fm_sql_threshold = 5; ads.fm_conf.squelched = true; sm.s_count = 0; pmr171_scan_slevel = 9; }
+static void row9(void)   /* 9: TX off, stored power 4 of 5 */
+{
+    ROM[9].flags |= CHAN_FLAG_TX_OFF;
+    EXT[9][0] = CHANUI_EXT_VERSION; EXT[9][CHANUI_EXT_POWER] = 4u;
+}
+static void band_to_prio(void)   /* a band scan on 40 m USB from the VFO, priority 9, up to its look */
+{
+    setup(false);
+    row9();
+    act(CUI_A_SCAN_BAND);
+    real_scan = true;
+    quiet();
+    struct scan_cfg c;
+    scan_defaults(&c);
+    CHECK(scan_start_band(&cui_scan, &c, 7000000u, 7300000u, 1000u, DEMOD_USB, 7074000u, now_ms) == 0);
+    const struct scan_target pt = { 147000000u, 2 };
+    scan_set_priority(&cui_scan, &pt);
+    scan_set_priority_mem(&cui_scan, 9);
+    sc_mem = 0; sc_last = SCAN_NO_MEM;
+    chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
+    for (int i = 0; i < 1000 && !cui_scan.on_prio; i++) tick();
+    CHECK(cui_scan.on_prio && df.tune_new == 147000000u && Pmr171ChanUi_KeyUpWait());
+}
+static bool on9(void)   /* the key-up went out on 9 in full */
+{
+    return keyed_on.n == 1 && keyed_on.hz == 147000000u && keyed_on.mode == 2 && keyed_on.tone == 20 && keyed_on.split
+           && keyed_on.tx_vfo == 147600000u && keyed_on.txoff && keyed_on.power == CHANUI_POWERS - 4u && cui.on == 9;
+}
+static void k_band_prio(void)   /* review-260d 1: a band scan held on its priority channel: 9 recalled in full */
+{
+    band_to_prio();
+    ads.fm_conf.squelched = false; sm.s_count = 40;                 /* 9 heard */
+    for (int i = 0; i < 1000 && cui_scan.phase != SCAN_HOLD; i++) tick();
+    CHECK(cui_scan.phase == SCAN_HOLD && cui_scan.on_prio);
+    key_up();
+    CHECK(!cui.scanning);
+    CHECK(on9());
+}
+static void k_band_look(void)   /* a key-up in a band scan's look: the band's frequency, the VFO's settings */
+{
+    band_to_prio();
+    const uint32_t back = cui_scan.ret.hz;
+    key_up();
+    CHECK(!cui.scanning && keyed_on.n == 1 && keyed_on.hz == back && keyed_on.mode == DEMOD_USB);
+    CHECK(keyed_on.tone == 0 && !keyed_on.split && !keyed_on.txoff && keyed_on.power == 2 && cui.on == CHANUI_ON_NONE);
+}
+static void mem_to(bool chan, uint16_t from, uint16_t to)   /* a memory scan of 5 and 9 from from, up to to */
+{
+    act(CUI_A_SCAN_MEM);
+    CHECK(cui.state == (chan ? CUI_CHAN : CUI_VFO));
+    real_scan = true;
+    quiet();
+    struct scan_cfg c;
+    scan_defaults(&c);
+    CHECK(scan_start_memory(&cui_scan, &c, rom_mem, NULL, CHAN_COUNT, from, now_ms) == 0);
+    sc_mem = 1; sc_last = SCAN_NO_MEM;
+    chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
+    for (int i = 0; i < 1000 && !(cui_scan.idx == to && df.tune_new == ROM[to].rx_hz); i++) tick();
+    CHECK(cui_scan.idx == to && df.tune_new == ROM[to].rx_hz && Pmr171ChanUi_KeyUpWait());
+}
+static void k_mem_vfo(void)   /* a memory scan from the VFO stopped on 9: 9 in full */
+{
+    setup(false);
+    row9();
+    mem_to(false, 5, 9);
+    key_up();
+    CHECK(!cui.scanning && on9() && cui.state == CUI_VFO);
+}
+static void k_mem_chan(void)   /* a memory scan from channel mode stopped on 9: 9 in full */
+{
+    setup(true);
+    row9();
+    mem_to(true, 5, 9);
+    key_up();
+    CHECK(!cui.scanning && on9() && cui.state == CUI_CHAN);
+}
+static void k_mem_gone(void)   /* review-260d 2: from repeater 9, a stop on 5 emptied in the scan: the VFO's settings */
+{
+    setup(true);                                                    /* the VFO saved: USB, power 2, no tone */
+    row9();
+    recall(9); cui.cur = 9;
+    CHECK(split_on && ts.fm_subaudible_tone_gen_select == 20 && ts.power_level == CHANUI_POWERS - 4u);
+    mem_to(true, 9, 5);
+    ROM[5].rx_hz = 0;                                               /* 5 cleared during the scan (USB, the link) */
+    key_up();
+    CHECK(!cui.scanning && keyed_on.n == 1 && keyed_on.hz == 146520000u && keyed_on.mode == 5);
+    CHECK(!keyed_on.split && keyed_on.tone == 0 && keyed_on.power == 2);   /* not 9's split, tone or power */
+    CHECK(!keyed_on.txoff && cui.on == CHANUI_ON_NONE);
+}
+
 static int total;
 static void run(const char *name, void (*fn)(void))
 {
@@ -464,6 +595,11 @@ int main(void)
     run("memory scan from the VFO, PTT stop: TX row, power", c_scan_vfo_txoff);
     run("look return, the scan's channel emptied", c_look_gone);
     run("CAT 0x42 keyed, the sweep's step", c_cat_sweep);
+    run("handler: band scan held on its priority channel", k_band_prio);
+    run("handler: band scan's look", k_band_look);
+    run("handler: memory scan from the VFO", k_mem_vfo);
+    run("handler: memory scan from channel mode", k_mem_chan);
+    run("handler: memory scan, a channel emptied", k_mem_gone);
     printf("test_chanui_keyed: %d failed\n", total);
     return total != 0;
 }
