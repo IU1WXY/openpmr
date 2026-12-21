@@ -23,8 +23,11 @@ from __future__ import annotations
 import argparse
 import contextlib
 import csv
+import hashlib
 import importlib.util
+import json
 import os
+import queue
 import re
 import shutil
 import statistics
@@ -208,8 +211,8 @@ def rig_guard(args, tx: bool) -> None:
 class Cat:
     """Stock CAT frames on a port session of its own (a HELLO would claim the port for the link)."""
 
-    def __init__(self, port, tx=False, clock=time.monotonic):
-        self.port, self.tx, self.clock, self.buf, self.bad = port, tx, clock, b"", 0
+    def __init__(self, port, tx=False, clock=time.monotonic, only=None):
+        self.port, self.tx, self.clock, self.buf, self.bad, self.only = port, tx, clock, b"", 0, only
 
     def _frames(self):
         out = []
@@ -248,6 +251,8 @@ class Cat:
         """Send a frame; the reply's data (the first frame of `expect`, default the same command), or None."""
         out = cat_frame(cmd, data)
         cat_guard(out, self.tx)
+        if self.only is not None and cmd not in self.only and not (cmd == 0x07 and data[:1] == b"\x01"):
+            raise Refused(f"CAT 0x{cmd:02X} is not on this row's list")
         self.port.write(out)
         want, end = cmd if expect is None else expect, self.clock() + timeout
         while self.clock() < end:
@@ -339,7 +344,7 @@ class Probe:
     def __init__(self, elf, run_dir, run=subprocess.run):
         sys.path.insert(0, os.path.join(TOOLS, "swd"))
         import txrows                                    # noqa: E402  (loads run.py)
-        self.elf, self.run, self.swd = elf, run, txrows.run
+        self.elf, self.run, self.swd, self.run_dir, self._x = elf, run, txrows.run, run_dir, None
         self.addr = txrows.resolve(elf, run_dir)
         self.base = {}
 
@@ -372,6 +377,23 @@ class Probe:
     def txlast(self):
         return self._words("pmr171_txlast", 0, 15)
 
+    def x(self):
+        if self._x is None:
+            self._x = x_resolve(self.elf, self.run_dir)
+        return self._x
+
+    def plans(self):
+        return self.x()[1]
+
+    def watch(self, cap_s, clock=time.monotonic):
+        """Row X's reads in one openocd session (Watch), pmr171_txlast's 15 words with them."""
+        f = dict(self.x()[0])
+        missing = [X_FIELDS[k] for k, v in f.items() if not v]
+        if missing:
+            raise Stop("probe: no address for " + ", ".join(missing))
+        f["txl"] = (self.swd.nm_symbol(self.elf, "pmr171_txlast")[0], 60)
+        return Watch(f, cap_s, self.swd.OPENOCD_CFG, clock=clock)
+
     def reset(self):
         """`reset run` by tools/swd/run.py's reset-run row (its guards); never a routine step of a TX row."""
         argv = [sys.executable, "-I", SWD_RUN, "reset-run", "--reset"]
@@ -402,6 +424,7 @@ class Ctx:
         self.rig = Rig(a.port, a.tx, rig_run)
         self.probe = probe
         self.fails = 0
+        self.cat_only, self.link_tx = None, None   # row X: CAT X_CAT only, no link PTT on
 
     def rec(self, path, what, setv, readv, ok, note=""):
         self.csv.writerow([f"{self.clock() - self.t0:.3f}", path, what, setv, readv,
@@ -414,14 +437,14 @@ class Ctx:
     def cat(self):
         port = self.opener(self.a.port)
         try:
-            yield Cat(port, self.a.tx, self.clock)
+            yield Cat(port, self.a.tx and self.cat_only is None, self.clock, self.cat_only)
         finally:
             port.close()
 
     @contextlib.contextmanager
     def link(self, control=True, ptt_off=False):
         port = self.opener(self.a.port)
-        link = Link(port, self.log, self.a.tx, self.clock)
+        link = Link(port, self.log, self.a.tx if self.link_tx is None else self.link_tx, self.clock)
         try:
             rx.hello(link, control=control)
             yield link
@@ -1554,10 +1577,387 @@ def row_T5(ctx):
     raise Refused("T5 waits until the tx-plan rows measure which step gives more than 1 W (the plan, section 4)")
 
 
+# --- own TX, row X (the plan, section 6): keyed by Hamlib over USB, watched by the probe ------------------------
+X_CAT = {0x0B, 0x28}             # X's own CAT frames, and the unkey 0x07 d0 1: never 0x00, 0x07 d0 0 or 0x21 2
+DMOD_FM = 5                      # ts.dmod_mode for FM (tools/swd/txrows.py FM)
+X_SWR_MAX, X_PA_MAX_C, X_MV_MIN = 3.0, 50, 11500
+X_TRY_S, X_RETRY_WAIT_S, X_TRIES = 1.0, 2.0, 3     # an SWR trip this soon: an outboard tuner may be matching
+X_UNKEY_S = 1.0                  # the probe must read TX off this soon after `T 0` is sent
+X_BANDS = {"40m": 7165000}       # the tx-plan rows' frequency (tools/swd/txrows.py HZ_40M); other bands need =HZ
+TRIP_SWR = 1                     # pmr171_txlast reason (tools/swd/run.py TXL_TRIPS)
+TXL_LIMITS, TXL_SWR_ACTED = 2 | 4 | 16, 4            # watt limit, SWR trip, heat guard acted (run.py txlast_lines)
+REGIONS = 6                      # TXP_REGION_COUNT (firmware/txpolicy/txpolicy.h); 0 is none, with no bands
+WATCH_GAP_S, WATCH_SLEEP_MS = 0.25, 100
+# The probe's fields for X, found in the ELF by gdb (no fixed addresses): the live SWR the trip takes
+# (Pmr171TxProtect_SwrLast), forward W, the PA temperature (Pmr171Meters_PaTempC), the supply in 10 mV
+# (the METERS battery_mv source) and the CAT power range 0x28 scales by (pmr171_cat_glue.c).
+X_FIELDS = {"txrx": "ts.txrx_mode", "step": "ts.power_level", "dial": "df.tune_new", "mode": "ts.dmod_mode",
+            "swr": "'pmr171_txprotect_glue.c'::swr_last", "fwd": "swrm.fwd_pwr",
+            "pa": "'pmr171_meters_glue.c'::meters.temp_c", "pa_known": "'pmr171_meters_glue.c'::meters.have_temp",
+            "volts": "pwmt.voltage", "range": "'pmr171_cat_glue.c'::pmr171_pwr_range"}
+X_FLOATS, X_SIGNED = {"swr", "fwd"}, {"pa"}
+X_COLS = ["utc", "band", "hz", "mode", "step", "keyed_ms", "peak_fwd_w", "swr", "pa_c", "volts", "flags", "reason",
+          "tries", "stop"]
+MDW_LINE = re.compile(r"^0x([0-9a-f]+): ((?:[0-9a-f]{8} ?)+)$")
+WATCH_LOOP = re.compile(r'for \{set i 0\} \{\$i < [0-9]{1,5}\} \{incr i\} \{ echo "ux"; (?:mdw 0x[0-9a-f]{8} [0-9]{1,2}; )+'
+                        r'echo "ux-end"; sleep [0-9]{1,4} \}')
+
+
+def cat_power_step(rng, d0):
+    """The step CAT 0x28 d0 gives in power range rng (firmware/cat/cat_dispatch.c, cat_power_step)."""
+    v = min(max(d0 // 10, 0), 10) if rng else min(max(d0 // 5, 0), 20)
+    w = v * 25 // 10 if rng else v * 25 // 20
+    return max(1, min(w, 25))
+
+
+def x_d0(rng, step):
+    for d0 in range(101):
+        if cat_power_step(rng, d0) == step:
+            return d0
+    raise Refused(f"no CAT 0x28 value gives step {step} in power range {rng}")
+
+
+def x_parse(out):
+    """gdb's lines for X_FIELDS and the region plans: ({field: (address, size) or None}, {region: [(lo, hi, name)]})."""
+    sys.path.insert(0, os.path.join(TOOLS, "swd"))
+    import txrows                                    # noqa: E402  (loads run.py)
+    parts = re.split(r"^@@(p?\d+)$", out, flags=re.M)
+    got = {parts[i]: parts[i + 1] for i in range(1, len(parts) - 1, 2)}
+    fields = {}
+    for i, k in enumerate(X_FIELDS):
+        a = re.search(r"= (?:\([^)]*\) )?0x([0-9a-f]+)", got.get(str(i), ""))
+        s = re.search(r"= ([0-9]+)\s*$", got.get(str(i), ""), flags=re.M)
+        ok = a and s and 1 <= int(s.group(1)) <= 4 and any(lo <= int(a.group(1), 16) < hi
+                                                           for lo, hi in txrows.run.RAM_SPANS)
+        fields[k] = (int(a.group(1), 16), int(s.group(1))) if ok else None
+    plans = {r: [(int(lo), int(hi), n) for lo, hi, n in
+                 re.findall(r'lo_hz = (\d+), hi_hz = (\d+), name = 0x[0-9a-f]+ "([^"]*)"', got.get(f"p{r}", ""))]
+             for r in range(1, REGIONS)}
+    return fields, plans
+
+
+def x_resolve(elf, run_dir):
+    """x_parse of gdb on the ELF, cached by the ELF's hash in the run folder (gdb takes about 100 s)."""
+    h = hashlib.sha256(open(elf, "rb").read()).hexdigest()[:16]
+    cache = os.path.join(run_dir, f"owntx-{h}.json")
+    if os.path.exists(cache):
+        with open(cache) as f:
+            c = json.load(f)
+        return ({k: tuple(v) if v else None for k, v in c["fields"].items()},
+                {int(r): [tuple(x) for x in v] for r, v in c["plans"].items()})
+    sys.path.insert(0, os.path.join(TOOLS, "swd"))
+    import txrows                                    # noqa: E402
+    exe = txrows.gdb_exe()
+    if not exe:
+        raise Refused("no gdb on PATH to find X's fields and the region table in the ELF")
+    argv = [exe, "-batch", "-nx", "-iex", "set debuginfod enabled off", "-ex", "set print elements 0"]
+    for i, e in enumerate(X_FIELDS.values()):
+        argv += ["-ex", f"echo @@{i}\\n", "-ex", f"print/x &({e})", "-ex", f"print sizeof({e})"]
+    for r in range(1, REGIONS):
+        argv += ["-ex", f"echo @@p{r}\\n", "-ex", f"print *txp_plans[{r}].ranges@txp_plans[{r}].count"]
+    try:
+        p = subprocess.run(argv + [elf], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True, timeout=300, env=dict(os.environ, DEBUGINFOD_URLS=""))
+    except subprocess.TimeoutExpired:
+        raise Refused(f"gdb took longer than 300 s on {elf}")
+    fields, plans = x_parse(p.stdout)
+    with open(cache, "w") as f:
+        json.dump({"fields": fields, "plans": plans}, f)
+    return fields, plans
+
+
+def watch_guard(loop):
+    if not WATCH_LOOP.fullmatch(loop):
+        raise Refused("the probe's watch loop is not its read-only form (mdw, echo, sleep)")
+
+
+class Watch:
+    """One openocd session reading spans in a loop on the running core (mdw only, every WATCH_SLEEP_MS plus the
+    reads); next() gives one pass, (the host's time at its end, {field: value}), or stops the row."""
+
+    def __init__(self, spans, cap_s, cfg, popen=subprocess.Popen, clock=time.monotonic):
+        self.spans, self.clock, self.q, self.p = spans, clock, queue.Queue(), None
+        reads = sorted({(a & ~3, (a + s - (a & ~3) + 3) // 4) for a, s in spans.values()})
+        n = int(cap_s * 1000 / WATCH_SLEEP_MS) + 1
+        body = "; ".join(['echo "ux"'] + [f"mdw 0x{a:08x} {w}" for a, w in reads] +
+                         ['echo "ux-end"', f"sleep {WATCH_SLEEP_MS}"])
+        self.loop = "for {set i 0} {$i < %d} {incr i} { %s }" % (n, body)
+        watch_guard(self.loop)
+        exe = shutil.which("openocd")
+        if not exe and popen is subprocess.Popen:
+            raise Stop("openocd not found on PATH: the row can't watch the radio")
+        self.argv = [exe or "openocd", *cfg, "-c", "init", "-c", self.loop, "-c", "shutdown"]
+        self.p = popen(self.argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       text=True)
+        self.th = threading.Thread(target=self._read, daemon=True)
+        self.th.start()
+
+    def _read(self):
+        words, bad = None, False
+        for line in self.p.stdout:
+            s = line.strip()
+            if s == "ux":
+                words, bad = {}, False
+            elif s == "ux-end" and words is not None:
+                v = None if bad else self.decode(words)
+                self.q.put((self.clock(), v))
+                words = None
+            elif words is not None:
+                m = MDW_LINE.match(s)
+                if m:
+                    a = int(m.group(1), 16)
+                    for i, x in enumerate(m.group(2).split()):
+                        words[a + 4 * i] = int(x, 16)
+                elif s.lower().startswith("error") or "fail" in s.lower():
+                    bad = True
+        self.q.put(None)
+
+    def decode(self, words):
+        out = {}
+        for k, (a, s) in self.spans.items():
+            a0 = a & ~3
+            n = (a + s - a0 + 3) // 4
+            if any(a0 + 4 * i not in words for i in range(n)):
+                return None
+            raw = b"".join(struct.pack("<I", words[a0 + 4 * i]) for i in range(n))[a - a0:a - a0 + s]
+            if k == "txl":
+                out[k] = list(struct.unpack(f"<{s // 4}I", raw))
+            elif k in X_FLOATS and s == 4:
+                out[k] = struct.unpack("<f", raw)[0]
+            else:
+                out[k] = int.from_bytes(raw, "little", signed=k in X_SIGNED)
+        return out
+
+    def next(self, timeout):
+        try:
+            got = self.q.get(timeout=timeout)
+        except queue.Empty:
+            raise Stop(f"a failed probe read: nothing read for {timeout:.2f} s")
+        if got is None:
+            raise Stop("a failed probe read: the probe's session ended")
+        if got[1] is None:
+            raise Stop("a failed probe read: openocd reported an error or a word was missing")
+        return got
+
+    def close(self):
+        if self.p is not None:
+            if self.p.poll() is None:
+                self.p.kill()
+            self.p.wait(timeout=10)
+
+
+def x_bands(spec, plan):
+    """[(band, hz)] from --bands (40m, or BAND=HZ), each inside that band of the radio's region table."""
+    out = []
+    for item in [s for s in spec.split(",") if s.strip()]:
+        name, _, hz = item.strip().partition("=")
+        name = name.replace(" ", "").lower()
+        if not hz and name not in X_BANDS:
+            raise Refused(f"--bands {name}: give its frequency, as {name}=HZ")
+        hz = int(hz) if hz else X_BANDS[name]
+        rows = [(lo, hi) for lo, hi, lab in plan if lab.replace(" ", "").lower() == name]
+        if not any(lo <= hz <= hi for lo, hi in rows):
+            raise Refused(f"{name} at {hz} Hz: not inside the radio's region table's {name} band {rows or '(none)'}")
+        out.append((name, hz))
+    if not out:
+        raise Refused("--bands names no band")
+    return out
+
+
+def x_checks(ctx, v, hz, step, tag):
+    """The probe's frequency, mode and step: what the runner set (a difference is a front-panel change)."""
+    return [(f"{tag}frequency, probe dial", hz, v["dial"]), (f"{tag}mode FM, probe dmod_mode", DMOD_FM, v["mode"]),
+            (f"{tag}step, probe 25 - power_level", step, STEPS - v["step"])]
+
+
+def x_set(ctx, hz, step, new_band):
+    """Frequency and mode by Hamlib, the step by CAT 0x28; each read back by its path (the probe reads them
+    again before each key-up)."""
+    bad = []
+    if new_band:
+        ctx.rig("F", hz, "M", "FM", 0)
+        o = ctx.rig("f", "m")
+        for what, want, got in (("frequency, Hamlib f", hz, int(o[0])), ("mode, Hamlib m", "FM", o[1])):
+            if not ctx.rec("rig", what, want, got, want == got):
+                bad.append(f"{what} {got}")
+    w = ctx.probe.watch(1.0, ctx.clock)
+    try:
+        _, v = w.next(15.0)
+    finally:
+        w.close()
+    with ctx.cat() as c:
+        c.send(0x28, bytes([x_d0(v["range"], step)]))
+    with ctx.link(control=False) as k:
+        got = k.state()["power_step"]
+    if not ctx.rec("cat", "step by 0x28, link STATE", step, got, got == step):
+        bad.append(f"step by STATE {got}")
+    if bad:
+        raise (Stop if ctx.x_keyups else Refused)("read-back after the set-up: " + "; ".join(bad))
+
+
+def x_keyup(ctx, hz, step):
+    """One Hamlib key-up of --secs, watched by the probe; {"kind": "ok" or "swr", figures}. Stops on 4's list."""
+    a, keyed, res = ctx.a, False, {"fwd": 0.0, "pa": None, "mv": None, "txl": None}
+    if ctx.cat_status()["tx"] != 0:
+        raise (Stop if ctx.x_keyups else Refused)("TX on by CAT 0x0B before the key-up")
+    w = ctx.probe.watch(a.secs + X_UNKEY_S + 6, ctx.clock)
+    try:
+        last, v = w.next(15.0)                       # openocd's init
+        checks = x_checks(ctx, v, hz, step, "pre: ") + [
+            ("pre: TX off, probe txrx_mode", 0, v["txrx"]), ("pre: TX off, txlast keyed-now flag", 0, v["txl"][11] & 1),
+            ("pre: PA temperature known", 1, int(bool(v["pa_known"])))]
+        bad = [f"{what} {got}" for what, want, got in checks if not ctx.rec("probe", what, want, got, want == got)]
+        if v["pa_known"] and v["pa"] >= X_PA_MAX_C or v["volts"] * 10 < X_MV_MIN:
+            bad.append(f"PA {v['pa']} C, supply {v['volts'] * 10} mV")
+        if bad:
+            raise (Stop if ctx.x_keyups else Refused)("read-back before the key-up: " + "; ".join(bad))
+        n0 = v["txl"][1]
+        keyed, t_key = True, ctx.clock()
+        ctx.x_keyups += 1
+        ctx.rig("T", 1)
+        seen_on = False
+        while ctx.clock() - t_key < a.secs:
+            t, v = w.next(1.0)
+            if t - last > WATCH_GAP_S:
+                raise Stop(f"a failed probe read: {(t - last) * 1000:.0f} ms between reads")
+            last, el, txl = t, t - t_key, v["txl"]
+            this = txl[1] == n0 + 1
+            fl, reason = (txl[11], txl[11] >> 8 & 0xFF) if this else (0, 0)
+            swr = txl[6] / 100 if this else 0.0
+            seen_on |= v["txrx"] == 1
+            res.update(fwd=max(res["fwd"], v["fwd"]), txl=txl if this else res["txl"],
+                       pa=v["pa"] if res["pa"] is None else max(res["pa"], v["pa"]),
+                       mv=v["volts"] * 10 if res["mv"] is None else min(res["mv"], v["volts"] * 10))
+            moved = [f"{w_} {g}" for w_, want, g in x_checks(ctx, v, hz, step, "") if want != g]
+            if moved:
+                raise Stop("a front-panel change while keyed: " + "; ".join(moved))
+            swr_trip = reason == TRIP_SWR or fl & TXL_SWR_ACTED
+            if reason or fl & TXL_LIMITS or swr > X_SWR_MAX:
+                if el <= X_TRY_S and (swr_trip or swr > X_SWR_MAX) and reason in (0, TRIP_SWR) \
+                        and not fl & (TXL_LIMITS & ~TXL_SWR_ACTED):
+                    res["kind"] = "swr"
+                    break
+                raise Stop(f"a trip or limit: reason {reason}, flags 0x{fl:x}, SWR {swr:.2f}")
+            if seen_on and v["txrx"] == 0:
+                raise Stop("the radio unkeyed by itself (no trip recorded)")
+            if not seen_on and el > X_UNKEY_S:
+                raise Stop("the key-up was not seen by the probe within 1 s (refused?)")
+            if not v["pa_known"] or v["pa"] >= X_PA_MAX_C:
+                raise Stop(f"PA {v['pa']} C (known: {v['pa_known']})")
+            if v["volts"] * 10 < X_MV_MIN:
+                raise Stop(f"supply {v['volts'] * 10} mV")
+        t_un = ctx.clock()
+        ctx.rig("T", 0)
+        while True:
+            t, v = w.next(1.0)
+            if t - last > WATCH_GAP_S:
+                raise Stop(f"a failed probe read: {(t - last) * 1000:.0f} ms between reads")
+            last = t
+            if t >= t_un and v["txrx"] == 0:
+                res["unkey_ms"] = (t - t_un) * 1000
+                break
+            if t - t_un > X_UNKEY_S:
+                raise Stop("the unkey was not seen by the probe within 1 s")
+        keyed = False
+        res["txl"] = v["txl"] if v["txl"][1] == n0 + 1 else res["txl"]
+        res.setdefault("kind", "ok")
+    except BaseException as e:
+        w.close()
+        if keyed:
+            back = unkey_all(ctx)
+            raise Stop(f"{e}; unkey sent on every path, probe reads TX "
+                       f"{'OFF' if back else 'ON: CHECK THE RADIO NOW'}") from e
+        raise
+    w.close()
+    return res
+
+
+def x_row(ctx, band, hz, step, res, tries, stop=""):
+    txl = (res or {}).get("txl")
+    ctx.x_csv.writerow([time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), band, hz, "FM", step,
+                        txl[3] if txl else "", f"{max(res['fwd'], txl[4] / 1000 if txl else 0):.2f}" if res else "",
+                        f"{txl[6] / 100:.2f}" if txl else "", res.get("pa", "") if res else "",
+                        f"{res['mv'] / 1000:.2f}" if res and res.get("mv") is not None else "",
+                        f"0x{txl[11] & 0xFF:02x}" if txl else "", txl[11] >> 8 & 0xFF if txl else "", tries, stop])
+    ctx.x_file.flush()
+
+
+def row_X(ctx):
+    a = ctx.a
+    if not a.tx:
+        raise Refused("X keys TX: it runs only with --tx")
+    if ctx.probe is None:
+        raise Refused("X needs --elf: the probe watches every key-up")
+    if "rig" not in ctx.paths:
+        raise Refused("X keys by Hamlib: --paths must hold rig")
+    a.secs = 3 if a.secs is None else a.secs
+    if not 3 <= a.secs <= 5:
+        raise Refused("FM carrier 3-5 s: --secs 3 to 5")
+    if not 40 <= a.tot <= 60:
+        raise Refused("--tot 40 to 60 s")
+    if not 1 <= a.max_step <= STEPS:
+        raise Refused(f"--max-step 1 to {STEPS}")
+    ctx.cat_only, ctx.link_tx, ctx.x_keyups = X_CAT, False, 0
+    with ctx.link() as k:
+        region, lock = k.setting(REGION)[0], k.setting(TX_ITEMS["tx_lock"])[0]
+        trip = k.setting(TX_ITEMS["swr_trip"])
+    ctx.rec("link", "TX lock off", 0, lock, lock == 0)
+    if lock:
+        raise Refused("TX lock is on: X runs with TX lock off")
+    if not (trip[1] <= trip[0] <= trip[2] and trip[0] > 0):
+        raise Refused(f"SWR trip {trip[0]}: off or out of its range {trip[1]}-{trip[2]}")
+    plan = ctx.probe.plans().get(region) or []
+    if not plan:
+        raise Refused(f"region {region} has no ham bands in the image's table: set the radio's region first")
+    bands = x_bands(a.bands, plan)
+    with ctx.link() as k:
+        got = k.setting(TX_ITEMS["tx_timer"], a.tot)[0]
+        back = k.setting(TX_ITEMS["tx_timer"])[0]
+    if not ctx.rec("link", "TX timer by SET_VALUE, SET_GET", a.tot, f"{got}/{back}", got == back == a.tot):
+        raise Refused(f"TX timer read back {got}/{back}, not {a.tot}")
+    ctx.x_file = open(ctx.base + "-keyups.csv", "w", newline="")
+    ctx.x_csv = csv.writer(ctx.x_file)
+    ctx.x_csv.writerow(X_COLS)
+    done, nomatch, last_unkey, wait = 0, [], None, a.gap
+    try:
+        for name, hz in bands:
+            for step in range(1, a.max_step + 1):
+                x_set(ctx, hz, step, step == 1)
+                tries = 0
+                while True:
+                    if last_unkey is not None:
+                        ctx.sleep(max(0.0, wait - (ctx.clock() - last_unkey)))
+                    tries += 1
+                    try:
+                        res = x_keyup(ctx, hz, step)
+                    except Stop as e:
+                        x_row(ctx, name, hz, step, None, tries, str(e))
+                        raise
+                    last_unkey, wait = ctx.clock(), a.gap
+                    if res["kind"] == "swr":
+                        x_row(ctx, name, hz, step, res, tries, "SWR trip in the first second" +
+                              ("; no match" if tries >= X_TRIES else "; keying again"))
+                        if tries < X_TRIES:
+                            wait = X_RETRY_WAIT_S
+                            continue
+                        nomatch.append(name)
+                        break
+                    x_row(ctx, name, hz, step, res, tries)
+                    done += 1
+                    break
+                if name in nomatch:
+                    break
+    finally:
+        ctx.x_file.close()
+    figs = (f"{done} key-ups at steps 1-{a.max_step} on {', '.join(n for n, _ in bands)}, {a.secs} s each"
+            + (f"; no match on {', '.join(nomatch)}" if nomatch else ""))
+    return ctx.fails == 0 and done > 0, figs
+
+
 ROWS = {"R9": row_R9, "R1": row_R1, "R2": row_R2, "R3": row_R3, "R4": row_R4, "R7": row_R7, "R8": row_R8, "L1": row_L1,
         "L2": row_L2, "L3": row_L3, "L6": row_L6, "L7": row_L7, "L8": row_L8,
         "R5": row_R5, "R6": row_R6, "L4": row_L4, "L5": row_L5,
-        "T1": row_T1, "T2": row_T2, "T3": row_T3, "T4": row_T4, "T5": row_T5}
+        "T1": row_T1, "T2": row_T2, "T3": row_T3, "T4": row_T4, "T5": row_T5, "X": row_X}
 NOT_YET = {}
 
 
@@ -1578,7 +1978,10 @@ def parser():
     ap.add_argument("--gap", type=float, default=30.0, help="TX rows: seconds between key-ups (30 or more)")
     ap.add_argument("--count", type=int, help="repeats (each row's own default)")
     ap.add_argument("--points", type=int, help="R1: the first N band points only")
-    ap.add_argument("--secs", type=int, help="L8: seconds of polling")
+    ap.add_argument("--secs", type=int, help="L8, R9: seconds of polling; X: seconds keyed (3-5, default 3)")
+    ap.add_argument("--tot", type=int, default=40, help="X: the TX timer to set, 40-60 s")
+    ap.add_argument("--max-step", type=int, default=1, help="X: steps 1 to this, one per key-up")
+    ap.add_argument("--bands", default="40m", help="X: comma list of BAND=HZ (40m alone is 7165000)")
     ap.add_argument("--case", default="repeats", help="T3: repeats, close, cat or rig")
     return ap
 
@@ -1591,7 +1994,7 @@ def main(argv=None, **inject) -> int:
     if a.row not in ROWS:
         print(f"{a.row}: no such row")
         return 3
-    if a.row.startswith("T") and a.gap < 30:
+    if a.row[0] in "TX" and a.gap < 30:
         print(f"{a.row}: refused: --gap under 30 s")
         return 3
     probe = inject.pop("probe", None)
@@ -1608,7 +2011,7 @@ def main(argv=None, **inject) -> int:
         code, word, figs = 2, "STOPPED", loud(ctx, str(e))
     except Exception as e:       # a lost link, a refusal, or a bug: a TX row unkeys on every path first
         code, word, figs = 1, "FAIL", f"{type(e).__name__}: {e}"
-        if a.row.startswith("T") and a.tx and ctx.probe is not None and not unkey_all(ctx):
+        if a.row[0] in "TX" and a.tx and ctx.probe is not None and not unkey_all(ctx):
             code, word, figs = 2, "STOPPED", loud(ctx, figs + "; unkey on every path did not read TX off")
     finally:
         ctx.close()

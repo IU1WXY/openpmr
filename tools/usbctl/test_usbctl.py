@@ -639,3 +639,262 @@ def test_run_py_reset_run_row():
     R.check_ops("reset-run", R.RESET_RUN_CMDS)
     with pytest.raises(R.Refused):
         R.check_ops("reset-run", ["init", "reset halt", "shutdown"])
+
+
+# --- row X: own TX keyed by Hamlib, watched by the probe (fake radio, fake rigctl, the probe's watch faked)
+RIG_NAMES = {v: k for k, v in U.RIG_MODES.items()}
+
+
+class XRadio(FakeRadio):
+    def __init__(self, clock):
+        super().__init__(clock)
+        self.settings[169][0], self.settings[433][0] = 0, 1
+        self.prange, self.swr, self.pa, self.mv, self.fwd, self.flags_x = 0, 1.2, 30, 13000, 4.0, 0
+        self.swr_trips, self.events, self.bad_read, self.rig_cmds, self.key_at = 0, [], False, [], []
+
+    def key(self, src):
+        ok = super().key(src)
+        if ok:
+            self.flags_x = 0
+            self.key_at.append(self.clock())
+            if self.swr_trips:
+                self.swr_trips -= 1
+                self.events.append((0.3, lambda r: (r.unkey("swr", reason=1), setattr(r, "flags_x", 4))))
+        return ok
+
+    def on_cat(self, cmd, d):
+        if cmd == 0x28:
+            self.step = U.cat_power_step(self.prange, d[0])     # the firmware's map, not the base fake's
+            return self.cat_reply(cmd, d)
+        return super().on_cat(cmd, d)
+
+    def rigctl(self, argv, **kw):
+        args, out, i = argv[7:], [], 0
+        self.rig_cmds.append(args)
+        while i < len(args):
+            c = args[i]
+            if c == "F":
+                self.fa, i = int(args[i + 1]), i + 2
+            elif c == "M":
+                self.ma, i = U.RIG_MODES[args[i + 1]], i + 3
+            elif c == "f":
+                out, i = out + [str(self.fa)], i + 1
+            elif c == "m":
+                out, i = out + [RIG_NAMES.get(self.ma, "USB"), "15000"], i + 1
+            elif c == "T":
+                self.key("rig") if args[i + 1] == "1" else self.unkey("rig")
+                i += 2
+            else:
+                raise AssertionError(c)
+        self.clock.now += 0.1
+        return subprocess.CompletedProcess(argv, 0, "\n".join(out) + "\n", "")
+
+
+class XWatch:
+    def __init__(self, r):
+        self.r = r
+
+    def next(self, timeout):
+        r = self.r
+        r.clock.now += 0.1
+        r.tick()
+        el = r.clock() - r.since if r.tx else None
+        for ev in list(r.events):
+            if el is not None and el >= ev[0]:
+                r.events.remove(ev)
+                ev[1](r)
+        if r.bad_read and r.tx:
+            raise U.Stop("a failed probe read: openocd reported an error or a word was missing")
+        w = [0x54584C33, r.keyups, r.txl_hz, r.keyed_ms, int(r.fwd * 1000), 0, int(r.swr * 100)] + [0] * 8
+        w[11], w[12] = int(r.tx) | r.reason << 8 | r.flags_x, r.pa
+        return r.clock(), {"txrx": int(r.tx), "step": 25 - r.step, "dial": r.fa + r.dial_off,
+                           "mode": 5 if r.ma == 6 else r.ma, "swr": r.swr, "fwd": r.fwd if r.tx else 0.0, "pa": r.pa,
+                           "pa_known": 1, "volts": r.mv // 10, "range": r.prange, "txl": w}
+
+    def close(self):
+        pass
+
+
+class XProbe(FakeProbe):
+    def plans(self):
+        return {1: [(7000000, 7200000, "40 m"), (14000000, 14350000, "20 m")], 2: [], 3: [], 4: [], 5: []}
+
+    def watch(self, cap_s, clock=None):
+        return XWatch(self.r)
+
+
+@pytest.fixture
+def xrig(tmp_path):
+    clock = Clock()
+    radio = XRadio(clock)
+
+    def run(*argv, tx=True):
+        out = io.StringIO()
+        code = U.main(["X", "--run", str(tmp_path / "run"), "--port", "fake"] + (["--tx"] if tx else []) + list(argv),
+                      opener=lambda path: FakePort(radio), clock=clock, sleep=clock.sleep, out=out,
+                      probe=XProbe(radio), rig_run=radio.rigctl)
+        return code, out.getvalue()
+    return radio, run
+
+
+def x_keyups(tmp_path):
+    import csv
+    import glob
+    (f,) = glob.glob(str(tmp_path / "run" / "X-*-keyups.csv"))
+    return list(csv.DictReader(open(f)))
+
+
+def test_x_one_keyup_and_only_allowed_frames(xrig, tmp_path):
+    radio, run = xrig
+    code, out = run("--secs", "3")
+    assert code == 0, out
+    assert radio.keyups == 1 and not radio.tx and radio.txl_hz == 7165000 and radio.ma == 6
+    assert radio.settings[437][0] == 40 and radio.step == 1
+    rows = x_keyups(tmp_path)
+    assert len(rows) == 1 and rows[0]["band"] == "40m" and rows[0]["stop"] == "" and rows[0]["tries"] == "1"
+    assert list(rows[0]) == U.X_COLS
+    for kind, m, p in radio.sent:
+        if kind == "cat":
+            assert m in (0x0B, 0x28) or (m == 0x07 and p[:1] == b"\x01"), hex(m)
+        else:
+            assert not (m == T.PTT and p[:1] == b"\x01")
+            assert m != T.SET_VALUE or struct.unpack_from("<H", p)[0] == U.ITEM + 437
+    assert ["T", "1"] in radio.rig_cmds and ["T", "0"] in radio.rig_cmds
+    assert all(a[0] in "FfT" for a in radio.rig_cmds)
+
+
+def test_x_cat_list_refuses_keyups_even_with_tx(xrig):
+    radio, _ = xrig
+    c = U.Cat(FakePort(radio), True, only=U.X_CAT)
+    for cmd, d in ((0x00, b""), (0x07, b"\x00"), (0x21, b"\x02"), (0x0A, b"\x06\xff")):
+        with pytest.raises(U.Refused):
+            c.send(cmd, d)
+    assert radio.keyups == 0
+
+
+@pytest.mark.parametrize("setup,argv", [
+    (None, ["--no-tx"]), ({169: 1}, []), ({426: 0}, []), ({433: 0}, []), ({433: 2}, []),
+    (None, ["--bands", "40m=7300000"]), (None, ["--bands", "20m"]), (None, ["--gap", "29"]), (None, ["--secs", "6"]),
+    (None, ["--secs", "2"]), (None, ["--max-step", "26"]), (None, ["--tot", "39"]), (None, ["--tot", "61"]),
+    (None, ["--paths", "cat,link"])])
+def test_x_refusals(xrig, setup, argv):
+    radio, run = xrig
+    for k, v in (setup or {}).items():
+        radio.settings[k][0] = v
+    tx = "--no-tx" not in argv
+    code, out = run(*[x for x in argv if x != "--no-tx"], tx=tx)
+    assert code == 3, out
+    assert radio.keyups == 0 and not any(k == "cat" and m == 0x28 for k, m, _ in radio.sent)
+
+
+STOPS = {"swr": (1.5, lambda r: setattr(r, "swr", 3.5)), "pa": (1.5, lambda r: setattr(r, "pa", 50)),
+         "volts": (1.5, lambda r: setattr(r, "mv", 11400)), "read": (1.5, lambda r: setattr(r, "bad_read", True)),
+         "panel": (1.5, lambda r: setattr(r, "dial_off", 1000)), "step": (1.5, lambda r: setattr(r, "step", 5)),
+         "self-unkey": (1.5, lambda r: r.unkey("panel")), "trip": (1.5, lambda r: r.unkey("heat", reason=3)),
+         "early-other-trip": (0.3, lambda r: r.unkey("bat", reason=4)), "refused": (0.0, lambda r: r.unkey("policy"))}
+
+
+@pytest.mark.parametrize("case", list(STOPS) + ["stuck"])
+def test_x_stops_and_unkeys(xrig, tmp_path, case, capsys):
+    radio, run = xrig
+    if case == "stuck":
+        radio.stuck = {"rig"}
+    else:
+        radio.events.append(STOPS[case])
+    code, out = run()
+    assert code == 2, out
+    assert not radio.tx
+    assert "!!! STOP X" in capsys.readouterr().err
+    rows = x_keyups(tmp_path)
+    assert rows[-1]["stop"] and "unkey sent on every path, probe reads TX OFF" in rows[-1]["stop"]
+    assert any(k == "cat" and m == 0x07 and p[:1] == b"\x01" for k, m, p in radio.sent)
+
+
+def test_x_swr_trip_retries_then_keys(xrig, tmp_path):
+    radio, run = xrig
+    radio.swr_trips = 2
+    code, out = run()
+    assert code == 0, out
+    rows = x_keyups(tmp_path)
+    assert [r["tries"] for r in rows] == ["1", "2", "3"] and rows[2]["stop"] == ""
+    assert "keying again" in rows[0]["stop"] and rows[0]["reason"] == "1"
+    assert radio.key_at[1] - radio.key_at[0] < 30 and radio.keyups == 3
+
+
+def test_x_no_match_goes_to_next_band_after_the_gap(xrig, tmp_path):
+    radio, run = xrig
+    radio.swr_trips = 3
+    code, out = run("--bands", "40m,20m=14250000")
+    assert code == 0, out
+    assert "no match on 40m" in out
+    rows = x_keyups(tmp_path)
+    assert [(r["band"], r["tries"]) for r in rows] == [("40m", "1"), ("40m", "2"), ("40m", "3"), ("20m", "1")]
+    assert "no match" in rows[2]["stop"] and radio.txl_hz == 14250000
+    assert radio.key_at[3] - radio.key_at[2] >= 30
+
+
+def test_x_steps_go_up_one_per_keyup(xrig, tmp_path):
+    radio, run = xrig
+    code, out = run("--max-step", "3", "--tot", "60")
+    assert code == 0, out
+    assert [r["step"] for r in x_keyups(tmp_path)] == ["1", "2", "3"] and radio.settings[437][0] == 60
+    assert all(b - a >= 30 for a, b in zip(radio.key_at, radio.key_at[1:]))
+
+
+def test_x_power_step_map():
+    assert [U.x_d0(0, s) for s in (1, 2, 3, 25)] == [0, 10, 15, 100]
+    assert U.x_d0(1, 2) == 10 and U.cat_power_step(1, 100) == 25
+    with pytest.raises(U.Refused):
+        U.x_d0(1, 3)
+
+
+class _Popen:
+    def __init__(self, lines):
+        self.stdout, self.argv = iter(lines), None
+
+    def __call__(self, argv, **kw):
+        self.argv = argv
+        return self
+
+    def poll(self):
+        return 0
+
+    def wait(self, timeout=None):
+        return 0
+
+    def kill(self):
+        pass
+
+
+def test_watch_reads_passes_and_stops_on_error():
+    txl = " ".join("%08x" % i for i in range(8)), " ".join("%08x" % i for i in range(8, 15))
+    good = ["Info : connected", "ux", "0x24000100: 00000100", "0x24000200: 40600000", "0x24000204: fffe0000",
+            "0x24000300: " + txl[0], "0x24000320: " + txl[1], "ux-end"]
+    p = _Popen(good + ["ux", "0x24000100: 00000100", "Error: read failed", "ux-end"])
+    spans = {"txrx": (0x24000101, 1), "swr": (0x24000200, 4), "pa": (0x24000206, 2), "txl": (0x24000300, 60)}
+    w = U.Watch(spans, 2.0, ["-f", "x.cfg"], popen=p, clock=lambda: 5.0)
+    assert "mdw 0x24000100 1" in w.loop and "mdw 0x24000300 15" in w.loop and "mdw 0x24000204 1" in w.loop
+    assert p.argv[-4:] == ["-c", w.loop, "-c", "shutdown"]
+    t, v = w.next(1.0)
+    assert v == {"txrx": 1, "swr": 3.5, "pa": -2, "txl": list(range(15))}
+    with pytest.raises(U.Stop):
+        w.next(1.0)                                   # the pass with openocd's error
+    with pytest.raises(U.Stop):
+        w.next(1.0)                                   # the session ended
+    w.close()
+    with pytest.raises(U.Refused):
+        U.watch_guard(w.loop.replace("mdw", "mww"))
+    with pytest.raises(U.Refused):
+        U.watch_guard(w.loop.replace("sleep 100", "reset run"))
+
+
+def test_x_parse_gdb_lines():
+    lines = []
+    for i in range(len(U.X_FIELDS)):
+        lines += [f"@@{i}", f"${2 * i + 1} = (uint8_t *) 0x{0x24001000 + 4 * i:x} <x>", f"${2 * i + 2} = {4 if i else 1}"]
+    lines[1] = "$1 = (uint8_t *) 0x8001000 <flash>"           # not RAM: no address
+    lines += ["@@p1", '$40 = {{lo_hz = 7000000, hi_hz = 7200000, name = 0x8012345 "40 m"}, '
+              '{lo_hz = 14000000, hi_hz = 14350000, name = 0x8012349 "20 m"}}', "@@p2", "$41 = {}"]
+    fields, plans = U.x_parse("\n".join(lines) + "\n")
+    assert fields["txrx"] is None and fields["step"] == (0x24001004, 4)
+    assert plans[1] == [(7000000, 7200000, "40 m"), (14000000, 14350000, "20 m")] and plans[2] == [] and plans[5] == []
