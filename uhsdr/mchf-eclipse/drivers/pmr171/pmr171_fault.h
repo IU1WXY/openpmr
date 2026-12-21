@@ -55,4 +55,17 @@ void Pmr171Fault_MemManageC(void);
 void Pmr171Fault_UsageFaultC(void);
 void Pmr171Fault_NmiC(void);
 
+/* The stall guard (issue #152): every TX protection runs in the main loop, so a main loop held up
+ * while keyed would stay on air until the IWDG (about 32 s). Each main loop pass (Pmr171Hb_Loop)
+ * marks it; SysTick, once a ms, counts the ms since the last mark while the TX switch is keyed
+ * (Pmr171TxSwitch_Keyed: set before PB1 or PA9 goes high, cleared at the unkey's steps) and, at
+ * PMR171_STALL_MS, writes the fault record (CFSR, HFSR and BFAR 0, IPSR 15, the interrupted code's
+ * stacked PC and LR) and calls Pmr171Fault_Reset: TX off, then a reset. 1 s is the starting value
+ * (#152, answer 2): it ships only once the longest keyed main-loop pass is measured (#151).
+ * SysTick (priority 0) can't see a stall in a priority-0 handler or with interrupts off: the IWDG
+ * still covers those. */
+#define PMR171_STALL_MS 1000u
+/* From SysTick's entry: frame the stacked frame of the code it interrupted, keyed Pmr171TxSwitch_Keyed(). */
+void Pmr171Stall_Tick(const uint32_t *frame, int keyed);
+
 #endif

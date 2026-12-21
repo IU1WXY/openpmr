@@ -123,6 +123,7 @@ unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by)
     /* vu-exp2: TUNE and the paddle keep the last key-up's source (no ts+0x1c write, keyup-exp-3) */
     const uint8_t src = txsw_source_last(&last_src, (txsw_by_t)by, Board_PttDahLinePressed() ? 1 : 0, cw);
     const unsigned n = txsw_latch_key(&latch, txsw_key_path_x(row(), latch.check_hz, src, exp2_code(latch.check_hz), ops));
+    __DSB();                            /* keyed in memory before the steps run: the stall guard reads it */
     return txsw_spk_key(row(), spk_mode(), spk_on(row()), &spk, ops, n);   /* spkamp-tx: the amp off first */
 }
 
@@ -137,6 +138,11 @@ int Pmr171TxSwitch_MoveRefused(uint32_t hz)
     /* the stock's band index too: the DAC values were for the key-up's (tx-review-3 finding 2) */
     return latch.keyed && txsw_move_refused(row(), latch.key_hz, Pmr171EepromCal_TxBandIndex(latch.key_hz, NULL),
                                             hz, Pmr171EepromCal_TxBandIndex(hz, NULL)) != 0u; /* nothing switched: nothing to undo */
+}
+
+int Pmr171TxSwitch_Keyed(void)
+{
+    return *(volatile const uint8_t *)&latch.keyed;   /* read from SysTick (the stall guard) */
 }
 
 int Pmr171TxSwitch_HfKeyed(uint32_t hz)

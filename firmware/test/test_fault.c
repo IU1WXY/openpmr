@@ -132,16 +132,71 @@ static void t_no_start_key(void)
     CHECK(inside == 1 && start == 1 && outside == 0);
 }
 
+/* The stall guard (issue #152): keyed with no main loop pass for PMR171_STALL_MS ms, the record
+ * (no fault status, IPSR 15, the stacked PC and LR), the watchdog started, TX off, the reset. */
+#define STALL_FRAME ((uint32_t *)0x20000800u)   /* in the mapped heartbeat page: RAM to frame_word */
+static unsigned stall_n;                         /* SysTicks given since the last stall_ticks */
+static int stall_ticks(int keyed, unsigned n)   /* 1: the guard reset the radio */
+{
+    nev = 0; ev[0] = 0; stub_iwdg.KR = 0; stall_n = 0;
+    if (setjmp(jb)) return 1;
+    while (stall_n < n) { stall_n++; Pmr171Stall_Tick(STALL_FRAME, keyed); }
+    return 0;
+}
+
+static void t_stall(void)
+{
+    memset((void *)HB_WORDS, 0, 44);
+    for (unsigned i = 0; i < 8; i++) STALL_FRAME[i] = 0x08000000u + i;   /* r0-r3, r12, LR 5, PC 6, xPSR */
+    stub_ipsr = 15u;
+    stall_mark();
+    CHECK(stall_ticks(0, 5u * PMR171_STALL_MS) == 0);                  /* receive: never */
+    CHECK(stall_ticks(1, PMR171_STALL_MS - 1u) == 0);
+    stall_mark();                                                       /* a main loop pass: from 0 again */
+    CHECK(stall_ticks(1, PMR171_STALL_MS - 1u) == 0);
+    CHECK(stall_ticks(0, 1u) == 0);                                     /* the unkey: from 0 again */
+    CHECK(stall_ticks(1, PMR171_STALL_MS - 1u) == 0);
+    CHECK(HB_WORDS[4] == 0u && strchr(ev, 'r') == NULL);
+    stall_mark();
+    CHECK(stall_ticks(1, 5u * PMR171_STALL_MS) == 1 && stall_n == PMR171_STALL_MS);   /* at the threshold */
+    CHECK(HB_WORDS[4] == HB_FAULT && HB_WORDS[10] == 15u);
+    CHECK(HB_WORDS[5] == 0x08000006u && HB_WORDS[6] == 0x08000005u);   /* the stacked PC and LR */
+    CHECK(HB_WORDS[7] == 0u && HB_WORDS[8] == 0u && HB_WORDS[9] == 0u);
+    const char *t = strchr(ev, 't'), *r = strchr(ev, 'r');
+    CHECK(t != NULL && r != NULL && t < r);                             /* TX off, then the reset */
+    CHECK(kr_at_tx_off == 0xCCCCu && pr_at_tx_off == 0u);               /* the watchdog started before TX off */
+    fault_frame = NULL; stub_ipsr = 0;
+}
+
+/* Each main loop pass marks the guard: Pmr171Hb_Loop (not built here) calls stall_mark. */
+static void t_stall_mark_in_loop(void)
+{
+    FILE *f = fopen(FAULT_SRC, "r");
+    CHECK(f != NULL);
+    static char src[65536];
+    const size_t n = fread(src, 1, sizeof src - 1, f);
+    fclose(f);
+    src[n] = 0;
+    const char *lo = strstr(src, "void Pmr171Hb_Loop(void)\n{");
+    CHECK(lo != NULL);
+    const char *hi = strstr(lo, "\n}\n"), *m = strstr(lo, "    stall_mark();\n");
+    CHECK(hi != NULL && m != NULL && m < hi);
+}
+
 int main(void)
 {
     void* m = mmap((void*)0x2001F000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (m != (void*)0x2001F000u) { printf("fault: can't map 0x2001F000\n"); return 2; }
+    void* h = mmap((void*)0x20000000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (h != (void*)0x20000000u) { printf("fault: can't map 0x20000000\n"); return 2; }
     t_tx_off_first();
     t_count_stops();
     t_wdg_boot();
     t_no_start_key();
     t_wdg_start();
     t_kick_thread_only();
-    printf("fault: %s\n", fails ? "FAILED" : "6/6 tests passed");
+    t_stall();
+    t_stall_mark_in_loop();
+    printf("fault: %s\n", fails ? "FAILED" : "8/8 tests passed");
     return fails ? 1 : 0;
 }

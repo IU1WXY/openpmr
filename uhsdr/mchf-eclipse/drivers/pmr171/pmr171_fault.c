@@ -31,7 +31,8 @@ static bool boot_done;
 #define HB_WORDS  ((volatile uint32_t *)0x20000000u)  /* the heartbeat, see pmr171_fault.h */
 #define HB_MAGIC  0x31373150u                         /* "P171" in memory order */
 #define HB_FAULT  0xFA17FA17u
-static const uint32_t *fault_frame;                   /* set by Pmr171Fault_Record */
+static const uint32_t *fault_frame;                   /* set by Pmr171Fault_Record and the stall guard */
+static volatile uint32_t stall_ms;                    /* the stall guard: ms keyed since the main loop's last pass */
 
 /* A load whose bus fault is ignored: the words hold no valid ECC after a power-on. */
 static uint32_t guarded_read(volatile uint32_t *p)
@@ -148,6 +149,38 @@ void Pmr171Fault_Reset(void)
     }
 }
 
+/* The main loop's pass: the stall guard's count starts over. */
+static void stall_mark(void)
+{
+    stall_ms = 0u;
+}
+
+void Pmr171Stall_Tick(const uint32_t *frame, int keyed)
+{
+    if (!keyed)
+    {
+        stall_ms = 0u;                    /* not keyed: nothing to guard, the count starts at the key-up */
+        return;
+    }
+    const uint32_t ms = stall_ms + 1u;
+    stall_ms = ms;
+    if (ms < PMR171_STALL_MS)
+    {
+        return;
+    }
+    /* the record as the fault entries write it, with no fault status: IPSR 15 (SysTick) marks the stall */
+    HB_WORDS[7] = 0u;                     /* CFSR */
+    HB_WORDS[8] = 0u;                     /* HFSR */
+    HB_WORDS[9] = 0u;                     /* BFAR */
+    HB_WORDS[10] = __get_IPSR();
+    HB_WORDS[5] = 0xFFFFFFFFu;            /* PC and LR: Pmr171Fault_Reset reads them once TX is off */
+    HB_WORDS[6] = 0xFFFFFFFFu;
+    HB_WORDS[4] = HB_FAULT;
+    __DSB();
+    fault_frame = frame;
+    Pmr171Fault_Reset();                  /* the watchdog, TX off, the reset */
+}
+
 uint32_t Pmr171Fault_BootFaults(void)
 {
     return count_get();
@@ -200,6 +233,7 @@ void Pmr171Hb_Loop(void)
 {
     HB_WORDS[2] = HB_WORDS[2] + 1u;
     HB_WORDS[3] = HAL_GetTick();
+    stall_mark();
     Pmr171Fault_WdgKick();
 }
 #endif
