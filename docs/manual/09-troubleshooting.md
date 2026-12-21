@@ -18,7 +18,7 @@ Transmit (see [chapter 5](05-transmitting.md)):
 
 Everything else:
 
-- The radio's own tuner can't tune yet.
+- The radio's own tuner: in builds after test.11 holding TUNE recalls the band's stored match or starts a tune, but no relay has been seen to move on a radio yet. Builds up to test.11 hold the tune off.
 - In test.10, the web app and the desktop app didn't start: a script error at load left every button doing nothing. Fixed in test.11.
 - The Settings app has drawing faults on some screens. The Apps grid's help line was cut off in test.6, and later builds haven't been looked at on a radio.
 - PSK31, APRS and NAVTEX showed no decode when chosen from a client. FT8, FT4 and JS8 decoded real signals on the radio on 10 Dec 2026 (receive only); the other digital decoders have no recorded real signal decoded on the radio.
