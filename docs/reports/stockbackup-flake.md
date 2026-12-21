@@ -34,8 +34,10 @@ Branch `fix-stockbackup-flake`, from master a299ea5f. Brief: `stockbackup-flake`
 - `web/test/demo-caps.test.js:17`, `demo-gps.test.js:15`: 20 ms sleeps waiting on the demo radio; not analysed.
 
 ## Loop runs (20 runs each, `node --test web/test/stockbackup.test.js`, commit 12515f68)
-- Idle: pending.
-- Beside a CPU load: pending.
+- Not run: a merge check was running at 07:50 and 07:55 UTC, and heavy runs wait on it. One
+  single run on 12515f68: 16 tests, 16 passed, 0 failed.
+- Runner kept for the next job: `loops.sh` in this job's scratch folder (not committed): waits for no merge check,
+  then 20 runs idle and 20 beside one `yes` per CPU, stopped after.
 
 ## Next
-- Run the two loops once no merge check is running, fill in the counts, open the draft pull request.
+- Run the two 20-run loops once no merge check is running, and put the counts here and in the pull request.
