@@ -39,7 +39,7 @@ The 0.25 W floor on the scaled reading (:47): not done here. The glue gets `m->p
 
 ## Checks
 
-On 719d3603: test_tuner 1313 checks, 0 failed; test_settings 6433454 checks, 0 failed; test_tune_glue 0 failed. Full host suite: not run (merge-check queue). firmware-pmr171: see Next.
+On 719d3603: test_tuner 1313 checks, 0 failed; test_settings 6433454 checks, 0 failed; test_tune_glue 0 failed. Full host suite: not run (merge-check queue). firmware-pmr171: not run. A merge check (worktree check-222) had run 20 minutes at 13:49 UTC, past what this job's budget could wait; no build of mine was started or left on the lock.
 
 ## Docs out of date
 
