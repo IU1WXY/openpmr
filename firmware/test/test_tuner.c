@@ -1283,6 +1283,7 @@ int main(void)
                   "relay-rest-hf: XIT moves the TX onto V/UHF");
             in.vu = txsw_band(row, tun_tx_hz(117998000u, 0, 3000, 0)) == TXSW_VU;
             CHECK(in.vu && tun_rly_gate(&H, &c, &in) == TUN_RGATE_ON, "relay-rest-hf: XIT, TX on V/UHF: passes");
+            H = R, memset(&c, 0, sizeof c);   /* the HF key-up above started a retry round on H: start again */
             /* XIT across the HF path's upper edge (73.999999 MHz): the dial on HF, the TX on no path: not V/UHF */
             in.vu = txsw_band(row, tun_tx_hz(73999000u, 0, 2000, 0)) == TXSW_VU;
             CHECK(txsw_band(row, 73999000u) == TXSW_HF && !in.vu && tun_rly_gate(&H, &c, &in) == TUN_RGATE_UNKNOWN,
