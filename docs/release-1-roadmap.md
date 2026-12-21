@@ -59,7 +59,7 @@ Later betas: updates by cable from the web app (device test 1 decides); Bluetoot
 | C. receive | each band and mode, the noise tools by ear, power off and on | owner listening, about 2 sessions | the receive rows pass |
 | D. transmit | relays checked over SWD with no key-up; then at the lowest power, the stock first and ours after, each key-up with the owner's OK: power per band, each trip, the tuner, the sweep | owner there for every key-up, about 3 sessions | the TX rows pass |
 | E. candidate | a build from tagged commits, the stick file with its SHA-256, source archives of both repositories, the must-pass set run on that exact file (steps: `docs/release-checklist.md`) | coordinator; the owner's OK to flash it | every must-pass row passes |
-| F. testers | the candidate and its source to 5 to 10 owners from the interest, for 1 to 2 weeks; each bug becomes a test row | the owner picks them | no open bug that bricks, loses settings or keys TX wrongly |
+| F. testers | the candidate and its source to 5 to 10 owners from the interest, for 1 week (the owner, 21 Dec 2026); each bug becomes a test row | the owner picks them | no open bug that bricks, loses settings or keys TX wrongly |
 | G. public | a name, public repositories or a source mirror, README, install and back-to-stock guide, known issues, a bug form, the post | the owner's word (`LAUNCH.md`) | the owner says go |
 
 ## Agent jobs for Beta 1, in order
@@ -85,8 +85,8 @@ Later betas: updates by cable from the web app (device test 1 decides); Bluetoot
 The owner, 3 Dec 2026: "push daily updates on the github after release until the project is stabilized".
 - Each day with changes: the source pushed and a beta build published, after the merge check and the no-key-up device rows pass on our radio. A TX path change waits for its TX test with the owner there. No update on a day without changes. Every build with its source and SHA-256 (GPLv3).
 - A daily routine, set up at release, does the build, the checks and the notes; testers' bug reports become test rows.
-- Stable, as proposed: 2 weeks with no bug that bricks, loses settings or keys TX wrongly. Then releases go back to `RELEASE.md`'s pace, one per finished feature.
+- Stable: 1 week with no bug that bricks, loses settings or keys TX wrongly (the owner, 21 Dec 2026, in place of the 2 weeks proposed here). Then releases go back to `RELEASE.md`'s pace, one per finished feature.
 
 ## When
 
-No date until the first key-ups on our build. (A labelled guess of the timing stood here until 8 Dec 2026; removed under the never-guess rule.)
+1.0 is aimed at 31 Dec 2026, after the 1-week clean window above (the owner, 21 Dec 2026). Power steps 26-30 go into 1.0 only after Aram's harmonics check (the owner, 21 Dec 2026). Until 21 Dec this section said there was no date until the first key-ups on our build.
