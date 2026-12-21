@@ -21,8 +21,10 @@
 #include "pmr171_mainview_glue.h"
 #include "pmr171_uiapps_glue.h"
 #include "pmr171_uimodes_glue.h"
+#include "pmr171_txcarrier_glue.h"
 #include "pmr171_modekey_glue.h"
 #include "pmr171_version.h"
+#include "pmr171_meters_glue.h"   /* meter-fit-4: Pmr171Meters_SwrGateW */
 #endif
 #ifdef PMR171_BOARD
 #include "pmr171_expander_glue.h"
@@ -73,6 +75,7 @@
 #include "pmr171_vox_glue.h"
 #include "pmr171_ft8_glue.h"
 #include "pmr171_aprs_glue.h"
+#include "pmr171_keyer_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_dec_glue.h"
 #include "pmr171_gps_glue.h"
@@ -2888,6 +2891,13 @@ static void UiDriver_UpdateLcdFreq(uint32_t dial_freq, uint16_t color, uint16_t 
 	}
 
 	// Handle frequency display offset in "CW RX" modes
+#ifdef PMR171_BOARD
+	// fix-130-1 (Aram's review of #130, point 1): the dial in every offset mode, where the carrier goes out
+	if(ts.dmod_mode == DEMOD_CW)
+	{
+		disp_freq += Pmr171TxCarrier_CwShownOffset();
+	}
+#else
 	if(ts.dmod_mode == DEMOD_CW)	 		// In CW mode?
 	{
 		switch(ts.cw_offset_mode)
@@ -2906,6 +2916,7 @@ static void UiDriver_UpdateLcdFreq(uint32_t dial_freq, uint16_t color, uint16_t 
 			break;
 		}
 	}
+#endif
 
     uint16_t       pos_y_loc;
     uint16_t       pos_x_loc;
@@ -5272,7 +5283,11 @@ static void UiDriver_HandleTXMeters()
 
 		if(ts.tx_meter_mode == METER_SWR)
 		{
+#ifdef PMR171_BOARD
+			if(Pmr171Meters_SwrGateW() >= SWR_MIN_CALC_POWER)	// meter-fit-4: the stock's watts, not the curve's shown watts
+#else
 			if(swrm.fwd_pwr >= SWR_MIN_CALC_POWER)	 		// is the forward power high enough for valid VSWR calculation?
+#endif
 			{
 				// (Do nothing/freeze old data if below this power level)
 				if(swrm.vswr_dampened < 1)	// initialize averaging if this is the first time (e.g. VSWR <1 = just returned from RX)
@@ -8300,6 +8315,7 @@ void UiDriver_TaskHandler_MainTasks()
 #endif
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
 	Pmr171Aprs_Tick();  // APRS: the beacon's turn, a send's key-up, its end
+	Pmr171Keyer_Tick(); // the voice keyer: its stops, its key-up's outcome, a clip's end, a loop's gap
 	Pmr171Ft8_Tick();   // FT8/FT4: the audio ring into the decoder, one bounded slice of a decode a pass
 	Pmr171Gps_Tick();   // GPS: the receive ring into the NMEA parser, the clock from GPS UTC
 	Pmr171Dec_Tick();   // NavTex, DSC, Feld Hell: a bounded slice of the audio ring into the decoder, one DECODE out
