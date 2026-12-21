@@ -10,7 +10,7 @@ frames), prints one summary line and appends it to DIR/summary.txt. Exit 0 pass,
 loud line), 3 refused before anything was sent, 4 skipped (a gate the firmware doesn't answer: R11).
 
 Every frame and command is checked on the bytes that go out (cat_guard, link_guard, raw_guard, rig_guard):
-the plan's never-sent commands (power off, model, region and calibration writes, channel writes and wipes,
+the plan's never-sent commands (power off, model, region and calibration writes, channel writes and wipes (but R19's, to one channel it read as empty),
 keys, firmware update, CW practice 0x34, VOX) are not on any allowlist. Key-up commands pass only with --tx,
 and the TX rows (section 4) refuse to start without --tx and --elf. Before each key-up a TX row reads back:
 TX off (CAT 0x0B d0 and the probe), the TX timer on (40-60 s by SET_GET), the step it set (link STATE and the
@@ -177,7 +177,7 @@ def raw_guard(data: bytes) -> None:
 LINK_ALWAYS = {T.HELLO, T.BYE, T.PING, T.PONG, T.STATE_GET, T.MENU_READ, SET_DESC, T.SET_GET}
 
 
-def link_guard(data: bytes, tx: bool) -> int:
+def link_guard(data: bytes, tx: bool, spare=frozenset()) -> int:
     """The type of a link frame the runner may send, or Refused."""
     if len(data) < 8 or data[:2] != rx.SYNC:
         raise Refused("not a link frame")
@@ -199,6 +199,17 @@ def link_guard(data: bytes, tx: bool) -> int:
         return mtype
     if mtype == T.SET_VALUE and len(p) >= 2 and struct.unpack_from("<H", p)[0] in {ITEM + s for s in (*TX_ITEMS.values(), *RX_ITEMS.values())}:
         return mtype
+    if mtype == SET_STEP and len(p) == 3 and struct.unpack_from("<H", p)[0] in {ITEM + s for s in RX_ITEMS.values()} \
+            and p[2] in (0x01, 0xFF):
+        return mtype                         # R17: one step up or down on a receive row
+    if mtype == TIME_SET and len(p) == 10 or mtype == MEM_GET and len(p) == 2 or mtype == CHAN_READ and len(p) == 4 \
+            or mtype == CHAN_INFO_GET and not p:
+        return mtype                         # R18, R19: TIME_SET and the channel reads
+    if mtype in (MEM_SET, CHAN_SET):
+        if len(p) >= 2 and struct.unpack_from("<H", p)[0] in spare and (
+                mtype == MEM_SET and len(p) >= 15 or mtype == CHAN_SET and chan_set_ok(p)):
+            return mtype
+        raise Refused("channel writes go only to R19's spare channel, read empty first, with CHAN_TAGS only")
     if mtype == T.PTT and len(p) == 1 and p[0] == 0:
         return mtype                         # PTT off: always allowed
     if mtype == T.PTT and len(p) == 1 and p[0] == 1:
@@ -299,6 +310,26 @@ class Cat:
                     return d
         return None
 
+    def spectrum(self, timeout=1.0):
+        """CAT 0x39: (the 512 points, CRC good) of its reply, or (None, False). The reply's LEN is 0, so _frames
+        can't read it (cat_proto.h:28-33); a second one left in the buffer counts as a bad frame there."""
+        out = cat_frame(0x39)
+        cat_guard(out, self.tx)
+        if self.only is not None and 0x39 not in self.only:
+            raise Refused("CAT 0x39 is not on this row's list")
+        self.port.write(out)
+        self._note("out", 0x39, b"")
+        head, end = CAT_SYNC + b"\x00\x39", self.clock() + timeout
+        while True:
+            i = self.buf.find(head)
+            if i >= 0 and len(self.buf) >= i + SPEC_FRAME:
+                f, self.buf = self.buf[i:i + SPEC_FRAME], self.buf[i + SPEC_FRAME:]
+                self._note("in", 0x39, f[4:])
+                return f[6:6 + SPEC_POINTS], cat_crc(f[4:-2]) == struct.unpack(">H", f[-2:])[0]
+            if self.clock() >= end:
+                return None, False
+            self.buf += self.port.read(min(0.05, max(0.0, end - self.clock())))
+
     def send_raw(self, data):
         raw_guard(data)
         self.port.write(data)
@@ -326,6 +357,7 @@ class Link(rx.Link):
     def __init__(self, port, log, tx=False, clock=time.monotonic, run_t0=None):
         super().__init__(port, log, clock)
         self.tx, self.run_t0 = tx, self.t0 if run_t0 is None else run_t0
+        self.spare = frozenset()         # R19: the one channel index a write may go to
 
     def _note(self, way, mtype, seq, p):
         self.log.write(json.dumps({"t": round(self.clock() - self.t0, 3), "run_t": round(self.clock() - self.run_t0, 3),
@@ -334,7 +366,7 @@ class Link(rx.Link):
     def send(self, mtype, payload=b""):
         self.seq = (self.seq + 1) & 0xFF
         data = frame(mtype, self.seq, payload)
-        link_guard(data, self.tx)
+        link_guard(data, self.tx, self.spare)
         self._note("out", mtype, self.seq, payload)
         self.port.write(data)
         return self.seq
@@ -2385,7 +2417,261 @@ def row_R15(ctx):
     return good and ctx.fails == 0, f"rigctl G TOGGLE: exit {rc}, {'unchanged' if good else 'see the CSV'}"
 
 
-ROWS = {"R13": row_R13, "R14": row_R14, "R15": row_R15, "R10": row_R10, "R11": row_R11, "R12": row_R12, "R9": row_R9, "R1": row_R1, "R2": row_R2, "R3": row_R3, "R4": row_R4, "R7": row_R7, "R8": row_R8, "L1": row_L1,
+# --- R16-R19: the remote-ctl plan's last receive-only gaps (CAT 0x39; link settings, pushes, TIME_SET, channels) ---
+# Not here: CAT 0x27, 0x53, 0x66 and broadcast FM 0x02-0x05 (R12 sends them); TUNER_MEM and TUNER_MEM_CLEAR (no such
+# link message: firmware/oproto/oproto.h has TUNER_STATE alone, and the tuner's memory is EEPROM ids 571-618, written
+# by the tuner glue only); scan (no link or CAT message starts one: the radio's channel keys do, CUI_A_SCAN_MEM and
+# CUI_A_SCAN_BAND in pmr171_chanui_glue.c; docs/protocol.md has none).
+SPEC_POINTS, SPEC_FRAME = 512, 520      # 0x39's USB reply: A5 x4, 00, 39, 512 points, CRC (cat_proto.h:28-33)
+MENU_ITEM, MENU_END, SET_STEP, SET_DESC_R = 0x81, 0x82, 0x85, 0x88          # firmware/oproto/oproto.h:49-50
+MEM_GET, MEM, MEM_SET = 0x60, 0x61, 0x62
+CHAN_INFO_GET, CHAN_INFO, CHAN_READ, CHAN, CHAN_END, CHAN_SET = 0x63, 0x64, 0x65, 0x66, 0x67, 0x6C
+HOP_STATE, CRYPT_STATE, TIME_SET, TUNER_STATE = 0xA4, 0xA5, 0xA6, 0xA8
+PUSHES = {TUNER_STATE: (23, 7), HOP_STATE: (20, 18), CRYPT_STATE: (19, 16)}   # type: (capability bit, length)
+HOP_RATES = {1, 2, 4, 5, 8, 10, 20, 25, 40, 50}
+STEP_ITEM, LIST_ITEM = RX_ITEMS["hp_vol"], RX_ITEMS["agc"]    # R17: a number row (step 2) and a list row (settings.c)
+CHAN_TAGS = {0x01, 0x02, 0x03, 0x08, 0x0C}    # R19's CHAN_SET: RX, TX, mode, name, flags; never raw 0x7F
+CF_TX_OFF = 0x02                              # tag 0x0C bit 1: TX off on the channel R19 writes
+SPARE_TRIES = 16                              # R19 looks for an empty channel from the top down, this many at most
+R19_NAME = b"R19"
+MEM_FMT = "<HBIIBHB"                          # MEM: index, flags, RX, TX, mode, tone, name length; then the name
+
+
+def chan_set_ok(p):
+    """CHAN_SET's tags: only CHAN_TAGS, each whole."""
+    o = 2
+    while o < len(p):
+        if o + 2 > len(p) or p[o] not in CHAN_TAGS or o + 2 + p[o + 1] > len(p):
+            return False
+        o += 2 + p[o + 1]
+    return True
+
+
+def chan_tags(p):
+    """CHAN's index and its tags, {tag: value bytes}."""
+    idx, o, tags = struct.unpack_from("<H", p)[0], 2, {}
+    while o + 2 <= len(p):
+        tags[p[o]] = p[o + 2:o + 2 + p[o + 1]]
+        o += 2 + p[o + 1]
+    return idx, tags
+
+
+def chan_empty(tags):
+    return tags is not None and int.from_bytes(tags.get(0x01, b"\0"), "little") == 0
+
+
+def chan_read(k, i):
+    """One channel's tags by CHAN_READ i 1, or None if no CHAN for i came before CHAN_END."""
+    k.take(CHAN)
+    k.request(CHAN_READ, struct.pack("<HH", i, 1), {CHAN_END})
+    return next((t for j, t in (chan_tags(p) for p in k.take(CHAN)) if j == i), None)
+
+
+def mem_parse(p):
+    v = struct.unpack_from(MEM_FMT, p)
+    return v[:6] + (bytes(p[15:15 + v[6]]),)
+
+
+def mem_get(k, i):
+    return mem_parse(k.request(MEM_GET, struct.pack("<H", i), {MEM}))
+
+
+def push_ok(t, p):
+    """A TUNER_STATE, HOP_STATE or CRYPT_STATE push: its length and fields in range (docs/protocol.md 0xA4-0xA8)."""
+    if len(p) < PUSHES[t][1]:
+        return False
+    if t == TUNER_STATE:
+        st, band, _, _, end = struct.unpack_from("<BBHHB", p)
+        return st <= 2 and (band < 12 or band == 0xFF) and end <= 20
+    if t == HOP_STATE:
+        on, rate, nch, src, syn = struct.unpack_from("<BBHBB", p)
+        return on <= 1 and (rate in HOP_RATES or not on and rate == 0) and nch <= 1000 and src <= 4 and syn <= 1
+    on, slot, _, last = struct.unpack_from("<BBHB", p)
+    return on <= 1 and slot <= 3 and last <= 6
+
+
+def push_rows(ctx, k, when):
+    ok = n = 0
+    for t, (bit, ln) in PUSHES.items():
+        if not (ctx.caps or 0) >> bit & 1:
+            ctx.rec("link", f"0x{t:02X} pushed {when}", "", "", None, f"capability bit {bit} not listed: not checked")
+            continue
+        got = k.take(t)
+        good = bool(got) and all(push_ok(t, p) for p in got)
+        ok, n = ok + bool(ctx.rec("link", f"0x{t:02X} pushed {when}: length {ln}, fields in range", "",
+                                  " ".join(p.hex() for p in got) or "none", good)), n + 1
+    return ok, n
+
+
+def row_R16(ctx):
+    """CAT 0x39 spectrum request, --count times (5): each answered by one 520-byte frame (A5 x4, LEN 0, 0x39, 512
+    points, CRC-16 over the 514 bytes from the LEN: cat_spectrum_frame), CRC good, no second frame (the CAT reader's
+    bad-frame count stays put through a 0x0B after it), and 0x0B's TX off and VFO A unchanged."""
+    ok = n = 0
+    with ctx.cat() as c:
+        s0 = c.status()
+        for i in range(ctx.a.count or 5):
+            bad0 = c.bad
+            pts, crc = c.spectrum()
+            s = c.status()
+            more = c.bad - bad0
+            good = pts is not None and len(pts) == SPEC_POINTS and crc and more == 0 and s["tx"] == 0 \
+                and s["fa"] == s0["fa"]
+            got = "none" if pts is None else f"{len(pts)} points {min(pts)}-{max(pts)}, CRC {'good' if crc else 'bad'}"
+            ok, n = ok + bool(ctx.rec("cat", "0x39 spectrum: 512 points, CRC, one frame; 0x0B TX off, VFO A", i + 1,
+                                      f"{got}, {more} more; {s['tx']} {s['fa']}", good)), n + 1
+    return ok == n and ctx.fails == 0, f"{ok}/{n} spectrum requests answered by one good frame"
+
+
+def row_R17(ctx):
+    """The link's settings messages no other row sends: MENU_READ 0 5 (MENU_ITEMs, then MENU_END whose next is the
+    items sent) and on from that next (new items, next moved on by them); SET_DESC 0 on the AGC list row (SET_DESC_R:
+    the item and from as asked, choices SET_GET's max - min + 1, a first name) and on the handset volume row (its step
+    above 0); SET_STEP +1 then -1 on that row (each SETTING one step from the last, SET_GET equal), the start value
+    back by SET_VALUE if it isn't."""
+    ok = n = 0
+    with ctx.link() as k:
+        first, seen = 0, set()
+        for count in (5, 3):
+            k.take(MENU_ITEM)
+            nxt = struct.unpack_from("<H", k.request(T.MENU_READ, struct.pack("<HH", first, count), {MENU_END}))[0]
+            items = [struct.unpack_from("<H", p)[0] for p in k.take(MENU_ITEM)]
+            good = 1 <= len(items) <= count and nxt == first + len(items) and not seen & set(items)
+            ok, n = ok + bool(ctx.rec("link", "MENU_READ: MENU_ITEMs, MENU_END next", f"{first} {count}",
+                                      f"{len(items)} items, next {nxt}", good, f"want next {first + len(items)}")), n + 1
+            first, seen = nxt, seen | set(items)
+        _, lo, hi, _ = k.setting(LIST_ITEM)
+        d = k.request(SET_DESC, struct.pack("<HH", ITEM + LIST_ITEM, 0), {SET_DESC_R})
+        item, frm, choices, _ = struct.unpack_from("<HHHi", d)
+        o = 10 + 1 + d[10] if len(d) > 10 else len(d)
+        o = o + 1 + d[o] if o < len(d) else len(d)
+        name = bytes(d[o + 1:o + 1 + d[o]]) if o < len(d) else b""
+        good = item == ITEM + LIST_ITEM and frm == 0 and choices == hi - lo + 1 and len(name) > 0
+        ok, n = ok + bool(ctx.rec("link", "SET_DESC AGC: item, from, choices, first name", hi - lo + 1,
+                                  f"{item:#x} {frm} {choices} {name!r}", good)), n + 1
+        d = k.request(SET_DESC, struct.pack("<HH", ITEM + STEP_ITEM, 0), {SET_DESC_R})
+        item, frm, choices, step = struct.unpack_from("<HHHi", d)
+        good = item == ITEM + STEP_ITEM and frm == 0 and step > 0
+        ok, n = ok + bool(ctx.rec("link", "SET_DESC handset volume: item, from, step", "",
+                                  f"{item:#x} {frm} {choices} {step}", good, "choices logged")), n + 1
+        v0, lo, hi, _ = k.setting(STEP_ITEM)
+        cur, sgn = v0, 1 if v0 + step <= hi else -1
+        try:
+            for s in (sgn, -sgn):
+                got = struct.unpack_from("<HBiii", k.request(SET_STEP, struct.pack("<Hb", ITEM + STEP_ITEM, s),
+                                                              {T.SETTING}))[2]
+                back = k.setting(STEP_ITEM)[0]
+                want = min(hi, max(lo, cur + s * max(step, 1)))
+                ok, n = ok + bool(ctx.rec("link", "SET_STEP handset volume: SETTING; SET_GET", s, f"{got}; {back}",
+                                          got == want and back == got, f"want {want}")), n + 1
+                cur = back
+        finally:
+            if cur != v0:
+                cur = k.setting(STEP_ITEM, v0)[0]
+            ctx.rec("link", "handset volume restored", v0, cur, cur == v0)
+    return ok == n and ctx.fails == 0, f"{ok}/{n} menu, description and step checks, the volume restored"
+
+
+def row_R18(ctx):
+    """The link's pushes and TIME_SET: TUNER_STATE, HOP_STATE and CRYPT_STATE (each where HELLO_ACK lists its bit),
+    pushed after HELLO and again on taking control, each its length with its fields in range; TIME_SET refused
+    listen-only (an ERROR); in control TIME_SET (the host's UTC, the round trip of a PING) gets no ERROR in 1 s and
+    STATE still answers, the HOP_STATE pushes after it logged. The link can't read the radio's time base, so TIME_SET
+    is not undone: it leaves the host's UTC there."""
+    ok = n = 0
+    with ctx.link(control=False) as k:
+        k.pump(1.0)
+        a, b = push_rows(ctx, k, "after HELLO")
+        ok, n = ok + a, n + b
+        try:
+            k.request(TIME_SET, struct.pack("<QH", int(time.time() * 1000), 0), set(), timeout=1.0)
+            err = None
+        except RadioRefused as e:
+            err = e
+        except LinkLost:
+            err = None
+        ok, n = ok + bool(ctx.rec("link", "TIME_SET listen-only: ERROR", "", str(err or "none"), err is not None)), n + 1
+    with ctx.link() as k:
+        k.pump(1.0)
+        a, b = push_rows(ctx, k, "on taking control")
+        ok, n = ok + a, n + b
+        t = ctx.clock()
+        k.request(T.PING, struct.pack("<I", 0x52313800), {T.PONG})
+        rtt = min(0xFFFF, int((ctx.clock() - t) * 1000))
+        k.take(T.ERROR)
+        k.send(TIME_SET, struct.pack("<QH", int(time.time() * 1000), rtt))
+        end = ctx.clock() + 1.0
+        while ctx.clock() < end:
+            k.pump(0.25)
+        errs = [p.hex() for p in k.take(T.ERROR) if len(p) >= 2 and p[1] == TIME_SET]
+        st = k.state()
+        hop = [p.hex() for p in k.take(HOP_STATE)]
+        ok, n = ok + bool(ctx.rec("link", "TIME_SET in control: no ERROR in 1 s, STATE answers", rtt,
+                                  f"{' '.join(errs) or 'no ERROR'}; STATE {st['rx_hz']}", not errs,
+                                  f"round trip {rtt} ms; HOP_STATE after: {' '.join(hop) or 'none'}")), n + 1
+    return ok == n and ctx.fails == 0, f"{ok}/{n} push and TIME_SET checks"
+
+
+def row_R19(ctx):
+    """Channels, written only to a spare: CHAN_INFO (count, name length, fields); from the top channel down (16 at
+    most), the first that CHAN_READ and MEM_GET both read as empty is the spare, else nothing is written. MEM_SET
+    there (in use, STATE's RX frequency and mode, no tone, name "R19"): MEM as stored, MEM_GET and CHAN_READ equal;
+    MEM_SET not in use: MEM_GET and CHAN_READ empty. CHAN_SET (RX, TX, and the mode, name and TX-off flag where
+    CHAN_INFO lists them): CHAN as stored and CHAN_READ equal; CHAN_SET RX 0: CHAN_READ and MEM_GET empty. Only the
+    spare's index passes link_guard's write check, and the spare is cleared after, whatever failed."""
+    ok = n = 0
+    with ctx.link() as k:
+        count, name_max, _, fields = struct.unpack_from("<HBBI", k.request(CHAN_INFO_GET, b"", {CHAN_INFO}))
+        st = k.state()
+        hz, mode = st["rx_hz"], st["mode"]
+        spare = None
+        for i in range(count - 1, max(-1, count - 1 - SPARE_TRIES), -1):
+            if chan_empty(chan_read(k, i)) and not mem_get(k, i)[1] & 1:
+                spare = i
+                break
+        ctx.rec("link", "spare: CHAN_READ and MEM_GET empty", "", "none" if spare is None else spare,
+                spare is not None, f"{count} channels, from {count - 1} down, {SPARE_TRIES} at most")
+        if spare is None:
+            return False, f"no empty channel in the top {SPARE_TRIES}: nothing written"
+        k.spare = frozenset({spare})
+        name = R19_NAME[:min(name_max, 16)]
+        try:
+            want = (spare, 1, hz, hz, mode, 0, name)
+            a = mem_parse(k.request(MEM_SET, struct.pack(MEM_FMT, spare, 1, hz, hz, mode, 0, len(name)) + name, {MEM}))
+            g, c = mem_get(k, spare), chan_read(k, spare) or {}
+            good = a == want and g == want and int.from_bytes(c.get(0x01, b""), "little") == hz
+            ok, n = ok + bool(ctx.rec("link", "MEM_SET: MEM, MEM_GET, CHAN_READ RX", f"{spare} {hz} {mode}",
+                                      f"{a[1:5]} {g[1:5]} {c.get(0x01, b'').hex()}", good)), n + 1
+            k.request(MEM_SET, struct.pack(MEM_FMT, spare, 0, 0, 0, 0, 0, 0), {MEM})
+            g, c = mem_get(k, spare), chan_read(k, spare)
+            ok, n = ok + bool(ctx.rec("link", "MEM_SET not in use: MEM_GET, CHAN_READ empty", spare,
+                                      f"flags {g[1]}, RX {'' if c is None else c.get(0x01, b'').hex()}",
+                                      not g[1] & 1 and chan_empty(c))), n + 1
+            tags = {0x01: struct.pack("<I", hz), 0x02: struct.pack("<I", hz)}
+            for t, v in ((0x03, bytes([mode])), (0x08, name), (0x0C, bytes([CF_TX_OFF]))):
+                if fields >> t & 1:
+                    tags[t] = v
+            body = struct.pack("<H", spare) + b"".join(bytes([t, len(v)]) + v for t, v in sorted(tags.items()))
+            j, a = chan_tags(k.request(CHAN_SET, body, {CHAN}))
+            c = chan_read(k, spare) or {}
+            good = j == spare and all(a.get(t) == v and c.get(t) == v for t, v in tags.items())
+            ok, n = ok + bool(ctx.rec("link", "CHAN_SET: CHAN, CHAN_READ equal", body[2:].hex(),
+                                      f"{''.join(bytes([t, len(v)]).hex() + v.hex() for t, v in sorted(c.items()))}",
+                                      good, "tags " + ",".join(f"{t:#x}" for t in sorted(tags)))), n + 1
+            k.request(CHAN_SET, struct.pack("<HBBI", spare, 0x01, 4, 0), {CHAN})
+            c, g = chan_read(k, spare), mem_get(k, spare)
+            ok, n = ok + bool(ctx.rec("link", "CHAN_SET RX 0: CHAN_READ, MEM_GET empty", spare,
+                                      f"RX {'' if c is None else c.get(0x01, b'').hex()}, flags {g[1]}",
+                                      chan_empty(c) and not g[1] & 1)), n + 1
+        finally:
+            k.request(MEM_SET, struct.pack(MEM_FMT, spare, 0, 0, 0, 0, 0, 0), {MEM})
+            c, g = chan_read(k, spare), mem_get(k, spare)
+            ctx.rec("link", "spare cleared", spare, f"flags {g[1]}", chan_empty(c) and not g[1] & 1)
+            k.spare = frozenset()
+    return ok == n and ctx.fails == 0, f"{ok}/{n} channel writes and reads on spare {spare}, cleared"
+
+
+ROWS = {"R16": row_R16, "R17": row_R17, "R18": row_R18, "R19": row_R19, "R13": row_R13, "R14": row_R14, "R15": row_R15, "R10": row_R10, "R11": row_R11, "R12": row_R12, "R9": row_R9, "R1": row_R1, "R2": row_R2, "R3": row_R3, "R4": row_R4, "R7": row_R7, "R8": row_R8, "L1": row_L1,
         "L2": row_L2, "L3": row_L3, "L6": row_L6, "L7": row_L7, "L8": row_L8,
         "R5": row_R5, "R6": row_R6, "L4": row_L4, "L5": row_L5,
         "T1": row_T1, "T2": row_T2, "T3": row_T3, "T4": row_T4, "T5": row_T5, "X": row_X}

@@ -137,3 +137,16 @@ Row X (`tools/usbctl/usbctl.py X --tx --elf ELF`) runs item 1's FM key-ups this 
 | R15 | `rigctl G TOGGLE` | rigctl's answer; 0x0B d3-d11 | the answer is "Feature not available" and A, B and the VFO are unchanged |
 
 Run: `python3 tools/usbctl/usbctl.py R13 --run RUN/R13 --elf ELF`, then `R14 --run RUN/R14`, `R15 --run RUN/R15` (RUN a new folder; `--elf` the running image's ELF, optional).
+
+## R16-R19: the plan's last receive-only gaps (CAT 0x39, the link's settings, pushes, TIME_SET and channels; never key)
+
+| Row | Sends | Reads back | Pass |
+|---|---|---|---|
+| R16 | CAT 0x39, 5 times (`--count`) | the 520-byte reply (LEN 0, 512 points, CRC); 0x0B | each answered by one frame, CRC good, no second; TX off, VFO A unchanged |
+| R17 | link MENU_READ 0 5, then from its next; SET_DESC on AGC (375) and handset volume (488); SET_STEP +1, -1 on 488 | MENU_ITEM, MENU_END, SET_DESC_R, SETTING, SET_GET | next is first plus the items sent; AGC's choices are max - min + 1, with a first name; the volume's step above 0; each SET_STEP moves one step; the start volume back |
+| R18 | HELLO listen-only, then with control; TIME_SET in each (the host's UTC, a PING's round trip) | TUNER_STATE, HOP_STATE, CRYPT_STATE pushes; ERROR; STATE | each push whose bit HELLO_ACK lists comes, its length and fields in range; TIME_SET refused listen-only; in control no ERROR in 1 s and STATE answers. TIME_SET is not undone: the link can't read the radio's time base |
+| R19 | CHAN_INFO_GET; CHAN_READ and MEM_GET from the top channel down (16 at most) for a spare empty on both; MEM_SET and CHAN_SET there, each then cleared | MEM, CHAN, CHAN_READ, MEM_GET | write then read equal on both paths; each clear reads empty; the spare cleared after, whatever failed; `link_guard` passes a write to that index only |
+
+Not rows: CAT 0x27, 0x53, 0x66 and broadcast FM 0x02-0x05 (R12 sends them already, so the plan's "gap" there is out of date); TUNER_MEM and TUNER_MEM_CLEAR (no such link message: `firmware/oproto/oproto.h` has TUNER_STATE alone, and the tuner's memory is EEPROM ids 571-618, written by the tuner glue only); scan (no link or CAT message starts one: the radio's channel keys do, `CUI_A_SCAN_MEM` and `CUI_A_SCAN_BAND` in `pmr171_chanui_glue.c`).
+
+Run: `python3 tools/usbctl/usbctl.py R16 --run RUN/R16`, then `R17 --run RUN/R17`, `R18 --run RUN/R18`, `R19 --run RUN/R19` (RUN a new folder; none needs `--elf`).

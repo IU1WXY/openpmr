@@ -55,6 +55,8 @@ class FakeRadio:
         self.nr, self.nb, self.filt, self.model, self.ident = False, False, 2, 3, b"OPMR\x01"   # R11, R12
         self.span, self.band_ignored, self.span_inverted, self.toggle_acts = 2, False, False, False   # R13-R15
         self.hms, self.resets, self.down_until, self.never_back, self.level_fault = (12, 0, 0), 0, 0.0, False, False
+        self.push_on, self.control, self.time_set, self.faults = False, False, None, set()   # R16-R19
+        self.chans = {19: [145000000, 145000000, 6, b"TOP", 0]}   # R19: the top channel in use, 18 empty
 
     # --- TX
     def key(self, src):
@@ -142,6 +144,8 @@ class FakeRadio:
                 self.on_cat(f[5], f[6:-2])
 
     def on_cat(self, cmd, d):
+        if cmd == 0x39:
+            return self.spectrum()
         if cmd == 0x0B:
             return self.cat_reply(0x0B, self.status())
         if cmd == 0x2E:
@@ -231,6 +235,30 @@ class FakeRadio:
             i += 1 + U.RIG_ARGS[c]
         return U.subprocess.CompletedProcess(argv, 0, "\n".join(out) + "\n", "\n".join(err))
 
+    def push_states(self):
+        if self.push_on:
+            self.push(U.TUNER_STATE, bytes([0, 3]) + struct.pack("<HHB", 0, 0, 0))
+            self.push(U.HOP_STATE, bytes([0, 0]) + struct.pack("<HBBQI", 0, 0, 0, 0, 0))
+            self.push(U.CRYPT_STATE, bytes([0, 0]) + struct.pack("<HBHBII", 0, 0, 0, 0, 0, 0))
+
+    def spectrum(self):
+        f = U.CAT_SYNC + b"\x00\x39" + bytes(range(256)) * 2
+        crc = U.cat_crc(f[4:]) ^ (1 if "spec_bad_crc" in self.faults else 0)
+        self.out += (f + struct.pack(">H", crc)) * (2 if "spec_twice" in self.faults else 1)
+
+    def mem(self, i):
+        c = self.chans.get(i)
+        if c is None:
+            return struct.pack(U.MEM_FMT, i, 0, 0, 0, 0, 0, 0)
+        return struct.pack(U.MEM_FMT, i, 1, c[0], c[1], c[2], 0, len(c[3])) + c[3]
+
+    def chan(self, i):
+        c = self.chans.get(i)
+        if c is None:
+            return struct.pack("<HBBI", i, 1, 4, 0)
+        return (struct.pack("<HBBIBBIBBB", i, 1, 4, c[0], 2, 4, c[1], 3, 1, c[2]) + bytes([8, len(c[3])]) + c[3]
+                + bytes([12, 1, c[4]]))
+
     def state(self):
         return struct.pack("<IIBBHHBhh", self.fa, self.fa, U.CAT_TO_LINK.get(self.ma, 6), 0, 2400, 0, self.step,
                            self.rit, self.xit)
@@ -241,8 +269,11 @@ class FakeRadio:
         if m == T.HELLO:
             self.link_mode = True
             r(T.HELLO_ACK, struct.pack("<BBHBBIB", 1, 6, 1024, 1, 0, self.caps, 0))
+            self.push_states()
         elif m == T.CONTROL:
+            self.control = True
             r(T.ACCESS, bytes([2, 0]))
+            self.push_states()
         elif m == T.STATE_GET:
             r(T.STATE, self.state())
         elif m == T.STATE_SET:
@@ -295,6 +326,59 @@ class FakeRadio:
             for i in range(2):
                 r(U.LOG_REC, struct.pack("<I", i))
             r(U.LOG_END, b"")
+        elif m == T.PING:
+            r(T.PONG, p[:4])
+        elif m == T.MENU_READ:
+            first, count = struct.unpack_from("<HH", p)
+            last = min(first + count, 40)
+            for i in range(first, last):
+                r(U.MENU_ITEM, struct.pack("<HHBBB", 0x1000 + i, 0, 1, 0, 1) + b"x")
+            r(U.MENU_END, struct.pack("<H", last + ("menu_next_off" in self.faults)))
+        elif m == U.SET_DESC:
+            item, frm = struct.unpack_from("<HH", p)
+            choices, step = {U.ITEM + 375: (6, 1), U.ITEM + 488: (0, 2)}.get(item, (0, 0))
+            r(U.SET_DESC_R, struct.pack("<HHHi", item, frm, choices, step) + b"\x00\x04help"
+              + b"\x04Slow" * choices)
+        elif m == U.SET_STEP:
+            store, steps = struct.unpack_from("<Hb", p)
+            s = self.settings[store - U.ITEM]
+            step = (2 if store - U.ITEM == 488 else 1) * (2 if "step_double" in self.faults else 1)
+            s[0] = min(s[2], max(s[1], s[0] + steps * step))
+            r(T.SETTING, struct.pack("<HBiiiB", store, 1, s[0], s[1], s[2], 0))
+        elif m == U.TIME_SET:
+            if not self.control and "time_set_listen" not in self.faults:
+                r(T.ERROR, bytes([6, m, seq, 0]))
+            elif self.control:
+                self.time_set = struct.unpack("<QH", p)
+        elif m == U.CHAN_INFO_GET:
+            r(U.CHAN_INFO, struct.pack("<HBBI", 20, 16, 0, sum(1 << t for t in (1, 2, 3, 8, 12))) + bytes(20))
+        elif m == U.CHAN_READ:
+            first, count = struct.unpack_from("<HH", p)
+            for i in range(first, min(first + count, 20)):
+                r(U.CHAN, self.chan(i))
+            r(U.CHAN_END, struct.pack("<H", min(first + count, 20)))
+        elif m == U.MEM_GET:
+            r(U.MEM, self.mem(struct.unpack_from("<H", p)[0]))
+        elif m == U.MEM_SET:
+            i, flags, rx, tx, mode, tone, nl = struct.unpack_from(U.MEM_FMT, p)
+            if flags & 1:
+                self.chans[i] = [rx, tx, mode, bytes(p[15:15 + nl]), 0]
+            else:
+                self.chans.pop(i, None)
+            r(U.MEM, self.mem(i))
+        elif m == U.CHAN_SET:
+            i, tags = U.chan_tags(p)
+            if 1 in tags and int.from_bytes(tags[1], "little") == 0:
+                if "chan_no_clear" not in self.faults:
+                    self.chans.pop(i, None)
+            else:
+                c = self.chans.get(i, [0, 0, 6, b"", 0])
+                for t, k in ((1, 0), (2, 1)):
+                    if t in tags:
+                        c[k] = int.from_bytes(tags[t], "little")
+                c[2], c[3], c[4] = tags.get(3, bytes([c[2]]))[0], tags.get(8, c[3]), tags.get(12, bytes([c[4]]))[0]
+                self.chans[i] = c
+            r(U.CHAN, self.chan(i))
         elif m == T.BYE:
             self.unkey("link")
 
@@ -305,7 +389,7 @@ class FakeRadio:
         elif self.cat_close_unkeys:
             self.unkey("cat")
         self.link_mode, self.meters, self.out, self.cat_buf = False, False, bytearray(), b""
-        self.subs = {}
+        self.subs, self.control = {}, False
         self.dec = U.rx.Decoder()
 
 
@@ -1170,3 +1254,45 @@ def test_band_span_toggle_rows_catch_faults(rig, fault):
     row = {"band_ignored": "R13", "span_inverted": "R14", "toggle_acts": "R15"}[fault]
     code, out = run(row, "--paths", "cat,link,rig")
     assert code != 0 and out.startswith(row + " FAIL"), out
+
+
+# --- R16-R19: CAT 0x39, the link's settings, pushes, TIME_SET and channels
+def test_r16_r19_guards():
+    assert U.link_guard(U.frame(U.SET_STEP, 1, struct.pack("<Hb", U.ITEM + 488, 1)), tx=False) == U.SET_STEP
+    for p in (struct.pack("<Hb", U.ITEM + 169, 1), struct.pack("<Hb", U.ITEM + 488, 2)):
+        with pytest.raises(U.Refused):
+            U.link_guard(U.frame(U.SET_STEP, 1, p), tx=False)
+    chan, mem = struct.pack("<HBBI", 7, 1, 4, 145000000), struct.pack(U.MEM_FMT, 7, 1, 1, 1, 6, 0, 0)
+    for m, p in ((U.CHAN_SET, chan), (U.MEM_SET, mem)):
+        for spare in ((), {8}):
+            with pytest.raises(U.Refused):
+                U.link_guard(U.frame(m, 1, p), tx=False, spare=spare)
+        assert U.link_guard(U.frame(m, 1, p), tx=False, spare={7}) == m
+    with pytest.raises(U.Refused):
+        U.link_guard(U.frame(U.CHAN_SET, 1, struct.pack("<HBBB", 7, 0x7F, 1, 0)), tx=False, spare={7})
+    for m, p in ((U.TIME_SET, bytes(10)), (U.MEM_GET, b"\x07\x00"), (U.CHAN_INFO_GET, b""), (U.CHAN_READ, bytes(4))):
+        assert U.link_guard(U.frame(m, 1, p), tx=False) == m
+
+
+def test_r16_r19_pass(rig):
+    radio, run = rig
+    radio.push_on = True
+    chans, vol = {i: list(c) for i, c in radio.chans.items()}, radio.settings[488][0]
+    for row in ("R16", "R17", "R18", "R19"):
+        code, out = run(row, "--paths", "cat,link")
+        assert code == 0 and out.startswith(row + " pass"), out
+    assert radio.chans == chans and radio.settings[488][0] == vol and radio.keyups == 0 and radio.time_set
+    sets = {struct.unpack_from("<H", p)[0] for k, m, p in radio.sent if k == "link" and m in (U.MEM_SET, U.CHAN_SET)}
+    assert sets == {18}
+
+
+@pytest.mark.parametrize("fault,row", [("spec_bad_crc", "R16"), ("spec_twice", "R16"), ("menu_next_off", "R17"),
+                                       ("step_double", "R17"), ("time_set_listen", "R18"), ("no_push", "R18"),
+                                       ("chan_no_clear", "R19")])
+def test_r16_r19_catch_faults(rig, fault, row):
+    radio, run = rig
+    radio.push_on = fault != "no_push"
+    radio.faults.add(fault)
+    code, out = run(row, "--paths", "cat,link")
+    assert code != 0 and out.startswith(row + " FAIL"), out
+    assert radio.settings[488][0] == 73 and 18 not in radio.chans
