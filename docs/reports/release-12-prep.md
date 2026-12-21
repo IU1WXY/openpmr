@@ -41,6 +41,28 @@ Brief `release-12-prep`. Docs only: no build, no radio, no tag, no release, no u
 ## Next
 Coordinator: merge decisions for the "Coming" list, then step 3 onward. Docs here must be re-read the day of the build for each `to confirm at release` comment (`grep -n 'to confirm at release' docs/public/release-notes-test12.md README.md`) and the comments removed or resolved before it is published.
 
+## Notes brought up to master again (job release-12-4, 21 Dec 2026)
+- Merge of `origin/master` (1e030df4) into this branch: one conflict, CHANGELOG.md's digital-modes section; the branch's sideband bullet was kept and its power-off bullet replaced by master's (#206 text, which covers plain DIGI and FreeDV). README and the manual merged clean.
+- Merged since the last pass: #204 (coverage recount, docs), #212 (USB test plan, docs), #202 (CONTRIBUTING: calibration figures may be shared, dumps may not; docs), #205 (manual corrections on #65: FT8, FT4 and JS8 receive decoded on 10 Dec 2026, Olivia listed once; docs), #206 (plain DIGI and FreeDV keep a sideband pick of their own, USB until the first pick; CAT with no side named and a band change that keeps DIGI start on it), #138 (a tune that runs out of time ends at its own time limit and keeps its best set; relay busy time now counts in the tune's time and keyed time).
+- Lines added or changed, from the PR bodies: the notes' sideband line and the Known issues line about plain DIGI (#206; the known issue is gone); the notes' and CHANGELOG's tuner line and the README's New in test.12 bullet (#138, #206). Not user-visible, so no line: #204, #212, #202, #205 (the manual is linked already).
+- README markers `the manual (#65) is merged` and `#133` dropped: both merged (`gh pr view`).
+- Fixed: the notes' "Coming" said #135 turns auto tune at SWR on by default at 2.0; #135's body says it stays off by default and starts only from a reading with at least 0.25 W forward. Line changed to match.
+- Not checked: the PR bodies' claims against the code. Nothing here ran on a radio.
+
+### Still to come before the tag (queued to merge 21 Dec 2026; fill in each as it merges)
+Each line below needs a notes, CHANGELOG and README line, from its PR body, once merged. Delete a line whose PR doesn't merge before the build.
+- #222 CW meter: the break-in time stays out of the key-up record's steady count (CW steady figure read a quarter to a third of the real watts; protections didn't read it).
+- #115 Tuner memory over the link: list and clear saved matches (TUNER_MEM 0xA7, TUNER_MEM_CLEAR 0xAF; the web app shows the list with clear one and clear all). Draft, stacked on #83: check its base first.
+- #160 SWR sweep calculation core: lowest point, return loss, 2:1 and 1.5:1 bandwidths; nothing calls it yet, so no user-visible line.
+- #163 Meters: the power average restarts at key-up, a failed read is dropped, a sensor that mostly fails trips; battery and temperature sensors go unknown after half their reads fail.
+- #135 Auto tune at SWR: stays off by default, starts only from a reading with at least 0.25 W forward. The notes' Coming section names it.
+- #175 Tuner: a tune stops when a split change, VFO swap or dial move puts TX on another band. Stacked on #104: check that #104 is merged.
+- #169 Meters: glue tests for #163 and a start-up battery or NTC read that is retried up to 7 pairs before "not read" starts the fan.
+- #166 SWR sweep: each point is read on its own frequency and waits for a fresh meter result; "Retune failed" and "No meter reading" end a sweep. Stacked on #163.
+- #168 Tuner: auto tune starts only after 4 results in a row (200 ms) over the setting. Stacked on #135.
+- Open and named in the notes' Coming: #196 and #197 (`tx-row hf` test rows; tools only, no user-visible line unless the notes mention test tools).
+- After they merge: re-run `grep -n 'to confirm at release'` and fix the "Coming" section; the counts in this report (99 pull requests) are the 20 Dec figure and are not redone.
+
 ## CHANGELOG "Not released yet" for test.12 (job changelog-12, 20 Dec 2026)
 - Commit: see the branch's `CHANGELOG: not released yet` commit (CHANGELOG.md and the notes). 99 pull requests merged since the tag (220 merges in all; the other 121 are not pull requests, 94 of them "Merge remote-tracking"); they give 27 lines in 6 sections (Keys 1, Transmit 12, Tuner 4, Digital 2, App 4, Tools and build 4).
 - Lines come from the diffs and reports. "Tried on the radio" appears only for: the 16 Dec power run, the false NO_SWR seen on 16 Dec (fixed, not tried since), the stock backup on a stock radio on Windows (19 Dec), and the J-Link path (15 Dec). Everything else says not tried.

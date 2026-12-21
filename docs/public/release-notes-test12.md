@@ -41,7 +41,7 @@ Transmit and protections (all <!-- TX -->):
 
 Tuner:
 
-- The stock firmware's short tuner search is the default (each inductor alone, then capacitors from the largest down, stopping within the VSWR-TUNER setting plus the stock's 5 % margin). A Tuner search setting keeps the longer search as a choice. A tune never keeps or recalls a match worse than 95 % of the SWR trip, waits for a fresh reading after each relay move, and keys only after the relays have moved.
+- The stock firmware's short tuner search is the default (each inductor alone, then capacitors from the largest down, stopping within the VSWR-TUNER setting plus the stock's 5 % margin). A Tuner search setting keeps the longer search as a choice. A tune never keeps or recalls a match worse than 95 % of the SWR trip, waits for a fresh reading after each relay move, and keys only after the relays have moved. A tune that runs out of time ends at its own time limit and keeps its best set (or bypasses); the time the relays take to move now counts in that time and in the keyed time, so a tune can only end sooner.
 - The tuner's bypass and sides now use the stock's wanted relay positions. Before, the first tick after start-up would have moved all 20 relays the wrong way.
 - The firmware image now drives the tuner's relays, which test.11 held off. Holding TUNE starts a tune at a power step measured for each band (step 8 on 160 m, 9 on 80 m, 14 on 40 and 20 m, 13 on 17 m; the lowest step where the band has no row), and the relays move only while the radio is unkeyed. The radio's own tuner is off by default. No relay has moved on a radio yet.
 - The tuner refuses a tune in FM at 2.5 kHz deviation from 28 MHz at once, before any relay moves. A tune that ends with the tuner bypassed says "Bypassed" and why, on screen and in the tuner's status.
@@ -49,7 +49,7 @@ Tuner:
 Modes and keys:
 
 - The sideband is your choice in every mode, USB by default. RTTY and PSK keep their mode on either sideband. FT8, FT4, JS8, WSPR, Olivia, NAVTEX, DSC on HF, Hellschreiber and WeFax decode on LSB too. SSTV isn't mirrored; it starts on LSB at 3845, 3735 and 7171 kHz and on USB elsewhere, and your pick is kept. CW is its own mode with no sideband choice.
-- The sideband you pick for a digital mode is kept over a power-off (plain DIGI keeps none of its own yet). FT8, FT4 and JS8 receive keeps decoding after UTC midnight when a transmission came before it.
+- The sideband you pick for a digital mode is kept over a power-off. Plain DIGI and FreeDV keep a side of their own, apart from RTTY's and PSK's: LSB or USB from the MODE key's list moves it to that side and stays in the mode. DIGI set by CAT with no side named starts on its own side. FT8, FT4 and JS8 receive keeps decoding after UTC midnight when a transmission came before it.
 - The KEYER app is in the launcher: four clip slots, received audio recorded as listen-only clips, a clip played to the speaker, and a send or a loop with a 5 s minimum gap. SEND and LOOP refuse for now: every clip is received audio, and mic recording and uploads don't exist yet.
 - The spectrum/waterfall Reference level (CAT 0x23) now moves the scope's AGC floor, so the picture can be raised or lowered.
 - Holding A/B no longer stops the main loop for 3 s, and refuses the copy while keyed or tuning. The PA error text at the TX switch no longer holds the main loop for 3 s.
@@ -69,7 +69,7 @@ Build, tools and project:
 
 ## Coming <!-- to confirm at release: each line stays only if merged before the release is built -->
 
-Open pull requests the coordinator may merge first: #135 (auto tune at SWR on by default at 2.0) and #196 and #197 (the `tx-row hf` test rows). Delete this section if none merge.
+Open pull requests the coordinator may merge first: #135 (auto tune at SWR stays off by default, and starts only from a reading with at least 0.25 W forward) and #196 and #197 (the `tx-row hf` test rows). Delete this section if none merge.
 
 ## Tried on the radio
 
@@ -104,7 +104,7 @@ Everything else under "What it brings in" is built and tested on a computer only
 - The radio's own tuner is off by default and no relay has moved on a radio. On HF, use an external tuner or a band your antenna already matches until it has. <!-- TX -->
 - Whether test.10's PA9 change fixed the current with no power out on a tester's radio is not known yet. <!-- TX -->
 - The first start after installing over the stock firmware can fail to set up OpenPMR's settings store: TX then says "TX off: no calibration loaded" and settings aren't kept. Turn the radio off and on again.
-- A knob turn from the app failed in one case in radio-check-11, and control can end during a key press sent from the app. Plain DIGI keeps no sideband pick of its own, so its side can be lost at power-off; the other digital modes keep theirs.
+- A knob turn from the app failed in one case in radio-check-11, and control can end during a key press sent from the app.
 - The S-meter isn't checked against a known signal. Noise reduction hasn't been listened to. JS8 has never decoded a real signal on the radio, and its word list is capped at 10,800 words. Some frequencies show birdies.
 - The power, SWR and S-meter trims from your radio's calibration are shown read only. <!-- TX -->
 - The app and the web app are Linux-first. [docs/manual/10-what-it-doesnt-do-yet.md](../manual/10-what-it-doesnt-do-yet.md) lists what the firmware and the apps don't do yet.
