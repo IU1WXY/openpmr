@@ -28,6 +28,8 @@ Then press "Test CAT".
 
 In fldigi's configuration, Rig Control, Hamlib: tick "Use Hamlib", Rig `Hamlib NET rigctl`, Device `127.0.0.1:4532`, then tick "PTT via Hamlib command" and press Initialize.
 
+fldigi sends nothing to Hamlib while it transmits, so the app's quiet time would end its longer transmissions. In the app, under Other programs (Hamlib), set "Unkey a quiet program after" longer than your longest fldigi transmission (5, 10 or 30 min), or Off. With Off, a key-up ends only when fldigi unkeys or disconnects or the server stops, and the radio's TX timer is the only time limit: turn it on as the backstop.
+
 ## Other programs and scripts
 
 Anything that speaks to `rigctld` works with host `127.0.0.1` and port 4532. From a shell, with Hamlib installed:
@@ -47,7 +49,7 @@ The server listens on 127.0.0.1 only, so other machines can't reach it unless so
 | `f`, `F` frequency | STATE's RX frequency; STATE_SET RX |
 | `m`, `M` mode and passband | LSB, USB, CW, AM, FM, PKTLSB (DIG-L), PKTUSB (DIG-U); the passband is the filter width (0 leaves it) |
 | `v`, `V` VFO | which VFO is in use; only that one can be picked |
-| `t`, `T` PTT | the app's own PTT, so the radio's TX lock, TX range and every protection apply. A program that disconnects while it keys the radio unkeys it. A key-up also ends when the program has sent nothing for 120 s, above the longest poll interval WSJT-X and JS8Call offer (99 s), so their WSPR and FST4W transmissions go on while they poll; the app sets no other time limit, and the radio's TX timer, when on, ends a key-up as it does any. fldigi stops polling Hamlib while it transmits, so its transmissions through the server end after 120 s. While one program holds PTT, another's `T 1` is rejected; any program's `T 0` unkeys. A program keys while the app is in the background: leaving the page ends only the page's own PTT |
+| `t`, `T` PTT | the app's own PTT, so the radio's TX lock, TX range and every protection apply. A program that disconnects while it keys the radio unkeys it. A key-up also ends when the program has sent nothing for the quiet time, the app's "Unkey a quiet program after" setting: 2 min by default, above the longest poll interval WSJT-X and JS8Call offer (99 s), so their WSPR and FST4W transmissions go on while they poll; or 5, 10 or 30 min, or Off. A change applies from the next key-up. The app sets no other time limit, and the radio's TX timer, when on, ends a key-up as it does any. fldigi stops polling Hamlib while it transmits: set the quiet time above its longest transmission, or Off (see fldigi above). While one program holds PTT, another's `T 1` is rejected; any program's `T 0` unkeys. A program keys while the app is in the background: leaving the page ends only the page's own PTT |
 | `s`, `S`, `i`, `I` split | split and the TX frequency are read; the TX frequency is set only while split is on |
 | `l RFPOWER`, `L RFPOWER` | the power step, 1 to 25 as 0.04 to 1.0 |
 | `l STRENGTH` | the S-meter in dB over S9 (S9 is -73 dBm below 30 MHz, -93 dBm above) |
