@@ -35,7 +35,7 @@ Brief `~/.local/state/openpmr/briefs/stock-autotune.md` (local). Docs only, stat
 5. If the observation is confirmed on a newer stock, #168's 4-result wait and floor should be checked against what that stock does; this read gives no stock figure to copy.
 
 ## Docs made out of date
-- `docs/stock-firmware.md` tuner bullet: its "no tune starts on its own" sentence now names this read and the owner's observation (this commit).
+- `docs/stock-firmware.md` tuner bullet: its "no tune starts on its own" sentence now names this read and @picocryptfan's observation (this commit).
 
 ## Next
 - Done. Open: which stock version @picocryptfan saw the tune on, and the SWD break test above if wanted.
