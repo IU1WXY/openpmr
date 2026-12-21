@@ -29,6 +29,7 @@ import re
 import shutil
 import statistics
 import struct
+import termios
 import subprocess
 import sys
 import threading
@@ -54,6 +55,13 @@ LINK_TO_CAT = dict(rx.CAT_MODES)                     # link STATE mode -> CAT mo
 CAT_TO_LINK = {c: s for s, c in LINK_TO_CAT.items()}
 RIG_MODES = {"USB": 0, "LSB": 1, "CWR": 2, "CW": 3, "AM": 4, "WFM": 5, "FM": 6, "PKTUSB": 7}   # tools/catsim/hamlib.sh
 CAT_FM = 6                       # CAT_M_NFM
+# What CAT 0x0A reads back as (firmware/cat/cat_dispatch.c:100-112, cat_rsel_to_cat :126-130): CW-L (3) sets CW
+# and reads back as CW-R (2), CW having no side (docs/protocol.md:132); WFM (5), PKT (8), DMR (9) and anything
+# past it are no radio mode (cat_dispatch.c:110): the mode is left as it was.
+CAT_READS = {0: 0, 1: 1, 2: 2, 3: 2, 4: 4, 6: 6, 7: 7}
+REGION = 433                     # read only here (SET_GET): never set by this runner
+RANGE_REGIONAL = 1               # TXP_RANGE_REGIONAL (firmware/txpolicy/txpolicy.h:74): refused with no region
+                                 # (txpolicy.c:27-29), answered ERROR 3 (pmr171_uiapps_glue.c:1117-1126)
 ITEM = 0x4000                    # a settings-table row's item id is 0x4000 + its store id (docs/protocol.md)
 TX_ITEMS = {"tx_lock": 169, "tx_range": 490, "swr_trip": 426, "watt_prot": 673, "pa_limit": 878,
             "tx_timer": 437, "tune_power": 313, "auto_tune": 567}     # the plan's TX settings; never 433, 671, 876, 506
@@ -501,14 +509,14 @@ def row_R2(ctx):
                 if path == "cat":
                     with ctx.cat() as c:
                         c.send(0x0A, bytes([v, 0xFF]))
-                    want = v if v <= 9 else before
+                    want = CAT_READS.get(v, before)
                 elif path == "link":
                     with ctx.link() as k:
                         k.state_set(mode=v)
-                    want = LINK_TO_CAT[v]
+                    want = CAT_READS[LINK_TO_CAT[v]]
                 else:
                     ctx.rig("M", v, 0)
-                    want = RIG_MODES[v]
+                    want = CAT_READS.get(RIG_MODES[v], before)
                 good = True
                 for where, (_, m) in read_all(ctx).items():
                     if where == "probe" or (where == "link" and want not in CAT_TO_LINK):
@@ -517,7 +525,7 @@ def row_R2(ctx):
                 ok, n = ok + good, n + 1
     finally:
         restore(ctx, s0)
-    return ok == n, f"{ok}/{n} modes read back (CAT values above 9 must leave the mode)"
+    return ok == n, f"{ok}/{n} modes read back (CW-L reads CW; WFM, PKT, DMR and CAT values above 9 leave the mode)"
 
 
 def row_R3(ctx):
@@ -592,6 +600,7 @@ def row_R4(ctx):
 def row_R7(ctx):
     ok = n = 0
     with ctx.link() as k:
+        region = k.setting(REGION)[0]
         for name, store in TX_ITEMS.items():
             v0, lo, hi, flags = k.setting(store)
             if not flags & 1:
@@ -601,8 +610,14 @@ def row_R7(ctx):
             vals = sorted({lo, hi} | {lo + (hi - lo) * i // 4 for i in (1, 2, 3)})
             try:
                 for v in vals:
-                    got = k.setting(store, v)[0]
-                    good = ctx.rec("link", f"{name} {store}", v, got, got == v)
+                    no_region = store == TX_ITEMS["tx_range"] and v == RANGE_REGIONAL and region == 0
+                    try:
+                        got, note = k.setting(store, v)[0], "set although no region is set" if no_region else ""
+                        good = got == v and not no_region
+                    except RadioRefused as e:    # recorded, and the row goes on to the next value
+                        got, note = str(e), "refused: no region set" if no_region else "refused"
+                        good = no_region and "code 3 " in str(e)
+                    good = ctx.rec("link", f"{name} {store}", v, got, good, note)
                     ok, n = ok + bool(good), n + 1
                 for v, edge in ((lo - 1, lo), (hi + 1, hi)):
                     try:
@@ -1074,6 +1089,7 @@ def row_T3(ctx):
                 c = Cat(port, True, ctx.clock)
                 c.send(0x07, b"\x00")
                 ctx.sleep(a.hold)
+                hupcl(port)                          # the close drops DTR (#216's unkey), whatever ran before
                 port.close()
             else:
                 ctx.rig("T", 1)                      # rigctl closes the port when it exits
@@ -1100,6 +1116,16 @@ def row_T3(ctx):
     pg, _ = post_key(ctx, w0, hold_ms=keyed_ms, tol_ms=600)
     figs = f"{case}: unkeyed {'in %.2f s' % t_off if t_off is not None else 'NOT by itself (unkeyed by the runner)'}"
     return (good is not False) and pg, figs
+
+
+def hupcl(port):
+    """Sets HUPCL on the port, so its close lowers DTR: Hamlib clears it on Linux (docs/reports/cat-unkey.md) and
+    tty.setraw leaves it as the last program left it."""
+    fd = getattr(port, "fd", None)
+    if fd is not None:
+        t = termios.tcgetattr(fd)
+        t[2] |= termios.HUPCL
+        termios.tcsetattr(fd, termios.TCSANOW, t)
 
 
 def row_T4(ctx):

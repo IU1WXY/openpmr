@@ -33,13 +33,13 @@ class FakeRadio:
     def __init__(self, clock):
         self.clock = clock
         self.fa, self.fb, self.ma, self.mb, self.vfo_b, self.split, self.step = 7074000, 14074000, 1, 1, 0, 0, 1
-        self.settings = {169: [1, 0, 1], 437: [40, 40, 61], 490: [1, 0, 2], 426: [3, 2, 10], 673: [50, 1, 50],
+        self.settings = {169: [1, 0, 1], 437: [40, 40, 61], 490: [0, 0, 2], 433: [0, 0, 5], 426: [3, 2, 10], 673: [50, 1, 50],
                          878: [50, 40, 70], 313: [1, 1, 25], 567: [0, 0, 10]}
         self.tx, self.src, self.since, self.last_ptt, self.meters, self.next_ts = False, None, 0, 0, False, 0
         self.keyups, self.txl_hz, self.keyed_ms, self.reason, self.trip_at = 0, 0, 0, 0, 0
         self.stuck, self.cat_close_unkeys, self.dial_off, self.cat_last = set(), True, 0, 0.0
         self.out, self.cat_buf, self.link_mode, self.dec = bytearray(), b"", False, U.rx.Decoder()
-        self.sent = []
+        self.sent, self.cw_side, self.refuse = [], False, set()
 
     # --- TX
     def key(self, src):
@@ -114,8 +114,9 @@ class FakeRadio:
         if cmd == 0x09:
             self.fa, self.fb = struct.unpack(">II", d)
         elif cmd == 0x0A:
-            self.ma = d[0] if d[0] <= 9 else self.ma
-            self.mb = d[1] if d[1] <= 9 else self.mb
+            reads = {d[0]: d[0]} if self.cw_side else U.CAT_READS   # cw_side: a fault, CW-L kept as 3
+            self.ma = reads.get(d[0], self.ma)
+            self.mb = reads.get(d[1], self.mb)
         elif cmd == 0x1B:
             if d[0] == 2:
                 self.fb = self.fa
@@ -157,7 +158,7 @@ class FakeRadio:
                     if name == "rx":
                         self.fa = v
                     elif name == "mode":
-                        self.ma = U.LINK_TO_CAT.get(v, self.ma)
+                        self.ma = U.CAT_READS.get(U.LINK_TO_CAT.get(v), self.ma)
                     elif name == "step":
                         self.step = min(25, max(1, v))
             r(T.STATE, self.state())
@@ -169,7 +170,10 @@ class FakeRadio:
             if m == T.SET_VALUE:
                 if self.tx:
                     return r(T.ERROR, bytes([7, m, seq, 0]))
-                s[0] = min(s[2], max(s[1], struct.unpack_from("<i", p, 2)[0]))
+                v = struct.unpack_from("<i", p, 2)[0]
+                if (store, v) in self.refuse or store == 490 and v == 1 and self.settings[433][0] == 0:
+                    return r(T.ERROR, bytes([3, m, seq, 0]))   # the TX policy's refusal (txpolicy.c:27-29)
+                s[0] = min(s[2], max(s[1], v))
             r(T.SETTING, struct.pack("<HBiiiB", store + U.ITEM, 1, s[0], s[1], s[2], 0))
         elif m == T.SUBSCRIBE:
             self.meters = p[0] == U.Stream.METERS
@@ -290,6 +294,34 @@ def test_receive_rows_pass(rig, argv):
     assert out.startswith(argv[0] + " pass"), out
     assert radio.keyups == 0
     assert not any(k == "cat" and m in (0x00, 0x0C) or k == "link" and m == T.PTT for k, m, _ in radio.sent)
+
+
+def test_r2_cw_side_kept_fails(rig):
+    radio, run = rig
+    radio.cw_side = True
+    code, out = run("R2", "--paths", "cat")
+    assert code == 1 and "FAIL" in out
+
+
+@pytest.mark.parametrize("region", [0, 2])
+def test_r7_regional_needs_region(rig, region, tmp_path):
+    radio, run = rig
+    radio.settings[433][0] = region
+    code, out = run("R7", "--paths", "link")
+    assert code == 0, out
+    csv = next((tmp_path / "run").glob("R7-*.csv")).read_text()
+    assert ("refused: no region set" in csv) == (region == 0)
+    assert radio.settings[490][0] == 0 and radio.settings[433][0] == region
+    assert not any(k == "link" and m == T.SET_VALUE and p[:2] == bytes([0xB1, 0x41]) for k, m, p in radio.sent)
+
+
+def test_r7_refusal_recorded_and_row_goes_on(rig, tmp_path):
+    radio, run = rig
+    radio.refuse = {(426, 4)}
+    code, out = run("R7", "--paths", "link")
+    assert code == 1 and "FAIL" in out
+    csv = next((tmp_path / "run").glob("R7-*.csv")).read_text()
+    assert "auto_tune 567 restored" in csv and radio.settings[426][0] == 3
 
 
 def test_receive_row_mismatch_fails(rig):
