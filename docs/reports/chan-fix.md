@@ -55,7 +55,7 @@ No radio was used. Code commit 9add8d92.
 - test_chanui 0 failed; test_uikeys 11111 checks, 0 failed; test_memmap ok.
 - Changed assertions: the four exact scan lines in `test_chanui.c` (lines 146, 148, 426, 429) now
   carry the hint and "chans". No assertion was dropped.
-- Fork build `tools/build-uhsdr.sh firmware-pmr171`: see the last section.
+- Fork build: not run (owed, see below).
 - panelsim: not run. Its stubs replace the chanui glue (`tools/panelsim/main/stubs.c:391`), so it
   can't show these screens; a merge check was also running.
 
@@ -65,7 +65,7 @@ No radio was used. Code commit 9add8d92.
   BAND pressed reaches chanui and is dropped. Not changed here (keys-fix holds the keys).
 - Docs made out of date, where they quote the old pick, list or scan lines:
   `docs/screen-mockup.html`, `docs/reports/mockup-chan.md`, `docs/reports/chan-list.md`.
-- Build: the fork build waited on a merge check's build lock; its result is below if it ran.
+- Fork build owed: `tools/build-uhsdr.sh firmware-pmr171` waited 10 min on a merge check's build lock and was stopped (group 2249866), so nothing was left waiting on it. Run it before the merge check.
 
 ## Next
 
