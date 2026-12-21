@@ -465,9 +465,9 @@ static void test_fork(void)
           "Auto tune at SWR: the store's default is PMR171_TUNER_AUTO_DEFAULT, 14-80");
     char *tg = slurp("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.h");
     char *tgc = slurp("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.c");
-    CHECK(tg && define_of(tg, "PMR171_TUNER_AUTO_OFF") == 14 && strstr(tg, "#define PMR171_TUNER_AUTO_DEFAULT PMR171_TUNER_AUTO_OFF ") != NULL
+    CHECK(tg && define_of(tg, "PMR171_TUNER_AUTO_OFF") == 14 && define_of(tg, "PMR171_TUNER_AUTO_DEFAULT") == 20
           && tgc && strstr(tgc, "uint8_t pmr171_tuner_auto = PMR171_TUNER_AUTO_DEFAULT;") != NULL,
-          "Auto tune at SWR: off by default, in the store and at start-up (review of #135)");
+          "Auto tune at SWR: 2.0 by default, in the store and at start-up (tune-arms-auto)");
     free(tg);
     free(tgc);
     char *rel = slurp("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_release.h");

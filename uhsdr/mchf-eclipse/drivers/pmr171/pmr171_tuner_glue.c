@@ -37,6 +37,9 @@
 #include "pmr171_tuner_glue.h"
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_txcarrier_glue.h"
+#include "pmr171_cwtext_glue.h"
+#include "pmr171_olivia_glue.h"
+#include "pmr171_aprs_glue.h"
 #include "rfp_board.h"
 #include "softi2c.h"
 #include "tuner.h"
@@ -382,6 +385,20 @@ static const char *auto_start(uint32_t hz, _Bool lowest)
     return no;
 }
 
+/* tune-arms-auto (Aram's first condition for auto tune on by default, review of #135): a key-up from CAT,
+ * the app's link, a digital mode, the computer's audio, a text sender or the beacon never starts an auto
+ * tune; only the operator's own key-up does.  firmware/test/test_tune_glue.c cuts this out. */
+static _Bool auto_source_held(void)
+{
+    return CatDriver_CatPttActive() || Pmr171CwBeacon_Running() || Pmr171CwText_Busy() || Pmr171Olivia_Keyed()
+           || Pmr171Aprs_Holding() || ts.dmod_mode == DEMOD_DIGI || ts.tx_audio_source == TX_AUDIO_DIG
+           || ts.tx_audio_source == TX_AUDIO_DIGIQ
+#ifdef PMR171_CAT
+           || Pmr171Oproto_PttActive()
+#endif
+           ;
+}
+
 const char *Pmr171Tuner_Tick(uint32_t ms)
 {
     const char *say = NULL;
@@ -403,6 +420,10 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
     tun_out_t o = { 0 };
     if (!tx)
         tun_auto_restart(&tn);   /* autotune-run: each key-up starts the auto trigger's run again */
+    else if (auto_source_held()) {   /* tune-arms-auto: held for the rest of this key-up */
+        tun_auto_hold(&tn);
+        auto_pend = 0;
+    }
     if (pend_start) {   /* every relay to a known position (bypass), then the search */
         if (stop_req || rly.failed != TUN_RLY_OK) {
             pend_start = stop_req = 0;

@@ -238,6 +238,7 @@ typedef struct {
     uint32_t      auto_hz;
     uint8_t       auto_run;         /* results in a row over the auto setting, this key-up */
     uint8_t       auto_run_band;    /* the band of that run */
+    uint8_t       auto_held;        /* tune-arms-auto: this key-up never starts an auto tune */
     uint8_t       failed;           /* the last tune ended with no match (the stock's grey T) */
 } tun_t;
 
@@ -266,8 +267,11 @@ _Bool        tun_trim_applies(const tun_t *t, _Bool keyed);
  * at least TUN_MIN_CALC_W forward; a result under either, or TUN_SWR_FAILED,
  * starts the run again.  The glue starts the tune after the unkey. */
 _Bool        tun_auto_want(tun_t *t, uint32_t hz, float fwd_w, uint16_t swr_x100);
-/* A key-up (the glue calls it in RX): the auto trigger's run starts again. */
+/* A key-up (the glue calls it in RX): the auto trigger's run starts again, and a hold ends. */
 void         tun_auto_restart(tun_t *t);
+/* tune-arms-auto: this key-up came from CAT, the app, a digital mode or the beacon: tun_auto_want
+ * says no until tun_auto_restart. */
+void         tun_auto_hold(tun_t *t);
 uint32_t     tun_pattern(const tun_layout_t *lay, uint8_t side, uint8_t l_mask, uint8_t c_mask);
 _Bool        tun_decode(const tun_layout_t *lay, uint32_t relays, uint8_t *side,
                         uint8_t *l_mask, uint8_t *c_mask);   /* 0: bypassed */
