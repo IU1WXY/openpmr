@@ -157,9 +157,8 @@ static int strip_clock(const char *ck, uint16_t bg)
 int Pmr171UiModes_StripRight(int end, uint16_t bg)
 {
     char v[12];
-    bool warn = false;
     uint16_t vc = 0;
-    Pmr171MainView_VoltsText(v, sizeof v, &warn, &vc);
+    Pmr171MainView_VoltsColour(v, sizeof v, &vc);   /* not VoltsText: its bool* is int* here, _Bool* below */
     int x = end;
     if (v[0])
     {
@@ -178,9 +177,8 @@ int Pmr171UiModes_StripRight(int end, uint16_t bg)
 void Pmr171UiModes_StripSig(char *b, size_t n)
 {
     char v[12];
-    bool warn = false;
     uint16_t vc = 0;
-    Pmr171MainView_VoltsText(v, sizeof v, &warn, &vc);
+    Pmr171MainView_VoltsColour(v, sizeof v, &vc);   /* not VoltsText: its bool* is int* here, _Bool* below */
     snprintf(b, n, "%s|%u|%d|%d", v, (unsigned)vc, Pmr171Tuner_Icon(), ts.txrx_mode == TRX_MODE_TX ? 1 : 0);
 }
 static int bar_end(const um_pair_t *p, size_t n, int gap, int kw)
