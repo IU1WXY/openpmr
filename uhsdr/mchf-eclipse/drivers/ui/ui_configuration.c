@@ -50,6 +50,7 @@ extern uint8_t pmr171_mv_disp;   /* pmr171_mainview_glue.c: the main view's layo
 #endif
 #ifdef PMR171_BOARD
 #include "pmr171_txpolicy_glue.h"
+#include "pmr171_modekey_glue.h"   /* sb-poweroff: Pmr171ModeKey_SbLoad, in every PMR-171 build (panelsim has no PMR171_CAT) */
 #include "pmr171_cwtext_glue.h"   /* the beacon and Koch rows are in both images and every build */
 #include "pmr171_koch_glue.h"
 #include "pmr171_rfpath_glue.h"
