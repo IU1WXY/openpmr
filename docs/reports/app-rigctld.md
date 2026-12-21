@@ -38,6 +38,21 @@ Not available (RPRT -11): split on or off and changing VFO (no link field), spli
 - Rust, coordinator's run on 22c16f5b: 20 passed, 2 failed (the two above).
 - Rust, on 2d87e52d: `cargo test --no-fail-fast rigctld::tests::` (a merge check was running, so only the rigctld tests): 17 passed, 0 failed, 6 filtered out; Hamlib 4.7.2's `rigctl -m 2` test included (rigctl installed).
 
+## Review fixes (brief app-rigctld-2; review of #220 at 1065d35b)
+
+Code `d3a98ea6`, doc `3dab3876`. Each new test fails or does not build on 1065d35b (by reading; not run there).
+- 1 (high) fixed: the parser takes the name and arguments with `split_once` and `chars()`, never a byte index, so `+`, `\ éé` and any bytes are answered. A `ClientGuard` whose `Drop` closes the connection and unkeys runs on every end of a client's thread, a panic included; a lock a panicked thread held is taken back. Tests `lines_that_panicked_the_parser_are_answered`, `a_client_thread_that_panics_unkeys_and_closes` (the fake link panics on STATE).
+- 2 (high) fixed: a key-up with no answer in time, or a failed page, gets an unkey at once; ids and the waiting calls are process-wide, so ids never repeat across servers and an answer reaches its call while its server stops; `rigctld_reply` returns true for an `on: true` nobody waits for, and `web/rigctl.js` unkeys on it; `Server::stop` unkeys while a key-up is in flight. Tests `a_key_up_with_no_answer_is_unkeyed`, `a_late_key_up_answer_asks_the_page_to_unkey_and_ids_never_repeat`.
+- 3 (high) fixed: a line holding ` HTTP/` or shaped as a `Name: value` header closes the connection before it runs. Test `a_web_request_is_closed_before_any_command_runs` (a text/plain POST with `T 1` and `F` in its body, and a bare `Origin:` line). Whether a browser sends such a request at all stays not known; this holds either way.
+- 4 (medium) fixed: a client's key-up ends 60 s after it was made (`KEY_LIMIT`, the radio's longest TX timer setting), through a read time-out while the client holds PTT, so a quiet or frozen client is unkeyed too. Test `a_key_up_ends_at_the_key_limit_while_the_client_is_quiet` (a 300 ms limit). No time-out for a client that holds nothing: it has nothing to let go, and Hamlib clients don't reconnect after a close.
+- 5 (medium) fixed: one rule: leaving the page (blur, hidden) ends only the page's own PTT; a program's key-up goes on in the background and ends at its unkey, its disconnect, 60 s or the server stopping. The footer and `docs/rigctld.md` say so. Not known: whether a minimised webview slows the 250 ms keep-alive enough for the radio's 1 s watchdog to drop a key-up; a run on the radio would settle it.
+- 6 (low) part fixed: a `T 1` while another client holds PTT is rejected (`RPRT -9`; test `a_second_client_cannot_take_a_key_up`). Left: a client's `T 1` while the app's own button is on the air still takes the slot, and any `T 0` unkeys: an unkey is always carried out, by choice.
+- 7 (low) fixed: answers no longer go through `state.run`, so stop's unkey is answered; stopping and starting run in `spawn_blocking`, off the async threads.
+- 8 (low) fixed: at most 16 clients (`MAX_CLIENTS`); more are closed as they connect.
+- 9 (low) fixed: `docs/rigctld.md` gains "Who can reach it" (127.0.0.1 only, no password, as Hamlib's rigctld).
+- Defaults chosen: `KEY_LIMIT` 60 s, `MAX_CLIENTS` 16. A WSPR transmission (about 110 s) through the server is cut at 60 s.
+- Web on d3a98ea6: `node --test web/test/`: 337 pass, 0 fail. Rust: see Next.
+
 ## Next
 
-- Owed: the whole `cargo test` on 2d87e52d, once `pgrep -f '[t]ools/merge-check.sh'` shows none: `cd ~/Work/pmr171-wt/app-rigctld/app && ../tools/capped.sh 8G timeout 2400 nice cargo test --no-fail-fast`. `app/target` is kept for it; delete it after.
+- Owed (earlier brief): the whole `cargo test` on 2d87e52d, once `pgrep -f '[t]ools/merge-check.sh'` shows none: `cd ~/Work/pmr171-wt/app-rigctld/app && ../tools/capped.sh 8G timeout 2400 nice cargo test --no-fail-fast`. `app/target` is kept for it; delete it after.
