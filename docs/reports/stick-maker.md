@@ -46,6 +46,8 @@ Fixtures: `LSBLK`'s USB drives gained an `hctl` (lsblk is now asked for it). Har
 9. A multi-slot card reader, a card in slot 2: listed with no button. Whether the radio reads a U3-type stick or one behind a hub: radio row, not run.
 10. On util-linux 2.36, a stick mounted twice, once outside `/run/media`, `/media`, `/mnt`: not listed.
 
+Tests for these fixes (code at 5d143351): `node --test web/test/stick.test.js` 6 pass, 0 fail. `cargo test --offline --no-fail-fast` (app): not run, so the Rust changes have not been compiled yet. The run waited on a merge check from 16:14 to 16:33 UTC (still running then) and was stopped at the job's call budget; it is left to the coordinator. That each new test fails on the old code is by reading; none was run on 786f80a1.
+
 ## Radio rows (for the coordinator)
 
 With an SWD backup first, a FAT32 stick, and the rows of `docs/reports/usb-update.md` § What a device run would confirm:
