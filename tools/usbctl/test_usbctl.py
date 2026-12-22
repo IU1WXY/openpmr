@@ -1585,7 +1585,8 @@ def test_cw_text_lands_in_k4s_window_at_every_speed(delay):
         lo, hi = 3.0 - brk - tail, 3.75 - brk - U.K4_MARGIN_S - tail
         text, secs = U.cw_text(wpm, lo, hi)
         assert text and lo <= secs <= hi and set(text) <= set("TES ") and len(text) <= U.CW_TEXT_MAX, (wpm, delay)
-        assert text[0] in "TE" and abs(U.cw_units(text) * 1.2 / wpm - secs) < 1e-9
+        # no leading or trailing space; "S" alone is right at 5-6 WPM with the longest break-in (5 units, as "EE")
+        assert text == text.strip() and abs(U.cw_units(text) * 1.2 / wpm - secs) < 1e-9
 
 
 @pytest.mark.parametrize("delay", [0, 50, None, "range"])
@@ -1607,8 +1608,8 @@ def test_k4_text_and_break_in_key_3_s_to_the_hold(krig, delay):
 
 def test_k4_refuses_when_no_text_fits(krig):
     radio, run = krig
-    radio.settings[89] = [8, 0, 60]     # not 0-50: the reserve, 3.0-3.25 s; at 7 WPM no odd count of units lands
-    radio.wpm = 7
+    radio.settings[89] = [8, 0, 60]     # not 0-50: the reserve; the text 2.28-2.53 s beside the 0.72 s letter gap
+    radio.wpm = 5                       # at 5 WPM, where no odd count of 0.24 s units lands (9 is 2.16 s, 11 2.64 s)
     code, out = run("K4")
     assert code == 3 and "no text of" in out and radio.keyups == 0 and not radio.texts
 
