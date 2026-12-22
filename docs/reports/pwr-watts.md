@@ -67,7 +67,6 @@ Tests on 8a84af96 (code as 76c216cd), 16:42-16:45 UTC: test_pwrtab, test_fmapp, 
 
 ## Next
 - The firmware build of this head (the merge check). The blind-meter hold with watts set (round 12): for review. Still open from round 10: the owner's round 5 points, finding 10, finding 5's margin.
-
 ## Round 13 (22 Dec 2026): carried to base 3155ab50; H2b
 - Merges (each the earliest head behind a conflict, found one at a time with `git merge-tree`; detail in the PR comment): master 9dbee000 a9172be6, #287 5aa0250e 80415a7b, #163 dbf7312a 612cf863, #251 9032e26b 59ed5982, #285 13278a5c 68f7ab42, #277 1c22b667 3b133230. They cleared every member of batches 2 and 3, 260, 277 and 208. Dry run `batch-make.sh` on 3155ab50, batches 2, 3, 260 277 208 66: all in, none left out (head 9b061720). H2b (e5aff82a): `RadioManagement_SetPowerLevel`'s `hot_held` passes the cap at once when the level is already the lowest, so watts mode drives step 1 from the key-up's own call. test_banddrive 20 failed before (line 273), passes after.
 ## Round 14 (pwr-watts-2, 22 Dec 2026): L1, and H2/L2 checked against #299 (e60bf5f5)
