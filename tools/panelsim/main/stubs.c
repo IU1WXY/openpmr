@@ -110,6 +110,7 @@ void Board_HandlePowerDown(void) { }
 void Board_PostInit(void) { }
 void Board_Powerdown(void) { }
 bool Board_PttDahLinePressed(void) { bool r; memset(&r, 0, sizeof r); return r; }
+bool Board_DitLinePressed(void) { bool r; memset(&r, 0, sizeof r); return r; }   /* tune-arms-auto: the tuner glue */
 void Board_Reboot(void) { }
 int sim_n_redled;   /* counted for the "set" scene's CW decoder row */
 void Board_RedLed(ledstate_t state) { (void)state; sim_n_redled++; }
@@ -701,6 +702,7 @@ void Pmr171CwText_Cancel(void) { }
 int Pmr171CwText_Busy(void) { return 0; }
 _Bool Pmr171Olivia_Keyed(void) { return 0; }   /* tune-arms-auto */
 int Pmr171Aprs_Holding(void) { return 0; }
+int Pmr171Keyer_Holding(void) { return 0; }   /* refusal-ends-tune: the tuner glue's auto_source_held */
 int Pmr171CwText_TakeDrop(void) { return 0; }
 int Pmr171Gps_Grid(char *out, int chars) { if (chars > 0) out[0] = 0; return 0; }
 int Pmr171Gps_UtcMs(uint32_t *ms) { (void)ms; return 0; }
