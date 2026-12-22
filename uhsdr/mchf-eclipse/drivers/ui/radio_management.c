@@ -674,6 +674,13 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
     const pa_power_levels_info_t* lv = RadioManagement_PowerLevels();
 #ifdef PMR171_BOARD
     power_level = (power_level_t)txpr_level_held((uint8_t)power_level, lv != &mchf_power_levelsInfo); // tx-review-5 finding 5: steps 1-25
+    /* band-drive-2 (review-281): keyed, while txprotect holds the lowest level for a hot PA, no call raises the level:
+     * CAT, the open protocol, a channel recall, the power key's wrap (step 1 to 25) get the held level at once, not
+     * full drive until the next Pmr171TxProtect_Tick (10 ms or more of SysTick later) undoes it */
+    if (ts.txrx_mode == TRX_MODE_TX && Pmr171TxProtect_LevelHeld() && (uint32_t)power_level + 1u < (uint32_t)lv->count)
+    {
+        power_level = (power_level_t)(lv->count - 1u);
+    }
     /* band-drive: keyed, outside the key-up's own call, a call that doesn't raise the level (UiDriver_DisplayBandForFreq
      * redrawing a band, the same level again from CAT, a link or the menu, a lowering, the SWR trip) never raises the
      * factor above the one in use: held as the cap (a caller's own, if lower, stands), so it's never written higher;

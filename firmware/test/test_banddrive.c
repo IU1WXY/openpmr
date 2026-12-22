@@ -46,7 +46,7 @@ static struct
     uint8_t pwr_adj[2][4];
     uint8_t dmod_mode, power_level, txrx_mode;
     int32_t power;
-    const BandInfo *band_effective;
+    const BandInfo *band_effective, *band;
 } ts;
 static struct { uint32_t tune_old; } df;
 static uint8_t pmr171_step_now;
@@ -83,6 +83,13 @@ static bool RadioManagement_UsesTxSidetone(void) { return true; }   /* CW: the s
 static void Codec_TxSidetoneSetgain(uint8_t m) { (void)m; if (ts.tx_power_factor > seen_max) seen_max = ts.tx_power_factor; }
 static void UiDriver_DisplayPowerLevel(void) { if (ts.tx_power_factor > seen_max) seen_max = ts.tx_power_factor; }
 static void UiDriver_DisplayBand(const BandInfo *b) { (void)b; band_draws++; }
+/* band-drive-2: txprotect's hold on the lowest level for a hot PA (the last tick's power_min) */
+static bool txpr_held;
+static int Pmr171TxProtect_LevelHeld(void) { return txpr_held; }
+static uint8_t RadioManagement_PowerLevelMin(void) { return (uint8_t)(RadioManagement_PowerLevels()->count - 1u); }
+/* ui_driver.c's, by change_and_wrap_uint: past max back to min */
+static void incr_wrap_uint8(volatile uint8_t *p, uint8_t min, uint8_t max) { *p = *p >= max ? min : (uint8_t)(*p + 1u); }
+bool RadioManagement_SetPowerLevel(const BandInfo *band, power_level_t power_level);   /* SetPowerStep comes first */
 
 #include RM_FN
 #include UID_FN
@@ -185,7 +192,32 @@ int main(void)
     CHECK(NEAR(ts.tx_power_factor, 0.11f) && seen_max <= 0.1105f && NEAR(pmr171_pf_cap, 0.11f));
     pmr171_pf_cap = -1.0f;
 
-    (void)df; (void)mchf_pa; (void)pmr171_step_now;
+    /* 12-16. band-drive-2 (review-281): while txprotect holds step 1 for a hot PA, keyed at 20 m on step 10 and put
+     * on step 1 by the tick (0.016), no keyed raise gets above it, not even until the next tick: CAT's step, the
+     * open protocol's STATE_SET step and its level, a channel recall's step, the power key's wrap to step 25 */
+    key_up(14300000u, 10);
+    ts.band = &b20;
+    RadioManagement_SetPowerLevel(&b20, (power_level_t)(PMR171_POWER_STEPS - 1));   /* the tick's step down */
+    txpr_held = true;
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && NEAR(ts.tx_power_factor, 0.016f));
+    seen_max = 0;
+    RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - 20));   /* 12. CAT, step 20 */
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && NEAR(ts.tx_power_factor, 0.016f) && seen_max <= 0.0165f);
+    RadioManagement_SetPowerStep(25);                                       /* 13. the open protocol's step */
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && NEAR(ts.tx_power_factor, 0.016f) && seen_max <= 0.0165f);
+    RadioManagement_SetPowerLevel(ts.band, (power_level_t)PA_LEVEL_FULL);   /* 14. the open protocol's level */
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && NEAR(ts.tx_power_factor, 0.016f) && seen_max <= 0.0165f);
+    RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - 25));   /* 15. a recall, step 25 */
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && NEAR(ts.tx_power_factor, 0.016f) && seen_max <= 0.0165f);
+    ts.band_effective = &b20;
+    UiAction_ChangePowerLevel();                                            /* 16. the power key: 1 wraps to 25 */
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && NEAR(ts.tx_power_factor, 0.016f) && seen_max <= 0.0165f);
+    /* 17. the hold ends (an unkeyed tick, or a cool PA): a keyed raise gets what a key-up there gets */
+    txpr_held = false;
+    RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - 12));
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 12 && NEAR(ts.tx_power_factor, 0.192f));
+
+    (void)df; (void)mchf_pa; (void)pmr171_step_now; (void)Pmr171TxProtect_LevelHeld;
     printf("banddrive: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }

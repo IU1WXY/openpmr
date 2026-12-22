@@ -41,6 +41,7 @@ static _Bool  shown;                   /* one text per PTT press */
 static _Bool  pass_shown;              /* vu-uncal: the watt pass's warning is up in this TX */
 static uint32_t pass_ms;               /*   and when it was last drawn */
 static txpr_step_t step;               /* the step-down while hot, held */
+static _Bool  level_min;              /* band-drive-2: the last tick's power_min */
 
 static txpr_t *Pmr171TxProtect_State(void)
 {
@@ -71,6 +72,7 @@ int Pmr171TxProtect_KeyUp(void)
 /* The latched trip's reason: the voice keyer tells the TX timer from a trip */
 int Pmr171TxProtect_Latch(void) { return (int)Pmr171TxProtect_State()->latch; }
 int Pmr171TxProtect_KeyUpAnswer(void) { return (int)txpr_keyup(Pmr171TxProtect_State()); }
+int Pmr171TxProtect_LevelHeld(void) { return level_min; }
 
 /* Another check's refusal (txswitch), shown and latched as the protection's own */
 void Pmr171TxProtect_Refused(int reason)
@@ -192,6 +194,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
 
     txpr_out_t out;
     txpr_tick(p, &in, &out);
+    level_min = out.power_min;   // band-drive-2: before the step below, which may call RadioManagement_SetPowerLevel
     Pmr171Meters_TxLastKey(in.keyed, ms, freq, in.temp_known, in.temp_c);   // tx-meter: the last key-up's record
 
     if (out.pa_off)
