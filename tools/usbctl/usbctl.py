@@ -930,23 +930,29 @@ def prot_want():
     return out
 
 
+def prot_on(n, v, lo, hi):
+    """A protection on and in its range (review-keyed-4 A), kept beside "as R7 found it, or the default" (Aram's
+    re-review at f5b4fe27): a key-up needs both, so a record of a protection found off or out never passes."""
+    return isinstance(v, int) and lo <= v <= hi and (v > 0 or n == "tx_range")
+
+
 def c_value(tok):
     """A config row's default as a number: a literal, or a #define or enum member found in the firmware's headers;
     None when it isn't found."""
     m = re.fullmatch(r"(\d+)[uU]?", tok)
     if m:
         return int(m.group(1))
-    pat = re.compile(r"#define\s+%s\s+\(?(\d+)[uU]?\)?(?!\w)|\b%s\s*=\s*(\d+)[uU]?\s*[,}]" % (tok, tok))
+    pat = re.compile(r"^[ \t]*#define[ \t]+%s[ \t]+\(?(\d+)[uU]?\)?[ \t]*(?:(?://|/\*).*)?$|\b%s\s*=\s*(\d+)[uU]?\s*[,}]"
+                     % (tok, tok), re.M)         # Aram's low 4: "2 * 10" is not 2; two values are not known
+    vals = set()
     for top in ("firmware", "uhsdr/mchf-eclipse"):
         for d, dirs, files in os.walk(os.path.join(FW_ROOT, top)):
             dirs[:] = [x for x in dirs if x not in ("build", "test", ".git")]
             for f in files:
                 if f.endswith(".h"):
                     with contextlib.suppress(OSError), open(os.path.join(d, f), errors="replace") as h:
-                        m = pat.search(h.read())
-                        if m:
-                            return int(m.group(1) or m.group(2))
-    return None
+                        vals |= {int(m.group(1) or m.group(2)) for m in pat.finditer(h.read())}
+    return vals.pop() if len(vals) == 1 else None
 
 
 def prot_defaults():
@@ -1007,9 +1013,14 @@ def row_R7(ctx):
                 continue
             vals = sorted({lo, hi} | {lo + (hi - lo) * i // 4 for i in (1, 2, 3)})
             rec, old = r7_record(), r7_record().get(name)
-            if isinstance(old, dict) and old.get("restored") is False and isinstance(old.get("v"), int):
-                v0 = old["v"]                # a run cut short before its restore read back: restore what it found
-            else:
+            cut = isinstance(old, dict) and old.get("restored") is False and isinstance(old.get("v"), int)
+            v0 = old["v"] if cut else v0     # a run cut short before its restore read back: restore what it found
+            if name in PROTECTIONS and not prot_on(name, v0, lo, hi):    # Aram's re-review at f5b4fe27: no record
+                ctx.rec("link", f"{name} {store} on and in range before R7", f"on, in {lo}-{hi}", v0, False,
+                        "off or out of range: not recorded and not changed; set it on and in range, then run R7")
+                n += 1
+                continue
+            if not cut:
                 rec[name] = {"v": v0, "restored": False}
                 r7_write(rec)                # before the first change (review-keyed-5, Aram's 2)
             try:
@@ -1710,7 +1721,8 @@ def pre_key(ctx, lock_want):
               ("frequency, probe dial", a.hz, dial),
               ("mode, CAT 0x0B", a.mode, s["mode_a"]), ("mode, link STATE", CAT_TO_LINK[a.mode], st["mode"])]
     want = prot_want()                       # R7 sets these to their ends: a failed restore shows here, against
-    for n, (v, _, _, _) in prot.items():     # R7's record or the default (review-keyed-5, Aram's 2)
+    for n, (v, lo, hi, _) in prot.items():   # R7's record or the default (review-keyed-5, Aram's 2), and on
+        checks.append((f"{PROTECTIONS[n]} on, in {lo}-{hi}", "on", v if prot_on(n, v, lo, hi) else f"{v} (off or out)"))
         checks.append((f"{PROTECTIONS[n]} as R7 found it, or the default", want[n], v))
     for what, want, got in checks:
         if not ctx.rec("pre", what, want, got, (want in ("40-60", "on") and isinstance(got, int)) or want == got):
@@ -2362,7 +2374,8 @@ def gap_left(ctx, wait, waited=0.0):
     the record (a reboot) is left out."""
     worst, seen = 0.0, []
     for f in gap_files(ctx):
-        need, since = wait, None
+        since = None                         # Aram's low 5: a mark not read waits the longest timer too
+        need = wait + max(TIMER_LONGEST_S, float(ctx.a.tot), float(getattr(ctx, "tx_timer", None) or 0))
         try:
             with open(f) as fh:
                 parts = fh.read().split()
@@ -2371,8 +2384,6 @@ def gap_left(ctx, wait, waited=0.0):
                 need = wait
             elif parts[2:3] == ["on"] and len(parts) >= 5 and all(0 < float(x) < math.inf for x in parts[3:5]):
                 need = wait + max(float(parts[3]), float(parts[4]))   # the timer and --tot of the run that wrote it
-            else:                            # none in the mark: the longest timer (this run's, if longer)
-                need = wait + max(TIMER_LONGEST_S, float(ctx.a.tot), float(getattr(ctx, "tx_timer", None) or 0))
             spans = [now - m for now, m in zip((ctx.wall(), ctx.boot()), marks)]
             spans = [x for x in spans if 0 <= x < float("inf")]
             since = min(spans) if spans else None
@@ -2426,8 +2437,10 @@ def x_tx_path(ctx, hz):
         ("link", "pre: TX timer as set (SET_GET)", getattr(ctx, "tx_timer", None), timer),   # Aram's low 2: before
         ("link", "pre: TX lock as at the start (SET_GET)", getattr(ctx, "x_lock_want", None), lock),   # each key-up
         *(("link", f"pre: {PROTECTIONS[n]} as R7 found it, or the default (SET_GET)", pw[n], v)   # pre_key's read
-          for n, (v, _, _, _) in prot.items()))
-        if not ctx.rec(path, what, want, got, want == got)]
+          for n, (v, _, _, _) in prot.items()),
+        *(("link", f"pre: {PROTECTIONS[n]} on, in {lo}-{hi} (SET_GET)", "on",   # and on (Aram, f5b4fe27)
+           v if prot_on(n, v, lo, hi) else f"{v} (off or out)") for n, (v, lo, hi, _) in prot.items()))
+        if not ctx.rec(path, what, want, got, isinstance(got, int) if want == "on" else want == got)]
     if wrong:
         raise bad("before the key-up: " + "; ".join(wrong))
 
@@ -2452,6 +2465,9 @@ def x_after_hold(v, this):
     pa = x_pa(v, this)
     if pa is None or pa >= X_PA_MAX_C or v["volts"] * 10 < X_MV_MIN:
         raise Stop(f"after the hold: PA {pa} C, supply {v['volts'] * 10} mV (the unkey was already sent)")
+
+
+STOP_JOIN_S = 0.5                # Beside.settle: a stop's wait for a read beside the watch, ahead of the unkey
 
 
 class Beside:
@@ -2487,6 +2503,12 @@ class Beside:
             self.th.start()
         self.th.join(WATCH_SLEEP_MS / 1000)  # one watch pass at most
         self._raise()
+
+    def settle(self, limit=STOP_JOIN_S):
+        """Aram's low 2: on a stop, a read still running beside the watch gets this long to end before the unkey
+        on every path opens its sessions on the same port; never raises, never waits longer."""
+        if self.th is not None:
+            self.th.join(limit)
 
     def finish(self, limit=X_RIG_KEY_S + 1.0):
         if self.th is not None:
@@ -2595,6 +2617,7 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
                 raise Stop(f"after the key-up: a trip or limit, reason {reason}, flags 0x{fl:x}, SWR {swr:.2f}")
     except BaseException as e:
         if keyed:
+            beside.settle()
             raise stop_unkey(ctx, w, e, stop_first) from e
         w.close()
         raise
@@ -3176,6 +3199,11 @@ def row_R11(ctx):
                 good = cur == want and u == want and s["tx"] == 0 and txrx in (None, 0)
                 ok, n = ok + bool(ctx.rec("rig", "U TUNER; 0x0B d21 bit 6; u TUNER; TX off (0x0B d0, probe)", want,
                                           f"{cur}; {u}; {s['tx']}/{txrx}", good)), n + 1
+            if cur != b0:                    # the restore press only after the loop ended normally; a stop in
+                press(b0)                    # it carries the note too (Aram's low 6)
+                with ctx.cat() as c:
+                    cur = tuner_bit(c)
+                ctx.rec("rig", "tuner restored", b0, cur, cur == b0)
         except BaseException as e:           # review-keyed-5 M: a stop or a fault never presses; main's unkey next
             note = (f"tuner left unrestored: start {b0}, last read {cur}, a press may have gone since: a stop never "
                     "presses")
@@ -3183,11 +3211,6 @@ def row_R11(ctx):
             if type(e) in (Stop, Refused, Skipped, KeyboardInterrupt):
                 raise type(e)(f"{e}; {note}") from e
             raise
-        if cur != b0:                        # the restore press only after the loop ended normally
-            press(b0)
-            with ctx.cat() as c:
-                back = tuner_bit(c)
-            ctx.rec("rig", "tuner restored", b0, back, back == b0)
     finally:
         ctx.x_file.close()
     return ok == n and ctx.fails == 0, f"{ok}/{n} tuner reads and presses on {name}, start state {b0} kept"

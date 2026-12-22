@@ -2346,6 +2346,62 @@ def test_r7_records_and_restores_item_by_item(rig, tmp_path):
     assert "auto_tune 567 restored" in csv
 
 
+
+@pytest.mark.parametrize("row", ["X", "K1", "K2", "K3", "K4", "R11"])
+@pytest.mark.parametrize("item,name,val", [(673, "watt_prot", 0), (878, "pa_limit", 90)])
+def test_a_record_off_or_out_of_range_refuses_every_keyed_row(xrig, krig, row, item, name, val):
+    radio, run = xrig if row == "X" else krig    # Aram's re-review at f5b4fe27: R7's record of a protection off or
+    if row == "R11":                             # out of range, and the radio as recorded: still refused
+        _r11_rig(radio)
+    radio.settings[169][0] = 0
+    radio.settings[item][0] = val
+    U.r7_write({name: {"v": val, "restored": True}})
+    code, out = run() if row == "X" else run(row, "--paths", "cat,link,rig") if row == "R11" else run(row)
+    assert code == 3 and radio.keyups == 0 and not radio.tx, out
+    assert "(off or out)" in out, out
+    assert not any(k == "cat" and m == 0x21 for k, m, p in radio.sent), out
+
+
+@pytest.mark.parametrize("item,name,val", [(673, "watt_prot", 0), (878, "pa_limit", 90)])
+def test_r7_refuses_to_record_a_protection_off_or_out_of_range(rig, item, name, val):
+    import json
+    radio, run = rig                         # Aram's re-review at f5b4fe27: R7 records only what a key-up may accept
+    radio.settings[item][0] = val
+    code, out = run("R7", "--paths", "link")
+    rec = json.load(open(os.path.join(U.KEY_DIR, U.R7_RECORD)))
+    assert code == 1 and name not in rec and radio.settings[item][0] == val, (rec, out)
+    assert rec.get("swr_trip") == {"v": 3, "restored": True}, (rec, out)
+
+
+def test_c_value_reads_only_a_plain_define_and_one_value(tmp_path, monkeypatch):
+    d = tmp_path / "firmware"                # Aram's low 4: an expression, or two values, is not known (None)
+    d.mkdir()
+    (d / "a.h").write_text("#define CV_EXPR 2 * 10\n#define CV_ONE (25u) // watts\n#define CV_TWO 3\n"
+                           "enum { CV_ENUM = 7, };\n")
+    (d / "b.h").write_text("#if X\n#define CV_TWO 4\n#endif\n")
+    monkeypatch.setattr(U, "FW_ROOT", str(tmp_path))
+    assert [U.c_value(t) for t in ("CV_EXPR", "CV_ONE", "CV_TWO", "CV_ENUM", "12")] == [None, 25, None, 7, 12]
+
+
+def test_prot_defaults_all_read_from_the_source():
+    d = U.prot_defaults()                    # Aram's low 4: FakeRadio takes these, so a parse error shows here
+    assert all(isinstance(d[n], int) for n in U.PROTECTIONS), d
+    assert all(d[n] > 0 for n in U.PROTECTIONS if n != "tx_range"), d
+
+
+def test_gap_left_a_bad_on_mark_waits_the_longest_timer(rig, tmp_path):
+    radio, run = rig                         # Aram's low 5: an "on" mark with a field not a number keeps the margin
+    ctx = type("C", (), {})()
+    ctx.a = type("A", (), {"tot": 45})()
+    ctx.wall = ctx.boot = lambda: 1000.0
+    f = tmp_path / "mark"
+    f.write_text("1000 1000 on x y")
+    import unittest.mock
+    with unittest.mock.patch.object(U, "gap_files", lambda c: [str(f)]):
+        left, _ = U.gap_left(ctx, 30)
+    assert left >= 30 + U.TIMER_LONGEST_S, left
+
+
 def test_k2_watch_covers_the_send(krig, monkeypatch):
     radio, run = krig                        # Aram's 3: the watch's cap holds the send's time and 2 s after it
     caps, orig = [], KProbe.watch
