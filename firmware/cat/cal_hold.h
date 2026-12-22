@@ -4,7 +4,8 @@
  * starts no save) sees that one between cal_hold_view(h, true) and cal_hold_view(h, false).
  * A cell another path changed since the host's write (the user's menu, a settings load) is let go
  * at the next view, and its own value saves as before; cal_hold_drop lets one go at once (the
- * menu's own write, which may land on the host's value). Cells are bytes of any table: nothing
+ * menu's own write, and each cell a settings load or "load defaults" sets, either of which may land
+ * on the host's value). Cells are bytes of any table: nothing
  * here knows the model or the band plan. */
 #ifndef CAL_HOLD_H
 #define CAL_HOLD_H
