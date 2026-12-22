@@ -1321,10 +1321,22 @@ void UiDriver_DisplaySplitFreqLabels()
 #endif
 }
 
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+/* review-260j R1: pmr171_chanui_glue.h's, used before its include below */
+int Pmr171ChanUi_SwapAB(void);
+int Pmr171ChanUi_CopyAB(void);
+#endif
+
 /* cat-fill-2: the copy without the 3 s note, for CAT 0x1B: the stock's A=B (0x080512d4) has no wait */
 void UiAction_CopyVfoABQuiet(void)
 {
 	// Make VFO A = VFO B or VFO B = VFO A, as appropriate
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+	if (Pmr171ChanUi_CopyAB())
+	{
+		return;   // recall-keyed-15 (review-260j R2a): on a channel, channel mode is left first and the copy done after its RESTORE
+	}
+#endif
 	VfoReg* vfo_store = &vfo[is_vfo_b()? VFO_A : VFO_B].band[ts.band->band_mode];
 
 	vfo_store->dial_value = df.tune_new;
@@ -1392,7 +1404,7 @@ void UiAction_ToggleVfoAB()
 	{
 		return;   // tx-vu-3: no swap while keyed, by any route (CAT 0x1B, the A/B key, the link's keys): the mode and frequency would change with no TX check
 	}
-#ifdef PMR171_BOARD
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
 	if (Pmr171ChanUi_SwapAB())
 	{
 		return;   // recall-keyed-14 (review-260i 1): on a channel, channel mode is left first and the swap done after its RESTORE

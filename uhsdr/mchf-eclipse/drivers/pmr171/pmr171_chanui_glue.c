@@ -40,6 +40,8 @@ static const char *cui_note;
 static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power, digital, digi_lsb, band, ov, vb, iq; uint16_t filter; uint16_t fmem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } vfo_own;   /* recall-keyed-8: the VFO's own, written only while no channel is applied; recall-keyed-13: all a recall writes */
 static uint8_t own_kept;   /* recall-keyed-8: vfo_own taken at a scan start: the stop's apply keeps it */
 static uint8_t swap_pend;   /* recall-keyed-14 (review-260i 1): an A/B swap asked on a channel, done after its RESTORE */
+static const uint8_t AB_SWAP = 1u, AB_COPY = 2u;   /* recall-keyed-15 (review-260j R2a): swap_pend's two, the swap and A=B */
+void UiAction_CopyVfoABQuiet(void);   /* ui_driver.c: UHSDR's A=B, no note (recall-keyed-15) */
 static struct scan cui_scan;
 static uint8_t sc_key, sc_mem;
 static uint16_t sc_last = SCAN_NO_MEM;
@@ -201,6 +203,7 @@ static void own_mode(void)
 /* recall-keyed-8: every transition writes the request, set last; nothing but apply_named sets the radio from it */
 static void want_put(uint8_t how, uint16_t ch, uint32_t hz, uint8_t mode)
 {
+    if (swap_pend) { cui_note = swap_pend == AB_COPY ? "A=B: dropped" : "A/B: dropped"; cui_dirty = 1; }   /* review-260j R3b */
     swap_pend = 0;   /* recall-keyed-14: a later request drops a swap not yet done */
     want.how = how;
     want.ch = ch;
@@ -351,17 +354,22 @@ int Pmr171ChanUi_KeyUpWait(void) { return cui_ready && (cui.scanning || want.set
  * an A/B swap by any route that reaches UiAction_ToggleVfoAB (the A/B key's UHSDR action, CAT 0x1B, the FT-817 VFO
  * select and toggle) on a channel leaves channel mode with RESTORE first and swaps at the Tick that applies it, so the
  * VFO left keeps its own; refused while a request, a scan or a swap waits. 1: the caller swaps nothing now */
-int Pmr171ChanUi_SwapAB(void)
+/* recall-keyed-15 (review-260j R2a): A=B (UiAction_CopyVfoABQuiet: CAT's copy, the A=B key) the same way, so the other
+ * VFO takes the VFO's own, not the channel's. The coordinator's recommendation, put to the owner as question 20: to
+ * refuse A=B on a channel instead, return 1 for AB_COPY before the act() below. A refusal or a drop says so (R3b) */
+static int ab_on_channel(uint8_t what)
 {
     if (!cui_ready) return 0;
-    if (Pmr171ChanUi_KeyUpWait() || own_kept || swap_pend) return 1;
+    if (Pmr171ChanUi_KeyUpWait() || own_kept || swap_pend) { cui_note = what == AB_COPY ? "A=B: wait" : "A/B: wait"; cui_dirty = 1; return 1; }
     if (cui.on == CHANUI_ON_NONE) return 0;
     act(chanui_cat_mode(&cui, 0));   /* channel mode or the list left, as CAT 0x42 0 */
     want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE);   /* also for a channel applied in the VFO state */
-    swap_pend = 1;
+    swap_pend = what;
     cui_dirty = 1;
     return 1;
 }
+int Pmr171ChanUi_SwapAB(void) { return ab_on_channel(AB_SWAP); }
+int Pmr171ChanUi_CopyAB(void) { return ab_on_channel(AB_COPY); }
 
 int Pmr171ChanUi_TxOff(void) { return cui_ready && chanui_tx_off(&cui); }
 
@@ -557,6 +565,7 @@ static void apply_named(void)
             for (unsigned m = 0; m < FILTER_MODE_MAX; m++)
                 if (m != fm) for (unsigned i = 0; i < FILTER_PATH_MEM_MAX; i++) ts.filter_path_mem[m][i] = vfo_own.fmem[m][i];
             if (ts.dmod_mode != DEMOD_DIGI) { ts.digital_mode = vfo_own.digital; ts.digi_lsb = vfo_own.digi_lsb; }
+            if (ts.dmod_mode != DEMOD_CW) ts.iq_freq_mode = vfo_own.iq;   /* recall-keyed-15 (review-260j R2b): CW keeps the mode set's */
         }
         if (named) {   /* review-260h 1: a split channel's TX out of the other VFO's slot, split on or off */
             vfo[vfo_own.ov].band[vfo_own.band].dial_value = vfo_own.other;
@@ -637,6 +646,7 @@ void Pmr171ChanUi_Tick(void)
     const int32_t t = q_turn;
     if (t) { q_turn -= t; act(chanui_turn(&cui, (int)t)); }
     if (want.set && !tx && !cui.scanning) apply_named();   /* recall-keyed-8: the one apply, at RX */
+    if (swap_pend == AB_COPY && !want.set) { swap_pend = 0; UiAction_CopyVfoABQuiet(); }   /* recall-keyed-15: A=B, the VFO's own */
     if (swap_pend && !want.set) {   /* recall-keyed-14: a swap asked on a channel, its RESTORE now in effect */
         swap_pend = 0;
         const uint8_t was = is_vfo_b() ? VFO_B : VFO_A;

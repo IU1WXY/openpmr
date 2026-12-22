@@ -109,6 +109,17 @@ STUB void UiAction_ToggleVfoAB(void)
     ts.vfo_mem_mode ^= VFO_MEM_MODE_VFO_B;
     df.tune_new = vfo[n].band[b].dial_value; ts.dmod_mode = vfo[n].band[b].decod_mode; n_swap++;
 }
+int Pmr171ChanUi_CopyAB(void);
+static unsigned n_copy;
+/* ui_driver.c's UiAction_CopyVfoABQuiet: the VFO in use's frequency, mode and digital mode into the other VFO's slot */
+STUB void UiAction_CopyVfoABQuiet(void)
+{
+#if CKG_COPY_HOOK
+    if (Pmr171ChanUi_CopyAB()) return;
+#endif
+    const uint8_t o = is_vfo_b() ? VFO_A : VFO_B, b = ts.band->band_mode;
+    vfo[o].band[b].dial_value = df.tune_new; vfo[o].band[b].decod_mode = ts.dmod_mode; vfo[o].band[b].digital_mode = ts.digital_mode; n_copy++;
+}
 #include CKG_DECL
 static bool scan_fail;                         /* scan_begin finds nothing to scan */
 STUB bool scan_begin(bool mem) { (void)mem; return !scan_fail; }
@@ -1013,12 +1024,15 @@ static void k_scan_power(void)   /* review-260i 2: power and tones set over CAT 
     act(CUI_A_SCAN_MEM); sc_mem = 1; chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
     CHECK(own_kept);
     ts.power_level = 3; ts.fm_subaudible_tone_gen_select = 7; ts.fm_subaudible_tone_det_select = 8;
+    set_split(df.tune_new, 147000000u);                             /* review-260j R3a: split and the other slot too */
     next_out = (struct scan_out){ .active = false, .retune = true, .hz = 146520000u, .mode = DEMOD_FM, .mem = 5, .stop = SCAN_STOP_PTT };
     tick();
     CHECK(cui.on == 5 && ts.power_level == 3);                      /* 5's power 0: the VFO's, as set in the scan */
     want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE); tick();
     CHECK(cui.on == CHANUI_ON_NONE && df.tune_new == VFO_HZ && ts.power_level == 3);
     CHECK(ts.fm_subaudible_tone_gen_select == 7 && ts.fm_subaudible_tone_det_select == 8);
+    CHECK(split_on && vfo_other.dial_value == 147000000u);
+    set_split(df.tune_new, df.tune_new);
 }
 static void k_here_chain(void)   /* review-260i 3: DIGI channel 7, FM channel 8, a move: the VFO's digital mode and DIGI path */
 {
@@ -1040,6 +1054,8 @@ static void k_cw_iq(void)   /* review-260i 4: a CW channel over USB with I/Q con
 {
     setup2(false);
     ts.dmod_mode = DEMOD_USB; ts.iq_freq_mode = 0;
+    ts.vfo_mem_mode = VFO_MEM_MODE_VFO_B;                           /* review-260j R3a: on VFO B, the stores preset */
+    vfo_own.vb = 0; vfo_own.iq = 5; save_own.vb = 0; save_own.iq = 5;
     put(6, 7030000u, 7030000u, DEMOD_CW, 0, 0);
     want_put(W_FULL, 6, 0, W_NO_MODE); tick();
     CHECK(cui.on == 6 && ts.dmod_mode == DEMOD_CW && ts.iq_freq_mode == 2);
@@ -1047,14 +1063,75 @@ static void k_cw_iq(void)   /* review-260i 4: a CW channel over USB with I/Q con
     save_pick(&hz, &dm);
     ConfigEntryDescriptor d = { EEPROM_FREQ_CONV_MODE, &ts.iq_freq_mode };
     wr_val = 9; UiConfiguration_WriteOwn(&d);
-    CHECK(save_own_in && save_own.iq == 0 && wr_val == 0);
-    ts.vfo_mem_mode = VFO_MEM_MODE_VFO_B;                           /* WriteOwn: the VFO in use is the snapshot's (A) */
+    CHECK(save_own_in && save_own.iq == 0 && save_own.vb == 1 && wr_val == 0);
+    ts.vfo_mem_mode = 0;                                            /* WriteOwn: the VFO in use is the snapshot's (B) */
     ConfigEntryDescriptor v = { EEPROM_VFO_MEM_MODE, &ts.vfo_mem_mode };
     wr_val = 9; UiConfiguration_WriteOwn(&v);
-    CHECK(wr_val == 0);
-    ts.vfo_mem_mode = 0; save_own_in = false;
+    CHECK(wr_val == VFO_MEM_MODE_VFO_B);
+    ts.vfo_mem_mode = VFO_MEM_MODE_VFO_B; save_own_in = false;
     want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE); tick();
     CHECK(cui.on == CHANUI_ON_NONE && ts.dmod_mode == DEMOD_USB && ts.iq_freq_mode == 0);
+    ts.vfo_mem_mode = 0;
+}
+static void k_copy(void)   /* review-260j R2a: A=B on 5 (CAT's copy, the A=B key): RESTORE, then the VFO's own copied */
+{
+    CHECK(CKG_COPY_HOOK == 1);                                      /* ui_driver.c's UiAction_CopyVfoABQuiet asks the glue */
+    setup2(false); ts.vfo_mem_mode = 0; ts.dmod_mode = DEMOD_USB;
+    vfo_other.dial_value = VFO_B_OWN; vfo_other.decod_mode = DEMOD_LSB;
+    Pmr171ChanUi_CatMode(1); tick();
+    CHECK(cui.on == 5 && split_on && ts.dmod_mode == DEMOD_FM);
+    const unsigned c = n_copy;
+    UiAction_CopyVfoABQuiet();
+    CHECK(n_copy == c && Pmr171ChanUi_KeyUpWait());                 /* nothing copied yet: channel mode left first */
+    tick();
+    CHECK(cui.on == CHANUI_ON_NONE && cui.state == CUI_VFO && !is_vfo_b() && n_copy == c + 1u && !split_on);
+    CHECK(vfo_other.dial_value == VFO_HZ && vfo_other.decod_mode == DEMOD_USB);   /* the VFO's own, not 5's */
+    CHECK(df.tune_new == VFO_HZ && ts.dmod_mode == DEMOD_USB && ts.power_level == VFO_PWR);
+}
+static void k_ab_notes(void)   /* review-260j R3b, R3a: A=B and a swap refused or dropped say so; want_put drops the swap */
+{
+    setup2(false); ts.vfo_mem_mode = 0; cui_note = NULL;
+    Pmr171ChanUi_CatMode(1);                                        /* not yet applied: a request waits */
+    const unsigned c = n_copy;
+    UiAction_CopyVfoABQuiet();
+    CHECK(n_copy == c && cui_note && !strcmp(cui_note, "A=B: wait"));
+    tick();
+    CHECK(cui.on == 5 && n_copy == c);
+    const unsigned s = n_swap;
+    UiAction_ToggleVfoAB();                                         /* asked on 5: waits for RESTORE */
+    UiAction_ToggleVfoAB();                                         /* a second while it waits: refused */
+    CHECK(n_swap == s && cui_note && !strcmp(cui_note, "A/B: wait"));
+    g_move();                                                       /* a move before the Tick: HERE; the swap dropped */
+    CHECK(cui_note && !strcmp(cui_note, "A/B: dropped"));
+    tick();
+    CHECK(cui.on == CHANUI_ON_NONE && n_swap == s && !is_vfo_b() && df.tune_new == MOVE_HZ);
+}
+static void k_here_iq(void)   /* review-260j R2b: CW 6, then USB 8, over a USB VFO with I/Q off; a move: off again */
+{
+    setup2(false); ts.vfo_mem_mode = 0;
+    ts.dmod_mode = DEMOD_USB; ts.iq_freq_mode = 0;
+    put(6, 7030000u, 7030000u, DEMOD_CW, 0, 0);
+    put(8, 14200000u, 14200000u, DEMOD_USB, 0, 0);
+    want_put(W_FULL, 6, 0, W_NO_MODE); tick();
+    CHECK(cui.on == 6 && ts.iq_freq_mode == 2);
+    want_put(W_FULL, 8, 0, W_NO_MODE); tick();
+    CHECK(cui.on == 8 && ts.dmod_mode == DEMOD_USB && ts.iq_freq_mode == 2);
+    g_move(); tick();
+    CHECK(cui.on == CHANUI_ON_NONE && ts.dmod_mode == DEMOD_USB && ts.iq_freq_mode == 0);
+}
+static void k_swap_scan(void)   /* review-260j R3a: a swap refused in a scan from the VFO, and with own_kept alone */
+{
+    setup2(false); ts.vfo_mem_mode = 0;
+    act(CUI_A_SCAN_MEM); sc_mem = 1; chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
+    CHECK(own_kept && cui.scanning);
+    const unsigned s = n_swap;
+    UiAction_ToggleVfoAB();
+    CHECK(n_swap == s && !is_vfo_b());
+    chanui_scan_state(&cui, false, SCAN_STOP_NONE, SCAN_NO_MEM);   /* own_kept alone (not reached on the radio this way) */
+    CHECK(own_kept && !cui.scanning);
+    UiAction_ToggleVfoAB();
+    CHECK(n_swap == s && !is_vfo_b());
+    own_kept = 0; cui_note = NULL;
 }
 static void k_own_loops(void)   /* review-260i 5: own_mode's two path loops, each on its own */
 {
@@ -1148,6 +1225,10 @@ int main(void)
     run("review-260i 3: HERE after a chain of channels", k_here_chain);
     run("review-260i 4: a CW channel and the I/Q conversion", k_cw_iq);
     run("review-260i 5: own_mode's two path loops", k_own_loops);
+    run("review-260j R2a: A=B on a split channel", k_copy);
+    run("review-260j R3b: a refused or dropped swap or A=B says so", k_ab_notes);
+    run("review-260j R2b: HERE puts the I/Q conversion back", k_here_iq);
+    run("review-260j R3a: a swap refused in a scan and with own_kept", k_swap_scan);
 #endif
     printf("test_chanui_keyed: %d failed\n", total);
     return total != 0;
