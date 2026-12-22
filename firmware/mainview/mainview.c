@@ -306,6 +306,11 @@ uint32_t mv_tuner_rgb(unsigned icon)
     }
 }
 
+const char *mv_tuner_text(unsigned armed)
+{
+    return armed ? "AT" : "T";
+}
+
 unsigned mv_meter_label(unsigned meter, unsigned display_dbm)
 {
     if (meter == 2)

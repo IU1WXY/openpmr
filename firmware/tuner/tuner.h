@@ -36,7 +36,7 @@
  * no row in the band table: step 1, fix-133-10), keyed through the radio's normal key-up (txprotect
  * included); the SWR trip acts only over the board's tune limit (tun_swr_trip_held).  Relays move only unkeyed
  * (tune-power): each new set drops the key, moves, settles, keys again and reads.
- * Any trip, the stop key, PTT, power not the tune's step, the radio leaving TX in
+ * Any trip, a refused key-up (never asked again), the stop key, PTT, power not the tune's step, the radio leaving TX in
  * a reading, the step limit, the time limit (the tune's whole time, relay busy
  * time included) or TOT (its keyed time) ends the tune; it then bypasses unless the best so far is within
  * the accept limit and the end was a limit (steps or time). */
@@ -71,6 +71,10 @@
 #define TUN_PREP_MAX_MS     1000u   /* the lowest power step and the key-up must come by then */
 #define TUN_MIN_CALC_W      0.25f   /* UHSDR's SWR_MIN_CALC_POWER: under it, unread */
 #define TUN_SWR_INF         0xFFFFu /* reflected at or above forward, or unread */
+#define TUN_SWR_FAILED      0u      /* the auto trigger: a failed reading (NaN or infinite watts) */
+/* The auto trigger: meter results in a row over the setting before it fires.  A
+ * result comes every 5 reads of the 10 ms loop (METERS_PWR_SAMPLES), 50 ms: 200 ms. */
+#define TUN_AUTO_RUN        4u
 #define TUN_SEARCH_STOCK    0u      /* the stock's short search (the default) */
 #define TUN_SEARCH_LONG     1u      /* ours: grid, lines and polish, aiming at TUN_GOOD_X100 */
 #define TUN_STOCK_MARGIN_PCT 105u   /* the stock keeps a match up to 5 % over VSWR-TUNER */
@@ -173,6 +177,7 @@ typedef struct {
     uint32_t      busy_ms;          /* tune-timestop: time passed with relays moving (dt_ms 0 then): the tune's time and keyed time only */
     _Bool         stop_key, ptt;    /* pressed since the last tick */
     _Bool         keyed;            /* the radio is in TX now */
+    _Bool         key_refused;      /* refusal-ends-tune: the glue asked for the key-up and TX didn't come up: ends (TUN_RES_UNKEYED) */
     _Bool         power_is_lowest;  /* the power is the tune's step (tun_tune_step; the lowest without data) */
     txpr_reason_t tripped;          /* txprotect: a trip, its latch, or its key-up refusal */
     uint8_t       tot_s;            /* TOT-TIMER: 40-60, 61 off */
@@ -236,6 +241,9 @@ typedef struct {
     txpr_reason_t tripped;
     uint8_t       auto_band;        /* the band and frequency the auto trigger last fired at: once per part */
     uint32_t      auto_hz;
+    uint8_t       auto_run;         /* results in a row over the auto setting, this key-up */
+    uint8_t       auto_run_band;    /* the band of that run */
+    uint8_t       auto_held;        /* tune-arms-auto: this key-up never starts an auto tune */
     uint8_t       failed;           /* the last tune ended with no match (the stock's grey T) */
 } tun_t;
 
@@ -260,9 +268,15 @@ void         tun_bypass(tun_t *t, tun_out_t *out);
 /* The meter's trim gate: the band's trim applies only matched, in TX. */
 _Bool        tun_trim_applies(const tun_t *t, _Bool keyed);
 /* The auto trigger: true once per band when it is on, no tune is running and a
- * normal TX's SWR went over it, read with at least TUN_MIN_CALC_W forward; a
- * reading under that counts as none.  The glue starts the tune after the unkey. */
+ * normal TX's SWR went over it in TUN_AUTO_RUN results in a row, each read with
+ * at least TUN_MIN_CALC_W forward; a result under either, or TUN_SWR_FAILED,
+ * starts the run again.  The glue starts the tune after the unkey. */
 _Bool        tun_auto_want(tun_t *t, uint32_t hz, float fwd_w, uint16_t swr_x100);
+/* A key-up (the glue calls it in RX): the auto trigger's run starts again, and a hold ends. */
+void         tun_auto_restart(tun_t *t);
+/* tune-arms-auto: this key-up came from CAT, the app, a digital mode or the beacon: tun_auto_want
+ * says no until tun_auto_restart. */
+void         tun_auto_hold(tun_t *t);
 uint32_t     tun_pattern(const tun_layout_t *lay, uint8_t side, uint8_t l_mask, uint8_t c_mask);
 _Bool        tun_decode(const tun_layout_t *lay, uint32_t relays, uint8_t *side,
                         uint8_t *l_mask, uint8_t *c_mask);   /* 0: bypassed */

@@ -16,6 +16,7 @@
 #include "txprotect.h"
 #include "txpolicy.h"
 #include "oproto.h"
+#include "txswitch.h"
 #include "txrefuse.h"
 
 _Static_assert(OPROTO_TUNER_END_MAX == TUN_RES_COUNT - 1, "TUNER_STATE's end reason: every tun_result_t, no more");
@@ -52,12 +53,22 @@ static __attribute__((unused)) int Pmr171ChanUi_KeyUpWait(void) { return scannin
 
 /* ---- Pmr171TxProtect_Tick's inputs ---- */
 static struct { uint8_t txrx_mode; _Bool ptt_req; _Bool tune; uint8_t vswr_protection_threshold; uint32_t sysclock;
-                uint8_t power_level; } ts;   /* power_level: the txprotect glue's lowest_step (fix-134-1) */
+                uint8_t power_level; uint8_t dmod_mode; uint8_t tx_audio_source; } ts;   /* power_level: the txprotect glue's lowest_step (fix-134-1) */
 static struct { uint16_t voltage; } pwmt = { 1380 };
 static uint8_t req_seen, swr_new, pmr171_tot_timer = 3, pmr171_pa_temp_limit = 70;
 static float swr_last = 1.5f, fwd_last = 0.3f, shown_last = 0.02f, fwd_x1_last = 0.04f, pmr171_watt_w = 0.3f;
-static int CatDriver_CatPttActive(void) { return 0; }
+static int cat_ptt, beacon_on, cwtext_on, olivia_on, aprs_on, keyer_on;   /* tune-arms-auto: auto_source_held's world */
+static int CatDriver_CatPttActive(void) { return cat_ptt; }
 static int Board_PttDahLinePressed(void) { return 0; }
+static int Pmr171CwBeacon_Running(void) { return beacon_on; }
+static int Pmr171CwText_Busy(void) { return cwtext_on; }
+static _Bool Pmr171Olivia_Keyed(void) { return olivia_on; }
+static int Pmr171Aprs_Holding(void) { return aprs_on; }
+static int Pmr171Keyer_Holding(void) { return keyer_on; }   /* refusal-ends-tune (review 2, L3): the voice keyer's clip */
+static uint8_t keyup_by = TXSW_BY_LINE;   /* Aram's review of #233, point 2: the tag radio_management.c latched */
+static uint8_t RadioManagement_KeyUpBy(void) { return keyup_by; }
+enum { DEMOD_USB = 1, DEMOD_DIGI = 7, TX_AUDIO_MIC = 0, TX_AUDIO_DIG = 3, TX_AUDIO_DIGIQ = 4 };   /* test values */
+#include HELD
 static int CwGen_SenderBusy(void) { return 0; }
 static int Pmr171SwrSweep_Scan(void) { return 0; }
 static int Pmr171Tuner_SwrHeld(void) { return tun_swr_trip_held(&tn); }   /* the glue's, over this tn */
@@ -425,6 +436,39 @@ int main(void)
         CHECK(say && !strcmp(say, "No tune in FM from 28 MHz") && end_res == TUN_RES_FM_HI && end_res == 20
               && !pend_start && !forgets && rly.want == 0x5u, "FM at 28.4 MHz: refused, nothing moved (%s)", say ? say : "started");
         CHECK(start_tune(14200000u) == NULL && pend_start == 1, "FM rule off below 28 MHz: started");
+    }
+    /* tune-arms-auto: only the operator's own key-up may start an auto tune */
+    ts.dmod_mode = DEMOD_USB; ts.tx_audio_source = TX_AUDIO_MIC;
+    CHECK(!auto_source_held(), "the operator's key-up, mic audio: not held");
+    {
+        int *const src[6] = { &cat_ptt, &beacon_on, &cwtext_on, &olivia_on, &aprs_on, &keyer_on };
+        const char *const nm[6] = { "CAT's PTT", "the beacon", "a text sender", "Olivia's send", "an APRS send",
+                                    "a voice keyer clip" };
+        for (int k = 0; k < 6; k++) {
+            *src[k] = 1;
+            CHECK(auto_source_held(), "%s: held", nm[k]);
+            *src[k] = 0;
+        }
+    }
+    ts.dmod_mode = DEMOD_DIGI;
+    CHECK(auto_source_held(), "a digital mode: held");
+    ts.dmod_mode = DEMOD_USB;
+    ts.tx_audio_source = TX_AUDIO_DIG;
+    CHECK(auto_source_held(), "the computer's audio: held");
+    ts.tx_audio_source = TX_AUDIO_DIGIQ;
+    CHECK(auto_source_held(), "the computer's IQ: held");
+    ts.tx_audio_source = TX_AUDIO_MIC;
+    /* Aram's review of #233, point 2: the key-up's tag, latched at the key-up: only LINE and PADDLE arm */
+    {
+        const uint8_t by[6] = { TXSW_BY_LINE, TXSW_BY_PADDLE, TXSW_BY_OTHER, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_TUNE };
+        const char *const nm[6] = { "the PTT line", "the paddle", "another caller (OTHER)", "CAT", "VOX", "TUNE" };
+        for (int k = 0; k < 6; k++) {
+            keyup_by = by[k];
+            CHECK(auto_source_held() == (k >= 2), "%s: %s", nm[k], k >= 2 ? "held" : "not held");
+        }
+        keyup_by = 0xffu;
+        CHECK(auto_source_held(), "a tag not known: held");
+        keyup_by = TXSW_BY_LINE;
     }
     test_tick_timing();
     test_save();
