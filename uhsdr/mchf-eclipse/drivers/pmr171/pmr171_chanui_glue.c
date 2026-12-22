@@ -664,8 +664,8 @@ static void apply_named(void)
             own_mode();
             df.tune_new = vfo_own.rx;
         }
-        if (how == W_HERE && hz) df.tune_new = hz;
-        if (how == W_HERE && mode != W_NO_MODE) set_cat_mode(mode);   /* after the frequency (#98) */
+        if (how == W_HERE && mode != W_NO_MODE) set_cat_mode(mode);
+        if (how == W_HERE && hz) df.tune_new = hz;   /* after the mode: a CW shift that keeps the signal moves the dial */
         if (how == W_HERE && (named || own_kept)) {   /* recall-keyed-14 (review-260i 3): a chain of channels' paths and DIGI */
             const uint16_t fm = AudioFilter_GetFilterModeFromDemodMode(ts.dmod_mode);   /* the mode in effect keeps its path */
             for (unsigned m = 0; m < FILTER_MODE_MAX; m++)
