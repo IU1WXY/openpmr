@@ -1053,6 +1053,30 @@ static void test_duty(void)
     ticks(3999); CHECK(out.step_max == 10, "389.99 s: 150 s in the window, 50 %%: still capped");
     tick(); CHECK(out.step_max == TXPR_POWER_STEPS && out.keyup == TXPR_OK, "390 s: under 50 %%, no cap");
     CHECK(!strcmp(txpr_text(TXPR_PA_DUTY), "NO TX: DUTY LIMIT, PA COOLING"), "the refusal's text");
+    /* review on #299, point 2: a refused send ends; nothing keys by itself when the budget refills.  A CW send: its
+     * queue asks to key on every tick (CwGen_SenderBusy) until an abort empties it */
+    fresh(); in.tot_s = TXPR_TOT_OFF; key(); ticks(24000);
+    CHECK(out.keyup == TXPR_PA_DUTY && !out.abort_send && !out.unkey, "240 s keyed, the CW send going on: not ended");
+    in.keyed = 0;
+    {
+        _Bool queued = 1, late = 0, ended = 0;
+        for (unsigned t = 0; t < 20000u; t++) {   /* to 440 s: the budget refills at 350 s */
+            in.key_req = queued; tick();
+            if (out.abort_send) { ended |= queued; queued = 0; }
+            if (queued && out.keyup == TXPR_OK) late = 1;
+        }
+        CHECK(ended && !queued && !late && out.keyup == TXPR_OK, "a refused CW send: ended, no key-up when the budget refills");
+    }
+    /* a data send (a macro's text in the digital modes' buffer): one request, refused (req_seen), its text held */
+    fresh(); in.tot_s = TXPR_TOT_OFF; key(); ticks(24000); in.keyed = 0; in.key_req = 0; tick();
+    CHECK(out.keyup == TXPR_PA_DUTY && !out.abort_send, "refused, no request: nothing to end");
+    {
+        _Bool queued = 1, late = 0;
+        in.key_req = 1; tick(); in.key_req = 0;
+        if (out.abort_send) queued = 0;
+        for (unsigned t = 0; t < 12000u; t++) { tick(); if (queued && out.keyup == TXPR_OK) late = 1; }
+        CHECK(!queued && !late && out.keyup == TXPR_OK, "a refused data send: its text dropped, no key-up when the budget refills");
+    }
     /* FT8's pattern, 12.6 s keyed in every 30 s (42 %), for 20 minutes: nothing */
     fresh(); tick();
     _Bool capped = 0, refused = 0;

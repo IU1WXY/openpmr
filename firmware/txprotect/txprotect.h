@@ -173,6 +173,9 @@ typedef struct {
     _Bool watt_pass;         /* keyed: an unknown V/UHF reading passed the watt protection in this TX (vu-uncal) */
     txpr_reason_t tripped;   /* set on the tick a trip happens, else TXPR_OK */
     uint8_t step_max;        /* pa-derate: the highest step allowed now, keyed or for the next key-up; TXPR_POWER_STEPS: no cap */
+    _Bool abort_send;        /* end the senders that keep asking (CW text, the keyer, the digital modes' buffer): a trip,
+                              * a key request met by a latch, or unkeyed by any refusal, so nothing keys by itself
+                              * once the refusal clears (the duty budget refills); keyed only a latch, never the duty stop */
 } txpr_out_t;
 
 typedef struct {

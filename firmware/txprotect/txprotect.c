@@ -368,6 +368,8 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     else if (p->low)               r = TXPR_LOW_VOLTAGE;
     else if (p->high)              r = TXPR_HIGH_VOLTAGE;
     p->keyup = out->keyup = r;
+    /* pa-derate (review on #299, point 2): a refused key request ends the sender's attempt, as a latch does */
+    out->abort_send = out->tripped != TXPR_OK || (in->key_req && (keyed ? p->latch != TXPR_OK : r != TXPR_OK));
 }
 
 txpr_reason_t txpr_keyup(const txpr_t *p)

@@ -224,7 +224,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     {
         Pmr171TxProtect_PaOff();
     }
-    if (out.tripped != TXPR_OK || (p->latch != TXPR_OK && in.key_req))
+    if (out.abort_send)                 // a trip, a latch, or unkeyed any refusal of a key request (pa-derate: the duty stop too)
     {
         CwGen_AbortSending();           // the CW text and the digital modes' TX buffer: no re-key
     }
