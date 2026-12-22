@@ -254,6 +254,7 @@ int main(void)
         bt_rx(&bt, press, 3, now);
         CHECK(ptt_calls == 2 && ptt_on == 0, "a refused check never keys");
         check_result = 0;
+        bt_rx(&bt, release, 3, now);   /* fix-348: a press the check refused needs a release first */
         bt_rx(&bt, press, 3, now); wait_ms(BT_TOT_CAP_MS - 1);
         CHECK(ptt_on == 1, "keyed inside the time-out");
         wait_ms(1);
@@ -261,6 +262,23 @@ int main(void)
         bt_rx(&bt, press, 3, now); wait_ms(10);
         CHECK(ptt_on == 0 && ptt_calls == 4, "bt-need-off: after the time-out a press keys nothing until a release");
         bt_rx(&bt, release, 3, now);
+        /* fix-348: a press held through a refusal by the TX policy (the glue's tx_check returns -1 for
+         * TX Lock and for a frequency outside the TX range) keys nothing when the refusal ends, until a
+         * release, as the hand PTT and CAT do */
+        {
+            const char *why[] = { "TX Lock on, then off", "out of the TX range, then in it" };
+            for (int i = 0; i < 2; i++) {
+                const int c0 = ptt_calls;
+                check_result = 1; bt_rx(&bt, press, 3, now); wait_ms(100); bt_rx(&bt, press, 3, now);
+                check_result = 0; wait_ms(100); bt_rx(&bt, press, 3, now); wait_ms(10);
+                bt_rx(&bt, press, 3, now); wait_ms(10);
+                CHECK(ptt_calls == c0 && ptt_on == 0 && !bt.keyed, "%s: a held press keys nothing", why[i]);
+                bt_rx(&bt, release, 3, now); bt_rx(&bt, press, 3, now); wait_ms(10);
+                CHECK(ptt_on == 1 && ptt_calls == c0 + 1, "%s: release, then press: keys", why[i]);
+                bt_rx(&bt, release, 3, now);
+                CHECK(ptt_on == 0 && ptt_calls == c0 + 2, "%s: release unkeys", why[i]);
+            }
+        }
         /* E: a refused key-up, or TX ended, clears the mic PTT */
         tx_refuse = 1; bt_rx(&bt, press, 3, now); wait_ms(BT_TX_WAIT_MS - 1);
         CHECK(bt.keyed == 1, "waits for TX");
@@ -300,6 +318,24 @@ int main(void)
             CHECK(bt.keyed == 1, "a release split by a gap is no release");
             bt_rx(&bt, release, 3, now); bt_rx(&bt, k_close, 1, now);
             CHECK(bt.keyed == 0 && bt.split == 0, "unkeyed, the frame closed");
+            /* review-348 low 2: a release inside other data unkeys (the loop above) but never clears the
+             * block; a link drop and a new connection keep it too */
+            bt_rx(&bt, press, 3, now); wait_ms(10);
+            CHECK(bt.keyed == 1, "keyed before the time-out");
+            wait_ms(BT_TOT_CAP_MS);
+            CHECK(bt.keyed == 0 && ptt_on == 0, "the time-out unkeys and sets the block");
+            const int c1 = ptt_calls;
+            bt_rx(&bt, k_open, 3, now); bt_rx(&bt, release, 3, now); bt_rx(&bt, k_close, 1, now); wait_ms(10);
+            bt_rx(&bt, press, 3, now); wait_ms(10);
+            CHECK(ptt_calls == c1 && !bt.keyed, "a release inside a KISS frame leaves the block: a press keys nothing");
+            reply("DISCONNECTED\r\n"); reply("CONNECTED\r\n");
+            bt_rx(&bt, press, 3, now); wait_ms(10);
+            CHECK(ptt_calls == c1 && !bt.keyed && !bt_mic_asking(&bt),
+                  "a link drop and a new connection keep the block: a press neither keys nor asks");
+            bt_rx(&bt, release, 3, now); allow(); bt_rx(&bt, press, 3, now); wait_ms(10);
+            CHECK(bt.keyed == 1 && ptt_calls == c1 + 1, "a mic release frame clears the block: the press keys");
+            bt_rx(&bt, release, 3, now);
+            CHECK(bt.keyed == 0 && ptt_on == 0, "release unkeys");
         }
         /* B: each sign of a gone link unkeys, and the next press asks again */
         bt_rx(&bt, press, 3, now); reply("DISCONNECTED\r\n");
