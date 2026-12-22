@@ -19,3 +19,9 @@ test_uikeys 11125 checks 0 failed; test_uikeys_rxonly 11125/0; test_uiapps 67762
 "The Settings app had drawing faults on a radio in test.6 (the Apps grid's help line cut off); later builds have not been looked at on a radio. panelsim's walk of every Settings page (`setwalk`) is built, its first run pending. The USB audio panel is built, not tested with a PC. The Freq. calibration row shows but does nothing: #188 hides it. The calibration trims are read only."
 
 Docs made out of date: `docs/coverage.md` rows remote (Settings app) and USB audio still say the panel's rows drive nothing.
+
+## panelsim-338-339 (22 Dec 2026)
+- `f9674870e` (docs): `docs/coverage.md`, the USB audio row: the panel is built, not tested with a PC (Format sets USB to the PC, Line in gain sets the line in jack's gain), in place of "drive nothing".
+- panelsim run 1, on `f9674870e` (17:53 UTC): the main build failed, so -9 of 141 scenes passed (every main scene unrun). Cause, this branch's: `setwalk`'s opening brace sat inside its comment (`sim_main.c:1123`, -Wmisleading-indentation), so the `if` guarded one call and the walk's loop ran in every set scene.
+- `81ebd1bb4`: the comment moved above the `if`, the brace on its own line. Not run again: a firmware build from the build queue (`build-uhsdr.sh`) started during the job, and one heavy run at a time. Whether setwalk finds drawing faults is not known.
+- Next: once no merge check or firmware build runs, `cd ~/Work/pmr171-wt/settings-app-fix && ~/Work/.venv/bin/python -I tools/panelsim/check.py`; then fix each fault setwalk lists.
