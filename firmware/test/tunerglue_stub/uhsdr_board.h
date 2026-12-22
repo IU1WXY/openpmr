@@ -6,7 +6,11 @@
 #include <stdbool.h>
 #define TRX_MODE_RX 0
 #define TRX_MODE_TX 1
-struct stub_ts { uint8_t txrx_mode, tune, tune_power_level, power_level, vswr_protection_threshold, ptt_req, dmod_mode; };
+enum { DEMOD_USB = 0, DEMOD_LSB = 1, DEMOD_CW = 2, DEMOD_AM = 3, DEMOD_SAM = 4, DEMOD_FM = 5, DEMOD_DIGI = 6 };
+#define TUNG_STUB_FILTER_MODES 8   /* the stub's filter modes (AudioFilter_GetFilterModeFromDemodMode gives 0) */
+struct stub_ts { uint8_t txrx_mode, tune, tune_power_level, power_level, vswr_protection_threshold, ptt_req, dmod_mode;
+                 bool cw_lsb, digi_lsb; uint8_t digital_mode; uint16_t filter_path;   /* the tune's CW carrier: the user's mode kept */
+                 uint16_t filter_path_mem[TUNG_STUB_FILTER_MODES][5]; };
 extern struct stub_ts ts;
 bool Board_PttDahLinePressed(void);
 /* the TX switch's pins (pmr171_txswitch_glue.h's inline Pmr171TxSwitch_Pin, pmr171_full_pins.h's

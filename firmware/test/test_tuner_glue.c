@@ -21,6 +21,12 @@ static int checks, failed;
 /* ---- the radio, as the glue sees it ---- */
 struct stub_ts ts;
 struct stub_df df;
+/* the tune's CW carrier (#27): the mode set and given back, the filter path kept */
+void RadioManagement_SetDemodMode(uint8_t m) { ts.dmod_mode = m; }
+void UiDriver_UpdateDisplayAfterParamChange(void) {}
+void AudioDriver_SetProcessingChain(uint8_t m, bool r) { (void)m; (void)r; }
+uint16_t AudioFilter_GetFilterModeFromDemodMode(uint8_t m) { (void)m; return 0; }
+bool AudioFilter_IsApplicableFilterPath(const uint16_t q, const uint16_t fm, const uint8_t p) { (void)q; (void)fm; (void)p; return true; }
 struct rfp_board pmr171_board = { TUN_PMR171, 2 };   /* the known PMR-171 row (rfp_board.c) */
 uint8_t pmr171_tot_timer;
 static int split;
