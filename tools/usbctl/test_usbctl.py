@@ -1701,6 +1701,7 @@ def test_k2_key_up_after_the_watch_is_unkeyed_on_the_stop(krig):
 @pytest.fixture(autouse=True)
 def _key_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(U, "KEY_DIR", str(tmp_path / "keys"))     # the machine's lock and record, kept out of ~
+    monkeypatch.setattr(U, "GAP_FILE", str(tmp_path / "keys" / U.KEY_RECORD))   # --gap-file's default too, or the tests write the real record
 
 
 @pytest.mark.parametrize("sig", ["SIGTERM", "SIGHUP"])
