@@ -83,6 +83,9 @@ const char *mv_fmt_pstep(int high, uint8_t step, uint8_t set, char *out);
 /* pwr-watts Q2: power in watts set on a band with no table, which keys at the step: "STEP n, NOT MEASURED"
  * (out: 24 bytes) */
 const char *mv_fmt_unmeasured(uint8_t step, char *out);
+/* steps-30 (the owner, 21 Dec 2026): a power step above the stock's top drive, 25, is drawn red wherever it shows */
+/* steps-30-fix: stock is the board's stock top (eepromcal_steps, RadioManagement_PowerStepStock), no longer fixed */
+int mv_pstep_red(unsigned step, unsigned stock);
 
 /* The strip's T, as the stock's (tuner.h's tun_icon_t): 1 off, dim grey; 2 on, white; 3 matched,
  * green; 4 a failed tune, grey; 0 (no tuner) and anything else 0, not drawn. */

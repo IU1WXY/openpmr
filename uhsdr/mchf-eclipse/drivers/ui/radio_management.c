@@ -326,14 +326,14 @@ const pa_power_levels_info_t mchf_power_levelsInfo =
 };
 
 #ifdef PMR171_BOARD
-/* power-steps-3: on the PMR-171 family (Pmr171EepromCal_PowerSteps) the level is 25 - step: 0 step 25 (the most), 24 step 1.
+/* power-steps-3: on the PMR-171 family (Pmr171EepromCal_PowerSteps) the level is 30 - step (steps-30): 0 step 30 (the most), 29 step 1.
  * No watts: mW 0 for all; the drive is the stock's rule (Pmr171EepromCal_HfFactor) at the step. */
 #define PS_(i) { .id = (power_level_t)(i), .mW = 0 }
 static const power_level_desc_t pmr171_step_levels[PMR171_POWER_STEPS] =
 {
         PS_(0), PS_(1), PS_(2), PS_(3), PS_(4), PS_(5), PS_(6), PS_(7), PS_(8), PS_(9),
         PS_(10), PS_(11), PS_(12), PS_(13), PS_(14), PS_(15), PS_(16), PS_(17), PS_(18), PS_(19),
-        PS_(20), PS_(21), PS_(22), PS_(23), PS_(24),
+        PS_(20), PS_(21), PS_(22), PS_(23), PS_(24), PS_(25), PS_(26), PS_(27), PS_(28), PS_(29),
 };
 #undef PS_
 static const pa_power_levels_info_t pmr171_step_levelsInfo = { .levels = pmr171_step_levels, .count = PMR171_POWER_STEPS };
@@ -376,7 +376,7 @@ uint8_t RadioManagement_PowerStepSet(void)
 #endif
 }
 
-/* pa-panel: the power step 1-25 on the PMR-171 family (held to 1-25), as the link's STATE_SET set it; the
+/* pa-panel: the power step 1-30 on the PMR-171 family (held to 1-30), as the link's STATE_SET set it; the
  * one setter for the link and the PA panel. False, nothing changed, when the board is not in steps. */
 bool RadioManagement_SetPowerStep(uint8_t step)
 {
@@ -385,7 +385,8 @@ bool RadioManagement_SetPowerStep(uint8_t step)
     {
         return false;
     }
-    const uint8_t st = step < 1u ? 1u : step > PMR171_POWER_STEPS ? PMR171_POWER_STEPS : step;
+    const uint8_t top = RadioManagement_PowerStepTop();   /* steps-30-fix (L3): 25 where 26-30 add no drive */
+    const uint8_t st = step < 1u ? 1u : step > top ? top : step;
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - st));
     return true;
 #else
@@ -394,16 +395,65 @@ bool RadioManagement_SetPowerStep(uint8_t step)
 #endif
 }
 
+uint8_t RadioManagement_PowerStepTopIn(int fm)
+{
+#ifdef PMR171_BOARD
+    if (RadioManagement_PowerLevels() != &mchf_power_levelsInfo)
+    {
+        return Pmr171EepromCal_StepTop(fm);
+    }
+#else
+    (void)fm;
+#endif
+    return 0;
+}
+
+uint8_t RadioManagement_PowerStepTop(void)
+{
+    return RadioManagement_PowerStepTopIn(ts.dmod_mode == DEMOD_FM);
+}
+
+uint8_t RadioManagement_PowerStepStock(void)
+{
+#ifdef PMR171_BOARD
+    return Pmr171EepromCal_StepStock();
+#else
+    return 0;
+#endif
+}
+
+uint8_t RadioManagement_PowerStepShown(void)
+{
+    /* steps-30-fix (L3): a step set above the top (a channel or a store from another variant or mode) is shown
+     * as the top, and kept */
+    const uint8_t set = RadioManagement_PowerStepSet();
+    const uint8_t top = RadioManagement_PowerStepTop();
+    return (set != 0 && top != 0 && set > top) ? top : set;
+}
+
 uint8_t RadioManagement_PowerStep(void)
 {
-    const uint8_t set = RadioManagement_PowerStepSet();
+    const uint8_t set = RadioManagement_PowerStepShown();
 #ifdef PMR171_BOARD
     if (set != 0 && pmr171_step_now != 0)
     {
-        return pmr171_step_now;
+        return pmr171_step_now < set ? pmr171_step_now : set;
     }
 #endif
     return set;
+}
+
+bool RadioManagement_PowerIsHigh(void)
+{
+    /* steps-30-fix-4 (#214 review point 4): "H" is the step set at the board's top for its variant and mode
+     * (eepromcal_step_top: 30 on A 2, 25 on the others and in FM), as PA_LEVEL_FULL was step 25 before steps-30;
+     * the main view's H, the CAT's high power and its pwr_adj table follow it. UHSDR's levels: PA_LEVEL_FULL. */
+    const uint8_t top = RadioManagement_PowerStepTop();
+    if (top != 0)
+    {
+        return RadioManagement_PowerStepSet() >= top;
+    }
+    return ts.power_level == PA_LEVEL_FULL;
 }
 
 #ifdef RF_BRD_MCHF
@@ -755,7 +805,7 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
             const uint8_t set = (uint8_t)(PMR171_POWER_STEPS - power_level);
             const uint8_t am = (uint8_t)(mchf_pa.max_am_power / 1000);
             uint8_t st = (ts.dmod_mode == DEMOD_AM && set > am) ? am : set;
-            st = Pmr171EepromCal_StepInEffect(st);
+            st = Pmr171EepromCal_StepInEffect(st, ts.dmod_mode == DEMOD_FM);   /* steps-30-fix-3: FM's top on every way in */
             power_modified |= st != set;
             pmr171_step_now = st;
             /* review-66 findings 1 and 2: a lower level asked for wins over the power in watts: the tune's own

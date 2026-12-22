@@ -27,8 +27,14 @@ int txc_fm_hi(const txc_in_t *in)
     return in->mode == TXC_FM && !in->fm_5k && in->dial_hz >= TXC_FM_HI_HZ;
 }
 
+static uint8_t fmpl_step_held(uint8_t step)   /* steps-30: 26-30 as 25 */
+{
+    return step > TXC_FMPL_STEPS && step <= TXC_FMPL_TOP ? (uint8_t)TXC_FMPL_STEPS : step;
+}
+
 float txc_fmpl_target_w(uint8_t step)
 {
+    step = fmpl_step_held(step);
     return step >= 1u && step <= TXC_FMPL_STEPS ? (float)step * 20.0f / (float)TXC_FMPL_STEPS : 0.0f;
 }
 
@@ -84,6 +90,7 @@ uint16_t txc_fmpl_step_w(uint16_t p, float t, float fwd_w, int fresh)
 
 uint16_t txc_fmpl_cap(uint8_t step)
 {
+    step = fmpl_step_held(step);
     if (step < 1u || step > TXC_FMPL_STEPS)
     {
         return TXC_FMPL_FLOOR;

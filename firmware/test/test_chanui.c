@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "chanui.h"
+#include "cat_proto.h"   /* steps-30-fix: CAT_M_USB, CAT_M_NFM */
 #include "memmap.h"
 #include "oproto.h"
 
@@ -256,7 +257,7 @@ static void t_menu(void)
         chanui_text(&u, lab, line, &cur);
         CHECK(strstr(line, "as VFO") != NULL && chanui_ext_step(5) == 0 && chanui_ext_power(5) == 0);
         chanui_turn(&u, -1);
-        CHECK(chanui_ext_step(5) == 25);
+        CHECK(chanui_ext_step(5) == 25);   /* steps-30-fix: the top until the glue sets the board's */
         chanui_turn(&u, 1);
         CHECK(chanui_ext_step(5) == 0);
         chanui_turn(&u, 25);
@@ -514,9 +515,30 @@ static void t_steps(void)
         CHECK(chan_set_ext(7, e) == 0 && chanui_ext_step(7) == 0 && chanui_ext_power(7) == 0);
         CHECK(chanui_set_step(7, CHANUI_STEPS) == 0);
     }
-    CHECK(chanui_set_step(7, 26) == -1 && chanui_ext_step(7) == 25 && chanui_set_step(8, 5) == -1);   /* 8 empty */
+    for (uint8_t s = 26; s <= 30; s++) {   /* steps-30-fix (M2): a channel saved at 26-30 comes back at its own step */
+        const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 4, s };
+        /* a 1-25 build finds 26-30 past its top and reads byte 2, level 5 (full): step 25 */
+        CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_ext_step(7) == s && chanui_ext_power(7) == 5 && EXT[7][CHANUI_EXT_POWER] == 5);
+        CHECK(chanui_set_step(7, 0) == 0 && chanui_set_step(7, s) == 0 && chanui_ext_step(7) == s && EXT[7][CHANUI_EXT_STEP] == s);
+    }
+    {   /* steps-30-fix round 2: the programmer offers steps to the radio's top for the channel's mode */
+        struct chanui_vfo v = { 14200000, 14200000, CAT_M_USB, 0, 0, 0, 0, 25 };
+        chanui_step_tops(30, 25);
+        CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_edit(7, CUI_I_POWER, 1) == 0 && chanui_ext_step(7) == 26);
+        chanui_step_tops(25, 25);   /* a variant whose 26-30 add no drive: 25 wraps to as VFO */
+        CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_edit(7, CUI_I_POWER, 1) == 0 && chanui_ext_step(7) == 0);
+        chanui_step_tops(30, 25);
+        v.mode = CAT_M_NFM;   /* FM: 25 */
+        CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_edit(7, CUI_I_POWER, 1) == 0 && chanui_ext_step(7) == 0);
+        v.step = 28;   /* a step above the top is kept; the next turn goes on from the top */
+        CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_ext_step(7) == 28 && chanui_edit(7, CUI_I_POWER, -1) == 0
+              && chanui_ext_step(7) == 24);
+        chanui_step_tops(25, 25);
+        CHECK(chanui_set_step(7, 30) == 0);   /* as the block before left it */
+    }
+    CHECK(chanui_set_step(7, 31) == -1 && chanui_ext_step(7) == 30 && chanui_set_step(8, 5) == -1);   /* 8 empty */
     {
-        const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 4, 26 };   /* no step: the level's */
+        const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 4, 31 };   /* no step: the level's */
         CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_ext_step(7) == 6 && chanui_ext_power(7) == 4);
         const uint8_t bad[CHAN_EXT_SIZE] = { CHANUI_EXT_VERSION, 0, 9, 0, 0, 26 };
         CHECK(chan_set_ext(7, bad) == 0 && chanui_ext_step(7) == 0 && chanui_ext_power(7) == 0);

@@ -177,6 +177,11 @@ const char *mv_fmt_unmeasured(uint8_t step, char *out)
     return out;
 }
 
+int mv_pstep_red(unsigned step, unsigned stock)
+{
+    return step > stock;
+}
+
 const char *mv_fmt_freq(uint32_t hz, char *out)
 {
     char t[16];
