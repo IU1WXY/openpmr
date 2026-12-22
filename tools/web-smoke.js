@@ -88,19 +88,23 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   check('the FT8 panel shows for the demo radio', (await js("document.getElementById('ft8').hidden")) === false, await js("typeof window.OprotoFt8 + ' ' + Object.keys(window.pmrViews || {}) + ' ' + String(window.pmrViews && window.pmrViews.connected).slice(0, 80)"));
   await js("const m = document.getElementById('ft8-mode'); m.value = '2'; m.dispatchEvent(new Event('change'))");
   await js("document.getElementById('ft8-clock').click(); document.activeElement.blur()");
-  const ft8Rows = () => js("document.querySelectorAll('#ft8-table tbody tr').length");
-  await until("document.querySelectorAll('#ft8-table tbody tr').length >= 3", 20000); // one FT4 slot: up to 7.5 s
+  const ft8Rows = () => js("document.querySelectorAll('#ft8-act .dec').length");
+  await until("document.querySelectorAll('#ft8-act .dec').length >= 3", 20000); // one FT4 slot: up to 7.5 s
   check('FT4 decodes from the demo show in the FT8 panel', (await ft8Rows()) >= 3, [await text('#ft8-why'), await text('#ft8-state')]);
   check('the JS8 panel shows for the demo radio', (await js("document.getElementById('js8').hidden")) === false, '');
   await js("document.getElementById('js8-mode').value = '3'; document.getElementById('js8-set').click(); document.activeElement.blur()");
-  const js8Rows = () => js("document.querySelectorAll('#js8-frames tbody td.num').length + ' ' + document.querySelectorAll('#js8-msgs tbody td.utc').length");
-  await until("document.querySelectorAll('#js8-frames tbody td.num').length >= 1 && document.querySelectorAll('#js8-msgs tbody td.utc').length >= 1", 20000); // one Turbo slot: up to 6 s
+  const js8Rows = () => js("document.querySelectorAll('#js8-frames tbody td.num').length + ' ' + document.querySelectorAll('#js8-traffic li.tm').length");
+  await until("document.querySelectorAll('#js8-frames tbody td.num').length >= 1 && document.querySelectorAll('#js8-traffic li.tm').length >= 1", 20000); // one Turbo slot: up to 6 s
   check('JS8 Turbo frames and a message from the demo show in the JS8 panel', (await js8Rows()).split(' ').every(n => +n >= 1), [await js8Rows(), await text('#js8-why'), await text('#js8-state')]);
   await key('keyDown', 'ArrowUp', 'ArrowUp', 38); await key('keyUp', 'ArrowUp', 'ArrowUp', 38); await until("document.getElementById('freq').value === '14.075.000'");
   check('arrow up tunes 1 kHz', (await js("document.getElementById('freq').value")) === '14.075.000', await js("document.getElementById('freq').value"));
   await js("document.getElementById('cw-text').value = 'cq'; document.getElementById('cw-form').requestSubmit(); document.activeElement.blur()");
   await until("/^CQ/.test(document.getElementById('cw-rx').textContent)"); // about 0.9 s at 20 wpm, longer on a busy machine
   check('CW sent goes to the demo keyer and its text comes back', /^CQ/.test(await text('#cw-rx')), [await text('#cw-rx'), await text('#cw-why')]);
+  // "CQ" comes back as the demo keyer starts the Q, with the word's space still to key: until that ends the button reads
+  // "Sending CW. Stop", and a press there is the one stop (nav-stop), not a key-up
+  await until("document.getElementById('ptt').textContent === 'Hold to transmit'");
+  check('the CW send ends and the button is idle again', (await text('#ptt')) === 'Hold to transmit', [await text('#ptt'), await text('#cw-queue')]);
   const box = await js("JSON.stringify(document.getElementById('ptt').getBoundingClientRect())").then(JSON.parse);
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 }); await until("/^Transmitting/.test(document.getElementById('ptt').textContent)"); await wait(1600); // kept: the check is that PTT survives 1.6 s of wall time, so there is nothing to poll

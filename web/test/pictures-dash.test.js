@@ -43,7 +43,7 @@ function page(store = {}) {
     setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, requestAnimationFrame: f => setTimeout(f, 0),
     ImageData: class { constructor(d, w, h) { this.data = d; this.width = w; this.height = h; } },
     createImageBitmap: async () => ({ width: 640, height: 480 }) });
-  for (const f of ['sstv-ui.js', 'wefax-ui.js', 'dash-line.js', 'pictures-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);
+  for (const f of ['txstop.js', 'sstv-ui.js', 'wefax-ui.js', 'dash-line.js', 'pictures-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);   // dash-all: nav-stop's hub first
   return { $, window, store };
 }
 
