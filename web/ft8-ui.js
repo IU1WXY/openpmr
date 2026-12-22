@@ -137,16 +137,15 @@
     if (up('ft8-dx') && F.caller(l.text) !== up('ft8-dx')) return;
     if (setDx(l) && NEXT_BY_KIND[l.kind]) setNext(NEXT_BY_KIND[l.kind]);
   }
-  // A tap on a decode: the DX, the messages and the RX offset (TX too unless held) from it; with Auto sequence, a CQ
-  // or a call is answered at once (the radio runs the exchange), as the Answer button did.
+  // A tap on a decode: the DX, the messages and the RX offset (TX too unless held) from it, and nothing more. Sending
+  // starts only on a send button (Enable TX or a Now), Auto sequence or not (the owner, question 39, 22 Dec 2026).
   function pick(l) {
     if (!setDx(l)) { say('That line is from your own call: nothing to answer.'); return; }
     rxHz = l.hz;
     if (!$('ft8-hold').checked) $('ft8-hz').value = String(clampHz(l.hz));
     setNext(toMe(l) && NEXT_BY_KIND[l.kind] ? NEXT_BY_KIND[l.kind] : 1);
     draw();
-    if ($('ft8-auto').checked && (l.kind === 1 || l.kind === 2) && canSend() && control()) answer(l);
-    else say('DX ' + up('ft8-dx') + ': Next is Tx' + next + '. Enable TX or a Now sends it.');
+    say('DX ' + up('ft8-dx') + ': Next is Tx' + next + '. Enable TX or a Now sends it.');
   }
   async function sendNow(what, action, text) {
     if (!control()) { sayTx('Take control of the radio first.'); return; }
@@ -266,8 +265,8 @@
     window.location.hash = 'log/log';
   };
   window.pmrTxStop.source('ft8', async () => {   // the one stop (txstop.js)
-    if (!session) return;
-    try { showTx(await F.stop(session, parity(), txHz())); } catch (e) { sayTx(e.message); }
+    if (!session) return false;
+    try { showTx(await F.stop(session, parity(), txHz())); return true; } catch (e) { sayTx(e.message); return false; }
   });
   if (window.setInterval) window.setInterval(tick, 250);
 

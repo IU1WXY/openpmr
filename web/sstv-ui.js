@@ -94,7 +94,7 @@
     try { onTx(await session.request(T.SSTV_SEND, { action: 1, mode: picked.mode }, [T.SSTV_TX])); }
     catch (e) { sender = null; sayTx(why(e)); }
   };
-  window.pmrTxStop.source('sstv', () => { if (session && session.send(T.SSTV_SEND, { action: 0, mode: 0 }) >= 0) sayTx('Stop sent.'); });   // the one stop
+  window.pmrTxStop.source('sstv', () => { if (!session || session.send(T.SSTV_SEND, { action: 0, mode: 0 }) < 0) return false; sayTx('Stop sent.'); return true; });   // the one stop
   $('sstv-save').onclick = () => { const p = rx.cur; if (p) png(p.record(), fname(p)); };
 
   V.openStore(window.indexedDB).then(s => { store = s; listSaved(); });

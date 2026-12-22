@@ -57,9 +57,9 @@
   $('olivia-text').addEventListener('input', air);
   $('olivia-pair').addEventListener('change', air);
   window.pmrTxStop.source('olivia', () => {   // the one stop: any link may send it, control or not
-    if (!session || !tx.mode) return;
-    session.send(O.T.TEXT_SEND, { target: V.TARGET, flags: O.TS.CLEAR, text: '' });
+    if (!session || !tx.mode || session.send(O.T.TEXT_SEND, { target: V.TARGET, flags: O.TS.CLEAR, text: '' }) < 0) return false;
     tx.clear(); txShow(); txSay('Stopped: the radio ends the burst; the rest is not sent.');
+    return true;
   });
   const views = window.pmrViews || {};
   window.pmrViews = Object.assign({}, views, {

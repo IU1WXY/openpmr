@@ -214,11 +214,12 @@ test('PTT on the panel goes through #ptt\'s own handlers and is refused where #p
   const calls = [];
   const radio = { pttOn() { calls.push('on'); return true; }, pttOff() { calls.push('off'); } };
   const st = { session: radio, mayControl: true, sending: null };
-  const ctx = appPtt({ session: radio, control: () => st.mayControl, startTicker() { calls.push('ticker'); },
+  const ctx = appPtt({ session: radio, control: () => st.mayControl, startTicker() { calls.push('ticker'); }, pttKeys: new Set(),
     cwShowQueue() {}, oneStop() { calls.push('stop'); }, txHub: { current: () => st.sending, report(id, on) { calls.push('report ' + id + ' ' + on); } } });
   const pg = page(true, { bind: b => ctx.bindPtt(b) }), s = session(RADIO);
   pg.ctx.pmrViews.connected(s);
   const key = named(pg.id('face-l'), 'PTT');
+  assert.ok(ctx.pttKeys.has(key), 'the panel key takes #ptt\'s Space and Enter rule (PmrTxStop.keys)');
   // with control: held asks the radio, let go releases
   key.fire('pointerdown', {}); key.fire('pointerup', {});
   assert.deepEqual(calls, ['on', 'ticker', 'off', 'report ptt false']);

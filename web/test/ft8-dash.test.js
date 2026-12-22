@@ -129,12 +129,22 @@ test('Tx1-Tx6 from a tapped decode; Next and Now; Enable TX; your sends red in R
   p.$('ft8-enable').onclick(); await flush();
   assert.equal(p.radio.txPlan.plan[0][1], 'CQ X1DEMO FN00', 'CQ run');
   p.window.pmrTxStop.stop(); await flush();
-  cq.onclick(); await flush();   // with Auto sequence a tap on a CQ answers it
-  assert.equal(p.radio.txPlan.plan[0][1], dx + ' X1DEMO FN00', 'answered');
+  cq.onclick(); await flush();   // question 39: with Auto sequence too, a tap on a CQ only fills in the call and reply
+  assert.equal(p.radio.txPlan, null, 'nothing sent by a tap, Auto sequence or not');
+  assert.ok(p.$('ft8-next-1').checked, 'Next is Tx1, the reply');
+  p.$('ft8-enable').onclick(); await flush();   // the send button sends it
+  assert.equal(p.radio.txPlan.plan[0][1], dx + ' X1DEMO FN00', 'answered from the send button');
   p.window.pmrTxStop.stop(); await flush();
   p.$('ft8-log').onclick();
   assert.equal(p.window.logged[0].call, dx); assert.equal(p.window.location.hash, 'log/log');
   await p.s.close();
+});
+
+test('Auto sequence starts off (the owner, question 39)', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const m = html.match(/<input [^>]*id="ft8-auto"[^>]*>/);
+  assert.ok(m, 'the Auto sequence box');
+  assert.ok(!/\bchecked\b/.test(m[0]), 'not checked when the page opens');
 });
 
 test('the waterfall: 0-3000 Hz above the dial; a click sets RX, a right-click TX', async () => {
