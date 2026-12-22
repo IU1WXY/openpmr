@@ -32,10 +32,17 @@ FT8's pattern (12.6 s in 30 s, 42 %) stays under every threshold (tested).
 3. Whether the budget should weigh keyed time by step. Today an hour of FT8 at step 1 counts the same as step 25. That is safe, but it may refuse low-power data sessions that run past 80 %.
 
 ## Sizes
-Not measured yet: the firmware build waits for the merge check that was running.
+- The firmware build (`tools/build-uhsdr.sh firmware-pmr171`, its app sizes line) was not run. A merge check ran the whole time and the job rules forbid a heavy run beside one, so the build is handed back. It is also the only compile of the glue and `radio_management.c` changes.
+- Measured instead: `txprotect.o` plus `txrefuse.o`, built alone with `arm-none-eabi-gcc -Os -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard`. Text went from 4,518 B at 5aa0250e to 5,015 B, +497 B. These are not the firmware's own flags or its link, so the real cost is not known until the build runs.
+- RAM: `txpr_t` gains 72 B of fields (30 buckets of 2 B, plus the state), plus any padding (not measured). All of it is in bank 1 (the default placement). No new font. The only new strings are the two refusal texts.
 
-## Tests
-Not yet run on the final commit.
+## Tests (host, on 74883244, the code commit; no full suite)
+All 17 binaries pass, 0 failed:
+- New in `test_txprotect`:
+  - `test_derate`: each point, the hysteresis both ways, held while keyed, the limit setting moving the points, an unknown reading.
+  - `test_duty`: the window's edge at 299.99 and 300 s, an hour's gap, the cap at 149.99 and 150 s, the refusal at 239.99 and 240 s with no unkey, recovery at 349.99 and 350 s and at 389.99 and 390 s, and 20 minutes of FT8's pattern with no effect.
+  - `test_derate_ranges`: in each TX range choice the policy allows 20 m, and the cap, the step-down, the temperature, SWR and watt trips, the timer and the duty refusal each act.
+- The other 16, run unchanged: txrefuse (the new code 64), txchain 15+102, pttwait, rtsrule, hop 77, hopsync 56, hoprun 16, acall_glue 163, tune_glue, txrefuse_glue 47, tuner 1412, swrsweep 65, acall, keyup_ops, txcarrier, txp_glue.
 
 ## Existing checks changed
 - `test_txrefuse.c`: the loop over protection reasons. It keeps every old check for the reasons up to `TXPR_WATT_HIGH`. A later reason must land after `TXR_TUNER_RELAYS`, on its own code from 48 up. The `txrefuse.c` static assertion is extended the same way. This is a change of spec (33-47 are full), for the coordinator's review.
@@ -45,4 +52,5 @@ Not yet run on the final commit.
 - Out of date, left as they are: `pa-safety.md` §2, rows "A temperature derating" and "A duty-cycle limit" (now built, figures pending the heat run), and §4 job 8.
 
 ## Next
-Firmware build for the sizes; the test counts on the final commit; the draft PR.
+- The coordinator's build queue runs `tools/build-uhsdr.sh firmware-pmr171` in `~/Work/pmr171-wt/pa-derate` and puts its app sizes line here. Then the merge check.
+- The owner: keep these figures until the heat run? Recommended yes.
