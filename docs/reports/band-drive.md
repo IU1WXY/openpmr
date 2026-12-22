@@ -36,5 +36,33 @@ Not capped, by design: the key-up's own call in `SwitchTxRx` (radio_management.c
 ## Docs made out of date
 None known.
 
+## Round 2: review-281's findings (22 Dec 2026)
+- Rank 2, the heat hold (74b860d8): while txprotect holds the lowest level for a hot PA (`power_min`), a keyed raise
+  from CAT, the open protocol (its step or level), a channel recall or the power key (whose wrap goes from step 1
+  straight to 25) went to full drive until the next tick undid it. Now `Pmr171TxProtect_Tick` keeps the tick's
+  `power_min` (`Pmr171TxProtect_LevelHeld`), and `RadioManagement_SetPowerLevel`, keyed, holds the level at the lowest
+  while it's set: every path above goes through that one function, so none raises the level or the factor. The
+  user's level from before the hold comes back at the unkeyed tick, as before (`txpr_step`); a raise asked for during
+  the hold is dropped, as the tick's undo dropped it before. Panelsim's stubs gain the new function (returns 0).
+- The tick's period: `UiDriver_TaskHandler_MainTasks` runs it when 10 ms or more of `HAL_GetTick()` have passed since
+  the last (ui_driver.c, `prot_ms`), so at least 10 ms apart; the longest gap is one main-loop pass past that, not
+  measured. The window the fix closes was that long.
+- Rank 3, the calibration raised keyed (CAT `glue_cal_set` id 1, the menu's band power adjust): on VHF/UHF a raised
+  `pwr_adj` now takes effect at the next key-up, not at once; a lowered one still does at once. Kept: the safe side.
+- Rank 3, "one write, already capped" untested (b9db6961): the Makefile turns each write of `ts.tx_power_factor` in
+  the cut-out functions into (the write, `pf_wrote()`), which counts the writes and takes the highest value seen.
+  Each key-up checks one write per call (so the hook is in place); row 5 does too. Review-281's mutant A (an
+  uncapped `ts.tx_power_factor = pf;` before the capped write) now fails (the key-up's write count, line 109, and
+  row 11, line 200, among the last checks printed; the full count not kept).
+- Rank 3, row 1's comment: now 0.12 (the strip's 0.30 at step 10) against 20 m's 0.16 (b9db6961).
+
+### Tests (b9db6961, light runs under nice while a merge check ran)
+- test_banddrive ok, test_vupower ok, test_txprotect ok (0 failed), test_tune_glue 0 failed.
+- Rows 12-17 on 9d4315fd's code: rows 12-16 fail (lines 205, 207, 209, 211, 214), each the level or factor above
+  the held step 1. No host test builds `pmr171_txprotect_glue.c`; its change is covered only by the firmware build.
+- Not run (heavy, a merge check was running): `tools/build-uhsdr.sh firmware-pmr171` and panelsim's build
+  (`tools/panelsim/mainbuild.py`), both of which compile the changed glue, radio_management.c and stubs.c.
+
 ## Next
-Firmware build `firmware-pmr171` on 722780ee: running, log in the job folder.
+The firmware build and panelsim on b9db6961 or later, by the coordinator's queue; the earlier build on 722780ee:
+its result is not known (no log found by review-281).
