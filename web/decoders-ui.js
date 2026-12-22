@@ -14,11 +14,13 @@
   $('kbd-clear').onclick = () => { kbd.clear(); drawKbd(); };
   // the RTTY and PSK send box: off with the reason unless connected, in control and the radio in RTTY or PSK
   const tx = new D.TextSend();
+  let kbdLive = false;   // nav-stop: sent with Send, not only queued
   const kbdSay = t => { $('kbd-why').textContent = t; };
   function kbdShow() {
     const s = session, why = tx.why({ connected: !!(s && s.connected), textSend: !!(s && s.has(O.Cap.TEXT_SEND) && s.has(O.Cap.TEXT_STATE)), control: control() });
     for (const id of ['kbd-text', 'kbd-send', 'kbd-queue']) $(id).disabled = !!why;
-    $('kbd-stop').disabled = !(s && s.connected && s.has(O.Cap.TEXT_STATE) && tx.mode);
+    if (!(tx.pending.length > 0 || tx.queued > 0)) kbdLive = false;
+    window.pmrTxStop.report('text', kbdLive && !!tx.mode);
     $('kbd-text').placeholder = why || 'Type, then Send (' + D.TEXT_SOURCE[tx.mode] + ')';
     $('kbd-out').textContent = tx.out.slice(-200);
     $('kbd-pending').textContent = tx.pending;
@@ -34,17 +36,18 @@
       const a = await session.request(O.T.TEXT_SEND, { target, flags: now ? O.TS.NOW : 0, text }, [O.T.TEXT_STATE]);
       if (text) { tx.add(target, text); $('kbd-text').value = ''; }
       tx.state(a);
+      if (now) kbdLive = true;
       kbdSay(now ? 'Sending in ' + D.TEXT_SOURCE[target] + '.' : 'Queued: press Send to start.');
     } catch (e) { kbdSay(D.textSendError(e && e.code, target)); }
     kbdShow();
   }
   $('kbd-form').addEventListener('submit', e => { e.preventDefault(); kbdSend(true); });
   $('kbd-queue').onclick = () => kbdSend(false);
-  $('kbd-stop').onclick = () => {   // a stop: any link may send it, control or not
-    if (!session || !tx.mode) return;
-    session.send(O.T.TEXT_SEND, { target: tx.mode, flags: O.TS.CLEAR, text: '' });
-    tx.clear(); kbdShow(); kbdSay('Cleared, and the radio stopped sending.');
-  };
+  window.pmrTxStop.source('text', () => {   // the one stop: any link may send it, control or not
+    if (!session || !tx.mode || session.send(O.T.TEXT_SEND, { target: tx.mode, flags: O.TS.CLEAR, text: '' }) < 0) return false;
+    tx.clear(); kbdLive = false; kbdShow(); kbdSay('Cleared, and the radio stopped sending.');
+    return true;
+  });
   let session = null, value = null, lastMode = -1;
   const control = () => session && session.connected && session.access === O.Access.CONTROL;
   const say = t => { $('dec-why').textContent = t; };

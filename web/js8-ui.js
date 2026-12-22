@@ -12,7 +12,7 @@
   const say = t => { $('js8-why').textContent = t; };
   const canSend = () => !!(session && session.connected && session.has(O.Cap.JS8_TX));
   const sayTx = t => { $('js8-tx').textContent = t; };
-  function showTx(f) { sayTx(J.txLine(f)); $('js8-stop').classList.toggle('on', f.run !== 0); }
+  function showTx(f) { sayTx(J.txLine(f)); window.pmrTxStop.report('js8', f.run !== 0); }
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const row = cells => { const tr = el('tr'); for (const [cls, t] of cells) tr.append(el('td', cls, t)); return tr; };
   function body(id, rows, empty, cols) {
@@ -30,7 +30,6 @@
     const tx = canSend();
     $('js8-sendbox').hidden = !tx;
     for (const id of ['js8-text', 'js8-hz', 'js8-send', 'js8-hb', 'js8-cq', 'js8-auto']) $(id).disabled = !(tx && control());
-    $('js8-stop').disabled = !tx;   // no control needed: a refusal never blocks a stop
     draw();
   }
   function showCtl(f) {
@@ -70,7 +69,7 @@
   $('js8-send').onclick = () => start(J.Js8Send.MSG);
   $('js8-hb').onclick = () => start(J.Js8Send.HB);
   $('js8-cq').onclick = () => start(J.Js8Send.CQ);
-  $('js8-stop').onclick = () => { if (session && J.stop(session) >= 0) sayTx('Stop sent.'); };   // one click, waits on nothing
+  window.pmrTxStop.source('js8', () => { if (!session || J.stop(session) < 0) return false; sayTx('Stop sent.'); return true; });   // the one stop: JS8_TX confirms it
   $('js8-auto').onchange = async () => {
     const on = $('js8-auto').checked;
     try { showTx(await J.setAuto(session, on)); say(on ? 'Automatic replies on until the radio restarts.' : 'Automatic replies off.'); }
@@ -96,6 +95,6 @@
       if (s.has(O.Cap.JS8)) ask();   // listen-only too: it starts the decodes coming
       F.readStation(s).then(st => { if (st && session === s) { myCall = st.call; draw(); } });
     },
-    closed() { if (views.closed) views.closed(); session = null; enable(); say('Not connected. The lists stay until you clear them.'); },
+    closed() { if (views.closed) views.closed(); session = null; window.pmrTxStop.report('js8', false); enable(); say('Not connected. The lists stay until you clear them.'); },
   });
 })();
