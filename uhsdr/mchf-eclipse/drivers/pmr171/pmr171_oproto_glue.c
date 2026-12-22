@@ -1575,7 +1575,7 @@ static void usb_pass(uint32_t now)
         __disable_irq();
         rtsrule_close(&rts);                /* bytes go to the CAT again; RTS keys after a new DTR rise */
         op_lines++;
-        usbq_close(&opq, &opq_io);          /* review-264d M1: as DTR falling */
+        usbq_close_idle(&opq, &opq_io);     /* review-264d M1: as DTR falling, at the head rx_ms came with */
         __set_PRIMASK(primask);
         link_closed();
     }

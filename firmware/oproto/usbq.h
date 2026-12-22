@@ -45,6 +45,7 @@ struct usbq {
     bool cat_last;                           /* main loop: the last packet drained went to the CAT */
     bool cat_wait;                           /* main loop: the packet at tail is the CAT's, waiting for room */
     uint32_t pkt_ms;                         /* main loop: the arrival of the packet being drained */
+    uint32_t pass_head;                      /* main loop: the head this pass read with rx_ms (the idle close's point) */
 };
 
 struct usbq_io {
@@ -79,6 +80,10 @@ void usbq_hello(struct usbq *q, const struct usbq_io *io);
 /* USB interrupt (DTR moved) or main loop masked (the idle close): the port closed without a BYE;
  * the packets after this point are drained as after a BYE (review-264d M1). */
 void usbq_close(struct usbq *q, const struct usbq_io *io);
+/* Main loop masked, after usbq_pass in the same pass: the idle close, at the head that pass read
+ * with rx_ms, so a packet that came after that read (an interrupt during the pass) is judged
+ * fresh, as one a moment later (bye-simple-3) */
+void usbq_close_idle(struct usbq *q, const struct usbq_io *io);
 /* The port is gone (USB unplugged): the bytes, their marks and the session with them. */
 void usbq_reset(struct usbq *q, const struct usbq_io *io);
 #endif

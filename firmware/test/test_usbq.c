@@ -52,7 +52,12 @@ static struct op_port ports[OP_PORTS], *P = &ports[0], *set_port;
 static struct kiss_port kp[OP_PORTS];
 static struct { bool hello; } rts;
 static bool hold_on;
-static bool port_hold(const struct op_port *p) { return hold_on || p->held_on; }   /* the pass's cap */
+static void (*irq_hook)(void);              /* bye-simple-3: an interrupt during the pass's drain */
+static bool port_hold(const struct op_port *p)   /* the pass's cap */
+{
+    if (irq_hook) { void (*f)(void) = irq_hook; irq_hook = NULL; f(); }
+    return hold_on || p->held_on;
+}
 static int kiss_n, closes;
 static uint32_t kiss_refused;
 static int Pmr171Aprs_SendKiss(int port, const uint8_t *f, uint16_t n) { (void)port; (void)f; (void)n; kiss_n++; return 0; }
@@ -457,6 +462,44 @@ static void m1_closed(uint32_t t0, const char *at)
     CHECK(!Q.open && Q.tail == Q.head, "%s M1: the queue empties and the interrupt routes again", at);
 }
 
+/* bye-simple-3: a packet that comes in the instant between the pass's read of the head and the
+ * idle close (an interrupt during the drain) is after the close, as one a moment later */
+static uint32_t late_t;
+static void late_ptt(void) { (void)usb(ptt_off, 5, late_t); }
+static void idle_gap(uint32_t t0, const char *at)
+{
+    uint32_t t = t0;
+    session(t);
+    hold_on = true;
+    (void)usb(hello, hn - 3, t += 1);
+    late_t = t + 5000;
+    irq_hook = late_ptt;
+    usb_pass(t += 5000);
+    CHECK(irq_hook == NULL && closes == 1 && !rts.hello, "%s gap: the PTT off came during the pass that closed", at);
+    hold_on = false;
+    usb_pass(t += 1);
+    cat_seen();
+    CHECK(ft_op_n == 1 && ft_ops[0] == 0x88, "new: %s gap: the PTT off in the instant before the idle close reaches the CAT (%zu)", at, ft_op_n);
+}
+
+/* review-264d Low: a cut on one link drops only that link's bytes past its own last whole
+ * command, counted over its bytes, not every link's */
+static void drop_port(const char *at)
+{
+    cat_head = cat_tail = 0;
+    (void)Ft817Cat_AddDataOn(0x01, (uint8_t)CAT_IF_RS232);
+    (void)Ft817Cat_AddDataOn(0x02, (uint8_t)CAT_IF_RS232);
+    for (int i = 0; i < 5; i++)
+        (void)Ft817Cat_AddDataOn(ptt_off[i], (uint8_t)CAT_IF_USB);
+    Ft817Cat_DropPort((uint8_t)CAT_IF_USB);
+    CHECK(cat_head - cat_tail == 7 && cat_buffer[6] == 0x88, "new: %s Low: a whole USB command behind 2 serial bytes stays (%d)", at, (int)(cat_head - cat_tail));
+    (void)Ft817Cat_AddDataOn(0x00, (uint8_t)CAT_IF_USB);
+    (void)Ft817Cat_AddDataOn(0x00, (uint8_t)CAT_IF_USB);
+    Ft817Cat_DropPort((uint8_t)CAT_IF_USB);
+    CHECK(cat_head - cat_tail == 7 && cat_buffer[0] == 0x01 && cat_buffer[6] == 0x88, "%s Low: its cut command's 2 bytes go, the rest stays", at);
+    cat_head = cat_tail = 0;
+}
+
 /* review-264d M2: the ring full (the drain held, the host writing): a packet that can't go in at
  * all is never silent; an FT-817 PTT off in it turns TX off */
 static void m2_full(uint32_t t0, const char *at)
@@ -503,6 +546,9 @@ int main(void)
     m1_closed(1000u, "t=1000");
     m1_closed(0xFFFFFFF0u, "t~2^32");
     m2_full(1000u, "t=1000");
+    idle_gap(1000u, "t=1000");
+    idle_gap(0xFFFFFFF0u, "t~2^32");
+    drop_port("t=1000");
     /* the ring's indices wrap too: many sessions through one queue, ending at a BYE and a CAT frame */
     fresh();
     uint32_t t = 5000;

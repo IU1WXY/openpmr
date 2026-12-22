@@ -70,6 +70,7 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
     const uint32_t pm = io->lock();
     const uint32_t head = q->head, rx_ms = *rx_at;
     io->unlock(pm);
+    q->pass_head = head;                    /* bye-simple-3: the idle close judged on rx_ms closes here */
     while (q->tail != head && !io->hold(io->ctx)) {
         const uint32_t t = q->tail;
         if (take_mark(io, q->closed, t)) {  /* review-264d M1: the port closed here, as a BYE: the old */
@@ -159,6 +160,14 @@ void usbq_close(struct usbq *q, const struct usbq_io *io)
     const uint32_t pm = io->lock();
     if (q->open)                            /* nothing queued or open: the interrupt routes directly */
         q->closed[q->head >> 3] |= BIT(q->head);
+    io->unlock(pm);
+}
+
+void usbq_close_idle(struct usbq *q, const struct usbq_io *io)
+{
+    const uint32_t pm = io->lock();
+    if (q->open)                            /* the packets from pass_head came after the rx_ms it judged */
+        q->closed[q->pass_head >> 3] |= BIT(q->pass_head);
     io->unlock(pm);
 }
 
