@@ -335,7 +335,9 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
         if (value > OPROTO_JS8_AUTO_MAX) return OPE_BAD_VALUE;
         auto_bits = (uint8_t)value;
         auto_port = port;
-        if (value) { ar_off = 0; ar_trip_at = pmr171_txpr_trip_count; ar_txr_at = pmr171_txr_count; }
+        if (value) {   /* the counts and the run as they are now: a send that ended before this is no drop */
+            ar_off = 0; ar_trip_at = pmr171_txpr_trip_count; ar_txr_at = pmr171_txr_count; ar_prev = RUN.run;
+        }
         st.set.autoreply = auto_bits;
         return 0;
     }

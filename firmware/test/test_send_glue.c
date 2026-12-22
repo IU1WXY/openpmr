@@ -303,6 +303,16 @@ static void test_js8(void)
           "a trip: the waiting reply stops too (run %d, stop %d)", RUN.run, RUN.stop);
     pass(31000);
     CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "a trip: no key-up from the waiting reply (%d)", requests - r0);
+    /* fix-349-2 (L2): turned on right after a link send ended refused, before the next check: not read as a drop */
+    ts.tx_disable = 1;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == 0, "a link send with TX disabled");
+    for (int t = 0; t < 31000 && RUN.run != JS8R_IDLE; t += 10) pass(10);
+    ts.tx_disable = 0;
+    CHECK(RUN.run == JS8R_IDLE && RUN.stop == JS8R_S_REFUSED, "the link send refused (stop %d)", RUN.stop);
+    CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0 && auto_bits == 0x01, "on right after the refusal");
+    pass(10);
+    ao = Pmr171Js8_AutoStop();
+    CHECK(auto_bits == 0x01 && !ao, "a send refused before the turn-on leaves them on (%s)", ao ? ao : "-");
     CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0 && auto_bits == 0x01, "on again");
     CHECK(js8_send(1, OPROTO_JS8_AUTO, 0, "") == 0 && auto_bits == 0, "automatic replies off");
 }
