@@ -371,7 +371,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
    the group's other views are in its tabs. Under 40rem nothing here applies: the phone shell stays. */
 @media (min-width: 40.0625rem) {
   #dash { position: relative; z-index: 7; }
-  .menu-pop { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); width: min(44rem, calc(100vw - 2 * var(--s3)));
+  .menu-pop { position: absolute; top: calc(100% + 1px); left: 50%; transform: translateX(-50%); width: min(44rem, calc(100vw - 2 * var(--s3)));
     max-height: calc(100vh - 5rem); max-height: calc(100dvh - 5rem); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s2);
     padding: var(--s3); background: var(--panel); color: var(--ink); border: 2px solid var(--accent); border-radius: 6px; box-shadow: 0 6px 18px rgb(0 0 0 / 0.25); }
   .menu-pop[hidden] { display: none; }
@@ -403,6 +403,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 }
 @media (min-width: 40.0625rem) and (pointer: coarse) {
   .subtabs a, #strip .sheet-btns button { min-height: 44px; }
+  .subtabs a { min-width: 44px; justify-content: center; }
 }
 </style>
 </head>
