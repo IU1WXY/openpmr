@@ -571,3 +571,60 @@ def test_a_stale_idle_word_is_not_taken_for_this_request():
     b.idle = 6                                                   # left by an earlier run's request
     assert sc.hold_on(b, HOLD_AT, 7, wait=lambda s: None) is False
     assert b.reqs == [7]
+
+
+class OffBus:
+    """A bus that records the hold's writes; hold_off fails when told to."""
+    def __init__(self, fail_off=False):
+        self.writes, self.fail_off = [], fail_off
+
+    def exec(self, ops):
+        for op in ops:
+            if op[0] == "w":
+                self.writes.append((op[1], op[2]))
+                if op[2] == 0 and self.fail_off:
+                    raise sc.RunError("bus gone")
+        return []
+
+
+def fake_session(calls, fail_at=None):
+    def sess(bus, kind, r, info=None, hold=None, seq=1):
+        calls.append((r, hold, seq))
+        if fail_at is not None and len(calls) == fail_at:
+            raise sc.Refused("band %d failed" % fail_at)
+        info["held"] = hold is not None
+        return "st", [], True
+    return sess
+
+
+def test_read_bands_holds_each_band_then_ends_the_hold():
+    bus, calls = OffBus(), []
+    bands = sc.read_bands(bus, "frame", ["a", "b", "c"], hold=0x2001F000, seq=7,
+                          clock=lambda: 0.0, sess=fake_session(calls))
+    assert calls == [("a", 0x2001F000, 7), ("b", 0x2001F000, 8), ("c", 0x2001F000, 9)]
+    assert [b[4]["held"] for b in bands] == [True, True, True]
+    assert bus.writes == [(0x2001F000, 0)]
+
+
+def test_read_bands_caps_one_reads_hold():
+    bus, calls, t = OffBus(), [], iter([0.0, 1.0, 50.0, 90.0, 95.0])
+    bands = sc.read_bands(bus, "frame", ["a", "b", "c", "d"], hold=0x2001F000, seq=1,
+                          clock=lambda: next(t), total=90.0, sess=fake_session(calls))
+    assert [c[1] for c in calls] == [0x2001F000, 0x2001F000, None, None]
+    assert [b[4].get("capped", False) for b in bands] == [False, False, True, True]
+    assert bus.writes[0] == (0x2001F000, 0)   # ended at the cap, so the screen draws again
+
+
+def test_read_bands_without_a_hold_writes_nothing():
+    bus, calls = OffBus(), []
+    sc.read_bands(bus, "frame", ["a"], sess=fake_session(calls))
+    assert calls == [("a", None, 1)] and bus.writes == []
+
+
+def test_read_bands_keeps_the_first_error_when_hold_off_fails():
+    with pytest.raises(sc.Refused, match="band 2 failed"):
+        sc.read_bands(OffBus(fail_off=True), "frame", ["a", "b", "c"], hold=0x2001F000,
+                      clock=lambda: 0.0, sess=fake_session([], fail_at=2))
+    with pytest.raises(sc.RunError, match="bus gone"):   # no error before it: its own
+        sc.read_bands(OffBus(fail_off=True), "frame", ["a"], hold=0x2001F000,
+                      clock=lambda: 0.0, sess=fake_session([]))

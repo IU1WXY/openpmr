@@ -63,6 +63,9 @@ GUARD_TRIES, GUARD_WAIT_S = 5, 0.05
 IDLE_TRIES, IDLE_WAIT_S = 400, 0.05              # a band: halts until the bus is idle, a random wait up to this
 HOLD_SYM = "pmr171_scrhold"                      # firmware/scrhold: word 0 the request, word 1 the idle echo
 HOLD_POLLS, HOLD_POLL_S = 50, 0.01                # the idle echo: read up to 50 times, 10 ms apart
+HOLD_TOTAL_S = 90.0   # one read's hold at most: a band refreshes the firmware's 2 s, so the screen stays frozen
+                      # for the whole read (30 bands of 8 rows took 30 halts of 2.3-2.5 s on 19 Dec, screen-read.md);
+                      # later bands are read with the halts alone, the hold ended
 TXTF, RXPLVL, RXWNE = 1 << 4, 3 << 13, 1 << 15   # SR (RM0433 SPI registers)
 RDDID, CASET, RASET, RAMRD = 0x04, 0x2A, 0x2B, 0x2E
 ST7789V_ID = (0x85, 0x85, 0x52)                   # the fork's decoder (run.py lcdlog_lines)
@@ -381,6 +384,37 @@ def hold_on(bus, addr, seq, wait=time.sleep, polls=HOLD_POLLS):
 def hold_off(bus, addr):
     """The hold ended: request 0 (the firmware ends it by itself 2 s after the last request)."""
     bus.exec([W(addr, 0)])
+
+
+def read_bands(bus, kind, regions, hold=None, seq=1, clock=time.monotonic, total=HOLD_TOTAL_S, sess=None):
+    """Each band's session, in order: [(region, state, words, restore ok, info)]. With hold, each
+    band asks the firmware's hold with a new request (seq + i) while the read is under total
+    seconds old; the first band past it ends the hold, so the screen draws again, and it and
+    the rest are read with the halts alone (info's capped). The hold ends after the last band
+    or on an error; a failed hold_off then doesn't hide the error before it."""
+    sess = sess or session
+    bands, err, t0, on = [], None, clock(), hold is not None
+    try:
+        for i, r in enumerate(regions):
+            info = {}
+            if on and clock() - t0 >= total:
+                on = False
+                hold_off(bus, hold)
+            if hold is not None and not on:
+                info["capped"] = True
+            st, out, ok = sess(bus, kind, r, info=info, hold=hold if on else None, seq=seq + i)
+            bands.append((r, st, out, ok, info))
+    except BaseException as e:
+        err = e
+        raise
+    finally:
+        if hold is not None:
+            try:
+                hold_off(bus, hold)
+            except Exception:
+                if err is None:
+                    raise
+    return bands
 
 
 def session(bus, kind, region=None, tries=None, wait=time.sleep, info=None, clock=time.monotonic,

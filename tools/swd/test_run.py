@@ -3620,3 +3620,38 @@ def test_screen_hold_found_by_symbol_or_the_halts_as_before(tmp_path):
     old = make_sym_elf(tmp_path / "old.elf", [("uwTick", 0x20000100, 4, 1)])
     addr, line = run.screen_hold(str(old), "pmr171_scrhold")
     assert addr is None and "has no pmr171_scrhold" in line
+
+
+
+def test_screen_hold_only_in_the_image_the_elf_names():
+    run = load_run()
+    img = bytes(range(256)) * 2   # 512 bytes: the first and the last 16 words are read
+
+    class Bus:
+        def __init__(self, flash):
+            self.flash, self.reads = flash, []
+
+        def exec(self, ops):
+            self.reads += [op[1] for op in ops]
+            assert all(op[0] == "r" for op in ops)   # nothing written
+            return [struct.unpack_from("<I", self.flash, op[1] - run.APP_LO)[0] for op in ops]
+
+    sc = run.load_screen()
+    real, run.elf_image = run.elf_image, lambda elf: (run.APP_LO, img, [])
+    try:
+        bus = Bus(img)
+        assert run.hold_image_differs(bus, sc, "fw.elf") is None
+        assert len(bus.reads) == 32 and run.APP_LO in bus.reads and run.APP_LO + 508 in bus.reads
+        other = img[:500] + b"\x00" * 12   # another build: its end differs
+        why = run.hold_image_differs(Bus(other), sc, "fw.elf")
+        assert why and "differs from fw.elf at 0x%08x" % (run.APP_LO + 500) in why
+    finally:
+        run.elf_image = real
+
+    def refuse(elf):
+        raise run.Refused("not an ELF")
+    run.elf_image = refuse
+    try:
+        assert "can't check" in run.hold_image_differs(Bus(img), sc, "x.elf")
+    finally:
+        run.elf_image = real

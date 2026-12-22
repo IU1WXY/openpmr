@@ -423,6 +423,29 @@ def screen_hold(elf, sym):
     return addr, "hold: %s at 0x%08x, refreshed each band, ended after" % (sym, addr)
 
 
+def hold_image_differs(bus, sc, elf, n=16):
+    """None when the radio runs elf: the first and the last n words of its image read back from
+    flash as the ELF has them (the vector table, and the end, which moves with any change).
+    Else why not: the hold's address is the ELF's, so RAM is written only in an image known to
+    have the hold there; otherwise the halts as before."""
+    import struct
+    try:
+        lo, img, _ = elf_image(elf)
+    except Refused as e:
+        return "can't check the radio's image against %s (%s)" % (elf, e)
+    end = max(0, (len(img) - 4 * n) & ~3)
+    offs = sorted({o + 4 * k for o in (0, end) for k in range(n) if o + 4 * k + 4 <= len(img)})
+    got = bus.exec([sc.R(lo + o) for o in offs])
+    for o, v in zip(offs, got):
+        want = struct.unpack_from("<I", img, o)[0]
+        if v & 0xFFFFFFFF != want:
+            return "the radio's image differs from %s at 0x%08x (0x%08x, the ELF 0x%08x)" % (
+                elf, lo + o, v & 0xFFFFFFFF, want)
+    if len(got) != len(offs):
+        return "read %d of %d words of the radio's image" % (len(got), len(offs))
+    return None
+
+
 def screen_row(args, rec, tmp):
     """screen's one session: guards, then screen.session through openocd's Tcl port."""
     sc = load_screen()
@@ -466,14 +489,12 @@ def screen_row(args, rec, tmp):
         bands = []
         seq = random.randint(1, 0x7FFF0000)            # a request the idle word can't hold from before
         try:
-            try:
-                for i, r in enumerate(regions):            # a frame: one halt a band, the core runs between
-                    info = {}
-                    st, out, ok = sc.session(bus, kind, r, info=info, hold=hold, seq=seq + i)
-                    bands.append((r, st, out, ok, info))
-            finally:
-                if hold is not None:
-                    sc.hold_off(bus, hold)
+            if hold is not None:
+                why = hold_image_differs(bus, sc, args.elf)
+                if why:
+                    print("hold: off, %s: halts until SPI2 is idle" % why)
+                    hold = None
+            bands = sc.read_bands(bus, kind, regions, hold=hold, seq=seq)   # a frame: one halt a band, the core runs between
         finally:
             rc, log = bus.close()
             rec.session("screen", bus.argv, rc, log)
