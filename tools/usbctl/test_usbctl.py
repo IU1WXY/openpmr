@@ -47,6 +47,7 @@ class FakeRadio:
         self.sent, self.cw_side, self.refuse = [], False, set()
         self.caps, self.log_error, self.drop_after_link, self.drop_cat = 0xFFFFFFFF, False, 0, 0
         self.top, self.drop_0b = 25, 0     # the image's top power step; 0x0B frames to leave unanswered
+        self.fm_top = None                 # usbctl-steptop: FM's top; set, STATE carries both tops (bytes 19, 20)
         self.subs, self.gap, self.next_push, self.link_rx = {}, None, {}, 0.0
         self.settings.update({488: [73, 50, 80], 375: [2, 0, 5], 376: [20, -20, 120], 76: [0, 0, 15], 161: [160, 1, 200],
                               304: [12, 0, 20], 302: [0, 0, 56], 307: [0, 0, 56]})
@@ -267,7 +268,7 @@ class FakeRadio:
 
     def state(self):
         return struct.pack("<IIBBHHBhh", self.fa, self.fa, U.CAT_TO_LINK.get(self.ma, 6), 0, 2400, 0, self.step,
-                           self.rit, self.xit)
+                           self.rit, self.xit) + (b"" if self.fm_top is None else bytes([self.top, self.fm_top]))
 
     def on_link(self, m, seq, p):
         r = lambda mt, pl: self.push(mt, pl, seq)   # noqa: E731
@@ -294,7 +295,8 @@ class FakeRadio:
                     elif name == "mode":
                         self.ma = U.CAT_READS.get(U.LINK_TO_CAT.get(v), self.ma)
                     elif name == "step":
-                        self.step = min(self.top, max(1, v))
+                        fm = self.fm_top is not None and self.ma == U.CAT_FM
+                        self.step = min(self.fm_top if fm else self.top, max(1, v))
             r(T.STATE, self.state())
         elif m in (T.SET_GET, T.SET_VALUE):
             store = struct.unpack_from("<H", p)[0] - U.ITEM
@@ -1223,6 +1225,35 @@ def test_r4_steps_follow_the_image(rig, tmp_path, top):
     csv = next((tmp_path / "run").glob("R4-*.csv")).read_text()
     assert csv.count("step by STATE_SET, STATE") == top
     assert csv.count(f"step, probe {top} - power_level") == top
+
+
+def test_parse_state_step_tops():
+    base = struct.pack("<IIBBHHBhh", 7074000, 7074000, 5, 0, 2400, 0, 25, 0, 0)
+    s = U.parse_state(base + bytes([30, 25]))
+    assert (s["power_step"], s["step_top"], s["step_fm_top"]) == (25, 30, 25)
+    s = U.parse_state(base)                      # an older, shorter frame
+    assert s["step_top"] is None and s["step_fm_top"] is None and s["power_step"] == 25
+
+
+def test_r4_fm_holds_at_its_top_and_checks_the_rest_outside_fm(rig, tmp_path):
+    radio, run = rig
+    radio.top, radio.fm_top, radio.ma = 30, 25, U.CAT_FM
+    code, out = run("R4", "--paths", "link")
+    assert code == 0, out
+    csv = next((tmp_path / "run").glob("R4-*.csv")).read_text()
+    assert csv.count("held at the FM top") == 2 * 5             # STATE and probe rows of steps 26-30
+    assert csv.count("step by STATE_SET, STATE, outside FM") == 5
+    assert "35/35 steps read back, 5 held at the mode's top" in out, out
+    assert radio.ma == U.CAT_FM and radio.step == 1             # the mode and step put back
+
+
+def test_r4_fm_top_missed_fails(rig, tmp_path):
+    radio, run = rig
+    radio.top, radio.ma = 30, U.CAT_FM
+    radio.fm_top = 26                           # a radio letting step 26 through in FM while STATE says 25
+    radio.state = lambda: FakeRadio.state(radio)[:-1] + bytes([25])
+    code, out = run("R4", "--paths", "link")
+    assert code != 0, out
 
 
 def test_r4_without_the_image_is_refused(rig):
