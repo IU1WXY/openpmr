@@ -38,6 +38,7 @@
 #define SWS_READ_TICKS_MAX    40u    /* dwell ticks without them before the sweep ends (SWS_STOP_NO_READ): a result
                                       * comes every 5 reads, a read a pass, so about 5 ticks at any pass length */
 #define SWS_MIN_CALC_W        0.25f  /* UHSDR's SWR_MIN_CALC_POWER (ui_driver.h) */
+#define SWS_HOLD_MAX_MS       500u   /* in.hold longer than this before the first key-up: stopped unkeyed */
 #define SWS_KEY_CAP_S         TXPR_TOT_MAX  /* TOT off: the sweep still unkeys after this long keyed */
 #define SWS_UNREAD            0u     /* swr[] value: forward power under SWS_MIN_CALC_W, or no reading */
 #define SWS_SWR_INF           0xFFFFu/* swr[] value: reflected at or above forward */
@@ -63,7 +64,7 @@ typedef enum {
     SWS_STOP_POLICY,      /* the TX policy refused a point (sws_t.refused) */
     SWS_STOP_TOT,         /* keyed past TOT-TIMER, or past SWS_KEY_CAP_S with TOT off */
     SWS_STOP_POWER,       /* the power is not the lowest step */
-    SWS_STOP_UNKEYED,     /* the radio left TX while the sweep was keyed */
+    SWS_STOP_UNKEYED,     /* the radio left TX while the sweep was keyed, or in.hold past SWS_HOLD_MAX_MS */
     SWS_STOP_RETUNE,      /* the radio didn't land on a point within SWS_TUNE_TICKS_MAX ticks */
     SWS_STOP_NO_READ,     /* a point had no fresh meter result within SWS_READ_TICKS_MAX ticks */
     SWS_STOP_COUNT
@@ -89,6 +90,7 @@ typedef struct {
     uint32_t      dt_ms;            /* since the last tick */
     _Bool         stop_key, ptt;    /* pressed since the last tick */
     _Bool         keyed;            /* the radio is in TX now */
+    _Bool         hold;             /* a key-up would be refused for now (channel mode's apply): PH_KEY waits */
     _Bool         power_is_lowest;  /* the power level is the lowest step now */
     txpr_reason_t tripped;          /* txprotect: a trip, its latch, or its key-up refusal */
     uint8_t       tot_s;            /* TOT-TIMER: 40-60, 61 off */
