@@ -468,6 +468,8 @@ static void test_key_strobe(void)
       CHECK(expander_key_set(&ex, 5, 0x0400, 0x0000) == EXP_OK && r16(&devs[5], 2) == 0x4000);
       CHECK(expander_key_set(&ex, 5, 0x0400, 0x0400) == EXP_OK && r16(&devs[5], 2) == 0x4400); }
     CHECK(PMRW->key_strobe == EXP_STROBE_LOW_NIBBLE);
+    /* relay-follow-2 (#283 review, low 3): one bit, one of the row's group strobes (group 0's, the source latch) */
+    CHECK(!(PMRW->key_strobe & (PMRW->key_strobe - 1u)) && (PMRW->key_strobe & PMRW->g[0].strobe));
     CHECK(expander_relay_startup(&ex, PMRW, log_wait) == EXP_OK && expander_key_set(&ex, 5, 0x4000, 0x0000) == EXP_OK);
     CHECK(expander_key_set(&ex, 5, 0x4000, 0x4000) == EXP_OK && r16(&devs[5], 2) == 0x4400);
     CHECK(expander_relay_startup(&ex, NULL, log_wait) == EXP_OK && expander_key_set(&ex, 5, 0x4000, 0) == EXP_REFUSED_TX);
@@ -489,6 +491,64 @@ static void test_relay_check(void)
     CHECK(expander_relay_check(&ex) == EXP_IO && ex.started == (0xFF & ~(1u << EXP_ROW_STROBE)));
     CHECK(expander_relay_restart(&ex) == EXP_OK && r16(&devs[5], 2) == expander_output(&ex, 5));
     CHECK(r16(&devs[5], 6) == expander_startup[5].config && expander_relay_check(&ex) == EXP_OK && ex.started == 0xFF);
+    /* relay-follow-2 (#283 review, medium 1): a reset chip whose floating inputs read the shadow; its config
+     * register says so */
+    devs[5].reg[2] = devs[5].reg[3] = devs[5].reg[6] = devs[5].reg[7] = 0xFF;
+    devs[5].ext = expander_output(&ex, 5);
+    { uint16_t pins; CHECK(expander_read_inputs(&ex, 5, &pins) == EXP_OK && pins == expander_output(&ex, 5)); }
+    CHECK(expander_relay_check(&ex) == EXP_IO && !(ex.started & (1u << EXP_ROW_STROBE)) && ex.check_bad == 1);
+    CHECK(expander_relay_restart(&ex) == EXP_OK && expander_relay_check(&ex) == EXP_OK && ex.check_bad == 0);
+    /* medium 2: a mismatch that persists is written again EXP_CHECK_REWRITES times, then no more, and said */
+    for (unsigned k = 1; k <= EXP_CHECK_REWRITES + 2u; k++) {
+        devs[5].reg[6] = devs[5].reg[7] = 0xFF;   /* the chip resets again after each rewrite */
+        CHECK(expander_relay_check(&ex) == EXP_IO && ex.check_bad == k);
+        CHECK(expander_relay_mismatch(&ex) == (k > EXP_CHECK_REWRITES));
+        const int n0 = nlog;
+        CHECK(expander_relay_restart(&ex) == EXP_OK && (k <= EXP_CHECK_REWRITES ? nlog > n0 : nlog == n0));
+    }
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && ex.check_bad == 0 && !expander_relay_mismatch(&ex));
+    /* low 1: row 6 is started again only once row 5 is up */
+    sim_reset(1);
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0);
+    ex.started &= (uint8_t)~0x60u;
+    devs[5].absent = 1;
+    { const int n0 = nlog;
+      CHECK(expander_relay_restart(&ex) == EXP_IO && !(ex.started & 0x60u) && nlog == n0); }
+    devs[5].absent = 0;
+    CHECK(expander_relay_restart(&ex) == EXP_OK && (ex.started & 0x60u) == 0x60u);
+}
+
+/* relay-follow-2 (#283 review, high): a board the owner's answer makes known runs no relay start-up; its row's
+ * key-up strobe is still set (rfp_relay_apply), so the key-up's row 5 strobe isn't refused: with no relay pulse
+ * yet (a relays-off build never pulses) and after one (relays on) */
+static void test_late_answer(void)
+{
+    expander_t ex;
+    for (unsigned ans = RFP_ASK_IS171; ans <= RFP_ASK_OWNRISK; ans++) {
+        sim_reset(1);
+        CHECK(expander_start_ms(&ex, &bus, log_wait) == 0);
+        rfp_board_inputs_t in = { RFP_OK, 2u, 0u, 3u }; rfp_board_t b;
+        CHECK(!rfp_board_identify(&in, &b) && rfp_relay_startup(&ex, &in, &b, log_wait) == EXP_OK);
+        CHECK(ex.key_strobe == 0 && expander_key_set(&ex, 5, 0x4000, 0) == EXP_REFUSED_TX);
+        { rfp_board_t b2 = b;   /* c52f81a4's path, rfp_board_apply alone: known, and the strobe still refused */
+          CHECK(rfp_board_apply(&in, (uint8_t)ans, &b2) && rfp_board_known(&b2) && ex.key_strobe == 0
+                && expander_key_set(&ex, 5, 0x4000, 0) == EXP_REFUSED_TX); }
+        const int n0 = nlog;
+        CHECK(rfp_relay_apply(&ex, &in, (uint8_t)ans, &b) && rfp_board_known(&b) && nlog == n0);
+        CHECK(ex.key_strobe == PMRW->key_strobe && ex.strobes == 0x4400 && !expander_relays_set(&ex));
+        /* relays off: no pulse ever; the key-up's strobe low and back high */
+        CHECK(expander_key_set(&ex, 5, 0x4000, 0) == EXP_OK && r16(&devs[5], 2) == 0x0400);
+        CHECK(expander_key_set(&ex, 5, 0x4000, 0x4000) == EXP_OK && r16(&devs[5], 2) == 0x4400);
+        /* relays on: after the first pulse, the same */
+        CHECK(expander_relay_pulse(&ex, PMRW, 0u, 3u, log_wait) == EXP_OK && ex.key_strobe == PMRW->key_strobe);
+        CHECK(expander_key_set(&ex, 5, 0x4000, 0) == EXP_OK && expander_key_set(&ex, 5, 0x4000, 0x4000) == EXP_OK);
+    }
+    /* no answer: the board stays unknown, nothing set */
+    sim_reset(1);
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0);
+    { rfp_board_inputs_t in = { RFP_OK, 2u, 0u, 3u }; rfp_board_t b;
+      CHECK(!rfp_board_identify(&in, &b) && !rfp_relay_apply(&ex, &in, RFP_ASK_NONE, &b) && ex.key_strobe == 0
+            && ex.strobes == 0); }
 }
 
 static void test_tx_refused(void)
@@ -638,6 +698,7 @@ int main(void)
     test_tx_refused();
     test_key_strobe();
     test_relay_check();
+    test_late_answer();
     test_relay_gate2();
     test_relay_rest_row();
     test_exp2_band();

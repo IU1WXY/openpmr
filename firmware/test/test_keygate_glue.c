@@ -52,6 +52,10 @@ static int rows_up = 1;          /* relay-follow: rows 5 and 6 started */
 static unsigned restarts;
 static int expander_relay_rows(void *e) { (void)e; return rows_up; }
 static int expander_relay_restart(void *e) { (void)e; restarts++; return 1; }   /* still silent */
+static int pins_bad;             /* relay-follow-2: expander_relay_mismatch */
+static int expander_relay_mismatch(void *e) { (void)e; return pins_bad; }
+static int no_row;               /* relay-follow-2: no relay wiring row (wiring() NULL) */
+static const void *wiring(void) { return no_row ? NULL : (const void *)&rows_up; }
 static int recall_due(uint32_t hz) { recall_hz = (int32_t)hz; return recall; }
 #include KEYGATE
 
@@ -96,6 +100,12 @@ int main(void)
     /* HF and V/UHF key-ups with the relays not known */
     relays(UNKNOWN);
     CHECK(key(14200000u, 0, 0) == PMR171_TUNER_UNKNOWN && !kwait.on, "HF, relays not known: refused");
+    pins_bad = 1;   /* relay-follow-2 (#283 review, medium 2): rows 5, 6 keep reading back wrong */
+    relays(UNKNOWN);
+    CHECK(key(14200000u, 0, 0) == PMR171_TUNER_PINS && !kwait.on, "HF, relay rows not reading back: its own reason");
+    relays(UNKNOWN);
+    CHECK(key(145500000u, 0, 0) == PMR171_TUNER_GO, "V/UHF, relay rows not reading back: keys as before");
+    pins_bad = 0;
     relays(UNKNOWN);
     CHECK(Pmr171TxSwitch_VuPath(145500000u) && key(145500000u, 0, 0) == PMR171_TUNER_GO,
           "V/UHF, relays not known: keys");
@@ -111,7 +121,9 @@ int main(void)
 
     /* relay-follow (#255 review, 1): rows 5 and 6 not started (a start-up NACK): the key-up check starts them again */
     relays(KNOWN);
-    rows_up = 0, restarts = 0;
+    rows_up = 0, restarts = 0, no_row = 1;   /* relay-follow-2 (low 2): no relay row: nothing written again */
+    CHECK(key(145500000u, 0, 0) == PMR171_TUNER_GO && restarts == 0, "V/UHF, no relay row: no restart");
+    no_row = 0;
     CHECK(key(145500000u, 0, 0) == PMR171_TUNER_GO && restarts == 1, "V/UHF, rows not started: started again, keys");
     rows_up = 1;
     CHECK(key(145500000u, 0, 0) == PMR171_TUNER_GO && restarts == 1, "V/UHF, rows started: no restart");

@@ -154,6 +154,15 @@ static uint16_t wiring_strobes(const exp_relay_wiring_t *w)
     return s;
 }
 
+/* See expander.h. */
+void expander_relay_use(expander_t *ex, const exp_relay_wiring_t *w)
+{
+    if (!ex)
+        return;
+    ex->strobes = wiring_strobes(w);          /* relay-master-2: the rest check's strobes */
+    ex->key_strobe = w ? w->key_strobe : 0u;  /* relay-follow: the key-up's strobe */
+}
+
 /* relay-rest (#227 review, follow-up 1): a row whose last write was NACKed may hold a strobe low, a coil
  * driven, while the shadow says rest: its whole value is written again, EXP_REST_RETRIES times at most,
  * row 5 (the strobes) first.  Returns the rows still not acknowledged. */
@@ -186,6 +195,8 @@ expander_status_t expander_relay_restart(expander_t *ex)
         return EXP_BADARG;
     for (unsigned n = EXP_ROW_STROBE; n <= EXP_ROW_LATCH; n++) {
         const expander_init_t *e = &expander_startup[n];
+        if (n == EXP_ROW_LATCH && !(ex->started & (1u << EXP_ROW_STROBE)))
+            break;   /* relay-follow-2: row 6 only once row 5 is up */
         if (!(ex->started & (1u << n)) &&
             write_reg(ex->bus, e->addr7, EXP_REG_OUTPUT, ex->output[n]) == SOFTI2C_OK &&
             write_reg(ex->bus, e->addr7, EXP_REG_POLARITY, e->polarity) == SOFTI2C_OK &&
@@ -231,8 +242,7 @@ expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t 
         return EXP_BADARG;
     if ((ex->started & both) != both)
         return EXP_NOT_STARTED;
-    ex->strobes = wiring_strobes(w);   /* relay-master-2: the rest check's strobes */
-    ex->key_strobe = w->key_strobe;    /* relay-follow: the key-up's strobe */
+    expander_relay_use(ex, w);
     if (expander_relay_rest(ex) != EXP_OK)
         return EXP_IO;   /* relay-rest: a coil may still be driven: no other pulse until rest is acknowledged */
     relay_seq_t q = { ex->bus, wait_ms, ex->output[EXP_ROW_STROBE], ex->output[EXP_ROW_LATCH], 1, 0 };
@@ -255,8 +265,7 @@ expander_status_t expander_relay_startup(expander_t *ex, const exp_relay_wiring_
     if (!ex || !ex->bus)
         return EXP_BADARG;
     ex->relays_set = 0;                                   /* fix-26-7: set again only by a whole sequence */
-    ex->strobes = wiring_strobes(w);                      /* relay-master-2: the rest check's strobes */
-    ex->key_strobe = w ? w->key_strobe : 0u;              /* relay-follow: the key-up's strobe */
+    expander_relay_use(ex, w);
     if (!w || !w->startup || !w->n_startup)
         return EXP_OK;                                    /* no row, or a row with no sequence: nothing pulsed */
     if ((ex->started & both) != both)
@@ -298,21 +307,45 @@ int expander_relay_rows(const expander_t *ex)
 }
 
 /* See expander.h. */
+static expander_status_t read_reg(const expander_t *ex, unsigned n, uint8_t reg, uint16_t *v)
+{
+    uint8_t b[2];
+    if (softi2c_write_read(ex->bus, expander_startup[n].addr7, &reg, 1, b, 2) != SOFTI2C_OK)
+        return EXP_IO;
+    *v = (uint16_t)(b[0] | (b[1] << 8));
+    return EXP_OK;
+}
+
 expander_status_t expander_relay_check(expander_t *ex)
 {
     expander_status_t s = EXP_OK;
+    uint8_t bad = 0;
     if (!ex || !ex->bus)
         return EXP_BADARG;
     for (unsigned n = EXP_ROW_STROBE; n <= EXP_ROW_LATCH; n++) {
-        uint16_t pins;
-        if (!(ex->started & (1u << n)) || expander_read_inputs(ex, n, &pins) != EXP_OK)
-            s = EXP_IO;
-        else if ((pins ^ ex->output[n]) & ~expander_startup[n].config) {
-            ex->started &= (uint8_t)~(1u << n);   /* written again by expander_relay_restart */
-            s = EXP_IO;
-        }
+        const expander_init_t *e = &expander_startup[n];
+        uint16_t cfg, pol, pins;
+        if (!(ex->started & (1u << n)) || read_reg(ex, n, EXP_REG_CONFIG, &cfg) != EXP_OK ||
+            read_reg(ex, n, EXP_REG_POLARITY, &pol) != EXP_OK || expander_read_inputs(ex, n, &pins) != EXP_OK)
+            s = EXP_IO;   /* not known: nothing marked */
+        else if (cfg != e->config || pol != e->polarity || ((pins ^ ex->output[n]) & ~e->config))
+            bad |= (uint8_t)(1u << n);
     }
-    return s;
+    if (!bad) {
+        if (s == EXP_OK)
+            ex->check_bad = 0;
+        return s;
+    }
+    if (ex->check_bad < 0xFFu)
+        ex->check_bad++;
+    if (ex->check_bad <= EXP_CHECK_REWRITES)
+        ex->started &= (uint8_t)~bad;   /* written again by expander_relay_restart */
+    return EXP_IO;
+}
+
+int expander_relay_mismatch(const expander_t *ex)
+{
+    return ex && ex->check_bad > EXP_CHECK_REWRITES;
 }
 
 uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus)
@@ -332,6 +365,7 @@ uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_
     ex->relays_set = 0;
     ex->strobes = 0;   /* relay-master-2: no relay wiring row given yet */
     ex->key_strobe = 0;
+    ex->check_bad = 0;
     for (unsigned n = 0; n < EXPANDER_COUNT; n++) {
         const expander_init_t *e = &expander_startup[n];
         ex->output[n] = e->output;
