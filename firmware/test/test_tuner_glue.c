@@ -62,6 +62,7 @@ const sws_t *Pmr171SwrSweep_State(void) { return NULL; }
 void Pmr171MainView_TunerIcon(void) { }
 int Pmr171Codec_BusFree(void) { return 1; }
 void Pmr171Expander_WaitMs(unsigned ms) { (void)ms; }
+int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }   /* relay-rest-hf (#255): every frequency here is HF */
 
 /* the config store: the tuner memory */
 #define CFG_N 1000u
@@ -132,6 +133,15 @@ expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t 
                                        void (*wait_ms)(unsigned ms))
 {
     (void)ex; (void)w; (void)g; (void)code; (void)wait_ms;
+    return EXP_OK;
+}
+/* relay-rest and relay-gate-2 (#255): the rest write, the rows' restart and the probe's reads, on a bus that answers */
+expander_status_t expander_relay_rest(expander_t *ex) { ex->rest_due = 0u; return EXP_OK; }
+expander_status_t expander_relay_restart(expander_t *ex) { (void)ex; return EXP_OK; }
+expander_status_t expander_read_inputs(expander_t *ex, unsigned n, uint16_t *pins)
+{
+    (void)ex; (void)n;
+    *pins = 0u;
     return EXP_OK;
 }
 softi2c_status_t softi2c_write(const softi2c_bus_t *b, uint8_t addr7, const uint8_t *data, size_t len)
