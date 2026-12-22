@@ -156,7 +156,7 @@
   function answer(l) { sendNow('Answering ' + (F.caller(l.text) || l.text) + ' from the next ' + slotWord() + '.', O.Ft8Send.ANSWER, l.text); }
   function now(i) { setNext(i); sendNow('Sending Tx' + i + ' once in the next ' + slotWord() + '.', O.Ft8Send.TEXT, $('ft8-tx-' + i).value); }
   function enableTx() {
-    if (tx && tx.run) { sayTx('Already sending: Stop sending ends it.'); return; }
+    if (tx && tx.run) { sayTx('Already sending: the transmit button (Esc) stops it.'); return; }
     const dx = up('ft8-dx'), auto = $('ft8-auto').checked;
     if (auto && next === 6) sendNow('Calling CQ from the next ' + slotWord() + '; the radio runs the exchange.', O.Ft8Send.CQ, '');
     else if (auto && next === 1 && dx) answer(dxLine && F.caller(dxLine.text) === dx ? dxLine : { text: 'CQ ' + dx + (up('ft8-dxgrid') ? ' ' + up('ft8-dxgrid') : '') });
@@ -164,7 +164,7 @@
   }
   function showTx(f) {
     tx = f; sayTx(F.txLine(f));
-    $('ft8-stop').classList.toggle('on', f.run !== 0);
+    window.pmrTxStop.report('ft8', f.run !== 0, ft8 && ft8.mode === 2 ? 'FT4' : 'FT8');
     $('ft8-enable').setAttribute('aria-pressed', String(f.run !== 0));
     $('ft8-enable').textContent = f.run ? 'TX enabled' : 'Enable TX';
     if (f.run === 3 && f.text && ft8 && F.SLOT_MS[ft8.mode]) {   // your own send, once a slot, in RX frequency
@@ -216,7 +216,6 @@
     $('ft8-band').disabled = !control();
     const send = canSend() && control();
     ['ft8-station-set', 'ft8-enable'].concat([1, 2, 3, 4, 5, 6].map(i => 'ft8-now-' + i)).forEach(id => { $(id).disabled = !send; });
-    $('ft8-stop').disabled = !canSend(); // always there: a refusal says why
     draw();
   }
   function showState(f) {
@@ -266,9 +265,10 @@
     window.pmrLog.fromSpot({ call: dx, hz: st ? st.rx_hz : 0, mode: ft8 && ft8.mode ? F.modeName(ft8.mode) : 'FT8' });
     window.location.hash = 'log/log';
   };
-  $('ft8-stop').onclick = async () => {
+  window.pmrTxStop.source('ft8', async () => {   // the one stop (txstop.js)
+    if (!session) return;
     try { showTx(await F.stop(session, parity(), txHz())); } catch (e) { sayTx(e.message); }
-  };
+  });
   if (window.setInterval) window.setInterval(tick, 250);
 
   const views = window.pmrViews || {};
@@ -290,7 +290,7 @@
       ready(); drawLine(); tick();
       F.readStation(s).then(st => { if (st && session === s) showStation(st); });   // the page's fields stay when it fails
     },
-    closed() { if (views.closed) views.closed(); session = null; ready(); say('Not connected. The lists stay until you clear them.'); },
+    closed() { if (views.closed) views.closed(); session = null; window.pmrTxStop.report('ft8', false); ready(); say('Not connected. The lists stay until you clear them.'); },
   });
   make(); draw();
 })();

@@ -36,7 +36,7 @@ function page() {
   window.pmrLog = { fromSpot: s => window.logged.push(s) };
   const ctx = vm.createContext({ window, document, getComputedStyle: () => ({ getPropertyValue: n => (n === '--paper' ? '#000000' : '#ffffff') }),
     setTimeout, clearTimeout });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'ft8-ui.js'), 'utf8'), ctx);
+  for (const f of ['txstop.js', 'ft8-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);   // dash-all: nav-stop's hub first
   const $ = id => document.getElementById(id);
   const rows = id => $(id).children.map(li => li.children[0]).filter(Boolean);   // the buttons; period lines have none
   return { $, rows, window, puts };
@@ -117,21 +117,21 @@ test('Tx1-Tx6 from a tapped decode; Next and Now; Enable TX; your sends red in R
   assert.deepEqual([msgOf(sent[0]), sent[0].children[1]._t], [dx + ' X1DEMO 73', 'TX']);
   p.$('ft8-enable').onclick(); await flush();
   assert.match(p.$('ft8-tx').textContent, /Already sending|Not sending/);
-  p.$('ft8-stop').onclick(); await flush();
+  p.window.pmrTxStop.stop(); await flush();
   assert.equal(p.radio.txPlan, null);
   // Next, then Enable TX: without Auto sequence that message once; with it Tx6 calls CQ and Tx1 answers the DX
   p.$('ft8-next-3').checked = true; p.$('ft8-next-3').onchange();
   p.$('ft8-enable').onclick(); await flush();
   assert.deepEqual([p.radio.txPlan.plan.length, p.radio.txPlan.plan[0][1]], [1, dx + ' X1DEMO R' + r]);
-  p.$('ft8-stop').onclick(); await flush();
+  p.window.pmrTxStop.stop(); await flush();
   p.$('ft8-auto').checked = true;
   p.$('ft8-next-6').checked = true; p.$('ft8-next-6').onchange();
   p.$('ft8-enable').onclick(); await flush();
   assert.equal(p.radio.txPlan.plan[0][1], 'CQ X1DEMO FN00', 'CQ run');
-  p.$('ft8-stop').onclick(); await flush();
+  p.window.pmrTxStop.stop(); await flush();
   cq.onclick(); await flush();   // with Auto sequence a tap on a CQ answers it
   assert.equal(p.radio.txPlan.plan[0][1], dx + ' X1DEMO FN00', 'answered');
-  p.$('ft8-stop').onclick(); await flush();
+  p.window.pmrTxStop.stop(); await flush();
   p.$('ft8-log').onclick();
   assert.equal(p.window.logged[0].call, dx); assert.equal(p.window.location.hash, 'log/log');
   await p.s.close();

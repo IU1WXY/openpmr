@@ -101,6 +101,10 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   await js("document.getElementById('cw-text').value = 'cq'; document.getElementById('cw-form').requestSubmit(); document.activeElement.blur()");
   await until("/^CQ/.test(document.getElementById('cw-rx').textContent)"); // about 0.9 s at 20 wpm, longer on a busy machine
   check('CW sent goes to the demo keyer and its text comes back', /^CQ/.test(await text('#cw-rx')), [await text('#cw-rx'), await text('#cw-why')]);
+  // "CQ" comes back as the demo keyer starts the Q, with the word's space still to key: until that ends the button reads
+  // "Sending CW. Stop", and a press there is the one stop (nav-stop), not a key-up
+  await until("document.getElementById('ptt').textContent === 'Hold to transmit'");
+  check('the CW send ends and the button is idle again', (await text('#ptt')) === 'Hold to transmit', [await text('#ptt'), await text('#cw-queue')]);
   const box = await js("JSON.stringify(document.getElementById('ptt').getBoundingClientRect())").then(JSON.parse);
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 }); await until("/^Transmitting/.test(document.getElementById('ptt').textContent)"); await wait(1600); // kept: the check is that PTT survives 1.6 s of wall time, so there is nothing to poll

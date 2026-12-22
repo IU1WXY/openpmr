@@ -108,7 +108,7 @@ test('the page: the strip holds the dial, step, mode, filter, power and meters, 
   const dash = html.slice(html.indexOf('<header id="dash"'), html.indexOf('</header>', html.indexOf('<header id="dash"')));
   for (const id of ['ptt', 'ptt-why']) assert.ok(dash.includes('id="' + id + '"') && !strip.includes('id="' + id + '"'), id + ' in the bar');
   assert.ok(dash.indexOf('class="ptt-row"') > dash.indexOf('id="dash-utc"'), 'transmit at the bar\'s right end');
-  assert.match(html, /grid-template-areas: "dash dash dash" "strip strip strip" "side col scope";/);   // landscape: the bar on top
+  assert.match(html, /grid-template-areas: "dash dash dash" "side strip col" "side scope col";/);   // landscape: the bar on top, the screen (the strip, the scope under it) in the middle (dash-screen)
   assert.match(html, /\(orientation: portrait\) \{[^]*?grid-template-areas: "dash dash" "strip strip" "scope scope" "side col";/);
   assert.ok(!html.includes('radio-mode') && !html.includes('Decoder mode'));
   const shell = html.indexOf('<main class="shell">');
