@@ -15,6 +15,7 @@ for bad in "1""1.0-" "v1.0-beta1" "1.0-beta1;x" "1.0-beta1-test" "" "1.0-beta1 x
 [ ! -e "$T/m/CHANGELOG.md" ] && ! grep -q 'beta1' "$H" && ck ok || ck no "refusals wrote files"
 "$S" 1.0-beta1 >/dev/null 2>&1 && ck ok || ck no "good name refused"
 grep -q '#define PMR171_RELEASE_NAME "1.0-beta1"' "$H" && ck ok || ck no "define"
+grep -q '^#define PMR171_TX_LOCK_DEFAULT 0 ' "$H" && ck ok || ck no "TX Lock off by default in a release"
 grep -q '^#define PMR171_FIRMWARE_TITLE ' "$H" && grep -q '^#define PMR171_PROJECT_URL ' "$H" && ck ok || ck no "the title and link lines kept"
 head -n1 "$T/m/CHANGELOG.md" | grep -qx '# Changelog' && sed -n 3p "$T/m/CHANGELOG.md" | grep -qx "## 1.0-beta1 - $(date -u +%Y-%m-%d)" && ck ok || ck no "entry head"
 grep -q '^- Merge ' "$T/m/CHANGELOG.md" && ck ok || ck no "no merge subjects"
@@ -22,6 +23,7 @@ grep -q '^- Merge ' "$T/m/CHANGELOG.md" && ck ok || ck no "no merge subjects"
 "$S" 1.0-beta2 nosuchref >/dev/null 2>&1 && ck no "bad since accepted" || ck ok
 git -C "$T/m" tag t0 HEAD~3
 "$S" 1.0-beta1-test.2 >/dev/null 2>&1 && ck ok || ck no "test name with tag"
+grep -q '^#define PMR171_TX_LOCK_DEFAULT 1 ' "$H" && ck ok || ck no "TX Lock on by default in a test build"
 sed -n 3,6p "$T/m/CHANGELOG.md" | grep -q 'since t0' && sed -n 3p "$T/m/CHANGELOG.md" | grep -q 'test.2' && ck ok || ck no "default since = last tag"
 grep -c '^## ' "$T/m/CHANGELOG.md" | grep -qx 2 && ck ok || ck no "two entries"
 # a "Not released yet" section becomes the entry and keeps its text

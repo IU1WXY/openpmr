@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: tools/release-version.sh NAME [SINCE_REF]
-# Step 1.2 of docs/release-checklist.md. Sets the release name (1.0-beta1, 1.0-beta1-test.2) in the one
+# Step 1.2 of docs/release-checklist.md (TX Lock's default too: PMR171_TX_LOCK_DEFAULT 1 for a -test.N name, else 0).
+#Sets the release name (1.0-beta1, 1.0-beta1-test.2) in the one
 # define PMR171_RELEASE_NAME (uhsdr/mchf-eclipse/drivers/pmr171/pmr171_release.h, inside PMR171_BOARD) and
 # adds a CHANGELOG.md entry at the top of this repository: the name, today's UTC day, and the subjects of
 # the merge commits since SINCE_REF (normally the last tag; default: the last tag, or the root when there is
@@ -51,6 +52,10 @@ else { echo "# Changelog"; echo; cat "$tmp/entry"; } > "$tmp/log"; fi
 # only the release name's line changes: the header's other lines (the title, the link) stay
 [ -r "$HDR" ] && [ "$(grep -c '^#define PMR171_RELEASE_NAME "[^"]*"$' "$HDR")" = 1 ] \
   || die "refused: $HDR needs exactly one PMR171_RELEASE_NAME line"
-sed "s|^#define PMR171_RELEASE_NAME \"[^\"]*\"\$|#define PMR171_RELEASE_NAME \"$name\"|" "$HDR" > "$tmp/hdr"
+# TX Lock's default (checklist 1.2): 1 in a tester build (a -test.N name), 0 in every other build
+[ "$(grep -c '^#define PMR171_TX_LOCK_DEFAULT [01]\b' "$HDR")" = 1 ] || die "refused: $HDR needs exactly one PMR171_TX_LOCK_DEFAULT 0 or 1 line"
+lock=0; [[ $name == *-test.* ]] && lock=1
+sed -e "s|^#define PMR171_RELEASE_NAME \"[^\"]*\"\$|#define PMR171_RELEASE_NAME \"$name\"|" \
+    -e "s|^#define PMR171_TX_LOCK_DEFAULT [01]\b|#define PMR171_TX_LOCK_DEFAULT $lock|" "$HDR" > "$tmp/hdr"
 mv "$tmp/hdr" "$HDR"; mv "$tmp/log" "$LOG"
-echo "version $name: wrote $HDR and $LOG (no commit, no tag)"
+echo "version $name: wrote $HDR and $LOG (no commit, no tag); PMR171_TX_LOCK_DEFAULT $lock (TX Lock $([ $lock = 1 ] && echo on || echo off) by default): say so in the changelog entry"
