@@ -993,7 +993,7 @@ build/test_catptt_glue: test/test_catptt_glue.c $(CATG_SRC) $(FT817_SRC) $(CATDR
 	$(CC) $(CFLAGS) -DCATPTT='"$(abspath build/catptt_fns.c)"' -DFT817DRV='"$(abspath build/catptt_drv.c)"' -DFT817TAG='"$(abspath build/catptt_ft817.c)"' test/test_catptt_glue.c -o $@
 
 build/test_chanrecall_glue: test/test_chanrecall_glue.c $(CHUIG_SRC) $(RMG_SRC) chanui/chanui.h scan/scan.h | build
-	awk '/^static (void (set_mode|set_mode_sides|set_cat_mode|recall_body|own_mode|scan_retune)|bool (fm_refused|scan_mem|scan_prio)|uint8_t mode_to_cat)\(/{p=1} p{print} p&&/^}/{p=0}' $(CHUIG_SRC) > build/chanrecall_fns.c
+	awk '/^static (void (set_mode|set_mode_sides|set_mode_dig|set_cat_mode|recall_body|own_mode|scan_retune|scan_own_save)|bool (fm_refused|scan_mem|scan_prio))\(/{p=1} p{print} p&&/^}/{p=0}' $(CHUIG_SRC) > build/chanrecall_fns.c
 	awk '/^(uint32_t RadioManagement_SSB_AutoSideBand|bool RadioManagement_IsApplicableDemodMode)\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/chanrecall_rm.c
 	$(CC) $(CFLAGS) -DCHUI_FNS='"$(abspath build/chanrecall_fns.c)"' -DRM_FNS='"$(abspath build/chanrecall_rm.c)"' test/test_chanrecall_glue.c -o $@
 

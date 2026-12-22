@@ -49,13 +49,15 @@ static uint8_t cui_dirty;
 static const char *cui_note;
 static struct chanui cui;
 static uint8_t sc_mem;
+static struct { uint8_t dmod, cw_lsb, digi_lsb, digital; } sc_own;   /* the glue's (#108) */
 static uint16_t pmr171_scan_prio;
 static uint32_t mode_hz;                       /* the dial when the mode was set: the order */
 static uint32_t split_tx;
 static chan_record_t rec[8];
 
 static const BandInfo *RadioManagement_GetBand(uint32_t f) { return f >= 5300000u && f < 5410000u ? &b60 : &b20; }
-static void RadioManagement_SetDemodMode(uint8_t d) { ts.dmod_mode = d; mode_hz = df.tune_new; }
+static uint8_t cw_shift;                       /* "CW Shift Keeps Signal": the mode set moves the dial */
+static void RadioManagement_SetDemodMode(uint8_t d) { ts.dmod_mode = d; mode_hz = df.tune_new; if (cw_shift && d == DEMOD_CW) df.tune_new += 700u; }
 static void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t p) { (void)b; ts.power_level = p; }
 static void set_filter_path(uint16_t p) { (void)p; }
 static void set_split(uint32_t rx, uint32_t tx) { split_tx = tx && tx != rx ? tx : 0; }
@@ -81,7 +83,7 @@ static void Pmr171ModeKey_DigiStart(void) { if (ts.digital_mode == DigitalMode_N
 static void recall(uint16_t i) { if (fm_refused(chan_get(i)->rx_mode)) { cui_note = "refused"; cui_dirty = 1; return; } recall_body(i); }
 /* apply_named's W_RESTORE: the VFO's own mode back, then its frequency */
 static void restore_vfo(void) { own_mode(); df.tune_new = vfo_own.rx; }
-static void retune(uint32_t hz, uint8_t m) { scan_retune(SCAN_NO_MEM, m, hz); }
+static void retune(uint32_t hz, uint8_t m) { scan_retune(SCAN_NO_MEM, m, hz); }   /* a band step */
 
 static void ch(uint16_t i, uint32_t rx, uint32_t tx, uint8_t m) { rec[i].rx_hz = rx; rec[i].tx_hz = tx; rec[i].rx_mode = m; }
 static void dial(uint32_t hz, uint8_t m, uint8_t cw_lsb, uint8_t digi_lsb, const BandInfo *b)
@@ -153,11 +155,23 @@ int main(void)
     recall(5); CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1);
     digi_pick = 0;
     sc_mem = 0;                                             /* 3. a 40 m LSB band scan, an FM priority channel */
-    dial(7100000u, DEMOD_LSB, 0, 0, &b20);
-    retune(145500000u, CAT_M_NFM); CHECK(df.tune_new == 145500000u && ts.dmod_mode == DEMOD_FM);
+    dial(7100000u, DEMOD_LSB, 0, 0, &b20); scan_own_save();
+    scan_retune(3, CAT_M_NFM, 145500000u); CHECK(df.tune_new == 145500000u && ts.dmod_mode == DEMOD_FM);
     retune(7105000u, CAT_M_LSB); CHECK(df.tune_new == 7105000u && ts.dmod_mode == DEMOD_LSB);
-    dial(7100000u, DEMOD_SAM, 0, 0, &b20);                  /* a SAM band scan steps on in SAM */
+    dial(7100000u, DEMOD_SAM, 0, 0, &b20); scan_own_save();   /* a SAM band scan steps on in SAM */
     retune(7110000u, CAT_M_AM); CHECK(ts.dmod_mode == DEMOD_SAM);
+
+    /* #108 carried: a band scan's own side and codec back after its priority channel; the dial after a CW shift */
+    dial(14080000u, DEMOD_DIGI, 0, 1, &b20); ts.digital_mode = DigitalMode_RTTY; scan_own_save();
+    scan_retune(3, CAT_M_NFM, 145500000u); CHECK(ts.dmod_mode == DEMOD_FM);
+    ts.digital_mode = DigitalMode_None;                     /* as the FM channel left it */
+    retune(14085000u, CAT_M_DIGI); CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_RTTY && ts.digi_lsb == 1);
+    cw_shift = 1;
+    dial(14200000u, DEMOD_USB, 0, 0, &b20);
+    recall(4); CHECK(ts.dmod_mode == DEMOD_CW && df.tune_new == 7030000u);
+    dial(14200000u, DEMOD_CW, 0, 0, &b20); scan_own_save(); dial(145500000u, DEMOD_FM, 0, 0, &b20);
+    retune(14010000u, CAT_M_CWR); CHECK(ts.dmod_mode == DEMOD_CW && df.tune_new == 14010000u);
+    cw_shift = 0;
 
     printf("chanrecall glue: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
