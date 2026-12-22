@@ -45,7 +45,7 @@ Name steps 1-25 (by a search for "1-25", not read through): `docs/manual/03-keys
   record needed no change: `OPROTO_CHAN_STEP_MAX` (so `CHANUI_STEPS`) and the web app's `CHAN_STEP_MAX` go to 30.
   Old channels load as they are (1-25 unchanged). A 1-25 build finds 26-30 past its top and reads byte 2, level 5
   (full), as step 25. The radio's channel programmer wraps 0-30. Test: test_chanui's new 26-30 store and set
-  (11 failed before, 0 after); the 26-refused bounds in test_chanui, test_memmap and web chan-steps move to 31.
+  (11 failed before, on the old headers, 0 after); the 26-refused bounds in test_chanui, test_memmap and web chan-steps move to 31.
 - L2, L3 (e314995d): `eepromcal_steps(model, variant)` rows {stock top, step top}: PMR-171 A 2 {25, 30}, PMR-171
   any other {25, 25}, Q900 (model 0) not known {25, 25}; the TBR-119's model id is not known, so no row: the
   family's {25, 25}. `eepromcal_hfp_top` takes the model and reads the row. The store keeps level 30 - step on
