@@ -51,6 +51,7 @@ static struct
 static struct { uint32_t tune_old; } df;
 static uint8_t pmr171_step_now;
 static __IO bool radioManagement_SwitchTxRx_running;
+static float32_t pmr171_pf_cap = -1.0f;   /* radio_management.c's (recall-follow-3's cap) */
 static uint32_t tx_hz;
 static float32_t seen_max;   /* the highest factor anything called after the write saw */
 static int band_draws;
@@ -174,6 +175,15 @@ int main(void)
     ts.tx_power_factor = 0.20f;
     RadioManagement_SetPowerLevel(&b2m, (power_level_t)(PMR171_POWER_STEPS - 10));
     CHECK(NEAR(ts.tx_power_factor, 0.20f) && seen_max <= 0.2005f);
+
+    /* 11. a caller's own lower cap (recall-follow-3's MoveTaken) stands, and is back after the call; none is left
+     * held after any call above */
+    CHECK(pmr171_pf_cap < 0);
+    key_up(14300000u, 10);
+    pmr171_pf_cap = 0.11f;
+    RadioManagement_SetPowerLevel(&b20, (power_level_t)(PMR171_POWER_STEPS - 10));
+    CHECK(NEAR(ts.tx_power_factor, 0.11f) && seen_max <= 0.1105f && NEAR(pmr171_pf_cap, 0.11f));
+    pmr171_pf_cap = -1.0f;
 
     (void)df; (void)mchf_pa; (void)pmr171_step_now;
     printf("banddrive: %s\n", fails ? "FAILED" : "ok");

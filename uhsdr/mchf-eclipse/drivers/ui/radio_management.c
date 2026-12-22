@@ -337,7 +337,10 @@ static const power_level_desc_t pmr171_step_levels[PMR171_POWER_STEPS] =
 #undef PS_
 static const pa_power_levels_info_t pmr171_step_levelsInfo = { .levels = pmr171_step_levels, .count = PMR171_POWER_STEPS };
 static uint8_t pmr171_step_now;   /* the step in effect from the last RadioManagement_SetPowerLevel, 0 none */
-static __IO bool radioManagement_SwitchTxRx_running; // band-drive: for RadioManagement_SetPowerLevel; defined below
+/* recall-follow-3 (review-277b): a cap on the drive factor a caller holds around RadioManagement_SetPowerLevel, negative
+ * none: RadioManagement_SetBandPowerFactor writes the factor once, already capped, so the audio interrupt
+ * (TxProcessor_Run) never reads a value above it */
+float32_t pmr171_pf_cap = -1.0f;
 #endif
 
 const pa_power_levels_info_t* RadioManagement_PowerLevels(void)
@@ -501,11 +504,9 @@ float32_t RadioManagement_CalculatePowerFactorScale(float32_t powerMw)
  *                     (PMR171_BOARD, in a band and outside every band: the TX frequency, RadioManagement_GetTXDialFrequency)
  * Impacts globals:    ts.tx_power_factor
  * @param band
- * @param cap band-drive: 0 or more, the factor is never written above it (keyed, no level raised:
- *            RadioManagement_SetPowerLevel); below 0, no cap
  * @return true if the power factor value differs from previous
  */
-static bool RadioManagement_SetBandPowerFactor(const BandInfo* band, int32_t power, float32_t cap)
+static bool RadioManagement_SetBandPowerFactor(const BandInfo* band, int32_t power)
 {
     float32_t   pf_bandvalue;    // used as a holder for percentage of power output scaling
 
@@ -524,14 +525,11 @@ static bool RadioManagement_SetBandPowerFactor(const BandInfo* band, int32_t pow
         const int hf = Pmr171EepromCal_HfFactor(RadioManagement_GetTXDialFrequency(), pmr171_step_now, &hf_pf);   /* power-steps */
         if (hf != 0)
         {
-            /* band-drive: the cap applied before the one write, so the audio callback (TxProcessor_Run, every
-             * block) never sees a value above it */
-            const float32_t fresh = hf > 0 ? hf_pf : 0;
-            const float32_t pf = (cap >= 0 && fresh > cap) ? cap : fresh;
             const float32_t old_pf = ts.tx_power_factor;
-            ts.tx_power_factor = pf;
-            ts.power_modified |= (fresh == 0);
-            return pf != old_pf;
+            const float32_t pf = hf > 0 ? hf_pf : 0;
+            ts.tx_power_factor = (pmr171_pf_cap >= 0 && pf > pmr171_pf_cap) ? pmr171_pf_cap : pf;   /* recall-follow-3 */
+            ts.power_modified |= (ts.tx_power_factor == 0);
+            return ts.tx_power_factor != old_pf;
         }
     }
     /* power-steps: VHF/UHF on the PMR-171 (refused at key-up until confirmed): the step does nothing there, the factor
@@ -632,16 +630,18 @@ static bool RadioManagement_SetBandPowerFactor(const BandInfo* band, int32_t pow
 
     const float32_t old_pf = ts.tx_power_factor;
 
-    const float32_t limited =
+    const float32_t pf_max =
             (power_factor > TX_POWER_FACTOR_MAX_INTERNAL) ?
             TX_POWER_FACTOR_MAX_INTERNAL : power_factor;
-    // band-drive: the cap applied before the one write, as on the HF path above
-    const float32_t pf = (cap >= 0 && limited > cap) ? cap : limited;
-    ts.tx_power_factor = pf;
+#ifdef PMR171_BOARD
+    ts.tx_power_factor = (pmr171_pf_cap >= 0 && pf_max > pmr171_pf_cap) ? pmr171_pf_cap : pf_max;   /* recall-follow-3 */
+#else
+    ts.tx_power_factor = pf_max;
+#endif
 
-    ts.power_modified |=  (power_factor == 0 || limited != power_factor);
+    ts.power_modified |=  (power_factor == 0 || pf_max != power_factor);
 
-    return pf != old_pf;
+    return ts.tx_power_factor != old_pf;
 }
 
 /**
@@ -654,6 +654,10 @@ bool RadioManagement_UsesTxSidetone()
 {
     return ts.dmod_mode == DEMOD_CW || is_demod_rtty() || is_demod_psk() || (ts.tune && !ts.iq_freq_mode);
 }
+
+#ifdef PMR171_BOARD
+static __IO bool radioManagement_SwitchTxRx_running; // band-drive: for RadioManagement_SetPowerLevel; defined below
+#endif
 
 /**
  * @brief API Function, implements application logic for changing the power level including filter changes
@@ -672,11 +676,14 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
     power_level = (power_level_t)txpr_level_held((uint8_t)power_level, lv != &mchf_power_levelsInfo); // tx-review-5 finding 5: steps 1-25
     /* band-drive: keyed, outside the key-up's own call, a call that doesn't raise the level (UiDriver_DisplayBandForFreq
      * redrawing a band, the same level again from CAT, a link or the menu, a lowering, the SWR trip) never raises the
-     * factor above the one in use; a raised level gets what a key-up there would get */
-    const float32_t pf_cap = (ts.txrx_mode == TRX_MODE_TX && radioManagement_SwitchTxRx_running == false
-            && power_level >= ts.power_level) ? ts.tx_power_factor : -1;
-#else
-    const float32_t pf_cap = -1;
+     * factor above the one in use: held as the cap (a caller's own, if lower, stands), so it's never written higher;
+     * a raised level gets what a key-up there would get */
+    const float32_t pf_cap_held = pmr171_pf_cap;
+    if (ts.txrx_mode == TRX_MODE_TX && radioManagement_SwitchTxRx_running == false && power_level >= ts.power_level
+            && (pmr171_pf_cap < 0 || ts.tx_power_factor < pmr171_pf_cap))
+    {
+        pmr171_pf_cap = ts.tx_power_factor;
+    }
 #endif
     int32_t power = power_level < lv->count ? lv->levels[power_level].mW : -1;
 
@@ -733,7 +740,7 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
         }
 #endif
         // Calculate TX power factor - see if power changed
-        bool pf_change = RadioManagement_SetBandPowerFactor(band, power, pf_cap);
+        bool pf_change = RadioManagement_SetBandPowerFactor(band, power);
 
         if (pf_change == true || power != ts.power || ts.power_level != power_level || ts.power_modified != power_modified)
         {
@@ -749,6 +756,9 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
         }
     }
 
+#ifdef PMR171_BOARD
+    pmr171_pf_cap = pf_cap_held;   // band-drive: the caller's cap back
+#endif
     return retval;
 }
 

@@ -29,7 +29,10 @@ static struct { uint32_t tune_old; } df;
 static uint8_t pmr171_step_now;
 static uint32_t tx_hz;
 
-static int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; (void)pf; return 0; }   /* not the HF path */
+static int hf_ret;                     /* 0 not the HF path; 1 the HF path, its factor hf_pf */
+static float hf_pf_set;
+static int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; *pf = hf_pf_set; return hf_ret; }
+static float32_t pmr171_pf_cap = -1.0f;   /* recall-follow-3: radio_management.c's */
 static const pa_power_levels_info_t *RadioManagement_PowerLevels(void) { return &steps; }   /* the PMR-171's steps */
 static bool RadioManagement_IsGenericBand(const BandInfo *b) { return b->band_mode == BAND_GEN; }
 static uint32_t RadioManagement_GetTXDialFrequency(void) { return tx_hz; }
@@ -49,23 +52,35 @@ int main(void)
     ts.pwr_adj[ADJ_REF_PWR][3] = 30;    /* 2 m */
 
     tx_hz = 145500000u;                 /* keyed on 2 m with ts.band 20 m (split, a frequency set in TX) */
-    RadioManagement_SetBandPowerFactor(&b20, 500, -1);
+    RadioManagement_SetBandPowerFactor(&b20, 500);
     CHECK(ts.tx_power_factor > 0.29f && ts.tx_power_factor < 0.31f);   /* 2 m's, not 20 m's 0.60 */
 
     tx_hz = 50000000u;                  /* between the set's bands with ts.band 20 m: the lower neighbour */
     ts.tx_power_factor = 0;
-    RadioManagement_SetBandPowerFactor(&b20, 500, -1);
+    RadioManagement_SetBandPowerFactor(&b20, 500);
     CHECK(ts.tx_power_factor > 0.29f && ts.tx_power_factor < 0.31f);
 
     tx_hz = 14200000u;                  /* the band passed is the TX frequency's: unchanged */
-    RadioManagement_SetBandPowerFactor(&b20, 500, -1);
+    RadioManagement_SetBandPowerFactor(&b20, 500);
     CHECK(ts.tx_power_factor > 0.59f && ts.tx_power_factor < 0.61f);
 
-    tx_hz = 145500000u;                 /* band-drive: a cap below the fresh 0.30 is what's written */
-    RadioManagement_SetBandPowerFactor(&b20, 500, 0.2f);
-    CHECK(ts.tx_power_factor > 0.19f && ts.tx_power_factor < 0.21f);
-    RadioManagement_SetBandPowerFactor(&b20, 500, 0.5f);   /* a cap above it: the fresh value */
+    /* recall-follow-3 (review-277b): a cap held: the factor written once, at most the cap; power_modified as before */
+    tx_hz = 145500000u;
+    ts.power_modified = false;
+    pmr171_pf_cap = 0.1f;
+    RadioManagement_SetBandPowerFactor(&b20, 500);
+    CHECK(ts.tx_power_factor == 0.1f && !ts.power_modified);
+    pmr171_pf_cap = 0.5f;                /* above the fresh value: no effect */
+    RadioManagement_SetBandPowerFactor(&b20, 500);
     CHECK(ts.tx_power_factor > 0.29f && ts.tx_power_factor < 0.31f);
+    hf_ret = 1; hf_pf_set = 0.4f;        /* the HF path */
+    pmr171_pf_cap = 0.25f;
+    RadioManagement_SetBandPowerFactor(&b20, 500);
+    CHECK(ts.tx_power_factor == 0.25f);
+    pmr171_pf_cap = -1.0f;
+    RadioManagement_SetBandPowerFactor(&b20, 500);
+    CHECK(ts.tx_power_factor == 0.4f);
+    hf_ret = 0;
 
     (void)df; (void)RadioManagement_GetBand;   /* used by the cut function; kept for its mutant */
     printf("vupower: %s\n", fails ? "FAILED" : "ok");
