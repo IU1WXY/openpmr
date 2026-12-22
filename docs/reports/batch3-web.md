@@ -15,7 +15,11 @@ Branch `batch3-web` from `dash-all` 201c3cb7. Every fix is on this branch: the f
 - web-smoke: 313 settings (this branch's 68 would fail there too; the count follows #285's table) and "a front panel key reaches the radio" got the panel's idle text, so the BW key press did not reach the demo radio. Causes not traced.
 
 ## Runs on 5adaea80
-RESULTS
+- Before 5adaea80 (on e9f7257f): layout-check `--size 1280x800`: "layout: FAIL, 36 new failures in 38 cases of 19 views" (34 scope not shown, 2 panel width; no dial failures). web-smoke on b02ee1fd's parent tree: "1 failed" (the 68); on a master export the same.
+- `node --test web/test/menu.test.js web/test/screen.test.js` on 6b33585a's tree: pass 16, fail 0.
+- The four-size layout-check, the default layout-check, web-smoke and `node --test web/test/` on 5adaea80: not run. A merge check was running (5 matches of `pgrep -f '[t]ools/merge-check.sh'`), and the rules say hand those runs back, so the waiting run was stopped.
 
 ## Next
-NEXT
+- Run on 5adaea80, after no merge check runs: `/home/user/.cache/tmp/batch3-web/runs.sh` (waits up to 60 min, then layout-check at four sizes and default, web-smoke, `node --test web/test/`; summary in `runs.log` beside it).
+- Trace item 4 (operate/panel 393 > 387 at 1280x800) and #285's three failures above.
+- Over budget: 62 calls against about 60.
