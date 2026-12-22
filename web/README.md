@@ -42,9 +42,11 @@ Shown when the radio has cap bit 17. Receive only for now: sending is a later jo
 
 The demo radio has the cap: with a submode set it makes up one message a slot (a heartbeat, a CQ or a directed message) with callsigns X1DEMO to X6FAKE, which no country issues, and keeps the tables from them. The code is `js8.js` (the lists and session calls) and `js8-ui.js` (the panel); `test/js8.test.js` checks the payloads, the lists and the demo.
 
-## NavTex, DSC and Hell
+## Text modes
 
-When the radio has the DECODER setting (config id 540), this view picks the decoder (off, NavTex, DSC HF, DSC VHF, Hell; it needs control) and lists what comes in, newest first: NavTex messages with their header and the characters lost, DSC calls by field (format, category, from, to, position, time), Hell as a strip of its columns. The demo radio sends a made-up record every 20 seconds once a decoder is on.
+RTTY, PSK, Olivia, Contestia, NBEMS, NavTex, DSC, Hell and APRS share one dashboard (`text-ui.js`), with a switch for the mode. Each mode shows a radio line (frequency, mode, signal, or Power and SWR while sending, band), a state line, its text with the newest at the foot, and an audio waterfall from 0 to 3000 Hz. RTTY, PSK, Olivia and Contestia have a send line and macro buttons (CQ, Answer, Over, 73, My call) that fill it from My call and To. A macro never sends: you press Send. The state line says what the radio reports for the mode. It doesn't send the speed, SNR, AFC or squelch for these modes yet, and the line says so. APRS adds the station list. The mode you picked stays in this browser.
+
+When the radio has the DECODER setting (config id 540), the NavTex, DSC, Hell and APRS modes pick the decoder (off, NavTex, DSC HF, DSC VHF, Hell, APRS; it needs control) and list what comes in, the newest at the foot: NavTex messages with their header and the characters lost, DSC calls by field (format, category, from, to, position, time), Hell as a strip of its columns. The demo radio sends a made-up record every 20 seconds once a decoder is on.
 
 ## NBEMS forms
 The NBEMS forms section (`nbems.js`, `nbems-ui.js`) fills an ICS-213, a radiogram or a plain-text form in flmsg's file format and shows exactly what goes out: the form wrapped as flmsg and fldigi read it, with its 16-bit checksum, and its time on the air in PSK31, PSK63 and PSK125. Send gives it to the radio's PSK sender (TEXT_SEND target 3) a piece at a time as the queue has room; nothing goes out until you press Send, and Stop clears the rest. RTTY can't carry a form (no lower case or brackets). Wrapped forms found in any decoder's text show as the form, marked checksum good, bad or cut short, and Save file keeps flmsg's file. Not yet tried against flmsg itself.
