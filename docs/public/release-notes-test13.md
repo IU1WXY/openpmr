@@ -1,6 +1,6 @@
 # OpenPMR 1.0-beta1-test.13 (draft)
 
-> Draft for the next firmware build, test.13. test.12 (21 Dec 2026) was the Linux app only build and has no firmware, so the last firmware is test.11. A line marked (pending) is in a pull request that isn't merged yet: at release, a pending line stays only if its pull request merged before the build, and the mark comes off. Nothing in the draft has been checked against the build's own image.
+> Draft for the next firmware build, test.13. test.12 (21 Dec 2026) was the Linux app only build and has no firmware, so the last firmware is test.11. A line marked (pending) is in a pull request that isn't merged yet: at release, a pending line stays only if its pull request merged before the build, and the mark comes off. Nothing in the draft has been checked against the build's own image. On 22 Dec 2026 none of the pull requests named here had merged (#222, #115 and #160 had): the plan is three batches (#287, then two more) and then single pull requests, listed under "Coming".
 
 Open firmware for the Guohetec PMR-171, with a companion app that controls and updates the radio over its USB-C cable (Linux today). This is a test build, not a release. TX Lock is on when your radio has no TX Lock setting saved yet (Settings › Transmit). <!-- to confirm at release: the build's PMR171_TX_LOCK_DEFAULT -->
 
@@ -25,6 +25,8 @@ The PMR-171 only. The model tables for the TBR-119 and Q900 haven't shipped yet;
 - CAT channel read and write (0x40 and 0x41) now put the TX tone before the RX tone, as the stock firmware does. A program written for the stock, and the `pmr171` tool, had them swapped. A channel written with different tones by an older build is stored swapped: write it again. Update the firmware and the `pmr171` tool together.
 - (pending, #255) While a tuner relay's position isn't known, every key-up is refused with "TX off: tuner relays unknown" (wire code 63; it retries the bypass at most once a second and lifts by itself once every relay is known). <!-- TX; the wire code may become 64 if #251 merges first -->
 - (pending, #238) While keyed, a main loop that stalls for 1 s turns TX off and resets the radio (before, a stalled keyed loop stayed on air for about 32 s). The 1 s threshold waits on a measurement of the longest keyed pass (#151). <!-- TX -->
+- (pending, #299) A key-up can be refused for the duty budget: keyed time over a 300 s sliding window first caps the power step, then refuses the next key-up, with its own text (wire code 64). The PA temperature also lowers the highest step allowed as it nears the PA temp limit. The figures are conservative until a heat run sets them. Nothing here unkeys a key-up that is running. <!-- TX; wire code 64: check against #251's and #255's codes at release -->
+- (pending, #213 and #306) The front panel PTT key keys while held and unkeys on release, through the same checks as the hand mic's PTT (TX lock, TX range, protections). A key held or stuck at power-on does nothing until it is let go and pressed again, so a digit key held at start-up no longer starts a send. A held `.` no longer sends a carrier; TUNE gives one. <!-- TX -->
 
 ## What it brings in
 
@@ -50,6 +52,9 @@ Transmit and protections (all <!-- TX -->):
 - (pending, #251) Channels get a TX off setting, off by default for every channel. On a channel set to TX off, every key-up (PTT, CAT, the link's PTT, TUNE) is refused with "TX off: set off for channel"; leaving the channel lifts it at once. TX lock, the TX range and every protection are unchanged. The channel programmer has a "TX" row; the app's channel table has a "TX off" column. An older image keeps the bit and transmits as before.
 - (pending, #260) Channel mode applies no channel's settings while keyed or while a key-up is asked: channel keys and knob steps are dropped ("Channel keys do nothing in TX" shows at RX), and CAT 0x42 and the list close wait for RX. Before, a channel step in TX changed the mode, filter, tones, TX VFO and power step mid-transmission.
 - (pending, #277, on #260) Power-off while keyed applies nothing (the saves still store the VFO's own settings). A keyed move off an applied channel sets the VFO's own tones at once, and its power at once only if that is no higher than the power in effect; a raise and the split wait for RX.
+- (pending, #299) Temperature derating and a duty budget (see "Read this before you update"). Every figure sits in a table keyed by model and board variant. Not tried on a radio.
+- (pending, #169, on #163) A start-up battery or temperature read that fails is read again, up to 7 times, before the row says "not read" and starts the fan. A sensor that keeps failing still ends failed, with TX refused and the fan on.
+- (#222) The steady power figure in a CW key-up's record no longer counts the break-in time after the last element, when the carrier is off: it read a quarter to a third of the real watts. The watt limit, the SWR trip, the tune floor and the watts shown read each result and are unchanged.
 
 Tuner:
 
@@ -60,10 +65,12 @@ Tuner:
 - (pending, #255) A NACKed last write of a tuner relay sequence could leave a relay coil driven until reboot while the shadow said rest. The expander now retries that write 3 times, and writes rest again from the tuner tick and the key-up check until it takes. No other pulse goes out while a row is marked. While a relay's position isn't known every key-up is refused (see "Read this before you update").
 - (pending, #135) Auto tune at SWR (setting 567) stays off by default and starts only from a reading with at least 0.25 W forward, so an SSB pause read as infinite SWR can't start a tune. The range is unchanged (1.5 to 8.0 or off), and tunes must be allowed first.
 - (pending, #175, on #104) A tune stops when a split change, a VFO swap or a dial move puts the TX frequency on another band before or during the key-up, so a match is never saved to the band the tune started on.
+- (pending, #168, on #135) Auto tune at SWR starts only after 4 results in a row (200 ms), each with at least 0.25 W forward and an SWR over the setting. A low or failed result, a band change or a new key-up starts the count again. The SWR trip and the other protections are unchanged.
 
 Modes and keys:
 
-- The sideband is your choice in every mode, USB by default. RTTY and PSK keep their mode on either sideband. FT8, FT4, JS8, WSPR, Olivia, NAVTEX, DSC on HF, Hellschreiber and WeFax decode on LSB too. SSTV isn't mirrored; it starts on LSB at 3845, 3735 and 7171 kHz and on USB elsewhere, and your pick is kept. CW is its own mode with no sideband choice.
+- The sideband is your choice in every mode, USB by default <!-- #239 pending: changes this default -->. RTTY and PSK keep their mode on either sideband. FT8, FT4, JS8, WSPR, Olivia, NAVTEX, DSC on HF, Hellschreiber and WeFax decode on LSB too. SSTV isn't mirrored; it starts on LSB at 3845, 3735 and 7171 kHz and on USB elsewhere, and your pick is kept. CW is its own mode with no sideband choice.
+- (pending, #239) Each mode starts on the recommended sideband for its band, from one table: SSB voice and SSTV on LSB below 10 MHz and USB from 10 MHz up, USB on 60 m, and USB on every band for FT8, FT4, JS8, WSPR, Olivia, PSK, FreeDV and the other data modes. RTTY stays on USB. Your own pick still wins on every band; a start on the table's side isn't saved as a pick, and a band change in FT8, SSTV and the like keeps the mode's side. Not tried on a radio.
 - The sideband you pick for a digital mode is kept over a power-off. Plain DIGI and FreeDV keep a side of their own, apart from RTTY's and PSK's: LSB or USB from the MODE key's list moves it to that side and stays in the mode. DIGI set by CAT with no side named starts on its own side. FT8, FT4 and JS8 receive keeps decoding after UTC midnight when a transmission came before it.
 - The KEYER app is in the launcher: four clip slots, received audio recorded as listen-only clips, a clip played to the speaker, and a send or a loop with a 5 s minimum gap. SEND and LOOP refuse for now: every clip is received audio, and mic recording and uploads don't exist yet.
 - The spectrum/waterfall Reference level (CAT 0x23) now moves the scope's AGC floor, so the picture can be raised or lowered.
@@ -75,6 +82,9 @@ The apps:
 - The web app can back up a radio on the stock firmware before the first install: over USB-C it reads the model, region, settings and all 1000 channels into a checked file, and opens a saved file to show what it holds. It sends reads only.
 - Radio › SWR sweep: the curve of SWR or return loss, the lowest point, the 2:1 and 1.5:1 bandwidths, saved sweeps to compare antennas, and CSV in and out. It shows stand-in data until the radio's sweep message is built.
 - The app's serial link and the `pmr171` tool now hold RTS low and never raise it. A radio on the stock firmware with PTT by RTS on would have keyed for as long as the tool ran.
+- (#115) Tuner memory over the link: the web app lists the tuner's saved matches in the radio's settings and clears one or all, each with a confirm. Refused while keyed or tuning, with the reason. Uses CAT 0xA7 and 0xAF.
+- (pending, #290) Update panel: "Go back to the stock firmware". You pick the maker's update file, a copy of sectors 1 to 9 or a whole flash read; the page checks it against a list of the maker's releases by size and SHA-256, and the radio's own writer puts it into sectors 1 to 9. The list of releases ships empty, so today every file is refused. Not tried on a radio.
+- (pending, #291, on #290) Stock backup page: "Put a backup back" writes a stock backup's channels and region back onto a radio on the stock firmware of the same model, over the stock CAT, only where the radio differs, reading every write back and stopping at the first difference. It saves the radio's state as a "before" file first. Not tried on a radio.
 
 USB and app control (all pending):
 
@@ -85,6 +95,7 @@ USB and app control (all pending):
 - (#250, on #220) The app's Rust side owns the radio's link in a hub; the page and the rigctld server are its clients. One holder has control at a time; PTT is sent off when the keyed client goes or its repeats stop for 1 s. It adds no TX path.
 - (#284) The JS8 page shows the radio's real Auto replies state after a reconnect: the radio reports the automatic reply bits and pushes them when they change.
 - (#215 and #288) `tools/usbctl/usbctl.py` runs the USB and Hamlib test plan (`docs/test-plan-usb.md`) one row per call over Hamlib and the stock CAT frames, with a CSV per row. A reply with no value now fails the protection check before any key-up or press.
+- (#216) A CAT key-up that came over USB ends when the PC program lets DTR fall after the bytes that asked for it, as a closed port does. A key-up asked for after the fall stays, and CW mode is left as it was. Hamlib on Linux leaves DTR high when it closes, so this doesn't end its key-ups; the TX timer stays the backstop. What Windows sends on close isn't known. Not tried on a radio.
 
 Receive and CAT (all pending):
 
@@ -92,6 +103,7 @@ Receive and CAT (all pending):
 - (#266) CAT 0x24 above 31 takes the stock's clamp to 1 to 30 (32 and up read back 30); only 31 turns the spectrum off. Before, 32 and up turned it off.
 - (#78) AF volume, RF gain and squelch in the app's Receive view: two settings rows (Volume, RF gain) and the existing FM squelch row. An open panel on the radio redraws them when they change from elsewhere.
 - (#126, #127, #128) Notes only, no firmware change: the stock analog channel record's RX and TX frequency and tone fields, CAT 0x45 as an inferred RX-LO band selector, and CAT 0x66 as word 0 of the chip's unique ID, read from the stock V3.7.6 image and not checked on a radio. Our 0x66 keeps its tick.
+- (#302) JS8 decodes every slot: a slot that starts while the last one is still decoding is filled aside and decoded, where before every second slot could be lost on the air. The PSK31 S-meter reads the filter passband as in USB; SNAP keeps its 400 to 600 Hz window. Not tried on a radio.
 
 The app's dashboard (all pending; page tests on Linux; not known to have been used with a radio):
 
@@ -103,6 +115,7 @@ The app's dashboard (all pending; page tests on Linux; not known to have been us
 - (#278, #279, #280, #282) Dashboard pages for FT8 and FT4 (after WSJT-X's main window), JS8, the text modes (RTTY, PSK, Olivia, Contestia, NBEMS, NavTex, DSC, Hell, APRS) and CW and pictures, each with a radio line and an audio waterfall from 0 to 3000 Hz. Macros and CW presets fill the send line and never send.
 - (#272) The web app's Mode list says why it is shut (connect or try the demo, then ask for control), and a refused pick shows the radio's mode again.
 - (#286) The app asks GitHub for our newest release at most once a day when it connects, and shows one line when it is newer than the radio's, with a link and a button that hides it for that release. A setting in Radio › Update turns it off (on by default).
+- (#297, in batch 3) Fixes for the dashboard's checks: a digit typed on a phone goes into the screen's dial, and the screen's frequency field stays hidden until you type. Web app and tools only.
 
 Build, tools and project:
 
@@ -113,12 +126,21 @@ Build, tools and project:
 - (pending, #194) `tools/pr-merge.sh` says what to do when GitHub leaves a test merge stale.
 - (pending, #82) A GitHub Actions job builds the desktop app's Windows installers (NSIS and MSI) as workflow artifacts. No release comes from it; nothing says the Windows app has run yet.
 - (pending, #117) The tuner plan gets radio row 9: SWD reads for the band change, a match's trim and the trim gate.
+- (pending, #116) `run.py tune-compare`: for the stock's tuner search and then ours, on one band and load, it waits for a long TUNE press (it never keys) and records readings, time, end SWR and the match's relay bits. It needs an image with the relays on.
+- (pending, #73, draft) A receive-only test image that shows each forced TX refusal in turn (PA 71 degC, PA at its limit, 5.50 V, 18.01 V, model unset). It can't key.
+- (pending, #304, draft) Host tests that pin each region's ham band edges under the three TX range choices, and show every other protection still refusing in all three. No firmware change. They found that the hardware bound isn't yet keyed by model and variant.
+- (pending, #112) The web demo's KEY_LIST test waits for the answer instead of a fixed 20 ms.
+- (pending, #298, draft) `release-version.sh` lists only the pull requests merged and folds "Not released yet" into the new entry; `daily-release.sh` reads the merge record as `merge-check.sh` writes it now.
+- (pending, #296, draft, not to merge as is) 13 more cold files (screens, satellite tracking, channel store, T9, main view, mode key) build at -Os, giving 11,252 B back in flash bank 1. It changed the machine code of one TX-path function (`txc_refused`); the PR's report lists the next step.
+- (pending, #6, draft) The channel store's run script and checks, and the HELLO_ACK store bit, carried into this repository from two older branches. What a user sees isn't stated in the PR.
+- (pending, #300, draft, on #6) The firmware image may use flash sectors 1 to 11 (256 KB more in bank 2), with the update writer, protocol window and stick tool following. It merges only after the release that carries #6's store move, so it isn't expected in this build.
+- (pending, #301) The manual's chapter 8 is rewritten for the dashboard, the hub and the rigctld server, with the new-firmware notice and going back to stock. It says plainly where a section describes a pull request not yet merged.
 - The PMR-171's screens, menus and link code build at -Os, which gives about 46 KB more room in flash bank 1.
 - The firmware source is now in this repository under `uhsdr/`, not only in picocryptfan/pmr171-uhsdr. Changes come in by pull request ([CONTRIBUTING.md](../../CONTRIBUTING.md)).
 
 ## Coming <!-- to confirm at release: each pending line stays only if merged before the release is built -->
 
-The merges go in batches: batch 1 (#287: #255, #238, #281, #135, #175, #261, #219, #254), batch 2 (#215, #288, #232, #251, #264, #266, #220, #250, #272, #163, #166, #94, #117, #129, #194, #82, #126, #127, #128, #78), batch 3 (the app dashboard: #273 to #282, #285, #292, #284, #81, #99, #286), then #260 and #277. Every line above marked (pending) belongs to one of them. Delete this section when they have merged.
+The merges go in batches. Batch 1 is #287: #255, #238, #281, #135, #175, #261, #219, #254, #294, #295. Batch 2: #163, #166, #169, #168, #117, #215, #288, #232, #266, #94, #129, #194, #82, #126, #127, #128, #112, #264, #251, #73, #116. Batch 3, the app dashboard and its neighbours: #273, #274, #275, #276, #278, #279, #280, #282, #285, #292, #272, #286, #250, #284, #290, #291, #78, with #81, #99, #297 and #220 inside. Then single pull requests: #302, #299, #213, #306, #216, #239, #304, #296, #298, #300, #6 and #301. test.13 is built from master once these merge; every line above marked (pending) belongs to one of them, and a line stays only if its pull request merged before the build. #260 and #277 are in the draft but in none of these lists: their state at release isn't known. #196 and #197 (`tx-row hf`) likewise. Delete this section when the build is made.
 
 ## Tried on the radio
 
@@ -140,7 +162,7 @@ Since test.11, on a second test radio (a board marked V4.2, installed over stock
 
 ## Not yet tried
 
-Everything else under "What it brings in" is built and tested on a computer only. The exact image of this build hasn't run on a radio yet. <!-- to confirm at release: the must-pass rows' results go here --> Not tried at all: the stall guard (#238), the TX off channel setting (#251), keyed channel moves (#260, #277), the weighted watt limit (#232), the tuner's relay retries and refusals (#255), the rigctld server and hub (#220, #250), the dashboard with a radio, the tuner's relays, VHF and UHF TX, voice in SSB (a USB tone was measured on an analyzer, not heard on a receiver), any load but 50 ohm, and CW's step 5, Tune in CW and offset modes.
+Everything else under "What it brings in" is built and tested on a computer only. The exact image of this build hasn't run on a radio yet. <!-- to confirm at release: the must-pass rows' results go here --> Not tried at all: the duty budget and derating (#299), the front panel PTT key and the keys held at power-on (#213, #306), the USB DTR unkey (#216), the recommended sidebands (#239), the stock firmware restore and put-back (#290, #291), the stall guard (#238), the TX off channel setting (#251), keyed channel moves (#260, #277), the weighted watt limit (#232), the tuner's relay retries and refusals (#255), the rigctld server and hub (#220, #250), the dashboard with a radio, the tuner's relays, VHF and UHF TX, voice in SSB (a USB tone was measured on an analyzer, not heard on a receiver), any load but 50 ohm, and CW's step 5, Tune in CW and offset modes.
 
 ## Known issues
 
@@ -160,6 +182,10 @@ Everything else under "What it brings in" is built and tested on a computer only
 - (pending, #238) The stall guard's 1 s threshold isn't measured against the longest keyed main-loop pass yet (#151).
 - (pending, #215) In the USB runner's catsim rows, R2 fails: the case expects the radio's mode map and catsim keeps the mode as sent. It fails the same on master.
 - (pending, #292) The one stop's hold for Olivia and RTTY or PSK was read from the code and not timed on a radio.
+- (pending, #299) The derating and duty budget figures are conservative placeholders until the PA heat run sets them: they may cut power or refuse a key-up sooner than needed.
+- (pending, #213) Switching to CW still moves the dial to 7.030 MHz: the FT8 tile puts the dial from before it back on a mode change. Not changed in this pull request.
+- (pending, #290) "Go back to the stock firmware" refuses every file for now, because the list of the maker's releases is empty.
+- (pending, #302) The JS8 slot fix was tested on a computer: 8 of 48 runs failed back to back before it, none after. It hasn't decoded a real signal on the radio.
 - The app and the web app are Linux-first. [docs/manual/10-what-it-doesnt-do-yet.md](../manual/10-what-it-doesnt-do-yet.md) lists what the firmware and the apps don't do yet.
 
 ## What to test
@@ -176,7 +202,12 @@ You need an outside wattmeter into your antenna, and a supply current meter if y
 8. Channels: set a channel's TX row to off and key up on it (PTT, CAT, TUNE): each should be refused with "TX off: set off for channel", and keying should work again on any other channel or the VFO. While keyed, channel keys and the knob should change nothing.
 9. If you use WSJT-X, JS8Call or fldigi, tick the rigctld server in the app's Settings and use Hamlib's NET rigctl model (2) on port 4532: frequency, mode and the PTT should follow.
 10. The app's dashboard, at a window wider than 40rem: the bar, the menu (F9), the front panel's keys, the FT8, JS8, text, CW and pictures pages, and the one stop. Tell me what doesn't fit or doesn't respond.
-11. Report the band, frequency, mode, step, watts and SWR on both meters, the supply current, and the firmware name from the radio's About page.
+11. Receive only: JS8 on a real signal over several slots, and the PSK31 S-meter (#302); the starting sideband for each mode on 80, 40, 20 and 10 m (#239).
+12. Keys, receive only: a digit key held while you switch the radio on should do nothing; a short Power press should step the meter (#306, #213). Press and hold the front panel PTT only with TX lock off, on a ham band, into your antenna: it should key while held and unkey on release (#213).
+13. Over USB with a program that lets DTR fall when it closes (not Hamlib on Linux): a CAT key-up should end when it does. Keep it to 3 s on a ham band (#216).
+14. Repeated key-ups of 3 s at a high step until the PA is warm: the step should be capped, and a key-up refused after the duty budget with its own text (#299). Send me the band, step and the text.
+15. The app: the "Go back to the stock firmware" and "Put a backup back" pages (#290, #291) need a stock radio and a stock backup of your own; the first should refuse every file for now. Don't try them on your only radio.
+16. Report the band, frequency, mode, step, watts and SWR on both meters, the supply current, and the firmware name from the radio's About page.
 
 ## Install
 

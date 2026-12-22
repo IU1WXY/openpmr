@@ -93,3 +93,111 @@ Each line below needs a notes, CHANGELOG and README line, from its PR body, once
 - Settings count: the notes said test.11 loads defaults because test.13 holds more entries "(964)". Checked: test.11's `EEPROM_FIRST_UNUSED` is 877 (`test_fmapp.c` at the tag) and master's is 995 (`ui_configuration.h`); the line now says 877 and 995. Not checked: that test.11 then loads every default (the old claim, kept).
 - Left for release day: `grep -n 'to confirm at release'` (README 27, notes: TX Lock default, the Coming heading, must-pass rows, SHA256SUMS); README line 72 (an older build's bullet, "long TUNE says the tune is held off") and the CHANGELOG's test.10 line 172 left as history; the Settings help text for the tuner still says "Tunes are held off for now: its relays are untested" (`firmware/settings/settings.c` line 428 on master), which is now wrong in the firmware itself and needs a code fix before the build; the notes' "Not yet tried" still reads right (relays never moved). The #65 manual has the same held-off wording? Not checked (#205 owns it).
 - Process: one scripted edit was run from a heredoc in a call (a rule breach, the script file itself was a Write file; the later patch to it was by heredoc). No test run: docs only.
+
+## Merge plan and state, 22 Dec 2026 (job release-13-2)
+
+State read with `gh pr view` on 22 Dec 2026; the coordinator changes each line to `merged` as it merges. The notes' line for each pull request is in the section named; a line stays in the notes only if its pull request merged before the build. Draft means GitHub's draft flag. test.13 is built from master after the batches and the single pull requests below.
+
+| Batch | PR | Change | State | Notes section |
+|---|---|---|---|---|
+| 1 | #287 | Batch 1 merge branch for the ten below | open | - |
+| 1 | #255 | Tuner relays: retry a NACKed rest write; key-up refused while a relay is unknown | open | Tuner, Read this first |
+| 1 | #238 | Stall guard: TX off and a reset when a keyed main loop stalls for 1 s | open | Transmit |
+| 1 | #281 | Keyed, a call that keeps or lowers the level never raises the drive | open, draft | Transmit |
+| 1 | #135 | Auto tune at SWR: off by default, only from 0.25 W forward or more | open | Tuner |
+| 1 | #175 | A tune stops when a band change puts TX on another band | open | Tuner |
+| 1 | #261 | CAT 0x0B d21 bit 6: the tuner setting on | open | USB |
+| 1 | #219 | CAT parser: idle drop and LEN cap | open | USB |
+| 1 | #254 | CAT 0x2E reads back 0x23 and 0x24 as the stock does | open | Receive and CAT |
+| 1 | #294 | Batch fix: tuner glue test builds with #255's header | open | none (test) |
+| 1 | #295 | Batch fix: panelsim stubs the stall guard | open | none (test) |
+| 2 | #163 | Meters: power average restarts at key-up; failed read dropped | open | Transmit |
+| 2 | #166 | SWR sweep: each point on its own frequency (on #163) | open, base meter-reads | Transmit |
+| 2 | #169 | Meters glue tests; start-up temperature read retried (on #163) | open, base meter-reads | Transmit |
+| 2 | #168 | Auto tune starts only after 4 results in a row (on #135) | open, base autotune-default | Tuner |
+| 2 | #117 | Tuner plan radio row 9 | open | Tools |
+| 2 | #215 | usbctl: the runner for the USB and Hamlib test plan | open | USB |
+| 2 | #288 | usbctl: a reply with no value fails the protection check (on #215) | open, base usb-run | USB |
+| 2 | #232 | Watt limit and SWR trip: weighted time over, counted across reads | open, draft | Transmit |
+| 2 | #266 | CAT 0x24 above 31 takes the stock's clamp | open | Receive and CAT |
+| 2 | #94 | Link scripts print every PTT reply | open | Tools |
+| 2 | #129 | Test binaries rebuild when a header changes | open | Tools |
+| 2 | #194 | pr-merge: what to do on a stale test merge | open | Tools |
+| 2 | #82 | Windows desktop build in GitHub Actions | open | Tools |
+| 2 | #126 | Channel record notes (docs only) | open | Receive and CAT |
+| 2 | #127 | CAT 0x45 inferred as RX-LO band selector (docs only) | open | Receive and CAT |
+| 2 | #128 | CAT 0x66 inferred as chip ID word (docs only) | open | Receive and CAT |
+| 2 | #112 | demo-caps test waits for the answer | open | Tools |
+| 2 | #264 | CAT frame right after a link BYE is no longer lost | open | USB |
+| 2 | #251 | Channels: a TX off setting per channel | open | Transmit |
+| 2 | #73 | Receive-only image that forces each TX refusal | open, draft | Tools |
+| 2 | #116 | run.py tune-compare row | open | Tools |
+| 3 | #273 | Dashboard 1: the frame | open, draft | Dashboard |
+| 3 | #274 | Dashboard 2: the screen | open, draft, base dash-frame | Dashboard |
+| 3 | #285 | Dashboard 3: the front panel | open, draft, base dash-cw-pictures | Dashboard |
+| 3 | #275 | Dashboard 4: the menu and popups | open, draft, base dash-frame | Dashboard |
+| 3 | #276 | Dashboard 5: one stop | open, draft, base dash-frame | Dashboard |
+| 3 | #278 | Dashboard 6: FT8 and FT4 | open, draft, base dash-frame | Dashboard |
+| 3 | #279 | Dashboard 7: JS8 | open, draft, base dash-frame | Dashboard |
+| 3 | #280 | Dashboard 8: text modes | open, draft, base dash-frame | Dashboard |
+| 3 | #282 | Dashboard 9: CW and pictures | open, draft, base dash-frame | Dashboard |
+| 3 | #292 | Dashboard follow-ups from the review of #276 | open, draft, base dash-panel | Dashboard |
+| 3 | #272 | Web app: the Mode list says why it is shut | open | Dashboard |
+| 3 | #286 | App: a notice when new firmware is out | open, draft | Dashboard |
+| 3 | #250 | App: the link in a hub (on #220) | open, base app-rigctld | USB |
+| 3 | #284 | JS8: the radio reports auto replies on or off | open, draft, base dash-js8 | USB |
+| 3 | #290 | App: go back to the stock firmware | open, draft | Apps |
+| 3 | #291 | App: put a stock backup back (on #290) | open, draft, base revert-stock | Apps |
+| 3 | #78 | ctl-rx: AF volume, RF gain and squelch in the app | open | Receive and CAT |
+| 3 | #81 | Front panel from a table by model and variant (inside batch 3) | open, draft | Dashboard |
+| 3 | #99 | Front panel: main button only, let go when hidden (inside) | open, draft, base app-panel-model | Dashboard |
+| 3 | #297 | Batch 3 fix: layout-check, a digit into the dial (inside) | open, draft | Dashboard |
+| 3 | #220 | App: a rigctld server for Hamlib programs (inside) | open | USB |
+| after | #302 | JS8 decodes every slot; PSK31 meter over the passband | open, draft | Receive and CAT |
+| after | #299 | TX: temperature derating and a duty budget | open, draft | Transmit, Read this first |
+| after | #213 | Front panel PTT key and short Power press | open | Read this first |
+| after | #306 | Keys held at power-on count only after release | open, draft, base keys-fix | Read this first |
+| after | #216 | USB CAT key-up ends when the PC drops DTR | open | USB |
+| after | #239 | Recommended sideband for each band and mode | open | Modes and keys |
+| after | #304 | TX range tests (host tests only) | open, draft | Tools |
+| after | #296 | Flash room: 11 KB back (draft, not to merge as is) | open, draft | Tools |
+| after | #298 | Release tools: a rehearsal of the candidate steps | open, draft | Tools |
+| after | #300 | Flash layout 11 (on #6; waits for the release that carries #6) | open, draft | Tools |
+| after | #6 | Channel store, store-v3 fix 3 | open, draft | Tools |
+| after | #301 | Manual: the app chapter (after batch 3) | open, draft | Tools |
+| in notes, not in the plan | #260 | Channel mode applies nothing while keyed | open, base chan-txoff | Transmit |
+| in notes, not in the plan | #277 | Power-off and keyed-move follow-ups to #260 | open, draft, base recall-keyed | Transmit |
+| in notes, not in the plan | #196 | tx-row hf rows (draft) | open, draft, base txrows-followup | Tools |
+| in notes, not in the plan | #197 | tx-row hf --hz inside the band's edges (draft) | open, draft, base hf-rows | Tools |
+| merged | #222 | CW meter: break-in time out of the steady count | merged | Transmit |
+| merged | #115 | Tuner memory over the link | merged | Apps |
+| merged | #160 | SWR sweep calculation core | merged | Apps |
+
+### What to test (rows for testers; each names its PR)
+
+Receive only unless a row says TX; TX rows are on ham bands, keyed 3 s, with someone at the radio. Same numbering as the notes' "What to test" where they overlap.
+| Row | What | PR |
+|---|---|---|
+| R1 | JS8 on a real signal over several slots; PSK31 S-meter against USB | #302 |
+| R2 | Starting sideband for each mode on 80, 40, 20 and 10 m; a pick wins and is kept; CW has none | #239 |
+| R3 | CAT 0x23 and 0x24 set and read back; 32 reads 30; 31 turns the spectrum off | #254, #266 |
+| R4 | Status before TUNE: the d21 bit 6 follows the tuner setting; a bad header or partial frame doesn't hold the link | #261, #219 |
+| R5 | A stock CAT or FT-817 frame right after BYE is answered (usbctl rows R1, R2, R6) | #264 |
+| R6 | USB and Hamlib plan: `tools/usbctl/usbctl.py`, one row per call, with `rigctl -m 40001`; a reply with no value fails a protection check | #215, #288 |
+| R7 | rigctld through the app (port 4532, Hamlib NET rigctl model 2): frequency, mode, PTT; only one holder has control; PTT off when the client goes | #220, #250 |
+| R8 | JS8 page shows the radio's Auto replies state after a reconnect | #284 |
+| R9 | AF volume, RF gain and squelch in the app's Receive view; an open panel on the radio redraws | #78 |
+| R10 | Dashboard wider than 40rem: the bar, the screen (digit tuning), the front panel keys and knob, the menu (F9), FT8 and FT4, JS8, text, CW and pictures pages, the one stop on a click and Esc; a phone-width window is unchanged; the Mode list reason | #273 to #282, #285, #292, #272, #81, #99, #297 |
+| R11 | New-firmware notice once a day; the Radio › Update setting turns it off | #286 |
+| R12 | Keys: a digit held while switching on does nothing; a short Power press steps the meter; a held `.` sends no carrier | #306, #213 |
+| R13 | Settings: tuner memory list, clear one, clear all, each with a confirm; refused while keyed | #115 |
+| R14 | Stock backup and put-back pages, on a stock radio with its own backup only; revert page refuses every file for now | #290, #291 |
+| T1 | TX: front panel PTT keys while held and unkeys on release (TX lock off, ham band) | #213 |
+| T2 | TX: a CAT key-up over USB ends when the program lets DTR fall (not Hamlib on Linux) | #216 |
+| T3 | TX: key-ups of 3 s at a high step until warm: the step is capped, then a key-up is refused with its text (code 64) | #299 |
+| T4 | TX: a channel set to TX off refuses PTT, CAT and TUNE; other channels key | #251 |
+| T5 | TX: refusal while a tuner relay is unknown, and a tune at the band's tune step; auto tune at SWR starts only after 4 results | #255, #135, #168, #175 |
+| T6 | TX: the watt limit and SWR trip still trip as before; power and SWR text on the main screen | #232, #163, #169, #166 |
+| T7 | TX: a stalled keyed loop turns TX off and resets (needs a way to stall it; the 1 s threshold isn't measured) | #238 |
+
+Not tested by anyone on a radio yet: every row above. The only radio runs the notes cite are in "Tried on the radio" there (receive rows on 006756a2 for #261, #254, #266, #264, and the second radio's runs). Wire code 64 appears in #299 and, as a possible renumbering, in #255's note: check at release. #260, #277, #196 and #197 are in the notes but in no merge list given for this job: their plan is not known.
