@@ -361,7 +361,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Shows the CW decoder's signal LED. On by default." },
     /* menu-out-fix-7 */
     { ST_KEY_NONE + 46, 4, ST_ONOFF, 0, ST_M_NONE, 1, 0, 1, 1, "FM on Mode", "", "", o_offon, NULL,   /* fm-recall: hidden; only the channel screen's MODE step reads it (development/hidden-settings.md) */
-      "UHSDR's FM switch. Read only by the channel screen's MODE step outside 10m; the Mode key, channels and CAT set FM." },
+      "UHSDR's FM switch. Read only by the channel screen's MODE step; Mode key, channels and CAT set FM." },
     { ST_KEY_NONE + 47, 4, ST_ONOFF, 0, ST_M_NONE, 1, 0, 1, 1, "SAM on Mode", "", "", o_offon, NULL,   /* mode-rows: hidden; SAM is reached by holding MODE in AM, which doesn't read it (development/hidden-settings.md) */
       "UHSDR's SAM switch. Hidden: holding MODE in AM on the channel screen goes to SAM without reading it." },
     { 554, 5, ST_LIST, 0, A, 1, 0, 2, 1, "Scan range", "", "", o_srange, NULL,
