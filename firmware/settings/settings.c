@@ -528,8 +528,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The satellites from the app, each with its next pass: rise time UTC and peak elevation, or now." },
     { ST_KEY_NONE + 21, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Track satellite", "", "", o_open, NULL,
       "Tracks the satellite shown above, on the dial's frequency." },
-    { 75, 10, ST_NUM, ST_F_TX, A, 1, -1499, 1499, 1, "Freq. calibration", "", "", NULL, NULL,
-      "The oscillator correction in tenths of a ppm. Zero-beat a known signal and adjust to match." },   /* menu-out-fix */
+    { 75, 10, ST_NUM, ST_F_TX, ST_M_NONE, 1, -1499, 1499, 1, "Freq. calibration", "", "", NULL, NULL,
+      "The oscillator correction in tenths of a ppm. Zero-beat a known signal and adjust to match." },   /* menu-out-fix; freqcal-hide: hidden, nothing applies it yet (development/hidden-settings.md) */
     { 379, 10, ST_NUM, 0, A, 1, -100, 100, 1, "dBm calibration", " dB", "", NULL, NULL,
       "An offset in dB added to the dBm and dBm/Hz readings." },   /* menu-out-fix */
     { 178, 10, ST_NUM, 0, A, 1, 0, 200, 1, "Voltmeter cal.", "", "", NULL, NULL,
