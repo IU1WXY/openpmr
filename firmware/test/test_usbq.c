@@ -530,6 +530,35 @@ static void fall_5b(uint32_t t0, const char *at)
     CHECK(cat_driver.cat_ptt_active, "%s 5b: and on the next check", at);
 }
 
+/* usbq-fall: the settle path. DTR falls after the pass's last look at the queue (an interrupt
+ * between usbq_pass and usbq_settle): the PTT-on queued before it is already handed, so the fall
+ * ends its key-up; the settle takes the mark at the head, so it can't fire later, after bytes the
+ * interrupt routes straight to the CAT once the queue is closed (a new program's PTT-on). */
+static void fall_settle(uint32_t t0, const char *at)
+{
+    uint32_t t = t0;
+    fall_open(t);
+    (void)usb(bye, bn, t += 1);
+    CHECK(usb(ptt_on, 5, t += 1) == 1, "%s settle: the PTT on queues behind the BYE", at);
+    tick = t += 1;
+    (void)usbq_pass(&opq, &opq_io, &op_rx_ms);
+    CHECK(Q.open && Q.tail == Q.head, "%s settle: the pass drained it all, the queue still open", at);
+    fall_now();                             /* the interrupt, after the pass, before the settle */
+    usbq_settle(&opq, &opq_io, oproto_dec_busy(&D, t) || kiss_port_busy(&K, t));
+    cat_seen();
+    CHECK(!Q.open, "%s settle: the queue closes", at);
+    CHECK(ft_op_n == 1 && ft_ops[0] == 0x08, "%s settle: the PTT on reached the FT-817 driver (%zu)", at, ft_op_n);
+    CHECK(!ft817_keys_and_stays(), "new: %s settle: a PTT on handed before the fall: its key-up ends", at);
+    Pmr171Oproto_UsbLines(3);               /* a new program opens the port */
+    Pmr171Cat_UsbLines(3);
+    CHECK(usb(ptt_on, 5, t += 1) == 0, "%s settle: its PTT on goes straight to the CAT", at);
+    CHECK(ft_op_n == 2 && ft817_keys_and_stays(), "%s settle: and keys (%zu)", at, ft_op_n);
+    CHECK(usb(hello, hn, t += 1) == 1, "%s settle: its HELLO opens the queue at the old head", at);
+    usb_pass(t += 1);
+    cat_dtr_gone(true);
+    CHECK(cat_driver.cat_ptt_active, "new: %s settle: no fall left at the old head: the new key-up stays", at);
+}
+
 /* bye-simple-3: a packet that comes in the instant between the pass's read of the head and the
  * idle close (an interrupt during the drain) is after the close, as one a moment later */
 static uint32_t late_t;
@@ -616,6 +645,8 @@ int main(void)
     m2_full(1000u, "t=1000");
     fall_5b(1000u, "t=1000");
     fall_5b(0xFFFFFFF0u, "t~2^32");
+    fall_settle(1000u, "t=1000");
+    fall_settle(0xFFFFFFF0u, "t~2^32");
     idle_gap(1000u, "t=1000");
     idle_gap(0xFFFFFFF0u, "t~2^32");
     drop_port("t=1000");
