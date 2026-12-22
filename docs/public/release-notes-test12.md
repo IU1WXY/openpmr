@@ -1,4 +1,6 @@
-# OpenPMR 1.0-beta1-test.12
+# OpenPMR next firmware build (draft)
+
+> Draft. The number test.12 went to the Linux app only build published on 21 Dec 2026, which has no firmware. The number of this firmware build isn't set; the file keeps its old name until it is.
 
 Open firmware for the Guohetec PMR-171, with a companion app that controls and updates the radio over its USB-C cable (Linux today). This is a test build, not a release. TX Lock is on when your radio has no TX Lock setting saved yet (Settings › Transmit). <!-- to confirm at release: the build's PMR171_TX_LOCK_DEFAULT -->
 
@@ -8,7 +10,7 @@ Open firmware for the Guohetec PMR-171, with a companion app that controls and u
 
 test.11 found that the radio's own power meter reads far below the real output. Since then, on 16 Dec 2026, I measured the power at each step on 160, 80, 40, 20 and 17 m, FM into my antenna through the tuner, against an outside meter. On the builds then, the radio's forward reading was about 1/15 to 1/20 of the outside meter from step 10 up, and no single Power meter scale fixed it at every step. Steps 1 to 6 gave no power at all on 40, 20 and 17 m. Power flattens above step 20. The table is in [the report](../reports/power-steps-16dec.md). This build shows forward watts from a curve measured on one PMR-171 instead: within -5 to +6 % of an outside meter from 1 W up, on nine bands. It isn't yet checked on a second radio.
 
-So this build is mostly protections and tuner groundwork: one watt limit that is always on, an SWR trip that counts time over its threshold, a PA temperature setting, and a tuner that follows the stock firmware's search. All of it is built and tested on a computer. Some of it has since been tried on a second test radio on earlier builds (see "Tried on the radio"); the exact test.12 image hasn't run on a radio.
+So this build is mostly protections and tuner groundwork: one watt limit that is always on, an SWR trip that counts time over its threshold, a PA temperature setting, and a tuner that follows the stock firmware's search. All of it is built and tested on a computer. Some of it has since been tried on a second test radio on earlier builds (see "Tried on the radio"); the exact image of this build hasn't run on a radio.
 
 ## Where it runs
 
@@ -19,7 +21,7 @@ The PMR-171 only. The model tables for the TBR-119 and Q900 haven't shipped yet;
 - Power range 1 now runs to step 25, as range 0 does. Before, a radio on range 1 stopped rising at step 12. A radio left at step 13 to 25 on range 1, a channel stored with such a step, or a tune set to "as TX power" gets the higher power at the first key-up. On 16 Dec 2026, FM into a tuned antenna, my outside meter read 1.8 W at step 12 and 23 W at step 25 on 40 m, and 2 W and 22 W on 20 m. Before your first key-up, set the power step low (except on 10 m FM: see the next point), and use an antenna and a supply good for full power. <!-- TX -->
 - 10 m FM: power step 1 is not low power in FM on 10 m (28 MHz and up). On a second test radio, 28.500 MHz FM (2.5 kHz deviation, 12.0 V) gave 14.7 W at step 1, 14.5 W at step 5 and 16.9 W at step 25. The power loop sat at its lowest level, so a lower step can't cut the power: a first 10 m FM key-up can be about 15 W. Use an antenna and a supply good for that, and check the SWR first in USB, where the steps work (2.3 W at step 10 there). <!-- TX -->
 - The watt limit is always on, one limit for every band (Settings › Transmit, 1 to 50 W; default 25 W on HF, with VHF and UHF capped at 6 W). There is no off: if you had it off, it is on now. It takes the larger of 14.12 times the radio's own watts and the watts shown, so the Power meter scale can make it act sooner, never later. <!-- TX -->
-- Going back to test.11 after this build loses your settings: test.12's settings record holds more entries (995) than test.11's (877), so test.11 loads every default. Write your settings down before you update.
+- Going back to test.11 after this build loses your settings: this build's settings record holds more entries (995) than test.11's (877), so test.11 loads every default. Write your settings down before you update.
 - CAT channel read and write (0x40 and 0x41) now put the TX tone before the RX tone, as the stock firmware does. A program written for the stock, and the `pmr171` tool, had them swapped. A channel written with different tones by an older build is stored swapped: write it again. Update the firmware and the `pmr171` tool together.
 
 ## What it brings in
@@ -79,7 +81,7 @@ Since test.11, on earlier builds, FM only, into my antenna through the tuner:
 - 16 Dec 2026: two protection trips seen on the radio, a false "no SWR reading" 25 ms into a 17 m key-up (fixed here, not tried since) and the SWR trip stopping a 12 m tune.
 - The web app's stock backup page ran against a second PMR-171 on its stock firmware from Windows, which showed the RTS line staying high; the fix is in this build.
 
-Since test.11, on a second test radio (a board marked V4.2, installed over stock V3.7.2) that has run OpenPMR test.11 and master, into a dummy load or, from 19 Dec, through a 40 dB attenuator to a spectrum analyzer on a supply held at 12.0 V unless said. The runs on 20 Dec used master a972d84a or later; no run used the exact test.12 image. Where a run used a pull request that isn't merged, the line says so ([#15](https://github.com/picocryptfan/openpmr/issues/15), [#130](https://github.com/picocryptfan/openpmr/pull/130), [#199](https://github.com/picocryptfan/openpmr/pull/199)):
+Since test.11, on a second test radio (a board marked V4.2, installed over stock V3.7.2) that has run OpenPMR test.11 and master, into a dummy load or, from 19 Dec, through a 40 dB attenuator to a spectrum analyzer on a supply held at 12.0 V unless said. The runs on 20 Dec used master a972d84a or later; no run used the exact image of this build. Where a run used a pull request that isn't merged, the line says so ([#15](https://github.com/picocryptfan/openpmr/issues/15), [#130](https://github.com/picocryptfan/openpmr/pull/130), [#199](https://github.com/picocryptfan/openpmr/pull/199)):
 
 - Transmit on nine HF bands, 160 to 10 m, and power range 1: at step 25, 11.5 to 19.1 W with a USB tone and 14.4 to 16.2 W in FM on four bands; range 1 reaches full drive. Steps 1 to 5 gave under 0.4 W on every band, and step 20 to 25 added 4 to 22 %. Harmonics at step 25: the second at -45.0 to -50.6 dBc, the rest lower.
 - The watt limit, at its 21 W of that build: it tripped on 40 m and 12 m at step 25 and 13.8 V after about 1.3 s, and not at 12.0 V. The limit's reading was between 2 % low and 12 % high of the outside meter from 10 to 21 W.
@@ -90,7 +92,7 @@ Since test.11, on a second test radio (a board marked V4.2, installed over stock
 
 ## Not yet tried
 
-Everything else under "What it brings in" is built and tested on a computer only. The exact test.12 image hasn't run on a radio yet. <!-- to confirm at release: the must-pass rows' results go here --> Not tried at all: the tuner's relays, VHF and UHF TX, voice in SSB (a USB tone was measured on an analyzer, not heard on a receiver), any load but 50 ohm, and CW's step 5, Tune in CW and offset modes.
+Everything else under "What it brings in" is built and tested on a computer only. The exact image of this build hasn't run on a radio yet. <!-- to confirm at release: the must-pass rows' results go here --> Not tried at all: the tuner's relays, VHF and UHF TX, voice in SSB (a USB tone was measured on an analyzer, not heard on a receiver), any load but 50 ohm, and CW's step 5, Tune in CW and offset modes.
 
 ## Known issues
 
@@ -113,7 +115,7 @@ Everything else under "What it brings in" is built and tested on a computer only
 
 You need an outside wattmeter into your antenna, and a supply current meter if you have one. Keep each key-up to 3 seconds, and don't go above what your antenna and your meter are rated for.
 
-1. Install test.12, turn TX Lock off (hold PA, or Settings › Transmit › TX lock), and pick a band your antenna is matched on.
+1. Install this build, turn TX Lock off (hold PA, or Settings › Transmit › TX lock), and pick a band your antenna is matched on.
 2. At power steps 5, 10, 15, 20 and 25 in FM, note the outside watts and the radio's own reading, and send me the pairs with the band.
 3. If a protection trips or a key-up is refused, send the text the radio showed and the band, step and mode.
 4. In CW at step 25, key for 3 s and note the outside watts.
