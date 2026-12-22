@@ -25,7 +25,8 @@
 static const txpr_board_t rows[] = {
     { TXPR_PMR171, TXPR_ANY_VARIANT, 1, -40, 125, 70, 6, 5, 100, 5000, 550, 552,
       100000000u, { 1801, 1751 }, { 1799, 1749 }, 25, 1250, 8, 250, 6,
-      10 },   /* fix-133-tune: the top of VSWR-THRESHOLD's range (2-10), not measured: for the owner to confirm */
+      10,     /* fix-133-tune: the top of VSWR-THRESHOLD's range (2-10), not measured: for the owner to confirm */
+      TXPR_TUNE_HOLD_MS, TXPR_TUNE_WIN_MS },   /* fix-329: plain TUNE's 2 s in 10 s (the owner's yes to question 99) */
 };
 
 const txpr_board_t *txpr_board(uint8_t model, uint8_t variant)

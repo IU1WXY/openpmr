@@ -53,8 +53,11 @@
 #define TXPR_SWR_STALL_MS   250u /* keyed, threshold on: no SWR result this long trips */
 #define TXPR_TUNE_HOLD_MS  2000u /* tune-fix: plain TUNE at the lowest step (an external tuner's search): for this
                                  * long the SWR trip acts only over the board's tune limit, as in our own tuner's
-                                 * tune; the tuner's shortest tune time (TUN_TIME_MIN_MS). tune-accum-2: the keyed
-                                 * time over the threshold across TUNE key-ups (tune_hold_ms), not each key-up's */
+                                 * tune; the tuner's shortest tune time (TUN_TIME_MIN_MS). tune-accum-2, fix-329: the
+                                 * PMR-171 row's swr_tune_hold_ms, the budget of keyed time over the threshold in
+                                 * TUNE key-ups inside the window below, and each key-up's own first that long */
+#define TXPR_TUNE_WIN_MS  10000u /* fix-329: the PMR-171 row's swr_tune_win_ms, the hold's sliding window */
+#define TXPR_TUNE_WIN_SLOTS 10u  /* fix-329: the window is kept in this many slots plus one */
 #define TXPR_SWR_TRIP_MIN   2u   /* results over since the time was last 0 before the SWR or watt time can trip */
 #define TXPR_SWR_FADE_DIV   2u   /* the SWR time fades at the time passed over this */
 #define TXPR_LEVEL_KEEP   0xffu  /* txpr_step: leave the power level as it is */
@@ -116,6 +119,10 @@ typedef struct {
     uint8_t  vu_watt_cap_w;      /* watt-protect (Q6): at or above vu_from_hz, the watt protection acts at the smaller of the setting and this */
     uint8_t  swr_tune_max;       /* fix-133-tune: during a tune (swr_tune) the SWR trip acts over this SWR, or over
                                   * VSWR-THRESHOLD when that is higher; 0: VSWR-THRESHOLD (the trip as outside a tune) */
+    uint16_t swr_tune_hold_ms;   /* fix-329: plain TUNE at the lowest step: keyed time over the threshold allowed in
+                                  * the window (and each key-up's first that long) with the trip over swr_tune_max;
+                                  * past it in the window the next result over the threshold trips. 0: no hold */
+    uint16_t swr_tune_win_ms;    /* fix-329: that window, sliding: time leaves it no sooner than this after it was added */
 } txpr_board_t;
 
 const txpr_board_t *txpr_board(uint8_t model, uint8_t variant);
