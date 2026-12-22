@@ -496,10 +496,10 @@ build-fw/%.o: $(PMR171_FW)/%.c
 # flash-room-4: code to sectors 8-9 too, beside the text and tables it reads: every .text.* section of the object
 # renamed into .bank2_text (firmware/include/bank2.h's rule, layout check 5). Only for files none of whose functions
 # is reached from an interrupt handler, reaches the store's erase or program, or has its address taken: so not
-# uiapps.c and keyscreen.c (they reach the store) nor fmapp.c and musicapp.c (reached from the PTT interrupt). chanui_tx_off, the channel's
+# uiapps.c and keyscreen.c (they reach the store) nor fmapp.c and musicapp.c (reached from the PTT interrupt). chanui_tx_off and its row_off, the channel's
 # TX off, stays in bank 1 with the TX check that asks it.
 ROOM_B2_CODE := chanui/chanui chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg
-B2_TEXT = $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.text\./ && $$2 != ".text.chanui_tx_off" { printf " --rename-section %s=.bank2_text%s", $$2, $$2 }')
+B2_TEXT = $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.text\./ && $$2 !~ /^\.text\.(chanui_tx_off|row_off)/ { printf " --rename-section %s=.bank2_text%s", $$2, $$2 }')
 build-fw/settings/settings.o: $(PMR171_FW)/settings/settings.c
 	$(ECHO) "  [CC] $@ (no LTO, strings to .bank2_ro)"
 	@mkdir -p $(dir $@)
