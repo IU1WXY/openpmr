@@ -43,6 +43,22 @@ refused key-up showed only "check N". This job gives every code a text and tests
   still says "none named". Not touched here; when one of them merges, 17 needs a text and that test changes.
 - `txrefuse.h` says code 58 is FM "from 28 MHz"; master's protocol says "from 17 MHz". The text names no number.
 
+## Review fixes (review-314, commit 1890b1f08)
+
+- M1: the test's table parser split only at ", " and "; ", so a row after a full stop was skipped and nothing failed
+  (pa-derate's protocol.md has "every relay is known. 64 the duty budget spent"). It now splits at ", ", "; " and ". ",
+  and a test of the parser itself reads ranges, nested parentheses and a row after a full stop ("known. 66 the duty"
+  gives 66). The old split fails that test.
+- M2: the line pinning `txCheckText(17)` to "check 17" is gone (200 still tests the fallback). A code is skipped only
+  while its table row says "none named", so 17 is checked once #6 or #300 gives its row a meaning. `oproto.test.js`
+  on master still asserts no text for 17: that line changes with #6 or #300, not here.
+- L1-L3: 58 "FM drive value for this frequency not known yet", 62 "tuner still switching: try again", 63 "tuner relay
+  positions not known".
+- M3, no code change: this pull request merges only after the #283 and #299 heads send 65 and 66 (the renumbering on
+  `carry-tx-a`). Merged before that, #299's duty refusal, sent as 64 today, would read "TX is set off for this channel".
+- Web tests, `node --test web/test/` on 1890b1f08: 352 pass, 0 fail (351 before, plus the parser test).
+
 ## Next
 
-Draft pull request. When #255, #251, #283 and #299 merge, check their numbers against the table above.
+Draft pull request, merged after #283 and #299 send 65 and 66. When #255, #251, #283 and #299 merge, check their
+numbers against the table above.
