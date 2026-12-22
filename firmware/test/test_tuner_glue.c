@@ -118,7 +118,7 @@ static const softi2c_bus_t bus = { .delay = nodelay };
 /* relays_set: as after a start-up sequence that ran (fix-26-7), so a tune's relays are known */
 expander_t pmr171_expanders = { .bus = &bus, .started = 1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH, .relays_set = 1u };
 /* fix-26-5's wiring row, as a stand-in: three groups, so latch() has a row; the pulse below ignores it */
-static const exp_relay_wiring_t wiring_row = { EXP_PMR171, 0u, 3u, { { 0 } }, NULL, 0u, 0u };
+static const exp_relay_wiring_t wiring_row = { EXP_PMR171, 0u, 3u, { { 0 } }, NULL, 0u, 0u, 0u };
 const exp_relay_wiring_t *expander_relay_wiring(uint8_t model, uint8_t variant)
 {
     (void)variant;
