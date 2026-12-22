@@ -48,7 +48,7 @@ catptt glue ok (0 failed); catfreq glue ok; usbq 130 checks, 0 failed; cat self-
 
 ## Build
 
-`tools/build-uhsdr.sh firmware-pmr171` started at 09:21 UTC on 5ed65a77; result below or in Next.
+`tools/build-uhsdr.sh firmware-pmr171` on 5ed65a77: rc=0, 160 s, errors 0, warnings 36 (not compared with the base's count); saicheck pass, bool order check 209 files, 0 failing.
 
 ## Docs made out of date, and updated
 
