@@ -110,7 +110,10 @@ size_t cat_frame_build(uint8_t *out, uint8_t cmd,
 typedef struct {
     uint8_t  buf[CAT_MAX_FRAME + 4];
     uint16_t len;
+    uint16_t skip;               /* the handed-out frame's bytes, in front of len's */
     uint32_t last_ms;            /* cat_parser_feed_at: when the last byte came */
+    bool     pend;               /* an idle drop's hunt runs: pend_byte waits    */
+    uint8_t  pend_byte;          /* the byte after the quiet, taken once it ends */
 } cat_parser_t;
 
 typedef struct {
@@ -128,14 +131,25 @@ void cat_parser_init(cat_parser_t *p);
  * cat_ctx holds one parser per interface, so two links may interleave.  Returns true and fills *out when a complete frame
  * has been assembled (out->data points into the parser buffer, valid until the
  * next call).  A LEN under 3 or over CAT_MAX_LEN drops the first sync byte and
- * the hunt goes on.  Frames are taken by LEN, so a payload holding 0xA5/0x7E (as
+ * the hunt goes on; so does a bad CRC, once the frame is handed out with
+ * crc_ok false, so a real frame among its bytes is still found.  After a true
+ * return, call cat_parser_next until it returns false: the buffer may hold
+ * more frames.  Frames are taken by LEN, so a payload holding 0xA5/0x7E (as
  * 0x09 SET_FREQ's can) is fine; every CRC is checked, 0x09's too. */
 bool cat_parser_feed(cat_parser_t *p, uint8_t byte, cat_frame_t *out);
 
+/* The next frame already in the buffer, with no new byte (see above). */
+bool cat_parser_next(cat_parser_t *p, cat_frame_t *out);
+
 /* cat_parser_feed with the time the byte came, in ms (any wrapping counter):
- * a partial frame whose last byte is CAT_IDLE_MS or more old is dropped first,
- * so a bad header (line noise, a wrong baud) can't hold the link until its LEN
- * of bytes arrives.  A complete frame is taken as cat_parser_feed takes it. */
+ * when the last byte is CAT_IDLE_MS or more old, a bad header (line noise, a
+ * wrong baud) can't hold the link until its LEN of bytes arrives: the stale
+ * frame's first sync byte is dropped and the rest hunted as after a bad CRC,
+ * so each complete frame behind it (a PTT off) is handed out, late, not lost;
+ * then what is still incomplete is dropped and the new byte taken.  As with
+ * cat_parser_feed, call cat_parser_next until it returns false: the hunt's
+ * later frames, and the new byte, come through it.  A complete frame is taken
+ * as cat_parser_feed takes it. */
 bool cat_parser_feed_at(cat_parser_t *p, uint8_t byte, uint32_t now_ms,
                         cat_frame_t *out);
 

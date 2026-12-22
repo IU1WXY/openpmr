@@ -548,10 +548,15 @@ void cat_rx(struct cat_ctx *c, enum cat_iface iface,
     cat_frame_t fr;
     const bool timed = c->ops->now_ms != NULL;
     const uint32_t now = timed ? c->ops->now_ms() : 0;
-    for (size_t i = 0; i < n; i++)
-        if (timed ? cat_parser_feed_at(&c->parser[iface], bytes[i], now, &fr)
-                  : cat_parser_feed(&c->parser[iface], bytes[i], &fr))
+    cat_parser_t *p = &c->parser[iface];
+    for (size_t i = 0; i < n; i++) {
+        bool got = timed ? cat_parser_feed_at(p, bytes[i], now, &fr)
+                         : cat_parser_feed(p, bytes[i], &fr);
+        while (got) {                          /* every frame the byte completed */
             handle(c, &fr);
+            got = cat_parser_next(p, &fr);
+        }
+    }
 }
 
 void cat_push_status(struct cat_ctx *c)
