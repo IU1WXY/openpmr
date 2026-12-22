@@ -1332,10 +1332,15 @@ static void test_tune_hold(void)
     fresh(); swr_auto = 0; tick(); in.tune = 1; in.lowest_step = 1; key();
     swr(14.0f, 24); CHECK(!out.unkey, "hold: 24 over the tune limit: no trip");
     swr(14.0f, 1);  CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "hold: the 25th over the tune limit trips");
-    /* each key-up starts its own hold: a re-key does not give a second hold over a trip's latch */
+    /* tune-accum-2 (the owner's yes to question 99): the hold is keyed time over the threshold across TUNE
+     * key-ups, fading unkeyed at half speed: a re-key at once gets no new hold, 4 s unkeyed gives it back */
     fresh(); swr_auto = 0; tick(); in.tune = 1; in.lowest_step = 1; key();
-    swr(8.0f, hold); in.keyed = 0; tick(); in.keyed = 1; swr(8.0f, 18);
-    CHECK(!out.unkey, "a new key-up of the tune carrier: its own hold");
+    swr(8.0f, hold); in.keyed = 0; tick(); in.keyed = 1; n = 0;
+    while (!out.unkey && n < 100) { swr(8.0f, 1); n++; }
+    CHECK(out.tripped == TXPR_VSWR_HIGH && n <= 19, "a re-key at once after the hold: no new hold (one held tick left), %u ticks", n);
+    fresh(); swr_auto = 0; tick(); in.tune = 1; in.lowest_step = 1; key();
+    swr(8.0f, hold - 10u); in.keyed = 0; in.key_req = 0; ticks(400); in.keyed = 1; swr(8.0f, hold - 10u);
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "4 s unkeyed: the hold's time has faded, a new full hold");
     /* every other protection holds during the hold: the PA temperature, the audio clock */
     fresh(); swr_auto = 0; tick(); in.tune = 1; in.lowest_step = 1; key(); swr(8.0f, 10);
     in.temp_c = 70; swr(8.0f, 1);
@@ -1383,10 +1388,13 @@ static void test_tune_hold_keyups(void)
     tune_keyup(NAN, 400, 100, 200); tune_keyup(NAN, 400, 100, 3000);
     l = tune_keyup(NAN, 400, 100, 200);
     CHECK(l == TXPR_OK, "after 3 s unkeyed the time starts again: no trip (%d)", (int)l);
-    /* over the threshold, under the tune limit: the external tuner's search never trips */
+    /* tune-accum-2 (the owner's yes to question 99): over the threshold, under the tune limit, the hold's
+     * time adds up across key-ups too, so a run of 1.5 s key-ups trips as one long one */
     fresh(); swr_auto = 0; tick(); l = TXPR_OK;
-    for (unsigned j = 0; j < 8 && l == TXPR_OK; j++) l = tune_keyup(8.0f, 1500, 100, 300);
-    CHECK(l == TXPR_OK, "eight 1.5 s TUNE key-ups at SWR 8 (under the tune limit 10): no trip (%d)", (int)l);
+    unsigned j = 0;
+    while (j < 8 && l == TXPR_OK) { l = tune_keyup(8.0f, 1500, 100, 300); j++; }
+    CHECK(l == TXPR_VSWR_HIGH && j == 2, "1.5 s TUNE key-ups at SWR 8 (under the tune limit 10) trip at the 2nd: %u (%d)",
+          j, (int)l);
 }
 
 /* tune-swr-accum (known issue 12 in #320's list): TUNE tapped 0.3 s every 0.5 s (0.2 s unkeyed) for 10 s into a
@@ -1417,6 +1425,74 @@ static void test_tune_taps(void)
         CHECK(k * 300u <= 2u * one + 300u, "the taps at SWR %.0f trip by tap %u, keyed %u ms; one long key-up %u ms",
               (double)s, k, k * 300u, one);
     }
+}
+
+/* tune-accum-2 (the owner's yes to question 99, known issue 12 in #320's list): plain TUNE's hold is keyed time
+ * over the threshold across key-ups, on #232's rule: it fades at half speed unkeyed and at a result under the
+ * threshold. A run of short presses into SWR 3 to 10 trips about as one long press does; a press that gets
+ * a match never trips; readings that come and go still use the hold up */
+static unsigned tune_taps_ms(float s, unsigned on, unsigned gap)
+{
+    fresh(); swr_auto = 0; tick();
+    txpr_reason_t l = TXPR_OK;
+    unsigned k = 0;
+    while (l == TXPR_OK && k < 40u) { l = tune_keyup(s, on, 50, gap); k++; }
+    return l == TXPR_VSWR_HIGH ? k * on : 0u;
+}
+/* one TUNE key-up: a ms at SWR s1, then b ms at s2, a result every 50 ms, then gap ms unkeyed */
+static txpr_reason_t tune_keyup2(float s1, unsigned a, float s2, unsigned b, unsigned gap)
+{
+    in.tune = 1; in.lowest_step = 1; key();
+    for (unsigned t = 10; t <= a + b; t += 10) { in.swr = t <= a ? s1 : s2; in.swr_new = (t % 50u) == 0; tick(); }
+    in.swr_new = 0;
+    const txpr_reason_t l = p.latch;
+    in.keyed = 0; in.key_req = 0;
+    for (unsigned t = 0; t < gap; t += 10) tick();
+    return l;
+}
+static void test_tune_hold_accum(void)
+{
+    static const float swrs[] = { 8.0f, 4.0f };
+    for (unsigned i = 0; i < sizeof swrs / sizeof swrs[0]; i++) {
+        const float s = swrs[i];
+        const unsigned one = tune_long_ms(s);
+        CHECK(p.latch == TXPR_VSWR_HIGH && one > TXPR_TUNE_HOLD_MS && one < 2u * TXPR_TUNE_HOLD_MS,
+              "one long TUNE key-up at SWR %.0f trips after the hold: %u ms", (double)s, one);
+        const unsigned taps = tune_taps_ms(s, 300, 200);
+        CHECK(taps != 0u && taps <= 2u * one + 300u, "TUNE tapped 0.3 s every 0.5 s at SWR %.0f trips, keyed %u ms; "
+              "one long key-up %u ms", (double)s, taps, one);
+        const unsigned presses = tune_taps_ms(s, 1500, 300);
+        CHECK(presses != 0u && presses <= one + 1500u, "1.5 s TUNE presses 0.3 s apart at SWR %.0f trip, keyed %u ms; "
+              "one long key-up %u ms", (double)s, presses, one);
+    }
+    /* a press that gets a match never trips: SWR 8 for 1.8 s, then 1.3 for 5 s */
+    fresh(); swr_auto = 0; tick();
+    txpr_reason_t l = tune_keyup2(8.0f, 1800, 1.3f, 5000, 300);
+    CHECK(l == TXPR_OK, "a TUNE press matched inside the hold: no trip (%d)", (int)l);
+    /* the match's time fades the hold's: the next search gets a hold again */
+    l = tune_keyup2(8.0f, 1500, 1.3f, 500, 300);
+    CHECK(l == TXPR_OK, "after a matched press the next search gets its hold: no trip (%d)", (int)l);
+    /* a run of presses, each matched after 0.5 s: never trips */
+    fresh(); swr_auto = 0; tick(); l = TXPR_OK;
+    for (unsigned k = 0; k < 20u && l == TXPR_OK; k++) l = tune_keyup2(8.0f, 500, 1.3f, 1000, 300);
+    CHECK(l == TXPR_OK, "twenty presses each matched after 0.5 s: no trip (%d)", (int)l);
+    /* the window resets as #232's rule does: 4 s unkeyed gives the hold back, 1 s does not */
+    fresh(); swr_auto = 0; tick();
+    tune_keyup2(8.0f, 1900, 8.0f, 0, 4000); l = tune_keyup2(8.0f, 1900, 8.0f, 0, 300);
+    CHECK(l == TXPR_OK, "1.9 s at SWR 8, 4 s unkeyed, 1.9 s again: no trip (%d)", (int)l);
+    fresh(); swr_auto = 0; tick();
+    tune_keyup2(8.0f, 1900, 8.0f, 0, 1000); l = tune_keyup2(8.0f, 1900, 8.0f, 0, 300);
+    CHECK(l == TXPR_VSWR_HIGH, "1.9 s at SWR 8, 1 s unkeyed, 1.9 s again: the SWR trip (%d)", (int)l);
+    /* readings that come and go (8 and 1.3 by turns): the hold's time still adds up, and the run trips */
+    fresh(); swr_auto = 0; tick(); l = TXPR_OK;
+    unsigned k = 0;
+    while (l == TXPR_OK && k < 40u) {
+        in.tune = 1; in.lowest_step = 1; key();
+        for (unsigned t = 10; t <= 1500u; t += 10) { in.swr = (t / 50u) % 2u ? 8.0f : 1.3f; in.swr_new = (t % 50u) == 0; tick(); }
+        in.swr_new = 0; l = p.latch; in.keyed = 0; in.key_req = 0; ticks(30); k++;
+    }
+    CHECK(l == TXPR_VSWR_HIGH && k <= 12u, "1.5 s presses, SWR 8 and 1.3 by turns: the SWR trip by the 12th: %u (%d)",
+          k, (int)l);
 }
 
 /* stall-guard-2, finding 2: the trips' and the faults' TX off drops PB1 and PA9 before any expander
@@ -1469,6 +1545,7 @@ int main(void)
     test_tune_hold();
     test_tune_hold_keyups();
     test_tune_taps();
+    test_tune_hold_accum();
     test_power_store_step();
     /* tx-carrier-3, tx-review-5 finding 5: in steps, by the levels table; never a UHSDR level */
     CHECK(txpr_level_held(25, 1) == 24 && txpr_step_set(25, 1) == 1, "stored level 25 in steps: step 1");
