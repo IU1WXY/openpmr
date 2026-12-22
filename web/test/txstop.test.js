@@ -4,13 +4,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
-const { Hub, NAMES } = require('../txstop.js');
+const { Hub, NAMES, CONFIRM_MS, keys, spaceKeys } = require('../txstop.js');
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 
 const ALL = ['ptt', 'ft8', 'js8', 'cw', 'olivia', 'text', 'nbems', 'sstv'];   // the sources the page can stop
 function hubWith() {
-  const h = new Hub(), called = [];
-  for (const id of ALL) h.source(id, () => called.push(id));
+  const h = new Hub({ timer: null }), called = [];
+  for (const id of ALL) h.source(id, () => { called.push(id); h.report(id, false); return true; });   // a stop its source confirms at once
   return { h, called };
 }
 
@@ -23,7 +23,7 @@ test('idle the button reads Hold to transmit; each source fills it with its name
     assert.equal(h.current().id, id);
     assert.equal(h.label(), id === 'ptt' ? 'Transmitting. Release to stop' : 'Sending ' + NAMES[id] + '. Stop');
     const r = h.stop(10);
-    assert.deepEqual(r, { stopped: [id], cannot: [], failed: [] });
+    assert.deepEqual(r, { stopped: [id], sent: [], cannot: [], failed: [] });
     assert.deepEqual(called, [id]);
     assert.equal(h.sending(), false);
     assert.equal(h.label(), 'Hold to transmit');
@@ -64,7 +64,7 @@ test('the tune and a radio keyed elsewhere show, and the stop says the page cann
   h.report('tune', true, null, 0);
   assert.equal(h.label(), 'Tuning. Stop at the radio');
   assert.equal(h.current().stoppable, false);
-  assert.deepEqual(h.stop(1), { stopped: [], cannot: ['tune'], failed: [] });
+  assert.deepEqual(h.stop(1), { stopped: [], sent: [], cannot: ['tune'], failed: [] });
   assert.match(h.take(), /no stop for the tune: stop it at the radio/);
   assert.equal(h.sending(), true, 'still shown until the radio says the tune ended');
   h.report('tune', false, null, 2);
@@ -81,11 +81,97 @@ test('the tune and a radio keyed elsewhere show, and the stop says the page cann
 });
 
 test('a stop that throws is reported as failed, and the others still stop', () => {
-  const h = new Hub(), called = [];
-  h.source('ft8', () => { throw new Error('x'); }).source('cw', () => called.push('cw'));
+  const h = new Hub({ timer: null }), called = [];
+  h.source('ft8', () => { throw new Error('x'); }).source('cw', () => { called.push('cw'); h.report('cw', false); return true; });
   h.report('ft8', true, null, 0); h.report('cw', true, null, 1);
-  assert.deepEqual(h.stop(2), { stopped: ['cw'], cannot: [], failed: ['ft8'] });
+  assert.deepEqual(h.stop(2), { stopped: ['cw'], sent: [], cannot: [], failed: ['ft8'] });
   assert.match(h.take(), /The stop of FT8 failed/);
+  assert.equal(h.current().id, 'ft8', 'a failed stop leaves the source on: the radio may still send');
+});
+
+// #276 review (b): "Stopped" only when the source confirms; a stop sent and not confirmed says so; a stop that did not go
+// out (no link, a failed write, an old-style silent return) is a failure, and the button stays red
+test('a stop is shown as stopped only once its source ends; unconfirmed after CONFIRM_MS it says so; a false return fails', () => {
+  const h = new Hub({ timer: null });
+  h.source('js8', () => true).source('sstv', () => false).source('text', () => undefined);
+  h.report('js8', true, null, 0);
+  assert.deepEqual(h.stop(10), { stopped: [], sent: ['js8'], cannot: [], failed: [] });
+  assert.equal(h.label(), 'Sending JS8. Stop', 'still on: the radio has not said it ended');
+  assert.equal(h.take(), 'Stop sent to JS8, waiting for the radio.');
+  assert.deepEqual(h.expire(10 + CONFIRM_MS - 1), []);
+  h.report('js8', false, null, 20);   // the radio's JS8_TX: run 0
+  assert.equal(h.take(), 'Stopped JS8.');
+  h.report('js8', true, null, 30); h.stop(40); h.take();
+  assert.deepEqual(h.expire(40 + CONFIRM_MS), ['js8']);
+  assert.equal(h.take(), 'Stop sent to JS8, not confirmed: check the radio.');
+  assert.equal(h.label(), 'Sending JS8. Stop', 'the button stays red, and a press stops again');
+  h.report('js8', false, null, 9000);
+  assert.equal(h.take(), 'Sending JS8 ended.', 'a late end is said as an end, not as a confirmed stop');
+  for (const id of ['sstv', 'text']) {
+    h.report(id, true, null, 9100);
+    assert.deepEqual(h.stop(9101).failed, [id]);
+    assert.match(h.take(), /^The stop of .* failed: stop it at the radio\.$/);
+    assert.equal(h.current().id, id, id + ' stays on');
+    h.report(id, false, null, 9102); h.take();
+  }
+});
+
+test('an async stop is awaited: false or a rejection fails; the link closing before a confirmation is no confirmation', async () => {
+  const tick = () => new Promise(r => setImmediate(r));
+  const h = new Hub({ timer: null });
+  let res;
+  h.source('ft8', () => new Promise(r => { res = r; }));
+  h.report('ft8', true, 'FT4', 0);
+  assert.deepEqual(h.stop(1).sent, ['ft8']);
+  res(false); await tick();
+  assert.match(h.take(), /The stop of FT8 failed/);
+  assert.equal(h.sending(), true);
+  h.source('ft8', () => Promise.reject(new Error('Not connected.')));
+  h.stop(2); await tick();
+  assert.match(h.take(), /The stop of FT8 failed/);
+  h.source('ft8', () => Promise.resolve(true));
+  h.stop(3); await tick();
+  assert.equal(h.take(), 'Stop sent to FT8, waiting for the radio.', 'the write went out; the radio has not ended it');
+  h.report('ft8', false, null, 4);   // FT8_TX run 0 answers the stop
+  assert.equal(h.take(), 'Stopped FT4.');
+  h.report('ft8', true, null, 5); h.stop(6); await tick(); h.take();
+  h.lost();
+  assert.match(h.take(), /link closed before the radio confirmed the stop of FT8: check the radio/);
+  h.report('ft8', false, null, 7);   // the panel's own end as the link closes
+  assert.equal(h.take(), '', 'the close\'s end is not a confirmed stop');
+});
+
+// #276 review (a) and (c), and the page's Space-for-PTT (the front panel job's find: Space on a focused key keyed PTT)
+test('Esc stops from any box; Space or Enter on the stop button only stops; Space keys PTT only with no control focused', () => {
+  let fn, capture;
+  const doc = { addEventListener(t, f, c) { if (t === 'keydown') { fn = f; capture = c; } } };
+  const button = { tagName: 'BUTTON' }, acts = [];
+  keys(doc, button, { stop: () => acts.push('stop'), stopFirst: () => acts.push('stopFirst') });
+  assert.equal(capture, true, 'ahead of the page\'s own key handlers');
+  const ev = (key, target, more) => Object.assign({ key, target, prevented: false, stopped: false,
+    preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } }, more);
+  for (const tag of ['INPUT', 'TEXTAREA', 'SELECT', 'BODY', 'BUTTON']) {
+    acts.length = 0; fn(ev('Escape', { tagName: tag })); assert.deepEqual(acts, ['stop'], 'Esc in ' + tag);
+  }
+  acts.length = 0; fn(ev('Escape', { tagName: 'INPUT' }, { ctrlKey: true })); assert.deepEqual(acts, [], 'Ctrl+Esc is not the stop');
+  for (const key of [' ', 'Enter']) {
+    acts.length = 0; const e = ev(key, button); fn(e);
+    assert.deepEqual(acts, ['stopFirst'], key);
+    assert.ok(e.prevented && e.stopped, key + ' on the stop button never reaches the page\'s Space-for-PTT');
+    acts.length = 0; fn(ev(key, button, { repeat: true })); assert.deepEqual(acts, [], 'a held key stops once');
+  }
+  acts.length = 0; fn(ev(' ', { tagName: 'BODY' })); assert.deepEqual(acts, [], 'Space elsewhere is the page\'s');
+  const el = (tagName, attrs) => ({ tagName, hasAttribute: a => !!(attrs && a in attrs) });
+  assert.equal(spaceKeys(null), true);
+  assert.equal(spaceKeys(el('BODY')), true);
+  assert.equal(spaceKeys(el('DIV')), true, 'a plain part of the page');
+  for (const [t, what] of [[el('BUTTON'), 'a focused button'], [el('DIV', { role: 'button' }), 'a panel-style key'],
+    [el('SPAN', { tabindex: '0' }), 'a focusable key'], [el('INPUT'), 'a box'], [el('A'), 'a link'], [{ tagName: 'DIV', isContentEditable: true }, 'an editable']])
+    assert.equal(spaceKeys(t), false, what + ' keeps its own Space');
+  const app = read('app.js');
+  assert.match(app, /PmrTxStop\.keys\(document, ui\.ptt, \{ stop: oneStop, stopFirst \}\)/);
+  assert.match(app, /if \(k === ' '\) \{ if \(!PmrTxStop\.spaceKeys\(e\.target\)\) return;/);
+  assert.match(app, /'keyup', e => \{ if \(e\.key === ' '\) \{ if \(PmrTxStop\.spaceKeys\(e\.target\)\) e\.preventDefault\(\); releasePtt\(\);/);
 });
 
 test('the per-mode stop buttons are gone; the bar\'s button is the one stop, by click and by Esc', () => {
@@ -93,10 +179,10 @@ test('the per-mode stop buttons are gone; the bar\'s button is the one stop, by 
   for (const id of ['ft8-stop', 'js8-stop', 'olivia-stop', 'nbems-stop', 'sstv-stop', 'kbd-stop', 'cw-clear'])
     assert.ok(!html.includes('id="' + id + '"'), id);
   assert.ok(html.indexOf('src="txstop.js"') > 0 && html.indexOf('src="txstop.js"') < html.indexOf('src="app.js"'));
-  assert.match(app, /if \(k === 'Escape'\) \{ oneStop\(\); return; \}/);
+  assert.match(app, /PmrTxStop\.keys\(document, ui\.ptt, \{ stop: oneStop, stopFirst \}\)/);
   assert.match(app, /'pointerdown', e => \{ if \(e\.button !== 0\) return; if \(stopFirst\(\)\)/);
   assert.match(app, /function oneStop\(\) \{ txHub\.stop\(\); releasePtt\(\); \}/);
-  assert.equal((app.match(/k === 'Escape'/g) || []).length, 1, 'one Esc handler for the page (the frequency box has its own, to leave the box)');
+  assert.equal((app.match(/=== 'Escape'/g) || []).length, 1, 'only the frequency box\'s own, to leave the box: the page\'s Esc is txstop.keys');
   // each sender hands its stop to the hub and reports there; none keeps a stop of its own
   const wired = { 'ft8-ui.js': ['ft8'], 'js8-ui.js': ['js8'], 'sstv-ui.js': ['sstv'], 'olivia-ui.js': ['olivia'], 'decoders-ui.js': ['text'],
     'nbems-ui.js': ['nbems'], 'app.js': ['ptt', 'cw'] };
@@ -179,10 +265,13 @@ test('FT8, JS8 and SSTV panels: the radio\'s report names the source, the one st
     s.emit(ev, on);
     assert.equal(hub.label(), 'Sending ' + name + '. Stop', ev);
     hub.stop();
-    const last = s.sent[s.sent.length - 1];
-    assert.equal(last[0], O.T[type], ev);
-    assert.ok(isStop(last[1]), ev + ' sends a stop');
+    // the stop is sent (JS8's automatic replies off may follow it: question 39)
+    assert.ok(s.sent.some(([t, f]) => t === O.T[type] && isStop(f)), ev + ' sends a stop');
+    assert.equal(hub.sending(), true, ev + ': on until the radio confirms');
+    assert.equal(hub.take(), 'Stop sent to ' + name + ', waiting for the radio.', ev);
+    s.emit(ev, Object.assign({}, on, { run: 0, state: 0 }));   // the radio confirms
     assert.equal(hub.sending(), false);
+    assert.equal(hub.take(), 'Stopped ' + name + '.', ev);
     s.emit(ev, on); hub.take();
     s.emit(ev, Object.assign({}, on, { run: 0, state: 0 }));   // the radio ends it
     assert.equal(hub.take(), 'Sending ' + name + ' ended.', ev);

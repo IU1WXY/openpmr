@@ -193,6 +193,7 @@
   let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
   window.pmrApp = { reconnect, session: () => session, why: () => quietWhy };
   function closed(why) {
+    txHub.lost();   // a stop sent and not confirmed: the ends the close brings don't confirm it
     for (const id of ['ptt', 'tune', 'remote']) txHub.report(id, false);
     const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin below
     stopTicker();
@@ -453,7 +454,7 @@
     const said = txHub.take();
     if (said) ui['ptt-why'].textContent = said;
   }
-  txHub.listen(showPttButton).source('ptt', () => { if (session) session.pttOff(); });
+  txHub.listen(showPttButton).source('ptt', () => { releasePtt(); return true; });
   function oneStop() { txHub.stop(); releasePtt(); }
   // a press while something other than held PTT sends is a stop, never a key-up. The CW queue's end by the page's clock
   // reaches the hub only on its 50 ms timer, so it is read again first: a send that has just ended is not stopped.
@@ -477,7 +478,7 @@
   ui.ptt.addEventListener('pointerdown', e => { if (e.button !== 0) return; if (stopFirst()) { e.preventDefault(); return; } ui.ptt.setPointerCapture(e.pointerId); pressPtt(); e.preventDefault(); });
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) ui.ptt.addEventListener(ev, releasePtt);
   ui.ptt.addEventListener('contextmenu', e => e.preventDefault());
-  ui.ptt.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+  PmrTxStop.keys(document, ui.ptt, { stop: oneStop, stopFirst });   // Esc from any box; Space or Enter here never keys
   window.addEventListener('blur', releasePtt);
   document.addEventListener('visibilitychange', () => { if (document.hidden) releasePtt(); });
 
@@ -487,8 +488,7 @@
     const tag = e.target.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
     const k = e.key;
-    if (k === ' ') { e.preventDefault(); if (!e.repeat) pressPtt(); return; }
-    if (k === 'Escape') { oneStop(); return; }
+    if (k === ' ') { if (!PmrTxStop.spaceKeys(e.target)) return; e.preventDefault(); if (!e.repeat) pressPtt(); return; }
     if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); tune(k === 'ArrowUp' ? 1 : -1); return; }
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
       e.preventDefault();
@@ -505,7 +505,7 @@
       default: break;
     }
   });
-  document.addEventListener('keyup', e => { if (e.key === ' ') { e.preventDefault(); releasePtt(); } });
+  document.addEventListener('keyup', e => { if (e.key === ' ') { if (PmrTxStop.spaceKeys(e.target)) e.preventDefault(); releasePtt(); } });   // a focused control keeps its own Space press
 
   // --- channels: protocol 1.1 (CHAN_*), or MEM on a 1.0 radio for a CSV export ------------------------------
   const M = window.OprotoMem, C = window.OprotoChan;
@@ -814,9 +814,11 @@
   });
   txHub.source('cw', () => {   // the one stop: clears the queue, and the radio's too
     const n = cwSender.clear(), cancel = control() && session.has(O.Cap.TEXT_STATE);
-    if (cancel) session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }); // the radio drops what it holds too
+    const sent = !cancel || session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }) >= 0; // the radio drops what it holds too
     cwShowQueue();
-    cwSay(cancel ? 'Cleared, and the radio stopped sending.' : n ? 'Cleared. The radio finishes the word it has.' : 'Nothing was queued.');
+    cwSay(!sent ? 'The radio did not take the clear: stop it at the radio.' : cancel ? 'Cleared, and the radio stopped sending.'
+      : n ? 'Cleared. The radio finishes the word it has.' : 'Nothing was queued.');
+    return sent;
   });
   // The presets (A-CALL's slots) are cw-ui.js's: a press queues the text through pmrCwQueue; pmrCwSlots reads them again, pmrCwDraw redraws them
   $('cw-slot-save').addEventListener('click', async () => {
