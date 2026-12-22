@@ -66,10 +66,12 @@ static void set_mode(uint8_t dmod, uint8_t cw_lsb)
     const uint8_t digi_lsb = ts.digi_lsb;
     const bool en = RadioManagement_IsApplicableDemodMode(dmod);
     ts.digi_lsb = digi_lsb;
-    if (en && (dmod != ts.dmod_mode || cw_lsb != ts.cw_lsb)) {
-        ts.cw_lsb = cw_lsb;
+    /* #97: CW has no side (the owner, 16 Dec 2026: "Cw is its own mode. Its just a carrier"): a channel or the
+     * list's restore (cw_lsb, the side saved on entry) never sets one, and a side left before is cleared */
+    const bool side = ts.cw_lsb || cw_lsb;
+    ts.cw_lsb = false;
+    if (en && (dmod != ts.dmod_mode || side))
         RadioManagement_SetDemodMode(dmod);
-    }
 }
 
 /* The record's modes are the stock CAT modes; WFM, packet and DMR have no UHSDR mode: FM. */
