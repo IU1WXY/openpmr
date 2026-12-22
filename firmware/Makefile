@@ -712,6 +712,11 @@ run-oscown: $(OSCG_T)
 	sh test/test_osc_guard.sh ../tools/check-legacy-symbols.sh ../tools/legacy-symbols.txt build/oscguard
 test: run-oscown
 
+# store-id-check: no two PMR-171 settings share a store id, and none reaches EEPROM_FIRST_UNUSED
+run-storeids:
+	sh test/test_store_ids.sh ../tools/check-store-ids.py ../uhsdr/mchf-eclipse/drivers/ui/ui_configuration.h build/storeids
+test: run-storeids
+
 build/test_flash_store: test/test_flash_store.c $(wildcard test/flash_stub/*.h) $(FLASH_SRC) $(dir $(FLASH_SRC))../config_storage.h | build
 	$(CC) $(CFLAGS) $(FLASH_CFLAGS) -DSTM32H7 -DPMR171_BOARD -Itest/flash_stub -I$(dir $(FLASH_SRC)) \
 	  -DFLASH_SRC='"$(abspath $(FLASH_SRC))"' -DCONFIG_STORAGE_SRC='"$(abspath $(dir $(FLASH_SRC))../config_storage.h)"' \
