@@ -1,0 +1,182 @@
+'use strict';
+// Putting a stock backup back (docs/reports/stock-restore.md): a stand-in stock radio answers the reads as in
+// stockbackup.test.js and takes the three writes as documented: 0x40 sets the number, modes, frequencies, tones and
+// name from d2-d25 (firmware/channel/channel_manager.c, chan_write_wire); 0x43 sets the DMR fields of channel d1,
+// truncated to a byte (docs/reports/cat-unknown.md); 0x54 with d0 1 sets the region. Each is echoed. No radio.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const B = require('../stockbackup.js');
+const R = require('../stockrestore.js');
+
+let current = null, clockOn = null;
+test.beforeEach(t => { current = t; });
+function fakeClock() {
+  if (clockOn !== current) { current.mock.timers.enable({ apis: ['setTimeout'] }); clockOn = current; }
+  return current.mock.timers;
+}
+function enc(cmd, data) {
+  const body = [data.length + 3, cmd, ...data], c = B.crc16(body);
+  return Uint8Array.from([0xA5, 0xA5, 0xA5, 0xA5, ...body, c >> 8, c & 0xFF]);
+}
+const be32 = v => [v >>> 24, (v >>> 16) & 0xFF, (v >>> 8) & 0xFF, v & 0xFF];
+const rec41 = (rx, tx, m, t, name) => [...m, ...be32(rx), ...be32(tx), ...t, ...Array.from({ length: 12 }, (_, i) => name.charCodeAt(i) || 0)];
+const rec44 = id => [1, 2, 3, 4, ...be32(id), ...be32(0), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+class FakeStock {
+  constructor(o) {
+    Object.assign(this, { model: 6, region: 2, silentOn: null, spoil: null, got: [] }, o || {});
+    this.clock = fakeClock();
+    this.params = Array.from({ length: 30 }, (_, i) => i + 1);
+    this.c41 = {}; this.c44 = {};
+    this.c41[0] = rec41(145500000, 145500000, [5, 5], [0, 12], 'CALL 2M');
+    this.c41[3] = rec41(446006250, 446006250, [5, 5], [7, 7], 'PMR1');
+    this.c41[7] = rec41(438500000, 431100000, [9, 9], [0, 0], 'DMR RPT'); this.c44[7] = rec44(3021234);
+    this.frames = new B.Frames();
+  }
+  attach(link) { this.link = link; return this; }
+  reply(cmd, d) {
+    const n = (d[0] << 8) | d[1];
+    if (cmd === 0x53) return [this.model];
+    if (cmd === 0x54) { if (d[0]) this.region = d[1]; return [d[0] ? 1 : 0, this.region]; }
+    if (cmd === 0x2E) return this.params;
+    if (cmd === 0x41) return [d[0], d[1], ...(this.c41[n] || rec41(0, 0, [0, 0], [0, 0], ''))];
+    if (cmd === 0x44) return [d[0], d[1], ...(this.c44[n] || rec44(0))];
+    if (cmd === 0x40) {
+      const r = Array.from(d.slice(2, 26));
+      if (this.spoil === n) r[12] ^= 0x20;                       // the radio keeps a different name
+      this.c41[n] = r; return Array.from(d);
+    }
+    if (cmd === 0x43) { this.c44[d[1]] = Array.from(d.slice(2, 26)); return Array.from(d); }
+    return Array.from(d);                                           // anything else: echoed, as the stock does
+  }
+  write(bytes) {
+    for (const f of this.frames.push(bytes)) {
+      this.got.push(f);
+      if (this.silentOn === f.cmd) { setImmediate(() => this.clock.tick(this.link.timeout)); continue; }
+      const out = enc(f.cmd, this.reply(f.cmd, f.data)), link = this.link;
+      setImmediate(() => link.feed(out));
+    }
+    return Promise.resolve();
+  }
+}
+function linked(o) {
+  const radio = new FakeStock(o);
+  const link = new B.StockLink(b => radio.write(b), { timeout: 20, tries: 2 });
+  radio.attach(link);
+  return { radio, link };
+}
+const now = () => new Date('2026-12-22T12:00:00Z');
+// A backup of a stand-in radio with `count` channels, changed by `edit(radio)` before it is read.
+async function fileFrom(count, edit) {
+  const { radio, link } = linked();
+  if (edit) edit(radio);
+  return B.openBackup(B.toText(await B.backup(link, { count, now })));
+}
+const writes = radio => radio.got.filter(f => f.cmd === 0x40 || f.cmd === 0x43 || (f.cmd === 0x54 && f.data[0]));
+const chanOf = f => f.cmd === 0x43 ? f.data[1] : (f.data[0] << 8) | f.data[1];
+// Every frame sent is one of the reads or the three writes: never calibration, the factory flag, the model, TX,
+// a setting or anything else.
+function onlyListed(radio) {
+  for (const f of radio.got) {
+    const d = Array.from(f.data);
+    if (f.cmd === 0x53 || f.cmd === 0x2E) assert.deepEqual(d, []);
+    else if (f.cmd === 0x54) assert.ok((d.length === 1 && d[0] === 0) || (d.length === 2 && d[0] === 1 && d[1] < 5));
+    else if (f.cmd === 0x41 || f.cmd === 0x44) assert.ok(d.length === 2 && chanOf(f) < 1000);
+    else if (f.cmd === 0x40) assert.ok(d.length === 32 && chanOf(f) < 1000);
+    else if (f.cmd === 0x43) assert.ok(d.length === 26 && d[0] === 0 && d[1] <= 255);
+    else assert.fail('sent 0x' + f.cmd.toString(16));
+  }
+}
+
+test('a radio reporting another model is refused before anything is read or written', async () => {
+  const file = await fileFrom(8);
+  const { radio, link } = linked({ model: 3 });
+  let saved = 0;
+  await assert.rejects(R.restore(link, file, { saveBefore: async () => { saved++; } }), e => e.code === 'model' && /TBR-119.*PMR-171.*Nothing was written/.test(e.message));
+  assert.equal(saved, 0);
+  assert.deepEqual(radio.got.map(f => f.cmd), [0x53]);
+});
+
+test('the "before" file is read and saved before the first write; a failed save writes nothing', async () => {
+  const file = await fileFrom(8, r => { r.c41[3] = rec41(446093750, 446093750, [5, 5], [7, 7], 'PMR8'); });
+  const a = linked();
+  let atSave = null;
+  const out = await R.restore(a.link, file, { now, saveBefore: async doc => { atSave = { doc, sent: writes(a.radio).length }; } });
+  assert.equal(atSave.sent, 0, 'nothing written before the save finished');
+  assert.equal(atSave.doc.channels[3].name, 'PMR1', 'the before file holds the radio as it was');
+  assert.equal(B.openBackup(B.toText(atSave.doc)).checksum, atSave.doc.checksum);
+  assert.equal(out.before, atSave.doc);
+  const b = linked();
+  await assert.rejects(R.restore(b.link, file, { saveBefore: async () => { throw new Error('disk full'); } }), /disk full/);
+  assert.equal(writes(b.radio).length, 0);
+  await assert.rejects(R.restore(linked().link, file, {}), /save a backup of the radio first/);
+});
+
+test('only what differs is written, each channel read back; the radio then matches the backup', async () => {
+  const file = await fileFrom(8, r => {
+    r.c41[3] = rec41(446093750, 446093750, [5, 5], [7, 7], 'PMR8');
+    r.c44[7] = rec44(3021299);
+    r.region = 4; r.params[0] = 9;
+  });
+  const { radio, link } = linked();
+  const steps = [];
+  const out = await R.restore(link, file, { now, saveBefore: async () => {}, progress: p => steps.push(p.step) });
+  assert.deepEqual(writes(radio).map(f => [f.cmd, f.cmd === 0x54 ? f.data[1] : chanOf(f)]), [[0x40, 3], [0x43, 7], [0x54, 4]]);
+  assert.deepEqual(out.channels, [3, 7]);
+  assert.equal(out.region, 'AIR');
+  assert.deepEqual(out.settingsLeft, ['volume'], 'a setting that differs is listed, not written');
+  assert.ok(steps.includes('before') && steps.includes('write') && steps.includes('region'));
+  const after = await B.backup(link, { count: 8, now });
+  assert.deepEqual(after.channels, file.channels);
+  assert.equal(after.region.value, 4);
+  onlyListed(radio);
+  assert.ok(R.summary(out).some(l => /settings that differ, not written.*volume/i.test(l)));
+  const again = linked();
+  again.radio.c41 = radio.c41; again.radio.c44 = radio.c44; again.radio.region = 4;
+  const none = await R.restore(again.link, file, { now, saveBefore: async () => {} });
+  assert.equal(writes(again.radio).length, 0, 'a second run finds nothing to write');
+  assert.deepEqual(none.channels, []);
+});
+
+test('a read-back that differs stops the job there, with its reason; later channels are not written', async () => {
+  const file = await fileFrom(8, r => {
+    r.c41[3] = rec41(446093750, 446093750, [5, 5], [7, 7], 'PMR8');
+    r.c41[5] = rec41(14074000, 14074000, [1, 1], [0, 0], 'FT8 20');
+    r.region = 4;
+  });
+  const { radio, link } = linked({ spoil: 3 });
+  await assert.rejects(R.restore(link, file, { now, saveBefore: async () => {} }), e => {
+    assert.equal(e.code, 'mismatch');
+    assert.match(e.message, /Channel 3 read back with its name not as written\. Stopped at channel 3\. Written before it: 0 channels/);
+    assert.deepEqual(e.done, []); assert.ok(e.before);
+    return true;
+  });
+  assert.deepEqual(writes(radio).map(chanOf), [3]);
+  const s = linked({ silentOn: 0x40 });
+  await assert.rejects(R.restore(s.link, file, { now, saveBefore: async () => {} }), e => e.code === 'silent' && /didn't answer 0x40.*channel 3/.test(e.message));
+});
+
+test('0x43 never goes above channel 255: those DMR fields are left as they are and listed', async () => {
+  const file = await fileFrom(301, r => { r.c44[255] = rec44(1234567); r.c44[300] = rec44(7654321); r.c41[300] = rec41(439000000, 439000000, [9, 9], [0, 0], 'HIGH'); });
+  const { radio, link } = linked();
+  const out = await R.restore(link, file, { now, saveBefore: async () => {} });
+  const w = writes(radio).map(f => [f.cmd, chanOf(f)]);
+  assert.deepEqual(w, [[0x43, 255], [0x40, 300]]);
+  assert.ok(!radio.got.some(f => f.cmd === 0x43 && f.data[1] === (300 & 0xFF)), 'channel 44 not overwritten by a truncated number');
+  assert.deepEqual(out.dmrLeft, [300]);
+  assert.deepEqual(out.channels, [255, 300]);
+  assert.ok(R.summary(out).some(l => /above 255.*300/.test(l)));
+  assert.throws(() => R.request(0x43, 256, '00'.repeat(24)), /above 255/);
+  onlyListed(radio);
+});
+
+test('no calibration, model, factory, TX or setting frame can be built', () => {
+  for (const cmd of [0x0C, 0x1D, 0x2F, 0x33, 0x42, 0x45, 0x49, 0x50, 0x51, 0x52, 0x55, 0x59, 0x60, 0x64, 0x65, 0x67])
+    assert.throws(() => R.request(cmd, 1, '00'.repeat(24)), /not on this page's list of writes/);
+  assert.deepEqual(Object.keys(R.WRITES).map(Number).sort((a, b) => a - b), [0x40, 0x43, 0x54]);
+  assert.deepEqual(Object.keys(R.SETTERS), []);
+  assert.throws(() => R.request(0x54, 5), /No region/);
+  assert.throws(() => R.request(0x40, 1000, '00'.repeat(24)), /No channel/);
+  assert.throws(() => R.request(0x40, 1, '00'.repeat(20)));
+  assert.ok(Object.isFrozen(R.WRITES) && Object.isFrozen(R));
+});
