@@ -232,8 +232,10 @@ int mw_row_steps(unsigned row, bool tx_busy, int steps, int32_t *v)
     return r;
 }
 
-int mw_ee_write(unsigned model, uint16_t slot, uint16_t raw, bool keyed, mw_ee_set_fn set)
+int mw_ee_write(unsigned model, uint16_t slot, uint16_t raw, bool keyed, bool granted, mw_ee_set_fn set)
 {
+    if (!granted)
+        return MW_ERR_LISTEN;
     if (keyed)
         return MW_ERR_BUSY;
     if (slot >= ST_KEY_NONE)                    /* ST_KEY_NONE + n: a row with no store slot */
@@ -243,6 +245,8 @@ int mw_ee_write(unsigned model, uint16_t slot, uint16_t raw, bool keyed, mw_ee_s
         const st_entry_t *r = &st_table[i];
         if (r->key != slot || !(r->models & model))
             continue;
+        if (i == ST_R_USB_CONTROL)              /* fix-347-2: the grant's own setting, on the radio only */
+            return MW_ERR_BAD;
         if (r->lo < INT16_MIN || r->hi > (int32_t)UINT16_MAX)
             return MW_ERR_BAD;
         int32_t v = r->lo < 0 ? (int32_t)(int16_t)raw : (int32_t)raw;   /* a signed row is stored as int16 */

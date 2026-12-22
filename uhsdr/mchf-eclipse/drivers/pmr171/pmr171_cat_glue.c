@@ -1146,9 +1146,12 @@ void Pmr171Cat_SetSplit(int on)
 
 /* ft817-ee-guard: UHSDR's FT-817 EEPROM write above 0x7FFF never writes the store raw. Refused while keyed or with a
  * PTT asked for on any link (the Settings page's TX rule, the link's tx_busy and the FT-817 driver's own PTT); a
- * slot with a settings row on this model takes the row's own set with SET_VALUE's range; any other slot is refused. */
+ * slot with a settings row on this model takes the row's own set with SET_VALUE's range; any other slot is refused.
+ * fix-347-2: refused too without the USB port's control grant, and for the USB control row. The other links learn
+ * of the change from the menu glue's push scan (Pmr171Menu_PushPoll), as of a change made on the radio. */
 int Pmr171Cat_EeWrite(uint16_t slot, uint16_t value, int cat_ptt)
 {
     const int keyed = cat_ptt || ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || Pmr171Oproto_PttActive();
-    return mw_ee_write(ST_M_PMR171, slot, value, keyed != 0, Pmr171UiApps_RowSetLink);
+    /* fix-347-2: the link's grant for a SET_VALUE on the cable, without the prompt this path can't wait on */
+    return mw_ee_write(ST_M_PMR171, slot, value, keyed != 0, Pmr171Oproto_UsbGrantNow() != 0, Pmr171UiApps_RowSetLink);
 }

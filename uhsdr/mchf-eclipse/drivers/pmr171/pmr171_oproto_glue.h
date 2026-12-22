@@ -33,6 +33,7 @@ int  Pmr171Oproto_AskPort(void);         /* mode-row-push: the port whose SET_VA
 int  Pmr171Oproto_MenuPort(void);        /* the port whose SET_VALUE or SET_STEP is running a menu row now, else -1 */
 /* A HELLO came since DTR rose: the port is ours, so DTR is no CW key and RTS no PTT. */
 int  Pmr171Oproto_PortClaimed(void);
+int  Pmr171Oproto_UsbGrantNow(void);   /* fix-347-2: the USB port holds control or would get it with no prompt (opctl_grant_now) */
 /* TX left the TX policy's bound after the key-up (RadioManagement_ChangeFrequency): the link's key-up ends. */
 void Pmr171Oproto_TxRefused(uint8_t txcheck);
 /* tx-indicator: a refused key-up from any source.  A keyed port is released as

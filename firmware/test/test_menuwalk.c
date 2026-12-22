@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "menuwalk.h"
+#include "oproto.h"   /* OPE_LISTEN_ONLY (fix-347-2) */
 #include <stdio.h>
 #include <string.h>
 
@@ -452,7 +453,8 @@ static int ee_calls, ee_ret;
 static unsigned ee_row;
 static int32_t ee_v;
 static int ee_set(unsigned row, int32_t v) { ee_calls++; ee_row = row; ee_v = v; return ee_ret; }
-static int ee(uint16_t slot, uint16_t raw, bool keyed) { ee_calls = 0; ee_v = -1; return mw_ee_write(ST_M_PMR171, slot, raw, keyed, ee_set); }
+static bool ee_granted = true;
+static int ee(uint16_t slot, uint16_t raw, bool keyed) { ee_calls = 0; ee_v = -1; return mw_ee_write(ST_M_PMR171, slot, raw, keyed, ee_granted, ee_set); }
 
 static void test_ee(void)
 {
@@ -479,6 +481,21 @@ static void test_ee(void)
     /* a user setting in range: Screen sleep 0-15 */
     CHECK(ee(177, 5, false) == 0 && ee_calls == 1 && ee_row == (unsigned)sleep && ee_v == 5);
     CHECK(ee(177, 0xFFFF, false) == 0 && ee_v == 15);
+    /* fix-347-2: without the USB port's grant every write is refused, before any row */
+    ee_granted = false;
+    CHECK(ee(177, 5, false) == MW_ERR_LISTEN && ee_calls == 0);
+    CHECK(ee(169, 0, false) == MW_ERR_LISTEN && ee_calls == 0);
+    CHECK(ee(817, 1, false) == MW_ERR_LISTEN && ee_calls == 0);
+    CHECK(ee(177, 5, true) == MW_ERR_LISTEN && ee_calls == 0);
+    ee_granted = true;
+    /* the USB control row (slot 817): never this way, even with the grant */
+    CHECK(st_find(817) == ST_R_USB_CONTROL);
+    CHECK(ee(817, 1, false) == MW_ERR_BAD && ee_calls == 0);
+    CHECK(ee(817, 0, false) == MW_ERR_BAD && ee_calls == 0);
+    /* with the grant: a user row through its own set; keyed still refused */
+    CHECK(ee(177, 3, false) == 0 && ee_calls == 1 && ee_row == (unsigned)sleep && ee_v == 3);
+    CHECK(ee(177, 3, true) == MW_ERR_BUSY && ee_calls == 0);
+    CHECK(MW_ERR_LISTEN == OPE_LISTEN_ONLY);   /* the link's own refusal of a SET_VALUE without control */
 }
 
 int main(void)
