@@ -37,8 +37,8 @@ static uint32_t RadioManagement_Pmr171SignalHz(uint32_t hz, uint8_t m) { (void)m
 static uint8_t pmr171_step_now = 3;
 static int seq, taken_n, taken_at, factor_at;
 static uint32_t taken_hz;
-static bool taken_ok;
-static __attribute__((unused)) void Pmr171ChanUi_MoveTaken(uint32_t hz, bool t) { taken_n++; taken_hz = hz; taken_ok = t; taken_at = ++seq; }
+static bool taken_ok, taken_back;
+static __attribute__((unused)) void Pmr171ChanUi_MoveTaken(uint32_t hz, bool t, bool b) { taken_n++; taken_hz = hz; taken_ok = t; taken_back = b; taken_at = ++seq; }
 static float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t s, float k) { (void)hz; (void)s; factor_at = ++seq; return k / 2; }
 
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -59,7 +59,7 @@ static void setup(void)
     df.tune_old = df.tune_new = 145500000u;
     pol = TXP_OK; sw_ref = car_ref = chan_off = split = false; possible = true;
     drops = refused = to_rx = 0;
-    radioManagement_SwitchTxRx_running = would = false; seq = taken_n = taken_at = factor_at = 0; taken_hz = 0; taken_ok = false;
+    radioManagement_SwitchTxRx_running = would = false; seq = taken_n = taken_at = factor_at = 0; taken_hz = 0; taken_ok = taken_back = false;
 }
 
 int main(void)
@@ -81,14 +81,20 @@ int main(void)
     CHECK(keyed_move(146520000u) && noted == -1);
     /* recall-follow-2 (review-277 rank 2, 3): the relay rule refuses: the glue hears "refused", the factor stays */
     setup(); would = true; ts.tx_power_factor = 0.4f;
-    CHECK(keyed_move(146520000u) && taken_n == 1 && taken_hz == 146520000u && !taken_ok && factor_at == 0);
+    CHECK(keyed_move(146520000u) && taken_n == 1 && taken_hz == 146520000u && !taken_ok && taken_back && factor_at == 0);
     CHECK(ts.txrx_mode == TRX_MODE_TX && ts.ptt_req && df.tune_new == 145500000u && ts.tx_power_factor == 0.4f);
     /* taken: the glue first (its lowering), the move's cap after */
     setup(); ts.tx_power_factor = 0.4f;
     CHECK(!keyed_move(146520000u) && taken_n == 1 && taken_ok && taken_at < factor_at && ts.tx_power_factor == 0.2f);
     /* an unkeying refusal: "refused"; the key-up's own switch: no word */
     setup(); chan_off = true;
-    CHECK(keyed_move(146520000u) && taken_n == 1 && !taken_ok);
+    CHECK(keyed_move(146520000u) && taken_n == 1 && !taken_ok && !taken_back);
+    /* recall-follow-4 (#277): off the key-up's TX switch band: unkeyed, the dial moves on in RX, so no restore */
+    setup(); sw_ref = true;
+    CHECK(keyed_move(146520000u) && taken_n == 1 && !taken_ok && !taken_back && df.tune_new == 146520000u);
+    /* the policy's refusal: the dial goes back, so the channel is put back */
+    setup(); pol = TXP_REFUSED_TX_LOCK;
+    CHECK(keyed_move(146520000u) && taken_n == 1 && !taken_ok && taken_back && df.tune_new == 145500000u);
     setup(); radioManagement_SwitchTxRx_running = true;
     CHECK(!keyed_move(146520000u) && taken_n == 0 && factor_at == 0);
     printf("test_txmove: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);

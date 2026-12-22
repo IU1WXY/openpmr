@@ -406,7 +406,8 @@ void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz)
      * waits: it is the last writer. A CAT 0x42 not yet taken is dropped (review-260b 3). A scan keeps its own */
     if (!cui_ready || in_recall || from_hz == to_hz || cui.scanning) return;
     const bool keyed = cui.on != CHANUI_ON_NONE && ts.txrx_mode == TRX_MODE_TX;
-    if (keyed) {   /* recall-follow-3: kept for a refusal (Pmr171ChanUi_MoveTaken) */
+    if (keyed && !keyed_move) {   /* recall-follow-3: kept for a refusal (Pmr171ChanUi_MoveTaken); recall-follow-4 (#277):
+                                   * only before the first of several keyed moves ChangeFrequency hasn't taken yet */
         keyed_was.hz = want.hz; keyed_was.ch = want.ch; keyed_was.how = want.how; keyed_was.mode = want.mode;
         keyed_was.set = want.set; keyed_was.cat = cat_mode_req; keyed_was.swap = swap_pend;
         keyed_was.state = cui.state; keyed_was.list = cui.list; keyed_was.cur = cui.cur;
@@ -419,7 +420,7 @@ void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz)
     /* recall-follow 2 (#260's review, follow-up 2): keyed with a channel applied, the VFO's tones and a lowering come
      * once ChangeFrequency takes the move (Pmr171ChanUi_MoveTaken; recall-follow-2, review-277 rank 2 and 3): a move
      * the relay rule refuses applies nothing. A raise, split and the rest wait for the HERE apply at RX */
-    if (keyed) { keyed_to = Pmr171Tune_Clamp(to_hz); keyed_move = 1; keyed_seq = want.seq; keyed_was.left = left; }
+    if (keyed) { keyed_to = Pmr171Tune_Clamp(to_hz); keyed_was.left = (keyed_move && keyed_was.left) || left; keyed_move = 1; keyed_seq = want.seq; }
 }
 
 /* recall-follow-2 (review-277 rank 2, 3): ChangeFrequency's word on a keyed move to dial_hz: taken, or refused (the
@@ -427,18 +428,20 @@ void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz)
  * lower (a higher level index is less power). SetPowerLevel works the drive factor out again from scratch, without
  * the keyed-move cap (tx-vu-4): it is held at its value before the call (pmr171_pf_cap, recall-follow-3, review-277b),
  * written once already capped, so the audio interrupt never reads a higher one; MoveFactor caps it next */
-void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, bool taken)
+void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, bool taken, bool back)
 {
     if (!cui_ready || !keyed_move || dial_hz != keyed_to) return;
     keyed_move = 0;
     /* recall-follow-3 (review-277b): refused, the dial stays on the channel's frequency, so the channel stays applied:
      * the move's HERE request and what it changed are put back, unless a later request came or the step stands
-     * (a channel whose TX row is off, radio_management.c's chan_off) */
-    if (!taken && cui.on != CHANUI_ON_NONE && want.seq == keyed_seq && !chanui_tx_off(&cui)) {
+     * (a channel whose TX row is off, radio_management.c's chan_off). recall-follow-4 (#277): only where the dial goes
+     * back (back: the relay rule, the TX policy); off the band the dial moves on in RX, so the HERE request stands */
+    if (!taken && back && cui.on != CHANUI_ON_NONE && want.seq == keyed_seq && !chanui_tx_off(&cui)) {
         want.hz = keyed_was.hz; want.ch = keyed_was.ch; want.how = keyed_was.how; want.mode = keyed_was.mode;
         want.set = keyed_was.set; want.seq++;
         if (cat_mode_req == 0xFFu) cat_mode_req = keyed_was.cat;
-        if (!swap_pend && keyed_was.swap) { swap_pend = keyed_was.swap; cui_note = NULL; }
+        if (!swap_pend && keyed_was.swap) { swap_pend = keyed_was.swap;   /* recall-follow-4 (#277): only the drop's own note goes */
+            if (cui_note && (!strcmp(cui_note, "A/B: dropped") || !strcmp(cui_note, "A=B: dropped"))) cui_note = NULL; }
         if (keyed_was.left) {
             cui.state = keyed_was.state; cui.list = keyed_was.list; cui.cur = keyed_was.cur;
             cui.renaming = keyed_was.renaming; cui.confirm = keyed_was.confirm;

@@ -138,7 +138,7 @@ STUB bool scan_begin(bool mem) { (void)mem; return !scan_fail; }
 STUB void draw(void) { n_draw++; shown = cui_note; cui_note = NULL; }
 #include CKG_FN
 #ifndef CKG_MOVE_TAKEN
-STUB void Pmr171ChanUi_MoveTaken(uint32_t hz, bool taken) { (void)hz; (void)taken; }   /* 8d745dd6's glue has none */
+STUB void Pmr171ChanUi_MoveTaken(uint32_t hz, bool taken, bool back) { (void)hz; (void)taken; (void)back; }   /* 8d745dd6's glue has none */
 #endif
 STUB bool RadioManagement_IsGenericBand(const BandInfo *b) { (void)b; return false; }
 typedef struct { uint16_t id; void *val_ptr; } ConfigEntryDescriptor;
@@ -704,7 +704,7 @@ static void g_ab(void)    { key(KEYS_EV_SHORT, KEY_AB); }
 static void g_cat1(void)  { Pmr171ChanUi_CatMode(1); }
 static void g_cat0(void)  { Pmr171ChanUi_CatMode(0); }
 static void g_move(void)  { const uint32_t f = df.tune_new; df.tune_new = MOVE_HZ; Pmr171ChanUi_FreqMoved(f, MOVE_HZ); }
-static void g_taken(void) { g_move(); Pmr171ChanUi_MoveTaken(MOVE_HZ, true); }   /* recall-follow-2: ChangeFrequency takes it */
+static void g_taken(void) { g_move(); Pmr171ChanUi_MoveTaken(MOVE_HZ, true, false); }   /* recall-follow-2: ChangeFrequency takes it */
 #ifndef CKG_OLD
 static void g_write5(void) { chan_record_t r = *chan_get(5); r.rx_hz = 146550000u; r.tx_hz = 147150000u; CHECK(chan_write_record(5, &r) == 0); Pmr171ChanUi_ChanTouched(5); }
 static void g_del5(void)   { chan_record_t r = *chan_get(5); r.rx_hz = r.tx_hz = 0; CHECK(chan_write_record(5, &r) == 0); Pmr171ChanUi_ChanTouched(5); }
@@ -913,7 +913,7 @@ static void k_move_keyed_factor(void)   /* recall-follow-2 (review-277 rank 2): 
     const uint32_t a = df.tune_new;
     df.tune_new = MOVE_HZ + 25000u;
     Pmr171ChanUi_FreqMoved(a, df.tune_new);
-    Pmr171ChanUi_MoveTaken(df.tune_new, true);
+    Pmr171ChanUi_MoveTaken(df.tune_new, true, false);
     CHECK(n_power == p && ts.tx_power_factor == f && ts.power_level == 4u);
 }
 static void k_move_keyed_refused(void)   /* recall-follow-2 (review-277 rank 3): a move the relay rule refuses applies nothing */
@@ -925,14 +925,38 @@ static void k_move_keyed_refused(void)   /* recall-follow-2 (review-277 rank 3):
     const struct snap a = snap();
     const uint8_t st = cui.state;
     g_move();
-    Pmr171ChanUi_MoveTaken(MOVE_HZ, false);
+    Pmr171ChanUi_MoveTaken(MOVE_HZ, false, true);   /* the relay rule: the dial back */
     CHECK(!want.set && cui.state == st);          /* recall-follow-3: no HERE request left, channel mode as it was */
     df.tune_new = 146940000u;                     /* the dial back (df.tune_old) */
-    Pmr171ChanUi_MoveTaken(146940000u, true);     /* the main loop's next pass, on 9's frequency */
+    Pmr171ChanUi_MoveTaken(146940000u, true, false);     /* the main loop's next pass, on 9's frequency */
     CHECK(ts.fm_subaudible_tone_gen_select == 20 && ts.power_level == 3u && ts.tx_power_factor == 0.2f);
     CHECK(n_tones == a.tones && n_power == a.power);
     rx(); tick();                                 /* recall-follow-3: the radio stays on 9 at RX */
     CHECK(ts.fm_subaudible_tone_gen_select == 20 && ts.power_level == 3u && cui.on == 9 && df.tune_new == 146940000u);
+}
+static void k_move_keyed_offband(void)   /* recall-follow-4 (#277): refused off the band, the dial moves on in RX: no restore */
+{
+    setup2(true);
+    to9();
+    tx();
+    g_move();
+    Pmr171ChanUi_MoveTaken(MOVE_HZ, false, false);
+    CHECK(want.set);                              /* the move's HERE request stands */
+    rx(); tick();                                 /* unkeyed; ChangeFrequency left df.tune_new at the move */
+    CHECK(cui.on == CHANUI_ON_NONE && df.tune_new == MOVE_HZ);
+    CHECK(ts.power_level == VFO_PWR && ts.fm_subaudible_tone_gen_select == 0);   /* the VFO's own, not 9's */
+}
+static void k_move_keyed_twice(void)   /* recall-follow-4 (#277): two keyed moves, then a refusal: the state before both */
+{
+    setup2(true);
+    to9();
+    tx();
+    const uint8_t st = cui.state;
+    g_move();
+    df.tune_new = MOVE_HZ + 25000u;
+    Pmr171ChanUi_FreqMoved(MOVE_HZ, MOVE_HZ + 25000u);
+    Pmr171ChanUi_MoveTaken(MOVE_HZ + 25000u, false, true);
+    CHECK(!want.set && cui.state == st && cui.on == 9);
 }
 static void k_move_keyed_cap(void)   /* recall-follow-3 (review-277b): a lowering's factor never shows above its value before */
 {
@@ -958,7 +982,7 @@ static void k_move_keyed_other_dial(void)   /* recall-follow-3 (review-277b): Ch
     ts.tx_power_factor = 0.2f;
     const struct snap a = snap();
     g_move();
-    Pmr171ChanUi_MoveTaken(MOVE_HZ + 12500u, true);
+    Pmr171ChanUi_MoveTaken(MOVE_HZ + 12500u, true, false);
     CHECK(ts.fm_subaudible_tone_gen_select == 20 && ts.power_level == 3u && ts.tx_power_factor == 0.2f);
     CHECK(n_tones == a.tones && n_power == a.power);
 }
@@ -1421,6 +1445,8 @@ int main(void)
     run("recall-follow-2: a keyed move's factor, a second move", k_move_keyed_factor);
     run("recall-follow-2: a keyed move the relay rule refuses", k_move_keyed_refused);
     run("recall-follow-3: a keyed lowering's factor held at its cap", k_move_keyed_cap);
+    run("recall-follow-4: a keyed move refused off the band moves on at RX", k_move_keyed_offband);
+    run("recall-follow-4: two keyed moves, then a refusal", k_move_keyed_twice);
     run("recall-follow-3: a keyed move ChangeFrequency took at another dial", k_move_keyed_other_dial);
     run("recall-follow-2: a re-key before the RX apply", k_move_keyed_rekey);
     run("review-260f 1: a memory scan from the VFO finds nothing", k_scan_fail);

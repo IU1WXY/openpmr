@@ -1010,7 +1010,10 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
         const bool chan_off = txp == TXP_OK && !off_band && Pmr171ChanUi_TxOff();
         if (txp != TXP_OK || off_band || chan_off)
         {
-            Pmr171ChanUi_MoveTaken(dial_freq, false); // recall-follow-2: a channel's keyed move applies nothing; RX does
+            // recall-follow-2: a channel's keyed move applies nothing; RX does. recall-follow-4 (#277): the channel is
+            // put back only where the dial goes back (the policy's refusal); off the band or onto a TX-off channel,
+            // the dial may move on in RX below, so the move's HERE request stands
+            Pmr171ChanUi_MoveTaken(dial_freq, false, txp != TXP_OK && df.tune_old != 0);
             ts.ptt_req = false;
             if (chan_off)
             {
@@ -1052,7 +1055,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
         if (radioManagement_SwitchTxRx_running == false && pmr171_rfpath_would_switch != NULL
                 && pmr171_rfpath_would_switch(RadioManagement_Pmr171SignalHz(dial_freq, txrx_mode)))
         {
-            Pmr171ChanUi_MoveTaken(dial_freq, false); // recall-follow-2 (review-277 rank 3): no tones, no power
+            Pmr171ChanUi_MoveTaken(dial_freq, false, df.tune_old != 0); // recall-follow-2 (review-277 rank 3): no tones, no power; the dial back
             if (df.tune_old != 0)
             {
                 df.tune_new = df.tune_old;
@@ -1063,7 +1066,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
         // above what a key-up here would get (between bands, the lower neighbour's), and never raises it
         if (radioManagement_SwitchTxRx_running == false)
         {
-            Pmr171ChanUi_MoveTaken(dial_freq, true); // recall-follow-2: a channel's keyed move: tones, a lowering, first
+            Pmr171ChanUi_MoveTaken(dial_freq, true, false); // recall-follow-2: a channel's keyed move: tones, a lowering, first
             ts.tx_power_factor = Pmr171EepromCal_MoveFactor(dial_freq, pmr171_step_now, ts.tx_power_factor);
         }
     }
