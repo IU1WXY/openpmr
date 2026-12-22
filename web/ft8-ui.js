@@ -79,8 +79,8 @@
   $('ft8-cq').onclick = () => sendNow('Calling CQ from the next ' + (parity() ? 'odd' : 'even') + ' slot.', O.Ft8Send.CQ, '');
   $('ft8-once').onclick = () => sendNow('Sending once in the next ' + (parity() ? 'odd' : 'even') + ' slot.', O.Ft8Send.TEXT, $('ft8-text').value);
   window.pmrTxStop.source('ft8', async () => {   // the one stop (txstop.js)
-    if (!session) return;
-    try { showTx(await F.stop(session, parity(), hz())); } catch (e) { sayTx(e.message); }
+    if (!session) return false;
+    try { showTx(await F.stop(session, parity(), hz())); return true; } catch (e) { sayTx(e.message); return false; }
   });
 
   const views = window.pmrViews || {};
