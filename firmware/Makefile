@@ -355,7 +355,7 @@ build/test_pttpin: $(PTTP) test/test_pttpin.c | build
 build/test_pwrtab: $(PWRT) $(EXP) $(EEC) test/test_pwrtab.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 
-build/test_txprotect: $(TXPR) $(MTR) $(EXP) $(EEC) test/test_txprotect.c | build
+build/test_txprotect: $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) test/test_txprotect.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 
 build/test_txsweep: $(TXP) $(EXP) $(EEC) $(TXSW) txcarrier/txcarrier.c $(BK) $(SIP) test/test_txsweep.c | build

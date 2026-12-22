@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "txprotect.h"
+#include "txpolicy.h"
 #include "meters.h"
 #include "eepromcal.h"
 
@@ -1004,6 +1005,87 @@ static void test_paoff_pins_first(void)
     free(g);
 }
 
+/* pa-derate: the temperature cap's steps, its hysteresis, held while keyed; the row's figures (until the heat run) */
+static void test_derate(void)
+{
+    fresh(); tick();
+    CHECK(out.step_max == TXPR_POWER_STEPS && out.keyup == TXPR_OK, "30 degC: no cap");
+    in.temp_c = 49; tick(); CHECK(out.step_max == TXPR_POWER_STEPS, "49 degC: no cap");
+    in.temp_c = 50; tick(); CHECK(out.step_max == 20, "50 degC, 20 under the limit 70: step 20 at most");
+    in.temp_c = 55; tick(); CHECK(out.step_max == 15, "55 degC: 15");
+    in.temp_c = 60; tick(); CHECK(out.step_max == 10 && out.keyup == TXPR_OK && !out.hold_next, "60 degC: 10, key-up allowed");
+    in.temp_c = 58; tick(); CHECK(out.step_max == 10, "58 degC: still 10 (it rises at 57)");
+    in.temp_c = 57; tick(); CHECK(out.step_max == 15, "57 degC: 15");
+    in.temp_c = 48; tick(); CHECK(out.step_max == 20, "48 degC: 20 (it rises at 47)");
+    in.temp_c = 47; tick(); CHECK(out.step_max == TXPR_POWER_STEPS, "47 degC: cooled, no cap");
+    in.temp_c = 52; tick(); key(); tick(); CHECK(out.step_max == 20 && !out.unkey, "keyed at 52: 20");
+    in.temp_c = 61; tick(); CHECK(out.step_max == 10 && !out.unkey && !out.power_min, "keyed, 61: 10, no unkey, no step-down");
+    in.temp_c = 30; tick(); CHECK(out.step_max == 10, "keyed: the cap never rises");
+    unkey_release(); CHECK(out.step_max == TXPR_POWER_STEPS && out.keyup == TXPR_OK, "unkeyed at 30: no cap");
+    in.temp_known = 0; tick(); CHECK(out.step_max == TXPR_POWER_STEPS && out.keyup == TXPR_NO_TEMP, "unknown: the cap as it was, refused");
+    /* the PA TEMP LIMIT moves the points: 60 puts them at 40, 45 and 50 */
+    fresh(); in.temp_limit_c = 60; in.temp_c = 45; tick(); CHECK(out.step_max == 15, "limit 60, 45 degC: 15");
+    in.temp_c = 39; tick(); CHECK(out.step_max == 20, "limit 60, 39 degC: 20 (the 40 point's hysteresis)");
+    in.temp_c = 36; tick(); CHECK(out.step_max == TXPR_POWER_STEPS, "limit 60, 36 degC: no cap");
+}
+
+/* pa-derate: the duty budget: the window's edges, its cap and refusal, recovery, nothing below the thresholds */
+static void test_duty(void)
+{
+    /* 10 s keyed from a bucket's start leaves the window exactly 300 s after the key-up */
+    fresh(); in.tot_s = TXPR_TOT_OFF; key(); ticks(1000);
+    CHECK(p.duty_ms == 10000u, "10 s keyed: 10 s in the window");
+    in.keyed = 0; in.key_req = 0; ticks(28999);
+    CHECK(p.duty_ms == 10000u, "299.99 s after the key-up: still in the window");
+    tick(); CHECK(p.duty_ms == 0u, "300 s after: gone");
+    key(); ticks(1000); in.keyed = 0; in.key_req = 0; in.dt_ms = 3600000u; tick(); in.dt_ms = 10;
+    CHECK(p.duty_ms == 0u && p.duty_part_ms < 10000u, "an hour's gap empties the window");
+    /* the cap at 50 %, the refusal at 80 %, never an unkey; back to 60 % to key again, under 50 % for no cap */
+    fresh(); in.tot_s = TXPR_TOT_OFF; key(); ticks(14999);
+    CHECK(out.step_max == TXPR_POWER_STEPS && out.keyup == TXPR_OK, "149.99 s keyed of 300: no cap");
+    tick(); CHECK(out.step_max == 10 && !out.unkey && out.keyup == TXPR_OK, "150 s, 50 %%: step 10 at most, still keyed");
+    ticks(8999); CHECK(out.keyup == TXPR_OK && out.step_max == 10, "239.99 s: under 80 %%");
+    tick(); CHECK(out.keyup == TXPR_PA_DUTY && !out.unkey && !out.pa_off && out.tripped == TXPR_OK && p.latch == TXPR_OK,
+                  "240 s, 80 %%: the next key-up refused, never an unkey");
+    in.keyed = 0; in.key_req = 0; ticks(10999);
+    CHECK(out.keyup == TXPR_PA_DUTY && out.step_max == 10, "349.99 s: 190 s in the window, still refused");
+    tick(); CHECK(out.keyup == TXPR_OK && out.step_max == 10, "350 s: 180 s, 60 %%: key-up allowed, step 10 at most");
+    ticks(3999); CHECK(out.step_max == 10, "389.99 s: 150 s in the window, 50 %%: still capped");
+    tick(); CHECK(out.step_max == TXPR_POWER_STEPS && out.keyup == TXPR_OK, "390 s: under 50 %%, no cap");
+    CHECK(!strcmp(txpr_text(TXPR_PA_DUTY), "NO TX: DUTY LIMIT, PA COOLING"), "the refusal's text");
+    /* FT8's pattern, 12.6 s keyed in every 30 s (42 %), for 20 minutes: nothing */
+    fresh(); tick();
+    _Bool capped = 0, refused = 0;
+    for (unsigned c = 0; c < 40; c++) {
+        key(); ticks(1260); capped |= out.step_max != TXPR_POWER_STEPS || out.power_min || out.unkey;
+        in.keyed = 0; in.key_req = 0; ticks(1740); refused |= out.keyup != TXPR_OK; capped |= out.step_max != TXPR_POWER_STEPS;
+    }
+    CHECK(!capped && !refused, "FT8's 42 %%: no cap, no refusal");
+}
+
+/* pa-derate: txprotect takes no TX range: in each of the three choices every protection acts the same */
+static void test_derate_ranges(void)
+{
+    for (unsigned r = 0; r < TXP_RANGE_COUNT; r++) {
+        txp_settings_t s;
+        txp_settings_default(&s);
+        CHECK(txp_set_region(&s, TXP_REGION_ITU2) == TXP_OK && txp_set_tx_range(&s, (uint8_t)r) == TXP_OK
+              && txp_check(&s, 14200000u, TXP_MODE_USB) == TXP_OK, "range %u: 20 m allowed", r);
+        fresh(); tick(); in.temp_c = 61; key(); tick();
+        CHECK(out.step_max == 10 && !out.unkey, "range %u: the temperature cap", r);
+        in.temp_c = 65; tick(); CHECK(out.power_min && !out.unkey, "range %u: the step-down", r);
+        in.temp_c = 70; tick(); CHECK(out.unkey && out.tripped == TXPR_HIGH_TEMP, "range %u: the temperature trip", r);
+        fresh(); swr_auto = 0; tick(); key(); swr(5.0f, 25);
+        CHECK(out.unkey && p.latch == TXPR_VSWR_HIGH, "range %u: the SWR trip", r);
+        fresh(); swr_auto = 0; tick(); key(); in.fwd_w = 30.0f; swr(1.0f, 25);
+        CHECK(out.unkey && p.latch == TXPR_WATT_HIGH, "range %u: the watt trip", r);
+        fresh(); tick(); key(); ticks(6000);
+        CHECK(out.unkey && p.latch == TXPR_TOT, "range %u: the TX timer", r);
+        fresh(); in.tot_s = TXPR_TOT_OFF; key(); ticks(24000); in.keyed = 0; in.key_req = 0; tick();
+        CHECK(out.keyup == TXPR_PA_DUTY, "range %u: the duty budget", r);
+    }
+}
+
 int main(void)
 {
     CHECK(TXPR_WATT_HF_DEFAULT == 20 && txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT)->vu_watt_cap_w == 6, "the watt protection: 20 W by default (21 Dec 2026), V/UHF cap 6 W");
@@ -1033,6 +1115,9 @@ int main(void)
     test_step_held();
     test_swr_step();
     test_power_store_step();
+    test_derate();
+    test_duty();
+    test_derate_ranges();
     /* tx-carrier-3, tx-review-5 finding 5: in steps, by the levels table; never a UHSDR level */
     CHECK(txpr_level_held(25, 1) == 24 && txpr_step_set(25, 1) == 1, "stored level 25 in steps: step 1");
     for (uint8_t l = 0; l < 25; l++)

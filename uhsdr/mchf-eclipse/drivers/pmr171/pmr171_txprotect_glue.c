@@ -42,7 +42,7 @@ static _Bool  shown;                   /* one text per PTT press */
 static _Bool  pass_shown;              /* vu-uncal: the watt pass's warning is up in this TX */
 static uint32_t pass_ms;               /*   and when it was last drawn */
 static txpr_step_t step;               /* the step-down while hot, held */
-static _Bool  level_min;              /* band-drive-2: the last tick's power_min; band-drive-3: or hold_next */
+static uint8_t level_cap;             /* the lowest level allowed at the last tick, 0 none: band-drive-2 power_min, band-drive-3 hold_next, pa-derate step_max */
 
 static txpr_t *Pmr171TxProtect_State(void)
 {
@@ -73,7 +73,7 @@ int Pmr171TxProtect_KeyUp(void)
 /* The latched trip's reason: the voice keyer tells the TX timer from a trip */
 int Pmr171TxProtect_Latch(void) { return (int)Pmr171TxProtect_State()->latch; }
 int Pmr171TxProtect_KeyUpAnswer(void) { return (int)txpr_keyup(Pmr171TxProtect_State()); }
-int Pmr171TxProtect_LevelHeld(void) { return level_min; }
+int Pmr171TxProtect_LevelHeld(void) { return level_cap; }
 
 /* band-drive-3: a keyed call held before a tick took the step (a key-up while the PA is hot): the user's level, by the
  * tick's own rule (before tune when tune set its own; the tune's key-up runs before ts.tune is set), given back at
@@ -208,7 +208,15 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
 
     txpr_out_t out;
     txpr_tick(p, &in, &out);
-    level_min = out.power_min || out.hold_next;   // band-drive-2: before the step below, which may call RadioManagement_SetPowerLevel;
+    {
+        // pa-derate: the step cap as a level (step s is level 25 - s); step 1, or not in steps: the lowest level
+        const uint8_t lmin = RadioManagement_PowerLevelMin();
+        level_cap = (out.power_min || out.hold_next) ? lmin
+                  : out.step_max >= TXPR_POWER_STEPS ? 0u
+                  : (out.step_max <= 1u || RadioManagement_PowerStepSet() == 0u) ? lmin
+                  : (uint8_t)(TXPR_POWER_STEPS - out.step_max);
+    }
+                                                  // band-drive-2: before the step below, which may call RadioManagement_SetPowerLevel;
                                                   // band-drive-3: unkeyed too, so the next key-up's own call is held (only keyed calls are)
     Pmr171Meters_TxLastKey(in.keyed, ms, freq, in.temp_known, in.temp_c);   // tx-meter: the last key-up's record
 
@@ -223,7 +231,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     {
         // the user's level: before tune when tune set its own (RadioManagement_Tune)
         const uint8_t user = (ts.tune && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT) ? ts.power_temp : ts.power_level;
-        const uint8_t lvl = txpr_step(&step, out.power_min, in.keyed, ts.power_level, user, RadioManagement_PowerLevelMin());   /* power-steps: step 1 */
+        const uint8_t lvl = txpr_step(&step, in.keyed && level_cap != 0u, in.keyed, ts.power_level, user, level_cap);   /* step 1, or pa-derate's cap */
         if (lvl != TXPR_LEVEL_KEEP)
         {
             (void)RadioManagement_SetPowerLevel(RadioManagement_GetBand(freq), lvl);

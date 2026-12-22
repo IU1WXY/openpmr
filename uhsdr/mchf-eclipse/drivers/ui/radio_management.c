@@ -679,11 +679,12 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
      * full drive until the next Pmr171TxProtect_Tick (10 ms or more of SysTick later) undoes it. band-drive-3: the
      * key-up's own call too while the PA is hot unkeyed (SwitchTxRx's, made before ts.txrx_mode turns TX, so
      * by radioManagement_SwitchTxRx_running), the user's level kept to give back at the unkey */
-    if ((ts.txrx_mode == TRX_MODE_TX || radioManagement_SwitchTxRx_running) && Pmr171TxProtect_LevelHeld()
-            && (uint32_t)power_level + 1u < (uint32_t)lv->count)
+    const uint32_t held = (uint32_t)Pmr171TxProtect_LevelHeld();   // pa-derate: the step cap's level too
+    if ((ts.txrx_mode == TRX_MODE_TX || radioManagement_SwitchTxRx_running) && (uint32_t)power_level < held
+            && held < (uint32_t)lv->count)
     {
         Pmr171TxProtect_HoldStart();
-        power_level = (power_level_t)(lv->count - 1u);
+        power_level = (power_level_t)held;
     }
     /* band-drive: keyed, outside the key-up's own call, a call that doesn't raise the level (UiDriver_DisplayBandForFreq
      * redrawing a band, the same level again from CAT, a link or the menu, a lowering, the SWR trip) never raises the
