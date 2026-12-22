@@ -75,6 +75,8 @@ struct scan_out scan_step(struct scan *s, const struct scan_in *in)
 }
 
 #define PMR171_CHANUI_ALL 0xFFFFu                  /* pmr171_chanui_glue.h */
+/* the glue header's, as pmr171_chanui_glue.h has it (recall-keyed-12) */
+struct pmr171_own { uint32_t rx, other, gen, det; uint8_t dmod, split, power; };
 #include CKG_DECL
 static bool scan_fail;                         /* scan_begin finds nothing to scan */
 STUB bool scan_begin(bool mem) { (void)mem; return !scan_fail; }
@@ -537,6 +539,7 @@ static void k_band_look(void)   /* a key-up in a band scan's look: the band's fr
     CHECK(!cui.scanning && keyed_on.n == 1 && keyed_on.hz == back && keyed_on.mode == DEMOD_USB);
     CHECK(keyed_on.tone == 0 && !keyed_on.split && !keyed_on.txoff && keyed_on.power == 2 && cui.on == CHANUI_ON_NONE);
 }
+static uint8_t mem_resume = 0xFFu;   /* recall-keyed-12: mem_to's resume, else scan_defaults' */
 static void mem_to(bool chan, uint16_t from, uint16_t to)   /* a memory scan of 5 and 9 from from, up to to */
 {
     act(CUI_A_SCAN_MEM);
@@ -545,6 +548,7 @@ static void mem_to(bool chan, uint16_t from, uint16_t to)   /* a memory scan of 
     quiet();
     struct scan_cfg c;
     scan_defaults(&c);
+    if (mem_resume != 0xFFu) c.resume = mem_resume;
     CHECK(scan_start_memory(&cui_scan, &c, rom_mem, NULL, CHAN_COUNT, from, now_ms) == 0);
     sc_mem = 1; sc_last = SCAN_NO_MEM;
     chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
@@ -800,16 +804,51 @@ static void k_scan_fail(void)   /* review-260f 1: a memory scan from the VFO tha
     rx(); Pmr171ChanUi_CatMode(0); tick();
     CHECK(cui.on == CHANUI_ON_NONE && df.tune_new == MOVE_HZ && ts.power_level == 3u);
 }
-static void k_autosave(void)   /* review-260f 2: the autosave waits while a channel is applied or a request waits */
+static void k_autosave(void)   /* review-260g 2 (replaces review-260f 2's skip): the autosave runs on a channel, menu
+                                * settings as they are; ui_configuration.c's save stores the VFO's own in its place */
 {
-    CHECK(CKG_AUTOSAVE_NAMED == 1);                                 /* ui_driver.c's autosave asks Pmr171ChanUi_Named */
-#ifdef CKG_NAMED
+    CHECK(CKG_AUTOSAVE_NAMED == 0 && CKG_SAVE_OWN == 1);           /* no skip in ui_driver.c; the save asks SaveOwn */
+#ifdef CKG_SAVE
+    struct pmr171_own o;
     setup2(false);
-    CHECK(!Pmr171ChanUi_Named());
+    CHECK(!Pmr171ChanUi_SaveOwn(&o));                               /* the VFO: its live values */
     Pmr171ChanUi_CatMode(1); tick();
-    CHECK(cui.on == 5 && Pmr171ChanUi_Named());
-    g_move(); CHECK(Pmr171ChanUi_Named());                          /* HERE waiting: 5's settings still in effect */
-    tick(); CHECK(!Pmr171ChanUi_Named());
+    CHECK(cui.on == 5 && df.tune_new == 146520000u && split_on && ts.fm_subaudible_tone_gen_select == 12);
+    memset(&o, 0xA5, sizeof o);
+    CHECK(Pmr171ChanUi_SaveOwn(&o));
+    CHECK(o.rx == VFO_HZ && o.dmod == DEMOD_FM && o.power == VFO_PWR && o.gen == 0 && o.det == 0 && !o.split && o.other == 0);
+    to9();
+    CHECK(ts.power_level != VFO_PWR && Pmr171ChanUi_SaveOwn(&o) && o.rx == VFO_HZ && o.power == VFO_PWR && o.gen == 0);
+    g_move(); CHECK(Pmr171ChanUi_SaveOwn(&o) && o.rx == VFO_HZ);    /* HERE waiting: 9's settings still in effect */
+    tick(); CHECK(cui.on == CHANUI_ON_NONE && df.tune_new == MOVE_HZ && !Pmr171ChanUi_SaveOwn(&o));
+#endif
+}
+static void k_poweroff_scan(void)   /* review-260g 1: power-off in a memory scan from the VFO, on 9: the VFO's own back */
+{
+    setup2(false);
+    mem_to(false, 5, 9);
+    CHECK(df.tune_new == 146940000u && ts.dmod_mode != DEMOD_FM && cui.on == CHANUI_ON_NONE);
+    Pmr171ChanUi_PowerOff();
+    CHECK(df.tune_new == VFO_HZ && ts.dmod_mode == DEMOD_FM && ts.power_level == VFO_PWR && ts.fm_subaudible_tone_gen_select == 0);
+#ifdef CKG_SAVE
+    struct pmr171_own o;
+    CHECK(!Pmr171ChanUi_SaveOwn(&o));                               /* the save then stores the live values */
+#endif
+}
+static void k_save_hold(void)   /* review-260g 1: a carrier-resume memory scan from the VFO held 11 s on 9: the autosave
+                                 * stores the VFO's own frequency and mode, not 9's */
+{
+    CHECK(CKG_SAVE_OWN == 1);
+#ifdef CKG_SAVE
+    struct pmr171_own o;
+    setup2(false);
+    mem_resume = SCAN_RESUME_CARRIER;
+    mem_to(false, 5, 9);
+    ads.fm_conf.squelched = false; sm.s_count = 40;                 /* 9 heard: the scan holds there */
+    for (int i = 0; i < 1100; i++) tick();
+    CHECK(cui.scanning && cui_scan.idx == 9 && df.tune_new == 146940000u && cui.on == CHANUI_ON_NONE);
+    CHECK(Pmr171ChanUi_SaveOwn(&o));
+    CHECK(o.rx == VFO_HZ && o.dmod == DEMOD_FM && o.power == VFO_PWR && o.gen == 0 && !o.split);
 #endif
 }
 static int fake_write_wire(uint16_t i, const uint8_t rec[32])   /* the wire's decode is channel_manager's own: 5 rewritten */
@@ -894,7 +933,9 @@ int main(void)
     run("power-off on 9", k_poweroff);
     run("power-off in the VFO state", k_poweroff_vfo);
     run("review-260f 1: a memory scan from the VFO finds nothing", k_scan_fail);
-    run("review-260f 2: the autosave waits on a channel", k_autosave);
+    run("review-260g 2: the autosave on a channel, the VFO's own", k_autosave);
+    run("review-260g 1: power-off in a memory scan from the VFO", k_poweroff_scan);
+    run("review-260g 1: the autosave in a carrier-resume hold", k_save_hold);
     run("review-260f 3: CAT 0x40 write of the channel applied", k_cat_write);
     run("review-260f 4: power-off with a move on 9 waiting", k_poweroff_moved);
 #endif
