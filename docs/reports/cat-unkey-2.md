@@ -1,0 +1,59 @@
+# cat-unkey-2: Aram's notes on #216
+
+Branch `cat-unkey-2`, from `cat-unkey` at 2dc2db72 (#216, approved there; nothing pushed to `cat-unkey`). Started 22 Dec 2026 09:12 UTC. No radio, no TX.
+
+## Fixed (commit 5ed65a77)
+
+| Note | Fix | Test (`test_catptt_glue`) failing before |
+|---|---|---|
+| 2: `usb_dtr` kept over an unplug | cleared on the disconnect edge, masked, as the open protocol's `op_dtr` | 16: the next host's first line state (DTR low) after a PTT-on read as a fall and unkeyed both paths |
+| 3: ring reset with interrupts on | `rx_tail`, `rx_out`, `pmr_open`, `usb_dtr` set with the interrupt masked | 17: a packet landing between the two stores left `rx_out` 3 ahead; a later fall then failed to unkey |
+| 4: `UINT32_MAX` sentinel, signed compare | no sentinel: a fall is live (`cat_fell`, `ft817_fell`) until the main loop has taken every byte before it and checked, then retired | 18 (counts run across 2^31 and 2^32), 18c (a fall then more than 2^31 bytes): key-ups dropped in the same pass |
+| 5a: `Ft817Cat_DropPort` skews the count | the dropped bytes count as never put: `ft817_put_n` and the fall's count renumbered under the same mask | 19: PTT-on, fall, 2 cut bytes dropped: the key-up counted after the fall and stayed |
+
+Before the fix the new cases gave 7 failures (lines 549, 560, 567, 578, 607, 620, 628); after, 0. The FT-817 fall moved into `pmr171_ft817.c` (`Ft817Cat_NoteFall`, `Ft817Cat_TakeFall`) so the drop can renumber it. `Ft817Cat_PutCount` is now unused by the firmware (left in place).
+
+Default chosen: in CW the check returns before reading the fall, as before, so a fall in CW stays live until the mode leaves CW (unchanged behaviour).
+
+## Note 5b: a PTT-on queued in usbq before the fall: real, not fixed
+
+From the code: packets behind a BYE wait in usbq (`usbq.h:9-15`); the drain hands a CAT packet on later through `opq_cat` → `Pmr171Cat_UsbHandOff` → `cat_take`, and only then does it count (`rx_in`, `ft817_put_n`). A fall noted in between counts those bytes as after it, so their key-up stays until the TX timer. Not run; no test. A fix needs the fall placed in usbq's own order: usbq already marks a close at its head (`closed[]`, `usbq_close`), but that mark is also set by a DTR rise and the idle close, so the CAT side needs its own fall mark there, read by the drain when it reaches it. Left for a next job: it changes `firmware/oproto/usbq.c`.
+
+## Note 6: a note only, no change. Note 7: docs updated (see below)
+
+## Note 1: what Hamlib programs do with DTR
+
+Hamlib (our tree at 08f351a5d): `src/serial.c:601` clears HUPCL ("close doesn't change modem signals"), so on Linux and macOS closing the port or a crash leaves DTR as it was. On Windows `lib/termios.c:2727` sets `DTR_CONTROL_DISABLE` on each settings write. DTR is set only when the rig's `dtr_state` option is on or off (`src/iofunc.c:292-295`). So no Hamlib program (WSJT-X, JS8Call, fldigi through Hamlib, rigctld and its clients) makes the DTR fall cat-unkey watches; a crash with an FT-817 USB key-up holds it until the TX timer (40-60 s, or off). What Windows' USB serial driver does with DTR when a crashed program's handle closes is not known.
+
+How they poll while keyed (sources fetched 22 Dec 2026):
+
+| Program | Poll | While keyed |
+|---|---|---|
+| WSJT-X (`Transceiver/PollingTransceiver.cpp:16-37`, `HamlibTransceiver.cpp:1093-1200`, `Configuration.ui` poll box minimum 1 s) | every 1 s or more, as set; the stored default is 0 (`Configuration.cpp:1733`), and what a fresh install polls at is not known from this reading | the timer keeps running; each poll reads VFO, split, frequency (skipped with PTT and split on), mode and PTT (`rig_get_ptt`) |
+| JS8Call (`PollingTransceiver.cpp`, `HamlibTransceiver.cpp:1026`, `Configuration.ui` minimum 1) | the same code as WSJT-X | the same, with `rig_get_ptt` |
+| fldigi (`src/rigcontrol/hamlib.cxx:485-530`; `configuration.h:1391-1393`) | 250 ms default; the dialog allows 100-2000 ms (`src/dialogs/confdialog.fl:9389`) | `hamlib_bypass` is never set true in that file, so frequency and mode polls go on through TX |
+| rigctld | sends what its clients ask | its clients' polls; Hamlib's own poll routine (`src/rig.c:1195`, 1000 ms) publishes state over multicast, and whether it queries the radio is not known |
+
+Hamlib's cache can answer a poll without sending anything to the radio; its timeout was not checked, so how often a poll reaches the radio is not known.
+
+## The idle rule (designed, not built)
+
+A USB FT-817 CAT key-up with no CAT byte from the PC for N seconds ends, as the open protocol's idle close does. N = 30 s: 15 times fldigi's slowest poll, and 30 polls of WSJT-X or JS8Call at their usual 1 s. The risk: a program polling slower than N (WSJT-X allows up to Qt's default maximum, 99 s) or one that sends nothing while keyed would be cut mid-transmission; the TX timer, when set to 40-60 s, already ends those. Question for the owner:
+
+1. Should a USB FT-817 CAT key-up end after 30 s with no CAT bytes from the PC, so a crashed WSJT-X, JS8Call, fldigi or rigctld stops transmitting before the TX timer? Yes (recommended): build it, with a host test, and say so in the docs; a program set to poll slower than 30 s would be cut. No: the TX timer stays the only backstop. With no answer, nothing changes.
+
+## Tests (commit 5ed65a77, host binaries only, under nice)
+
+catptt glue ok (0 failed); catfreq glue ok; usbq 130 checks, 0 failed; cat self-tests passed; catmode 1680 pairs, 64751 checks, 0 failed; modekey glue ok (0 failed); oproto 0 failed; rtsrule 0 failed. Full host suite not run (the merge-check queue runs it).
+
+## Build
+
+`tools/build-uhsdr.sh firmware-pmr171` started at 09:21 UTC on 5ed65a77; result below or in Next.
+
+## Docs made out of date, and updated
+
+`docs/test-plan-usb.md` T3 and `docs/reports/cat-ptt-unplug.md` Known limits (first item).
+
+## Next
+
+Note 5b (usbq order) as its own job; the owner's answer to question 1.
