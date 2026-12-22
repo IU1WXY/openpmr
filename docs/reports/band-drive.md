@@ -55,14 +55,12 @@ None known.
   uncapped `ts.tx_power_factor = pf;` before the capped write) now fails (the key-up's write count, line 109, and
   row 11, line 200, among the last checks printed; the full count not kept).
 - Rank 3, row 1's comment: now 0.12 (the strip's 0.30 at step 10) against 20 m's 0.16 (b9db6961).
-
 ### Tests (b9db6961, light runs under nice while a merge check ran)
 - test_banddrive ok, test_vupower ok, test_txprotect ok (0 failed), test_tune_glue 0 failed.
 - Rows 12-17 on 9d4315fd's code: rows 12-16 fail (lines 205, 207, 209, 211, 214), each the level or factor above
   the held step 1. No host test builds `pmr171_txprotect_glue.c`; its change is covered only by the firmware build.
 - Not run (heavy, a merge check was running): `tools/build-uhsdr.sh firmware-pmr171` and panelsim's build
   (`tools/panelsim/mainbuild.py`), both of which compile the changed glue, radio_management.c and stubs.c.
-
 ## Round 3: review-281b's rank 3s, Aram's notes on 69f63242 (22 Dec 2026, bee939e8)
 - (a) test_banddrive row 18: unkeyed, the flag up, a level set in RX is the one asked; review-281b's mutant D fails it (line 238).
 - (b) Row 17's comment: a hold ends only at an unkeyed tick, never while keyed.
@@ -78,6 +76,5 @@ None known.
 - Tests on bee939e8 (light, under nice): test_banddrive ok, test_txprotect ok (0 failed), test_vupower ok,
   test_tune_glue 0 failed. On 69f63242's code: test_banddrive fails line 246 (no HoldStart), test_txprotect's new rows
   fail (lines 587-588); bee939e8 without the running term fails lines 245-246. Glue changes: firmware build only.
-
 ## Next
 The firmware build (`tools/build-uhsdr.sh firmware-pmr171`) and panelsim on bee939e8 or later, by the coordinator's queue.
