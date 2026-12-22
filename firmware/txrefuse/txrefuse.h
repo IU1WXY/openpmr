@@ -42,6 +42,7 @@ typedef enum {
     TXR_TUNER_WAIT,     /* fix-104-1: a tuner relay still moving or settling, or the TX frequency's match not yet in, past the key-up's wait: 62 */
     TXR_TUNER_RELAYS,   /* relay-gate: the tuner relays' state not known (tun_rly_unknown): no HF key-up, 63 */
     TXR_CHAN_TX_OFF,    /* chan-txoff: the channel in use has its TX row off (the channel programmer): 64 */
+    TXR_TUNER_PINS,     /* relay-follow-2: as 63, and the relay rows keep reading back wrong (expander_relay_mismatch), 65 */
     TXR_COUNT
 } txr_reason_t;
 

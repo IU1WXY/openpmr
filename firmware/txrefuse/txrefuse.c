@@ -57,6 +57,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_TUNER_WAIT]      = { "TX off: tuner relays busy", 1 },
     [TXR_TUNER_RELAYS]    = { "TX off: tuner relays unknown", 1 },
     [TXR_CHAN_TX_OFF]     = { "TX off: set off for channel", 1 },
+    [TXR_TUNER_PINS]      = { "TX off: relay pins mismatch", 1 },
 };
 
 txr_reason_t txr_from_txp(txp_result_t r)
