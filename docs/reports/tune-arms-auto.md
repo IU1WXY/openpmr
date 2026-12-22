@@ -20,7 +20,7 @@ Tests that would fail before the change: test_settings "Auto tune at SWR: 2.0 by
 1. No auto tune after a transmission from CAT, the app, a digital mode or the beacon: built here (above). Choices made that Aram or the owner may want changed:
    - The computer's audio (`TX_AUDIO_DIG`/`DIGIQ`) counts as a digital mode, so SSB voice from a computer also never auto tunes.
    - The app's link PTT counts as the app. Not checked: whether the Bluetooth mic's PTT reaches the radio through `Pmr171Oproto_PttActive` (`pmr171_oproto_glue.c:185`); if it does, a Bluetooth mic key-up never auto tunes either.
-   - VOX is not held: Aram's review lists VOX among the paths, but not in the three conditions. A digital program keyed by VOX is held only through its audio source or mode.
+   - VOX is held since Aram's point 2 on #233 (6fdb040ba): its tag is not the operator's line. VOX keys only on USB audio, held already.
    - The CW text sender is held as "the app" (it sends text from the link).
 2. A message on every link: partly met, not built further. TUNER_STATE goes to every app session on each tuner state change (glue :528-537, `Pmr171Oproto_PushTuner`), so an auto tune's start reaches the app. CAT links (our CAT, FT-817/Hamlib) get nothing: those protocols have no message the radio sends unasked. Whether TUNER_STATE meets "a message", and what to do for CAT links, is a choice for Aram and the owner.
 3. The correct power text: met on this branch. The auto tune says "Auto tune, lowest power" or "Auto tune at tune step" from `level_for`, the power it keys at (glue :379, `level_for` :343; fix-133-5), and the long press likewise (glue :306-307; fix-133-14); test_tune_glue cuts both out and checks them.
@@ -45,36 +45,36 @@ On 719d3603: test_tuner 1313 checks, 0 failed; test_settings 6433454 checks, 0 f
 
 None known beyond Found's first point.
 
-## TX integration review 2: M1 and L3 (refusal-ends-tune, 22 Dec 2026)
-
-- M1 confirmed: in P_KEY the engine waits up to TUN_PREP_MAX_MS (1 s) for TX while the glue asks
-  RadioManagement_Tune(true) every tick, so a refusal that clears within 1 s (FM closed by the first ask,
-  hop turned off) keyed the tune late. 2533b7b92: a refused key-up (TX not up after the ask, any reason) ends
-  the tune at the next tick (tun_in_t.key_refused, TUN_RES_UNKEYED, no new end code); the user presses again.
-  Test 43b5ab36b (test_tuner_glue): failed on 845499568 (asked 1, keyed 2), passes on 2533b7b92.
-- test_tuner_glue did not build on this branch (b0142710): auto_source_held and relay-rest-hf outgrew its
-  stubs. 845499568 adds them (stubs only).
-- L3: a voice keyer clip (Pmr171Keyer_Holding) now never starts an auto tune (2533b7b92). Test 43b5ab36b
-  (test_tune_glue) did not build before it (its keyer stub unused, -Werror), passes after. The Bluetooth mic
-  and the link were held already: CatDriver_CatPttActive returns true for both (pmr171_cat_glue.c:896).
-  Whether the operator's own Bluetooth mic should be held is not decided here.
-
 ## Aram's review at 140222183 (22 Dec 2026)
 
-- Point 1: TX up and not the tune's (`tx && !ts.tune`: the dit paddle, an FT8, APRS or keyer hold, USB VOX) ends a
-  pending tune ("Tune stopped") or a running one (TUN_RES_PTT), so Tune(true) never takes that TX over; the dit
-  line is in .ptt (3ac2ba6de). Tests 4dbc2ae2e (test_tuner_glue, through the tick): 4 failed on 4dbc2ae2e, 0 on
-  3ac2ba6de. The tune's own unkey sets RX and ts.tune in one call, so its gaps don't read as another TX.
-- Point 3: panelsim builds the tuner glue (mainbuild.py:24): stubs for Pmr171Keyer_Holding, Board_DitLinePressed
-  (ae4dd8741) and Pmr171TxSwitch_Ran (7a85add7d: the stall guard's, not on master, reached through
-  txswitch_glue.h). panelsim (mainbuild.py --relays) on 7a85add7d: both elfs built; on ae4dd8741 its link failed on Pmr171TxSwitch_Ran.
-- Point 5: the gate's comment in radio_management.c no longer says the tune asks again (3ac2ba6de).
-- Not changed, open: point 2 (latch tx_by, allow only LINE/PADDLE), point 4's other tick tests (a held key-up
-  with high SWR, a hold mid key-up; reset() turns auto off), point 6 (the armed state persists; the T icon),
-  point 7 (the Bluetooth mic), point 9 (a computer on the mic jack counts as the operator).
-- Tests on 7a85add7d: test_tuner_glue 82 checks, test_tuner 1428, test_keygate_glue 23, test_tune_glue: 0 failed.
-- Firmware build on 7a85add7d (tools/build-uhsdr.sh firmware-pmr171): rc=0, errors=0, warnings=36.
+Earlier rounds (TX integration review 2; points 1, 3 and 5): `docs/reports/tune-arms-auto-history.md`.
+
+- Point 2 (6fdb040ba): radio_management.c latches the key-up's `tx_by` at the switch to TX (`keyup_by`, TUNE for a
+  tune's), kept past the unkey (`RadioManagement_KeyUpBy`). `auto_source_held` asks it first, as an allow list:
+  only LINE (the mic's PTT line) and PADDLE arm; OTHER (every plain `Request_TxOn` caller, later ones too), CAT,
+  VOX and TUNE are held. The live senders and modes stay, for one that joins a key-up part-way. VOX is now held
+  (it was not); VOX keys only on USB audio, which was held already.
+- Point 4 (tests f5c3a2cd6, 8853b8a67): test_tuner_glue through the tick, auto on in its own setup (`auto_reset`):
+  LINE and PADDLE at SWR 3 give an auto tune after the unkey; OTHER, CAT, VOX and TUNE give none; CAT's PTT
+  appearing mid key-up drops `auto_pend`, and the rest of that key-up stays held. test_tune_glue: the predicate
+  over the six tags and an unknown one. On 7f3549ab3 (before point 2's code) test_tuner_glue: 102 checks, 8 failed
+  (the four held tags, two checks each); on 6fdb040ba, 0 failed. test_tune_glue did not build before (its stub unused).
+- Point 6 (7f3549ab3): `docs/stock-firmware.md` shows no armed state; it says no stock tune starts on its own.
+  Chosen: the strip's T reads "AT" while auto tune is armed (the tuner on and Auto tune at SWR not off,
+  `Pmr171Tuner_AutoArmed`), "T" otherwise; the colour still says off, on, matched or failed. The box keeps AT's
+  width either way, so the strip's other items stay put. Tests: test_tuner_glue (armed; auto off; tuner off) and
+  test_mainview (`mv_tuner_text`), neither built before. The armed state stays stored, as intended.
+- Point 9: a computer on the mic jack, keyed by the PTT line, counts as the operator: the radio can't tell it from
+  a mic, so its high SWR arms an auto tune. Said in the glue's comment (6fdb040ba) and the manual (05-transmitting.md).
+- Point 7 (the operator's Bluetooth mic): not changed; waits on the owner's answer to question 80. The Bluetooth
+  mic keys through a plain `Request_TxOn` (`pmr171_bt_glue.c:174`), so the allow list holds it too: a yes there
+  needs a tag of its own.
+- Found, not changed: a trigger dropped by a hold mid key-up has used its part (once per part, `tun_auto_want`),
+  so the operator's next key-up there gives no auto tune until the dial leaves the match's reach or the band
+  changes. test_tuner_glue forgets the part before that case (8853b8a67).
+- Tests on 6fdb040ba: test_tuner_glue 102 checks, test_tuner 1428, test_keygate_glue 23, test_tune_glue and
+  test_mainview: 0 failed. panelsim (`mainbuild.py --relays`): built, warnings 0. Firmware on 6fdb040ba (`tools/build-uhsdr.sh firmware-pmr171`): rc=0, errors=0, warnings=36, as before.
 
 ## Next
 
-firmware-pmr171 through `tools/build-uhsdr.sh` on the last commit, once no merge check runs.
+Aram's re-review of points 2, 4, 6 and 9; point 7 after the owner's answer to question 80.
