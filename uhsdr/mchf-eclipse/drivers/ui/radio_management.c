@@ -1585,7 +1585,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 #endif
             why = TXR_VU_UNKNOWN; // 57 to the links, its text on the screen
         }
-        else if (Pmr171TxCarrier_FmHiRefused(tune_new)) // tx-vu: FM from 17 MHz, a BK4819 direct value not known: its own reason
+        else if (Pmr171TxCarrier_FmHiRefused(tune_new)) // tx-vu: FM from the direct-FM edge (txsw_fm_hi_hz), a BK4819 direct value not known: its own reason
         {
             tx_ok = false;
             ts.ptt_req = false;
