@@ -109,7 +109,8 @@ int chanui_store_vfo(uint16_t idx, const struct chanui_vfo *v, const char name[C
     r.rx_mode = r.tx_mode = v->mode;
     r.tx_ctcss = v->tx_tone;
     r.rx_ctcss = v->rx_tone;
-    if (!was) r.flags &= ~CHAN_FLAG_SKIP;
+    if (!was) r.flags &= ~CHAN_FLAG_SKIP;            /* a new channel: not skipped */
+    r.flags &= ~CHAN_FLAG_TX_OFF;                    /* a save from the VFO: TX on (review-251 F7); the programmer's TX row keeps the user's */
     memcpy(r.name, name, CHAN_NAME_LEN);
     r.filter_path = v->filter < CHANUI_FILTER_PATHS ? v->filter : 0;
     uint8_t x[CHAN_EXT_SIZE], o[CHAN_EXT_SIZE];      /* the power; a new channel's extension starts clean */
@@ -244,6 +245,7 @@ int chanui_edit(uint16_t idx, uint8_t item, int delta)
     case CUI_I_TXTONE: r.tx_ctcss = (uint32_t)wrap((int)r.tx_ctcss + delta, MEMMAP_TONES + 1); break;
     case CUI_I_RXTONE: r.rx_ctcss = (uint32_t)wrap((int)r.rx_ctcss + delta, MEMMAP_TONES + 1); break;
     case CUI_I_SKIP:   r.flags ^= CHAN_FLAG_SKIP; break;
+    case CUI_I_TX:     r.flags ^= CHAN_FLAG_TX_OFF; break;   /* chan-txoff */
     case CUI_I_OFFSET: {
         int64_t off = (int64_t)r.tx_hz - r.rx_hz;
         for (int k = 0; k < (delta < 0 ? -delta : delta); k++) {
@@ -291,6 +293,8 @@ void chanui_init(struct chanui *u, uint16_t count)
     memset(u, 0, sizeof *u);
     u->count = count;
     u->scan_dir = 1;
+    u->on = CHANUI_ON_NONE;
+    u->scan_on = CHANUI_ON_NONE;
 }
 
 void chanui_set_vfo(struct chanui *u, const struct chanui_vfo *v) { u->vfo = *v; }
@@ -305,7 +309,7 @@ void chanui_scan_state(struct chanui *u, bool scanning, uint8_t stop, uint16_t m
 {
     u->scanning = scanning;
     u->last_stop = stop;
-    if (!scanning) u->scan_hz = 0;
+    if (!scanning) { u->scan_hz = 0; u->scan_on = CHANUI_ON_NONE; }
     if (mem != SCAN_NO_MEM && mem < u->count) u->cur = mem;
 }
 
@@ -506,7 +510,7 @@ enum chanui_act chanui_key(struct chanui *u, uint8_t key)
             chan_record_t r = *chan_get(u->cur);
             r.rx_hz = r.tx_hz = 0;
             memset(r.name, 0, CHAN_NAME_LEN);
-            r.flags &= ~CHAN_FLAG_SKIP;
+            r.flags &= ~(CHAN_FLAG_SKIP | CHAN_FLAG_TX_OFF);
             if (chan_write_record(u->cur, &r)) { u->state = CUI_MENU; return CUI_A_REFUSED; }
             if (u->list) { u->state = CUI_LIST; return CUI_A_DRAW; }
             const int n = chanui_next(u->cur, 1, u->count);
@@ -537,7 +541,7 @@ enum chanui_act chanui_turn(struct chanui *u, int delta)
 }
 
 /* ---- the screen ------------------------------------------------------------------------ */
-static const char *const item_names[CUI_ITEMS] = { "TX tone", "RX tone", "DCS", "Offset", "Power", "Skip",
+static const char *const item_names[CUI_ITEMS] = { "TX tone", "RX tone", "DCS", "Offset", "Power", "Skip", "TX",
                                                     "Name", "Clear", "Save over" };
 static const char *const power_names[CHANUI_POWERS + 1] = { "as VFO", "min", "low", "medium", "high", "full" };
 static const char *const stop_names[] = { "", "key", "PTT", "signal", "no channels" };
@@ -574,6 +578,7 @@ static void value_text(uint16_t idx, uint8_t item, char *b, size_t n)
         break;
     }
     case CUI_I_SKIP:  snprintf(b, n, "%s", (r->flags & CHAN_FLAG_SKIP) ? "yes" : "no"); break;
+    case CUI_I_TX:    snprintf(b, n, "%s", (r->flags & CHAN_FLAG_TX_OFF) ? "off" : "on"); break;
     case CUI_I_NAME:  snprintf(b, n, "%.12s", r->name); break;
     default: break;
     }
@@ -617,9 +622,9 @@ uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE
         uint8_t e[CHAN_EXT_SIZE];
         ext_read(u->cur, e);
         name_of(u->cur, nm);
-        snprintf(t, sizeof t, "%s%-12s%s%s%s%s%s%s%s", u->scanning ? "SCAN " : "", nm,
+        snprintf(t, sizeof t, "%s%-12s%s%s%s%s%s%s%s%s", u->scanning ? "SCAN " : "", nm,
                  r->tx_hz && r->tx_hz != r->rx_hz ? " SPL" : "", r->tx_ctcss || r->rx_ctcss ? " TON" : "",
-                 e[CHANUI_EXT_DCS] ? " DCS" : "", (r->flags & CHAN_FLAG_SKIP) ? " SKP" : "",
+                 e[CHANUI_EXT_DCS] ? " DCS" : "", (r->flags & CHAN_FLAG_SKIP) ? " SKP" : "", (r->flags & CHAN_FLAG_TX_OFF) ? " TXOFF" : "",
                  r->_pre[0x26] ? " DMR" : "", *stop ? " stop: " : "", stop);
         if (u->scanning) colour = CUI_C_SCAN;
         break;
@@ -695,4 +700,48 @@ void chanui_list_row(uint16_t idx, struct chanui_row *w)
     else if (e[CHANUI_EXT_DCS]) w->marks[0] = 'D';
     if (r->tx_hz && r->tx_hz != r->rx_hz) w->marks[2] = 'S';
     if (r->flags & CHAN_FLAG_SKIP) w->marks[4] = 'K';
+}
+
+/* chan-txoff (chanui.h) */
+void chanui_set_on(struct chanui *u, uint16_t idx) { u->on = idx < u->count ? idx : CHANUI_ON_NONE; }
+void chanui_scan_on(struct chanui *u, uint16_t idx) { u->scan_on = idx < u->count ? idx : CHANUI_ON_NONE; }
+bool chanui_freq_moved(struct chanui *u, uint32_t from_hz, uint32_t to_hz)
+{
+    if (u->scanning || from_hz == to_hz) return false;   /* recall-keyed-8: `on` is the glue's apply's own */
+    /* review-251b R11 (the owner, 21 Dec 2026): channel mode, its menu, pick, name entry or list with it, gives way
+     * to VFO mode at the new frequency, as A/B leaves it; a list opened from the VFO stays up */
+    if (u->list ? u->list_from != CUI_CHAN : u->state == CUI_VFO) return false;
+    if (u->list) { u->list = 0; u->cur = u->list_back; }
+    u->renaming = 0;
+    u->confirm = 0;
+    u->state = CUI_VFO;
+    return true;
+}
+
+static bool row_off(const struct chanui *u, uint16_t i)
+{
+    return i < u->count && chanui_in_use(i) && (chan_get(i)->flags & CHAN_FLAG_TX_OFF) != 0;
+}
+bool chanui_tx_off(const struct chanui *u) { return row_off(u, u->on) || (u->scanning && row_off(u, u->scan_on)); }
+
+uint16_t chanui_gone(struct chanui *u)
+{
+    if (u->state == CUI_VFO || (u->list && u->list_from != CUI_CHAN)) return CHANUI_ON_NONE;
+    if (u->list) {   /* review-260f 7: the list from channel mode: the channel in use moves on as without the list */
+        const int n = chanui_next(u->list_back, 1, u->count);
+        if (n >= 0) { u->list_back = (uint16_t)n; return u->list_back; }
+        u->list = 0;                                 /* none left: VFO mode, as the list's own Clear leaves it */
+        u->cur = u->list_back;
+        u->renaming = 0;
+        u->confirm = 0;
+        u->state = CUI_VFO;
+        return CHANUI_ON_NONE;
+    }
+    u->renaming = 0;
+    u->confirm = 0;
+    const int n = chanui_next(u->cur, 1, u->count);
+    if (n < 0) { u->state = CUI_VFO; return CHANUI_ON_NONE; }
+    u->cur = (uint16_t)n;
+    u->state = CUI_CHAN;
+    return u->cur;
 }

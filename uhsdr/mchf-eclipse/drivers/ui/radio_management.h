@@ -358,6 +358,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
 uint32_t RadioManagement_Dial2TuneFrequency(const uint32_t dial_freq, uint8_t txrx_mode);
 #ifdef PMR171_BOARD
 void RadioManagement_SetHWFiltersForTune(uint32_t tune_freq);   // the band filters for a tune frequency (Hop off)
+extern float pmr171_pf_cap;   // recall-follow-3: the drive factor's cap around SetPowerLevel, negative none
 #endif
 void RadioManagement_HandlePttOnOff(void);
 void RadioManagement_MuteTemporarilyRxAudio(void);

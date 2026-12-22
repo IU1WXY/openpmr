@@ -45,6 +45,10 @@ static int RadioManagement_SetPowerStep(uint8_t st) { set_step = st; return 0; }
 static void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t l) { (void)b; (void)l; }
 static void Pmr171UiKeys_TuneBand(uint32_t hz) { tune_calls++; tuned_hz = hz; }   /* the band move; df.tune_new not set here */
 
+static int moved_calls;
+static uint32_t moved_from, moved_to;
+static void Pmr171ChanUi_FreqMoved(uint32_t from, uint32_t to) { moved_calls++; moved_from = from; moved_to = to; }
+
 #include SETSTATE
 
 int main(void)
@@ -59,6 +63,10 @@ int main(void)
     CHECK(set_state(&m, 1));
     CHECK(tune_calls == 1 && tuned_hz == 14360000u);       /* through the band move */
     CHECK(df.tune_new == 3573000u);                         /* not the dial alone */
+    CHECK(moved_calls == 1 && moved_from == 3573000u && moved_to == 14360000u);   /* review-251b R1: a real move */
+    moved_calls = 0; tune_calls = 0; m.u.state_set.v.rx_hz = 3573000u;           /* the frequency it is on */
+    CHECK(set_state(&m, 5) && moved_calls == 1 && moved_from == 3573000u && moved_to == 3573000u);
+    tune_calls = 0; m.u.state_set.v.rx_hz = 14360000u;
 
     tune_calls = 0;                                         /* keyed: refused, nothing moves */
     port0.ctl.busy = 1;
