@@ -250,13 +250,17 @@ static void test_js8(void)
     pass(31000);
     CHECK(requests == r0, "the reply is not retried");
     in_ctl[1] = 1;
-    /* trip-beacons: a trip turns the automatic replies off and says why; a query then sends nothing; on again
-     * from the link, it answers. A refusal noted, and a reply's own key-up refused, the same. */
+    /* trip-beacons, q118-own-trip: a trip of a reply's own key-up turns the automatic replies off and says why; a
+     * query then sends nothing; on again from the link, it answers. A reply's own key-up refused the same (below). */
+    r0 = requests;
+    auto_reply("K1ABC SNR?", now_ms);
+    CHECK(RUN.autoreply && until_keyed(16000) && requests == r0 + 1, "a reply keyed");
     pmr171_txpr_trip_last = TXPR_VSWR_HIGH;
     pmr171_txpr_trip_count++;
+    ts.txrx_mode = TRX_MODE_RX;                   /* the protection takes TX down */
     pass(10);
     const char *ws = txr_text(txr_from_txpr(TXPR_VSWR_HIGH)), *ao = Pmr171Js8_AutoStop();
-    CHECK(auto_bits == 0 && ws[0] && ao && strcmp(ao, ws) == 0, "a trip: automatic replies off, told (%s)", ao ? ao : "-");
+    CHECK(auto_bits == 0 && ws[0] && ao && strcmp(ao, ws) == 0, "the reply's trip: automatic replies off, told (%s)", ao ? ao : "-");
     r0 = requests;
     auto_reply("K1ABC SNR?", now_ms);
     pass(31000);
@@ -268,16 +272,38 @@ static void test_js8(void)
     pass(10);
     in_ctl[1] = 1;
     CHECK(ts.txrx_mode == TRX_MODE_RX && auto_bits == 0x01, "the link's loss ends the reply, not the setting");
+    /* q118-own-trip: a trip or a refusal of another source's key-up (the mic, TUNE, CAT, the link, another app), CAT's
+     * idle unkey, a trip while a reply waits for its slot, a refusal while a reply is on the air and the link's own
+     * JS8 send refused leave them on */
+    pmr171_txpr_trip_count++;                     /* the mic or TUNE tripped */
+    pass(10);
     pmr171_txr_last = TXR_TX_LOCK;
-    pmr171_txr_count++;
+    pmr171_txr_count++;                           /* a CAT or link key-up refused */
+    pass(10);
+    pmr171_txr_count++;                           /* CAT's idle unkey, noted as a refusal */
     pass(10);
     ao = Pmr171Js8_AutoStop();
-    CHECK(auto_bits == 0 && ao && strcmp(ao, txr_text(TXR_TX_LOCK)) == 0, "a refusal: automatic replies off, told");
+    CHECK(auto_bits == 0x01 && !ao, "trips and refusals of other key-ups, CAT's idle unkey: still on (%s)", ao ? ao : "-");
     r0 = requests;
     auto_reply("K1ABC SNR?", now_ms);
-    pass(31000);
-    CHECK(RUN.run == JS8R_IDLE && requests == r0, "a refusal: a query after it sends nothing");
-    CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0 && auto_bits == 0x01, "on again");
+    CHECK(RUN.run == JS8R_WAIT && RUN.autoreply, "a reply waits for its slot");
+    pmr171_txpr_trip_count++;
+    pass(10);
+    CHECK(RUN.run != JS8R_IDLE && auto_bits == 0x01, "a trip while it waits: the reply still waits (run %d, stop %d)", RUN.run, RUN.stop);
+    CHECK(until_keyed(16000) && requests == r0 + 1 && RUN.autoreply, "and keys in its slot");
+    pmr171_txr_count++;                           /* another source's key-up refused while the reply is on the air */
+    pass(10);
+    CHECK(RUN.run != JS8R_IDLE && auto_bits == 0x01 && !Pmr171Js8_AutoStop(), "a refusal on another key-up while it sends: still on");
+    in_ctl[1] = 0;
+    pass(10);
+    in_ctl[1] = 1;
+    ts.tx_disable = 1;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == 0, "a link send with TX disabled, the replies on");
+    for (int t = 0; t < 31000 && RUN.run != JS8R_IDLE; t += 10) pass(10);
+    pass(10);
+    ts.tx_disable = 0;
+    ao = Pmr171Js8_AutoStop();
+    CHECK(RUN.stop == JS8R_S_REFUSED && auto_bits == 0x01 && !ao, "the link's own send refused: still on (%s)", ao ? ao : "-");
     ts.tx_disable = 1;
     auto_reply("K1ABC SNR?", now_ms);
     CHECK(RUN.run != JS8R_IDLE, "a reply started with TX disabled");
@@ -292,17 +318,6 @@ static void test_js8(void)
     pass(31000);
     CHECK(RUN.run == JS8R_IDLE && requests == r0, "refused: a query after it sends nothing");
     CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0 && auto_bits == 0x01, "on again");
-    /* fix-349 (L1): a reply already waiting for its slot when a trip comes stops with the replies: no key-up from it */
-    r0 = requests;
-    auto_reply("K1ABC SNR?", now_ms);
-    CHECK(RUN.run != JS8R_IDLE && RUN.autoreply, "a reply waits for its slot");
-    pmr171_txpr_trip_last = TXPR_VSWR_HIGH;
-    pmr171_txpr_trip_count++;
-    pass(10);
-    CHECK(RUN.run == JS8R_IDLE && RUN.stop == JS8R_S_ENDED && auto_bits == 0,
-          "a trip: the waiting reply stops too (run %d, stop %d)", RUN.run, RUN.stop);
-    pass(31000);
-    CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "a trip: no key-up from the waiting reply (%d)", requests - r0);
     /* fix-349-2 (L2): turned on right after a link send ended refused, before the next check: not read as a drop */
     ts.tx_disable = 1;
     CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == 0, "a link send with TX disabled");

@@ -459,26 +459,34 @@ int main(void)
     CHECK(until_keyed(61000) && requests == rtb2 + 2, "on again: the next at its interval");
     pass(1500);
 
-    /* fix-349 (L2): a trip or a refused key-up from another source between beacons turns the beacon off too */
+    /* q118-own-trip: only the beacon's own key-up stops it. A trip or a refusal of another source's key-up
+     * between beacons (the mic, TUNE, CAT, the link, another app) and CAT's idle unkey (noted as a refusal)
+     * leave it on, and the next beacon keys at its interval; a refusal noted on another key-up while a
+     * beacon is on the air leaves it on too. */
+    const int rtb3 = requests;
     pmr171_txpr_trip_last = TXPR_VSWR_HIGH;
     pmr171_txpr_trip_count++;                     /* the mic keyed into a fault and tripped, between beacons */
     pass(20);
-    CHECK(!Pmr171Aprs_Holding() && pmr171_aprs_int == 0 && Pmr171Aprs_BeaconStop() && strcmp(Pmr171Aprs_BeaconStop(), ws) == 0,
-          "a trip on another key-up: the beacon off, told (%s)", Pmr171Aprs_BeaconStop() ? Pmr171Aprs_BeaconStop() : "-");
-    const int rtb3 = requests;
-    pass(130000);
-    CHECK(requests == rtb3, "a trip on another key-up: no key-up asked in 130 s (%d)", requests - rtb3);
-    pmr171_aprs_int = 1;
+    CHECK(pmr171_aprs_int == 1 && Pmr171Aprs_BeaconStop() == NULL, "a trip on another key-up: the beacon stays on (%s)",
+          Pmr171Aprs_BeaconStop() ? Pmr171Aprs_BeaconStop() : "-");
+    pmr171_txpr_trip_count++;                     /* TUNE tripped */
     pass(20);
-    CHECK(pmr171_aprs_int == 1 && Pmr171Aprs_BeaconStop() == NULL, "on again: the trip before it isn't counted");
     pmr171_txr_last = TXR_TX_LOCK;
-    pmr171_txr_count++;                           /* a CAT key-up refused, between beacons */
+    pmr171_txr_count++;                           /* a CAT key-up refused */
     pass(20);
-    CHECK(pmr171_aprs_int == 0 && Pmr171Aprs_BeaconStop() && strcmp(Pmr171Aprs_BeaconStop(), txr_text(TXR_TX_LOCK)) == 0,
-          "a refusal on another key-up: the beacon off, told");
-    const int rtb4 = requests;
-    pass(130000);
-    CHECK(requests == rtb4, "a refusal on another key-up: no key-up asked in 130 s (%d)", requests - rtb4);
+    pmr171_txr_count++;                           /* a link's key-up refused */
+    pass(20);
+    pmr171_txr_count++;                           /* CAT's idle unkey, noted as a refusal */
+    pass(20);
+    CHECK(pmr171_aprs_int == 1 && Pmr171Aprs_BeaconStop() == NULL, "refusals and CAT's idle unkey on other key-ups: the beacon stays on");
+    fresh();
+    CHECK(until_keyed(61000) && why == W_BEACON && requests == rtb3 + 1, "the next beacon keys at its interval (%d)", requests - rtb3);
+    pmr171_txr_count++;                           /* another source's key-up refused while the beacon is on the air */
+    pass(1500);
+    CHECK(last_stop == APRS_S_DONE && pmr171_aprs_int == 1 && Pmr171Aprs_BeaconStop() == NULL,
+          "a refusal on another key-up during a beacon: sent, the beacon stays on (stop %d)", last_stop);
+    CHECK(until_keyed(61000) && requests == rtb3 + 2, "and the next keys too");
+    pass(1500);
 #endif
     printf("test_aprs_glue: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
