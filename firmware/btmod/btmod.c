@@ -365,8 +365,10 @@ static void mic_frame(bt_t *b, uint8_t v, uint32_t now)
 #ifdef PMR171_RX_ONLY
         (void)now;             /* the receive-only image: no prompt, no key-up */
 #else
-        if (b->ops->tx_check(b->ops->u) != 0)
-            return;            /* TX Lock or the TX range: nothing to ask */
+        if (b->ops->tx_check(b->ops->u) != 0) {
+            b->need_rel = 1;   /* TX Lock or the TX range: nothing to ask, and a held mic keys */
+            return;            /* only after a release, as after a trip (review-348 medium 1) */
+        }
         if (b->mic_ok == BT_MIC_ALLOWED) {
             b->keyed = 1;
             b->saw_tx = 0;
