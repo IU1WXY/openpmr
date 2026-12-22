@@ -48,7 +48,10 @@ uint8_t RadioManagement_PowerStepSet(void) { return 0; }   /* UHSDR levels: a tu
 bool Board_PttDahLinePressed(void) { return false; }
 static int dit;   /* Aram's review of #233, point 1: the dit paddle's line */
 bool Board_DitLinePressed(void) { return dit != 0; }
-bool CatDriver_CatPttActive(void) { return false; }
+static int cat_ptt;   /* Aram's review of #233, point 4: CAT's PTT, a hold that can appear mid key-up */
+bool CatDriver_CatPttActive(void) { return cat_ptt != 0; }
+static uint8_t keyup_by = TXSW_BY_LINE;   /* point 2: the tag radio_management.c latched at the key-up */
+uint8_t RadioManagement_KeyUpBy(void) { return keyup_by; }
 int32_t Pmr171UiKeys_XitHz(void) { return xit; }
 int32_t Pmr171TxCarrier_CwOffset(uint32_t hz) { (void)hz; return cw_off; }
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tune-fm28 (master): no FM from 28 MHz here */
@@ -196,7 +199,8 @@ static void reset(int sp)
     df.tune_new = rx_dial;
     chk_n = keyups = 0; chk_hz = chk_all = keyed_hz = refuse_hz = 0;
     refuse_n = refusals = 0;
-    dit = 0;
+    dit = cat_ptt = 0;
+    keyup_by = TXSW_BY_LINE;
     pmr171_tuner_auto = PMR171_TUNER_AUTO_OFF;
     pmr171_tuner_on = 0;
     /* the glue's own state from the scenario before */
@@ -204,6 +208,28 @@ static void reset(int sp)
     last_on = 0xFF; last_band = TUN_NO_BAND; end_res = TUN_RES_NONE;
     Pmr171Tuner_LoadMatches();
     for (unsigned k = 0; k < 5u; k++) tick();
+}
+/* Aram's review of #233, point 4: auto tune through the tick, with auto on (reset() turns it off): the tuner on,
+ * Auto tune at SWR 2.0 (the default), the key-up tagged by */
+static void auto_reset(uint8_t by)
+{
+    reset(0);
+    pmr171_tuner_auto = PMR171_TUNER_AUTO_DEFAULT;
+    pmr171_tuner_on = 1;
+    keyup_by = by;
+    for (unsigned k = 0; k < 5u; k++) tick();   /* the receive ticks take the setting (cfg_now) */
+}
+static void auto_tx(float swr, unsigned reads)   /* a normal key-up (not the tune's): reads readings at swr */
+{
+    ts.txrx_mode = TRX_MODE_TX;
+    ts.tune = 0;
+    for (unsigned i = 0; i < reads; i++) { feed(swr); tick(); }
+}
+static int auto_unkey(void)   /* the unkey, then up to 200 receive ticks: 1 when an auto tune started */
+{
+    ts.txrx_mode = TRX_MODE_RX;
+    for (unsigned k = 0; k < 200u && !pend_start && !tuning; k++) tick();
+    return pend_start || tuning;
 }
 static uint32_t want_hz(void) { return (split ? tx_dial : rx_dial) + (uint32_t)xit + (uint32_t)cw_off; }
 
@@ -425,6 +451,54 @@ int main(void)
     tick();
     dit = 0;
     CHECK(keyups == 0u && !Pmr171Tuner_Busy() && end_res_now(NULL, NULL) == TUN_RES_PTT, "the dit paddle: PTT");
+
+    /* Aram's review of #233, points 2 and 4: only the operator's own lines (the mic's PTT line, the paddle) arm an
+     * auto tune; any other key-up's tag, a future Request_TxOn caller's included (OTHER), never does */
+    {
+        char m[96];
+        const uint8_t op[2] = { TXSW_BY_LINE, TXSW_BY_PADDLE };
+        const char *const opn[2] = { "the PTT line", "the paddle" };
+        for (unsigned k = 0; k < 2u; k++) {
+            auto_reset(op[k]);
+            auto_tx(3.0f, 6u);
+            snprintf(m, sizeof m, "%s at SWR 3: auto_pend set", opn[k]);
+            CHECK(auto_pend, m);
+            snprintf(m, sizeof m, "%s at SWR 3: an auto tune after the unkey", opn[k]);
+            CHECK(auto_unkey(), m);
+        }
+        const uint8_t held[4] = { TXSW_BY_OTHER, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_TUNE };
+        const char *const hn[4] = { "another caller (OTHER)", "CAT", "VOX", "TUNE" };
+        for (unsigned k = 0; k < 4u; k++) {
+            auto_reset(held[k]);
+            auto_tx(3.0f, 6u);
+            snprintf(m, sizeof m, "%s at SWR 3: auto_pend not set", hn[k]);
+            CHECK(!auto_pend, m);
+            snprintf(m, sizeof m, "%s at SWR 3: no auto tune after the unkey", hn[k]);
+            CHECK(!auto_unkey() && keyups == 0u, m);
+        }
+        /* a hold that appears mid key-up (CAT's PTT) drops auto_pend, and the rest of that key-up stays held */
+        auto_reset(TXSW_BY_LINE);
+        auto_tx(3.0f, 6u);
+        CHECK(auto_pend, "the PTT line at SWR 3: auto_pend set");
+        cat_ptt = 1;
+        tick();
+        CHECK(!auto_pend, "CAT's PTT mid key-up: auto_pend dropped");
+        cat_ptt = 0;
+        auto_tx(3.0f, 6u);
+        CHECK(!auto_pend, "CAT's PTT gone: the rest of that key-up still held");
+        CHECK(!auto_unkey() && keyups == 0u, "a hold mid key-up: no auto tune after the unkey");
+        /* the next operator key-up arms again */
+        auto_tx(3.0f, 6u);
+        CHECK(auto_pend && auto_unkey(), "the next key-up from the PTT line: an auto tune");
+    }
+    /* point 6: the strip's T shows auto tune armed (Pmr171Tuner_AutoArmed): the tuner on and Auto tune at SWR not off */
+    auto_reset(TXSW_BY_LINE);
+    CHECK(Pmr171Tuner_AutoArmed(), "the tuner on, auto at SWR 2.0: armed");
+    pmr171_tuner_auto = PMR171_TUNER_AUTO_OFF;
+    CHECK(!Pmr171Tuner_AutoArmed(), "Auto tune at SWR off: not armed");
+    pmr171_tuner_auto = PMR171_TUNER_AUTO_DEFAULT;
+    pmr171_tuner_on = 0;
+    CHECK(!Pmr171Tuner_AutoArmed(), "the tuner off: not armed");
 
     printf("tuner glue: %d checks, %d failed\n", checks, failed);
     return failed != 0;

@@ -16,6 +16,7 @@
 #include "txprotect.h"
 #include "txpolicy.h"
 #include "oproto.h"
+#include "txswitch.h"
 
 _Static_assert(OPROTO_TUNER_END_MAX == TUN_RES_COUNT - 1, "TUNER_STATE's end reason: every tun_result_t, no more");
 
@@ -55,6 +56,8 @@ static int Pmr171CwText_Busy(void) { return cwtext_on; }
 static _Bool Pmr171Olivia_Keyed(void) { return olivia_on; }
 static int Pmr171Aprs_Holding(void) { return aprs_on; }
 static int Pmr171Keyer_Holding(void) { return keyer_on; }   /* refusal-ends-tune (review 2, L3): the voice keyer's clip */
+static uint8_t keyup_by = TXSW_BY_LINE;   /* Aram's review of #233, point 2: the tag radio_management.c latched */
+static uint8_t RadioManagement_KeyUpBy(void) { return keyup_by; }
 enum { DEMOD_USB = 1, DEMOD_DIGI = 7, TX_AUDIO_MIC = 0, TX_AUDIO_DIG = 3, TX_AUDIO_DIGIQ = 4 };   /* test values */
 #include HELD
 static int CwGen_SenderBusy(void) { return 0; }
@@ -351,6 +354,18 @@ int main(void)
     ts.tx_audio_source = TX_AUDIO_DIGIQ;
     CHECK(auto_source_held(), "the computer's IQ: held");
     ts.tx_audio_source = TX_AUDIO_MIC;
+    /* Aram's review of #233, point 2: the key-up's tag, latched at the key-up: only LINE and PADDLE arm */
+    {
+        const uint8_t by[6] = { TXSW_BY_LINE, TXSW_BY_PADDLE, TXSW_BY_OTHER, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_TUNE };
+        const char *const nm[6] = { "the PTT line", "the paddle", "another caller (OTHER)", "CAT", "VOX", "TUNE" };
+        for (int k = 0; k < 6; k++) {
+            keyup_by = by[k];
+            CHECK(auto_source_held() == (k >= 2), "%s: %s", nm[k], k >= 2 ? "held" : "not held");
+        }
+        keyup_by = 0xffu;
+        CHECK(auto_source_held(), "a tag not known: held");
+        keyup_by = TXSW_BY_LINE;
+    }
     test_save();
     test_rly_begin();
     printf("test_tune_glue: %d failed\n", fails);
