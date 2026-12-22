@@ -3749,7 +3749,13 @@ static void UiDriver_ChangeBand(bool is_up)
 		    }
 		}
 
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+		const uint32_t chan_from = df.tune_new;
+#endif
 		UiDriver_SelectBandMemory(vfo_sel, new_band_index);
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+		Pmr171ChanUi_FreqMoved(chan_from, df.tune_new); // review-251b R2: a band key
+#endif
 	}
 }
 
@@ -3778,7 +3784,11 @@ static bool UiDriver_CheckFrequencyEncoder()
 			UiDriver_LcdBlankingStartTimer();
 			if (ts.txrx_mode == TRX_MODE_RX && ks.button_just_pressed == false && ts.frequency_lock == false)
 			{
-				df.tune_new = Pmr171Tune_Steps(df.tune_new, link_steps, df.tuning_step);
+				const uint32_t to = Pmr171Tune_Steps(df.tune_new, link_steps, df.tuning_step);
+#if defined(PMR171_CAT)
+				Pmr171ChanUi_FreqMoved(df.tune_new, to);   // chan-txoff (review-251b R1): the dial's frequency, a real move only
+#endif
+				df.tune_new = to;
 				retval = true;
 			}
 			else if (ts.txrx_mode != TRX_MODE_RX) pmr171_linkdiag.drop_tx++;   // encoder-first: why it moved nothing
@@ -3902,6 +3912,7 @@ static bool UiDriver_CheckFrequencyEncoder()
 		// Finally convert to frequency incr/decr
 
 #ifdef PMR171_BOARD
+		const uint32_t chan_from = df.tune_new; // review-251b R2: the knob's move, checked below
 		// stops at the receive limits instead of wrapping below 0
 		// dial-own: every detent of the read (UiDriverEncoderRead gives USE_DETENTED_VALUE
 		// counts a detent), not one step a read: a long pass held several
@@ -3927,6 +3938,9 @@ static bool UiDriver_CheckFrequencyEncoder()
 		{
 			df.tune_new = enc_multiplier*df.tuning_step * div((df.tune_new),enc_multiplier*df.tuning_step).quot;    // keep last digit to zero
 		}
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+		Pmr171ChanUi_FreqMoved(chan_from, df.tune_new); // review-251b R2: the knob, as the link's turn
+#endif
 
 		retval = true;
 	}

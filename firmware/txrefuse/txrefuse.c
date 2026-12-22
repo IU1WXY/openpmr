@@ -56,6 +56,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_PATH_MISMATCH]   = { "TX off: band filter not set", 1 },
     [TXR_TUNER_WAIT]      = { "TX off: tuner relays busy", 1 },
     [TXR_TUNER_RELAYS]    = { "TX off: tuner relays unknown", 1 },
+    [TXR_CHAN_TX_OFF]     = { "TX off: set off for channel", 1 },
     [TXR_PA_DUTY]         = { "TX off: duty limit, PA cooling", 0 },
 };
 
@@ -68,7 +69,7 @@ txr_reason_t txr_from_txpr(txpr_reason_t r)
 {
     if (r > TXPR_OK && r <= TXPR_WATT_HIGH)
         return (txr_reason_t)(TXR_VSWR_HIGH + (int)r - 1);
-    return r == TXPR_PA_DUTY ? TXR_PA_DUTY : TXR_NONE;   /* pa-derate: 33-47 are full, so it takes 64 */
+    return r == TXPR_PA_DUTY ? TXR_PA_DUTY : TXR_NONE;   /* pa-derate: 33-47 are full, so it takes 65 */
 }
 
 const char *txr_text(txr_reason_t r)

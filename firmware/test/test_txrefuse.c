@@ -52,7 +52,7 @@ int main(void)
         CHECK(!txr_screen(r));
     }
     /* pa-derate: the duty budget's refusal, 64, the protection's strip shows "NO TX: DUTY LIMIT, PA COOLING" */
-    CHECK(txr_from_txpr(TXPR_PA_DUTY) == TXR_PA_DUTY && txr_wire(TXR_PA_DUTY) == 64 && !txr_screen(TXR_PA_DUTY));
+    CHECK(txr_from_txpr(TXPR_PA_DUTY) == TXR_PA_DUTY && txr_wire(TXR_PA_DUTY) == 65 && !txr_screen(TXR_PA_DUTY));
     CHECK(!strcmp(txr_text(TXR_PA_DUTY), "TX off: duty limit, PA cooling"));
     CHECK(txr_from_txpr(TXPR_TOT) == TXR_TOT && txr_from_txpr(TXPR_NO_SWR) == TXR_NO_SWR);
     /* txswitch's refusal: 45 on the wire, the protection's strip shows "NO TX: TX VALUES NOT KNOWN" */
@@ -88,6 +88,7 @@ int main(void)
     CHECK(txr_wire(TXR_PWR_CAL_UNKNOWN) == 59 && !strcmp(txr_text(TXR_PWR_CAL_UNKNOWN), "TX off: meter cal not known"));
     /* dead-settings: CW practice on: 60, its own text */
     CHECK(txr_wire(TXR_PRACTICE) == 60 && !strcmp(txr_text(TXR_PRACTICE), "TX off: CW practice"));
+    CHECK(txr_wire(TXR_CHAN_TX_OFF) == 64 && !strcmp(txr_text(TXR_CHAN_TX_OFF), "TX off: set off for channel") && txr_screen(TXR_CHAN_TX_OFF));
     CHECK(txr_wire(TXR_TUNER_WAIT) == 62 && !strcmp(txr_text(TXR_TUNER_WAIT), "TX off: tuner relays busy") && txr_screen(TXR_TUNER_WAIT));
     CHECK(txr_wire(TXR_PATH_MISMATCH) == 61 && !strcmp(txr_text(TXR_PATH_MISMATCH), "TX off: band filter not set"));
     printf("test_txrefuse: %s\n", fails ? "FAIL" : "ok");
