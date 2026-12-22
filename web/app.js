@@ -123,12 +123,12 @@
     startTicker(); // the keep-alive: the radio closes a session that sends nothing for 5 s
     session.on('state', s => { state = s; showState(); })
       .on('meters', showMeters)
-      .on('txstate', showTxState)
+      .on('txstate', f => { showTxState(f); txHub.keyed(); })
       .on('spectrum', f => { spectrum = f; drawSpectrum(f); addWaterfallRow(f); if (window.pmrMarks) window.pmrMarks.frame(f); })
       .on('access', showAccess)
       .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); })
       .on('ptt', showPtt)
-      .on('text', cwText)
+      .on('tuner', f => txHub.report('tune', f.state === 2))
       .on('drops', showDrops)
       .on('crypt', showSecure)
       .on('hop', showSecure)
@@ -193,13 +193,15 @@
   let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
   window.pmrApp = { reconnect, session: () => session, why: () => quietWhy };
   function closed(why) {
+    txHub.lost();   // a stop sent and not confirmed: the ends the close brings don't confirm it
+    for (const id of ['ptt', 'tune', 'remote']) txHub.report(id, false);
     const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin below
     stopTicker();
     ui.drops.textContent = ''; ui.drops.hidden = true;
     ui.secure.textContent = ''; ui.secure.hidden = true;
+    ui['ptt-why'].textContent = '';   // nav-stop: cleared first, so each sender's "ended" line stays: a lost link ends no send silently
     if (window.pmrViews) window.pmrViews.closed();
-    showPttButton(false);
-    ui['ptt-why'].textContent = '';
+    showPttButton();
     ui.connect.hidden = ui.demo.hidden = false;
     ui.disconnect.hidden = true;
     chLink(null);
@@ -253,8 +255,9 @@
     if (ui.sideband.options.length < 2) ui.sideband.disabled = true;   // AM and FM: no sideband to pick
     S.dock(document.body, on);   // app-strip: the notices folded while control is held
     S.refresh(document);   // nav-strip: the phone's Mode, Filter and Power buttons show what the controls hold
-    ui.ptt.disabled = !(on && session.has(O.Cap.PTT));
+    ui.ptt.disabled = !(on && session.has(O.Cap.PTT)) && !txHub.sending();   // the one stop needs no control
     cwEnable();
+    if (window.PmrScreen && state) window.PmrScreen.state(state);   // dash-screen: the dial, VFO, split and status line
   }
   function showState() {
     if (!state) return;
@@ -267,11 +270,12 @@
     list.sort((a, b) => a - b);
     ui.filter.replaceChildren(...list.map(hz => new Option(hz >= 1000 ? (hz / 1000) + ' kHz' : hz + ' Hz', hz)));
     ui.filter.value = state.filter_hz;
-    powerSteps = state.power_step > 0; // power-steps: the PMR-171's step 1-25, never watts
+    powerSteps = state.power_step > 0; // power-steps: the PMR-171's step 1-30, never watts
     const pl = document.getElementById('power-label');
-    if (pl) pl.textContent = powerSteps ? 'Power step, 1-25' : 'Power, W';
-    ui.power.min = powerSteps ? 1 : 0.1; ui.power.max = powerSteps ? 25 : 20; ui.power.step = powerSteps ? 1 : 0.5;
+    if (pl) pl.textContent = powerSteps ? 'Power step, 1-' + O.stepTop(state, state.mode === 5) : 'Power, W';
+    ui.power.min = powerSteps ? 1 : 0.1; ui.power.max = powerSteps ? O.stepTop(state, state.mode === 5) : 20; ui.power.step = powerSteps ? 1 : 0.5;
     if (document.activeElement !== ui.power) ui.power.value = powerSteps ? String(state.power_step) : (state.power_dw / 10).toFixed(1);
+    ui.power.style.color = powerSteps && O.powerStepRed(state.power_step, O.stepStock(state)) ? 'var(--tx)' : ''; // steps-30: red above the stock's top, as the radio draws it
     enableControls();
   }
   // Settings go one request at a time; a newer wish replaces an older one still waiting.
@@ -310,7 +314,7 @@
   ui.freq.addEventListener('blur', showState);
   ui.filter.onchange = () => setState({ filter_hz: +ui.filter.value });
   ui.power.onchange = () => {
-    if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= 25) setState({ power_step: n }); return; } // power-steps
+    if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= O.stepTop(state, state.mode === 5)) setState({ power_step: n }); return; } // power-steps, steps-30
     const w = parseFloat(ui.power.value); if (w > 0) setState({ power_dw: Math.round(w * 10) });
   };
   window.pmrTune = { may: () => !!control(), set: f => setState(f), now: () => (state ? { hz: state.rx_hz, mode: state.mode } : null) };   // spots and tune links (spots-ui.js): only with control, never PTT
@@ -326,6 +330,7 @@
     ui['m-swr'].textContent = m.swr_x100 ? (m.swr_x100 / 100).toFixed(2) : '–';
     ui['m-bat'].textContent = (m.battery_mv / 1000).toFixed(2) + ' V';
     ui['m-pa'].textContent = (m.pa_temp_x10 / 10).toFixed(1) + ' °C';
+    if (window.PmrScreen) window.PmrScreen.meters(m);   // dash-screen: the S-meter, Forward and SWR, the battery
   }
 
   // power-limit: the TX panel, filled from TX_STATE while keyed; hidden 1 s after the last one
@@ -338,7 +343,7 @@
     }));
     t.hidden = false;
     clearTimeout(txStateTimer);
-    txStateTimer = setTimeout(() => { t.hidden = true; }, 1000);
+    txStateTimer = setTimeout(() => { t.hidden = true; txHub.unkeyed(); }, 1000);
   }
 
   // --- spectrum and waterfall ----------------------------------------------------------------------------
@@ -437,31 +442,61 @@
     }
   }
   function stopTicker() { if (ticker) { ticker.stop(); ticker = null; } }
-  function showPttButton(on) {
+  // nav-stop: the button is the one stop (txstop.js). Every sender reports there; while any sends the button is red,
+  // names it and stops it on a click or Esc. Held PTT still stops on release.
+  const txHub = window.pmrTxStop;
+  function showPttButton() {
+    const on = txHub.sending();
     ui.ptt.classList.toggle('on', on);
     ui.ptt.setAttribute('aria-pressed', String(on));
-    ui.ptt.textContent = on ? 'Transmitting. Release to stop' : 'Hold to transmit';
+    ui.ptt.textContent = txHub.label();
+    if (on) ui.ptt.disabled = false;
+    else if (session) ui.ptt.disabled = !(control() && session.has(O.Cap.PTT));
+    const said = txHub.take();
+    if (said) ui['ptt-why'].textContent = said;
   }
+  txHub.listen(showPttButton).source('ptt', () => { releasePtt(); return true; });
+  function oneStop() { txHub.stop(); releasePtt(); }
+  // a press while something other than held PTT sends is a stop, never a key-up. The CW queue's end by the page's clock
+  // reaches the hub only on its 50 ms timer, so it is read again first: a send that has just ended is not stopped.
+  function stopFirst() { cwShowQueue(); const c = txHub.current(); if (!c || c.id === 'ptt') return false; oneStop(); return true; }
   function pressPtt() {
     if (!control() || !session.pttOn()) return;
     startTicker();
     ui['ptt-why'].textContent = 'Asking the radio to transmit...';
   }
+  let pttHeld = null;   // the PTT key held now and its pointer ({ b, id }), until let go
   function releasePtt() {
+    pttHeld = null;
     if (session) session.pttOff();
-    showPttButton(false);
+    txHub.report('ptt', false);
   }
   function showPtt(p) {
-    showPttButton(!!p.on);
+    txHub.report('ptt', !!p.on);
     if (p.on) ui['ptt-why'].textContent = 'On the air at ' + (state ? fmtHz(state.tx_hz) : '') + '.';
     else {
       ui['ptt-why'].textContent = p.reason ? 'Not transmitting: ' + O.PTT_REASONS[p.reason] + (p.txcheck ? ' (' + (O.TX_CHECKS[p.txcheck] || O.TX_CHECKS_MORE[p.txcheck] || 'check ' + p.txcheck) + ').' : '.') : 'Not transmitting.';
     }
   }
-  ui.ptt.addEventListener('pointerdown', e => { if (e.button !== 0) return; ui.ptt.setPointerCapture(e.pointerId); pressPtt(); e.preventDefault(); });
-  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) ui.ptt.addEventListener(ev, releasePtt);
-  ui.ptt.addEventListener('contextmenu', e => e.preventDefault());
-  ui.ptt.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+  // Esc from any box; Space or Enter on #ptt or the panel's PTT key only ever stops what sends, and never keys
+  const pttKeys = PmrTxStop.keys(document, ui.ptt, { stop: oneStop, stopFirst });
+  // #ptt and the front panel's PTT key (settings-ui.js, by window.pmrPtt.bind) on the one path: the main button only; a
+  // press while another send is on is its stop; else the pointer is held and pressPtt asks, refused as it refuses.
+  function bindPtt(b) {
+    pttKeys.add(b);
+    b.addEventListener('pointerdown', e => { if (e.button !== 0) return; if (stopFirst()) { e.preventDefault(); return; } b.setPointerCapture(e.pointerId); pttHeld = { b, id: e.pointerId }; pressPtt(); e.preventDefault(); });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, releasePtt);
+    b.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  // A redraw (the 40rem change, a connect) takes the panel's keys out of the page: a held PTT key then gets no pointerup
+  // or capture loss of its own (the capture's loss goes to the page, the finger lifts over something else). So the panel
+  // lets go of a hold of its own PTT key before each redraw (window.pmrPtt.release, settings-ui.js drawPanel and every
+  // letGoAll), and the page lets go when the hold's pointer ends anywhere. #ptt is never redrawn: its hold stays.
+  function letGoPanelPtt() { if (pttHeld && pttHeld.b !== ui.ptt) releasePtt(); }
+  function pttPointerEnd(e) { if (pttHeld && e.pointerId === pttHeld.id) releasePtt(); }
+  bindPtt(ui.ptt);
+  window.pmrPtt = { bind: bindPtt, release: letGoPanelPtt };
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) document.addEventListener(ev, pttPointerEnd);
   window.addEventListener('blur', releasePtt);
   document.addEventListener('visibilitychange', () => { if (document.hidden) releasePtt(); });
 
@@ -471,8 +506,7 @@
     const tag = e.target.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
     const k = e.key;
-    if (k === ' ') { e.preventDefault(); if (!e.repeat) pressPtt(); return; }
-    if (k === 'Escape') { releasePtt(); return; }
+    if (k === ' ') { if (!PmrTxStop.spaceKeys(e.target)) return; e.preventDefault(); if (!e.repeat) pressPtt(); return; }
     if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); tune(k === 'ArrowUp' ? 1 : -1); return; }
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
       e.preventDefault();
@@ -484,12 +518,12 @@
     switch (k.toLowerCase()) {
       case 'm': if (state) setState({ mode: (state.mode + 1) % O.MODES.length }); break;
       case 'f': { const l = FILTERS[state.mode] || []; if (l.length) setState({ filter_hz: l[(l.indexOf(state.filter_hz) + 1) % l.length] }); break; }
-      case 'g': e.preventDefault(); ui.freq.focus(); break;
+      case 'g': e.preventDefault(); if (!(window.PmrScreen && window.PmrScreen.wired && window.PmrScreen.wired.typeIfShown())) ui.freq.focus(); break;
       case 'c': if (session && session.access === O.Access.LISTEN) session.askControl(); break;
       default: break;
     }
   });
-  document.addEventListener('keyup', e => { if (e.key === ' ') { e.preventDefault(); releasePtt(); } });
+  document.addEventListener('keyup', e => { if (e.key === ' ') { if (PmrTxStop.spaceKeys(e.target)) e.preventDefault(); releasePtt(); } });   // a focused control keeps its own Space press
 
   // --- channels: protocol 1.1 (CHAN_*), or MEM on a 1.0 radio for a CSV export ------------------------------
   const M = window.OprotoMem, C = window.OprotoChan;
@@ -500,7 +534,7 @@
   let chStored = [], chWork = [], chProto = null, chInfo = null, chRadio = null, chPending = null;
   const chSel = new Set();
   const HEAD = { name: 'Name', rx_hz: 'RX MHz', tx_hz: 'TX MHz', mode: 'Mode', tx_tone: 'TX tone', rx_tone: 'RX tone', tx_dcs: 'TX DCS',
-    rx_dcs: 'RX DCS', power: 'Power', skip: 'Skip' };
+    rx_dcs: 'RX DCS', power: 'Power', skip: 'Skip', txoff: 'TX off' };
   const chSay = t => { ch.why.textContent = t; };
   const full = () => chProto === '1.1';
   const clone = c => Object.assign({}, c);
@@ -532,16 +566,16 @@
     tr.insertCell().append(sel);
     tr.insertCell().textContent = i;
     for (const [k, size, list] of [['name', 10], ['rx_hz', 10], ['tx_hz', 10], ['mode'], ['tx_tone', 5, 'ch-tones'], ['rx_tone', 5, 'ch-tones'],
-      ['tx_dcs', 5], ['rx_dcs', 5], ['power'], ['skip']]) {
+      ['tx_dcs', 5], ['rx_dcs', 5], ['power'], ['skip'], ['txoff']]) {
       let el;
       if (k === 'mode' || k === 'power') {
         el = document.createElement('select');
         if (k === 'mode') O.CHAN_MODES.forEach((m, n) => el.add(new Option(m, n)));
-        else C.powerOptions(chInfo).forEach(([t, n]) => el.add(new Option(t, n))); // chan-steps: steps, or the model's watts
+        else C.powerOptions(chInfo, O.stepTop(state, c.mode === 5 || c.mode === 8)).forEach(([t, n]) => el.add(new Option(t, n))); // chan-steps: steps, or the model's watts
         el.value = k === 'mode' ? (c.mode === undefined ? 5 : c.mode) : C.steps(chInfo) ? (c.power_step === undefined ? 0 : c.power_step)
           : c.power === undefined ? '' : c.power;
-      } else if (k === 'skip') {
-        el = document.createElement('input'); el.type = 'checkbox'; el.checked = !!((c.flags || 0) & O.CF_SKIP);
+      } else if (k === 'skip' || k === 'txoff') {
+        el = document.createElement('input'); el.type = 'checkbox'; el.checked = !!((c.flags || 0) & (k === 'skip' ? O.CF_SKIP : O.CF_TX_OFF));
       } else {
         el = document.createElement('input'); el.value = shown(c, k); el.size = size;
         if (list) el.setAttribute('list', list);
@@ -585,7 +619,7 @@
     try {
       const r = await C.readAll(session, i => { if (i % 50 === 0) chSay('Reading memory ' + i + '...'); });
       chProto = r.proto; chInfo = r.info; chStored = r.chans; chWork = r.chans.map(clone); chSel.clear(); chErrors([]);
-      ch['bulk-k'].querySelector('option[value="power"]').textContent = C.bulkPowerLabel(chInfo);
+      ch['bulk-k'].querySelector('option[value="power"]').textContent = C.bulkPowerLabel(chInfo, O.stepTop(state, false));
       chShow();
       const used = chWork.filter(C.inUse).length;
       chSay(full() ? 'Read ' + chWork.length + ' channels, ' + used + ' in use. Edit in the table; Write changes sends only what changed.'
@@ -615,6 +649,7 @@
     else if (k === 'power' && C.steps(chInfo)) c.power_step = +el.value; // chan-steps
     else if (k === 'power') { if (el.value === '') delete c.power; else c.power = +el.value; }
     else if (k === 'skip') c.flags = ((c.flags || 0) & ~O.CF_SKIP) | (el.checked ? O.CF_SKIP : 0);
+    else if (k === 'txoff') c.flags = ((c.flags || 0) & ~O.CF_TX_OFF) | (el.checked ? O.CF_TX_OFF : 0); // chan-txoff
     else if (k.endsWith('tone')) { const t = toneIn(v); if (Number.isNaN(t)) bad = 'that tone is not in the radio’s 55-tone table.'; else c[k] = t; }
     else { const d = C.dcsOf(v); if (Number.isNaN(d)) bad = 'that is not one of the 104 standard DCS codes, such as D023N.'; else c[k] = d; }
     if (bad) { chSay('Channel ' + i + ': ' + bad); if (el.type !== 'checkbox' && el.tagName === 'INPUT') el.value = shown(chWork[i], k); return; }
@@ -669,7 +704,7 @@
       if (!(s > 0)) { chSay('Type the step in kHz, such as 12.5.'); return; }
       f = { step_hz: s };
     } else {
-      f = C.bulkPower(v, chInfo); // chan-steps: a step 1-25 on a radio in steps, else watts to the nearest level
+      f = C.bulkPower(v, chInfo, O.stepTop(state, false)); // chan-steps: a step 1-25 on a radio in steps, else watts to the nearest level
       if (f.error) { chSay(f.error); return; }
     }
     if (f) for (const i of list) chWork[i] = clone(chWork[i]);
@@ -758,23 +793,16 @@
   function cwEnable() {
     const on = control() && session.has(O.Cap.TEXT_SEND);
     $('cw-send').disabled = !on;
-    for (const b of $('cw-presets').children) b.disabled = !on || !b.dataset.text;
     $('cw-slot-save').disabled = !(session && session.has(O.Cap.TEXT_SEND));
-    if (session && !cwSlotsRead) { cwSlotsRead = true; cwSlotsShow(); }
+    if (window.pmrCwDraw) window.pmrCwDraw();
   }
   function cwShowQueue() {
     const now = performance.now();
     $('cw-queue').textContent = cwSender.queued || (cwSender.sending(now) ? 'the radio is sending the last word' : 'empty');
-    $('cw-clear').disabled = !cwSender.queued;
+    txHub.report('cw', !!(cwSender.queued || cwSender.sending(now)));
   }
   function cwStop() { cwSender.clear(); cwShowQueue(); }
   window.pmrCwQueue = cwQueue;   // the contest panel sends its exchange through the same queue
-  function cwText(f) {
-    if (f.source !== 1) return;
-    const el = $('cw-rx');
-    el.textContent = (el.textContent + f.text + (f.flags & 1 ? '\n' : '')).slice(-2000);
-    el.scrollTop = el.scrollHeight;
-  }
   function cwQueue(text) {
     if (!control()) { cwSay('Ask for control first: sending CW transmits.'); return false; }
     if (!session.has(O.Cap.TEXT_SEND)) { cwSay('This radio takes no text to send.'); return false; }
@@ -783,7 +811,7 @@
     if (!cwTimer) cwTimer = setInterval(() => {
       const now = performance.now();
       cwSender.tick(now); cwShowQueue();
-      if (!cwSender.sending(now)) { clearInterval(cwTimer); cwTimer = null; }
+      if (!cwSender.sending(now)) { clearInterval(cwTimer); cwTimer = null; cwShowQueue(); }   // nav-stop: the end reaches the one stop
     }, 50);
     cwShowQueue();
     return true;
@@ -803,47 +831,22 @@
     const t = $('cw-text').value;
     if (t.trim() && cwQueue(t)) { $('cw-text').value = ''; cwSay('Queued for the radio’s keyer.'); }
   });
-  $('cw-clear').addEventListener('click', () => {
+  txHub.source('cw', () => {   // the one stop: clears the queue, and the radio's too
     const n = cwSender.clear(), cancel = control() && session.has(O.Cap.TEXT_STATE);
-    if (cancel) session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }); // the radio drops what it holds too
+    const sent = !cancel || session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }) >= 0; // the radio drops what it holds too
     cwShowQueue();
-    cwSay(cancel ? 'Cleared, and the radio stopped sending.' : n ? 'Cleared. The radio finishes the word it has.' : 'Nothing was queued.');
+    cwSay(!sent ? 'The radio did not take the clear: stop it at the radio.' : cancel ? 'Cleared, and the radio stopped sending.'
+      : n ? 'Cleared. The radio finishes the word it has.' : 'Nothing was queued.');
+    return sent;
   });
-  // The presets are A-CALL's eight slots on the radio (Cw.readSlots): read when the link opens and again at each press
-  let cwSlotsRead = false;
-  async function cwSlotsShow() {
-    const slots = session ? await Cw.readSlots(session, O.T).catch(() => null) : null;
-    for (const b of $('cw-presets').children) {
-      const s = slots && slots[+b.dataset.n];
-      b.dataset.text = s ? s.text : '';
-      b.textContent = (+b.dataset.n + 1) + (s && s.text ? ': ' + s.text : ': empty');
-      b.title = s && s.text ? s.text : 'Empty: set it below or on the radio’s A-CALL screen.';
-    }
-    if (!slots && session) cwSay('This radio has no A-CALL slots, so there are no presets.');
-    cwEnable();
-  }
+  // The presets (A-CALL's slots) are cw-ui.js's: a press queues the text through pmrCwQueue; pmrCwSlots reads them again, pmrCwDraw redraws them
   $('cw-slot-save').addEventListener('click', async () => {
     const n = +$('cw-slot').value;
     try { const t = await Cw.writeSlot(session, O.T, n, $('cw-slot-text').value); cwSay('Slot ' + (n + 1) + ' saved on the radio: ' + (t || 'empty') + '.'); }
     catch (e) { cwSay('The radio refused it: ' + (e.message || 'letters, digits and signs only, 32 at most') + '.'); }
-    cwSlotsShow();
+    if (window.pmrCwSlots) window.pmrCwSlots();
   });
-  for (let n = 0; n < Cw.SLOTS; n++) {
-    $('cw-slot').add(new Option('Slot ' + (n + 1), n));
-    const b = document.createElement('button');
-    b.type = 'button'; b.dataset.n = n; b.dataset.text = ''; b.textContent = (n + 1) + ': empty'; b.disabled = true;
-    b.addEventListener('click', async () => {
-      let p;
-      try { p = await Cw.readSlot(session, O.T, n); } catch (e) { cwSay('The radio did not answer for slot ' + (n + 1) + '.'); return; }
-      if (!p.text) { cwSay('Slot ' + (n + 1) + ' is empty.'); cwSlotsShow(); return; }
-      const r = Cw.expand(p.text, { call: cwSet.call, grid: cwSet.grid, utcMin: Cw.utcMin(new Date()), serial: cwSet.nr });
-      if (r.missing.length) { cwSay('Set your ' + r.missing.join(' and ') + ' in CW settings first.'); return; }
-      if (!cwQueue(r.text)) return;
-      if (r.usedNr) { cwSet.nr = Math.min(9999, cwSet.nr + 1); $('cw-nr').value = cwSet.nr; cwSave(); }
-      cwSay('Queued: ' + r.text);
-    });
-    $('cw-presets').append(b);
-  }
+  for (let n = 0; n < Cw.SLOTS; n++) $('cw-slot').add(new Option('Slot ' + (n + 1), n));
   const kl = $('koch-lesson');
   for (let n = 1; n <= Cw.LESSONS; n++) kl.add(new Option(n === 1 ? '1: K M' : n + ': adds ' + Cw.KOCH[n], n));
   kl.value = cwSet.koch.lesson;

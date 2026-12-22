@@ -28,6 +28,9 @@
 #include "config_storage.h"
 #include "ui_configuration.h"
 #include "pmr171_mainview_glue.h"
+#include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_
+#include "pmr171_txrefuse_glue.h" // review-251b R5: Pmr171TxRefuse_Note
+#include "txrefuse.h"
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_rfpath_glue.h"
@@ -89,7 +92,10 @@ static int put_reg(uint8_t n, uint16_t v)
     return softi2c_write(pmr171_expanders.bus, expander_startup[n].addr7, b, sizeof b) == SOFTI2C_OK;
 }
 
-/* Puts code in group g and latches it; the strobe always ends at rest.  Group 0 goes through the stock's latch
+/* relay-follow (#255 review, 4): latch() writes row 5 past the shadow (put_reg).  Nothing in the firmware reaches
+ * it today (nothing emits TXSW_OP_TUNER), but panelsim's rlystrobeglue scene calls Pmr171Tuner_SourceCode, so it
+ * is guarded, not removed: both rows started and no rest due, and a NACKed strobe write marks the rest due.
+ * Puts code in group g and latches it; the strobe always ends at rest.  Group 0 goes through the stock's latch
  * 0x0805cc00, as its relay writer does (0x0805cd7a): exp 6 bit 12 high before the code (0x0805cc0c) and again
  * after the strobe (0x0805cc5c; keyup-exp-3). */
 static int latch(unsigned g, uint8_t code)
@@ -97,6 +103,8 @@ static int latch(unsigned g, uint8_t code)
     const exp_relay_wiring_t *w = wiring();
     if (!w || g >= w->n_groups)
         return 0;
+    if (!expander_relay_rows(&pmr171_expanders) || pmr171_expanders.rest_due)
+        return 0;   /* relay-follow (4) */
     const exp_relay_group_t *gr = &w->g[g];
     const uint16_t on = gr->sel_end ? gr->sel : 0u;
     if (on && expander_set(&pmr171_expanders, EXP_ROW_LATCH, on, on) != EXP_OK)
@@ -110,6 +118,8 @@ static int latch(unsigned g, uint8_t code)
     for (unsigned w = 0; w < EXP_STROBE_WAIT; w++)
         pmr171_expanders.bus->delay(pmr171_expanders.bus->ctx);
     ok &= put_reg(EXP_ROW_STROBE, rest);
+    if (!ok)   /* relay-follow (4): the strobe may be left low; the shadow holds the rest, which the tick writes */
+        pmr171_expanders.rest_due |= (uint8_t)(1u << EXP_ROW_STROBE);
     if (on)
         ok &= expander_set(&pmr171_expanders, EXP_ROW_LATCH, on, on) == EXP_OK;
     return ok;
@@ -142,6 +152,8 @@ static void rly_step(int allowed)
     rly.known = tun_rly_all(rly.map);
     rly.hold = 0;
 #else
+    if (allowed && !expander_relay_rows(&pmr171_expanders) && Pmr171Codec_BusFree())   /* relay-follow (#255 */
+        (void)expander_relay_restart(&pmr171_expanders);   /* review, 1): 5, 6 not started: again each tick, never keyed */
     if (pmr171_expanders.rest_due && Pmr171Codec_BusFree())   /* relay-rest: a NACKed rest write, again each tick */
         (void)expander_relay_rest(&pmr171_expanders);
     const exp_relay_wiring_t *w = wiring();
@@ -216,14 +228,12 @@ static int recall_due(uint32_t hz)
 }
 #ifdef PMR171_TUNER_RELAYS
 /* relay-gate-2 (review-255, 2.2 and 3.1): a retry round only when rows 5 and 6 answer: rows that didn't start
- * are started again (no pulse), then both are read back.  Reads and start-up writes drive no coil. */
+ * are started again (no pulse), then both are read back against the shadow (relay-follow, 3).  Reads and start-up writes drive no coil. */
 static _Bool rly_probe(void *ctx)
 {
     (void)ctx;
-    uint16_t pins;
     return Pmr171Codec_BusFree() && expander_relay_restart(&pmr171_expanders) == EXP_OK &&
-           expander_read_inputs(&pmr171_expanders, EXP_ROW_STROBE, &pins) == EXP_OK &&
-           expander_read_inputs(&pmr171_expanders, EXP_ROW_LATCH, &pins) == EXP_OK;
+           expander_relay_check(&pmr171_expanders) == EXP_OK;
 }
 #endif
 int Pmr171Tuner_KeyGate(void)
@@ -232,6 +242,8 @@ int Pmr171Tuner_KeyGate(void)
      * (split's TX VFO, XIT, the CW offset: tx_hz) on the TX switch's V/UHF path passes it.  No path: not V/UHF */
     const _Bool vu = Pmr171TxSwitch_VuPath(tx_hz()) != 0;
 #ifdef PMR171_TUNER_RELAYS
+    if (wiring() && !expander_relay_rows(&pmr171_expanders) && Pmr171Codec_BusFree())   /* relay-follow (#255 */
+        (void)expander_relay_restart(&pmr171_expanders);   /* review, 1): 5, 6 started again (a known board only) */
     if (pmr171_expanders.rest_due && Pmr171Codec_BusFree())   /* relay-rest: the key-up check writes rest again */
         (void)expander_relay_rest(&pmr171_expanders);
     const tun_rly_gate_in_t gin = { .inited = inited != 0, .rest_due = pmr171_expanders.rest_due != 0,
@@ -245,12 +257,21 @@ int Pmr171Tuner_KeyGate(void)
      * through and every relay is known.  Meanwhile each tick writes a due rest again (rly_step), and a refused
      * key-up, at most once per TUN_RLY_RETRY_MS, sends a stopped planner back to the bypass (tun_rly_retry). */
     const unsigned rg = tun_rly_gate(&rly, &rly_clk, &gin);   /* a rest due first, a tuner set up or not (1.1) */
+    /* relay-follow (#255 review, 2): V/UHF goes before rest_due is looked at, and its step 4 still writes row 6
+     * and pulses row 5's key strobe (expander_key_set, which doesn't look at rest_due).  The code it writes there
+     * is a TX source code (7 on V/UHF) in group 0, and #227's map has no coil on group-0 codes 4-7 (the #255
+     * review), so no relay moves; a NACK there marks the rest due in put() as before.  "No pulse while a rest
+     * is due" holds for relay pulses, not for this source latch. */
     if (rg == TUN_RGATE_GO) {   /* relay-vuhf: a V/UHF key-up, or no tuner on this model and variant (tun_layout) */
         kwait.on = 0;           /* an HF key-up's wait ends when the TX moves to V/UHF */
         return PMR171_TUNER_GO;
     }
     if (rg == TUN_RGATE_UNKNOWN) {
         kwait.on = 0;
+#ifdef PMR171_TUNER_RELAYS
+        if (expander_relay_mismatch(&pmr171_expanders))
+            return PMR171_TUNER_PINS;   /* relay-follow-2: its own reason, the rows no longer written again */
+#endif
         return PMR171_TUNER_UNKNOWN;
     }
     const int due = TUN_RELAYS_ON && !tuning && !pend_start && rly.failed == TUN_RLY_OK && recall_due(tx_hz());
@@ -258,9 +279,13 @@ int Pmr171Tuner_KeyGate(void)
 }
 int Pmr171Tuner_KeyWaiting(void) { return kwait.on; }
 
+static uint8_t chan_off;   /* review-251b R5: check's last refusal was the channel's TX row (start_tune says so) */
 static txp_result_t check(void *ctx, uint32_t hz)
 {
     (void)ctx;
+    chan_off = Pmr171ChanUi_TxOff() != 0;
+    if (chan_off) return TXP_REFUSED_TX_LOCK;   /* chan-txoff (review-251 F5): the channel's TX row off; any refusal
+                                                   stops the engine, the reason is chan_off's */
     return Pmr171TxPolicy_CheckTx(hz, ts.dmod_mode, NULL);
 }
 
@@ -448,10 +473,19 @@ static uint8_t level_for(uint32_t hz)
  * then tun_start once they're idle); else the refusal's text.  firmware/test/test_tune_glue.c cuts this out. */
 static const char *start_tune(uint32_t hz)
 {
+    if (Pmr171ChanUi_Scanning())   /* review-260b 1: the tune would key on the scan's channel, a priority look's too */
+        return "Tune: stop the scan first";
+    if (Pmr171ChanUi_KeyUpWait())  /* review-260f 6: a channel, frequency or mode change not applied yet: the relays
+                                    * would move for the old frequency and the match be saved for it */
+        return "Tune: busy, try again";
     const tun_result_t r = tun_start_check(&tn, hz);
     if (r != TUN_RES_NONE) {
         end_res = r;
         change_n++;
+        if (r == TUN_RES_POLICY && chan_off) {   /* review-251b R5: the channel's own reason, 64 to the links */
+            Pmr171TxRefuse_Note(TXR_CHAN_TX_OFF);
+            return txr_text(TXR_CHAN_TX_OFF);
+        }
         return tun_result_text(r);
     }
     rly_forget();

@@ -66,6 +66,7 @@
 #include "pmr171_crypt_clear.h"
 #endif
 #include "pmr171_txrefuse_glue.h"
+#include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_TxOff
 #include "pmr171_modekey_glue.h"
 extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pmr171_txcarrier_glue.h"
@@ -325,18 +326,24 @@ const pa_power_levels_info_t mchf_power_levelsInfo =
 };
 
 #ifdef PMR171_BOARD
-/* power-steps-3: on the PMR-171 family (Pmr171EepromCal_PowerSteps) the level is 25 - step: 0 step 25 (the most), 24 step 1.
+/* power-steps-3: on the PMR-171 family (Pmr171EepromCal_PowerSteps) the level is 30 - step (steps-30): 0 step 30 (the most), 29 step 1.
  * No watts: mW 0 for all; the drive is the stock's rule (Pmr171EepromCal_HfFactor) at the step. */
 #define PS_(i) { .id = (power_level_t)(i), .mW = 0 }
 static const power_level_desc_t pmr171_step_levels[PMR171_POWER_STEPS] =
 {
         PS_(0), PS_(1), PS_(2), PS_(3), PS_(4), PS_(5), PS_(6), PS_(7), PS_(8), PS_(9),
         PS_(10), PS_(11), PS_(12), PS_(13), PS_(14), PS_(15), PS_(16), PS_(17), PS_(18), PS_(19),
-        PS_(20), PS_(21), PS_(22), PS_(23), PS_(24),
+        PS_(20), PS_(21), PS_(22), PS_(23), PS_(24), PS_(25), PS_(26), PS_(27), PS_(28), PS_(29),
 };
 #undef PS_
 static const pa_power_levels_info_t pmr171_step_levelsInfo = { .levels = pmr171_step_levels, .count = PMR171_POWER_STEPS };
 static uint8_t pmr171_step_now;   /* the step in effect from the last RadioManagement_SetPowerLevel, 0 none */
+static uint8_t pmr171_cap_now;    /* review-66 finding 1: a lower step asked for with it, 0 none (Pmr171EepromCal_TxFactor) */
+
+bool RadioManagement_Tuning(void)
+{
+    return Pmr171TxCarrier_TuneKeyUpOn() || ts.tune;   /* master's tune-fm28 flag: the tune's and the tuner's key-ups */
+}
 /* recall-follow-3 (review-277b): a cap on the drive factor a caller holds around RadioManagement_SetPowerLevel, negative
  * none: RadioManagement_SetBandPowerFactor writes the factor once, already capped, so the audio interrupt
  * (TxProcessor_Run) never reads a value above it */
@@ -369,7 +376,7 @@ uint8_t RadioManagement_PowerStepSet(void)
 #endif
 }
 
-/* pa-panel: the power step 1-25 on the PMR-171 family (held to 1-25), as the link's STATE_SET set it; the
+/* pa-panel: the power step 1-30 on the PMR-171 family (held to 1-30), as the link's STATE_SET set it; the
  * one setter for the link and the PA panel. False, nothing changed, when the board is not in steps. */
 bool RadioManagement_SetPowerStep(uint8_t step)
 {
@@ -378,7 +385,8 @@ bool RadioManagement_SetPowerStep(uint8_t step)
     {
         return false;
     }
-    const uint8_t st = step < 1u ? 1u : step > PMR171_POWER_STEPS ? PMR171_POWER_STEPS : step;
+    const uint8_t top = RadioManagement_PowerStepTop();   /* steps-30-fix (L3): 25 where 26-30 add no drive */
+    const uint8_t st = step < 1u ? 1u : step > top ? top : step;
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - st));
     return true;
 #else
@@ -387,16 +395,65 @@ bool RadioManagement_SetPowerStep(uint8_t step)
 #endif
 }
 
+uint8_t RadioManagement_PowerStepTopIn(int fm)
+{
+#ifdef PMR171_BOARD
+    if (RadioManagement_PowerLevels() != &mchf_power_levelsInfo)
+    {
+        return Pmr171EepromCal_StepTop(fm);
+    }
+#else
+    (void)fm;
+#endif
+    return 0;
+}
+
+uint8_t RadioManagement_PowerStepTop(void)
+{
+    return RadioManagement_PowerStepTopIn(ts.dmod_mode == DEMOD_FM);
+}
+
+uint8_t RadioManagement_PowerStepStock(void)
+{
+#ifdef PMR171_BOARD
+    return Pmr171EepromCal_StepStock();
+#else
+    return 0;
+#endif
+}
+
+uint8_t RadioManagement_PowerStepShown(void)
+{
+    /* steps-30-fix (L3): a step set above the top (a channel or a store from another variant or mode) is shown
+     * as the top, and kept */
+    const uint8_t set = RadioManagement_PowerStepSet();
+    const uint8_t top = RadioManagement_PowerStepTop();
+    return (set != 0 && top != 0 && set > top) ? top : set;
+}
+
 uint8_t RadioManagement_PowerStep(void)
 {
-    const uint8_t set = RadioManagement_PowerStepSet();
+    const uint8_t set = RadioManagement_PowerStepShown();
 #ifdef PMR171_BOARD
     if (set != 0 && pmr171_step_now != 0)
     {
-        return pmr171_step_now;
+        return pmr171_step_now < set ? pmr171_step_now : set;
     }
 #endif
     return set;
+}
+
+bool RadioManagement_PowerIsHigh(void)
+{
+    /* steps-30-fix-4 (#214 review point 4): "H" is the step set at the board's top for its variant and mode
+     * (eepromcal_step_top: 30 on A 2, 25 on the others and in FM), as PA_LEVEL_FULL was step 25 before steps-30;
+     * the main view's H, the CAT's high power and its pwr_adj table follow it. UHSDR's levels: PA_LEVEL_FULL. */
+    const uint8_t top = RadioManagement_PowerStepTop();
+    if (top != 0)
+    {
+        return RadioManagement_PowerStepSet() >= top;
+    }
+    return ts.power_level == PA_LEVEL_FULL;
 }
 
 #ifdef RF_BRD_MCHF
@@ -522,13 +579,13 @@ static bool RadioManagement_SetBandPowerFactor(const BandInfo* band, int32_t pow
      * and the key-up is refused (Pmr171TxSwitch_KeyUpRefused). Other models and VHF/UHF: UHSDR's below. */
     {
         float hf_pf = 0;
-        const int hf = Pmr171EepromCal_HfFactor(RadioManagement_GetTXDialFrequency(), pmr171_step_now, &hf_pf);   /* power-steps */
+        const int hf = Pmr171EepromCal_TxFactor(RadioManagement_GetTXDialFrequency(), pmr171_step_now, pmr171_cap_now, &hf_pf);   /* power-steps; pwr-watts */
         if (hf != 0)
         {
             const float32_t old_pf = ts.tx_power_factor;
             const float32_t pf = hf > 0 ? hf_pf : 0;
             ts.tx_power_factor = (pmr171_pf_cap >= 0 && pf > pmr171_pf_cap) ? pmr171_pf_cap : pf;   /* recall-follow-3 */
-            ts.power_modified |= (ts.tx_power_factor == 0);
+            ts.power_modified |= (pf == 0);   /* recall-follow-4 (#277): from the uncapped value, as UHSDR's pf_max below */
             return ts.tx_power_factor != old_pf;
         }
     }
@@ -679,11 +736,16 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
      * full drive until the next Pmr171TxProtect_Tick (10 ms or more of SysTick later) undoes it. band-drive-3: the
      * key-up's own call too while the PA is hot unkeyed (SwitchTxRx's, made before ts.txrx_mode turns TX, so
      * by radioManagement_SwitchTxRx_running), the user's level kept to give back at the unkey */
-    if ((ts.txrx_mode == TRX_MODE_TX || radioManagement_SwitchTxRx_running) && Pmr171TxProtect_LevelHeld()
-            && (uint32_t)power_level + 1u < (uint32_t)lv->count)
+    /* pwr-watts (power-path-review H2b): held at the cap's level already (step 1 when hot), no HoldStart, yet with power
+     * in watts the drive is the watts figure unless capped: the cap below takes the step at once, not at the first tick.
+     * pa-derate: the held level is the step cap's too; a lower power asked stands */
+    const uint32_t held = (uint32_t)Pmr171TxProtect_LevelHeld();
+    const bool hot_held = (ts.txrx_mode == TRX_MODE_TX || radioManagement_SwitchTxRx_running) && held != 0u
+            && held < (uint32_t)lv->count;
+    if (hot_held && (uint32_t)power_level < held)
     {
-        Pmr171TxProtect_HoldStart();
-        power_level = (power_level_t)(lv->count - 1u);
+        Pmr171TxProtect_HoldStart((uint8_t)power_level);
+        power_level = (power_level_t)held;
     }
     /* band-drive: keyed, outside the key-up's own call, a call that doesn't raise the level (UiDriver_DisplayBandForFreq
      * redrawing a band, the same level again from CAT, a link or the menu, a lowering, the SWR trip) never raises the
@@ -740,14 +802,36 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
          * and the stock's power range holds it at its top (eepromcal_hfp_stepmax: 25 on ranges 0 and 1 since range-1-hold);
          * either marks the power modified */
         pmr171_step_now = 0;
+        pmr171_cap_now = 0;
         if (lv != &mchf_power_levelsInfo)
         {
             const uint8_t set = (uint8_t)(PMR171_POWER_STEPS - power_level);
             const uint8_t am = (uint8_t)(mchf_pa.max_am_power / 1000);
             uint8_t st = (ts.dmod_mode == DEMOD_AM && set > am) ? am : set;
-            st = Pmr171EepromCal_StepInEffect(st);
+            st = Pmr171EepromCal_StepInEffect(st, ts.dmod_mode == DEMOD_FM);   /* steps-30-fix-3: FM's top on every way in */
             power_modified |= st != set;
             pmr171_step_now = st;
+            /* review-66 findings 1 and 2: a lower level asked for wins over the power in watts: the tune's own
+             * level (SWR sweep, tuner, the user's tune power), the PA temperature step-down while keyed, and
+             * AM's hold at step 2 in steps only: with power in watts AM's set figure is the peak and the carrier a quarter
+             * of it (the owner's Q10 yes, pwr-hold-20); a band not measured there still runs on st, held at AM's step */
+            if (RadioManagement_Tuning() && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT)
+            {
+                pmr171_cap_now = st;
+            }
+            else if (hot_held)   /* power-path-review H2 and L2 at #299: the cap's step, neither the watts over it nor a hidden step under it */
+            {
+                pmr171_cap_now = Pmr171EepromCal_StepInEffect((uint8_t)(PMR171_POWER_STEPS - held), ts.dmod_mode == DEMOD_FM);
+            }
+            else if (Pmr171TxProtect_Stepped())
+            {
+                pmr171_cap_now = st;
+            }
+            const uint8_t am_cap = Pmr171EepromCal_AmHoldStep(am);
+            if (ts.dmod_mode == DEMOD_AM && am_cap != 0 && (pmr171_cap_now == 0 || pmr171_cap_now > am_cap))
+            {
+                pmr171_cap_now = am_cap;
+            }
         }
 #endif
         // Calculate TX power factor - see if power changed
@@ -805,6 +889,10 @@ bool RadioManagement_Tune(bool tune)
     if (tune && RadioManagement_FmRefuse())
     {
         return false; // tune is TX
+    }
+    if (tune && Pmr171ChanUi_KeyUpWait())
+    {
+        return false; // recall-keyed-8: a scan, or a channel request not yet applied, as the PTT handler holds a key-up
     }
 #endif
     bool retval = tune;
@@ -1028,9 +1116,20 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
         // where the path or a value is not known, unkeys fully first; the stock's own is not known.
         // tx-carrier-2: also where step 8's frequency set can't be redone (Pmr171TxCarrier_Move)
         const bool off_band = txp == TXP_OK && (Pmr171TxSwitch_MoveRefused(dial_freq) || Pmr171TxCarrier_MoveRefused(dial_freq));
-        if (txp != TXP_OK || off_band)
+        // chan-txoff (review-251 F1): a channel step while keyed (the knob or a link's turn) onto a
+        // channel whose TX row is off unkeys; the step stands, so RX comes back on that channel
+        const bool chan_off = txp == TXP_OK && !off_band && Pmr171ChanUi_TxOff();
+        if (txp != TXP_OK || off_band || chan_off)
         {
+            // recall-follow-2: a channel's keyed move applies nothing; RX does. recall-follow-4 (#277): the channel is
+            // put back only where the dial goes back (the policy's refusal); off the band or onto a TX-off channel,
+            // the dial may move on in RX below, so the move's HERE request stands
+            Pmr171ChanUi_MoveTaken(dial_freq, false, txp != TXP_OK && df.tune_old != 0);
             ts.ptt_req = false;
+            if (chan_off)
+            {
+                Pmr171TxRefuse_Note(TXR_CHAN_TX_OFF); // review-251b R4: the refusal's reason: 64 to the links, its text on screen
+            }
 #ifdef PMR171_CAT
             CatDriver_DropPtt(); // a CAT program's key-up ends too; its next PTT on meets the TX check
             if (txp != TXP_OK)
@@ -1054,7 +1153,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             {
                 ts.tx_stop_req = true;
             }
-            if (off_band && ts.txrx_mode == TRX_MODE_RX && !is_splitmode())
+            if ((off_band || chan_off) && ts.txrx_mode == TRX_MODE_RX && !is_splitmode())
             {
                 df.tune_new = dial_freq; // unkeyed at the old frequency: the main loop moves there in RX
             }
@@ -1067,6 +1166,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
         if (radioManagement_SwitchTxRx_running == false && pmr171_rfpath_would_switch != NULL
                 && pmr171_rfpath_would_switch(RadioManagement_Pmr171SignalHz(dial_freq, txrx_mode)))
         {
+            Pmr171ChanUi_MoveTaken(dial_freq, false, df.tune_old != 0); // recall-follow-2 (review-277 rank 3): no tones, no power; the dial back
             if (df.tune_old != 0)
             {
                 df.tune_new = df.tune_old;
@@ -1077,7 +1177,8 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
         // above what a key-up here would get (between bands, the lower neighbour's), and never raises it
         if (radioManagement_SwitchTxRx_running == false)
         {
-            ts.tx_power_factor = Pmr171EepromCal_MoveFactor(dial_freq, pmr171_step_now, ts.tx_power_factor);
+            Pmr171ChanUi_MoveTaken(dial_freq, true, false); // recall-follow-2: a channel's keyed move: tones, a lowering, first
+            ts.tx_power_factor = Pmr171EepromCal_MoveFactor(dial_freq, pmr171_step_now, pmr171_cap_now, ts.tx_power_factor);
         }
     }
 #endif
@@ -1436,13 +1537,13 @@ static bool RadioManagement_TunerHoldsKeyUp(bool tune_mode)
     {
         return false;
     }
-    if (g == PMR171_TUNER_LATE || g == PMR171_TUNER_UNKNOWN)   // relay-gate: UNKNOWN, the relays' state not known
+    if (g == PMR171_TUNER_LATE || g == PMR171_TUNER_UNKNOWN || g == PMR171_TUNER_PINS)   // relay-gate: UNKNOWN, the relays' state not known
     {
         ts.ptt_req = false;
 #ifdef PMR171_CAT
         CatDriver_DropPtt();
 #endif
-        Pmr171TxRefuse_Note(g == PMR171_TUNER_UNKNOWN ? TXR_TUNER_RELAYS : TXR_TUNER_WAIT);
+        Pmr171TxRefuse_Note(g == PMR171_TUNER_UNKNOWN ? TXR_TUNER_RELAYS : g == PMR171_TUNER_PINS ? TXR_TUNER_PINS : TXR_TUNER_WAIT);
     }
     else if (tune_mode && Pmr171Tuner_Busy() == 0)
     {
@@ -1596,6 +1697,11 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
         {
             tx_ok = false;
             why = TXR_PRACTICE;
+        }
+        else if (Pmr171ChanUi_TxOff()) // chan-txoff: the channel in use has its TX row off (the channel programmer)
+        {
+            tx_ok = false;
+            why = TXR_CHAN_TX_OFF;
         }
         else if (Pmr171TxCarrier_Faulted()) // tx-review-4 finding 2: an unkey's BK4819 write never went out: no key-up until a restart
         {
@@ -2268,7 +2374,15 @@ void RadioManagement_Request_TxOn()
         (void)Pmr171Music_End(MU_END_TX); // MUSIC ends on any TX request, taken or not
     }
     Pmr171TxPolicy_RxOnlyRefuse(); // PTT, CAT, the link, CW keying: no TX request is taken
+#ifdef PMR171_PROTECT_FORCED
+    // tx-plan 3 F (fix-73-1): no request reaches SwitchTxRx here, so the press asks the protection itself and its
+    // forced case refuses with its own text at the next tick. The links get that reason; the receive-only note,
+    // drawn after the protection text, would cover it. The protection's state is touched from the main loop only.
+    const int txpr = __get_IPSR() == 0 ? Pmr171TxProtect_KeyUp() : TXPR_OK;
+    Pmr171TxRefuse_Note(txpr != TXPR_OK ? txr_from_txpr((txpr_reason_t)txpr) : TXR_RX_ONLY);
+#else
     Pmr171TxRefuse_Note(TXR_RX_ONLY);
+#endif
 #else
 #ifdef PMR171_BOARD
     // apps-review finding 2: closing MUSIC or FM writes the expander on the soft I2C bus, which has no lock against
@@ -2321,6 +2435,17 @@ void RadioManagement_HandlePttOnOff()
                 Pmr171TxPolicy_RxOnlyRefuse(); // never reached: RadioManagement_Request_TxOn refuses first
                 ts.ptt_req = false;
 #else
+#ifdef PMR171_BOARD
+                // recall-keyed-7 (review-260d): a key-up asked while any scan runs waits: the next 10 ms Tick
+                // stops the scan on ptt_req at RX, on one channel recalled in full or on the VFO's own settings. The mic's PTT, CAT, VOX, keys and apps all key
+                // up here. The hold ends with the scan's stop, on Request_TxOff, or with the mic's PTT let go.
+                if (Pmr171ChanUi_KeyUpWait())
+                {
+                    held = !(tx_by == TXSW_BY_LINE && Board_PttDahLinePressed() == false);
+                }
+                else
+#endif
+                {
                 RadioManagement_SwitchTxRx(TRX_MODE_TX,false);
 #ifdef PMR171_BOARD
                 // fix-104-1 (#104 review, point 2): while the tuner holds the key-up the request stays, so a held
@@ -2329,6 +2454,7 @@ void RadioManagement_HandlePttOnOff()
                 held = ts.txrx_mode == TRX_MODE_RX && Pmr171Tuner_KeyWaiting()
                        && !(tx_by == TXSW_BY_LINE && Board_PttDahLinePressed() == false);
 #endif
+                }
 #endif
             }
 #ifdef PMR171_BOARD
