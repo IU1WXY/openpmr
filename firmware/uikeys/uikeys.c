@@ -606,18 +606,29 @@ static int list_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
     return 0;
 }
 
+__attribute__((weak)) uint8_t uk_step_top(void) { return 0; }
+
 int32_t uk_row_step(const uk_state_t *s, unsigned panel, unsigned row, int32_t v, int dir)
 {
     (void)s;   /* pa-panel: no row's range hangs on another row's value now (was the PA range) */
     const uk_panel_t *p = uk_panel(panel);
     if (p == NULL || row >= p->nrows) return v;
     const uk_row_t *r = &p->row[row];
-    int32_t hi = r->hi;
-    const int32_t n = hi - r->lo + 1;
-    if (r->opt) return r->lo + (((v - r->lo + dir) % n) + n) % n;
+    int32_t lo = r->lo, hi = r->hi;
+    /* steps-30-fix-4 (#214 review point 6): the step row and Tune power stop at the board's top step for its
+     * variant and mode (uk_step_top); Tune power's level is 30 - step, its 30 "as TX power" */
+    const int32_t top = uk_step_top();
+    const int step_row = r->src == UK_SRC_PWR && r->ctl == UK_PWR_STEP;
+    const int tune_row = r->src == UK_SRC_SET && r->ctl == UK_SET_TUNE_PWR;
+    if (top > 0 && ((step_row && top < hi) || (tune_row && hi - top > lo))) {
+        if (step_row) hi = top; else lo = hi - top;
+        v = v < lo ? lo : v > hi ? hi : v;
+    }
+    const int32_t n = hi - lo + 1;
+    if (r->opt) return lo + (((v - lo + dir) % n) + n) % n;
     int32_t w = v + (int32_t)dir * r->step;
-    if (r->wrap && dir != 0) return w > hi ? r->lo : w < r->lo ? hi : w;
-    return w > hi ? hi : w < r->lo ? r->lo : w;
+    if (r->wrap && dir != 0) return w > hi ? lo : w < lo ? hi : w;
+    return w > hi ? hi : w < lo ? lo : w;
 }
 
 /* The mockup's popKey for a panel: 1 when the key was the panel's. */

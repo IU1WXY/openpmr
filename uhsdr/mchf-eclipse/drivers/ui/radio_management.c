@@ -432,6 +432,19 @@ uint8_t RadioManagement_PowerStep(void)
     return set;
 }
 
+bool RadioManagement_PowerIsHigh(void)
+{
+    /* steps-30-fix-4 (#214 review point 4): "H" is the step set at the board's top for its variant and mode
+     * (eepromcal_step_top: 30 on A 2, 25 on the others and in FM), as PA_LEVEL_FULL was step 25 before steps-30;
+     * the main view's H, the CAT's high power and its pwr_adj table follow it. UHSDR's levels: PA_LEVEL_FULL. */
+    const uint8_t top = RadioManagement_PowerStepTop();
+    if (top != 0)
+    {
+        return RadioManagement_PowerStepSet() >= top;
+    }
+    return ts.power_level == PA_LEVEL_FULL;
+}
+
 #ifdef RF_BRD_MCHF
 const pa_info_t mchf_pa =
 {

@@ -602,6 +602,17 @@ static void test_hfp(void)
             }
         CHECK(bad == 0);   /* no row past the store's 30, none whose top is below its stock's */
     }
+    {   /* steps-30-fix-4 (#214 review point 5): table B (variant 3 and up) indexes b[band][s * sdiv / 25 - 1], so
+         * its top stays at 25 on every model, range and mode, or a step past it would read another band's data */
+        int bad = 0;
+        for (unsigned m = 0; m < 256; m++)
+            for (unsigned a = 3; a < 256; a++) {
+                bad += eepromcal_step_top((uint8_t)m, (uint8_t)a, 0) > EEPROMCAL_POWER_STEPS;
+                for (uint8_t r = 0; r < 4; r++)
+                    bad += eepromcal_hfp_top((uint8_t)m, r, (uint8_t)a) > EEPROMCAL_POWER_STEPS;
+            }
+        CHECK(bad == 0);
+    }
     /* range-1-hold (issue #15): a range-1 radio's drive rises at every step past 12, to row x 0.55 at 25;
      * a row of 40 gives the issue's 40 m figures (0.0968 at step 11, 0.1056 at 12, flat to 25 before) */
     {

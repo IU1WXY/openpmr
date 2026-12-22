@@ -446,7 +446,7 @@ static uint32_t cal_band(void)
 static int32_t glue_cal_get(uint8_t id)
 {
     if (id == 1)
-        return ts.pwr_adj[ts.power_level == PA_LEVEL_FULL ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()];
+        return ts.pwr_adj[RadioManagement_PowerIsHigh() ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()];
     return id < 11 ? pmr171_cal_ram[id][cal_band()] : 0;
 }
 
@@ -457,7 +457,7 @@ static void glue_cal_set(uint8_t id, int32_t v)
     if (id == 1) {
         const int32_t hi = RadioManagement_IsPowerFactorReduce(df.tune_old)
                          ? (int32_t)TX_POWER_FACTOR_MAX : (int32_t)(TX_POWER_FACTOR_MAX / 4);
-        ts.pwr_adj[ts.power_level == PA_LEVEL_FULL ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()] =
+        ts.pwr_adj[RadioManagement_PowerIsHigh() ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()] =
             (uint8_t)(v < TX_POWER_FACTOR_MIN ? TX_POWER_FACTOR_MIN : v > hi ? hi : v);
         RadioManagement_SetPowerLevel(ts.band, ts.power_level);   /* as the menu */
         return;
@@ -665,7 +665,7 @@ static uint8_t glue_fill_status(uint8_t out[27])
     s.rit    = (int8_t)(ts.rit_value < MIN_RIT_VALUE ? MIN_RIT_VALUE
                       : ts.rit_value > MAX_RIT_VALUE ? MAX_RIT_VALUE : ts.rit_value);
     s.vfo_b  = on_b;                  /* d11: the VFO, 0 A, 1 B, as the stock */
-    s.high_power = ts.power_level == PA_LEVEL_FULL;
+    s.high_power = RadioManagement_PowerIsHigh();   /* steps-30-fix-4: H at the board's top step */
     /* bt, gps, lora, ecompass: no such hardware support in UHSDR, reported off.
      * cat-fill: XIT, filter, span, volts, the RTC's time and the meters as the stock's builder reads them */
     RTC_TimeTypeDef t;

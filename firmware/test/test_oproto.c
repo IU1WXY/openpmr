@@ -127,6 +127,13 @@ static void t_messages(void)
     M(OP_CONTROL); m.u.control.want = 1; roundtrip(&m, 4);
     M(OP_ACCESS); m.u.access.access = 2; m.u.access.reason = 1; roundtrip(&m, 0);
     M(OP_STATE_GET); roundtrip(&m, 5);
+    M(OP_STATE); m.u.state.power_step = 30; m.u.state.rit_hz = 100; m.u.state.step_top = 30; m.u.state.step_fm_top = 25;
+    {   /* steps-30-fix-4 (#214 review point 7): the glue's STATE room is the longest STATE */
+        uint8_t f[OPROTO_FRAME_MAX];
+        const size_t n = oproto_frame_msg(&m, 9, f, sizeof f);
+        CHECK(n == OPROTO_HEADER + 2u + OPROTO_STATE_MAX, "STATE frame %u bytes", (unsigned)n);
+        roundtrip(&m, 9);
+    }
     M(OP_STATE); m.u.state.rx_hz = 14074000u; m.u.state.tx_hz = 14074000u; m.u.state.mode = 7; m.u.state.filter_hz = 3000; m.u.state.power_dw = 50; roundtrip(&m, 5);
     M(OP_STATE_SET); m.u.state_set.mask = OPROTO_SET_RX | OPROTO_SET_MODE | OPROTO_SET_POWER; m.u.state_set.v.rx_hz = 7074000u; m.u.state_set.v.mode = 6; m.u.state_set.v.power_dw = 100; roundtrip(&m, 6);
     M(OP_STATE_SET); m.u.state_set.mask = OPROTO_SET_ALL; m.u.state_set.v.tx_hz = 1; m.u.state_set.v.filter_hz = 2400; roundtrip(&m, 6);

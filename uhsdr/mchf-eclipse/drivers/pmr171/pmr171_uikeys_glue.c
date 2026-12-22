@@ -452,6 +452,11 @@ static void pop_frame(const mv_colours_t* c, int n, int rh, const char* title, c
 
 #define PANEL_RH 16   /* keys-ind-2: a panel row is the font's 16 px cell, as LIST_RH; 14 let six rows overlap */
 
+/* steps-30-fix-4 (#214 review point 6): the PA panel's step row and Tune power, here and in Settings, offer
+ * steps up to the board's top for its variant and mode only */
+uint8_t uk_step_top(void) { return RadioManagement_PowerStepTop(); }
+int32_t st_step_top(void) { return RadioManagement_PowerStepTop(); }
+
 /* steps-30: the Power step row above 25, and the Tune power row at a step above 25, drawn red */
 static int step_red(const uk_row_t* r, int32_t v)
 {

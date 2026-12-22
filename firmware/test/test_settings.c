@@ -747,9 +747,25 @@ static void test_usb_line_gain(void)
     CHECK(st_table[ST_R_LINE_GAIN].lo == 3 && st_table[ST_R_LINE_GAIN].hi == 31, "Line in gain: the codec's range");
 }
 
+static int32_t test_top;
+int32_t st_step_top(void) { return test_top; }   /* steps-30-fix-4: the glue's hook */
+
+/* steps-30-fix-4 (#214 review point 6): Tune power offers steps up to the board's top only */
+static void test_tune_top(void)
+{
+    test_top = 25;
+    CHECK(st_step(ST_R_TUNE_PWR, 30, 1) == 5 && st_step(ST_R_TUNE_PWR, 5, -1) == 30 && st_clamp(ST_R_TUNE_PWR, 2) == 5,
+          "tune power held at a top of 25");
+    test_top = 30;
+    CHECK(st_step(ST_R_TUNE_PWR, 30, 1) == 0 && st_clamp(ST_R_TUNE_PWR, 2) == 2, "tune power to 30");
+    test_top = 0;
+    CHECK(st_step(ST_R_TUNE_PWR, 30, 1) == 0, "tune power, no top");
+}
+
 int main(void)
 {
     test_usb_line_gain();
+    test_tune_top();
     test_clock_rows();
     test_uk_set_rows();
     test_time();

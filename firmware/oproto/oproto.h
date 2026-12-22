@@ -395,6 +395,7 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 /* CRYPT_STATE (0xA5, crypt cap bit 19) pushed when it changes, after HELLO and on taking control:
    u8 on, u8 slot (0-3), u16 key id, u8 last receive (OPROTO_CRYPT_RX_*: cryptdata.h's kinds),
    u16 its key id, u8 its OWN ID (sealed only), u32 failed tags, u32 replays dropped */
+#define OPROTO_STATE_MAX        21u   /* steps-30-fix-4: STATE's longest payload, with the step, RIT and XIT and the step tops */
 #define OPROTO_CRYPT_STATE_LEN  16u
 #define OPROTO_CRYPT_RX_MAX     6u   /* 0 none, 1 clear, 2 sealed, 3 unknown id, 4 failed tag, 5 replay, 6 clear dropped */
 /* Hopping (1.3, cap bit 20): HOP_STATE (0xA4) pushed when it changes, after HELLO and on taking control */

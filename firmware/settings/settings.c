@@ -186,7 +186,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 437, 2, ST_NUM, ST_F_TX | ST_F_HIOFF, A, 1, 40, 61, 1, "TX timer", " s", "off", NULL, NULL,
       "Transmit ends after this long, at every power level. Release PTT to key again." },
     { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 30, 1, "Tune power", "", "", o_tunepwr, NULL,
-      "The power step a tune uses, 1-30 (30 the most, red above 25). Steps are not watts: none is measured yet." },
+      "The power step a tune uses, to the radio's top (red above 25). Steps are not watts: none is measured yet." },
     { 5, 2, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "TX audio from", "", "", o_txsrc, NULL,
       "Where transmit audio comes from, but in CW." },
     { 78, 2, ST_NUM, ST_F_TX, A, 1, 2, 99, 1, "Mic gain", "", "", NULL, NULL, "The mic's gain. The mode panel sets it too." },
@@ -654,12 +654,23 @@ const st_group_t st_groups[ST_GROUPS] ST_BANK2 = {
     { "Broadcast FM", "Station, volume, presets." },
 };
 
+__attribute__((weak)) int32_t st_step_top(void) { return 0; }
+
+/* steps-30-fix-4 (#214 review point 6): Tune power's lowest level is 30 - the board's top step, so the steps
+ * above the top are not offered; its 30 stays "as TX power" */
+static int32_t row_lo(unsigned row, const st_entry_t *r)
+{
+    const int32_t t = row == ST_R_TUNE_PWR ? st_step_top() : 0;
+    return (t > 0 && r->hi - t > r->lo) ? r->hi - t : r->lo;
+}
+
 int32_t st_clamp(unsigned row, int32_t v)
 {
     if (row >= ST_ROWS)
         return 0;
     const st_entry_t *r = &st_table[row];
-    return v < r->lo ? r->lo : v > r->hi ? r->hi : v;
+    const int32_t lo = row_lo(row, r);
+    return v < lo ? lo : v > r->hi ? r->hi : v;
 }
 
 __attribute__((weak)) void st_row_text(unsigned row, int32_t v, char *buf, size_t n)   /* settings-g11: the glue defines it */
@@ -768,8 +779,8 @@ int32_t st_step(unsigned row, int32_t stored, int dir)
     if (row == ST_R_HOP_RATE)   /* settings-g7-10: the hop glue's rates alone, as UHSDR's case stepped them */
         return st_hop_rate(v, d);
     if (r->opt) {
-        const int32_t k = r->hi - r->lo + 1;
-        return r->lo + ((v - r->lo + d) % k + k) % k;
+        const int32_t lo = row_lo(row, r), k = r->hi - lo + 1;
+        return lo + ((v - lo + d) % k + k) % k;
     }
     const int32_t s = row == ST_R_HOP_START || row == ST_R_HOP_END ? st_hop_step_khz() : r->step > 0 ? r->step : 1;   /* settings-g7-10 */
     return st_clamp(row, v + ((r->flags & ST_F_REV) ? -d : d) * s);   /* up as shown */

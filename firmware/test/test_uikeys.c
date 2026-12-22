@@ -1272,9 +1272,33 @@ static void test_sideband3(void)
     CHECK(uk_mode_heard(UK_MD_LSB, 0, 1) == UK_MD_NAVTEX && uk_mode_heard(UK_MD_LSB, 0, 4) == UK_MD_HELL);
 }
 
+static uint8_t test_top;
+uint8_t uk_step_top(void) { return test_top; }   /* steps-30-fix-4: the glue's hook */
+
+/* steps-30-fix-4 (#214 review point 6): the PA panel's step row and Tune power stop at the board's top */
+static void test_step_top_rows(void)
+{
+    uk_state_t s;
+    uk_init(&s, 0, 0);
+    const uk_panel_t *p = uk_panel(UK_P_PA);
+    unsigned tune = 99;
+    for (unsigned i = 0; p != NULL && i < p->nrows; i++)
+        if (p->row[i].src == UK_SRC_SET && p->row[i].ctl == UK_SET_TUNE_PWR) tune = i;
+    CHECK(tune != 99);
+    test_top = 25;
+    CHECK(uk_row_step(&s, UK_P_PA, 0, 25, 1) == 25 && uk_row_step(&s, UK_P_PA, 0, 28, 0) == 25 && uk_row_step(&s, UK_P_PA, 0, 24, 1) == 25);
+    CHECK(uk_row_step(&s, UK_P_PA, tune, 30, 1) == 5 && uk_row_step(&s, UK_P_PA, tune, 2, 0) == 5
+          && uk_row_step(&s, UK_P_PA, tune, 5, -1) == 30 && uk_row_step(&s, UK_P_PA, tune, 5, 1) == 6);
+    test_top = 30;
+    CHECK(uk_row_step(&s, UK_P_PA, 0, 29, 1) == 30 && uk_row_step(&s, UK_P_PA, tune, 30, 1) == 0);
+    test_top = 0;
+    CHECK(uk_row_step(&s, UK_P_PA, 0, 29, 1) == 30 && uk_row_step(&s, UK_P_PA, tune, 30, 1) == 0);
+}
+
 int main(void)
 {
     test_step_default();
+    test_step_top_rows();
     bw_knob_tests();
     test_turn_taken();
     test_band_file();
