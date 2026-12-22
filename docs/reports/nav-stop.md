@@ -2,7 +2,7 @@
 
 Branch `nav-stop` from `dash-frame` (#273). Brief: the coordinator's `nav-stop.md`. Written 22 Dec 2026, UTC.
 
-## State: not done. web-smoke fails 3 checks this job brought in (below); the cause is not found.
+## State: web-smoke's 3 failures found and fixed (0c93089d, nav-stop-2). Left: layout-check, not run (a merge check ran).
 
 ## What changed
 - `371c808e`: `web/txstop.js` (new), the hub. Every sender reports its start and end (`report(id, on, name)`) and hands over its stop
@@ -22,6 +22,13 @@ Branch `nav-stop` from `dash-frame` (#273). Brief: the coordinator's `nav-stop.m
   how the page would see it.
 - `6f6a2053`: the CW queue's timer reports the end after its last word.
 - `tools/web-walk.js`: its CW view action was `cw-clear`; now `cw-send`.
+- `0c93089d` (nav-stop-2): the cause of the smoke's "Stopped CW.", logged by a copy of the smoke that recorded the
+  hub's label, `#cw-queue` and `#cw-rx` from the CW send to the hold: at the press (1.85 s after the send) the button read
+  "Sending CW. Stop" and the queue "the radio is sending the last word". The demo echoes "CQ" as its keyer starts the Q,
+  with the space of "cq " still queued; the smoke pressed as soon as "CQ" showed, so the press was the one stop, as
+  designed. The page was right; the smoke now waits for "Hold to transmit" (a new check) before the hold. Also: a press
+  now reads the CW queue again first (`stopFirst` calls `cwShowQueue`), since a send timed by the page's clock reaches
+  the hub only on its 50 ms timer.
 
 ## Defaults I chose
 - RTTY or PSK counts as sending only after Send (not while text is only queued with Queue). Olivia while it has text pending
@@ -36,18 +43,25 @@ Branch `nav-stop` from `dash-frame` (#273). Brief: the coordinator's `nav-stop.m
   tune and keyed elsewhere; a throwing stop; the stop buttons gone and the click and Esc wiring (static); and the FT8, JS8
   and SSTV panels loaded in a bare page: the radio's report names the source, the stop sends FT8_SEND, JS8_SEND or SSTV_SEND
   action 0, the radio's end says so. Olivia, RTTY or PSK, NBEMS and CW are covered only by the static wiring check.
-- `tools/web-smoke.js` (no merge check was running), twice, on 371c808e and on 6f6a2053: 4 failed both times.
+- `tools/web-smoke.js` on 0c93089d: 1 failed, the old Settings count (48 expected, 68 given; fixed in #272); the hold,
+  forward power and release checks pass, and the new "the CW send ends and the button is idle again". It ran while a
+  merge check ran: I started it without the check the brief asks for first (my slip).
+- `node --test` txstop, cw, strip, shell, demo-caps on 0c93089d: 35 pass, 0 fail. Two new tests in txstop: the demo
+  keyer and the page's CW queue end to end (CW still sending once the Q is out, idle once the keyer is empty, then a hold
+  keys), which passes before the fix too (the page was right); and the press-time read and the smoke's wait (static),
+  which failed on e7ebdff3.
+- Before, twice, on 371c808e and on 6f6a2053: 4 failed both times.
   "the radio's menu reads into the Settings view" (48 expected, 68 given) was there before (`docs/reports/dash-frame.md`).
   Three are this job's: "mouse hold transmits past the 1 s keep-alive", "forward power while keyed", "release stops": the page
   said "Stopped CW.", so the hub held CW as sending when the smoke pressed Hold to transmit, and the press stopped CW instead
   of keying. The fix in 6f6a2053 did not change it. Cause not found.
-- `tools/layout-check.js`: not run (out of calls). Command: `node tools/layout-check.js OUTDIR` (usage not checked; read its head).
+- `tools/layout-check.js`: not run (a merge check was running). Command:
+  `nice timeout 480 node tools/layout-check.js --shots OUTDIR --size 1366x768` (usage from its line 13).
 - Full web suite: not run (the merge-check queue runs it).
 
 ## Next
-1. Find why `cw` is on in the smoke: log `cwSender.words`, `cwSender.rq` and `busyUntil` from `cwShowQueue` in the demo, and
-   what the demo's TEXT_STATE for target 1 says after connect. Then rerun `node tools/web-smoke.js OUTDIR`.
-2. Run layout-check (the bar's button text is longer while sending).
+1. Done in 0c93089d (above).
+2. Run layout-check at 1366x768 (the bar's button text is longer while sending): the command under Tests.
 3. Docs made out of date: `web/README.md` lines 23 and 31 name "Clear queue" and FT8's Stop; `docs/app-review.md` 39 and 56.
 4. A radio check later, with the owner there (the nav design's job 5).
 
