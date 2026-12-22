@@ -58,5 +58,13 @@ Brief: `ci-pr` (22 Dec 2026). Branch `ci-pr`, worktree `~/Work/pmr171-wt/ci-pr`,
   11 s. The runner resolved system-ui and sans-serif to Liberation Sans and ui-monospace to JetBrainsMono
   Nerd Font, and the layout check passed with Chromium 152, so the fonts were the cause.
 
+## Pins (Aram's notes on #303, 22 Dec)
+- The container is pinned by tag and digest: `archlinux:base-20260906.0.587075@sha256:b944cc65c5f28665dfd5fdbf5ed2997c88f5bb4a0aefac7ee8a7ef01893e5ed9`,
+  the digest the "Initialize containers" step of run 3 printed. How to update it is in the workflow's header.
+- Every package but one comes from the dated Arch Linux Archive snapshot. The exception, the JetBrains Mono
+  Nerd font, is now downloaded by exact file name and checked against a SHA-256 (501bc632...376edd) before
+  `pacman -U`; the hash is from the archive's file, not from a run.
+- Left to the owners: a second code owner on workflows. After #250: web smoke back on.
+
 ## Next
 The coordinator: review and merge #303. Turn web smoke back on (`if: ${{ !cancelled() }}`) when #250 merges.
