@@ -80,9 +80,12 @@ static uint8_t mode_to_cat(uint8_t dmod)
  * mode and a TX go out in it. FM still needs the I/Q shift. */
 static void set_mode_sides(uint8_t dmod, uint8_t cw_lsb, uint8_t digi_lsb)
 {
+    /* #97: CW has no side (the owner, 16 Dec 2026: "Cw is its own mode. Its just a carrier"): a channel, the saved
+     * VFO or the list's restore (cw_lsb, the side saved on entry) never sets one, and a side left before is cleared */
+    const bool side = ts.cw_lsb || cw_lsb;
+    ts.cw_lsb = false;
     if (dmod == DEMOD_FM && ts.iq_freq_mode == FREQ_IQ_CONV_MODE_OFF) return;
-    if (dmod != ts.dmod_mode || cw_lsb != ts.cw_lsb || digi_lsb != ts.digi_lsb) {
-        ts.cw_lsb = cw_lsb;
+    if (dmod != ts.dmod_mode || side || digi_lsb != ts.digi_lsb) {
         ts.digi_lsb = digi_lsb;
         RadioManagement_SetDemodMode(dmod);
     }
