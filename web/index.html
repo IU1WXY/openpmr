@@ -507,8 +507,10 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   body:is([data-view="operate/receive"], [data-view="operate/panel"]):not([data-page="on"]) #face { grid-area: face; display: flex; justify-content: center;
     gap: var(--s5); min-height: 0; }
   body:is([data-view="operate/receive"], [data-view="operate/panel"]):not([data-page="on"]) main.shell {
-    grid-template-columns: var(--side-n) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 2fr) auto minmax(0, 3fr);
+    grid-template-columns: var(--side-n) minmax(0, 1fr); grid-template-rows: auto auto minmax(14rem, 2fr) auto minmax(0, 3fr);
     grid-template-areas: "dash dash" "strip strip" "scope scope" "face face" "side col"; }
+  /* the scope's 14rem: with the keys' row taken out of the 2fr and 3fr, the scope fell to 191 px under a 217 px strip at
+     820x1180, under half the screen box (layout-check's dash-screen rule); the column under the keys gives way first */
   #face-l, #face-r { padding: var(--s2) 0; }
 }
 /* dash-ft8: the FT8 and FT4 dashboard (docs/app-dashboard.md § 4, docs/design/app-dashboard/ft8.html), after WSJT-X's
