@@ -28,7 +28,8 @@ static size_t high[JS8_NSUB];
 static uint32_t sl_rows;
 static uint8_t sl_ldpc;    /* LDPC passes a slice in the sliced run (js8_cfg ldpc_slice) */
 static int sl_cand, sl_n;
-static double sl_search_ms, sl_cand_ms;
+static double sl_search_ms, sl_cand_ms, sl_total_ms;
+static uint32_t sl_cands;   /* the candidates of the last run_slot */
 static double now_ms(void) { struct timespec ts; timespec_get(&ts, TIME_UTC); return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6; }
 
 /* one slot of nsig frames at snr dB in white noise, into slot_buf; their texts in tx */
@@ -83,6 +84,7 @@ static int run_slot(enum js8_sub s, int nsig, float snr, int *bad, int8_t *snr_e
                 r = js8_decode_step(e, sl_rows, sl_cand);
                 const double d = now_ms() - t;
                 sl_n++;
+                sl_total_ms += d;
                 if (searching) { if (d > sl_search_ms) sl_search_ms = d; } else if (d > sl_cand_ms) sl_cand_ms = d;
                 struct js8_stats s1;
                 js8_stats(e, &s1);
@@ -102,6 +104,7 @@ static int run_slot(enum js8_sub s, int nsig, float snr, int *bad, int8_t *snr_e
     struct js8_stats st;
     js8_stats(e, &st);
     if (st.arena_used > high[s]) high[s] = st.arena_used;
+    sl_cands = st.candidates;
     js8_close(e);
     return got;
 }
@@ -367,8 +370,25 @@ static void test_sliced(void)
     }
 }
 
+/* where the decode's time goes (test_js8 --timing): the radio's slicing (4 search rows, 1 candidate, 8 LDPC passes a
+ * slice) on a slot of noise and on slots with frames, slices and host time; on the radio one slice runs a main-loop pass */
+static void timing(void)
+{
+    for (int s = JS8_NORMAL; s <= JS8_SLOW; s++)
+        for (int k = 0; k < 4; k++) {
+            const int nsig = k == 0 ? 0 : k == 1 ? 1 : 4;
+            const float snr = k == 3 ? -20.0f : -10.0f;
+            int bad;
+            sl_rows = 4; sl_cand = 1; sl_ldpc = 8; sl_n = 0; sl_search_ms = sl_cand_ms = sl_total_ms = 0;
+            const int got = run_slot((enum js8_sub)s, nsig, snr, &bad, NULL, NULL);
+            sl_rows = 0;
+            printf("js8 timing %s, %d frames at %.0f dB: %d decoded, %u candidates, %d slices, host %.2f ms (longest search %.2f, candidate %.2f)\n",
+                   js8_sub(s)->name, nsig, snr, got, sl_cands, sl_n, sl_total_ms, sl_search_ms, sl_cand_ms);
+        }
+}
+
 /* the frames of tx found in slot_buf decoded alone, as slot `slot`, on an engine and arena of its own */
-static int alone(enum js8_sub s, int64_t slot, char tx[][13])
+static int alone(enum js8_sub s, int64_t slot, char tx[][13], int *nsl)
 {
     static uint8_t mem2[256 * 1024] __attribute__((aligned(8)));
     const struct js8_sub_info *si = js8_sub(s);
@@ -377,6 +397,7 @@ static int alone(enum js8_sub s, int64_t slot, char tx[][13])
     arena_init(&a, mem2, sizeof mem2);
     struct js8_cfg c;
     js8_cfg_default(&c, s);
+    c.ldpc_slice = 8;   /* the radio's slicing (test_sliced: what the whole decode gives) */
     struct js8 *e = js8_open(&a, &c, NULL);
     if (!e) return -1;
     int ev = 0, got = 0;
@@ -386,7 +407,9 @@ static int alone(enum js8_sub s, int64_t slot, char tx[][13])
         ev |= js8_poll(e, t, NULL);
     }
     if (ev & JS8_EV_DECODE) {
-        int n = js8_decode(e);
+        int n, r, k = 0;
+        while ((r = js8_decode_step(e, 4, 1)) == JS8_DECODE_MORE) k++;
+        if (nsl) *nsl = k + 1;   /* its slices, as the radio runs them */
         const struct js8_rx *l = js8_list(e, &n);
         for (int j = 0; j < n; j++) for (int m = 0; m < 4; m++) if (!strcmp(l[j].text, tx[m])) got++;
     }
@@ -418,7 +441,7 @@ static void test_back_to_back(void)
             bool wait = false;
             int64_t due = 0;
             for (int sl = 0; sl < 5; sl++) {                 /* slots 10-13 with frames, 14 noise for 13's decode */
-                if (sl < 4) { make_slot((enum js8_sub)s, 4, -10.0f, tx[sl]); solo[sl] = alone((enum js8_sub)s, 10 + sl, tx[sl]); } else for (uint32_t i = 0; i < N; i++) slot_buf[i] = gauss();
+                if (sl < 4) { make_slot((enum js8_sub)s, 4, -10.0f, tx[sl]); solo[sl] = alone((enum js8_sub)s, 10 + sl, tx[sl], NULL); } else for (uint32_t i = 0; i < N; i++) slot_buf[i] = gauss();
                 for (uint32_t i = 0; i < N; i += 1200) {
                     const int64_t t = (10 + sl) * (int64_t)P + i / 12;
                     if (wait && t >= due) {
@@ -452,6 +475,70 @@ static void test_back_to_back(void)
             CHECK(bad == 0 && wrong_slot == 0, "back to back %s: %d wrong, %d in a wrong slot", si->name, bad, wrong_slot);
             printf("js8 back to back %s, decode %u ms into the next slot: decodes %d/%d/%d/%d (alone %d/%d/%d/%d), dropped %u\n",
                    si->name, lag[k], got[0], got[1], got[2], got[3], solo[0], solo[1], solo[2], solo[3], st.dropped_slots);
+            js8_close(e);
+        }
+    }
+}
+
+/* The radio's drops (js8-slots-2): a slot with frames whose decode, one slice a main-loop pass, ended 1.6-1.8 s into
+ * the next slot (0.83-1.00 s by its list's arrival; the late rule's 1.5 s sat between +0.78 and +0.83 there), and the
+ * next slot was dropped. Slots 10-13 with 4 frames each, each decode sliced as on the radio (4 rows, 1 candidate,
+ * 8 LDPC passes) at a fixed number of slices a 100 ms block, set so that its whole decode would end lag into the next
+ * slot (Normal 1.6, 1.7, 1.8 s; the same share of the period in the others). Every slot is kept (dropped 0) and gives
+ * what it gives alone. Before js8-slots-3: dropped 2 each (test_js8 --slow). */
+static void test_slow_decode(void)
+{
+    for (int s = JS8_NORMAL; s <= JS8_SLOW; s++) {
+        const struct js8_sub_info *si = js8_sub((enum js8_sub)s);
+        const uint32_t N = si->period_ms * 12u, P = si->period_ms;
+        const uint32_t lag[3] = { P * 107u / 1000u, P * 113u / 1000u, P * 120u / 1000u };
+        for (int k = 0; k < 3; k++) {
+            struct arena a;
+            arena_init(&a, mem, sizeof mem);
+            struct js8_cfg c;
+            js8_cfg_default(&c, (enum js8_sub)s);
+            c.ldpc_slice = 8;
+            struct js8 *e = js8_open(&a, &c, NULL);
+            CHECK(e != NULL, "slow decode %s: open", si->name);
+            if (!e) return;
+            static char tx[4][6][13];
+            int got[4] = { 0 }, solo[4] = { 0 }, nsl[4] = { 0 }, bad = 0, wrong_slot = 0, rate = 0;
+            bool on = false;
+            for (int sl = 0; sl < 5; sl++) {                 /* slots 10-13 with frames, 14 noise for 13's decode */
+                if (sl < 4) { make_slot((enum js8_sub)s, 4, -10.0f, tx[sl]); solo[sl] = alone((enum js8_sub)s, 10 + sl, tx[sl], &nsl[sl]); }
+                else for (uint32_t i = 0; i < N; i++) slot_buf[i] = gauss();
+                for (uint32_t i = 0; i < N; i += 1200) {
+                    const int64_t t = (10 + sl) * (int64_t)P + i / 12;
+                    for (int j = 0; on && j < rate; j++) {
+                        const int r = js8_decode_step(e, 4, 1);
+                        if (r == JS8_DECODE_MORE) continue;
+                        on = false;
+                        int n;
+                        const struct js8_rx *l = js8_list(e, &n);
+                        for (int x = 0; x < n; x++) {
+                            const int64_t q = l[x].slot - 10;
+                            int hit = 0;
+                            if (q < 0 || q > 3) { wrong_slot++; continue; }
+                            for (int m = 0; m < 4; m++) if (!strcmp(l[x].text, tx[q][m])) hit = 1;
+                            if (hit) got[q]++; else bad++;
+                        }
+                    }
+                    js8_feed(e, slot_buf + i, N - i < 1200 ? N - i : 1200, t);
+                    if (js8_poll(e, t, NULL) & JS8_EV_DECODE) {
+                        const int64_t q = js8_slot_of((enum js8_sub)s, t) - 10;
+                        on = true;
+                        rate = q >= 0 && q < 4 ? (int)((nsl[q] * 100u + lag[k] - 1u) / lag[k]) : 1000000;
+                    }
+                }
+            }
+            struct js8_stats st;
+            js8_stats(e, &st);
+            CHECK(got[0] == solo[0] && got[1] == solo[1] && got[2] == solo[2] && got[3] == solo[3] && st.dropped_slots == 0,
+                  "slow decode %s, %u ms into the next slot: decodes %d/%d/%d/%d (alone %d/%d/%d/%d), dropped %u",
+                  si->name, lag[k], got[0], got[1], got[2], got[3], solo[0], solo[1], solo[2], solo[3], st.dropped_slots);
+            CHECK(bad == 0 && wrong_slot == 0, "slow decode %s: %d wrong, %d in a wrong slot", si->name, bad, wrong_slot);
+            printf("js8 slow decode %s, %u ms into the next slot (slices %d/%d/%d/%d): decodes %d/%d/%d/%d (alone %d/%d/%d/%d), dropped %u\n",
+                   si->name, lag[k], nsl[0], nsl[1], nsl[2], nsl[3], got[0], got[1], got[2], got[3], solo[0], solo[1], solo[2], solo[3], st.dropped_slots);
             js8_close(e);
         }
     }
@@ -713,6 +800,8 @@ static void test_heartbeat(void)
 
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[1], "--timing")) { timing(); return 0; }
+    if (argc > 1 && !strcmp(argv[1], "--slow")) { test_slow_decode(); printf("js8 slow decode: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--b2b")) { test_back_to_back(); printf("js8 back to back: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--hb")) { test_heartbeat(); printf("js8 heartbeat: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--first")) { test_first_word(); printf("js8 first word: %d checks, %d failed\n", checks, fails); return fails != 0; }
@@ -721,6 +810,7 @@ int main(int argc, char **argv)
     test_modem();
     test_sliced();
     test_back_to_back();
+    test_slow_decode();
     test_cut();
     test_cut_midnight();
     test_frames();
