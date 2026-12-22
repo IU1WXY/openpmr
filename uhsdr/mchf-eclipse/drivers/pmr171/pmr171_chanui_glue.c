@@ -350,6 +350,19 @@ void Pmr171ChanUi_BandSlot(uint32_t *hz, uint8_t *dmod, uint8_t *digital)
 
 int Pmr171ChanUi_KeyUpWait(void) { return cui_ready && (cui.scanning || want.set || cat_mode_req != 0xFFu); }
 
+static void apply_named(void);
+static int ab_busy(void) { return cui_ready && (Pmr171ChanUi_KeyUpWait() || own_kept || swap_pend); }
+/* recall-keyed-17: the swap or A=B itself, its RESTORE in effect. UHSDR's swap stores df.tune_old, the channel's until
+ * the main loop tunes, so the VFO left takes df.tune_new, the VFO's own */
+static void ab_now(uint8_t what)
+{
+    if (what == AB_COPY) { UiAction_CopyVfoABQuiet(); return; }
+    const uint8_t was = is_vfo_b() ? VFO_B : VFO_A;
+    const uint32_t own = df.tune_new;
+    UiAction_ToggleVfoAB();
+    if ((is_vfo_b() ? VFO_B : VFO_A) != was) vfo[was].band[ts.band->band_mode].dial_value = own;
+}
+
 /* recall-keyed-14 (review-260i 1; the owner, 21 Dec 2026: a frequency move with a channel shown leaves channel mode):
  * an A/B swap by any route that reaches UiAction_ToggleVfoAB (the A/B key's UHSDR action, CAT 0x1B, the FT-817 VFO
  * select and toggle) on a channel leaves channel mode with RESTORE first and swaps at the Tick that applies it, so the
@@ -360,16 +373,21 @@ int Pmr171ChanUi_KeyUpWait(void) { return cui_ready && (cui.scanning || want.set
 static int ab_on_channel(uint8_t what)
 {
     if (!cui_ready) return 0;
-    if (Pmr171ChanUi_KeyUpWait() || own_kept || swap_pend) { cui_note = what == AB_COPY ? "A=B: wait" : "A/B: wait"; cui_dirty = 1; return 1; }
+    if (ab_busy()) { cui_note = what == AB_COPY ? "A=B: not done, try again" : "A/B: not done, try again"; cui_dirty = 1; return 1; }   /* review-260k R3d */
     if (cui.on == CHANUI_ON_NONE) return 0;
     act(chanui_cat_mode(&cui, 0));   /* channel mode or the list left, as CAT 0x42 0 */
     want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE);   /* also for a channel applied in the VFO state */
+    /* recall-keyed-17 (review-260k R2): at RX the RESTORE and the swap or copy at once, as PowerOff applies, so an app's
+     * next CAT frame (read every main-loop pass, the Tick every 10 ms) lands on the VFO it asked for. Keyed: the Tick */
+    if (ts.txrx_mode != TRX_MODE_TX) { apply_named(); ab_now(what); return 1; }
     swap_pend = what;
     cui_dirty = 1;
     return 1;
 }
 int Pmr171ChanUi_SwapAB(void) { return ab_on_channel(AB_SWAP); }
 int Pmr171ChanUi_CopyAB(void) { return ab_on_channel(AB_COPY); }
+/* recall-keyed-17: CAT 0x1B refused gets no reply */
+int Pmr171ChanUi_AbBusy(void) { return ab_busy(); }
 
 int Pmr171ChanUi_TxOff(void) { return cui_ready && chanui_tx_off(&cui); }
 
@@ -646,14 +664,7 @@ void Pmr171ChanUi_Tick(void)
     const int32_t t = q_turn;
     if (t) { q_turn -= t; act(chanui_turn(&cui, (int)t)); }
     if (want.set && !tx && !cui.scanning) apply_named();   /* recall-keyed-8: the one apply, at RX */
-    if (swap_pend == AB_COPY && !want.set) { swap_pend = 0; UiAction_CopyVfoABQuiet(); }   /* recall-keyed-15: A=B, the VFO's own */
-    if (swap_pend && !want.set) {   /* recall-keyed-14: a swap asked on a channel, its RESTORE now in effect */
-        swap_pend = 0;
-        const uint8_t was = is_vfo_b() ? VFO_B : VFO_A;
-        const uint32_t own = df.tune_new;   /* UHSDR stores df.tune_old, the channel's until the main loop tunes */
-        UiAction_ToggleVfoAB();
-        if ((is_vfo_b() ? VFO_B : VFO_A) != was) vfo[was].band[ts.band->band_mode].dial_value = own;
-    }
+    if (swap_pend && !want.set) { const uint8_t w = swap_pend; swap_pend = 0; ab_now(w); }   /* recall-keyed-14, -15: asked keyed, its RESTORE now in effect */
     /* recall-keyed-3: the draw waits while keyed or a key-up is asked, so a key's note in the asked window shows at RX,
      * once, not before the TX screen. An unkey clears ptt_req (Request_TxOff) and never sets it: no asked window at RX. */
     if (cui_dirty && ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req && !ts.menu_mode) { cui_dirty = 0; draw(); }

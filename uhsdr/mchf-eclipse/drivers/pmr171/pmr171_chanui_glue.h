@@ -32,6 +32,7 @@ struct pmr171_own { uint32_t rx, other, gen, det; uint8_t dmod, split, power, di
 int  Pmr171ChanUi_SaveOwn(struct pmr171_own *o);   /* 1: o filled, the saves store it; 0: the live values are the VFO's */
 void Pmr171ChanUi_BandSlot(uint32_t *hz, uint8_t *dmod, uint8_t *digital);   /* a band key's old slot: the VFO's own */
 int  Pmr171ChanUi_CopyAB(void);   /* recall-keyed-15: 1: A=B waits for channel mode's RESTORE, or is refused */
+int  Pmr171ChanUi_AbBusy(void);   /* recall-keyed-17: 1: a swap or A=B would be refused now (CAT 0x1B: no reply) */
 int  Pmr171ChanUi_SwapAB(void);   /* recall-keyed-14: 1: the A/B swap waits for channel mode's RESTORE, or is refused */
 int  Pmr171ChanUi_KeyUpWait(void);   /* recall-keyed-8: a scan, or a request waiting for its apply: the key-up waits */
 #define PMR171_CHANUI_ALL 0xFFFFu    /* Pmr171ChanUi_ChanTouched: every channel (a region's set) */

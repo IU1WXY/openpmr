@@ -545,6 +545,14 @@ static void glue_vfo_copy(void)
         UiAction_CopyVfoABQuiet();
 }
 
+/* recall-keyed-17 (review-260k R2): 0x1B gets no reply when the swap or A=B would be refused; a select of the VFO in
+ * use does nothing, so is never refused */
+static int glue_vfo_ab_busy(uint8_t d0)
+{
+    if (d0 != 2 && (d0 == 1) == is_vfo_b()) return 0;
+    return Pmr171ChanUi_AbBusy();
+}
+
 /* cat-fill-2: 0x0C d0 0, after the echo: the next main-loop pass saves the store and powers off as the
  * power key's 3 s hold does (UiDriver_PowerDownCleanup(true), Board_HandlePowerDown); RX only, as the key */
 static void glue_power_off(void)
@@ -812,6 +820,7 @@ static const struct cat_radio_ops glue_ops = {
     .fill_params = glue_fill_params,
     .fill_meter  = NULL,  /* 0x2D: 0x0B's d22, d23 (the dispatcher) */
     .vfo_copy    = glue_vfo_copy,
+    .vfo_ab_busy = glue_vfo_ab_busy,
     .set_clock   = glue_set_clock,
     .spectrum_read = glue_spectrum_read,
     .chan_summary  = chan_summary_wire,  /* 0x44 */

@@ -997,10 +997,10 @@ static void k_swap(void)   /* review-260i 1: an A/B swap on 5 (CAT 0x1B, the FT-
     Pmr171ChanUi_CatMode(1); tick();
     df.tune_old = df.tune_new;                                      /* the main loop tuned to 5 */
     CHECK(cui.on == 5 && split_on);
-    UiAction_ToggleVfoAB();
-    CHECK(!is_vfo_b() && n_swap == 0 && Pmr171ChanUi_KeyUpWait()); /* channel mode left first; a key-up waits */
+    UiAction_ToggleVfoAB();                                         /* recall-keyed-17 (review-260k R2): at once at RX */
+    CHECK(cui.on == CHANUI_ON_NONE && cui.state == CUI_VFO && is_vfo_b() && n_swap == 1 && !split_on && !Pmr171ChanUi_KeyUpWait());
     tick();
-    CHECK(cui.on == CHANUI_ON_NONE && cui.state == CUI_VFO && is_vfo_b() && n_swap == 1 && !split_on);
+    CHECK(cui.on == CHANUI_ON_NONE && is_vfo_b() && n_swap == 1);
     CHECK(vfo[VFO_A].band[1].dial_value == VFO_HZ && vfo[VFO_A].band[1].decod_mode == DEMOD_FM);   /* VFO A's own */
     CHECK(df.tune_new == VFO_B_OWN && ts.dmod_mode == DEMOD_USB && ts.power_level == VFO_PWR && ts.fm_subaudible_tone_gen_select == 0);
 }
@@ -1081,8 +1081,8 @@ static void k_copy(void)   /* review-260j R2a: A=B on 5 (CAT's copy, the A=B key
     Pmr171ChanUi_CatMode(1); tick();
     CHECK(cui.on == 5 && split_on && ts.dmod_mode == DEMOD_FM);
     const unsigned c = n_copy;
-    UiAction_CopyVfoABQuiet();
-    CHECK(n_copy == c && Pmr171ChanUi_KeyUpWait());                 /* nothing copied yet: channel mode left first */
+    UiAction_CopyVfoABQuiet();                                      /* recall-keyed-17 (review-260k R2): RESTORE and copy at once */
+    CHECK(n_copy == c + 1u && !Pmr171ChanUi_KeyUpWait() && vfo_other.dial_value == VFO_HZ);
     tick();
     CHECK(cui.on == CHANUI_ON_NONE && cui.state == CUI_VFO && !is_vfo_b() && n_copy == c + 1u && !split_on);
     CHECK(vfo_other.dial_value == VFO_HZ && vfo_other.decod_mode == DEMOD_USB);   /* the VFO's own, not 5's */
@@ -1094,17 +1094,28 @@ static void k_ab_notes(void)   /* review-260j R3b, R3a: A=B and a swap refused o
     Pmr171ChanUi_CatMode(1);                                        /* not yet applied: a request waits */
     const unsigned c = n_copy;
     UiAction_CopyVfoABQuiet();
-    CHECK(n_copy == c && cui_note && !strcmp(cui_note, "A=B: wait"));
+    CHECK(n_copy == c && cui_note && !strcmp(cui_note, "A=B: not done, try again"));
     tick();
     CHECK(cui.on == 5 && n_copy == c);
     const unsigned s = n_swap;
-    UiAction_ToggleVfoAB();                                         /* asked on 5: waits for RESTORE */
-    UiAction_ToggleVfoAB();                                         /* a second while it waits: refused */
-    CHECK(n_swap == s && cui_note && !strcmp(cui_note, "A/B: wait"));
+    ts.txrx_mode = TRX_MODE_TX;                                     /* recall-keyed-17: only a request asked keyed waits */
+    CHECK(Pmr171ChanUi_SwapAB() == 1 && swap_pend == AB_SWAP);
+    CHECK(Pmr171ChanUi_SwapAB() == 1 && cui_note && !strcmp(cui_note, "A/B: not done, try again"));   /* a second: refused */
+    ts.txrx_mode = TRX_MODE_RX;
     g_move();                                                       /* a move before the Tick: HERE; the swap dropped */
     CHECK(cui_note && !strcmp(cui_note, "A/B: dropped"));
     tick();
     CHECK(cui.on == CHANUI_ON_NONE && n_swap == s && !is_vfo_b() && df.tune_new == MOVE_HZ);
+    Pmr171ChanUi_CatMode(1); tick();                                /* review-260k R3b: want_put's drop of an A=B */
+    CHECK(cui.on != CHANUI_ON_NONE);
+    const unsigned c2 = n_copy;
+    ts.txrx_mode = TRX_MODE_TX;
+    CHECK(Pmr171ChanUi_CopyAB() == 1 && swap_pend == AB_COPY);
+    ts.txrx_mode = TRX_MODE_RX;
+    g_move();
+    CHECK(cui_note && !strcmp(cui_note, "A=B: dropped") && swap_pend == 0);
+    tick();
+    CHECK(n_copy == c2 && cui.on == CHANUI_ON_NONE);
 }
 static void k_here_iq(void)   /* review-260j R2b: CW 6, then USB 8, over a USB VFO with I/Q off; a move: off again */
 {
@@ -1118,6 +1129,10 @@ static void k_here_iq(void)   /* review-260j R2b: CW 6, then USB 8, over a USB V
     CHECK(cui.on == 8 && ts.dmod_mode == DEMOD_USB && ts.iq_freq_mode == 2);
     g_move(); tick();
     CHECK(cui.on == CHANUI_ON_NONE && ts.dmod_mode == DEMOD_USB && ts.iq_freq_mode == 0);
+    want_put(W_FULL, 6, 0, W_NO_MODE); tick();                      /* review-260k R3a: a move off CW 6 keeps CW's I/Q */
+    CHECK(cui.on == 6 && ts.dmod_mode == DEMOD_CW && ts.iq_freq_mode == 2);
+    g_move(); tick();
+    CHECK(cui.on == CHANUI_ON_NONE && ts.dmod_mode == DEMOD_CW && ts.iq_freq_mode == 2);
 }
 static void k_swap_scan(void)   /* review-260j R3a: a swap refused in a scan from the VFO, and with own_kept alone */
 {
@@ -1140,9 +1155,35 @@ static void k_swap_pend(void)   /* recall-keyed-16: a swap asked while one waits
     CHECK(!Pmr171ChanUi_KeyUpWait() && !own_kept && cui.on == CHANUI_ON_NONE);
     const unsigned s = n_swap;
     UiAction_ToggleVfoAB();
-    CHECK(n_swap == s && !is_vfo_b() && swap_pend == AB_SWAP && cui_note && !strcmp(cui_note, "A/B: wait"));
+    CHECK(n_swap == s && !is_vfo_b() && swap_pend == AB_SWAP && cui_note && !strcmp(cui_note, "A/B: not done, try again"));
     tick();                                                         /* the waiting swap, once */
     CHECK(n_swap == s + 1u && is_vfo_b() && swap_pend == 0);
+}
+static void k_swap_move(void)   /* review-260k R2: an app's VFO B and a frequency inside one 10 ms step: the move on B */
+{
+    setup2(false);
+    vfo_other.dial_value = VFO_B_OWN; vfo_other.decod_mode = DEMOD_USB;
+    Pmr171ChanUi_CatMode(1); tick();
+    df.tune_old = df.tune_new;
+    CHECK(cui.on == 5);
+    const unsigned s = n_swap;
+    UiAction_ToggleVfoAB();                                         /* 0x1B 1, no Tick before the next frame */
+    g_move();                                                       /* the frequency frame */
+    tick();
+    CHECK(is_vfo_b() && n_swap == s + 1u && df.tune_new == MOVE_HZ && cui.on == CHANUI_ON_NONE);
+    CHECK(vfo[VFO_A].band[1].dial_value == VFO_HZ && !(cui_note && strstr(cui_note, "dropped")));
+}
+static void k_copy_move(void)   /* review-260k R2: A=B and a frequency inside one step: the VFO's own copied, the move on A */
+{
+    setup2(false); ts.vfo_mem_mode = 0; ts.dmod_mode = DEMOD_USB;
+    vfo_other.dial_value = VFO_B_OWN; vfo_other.decod_mode = DEMOD_LSB;
+    Pmr171ChanUi_CatMode(1); tick();
+    CHECK(cui.on == 5);
+    const unsigned c = n_copy;
+    UiAction_CopyVfoABQuiet();
+    g_move();
+    tick();
+    CHECK(n_copy == c + 1u && vfo_other.dial_value == VFO_HZ && vfo_other.decod_mode == DEMOD_USB && df.tune_new == MOVE_HZ && !is_vfo_b());
 }
 static void k_own_loops(void)   /* review-260i 5: own_mode's two path loops, each on its own */
 {
@@ -1241,6 +1282,8 @@ int main(void)
     run("review-260j R2b: HERE puts the I/Q conversion back", k_here_iq);
     run("review-260j R3a: a swap refused in a scan and with own_kept", k_swap_scan);
     run("recall-keyed-16: a swap refused while one waits", k_swap_pend);
+    run("review-260k R2: a swap, then a frequency before the Tick", k_swap_move);
+    run("review-260k R2: A=B, then a frequency before the Tick", k_copy_move);
 #endif
     printf("test_chanui_keyed: %d failed\n", total);
     return total != 0;
