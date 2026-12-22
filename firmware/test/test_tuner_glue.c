@@ -143,6 +143,17 @@ expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t 
 /* relay-rest and relay-gate-2 (#255): the rest write, the rows' restart and the probe's reads, on a bus that answers */
 expander_status_t expander_relay_rest(expander_t *ex) { ex->rest_due = 0u; return EXP_OK; }
 expander_status_t expander_relay_restart(expander_t *ex) { (void)ex; return EXP_OK; }
+/* relay-follow and relay-follow-2: rows 5 and 6 as expander.c reads them, on a bus that answers.  Both rows are
+ * started above, so expander_relay_rows is 1 (latch() writes, no restart); expander_relay_check reads them back
+ * matching (EXP_OK, check_bad cleared), so rly_probe passes; expander_relay_mismatch is expander.c's test of
+ * check_bad, 0 here, and a case that wants the PINS refusal sets check_bad past EXP_CHECK_REWRITES */
+int expander_relay_rows(const expander_t *ex)
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    return (ex->started & both) == both;
+}
+expander_status_t expander_relay_check(expander_t *ex) { ex->check_bad = 0u; return EXP_OK; }
+int expander_relay_mismatch(const expander_t *ex) { return ex->check_bad > EXP_CHECK_REWRITES; }
 expander_status_t expander_read_inputs(expander_t *ex, unsigned n, uint16_t *pins)
 {
     (void)ex; (void)n;
