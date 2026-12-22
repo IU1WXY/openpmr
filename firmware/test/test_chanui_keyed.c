@@ -136,6 +136,11 @@ STUB void UiAction_CopyVfoABQuiet(void)
 static bool scan_fail;                         /* scan_begin finds nothing to scan */
 STUB bool scan_begin(bool mem) { (void)mem; return !scan_fail; }
 STUB void draw(void) { n_draw++; shown = cui_note; cui_note = NULL; }
+/* unkey-order: the protection's step-down, as pmr171_txprotect_glue.c keeps it: its level given back at the
+ * first unkeyed protection tick (prot_tick), which runs on its own 10 ms gate, before or after the Tick */
+static int prot_pending;
+static uint8_t prot_saved;
+STUB int Pmr171TxProtect_RestorePending(void) { return prot_pending; }
 #include CKG_FN
 #ifndef CKG_MOVE_TAKEN
 STUB void Pmr171ChanUi_MoveTaken(uint32_t hz, uint8_t taken, uint8_t back) { (void)hz; (void)taken; (void)back; }   /* 8d745dd6's glue has none */
@@ -1396,8 +1401,45 @@ static void run(const char *name, void (*fn)(void))
     total += f;
 }
 
+static void prot_tick(void)   /* txpr_step at the first unkeyed tick */
+{
+    if (ts.txrx_mode != TRX_MODE_TX && prot_pending) { prot_pending = 0; RadioManagement_SetPowerLevel(ts.band, prot_saved); }
+}
+
+static void c_unkey_order(void)   /* unkey-order: a channel recalled keyed, the PA's step-down: the channel's step wins */
+{
+    for (int prot_first = 0; prot_first <= 1; prot_first++) {
+        setup(false);                                               /* the VFO at level 2 */
+        EXT[5][0] = CHANUI_EXT_VERSION; EXT[5][CHANUI_EXT_POWER] = 2u;  /* 5 stored at power 2 of 5: level 3 */
+        tx();
+        prot_pending = 1; prot_saved = ts.power_level; ts.power_level = 4;   /* hot: stepped to the lowest */
+        Pmr171ChanUi_CatMode(1); tick(); CHECK(ts.power_level == 4 && cui.on == CHANUI_ON_NONE);
+        rx();
+        if (prot_first) prot_tick();
+        tick();                                                     /* the channel's tick, maybe before the restore */
+        prot_tick();
+        tick();
+        CHECK(cui.on == 5 && df.tune_new == 146520000u);
+        CHECK(ts.power_level == CHANUI_POWERS - 2u);                /* the channel's step, not the level from before */
+        Pmr171ChanUi_CatMode(0); tick();
+        CHECK(cui.on == CHANUI_ON_NONE && ts.power_level == 2);     /* the VFO's own, not the step-down's */
+    }
+    setup(false);                                                   /* A/B on a channel just after the unkey */
+    EXT[5][0] = CHANUI_EXT_VERSION; EXT[5][CHANUI_EXT_POWER] = 2u;
+    Pmr171ChanUi_CatMode(1); tick();
+    CHECK(cui.on == 5 && ts.power_level == CHANUI_POWERS - 2u);
+    tx();
+    prot_pending = 1; prot_saved = ts.power_level; ts.power_level = 4;
+    rx();
+    CHECK(Pmr171ChanUi_SwapAB() == 1);
+    prot_tick();
+    tick();
+    CHECK(cui.on == CHANUI_ON_NONE && ts.power_level == 2);         /* the VFO's own after the RESTORE */
+}
+
 int main(void)
 {
+    run("unkey order: the channel's step after the restore", c_unkey_order);
     run("keys and knob keyed", c_keys);
     run("key in the asked window", c_keys_asked);
     run("BAND held keyed", c_band_held);

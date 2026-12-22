@@ -20,6 +20,7 @@
 #include "pmr171_chanui_glue.h"
 #include "pmr171_modekey_glue.h"   /* sb-digi: Pmr171ModeKey_DigiStart */
 #include "pmr171_eepromcal_glue.h"   /* Pmr171EepromCal_PowerSteps (power-steps-2) */
+#include "pmr171_txprotect_glue.h"   /* Pmr171TxProtect_RestorePending (unkey-order) */
 #include "pmr171_vox_glue.h"
 #include "pmr171_mainview_glue.h"
 #include "pmr171_uikeys_glue.h"
@@ -385,7 +386,8 @@ static int ab_on_channel(uint8_t what)
     /* recall-keyed-17 (review-260k R2): at RX the RESTORE and the swap or copy at once, as PowerOff applies, so an app's
      * next CAT frame (read every main-loop pass, the Tick every 10 ms) lands on the VFO it asked for. Keyed: a guard,
      * no route reaches it (review-260l R3a): every caller refuses TX first and CAT drops 0x1B in TX; the Tick would act */
-    if (ts.txrx_mode != TRX_MODE_TX) { apply_named(); ab_now(what); return 1; }
+    /* unkey-order: just after an unkey, the protection's level restore goes first; the Tick applies after it */
+    if (ts.txrx_mode != TRX_MODE_TX && !Pmr171TxProtect_RestorePending()) { apply_named(); ab_now(what); return 1; }
     swap_pend = what;
     cui_dirty = 1;
     return 1;
@@ -720,7 +722,10 @@ void Pmr171ChanUi_Tick(void)
     const int32_t t = q_turn;
     if (t) { q_turn -= t; act(chanui_turn(&cui, (int)t)); }
     if (!tx) keyed_move = 0;   /* recall-follow-2: at RX the HERE apply has the move */
-    if (want.set && !tx && !cui.scanning) apply_named();   /* recall-keyed-8: the one apply, at RX */
+    /* unkey-order: the protection's unkey restore (Pmr171TxProtect_Tick, its own 10 ms gate) sets the level from
+     * before a step-down; applied after the channel's, it would leave the old step on a channel stored lower. The
+     * apply waits for it (one tick at most; the request holds the key-up meanwhile), so the channel's step wins */
+    if (want.set && !tx && !cui.scanning && !Pmr171TxProtect_RestorePending()) apply_named();   /* recall-keyed-8: the one apply, at RX */
     if (swap_pend && !want.set) { const uint8_t w = swap_pend; swap_pend = 0; ab_now(w); }   /* recall-keyed-14, -15: asked keyed (a guard, review-260l R3a), its RESTORE now in effect */
     /* recall-keyed-3: the draw waits while keyed or a key-up is asked, so a key's note in the asked window shows at RX,
      * once, not before the TX screen. An unkey clears ptt_req (Request_TxOff) and never sets it: no asked window at RX. */
