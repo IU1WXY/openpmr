@@ -19,7 +19,7 @@ Branch `dash-menu` from `dash-frame` `09f43594` (#273), brief `dash-menu` (22 De
 
 ## Tests
 - `web/test` (48 files, light, under nice) on `eb4d6ece`'s web code (the same as `0d7ed671`'s but for two CSS lines): 348 of 348 pass, 7 of them new in `menu.test.js` (tiles, keys closed and open, popups, Radio as the way back, pages, a stand-in page). No test before the fix failed: these are new tests of new code.
-- `tools/layout-check.js` full run on `d0f45154` (load about 31, a merge check running): 280 cases in 20 views, 62 new failures, all of two kinds fixed in `eb4d6ece` (menu 1 px into the bar, 10; tab widths under touch, 52), plus the 4 known front-panel ones on a phone. Every key, popup and page check passed. The re-run on `eb4d6ece` was stopped by its own 540 s timeout under that load before it printed a summary: its result is not known. Command: `nice timeout 900 node tools/layout-check.js` in the worktree.
+- `tools/layout-check.js` full run on `d0f45154` (load about 31, a merge check running): 280 cases in 20 views, 62 new failures, all of two kinds fixed in `eb4d6ece` (menu 1 px into the bar, 10; tab widths under touch, 52), plus the 4 known front-panel ones on a phone. Every key, popup and page check passed. The re-run on `eb4d6ece` had printed nothing after its 540 s timeout (load about 31) and was still running at hand-back; I stopped it, so its result is not known. Command: `nice timeout 900 node tools/layout-check.js` in the worktree.
 - `tools/web-smoke.js` once on `eb4d6ece`: 1 failure, the known Settings count (68 settings, the check expects 48; brief: fails on master until #272).
 
 ## Job 2 (`dash-screen`)
