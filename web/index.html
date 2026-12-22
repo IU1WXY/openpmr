@@ -262,7 +262,6 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
   .bar a { display: flex; align-items: center; justify-content: center; height: 3.25rem; overflow: hidden; padding: 0 2px; text-align: center;
     font-size: min(0.75rem, 4vw); color: var(--muted); text-decoration: none; border-top: 3px solid transparent; overflow-wrap: anywhere; }
   .bar a[aria-current] { color: var(--ink); font-weight: 650; border-top-color: var(--accent); }
-  #js8-text { width: 100%; }   /* its 36 characters were 7 px wider than a phone's view (layout-check) */
 }
 /* nav-polish: every view's forms as rows, label left and control right, the unit beside its input (the mock-up's Noise
    and notch, docs/design/app-nav). A label is a row of three columns: its text, its control, the unit; a checkbox or radio
@@ -537,6 +536,95 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   .ft8-in > .ft8-msgs { grid-area: msgs; } .ft8-in > .ft8-pair:nth-of-type(1) { grid-area: pair1; } #ft8-station { grid-area: note1; }
   .ft8-in > .ft8-pair:nth-of-type(2) { grid-area: pair2; } .ft8-in > .ft8-ticks { grid-area: ticks; } .ft8-in > .ft8-acts { grid-area: acts; }
   #ft8-tx { grid-area: tx; } .ft8-in > .ft8-note:last-child { grid-area: note; }
+}
+/* dash-js8: the JS8 dashboard (docs/app-dashboard.md § 4, docs/design/app-dashboard/js8.html, docs/design/js8-tactical.md):
+   a radio line, Heard, Traffic with its tabs, Send, and an audio waterfall from 0 to 3000 Hz. Off a phone the view takes
+   the whole space under the bar (no strip, no scope column) and only the lists and the Send box scroll, inside their
+   boxes. Under 40rem it stays one column, as the phone shell. Forms, watches and the map join later as Traffic tabs. */
+#js8 input, #js8 textarea { text-transform: uppercase; }
+#js8 .lab { display: flex; align-items: center; gap: var(--s2); color: var(--muted); font-size: 0.875rem; margin: 0; }
+#js8 .lab b { color: var(--ink); font-family: var(--mono); }
+#js8 .lab > input, #js8 .lab > select { color: var(--ink); min-width: 0; }
+#js8 .lab > input[type=number] { width: 5rem; }
+.js8-rline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s1) var(--s3);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.js8-rline.sending { border-color: var(--tx); box-shadow: inset 4px 0 0 var(--tx); }
+.js8-f { font: 600 1.5rem/1 var(--mono); }
+.js8-slot { display: flex; align-items: center; gap: var(--s2); font: 0.875rem var(--mono); }
+.js8-slot .t { width: 5rem; height: 8px; background: var(--paper); border: 1px solid var(--line); position: relative; }
+.js8-slot .t i { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
+.js8-slot.tx { color: var(--tx); } .js8-slot.tx .t i { background: var(--tx); }
+.js8-autoflag { padding: 2px var(--s2); border-radius: 4px; background: var(--accent); color: var(--accent-ink); font: 700 0.875rem var(--mono); }
+.js8-notes p { margin: 0; font-size: 0.8125rem; color: var(--muted); }
+.js8-box { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; min-width: 0; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-top: var(--s3); }
+.js8-box > h3 { display: flex; gap: var(--s2); align-items: center; margin: 0; padding: var(--s1) var(--s3); font-size: 1rem; border-bottom: 1px solid var(--line); }
+.js8-box > h3 span { flex: 1; font-weight: 400; font-size: 0.8125rem; color: var(--muted); }
+.js8-small { padding: 0 var(--s2); font-size: 0.8125rem; }
+.js8-traffic, .js8-send { grid-template-rows: auto minmax(0, 1fr); }
+.js8-traffic > .js8-band:not([hidden]) { overflow-y: auto; min-height: 0; }
+.js8-dl { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; max-height: 18rem; }
+.js8-hcols, .js8-dl .hrow { display: grid; grid-template-columns: 6.2em 2.6em 3em 4em minmax(0, 1fr); gap: var(--s2); padding: 0 var(--s3); font: 0.875rem var(--mono); white-space: nowrap; }
+.js8-hcols { font-size: 0.75rem; color: var(--muted); padding-top: 2px; padding-bottom: 2px; border-bottom: 1px solid var(--line); }
+.js8-dl .hrow { width: 100%; min-height: 44px; align-items: center; text-align: left; background: none; color: inherit; border: 0;
+  border-bottom: 1px solid var(--line); border-radius: 0; margin: 0; }
+.js8-dl .hrow:hover { background: var(--paper); }
+.js8-dl .hrow span { overflow: hidden; text-overflow: ellipsis; }
+@media (pointer: fine) { .js8-dl .hrow { min-height: 30px; } }
+.js8-dot { display: inline-block; width: 0.6em; height: 0.6em; border-radius: 50%; margin-right: 4px; background: var(--muted); }
+.js8-dot.green { background: var(--ok); } .js8-dot.amber { background: var(--accent); } .js8-dot.red { background: var(--tx); }
+.js8-tabs { display: flex; gap: 2px; padding: 0 var(--s2); border-bottom: 1px solid var(--line); overflow-x: auto; }
+.js8-tabs button { background: none; color: inherit; border: 0; border-radius: 0; border-bottom: 3px solid transparent; white-space: nowrap; margin: 0; }
+.js8-tabs button[aria-selected=true] { border-bottom-color: var(--accent); font-weight: 650; }
+.js8-dl .tm { display: grid; grid-template-columns: 4.6rem 11rem minmax(0, 1fr); gap: 2px var(--s2); padding: var(--s1) var(--s3); border-bottom: 1px solid var(--line); font: 0.875rem var(--mono); }
+.js8-dl .tm .t { color: var(--muted); } .js8-dl .tm .who, .js8-dl .tm .txt { overflow-wrap: anywhere; }
+.js8-dl .tm.cq .txt { color: var(--ok); font-weight: 600; }
+.js8-dl .tm.me { background: var(--trace-fill); } .js8-dl .tm.me .txt { font-weight: 700; }
+.js8-dl .tm .miss { grid-column: 3; display: flex; align-items: center; gap: var(--s2); font: 0.8125rem var(--sans); color: var(--muted); }
+.js8-dl .tm .miss button { padding: 0 var(--s2); font-size: 0.8125rem; }
+.js8-dl .none { padding: var(--s2) var(--s3); color: var(--muted); font-size: 0.875rem; }
+.js8-in { display: grid; align-content: start; gap: var(--s2); padding: var(--s3); overflow-y: auto; min-height: 0; }
+.js8-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s2); align-items: end; }
+#js8 .js8-pair .lab { display: grid; gap: 2px; font-size: 0.8125rem; }
+#js8 .js8-pair input, #js8 .js8-pair select { width: 100%; font-family: var(--mono); }
+#js8 textarea#js8-text { width: 100%; font: 0.875rem/1.4 var(--mono); resize: none; }
+.js8-go { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.js8-quick { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--s2); }
+.js8-quick button { padding: 0 var(--s1); margin: 0; }
+#js8 .js8-opts { min-height: 44px; }
+.js8-note { margin: 0; font-size: 0.8125rem; color: var(--muted); }
+.js8-wf { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 7rem; margin-top: var(--s3); background: var(--paper);
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-height: 0; }
+.js8-wf canvas { width: 100%; height: 100%; min-height: 0; display: block; cursor: crosshair; }
+.js8-scale { display: flex; justify-content: space-between; padding: 2px var(--s3); font: 0.75rem var(--mono); color: var(--muted); border-top: 1px solid var(--line); }
+.js8-mk { position: absolute; top: 0; bottom: 1.4rem; width: 1.7%; border: 2px dashed var(--tx); border-top: 0; pointer-events: none; }
+.js8-mk span { position: absolute; top: 2px; left: 100%; margin-left: 4px; font: 0.75rem var(--mono); background: var(--paper); color: var(--tx); padding: 0 2px; }
+@media (max-width: 40rem) { .js8-dl .tm { grid-template-columns: 4.6rem minmax(0, 1fr); } .js8-dl .tm .txt, .js8-dl .tm .miss { grid-column: 1 / -1; } }
+@media (min-width: 40.0625rem) {
+  body[data-view="digital/js8"] main.shell { grid-template-columns: var(--side-w) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "dash dash" "side col"; }
+  body[data-view="digital/js8"] .side { grid-row: auto; }
+  body[data-view="digital/js8"] #strip, body[data-view="digital/js8"] .scope-col { display: none; }
+  body[data-view="digital/js8"] .col { overflow: hidden; padding: var(--s3); }
+  body[data-view="digital/js8"] .view[data-view="digital/js8"] { height: 100%; padding-top: 0; overflow: hidden; }
+  #js8:not([hidden]) { display: grid; height: 100%; gap: var(--s2) var(--s3); min-height: 0;
+    grid-template-columns: minmax(18rem, 22rem) minmax(0, 1fr) minmax(19rem, 23rem); grid-template-rows: auto auto minmax(0, 1fr) clamp(5rem, 15vh, 9rem);
+    grid-template-areas: "rline rline rline" "notes notes notes" "heard traffic send" "wf wf send"; }
+  #js8 .js8-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .js8-rline { grid-area: rline; } .js8-notes { grid-area: notes; } .js8-heard { grid-area: heard; } .js8-traffic { grid-area: traffic; } .js8-send { grid-area: send; }
+  .js8-notes { display: flex; gap: var(--s4); min-width: 0; } .js8-notes p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .js8-box, .js8-wf { margin-top: 0; }
+  .js8-dl { max-height: none; }
+  .js8-wf { grid-area: wf; height: auto; }
+  #js8:not([hidden]):has(#js8-sendbox[hidden]) { grid-template-areas: "rline rline rline" "notes notes notes" "heard traffic traffic" "wf wf wf"; }
+}
+@media (min-width: 40.0625rem) and (orientation: portrait) {
+  #js8:not([hidden]) { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto clamp(5rem, 10vh, 8rem);
+    grid-template-areas: "rline rline" "notes notes" "traffic heard" "send send" "wf wf"; }
+  #js8:not([hidden]):has(#js8-sendbox[hidden]) { grid-template-areas: "rline rline" "notes notes" "traffic heard" "wf wf" "wf wf"; }
+  .js8-in { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "pair quick" "text quick" "go opts" "tx tx" "note note"; }
+  .js8-in > .js8-pair { grid-area: pair; } #js8-text { grid-area: text; } .js8-in > .js8-go { grid-area: go; } .js8-in > .js8-quick { grid-area: quick; align-content: start; }
+  .js8-in > .js8-opts { grid-area: opts; } #js8-tx { grid-area: tx; } .js8-in > .js8-note:last-child { grid-area: note; }
 }
 </style>
 </head>
@@ -852,40 +940,46 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 </div>
 
 <div class="view" data-view="digital/js8" hidden>
-<section id="js8" aria-label="JS8" hidden>
-  <h2>JS8</h2>
-  <div class="row">
-    <label>Decode <select id="js8-mode" disabled><option value="0">Off</option><option value="1">Normal</option><option value="2">Fast</option><option value="3">Turbo</option><option value="4">Slow</option></select></label>
-    <label>Clock offset <input id="js8-offset" type="number" min="-5000" max="5000" step="50" value="0" size="5" disabled> ms</label>
+<section id="js8" class="js8d" aria-label="JS8" hidden>
+  <h2 class="js8-title">JS8</h2>
+  <div class="js8-rline" id="js8-rline" role="group" aria-label="Radio">
+    <span class="js8-f" id="js8-f">-</span>
+    <span class="lab" id="js8-rmode"></span>
+    <span class="lab" id="js8-meter"></span>
+    <label class="lab">Band <select id="js8-band" disabled></select></label>
+    <label class="lab">Speed <select id="js8-mode" disabled><option value="0">Off</option><option value="1">Normal</option><option value="2">Fast</option><option value="3">Turbo</option><option value="4">Slow</option></select></label>
+    <label class="lab">Offset <input id="js8-offset" type="number" min="-5000" max="5000" step="50" value="0" disabled> ms</label>
     <button id="js8-set" disabled>Set</button>
+    <span class="js8-slot" id="js8-slot"><span id="js8-slot-p">Not decoding</span><span class="t" aria-hidden="true"><i id="js8-slot-bar"></i></span><span id="js8-slot-s"></span></span>
+    <b class="js8-autoflag" id="js8-autoflag" hidden title="Automatic replies are on">AUTO</b>
     <button id="js8-clear">Clear lists</button>
   </div>
-  <p id="js8-why" role="status" aria-live="polite"></p>
-  <p id="js8-state"></p>
-  <div id="js8-sendbox" hidden>
-  <h3>Send</h3>
-  <div class="row">
-    <label>Message <input id="js8-text" type="text" maxlength="159" size="36" placeholder="@ALLCALL GRID?" disabled></label>
-    <label>Offset <input id="js8-hz" type="number" min="200" max="2900" step="10" value="1500" size="5" disabled> Hz</label>
-    <button id="js8-send" disabled>Send</button>
-    <button id="js8-hb" disabled>Heartbeat</button>
-    <button id="js8-cq" disabled>CQ</button>
-    <label><input id="js8-auto" type="checkbox" disabled> Answer queries automatically</label>
-  </div>
-  <p id="js8-tx" role="status" aria-live="polite">Not sending.</p>
-  </div>
-  <h3 id="js8-mine-head">Messages to you</h3>
-  <div class="js8-list"><table class="mems js8" id="js8-mine"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num">Hz</th><th>Message</th></tr></thead></table></div>
-  <h3>Messages</h3>
-  <div class="js8-list"><table class="mems js8" id="js8-msgs"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num">Hz</th><th>Message</th></tr></thead></table></div>
-  <h3>Heard</h3>
-  <div class="row">
-    <label>Table <select id="js8-table"><option value="0">Activity</option><option value="1">Heartbeats</option><option value="2">Inbox</option></select></label>
-    <button id="js8-ask" disabled>Read again</button>
-  </div>
-  <div class="js8-list"><table class="mems js8" id="js8-rows"><thead><tr><th>Call</th><th class="num">dB</th><th class="num">Hz</th><th class="num">Heard</th><th id="js8-rows-last">Grid</th></tr></thead></table></div>
-  <h3>Frames</h3>
-  <div class="js8-list"><table class="mems js8" id="js8-frames"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num dt">DT s</th><th class="num">Hz</th><th>Frame</th></tr></thead></table></div>
+  <div class="js8-notes"><p id="js8-why" role="status" aria-live="polite"></p><p id="js8-state"></p></div>
+  <section class="js8-box js8-heard" aria-label="Heard"><h3>Heard <span>newest first; a tap puts the call in To</span><button id="js8-ask" class="js8-small" disabled>Read radio</button></h3>
+    <div class="js8-hcols" aria-hidden="true"><span>Call</span><span>dB</span><span>Grid</span><span>Last</span><span>Status</span></div>
+    <ol class="js8-dl" id="js8-heard"></ol></section>
+  <section class="js8-box js8-traffic" aria-label="Traffic">
+    <div class="js8-tabs" id="js8-tabs" role="tablist" aria-label="Traffic"></div>
+    <ol class="js8-dl" id="js8-traffic"></ol>
+    <div class="js8-band" id="js8-bandbox" hidden><table class="mems js8" id="js8-frames"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num dt">DT s</th><th class="num">Hz</th><th>Frame</th></tr></thead></table></div>
+  </section>
+  <section class="js8-box js8-send" id="js8-sendbox" aria-label="Send" hidden><h3>Send <span id="js8-offsets"></span></h3><div class="js8-in">
+    <div class="js8-pair">
+      <label class="lab">To <input id="js8-to" maxlength="11" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="@GROUP or call"></label>
+      <label class="lab">Send as <select id="js8-as"><option value="tactical">JS8-Tactical</option><option value="commstat">CommStat</option><option value="spotter">JS8Spotter</option></select></label>
+    </div>
+    <textarea id="js8-text" rows="3" maxlength="159" aria-label="Message" autocomplete="off" autocapitalize="characters" spellcheck="false" disabled></textarea>
+    <div class="js8-go"><button id="js8-send" class="main" disabled>Send</button><button id="js8-wipe">Clear</button><label class="lab">At <input id="js8-hz" type="number" min="200" max="2900" step="10" value="1500" disabled> Hz</label></div>
+    <div class="js8-quick"><button id="js8-hb" disabled>Heartbeat</button><button id="js8-cq" disabled>CQ</button><button id="js8-snrq" disabled>SNR?</button><button id="js8-checkin" disabled>Check-in</button><button id="js8-sitrep" disabled>SITREP</button><button id="js8-pos" disabled>Position</button></div>
+    <label class="lab js8-opts"><input id="js8-auto" type="checkbox" disabled>Auto replies (AUTO shows while on)</label>
+    <p id="js8-tx" class="js8-note" role="status" aria-live="polite">Not sending.</p>
+    <p class="js8-note">Heartbeat and CQ send at once. SNR?, Check-in, SITREP and Position put their line in the message to check first; Send sends it to To.</p>
+  </div></section>
+  <section class="js8-wf" aria-label="Audio waterfall, 0 to 3000 Hz; a click sets the send offset">
+    <canvas id="js8-wf"></canvas>
+    <div class="js8-scale" aria-hidden="true"><span>0</span><span>500</span><span>1000</span><span>1500</span><span>2000</span><span>2500</span><span>3000 Hz</span></div>
+    <div class="js8-mk" id="js8-mk"><span>TX</span></div>
+  </section>
 </section>
 </div>
 
