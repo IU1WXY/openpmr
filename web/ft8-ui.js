@@ -10,10 +10,8 @@
   const $ = id => document.getElementById(id);
   const decodes = new F.Decodes();
   const RX_TOL = 50, RX_KEEP = 200, WF_HZ = 3000;  // RX frequency: decodes within 50 Hz of the RX offset (one FT8 signal's width)
-  // FT8 and FT4 dial frequencies (kHz) by band, as WSJT-X's default list; 0: none in this job's list
-  const BANDS = [['160 m', 1840, 0], ['80 m', 3573, 3575], ['60 m', 5357, 0], ['40 m', 7074, 7047.5], ['30 m', 10136, 10140],
-    ['20 m', 14074, 14080], ['17 m', 18100, 18104], ['15 m', 21074, 21140], ['12 m', 24915, 24919], ['10 m', 28074, 28180],
-    ['6 m', 50313, 50318], ['2 m', 144174, 0]];
+  // FT8 and FT4 dial frequencies (kHz) by band: ft8.js's one list, WSJT-X's defaults; 0: none
+  const BANDS = F.DIALS;
   // Next after the DX's reply to you, by its kind (firmware/ft8/fx.h fx_kind): call or grid -> Tx2, report -> Tx3,
   // R-report -> Tx4, RRR or RR73 -> Tx5, 73 -> Tx6
   const NEXT_BY_KIND = { 2: 2, 3: 2, 4: 3, 5: 4, 6: 5, 7: 5, 8: 6 };

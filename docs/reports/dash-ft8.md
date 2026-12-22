@@ -43,3 +43,5 @@ FT8 and FT4 dial frequencies are WSJT-X's default list as I know it; only FT4 40
 ## Next
 1. Coordinator: `timeout 480 node tools/layout-check.js` from the worktree (the four sizes plus the phone), then `node tools/web-smoke.js <outdir>`; a new FT8 failure in either is this job's to fix.
 2. After job 5 merges: Enable TX's "Stop sending ends it" names the bar's stop instead.
+
+- **Band list checked (dash-ft8-2).** The FT8 page's band menu and the spots page's tune-to-dial now share one table, `DIALS` in `web/ft8.js`, set from WSJT-X's default list (`models/FrequencyList.cpp`, commit 2e3c37d7): spots.js's 80 m FT4 went from 3575.5 to 3575 and the 2 m FT4 is 144170 (the menu had none). 60 m 5357 is kept with a comment: it is not in WSJT-X's defaults and is not checked, kept so the page still offers the common FT8 frequency there. Not added: FT4 3568 (region 3), FT8 50323, FT8 70154 (region 1): no region setting on the page. Test: `web/test/spots.test.js` (the two lists agree and match the values above); 30 tests pass in spots, ft8-dash, ft8 and activations.
