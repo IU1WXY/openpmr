@@ -56,6 +56,7 @@ Every protection trip ends an A-CALL run (a refused key-up and the TX timer end 
 | TX off: TX IF not known | Your radio's TX value is missing or out of range. |
 | TX off: V/UHF drive not known, FM >28 MHz not known, meter cal not known | A value for this band isn't known yet. |
 | TX off: CW practice | CW practice is on. Key-ups are refused while it is. |
+| TX off: set off for channel | The channel you are on has its TX row set to off in the channel programmer ([chapter 3](03-keys-and-screens.md), Channel mode). Turn the row on, pick another channel or go to the VFO. |
 | NO TX: SETTING (TX off: SWR/timer/watt setting) | One of those settings is out of range. Set it again. |
 | NO TX: PA TEMP, NO TX: BATTERY, NO TX: FREQ (TX off: PA temp unknown, battery unknown, TX frequency unknown) | The reading is missing or out of its range (PA -40 to 125 °C, supply 1.00 to 50.00 V). |
 | TX off: TX values not known, TX path not known here | This band's TX switching values aren't known for this radio. |
