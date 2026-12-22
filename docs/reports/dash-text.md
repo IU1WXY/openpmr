@@ -15,7 +15,7 @@ No stop of its own: each pane keeps the stop or clear-queue button it had (`kbd-
 ## Tests
 
 - `web/test/text-dash.test.js`, 5 tests: the mode switch (nine modes in order, one selected, macros hidden on receive-only modes, the choice kept in the browser, the radio line); text newest at the foot (RTTY text and the demo's APRS records, oldest first, scrolled to the foot); the decoder state line (per mode, "not sent by the radio yet", the decoder to pick, not connected); macros fill the send line of the mode shown, from My call (read from the radio's station) and To, cut at the line's length, and never send; APRS's station list from the demo. `text-ui.js` is new, so on `dash-frame` the file can't load and all 5 fail.
-- On `8c675834`: text-dash 5/5, nav 5/5, pages 8/8, shell 2/2, kbdrx 3/3, kbdtx 5/5, olivia 5/5, nbems 6/6, aprs 7/7, demo-caps 4/4, strip 16/16. Run on `2b592163` before the NBEMS change too, same counts; nbems and text-dash run again after it.
+- On `a3301bc8` (code as `8c675834`, the report added): text-dash 5/5, nav 5/5, pages 8/8, shell 2/2, kbdrx 3/3, kbdtx 5/5, olivia 5/5, nbems 6/6, aprs 7/7, demo-caps 4/4, strip 16/16. An earlier run of the same files on the uncommitted tree of `2b592163` had the same counts.
 - No test covers the NBEMS order change (`8c675834`).
 - Not run: `tools/layout-check.js` and `tools/web-smoke.js`. They are heavy and a merge check was running (`pgrep -f '[t]ools/merge-check.sh'` found 3 to 4 processes). The fit at the four sizes, no page scroll and 44 px targets under touch are therefore not known. Commands under Next.
 
