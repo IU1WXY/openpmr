@@ -1,76 +1,53 @@
-# usbctl-levels: runner rows for the remote-control plan's top gaps (21 Dec 2026)
+# usbctl-levels: runner rows R10-R19 and where every row stands (22 Dec 2026)
 
-Branch `usbctl-levels`, stacked on `usb-run` (draft #215). No radio, no firmware build, nothing keyed. Brief: `~/.local/state/openpmr/briefs/usbctl-levels.md`.
+Branch `usbctl-levels` (#271, draft), stacked on `usb-run` (#215, draft, head ef8408ae). Head tested: 51ba2353. No radio, no firmware build, nothing keyed in this round (brief: `~/.local/state/openpmr/briefs/usb-run-ready.md`). Radio reviews: `~/.local/state/openpmr/reviews/radio-rx-N.md`, N as in the table; run folders under `~/Work/pmr171-re/swd/runs/usbctl/`.
 
-## Done
-- `4d430e3c`: rows R10-R12 in `tools/usbctl/usbctl.py`, their guards, the fake radio's new answers and the host tests.
-  - Guards: `rig_guard` takes `l` (STRENGTH, RAWSTR, RFPOWER, RFPOWER_METER, SWR only), `L RFPOWER` (above 0, at most 1), `u TUNER`, `U TUNER 0/1`; never `G`, never another level. `cat_guard` takes 0x11, 0x12 as setters, 0x27, 0x53, 0x66, 0xF0 as queries with no data, and broadcast FM 0x02 d0 0-2, 0x03, 0x04, 0x05 d0 1; 0x21 d0 2 stays `--tx` only.
-  - R10: `l STRENGTH RAWSTR RFPOWER_METER SWR` and `t` three times, CAT 0x2D d0 beside them (no TX bit, 0-33), probe TX off; `L RFPOWER` 0.05, 0.5, 1.0 read back by `l RFPOWER` and the radio's step (link STATE, probe) against `cat_power_step` (either range); start step put back.
-  - R11: needs 0xF0 "OPMR" layout 1 or later (tuner-bit, #261); else it fails as "not run". `u TUNER` against 0x0B d21 bit 6; `U TUNER` to the state it has (must not press), the other state, and back; each read by the bit and a fresh rigctl, TX off after each (0x0B d0, probe).
-  - R12: 0x0F mic, 0x10 compression, 0x11 bass, 0x12 treble swept by 0x2E bytes 2-5 and restored; 0x19 NR, 0x1A NB by 0x0B d12 and restored (NB's own state under NR on can't be read: left off, noted); 0x18 put back on its own filter path (0x0B d15); 0x27 replies 00; 0x53's byte equals 0x66's first; 0xF0 logged; broadcast FM answers as `cat_dispatch.c` says, 0x0B d0-d16 unchanged.
-  - Fakes: the fake radio answers 0x2D, 0x27, 0x53, 0x66, 0xF0, drops 0x02 d0 1-2 and 0x04, keeps NR, NB, filter and a tuner that 0x21 d0 0/1 toggles; its 0x28 now follows `cat_power_step` (was `1 + d0 x 24 / 100`); `rigctl_rx` stands in for the patched driver, `blind_tuner` for the old one.
-- Plan copy: `docs/reports/remote-ctl-plan.md` from `origin/remote-ctl-plan` (#268 is not merged), Runner column and gap items 1 and 3 updated. It will conflict with #268 when both merge: take this copy's rows.
+## Tests: whole `tools/usbctl/test_usbctl.py` on 51ba2353 (catsim built, `make -C firmware build/catsim` up to date; under `nice`, load about 15 from merge checks)
+- 147 passed, 2 failed, 0 skipped (the catsim cases run twice gave the same two failures). `-k 'not catsim'`: 141 passed.
+- `test_catsim_cat_rows[R2]` FAILS: 4 failed checks, "mode read by cat" for CAT modes 3 (CW-L), 5 (WFM), 8 (PKT), 9 (DMR). The firmware maps them as `cat_rsel_from_cat` says (CW-L reads CW, the others keep the mode); the `op_mode` stub in `tools/catsim/catsim.c` keeps the raw value. Cause: 352195a1 made R2 expect the firmware's map (the radio passes R2: rx-3, rx-5) and the catsim case was not updated. A fixture mismatch, not a firmware or runner fault; not fixed here.
+- `test_catsim_cat_rows[L6]` FAILS: "LinkLost: no 0x0B reply; 6 failed checks". The finding already in #215's body (a CAT header with LEN 255: the parser waits for 260 bytes with no idle drop). No fix to `firmware/cat` is on this branch.
+- Older counts: ef8408ae 98 passed, 8 skipped; 0741f6a8 124/8; f82c879d 131 (not catsim); 3c50366b 141 (not catsim).
 
-## Skipped CAT commands, and why
-- 0x1D band: needs a band-to-frequency table (the plan says so); not written here.
-- 0x22 span: the wire-to-code order (cat_dispatch.h:164) was not traced; 0x0B d16 now carries the span (5 - code), so a row can restore it once the order is read.
-- 0x39 spectrum: its 512-byte reply is not a CAT frame the runner's parser takes.
-- None in the gap list is keyed or writes calibration in our firmware: 0x02-0x05 only echo or drop.
+## Finding: the radio passes are on code #215 does not have
+`usb-run-2` (527d05a3: d7aa7ef8 R8, d58fb02d R4 steps from the ELF and a lost 0x0B asked again, the 0x24 clamp) has no pull request. It reached a branch only through the merge b0c28b7e into #271, and rx-3 and rx-5 ran it. #215 at ef8408ae lacks it: on that head rx-2 had R1, R2 (LinkLost), R4, R6, R8 failing and R3, R5, R7, R9 passing. 352195a1 (R2, R7) is in #215. So #271 should merge with #215, or usb-run-2 goes into #215 first.
 
-## The tuner inversion (radio-hamlib-1 row 8)
-Cause: the Hamlib driver of that run (c62b57a99). CAT 0x21 d0 0 and 1 are both a short TUNE press that toggles (cat_dispatch.h, `CAT_CTL_TUNE`), and that driver didn't know the radio's state, so `U TUNER 1` with the tuner already on turned it off and the driver reported its own 1. The "runner" read in that review was the hand run's probe word, not usbctl (usbctl had no tuner read); it moved as a toggle predicts. Fixed in the driver on `pmr171-levels`: ac831395f refuses a set until the state is known, 08f351a5d reads 0x0B d21 bit 6 on OpenPMR firmware (the bit is #261, open). Nothing to fix in the runner; R11's first step (a set to the current state) fails on the old behaviour (test `blind_tuner`).
+## Rows on the radio (latest result)
+| Row | Latest result | Recorded | Still owed |
+|---|---|---|---|
+| R1 freq | pass 126/126, on usb-run-2 | rx-3, rx-5 | none |
+| R2 modes | pass 27/27 (352195a1 in both runs) | rx-3, rx-5 | none: #215's "R2 re-run" is done |
+| R3 VFO, split | pass 50/50 | rx-3 | none |
+| R4 steps | pass 56/56, steps 26-30 too (#214) | rx-5 | none; fails on ef8408ae without usb-run-2 |
+| R5 levels | pass, CAT 177/177, link 115/115 | rx-3 | none |
+| R6 CAT levels | FAIL 233/234: 0x24 speed, set 32 reads 31, wanted 30 (0x23 passes) | rx-5 | cause not known (firmware read-back or the row); rx-5 says what would settle it |
+| R7 TX settings | pass 51/51 | rx-3 | none: #215's "R7 re-run" is done (not repeated in rx-5) |
+| R8 log, replies | pass 36/36 (LOG_GET ERROR 1 accepted) | rx-3 | none |
+| R9 meters 600 s | pass, longest gap 0.57 s | rx-3 | the "S-meter moves with a known signal" check was not looked at |
+| R10 Hamlib levels | FAIL 3/6: runner `STEPS` 25, image 30 | rx-6 | fixed in b0c28b7e (STEPS from the ELF); re-run `R10 --elf` |
+| R11 tuner | not run: the gate got no 0xF0 answer | rx-6 | 0741f6a8: no answer now exits 4 "skipped". Owed on an image with the tuner bit and 0xF0 (#261). The CAT side of the bit was read by hand in rx-5 (it follows each press); the symbol read was refused (byte symbol) |
+| R12 CAT extras | FAIL 88/93: mic gain ends, NR in FM, 0x18 | rx-6 | runner fixed in 0741f6a8, not re-run; run on a USB frequency for NR; whether the stock reads mic gain 0 and 100 is not known |
+| R13 band 0x1D | FAIL 15/16: wire 12 read 225 MHz (VFO A's stored 2 m memory) | rx-7 | fix 3c50366b accepts the stored memory with `--elf`; re-run `R13 --elf` |
+| R14 span 0x22 | pass 8/8 | rx-7 | 0x2E byte 14 read-back not known |
+| R15 G TOGGLE | pass: "Feature not available", nothing moved | rx-7 | none |
+| R16 spectrum 0x39 | pass 5/5 | rx-8 | none |
+| R17 menu, SET_STEP | pass 6/6 | rx-8 | none |
+| R18 pushes, TIME_SET | pass 8/8 | rx-8 | none |
+| R19 channel store | FAIL 3/4: CHAN_SET flags 0x02 (TX off) reads back 0x00 | rx-8 | waits on #251 (chan-txoff, open): master stores only the skip bit (`memmap.c:246`) |
 
-## Tests (`tools/usbctl/test_usbctl.py`, run alone)
-- Before, on ef8408ae: 98 passed, 8 skipped.
-- After: not run. Merge checks ran back to back from 22:24 to past 22:37 UTC and the job ran out of calls waiting; the coordinator runs this file (one command: `python3 -m pytest -q tools/usbctl/test_usbctl.py`).
-- New: `test_level_and_tuner_guards`, `test_level_rows_pass` (R10, R11, R12), `test_level_rows_catch_faults` (TX bit in 0x2D, the old driver's blind press, no tuner bit, a broadcast FM command that moves the dial).
+Tally of the latest results: 13 pass (R1-R5, R7-R9, R14-R18), 5 FAIL (R6, R10, R12, R13, R19), R11 not run. R10, R12 and R13 have runner fixes not yet run on the radio; R6 and R19 are not fixed. L1-L8 and T1-T4 are outside this report (see `usb-run.md`).
 
-## Record
-- The baseline run started while a merge check was running (the brief says wait): an 11 s run of this one file, my mistake; later runs waited.
+## #215's owed items
+1. "catsim cases not run on 0c66037e": run on 51ba2353, 2 fail (above).
+2. "R2 and R7 re-run owed after 352195a1": both passed in rx-3.
+3. "Not yet: R5, R6": out of date; both exist and ran (rx-2, rx-3, rx-5).
+
+## Design notes from earlier rounds (details in the commits)
+- `4d430e3c` R10-R12 with guards (`l` levels, `L RFPOWER`, `u`/`U TUNER`, CAT 0x0F-0x12, 0x18-0x1A, 0x27, 0x53, 0x66, 0xF0, broadcast FM 0x02-0x05; 0x21 d0 2 stays `--tx`). `b0c28b7e` merge of usb-run-2 (one conflict, the fake's 0x28 step: kept `cat_power_step`). `0741f6a8` R11 skip, R12 wanted values. `f82c879d` R13-R15 (G TOGGLE sends no frame on Hamlib 08f351a5d). `3c50366b` R13 stored-memory fix (assumes VFO A is the active VFO). `27b5affd` R16-R19 (R19's channel holds STATE's RX frequency and mode, name "R19", TX off where CHAN_INFO lists tag 0x0C; R18 sends host UTC and doesn't undo it).
+- The tuner inversion of radio-hamlib-1 row 8 was the Hamlib driver of that run (a blind toggle), fixed in the driver (ac831395f, 08f351a5d); R11's first step catches it (`blind_tuner`).
+- Mic gain: the firmware clamps to 2-99 on purpose (UHSDR's Mic gain row, `uhsdr_board.h:113-114`).
+- Not rows: TUNER_MEM, TUNER_MEM_CLEAR and scan (no link or CAT message). `docs/reports/remote-ctl-plan.md` is a copy from #268 and will conflict with it: take this copy's rows.
 
 ## Next
-- Device steps (need the radio, tuner-bit firmware for R11): 1. `usbctl.py R10 --paths cat,link,rig`; 2. `R11`; 3. `R12`; each restores what it changed.
-- Left: 0x1D, 0x22, 0x39 rows; keyed `l RFPOWER_METER`/`SWR`; link SET_STEP, TUNER_*, HOP, CRYPT, MEM writes (plan gaps 2, 4-7).
-
-## Round 2: radio-rx-6 (R10-R12 on usb-rerun-22dec)
-- `b0c28b7e`: merge of `origin/usb-run-2` (527d05a3): R4 and R10 take the top power step from the ELF (`STEPS`, usbctl.py:71). One conflict, the fake's 0x28 step (test_usbctl.py:186): kept `cat_power_step(0, d0)`, the firmware's (cat_dispatch.c:499). R10's failed probe values 29, 18, 5 give 30 - lvl = 1, 12, 25, the wanted steps; its label now names `STEPS` (usbctl.py:2179). Not run on the radio again.
-- `0741f6a8`, runner and fake:
-  - R11 (usbctl.py:2201): no 0xF0 answer, or an echo with no data, records why and exits 4 "skipped" (`Skipped`, usbctl.py:97, 2352), no tuner command sent; an answer that isn't "OPMR" layout 1 or later still fails the gate.
-  - R12 mic gain (usbctl.py:918): wanted 2-99, the Mic gain row's range: runner fault.
-  - R12 NR (usbctl.py:2243): in FM, NR on is wanted to read 0: runner fault.
-  - R12 0x18 (usbctl.py:2263): sends one path up (wanted over the start), then the start path back (wanted the start); each note says what it wants: runner fault.
-  - Fake: 0x18 keeps d0 (test_usbctl.py:158), no NR in FM (:155), mic gain starts at 15, not 0 (:49).
-- New tests: `test_R11_skips_without_identify` (none, empty), `test_mic_gain_ends_and_R12_in_fm`; the R11 fault case now answers "OPMR" layout 0. The first run of the new tests failed one check, "0x0F mic gain restored" 0 read 2: the fake started at 0, which the row can't hold, so the fake was changed, not the check.
-
-## R12 failures: causes
-1-3. 0x0F 0, 100, 101 read 2, 99, 99: the firmware clamps to UHSDR's Mic gain row on purpose (`pmr171_cat_glue.c:671-672` on usb-rerun-22dec, `MIC_GAIN_MIN` 2, `MIC_GAIN_MAX` 99, `uhsdr_board.h:113-114`). The row wanted the dispatcher's 0-100. Runner fixed. Whether the stock reads back 0 and 100 is not known: no doc records it. Sending 0x0F 0 and 100 to the stock and reading 0x2E byte 2 would settle it. If it does, a firmware job would scale 0-100 onto 2-99 in that glue case rather than clamp.
-4. 0x19 NR on read 0: no DSP state in FM by design (`pmr171_menu_glue.c:131-133`, `UK_MENU_DSP_MODE`: "none in FM"). The run ended on FM (review End state). R12's start mode isn't in the CSV, and the frames log wasn't read, so it is not checked that R12 ran in FM. NR on is only tested outside FM: running R12 on a USB frequency covers it.
-5. 0x18 set 2 read 2, wanted 1: the row's wanted value was wrong. The stock (`bw-cat-trace.md:13`) and ours (`pmr171_cat_glue.c:596-604`) take the next path the mode has from d0 - 1 up, so d0 itself when the mode has it; cat-fill.md:20 read 14 and 12 back as sent. Runner fixed.
-- No firmware fault found. No radio and no firmware build in this round.
-- Slip: one command held an empty heredoc (`python3 - <<'X'`, no body; it ran nothing), against the no-heredoc rule.
-
-## Next (round 2)
-- On the radio: R10 with `--elf`, R11 (expect "skipped" on usb-rerun-22dec, a run on tuner-bit #261 firmware), R12 on a USB frequency.
-- Tests 21 Dec 22:51 UTC at 0741f6a8: `pytest -q tools/usbctl/test_usbctl.py` 124 passed, 8 skipped (106 passed, 8 skipped on 22992c12; 121 passed, 8 skipped on the merge b0c28b7e).
-
-## Round 3: R13-R15 (usbctl-rows, 21 Dec 2026)
-
-- Brief and code differ: the plan's 0F/10/11/12, 18/19/1A and NR/NB gaps were already sent by R12 (#271). New rows cover what was left: 0x1D, 0x22 and G TOGGLE.
-- `f82c879d`: R13, R14, R15, `Rig.answer`, rig_guard lets `G TOGGLE` through and nothing else under G, the fake radio's 0x1D, 0x22, 0x0B d16 and `G`, and the tests below.
-- R13, 0x1D band: wire 1-11 are stock bands 0-10, 12-13 as sent, the rest none (`cat_dispatch.c:52-75`); the glue maps stock 0 to UHSDR's 160 m and the rest to band - 1 (`glue_set_band`); the band memory is used as stored: our SET › BAND-PULL (id 505, `EEPROM_PMR171_BAND_PULL`, off by default) is the stock's OUT-BAND-EN the other way round, off keeps the frequency, on pulls it to the band start + 3 kHz (`ui_driver.c:3654`, `firmware/bandpull/bandpull.c`). The edges are the union of `radio_management.c`'s region rows. Not checked: "ignored in TX" (the row never keys) and `ts.band` by the probe (`txrows.FIELDS` has no `ts.band`; the dial is read instead). With BAND-PULL off, a band memory outside its band fails the row: radio-rx-7's wire 12 read 225000000, and an SWD read of `vfo` (run 20261221T235033Z-symbol) shows VFO A's 2 m memory (band 11) holds 225000000 and 4 m's 77077000, so that fail is the row's check, not the firmware. How those values got there is not known. Row fix still to do: accept VFO A equal to the band's stored memory (read by the probe) when BAND-PULL is off.
-- R14, 0x22 span: d0 is clamped to 0-5 (`cat_dispatch.c:286`), the glue sets `sd.magnify`, and 0x0B d16 reads 5 - code (`cat_status.c:25`). 0x2E byte 14: `cat_status.c:108` copies `p->span`, but no radio-side writer of it was found in the glue, so its read-back is not known; the row logs it beside each set.
-- R15, G TOGGLE: on catsim with Hamlib `08f351a5d` (`~/.local/hamlib-openpmr`), `rigctl -m 40001 G TOGGLE` exits 0 and prints "Feature not available" on stdout (this build also prints its trace lines on stdout with no `-v`); with `-vvvv`, `rig_vfo_op` returns -11 (vfo_op NULL) and catsim logged only rig_open's 0x0B polls, so no frame reaches the radio. Confidence: high for this Hamlib build.
-- Tests on `f82c879d` (`tools/usbctl/test_usbctl.py -k 'not catsim'`, under nice): 131 passed, 8 deselected in 20.60s. New: `test_band_span_toggle_restored_and_guarded`, `test_band_span_toggle_rows_catch_faults` (band ignored, span read inverted, a toggle that acts), and R13-R15 in `test_level_rows_pass`. The catsim cases were not run (a merge check was running; L7 is a timing run).
-- Device steps (receive only): 1. `python3 tools/usbctl/usbctl.py R13 --run RUN/R13 --elf ELF`; 2. `R14 --run RUN/R14`; 3. `R15 --run RUN/R15`. Each puts back what it changed; R13 visits 13 bands, so the band memories of those bands are left as the radio holds them.
-- Next: the coordinator runs R13-R15 on the radio.
-- R13 fix (r13-fix, `3c50366b`): with `--elf` the probe reads VFO A's stored memory of the band (`vfo` + band x 8: `VfoReg` is 8 bytes, `uhsdr_board.h:235`; the UHSDR band by `band_uhsdr`, as `glue_set_band`) before each select, and the row passes when VFO A lands inside the band or on that stored value. Without `--elf` an out-of-band landing is logged as "stored memory not read" and counted in the summary, not failed. The 0, 14, 255 checks are unchanged. Assumes VFO A is the active VFO (the glue loads the active one's memory). Test: `test_r13_band_memory_out_of_band` (probe pass, no-probe note, a landing off the stored value fails); `tools/usbctl/test_usbctl.py -k 'not catsim'` on `3c50366b`: 141 passed, 8 deselected. Radio: `python3 tools/usbctl/usbctl.py R13 --run RUN/R13 --elf ELF`.
-
-## Round 4: R16-R19 (usbctl-link, 21 Dec 2026)
-- `27b5affd`: R16-R19, `Cat.spectrum` (0x39's reply has LEN 0, so the frame reader can't take it), `link_guard` lets SET_STEP (one step, the receive rows only), TIME_SET, MEM_GET, CHAN_INFO_GET, CHAN_READ through, and MEM_SET or CHAN_SET only to the index a row put in `Link.spare` (R19's, read empty first; CHAN_SET tags 0x01, 0x02, 0x03, 0x08, 0x0C only); the fake radio's 0x39, menu, SET_DESC, SET_STEP, pushes, TIME_SET and channel store.
-- R16 0x39: one 520-byte frame a request, CRC good, no second, TX off and VFO A unchanged. R17: MENU_READ paging, SET_DESC (AGC's choices, the volume's step), SET_STEP +1 and -1 on the handset volume, restored. R18: TUNER_STATE, HOP_STATE, CRYPT_STATE pushed after HELLO and in a control session, in range; TIME_SET refused listen-only, no ERROR in control. R19: MEM_SET and CHAN_SET on a spare channel, read equal, cleared.
-- Defaults chosen: R19's channel holds STATE's RX frequency and mode (the dial is always in the model's range), name "R19", TX off where CHAN_INFO lists tag 0x0C; R18 sends the host's true UTC and doesn't undo it (the link has no read of the radio's time base).
-- Not rows: CAT 0x27, 0x53, 0x66 and broadcast FM (R12 sends them; the plan's "gap" is out of date); TUNER_MEM and TUNER_MEM_CLEAR (no such link message; tuner memory is EEPROM 571-618, the tuner glue's only); scan (no link or CAT message starts one: the channel keys do, `pmr171_chanui_glue.c` `CUI_A_SCAN_MEM`, `CUI_A_SCAN_BAND`).
-- Not known until the radio run: whether the radio's PONG, SET_DESC_R choice count for AGC and HOP_STATE's rate while off (0 is taken as off) match what the rows expect; a mismatch fails the check and is a finding.
-- Tests on `27b5affd` (`tools/usbctl/test_usbctl.py -k 'not catsim'`, under nice): 140 passed, 8 deselected in 14.62s. New: `test_r16_r19_guards`, `test_r16_r19_pass`, `test_r16_r19_catch_faults` (7 faults). Catsim tests not run: R16-R19 send nothing through Hamlib.
-- Device steps (receive only): 1. `python3 tools/usbctl/usbctl.py R16 --run RUN/R16`; 2. `R17 --run RUN/R17`; 3. `R18 --run RUN/R18`; 4. `R19 --run RUN/R19`.
-- Next: the coordinator runs R16-R19 on the radio; the remote-ctl plan's table marks these rows.
+- Radio, receive only: `R10 --elf`, `R12` on a USB frequency, `R13 --elf`, `R6` (cause first), R11 on a tuner-bit image; each puts back what it changed.
+- Decide: usb-run-2 into #215 or merge the pair together; catsim's mode stub for R2; the LEN 255 parser in `firmware/cat` for L6.
+- Slip this round: one empty heredoc command (no-op), against the no-heredoc rule.
