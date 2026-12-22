@@ -238,6 +238,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void) { return 0; }
 int Pmr171Meters_SwrLive(void) { return 1; }   /* tx-readout: ui_driver.c reads it in transmit */
 float Pmr171Meters_SwrGateW(void) { return 0.0f; }   /* meter-fit-4: the SWR display's gate in the stock's watts (no carrier here) */
 const char *Pmr171Meters_StartupTempRow(void) { return "ok"; }   /* a working NTC */
+void Pmr171Meters_PwrRestart(void) { }   /* meter-reads: the sweep pass restarts the power average; no meter here */
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txrefuse_glue.h"
 void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }   /* tx-indicator: nothing to tell in a scene */
@@ -278,6 +279,8 @@ unsigned char pmr171_watt_w = 21;
 unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
 void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w) { (void)swr; (void)fwd_w; (void)fwd_x1_w; (void)shown_w; }
 const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; return NULL; }
+int Pmr171TxProtect_LevelHeld(void) { return 0; }   /* band-drive-2: no hot PA in the simulator */
+void Pmr171TxProtect_HoldStart(void) {}               /* band-drive-3 */
 float Pmr171TxProtect_SwrLast(void) { return 1.0f; }   /* tx-readout: ui_driver.c reads it in transmit; the scenes hand TxInfo their own */
 void Pmr171TxProtect_DriveOn(void) { }   /* txprotect-trips: the SWR watchdog's start */
 int Pmr171Power_Poll(void) { return 0; }  /* no power key in the simulator */

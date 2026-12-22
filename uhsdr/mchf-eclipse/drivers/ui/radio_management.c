@@ -66,6 +66,7 @@
 #include "pmr171_crypt_clear.h"
 #endif
 #include "pmr171_txrefuse_glue.h"
+#include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_TxOff
 #include "pmr171_modekey_glue.h"
 extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pmr171_txcarrier_glue.h"
@@ -337,6 +338,10 @@ static const power_level_desc_t pmr171_step_levels[PMR171_POWER_STEPS] =
 #undef PS_
 static const pa_power_levels_info_t pmr171_step_levelsInfo = { .levels = pmr171_step_levels, .count = PMR171_POWER_STEPS };
 static uint8_t pmr171_step_now;   /* the step in effect from the last RadioManagement_SetPowerLevel, 0 none */
+/* recall-follow-3 (review-277b): a cap on the drive factor a caller holds around RadioManagement_SetPowerLevel, negative
+ * none: RadioManagement_SetBandPowerFactor writes the factor once, already capped, so the audio interrupt
+ * (TxProcessor_Run) never reads a value above it */
+float32_t pmr171_pf_cap = -1.0f;
 #endif
 
 const pa_power_levels_info_t* RadioManagement_PowerLevels(void)
@@ -522,7 +527,8 @@ static bool RadioManagement_SetBandPowerFactor(const BandInfo* band, int32_t pow
         if (hf != 0)
         {
             const float32_t old_pf = ts.tx_power_factor;
-            ts.tx_power_factor = hf > 0 ? hf_pf : 0;
+            const float32_t pf = hf > 0 ? hf_pf : 0;
+            ts.tx_power_factor = (pmr171_pf_cap >= 0 && pf > pmr171_pf_cap) ? pmr171_pf_cap : pf;   /* recall-follow-3 */
             ts.power_modified |= (ts.tx_power_factor == 0);
             return ts.tx_power_factor != old_pf;
         }
@@ -625,11 +631,16 @@ static bool RadioManagement_SetBandPowerFactor(const BandInfo* band, int32_t pow
 
     const float32_t old_pf = ts.tx_power_factor;
 
-    ts.tx_power_factor =
+    const float32_t pf_max =
             (power_factor > TX_POWER_FACTOR_MAX_INTERNAL) ?
             TX_POWER_FACTOR_MAX_INTERNAL : power_factor;
+#ifdef PMR171_BOARD
+    ts.tx_power_factor = (pmr171_pf_cap >= 0 && pf_max > pmr171_pf_cap) ? pmr171_pf_cap : pf_max;   /* recall-follow-3 */
+#else
+    ts.tx_power_factor = pf_max;
+#endif
 
-    ts.power_modified |=  (power_factor == 0 || ts.tx_power_factor != power_factor);
+    ts.power_modified |=  (power_factor == 0 || pf_max != power_factor);
 
     return ts.tx_power_factor != old_pf;
 }
@@ -644,6 +655,10 @@ bool RadioManagement_UsesTxSidetone()
 {
     return ts.dmod_mode == DEMOD_CW || is_demod_rtty() || is_demod_psk() || (ts.tune && !ts.iq_freq_mode);
 }
+
+#ifdef PMR171_BOARD
+static __IO bool radioManagement_SwitchTxRx_running; // band-drive: for RadioManagement_SetPowerLevel; defined below
+#endif
 
 /**
  * @brief API Function, implements application logic for changing the power level including filter changes
@@ -660,6 +675,27 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
     const pa_power_levels_info_t* lv = RadioManagement_PowerLevels();
 #ifdef PMR171_BOARD
     power_level = (power_level_t)txpr_level_held((uint8_t)power_level, lv != &mchf_power_levelsInfo); // tx-review-5 finding 5: steps 1-25
+    /* band-drive-2 (review-281): keyed, while txprotect holds the lowest level for a hot PA, no call raises the level:
+     * CAT, the open protocol, a channel recall, the power key's wrap (step 1 to 25) get the held level at once, not
+     * full drive until the next Pmr171TxProtect_Tick (10 ms or more of SysTick later) undoes it. band-drive-3: the
+     * key-up's own call too while the PA is hot unkeyed (SwitchTxRx's, made before ts.txrx_mode turns TX, so
+     * by radioManagement_SwitchTxRx_running), the user's level kept to give back at the unkey */
+    if ((ts.txrx_mode == TRX_MODE_TX || radioManagement_SwitchTxRx_running) && Pmr171TxProtect_LevelHeld()
+            && (uint32_t)power_level + 1u < (uint32_t)lv->count)
+    {
+        Pmr171TxProtect_HoldStart();
+        power_level = (power_level_t)(lv->count - 1u);
+    }
+    /* band-drive: keyed, outside the key-up's own call, a call that doesn't raise the level (UiDriver_DisplayBandForFreq
+     * redrawing a band, the same level again from CAT, a link or the menu, a lowering, the SWR trip) never raises the
+     * factor above the one in use: held as the cap (a caller's own, if lower, stands), so it's never written higher;
+     * a raised level gets what a key-up there would get */
+    const float32_t pf_cap_held = pmr171_pf_cap;
+    if (ts.txrx_mode == TRX_MODE_TX && radioManagement_SwitchTxRx_running == false && power_level >= ts.power_level
+            && (pmr171_pf_cap < 0 || ts.tx_power_factor < pmr171_pf_cap))
+    {
+        pmr171_pf_cap = ts.tx_power_factor;
+    }
 #endif
     int32_t power = power_level < lv->count ? lv->levels[power_level].mW : -1;
 
@@ -732,6 +768,9 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
         }
     }
 
+#ifdef PMR171_BOARD
+    pmr171_pf_cap = pf_cap_held;   // band-drive: the caller's cap back
+#endif
     return retval;
 }
 
@@ -990,9 +1029,16 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
         // where the path or a value is not known, unkeys fully first; the stock's own is not known.
         // tx-carrier-2: also where step 8's frequency set can't be redone (Pmr171TxCarrier_Move)
         const bool off_band = txp == TXP_OK && (Pmr171TxSwitch_MoveRefused(dial_freq) || Pmr171TxCarrier_MoveRefused(dial_freq));
-        if (txp != TXP_OK || off_band)
+        // chan-txoff (review-251 F1): a channel step while keyed (the knob or a link's turn) onto a
+        // channel whose TX row is off unkeys; the step stands, so RX comes back on that channel
+        const bool chan_off = txp == TXP_OK && !off_band && Pmr171ChanUi_TxOff();
+        if (txp != TXP_OK || off_band || chan_off)
         {
             ts.ptt_req = false;
+            if (chan_off)
+            {
+                Pmr171TxRefuse_Note(TXR_CHAN_TX_OFF); // review-251b R4: the refusal's reason: 64 to the links, its text on screen
+            }
 #ifdef PMR171_CAT
             CatDriver_DropPtt(); // a CAT program's key-up ends too; its next PTT on meets the TX check
             if (txp != TXP_OK)
@@ -1016,7 +1062,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             {
                 ts.tx_stop_req = true;
             }
-            if (off_band && ts.txrx_mode == TRX_MODE_RX && !is_splitmode())
+            if ((off_band || chan_off) && ts.txrx_mode == TRX_MODE_RX && !is_splitmode())
             {
                 df.tune_new = dial_freq; // unkeyed at the old frequency: the main loop moves there in RX
             }
@@ -1558,6 +1604,11 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
         {
             tx_ok = false;
             why = TXR_PRACTICE;
+        }
+        else if (Pmr171ChanUi_TxOff()) // chan-txoff: the channel in use has its TX row off (the channel programmer)
+        {
+            tx_ok = false;
+            why = TXR_CHAN_TX_OFF;
         }
         else if (Pmr171TxCarrier_Faulted()) // tx-review-4 finding 2: an unkey's BK4819 write never went out: no key-up until a restart
         {

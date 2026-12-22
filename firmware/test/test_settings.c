@@ -259,7 +259,7 @@ static void test_fork(void)
     CHECK(h && c, "the store's descriptor read");
     if (h == NULL || c == NULL)
         return;
-    CHECK(strstr(c, "EEPROM_PMR171_WATT, &pmr171_watt_w, TXPR_WATT_HF_DEFAULT,") != NULL, "store 673 defaults to TXPR_WATT_HF_DEFAULT (25 W)");
+    CHECK(strstr(c, "EEPROM_PMR171_WATT, &pmr171_watt_w, TXPR_WATT_HF_DEFAULT,") != NULL, "store 673 defaults to TXPR_WATT_HF_DEFAULT (20 W)");
     /* review finding 3: every row with a store id, its range, mul, reverse and zero text pinned, and its range
        inside the store descriptor's where that is a number */
     static const struct { unsigned row; const char *id; int lo, hi, mul, rev; const char *zero; } all[] = {
@@ -461,6 +461,15 @@ static void test_fork(void)
           "Region's default: not set, as before");
     CHECK(strstr(c, "{ ConfigEntry_UInt8, EEPROM_VSWR_PROTECTION_THRESHOLD,&ts.vswr_protection_threshold,3,2,10},") != NULL,
           "SWR trip's default 3, 2-10, as before");
+    CHECK(strstr(c, "{ ConfigEntry_UInt8, EEPROM_PMR171_TUNER_AUTO, &pmr171_tuner_auto, PMR171_TUNER_AUTO_DEFAULT, PMR171_TUNER_AUTO_OFF, 80},") != NULL,
+          "Auto tune at SWR: the store's default is PMR171_TUNER_AUTO_DEFAULT, 14-80");
+    char *tg = slurp("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.h");
+    char *tgc = slurp("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.c");
+    CHECK(tg && define_of(tg, "PMR171_TUNER_AUTO_OFF") == 14 && strstr(tg, "#define PMR171_TUNER_AUTO_DEFAULT PMR171_TUNER_AUTO_OFF ") != NULL
+          && tgc && strstr(tgc, "uint8_t pmr171_tuner_auto = PMR171_TUNER_AUTO_DEFAULT;") != NULL,
+          "Auto tune at SWR: off by default, in the store and at start-up (review of #135)");
+    free(tg);
+    free(tgc);
     char *rel = slurp("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_release.h");
     CHECK(rel && define_of(rel, "PMR171_TX_LOCK_DEFAULT") >= 0 && define_of(rel, "PMR171_TX_LOCK_DEFAULT") <= 1, "PMR171_TX_LOCK_DEFAULT 0 or 1");
     free(rel);

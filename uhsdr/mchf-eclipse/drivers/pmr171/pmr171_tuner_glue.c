@@ -28,6 +28,9 @@
 #include "config_storage.h"
 #include "ui_configuration.h"
 #include "pmr171_mainview_glue.h"
+#include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_
+#include "pmr171_txrefuse_glue.h" // review-251b R5: Pmr171TxRefuse_Note
+#include "txrefuse.h"
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_rfpath_glue.h"
@@ -48,7 +51,7 @@
 #include <string.h>
 
 uint8_t pmr171_tuner_on = 0;
-uint8_t pmr171_tuner_auto = PMR171_TUNER_AUTO_OFF;
+uint8_t pmr171_tuner_auto = PMR171_TUNER_AUTO_DEFAULT;
 uint8_t pmr171_tuner_accept = TUN_ACCEPT_DEFAULT / 10u;
 uint8_t pmr171_tuner_time = TUN_TIME_DEFAULT_MS / 1000u;
 uint8_t pmr171_tuner_steps = TUN_STEPS_DEFAULT / 10u;
@@ -276,9 +279,13 @@ int Pmr171Tuner_KeyGate(void)
 }
 int Pmr171Tuner_KeyWaiting(void) { return kwait.on; }
 
+static uint8_t chan_off;   /* review-251b R5: check's last refusal was the channel's TX row (start_tune says so) */
 static txp_result_t check(void *ctx, uint32_t hz)
 {
     (void)ctx;
+    chan_off = Pmr171ChanUi_TxOff() != 0;
+    if (chan_off) return TXP_REFUSED_TX_LOCK;   /* chan-txoff (review-251 F5): the channel's TX row off; any refusal
+                                                   stops the engine, the reason is chan_off's */
     return Pmr171TxPolicy_CheckTx(hz, ts.dmod_mode, NULL);
 }
 
@@ -394,6 +401,49 @@ int Pmr171Tuner_TrimApplies(int keyed)
     return tun_trim_applies(&tn, keyed != 0);
 }
 
+/* tuner-write-retry: a write of the tuner record that fails is tried again in receive, TUN_SAVE_GAP_MS after the
+ * failed try returned, TUN_SAVE_TRIES tries in all; then one note, and no more tries until a tune or a clear
+ * changes the record. The gap: a write that moves the store's page blocks for its sector erases ("takes seconds",
+ * uhsdr_flash.c), so tries back to back could hold the radio that long over and over. The limit bounds the
+ * program slots and page moves a write that keeps failing can use. */
+#define TUN_SAVE_TRIES  4u
+#define TUN_SAVE_GAP_MS 5000u
+static uint8_t rec_tries, rec_gap_start;
+static uint32_t rec_gap_ms;
+
+static void rec_changed(void)   /* a new record to save: a fresh set of tries */
+{
+    rec_dirty = 1;
+    rec_tries = 0;
+    rec_gap_start = 0;
+}
+
+static int save_due(uint32_t ms)   /* asked on the receive tick only */
+{
+    if (!rec_dirty)
+        return 0;
+    if (rec_gap_start) {   /* the first tick after a failed try: the gap starts once the write has returned */
+        rec_gap_start = 0;
+        rec_gap_ms = ms;
+        return 0;
+    }
+    return rec_tries == 0u || ms - rec_gap_ms >= TUN_SAVE_GAP_MS;
+}
+
+static const char *save_after(int failed)   /* a try's end; save_record has cleared rec_dirty */
+{
+    if (!failed) {
+        rec_tries = 0;
+        return NULL;
+    }
+    if (++rec_tries < TUN_SAVE_TRIES) {
+        rec_dirty = 1;
+        rec_gap_start = 1;
+        return NULL;
+    }
+    return "Tune: match not saved to flash";   /* rec_dirty stays clear until the record changes */
+}
+
 static void end_tune(void)
 {
     if (ts.tune)
@@ -403,11 +453,11 @@ static void end_tune(void)
     end_res = tn.result;
     byp_res = tn.state == TUN_BYPASSED ? tn.result : TUN_RES_NONE;   /* fix-133-12 */
     if (end_res == TUN_RES_MATCHED || end_res == TUN_RES_BYPASS_OK)   /* tuner-stock-search: bypass kept, the band's match cleared */
-        rec_dirty = 1;   /* written after the unkey */
+        rec_changed();   /* written after the unkey */
     change_n++;
 }
 
-static void save_record(void);
+static const char *save_record(void);
 
 /* tune-power: the level of the band's tune step (tun_tune_step); not in steps (UHSDR's levels) or no data, the lowest. */
 static uint8_t level_for(uint32_t hz)
@@ -427,6 +477,10 @@ static const char *start_tune(uint32_t hz)
     if (r != TUN_RES_NONE) {
         end_res = r;
         change_n++;
+        if (r == TUN_RES_POLICY && chan_off) {   /* review-251b R5: the channel's own reason, 64 to the links */
+            Pmr171TxRefuse_Note(TXR_CHAN_TX_OFF);
+            return txr_text(TXR_CHAN_TX_OFF);
+        }
         return tun_result_text(r);
     }
     rly_forget();
@@ -564,14 +618,14 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
                     say = auto_start(hz, level_for(hz) == RadioManagement_PowerLevelMin());
                 }
             }
-            if (rec_dirty)
-                save_record();
+            if (!say && save_due(ms))   /* tuner-write-retry: a note already this tick: the save waits a tick */
+                say = save_record();
             tun_cfg_t c;
             cfg_now(&c);
             tn.cfg = c;
         } else if (!ts.tune && pmr171_tuner_on && rd_new) {   /* a normal TX: the auto trigger */
             rd_new = 0;
-            if (tun_auto_want(&tn, hz, tun_swr_x100(rd_fwd, rd_rev)))
+            if (tun_auto_want(&tn, hz, rd_fwd, tun_swr_x100(rd_fwd, rd_rev)))
                 auto_pend = TUN_RELAYS_ON;
         }
         rd_new = 0;
@@ -679,27 +733,29 @@ static uint16_t mem_id(unsigned i)
     return (uint16_t)(i < 2u * TUN_MEM_N ? EEPROM_PMR171_TUNER_MATCH + i : EEPROM_PMR171_TUNER_SWR + (i - 2u * TUN_MEM_N));
 }
 
-static void write_changed(const uint16_t v[TUN_MEM_IDS])
+static int write_changed(const uint16_t v[TUN_MEM_IDS])   /* the writes that failed */
 {
+    int failed = 0;
     for (int i = (int)TUN_MEM_IDS - 1; i >= 0; i--) {   /* C first: a power cut half-way fails the slot's check, never a wrong match */
         const uint16_t id = mem_id((unsigned)i);
         uint16_t now = 0;
         if (ConfigStorage_ReadVariable(id, &now) != 0 || now != v[i])
-            (void)ConfigStorage_WriteVariable(id, v[i]);   /* only what changed */
+            failed += ConfigStorage_WriteVariable(id, v[i]) != 0;   /* only what changed; 0 is HAL_OK */
     }
+    return failed;
 }
 
-static void save_record(void)
+static const char *save_record(void)
 {
     rec_dirty = 0;
     if (ts.txrx_mode == TRX_MODE_TX)
     {
         rec_dirty = 1;   /* never during TX */
-        return;
+        return NULL;
     }
     uint16_t v[TUN_MEM_IDS];
     tun_mem_save(&tn, v);
-    write_changed(v);
+    return save_after(write_changed(v) != 0);
 }
 
 void Pmr171Tuner_LoadMatches(void)
@@ -712,7 +768,7 @@ void Pmr171Tuner_LoadMatches(void)
         mark = 0;
     tun_mem_load(&tn, v, mark == 1u);
     if (mark != 1u) {   /* today's band matches carried over, then the mark */
-        write_changed(v);
+        (void)write_changed(v);
         (void)ConfigStorage_WriteVariable(EEPROM_PMR171_TUNER_MEM, 1u);
     }
 }
@@ -724,7 +780,7 @@ int Pmr171Tuner_ClearWhy(int slot)
     const int why = tun_mem_clear_why(&tn, slot, ts.txrx_mode == TRX_MODE_TX, tuning || pend_start);
     if (why)
         return why;   /* refused during TX and during a tune */
-    rec_dirty = 1;
+    rec_changed();
     recall_req = 1;   /* the cleared match out on the next tick */
     change_n++;
     return TUN_CLR_OK;
