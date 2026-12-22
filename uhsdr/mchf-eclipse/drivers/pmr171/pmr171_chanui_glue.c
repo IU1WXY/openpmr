@@ -64,7 +64,9 @@ static void set_mode(uint8_t dmod, uint8_t cw_lsb)
     /* sideband-free round 6: UHSDR's DIGI enable sets ts.digi_lsb by the frequency under the LSB/USB auto-select;
      * RTTY and PSK keep the user's side (as the CAT path, pmr171_cat_glue.c) */
     const uint8_t digi_lsb = ts.digi_lsb;
-    const bool en = RadioManagement_IsApplicableDemodMode(dmod);
+    /* fm-recall (the owner's Q114, 22 Dec 2026): an FM channel comes back in FM whatever "FM on Mode" says (its row
+     * is hidden), as CAT's rule (cat_mode_applies): FM needs only the FM path, UHSDR's I/Q shift */
+    const bool en = dmod == DEMOD_FM ? ts.iq_freq_mode != FREQ_IQ_CONV_MODE_OFF : RadioManagement_IsApplicableDemodMode(dmod);
     ts.digi_lsb = digi_lsb;
     if (en && (dmod != ts.dmod_mode || cw_lsb != ts.cw_lsb)) {
         ts.cw_lsb = cw_lsb;

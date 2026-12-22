@@ -259,6 +259,16 @@ int main(void)
     set_cat_mode(CAT_M_DIGI); CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1);
     ts.digital_mode = DigitalMode_RTTY; ts.digi_lsb = 0;                                         /* in RTTY already: kept */
     set_cat_mode(CAT_M_DIGI); CHECK(ts.digital_mode == DigitalMode_RTTY && ts.digi_lsb == 0);
+    /* fm-recall (the owner's Q114, 22 Dec 2026): a channel stored as FM comes back in FM on 2 m and on 70 cm with
+     * "FM on Mode" off (its default; the row is hidden); only the FM path (UHSDR's I/Q shift) holds it back, as CAT's
+     * rule (cat_mode_applies) */
+    for (unsigned k = 0; k < 2u; k++) {
+        reset(UM_RG_ITU2, k ? 446006250u : 146520000u);
+        CHECK(ts.flags2 == 0u && ts.band->band_mode != BAND_MODE_10 && ts.dmod_mode == DEMOD_USB);
+        set_cat_mode(CAT_M_NFM); CHECK(ts.dmod_mode == DEMOD_FM);
+    }
+    reset(UM_RG_ITU2, 146520000u); ts.iq_freq_mode = FREQ_IQ_CONV_MODE_OFF;
+    set_cat_mode(CAT_M_NFM); CHECK(ts.dmod_mode == DEMOD_USB);   /* no I/Q shift, no FM path: kept, as CAT */
     printf("test_modeset_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

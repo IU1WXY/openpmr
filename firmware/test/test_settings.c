@@ -29,9 +29,9 @@ static void test_table(void)
         for (unsigned i = 1; i < n; i++)
             CHECK(idx[i] > idx[i - 1], "group %u in table order", g);
     }
-    unsigned hidden = 0;   /* decoders-mode: 523 and 540 on no page, their store ids kept; decoders-own: 410 and the 3 Goertzel row; fix-130-2: 173, CW offset; mode-rows: SAM on Mode */
+    unsigned hidden = 0;   /* decoders-mode: 523 and 540 on no page, their store ids kept; decoders-own: 410 and the 3 Goertzel row; fix-130-2: 173, CW offset; mode-rows: SAM on Mode; fm-recall: FM on Mode */
     for (unsigned r = 0; r < ST_ROWS; r++) hidden += st_table[r].models == ST_M_NONE;
-    CHECK(hidden == 6u && in_groups == ST_ROWS - hidden, "every row but the six kept ids in a group on the PMR-171: %u", in_groups);
+    CHECK(hidden == 7u && in_groups == ST_ROWS - hidden, "every row but the seven kept ids in a group on the PMR-171: %u", in_groups);
     for (unsigned r = 0; r < ST_ROWS; r++) {
         const st_entry_t *e = &st_table[r];
         CHECK(e->label && e->unit && e->zero && e->help && strlen(e->label) < ST_LABEL_W && strlen(e->unit) < ST_UNIT_W
@@ -45,7 +45,7 @@ static void test_table(void)
         CHECK((e->key < 879u && e->key != 876u) || e->key == 988u ||   /* acall: 675-813; usb-control: 817; small-fixes: 874-875; meter-fit-2: 988 the meter scale (876 not read); tuner-stock-search: 877; pa-temp-limit: 878 */ (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
         CHECK(e->group < ST_GROUPS && (r == 0 || e->group >= st_table[r - 1].group), "row %u group in order", r);
         CHECK(e->key != ST_KEY_NONE + 50u || !strcmp(e->label, "Reset store"), "row %u: 0x1000 + 50 is store-v3's Reset store (PR #6)", r);
-        CHECK((e->models & ST_M_ALL) == ST_M_ALL || (e->models == ST_M_NONE && (e->key == 523u || e->key == 540u || e->key == 410u || e->key == ST_KEY_NONE + 37u || e->key == 173u || e->key == ST_KEY_NONE + 47u)), "row %u on every model", r);
+        CHECK((e->models & ST_M_ALL) == ST_M_ALL || (e->models == ST_M_NONE && (e->key == 523u || e->key == 540u || e->key == 410u || e->key == ST_KEY_NONE + 37u || e->key == 173u || e->key == ST_KEY_NONE + 47u || e->key == ST_KEY_NONE + 46u)), "row %u on every model", r);
         CHECK(e->step >= 1 && e->mul >= 1, "row %u step and multiplier", r);
         CHECK(e->kind <= ST_INFO, "row %u kind", r);
         if (e->kind == ST_ACTION || e->kind == ST_INFO)   /* settings-move-8: an info row shows its one choice */
@@ -679,7 +679,8 @@ static void test_rownext(void)
 }
 
 /* mode-rows (the owner's Q108 and Q111, 22 Dec 2026): SAM on Mode on no page of the PMR-171 (nothing there offers
-   SAM), its bit kept; FM on Mode stays (channel recall into FM reads it); AM on Mode on in a fresh store */
+   SAM), its bit kept; fm-recall (the owner's Q114): FM on Mode on no page either, its bit kept (channel recall
+   into FM no longer reads it); AM on Mode on in a fresh store */
 static void test_moderows(void)
 {
     int sam = -1, fm = -1;
@@ -688,11 +689,11 @@ static void test_moderows(void)
         if (strcmp(st_table[j].label, "FM on Mode") == 0) fm = (int)j;
     }
     CHECK(sam >= 0 && st_table[sam].models == ST_M_NONE, "SAM on Mode on no model's page");
-    CHECK(fm >= 0 && (st_table[fm].models & ST_M_PMR171), "FM on Mode on the PMR-171's page");
+    CHECK(fm >= 0 && st_table[fm].models == ST_M_NONE, "FM on Mode on no model's page");
     uint16_t idx[ST_ROWS];
     const unsigned n = st_rows(4, ST_M_PMR171, idx, ST_ROWS);
     for (unsigned i = 0; i < n; i++)
-        CHECK((int)idx[i] != sam, "SAM on Mode not in the Modes group's rows: %u", i);
+        CHECK((int)idx[i] != sam && (int)idx[i] != fm, "SAM and FM on Mode not in the Modes group's rows: %u", i);
     char *c = slurp("../uhsdr/mchf-eclipse/drivers/ui/ui_configuration.c");
     CHECK(c && strstr(c, "EEPROM_AM_MODE_DISABLE,&ts.demod_mode_disable,0,0,7}") != NULL,
           "the store's mode bits default to 0: AM, CW and Digital on Mode on");
