@@ -1153,18 +1153,26 @@ WSPR_TIME_FIELDS = ("magic", "slots", "last_ms", "worst_ms", "wall_ms", "wall_wo
                     "slice_us", "slice_worst_us", "hits", "cand", "bytes")
 
 
-def symbol_span(elf, sym, offset=0, words=None):
-    """(address, words) of sym in elf from byte offset on: word-aligned RAM inside the symbol,
-    SYM_MAX_WORDS unless words asks for more (link-keys), never past SYM_CAP_WORDS."""
+def symbol_span(elf, sym, offset=0, words=None, nbytes=None):
+    """(address, words, first byte, bytes) of sym in elf from byte offset on: word-aligned RAM
+    inside the symbol, SYM_MAX_WORDS unless words asks for more (link-keys), never past
+    SYM_CAP_WORDS; bytes None. With nbytes, or a symbol whose address or size isn't a multiple
+    of 4 (nothing asked in words), a byte range: the aligned words that cover it, the range's
+    first byte in them and its length (any offset, any length, inside the symbol)."""
     elf_symbols(elf)                                        # refuses a file that is no ARM ELF
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", sym):
         raise Refused("%r is not a symbol name" % sym)
     addr, size, rc = nm_symbol(elf, sym)
     if addr is None:
         raise Refused("%s has no %s symbol (nm exit %s)" % (elf, sym, rc))
+    if nbytes is not None and words is not None:
+        raise Refused("--bytes or --words, not both")
+    if nbytes is not None or words is None and (addr % 4 or size % 4):
+        return symbol_bytes(sym, addr, max(size, 1), offset, nbytes)
     total = max(size // 4, 1)
     if offset < 0 or offset % 4 or offset // 4 >= total:
-        raise Refused("--offset 0x%x: a multiple of 4 inside %s's %d words" % (offset, sym, total))
+        raise Refused("--offset 0x%x: a multiple of 4 inside %s's %d words (--bytes reads any byte range)"
+                      % (offset, sym, total))
     left = total - offset // 4
     if words is None:
         n = min(left, SYM_MAX_WORDS)
@@ -1176,7 +1184,30 @@ def symbol_span(elf, sym, offset=0, words=None):
     a = addr + offset
     if addr % 4 or not any(lo <= a and a + 4 * n <= hi for lo, hi in RAM_SPANS):
         raise Refused("%s at 0x%08x is not word-aligned RAM" % (sym, addr))
-    return a, n
+    return a, n, 0, None
+
+
+def symbol_bytes(sym, addr, size, offset, nbytes):
+    """A byte range of sym (symbol_span): the aligned words that cover it."""
+    if not 0 <= offset < size:
+        raise Refused("--offset 0x%x: inside %s's %d bytes" % (offset, sym, size))
+    left = size - offset
+    n_b = min(left, 4 * SYM_MAX_WORDS) if nbytes is None else nbytes
+    if not 1 <= n_b <= left:
+        raise Refused("--bytes %d: 1 to %d (not past %s's end)" % (n_b, left, sym))
+    a = addr + offset
+    lo_w, hi_w = a & ~3, (a + n_b + 3) & ~3
+    n = (hi_w - lo_w) // 4
+    if n > SYM_CAP_WORDS:
+        raise Refused("--bytes %d: %d words cover it, at most %d" % (n_b, n, SYM_CAP_WORDS))
+    if not any(lo <= lo_w and hi_w <= hi for lo, hi in RAM_SPANS):
+        raise Refused("%s at 0x%08x is not RAM" % (sym, addr))
+    return lo_w, n, a - lo_w, n_b
+
+
+def word_bytes(ws):
+    """Words as read (little-endian) to their bytes in address order."""
+    return b"".join(w.to_bytes(4, "little") for w in ws)
 
 
 def decode_symbol(reads, ctx, rec):
@@ -1187,6 +1218,13 @@ def decode_symbol(reads, ctx, rec):
         raise RunError("the reads of %s missing in openocd output" % sym)
     rec.add("%s 0x%08x, %d words, first read: %s" % (sym, a, n, hexes(w0)))
     rec.add("%s 0x%08x, %d words, 1 s later: %s" % (sym, a, n, hexes(w)))
+    if ctx.get("sym_len") is not None:
+        b0, nb = ctx["sym_b0"], ctx["sym_len"]
+        bs = word_bytes(w)[b0:b0 + nb]
+        head = "symbol: %s%s at 0x%08x, %d bytes (read as %d words from 0x%08x)" % (
+            sym, "+0x%x" % off if off else "", a + b0, nb, n, a)
+        return 0, [head] + ["+%03x: %s" % (off + i, " ".join("%02x" % c for c in bs[i:i + 16]))
+                            for i in range(0, nb, 16)]
     head = "symbol: %s%s at 0x%08x, %d words" % (sym, "+0x%x" % off if off else "", a, n)
     if sym != SYM_DEFAULT or off:
         return 0, [head] + ["+%03x: %s" % (off + 4 * i, hexes(w[i:i + 8])) for i in range(0, n, 8)]
@@ -2117,7 +2155,8 @@ def prepare(args, tmp, dry_run):
     if row == "symbol":
         ctx["sym"] = args.sym or SYM_DEFAULT
         ctx["sym_off"] = args.offset or 0
-        ctx["sym_a"], ctx["sym_n"] = symbol_span(args.elf, ctx["sym"], ctx["sym_off"], args.words)
+        ctx["sym_a"], ctx["sym_n"], ctx["sym_b0"], ctx["sym_len"] = symbol_span(
+            args.elf, ctx["sym"], ctx["sym_off"], args.words, getattr(args, "bytes", None))
         rd = "mdw 0x%08x %d" % (ctx["sym_a"], ctx["sym_n"])
         return ["init", rd, "sleep 1000", rd, "shutdown"], ctx
     if row == "diag":
@@ -4053,7 +4092,9 @@ def main(argv=None):
     ap.add_argument("--sym", help="symbol: the variable to read by name (default %s, decoded "
                     "field by field); address and size from the ELF" % SYM_DEFAULT)
     ap.add_argument("--offset", type=lambda v: int(v, 0), help="symbol: the byte offset into it to start "
-                    "at (a multiple of 4, e.g. 0x190)")
+                    "at (a multiple of 4, e.g. 0x190; any byte with --bytes)")
+    ap.add_argument("--bytes", type=int, help="symbol: bytes to read from --offset, any start and "
+                    "length inside the symbol (read as the words that cover them)")
     ap.add_argument("--words", type=int, help="symbol: words to read (default up to %d; at most %d, "
                     "never past the symbol's end)" % (SYM_MAX_WORDS, SYM_CAP_WORDS))
     ap.add_argument("--since", help="diag: an earlier diag record; the problems line adds what is new or rose")

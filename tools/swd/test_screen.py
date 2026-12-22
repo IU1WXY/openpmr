@@ -805,3 +805,43 @@ def test_drain_script_reads_rxdr_while_the_fifo_shows_a_frame():
     assert "$_i < 16" in t and "0x%08x 8 1" % (sc.SPI2 + sc.SPI_RXDR) in t
     assert "& 0x%x" % (sc.RXP | sc.RXWNE | sc.RXPLVL) in t
     assert "& 0x%x" % (sc.RXP | sc.RXWNE) in sc.drain_script(16, 32)
+
+
+# fix-342-5: radio-342-4 read SR 00018007 with SPE 0 after every band, saved 00010002 (band 1) or
+# 00018007 (later bands), and flagged each restore DIFFERS though the IFCR flags matched
+RUN4_SPE0 = 1 << 16 | sc.RXWNE | sc.DXP | 1 << 1 | sc.RXP       # CTSIZE 1, RXWNE, DXP, TXP, RXP
+
+
+@pytest.mark.parametrize("saved", [0x00010002, RUN4_SPE0])
+def test_the_restore_leaves_out_sr_bits_no_write_sets(saved):
+    st = Bus(cr1=0, sr=saved).r
+    back = [st[(sc.SPI2, o)] for o in sc.SPI_BACK[:-1]] + [RUN4_SPE0]
+    pins = [st[(sc.GPIOI, sc.MODER)], st[(sc.GPIOI, sc.ODR)], st[(sc.GPIOD, sc.ODR)], st[(sc.GPIOD, sc.MODER)]]
+    assert sc.differences(st, back, pins) == [] and sc.spi_restored(st, back)
+    back[-1] |= sc.EOT                                         # a flag the restore clears is still named
+    assert sc.differences(st, back, pins) == [
+        "SPI2 SR saved %08x written (IFCR) read back %08x" % (saved, RUN4_SPE0 | sc.EOT)]
+
+
+class Run4Bus(HoldBus):
+    """The radio in radio-342-4: once SPI2 has run, SR reads 00018007's status bits with SPE 0."""
+    ran = False
+
+    def read(self, a):
+        v = HoldBus.read(self, a)
+        if a == sc.SPI2 + sc.SPI_SR and self.ran and not self.r[(sc.SPI2, sc.SPI_CR1)] & sc.SPE:
+            v |= RUN4_SPE0
+        return v
+
+    def write(self, a, v, width=32):
+        if a == sc.SPI2 + sc.SPI_CR1 and v & sc.SPE:
+            self.ran = True
+        return HoldBus.write(self, a, v, width)
+
+
+@pytest.mark.parametrize("ran", [False, True])                  # band 1, then a band after another
+def test_a_held_band_with_the_radios_spe_0_status_bits_restores_as_saved(ran):
+    b, info = Run4Bus(panel=Panel("pi3", frame_bytes(1100)), sr=0x101a), {}
+    b.held_sr, b.ran = 0x00010002, ran
+    st, out, ok = sc.session(b, "frame", (0, 0, 44, 25), wait=lambda s: None, info=info, hold=HOLD_AT, seq=41)
+    assert info["held"] is True and info["diffs"] == [] and ok

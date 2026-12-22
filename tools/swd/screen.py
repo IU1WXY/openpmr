@@ -321,9 +321,13 @@ def differences(st, back_spi, back_pins):
     d = []
     for o, v in zip(SPI_BACK, back_spi):
         want = st[(SPI2, o)] & ~CSTART if o == SPI_CR1 else st[(SPI2, o)]
-        if o == SPI_SR and want & RXFIFO:
-            want &= ~(RXFIFO | DXP)     # a held band's stale words, drained (spi_read_ops)
-        if v != want:
+        # SR: only the flags IFCR clears (EOT to SUSP) are the restore's to put back. RXP, TXP, DXP,
+        # TXC, RXPLVL, RXWNE and CTSIZE are read-only and set by hardware; RM0433 (50.11.6, RXP and
+        # TXP) has them track the FIFOs "if SPI is enabled", and SPE 0 keeps both FIFOs flushed
+        # (50.4.10, CR1 SPE). Saved and read back with SPE 0, they aren't FIFO data, and no write
+        # sets them (radio-342-4: saved 00010002 or 00018007, read back 00018007, every band).
+        m = SR_FLAGS if o == SPI_SR else M32
+        if v & m != want & m:
             d.append("SPI2 %s saved %08x written %s read back %08x" % (
                 SPI_NAMES[o], st[(SPI2, o)], "%08x" % want if o != SPI_SR else "(IFCR)", v))
     mask = 0

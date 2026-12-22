@@ -2946,6 +2946,41 @@ def test_symbol_refuses_past_ram(rig):
     assert rig.calls() == []
 
 
+# fix-342-5: any byte range, read as the aligned words that cover it (pmr171_rfpath_model: 18 bytes)
+def test_symbol_reads_an_unaligned_odd_sized_symbol_whole(rig):
+    elf = symbol_rig(rig, "24001002 00000012 B rf")           # 18 bytes, 2 past a word
+    for i in range(5):
+        rig.mem["words"]["0x%08x" % (0x24001000 + 4 * i)] = 0x03020100 + 0x04040404 * i
+    p = rig.run("symbol", elf, "--sym", "rf")
+    assert p.returncode == 0, p.stdout
+    assert symbol_reads(rig) == ["mdw 0x24001000 5"] * 2
+    assert "symbol: rf at 0x24001002, 18 bytes (read as 5 words from 0x24001000)" in p.stdout, p.stdout
+    assert "+000: 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 11" in p.stdout, p.stdout
+    assert "+010: 12 13" in p.stdout and "+010: 12 13 " not in p.stdout, p.stdout
+
+
+def test_symbol_reads_a_byte_range_from_an_unaligned_offset(rig):
+    elf = symbol_rig(rig)
+    rig.mem["words"]["0x24001004"] = 0x44332211
+    rig.mem["words"]["0x24001008"] = 0x88776655
+    p = rig.run("symbol", elf, "--sym", "ts", "--offset", "5", "--bytes", "5")
+    assert p.returncode == 0, p.stdout
+    assert symbol_reads(rig) == ["mdw 0x24001004 2"] * 2
+    assert "symbol: ts+0x5 at 0x24001005, 5 bytes" in p.stdout and "+005: 22 33 44 55 66" in p.stdout, p.stdout
+
+
+@pytest.mark.parametrize("args,why", [
+    (("--offset", "0x3ff", "--bytes", "2"), "--bytes 2: 1 to 1"),
+    (("--offset", "0x400", "--bytes", "1"), "inside ts's 1024 bytes"),
+    (("--bytes", "4", "--words", "1"), "--bytes or --words, not both"),
+    (("--bytes", "0"), "--bytes 0: 1 to 1024")])
+def test_symbol_refuses_a_bad_byte_range(rig, args, why):
+    elf = symbol_rig(rig)
+    p = rig.run("symbol", elf, "--sym", "ts", *args)
+    assert p.returncode == 2 and why in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
 # settings-check: settings-read judges sectors 10-11 by the fork's store code (uhsdr_flash.c,
 # keyslot.c) and prints a key slot's state only, never its bytes. Made-up sectors.
 SR_RECV = struct.pack("<8I", 0x31373150, 0x726F7473, 0x76636572, 1,
