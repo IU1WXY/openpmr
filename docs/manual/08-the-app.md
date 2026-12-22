@@ -56,9 +56,10 @@ Each line is built unless it says otherwise.
 - Update the radio, with a backup first ([chapter 2](02-install-update-back.md)). Works (seen on a radio, 6 and 7 Dec 2026).
 - Channels: read the radio's channels, edit one, move one, export CSV and import one. Memories read and edit.
 - CW: the decoder's text, a send box with message buttons, and the Koch trainer, which needs no radio. Sending needs control.
-- FT8 and FT4: each slot's decodes, and a send panel (Call CQ, Answer, Send once; standard and nonstandard messages, no free text from the page). The page never sends on its own. <!-- TX -->
-- JS8: receive only in the page (decode, messages, heard stations, frames). Sending from the page is later.
-- Olivia and Contestia, NavTex, DSC, Hell and APRS, SSTV pictures and weather fax views.
+- FT8 and FT4: a dashboard after WSJT-X's main window: the radio line, Band activity, RX frequency, an audio waterfall, and a Send box with Tx1 to Tx6, Next and Now, Auto sequence and Enable TX (standard and nonstandard messages, no free text from the page). The page never sends on its own. <!-- TX -->
+- JS8: a dashboard with the stations heard and their status colours, traffic by group and #tag, the band's frames, a send box with heartbeat, CQ, SNR?, check-in, SITREP and position lines, and an audio waterfall. Automatic replies are off until you turn them on. <!-- TX -->
+- Text modes: RTTY, PSK, Olivia, Contestia, NBEMS, NavTex, DSC, Hell and APRS on one page, with a switch for the mode, the text with the newest at the foot, a send line with macros (they fill the line; you press Send), and the APRS station list.
+- SSTV pictures and weather fax views.
 - NBEMS forms: ICS-213, radiogram and plain-text forms in flmsg's file format, sent through the radio's PSK sender. Not yet tried against flmsg itself. <!-- TX -->
 - Log: QSOs, ADIF, and POTA activation export, one file per park and UTC day.
 - Spots and tune links: POTA and WWFF activators from their public lists. Nothing is fetched until you press Refresh. Tune sets the frequency and mode for receive and never keys. Spot me (POTA) shows what goes to the POTA service and sends it only when you press Send. SOTA is left out for now.
