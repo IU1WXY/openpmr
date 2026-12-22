@@ -37,6 +37,17 @@ static uint32_t hash(void)
     return x;
 }
 
+/* a settings load or "load defaults": ui_configuration.c's ReadConfigEntries sets each cell
+ * through ReadConfigEntryData, which lets the cell go of the hold (Pmr171Cat_CalDrop) */
+static void load(const uint8_t src[2][BANDS])
+{
+    for (int l = 0; l < 2; l++)
+        for (int b = 0; b < BANDS; b++) {
+            adj[l][b] = src[l][b];
+            cal_hold_drop(&h, &adj[l][b]);
+        }
+}
+
 static char *slurp(const char *p)
 {
     FILE *f = fopen(p, "rb");
@@ -96,6 +107,28 @@ int main(void)
     save();
     CHECK(store[1][2] == 66);
 
+    /* #326: a load sets a held cell to exactly the host's value: the next save writes what the load
+     * set, not the value stored before the host's write; a host write after the load holds again */
+    static uint8_t defaults[2][BANDS], other[2][BANDS];
+    memset(defaults, 80, sizeof defaults);
+    memset(other, 44, sizeof other);
+    save();
+    CHECK(cal_hold_set(&h, &adj[0][7], 80) && store[0][7] == 50);
+    load(defaults);                                    /* "load defaults" lands on the host's 80 */
+    save();
+    CHECK(store[0][7] == 80 && adj[0][7] == 80);
+    CHECK(cal_hold_set(&h, &adj[0][7], 90));
+    save();
+    CHECK(store[0][7] == 80 && adj[0][7] == 90);
+    CHECK(cal_hold_set(&h, &adj[1][9], 44) && store[1][9] == 80);
+    load(other);                                       /* a settings load lands on the host's 44 */
+    CHECK(hash() != h0);
+    save();
+    CHECK(store[1][9] == 44 && store[0][7] == 44 && adj[1][9] == 44);
+    CHECK(cal_hold_set(&h, &adj[1][9], 60));
+    save();
+    CHECK(store[1][9] == 44 && adj[1][9] == 60);
+
     /* every cell of the table fits; past CAL_HOLD_MAX a write is refused, the cell unchanged */
     CHECK(sizeof adj <= CAL_HOLD_MAX);
     static volatile uint8_t extra[CAL_HOLD_MAX + 1];
@@ -120,6 +153,16 @@ int main(void)
     CHECK(body_has(cfg, "uint32_t UiConfiguration_SettingsHash(void)", hs, 3));
     static const char *const off[] = { "UiConfiguration_WriteConfigEntries()" };
     CHECK(body_has(cfg, "uint16_t UiConfiguration_SaveEepromValues(", off, 1));   /* power-off save */
+    /* #326: every load and "load defaults" sets pwr_adj through ReadConfigEntryData (its table's two
+     * rows are the only pwr_adj in the file), and that lets the cell go of the hold */
+    static const char *const rd[] = { "case ConfigEntry_UInt8:", "UiReadSettingEEPROM_UInt8(ced_ptr->id,ced_ptr->val_ptr,",
+                                      "Pmr171Cat_CalDrop(ced_ptr->val_ptr)", "break;" };
+    CHECK(body_has(cfg, "void UiConfiguration_ReadConfigEntryData(const ConfigEntryDescriptor* ced_ptr, bool load_default)", rd, 4));
+    static const char *const re[] = { "UiConfiguration_ReadConfigEntryData(&ConfigEntryInfo[idx], d)" };
+    CHECK(body_has(cfg, "static void __attribute__ ((noinline)) UiConfiguration_ReadConfigEntries(bool load_default", re, 1));
+    int npwr = 0;
+    for (const char *q = cfg; (q = strstr(q, "pwr_adj")) != NULL; q++) npwr++;
+    CHECK(npwr == 2);
     snprintf(p, sizeof p, "%spmr171/pmr171_cat_glue.c", U);
     char *glue = slurp(p);
     static const char *const cs[] = { "if (id == 1)", "cal_hold_set(&pmr171_cal_hold,", "&ts.pwr_adj[" };
