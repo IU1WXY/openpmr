@@ -32,9 +32,27 @@ static void t_handoff(void)
     CHECK(h.link == FW_LINK_USB && h.battery_mv == 0xFFFFu, "handoff: USB, the battery capped");
 }
 
+/* the confirm's Yes: the save once before the handoff (the writer, whose first erase is the update's first),
+ * none in stock mode */
+static char ylog[8];
+static unsigned ylen;
+static void y_save(void *x) { (void)x; if (ylen < sizeof ylog - 1) ylog[ylen++] = 'S'; }
+static void y_handoff(void *x) { CHECK(x == ylog, "yes: the handoff gets ctx"); if (ylen < sizeof ylog - 1) ylog[ylen++] = 'H'; }
+static void t_yes(void)
+{
+    const su_yes_hooks_t k = { y_save, y_handoff, ylog };
+    memset(ylog, 0, sizeof ylog); ylen = 0;
+    su_yes(0, &k);
+    CHECK(!strcmp(ylog, "SH"), "yes, OpenPMR image: one save, then the handoff");
+    memset(ylog, 0, sizeof ylog); ylen = 0;
+    su_yes(1, &k);
+    CHECK(!strcmp(ylog, "H"), "yes, stock mode: no save, the handoff");
+}
+
 int main(void)
 {
     t_handoff();
+    t_yes();
     for (unsigned i = 0; i < sizeof img; i++) img[i] = (uint8_t)(i * 7u + 3u);
     /* a good image: SP inside the bootloader's window, the reset vector inside sector 1-9's span */
     static uint8_t first[32];

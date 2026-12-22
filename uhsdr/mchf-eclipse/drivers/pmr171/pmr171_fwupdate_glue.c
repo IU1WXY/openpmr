@@ -42,13 +42,18 @@ static void su_tell(uint8_t state, uint8_t why)
 #endif
 }
 
-/* The confirm's Yes: the writer's block from the BEGIN, then the writer (pmr171_fwprog.c). Port 0 is USB,
- * 1 Bluetooth. Returns only when this image carries no writer: refused, no reason to give. */
+static void go_save(void *x) { (void)x; UiDriver_SaveForRestart(); }   /* the power-off save */
+static void go_handoff(void *x) { Pmr171Update_Handoff(x); }
+
+/* The confirm's Yes: the writer's block from the BEGIN, then su_yes: the power-off save, then the writer
+ * (pmr171_fwprog.c). Port 0 is USB, 1 Bluetooth. Returns only when this image carries no writer: refused, no
+ * reason to give. This image's BEGIN has no stock mode (#331 adds it: its stock flag goes in su_yes's first). */
 uint8_t Pmr171Update_SerialGo(const void *b, uint8_t port)
 {
     static fw_handoff_t h;   /* 2 KB and more: not on the stack */
     su_handoff_fill(&h, b, port == 1 ? FW_LINK_BT : FW_LINK_USB, pmr171_rfpath_model, 0, battery_mv());
-    Pmr171Update_Handoff(&h);
+    const su_yes_hooks_t k = { go_save, go_handoff, &h };
+    su_yes(0, &k);
     return FW_R_NONE;
 }
 
