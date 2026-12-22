@@ -27,4 +27,4 @@ Branch `release-notice` from `origin/master` 845abc2b. Code: a5e02d7f. Brief: th
 - Not tried: the packaged app and a real radio. The packaged app loads `web/` as is (`app/tauri.conf.json` `frontendDist`), and its CSP allows `connect-src https:`, so it should work the same; not checked by a run.
 
 ## Next
-- Run the page load above; then the merge check.
+- Draft pull request #286. Run the page load above; then the merge check.
