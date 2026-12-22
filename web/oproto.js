@@ -120,11 +120,11 @@
   // 57-60 and 62 are on master (docs/protocol.md); 63 is #255, 64 #251, 65 #283, 66 #299: a text for a code the
   // firmware doesn't send yet is harmless (refusal-texts)
   TX_CHECKS_MORE[57] = 'VHF/UHF drive values not confirmed yet';
-  TX_CHECKS_MORE[58] = 'FM here: a radio value for this path not known';
+  TX_CHECKS_MORE[58] = 'FM drive value for this frequency not known yet';
   TX_CHECKS_MORE[59] = 'power meter factor not known for this frequency';
   TX_CHECKS_MORE[60] = 'CW practice is on';
-  TX_CHECKS_MORE[62] = 'a tuner relay is still moving: try again';
-  TX_CHECKS_MORE[63] = 'tuner relays not known';
+  TX_CHECKS_MORE[62] = 'tuner still switching: try again';
+  TX_CHECKS_MORE[63] = 'tuner relay positions not known';
   TX_CHECKS_MORE[64] = 'TX is set off for this channel';
   TX_CHECKS_MORE[65] = 'tuner relay pins read back wrong';
   TX_CHECKS_MORE[66] = 'duty limit reached: let the PA cool';
