@@ -2686,3 +2686,16 @@ def test_r7_redo_keeps_a_cut_record_on_and_in_range(rig):
     code, out = run("R7", "--paths", "link", "--r7-redo")
     rec = json.load(open(os.path.join(U.KEY_DIR, U.R7_RECORD)))
     assert rec["swr_trip"] == {"v": 4, "restored": True} and radio.settings[426][0] == 4, (rec, out)
+
+
+LOCK_TIMER = [(169, "TX lock"), (437, "TX timer")]
+
+
+@pytest.mark.parametrize("row", KEYED_ROWS)
+@pytest.mark.parametrize("item,what", LOCK_TIMER)
+def test_a_lock_or_timer_reply_with_no_value_refuses_every_keyed_row(xrig, krig, trig, row, item, what):
+    radio, presses, run = _keyed(xrig, krig, trig, row)   # usbctl-lows round 2: a lock with no value is never off
+    radio.noval = {item}
+    code, out = run()
+    assert code == 3 and radio.keyups == 0 and not radio.tx and not presses, (presses, out)
+    assert "(no value" in out, out
