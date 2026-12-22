@@ -428,7 +428,8 @@ class FakeProbe:
     def steps(self):                  # what the image's ELF gives (Probe.steps)
         return self.r.top
 
-    def read(self, name):
+    def read(self, name, timeout=None):
+        self.r.__dict__.setdefault("probe_reads", []).append((name, timeout))
         return {"txrx": int(self.r.tx), "step": self.r.top - self.r.step, "dial": self.r.fa + self.r.dial_off,
                 "split": 0x80 if self.r.split else 0, "mode": 0,
                 "tune": self.r.top - getattr(self.r, "pre_tune_step", 1)}[name]
@@ -501,7 +502,8 @@ def test_level_and_tuner_guards():
                  ["l", "KEYSPD"], ["U", "TUNER", "2"], ["U", "NB", "1"], ["u", "NB"], ["G", "TUNE"]):
         with pytest.raises(U.Refused):
             U.rig_guard(args, tx=True)
-    U.rig_guard(["l", "RAWSTR", "l", "SWR", "L", "RFPOWER", "0.05", "u", "TUNER", "U", "TUNER", "1"], tx=False)
+    U.rig_guard(["l", "RAWSTR", "l", "SWR", "L", "RFPOWER", "0.05", "u", "TUNER"], tx=False)
+    U.rig_guard(["U", "TUNER", "1"], tx=True)         # a press needs --tx now (it was let through without)
     for cmd, data in ((0x27, b""), (0x53, b""), (0x66, b""), (0xF0, b""), (0x02, b"\x02"), (0x03, b""), (0x04, b""),
                       (0x05, b"\x01"), (0x11, b"\x14"), (0x12, b"\x14")):
         assert U.cat_guard(U.cat_frame(cmd, data), tx=False) == cmd
@@ -2085,3 +2087,115 @@ def test_stop_signals_cover_sigint():
     finally:
         for sig, x in old.items():
             signal.signal(sig, x)
+
+
+def test_tuner_press_needs_tx():
+    for args in (["U", "TUNER", "1"], ["U", "TUNER", "0"]):    # rig_guard: a press can key TX
+        with pytest.raises(U.Refused):
+            U.rig_guard(args, tx=False)
+        U.rig_guard(args, tx=True)
+    U.rig_guard(["u", "TUNER"], tx=False)                     # the read stays a receive read
+    for d0 in (0, 1):                                         # CAT 0x21 d0 0/1: the same short TUNE press
+        with pytest.raises(U.Refused):
+            U.cat_guard(U.cat_frame(0x21, bytes([d0])), tx=False)
+        assert U.cat_guard(U.cat_frame(0x21, bytes([d0])), tx=True) == 0x21
+
+
+@pytest.mark.parametrize("tot", ["30", "-5", "0"])
+def test_tot_under_the_tx_timer_refused(trig, tot):
+    radio, run = trig                        # review-keyed-4 H: the radio's timer at 60, --tot under it
+    radio.settings[437][0] = 60
+    code, out = run("T2", "--paths", "cat", "--tx", "--count", "1", "--tot", tot)
+    assert code == 3 and radio.keyups == 0, out
+
+
+def test_gap_after_an_on_mark_waits_the_larger_timer(tmp_path, monkeypatch):
+    import types
+    monkeypatch.setattr(U, "KEY_DIR", str(tmp_path / "keys"))
+    now = [1000.0]
+    ctx = types.SimpleNamespace(a=types.SimpleNamespace(tot=40, gap_file=str(tmp_path / "gap")), tx_timer=60,
+                                wall=lambda: now[0], boot=lambda: now[0])
+    U.gap_mark(ctx, True)
+    left, _ = U.gap_left(ctx, 30.0)
+    assert left == pytest.approx(90.0)       # the radio's 60 s timer, not --tot 40, plus the gap
+
+
+def test_probe_read_on_the_unkey_path_is_bounded():
+    p = object.__new__(U.Probe)              # review-keyed-4 I: never Probe's 120 s read between unkey rounds
+    got = {}
+
+    def run(argv, **kw):
+        got["timeout"] = kw["timeout"]
+        return subprocess.CompletedProcess(argv, 0, "+000: 00000001\n", "")
+    p.elf, p.run, p.swd, p.addr = "x.elf", run, None, {"txrx": (0x100, 1)}
+    p.base = {U.Probe.FIELDS["txrx"].split(".")[0]: 0x100}
+    assert p.read("txrx", timeout=U.UNKEY_READ_S) == 1 and got["timeout"] == U.UNKEY_READ_S <= 10
+
+
+def test_unkey_rounds_read_the_probe_bounded(trig):
+    radio, run = trig
+    radio.stuck = {"cat", "link", "lapse", "timer"}
+    code, out = run("T2", "--paths", "cat", "--tx", "--count", "1")
+    assert code == 2 and "CHECK THE RADIO NOW" in out, out
+    bounded = [t for n, t in radio.probe_reads if n == "txrx" and t is not None]
+    assert len(bounded) >= U.UNKEY_ROUNDS and max(bounded) <= 10, radio.probe_reads
+
+
+@pytest.mark.parametrize("what,val", [("pa", 55), ("mv", 11000)])
+@pytest.mark.parametrize("path", ["cat", "rig"])
+def test_passes_after_the_hold_checked_for_pa_and_supply(trig, what, val, path, capsys):
+    radio, run = trig                        # review-keyed-4 K: the passes the unkey loop drains
+    real = radio.unkey
+
+    def unkey(src, reason=0):
+        was = radio.tx
+        real(src, reason)
+        if was and not radio.tx:
+            setattr(radio, what, val)
+    radio.unkey = unkey
+    code, out = run("T2", "--paths", path, "--tx", "--count", "1")
+    assert code == 2 and "after the hold" in out and "probe reads TX OFF" in out, out
+    assert not radio.tx
+
+
+def test_full_disk_on_the_unkey_path_sends_every_unkey(trig, monkeypatch):
+    radio, run = trig                        # review-keyed-4 L: records raise OSError (a full disk) once keyed
+    radio.stuck = {"cat", "link", "lapse", "timer"}
+
+    def full():
+        return bool(radio.key_at)
+
+    class Log:
+        def __init__(self, f):
+            self.f = f
+
+        def write(self, s):
+            if full():
+                raise OSError(28, "No space left on device")
+            return self.f.write(s)
+
+        def __getattr__(self, name):
+            return getattr(self.f, name)
+
+    real_open, real_rec = open, U.Ctx.rec
+    monkeypatch.setattr(U, "open", lambda p, *a, **k: Log(real_open(p, *a, **k)) if str(p).endswith(".frames.jsonl")
+                        else real_open(p, *a, **k), raising=False)
+
+    def rec(self, *a, **k):
+        if full():
+            raise OSError(28, "No space left on device")
+        return real_rec(self, *a, **k)
+    monkeypatch.setattr(U.Ctx, "rec", rec)
+    try:
+        run("T2", "--paths", "cat", "--tx", "--reset", "--count", "1")
+    except OSError:
+        pass                                 # what main does with a full disk after the unkeys is not this test's
+    assert radio.resets >= 1 and not radio.tx
+    assert sum(k == "link" and m == T.PTT and p == b"\x00" for k, m, p in radio.sent) >= U.UNKEY_ROUNDS
+
+
+def test_t2_cat_settles_before_the_key_up(trig):
+    radio, run = trig                        # review-keyed-4 J: CAT drops frames after x_tx_path's link session
+    radio.drop_after_link = 2
+    code, out = run("T2", "--paths", "cat", "--tx", "--count", "1")
+    assert code == 0, out

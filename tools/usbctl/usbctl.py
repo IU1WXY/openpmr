@@ -124,7 +124,7 @@ def cat_frame(cmd: int, data: bytes = b"") -> bytes:
     return rx.cat_frame(cmd, data)
 
 
-def cat_guard(out: bytes, tx: bool) -> int:
+def cat_guard(out: bytes, tx: bool, press=None) -> int:
     """The command of a CAT frame the runner may send, or Refused."""
     if len(out) < 7 or out[:4] != CAT_SYNC or out[4] + 5 != len(out) or \
             cat_crc(out[4:-2]) != struct.unpack(">H", out[-2:])[0]:
@@ -153,11 +153,11 @@ def cat_guard(out: bytes, tx: bool) -> int:
             return cmd
         raise Refused("CAT 0x1B only 0, 1, 2")
     if cmd == 0x21:
-        if len(d) >= 1 and d[0] in (0, 1):
+        if len(d) >= 1 and d[0] in (0, 1) and (tx if press is None else press):   # a short TUNE press: --tx
             return cmd
-        if len(d) >= 1 and d[0] == 2 and tx:
+        if len(d) >= 1 and d[0] == 2 and tx:             # TUNE, a key-up
             return cmd
-        raise Refused("CAT 0x21 2 runs TUNE, which keys TX: only with --tx")
+        raise Refused("CAT 0x21 presses the tuner (0/1 a short press, 2 TUNE), which can key TX: only with --tx")
     if cmd == 0x07:
         if len(d) >= 1 and d[0] == 1:
             return cmd                       # unkey: always allowed
@@ -268,6 +268,8 @@ def rig_guard(args, tx: bool) -> None:
             raise Refused("rigctl L: only RFPOWER, above 0 and at most 1")
         if c in "uU" and args[i + 1] != "TUNER" or c == "U" and args[i + 2] not in ("0", "1"):
             raise Refused("rigctl u/U: only TUNER, set 0 or 1 (CAT 0x21 d0 0/1, a short TUNE press)")
+        if c == "U" and not tx:
+            raise Refused("rigctl U TUNER presses the tuner, which can key TX: only with --tx")
         if c == "G" and args[i + 1] != "TOGGLE":
             raise Refused("rigctl G: only TOGGLE (R15: the driver has no vfo_op)")
         if c == "T" and args[i + 1] != "0" and not (tx and args[i + 1] == "1"):
@@ -282,6 +284,7 @@ class Cat:
     def __init__(self, port, tx=False, clock=time.monotonic, only=None, log=None, t0=0.0, on_miss=None):
         self.port, self.tx, self.clock, self.buf, self.bad, self.only = port, tx, clock, b"", 0, only
         self.log, self.t0, self.on_miss = log, t0, on_miss
+        self.press = tx                  # a short TUNE press (0x21 d0 0/1): --tx, apart from the key-ups (ctx.cat)
 
     def _note(self, way, cmd, d):
         """usb-run-3: CAT frames go in the frames log beside the link's, so a lost reply shows which side lost it."""
@@ -326,7 +329,7 @@ class Cat:
     def send(self, cmd, data=b"", expect=None, timeout=1.0):
         """Send a frame; the reply's data (the first frame of `expect`, default the same command), or None."""
         out = cat_frame(cmd, data)
-        cat_guard(out, self.tx)
+        cat_guard(out, self.tx, self.press)
         if self.only is not None and cmd not in self.only and not (cmd == 0x07 and data[:1] == b"\x01"):
             raise Refused(f"CAT 0x{cmd:02X} is not on this row's list")
         self.port.write(out)
@@ -353,7 +356,7 @@ class Cat:
         """CAT 0x39: (the 512 points, CRC good) of its reply, or (None, False). The reply's LEN is 0, so _frames
         can't read it (cat_proto.h:28-33); a second one left in the buffer counts as a bad frame there."""
         out = cat_frame(0x39)
-        cat_guard(out, self.tx)
+        cat_guard(out, self.tx, self.press)
         if self.only is not None and 0x39 not in self.only:
             raise Refused("CAT 0x39 is not on this row's list")
         self.port.write(out)
@@ -551,11 +554,11 @@ class Probe:
         self.addr = txrows.resolve(elf, run_dir)
         self.base = {}
 
-    def _words(self, sym, off, n):
+    def _words(self, sym, off, n, timeout=120):
         argv = [sys.executable, "-I", SWD_RUN, "symbol", self.elf, "--sym", sym, "--offset", hex(off),
                 "--words", str(n)]
         p = self.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                     timeout=120)
+                     timeout=timeout)
         lines = re.findall(r"\+([0-9a-f]{3,}): ((?:[0-9a-f]{8} ?)+)", p.stdout)
         if p.returncode != 0 or not lines:
             raise Stop(f"probe read of {sym} failed (exit {p.returncode})")
@@ -564,7 +567,7 @@ class Probe:
             w += [int(x, 16) for x in hx.split()]
         return w[:n]
 
-    def read(self, name):
+    def read(self, name, timeout=120):
         a = self.addr.get(name)
         if not a:
             raise Stop(f"probe: no address for {self.FIELDS[name]}")
@@ -573,7 +576,7 @@ class Probe:
             self.base[sym] = self.swd.nm_symbol(self.elf, sym)[0]
         rel = a[0] - self.base[sym]
         off, byte = rel & ~3, rel & 3
-        w = self._words(sym, off, (byte + a[1] + 3) // 4)
+        w = self._words(sym, off, (byte + a[1] + 3) // 4, timeout)
         raw = b"".join(struct.pack("<I", x) for x in w)
         return int.from_bytes(raw[byte:byte + a[1]], "little")
 
@@ -636,6 +639,7 @@ class Ctx:
         self.cat_only, self.link_tx = None, None   # row X: CAT X_CAT only, no link PTT on
         self.cat_keys, self.link_text = False, b""      # K3: 0x21 d0 2 inside cat_only; K4: TEXT_SEND (CW)
         self.caps, self.after_link = None, False    # the last HELLO_ACK's capability bits; a link session just closed
+        self.tx_timer = None                        # the TX timer pre_key read: an "on" mark waits it or --tot
 
     def rec(self, path, what, setv, readv, ok, note=""):
         self.csv.writerow([f"{self.clock() - self.t0:.3f}", path, what, setv, readv,
@@ -651,6 +655,7 @@ class Ctx:
             miss = None if tx_row(self.a.row) else (   # a TX row's unkey never waits on a second ask
                 lambda how: self.rec("cat", "0x0B reply", "", how, False, "none in 1 s; CAT frames in the frames log"))
             c = Cat(port, self.a.tx and (self.cat_only is None or self.cat_keys), self.clock, self.cat_only, self.log, self.t0, miss)
+            c.press = bool(self.a.tx)          # a tuner press needs --tx (K2, R11), never cat_keys
             if settle and self.after_link and (self.cat_only is None or 0x2E in self.cat_only):
                 self.after_link = False
                 cat_settle(self, c)
@@ -1441,10 +1446,40 @@ def loud(ctx, msg):
     return line
 
 
+class QuietLog:
+    """The frames log on the unkey path: a write that fails (a full disk) is dropped, never raised (review-keyed-4
+    L), so a session's note can't stop its unkey going out."""
+    def __init__(self, f):
+        self.f = f
+
+    def write(self, s):
+        with contextlib.suppress(Exception):
+            return self.f.write(s)
+
+    def __getattr__(self, name):
+        return getattr(self.f, name)
+
+
+def quiet_rec(ctx, *args):
+    """ctx.rec, best-effort: on the unkey path a record that can't be written never stops an unkey."""
+    with contextlib.suppress(Exception):
+        return ctx.rec(*args)
+
+
 def unkey_all(ctx, close=None):
     """The unkey on every path, each in its own port session; True when the probe then reads TX off. close (a
     watch's, to free the probe for the reads) runs after the unkeys and before the reads: a close that hangs or
-    fails can't hold back or skip them."""
+    fails can't hold back or skip them. Records are best-effort here (quiet_rec, QuietLog): nothing raises before
+    every unkey and the reset are sent (review-keyed-4 L)."""
+    log = getattr(ctx, "log", None)
+    ctx.log = log if log is None or isinstance(log, QuietLog) else QuietLog(log)
+    try:
+        return _unkey_all(ctx, close)
+    finally:
+        ctx.log = log
+
+
+def _unkey_all(ctx, close):
     for n in range(UNKEY_ROUNDS):            # a round that doesn't read TX off is sent again
         unkey_paths(ctx)
         if n == 0:
@@ -1458,10 +1493,10 @@ def unkey_all(ctx, close=None):
             with contextlib.suppress(Exception):
                 gap_mark(ctx, False)
             return True
-        ctx.rec("host", f"unkey on every path, round {n + 1}: TX read off", 0, f"probe {p}, 0x0B d0 {c}", False)
+        quiet_rec(ctx, "host", f"unkey on every path, round {n + 1}: TX read off", 0, f"probe {p}, 0x0B d0 {c}", False)
     if not (ctx.a.reset and (p or c)):
         return False                         # the reset only once a read shows TX still on
-    ctx.rec("probe", "reset run: the unkey on every path failed", f"probe {p}, 0x0B d0 {c}", "", None,
+    quiet_rec(ctx, "probe", "reset run: the unkey on every path failed", f"probe {p}, 0x0B d0 {c}", "", None,
             "tools/swd/run.py reset-run")
     with contextlib.suppress(Exception):
         ctx.probe.reset()
@@ -1495,7 +1530,7 @@ def t_load(ctx, hz, bad=None):
 def tx_reads(ctx):
     """(probe ts.txrx_mode, CAT 0x0B d0); None for a read that failed."""
     try:
-        p = ctx.probe.read("txrx")
+        p = ctx.probe.read("txrx", timeout=UNKEY_READ_S)   # review-keyed-4 I: never the 120 s read here
     except Exception:
         p = None
     try:
@@ -1561,6 +1596,10 @@ def pre_key(ctx, lock_want):
     for what, want, got in checks:
         if not ctx.rec("pre", what, want, got, (want in ("40-60", "on") and isinstance(got, int)) or want == got):
             bad.append(f"{what} {got}")
+    ctx.tx_timer = timer                     # review-keyed-4 H: --tot finite and at least the radio's TX timer
+    if not ctx.rec("pre", "--tot at least the TX timer, finite", f">= {timer}", a.tot,
+                   isinstance(a.tot, (int, float)) and timer <= a.tot < math.inf):
+        bad.append(f"--tot {a.tot} under the TX timer {timer} s or not finite")
     if bad:
         raise Refused("read-back before the key-up: " + "; ".join(bad))
     return w
@@ -1901,6 +1940,7 @@ TRIP_SWR = 1                     # pmr171_txlast reason (tools/swd/run.py TXL_TR
 TXL_LIMITS, TXL_SWR_ACTED = 2 | 4 | 16, 4            # watt limit, SWR trip, heat guard acted (run.py txlast_lines)
 REGIONS = 6                      # TXP_REGION_COUNT (firmware/txpolicy/txpolicy.h); 0 is none, with no bands
 WATCH_GAP_S, WATCH_SLEEP_MS = 0.25, 100
+UNKEY_READ_S = 6.0               # a probe read on the unkey path gives up this soon (a symbol read sleeps 1 s)
 UNKEY_ROUNDS = 2                 # unkey_all sends the unkey on every path this many times before a reset or a stop
 HF_TOP_HZ = 30000000             # a key-up above this (the V/UHF port) needs --load
 PROTECTIONS = {"swr_trip": "SWR trip", "watt_prot": "watt protection", "pa_limit": "PA temperature limit",
@@ -2196,7 +2236,7 @@ def gap_left(ctx, wait, waited=0.0):
             with open(f) as fh:
                 parts = fh.read().split()
             marks = [float(x) for x in parts[:2]]
-            need = wait if parts[2:3] == ["off"] else wait + float(ctx.a.tot)
+            need = wait if parts[2:3] == ["off"] else wait + max(float(ctx.a.tot), float(getattr(ctx, "tx_timer", None) or 0))
             spans = [now - m for now, m in zip((ctx.wall(), ctx.boot()), marks)]
             spans = [x for x in spans if 0 <= x < float("inf")]
             since = min(spans) if spans else None
@@ -2232,6 +2272,9 @@ def x_tx_path(ctx, hz):
         with ctx.link(control=False) as k:
             s = k.state()
             prot = {n: k.setting(TX_ITEMS[n]) for n in PROTECTIONS}
+        if ctx.after_link and (ctx.cat_only is None or 0x2E in ctx.cat_only):
+            with ctx.cat():                  # the settle after that link session here, not inside a CAT
+                pass                         # key-up's window (review-keyed-4 J)
     except Exception as e:
         raise bad(f"a read of the TX path failed before the key-up: {e}") from e
     tx, m = s["tx_hz"] + s["xit_hz"], ctx.x_margin
@@ -2261,6 +2304,14 @@ def x_pre(ctx, w, hz, step, dmod=DMOD_FM):
     if bad:
         raise (Stop if ctx.x_keyups else Refused)("read-back before the key-up: " + "; ".join(bad))
     return last, v
+
+
+def x_after_hold(v, this):
+    """A pass read after the hold (the unkey's and the settle's): PA and supply as on a live one (review-keyed-4 K).
+    The unkey is already sent; the Stop names it."""
+    pa = x_pa(v, this)
+    if pa is None or pa >= X_PA_MAX_C or v["volts"] * 10 < X_MV_MIN:
+        raise Stop(f"after the hold: PA {pa} C, supply {v['volts'] * 10} mV (the unkey was already sent)")
 
 
 def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, during=None, stop_first=None):
@@ -2334,6 +2385,7 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
             if t - last > WATCH_GAP_S:
                 raise Stop(f"a failed probe read: {(t - last) * 1000:.0f} ms between reads")
             last = t
+            x_after_hold(v, v["txl"][1] == n0 + 1)
             if t >= t_un and v["txrx"] == 0:
                 res["unkey_ms"] = (t - t_un) * 1000
                 break
@@ -2347,6 +2399,7 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
             if t - last > WATCH_GAP_S:
                 raise Stop(f"a failed probe read: {(t - last) * 1000:.0f} ms between reads")
             last = t
+            x_after_hold(v, v["txl"][1] == n0 + 1)
         res["txl"] = v["txl"] if v["txl"][1] == n0 + 1 else res["txl"]
         res.setdefault("kind", "ok")
         txl = res["txl"]
@@ -3431,6 +3484,9 @@ def main(argv=None, **inject) -> int:
         return 3
     if tx_row(a.row) and not 30 <= a.gap < math.inf:      # nan fails both
         print(f"{a.row}: refused: --gap under 30 s or not a finite number")
+        return 3
+    if tx_row(a.row) and not 0 < a.tot < math.inf:       # review-keyed-4 H: a negative --tot dropped the wait
+        print(f"{a.row}: refused: --tot not a positive finite number of seconds")
         return 3
     global STEPS
     probe = inject.pop("probe", None)
