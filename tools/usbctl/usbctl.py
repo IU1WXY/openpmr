@@ -654,8 +654,7 @@ class Ctx:
         try:
             miss = None if tx_row(self.a.row) else (   # a TX row's unkey never waits on a second ask
                 lambda how: self.rec("cat", "0x0B reply", "", how, False, "none in 1 s; CAT frames in the frames log"))
-            c = Cat(port, self.a.tx and (self.cat_only is None or self.cat_keys), self.clock, self.cat_only, self.log, self.t0, miss)
-            c.press = bool(self.a.tx)          # a tuner press needs --tx (K2, R11), never cat_keys
+            c = self.new_cat(port, miss)
             if settle and self.after_link and (self.cat_only is None or 0x2E in self.cat_only):
                 self.after_link = False
                 cat_settle(self, c)
@@ -666,8 +665,7 @@ class Ctx:
     @contextlib.contextmanager
     def link(self, control=True, ptt_off=False):
         port = self.opener(self.a.port)
-        link = Link(port, self.log, self.a.tx if self.link_tx is None else self.link_tx, self.clock, self.t0)
-        link.text_ok = self.link_text if self.a.tx else b""   # K4: its own text only
+        link = self.new_link(port)
         try:
             self.caps = rx.hello(link, control=control).get("caps", self.caps)
             yield link
@@ -678,6 +676,18 @@ class Ctx:
                 link.send(T.BYE, b"")
             port.close()
             self.after_link = True
+
+    def new_cat(self, port, miss=None):
+        """A Cat on an open port with this run's narrowing: cat()'s, and T3's held session (Aram's low 3)."""
+        c = Cat(port, self.a.tx and (self.cat_only is None or self.cat_keys), self.clock, self.cat_only, self.log, self.t0, miss)
+        c.press = bool(self.a.tx)          # a tuner press needs --tx (K2, R11), never cat_keys
+        return c
+
+    def new_link(self, port):
+        """A Link on an open port with this run's narrowing: link()'s, and T3's held session."""
+        link = Link(port, self.log, self.a.tx if self.link_tx is None else self.link_tx, self.clock, self.t0)
+        link.text_ok = self.link_text if self.a.tx else b""   # K4: its own text only
+        return link
 
     def close(self):
         self._csv_f.close()
@@ -888,6 +898,51 @@ def row_R4(ctx):
     return ok == n, f"{ok}/{n} steps read back" + ("" if ctx.probe else " (no probe: STATE only)")
 
 
+def r7_record():
+    """R7's record (KEY_DIR/R7_RECORD): {item: {"v": its value before R7 changed it, "restored": read back}}; {}
+    when there is none or it can't be read."""
+    try:
+        with open(os.path.join(KEY_DIR, R7_RECORD)) as f:
+            rec = json.load(f)
+        return rec if isinstance(rec, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def r7_write(rec):
+    os.makedirs(KEY_DIR, exist_ok=True)
+    f = os.path.join(KEY_DIR, R7_RECORD)
+    tmp = f"{f}.{os.getpid()}.tmp"
+    with open(tmp, "w") as o:
+        json.dump(rec, o)
+    os.replace(tmp, f)
+
+
+def prot_want():
+    """Each protection as the key-up needs it (review-keyed-5, Aram's 2): its value before R7 changed it (R7's
+    record), else the firmware's default; never only "in range and above 0"."""
+    rec, out = r7_record(), {}
+    for n in PROTECTIONS:
+        r = rec.get(n)
+        out[n] = r["v"] if isinstance(r, dict) and isinstance(r.get("v"), int) else PROT_DEFAULTS[n]
+    return out
+
+
+def r7_restore(ctx, k, store, v0):
+    """One item's restore: on R7's session, then once on a new one (a lost link); the value read back, or the
+    failure as text (recorded by R7, never raised, so the next item's restore still goes)."""
+    errs = []
+    for fresh in (False, True):
+        try:
+            if not fresh:
+                return k.setting(store, v0)[0]
+            with ctx.link() as k2:
+                return k2.setting(store, v0)[0]
+        except Exception as e:
+            errs.append(f"{type(e).__name__}: {e}")
+    return "failed: " + "; ".join(errs)
+
+
 def row_R7(ctx):
     ok = n = 0
     with ctx.link() as k:
@@ -899,6 +954,12 @@ def row_R7(ctx):
                 ok, n = ok, n + 1
                 continue
             vals = sorted({lo, hi} | {lo + (hi - lo) * i // 4 for i in (1, 2, 3)})
+            rec, old = r7_record(), r7_record().get(name)
+            if isinstance(old, dict) and old.get("restored") is False and isinstance(old.get("v"), int):
+                v0 = old["v"]                # a run cut short before its restore read back: restore what it found
+            else:
+                rec[name] = {"v": v0, "restored": False}
+                r7_write(rec)                # before the first change (review-keyed-5, Aram's 2)
             try:
                 for v in vals:
                     no_region = store == TX_ITEMS["tx_range"] and v == RANGE_REGIONAL and region == 0
@@ -918,9 +979,13 @@ def row_R7(ctx):
                         got, note, good = str(e), "refused", "code 3 " in str(e)
                     ctx.rec("link", f"{name} {store} out of range", v, got, good, note)
                     ok, n = ok + bool(good), n + 1
-            finally:
-                back = k.setting(store, v0)[0]
-                ctx.rec("link", f"{name} {store} restored", v0, back, back == v0)
+            finally:                         # item by item: a failed restore is recorded, the next item goes on
+                back = r7_restore(ctx, k, store, v0)
+                if ctx.rec("link", f"{name} {store} restored", v0, back, back == v0):
+                    rec = r7_record()
+                    rec[name] = {"v": v0, "restored": True}
+                    with contextlib.suppress(OSError):
+                        r7_write(rec)
     return ok == n and ctx.fails == 0, f"{ok}/{n} TX settings values ({len(TX_ITEMS)} rows), all restored"
 
 
@@ -1512,6 +1577,8 @@ def unkey_paths(ctx):
             c.unkey(CAT_SETTLE_TRIES)
     with contextlib.suppress(Exception):
         with ctx.link(control=True, ptt_off=True) as k:
+            with contextlib.suppress(Exception):     # Aram's 5: CW text queued by K4 cleared ahead of PTT off
+                k.send(TEXT_SEND, bytes([CW_TARGET, TS_CLEAR]))
             k.send(T.PTT, b"\x00")
     if "rig" in ctx.paths and shutil.which("rigctl"):
         with contextlib.suppress(Exception):
@@ -1590,12 +1657,13 @@ def pre_key(ctx, lock_want):
               ("frequency, CAT 0x0B", a.hz, s["fa"]), ("frequency, link STATE", a.hz, st["rx_hz"]),
               ("frequency, probe dial", a.hz, dial),
               ("mode, CAT 0x0B", a.mode, s["mode_a"]), ("mode, link STATE", CAT_TO_LINK[a.mode], st["mode"])]
-    for n, (v, lo, hi, _) in prot.items():   # R7 sets these to their ends: a failed restore shows here
-        checks.append((f"{PROTECTIONS[n]} on, in {lo}-{hi}", "on",
-                       v if lo <= v <= hi and (v > 0 or n == "tx_range") else f"{v} (off or out)"))
+    want = prot_want()                       # R7 sets these to their ends: a failed restore shows here, against
+    for n, (v, _, _, _) in prot.items():     # R7's record or the default (review-keyed-5, Aram's 2)
+        checks.append((f"{PROTECTIONS[n]} as R7 found it, or the default", want[n], v))
     for what, want, got in checks:
         if not ctx.rec("pre", what, want, got, (want in ("40-60", "on") and isinstance(got, int)) or want == got):
             bad.append(f"{what} {got}")
+    ctx.x_lock_want = lock_want              # x_tx_path reads it again before each key-up (Aram's low 2)
     ctx.tx_timer = timer                     # review-keyed-4 H: --tot finite and at least the radio's TX timer
     if not ctx.rec("pre", "--tot at least the TX timer, finite", f">= {timer}", a.tot,
                    isinstance(a.tot, (int, float)) and timer <= a.tot < math.inf):
@@ -1746,6 +1814,7 @@ def t_path(ctx, path):
                 ctx.rig("T", 0, timeout=X_UNKEY_S)
         finally:
             close()
+    during.blocks = path in ("cat", "rig")   # a CAT or rigctl read: beside the watch (Beside, Aram's 4)
     return key, unkey, close, during, res
 
 
@@ -1860,9 +1929,9 @@ def row_T3(ctx):
             return
         held["port"] = port = ctx.opener(a.port)
         if case == "cat":
-            Cat(port, True, ctx.clock).send(0x07, b"\x00")
+            ctx.new_cat(port).send(0x07, b"\x00")
             return
-        k = held["k"] = Link(port, ctx.log, True, ctx.clock)
+        k = held["k"] = ctx.new_link(port)
         rx.hello(k, control=True)
         k.send(T.PTT, b"\x01")
         held["rep"] = ctx.clock()
@@ -1945,6 +2014,11 @@ UNKEY_ROUNDS = 2                 # unkey_all sends the unkey on every path this 
 HF_TOP_HZ = 30000000             # a key-up above this (the V/UHF port) needs --load
 PROTECTIONS = {"swr_trip": "SWR trip", "watt_prot": "watt protection", "pa_limit": "PA temperature limit",
                "tx_range": "TX range"}
+PROT_DEFAULTS = {"swr_trip": 3, "watt_prot": 25, "pa_limit": 70, "tx_range": 0}   # the firmware's defaults, with no
+                                 # R7 record (ui_configuration.c's 426 entry, TXPR_WATT_HF_DEFAULT, TXPR_TEMP_DEFAULT,
+                                 # TXP_RANGE_FILTERS)
+R7_RECORD = "r7-before.json"     # KEY_DIR: each TX item's value before R7 changed it, and whether its restore read back
+TIMER_LONGEST_S = 60             # the longest TX timer a keyed row sets (--tot 40-60): an "on" mark with no timer
 T3_AFTER_S = 2.0                 # T3: the loss this long before the cap, so the 1.5 s limit fits inside it
 T_TOL_MS = 600                   # T2, T3: txlast's keyed ms against the probe's, a pass and the unkey apart
 CAT_READ_LEFT_S = 1.5            # T2: a CAT read while keyed only with this much of the hold left
@@ -2214,7 +2288,10 @@ def gap_files(ctx):
 def gap_mark(ctx, on):
     """The wall clock, CLOCK_BOOTTIME and "on" or "off" into every gap record: "on" before each key-up or press,
     "off" after each unkey. Every keyed row, retry and run waits its gap from them, after a crash too."""
-    line = f"{ctx.wall():.3f} {ctx.boot():.3f} {'on' if on else 'off'}\n"
+    extra, timer = "", getattr(ctx, "tx_timer", None)
+    if on and isinstance(timer, (int, float)) and isinstance(ctx.a.tot, (int, float)):
+        extra = f" {float(timer):.0f} {float(ctx.a.tot):.3f}"   # review-keyed-5 Q: the next run waits from these
+    line = f"{ctx.wall():.3f} {ctx.boot():.3f} {'on' if on else 'off'}{extra}\n"
     for f in gap_files(ctx):
         os.makedirs(os.path.dirname(f), exist_ok=True)
         tmp = f"{f}.{os.getpid()}.tmp"
@@ -2236,7 +2313,12 @@ def gap_left(ctx, wait, waited=0.0):
             with open(f) as fh:
                 parts = fh.read().split()
             marks = [float(x) for x in parts[:2]]
-            need = wait if parts[2:3] == ["off"] else wait + max(float(ctx.a.tot), float(getattr(ctx, "tx_timer", None) or 0))
+            if parts[2:3] == ["off"]:
+                need = wait
+            elif parts[2:3] == ["on"] and len(parts) >= 5 and all(0 < float(x) < math.inf for x in parts[3:5]):
+                need = wait + max(float(parts[3]), float(parts[4]))   # the timer and --tot of the run that wrote it
+            else:                            # none in the mark: the longest timer (this run's, if longer)
+                need = wait + max(TIMER_LONGEST_S, float(ctx.a.tot), float(getattr(ctx, "tx_timer", None) or 0))
             spans = [now - m for now, m in zip((ctx.wall(), ctx.boot()), marks)]
             spans = [x for x in spans if 0 <= x < float("inf")]
             since = min(spans) if spans else None
@@ -2272,6 +2354,7 @@ def x_tx_path(ctx, hz):
         with ctx.link(control=False) as k:
             s = k.state()
             prot = {n: k.setting(TX_ITEMS[n]) for n in PROTECTIONS}
+            timer, lock = k.setting(TX_ITEMS["tx_timer"])[0], k.setting(TX_ITEMS["tx_lock"])[0]
         if ctx.after_link and (ctx.cat_only is None or 0x2E in ctx.cat_only):
             with ctx.cat():                  # the settle after that link session here, not inside a CAT
                 pass                         # key-up's window (review-keyed-4 J)
@@ -2279,15 +2362,18 @@ def x_tx_path(ctx, hz):
         raise bad(f"a read of the TX path failed before the key-up: {e}") from e
     tx, m = s["tx_hz"] + s["xit_hz"], ctx.x_margin
     inside = int(any(lo + m <= tx <= hi - m for lo, hi, _ in ctx.x_plan))
+    pw = prot_want()
     t_load(ctx, tx, bad)
     wrong = [f"{what} {got}" for path, what, want, got in (
         ("cat", "pre: TX off, CAT 0x0B d0", 0, st["tx"]), ("cat", "pre: VFO A, CAT 0x0B d11", 0, st["vfo_b"]),
         ("probe", "pre: split and VFO B off, probe vfo_mem_mode & 0xC0", 0, sp & 0xC0),
         ("link", "pre: RIT 0, link STATE", 0, s["rit_hz"]), ("link", "pre: XIT 0, link STATE", 0, s["xit_hz"]),
         ("link", f"pre: TX {tx} Hz (STATE tx_hz + XIT) in the region's ham bands, {m} Hz from each edge", 1, inside),
-        *(("link", f"pre: {PROTECTIONS[n]} on, in {lo}-{hi} (SET_GET)", "on",   # pre_key's read (review-keyed-4 A)
-           v if lo <= v <= hi and (v > 0 or n == "tx_range") else f"{v} (off or out)") for n, (v, lo, hi, _) in prot.items()))
-        if not ctx.rec(path, what, want, got, isinstance(got, int) if want == "on" else want == got)]
+        ("link", "pre: TX timer as set (SET_GET)", getattr(ctx, "tx_timer", None), timer),   # Aram's low 2: before
+        ("link", "pre: TX lock as at the start (SET_GET)", getattr(ctx, "x_lock_want", None), lock),   # each key-up
+        *(("link", f"pre: {PROTECTIONS[n]} as R7 found it, or the default (SET_GET)", pw[n], v)   # pre_key's read
+          for n, (v, _, _, _) in prot.items()))
+        if not ctx.rec(path, what, want, got, want == got)]
     if wrong:
         raise bad("before the key-up: " + "; ".join(wrong))
 
@@ -2314,6 +2400,48 @@ def x_after_hold(v, this):
         raise Stop(f"after the hold: PA {pa} C, supply {v['volts'] * 10} mV (the unkey was already sent)")
 
 
+class Beside:
+    """Aram's 4: a during() that blocks (`during.blocks`: a rigctl or CAT read) runs on a thread of its own, one
+    call at a time, and the watch waits on it one watch pass at most, so the live SWR, PA and supply checks read
+    every pass; what it raises is raised on the next pass. finish() waits for it, bounded, before the row's own
+    unkey (which may use the same session). A during() without `blocks` runs inline: each is a send or a 20 ms
+    pump."""
+    def __init__(self, during):
+        self.during, self.th, self.err = during, None, None
+        self.blocks = bool(getattr(during, "blocks", False))
+
+    def _run(self, *args):
+        try:
+            self.during(*args)
+        except BaseException as e:
+            self.err = e
+
+    def _raise(self):
+        e, self.err = self.err, None
+        if e is not None:
+            raise e
+
+    def poll(self, *args):
+        if self.during is None:
+            return
+        if not self.blocks:
+            self.during(*args)
+            return
+        self._raise()
+        if self.th is None or not self.th.is_alive():
+            self.th = threading.Thread(target=self._run, args=args, daemon=True)
+            self.th.start()
+        self.th.join(WATCH_SLEEP_MS / 1000)  # one watch pass at most
+        self._raise()
+
+    def finish(self, limit=X_RIG_KEY_S + 1.0):
+        if self.th is not None:
+            self.th.join(limit)
+            if self.th.is_alive():
+                raise Stop(f"a read beside the watch still running {limit:.0f} s on")
+        self._raise()
+
+
 def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, during=None, stop_first=None):
     """One key-up watched by the probe; {"kind": "ok" or "swr", figures}. Stops on 4's list. X keys by Hamlib
     (`T 1`, `T 0`) and holds --secs. A K row passes its own key and unkey; with ends the radio ends the key-up
@@ -2328,6 +2456,7 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
     try:
         last, v = x_pre(ctx, w, hz, step, dmod)
         n0 = v["txl"][1]
+        beside = Beside(during)                  # Aram's 4: a blocking during() never holds the watch
         gap_mark(ctx, True)                      # "on": a crash while keyed waits --tot and the gap
         keyed, t_key = True, ctx.clock()
         ctx.x_keyups += 1
@@ -2374,10 +2503,10 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
                 raise Stop(f"supply {v['volts'] * 10} mV")
             if v["txrx"] == 1:
                 res["swr_live"] = v.get("swr")
-                if during is not None:
-                    during(el, v, hold - (ctx.clock() - t_key))
+                beside.poll(el, v, hold - (ctx.clock() - t_key))
         if ends and "ended_ms" not in res and "kind" not in res:
             res["capped"] = True
+        beside.finish()                          # its reads end before the hold does (their timeouts)
         t_un = ctx.clock()
         unkey()
         while True:
@@ -2466,6 +2595,7 @@ def x_prologue(ctx, cat_only, table=None, secs_default=3, lock_any=False):
         back = k.setting(TX_ITEMS["tx_timer"])[0]
     if not ctx.rec("link", "TX timer by SET_VALUE, SET_GET", a.tot, f"{got}/{back}", got == back == a.tot):
         raise Refused(f"TX timer read back {got}/{back}, not {a.tot}")
+    ctx.tx_timer, ctx.x_lock_want = a.tot, lock   # x_tx_path reads both again before each key-up (Aram's low 2)
     ctx.x_file = open(ctx.base + "-keyups.csv", "w", newline="")
     ctx.x_csv = csv.writer(ctx.x_file)
     ctx.x_csv.writerow(X_COLS)
@@ -2630,6 +2760,8 @@ def row_K1(ctx):
                         o = ctx.rig("l", "RFPOWER_METER", "l", "SWR", timeout=left - WATCH_GAP_S)
                         got.update(meter=float(o[0]), swr=float(o[1]), fwd=v["fwd"], live=v.get("swr"), el=el)
 
+                during.blocks = True               # rigctl reads: beside the watch (Beside, Aram's 4)
+
                 def keyfn():
                     got.clear()
                     return x_keyup(ctx, hz, step, during=during)
@@ -2651,7 +2783,7 @@ def k2_press(ctx, hz, path, val, n_start=None, send=None, step=1):
     """One short TUNE press (Hamlib `U TUNER val`, or CAT 0x21 d0 val) after X's checks, watched by the probe for
     K2_WATCH_S: whether it keyed (TX on, txlast's keyed-now flag or one more key-up), and the dial before, after."""
     x_tx_path(ctx, hz)
-    w = ctx.probe.watch(K2_WATCH_S + X_UNKEY_S + 6, ctx.clock)
+    w = ctx.probe.watch(K2_WATCH_S + X_RIG_KEY_S + X_UNKEY_S + 6, ctx.clock)   # the send's time too (Aram's 3)
     out, pressed = {"keyed": False}, False
     try:
         last, v = x_pre(ctx, w, hz, step)
@@ -2669,7 +2801,8 @@ def k2_press(ctx, hz, path, val, n_start=None, send=None, step=1):
         else:
             with ctx.cat() as c:
                 c.send(0x21, bytes([val]))
-        while ctx.clock() - t0 < K2_WATCH_S:
+        t_sent = ctx.clock()                     # Aram's 3: K2_WATCH_S past the send's end; the passes read
+        while ctx.clock() - t_sent < K2_WATCH_S:   # during the send are queued and read here too
             t, v = w.next(1.0)
             if t - last > WATCH_GAP_S:
                 raise Stop(f"a failed probe read: {(t - last) * 1000:.0f} ms between reads")
@@ -2680,13 +2813,17 @@ def k2_press(ctx, hz, path, val, n_start=None, send=None, step=1):
         out["dial1"] = v["dial"]
         if not out["keyed"] and ctx.cat_status()["tx"] != 0:     # TX read back off after the watch
             out.update(keyed=True, at_ms=(ctx.clock() - t0) * 1000, txrx="on by CAT 0x0B", more=v["txl"][1] - n0)
-        gap_mark(ctx, out["keyed"])
+        if out["keyed"]:                         # review-keyed-5 N: the unkey on every path first, the watch
+            out["back"] = unkey_all(ctx, w.close)   # closed inside it, before its reads
+        else:
+            gap_mark(ctx, False)
     except BaseException as e:
         if pressed:
             raise stop_unkey(ctx, w, e) from e
         w.close()
         raise
-    w.close()
+    with contextlib.suppress(Exception) if out["keyed"] else contextlib.nullcontext():
+        w.close()
     return out
 
 
@@ -2708,7 +2845,7 @@ def row_K2(ctx):
             n_start = r["n0"] if n_start is None else n_start
             what = f"{'U TUNER' if path == 'rig' else 'CAT 0x21 d0'} {val}"
             if r["keyed"]:
-                back = unkey_all(ctx)
+                back = r["back"]             # k2_press unkeyed it on every path (review-keyed-5 N)
                 ctx.rec(path, f"{what}: keyed (probe txrx_mode, txlast)", "not known",
                         f"keyed at {r['at_ms']:.0f} ms, TX {r['txrx']}, key-ups +{r['more']}", None,
                         "a short tune keys: K2 stops here")
@@ -2956,7 +3093,7 @@ def row_R11(ctx):
         r = k2_press(ctx, hz, "rig", want, n_start)
         n_start = r["n0"] if n_start is None else n_start
         if r["keyed"]:
-            back = unkey_all(ctx)
+            back = r["back"]                 # k2_press unkeyed it on every path (review-keyed-5 N)
             raise Stop(f"U TUNER {want} keyed at {r['at_ms']:.0f} ms (TX {r['txrx']}, key-ups +{r['more']}): a "
                        f"short press keys; unkey on every path, TX read {'off' if back else 'ON: CHECK THE RADIO NOW'}")
     try:
@@ -2985,12 +3122,18 @@ def row_R11(ctx):
                 good = cur == want and u == want and s["tx"] == 0 and txrx in (None, 0)
                 ok, n = ok + bool(ctx.rec("rig", "U TUNER; 0x0B d21 bit 6; u TUNER; TX off (0x0B d0, probe)", want,
                                           f"{cur}; {u}; {s['tx']}/{txrx}", good)), n + 1
-        finally:
-            if cur != b0:
-                press(b0)
-                with ctx.cat() as c:
-                    back = tuner_bit(c)
-                ctx.rec("rig", "tuner restored", b0, back, back == b0)
+        except BaseException as e:           # review-keyed-5 M: a stop or a fault never presses; main's unkey next
+            note = (f"tuner left unrestored: start {b0}, last read {cur}, a press may have gone since: a stop never "
+                    "presses")
+            quiet_rec(ctx, "rig", "tuner restored", b0, cur, False, note)
+            if type(e) in (Stop, Refused, Skipped, KeyboardInterrupt):
+                raise type(e)(f"{e}; {note}") from e
+            raise
+        if cur != b0:                        # the restore press only after the loop ended normally
+            press(b0)
+            with ctx.cat() as c:
+                back = tuner_bit(c)
+            ctx.rec("rig", "tuner restored", b0, back, back == b0)
     finally:
         ctx.x_file.close()
     return ok == n and ctx.fails == 0, f"{ok}/{n} tuner reads and presses on {name}, start state {b0} kept"
@@ -3461,16 +3604,17 @@ def key_lock():
     return fd
 
 
-def stop_signals():
+def stop_signals(fired=None):
     """SIGTERM, SIGHUP and SIGINT raise KeyboardInterrupt in a keyed run, so the unkey on every path runs (`timeout` and a
     stop by process group send them); later ones are ignored, so they can't cut that unkey short. The old
     handlers, to put back."""
-    fired = []
+    fired = [] if fired is None else fired   # main marks it before its own unkey (review-keyed-5 O)
 
     def handler(sig, frame):
         if not fired:
             fired.append(sig)
             raise KeyboardInterrupt(f"signal {signal.Signals(sig).name}")
+        print(f"!!! signal {signal.Signals(sig).name} ignored: the unkey on every path goes on !!!", file=sys.stderr)
     return {sig: signal.signal(sig, handler) for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)}
 
 
@@ -3511,12 +3655,14 @@ def main(argv=None, **inject) -> int:
         if lock is not None:
             os.close(lock)
         raise
-    old = stop_signals() if keyed else {}
+    fired = []                         # review-keyed-5 O: set first in each handler below, so a stop signal
+    old = stop_signals(fired) if keyed else {}   # can't cut main's own unkey short
     t0 = ctx.clock()
     try:
         ok, figs = ROWS[a.row](ctx)
         code, word = (0, "pass") if ok and ctx.fails == 0 else (1, "FAIL")
     except Refused as e:
+        fired.append("main")
         code, word, figs = 3, "refused", str(e)
         if keyed and ctx.probe is not None and any(r != 0 for r in tx_reads(ctx)):   # TX on or not read
             if unkey_all(ctx):
@@ -3525,16 +3671,19 @@ def main(argv=None, **inject) -> int:
                 code, word, figs = 2, "STOPPED", loud(ctx, figs + "; TX read on or not read: unkey on every path "
                                                      "did not read TX off: CHECK THE RADIO NOW")
     except Skipped as e:
+        fired.append("main")
         code, word, figs = 4, "skipped", str(e)
         if keyed and ctx.probe is not None and any(r != 0 for r in tx_reads(ctx)) and not unkey_all(ctx):
             code, word, figs = 2, "STOPPED", loud(ctx, figs + "; unkey on every path did not read TX off: "
                                                   "CHECK THE RADIO NOW")
     except Stop as e:                  # a TX row's Stop unkeys on every path again and reads TX back
+        fired.append("main")
         figs = str(e)
         if keyed and ctx.probe is not None and not unkey_all(ctx):
             figs += "; unkey on every path did not read TX off: CHECK THE RADIO NOW"
         code, word, figs = 2, "STOPPED", loud(ctx, figs)
     except (Exception, KeyboardInterrupt) as e:       # a lost link, a refusal, or a bug: a TX row unkeys on every path first
+        fired.append("main")
         code, word, figs = 1, "FAIL", f"{type(e).__name__}: {e}"
         if keyed and ctx.probe is not None and not unkey_all(ctx):
             code, word, figs = 2, "STOPPED", loud(ctx, figs + "; unkey on every path did not read TX off: "

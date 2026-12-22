@@ -38,8 +38,8 @@ class FakeRadio:
     def __init__(self, clock):
         self.clock = clock
         self.fa, self.fb, self.ma, self.mb, self.vfo_b, self.split, self.step = 7074000, 14074000, 1, 1, 0, 0, 1
-        self.settings = {169: [1, 0, 1], 437: [40, 40, 61], 490: [0, 0, 2], 433: [0, 0, 5], 426: [3, 2, 10], 673: [50, 1, 50],
-                         878: [50, 40, 70], 313: [1, 1, 25], 567: [0, 0, 10]}
+        self.settings = {169: [1, 0, 1], 437: [40, 40, 61], 490: [0, 0, 2], 433: [0, 0, 5], 426: [3, 2, 10], 673: [25, 1, 50],
+                         878: [70, 40, 70], 313: [1, 1, 25], 567: [0, 0, 10]}
         self.tx, self.src, self.since, self.last_ptt, self.meters, self.next_ts = False, None, 0, 0, False, 0
         self.keyups, self.txl_hz, self.keyed_ms, self.reason, self.trip_at = 0, 0, 0, 0, 0
         self.stuck, self.cat_close_unkeys, self.dial_off, self.cat_last = set(), True, 0, 0.0
