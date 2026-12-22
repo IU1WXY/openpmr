@@ -513,9 +513,10 @@ def txl_words(magic):
     return w + [1380 | 1310 << 16, 1290 | 250 << 16] if magic == 0x54584C33 else w
 
 
-@pytest.mark.parametrize("magic", [0x54584C32, 0x54584C33])
+@pytest.mark.parametrize("magic", [0x54584C32, 0x54584C33, 0x54584C34])
 def test_txlast_reads_txl2_and_txl3(monkeypatch, magic):
-    """#71 (pa-record) makes the record TXL3, 17 words: the first 14 as TXL2's, so both read the same."""
+    """#71 (pa-record) makes the record TXL3, 17 words: the first 14 as TXL2's, so both read the same.
+    pa-record-2: TXL4 (#159's 20 words and the supply, 22) keeps the same first 14 and reads the same too."""
     asked = []
 
     def run(cmd, **k):
@@ -529,7 +530,7 @@ def test_txlast_reads_txl2_and_txl3(monkeypatch, magic):
     assert (r["fwd"], r["rev"], r["swr"], r["t_key"], r["t_peak"], r["t_un"], r["scale"]) == (5.1, 0.12, 1.14, 30, 33, 31, 1.0)
 
 
-@pytest.mark.parametrize("magic", [0x54584C31, 0x54584C34, 0])
+@pytest.mark.parametrize("magic", [0x54584C31, 0x54584C35, 0])   # pa-record-2: TXL4 reads now; TXL5 is not known
 def test_txlast_other_records_not_read(monkeypatch, magic):
     monkeypatch.setattr(st.subprocess, "run",
                         lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, symbol_out(txl_words(magic)[:14]), ""))
