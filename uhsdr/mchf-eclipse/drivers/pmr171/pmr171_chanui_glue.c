@@ -428,7 +428,7 @@ void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz)
  * lower (a higher level index is less power). SetPowerLevel works the drive factor out again from scratch, without
  * the keyed-move cap (tx-vu-4): it is held at its value before the call (pmr171_pf_cap, recall-follow-3, review-277b),
  * written once already capped, so the audio interrupt never reads a higher one; MoveFactor caps it next */
-void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, bool taken, bool back)
+void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, uint8_t taken, uint8_t back)
 {
     if (!cui_ready || !keyed_move || dial_hz != keyed_to) return;
     keyed_move = 0;

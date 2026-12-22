@@ -38,7 +38,7 @@ static uint8_t pmr171_step_now = 3;
 static int seq, taken_n, taken_at, factor_at;
 static uint32_t taken_hz;
 static bool taken_ok, taken_back;
-static __attribute__((unused)) void Pmr171ChanUi_MoveTaken(uint32_t hz, bool t, bool b) { taken_n++; taken_hz = hz; taken_ok = t; taken_back = b; taken_at = ++seq; }
+static __attribute__((unused)) void Pmr171ChanUi_MoveTaken(uint32_t hz, uint8_t t, uint8_t b) { taken_n++; taken_hz = hz; taken_ok = t; taken_back = b; taken_at = ++seq; }
 static float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t s, float k) { (void)hz; (void)s; factor_at = ++seq; return k / 2; }
 
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)

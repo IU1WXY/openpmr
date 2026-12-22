@@ -138,7 +138,7 @@ STUB bool scan_begin(bool mem) { (void)mem; return !scan_fail; }
 STUB void draw(void) { n_draw++; shown = cui_note; cui_note = NULL; }
 #include CKG_FN
 #ifndef CKG_MOVE_TAKEN
-STUB void Pmr171ChanUi_MoveTaken(uint32_t hz, bool taken, bool back) { (void)hz; (void)taken; (void)back; }   /* 8d745dd6's glue has none */
+STUB void Pmr171ChanUi_MoveTaken(uint32_t hz, uint8_t taken, uint8_t back) { (void)hz; (void)taken; (void)back; }   /* 8d745dd6's glue has none */
 #endif
 STUB bool RadioManagement_IsGenericBand(const BandInfo *b) { (void)b; return false; }
 typedef struct { uint16_t id; void *val_ptr; } ConfigEntryDescriptor;
