@@ -84,8 +84,9 @@
     async load() { this.mark = this.o.store ? await this.o.store.getMark() : null; return this.mark; }
     // a write started over the link that didn't finish, with its image kept
     waiting() { return !!(this.mark && this.mark.path === 'serial' && this.mark.image); }
-    // a write of the stock firmware whose end the page didn't see (STOCK_LOST)
-    stockWaiting() { return this.waiting() && !!this.mark.stock; }
+    // a write of the stock firmware sent whole, whose end the page didn't see (STOCK_LOST); not a write cut off part-way,
+    // whose mark keeps "Continue the update"
+    stockWaiting() { return this.waiting() && !!this.mark.stock && !!this.mark.ended; }
     // the person saw the stock firmware start: the radio checked the whole image before it restarted, so the mark
     // goes. Only a stock job's mark: an OpenPMR update's mark stays for "Continue the update".
     async stockStarted() {
@@ -123,6 +124,10 @@
       }
     }
     stockEnded() { return !!(this.job && this.job.stock && this.ended); }
+    // a stock job's mark keeps whether its image was sent whole, so a reload knows a finished write from a cut one
+    async markEnded(on) {
+      if (this.job && this.job.stock && this.mark && !!this.mark.ended !== on) { this.mark.ended = on; await this.o.store.setMark(this.mark); }
+    }
     hush() { if (this.job && this.job.stock && this.o.hold) this.o.hold(); }   // before a stock job's UPDATE_END
     async ask(s, size) {
       try { this.note(await s.request(T.UPDATE_GET, size === undefined ? {} : { size }, [T.UPDATE_STATE])); return true; } catch (e) { return false; }
@@ -212,6 +217,7 @@
       const m = this.mark;
       this.job = { image: m.image, sha: m.sha, size: m.size, model: m.model, variant: m.variant, release: m.release, stock: !!m.stock };
       this.ended = false;
+      await this.markEnded(false);
       const s = await this.link();
       if (m.stock && await this.dropStale(s)) throw new UpdateError(STALE, 'refused');
       this.needState = false;
@@ -275,12 +281,13 @@
           case ST.ERASING: say({ step: 'erase', done: st.erased, total: st.to_erase }); break;
           case ST.RECEIVING: case ST.WAITING:
             if (st.size !== this.job.size || !same(st.sha256, this.job.sha)) { await this.begin(s, progress); continue; }
-            if (this.ended && st.next < this.job.size) this.ended = false;   // the writer asks for the image again
+            if (this.ended && st.next < this.job.size) { this.ended = false; await this.markEnded(false); }   // the writer asks for the image again
             if (!this.ended) {
               if (await this.send(s, st.next, say) !== 'sent') continue;
               this.hush();
               s.send(T.UPDATE_END, {});
               this.ended = true; this.doneEnd = this.now() + this.o.doneMs; this.endAt = this.now();
+              await this.markEnded(true);
             } else if (st.next >= this.job.size && this.now() - this.endAt > 3000) {   // UPDATE_END lost on the way: again
               s.send(T.UPDATE_END, {}); this.endAt = this.now();
               this.st = Object.assign({}, st, { state: ST.CHECKING });
@@ -290,7 +297,7 @@
           case ST.CHECKING: case ST.VECTORS: say({ step: 'check' }); break;
           case ST.DONE:
             say({ step: 'restart' });
-            if (!this.ended) { this.hush(); this.ended = true; this.doneEnd = this.now() + this.o.doneMs; }
+            if (!this.ended) { this.hush(); this.ended = true; this.doneEnd = this.now() + this.o.doneMs; await this.markEnded(true); }
             await this.o.sleep(1500);
             if (s.connected && !this.fresh.has(s) && !this.stockEnded()) await this.rehello(s);   // a link that stayed up (Bluetooth)
             continue;

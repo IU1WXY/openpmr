@@ -411,6 +411,10 @@ test('back to the stock firmware: a job whose end the page didn\'t see is cleare
   await r.open();
   await r.store.setMark({ time: 1, backup: 'b', path: 'serial', image: NEW, stock: true });
   await r.upd.load();
+  assert.ok(r.upd.waiting() && !r.upd.stockWaiting(), 'a stock write cut off part-way keeps Continue only');
+  await assert.rejects(r.upd.stockStarted(), /No write of the stock firmware is waiting/);
+  await r.store.setMark({ time: 1, backup: 'b', path: 'serial', image: NEW, stock: true, ended: true });
+  await r.upd.load();
   assert.ok(r.upd.waiting() && r.upd.stockWaiting());
   await r.upd.stockStarted();
   assert.equal(await r.store.getMark(), null);
@@ -469,6 +473,8 @@ test('a stock write whose DONE is missed: no reopen of the port, the lost words 
   const n = counted(r);
   const at = Date.now();
   await assert.rejects(r.upd.write(NEW, null, { release: 'the test stock', stock: true, model: 1 }), /leaves the port alone until you press Connect/);
+  assert.equal((await r.store.getMark()).ended, true, 'the mark says the image was sent whole');
+  await r.upd.load(); assert.ok(r.upd.stockWaiting(), '"The stock firmware started" is offered');
   assert.deepEqual(written(r), NEW);
   assert.ok(Date.now() - at < 2500, 'no wait for the restart: nothing would answer');
   assert.ok((R.isHeld && R.isHeld()));
