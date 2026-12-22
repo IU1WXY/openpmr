@@ -9,6 +9,7 @@ Brief `flash-quick` (22 Dec 2026). Branch `flash-quick` from `origin/batch-1` (9
 | Sectors 8-9 used / free | 260,899 / 1,245 B | 260,791 / 1,353 B | 108 B |
 - Before: the build of check-287 (c41c1df2), whose image sources match 9ed1161f. After: `tools/build-uhsdr.sh firmware-pmr171` on b04cff64: rc=0, flash guard 59 of 59, layout, legacy, eeprom, nor, pins and SAI checks ok.
 - Neither a96f0aef nor the fix-296 head has been built by this job. The head's firmware build is queued (`fw flash-quick ...` in the coordinator's build queue); its layout lines are not known yet. The coordinator's chain build `fc-b4q` (41085052: #296's a96f0aef first, then batches 2-4) passed layout with 72,660 B free in bank 1.
+- fix-296-2 (6e272388) is not built yet either: `fw flash-quick` (the head) and `fw fc-b4r` (chain 6fb4a25b: origin/master 31aa94b3 plus 73 pull requests in the coordinator's order, #296 first, none left out for conflicts) are in the coordinator's build queue, seventh and eighth at 16:42 UTC; their bank 1 and sectors 8-9 figures are not known yet.
 - In the b04cff64 build, the six files fix-296 puts back at -O2 gave 5,138 B of the code saving and `fm_glue` 1,032 B (per file, own functions only). What the 5 left give with LTO's cross-file inlining is not known until the head is built.
 
 ## What changed
