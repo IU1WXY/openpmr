@@ -554,6 +554,65 @@ static void test_hfp(void)
     }
     CHECK(eepromcal_hfp_step(0, 0) == 1 && eepromcal_hfp_step(0, 1) == 1 && eepromcal_hfp_step(30, 0) == 25 && eepromcal_hfp_step(5, 2) == 0);
     CHECK(eepromcal_hfp_stepmax(0) == 25 && eepromcal_hfp_stepmax(1) == 25 && eepromcal_hfp_stepmax(2) == 0);   /* range-1-hold: was 12 */
+    /* steps-30: A 2's rule goes on past 25 (more drive than 25, never past the 0.55 cap); A 0, 1 and 3 hold 25;
+     * a step past 30 has none */
+    for (uint8_t s = 26; s <= 30; s++) {
+        CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, s, &f) && near(f, 0.70f * 0.55f * (float)s / 25.0f)
+              && f > 0.70f * 0.55f && f < EEPROMCAL_HFP_CAP);
+        CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, s, &f) && near(f, 0.70f * 0.55f * (float)s / 25.0f));
+        CHECK(eepromcal_hfp_step_v(s, P6, 0, 2) == s && eepromcal_hfp_step_v(s, P6, 1, 2) == s && eepromcal_hfp_step_v(s, P6, 0, 3) == 25
+              && eepromcal_hfp_step_v(s, P6, 0, 0) == 25 && eepromcal_hfp_step_v(s, P6, 1, 1) == 25 && eepromcal_hfp_step_v(s, P6, 2, 2) == 0);
+        CHECK(eepromcal_hfp_factor(P6, 3, &t, 2, 0, s, &f) && near(f, (float)t.b[2][19] / 100.0f * 0.55f));   /* B ends at 25's */
+        CHECK(eepromcal_hfp_factor(P6, 1, &t, 3, 0, s, &f) && near(f, 0.70f * 0.55f));
+    }
+    CHECK(!eepromcal_hfp_factor(P6, 2, &t, 3, 0, 31, &f) && !eepromcal_hfp_factor(P6, 3, &t, 2, 0, 31, &f));
+    CHECK(eepromcal_hfp_top(P6, 0, 2) == 30 && eepromcal_hfp_top(P6, 1, 2) == 30 && eepromcal_hfp_top(P6, 2, 2) == 0 && eepromcal_hfp_top(P6, 0, 3) == 25
+          && eepromcal_hfp_top(P6, 0, 0) == 25 && eepromcal_hfp_top(P6, 0, 255) == 25);
+    for (uint8_t s = 1; s <= 25; s++)
+        CHECK(eepromcal_hfp_step_v(s, P6, 0, 2) == s && eepromcal_hfp_step_v(s, P6, 1, 3) == s);
+    /* steps-30-fix (L2, L3): the steps by model and variant; the picker's top, the stock's in FM */
+    CHECK(eepromcal_steps(P6, 2)->model == P6 && eepromcal_steps(P6, 2)->stock == 25 && eepromcal_steps(P6, 2)->top == 30);
+    CHECK(eepromcal_steps(P6, 0)->top == 25 && eepromcal_steps(P6, 1)->top == 25 && eepromcal_steps(P6, 3)->top == 25
+          && eepromcal_steps(P6, 255)->top == 25 && eepromcal_steps(P6, 1)->stock == 25);
+    CHECK(eepromcal_steps(0, 2)->top == 25 && eepromcal_steps(0xFE, 2)->top == 25 && eepromcal_steps(0xFE, 2)->stock == 25);
+    CHECK(eepromcal_step_top(P6, 2, 0) == 30 && eepromcal_step_top(P6, 2, 1) == 25 && eepromcal_step_top(P6, 1, 0) == 25
+          && eepromcal_step_top(P6, 3, 1) == 25 && eepromcal_step_top(0, 2, 0) == 25);
+    CHECK(eepromcal_hfp_top(0, 0, 2) == 25 && eepromcal_hfp_step_v(28, 0, 0, 2) == 25 && eepromcal_hfp_step_v(28, P6, 0, 2) == 28);
+    /* steps-30-fix-3 (#214 review point 1): the drive's step holds to the mode's top, FM at a kept 26-30 too */
+    for (uint8_t s = 1; s <= 30; s++) {
+        const uint8_t h = s > 25 ? 25 : s;
+        CHECK(eepromcal_step_in_effect(s, P6, 0, 2, 1) == h && eepromcal_step_in_effect(s, P6, 1, 2, 1) == h);
+        CHECK(eepromcal_step_in_effect(s, P6, 0, 2, 0) == s && eepromcal_step_in_effect(s, P6, 1, 2, 0) == s);
+        CHECK(eepromcal_step_in_effect(s, P6, 0, 3, 0) == h && eepromcal_step_in_effect(s, P6, 0, 3, 1) == h);
+        CHECK(eepromcal_step_in_effect(s, P6, 2, 2, 0) == 0 && eepromcal_step_in_effect(s, P6, 2, 2, 1) == 0);
+    }
+    CHECK(eepromcal_step_in_effect(0, P6, 0, 2, 1) == 1 && eepromcal_step_in_effect(255, P6, 0, 2, 1) == 25);
+    /* steps-30-fix-3 (#214 review point 2): an own-risk radio's saved model (rfp_board_steps_model), any but
+     * the PMR-171's 6, gets the stock's 25 in every mode */
+    for (uint8_t m = 0; m < 8; m++)
+        if (m != P6)
+            CHECK(eepromcal_step_top(m, 2, 0) == 25 && eepromcal_step_in_effect(30, m, 0, 2, 0) == 25
+                  && eepromcal_step_in_effect(30, m, 0, 2, 1) == 25);
+    {
+        int bad = 0;
+        for (unsigned m = 0; m < 256; m++)
+            for (unsigned a = 0; a < 8; a++) {
+                const eepromcal_steps_t *r = eepromcal_steps((uint8_t)m, (uint8_t)a);
+                bad += r->top > EEPROMCAL_STEPS_TOP || r->stock > r->top || r->stock == 0;
+            }
+        CHECK(bad == 0);   /* no row past the store's 30, none whose top is below its stock's */
+    }
+    {   /* steps-30-fix-4 (#214 review point 5): table B (variant 3 and up) indexes b[band][s * sdiv / 25 - 1], so
+         * its top stays at 25 on every model, range and mode, or a step past it would read another band's data */
+        int bad = 0;
+        for (unsigned m = 0; m < 256; m++)
+            for (unsigned a = 3; a < 256; a++) {
+                bad += eepromcal_step_top((uint8_t)m, (uint8_t)a, 0) > EEPROMCAL_POWER_STEPS;
+                for (uint8_t r = 0; r < 4; r++)
+                    bad += eepromcal_hfp_top((uint8_t)m, r, (uint8_t)a) > EEPROMCAL_POWER_STEPS;
+            }
+        CHECK(bad == 0);
+    }
     /* range-1-hold (issue #15): a range-1 radio's drive rises at every step past 12, to row x 0.55 at 25;
      * a row of 40 gives the issue's 40 m figures (0.0968 at step 11, 0.1056 at 12, flat to 25 before) */
     {
@@ -583,9 +642,9 @@ static void test_hfp(void)
      * another model, nothing loaded */
     CHECK(!eepromcal_hfp_factor(P6, 2, &t, 12, 0, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 16, 0, 10, &f));
     CHECK(!eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_NO_BAND, 0, 10, &f));
-    CHECK(!eepromcal_hfp_factor(P6, 2, &t, 3, 2, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 3, 1, 26, &f)
+    CHECK(!eepromcal_hfp_factor(P6, 2, &t, 3, 2, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 3, 1, 31, &f)
           && !eepromcal_hfp_factor(P6, 2, &t, 3, 1, 0, &f) && !eepromcal_hfp_factor(P6, 3, &t, 4, 1, 0, &f)
-          && !eepromcal_hfp_factor(P6, 2, &t, 3, 0, 26, &f));
+          && !eepromcal_hfp_factor(P6, 2, &t, 3, 0, 31, &f)   /* steps-30: past 30 */);
     CHECK(!eepromcal_hfp_factor(0u, 2, &t, 3, 0, 10, &f) && !eepromcal_hfp_factor(7u, 3, &t, 2, 0, 10, &f));
     CHECK(!eepromcal_hfp_factor(P6, 2, NULL, 3, 0, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 3, 0, 10, NULL));
     put(513, 251);                       /* band 3's row out of range: that band alone refused */
@@ -769,6 +828,79 @@ static void test_trip_between(void)
     }
 }
 
+/* cap-80m: the 80 m drive cap. ref: the factor as it was before the cap (eepromcal_hfp_factor's rule). */
+static float cap_ref(const eepromcal_hfp_t *t, uint8_t variant, uint8_t bi, uint8_t range, uint8_t s)
+{
+    const uint8_t top = eepromcal_hfp_stepmax(range);
+    if (s > top)
+        s = top;
+    float v;
+    if (variant <= 2u) {
+        v = (float)t->row[bi] / 100.0f * EEPROMCAL_HFP_CAP;
+        if (variant == 2u)
+            v = v * (float)s / (float)EEPROMCAL_POWER_STEPS;
+    } else {
+        const uint8_t k = (uint8_t)(s * eepromcal_hfp_sdiv(range) / EEPROMCAL_POWER_STEPS);
+        v = (float)t->b[bi][k > 0u ? k - 1u : 0u] / 100.0f * EEPROMCAL_HFP_CAP;
+    }
+    return v > EEPROMCAL_HFP_CAP ? EEPROMCAL_HFP_CAP : v;
+}
+
+static void test_drive_cap(void)
+{
+    const float cap = eepromcal_drive_cap(P6, 2, EEPROMCAL_BI_80M);
+    /* fix-cap-80m (review of PR #50, point 1): sized for the strongest mode. 27 W measured on 80 m FM at
+     * step 25 (peak 0.875); SSB, digital and TUNE peak at 1.037 at the ALC knee (tx-power-b), power as the
+     * square of the drive: those modes about 20 W, never above, and FM about 14 W */
+    const float ssb = 27.0f * (1.037f / 0.875f) * (1.037f / 0.875f) * cap * cap;
+    CHECK(cap > 0.0f && cap < 1.0f && ssb > 19.9f && ssb < 20.1f);
+    CHECK(27.0f * cap * cap > 14.1f && 27.0f * cap * cap < 14.4f);
+    /* the table: 80 m on the PMR-171, every variant; nothing else, never above 1 */
+    for (unsigned m = 0; m <= EEPROMCAL_MODEL_COUNT; m++)
+        for (unsigned va = 0; va < 8u; va++)
+            for (unsigned bi = 0; bi <= EEPROMCAL_NO_BAND; bi++) {
+                const uint8_t mo = m == EEPROMCAL_MODEL_COUNT ? EEPROMCAL_MODEL_NONE : (uint8_t)m;
+                const float c = eepromcal_drive_cap(mo, (uint8_t)va, (uint8_t)bi);
+                CHECK(c <= 1.0f && c >= 0.0f);
+                CHECK(mo == P6 && bi == EEPROMCAL_BI_80M ? c == cap : c == 1.0f);
+            }
+    eepromcal_hfp_t t;
+    memset(&t, 0, sizeof t);
+    t.row_ok = 1u; t.b_ok = 1u;
+    for (unsigned i = 0; i < EEPROMCAL_HFP_SLOTS; i++) {
+        t.row[i] = (uint16_t)(40u + 10u * i);
+        for (unsigned k = 0; k < EEPROMCAL_HFP_STEPS; k++)
+            t.b[i][k] = (uint8_t)((i * 7u + k * 3u) % 101u);
+    }
+    t.row[EEPROMCAL_BI_80M] = 90u; t.b[EEPROMCAL_BI_80M][19] = 100u;
+    float f = -1.0f;
+    for (uint8_t va = 0; va <= 3u; va++)
+        for (uint8_t range = 0; range <= 1u; range++)
+            for (uint8_t s = 1; s <= EEPROMCAL_POWER_STEPS; s++)
+                for (uint8_t bi = 0; bi < EEPROMCAL_HFP_SLOTS; bi++) {
+                    if (t.row[bi] == EEPROMCAL_HFP_UNSET || !eepromcal_hfp_row_ids[bi])
+                        continue;
+                    const float r = cap_ref(&t, va, bi, range, s);
+                    CHECK(eepromcal_hfp_factor(P6, va, &t, bi, range, s, &f));
+                    CHECK(f <= r);                                       /* the cap only lowers */
+                    if (bi == EEPROMCAL_BI_80M)
+                        CHECK(near(f, r * cap) && (r == 0.0f || f < r));  /* 80 m: the scaled value at each step */
+                    else
+                        CHECK(f == r);                                   /* every other band exactly as before */
+                }
+    /* the top step on 80 m: about 20 W of the 27 W it gave */
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_BI_80M, 0, 25, &f) && near(f, 0.90f * 0.55f * cap));
+    CHECK(near(f * f / (0.90f * 0.55f * 0.90f * 0.55f) * 27.0f, 27.0f * cap * cap));
+    /* the cap applies after the 0.55 ceiling, so a row past it is still lowered */
+    t.row[EEPROMCAL_BI_80M] = 250u;
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_BI_80M, 0, 25, &f) && near(f, 0.55f * cap) && f < 0.55f);
+    CHECK(eepromcal_hfp_factor(P6, 1, &t, EEPROMCAL_BI_80M, 0, 1, &f) && near(f, 0.55f * cap));
+    /* refusals stay refusals: the cap never turns a not-known into a drive */
+    CHECK(!eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_BI_80M, 2, 10, &f) && !eepromcal_hfp_factor(0u, 2, &t, EEPROMCAL_BI_80M, 0, 10, &f));
+    t.row_ok = 0u;
+    CHECK(!eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_BI_80M, 0, 25, &f));
+}
+
 static void test_hfp_move(void)
 {
     /* tx-review-8 finding 2: key-up at 14.200 (20 m's 0.50), moved to 15.500 (the lower of 20 m and 17 m: 0.40) */
@@ -877,6 +1009,7 @@ int main(void)
     test_cpl_factor();
     test_trip_between();
     test_hfp_move();
+    test_drive_cap();
     test_import_boot();
     test_band_index();
     test_swr_trim();

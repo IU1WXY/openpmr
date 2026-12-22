@@ -3,6 +3,7 @@
  */
 #include "uhsdr_board.h"
 #include "radio_management.h"
+#include "pmr171_eepromcal_glue.h"   /* review-66 note 6: Pmr171EepromCal_PwrWBad */
 #include "ui_driver.h"
 #include "cat_driver.h"
 #include "pmr171_txprotect_glue.h"
@@ -17,6 +18,27 @@
 #include "txrefuse.h"
 #include "pmr171_txrefuse_glue.h"
 #include "cw_gen.h"
+#ifdef PMR171_PROTECT_FORCED
+#ifndef PMR171_RX_ONLY
+#error "PMR171_PROTECT_FORCED is for the receive-only test image firmware-pmr171-protect only"
+#endif
+#include "txpforce.h"
+/* tx-plan 3 F: the forced readings (firmware/txprotect/txpforce.h); the case now and what each case showed, for an SWD read */
+txpf_t pmr171_protect_forced;
+static _Bool forced_ready;
+static uint8_t Pmr171TxProtect_ForcedModel(void)
+{
+    if (!forced_ready)
+    {
+        txpf_init(&pmr171_protect_forced);
+        forced_ready = 1;
+    }
+    return txpf_model(&pmr171_protect_forced, pmr171_rfpath_model, PMR171_RFPATH_MODEL_UNSET);
+}
+#define PROT_MODEL Pmr171TxProtect_ForcedModel()
+#else
+#define PROT_MODEL pmr171_rfpath_model
+#endif
 
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 uint8_t pmr171_watt_w = TXPR_WATT_HF_DEFAULT;
@@ -46,10 +68,10 @@ static _Bool  level_min;              /* band-drive-2: the last tick's power_min
 
 static txpr_t *Pmr171TxProtect_State(void)
 {
-    if (!prot_ready || prot_model != pmr171_rfpath_model)
+    if (!prot_ready || prot_model != PROT_MODEL)
     {
-        txpr_init(&prot, pmr171_rfpath_model, TXPR_ANY_VARIANT);
-        prot_model = pmr171_rfpath_model;
+        txpr_init(&prot, PROT_MODEL, TXPR_ANY_VARIANT);
+        prot_model = PROT_MODEL;
         prot_ready = 1;
     }
     return &prot;
@@ -73,6 +95,9 @@ int Pmr171TxProtect_KeyUp(void)
 /* The latched trip's reason: the voice keyer tells the TX timer from a trip */
 int Pmr171TxProtect_Latch(void) { return (int)Pmr171TxProtect_State()->latch; }
 int Pmr171TxProtect_KeyUpAnswer(void) { return (int)txpr_keyup(Pmr171TxProtect_State()); }
+/* unkey-order: the step-down's level not given back yet (txpr_step does it at the first unkeyed tick) */
+int Pmr171TxProtect_RestorePending(void) { return step.stepped; }
+
 int Pmr171TxProtect_LevelHeld(void) { return level_min; }
 
 /* band-drive-3: a keyed call held before a tick took the step (a key-up while the PA is hot): the user's level, by the
@@ -89,6 +114,11 @@ void Pmr171TxProtect_HoldStart(void)
 }
 
 /* Another check's refusal (txswitch), shown and latched as the protection's own */
+int Pmr171TxProtect_Stepped(void)
+{
+    return step.stepped ? 1 : 0;
+}
+
 void Pmr171TxProtect_Refused(int reason)
 {
     req_seen = 1;
@@ -163,6 +193,9 @@ void Pmr171TxProtect_DriveOn(void)
 const char *Pmr171TxProtect_Tick(uint32_t ms)
 {
     txpr_t *p = Pmr171TxProtect_State();
+    // tune-fix: the time now, next to the audio clock's read below, not the 10 ms block's start: a key-up
+    // earlier in the block (the tuner's or the sweep's, with the carrier's 150 ms wait) read as a clock stall
+    ms = HAL_GetTick();
     const uint32_t dt = ms - last_ms;   // SysTick, not the audio clock; a stall counts in full
     const _Bool keyed = ts.txrx_mode == TRX_MODE_TX;
     uint32_t pre = 0;                   // of dt, the time before the drive went on: not keyed
@@ -181,9 +214,11 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
                    || Board_PttDahLinePressed() || CwGen_SenderBusy(),
         .swr_new = swr_new,
         .swr = swr_last,
-        .swr_scan = Pmr171SwrSweep_Scan() != 0, // only while the sweep is keyed
+        .swr_scan = Pmr171SwrSweep_Scan() != 0 && !Pmr171Meters_PwrFailing(), // only while the sweep is keyed; meter-reads: not while reads fail
         .swr_tune = Pmr171Tuner_SwrHeld() != 0, // a tune runs: the trip only over the board's tune limit (fix-133-tune)
-        .tune_other = keyed && !ts.tune,  // fix-133-4: a key-up not the tune's (the tuner's keyed is TX and ts.tune) gets the normal limits
+        // fix-133-4: a key-up not the tune's (the tuner's keyed is TX and ts.tune) gets the normal limits; meter-reads:
+        // failing power reads lift the tune's watchdog hold through tune_other, and keep the tune's counts
+        .tune_other = (keyed && !ts.tune) || Pmr171Meters_PwrFailing(),
         .temp_known = Pmr171Meters_PaTempC(&temp_c) != 0,
         .temp_c = temp_c,
         .bat_known = 1,                 // 0 until read: out of range, refused
@@ -203,6 +238,9 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .watt_w = pmr171_watt_w,
         .temp_limit_c = pmr171_pa_temp_limit,
     };
+#ifdef PMR171_PROTECT_FORCED
+    txpf_apply(&pmr171_protect_forced, &in);   // the case's reading replaces the real one
+#endif
     swr_new = 0;
     req_seen = 0;
 
@@ -223,7 +261,9 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     {
         // the user's level: before tune when tune set its own (RadioManagement_Tune)
         const uint8_t user = (ts.tune && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT) ? ts.power_temp : ts.power_level;
-        const uint8_t lvl = txpr_step(&step, out.power_min, in.keyed, ts.power_level, user, RadioManagement_PowerLevelMin());   /* power-steps: step 1 */
+        /* fix-66-2: with power in watts, set again on the step-down's first tick and release, even at step 1 */
+        const uint8_t lvl = txpr_step_w(&step, out.power_min, in.keyed, ts.power_level, user, RadioManagement_PowerLevelMin(),   /* power-steps: step 1 */
+                                        Pmr171EepromCal_PwrWOn(freq) != 0);   /* fix-66-8: steps on a band with top 0 */
         if (lvl != TXPR_LEVEL_KEEP)
         {
             (void)RadioManagement_SetPowerLevel(RadioManagement_GetBand(freq), lvl);
@@ -251,11 +291,24 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     if (pending != TXPR_OK && !in.keyed)
     {
         const char *txt = txpr_text(pending);
+        int tb;
+        if (pending == TXPR_BAD_SETTING && Pmr171EepromCal_PwrWBad(RadioManagement_GetTXDialFrequency()))
+        {
+            txt = "NO TX: POWER IN WATTS UNDER 1 W\nSET 1-50 W OR STEPS";   // review-66 note 6: names the setting
+        }
+        else if (pending == TXPR_BAD_SETTING && (tb = Pmr171EepromCal_PwrTableBad(RadioManagement_GetTXDialFrequency())) != 0)
+        {
+            txt = tb == PWRTAB_FALLING ? "NO TX: POWER TABLE NOT RISING\nFIX THE BAND'S POINTS OR STEPS"
+                                       : "NO TX: POWER TABLE REFUSED\nCHECK THE BAND'S POINTS OR STEPS";   // #66 blocking 1
+        }
         if (pending == TXPR_WATT_HIGH && p->latch == TXPR_WATT_HIGH)
         {
             txpr_watt_text(p, watt_text, sizeof watt_text);   // two lines: the reading, the limit, what to do
             txt = watt_text;
         }
+#ifdef PMR171_PROTECT_FORCED
+        txpf_shown(&pmr171_protect_forced, pending);   // recorded for the case; the next press runs the next case
+#endif
         pending = TXPR_OK;
         shown = 1;
         return txt;
