@@ -388,7 +388,7 @@ static int band_top(int y0, int h, int base, uint8_t f)
 }
 
 /* One row of the band list or a panel, drawn over in place: fills only where no text goes. */
-static void pop_row(const mv_colours_t* c, int i, int x, int y, int w, int rh, const char* label, const char* t)
+static void pop_row(const mv_colours_t* c, int i, int x, int y, int w, int rh, const char* label, const char* t, int red)
 {
     const int yy = y + 18 + i * rh;
     const bool sel = i == st.row;
@@ -411,7 +411,7 @@ static void pop_row(const mv_colours_t* c, int i, int x, int y, int w, int rh, c
     if (fx > nx)
         UiLcdHy28_DrawFullRect(nx, ty, fh, fx - nx, bg);
     Pmr171Font_Print(x + 8, ty, nm, col(c->fg), bg, f);
-    Pmr171Font_Print(fx, ty, t, sel ? col(c->amb) : col(c->dim), bg, f);
+    Pmr171Font_Print(fx, ty, t, red ? col(c->red) : sel ? col(c->amb) : col(c->dim), bg, f);   /* steps-30: red */
 }
 
 static void mode_row(const mv_colours_t* c, int i, int x, int y, int w, int rh)
@@ -419,7 +419,7 @@ static void mode_row(const mv_colours_t* c, int i, int x, int y, int w, int rh)
     char t[24];
     const unsigned m = uk_mode_list[i];   /* row i's mode: its bit and name */
     snprintf(t, sizeof t, "%s", m == st.mode_now ? "now" : "");
-    pop_row(c, i, x, y, w, rh, uk_mode_name[m], t);
+    pop_row(c, i, x, y, w, rh, uk_mode_name[m], t, 0);
 }
 
 static void list_row(const mv_colours_t* c, int i, int x, int y, int w, int rh)
@@ -431,7 +431,7 @@ static void list_row(const mv_colours_t* c, int i, int x, int y, int w, int rh)
     const uint32_t hz = uk_band_hz(st.band[i], st.mode_now);   /* in FT8 the band's FT8 dial */
     snprintf(t, sizeof t, "%lu.%03lu%s", (unsigned long)(hz / 1000000u),
              (unsigned long)(hz / 1000u % 1000u), now ? "  now" : "");
-    pop_row(c, i, x, y, w, rh, b->name, t);
+    pop_row(c, i, x, y, w, rh, b->name, t, 0);
 }
 
 /* drawPop's top for n rows rh tall */
@@ -457,6 +457,21 @@ static void pop_frame(const mv_colours_t* c, int n, int rh, const char* title, c
 
 #define PANEL_RH 16   /* keys-ind-2: a panel row is the font's 16 px cell, as LIST_RH; 14 let six rows overlap */
 
+/* steps-30-fix-4 (#214 review point 6): the PA panel's step row and Tune power, here and in Settings, offer
+ * steps up to the board's top for its variant and mode only */
+uint8_t uk_step_top(void) { return RadioManagement_PowerStepTop(); }
+int32_t st_step_top(void) { return RadioManagement_PowerStepTop(); }
+
+/* steps-30: the Power step row above 25, and the Tune power row at a step above 25, drawn red */
+static int step_red(const uk_row_t* r, int32_t v)
+{
+    if (r->src == UK_SRC_PWR && r->ctl == UK_PWR_STEP)
+        return v > 0 && mv_pstep_red((unsigned)v, RadioManagement_PowerStepStock());
+    if (r->src == UK_SRC_SET && r->ctl == UK_SET_TUNE_PWR)
+        return v >= 0 && v < PA_LEVEL_TUNE_KEEP_CURRENT && mv_pstep_red((unsigned)(PMR171_POWER_STEPS - v), RadioManagement_PowerStepStock());
+    return 0;
+}
+
 /* One panel row; a value with nothing behind it in this image is marked with a star
  * (the Spectrum panel's rows drive UHSDR's own settings: no star). */
 static void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
@@ -473,7 +488,7 @@ static void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
     }
     if (p->row[i].src == UK_SRC_NONE)
         strcat(t, " *");
-    pop_row(c, i, 24, y, 272, PANEL_RH, p->row[i].label, t);
+    pop_row(c, i, 24, y, 272, PANEL_RH, p->row[i].label, t, step_red(&p->row[i], st.val[st.panel][i]));
 }
 
 /* A panel, as the mockup's drawPop. Opened: the whole panel; then only the row whose
@@ -564,7 +579,7 @@ static void panel_load(void)
         }
         else if (r->src == UK_SRC_PWR)   /* pa-panel: the step in use (0, not in steps, shows as 1) */
         {
-            st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepSet(), 0);
+            st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
         }
         else if (r->src == UK_SRC_RXO)   /* dead-keys: the RIT or XIT offset */
         {
@@ -598,7 +613,7 @@ static bool panel_set(unsigned i)
     else if (r->src == UK_SRC_PWR)
     {   /* pa-panel: the link's STATE_SET setter, then what the radio took */
         (void)RadioManagement_SetPowerStep((uint8_t)st.val[st.panel][i]);
-        st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepSet(), 0);
+        st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
     }
     else if (r->src == UK_SRC_RXO)
     {   /* dead-keys: the offset, to 20 Hz; RIT heard at once, XIT at the next key-up (every TX check sees it) */
@@ -713,7 +728,7 @@ static void pwr_poll(void)
     {
         if (p->row[i].src != UK_SRC_PWR)
             continue;
-        const int16_t v = (int16_t)uk_row_step(&st, st.panel, (unsigned)i, RadioManagement_PowerStepSet(), 0);
+        const int16_t v = (int16_t)uk_row_step(&st, st.panel, (unsigned)i, RadioManagement_PowerStepShown(), 0);
         if (v != st.val[st.panel][i])
         {
             st.val[st.panel][i] = v;

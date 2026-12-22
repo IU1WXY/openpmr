@@ -94,6 +94,9 @@ int Pmr171TxProtect_KeyUp(void)
 /* The latched trip's reason: the voice keyer tells the TX timer from a trip */
 int Pmr171TxProtect_Latch(void) { return (int)Pmr171TxProtect_State()->latch; }
 int Pmr171TxProtect_KeyUpAnswer(void) { return (int)txpr_keyup(Pmr171TxProtect_State()); }
+/* unkey-order: the step-down's level not given back yet (txpr_step does it at the first unkeyed tick) */
+int Pmr171TxProtect_RestorePending(void) { return step.stepped; }
+
 int Pmr171TxProtect_LevelHeld(void) { return level_min; }
 
 /* band-drive-3: a keyed call held before a tick took the step (a key-up while the PA is hot): the user's level, by the
@@ -184,6 +187,9 @@ void Pmr171TxProtect_DriveOn(void)
 const char *Pmr171TxProtect_Tick(uint32_t ms)
 {
     txpr_t *p = Pmr171TxProtect_State();
+    // tune-fix: the time now, next to the audio clock's read below, not the 10 ms block's start: a key-up
+    // earlier in the block (the tuner's or the sweep's, with the carrier's 150 ms wait) read as a clock stall
+    ms = HAL_GetTick();
     const uint32_t dt = ms - last_ms;   // SysTick, not the audio clock; a stall counts in full
     const _Bool keyed = ts.txrx_mode == TRX_MODE_TX;
     uint32_t pre = 0;                   // of dt, the time before the drive went on: not keyed
