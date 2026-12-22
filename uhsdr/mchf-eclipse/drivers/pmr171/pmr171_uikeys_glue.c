@@ -192,6 +192,7 @@ static void tune_to(uint64_t hz)
 {
     if (hz < st.lo) hz = st.lo;
     if (hz > st.hi) hz = st.hi;
+    Pmr171ChanUi_FreqMoved(df.tune_new, (uint32_t)hz);   /* chan-txoff (review-251b R1): a typed frequency, only a real move */
     df.tune_new = (uint32_t)hz;
     UiDriver_FrequencyUpdateLOandDisplay(true);
 }
@@ -266,6 +267,7 @@ static void band_to(uint64_t hz, bool jump)
     if (hz > st.hi) hz = st.hi;
     const BandInfo* nb = band_file((uint32_t)hz);
     const uint32_t was = df.tune_new;
+    Pmr171ChanUi_FreqMoved(was, (uint32_t)hz);   /* review-251b R1: before the band memory moves the dial */
     const uk_modes_t now = { ts.dmod_mode, ts.digital_mode };
     const bool lsb = ts.cw_lsb;
     const uint8_t cur = ts.band->band_mode;
@@ -274,9 +276,12 @@ static void band_to(uint64_t hz, bool jump)
         const vfo_name_t v = get_active_vfo();
         if (cur < MAX_BANDS && !RadioManagement_IsGenericBand(ts.band) && ts.cat_band_index == 255)
         {
-            vfo[v].band[cur].dial_value = df.tune_new;
-            vfo[v].band[cur].decod_mode = ts.dmod_mode;
-            vfo[v].band[cur].digital_mode = ts.digital_mode;
+            uint32_t own_hz = df.tune_new;
+            uint8_t own_dm = ts.dmod_mode, own_dg = ts.digital_mode;
+            Pmr171ChanUi_BandSlot(&own_hz, &own_dm, &own_dg);   /* review-260h 2: on a channel the VFO's own */
+            vfo[v].band[cur].dial_value = own_hz;
+            vfo[v].band[cur].decod_mode = own_dm;
+            vfo[v].band[cur].digital_mode = own_dg;
         }
         else
             ts.cat_band_index = 255;
