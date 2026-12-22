@@ -329,7 +329,7 @@ int main(void)
     test_save();
     test_rly_begin();
     printf("test_tune_glue: %d failed\n", fails);
-    {   /* review-251b R5: a TX-off channel's refusal says the channel's own reason, 63 to the links, moves nothing */
+    {   /* review-251b R5: a TX-off channel's refusal says the channel's own reason, 64 to the links, moves nothing */
         fresh();
         tn.state = TUN_MATCHED;
         tn.relays = rly.want = rly.latched = 0x1234u;
@@ -337,7 +337,7 @@ int main(void)
         verdict = TXP_REFUSED_TX_LOCK; chan_off = 1; noted = 0;
         const char *say = start_tune(14200000u);
         CHECK(say && !strcmp(say, txr_text(TXR_CHAN_TX_OFF)) && !strcmp(say, "TX off: set off for channel")
-              && noted == TXR_CHAN_TX_OFF && txr_wire((txr_reason_t)noted) == 63 && end_res == TUN_RES_POLICY,
+              && noted == TXR_CHAN_TX_OFF && txr_wire((txr_reason_t)noted) == 64 && end_res == TUN_RES_POLICY,
               "TX-off channel: said %s, noted %u", say ? say : "nothing", noted);
         CHECK(rly.want == 0x1234u && rly.known == ALL && pend_start == 0 && forgets == 0, "TX-off channel: no relay moved");
         fresh(); chan_off = 0; noted = 0; verdict = TXP_REFUSED_TX_LOCK;   /* TX lock itself: its own text, nothing noted */
