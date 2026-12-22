@@ -2,6 +2,7 @@
  * PMR-171 open firmware: the open protocol on USB (pmr171_oproto_glue.h). */
 #include "uhsdr_board.h"
 #include "pmr171_ft8_glue.h"
+#include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_
 #include "pmr171_uikeys_glue.h"   /* dial-fix */
 #include "pmr171_tuner_glue.h"
 #include "pmr171_aprs_glue.h"
@@ -403,8 +404,10 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
         send_error(OPE_BUSY, m->type, seq);  /* never while keyed: TX would move past the key-up's check */
         return false;
     }
-    if ((mask & OPROTO_SET_RX) && v->rx_hz > freq_delta())
+    if ((mask & OPROTO_SET_RX) && v->rx_hz > freq_delta()) {
+        Pmr171ChanUi_FreqMoved(df.tune_new, v->rx_hz - freq_delta());   /* chan-txoff (review-251b R1): only a real move */
         Pmr171UiKeys_TuneBand(v->rx_hz - freq_delta());   /* dial-fix: as a typed frequency, the band with it */
+    }
     if ((mask & OPROTO_SET_TX) && is_splitmode())
         other_vfo()->dial_value = v->tx_hz;             /* without split TX is RX */
     if (mask & OPROTO_SET_MODE) {

@@ -16,6 +16,7 @@
 #include "txprotect.h"
 #include "txpolicy.h"
 #include "oproto.h"
+#include "txrefuse.h"
 
 _Static_assert(OPROTO_TUNER_END_MAX == TUN_RES_COUNT - 1, "TUNER_STATE's end reason: every tun_result_t, no more");
 
@@ -39,6 +40,9 @@ static int expander_relays_set(const void *ex) { (void)ex; return ex_set; }
 #define PMR171_POWER_STEPS 25u
 static uint8_t RadioManagement_PowerStepSet(void) { return 5u; }
 static uint8_t RadioManagement_PowerLevelMin(void) { return PMR171_POWER_STEPS - 1u; }
+static uint8_t chan_off;   /* review-251b R5: the glue's check() sets it; here the test does */
+static uint8_t noted;
+static void Pmr171TxRefuse_Note(uint8_t r) { noted = r; }
 #include START
 
 /* ---- Pmr171TxProtect_Tick's inputs ---- */
@@ -52,6 +56,8 @@ static int Board_PttDahLinePressed(void) { return 0; }
 static int CwGen_SenderBusy(void) { return 0; }
 static int Pmr171SwrSweep_Scan(void) { return 0; }
 static int Pmr171Tuner_SwrHeld(void) { return tun_swr_trip_held(&tn); }   /* the glue's, over this tn */
+static int pwr_failing;   /* meter-reads: meters_pwr_failing, as the meters glue gives it */
+static int Pmr171Meters_PwrFailing(void) { return pwr_failing; }
 static int Pmr171Meters_PaTempC(int16_t *c) { *c = 30; return 1; }
 static int Pmr171Meters_VuUncal(void) { return 1; }   /* fix-134-1: the factor not known, as on a new radio */
 static _Bool tk_keyed = 1;
@@ -303,6 +309,12 @@ int main(void)
     /* fix-133-4 (review-133-2, L1): the tune's limit only for the tune's own key-ups (ts.tune) */
     ts.tune = 1;
     CHECK(!tick_in().tune_other, "the tune's own key-up: the tune's limit");
+    /* meter-reads with fix-133 (meter-sync): failing power reads lift the tune's watchdog hold through tune_other,
+     * swr_tune kept so the tune's counts stay (test_txprotect's test_tune_reads_fail has the trip) */
+    pwr_failing = 1;
+    CHECK(tick_in().tune_other && tick_in().swr_tune && !tick_in().swr_scan, "the tune's own key-up, reads failing: tune_other set, swr_tune kept");
+    pwr_failing = 0;
+    CHECK(!tick_in().tune_other, "reads back: the tune's limit again");
     ts.tune = 0;
     CHECK(tick_in().tune_other && tick_in().swr_tune, "a key-up not the tune's: the normal limits, the tune's counts kept");
     tk_keyed = 0;
@@ -325,5 +337,20 @@ int main(void)
     test_save();
     test_rly_begin();
     printf("test_tune_glue: %d failed\n", fails);
+    {   /* review-251b R5: a TX-off channel's refusal says the channel's own reason, 64 to the links, moves nothing */
+        fresh();
+        tn.state = TUN_MATCHED;
+        tn.relays = rly.want = rly.latched = 0x1234u;
+        rly.known = ALL;
+        verdict = TXP_REFUSED_TX_LOCK; chan_off = 1; noted = 0;
+        const char *say = start_tune(14200000u);
+        CHECK(say && !strcmp(say, txr_text(TXR_CHAN_TX_OFF)) && !strcmp(say, "TX off: set off for channel")
+              && noted == TXR_CHAN_TX_OFF && txr_wire((txr_reason_t)noted) == 64 && end_res == TUN_RES_POLICY,
+              "TX-off channel: said %s, noted %u", say ? say : "nothing", noted);
+        CHECK(rly.want == 0x1234u && rly.known == ALL && pend_start == 0 && forgets == 0, "TX-off channel: no relay moved");
+        fresh(); chan_off = 0; noted = 0; verdict = TXP_REFUSED_TX_LOCK;   /* TX lock itself: its own text, nothing noted */
+        say = start_tune(14200000u);
+        CHECK(say && !strcmp(say, tun_result_text(TUN_RES_POLICY)) && noted == 0, "TX lock: said %s", say ? say : "nothing");
+    }
     return fails != 0;
 }

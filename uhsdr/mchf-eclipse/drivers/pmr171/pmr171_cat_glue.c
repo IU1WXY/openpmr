@@ -253,6 +253,7 @@ static void glue_set_freq(uint32_t a_hz, uint32_t b_hz)
     if (act) {
         const uint32_t f = act - freq_delta();
         if (f != df.tune_new) {
+            Pmr171ChanUi_FreqMoved(df.tune_new, f);   /* chan-txoff (review-251 F3): no channel's frequency */
             if (ts.flags1 & FLAGS1_CAT_IN_SANDBOX) {
                 sandbox_note();
                 df.tune_new = f;          /* applied by the main loop; the sandbox keeps the band memory out */
@@ -769,7 +770,9 @@ static void glue_set_band(uint8_t b)
 {
     if (b > 13 || ts.txrx_mode == TRX_MODE_TX)
         return;
+    const uint32_t was = df.tune_new;
     UiDriver_SelectBandMemory(get_active_vfo(), b == 0 ? BAND_MODE_160 : (uint8_t)(b - 1));
+    Pmr171ChanUi_FreqMoved(was, df.tune_new);   /* review-251b R2: the CAT band select */
 }
 
 static bool glue_in_tx(void)
