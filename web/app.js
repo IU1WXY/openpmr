@@ -42,7 +42,7 @@
   let sideKept = {};
   try { sideKept = JSON.parse(localStorage.getItem(SIDE_KEY) || '{}') || {}; } catch (e) { sideKept = {}; }
   ui.mode.onchange = () => {
-    if (!control()) return;
+    if (!control()) { showMode(); return; }   // app-mode-demo: the list goes back to the radio's mode
     const row = +ui.mode.value, p = S.pick(row);
     session.request(p.type, p.fields, [O.T.SETTING]).then(f => {
       rowSaid(f);
@@ -247,8 +247,14 @@
   ui['op-takeback'].onclick = () => demo && demo.operatorTakeBack();
 
   // --- state and settings ------------------------------------------------------------------------------
+  function showModeWhy() {   // app-mode-demo: why the Mode list is shut, beside it and on hover
+    const why = S.modeWhy({ connected: !!(session && session.connected), access: session && session.access });
+    $('mode-why').textContent = why;
+    ui.mode.title = why;
+  }
   function enableControls() {
     const on = control();
+    showModeWhy();
     for (const el of [ui.freq, ui.mode, ui.sideband, ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;
     if (ui.sideband.options.length < 2) ui.sideband.disabled = true;   // AM and FM: no sideband to pick
     S.dock(document.body, on);   // app-strip: the notices folded while control is held
