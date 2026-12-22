@@ -56,6 +56,19 @@ seen: without them the stand-in pages had no `window.pmrTxStop` and no `#ft8-sto
 #282 (both CSS blocks, closed; `#sstv-stop` out of its SSTV layout; app.js keeps the tuner report and drops
 `cwText`; nav.js as f24b0746; pictures-dash.test.js loads txstop.js). `git rerere` recorded every resolution here.
 
+## The fixes on the real branches (dash-fixups, 22 Dec 2026)
+Each branch merged the one before it in the order (a merge commit, pushed fast-forward), its tree set to dash-all's
+resolution of the same two inputs, with the open `@media` blocks closed. Each pull request now holds the ones before it.
+- #274 dash-screen: nothing (13c9dac8).
+- #275 dash-menu: merged dash-screen, `439884ac` (tree = 36c0eca3). Web 357/357.
+- #276 nav-stop: merged dash-menu, `9dbd062e` (tree = 519c13ca). Web 366/366.
+- #278 dash-ft8: merged nav-stop, `2902d235` (1fdb9ab1, the coarse block closed: 454 to 454). Web 370/370.
+- #279 dash-js8: merged dash-ft8, `16415a72` (a8ad3f31, both blocks closed: 546 to 546). Web 375/375.
+- #280 dash-text: merged dash-js8, `38be70af` (451b90d4 less this report). Web not rerun: a merge check was running.
+- #282 dash-cw-pictures: merged dash-text, `256694eb` (f24b0746 less this report). Web not rerun, as #280.
+Test merge (`git merge-tree`) of the seven into dash-frame 09f43594 in order: no conflicts; the end tree is
+f24b0746's but for this report.
+
 ## Not run (hand back)
 - `cd ~/Work/pmr171-wt/dash-all && timeout 480 node tools/layout-check.js`
 - `cd ~/Work/pmr171-wt/dash-all && node tools/web-smoke.js ~/.local/state/openpmr/jobs/dash-all/smoke`
