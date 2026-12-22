@@ -45,6 +45,7 @@ class FakeRadio:
         self.stuck, self.cat_close_unkeys, self.dial_off, self.cat_last = set(), True, 0, 0.0
         self.out, self.cat_buf, self.link_mode, self.dec = bytearray(), b"", False, U.rx.Decoder()
         self.sent, self.cw_side, self.refuse = [], False, set()
+        self.noval = set()                   # store ids whose SETTING reply carries no value (flags bit 0 clear)
         self.caps, self.log_error, self.drop_after_link, self.drop_cat = 0xFFFFFFFF, False, 0, 0
         self.top, self.drop_0b = 25, 0     # the image's top power step; 0x0B frames to leave unanswered
         self.subs, self.gap, self.next_push, self.link_rx = {}, None, {}, 0.0
@@ -308,6 +309,8 @@ class FakeRadio:
                 if (store, v) in self.refuse or store == 490 and v == 1 and self.settings[433][0] == 0:
                     return r(T.ERROR, bytes([3, m, seq, 0]))   # the TX policy's refusal (txpolicy.c:27-29)
                 s[0] = min(s[2], max(s[1], v))
+            if store in self.noval:          # look_row's reply for a row that isn't a number: flags 0, all 0
+                return r(T.SETTING, struct.pack("<HBiiiB", store + U.ITEM, 0, 0, 0, 0, 0))
             r(T.SETTING, struct.pack("<HBiiiB", store + U.ITEM, 1, s[0], s[1], s[2], 0))
         elif m == T.SUBSCRIBE:
             self.meters = self.meters or p[0] == U.Stream.METERS
@@ -2593,3 +2596,106 @@ def test_main_refuses_tot_not_positive(xrig, capsys):
     code, out = run("--tot", "0")
     assert code == 3 and "--tot not a positive finite number" in capsys.readouterr().out + out
     assert radio.keyups == 0
+
+
+# --- review-keyed-6: a reply with no value, T1-T3 and every protection, R7's record left by a run cut short
+KEYED_ROWS = ["X", "K1", "K2", "K3", "K4", "R11", "T1", "T2", "T3"]
+PROT_ITEMS = [(426, "SWR trip", 0), (490, "TX range", 3), (673, "watt protection", 0), (878, "PA temperature limit", 90)]
+
+
+def _keyed(xrig, krig, trig, row):
+    """One keyed row's rig, run and the presses it tried: the radio's key() counted, the TX lock's refusal too."""
+    radio, run = xrig if row == "X" else trig if row[0] == "T" else krig
+    if row == "R11":
+        _r11_rig(radio)
+    radio.settings[169][0] = 1 if row == "T1" else 0
+    presses, key = [], radio.key
+    radio.key = lambda src: (presses.append(src), key(src))[1]
+    args = {"X": (), "R11": ("R11", "--paths", "cat,link,rig"),
+            "T1": ("T1", "--paths", "link", "--tx", "--count", "1"),
+            "T2": ("T2", "--paths", "link", "--tx", "--count", "1"),
+            "T3": ("T3", "--paths", "cat,link", "--tx", "--case", "repeats", "--hold", "3")}.get(row, (row,))
+    return radio, presses, lambda: run(*args)
+
+
+@pytest.mark.parametrize("row", KEYED_ROWS)
+@pytest.mark.parametrize("item,what,val", PROT_ITEMS)
+def test_each_protection_off_or_out_refuses_every_keyed_row(xrig, krig, trig, row, item, what, val):
+    radio, presses, run = _keyed(xrig, krig, trig, row)   # review-keyed-6 low 3: T1-T3, the SWR trip, the TX range
+    radio.settings[item][0] = val
+    code, out = run()
+    assert code == 3 and radio.keyups == 0 and not radio.tx and not presses, (presses, out)
+    assert f"{what} on" in out and "(off or out)" in out, out
+
+
+@pytest.mark.parametrize("row", KEYED_ROWS)
+@pytest.mark.parametrize("item,what,val", PROT_ITEMS)
+def test_a_protection_reply_with_no_value_refuses_every_keyed_row(xrig, krig, trig, row, item, what, val):
+    radio, presses, run = _keyed(xrig, krig, trig, row)   # review-keyed-6 low 1: the TX range's 0, 0, 0 passed
+    radio.noval = {item}
+    code, out = run()
+    assert code == 3 and radio.keyups == 0 and not radio.tx and not presses, (presses, out)
+    assert f"{what} on" in out and "(no value" in out, out
+
+
+def _r7_out(tmp_path, out):
+    return out + "".join(f.read_text() for f in (tmp_path / "run").glob("R7-*.csv"))
+
+
+@pytest.mark.parametrize("item,name,bad", [(426, "swr_trip", 0), (673, "watt_prot", 0), (878, "pa_limit", 90)])
+def test_r7_cut_record_off_says_what_is_wrong_and_how_to_clear_it(rig, tmp_path, item, name, bad):
+    import json
+    radio, run = rig                         # review-keyed-6 low 2: setting the radio alone never cleared it
+    live = radio.settings[item][0]
+    U.r7_write({name: {"v": bad, "restored": False}})
+    code, out = run("R7", "--paths", "link")
+    rec = json.load(open(os.path.join(U.KEY_DIR, U.R7_RECORD)))
+    assert code == 1 and rec[name] == {"v": bad, "restored": False} and radio.settings[item][0] == live, (rec, out)
+    text = _r7_out(tmp_path, out)
+    assert U.R7_RECORD in text and "cut short" in text and "--r7-redo" in text, text
+
+
+@pytest.mark.parametrize("item,name,bad", [(426, "swr_trip", 0), (673, "watt_prot", 0), (878, "pa_limit", 90)])
+def test_r7_redo_replaces_a_cut_record_off_with_the_radio_value(rig, item, name, bad):
+    import json
+    radio, run = rig
+    live = radio.settings[item][0]
+    U.r7_write({name: {"v": bad, "restored": False}})
+    code, out = run("R7", "--paths", "link", "--r7-redo")
+    rec = json.load(open(os.path.join(U.KEY_DIR, U.R7_RECORD)))
+    assert code == 0 and rec[name] == {"v": live, "restored": True} and radio.settings[item][0] == live, (rec, out)
+
+
+@pytest.mark.parametrize("item,name,bad", [(426, "swr_trip", 0), (673, "watt_prot", 0), (878, "pa_limit", 90)])
+def test_r7_redo_never_records_an_off_value(rig, tmp_path, item, name, bad):
+    import json
+    radio, run = rig
+    radio.settings[item][0] = bad
+    U.r7_write({name: {"v": bad, "restored": False}})
+    code, out = run("R7", "--paths", "link", "--r7-redo")
+    rec = json.load(open(os.path.join(U.KEY_DIR, U.R7_RECORD)))
+    assert code == 1 and rec[name] == {"v": bad, "restored": False} and radio.settings[item][0] == bad, (rec, out)
+    assert "not recorded, not changed" in _r7_out(tmp_path, out), out
+
+
+def test_r7_redo_keeps_a_cut_record_on_and_in_range(rig):
+    import json
+    radio, run = rig                         # only a record off or out is replaced: one in range is restored as before
+    radio.settings[426][0] = 10
+    U.r7_write({"swr_trip": {"v": 4, "restored": False}})
+    code, out = run("R7", "--paths", "link", "--r7-redo")
+    rec = json.load(open(os.path.join(U.KEY_DIR, U.R7_RECORD)))
+    assert rec["swr_trip"] == {"v": 4, "restored": True} and radio.settings[426][0] == 4, (rec, out)
+
+
+LOCK_TIMER = [(169, "TX lock"), (437, "TX timer")]
+
+
+@pytest.mark.parametrize("row", KEYED_ROWS)
+@pytest.mark.parametrize("item,what", LOCK_TIMER)
+def test_a_lock_or_timer_reply_with_no_value_refuses_every_keyed_row(xrig, krig, trig, row, item, what):
+    radio, presses, run = _keyed(xrig, krig, trig, row)   # usbctl-lows round 2: a lock with no value is never off
+    radio.noval = {item}
+    code, out = run()
+    assert code == 3 and radio.keyups == 0 and not radio.tx and not presses, (presses, out)
+    assert "(no value" in out, out
