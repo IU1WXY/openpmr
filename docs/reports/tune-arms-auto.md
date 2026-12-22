@@ -58,8 +58,6 @@ None known beyond Found's first point.
   (test_tune_glue) did not build before it (its keyer stub unused, -Werror), passes after. The Bluetooth mic
   and the link were held already: CatDriver_CatPttActive returns true for both (pmr171_cat_glue.c:896).
   Whether the operator's own Bluetooth mic should be held is not decided here.
-- Tests on 2533b7b92: test_tuner_glue 72 checks, test_tuner 1428, test_keygate_glue 23, test_tune_glue: 0 failed.
-- Firmware build on 2533b7b92 (tools/build-uhsdr.sh firmware-pmr171): rc=0, errors=0, warnings=36 (whether any is new: not compared).
 
 ## Aram's review at 140222183 (22 Dec 2026)
 
