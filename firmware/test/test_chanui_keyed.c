@@ -80,6 +80,7 @@ STUB bool is_splitmode(void) { return split_on; }
 STUB uint32_t Pmr171Tune_Clamp(uint32_t hz) { return hz; }
 STUB uint32_t Pmr171BandPull_Recall(uint32_t hz) { return hz; }
 STUB uint8_t Pmr171EepromCal_PowerSteps(void) { return 0; }
+STUB uint8_t Pmr171EepromCal_StepTop(int fm) { (void)fm; return 25; }   /* steps-30: the programmer's tops, chanui's default */
 /* recall-follow-2: SetPowerLevel works the drive factor out from scratch, without the keyed-move cap (radio_management.c,
  * RadioManagement_SetBandPowerFactor): pf_fresh stands for that value */
 static float pf_fresh = 0.5f;

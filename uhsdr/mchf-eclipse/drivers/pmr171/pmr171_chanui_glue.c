@@ -714,6 +714,7 @@ void Pmr171ChanUi_Tick(void)
     if (!cui_ready) { chanui_init(&cui, CHAN_COUNT); cui_ready = 1; }
     chanui_set_scan(&cui, pmr171_scan_range, pmr171_scan_from, pmr171_scan_to);   /* SET's scan rows */
     chanui_power_steps(Pmr171EepromCal_PowerSteps() != 0);   /* power-steps-2: the power shown as steps */
+    chanui_step_tops(Pmr171EepromCal_StepTop(0), Pmr171EepromCal_StepTop(1));   /* steps-30-fix: the programmer's tops */
     if (cui.scanning) scan_tick();      /* first: PTT stops the scan in the tick it shows up */
     /* TX with the list up: the list closes as LEFT closes it, so the TX screen draws. The TX
      * state is only read; the close's recall or VFO restore waits for RX. */

@@ -166,6 +166,8 @@ static bool power_steps;
 static const uint8_t power_step_of[CHANUI_POWERS + 1] = { 0, 1, 1, 2, 6, 25 };   /* power-steps-3 */
 
 void chanui_power_steps(bool on) { power_steps = on; }
+static uint8_t step_top = 25u, step_fm_top = 25u;   /* steps-30-fix: the stock's top until the glue sets the board's */
+void chanui_step_tops(uint8_t top, uint8_t fm_top) { step_top = top; step_fm_top = fm_top; }
 bool chanui_power_steps_on(void) { return power_steps; }
 
 uint8_t chanui_power_step(uint8_t p) { return p <= CHANUI_POWERS ? power_step_of[p] : 0; }
@@ -267,8 +269,12 @@ int chanui_edit(uint16_t idx, uint8_t item, int delta)
         return chan_set_ext(idx, e);
     }
     case CUI_I_POWER:
-        if (power_steps) {                                        /* chan-steps: any step, 0 as the VFO */
-            e[CHANUI_EXT_STEP] = (uint8_t)wrap(e[CHANUI_EXT_STEP] + delta, CHANUI_STEPS + 1);
+        if (power_steps) {   /* chan-steps: a step to the radio's top for the channel's mode (steps-30-fix), 0 as the VFO */
+            const bool fm = r.rx_mode == CAT_M_NFM || r.rx_mode == CAT_M_WFM;
+            uint8_t top = fm ? step_fm_top : step_top;
+            if (top == 0u || top > CHANUI_STEPS) top = CHANUI_STEPS;
+            const uint8_t s = e[CHANUI_EXT_STEP] > top ? top : e[CHANUI_EXT_STEP];   /* a step above it goes on from the top */
+            e[CHANUI_EXT_STEP] = (uint8_t)wrap(s + delta, top + 1);
             e[CHANUI_EXT_POWER] = e[CHANUI_EXT_STEP] ? chanui_power_from_step(e[CHANUI_EXT_STEP]) : 0;
         } else {
             e[CHANUI_EXT_POWER] = (uint8_t)wrap(e[CHANUI_EXT_POWER] + delta, CHANUI_POWERS + 1);
