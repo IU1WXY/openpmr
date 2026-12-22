@@ -174,10 +174,13 @@ def raw_guard(data: bytes) -> None:
         i = data.find(CAT_SYNC, i + 1)
 
 
+TEXT_SEND, TEXT_STATE, TEXT_STATE_GET = 0x51, 0x52, 0x53   # docs/protocol.md; firmware/oproto/oproto.h:43
+CW_TARGET, TS_NOW, TS_CLEAR = 1, 0x01, 0x02               # TEXT_SEND's target 1 (the CW keyer) and flags
+CW_TEXT, CW_TEXT_MAX = frozenset(b"TES "), 40              # K4's text: "TEST " repeated, cut to 3-4 s
 LINK_ALWAYS = {T.HELLO, T.BYE, T.PING, T.PONG, T.STATE_GET, T.MENU_READ, SET_DESC, T.SET_GET}
 
 
-def link_guard(data: bytes, tx: bool, spare=frozenset()) -> int:
+def link_guard(data: bytes, tx: bool, spare=frozenset(), text=False) -> int:
     """The type of a link frame the runner may send, or Refused."""
     if len(data) < 8 or data[:2] != rx.SYNC:
         raise Refused("not a link frame")
@@ -210,6 +213,15 @@ def link_guard(data: bytes, tx: bool, spare=frozenset()) -> int:
                 mtype == MEM_SET and len(p) >= 15 or mtype == CHAN_SET and chan_set_ok(p)):
             return mtype
         raise Refused("channel writes go only to R19's spare channel, read empty first, with CHAN_TAGS only")
+    if mtype == TEXT_SEND and p == bytes([CW_TARGET, TS_CLEAR]):
+        return mtype                         # the clear alone, no text: it stops the CW keyer, always allowed
+    if mtype == TEXT_STATE_GET and p == bytes([CW_TARGET]):
+        return mtype                         # a read of the CW keyer's queue
+    if mtype == TEXT_SEND and len(p) > 2 and p[0] == CW_TARGET and p[1] == TS_NOW | TS_CLEAR \
+            and len(p) - 2 <= CW_TEXT_MAX and set(p[2:]) <= CW_TEXT:
+        if tx and text:
+            return mtype
+        raise Refused("TEXT_SEND keys TX by the CW keyer: only K4, with --tx")
     if mtype == T.PTT and len(p) == 1 and p[0] == 0:
         return mtype                         # PTT off: always allowed
     if mtype == T.PTT and len(p) == 1 and p[0] == 1:
@@ -358,6 +370,7 @@ class Link(rx.Link):
         super().__init__(port, log, clock)
         self.tx, self.run_t0 = tx, self.t0 if run_t0 is None else run_t0
         self.spare = frozenset()         # R19: the one channel index a write may go to
+        self.text_ok = False             # K4: TEXT_SEND of CW_TEXT to the CW keyer
 
     def _note(self, way, mtype, seq, p):
         self.log.write(json.dumps({"t": round(self.clock() - self.t0, 3), "run_t": round(self.clock() - self.run_t0, 3),
@@ -366,7 +379,7 @@ class Link(rx.Link):
     def send(self, mtype, payload=b""):
         self.seq = (self.seq + 1) & 0xFF
         data = frame(mtype, self.seq, payload)
-        link_guard(data, self.tx, self.spare)
+        link_guard(data, self.tx, self.spare, self.text_ok)
         self._note("out", mtype, self.seq, payload)
         self.port.write(data)
         return self.seq
@@ -592,6 +605,7 @@ class Ctx:
         self.probe = probe
         self.fails = 0
         self.cat_only, self.link_tx = None, None   # row X: CAT X_CAT only, no link PTT on
+        self.cat_keys, self.link_text = False, False   # K3: 0x21 d0 2 inside cat_only; K4: TEXT_SEND (CW)
         self.caps, self.after_link = None, False    # the last HELLO_ACK's capability bits; a link session just closed
 
     def rec(self, path, what, setv, readv, ok, note=""):
@@ -605,9 +619,9 @@ class Ctx:
     def cat(self):
         port = self.opener(self.a.port)
         try:
-            miss = None if self.a.row[0] in "TX" else (   # a TX row's unkey never waits on a second ask
+            miss = None if self.a.row[0] in "TXK" else (   # a TX row's unkey never waits on a second ask
                 lambda how: self.rec("cat", "0x0B reply", "", how, False, "none in 1 s; CAT frames in the frames log"))
-            c = Cat(port, self.a.tx and self.cat_only is None, self.clock, self.cat_only, self.log, self.t0, miss)
+            c = Cat(port, self.a.tx and (self.cat_only is None or self.cat_keys), self.clock, self.cat_only, self.log, self.t0, miss)
             if self.after_link and (self.cat_only is None or 0x2E in self.cat_only):
                 self.after_link = False
                 cat_settle(self, c)
@@ -619,6 +633,7 @@ class Ctx:
     def link(self, control=True, ptt_off=False):
         port = self.opener(self.a.port)
         link = Link(port, self.log, self.a.tx if self.link_tx is None else self.link_tx, self.clock, self.t0)
+        link.text_ok = self.link_text
         try:
             self.caps = rx.hello(link, control=control).get("caps", self.caps)
             yield link
@@ -1792,6 +1807,8 @@ def row_T5(ctx):
 # --- own TX, row X (the plan, section 6): keyed by Hamlib over USB, watched by the probe ------------------------
 X_CAT = {0x0B, 0x28}             # X's own CAT frames, and the unkey 0x07 d0 1: never 0x00, 0x07 d0 0 or 0x21 2
 DMOD_FM = 5                      # ts.dmod_mode for FM (tools/swd/txrows.py FM)
+DMOD_CW = 2                      # and CW (txrows.py CW)
+DMOD_NAMES = {DMOD_FM: "FM", DMOD_CW: "CW"}
 X_SWR_MAX, X_PA_MAX_C, X_MV_MIN = 3.0, 50, 11500
 X_TRY_S, X_RETRY_WAIT_S, X_TRIES = 1.0, 2.0, 3     # an SWR trip this soon: an outboard tuner may be matching
 X_UNKEY_S = 1.0                  # the probe must read TX off this soon after `T 0` is sent
@@ -1986,15 +2003,15 @@ class Watch:
             self.p.wait(timeout=10)
 
 
-def x_bands(spec, plan):
+def x_bands(spec, plan, table=None):
     """[(band, hz)] from --bands (40m, or BAND=HZ), each inside that band of the radio's region table."""
     out = []
     for item in [s for s in spec.split(",") if s.strip()]:
         name, _, hz = item.strip().partition("=")
         name = name.replace(" ", "").lower()
-        if not hz and name not in X_BANDS:
+        if not hz and name not in (table or X_BANDS):
             raise Refused(f"--bands {name}: give its frequency, as {name}=HZ")
-        hz = int(hz) if hz else X_BANDS[name]
+        hz = int(hz) if hz else (table or X_BANDS)[name]
         rows = [(lo, hi) for lo, hi, lab in plan if lab.replace(" ", "").lower() == name]
         if not any(lo <= hz <= hi for lo, hi in rows):
             raise Refused(f"{name} at {hz} Hz: not inside the radio's region table's {name} band {rows or '(none)'}")
@@ -2004,20 +2021,20 @@ def x_bands(spec, plan):
     return out
 
 
-def x_checks(ctx, v, hz, step, tag):
+def x_checks(ctx, v, hz, step, tag, dmod=DMOD_FM):
     """The probe's frequency, mode and step: what the runner set (a difference is a front-panel change)."""
-    return [(f"{tag}frequency, probe dial", hz, v["dial"]), (f"{tag}mode FM, probe dmod_mode", DMOD_FM, v["mode"]),
+    return [(f"{tag}frequency, probe dial", hz, v["dial"]), (f"{tag}mode {DMOD_NAMES[dmod]}, probe dmod_mode", dmod, v["mode"]),
             (f"{tag}step, probe {STEPS} - power_level", step, STEPS - v["step"])]
 
 
-def x_set(ctx, hz, step, new_band):
+def x_set(ctx, hz, step, new_band, mode="FM"):
     """Frequency and mode by Hamlib, the step by CAT 0x28; each read back by its path (the probe reads them
     again before each key-up)."""
     bad = []
     if new_band:
-        ctx.rig("F", hz, "M", "FM", 0)
+        ctx.rig("F", hz, "M", mode, 0)
         o = ctx.rig("f", "m")
-        for what, want, got in (("frequency, Hamlib f", hz, int(o[0])), ("mode, Hamlib m", "FM", o[1])):
+        for what, want, got in (("frequency, Hamlib f", hz, int(o[0])), ("mode, Hamlib m", mode, o[1])):
             if not ctx.rec("rig", what, want, got, want == got):
                 bad.append(f"{what} {got}")
     w = ctx.probe.watch(1.0, ctx.clock)
@@ -2035,26 +2052,37 @@ def x_set(ctx, hz, step, new_band):
         raise (Stop if ctx.x_keyups else Refused)("read-back after the set-up: " + "; ".join(bad))
 
 
-def x_keyup(ctx, hz, step):
-    """One Hamlib key-up of --secs, watched by the probe; {"kind": "ok" or "swr", figures}. Stops on 4's list."""
-    a, keyed, res = ctx.a, False, {"fwd": 0.0, "pa": None, "mv": None, "txl": None}
+def x_pre(ctx, w, hz, step, dmod=DMOD_FM):
+    """The probe's first pass before a key-up: frequency, mode, step, TX off, the PA and the supply; (time, pass)."""
+    last, v = w.next(15.0)                       # openocd's init
+    checks = x_checks(ctx, v, hz, step, "pre: ", dmod) + [
+        ("pre: TX off, probe txrx_mode", 0, v["txrx"]), ("pre: TX off, txlast keyed-now flag", 0, v["txl"][11] & 1),
+        ("pre: PA temperature known (live field)", 1, int(x_pa(v, False) is not None))][:3 if "pa" in v else 2]
+    bad = [f"{what} {got}" for what, want, got in checks if not ctx.rec("probe", what, want, got, want == got)]
+    if (x_pa(v, False) or 0) >= X_PA_MAX_C or v["volts"] * 10 < X_MV_MIN:
+        bad.append(f"PA {v.get('pa')} C, supply {v['volts'] * 10} mV")
+    if bad:
+        raise (Stop if ctx.x_keyups else Refused)("read-back before the key-up: " + "; ".join(bad))
+    return last, v
+
+
+def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, during=None, stop_first=None):
+    """One key-up watched by the probe; {"kind": "ok" or "swr", figures}. Stops on 4's list. X keys by Hamlib
+    (`T 1`, `T 0`) and holds --secs. A K row passes its own key and unkey; with ends the radio ends the key-up
+    itself (a tune, the CW keyer), --secs is the cap and the row unkeys it there (res["capped"]). during(el, v)
+    runs on each pass that reads TX on; stop_first() goes before the unkey on every path when the row stops."""
+    a, keyed, res = ctx.a, False, {"fwd": 0.0, "pa": None, "mv": None, "txl": None, "swr_live": None}
+    key = key or (lambda: ctx.rig("T", 1))
+    unkey = unkey or (lambda: ctx.rig("T", 0))
     if ctx.cat_status()["tx"] != 0:
         raise (Stop if ctx.x_keyups else Refused)("TX on by CAT 0x0B before the key-up")
     w = ctx.probe.watch(a.secs + X_UNKEY_S + 6, ctx.clock)
     try:
-        last, v = w.next(15.0)                       # openocd's init
-        checks = x_checks(ctx, v, hz, step, "pre: ") + [
-            ("pre: TX off, probe txrx_mode", 0, v["txrx"]), ("pre: TX off, txlast keyed-now flag", 0, v["txl"][11] & 1),
-            ("pre: PA temperature known (live field)", 1, int(x_pa(v, False) is not None))][:3 if "pa" in v else 2]
-        bad = [f"{what} {got}" for what, want, got in checks if not ctx.rec("probe", what, want, got, want == got)]
-        if (x_pa(v, False) or 0) >= X_PA_MAX_C or v["volts"] * 10 < X_MV_MIN:
-            bad.append(f"PA {v['pa']} C, supply {v['volts'] * 10} mV")
-        if bad:
-            raise (Stop if ctx.x_keyups else Refused)("read-back before the key-up: " + "; ".join(bad))
+        last, v = x_pre(ctx, w, hz, step, dmod)
         n0 = v["txl"][1]
         keyed, t_key = True, ctx.clock()
         ctx.x_keyups += 1
-        ctx.rig("T", 1)
+        key()
         seen_on = False
         while ctx.clock() - t_key < a.secs:
             t, v = w.next(1.0)
@@ -2068,7 +2096,7 @@ def x_keyup(ctx, hz, step):
             res.update(fwd=max(res["fwd"], v["fwd"]), txl=txl if this else res["txl"],
                        pa=max([x for x in (res["pa"], x_pa(v, this)) if x is not None], default=None),
                        mv=v["volts"] * 10 if res["mv"] is None else min(res["mv"], v["volts"] * 10))
-            moved = [f"{w_} {g}" for w_, want, g in x_checks(ctx, v, hz, step, "") if want != g]
+            moved = [f"{w_} {g}" for w_, want, g in x_checks(ctx, v, hz, step, "", dmod) if want != g]
             if moved:
                 raise Stop("a front-panel change while keyed: " + "; ".join(moved))
             swr_trip = reason == TRIP_SWR or fl & TXL_SWR_ACTED
@@ -2079,6 +2107,9 @@ def x_keyup(ctx, hz, step):
                     break
                 raise Stop(f"a trip or limit: reason {reason}, flags 0x{fl:x}, SWR {swr:.2f}")
             if seen_on and v["txrx"] == 0:
+                if ends:
+                    res["ended_ms"] = (t - t_key) * 1000
+                    break
                 raise Stop("the radio unkeyed by itself (no trip recorded)")
             if not seen_on and el > X_UNKEY_S:
                 raise Stop("the key-up was not seen by the probe within 1 s (refused?)")
@@ -2087,8 +2118,14 @@ def x_keyup(ctx, hz, step):
                 raise Stop(f"PA {pa} C")
             if v["volts"] * 10 < X_MV_MIN:
                 raise Stop(f"supply {v['volts'] * 10} mV")
+            if v["txrx"] == 1:
+                res["swr_live"] = v.get("swr")
+                if during is not None:
+                    during(el, v)
+        if ends and "ended_ms" not in res and "kind" not in res:
+            res["capped"] = True
         t_un = ctx.clock()
-        ctx.rig("T", 0)
+        unkey()
         while True:
             t, v = w.next(1.0)
             if t - last > WATCH_GAP_S:
@@ -2105,6 +2142,9 @@ def x_keyup(ctx, hz, step):
     except BaseException as e:
         w.close()
         if keyed:
+            if stop_first is not None:
+                with contextlib.suppress(Exception):
+                    stop_first()
             back = unkey_all(ctx)
             raise Stop(f"{e}; unkey sent on every path, probe reads TX "
                        f"{'OFF' if back else 'ON: CHECK THE RADIO NOW'}") from e
@@ -2113,9 +2153,9 @@ def x_keyup(ctx, hz, step):
     return res
 
 
-def x_row(ctx, band, hz, step, res, tries, stop=""):
+def x_row(ctx, band, hz, step, res, tries, stop="", mode="FM"):
     txl = (res or {}).get("txl")
-    ctx.x_csv.writerow([time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), band, hz, "FM", step,
+    ctx.x_csv.writerow([time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), band, hz, mode, step,
                         txl[3] if txl else "", f"{max(res['fwd'], txl[4] / 1000 if txl else 0):.2f}" if res else "",
                         f"{txl[6] / 100:.2f}" if txl else "", res.get("pa", "") if res else "",
                         f"{res['mv'] / 1000:.2f}" if res and res.get("mv") is not None else "",
@@ -2123,34 +2163,37 @@ def x_row(ctx, band, hz, step, res, tries, stop=""):
     ctx.x_file.flush()
 
 
-def row_X(ctx):
+def x_prologue(ctx, cat_only, table=None, secs_default=3):
+    """X's and the K rows' start: --tx, the probe, Hamlib (the set-up), the limits on --secs, --tot and
+    --max-step, TX lock off, the SWR trip on, the region's bands, the TX timer set and read back, the key-ups
+    CSV; (bands, the SWR trip setting)."""
     a = ctx.a
     if not a.tx:
-        raise Refused("X keys TX: it runs only with --tx")
+        raise Refused(f"{a.row} keys TX: it runs only with --tx")
     if ctx.probe is None:
-        raise Refused("X needs --elf: the probe watches every key-up")
+        raise Refused(f"{a.row} needs --elf: the probe watches every key-up")
     if "rig" not in ctx.paths:
-        raise Refused("X keys by Hamlib: --paths must hold rig")
-    a.secs = 3 if a.secs is None else a.secs
+        raise Refused(f"{a.row} sets the frequency and mode by Hamlib: --paths must hold rig")
+    a.secs = secs_default if a.secs is None else a.secs
     if not 3 <= a.secs <= 5:
-        raise Refused("FM carrier 3-5 s: --secs 3 to 5")
+        raise Refused("FM carrier or CW key-down 3-5 s: --secs 3 to 5")
     if not 40 <= a.tot <= 60:
         raise Refused("--tot 40 to 60 s")
     if not 1 <= a.max_step <= STEPS:
         raise Refused(f"--max-step 1 to {STEPS}")
-    ctx.cat_only, ctx.link_tx, ctx.x_keyups = X_CAT, False, 0
+    ctx.cat_only, ctx.link_tx, ctx.x_keyups = cat_only, False, 0
     with ctx.link() as k:
         region, lock = k.setting(REGION)[0], k.setting(TX_ITEMS["tx_lock"])[0]
         trip = k.setting(TX_ITEMS["swr_trip"])
     ctx.rec("link", "TX lock off", 0, lock, lock == 0)
     if lock:
-        raise Refused("TX lock is on: X runs with TX lock off")
+        raise Refused(f"TX lock is on: {a.row} runs with TX lock off")
     if not (trip[1] <= trip[0] <= trip[2] and trip[0] > 0):
         raise Refused(f"SWR trip {trip[0]}: off or out of its range {trip[1]}-{trip[2]}")
     plan = ctx.probe.plans().get(region) or []
     if not plan:
         raise Refused(f"region {region} has no ham bands in the image's table: set the radio's region first")
-    bands = x_bands(a.bands, plan)
+    bands = x_bands(a.bands, plan, table)
     with ctx.link() as k:
         got = k.setting(TX_ITEMS["tx_timer"], a.tot)[0]
         back = k.setting(TX_ITEMS["tx_timer"])[0]
@@ -2159,38 +2202,321 @@ def row_X(ctx):
     ctx.x_file = open(ctx.base + "-keyups.csv", "w", newline="")
     ctx.x_csv = csv.writer(ctx.x_file)
     ctx.x_csv.writerow(X_COLS)
-    done, nomatch, last_unkey, wait = 0, [], None, a.gap
+    return bands, trip
+
+
+def keyed_tries(ctx, keyfn, log_row, state):
+    """One key-up by keyfn() once the gap since the last has passed (state: "last" unkey, "wait"). An SWR trip in
+    the first second, as an outboard tuner matching gives: wait X_RETRY_WAIT_S and key again, X_TRIES tries at
+    most, then give up on that band (the owner, 21 Dec 2026). (res, tries); res None when the tries ran out."""
+    tries = 0
+    while True:
+        if state.get("last") is not None:
+            ctx.sleep(max(0.0, state["wait"] - (ctx.clock() - state["last"])))
+        tries += 1
+        try:
+            res = keyfn()
+        except Stop as e:
+            log_row(None, tries, str(e))
+            raise
+        state["last"], state["wait"] = ctx.clock(), ctx.a.gap
+        if res["kind"] == "swr":
+            log_row(res, tries, "SWR trip in the first second" + ("; no match" if tries >= X_TRIES else "; keying again"))
+            if tries < X_TRIES:
+                state["wait"] = X_RETRY_WAIT_S
+                continue
+            return None, tries
+        return res, tries
+
+
+def row_X(ctx):
+    a = ctx.a
+    bands, _ = x_prologue(ctx, X_CAT)
+    done, nomatch, state = 0, [], {"last": None, "wait": a.gap}
     try:
         for name, hz in bands:
             for step in range(1, a.max_step + 1):
                 x_set(ctx, hz, step, step == 1)
-                tries = 0
-                while True:
-                    if last_unkey is not None:
-                        ctx.sleep(max(0.0, wait - (ctx.clock() - last_unkey)))
-                    tries += 1
-                    try:
-                        res = x_keyup(ctx, hz, step)
-                    except Stop as e:
-                        x_row(ctx, name, hz, step, None, tries, str(e))
-                        raise
-                    last_unkey, wait = ctx.clock(), a.gap
-                    if res["kind"] == "swr":
-                        x_row(ctx, name, hz, step, res, tries, "SWR trip in the first second" +
-                              ("; no match" if tries >= X_TRIES else "; keying again"))
-                        if tries < X_TRIES:
-                            wait = X_RETRY_WAIT_S
-                            continue
-                        nomatch.append(name)
-                        break
-                    x_row(ctx, name, hz, step, res, tries)
-                    done += 1
+                res, tries = keyed_tries(ctx, lambda: x_keyup(ctx, hz, step),
+                                         lambda r, n, s="": x_row(ctx, name, hz, step, r, n, s), state)
+                if res is None:
+                    nomatch.append(name)
                     break
-                if name in nomatch:
-                    break
+                x_row(ctx, name, hz, step, res, tries)
+                done += 1
     finally:
         ctx.x_file.close()
     figs = (f"{done} key-ups at steps 1-{a.max_step} on {', '.join(n for n, _ in bands)}, {a.secs} s each"
+            + (f"; no match on {', '.join(nomatch)}" if nomatch else ""))
+    return ctx.fails == 0 and done > 0, figs
+
+
+# --- K1-K4: the keyed gaps of the remote-control plan (keyed meters, the short and long tune, the CW keyer) ---
+# Each on X's pattern: x_prologue's refusals, x_keyup's probe watch and stops, keyed_tries' gap and 3 tries.
+K1_READ_S = 1.5        # K1 reads Hamlib's meters once, this far into the key-up
+K1_SWR_TOL = 0.1       # Hamlib's SWR may read this far above txlast's highest for the key-up (rounding)
+K2_WATCH_S = 2.0       # K2 watches this long after each short TUNE press for a key-up
+CW_BANDS = {"40m": 7030000}           # K4's default: in 40 m's CW end (BAND=HZ for any other)
+CW_MIN_S, CW_MAX_S = 3.0, 4.0         # K4's text: as long as fits in CW_MAX_S at the keyer's speed, at least CW_MIN_S
+CW_UNITS = {"T": 3, "E": 1, "S": 5}   # each letter's dot units, its own gaps included
+
+
+def cw_units(text):
+    """Dot units from the first key-down to the last key-up: 3 between letters, 7 between words."""
+    words = text.split(" ")
+    return sum(sum(CW_UNITS[c] for c in w) + 3 * (len(w) - 1) for w in words) + 7 * (len(words) - 1)
+
+
+def cw_text(wpm, lo=CW_MIN_S, hi=CW_MAX_S):
+    """The longest start of "TEST TEST ..." that keys in at most hi s at wpm (a unit 1.2/wpm s); (text, s), or
+    (None, s) when that is under lo s."""
+    base, best = ("TEST " * 8)[:CW_TEXT_MAX].strip(), ("", 0.0)
+    for n in range(1, len(base) + 1):
+        t = base[:n]
+        if t.endswith(" "):
+            continue
+        secs = cw_units(t) * 1.2 / wpm
+        if secs <= hi:
+            best = (t, secs)
+    return best if best[1] >= lo else (None, best[1])
+
+
+def k_note(ctx, path, what, want, got, ok, note=""):
+    ctx.rec(path, what, want, got, ok, note)
+    return ok is not False
+
+
+def k1_meters(ctx, step, got, res):
+    """K1's checks on one key-up's Hamlib meter reads."""
+    if not k_note(ctx, "rig", f"step {step}: l RFPOWER_METER, l SWR read while keyed", f"at {K1_READ_S} s",
+                  f"{got['el']:.2f} s" if got else "none", bool(got)):
+        return
+    hi = res["txl"][6] / 100 if res["txl"] else None
+    k_note(ctx, "rig", f"step {step}: l RFPOWER_METER above 0, at most 1", "(0, 1]", got["meter"],
+           0 < got["meter"] <= 1)
+    k_note(ctx, "probe", f"step {step}: probe swrm.fwd_pwr W at that pass; RFPOWER_METER per W", "",
+           f"{got['fwd']:.2f}; " + (f"{got['meter'] / got['fwd']:.4f}" if got["fwd"] > 0 else "-"), None,
+           "the meter's watts per unit are not known: logged")
+    k_note(ctx, "rig", f"step {step}: l SWR, 1 to txlast's highest + {K1_SWR_TOL}", f"1-{hi}", got["swr"],
+           hi is not None and 1.0 <= got["swr"] <= hi + K1_SWR_TOL)
+    if got["live"] is not None:
+        k_note(ctx, "probe", f"step {step}: probe live SWR at that pass", got["swr"], f"{got['live']:.2f}", None,
+               "logged")
+
+
+def row_K1(ctx):
+    """Keyed meters: X's FM carrier (Hamlib `T 1`, steps 1 to --max-step), and K1_READ_S into each key-up
+    `l RFPOWER_METER` and `l SWR` by Hamlib, against the probe's swrm.fwd_pwr and live SWR at that pass and
+    pmr171_txlast's SWR after."""
+    a = ctx.a
+    bands, _ = x_prologue(ctx, X_CAT)
+    done, nomatch, state = 0, [], {"last": None, "wait": a.gap}
+    try:
+        for name, hz in bands:
+            for step in range(1, a.max_step + 1):
+                x_set(ctx, hz, step, step == 1)
+                got = {}
+
+                def during(el, v):
+                    if not got and el >= K1_READ_S:
+                        o = ctx.rig("l", "RFPOWER_METER", "l", "SWR")
+                        got.update(meter=float(o[0]), swr=float(o[1]), fwd=v["fwd"], live=v.get("swr"), el=el)
+
+                def keyfn():
+                    got.clear()
+                    return x_keyup(ctx, hz, step, during=during)
+                res, tries = keyed_tries(ctx, keyfn, lambda r, n, s="": x_row(ctx, name, hz, step, r, n, s), state)
+                if res is None:
+                    nomatch.append(name)
+                    break
+                x_row(ctx, name, hz, step, res, tries)
+                k1_meters(ctx, step, got, res)
+                done += 1
+    finally:
+        ctx.x_file.close()
+    figs = (f"{done} key-ups with Hamlib's meters read at steps 1-{a.max_step} on {', '.join(n for n, _ in bands)}"
+            + (f"; no match on {', '.join(nomatch)}" if nomatch else ""))
+    return ctx.fails == 0 and done > 0, figs
+
+
+def k2_press(ctx, hz, path, val):
+    """One short TUNE press (Hamlib `U TUNER val`, or CAT 0x21 d0 val) after X's checks, watched by the probe for
+    K2_WATCH_S: whether it keyed (TX on, txlast's keyed-now flag or one more key-up), and the dial before, after."""
+    w = ctx.probe.watch(K2_WATCH_S + X_UNKEY_S + 6, ctx.clock)
+    out, pressed = {"keyed": False}, False
+    try:
+        last, v = x_pre(ctx, w, hz, 1)
+        n0, out["dial0"] = v["txl"][1], v["dial"]
+        pressed, t0 = True, ctx.clock()
+        ctx.x_keyups += 1
+        if path == "rig":
+            ctx.rig("U", "TUNER", val)
+        else:
+            with ctx.cat() as c:
+                c.send(0x21, bytes([val]))
+        while ctx.clock() - t0 < K2_WATCH_S:
+            t, v = w.next(1.0)
+            if t - last > WATCH_GAP_S:
+                raise Stop(f"a failed probe read: {(t - last) * 1000:.0f} ms between reads")
+            last = t
+            if v["txrx"] == 1 or v["txl"][1] != n0 or v["txl"][11] & 1:
+                out.update(keyed=True, at_ms=(t - t0) * 1000, txrx=v["txrx"], more=v["txl"][1] - n0)
+                break
+        out["dial1"] = v["dial"]
+    except BaseException as e:
+        w.close()
+        if pressed:
+            back = unkey_all(ctx)
+            raise Stop(f"{e}; unkey sent on every path, probe reads TX "
+                       f"{'OFF' if back else 'ON: CHECK THE RADIO NOW'}") from e
+        raise
+    w.close()
+    return out
+
+
+def row_K2(ctx):
+    """Short TUNE presses on the first band of --bands (FM, step 1): Hamlib `U TUNER` to the other state and back,
+    then CAT 0x21 d0 the same. Whether a short press keys is not known: each press gets X's checks and the gap
+    before it, is watched by the probe and txlast, and the first that keys is unkeyed on every path and ends K2."""
+    a = ctx.a
+    bands, _ = x_prologue(ctx, X_CAT | {0x21})
+    name, hz = bands[0]
+    try:
+        x_set(ctx, hz, 1, True)
+        with ctx.cat() as c:
+            b0 = tuner_bit(c)
+        last = None
+        for path, val in (("rig", 1 - b0), ("rig", b0), ("cat", 1 - b0), ("cat", b0)):
+            if last is not None:
+                ctx.sleep(max(0.0, a.gap - (ctx.clock() - last)))
+            r = k2_press(ctx, hz, path, val)
+            last = ctx.clock()
+            what = f"{'U TUNER' if path == 'rig' else 'CAT 0x21 d0'} {val}"
+            if r["keyed"]:
+                back = unkey_all(ctx)
+                ctx.rec(path, f"{what}: keyed (probe txrx_mode, txlast)", "not known",
+                        f"keyed at {r['at_ms']:.0f} ms, TX {r['txrx']}, key-ups +{r['more']}", None,
+                        "a short tune keys: K2 stops here")
+                if not back:
+                    raise Stop(f"{what} keyed and the unkey on every path did not read TX off")
+                return False, f"a short tune keys: {what} on {name} keyed at {r['at_ms']:.0f} ms; unkeyed, K2 stopped"
+            ctx.rec(path, f"{what}: keyed (probe txrx_mode, txlast)", "not known", f"no, in {K2_WATCH_S} s", None)
+            k_note(ctx, "probe", f"{what}: dial unchanged (df.tune_new)", r["dial0"], r["dial1"],
+                   r["dial0"] == r["dial1"])
+            with ctx.cat() as c:
+                bit = tuner_bit(c)
+            k_note(ctx, "cat", f"{what}: tuner bit (0x0B d21 bit 6)", val, bit, bit == val)
+    finally:
+        ctx.x_file.close()
+    return ctx.fails == 0, f"4 short presses on {name}, none keyed; the tuner back to {b0}"
+
+
+def row_K3(ctx):
+    """A long tune, CAT 0x21 d0 2, at step 1 in FM on each band of --bands, watched as X's key-up; the radio ends
+    it, --secs (3-5, default 5) the cap where the row unkeys it (0x07 d0 1) and fails. Pass: it ended by itself
+    with no trip and its last live SWR under 3; the SWR trip setting is logged beside it."""
+    a = ctx.a
+    bands, trip = x_prologue(ctx, X_CAT | {0x21}, secs_default=5)
+    ctx.cat_keys = True
+
+    def key():
+        with ctx.cat() as c:
+            c.send(0x21, b"\x02")
+
+    def unkey():
+        with ctx.cat() as c:
+            c.send(0x07, b"\x01", timeout=0.5)
+    done, nomatch, state = 0, [], {"last": None, "wait": a.gap}
+    try:
+        for name, hz in bands:
+            x_set(ctx, hz, 1, True)
+            res, tries = keyed_tries(ctx, lambda: x_keyup(ctx, hz, 1, key=key, unkey=unkey, ends=True),
+                                     lambda r, n, s="": x_row(ctx, name, hz, 1, r, n, s), state)
+            if res is None:
+                nomatch.append(name)
+                continue
+            capped = res.get("capped", False)
+            x_row(ctx, name, hz, 1, res, tries, f"on at the {a.secs} s cap: unkeyed by the row" if capped else "")
+            done += 1
+            k_note(ctx, "probe", f"{name}: the tune ended by itself", f"within {a.secs} s",
+                   "no: capped" if capped else f"{res['ended_ms']:.0f} ms", not capped)
+            live = res["swr_live"]
+            k_note(ctx, "probe", f"{name}: last live SWR while keyed", f"under {X_SWR_MAX}",
+                   "not known (no live field)" if live is None else f"{live:.2f}",
+                   None if live is None else live < X_SWR_MAX)
+            ctx.rec("link", f"{name}: SWR trip setting (raw value)", "", trip[0], None, "its units are not checked here")
+    finally:
+        ctx.x_file.close()
+    figs = (f"{done} long tunes on {', '.join(n for n, _ in bands)}, cap {a.secs} s"
+            + (f"; no match on {', '.join(nomatch)}" if nomatch else ""))
+    return ctx.fails == 0 and done > 0, figs
+
+
+def row_K4(ctx):
+    """The CW keyer by the link: TEXT_SEND (target 1, send now, clear first) of "TEST ..." cut to 3-4 s at the
+    keyer's speed (TEXT_STATE), at step 1 in CW on each band of --bands (default 40m=7030000), watched as X's
+    key-up; the keyer ends it, --secs (default 5) the cap, where the row clears the queue and fails. Pass: txlast's
+    keyed time from the text's time (less 200 ms) to the cap. The link's KEY has no key that keys CW (the
+    front-panel keys only: firmware/oproto/oproto.h OPKEY_*), so K4 sends no KEY."""
+    a = ctx.a
+    bands, _ = x_prologue(ctx, X_CAT, table=CW_BANDS, secs_default=5)
+    if not (ctx.caps or 0) >> 5 & 1 or not (ctx.caps or 0) >> 12 & 1:
+        raise Refused("the image lists no text to send or text queue (capability bits 5, 12): receive-only?")
+    ctx.link_text = True
+    done, nomatch, state = 0, [], {"last": None, "wait": a.gap}
+    try:
+        for name, hz in bands:
+            x_set(ctx, hz, 1, True, mode="CW")
+            with ctx.link(control=False) as k:
+                tgt, wpm, queued, room = struct.unpack_from("<BBHH", k.request(TEXT_STATE_GET, bytes([CW_TARGET]),
+                                                                                {TEXT_STATE}))
+            if not k_note(ctx, "link", f"{name}: TEXT_STATE: the CW keyer, its queue empty", "1, 0 queued",
+                          f"{tgt}, {queued} queued, {wpm} WPM", tgt == CW_TARGET and queued == 0 and wpm > 0):
+                raise (Stop if ctx.x_keyups else Refused)(f"TEXT_STATE: target {tgt}, {queued} queued, {wpm} WPM")
+            text, secs = cw_text(wpm)
+            if text is None:
+                raise (Stop if ctx.x_keyups else Refused)(f"no text of {CW_MIN_S}-{CW_MAX_S} s at {wpm} WPM")
+            sent = {}
+
+            def key():
+                sent["es"] = contextlib.ExitStack()
+                k = sent["k"] = sent["es"].enter_context(ctx.link())
+                p = k.request(TEXT_SEND, bytes([CW_TARGET, TS_NOW | TS_CLEAR]) + text.encode(), {TEXT_STATE})
+                sent["queued"] = struct.unpack_from("<BBHH", p)[2]
+
+            def stop():
+                es = sent.pop("es", None)
+                try:
+                    if es is not None:
+                        sent["k"].send(TEXT_SEND, bytes([CW_TARGET, TS_CLEAR]))
+                finally:
+                    if es is not None:
+                        es.close()
+            res, tries = keyed_tries(
+                ctx, lambda: x_keyup(ctx, hz, 1, key=key, unkey=stop, dmod=DMOD_CW, ends=True, stop_first=stop),
+                lambda r, n, s="": x_row(ctx, name, hz, 1, r, n, s, mode="CW"), state)
+            if res is None:
+                nomatch.append(name)
+                continue
+            capped = res.get("capped", False)
+            x_row(ctx, name, hz, 1, res, tries, f"on at the {a.secs} s cap: cleared by the row" if capped else "",
+                  mode="CW")
+            done += 1
+            q = sent.get("queued")
+            k_note(ctx, "link", f"{name}: TEXT_SEND's TEXT_STATE queued", f"1-{len(text)}", q,
+                   q is not None and 0 < q <= len(text))
+            k_note(ctx, "probe", f"{name}: the keyer ended the key-up by itself", f"within {a.secs} s",
+                   "no: capped" if capped else f"{res['ended_ms']:.0f} ms", not capped)
+            ms = res["txl"][3] if res["txl"] else None
+            k_note(ctx, "probe", f"{name}: txlast keyed ms, {text!r} at {wpm} WPM to the cap",
+                   f"{secs * 1000 - 200:.0f}-{a.secs * 1000}", ms,
+                   ms is not None and secs * 1000 - 200 <= ms <= a.secs * 1000)
+            if ms is not None:
+                ctx.rec("probe", f"{name}: keyed ms past the text's time (the break-in delay)", "",
+                        f"{ms - secs * 1000:.0f}", None, "logged")
+    finally:
+        ctx.x_file.close()
+    figs = (f"{done} CW sends on {', '.join(n for n, _ in bands)}, cap {a.secs} s"
             + (f"; no match on {', '.join(nomatch)}" if nomatch else ""))
     return ctx.fails == 0 and done > 0, figs
 
@@ -2702,7 +3028,8 @@ def row_R19(ctx):
 ROWS = {"R16": row_R16, "R17": row_R17, "R18": row_R18, "R19": row_R19, "R13": row_R13, "R14": row_R14, "R15": row_R15, "R10": row_R10, "R11": row_R11, "R12": row_R12, "R9": row_R9, "R1": row_R1, "R2": row_R2, "R3": row_R3, "R4": row_R4, "R7": row_R7, "R8": row_R8, "L1": row_L1,
         "L2": row_L2, "L3": row_L3, "L6": row_L6, "L7": row_L7, "L8": row_L8,
         "R5": row_R5, "R6": row_R6, "L4": row_L4, "L5": row_L5,
-        "T1": row_T1, "T2": row_T2, "T3": row_T3, "T4": row_T4, "T5": row_T5, "X": row_X}
+        "T1": row_T1, "T2": row_T2, "T3": row_T3, "T4": row_T4, "T5": row_T5, "X": row_X,
+        "K1": row_K1, "K2": row_K2, "K3": row_K3, "K4": row_K4}
 NOT_YET = {}
 
 
@@ -2739,7 +3066,7 @@ def main(argv=None, **inject) -> int:
     if a.row not in ROWS:
         print(f"{a.row}: no such row")
         return 3
-    if a.row[0] in "TX" and a.gap < 30:
+    if a.row[0] in "TXK" and a.gap < 30:
         print(f"{a.row}: refused: --gap under 30 s")
         return 3
     global STEPS
@@ -2764,7 +3091,7 @@ def main(argv=None, **inject) -> int:
         code, word, figs = 2, "STOPPED", loud(ctx, str(e))
     except Exception as e:       # a lost link, a refusal, or a bug: a TX row unkeys on every path first
         code, word, figs = 1, "FAIL", f"{type(e).__name__}: {e}"
-        if a.row[0] in "TX" and a.tx and ctx.probe is not None and not unkey_all(ctx):
+        if a.row[0] in "TXK" and a.tx and ctx.probe is not None and not unkey_all(ctx):
             code, word, figs = 2, "STOPPED", loud(ctx, figs + "; unkey on every path did not read TX off")
     finally:
         ctx.close()
