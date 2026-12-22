@@ -769,6 +769,22 @@ static void test_tune_top(void)
     CHECK(st_step(ST_R_TUNE_PWR, 30, 1) == 0 && st_clamp(ST_R_TUNE_PWR, 2) == 2, "tune power to 30");
     test_top = 0;
     CHECK(st_step(ST_R_TUNE_PWR, 30, 1) == 0, "tune power, no top");
+    /* fix-214-lo: the advertised range is the one st_clamp keeps; FM's top of 25 on a top-30 board advertises 5-30 */
+    test_top = 25;
+    CHECK(st_lo(ST_R_TUNE_PWR) == 5 && st_hi(ST_R_TUNE_PWR) == 30 && st_clamp(ST_R_TUNE_PWR, 0) == 5,
+          "tune power in FM: advertised 5-30, a set of 0 reads 5");
+    test_top = 30;
+    CHECK(st_lo(ST_R_TUNE_PWR) == 0 && st_hi(ST_R_TUNE_PWR) == 30 && st_clamp(ST_R_TUNE_PWR, 0) == 0,
+          "tune power outside FM on a top-30 board: advertised 0-30");
+    static const int32_t tops[] = { 0, 25, 30 };
+    for (unsigned t = 0; t < sizeof tops / sizeof tops[0]; t++) {
+        test_top = tops[t];
+        for (unsigned row = 0; row < ST_ROWS; row++)
+            CHECK(st_clamp(row, INT32_MIN / 2) == st_lo(row) && st_clamp(row, INT32_MAX / 2) == st_hi(row)
+                  && st_lo(row) <= st_hi(row), "row %u: advertised range is the clamp's at top %d", row, (int)tops[t]);
+    }
+    test_top = 0;
+    CHECK(st_lo(ST_ROWS) == 0 && st_hi(ST_ROWS) == 0, "no row, no range");
 }
 
 int main(void)

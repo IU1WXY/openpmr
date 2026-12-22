@@ -190,7 +190,7 @@ static void look_row(const struct mw_entry *e, struct look *o)
     o->kind = mw_row_kind(r);
     o->flags = mw_row_flags(r);
     if (o->kind == MW_K_LIST || o->kind == MW_K_NUMBER || o->kind == MW_K_ONOFF) {
-        o->sflags = OPROTO_SF_NUMBER; o->v = v; o->lo = st_table[r].lo; o->hi = st_table[r].hi;
+        o->sflags = OPROTO_SF_NUMBER; o->v = v; o->lo = st_lo(r); o->hi = st_hi(r);   /* fix-214-lo: the range st_clamp keeps */
     }
     st_text(r, v, o->text, 33);
 }

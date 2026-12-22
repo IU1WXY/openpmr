@@ -664,13 +664,23 @@ static int32_t row_lo(unsigned row, const st_entry_t *r)
     return (t > 0 && r->hi - t > r->lo) ? r->hi - t : r->lo;
 }
 
+/* A row's live top; a row whose top moves with the board or the mode gets its case here, as row_lo's */
+static int32_t row_hi(unsigned row, const st_entry_t *r)
+{
+    (void)row;
+    return r->hi;
+}
+
+/* fix-214-lo: the range st_clamp keeps, which the link's SETTING reply advertises too (Tune power's 5-30 in FM) */
+int32_t st_lo(unsigned row) { return row < ST_ROWS ? row_lo(row, &st_table[row]) : 0; }
+int32_t st_hi(unsigned row) { return row < ST_ROWS ? row_hi(row, &st_table[row]) : 0; }
+
 int32_t st_clamp(unsigned row, int32_t v)
 {
     if (row >= ST_ROWS)
         return 0;
-    const st_entry_t *r = &st_table[row];
-    const int32_t lo = row_lo(row, r);
-    return v < lo ? lo : v > r->hi ? r->hi : v;
+    const int32_t lo = st_lo(row), hi = st_hi(row);
+    return v < lo ? lo : v > hi ? hi : v;
 }
 
 __attribute__((weak)) void st_row_text(unsigned row, int32_t v, char *buf, size_t n)   /* settings-g11: the glue defines it */
@@ -779,7 +789,7 @@ int32_t st_step(unsigned row, int32_t stored, int dir)
     if (row == ST_R_HOP_RATE)   /* settings-g7-10: the hop glue's rates alone, as UHSDR's case stepped them */
         return st_hop_rate(v, d);
     if (r->opt) {
-        const int32_t lo = row_lo(row, r), k = r->hi - lo + 1;
+        const int32_t lo = st_lo(row), k = st_hi(row) - lo + 1;
         return lo + ((v - lo + d) % k + k) % k;
     }
     const int32_t s = row == ST_R_HOP_START || row == ST_R_HOP_END ? st_hop_step_khz() : r->step > 0 ? r->step : 1;   /* settings-g7-10 */
