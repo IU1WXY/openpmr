@@ -219,8 +219,8 @@ def link_guard(data: bytes, tx: bool, spare=frozenset(), text=False) -> int:
         return mtype                         # a read of the CW keyer's queue
     if mtype == TEXT_SEND and len(p) > 2 and p[0] == CW_TARGET and p[1] == TS_NOW | TS_CLEAR \
             and len(p) - 2 <= CW_TEXT_MAX and set(p[2:]) <= CW_TEXT:
-        if tx and text:
-            return mtype
+        if text:
+            return mtype            # K4 alone, with --tx (Ctx.link); link PTT on stays refused
         raise Refused("TEXT_SEND keys TX by the CW keyer: only K4, with --tx")
     if mtype == T.PTT and len(p) == 1 and p[0] == 0:
         return mtype                         # PTT off: always allowed
@@ -633,7 +633,7 @@ class Ctx:
     def link(self, control=True, ptt_off=False):
         port = self.opener(self.a.port)
         link = Link(port, self.log, self.a.tx if self.link_tx is None else self.link_tx, self.clock, self.t0)
-        link.text_ok = self.link_text
+        link.text_ok = self.link_text and self.a.tx
         try:
             self.caps = rx.hello(link, control=control).get("caps", self.caps)
             yield link
@@ -2418,19 +2418,26 @@ def row_K3(ctx):
     a = ctx.a
     bands, trip = x_prologue(ctx, X_CAT | {0x21}, secs_default=5)
     ctx.cat_keys = True
+    held = {}                  # the CAT session stays open through the tune: a closed port unkeys a CAT key-up (T3)
 
     def key():
-        with ctx.cat() as c:
-            c.send(0x21, b"\x02")
+        held["es"] = contextlib.ExitStack()
+        held["c"] = held["es"].enter_context(ctx.cat())
+        held["c"].send(0x21, b"\x02")
 
     def unkey():
-        with ctx.cat() as c:
-            c.send(0x07, b"\x01", timeout=0.5)
+        es = held.pop("es", None)
+        try:
+            if es is not None:
+                held["c"].send(0x07, b"\x01", timeout=0.5)
+        finally:
+            if es is not None:
+                es.close()
     done, nomatch, state = 0, [], {"last": None, "wait": a.gap}
     try:
         for name, hz in bands:
             x_set(ctx, hz, 1, True)
-            res, tries = keyed_tries(ctx, lambda: x_keyup(ctx, hz, 1, key=key, unkey=unkey, ends=True),
+            res, tries = keyed_tries(ctx, lambda: x_keyup(ctx, hz, 1, key=key, unkey=unkey, ends=True, stop_first=unkey),
                                      lambda r, n, s="": x_row(ctx, name, hz, 1, r, n, s), state)
             if res is None:
                 nomatch.append(name)
@@ -2482,7 +2489,12 @@ def row_K4(ctx):
                 sent["es"] = contextlib.ExitStack()
                 k = sent["k"] = sent["es"].enter_context(ctx.link())
                 p = k.request(TEXT_SEND, bytes([CW_TARGET, TS_NOW | TS_CLEAR]) + text.encode(), {TEXT_STATE})
-                sent["queued"] = struct.unpack_from("<BBHH", p)[2]
+                sent["queued"], sent["ping"] = struct.unpack_from("<BBHH", p)[2], 0.0
+
+            def during(el, v):
+                if "es" in sent and el - sent["ping"] >= 1.0:     # the session's idle limit is 5 s: keep it
+                    sent["k"].send(T.PING, b"")
+                    sent["ping"] = el
 
             def stop():
                 es = sent.pop("es", None)
@@ -2493,7 +2505,8 @@ def row_K4(ctx):
                     if es is not None:
                         es.close()
             res, tries = keyed_tries(
-                ctx, lambda: x_keyup(ctx, hz, 1, key=key, unkey=stop, dmod=DMOD_CW, ends=True, stop_first=stop),
+                ctx, lambda: x_keyup(ctx, hz, 1, key=key, unkey=stop, dmod=DMOD_CW, ends=True, during=during,
+                                    stop_first=stop),
                 lambda r, n, s="": x_row(ctx, name, hz, 1, r, n, s, mode="CW"), state)
             if res is None:
                 nomatch.append(name)

@@ -1313,3 +1313,232 @@ def test_r16_r19_catch_faults(rig, fault, row):
     code, out = run(row, "--paths", "cat,link")
     assert code != 0 and out.startswith(row + " FAIL"), out
     assert radio.settings[488][0] == 73 and 18 not in radio.chans
+
+
+# --- K1-K4: the keyed gaps (meters, short and long tune, the CW keyer) on X's pattern, against the fake radio
+class KRadio(XRadio):
+    def __init__(self, clock):
+        super().__init__(clock)
+        self.ident, self.meter, self.wpm, self.brk = True, 0.04, 20, 0.3
+        self.tune_s, self.short_keys, self.cleared, self.texts = 2.0, False, 0, []
+
+    def rigctl(self, argv, **kw):
+        args = argv[7:]
+        if args[0] not in ("U", "l"):
+            return super().rigctl(argv, **kw)
+        self.rig_cmds.append(args)
+        out, i = [], 0
+        while i < len(args):
+            if args[i] == "U":
+                if int(args[i + 2]) != self.tuner:
+                    self.tuner ^= 1
+                    if self.short_keys:
+                        self.key("tune")
+                i += 3
+            else:
+                out.append(str(self.meter) if args[i + 1] == "RFPOWER_METER" else f"{self.swr:.2f}")
+                i += 2
+        self.clock.now += 0.1
+        return subprocess.CompletedProcess(argv, 0, "\n".join(out) + "\n", "")
+
+    def on_cat(self, cmd, d):
+        if cmd == 0x21 and d[0] == 2 and self.tune_s is not None:
+            self.events.append((self.tune_s, lambda r: r.unkey("tune")))
+        if cmd == 0x21 and d[0] in (0, 1) and self.short_keys:
+            self.key("tune")
+        return super().on_cat(cmd, d)
+
+    def on_link(self, m, seq, p):
+        if m not in (U.TEXT_SEND, U.TEXT_STATE_GET):
+            return super().on_link(m, seq, p)
+        self.link_rx = self.clock()
+        text = p[2:].decode() if m == U.TEXT_SEND else ""
+        if m == U.TEXT_SEND and not text:
+            self.cleared += 1
+            self.unkey("cw")
+        elif text and self.ma == 3 and self.key("cw"):
+            self.texts.append(text)
+            self.events.append((U.cw_units(text) * 1.2 / self.wpm + self.brk, lambda r: r.unkey("cw")))
+        self.push(U.TEXT_STATE, struct.pack("<BBHH", 1, self.wpm, len(text), 40 - len(text)), seq)
+
+
+class KWatch(XWatch):
+    def next(self, timeout):
+        t, v = super().next(timeout)
+        if self.r.ma == 3:
+            v["mode"] = U.DMOD_CW
+        return t, v
+
+
+class KProbe(XProbe):
+    def watch(self, cap_s, clock=None):
+        return KWatch(self.r)
+
+
+@pytest.fixture
+def krig(tmp_path):
+    clock = Clock()
+    radio = KRadio(clock)
+
+    def run(row, *argv, tx=True):
+        out = io.StringIO()
+        code = U.main([row, "--run", str(tmp_path / "run"), "--port", "fake"] + (["--tx"] if tx else []) + list(argv),
+                      opener=lambda path: FakePort(radio), clock=clock, sleep=clock.sleep, out=out,
+                      probe=KProbe(radio), rig_run=radio.rigctl)
+        return code, out.getvalue()
+    return radio, run
+
+
+def k_frames_ok(radio, row):
+    for kind, m, p in radio.sent:
+        if kind == "cat":
+            assert m in (0x0B, 0x28) or (m == 0x07 and p[:1] == b"\x01") or (
+                row in ("K2", "K3") and m == 0x21 and p[:1] in ((b"\x02",) if row == "K3" else (b"\x00", b"\x01"))), hex(m)
+        else:
+            assert not (m == T.PTT and p[:1] == b"\x01")
+            assert m != U.TEXT_SEND or row == "K4"
+
+
+@pytest.mark.parametrize("row", ["K1", "K2", "K3", "K4"])
+def test_k_rows_pass_with_only_their_frames(krig, row):
+    radio, run = krig
+    b0 = radio.tuner
+    code, out = run(row)
+    assert code == 0, out
+    assert not radio.tx and radio.settings[437][0] == 40 and radio.step == 1
+    assert radio.keyups == (0 if row == "K2" else 1)
+    k_frames_ok(radio, row)
+    if row == "K1":
+        assert ["l", "RFPOWER_METER", "l", "SWR"] in radio.rig_cmds
+    if row == "K2":
+        assert radio.tuner == b0 and sum(a[0] == "U" for a in radio.rig_cmds) == 2
+        assert sum(k == "cat" and m == 0x21 for k, m, _ in radio.sent) == 2
+    if row == "K3":
+        assert abs(radio.keyed_ms - 2000) <= 200
+    if row == "K4":
+        (text,) = radio.texts
+        assert 3.0 <= U.cw_units(text) * 1.2 / radio.wpm <= 4.0 and radio.ma == 3 and radio.txl_hz == 7030000
+
+
+GUARDS = [(None, ["--no-tx"]), ({169: 1}, []), ({426: 0}, []), ({433: 0}, []), (None, ["--bands", "40m=7300000"]),
+          (None, ["--bands", "20m"]), (None, ["--gap", "29"]), (None, ["--secs", "6"]), (None, ["--secs", "2"]),
+          (None, ["--tot", "39"]), (None, ["--paths", "cat,link"]), ("mv", []), ("pa", []), ("panel", [])]
+
+
+@pytest.mark.parametrize("row", ["K1", "K2", "K3", "K4"])
+@pytest.mark.parametrize("setup,argv", GUARDS)
+def test_k_guards_stop_before_any_keyup(krig, row, setup, argv):
+    radio, run = krig
+    if setup == "mv":
+        radio.mv = 11400
+    elif setup == "pa":
+        radio.pa = 50
+    elif setup == "panel":
+        radio.dial_off = 1000
+    else:
+        for k, v in (setup or {}).items():
+            radio.settings[k][0] = v
+    code, out = run(row, *[x for x in argv if x != "--no-tx"], tx="--no-tx" not in argv)
+    assert code == 3, out
+    assert radio.keyups == 0 and not radio.texts and radio.rig_cmds.count(["T", "1"]) == 0
+    assert not any(k == "cat" and m == 0x21 for k, m, _ in radio.sent)
+    assert not any(a[0] == "U" for a in radio.rig_cmds)
+
+
+def test_k4_refused_on_a_receive_only_image(krig):
+    radio, run = krig
+    radio.caps = 0x1BAE4F
+    code, out = run("K4")
+    assert code == 3 and "receive-only" in out and radio.keyups == 0
+
+
+@pytest.mark.parametrize("row", ["K1", "K3", "K4"])
+@pytest.mark.parametrize("case", ["swr", "trip", "pa", "volts", "read"])
+def test_k_trip_or_limit_stops_and_unkeys(krig, row, case, capsys):
+    radio, run = krig
+    radio.events.append(STOPS[case] if case != "swr" else (1.2, lambda r: setattr(r, "swr", 3.5)))
+    code, out = run(row)
+    assert code == 2, out
+    assert not radio.tx and radio.keyups == 1
+    assert f"!!! STOP {row}" in capsys.readouterr().err
+    assert any(k == "cat" and m == 0x07 and p[:1] == b"\x01" for k, m, p in radio.sent)
+    if row == "K4":
+        assert radio.cleared >= 1
+
+
+def test_k2_stops_at_the_first_press_that_keys(krig):
+    radio, run = krig
+    radio.short_keys = True
+    code, out = run("K2")
+    assert code == 1 and "a short tune keys: U TUNER" in out, out
+    assert not radio.tx and radio.keyups == 1 and sum(a[0] == "U" for a in radio.rig_cmds) == 1
+    assert not any(k == "cat" and m == 0x21 for k, m, _ in radio.sent)
+
+
+def test_k2_presses_keep_the_gap(krig):
+    radio, run = krig
+    t = []
+    orig = radio.rigctl
+
+    def rigctl(argv, **kw):
+        if argv[7] == "U":
+            t.append(radio.clock())
+        return orig(argv, **kw)
+    radio.rigctl = rigctl
+    code, out = run("K2")
+    assert code == 0, out
+    assert len(t) == 2 and t[1] - t[0] >= 30
+
+
+@pytest.mark.parametrize("row,attr", [("K3", ("tune_s", None)), ("K4", ("brk", 3.0))])
+def test_k_cap_unkeys_within_5_s(krig, row, attr):
+    radio, run = krig
+    setattr(radio, *attr)
+    code, out = run(row)
+    assert code == 1, out
+    assert not radio.tx and radio.keyed_ms <= 5000 + 300
+    assert (radio.cleared >= 1) if row == "K4" else any(k == "cat" and m == 0x07 and p[:1] == b"\x01"
+                                                        for k, m, p in radio.sent)
+
+
+@pytest.mark.parametrize("row", ["K1", "K3", "K4"])
+def test_k_three_tries_then_the_gap_to_the_next_band(krig, row, tmp_path):
+    radio, run = krig
+    radio.swr_trips = 3
+    code, out = run(row, "--bands", "40m=7030000,20m=14050000")
+    assert code == 0 and "no match on 40m" in out, out
+    assert radio.keyups == 4 and radio.txl_hz == 14050000
+    gaps = [b - a for a, b in zip(radio.key_at, radio.key_at[1:])]
+    assert all(g < 30 for g in gaps[:2]) and gaps[2] >= 30
+
+
+def test_k1_gap_between_steps_and_meter_checks(krig):
+    radio, run = krig
+    code, out = run("K1", "--max-step", "2")
+    assert code == 0, out
+    assert radio.keyups == 2 and radio.key_at[1] - radio.key_at[0] >= 30
+    radio.meter = 0.0
+    code, out = run("K1")
+    assert code == 1, out
+
+
+def test_link_guard_text_send_cw_only():
+    clear = U.frame(U.TEXT_SEND, 1, bytes([1, 2]))
+    assert U.link_guard(clear, False) == U.TEXT_SEND
+    assert U.link_guard(U.frame(U.TEXT_STATE_GET, 1, b"\x01"), False) == U.TEXT_STATE_GET
+    good = U.frame(U.TEXT_SEND, 1, bytes([1, 3]) + b"TEST TE")
+    assert U.link_guard(good, True, text=True) == U.TEXT_SEND
+    for f, tx, text in ((good, True, False),
+                        (U.frame(U.TEXT_SEND, 1, bytes([2, 3]) + b"TEST"), True, True),
+                        (U.frame(U.TEXT_SEND, 1, bytes([1, 1]) + b"TEST"), True, True),
+                        (U.frame(U.TEXT_SEND, 1, bytes([1, 3]) + b"CQ"), True, True),
+                        (U.frame(U.TEXT_SEND, 1, bytes([1, 3]) + b"T" * 41), True, True)):
+        with pytest.raises(U.Refused):
+            U.link_guard(f, tx, text=text)
+
+
+@pytest.mark.parametrize("wpm", [10, 15, 20, 25, 30, 40])
+def test_cw_text_keys_3_to_4_s(wpm):
+    text, secs = U.cw_text(wpm)
+    assert text and 3.0 <= secs <= 4.0 and abs(U.cw_units(text) * 1.2 / wpm - secs) < 1e-9
+    assert U.cw_units("TEST") == 21 and U.cw_text(2)[0] is None
