@@ -941,6 +941,7 @@ static void test_dead_keys(void)
     p = uk_panel(UK_P_USBA);
     CHECK(p->row[0].src == UK_SRC_SET && p->row[0].ctl == UK_SET_USB_FMT && p->row[0].hi == 1);
     CHECK(p->row[1].src == UK_SRC_SET && p->row[1].ctl == UK_SET_LINE_IN);
+    CHECK(strcmp(p->row[1].label, "Line in gain") == 0);   /* settings-app-fix: USB TX takes the computer's level (usb-gain-fix) */
     p = uk_panel(UK_P_AF);
     CHECK(p->row[1].src == UK_SRC_SET && p->row[1].ctl == UK_SET_LINE_OUT);
     CHECK(uk_set_key(UK_SET_LINE_OUT) == 372 && uk_set_key(UK_SET_BURST) == 303);

@@ -93,9 +93,10 @@ static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
     [UK_P_CTCSS] = { "CTCSS", UK_SPLIT, 3, {
         NUM("TX tone", "", 0, 56, 1, 0, MENU, UK_MENU_TONE_TX), NUM("RX tone", "", 0, 56, 1, 0, MENU, UK_MENU_TONE_RX),
         OPT("Tone burst", o_burst, 0, SET, UK_SET_BURST) } },
-    /* dead-keys: RF held, the stock's USB or SDR; the TX gain from USB is the line in gain (Settings 79) */
+    /* dead-keys: RF held, the stock's USB or SDR; the line in jack's gain (Settings 79): since usb-gain-fix USB TX
+     * takes the computer's level, so the row is the line in gain alone (settings-app-fix) */
     [UK_P_USBA] = { "USB audio", UK_RF, 2, {
-        OPT("Format", o_usbfmt, 0, SET, UK_SET_USB_FMT), NUM("USB/line in gain", "", 3, 31, 1, 3, SET, UK_SET_LINE_IN) } },
+        OPT("Format", o_usbfmt, 0, SET, UK_SET_USB_FMT), NUM("Line in gain", "", 3, 31, 1, 3, SET, UK_SET_LINE_IN) } },
     /* dead-keys: R/X held, the stock's RIT and XIT offsets (value x 20 Hz, -60..60) */
     [UK_P_RIT] = { "RIT and XIT", UK_RX, 2, {
         NUM("RIT", " Hz", -1200, 1200, 20, 0, RXO, UK_RXO_RIT), NUM("XIT", " Hz", -1200, 1200, 20, 0, RXO, UK_RXO_XIT) } },
