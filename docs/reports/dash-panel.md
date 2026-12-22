@@ -4,10 +4,8 @@ Brief `dash-panel` (22 Dec 2026); design `docs/app-dashboard.md` § 2, § 8 job 
 `origin/dash-cw-pictures` at 256694eb (#282). No radio, no firmware build.
 
 ## Merges (carried until #81 and #99 merge)
-- 974dc7db: `origin/app-panel-model` (#81, f66e2923, 17 commits), two conflicts. `tools/layout-check.js` header:
-  kept the dashboard's usage line (`timeout 480`, `--size`) and added #81's sentence on the demo settings.
-  `web/index.html` script list: kept both `screen.js` and `settings-table.js`.
-- 0a9ac2f5: `origin/app-panel-pointer` (#99, b0af74f4, 10 commits), no conflicts.
+- 974dc7db: `origin/app-panel-model` (#81, f66e2923, 17 commits), two conflicts (layout-check header, script list),
+  both sides kept. 0a9ac2f5: `origin/app-panel-pointer` (#99, b0af74f4, 10 commits), no conflicts.
 
 ## Done (16d797aa)
 - `web/face.js` (new, no page code): `sides` (each `PANELS` block's side of the screen), `caption`, `Knob`.
@@ -35,15 +33,9 @@ Brief `dash-panel` (22 Dec 2026); design `docs/app-dashboard.md` § 2, § 8 job 
 - `#face` is a `div` with `role="group"`, not a `section`: `nav.test.js` puts every section in a view.
 
 ## Tests (on 16d797aa)
-- `web/test/face.test.js` (new) 10 of 10: each of the 22 linked keys sends what `Panel.press` sends; dashed keys;
-  captions; the knob by drag, wheel and keys; no table. PTT runs app.js's own `stopFirst`, `pressPtt`, `releasePtt`
-  and `bindPtt` from its text: refused without control, a stop while another send is on, no right click.
-- With `panel`, `panel-buttons`, `screen`, `txstop`, `pages`, `shell`, `nav`, `menu`, `settings`, `strip`: 96 of 96.
-- Before the fix: not run on the base (it needs `face.js`, new here).
-- Not run, heavy, a merge check running at 04:36 UTC. In `~/Work/pmr171-wt/dash-panel`:
-  `tools/capped.sh timeout 480 node tools/layout-check.js` and `timeout 150 node tools/web-smoke.js OUTDIR`.
-  The fit at the four sizes is not checked. From the CSS values, not measured: at 1280x800 with the side list open
-  the screen column is about 264 px wide, which may fail it.
+- `web/test/face.test.js` (new) 10 of 10: the 22 linked keys send what `Panel.press` sends; dashed keys; captions;
+  the knob; no table; PTT on app.js's own handlers. With the panel, screen, stop, nav, menu and settings tests 96 of
+  96. Not run on the base (it needs `face.js`). layout-check and web-smoke: Round 3, below.
 
 ## For the next review (not changed here)
 - Space on a focused panel key also reaches the page's Space-is-PTT handler (`app.js` keydown), as in the Front
@@ -54,5 +46,14 @@ Brief `dash-panel` (22 Dec 2026); design `docs/app-dashboard.md` § 2, § 8 job 
 ## Docs now out of date
 `docs/app-dashboard.md` § 8: the Front panel row and job 3 are done here. Device steps: none.
 
-## Next
-The coordinator runs the two commands above; the owner decides on #81 and #99, which this branch carries.
+## Round 3 (brief dash-panel-3, 22 Dec 2026: #285's layout-check and web-smoke failures)
+- 1eb9da27: merged `origin/batch3-web` (#297, 912795f4, 19 commits), six conflicts: kept this branch's FT8, JS8 and
+  `#face` code (the stop's true or false, question 39); `tools/layout-check.js` took #297's two SCREEN lines.
+- 6ccff6fd: 146 "select under 44 px": the page was wrong (`#set-tree select.choice`'s 40 px beat the touch rule), now
+  44 px with touch. web-smoke counts the demo's own list (`DemoRadio.menuList()`, from `web/settings-table.js`: 313),
+  not 68. Panel key: the smoke step was wrong: off a phone the keys are in `#face`, not `#pn-keys`; it takes either.
+- 922eb9d5: the SCREEN check, live after #297, failed 4 cases on 6ccff6fd: at 820x1180 (keys under the screen) the
+  scope was 191 px under a 217 px strip. Rows now scope 3fr, column 2fr; dd1a6af7's 14rem floor overflowed 1366x768
+  at 24 px (8 cases) and is replaced. "393 > 387" at 1280x800: not seen on 6ccff6fd or after; cause not known.
+- Runs on 922eb9d5: layout-check four sizes pass (190 cases), default pass (266); web-smoke all passed; web/test 437/437.
+- Next: the coordinator's merge check on #285 after #297 merges; the owner decides on #81 and #99, which this branch carries.
