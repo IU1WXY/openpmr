@@ -35,7 +35,7 @@ function page() {
   const window = { Oproto: O, OprotoFt8: F, OprotoJs8: J, location: { hash: '' } };
   const ctx = vm.createContext({ window, document, getComputedStyle: () => ({ getPropertyValue: n => (n === '--paper' ? '#000000' : '#ffffff') }),
     setTimeout, clearTimeout });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js8-ui.js'), 'utf8'), ctx);
+  for (const f of ['txstop.js', 'js8-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);   // dash-all: nav-stop's hub first
   const $ = id => document.getElementById(id);
   return { $, window, puts };
 }
@@ -96,7 +96,7 @@ test('each box fills from the demo: radio line, Heard, Traffic, band activity, S
   assert.equal(p.$('js8-text').value, '#CHECKIN S:GOOD L:FN00 N:');
   p.$('js8-text').value += 'TEST'; await p.$('js8-send').onclick(); await flush();
   assert.equal(p.radio.js8tx.text, '@XNET #CHECKIN S:GOOD L:FN00 N:TEST', 'To and the line, sent');
-  p.$('js8-stop').onclick(); await flush();
+  p.window.pmrTxStop.stop(); await flush();
 });
 
 test('the Traffic tabs filter: all, each @group, each #tag', async () => {
@@ -121,7 +121,7 @@ test('the Traffic tabs filter: all, each @group, each #tag', async () => {
   assert.ok(has(items(p, 'js8-traffic').find(li => /X6FAKE/.test(who(li))), 'cq'));
 });
 
-test('an incomplete message is marked and Ask again sends AGN? to its sender', async () => {
+test('an incomplete message is marked; Ask again fills in AGN? to its sender, and Send sends it', async () => {
   const p = await start();
   p.s.emit('js8msg', msg({ from: 'X2TEST', to: '@XNET', flags: O.Js8Flag.LOST, text: 'NET STARTS 1800Z ON THIS FREQ' }));
   p.s.emit('js8msg', msg({ from: 'X5TEST', to: '@XNET', text: 'COMPLETE LINE' }));
@@ -133,9 +133,13 @@ test('an incomplete message is marked and Ask again sends AGN? to its sender', a
   const b = miss.children[0];
   assert.equal(b._t, 'Ask again (AGN?)'); assert.equal(b.disabled, false);
   assert.doesNotMatch(txt(lost), /frame lost/, 'said once, on the Ask again line');
-  await b.onclick(); await flush();
-  assert.equal(p.radio.js8tx.text, 'X2TEST AGN?');
-  p.$('js8-stop').onclick(); await flush();
+  const before = p.radio.js8tx.text;
+  await b.onclick(); await flush();   // question 39: a tap only fills in
+  assert.equal(p.radio.js8tx.text, before, 'nothing sent by a tap');
+  assert.deepEqual([p.$('js8-to').value, p.$('js8-text').value], ['X2TEST', 'AGN?']);
+  await p.$('js8-send').onclick(); await flush();
+  assert.equal(p.radio.js8tx.text, 'X2TEST AGN?', 'Send sends it');
+  p.window.pmrTxStop.stop(); await flush();
 });
 
 test('Auto replies are off by default and AUTO shows only while on', async () => {
@@ -146,6 +150,12 @@ test('Auto replies are off by default and AUTO shows only while on', async () =>
   assert.equal(p.$('js8-autoflag').hidden, false); assert.ok(p.radio.js8.auto > 0);
   p.$('js8-auto').checked = false; await p.$('js8-auto').onchange(); await flush();
   assert.equal(p.$('js8-autoflag').hidden, true); assert.equal(p.radio.js8.auto, 0);
+  p.$('js8-auto').checked = true; await p.$('js8-auto').onchange(); await flush();
+  assert.ok(p.radio.js8.auto > 0);
+  assert.equal(p.window.pmrTxStop.sending(), false, 'nothing sending: auto replies alone');
+  p.window.pmrTxStop.stop(); await flush();   // question 39: the one stop turns automatic replies off too
+  assert.equal(p.radio.js8.auto, 0, 'the radio\'s automatic replies off');
+  assert.equal(p.$('js8-auto').checked, false); assert.equal(p.$('js8-autoflag').hidden, true);
   p.window.pmrViews.connected(p.s); await flush();
   assert.equal(p.$('js8-auto').checked, false, 'off again on each connect');
 });

@@ -130,8 +130,10 @@
     if (lost) {
       const miss = el('span', 'miss', 'Incomplete: a frame was lost. '), b = el('button', 'agn', 'Ask again (AGN?)');
       b.disabled = !(canSend() && control() && m.from);
-      b.setAttribute('aria-label', 'Ask ' + (m.from || 'the sender') + ' again: sends ' + m.from + ' AGN?');
-      b.onclick = () => sendLine(m.from + ' AGN?', 'Asking ' + m.from + ' to send it again.');
+      b.setAttribute('aria-label', 'Ask ' + (m.from || 'the sender') + ' again: fills in ' + m.from + ' AGN?, Send sends it');
+      b.onclick = () => {   // a tap only fills in the call and the reply; Send sends it (the owner, question 39)
+        $('js8-to').value = m.from; toChanged(); $('js8-text').value = 'AGN?'; say('Ready: ' + m.from + ' AGN? Send sends it.');
+      };
       miss.append(b); li.append(miss);
     }
     return li;
@@ -198,7 +200,7 @@
   function autoBox(on) { $('js8-auto').checked = on; $('js8-autoflag').hidden = !on; }
   // the toggle and AUTO as the radio reports them; a radio before js8-auto-bit reports 0, so its toggle stays the page's
   function showAuto(f) { const b = J.autoBits(f); if (b) autoKnown = true; if (b || autoKnown) autoBox(b > 0); }
-  function showTx(f) { tx = f; showAuto(f); sayTx(J.txLine(f)); $('js8-stop').classList.toggle('on', f.run !== 0); drawLine(); tick(); }
+  function showTx(f) { tx = f; showAuto(f); sayTx(J.txLine(f)); window.pmrTxStop.report('js8', f.run !== 0); drawLine(); tick(); }
   async function start(action, text, what) {
     if (!control()) { sayTx('Take control of the radio first.'); return; }
     try { showTx(await J.send(session, action, $('js8-hz').value, text)); if (what) say(what); } catch (e) { sayTx(e.message); }
@@ -228,7 +230,12 @@
   $('js8-checkin').onclick = () => fill('checkin');
   $('js8-sitrep').onclick = () => fill('sitrep');
   $('js8-pos').onclick = () => fill('pos');
-  $('js8-stop').onclick = () => { if (session && J.stop(session) >= 0) sayTx('Stop sent.'); };   // one click, waits on nothing
+  window.pmrTxStop.source('js8', () => { if (!session || J.stop(session) < 0) return false; sayTx('Stop sent.'); return true; });   // the one stop: JS8_TX confirms it
+  window.pmrTxStop.also(() => {   // the one stop turns automatic replies off too (the owner, question 39, 22 Dec 2026)
+    if (!session || !session.connected) return;
+    $('js8-auto').checked = false; $('js8-autoflag').hidden = true;
+    J.setAuto(session, false).then(showTx, e => sayTx('Automatic replies may still be on: ' + e.message));
+  });
   $('js8-auto').onchange = async () => {
     const on = $('js8-auto').checked;
     try {
@@ -279,7 +286,6 @@
     $('js8-sendbox').hidden = !can;
     for (const id of ['js8-text', 'js8-hz']) $(id).disabled = !can;
     for (const id of ['js8-send', 'js8-hb', 'js8-cq', 'js8-snrq', 'js8-checkin', 'js8-sitrep', 'js8-pos', 'js8-auto']) $(id).disabled = !(can && control());
-    $('js8-stop').disabled = !can;   // no control needed: a refusal never blocks a stop
     drawLine(); drawTraffic(); drawHeard();
   }
   function showCtl(f) {
@@ -327,7 +333,7 @@
       if (s.has(O.Cap.JS8)) ask();   // listen-only too: it starts the decodes coming
       F.readStation(s).then(st => { if (session === s) station(st); });
     },
-    closed() { if (views.closed) views.closed(); session = null; enable(); say('Not connected. The lists stay until you clear them.'); },
+    closed() { if (views.closed) views.closed(); session = null; window.pmrTxStop.report('js8', false); enable(); say('Not connected. The lists stay until you clear them.'); },
   });
   toChanged(); marks(); drawTraffic(); drawHeard();
 })();
