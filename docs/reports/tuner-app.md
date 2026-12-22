@@ -60,3 +60,8 @@ The desktop and phone app (`app/`, Tauri) loads `web/` as is (`app/tauri.conf.js
 - f004e944: merged `origin/tuner-stock-search` (#38's head d4acead0), no conflicts; #35 now holds #38 and merges after it.
 - eaaf384c: the app knows tune end 17 (`TUN_RES_BYPASS_OK`, "Bypass within limit"): it reads in words and, as the firmware's `failed = 0` there, clears a failed T, which shows On. Before, a failed T held after a good tune that ended 17. Test: `web/test/tuner.test.js` "end 17 ..." (would fail before the fix: failed held) and the ENDS count, 17 to 18. `node --test web/test/tuner.test.js`: 10 of 10 pass on eaaf384c.
 - `docs/protocol.md` TUNER_STATE: end reason 17 listed.
+
+## Batch carry (22 Dec 2026)
+- 0d8e8a71: #285 merged in (conflicts: `settings-ui.js` takes #285's `connected()` and keeps this branch's `f.flags & O.SF.PUSHED` filter; `link.js` drops this branch's duplicate `case T.TUNER_STATE`), then #292 #272 #250 #284 #78 with no conflicts, as the later pull request takes the earlier one's head. Web tests 486 of 486 on it.
+- Dry run on base 3155ab50 (22 Dec 2026): batches 2 and 3, then #260 #277 #208 #214 #66 (145b00eb) #233 #102 #35 #27 #74 (b49d1b3f), each merged on the one before: 48 in, none left out (tree 3902e2bf).
+- This push needs Aram's approval again.
