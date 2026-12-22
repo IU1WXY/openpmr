@@ -917,7 +917,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         uint16_t *p = Pmr171EepromCal_PwrPoint(pt_slot, (uint8_t)(pt_point - 1u));
         const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT);
         if (p && !pt_edit_on) { pwrtab_edit_open(&pt_edit, *p); pt_edit_on = 1u; }
-        const int r = p ? pwrtab_edit_set(m, &pt_edit, row == ST_R_PT_STEP ? PWRTAB_EDIT_STEP : PWRTAB_EDIT_DW, (uint16_t)v) : -1;
+        const int r = p ? pwrtab_edit_set(m, pmr171_board.a, &pt_edit, row == ST_R_PT_STEP ? PWRTAB_EDIT_STEP : PWRTAB_EDIT_DW, (uint16_t)v) : -1;
         if (r < 0) { refused = "No power table on this band"; return 1; }
         break;                        /* #66 blocking 2: stored only by Save point (UA_A_ACT) */
     }
@@ -1168,7 +1168,7 @@ static int pt_save(const char **msg)
 {
     uint16_t *p = Pmr171EepromCal_PwrPoint(pt_slot, (uint8_t)(pt_point - 1u));
     const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT);
-    const int r = pwrtab_point_save(m, &pt_edit, pt_edit_on, ts.txrx_mode == TRX_MODE_TX || ts.ptt_req, p);
+    const int r = pwrtab_point_save(m, pmr171_board.a, &pt_edit, pt_edit_on, ts.txrx_mode == TRX_MODE_TX || ts.ptt_req, p);
     if (r == PWRTAB_SAVE_DONE) pt_edit_on = 0u;
     *msg = r == PWRTAB_SAVE_BUSY ? busy : r == PWRTAB_SAVE_NONE ? m_ptnone : r == PWRTAB_SAVE_SAME ? m_ptsame
          : r == PWRTAB_SAVE_DONE ? m_ptsaved : m_ptwatts;

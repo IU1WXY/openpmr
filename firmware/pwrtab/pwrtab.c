@@ -24,7 +24,8 @@ static const pwrtab_model_t models[] = {
     { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, eepromcal_hfp_row_ids, 880u, 1u,
       (uint8_t)EEPROMCAL_POWER_STEPS, 10u, 500u, 20u, 1072u,
       { [PWRTAB_K_STEADY] = 10000u, [PWRTAB_K_SSB] = 8438u, [PWRTAB_K_AM] = 10000u,
-        [PWRTAB_K_CW] = 8750u, [PWRTAB_K_DIGI] = 8438u, [PWRTAB_K_TUNE] = 8438u },
+        [PWRTAB_K_CW] = 8750u, [PWRTAB_K_DIGI] = 8438u, [PWRTAB_K_TUNE] = 8438u,
+        [PWRTAB_K_FM] = 10000u, [PWRTAB_K_FM_TUNE] = 8438u },
       200u, 1u },
 };
 
@@ -138,9 +139,21 @@ int pwrtab_unpack(uint16_t v, uint8_t *step, uint16_t *dw)
     return 1;
 }
 
-int pwrtab_set_step(const pwrtab_model_t *m, uint16_t *v, uint8_t step)
+uint8_t pwrtab_steps(const pwrtab_model_t *m, uint8_t variant)
 {
-    if (!m || !v || step > m->steps)
+    (void)variant;
+    return m ? m->steps : 0u;
+}
+
+uint8_t pwrtab_kind_top(uint8_t model, uint8_t variant, pwrtab_kind_t kind)
+{
+    (void)kind;
+    return pwrtab_steps(pwrtab_model(model, variant), variant);
+}
+
+int pwrtab_set_step(const pwrtab_model_t *m, uint8_t variant, uint16_t *v, uint8_t step)
+{
+    if (!m || !v || step > pwrtab_steps(m, variant))
         return -1;
     const uint16_t dw = *v == 0xFFFFu ? 0u : (uint16_t)(*v & PWRTAB_DW_MASK);
     *v = (uint16_t)((unsigned)step << PWRTAB_STEP_SHIFT | dw);
@@ -166,12 +179,12 @@ void pwrtab_edit_open(pwrtab_edit_t *e, uint16_t v)
     (void)pwrtab_unpack(v, &e->step, &e->dw);
 }
 
-int pwrtab_edit_set(const pwrtab_model_t *m, pwrtab_edit_t *e, uint8_t half, uint16_t val)
+int pwrtab_edit_set(const pwrtab_model_t *m, uint8_t variant, pwrtab_edit_t *e, uint8_t half, uint16_t val)
 {
     if (!m || !e)
         return -1;
     if (half == PWRTAB_EDIT_STEP) {
-        if (val > m->steps)
+        if (val > pwrtab_steps(m, variant))
             return -1;
         e->step = (uint8_t)val;             /* 0: the point empties at its save */
     } else if (half == PWRTAB_EDIT_DW) {
@@ -185,9 +198,9 @@ int pwrtab_edit_set(const pwrtab_model_t *m, pwrtab_edit_t *e, uint8_t half, uin
     return 0;
 }
 
-int pwrtab_edit_save(const pwrtab_model_t *m, pwrtab_edit_t *e, uint16_t *store)
+int pwrtab_edit_save(const pwrtab_model_t *m, uint8_t variant, pwrtab_edit_t *e, uint16_t *store)
 {
-    if (!m || !e || !store || e->step > m->steps || e->dw > PWRTAB_DW_MAX)
+    if (!m || !e || !store || e->step > pwrtab_steps(m, variant) || e->dw > PWRTAB_DW_MAX)
         return -1;
     if (e->step != 0u && e->dw == 0u)
         return -1;                          /* a step with no watts: nothing stored */
@@ -196,7 +209,7 @@ int pwrtab_edit_save(const pwrtab_model_t *m, pwrtab_edit_t *e, uint16_t *store)
     return 1;
 }
 
-int pwrtab_point_save(const pwrtab_model_t *m, pwrtab_edit_t *e, int edit_on, int tx_busy, uint16_t *store)
+int pwrtab_point_save(const pwrtab_model_t *m, uint8_t variant, pwrtab_edit_t *e, int edit_on, int tx_busy, uint16_t *store)
 {
     if (tx_busy)
         return PWRTAB_SAVE_BUSY;
@@ -204,10 +217,10 @@ int pwrtab_point_save(const pwrtab_model_t *m, pwrtab_edit_t *e, int edit_on, in
         return PWRTAB_SAVE_NONE;
     if (!edit_on)
         return PWRTAB_SAVE_SAME;
-    return pwrtab_edit_save(m, e, store) > 0 ? PWRTAB_SAVE_DONE : PWRTAB_SAVE_WATTS;
+    return pwrtab_edit_save(m, variant, e, store) > 0 ? PWRTAB_SAVE_DONE : PWRTAB_SAVE_WATTS;
 }
 
-void pwrtab_check(const pwrtab_model_t *m, const uint16_t pts[PWRTAB_POINTS], pwrtab_slot_t *out)
+void pwrtab_check(const pwrtab_model_t *m, uint8_t variant, const uint16_t pts[PWRTAB_POINTS], pwrtab_slot_t *out)
 {
     if (!out)
         return;
@@ -224,7 +237,7 @@ void pwrtab_check(const pwrtab_model_t *m, const uint16_t pts[PWRTAB_POINTS], pw
         uint16_t dw;
         if (!pwrtab_unpack(pts[i], &st, &dw))
             continue;
-        if (st > m->steps) {
+        if (st > pwrtab_steps(m, variant)) {
             out->st = PWRTAB_BADARG;
             return;
         }
@@ -328,7 +341,7 @@ pwrtab_status_t pwrtab_drive(uint8_t model, uint8_t variant, const eepromcal_hfp
             || (unsigned)kind >= (unsigned)PWRTAB_KINDS)
         return out->st = PWRTAB_BADARG;
     pwrtab_slot_t c;
-    pwrtab_check(m, pts, &c);
+    pwrtab_check(m, variant, pts, &c);
     if (c.st == PWRTAB_FALLING || c.st == PWRTAB_BADARG)
         return out->st = c.st;
     float s;
