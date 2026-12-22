@@ -191,11 +191,22 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 #sweep-plot { width: 100%; max-width: 720px; height: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
 #sweep-saved { list-style: none; padding: 0; } .sweep-swatch { display: inline-block; width: 18px; border-top: 3px dashed; vertical-align: middle; }
 @media (max-width: 30rem) { main { padding: var(--s3); } .meters th, .meters td { padding-right: var(--s2); } .meters td { font-size: 0.95rem; } }
-#pn-keys { display: grid; grid-template-columns: repeat(6, minmax(3.5rem, 1fr)); gap: var(--s2); max-width: 32rem; margin-bottom: var(--s2); }
-#pn-keys button { min-height: 44px; }
+#pn-keys { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s4); margin-bottom: var(--s2); }
+#pn-keys .pn-group { display: grid; gap: var(--s2); align-content: start; }
+#pn-keys .pn-row { display: grid; grid-template-columns: repeat(3, minmax(3.5rem, 5rem)); gap: var(--s2); }
+#pn-keys button { min-height: 44px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#pn-keys button.pn-none { border-style: dashed; color: var(--muted); cursor: help; }
 #set-tree td { padding: var(--s1) var(--s3) var(--s1) 0; vertical-align: middle; }
 #set-tree tr.dim { opacity: 0.65; }
 #set-tree input.num { width: 6rem; }
+#set-tree select.choice { max-width: 12rem; min-height: 40px; }
+@media (max-width: 30rem) {   /* A-9: on a phone a row's control goes under its name and value */
+  #set-tree table, #set-tree tbody { display: block; }
+  #set-tree tr:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
+  #set-tree td { padding: 0; }
+  #set-tree td:last-child { flex-basis: 100%; }
+  #set-tree select.choice { max-width: 100%; }
+}
 .tx-mark { font-weight: 700; }
 #ft8-send input { text-transform: uppercase; }
 .dec-rec { border-top: 1px solid var(--line); padding: var(--s2) 0; }
@@ -397,6 +408,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 @media (min-width: 40.0625rem) and (pointer: coarse) {
   button, select, input:not([type=checkbox], [type=radio]), label.button-like, summary { min-height: 44px; }
   button, select { min-width: 44px; }
+  #set-tree select.choice { min-height: 44px; }   /* over the 40 px above, which outweighs the plain select rule */
   #strip .lab select, #strip .lab input, #strip .tune button, #strip #freq, body.held #ctl button { min-height: 44px; }
   #strip .tune button { width: 44px; }
   .nav-list h3 a, .nav-list .items a { display: flex; align-items: center; min-height: 44px; }
@@ -452,6 +464,54 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 @media (min-width: 40.0625rem) and (pointer: coarse) {
   .subtabs a, #strip .sheet-btns button { min-height: 44px; }
   .subtabs a { min-width: 44px; justify-content: center; }
+}
+/* dash-panel: the front panel around the screen (docs/app-dashboard.md § 2, § 8 job 3; face.js, settings-ui.js). Off a
+   phone, on Radio and Operate › Front panel, the blocks of settings.js PANELS sit left and right of the screen in
+   landscape, the knob with the right block, and side by side under the screen in portrait and in a landscape window
+   under 64rem. Keys with no link id are dashed; PTT is in the transmit colour. Under 40rem none of this shows: the Front
+   panel view keeps its keys, as before. */
+#face { display: none; }
+@media (min-width: 40.0625rem) {
+  #face { --key: clamp(2.75rem, min(6.5vh, 3.4vw), 4.5rem); }
+  body:is([data-view="operate/receive"], [data-view="operate/panel"]):not([data-page="on"]) #face { display: contents; }
+  body:is([data-view="operate/receive"], [data-view="operate/panel"]):not([data-page="on"]) main.shell {
+    grid-template-columns: var(--side-w) auto minmax(0, 1fr) auto minmax(18rem, 24rem); grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas: "dash dash dash dash dash" "side keysl strip keysr col" "side keysl scope keysr col"; }
+  #face-l, #face-r { display: flex; align-items: center; gap: var(--s3); min-height: 0; padding: var(--s2); }
+  #face-l { grid-area: keysl; }
+  #face-r { grid-area: keysr; }
+  #face-l:empty, #face-r:empty { display: none; }
+  #face .pn-group { display: grid; grid-template-columns: repeat(var(--cols, 3), var(--key)); grid-auto-rows: var(--key); gap: var(--s2); }
+  #face .pn-row { display: contents; }
+  #face button { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; min-height: 0; padding: 0;
+    border-radius: 8px; border-bottom-width: 3px; font: 650 0.875rem/1.1 var(--sans); white-space: nowrap; }
+  #face button .pn-cap { font: 400 0.6875rem/1.1 var(--sans); color: var(--muted); }
+  #face button.pn-digit { font: 600 1.125rem var(--mono); }
+  #face button.pn-none { border-style: dashed; border-bottom-width: 1px; color: var(--muted); cursor: help; }
+  #face button.pn-ptt { color: var(--tx); border-color: var(--tx); }
+  #face button.pn-ptt.on { background: var(--tx); color: var(--paper); }
+  #face .pn-knob { display: flex; flex-direction: column; align-items: center; gap: var(--s1); width: calc(var(--key) * 2 + var(--s2)); }
+  #face .pn-ring { --turn: 0deg; width: calc(var(--key) * 2); aspect-ratio: 1; box-sizing: border-box; padding: 14%; border-radius: 50%; border: 2px solid var(--line);
+    background: repeating-conic-gradient(var(--panel) 0 4deg, var(--line) 4deg 6deg); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #face .pn-ring:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #face .pn-ring > button { position: relative; width: 100%; height: 100%; border-radius: 50%; border-bottom-width: 1px; font-size: 0; }
+  #face .pn-ring > button::after { content: ""; position: absolute; left: 50%; top: 50%; width: 22%; aspect-ratio: 1; border-radius: 50%; background: var(--paper);
+    box-shadow: inset 0 2px 3px rgb(0 0 0 / 0.3); transform: translate(-50%, -50%) rotate(var(--turn)) translateY(-150%); }
+  #face .pn-knobcap { margin: 0; font-size: 0.8125rem; color: var(--muted); text-align: center; }
+  #face-why { margin: 0; max-height: 3.9em; overflow: hidden; font-size: 0.75rem; line-height: 1.3; color: var(--muted); text-align: center; }
+  #face .pn-none-line { max-width: 10rem; margin: 0; font-size: 0.875rem; color: var(--muted); }
+  #pn-turn { display: none; }
+}
+@media (min-width: 40.0625rem) and (max-width: 64rem) and (orientation: landscape), (min-width: 40.0625rem) and (orientation: portrait) {
+  #face { --key: clamp(2.75rem, min(5vh, 6vw), 4rem); }
+  body:is([data-view="operate/receive"], [data-view="operate/panel"]):not([data-page="on"]) #face { grid-area: face; display: flex; justify-content: center;
+    gap: var(--s5); min-height: 0; }
+  body:is([data-view="operate/receive"], [data-view="operate/panel"]):not([data-page="on"]) main.shell {
+    grid-template-columns: var(--side-n) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 3fr) auto minmax(0, 2fr);
+    grid-template-areas: "dash dash" "strip strip" "scope scope" "face face" "side col"; }
+  /* 3fr and 2fr, not the frame's 2fr and 3fr: with the keys' row taken out of them, the scope fell to 191 px under a
+     217 px strip at 820x1180, under half the screen box (layout-check's dash-screen rule) */
+  #face-l, #face-r { padding: var(--s2) 0; }
 }
 /* dash-ft8: the FT8 and FT4 dashboard (docs/app-dashboard.md § 4, docs/design/app-dashboard/ft8.html), after WSJT-X's
    main window: a radio line, Band activity, RX frequency, Send, and an audio waterfall from 0 to 3000 Hz. Off a phone
@@ -847,6 +907,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   </div>
   <div class="scale"><span id="lo"></span><span id="span"></span><span id="hi"></span></div>
 </section>
+<div id="face" role="group" aria-label="Front panel: the radio's keys around the screen"><div id="face-l"></div><div id="face-r"></div></div>
 
 <div class="col">
 <section id="tune-link" class="notice" hidden aria-label="Tune link">
@@ -1025,7 +1086,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <h2>Front panel</h2>
   <p id="pn-why" role="status" aria-live="polite">The radio's keys. Click to press one; hold a button to hold the key. Needs control.</p>
   <div id="pn-keys"></div>
-  <div class="row"><button id="pn-ccw" disabled>Tune down a step</button> <button id="pn-cw" disabled>Tune up a step</button></div>
+  <div class="row" id="pn-turn" hidden><button id="pn-ccw" disabled>Tune down a step</button> <button id="pn-cw" disabled>Tune up a step</button></div>
 </section>
 </div>
 
@@ -1676,6 +1737,8 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="contest.js"></script>
 <script src="strip.js"></script>
 <script src="screen.js"></script>
+<script src="face.js"></script>
+<script src="settings-table.js"></script>
 <script src="demo.js"></script>
 <script src="txstop.js"></script>
 <script src="app.js"></script>

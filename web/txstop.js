@@ -139,17 +139,20 @@
   }
 
   // the page's keys for the one stop, ahead of every other key handler (capture phase): Esc stops from anywhere, a text
-  // box included; Space or Enter on the transmit button only ever stops what sends, and never keys PTT.
-  // act: { stop() the one stop, stopFirst() a stop if anything other than held PTT sends }
+  // box included; Space or Enter on the transmit button, or on a PTT key added later (the front panel's), only ever stops
+  // what sends, and never keys PTT.
+  // act: { stop() the one stop, stopFirst() a stop if anything other than held PTT sends }; returns { add(key) }
   function keys(doc, button, act) {
+    const buttons = new WeakSet([button]);   // a panel key redrawn away goes with its button
     doc.addEventListener('keydown', e => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Escape') { act.stop(); return; }
-      if (e.target === button && (e.key === ' ' || e.key === 'Enter')) {
+      if (buttons.has(e.target) && (e.key === ' ' || e.key === 'Enter')) {
         e.preventDefault(); e.stopPropagation();
         if (!e.repeat) act.stopFirst();
       }
     }, true);
+    return { add(key) { buttons.add(key); } };
   }
 
   // Space keys PTT only from the page itself: never while a button, a key (role or tabindex), a link or a form control

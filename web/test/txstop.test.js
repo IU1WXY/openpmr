@@ -277,3 +277,26 @@ test('FT8, JS8 and SSTV panels: the radio\'s report names the source, the one st
     assert.equal(hub.take(), 'Sending ' + name + ' ended.', ev);
   }
 });
+
+// #285: the front panel's PTT key is a second transmit button: Space or Enter on it only stops, as on #ptt
+test('a PTT key added to the one stop\'s keys only stops on Space or Enter, never keys', () => {
+  let fn;
+  const doc = { addEventListener(t, f) { if (t === 'keydown') fn = f; } };
+  const ptt = { tagName: 'BUTTON' }, panel = { tagName: 'BUTTON' }, other = { tagName: 'BUTTON' }, acts = [];
+  const k = keys(doc, ptt, { stop: () => acts.push('stop'), stopFirst: () => acts.push('stopFirst') });
+  const ev = (key, target) => ({ key, target, prevented: false, stopped: false,
+    preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } });
+  acts.length = 0; let e = ev(' ', panel); fn(e);
+  assert.deepEqual(acts, [], 'not yet added: the key is the page\'s');
+  k.add(panel);
+  for (const key of [' ', 'Enter']) {
+    acts.length = 0; e = ev(key, panel); fn(e);
+    assert.deepEqual(acts, ['stopFirst'], key + ' on the panel key');
+    assert.ok(e.prevented && e.stopped, key + ' on the panel key never reaches the page\'s Space-for-PTT');
+  }
+  acts.length = 0; e = ev(' ', other); fn(e);
+  assert.deepEqual(acts, []); assert.equal(e.prevented, false, 'another button keeps its own Space');
+  const app = read('app.js');
+  assert.match(app, /function bindPtt\(b\) \{\n    pttKeys\.add\(b\);/, 'every key bindPtt binds, #ptt and the panel\'s, is added');
+  assert.ok(app.indexOf('const pttKeys = PmrTxStop.keys(') < app.indexOf('bindPtt(ui.ptt);'), 'the keys exist before the first bind');
+});

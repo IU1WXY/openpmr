@@ -12,7 +12,8 @@
 // above the strip and inside the screen, leaves Hold to transmit uncovered, and closes on Esc and on a tap outside, but
 // not on Esc while keyed; keyed (Hold to transmit's aria-pressed set by hand, nothing sent), the strip shows Forward and
 // SWR in place of Signal. The columns scroll inside the shell, so each is scrolled to its foot. A page without views
-// (before nav-shell) counts as one view. Failures in KNOWN are listed and allowed, each with the job that fixes it;
+// (before nav-shell) counts as one view. The demo radio's settings are read first, so their rows are in the Settings view.
+// Failures in KNOWN are listed and allowed, each with the job that fixes it;
 // any other fails the run. dash-frame: with touch, a target under 44 px (TARGETS), once per view in light.
 // Usage: timeout 480 node tools/layout-check.js [--page FILE] [--shots DIR] [--prefix NAME] [--list FILE] [--size WxH,...] [chromium]
 // Prints every failure, grouped by kind (numbers as #) with its count and its count per size, then one summary line;
@@ -33,9 +34,7 @@ if (shots) fs.mkdirSync(shots, { recursive: true });
 const prof = fs.mkdtempSync(path.join(base, 'lc-profile-'));
 
 // Known failures: "size text theme view: what" as a pattern, and the job that fixes it (docs/app-nav-design.md §6).
-const KNOWN = [
-  [/^390x844 (16|24)px \S+ operate\/panel: view wider inside \(\d+ > \d+: button, button\)$/, 'the front panel keys on a phone: review job 5'],
-];
+const KNOWN = [];
 
 // [width, height, mobile, touch, text sizes]: under 40rem (641 px at 16 px) the phone shell, its sheets and its taller strip.
 const SIZES = [[1366, 768, false, false, [16, 24]], [1920, 1080, false, false, [16]], [1280, 800, true, true, [16]],
@@ -130,12 +129,13 @@ const KEYED = `(() => {
 // dash-screen: the screen box off a phone, the strip above the scope (see the head of this file).
 const SCREEN = `(() => {
   const s = document.getElementById('strip'), c = document.querySelector('.scope-col'), sc = c && c.querySelector('.scope'), out = [];
+  if (!s || !s.getClientRects().length) return [];   // a page (dash-menu) or a dashboard of its own (dash-ft8 on): no screen to check
   if (!sc || !sc.getClientRects().length) return ['screen: scope not shown'];
   const a = s.getBoundingClientRect(), b = c.getBoundingClientRect(), box = b.bottom - a.top, h = sc.getBoundingClientRect().height, n = Math.round;
   if (Math.abs(b.top - a.bottom) > 1.5 || Math.abs(b.left - a.left) > 1.5 || Math.abs(b.width - a.width) > 1.5)
     out.push('screen not one box (strip x=' + n(a.left) + '-' + n(a.right) + ' y=' + n(a.top) + '-' + n(a.bottom) + ', scope x=' + n(b.left) + '-' + n(b.right) + ' y=' + n(b.top) + '-' + n(b.bottom) + ')');
   if (a.top < -0.5 || b.bottom > innerHeight + 0.5) out.push('screen past the window (y=' + n(a.top) + '-' + n(b.bottom) + ' of ' + innerHeight + ')');
-  if (h < box / 2 - 0.5) out.push('screen: scope ' + n(h) + ' px of the box\'s ' + n(box) + ', under half (strip ' + n(a.height) + ' px)');
+  if (h < box / 2 - 0.5) out.push('screen: scope ' + n(h) + ' px of the box\\'s ' + n(box) + ', under half (strip ' + n(a.height) + ' px)');
   return out;
 })()`;
 // dash-menu: off a phone, 'open' opens the menu with Menu and measures it (under the bar, inside the screen, 12 tiles,
@@ -251,6 +251,10 @@ const SHEET = (n, step) => `(() => {
   }
   if (errs.length) return finish(1, 'layout: FAIL script error: ' + errs[0].slice(0, 160));
   if (!held) return finish(1, 'layout: FAIL control not held in 15 s (no body.held)');
+  await evaluate(`document.getElementById('set-read') && document.getElementById('set-read').click()`);   // A-9: the settings rows' controls
+  let rows = 0;
+  for (let i = 0; i < 80 && !rows; i++) { await wait(250); rows = (await evaluate(`document.querySelectorAll('#set-tree tr[data-item]').length`)).value; }
+  if (!rows) return finish(1, 'layout: FAIL the demo radio\'s settings not read in 20 s');
   const views = (await evaluate(`window.PmrNav ? PmrNav.VIEWS.map(v => v.addr) : ['']`)).value || [''];
   const fails = [];
   let cases = 0;

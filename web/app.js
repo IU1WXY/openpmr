@@ -464,7 +464,9 @@
     startTicker();
     ui['ptt-why'].textContent = 'Asking the radio to transmit...';
   }
+  let pttHeld = null;   // the PTT key held now and its pointer ({ b, id }), until let go
   function releasePtt() {
+    pttHeld = null;
     if (session) session.pttOff();
     txHub.report('ptt', false);
   }
@@ -475,10 +477,25 @@
       ui['ptt-why'].textContent = p.reason ? 'Not transmitting: ' + O.PTT_REASONS[p.reason] + (p.txcheck ? ' (' + (O.TX_CHECKS[p.txcheck] || O.TX_CHECKS_MORE[p.txcheck] || 'check ' + p.txcheck) + ').' : '.') : 'Not transmitting.';
     }
   }
-  ui.ptt.addEventListener('pointerdown', e => { if (e.button !== 0) return; if (stopFirst()) { e.preventDefault(); return; } ui.ptt.setPointerCapture(e.pointerId); pressPtt(); e.preventDefault(); });
-  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) ui.ptt.addEventListener(ev, releasePtt);
-  ui.ptt.addEventListener('contextmenu', e => e.preventDefault());
-  PmrTxStop.keys(document, ui.ptt, { stop: oneStop, stopFirst });   // Esc from any box; Space or Enter here never keys
+  // Esc from any box; Space or Enter on #ptt or the panel's PTT key only ever stops what sends, and never keys
+  const pttKeys = PmrTxStop.keys(document, ui.ptt, { stop: oneStop, stopFirst });
+  // #ptt and the front panel's PTT key (settings-ui.js, by window.pmrPtt.bind) on the one path: the main button only; a
+  // press while another send is on is its stop; else the pointer is held and pressPtt asks, refused as it refuses.
+  function bindPtt(b) {
+    pttKeys.add(b);
+    b.addEventListener('pointerdown', e => { if (e.button !== 0) return; if (stopFirst()) { e.preventDefault(); return; } b.setPointerCapture(e.pointerId); pttHeld = { b, id: e.pointerId }; pressPtt(); e.preventDefault(); });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, releasePtt);
+    b.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  // A redraw (the 40rem change, a connect) takes the panel's keys out of the page: a held PTT key then gets no pointerup
+  // or capture loss of its own (the capture's loss goes to the page, the finger lifts over something else). So the panel
+  // lets go of a hold of its own PTT key before each redraw (window.pmrPtt.release, settings-ui.js drawPanel and every
+  // letGoAll), and the page lets go when the hold's pointer ends anywhere. #ptt is never redrawn: its hold stays.
+  function letGoPanelPtt() { if (pttHeld && pttHeld.b !== ui.ptt) releasePtt(); }
+  function pttPointerEnd(e) { if (pttHeld && e.pointerId === pttHeld.id) releasePtt(); }
+  bindPtt(ui.ptt);
+  window.pmrPtt = { bind: bindPtt, release: letGoPanelPtt };
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) document.addEventListener(ev, pttPointerEnd);
   window.addEventListener('blur', releasePtt);
   document.addEventListener('visibilitychange', () => { if (document.hidden) releasePtt(); });
 
