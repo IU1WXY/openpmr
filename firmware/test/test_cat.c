@@ -740,7 +740,9 @@ static void t_cat_mode(void)
     CHECK(cat_mode_applies(CAT_M_USB, 0, 0) == 1 && cat_mode_applies(CAT_M_LSB, 0, 0) == 1);
     CHECK(cat_mode_applies(CAT_M_USB, 1, 1) == 1);
     /* cat-modes (tx-review-7 item 4): AM applies with UHSDR's AM enable off, its default */
-    CHECK(cat_mode_applies(CAT_M_AM, 0, 1) == 1 && cat_mode_applies(CAT_M_CWR, 0, 1) == 0);
+    CHECK(cat_mode_applies(CAT_M_AM, 0, 1) == 1 && cat_mode_applies(CAT_M_CWR, 0, 1) == 1);
+    /* mode-hidden-cat (the owner, 22 Dec 2026): CW and DIGI hidden from the Mode key still apply */
+    CHECK(cat_mode_applies(CAT_M_CWR, 0, 0) == 1 && cat_mode_applies(CAT_M_DIGI, 0, 0) == 1);
     CHECK(cat_mode_applies(CAT_M_AM, 1, 0) == 1 && cat_mode_applies(CAT_M_DIGI, 1, 0) == 1);
     /* tx-vu-2: NFM at 7.165 MHz with "FM on Mode" off (its default): applies; without the FM path, not */
     CHECK(cat_mode_applies(CAT_M_NFM, 0, 1) == 1 && cat_mode_applies(CAT_M_NFM, 1, 1) == 1);
