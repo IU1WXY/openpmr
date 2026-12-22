@@ -690,6 +690,74 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   #txt[data-mode=aprs] .dec-aprs h3 { margin: 0; font-size: 1rem; }
   #txt .dec-stations { flex: 1 1 0; min-height: 0; max-height: none; overflow: auto; }
 }
+/* dash-cw-pictures: the CW and Pictures dashboards (docs/app-dashboard.md § 4). Each: a radio line, a tab switch,
+   the panes (today's sections, ids unchanged) and an audio waterfall from 0 to 3000 Hz. CW: decoded text and the send
+   queue beside the presets and the keyer; Koch practice as a tab. Pictures: SSTV and weather fax, each with the picture
+   coming in, the gallery and send. Off a phone the view takes the whole space under the bar and only the text, the
+   lists and the side boxes scroll, inside their boxes. Under 40rem it stays one column, as the phone shell. */
+.cp-lab { display: flex; align-items: center; gap: var(--s2); color: var(--muted); font-size: 0.875rem; margin: 0; }
+.cp-lab b { color: var(--ink); font-family: var(--mono); }
+.cp-rline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s1) var(--s3);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.cp-rline.sending { border-color: var(--tx); box-shadow: inset 4px 0 0 var(--tx); }
+.cp-f { font: 600 1.5rem/1 var(--mono); }
+.cp-tabs { display: flex; gap: 2px; padding: 0 var(--s2); border-bottom: 1px solid var(--line); overflow-x: auto; }
+.cp-tabs button { background: none; color: inherit; border: 0; border-radius: 0; border-bottom: 3px solid transparent; white-space: nowrap; margin: 0; }
+.cp-tabs button[aria-selected=true] { border-bottom-color: var(--accent); font-weight: 650; }
+.cp-state { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.cpd .cp-pane { display: none; flex-direction: column; gap: var(--s2); min-height: 0; min-width: 0; margin: 0; padding: var(--s2) var(--s3);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.cpd .cp-pane h3 { margin: 0; font-size: 1rem; }
+.cpd .cp-pane p, .cpd .cp-pane .controls { margin: 0; }
+#cwd[data-tab=cw] #cw, #cwd[data-tab=cw] #cw-side, #cwd[data-tab=koch] #koch { display: flex; }
+#pic[data-mode=sstv] #sstv, #pic[data-mode=wefax] #wefax { display: grid; gap: var(--s3); }
+#pic[data-mode=sstv] #sstv[hidden] ~ #pic-off, #pic[data-mode=wefax] #wefax[hidden] ~ #pic-off { display: block; }
+.cpd .cp-pane[hidden] { display: none !important; }
+.picd-box { display: flex; flex-direction: column; gap: var(--s2); min-height: 0; min-width: 0; }
+.picd-frame { position: relative; min-width: 0; }
+.picd-frame canvas { display: block; width: 100%; height: auto; background: #000; }
+.picd-gallery { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: var(--s2); align-content: start; }
+.picd-gallery li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); font-size: 0.875rem; }
+.picd-gallery canvas { width: 100%; height: auto; background: #000; }
+.cp-wf { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 7rem; background: var(--paper);
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-height: 0; }
+.cp-wf canvas { width: 100%; height: 100%; min-height: 0; display: block; }
+.cp-scale { display: flex; justify-content: space-between; padding: 2px var(--s3); font: 0.75rem var(--mono); color: var(--muted); border-top: 1px solid var(--line); }
+@media (min-width: 40.0625rem) {
+  body[data-view="operate/cw"] main.shell, body[data-view="digital/pictures"] main.shell { grid-template-columns: var(--side-w) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "dash dash" "side col"; }
+  body[data-view="operate/cw"] .side, body[data-view="digital/pictures"] .side { grid-row: auto; }
+  body[data-view="operate/cw"] #strip, body[data-view="operate/cw"] .scope-col,
+  body[data-view="digital/pictures"] #strip, body[data-view="digital/pictures"] .scope-col { display: none; }
+  body[data-view="operate/cw"] .col, body[data-view="digital/pictures"] .col { overflow: hidden; padding: var(--s3); }
+  body[data-view="operate/cw"] .view[data-view="operate/cw"], body[data-view="digital/pictures"] .view[data-view="digital/pictures"] { height: 100%; padding-top: 0; overflow: hidden; }
+  #cwd, #pic { display: grid; height: 100%; min-height: 0; gap: var(--s2); grid-template-columns: minmax(0, 1fr); }
+  #cwd { grid-template-rows: auto auto auto minmax(0, 1fr) clamp(5rem, 14vh, 8rem); }
+  #pic { grid-template-rows: auto auto minmax(0, 1fr) clamp(5rem, 14vh, 8rem); }
+  .cpd .cp-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .cp-state { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cwd-main { display: grid; min-height: 0; min-width: 0; gap: var(--s2); grid-template-columns: minmax(0, 3fr) minmax(17rem, 2fr); grid-template-rows: minmax(0, 1fr); }
+  #cwd[data-tab=koch] .cwd-main { grid-template-columns: minmax(0, 1fr); }
+  #cwd #cw { overflow: hidden; }
+  #cwd #cw-rx { flex: 1 1 0; min-height: 4rem; max-height: none; overflow-y: auto; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #cwd #cw-side, #cwd #koch { overflow-y: auto; }
+  #cwd #koch-copy { flex: 1 1 0; min-height: 4rem; resize: none; }
+  .picd-main { display: grid; min-height: 0; min-width: 0; grid-template-rows: minmax(0, 1fr); }
+  #pic .cp-pane { grid-template-columns: minmax(0, 4fr) minmax(0, 3fr) minmax(0, 3fr); grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+  #sstv-none, #wefax-none { grid-column: 1 / -1; }
+  #pic .picd-box { grid-row: 2; overflow: hidden; }
+  #pic .picd-frame { flex: 1 1 0; min-height: 0; }
+  #pic .picd-frame canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #pic .picd-gallery { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+  #wefax .picd-gal { overflow-y: auto; }
+  .cp-wf { height: auto; }
+}
+@media (min-width: 40.0625rem) and (orientation: portrait) {
+  #pic .cp-pane { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 3fr) minmax(0, 2fr); }
+  #pic .picd-in { grid-row: 2; grid-column: 1 / -1; }
+  #pic .picd-gal { grid-row: 3; grid-column: 1; }
+  #pic .picd-send { grid-row: 3; grid-column: 2; }
+}
 </style>
 </head>
 <body>
@@ -835,36 +903,46 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 </div>
 
 <div class="view" data-view="operate/cw" hidden>
-<section id="cw" aria-label="CW">
-  <h2>CW</h2>
+<section id="cwd" class="cpd" aria-label="CW" data-tab="cw">
+  <h2 class="cp-title">CW</h2>
+  <div class="cp-rline" id="cwd-rline" role="group" aria-label="Radio">
+    <span class="cp-f" id="cwd-f">-</span>
+    <span class="cp-lab" id="cwd-rmode"></span>
+    <span class="cp-lab" id="cwd-meter"></span>
+    <span class="cp-lab">Band <b id="cwd-band">-</b></span>
+  </div>
+  <div class="cp-tabs" id="cwd-tabs" role="tablist" aria-label="CW"></div>
+  <p class="cp-state" id="cwd-state" role="status" aria-live="polite"></p>
+  <div class="cwd-main">
+<section id="cw" class="cp-pane" aria-label="Decoded text and the send queue">
   <pre id="cw-rx" class="cw-rx" aria-live="polite" aria-label="Decoded CW"></pre>
   <form id="cw-form" class="cw-send">
     <input id="cw-text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="200" placeholder="Type, then Send" aria-label="Text to send in CW">
     <button id="cw-send" class="main" type="submit" disabled>Send</button>
   </form>
-  <div class="cw-presets" id="cw-presets"></div>
-  <p><label for="cw-slot">Preset</label> <select id="cw-slot"></select> <input id="cw-slot-text" maxlength="32" placeholder="CQ CQ DE {CALL} K">
-    <button id="cw-slot-save" type="button" disabled>Save to radio</button></p>
   <p>Queue: <span id="cw-queue">empty</span></p>
   <p id="cw-why" class="hint" role="status" aria-live="polite">The decoder’s text shows here as it arrives. Sending needs control, as transmit does. The radio keys it with its own keyer.</p>
-  
-  
-  <details>
-    <summary>CW settings</summary>
-    <div class="controls">
-      <label>Callsign <input id="cw-call" maxlength="12" autocapitalize="characters" spellcheck="false"></label>
-      <label>Grid <input id="cw-grid" maxlength="8" spellcheck="false"></label>
-      <label>Next serial <input id="cw-nr" type="number" min="1" max="9999"></label>
-      <label>Speed, wpm <input id="cw-wpm" type="number" min="5" max="60"></label>
-      <label>Farnsworth, wpm <input id="cw-eff" type="number" min="0" max="60"></label>
-      <label>Sidetone, Hz <input id="cw-tone" type="number" min="300" max="1200" step="10"></label>
-    </div>
-    <p class="hint">Match the speed to the radio’s keyer: the page paces the queue by it, a word at a time. Farnsworth 0 is off. These stay in this browser.</p>
-    <p><button id="cw-radio-set" type="button">The radio’s keyer settings</button> Speed, keyer, pitch and break-in, in Settings under CW Mode Settings. On the radio: MODE twice, turn to CW, press ▶.</p>
-  </details>
 </section>
-<section id="koch" aria-label="Koch trainer">
-  <h2>Koch trainer</h2>
+<section id="cw-side" class="cp-pane" aria-label="Presets and the keyer">
+  <h3>Presets</h3>
+  <p class="hint">The radio’s eight A-CALL slots. A press queues its text for the radio’s keyer, like Send, so it needs control.</p>
+  <div class="cw-presets" id="cw-presets"></div>
+  <p class="cw-send"><label for="cw-slot">Edit</label> <select id="cw-slot"></select> <input id="cw-slot-text" maxlength="32" placeholder="CQ CQ DE {CALL} K" aria-label="Slot text">
+    <button id="cw-slot-save" type="button" disabled>Save to radio</button></p>
+  <h3>Keyer</h3>
+  <p id="cw-keyer" role="status" aria-live="polite"></p>
+  <div class="controls">
+    <label>Callsign <input id="cw-call" maxlength="12" autocapitalize="characters" spellcheck="false"></label>
+    <label>Grid <input id="cw-grid" maxlength="8" spellcheck="false"></label>
+    <label>Next serial <input id="cw-nr" type="number" min="1" max="9999"></label>
+    <label>Speed, wpm <input id="cw-wpm" type="number" min="5" max="60"></label>
+    <label>Farnsworth, wpm <input id="cw-eff" type="number" min="0" max="60"></label>
+    <label>Sidetone, Hz <input id="cw-tone" type="number" min="300" max="1200" step="10"></label>
+  </div>
+  <p class="hint">Match the speed to the radio’s keyer: the page paces the queue by it, a word at a time. Farnsworth 0 is off. These stay in this browser.</p>
+  <p><button id="cw-radio-set" type="button">The radio’s keyer settings</button> Speed, keyer, pitch and break-in, in Settings under CW Mode Settings. On the radio: MODE twice, turn to CW, press ▶.</p>
+</section>
+<section id="koch" class="cp-pane" aria-label="Koch practice">
   <p class="hint">Runs in this browser, no radio needed. Play a lesson, type what you hear, then grade it. At 90% the next lesson adds a character.</p>
   <div class="cw-send">
     <label>Lesson <select id="koch-lesson"></select></label>
@@ -874,6 +952,12 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <textarea id="koch-copy" rows="3" spellcheck="false" autocapitalize="characters" aria-label="What you copied"></textarea>
   <p id="koch-result" role="status" aria-live="polite"></p>
   <p id="koch-progress" class="hint"></p>
+</section>
+  </div>
+  <section class="cp-wf" aria-label="Audio waterfall, 0 to 3000 Hz">
+    <canvas id="cwd-wf"></canvas>
+    <div class="cp-scale" aria-hidden="true"><span>0</span><span>500</span><span>1000</span><span>1500</span><span>2000</span><span>2500</span><span>3000 Hz</span></div>
+  </section>
 </section>
 </div>
 
@@ -1136,46 +1220,78 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 </div>
 
 <div class="view" data-view="digital/pictures" hidden>
-<section id="sstv" aria-label="SSTV" hidden>
-  <h2>SSTV pictures</h2>
+<section id="pic" class="cpd" aria-label="Pictures" data-mode="sstv">
+  <h2 class="cp-title">Pictures</h2>
+  <div class="cp-rline" id="pic-rline" role="group" aria-label="Radio">
+    <span class="cp-f" id="pic-f">-</span>
+    <span class="cp-lab" id="pic-rmode"></span>
+    <span class="cp-lab" id="pic-meter"></span>
+    <span class="cp-lab">Band <b id="pic-band">-</b></span>
+  </div>
+  <div class="cp-tabs" id="pic-tabs" role="tablist" aria-label="Pictures"></div>
+  <div class="picd-main">
+<section id="sstv" class="cp-pane" aria-label="SSTV" hidden>
   <p id="sstv-none" hidden>This radio doesn't send or receive SSTV (its firmware lacks cap bit 26).</p>
-  <h3>Received</h3>
-  <p id="sstv-rx-state">No picture yet. Set DECODER to SSTV on the radio, in USB, to receive.</p>
-  <canvas id="sstv-rx" width="320" height="256"></canvas>
-  <div class="row"><button id="sstv-save" disabled>Save as PNG</button></div>
-  <h3>Kept in this browser</h3>
-  <ul id="sstv-saved"></ul>
-  <h3>Send</h3>
-  <div class="row">
-    <label>Mode <select id="sstv-mode" disabled><option value="0">Martin M1</option><option value="1">Scottie S1</option><option value="2" selected>Robot 36</option><option value="3">PD120</option></select></label>
-    <label>Picture <input id="sstv-file" type="file" accept="image/*" disabled></label>
-    <button id="sstv-arm" disabled>Arm</button>
+  <div class="picd-box picd-in">
+    <h3>Coming in</h3>
+    <p id="sstv-rx-state">No picture yet. Set DECODER to SSTV on the radio, in USB, to receive.</p>
+    <div class="picd-frame"><canvas id="sstv-rx" width="320" height="256"></canvas></div>
+    <div class="row"><button id="sstv-save" disabled>Save as PNG</button></div>
   </div>
-  <canvas id="sstv-tx" width="320" height="240"></canvas>
-  <p id="sstv-tx-state" role="status" aria-live="polite">Not sending.</p>
+  <div class="picd-box picd-gal">
+    <h3>Gallery, kept in this browser</h3>
+    <ul id="sstv-saved" class="picd-gallery"></ul>
+  </div>
+  <div class="picd-box picd-send">
+    <h3>Send</h3>
+    <div class="row">
+      <label>Mode <select id="sstv-mode" disabled><option value="0">Martin M1</option><option value="1">Scottie S1</option><option value="2" selected>Robot 36</option><option value="3">PD120</option></select></label>
+      <label>Picture <input id="sstv-file" type="file" accept="image/*" disabled></label>
+      <button id="sstv-arm" disabled>Arm</button>
+    </div>
+    <div class="picd-frame"><canvas id="sstv-tx" width="320" height="240"></canvas></div>
+    <p id="sstv-tx-state" role="status" aria-live="polite">Not sending.</p>
+  </div>
 </section>
-<section id="wefax" aria-label="Weather fax" hidden>
-  <h2>Weather fax</h2>
+<section id="wefax" class="cp-pane" aria-label="Weather fax" hidden>
   <p id="wefax-none" hidden>This radio doesn't send weather fax (its firmware lacks cap bit 27).</p>
-  <p id="wefax-state" role="status" aria-live="polite">No chart yet. Set DECODER to WEFAX on the radio, in USB, to receive.</p>
-  <div class="row">
-    <label>Lines a minute <select id="wefax-lpm" disabled><option>60</option><option>90</option><option selected>120</option><option>240</option></select></label>
-    <label>IOC <select id="wefax-ioc" disabled><option selected>576</option><option>288</option></select></label>
-    <button id="wefax-save" disabled>Save as PNG</button>
+  <div class="picd-box picd-in">
+    <h3>Coming in</h3>
+    <p id="wefax-state" role="status" aria-live="polite">No chart yet. Set DECODER to WEFAX on the radio, in USB, to receive.</p>
+    <div class="row">
+      <label>Lines a minute <select id="wefax-lpm" disabled><option>60</option><option>90</option><option selected>120</option><option>240</option></select></label>
+      <label>IOC <select id="wefax-ioc" disabled><option selected>576</option><option>288</option></select></label>
+      <button id="wefax-save" disabled>Save as PNG</button>
+    </div>
+    <div class="picd-frame"><canvas id="wefax-rx" width="1809" height="1350"></canvas></div>
   </div>
-  <canvas id="wefax-rx" width="1809" height="1350" style="width:100%;height:auto"></canvas>
-  <h3>Schedule</h3>
-  <p>Kept in this browser. While this page is open and you have control, the radio is tuned at each entry's time.</p>
-  <div class="row">
-    <label>Station <input id="wefax-st" size="10"></label>
-    <label>kHz <input id="wefax-khz" size="8" inputmode="decimal"></label>
-    <label>UTC <input id="wefax-utc" size="5" placeholder="HH:MM"></label>
-    <label>LPM <select id="wefax-slpm"><option>60</option><option>90</option><option selected>120</option><option>240</option></select></label>
-    <label>IOC <select id="wefax-sioc"><option selected>576</option><option>288</option></select></label>
-    <button id="wefax-add">Add</button>
+  <div class="picd-box picd-gal">
+    <h3>Gallery</h3>
+    <p class="hint" id="wefax-gallery">This app keeps no charts yet: Save as PNG keeps the one coming in.</p>
+    <h3>Schedule</h3>
+    <p>Kept in this browser. While this page is open and you have control, the radio is tuned at each entry's time.</p>
+    <div class="row">
+      <label>Station <input id="wefax-st" size="10"></label>
+      <label>kHz <input id="wefax-khz" size="8" inputmode="decimal"></label>
+      <label>UTC <input id="wefax-utc" size="5" placeholder="HH:MM"></label>
+      <label>LPM <select id="wefax-slpm"><option>60</option><option>90</option><option selected>120</option><option>240</option></select></label>
+      <label>IOC <select id="wefax-sioc"><option selected>576</option><option>288</option></select></label>
+      <button id="wefax-add">Add</button>
+    </div>
+    <p id="wefax-msg" role="alert"></p>
+    <ul id="wefax-list"></ul>
   </div>
-  <p id="wefax-msg" role="alert"></p>
-  <ul id="wefax-list"></ul>
+  <div class="picd-box picd-send">
+    <h3>Send</h3>
+    <p class="hint" id="wefax-send-none">This app can’t send weather fax yet.</p>
+  </div>
+</section>
+<p id="pic-off" class="cp-pane">Not connected. Pictures show here once a radio, or the demo, is connected.</p>
+  </div>
+  <section class="cp-wf" aria-label="Audio waterfall, 0 to 3000 Hz">
+    <canvas id="pic-wf"></canvas>
+    <div class="cp-scale" aria-hidden="true"><span>0</span><span>500</span><span>1000</span><span>1500</span><span>2000</span><span>2500</span><span>3000 Hz</span></div>
+  </section>
 </section>
 </div>
 
@@ -1570,6 +1686,9 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="sstv-ui.js"></script>
 <script src="wefax.js"></script>
 <script src="wefax-ui.js"></script>
+<script src="dash-line.js"></script>
+<script src="cw-ui.js"></script>
+<script src="pictures-ui.js"></script>
 <script src="keys-ui.js"></script>
 <script src="log-ui.js"></script>
 <script src="contest-ui.js"></script>

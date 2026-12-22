@@ -31,10 +31,12 @@
     if (!all.length) { const li = document.createElement('li'); li.textContent = 'None yet.'; ul.append(li); return; }
     for (const r of all.reverse()) {
       const li = document.createElement('li');
-      li.textContent = new Date(r.time).toLocaleString() + ', ' + r.name + ', ' + r.rowsIn + ' of ' + r.rows + ' rows ';
+      const c = document.createElement('canvas'), cap = document.createElement('span');   // the gallery: a picture each
+      paint(c, r); c.setAttribute('aria-label', r.name + ' picture');
+      cap.textContent = new Date(r.time).toLocaleString() + ', ' + r.name + ', ' + r.rowsIn + ' of ' + r.rows + ' rows ';
       const s = document.createElement('button'); s.textContent = 'PNG'; s.onclick = () => png(r, fname(r));
       const d = document.createElement('button'); d.textContent = 'Delete'; d.onclick = async () => { await store.remove(r.id); listSaved(); };
-      li.append(s, ' ', d); ul.append(li);
+      li.append(c, cap, s, ' ', d); ul.append(li);
     }
   }
   async function keep(p) { if (p && p.rowsIn() && store) { await store.add(p.record()); listSaved(); } }
