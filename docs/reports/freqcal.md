@@ -34,3 +34,6 @@ Not known, and what settles it: CLK1's destination and the BK4819's reference (a
 - Host: `test_settings`, `test_menuwalk` and `tools/settings-rows-check.py`. The counts on the final commit are in the pull request. No full suite and no panelsim: the merge check runs them.
 - Firmware build owed: a merge check was running (in `merge-keep`), so `tools/build-uhsdr.sh` was not started.
 - Docs made out of date: `docs/settings-app.md` lines 114 and 130 still place Frequency calibration in System. That is left to the coordinator, to keep this change small.
+
+## Carry-up (carry-tx-e, 22 Dec 2026)
+- Merge line (batch terms, merge commits): base 3155ab50 (e08c7937), then #66's approved head 145b00eb (f5271341); merges clean on the chain (batches 2-3, 260 277 208 214 66). With the base's fix-130-2 (173, CW offset) six rows are hidden: `ST_ROWS - 6u` in test_menuwalk, `hidden == 6u` in test_settings, 75 beside 173 in the every-model check (also beside #66's ctl-rx label check), and both sections kept in `development/hidden-settings.md`. On f5271341: test_settings 6435533 checks 0 failed, test_menuwalk ok.
