@@ -13,21 +13,17 @@ struct stub_ts { uint8_t txrx_mode, tune, tune_power_level, power_level, vswr_pr
 #define TX_AUDIO_MIC   0
 #define TX_AUDIO_DIG   3
 #define TX_AUDIO_DIGIQ 4
-/* pmr171_txswitch_glue.h's inline pin write (relay-rest-hf): never reached here */
-typedef struct { uint32_t odr; } GPIO_TypeDef;
-extern GPIO_TypeDef stub_gpioa, stub_gpiob, stub_gpioc;
-#define GPIOA (&stub_gpioa)
-#define GPIOB (&stub_gpiob)
-#define GPIOC (&stub_gpioc)
-#define GPIO_PIN_1  0x0002u
-#define GPIO_PIN_2  0x0004u
-#define GPIO_PIN_8  0x0100u
-#define GPIO_PIN_9  0x0200u
-#define GPIO_PIN_10 0x0400u
-#define GPIO_PIN_RESET 0
-#define GPIO_PIN_SET   1
-void HAL_GPIO_WritePin(GPIO_TypeDef *port, uint32_t pin, int level);
 extern struct stub_ts ts;
 bool Board_PttDahLinePressed(void);
 bool Board_DitLinePressed(void);
+/* the TX switch's pins (pmr171_txswitch_glue.h's inline Pmr171TxSwitch_Pin, pmr171_full_pins.h's
+ * PB1 and PA9), which the board header brings in through the HAL: declared only, never written here */
+typedef struct { volatile uint32_t ODR; } GPIO_TypeDef;
+extern GPIO_TypeDef stub_gpio[2];
+#define GPIOA (&stub_gpio[0])
+#define GPIOB (&stub_gpio[1])
+#define GPIO_PIN_1 ((uint16_t)(1u << 1))
+#define GPIO_PIN_9 ((uint16_t)(1u << 9))
+typedef enum { GPIO_PIN_RESET = 0, GPIO_PIN_SET } GPIO_PinState;
+void HAL_GPIO_WritePin(GPIO_TypeDef *port, uint16_t pin, GPIO_PinState state);
 #endif

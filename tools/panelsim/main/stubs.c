@@ -255,6 +255,7 @@ unsigned Pmr171TxSwitch_DriveOps(void *ops) { (void)ops; return 0; }
 void Pmr171TxSwitch_Ran(void) {}   /* stall guard: txswitch_glue.h's inline Run calls it; the tuner glue includes that header */
 unsigned Pmr171TxSwitch_UnkeyOps(void *ops) { (void)ops; return 0; }
 int Pmr171TxSwitch_Other(const void *o) { (void)o; return 0; }   /* 0: done (tx-fix-2) */
+void Pmr171TxSwitch_Ran(void) {}   /* stall guard (#238): Run's end, through the header's inline unkey */
 int Pmr171TxCarrier_Key(uint32_t hz) { (void)hz; return 0; }     /* 0: done (tx-carrier) */
 void Pmr171TxCarrier_Unkey(int part) { (void)part; }
 int Pmr171TxCarrier_Faulted(void) { return 0; }                  /* tx-carrier-2: no unkey fault */
