@@ -217,6 +217,7 @@ static void auto_reset(uint8_t by)
     pmr171_tuner_auto = PMR171_TUNER_AUTO_DEFAULT;
     pmr171_tuner_on = 1;
     keyup_by = by;
+    tn.auto_band = TUN_NO_BAND;   /* the trigger's last part forgotten: it starts once per part */
     for (unsigned k = 0; k < 5u; k++) tick();   /* the receive ticks take the setting (cfg_now) */
 }
 static void auto_tx(float swr, unsigned reads)   /* a normal key-up (not the tune's): reads readings at swr */
@@ -487,7 +488,9 @@ int main(void)
         auto_tx(3.0f, 6u);
         CHECK(!auto_pend, "CAT's PTT gone: the rest of that key-up still held");
         CHECK(!auto_unkey() && keyups == 0u, "a hold mid key-up: no auto tune after the unkey");
-        /* the next operator key-up arms again */
+        /* the next operator key-up arms again; the dropped trigger used this part (once per part, tun_auto_want),
+         * so the next key-up starts with the part forgotten, as after a dial move */
+        tn.auto_band = TUN_NO_BAND;
         auto_tx(3.0f, 6u);
         CHECK(auto_pend && auto_unkey(), "the next key-up from the PTT line: an auto tune");
     }
