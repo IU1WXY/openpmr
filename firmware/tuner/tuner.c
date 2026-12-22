@@ -794,15 +794,29 @@ _Bool tun_trim_applies(const tun_t *t, _Bool keyed)
     return t->lay && keyed && t->state == TUN_MATCHED;
 }
 
+void tun_auto_restart(tun_t *t)
+{
+    t->auto_run = 0;
+}
+
+/* autotune-run: one result can show a ratio neither level had (forward and reflected are
+ * read one after the other, on SSB voice too): only a run of results starts a tune */
 _Bool tun_auto_want(tun_t *t, uint32_t hz, float fwd_w, uint16_t swr_x100)
 {
+    const uint8_t run = t->auto_run;
+    t->auto_run = 0;   /* any result that does not count starts the run again */
     if (!t->lay || t->cfg.auto_x100 == TUN_AUTO_OFF || t->phase != P_IDLE) return 0;
     if (!(fwd_w >= TUN_MIN_CALC_W)) return 0;   /* an SSB pause reads as infinite SWR: no reading, no tune */
+    if (swr_x100 == TUN_SWR_FAILED) return 0;
     if (hz < t->lay->lo_hz || hz > t->lay->hi_hz || swr_x100 <= t->cfg.auto_x100) return 0;
     uint8_t b = tun_band(hz);
     if (b == TUN_NO_BAND) return 0;
     if (b == t->auto_band && (hz > t->auto_hz ? hz - t->auto_hz : t->auto_hz - hz) <= tun_reach_hz(t, t->auto_hz))
         return 0;   /* once per part */
+    t->auto_run = (run && b == t->auto_run_band) ? run + 1u : 1u;
+    t->auto_run_band = b;
+    if (t->auto_run < TUN_AUTO_RUN) return 0;
+    t->auto_run = 0;
     t->auto_band = b; t->auto_hz = hz;
     return 1;
 }
