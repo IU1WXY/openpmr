@@ -41,30 +41,38 @@ Name steps 1-25 (by a search for "1-25", not read through): `docs/manual/03-keys
 
 ## Fix round (steps-30-fix, 22 Dec 2026: tune-steps-review M2, L2, L3, L4)
 
-- M2 (05e73e13): a channel keeps 26-30. Byte 5 of the channel extension already held the step as a byte, so the
-  record needed no change: `OPROTO_CHAN_STEP_MAX` (so `CHANUI_STEPS`) and the web app's `CHAN_STEP_MAX` go to 30.
-  Old channels load as they are (1-25 unchanged). A 1-25 build finds 26-30 past its top and reads byte 2, level 5
-  (full), as step 25. The radio's channel programmer wraps 0-30. Test: test_chanui's new 26-30 store and set
-  (11 failed before, on the old headers, 0 after); the 26-refused bounds in test_chanui, test_memmap and web chan-steps move to 31.
-- L2, L3 (e314995d): `eepromcal_steps(model, variant)` rows {stock top, step top}: PMR-171 A 2 {25, 30}, PMR-171
-  any other {25, 25}, Q900 (model 0) not known {25, 25}; the TBR-119's model id is not known, so no row: the
-  family's {25, 25}. `eepromcal_hfp_top` takes the model and reads the row. The store keeps level 30 - step on
-  every row: `TXPR_POWER_STEPS` and `PMR171_POWER_STEPS` are the table's bound `EEPROMCAL_STEPS_TOP` (asserted in
-  the eepromcal glue), so a store moves between boards unchanged. `TXPR_STOCK_STEPS` stays: the 1-25 builds' store
-  format and CAT 0x28's scale, the same on every model.
+- M2 (05e73e13): a channel keeps 26-30. Byte 5 of the channel extension holds the step as a byte, so the record is
+  unchanged: `OPROTO_CHAN_STEP_MAX` (`CHANUI_STEPS`) and web `CHAN_STEP_MAX` go to 30. A 1-25 build reads 26-30 as
+  byte 2's level 5, step 25. Test: test_chanui's 26-30 store and set (11 failed before, 0 after); the bounds move to 31.
+- L2, L3 (e314995d): `eepromcal_steps(model, variant)` rows {stock top, step top}: PMR-171 A 2 {25, 30}, other
+  PMR-171 {25, 25}, Q900 not known {25, 25}, TBR-119 (id not known) no row: the family's {25, 25}. The store keeps level
+  30 - step on every row (`TXPR_POWER_STEPS`, `PMR171_POWER_STEPS` asserted equal to `EEPROMCAL_STEPS_TOP`).
 - L3 choice: the picker's top is the row's step top, its stock top in FM (`eepromcal_step_top`), through
   `RadioManagement_PowerStepTop()`. The power key's picker wraps between step 1 and that top; `SetPowerStep` (the
   link, the PA panel) holds to it. A step set above the top (a channel, or a mode change to FM) is kept as it is
   and shown as the top (`RadioManagement_PowerStepShown`: the main view's red, the PA panel); the drive already
-  held it there. The radio's channel programmer and the web app still offer 1-30; the radio uses such a step as
-  its top. STATE still carries the step set. Test: test_eepromcal's new rows (no build before: the old
+  held it there (the programmer and the web app: round 2). Test: test_eepromcal's new rows (no build before: the old
   `eepromcal_hfp_top` had no model), 0 failed after.
 - L4 (0d7b6c05): the stubs at 30 (test_tune_glue `PMR171_POWER_STEPS`, test_txc_glue `PA_LEVEL_TUNE_KEEP_CURRENT`),
   each with a `_Static_assert` against txprotect.h: with the old 25 both fail to build, with 30 both pass.
-- Not changed: `MV_PSTEP_STOCK_TOP` and `TXC_FMPL_TOP` (review L2 names them; the brief's list does not).
-- Tests on e314995d: test_chanui, test_eepromcal, test_memmap, test_txprotect, test_txcarrier, test_oproto,
-  test_setstate_glue 0 failed; test_tune_glue 0 failed; test_txc_glue ok; web 349 tests, 349 passed.
-- Build on e314995d: `tools/build-uhsdr.sh firmware-pmr171` rc=0, 158 s, 36 warnings, 0 errors; flash guard 59 checks 0 failed; layout ok, bank 1 86200 B free; EEPROM, NOR and bool order checks ok.
+- Tests and build on e314995d: the touched host tests 0 failed, web 349 of 349; the build rc=0, bank 1 86200 B free.
+
+## Fix round 2 (a9cb22e2)
+
+- The link: STATE adds two bytes after RIT and XIT, the step top outside FM and in FM (`RadioManagement_PowerStepTopIn`),
+  sent by a radio in steps; an older radio sends none and the web app offers 1-25 (`O.stepTop`). No version bump.
+  The web app's VFO step, channel step list and bulk edit stop at the top for the mode (FM 5, WFM 8); the CSV import
+  still takes 0-30 (kept as data, used as the top). The radio's channel programmer (`chanui_step_tops`, set each tick
+  by the glue, 25 until set) wraps to the top for the channel's mode; a step above it is kept and the next turn goes
+  on from the top. Tests: test_oproto, test_chanui and web chan-steps (each failed before: 2 builds, 1 of 5 tests).
+- `MV_PSTEP_STOCK_TOP` is gone: `mv_pstep_red(step, stock)` takes the board's stock top from `eepromcal_steps`
+  (`RadioManagement_PowerStepStock`). Test: test_mainview, 28 as a stock top (did not build before). `TXC_FMPL_TOP`
+  stays 30: it is the store's bound, the same on every model (level 30 - step on every row); including eepromcal.h in
+  txcarrier.h clashed with the TX switch glue test's stubs, so test_txcarrier asserts it equals `EEPROMCAL_STEPS_TOP`
+  (it passed before too: the value did not change).
+- Tests on a9cb22e2: test_chanui, test_oproto, test_mainview, test_txcarrier, test_memmap, test_eepromcal, test_uikeys
+  (11156 checks), test_setstate_glue, test_txc_glue, test_tune_glue 0 failed; web 350 of 350.
+- Build on a9cb22e2: `tools/build-uhsdr.sh firmware-pmr171` rc=0, 159 s, 36 warnings, 0 errors; flash guard 59 checks 0 failed; layout ok, bank 1 85780 B free; EEPROM, NOR and bool order checks ok.
 
 ## Next
 
