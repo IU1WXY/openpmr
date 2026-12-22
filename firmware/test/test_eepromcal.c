@@ -596,7 +596,8 @@ static void test_hfp(void)
     /* the cap at 0.55 */
     t.row[3] = 250;
     CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, 10, &f) && near(f, 0.55f));
-    CHECK(eepromcal_hfp_factor(P6, 1, &t, 3, 0, 1, &f) && near(f, 0.55f));
+    CHECK(eepromcal_hfp_factor(P6, 1, &t, 3, 0, 25, &f) && near(f, 0.55f));   /* variant-drive: was step 1, which A 1 now scales */
+    CHECK(eepromcal_hfp_factor(P6, 1, &t, 3, 0, 1, &f) && near(f, 2.5f * 0.55f / 25.0f));
     CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, 4, &f) && near(f, 2.5f * 0.55f * 0.16f));
     /* not known refuses (0), never a default: no slot, no band, a range or step the stock lacks,
      * another model, nothing loaded */
