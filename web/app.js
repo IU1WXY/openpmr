@@ -255,6 +255,7 @@
     S.refresh(document);   // nav-strip: the phone's Mode, Filter and Power buttons show what the controls hold
     ui.ptt.disabled = !(on && session.has(O.Cap.PTT));
     cwEnable();
+    if (window.PmrScreen && state) window.PmrScreen.state(state);   // dash-screen: the dial, VFO, split and status line
   }
   function showState() {
     if (!state) return;
@@ -326,6 +327,7 @@
     ui['m-swr'].textContent = m.swr_x100 ? (m.swr_x100 / 100).toFixed(2) : '–';
     ui['m-bat'].textContent = (m.battery_mv / 1000).toFixed(2) + ' V';
     ui['m-pa'].textContent = (m.pa_temp_x10 / 10).toFixed(1) + ' °C';
+    if (window.PmrScreen) window.PmrScreen.meters(m);   // dash-screen: the S-meter, Forward and SWR, the battery
   }
 
   // power-limit: the TX panel, filled from TX_STATE while keyed; hidden 1 s after the last one
@@ -484,7 +486,7 @@
     switch (k.toLowerCase()) {
       case 'm': if (state) setState({ mode: (state.mode + 1) % O.MODES.length }); break;
       case 'f': { const l = FILTERS[state.mode] || []; if (l.length) setState({ filter_hz: l[(l.indexOf(state.filter_hz) + 1) % l.length] }); break; }
-      case 'g': e.preventDefault(); ui.freq.focus(); break;
+      case 'g': e.preventDefault(); if (!(window.PmrScreen && window.PmrScreen.wired && window.PmrScreen.wired.typeIfShown())) ui.freq.focus(); break;
       case 'c': if (session && session.access === O.Access.LISTEN) session.askControl(); break;
       default: break;
     }

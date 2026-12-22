@@ -4,14 +4,19 @@
 // (docs/app-dashboard.md § 9: 1920x1080 with a mouse, 1280x800 and 820x1180 with touch emulated) at 16 px, light and
 // dark, scrolled to the page's foot. In each it finds: the page scrolling either way (dash-frame: never); a panel (the side list, the view, the scope, the strip, the
 // bottom bar) wider inside than its box; Hold to transmit outside the screen or covered. nav-strip: at 16 px the strip
-// at most 90 px tall on a laptop and 170 px on a phone; on a phone each sheet (opened by its button or the dial) ends
+// at most 170 px tall on a phone. dash-screen: wider than 40rem the strip and the scope are the radio's screen, one box
+// (docs/app-dashboard.md § 2), so at 16 px (§ 9's fit check) SCREEN checks that box: the strip directly above the scope,
+// as wide, inside the window, and the spectrum and waterfall at least half its height (the radio's own screen, which § 2
+// takes as the model, gives them 176 of its 228 rows above the key line, docs/screen-plan.md § 1; § 2 gives no number of
+// its own). On a phone each sheet (opened by its button or the dial) ends
 // above the strip and inside the screen, leaves Hold to transmit uncovered, and closes on Esc and on a tap outside, but
 // not on Esc while keyed; keyed (Hold to transmit's aria-pressed set by hand, nothing sent), the strip shows Forward and
 // SWR in place of Signal. The columns scroll inside the shell, so each is scrolled to its foot. A page without views
 // (before nav-shell) counts as one view. Failures in KNOWN are listed and allowed, each with the job that fixes it;
 // any other fails the run. dash-frame: with touch, a target under 44 px (TARGETS), once per view in light.
 // Usage: timeout 480 node tools/layout-check.js [--page FILE] [--shots DIR] [--prefix NAME] [--list FILE] [--size WxH,...] [chromium]
-// Prints one summary line (and each new failure); exit 0 only when every failure is a known one.
+// Prints every failure, grouped by kind (numbers as #) with its count and its count per size, then one summary line;
+// exit 0 only when every failure is a known one.
 'use strict';
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -114,10 +119,24 @@ const KEYED = `(() => {
   b.setAttribute('aria-pressed', 'true');
   return new Promise(r => setTimeout(r, 50)).then(() => {
     if (!s.classList.contains('tx')) out.push('strip not marked keyed');
-    if (shown('m-sig') || !shown('m-fwd') || !shown('m-swr')) out.push('meters while keyed: Signal ' + shown('m-sig') + ', Forward ' + shown('m-fwd') + ', SWR ' + shown('m-swr'));
+    if (document.getElementById('smeter') && shown('smeter')) {   // dash-screen: off a phone the screen's S-meter gives way to Forward and SWR
+      const vis = sel => !!document.querySelector('#smeter ' + sel).getClientRects().length;
+      if (vis('.sm-rx') || !vis('.sm-tx')) out.push('screen meter while keyed: S-meter ' + vis('.sm-rx') + ', Forward and SWR ' + vis('.sm-tx'));
+    } else if (shown('m-sig') || !shown('m-fwd') || !shown('m-swr')) out.push('meters while keyed: Signal ' + shown('m-sig') + ', Forward ' + shown('m-fwd') + ', SWR ' + shown('m-swr'));
     b.setAttribute('aria-pressed', was);
     return new Promise(r => setTimeout(r, 50));
   }).then(() => { if (s.classList.contains('tx')) out.push('strip still marked keyed'); return out; });
+})()`;
+// dash-screen: the screen box off a phone, the strip above the scope (see the head of this file).
+const SCREEN = `(() => {
+  const s = document.getElementById('strip'), c = document.querySelector('.scope-col'), sc = c && c.querySelector('.scope'), out = [];
+  if (!sc || !sc.getClientRects().length) return ['screen: scope not shown'];
+  const a = s.getBoundingClientRect(), b = c.getBoundingClientRect(), box = b.bottom - a.top, h = sc.getBoundingClientRect().height, n = Math.round;
+  if (Math.abs(b.top - a.bottom) > 1.5 || Math.abs(b.left - a.left) > 1.5 || Math.abs(b.width - a.width) > 1.5)
+    out.push('screen not one box (strip x=' + n(a.left) + '-' + n(a.right) + ' y=' + n(a.top) + '-' + n(a.bottom) + ', scope x=' + n(b.left) + '-' + n(b.right) + ' y=' + n(b.top) + '-' + n(b.bottom) + ')');
+  if (a.top < -0.5 || b.bottom > innerHeight + 0.5) out.push('screen past the window (y=' + n(a.top) + '-' + n(b.bottom) + ' of ' + innerHeight + ')');
+  if (h < box / 2 - 0.5) out.push('screen: scope ' + n(h) + ' px of the box\'s ' + n(box) + ', under half (strip ' + n(a.height) + ' px)');
+  return out;
 })()`;
 // dash-menu: off a phone, 'open' opens the menu with Menu and measures it (under the bar, inside the screen, 12 tiles,
 // Hold to transmit uncovered); 'keys' checks Esc, F9, 1, Esc back to Radio, ], a digit into the dial, and a page under
@@ -250,8 +269,10 @@ const SHEET = (n, step) => `(() => {
       const tag = `${w}x${h} ${text}px ${theme} ${view || 'page'}`;
       for (const f of (await evaluate(MEASURE)).value || ['measure failed']) fails.push(tag + ': ' + f);
       if (touch && theme === 'light') for (const f of (await evaluate(TARGETS)).value || ['targets measure failed']) fails.push(tag + ': ' + f);
-      const tall = (await evaluate(`Math.round(document.getElementById('strip').getBoundingClientRect().height)`)).value, most = phone ? 170 : w < 1024 ? 130 : 90;   // dash-frame: a portrait tablet's strip in two rows
-      if (text === 16 && !(tall <= most)) fails.push(tag + ': strip ' + tall + ' px tall, over ' + most);
+      if (text === 16 && phone) {
+        const tall = (await evaluate(`Math.round(document.getElementById('strip').getBoundingClientRect().height)`)).value;
+        if (!(tall <= 170)) fails.push(tag + ': strip ' + tall + ' px tall, over 170');
+      } else if (text === 16) for (const f of (await evaluate(SCREEN)).value || ['screen measure failed']) fails.push(tag + ': ' + f);
       if (shots) await shot(`${prefix}-${w}-${text}-${theme}-${(view || 'page').replace('/', '-')}.png`);
     }
     const tag = `${w}x${h} ${text}px ${theme}`;
@@ -274,7 +295,15 @@ const SHEET = (n, step) => `(() => {
   if (listFile) fs.writeFileSync(listFile, fails.join('\n') + (fails.length ? '\n' : ''));
   const known = fails.filter(f => KNOWN.some(k => k[0].test(f))), fresh = fails.filter(f => !known.includes(f));
   if (errs.length) return finish(1, 'layout: FAIL script error: ' + errs[0].slice(0, 160));
-  for (const f of fresh.slice(0, 12)) console.log('  ' + f);
+  const kinds = new Map();   // every failure, grouped by kind (its text after the tag, numbers as #), most first
+  for (const f of fails) { const i = f.indexOf(': '), k = f.slice(i + 2).replace(/\d+(\.\d+)?/g, '#'); if (!kinds.has(k)) kinds.set(k, []); kinds.get(k).push(f); }
+  for (const [k, fs] of [...kinds].sort((x, y) => y[1].length - x[1].length)) {
+    const per = {};
+    for (const f of fs) { const z = f.split(' ')[0]; per[z] = (per[z] || 0) + 1; }
+    const kn = KNOWN.find(q => fs.every(f => q[0].test(f)));
+    console.log(fs.length + ' x ' + k + ' (' + Object.entries(per).map(([z, c]) => z + ': ' + c).join(', ') + ')' + (kn ? ' [known: ' + kn[1] + ']' : ''));
+    for (const f of fs) console.log('  ' + f);
+  }
   finish(fresh.length ? 1 : 0, 'layout: ' + (fresh.length ? 'FAIL, ' + fresh.length + ' new failures' : 'pass') + ' in ' + cases + ' cases of ' + views.length +
     ' views; ' + known.length + ' known failures (' + KNOWN.filter(k => known.some(f => k[0].test(f))).map(k => k[1]).join(', ') + ')');
 })().catch(e => finish(1, 'layout: FAIL ' + e.message));

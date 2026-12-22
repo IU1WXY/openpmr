@@ -311,9 +311,9 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 :root { --side-w: 13rem; --side-n: 12rem; }
 body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 @media (min-width: 40.0625rem) {
-  main.shell { grid-template-columns: var(--side-w) minmax(0, 1fr) minmax(18rem, 36%); grid-template-rows: auto auto minmax(0, 1fr);
-    grid-template-areas: "dash dash dash" "strip strip strip" "side col scope"; }
-  body[data-view="operate/receive"] main.shell { grid-template-columns: var(--side-w) minmax(18rem, 26rem) minmax(0, 1fr); }
+  main.shell { grid-template-columns: var(--side-w) minmax(0, 1fr) minmax(18rem, 34%); grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas: "dash dash dash" "side strip col" "side scope col"; }
+  body[data-view="operate/receive"] main.shell { grid-template-columns: var(--side-w) minmax(0, 1fr) minmax(18rem, 26rem); }
   body[data-side="off"] .side { display: none; }
   .dash { grid-area: dash; display: flex; align-items: center; gap: var(--s2); min-width: 0; padding: var(--s1) var(--s3);
     background: var(--panel); border-bottom: 1px solid var(--line); }
@@ -336,15 +336,74 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   .dash-tabs a, #dash-menu { padding: 0 var(--s2); }
 }
 @media (min-width: 40.0625rem) and (max-width: 64rem) and (orientation: landscape) {
-  main.shell, body[data-view] main.shell { grid-template-columns: var(--side-n) minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr);
-    grid-template-areas: "dash dash" "strip strip" "side scope" "side col"; }
-  .side { grid-row: 3 / 5; }
+  main.shell, body[data-view] main.shell { grid-template-columns: var(--side-n) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-areas: "dash dash" "strip strip" "scope scope" "side col"; }
+  .side { grid-row: side; }
 }
 @media (min-width: 40.0625rem) and (orientation: portrait) {
-  main.shell, body[data-view] main.shell { grid-template-columns: var(--side-n) minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr);
+  main.shell, body[data-view] main.shell { grid-template-columns: var(--side-n) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 2fr) minmax(0, 3fr);
     grid-template-areas: "dash dash" "strip strip" "scope scope" "side col"; }
   .side { grid-row: side; }
   .scope-col { border-left: 0; border-bottom: 1px solid var(--line); }
+}
+/* dash-screen: the virtual screen (docs/app-dashboard.md § 2, § 8 job 2; web/screen.js). Off a phone the strip is the
+   screen's top: the status line, the dial by digit and the S-meter, then the VFO, step and split; the scope under it is
+   the screen's lower part, one box with it, its spectrum and waterfall sized to that box (2 to 3). The sheets open as
+   popups under the status line. Under 40rem none of this shows (.scr) and the phone's strip is as it was. */
+.scr { display: none; }
+@media (min-width: 40.0625rem) {
+  .scr { display: flex; }
+  #strip { align-items: center; gap: var(--s2) var(--s4); margin: var(--s2) var(--s2) 0; padding: 0 var(--s3) var(--s2); background: var(--panel);
+    border: 1px solid var(--line); border-bottom: 0; border-radius: 10px 10px 0 0; box-shadow: none; }
+  #strip.tx { box-shadow: inset 0 3px 0 var(--tx); }
+  .scope-col { display: flex; flex-direction: column; overflow: hidden; margin: 0 var(--s2) var(--s2); padding: 0; border: 1px solid var(--line); border-radius: 0 0 10px 10px; }
+  .scope-col .scope { flex: 1 1 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); border-radius: 0; }
+  .scope-col #spectrum, .scope-col #waterfall { height: 100%; min-height: 0; }
+  .scope-col .wf-wrap { min-height: 0; }
+  .scope-col .scale { padding: 2px var(--s3); border-top: 1px solid var(--line); }
+  .scr-status { flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 0 2px; margin: 0 calc(-1 * var(--s3)); padding: 0 var(--s2); border-bottom: 1px solid var(--line); }
+  .scr-status button, .scr-sub button { background: none; border: 0; min-height: 2rem; padding: var(--s1) var(--s2); font: 600 0.875rem var(--sans); color: var(--ink); }
+  .scr-status button:hover, .scr-sub button:hover { background: var(--paper); }
+  .scr-status .md { color: var(--accent); }
+  .scr-status .end { margin-left: auto; color: var(--muted); font: 0.875rem var(--mono); padding: 0 var(--s2); white-space: nowrap; }
+  #strip .dial { order: 1; display: block; flex: 0 1 auto; min-width: 0; }
+  #strip .dial > .unit, #strip #freq { display: none; }
+  #strip .dial.typing #freq { display: block; width: 12ch; font: 600 2rem var(--mono); }
+  #strip .dial.typing #dial { display: none; }
+  #strip #txfreq { display: block; font: 0.8125rem var(--mono); color: var(--muted); }
+  #dial { align-items: baseline; font: 600 clamp(2rem, 3.4vw, 4rem)/1.1 var(--mono); font-variant-numeric: tabular-nums; cursor: ns-resize;
+    touch-action: none; user-select: none; -webkit-user-select: none; white-space: nowrap; }
+  #dial .s { font-size: 0.55em; color: var(--muted); }
+  #dial .d.sel { box-shadow: inset 0 -3px 0 var(--accent); }
+  #dial .unit { font: 1rem var(--sans); color: var(--muted); margin-left: var(--s2); }
+  #dial:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #dial[aria-disabled="true"] { cursor: default; }
+  #strip .tune { order: 2; }
+  .scr-meter { order: 3; flex: 1 1 12rem; max-width: 28rem; flex-direction: column; }
+  .sm-scale { position: relative; height: 1.1rem; font: 0.75rem var(--mono); color: var(--muted); }
+  .sm-scale span { position: absolute; transform: translateX(-50%); }
+  .sm-scale span:last-child { transform: translateX(-100%); }
+  .sm-track { position: relative; height: 12px; background: var(--paper); border: 1px solid var(--line); }
+  .sm-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--trace); }
+  .sm-s9 { position: absolute; top: -3px; bottom: -3px; left: 60%; width: 2px; background: var(--ink); }
+  .sm-read { display: flex; justify-content: space-between; font: 0.875rem var(--mono); margin-top: 2px; }
+  .sm-tx { display: none; gap: var(--s4); font: 0.875rem var(--sans); color: var(--muted); }
+  .sm-tx b { display: block; color: var(--ink); font: 650 1.375rem var(--mono); }
+  #strip.tx .sm-rx { display: none; }
+  #strip.tx .sm-tx { display: flex; }
+  .scr-sub { order: 4; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s5); font: 0.9375rem var(--mono); color: var(--muted); }
+  .scr-sub b { color: var(--ink); font-weight: 600; }
+  .scr-sub button { font: inherit; color: inherit; border: 1px solid var(--line); }
+  #strip .sheet-btns, .strip-meters { display: none; }
+  #strip .sheet { display: none; position: absolute; top: 2.75rem; left: var(--s2); z-index: 6; flex-direction: column; align-items: stretch; gap: var(--s2);
+    min-width: 16rem; max-width: calc(100% - 2 * var(--s2)); padding: var(--s3); background: var(--panel); border: 1px solid var(--accent); border-radius: 8px;
+    box-shadow: 0 6px 18px rgb(0 0 0 / 0.25); }
+  #strip .sheet.open { display: flex; }
+  #strip .sheet-head { display: block; margin: 0; font-weight: 650; }
+  #strip .sheet-hint { display: block; margin: 0; font-size: 0.875rem; color: var(--muted); }
+}
+@media (min-width: 40.0625rem) and (pointer: coarse) {
+  .scr-status button, .scr-sub button { min-height: 44px; }
 }
 @media (min-width: 40.0625rem) and (pointer: coarse) {
   button, select, input:not([type=checkbox], [type=radio]), label.button-like, summary { min-height: 44px; }
@@ -426,12 +485,23 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   </div>
 </header>
 <section id="strip" aria-label="Operating strip: frequency, mode and meters">
+  <div class="scr scr-status" role="group" aria-label="Status line: each item opens its controls">
+    <button type="button" class="sheet-btn md" id="st-mode" aria-controls="sheet-mode" aria-haspopup="true" title="Mode and sideband (MODE)">Mode</button><button type="button" class="sheet-btn" id="st-vfo" aria-controls="sheet-freq" aria-haspopup="true" title="Frequency and step">VFO A</button><button type="button" class="sheet-btn" id="st-filter" aria-controls="sheet-filter" aria-haspopup="true" title="Filter (BW)">Filter</button><button type="button" id="st-nr" title="Noise reduction: opens DSP">NR</button><button type="button" id="st-nb" title="Noise blanker: opens DSP">NB</button><button type="button" class="sheet-btn" id="st-pa" aria-controls="sheet-power" aria-haspopup="true" title="Power (PA)">PA</button><span class="end" id="st-bat" title="Battery"></span>
+  </div>
   <div class="dial">
+    <div id="dial" class="scr" role="spinbutton" tabindex="0" aria-label="Frequency: a tap picks a digit, the wheel or a drag over a digit tunes it, the arrows tune and pick, digits type a frequency"></div>
     <input id="freq" value="--.---.---" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Frequency; type MHz or kHz and press Enter" disabled>
     <span class="unit">MHz</span>
     <span id="txfreq"></span>
   </div>
   <div class="tune"><button id="down" aria-label="Tune down one step" disabled>&minus;</button><button id="up" aria-label="Tune up one step" disabled>+</button></div>
+  <div id="smeter" class="scr scr-meter" role="meter" aria-label="Signal" aria-valuemin="0" aria-valuemax="100">
+    <div class="sm-rx"><div id="s-scale" class="sm-scale" aria-hidden="true"><span>1</span><span>3</span><span>5</span><span>7</span><span>9</span><span>+20</span><span>+40</span><span>+60</span></div>
+    <div class="sm-track"><div id="s-fill" class="sm-fill"></div><div class="sm-s9"></div></div>
+    <div class="sm-read"><b id="s-units">S&ndash;</b><span id="s-dbm">&ndash; dBm</span></div></div>
+    <div class="sm-tx"><span>Forward <b id="s-fwd">&ndash;</b></span><span>SWR <b id="s-swr">&ndash;</b></span></div>
+  </div>
+  <div class="scr scr-sub"><span>VFO <b id="sub-vfo">A</b></span><button type="button" class="sheet-btn" id="sub-step" aria-controls="sheet-freq" aria-haspopup="true">step</button><span>split <b id="sub-split">off</b></span></div>
   <div id="sheet-freq" class="sheet" role="group" aria-label="Frequency and step">
     <p class="sheet-head">Frequency</p>
     <label class="lab">Step <select id="step">
@@ -1214,6 +1284,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="log.js"></script>
 <script src="contest.js"></script>
 <script src="strip.js"></script>
+<script src="screen.js"></script>
 <script src="demo.js"></script>
 <script src="app.js"></script>
 <script src="settings-ui.js"></script>
