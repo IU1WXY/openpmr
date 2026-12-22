@@ -98,14 +98,21 @@ test('the strip docks while control is held and undocks when it is not', () => {
 // nav-strip replaced app-strip's docking test: the strip no longer docks with control (sticky on a laptop, fixed above
 // the bar on a phone, only under body.held). The design puts it in the shell's own strip area at every size, held or
 // not, so changing views or control never moves it (docs/app-nav-design.md § 3). Only the notices still fold under body.held.
-test('the page: the strip holds the dial, step, mode, filter, power, meters and PTT, in the shell\'s strip area', () => {
+test('the page: the strip holds the dial, step, mode, filter, power and meters, in the shell\'s strip area; PTT is the bar\'s', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
-  const strip = html.slice(html.indexOf('<section id="strip"'), html.indexOf('</section>', html.indexOf('id="ptt"')));
-  for (const id of ['freq', 'step', 'mode', 'sideband', 'filter', 'power', 'm-sig', 'm-swr', 'm-fwd', 'm-bat', 'm-pa', 'm-bar', 'ptt', 'ptt-why'])
+  const strip = html.slice(html.indexOf('<section id="strip"'), html.indexOf('</section>', html.indexOf('<section id="strip"')));
+  for (const id of ['freq', 'step', 'mode', 'sideband', 'filter', 'power', 'm-sig', 'm-swr', 'm-fwd', 'm-bat', 'm-pa', 'm-bar'])
     assert.ok(strip.includes('id="' + id + '"'), id);
+  // dash-frame (docs/app-dashboard.md § 1, § 8): Hold to transmit and its reason moved to the bar, at its right end.
+  const dash = html.slice(html.indexOf('<header id="dash"'), html.indexOf('</header>', html.indexOf('<header id="dash"')));
+  for (const id of ['ptt', 'ptt-why']) assert.ok(dash.includes('id="' + id + '"') && !strip.includes('id="' + id + '"'), id + ' in the bar');
+  assert.ok(dash.indexOf('class="ptt-row"') > dash.indexOf('id="dash-utc"'), 'transmit at the bar\'s right end');
+  assert.match(html, /grid-template-areas: "dash dash dash" "strip strip strip" "side col scope";/);   // landscape: the bar on top
+  assert.match(html, /\(orientation: portrait\) \{[^]*?grid-template-areas: "dash dash" "strip strip" "scope scope" "side col";/);
   assert.ok(!html.includes('radio-mode') && !html.includes('Decoder mode'));
   const shell = html.indexOf('<main class="shell">');
+  assert.ok(shell < html.indexOf('<header id="dash"') && html.indexOf('<header id="dash"') < html.indexOf('<section id="strip"'), 'the bar first');
   assert.ok(shell < html.indexOf('<section id="strip"') && html.indexOf('<section id="strip"') < html.indexOf('<div class="side">'), 'the strip is the shell\'s, not the view column\'s');
   assert.ok(!html.includes('step-row'));
   const ctl = html.slice(html.indexOf('<div id="ctl">'), html.indexOf('<p id="status"'));
@@ -113,7 +120,7 @@ test('the page: the strip holds the dial, step, mode, filter, power, meters and 
   assert.match(html, /#strip \{ grid-area: strip;/);
   assert.match(html, /grid-template-areas: "strip strip strip" "side col scope";/);   // a laptop: one row across the top
   assert.match(html, /grid-template-areas: "strip strip" "side scope" "side col";/);   // 40-64rem: still across the top
-  assert.match(html, /@media \(max-width: 40rem\) \{[^]*?grid-template-areas: "side" "scope" "col" "strip";/);   // a phone: above the bar
+  assert.match(html, /@media \(max-width: 40rem\) \{[^]*?grid-template-areas: "side" "scope" "col" "strip" "ptt";/);   // a phone: above the bar, Hold to transmit under it
   assert.ok(!/body\.held #strip/.test(html), 'the strip does not move with control');
   assert.match(html, /body\.held #ctl \{ display: flex; flex-wrap: wrap;/);   // the notices wrap (nav-polish: never cut off)
   assert.doesNotMatch(html, /body\.held #ctl \.notice p \{[^}]*(white-space: nowrap|text-overflow: ellipsis)/);
