@@ -649,8 +649,25 @@ static void test_txlast_cw_hang(void)
           steady[2] & 0xFFFFu);
 }
 
+/* js8-slots: in PSK the S-meter reads the filter passband as in USB; SNAP keeps 500 +/- 100 Hz */
+static void test_rx_window(void)
+{
+    const meters_rx_window_t usb = meters_rx_window(false, false, false, 150.0f, 2850.0f, 500.0f, 100.0f);
+    const meters_rx_window_t psk = meters_rx_window(false, false, true, 150.0f, 2850.0f, 500.0f, 100.0f);
+    const meters_rx_window_t lsb = meters_rx_window(false, true, true, 150.0f, 2850.0f, 500.0f, 100.0f);
+    const meters_rx_window_t two = meters_rx_window(true, false, false, 150.0f, 2850.0f, 500.0f, 100.0f);
+    CHECK(usb.lo == 150.0f && usb.hi == 2850.0f && !usb.snap && usb.snap_lo == 150.0f && usb.snap_hi == 2850.0f,
+          "USB: meter %g..%g, snap %d %g..%g", usb.lo, usb.hi, usb.snap, usb.snap_lo, usb.snap_hi);
+    CHECK(psk.lo == usb.lo && psk.hi == usb.hi, "PSK meter %g..%g, USB's %g..%g", psk.lo, psk.hi, usb.lo, usb.hi);
+    CHECK(psk.snap && psk.snap_lo == 400.0f && psk.snap_hi == 600.0f, "PSK snap %d %g..%g", psk.snap, psk.snap_lo, psk.snap_hi);
+    CHECK(lsb.lo == -2850.0f && lsb.hi == -150.0f && !lsb.snap && lsb.snap_lo == lsb.lo && lsb.snap_hi == lsb.hi,
+          "PSK on LSB: meter %g..%g, snap %d", lsb.lo, lsb.hi, lsb.snap);
+    CHECK(two.lo == -2850.0f && two.hi == 2850.0f && !two.snap, "both sidebands: meter %g..%g, snap %d", two.lo, two.hi, two.snap);
+}
+
 int main(void)
 {
+    test_rx_window();
     test_temp_row();
     test_tick();
     test_meter_scale();

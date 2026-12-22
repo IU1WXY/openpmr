@@ -229,4 +229,19 @@ const char *meters_temp_row(const meters_t *m);
  * reading from the first 4 reads (meters_pa_temp_c waits for the average). */
 bool meters_fan_temp_c(const meters_t *m, int16_t *deg_c);
 
+/* The receive S-meter's window and SNAP's, in Hz from the carrier (ui_spectrum.c): the filter passband, lf to uf, on
+ * both sidebands, the lower one or the upper one. In PSK on the upper side SNAP keeps its own window, psk_off +/-
+ * psk_range, and the meter reads the passband as in USB (it read SNAP's 200 Hz before, far below USB). */
+typedef struct { float lo, hi; bool snap; float snap_lo, snap_hi; } meters_rx_window_t;
+static inline meters_rx_window_t meters_rx_window(bool both, bool lsb, bool psk, float lf, float uf, float psk_off, float psk_range)
+{
+    meters_rx_window_t w;
+    w.lo = both || lsb ? -uf : lf;
+    w.hi = both ? uf : lsb ? -lf : uf;
+    w.snap = !both && !lsb && psk;
+    w.snap_lo = w.snap ? psk_off - psk_range : w.lo;
+    w.snap_hi = w.snap ? psk_off + psk_range : w.hi;
+    return w;
+}
+
 #endif
