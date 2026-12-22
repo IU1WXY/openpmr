@@ -24,5 +24,17 @@ Branch `fix-15-fm28-path` off master 9dbee000e. No radio, no key-up. Source: the
 1. On master, before the fix: 28.500 MHz FM at 5 kHz deviation, steps 1, 5, 10, 15, 20, 25, 12.0 V: watts, 2nd and 3rd harmonics, a 0-60 MHz spur scan, deviation. This is the path FM at 2.5 kHz now takes.
 2. On this branch: the same ladder at 2.5 kHz, plus a sub-tone key-up, and 29.600 MHz at step 25. Every step below 10 must read well under 14.5 W, and step 25 under the watt limit.
 
+## Review fixes (review-318, code commit adfd0e3fd, 22 Dec 2026)
+1. Item 1, a keyed move across the direct-FM edge: `Pmr171TxCarrier_MoveRefused` and `Pmr171TxCarrier_Move` now refuse a move when FM at the new frequency needs the other path (`txc_fm_hi`, direct or the IF) than at the key-up (kept in `txc_key_fm_hi`). Move writes nothing then, and the caller unkeys fully. `txsw_move_refused` is unchanged: it has no mode input. Test: `test_txc_glue.c`, keyed FM at 29.9 MHz moved to 30.1 MHz, and at 50 MHz moved to 29 MHz. Both failed before the fix (not refused, 2 and 7 events written) and pass now. 29.9 to 29.95 and 50.0 to 50.1 stay keyed.
+2. Item 4, one record of the edge: `txsw_fm_hi_hz(model)` in `txswitch.c` (the row's `fm_hi_hz`, else `TXSW_FM_HI_DEFAULT`, 28 MHz). The txcarrier glue and `hop_cell_of` both read it. Hop's own FM edges are gone (its table keeps the 64 MHz IF edge for models 0-7), and test_hop, test_hopsync and test_hoprun now link `$(TXSW)`. A `_Static_assert` in the txcarrier glue holds `TXSW_FM_HI_DEFAULT == TXC_FM_HI_HZ`. Test: `test_txswitch.c`, the helper gives 30 MHz for model 6 and 28 MHz for models 3, 7 and 0xFF. The test didn't build before the fix.
+3. Item 3, one lookup: both glues key the row by the switch glue's model, `Pmr171TxSwitch_Model()` (`pmr171_rfpath_model` as it is), not by `v.b`. The txc glue test's model 3 case now expects the helper's 28 MHz where it expected 0.
+4. Item 2 and nit 7: test_hop checks same_cell's FM term again: model 7, 27-29 MHz FM is refused (HOP_ERR_FILTER_EDGE), and USB over the same range is kept. The PMR-171's 27-29 MHz FM message now says what the check expects.
+5. Nit 5: the edge is now set in `txc_fill` before the variant read, so the IfRefused comment holds again, extended to name the edge.
+6. Nit 6: the on-screen text is now "TX off: FM direct path not known" (`txrefuse.c`), with no edge figure. I read "follows the model's edge" as text that names no fixed figure. The comments the review lists as stale (`txcarrier_glue.h`, `tuner.h`, `txrefuse.h`, `radio_management.c`) are unchanged, because the brief allowed no other text changes.
+- Tests on adfd0e3fd (host binaries only): test_txcarrier, test_txc_glue, test_txswitch, test_txprotect, test_hop (80 checks), test_hopsync (56), test_hoprun (16), test_tune_glue, test_txswitch_fill, test_txrefuse, test_txrefuse_glue (47) and test_txchain all pass, with 0 failures. `make check-hop` is clean.
+- Out of date: `docs/manual/06-protections.md` and `docs/manual/05-transmitting.md` quote the old text "FM >28 MHz not known".
+- Found but not changed: in `test_txswitch.c`, the fix-15-fm28 checks of the PMR-171 row come after `if (fails) return 1`, so a failure there prints but doesn't fail the run. The new checks sit before that line.
+- Firmware build: queued (`fw fix-chan-mode ...`); its result is not known at this commit.
+
 ## Next
 Coordinator: the firmware build's result, then the merge check. 6 m keeps the direct path's floor until a 6 m USB ladder shows the IF path follows the step there.
