@@ -152,7 +152,7 @@ CATFG_T = $(if $(wildcard $(CATG_SRC)),build/test_catfreq_glue)
 CHUIG_SRC ?= $(dir $(FT8G_SRC))pmr171_chanui_glue.c
 RMG_SRC ?= $(dir $(FT8G_SRC))../ui/radio_management.c
 CHRG_T = $(if $(wildcard $(CHUIG_SRC)),build/test_chanrecall_glue)
-CATPG_T = $(if $(wildcard $(CATG_SRC)),build/test_catptt_glue)
+CATPG_T = $(if $(wildcard $(CATG_SRC)),build/test_catptt_glue build/test_ft817mode)
 FT817_SRC ?= $(dir $(CATG_SRC))pmr171_ft817.c
 CATDRV_SRC ?= $(dir $(CATG_SRC))../cat/cat_driver.c
 SENDG_LIB = $(sort $(ARN) sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
@@ -291,6 +291,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(CATFG_T),timeout 60 ./build/test_catfreq_glue,@echo "catfreq glue: skipped, no $(CATG_SRC)")
 	$(if $(CHRG_T),timeout 60 ./build/test_chanrecall_glue,@echo "chanrecall glue: skipped, no $(CHUIG_SRC)")
 	$(if $(CATPG_T),timeout 60 ./build/test_catptt_glue,@echo "catptt glue: skipped, no $(CATG_SRC)")
+	$(if $(CATPG_T),timeout 60 ./build/test_ft817mode,@echo "ft817mode: skipped, no $(CATG_SRC)")
 
 check:
 	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(BRD) $(USBID) $(MTR) $(COD) $(TXPR) $(PTTP) $(TXSW) $(OPR) $(RTSR) $(OPC) $(RXP) $(PKT) $(SCN) $(SWS) $(SWC) $(MMP) $(CWT) $(CHS) $(CST) $(T9) $(ARN) $(WSPR) $(FX) $(BTM) $(FMC) $(LGT) $(MV) $(UIA) $(UIM) $(PWK) $(VOX) $(BPL) $(NTX) dsc/dsc.c $(HELL) decrx/decrx.c gps/gps.c sat/sat.c sat/sat_look.c menuwalk/menuwalk.c spidma/spidma.c $(AFX) $(DMRP)
@@ -1031,6 +1032,11 @@ build/test_catptt_glue: test/test_catptt_glue.c $(CATG_SRC) $(FT817_SRC) $(CATDR
 	awk '/^(int|void|uint8_t|uint32_t|bool) (Ft817Cat_AddDataOn|Ft817Cat_TxOnCat|Ft817Cat_KeyPort|Ft817Cat_DropPtt|Ft817Cat_PutCount|Ft817Cat_KeyAt|Ft817Cat_KeyRts|Ft817Cat_DropPort|Ft817Cat_NoteFall|Ft817Cat_TakeFall)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(FT817_SRC) > build/catptt_ft817.c
 	awk '/^(static )?(void|int) (glue_set_ptt|cat_link_gone|cat_usb_service|ft817_service|Pmr171Cat_BtGone|ft817_put|pmr_ring_put|Pmr171Cat_UsbLines|cat_fall_take|cat_dtr_gone)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) > build/catptt_fns.c
 	$(CC) $(CFLAGS) -DCATPTT='"$(abspath build/catptt_fns.c)"' -DFT817DRV='"$(abspath build/catptt_drv.c)"' -DFT817TAG='"$(abspath build/catptt_ft817.c)"' test/test_catptt_glue.c -o $@
+# cat-mode-keyed: the FT-817 mode set (07) and RadioManagement_SetDemodMode, cut out as written, refuse while keyed
+build/test_ft817mode: test/test_ft817mode.c $(CATDRV_SRC) $(RM_SRC) | build
+	awk '/case FT817_MODE_SET:/{p=1} /case FT817_PTT_ON:/{p=0} p{print}' $(CATDRV_SRC) > build/ft817mode_case.c
+	awk '/^void RadioManagement_SetDemodMode\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/ft817mode_rm.c
+	$(CC) $(CFLAGS) -DFT817MODE='"$(abspath build/ft817mode_case.c)"' -DRMMODE='"$(abspath build/ft817mode_rm.c)"' test/test_ft817mode.c -o $@
 
 build/test_chanrecall_glue: test/test_chanrecall_glue.c $(CHUIG_SRC) $(RMG_SRC) chanui/chanui.h scan/scan.h | build
 	awk '/^static (void (set_mode|set_mode_sides|set_mode_dig|set_cat_mode|recall_body|own_mode|scan_retune|scan_own_save)|bool (fm_refused|scan_mem|scan_prio))\(/{p=1} p{print} p&&/^}/{p=0}' $(CHUIG_SRC) > build/chanrecall_fns.c

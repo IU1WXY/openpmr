@@ -2169,6 +2169,15 @@ bool RadioManagement_IsPowerFactorReduce(uint32_t freq)
  */
 void RadioManagement_SetDemodMode(uint8_t new_mode)
 {
+#ifdef PMR171_BOARD
+    // cat-mode-keyed: no mode change while keyed, whatever the route. Every route refuses it before this (stock CAT,
+    // the link, Bluetooth, FT-817 CAT, the keys, the menu); this holds for one that misses it. No key-up or unkey calls
+    // here: SwitchTxRx and the TX carrier (Pmr171TxCarrier_CwTx) read ts.dmod_mode and never set it.
+    if (ts.txrx_mode == TRX_MODE_TX)
+    {
+        return;
+    }
+#endif
     ts.dsp.inhibit++;
     ads.af_disabled++;
 
