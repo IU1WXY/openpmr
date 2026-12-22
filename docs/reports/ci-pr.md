@@ -27,8 +27,16 @@ Brief: `ci-pr` (22 Dec 2026). Branch `ci-pr`, worktree `~/Work/pmr171-wt/ci-pr`,
   tools/toolchain.txt. `firmware-pmr171 rc=0`, bool order 208 files 0 failing; warnings 36 (baseline 37).
 - public-tree: green.
 - panelsim: failed, 0 of 10 main scenes: qemu under the capped.sh address-space cap (fixed in the next commit).
-- host-tests: step "firmware check and test" failed; its cause was not read (the job was still running).
+- host-tests: failed. Green: firmware hamlib (33 of 33), txtick check, txtick tests (53), pmr171 tests (130),
+  web tests, web page load, mockup render. Failed:
+  - firmware check and test: `Makefile:530: build/codec2-host/src/libcodec2.a] Error 127`, a command not found;
+    cmake added to the packages in the last commit (not yet seen to pass).
+  - swd tests: 1 failed, 365 passed, 24 skipped: `test_run.py::test_watch_encoder_reversals_and_short_detents`,
+    "the watch loop didn't start: no error line from openocd" (cause not known; openocd isn't installed there).
+  - web layout: 40 new failures in 160 cases of 20 views (cause not known; fonts on the runner not checked).
+  - web smoke: 1 failed, "the radio's menu reads into the Settings view" (cause not known).
 
 ## Next
-Read run 2's results (`gh run list --branch ci-pr`), above all host-tests' "firmware check and test" log
-(`gh api --allow-escape-sequences repos/picocryptfan/openpmr/actions/jobs/<id>/logs`, grep " rc=").
+Read the run on the last commit (`gh run list --branch ci-pr`); then the three causes above, from the
+`logs-host-tests` artifact (`gh run download <run> -n logs-host-tests`): openocd for the swd test, the layout
+check's failing cases, web-smoke's settings read.
