@@ -218,14 +218,12 @@ static int recall_due(uint32_t hz)
 }
 #ifdef PMR171_TUNER_RELAYS
 /* relay-gate-2 (review-255, 2.2 and 3.1): a retry round only when rows 5 and 6 answer: rows that didn't start
- * are started again (no pulse), then both are read back.  Reads and start-up writes drive no coil. */
+ * are started again (no pulse), then both are read back against the shadow (relay-follow, 3).  Reads and start-up writes drive no coil. */
 static _Bool rly_probe(void *ctx)
 {
     (void)ctx;
-    uint16_t pins;
     return Pmr171Codec_BusFree() && expander_relay_restart(&pmr171_expanders) == EXP_OK &&
-           expander_read_inputs(&pmr171_expanders, EXP_ROW_STROBE, &pins) == EXP_OK &&
-           expander_read_inputs(&pmr171_expanders, EXP_ROW_LATCH, &pins) == EXP_OK;
+           expander_relay_check(&pmr171_expanders) == EXP_OK;
 }
 #endif
 int Pmr171Tuner_KeyGate(void)

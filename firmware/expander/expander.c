@@ -297,6 +297,24 @@ int expander_relay_rows(const expander_t *ex)
     return ex && (ex->started & both) == both;
 }
 
+/* See expander.h. */
+expander_status_t expander_relay_check(expander_t *ex)
+{
+    expander_status_t s = EXP_OK;
+    if (!ex || !ex->bus)
+        return EXP_BADARG;
+    for (unsigned n = EXP_ROW_STROBE; n <= EXP_ROW_LATCH; n++) {
+        uint16_t pins;
+        if (!(ex->started & (1u << n)) || expander_read_inputs(ex, n, &pins) != EXP_OK)
+            s = EXP_IO;
+        else if ((pins ^ ex->output[n]) & ~expander_startup[n].config) {
+            ex->started &= (uint8_t)~(1u << n);   /* written again by expander_relay_restart */
+            s = EXP_IO;
+        }
+    }
+    return s;
+}
+
 uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus)
 {
     return expander_start_ms(ex, bus, 0);

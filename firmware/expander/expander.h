@@ -142,6 +142,11 @@ expander_status_t expander_relay_restart(expander_t *ex);
  * check call expander_relay_restart while it is 0, so a start-up NACK doesn't leave every key-up (V/UHF too)
  * failing its step 4 until an HF key-up's retry round. */
 int expander_relay_rows(const expander_t *ex);
+/* relay-follow (#255 review, follow-up 3): rows 5 and 6 read back and their output pins compared with the
+ * shadow (both rows invert nothing: polarity 0).  A row that differs (a chip that browned out and reset reads
+ * its pins as inputs) is marked not started, so expander_relay_restart writes it again.  EXP_OK: both
+ * started, read and matching; EXP_IO otherwise.  A read drives no coil. */
+expander_status_t expander_relay_check(expander_t *ex);
 
 /* Output bits under mask take value's bits; the others keep the shadow. */
 expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value);

@@ -473,6 +473,24 @@ static void test_key_strobe(void)
     CHECK(expander_relay_startup(&ex, NULL, log_wait) == EXP_OK && expander_key_set(&ex, 5, 0x4000, 0) == EXP_REFUSED_TX);
 }
 
+/* relay-follow (#255 review, follow-up 3): rows 5 and 6 read back against the shadow; a chip reset (its outputs
+ * back to inputs) is marked not started and written again by the restart */
+static void test_relay_check(void)
+{
+    expander_t ex;
+    sim_reset(1);
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && expander_relay_startup(&ex, PMRW, log_wait) == EXP_OK);
+    CHECK(expander_relay_check(&ex) == EXP_OK && ex.started == 0xFF);
+    devs[5].nack = 1;   /* a read NACKed: not known, nothing marked */
+    CHECK(expander_relay_check(&ex) == EXP_IO && ex.started == 0xFF);
+    devs[5].nack = 0;
+    devs[5].reg[2] = devs[5].reg[3] = devs[5].reg[6] = devs[5].reg[7] = 0xFF;   /* row 5 reset: all inputs */
+    devs[5].ext = 0;
+    CHECK(expander_relay_check(&ex) == EXP_IO && ex.started == (0xFF & ~(1u << EXP_ROW_STROBE)));
+    CHECK(expander_relay_restart(&ex) == EXP_OK && r16(&devs[5], 2) == expander_output(&ex, 5));
+    CHECK(r16(&devs[5], 6) == expander_startup[5].config && expander_relay_check(&ex) == EXP_OK && ex.started == 0xFF);
+}
+
 static void test_tx_refused(void)
 {
     expander_t ex;
@@ -619,6 +637,7 @@ int main(void)
     test_relays_known();
     test_tx_refused();
     test_key_strobe();
+    test_relay_check();
     test_relay_gate2();
     test_relay_rest_row();
     test_exp2_band();
