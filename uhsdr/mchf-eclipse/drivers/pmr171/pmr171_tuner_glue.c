@@ -40,6 +40,7 @@
 #include "rfp_board.h"
 #include "softi2c.h"
 #include "tuner.h"
+#include "oproto.h"
 #ifdef PMR171_CAT
 #include "pmr171_oproto_glue.h"
 #endif
@@ -65,11 +66,10 @@ int Pmr171Tuner_Present(void) { return layout() != NULL; }
 #ifndef PMR171_RX_ONLY
 /* ---- the relay driver ------------------------------------------------------ */
 /* Held off unless built with -DPMR171_TUNER_RELAYS (tools/build-uhsdr.sh firmware-pmr171 sets it; panelsim
- * and the other images keep the hold), until the SWD check of exp 5 and 6
- * (docs/hardware-reference.md, Tuner relays): the stock's receive/TX source state pulses
- * codes 4-7 in group 0 through the same strobe, and a strobe held low may itself drive the coil, so
- * the latch-back below could pulse a second coil.  Held off: no exp 5 or 6 write after
- * start-up, the planner's moves count as done, and no tune starts. */
+ * and the other images keep the hold).  Held off: no exp 5 or 6 write after start-up, the planner's moves
+ * count as done, and no tune starts.  A relay move is expander_relay_pulse's whole pulse, which puts no code
+ * back (fix-104-2); latch() below is left only for the stock's TX/RX source codes 4-7 in group 0
+ * (Pmr171Tuner_SourceCode), its strobe EXP_STROBE_WAIT bus delays long. */
 #ifdef PMR171_TUNER_RELAYS
 #define TUN_RELAYS_ON 1
 #else
@@ -77,11 +77,11 @@ int Pmr171Tuner_Present(void) { return layout() != NULL; }
 #endif
 static tun_rly_t rly;   /* the planner (firmware/tuner): one coil at a time, only changed relays */
 #ifdef PMR171_TUNER_RELAYS
-static const struct { uint8_t first; uint8_t shift; uint8_t exp; uint16_t strobe; uint8_t rest_high; } grp[3] = {
-    { 0u,  0u, EXP_ROW_STROBE, EXP_STROBE_LOW_NIBBLE,  1u },   /* exp 5 bit 14: high at rest, latched on the rising edge */
-    { 4u,  4u, EXP_ROW_LATCH,  1u << 13,               0u },   /* exp 6 bit 13: low at rest, "written with bit 13 high" */
-    { 12u, 8u, EXP_ROW_STROBE, EXP_STROBE_HIGH_NIBBLE, 1u },   /* exp 5 bit 10 */
-};
+/* fix-26-5 (M3): the relay groups' wiring for this model and board variant, as layout(); none: no relay driven */
+static const exp_relay_wiring_t *wiring(void)
+{
+    return rfp_board_known(&pmr171_board) ? expander_relay_wiring(pmr171_board.model, pmr171_board.a) : NULL;
+}
 
 static int put_reg(uint8_t n, uint16_t v)
 {
@@ -94,18 +94,22 @@ static int put_reg(uint8_t n, uint16_t v)
  * after the strobe (0x0805cc5c; keyup-exp-3). */
 static int latch(unsigned g, uint8_t code)
 {
-    const uint16_t on = g == 0u ? (uint16_t)(1u << 12) : 0u;
+    const exp_relay_wiring_t *w = wiring();
+    if (!w || g >= w->n_groups)
+        return 0;
+    const exp_relay_group_t *gr = &w->g[g];
+    const uint16_t on = gr->sel_end ? gr->sel : 0u;
     if (on && expander_set(&pmr171_expanders, EXP_ROW_LATCH, on, on) != EXP_OK)
         return 0;
-    const uint16_t m = (uint16_t)(0xFu << grp[g].shift);
-    if (expander_set(&pmr171_expanders, EXP_ROW_LATCH, m, (uint16_t)((code & 0xFu) << grp[g].shift)) != EXP_OK)
+    const uint16_t m = (uint16_t)(0xFu << gr->shift);
+    if (expander_set(&pmr171_expanders, EXP_ROW_LATCH, m, (uint16_t)((code & 0xFu) << gr->shift)) != EXP_OK)
         return 0;
-    const uint16_t rest = expander_output(&pmr171_expanders, grp[g].exp);
-    const uint16_t edge = grp[g].rest_high ? (uint16_t)(rest & ~grp[g].strobe) : (uint16_t)(rest | grp[g].strobe);
-    int ok = put_reg(grp[g].exp, edge);
+    const uint16_t rest = expander_output(&pmr171_expanders, EXP_ROW_STROBE);   /* the strobes: row 5, high at rest */
+    const uint16_t edge = (uint16_t)(rest & ~gr->strobe);
+    int ok = put_reg(EXP_ROW_STROBE, edge);
     for (unsigned w = 0; w < EXP_STROBE_WAIT; w++)
         pmr171_expanders.bus->delay(pmr171_expanders.bus->ctx);
-    ok &= put_reg(grp[g].exp, rest);
+    ok &= put_reg(EXP_ROW_STROBE, rest);
     if (on)
         ok &= expander_set(&pmr171_expanders, EXP_ROW_LATCH, on, on) == EXP_OK;
     return ok;
@@ -135,12 +139,13 @@ static void rly_step(int allowed)
 #ifndef PMR171_TUNER_RELAYS
     (void)allowed;
     rly.latched = rly.want;
-    rly.known = (1u << TUN_RLY_N) - 1u;
+    rly.known = tun_rly_all(rly.map);
     rly.hold = 0;
 #else
     if (pmr171_expanders.rest_due && Pmr171Codec_BusFree())   /* relay-rest: a NACKed rest write, again each tick */
         (void)expander_relay_rest(&pmr171_expanders);
-    if ((pmr171_expanders.started & (1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH)) !=
+    const exp_relay_wiring_t *w = wiring();
+    if (!w || (pmr171_expanders.started & (1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH)) !=
         (1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH)) {
         if (tun_rly_busy(&rly) && (allowed || rly.hold)) {   /* fix-104-1 (point 4): no expander: a failed write */
             const tun_rly_act_t a = { .kind = rly.hold ? TUN_RLY_RELEASE : TUN_RLY_PULSE };
@@ -153,7 +158,7 @@ static void rly_step(int allowed)
     tun_rly_act_t a;
     tun_rly_step(&rly, allowed != 0, &a);
     if (a.kind == TUN_RLY_PULSE)   /* fix-104-2: the stock's whole pulse, strobe low 10 ms, ended at rest */
-        tun_rly_done(&rly, &a, expander_relay_pulse(&pmr171_expanders, a.group, a.code, Pmr171Expander_WaitMs) == EXP_OK);
+        tun_rly_done(&rly, &a, expander_relay_pulse(&pmr171_expanders, w, a.group, a.code, Pmr171Expander_WaitMs) == EXP_OK);
     else if (a.kind == TUN_RLY_RELEASE)
         tun_rly_done(&rly, &a, 1);   /* the pulse ended its own strobe: nothing to write; the settle starts here */
 #endif
@@ -249,7 +254,7 @@ int Pmr171Tuner_KeyGate(void)
         return PMR171_TUNER_UNKNOWN;
     }
     const int due = TUN_RELAYS_ON && !tuning && !pend_start && rly.failed == TUN_RLY_OK && recall_due(tx_hz());
-    return (int)tun_key_gate(&kwait, last_ms, rly_quiet(), due, tun_key_wait_ms(tn.cfg.settle_ms));
+    return (int)tun_key_gate(&kwait, last_ms, rly_quiet(), due, tun_key_wait_ms(rly.map, tn.cfg.settle_ms));
 }
 int Pmr171Tuner_KeyWaiting(void) { return kwait.on; }
 
@@ -284,6 +289,19 @@ static int tune_fm_hi(void *ctx, uint32_t hz)
     return r;
 }
 
+/* relay-want (#26's last review): the relays' start.  The start-up sequence ran: known where it left them.
+ * Else (a board made known later by the owner's answer) every relay is not known and wants the tuner's start,
+ * its bypass (tn.relays after tun_init), so the first moves pulse each relay once, straight there.  With want
+ * left 0, the first tick pulsed relay 0 to 0 before apply() asked for the bypass, and the next pulsed it back.
+ * firmware/test/test_tune_glue.c cuts this out. */
+static void rly_begin(const tun_layout_t *lay)
+{
+    rly.map = lay->rly;   /* fix-26-5: the row's relays, every one unknown until the start-up sequence ran */
+    rly.want = tn.relays;
+    if (expander_relays_set(&pmr171_expanders))
+        tun_rly_startup(&rly, lay->rly);
+}
+
 static int setup(void)
 {
     if (!inited) {
@@ -295,11 +313,10 @@ static int setup(void)
         const tun_port_t p = { check, NULL, tune_fm_hi };
         tun_init(&tn, lay, &c, &p);
         Pmr171Tuner_LoadMatches();   /* the record, read once (the config is loaded by now) */
-        /* expander_start_ms keeps both rows only when the start-up sequence ran: the
-         * relays sit where it left them, so the first match moves only what differs */
-        if ((pmr171_expanders.started & (1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH)) ==
-            (1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH) && pmr171_expanders.relays_set)   /* review-255, 3.1 */
-            tun_rly_startup(&rly);
+        /* fix-26-7: known only when the start-up sequence really ran and every write was acked: the relays
+         * sit where it left them, so the first match moves only what differs.  A board made known later by
+         * the owner's answer ran none: every relay stays not known, and the first move pulses each one. */
+        rly_begin(lay);
         inited = 1;
     }
     return 1;
@@ -478,6 +495,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             .fwd_w = rd_fwd,
             .rev_w = rd_rev,
             .hz = tx ? 0u : hz,   /* fix-133-13: in receive (the gaps), the frequency a key-up would use; the core ends the tune when it moved */
+            .keyed_hz = keyed ? hz : 0u,   /* tune-keyed-band: keyed, the carrier's; the core ends the tune when it moved, as in the gaps */
         };
         if (in.reading)
             last_swr = tun_swr_x100(rd_fwd, rd_rev);
@@ -681,22 +699,29 @@ void Pmr171Tuner_LoadMatches(void)
     }
 }
 
-int Pmr171Tuner_ClearMemory(int slot)
+int Pmr171Tuner_ClearWhy(int slot)
 {
-    if (!setup() || ts.txrx_mode == TRX_MODE_TX || tuning || pend_start || !tun_mem_clear(&tn, slot))
-        return 0;   /* refused during TX and during a tune */
+    if (!setup())
+        return TUN_CLR_NO_TUNER;
+    const int why = tun_mem_clear_why(&tn, slot, ts.txrx_mode == TRX_MODE_TX, tuning || pend_start);
+    if (why)
+        return why;   /* refused during TX and during a tune */
     rec_dirty = 1;
     recall_req = 1;   /* the cleared match out on the next tick */
     change_n++;
-    return 1;
+    return TUN_CLR_OK;
 }
 
-int Pmr171Tuner_MemEntry(unsigned k, uint8_t *band, uint32_t *hz, uint8_t *side, uint8_t *l_mask, uint8_t *c_mask)
+int Pmr171Tuner_ClearMemory(int slot) { return Pmr171Tuner_ClearWhy(slot) == TUN_CLR_OK; }
+
+int Pmr171Tuner_MemEntry(unsigned k, struct oproto_tuner_slot *s)
 {
-    if (!setup() || k >= TUN_MEM_N || !tn.mem[k].stored)
+    tun_mem_row_t r;
+    memset(s, 0, sizeof *s);
+    if (!setup() || !tun_mem_row(&tn, k, &r))
         return 0;
-    *band = tn.mem[k].band; *hz = tun_mem_hz(&tn.mem[k]);   /* 0: carried over, anywhere on the band */
-    *side = tn.mem[k].side; *l_mask = tn.mem[k].l_mask; *c_mask = tn.mem[k].c_mask;
+    s->flags = r.flags; s->band = r.band; s->side = r.side; s->l_mask = r.l_mask; s->c_mask = r.c_mask;
+    s->hz = r.hz; s->swr_x100 = r.swr_x100;
     return 1;
 }
 
@@ -716,7 +741,7 @@ int         Pmr171Tuner_State(uint8_t *state, uint8_t *band, uint16_t *swr_x100,
 { (void)state; (void)band; (void)swr_x100; (void)readings; (void)end; return 0; }
 void        Pmr171Tuner_LoadMatches(void) { }
 int         Pmr171Tuner_ClearMemory(int slot) { (void)slot; return 0; }
-int         Pmr171Tuner_MemEntry(unsigned k, uint8_t *band, uint32_t *hz, uint8_t *side, uint8_t *l_mask, uint8_t *c_mask)
-{ (void)k; (void)band; (void)hz; (void)side; (void)l_mask; (void)c_mask; return 0; }
+int         Pmr171Tuner_ClearWhy(int slot) { (void)slot; return TUN_CLR_NO_TUNER; }
+int         Pmr171Tuner_MemEntry(unsigned k, struct oproto_tuner_slot *s) { (void)k; memset(s, 0, sizeof *s); return 0; }
 
 #endif

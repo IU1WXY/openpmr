@@ -56,7 +56,7 @@ enum { KNOWN, UNKNOWN, BUSY, SETTLING };
 static void relays(int s)
 {
     memset(&rly, 0, sizeof rly);
-    tun_rly_startup(&rly);
+    tun_rly_startup(&rly, tun_layout(TUN_PMR171, 0)->rly);
     if (s == UNKNOWN) rly.known = 0, rly.failed = TUN_RLY_DEAD;
     if (s == BUSY) rly.known = 0, rly.failed = TUN_RLY_FALLBACK;
     if (s == SETTLING) rly.quiet_ms = 0;
@@ -135,7 +135,7 @@ int main(void)
     relays(KNOWN);
     recall = 1;
     uint32_t ms;
-    const uint32_t wait = tun_key_wait_ms(tn.cfg.settle_ms);
+    const uint32_t wait = tun_key_wait_ms(rly.map, tn.cfg.settle_ms);
     CHECK(key(14200000u, 0, 0) == PMR171_TUNER_WAIT && kwait.on, "HF, a recall due: waits");
     CHECK(key_on(14200000u, &ms) == PMR171_TUNER_LATE && !kwait.on && ms >= wait && ms < wait + 100u,
           "HF, a recall due past the wait: LATE (%lu ms)", (unsigned long)ms);
