@@ -71,3 +71,4 @@ catptt glue ok (0 failed); catfreq glue ok; usbq 130 checks, 0 failed; cat self-
 ## Next
 
 The owner's answer to question 1. Note 5b is fixed (above).
+- Merge (22 Dec 2026, head e5135207): merged #215 105c2522 (conflict in docs/test-plan-usb.md T3, both texts joined).
