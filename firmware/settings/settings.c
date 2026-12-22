@@ -856,7 +856,13 @@ void st_desc(unsigned row, int32_t stored, unsigned from, size_t room, struct st
     if (row >= ST_ROWS)
         return;
     const st_entry_t *r = &st_table[row];
-    d->count = (uint16_t)(r->opt ? st_choices(row) : 0u);
+    /* fix-344-3: a list row's choices are those of its live range, st_lo to st_hi, the range the SETTING reply
+     * advertises, so choice n is the value st_lo + n on the wire (Tune power's 5-30 in FM: choice 0 is "25") */
+    const unsigned all = r->opt ? st_choices(row) : 0u;
+    const int32_t lo = st_lo(row), hi = st_hi(row);
+    const unsigned off = all && lo > r->lo ? (unsigned)(lo - r->lo) : 0u;
+    const unsigned live = all && hi >= lo ? (unsigned)(hi - lo + 1) : 0u;
+    d->count = (uint16_t)(off >= all ? 0u : live < all - off ? live : all - off);
     d->step = r->step;
     d->unit = r->unit; d->help = "";
     size_t left = room > ST_DESC_FIXED ? room - ST_DESC_FIXED : 0u;
@@ -864,7 +870,7 @@ void st_desc(unsigned row, int32_t stored, unsigned from, size_t room, struct st
         const char *h = st_help(row, stored);
         d->help = h ? h : "";
         d->unit_len = (uint8_t)strlen(r->unit);
-        const size_t need = 2u + d->unit_len, keep = d->count ? 1u + st_opt(row, 0, t, sizeof t) : 0u;
+        const size_t need = 2u + d->unit_len, keep = d->count ? 1u + st_opt(row, off, t, sizeof t) : 0u;
         size_t n = strlen(d->help);
         const size_t hroom = left > need + keep ? left - need - keep : 0u;
         if (n > hroom) n = hroom;
@@ -873,7 +879,7 @@ void st_desc(unsigned row, int32_t stored, unsigned from, size_t room, struct st
         left = left > need + n ? left - need - n : 0u;
     }
     for (unsigned i = from; i < d->count; i++) {
-        const size_t n = st_opt(row, i, t, sizeof t);
+        const size_t n = st_opt(row, off + i, t, sizeof t);
         if (1u + n > left || d->names_len + 1u + n > sizeof d->names)
             break;
         d->names[d->names_len++] = (uint8_t)n;
