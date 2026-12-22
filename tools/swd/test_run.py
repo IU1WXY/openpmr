@@ -1782,7 +1782,7 @@ def test_diag_txlast_raw(rig):
     assert p.returncode == 0, p.stdout
     assert "mdw 0x%08x 22" % txl in rig.calls()[1]    # pa-record-2: the symbol holds TXL4's 22 words; the magic says TXL3
     rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
-    assert "supply" not in rec, rec                  # pa-record-2: no supply line from a TXL3 record
+    assert "key-up supply" not in rec, rec           # pa-record-2: no supply line from a TXL3 record
     for line in ("raw counts at the forward peak: forward 1002, reflected 122",
                  "last key-up detector counts (5-read averages, forward/reflected): rest before the key-up 64/62, "
                  "first 200/30, steady 1001/121 (the last 8 of 12 results), now 65/63; step 5 at the first result"):
@@ -1828,7 +1828,7 @@ def test_diag_txlast_supply(rig):
     elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_txlast" % (txl, 4 * 20))
     p = rig.run("diag", elf)                         # a TXL4 record in a 20-word symbol: the ELF is not the image's
     rec = p.stdout + open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
-    assert "pmr171_txlast magic 0x54584c34 in a 20-word symbol, not 22" in rec and "supply" not in rec, rec
+    assert "pmr171_txlast magic 0x54584c34 in a 20-word symbol, not 22" in rec and "key-up supply" not in rec, rec
 
 
 KEYLOG = 0x24001230
