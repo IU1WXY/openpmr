@@ -31,10 +31,6 @@ The new checks were run against copies of the new glue with one fix undone at a 
 - test_chanrecall_glue: ok. It is the only test that cuts from this glue file.
 - Firmware build (`tools/build-uhsdr.sh firmware-pmr171`): see Next.
 
-## Next
-
-- The firmware build, owed: a merge check was running at hand-back (2026-12-17 08:40 UTC), so it wasn't started, per the brief.
-
 ## Round 2: Aram's review of #108 (17 Dec 2026)
 
 1. Merge of #98 as approved (807dcb93): commit 59f3ee3c, conflicts in the glue and the Makefile, both resolved. `set_mode_dig()` now calls `set_mode_sides()` with the saved RTTY/PSK side; `set_mode()` takes two arguments as in #98; the Makefile's function list holds both sets of names (`mode_to_cat` left out: nothing in the test uses it, and -Werror refuses it unused). test_chanrecall_glue passed on the merge.
@@ -43,3 +39,15 @@ The new checks were run against copies of the new glue with one fix undone at a 
 - The test's `chanui_key()` is a stub that does what chanui.c's does for A/B and BAND held (list_open, list_close, line 423); the glue functions are the real ones, extracted.
 - Tests on c77806a0: test_chanrecall_glue ok. Firmware not built (the coordinator queues it). No radio.
 - Next: the coordinator's build and merge check of chan-recall-2.
+
+## Carry, 22 Dec 2026 (#98's new head b0097bd8 merged: 3cf7a9b1)
+#98 now stands on #277 (which holds #260) and #214, with #98's mode rule kept over #315's (`docs/reports/chan-recall-mode.md`, Carry). The glue, its test and the Makefile take #98's side whole; then what #108 still adds was put back on #260's structure:
+- The dial set again after the mode (`recall_body`, `scan_retune`): "CW Shift Keeps Signal" moves the dial when CW is set. W_HERE and W_RESTORE already set it after the mode.
+- A band scan's own mode, side and DIGI codec (`sc_own`, saved by `scan_own_save()` at every scan start; `set_mode_dig()`): a band step after the priority channel comes back as RTTY or PSK with its side, not plain DIGI by its CAT mode. The priority channel (`mem` named) and a memory scan take the channel's mode. A band look's stop (W_HERE) still passes the band's CAT mode: its codec and side not covered.
+Kept from #260/#277 instead of #108 (dropped here): holding ENTER, LEAVE and RECALL while keyed (`tx_held`, `keyed()`, `tx_release()`): #260's `want_put`/`apply_named` apply one request after key-up, UP/DOWN/knob included; the saved VFO's DIGI codec (`saved.digital`): #260's `vfo_own.digital` and `own_mode()`; a scan's retune while keyed (`sc_ret`): a PTT in a look stops the scan (`scan_ptt_returns`) and the stop is one request applied at RX; the DRAW and `save_vfo` fixes of round 2: `tx_held` and `save_vfo` are gone. #108's test cases for those went with them (`test_chanui_keyed` covers #260's).
+Tests, host, on 3cf7a9b1: test_chanrecall_glue ok (#98's cases plus 4 checks: RTTY DI-L back after an FM priority channel, a CW channel and a CW band step with the CW shift on; they need `scan_own_save` and `set_mode_dig`, so on #98's glue they don't build, and no fail-before was run), test_chanui_keyed 0 failed (`set_mode_dig` stubbed there), test_modeset_glue ok (0 failed), test_chanui 0 failed.
+Dry run (`batch-make.sh x`, BASE=3155ab50, batch 2, batch 3, 260 277 208 214 66 98 108): head fd52924e; left out: none.
+Firmware build of 3cf7a9b1: queued in the coordinator's build queue (`fw chan-recall-2`), result not known at hand-back.
+
+## Next
+Aram's re-review of both heads; the queued build's result.
