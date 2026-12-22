@@ -100,3 +100,16 @@ Cause: the Hamlib driver of that run (c62b57a99). CAT 0x21 d0 0 and 1 are both a
 - Finding, not fixed: the tests' gap records also go to this machine's `~/.local/state/openpmr/usbctl-last-key` (`gap_files`), with the fake clock's times; a real keyed run reads that record.
 - Slip: one call held an empty heredoc (it ran nothing), against the no-heredoc rule.
 - Next: the coordinator pushes this branch to usb-run; Aram reviews #215 once. T4 waits for a form the owner watches at the radio.
+
+## Round 10: review-keyed-4 at 69b84e35 (usbctl-keyed-7, 22 Dec 2026; round 9 is in the history file)
+Fix 91bb36b6 (`tools/usbctl/usbctl.py`, `test_usbctl.py`). Tests, `-k 'not catsim'` on 91bb36b6 under `nice`: 353 passed, 8 deselected. The 22 new tests on 69b84e35's usbctl.py: 21 failed, 1 passed (T3 with no frames dropped, as in the review).
+- A: `x_tx_path` reads every `PROTECTIONS` setting by SET_GET before each key-up or press (X, K1-K4, T1-T3, R11), as `pre_key` does, and refuses or stops on one off or out of range. `test_a_protection_off_refuses_every_keyed_row` (6 rows x 2 settings).
+- B: `row_T3` runs `gap_wait` before its key-up. `test_t3_gap_from_the_last_key_up`.
+- C: R11 is a TX row (`tx_row`, `PRESS_ROWS`) until a K2 run on the radio shows a short press never keys: --tx, the key lock, the gap, the stop signals and main's unkey; `x_prologue` (TX lock on or off, the TX timer, the first band of --bands, FM, step 1) and each `U TUNER` through `k2_press`; a press that keys is unkeyed on every path and stops the row. `test_R11_needs_tx`, `test_R11_passes_through_the_gate`, `test_R11_press_that_keys_stops`; R11's receive tests moved to `krig` with --tx.
+- D: `Cat.unkey` sends 0x07 d0 1 `CAT_SETTLE_TRIES` times back to back with no `cat_settle` first (`Ctx.cat(settle=False)`), in `unkey_paths` and T3's unkey at the cap; `tx_reads` still settles, after every unkey is sent. `test_t3_unkey_ahead_of_the_settle` (0, 2, 4 frames dropped). Not known: whether the radio's CAT parser takes 5 frames back to back.
+- E: T1's tries go through `k2_press` (the gap and its marks, the protections and TX path, the probe's first pass and watch, the unkey on every path); its Hamlib try is one rigctl (`T 1 t T 0`) under `X_RIG_KEY_S`, read by Hamlib `t` instead of CAT 0x0B; T1 now takes `t_keyed`'s limits (FM, --hold 3-5). `test_t1_gap_and_watch_when_the_lock_fails`; T1's two older tests moved to `trig`.
+- F: `k2_press`'s `U TUNER` runs under `X_RIG_KEY_S`. `test_rig_key_and_press_time_limited` (T1 and K2).
+- G: `stop_signals` covers SIGINT. `test_stop_signals_cover_sigint`.
+- Left: H-L and the `rig_guard` gap: fixed in round 11.
+- Fake: KRadio's `ident` is now the identify bytes (`OPMR` and layout 1, was `True`), so R11 runs on `krig`.
+- Slips: one call held an empty heredoc (it ran nothing), and one edit used `sed -i` in place of a script file.

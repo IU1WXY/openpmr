@@ -50,20 +50,7 @@ Tally of the latest results: 13 pass (R1-R5, R7-R9, R14-R18), 5 FAIL (R6, R10, R
 ## Next
 - Radio, receive only: `R10 --elf`, `R12` on a USB frequency, `R13 --elf`, `R6` (cause first), R11 on a tuner-bit image; each puts back what it changed.
 - Decide: usb-run-2 into #215 or merge the pair together; catsim's mode stub for R2; the LEN 255 parser in `firmware/cat` for L6.
-- Slip this round: one empty heredoc command (no-op), against the no-heredoc rule.
-
-## Round 10: review-keyed-4 at 69b84e35 (usbctl-keyed-7, 22 Dec 2026; round 9 is in the history file)
-Fix 91bb36b6 (`tools/usbctl/usbctl.py`, `test_usbctl.py`). Tests, `-k 'not catsim'` on 91bb36b6 under `nice`: 353 passed, 8 deselected. The 22 new tests on 69b84e35's usbctl.py: 21 failed, 1 passed (T3 with no frames dropped, as in the review).
-- A: `x_tx_path` reads every `PROTECTIONS` setting by SET_GET before each key-up or press (X, K1-K4, T1-T3, R11), as `pre_key` does, and refuses or stops on one off or out of range. `test_a_protection_off_refuses_every_keyed_row` (6 rows x 2 settings).
-- B: `row_T3` runs `gap_wait` before its key-up. `test_t3_gap_from_the_last_key_up`.
-- C: R11 is a TX row (`tx_row`, `PRESS_ROWS`) until a K2 run on the radio shows a short press never keys: --tx, the key lock, the gap, the stop signals and main's unkey; `x_prologue` (TX lock on or off, the TX timer, the first band of --bands, FM, step 1) and each `U TUNER` through `k2_press`; a press that keys is unkeyed on every path and stops the row. `test_R11_needs_tx`, `test_R11_passes_through_the_gate`, `test_R11_press_that_keys_stops`; R11's receive tests moved to `krig` with --tx.
-- D: `Cat.unkey` sends 0x07 d0 1 `CAT_SETTLE_TRIES` times back to back with no `cat_settle` first (`Ctx.cat(settle=False)`), in `unkey_paths` and T3's unkey at the cap; `tx_reads` still settles, after every unkey is sent. `test_t3_unkey_ahead_of_the_settle` (0, 2, 4 frames dropped). Not known: whether the radio's CAT parser takes 5 frames back to back.
-- E: T1's tries go through `k2_press` (the gap and its marks, the protections and TX path, the probe's first pass and watch, the unkey on every path); its Hamlib try is one rigctl (`T 1 t T 0`) under `X_RIG_KEY_S`, read by Hamlib `t` instead of CAT 0x0B; T1 now takes `t_keyed`'s limits (FM, --hold 3-5). `test_t1_gap_and_watch_when_the_lock_fails`; T1's two older tests moved to `trig`.
-- F: `k2_press`'s `U TUNER` runs under `X_RIG_KEY_S`. `test_rig_key_and_press_time_limited` (T1 and K2).
-- G: `stop_signals` covers SIGINT. `test_stop_signals_cover_sigint`.
-- Left: H-L and the `rig_guard` gap: fixed in round 11.
-- Fake: KRadio's `ident` is now the identify bytes (`OPMR` and layout 1, was `True`), so R11 runs on `krig`.
-- Slips: one call held an empty heredoc (it ran nothing), and one edit used `sed -i` in place of a script file.
+- Slip, round 12: one empty heredoc command (a no-op guard check), against the no-hecript file.
 
 ## Round 11: review-keyed-4's H-L and rig_guard (usbctl-keyed-8, 22 Dec 2026)
 Fix 68d27e20 (`tools/usbctl/usbctl.py`, `test_usbctl.py`). Tests, `-k 'not catsim'` under `nice` on 68d27e20: 366 passed, 8 deselected (73832b92: 353 passed). The 13 new tests on 73832b92's usbctl.py: 13 failed. Both runs went beside a running merge check (one test file, not a folder).
@@ -75,3 +62,18 @@ Fix 68d27e20 (`tools/usbctl/usbctl.py`, `test_usbctl.py`). Tests, `-k 'not catsi
 - rig_guard: `U TUNER` needs --tx, and so does CAT 0x21 d0 0/1 (`cat_guard`'s `press`, `Cat.press` from --tx, apart from `cat_keys`: K2 and R11 press but never send 0x21 2). `test_level_and_tuner_guards` changed to the new rule: it let `U TUNER 1` through without --tx; it now passes it with --tx. New: `test_tuner_press_needs_tx`.
 - Not known: the bounds of the other steps on the unkey path (the link's HELLO in `unkey_paths`, the port opens); not measured here.
 - Next: Aram reviews #215 again; a K2 run on the radio decides whether R11 goes back to receive; the first radio run with a stop shows how long a probe read on the unkey path takes.
+
+## Round 12: review-keyed-5 M-U and Aram's review of 2fba1780 (usbctl-keyed-9, 22 Dec 2026; rounds 9-10 in the history file)
+Fixes 6ba9348d, 058d3aef (`tools/usbctl/usbctl.py`, `test_usbctl.py`). Whole `test_usbctl.py` under `nice` on 058d3aef: 382 passed, 8 skipped (2fba1780: 366, 8). review-keyed-5's experiments on 058d3aef: 11 of 12 pass (`test_exp5.py` 3/3; `test_exp4.py`'s T1 case fails on its own setup, TX lock 0, as the review found). The new tests were not run against the old code: no reversion runs this round (calls ran out), so "fails before the fix" is by design, not checked.
+- M (Aram's 1): R11 restores the tuner only after its loop ends normally; an exception or signal records "tuner left unrestored" (start state, last read) and goes to main's unkey; a press that keys is named as the cause. `test_r11_a_stop_never_presses` (signal, keys: 3 presses).
+- N: `k2_press` unkeys on every path (`unkey_all(ctx, w.close)`) when a press keyed, then closes the watch; K2 and R11 use its result. `test_k2_press_unkeys_before_the_watch_closes`.
+- O (Aram's low 1): each of main's handlers marks the stop signal fired first; a later signal prints "ignored: the unkey on every path goes on". `test_signal_during_mains_unkey_is_ignored_loudly`.
+- Q: an "on" mark holds the TX timer and --tot of the run that wrote it; one without waits the gap plus 60 s (or this run's longer timer). `test_on_mark_carries_its_runs_timer_and_tot`.
+- Aram's 2: `pre_key` and `x_tx_path` compare each protection with R7's record (`KEY_DIR/r7-before.json`, written before R7's first change) or the firmware default (SWR 3, watt 25 W, PA 70 C, range 0, from its config tables); R7 restores item by item, a failure recorded, never raised. So a protection changed by hand refuses key-ups until R7 has run once. The fake radio's watt and PA moved to 25 and 70. `test_protection_in_range_but_not_as_found_refused`, `test_r7_records_and_restores_item_by_item`.
+- Aram's 3: the press watch runs K2_WATCH_S past the send's end, the send's 2 s in its cap. `test_k2_watch_covers_the_send` tests the cap only (the fake watch has no queue).
+- Aram's 4: `Beside`: a during() marked `blocks` (K1's rigctl, T2's CAT and rigctl reads) runs on its own thread, one at a time; the watch waits on it one pass (100 ms) at most and raises what it raised on the next pass; it is waited for (3 s at most) before the row's own unkey, never before a stop's. Inline ones are a send or a 20 ms pump. `test_blocking_during_never_holds_the_watch`.
+- Aram's 5: `unkey_paths` sends the TEXT_SEND clear ahead of PTT off. `test_unkey_paths_clears_cw_text_ahead_of_ptt_off`.
+- Aram's low 2: `x_tx_path` reads the TX timer and lock before each key-up and press against what the row set; low 3: T3's held sessions come from `Ctx.new_cat` and `new_link`. `test_tx_lock_read_before_each_key_up`, `test_t3_sessions_built_through_ctx`.
+- Not caught before (S-U): `test_t1_tries_go_through_k2_press_watch`, `test_press_rows_are_tx_rows`, `test_cat_press_flag_follows_tx`, `test_main_refuses_tot_not_positive`. D's three reversions: no test yet.
+- Radio checks, not fixes (P, R), not known: a symbol read's real time; whether `T 1`, `t`, `T 0` fit in rigctl's 2 s; whether openocd exits when the timeout kills run.py.
+- Next: each new test run against 2fba1780 by reversion (`mut.py`); a test for D; Aram's re-review.
