@@ -25,9 +25,9 @@ Every caller of RadioManagement_SetDemodMode, UiDriver_SetDemodMode, Pmr171Cat_M
 - Tune, the CW senders (cw_gen.c, the keyer), the digital senders (JS8, FT8, APRS, WSPR, beacon, decoder glue): none calls any of the setters above (searched by name). SwitchTxRx and Pmr171TxCarrier_CwTx read `ts.dmod_mode` and never set it; CW's TX translation is RadioManagement_GetRealFreqTranslationMode, which takes the mode as it is.
 So no caller needs a mode change while keyed, and the guard in SetDemodMode changes no TX switch-over.
 
-Left by the guard: a caller that sets other state before SetDemodMode (channel mode's `cw_lsb`, its filter, split, tones and power) still sets that state keyed; only the mode stays.
+Left by the guard: the channel recall sets `cw_lsb` before SetDemodMode, and its filter, split, tones and power around it, all while keyed on master; only the mode stays. On master that recall can run keyed (the dial in channel mode, keys_glue.c:427 to chanui_glue.c:422): it raises power and moves the TX frequency mid-TX, and with this guard it now also leaves the next channel in the old channel's mode after the unkey. #260 (open, approved) stops the keyed recall, so #260 merges before or with this PR (review-311, 22 Dec).
 
-## M1: real on master; #260 stops it; #277 keeps that
+## M1: real on master; #260 (open) stops it; #277 keeps that
 - Master: Pmr171ChanUi_Tick (pmr171_chanui_glue.c:422) runs `act(chanui_turn())` keyed; in channel mode chanui_turn returns step(), CUI_A_RECALL (chanui.c:313), and act() calls recall() at once: mode, filter, frequency, split, tones and power. With f54f8655 the mode stays, the rest still applies.
 - #260 (075a6194): act() only writes the request (want_put, :262-264); apply_named runs from the tick only when not keyed and not scanning (:667), and from the A/B path only when not keyed (:383). The keyed step recalls nothing until RX, so Crypt's key-up check and the relay rule see the new channel at its own key-up. No change made for M1.
 - #277 (57153319) holds 075a6194 and adds a restore-pending condition to both applies (:390, :728).
