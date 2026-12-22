@@ -260,6 +260,23 @@ int main(void)
     CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && NEAR(ts.tx_power_factor, 0.016f));
     CHECK(hold_starts == 1 && hold_from == PMR171_POWER_STEPS - 20);
     txpr_held = false;
+    /* 20. pwr-watts (power-path-review H2b): power in watts (here 0.30), the hidden step already 1, a key-up while the
+     * hold is up: no HoldStart (nothing to lower), yet its own call gives step 1's 0.016 with the cap passed, never
+     * the watts figure until the first keyed tick */
+    ts.txrx_mode = TRX_MODE_RX;
+    txpr_stepped = 0;
+    txpr_held = true;
+    hold_starts = 0;
+    watts_pf = 0.30f;
+    key_up(14300000u, 1);
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && hold_starts == 0);
+    CHECK(last_cap == 1 && NEAR(ts.tx_power_factor, 0.016f));
+    /* 21. the same key-up with the PA cool: the watts figure */
+    ts.txrx_mode = TRX_MODE_RX;
+    txpr_held = false;
+    key_up(14300000u, 1);
+    CHECK(last_cap == 0 && NEAR(ts.tx_power_factor, 0.30f));
+    watts_pf = -1.0f;
 
     (void)df; (void)mchf_pa; (void)pmr171_step_now; (void)Pmr171TxProtect_LevelHeld; (void)Pmr171TxProtect_HoldStart;
     printf("banddrive: %s\n", fails ? "FAILED" : "ok");
