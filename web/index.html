@@ -408,6 +408,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 @media (min-width: 40.0625rem) and (pointer: coarse) {
   button, select, input:not([type=checkbox], [type=radio]), label.button-like, summary { min-height: 44px; }
   button, select { min-width: 44px; }
+  #set-tree select.choice { min-height: 44px; }   /* over the 40 px above, which outweighs the plain select rule */
   #strip .lab select, #strip .lab input, #strip .tune button, #strip #freq, body.held #ctl button { min-height: 44px; }
   #strip .tune button { width: 44px; }
   .nav-list h3 a, .nav-list .items a { display: flex; align-items: center; min-height: 44px; }
