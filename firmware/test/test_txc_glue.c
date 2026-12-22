@@ -515,6 +515,32 @@ int main(void)
             CHECK(Pmr171TxCarrier_Key(50000000u) == 0 && !Pmr171TxCarrier_MoveRefused(50100000u)
                   && Pmr171TxCarrier_Move(50100000u) == 0, "keyed FM 50.0 to 50.1, one path: refused");
             Pmr171TxCarrier_Abort(rx_tune);
+            /* fix-318-4 (review-318 low 7): the edge itself, 30.000000 MHz, is the direct path's first hertz */
+            (void)txc_fill(&in, 29999999u);
+            const int below = txc_fm_hi(&in);
+            (void)txc_fill(&in, 30000000u);
+            CHECK(!below && txc_fm_hi(&in), "FM 29.999999 / 30.000000 MHz: direct %d / %d", below, txc_fm_hi(&in));
+            CHECK(Pmr171TxCarrier_Key(29990000u) == 0 && Pmr171TxCarrier_PathMoved(30000000u) && Pmr171TxCarrier_MoveRefused(30000000u)
+                  && !Pmr171TxCarrier_PathMoved(29999999u), "keyed FM 29.99: 30.000000 MHz not the other path");
+            Pmr171TxCarrier_Abort(rx_tune);
+            CHECK(Pmr171TxCarrier_Key(30000000u) == 0 && Pmr171TxCarrier_PathMoved(29999999u) && !Pmr171TxCarrier_PathMoved(30000000u)
+                  && !Pmr171TxCarrier_PathMoved(30010000u), "keyed FM 30.000000: 29.999999 MHz not the other path");
+            Pmr171TxCarrier_Abort(rx_tune);
+            /* fix-318-4 (review-318 low 3): 10 m FM on board A 1 or A 3, whose I/Q row isn't known: its own refusal
+             * (68), not a failed switch; A 2 keys it, and 6 m (the direct path) needs no I/Q row. With UHSDR's -12 kHz
+             * translation (CLK2 offset by it); untranslated, FM's carrier place needs no I/Q row */
+            ts.iq_freq_mode = 4;    /* FREQ_IQ_CONV_M12KHZ */
+            for (unsigned a = 1; a <= 3u; a++)
+            {
+                var_a = (uint8_t)a;
+                const int iq = Pmr171TxCarrier_FmIqRefused(28500000u);
+                CHECK(iq == (a != 2u) && !Pmr171TxCarrier_FmIqRefused(50100000u) && (a == 2u || Pmr171TxCarrier_Refused(28500000u) != 0u),
+                      "board A %u, FM 28.5 MHz: I/Q refusal %d, refused 0x%x", a, iq, Pmr171TxCarrier_Refused(28500000u));
+            }
+            ts.iq_freq_mode = 0;
+            var_a = 1;
+            CHECK(!Pmr171TxCarrier_FmIqRefused(28500000u), "board A 1, FM 28.5 MHz untranslated: I/Q refused");
+            var_a = 2;
         }
         sw_no_hf = 1;   /* a TX range refusal, a trip, TX lock: the switch keyed nothing, so no carrier on 10 m FM */
         nev = 0;

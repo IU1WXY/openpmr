@@ -19,6 +19,7 @@ int32_t  Pmr171TxCarrier_CwShownOffset(void);   /* fix-130-1: the screen's CW of
 void     Pmr171TxCarrier_CwEnvelope(float *i, float *q, uint16_t n);
 uint16_t Pmr171TxCarrier_LineOutReg(uint8_t txrx_mode, uint16_t lov);   /* fix-130-4: register 3, 0 in CW TX */
 void     Pmr171TxCarrier_CwTx(float *i, float *q, uint16_t n, int signal_active, uint8_t dmod_mode, uint8_t digital_mode);   /* fix-130-2: TxProcessor_CW's block */   /* cw-fix: CW's envelope on 0 Hz (txc_cw_envelope) */
+int      Pmr171TxCarrier_FmIqRefused(uint32_t hz);   /* fix-318-4: 1 for FM on the IF path with the board's I/Q row not known (txc_fm_iq_unknown) */
 int      Pmr171TxCarrier_FmHiRefused(uint32_t hz);   /* tx-vu: 1 for FM from the model's direct-FM edge (txsw_fm_hi_hz) with a BK4819 direct value not known */
 /* Step 8 after the switch keyed an HF path (none otherwise): 0 done or not needed,
  * 1 refused or a write failed (the caller unkeys). */

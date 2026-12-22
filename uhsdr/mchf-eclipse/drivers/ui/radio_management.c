@@ -1742,6 +1742,15 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 #endif
             why = TXR_FM_HI_UNKNOWN; // 58
         }
+        else if (Pmr171TxCarrier_FmIqRefused(tune_new)) // fix-318-4 (review-318 low 3): FM on the IF path, the board's I/Q row not known (A 1, A 3): its own reason
+        {
+            tx_ok = false;
+            ts.ptt_req = false;
+#ifdef PMR171_CAT
+            CatDriver_DropPtt();
+#endif
+            why = TXR_FM_IQ_UNKNOWN; // 68
+        }
         else if (!Pmr171EepromCal_CouplingHeld(tune_new)) // tx-vu-2: the meter's coupling factor not the unit's own (not in its store, or above 60 MHz): its own reason
         {
             tx_ok = false;

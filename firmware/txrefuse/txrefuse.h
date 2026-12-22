@@ -45,6 +45,7 @@ typedef enum {
     TXR_TUNER_PINS,     /* relay-follow-2: as 63, and the relay rows keep reading back wrong (expander_relay_mismatch), 65 */
     TXR_PA_DUTY,        /* pa-derate: the duty budget spent (TXPR_PA_DUTY): the next key-up refused, 66 */
     TXR_FM_PATH_MOVE,   /* fix-318-3: keyed, a move across the direct-FM edge (txsw_fm_hi_hz): FM takes the other path there, so TX stops, 67 */
+    TXR_FM_IQ_UNKNOWN,  /* fix-318-4: FM below the direct-FM edge (the IF path) with the board's I/Q row not known (txc_fm_iq_unknown), 68 */
     TXR_COUNT
 } txr_reason_t;
 

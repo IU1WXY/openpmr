@@ -82,6 +82,7 @@ int main(void)
     /* dead-settings: CW practice on: 60, its own text */
     CHECK(txr_wire(TXR_PRACTICE) == 60 && !strcmp(txr_text(TXR_PRACTICE), "TX off: CW practice"));
     CHECK(txr_wire(TXR_FM_PATH_MOVE) == 67 && !strcmp(txr_text(TXR_FM_PATH_MOVE), "TX off: FM path changes here") && txr_screen(TXR_FM_PATH_MOVE));   /* fix-318-3 */
+    CHECK(txr_wire(TXR_FM_IQ_UNKNOWN) == 68 && !strcmp(txr_text(TXR_FM_IQ_UNKNOWN), "TX off: FM IF path not known") && txr_screen(TXR_FM_IQ_UNKNOWN));   /* fix-318-4 */
     CHECK(txr_wire(TXR_CHAN_TX_OFF) == 64 && !strcmp(txr_text(TXR_CHAN_TX_OFF), "TX off: set off for channel") && txr_screen(TXR_CHAN_TX_OFF));
     CHECK(txr_wire(TXR_TUNER_WAIT) == 62 && !strcmp(txr_text(TXR_TUNER_WAIT), "TX off: tuner relays busy") && txr_screen(TXR_TUNER_WAIT));
     CHECK(txr_wire(TXR_PATH_MISMATCH) == 61 && !strcmp(txr_text(TXR_PATH_MISMATCH), "TX off: band filter not set"));

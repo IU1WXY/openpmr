@@ -167,6 +167,9 @@ txc_refuse_t txc_refused(const txc_in_t *in);
 /* tx-vu: 1 when the key-up is FM from 28 MHz (the BK4819 direct) and refused for a value of that path not
  * known (TXC_NK_TONE, TXC_NK_FM_PA, TXC_NK_FM_BW): its own reason, txrefuse's TXR_FM_HI_UNKNOWN. */
 int txc_fm_hi_unknown(const txc_in_t *in);
+/* fix-318-4 (review-318 low 3): 1 when the key-up is FM below the direct-FM edge (the IF path) and refused for the
+ * board's I/Q row not known (TXC_NK_IQ; txc_iq_path knows only the PMR-171 on A 2): txrefuse's TXR_FM_IQ_UNKNOWN. */
+int txc_fm_iq_unknown(const txc_in_t *in);
 /* The key-up's writes in the stock's order; none (n 0) when refused. */
 txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s);
 /* The unkey's: Si5351 receive state, TUNE, BK4819 receive-on, exp 7 code. -1: no plan. */
