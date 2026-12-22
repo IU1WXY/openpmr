@@ -2199,3 +2199,210 @@ def test_t2_cat_settles_before_the_key_up(trig):
     radio.drop_after_link = 2
     code, out = run("T2", "--paths", "cat", "--tx", "--count", "1")
     assert code == 0, out
+
+
+# --- review-keyed-5 (M-U) and Aram's review of 2fba1780: each fails on the code before its fix
+def _r11_presses(radio, at, how):
+    orig, n = radio.rigctl, [0]
+
+    def rc(*args, **kw):
+        is_u = "U" in list(args[0])
+        if is_u:
+            n[0] += 1
+            if n[0] == at and how == "signal":
+                raise KeyboardInterrupt("signal SIGTERM")     # the first stop signal, during the press
+        out = orig(*args, **kw)
+        if is_u and n[0] == at and how == "keys":
+            radio.key("cat")                                  # a short press that keys
+        return out
+    radio.rigctl = rc
+    return n
+
+
+@pytest.mark.parametrize("how", ["keys", "signal"])
+def test_r11_a_stop_never_presses(krig, how):
+    radio, run = krig                        # M: no 4th press, the tuner reported unrestored, the real cause named
+    _r11_rig(radio)
+    radio.settings[169][0] = 0
+    n = _r11_presses(radio, 3, how)
+    code, out = run("R11", "--paths", "cat,link,rig")
+    assert n[0] == 3 and not radio.tx and code in (1, 2), out
+    assert "tuner left unrestored" in out, out
+    assert how != "keys" or "a short press keys" in out, out
+
+
+def test_k2_press_unkeys_before_the_watch_closes(krig):
+    radio, run = krig                        # N: unkey on every path first, then the watch closed
+    radio.short_keys = True
+    seen = []
+    radio.close_hook = lambda: seen.append(radio.tx)
+    code, out = run("K2")
+    assert code == 1 and "a short tune keys" in out and not radio.tx, out
+    assert seen and not any(seen), seen
+
+
+def test_signal_during_mains_unkey_is_ignored_loudly(krig, capsys):
+    radio, run = krig                        # O: a first signal in main's own unkey can't cut it short
+    calls, orig = [], U.unkey_all
+
+    def ua(ctx, close=None):
+        calls.append(1)
+        if len(calls) == 2:                  # stop_unkey's is the first; main's the second
+            os.kill(os.getpid(), signal.SIGTERM)
+        return orig(ctx, close)
+    import signal
+    old = signal.getsignal(signal.SIGTERM)
+    try:
+        U.unkey_all = ua
+        radio.events.append((0.3, lambda r: setattr(r, "dial_off", 1000)))
+        code, out = run("K1")
+    finally:
+        U.unkey_all = orig
+        signal.signal(signal.SIGTERM, old)
+    assert code == 2 and not radio.tx and len(calls) == 2, out
+    assert "SIGTERM ignored: the unkey on every path goes on" in capsys.readouterr().err
+
+
+def test_on_mark_carries_its_runs_timer_and_tot(tmp_path):
+    import types
+    now = [1000.0]
+
+    def ctx(tot, timer):
+        return types.SimpleNamespace(a=types.SimpleNamespace(tot=tot, gap_file=str(tmp_path / "gap")), tx_timer=timer,
+                                     wall=lambda: now[0], boot=lambda: now[0])
+    U.gap_mark(ctx(40, 40), True)            # Q: a 40 s run's mark, read by a 60 s run
+    assert open(tmp_path / "gap").read().split()[2:] == ["on", "40", "40.000"]
+    assert U.gap_left(ctx(60, 60), 30.0)[0] == pytest.approx(70.0)
+    for f in U.gap_files(ctx(40, 40)):       # a mark with none: 30 s plus the longest timer, 60 s
+        open(f, "w").write(f"{now[0]:.3f} {now[0]:.3f} on\n")
+    assert U.gap_left(ctx(40, 40), 30.0)[0] == pytest.approx(90.0)
+
+
+def test_protection_in_range_but_not_as_found_refused(xrig):
+    radio, run = xrig                        # Aram's 2: watt protection 30 is in range, not the default 25
+    radio.settings[169][0] = 0
+    radio.settings[673][0] = 30
+    code, out = run()
+    assert code == 3 and radio.keyups == 0 and "watt protection as R7 found it" in out, out
+
+
+def test_r7_records_and_restores_item_by_item(rig, tmp_path):
+    import json
+    radio, run = rig                         # Aram's 2: a failed restore recorded; the later items still restored
+    radio.refuse = {(426, 3)}                # the SWR trip's restore refused, on both sessions
+    code, out = run("R7", "--paths", "link")
+    rec = json.load(open(os.path.join(U.KEY_DIR, U.R7_RECORD)))
+    assert code == 1 and rec.get("swr_trip") == {"v": 3, "restored": False}, (rec, out)
+    assert rec.get("pa_limit") == {"v": 70, "restored": True} and radio.settings[878][0] == 70, (rec, out)
+    csv = next((tmp_path / "run").glob("R7-*.csv")).read_text()
+    assert "auto_tune 567 restored" in csv
+
+
+def test_k2_watch_covers_the_send(krig, monkeypatch):
+    radio, run = krig                        # Aram's 3: the watch's cap holds the send's time and 2 s after it
+    caps, orig = [], KProbe.watch
+
+    def spy(self, cap, *a, **kw):
+        caps.append(cap)
+        return orig(self, cap, *a, **kw)
+    monkeypatch.setattr(KProbe, "watch", spy)
+    code, out = run("K2")
+    presses = [c for c in caps if c > 1.0]   # the 1 s one is a read before the presses
+    assert presses and all(c >= U.K2_WATCH_S + U.X_RIG_KEY_S + U.X_UNKEY_S + 6 for c in presses), (caps, out)
+
+
+def test_blocking_during_never_holds_the_watch():
+    import time as _t
+    stop = []
+
+    def during(el, v, left):                 # Aram's 4: a read that blocks 0.6 s
+        _t.sleep(0.6)
+        if stop:
+            raise U.Stop("from the read")
+    during.blocks = True
+    b = U.Beside(during)
+    t0 = _t.monotonic()
+    b.poll(0, {}, 3)
+    b.poll(0.1, {}, 2.9)
+    assert _t.monotonic() - t0 < 0.45        # two passes, each waiting one watch pass at most
+    b.finish()                               # the first read ends clean
+    stop.append(1)
+    b.poll(0.2, {}, 2.8)
+    with pytest.raises(U.Stop):
+        b.finish()
+
+
+def test_unkey_paths_clears_cw_text_ahead_of_ptt_off(trig):
+    radio, run = trig                        # Aram's 5: TEXT_SEND clear, then PTT off, in the unkey's link session
+    radio.stuck = {"cat", "link", "lapse", "timer"}
+    code, out = run("T2", "--paths", "cat", "--tx", "--count", "1")
+    seq = [(m, bytes(p)) for k, m, p in radio.sent if k != "cat"]
+    clears = [i for i, s in enumerate(seq) if s == (U.TEXT_SEND, bytes([U.CW_TARGET, U.TS_CLEAR]))]
+    assert code == 2 and clears, out
+    assert all(i + 1 < len(seq) and seq[i + 1][0] == T.PTT and seq[i + 1][1][:1] == b"\x00" for i in clears), seq
+
+
+def test_tx_lock_read_before_each_key_up(xrig):
+    radio, run = xrig                        # Aram's low 2: the lock turned on after the first key-up stops the row
+    radio.settings[169][0] = 0
+    radio.events.append((1.0, lambda r: r.settings[169].__setitem__(0, 1)))
+    code, out = run("--max-step", "2")
+    assert code == 2 and radio.keyups == 1 and "TX lock as at the start" in out, out
+
+
+def test_t3_sessions_built_through_ctx(trig, monkeypatch):
+    radio, run = trig                        # Aram's low 3: T3's held CAT and link sessions get Ctx's narrowing
+    made = []
+    for name in ("new_cat", "new_link"):
+        orig = getattr(U.Ctx, name)
+        monkeypatch.setattr(U.Ctx, name, (lambda o, n: lambda self, *a, **kw: (made.append(n), o(self, *a, **kw))[1])(orig, name))
+    radio.settings[169][0] = 0
+    run("T3", "--paths", "cat,link", "--tx", "--case", "cat", "--hold", "3")
+    run("T3", "--paths", "cat,link", "--tx", "--case", "close", "--hold", "3")
+    assert "new_cat" in made and "new_link" in made
+
+
+def test_t1_tries_go_through_k2_press_watch(trig, tmp_path):
+    radio, run = trig                        # review-keyed-5 T: the probe's watch names the leaked key-up
+    radio.settings[169][0] = 1
+    orig = radio.key
+
+    def leaky(src):
+        lock = radio.settings[169][0]
+        radio.settings[169][0] = 0
+        try:
+            return orig(src)
+        finally:
+            radio.settings[169][0] = lock
+    radio.key = leaky
+    code, out = run("T1", "--paths", "link", "--tx", "--count", "1")
+    assert code == 2 and "(probe: TX" in out, out
+
+
+def test_press_rows_are_tx_rows(krig):
+    import fcntl
+    radio, run = krig                        # review-keyed-5 U: R11 takes the key lock (PRESS_ROWS)
+    _r11_rig(radio)
+    os.makedirs(U.KEY_DIR, exist_ok=True)
+    fd = os.open(os.path.join(U.KEY_DIR, U.KEY_LOCK), os.O_RDWR | os.O_CREAT)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        code, out = run("R11", "--paths", "cat,link,rig")
+        assert code == 3 and "another keyed run" in out, out
+    finally:
+        os.close(fd)
+
+
+def test_cat_press_flag_follows_tx():
+    import types
+    for tx in (False, True):                 # review-keyed-5 U: ctx.cat's press flag is --tx, never forced
+        ctx = types.SimpleNamespace(a=types.SimpleNamespace(tx=tx), cat_only=None, cat_keys=False, clock=lambda: 0.0,
+                                    log=None, t0=0.0)
+        assert U.Ctx.new_cat(ctx, FakePort(FakeRadio(Clock()))).press is tx
+
+
+def test_main_refuses_tot_not_positive(xrig, capsys):
+    radio, run = xrig                        # review-keyed-5 U: main's own --tot check, before any set-up
+    code, out = run("--tot", "0")
+    assert code == 3 and "--tot not a positive finite number" in capsys.readouterr().out + out
+    assert radio.keyups == 0

@@ -929,18 +929,12 @@ def prot_want():
 
 
 def r7_restore(ctx, k, store, v0):
-    """One item's restore: on R7's session, then once on a new one (a lost link); the value read back, or the
-    failure as text (recorded by R7, never raised, so the next item's restore still goes)."""
-    errs = []
-    for fresh in (False, True):
-        try:
-            if not fresh:
-                return k.setting(store, v0)[0]
-            with ctx.link() as k2:
-                return k2.setting(store, v0)[0]
-        except Exception as e:
-            errs.append(f"{type(e).__name__}: {e}")
-    return "failed: " + "; ".join(errs)
+    """One item's restore: the value read back, or the failure as text (recorded by R7, never raised, so the next
+    item goes on and is restored in turn). No second session: the port is R7's while its session is open."""
+    try:
+        return k.setting(store, v0)[0]
+    except Exception as e:
+        return f"failed: {type(e).__name__}: {e}"
 
 
 def row_R7(ctx):
