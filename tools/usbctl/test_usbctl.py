@@ -1745,7 +1745,8 @@ def test_stop_unkeys_before_the_watch_closes(krig, close):
     seen, unkey = {}, radio.unkey
 
     def first_unkey(src, reason=0):
-        seen.setdefault("unkey_at", radio.clock())
+        if radio.tx:                           # the first unkey of the key-up, not an earlier one with TX off
+            seen.setdefault("unkey_at", radio.clock())
         return unkey(src, reason)
 
     def hook():
