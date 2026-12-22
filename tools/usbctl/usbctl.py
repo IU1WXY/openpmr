@@ -947,6 +947,13 @@ def prot_seen(n, reply):
     return v if prot_on(n, v, lo, hi, flags) else f"{v} (off or out)"
 
 
+def valued(reply):
+    """A SET_GET or SET_VALUE reply's value, or text saying it carries none (flags bit 0 clear), so a TX lock or
+    TX timer with no value never reads as 0, off (usbctl-lows round 2)."""
+    v, _, _, flags = reply
+    return v if flags & 1 else f"{v} (no value: the reply's value flag is clear)"
+
+
 def c_value(tok):
     """A config row's default as a number: a literal, or a #define or enum member found in the firmware's headers;
     None when it isn't found."""
@@ -1731,13 +1738,13 @@ def pre_key(ctx, lock_want):
     s = ctx.cat_status()
     with ctx.link() as k:
         st = k.state()
-        timer, lock = k.setting(TX_ITEMS["tx_timer"])[0], k.setting(TX_ITEMS["tx_lock"])[0]
+        timer, lock = (valued(k.setting(TX_ITEMS[i])) for i in ("tx_timer", "tx_lock"))
         prot = {n: k.setting(TX_ITEMS[n]) for n in PROTECTIONS}
     txrx, lvl, dial = ctx.probe.read("txrx"), ctx.probe.read("step"), ctx.probe.read("dial")
     w = ctx.probe.txlast()
     checks = [("TX off, CAT 0x0B d0", 0, s["tx"]), ("TX off, probe txrx_mode", 0, txrx),
               ("TX off, txlast keyed-now flag", 0, w[11] & 1),
-              ("TX timer on, 40-60 s", "40-60", timer if 40 <= timer <= 60 else f"{timer} (off or out)"),
+              ("TX timer on, 40-60 s", "40-60", timer if not isinstance(timer, int) or 40 <= timer <= 60 else f"{timer} (off or out)"),
               ("TX lock", lock_want, lock),
               ("step, link STATE", a.step, st["power_step"]), (f"step, probe {STEPS} - power_level", a.step, STEPS - lvl),
               ("frequency, CAT 0x0B", a.hz, s["fa"]), ("frequency, link STATE", a.hz, st["rx_hz"]),
@@ -1753,7 +1760,7 @@ def pre_key(ctx, lock_want):
     ctx.x_lock_want = lock_want              # x_tx_path reads it again before each key-up (Aram's low 2)
     ctx.tx_timer = timer                     # review-keyed-4 H: --tot finite and at least the radio's TX timer
     if not ctx.rec("pre", "--tot at least the TX timer, finite", f">= {timer}", a.tot,
-                   isinstance(a.tot, (int, float)) and timer <= a.tot < math.inf):
+                   isinstance(a.tot, (int, float)) and isinstance(timer, int) and timer <= a.tot < math.inf):
         bad.append(f"--tot {a.tot} under the TX timer {timer} s or not finite")
     if bad:
         raise Refused("read-back before the key-up: " + "; ".join(bad))
@@ -2442,7 +2449,7 @@ def x_tx_path(ctx, hz):
         with ctx.link(control=False) as k:
             s = k.state()
             prot = {n: k.setting(TX_ITEMS[n]) for n in PROTECTIONS}
-            timer, lock = k.setting(TX_ITEMS["tx_timer"])[0], k.setting(TX_ITEMS["tx_lock"])[0]
+            timer, lock = (valued(k.setting(TX_ITEMS[i])) for i in ("tx_timer", "tx_lock"))
         if ctx.after_link and (ctx.cat_only is None or 0x2E in ctx.cat_only):
             with ctx.cat():                  # the settle after that link session here, not inside a CAT
                 pass                         # key-up's window (review-keyed-4 J)
@@ -2678,9 +2685,11 @@ def x_prologue(ctx, cat_only, table=None, secs_default=3, lock_any=False):
         raise Refused(f"--max-step 1 to {STEPS}")
     ctx.cat_only, ctx.link_tx, ctx.x_keyups = cat_only, False, 0
     with ctx.link() as k:
-        region, lock = k.setting(REGION)[0], k.setting(TX_ITEMS["tx_lock"])[0]
+        region, lock = k.setting(REGION)[0], valued(k.setting(TX_ITEMS["tx_lock"]))
         trip = k.setting(TX_ITEMS["swr_trip"])
     ctx.rec("link", "TX lock off" if not lock_any else "TX lock (on or off)", 0, lock, None if lock_any else lock == 0)
+    if not isinstance(lock, int):         # a reply with no value is never read as off (usbctl-lows round 2)
+        raise Refused(f"TX lock: {lock}")
     if lock and not lock_any:
         raise Refused(f"TX lock is on: {a.row} runs with TX lock off")
     if not prot_on("swr_trip", *trip):      # a reply with no value too (review-keyed-6 low 1)
@@ -2691,8 +2700,8 @@ def x_prologue(ctx, cat_only, table=None, secs_default=3, lock_any=False):
     ctx.x_plan, ctx.x_margin = plan, X_EDGE_CW if table is CW_BANDS else X_EDGE_FM
     bands = x_bands(a.bands, plan, table, ctx.x_margin)
     with ctx.link() as k:
-        got = k.setting(TX_ITEMS["tx_timer"], a.tot)[0]
-        back = k.setting(TX_ITEMS["tx_timer"])[0]
+        got = valued(k.setting(TX_ITEMS["tx_timer"], a.tot))
+        back = valued(k.setting(TX_ITEMS["tx_timer"]))
     if not ctx.rec("link", "TX timer by SET_VALUE, SET_GET", a.tot, f"{got}/{back}", got == back == a.tot):
         raise Refused(f"TX timer read back {got}/{back}, not {a.tot}")
     ctx.tx_timer, ctx.x_lock_want = a.tot, lock   # x_tx_path reads both again before each key-up (Aram's low 2)
