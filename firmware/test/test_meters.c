@@ -784,6 +784,21 @@ static void test_meter_fit4(void)
         else
             CHECK(fabsf(m.pwr.shown_w - v * v) <= 1e-3f, "HF: shown %.3f W, want the curve's %.3f W", m.pwr.shown_w, v * v);
     }
+    /* pwr-watts-up-2: the FM loop's fitted watts are the curve's at x1 at any meter scale (the strip's are scaled);
+     * none at V/UHF, where the loop keeps the stock's F */
+    for (int vu = 0; vu <= 1; vu++) {
+        meters_init(&m, METERS_PMR171, 0);
+        m.vu = vu;
+        m.meter_scale = 200;
+        bool done = false;
+        for (unsigned i = 0; i < 64 && !done; i++)
+            done = meters_feed_pwr_trip(&m, 1933, 62, 100, 100, 100, 100);
+        const float v = 0.343f + 0.002125f * (1933.0f - 62.0f);
+        const int ok = vu ? m.loop_fit_w != m.loop_fit_w
+                          : fabsf(m.loop_fit_w - v * v) <= 1e-3f && fabsf(m.pwr.shown_w - 2.0f * v * v) <= 1e-2f;
+        CHECK(done && ok, "vu %d, scale 200: the loop's fitted %.3f W (shown %.3f W), want %s", vu, m.loop_fit_w,
+              m.pwr.shown_w, vu ? "none" : "the curve's at x1");
+    }
 }
 
 /* cw-meter: the same carrier counts in CW and FM. A CW key-up stays in TX for the break-in time after its last

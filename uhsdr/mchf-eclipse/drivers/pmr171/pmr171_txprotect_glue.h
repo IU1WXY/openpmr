@@ -49,6 +49,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms);
 void Pmr171TxProtect_FaultOff(void);
 
 void Pmr171TxProtect_Refused(int reason);   /* a txpr_reason_t from another check */
+int Pmr171TxProtect_Stepped(void);          /* review-66: 1 while the PA temperature step-down holds the level */
 int  Pmr171TxProtect_Latch(void);   /* the latched trip's reason (txpr_reason_t), TXPR_OK none */
 int  Pmr171TxProtect_KeyUpAnswer(void);   /* the last tick's key-up answer (txpr_reason_t), nothing marked */
 int  Pmr171TxProtect_RestorePending(void);   /* unkey-order: the level from before the step-down, still to be given back */

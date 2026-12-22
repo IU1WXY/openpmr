@@ -1032,6 +1032,46 @@ static void test_meters_fed(void)
     CHECK(fed_to_average(&n, &other) == TXPR_NO_TEMP, "a failed NTC allowed");
 }
 
+/* fix-66-2 (Q10): power in watts over the watt limit refused, and a limit under the power; both figures named */
+static void test_q10(void)
+{
+    char b[TXPR_Q10_NOTE];
+    const char *m = txpr_pwr_w_refused(300, 21, b, sizeof b);
+    CHECK(m && strcmp(m, "30 W is over the 21 W limit") == 0, "30 W over 21: %s", m ? m : "(taken)");
+    m = txpr_pwr_w_refused(215, 21, b, sizeof b);
+    CHECK(m && strcmp(m, "21.5 W is over the 21 W limit") == 0, "21.5 W over 21: %s", m ? m : "(taken)");
+    CHECK(txpr_pwr_w_refused(210, 21, b, sizeof b) == NULL && txpr_pwr_w_refused(10, 1, b, sizeof b) == NULL
+          && txpr_pwr_w_refused(0, 1, b, sizeof b) == NULL, "at the limit, and steps: taken");
+    m = txpr_watt_refused(15, 205, b, sizeof b);
+    CHECK(m && strcmp(m, "15 W is under the 20.5 W power") == 0, "limit 15 under 20.5 W: %s", m ? m : "(taken)");
+    m = txpr_watt_refused(1, 500, b, sizeof b);
+    CHECK(m && strcmp(m, "1 W is under the 50 W power") == 0, "limit 1 under 50 W: %s", m ? m : "(taken)");
+    CHECK(txpr_watt_refused(21, 210, b, sizeof b) == NULL && txpr_watt_refused(1, 0, b, sizeof b) == NULL
+          && txpr_watt_refused(50, 500, b, sizeof b) == NULL, "limit at the power, and steps: taken");
+    CHECK(txpr_pwr_w_refused(300, 21, NULL, 0) == NULL && strlen(txpr_watt_refused(1, 495, b, sizeof b)) < TXPR_Q10_NOTE,
+          "no room: nothing written; the longest note fits");
+}
+
+/* fix-66-2 (review-protect finding 3): at the lowest level already, the step-down still sets the level again
+ * with power in watts (its first tick and its release), and never in steps; a level above the lowest as txpr_step */
+static void test_step_watts(void)
+{
+    const uint8_t low = 24u;
+    txpr_step_t s = { 0 }, t = { 0 };
+    CHECK(txpr_step(&t, 1, 1, low, low, low) == TXPR_LEVEL_KEEP, "steps at the lowest: kept (txpr_step, before)");
+    CHECK(txpr_step_w(&s, 1, 1, low, low, low, 1) == low && s.stepped, "watts at the lowest: first tick sets it again");
+    CHECK(txpr_step_w(&s, 1, 1, low, low, low, 1) == TXPR_LEVEL_KEEP, "watts: held ticks keep it");
+    CHECK(txpr_step_w(&s, 0, 1, low, low, low, 1) == TXPR_LEVEL_KEEP && s.stepped, "watts: cooled while keyed, held");
+    CHECK(txpr_step_w(&s, 0, 0, low, low, low, 1) == low && !s.stepped, "watts: the release sets it again");
+    CHECK(txpr_step_w(&s, 0, 0, low, low, low, 1) == TXPR_LEVEL_KEEP, "watts: nothing after the release");
+    memset(&s, 0, sizeof s);
+    CHECK(txpr_step_w(&s, 1, 1, low, low, low, 0) == TXPR_LEVEL_KEEP && s.stepped
+          && txpr_step_w(&s, 0, 0, low, low, low, 0) == TXPR_LEVEL_KEEP && !s.stepped, "steps at the lowest: kept");
+    memset(&s, 0, sizeof s);
+    CHECK(txpr_step_w(&s, 1, 1, 10u, 10u, low, 1) == low && txpr_step_w(&s, 0, 0, low, 10u, low, 1) == 10u,
+          "watts above the lowest: down and back as txpr_step");
+}
+
 /* meter-reads: the glue's order each 10 ms tick (pmr171_meters_glue.c, pmr171_txprotect_glue.c): meters_key,
  * one forward and reflected read, a result into the protection, and the scan's hold (a sweep keyed, or a
  * tune: both reach txpr_tick as swr_scan) lifted while the reads keep failing */
@@ -1585,6 +1625,8 @@ static void test_derate_ranges(void)
 
 int main(void)
 {
+    test_q10();
+    test_step_watts();
     CHECK(TXPR_WATT_HF_DEFAULT == 20 && txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT)->vu_watt_cap_w == 6, "the watt protection: 20 W by default (21 Dec 2026), V/UHF cap 6 W");
     test_meters_fed();
     test_reads_fail();

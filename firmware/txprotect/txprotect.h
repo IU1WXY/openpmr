@@ -44,6 +44,7 @@
 #ifndef PMR171_TXPROTECT_H
 #define PMR171_TXPROTECT_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #define TXPR_ANY_VARIANT  0u
@@ -236,6 +237,12 @@ void          txpr_watt_text(const txpr_t *p, char *buf, unsigned n);
 /* watt-protect: the watt protection's limit at freq_hz, W: the setting, at or under the row's V/UHF cap from
  * vu_from_hz and with the frequency unknown (0). A setting out of range or no row: TXPR_WATT_MIN (sooner, never later). */
 uint8_t       txpr_watt_limit(const txpr_board_t *b, uint8_t watt_w, uint32_t freq_hz);
+/* fix-66-2 (Q10, the owner: "Yes, with a notification why"): power in watts (0.1 W, 0 steps) never over the watt
+ * limit (whole W). Each returns NULL when the new value is taken, else the refusal naming both figures, written
+ * into buf (n bytes, TXPR_Q10_NOTE is room). In steps (pwr_dw 0) there is no watts figure: never refused. */
+#define TXPR_Q10_NOTE 40u
+const char   *txpr_pwr_w_refused(uint16_t pwr_dw, uint8_t watt_w, char *buf, size_t n);
+const char   *txpr_watt_refused(uint8_t watt_w, uint16_t pwr_dw, char *buf, size_t n);
 
 /* The step-down held: fed each tick after txpr_tick with power_min and keyed, the
  * power level now, the user's level (before tune, when tuning) and the lowest level.
@@ -249,6 +256,11 @@ uint8_t       txpr_step(txpr_step_t *s, _Bool power_min, _Bool keyed, uint8_t le
 /* A level asked while stepped (a held call: it set the held level instead): kept to give back at the unkey when it is
  * less power than the one kept; not stepped, or TXPR_LEVEL_KEEP: nothing */
 void          txpr_step_lower(txpr_step_t *s, uint8_t level);
+/* fix-66-2 (review-protect finding 3): txpr_step, and with power in watts (watts) the level itself where txpr_step
+ * keeps it on the step-down's first tick and on its release, so the glue sets the level again: the drive comes from
+ * the watts, and only that set takes the step-down's cap (and drops it at the release), whatever the step. */
+uint8_t       txpr_step_w(txpr_step_t *s, _Bool power_min, _Bool keyed, uint8_t level,
+                          uint8_t user_level, uint8_t lowest, _Bool watts);
 
 /* The one-time step for a store saved before VSWR-THRESHOLD defaulted to 3: with
  * *done 0, a threshold of 1 (off) becomes TXPR_SWR_DEFAULT; *done is then 1, so a

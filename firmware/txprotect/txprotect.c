@@ -581,3 +581,40 @@ int txpr_power_store_step(uint8_t *level, uint8_t *tune, uint8_t *done, int step
         *tune = TXPR_TUNE_AS_TX;
     return 1;
 }
+
+/* fix-66-2 (Q10): whole watts as "21", tenths as "20.5" */
+static void q10_w(char *b, size_t n, uint16_t dw)
+{
+    if (dw % 10u)
+        snprintf(b, n, "%u.%u", (unsigned)(dw / 10u), (unsigned)(dw % 10u));
+    else
+        snprintf(b, n, "%u", (unsigned)(dw / 10u));
+}
+
+const char *txpr_pwr_w_refused(uint16_t pwr_dw, uint8_t watt_w, char *buf, size_t n)
+{
+    if (pwr_dw == 0u || pwr_dw <= (uint16_t)watt_w * 10u || !buf || n == 0u)
+        return NULL;
+    char p[8];
+    q10_w(p, sizeof p, pwr_dw);
+    snprintf(buf, n, "%s W is over the %u W limit", p, (unsigned)watt_w);
+    return buf;
+}
+
+const char *txpr_watt_refused(uint8_t watt_w, uint16_t pwr_dw, char *buf, size_t n)
+{
+    if (pwr_dw == 0u || (uint16_t)watt_w * 10u >= pwr_dw || !buf || n == 0u)
+        return NULL;
+    char p[8];
+    q10_w(p, sizeof p, pwr_dw);
+    snprintf(buf, n, "%u W is under the %s W power", (unsigned)watt_w, p);
+    return buf;
+}
+
+uint8_t txpr_step_w(txpr_step_t *s, _Bool power_min, _Bool keyed, uint8_t level,
+                    uint8_t user_level, uint8_t lowest, _Bool watts)
+{
+    const _Bool was = s->stepped;
+    const uint8_t r = txpr_step(s, power_min, keyed, level, user_level, lowest);
+    return r == TXPR_LEVEL_KEEP && watts && was != s->stepped ? level : r;
+}

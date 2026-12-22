@@ -338,6 +338,12 @@ static const power_level_desc_t pmr171_step_levels[PMR171_POWER_STEPS] =
 #undef PS_
 static const pa_power_levels_info_t pmr171_step_levelsInfo = { .levels = pmr171_step_levels, .count = PMR171_POWER_STEPS };
 static uint8_t pmr171_step_now;   /* the step in effect from the last RadioManagement_SetPowerLevel, 0 none */
+static uint8_t pmr171_cap_now;    /* review-66 finding 1: a lower step asked for with it, 0 none (Pmr171EepromCal_TxFactor) */
+
+bool RadioManagement_Tuning(void)
+{
+    return Pmr171TxCarrier_TuneKeyUpOn() || ts.tune;   /* master's tune-fm28 flag: the tune's and the tuner's key-ups */
+}
 /* recall-follow-3 (review-277b): a cap on the drive factor a caller holds around RadioManagement_SetPowerLevel, negative
  * none: RadioManagement_SetBandPowerFactor writes the factor once, already capped, so the audio interrupt
  * (TxProcessor_Run) never reads a value above it */
@@ -573,7 +579,7 @@ static bool RadioManagement_SetBandPowerFactor(const BandInfo* band, int32_t pow
      * and the key-up is refused (Pmr171TxSwitch_KeyUpRefused). Other models and VHF/UHF: UHSDR's below. */
     {
         float hf_pf = 0;
-        const int hf = Pmr171EepromCal_HfFactor(RadioManagement_GetTXDialFrequency(), pmr171_step_now, &hf_pf);   /* power-steps */
+        const int hf = Pmr171EepromCal_TxFactor(RadioManagement_GetTXDialFrequency(), pmr171_step_now, pmr171_cap_now, &hf_pf);   /* power-steps; pwr-watts */
         if (hf != 0)
         {
             const float32_t old_pf = ts.tx_power_factor;
@@ -730,9 +736,13 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
      * full drive until the next Pmr171TxProtect_Tick (10 ms or more of SysTick later) undoes it. band-drive-3: the
      * key-up's own call too while the PA is hot unkeyed (SwitchTxRx's, made before ts.txrx_mode turns TX, so
      * by radioManagement_SwitchTxRx_running), the user's level kept to give back at the unkey */
-    const uint32_t held = (uint32_t)Pmr171TxProtect_LevelHeld();   // pa-derate: the step cap's level too
-    if ((ts.txrx_mode == TRX_MODE_TX || radioManagement_SwitchTxRx_running) && (uint32_t)power_level < held
-            && held < (uint32_t)lv->count)
+    /* pwr-watts (power-path-review H2b): held at the cap's level already (step 1 when hot), no HoldStart, yet with power
+     * in watts the drive is the watts figure unless capped: the cap below takes the step at once, not at the first tick.
+     * pa-derate: the held level is the step cap's too; a lower power asked stands */
+    const uint32_t held = (uint32_t)Pmr171TxProtect_LevelHeld();
+    const bool hot_held = (ts.txrx_mode == TRX_MODE_TX || radioManagement_SwitchTxRx_running) && held != 0u
+            && held < (uint32_t)lv->count;
+    if (hot_held && (uint32_t)power_level < held)
     {
         Pmr171TxProtect_HoldStart((uint8_t)power_level);
         power_level = (power_level_t)held;
@@ -792,6 +802,7 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
          * and the stock's power range holds it at its top (eepromcal_hfp_stepmax: 25 on ranges 0 and 1 since range-1-hold);
          * either marks the power modified */
         pmr171_step_now = 0;
+        pmr171_cap_now = 0;
         if (lv != &mchf_power_levelsInfo)
         {
             const uint8_t set = (uint8_t)(PMR171_POWER_STEPS - power_level);
@@ -800,6 +811,27 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
             st = Pmr171EepromCal_StepInEffect(st, ts.dmod_mode == DEMOD_FM);   /* steps-30-fix-3: FM's top on every way in */
             power_modified |= st != set;
             pmr171_step_now = st;
+            /* review-66 findings 1 and 2: a lower level asked for wins over the power in watts: the tune's own
+             * level (SWR sweep, tuner, the user's tune power), the PA temperature step-down while keyed, and
+             * AM's hold at step 2 in steps only: with power in watts AM's set figure is the peak and the carrier a quarter
+             * of it (the owner's Q10 yes, pwr-hold-20); a band not measured there still runs on st, held at AM's step */
+            if (RadioManagement_Tuning() && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT)
+            {
+                pmr171_cap_now = st;
+            }
+            else if (hot_held)   /* power-path-review H2 and L2 at #299: the cap's step, neither the watts over it nor a hidden step under it */
+            {
+                pmr171_cap_now = Pmr171EepromCal_StepInEffect((uint8_t)(PMR171_POWER_STEPS - held), ts.dmod_mode == DEMOD_FM);
+            }
+            else if (Pmr171TxProtect_Stepped())
+            {
+                pmr171_cap_now = st;
+            }
+            const uint8_t am_cap = Pmr171EepromCal_AmHoldStep(am);
+            if (ts.dmod_mode == DEMOD_AM && am_cap != 0 && (pmr171_cap_now == 0 || pmr171_cap_now > am_cap))
+            {
+                pmr171_cap_now = am_cap;
+            }
         }
 #endif
         // Calculate TX power factor - see if power changed
@@ -1146,7 +1178,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
         if (radioManagement_SwitchTxRx_running == false)
         {
             Pmr171ChanUi_MoveTaken(dial_freq, true, false); // recall-follow-2: a channel's keyed move: tones, a lowering, first
-            ts.tx_power_factor = Pmr171EepromCal_MoveFactor(dial_freq, pmr171_step_now, ts.tx_power_factor);
+            ts.tx_power_factor = Pmr171EepromCal_MoveFactor(dial_freq, pmr171_step_now, pmr171_cap_now, ts.tx_power_factor);
         }
     }
 #endif
