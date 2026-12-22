@@ -192,6 +192,7 @@ static void tune_to(uint64_t hz)
 {
     if (hz < st.lo) hz = st.lo;
     if (hz > st.hi) hz = st.hi;
+    Pmr171ChanUi_FreqMoved(df.tune_new, (uint32_t)hz);   /* chan-txoff (review-251b R1): a typed frequency, only a real move */
     df.tune_new = (uint32_t)hz;
     UiDriver_FrequencyUpdateLOandDisplay(true);
 }
@@ -247,12 +248,26 @@ static const BandInfo* band_file(uint32_t hz)
  * in use (uk_move_modes), which the new band's memory takes at the next save; the band
  * list's pick brings the band memory's mode. Entering the air band from outside it gives
  * AM, as before. The knob does not come here: tuned out of a band, it keeps that band. */
+static void band_modes(uk_modes_t want, bool jump, bool lsb)
+{   /* sb-digi: band_to's modes after the band memory's; in DIGI the codec's own pick, not the side the memory left */
+    if (want.mode != ts.dmod_mode || want.digital != ts.digital_mode || (jump && ts.cw_lsb != lsb))
+    {
+        ts.digital_mode = (uint8_t)want.digital;
+        if (jump)
+            ts.cw_lsb = lsb;
+        if (want.mode == DEMOD_DIGI)
+            Pmr171ModeKey_DigiStart();
+        RadioManagement_SetDemodMode((uint8_t)want.mode);
+    }
+}
+
 static void band_to(uint64_t hz, bool jump)
 {
     if (hz < st.lo) hz = st.lo;
     if (hz > st.hi) hz = st.hi;
     const BandInfo* nb = band_file((uint32_t)hz);
     const uint32_t was = df.tune_new;
+    Pmr171ChanUi_FreqMoved(was, (uint32_t)hz);   /* review-251b R1: before the band memory moves the dial */
     const uk_modes_t now = { ts.dmod_mode, ts.digital_mode };
     const bool lsb = ts.cw_lsb;
     const uint8_t cur = ts.band->band_mode;
@@ -261,23 +276,19 @@ static void band_to(uint64_t hz, bool jump)
         const vfo_name_t v = get_active_vfo();
         if (cur < MAX_BANDS && !RadioManagement_IsGenericBand(ts.band) && ts.cat_band_index == 255)
         {
-            vfo[v].band[cur].dial_value = df.tune_new;
-            vfo[v].band[cur].decod_mode = ts.dmod_mode;
-            vfo[v].band[cur].digital_mode = ts.digital_mode;
+            uint32_t own_hz = df.tune_new;
+            uint8_t own_dm = ts.dmod_mode, own_dg = ts.digital_mode;
+            Pmr171ChanUi_BandSlot(&own_hz, &own_dm, &own_dg);   /* review-260h 2: on a channel the VFO's own */
+            vfo[v].band[cur].dial_value = own_hz;
+            vfo[v].band[cur].decod_mode = own_dm;
+            vfo[v].band[cur].digital_mode = own_dg;
         }
         else
             ts.cat_band_index = 255;
         if (!RadioManagement_IsGenericBand(nb) && nb->band_mode < MAX_BANDS)
         {
             UiDriver_SelectBandMemory(v, nb->band_mode);
-            const uk_modes_t want = uk_move_modes(jump, now, (uk_modes_t){ ts.dmod_mode, ts.digital_mode });
-            if (want.mode != ts.dmod_mode || want.digital != ts.digital_mode || (jump && ts.cw_lsb != lsb))
-            {
-                ts.digital_mode = (uint8_t)want.digital;
-                if (jump)
-                    ts.cw_lsb = lsb;
-                RadioManagement_SetDemodMode((uint8_t)want.mode);
-            }
+            band_modes(uk_move_modes(jump, now, (uk_modes_t){ ts.dmod_mode, ts.digital_mode }), jump, lsb);
         }
     }
     if (ts.txrx_mode != TRX_MODE_TX && RadioManagement_IsGenericBand(RadioManagement_GetBand((uint32_t)hz))

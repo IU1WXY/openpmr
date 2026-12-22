@@ -46,7 +46,7 @@ static void t_tables(void)
     CHECK(memmap_mode_to_op(CAT_M_WFM) == 5 && memmap_mode_to_op(CAT_M_DMR) == 5 && memmap_mode_to_op(CAT_M_PKT) == 5);
 }
 
-/* chan-trace: the name at block 0x27 (record 0x03), TX tone 0x58, RX tone 0x5C; CAT 0x40/0x41 unchanged */
+/* chan-trace: the name at block 0x27 (record 0x03), TX tone 0x58, RX tone 0x5C; CAT 0x40/0x41 carry TX then RX */
 static void t_layout(void)
 {
     CHECK(offsetof(chan_record_t, name) == 0x27 && offsetof(chan_record_t, tx_ctcss) == 0x58 && offsetof(chan_record_t, rx_ctcss) == 0x5C);
@@ -54,7 +54,7 @@ static void t_layout(void)
     uint8_t w[32] = { 0, 9, CAT_M_NFM, CAT_M_NFM, 0x08, 0xBB, 0xB7, 0xC0, 0x08, 0xBB, 0xB7, 0xC0, 3, 7, 'T', 'o', 'n', 'e', 's' };
     CHECK(chan_write_wire(9, w) == 0);
     const uint8_t *b = (const uint8_t *)chan_get(9);
-    CHECK(b[0x5C] == 3 && b[0x58] == 7 && !memcmp(b + 0x27, "Tones", 5));
+    CHECK(b[0x58] == 3 && b[0x5C] == 7 && !memcmp(b + 0x27, "Tones", 5));
     uint8_t out[24];
     CHECK(chan_read_wire(9, out) == 0 && out[10] == 3 && out[11] == 7 && !memcmp(out + 12, "Tones", 5));
     memset(&ROM[9], 0, sizeof ROM[9]); stores = 0;
@@ -198,6 +198,15 @@ static void t_chan(void)
     struct oproto_chan n = { .have = OPROTO_TAG_BIT(OPT_NAME), .name_len = 3, .name = (const uint8_t *)"New" };
     CHECK(chan_set(21, &n, &b, buf2) == OPE_OK && !memcmp(ROM[21].name, "New\0", 4) && ROM[21].rx_hz == 146940000 && ROM[21].tx_ctcss == 9);
     CHECK(ROM[21]._pad3[0] == 0x33 && (ROM[21].flags & CHAN_FLAG_SKIP));
+    /* chan-txoff: the record's TX-off bit is FLAGS bit 1 both ways, named (not in raw) */
+    ROM[22] = ROM[20]; ROM[22].flags |= CHAN_FLAG_TX_OFF;
+    chan_init(&BE);
+    CHECK(memmap_chan_get(22, buf, 1022, &a) == OPE_OK && got(&a).flags == (OPROTO_CF_SKIP | OPROTO_CF_TX_OFF));
+    CHECK(got(&a).raw[0x4B] == 0);                               /* flags 0x48, its top byte 0x4B */
+    struct oproto_chan fl = { .have = OPROTO_TAG_BIT(OPT_FLAGS), .flags = OPROTO_CF_TX_OFF };
+    CHECK(chan_set(21, &fl, &b, buf2) == OPE_OK && (ROM[21].flags & CHAN_FLAG_TX_OFF) && !(ROM[21].flags & CHAN_FLAG_SKIP));
+    fl.flags = 0;
+    CHECK(chan_set(21, &fl, &b, buf2) == OPE_OK && !(ROM[21].flags & CHAN_FLAG_TX_OFF));
     /* offset alone moves TX; a new channel from RX alone is simplex FM */
     struct oproto_chan o = { .have = OPROTO_TAG_BIT(OPT_OFFSET_HZ), .offset_hz = 600000 };
     CHECK(chan_set(21, &o, &b, buf2) == OPE_OK && ROM[21].tx_hz == 147540000 && got(&b).offset_hz == 600000);

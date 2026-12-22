@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * chan-recall-mode: a recalled channel comes up in exactly its saved mode and side, whatever the
- * dial and mode were before and whatever the LSB/USB auto-select is. Runs the real recall(),
- * restore_vfo(), set_cat_mode(), set_mode(), fm_refused(), scan_mem(), scan_prio() and scan_tick()
- * (pmr171_chanui_glue.c; scan_step() is stubbed) and the real
+ * dial and mode were before and whatever the LSB/USB auto-select is. Runs the real recall_body(),
+ * own_mode(), set_cat_mode(), set_mode(), set_mode_sides(), fm_refused(), scan_mem(), scan_prio() and
+ * scan_retune() (pmr171_chanui_glue.c, after #260 and #277; apply_named's refusal is mirrored by recall()
+ * below, and Pmr171ModeKey_DigiStart is stubbed as plain DIGI's pick) and the real
  * RadioManagement_IsApplicableDemodMode() and RadioManagement_SSB_AutoSideBand() (radio_management.c),
  * cut out by the Makefile; the rest is stubbed. */
 #include <stdbool.h>
@@ -30,6 +31,8 @@ enum { BAND_MODE_80, BAND_MODE_60, BAND_MODE_40, BAND_MODE_20, BAND_MODE_10, BAN
 #define FREQ_IQ_CONV_MODE_OFF 0
 #define DigitalMode_None 0
 #define DigitalMode_RTTY 1
+#define FILTER_MODE_MAX 4
+#define FILTER_PATH_MEM_MAX 5
 #define TRX_MODE_TX 1
 #define PMR171_POWER_STEPS 25
 typedef int power_level_t;
@@ -37,18 +40,16 @@ typedef struct { uint8_t band_mode; } BandInfo;
 static const BandInfo b60 = { BAND_MODE_60 }, b20 = { BAND_MODE_20 }, b10 = { BAND_MODE_10 };
 static struct { uint8_t dmod_mode, cw_lsb, digi_lsb, digital_mode, lsb_usb_auto_select, iq_freq_mode;
                 uint32_t demod_mode_disable, flags1, flags2; const BandInfo *band; int power_level;
-                uint8_t ptt_req, txrx_mode, fm_sql_threshold; } ts;
+                uint8_t ptt_req, txrx_mode, fm_sql_threshold;
+                uint16_t filter_path_mem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } ts;
 static struct { uint32_t tune_new; } df;
-static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, digi_lsb, split, gen, det, power; uint16_t filter; } saved;
+static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power, digital, digi_lsb, band, ov, vb, iq; uint16_t filter; uint16_t fmem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } vfo_own;
+static uint8_t digi_pick;                     /* the stubbed DigiStart's plain DIGI pick (sb-digi) */
 static uint8_t cui_dirty;
 static const char *cui_note;
 static struct chanui cui;
-static struct scan cui_scan;
-static struct scan_out step_out;               /* what the stubbed scan_step() gives scan_tick() */
-static uint8_t sc_key, sc_mem, pmr171_scan_slevel;
-static uint16_t sc_last = SCAN_NO_MEM, pmr171_scan_prio;
-static struct { struct { bool squelched; } fm_conf; } ads;
-static struct { uint32_t s_count; } sm;
+static uint8_t sc_mem;
+static uint16_t pmr171_scan_prio;
 static uint32_t mode_hz;                       /* the dial when the mode was set: the order */
 static uint32_t split_tx;
 static chan_record_t rec[8];
@@ -56,7 +57,6 @@ static chan_record_t rec[8];
 static const BandInfo *RadioManagement_GetBand(uint32_t f) { return f >= 5300000u && f < 5410000u ? &b60 : &b20; }
 static void RadioManagement_SetDemodMode(uint8_t d) { ts.dmod_mode = d; mode_hz = df.tune_new; }
 static void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t p) { (void)b; ts.power_level = p; }
-static void UiDriver_UpdateDisplayAfterParamChange(void) {}
 static void set_filter_path(uint16_t p) { (void)p; }
 static void set_split(uint32_t rx, uint32_t tx) { split_tx = tx && tx != rx ? tx : 0; }
 static void set_tones(uint32_t gen, uint32_t det) { (void)gen; (void)det; }
@@ -71,15 +71,17 @@ const chan_record_t *chan_get(uint16_t idx) { return &rec[idx]; }
 bool chanui_scan_mem(void *ctx, uint16_t idx, struct scan_target *t)
 { (void)ctx; if (idx >= 8) return false; t->hz = rec[idx].rx_hz; t->mode = rec[idx].rx_mode; return true; }
 bool chanui_prio(uint16_t prio, struct scan_target *t) { return chanui_scan_mem(NULL, prio, t); }
-bool chanui_scan_signal(bool fm, bool squelched, bool sql_off, uint32_t s_count, uint8_t level)
-{ (void)fm; (void)squelched; (void)sql_off; (void)s_count; (void)level; return false; }
-void chanui_scan_hz(struct chanui *u, uint32_t hz) { (void)u; (void)hz; }
-void chanui_scan_state(struct chanui *u, bool scanning, uint8_t stop, uint16_t mem) { (void)u; (void)scanning; (void)stop; (void)mem; }
-struct scan_out scan_step(struct scan *s, const struct scan_in *in) { (void)s; (void)in; return step_out; }
-static uint32_t HAL_GetTick(void) { return 0; }
+void chanui_scan_on(struct chanui *u, uint16_t mem) { (void)u; (void)mem; }
+static void Pmr171ModeKey_DigiStart(void) { if (ts.digital_mode == DigitalMode_None) ts.digi_lsb = digi_pick; }
 
 #include RM_FNS
 #include CHUI_FNS
+
+/* apply_named's W_FULL: an FM channel without the I/Q shift refused whole, else recall_body */
+static void recall(uint16_t i) { if (fm_refused(chan_get(i)->rx_mode)) { cui_note = "refused"; cui_dirty = 1; return; } recall_body(i); }
+/* apply_named's W_RESTORE: the VFO's own mode back, then its frequency */
+static void restore_vfo(void) { own_mode(); df.tune_new = vfo_own.rx; }
+static void retune(uint32_t hz, uint8_t m) { scan_retune(SCAN_NO_MEM, m, hz); }
 
 static void ch(uint16_t i, uint32_t rx, uint32_t tx, uint8_t m) { rec[i].rx_hz = rx; rec[i].tx_hz = tx; rec[i].rx_mode = m; }
 static void dial(uint32_t hz, uint8_t m, uint8_t cw_lsb, uint8_t digi_lsb, const BandInfo *b)
@@ -125,10 +127,10 @@ int main(void)
     dial(7100000u, DEMOD_LSB, 0, 0, &b20);                  /* split */
     recall(6); CHECK(ts.dmod_mode == DEMOD_USB && df.tune_new == 14200000u && split_tx == 14250000u);
 
-    saved.rx = 14200000u; saved.other = 14200000u; saved.dmod = DEMOD_USB; saved.digi_lsb = 0;
+    vfo_own.rx = 14200000u; vfo_own.other = 14200000u; vfo_own.dmod = DEMOD_USB; vfo_own.digi_lsb = 0; vfo_own.iq = 1;
     dial(7100000u, DEMOD_LSB, 0, 0, &b20);                  /* leaving the channels: the VFO as saved */
     restore_vfo(); CHECK(ts.dmod_mode == DEMOD_USB && df.tune_new == 14200000u);
-    saved.rx = 14074000u; saved.dmod = DEMOD_DIGI; saved.digi_lsb = 1;   /* DI-L at 14 MHz, the user's */
+    vfo_own.rx = 14074000u; vfo_own.dmod = DEMOD_DIGI; vfo_own.digi_lsb = 1;   /* DI-L at 14 MHz, the user's */
     dial(145500000u, DEMOD_FM, 0, 0, &b10);
     restore_vfo(); CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1);
 
@@ -145,17 +147,17 @@ int main(void)
     ts.iq_freq_mode = 1;
     dial(7100000u, DEMOD_DIGI, 0, 1, &b20); ts.digital_mode = DigitalMode_RTTY;   /* 2. RTTY on: its side kept */
     recall(5); CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_RTTY && ts.digi_lsb == 1);
-    dial(7100000u, DEMOD_DIGI, 0, 1, &b20); ts.digital_mode = DigitalMode_None;   /* plain DIGI: USB */
-    recall(5); CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 0);
+    dial(7100000u, DEMOD_DIGI, 0, 1, &b20); ts.digital_mode = DigitalMode_None;   /* plain DIGI on: its own pick kept (sb-digi) */
+    recall(5); CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1);
+    dial(7100000u, DEMOD_LSB, 0, 0, &b20); digi_pick = 1;   /* into plain DIGI: plain DIGI's pick, DI-L */
+    recall(5); CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1);
+    digi_pick = 0;
     sc_mem = 0;                                             /* 3. a 40 m LSB band scan, an FM priority channel */
     dial(7100000u, DEMOD_LSB, 0, 0, &b20);
-    step_out = (struct scan_out){ .active = true, .retune = true, .hz = 145500000u, .mode = CAT_M_NFM, .mem = SCAN_NO_MEM };
-    scan_tick(); CHECK(df.tune_new == 145500000u && ts.dmod_mode == DEMOD_FM);
-    step_out.hz = 7105000u; step_out.mode = CAT_M_LSB;     /* back to the band: its mode */
-    scan_tick(); CHECK(df.tune_new == 7105000u && ts.dmod_mode == DEMOD_LSB);
+    retune(145500000u, CAT_M_NFM); CHECK(df.tune_new == 145500000u && ts.dmod_mode == DEMOD_FM);
+    retune(7105000u, CAT_M_LSB); CHECK(df.tune_new == 7105000u && ts.dmod_mode == DEMOD_LSB);
     dial(7100000u, DEMOD_SAM, 0, 0, &b20);                  /* a SAM band scan steps on in SAM */
-    step_out.hz = 7110000u; step_out.mode = CAT_M_AM;
-    scan_tick(); CHECK(ts.dmod_mode == DEMOD_SAM);
+    retune(7110000u, CAT_M_AM); CHECK(ts.dmod_mode == DEMOD_SAM);
 
     printf("chanrecall glue: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;

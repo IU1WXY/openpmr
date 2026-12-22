@@ -64,6 +64,8 @@ _Static_assert(sizeof(chan_record_t) == CHAN_RECORD_SIZE, "record stride");
 
 #define CHAN_FLAG_SPLIT  0x80u
 #define CHAN_FLAG_SKIP   0x40000000u  /* ours: skipped in memory scans (a stock bit is not known) */
+#define CHAN_FLAG_TX_OFF 0x20000000u  /* ours (chan-txoff): the user's TX off for this channel; 0 TX on.
+                                         An image before it keeps the bit and transmits as before. */
 
 /* Persistence hook: the firmware supplies real flash read/write here. */
 #define CHAN_NOT_STORED (-2)      /* the backend refused the save: nothing changed */
@@ -91,7 +93,7 @@ int  chan_read_wire(uint16_t idx, uint8_t out24[24]);
 int  chan_summary_wire(uint16_t idx, uint8_t out26[26]);
 
 /* CAT 0x40: apply a 32-byte write payload (index BE, rxMode, txMode,
- * rxFreq BE, txFreq BE, rxCTCSS, txCTCSS, name[12]). */
+ * rxFreq BE, txFreq BE, txCTCSS, rxCTCSS, name[12]). */
 int  chan_write_wire(uint16_t idx, const uint8_t rec32[32]);
 
 /* Store a whole record (the open protocol's MEM_SET): split and band recomputed.
