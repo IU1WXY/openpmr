@@ -46,6 +46,8 @@ bool RadioManagement_Tune(bool on)                  /* SwitchTxRx: keyed on the 
 uint8_t RadioManagement_PowerLevelMin(void) { return 0; }
 uint8_t RadioManagement_PowerStepSet(void) { return 0; }   /* UHSDR levels: a tune at the lowest level, as before */
 bool Board_PttDahLinePressed(void) { return false; }
+static int dit;   /* Aram's review of #233, point 1: the dit paddle's line */
+bool Board_DitLinePressed(void) { return dit != 0; }
 bool CatDriver_CatPttActive(void) { return false; }
 int32_t Pmr171UiKeys_XitHz(void) { return xit; }
 int32_t Pmr171TxCarrier_CwOffset(uint32_t hz) { (void)hz; return cw_off; }
@@ -194,6 +196,7 @@ static void reset(int sp)
     df.tune_new = rx_dial;
     chk_n = keyups = 0; chk_hz = chk_all = keyed_hz = refuse_hz = 0;
     refuse_n = refusals = 0;
+    dit = 0;
     pmr171_tuner_auto = PMR171_TUNER_AUTO_OFF;
     pmr171_tuner_on = 0;
     /* the glue's own state from the scenario before */
@@ -382,6 +385,46 @@ int main(void)
     run();
     CHECK(refusals == 1u && keyups == 0u && end_res_now(NULL, NULL) == TUN_RES_UNKEYED,
           "a key-up refused on and on: asked once");
+
+    /* Aram's review of #233 (140222183), point 1: TX up for another source (the dit paddle's CW, an FT8, APRS
+     * or keyer hold, USB VOX: none of them in .ptt) when the tune would key.  The tune ends as for PTT and never
+     * keys: that TX is left as it is, not made the tune's carrier. */
+    reset(0);
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    run_to_start();
+    /* the engine asks to key (tuner.c's P_KEY, 2) while the glue waits for the relays to settle */
+    for (unsigned i = 0; i < 2000u && tn.phase != 2u && keyups == 0u; i++) tick();
+    CHECK(tn.phase == 2u && !rly_quiet() && keyups == 0u, "the tune waits on the relays to key");
+    ts.txrx_mode = TRX_MODE_TX;   /* keyed by another source: ts.tune stays 0 */
+    for (unsigned i = 0; i < 200u; i++) tick();
+    CHECK(keyups == 0u && !ts.tune && ts.txrx_mode == TRX_MODE_TX && !Pmr171Tuner_Busy()
+          && end_res_now(NULL, NULL) == TUN_RES_PTT, "another source's TX in a tune: ended as PTT, not taken over");
+    reset(0);
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    tick();
+    CHECK(pend_start && !tuning && keyups == 0u, "the tune's start pending (relays to bypass first)");
+    ts.txrx_mode = TRX_MODE_TX;   /* keyed by another source before the tune started (pend_start) */
+    for (unsigned i = 0; i < 200u; i++) tick();
+    CHECK(keyups == 0u && !ts.tune && ts.txrx_mode == TRX_MODE_TX && !Pmr171Tuner_Busy(),
+          "another source's TX before the tune's start: ended, not taken over");
+    ts.txrx_mode = TRX_MODE_RX;
+    for (unsigned i = 0; i < 200u; i++) tick();
+    CHECK(keyups == 0u && !Pmr171Tuner_Busy(), "that TX over: the ended tune doesn't come back");
+    /* the dit paddle pressed in a tune's gap, before its CW is up: PTT */
+    reset(0);
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    run_to_start();
+    dit = 1;
+    tick();
+    tick();
+    dit = 0;
+    CHECK(keyups == 0u && !Pmr171Tuner_Busy() && end_res_now(NULL, NULL) == TUN_RES_PTT, "the dit paddle: PTT");
 
     printf("tuner glue: %d checks, %d failed\n", checks, failed);
     return failed != 0;

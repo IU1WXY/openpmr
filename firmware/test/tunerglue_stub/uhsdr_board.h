@@ -29,4 +29,5 @@ extern GPIO_TypeDef stub_gpioa, stub_gpiob, stub_gpioc;
 void HAL_GPIO_WritePin(GPIO_TypeDef *port, uint32_t pin, int level);
 extern struct stub_ts ts;
 bool Board_PttDahLinePressed(void);
+bool Board_DitLinePressed(void);
 #endif
