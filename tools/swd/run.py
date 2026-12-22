@@ -26,6 +26,7 @@ import datetime
 import glob
 import hashlib
 import os
+import random
 import re
 import shutil
 import signal
@@ -411,6 +412,17 @@ def load_screen():
     return m
 
 
+def screen_hold(elf, sym):
+    """(address, line) of the firmware's screen hold (firmware/scrhold) in elf; address None
+    when no ELF is named or it lacks sym (an image before the hold): the halts as before."""
+    if not elf:
+        return None, "hold: none, no ELF named: halts until SPI2 is idle"
+    addr, _, rc = nm_symbol(elf, sym)
+    if addr is None:
+        return None, "hold: %s has no %s (nm exit %s): halts until SPI2 is idle" % (elf, sym, rc)
+    return addr, "hold: %s at 0x%08x, refreshed each band, ended after" % (sym, addr)
+
+
 def screen_row(args, rec, tmp):
     """screen's one session: guards, then screen.session through openocd's Tcl port."""
     sc = load_screen()
@@ -426,6 +438,13 @@ def screen_row(args, rec, tmp):
         rows = getattr(args, "band", None) or sc.BAND_ROWS
         regions = sc.band_regions(region, rows) if kind == "frame" else [region]
         n = sum(sc.op_count(kind, r) for r in regions)
+        hold, hold_line = None, "hold: off (--no-hold): halts until SPI2 is idle"
+        if kind != "frame":
+            hold_line = None
+        elif not getattr(args, "no_hold", False):
+            hold, hold_line = screen_hold(getattr(args, "elf", None), sc.HOLD_SYM)
+        if hold_line:
+            print(hold_line)
         if args.dry_run:
             print("dry run, nothing sent")
             print("screen %s: halt; guard (panel DMA off, SPI2 off or idle, PB13, PG3, PD6, PG7 "
@@ -445,11 +464,16 @@ def screen_row(args, rec, tmp):
         bus = sc.OcdTcl(exe, OPENOCD_CFG, os.path.join(tmp, "sr-openocd.log"))
         t0 = time.monotonic()
         bands = []
+        seq = random.randint(1, 0x7FFF0000)            # a request the idle word can't hold from before
         try:
-            for r in regions:                              # a frame: one halt a band, the core runs between
-                info = {}
-                st, out, ok = sc.session(bus, kind, r, info=info)
-                bands.append((r, st, out, ok, info))
+            try:
+                for i, r in enumerate(regions):            # a frame: one halt a band, the core runs between
+                    info = {}
+                    st, out, ok = sc.session(bus, kind, r, info=info, hold=hold, seq=seq + i)
+                    bands.append((r, st, out, ok, info))
+            finally:
+                if hold is not None:
+                    sc.hold_off(bus, hold)
         finally:
             rc, log = bus.close()
             rec.session("screen", bus.argv, rc, log)
@@ -459,6 +483,9 @@ def screen_row(args, rec, tmp):
                                            "screen-%s.png" % utc("%Y%m%dT%H%M%SZ"))
         if kind == "frame":
             lines = sc.frame_summary(bands, args.dummy, png)
+            if hold is not None:
+                lines.append("hold: %d of %d bands held before the halt" % (
+                    sum(1 for b in bands if b[4].get("held")), len(bands)))
         else:
             lines = sc.summary(kind, st, out, ok, region, args.dummy, png)
             lines.append("halt %.2f s" % info.get("halt_s", 0.0))
@@ -3953,6 +3980,8 @@ def main(argv=None):
     ap.add_argument("--dummy", type=int, choices=range(9), help="screen: dummy clocks before the pixels "
                     "(default: 8 for a frame read, the best guess from the data for a small region)")
     ap.add_argument("--band", type=int, help="screen: rows a halt for a frame read (default 8)")
+    ap.add_argument("--no-hold", action="store_true", help="screen: no screen hold, even when the ELF "
+                    "has pmr171_scrhold: only halts until SPI2 is idle")
     ap.add_argument("--nor-dir", default=DEFAULT_NOR, help="nor-read: the folder for the dump (outside the repository)")
     ap.add_argument("elf", nargs="?", help="flash-boot-test: the ELF to write; diag: the running image's ELF, "
                     "for pmr171_diag's address; core-state: "

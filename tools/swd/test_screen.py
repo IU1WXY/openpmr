@@ -507,3 +507,67 @@ def test_spi_loop_script_resumes_on_susp():
     assert "lappend _r [lindex [read_memory 0x40003830 32 1] 0]" in t
     assert "write_memory 0x40003818 32 {0x00000800}; write_memory 0x40003800 32 {0x00001301}" in t
     assert sc.parse_tcl("", None) == [] and sc.parse_tcl("0x1 0x2", None) == [1, 2]
+
+
+HOLD_AT = 0x2001F000
+
+
+class HoldBus(Bus):
+    """The firmware's screen hold: hold and idle words read and written with the core running;
+    the main loop echoes a request after lag reads of the idle word and leaves SPI2 idle
+    (Pmr171Dma_Finish's SPE 0); stuck never echoes (an image whose loop doesn't run)."""
+    def __init__(self, lag=2, stuck=False, **kw):
+        Bus.__init__(self, **kw)
+        self.hold, self.idle, self.lag, self.left, self.stuck, self.reqs = 0, 0, lag, 0, stuck, []
+
+    def exec(self, ops):
+        if self.halted_:
+            return Bus.exec(self, ops)
+        vals = []
+        for op in ops:
+            assert op[1] in (HOLD_AT, HOLD_AT + 4), "only the hold words with the core running"
+            if op[0] == "w":
+                assert op[1] == HOLD_AT
+                self.hold, self.left = op[2], self.lag
+                self.reqs.append(op[2])
+                if op[2] == 0:
+                    self.idle = 0
+            else:
+                if self.hold and not self.stuck:
+                    if self.left == 0:
+                        self.idle = self.hold
+                        self.r[(sc.SPI2, sc.SPI_CR1)], self.r[(sc.SPI2, sc.SPI_SR)] = 0, 0x1002
+                    self.left -= 1
+                vals.append(self.idle)
+        return vals
+
+
+def test_the_hold_is_set_echoed_then_the_band_read_at_the_first_halt():
+    b, info, waits = HoldBus(panel=Panel("pi3", frame_bytes(1100)), sr=0x101a), {}, []
+    st, out, ok = sc.session(b, "frame", (0, 0, 44, 25), wait=waits.append, info=info, hold=HOLD_AT, seq=41)
+    assert ok and info["held"] is True and info["tries"] == 1 and b.halts == 1
+    assert b.reqs == [41] and b.idle == 41 and waits == [sc.HOLD_POLL_S] * 2
+    sc.hold_off(b, HOLD_AT)
+    assert b.reqs == [41, 0] and b.idle == 0
+
+
+def test_a_hold_never_echoed_gives_up_at_its_cap_and_falls_back_to_the_halts():
+    b, info, waits = HoldBus(stuck=True, panel=Panel("pi3", frame_bytes(1100)), sr=0x101a), {}, []
+    with pytest.raises(sc.Refused, match="no idle bus in 5 halts"):
+        sc.session(b, "frame", (0, 0, 44, 25), tries=5, wait=waits.append, info=info, hold=HOLD_AT, seq=3,
+                   rnd=lambda: 1.0)
+    assert info["held"] is False and b.halts == 5
+    assert waits == [sc.HOLD_POLL_S] * (sc.HOLD_POLLS - 1) + [sc.IDLE_WAIT_S] * 5
+
+
+def test_without_a_hold_nothing_is_written_with_the_core_running():
+    b = Bus(Panel("pi3", frame_bytes(1100)), **IDLE)
+    st, out, ok = sc.session(b, "frame", (0, 0, 44, 25))
+    assert ok and b.halts == 1
+
+
+def test_a_stale_idle_word_is_not_taken_for_this_request():
+    b = HoldBus(stuck=True)
+    b.idle = 6                                                   # left by an earlier run's request
+    assert sc.hold_on(b, HOLD_AT, 7, wait=lambda s: None) is False
+    assert b.reqs == [7]

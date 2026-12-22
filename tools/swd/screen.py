@@ -61,6 +61,8 @@ STATE_READS = ((GPIOI, MODER), (GPIOI, ODR), (GPIOD, MODER), (GPIOD, ODR), (GPIO
 READ_OK = set(b + o for b, o in STATE_READS) | {GPIOI + IDR, DHCSR, SPI2 + SPI_RXDR}
 GUARD_TRIES, GUARD_WAIT_S = 5, 0.05
 IDLE_TRIES, IDLE_WAIT_S = 400, 0.05              # a band: halts until the bus is idle, a random wait up to this
+HOLD_SYM = "pmr171_scrhold"                      # firmware/scrhold: word 0 the request, word 1 the idle echo
+HOLD_POLLS, HOLD_POLL_S = 50, 0.01                # the idle echo: read up to 50 times, 10 ms apart
 TXTF, RXPLVL, RXWNE = 1 << 4, 3 << 13, 1 << 15   # SR (RM0433 SPI registers)
 RDDID, CASET, RASET, RAMRD = 0x04, 0x2A, 0x2B, 0x2E
 ST7789V_ID = (0x85, 0x85, 0x52)                   # the fork's decoder (run.py lcdlog_lines)
@@ -363,14 +365,38 @@ def band_regions(region, rows=BAND_ROWS):
     return [(x, y + k, w, min(rows, h - k)) for k in range(0, h, rows)]
 
 
+def hold_on(bus, addr, seq, wait=time.sleep, polls=HOLD_POLLS):
+    """The firmware's screen hold (firmware/scrhold), with the core running: write request seq
+    (nonzero, a new one each band: a refresh restarts the firmware's 2 s), then read the idle
+    word until it echoes seq, at most polls reads HOLD_POLL_S apart. True once held."""
+    bus.exec([W(addr, seq)])
+    for n in range(polls):
+        if bus.exec([R(addr + 4)])[0] == seq & M32:
+            return True
+        if n + 1 < polls:
+            wait(HOLD_POLL_S)
+    return False
+
+
+def hold_off(bus, addr):
+    """The hold ended: request 0 (the firmware ends it by itself 2 s after the last request)."""
+    bus.exec([W(addr, 0)])
+
+
 def session(bus, kind, region=None, tries=None, wait=time.sleep, info=None, clock=time.monotonic,
-            rnd=random.random):
+            rnd=random.random, hold=None, seq=1):
     """Halt, guard, frames, restore, resume. Returns (state, [IDR words per frame], restore ok);
     info, when given, gets the halt's length (halt_s), the halts it took (tries) and every
     register read back otherwise than saved (diffs). A frame band waits for an idle bus
-    (idle_guard), resuming between halts for a random time up to IDLE_WAIT_S."""
+    (idle_guard), resuming between halts for a random time up to IDLE_WAIT_S. With hold (the
+    address of HOLD_SYM), a frame band first asks the firmware's screen hold for request seq
+    (info's held: whether its idle word echoed it); the halts and guards are as without."""
     frame = kind == "frame"
     tries = tries or (IDLE_TRIES if frame else GUARD_TRIES)
+    if frame and hold is not None:
+        held = hold_on(bus, hold, seq, wait)
+        if info is not None:
+            info["held"] = held
     why, seen, t0 = None, {}, clock()
     for n in range(1, tries + 1):
         t_halt = clock()

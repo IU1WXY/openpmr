@@ -3606,3 +3606,17 @@ def test_relay_start_symbol_missing_or_old_refused(rig):
         p = rig.run("relay-start", elf)
         assert p.returncode == 2 and want in p.stdout, (want, p.stdout)
         assert len(rig.calls()) <= n + 1 and "mdw" not in str(rig.calls()[n + 1:]), rig.calls()[n:]
+
+
+def test_screen_hold_found_by_symbol_or_the_halts_as_before(tmp_path):
+    run = load_run()
+    assert run.screen_hold(None, "pmr171_scrhold")[0] is None
+    if not shutil.which("arm-none-eabi-nm"):
+        pytest.skip("arm-none-eabi-nm not on PATH")
+    real, run.nm_symbol = run.nm_symbol, lambda elf, sym: (0x2001F000, 32, 0)   # the image's nm, as the firmware links it
+    addr, line = run.screen_hold("fw.elf", "pmr171_scrhold")
+    run.nm_symbol = real
+    assert addr == 0x2001F000 and "0x2001f000" in line
+    old = make_sym_elf(tmp_path / "old.elf", [("uwTick", 0x20000100, 4, 1)])
+    addr, line = run.screen_hold(str(old), "pmr171_scrhold")
+    assert addr is None and "has no pmr171_scrhold" in line
