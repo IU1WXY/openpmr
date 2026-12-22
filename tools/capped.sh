@@ -8,7 +8,8 @@ case "$1" in [0-9]*[GM]) size=$1; shift;; esac
 [ $# -gt 0 ] || { echo "usage: tools/capped.sh [SIZE] cmd args..." >&2; exit 2; }
 # No systemd user manager (a CI runner's container, issue #9): a plain cap on the address space (ulimit -v) and no
 # core files instead. Where systemctl --user answers, as on a maintainer's machine, nothing below this changes.
-# The address-space cap stops Chromium at its start (4G, 22 Dec 2026), so the browser checks don't go through it.
+# The address-space cap stops Chromium and qemu-arm-static at their start (4G, 22 Dec 2026), so the CI workflow runs
+# the browser checks and panelsim under timeout instead.
 if ! systemctl --user show-environment >/dev/null 2>&1; then
   n=${size%[GM]}
   case $n in ''|*[!0-9]*) echo "capped.sh: without systemd, SIZE must be whole megabytes or gigabytes (like 4G)" >&2; exit 2;; esac

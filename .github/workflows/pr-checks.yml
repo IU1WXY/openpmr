@@ -98,8 +98,10 @@ jobs:
       - &toolchain
         name: Toolchain against tools/toolchain.txt
         run: tools/ci-step.sh toolchain tools/toolchain-check.sh
+      # under timeout only: qemu-arm-static can't map its guest under tools/capped.sh's address-space cap
+      # ("Unable to find a guest_base", 4G, 22 Dec 2026)
       - name: panelsim
-        run: tools/ci-step.sh panelsim tools/capped.sh python -I tools/panelsim/check.py
+        run: tools/ci-step.sh panelsim timeout 1200 python -I tools/panelsim/check.py
       - *logs
 
   firmware-image:
