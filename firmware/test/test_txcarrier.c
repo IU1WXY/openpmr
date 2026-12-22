@@ -8,6 +8,9 @@
 #include <stdint.h>
 #include "txcarrier.h"
 #include "bk4819.h"
+#include "eepromcal.h"
+#include "meters.h"
+#include <math.h>
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -135,8 +138,73 @@ static void round_trip(const char *what, const txc_in_t *in)
     CHECK(si3 == SI5351_RX_REG3 || txc_fm_hi(in), "%s: Si5351 reg 3 %02x", what, si3);
 }
 
+/* fm-10m (issue #15): the FM loop from 28 MHz against the meter's real formula (meters_power_scaled, PMR-171,
+ * scale x1). The meter reads a carrier of real W as real / f (f: how far it reads low; 40 m measured about 23,
+ * 10 m not measured; 480 / 34 is the loop's own x 16 x 30 / 34, so the loop's measure is then the real W).
+ * Made-up plants: real W = 1.25 x (0x36's level bits + 1) for a band level 0-7, or 0.25 x P (fine-grained). */
+static float mtr_tab[4096];
+static void mtr_init(void)
+{
+    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    meters_power_t p;
+    for (unsigned c = 0; c < 4096u; c++)
+    {
+        meters_power_scaled(b, (float)c, 0.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+        mtr_tab[c] = p.fwd_w;
+    }
+}
+static float mtr_read_t(const float *tab, float real, float f)
+{
+    const float r = real / f;
+    for (unsigned c = 0; c < 4096u; c++)
+    {
+        if (tab[c] >= r && tab[c] >= 0.05f)
+        {
+            return r < 0.05f ? tab[0] : tab[c];   /* under the floor the meter shows its no-carrier value */
+        }
+    }
+    return tab[4095];
+}
+static float mtr_read(float real, float f) { return mtr_read_t(mtr_tab, real, f); }
+static float fmpl_real(uint16_t p, int level)
+{
+    return level < 0 ? 0.25f * p : 1.25f * (float)((txc_fm_pa36(level, p, 6, 0) & 7) + 1);
+}
+/* 200 readings from the key-up; the last P, the largest P and the last real W */
+static uint16_t fmpl_run(int guarded, uint8_t step, int level, float f, uint16_t *pmax, float *real)
+{
+    uint16_t p = TXC_FMPL_START, hi = p;
+    for (unsigned i = 0; i < 200u; i++)
+    {
+        const float fwd = mtr_read(fmpl_real(p, level), f);
+        p = guarded ? txc_fmpl_next(p, step, fwd, 1) : txc_fmpl_step(p, step, fwd, 1);
+        hi = p > hi ? p : hi;
+    }
+    *pmax = hi;
+    *real = fmpl_real(p, level);
+    return p;
+}
+
 int main(void)
 {
+    {   /* range1-hold, PR #105 review point 2: 10 m FM on a range-1 radio. The glue gives the loop the step set
+         * and the step in effect (Pmr171EepromCal_StepInEffect: eepromcal_hfp_step(step, range)); the loop's P
+         * (percent of the band's 0x36 level) stays under txc_fmpl_cap of the lower. The hold kept range 1 at 12,
+         * 48 %; now each step has its own share, 100 % at 25. */
+        static const uint8_t want[26] = { 0, 10, 10, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52,
+                                          56, 60, 64, 68, 72, 76, 80, 84, 88, 92, 96, 100 };
+        for (uint8_t step = 1u; step <= 25u; step++)
+        {
+            const uint8_t now = eepromcal_hfp_step(step, 1u);
+            CHECK(now == step, "10 m FM range 1, step %u: step in effect %u", step, now);
+            CHECK(txc_fmpl_cap(now) == want[step], "10 m FM range 1, step %u: share %u %%, want %u %%", step,
+                  txc_fmpl_cap(now), want[step]);
+            uint16_t p = TXC_FMPL_START;
+            for (int i = 0; i < 200; i++)
+                p = txc_fmpl_held(p, step, now, 0.01f, 1);   /* the meter's 0.01 W floor, under every target: P climbs */
+            CHECK(p == want[step], "10 m FM range 1, step %u: the loop settles at %u %%, want %u %%", step, p, want[step]);
+        }
+    }
     {   /* tx-vu: FM from 28 MHz with a BK4819 direct value not known is its own refusal (TXR_FM_HI_UNKNOWN) */
         txc_in_t in = base(146520000u, TXC_FM);
         CHECK(txc_fm_hi_unknown(&in) == 1, "146.52 FM: 0x36 not read");
@@ -272,7 +340,7 @@ int main(void)
             const int64_t rf = (int64_t)bk_hz * 10 - (int64_t)out / 4 + tr[m];
             CHECK(rf == 14200000, "iq mode %d: RF %lld, not the dial", (int)m, (long long)rf);
         }
-        CHECK(txc_si_offset(4, TXC_CW, 0, TXC_IQ_PLAIN) == 0 && txc_si_offset(3, TXC_SSB, 1, TXC_IQ_PLAIN) == 0
+        CHECK(txc_si_offset(4, TXC_CW, 0, TXC_IQ_PLAIN) == -12000 && txc_si_offset(3, TXC_SSB, 1, TXC_IQ_PLAIN) == 0
               && txc_si_offset(5, TXC_SSB, 0, TXC_IQ_PLAIN) == 0 && txc_si_offset(-1, TXC_AM, 0, TXC_IQ_PLAIN) == 0
               && txc_si_offset(1, TXC_AM, 0, TXC_IQ_PLAIN) == 6000 && txc_si_offset(2, TXC_FM, 0, TXC_IQ_PLAIN) == -6000,
               "no offset in CW, at zero IF or outside 1-4");
@@ -373,6 +441,73 @@ int main(void)
         CHECK(txc_fmpl_step(40, 10, 0.3f, 1) == 41 && txc_fmpl_step(40, 25, 0.4f, 1) == 42 && txc_fmpl_step(40, 10, 0.6f, 1) == 40
               && txc_fmpl_step(100, 25, 0.4f, 1) == 100
               && txc_fmpl_step(40, 10, 0.5f, 1) == 40, "loop: raises under target by 1 or 2, holds inside 20 %%");
+        /* fm-10m: the cause, on the stock's copy. A carrier the meter can't see shows 0.01 W, measured 0.14 W:
+         * over the 0.1 hold, so under target, and P climbs to the band's full level at step 1. */
+        mtr_init();
+        uint16_t pm, pe;
+        float w;
+        CHECK(mtr_tab[0] == 0.01f && txc_fmpl_meas_w(mtr_tab[0]) > 0.1f, "fm-10m: no carrier %.3f W measures over 0.1", mtr_tab[0]);
+        pe = fmpl_run(0, 1, 7, 1e6f, &pm, &w);
+        CHECK(pe == 100u && w == 10.0f, "fm-10m: stock loop, meter blind, step 1: P %u, %.2f W (full level)", pe, w);
+        pe = fmpl_run(0, 1, 7, 100.0f, &pm, &w);
+        CHECK(w > 4.0f * txc_fmpl_target_w(1), "fm-10m: stock loop, meter 100x low, step 1: P %u, %.2f W past 0.8 W", pe, w);
+        pe = fmpl_run(0, 5, -1, 23.0f, &pm, &w);
+        CHECK(w > 1.2f * txc_fmpl_target_w(5), "fm-10m: stock loop, meter 23x low, step 5: %.2f W past 4 W", w);
+        /* the fix: txc_fmpl_next never passes the step's cap, whatever the meter reads, on every band level */
+        static const float fs[6] = { 1.0f, 480.0f / 34.0f, 23.0f, 100.0f, 1e3f, 1e6f };
+        unsigned bad = 0, badlow = 0, badblind = 0;   /* blind: climbs to the step's cap and no further */
+        for (int lv = -1; lv <= 7; lv++)
+        {
+            for (unsigned st = 0; st <= TXC_FMPL_STEPS + 1u; st++)
+            {
+                for (unsigned k = 0; k < 6u; k++)
+                {
+                    pe = fmpl_run(1, (uint8_t)st, lv, fs[k], &pm, &w);
+                    bad += pm > txc_fmpl_cap((uint8_t)st);
+                    badlow += lv >= 0 && st <= 2u && (txc_fm_pa36(lv, pm, 6, 0) & 7) != 0;
+                    badblind += k == 5u && pe != txc_fmpl_cap((uint8_t)st);
+                }
+            }
+        }
+        CHECK(bad == 0 && badlow == 0 && badblind == 0, "fm-10m: guarded loop: %u over the cap, %u steps 1-2 off level 0, %u blind not at the cap",
+              bad, badlow, badblind);
+        CHECK(txc_fmpl_cap(0) == TXC_FMPL_FLOOR && txc_fmpl_cap(1) == TXC_FMPL_FLOOR && txc_fmpl_cap(2) == TXC_FMPL_FLOOR
+              && txc_fmpl_cap(3) == 12u && txc_fmpl_cap(13) == 52u && txc_fmpl_cap(25) == 100u && txc_fmpl_cap(26) == TXC_FMPL_FLOOR,
+              "fm-10m: the cap, 100 x step / 25, at least the floor");
+        /* must move: where the loop's measure is the real W, every step under its cap settles within 20 %%,
+         * and on the very same readings as the stock's loop */
+        unsigned far = 0, differ = 0;
+        for (uint8_t st = 3; st <= TXC_FMPL_STEPS; st++)
+        {
+            uint16_t ps = TXC_FMPL_START, pg = TXC_FMPL_START;
+            for (unsigned i = 0; i < 200u; i++)
+            {
+                const float fs1 = mtr_read(fmpl_real(ps, -1), 480.0f / 34.0f), fg = mtr_read(fmpl_real(pg, -1), 480.0f / 34.0f);
+                ps = txc_fmpl_step(ps, st, fs1, 1);
+                pg = txc_fmpl_next(pg, st, fg, 1);
+                differ += ps != pg;
+            }
+            far += fabsf(fmpl_real(pg, -1) - txc_fmpl_target_w(st)) > 0.2f * txc_fmpl_target_w(st);
+        }
+        CHECK(far == 0 && differ == 0, "fm-10m: meter right: %u steps not within 20 %%, %u readings unlike the stock", far, differ);
+        /* 16 Dec (docs/reports/power-run-16dec.md): FM step 25 on 10 m gave 19 W on the owner's meter, scale x1.
+         * The model agrees when 10 m's meter reads as the loop's x 14.1 assumes: step 25 settles near 20 W */
+        pe = fmpl_run(1, 25, -1, 480.0f / 34.0f, &pm, &w);
+        CHECK(w >= 16.0f && w <= 24.0f, "fm-10m: step 25, 10 m, meter as today: %.2f W, within the loop's 20 %%", w);
+        pe = fmpl_run(1, 25, 7, 23.0f, &pm, &w);
+        CHECK(pe > 50u, "fm-10m: meter 23x low, step 25 still climbs: P %u", pe);
+        CHECK(txc_fmpl_next(100, 1, 1.0f, 1) == TXC_FMPL_FLOOR && txc_fmpl_next(100, 1, 0.01f, 1) == TXC_FMPL_FLOOR
+              && txc_fmpl_next(60, 25, 0.01f, 1) == 61u && txc_fmpl_next(10, 1, 0.01f, 1) == TXC_FMPL_FLOOR
+              && txc_fmpl_next(40, 10, 0.3f, 1) == 40u && txc_fmpl_next(39, 10, 0.3f, 1) == 40u
+              && txc_fmpl_next(30, 10, 0.3f, 1) == 31u && txc_fmpl_next(30, 10, 0.0f / 0.0f, 1) == 30u
+              && txc_fmpl_next(30, 10, 0.3f, 0) == 30u && txc_fmpl_next(30, 0, 0.3f, 1) == TXC_FMPL_FLOOR,
+              "fm-10m: step lowered while keyed drops to the cap; no carrier rises to the cap only; NaN or stale holds");
+        /* fm-10m fix round (PR #36 review, point 1): the cap is the step in effect's, the lower of the two */
+        CHECK(txc_fmpl_held(60, 25, 1, 0.01f, 1) == TXC_FMPL_FLOOR && txc_fmpl_held(60, 1, 25, 0.01f, 1) == TXC_FMPL_FLOOR
+              && txc_fmpl_held(30, 25, 10, 0.01f, 1) == 31u && txc_fmpl_held(40, 25, 10, 0.01f, 1) == 40u
+              && txc_fmpl_held(60, 25, 25, 0.01f, 1) == txc_fmpl_next(60, 25, 0.01f, 1)
+              && txc_fmpl_held(60, 25, 0, 0.01f, 1) == TXC_FMPL_FLOOR,
+              "fm-10m: held under the step in effect's cap");
     }
     printf("txcarrier: %s\n", fails ? "FAILED" : "ok");
     /* tx-carrier-3, tx-review-5 finding 1: the exciter modelled, plain (IF = LO + bb) and mirrored
@@ -455,37 +590,167 @@ int main(void)
             in.cw_offset_mode = m;
             in.cw_lsb = m & 1u;
             CHECK(txc_cw_offset(&in) == 0, "CW mode %u: no offset", m);
+            in.cw_lsb ^= 1u;   /* sideband-free round 5: either side, the carrier stays at the dial */
+            CHECK(txc_cw_offset(&in) == 0, "CW mode %u, other side: no offset", m);
         }
-        in.cw_offset_mode = 6; in.cw_lsb = 0;
-        CHECK(txc_cw_offset(&in) == 600, "CW-U shift: + sidetone (%d)", (int)txc_cw_offset(&in));
-        in.cw_offset_mode = 7; in.cw_lsb = 1;
-        CHECK(txc_cw_offset(&in) == -600, "CW-L shift: - sidetone (%d)", (int)txc_cw_offset(&in));
-        in.cw_offset_mode = 8; in.cw_lsb = 0; in.tune = 1;
-        CHECK(txc_cw_offset(&in) == 750, "CW-U shift, tune: + 750 (%d)", (int)txc_cw_offset(&in));
-        in.cw_lsb = 1;
-        CHECK(txc_cw_offset(&in) == -750, "CW-L shift, tune: - 750 (%d)", (int)txc_cw_offset(&in));
-        in.iq_path = TXC_IQ_MIRROR;
-        CHECK(txc_cw_offset(&in) == 750, "mirrored exciter: negated (%d)", (int)txc_cw_offset(&in));
-        in.iq_path = TXC_IQ_PLAIN; in.tune = 0; in.cw_offset_mode = 9;
-        CHECK(txc_cw_offset(&in) == 0, "CW mode 9: no offset");
+        /* cw-fix: the owner's yes (17 Dec 2026): the carrier on the dial in the shift modes 6-8 too, no BK4819 offset */
+        for (uint8_t m = 6; m <= 9; m++)
+        {
+            for (unsigned v = 0; v < 8; v++)
+            {
+                in.cw_offset_mode = m; in.cw_lsb = v & 1u; in.tune = (v >> 1) & 1u;
+                in.iq_path = (v & 4u) ? TXC_IQ_MIRROR : TXC_IQ_PLAIN;
+                CHECK(txc_cw_offset(&in) == 0, "CW mode %u (%u): no offset (%d)", m, v, (int)txc_cw_offset(&in));
+            }
+        }
+        in.iq_path = TXC_IQ_PLAIN; in.tune = 0;
         in.cw_offset_mode = 6; in.mode = TXC_SSB;
         CHECK(txc_cw_offset(&in) == 0, "USB: no CW offset");
         /* key-ups: BK4819 at dial + IF + offset, Si5351 with no offset, the HF tail */
-        const want_t t0[] = HF_TAIL(59200000u, 2), tu[] = HF_TAIL(59200600u, 2), tl[] = HF_TAIL(59199400u, 2);
+        const want_t t0[] = HF_TAIL(59200000u, 2), tu[] = HF_TAIL(59200000u, 2), tl[] = HF_TAIL(59200000u, 2);
         in = base(14200000u, TXC_CW);
         in.cw_sidetone_hz = 600;
         key_if("CW 14.2 mode 0", &in, 59200000u, t0, sizeof t0 / sizeof t0[0]);
         in.cw_offset_mode = 6;
-        key_if("CW-U 14.2 shift", &in, 59200600u, tu, sizeof tu / sizeof tu[0]);
+        key_if("CW-U 14.2 shift", &in, 59200000u, tu, sizeof tu / sizeof tu[0]);
         in.cw_offset_mode = 7; in.cw_lsb = 1;
-        key_if("CW-L 14.2 shift", &in, 59199400u, tl, sizeof tl / sizeof tl[0]);
+        key_if("CW-L 14.2 shift", &in, 59200000u, tl, sizeof tl / sizeof tl[0]);
         in = base(7030000u, TXC_CW);
         in.cw_offset_mode = 8; in.cw_lsb = 1; in.tune = 1; in.cw_sidetone_hz = 600;
-        const want_t t7[] = HF_TAIL(52029250u, 2);
-        key_if("CW-L 7.03 shift, tune", &in, 52029250u, t7, sizeof t7 / sizeof t7[0]);
+        const want_t t7[] = HF_TAIL(52030000u, 2);
+        key_if("CW-L 7.03 shift, tune", &in, 52030000u, t7, sizeof t7 / sizeof t7[0]);
         txc_seq_t s;
         in.cw_lsb = 0;
-        CHECK(txc_retune(&in, &s) == TXC_MAY && s.op[s.n - 2u].v == LO(52030750u), "CW retune: the offset kept");
+        CHECK(txc_retune(&in, &s) == TXC_MAY && s.op[s.n - 2u].v == LO(52030000u), "CW retune: on the dial");
+    }
+    /* cw-fix (docs/reports/cw-pitch.md, cw-fix.md): the carrier on the dial in every CW offset mode, 0-8 (the owner's
+     * yes, 17 Dec 2026), at pitches 400, 750 and 1500 Hz, either side, tune or not, plain or mirrored exciter, each
+     * translate mode: CW's baseband carrier at -translate (FM's place), CLK2's offset by txc_si_offset as FM's, and the
+     * exciter model of txcarrier.h (IF = CLK2/4 + q x baseband, RF = BK4819 - IF) */
+    {
+        static const uint16_t pitch[3] = { 400, 750, 1500 };
+        static const int32_t tr[5] = { 0, 6000, -6000, 12000, -12000 };   /* AudioDriver_GetTranslateFreq, iq modes 0-4 */
+        int off = 0, n = 0;
+        int keyed_wrong = 0;
+        for (int32_t m = 0; m <= 4; m++)
+            for (unsigned p = 0; p < 3; p++)
+                for (uint8_t om = 0; om <= 8; om++)
+                    for (unsigned v = 0; v < 8; v++, n++)
+                    {
+                        txc_in_t in = base(7030000u, TXC_CW);
+                        in.cw_sidetone_hz = pitch[p]; in.cw_offset_mode = om;
+                        in.cw_lsb = v & 1u; in.tune = (v >> 1) & 1u;
+                        in.iq_path = (v & 4u) ? TXC_IQ_MIRROR : TXC_IQ_PLAIN;
+                        in.si_offset_hz = (int32_t)txc_si_offset(m, TXC_CW, 0, in.iq_path);
+                        /* fix-130-3: translation off (mode 0) never keys CW; modes 1-4 may */
+                        if ((txc_refused(&in) == TXC_MAY && !txc_cw_untranslated(&in)) != (m != 0)) { keyed_wrong++; continue; }
+                        if (m == 0) continue;
+                        const int64_t q = in.iq_path == TXC_IQ_MIRROR ? -1 : 1;
+                        const int64_t si = txc_si_offset(m, TXC_CW, 0, in.iq_path);
+                        const int64_t rf = (int64_t)txc_bk_hz(&in) - ((int64_t)in.tx_if_hz + si + q * -tr[m]);
+                        if (rf != (int64_t)in.dial_hz && off++ < 3)
+                        {
+                            printf("  iq mode %d, pitch %u, offset mode %u, lsb %u tune %u %s: carrier %lld Hz from the dial\n",
+                                   (int)m, pitch[p], om, in.cw_lsb, in.tune, q < 0 ? "mirrored" : "plain",
+                                   (long long)(rf - (int64_t)in.dial_hz));
+                        }
+                    }
+        CHECK(off == 0, "CW: the carrier off the dial in %d of %d cases (offset modes 0-8)", off, n);
+        CHECK(keyed_wrong == 0, "CW: translation off keyed, or on refused, in %d of %d cases", keyed_wrong, n);
+        /* fix-130-3 (Aram's review r3): 200 Hz inside 40 m's lower edge, CW-L at a 1500 Hz pitch, the case where an
+         * untranslated carrier a pitch below the dial left the band: translation off refuses, every on mode puts it on the dial */
+        for (int32_t m = 0; m <= 4; m++)
+        {
+            txc_in_t in = base(7000200u, TXC_CW);
+            in.cw_sidetone_hz = 1500; in.cw_lsb = 1; in.iq_path = TXC_IQ_PLAIN;
+            in.si_offset_hz = (int32_t)txc_si_offset(m, TXC_CW, 0, in.iq_path);
+            const int64_t rf = (int64_t)txc_bk_hz(&in) - ((int64_t)in.tx_if_hz + in.si_offset_hz + -tr[m]);
+            CHECK(m == 0 ? txc_cw_untranslated(&in) : (!txc_cw_untranslated(&in) && txc_refused(&in) == TXC_MAY && rf == 7000200),
+                  "CW at 7.000200 MHz, iq mode %d: %s", (int)m, m == 0 ? "refused" : "the carrier on the dial, in the band");
+        }
+    }
+    /* fix-130-1 (Aram's review of #130, point 1): in every offset mode 0-8, either side, pitches 400, 750 and 1500 Hz,
+     * tune or not, plain or mirrored exciter, each translate mode, three frequencies agree: the station heard at the
+     * pitch (the receiver at the dial + txc_cw_rx_offset; UHSDR's CW-U hears the receiver + the pitch, CW-L the
+     * receiver - the pitch), the carrier (the exciter model above) and the frequency shown (dial + txc_cw_shown_offset).
+     * UHSDR's own rules (receiver shifted in modes 6-8 only, the pitch shown in modes 3-5) are checked as the bug. */
+    {
+        static const uint16_t pitch[3] = { 400, 750, 1500 };
+        static const int32_t tr[5] = { 0, 6000, -6000, 12000, -12000 };
+        int bad = 0, n = 0, uhsdr_rx = 0, uhsdr_shown = 0;
+        int keyed_wrong = 0;
+        for (int32_t m = 0; m <= 4; m++)
+            for (unsigned p = 0; p < 3; p++)
+                for (uint8_t om = 0; om <= 8; om++)
+                    for (unsigned v = 0; v < 8; v++, n++)
+                    {
+                        txc_in_t in = base(7030000u, TXC_CW);
+                        in.cw_sidetone_hz = pitch[p]; in.cw_offset_mode = om;
+                        in.cw_lsb = v & 1u; in.tune = (v >> 1) & 1u;
+                        in.iq_path = (v & 4u) ? TXC_IQ_MIRROR : TXC_IQ_PLAIN;
+                        in.si_offset_hz = (int32_t)txc_si_offset(m, TXC_CW, 0, in.iq_path);
+                        /* fix-130-3: translation off (mode 0) never keys CW; modes 1-4 may */
+                        if ((txc_refused(&in) == TXC_MAY && !txc_cw_untranslated(&in)) != (m != 0)) { keyed_wrong++; continue; }
+                        if (m == 0) continue;
+                        const int64_t q = in.iq_path == TXC_IQ_MIRROR ? -1 : 1, d = in.dial_hz;
+                        const int64_t heard_side = in.cw_lsb ? -(int64_t)pitch[p] : (int64_t)pitch[p];
+                        const int64_t si = txc_si_offset(m, TXC_CW, 0, in.iq_path);
+                        const int64_t carrier = (int64_t)txc_bk_hz(&in) - ((int64_t)in.tx_if_hz + si + q * -tr[m]);
+                        const int64_t heard = d + txc_cw_rx_offset(om, in.cw_lsb, pitch[p]) + heard_side;
+                        const int64_t shown = d + txc_cw_shown_offset(om, in.cw_lsb, pitch[p]);
+                        if ((heard != carrier || shown != carrier) && bad++ < 3)
+                        {
+                            printf("  iq mode %d, pitch %u, offset mode %u, lsb %u tune %u: heard %lld, carrier %lld, shown %lld\n",
+                                   (int)m, pitch[p], om, in.cw_lsb, in.tune, (long long)heard, (long long)carrier, (long long)shown);
+                        }
+                        /* UHSDR's GetCWDialOffset and ui_driver.c's display offset, before this fix */
+                        const int64_t u_rx = om >= 6 ? -heard_side : 0, u_shown = om >= 3 && om <= 5 ? heard_side : 0;
+                        uhsdr_rx += d + u_rx + heard_side != carrier;
+                        uhsdr_shown += d + u_shown != carrier;
+                    }
+        CHECK(bad == 0, "CW: heard, carrier and shown apart in %d of %d cases (offset modes 0-8)", bad, n);
+        CHECK(keyed_wrong == 0, "CW: translation off keyed, or on refused, in %d of %d cases (agreement)", keyed_wrong, n);
+        n = n * 4 / 5;   /* the UHSDR counts below are over the translated modes 1-4 only */
+        CHECK(uhsdr_rx == n * 6 / 9 && uhsdr_shown == n * 3 / 9,
+              "CW: UHSDR's rules put the heard station off the carrier in %d (modes 0-5) and the screen in %d (modes 3-5)",
+              uhsdr_rx, uhsdr_shown);
+    }
+    /* cw-fix: the transmitted tone's level at pitches 400, 750 and 1500 Hz, CW-U and CW-L: the CW generator's I/Q
+     * (a 5 ms raised-cosine rise and fall on the sidetone DDS) through txc_cw_envelope, read at 0 Hz, the frequency
+     * FreqShift moves to the translate offset for every pitch: the same level each time, the generator's own */
+    {
+        enum { N = 4800, B = 32 };   /* 100 ms at 48 kHz, in the TX processor's 32-sample blocks */
+        static float bi[N], bq[N];
+        static const uint16_t pitch[3] = { 400, 750, 1500 };
+        const double a = 0.7, r = 240.0, M_PI = 3.14159265358979323846;
+        double want = 0;
+        for (unsigned k = 0; k < N; k++)
+        {
+            want += a * (k < r ? 0.5 - 0.5 * cos(M_PI * k / r) : k >= N - r ? 0.5 - 0.5 * cos(M_PI * (N - k) / r) : 1.0);
+        }
+        for (unsigned side = 0; side < 2; side++)
+            for (unsigned p = 0; p < 3; p++)
+            {
+                for (unsigned k = 0; k < N; k++)
+                {
+                    const double e = a * (k < r ? 0.5 - 0.5 * cos(M_PI * k / r) : k >= N - r ? 0.5 - 0.5 * cos(M_PI * (N - k) / r) : 1.0);
+                    const double ph = 2.0 * M_PI * pitch[p] * k / 48000.0;
+                    bi[k] = (float)(e * (side ? sin(ph) : cos(ph)));   /* CW-L: TxProcessor_CW swaps I and Q */
+                    bq[k] = (float)(e * (side ? cos(ph) : sin(ph)));
+                }
+                for (unsigned k = 0; k < N; k += B)
+                {
+                    txc_cw_envelope(&bi[k], &bq[k], B);
+                }
+                double si = 0, sq = 0;
+                for (unsigned k = 0; k < N; k++)
+                {
+                    si += bi[k]; sq += bq[k];
+                }
+                const double db = 10.0 * log10((si * si + sq * sq) / (want * want) + 1e-30);
+                CHECK(fabs(db) < 0.01, "CW-%c pitch %u Hz: level at the carrier %.3f dB from the generator's (within 0.01 dB)",
+                      side ? 'L' : 'U', pitch[p], db);
+            }
     }
     /* txc-cw-tone: the tone words, floor(t x 2.064888) in 0.1 Hz, for every tone of the stock's table */
     {

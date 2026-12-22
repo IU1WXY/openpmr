@@ -50,6 +50,7 @@ extern uint8_t pmr171_mv_disp;   /* pmr171_mainview_glue.c: the main view's layo
 #endif
 #ifdef PMR171_BOARD
 #include "pmr171_txpolicy_glue.h"
+#include "pmr171_modekey_glue.h"   /* sb-poweroff: Pmr171ModeKey_SbLoad, in every PMR-171 build (panelsim has no PMR171_CAT) */
 #include "pmr171_cwtext_glue.h"   /* the beacon and Koch rows are in both images and every build */
 #include "pmr171_koch_glue.h"
 #include "pmr171_rfpath_glue.h"
@@ -89,11 +90,16 @@ uint8_t pmr171_cw_practice; // EEPROM_PMR171_CW_PRACTICE: the CW_SET panel's TRA
 uint8_t pmr171_usb_sdr = PMR171_USB_SDR_AUDIO; // EEPROM_PMR171_USB_SDR: what the USB audio stream carries in receive
 uint8_t pmr171_swr_step; // EEPROM_PMR171_SWR_STEP: the one-time VSWR-THRESHOLD step done
 uint8_t pmr171_pwr_steps; // EEPROM_PMR171_PWR_STEPS: the store holds the power as steps (power-steps-2)
+uint16_t pmr171_pwrtab[PWRTAB_ROWS][PWRTAB_POINTS]; // EEPROM_PMR171_PWRTAB: the power table (pwr-table)
+#if EEPROM_PMR171_PWRTAB + PWRTAB_ROWS * PWRTAB_POINTS > EEPROM_FIRST_UNUSED || PWRTAB_ROWS * PWRTAB_POINTS != 84
+#error "pwr-table: the power table's store ids"
+#endif
 eepromcal_bands_t pmr171_cal_bands; // EEPROM_PMR171_FWD_TRIM, _SWR_TRIM, _TX_LEVEL: the stock's per-band trims and TX level
 uint8_t pmr171_key_labels, pmr171_linked_view, pmr171_clock_src, pmr171_meter;
 extern uint8_t ua_apps_order;      /* firmware/uiapps/uiapps.h: Apps shown (dead-settings-3) */
 extern uint16_t pmr171_dial_keep[PMR171_DIAL_KEEP_IDS];   /* pmr171_modekey_glue.c: firmware/uimodes um_dial_keep's slots */
-extern uint16_t ua_app_use[7];     /* firmware/uiapps/uiapps.h: UA_USE_WORDS, the apps' use counts */
+extern uint16_t pmr171_sb_keep[PMR171_SB_KEEP_IDS];       /* pmr171_modekey_glue.c: firmware/uikeys uk_sb_keep (sb-poweroff) */
+extern uint16_t ua_app_use[8];     /* firmware/uiapps/uiapps.h: UA_USE_WORDS, the apps' use counts */
 uint8_t pmr171_model_ask;   /* owner-asks: RFP_ASK_* */
 uint8_t pmr171_dst, pmr171_clock_secs = 1;   // EEPROM_PMR171_DST, _CLOCK_SECS: SET (pmr171_uiapps_glue.c)
 int32_t pmr171_tz;   // EEPROM_PMR171_TZ: SET (pmr171_uiapps_glue.c) // EEPROM_PMR171_KEY_LABELS to _CLOCK_SRC: SET (pmr171_uiapps_glue.c)
@@ -619,10 +625,9 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_RFPATH_MODEL, &pmr171_rfpath_model, PMR171_RFPATH_MODEL_DEFAULT, 0, PMR171_RFPATH_MODEL_UNSET},
     { ConfigEntry_UInt8 | Calib_Val, EEPROM_PMR171_CALIB_IMPORTED, &pmr171_calib_imported, 0, 0, 1},
     { ConfigEntry_UInt8, EEPROM_PMR171_TOT_TIMER, &pmr171_tot_timer, PMR171_TOT_DEFAULT, 40, 61},
-    { ConfigEntry_UInt8, EEPROM_PMR171_WATT_ON, &pmr171_watt_on, 1, 0, 1},
-    { ConfigEntry_UInt8, EEPROM_PMR171_WATT_HF, &pmr171_watt_w[0], TXPR_WATT_HF_DEFAULT, TXPR_WATT_MIN, TXPR_WATT_MAX},
-    { ConfigEntry_UInt8, EEPROM_PMR171_WATT_VU, &pmr171_watt_w[1], TXPR_WATT_VU_DEFAULT, TXPR_WATT_MIN, TXPR_WATT_MAX},
+    { ConfigEntry_UInt8, EEPROM_PMR171_WATT, &pmr171_watt_w, TXPR_WATT_HF_DEFAULT, TXPR_WATT_MIN, TXPR_WATT_MAX},
     { ConfigEntry_UInt16, EEPROM_PMR171_METER_SCALE, &pmr171_meter_scale, 100, 50, 5000},   /* tx-meter: METERS_SCALE_DEFAULT, _MIN, _MAX (meters.h) */
+    { ConfigEntry_UInt8, EEPROM_PMR171_PA_TEMP_LIMIT, &pmr171_pa_temp_limit, TXPR_TEMP_DEFAULT, TXPR_TEMP_MIN, TXPR_TEMP_MAX},   /* pa-temp-limit */
     { ConfigEntry_UInt8, EEPROM_PMR171_CW_BEACON_MODE, &pmr171_cw_beacon_mode, 0, 0, 2},
     { ConfigEntry_UInt8, EEPROM_PMR171_CW_BEACON_DOT, &pmr171_cw_beacon_dot, PMR171_CW_BEACON_DOT_DEFAULT, 1, 120},
     { ConfigEntry_UInt8, EEPROM_PMR171_KOCH_LESSON, &pmr171_koch_lesson, 1, 1, 39},
@@ -631,10 +636,11 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_OLIVIA_PAIR, &pmr171_olivia_pair, OLIVIA_PAIR_DEFAULT, 0, OLIVIA_PAIR_MAX},
     { ConfigEntry_UInt16, EEPROM_PMR171_OLIVIA_CENTRE, &pmr171_olivia_centre, OLIVIA_CENTRE_DEFAULT, OLIVIA_CENTRE_MIN, OLIVIA_CENTRE_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_ON, &pmr171_tuner_on, 0, 0, 1},
-    { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_AUTO, &pmr171_tuner_auto, PMR171_TUNER_AUTO_OFF, PMR171_TUNER_AUTO_OFF, 80},
+    { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_AUTO, &pmr171_tuner_auto, PMR171_TUNER_AUTO_DEFAULT, PMR171_TUNER_AUTO_OFF, 80},
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_ACCEPT, &pmr171_tuner_accept, 30, 15, 80},
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_TIME, &pmr171_tuner_time, 20, 2, 40},
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_STEPS, &pmr171_tuner_steps, 16, 2, 100},
+    { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_SEARCH, &pmr171_tuner_search, 0, 0, 1},
     { ConfigEntry_UInt8, EEPROM_PMR171_USB_SDR, &pmr171_usb_sdr, PMR171_USB_SDR_AUDIO, PMR171_USB_SDR_AUDIO, PMR171_USB_SDR_IQ},
     { ConfigEntry_UInt8, EEPROM_PMR171_RS232, &pmr171_rs232, PMR171_RS232_STOCK, PMR171_RS232_OFF, PMR171_RS232_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_SWR_STEP, &pmr171_swr_step, 0, 0, 1},
@@ -665,6 +671,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_PMR171_APP_USE_4, &ua_app_use[4], 0, 0, 0xffff},   /* dead-settings-3 */
     { ConfigEntry_UInt16, EEPROM_PMR171_APP_USE_5, &ua_app_use[5], 0, 0, 0xffff},   /* dead-settings-3 */
     { ConfigEntry_UInt16, EEPROM_PMR171_APP_USE_6, &ua_app_use[6], 0, 0, 0xffff},   /* dead-settings-3 */
+    { ConfigEntry_UInt16, EEPROM_PMR171_APP_USE_7, &ua_app_use[7], 0, 0, 0xffff},   /* keyer-ui-2: KEYER's count */
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 0, &pmr171_dial_keep[0], 0, 0, 0xffff},   /* small-fixes: the modes' last frequencies */
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 1, &pmr171_dial_keep[1], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 2, &pmr171_dial_keep[2], 0, 0, 0xffff},
@@ -713,6 +720,93 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 45, &pmr171_dial_keep[45], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 46, &pmr171_dial_keep[46], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 47, &pmr171_dial_keep[47], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 0, &pmr171_sb_keep[0], 0, 0, 0xffff},   /* sb-poweroff: each mode's last sideband */
+    { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 1, &pmr171_sb_keep[1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 2, &pmr171_sb_keep[2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 0, &pmr171_pwrtab[0][0], 0, 0, 0xffff},   /* pwr-table: the power table points (firmware/pwrtab), 0 empty */
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 1, &pmr171_pwrtab[0][1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 2, &pmr171_pwrtab[0][2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 3, &pmr171_pwrtab[0][3], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 4, &pmr171_pwrtab[0][4], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 5, &pmr171_pwrtab[0][5], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 6, &pmr171_pwrtab[1][0], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 7, &pmr171_pwrtab[1][1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 8, &pmr171_pwrtab[1][2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 9, &pmr171_pwrtab[1][3], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 10, &pmr171_pwrtab[1][4], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 11, &pmr171_pwrtab[1][5], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 12, &pmr171_pwrtab[2][0], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 13, &pmr171_pwrtab[2][1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 14, &pmr171_pwrtab[2][2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 15, &pmr171_pwrtab[2][3], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 16, &pmr171_pwrtab[2][4], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 17, &pmr171_pwrtab[2][5], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 18, &pmr171_pwrtab[3][0], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 19, &pmr171_pwrtab[3][1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 20, &pmr171_pwrtab[3][2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 21, &pmr171_pwrtab[3][3], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 22, &pmr171_pwrtab[3][4], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 23, &pmr171_pwrtab[3][5], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 24, &pmr171_pwrtab[4][0], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 25, &pmr171_pwrtab[4][1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 26, &pmr171_pwrtab[4][2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 27, &pmr171_pwrtab[4][3], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 28, &pmr171_pwrtab[4][4], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 29, &pmr171_pwrtab[4][5], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 30, &pmr171_pwrtab[5][0], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 31, &pmr171_pwrtab[5][1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 32, &pmr171_pwrtab[5][2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 33, &pmr171_pwrtab[5][3], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 34, &pmr171_pwrtab[5][4], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 35, &pmr171_pwrtab[5][5], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 36, &pmr171_pwrtab[6][0], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 37, &pmr171_pwrtab[6][1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 38, &pmr171_pwrtab[6][2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 39, &pmr171_pwrtab[6][3], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 40, &pmr171_pwrtab[6][4], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 41, &pmr171_pwrtab[6][5], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 42, &pmr171_pwrtab[7][0], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 43, &pmr171_pwrtab[7][1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 44, &pmr171_pwrtab[7][2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 45, &pmr171_pwrtab[7][3], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 46, &pmr171_pwrtab[7][4], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 47, &pmr171_pwrtab[7][5], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 48, &pmr171_pwrtab[8][0], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 49, &pmr171_pwrtab[8][1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 50, &pmr171_pwrtab[8][2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 51, &pmr171_pwrtab[8][3], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 52, &pmr171_pwrtab[8][4], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 53, &pmr171_pwrtab[8][5], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 54, &pmr171_pwrtab[9][0], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 55, &pmr171_pwrtab[9][1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 56, &pmr171_pwrtab[9][2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 57, &pmr171_pwrtab[9][3], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 58, &pmr171_pwrtab[9][4], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 59, &pmr171_pwrtab[9][5], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 60, &pmr171_pwrtab[10][0], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 61, &pmr171_pwrtab[10][1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 62, &pmr171_pwrtab[10][2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 63, &pmr171_pwrtab[10][3], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 64, &pmr171_pwrtab[10][4], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 65, &pmr171_pwrtab[10][5], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 66, &pmr171_pwrtab[11][0], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 67, &pmr171_pwrtab[11][1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 68, &pmr171_pwrtab[11][2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 69, &pmr171_pwrtab[11][3], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 70, &pmr171_pwrtab[11][4], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 71, &pmr171_pwrtab[11][5], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 72, &pmr171_pwrtab[12][0], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 73, &pmr171_pwrtab[12][1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 74, &pmr171_pwrtab[12][2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 75, &pmr171_pwrtab[12][3], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 76, &pmr171_pwrtab[12][4], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 77, &pmr171_pwrtab[12][5], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 78, &pmr171_pwrtab[13][0], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 79, &pmr171_pwrtab[13][1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 80, &pmr171_pwrtab[13][2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 81, &pmr171_pwrtab[13][3], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 82, &pmr171_pwrtab[13][4], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 83, &pmr171_pwrtab[13][5], 0, 0, 0xffff},
     { ConfigEntry_UInt8, EEPROM_PMR171_CW_PRACTICE, &pmr171_cw_practice, 0, 0, 1},
     // the stock's per-band trims and TX level, written once by Pmr171EepromCal_Import
     { ConfigEntry_UInt8 | Calib_Val, EEPROM_PMR171_FWD_TRIM + 0, &pmr171_cal_bands.fwd[0], EEPROMCAL_TRIM_X1, 0, EEPROMCAL_TRIM_MAX},
@@ -1562,7 +1656,9 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
     // disable rx iq settings in menu when autocorr is enabled
     ts.display_rx_iq = ts.iq_auto_correction == 0;
 
-
+#ifdef PMR171_BOARD
+    Pmr171ModeKey_SbLoad();   // sb-poweroff: each mode's sideband pick, and a start in RTTY or PSK on its own
+#endif
 
     if (ts.dsp.inhibit) { ts.dsp.inhibit--; } // restore setting
 }
@@ -1588,6 +1684,9 @@ uint16_t UiConfiguration_SaveEepromValues(void)
     else
     {
         const uint8_t dmod_mode = ts.dmod_mode;
+#ifdef PMR171_BOARD
+        (void)Pmr171ModeKey_Now();   // sb-poweroff: a side picked since the MODE key last looked is noted, so it is saved
+#endif
 
         // TODO: THIS IS UGLY: We are switching to RAM based storage in order to gain speed
         // because we then can bulk write the data into the I2C later.
