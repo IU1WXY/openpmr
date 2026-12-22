@@ -594,6 +594,10 @@ int main(void)
     }
 
     if (fails) { printf("test_txswitch: %d failed\n", fails); return 1; }
+    /* fix-15-fm28: the PMR-171's direct-FM edge above 10 m; a model with no row keeps the stock's 28 MHz */
+    CHECK(txsw_row(TXSW_PMR171, TXSW_ANY_VARIANT) && txsw_row(TXSW_PMR171, TXSW_ANY_VARIANT)->fm_hi_hz == 30000000u,
+          "PMR-171 row: FM direct edge not 30 MHz");
+    CHECK(txsw_row(3u, TXSW_ANY_VARIANT) == NULL, "model 3 has a row: its FM edge would move");
     printf("test_txswitch: all passed\n");
     return 0;
 }

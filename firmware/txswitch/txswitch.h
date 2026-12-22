@@ -66,6 +66,8 @@ typedef struct {
     uint8_t    dac_bias_ch, dac_drive_ch;          /* 1 or 2: TXSW_K_DAC_ROLES */
     uint8_t    dac_bias[TXSW_BANDS], dac_drive[TXSW_BANDS];   /* 8-bit right-aligned, as the stock writes DHR8R1/2: TXSW_K_DAC_HF/VU */
     uint8_t    dac_step_ch[TXSW_BANDS]; /* the channel the stock's power step drives: HF 2 (0x08045f54), VHF/UHF 1 (0x08045590) */
+    uint32_t   fm_hi_hz;                /* fix-15-fm28: FM at 2.5 kHz deviation keys the BK4819 direct, no IF, from
+                                           here up (txc_fm_hi); 0: the stock's TXC_FM_HI_HZ, 28 MHz */
     uint32_t   known;                   /* bit per txsw_known_t */
 } txsw_row_t;
 

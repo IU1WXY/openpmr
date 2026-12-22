@@ -240,7 +240,7 @@ static void cfg_now(tun_cfg_t *c)
 }
 
 /* fix-133-12 (Aram's review of #133 at 819921e5): #191's test, the txcarrier glue's FM from 28 MHz refusal
- * (txc_fm_hi: FM, 2.5 kHz deviation, dial at or above TXC_FM_HI_HZ) as a tune's key-up would meet it */
+ * (txc_fm_hi: FM, 2.5 kHz deviation, dial at or above the model row's edge, fix-15-fm28) as a tune's key-up would meet it */
 static int tune_fm_hi(void *ctx, uint32_t hz)
 {
     (void)ctx;

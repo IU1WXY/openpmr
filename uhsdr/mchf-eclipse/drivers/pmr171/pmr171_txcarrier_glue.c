@@ -72,6 +72,10 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
         return 0;
     }
     in->code_swap = v.a == 2 || v.a == 3;
+    {   /* fix-15-fm28: the direct-FM edge from the model's row; no row: the stock's 28 MHz (TXC_FM_HI_HZ) */
+        const txsw_row_t *r = txsw_row(v.b, TXSW_ANY_VARIANT);
+        in->fm_hi_hz = r != NULL ? r->fm_hi_hz : 0u;
+    }
     /* txc-fm-digi: FM from 28 MHz, 0x36 as the stock's 0x0805f2e8 at key-up: the band's level (0x0804591c's index)
      * x +0x2e0; in tune that value wasn't read, so refused. txc-fm-digi-2: +0x2e0 at key-up is ours's TXC_FMPL_START
      * (the stock's 100), then the power loop trims it per reading (Pmr171TxCarrier_Reading) */

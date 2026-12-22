@@ -79,6 +79,10 @@ static const txsw_row_t rows[] = {
                 { 300000000u, 520000000u, TXSW_VU } },
       .dac_bias_ch = F1(PMR171_DAC_ROLES), .dac_drive_ch = F2(PMR171_DAC_ROLES),
       .dac_step_ch = { 2u, 1u },
+      /* fix-15-fm28 (issue #15, fm28-analysis): the direct FM path's lowest 0x36 (0xFF90) gave about 14.5 W at
+       * 28.5 MHz at every step (Aram, 20 Dec 2026); the IF path follows the step on 10 m in USB and on FM below
+       * 28 MHz. FM at 2.5 kHz takes the IF path to 30 MHz: all of 10 m. 6 m stays direct (not measured on the IF path). */
+      .fm_hi_hz = 30000000u,
       .dac_bias = { F1(PMR171_DAC_HF), F1(PMR171_DAC_VU) },
       .dac_drive = { F2(PMR171_DAC_HF), F2(PMR171_DAC_VU) },
       .known = KN(TXSW_K_DAC_ROLES, PMR171_DAC_ROLES) | KN(TXSW_K_DAC_HF, PMR171_DAC_HF)

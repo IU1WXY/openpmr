@@ -107,8 +107,15 @@ static void t_cells(void)   /* test 7, first part */
           "29.8-30.2 MHz refused at %u", (unsigned)bad);
     CHECK(range(&set_x, 63000000u, 65000000u, 25, NULL, TXP_MODE_FM, &bad) == HOP_ERR_FILTER_EDGE,
           "63-65 MHz refused at %u", (unsigned)bad);
-    CHECK(range(&set_x, 27000000u, 29000000u, 100, NULL, TXP_MODE_FM, &bad) == HOP_ERR_FILTER_EDGE,
+    /* fix-15-fm28: the PMR-171's FM path edge is 30 MHz (txswitch's fm_hi_hz), where its filter edge is too: 27-29 MHz
+     * FM is one path now; the cells still carry the edge */
+    CHECK(range(&set_x, 27000000u, 29000000u, 100, NULL, TXP_MODE_FM, &bad) == HOP_OK,
           "27-29 MHz FM refused at %u", (unsigned)bad);
+    {
+        hop_cell_t c28, c30;
+        CHECK(hop_cell_of(28500000u, &V171, &c28) == HOP_OK && hop_cell_of(30500000u, &V171, &c30) == HOP_OK
+              && !c28.above_fm && c30.above_fm, "PMR-171 FM edge not at 30 MHz (%u, %u)", c28.above_fm, c30.above_fm);
+    }
     CHECK(range(&set_x, 14000000u, 14300000u, 5, &txs, TXP_MODE_USB, &bad) == HOP_OK && set_x.n == 61, "20 m, 61 channels");
     hop_settings_t hs;
     hop_settings_default(&hs, 0);

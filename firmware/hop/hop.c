@@ -9,7 +9,9 @@
  * every row is refused. */
 typedef struct { uint8_t b_lo, b_hi; uint32_t if_edge_hz, fm_edge_hz; } hop_edges_t;
 static const hop_edges_t hop_edges[] = {
-    { 0u, 7u, 64000000u, 28000000u },
+    { 0u, 5u, 64000000u, 28000000u },
+    { 6u, 6u, 64000000u, 30000000u },   /* PMR-171: txswitch's fm_hi_hz (fix-15-fm28) */
+    { 7u, 7u, 64000000u, 28000000u },
 };
 
 static const hop_edges_t *edges_for(uint8_t b)

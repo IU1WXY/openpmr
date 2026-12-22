@@ -50,7 +50,8 @@ int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed)
     ev(EV_BK, reg, v);
     return 0;
 }
-int Pmr171TxSwitch_HfKeyed(uint32_t hz) { return hz < 30000000u; }
+static int sw_no_hf;   /* fix-15-fm28: the switch keyed no HF path (a refusal or trip upstream) */
+int Pmr171TxSwitch_HfKeyed(uint32_t hz) { return !sw_no_hf && hz < 74000000u; }   /* the PMR-171 row's HF path */
 int Pmr171TxSwitch_Other(const txsw_op_t *o) { if (exp_fail) { exp_fail--; return 1; } ev(EV_EXP, o->a, o->v); return 0; }
 unsigned Pmr171TxSwitch_UnkeyOps(txsw_op_t *ops) { (void)ops; return 3u; }
 unsigned Pmr171TxSwitch_Run(const txsw_op_t *ops, unsigned n, int stop) { (void)ops; ev(EV_SW, n, (unsigned)stop); return n; }
@@ -450,6 +451,52 @@ int main(void)
         var_a = 1;
         var_b = 0;
     }
+    {   /* fix-15-fm28 (issue #15): the model row's edge. On the PMR-171 (A 2, B 6) FM at 2.5 kHz at 28.5 and 29.6 MHz
+         * keys the IF path at every step: no direct 0x36 (0xFF90-0xFF97), no power loop, so the step in effect (with
+         * every lower-power hold) sets the drive as on every other band. 6 m and model 3 (no row) stay direct. */
+        txc_in_t in;
+        for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 7;
+        ts.dmod_mode = DEMOD_FM;
+        ts.tune = 0;
+        var_a = 2;
+        var_b = 6;
+        static const uint32_t hz10[2] = { 28500000u, 29600000u };
+        for (unsigned h = 0; h < 2u; h++)
+        {
+            (void)txc_fill(&in, hz10[h]);
+            CHECK(in.fm_hi_hz == 30000000u && !txc_fm_hi(&in) && in.pa36_fm_hi == -1,
+                  "PMR-171 FM %u: edge %u, direct %d, 0x36 %d", (unsigned)hz10[h], (unsigned)in.fm_hi_hz, txc_fm_hi(&in), (int)in.pa36_fm_hi);
+            static const struct { uint8_t set, now; } c[4] = { { 1, 0 }, { 5, 0 }, { 25, 0 }, { 25, 1 } };
+            for (unsigned k = 0; k < 4u; k++)
+            {
+                pwr_step = c[k].set;
+                pwr_now = c[k].now;
+                nev = 0;
+                const unsigned ref = Pmr171TxCarrier_Refused(hz10[h]);
+                const int key = Pmr171TxCarrier_Key(hz10[h]);
+                for (unsigned i = 0; i < 50u; i++) Pmr171TxCarrier_Reading(0.01f);
+                int d36 = -1;
+                for (unsigned v = 0xFF90u; v <= 0xFF97u && d36 < 0; v++) d36 = find(EV_BK, 0x36, v, 0);
+                CHECK(ref == 0u && key == 0 && nev > 0 && !txc_fmpl_on && d36 < 0,
+                      "PMR-171 FM %u, step %u/%u: refused %u, key %d, %d events, loop %u, direct 0x36 at %d",
+                      (unsigned)hz10[h], c[k].set, c[k].now, ref, key, nev, txc_fmpl_on, d36);
+                Pmr171TxCarrier_Abort(rx_tune);
+            }
+        }
+        sw_no_hf = 1;   /* a TX range refusal, a trip, TX lock: the switch keyed nothing, so no carrier on 10 m FM */
+        nev = 0;
+        CHECK(Pmr171TxCarrier_Key(28500000u) == 0 && nev == 0, "PMR-171 FM 28.5, switch refused: %d events", nev);
+        sw_no_hf = 0;
+        (void)txc_fill(&in, 50500000u);
+        CHECK(txc_fm_hi(&in) && in.pa36_fm_hi >= 0, "PMR-171 FM 50.5: not direct (6 m keeps its path)");
+        var_b = 3;
+        (void)txc_fill(&in, 28500000u);
+        CHECK(in.fm_hi_hz == 0u && txc_fm_hi(&in), "model 3 FM 28.5: not direct (edge %u)", (unsigned)in.fm_hi_hz);
+        pwr_step = 5;
+        pwr_now = 0;
+        var_a = 1;
+        var_b = 0;
+    }
     {   /* fm-10m (PR #36 review, points 1 and 2): the glue's reading path runs the guarded loop, capped by the
          * step in effect. A meter that can't see the carrier (0.01 W) climbs P to the cap and no further. */
         static const struct { uint8_t set, now; } c[3] = { { 1, 0 }, { 10, 0 }, { 25, 1 } };
@@ -463,7 +510,7 @@ int main(void)
             pwr_step = c[k].set;
             pwr_now = c[k].now;
             nev = 0;
-            const int key = Pmr171TxCarrier_Key(28500000u);   /* 10 m: the switch stub keys HF under 30 MHz */
+            const int key = Pmr171TxCarrier_Key(50500000u);   /* fix-15-fm28: 6 m, the PMR-171's direct FM path */
             const uint8_t eff = c[k].now ? c[k].now : c[k].set;
             unsigned over = 0;
             for (unsigned i = 0; i < 200u; i++)
@@ -473,7 +520,7 @@ int main(void)
             }
             const int w36 = find(EV_BK, 0x36, txc_fm_pa36(7, txc_fmpl_cap(eff), 6, 0) & 0xFFFFu, 0);
             CHECK(key == 0 && txc_fmpl_on && over == 0 && txc_fmpl_p == txc_fmpl_cap(eff) && (eff > 2u ? w36 >= 0 : 1),
-                  "FM 28.5 MHz, step set %u in effect %u, meter blind: key %d, P %u (cap %u), %u over, 0x36 %d",
+                  "FM 50.5 MHz, step set %u in effect %u, meter blind: key %d, P %u (cap %u), %u over, 0x36 %d",
                   c[k].set, c[k].now, key, txc_fmpl_p, txc_fmpl_cap(eff), over, w36);
             Pmr171TxCarrier_Abort(rx_tune);
         }
@@ -494,15 +541,17 @@ int main(void)
         ts.txrx_mode = TRX_MODE_RX;
         ts.power_level = 9;
         ts.tune_power_level = 1;
-        df.tune_new = 28400000u;
+        df.tune_new = 50400000u;   /* fix-15-fm28: 6 m, where FM stays direct */
         ts.dmod_mode = DEMOD_FM;
         const int ptt = Pmr171TxCarrier_Key(df.tune_new);
-        CHECK(ptt == 0, "FM 28.4 MHz, a key-up that isn't a tune: keyed as before (%d)", ptt);
+        CHECK(ptt == 0, "FM 50.4 MHz, a key-up that isn't a tune: keyed as before (%d)", ptt);
         Pmr171TxCarrier_Abort(rx_tune);
-        static const struct { uint8_t mode; int lock; const char *name; } c[3] = {
-            { DEMOD_FM, 0, "FM" }, { DEMOD_USB, 0, "USB" }, { DEMOD_USB, 1, "USB, TX lock" } };
-        for (unsigned k = 0; k < 3u; k++)
+        static const struct { uint8_t mode; int lock; const char *name; uint32_t hz; } c[4] = {
+            { DEMOD_FM, 0, "FM 50.4", 50400000u }, { DEMOD_FM, 0, "FM 28.4 (IF path)", 28400000u },
+            { DEMOD_USB, 0, "USB 28.4", 28400000u }, { DEMOD_USB, 1, "USB 28.4, TX lock", 28400000u } };
+        for (unsigned k = 0; k < 4u; k++)
         {
+            df.tune_new = c[k].hz;
             txc_in_t in;
             ts.dmod_mode = c[k].mode;
             tx_disabled = c[k].lock;
@@ -512,19 +561,19 @@ int main(void)
             if (c[k].lock)
             {
                 CHECK(sw_tune_seen == -1 && !ts.tune && ts.txrx_mode == TRX_MODE_RX && !in.tune && ts.power_level == 9,
-                      "%s 28.4 MHz tune: not keyed, tune off (seen %d, tune %d, glue %u, level %u)", c[k].name, sw_tune_seen, ts.tune, in.tune, ts.power_level);
+                      "%s MHz tune: not keyed, tune off (seen %d, tune %d, glue %u, level %u)", c[k].name, sw_tune_seen, ts.tune, in.tune, ts.power_level);
                 continue;
             }
-            CHECK(sw_tune_seen == 1, "%s 28.4 MHz tune: the key-up check knows it's a tune (%d)", c[k].name, sw_tune_seen);
-            if (c[k].mode == DEMOD_FM)
+            CHECK(sw_tune_seen == 1, "%s MHz tune: the key-up check knows it's a tune (%d)", c[k].name, sw_tune_seen);
+            if (c[k].mode == DEMOD_FM && c[k].hz >= 30000000u)
             {
                 CHECK(!ts.tune && ts.txrx_mode == TRX_MODE_RX && !in.tune && ts.power_level == 9,
-                      "FM 28.4 MHz tune: refused, tune off, the user's level back (tune %d, mode %u, glue %u, level %u)", ts.tune, ts.txrx_mode, in.tune, ts.power_level);
+                      "FM 50.4 MHz tune: refused, tune off, the user's level back (tune %d, mode %u, glue %u, level %u)", ts.tune, ts.txrx_mode, in.tune, ts.power_level);
             }
             else
             {
                 CHECK(ts.tune && ts.txrx_mode == TRX_MODE_TX && ts.power_level == 1,
-                      "%s 28.4 MHz tune: keyed at the tune level (tune %d, mode %u, level %u)", c[k].name, ts.tune, ts.txrx_mode, ts.power_level);
+                      "%s MHz tune: keyed at the tune level (tune %d, mode %u, level %u)", c[k].name, ts.tune, ts.txrx_mode, ts.power_level);
             }
             if (ts.tune)
             {
@@ -532,7 +581,7 @@ int main(void)
             }
             (void)txc_fill(&in, df.tune_new);
             CHECK(!ts.tune && ts.txrx_mode == TRX_MODE_RX && !in.tune && ts.power_level == 9,
-                  "%s 28.4 MHz tune ended: tune off (tune %d, mode %u, glue %u, level %u)", c[k].name, ts.tune, ts.txrx_mode, in.tune, ts.power_level);
+                  "%s MHz tune ended: tune off (tune %d, mode %u, glue %u, level %u)", c[k].name, ts.tune, ts.txrx_mode, in.tune, ts.power_level);
         }
         tx_disabled = 0;
         ts.dmod_mode = DEMOD_USB;
