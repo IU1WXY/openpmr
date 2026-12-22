@@ -1079,6 +1079,78 @@ static void fill_to(uint32_t slot)
         put((uint16_t)(700 + n % 300), (uint16_t)n);   /* ids above the save's, high ones too */
     }
 }
+/* fix-340: the autosave's decision (Pmr171Flash_AutoSave). A save of ids 1-40, the first
+ * as_changes of them changed; the store holds id i = i. */
+#define AS_IDS  40u
+#define AS_NEAR 994u   /* MAX_VAR_ADDR, as ui_driver.c passes it (EEPROM_FIRST_UNUSED 995) */
+static uint32_t as_changes, as_counts, as_saves;
+static uint16_t as_pass(void)
+{
+    for (uint16_t id = 1; id <= AS_IDS; id++)
+    {
+        if (Flash_UpdateVariable(id, (uint16_t)(id <= as_changes ? id + 1000u : id)) != HAL_OK) return 1;
+    }
+    return 0;
+}
+static uint16_t as_count(void) { as_counts++; return as_pass(); }
+static uint16_t as_save(void) { as_saves++; return as_pass(); }
+static uint16_t as_fail(void) { as_saves++; return 1; }
+/* a store of ids 1-40 with free_slots free (0: as it is after them), then one autosave */
+static pmr171_autosave_t as_run(uint32_t free_slots, uint32_t changes, uint16_t (*save)(void))
+{
+    flash_blank();
+    bool ok = Flash_Init() == HAL_OK;
+    for (uint16_t id = 1; id <= AS_IDS; id++) ok = ok && Flash_UpdateVariable(id, id) == HAL_OK;
+    if (free_slots != 0u)
+    {
+        fill_to(PMR171_SLOTS - free_slots);
+        ok = ok && Pmr171Flash_FreeSlots() == free_slots;
+    }
+    if (!ok)
+    {
+        printf("    autosave: the store's set-up with %u free failed\n", (unsigned)free_slots);
+        fails++;
+        return (pmr171_autosave_t)99;   /* no result: the case's CHECK fails too */
+    }
+    as_changes = changes;
+    as_counts = as_saves = 0;
+    return Pmr171Flash_AutoSave(AS_NEAR, as_count, save);
+}
+static bool as_stored(uint32_t changes)   /* ids 1-40 read as a save of `changes` changes left them */
+{
+    for (uint16_t id = 1; id <= AS_IDS; id++)
+    {
+        uint16_t v = 0;
+        if (Flash_ReadVariable(id, &v) != 0 || v != (id <= changes ? id + 1000u : id)) return false;
+    }
+    return true;
+}
+static void case_autosave_decision(void)
+{
+    /* the counters' index: [0] saved, [1] failed, [2] skipped */
+    CHECK(PMR171_AUTOSAVE_OK == 0 && PMR171_AUTOSAVE_FAILED == 1 && PMR171_AUTOSAVE_SKIPPED == 2);
+    /* far from full: saved with no count, even with more changes than a near page could take */
+    CHECK(as_run(0, 30, as_save) == PMR171_AUTOSAVE_OK);
+    CHECK(Pmr171Flash_FreeSlots() >= AS_NEAR && as_counts == 0 && as_saves == 1 && as_stored(30));
+    /* near full, the changes fit: counted, then saved */
+    CHECK(as_run(500, 30, as_save) == PMR171_AUTOSAVE_OK);
+    CHECK(as_counts == 1 && as_saves == 1 && as_stored(30) && Pmr171Flash_FreeSlots() == 470u);
+    /* near full, they don't: skipped, nothing written, the count mode ended */
+    CHECK(as_run(40, 30, as_save) == PMR171_AUTOSAVE_SKIPPED);
+    CHECK(as_counts == 1 && as_saves == 0 && as_stored(0) && Pmr171Flash_FreeSlots() == 40u);
+    CHECK(Flash_UpdateVariable(1, 1001) == HAL_OK && Pmr171Flash_FreeSlots() == 39u);
+    /* the margin's edge: changes + 16 free saves, changes + 15 skips */
+    CHECK(as_run(30u + PMR171_AUTOSAVE_MARGIN, 30, as_save) == PMR171_AUTOSAVE_OK);
+    CHECK(as_counts == 1 && as_saves == 1 && as_stored(30) && Pmr171Flash_FreeSlots() == PMR171_AUTOSAVE_MARGIN);
+    CHECK(as_run(30u + PMR171_AUTOSAVE_MARGIN - 1u, 30, as_save) == PMR171_AUTOSAVE_SKIPPED);
+    CHECK(as_saves == 0 && as_stored(0) && Pmr171Flash_FreeSlots() == 30u + PMR171_AUTOSAVE_MARGIN - 1u);
+    /* the threshold's edge: AS_NEAR free is not near (no count), one fewer is */
+    CHECK(as_run(AS_NEAR, 30, as_save) == PMR171_AUTOSAVE_OK && as_counts == 0 && as_saves == 1);
+    CHECK(as_run(AS_NEAR - 1u, 30, as_save) == PMR171_AUTOSAVE_OK && as_counts == 1 && as_saves == 1);
+    /* a save that fails is counted as failed, near full or not */
+    CHECK(as_run(0, 30, as_fail) == PMR171_AUTOSAVE_FAILED && as_saves == 1);
+    CHECK(as_run(500, 30, as_fail) == PMR171_AUTOSAVE_FAILED && as_counts == 1 && as_saves == 1);
+}
 static void case_table_vs_scan(void)
 {
     long r[7];
@@ -1188,6 +1260,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "probe: a single ECC flag cleared and counted", case_probe_single_ecc },
     { "the one-pass table against a scan a look-up; a save's words and slot reads", case_table_vs_scan },
     { "count only: what differs is counted, nothing written", case_count_only },
+    { "autosave: saved far from full or when the changes fit, skipped when they and the margin don't", case_autosave_decision },
 };
 
 int main(void)
