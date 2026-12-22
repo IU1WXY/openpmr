@@ -54,7 +54,8 @@ int  Pmr171TxProtect_KeyUpAnswer(void);   /* the last tick's key-up answer (txpr
 /* band-drive-2: the lowest level allowed (0: none) while the last tick held it for a hot PA (power_min, keyed; pa-derate: or a step cap): no keyed call raises
  * the level then (RadioManagement_SetPowerLevel), not even until the next tick puts it back */
 int  Pmr171TxProtect_LevelHeld(void);
-/* band-drive-3: called by a held call before it sets the level: keeps the user's level to give back at the unkey */
-void Pmr171TxProtect_HoldStart(void);
+/* band-drive-3: called by a held call before it sets the level: keeps the user's level to give back at the unkey;
+ * asked, the level the call asked for, is kept instead when it is less power (not in tune; review on #299, point 3) */
+void Pmr171TxProtect_HoldStart(uint8_t asked);
 
 #endif

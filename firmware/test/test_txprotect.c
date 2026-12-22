@@ -726,6 +726,28 @@ static void test_step_held(void)
     s = (txpr_step_t){ 0 };   /* tune at level 2, the user's level 0 */
     CHECK(txpr_step(&s, 1, 1, 2, 0, 4) == 4, "hot tune: lowest");
     CHECK(txpr_step(&s, 0, 0, 2, 2, 4) == 0, "after a hot tune: the user's level, not the tune level");
+    /* review on #299, point 3: the unkey never gives back more power than the user's last choice */
+    s = (txpr_step_t){ 0 };   /* the user's level 5 (step 20), a cap's level 15 (step 10) */
+    CHECK(txpr_step(&s, 1, 1, 5, 5, 15) == 15, "capped: the cap's level");
+    CHECK(txpr_step(&s, 1, 1, 20, 20, 15) == TXPR_LEVEL_KEEP, "keyed, lowered to level 20 (step 5): it stands");
+    CHECK(txpr_step(&s, 1, 1, 20, 20, 15) == TXPR_LEVEL_KEEP && s.saved == 20, "the lowered level kept");
+    CHECK(txpr_step(&s, 0, 0, 20, 20, 15) == TXPR_LEVEL_KEEP && !s.stepped, "unkeyed: level 20 stays, not the 5 from before");
+    s = (txpr_step_t){ 0 };
+    CHECK(txpr_step(&s, 1, 1, 5, 5, 15) == 15, "capped again");
+    txpr_step_lower(&s, 10);   /* a held call asked for level 10 (step 15): set at the cap's 15 */
+    CHECK(txpr_step(&s, 1, 1, 15, 15, 15) == TXPR_LEVEL_KEEP, "held at the cap");
+    CHECK(txpr_step(&s, 0, 0, 15, 15, 15) == 10, "unkeyed: the level 10 asked while keyed, not the 5 from before");
+    s = (txpr_step_t){ 0 };   /* the user's level 20, under the cap already: a raise to 17 while keyed */
+    CHECK(txpr_step(&s, 1, 1, 20, 20, 15) == TXPR_LEVEL_KEEP, "under the cap: kept");
+    txpr_step_lower(&s, 3);
+    CHECK(txpr_step(&s, 1, 1, 17, 17, 15) == TXPR_LEVEL_KEEP && s.saved == 20, "raises while keyed: not kept");
+    CHECK(txpr_step(&s, 0, 0, 17, 17, 15) == 20, "unkeyed: the level 20 from before, the less power");
+    s = (txpr_step_t){ 0 };   /* a hot tune at level 18, the user's 0: the tune's level is not the user's */
+    CHECK(txpr_step(&s, 1, 1, 18, 0, 15) == TXPR_LEVEL_KEEP, "hot tune under the cap: kept");
+    CHECK(txpr_step(&s, 0, 0, 18, 18, 15) == 0, "after it: the user's level 0");
+    s = (txpr_step_t){ 0 };
+    txpr_step_lower(&s, 20);
+    CHECK(!s.stepped && s.saved == 0, "not stepped: nothing kept");
 }
 
 static void test_swr_step(void)
@@ -1022,7 +1044,9 @@ static void test_derate(void)
     in.temp_c = 61; tick(); CHECK(out.step_max == 10 && !out.unkey && !out.power_min, "keyed, 61: 10, no unkey, no step-down");
     in.temp_c = 30; tick(); CHECK(out.step_max == 10, "keyed: the cap never rises");
     unkey_release(); CHECK(out.step_max == TXPR_POWER_STEPS && out.keyup == TXPR_OK, "unkeyed at 30: no cap");
-    in.temp_known = 0; tick(); CHECK(out.step_max == TXPR_POWER_STEPS && out.keyup == TXPR_NO_TEMP, "unknown: the cap as it was, refused");
+    in.temp_c = 61; tick(); CHECK(out.step_max == 10, "unkeyed at 61: 10");
+    in.temp_known = 0; tick(); CHECK(out.step_max == 10 && out.keyup == TXPR_NO_TEMP, "unknown: the cap of 10 kept, refused");
+    in.temp_known = 1; in.temp_c = 30; tick(); CHECK(out.step_max == TXPR_POWER_STEPS, "known again at 30: no cap");
     /* the PA TEMP LIMIT moves the points: 60 puts them at 40, 45 and 50 */
     fresh(); in.temp_limit_c = 60; in.temp_c = 45; tick(); CHECK(out.step_max == 15, "limit 60, 45 degC: 15");
     in.temp_c = 39; tick(); CHECK(out.step_max == 20, "limit 60, 39 degC: 20 (the 40 point's hysteresis)");
@@ -1032,6 +1056,15 @@ static void test_derate(void)
 /* pa-derate: the duty budget: the window's edges, its cap and refusal, recovery, nothing below the thresholds */
 static void test_duty(void)
 {
+    /* review on #299, point 4: no row's window saturates its 0xffff ms buckets */
+    for (unsigned m = 0; m < 256u; m++)
+        for (unsigned v = 0; v < 256u; v++) {
+            const txpr_board_t *b = txpr_board((uint8_t)m, (uint8_t)v);
+            if (b && b->duty_window_s > TXPR_DUTY_WINDOW_MAX_S)
+                CHECK(0, "model %u variant %u: window %u s over %u s", m, v, (unsigned)b->duty_window_s, (unsigned)TXPR_DUTY_WINDOW_MAX_S);
+        }
+    CHECK(TXPR_DUTY_WINDOW_MAX_S * 1000u / TXPR_DUTY_BUCKETS <= 0xffffu
+          && (TXPR_DUTY_WINDOW_MAX_S + 1u) * 1000u / TXPR_DUTY_BUCKETS > 0xffffu, "the longest window: %u s", (unsigned)TXPR_DUTY_WINDOW_MAX_S);
     /* 10 s keyed from a bucket's start leaves the window exactly 300 s after the key-up */
     fresh(); in.tot_s = TXPR_TOT_OFF; key(); ticks(1000);
     CHECK(p.duty_ms == 10000u, "10 s keyed: 10 s in the window");
@@ -1053,6 +1086,16 @@ static void test_duty(void)
     ticks(3999); CHECK(out.step_max == 10, "389.99 s: 150 s in the window, 50 %%: still capped");
     tick(); CHECK(out.step_max == TXPR_POWER_STEPS && out.keyup == TXPR_OK, "390 s: under 50 %%, no cap");
     CHECK(!strcmp(txpr_text(TXPR_PA_DUTY), "NO TX: DUTY LIMIT, PA COOLING"), "the refusal's text");
+    /* review on #299, point 8: the duty cap held while the share falls under 50 % mid-TX; gone at the unkey */
+    fresh(); in.tot_s = TXPR_TOT_OFF; key(); ticks(15000);
+    CHECK(out.step_max == 10, "150 s keyed: capped");
+    in.keyed = 0; in.key_req = 0; ticks(14500);
+    CHECK(out.step_max == 10 && p.duty_ms == 150000u, "unkeyed to 295 s: 150 s in the window, still capped");
+    key(); ticks(500);
+    CHECK(p.duty_ms == 145000u && out.step_max == 10 && !out.unkey && out.keyup == TXPR_OK,
+          "keyed from 295 s, at 300 s: 145 s in the window, under 50 %%, the cap held");
+    in.keyed = 0; in.key_req = 0; tick();
+    CHECK(out.step_max == TXPR_POWER_STEPS, "unkeyed under 50 %%: no cap");
     /* review on #299, point 2: a refused send ends; nothing keys by itself when the budget refills.  A CW send: its
      * queue asks to key on every tick (CwGen_SenderBusy) until an abort empties it */
     fresh(); in.tot_s = TXPR_TOT_OFF; key(); ticks(24000);
@@ -1087,7 +1130,8 @@ static void test_duty(void)
     CHECK(!capped && !refused, "FT8's 42 %%: no cap, no refusal");
 }
 
-/* pa-derate: txprotect takes no TX range: in each of the three choices every protection acts the same */
+/* pa-derate: the TX range acts only in txpolicy, where 20 m is allowed in each of the three choices; txprotect takes no
+ * range (txpr_in_t has none), so one run of its protections covers all three (review on #299, point 8) */
 static void test_derate_ranges(void)
 {
     for (unsigned r = 0; r < TXP_RANGE_COUNT; r++) {
@@ -1095,19 +1139,19 @@ static void test_derate_ranges(void)
         txp_settings_default(&s);
         CHECK(txp_set_region(&s, TXP_REGION_ITU2) == TXP_OK && txp_set_tx_range(&s, (uint8_t)r) == TXP_OK
               && txp_check(&s, 14200000u, TXP_MODE_USB) == TXP_OK, "range %u: 20 m allowed", r);
-        fresh(); tick(); in.temp_c = 61; key(); tick();
-        CHECK(out.step_max == 10 && !out.unkey, "range %u: the temperature cap", r);
-        in.temp_c = 65; tick(); CHECK(out.power_min && !out.unkey, "range %u: the step-down", r);
-        in.temp_c = 70; tick(); CHECK(out.unkey && out.tripped == TXPR_HIGH_TEMP, "range %u: the temperature trip", r);
-        fresh(); swr_auto = 0; tick(); key(); swr(5.0f, 25);
-        CHECK(out.unkey && p.latch == TXPR_VSWR_HIGH, "range %u: the SWR trip", r);
-        fresh(); swr_auto = 0; tick(); key(); in.fwd_w = 30.0f; swr(1.0f, 25);
-        CHECK(out.unkey && p.latch == TXPR_WATT_HIGH, "range %u: the watt trip", r);
-        fresh(); tick(); key(); ticks(6000);
-        CHECK(out.unkey && p.latch == TXPR_TOT, "range %u: the TX timer", r);
-        fresh(); in.tot_s = TXPR_TOT_OFF; key(); ticks(24000); in.keyed = 0; in.key_req = 0; tick();
-        CHECK(out.keyup == TXPR_PA_DUTY, "range %u: the duty budget", r);
     }
+    fresh(); tick(); in.temp_c = 61; key(); tick();
+    CHECK(out.step_max == 10 && !out.unkey, "20 m: the temperature cap");
+    in.temp_c = 65; tick(); CHECK(out.power_min && !out.unkey, "20 m: the step-down");
+    in.temp_c = 70; tick(); CHECK(out.unkey && out.tripped == TXPR_HIGH_TEMP, "20 m: the temperature trip");
+    fresh(); swr_auto = 0; tick(); key(); swr(5.0f, 25);
+    CHECK(out.unkey && p.latch == TXPR_VSWR_HIGH, "20 m: the SWR trip");
+    fresh(); swr_auto = 0; tick(); key(); in.fwd_w = 30.0f; swr(1.0f, 25);
+    CHECK(out.unkey && p.latch == TXPR_WATT_HIGH, "20 m: the watt trip");
+    fresh(); tick(); key(); ticks(6000);
+    CHECK(out.unkey && p.latch == TXPR_TOT, "20 m: the TX timer");
+    fresh(); in.tot_s = TXPR_TOT_OFF; key(); ticks(24000); in.keyed = 0; in.key_req = 0; tick();
+    CHECK(out.keyup == TXPR_PA_DUTY, "20 m: the duty budget");
 }
 
 int main(void)

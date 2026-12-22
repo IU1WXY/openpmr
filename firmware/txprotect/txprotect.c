@@ -21,6 +21,9 @@
  * (ui_driver.h, under it UHSDR's meter keeps the old SWR).  With the reflected detector at
  * its rest level (62 counts) into a perfect load, the meter reads 1.96 at 0.244 W (330
  * counts) at coupling 100, 2.86 at 121, 3.26 at 127: not measured while keyed (swr-trip-103 report). */
+#define PMR171_DUTY_WINDOW_S 300u   /* pa-derate: the duty window, s */
+/* review on #299, point 4: a window whose bucket is over 0xffff ms saturates its buckets and fails open */
+_Static_assert(PMR171_DUTY_WINDOW_S <= TXPR_DUTY_WINDOW_MAX_S, "the duty window saturates its buckets");
 static const txpr_board_t rows[] = {
     { TXPR_PMR171, TXPR_ANY_VARIANT, 1, -40, 125, 70, 6, 5, 100, 5000, 550, 552,
       100000000u, { 1801, 1751 }, { 1799, 1749 }, 25, 1250, 8, 250, 6,
@@ -28,7 +31,7 @@ static const txpr_board_t rows[] = {
       /* pa-derate, conservative until the heat run (pa-safety 3 B) sets them: from 20, 15 and 10 degC under the PA
        * TEMP LIMIT steps 20, 15 and 10 at most, back 3 degC under; 300 s window: from 50 % keyed step 10 at most,
        * from 80 % the next key-up refused, until 60 % */
-      { 20, 15, 10 }, { 20, 15, 10 }, 3, 300, 50, 10, 80, 60 },
+      { 20, 15, 10 }, { 20, 15, 10 }, 3, PMR171_DUTY_WINDOW_S, 50, 10, 80, 60 },
 };
 
 const txpr_board_t *txpr_board(uint8_t model, uint8_t variant)
@@ -424,16 +427,25 @@ uint8_t txpr_watt_limit(const txpr_board_t *b, uint8_t watt_w, uint32_t freq_hz)
     return watt_w;
 }
 
+void txpr_step_lower(txpr_step_t *s, uint8_t level)
+{
+    if (s->stepped && level != TXPR_LEVEL_KEEP && level > s->saved)
+        s->saved = level;   /* a higher level is less power */
+}
+
 uint8_t txpr_step(txpr_step_t *s, _Bool power_min, _Bool keyed, uint8_t level,
                   uint8_t user_level, uint8_t lowest)
 {
-    if (power_min) {
-        if (!s->stepped) {
-            s->saved = user_level;   /* before tune, so a hot tune gives it back */
-            s->stepped = 1;
-        }
-        return level < lowest ? lowest : TXPR_LEVEL_KEEP;    /* held: a raise is undone; pa-derate: a lower power stands */
+    if (power_min && !s->stepped) {
+        s->saved = user_level;   /* before tune, so a hot tune gives it back */
+        s->stepped = 1;
     }
+    /* review on #299, point 3: a power under the held level the user set while keyed (CAT, a recall, the app) is
+     * the one given back at the unkey, when it is less power than the level from before */
+    if (keyed && s->stepped && user_level > lowest)
+        txpr_step_lower(s, user_level);
+    if (power_min)
+        return level < lowest ? lowest : TXPR_LEVEL_KEEP;    /* held: a raise is undone; pa-derate: a lower power stands */
     if (!keyed && s->stepped) {
         s->stepped = 0;
         return s->saved != level ? s->saved : TXPR_LEVEL_KEEP;

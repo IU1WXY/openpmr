@@ -91,7 +91,8 @@ static void UiDriver_DisplayBand(const BandInfo *b) { (void)b; band_draws++; }
 static bool txpr_held;
 static int hold_starts;          /* band-drive-3: held calls that handed txprotect the user's level */
 static uint8_t hold_from;        /*   and that level */
-static void Pmr171TxProtect_HoldStart(void) { hold_starts++; hold_from = ts.power_level; }
+static uint8_t hold_asked;       /*   and the level the call asked for (review on #299, point 3) */
+static void Pmr171TxProtect_HoldStart(uint8_t asked) { hold_starts++; hold_from = ts.power_level; hold_asked = asked; }
 static uint8_t RadioManagement_PowerLevelMin(void) { return (uint8_t)(RadioManagement_PowerLevels()->count - 1u); }
 /* pa-derate: the held value is a level (the glue's level_cap: the lowest level allowed, 0 none), not a flag; a hold for
  * a hot PA is the lowest level, a step cap the cap's level (step s is level 25 - s) */
@@ -239,7 +240,7 @@ int main(void)
     /* 17b. pa-derate: a step cap of 10 (level 15) held keyed: a raise to step 20 gets step 10, a lowering to 5 stands */
     txpr_cap_level = (uint8_t)(PMR171_POWER_STEPS - 10);
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - 20));
-    CHECK(ts.power_level == PMR171_POWER_STEPS - 10);
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 10 && hold_asked == PMR171_POWER_STEPS - 20);   /* the step asked goes to txprotect */
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - 5));
     CHECK(ts.power_level == PMR171_POWER_STEPS - 5);
     txpr_cap_level = 0;

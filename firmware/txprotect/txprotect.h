@@ -74,6 +74,8 @@
 #define TXPR_WATT_PASS_TEXT "WATT READING NOT KNOWN\nV/UHF: LOWEST STEP ONLY"
 #define TXPR_DERATE_N     3u     /* pa-derate: the temperature cap's points in a row */
 #define TXPR_DUTY_BUCKETS 30u    /* pa-derate: the duty window in this many buckets: keyed time leaves it 29/30 to 1 window later */
+/* review on #299, point 4: the longest duty window, s, whose buckets of 0xffff ms can't saturate (1966 s) */
+#define TXPR_DUTY_WINDOW_MAX_S (0xffffu * TXPR_DUTY_BUCKETS / 1000u)
 
 typedef enum {
     TXPR_OK = 0,
@@ -226,10 +228,15 @@ uint8_t       txpr_watt_limit(const txpr_board_t *b, uint8_t watt_w, uint32_t fr
 /* The step-down held: fed each tick after txpr_tick with power_min and keyed, the
  * power level now, the user's level (before tune, when tuning) and the lowest level.
  * Returns the level to set now, or TXPR_LEVEL_KEEP: the lowest while power_min (again
- * whenever the level is under it, more power; pa-derate: lowest may be a cap's level), the user's level at the first unkeyed tick after. */
+ * whenever the level is under it, more power; pa-derate: lowest may be a cap's level), the user's level at the first unkeyed tick after.
+ * Keyed, a user's level over lowest (less power) and over the one kept is kept instead: the unkey gives back the
+ * level from before or a lower power the user set while keyed, whichever is less power (review on #299, point 3). */
 typedef struct { _Bool stepped; uint8_t saved; } txpr_step_t;
 uint8_t       txpr_step(txpr_step_t *s, _Bool power_min, _Bool keyed, uint8_t level,
                         uint8_t user_level, uint8_t lowest);
+/* A level asked while stepped (a held call: it set the held level instead): kept to give back at the unkey when it is
+ * less power than the one kept; not stepped, or TXPR_LEVEL_KEEP: nothing */
+void          txpr_step_lower(txpr_step_t *s, uint8_t level);
 
 /* The one-time step for a store saved before VSWR-THRESHOLD defaulted to 3: with
  * *done 0, a threshold of 1 (off) becomes TXPR_SWR_DEFAULT; *done is then 1, so a

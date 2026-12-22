@@ -78,13 +78,17 @@ int Pmr171TxProtect_LevelHeld(void) { return level_cap; }
 /* band-drive-3: a keyed call held before a tick took the step (a key-up while the PA is hot): the user's level, by the
  * tick's own rule (before tune when tune set its own; the tune's key-up runs before ts.tune is set), given back at
  * the unkey as the step-down's is */
-void Pmr171TxProtect_HoldStart(void)
+void Pmr171TxProtect_HoldStart(uint8_t asked)
 {
+    const _Bool tune = ts.tune || Pmr171TxCarrier_TuneKeyingUp();
     if (!step.stepped)
     {
-        const _Bool tune = ts.tune || Pmr171TxCarrier_TuneKeyingUp();
         step.saved = (tune && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT) ? ts.power_temp : ts.power_level;
         step.stepped = 1;
+    }
+    if (!tune)
+    {
+        txpr_step_lower(&step, asked);   // review on #299, point 3: a lower power asked while held is given back at the unkey
     }
 }
 

@@ -683,7 +683,7 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
     if ((ts.txrx_mode == TRX_MODE_TX || radioManagement_SwitchTxRx_running) && (uint32_t)power_level < held
             && held < (uint32_t)lv->count)
     {
-        Pmr171TxProtect_HoldStart();
+        Pmr171TxProtect_HoldStart((uint8_t)power_level);
         power_level = (power_level_t)held;
     }
     /* band-drive: keyed, outside the key-up's own call, a call that doesn't raise the level (UiDriver_DisplayBandForFreq
