@@ -24,3 +24,31 @@ Branch `recall-follow`, from `recall-keyed` 075a6194 (#260's head, approved). Co
 - Setting CTCSS keyed changes only the subaudible generator's frequency (`set_tones`); whether the stock or the radio has any trouble with a tone change mid-TX is not known: not tested on the radio.
 
 Next: the coordinator merges #260, then this pull request (base `recall-keyed`).
+
+## Round 2 (recall-follow-2, review-277's findings; code 539effe4)
+- Rank 2 and 3, fixed in 539effe4: `Pmr171ChanUi_FreqMoved` keyed now only notes the move (its frequency, clamped).
+  `RadioManagement_ChangeFrequency` gives its word through the new `Pmr171ChanUi_MoveTaken(dial_freq, taken)`: refused
+  in the unkeying branch and by the relay rule, taken just before `MoveFactor`, and nothing during the TX switch.
+  Taken, with a channel still applied: the VFO's tones, and `SetPowerLevel` only when `vfo_own.power > ts.power_level`
+  (strictly less power); the drive factor is then held at or below its value before the call, and `MoveFactor` caps it
+  for the new frequency after. A refused move sets no tones and no power. The note clears at RX (the HERE apply has it).
+- A frequency the clamp changes after `FreqMoved` doesn't match the note, so its tones and lowering wait for RX (safe).
+- Goal 2, traced: a key-up before the RX apply waits for it. Both TX switches check `Pmr171ChanUi_KeyUpWait()` first
+  (radio_management.c: tune before its `SwitchTxRx(TRX_MODE_TX,true)`, the PTT request before `SwitchTxRx(TRX_MODE_TX,false)`;
+  the mic's PTT, CAT, VOX, keys and apps all key up through the PTT request), it is 1 while `want.set`, and the Tick's
+  apply runs at RX whether a key-up is asked or not. So no re-key with a raise or a split pending: no fix needed.
+- Tests, each failing on 8d745dd6's code (old glue and old radio_management.c; logs in the job folder):
+  - test_chanui_keyed: the stub's `SetPowerLevel` now sets `ts.tx_power_factor` from scratch (`pf_fresh`). New rows:
+    an equal-level move (no power call, factor kept), a lowering and a second keyed move (factor never raised, no second
+    call), a move the relay rule refuses (no tones, no power, then the VFO's at RX), and a re-key before the RX apply
+    (held, split on until RX, then keyed on the VFO's settings without split). The two round-1 move rows now let
+    ChangeFrequency take the move first. On 8d745dd6: 5 failed (equal 1, factor 2, refused 2); the re-key row passes
+    there, as goal 2 found.
+  - test_txmove: the cut (tools/txmove_cut.awk) now runs on through the relay rule and the move's factor. New rows: the
+    relay rule refuses (word "refused", factor kept, TX on), taken (word before `MoveFactor`), an unkeying refusal, the
+    TX switch's own call (no word). On 8d745dd6: 3 failed.
+- Runs on 539effe4: test_chanui_keyed 0 failed, test_chanui 0 failed, test_txmove 0 failed, no build warnings.
+  Not run: the full host suite, the firmware build, the radio.
+- Left for review: `UiDriver_DisplayBandForFreq`'s own `HandlePowerLevelChange` on a band change (review-277: not traced
+  whether it runs keyed) is unchanged; `SaveOwn` keyed after a move still saves `vfo_own.rx` (unreachable now).
+- Next: the coordinator's merge check of #277.
