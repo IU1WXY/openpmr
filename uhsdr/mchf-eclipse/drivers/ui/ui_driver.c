@@ -3724,9 +3724,18 @@ static void UiDriver_ChangeBand(bool is_up)
 		if(curr_band_index < (MAX_BANDS) && ts.cat_band_index == 255)
 		{
 			// Save dial, but only if we are not in "CAT mode"
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+			uint32_t own_hz = df.tune_old;
+			uint8_t own_dm = ts.dmod_mode, own_dg = ts.digital_mode;
+			Pmr171ChanUi_BandSlot(&own_hz, &own_dm, &own_dg); // review-260h 2: on a channel the VFO's own, not the channel's
+			vfo[vfo_sel].band[curr_band_index].dial_value = own_hz;
+			vfo[vfo_sel].band[curr_band_index].decod_mode = own_dm;
+			vfo[vfo_sel].band[curr_band_index].digital_mode = own_dg;
+#else
 			vfo[vfo_sel].band[curr_band_index].dial_value = df.tune_old;
 			vfo[vfo_sel].band[curr_band_index].decod_mode = ts.dmod_mode;
 			vfo[vfo_sel].band[curr_band_index].digital_mode = ts.digital_mode;
+#endif
 		}
 		else
 		{

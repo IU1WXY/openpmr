@@ -37,7 +37,7 @@ uint16_t pmr171_scan_from = 1, pmr171_scan_to = 1000, pmr171_scan_prio = 0;
 static struct chanui cui;
 static uint8_t cui_ready, cui_dirty, cui_label_shown, list_up;
 static const char *cui_note;
-static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power; uint16_t filter; } vfo_own;   /* recall-keyed-8: the VFO's own, written only while no channel is applied */
+static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power, digital, digi_lsb, band, ov; uint16_t filter; uint16_t fmem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } vfo_own;   /* recall-keyed-8: the VFO's own, written only while no channel is applied; recall-keyed-13: all a recall writes */
 static uint8_t own_kept;   /* recall-keyed-8: vfo_own taken at a scan start: the stop's apply keeps it */
 static struct scan cui_scan;
 static uint8_t sc_key, sc_mem;
@@ -173,6 +173,25 @@ static void vfo_snap(void)
     vfo_own.det = (uint8_t)ts.fm_subaudible_tone_det_select;
     vfo_own.power = ts.power_level;
     vfo_own.filter = ts.filter_path;
+    vfo_own.digital = ts.digital_mode;   /* recall-keyed-13 (review-260h 1, 3): set_cat_mode's DIGI, set_filter_path's */
+    vfo_own.digi_lsb = ts.digi_lsb;      /* memory and set_split's slot, the other VFO's on the VFO's band */
+    vfo_own.band = (uint8_t)ts.band->band_mode;
+    vfo_own.ov = is_vfo_b() ? VFO_A : VFO_B;
+    memcpy(vfo_own.fmem, ts.filter_path_mem, sizeof vfo_own.fmem);
+}
+
+/* recall-keyed-13 (review-260h 3): the VFO's mode back whole: its filter paths, DIGI codec and side. A DIGI codec the
+ * channel started is stopped under its own mode first, then the VFO's digital mode set before its mode starts it */
+static void own_mode(void)
+{
+    memcpy(ts.filter_path_mem, vfo_own.fmem, sizeof vfo_own.fmem);   /* the chain takes the VFO's path for the mode */
+    if (ts.dmod_mode == DEMOD_DIGI && (vfo_own.dmod != DEMOD_DIGI || ts.digital_mode != vfo_own.digital))
+        set_mode(vfo_own.dmod == DEMOD_DIGI ? DEMOD_USB : vfo_own.dmod, vfo_own.cw_lsb);
+    ts.digital_mode = vfo_own.digital;
+    ts.digi_lsb = vfo_own.digi_lsb;
+    set_mode(vfo_own.dmod, vfo_own.cw_lsb);
+    set_filter_path(vfo_own.filter);
+    memcpy(ts.filter_path_mem, vfo_own.fmem, sizeof vfo_own.fmem);
 }
 
 /* recall-keyed-8: every transition writes the request, set last; nothing but apply_named sets the radio from it */
@@ -296,12 +315,27 @@ int Pmr171ChanUi_SaveOwn(struct pmr171_own *o)
     const bool named = cui.on != CHANUI_ON_NONE;
     o->rx = vfo_own.rx;
     o->dmod = vfo_own.dmod;
+    o->digital = vfo_own.digital;   /* recall-keyed-13: a scan's DIGI channel moves it too */
+    o->band = vfo_own.band;
+    o->ov = vfo_own.ov;
+    o->fmem = &vfo_own.fmem[0][0];
     o->split = named ? vfo_own.split : is_splitmode();
     o->other = named ? vfo_own.other : other_vfo()->dial_value;
     o->gen = named ? vfo_own.gen : (uint32_t)ts.fm_subaudible_tone_gen_select;
     o->det = named ? vfo_own.det : (uint32_t)ts.fm_subaudible_tone_det_select;
     o->power = named ? vfo_own.power : (uint8_t)ts.power_level;
     return 1;
+}
+
+/* recall-keyed-13 (review-260h 2): a band key or the keypad's band jump stores the old band's slot: on a channel or in a
+ * scan from the VFO the VFO's own frequency, mode and digital mode in place of the live ones */
+void Pmr171ChanUi_BandSlot(uint32_t *hz, uint8_t *dmod, uint8_t *digital)
+{
+    struct pmr171_own o;
+    if (!Pmr171ChanUi_SaveOwn(&o)) return;
+    *hz = o.rx;
+    *dmod = o.dmod;
+    *digital = o.digital;
 }
 
 int Pmr171ChanUi_KeyUpWait(void) { return cui_ready && (cui.scanning || want.set || cat_mode_req != 0xFFu); }
@@ -483,13 +517,13 @@ static void apply_named(void)
         recall_body(ch);
     } else {
         if (how == W_RESTORE && (named || own_kept)) {   /* review-260g 1: a scan from the VFO moved them */
-            set_mode(vfo_own.dmod, vfo_own.cw_lsb);
-            set_filter_path(vfo_own.filter);
+            own_mode();
             df.tune_new = vfo_own.rx;
         }
         if (how == W_HERE && mode != W_NO_MODE) set_cat_mode(mode);
         if (how == W_HERE && hz) df.tune_new = hz;
-        if (named) {
+        if (named) {   /* review-260h 1: a split channel's TX out of the other VFO's slot, split on or off */
+            vfo[vfo_own.ov].band[vfo_own.band].dial_value = vfo_own.other;
             if (how == W_RESTORE) set_split(vfo_own.rx, vfo_own.split ? vfo_own.other : vfo_own.rx);
             else set_split(df.tune_new, df.tune_new);
             set_tones(vfo_own.gen, vfo_own.det);

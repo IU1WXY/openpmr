@@ -39,6 +39,7 @@ static _Bool select_of(void *ctx, uint32_t hz, txp_sel_t *sel)
 
 const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
 {
+    if (Pmr171ChanUi_Scanning()) return "Stop the scan first";   /* review-260h 6: a scan's stop would retune over a step */
     if (active)
     {
         stop_req = true;

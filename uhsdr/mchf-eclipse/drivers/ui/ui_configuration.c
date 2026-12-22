@@ -1210,6 +1210,43 @@ static uint16_t UiWriteSettingEEPROM_UInt16_Array_2_Dim(uint16_t* array_ptr, con
 }
 #endif
 
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+// ckg-save begin: cut out by firmware/Makefile for test_chanui_keyed (review-260h 5)
+// recall-keyed-12 (review-260g 1, 2): set by UiConfiguration_SaveEepromValues for its one save while a channel is
+// applied or a scan from the VFO runs: the VFO's own power, tones and split stored in place of the live ones
+static struct pmr171_own save_own;
+static bool save_own_in;
+static VfoReg other_own;
+static uint16_t own_band = MAX_BANDS;
+static vfo_name_t own_vfo;
+// recall-keyed-13 (review-260h 1, 3, 5): the save's choice. On a channel or in a scan from the VFO: the VFO's own
+// frequency and mode, its other VFO's slot on its band with its own frequency, and its filter paths; else the live ones
+static void save_pick(uint32_t *hz, uint8_t *dmod)
+{
+    save_own_in = Pmr171ChanUi_SaveOwn(&save_own) != 0;
+    own_band = MAX_BANDS;
+    if (!save_own_in)
+    {
+        return;
+    }
+    *hz = save_own.rx;
+    *dmod = save_own.dmod;
+    if (save_own.band < MAX_BANDS && RadioManagement_IsGenericBand(ts.band) == false && ts.cat_band_index == 255)
+    {
+        own_band = save_own.band;
+    }
+    own_vfo = (vfo_name_t)save_own.ov;
+    other_own = vfo[own_vfo].band[own_band < MAX_BANDS ? own_band : 0];
+    other_own.dial_value = save_own.other;
+}
+static VfoReg* save_slot(vfo_name_t v, uint16_t i) { return i == own_band && v == own_vfo ? &other_own : &vfo[v].band[i]; }
+static uint16_t save_fmem(uint16_t m, uint16_t i) { return save_own_in ? save_own.fmem[m * FILTER_PATH_MEM_MAX + i] : ts.filter_path_mem[m][i]; }
+// ckg-save end
+#define OWN_FMEM(m, i) save_fmem((m), (i))
+#else
+#define OWN_FMEM(m, i) (ts.filter_path_mem[(m)][(i)])
+#endif
+
 static uint16_t UiWriteSettingEEPROM_Filter()
 {
     uint16_t retval = HAL_OK;
@@ -1218,7 +1255,7 @@ static uint16_t UiWriteSettingEEPROM_Filter()
     {
         for (uint16_t mem_idx = 0; retval == HAL_OK && mem_idx < FILTER_PATH_MEM_MAX; mem_idx++)
         {
-            retval = UiWriteSettingEEPROM_UInt16(EEPROM_FILTER_PATH_MAP_BASE+idx*FILTER_PATH_MEM_MAX+mem_idx,ts.filter_path_mem[idx][mem_idx]);
+            retval = UiWriteSettingEEPROM_UInt16(EEPROM_FILTER_PATH_MAP_BASE+idx*FILTER_PATH_MEM_MAX+mem_idx,OWN_FMEM(idx, mem_idx));
         }
     }
     return retval;
@@ -1377,10 +1414,6 @@ uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor* ced_p
 }
 
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
-// recall-keyed-12 (review-260g 1, 2): set by UiConfiguration_SaveEepromValues for its one save while a channel is
-// applied or a scan from the VFO runs: the VFO's own power, tones and split stored in place of the live ones
-static struct pmr171_own save_own;
-static bool save_own_in;
 static uint16_t UiConfiguration_WriteOwn(const ConfigEntryDescriptor* ced_ptr)
 {
     uint8_t u8;
@@ -1389,6 +1422,7 @@ static uint16_t UiConfiguration_WriteOwn(const ConfigEntryDescriptor* ced_ptr)
     switch (ced_ptr->id)
     {
     case EEPROM_TX_POWER_LEVEL:         u8 = save_own.power; d.val_ptr = &u8; break;
+    case EEPROM_DIGI_MODE_CONF:         u8 = save_own.digital; d.val_ptr = &u8; break;   // recall-keyed-13 (review-260h 3)
     case EEPROM_FM_SUBAUDIBLE_TONE_GEN: u32 = save_own.gen; d.val_ptr = &u32; break;
     case EEPROM_FM_SUBAUDIBLE_TONE_DET: u32 = save_own.det; d.val_ptr = &u32; break;
     case EEPROM_VFO_MEM_MODE:
@@ -1718,12 +1752,7 @@ uint16_t UiConfiguration_SaveEepromValues(void)
         uint8_t dmod_mode = ts.dmod_mode;
         uint32_t tune_own = df.tune_new;
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
-        save_own_in = Pmr171ChanUi_SaveOwn(&save_own) != 0;   // recall-keyed-12: a channel or a scan: the VFO's own
-        if (save_own_in)
-        {
-            dmod_mode = save_own.dmod;
-            tune_own = save_own.rx;
-        }
+        save_pick(&tune_own, &dmod_mode);   // recall-keyed-12, 13: a channel or a scan: the VFO's own
 #endif
 #ifdef PMR171_BOARD
         (void)Pmr171ModeKey_Now();   // sb-poweroff: a side picked since the MODE key last looked is noted, so it is saved
@@ -1762,13 +1791,7 @@ uint16_t UiConfiguration_SaveEepromValues(void)
 
         // Save stored band/mode/frequency memory from RAM
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
-        // recall-keyed-12: a channel's split TX frequency sits in the other VFO's slot of this band: the VFO's own there
-        const uint16_t own_band = save_own_in && RadioManagement_IsGenericBand(ts.band) == false && ts.cat_band_index == 255
-                ? ts.band->band_mode : MAX_BANDS;
-        const vfo_name_t own_vfo = get_active_vfo() == VFO_A ? VFO_B : VFO_A;
-        VfoReg other_own = vfo[own_vfo].band[own_band < MAX_BANDS ? own_band : 0];
-        other_own.dial_value = save_own.other;
-#define OWN_SLOT(v, i) ((i) == own_band && (v) == own_vfo ? &other_own : &vfo[(v)].band[(i)])
+#define OWN_SLOT(v, i) save_slot((v), (i))   // recall-keyed-13 (review-260h 1): the other VFO's slot of the VFO's band, its own
 #else
 #define OWN_SLOT(v, i) (&vfo[(v)].band[(i)])
 #endif
@@ -1787,9 +1810,6 @@ uint16_t UiConfiguration_SaveEepromValues(void)
         {
             retval = UiConfiguration_WriteConfigEntries();
         }
-#if defined(PMR171_CAT) && defined(PMR171_BOARD)
-        save_own_in = false;
-#endif
 
 
         if (retval == HAL_OK)
@@ -1805,6 +1825,9 @@ uint16_t UiConfiguration_SaveEepromValues(void)
         {
             retval = UiWriteSettingEEPROM_Filter();
         }
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        save_own_in = false;   // recall-keyed-13: after the filter paths, which take the VFO's own too
+#endif
 
 #ifndef PMR171_BOARD // the serial EEPROM holds the stock's calibration: no writes on the PMR-171
         if(retval == HAL_OK && ts.configstore_in_use == CONFIGSTORE_IN_USE_RAMCACHE)
