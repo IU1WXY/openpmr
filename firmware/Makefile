@@ -1278,6 +1278,7 @@ test: run-banddrive
 run-banddrive: $(BDRV_T)
 	$(if $(BDRV_T),timeout 60 ./build/test_banddrive,@echo "banddrive: skipped, no $(RM_SRC) or $(UID_SRC)")
 build/test_banddrive: test/test_banddrive.c $(RM_SRC) $(UID_SRC) | build
-	awk '/^(static bool RadioManagement_SetBandPowerFactor|bool RadioManagement_SetPowerLevel|bool RadioManagement_SetPowerStep)\(/{p=1} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/bdrv_rm.c
+	awk '/^(static bool RadioManagement_SetBandPowerFactor|bool RadioManagement_SetPowerLevel|bool RadioManagement_SetPowerStep)\(/{p=1} p{print} p&&/^}/{p=0}' $(RM_SRC) \
+		| sed -E 's|(ts\.tx_power_factor[[:space:]]*[-+*/]?=[^=][^;]*);|(\1, pf_wrote());|g' > build/bdrv_rm.c   # band-drive-2: each write seen
 	awk '/^void (UiDriver_HandlePowerLevelChange|UiDriver_DisplayBandForFreq|UiAction_ChangePowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(UID_SRC) > build/bdrv_uid.c
 	$(CC) $(CFLAGS) -DPMR171_BOARD -DRM_FN='"$(abspath build/bdrv_rm.c)"' -DUID_FN='"$(abspath build/bdrv_uid.c)"' test/test_banddrive.c -o $@

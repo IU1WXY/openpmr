@@ -1,7 +1,9 @@
 /* band-drive: keyed, UiDriver_DisplayBandForFreq (ui_driver.c) redraws the band but never raises the drive factor, and
  * no other RadioManagement_SetPowerLevel call that doesn't raise the level does either (radio_management.c); the cap is
  * applied before the one write, so nothing called after it (the sidetone gain, the display) sees a higher value.
- * The four functions are cut out by the Makefile and run over the stubs below. */
+ * The functions are cut out by the Makefile and run over the stubs below; the Makefile turns each write of
+ * ts.tx_power_factor in them into (the write, pf_wrote()), so a write above the cap is seen even when a capped one
+ * follows it (band-drive-2, review-281's mutant A). */
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -55,6 +57,8 @@ static float32_t pmr171_pf_cap = -1.0f;   /* radio_management.c's (recall-follow
 static uint32_t tx_hz;
 static float32_t seen_max;   /* the highest factor anything called after the write saw */
 static int band_draws;
+static int pf_writes;    /* writes of the factor since the last key_up */
+static void pf_wrote(void) { pf_writes++; if (ts.tx_power_factor > seen_max) seen_max = ts.tx_power_factor; }
 
 /* the stock's HF rule as the stubs' rows: 20 m 0.40 at step 25, the strip above it to the next stock band the lower
  * neighbour's 0.30 (between bands, eepromcal's min), scaled by the step; VHF/UHF not the HF path */
@@ -100,8 +104,11 @@ static void key_up(uint32_t hz, uint8_t st)
     tx_hz = hz;
     ts.txrx_mode = TRX_MODE_TX;
     radioManagement_SwitchTxRx_running = true;
+    pf_writes = 0;
     RadioManagement_SetPowerLevel(RadioManagement_GetBand(hz), (power_level_t)(PMR171_POWER_STEPS - st));
+    CHECK(pf_writes == 1);   /* one write a call, and the hook is in place */
     radioManagement_SwitchTxRx_running = false;
+    pf_writes = 0;
     ts.band_effective = RadioManagement_GetBand(hz);
     seen_max = 0;
     band_draws = 0;
@@ -117,7 +124,8 @@ int main(void)
     ts.dmod_mode = DEMOD_USB;
 
     /* 1. keyed between two of the stock's bands (14.4 MHz, UHSDR's generic band), then into the nearest band
-     * (20 m): the band is redrawn, the factor stays the key-up's 0.30 at step 10, never 20 m's 0.40 */
+     * (20 m): the band is redrawn, the factor stays the key-up's 0.12 (the strip's 0.30 at step 10, kept by
+     * ChangeFrequency's MoveFactor), never 20 m's 0.16 (0.40 at step 10) */
     key_up(14400000u, 10);
     CHECK(NEAR(ts.tx_power_factor, 0.12f));
     tx_hz = 14300000u;                 /* ChangeFrequency's MoveFactor kept 0.12 */
@@ -150,7 +158,7 @@ int main(void)
     key_up(14400000u, 10);
     tx_hz = 14300000u;
     RadioManagement_SetPowerLevel(&b20, (power_level_t)(PMR171_POWER_STEPS - 10));
-    CHECK(NEAR(ts.tx_power_factor, 0.12f) && seen_max <= 0.1205f);
+    CHECK(NEAR(ts.tx_power_factor, 0.12f) && seen_max <= 0.1205f && pf_writes == 1);
 
     /* 6. keyed, a lower level (a channel's lowering, the SWR trip, txprotect's step down) whose fresh value is above
      * the capped one: 20 m's row at step 9 (0.144) above the strip's at step 10 (0.12): stays 0.12, never seen higher */
