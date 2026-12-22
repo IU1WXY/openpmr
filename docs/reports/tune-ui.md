@@ -46,3 +46,10 @@ Tests on 126de61c: test_swrsweep 88 checks, 0 failed. Build `firmware-pmr171` on
 - The fit's start-up cost on the radio (up to about 270 policy checks, each five in CW) is not measured.
 - Tests on d4b8207a: test_swrsweep 565 checks, 0 failed; test_tuner 1520 checks, 0 failed.
 - Next: the coordinator reads the firmware-pmr171 build log (below) and posts the result.
+
+## Batch carry (22 Dec 2026)
+- b49d1b3f: #27's head 4e1a59fc merged in. It holds base 3155ab50 and a newer copy of the #27 commits this branch was built on, so it was merged instead of the base first. Conflicts: the Makefile's test_swrsweep takes both sides' sources; `swrsweep.h`, `test_swrsweep.c` and the sweep glue's includes keep both sides; the sweep glue's key-up keeps the CW step and #251's Pmr171ChanUi_FreqMoved; `tuner.h` keeps tun_icon_tx and the base's tun_swr_trip_held comment; the tuner glue's key-up takes the base's rly_quiet(); `test_mainview.c` keeps icon 5 as the keyed colour and adds #233's AT check; `test_tuner.c` keeps test_rly_rows and drops a second copy of tk().
+- test_tuner_glue did not link on 16328a1c (the power-off calls Pmr171SwrSweep_PowerOff, with no stub): a stub added in the merge.
+- Tests on b49d1b3f: test_tuner 2017 checks, 0 failed; test_tuner_glue 102 checks, 0 failed; test_tune_glue 0 failed; test_swrsweep 815 checks, 0 failed; test_txprotect ok; test_mainview 0 failed. Clean against every batch member, #66 at 145b00eb included. Firmware build: queued in the coordinator's build queue after this commit, result not known yet.
+- Dry run on base 3155ab50 (22 Dec 2026): batches 2 and 3, then #260 #277 #208 #214 #66 (145b00eb) #233 #102 #35 #27 #74 (b49d1b3f), each merged on the one before: 48 in, none left out (tree 3902e2bf).
+- This push needs Aram's approval again.
