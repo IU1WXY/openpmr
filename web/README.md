@@ -30,17 +30,17 @@ The FT8 panel shows when the radio decodes FT8 and FT4 (protocol 1.2, the FT8 ca
 
 With FT8 sending on the radio (cap bit 14) a send panel shows under the list. Save the station (callsign and grid; the radio reads it back), pick even or odd slots and the audio offset, then Call CQ, Answer on a CQ or call row, or Send once (standard and nonstandard messages only; free text can't be sent). Each send is one tap and the page never sends on its own. A line shows the run, the step, the watchdog's time left and why the last one stopped; the large Stop sending button stays in reach while the panel scrolls. A refusal shows the radio's reason, as "receive-only image" from firmware with no TX. The demo radio walks a made-up QSO with X7DEMO.
 
-## JS8 (receive)
+## JS8
 
-Shown when the radio has cap bit 17. Receive only for now: sending is a later job.
+Shown when the radio has cap bit 17; Send shows with cap bit 18. A dashboard after the JS8-Tactical design (`docs/design/js8-tactical.md`, `docs/app-dashboard.md` § 4). Off a phone it fills the window under the bar and only its lists scroll; under 40rem it stays one column.
 
-- **Decode** and **Clock offset**, then **Set**, send JS8_CTL: Off, Normal (15 s slots), Fast (10 s), Turbo (6 s) or Slow (30 s), and an offset of -5000 to 5000 ms added to the radio's JS8 slot clock (held until it restarts). Picking a submode turns FT8 and FT4 off. Both need control; the line below shows what the radio holds.
-- **Messages to you**: the joined messages sent to the callsign saved on the radio (its FT8 STATION setting).
-- **Messages**: every message joined from its frames (JS8_MSG), newest first, as FROM: TO TEXT; CQs in bold, a lost frame said so.
-- **Heard**: the radio's activity, heartbeat and inbox tables (JS8_TABLE), with the time since each was heard. Asking for a table needs no control, and the page asks for one on connect, so a listen-only link gets the decodes too. **Read again** asks once more.
-- **Frames**: each slot's frames as heard (JS8_LIST), 12 characters each, with dB, DT and Hz.
+- **Radio line**: the dial, the mode, the signal (Power and SWR while sending), **Band** (the firmware's JS8 dial table, `firmware/uimodes/uimodes.c`), **Speed** and **Offset**, then **Set**, send JS8_CTL: Off, Normal (15 s slots), Fast (10 s), Turbo (6 s) or Slow (30 s), and an offset of -5000 to 5000 ms added to the radio's JS8 slot clock (held until it restarts). Picking a speed turns FT8 and FT4 off. These need control. The slot timer shows the time into the slot, and **AUTO** shows while automatic replies are on.
+- **Heard**: each station heard, newest first, with SNR, grid, the time since it was last heard and its status: a dot with its word (green, amber, red or none), from the latest `#CHECKIN` or `#SITREP` `S:` it sent (EMERG or RED red, NEED or AMBER amber, GOOD or GREEN green, as JS8-Tactical reads them). It fills from the messages and from the radio's activity table (JS8_TABLE), which the page asks for on connect; **Read radio** asks again. A tap on a station puts its call in To.
+- **Traffic**: the joined messages (JS8_MSG), oldest at the top, with tabs for all, each @group heard (not @HB), each #tag, **Band activity** (each slot's frames, JS8_LIST, 12 characters each, with dB, DT and Hz) and **Inbox** (the radio's inbox table). A message to your callsign (its FT8 STATION setting) is marked "to you"; CQs show in green. A message with a lost frame is marked incomplete, with **Ask again (AGN?)**, which sends `<CALL> AGN?` to its sender.
+- **Send**: **To** and **Send as**, chosen per group (JS8-Tactical by default; CommStat and JS8Spotter lines come with the js8-codec job), the message and **Send**. **Heartbeat** and **CQ** send at once. **SNR?**, **Check-in**, **SITREP** and **Position** put their line in the message to check first (`SNR?`, `#CHECKIN S:GOOD L:<grid> N:`, `#SITREP S:GREEN L:<grid> N:`, `#POSREP L:<grid>`); Send sends it after To. **Auto replies** are off on each connect. Every send needs control; **Stop** needs none.
+- **Waterfall**: 0 to 3000 Hz of audio cut from the radio's spectrum; a click sets the send offset.
 
-The demo radio has the cap: with a submode set it makes up one message a slot (a heartbeat, a CQ or a directed message) with callsigns X1DEMO to X6FAKE, which no country issues, and keeps the tables from them. The code is `js8.js` (the lists and session calls) and `js8-ui.js` (the panel); `test/js8.test.js` checks the payloads, the lists and the demo.
+The demo radio has the cap: with a speed set it makes up one message a slot (a heartbeat, a CQ or a directed message) with callsigns X1DEMO to X6FAKE, which no country issues, and keeps the tables from them. The code is `js8.js` (the lists and session calls) and `js8-ui.js` (the dashboard); `test/js8.test.js` checks the payloads, the lists and the demo, and `test/js8-dash.test.js` the dashboard.
 
 ## NavTex, DSC and Hell
 
