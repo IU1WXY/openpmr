@@ -1120,8 +1120,10 @@ static void ui_scene(const char* s)
                     if (sim_n_chan_import != 1) sw_fail(ST_R_CHAN_IMPORT, "import: not done on the second press");
                 }
             }
-            if (!strcmp(s, "setwalk"))   /* settings-app-fix: every group and each of its rows one turn at a time (every page and
-            {                              * its scroll), then back to the groups; the covered, band and lost-text checks span it all */
+            /* settings-app-fix: every group and each of its rows one turn at a time (every page and
+             * its scroll), then back to the groups; the covered, band and lost-text checks span it all */
+            if (!strcmp(s, "setwalk"))
+            {
                 Pmr171UiApps_Key(UK_TURN, false, -(int)ST_GROUPS);
                 for (unsigned g = 0; g < ST_GROUPS; g++)
                 {
