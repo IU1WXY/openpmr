@@ -18,7 +18,7 @@ Branch `dash-frame` from master `1c40d33c`, brief `dash-frame` (22 Dec 2026), de
 
 ## Tests (on `b04db9a1`, run under nice with a merge check running elsewhere, load about 30 to 45)
 - `web/test` (all 47 files, light): 341 of 341 pass.
-- `tools/layout-check.js`, full run: 280 cases in 20 views, 4 known failures (the front panel keys on a phone), 6 new: three file buttons in Channels (Import CSV, Import repeater list, Restore) are 42 px tall with touch at 1280x800 and 820x1180. My 44 px rule for `label.button-like` does not reach them; the rule that holds them at 42 px is not known yet. Every other check passed at every size: no page scroll either way, Hold to transmit in view and uncovered, no panel wider inside, the demo connected and control held.
+- `tools/layout-check.js`, full run on 351c5308: 280 cases in 20 views, only the 4 known failures (the front panel keys on a phone). The three Channels file buttons (Import CSV, Import repeater list, Restore) were held at 42 px under touch by `#channels .button-like { min-height: 40px }` (`web/index.html:161`, an id outranks the touch rule's classes); `#channels .button-like` is now in the `(pointer: coarse)` rule only, so a mouse sees no change.
 - `tools/web-smoke.js`, run twice: 1 failure both times, "the radio's menu reads into the Settings view": the check expects 48 rows, the demo gives 68 ("Read 68 settings in 7 groups"). This job changed no settings or demo code; whether master fails the same way is not known (not run on master).
 
 ## What I saw (shot at 1366x768, light, Receive, demo)
@@ -30,5 +30,5 @@ Branch `dash-frame` from master `1c40d33c`, brief `dash-frame` (22 Dec 2026), de
 - The touch rules are in one `(min-width: 40.0625rem) and (pointer: coarse)` block at the end of the style sheet.
 
 ## Next
-- Find the rule holding the Channels file buttons at 42 px under touch and lift it to 44 px; rerun `node tools/layout-check.js --size 1280x800,820x1180`.
+- Job 2, `dash-screen` (branch `dash-screen`, from this one): the virtual screen in the strip's grid area.
 - Update `tools/web-smoke.js`'s 48 to the demo's settings count once master is checked (owner of that check: whoever changed the demo's settings).
