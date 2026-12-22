@@ -159,6 +159,32 @@ test('fix-214-lo-2: a restored value outside the live range is sent clamped and 
   assert.deepEqual([q.changes.map(c => [c.value, c.clamped]), q.clamped.length], [[[20, null]], 0]);
 });
 
+test('fix-344-3: Tune power\'s choices start at the reported lowest; each sends its own value and names its own', async () => {
+  // the radio's names: value v is "30 - v", 30 "as TX power"; SET_DESC sends those of the live range, lowest first
+  const name = v => v === 30 ? 'as TX power' : String(30 - v);
+  for (const lo of [5, 0]) {   // in FM on a top-30 board, and outside FM
+    const st = new S.Settings(), item = 0x4000 + 313, names = [];
+    for (let v = lo; v <= 30; v++) names.push(name(v));
+    st.items = [{ kind: 0, item: 0xD004, parent: 0, label: 'TX' },
+      { kind: 1, item, parent: 0xD004, label: 'Tune power', tx: true, desc: { choices: names, step: 1, unit: '', help: '' },
+        value: { item, min: lo, max: 30, value: 10, text: name(10) } }];
+    st.byId = new Map(st.items.map(i => [i.item, i]));
+    const c = st.controlOf(st.byId.get(item));
+    assert.equal(c.kind, 'select');
+    assert.deepEqual(c.options.map(o => [o.value, o.text]), names.map((t, n) => [lo + n, name(lo + n)]), `lowest ${lo}: each choice its own value`);
+    assert.equal(c.options.find(o => o.value === 10).text, '20', `lowest ${lo}: a stored 10 shows as 20`);
+    const sent = [];
+    const session = { request: async (t, f) => { if (t === O.T.SET_VALUE) sent.push(f.value); throw { code: O.Err.BAD_VALUE }; } };
+    for (const o of c.options) {
+      const r = await st.change(session, item, o.value, 'set');
+      assert.ok(r.sent, `lowest ${lo}: ${o.text} sent`);
+      assert.equal(name(sent[sent.length - 1]), o.text, `lowest ${lo}: picking ${o.text} sends its own value`);
+    }
+    const p = st.plan([{ item, label: 'TX / Tune power', value: 0, text: '0' }]);
+    assert.deepEqual(p.clamped.map(x => x.to), lo === 5 ? ['25'] : [], `lowest ${lo}: a saved 0 is clamped to ${name(lo)}`);
+  }
+});
+
 test('CW paces by the radio\'s queue, and clear cancels it', async () => {
   const sent = [];
   const q = new Sender(w => { sent.push(w); return true; });
