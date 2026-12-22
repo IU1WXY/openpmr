@@ -142,6 +142,8 @@ static void rly_step(int allowed)
     rly.known = tun_rly_all(rly.map);
     rly.hold = 0;
 #else
+    if (!expander_relay_rows(&pmr171_expanders) && Pmr171Codec_BusFree())   /* relay-follow (#255 review, 1): rows */
+        (void)expander_relay_restart(&pmr171_expanders);   /* 5, 6 not started (a start-up NACK): again each tick */
     if (pmr171_expanders.rest_due && Pmr171Codec_BusFree())   /* relay-rest: a NACKed rest write, again each tick */
         (void)expander_relay_rest(&pmr171_expanders);
     const exp_relay_wiring_t *w = wiring();
@@ -232,6 +234,8 @@ int Pmr171Tuner_KeyGate(void)
      * (split's TX VFO, XIT, the CW offset: tx_hz) on the TX switch's V/UHF path passes it.  No path: not V/UHF */
     const _Bool vu = Pmr171TxSwitch_VuPath(tx_hz()) != 0;
 #ifdef PMR171_TUNER_RELAYS
+    if (!expander_relay_rows(&pmr171_expanders) && Pmr171Codec_BusFree())   /* relay-follow (#255 review, 1): rows 5, */
+        (void)expander_relay_restart(&pmr171_expanders);   /* 6 started again, so a V/UHF key-up's step 4 can write */
     if (pmr171_expanders.rest_due && Pmr171Codec_BusFree())   /* relay-rest: the key-up check writes rest again */
         (void)expander_relay_rest(&pmr171_expanders);
     const tun_rly_gate_in_t gin = { .inited = inited != 0, .rest_due = pmr171_expanders.rest_due != 0,

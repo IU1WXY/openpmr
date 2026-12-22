@@ -290,6 +290,13 @@ int expander_relays_set(const expander_t *ex)
     return ex && ex->relays_set && (ex->started & both) == both;
 }
 
+/* See expander.h. */
+int expander_relay_rows(const expander_t *ex)
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    return ex && (ex->started & both) == both;
+}
+
 uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus)
 {
     return expander_start_ms(ex, bus, 0);

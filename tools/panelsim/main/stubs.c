@@ -485,6 +485,11 @@ expander_status_t expander_relay_restart(expander_t *ex)   /* relay-gate-2: the 
     if (!sim_i2c_fail) ex->started |= both;
     return (ex->started & both) == both ? EXP_OK : EXP_IO;
 }
+int expander_relay_rows(const expander_t *ex)   /* relay-follow: expander.c's */
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    return ex && (ex->started & both) == both;
+}
 #endif
 uint16_t expander_output(const expander_t *ex, unsigned n) { return n < 16u ? sim_exp_out[n] : 0u; }
 int expander_relays_set(const expander_t *ex)   /* fix-26-7: expander.c's, the start-up sequence's flag as a scene sets it */

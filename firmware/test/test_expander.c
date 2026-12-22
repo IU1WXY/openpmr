@@ -444,10 +444,12 @@ static void test_relay_gate2(void)
     sim_reset(1);
     devs[5].nack = -1;
     CHECK(expander_start_ms(&ex, &bus, log_wait) == 1u << EXP_ROW_STROBE && ex.started == (0xFF & ~(1u << EXP_ROW_STROBE)));
+    CHECK(!expander_relay_rows(&ex));   /* relay-follow */
     CHECK(!ex.relays_set && expander_relay_pulse(&ex, PMRW, 2, 0xA, log_wait) == EXP_NOT_STARTED);
     CHECK(expander_relay_restart(&ex) == EXP_IO && !(ex.started & 1u << EXP_ROW_STROBE));
     devs[5].nack = 0;
     CHECK(expander_relay_restart(&ex) == EXP_OK && ex.started == 0xFF && !ex.relays_set);
+    CHECK(expander_relay_rows(&ex));   /* relay-follow */
     CHECK(r16(&devs[5], 2) == expander_output(&ex, 5) && r16(&devs[5], 6) == expander_startup[5].config);
     CHECK(expander_relay_pulse(&ex, PMRW, 2, 0xA, log_wait) == EXP_OK && r16(&devs[5], 2) == expander_output(&ex, 5));
     CHECK(expander_relay_restart(&ex) == EXP_OK);

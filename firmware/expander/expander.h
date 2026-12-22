@@ -138,6 +138,10 @@ expander_status_t expander_relay_rest(expander_t *ex);
  * relay start-up, fix-26-6) are started again: the shadow (never written since, put() refuses a row not
  * started), the polarity and the config.  No relay pulse.  EXP_OK when both rows have started. */
 expander_status_t expander_relay_restart(expander_t *ex);
+/* relay-follow (#255 review, follow-up 1): 1 when rows 5 and 6 have started.  The tuner tick and the key-up
+ * check call expander_relay_restart while it is 0, so a start-up NACK doesn't leave every key-up (V/UHF too)
+ * failing its step 4 until an HF key-up's retry round. */
+int expander_relay_rows(const expander_t *ex);
 
 /* Output bits under mask take value's bits; the others keep the shadow. */
 expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value);
