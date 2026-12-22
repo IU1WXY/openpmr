@@ -39,6 +39,17 @@ Once merged, their codes fall under Note: #251's 64 (its key-up refusal, and its
 The "before" run built the new test over master's glue and radio_management.c (Makefile variables `TXRG_SRC` and `RM_SRC`). The runs were made on the working tree, then committed with no change; they were not re-run on the commit because /home fell to 974 MB free (under the 1 GB limit).
 `test_txrefuse_glue.c` gained only a stub for `CwGen_AbortSending`; no assertion changed. Dependencies added: none.
 
+## TX integration review 2: M1 and L1 (refusal-ends-tune, 22 Dec 2026)
+
+- M1, the SWR sweep: not real. sws_tick keys from PH_KEY into PH_SETTLE; the glue asks RadioManagement_Tune(true)
+  once, and a refusal leaves `keyed` false, so the next tick stops the sweep (SWS_STOP_UNKEYED; a txprotect
+  refusal SWS_STOP_PROTECT). New test 94c7c8a89 (test_swrsweep: a refused key-up, asked once, stopped) passes
+  on the sweep as it is. The tuner's tune did ask again: fixed on #233 (2533b7b92), which needs nothing here.
+- L1: Note's header (6e642e70c) now lists what passes there and what doesn't (the keyed move's refusal, the
+  pre-checks of the TUNE key, the Bluetooth mic, the link and A-CALL), so each refusal keeps its one code.
+  A comment only: no test.
+- Firmware build on 6e642e70c (tools/build-uhsdr.sh firmware-pmr171): rc=0, errors=0, warnings=36. test_swrsweep on 94c7c8a89: 66 checks, 0 failed.
+
 ## Not done
 
 - Firmware build not run: /home under 1 GB free, and another job's `build-uhsdr.sh firmware-pmr171` was running. Next: in this branch's worktree, `tools/build-uhsdr.sh firmware-pmr171`.
