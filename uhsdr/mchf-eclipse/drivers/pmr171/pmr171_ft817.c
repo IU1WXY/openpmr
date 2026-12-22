@@ -43,6 +43,10 @@ static uint8_t ft817_key_port;
 static volatile uint32_t ft817_put_n;
 static uint32_t ft817_key_at;
 static bool ft817_key_rts;           /* the key-up came with the virtual RTS PTT pressed */
+/* cat-unkey-2 (Aram's notes 4 and 5 on #216): ft817_put_n at the last USB DTR fall, live until
+ * the driver has taken every byte before it */
+static volatile uint32_t ft817_fall_n;
+static volatile bool ft817_fell;
 int Ft817Cat_AddDataOn(uint8_t c, uint8_t port)
 {
     /* the USB interrupt and the main loop (serial) both add: the tag and the byte go in as one,
@@ -81,6 +85,26 @@ uint32_t Ft817Cat_PutCount(void)
 {
     return ft817_put_n;
 }
+/* the USB interrupt: DTR fell */
+void Ft817Cat_NoteFall(void)
+{
+    ft817_fall_n = ft817_put_n;
+    ft817_fell = true;
+}
+/* main loop: the live fall's count; retired once the driver has taken every byte before it, so
+ * the check after this is its last (no sentinel count, so the counts may wrap) */
+bool Ft817Cat_TakeFall(uint32_t *fall)
+{
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    const bool live = ft817_fell;
+    *fall = ft817_fall_n;
+    const uint32_t taken = ft817_put_n - (uint32_t)((cat_head - cat_tail + CAT_BUFFER_SIZE) % CAT_BUFFER_SIZE);
+    if (live && (int32_t)(taken - *fall) >= 0)
+        ft817_fell = false;
+    __set_PRIMASK(primask);
+    return live;
+}
 uint32_t Ft817Cat_KeyAt(void)
 {
     return ft817_key_at;
@@ -108,7 +132,9 @@ uint32_t Ft817Cat_Room(void)
 /* bye-simple (review-264b N1): one link's cut command goes: its bytes past its own last whole
  * 5-byte command, counted over that link's bytes alone (review-264d Low: 2 bytes of another link
  * ahead no longer cut a whole command). Whole commands and the other links' bytes stay, in order.
- * The main loop, as the driver that takes them. */
+ * The main loop, as the driver that takes them. cat-unkey-2 (Aram's note 5 on #216): the dropped
+ * bytes count as never put (ft817_put_n and the fall's count renumbered), so a kept command's
+ * count, taken as ft817_put_n less the bytes behind it, stays on its side of the fall. */
 void Ft817Cat_DropPort(uint8_t port)
 {
     const uint32_t primask = __get_PRIMASK();
@@ -119,15 +145,22 @@ void Ft817Cat_DropPort(uint8_t port)
         mine += ft817_tag[(cat_tail + k) % CAT_BUFFER_SIZE] == port;
     const int32_t keep = mine - mine % 5;
     int32_t w = cat_tail, seen = 0;
+    uint32_t gone = 0, before_fall = 0;
     for (int32_t k = 0; k < used; k++) {
         const int32_t r = (cat_tail + k) % CAT_BUFFER_SIZE;
-        if (ft817_tag[r] == port && seen++ >= keep)
+        if (ft817_tag[r] == port && seen++ >= keep) {
+            const uint32_t n = ft817_put_n - (uint32_t)used + (uint32_t)k + 1u;   /* its count */
+            gone++;
+            before_fall += (int32_t)(ft817_fall_n - n) >= 0;
             continue;
+        }
         cat_buffer[w] = cat_buffer[r];
         ft817_tag[w] = ft817_tag[r];
         w = (w + 1) % CAT_BUFFER_SIZE;
     }
     cat_head = w;
+    ft817_put_n -= gone;
+    ft817_fall_n -= before_fall;
     __set_PRIMASK(primask);
 }
 #endif

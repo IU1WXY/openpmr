@@ -55,7 +55,8 @@ int        Ft817Cat_AddDataOn(uint8_t c, uint8_t port);   /* pmr171_ft817.c: the
 uint32_t   Ft817Cat_Room(void);                          /* pmr171_ft817.c: free bytes in its buffer */
 void       Ft817Cat_DropPort(uint8_t port);              /* pmr171_ft817.c: a link's bytes not yet taken */
 uint8_t    Ft817Cat_KeyPort(void);                       /* the link of the command that keyed */
-uint32_t   Ft817Cat_PutCount(void);                      /* cat-unkey: bytes put in its buffer */
+void       Ft817Cat_NoteFall(void);                      /* cat-unkey: USB DTR fell (the USB interrupt) */
+bool       Ft817Cat_TakeFall(uint32_t *fall);            /* the live fall's count; retired once passed */
 uint32_t   Ft817Cat_KeyAt(void);                         /* that count up to the command that keyed */
 bool       Ft817Cat_KeyRts(void);                        /* the key-up was the virtual RTS PTT's */
 void       Ft817Cat_HandleProtocol(void);
@@ -92,8 +93,10 @@ static enum cat_iface ft817_ptt_iface; /* the link the FT-817 driver's key-up ca
  * runs with DTR low keys as before. Not in CW, where DTR is the CW key (cw_gen.c:699). */
 static volatile uint32_t rx_in;                        /* bytes put in rx_buf (USB interrupt) */
 static uint32_t rx_out;                                /* bytes the main loop took from rx_buf */
-static volatile uint32_t cat_fall_at = UINT32_MAX;     /* rx_in at the last DTR fall */
-static volatile uint32_t ft817_fall_at = UINT32_MAX;   /* Ft817Cat_PutCount() then */
+static volatile uint32_t cat_fall_at;                  /* rx_in at the last DTR fall */
+/* cat-unkey-2 (Aram's note 4 on #216): a fall is live until the main loop has taken every byte
+ * before it and checked the key-up; no sentinel count, so the counts may wrap */
+static volatile bool cat_fell;
 static volatile bool usb_dtr;                          /* the last line-state request's DTR */
 static uint32_t cat_ptt_at;                            /* rx_out when our USB key-up was asked */
 
@@ -1176,7 +1179,8 @@ void Pmr171Cat_UsbLines(uint16_t wValue)
     const bool dtr = (wValue & 1u) != 0;
     if (usb_dtr && !dtr) {
         cat_fall_at = rx_in;
-        ft817_fall_at = Ft817Cat_PutCount();
+        cat_fell = true;
+        Ft817Cat_NoteFall();
     }
     usb_dtr = dtr;
 }
@@ -1185,15 +1189,32 @@ void Pmr171Cat_UsbLines(uint16_t wValue)
  * own unkey does (cat_link_gone). Each path is checked after its own pass over its bytes, so a
  * new program's PTT-on queued behind the fall counts first. The virtual RTS PTT's key-up is the
  * RTS rule's to end: DTR falling unkeys it there (rtsrule.h). */
+/* cat-unkey-2: the live fall's rx_in, read with the interrupt masked; once the main loop has
+ * taken every byte before it, the check after this ends what it ends and the fall is retired:
+ * a later key-up needs later bytes */
+static int cat_fall_take(uint32_t *fall)
+{
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    const int live = cat_fell;
+    *fall = cat_fall_at;
+    if (live && (int32_t)(rx_out - *fall) >= 0)
+        cat_fell = false;
+    __set_PRIMASK(primask);
+    return live;
+}
+
 static void cat_dtr_gone(bool ft817)
 {
     if (ts.dmod_mode == DEMOD_CW)
         return;
+    uint32_t fall;
     if (!ft817) {
-        if (cat_ptt_active && cat_ptt_iface == CAT_IF_USB && (int32_t)(cat_fall_at - cat_ptt_at) >= 0)
+        if (cat_fall_take(&fall) && cat_ptt_active && cat_ptt_iface == CAT_IF_USB
+            && (int32_t)(fall - cat_ptt_at) >= 0)
             glue_set_ptt(false);
-    } else if (Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB && !Ft817Cat_KeyRts()
-        && (int32_t)(ft817_fall_at - Ft817Cat_KeyAt()) >= 0) {
+    } else if (Ft817Cat_TakeFall(&fall) && Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB
+        && !Ft817Cat_KeyRts() && (int32_t)(fall - Ft817Cat_KeyAt()) >= 0) {
         Ft817Cat_DropPtt();                     /* CatDriver_CatEnableTX(false) in cat_driver.c */
         RadioManagement_Request_TxOff();
     }
@@ -1207,10 +1228,17 @@ static void cat_usb_service(void)
     in = true;
     if (CatDriver_GetInterfaceState() == CAT_DISCONNECTED) {
         if (was_connected) {
+            /* cat-unkey-2 (Aram's notes 2 and 3 on #216): the ring and its count emptied as one,
+             * so a packet of the next connection can't land between them; DTR forgotten with
+             * the link, as the open protocol's op_dtr */
+            const uint32_t primask = __get_PRIMASK();
+            __disable_irq();
             rx_tail = rx_head;
             rx_out = rx_in;
-            cat_parser_init(&ctx.parser[CAT_IF_USB]);
             pmr_open = false;
+            usb_dtr = false;
+            __set_PRIMASK(primask);
+            cat_parser_init(&ctx.parser[CAT_IF_USB]);
             was_connected = false;
         }
         /* every pass, not the edge only: a USB PTT-on still queued can key after the edge,
@@ -1220,7 +1248,8 @@ static void cat_usb_service(void)
         uint8_t chunk[64];
         size_t n = 0;
         const bool grew = rx_tail != rx_head;
-        /* cat-unkey: the bytes up to here, and the last fall: a later fall comes after them all */
+        /* cat-unkey: the bytes up to here, and the last fall: a later fall comes after them all
+         * (a retired fall only splits a chunk) */
         const uint32_t head = rx_head, fall = cat_fall_at;
         was_connected = true;
         while (rx_tail != head) {
