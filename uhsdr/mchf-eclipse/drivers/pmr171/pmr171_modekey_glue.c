@@ -24,7 +24,10 @@
 _Static_assert(UK_ID_MODE_KEYS == EEPROM_PMR171_MODE_KEYS, "the MODE key's id");
 _Static_assert(PMR171_MODE_KEYS_DEF == UK_MODE_KEYS_DEF && PMR171_MODE_KEYS_ALL == UK_MODE_KEYS_ALL, "the press list's bits");
 
-static uint8_t sb_mem[UK_MODES];           /* sideband-free: each mode's last sideband (uk_sb_*), RAM only */
+static uint8_t sb_mem[UK_MODES];           /* sideband-free: each mode's last sideband (uk_sb_*) */
+uint16_t pmr171_sb_keep[PMR171_SB_KEEP_IDS];   /* sb-poweroff: sb_mem saved with the settings (992-994, uk_sb_keep) */
+_Static_assert(UK_SB_KEEP_IDS == PMR171_SB_KEEP_IDS && EEPROM_PMR171_SB_KEEP + PMR171_SB_KEEP_IDS <= EEPROM_FIRST_UNUSED,
+               "the kept sidebands' store ids");
 static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV on its start side, not a pick (the table's LSB at 3845,
                                                    * 3735, 7171 kHz, USB elsewhere, until the user's first pick);
                                                    * UK_MODES none */
@@ -90,6 +93,7 @@ unsigned Pmr171ModeKey_Now(void)
     if (lsb >= 0 && !(h == sb_auto && lsb == sb_auto_lsb))
     {   /* a flip by any way in (STATE_SET, CAT, UHSDR's menu) is the mode's pick; SSTV's start side isn't one */
         uk_sb_note(sb_mem, h, lsb);
+        uk_sb_keep(pmr171_sb_keep, sb_mem);   /* sb-poweroff: and saved at power off */
         sb_auto = UK_MODES;
     }
     return h;
@@ -112,16 +116,28 @@ static int sb_now(unsigned h)
 static void sb_start(unsigned m)
 {
     const int k = uk_sb_kind(m);
-    if (k == UK_SB_DIGI) ts.digi_lsb = (uint8_t)uk_sb_pick(sb_mem, m);   /* RTTY, PSK (RTTY's polarity follows it) */
+    if (k == UK_SB_DIGI) ts.digi_lsb = (uint8_t)uk_sb_pick(sb_mem, m);   /* RTTY, PSK, plain DIGI, FreeDV (RTTY's polarity follows it) */
     if (m == UK_MD_CW) ts.cw_lsb = false;   /* sideband-free round 5: CW has one side, the upper */
 }
 
-/* sideband-free (#72, round 7): RTTY and PSK share ts.digi_lsb, so a way into DIGI that changes ts.digital_mode
+/* sideband-free (#72, round 7): RTTY and PSK (sb-digi: plain DIGI and FreeDV too) share ts.digi_lsb, so a way into DIGI that changes ts.digital_mode
  * (the A/B swap, a band change, UHSDR's digital mode box) sets the side to the new mode's own pick, USB until one */
 void Pmr171ModeKey_DigiStart(void)
 {
     if (ts.digital_mode == DigitalMode_RTTY) sb_start(UK_MD_RTTY);
     else if (ts.digital_mode == DigitalMode_BPSK) sb_start(UK_MD_PSK);
+    else if (ts.digital_mode == DigitalMode_None) sb_start(UK_MD_DIGI);   /* sb-digi: plain DIGI's own pick */
+#ifdef USE_FREEDV
+    else if (ts.digital_mode == DigitalMode_FreeDV) sb_start(UK_MD_FDV);
+#endif
+}
+
+/* sb-poweroff: after the settings load (UiConfiguration_LoadEepromValues), the picks saved at power off back in
+ * sb_mem, and a start in DIGI (RTTY, PSK, plain DIGI, FreeDV) on its own pick: USB when none is saved (a new store, a settings reset) */
+void Pmr171ModeKey_SbLoad(void)
+{
+    uk_sb_restore(sb_mem, pmr171_sb_keep);
+    if (ts.dmod_mode == DEMOD_DIGI) Pmr171ModeKey_DigiStart();
 }
 
 /* sideband-free part 3: mode was flipped to side flip (1 LSB, 0 USB), written where UHSDR keeps it; the demod to set */
@@ -157,6 +173,7 @@ static int mk_set(unsigned m)
     if (flip >= 0)
     {   /* sideband-free: LSB or USB picked in a mode that keeps itself: the sideband flips, mode and dial stay */
         uk_sb_note(sb_mem, was, flip);
+        uk_sb_keep(pmr171_sb_keep, sb_mem);   /* sb-poweroff */
         sb_auto = UK_MODES;
         UiDriver_SetDemodMode(sb_set(was, flip));
         return 1;
@@ -205,7 +222,7 @@ static int mk_set(unsigned m)
     }
     Pmr171Ft8_SetMode(uk_mode_523(m, last_ft, last_js));
     pmr171_decoder = uk_mode_dec(m, d.hz ? d.hz : hz);   /* 0 stops the one running */
-    sb_start(m);   /* RTTY, PSK: the user's last side, USB until the first pick; CW: its one side */
+    sb_start(m);   /* RTTY, PSK, plain DIGI, FreeDV: the user's last side, USB until the first pick; CW: its one side */
     if (dm == DEMOD_DIGI)
     {
         if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode != dig)

@@ -6,6 +6,7 @@
 #include <string.h>
 #include "uikeys.h"
 #include "txpolicy.h"
+#include "txprotect.h"
 #include "rxpanel.h"
 #include "cwpanel.h"
 #include "keys.h"
@@ -42,7 +43,7 @@ static const struct { unsigned key; uint8_t s, sp, l, lp, ltx; } want[] = {
 static void test_keys_ind(void)
 {
     static const struct { const char *label; unsigned ctl; unsigned key; int lo, hi, def; } want[] = {
-        {"Watt protection", UK_SET_WATT, 673, 1, 50, 21}, {"TX range", UK_SET_TX_RANGE, 490, 0, 2, 0},   /* watt-protect: one watt row */
+        {"Watt protection", UK_SET_WATT, 673, 1, 50, 20}, {"TX range", UK_SET_TX_RANGE, 490, 0, 2, 0},   /* watt-protect: one watt row */
         {"Tune power", UK_SET_TUNE_PWR, 313, 0, 25, 25} };   /* settings.c's Transmit rows */
     const uk_panel_t *pp = uk_panel(UK_P_PA);
     CHECK(pp != NULL && pp->nrows == 4 && pp->row[0].src == UK_SRC_PWR);
@@ -51,6 +52,7 @@ static void test_keys_ind(void)
         CHECK(r->label != NULL && strcmp(r->label, want[i].label) == 0 && r->src == UK_SRC_SET && r->ctl == want[i].ctl
               && uk_set_key(r->ctl) == want[i].key && r->lo == want[i].lo && r->hi == want[i].hi && r->def == want[i].def);
     }
+    CHECK(pp != NULL && pp->row[1].def == 20 && pp->row[1].def == TXPR_WATT_HF_DEFAULT);
     char t[24];
     uk_row_text(&pp->row[1], 21, t, sizeof t); CHECK(strcmp(t, "21 W") == 0);
     uk_row_text(&pp->row[2], 2, t, sizeof t); CHECK(strcmp(t, "wide open") == 0);
@@ -1224,7 +1226,7 @@ static void bw_knob_tests(void)
 static void test_sideband3(void)
 {
     static const struct { uint8_t m; int kind; } t[] = {
-        { UK_MD_RTTY, UK_SB_DIGI }, { UK_MD_PSK, UK_SB_DIGI },
+        { UK_MD_RTTY, UK_SB_DIGI }, { UK_MD_PSK, UK_SB_DIGI }, { UK_MD_DIGI, UK_SB_DIGI }, { UK_MD_FDV, UK_SB_DIGI },
         { UK_MD_NAVTEX, UK_SB_DMOD }, { UK_MD_DSC, UK_SB_DMOD }, { UK_MD_HELL, UK_SB_DMOD },
         { UK_MD_SSTV, UK_SB_DMOD }, { UK_MD_WEFAX, UK_SB_DMOD }, { UK_MD_FT8, UK_SB_DMOD } };
     uint8_t mem[UK_MODES];
@@ -1240,12 +1242,29 @@ static void test_sideband3(void)
         uk_sb_note(mem, m, 0);
         CHECK(uk_sb_pick(mem, m) == 0 && mem[m] == 1u);
     }
-    /* no side: CW (its own mode, round 5), AM, FM, APRS (FM audio), DIGI, FreeDV, plain LSB and USB */
-    static const uint8_t none[] = { UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_APRS, UK_MD_DIGI, UK_MD_FDV, UK_MD_LSB, UK_MD_USB };
+    /* no side: CW (its own mode, round 5), AM, FM, APRS (FM audio), plain LSB and USB (sb-digi: DIGI and FreeDV
+     * have one now, above) */
+    static const uint8_t none[] = { UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_APRS, UK_MD_LSB, UK_MD_USB };
     for (unsigned k = 0; k < sizeof none; k++) {
         CHECK(uk_sb_kind(none[k]) == UK_SB_NONE && uk_sb_flip(none[k], 0, UK_MD_LSB) == -1);
         uk_sb_note(mem, none[k], 1);
         CHECK(mem[none[k]] == 0);
+    }
+    /* sb-digi: plain DIGI's and FreeDV's picks are packed with the rest and come back; an empty store: none (USB) */
+    {
+        uint16_t keep[UK_SB_KEEP_IDS];
+        uint8_t back[UK_MODES];
+        memset(mem, 0, sizeof mem);
+        uk_sb_note(mem, UK_MD_DIGI, 1); uk_sb_note(mem, UK_MD_FDV, 1); uk_sb_note(mem, UK_MD_RTTY, 0);
+        uk_sb_keep(keep, mem); memset(back, 0, sizeof back); uk_sb_restore(back, keep);
+        CHECK(memcmp(back, mem, sizeof mem) == 0 && uk_sb_pick(back, UK_MD_DIGI) && uk_sb_pick(back, UK_MD_FDV));
+        CHECK(!uk_sb_pick(back, UK_MD_RTTY) && back[UK_MD_RTTY] == 1u);
+        memset(keep, 0, sizeof keep); uk_sb_restore(back, keep);
+        CHECK(back[UK_MD_DIGI] == 0 && back[UK_MD_FDV] == 0 && !uk_sb_pick(back, UK_MD_DIGI) && !uk_sb_pick(back, UK_MD_FDV));
+        for (unsigned i = 0; i < UK_SB_KEEP_IDS; i++) keep[i] = 0xaaaau;   /* every pair LSB */
+        uk_sb_restore(back, keep);
+        CHECK(back[UK_MD_DIGI] == 2u && back[UK_MD_FDV] == 2u);
+        CHECK(back[UK_MD_CW] == 0 && back[UK_MD_AM] == 0 && back[UK_MD_FM] == 0 && back[UK_MD_APRS] == 0);
     }
     /* the decoders on LSB stay the decoder heard */
     CHECK(uk_mode_heard(UK_MD_LSB, 0, 1) == UK_MD_NAVTEX && uk_mode_heard(UK_MD_LSB, 0, 4) == UK_MD_HELL);
