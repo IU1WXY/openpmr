@@ -9,7 +9,9 @@
 #define PMR171_TXREFUSE_GLUE_H
 #include <stdint.h>
 #include "txrefuse.h"
-/* Any context, an interrupt too: only records the reason. */
+/* Any context, an interrupt too: records the reason, and (refusal-ends-send) ends a queued send, the
+ * CW text, a keyer macro or the RTTY/PSK buffer (CwGen_AbortSending), so a sender that asked again
+ * by itself can't key once the refusal's condition clears.  Every key-up refusal passes here. */
 void Pmr171TxRefuse_Note(uint8_t reason);
 /* trip-push: a TX protection trip (txpr_reason_t), from the protection glue's trip branch, once per
  * trip.  The next tick pushes PTT_STATE off with its code to the links, as a refusal, even when the

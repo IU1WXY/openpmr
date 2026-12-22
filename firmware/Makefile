@@ -1192,6 +1192,24 @@ build/test_txrefuse_glue: test/test_txrefuse_glue.c $(wildcard test/txrglue_stub
 	cp $(TXRG_SRC) build/txrg_src.c
 	$(CC) $(CFLAGS) -DPMR171_CAT -Itest/txrglue_stub -I$(dir $(TXRG_SRC)) -DGLUE_SRC='"$(abspath build/txrg_src.c)"' -DTRIP_FRAG='"$(abspath build/txtrip_frag.c)"' test/test_txrefuse_glue.c txrefuse/txrefuse.c -o $@
 
+# refusal-ends-send: a refused key request ends the CW text, keyer macro or RTTY/PSK send that asked (the refusal
+# glue's Note, and the keyed move's unkey), so it can't key by itself once the condition clears: cw_gen.c's buffer
+# reader and abort and ChangeFrequency's keyed block cut out of the fork's text, the refusal glue as it is
+RSND_CW ?= ../uhsdr/mchf-eclipse/drivers/audio/cw/cw_gen.c
+RSND_T = $(if $(and $(wildcard $(TXRG_SRC)),$(wildcard $(RSND_CW)),$(wildcard $(RM_SRC))),build/test_refusal_send)
+test: run-refusal-send
+.PHONY: run-refusal-send
+run-refusal-send: $(RSND_T)
+	$(if $(RSND_T),timeout 60 ./build/test_refusal_send,@echo "refusal-send: skipped, no $(RSND_CW)")
+build/test_refusal_send: test/test_refusal_send.c $(wildcard test/txrglue_stub/*.h) $(TXRG_SRC) $(RSND_CW) $(RM_SRC) txrefuse/txrefuse.c | build
+	awk '/^static void CwGen_CheckDigiBufferState\(void\)$$/{p=1} p{print} p&&/^}$$/{exit}' $(RSND_CW) > build/rsnd_cw.c
+	awk '/^void CwGen_AbortSending\(void\)$$/{p=1} p{print} p&&/^}$$/{exit}' $(RSND_CW) >> build/rsnd_cw.c
+	awk '/^bool RadioManagement_ChangeFrequency\(/{f=1} f&&/^    if \(txrx_mode == TRX_MODE_TX\)$$/{p=1} p{print} p&&/^    }$$/{exit}' $(RM_SRC) > build/rsnd_move.c
+	@test "$$(grep -c RadioManagement_Request_TxOn build/rsnd_cw.c)" = 1 && test "$$(grep -c DigiModes_TxBufferReset build/rsnd_cw.c)" = 1 || { echo "refusal-send: cw_gen's text not found in $(RSND_CW)"; exit 1; }
+	@test "$$(grep -c Pmr171TxCarrier_MoveRefused build/rsnd_move.c)" = 1 || { echo "refusal-send: the keyed move's text not found in $(RM_SRC)"; exit 1; }
+	cp $(TXRG_SRC) build/rsnd_glue.c
+	$(CC) $(CFLAGS) -DPMR171_CAT -Itest/txrglue_stub -I$(dir $(TXRG_SRC)) -DGLUE_SRC='"$(abspath build/rsnd_glue.c)"' -DCW_FRAG='"$(abspath build/rsnd_cw.c)"' -DMOVE_FRAG='"$(abspath build/rsnd_move.c)"' test/test_refusal_send.c txrefuse/txrefuse.c -o $@
+
 # nor-flash-3: the fork's BK4819 glue (uhsdr/, gitignored) over the bk4819 core: skipped when it isn't there
 # the fork's tx-carrier glue (uhsdr/, gitignored), its hardware calls stubbed: skipped when it isn't there (tx-carrier-2)
 TXCG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txcarrier_glue.c
