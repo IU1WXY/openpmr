@@ -1969,11 +1969,13 @@ def row_T3(ctx):
 
     def drop():                              # the loss: the session's port closes with no unkey sent
         port = held.pop("port", None)
-        held.pop("k", None)
+        was_link = held.pop("k", None) is not None
         if port is not None:
             if case == "cat":
                 hupcl(port)                  # the close drops DTR (#216's unkey), whatever ran before
             port.close()
+            if was_link:                     # a link session just closed: the next CAT session settles, as after
+                ctx.after_link = True        # ctx.link()'s (usbctl-keyed-12)
 
     def key():
         if case == "rig":

@@ -2383,6 +2383,25 @@ def test_prot_defaults_follow_the_firmware_table(xrig, monkeypatch, tmp_path):
     assert code == 3 and radio.keyups == 0 and "watt protection as R7 found it, or the default" in out, out
 
 
+def test_prot_defaults_follow_a_changed_source(monkeypatch, tmp_path):
+    import re as _re                         # usbctl-keyed-12 DEF: a source whose defaults differ from this tree's
+    import shutil as _sh
+    for f in U.PROT_DEFAULT_SRC:
+        d = tmp_path / os.path.dirname(f)
+        d.mkdir(parents=True, exist_ok=True)
+        _sh.copy(os.path.join(U.FW_ROOT, f), str(d))
+    h = open(os.path.join(U.FW_ROOT, "firmware", "txprotect", "txprotect.h")).read()
+    h, n = _re.subn(r"(#define\s+TXPR_WATT_HF_DEFAULT\s+)\d+", r"\g<1>17", h)
+    h, m = _re.subn(r"(#define\s+TXPR_TEMP_DEFAULT\s+)\d+", r"\g<1>55", h)
+    assert n == m == 1
+    (tmp_path / "firmware" / "txprotect").mkdir(parents=True)
+    (tmp_path / "firmware" / "txprotect" / "txprotect.h").write_text(h)
+    monkeypatch.setattr(U, "FW_ROOT", str(tmp_path))
+    monkeypatch.setattr(U, "_prot_defaults", None)
+    got = U.prot_defaults()
+    assert got["watt_prot"] == 17 and got["pa_limit"] == 55, got
+
+
 def test_blocking_during_never_holds_the_watch():
     import time as _t
     stop = []
@@ -2432,6 +2451,26 @@ def test_t3_sessions_built_through_ctx(trig, monkeypatch):
     run("T3", "--paths", "cat,link", "--tx", "--case", "cat", "--hold", "3")
     run("T3", "--paths", "cat,link", "--tx", "--case", "close", "--hold", "3")
     assert "new_cat" in made and "new_link" in made
+
+
+def test_t3_every_port_gets_ctx_narrowing(trig, monkeypatch):
+    radio, run = trig                        # usbctl-keyed-12, Aram's low 3: each port T3 opens, its held ones too,
+    opened, given = [], []                   # gets its Cat or Link from Ctx's new_cat or new_link
+    init = FakePort.__init__
+
+    def counted(self, *a, **kw):
+        init(self, *a, **kw)
+        opened.append(self)
+    monkeypatch.setattr(FakePort, "__init__", counted)
+    for name in ("new_cat", "new_link"):
+        orig = getattr(U.Ctx, name)
+        monkeypatch.setattr(U.Ctx, name, (lambda o: lambda self, port, *a, **kw: (given.append(port), o(self, port, *a, **kw))[1])(orig))
+    radio.settings[169][0] = 0
+    for case in ("cat", "close"):
+        del opened[:], given[:]
+        run("T3", "--paths", "cat,link", "--tx", "--case", case, "--hold", "3")
+        missed = [p for p in opened if not any(p is g for g in given)]
+        assert opened and not missed, (case, len(opened), len(missed))
 
 
 def test_t1_tries_go_through_k2_press_watch(trig, tmp_path):
