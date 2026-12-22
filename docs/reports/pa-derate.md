@@ -61,6 +61,13 @@ All 17 binaries pass, 0 failed:
 - Point 9: the wire code moves from 64 to 66 when this branch takes `master` after #251 and #283, with `test_txrefuse.c`, `protocol.md` and the app and web decoders.
 - Tests on 7a002abd: txprotect 0 failed, banddrive ok, txrefuse ok, txrefuse_glue 47, tune_glue 0 failed, hop 77, hoprun 16, hopsync 56, rtsrule, txchain 15+102, pttwait, acall_glue 163, tuner 1412, swrsweep 65, acall, keyup_ops, txcarrier: all pass. txp_glue all passed. Before the fix (d29a6aff's `txprotect.c`) 3 of the point 3 checks fail; the other new checks cover behaviour that already held.
 
+## Batch merges: #251 and #283 (22 Dec 2026)
+
+- Merged #251's approved head 9032e26b in 53746b3a7, then #283's new head 580bafc1a (which holds #251 and #255) in 1fcc9e17a, as Aram's batch terms ask: all three took code 64 in `txrefuse.c/.h`. Now 64 is #251's channel TX off, 65 #283's relay pins mismatch, 66 this branch's duty refusal (TXR_PA_DUTY), in the enum, `txr_from_txpr`'s comment, test_txrefuse and `docs/protocol.md` (point 9 above is done). `web/oproto.js` names none of 62 to 66, so its table needs no move.
+- On 1fcc9e17a: test_txrefuse, test_txprotect, test_banddrive, test_expander, test_pttwait, test_tune_glue, test_txmove ok; test_txrefuse_glue 47 checks, test_keygate_glue 28, test_swrsweep 306, test_txchain 117 pairs: 0 failed.
+- Firmware build of 1fcc9e17a: not finished. `tools/build-uhsdr.sh firmware-pmr171` passed the flash guard (59 checks, 0 failed), then stopped part-way through the compile with no error in its log; why it stopped is not known. Owed: the build queue runs it again in this worktree.
+- Batch dry run (base 3155ab50, batches 2 and 3, then 260 277 208 214 66 308 283 299): #299 left out. It conflicts with #277, #208 and #214 in `pmr171_txprotect_glue.c/.h` (#214 also `test_txprotect.c`): it needs #214's approved head merged in next.
+
 ## Next
 - Still owed after round 3 (two other jobs' builds held the queue at 22 Dec 2026 08:25 UTC): the coordinator's build queue runs `tools/build-uhsdr.sh firmware-pmr171` in `~/Work/pmr171-wt/pa-derate` and puts its app sizes line here. Then the merge check.
 - The owner: keep these figures until the heat run? Recommended yes.
