@@ -224,10 +224,9 @@ void cat_ctx_init(struct cat_ctx *c, const struct cat_radio_ops *ops,
  * the board's model. */
 void cat_ctx_set_model(struct cat_ctx *c, enum cat_model board, uint8_t id);
 /* tx-vu: whether a CAT mode set (0x0A) applies its mode: LSB and USB on any frequency (the operator's
- * choice; UHSDR's LSB/USB auto-select only steers the Mode key); AM always, as the Mode key sets it
- * (cat-modes: UHSDR's AM enable, on by default in a fresh store since mode-rows, steers the Mode key's list, the
- * channel screen's MODE step and channel recall); NFM wherever the radio can receive FM
- * (fm_path 1: UHSDR's I/Q shift on), whatever "FM on Mode" says (hidden since fm-recall; only the channel screen's MODE step reads it)
+ * choice; UHSDR's LSB/USB auto-select only steers the Mode key); AM always, as the Mode key, the channel screen's
+ * MODE step and channel recall set it (am-fm-always: UHSDR's AM enable is hidden and read by none of them); NFM wherever the radio can receive FM
+ * (fm_path 1: UHSDR's I/Q shift on), whatever "FM on Mode" says (hidden since fm-recall; read by nothing since am-fm-always)
  * (tx-vu-2); the others as the radio's own enable says (enabled 1).  1 applies, 0 doesn't.
  * A 0x0A while keyed never reaches set_mode (tx-vu-2: the mode is not changed in TX, as the link's
  * SET and the Mode key do). */

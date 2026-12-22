@@ -512,10 +512,9 @@ int uk_turn_taken(const uk_state_t *s, int apps_up, int linked, int modes)
     return s->bw_open || s->panel != UK_P_NONE || (apps_up && !linked) || modes;
 }
 
-uint32_t uk_mode_hidden(int am_on, int cw_on, int digi_on)
+uint32_t uk_mode_hidden(int cw_on, int digi_on)
 {
-    uint32_t h = 0;
-    if (!am_on) h |= 1u << UK_MD_AM;
+    uint32_t h = 0;   /* am-fm-always (the owner, 22 Dec 2026): AM and FM never hidden */
     if (!cw_on) h |= 1u << UK_MD_CW;
     if (!digi_on) h |= 1u << UK_MD_DIGI | 1u << UK_MD_RTTY | 1u << UK_MD_PSK | 1u << UK_MD_FDV;   /* UHSDR's DIGI */
     return h;

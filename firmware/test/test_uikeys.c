@@ -1271,7 +1271,8 @@ static void test_sideband3(void)
     CHECK(uk_mode_heard(UK_MD_LSB, 0, 1) == UK_MD_NAVTEX && uk_mode_heard(UK_MD_LSB, 0, 4) == UK_MD_HELL);
 }
 
-/* mode-rows (the owner's Q111): on a fresh store's mode bits (ui_configuration.c's default) the Modes list shows AM */
+/* mode-rows (the owner's Q111): on a fresh store's mode bits (ui_configuration.c's default) the Modes list shows AM;
+ * am-fm-always (the owner, 22 Dec 2026): and on a radio upgraded with AM on Mode saved off (DEMOD_AM_DISABLE set) */
 static void test_mode_list_fresh(void)
 {
     static char cf[262144];
@@ -1283,16 +1284,18 @@ static void test_mode_list_fresh(void)
     const char *p = strstr(cf, key);
     CHECK(p != NULL);
     if (!p) return;
-    const int d = atoi(p + strlen(key));
-    uk_state_t s;
-    uk_init(&s, 1800000u, 54000000u);
-    s.mode_now = UK_MD_USB;
-    s.mode_hide = uk_mode_hidden(!(d & 1), !(d & 2), !(d & 4));   /* DEMOD_AM_DISABLE, _CW_, _DIGI_ (uhsdr_board.h) */
-    uk_modes_open(&s);
-    int am = 0;
-    for (unsigned i = 0; i < s.nm; i++) am |= s.md[i] == UK_MD_AM;
-    CHECK(am);
-    CHECK(s.nm == UK_MODES);
+    for (int up = 0; up < 2; up++) {
+        const int d = atoi(p + strlen(key)) | up;   /* up: DEMOD_AM_DISABLE (bit 0) saved by an earlier version */
+        uk_state_t s;
+        uk_init(&s, 1800000u, 54000000u);
+        s.mode_now = UK_MD_USB;
+        s.mode_hide = uk_mode_hidden(!(d & 2), !(d & 4));   /* DEMOD_CW_DISABLE, _DIGI_ (uhsdr_board.h) */
+        uk_modes_open(&s);
+        int am = 0, fm = 0;
+        for (unsigned i = 0; i < s.nm; i++) { am |= s.md[i] == UK_MD_AM; fm |= s.md[i] == UK_MD_FM; }
+        CHECK(am && fm);
+        CHECK(s.nm == UK_MODES);
+    }
 }
 
 /* mode-list-hide: the Modes list leaves out each mode whose "on Mode" row is off, keeps the mode heard,
@@ -1300,20 +1303,21 @@ static void test_mode_list_fresh(void)
 static void test_mode_list_hide(void)
 {
     const uint32_t digi = 1u << UK_MD_DIGI | 1u << UK_MD_RTTY | 1u << UK_MD_PSK | 1u << UK_MD_FDV;
-    CHECK(uk_mode_hidden(1, 1, 1) == 0);
-    CHECK(uk_mode_hidden(0, 1, 1) == 1u << UK_MD_AM && uk_mode_hidden(1, 0, 1) == 1u << UK_MD_CW && uk_mode_hidden(1, 1, 0) == digi);
-    for (unsigned c = 0; c < 8; c++) {   /* each combination of the three rows off, from USB */
-        const int am = c & 1, cw = (c >> 1) & 1, dg = (c >> 2) & 1;
+    CHECK(uk_mode_hidden(1, 1) == 0);
+    CHECK(uk_mode_hidden(0, 1) == 1u << UK_MD_CW && uk_mode_hidden(1, 0) == digi);
+    CHECK(!((uk_mode_hidden(0, 0) >> UK_MD_AM) & 1u) && !((uk_mode_hidden(0, 0) >> UK_MD_FM) & 1u));   /* am-fm-always */
+    for (unsigned c = 0; c < 4; c++) {   /* each combination of the two rows off, from USB */
+        const int cw = c & 1, dg = (c >> 1) & 1;
         uk_state_t s;
         uk_init(&s, 1800000u, 54000000u);
         s.mode_now = UK_MD_USB;
-        s.mode_hide = uk_mode_hidden(am, cw, dg);
+        s.mode_hide = uk_mode_hidden(cw, dg);
         const uk_out_t o = uk_press(&s, UK_MODE, 0, 0);
         CHECK(o.act == UK_A_MODE_LIST && s.panel == UK_P_MODES && s.md[s.row] == UK_MD_USB);
         unsigned want = 0, last = 0;
         for (unsigned r = 0; r < UK_MODES; r++) {
             const unsigned m = uk_mode_list[r];
-            const int hid = (m == UK_MD_AM && !am) || (m == UK_MD_CW && !cw) || (((digi >> m) & 1u) && !dg);
+            const int hid = (m == UK_MD_CW && !cw) || (((digi >> m) & 1u) && !dg);
             if (hid) continue;
             CHECK(want < s.nm && s.md[want] == m);   /* every mode shown, in the list's order */
             want++;
@@ -1330,15 +1334,16 @@ static void test_mode_list_hide(void)
         }
         CHECK(s.row == s.nm - 1 && s.md[s.row] == UK_MD_WEFAX);
     }
-    /* the review's case: CW, Digital and AM off; from FM the knob goes to USB down and FT8 up */
+    /* the review's case: CW and Digital off (AM always shown since am-fm-always); from FM the knob goes to AM down
+     * and FT8 two up from there */
     uk_state_t s;
     uk_init(&s, 1800000u, 54000000u);
     s.mode_now = UK_MD_FM;
-    s.mode_hide = uk_mode_hidden(0, 0, 0);
+    s.mode_hide = uk_mode_hidden(0, 0);
     uk_modes_open(&s);
-    CHECK(s.nm == UK_MODES - 6 && s.md[s.row] == UK_MD_FM);
+    CHECK(s.nm == UK_MODES - 5 && s.md[s.row] == UK_MD_FM);
     uk_out_t o = uk_press(&s, UK_TURN, 0, -1);
-    CHECK(o.act == UK_A_LIST_ROW && s.md[s.row] == UK_MD_USB);
+    CHECK(o.act == UK_A_LIST_ROW && s.md[s.row] == UK_MD_AM);
     o = uk_press(&s, UK_TURN, 0, 2);
     CHECK(s.md[s.row] == UK_MD_FT8);
     o = uk_press(&s, UK_MENU, 0, 0);
@@ -1350,17 +1355,17 @@ static void test_mode_list_hide(void)
     /* the mode in use hidden: still in the list, shown on its row, and picked again */
     uk_init(&s, 1800000u, 54000000u);
     s.mode_now = UK_MD_CW;
-    s.mode_hide = uk_mode_hidden(0, 0, 0);
+    s.mode_hide = uk_mode_hidden(0, 0);
     uk_modes_open(&s);
-    CHECK(s.nm == UK_MODES - 5 && s.md[s.row] == UK_MD_CW && s.md[s.row + 1] == UK_MD_FM && s.md[s.row - 1] == UK_MD_USB);
+    CHECK(s.nm == UK_MODES - 4 && s.md[s.row] == UK_MD_CW && s.md[s.row + 1] == UK_MD_AM && s.md[s.row - 1] == UK_MD_USB);
     o = uk_press(&s, UK_TURN, 0, 1);
-    CHECK(s.md[s.row] == UK_MD_FM);
+    CHECK(s.md[s.row] == UK_MD_AM);
     o = uk_press(&s, UK_TURN, 0, -1);
     o = uk_press(&s, UK_ENC, 0, 0);
     CHECK(o.act == UK_A_SET_MODE && o.arg == UK_MD_CW);
     s.mode_now = UK_MD_RTTY;   /* a hidden digital mode in use: it alone of the four */
     uk_modes_open(&s);
-    CHECK(s.nm == UK_MODES - 5 && s.md[s.row] == UK_MD_RTTY && s.md[s.row - 1] == UK_MD_FM && s.md[s.row + 1] == UK_MD_FT8);
+    CHECK(s.nm == UK_MODES - 4 && s.md[s.row] == UK_MD_RTTY && s.md[s.row - 1] == UK_MD_FM && s.md[s.row + 1] == UK_MD_FT8);
     s.mode_hide = 0;   /* all rows on: the whole list, as before */
     uk_modes_open(&s);
     CHECK(s.nm == UK_MODES && s.row == uk_mode_row(UK_MD_RTTY));

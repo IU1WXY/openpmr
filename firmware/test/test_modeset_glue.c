@@ -269,6 +269,28 @@ int main(void)
     }
     reset(UM_RG_ITU2, 146520000u); ts.iq_freq_mode = FREQ_IQ_CONV_MODE_OFF;
     set_cat_mode(CAT_M_NFM); CHECK(ts.dmod_mode == DEMOD_USB);   /* no I/Q shift, no FM path: kept, as CAT */
+    /* am-fm-always (the owner, 22 Dec 2026, yes to Q119): a radio upgraded with AM on Mode and FM on Mode saved off
+     * (both bits off) still steps to AM and FM with the channel screen's MODE key on HF, 2 m and 70 cm, and recalls an
+     * AM channel in AM and an FM channel in FM */
+    static const uint32_t af_hz[3] = { 7100000u, 146520000u, 446006250u };
+    for (unsigned k = 0; k < 3u; k++) {
+        reset(UM_RG_ITU2, af_hz[k]);
+        ts.demod_mode_disable = DEMOD_AM_DISABLE; ts.flags2 = 0u;
+        CHECK(ts.band->band_mode != BAND_MODE_10);
+        unsigned seen = 0;
+        for (unsigned i = 0; i < 2u * DEMOD_NUM_MODE; i++) {
+            UiDriver_ChangeToNextDemodMode(0);
+            seen |= 1u << ts.dmod_mode;
+        }
+        CHECK((seen >> DEMOD_AM) & 1u);
+        CHECK((seen >> DEMOD_FM) & 1u);
+        CHECK(!((seen >> DEMOD_SAM) & 1u));   /* SAM on Mode still steers it: off */
+        reset(UM_RG_ITU2, af_hz[k]);
+        ts.demod_mode_disable = DEMOD_AM_DISABLE; ts.flags2 = 0u;
+        set_cat_mode(CAT_M_AM); CHECK(ts.dmod_mode == DEMOD_AM);
+        set_cat_mode(CAT_M_NFM); CHECK(ts.dmod_mode == DEMOD_FM);
+        set_cat_mode(CAT_M_AM); CHECK(ts.dmod_mode == DEMOD_AM);
+    }
     printf("test_modeset_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

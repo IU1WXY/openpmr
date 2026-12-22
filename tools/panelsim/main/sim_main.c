@@ -710,13 +710,13 @@ bool Pmr171MainView_Active(void);   /* pmr171_mainview_glue.h */
 bool Pmr171UiApps_Up(void);   /* pmr171_uiapps_glue.h */
 static void mode_fail(const char* s, const char* what) { fprintf(stderr, "%s: %s\n", s, what); host_exit(2); }
 /* mode-list-hide: mode m's row in the Modes list as a press on mode now opens it (uk_modes_open, with the
- * glue's mode_hide from the on Mode rows: AM on Mode is on by default since mode-rows, so AM's row is there) */
+ * glue's mode_hide from the on Mode rows: AM is never hidden since am-fm-always) */
 static int shown_row(const char* s, unsigned now, unsigned m)
 {
     uk_state_t k;
     memset(&k, 0, sizeof k);
     k.mode_now = (uint8_t)now;
-    k.mode_hide = uk_mode_hidden((ts.demod_mode_disable & DEMOD_AM_DISABLE) == 0, (ts.demod_mode_disable & DEMOD_CW_DISABLE) == 0,
+    k.mode_hide = uk_mode_hidden((ts.demod_mode_disable & DEMOD_CW_DISABLE) == 0,
                                  (ts.demod_mode_disable & DEMOD_DIGI_DISABLE) == 0);
     uk_modes_open(&k);
     for (unsigned r = 0; r < k.nm; r++)

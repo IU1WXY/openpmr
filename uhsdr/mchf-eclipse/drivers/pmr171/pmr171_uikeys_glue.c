@@ -884,8 +884,8 @@ static void apply(unsigned key, uint8_t kind, int arg)
         st.step = (uint8_t)si;
     limits();
     st.mode_now = (uint8_t)Pmr171ModeKey_Now();
-    st.mode_hide = uk_mode_hidden((ts.demod_mode_disable & DEMOD_AM_DISABLE) == 0, (ts.demod_mode_disable & DEMOD_CW_DISABLE) == 0,
-                                  (ts.demod_mode_disable & DEMOD_DIGI_DISABLE) == 0);   /* mode-list-hide: the "on Mode" rows */
+    st.mode_hide = uk_mode_hidden((ts.demod_mode_disable & DEMOD_CW_DISABLE) == 0,
+                                  (ts.demod_mode_disable & DEMOD_DIGI_DISABLE) == 0);   /* mode-list-hide: the "on Mode" rows; AM always (am-fm-always) */
     const uk_out_t o = kind == 2u ? uk_double(&st, key, arg) : uk_press(&st, key, kind == 1u, arg);
     last_act = (uint8_t)o.act;
     UiDriver_LcdBlankingStartTimer();

@@ -2424,7 +2424,11 @@ bool RadioManagement_IsApplicableDemodMode(uint32_t demod_mode)
         }
         break;
     case DEMOD_AM:
+#ifdef PMR171_BOARD   /* am-fm-always (the owner, 22 Dec 2026): AM always, whatever a radio saved in its AM enable */
+        retval = true;
+#else
         retval = (ts.demod_mode_disable & DEMOD_AM_DISABLE) == 0;      // is AM enabled?
+#endif
         break;
     case DEMOD_DIGI:
         retval = (ts.demod_mode_disable & DEMOD_DIGI_DISABLE) == 0;      // is DIGI enabled?
@@ -2441,8 +2445,12 @@ bool RadioManagement_IsApplicableDemodMode(uint32_t demod_mode)
         retval = (ts.demod_mode_disable & DEMOD_CW_DISABLE) == 0;      // is CW enabled?
         break;
     case DEMOD_FM:
+#ifdef PMR171_BOARD   /* am-fm-always: FM wherever the FM path is (UHSDR's I/Q shift on), whatever the FM enable says */
+        retval = ts.iq_freq_mode != FREQ_IQ_CONV_MODE_OFF;
+#else
         // FIXME: ts.lsb_usb_auto_select acts as fm select here. Rename!
         retval = (ts.iq_freq_mode != FREQ_IQ_CONV_MODE_OFF) && (((ts.flags2 & FLAGS2_FM_MODE_ENABLE) != 0) || (ts.band->band_mode == BAND_MODE_10 && ts.lsb_usb_auto_select));   // is FM enabled?
+#endif
         break;
     case DEMOD_SAM:
         retval =( ts.flags1 & FLAGS1_SAM_ENABLE) != 0;        // is SAM enabled?
