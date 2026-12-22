@@ -2,19 +2,23 @@
  * screen-hold: see scrhold.h. */
 #include "scrhold.h"
 
-static void scrhold_end(scrhold_t *h)
+static void scrhold_end(scrhold_t *h, scrhold_finish_fn redraw, void *ctx)
 {
+    if (h->active && redraw != 0)
+    {
+        redraw(ctx);          /* draws dropped while held: the screen again whole, once */
+    }
     h->active = 0u;
     h->idle = 0u;
     h->seen = 0u;
 }
 
-int scrhold_tick(scrhold_t *h, uint32_t now_ms, scrhold_finish_fn finish, void *ctx)
+int scrhold_tick(scrhold_t *h, uint32_t now_ms, scrhold_finish_fn finish, scrhold_finish_fn redraw, void *ctx)
 {
     const uint32_t w = h->hold;
     if (w == 0u)
     {
-        scrhold_end(h);
+        scrhold_end(h, redraw, ctx);
         return 0;
     }
     if (w != h->seen)
@@ -28,7 +32,7 @@ int scrhold_tick(scrhold_t *h, uint32_t now_ms, scrhold_finish_fn finish, void *
         {
             h->hold = 0u;     /* a value written since is a new request, kept for the next pass */
         }
-        scrhold_end(h);
+        scrhold_end(h, redraw, ctx);
         h->expired++;
         return 0;
     }

@@ -1173,6 +1173,24 @@ static void UiLcdHy28_Pmr171_HoldFinish(void* ctx)
     UiLcdHy28_Pmr171_SpiIdle();   // the pixel run in flight ends and SPI2 is left off (SPE 0)
 }
 
+bool Pmr171MainView_Active(void);   // pmr171_mainview_glue.c
+bool Pmr171UiKeys_Covers(void);     // pmr171_uikeys_glue.c: a panel or an apps screen is up
+_Bool Pmr171UiModes_Up(void);       // pmr171_uimodes_glue.c: the text or FT8 screen is up
+void Pmr171UiKeys_Uncover(void);    // pmr171_uikeys_glue.c: the main view again whole, a part a pass
+
+// screen-hold: the hold ended. The main view keeps what it last drew (the strip's TX mark, the
+// frequency, a refusal line), so its draws dropped while held would stay stale: it is drawn again
+// whole, as when a screen over it closes (linked-off-2). A screen over it draws the main view
+// again when it closes; UHSDR's menu holds the uncover until it is gone.
+static void UiLcdHy28_Pmr171_HoldRedraw(void* ctx)
+{
+    (void)ctx;
+    if (Pmr171MainView_Active() && !Pmr171UiKeys_Covers() && !Pmr171UiModes_Up())
+    {
+        Pmr171UiKeys_Uncover();
+    }
+}
+
 // screen-hold: the main loop's tick, once a pass, with no panel transfer open
 void UiLcdHy28_Pmr171_HoldTick(void)
 {
@@ -1181,7 +1199,7 @@ void UiLcdHy28_Pmr171_HoldTick(void)
         pmr171_scrhold = (scrhold_t){ 0 };
         pmr171_scrhold_on = 1u;
     }
-    (void)scrhold_tick(&pmr171_scrhold, HAL_GetTick(), UiLcdHy28_Pmr171_HoldFinish, NULL);
+    (void)scrhold_tick(&pmr171_scrhold, HAL_GetTick(), UiLcdHy28_Pmr171_HoldFinish, UiLcdHy28_Pmr171_HoldRedraw, NULL);
 }
 #endif
 

@@ -4,12 +4,16 @@
  * nonzero value to `hold` (a new one for each refresh); the main loop's tick sees it,
  * waits out the transfer in flight (finish), drops every later panel transfer, and echoes
  * the value in `idle`. The hold ends when the probe writes 0, or by itself SCRHOLD_MAX_MS
- * after the main loop last saw a new value, so a stuck probe can't freeze the screen.
+ * after the main loop last saw a new value, so a stuck probe can't freeze the screen: each
+ * new value starts the 2 s again, so a probe that keeps writing (one a band of a frame read)
+ * holds for as long as it writes (tools/swd/screen.py caps one read's hold, HOLD_TOTAL_S).
  * Nothing else waits on it: dropped transfers return at once. The panel keeps the last
- * picture drawn before the hold; parts drawn while held stay stale until redrawn. */
+ * picture drawn before the hold; when the hold ends either way, redraw runs once, so the
+ * parts dropped while held (the main view keeps what it last drew) are drawn again. */
 #ifndef SCRHOLD_H
 #define SCRHOLD_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #define SCRHOLD_MAX_MS 2000u
@@ -26,12 +30,17 @@ typedef struct {
     uint32_t dropped;         /* 7: panel calls not started while held */
 } scrhold_t;
 
+/* the probe reads and writes these offsets (screen.py), and the linker gives the hold 32 bytes */
+_Static_assert(offsetof(scrhold_t, hold) == 0 && offsetof(scrhold_t, idle) == 4, "scrhold: the probe's word offsets");
+_Static_assert(sizeof(scrhold_t) == 32, "scrhold: the linker script's 32-byte region");
+
 typedef void (*scrhold_finish_fn)(void *ctx);
 
 /* The main loop, once a pass, with no panel transfer open. finish (may be NULL) waits out
- * the transfer in flight and leaves the bus off; it runs once as a hold begins. Returns 1
- * while held. */
-int scrhold_tick(scrhold_t *h, uint32_t now_ms, scrhold_finish_fn finish, void *ctx);
+ * the transfer in flight and leaves the bus off; it runs once as a hold begins. redraw (may
+ * be NULL) runs once as a hold ends, by the probe's 0 or after SCRHOLD_MAX_MS: the screen
+ * drawn again whole. Both get ctx. Returns 1 while held. */
+int scrhold_tick(scrhold_t *h, uint32_t now_ms, scrhold_finish_fn finish, scrhold_finish_fn redraw, void *ctx);
 
 /* The panel driver, before it starts a transfer: 1 = held, don't start it (counted). */
 int scrhold_drop(scrhold_t *h);

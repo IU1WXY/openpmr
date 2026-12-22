@@ -199,6 +199,10 @@ SECTIONS
 	.scrhold (NOLOAD) : {
 		*(.scrhold)
 	}>scrhold
+	/* the probe takes the hold's address from the ELF, and the fault words (pmr171_fault.c,
+	 * tools/swd/run.py) sit at 0x2001FF00 outside any region: keep the three apart */
+	ASSERT(ORIGIN(keyerclip) + LENGTH(keyerclip) <= ORIGIN(scrhold), "the keyer's clips run into the screen hold")
+	ASSERT(ORIGIN(scrhold) + LENGTH(scrhold) <= 0x2001FF00, "the screen hold runs into the fault words at 0x2001FF00")
 	
 
 	
