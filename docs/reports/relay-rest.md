@@ -70,9 +70,10 @@ The review (21 Dec 2026, on 041f08b2) found 10 points. Code in c43e0ca2; the gat
 - Panelsim not run: a merge check ran the whole job, and the merge-check lane runs it. The relay scenes now set `relays_set` with `started`; rly==3 doesn't ask the gate, rly==4 asks it with every relay known. `stubs.c` gained `expander_relay_restart`. sim_main.c's own syntax check with the glue's flags fails on GPIO redefinitions outside this change; not checked further.
 - The firmware build is the coordinator's.
 
-## Questions for the owner
-
-1. Let a V/UHF key-up through without waiting for the HF relays to move or settle (review-255b rank 2: after pmr171_tuner_glue.c:244, `if (vu && rg == TUN_RGATE_ON) return PMR171_TUNER_GO;`)? Today it waits, and past the wait it is refused (TXR_TUNER_WAIT). Whether the HF relays' moving affects the V/UHF path is not known, so no recommendation here; with no answer it stays as it is.
+## Follow-up 6: V/UHF never waits for the HF relays (c9907681, 35e2d328; the owner's yes, 22 Dec 2026)
+- `tun_rly_gate` (firmware/tuner/tuner.c:872) returns GO for a V/UHF TX frequency, the same `vu` the HF-only refusal uses (`Pmr171TxSwitch_VuPath(tx_hz())`): no wait for the HF relays to move or settle, no recall wait, no LATE. `Pmr171Tuner_KeyGate` (pmr171_tuner_glue.c:243) ends an HF key-up's wait (`kwait.on`) on that GO. Every other protection is unchanged.
+- Tests: test_keygate_glue's `VU_WAITS_FOR_HF_RELAYS` is 0, with 4 new checks (HF waiting, then V/UHF: keys, the wait ends; HF settling: waits; V/UHF with a recall due: keys; HF with a recall due: still waits). test_tuner's V/UHF checks at 1266, 1269, 1280 and 1285 expect GO, not ON. Before the fix (44ab4ce2 with the test changes, uncommitted): test_keygate_glue 23 checks, 5 failed (145, 148, 151, 157, 164); test_tuner 3 failed (1266, 1280, 1285; 1269's change came after that run). On 35e2d328: test_tuner 1372 checks, 0 failed. On c9907681 (the code unchanged since): test_keygate_glue 23 checks, 0 failed; test_expander, test_tune, test_tune_glue, test_txrefuse, test_txchain, test_pttwait, test_exp4, test_rfp_startup, test_txswitch, test_txswitch_fill, test_keyup_ops, test_board, test_rfpath, test_txrefuse_glue, test_swrsweep: 0 failures each.
+- Not updated: radio_management.c:1389's comment still says a key-up waits while a tuner relay moves (now HF only).
 
 ## Next
-- The coordinator: fix test_tuner.c:1288's state (Follow-up 5), then the full host suite, panelsim and the firmware build in the merge-check queue.
+- The coordinator: the full host suite, panelsim and the firmware build in the merge-check queue.
