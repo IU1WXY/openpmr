@@ -3,13 +3,17 @@
  * rules) and keeps the answer, so a reconnect the same day asks nothing. It compares the newest release on the channel
  * the user watches (stable, or testing, which also counts a newer stable) with the release name the radio gives in
  * HELLO_ACK (protocol 1.3). A radio that gives none is compared with the name this app last wrote to a radio, and the
- * line says so. Nothing shows when GitHub can't be reached or refuses: a background check raises no error. Each release
+ * line says so; with no such name the radio's version is unknown and nothing shows (review of #286: else the line came
+ * back on every connect). Nothing shows when GitHub can't be reached or refuses: a background check raises no error. Each release
  * can be hidden; a newer one shows again. The setting (on by default) and the channel are kept in local storage.
  * The logic only: the page's part is fwnotice-ui.js. */
 (function (root) {
   const KEYS = { on: 'pmr.fwnotice.on', channel: 'pmr.fwnotice.channel', asked: 'pmr.fwnotice.asked',
     seen: 'pmr.fwnotice.seen', hidden: 'pmr.fwnotice.hidden', wrote: 'pmr.fwnotice.wrote' };
   const DAY = 24 * 3600 * 1000, HIDDEN_MAX = 20;
+  const RELEASES = 'https://github.com/picocryptfan/openpmr/releases';
+  // the link the notice opens: the release's own page only when it is on https://github.com/ (review of #286)
+  const safeLink = l => (typeof l === 'string' && l.startsWith('https://github.com/') ? l : RELEASES);
 
   const get = (s, k) => { try { return s ? s.getItem(k) : null; } catch (e) { return null; } };
   const put = (s, k, v) => { try { if (s) { if (v === null) s.removeItem(k); else s.setItem(k, v); } } catch (e) { /* storage off */ } };
@@ -74,7 +78,7 @@
     };
     if (radio) return vs(radio, /^dev-/.test(radio) ? 'this radio runs a development build (' + radio + ').' : 'this radio has ' + radio + '.');
     if (last && last.name) return vs(last.name, 'this radio doesn\'t say which version it runs; this app last wrote ' + last.name + ' to a radio.');
-    return out + 'this radio doesn\'t say which version it runs.';
+    return null;   // the radio's version is unknown: nothing to compare with
   }
 
   const brief = r => (r ? { tag: r.tag, name: r.name, link: r.link, time: r.time, channel: r.channel } : null);
@@ -101,10 +105,10 @@
     if (!seen) return null;
     const ch = channel(s), rel = pick(seen, ch);
     const text = line(rel, ch, o.release ? String(o.release) : '', json(s, KEYS.wrote), json(s, KEYS.hidden));
-    return text ? { tag: rel.tag, text, link: rel.link } : null;
+    return text ? { tag: rel.tag, text, link: safeLink(rel.link) } : null;
   }
 
-  const api = { KEYS, DAY, parse, compare, isOn, setOn, channel, setChannel, hide, wrote, pick, line, check };
+  const api = { KEYS, DAY, RELEASES, safeLink, parse, compare, isOn, setOn, channel, setChannel, hide, wrote, pick, line, check };
   root.PmrFwNotice = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

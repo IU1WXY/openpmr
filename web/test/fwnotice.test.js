@@ -122,17 +122,17 @@ test('a hidden release stays hidden, across days; a newer one shows', async () =
   assert.equal(m.tag, 'v1.0-beta1-test.14');
 });
 
-test('a radio with no release name: the name this app last wrote, said as such; with none, said too', async () => {
+test('a radio with no release name: the name this app last wrote, said as such; with none, nothing (review of #286)', async () => {
   let s = store(); N.setChannel(s, 'testing');
-  let n = await run(s, lister(GH), undefined);
-  assert.equal(n.text, 'OpenPMR 1.0-beta1-test.13 (testing) is out; this radio doesn\'t say which version it runs.');
+  assert.equal(await run(s, lister(GH), undefined), null);
+  assert.equal(await run(s, lister(GH), '', T0 + 10), null, 'not on the next connect either');
   s = store(); N.setChannel(s, 'testing'); N.wrote(s, '1.0-beta1-test.12', T0);
   n = await run(s, lister(GH), '');
   assert.equal(n.text, 'OpenPMR 1.0-beta1-test.13 (testing) is out; this radio doesn\'t say which version it runs; this app last wrote 1.0-beta1-test.12 to a radio.');
   N.wrote(s, '1.0-beta1-test.13', T0);
   assert.equal(await run(s, lister(GH), '', T0 + 10), null);
-  N.wrote(s, null);   // a file with no name written: the record goes
-  assert.match((await run(s, lister(GH), '', T0 + 20)).text, /doesn't say which version it runs\.$/);
+  N.wrote(s, null);   // a file with no name written: the record goes, and the version is unknown again
+  assert.equal(await run(s, lister(GH), '', T0 + 20), null);
 });
 
 test('a development build: the release shows, and the line says it is a development build', async () => {
@@ -146,4 +146,14 @@ test('no storage (the browser\'s is off): it still answers, asking each time', a
   const n = await N.check({ storage: null, fx: null, token: '', now: T0, release: '1.0-beta1', list });
   assert.equal(n, null);   // channel stable by default, and GH has no stable
   assert.equal(list.calls, 1);
+});
+
+test('a release link not on https://github.com/ is not used: the releases page instead (review of #286)', async () => {
+  for (const link of ['javascript:alert(1)', 'http://github.com/x', 'https://github.com.evil.example/x', '', undefined]) {
+    const s = store(); N.setChannel(s, 'testing');
+    const n = await run(s, lister({ testing: Object.assign({}, GH.testing, { link }), stable: null }), '1.0-beta1-test.12');
+    assert.equal(n.link, 'https://github.com/picocryptfan/openpmr/releases', String(link));
+  }
+  const s = store(); N.setChannel(s, 'testing');
+  assert.equal((await run(s, lister(GH), '1.0-beta1-test.12')).link, GH.testing.link);
 });
