@@ -185,8 +185,13 @@ typedef struct {
     uint8_t  tune_count;     /* fix-133-tune: results in a row over swr_tune_max during a tune, across its key-ups */
     float    swr_dose_ms;    /* the weighted time over the threshold, ms (not cleared at unkey: it fades) */
     uint8_t  swr_dose_n;     /* watt-weighted-2: results that added to it since it was last 0 */
-    float    tune_hold_ms;   /* tune-accum-2: plain TUNE's hold used, ms: keyed time over the threshold across
-                              * key-ups (capped at TXPR_TUNE_HOLD_MS), fading as the SWR time does */
+    /* fix-329: plain TUNE's keyed time over the threshold, ms, in the row's sliding window: slot i holds
+     * tune_win_ms[i], its newest time added at tune_win_at[i]; tune_win_i is the slot being filled, opened
+     * at tune_win_open. tune_win_now: the ms clock (dt_ms summed, wraps; only differences are read) */
+    uint32_t tune_win_ms[TXPR_TUNE_WIN_SLOTS + 1u];
+    uint32_t tune_win_at[TXPR_TUNE_WIN_SLOTS + 1u];
+    uint32_t tune_win_open, tune_win_now;
+    uint8_t  tune_win_i;
     uint8_t  watt_count;     /* results in a row over the watt limit */
     float    watt_dose_ms;   /* watt-weighted: the weighted time over the watt limit, ms (not cleared at unkey: it fades) */
     uint8_t  watt_dose_n;    /* watt-weighted-2: results that added to it since it was last 0 */

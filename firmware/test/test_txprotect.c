@@ -1342,7 +1342,7 @@ static void test_tune_hold(void)
     CHECK(out.tripped == TXPR_VSWR_HIGH && n == 1, "a re-key at once after the hold: no hold left, the 1st result trips: %u ticks", n);
     fresh(); swr_auto = 0; tick(); in.tune = 1; in.lowest_step = 1; key();
     swr(8.0f, hold - 10u); in.keyed = 0; in.key_req = 0; ticks(400); in.keyed = 1; swr(8.0f, hold - 10u);
-    CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "4 s unkeyed: the window still holds the time, the next 2 s trip");
+    CHECK(p.latch == TXPR_VSWR_HIGH, "4 s unkeyed: the window still holds the time, the next 2 s trip");
     fresh(); swr_auto = 0; tick(); in.tune = 1; in.lowest_step = 1; key();
     swr(8.0f, hold - 10u); in.keyed = 0; in.key_req = 0; ticks(1000); in.keyed = 1; swr(8.0f, hold - 10u);
     CHECK(!out.unkey && out.tripped == TXPR_OK, "10 s unkeyed: the window has dropped the time, a new full hold");
@@ -1489,13 +1489,13 @@ static void test_tune_hold_accum(void)
     fresh(); swr_auto = 0; tick(); l = TXPR_OK;
     for (unsigned k = 0; k < 20u && l == TXPR_OK; k++) l = tune_keyup2(8.0f, 500, 1.3f, 1000, 300);
     CHECK(l == TXPR_VSWR_HIGH, "presses each matched after 0.5 s, 1.8 s apart: the SWR trip (%d)", (int)l);
-    /* the window: 10 s clear starts afresh, 9.9 s or 4 s does not, nor 1 s */
+    /* the window: 10 s clear starts afresh; 7 s (past #232's 4 s), 4 s or 1 s does not */
     fresh(); swr_auto = 0; tick();
     tune_keyup2(8.0f, 1900, 8.0f, 0, 10000); l = tune_keyup2(8.0f, 1900, 8.0f, 0, 300);
     CHECK(l == TXPR_OK, "1.9 s at SWR 8, 10 s unkeyed, 1.9 s again: no trip (%d)", (int)l);
     fresh(); swr_auto = 0; tick();
-    tune_keyup2(8.0f, 1900, 8.0f, 0, 9900); l = tune_keyup2(8.0f, 1900, 8.0f, 0, 300);
-    CHECK(l == TXPR_VSWR_HIGH, "1.9 s at SWR 8, 9.9 s unkeyed, 1.9 s again: the SWR trip (%d)", (int)l);
+    tune_keyup2(8.0f, 1900, 8.0f, 0, 7000); l = tune_keyup2(8.0f, 1900, 8.0f, 0, 300);
+    CHECK(l == TXPR_VSWR_HIGH, "1.9 s at SWR 8, 7 s unkeyed, 1.9 s again (3.8 s inside 10 s): the SWR trip (%d)", (int)l);
     fresh(); swr_auto = 0; tick();
     tune_keyup2(8.0f, 1900, 8.0f, 0, 4000); l = tune_keyup2(8.0f, 1900, 8.0f, 0, 300);
     CHECK(l == TXPR_VSWR_HIGH, "1.9 s at SWR 8, 4 s unkeyed, 1.9 s again: the SWR trip (%d)", (int)l);

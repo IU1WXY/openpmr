@@ -94,11 +94,39 @@ static void swr_fade(txpr_t *p, uint32_t ms)
     dose_fade(&p->swr_dose_ms, &p->swr_dose_n, ms);
 }
 
-/* tune-accum-2: plain TUNE's hold time fades as the SWR time does (#232's rule) */
-static void hold_fade(txpr_t *p, uint32_t ms)
+/* fix-329 (review-329, 1): plain TUNE's keyed time over the threshold, summed over a sliding window of the
+ * row's swr_tune_win_ms. A slot drops once its newest time is the window old, so no time leaves sooner than
+ * the window drops it; older time in the same slot stays up to a slot's width (window / TXPR_TUNE_WIN_SLOTS)
+ * longer, the safe side. Nothing else gives time back: not a match, not unkeyed time */
+static void win_tick(txpr_t *p, uint32_t ms)
 {
-    const float f = (float)ms / (float)TXPR_SWR_FADE_DIV;
-    p->tune_hold_ms = p->tune_hold_ms > f ? p->tune_hold_ms - f : 0.0f;
+    p->tune_win_now += ms;   /* wraps after 49 days: only differences are read, and a slot drops within a window */
+    const uint32_t w = p->b ? p->b->swr_tune_win_ms : 0u;
+    for (unsigned i = 0; i <= TXPR_TUNE_WIN_SLOTS; i++)
+        if (p->tune_win_ms[i] && p->tune_win_now - p->tune_win_at[i] >= w)
+            p->tune_win_ms[i] = 0;
+}
+static void win_add(txpr_t *p, uint32_t ms)
+{
+    unsigned i = p->tune_win_i;
+    if (p->tune_win_ms[i] && p->tune_win_now - p->tune_win_open >= p->b->swr_tune_win_ms / TXPR_TUNE_WIN_SLOTS) {
+        /* the next slot was opened at least TXPR_TUNE_WIN_SLOTS slot widths ago, so it has dropped; were it
+         * not empty, the time goes on in this slot (kept longer: the safe side) */
+        const unsigned n = (i + 1u) % (TXPR_TUNE_WIN_SLOTS + 1u);
+        if (!p->tune_win_ms[n])
+            p->tune_win_i = (uint8_t)(i = n);
+    }
+    if (!p->tune_win_ms[i])
+        p->tune_win_open = p->tune_win_now;
+    p->tune_win_ms[i] = sat_add(p->tune_win_ms[i], ms);
+    p->tune_win_at[i] = p->tune_win_now;
+}
+static uint32_t win_sum(const txpr_t *p)
+{
+    uint32_t s = 0;
+    for (unsigned i = 0; i <= TXPR_TUNE_WIN_SLOTS; i++)
+        s = sat_add(s, p->tune_win_ms[i]);
+    return s;
 }
 
 /* watt-weighted (issue #103): the watt time's weight, forward / limit from 1 to the cap (the SWR's square
@@ -132,9 +160,9 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     const uint32_t pre = (keyed && !p->was_keyed) ? (in->pre_key_ms < in->dt_ms ? in->pre_key_ms : in->dt_ms) : 0u;
     *out = (txpr_out_t){ .keyup = TXPR_OK, .tripped = TXPR_OK };
 
+    win_tick(p, in->dt_ms);          /* fix-329: plain TUNE's window slides, keyed or not */
     if (!keyed) {
         swr_fade(p, in->dt_ms);      /* unkeyed: the SWR time fades, so short key-ups still add up */
-        hold_fade(p, in->dt_ms);     /* tune-accum-2: and plain TUNE's hold time */
         dose_fade(&p->watt_dose_ms, &p->watt_dose_n, in->dt_ms);   /* watt-weighted: and the watt time */
     }
     if (!keyed || !p->was_keyed) {   /* each key-up starts the timer and the count afresh */
@@ -169,10 +197,10 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     /* fix-133-4 (review-133-2, L1): the tune's limits only for its own key-ups; another key-up while a
      * tune runs gets the normal ones, and the tune's counts wait for its next key-up */
     const _Bool tune_key = in->swr_tune && !in->tune_other;
-    /* tune-fix: plain TUNE at the lowest step, our tuner not tuning. tune-accum-2 (the owner's yes to question 99):
-     * the hold lasts TXPR_TUNE_HOLD_MS of keyed time over the threshold across TUNE key-ups, so a run of short
-     * presses into SWR 3 to 10 trips as one long press does */
-    const _Bool tune_plain = in->tune && in->lowest_step && !in->swr_tune;
+    /* tune-fix: plain TUNE at the lowest step, our tuner not tuning. tune-accum-2 (the owner's yes to question 99),
+     * fix-329: the hold is the row's swr_tune_hold_ms of keyed time over the threshold in its sliding window,
+     * across TUNE key-ups, so a run of short presses into SWR 3 to 10 trips as one long press does */
+    const _Bool tune_plain = in->tune && in->lowest_step && !in->swr_tune && b && b->swr_tune_hold_ms;
 
     const _Bool swr_ok = in->swr_threshold >= TXPR_SWR_MIN && in->swr_threshold <= TXPR_SWR_MAX;
     const _Bool tot_ok = in->tot_s >= TXPR_TOT_MIN && in->tot_s <= TXPR_TOT_OFF;
@@ -253,24 +281,26 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
             /* swr-trip-2 (review of #118, 1 and 2): under the floor the SWR is the detectors' rest
              * level or the meter's kept one: it neither adds nor takes off time (the count takes it) */
             const _Bool timed = !(in->swr_fwd_w < (float)b->swr_time_fwd_mw / 1000.0f);
-            /* tune-accum-2: a result over the threshold uses up the hold by its share of keyed time, under the
-             * reading floor too (the safe side); one under it with a reading (a match) gives time back. Taken
-             * before the hold is read, so the result that uses it up meets the normal trip, and readings that
-             * come and go can't hold it at its end */
-            if (tune_plain) {
-                if (swr_over(in->swr, in->swr_threshold)) {
-                    p->tune_hold_ms += (float)gap;
-                    if (p->tune_hold_ms > (float)TXPR_TUNE_HOLD_MS)
-                        p->tune_hold_ms = (float)TXPR_TUNE_HOLD_MS;
-                } else if (timed)
-                    hold_fade(p, gap);
-            }
-            const _Bool tune_hold = tune_plain && p->tune_hold_ms < (float)TXPR_TUNE_HOLD_MS;
+            /* tune-accum-2, fix-329 (review-329, 1 and 3; Aram's review of #329): a result over the threshold adds
+             * its share of keyed time to the window, under the reading floor too (the safe side), taken before
+             * the hold is read. The hold lasts while the window holds no more than the budget, and (as #208
+             * bounds it) for the key-up's first budget ms only; past the budget in the window the next timed
+             * result over the threshold trips, so short presses at any duty and readings that come and go
+             * trip, and one long key-up is held no longer than on #208 */
+            const uint32_t budget = b->swr_tune_hold_ms;
+            const _Bool over = swr_over(in->swr, in->swr_threshold);
+            if (tune_plain && over)
+                win_add(p, gap);
+            const uint32_t used = tune_plain ? win_sum(p) : 0u;
+            const _Bool tune_hold = tune_plain && used <= budget && p->tx_ms < budget;
+            const _Bool win_trip = tune_plain && over && timed && used > budget;
             const uint8_t thr = !tune_hold ? in->swr_threshold
                               : b->swr_tune_max > in->swr_threshold ? b->swr_tune_max : in->swr_threshold;
             if (!swr_over(in->swr, thr)) {
                 p->swr_count = 0;
-                if (timed)
+                /* fix-329 (review-329, 2): only a result under the threshold takes time off; one over it
+                 * during the hold (under the tune limit) leaves the SWR time as it is */
+                if (timed && !over)
                     swr_fade(p, gap);
             } else {
                 ++p->swr_count;
@@ -280,7 +310,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
                 /* the stock's count in a row, or the weighted time: whichever comes first. watt-weighted-2: the
                  * time's 2 results over are counted since it was last 0, not in a row, so readings that come and
                  * go over the threshold, or key-ups too short for 2 results, still trip (review R1, R2) */
-                if (p->swr_count >= b->swr_trip_count ||
+                if (win_trip || p->swr_count >= b->swr_trip_count ||
                     (timed && p->swr_dose_n >= TXPR_SWR_TRIP_MIN && p->swr_dose_ms >= (float)b->swr_trip_ms)) {
                     p->swr_count = 0;
                     p->swr_dose_ms = 0.0f;
