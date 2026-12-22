@@ -167,6 +167,7 @@
         case T.SAT_STATE: this.sat = f; this.emit('sat', f); break;
         case T.TEXT: this.emit('text', f); break;
         case T.TEXT_STATE: this.emit('textstate', f); break;
+        case T.TUNER_STATE: this.tuner = f; this.emit('tuner', f); break;   // nav-stop: a tune shows in the one stop
         case T.GPS: this.emit('gps', f); break;
         case T.FT8_LIST: this.emit('ft8list', f); break;
         case T.FT8_STATE: this.emit('ft8state', f); break;

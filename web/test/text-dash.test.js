@@ -37,7 +37,7 @@ function page() {
     localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } } };
   const ctx = vm.createContext({ window, document, localStorage: window.localStorage, getComputedStyle: () => ({ getPropertyValue: () => '#000000' }),
     setTimeout, clearTimeout });
-  for (const f of ['decoders-ui.js', 'text-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);
+  for (const f of ['txstop.js', 'decoders-ui.js', 'text-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);   // dash-all: nav-stop's hub first
   const $ = id => document.getElementById(id);
   return { $, window, store };
 }
