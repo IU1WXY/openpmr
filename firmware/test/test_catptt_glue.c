@@ -384,6 +384,37 @@ int main(void)
     ft817_service();
     CHECK(ee_calls == 1 && !ee_granted);
     usb_grant = 1;
+    /* 8a. txr8-fix-lows L4-a: a byte refused when the ring is full leaves the link tag of the last
+     * byte the driver took alone: the driver has taken a USB write (before its switch), the ring
+     * fills, a serial byte is refused; the write is still USB's. And the other way round. */
+    {
+        uint8_t b;
+        int took = 0, full = 0;
+        reset(); ee_calls = 0; usb_grant = 1;
+        ee_put(CAT_IF_USB);
+        for (int k = 0; k < 5; k++)
+            took += cat_buffer_remove(&b) ? 1 : 0;      /* the driver took the command */
+        for (int k = 0; k < CAT_BUFFER_SIZE - 1; k++)
+            full += ft817_put(CAT_IF_USB, 0x00);        /* a long burst fills the ring */
+        CHECK(took == 5 && full == CAT_BUFFER_SIZE - 1);
+        CHECK(ft817_put(CAT_IF_RS232, 0x00) == 0);      /* refused: no room */
+        CHECK(Ft817Cat_CmdPort() == CAT_IF_USB);
+        (void)Pmr171Cat_EeWrite(0x10, 1, 0);            /* the driver's switch */
+        CHECK(ee_calls == 1 && ee_granted);
+        took = full = 0;
+        reset(); ee_calls = 0;
+        ee_put(CAT_IF_RS232);
+        for (int k = 0; k < 5; k++)
+            took += cat_buffer_remove(&b) ? 1 : 0;
+        for (int k = 0; k < CAT_BUFFER_SIZE - 1; k++)
+            full += ft817_put(CAT_IF_RS232, 0x00);
+        CHECK(took == 5 && full == CAT_BUFFER_SIZE - 1);
+        CHECK(ft817_put(CAT_IF_USB, 0x00) == 0);
+        CHECK(Ft817Cat_CmdPort() == CAT_IF_RS232);
+        (void)Pmr171Cat_EeWrite(0x10, 1, 0);
+        CHECK(ee_calls == 1 && !ee_granted);
+        reset();
+    }
 
     (void)rx_buf;
     printf("catptt glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
