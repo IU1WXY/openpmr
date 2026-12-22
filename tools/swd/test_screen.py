@@ -462,7 +462,7 @@ def test_frame_read_through_spi2(tmp_path, odr_d=1 << 7 | 1 << 6):
 IDLE = dict(cr1=0, sr=0x1002)                                    # after Pmr171Dma_Finish
 
 
-@pytest.mark.parametrize("kw,why", [(dict(sr=0x101a), "SPE 1"), (dict(cr1=0, sr=0x3002), "FIFO"),
+@pytest.mark.parametrize("kw,why", [(dict(sr=0x101a), "SPE 1"),   # fix-342-6: FIFO bits at SPE 0 no refusal
                                     (dict(cr1=0, sr=0x1042), "OVR" and "flag set"),
                                     (dict(IDLE, odr_d=1 << 6), "PD7 low"),
                                     (dict(IDLE, dma_cr=0x441, ndtr=5), "DMA stream is on")])
@@ -656,7 +656,7 @@ class OffBus:
 
 
 def fake_session(calls, fail_at=None):
-    def sess(bus, kind, r, info=None, hold=None, seq=1):
+    def sess(bus, kind, r, info=None, hold=None, seq=1, tx=None):
         calls.append((r, hold, seq))
         if fail_at is not None and len(calls) == fail_at:
             raise sc.Refused("band %d failed" % fail_at)
@@ -724,14 +724,17 @@ def test_keyed_reads_the_tx_records_flag_and_distrusts_a_bad_magic():
     assert sc.keyed(TxBus([False], magic=0), TX_AT) is True
 
 
-def test_read_bands_sets_no_hold_while_keyed_and_reads_with_the_halts():
+@pytest.mark.parametrize("hold", [0x2001F000, None])
+def test_read_bands_refuses_to_start_while_keyed(hold):
+    # fix-342-6: keyed at band 1 used to read every band with the halts alone, TX never read again
     bus, calls = TxBus([True]), []
-    bands = sc.read_bands(bus, "frame", ["a", "b"], hold=0x2001F000, seq=7, clock=lambda: 0.0,
-                          sess=fake_session(calls), tx=TX_AT)
-    assert calls == [("a", None, 7), ("b", None, 8)] and bus.tx_reads == 1
-    assert [b[4].get("keyed") for b in bands] == [True, True]
-    assert not any(b[4].get("capped") for b in bands)
-    assert bus.writes == [(0x2001F000, 0)]   # nothing but the end's 0
+    with pytest.raises(sc.Refused, match="keyed at the start .*did not start, nothing halted"):
+        sc.read_bands(bus, "frame", ["a", "b"], hold=hold, seq=7, clock=lambda: 0.0,
+                      sess=fake_session(calls), tx=TX_AT)
+    assert calls == [] and bus.tx_reads == 1 and bus.writes == []
+    with pytest.raises(sc.Refused, match="TX state can't be read at the start"):
+        sc.read_bands(TxBus([False], magic=0), "probe", [None], sess=fake_session(calls), tx=TX_AT)
+    assert calls == []
 
 
 def test_read_bands_stops_and_ends_the_hold_when_keyed_mid_read():
@@ -743,22 +746,85 @@ def test_read_bands_stops_and_ends_the_hold_when_keyed_mid_read():
     assert bus.writes == [(0x2001F000, 0)]
 
 
-def test_read_bands_reads_the_tx_state_before_each_held_band_only():
-    bus, calls, t = TxBus([False, False]), [], iter([0.0, 1.0, 2.0, 95.0])
+def test_read_bands_reads_the_tx_state_before_every_band_held_or_not():
+    bus, calls, t = TxBus([False] * 3), [], iter([0.0, 1.0, 2.0, 95.0])
     sc.read_bands(bus, "frame", ["a", "b", "c"], hold=0x2001F000, seq=1, clock=lambda: next(t),
                   total=90.0, sess=fake_session(calls), tx=TX_AT)
-    assert bus.tx_reads == 2 and [c[1] for c in calls] == [0x2001F000, 0x2001F000, None]
+    assert bus.tx_reads == 3 and [c[1] for c in calls] == [0x2001F000, 0x2001F000, None]
+
+
+def test_read_bands_without_a_hold_stops_at_a_key_up_between_bands():
+    bus, calls = TxBus([False, False, True]), []
+    with pytest.raises(sc.Refused, match="keyed mid-read .*after 2 of 3 bands$"):
+        sc.read_bands(bus, "frame", ["a", "b", "c"], sess=fake_session(calls), tx=TX_AT)
+    assert [c[0] for c in calls] == ["a", "b"] and bus.writes == []
+
+
+TXL3 = 0x54584C33
+
+
+class TxHaltBus(HoldBus):
+    """HoldBus with the last key-up's record at TX_AT, read halted or not: keyed from halt
+    keyed_at on (None: never); log: each halt, TX read, other halted read and resume, in order."""
+    def __init__(self, keyed_at=None, **kw):
+        HoldBus.__init__(self, **kw)
+        self.keyed_at, self.log = keyed_at, []
+
+    def halt(self):
+        HoldBus.halt(self)
+        self.log.append("halt")
+
+    def resume(self):
+        HoldBus.resume(self)
+        self.log.append("resume")
+
+    def exec(self, ops):
+        if ops == [sc.R(TX_AT), sc.R(TX_AT + sc.TX_FLAGS_OFF)]:
+            k = self.keyed_at is not None and self.halts >= self.keyed_at
+            self.log.append("tx keyed" if k else "tx")
+            return [TXL3, 0x301 if k else 0x300]
+        if self.halted_:
+            self.log.append("ops")
+        return HoldBus.exec(self, ops)
+
+
+def test_a_key_up_during_the_echo_poll_is_found_at_the_halt_and_resumed_at_once():
+    b = TxHaltBus(keyed_at=1, panel=Panel("pi3", frame_bytes(1100)), sr=0x101a)
+    with pytest.raises(sc.Refused, match="keyed at halt 1 .*resumed at once"):
+        sc.session(b, "frame", (0, 0, 44, 25), wait=lambda s: None, info={}, hold=HOLD_AT, seq=5, tx=TX_AT)
+    assert b.log == ["halt", "tx keyed", "resume"] and not b.halted_ and b.writes == []
+
+
+def test_a_key_up_during_the_guards_retries_is_found_at_that_halt():
+    b = TxHaltBus(keyed_at=3, cr1=1)                           # SPE 1: the idle guard refuses each halt
+    with pytest.raises(sc.Refused, match="keyed at halt 3 "):
+        sc.session(b, "frame", (0, 0, 44, 25), tries=10, wait=lambda s: None, rnd=lambda: 0.0, tx=TX_AT)
+    assert b.halts == 3 and b.log[-3:] == ["halt", "tx keyed", "resume"] and not b.halted_
+    assert b.log[:4] == ["halt", "tx", "ops", "resume"] and b.writes == []
+
+
+def test_a_key_up_between_bands_is_found_at_the_next_halt():
+    # band 1 read; the key-up after the core-running check before band 2, so band 2's halt finds it
+    b = TxHaltBus(panel=Panel("pi3", frame_bytes(1100)), **IDLE)
+    b.on_halt = lambda bus: setattr(bus, "keyed_at", 2) if bus.halts == 2 else None
+    with pytest.raises(sc.Refused, match="keyed at halt 1 "):
+        sc.read_bands(b, "frame", sc.band_regions((0, 0, 44, 25)), tx=TX_AT)
+    assert b.halts == 2 and b.log[-3:] == ["halt", "tx keyed", "resume"] and not b.halted_
 
 
 STALE_SR = 0x1002 | sc.DXP | sc.RXWNE | 1 << 13                  # radio-342-2: SPE 0, the FIFO not empty
 
 
-def test_idle_guard_takes_a_stale_fifo_only_when_held():
-    st = Bus(cr1=0, sr=STALE_SR).r
-    assert sc.idle_guard(st) == "SPI2's receive FIFO is not empty"
-    assert sc.idle_guard(st, True) is None
-    st[(sc.SPI2, sc.SPI_CR1)] = sc.SPE                         # SPE 1 is still refused, held or not
-    assert sc.idle_guard(st, True) == "SPI2 is on (SPE 1)"
+@pytest.mark.parametrize("sr", [STALE_SR, 0x00018007])   # 00018007: radio-342 run 5, every band
+def test_idle_guard_takes_the_fifo_bits_at_spe_0_held_or_not(sr):
+    st = Bus(cr1=0, sr=sr).r
+    assert sc.idle_guard(st) is None
+    st[(sc.SPI2, sc.SPI_CR1)] = sc.SPE                         # SPE 1 is still refused
+    assert sc.idle_guard(st) == "SPI2 is on (SPE 1)"
+    st[(sc.SPI2, sc.SPI_CR1)], st[(sc.SPI2, sc.SPI_SR)] = 0, sr | sc.OVR   # a flag the read can't put back
+    assert "flag set" in sc.idle_guard(st)
+    st[(sc.SPI2, sc.SPI_SR)], st[(sc.DMA1, sc.S4CR)] = sr, sc.DMA_EN       # a panel DMA run in flight
+    assert sc.idle_guard(st) == "the panel DMA stream is on"
 
 
 def test_a_held_band_drains_a_stale_fifo_and_is_read_at_the_first_halt():
@@ -769,22 +835,23 @@ def test_a_held_band_drains_a_stale_fifo_and_is_read_at_the_first_halt():
     assert info["diffs"] == []
 
 
-def test_a_lapsed_hold_keeps_the_old_guard():
+def test_a_lapsed_hold_reads_at_spe_0_and_drains_the_fifo_first():
+    # fix-342-6: a lapsed hold used to refuse on the FIFO bits SPE 0 makes meaningless
     b, info = HoldBus(panel=Panel("pi3", frame_bytes(1100)), sr=0x101a), {}
     b.held_sr, b.stale = STALE_SR, 3
 
     def lapse(bus):
         bus.idle = 0                                           # the firmware's 2 s ran out
     b.on_halt = lapse
-    with pytest.raises(sc.Refused, match="receive FIFO is not empty 3"):
-        sc.session(b, "frame", (0, 0, 44, 25), tries=3, wait=lambda s: None, info=info, hold=HOLD_AT, seq=41)
-    assert b.stale == 3
+    st, out, ok = sc.session(b, "frame", (0, 0, 44, 25), tries=3, wait=lambda s: None, info=info, hold=HOLD_AT, seq=41)
+    assert ok and info["tries"] == 1 and b.stale == 0
 
 
-def test_without_a_hold_a_stale_fifo_is_still_refused():
-    b = Bus(Panel("pi3", frame_bytes(1100)), cr1=0, sr=STALE_SR)
-    with pytest.raises(sc.Refused, match="receive FIFO is not empty 3"):
-        sc.session(b, "frame", (0, 0, 44, 25), tries=3, wait=lambda s: None)
+def test_without_a_hold_a_stale_fifo_is_drained_and_read():
+    b, info = Bus(Panel("pi3", frame_bytes(1100)), cr1=0, sr=STALE_SR), {}
+    b.stale = 3
+    st, out, ok = sc.session(b, "frame", (0, 0, 44, 25), tries=3, wait=lambda s: None, info=info)
+    assert ok and info["tries"] == 1 and b.stale == 0 and info["diffs"] == []
 
 
 def test_read_ops_drain_first_only_with_a_stale_fifo_and_always_after_the_frames():
@@ -798,6 +865,15 @@ def test_read_ops_drain_first_only_with_a_stale_fifo_and_always_after_the_frames
     sc.check_ops(st, ops, spi=True)
     with pytest.raises(sc.Refused):
         sc.check_ops(st, [("d", sc.DRAIN_CAP + 1, 8)], spi=True)
+
+
+def test_ocdtcl_refuses_a_fifo_still_not_empty_after_the_drain():
+    o = object.__new__(sc.OcdTcl)
+    o.cmd = lambda script: "0x%x" % (sc.RXP | sc.RXWNE | 0x1002)
+    with pytest.raises(sc.RunError, match="receive FIFO not empty after 16 reads"):
+        o.exec([("d", 16, 32)])
+    o.cmd = lambda script: "0x1002"
+    assert o.exec([("d", 16, 32)]) == []
 
 
 def test_drain_script_reads_rxdr_while_the_fifo_shows_a_frame():

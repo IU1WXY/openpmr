@@ -423,6 +423,20 @@ def screen_hold(elf, sym):
     return addr, "hold: %s at 0x%08x, refreshed each band, ended after" % (sym, addr)
 
 
+def screen_tx(elf, sym):
+    """sym's address (screen.TX_SYM) in elf: screen halts the core, so it reads the TX state
+    first and at every halt, and refuses while keyed (#342, fix-342-6). Refused when no ELF is
+    named or it lacks sym: a key-up couldn't be seen."""
+    if not elf:
+        raise Refused("screen halts the core, so it reads the TX state (%s) first: name the running "
+                      "image's ELF" % sym)
+    addr, _, rc = nm_symbol(elf, sym)
+    if addr is None:
+        raise Refused("%s has no %s (nm exit %s): screen halts the core only when it can read the TX "
+                      "state" % (elf, sym, rc))
+    return addr
+
+
 def hold_image_differs(bus, sc, elf, n=16):
     """None when the radio runs elf: the first and the last n words of its image read back from
     flash as the ELF has them (the vector table, and the end, which moves with any change).
@@ -466,11 +480,6 @@ def screen_row(args, rec, tmp):
             hold_line = None
         elif not getattr(args, "no_hold", False):
             hold, hold_line = screen_hold(getattr(args, "elf", None), sc.HOLD_SYM)
-            if hold is not None:   # #342: no hold while keyed, so the TX state must be readable
-                tx, _, rc = nm_symbol(args.elf, sc.TX_SYM)
-                if tx is None:
-                    hold, hold_line = None, ("hold: off, %s has no %s for the TX state (nm exit %s): "
-                                             "halts until SPI2 is idle" % (args.elf, sc.TX_SYM, rc))
         if hold_line:
             print(hold_line)
         if args.dry_run:
@@ -482,6 +491,7 @@ def screen_row(args, rec, tmp):
             return 0, []
         if not args.write:
             raise Refused("screen drives PI1, PI3, PI8 and PD7 with the core halted: it needs --write")
+        tx = screen_tx(getattr(args, "elf", None), sc.TX_SYM)
         g, line = run_guards(rec)
         pids = other_openocd()
         if pids:
@@ -500,8 +510,6 @@ def screen_row(args, rec, tmp):
                     print("hold: off, %s: halts until SPI2 is idle" % why)
                     hold = None
             bands = sc.read_bands(bus, kind, regions, hold=hold, seq=seq, tx=tx)   # a frame: one halt a band, the core runs between
-            if bands and bands[0][4].get("keyed"):
-                print("hold: off, the radio was keyed (%s): halts until SPI2 is idle" % sc.TX_SYM)
         finally:
             rc, log = bus.close()
             rec.session("screen", bus.argv, rc, log)
@@ -1167,8 +1175,10 @@ def symbol_span(elf, sym, offset=0, words=None, nbytes=None):
         raise Refused("%s has no %s symbol (nm exit %s)" % (elf, sym, rc))
     if nbytes is not None and words is not None:
         raise Refused("--bytes or --words, not both")
+    if size <= 0:
+        raise Refused("%s has size 0 in %s: nothing of its own to read" % (sym, elf))
     if nbytes is not None or words is None and (addr % 4 or size % 4):
-        return symbol_bytes(sym, addr, max(size, 1), offset, nbytes)
+        return symbol_bytes(sym, addr, size, offset, nbytes)
     total = max(size // 4, 1)
     if offset < 0 or offset % 4 or offset // 4 >= total:
         raise Refused("--offset 0x%x: a multiple of 4 inside %s's %d words (--bytes reads any byte range)"

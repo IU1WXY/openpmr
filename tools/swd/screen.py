@@ -139,23 +139,22 @@ def guard(st):
     return None
 
 
-def idle_guard(st, hold_idle=False):
+def idle_guard(st):
     """None when SPI2's bus is idle for a frame band, else the reason: the panel DMA stream off,
     SPI2 off (SPE 0: Pmr171Dma_Finish or the HAL's close has run, so nothing waits on EOT; the
-    fork's Pmr171Dma_Busy is asked only while a run is in flight), the receive FIFO empty, no
-    flag set but EOT and TXTF (which the read sets again), the panel deselected (PD7 high: no
-    command or pixel run of the firmware's half-way), then guard's checks. hold_idle: the
-    firmware's screen hold echoes this band's request, read while halted (issue #342): no panel
-    transfer starts, so nothing reads the receive FIFO, and words left in it (the last read's, a
-    BK4819 write's) are no refusal: spi_read_ops drains them first. SPE 1 stays one: CFG1 and
-    CFG2 can only be written with SPE off, so the read and its restore need SPI2 off."""
+    fork's Pmr171Dma_Busy is asked only while a run is in flight), no flag set but EOT and TXTF
+    (which the read sets again), the panel deselected (PD7 high: no command or pixel run of the
+    firmware's half-way), then guard's checks. The receive FIFO's status bits (RXP, RXPLVL,
+    RXWNE) are no refusal: with SPE 0 they aren't data (RM0433 50.11.6 and 50.4.10, as for the
+    restore's SR check in differences), and our own reads leave them set (radio-342 runs 4 and
+    5: SR 00018007 after every band); spi_read_ops drains them first (#342, fix-342-6). SPE 1
+    stays one: CFG1 and CFG2 can only be written with SPE off, so the read and its restore need
+    SPI2 off."""
     cr1, sr = st[(SPI2, SPI_CR1)], st[(SPI2, SPI_SR)]
     if st[(DMA1, S4CR)] & DMA_EN:
         return "the panel DMA stream is on"
     if cr1 & SPE:
         return "SPI2 is on (SPE 1)"
-    if sr & RXFIFO and not hold_idle:
-        return "SPI2's receive FIFO is not empty"
     if sr & SR_FLAGS & ~(EOT | TXTF):
         return "SPI2 has a flag set the read can't put back (SR %08x)" % sr
     if held(st):
@@ -414,11 +413,23 @@ def hold_on(bus, addr, seq, wait=time.sleep, polls=HOLD_POLLS):
     return False
 
 
-def keyed(bus, tx):
-    """The radio's TX state, read with the core running from tx (the address of TX_SYM): True
-    keyed. A magic not the record's reads as keyed, so no hold is set on a word it can't trust."""
+def tx_state(bus, tx):
+    """The radio's TX state from tx (the address of TX_SYM), read halted or not: True keyed,
+    False not, None when the magic isn't the record's (a word it can't trust)."""
     w = bus.exec([R(tx), R(tx + TX_FLAGS_OFF)])
-    return w[0] not in TX_MAGICS or bool(w[1] & TX_KEYED)
+    return None if w[0] not in TX_MAGICS else bool(w[1] & TX_KEYED)
+
+
+def keyed(bus, tx):
+    """tx_state, an untrusted record read as keyed."""
+    return tx_state(bus, tx) is not False
+
+
+def tx_why(state, when):
+    """The refusal for a TX state not False (tx_state), found when."""
+    if state:
+        return "keyed %s (%s)" % (when, TX_SYM)
+    return "the TX state can't be read %s (%s's magic isn't the record's)" % (when, TX_SYM)
 
 
 def hold_off(bus, addr):
@@ -432,26 +443,31 @@ def read_bands(bus, kind, regions, hold=None, seq=1, clock=time.monotonic, total
     seconds old; the first band past it ends the hold, so the screen draws again, and it and
     the rest are read with the halts alone (info's capped). The hold ends after the last band
     or on an error; a failed hold_off then doesn't hide the error before it. With tx (the
-    address of TX_SYM), the TX state is read before each held band (issue #342): keyed at the
-    first band, no hold is set and every band is read with the halts alone (info's keyed);
-    keyed once the hold was set, the read stops (Refused) and the hold ends, so the key-up's
-    TX mark, refusal or TX-protect line shows at once."""
+    address of TX_SYM), the TX state is read with the core running before the read starts and
+    before every band, held or not, and each band's session reads it first at every halt (#342,
+    fix-342-6): keyed or unreadable at the start, the read is refused with nothing halted or
+    written; later, the read stops (Refused) and the hold ends, so the key-up's TX mark, refusal
+    or TX-protect line shows at once."""
     sess = sess or session
-    bands, err, t0, on, off = [], None, clock(), hold is not None, "capped"
+    if tx is not None:
+        state = tx_state(bus, tx)
+        if state is not False:
+            raise Refused("%s: the read did not start, nothing halted or written" % tx_why(state, "at the start"))
+    bands, err, t0, on = [], None, clock(), hold is not None
     try:
         for i, r in enumerate(regions):
             info = {}
             if on and clock() - t0 >= total:
                 on = False
                 hold_off(bus, hold)
-            if on and tx is not None and keyed(bus, tx):
-                if i:
-                    raise Refused("keyed mid-read (%s): the read stopped after %d of %d bands, the hold ended"
-                                  % (TX_SYM, i, len(regions)))
-                on, off = False, "keyed"
+            if i and tx is not None:
+                state = tx_state(bus, tx)
+                if state is not False:
+                    raise Refused("%s: the read stopped after %d of %d bands%s" % (
+                        tx_why(state, "mid-read"), i, len(regions), ", the hold ended" if hold is not None else ""))
             if hold is not None and not on:
-                info[off] = True
-            st, out, ok = sess(bus, kind, r, info=info, hold=hold if on else None, seq=seq + i)
+                info["capped"] = True
+            st, out, ok = sess(bus, kind, r, info=info, hold=hold if on else None, seq=seq + i, tx=tx)
             bands.append((r, st, out, ok, info))
     except BaseException as e:
         err = e
@@ -467,13 +483,16 @@ def read_bands(bus, kind, regions, hold=None, seq=1, clock=time.monotonic, total
 
 
 def session(bus, kind, region=None, tries=None, wait=time.sleep, info=None, clock=time.monotonic,
-            rnd=random.random, hold=None, seq=1):
+            rnd=random.random, hold=None, seq=1, tx=None):
     """Halt, guard, frames, restore, resume. Returns (state, [IDR words per frame], restore ok);
     info, when given, gets the halt's length (halt_s), the halts it took (tries) and every
     register read back otherwise than saved (diffs). A frame band waits for an idle bus
     (idle_guard), resuming between halts for a random time up to IDLE_WAIT_S. With hold (the
     address of HOLD_SYM), a frame band first asks the firmware's screen hold for request seq
-    (info's held: whether its idle word echoed it); the halts and guards are as without."""
+    (info's held: whether its idle word echoed it); the halts and guards are as without. With tx
+    (the address of TX_SYM), each halt reads the TX state before anything else, and keyed or
+    unreadable resumes the core at once and refuses (#342, fix-342-6): a keyed radio is halted
+    for that one read only."""
     frame = kind == "frame"
     tries = tries or (IDLE_TRIES if frame else GUARD_TRIES)
     if frame and hold is not None:
@@ -484,11 +503,13 @@ def session(bus, kind, region=None, tries=None, wait=time.sleep, info=None, cloc
     for n in range(1, tries + 1):
         t_halt = clock()
         bus.halt()
+        if tx is not None:
+            state = tx_state(bus, tx)
+            if state is not False:
+                bus.resume()
+                raise Refused("%s: resumed at once, nothing written" % tx_why(state, "at halt %d" % n))
         st = read_state(bus)
-        if frame and hold is not None:   # the hold's idle word, read halted: still this band's request
-            why = idle_guard(st, bus.exec([R(hold + 4)])[0] == seq & M32)
-        else:
-            why = idle_guard(st) if frame else guard(st)
+        why = idle_guard(st) if frame else guard(st)
         if why is None:
             break
         seen[why] = seen.get(why, 0) + 1

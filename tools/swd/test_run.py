@@ -2969,6 +2969,21 @@ def test_symbol_reads_a_byte_range_from_an_unaligned_offset(rig):
     assert "symbol: ts+0x5 at 0x24001005, 5 bytes" in p.stdout and "+005: 22 33 44 55 66" in p.stdout, p.stdout
 
 
+def test_symbol_bytes_covers_a_range_across_a_word_edge():
+    # review-342-2: hi_w as lo_w plus n_b rounded up misses the last word of bytes 7-8
+    run = load_run()
+    assert run.symbol_bytes("ts", 0x24001000, 1024, 7, 2) == (0x24001004, 2, 3, 2)
+    assert run.symbol_bytes("ts", 0x24001000, 1024, 3, 2) == (0x24001000, 2, 3, 2)
+    assert run.symbol_bytes("ts", 0x24001000, 1024, 4, 4) == (0x24001004, 1, 0, 4)
+
+
+def test_symbol_of_size_0_is_refused(rig):
+    elf = symbol_rig(rig, "24001000 00000000 B ts")
+    p = rig.run("symbol", elf, "--sym", "ts")
+    assert p.returncode == 2 and "ts has size 0" in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
 @pytest.mark.parametrize("args,why", [
     (("--offset", "0x3ff", "--bytes", "2"), "--bytes 2: 1 to 1"),
     (("--offset", "0x400", "--bytes", "1"), "inside ts's 1024 bytes"),
@@ -3656,6 +3671,23 @@ def test_screen_hold_found_by_symbol_or_the_halts_as_before(tmp_path):
     addr, line = run.screen_hold(str(old), "pmr171_scrhold")
     assert addr is None and "has no pmr171_scrhold" in line
 
+
+
+def test_screen_needs_the_tx_state_to_halt(tmp_path):
+    # fix-342-6: every halt reads the TX state first, so a read with no TX_SYM is refused
+    run = load_run()
+    with pytest.raises(run.Refused, match="reads the TX state .* first: name the running image's ELF"):
+        run.screen_tx(None, "pmr171_txlast")
+    if not shutil.which("arm-none-eabi-nm"):
+        pytest.skip("arm-none-eabi-nm not on PATH")
+    real, run.nm_symbol = run.nm_symbol, lambda elf, sym: (0x24001000, 80, 0)
+    try:
+        assert run.screen_tx("fw.elf", "pmr171_txlast") == 0x24001000
+    finally:
+        run.nm_symbol = real
+    old = make_sym_elf(tmp_path / "old.elf", [("uwTick", 0x20000100, 4, 1)])
+    with pytest.raises(run.Refused, match="has no pmr171_txlast"):
+        run.screen_tx(str(old), "pmr171_txlast")
 
 
 def test_screen_hold_only_in_the_image_the_elf_names():
