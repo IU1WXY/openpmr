@@ -119,7 +119,7 @@ const KEYED = `(() => {
   b.setAttribute('aria-pressed', 'true');
   return new Promise(r => setTimeout(r, 50)).then(() => {
     if (!s.classList.contains('tx')) out.push('strip not marked keyed');
-    if (shown('smeter')) {   // dash-screen: off a phone the screen's S-meter gives way to Forward and SWR
+    if (document.getElementById('smeter') && shown('smeter')) {   // dash-screen: off a phone the screen's S-meter gives way to Forward and SWR
       const vis = sel => !!document.querySelector('#smeter ' + sel).getClientRects().length;
       if (vis('.sm-rx') || !vis('.sm-tx')) out.push('screen meter while keyed: S-meter ' + vis('.sm-rx') + ', Forward and SWR ' + vis('.sm-tx'));
     } else if (shown('m-sig') || !shown('m-fwd') || !shown('m-swr')) out.push('meters while keyed: Signal ' + shown('m-sig') + ', Forward ' + shown('m-fwd') + ', SWR ' + shown('m-swr'));
