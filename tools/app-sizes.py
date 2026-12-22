@@ -27,7 +27,7 @@ import re
 import subprocess
 import sys
 
-APP_LO, B2_LO, B2_HI = 0x08020000, 0x08100000, 0x08140000
+APP_LO, B2_LO, B2_HI = 0x08020000, 0x08100000, 0x08180000
 FLASH_LO, FLASH_HI = 0x08000000, 0x08200000
 COLS = ("bank1", "b2", "ram")
 NA_SEVERAL = "not attributed: name defined in several parts"

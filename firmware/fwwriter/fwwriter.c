@@ -3,8 +3,8 @@
 #include "fwwriter.h"
 #include <string.h>
 
-/* ---- the update guard: sectors 1-9 only ---- */
-int fw_guard_sector(uint32_t sector) { return sector >= 1 && sector <= 9; }
+/* ---- the update guard: sectors 1-11 only (layout-11: the store is in 12-13) ---- */
+int fw_guard_sector(uint32_t sector) { return sector >= 1 && sector <= 11; }
 
 int fw_guard_range(uint32_t addr, uint32_t len)
 {
@@ -101,7 +101,7 @@ uint8_t fw_check_image(const fw_begin_t *b, uint8_t model, uint8_t variant)
 {
     if ((b->model != FW_NOT_STATED && b->model != model) || (b->variant != FW_NOT_STATED && b->variant != variant))
         return FW_R_MODEL;
-    if (b->size < 8 || b->size > FW_IMAGE_MAX) return FW_R_IMAGE;        /* past sector 9 */
+    if (b->size < 8 || b->size > FW_IMAGE_MAX) return FW_R_IMAGE;        /* past sector 11 */
     if (b->chunk < FW_WORD || b->chunk > FW_CHUNK_MAX || b->chunk % FW_WORD) return FW_R_IMAGE;
     uint32_t sp = le32(b->first), rv = le32(b->first + 4);
     if (!(sp > FW_SP_LOW && sp < FW_SP_HIGH)) return FW_R_IMAGE;
@@ -175,13 +175,13 @@ static int erase_checked(fw_t *w, uint32_t s)
     return 0;
 }
 
-/* the erase list: sector 1 first, then up to the image's end, then every later sector of 1-9 not blank */
+/* the erase list: sector 1 first, then up to the image's end, then every later sector of 1-11 not blank */
 static void plan_erase(fw_t *w)
 {
     uint32_t last = sector_of(FW_APP_BASE + w->padded - 1);
     w->n_erase = w->n_erased = 0;
     w->held = 0;
-    for (uint32_t s = 1; s <= 9; s++) {
+    for (uint32_t s = 1; s <= 11; s++) {
         int b = blank(w, s);
         if (!b) w->held |= (uint16_t)(1u << s);
         if (s <= last || !b) w->erase_list[w->n_erase++] = (uint8_t)s;
@@ -282,7 +282,7 @@ int fw_chunk(fw_t *w, uint8_t link, uint32_t offset, uint32_t crc, const uint8_t
     if (!active(w) || link != w->owner || w->link_up == 0) return FW_BUSY;
     w->last_ms = now(w);
     if (w->link_up == 2) { w->link_up = 1; changed(w); }
-    for (int cap = 0; w->state == FW_S_ERASING && cap < 9 * FW_FLASH_TRIES; cap++) erase_step(w);
+    for (int cap = 0; w->state == FW_S_ERASING && cap < 11 * FW_FLASH_TRIES; cap++) erase_step(w);
     ack->next = w->next;
     if (w->state != FW_S_RECEIVING) { ack->status = FW_A_FLASH; return 0; }
     if (offset != w->next) { ack->status = FW_A_OFFSET; return 0; }

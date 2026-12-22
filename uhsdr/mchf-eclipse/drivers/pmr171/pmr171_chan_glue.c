@@ -99,11 +99,11 @@ static bool import_stock(void)
     return ok;
 }
 
-/* store-v2: the migration's sources, read only (uhsdr_flash.c, sectors 10-11) */
-static bool v1_setting(void *c, uint16_t id, uint16_t *v) { (void)c; return Pmr171Flash_V1Setting(id, v) == 1; }
-static int v1_key(void *c, uint8_t slot, uint8_t rec[48]) { (void)c; return Pmr171Flash_V1Key(slot, rec); }
+/* The migration's sources. layout-11 (docs/flash-design.md 4.2): sectors 10-11 may hold this image,
+ * so the old settings page and its key slots are no longer read (no settings, no keys: defaults);
+ * the stock's channels still come in. Pmr171Flash_V1Setting and V1Key stay for tools/swd/storedump. */
 static struct chanimport mig_im;
-static struct chs2_v1 mig_src = { NULL, v1_setting, v1_key, NULL, &mig_im };
+static struct chs2_v1 mig_src = { NULL, NULL, NULL, NULL, &mig_im };
 
 /* store-v2-fix-3 2: the fault path's store mark over every use of the store, not only its open
  * (Flash_Init's settings, the keys, the channel loads, Poll's flush): a fault in one before the

@@ -388,7 +388,7 @@ def test_cli_backup_skips_blank_sectors_and_never_overwrites(fake_cli, tmp_path,
     assert cli.main(["fw", "backup", str(f)]) == 0
     data = f.read_bytes()
     reads = [x for x in fake_cli["radio"].log if x[1] == T.FLASH_READ]
-    assert len(data) == UPD_END and data[2 * SECTOR:] == b"\xff" * (UPD_END - 2 * SECTOR)
+    assert len(data) == fu.APP_END - fu.APP_BASE and data[2 * SECTOR:] == b"\xff" * (fu.APP_END - fu.APP_BASE - 2 * SECTOR)   # the backup: sectors 1-9
     assert len(reads) == -(-2 * SECTOR // 1020)               # sectors 1 and 2 only, 1020 bytes a read
     assert hashlib.sha256(data).hexdigest() in capsys.readouterr().out
     assert cli.main(["fw", "backup", str(f)]) == 1 and "exists" in capsys.readouterr().err

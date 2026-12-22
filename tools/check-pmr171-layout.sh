@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Check that a firmware ELF fits the PMR-171 flash layout (128 KB sectors):
-# sector 0 stock bootloader, 1-9 the app (0x08020000-0x0813FFFF),
-# 10-13 the config store (0x08140000-0x081BFFFF), 14-15 the unit's calibration.
-# Fails unless every loadable section lies in sectors 1-9, the vector table sits
+# sector 0 stock bootloader, 1-11 the app (0x08020000-0x0817FFFF, layout-11),
+# 12-13 the store (0x08180000-0x081BFFFF), 14-15 the unit's calibration.
+# Fails unless every loadable section lies in sectors 1-11, the vector table sits
 # at 0x08020000 (where the stock bootloader jumps) with its reset vector inside
 # the app, and the config store and the flash guard's window (the
-# pmr171_flash_layout table, uhsdr misc/v_eprom/uhsdr_flash.c) lie in 10-13.
+# pmr171_flash_layout table, uhsdr misc/v_eprom/uhsdr_flash.c) lie in 12-13.
 # With --no-flash-writes (the boot test image) the image must instead hold no flash
 # writer at all: no pmr171_flash_layout table, no Flash_Erase, Flash_Program or
 # HAL_FLASH_Program/HAL_FLASHEx_Erase.
@@ -21,7 +21,7 @@ esac
 [ -r "$elf" ] || { echo "layout: cannot read $elf"; exit 2; }
 OBJDUMP=arm-none-eabi-objdump NM=arm-none-eabi-nm
 command -v $OBJDUMP >/dev/null || { echo "layout: $OBJDUMP not found"; exit 2; }
-APP_LO=$((0x08020000)) APP_HI=$((0x08140000)) CFG_LO=$((0x08180000)) CFG_HI=$((0x081C0000))
+APP_LO=$((0x08020000)) APP_HI=$((0x08180000)) CFG_LO=$((0x08180000)) CFG_HI=$((0x081C0000))
 fail=0
 bad() { echo "layout FAIL: $*"; fail=1; }
 hex() { printf '0x%08x' "$1"; }
@@ -35,7 +35,7 @@ words() {
     while read -r w; do [ ${#w} -eq 8 ] && echo $((0x${w:6:2}${w:4:2}${w:2:2}${w:0:2})); done
 }
 
-# 1. every loadable section (by load address) in sectors 1-9
+# 1. every loadable section (by load address) in sectors 1-11
 lowest=$((0xFFFFFFFF)) n=0
 while read -r name size lma; do
   size=$((0x$size)) lma=$((0x$lma)); [ "$size" -eq 0 ] && continue
@@ -72,7 +72,7 @@ else
   [ $((0x$eda - 0x$sda)) -eq $((0x$dsz)) ] || bad "_edata - _sdata is $((0x$eda - 0x$sda)), .data is $((0x$dsz)) bytes"
 fi
 
-# 3. config store and guard window in sectors 10-13 (or, with --no-flash-writes, no writer)
+# 3. config store and guard window in sectors 12-13 (or, with --no-flash-writes, no writer)
 # the mode arena (0x30008000-0x30047fff: SRAM1 from 32k, SRAM2, SRAM3) holds pmr171_fx_arena alone
 AR_LO=$((0x30008000)) AR_HI=$((0x30048000)) ar=""
 while read -r a _ s; do
@@ -86,7 +86,7 @@ while read -r _ sn sz vma _; do
   lo=$((0x$vma)) hi=$((0x$vma + 0x$sz)); [ $((0x$sz)) -gt 0 ] && [ $lo -lt $AR_HI ] && [ $hi -gt $AR_LO ] && ar="$ar$sn "
 done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 [ -z "$ar" ] || bad "in the mode arena $(hex $AR_LO)-$(hex $((AR_HI - 1))): ${ar% }"
-# 5. flash sectors 8-9 (bank 2, 0x08100000-0x0813ffff) hold read-only tables (.bank2_ro in the
+# 5. flash sectors 8-11 (bank 2, 0x08100000-0x0817ffff) hold read-only tables (.bank2_ro in the
 # linker script) and main-loop-only code (.bank2_text, BANK2_CODE in firmware/include/bank2.h):
 # no other code there, at least 64 KB free in bank 1 (0x08020000-0x080fffff), and no bank-2 read,
 # no bank-2 function and no store write (Flash_Erase, Flash_Program, the HAL's erase and program)
@@ -99,14 +99,14 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 # No bank-2 function reaches a store write by direct calls, and Flash_Erase and Flash_Program
 # reach no bank-2 function. Misses calls through a pointer, a pointer built otherwise (movw and
 # movt into different registers, arithmetic), and a data word not 4-byte aligned.
-B2_LO=$((0x08100000)) B2_HI=$((0x08140000)) B1_MIN_FREE=65536 end1=$APP_LO b2=0
+B2_LO=$((0x08100000)) B2_HI=$((0x08180000)) B1_MIN_FREE=65536 end1=$APP_LO b2=0
 while read -r name size lma; do
   size=$((0x$size)) lma=$((0x$lma)); [ "$size" -eq 0 ] && continue
   if [ "$lma" -lt $B2_LO ]; then [ $((lma + size)) -gt $end1 ] && end1=$((lma + size))
   elif [ "$lma" -lt $B2_HI ]; then b2=$((b2 + size)); fi
 done < <($OBJDUMP -h "$elf" | awk '/^ *[0-9]+ / { name = $2; size = $3; lma = $5; next }
                                    /LOAD/ && name != "" { print name, size, lma; name = "" }')
-echo "layout: bank 1 $((end1 - APP_LO)) B used, $((B2_LO - end1)) B free; sectors 8-9 $b2 B"
+echo "layout: bank 1 $((end1 - APP_LO)) B used, $((B2_LO - end1)) B free; sectors 8-11 $b2 B"
 [ $((B2_LO - end1)) -ge $B1_MIN_FREE ] ||
   bad "$((B2_LO - end1)) B free in bank 1 (image ends at $(hex $end1)), under $B1_MIN_FREE"
 code=$($OBJDUMP -h "$elf" | awk -v lo=$B2_LO -v hi=$B2_HI '
@@ -121,7 +121,7 @@ code=$code$($OBJDUMP -t "$elf" | awk -v lo=$B2_LO -v hi=$B2_HI '
     for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) break; n = n * 16 + c - 1 }
     return n }
   $1 ~ /^[0-9a-f]+$/ && substr($0, 16, 1) == "F" && $0 !~ /[ \t]\.bank2_text[ \t]/ { a = h($1); if (a >= lo && a < hi) print $NF }' | tr '\n' ' ')
-[ -z "$code" ] || bad "code in bank 2 (sectors 8-9): ${code% }"
+[ -z "$code" ] || bad "code in bank 2 (sectors 8-11): ${code% }"
 while IFS=$'\t' read -r what path; do
   bad "$what reachable from an interrupt: ${path//>/ > }"
 done < <($OBJDUMP -d --no-show-raw-insn "$elf" | awk -v lo=$B2_LO -v hi=$B2_HI '

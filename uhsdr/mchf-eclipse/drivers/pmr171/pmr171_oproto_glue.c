@@ -1197,7 +1197,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
     }
     case OP_UPDATE_GET:                     /* idle; the hash, when a size is given, over main loop passes */
         if (!m->u.upd_get.has_size) {       /* the notice up after a BEGIN: confirm, so the app waits on it */
-            static uint16_t held;           /* sectors 1-9 don't change while the app runs: read once */
+            static uint16_t held;           /* sectors 1-11 don't change while the app runs: read once */
             static bool held_read;
             if (!held_read) { held = su_held((const uint8_t *)FW_APP_BASE, FW_SECTOR_SIZE); held_read = true; }
             struct oproto_msg a = { .type = OP_UPDATE_STATE };

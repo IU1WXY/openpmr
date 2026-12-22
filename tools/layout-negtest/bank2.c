@@ -48,6 +48,9 @@ __attribute__((section(".bank2_code"), noinline, used)) void In_Bank2(void) { si
 #ifdef SECTOR10
 __attribute__((section(".s10"), used)) const unsigned in_s10[4] = { 1 };
 #endif
+#ifdef SECTOR12
+__attribute__((section(".s12"), used)) const unsigned in_s12[4] = { 1 };
+#endif
 #ifdef BIG
 __attribute__((used)) const unsigned char big[860 * 1024] = { 1 };
 #endif

@@ -1070,7 +1070,7 @@ static void t_update(void)
     CHECK(oproto_msg_encode(&m, b, sizeof b) == (int)OPROTO_UPD_BEGIN_LEN, "UPDATE_BEGIN: 72 bytes");
     m.u.upd_begin.chunk = 48; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_BEGIN: chunk 48 refused");
     m.u.upd_begin.chunk = 1024; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_BEGIN: chunk 1024 refused");
-    m.u.upd_begin.chunk = 32; m.u.upd_begin.size = OPROTO_UPD_END + 1u; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_BEGIN: past sector 9");
+    m.u.upd_begin.chunk = 32; m.u.upd_begin.size = OPROTO_UPD_END + 1u; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_BEGIN: past sector 11");
     memset(&m, 0, sizeof m); m.type = OP_UPDATE_CHUNK; m.u.upd_chunk.offset = OPROTO_UPD_END - 992u; m.u.upd_chunk.len = 992; m.u.upd_chunk.data = data;
     int k = oproto_msg_encode(&m, b, sizeof b);
     CHECK(k == 1000 && oproto_msg_decode(OP_UPDATE_CHUNK, b, (size_t)k, &d) == OPE_OK && d.u.upd_chunk.len == 992, "UPDATE_CHUNK: 992 bytes at the end of sector 9");
@@ -1078,7 +1078,7 @@ static void t_update(void)
     memset(&m, 0, sizeof m); m.type = OP_FLASH_READ; m.u.flash_read.len = (uint16_t)OPROTO_UPD_READ_MAX;
     CHECK(oproto_msg_encode(&m, b, sizeof b) == 6, "FLASH_READ: 1020 bytes");
     m.u.flash_read.len++; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "FLASH_READ: 1021 refused");
-    m.u.flash_read.len = 1; m.u.flash_read.offset = OPROTO_UPD_END; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "FLASH_READ: sector 10 refused");
+    m.u.flash_read.len = 1; m.u.flash_read.offset = OPROTO_UPD_END; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "FLASH_READ: sector 12 refused");
 }
 
 static void t_wefax(void)

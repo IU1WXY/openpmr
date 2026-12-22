@@ -258,7 +258,7 @@
 
   // The serial update (1.5, cap bit 28; docs/serial-update.md §4). Offsets count from 0x08020000 (sector 1). Each
   // payload has an exact length, so a short or long one is refused, as firmware/oproto and pmr171/oproto.py do.
-  const UPD_BASE = 0x08020000, UPD_END = 0x120000, UPD_ALIGN = 32, UPD_CHUNK_MIN = 32, UPD_CHUNK_MAX = 992;
+  const UPD_BASE = 0x08020000, UPD_END = 0x160000, UPD_ALIGN = 32, UPD_CHUNK_MIN = 32, UPD_CHUNK_MAX = 992;
   const UPD_READ_MAX = PAYLOAD_MAX - 4, UPD_BEGIN_LEN = 72, UPD_STATE_LEN = 46;
   const UPD_STATES = ['idle', 'confirm up', 'refused', 'erasing', 'receiving', 'checking', 'vectors', 'done', 'failed', 'waiting'];
   const UPD_REASONS = ['none', 'transmitting', 'a TX request waits', 'battery under the warning level',
@@ -277,7 +277,7 @@
     const dv = new DataView(p.buffer, p.byteOffset, p.byteLength), name = NAMES[type], u32 = at => dv.getUint32(at, true);
     const length = ok => { if (!ok) throw new OprotoError(Err.BAD_LENGTH, name + ': ' + p.length + ' bytes'); };
     const value = (ok, what) => { if (!ok) throw new OprotoError(Err.BAD_VALUE, name + ': ' + what); };
-    const span = (off, n) => value(off <= UPD_END && n <= UPD_END - off, n + ' bytes at 0x' + off.toString(16) + ' leave sectors 1-9');
+    const span = (off, n) => value(off <= UPD_END && n <= UPD_END - off, n + ' bytes at 0x' + off.toString(16) + ' leave sectors 1-11');
     switch (type) {
       case T.UPDATE_BEGIN: {
         length(p.length === UPD_BEGIN_LEN);

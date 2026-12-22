@@ -1093,7 +1093,7 @@ _JS8_CODEC[T.WEFAX_LINE] = (_wefax_line_encode, _wefax_line_decode)
 # ---- the serial update (1.5, cap bit 28; docs/serial-update.md section 4) ----
 # Offsets count from 0x08020000 (sector 1). Each payload has an exact length: short or long is ERROR 2.
 UPD_BASE = 0x08020000
-UPD_END = 0x120000                               # 1,179,648 bytes: the end of sector 9
+UPD_END = 0x160000                               # 1,441,792 bytes: the end of sector 11 (layout-11)
 UPD_ALIGN, UPD_CHUNK_MIN, UPD_CHUNK_MAX = 32, 32, 992
 UPD_READ_MAX = PAYLOAD_MAX - 4
 UPD_BEGIN_LEN, UPD_STATE_LEN = 72, 46
@@ -1122,7 +1122,7 @@ def _upd_decode(mtype: T, p: bytes) -> dict:
             raise OprotoError(Err.BAD_VALUE, f"{mtype.name}: {what}")
 
     def span(off: int, n: int) -> None:
-        value(off <= UPD_END and n <= UPD_END - off, f"{n} bytes at 0x{off:x} leave sectors 1-9")
+        value(off <= UPD_END and n <= UPD_END - off, f"{n} bytes at 0x{off:x} leave sectors 1-11")
 
     if mtype == T.UPDATE_BEGIN:
         length(len(p) == UPD_BEGIN_LEN)

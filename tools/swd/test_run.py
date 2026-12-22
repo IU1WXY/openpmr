@@ -151,7 +151,7 @@ def test_dry_run_read_rows(rig):
         "heartbeat": ["init", "mdw 0x20000000 11", "sleep 1000", "mdw 0x20000000 11",
                       "mdw 0xe000edf0", "mdw 0xe000101c", "mdw 0xe000101c", "mdw 0xe000101c",
                       "shutdown"],
-        "verify-app": ["init", "dump_image {<tmp>/app-readback.bin} 0x08020000 0x120000",
+        "verify-app": ["init", "dump_image {<tmp>/app-readback.bin} 0x08020000 0x160000",
                        "shutdown"],
         "tune": ["init", "mdw 0x24000b20 8", "mdw 0x2405d208 9", "mdw 0x40013400 4",
                  "mdw 0x2405d3ec", "mdw 0x2405d598", "mdb 0x2405d3bd 1", "mdb 0x2405d3bf 1",
@@ -341,7 +341,7 @@ def test_verify_app_match_and_mismatch(rig):
         hashlib.sha256(pattern(0)).hexdigest())
     rig.flash.write_bytes(pattern(0))
     p = rig.run("verify-app")
-    assert p.returncode == 0 and "sectors 1-9 match the backup" in p.stdout
+    assert p.returncode == 0 and "sectors 1-11 match the backup" in p.stdout
     recs = rig.records()
     assert len(recs) == 2 and all(n.endswith("Z-verify-app.txt") or ".2-verify-app" in n for n in recs)
 
@@ -3457,12 +3457,12 @@ def test_store_fault(rig, fault, line):
     (["--sym", "Reset_Handler"], None),
     ([], None)])
 def test_store_fault_refused(rig, args, line):
-    elf = sf_elf(rig, 0x08140000 if line is None and not args else SF_STOP)
+    elf = sf_elf(rig, 0x08180000 if line is None and not args else SF_STOP)
     p = rig.run("store-fault", elf, "--reset", *args)
     if args == ["--sym", "Reset_Handler"]:          # a stop the row allows: its own list
         assert p.returncode == 0, p.stdout
         return
-    want = line or "Pmr171Chan_Init at 0x08140000 is not in sectors 1-9"
+    want = line or "Pmr171Chan_Init at 0x08180000 is not in sectors 1-11"
     assert p.returncode == 2 and want in p.stdout, p.stdout
     assert rig.calls() == [] or all(c == GUARDS for c in rig.calls())
     assert "needs --reset" in rig.run("store-fault", sf_elf(rig)).stdout
@@ -3947,7 +3947,7 @@ def test_probe_type_jlink_verify_app(rig):
     # the read path the backup check takes: whole-sector dumps, compared with the backup
     rig.flash.write_bytes(pattern(0))
     p = rig.run("verify-app", "--probe-type", "jlink")
-    assert p.returncode == 0 and "sectors 1-9 match the backup" in p.stdout, p.stdout
+    assert p.returncode == 0 and "sectors 1-11 match the backup" in p.stdout, p.stdout
 
 
 # relay-start: the normal image's tuner relay start-up and rly.failed, read only
