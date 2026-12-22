@@ -249,6 +249,11 @@ int Pmr171Tuner_KeyGate(void)
      * through and every relay is known.  Meanwhile each tick writes a due rest again (rly_step), and a refused
      * key-up, at most once per TUN_RLY_RETRY_MS, sends a stopped planner back to the bypass (tun_rly_retry). */
     const unsigned rg = tun_rly_gate(&rly, &rly_clk, &gin);   /* a rest due first, a tuner set up or not (1.1) */
+    /* relay-follow (#255 review, 2): V/UHF goes before rest_due is looked at, and its step 4 still writes row 6
+     * and pulses row 5's key strobe (expander_key_set, which doesn't look at rest_due).  The code it writes there
+     * is a TX source code (7 on V/UHF) in group 0, and #227's map has no coil on group-0 codes 4-7 (the #255
+     * review), so no relay moves; a NACK there marks the rest due in put() as before.  "No pulse while a rest
+     * is due" holds for relay pulses, not for this source latch. */
     if (rg == TUN_RGATE_GO) {   /* relay-vuhf: a V/UHF key-up, or no tuner on this model and variant (tun_layout) */
         kwait.on = 0;           /* an HF key-up's wait ends when the TX moves to V/UHF */
         return PMR171_TUNER_GO;

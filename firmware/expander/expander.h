@@ -148,7 +148,8 @@ expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16
 /* The key-up's and the unkey's writes (txswitch): as expander_set, and on row 5 the relay wiring row's key_strobe
  * may also move off start-up (relay-follow: from the row in use, none before a row is given): on the PMR-171
  * bit 14, the tuner code's latch strobe, pulsed low then high at a key-up and twice at the unkey, held low the
- * whole key-up only on HF in CW (docs/reports/keyup-exp.md § 1). */
+ * whole key-up only on HF in CW (docs/reports/keyup-exp.md § 1).  It doesn't look at rest_due: the source
+ * code it latches moves no coil (relay-follow; Pmr171Tuner_KeyGate says why). */
 expander_status_t expander_key_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value);
 expander_status_t expander_set_bit(expander_t *ex, unsigned n, unsigned bit, int on);
 expander_status_t expander_read_inputs(expander_t *ex, unsigned n, uint16_t *pins);
