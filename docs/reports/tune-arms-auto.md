@@ -45,6 +45,22 @@ On 719d3603: test_tuner 1313 checks, 0 failed; test_settings 6433454 checks, 0 f
 
 None known beyond Found's first point.
 
+## TX integration review 2: M1 and L3 (refusal-ends-tune, 22 Dec 2026)
+
+- M1 confirmed: in P_KEY the engine waits up to TUN_PREP_MAX_MS (1 s) for TX while the glue asks
+  RadioManagement_Tune(true) every tick, so a refusal that clears within 1 s (FM closed by the first ask,
+  hop turned off) keyed the tune late. 2533b7b92: a refused key-up (TX not up after the ask, any reason) ends
+  the tune at the next tick (tun_in_t.key_refused, TUN_RES_UNKEYED, no new end code); the user presses again.
+  Test 43b5ab36b (test_tuner_glue): failed on 845499568 (asked 1, keyed 2), passes on 2533b7b92.
+- test_tuner_glue did not build on this branch (b0142710): auto_source_held and relay-rest-hf outgrew its
+  stubs. 845499568 adds them (stubs only).
+- L3: a voice keyer clip (Pmr171Keyer_Holding) now never starts an auto tune (2533b7b92). Test 43b5ab36b
+  (test_tune_glue) did not build before it (its keyer stub unused, -Werror), passes after. The Bluetooth mic
+  and the link were held already: CatDriver_CatPttActive returns true for both (pmr171_cat_glue.c:896).
+  Whether the operator's own Bluetooth mic should be held is not decided here.
+- Tests on 2533b7b92: test_tuner_glue 72 checks, test_tuner 1428, test_keygate_glue 23, test_tune_glue: 0 failed.
+- Firmware build on 2533b7b92 (tools/build-uhsdr.sh firmware-pmr171): rc=0, errors=0, warnings=36 (whether any is new: not compared).
+
 ## Next
 
 firmware-pmr171 through `tools/build-uhsdr.sh` on the last commit, once no merge check runs.
