@@ -71,6 +71,18 @@ Next: the coordinator merges #260, then this pull request (base `recall-keyed`).
   at RX (tones 20, power 3, 146.940 MHz): its old last check (VFO at RX) was the behaviour this commit changes.
 - Runs on 8dbe686f: test_chanui_keyed 0 failed, test_chanui 0 failed, test_txmove 0 failed; test_vupower 0 failed
   on ae735c7a (not touched after). Not run: the full host suite, the firmware build, the radio.
-- Left for review: a swap put back after its "A/B: dropped" note was drawn leaves that note shown once; no row covers
-  a refusal after a later request. The owner's answer on staying on the channel is not known yet.
-- Next: the coordinator's firmware build and merge check of #277; drop 8dbe686f if the owner says no.
+- Left for review: a swap put back after its note was drawn leaves it shown once; no row for a refusal after a later request.
+
+## Round 4 (recall-follow-4, Aram's review of 79515ee6; code 434f99dc, dfedbb2c)
+
+- 434f99dc, after 8dbe686f (the two go together if the owner says no): `MoveTaken` gains `back`, true only where the
+  dial goes back to `df.tune_old` (the TX policy's refusal, the relay rule). Off the TX switch band or onto a TX-off
+  channel the move's HERE request stands, so at RX the VFO's own settings apply at the new frequency. Rows: test_txmove
+  off-band (no restore, dial moves) and the policy refusal (restore, dial back); test_chanui_keyed `k_move_keyed_offband`.
+- 434f99dc, small item 1: one snapshot for several keyed moves not yet taken, `left` kept across them;
+  `k_move_keyed_twice` failed (1 failed) against the glue without that change. Item 3: the swap restore clears only
+  an "A/B: dropped" or "A=B: dropped" note (no row). dfedbb2c, item 2: the HF branch's `power_modified` from the
+  uncapped `pf`, as round 3 says. Item 4: no change, as asked.
+- Runs on dfedbb2c: test_chanui_keyed, test_chanui, test_txmove, test_vupower 0 failed. Not run: the full host suite,
+  the firmware build (a merge check was running), the radio. Next: the coordinator's build and merge check of #277;
+  the owner's answer to question 27 keeps or drops 8dbe686f and 434f99dc together.
