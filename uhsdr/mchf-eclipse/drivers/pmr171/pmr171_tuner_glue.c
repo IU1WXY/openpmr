@@ -192,7 +192,7 @@ static uint32_t tx_hz(void)
     return tun_tx_hz(dial, 1, 0, Pmr171TxCarrier_CwOffset(dial));
 }
 
-/* fix-104-1 (#104 review, points 2 and 3): every key-up (PTT, CAT, VOX, a key, an app, the tune) waits in
+/* fix-104-1 (#104 review, points 2 and 3): every HF key-up (PTT, CAT, VOX, a key, an app, the tune) waits in
  * RadioManagement_SwitchTxRx while a relay moves or settles, or while the match for the TX frequency is still
  * to be switched in (the next tick's recall: tun_recall_due, the same test the tick makes).  The wait's clock
  * is the tick's; past tun_key_wait_ms it is LATE and the key-up is refused. */
@@ -240,8 +240,10 @@ int Pmr171Tuner_KeyGate(void)
      * through and every relay is known.  Meanwhile each tick writes a due rest again (rly_step), and a refused
      * key-up, at most once per TUN_RLY_RETRY_MS, sends a stopped planner back to the bypass (tun_rly_retry). */
     const unsigned rg = tun_rly_gate(&rly, &rly_clk, &gin);   /* a rest due first, a tuner set up or not (1.1) */
-    if (rg == TUN_RGATE_GO)
-        return PMR171_TUNER_GO;   /* no tuner on this model and variant (tun_layout) */
+    if (rg == TUN_RGATE_GO) {   /* relay-vuhf: a V/UHF key-up, or no tuner on this model and variant (tun_layout) */
+        kwait.on = 0;           /* an HF key-up's wait ends when the TX moves to V/UHF */
+        return PMR171_TUNER_GO;
+    }
     if (rg == TUN_RGATE_UNKNOWN) {
         kwait.on = 0;
         return PMR171_TUNER_UNKNOWN;

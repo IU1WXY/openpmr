@@ -1263,7 +1263,7 @@ int main(void)
                   "relay-rest-hf: an HF key-up, relays not known: refused");
             memset(&c, 0, sizeof c);
             in.vu = txsw_band(row, tun_tx_hz(145500000u, 0, 0, 0)) == TXSW_VU;
-            CHECK(in.vu && tun_rly_gate(&V, &c, &in) == TUN_RGATE_ON && V.failed == TUN_RLY_DEAD && !c.set && probes == 1,
+            CHECK(in.vu && tun_rly_gate(&V, &c, &in) == TUN_RGATE_GO && V.failed == TUN_RLY_DEAD && !c.set && probes == 1,
                   "relay-rest-hf: a V/UHF key-up, relays not known: passes, no retry round (%u)", (unsigned)probes);
             in.rest_due = 1;
             CHECK(tun_rly_gate(&V, &c, &in) == TUN_RGATE_ON, "relay-rest-hf: V/UHF, a rest write due: passes");
@@ -1277,12 +1277,12 @@ int main(void)
             CHECK(!in.vu && tun_rly_gate(&V, &c, &in) == TUN_RGATE_UNKNOWN, "relay-rest-hf: split, TX on HF: refused");
             /* split: receive on 20 m, the TX VFO on 2 m */
             in.vu = txsw_band(row, tun_tx_hz(144300000u, 0, 0, 0)) == TXSW_VU;
-            CHECK(in.vu && tun_rly_gate(&H, &c, &in) == TUN_RGATE_ON, "relay-rest-hf: split, TX on V/UHF: passes");
+            CHECK(in.vu && tun_rly_gate(&H, &c, &in) == TUN_RGATE_GO, "relay-rest-hf: split, TX on V/UHF: passes");
             /* XIT across the V/UHF path's lower edge (118 MHz): the dial on no path, the TX on V/UHF */
             CHECK(txsw_band(row, 117998000u) == TXSW_BANDS && tun_tx_hz(117998000u, 0, 3000, 0) == 118001000u,
                   "relay-rest-hf: XIT moves the TX onto V/UHF");
             in.vu = txsw_band(row, tun_tx_hz(117998000u, 0, 3000, 0)) == TXSW_VU;
-            CHECK(in.vu && tun_rly_gate(&H, &c, &in) == TUN_RGATE_ON, "relay-rest-hf: XIT, TX on V/UHF: passes");
+            CHECK(in.vu && tun_rly_gate(&H, &c, &in) == TUN_RGATE_GO, "relay-rest-hf: XIT, TX on V/UHF: passes");
             H = R, memset(&c, 0, sizeof c);   /* the HF key-up above started a retry round on H: start again */
             /* XIT across the HF path's upper edge (73.999999 MHz): the dial on HF, the TX on no path: not V/UHF */
             in.vu = txsw_band(row, tun_tx_hz(73999000u, 0, 2000, 0)) == TXSW_VU;

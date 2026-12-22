@@ -16,9 +16,9 @@
 static int fails, checks;
 #define CHECK(x, ...) do { checks++; if (!(x)) { printf("FAIL %s:%d  ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); fails++; } } while (0)
 
-/* review-255b rank 2, a question for the owner: a V/UHF key-up still waits while the HF relays move or settle
- * (rly_quiet), and is refused as LATE past the wait.  Set to 0 when that changes: the checks below flip with it. */
-#define VU_WAITS_FOR_HF_RELAYS 1
+/* review-255b rank 2; relay-vuhf (the owner's yes, 22 Dec 2026): a V/UHF key-up no longer waits while the HF
+ * relays move or settle (rly_quiet), and is never refused as LATE for them.  1: the checks of the old behaviour. */
+#define VU_WAITS_FOR_HF_RELAYS 0
 #define VU_BUSY_RESULT (VU_WAITS_FOR_HF_RELAYS ? PMR171_TUNER_WAIT : PMR171_TUNER_GO)
 
 _Static_assert(PMR171_TUNER_GO == (int)TUN_GATE_GO && PMR171_TUNER_WAIT == (int)TUN_GATE_WAIT &&
@@ -140,7 +140,7 @@ int main(void)
     CHECK(key_on(14200000u, &ms) == PMR171_TUNER_LATE && !kwait.on && ms >= wait && ms < wait + 100u,
           "HF, a recall due past the wait: LATE (%lu ms)", (unsigned long)ms);
 
-    /* V/UHF while the HF relays move (a retry round) or settle: as it is today (VU_WAITS_FOR_HF_RELAYS) */
+    /* V/UHF while the HF relays move (a retry round) or settle: keys (relay-vuhf; VU_WAITS_FOR_HF_RELAYS) */
     relays(BUSY);
     CHECK(key(145500000u, 0, 0) == VU_BUSY_RESULT, "V/UHF, HF relays moving: %s",
           VU_WAITS_FOR_HF_RELAYS ? "waits" : "keys");
@@ -153,6 +153,16 @@ int main(void)
           (unsigned long)ms);
     relays(BUSY);
     CHECK(key(14200000u, 0, 0) == PMR171_TUNER_WAIT, "HF, relays moving: waits");
+    /* relay-vuhf: an HF key-up waiting, then the TX moved to V/UHF: keys, and the wait ends */
+    CHECK(kwait.on && key(145500000u, 0, 0) == PMR171_TUNER_GO && !kwait.on,
+          "relay-vuhf: HF waiting, then V/UHF: keys, the wait ends");
+    relays(SETTLING);
+    CHECK(key(14200000u, 0, 0) == PMR171_TUNER_WAIT, "relay-vuhf: HF, relays settling: waits");
+    /* relay-vuhf: the recall wait is the HF tuner's too: a V/UHF key-up never waits for it */
+    relays(KNOWN);
+    recall = 1;
+    CHECK(key(145500000u, 0, 0) == PMR171_TUNER_GO && !kwait.on, "relay-vuhf: V/UHF, an HF recall due: keys");
+    CHECK(key(14200000u, 0, 0) == PMR171_TUNER_WAIT, "relay-vuhf: HF, a recall due: still waits");
 
     printf("keygate glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;

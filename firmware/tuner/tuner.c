@@ -869,8 +869,9 @@ _Bool tun_rly_retry(tun_rly_t *r)
 
 unsigned tun_rly_gate(tun_rly_t *r, tun_rly_clk_t *c, const tun_rly_gate_in_t *in)
 {
-    if (in->vu)   /* relay-rest-hf: V/UHF keys outside the HF tuner's relays */
-        return in->inited ? TUN_RGATE_ON : TUN_RGATE_GO;
+    if (in->vu)   /* relay-rest-hf: V/UHF keys outside the HF tuner's relays; relay-vuhf (the owner, 22 Dec 2026):
+                   * so it never waits for them to move or settle, nor for the next recall */
+        return TUN_RGATE_GO;
     if (in->rest_due)
         return TUN_RGATE_UNKNOWN;
     if (!in->inited)

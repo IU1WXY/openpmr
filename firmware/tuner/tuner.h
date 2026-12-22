@@ -384,6 +384,7 @@ typedef struct {
     _Bool (*probe)(void *ctx);   /* NULL: no probe */
     void *ctx;
 } tun_rly_gate_in_t;
+/* ON: on to the key-up wait (tun_key_gate); GO: key now, the tuner holds nothing (V/UHF, no tuner); UNKNOWN: refuse */
 enum { TUN_RGATE_ON, TUN_RGATE_GO, TUN_RGATE_UNKNOWN };
 unsigned tun_rly_gate(tun_rly_t *r, tun_rly_clk_t *c, const tun_rly_gate_in_t *in);
 /* fix-104-1 (#104 review, point 2): the key-up's wait.  GO: key now; WAIT: not yet, the request stays set;
