@@ -147,7 +147,7 @@ The full list of what is missing is in [chapter 10](10-what-it-doesnt-do-yet.md)
 ## When the start-up checks fail
 
 - With no calibration found, or a calibration value out of range, the radio says "No calibration found: TX off" and won't transmit. A screen text reads "TX off: no calibration loaded".
-- The first start after installing over stock can fail to set up OpenPMR's settings store. TX then says "TX off: no calibration loaded" and settings aren't kept. Turn the radio off and on again. Whether a USB stick install does this is not known.
+- The first start after installing over stock could fail to set up OpenPMR's settings store, so TX said "TX off: no calibration loaded" and settings weren't kept. This was fixed in test.10. An install started by power-on and one by USB stick over the stock haven't been tried since. If you see it, turn the radio off and on again.
 - "TX off: TX IF not known": your radio's own TX value is missing or out of range. It is never keyed on a guessed value.
 - "TX off: model not known", "TX off: receive-only firmware", "TX off: V/UHF drive not known" and "TX off: meter cal not known": each says a value or the model isn't known, and the radio won't key up until it has the value.
 
