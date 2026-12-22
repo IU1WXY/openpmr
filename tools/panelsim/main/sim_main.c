@@ -123,6 +123,7 @@ static void modes_hide_check(size_t from)
         if (k++ < 8) continue;   /* the box: x, y, w, h, bg */
         const char c = (char)rec[i + 1];
         if (c != 0) { if (n < (int)sizeof t - 1) t[n++] = c; continue; }
+        while (n > 0 && t[n - 1] == ' ') n--;   /* a row's name is padded with spaces to the row's width */
         t[n] = 0;
         for (size_t g = 0; g < sizeof gone; g++)
         {
