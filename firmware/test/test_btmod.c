@@ -35,6 +35,13 @@ static int kiss_frames; static size_t kiss_len;
 static void f_kframe(void *u, const uint8_t *f, size_t n) { (void)u; (void)f; kiss_frames++; kiss_len = n; }
 static int f_kiss(void *u, uint8_t b) { (void)u; return kiss_port_take(&KP, false, b, 0, f_kframe, NULL); }
 static const bt_ops_t ops = { f_send, f_baud, f_route, f_check, f_ptt, f_op, f_cat, NULL, f_intx, f_kiss };
+#if defined(BTG_INTX) && !defined(PMR171_RX_ONLY)
+/* txr8-lows L2: the Bluetooth glue's own in_tx, cut from pmr171_bt_glue.c, on the radio state it reads */
+enum { TRX_MODE_RX, TRX_MODE_TX };
+static struct { int txrx_mode; _Bool ptt_req; } ts;
+#include BTG_INTX
+static const bt_ops_t glue_ops = { f_send, f_baud, f_route, f_check, f_ptt, f_op, f_cat, NULL, in_tx, f_kiss };
+#endif
 
 static bt_t bt; static uint32_t now;
 static void reset(uint8_t model)
@@ -290,6 +297,23 @@ int main(void)
         tx_refuse = 1; wait_ms(1); tx_refuse = 0;
         CHECK(bt.keyed == 0 && ptt_on == 0, "TX ended by a protection clears the mic PTT");
         bt_rx(&bt, release, 3, now);   /* bt-need-off: a release before the next key-up */
+#ifdef BTG_INTX
+        /* txr8-lows L2: a key-up the radio holds (the tuner's relays, a scan's stop: ts.ptt_req stays set
+         * in RX) past BT_TX_WAIT_MS is not a refusal: the press stays keyed, sets no block and keys when
+         * the hold ends; a hold that ends in a refusal still sets the block.  in_tx is the glue's. */
+        bt.ops = &glue_ops;
+        ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = 1;
+        bt_rx(&bt, press, 3, now); wait_ms(700);   /* the tuner's wait limit is 630 ms by default */
+        CHECK(bt.keyed == 1 && ptt_on == 1 && !bt.need_rel, "a key-up the radio holds stays keyed past the wait");
+        ts.txrx_mode = TRX_MODE_TX; ts.ptt_req = 0; wait_ms(10);
+        CHECK(bt.keyed == 1 && bt.saw_tx == 1, "keys when the radio's hold ends");
+        bt_rx(&bt, release, 3, now); ts.txrx_mode = TRX_MODE_RX;
+        CHECK(bt.keyed == 0 && ptt_on == 0 && !bt.need_rel, "a release after the hold unkeys");
+        ts.ptt_req = 1; bt_rx(&bt, press, 3, now); wait_ms(700); ts.ptt_req = 0; wait_ms(10);
+        CHECK(bt.keyed == 0 && ptt_on == 0 && bt.need_rel, "a hold that ends in a refusal sets the block");
+        bt_rx(&bt, release, 3, now);
+        bt.ops = &ops;
+#endif
         /* split-fixes, send-review-2 note 8: a release inside a KISS, our or an A5 frame still unkeys;
          * a press inside one keys nothing (data can hold the same bytes) */
         {

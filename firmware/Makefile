@@ -425,8 +425,11 @@ build/test_oproto: $(OPR) oproto/oproto.h test/test_oproto.c oproto/vectors.json
 	$(CC) $(CFLAGS) -DVECTORS='"$(abspath oproto/vectors.json)"' $(OPR) test/test_oproto.c -o $@
 build/test_dmr: $(DMRP) test/test_dmr.c | build
 	$(CC) $(CFLAGS) $^ -o $@
-build/test_btmod: $(BTM) $(KPT) $(TXPR) $(MTR) $(EXP) $(EEC) test/test_btmod.c | build
-	$(CC) $(CFLAGS) $^ -o $@ -lm
+# txr8-lows L2: the Bluetooth glue's in_tx line, cut from its source, is tested with the mic
+BTG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_bt_glue.c
+build/test_btmod: $(BTM) $(KPT) $(TXPR) $(MTR) $(EXP) $(EEC) test/test_btmod.c $(wildcard $(BTG_SRC)) | build
+	$(if $(wildcard $(BTG_SRC)),grep '^static int in_tx.void' $(BTG_SRC) > build/btmod_intx.c && test "$$(wc -l < build/btmod_intx.c)" = 1)
+	$(CC) $(CFLAGS) $(if $(wildcard $(BTG_SRC)),-DBTG_INTX='"$(abspath build/btmod_intx.c)"') $(filter-out $(BTG_SRC),$^) -o $@ -lm
 build/test_btmod_rx: $(BTM) $(KPT) test/test_btmod.c | build
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY $^ -o $@
 
