@@ -20,6 +20,14 @@
  * unkey, its time or step limit and TOT end it.  While relays move, the engine's
  * clock and readings are held, so it settles after the last pulse; the glue's
  * own clock ends a tune 3 s past the time limit whatever the engine does.
+ * The carrier is CW, as the stock's (its key helper saves the mode, sets CW,
+ * restores after): the user's mode, CW and DIGI sides, digital mode, filter and
+ * dial are kept at the start (tun_mode_arm), CW is set only in the key-up's own
+ * tick with the relays settled (tun_mode_take), and the tune stops unkeyed if the
+ * dial, band or mode moved in between.  The TX check is CW's (check).  The mode
+ * goes back at every end, and by Pmr171Tuner_PowerOff before the power-off save;
+ * PTT is refused while CW is set (Pmr171Tuner_CwHeld), and a PTT or paddle press
+ * that stops a tune is dropped, so it keys nothing after.
  */
 #include <math.h>
 #include "uhsdr_board.h"
@@ -28,6 +36,8 @@
 #include "cat_driver.h"
 #include "config_storage.h"
 #include "ui_configuration.h"
+#include "audio_driver.h"
+#include "audio_filter.h"
 #include "pmr171_mainview_glue.h"
 #include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_
 #include "pmr171_txrefuse_glue.h" // review-251b R5: Pmr171TxRefuse_Note
@@ -204,6 +214,52 @@ static tun_result_t byp_res;   /* fix-133-12: the last run's end when it left th
 static char end_note[48];
 static char status[48];
 static uint32_t change_n;
+static tun_modekeep_t mk;   /* the user's mode while the tune's carrier is in CW */
+
+static void radio_set(const tun_radio_t *r)
+{
+    if (r->mode != ts.dmod_mode || r->cw_lsb != ts.cw_lsb || r->digi_lsb != ts.digi_lsb || r->digital != ts.digital_mode) {
+        ts.cw_lsb = r->cw_lsb;
+        ts.digi_lsb = r->digi_lsb;
+        ts.digital_mode = r->digital;   /* before the set: DIGI starts its codec from it */
+        RadioManagement_SetDemodMode(r->mode);
+    }
+    df.tune_new = r->dial_hz;   /* the CW offset shift (cw_offset_shift_keep_signal) undone: applied by the main loop */
+    const uint16_t fmode = AudioFilter_GetFilterModeFromDemodMode(ts.dmod_mode);
+    if (r->filter && r->filter < AUDIO_FILTER_PATH_NUM && r->filter != ts.filter_path
+        && AudioFilter_IsApplicableFilterPath(PATH_ALL_APPLICABLE, fmode, (uint8_t)r->filter)) {
+        ts.filter_path_mem[fmode][0] = r->filter;   /* as the channels' recall: the path the chain takes as last used */
+        AudioDriver_SetProcessingChain(ts.dmod_mode, false);
+    }
+    UiDriver_UpdateDisplayAfterParamChange();
+}
+
+static void radio_now(tun_radio_t *r)
+{
+    const tun_radio_t now = { .mode = ts.dmod_mode, .cw_lsb = ts.cw_lsb, .digi_lsb = ts.digi_lsb,
+                              .digital = ts.digital_mode, .filter = ts.filter_path, .dial_hz = df.tune_new };
+    *r = now;
+}
+
+/* The stock's carrier: CW, the user's mode kept.  Only in the key-up's tick (the caller keys at once):
+ * 1 CW set, 0 set already, -1 the dial, band or mode moved since the start (no key-up). */
+static int mode_cw(void)
+{
+    tun_radio_t now, cw;
+    radio_now(&now);
+    const int r = tun_mode_take(&mk, &now, DEMOD_CW, &cw);
+    if (r == 1)
+        radio_set(&cw);
+    return r;
+}
+
+/* The user's mode back, once; outside TX only (the caller's), or at the power-off. */
+static void mode_back(void)
+{
+    tun_radio_t back;
+    if (tun_mode_give(&mk, &back))
+        radio_set(&back);
+}
 
 /* fix-83-6 (PR #83 review, point 1): the match is picked by the frequency the radio transmits on, not the
  * receive dial: split's TX VFO (RadioManagement_GetTXDialFrequency), XIT (added at the key-up, so only in
@@ -292,7 +348,7 @@ static txp_result_t check(void *ctx, uint32_t hz)
     chan_off = Pmr171ChanUi_TxOff() != 0;
     if (chan_off) return TXP_REFUSED_TX_LOCK;   /* chan-txoff (review-251 F5): the channel's TX row off; any refusal
                                                    stops the engine, the reason is chan_off's */
-    return Pmr171TxPolicy_CheckTx(hz, ts.dmod_mode, NULL);
+    return Pmr171TxPolicy_CheckTx(hz, DEMOD_CW, NULL);   /* the carrier's mode, set only at the key-up */
 }
 
 static void cfg_now(tun_cfg_t *c)
@@ -456,6 +512,10 @@ static void end_tune(void)
         ts.tune = RadioManagement_Tune(false);
     ts.tune_power_level = saved_level;
     tuning = 0;
+    if (tun_end_drops_ptt(tn.result))
+        ts.ptt_req = false;   /* the PTT or paddle press that stopped the tune keys nothing after it */
+    if (ts.txrx_mode != TRX_MODE_TX)
+        mode_back();   /* else on the next tick in RX (PTT refused till then: Pmr171Tuner_CwHeld) */
     end_res = tn.result;
     byp_res = tn.state == TUN_BYPASSED ? tn.result : TUN_RES_NONE;   /* fix-133-12 */
     if (end_res == TUN_RES_MATCHED || end_res == TUN_RES_BYPASS_OK)   /* tuner-stock-search: bypass kept, the band's match cleared */
@@ -584,6 +644,9 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
                 say = tun_result_text(r);
                 change_n++;
             } else {
+                tun_radio_t now;
+                radio_now(&now);
+                tun_mode_arm(&mk, &now);   /* the user's radio; CW waits for the key-up */
                 pmr171_tuner_on = last_on = 1;   /* a tune uses the tuner */
                 saved_level = ts.tune_power_level;
                 ts.tune_power_level = tune_level = level_for(hz);   /* the band's tune step, never more */
@@ -622,10 +685,17 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         tun_tick(&tn, &in, &o);
         apply(&o);
         if (o.key && !keyed && rly_quiet()) {   /* after apply(): never key with relays still to move or settling */
-            ts.tune = RadioManagement_Tune(true);
-            /* refusal-ends-tune (tx-integration-review-2, M1): refused for any reason, the tune ends at the next
-             * tick (TUN_RES_UNKEYED) and never asks again, so it can't key once the refusal's condition clears */
-            key_refused = !(ts.tune && ts.txrx_mode == TRX_MODE_TX);
+            /* CW and the key-up in one tick: no receive gap in CW for PTT or FT8's restore to act in */
+            if (mode_cw() < 0)
+                stop_req = 1;   /* the dial, band or mode moved since the start: no key-up, the tune stops */
+            else {
+                ts.tune = RadioManagement_Tune(true);
+                /* refusal-ends-tune (tx-integration-review-2, M1): refused for any reason, the tune ends at the next
+                 * tick (TUN_RES_UNKEYED) and never asks again, so it can't key once the refusal's condition clears */
+                key_refused = !(ts.tune && ts.txrx_mode == TRX_MODE_TX);
+                if (!ts.tune)
+                    mode_back();   /* refused: the user's mode back at once */
+            }
         } else if (!o.key && keyed)
             ts.tune = RadioManagement_Tune(false);
         if (tn.state != TUN_TUNING || tn.result != TUN_RES_NONE) {
@@ -635,6 +705,8 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         }
     } else {
         stop_req = 0;
+        if (!tx)
+            mode_back();   /* a tune that ended in TX: the user's mode as soon as the radio is back in RX */
         if (!tx && start_req && rly.failed != TUN_RLY_OK) {
             start_req = 0;
             say = "Tune: tuner relays failed";
@@ -720,6 +792,18 @@ const char *Pmr171Tuner_StatusText(void)
 }
 
 int Pmr171Tuner_Busy(void) { return tuning || pend_start; }
+
+int Pmr171Tuner_CwHeld(void) { return tun_mode_cw_held(&mk); }
+
+void Pmr171Tuner_PowerOff(void)
+{
+    if (!inited)
+        return;
+    if (tuning)
+        end_tune();   /* unkeyed */
+    pend_start = start_req = auto_pend = 0;
+    mode_back();      /* the user's mode in the save, whatever the TX state: the radio is going down */
+}
 
 int Pmr171Tuner_Icon(void)
 {
@@ -861,6 +945,8 @@ int Pmr171Tuner_MemEntry(unsigned k, struct oproto_tuner_slot *s)
 const char *Pmr171Tuner_Key(int is_long) { (void)is_long; return "The tune transmits: off in this receive-only image"; }
 const char *Pmr171Tuner_Tick(uint32_t ms) { (void)ms; return NULL; }
 int         Pmr171Tuner_Busy(void) { return 0; }
+int         Pmr171Tuner_CwHeld(void) { return 0; }
+void        Pmr171Tuner_PowerOff(void) { }
 int         Pmr171Tuner_KeyGate(void) { return PMR171_TUNER_GO; }
 int         Pmr171Tuner_KeyWaiting(void) { return 0; }
 int         Pmr171Tuner_Icon(void) { return layout() ? TUN_ICON_OFF : TUN_ICON_NONE; }
