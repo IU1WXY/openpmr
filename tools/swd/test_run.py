@@ -618,6 +618,12 @@ def test_heartbeat_fault_and_stopped(rig):
     assert p.returncode == 3 and "no magic (0xffffffff)" in p.stdout
 
 
+def test_heartbeat_stall_named(rig):
+    hb(rig, **{"0x20000010": 0xFA17FA17, "0x20000014": 0x08020ABC, "0x20000028": 15, "0x20000008": 7})
+    p = rig.run("heartbeat")
+    assert "exception 15 SysTick: the stall guard, a keyed main loop held up (issue #152)" in p.stdout, p.stdout
+
+
 def test_gpio_label_and_decode(rig):
     assert "needs --label" in rig.run("gpio").stdout
     assert "label must be" in rig.run("gpio", "--label", "R X").stdout
@@ -1768,6 +1774,35 @@ def test_diag_txlast(rig):
     assert "last key-up: none since start" in p.stdout, p.stdout
     p = rig.run("diag", diag_rig(rig, "2400219c 00000040 B pmr171_diag"))   # an image before tx-meter
     assert p.returncode == 0 and "last key-up" not in p.stdout, p.stdout
+
+
+def test_diag_txlast_raw(rig):
+    """txlast-raw (issue #15): a TXL3 image's 20 words, the detectors' counts at rest, first, steady and now."""
+    txl = 0x24003400
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_txlast" % (txl, 4 * 39))
+    diag_mem(rig)
+    w = [0x54584C33, 2, 7100000, 900, 12000, 25, 104, 6, 1000 | 2000 << 16, 1500, 100 | 100 << 16, 0, 31 | 31 << 16, 31,
+         1002 | 122 << 16, 64 | 62 << 16, 200 | 30 << 16, 1001 | 121 << 16, 5 | 8 << 8 | 12 << 16, 65 | 63 << 16]
+    rig.mem["words"].update({"0x%08x" % (txl + 4 * i): v for i, v in enumerate(w)})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "mdw 0x%08x 20" % txl in rig.calls()[1]
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    for line in ("raw counts at the forward peak: forward 1002, reflected 122",
+                 "last key-up detector counts (5-read averages, forward/reflected): rest before the key-up 64/62, "
+                 "first 200/30, steady 1001/121 (the last 8 of 12 results), now 65/63; step 5 at the first result"):
+        assert line in rec, (line, rec)
+    rig.mem["words"].update({"0x%08x" % (txl + 4 * 15): 0})
+    p = rig.run("diag", elf)
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "rest before the key-up not read, first 200/30" in rec, rec
+    rig.mem["words"].update({"0x%08x" % (txl + 4): 0})
+    p = rig.run("diag", elf)
+    assert "last key-up: none since start; detector counts now: forward 65, reflected 63" in p.stdout, p.stdout
+    rig.mem["words"].update({"0x%08x" % txl: 0x54584C32, "0x%08x" % (txl + 4): 2})   # "TXL2" read as 20 words: no raw line
+    p = rig.run("diag", elf)
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "raw counts at the forward peak" in rec and "detector counts" not in rec, rec
 
 
 KEYLOG = 0x24001230
@@ -3160,17 +3195,20 @@ for i, x in enumerate(a[:-1]):
 
 
 def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1, 1, 1, 1, 1),
-           flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=25):
+           flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=25, txl3=None, curve=None, scale=100):
     """A diag image with pmr171_txlast and pmr171_expanders; the key-up's words change across sessions."""
     nm = "2400219c 00000040 B pmr171_diag"
     if syms:
-        nm += "\n%08x 0000003c D pmr171_txlast\n%08x 0000001c B pmr171_expanders\n240030be 00000001 B " \
-              "pmr171_eepromcal_result" % (TXL, EXPS)
+        nm += "\n%08x %08x D pmr171_txlast\n%08x 0000001c B pmr171_expanders\n240030be 00000001 B " \
+              "pmr171_eepromcal_result" % (TXL, 0x50 if txl3 else 0x3c, EXPS)
     elf = diag_rig(rig, nm)
     diag_mem(rig)
     g = rig.bindir / "arm-none-eabi-gdb"
     g.write_text("#!/bin/sh\nexec %s -I -c %s \"$@\"\n" % (shlex.quote(sys.executable), shlex.quote(FAKE_GDB)))
     g.chmod(0o755)
+    if curve is not None:          # meter-fit-4: the live curve and the meter scale
+        fields = dict(fields, **{"pmr171_meter_curve_live[%d]" % i: (CURVE_AT + 4 * i, 4) for i in range(3)})
+        fields["pmr171_meter_scale"] = (CURVE_AT + 12, 2)
     rig.env.update(STANDIN_GDB=json.dumps({k: list(v) for k, v in fields.items()}),
                    STANDIN_GDB_LOG=str(rig.tmp / "gdb.log"), PMR171_TXROW_POLL_S="0")
     b = rig.mem["bytes"]
@@ -3180,6 +3218,11 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
     b.update({"0x%08x" % (TXF["df.tune_new"][0] + i): hz >> 8 * i & 0xFF for i in range(4)})
     b.update({"0x%08x" % (TXF["ts.cw_sidetone_freq"][0] + i): pitch >> 8 * i & 0xFF for i in range(2)})
     w = [0x54584C32, 0, 7165000, ms, 5000, 100, 110, step, 1000, 1000, 100 | 2300 << 16, 0, 31, 0, 0]   # TXL2, 15 words
+    if txl3:
+        w = [0x54584C33] + w[1:] + list(txl3)                                                    # TXL3, 20 words
+    if curve is not None:
+        raw = struct.pack("<3fH", *curve, scale)
+        b.update({"0x%08x" % (CURVE_AT + i): raw[i] for i in range(len(raw))})
     rig.mem["words"].update({"0x%08x" % (TXL + 4 * i): v for i, v in enumerate(w)})
     rig.mem["persist"] = {"0x%08x" % (TXL + 4): list(count), "0x%08x" % (TXL + 44): list(flags)}
     e = [1, 0x00080000, exp2, 0, 0, 0x0101, 0]
@@ -3188,6 +3231,36 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
     if p.exists():
         p.unlink()
     return elf
+
+
+CURVE_AT = 0x24010000
+# meter-fit-4: aramder's 7.200 MHz USB step 25 key-up (#198): counts at rest, first, steady, now; his meter 18.46 W
+TXL3_RAW = [62 | 60 << 16, 1900 | 58 << 16, 1933 | 58 << 16, 10 << 8 | 20 << 16 | 25, 1933 | 58 << 16]
+
+
+def test_tx_row_curve_scale_advice(rig):
+    """meter-fit-4: with the live curve the advice is the curve's trim from the steady count (about 100 %, not
+    1300 %); an image without it keeps the advice against the stock's watts, with a line saying so."""
+    for curve, want in (((62.0, 0.343, 0.002125), "ratio owner / curve forward: 0.990"),
+                        (None, "ratio owner / peak forward: 3.692")):
+        shutil.rmtree(rig.tmp / "rows", ignore_errors=True)
+        for n, step in ((5, 5), (6, 10), (7, 15), (8, 25)):
+            elf = tx_rig(rig, step=step, txl3=TXL3_RAW, curve=curve)
+            p = tx_run(rig, str(n), elf)
+            assert p.returncode == 0, p.stdout
+            if curve:
+                assert "curve forward 18.65 W from the steady count 1933, shown 18.65 W at meter scale 100" in p.stdout, p.stdout
+            else:
+                assert "no pmr171_meter_curve_live in this image" in p.stdout, p.stdout
+            path, _ = tx_file(p)
+            q = tx_run(rig, str(n), "--owner-watts", "18.46", "--row-file", path)
+            assert q.returncode == 0 and want in q.stdout, q.stdout
+        if curve:
+            assert "ratios owner / curve rows 5-8: 0.990, 0.990, 0.990, 0.990, mean 0.990" in q.stdout, q.stdout
+            assert "scale (the curve's trim: the mean x 100, to the nearest 10): 100" in q.stdout, q.stdout
+        else:
+            assert "no curve figure in the row: the ratio is against the stock's watts" in q.stdout, q.stdout
+            assert "scale (the plan's mean x 100, to the nearest 10): 370" in q.stdout, q.stdout
 
 
 def tx_run(rig, *a):
@@ -3561,3 +3634,62 @@ def test_tune_compare_no_tune_started_still_puts_the_byte_back(rig):
     assert p.returncode == 3, p.stdout
     assert "stock: no tune started in 5 s" in p.stdout and "put back to 0" in p.stdout, p.stdout
     assert tc_writes(rig) == ["mwb 0x24000100 0x00", "mwb 0x24000100 0x00"]
+
+
+# relay-start: the normal image's tuner relay start-up and rly.failed, read only
+RSTART_NM = ["24001000 00000020 B pmr171_expanders", "24001020 00000028 b rly.lto_priv.0"]
+RSTART_RD = ["mdw 0x24001000 8", "mdw 0x24001020 10"]
+
+
+def rstart_rig(rig, lines=RSTART_NM, started=0xFF, rset=1, failed=0, tries=0):
+    nm = rig.bindir / "arm-none-eabi-nm"
+    nm.write_text("#!/bin/sh\necho '08020000 T Reset_Handler'\n" + "".join("echo %s\n" % shlex.quote(x) for x in lines))
+    nm.chmod(0o755)
+    exps = [0x24000100, 0, 0, 0x4400 << 16, 0x0803 << 16 | 0x5ABF, started, 0, rset]   # expander_t, 32 bytes
+    rly = [0x0000B, 0x0000B, 0xFFFFF, 0, 40, 0, 0xFFFF, 0x0000B, tries | failed << 8, 0x08040000]   # tun_rly_t, 40 bytes
+    rig.mem["words"].update({"0x%08x" % (0x24001000 + 4 * i): v for i, v in enumerate(exps)})
+    rig.mem["words"].update({"0x%08x" % (0x24001020 + 4 * i): v for i, v in enumerate(rly)})
+    return str(make_elf(rig.tmp / "rx.elf", [(0x08020000, b"\x01" * 100)]))
+
+
+def test_relay_start_reads_only_and_passes(rig):
+    elf = rstart_rig(rig)
+    p = rig.run("relay-start", elf)
+    assert p.returncode == 0, p.stdout
+    assert rig.calls()[1] == ["init"] + RSTART_RD + ["sleep 1000"] + RSTART_RD + ["shutdown"]
+    for line in ("relay-start: expanders started 0xff, relays_set 1",
+                 "relays: known 0x000fffff, rly.tries 0, rly.failed 0 (TUN_RLY_OK)",
+                 "the relay start-up ran to its end and rly.failed is clear: as expected"):
+        assert line in p.stdout, (line, p.stdout)
+
+
+def test_relay_start_not_finished_fails(rig):
+    for started, rset in ((0xFF, 0), (0x9F, 1)):                 # no whole sequence; rows 5 and 6 not started
+        elf = rstart_rig(rig, started=started, rset=rset)
+        p = rig.run("relay-start", elf)
+        assert p.returncode == 3, p.stdout
+        assert "the relay start-up did not run to its end (relays_set %d" % rset in p.stdout, p.stdout
+        assert "as expected" not in p.stdout, p.stdout
+
+
+def test_relay_start_failed_set_fails(rig):
+    elf = rstart_rig(rig, failed=2, tries=3)
+    p = rig.run("relay-start", elf)
+    assert p.returncode == 3, p.stdout
+    assert "rly.tries 3, rly.failed 2" in p.stdout, p.stdout
+    assert "rly.failed is 2 (TUN_RLY_DEAD, stopped for good): the planner gave up" in p.stdout, p.stdout
+    assert "did not run to its end" not in p.stdout, p.stdout
+
+
+def test_relay_start_symbol_missing_or_old_refused(rig):
+    assert "relay-start needs an ELF file" in rig.run("relay-start").stdout
+    for lines, want in (([RSTART_NM[0]], "no rly symbol"),
+                        ([RSTART_NM[1]], "no pmr171_expanders symbol"),
+                        (["24001000 0000001c B pmr171_expanders", RSTART_NM[1]],
+                         "pmr171_expanders is 28 bytes in"),
+                        (RSTART_NM + ["24001100 00000028 b rly.lto_priv.1"], "lists rly 2 times")):
+        elf = rstart_rig(rig, lines=lines)
+        n = len(rig.calls())
+        p = rig.run("relay-start", elf)
+        assert p.returncode == 2 and want in p.stdout, (want, p.stdout)
+        assert len(rig.calls()) <= n + 1 and "mdw" not in str(rig.calls()[n + 1:]), rig.calls()[n:]
