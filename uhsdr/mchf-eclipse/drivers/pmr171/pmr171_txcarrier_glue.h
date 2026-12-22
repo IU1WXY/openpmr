@@ -24,6 +24,7 @@ int      Pmr171TxCarrier_FmHiRefused(uint32_t hz);   /* tx-vu: 1 for FM from 28 
 int      Pmr171TxCarrier_Key(uint32_t hz);
 int      Pmr171TxCarrier_TuneKeyUpOn(void);   /* pwr-watts: 1 while that key-up is under way (RadioManagement_Tuning) */
 void     Pmr171TxCarrier_TuneKeyUp(int on);   /* tune-fm28: 1 over RadioManagement_Tune's key-up, then 0 */
+int      Pmr171TxCarrier_TuneKeyingUp(void);  /* band-drive-3: 1 while that key-up runs */
 /* The undo, only after a key-up: part 0 before the receive tune (the Si5351's receive
  * state), part 1 after it (the BK4819 receive-on, the exp 7 code). */
 void     Pmr171TxCarrier_Unkey(int part);

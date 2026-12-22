@@ -97,6 +97,7 @@ void Pmr171TxCarrier_TuneKeyUp(int on)
 {
     txc_tune_keyup = on != 0;
 }
+int Pmr171TxCarrier_TuneKeyingUp(void) { return txc_tune_keyup; }   /* band-drive-3: for txprotect's held key-up */
 
 int Pmr171TxCarrier_TuneKeyUpOn(void)
 {
