@@ -56,7 +56,7 @@ Each line is built unless it says otherwise.
 - Update the radio, with a backup first ([chapter 2](02-install-update-back.md)). Works (seen on a radio, 6 and 7 Dec 2026).
 - Channels: read the radio's channels, edit one, move one, export CSV and import one. Memories read and edit.
 - CW: the decoder's text, a send box with message buttons, and the Koch trainer, which needs no radio. Sending needs control.
-- FT8 and FT4: each slot's decodes, and a send panel (Call CQ, Answer, Send once; standard and nonstandard messages, no free text from the page). The page never sends on its own. <!-- TX -->
+- FT8 and FT4: a dashboard after WSJT-X's main window: the radio line, Band activity, RX frequency, an audio waterfall, and a Send box with Tx1 to Tx6, Next and Now, Auto sequence and Enable TX (standard and nonstandard messages, no free text from the page). The page never sends on its own. <!-- TX -->
 - JS8: receive only in the page (decode, messages, heard stations, frames). Sending from the page is later.
 - Olivia and Contestia, NavTex, DSC, Hell and APRS, SSTV pictures and weather fax views.
 - NBEMS forms: ICS-213, radiogram and plain-text forms in flmsg's file format, sent through the radio's PSK sender. Not yet tried against flmsg itself. <!-- TX -->
