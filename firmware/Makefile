@@ -589,7 +589,7 @@ build/test_usbq: oproto/usbq.c oproto/usbq.h $(KPT) $(OPR) test/test_usbq.c test
 	awk -f test/glue_cut.awk -v re='^(#define CAT_BUFFER_SIZE|__IO (uint8_t|int32_t) cat_|static uint8_t CatDriver_InterfaceBufferHasData[(]|static int cat_buffer_remove[(]|int CatDriver_InterfaceBufferAddData[(])' $(CATDRV_SRC) > build/usbq_glue.c
 	awk -f test/glue_cut.awk -v re='^(static uint8_t ft817_(tag[[]|key_port;)|static volatile uint32_t ft817_(put|fall)_n;|static volatile bool ft817_fell;|static uint32_t ft817_key_at;|static bool ft817_key_rts;|void Ft817Cat_(NoteFall|TxOnCat)[(]|bool Ft817Cat_(TakeFall|KeyRts)[(]|uint32_t Ft817Cat_KeyAt[(]|uint8_t Ft817Cat_KeyPort[(]|int Ft817Cat_AddDataOn[(]|uint32_t Ft817Cat_Room[(]|void Ft817Cat_DropPort[(]|void Ft817Cat_DropPtt[(])' $(FT817_SRC) >> build/usbq_glue.c
 	grep -E '^#define PMR171_CAT_IDLE_' $(CATG_SRC) >> build/usbq_glue.c
-	awk -f test/glue_cut.awk -v re='^(static volatile uint32_t (rx_in|cat_fall_at|usb_cat_n);|static volatile bool (cat_fell|usb_dtr);|static uint32_t (rx_out|cat_ptt_at|idle_n, idle_ms, idle_up[[]2[]]);|static bool idle_was[[]|static enum cat_iface (cat|ft817)_ptt_iface;|static int (pmr_ring_put|ft817_put|cat_fall_take)[(]|static void (cat_take|usb_dropped|cat_dtr_gone|cat_tx_idle|ft817_service)[(]|void Pmr171Cat_Usb(Receive|Lines|Fall)[(]|int Pmr171Cat_Usb(LinkMay|HandOff)[(]|void Pmr171Cat_UsbLost[(])' $(CATG_SRC) >> build/usbq_glue.c
+	awk -f test/glue_cut.awk -v re='^(static volatile uint32_t (rx_in|cat_fall_at|usb_cat_n);|static volatile bool (cat_fell|usb_dtr);|static uint32_t (rx_out|cat_ptt_at|idle_n[^;]*);|static bool idle_was[[]|static enum cat_iface (cat|ft817)_ptt_iface;|static int (pmr_ring_put|ft817_put|cat_fall_take)[(]|static void (cat_take|usb_dropped|cat_dtr_gone|cat_tx_idle|ft817_service)[(]|void Pmr171Cat_Usb(Receive|Lines|Fall)[(]|int Pmr171Cat_Usb(LinkMay|HandOff)[(]|void Pmr171Cat_UsbLost[(])' $(CATG_SRC) >> build/usbq_glue.c
 	awk -f test/glue_cut.awk -v re='^(static (uint32_t|void|bool) (opq_lock|opq_unlock|opq_wants|opq_link|opq_cat|opq_cat_lost|opq_hold|opq_cut|opq_fall|kiss_rx|kiss_access|port_closed|link_closed|usb_pass)[(]|static const struct usbq_io opq_io|int Pmr171Oproto_Usb(Receive|Queued)[(]|void Pmr171Oproto_UsbLines[(])' $(OPG_SRC) >> build/usbq_glue.c
 	$(CC) $(CFLAGS) -DUSBQ_GLUE='"$(abspath build/usbq_glue.c)"' oproto/usbq.c $(KPT) $(OPR) test/test_usbq.c -o $@
 build/test_beacon: $(BCN) packet/beacon.h test/test_beacon.c | build
@@ -946,12 +946,14 @@ build/test_linkkeys_glue: test/test_linkkeys_glue.c $(OPG_SRC) $(dir $(OPG_SRC))
 build/test_catfreq_glue: test/test_catfreq_glue.c $(CATG_SRC) | build
 	awk '/^static void glue_set_freq\(/{p=1} p{print} p&&/^}/{exit}' $(CATG_SRC) > build/catfreq_fn.c
 	$(CC) $(CFLAGS) -DCATFREQ='"$(abspath build/catfreq_fn.c)"' test/test_catfreq_glue.c -o $@
-build/test_catptt_glue: test/test_catptt_glue.c $(CATG_SRC) $(FT817_SRC) $(CATDRV_SRC) | build
+build/test_catptt_glue: test/test_catptt_glue.c $(CATG_SRC) $(FT817_SRC) $(CATDRV_SRC) $(TXPRG_SRC) | build
 	awk '/^(static )?(void|int|bool|uint8_t) (CatDriver_CatEnableTX|CatDriver_InterfaceBufferHasData|cat_buffer_remove|CatDriver_InterfaceBufferAddData|CatDriver_CatPttActive)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATDRV_SRC) > build/catptt_drv.c
 	awk '/^(int|void|uint8_t|uint32_t|bool) (Ft817Cat_AddDataOn|Ft817Cat_TxOnCat|Ft817Cat_KeyPort|Ft817Cat_DropPtt|Ft817Cat_PutCount|Ft817Cat_KeyAt|Ft817Cat_KeyRts|Ft817Cat_DropPort|Ft817Cat_NoteFall|Ft817Cat_TakeFall)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(FT817_SRC) > build/catptt_ft817.c
 	grep -E '^#define PMR171_CAT_IDLE_' $(CATG_SRC) > build/catptt_fns.c
-	awk '/^(static )?(void|int) (glue_set_ptt|cat_link_gone|cat_usb_service|ft817_service|Pmr171Cat_BtGone|ft817_put|pmr_ring_put|Pmr171Cat_UsbLines|cat_fall_take|cat_dtr_gone|cat_tx_idle)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) >> build/catptt_fns.c
-	$(CC) $(CFLAGS) -DCATPTT='"$(abspath build/catptt_fns.c)"' -DFT817DRV='"$(abspath build/catptt_drv.c)"' -DFT817TAG='"$(abspath build/catptt_ft817.c)"' test/test_catptt_glue.c -o $@
+	awk '/^(static )?(void|int) (glue_set_ptt|cat_link_gone|cat_usb_service|ft817_service|Pmr171Cat_BtGone|ft817_put|pmr_ring_put|Pmr171Cat_UsbLines|cat_fall_take|cat_dtr_gone|cat_tx_idle|CatDriver_DropPtt)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) >> build/catptt_fns.c
+	awk '/^static void Pmr171TxProtect_Unkey\(void\)$$/{p=1} p{print} p&&/^}/{exit}' $(TXPRG_SRC) > build/catptt_unkey.c
+	@test "$$(grep -c 'ts.ptt_req = false' build/catptt_unkey.c)" = 1 || { echo "catptt glue: Pmr171TxProtect_Unkey not found in $(TXPRG_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -DTXUNKEY='"$(abspath build/catptt_unkey.c)"' -DCATPTT='"$(abspath build/catptt_fns.c)"' -DFT817DRV='"$(abspath build/catptt_drv.c)"' -DFT817TAG='"$(abspath build/catptt_ft817.c)"' test/test_catptt_glue.c -o $@
 
 build/test_kbdrx_glue: test/test_kbdrx_glue.c $(KBDG_SRC) $(dir $(KBDG_SRC))pmr171_kbdrx_glue.h | build
 	$(CC) $(CFLAGS) -I$(dir $(KBDG_SRC)) -DKBDG_SRC='"$(abspath $(KBDG_SRC))"' test/test_kbdrx_glue.c -o $@

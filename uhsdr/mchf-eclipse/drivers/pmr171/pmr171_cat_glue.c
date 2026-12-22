@@ -105,13 +105,15 @@ static uint32_t cat_ptt_at;                            /* rx_out when our USB ke
  * with no CAT byte from the PC, so a program that crashed keyed (Hamlib programs never drop DTR)
  * doesn't hold TX until the TX timer. The 120 s runs only once a CAT byte has come 10 s or more
  * into that key-up (#328, the owner's option A and Q109): Hamlib's FT-817 driver reads the TX
- * status right after each key-up it sends (ft817.c), so bytes in the first 10 s don't count. A
- * program that polls while keyed must poll at least every 120 s; one that sends nothing after its
- * first 10 s keyed (fldigi, QSSTV) is ended by the TX timer. Both times here only (Q110). */
+ * status right after each key-up it sends (ft817.c), so bytes in the first 10 s don't count; each
+ * PTT on, a re-key included, starts its own 10 s. With the TX timer on (40-60 s) the timer ends a CAT
+ * key-up first; with it off, this rule ends it 120 s after the last CAT byte that came 10 s or more
+ * into it. A protection trip drops the CAT flags (Pmr171TxProtect_Unkey), so the rule never acts on
+ * a key-up that has already ended. Both times here only (Q110). */
 #define PMR171_CAT_IDLE_MS       120000u   /* the quiet time that ends a USB CAT key-up */
 #define PMR171_CAT_IDLE_GRACE_MS 10000u    /* CAT bytes this soon after the key-up don't arm it */
 static volatile uint32_t usb_cat_n;   /* CAT bytes from the PC on USB (the USB interrupt, or the hand-off masked) */
-static uint32_t idle_n, idle_ms, idle_up[2];   /* main loop: usb_cat_n as last seen, when it last moved; per path, when a look first saw it keyed */
+static uint32_t idle_n, idle_ms, idle_up[2], idle_key[2];   /* main loop: usb_cat_n as last seen, when it last moved; per path, when a look first saw the key-up, and its PTT on's count */
 static bool idle_was[2], idle_armed[2];   /* per path (FT-817, ours): keyed at the last look; a byte came since */
 #ifdef PMR171_BOARD
 #define CAT_IDLE_NOTE() Pmr171TxRefuse_Note(TXR_CAT_IDLE)   /* the links and the screen are told */
@@ -1155,14 +1157,19 @@ static void cat_tx_idle(void)
         Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB && !Ft817Cat_KeyRts(),
         cat_ptt_active && cat_ptt_iface == CAT_IF_USB,
     };
+    /* each PTT on moves its path's count (a re-key on the same link too): a new 10 s (fix-328-4) */
+    const uint32_t key[2] = { Ft817Cat_KeyAt(), cat_ptt_at };
     for (int k = 0; k < 2; k++) {
         if (!keyed[k])
             idle_armed[k] = false;
-        else if (!idle_was[k])
+        else if (!idle_was[k] || key[k] != idle_key[k]) {
             idle_up[k] = now;
+            idle_armed[k] = false;
+        }
         else if (moved && now - idle_up[k] >= PMR171_CAT_IDLE_GRACE_MS)
             idle_armed[k] = true;
         idle_was[k] = keyed[k];
+        idle_key[k] = key[k];
         if (!idle_armed[k] || now - idle_ms < PMR171_CAT_IDLE_MS)
             continue;
         if (k == 0) {

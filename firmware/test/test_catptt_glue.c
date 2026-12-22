@@ -42,7 +42,7 @@ static volatile bool usb_dtr;
 static uint32_t cat_ptt_at;
 /* cat-tx-idle: the glue's idle state, the clock and the refusal note */
 static volatile uint32_t usb_cat_n;
-static uint32_t idle_n, idle_ms, idle_up[2], now_ms;
+static uint32_t idle_n, idle_ms, idle_up[2], idle_key[2], now_ms;
 static bool idle_was[2], idle_armed[2];
 static inline uint32_t HAL_GetTick(void) { return now_ms; }
 static int idle_notes;
@@ -68,7 +68,7 @@ static __IO uint8_t cat_buffer[CAT_BUFFER_SIZE];
 static __IO int32_t cat_head, cat_tail;
 typedef struct { bool cat_ptt_active; uint32_t lastbufferadd_time; } CatDriver;
 static CatDriver cat_driver;
-static struct { uint32_t sysclock; uint8_t dmod_mode; } ts;
+static struct { uint32_t sysclock; uint8_t dmod_mode; bool ptt_req, tune; } ts;
 #define DEMOD_CW 2
 static uint32_t irq_masked;
 static uint32_t __get_PRIMASK(void) { return irq_masked; }
@@ -143,6 +143,15 @@ static void pmr_frame_poll(bool grew) { (void)grew; }
 static void cat_link_gone(enum cat_iface i);
 static void cat_dtr_gone(bool ft817);
 #include CATPTT
+/* fix-328-4: the protection glue's unkey (Pmr171TxProtect_Unkey), cut out by the Makefile, as a
+ * trip (the TX timer's too) runs it; the radio's own switch to RX counted */
+#define TRX_MODE_RX 0
+static int to_rx;
+static bool RadioManagement_Tune(bool on) { return on; }
+static bool RadioManagement_SwitchTxRx_Possible(void) { return true; }
+static void RadioManagement_SwitchTxRx(int mode, bool b) { (void)mode; (void)b; to_rx++; }
+#define PMR171_CAT 1
+#include TXUNKEY
 
 /* bytes of a USB packet for our CAT's ring, as Pmr171Cat_UsbReceive puts them */
 static void usb_bytes(const char *s, int n)
@@ -185,7 +194,7 @@ static void reset(void)
     now_ms = idle_ms = 0;
     idle_n = usb_cat_n;
     idle_was[0] = idle_was[1] = idle_armed[0] = idle_armed[1] = false;
-    idle_up[0] = idle_up[1] = 0;
+    idle_up[0] = idle_up[1] = idle_key[0] = idle_key[1] = 0;
     idle_notes = 0;
     idle_noted = TXR_NONE;
     cat_usb_service();                      /* connected, nothing keyed */
@@ -197,6 +206,16 @@ static void ft817_key(enum cat_iface i)
     static const uint8_t ptt_on[5] = { 0, 0, 0, 0, 0x08 };
     for (int k = 0; k < 5; k++)
         (void)ft817_put(i, ptt_on[k]);
+    ft817_service();
+}
+
+/* fix-328-4: a whole FT-817 command (op) on interface i, and the driver's pass: whole commands,
+ * so a key-up after it is parsed as one */
+static void ft817_cmd(enum cat_iface i, uint8_t op)
+{
+    for (int k = 0; k < 4; k++)
+        (void)ft817_put(i, 0x00);
+    (void)ft817_put(i, op);
     ft817_service();
 }
 
@@ -783,6 +802,69 @@ int main(void)
     now_ms = 300000;
     ft817_service();
     CHECK(!Ft817Cat_CatPttActive() && tx_off == 0 && idle_notes == 0);
+    /* 20e2 (fix-328-4, review-328-3 M2). The TX timer trips during a USB FT-817 key-up whose program
+     * polled to 50 s, then hung with the port open: the trip's own unkey drops the CAT flag. The mic
+     * keys at 165 s (nothing the CAT glue sees): no CAT end (TX off) and no 69 by 300 s. */
+    reset();
+    now_ms = 0;
+    ft817_key(CAT_IF_USB);
+    for (now_ms = 10000; now_ms <= 50000; now_ms += 10000) {
+        (void)ft817_put(CAT_IF_USB, 0x00);
+        ft817_service();
+    }
+    now_ms = 60000;
+    Pmr171TxProtect_Unkey();
+    ft817_service();
+    CHECK(!Ft817Cat_CatPttActive() && to_rx > 0);
+    {
+        const int off0 = tx_off;
+        for (now_ms = 165000; now_ms <= 300000; now_ms += 5000)
+            ft817_service();
+        CHECK(tx_off == off0 && idle_notes == 0);
+    }
+    /* 20e3. the same for our CAT's key-up (A5 A5 frames), armed by a byte at 20 s */
+    reset();
+    now_ms = 0;
+    usb_bytes("\xA5\xA5", 2);
+    cat_key(CAT_IF_USB);
+    cat_usb_service();
+    ft817_service();
+    now_ms = 20000;
+    usb_bytes("\xA5", 1);
+    cat_usb_service();
+    ft817_service();
+    now_ms = 60000;
+    Pmr171TxProtect_Unkey();
+    cat_usb_service();
+    ft817_service();
+    CHECK(!cat_ptt_active);
+    {
+        const int off0 = tx_off;
+        for (now_ms = 165000; now_ms <= 300000; now_ms += 5000) {
+            cat_usb_service();
+            ft817_service();
+        }
+        CHECK(tx_off == off0 && idle_notes == 0);
+    }
+    /* 20e4 (review-328-3 L1). A re-key on the same link while keyed gets its own 10 s: Hamlib's
+     * status read right after it doesn't start the 120 s */
+    reset();
+    now_ms = 0;
+    ft817_key(CAT_IF_USB);
+    now_ms = 11000;
+    ft817_cmd(CAT_IF_USB, 0xF7);            /* a status read: armed */
+    now_ms = 20000;
+    ft817_key(CAT_IF_USB);                  /* the program keys again */
+    now_ms = 20001;
+    ft817_cmd(CAT_IF_USB, 0xF7);            /* Hamlib's status read right after it */
+    now_ms = 200000;
+    ft817_service();
+    CHECK(Ft817Cat_CatPttActive() && tx_off == 0 && idle_notes == 0);
+    now_ms = 200001;                        /* a read past its 10 s starts the 120 s */
+    ft817_cmd(CAT_IF_USB, 0xF7);
+    now_ms = 200001 + PMR171_CAT_IDLE_MS;
+    ft817_service();
+    CHECK(!Ft817Cat_CatPttActive() && tx_off == 1 && idle_notes == 1);
     /* 20f. our CAT's key-up on USB (A5 A5 frames, Hamlib's PMR-171 model): the same rule (#328) */
     reset();
     usb_bytes("\xA5\xA5", 2);               /* the key-up frame's bytes, counted before it keys */

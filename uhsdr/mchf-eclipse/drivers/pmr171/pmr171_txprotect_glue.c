@@ -17,6 +17,9 @@
 #include "txrefuse.h"
 #include "pmr171_txrefuse_glue.h"
 #include "cw_gen.h"
+#ifdef PMR171_CAT
+#include "pmr171_cat_glue.h"
+#endif
 
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 uint8_t pmr171_watt_w = TXPR_WATT_HF_DEFAULT;
@@ -143,6 +146,11 @@ void Pmr171TxProtect_FaultOff(void)
 static void Pmr171TxProtect_Unkey(void)
 {
     ts.ptt_req = false;
+#ifdef PMR171_CAT
+    // fix-328-4: a CAT key-up ends with the trip, as at a refusal: its flags would hold the trip's
+    // latch (key_req) and let the CAT idle rule (cat_tx_idle) end a later key-up of another path
+    CatDriver_DropPtt();
+#endif
     if (ts.tune)
     {
         ts.tune = RadioManagement_Tune(false);
