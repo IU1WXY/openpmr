@@ -122,6 +122,24 @@ static int pmr_ring_put(uint8_t c)
  * does.  The stock's "--" packets (a text path not traced yet) go to the FT-817
  * driver with every other packet. */
 static void cat_take(const uint8_t *buf, uint32_t len);
+#ifdef PMR171_BOARD
+void Ft817Cat_DropPtt(void);
+/* review-264d M2, USB interrupt: a packet the open protocol's full ring dropped whole (counted
+ * there, opq.drops). An FT-817 PTT off in it is acted on as the driver would (FT817_PTT_OFF:
+ * CatDriver_CatEnableTX(false), glue_set_ptt(false)), flags only; TX off is the safe side. */
+static void usb_dropped(const uint8_t *buf, uint32_t len)
+{
+    if (len % 5u != 0 || (len >= 2 && ((buf[0] == 0xC3 && buf[1] == 0x5A) || (buf[0] == 0xA5 && buf[1] == 0xA5))))
+        return;
+    for (uint32_t i = 4; i < len; i += 5)
+        if (buf[i] == 0x88) {
+            cat_ptt_active = false;
+            Ft817Cat_DropPtt();
+            RadioManagement_Request_TxOff();
+            return;
+        }
+}
+#endif
 void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
 {
     if (len == 0)
@@ -131,8 +149,13 @@ void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
      * FT-817 clone mode, whose raw image bytes may start a packet with C3 5A.
      * bye-simple: while its ring holds packets (a BYE's drain hands them over in
      * the main loop), every packet queues behind them, so none overtakes. */
-    if ((Pmr171Oproto_UsbQueued() || (!pmr_open && !Ft817Cat_Cloning())) && Pmr171Oproto_UsbReceive(buf, len))
-        return;
+    if (Pmr171Oproto_UsbQueued() || (!pmr_open && !Ft817Cat_Cloning())) {
+        const int r = Pmr171Oproto_UsbReceive(buf, len);
+        if (r < 0)                          /* review-264d M2: the ring full: never silent */
+            usb_dropped(buf, len);
+        if (r != 0)
+            return;
+    }
 #endif
     cat_take(buf, len);
 }

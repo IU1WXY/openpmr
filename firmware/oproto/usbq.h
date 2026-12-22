@@ -28,7 +28,11 @@ struct usbq {
     volatile uint8_t  gap[USBQ_RING / 8u];   /* bytes dropped at a full ring just before this one */
     volatile uint8_t  start[USBQ_RING / 8u]; /* a packet starts here: written by the interrupt with each byte */
     volatile uint32_t head, tail;            /* interrupt writes head, the main loop tail */
+    /* review-264d M1: the port closed (DTR moved, the idle close) just before this slot: the drain
+     * takes it as a BYE there, so a CAT packet after the close goes through the gate as fresh */
+    volatile uint8_t  closed[USBQ_RING / 8u];
     volatile uint32_t overflows;             /* packets cut at a full ring */
+    volatile uint32_t drops;                 /* review-264d M2: packets dropped whole at a full ring (put returned -1) */
     /* review-264b N2: each packet's arrival (the tick's low 16 bits) at its first slot, so every
      * packet queued has its own; the drain rebuilds the tick from the newest arrival, exact while a
      * packet waits under 65.5 s behind the newest */
@@ -60,7 +64,8 @@ struct usbq_io {
 };
 
 void usbq_init(struct usbq *q);
-/* USB interrupt: 1 when the packet is queued, 0 when it is the CAT's. claimed: a HELLO since DTR rose. */
+/* USB interrupt: 1 when the packet is queued, 0 when it is the CAT's, -1 when the ring was full
+ * at its first byte: none of it queued, counted in drops (review-264d M2). claimed: a HELLO since DTR rose. */
 int  usbq_put(struct usbq *q, const struct usbq_io *io, const uint8_t *p, uint32_t n, bool claimed, uint32_t now_ms);
 /* Main loop: the queued bytes, as the cap allows. Each packet is judged and fed at its own
  * arrival (review-264 R1). rx_ms: when the last packet came (the interrupt's), read with the
@@ -71,6 +76,9 @@ void usbq_settle(struct usbq *q, const struct usbq_io *io, bool busy);
 /* Main loop, from the decoder: a BYE ended the session; a HELLO claimed the port again. */
 void usbq_bye(struct usbq *q, const struct usbq_io *io);
 void usbq_hello(struct usbq *q, const struct usbq_io *io);
+/* USB interrupt (DTR moved) or main loop masked (the idle close): the port closed without a BYE;
+ * the packets after this point are drained as after a BYE (review-264d M1). */
+void usbq_close(struct usbq *q, const struct usbq_io *io);
 /* The port is gone (USB unplugged): the bytes, their marks and the session with them. */
 void usbq_reset(struct usbq *q, const struct usbq_io *io);
 #endif

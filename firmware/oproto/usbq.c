@@ -26,6 +26,10 @@ int usbq_put(struct usbq *q, const struct usbq_io *io, const uint8_t *p, uint32_
         if (next == q->tail) {              /* full: our decoder's CRC drops its frame; KISS has none, */
             q->gap[h >> 3] |= BIT(h);       /* so its frame is cut at the gap */
             q->overflows++;
+            if (i == 0) {                   /* review-264d M2: none of it went in: the caller is told */
+                q->drops++;
+                return -1;
+            }
             break;
         }
         q->buf[h] = p[i];
@@ -39,16 +43,17 @@ int usbq_put(struct usbq *q, const struct usbq_io *io, const uint8_t *p, uint32_
     return 1;
 }
 
-/* the gap mark at slot t, cleared (the interrupt sets marks at its free slot) */
-static bool take_gap(struct usbq *q, const struct usbq_io *io, uint32_t t)
+/* a mark (gap, closed) at slot t, cleared (the interrupt sets marks at its free slot) */
+static bool take_mark(const struct usbq_io *io, volatile uint8_t *map, uint32_t t)
 {
-    if (!HAS(q->gap, t))
+    if (!HAS(map, t))
         return false;
     const uint32_t pm = io->lock();
-    q->gap[t >> 3] &= (uint8_t)~BIT(t);
+    map[t >> 3] &= (uint8_t)~BIT(t);
     io->unlock(pm);
     return true;
 }
+static bool take_gap(struct usbq *q, const struct usbq_io *io, uint32_t t) { return take_mark(io, q->gap, t); }
 
 /* the packet starting at slot t: its arrival, rebuilt from the newest packet's (rx_ms, no earlier).
  * review-264c M1: past 65.5 s in the ring the 16-bit stamp aliases, so a packet is never taken as
@@ -67,6 +72,11 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
     io->unlock(pm);
     while (q->tail != head && !io->hold(io->ctx)) {
         const uint32_t t = q->tail;
+        if (take_mark(io, q->closed, t)) {  /* review-264d M1: the port closed here, as a BYE: the old */
+            q->byed = true;                 /* session's frame ends, what follows is judged fresh */
+            q->cut = true;
+            io->cut(io->ctx);
+        }
         if (HAS(q->start, t))
             take_stamp(q, t, rx_ms);
         const bool gap = take_gap(q, io, t);  /* bytes lost just before this one */
@@ -125,6 +135,11 @@ void usbq_settle(struct usbq *q, const struct usbq_io *io, bool busy)
         q->to_cat = false;
         lost = HAS(q->gap, q->head);        /* review-264b N3: bytes lost after the last packet: */
         q->gap[q->head >> 3] &= (uint8_t)~BIT(q->head);   /* told now, never carried by a later one */
+        if (HAS(q->closed, q->head)) {      /* review-264d M1: a close after the last packet */
+            q->closed[q->head >> 3] &= (uint8_t)~BIT(q->head);
+            q->byed = true;
+            q->cut = true;
+        }
     }
     io->unlock(pm);
     if (lost && q->cat_last)
@@ -136,6 +151,14 @@ void usbq_bye(struct usbq *q, const struct usbq_io *io)
     const uint32_t pm = io->lock();
     q->byed = true;
     q->cut = true;
+    io->unlock(pm);
+}
+
+void usbq_close(struct usbq *q, const struct usbq_io *io)
+{
+    const uint32_t pm = io->lock();
+    if (q->open)                            /* nothing queued or open: the interrupt routes directly */
+        q->closed[q->head >> 3] |= BIT(q->head);
     io->unlock(pm);
 }
 
@@ -154,6 +177,7 @@ void usbq_reset(struct usbq *q, const struct usbq_io *io)
     const uint32_t pm = io->lock();
     q->tail = q->head;
     memset((void *)q->gap, 0, sizeof q->gap);
+    memset((void *)q->closed, 0, sizeof q->closed);
     q->cat_last = false;
     q->cat_wait = false;
     q->open = false;

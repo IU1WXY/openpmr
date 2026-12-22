@@ -164,10 +164,10 @@ int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len)
 {
     /* Once a HELLO claimed the port, every packet is ours until DTR falls (protocol.md 1) or the
      * main loop decodes a BYE (bye-simple: usbq.h); KISS's and ours as they start. */
-    if (!usbq_put(&opq, &opq_io, buf, len, rts.hello, HAL_GetTick()))
-        return 0;
-    op_rx_ms = HAL_GetTick();               /* the keep-alive and the idle timeout count from here */
-    return 1;
+    const int r = usbq_put(&opq, &opq_io, buf, len, rts.hello, HAL_GetTick());
+    if (r > 0)
+        op_rx_ms = HAL_GetTick();           /* the keep-alive and the idle timeout count from here */
+    return r;                               /* review-264d M2: -1, the ring full: dropped, counted */
 }
 int Pmr171Oproto_UsbQueued(void) { return opq.open; }
 
@@ -177,6 +177,7 @@ void Pmr171Oproto_UsbLines(uint16_t wValue)
     if (dtr != op_dtr) {                    /* a close and reopen between two passes still counts */
         op_dtr = dtr;
         op_lines++;
+        usbq_close(&opq, &opq_io);          /* review-264d M1: the packets after it are judged fresh */
     }
     (void)rtsrule_lines(&rts, dtr, (wValue & 2u) != 0, HAL_GetTick());
 }
@@ -1574,6 +1575,7 @@ static void usb_pass(uint32_t now)
         __disable_irq();
         rtsrule_close(&rts);                /* bytes go to the CAT again; RTS keys after a new DTR rise */
         op_lines++;
+        usbq_close(&opq, &opq_io);          /* review-264d M1: as DTR falling */
         __set_PRIMASK(primask);
         link_closed();
     }

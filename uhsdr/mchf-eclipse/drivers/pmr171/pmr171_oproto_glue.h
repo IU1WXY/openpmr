@@ -15,7 +15,8 @@
 #define PMR171_OPROTO_GLUE_H
 #include <stdint.h>
 #include "usbd_cdc_if.h"
-/* USB interrupt: 1 when the packet is ours (and taken). */
+/* USB interrupt: 1 when the packet is ours (and taken); -1 when the queue had no room for any of
+ * it (dropped, counted: usbq.h); 0 the CAT's. */
 int  Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len);
 /* bye-simple: packets of ours are queued (or a BYE's drain runs): every packet queues behind them */
 int  Pmr171Oproto_UsbQueued(void);

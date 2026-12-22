@@ -25,7 +25,7 @@ static uint32_t __get_PRIMASK(void) { return primask; }
 static void __disable_irq(void) { primask = 1; }
 static void __set_PRIMASK(uint32_t v) { primask = v; }
 enum cat_iface { CAT_IF_USB, CAT_IF_RS232 };
-static struct { uint32_t lastbufferadd_time; } cat_driver;
+static struct { uint32_t lastbufferadd_time; bool cat_ptt_active; } cat_driver;
 static struct { uint32_t sysclock; } ts;
 #define Ft817Cat_InterfaceBufferAddData CatDriver_InterfaceBufferAddData
 #define PMR171_RX_SIZE 512u
@@ -41,9 +41,10 @@ static uint32_t HAL_GetTick(void) { return tick; }
 static struct usbq opq;
 static volatile uint32_t op_rx_ms;
 #define OP_PORTS 2
+struct opctl { uint8_t access; uint32_t lines; };
 struct op_port {
     struct oproto_link link;
-    struct { uint8_t access; } ctl;
+    struct opctl ctl;
     bool settings_on, ft8_on, held_on;
     struct oproto_msg held;
 };
@@ -60,7 +61,16 @@ static void link_keys_off(void) {}
 static void Pmr171Sstv_SessionEnd(int port) { (void)port; }
 static void Pmr171Aprs_KissClosed(int port) { (void)port; }
 static void Pmr171Menu_SetCancel(void) {}
-static int opctl_lines(void *ctl, struct oproto_link *l, uint32_t count) { (void)ctl; (void)l; (void)count; closes++; return 0; }
+static int opctl_lines(struct opctl *c, struct oproto_link *l, uint32_t count) { (void)l; c->lines = count; closes++; return 0; }
+/* usb_pass, link_closed and Pmr171Oproto_UsbLines (review-264d M1); the RTS rule's claim as rts.hello */
+static bool op_dtr, was_connected, cat_ptt_active;
+static uint32_t op_lines;
+static int tx_offs;
+static void RadioManagement_Request_TxOff(void) { tx_offs++; }
+static bool rtsrule_lines(void *r, bool dtr, bool rtsl, uint32_t now) { (void)r; (void)rtsl; (void)now; if (!dtr) rts.hello = false; return false; }
+static bool rtsrule_idle(void *r, uint32_t rx, uint32_t now) { (void)r; return rts.hello && now - rx >= 5000u; }
+static void rtsrule_close(void *r) { (void)r; rts.hello = false; }
+#define Pmr171Aprs_KissAccess(s) ((void)(s))
 #define run(x) ((void)(x))
 #include USBQ_GLUE
 
@@ -149,7 +159,10 @@ static void fresh(void)
     cap_on = hold_on = false;
     rts.hello = false;
     pmr_open = false;
-    byes = hellos = kiss_n = closes = 0;
+    byes = hellos = kiss_n = closes = tx_offs = 0;
+    op_lines = ports[0].ctl.lines = 0;
+    op_dtr = true;
+    cat_ptt_active = cat_driver.cat_ptt_active = false;
     stock_n = ft_n = ft_op_n = 0;
     cat_head = cat_tail = 0;
     rx_head = rx_tail = 0;
@@ -404,6 +417,69 @@ static void r2_held(uint32_t t0, const char *at)
     CHECK(ft_op_n == 1 && ft_ops[0] == 0x88 && !Q.open, "%s R2: the FT-817 command behind it reaches the CAT (%zu)", at, ft_op_n);
 }
 
+/* review-264d M1: a port closed without a BYE; the CAT program's PTT off sent right after it,
+ * through the glue's real usb_pass, link_closed and Pmr171Oproto_UsbLines */
+static void m1_closed(uint32_t t0, const char *at)
+{
+    uint32_t t = t0;
+    session(t);                             /* 1. DTR falls with one of our frames half decoded */
+    (void)usb(hello, hn - 3, t += 1);
+    pass(t);
+    CHECK(Q.open && oproto_dec_busy(&D, t), "%s M1: a frame half decoded keeps the queue open", at);
+    Pmr171Oproto_UsbLines(0);
+    CHECK(usb(ptt_off, 5, t += 1) == 1, "%s M1: the PTT off queues behind it", at);
+    usb_pass(t += 1);
+    cat_seen();
+    CHECK(closes == 1 && ft_op_n == 1 && ft_ops[0] == 0x88, "new: %s M1: DTR fell: the PTT off after it reaches the CAT (%zu)", at, ft_op_n);
+
+    session(t += 10);                       /* 2. the idle close, bytes queued behind a held drain */
+    hold_on = true;
+    (void)usb(hello, hn - 3, t += 1);
+    usb_pass(t += 5000);
+    CHECK(closes == 1 && !rts.hello && Q.open, "%s M1: no frame for 5 s: closed, bytes still queued", at);
+    CHECK(usb(ptt_off, 5, t += 1) == 1, "%s M1: the PTT off queues behind them", at);
+    hold_on = false;
+    usb_pass(t += 1);
+    cat_seen();
+    CHECK(ft_op_n == 1 && ft_ops[0] == 0x88, "new: %s M1: the idle close: the PTT off after it reaches the CAT (%zu)", at, ft_op_n);
+
+    session(t += 10);                       /* 3. closed and opened again between passes, a frame queued */
+    hold_on = true;
+    (void)usb(hello, hn, t += 1);
+    Pmr171Oproto_UsbLines(0);
+    Pmr171Oproto_UsbLines(1);
+    (void)usb(ptt_off, 5, t += 1);
+    hold_on = false;
+    usb_pass(t += 1);                       /* link_closed, then the drain */
+    cat_seen();
+    CHECK(closes == 1 && ft_op_n == 1 && ft_ops[0] == 0x88, "new: %s M1: link_closed between passes: the PTT off reaches the CAT (%zu)", at, ft_op_n);
+    usb_pass(t += 1);
+    CHECK(!Q.open && Q.tail == Q.head, "%s M1: the queue empties and the interrupt routes again", at);
+}
+
+/* review-264d M2: the ring full (the drain held, the host writing): a packet that can't go in at
+ * all is never silent; an FT-817 PTT off in it turns TX off */
+static void m2_full(uint32_t t0, const char *at)
+{
+    static const uint8_t one[] = { 0x11 };
+    uint32_t t = t0;
+    session(t);
+    hold_on = true;
+    while ((Q.head + 1u) % USBQ_RING != Q.tail)
+        (void)usb(one, 1, t);
+    CHECK(usbq_put(&opq, &opq_io, one, 1, true, t) < 0 && Q.drops == 1, "new: %s M2: a packet with no room returns -1, counted", at);
+    tick = t += 1;
+    Pmr171Cat_UsbReceive(cat_get, sizeof cat_get);
+    CHECK(Q.drops == 2 && tx_offs == 0, "%s M2: a dropped stock frame is counted, no TX off", at);
+    cat_ptt_active = cat_driver.cat_ptt_active = true;   /* keyed by FT-817 CAT */
+    Pmr171Cat_UsbReceive(ptt_off, 5);
+    CHECK(Q.drops == 3 && tx_offs == 1 && !cat_ptt_active && !cat_driver.cat_ptt_active,
+          "new: %s M2: a PTT off dropped at a full ring turns TX off (tx_offs %d)", at, tx_offs);
+    hold_on = false;
+    pass(t += 1);
+    CHECK(Q.tail == Q.head, "%s M2: the ring drains after", at);
+}
+
 int main(void)
 {
     struct oproto_msg m = { .type = OP_HELLO };
@@ -424,6 +500,9 @@ int main(void)
     r2_held(1000u, "t=1000");
     m_264c(1000u, "t=1000");
     m_264c(0xFFFFFFF0u, "t~2^32");
+    m1_closed(1000u, "t=1000");
+    m1_closed(0xFFFFFFF0u, "t~2^32");
+    m2_full(1000u, "t=1000");
     /* the ring's indices wrap too: many sessions through one queue, ending at a BYE and a CAT frame */
     fresh();
     uint32_t t = 5000;
