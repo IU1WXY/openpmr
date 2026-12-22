@@ -54,6 +54,7 @@ typedef bool uhsdr_bool;
 int        Ft817Cat_InterfaceBufferAddData(uint8_t c);
 int        Ft817Cat_AddDataOn(uint8_t c, uint8_t port);   /* pmr171_ft817.c: the byte and its link */
 uint8_t    Ft817Cat_KeyPort(void);                       /* the link of the command that keyed */
+uint8_t    Ft817Cat_CmdPort(void);                       /* the link of the command running now */
 void       Ft817Cat_HandleProtocol(void);
 uhsdr_bool Ft817Cat_CloneOutStart(void);
 uhsdr_bool Ft817Cat_CloneInStart(void);
@@ -1147,11 +1148,14 @@ void Pmr171Cat_SetSplit(int on)
 /* ft817-ee-guard: UHSDR's FT-817 EEPROM write above 0x7FFF never writes the store raw. Refused while keyed or with a
  * PTT asked for on any link (the Settings page's TX rule, the link's tx_busy and the FT-817 driver's own PTT); a
  * slot with a settings row on this model takes the row's own set with SET_VALUE's range; any other slot is refused.
- * fix-347-2: refused too without the USB port's control grant, and for the USB control row. The other links learn
+ * fix-347-2: refused too without the USB port's control grant, and for the USB control row.
+ * txr8-l4: the grant is the link's the write came on: USB's on USB; the serial port has no control grant
+ * (the open protocol's ports are USB and Bluetooth), so a write there is refused. The other links learn
  * of the change from the menu glue's push scan (Pmr171Menu_PushPoll), as of a change made on the radio. */
 int Pmr171Cat_EeWrite(uint16_t slot, uint16_t value, int cat_ptt)
 {
     const int keyed = cat_ptt || ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || Pmr171Oproto_PttActive();
     /* fix-347-2: the link's grant for a SET_VALUE on the cable, without the prompt this path can't wait on */
-    return mw_ee_write(ST_M_PMR171, slot, value, keyed != 0, Pmr171Oproto_UsbGrantNow() != 0, Pmr171UiApps_RowSetLink);
+    const int granted = Ft817Cat_CmdPort() == CAT_IF_USB && Pmr171Oproto_UsbGrantNow() != 0;
+    return mw_ee_write(ST_M_PMR171, slot, value, keyed != 0, granted != 0, Pmr171UiApps_RowSetLink);
 }

@@ -61,6 +61,12 @@ uint8_t Ft817Cat_KeyPort(void)
 {
     return ft817_key_port;
 }
+/* txr8-l4: the link of the command the driver runs now, the tag of the last byte it took (it takes
+ * a whole command before its switch); a byte queued later from another link doesn't move it */
+uint8_t Ft817Cat_CmdPort(void)
+{
+    return ft817_tag[(cat_tail + CAT_BUFFER_SIZE - 1) % CAT_BUFFER_SIZE];
+}
 #ifdef PMR171_BOARD
 /* clone mode takes raw bytes: the USB split leaves them all to this driver */
 bool Ft817Cat_Cloning(void)
