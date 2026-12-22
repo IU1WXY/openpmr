@@ -344,7 +344,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "How fast the CW decoder follows: smaller is faster and wider. 88 by default." },   /* menu-out-fix-2; decoders-own */
     /* menu-out-fix-5 */
     { 152, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "AM on Mode", "", "", o_offon, NULL,
-      "Off by default: the Mode key skips AM. On: AM is one of its modes." },
+      "On by default. Off: the Mode key skips AM." },   /* mode-rows: on by default (the owner's Q111) */
     { ST_KEY_NONE + 34, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW on Mode", "", "", o_offon, NULL,
       "On by default. Off: the Mode key skips CW." },
     { ST_KEY_NONE + 35, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "Digital on Mode", "", "", o_offon, NULL,
@@ -361,9 +361,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Shows the CW decoder's signal LED. On by default." },
     /* menu-out-fix-7 */
     { ST_KEY_NONE + 46, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "FM on Mode", "", "", o_offon, NULL,
-      "Off by default: the Mode key skips FM, except on 10m with LSB/USB auto on. On: FM is one of its modes." },
-    { ST_KEY_NONE + 47, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "SAM on Mode", "", "", o_offon, NULL,
-      "Off by default: the Mode key skips SAM. On: SAM is one of its modes." },
+      "Off by default. The Mode key's list has FM either way. Channel recall into FM reads it outside 10m." },
+    { ST_KEY_NONE + 47, 4, ST_ONOFF, 0, ST_M_NONE, 1, 0, 1, 1, "SAM on Mode", "", "", o_offon, NULL,   /* mode-rows: hidden, nothing on the PMR-171 offers SAM (development/hidden-settings.md) */
+      "UHSDR's SAM switch. Nothing on the PMR-171 offers SAM: no Mode key row, channel or CAT mode." },
     { 554, 5, ST_LIST, 0, A, 1, 0, 2, 1, "Scan range", "", "", o_srange, NULL,
       "What a scan covers in VFO mode: the band, between the two channels below, or your channels list." },
     { 555, 5, ST_NUM, 0, A, 1, 1, 1000, 1, "Scan from channel", "", "", NULL, NULL,

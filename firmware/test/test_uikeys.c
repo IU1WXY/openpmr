@@ -3,6 +3,7 @@
  * each panel and mic key to its key, the band list, the typed frequency, the step, the
  * key line and sleep. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "uikeys.h"
 #include "txpolicy.h"
@@ -1270,6 +1271,30 @@ static void test_sideband3(void)
     CHECK(uk_mode_heard(UK_MD_LSB, 0, 1) == UK_MD_NAVTEX && uk_mode_heard(UK_MD_LSB, 0, 4) == UK_MD_HELL);
 }
 
+/* mode-rows (the owner's Q111): on a fresh store's mode bits (ui_configuration.c's default) the Modes list shows AM */
+static void test_mode_list_fresh(void)
+{
+    static char cf[262144];
+    static const char key[] = "EEPROM_AM_MODE_DISABLE,&ts.demod_mode_disable,";
+    FILE *f = fopen("../uhsdr/mchf-eclipse/drivers/ui/ui_configuration.c", "rb");
+    const size_t n = f ? fread(cf, 1, sizeof cf - 1, f) : 0;
+    if (f) fclose(f);
+    cf[n] = 0;
+    const char *p = strstr(cf, key);
+    CHECK(p != NULL);
+    if (!p) return;
+    const int d = atoi(p + strlen(key));
+    uk_state_t s;
+    uk_init(&s, 1800000u, 54000000u);
+    s.mode_now = UK_MD_USB;
+    s.mode_hide = uk_mode_hidden(!(d & 1), !(d & 2), !(d & 4));   /* DEMOD_AM_DISABLE, _CW_, _DIGI_ (uhsdr_board.h) */
+    uk_modes_open(&s);
+    int am = 0;
+    for (unsigned i = 0; i < s.nm; i++) am |= s.md[i] == UK_MD_AM;
+    CHECK(am);
+    CHECK(s.nm == UK_MODES);
+}
+
 /* mode-list-hide: the Modes list leaves out each mode whose "on Mode" row is off, keeps the mode heard,
  * and the knob, a pick and right act on the rows shown (radio-325-326: the list still offered CW and DIGI) */
 static void test_mode_list_hide(void)
@@ -1369,6 +1394,7 @@ int main(void)
     test_uncover_parts();
     test_keys_ind();
     test_mode_list_hide();
+    test_mode_list_fresh();
     printf("uikeys: %d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

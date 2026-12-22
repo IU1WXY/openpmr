@@ -222,8 +222,8 @@ unsigned uk_mode_row(unsigned m);                  /* uk_mode -> its row, 0 for 
  * UHSDR's DEMOD_*_DISABLE bits, as UHSDR's Mode key skips them). uk_mode_hidden gives their bits (bit m:
  * uk_mode m); Digital is the modes the Mode key sets as UHSDR's DIGI (DIGI, RTTY, PSK31, FreeDV:
  * pmr171_modekey_glue.c). The glue sets mode_hide before a press; uk_modes_open keeps the mode heard in
- * the list even when hidden. CAT, the link and the app still set any mode. FM and SAM on Mode don't steer
- * this list (FM on Mode is off by default). */
+ * the list even when hidden. CAT, the link and the app still set any mode. FM on Mode doesn't steer
+ * this list (off by default); SAM is not in it (its row is hidden: mode-rows). */
 uint32_t uk_mode_hidden(int am_on, int cw_on, int digi_on);
 #define UK_ID_MODE_KEYS   553u                       /* EEPROM_PMR171_MODE_KEYS: the press list, a bit per uk_mode */
 #define UK_MODE_KEYS_ALL  0xFFFu                     /* the old list's 12 bits: id 553 is read by nothing, kept as it was */
