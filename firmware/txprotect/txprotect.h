@@ -51,7 +51,7 @@
 #define TXPR_LEVEL_KEEP   0xffu  /* txpr_step: leave the power level as it is */
 #define TXPR_WATT_MIN     1u     /* the watt limit's settings, whole watts */
 #define TXPR_WATT_MAX     50u
-#define TXPR_WATT_HF_DEFAULT 25u /* the watt protection's default on every band (Q4, 16 Dec 2026); 25 W from 17 Dec 2026, the owner (was 21 W): 40 m step 25 reads about 23.7 W. V/UHF: the board row's vu_watt_cap_w */
+#define TXPR_WATT_HF_DEFAULT 20u /* the watt protection's default on every band (Q4, 16 Dec 2026); 25 W from 17 Dec 2026, the owner (was 21 W): 40 m step 25 reads about 23.7 W; 20 W from 21 Dec 2026, the owner (was 25 W): "I want it more to be 20". V/UHF: the board row's vu_watt_cap_w */
 #define TXPR_TEMP_MIN     40u    /* PA TEMP LIMIT, degC (thermal-review section 4) */
 #define TXPR_TEMP_MAX     70u    /* nothing above 70 until the measurements in thermal-review section 5 */
 #define TXPR_TEMP_DEFAULT 70u
@@ -151,6 +151,7 @@ typedef struct {
     _Bool unkey;             /* keyed: unkey now */
     _Bool pa_off;            /* keyed: PA bias 0 and the TX enables off now */
     _Bool power_min;         /* keyed: power at the lowest level for this TX */
+    _Bool hold_next;         /* unkeyed: the PA at the step-down's point, so a key-up now starts at the lowest level */
     _Bool watt_pass;         /* keyed: an unknown V/UHF reading passed the watt protection in this TX (vu-uncal) */
     txpr_reason_t tripped;   /* set on the tick a trip happens, else TXPR_OK */
 } txpr_out_t;
@@ -163,7 +164,7 @@ typedef struct {
     uint32_t clock_last, clock_still_ms;   /* the audio clock watchdog */
     uint32_t swr_wait_ms;    /* keyed: since the last SWR result */
     _Bool    hot, low, high; /* the bounds' states, with their hysteresis */
-    _Bool    was_keyed, hot_keyed;
+    _Bool    was_keyed, hot_keyed, hot_idle;   /* hot_idle: at the step-down's point at the last unkeyed tick */
     uint8_t  swr_count;
     uint8_t  tune_count;     /* fix-133-tune: results in a row over swr_tune_max during a tune, across its key-ups */
     float    swr_dose_ms;    /* the weighted time over the threshold, ms (not cleared at unkey: it fades) */
