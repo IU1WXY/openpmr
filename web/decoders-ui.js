@@ -42,9 +42,9 @@
   $('kbd-form').addEventListener('submit', e => { e.preventDefault(); kbdSend(true); });
   $('kbd-queue').onclick = () => kbdSend(false);
   window.pmrTxStop.source('text', () => {   // the one stop: any link may send it, control or not
-    if (!session || !tx.mode) return;
-    session.send(O.T.TEXT_SEND, { target: tx.mode, flags: O.TS.CLEAR, text: '' });
+    if (!session || !tx.mode || session.send(O.T.TEXT_SEND, { target: tx.mode, flags: O.TS.CLEAR, text: '' }) < 0) return false;
     tx.clear(); kbdLive = false; kbdShow(); kbdSay('Cleared, and the radio stopped sending.');
+    return true;
   });
   let session = null, value = null, lastMode = -1;
   const control = () => session && session.connected && session.access === O.Access.CONTROL;
