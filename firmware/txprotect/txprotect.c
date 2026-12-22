@@ -172,7 +172,6 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
      * the hold lasts TXPR_TUNE_HOLD_MS of keyed time over the threshold across TUNE key-ups, so a run of short
      * presses into SWR 3 to 10 trips as one long press does */
     const _Bool tune_plain = in->tune && in->lowest_step && !in->swr_tune;
-    const _Bool tune_hold = tune_plain && p->tune_hold_ms < (float)TXPR_TUNE_HOLD_MS;
 
     const _Bool swr_ok = in->swr_threshold >= TXPR_SWR_MIN && in->swr_threshold <= TXPR_SWR_MAX;
     const _Bool tot_ok = in->tot_s >= TXPR_TOT_MIN && in->tot_s <= TXPR_TOT_OFF;
@@ -250,13 +249,13 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
              * hold uses this trip with the tune's limit as its threshold, so its time over the limit runs across
              * TUNE key-ups as the normal one does, and short ones still trip. The watchdogs, watts, PA heat,
              * timer and supply act as always */
-            const uint8_t thr = !tune_hold ? in->swr_threshold
-                              : b->swr_tune_max > in->swr_threshold ? b->swr_tune_max : in->swr_threshold;
             /* swr-trip-2 (review of #118, 1 and 2): under the floor the SWR is the detectors' rest
              * level or the meter's kept one: it neither adds nor takes off time (the count takes it) */
             const _Bool timed = !(in->swr_fwd_w < (float)b->swr_time_fwd_mw / 1000.0f);
             /* tune-accum-2: a result over the threshold uses up the hold by its share of keyed time, under the
-             * reading floor too (the safe side); one under it with a reading (a match) gives time back */
+             * reading floor too (the safe side); one under it with a reading (a match) gives time back. Taken
+             * before the hold is read, so the result that uses it up meets the normal trip, and readings that
+             * come and go can't hold it at its end */
             if (tune_plain) {
                 if (swr_over(in->swr, in->swr_threshold)) {
                     p->tune_hold_ms += (float)gap;
@@ -265,6 +264,9 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
                 } else if (timed)
                     hold_fade(p, gap);
             }
+            const _Bool tune_hold = tune_plain && p->tune_hold_ms < (float)TXPR_TUNE_HOLD_MS;
+            const uint8_t thr = !tune_hold ? in->swr_threshold
+                              : b->swr_tune_max > in->swr_threshold ? b->swr_tune_max : in->swr_threshold;
             if (!swr_over(in->swr, thr)) {
                 p->swr_count = 0;
                 if (timed)
