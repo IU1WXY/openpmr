@@ -486,6 +486,7 @@ expander_status_t expander_relay_restart(expander_t *ex)   /* relay-gate-2: the 
     return (ex->started & both) == both ? EXP_OK : EXP_IO;
 }
 expander_status_t expander_relay_check(expander_t *ex) { return ex && !sim_i2c_fail ? EXP_OK : EXP_IO; }   /* relay-follow */
+int expander_relay_mismatch(const expander_t *ex) { (void)ex; return 0; }   /* relay-follow-2: the sim's rows read back */
 int expander_relay_rows(const expander_t *ex)   /* relay-follow: expander.c's */
 {
     const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
