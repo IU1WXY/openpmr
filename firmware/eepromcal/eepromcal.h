@@ -309,6 +309,10 @@ uint8_t eepromcal_step_top(uint8_t model, uint8_t variant, int fm);
 uint8_t eepromcal_hfp_top(uint8_t model, uint8_t range, uint8_t variant);   /* steps-30-fix: the steps table's top */
 /* steps-30: the step in effect, as eepromcal_hfp_step but held to eepromcal_hfp_top */
 uint8_t eepromcal_hfp_step_v(uint8_t step, uint8_t model, uint8_t range, uint8_t variant);
+/* steps-30-fix-3 (#214 review point 1): the step the drive uses, eepromcal_hfp_step_v also held to
+ * eepromcal_step_top(model, variant, fm), so FM at a kept step above FM's top drives at that top; 0 as
+ * eepromcal_hfp_step_v. The step saved is not changed. */
+uint8_t eepromcal_step_in_effect(uint8_t step, uint8_t model, uint8_t range, uint8_t variant, int fm);
 /* The highest step the range takes: 25 for 0 and 1, 0 for any other. range-1-hold (issue #15): the
  * stock's range 1 runs S1 to 10 of /10 (CAT 0x28 at 0x08058416 clamps d0 / 10 to 0-10), so S1 10 gives
  * row x 0.55, as S0 20 on range 0: on variants 0-2 step 25 is that top on both ranges. On variant 3

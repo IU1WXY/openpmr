@@ -65,6 +65,12 @@ int rfp_board_apply(const rfp_board_inputs_t *in, uint8_t answer, rfp_board_t *o
     return 1;
 }
 
+uint8_t rfp_board_steps_model(const rfp_board_inputs_t *in, uint8_t answer, const rfp_board_t *b)
+{
+    (void)in;
+    (void)answer;
+    return b != NULL ? b->model : RFP_BOARD_UNKNOWN;
+}
 int rfp_board_known(const rfp_board_t *b)
 {
     return row_for(b) != NULL;

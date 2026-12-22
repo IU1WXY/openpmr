@@ -1047,6 +1047,15 @@ int main(void)
     for (uint8_t l = 0; l < 30; l++)
         CHECK(txpr_step_set(l, 1) == 30 - l && txpr_level_held(l, 1) == l, "level %u: step %u", l, 30u - l);
     CHECK(txpr_step_set(25, 0) == 0 && txpr_step_set(4, 0) == 0 && txpr_level_held(25, 0) == 25, "not in steps: 0, level kept");
+    /* steps-30-fix-3 (#214 review point 3): a failed or out-of-range read of the TX power level is step 1 */
+    CHECK(txpr_level_held(TXPR_LEVEL_NOT_READ, 1) == 29 && txpr_step_set(TXPR_LEVEL_NOT_READ, 1) == 1,
+          "a failed read in steps: step %u", txpr_step_set(TXPR_LEVEL_NOT_READ, 1));
+    {
+        uint8_t l = TXPR_LEVEL_NOT_READ, t = TXPR_TUNE_AS_TX, d = 2u;   /* a 1-25 build's store */
+        (void)txpr_power_store_step(&l, &t, &d, 1);
+        CHECK(txpr_step_set(l, 1) == 1, "a failed read in a 1-25 store: step %u", txpr_step_set(l, 1));
+    }
+    CHECK(txpr_level_held(TXPR_LEVEL_NOT_READ, 0) < TXPR_OLD_LEVELS, "a failed read not in steps: a UHSDR level");
     printf("txprotect: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

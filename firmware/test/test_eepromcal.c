@@ -578,6 +578,21 @@ static void test_hfp(void)
     CHECK(eepromcal_step_top(P6, 2, 0) == 30 && eepromcal_step_top(P6, 2, 1) == 25 && eepromcal_step_top(P6, 1, 0) == 25
           && eepromcal_step_top(P6, 3, 1) == 25 && eepromcal_step_top(0, 2, 0) == 25);
     CHECK(eepromcal_hfp_top(0, 0, 2) == 25 && eepromcal_hfp_step_v(28, 0, 0, 2) == 25 && eepromcal_hfp_step_v(28, P6, 0, 2) == 28);
+    /* steps-30-fix-3 (#214 review point 1): the drive's step holds to the mode's top, FM at a kept 26-30 too */
+    for (uint8_t s = 1; s <= 30; s++) {
+        const uint8_t h = s > 25 ? 25 : s;
+        CHECK(eepromcal_step_in_effect(s, P6, 0, 2, 1) == h && eepromcal_step_in_effect(s, P6, 1, 2, 1) == h);
+        CHECK(eepromcal_step_in_effect(s, P6, 0, 2, 0) == s && eepromcal_step_in_effect(s, P6, 1, 2, 0) == s);
+        CHECK(eepromcal_step_in_effect(s, P6, 0, 3, 0) == h && eepromcal_step_in_effect(s, P6, 0, 3, 1) == h);
+        CHECK(eepromcal_step_in_effect(s, P6, 2, 2, 0) == 0 && eepromcal_step_in_effect(s, P6, 2, 2, 1) == 0);
+    }
+    CHECK(eepromcal_step_in_effect(0, P6, 0, 2, 1) == 1 && eepromcal_step_in_effect(255, P6, 0, 2, 1) == 25);
+    /* steps-30-fix-3 (#214 review point 2): an own-risk radio's saved model (rfp_board_steps_model), any but
+     * the PMR-171's 6, gets the stock's 25 in every mode */
+    for (uint8_t m = 0; m < 8; m++)
+        if (m != P6)
+            CHECK(eepromcal_step_top(m, 2, 0) == 25 && eepromcal_step_in_effect(30, m, 0, 2, 0) == 25
+                  && eepromcal_step_in_effect(30, m, 0, 2, 1) == 25);
     {
         int bad = 0;
         for (unsigned m = 0; m < 256; m++)

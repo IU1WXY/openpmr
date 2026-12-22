@@ -747,7 +747,7 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
             const uint8_t set = (uint8_t)(PMR171_POWER_STEPS - power_level);
             const uint8_t am = (uint8_t)(mchf_pa.max_am_power / 1000);
             uint8_t st = (ts.dmod_mode == DEMOD_AM && set > am) ? am : set;
-            st = Pmr171EepromCal_StepInEffect(st);
+            st = Pmr171EepromCal_StepInEffect(st, ts.dmod_mode == DEMOD_FM);   /* steps-30-fix-3: FM's top on every way in */
             power_modified |= st != set;
             pmr171_step_now = st;
         }

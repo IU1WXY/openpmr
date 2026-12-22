@@ -649,6 +649,12 @@ uint8_t eepromcal_hfp_step_v(uint8_t step, uint8_t model, uint8_t range, uint8_t
     return step < 1u ? 1u : step > top ? top : step;
 }
 
+uint8_t eepromcal_step_in_effect(uint8_t step, uint8_t model, uint8_t range, uint8_t variant, int fm)
+{
+    (void)fm;
+    return eepromcal_hfp_step_v(step, model, range, variant);
+}
+
 int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t band_index,
                          uint8_t range, uint8_t s, float *f)
 {
