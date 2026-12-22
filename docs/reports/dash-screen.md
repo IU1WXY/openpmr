@@ -30,5 +30,7 @@ Branch `dash-screen` from `dash-frame` `0f03bf9d` (#273), brief `dash-screen` (2
 - The screen is `#strip` (top) and `.scope-col` (bottom) in the grid's `strip` and `scope` areas, middle column in landscape: the keys go in columns beside both. The key line at the screen's foot (§ 2) is not built.
 - The knob can tune through `window.pmrTune.set({ rx_hz })`, or through the dial: `PmrScreen.wired.sel()` is the picked digit.
 
+- Update, 02:15 UTC: that run ended (on `367d593e`): "layout: FAIL, 178 new failures in 200 cases of 20 views". The tool prints 12 of them: all "strip 141 px tall, over 90" at 1366x768 light. That cap (`tools/layout-check.js:207`: 90 px above 1024 wide, 130 under) is dash-frame's for a one-row strip; the screen is taller by design (status line, dial, VFO line). The other 166 failures were not printed, so what they are is not known: they may be the same cap at the other sizes, or real (page scroll, 44 px targets). I did not change the check.
+
 ## Next
-- Read the result of pid 1413736 (`lc2.log`), or run `nice node tools/layout-check.js --size 1366x768,1920x1080,1280x800,820x1180` with no merge check running (it took over 20 minutes beside one), then `node tools/web-smoke.js` once.
+- Decide the strip-height cap for the screen (coordinator: raise it for the screen, or count the screen's height another way), have the tool print every failure, then run `nice node tools/layout-check.js --size 1366x768,1920x1080,1280x800,820x1180` with no merge check running (it took over 20 minutes beside one), then `node tools/web-smoke.js` once.
