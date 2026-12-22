@@ -1185,6 +1185,19 @@ void Pmr171Cat_UsbLines(uint16_t wValue)
     usb_dtr = dtr;
 }
 
+/* usbq-fall (cat-unkey-2 note 5b), main loop: usbq's drain reached a DTR fall. The bytes it handed
+ * over before that point were queued before the fall, so the fall is noted again after them; the
+ * interrupt's note, taken before they were counted, only ends less. Bytes after it count as later. */
+void Pmr171Cat_UsbFall(void)
+{
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    cat_fall_at = rx_in;
+    cat_fell = true;
+    Ft817Cat_NoteFall();
+    __set_PRIMASK(primask);
+}
+
 /* cat-unkey: a USB key-up whose bytes all came before the last DTR fall ends, as that driver's
  * own unkey does (cat_link_gone). Each path is checked after its own pass over its bytes, so a
  * new program's PTT-on queued behind the fall counts first. The virtual RTS PTT's key-up is the

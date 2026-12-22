@@ -35,6 +35,7 @@ void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len);
 void Pmr171Cat_UsbLines(uint16_t wValue);
 int  Pmr171Cat_UsbLinkMay(void);                              /* bye-simple: main loop, behind a BYE */
 int  Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len);   /* a packet behind a BYE that isn't ours; 0: no room */
+void Pmr171Cat_UsbFall(void);                                  /* usbq-fall: the drain reached a DTR fall */
 void Pmr171Cat_UsbLost(void);                                  /* USB bytes behind a BYE were lost */
 void Pmr171Cat_ServiceMid(void);   /* parity-fix-2: USB CAT bytes answered mid-pass (main loop only) */
 /* The current display spectrum, `points` (1-512) bytes picked from UHSDR's

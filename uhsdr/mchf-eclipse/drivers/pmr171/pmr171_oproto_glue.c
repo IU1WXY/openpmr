@@ -158,7 +158,8 @@ static bool opq_cat(void *ctx, const uint8_t *p, size_t n) { (void)ctx; return P
 static void opq_cat_lost(void *ctx) { (void)ctx; Pmr171Cat_UsbLost(); }
 static bool opq_hold(void *ctx) { (void)ctx; return port_hold(P); }
 static void opq_cut(void *ctx) { (void)ctx; kiss_port_cut(&kp[0]); ports[0].link.dec.n = 0; }   /* the frames opq_wants reads */
-static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost, opq_cut };
+static void opq_fall(void *ctx) { (void)ctx; Pmr171Cat_UsbFall(); }
+static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost, opq_cut, opq_fall };
 
 int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len)
 {
@@ -178,6 +179,8 @@ void Pmr171Oproto_UsbLines(uint16_t wValue)
         op_dtr = dtr;
         op_lines++;
         usbq_close(&opq, &opq_io);          /* review-264d M1: the packets after it are judged fresh */
+        if (!dtr)                           /* usbq-fall: the CAT told where the drain reaches it */
+            usbq_fall(&opq, &opq_io);
     }
     (void)rtsrule_lines(&rts, dtr, (wValue & 2u) != 0, HAL_GetTick());
 }
