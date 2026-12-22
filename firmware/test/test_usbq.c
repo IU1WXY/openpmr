@@ -26,7 +26,8 @@ static void __disable_irq(void) { primask = 1; }
 static void __set_PRIMASK(uint32_t v) { primask = v; }
 enum cat_iface { CAT_IF_USB, CAT_IF_RS232 };
 static struct { uint32_t lastbufferadd_time; bool cat_ptt_active; } cat_driver;
-static struct { uint32_t sysclock; uint8_t dmod_mode; } ts;
+#define TRX_MODE_RX 0   /* txr8-lows L3: cat_tx_idle reads the radio's state */
+static struct { uint32_t sysclock; uint8_t dmod_mode, txrx_mode; bool ptt_req; } ts;
 #define DEMOD_CW 3
 #define Ft817Cat_InterfaceBufferAddData CatDriver_InterfaceBufferAddData
 #define PMR171_RX_SIZE 512u
@@ -89,6 +90,8 @@ static bool Ft817Cat_CatPttActive(void) { return cat_driver.cat_ptt_active; }
 /* cat-tx-idle (#328): ft817_service's idle rule, run as written with the glue's own times; its refusal note counted */
 static int idle_notes;
 #define CAT_IDLE_NOTE() (idle_notes++)
+static bool idle_in_tx;   /* txr8-lows L3: the glue's, above the cut; the radio stays in RX here */
+static void CatDriver_DropPtt(void) { cat_ptt_active = false; cat_driver.cat_ptt_active = false; }
 #include USBQ_GLUE
 
 /* ---- the test's side ---- */

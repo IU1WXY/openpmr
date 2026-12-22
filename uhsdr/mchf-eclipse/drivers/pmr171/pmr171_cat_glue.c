@@ -1145,8 +1145,15 @@ static void cat_dtr_gone(bool ft817);
  * look that first sees it, so only a byte counted after that look, and 10 s or more after it, starts
  * its 120 s. Not the virtual
  * RTS PTT's key-up (the RTS rule's to end), nor one that came on another link. */
+static bool idle_in_tx;   /* txr8-lows L3: the radio was in TX at the last look */
 static void cat_tx_idle(void)
 {
+    /* txr8-lows L3: a transmission that ends with a CAT flag still on was ended by another source
+     * (the link's TX off, a key): CAT's flags go with it, so the rule never ends a later key-up */
+    const bool in_tx = ts.txrx_mode != TRX_MODE_RX;
+    if (idle_in_tx && !in_tx && !ts.ptt_req && (cat_ptt_active || Ft817Cat_CatPttActive()))
+        CatDriver_DropPtt();
+    idle_in_tx = in_tx;
     const uint32_t now = HAL_GetTick(), n = usb_cat_n;
     const bool moved = n != idle_n;
     if (moved) {
