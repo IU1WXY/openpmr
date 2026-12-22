@@ -439,8 +439,25 @@ static void test_owed(void)
     mw_owed_drop(&m_owed); CHECK(m_owed.n == MW_OWED_MAX - 1 && m_owed.id[0] == 0x2001);
 }
 
+/* usb-gain-fix: the codec sets the line in gain only for the line sources; the glue's Line in gain row on USB audio */
+static void test_usb_line_gain_src(void)
+{
+    static char cd[262144], gl[524288];
+    if (read_src("../uhsdr/mchf-eclipse/drivers/audio/codec/codec.c", cd, sizeof cd))
+        CHECK(strstr(cd, "else if (ts.tx_audio_source != TX_AUDIO_DIG && ts.tx_audio_source != TX_AUDIO_DIGIQ)")
+              && strstr(cd, "!= TX_AUDIO_DIG ||") == NULL);
+    if (read_src("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uiapps_glue.c", gl, sizeof gl)) {
+        const char *t = strstr(gl, "\nvoid st_row_text("), *te = t ? strstr(t, "\n}\n") : NULL;
+        const char *x = t ? strstr(t, "row == ST_R_LINE_GAIN && n && (ts.tx_audio_source == TX_AUDIO_DIG || ts.tx_audio_source == TX_AUDIO_DIGIQ)") : NULL;
+        CHECK(x && te && x < te && strstr(x, "\"set by computer\"") < te);
+        const char *s = strstr(gl, "case ST_R_LINE_GAIN: /*"), *r = s ? strstr(s, "refused = \"USB audio: the computer sets the level\"; return 1;") : NULL;
+        CHECK(r && r < strstr(s, "ts.tx_gain["));
+    }
+}
+
 int main(void)
 {
+    test_usb_line_gain_src();
     t_action();
     test_table();
     test_sat_list();
