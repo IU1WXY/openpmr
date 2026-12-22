@@ -489,11 +489,16 @@ static const char *auto_start(uint32_t hz, _Bool lowest)
 /* tune-arms-auto (Aram's first condition for auto tune on by default, review of #135): a key-up from CAT,
  * the app's link, a digital mode, the computer's audio, a text sender, a voice keyer clip (refusal-ends-tune,
  * review 2 L3) or the beacon never starts an auto tune; only the operator's own key-up does.  The link and the
- * Bluetooth mic are held through CatDriver_CatPttActive (pmr171_cat_glue.c).  firmware/test/test_tune_glue.c
- * cuts this out. */
+ * Bluetooth mic are held through CatDriver_CatPttActive (pmr171_cat_glue.c).  Aram's review of #233, point 2: the
+ * key-up's own tag (tx_by, latched by radio_management.c) decides first, as an allow list: only the mic's PTT line
+ * and the paddle arm, so a key-up from a caller added later (OTHER) is held without a line here.  A computer on
+ * the mic jack, keyed by the PTT line, counts as the operator (point 9): the radio can't tell it apart.  The live
+ * senders and modes below still hold a key-up one of them joins part-way.  firmware/test/test_tune_glue.c cuts
+ * this out. */
 static _Bool auto_source_held(void)
 {
-    return CatDriver_CatPttActive() || Pmr171CwBeacon_Running() || Pmr171CwText_Busy() || Pmr171Olivia_Keyed()
+    const uint8_t by = RadioManagement_KeyUpBy();
+    return (by != TXSW_BY_LINE && by != TXSW_BY_PADDLE) || CatDriver_CatPttActive() || Pmr171CwBeacon_Running() || Pmr171CwText_Busy() || Pmr171Olivia_Keyed()
            || Pmr171Aprs_Holding() || Pmr171Keyer_Holding() || ts.dmod_mode == DEMOD_DIGI || ts.tx_audio_source == TX_AUDIO_DIG
            || ts.tx_audio_source == TX_AUDIO_DIGIQ
 #ifdef PMR171_CAT
