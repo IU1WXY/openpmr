@@ -224,7 +224,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-#define SETWALK_PARTS 4u   /* fix-338: setwalk1 to setwalk4, the settings walk in parts (check.py reads this line) */
+#define SETWALK_PARTS 10u   /* fix-338-2: setwalk1 to setwalk10, the settings walk's rows in parts of about 19 MB of the 24 MB record (check.py reads this line) */
 static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
@@ -1124,23 +1124,33 @@ static void ui_scene(const char* s)
             /* settings-app-fix: every group and each of its rows one turn at a time (every page and
              * its scroll), then back to the groups; the covered, band and lost-text checks span it all.
              * fix-338: the whole walk overflowed the 24 MB record, so it runs as SETWALK_PARTS scenes,
-             * setwalk1 to setwalk<SETWALK_PARTS>, each a run of the groups in table order: together they
-             * walk every group, whatever ST_GROUPS is */
+             * setwalk1 to setwalk<SETWALK_PARTS>, each a run of the walk's rows in table order: together
+             * they walk every group and row, whatever ST_GROUPS is */
             if (!strncmp(s, "setwalk", 7))
             {
-                const unsigned part = (unsigned)(s[7] - '1');
-                if (s[7] < '1' || part >= SETWALK_PARTS || s[8] != '\0') { fprintf(stderr, "%s: no such part of the walk\n", s); host_exit(2); }
-                const unsigned g0 = part * ST_GROUPS / SETWALK_PARTS, g1 = (part + 1) * ST_GROUPS / SETWALK_PARTS;
+                char* end;
+                const unsigned long k = strtoul(s + 7, &end, 10);   /* fix-338-2: a number, setwalk1 to setwalk<SETWALK_PARTS> */
+                if (s[7] < '1' || s[7] > '9' || k > SETWALK_PARTS || *end != '\0') { fprintf(stderr, "%s: no such part of the walk\n", s); host_exit(2); }
+                const unsigned part = (unsigned)k - 1u;
+                /* fix-338-2: one group alone (the 11th) overflowed the record, so a part is a run of the walk's
+                 * rows (every group's, in table order), split evenly: a part may start or end inside a group,
+                 * and a part that starts inside one turns straight to its first row */
+                unsigned n[ST_GROUPS], total = 0;
+                for (unsigned g = 0; g < ST_GROUPS; g++) { uint16_t a[ST_ROWS]; n[g] = st_rows(g, ST_M_PMR171, a, ST_ROWS); total += n[g]; }
+                const unsigned r0 = part * total / SETWALK_PARTS, r1 = (part + 1) * total / SETWALK_PARTS;
+                const bool last = part + 1u == SETWALK_PARTS;
                 Pmr171UiApps_Key(UK_TURN, false, -(int)ST_GROUPS);
-                if (g0 != 0) Pmr171UiApps_Key(UK_TURN, false, (int)g0);
-                for (unsigned g = g0; g < g1; g++)
+                for (unsigned g = 0, at = 0, on = 0; g < ST_GROUPS; at += n[g], g++)
                 {
-                    uint16_t a[ST_ROWS];
-                    const unsigned n = st_rows(g, ST_M_PMR171, a, ST_ROWS);
-                    Pmr171UiApps_Key(UK_ENC, false, 0); steps(2);
-                    for (unsigned r = 1; r < n; r++) { Pmr171UiApps_Key(UK_TURN, false, 1); steps(2); }
+                    /* a group with rows goes where its rows go; one without, in the part its place falls in */
+                    if (n[g] ? (at >= r1 || at + n[g] <= r0) : (at < r0 || (at >= r1 && !last))) continue;
+                    const unsigned lo = r0 > at ? r0 - at : 0u, hi = r1 < at + n[g] ? r1 - at : n[g];
+                    if (g != on) { Pmr171UiApps_Key(UK_TURN, false, (int)(g - on)); on = g; }
+                    Pmr171UiApps_Key(UK_ENC, false, 0);
+                    if (lo != 0) Pmr171UiApps_Key(UK_TURN, false, (int)lo);
+                    steps(2);
+                    for (unsigned r = lo + 1; r < hi; r++) { Pmr171UiApps_Key(UK_TURN, false, 1); steps(2); }
                     Pmr171UiApps_Key(UK_LR, false, -1); steps(2);
-                    Pmr171UiApps_Key(UK_TURN, false, 1);
                 }
             }
             if (!strcmp(s, "setpage")) { Pmr171UiApps_Key(UK_NUM, false, 6); Pmr171UiApps_Key(UK_TURN, false, 3); }   /* Scan, its 4th row */
