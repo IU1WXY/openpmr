@@ -49,5 +49,10 @@ None found by name; `docs/protocol.md` on master was not checked for CW-L wordin
 - Still open, not changed here: the band-memory jump can set `ts.cw_lsb` (uikeys glue `band_modes`), and the chain's receive offset still follows it (CW-L 650 Hz above the dial).
 - On 09539c5d: test_cwside and test_cwside_other ok, test_txc_glue ok, test_cat passed.
 
+## Band memory and channel list (fix-97-bandmem, 22 Dec 2026)
+- Writes of `ts.cw_lsb` on the PMR-171 build at 60b76dc5: two could leave it set. `pmr171_uikeys_glue.c` 257 (`band_modes`: a jump put back the side from before the move, after `UiDriver_SelectBandMemory` had cleared it) and `pmr171_chanui_glue.c` 70 (`set_mode`: leaving the channel list put back the side saved on entry, line 169). The others write 0 on this build: `ui_driver.c` 1061 (settings restore, `Pmr171ModeKey_CwStart`) and 3688 (band memory, `Pmr171ModeKey_CwLsb` 0), `cat_driver.c` 1198 (CW-R as CW), `pmr171_cat_glue.c` 237, `pmr171_modekey_glue.c` 120 and 163, `ui_vkeybrd.c` 796, `ui_menu.c` 1319 and 1361 and `pmr171_uiapps_glue.c` 739 (`CwStart`), `radio_management.c` 2505 (not built on the PMR-171), `uhsdr_main.c` 298 (init). The settings store and the band memories hold no CW side (`decod_mode` only); a channel stored as CW-R or CW-L recalls as CW (`set_cat_mode`).
+- Fix (ea1b779a): `band_modes` and `set_mode` clear `ts.cw_lsb` and set the mode again when they clear a side, so the CW receive offset (`RadioManagement_GetCWDialOffset`, `radio_management.c` 886) is on the normal side.
+- Test (50a64f53, 5d894705): `test_modeset_glue` rows for a CW jump into a CW band and into a USB band, the band list's pick, and the channel list. With the glue of 60b76dc5: 4 failed (lines 275, 283, 296, 297). On 5d894705: ok, 0 failed; test_cwside, test_cwside_other, test_txc_glue ok, test_cat passed, test_settings 0 failed. test_chanrecall_glue, named in the brief, has no rule on this branch.
+
 ## Next
-The coordinator's review and merge check.
+The firmware build (queued: `fw cw-r-cat`), then the coordinator's review and merge check.
