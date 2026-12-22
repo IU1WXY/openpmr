@@ -118,6 +118,9 @@
     'a write at the last unkey failed: restart the radio', 'TX IF not known'].forEach((t, i) => { TX_CHECKS_MORE[48 + i] = t; });
   TX_CHECKS_MORE[61] = 'band filter not set for the TX frequency'; // bandpath-fix (firmware/txrefuse)
   TX_CHECKS_MORE[69] = 'no CAT poll from the computer for 30 s'; // cat-tx-idle (firmware/txrefuse)
+  [[57, 'VHF/UHF drive values not confirmed'], [58, 'FM: a BK4819 path value not known here'],
+    [59, 'meter calibration not known here'], [60, 'CW practice on'], [62, 'tuner relays busy'],
+    [63, 'tuner relays state not known']].forEach(([c, t]) => { TX_CHECKS_MORE[c] = t; }); // fix-328: as docs/protocol.md
   // power-limit: TX_STATE's fields as the TX panel shows them, [label, text] rows
   function txStateRows(f) {
     const pins = (f.pins & 0x80) ? `PB1 ${f.pins & 1}, PA9 ${(f.pins >> 1) & 1}` : 'not set up';
