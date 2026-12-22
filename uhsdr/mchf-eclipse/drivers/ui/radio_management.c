@@ -1386,7 +1386,8 @@ static volatile uint8_t tx_by; // who asked for the pending key-up (txsw_by_t): 
 #endif
 
 #ifdef PMR171_BOARD
-// fix-104-1 (#104 review, point 2): a key-up waits while a tuner relay moves or settles, or the TX frequency's
+// fix-104-1 (#104 review, point 2): an HF key-up waits while a tuner relay moves or settles, or the TX frequency's
+// A V/UHF key-up never waits on the HF relays: they are not in its path (the owner, 22 Dec 2026; tun_rly_gate).
 // match is still to be switched in; the asker's request stays set (RadioManagement_HandlePttOnOff). Past the
 // wait's limit it is refused with its own reason, CAT's PTT dropped as for any refusal. A TUNE press (tune_mode,
 // one call that nothing repeats) is refused at once; the tuner's own key-up (Pmr171Tuner_Busy) asks again itself.
