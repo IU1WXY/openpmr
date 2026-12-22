@@ -4,7 +4,9 @@
 # define PMR171_RELEASE_NAME (uhsdr/mchf-eclipse/drivers/pmr171/pmr171_release.h, inside PMR171_BOARD) and
 # adds a CHANGELOG.md entry at the top of this repository: the name, today's UTC day, and the subjects of
 # the merge commits since SINCE_REF (normally the last tag; default: the last tag, or the root when there is
-# none), as a list to edit by hand. uhsdr/ is part of this repository (issue #2), so one list covers it.
+# none; first parent only, so a branch's own "Merge master into ..." is left out), as a list to edit by
+# hand. When the changelog's first section is "## Not released yet", the entry takes its place and keeps its
+# text below the list. uhsdr/ is part of this repository (issue #2), so one list covers it.
 # It edits files only: no commit, no tag. Refuses any name of another form, a name already in
 # CHANGELOG.md, and a SINCE_REF this repository lacks; on a refusal nothing is written.
 set -euo pipefail
@@ -31,12 +33,18 @@ range() { # repo -> the range to list
 }
 r_main=$(range "$ROOT")
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-list() { local out; out=$(git -C "$1" log --merges --format='- %s' "$2" | sed 's/[[:space:]]*$//'); [ -n "$out" ] && echo "$out" || echo "- (no merge commits)"; }
+# --first-parent: the merges onto the release branch (the pull requests), not "Merge master into ..." inside them
+list() { local out; out=$(git -C "$1" log --merges --first-parent --format='- %s' "$2" | sed 's/[[:space:]]*$//'); [ -n "$out" ] && echo "$out" || echo "- (no merge commits)"; }
 {
   echo "## $name - $(date -u +%Y-%m-%d)"; echo
   echo "This repository (since ${r_main%..HEAD}):"; list "$ROOT" "$r_main"; echo
 } > "$tmp/entry"
-if [ -e "$LOG" ]; then
+if [ -e "$LOG" ] && [ "$(grep -m1 '^## ' "$LOG")" = "## Not released yet" ]; then
+  # the first section is the changes waiting for a release: the new entry takes its heading and keeps its text
+  awk -v e="$tmp/entry" 'skip && /^$/ { skip=0; next } { skip=0 }
+    !done && $0 == "## Not released yet" { while ((getline l < e) > 0) print l; done=1; skip=1; next } { print }' \
+    "$LOG" > "$tmp/log"
+elif [ -e "$LOG" ]; then
   if head -n1 "$LOG" | grep -q '^# '; then { head -n1 "$LOG"; echo; cat "$tmp/entry"; tail -n +2 "$LOG" | sed '1{/^$/d}'; } > "$tmp/log"
   else { cat "$tmp/entry"; cat "$LOG"; } > "$tmp/log"; fi
 else { echo "# Changelog"; echo; cat "$tmp/entry"; } > "$tmp/log"; fi
