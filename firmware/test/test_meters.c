@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "meters.h"
+#include "meters_rxwin.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)

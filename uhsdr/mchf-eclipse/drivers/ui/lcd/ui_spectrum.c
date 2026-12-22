@@ -33,7 +33,7 @@
 #include "cw_decoder.h"
 #include "audio_nr.h"
 #include "psk.h"
-#include "meters.h"   // meters_rx_window
+#include "meters_rxwin.h"
 #include "uhsdr_math.h"
 /*
 #if defined(USE_DISP_480_320) || defined(USE_EXPERIMENTAL_MULTIRES)
