@@ -266,8 +266,8 @@
     window.location.hash = 'log/log';
   };
   window.pmrTxStop.source('ft8', async () => {   // the one stop (txstop.js)
-    if (!session) return;
-    try { showTx(await F.stop(session, parity(), txHz())); } catch (e) { sayTx(e.message); }
+    if (!session) return false;
+    try { showTx(await F.stop(session, parity(), txHz())); return true; } catch (e) { sayTx(e.message); return false; }
   });
   if (window.setInterval) window.setInterval(tick, 250);
 
