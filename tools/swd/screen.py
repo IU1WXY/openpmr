@@ -64,7 +64,7 @@ IDLE_TRIES, IDLE_WAIT_S = 400, 0.05              # a band: halts until the bus i
 HOLD_SYM = "pmr171_scrhold"                      # firmware/scrhold: word 0 the request, word 1 the idle echo
 HOLD_POLLS, HOLD_POLL_S = 50, 0.01                # the idle echo: read up to 50 times, 10 ms apart
 HOLD_TOTAL_S = 90.0   # one read's hold at most: a band refreshes the firmware's 2 s, so the screen stays frozen
-                      # for the whole read (30 bands of 8 rows took 30 halts of 2.3-2.5 s on 19 Dec, screen-read.md);
+                      # for the whole read (30 bands of 8 rows took 30 halts of 2.3-2.5 s in screen-read.md);
                       # later bands are read with the halts alone, the hold ended
 TXTF, RXPLVL, RXWNE = 1 << 4, 3 << 13, 1 << 15   # SR (RM0433 SPI registers)
 RDDID, CASET, RASET, RAMRD = 0x04, 0x2A, 0x2B, 0x2E
