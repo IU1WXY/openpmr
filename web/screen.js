@@ -172,8 +172,8 @@
       return s;
     }
     function noise(n) { noiseNow = n; return labels(); }
-    // The page's G key: the frequency field on the screen, when the screen shows (not on a phone).
-    const typeIfShown = () => (dial.offsetParent ? type('') : false);
+    // The page's G key, and a digit from menu.js's key map: the frequency field on the screen, when the screen shows (not on a phone).
+    const typeIfShown = (ch = '') => (dial.offsetParent ? type(ch) : false);
     const scale = g('s-scale');   // the S-meter's marks where sUnits puts them
     if (scale && scale.children) Array.from(scale.children).forEach((m, i) => { if (SCALE[i] && m.style) m.style.left = (SCALE[i][1] * 100).toFixed(1) + '%'; });
     render(); labels();
