@@ -1014,6 +1014,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         const struct memmap_limits lim = { t.lo_hz, t.hi_hz };
         struct oproto_msg a;
         const int e = memmap_set(m, &lim, &a);
+        if (!e) Pmr171ChanUi_ChanTouched(m->u.mem.index);   /* recall-keyed-8 */
         if (e) send_error((uint8_t)e, m->type, seq);
         else oproto_link_send(l, &a, seq);
         break;
@@ -1045,6 +1046,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         const size_t cap = l->client_max > 2u && l->client_max - 2u < sizeof buf ? l->client_max - 2u : sizeof buf;
         struct oproto_msg a;
         const int e = memmap_chan_set(m, &lim, buf, cap, &a);
+        if (!e) Pmr171ChanUi_ChanTouched(m->u.chan.index);   /* recall-keyed-8 */
         if (e) send_error((uint8_t)e, m->type, seq);
         else oproto_link_send(l, &a, seq);
         break;

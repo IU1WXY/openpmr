@@ -609,8 +609,8 @@ static void t_txoff(void)
     CHECK(chanui_turn(&u, -1) == CUI_A_RECALL && u.cur == 3);
     chanui_set_on(&u, u.cur);
     CHECK(chanui_tx_off(&u));
-    /* the VFO: lifted the moment channel mode is left, before the glue's restore names it */
-    CHECK(chanui_key(&u, CUI_K_AB) == CUI_A_LEAVE && u.state == CUI_VFO && !chanui_tx_off(&u));
+    /* recall-keyed-9: lifted when the glue's apply names none (design section 3); key-ups wait until then */
+    CHECK(chanui_key(&u, CUI_K_AB) == CUI_A_LEAVE && u.state == CUI_VFO && chanui_tx_off(&u));
     chanui_set_on(&u, CHANUI_ON_NONE);
     CHECK(!chanui_tx_off(&u));
     /* a band scan's retune or a channel out of range names no channel */
@@ -633,10 +633,13 @@ static void t_txoff(void)
     CHECK(u.on == 3 && chanui_tx_off(&u));
     chanui_set_on(&u, CHANUI_ON_NONE);           /* F3: a CAT, link or dial frequency: no channel's */
     CHECK(!chanui_tx_off(&u));
-    chanui_set_on(&u, 3);                        /* named outside a scan in the VFO: not counted, as before */
-    CHECK(!chanui_tx_off(&u));
-    chanui_scan_on(&u, 3); chanui_scan_on(&u, CHANUI_ON_NONE);   /* a band step after the look */
-    CHECK(u.on == CHANUI_ON_NONE && !chanui_tx_off(&u));
+    chanui_set_on(&u, 3);                        /* applied in the VFO state (a VFO-mode stop): counted (design section 1) */
+    CHECK(chanui_tx_off(&u));
+    chanui_set_on(&u, CHANUI_ON_NONE); u.scanning = 1; chanui_scan_on(&u, 3);   /* design row 9: a look on 3 */
+    CHECK(u.on == CHANUI_ON_NONE && chanui_tx_off(&u));
+    chanui_scan_on(&u, CHANUI_ON_NONE);          /* a band step after the look */
+    CHECK(u.on == CHANUI_ON_NONE && !chanui_tx_off(&u)); u.scanning = 0;
+    chanui_set_on(&u, 3);
     /* review-251b R1/R2: a set that leaves the frequency as it is keeps the channel's TX off; a move lifts it */
     u.state = CUI_CHAN; u.cur = 3; chanui_set_on(&u, 3);
     CHECK(chanui_tx_off(&u));
@@ -644,13 +647,13 @@ static void t_txoff(void)
     CHECK(u.on == 3 && chanui_tx_off(&u));
     u.scanning = 1; chanui_freq_moved(&u, 145500000u, 145510000u);   /* a scan keeps its own */
     CHECK(u.on == 3); u.scanning = 0;
-    chanui_freq_moved(&u, 145500000u, 145510000u);               /* a real move: lifted */
-    CHECK(u.on == CHANUI_ON_NONE && !chanui_tx_off(&u));
+    chanui_freq_moved(&u, 145500000u, 145510000u);               /* a real move: lifted by the glue's apply (design row 6) */
+    CHECK(u.on == 3); chanui_set_on(&u, CHANUI_ON_NONE); CHECK(!chanui_tx_off(&u)); chanui_set_on(&u, 3);
     u.state = CUI_VFO; chanui_scan_on(&u, 3);                    /* R2 (b): the priority look's channel in the VFO */
     chanui_freq_moved(&u, 145500000u, 145500000u);
     CHECK(chanui_tx_off(&u));
-    chanui_freq_moved(&u, 145500000u, 145505000u);               /* the knob's step: lifted */
-    CHECK(u.on == CHANUI_ON_NONE && !chanui_tx_off(&u));
+    chanui_freq_moved(&u, 145500000u, 145505000u);               /* the knob's step: lifted by the apply, not here */
+    CHECK(u.on == 3); chanui_set_on(&u, CHANUI_ON_NONE); CHECK(!chanui_tx_off(&u));
     /* review-251b R11 (the owner, 21 Dec 2026): a real move leaves channel mode for the VFO state, as A/B does */
     u.state = CUI_CHAN; u.cur = 3; u.list = 0; chanui_set_on(&u, 3);
     CHECK(!chanui_freq_moved(&u, 145500000u, 145500000u) && u.state == CUI_CHAN && u.on == 3);   /* no move */
@@ -658,7 +661,7 @@ static void t_txoff(void)
     CHECK(!chanui_freq_moved(&u, 145500000u, 145510000u) && u.state == CUI_CHAN);               /* a scan's own */
     u.scanning = 0;
     CHECK(chanui_freq_moved(&u, 145500000u, 146520000u) && u.state == CUI_VFO && !chanui_owns_keys(&u)
-          && u.on == CHANUI_ON_NONE && !chanui_tx_off(&u));                                      /* CAT, Hamlib, link */
+          && u.on == 3);                                         /* CAT, Hamlib, link; `on` the apply's (design section 1) */
     u.state = CUI_MENU; u.item = CUI_I_TX;                                                       /* the channel's menu */
     CHECK(chanui_freq_moved(&u, 145500000u, 146520000u) && u.state == CUI_VFO);
     u.state = CUI_NAME; u.renaming = 1;                                                          /* a rename */
@@ -679,6 +682,24 @@ static void t_txoff(void)
     CHECK(chanui_tx_off(&u));
 }
 
+/* review-260f 7: the channel in use emptied (a USB delete) while the list from channel mode is up */
+static void t_gone(void)
+{
+    three();
+    struct chanui u;
+    chanui_init(&u, CHAN_COUNT);
+    u.state = CUI_LIST; u.list = 1; u.list_from = CUI_CHAN; u.list_back = 5; u.cur = 900;
+    put(5, 0, 0, "", 0); chan_init(&BE);
+    CHECK(chanui_gone(&u) == 9 && u.list && u.state == CUI_LIST && u.list_back == 9 && u.cur == 900);  /* the next */
+    put(9, 0, 0, "", 0); put(900, 0, 0, "", 0); chan_init(&BE);
+    CHECK(chanui_gone(&u) == CHANUI_ON_NONE && !u.list && u.state == CUI_VFO && !chanui_owns_keys(&u));  /* none left */
+    three();
+    u.state = CUI_LIST; u.list = 1; u.list_from = CUI_VFO; u.list_back = 5; u.cur = 7;       /* from the VFO: stays */
+    CHECK(chanui_gone(&u) == CHANUI_ON_NONE && u.list && u.state == CUI_LIST && u.cur == 7);
+    u.list = 0; u.state = CUI_CHAN; u.cur = 5; put(5, 0, 0, "", 0); chan_init(&BE);            /* no list: as before */
+    CHECK(chanui_gone(&u) == 9 && u.state == CUI_CHAN && u.cur == 9);
+}
+
 int main(void)
 {
     t_steps();
@@ -692,6 +713,7 @@ int main(void)
     t_scanrange();
     t_cat();
     t_txoff();
+    t_gone();
     printf("test_chanui: %d failed\n", fails);
     return fails != 0;
 }

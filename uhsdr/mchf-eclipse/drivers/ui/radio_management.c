@@ -807,6 +807,10 @@ bool RadioManagement_Tune(bool tune)
     {
         return false; // tune is TX
     }
+    if (tune && Pmr171ChanUi_KeyUpWait())
+    {
+        return false; // recall-keyed-8: a scan, or a channel request not yet applied, as the PTT handler holds a key-up
+    }
 #endif
     bool retval = tune;
     const bool may_tune = RadioManagement_IsTxDisabled() == false &&  (ts.dmod_mode != DEMOD_SAM);
@@ -2342,6 +2346,17 @@ void RadioManagement_HandlePttOnOff()
                 Pmr171TxPolicy_RxOnlyRefuse(); // never reached: RadioManagement_Request_TxOn refuses first
                 ts.ptt_req = false;
 #else
+#ifdef PMR171_BOARD
+                // recall-keyed-7 (review-260d): a key-up asked while any scan runs waits: the next 10 ms Tick
+                // stops the scan on ptt_req at RX, on one channel recalled in full or on the VFO's own settings. The mic's PTT, CAT, VOX, keys and apps all key
+                // up here. The hold ends with the scan's stop, on Request_TxOff, or with the mic's PTT let go.
+                if (Pmr171ChanUi_KeyUpWait())
+                {
+                    held = !(tx_by == TXSW_BY_LINE && Board_PttDahLinePressed() == false);
+                }
+                else
+#endif
+                {
                 RadioManagement_SwitchTxRx(TRX_MODE_TX,false);
 #ifdef PMR171_BOARD
                 // fix-104-1 (#104 review, point 2): while the tuner holds the key-up the request stays, so a held
@@ -2350,6 +2365,7 @@ void RadioManagement_HandlePttOnOff()
                 held = ts.txrx_mode == TRX_MODE_RX && Pmr171Tuner_KeyWaiting()
                        && !(tx_by == TXSW_BY_LINE && Board_PttDahLinePressed() == false);
 #endif
+                }
 #endif
             }
 #ifdef PMR171_BOARD

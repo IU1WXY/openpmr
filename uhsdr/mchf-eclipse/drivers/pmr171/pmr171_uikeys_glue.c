@@ -276,9 +276,12 @@ static void band_to(uint64_t hz, bool jump)
         const vfo_name_t v = get_active_vfo();
         if (cur < MAX_BANDS && !RadioManagement_IsGenericBand(ts.band) && ts.cat_band_index == 255)
         {
-            vfo[v].band[cur].dial_value = df.tune_new;
-            vfo[v].band[cur].decod_mode = ts.dmod_mode;
-            vfo[v].band[cur].digital_mode = ts.digital_mode;
+            uint32_t own_hz = df.tune_new;
+            uint8_t own_dm = ts.dmod_mode, own_dg = ts.digital_mode;
+            Pmr171ChanUi_BandSlot(&own_hz, &own_dm, &own_dg);   /* review-260h 2: on a channel the VFO's own */
+            vfo[v].band[cur].dial_value = own_hz;
+            vfo[v].band[cur].decod_mode = own_dm;
+            vfo[v].band[cur].digital_mode = own_dg;
         }
         else
             ts.cat_band_index = 255;
