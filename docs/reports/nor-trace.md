@@ -4,7 +4,11 @@ Brief `~/.local/state/openpmr/briefs/nor-trace.md` (21 Dec 2026). No radio; from
 
 ## Cause
 
-Not known for certain; every check below points to the same thing: nothing drives the data-in line PI2 while PG3 is low, so its pull-down reads 00. The likeliest reason is that no NOR chip is fitted. The image's transfers ran and completed full duplex, at two rates, with clock, pins and select as the stock sets them. The same all-00 result came on 8 Dec 05:47 UTC (`docs/hardware-unknowns.md` row 58). Footprint U23 (8 pads, centre pad, WSON-style) is empty in the 28 Nov photos and in both Feb 2026 photo sets. Whether the 28 Nov unit is the test radio is recorded as not known (`docs/reports/board-photos-mic.md`, Which unit), and whether U23 is the NOR's footprint is not known. A close photo of the test radio's U23 settles it.
+Measured: every read command returned 00, at two speeds, with no failed transfer (8 Dec 05:47 UTC and 21 Dec; `docs/hardware-unknowns.md` row 58). The image's transfers ran and completed full duplex, with clock, pins and select as the stock sets them. Nothing drives the data-in line PI2 while PG3 is low, so its pull-down reads 00.
+
+Inferred, not measured: no NOR chip is fitted on the test radio. The footprint U23 (8 pads, centre pad, WSON-style) is empty in the 28 Nov photos, which the owner confirmed on 21 Dec are of the test radio, and it is empty in both Feb 2026 photo sets (other units).
+
+Not known: the cause of the zeros. No photo shows U23's traces to PG3 or PI2, so that U23 is the NOR's footprint is not known, and a fitted chip with no power, or a held-low line, is not ruled out. A continuity check from U23's pins to PG3 and PI2, or a stock sitting that reads a NOR ID, would settle it.
 
 ## What the read needs, item by item
 
@@ -28,13 +32,9 @@ Mode: the HAL init says mode 3 (`spi.c` hspi2 Init), but the CFG2 read shows CPO
 
 `Pmr171Nor_Snapshot` saves CFG1 at its start (glue 150) and writes it back at its end (glue 181). On 21 Dec that saved value was 0x00008007, taken while a pixel run was in flight, so TXDMAEN (bit 15) is put back on after `Pmr171Dma_Finish` cleared it. DMA1 stream 4 is off then, so it may be harmless; what it does on the radio is not known. Fix: restore only the MBR field. Next review's call.
 
-## Settled (21 Dec 2026)
-The owner confirmed the 28 Nov 2026 board photos are of the test radio. With U23 empty in them and every read 00, the test unit has no SPI NOR chip fitted: NOR work stops for this unit. The steps below stay for a unit that has the chip.
+## Next radio step (only for a unit with a body fitted at U23)
 
-## Next radio step
-
-1. None needed first: the owner takes a close, sharp photo of U23 (above-left of the MCU, by the coin cell) on the test radio. Empty pads settle row 58 as "not fitted", and NOR work stops.
-2. Only if a body is fitted: an image change (fork) adds a third snapshot pass with PI2 set to pull-up (GPIOI PUPDR, put back after), then `nor-read` again. Passing: a JEDEC ID other than 00 00 00 and FF FF FF, size above 0, rc 0, and a dump with its SHA-256. FF at pull-up would mean the line is undriven (select or chip power); 00 would mean something holds it low.
+NOR work on the test radio stops here. Reasoning: the zeros plus the empty U23 point to no chip, which is inferred (see Cause). For a unit that has the chip: an image change (fork) adds a third snapshot pass with PI2 set to pull-up (GPIOI PUPDR, put back after), then `nor-read` again. Passing: a JEDEC ID other than 00 00 00 and FF FF FF, size above 0, rc 0, and a dump with its SHA-256. FF at pull-up would mean the line is undriven (select or chip power); 00 would mean something holds it low.
 
 ## Checks
 
