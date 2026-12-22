@@ -131,6 +131,45 @@ function page() {
   return { ctx, O, s, hub: ctx.pmrTxStop };
 }
 
+// nav-stop-2: web-smoke's hold after a CW send stopped CW. Its cause, with the demo radio and the page's CW queue: the
+// demo echoes "CQ" as it starts the Q, while the word's space is still in its keyer, so CW is still sending then; only
+// the TEXT_STATE that says the keyer is empty ends it, and after that the button is idle and a hold keys.
+test('a CW send holds the button until the demo keyer is empty; then the button is idle and a hold keys', () => {
+  const O = require('../oproto.js'), Cw = require('../cw.js'), { DemoRadio } = require('../demo.js');
+  const r = new DemoRadio(), dec = new O.Decoder(), states = [];
+  let seq = 0;
+  r.connect(b => { for (const fr of dec.feed(b, 0)) if (fr.type === O.T.TEXT_STATE) states.push(O.decodePayload(fr.type, fr.payload)); });
+  const send = (type, fields) => r.receive(O.encode(type, ++seq, fields), 0);
+  send(O.T.HELLO, { major: O.VERSION.major, minor: O.VERSION.minor, max_payload: O.PAYLOAD_MAX, name: 'test' });
+  send(O.T.CONTROL, { want: 1 }); r.operatorAccept();
+  const h = new Hub(), sender = new Cw.Sender(w => { send(O.T.TEXT_SEND, { target: 1, flags: 0, text: w }); return true; });
+  const show = now => { for (const f of states.splice(0)) if (f.target === 1) sender.radio(f); h.report('cw', !!(sender.queued || sender.sending(now)), null, now); };
+  sender.add('cq'); sender.tick(0); show(0);
+  assert.equal(h.label(), 'Sending CW. Stop');
+  let t = 0, sawQ = false;
+  for (; t < 10000 && r.cwq; t += 10) {
+    r.sendCw(t); show(t);
+    if (r.cwq === ' ') { sawQ = true; assert.equal(h.label(), 'Sending CW. Stop', 'the Q is out, the space is not: still sending at ' + t); }
+  }
+  assert.ok(sawQ && !r.cwq, 'the demo keyer emptied');
+  assert.equal(h.current(), null);
+  assert.equal(h.label(), 'Hold to transmit');
+  assert.equal(h.take(), 'Sending CW ended.');
+  h.source('ptt', () => {});
+  assert.ok(h.report('ptt', true, null, t + 20));   // the hold keys: PTT is the source now, not a stop of CW
+  assert.equal(h.label(), 'Transmitting. Release to stop');
+});
+
+test('a press reads the CW queue again before it decides between a stop and a key-up', () => {
+  const app = read('app.js');
+  assert.match(app, /function stopFirst\(\) \{ cwShowQueue\(\); const c = txHub\.current\(\);/);
+  // the smoke's hold waits for the CW send to end first
+  const smoke = fs.readFileSync(path.join(__dirname, '..', '..', 'tools', 'web-smoke.js'), 'utf8');
+  const cq = smoke.indexOf("check('CW sent goes to the demo keyer"), idle = smoke.indexOf("check('the CW send ends and the button is idle again'"),
+    press = smoke.indexOf("type: 'mousePressed'");
+  assert.ok(cq > 0 && idle > cq && press > idle);
+});
+
 test('FT8, JS8 and SSTV panels: the radio\'s report names the source, the one stop sends its stop, an end says so', () => {
   const cases = [['ft8tx', { run: 1, step: 1, stop: 0, parity: 0, hz: 1000, wd_s: 0, text: 'CQ X1DEMO FN74' }, 'FT8', 'FT8_SEND', f => f.action === 0],
     ['js8tx', { run: 1, step: 1, stop: 0, parity: 0, hz: 1000, wd_s: 0, text: 'X1DEMO: HB' }, 'JS8', 'JS8_SEND', f => f.action === 0],

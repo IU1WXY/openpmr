@@ -454,8 +454,9 @@
   }
   txHub.listen(showPttButton).source('ptt', () => { if (session) session.pttOff(); });
   function oneStop() { txHub.stop(); releasePtt(); }
-  // a press while something other than held PTT sends is a stop, never a key-up
-  function stopFirst() { const c = txHub.current(); if (!c || c.id === 'ptt') return false; oneStop(); return true; }
+  // a press while something other than held PTT sends is a stop, never a key-up. The CW queue's end by the page's clock
+  // reaches the hub only on its 50 ms timer, so it is read again first: a send that has just ended is not stopped.
+  function stopFirst() { cwShowQueue(); const c = txHub.current(); if (!c || c.id === 'ptt') return false; oneStop(); return true; }
   function pressPtt() {
     if (!control() || !session.pttOn()) return;
     startTicker();
