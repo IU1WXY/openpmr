@@ -924,7 +924,65 @@ def prot_want():
     rec, out = r7_record(), {}
     for n in PROTECTIONS:
         r = rec.get(n)
-        out[n] = r["v"] if isinstance(r, dict) and isinstance(r.get("v"), int) else PROT_DEFAULTS[n]
+        d = prot_defaults()[n]
+        out[n] = r["v"] if isinstance(r, dict) and isinstance(r.get("v"), int) else (
+            d if d is not None else "the default not known from the source: R7's record needed")
+    return out
+
+
+def c_value(tok):
+    """A config row's default as a number: a literal, or a #define or enum member found in the firmware's headers;
+    None when it isn't found."""
+    m = re.fullmatch(r"(\d+)[uU]?", tok)
+    if m:
+        return int(m.group(1))
+    pat = re.compile(r"#define\s+%s\s+\(?(\d+)[uU]?\)?(?!\w)|\b%s\s*=\s*(\d+)[uU]?\s*[,}]" % (tok, tok))
+    for top in ("firmware", "uhsdr/mchf-eclipse"):
+        for d, dirs, files in os.walk(os.path.join(FW_ROOT, top)):
+            dirs[:] = [x for x in dirs if x not in ("build", "test", ".git")]
+            for f in files:
+                if f.endswith(".h"):
+                    with contextlib.suppress(OSError), open(os.path.join(d, f), errors="replace") as h:
+                        m = pat.search(h.read())
+                        if m:
+                            return int(m.group(1) or m.group(2))
+    return None
+
+
+def prot_defaults():
+    """Each protection's firmware default, for a radio with no R7 record (usbctl-keyed-10): its store id's row in
+    ui_configuration.c (the PMR171_BOARD branch of an #ifdef), the default resolved in the headers, so a changed
+    default (#236's 20 W) follows the source. One the source doesn't give is None: its key-up is refused."""
+    global _prot_defaults
+    if _prot_defaults is not None:
+        return _prot_defaults
+    out = dict.fromkeys(PROTECTIONS)
+    try:
+        h, c = ((lambda p: open(p).read())(os.path.join(FW_ROOT, f)) for f in PROT_DEFAULT_SRC)
+    except OSError:
+        _prot_defaults = out
+        return out
+    keep, stack = [], []                 # a row inside #ifdef PMR171_BOARD's #else is not this board's
+    for ln in c.splitlines():
+        s = ln.strip()
+        if s.startswith("#if"):
+            stack.append(True if s.split()[:2] == ["#ifdef", "PMR171_BOARD"] else None)
+        elif s.startswith("#else") and stack:
+            stack[-1] = False if stack[-1] else stack[-1]
+        elif s.startswith("#endif") and stack:
+            stack.pop()
+        elif False not in stack:
+            keep.append(ln)
+    ids = {int(n): name for name, n in re.findall(r"#define\s+(EEPROM_\w+)\s+(\d+)\b", h)}
+    rows = {}
+    for name, tok in re.findall(r"\{\s*ConfigEntry_\w+(?:\s*\|\s*\w+)*\s*,\s*(EEPROM_\w+)\s*,\s*&[^,]+,\s*(\w+)\s*,",
+                                "\n".join(keep)):
+        rows.setdefault(name, set()).add(tok)
+    for n in PROTECTIONS:
+        toks = rows.get(ids.get(TX_ITEMS[n]), set())
+        vals = {c_value(t) for t in toks}
+        out[n] = vals.pop() if len(vals) == 1 else None   # two rows that differ: not known
+    _prot_defaults = out
     return out
 
 
@@ -2008,9 +2066,9 @@ UNKEY_ROUNDS = 2                 # unkey_all sends the unkey on every path this 
 HF_TOP_HZ = 30000000             # a key-up above this (the V/UHF port) needs --load
 PROTECTIONS = {"swr_trip": "SWR trip", "watt_prot": "watt protection", "pa_limit": "PA temperature limit",
                "tx_range": "TX range"}
-PROT_DEFAULTS = {"swr_trip": 3, "watt_prot": 25, "pa_limit": 70, "tx_range": 0}   # the firmware's defaults, with no
-                                 # R7 record (ui_configuration.c's 426 entry, TXPR_WATT_HF_DEFAULT, TXPR_TEMP_DEFAULT,
-                                 # TXP_RANGE_FILTERS)
+FW_ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))   # the firmware sources this tool ships beside
+PROT_DEFAULT_SRC = ("uhsdr/mchf-eclipse/drivers/ui/ui_configuration.h", "uhsdr/mchf-eclipse/drivers/ui/ui_configuration.c")
+_prot_defaults = None             # prot_defaults()'s read, once a run
 R7_RECORD = "r7-before.json"     # KEY_DIR: each TX item's value before R7 changed it, and whether its restore read back
 TIMER_LONGEST_S = 60             # the longest TX timer a keyed row sets (--tot 40-60): an "on" mark with no timer
 T3_AFTER_S = 2.0                 # T3: the loss this long before the cap, so the 1.5 s limit fits inside it

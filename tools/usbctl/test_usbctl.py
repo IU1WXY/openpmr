@@ -38,8 +38,8 @@ class FakeRadio:
     def __init__(self, clock):
         self.clock = clock
         self.fa, self.fb, self.ma, self.mb, self.vfo_b, self.split, self.step = 7074000, 14074000, 1, 1, 0, 0, 1
-        self.settings = {169: [1, 0, 1], 437: [40, 40, 61], 490: [0, 0, 2], 433: [0, 0, 5], 426: [3, 2, 10], 673: [25, 1, 50],
-                         878: [70, 40, 70], 313: [1, 1, 25], 567: [0, 0, 10]}
+        self.settings = {169: [1, 0, 1], 437: [40, 40, 61], 490: [0, 0, 2], 433: [0, 0, 5], 426: [U.prot_defaults()["swr_trip"], 2, 10],
+                         673: [U.prot_defaults()["watt_prot"], 1, 50], 878: [U.prot_defaults()["pa_limit"], 40, 70], 313: [1, 1, 25], 567: [0, 0, 10]}
         self.tx, self.src, self.since, self.last_ptt, self.meters, self.next_ts = False, None, 0, 0, False, 0
         self.keyups, self.txl_hz, self.keyed_ms, self.reason, self.trip_at = 0, 0, 0, 0, 0
         self.stuck, self.cat_close_unkeys, self.dial_off, self.cat_last = set(), True, 0, 0.0
@@ -1354,6 +1354,7 @@ class KRadio(XRadio):
                     self.tuner ^= 1
                     if self.short_keys:
                         self.key("tune")
+                self.clock.now += getattr(self, "slow_send", 0)   # a send that takes this long
                 if self.late_key:
                     self.late_at = self.clock() + self.late_key
                 i += 3
@@ -1392,6 +1393,16 @@ class KRadio(XRadio):
 
 class KWatch(XWatch):
     def next(self, timeout):
+        r = self.r
+        t_last = getattr(self, "t_last", None)
+        if t_last is not None and r.clock() - t_last > 0.15:    # the passes openocd queued during a slow send,
+            self.t_last = t_last + 0.1                          # each timed when it was taken (Watch's queue)
+            return self.t_last, dict(self.v_last)
+        t, v = self._next(timeout)
+        self.t_last, self.v_last = t, v
+        return t, v
+
+    def _next(self, timeout):
         r = self.r
         if r.late_at is not None and r.clock() >= r.late_at:     # a press that keys late
             r.late_at = None
@@ -2309,6 +2320,30 @@ def test_k2_watch_covers_the_send(krig, monkeypatch):
     code, out = run("K2")
     presses = [c for c in caps if c > 1.0]   # the 1 s one is a read before the presses
     assert presses and all(c >= U.K2_WATCH_S + U.X_RIG_KEY_S + U.X_UNKEY_S + 6 for c in presses), (caps, out)
+
+
+def test_k2_watch_runs_its_time_past_a_slow_send(krig):
+    radio, run = krig                        # Aram's 3: a 1.8 s U TUNER, keying 1.5 s after it ends: K2's own
+    radio.slow_send, radio.late_key = 1.8, 1.5   # watch sees it (not the stop after the watch, as at 2.5 s)
+    code, out = run("K2")
+    assert code != 2 and "a short tune keys: U TUNER" in out, out
+    assert not radio.tx and radio.keyups == 1, out
+
+
+def test_prot_defaults_follow_the_firmware_table(xrig, monkeypatch, tmp_path):
+    import re as _re                         # usbctl-keyed-10: the defaults from the source, #236's 20 W too
+    h = open(os.path.join(U.FW_ROOT, "firmware", "txprotect", "txprotect.h")).read()
+    watt, temp = (int(_re.search(r"#define\s+%s\s+(\d+)" % m, h).group(1))
+                  for m in ("TXPR_WATT_HF_DEFAULT", "TXPR_TEMP_DEFAULT"))
+    monkeypatch.setattr(U, "_prot_defaults", None)
+    assert U.prot_defaults() == {"swr_trip": 3, "watt_prot": watt, "pa_limit": temp, "tx_range": 0}
+    radio, run = xrig
+    radio.settings[169][0] = 0
+    monkeypatch.setattr(U, "_prot_defaults", None)
+    monkeypatch.setattr(U, "FW_ROOT", str(tmp_path))   # no source: no default, so no key-up without R7's record
+    assert set(U.prot_defaults().values()) == {None}
+    code, out = run()
+    assert code == 3 and radio.keyups == 0 and "watt protection as R7 found it, or the default" in out, out
 
 
 def test_blocking_during_never_holds_the_watch():
