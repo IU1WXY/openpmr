@@ -21,7 +21,7 @@ From the code: packets behind a BYE wait in usbq (`usbq.h:9-15`); the drain hand
 
 Fixed that way (usbq-fall, 22 Dec 2026). usbq has its own fall mark (`fell[]`), set by `usbq_fall` from `Pmr171Oproto_UsbLines` when DTR falls with the queue open (with nothing queued the CAT's own note is exact). The drain takes it when it reaches that slot, before the packet there, or at the queue's settle when it is the last; `io->fall` calls `Pmr171Cat_UsbFall`, which notes the fall again, masked, at `rx_in` and (`Ft817Cat_NoteFall`) the FT-817 count. Every byte handed before the mark was queued before the fall, so the check after the next pass ends a key-up they make; bytes after it count as later, as before. The interrupt's earlier note stays: it only ends less. As in case 10c of test_catptt_glue, such a PTT-on keys for one pass and is then ended; dropping it at the fall instead would need the CAT's bytes known at the fall, which only the drain's gate decides.
 
-Test: test_usbq `fall_5b` (commit 02e218a4), through the glue's real `Pmr171Oproto_UsbLines`, `Pmr171Cat_UsbLines`, `usb_pass`, the hand-off, `cat_fall_take`, `Ft817Cat_TakeFall` and `cat_dtr_gone` (cut out by the Makefile): an FT-817 PTT-on and a stock frame, each queued behind a BYE before the fall and handed after it, then keyed: both stayed keyed on 8aa8c23a (4 checks failed, at t=1000 and across the tick wrap); a PTT-on queued after the fall keys and stays. The settle path (a fall the pass didn't see) has no test.
+Test: test_usbq `fall_5b` (commit 02e218a4), through the glue's real `Pmr171Oproto_UsbLines`, `Pmr171Cat_UsbLines`, `usb_pass`, the hand-off, `cat_fall_take`, `Ft817Cat_TakeFall` and `cat_dtr_gone` (cut out by the Makefile): an FT-817 PTT-on and a stock frame, each queued behind a BYE before the fall and handed after it, then keyed: both stayed keyed on 8aa8c23a (4 checks failed, at t=1000 and across the tick wrap); a PTT-on queued after the fall keys and stays. The settle path: test_usbq `fall_settle` (commit 558ff703): DTR falls between `usbq_pass` and `usbq_settle`, the PTT-on before it already handed; its key-up ends, and a new program's PTT-on, routed straight to the CAT once the queue closed, stays keyed when its HELLO later reopens the queue at the old head. It can't fail on 8aa8c23a's code: there all bytes were handed before the fall, so the interrupt's own note is exact, and there is no mark to go stale. With the settle's take of the mark removed from e95d7c2f's usbq.c (a copy outside the tree), 2 of its checks fail: the stale mark ends the new key-up.
 
 ## Note 6: a note only, no change. Note 7: docs updated (see below)
 
@@ -48,7 +48,7 @@ A USB FT-817 CAT key-up with no CAT byte from the PC for N seconds ends, as the 
 
 ## Tests (commit e95d7c2f, host binaries only, under nice)
 
-catptt glue ok (0 failed); usbq 150 checks, 0 failed (on 02e218a4, the new test over 8aa8c23a's code: 150 checks, 4 failed); cat self-tests passed; catmode 1680 pairs, 64751 checks, 0 failed; oproto 0 failed; rtsrule 0 failed.
+usbq 168 checks, 0 failed on 558ff703 (with fall_settle). catptt glue ok (0 failed); usbq 150 checks, 0 failed (on 02e218a4, the new test over 8aa8c23a's code: 150 checks, 4 failed); cat self-tests passed; catmode 1680 pairs, 64751 checks, 0 failed; oproto 0 failed; rtsrule 0 failed.
 
 Earlier, on 5ed65a77:
 
