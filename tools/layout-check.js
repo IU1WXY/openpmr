@@ -135,7 +135,7 @@ const SCREEN = `(() => {
   if (Math.abs(b.top - a.bottom) > 1.5 || Math.abs(b.left - a.left) > 1.5 || Math.abs(b.width - a.width) > 1.5)
     out.push('screen not one box (strip x=' + n(a.left) + '-' + n(a.right) + ' y=' + n(a.top) + '-' + n(a.bottom) + ', scope x=' + n(b.left) + '-' + n(b.right) + ' y=' + n(b.top) + '-' + n(b.bottom) + ')');
   if (a.top < -0.5 || b.bottom > innerHeight + 0.5) out.push('screen past the window (y=' + n(a.top) + '-' + n(b.bottom) + ' of ' + innerHeight + ')');
-  if (h < box / 2 - 0.5) out.push('screen: scope ' + n(h) + ' px of the box\'s ' + n(box) + ', under half (strip ' + n(a.height) + ' px)');
+  if (h < box / 2 - 0.5) out.push('screen: scope ' + n(h) + ' px of the box\\'s ' + n(box) + ', under half (strip ' + n(a.height) + ' px)');
   return out;
 })()`;
 // dash-menu: off a phone, 'open' opens the menu with Menu and measures it (under the bar, inside the screen, 12 tiles,
