@@ -37,7 +37,7 @@ Treat it as the test. Use an antenna matched for the band, an outside meter, and
 1. In Settings › Transmit, set TX power to its lowest step (not "keep current"), switch the TX timer on at 40 to 60 s, then turn TX lock off. <!-- TX -->
 2. Key up with PTT first, for 3 s, on a band your antenna matches. Watch your outside meter. A refused key-up shows its reason on screen: note the text. <!-- TX -->
 3. Step the power up one step at a time, and only while the outside SWR stays low. Don't go above what your antenna and meter are rated for. Steps 1 to 6 can give almost no power on 40, 20 and 17 m, so choose steps by the outside meter, not by the number. <!-- TX -->
-4. On 10 m FM (28 MHz and up) step 1 isn't low power: it has put out about 14.7 W. Check your antenna and supply first, and try USB before FM. Known issue 4. <!-- TX -->
+4. On 10 m FM (28 MHz and up) step 1 isn't low power: two readings of it gave 14.7 W and 21 W. Check your antenna and supply first, and try USB before FM. Known issue 4. <!-- TX -->
 
 Things that differ in this build:
 

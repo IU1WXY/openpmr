@@ -22,7 +22,7 @@ OpenPMR will be buggy at first too. It relies on you: tell me what doesn't work 
 
 ## Status
 
-These are early test builds. The latest is 1.0-beta1-test.11 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release: the firmware, the Linux app (`.deb` and AppImage), the tester zip and the source, on the [Releases](https://github.com/picocryptfan/openpmr/releases) page. It has run on two radios: mine for almost every test, and a second tester's for the 10 m FM readings of 20 Dec 2026. On 15 Dec 2026, on an earlier build of the same day, FM on 40 m at power step 25 put 23 to 25 W into my antenna by the tuner's meter while the radio's own meter read about 1 W: the radio's meter reads far low, and test.11 adds a setting to scale it (see the known bugs). TX lock is on when your radio has no setting saved (Settings › Transmit › TX lock). <!-- TX -->
+These are early test builds. The latest firmware test build is 1.0-beta1-test.11 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release; the latest app is test.12, an app-only build with no new firmware. The firmware, the Linux app (`.deb` and AppImage), the tester zip and the source are on the [Releases](https://github.com/picocryptfan/openpmr/releases) page. It has run on two radios: mine for almost every test, and a second tester's for the 10 m FM readings of 20 Dec 2026. On 15 Dec 2026, on an earlier build of the same day, FM on 40 m at power step 25 put 23 to 25 W into my antenna by the tuner's meter while the radio's own meter read about 1 W: the radio's meter reads far low, and test.11 adds a setting to scale it (see the known bugs). TX lock is on when your radio has no setting saved (Settings › Transmit › TX lock). <!-- TX -->
 
 The release text for this build is [docs/public/release-notes-test11.md](docs/public/release-notes-test11.md); test.10's is [docs/public/release-notes-test10.md](docs/public/release-notes-test10.md).
 
@@ -61,7 +61,7 @@ Only what I have seen work on the radio:
 - The radio's power and SWR readings: power reads far low until you set the Power meter scale, and SWR read nothing where the tuner read 1.9 (see the known bugs). <!-- TX -->
 - Transmitting while hopping is refused, and so are VHF and UHF TX. SSB hasn't been measured at full power. <!-- TX -->
 - The USB audio panel drives nothing yet.
-- Power steps 1 to 6 give little or no power on 40, 20 and 17 m, and FM on 10 m from 28 MHz can put out about 14.7 W at step 1 (see [known issues](docs/known-issues.md), 2 and 4). <!-- TX -->
+- Power steps 1 to 6 give little or no power on 40, 20 and 17 m, and FM on 10 m from 28 MHz can put out 14.7 to 21 W at step 1 in two readings (see [known issues](docs/known-issues.md), 2 and 4). <!-- TX -->
 - The radio's own tuner can't tune yet (relays untested).
 - PSK31, APRS and NAVTEX chosen from a client showed no decode.
 
