@@ -219,6 +219,8 @@
     try {
       const r = await go();
       updStep = 'done'; $('upd-progress').hidden = true;
+      // the stock firmware names no OpenPMR release, so writing it clears the name this app last wrote
+      if (window.pmrFwNotice) window.pmrFwNotice.wrote(r.stock ? null : (r.release || (fw && (fw.release || fw.version)) || null));
       updSay(r.stock ? STOCK_DONE : 'Done. The radio runs ' + (r.release || 'the new firmware') + (r.checked === 'radio' ? ', checked by the radio.' :
         ', and what it runs matches the file.') + (r.matches ? '' : ' Its name isn\'t the one the file gives (' + (fw && fw.release) + ').'));
     } catch (e) { $('upd-progress').hidden = true; updSay(e.message); }
@@ -330,6 +332,7 @@
     try {
       await flow.write(fw.img, p => progress(names[p.step], p.done, p.total));
       done = true; $('dfu-progress').hidden = true;
+      if (window.pmrFwNotice) window.pmrFwNotice.wrote(fw.release || fw.version || null);
       say('Written and checked. The radio is restarting into ' + fw.label + '.');
     } catch (e) {
       if (flow.written) { done = true; say('Written and checked, but the restart didn\'t go: turn the radio off and on.'); }

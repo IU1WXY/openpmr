@@ -373,6 +373,10 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <section id="tune-link" class="notice" hidden aria-label="Tune link">
   <p><span id="tune-link-text"></span> <button id="tune-link-go" type="button" hidden>Tune</button></p>
 </section>
+<section id="fw-notice" class="notice" hidden aria-label="New firmware">
+  <p id="fw-notice-text"></p>
+  <div class="row"><a id="fw-notice-go" href="#radio/update">Open the update</a> <a id="fw-notice-notes" href="#" target="_blank" rel="noopener">The release on GitHub</a> <button id="fw-notice-hide" type="button">Hide for this release</button></div>
+</section>
 <div id="ctl">
 <section id="access" class="notice" hidden>
   <p id="access-text"></p>
@@ -1026,6 +1030,7 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
   <fieldset id="fw-choice"><legend>Firmware to write</legend>
     <div id="fw-list"></div>
     <p><button id="fw-github" type="button">Look on GitHub again</button></p>
+    <p><label><input id="fwn-on" type="checkbox"> When the app connects, tell me (once a day at most) when newer</label> <select id="fwn-channel" aria-label="Which firmware to watch"><option value="stable">stable</option><option value="testing">testing</option></select> firmware is out on GitHub</p>
     <p id="fw-say" role="status" aria-live="polite"></p>
   </fieldset>
   <p class="hint"><a href="#" id="dfu-other">Use another file</a> (a backup of yours, or another version). <input id="dfu-file" type="file" accept=".bin,application/octet-stream" hidden></p>
@@ -1149,6 +1154,8 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <script src="dfu-ui.js"></script>
 <script src="fwlib.js"></script>
 <script src="fwlib-ui.js"></script>
+<script src="fwnotice.js"></script>
+<script src="fwnotice-ui.js"></script>
 <script src="sweep.js"></script>
 <script src="sweep-ui.js"></script>
 <script src="stockbackup.js"></script>
