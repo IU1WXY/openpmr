@@ -83,7 +83,7 @@ typedef struct {
     int  (*feed_oproto)(void *u, uint8_t b); /* 1 while its decoder is in a frame */
     int  (*feed_cat)(void *u, uint8_t b);    /* 1 while the A5 parser is in a frame */
     void *u;
-    int  (*in_tx)(void *u);          /* 1 while the radio is in TX            */
+    int  (*in_tx)(void *u);          /* 1 in TX, or while the radio holds the key-up's request */
     int  (*feed_kiss)(void *u, uint8_t b);   /* KISS: 1 in a frame, 0 it ended, -1 not KISS's */
 } bt_ops_t;
 
