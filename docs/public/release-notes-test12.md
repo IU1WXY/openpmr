@@ -136,7 +136,7 @@ After the first install over the stock firmware, turn the radio off and on once 
 
 ## Going back to stock
 
-OpenPMR never writes the part of the radio's memory where the stock firmware keeps your channels and settings, or the chip that holds your calibration, and never touches the bootloader. To go back, put your stock `FW-NEW.bin` on the stick and install it the same way ([docs/install.md](../install.md)). I did this on my own radio on 7 Dec 2026, checked byte for byte against the radio's original backup; it hasn't been repeated on test.12. If the radio won't start at all, the debug port route is in the [README](../../README.md#recovery-and-development-swd).
+OpenPMR never writes the part of the radio's memory where the stock firmware keeps your channels and settings, or the chip that holds your calibration, and never touches the bootloader. To go back, put your stock `FW-NEW.bin` on the stick and install it the same way ([docs/install.md](../install.md)). I did this on my own radio on 7 Dec 2026, checked byte for byte against the radio's original backup; it hasn't been repeated on this build. If the radio won't start at all, the debug port route is in the [README](../../README.md#recovery-and-development-swd).
 
 ## Report a problem
 
