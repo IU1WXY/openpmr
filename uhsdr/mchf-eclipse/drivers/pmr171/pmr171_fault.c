@@ -200,8 +200,8 @@ void Pmr171Stall_Tick(const uint32_t *frame, int keyed)
     HB_WORDS[8] = 0u;                     /* HFSR */
     HB_WORDS[9] = 0u;                     /* BFAR */
     HB_WORDS[10] = __get_IPSR();
-    HB_WORDS[5] = 0xFFFFFFFFu;            /* PC and LR: Pmr171Fault_Reset reads them once TX is off */
-    HB_WORDS[6] = 0xFFFFFFFFu;
+    HB_WORDS[5] = frame_word(frame, 6);   /* PC and LR now, from SysTick's own frame (RAM): a hang in */
+    HB_WORDS[6] = frame_word(frame, 5);   /* the TX-off's expander writes still leaves them (review-txprot R3) */
     HB_WORDS[4] = HB_FAULT;
     __DSB();
     fault_frame = frame;
