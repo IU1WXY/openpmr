@@ -6,6 +6,8 @@
  * tun_swr_trip_held, so a running tune gets the board's tune limit and nothing else does.
  * METERS: pmr171_meters_glue.c's Pmr171TxProtect_SwrResult line: the tune floor reads fwd_x1_w, the stock's own
  * watts without the Power meter scale (fix-133-8, Aram's review of 334d76c3, point 1).
+ * SAVE (tuner-write-retry): the glue's retry of a failed tuner record write, from TUN_SAVE_TRIES to save_after;
+ * the receive tick below asks it as Pmr171Tuner_Tick does (the Makefile checks that line is in the glue).
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -85,6 +87,104 @@ static void fresh(void)
 }
 
 static int fm_hi_at(void *ctx, uint32_t hz) { (void)ctx; return hz >= 28000000u; }
+
+/* ---- tuner-write-retry: the record's save, the glue's block over a store that fails on demand ---- */
+static uint8_t rec_dirty;
+#include SAVE
+static int store_fails, writes, tx_now;
+static uint32_t write_ms;   /* how long a write blocks: a page move's erases */
+static const char *rx_save(void)   /* save_record's shape: never during TX, then one try */
+{
+    rec_dirty = 0;
+    if (tx_now) {
+        rec_dirty = 1;
+        return NULL;
+    }
+    writes++;
+    return save_after(store_fails > 0 ? (store_fails--, 1) : 0);
+}
+static uint32_t now_ms;
+static int notes;
+static void ticks(uint32_t n)   /* the receive tick every 10 ms, as Pmr171Tuner_Tick asks it */
+{
+    for (uint32_t i = 0; i < n; i++) {
+        const char *say = NULL;
+        now_ms += 10u;
+        if (!say && save_due(now_ms)) {
+            const int w = writes;
+            say = rx_save();
+            if (writes != w)
+                now_ms += write_ms;   /* the next tick comes after the write returned */
+        }
+        if (say) {
+            notes++;
+            CHECK(!strcmp(say, "Tune: match not saved to flash"), "the note: %s", say);
+        }
+    }
+}
+static void save_fresh(int fails)
+{
+    rec_dirty = 0; rec_tries = 0; rec_gap_start = 0; rec_gap_ms = 0;
+    store_fails = fails; writes = 0; tx_now = 0; write_ms = 0; notes = 0;
+}
+
+static void test_save(void)
+{
+    const uint32_t gap_ticks = TUN_SAVE_GAP_MS / 10u;
+    save_fresh(0);
+    rec_changed();
+    ticks(1);
+    CHECK(writes == 1 && !rec_dirty && !notes, "a write that works: one try, done (%d)", writes);
+    ticks(2000);
+    CHECK(writes == 1, "nothing to save: no more writes (%d)", writes);
+
+    save_fresh(1);   /* one failure, then the store works */
+    rec_changed();
+    ticks(1);
+    CHECK(writes == 1 && rec_dirty && !notes, "a failed write: the record still marked to save");
+    ticks(gap_ticks);   /* the first tick starts the gap, then gap_ticks - 1 ticks short of it */
+    CHECK(writes == 1, "no try again within %u ms of the failed one (%d)", TUN_SAVE_GAP_MS, writes);
+    ticks(1);
+    CHECK(writes == 2 && !rec_dirty && !notes && rec_tries == 0, "tried again after the gap, and saved (%d)", writes);
+
+    save_fresh(1000);   /* the store keeps failing */
+    rec_changed();
+    ticks(TUN_SAVE_TRIES * (gap_ticks + 2u));
+    CHECK(writes == (int)TUN_SAVE_TRIES && notes == 1 && !rec_dirty, "%u tries, then one note (%d tries, %d notes)",
+          TUN_SAVE_TRIES, writes, notes);
+    ticks(5u * gap_ticks);
+    CHECK(writes == (int)TUN_SAVE_TRIES && notes == 1, "after the note: no more tries, no more notes (%d, %d)", writes, notes);
+    store_fails = 0;
+    rec_changed();   /* the next tune changes the record */
+    ticks(1);
+    CHECK(writes == (int)TUN_SAVE_TRIES + 1 && !rec_dirty && notes == 1, "a changed record: tried at once, a fresh set of tries");
+
+    save_fresh(1);   /* a failed write that blocked 3 s (a page move): the gap counts from its end */
+    write_ms = 3000u;
+    rec_changed();
+    ticks(1);
+    const uint32_t end = now_ms;
+    while (writes == 1 && now_ms - end < 3u * TUN_SAVE_GAP_MS)
+        ticks(1);
+    CHECK(writes == 2 && now_ms - end >= TUN_SAVE_GAP_MS, "the gap from the write's end: %u ms", (unsigned)(now_ms - end));
+
+    save_fresh(1);   /* TX: no write; the try waits for receive */
+    rec_changed();
+    tx_now = 1;
+    ticks(3u * gap_ticks);
+    CHECK(writes == 0 && rec_dirty, "during TX: no write, still marked (%d)", writes);
+    tx_now = 0;
+    ticks(1);
+    CHECK(writes == 1 && rec_dirty && rec_tries == 1, "back in receive: tried (%d)", writes);
+
+    save_fresh(1);   /* a tune ends during the gap: the new record goes at once, its tries fresh */
+    rec_changed();
+    ticks(10);
+    CHECK(writes == 1 && rec_tries == 1, "one failure (%d)", writes);
+    rec_changed();
+    ticks(1);
+    CHECK(writes == 2 && !rec_dirty && rec_tries == 0, "a new record mid-gap: written at once (%d)", writes);
+}
 
 /* relay-want (#26's last review): the relays' start, ticked as the glue's tick does (the planner's step, then
  * apply() asking for the bypassed tuner's relays).  No start-up sequence (a board made known by the owner's
@@ -222,6 +322,7 @@ int main(void)
               && !pend_start && !forgets && rly.want == 0x5u, "FM at 28.4 MHz: refused, nothing moved (%s)", say ? say : "started");
         CHECK(start_tune(14200000u) == NULL && pend_start == 1, "FM rule off below 28 MHz: started");
     }
+    test_save();
     test_rly_begin();
     printf("test_tune_glue: %d failed\n", fails);
     return fails != 0;

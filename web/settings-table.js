@@ -70,7 +70,7 @@
     [16697,53251,1,3,"Tune power",0,25,1,1,"","",["25","24","23","22","21","20","19","18","17","16","15","14","13","12","11","10","9","8","7","6","5","4","3","2","1","as TX power"],"The power step a tune uses, 1-25 (25 the most). Steps are not watts: none is measured yet.",0],
     [16389,53251,1,3,"TX audio from",0,4,1,1,"","",["mic","line in left","line in right","USB audio","USB I/Q"],"Where transmit audio comes from, but in CW.",0],
     [16462,53251,2,3,"Mic gain",2,99,1,1,"","",null,"The mic's gain. The mode panel sets it too.",0],
-    [16463,53251,2,3,"Line in gain",3,31,1,1,"","",null,"The line in jack's gain. With USB audio or USB I/Q picked, their TX gain too.",0],
+    [16463,53251,2,3,"Line in gain",3,31,1,1,"","",null,"The line in jack's gain. With USB audio or USB I/Q, the computer's audio level sets TX.",0],
     [17039,53251,2,1,"TX compressor",0,10,1,1,"","off",null,"More each step; UHSDR's own is held at its gentlest. Not on data modes.",0],
     [16748,53251,2,1,"TX bass",-20,5,1,1," dB","",null,"The transmit EQ's low shelf, at 300 Hz.",0],
     [16749,53251,2,1,"TX treble",-20,5,1,1," dB","",null,"The transmit EQ's high shelf, at 1.7 kHz.",0],

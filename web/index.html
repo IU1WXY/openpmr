@@ -1572,8 +1572,17 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     <tr><td><kbd>Esc</kbd></td><td>Stop whatever is sending; the transmit button names it</td></tr>
   </table>
 </details>
+<details id="rigctld" open hidden>
+  <summary>Other programs (Hamlib)</summary>
+  <p>WSJT-X, JS8Call, fldigi and loggers can tune and key the radio through this app while it stays connected. In the program, pick Hamlib's "NET rigctl" with the address below.</p>
+  <p><label><input type="checkbox" id="rigctld-on"> Let other programs on this computer use the radio</label></p>
+  <p><label>Port <input type="number" id="rigctld-port" min="1024" max="65535" value="4532"></label></p>
+  <p><label>Unkey a quiet program after <select id="rigctld-quiet"><option value="120" selected>2 min</option><option value="300">5 min</option><option value="600">10 min</option><option value="1800">30 min</option><option value="0">Off</option></select></label></p>
+  <p>A program's transmission ends when it unkeys, disconnects or has sent nothing for this long. With Off, the radio's TX timer is the only time limit. fldigi sends nothing while it transmits: pick a time longer than its longest transmission, or Off. A change applies from the next key-up.</p>
+  <p id="rigctld-text" role="status"></p>
+</details>
 <footer>
-  <p>Transmit stops when you release the button or <kbd>Space</kbd>, switch tabs, leave the page or lose the link. If the page stops sending its keep-alive, the radio unkeys within a second on its own.</p>
+  <p>Transmit from this page stops when you release the button or <kbd>Space</kbd>, switch tabs, leave the page or lose the link. A program's key-up through the rigctld server goes on while the app is in the background, and ends when the program unkeys, disconnects or sends nothing for the time set under Other programs (2 min unless changed), or when the server stops. If the page stops sending its keep-alive, the radio unkeys within a second on its own.</p>
 </footer>
 </section>
 </div>
@@ -1655,6 +1664,19 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     <p id="fw-say" role="status" aria-live="polite"></p>
   </fieldset>
   <p class="hint"><a href="#" id="dfu-other">Use another file</a> (a backup of yours, or another version). <input id="dfu-file" type="file" accept=".bin,application/octet-stream" hidden></p>
+  <div id="stick" hidden>
+    <h3>Make an update stick</h3>
+    <p class="hint">For a radio still on the stock firmware, or one that won't start: the radio's own bootloader installs <code>FW-NEW.bin</code> from a USB stick. The app writes the firmware chosen below to a stick, checks that the radio can read the stick (FAT32 or FAT16, no GPT, 512-byte sectors) and reads the file back. Only removable USB drives are listed, and only those of 64 GB or less that the radio can read get a button. A format asks again first, naming the drive and what is on it.</p>
+    <div class="row"><button id="stick-look" type="button">Look for USB sticks</button></div>
+    <div id="stick-list" aria-label="USB drives"></div>
+    <p id="stick-say" role="status" aria-live="polite"></p>
+    <div class="row">
+      <button id="stick-write" type="button" class="main" hidden></button>
+      <button id="stick-yes" type="button" hidden>Yes, erase and format it</button>
+      <button id="stick-no" type="button" hidden>No, leave it</button>
+    </div>
+    <ol id="stick-next" hidden></ol>
+  </div>
   <details id="dfu-details"><summary>Details</summary>
     <ul id="dfu-checks"></ul>
     <ul id="dfu-kept" aria-label="Backups kept in this browser"></ul>
@@ -1748,6 +1770,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="demo.js"></script>
 <script src="txstop.js"></script>
 <script src="app.js"></script>
+<script src="rigctl.js"></script>
 <script src="settings-ui.js"></script>
 <script src="tuner-mem-ui.js"></script>
 <script src="ft8-ui.js"></script>
@@ -1784,6 +1807,8 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="dfu-ui.js"></script>
 <script src="fwlib.js"></script>
 <script src="fwlib-ui.js"></script>
+<script src="stick.js"></script>
+<script src="stick-ui.js"></script>
 <script src="sweep.js"></script>
 <script src="sweep-ui.js"></script>
 <script src="stockbackup.js"></script>
