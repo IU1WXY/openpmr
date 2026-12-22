@@ -1780,8 +1780,9 @@ def test_diag_txlast_raw(rig):
     rig.mem["words"].update({"0x%08x" % (txl + 4 * i): v for i, v in enumerate(w)})
     p = rig.run("diag", elf)
     assert p.returncode == 0, p.stdout
-    assert "mdw 0x%08x 20" % txl in rig.calls()[1]
+    assert "mdw 0x%08x 22" % txl in rig.calls()[1]    # pa-record-2: the symbol holds TXL4's 22 words; the magic says TXL3
     rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "supply" not in rec, rec                  # pa-record-2: no supply line from a TXL3 record
     for line in ("raw counts at the forward peak: forward 1002, reflected 122",
                  "last key-up detector counts (5-read averages, forward/reflected): rest before the key-up 64/62, "
                  "first 200/30, steady 1001/121 (the last 8 of 12 results), now 65/63; step 5 at the first result"):
@@ -1797,6 +1798,37 @@ def test_diag_txlast_raw(rig):
     p = rig.run("diag", elf)
     rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
     assert "raw counts at the forward peak" in rec and "detector counts" not in rec, rec
+
+
+def test_diag_txlast_supply(rig):
+    """pa-record-2: a TXL4 record, 22 words: TXL3's, then the supply before the key-up and while keyed, and the drop."""
+    txl = 0x24003400
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_txlast" % (txl, 4 * 46))
+    diag_mem(rig)
+    w = [0x54584C34, 3, 7165000, 3010, 23000, 2150, 190, 25, 1000 | 2000 << 16, 1500, 100 | 2300 << 16, 0, 31 | 45 << 16, 0x8000,
+         1234 | 57 << 16, 64 | 62 << 16, 200 | 30 << 16, 1001 | 121 << 16, 5 | 8 << 8 | 12 << 16, 65 | 63 << 16,
+         1380 | 1320 << 16, 1310 | 12 << 16]
+    rig.mem["words"].update({"0x%08x" % (txl + 4 * i): v for i, v in enumerate(w)})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "mdw 0x%08x 22" % txl in rig.calls()[1]
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    line = ("last key-up supply: receive before the key-up 13.80 V, keyed mean 13.20 V, keyed low 13.10 V (12 reads); "
+            "drop 0.60 V mean, 0.70 V at the low")
+    for want in (line, "raw counts at the forward peak: forward 1234, reflected 57",
+                 "steady 1001/121 (the last 8 of 12 results), now 65/63; step 5 at the first result"):
+        assert want in rec, (want, rec)
+    rig.mem["words"].update({"0x%08x" % (txl + 4 * 20): 1380, "0x%08x" % (txl + 4 * 21): 0})
+    rec = open(rig.run("diag", elf).stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "last key-up supply: receive before the key-up 13.80 V; no keyed read" in rec, rec
+    rig.mem["words"].update({"0x%08x" % (txl + 4 * 20): 1320 << 16, "0x%08x" % (txl + 4 * 21): 1310 | 12 << 16})
+    rec = open(rig.run("diag", elf).stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert ("last key-up supply: receive before the key-up not read, keyed mean 13.20 V, keyed low 13.10 V (12 reads)\n"
+            in rec + "\n" and "drop" not in rec), rec
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_txlast" % (txl, 4 * 20))
+    p = rig.run("diag", elf)                         # a TXL4 record in a 20-word symbol: the ELF is not the image's
+    rec = p.stdout + open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "pmr171_txlast magic 0x54584c34 in a 20-word symbol, not 22" in rec and "supply" not in rec, rec
 
 
 KEYLOG = 0x24001230
@@ -3189,12 +3221,12 @@ for i, x in enumerate(a[:-1]):
 
 
 def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1, 1, 1, 1, 1),
-           flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=25, txl3=None, curve=None, scale=100):
+           flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=25, txl3=None, curve=None, scale=100, txl4=None):
     """A diag image with pmr171_txlast and pmr171_expanders; the key-up's words change across sessions."""
     nm = "2400219c 00000040 B pmr171_diag"
     if syms:
         nm += "\n%08x %08x D pmr171_txlast\n%08x 0000001c B pmr171_expanders\n240030be 00000001 B " \
-              "pmr171_eepromcal_result" % (TXL, 0x50 if txl3 else 0x3c, EXPS)
+              "pmr171_eepromcal_result" % (TXL, 0x58 if txl4 else 0x50 if txl3 else 0x3c, EXPS)
     elf = diag_rig(rig, nm)
     diag_mem(rig)
     g = rig.bindir / "arm-none-eabi-gdb"
@@ -3214,6 +3246,8 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
     w = [0x54584C32, 0, 7165000, ms, 5000, 100, 110, step, 1000, 1000, 100 | 2300 << 16, 0, 31, 0, 0]   # TXL2, 15 words
     if txl3:
         w = [0x54584C33] + w[1:] + list(txl3)                                                    # TXL3, 20 words
+    if txl4:
+        w = [0x54584C34] + w[1:] + list(txl4)                                    # pa-record-2: TXL4, 22 words (txl3 too)
     if curve is not None:
         raw = struct.pack("<3fH", *curve, scale)
         b.update({"0x%08x" % (CURVE_AT + i): raw[i] for i in range(len(raw))})
@@ -3230,6 +3264,14 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
 CURVE_AT = 0x24010000
 # meter-fit-4: aramder's 7.200 MHz USB step 25 key-up (#198): counts at rest, first, steady, now; his meter 18.46 W
 TXL3_RAW = [62 | 60 << 16, 1900 | 58 << 16, 1933 | 58 << 16, 10 << 8 | 20 << 16 | 25, 1933 | 58 << 16]
+
+
+def test_tx_row_curve_txl4(rig):
+    """pa-record-2: a TXL4 image's record reads as TXL3's: the curve's watts from the steady count."""
+    elf = tx_rig(rig, step=5, txl3=TXL3_RAW, txl4=[1380 | 1320 << 16, 1310 | 12 << 16], curve=(62.0, 0.343, 0.002125))
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 0, p.stdout
+    assert "curve forward 18.65 W from the steady count 1933, shown 18.65 W at meter scale 100" in p.stdout, p.stdout
 
 
 def test_tx_row_curve_scale_advice(rig):

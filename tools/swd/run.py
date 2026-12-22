@@ -1436,8 +1436,10 @@ def dial_lines(reads, ctx):
 
 
 # tx-meter: the last key-up's record, the fork's pmr171_txlast (firmware/meters/meters.h meters_txlast_t)
-TXL_SYM, TXL_WORDS, TXL_MAGIC = "pmr171_txlast", 15, 0x54584C33   # 15: the words every image since TXL2 has
+TXL_SYM, TXL_WORDS, TXL_MAGIC = "pmr171_txlast", 15, 0x54584C34   # 15: the words every image since TXL2 has
 TXL_WORDS_RAW = 20          # "TXL3", txlast-raw (issue #15): words 15-19, the detectors' counts at rest, first, steady, now
+TXL_WORDS_SUPPLY = 22       # "TXL4", pa-record-2: words 20-21, the supply before and while keyed
+TXL_MAGIC_20 = 0x54584C33   # "TXL3": an image before pa-record-2's supply words, 20 words
 TXL_MAGIC_15 = 0x54584C32   # "TXL2": an image before txlast-raw, 15 words
 TXL_MAGIC_14 = 0x54584C31   # "TXL1": an image before meter-users' counts word, 14 words
 TXL_TRIPS = {1: "SWR trip", 2: "TX timer", 3: "PA too hot", 4: "battery low", 5: "battery high", 11: "audio clock stopped",
@@ -1451,9 +1453,12 @@ def txlast_lines(reads, ctx):
     w = words_at(reads, ctx["txl"], ctx.get("txl_n", TXL_WORDS), 0)
     if w is None:
         return ["last key-up: the read of %s missing" % TXL_SYM]
-    if w[0] not in (TXL_MAGIC, TXL_MAGIC_15, TXL_MAGIC_14):
+    if w[0] not in (TXL_MAGIC, TXL_MAGIC_20, TXL_MAGIC_15, TXL_MAGIC_14):
         return ["last key-up: %s magic 0x%08x, not 0x%08x" % (TXL_SYM, w[0], TXL_MAGIC)]
-    raw = w[0] == TXL_MAGIC and len(w) >= TXL_WORDS_RAW
+    if w[0] == TXL_MAGIC and len(w) < TXL_WORDS_SUPPLY:   # a TXL4 record in a smaller symbol: the ELF is not the image's
+        return ["last key-up: %s magic 0x%08x in a %d-word symbol, not %d: the ELF is not the running image's"
+                % (TXL_SYM, w[0], len(w), TXL_WORDS_SUPPLY)]
+    raw = w[0] in (TXL_MAGIC, TXL_MAGIC_20) and len(w) >= TXL_WORDS_RAW
     if w[1] == 0:
         return ["last key-up: none since start" + ("; detector counts now: forward %d, reflected %d"
                                                     % (w[19] & 0xFFFF, w[19] >> 16) if raw else "")]
@@ -1475,7 +1480,20 @@ def txlast_lines(reads, ctx):
             "steady %d/%d (the last %d of %d results), now %d/%d; step %d at the first result"
             % ("%d/%d" % (w[15] & 0xFFFF, w[15] >> 16) if w[15] else "not read", w[16] & 0xFFFF, w[16] >> 16,
                w[17] & 0xFFFF, w[17] >> 16, w[18] >> 8 & 0xFF, w[18] >> 16, w[19] & 0xFFFF, w[19] >> 16, w[18] & 0xFF)]
-            if raw else [])
+            if raw else []) + txl_supply(w)
+
+
+def txl_supply(w):
+    """pa-record: the supply before and while keyed, in volts, from a TXL4 record; none from an older one."""
+    if w[0] != TXL_MAGIC:
+        return []
+    rx, kd, lo, k = w[20] & 0xFFFF, w[20] >> 16, w[21] & 0xFFFF, w[21] >> 16
+    before = "%.2f V" % (rx / 100.0) if rx else "not read"
+    if not k:
+        return ["last key-up supply: receive before the key-up %s; no keyed read" % before]
+    return ["last key-up supply: receive before the key-up %s, keyed mean %.2f V, keyed low %.2f V (%d reads)%s"
+            % (before, kd / 100.0, lo / 100.0, k,
+               "; drop %.2f V mean, %.2f V at the low" % ((rx - kd) / 100.0, (rx - lo) / 100.0) if rx else "")]
 
 
 def txl_temp(v):
@@ -2104,7 +2122,7 @@ def prepare(args, tmp, dry_run):
                 if " bytes in " not in str(ex):
                     raise                                       # neither size: an image before dial-own, no dial line
         ctx["knob"] = diag_symbol(args.elf, KNOB_SYM, KNOB_WORDS, need=False)   # an image before enc-step: none
-        for n in (TXL_WORDS_RAW, TXL_WORDS):                              # txlast-raw: 20 words; before it 15
+        for n in (TXL_WORDS_SUPPLY, TXL_WORDS_RAW, TXL_WORDS):            # pa-record-2: 22 words; txlast-raw 20; before 15
             try:
                 ctx["txl"], ctx["txl_n"] = diag_symbol(args.elf, TXL_SYM, n, need=False), n   # tx-meter; None before it
                 break
