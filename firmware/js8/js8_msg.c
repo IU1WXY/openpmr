@@ -390,14 +390,30 @@ int js8_huff_decode(const uint8_t *bits, int n, char *out, int max)
     return o;
 }
 
-/* word i: its checkpoint's offset (js8_tables.h), then the words before it in its group of JS8_JSC_STEP */
+/* n bits (25 at most) at bit *p of b, first bit highest. Reads 4 bytes: the tables end in 3 bytes of padding */
+static uint32_t jsc_bits(const uint8_t *b, uint32_t *p, uint32_t n)
+{
+    const uint8_t *q = b + (*p >> 3);
+    const uint32_t v = (uint32_t)q[0] << 24 | (uint32_t)q[1] << 16 | (uint32_t)q[2] << 8 | q[3];
+    const uint32_t r = v << (*p & 7u) >> (32u - n);
+    *p += n;
+    return r;
+}
+/* word i, unpacked (js8_tables.h): its checkpoint's offset, then the words before it in its group of JS8_JSC_STEP.
+ * The text holds until the next call (main loop only, as the table's flash sectors are) */
 static const char *word_of(uint32_t i)
 {
     uint32_t k = i / JS8_JSC_STEP, hi = 0;
     while (hi < js8_jsc_nseg && js8_jsc_seg[hi] <= k) hi++;
-    const char *p = js8_jsc_blob + (hi << 16) + js8_jsc_ck[k];
-    for (uint32_t r = i % JS8_JSC_STEP; r; r--) p += strlen(p) + 1;
-    return p;
+    static char w[JS8_JSC_WMAX + 1];
+    uint32_t p = ((hi << 16) + js8_jsc_ck[k]) * 8u;
+    for (uint32_t r = i % JS8_JSC_STEP; ; r--) {
+        uint32_t o = 0, c;
+        while ((c = jsc_bits(js8_jsc_blob, &p, 5)) != 0 && o < JS8_JSC_WMAX)
+            w[o++] = c <= 26u ? (char)('A' - 1 + c) : (char)jsc_bits(js8_jsc_blob, &p, 8);
+        w[o] = 0;
+        if (!r) return w;
+    }
 }
 /* the dictionary word equal to s[0..len), or -1: a binary search in byte order */
 static int32_t jsc_find(const char *s, size_t len)

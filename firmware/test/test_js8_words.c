@@ -129,6 +129,7 @@ static void recv(const char *path)
 
 /* ---- the test: today's cap, pinned. The pins come from tools/js8/js8_words.py (the same figures, in Python) ---- */
 #define PIN_CAP 10800
+#define PIN_WORDS 0x6657d1cfu     /* FNV-1a of the 10,800 words, each with its 0, from the list as text before it was packed */
 #define PIN_LINES 332             /* corpus lines */
 #define PIN_RADIO_FRAMES 951        /* the radio's own sending of the corpus (953 before js8-parity: my call now dropped from every line, CQ/HB as heartbeats) */
 #define PIN_RADIO_BITS 53376
@@ -145,6 +146,18 @@ static int test(void)
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL: " __VA_ARGS__); printf("\n"); fails++; } } while (0)
     FILE *f = fopen("test/data/js8_corpus.txt", "r"), *g = fopen("test/data/js8_corpus_full.txt", "r");
     if (!f || !g) { printf("FAIL: no corpus (run from the firmware folder)\n"); return 1; }
+    /* every word, against the list as text (FNV-1a over each word and its 0), and found again by the search */
+    uint32_t h = 2166136261u, lost = 0;
+    for (uint32_t i = 0; i < js8_jsc_n; i++) {
+        char w[JS8_JSC_WMAX + 1];
+        strcpy(w, word_of(i));
+        for (const char *s = w; ; s++) { h = (h ^ (uint8_t)*s) * 16777619u; if (!*s) break; }
+        const int32_t f = jsc_find(w, strlen(w));
+        lost += f < 0 || strcmp(word_of((uint32_t)f), w) != 0;
+    }
+    CHECK(h == PIN_WORDS, "the radio's words differ from the pinned list: 0x%08x", (unsigned)h);
+    CHECK(!lost, "%u words not found by the search", (unsigned)lost);
+    CHECK(jsc_find("ZZQQX", 5) < 0, "a word that is not in the list was found");
     CHECK(js8_jsc_n == PIN_CAP, "the radio's word list is %u words, pinned %d", (unsigned)js8_jsc_n, PIN_CAP);
     char line[400], gl[2000], out[400];
     int lines = 0, rf = 0, rb = 0, ff = 0, fb = 0, ql = 0, qw = 0, own_q = 0;
