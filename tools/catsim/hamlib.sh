@@ -42,9 +42,12 @@ row() {
     n=$((n + 1))
     local before; before=$(wc -l < "$OUT/sim.log")
     local got
-    got=$(timeout 30 rigctl -m "$MODEL" -r "$PTY" -s 115200 -vvvvv "$@" < /dev/null \
-          2> "$OUT/$n-$name.trace" | grep -v '^Opened rig model' | paste -sd '|' -)
-    local rc=${PIPESTATUS[0]}
+    # rigctl's exit read straight from it: PIPESTATUS after got=$(a | b) is the
+    # substitution's last command, so a failed open passed as exit 0
+    timeout 30 rigctl -m "$MODEL" -r "$PTY" -s 115200 -vvvvv "$@" < /dev/null \
+        > "$OUT/$n-$name.out" 2> "$OUT/$n-$name.trace"
+    local rc=$?
+    got=$(grep -v '^Opened rig model' "$OUT/$n-$name.out" | paste -sd '|' -)
     tail -n +"$((before + 1))" "$OUT/sim.log" > "$OUT/$n-$name.sim"
     local ok=1
     [ "$rc" = 0 ] || ok=0
@@ -77,10 +80,20 @@ row ptt-on "1" "PTT 1 keyed 14074000" F 14074000 M USB 0 T 1 t
 row ptt-off "0" "PTT 0" T 0 t
 row ptt-outside "0" "PTT 1 refused 160000000" F 160000000 T 1 t
 row ptt-back "0" "PTT 0" F 14074000 T 0 t
-# set_split_vfo sends 0x07 with data 0x1C: no handler on the stock, so no reply,
-# no key and no split change; Hamlib keeps split in its own cache only
-row split-on "1|VFOB" '!PTT|SPLIT' S 1 VFOB s
-row split-off "0|VFOA" '!PTT|SPLIT' S 0 VFOA s
+# The driver's levels: a rigctl built with tools/hamlib/pmr171-levels.patch
+# lists RFPOWER_METER among the levels it gets; 4.7.2's lists none.
+levels=0
+rigctl -m "$MODEL" -u < /dev/null 2> /dev/null | grep -q '^Get level:.*RFPOWER_METER' && levels=1
+if [ $levels = 1 ]; then
+    # set_split_vfo sends 0x1C, data 1 on, 0 off, and the radio echoes it
+    row split-on "1|VFOB" 'SPLIT 1' S 1 VFOB s
+    row split-off "0|VFOA" 'SPLIT 0' S 0 VFOA s
+else
+    # 4.7.2's set_split_vfo sends 0x07 with data 0x1C: no handler on the stock, so
+    # no reply, no key and no split change; Hamlib keeps split in its own cache only
+    row split-on "1|VFOB" '!PTT|SPLIT' S 1 VFOB s
+    row split-off "0|VFOA" '!PTT|SPLIT' S 0 VFOA s
+fi
 row split-freq "14080000" "FREQ 14074000 14080000" S 1 VFOB I 14080000 i
 row split-mode "LSB|0" "MODE " S 1 VFOB X LSB 0 x
 # 0x0B d11 is the VFO, 0 A and 1 B, as the stock (docs/reports/settings-trace-3.md
