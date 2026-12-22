@@ -50,6 +50,11 @@ The "before" run built the new test over master's glue and radio_management.c (M
   A comment only: no test.
 - Firmware build on 6e642e70c (tools/build-uhsdr.sh firmware-pmr171): rc=0, errors=0, warnings=36. test_swrsweep on 94c7c8a89: 66 checks, 0 failed.
 
+## Batch merge: #166 (22 Dec 2026)
+
+- Merged #166's approved head 563fb90f (`sweep-settle`) in 56d620c32, as Aram's batch terms ask: #166 goes first and conflicted here in `firmware/test/test_swrsweep.c`, in the rig model's `tick`. Resolved by keeping both: #166's landing model (`on_hz`, `nt`) runs first, then this branch's refused key-up (`asks`, `refuse_n`).
+- On 56d620c32: test_swrsweep 307 checks, 0 failed; test_refusal_send 238 checks, 0 failed; test_txrefuse_glue 47 checks, 0 failed; test_txrefuse, test_txprotect, test_meters, test_tune_glue, test_txcarrier ok.
+
 ## Not done
 
 - Firmware build not run: /home under 1 GB free, and another job's `build-uhsdr.sh firmware-pmr171` was running. Next: in this branch's worktree, `tools/build-uhsdr.sh firmware-pmr171`.
