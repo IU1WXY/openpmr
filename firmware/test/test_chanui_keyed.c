@@ -1159,6 +1159,18 @@ static void k_swap_pend(void)   /* recall-keyed-16: a swap asked while one waits
     tick();                                                         /* the waiting swap, once */
     CHECK(n_swap == s + 1u && is_vfo_b() && swap_pend == 0);
 }
+static void k_sel_inuse(void)   /* review-260l R3b: CAT 0x1B's select of the VFO in use is never refused (cat glue's check) */
+{
+    setup2(false); ts.vfo_mem_mode = 0; cui_note = NULL;
+    swap_pend = AB_SWAP;                                            /* a swap waits: a swap or A=B is refused */
+    CHECK(Pmr171ChanUi_AbBusy());
+    CHECK(glue_vfo_ab_busy(0) == 0);                                /* A, in use: never refused */
+    CHECK(glue_vfo_ab_busy(1) == 1 && glue_vfo_ab_busy(2) == 1);    /* B and the swap: refused */
+    ts.vfo_mem_mode = VFO_MEM_MODE_VFO_B;
+    CHECK(glue_vfo_ab_busy(1) == 0);                                /* B, in use */
+    CHECK(glue_vfo_ab_busy(0) == 1 && glue_vfo_ab_busy(2) == 1);
+    swap_pend = 0; ts.vfo_mem_mode = 0;
+}
 static void k_swap_move(void)   /* review-260k R2: an app's VFO B and a frequency inside one 10 ms step: the move on B */
 {
     setup2(false);
@@ -1282,6 +1294,7 @@ int main(void)
     run("review-260j R2b: HERE puts the I/Q conversion back", k_here_iq);
     run("review-260j R3a: a swap refused in a scan and with own_kept", k_swap_scan);
     run("recall-keyed-16: a swap refused while one waits", k_swap_pend);
+    run("0x1B select of the VFO in use", k_sel_inuse);
     run("review-260k R2: a swap, then a frequency before the Tick", k_swap_move);
     run("review-260k R2: A=B, then a frequency before the Tick", k_copy_move);
 #endif

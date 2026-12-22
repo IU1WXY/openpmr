@@ -378,7 +378,8 @@ static int ab_on_channel(uint8_t what)
     act(chanui_cat_mode(&cui, 0));   /* channel mode or the list left, as CAT 0x42 0 */
     want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE);   /* also for a channel applied in the VFO state */
     /* recall-keyed-17 (review-260k R2): at RX the RESTORE and the swap or copy at once, as PowerOff applies, so an app's
-     * next CAT frame (read every main-loop pass, the Tick every 10 ms) lands on the VFO it asked for. Keyed: the Tick */
+     * next CAT frame (read every main-loop pass, the Tick every 10 ms) lands on the VFO it asked for. Keyed: a guard,
+     * no route reaches it (review-260l R3a): every caller refuses TX first and CAT drops 0x1B in TX; the Tick would act */
     if (ts.txrx_mode != TRX_MODE_TX) { apply_named(); ab_now(what); return 1; }
     swap_pend = what;
     cui_dirty = 1;
@@ -664,7 +665,7 @@ void Pmr171ChanUi_Tick(void)
     const int32_t t = q_turn;
     if (t) { q_turn -= t; act(chanui_turn(&cui, (int)t)); }
     if (want.set && !tx && !cui.scanning) apply_named();   /* recall-keyed-8: the one apply, at RX */
-    if (swap_pend && !want.set) { const uint8_t w = swap_pend; swap_pend = 0; ab_now(w); }   /* recall-keyed-14, -15: asked keyed, its RESTORE now in effect */
+    if (swap_pend && !want.set) { const uint8_t w = swap_pend; swap_pend = 0; ab_now(w); }   /* recall-keyed-14, -15: asked keyed (a guard, review-260l R3a), its RESTORE now in effect */
     /* recall-keyed-3: the draw waits while keyed or a key-up is asked, so a key's note in the asked window shows at RX,
      * once, not before the TX screen. An unkey clears ptt_req (Request_TxOff) and never sets it: no asked window at RX. */
     if (cui_dirty && ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req && !ts.menu_mode) { cui_dirty = 0; draw(); }
