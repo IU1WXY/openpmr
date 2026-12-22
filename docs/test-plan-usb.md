@@ -150,3 +150,16 @@ Run: `python3 tools/usbctl/usbctl.py R13 --run RUN/R13 --elf ELF`, then `R14 --r
 Not rows: CAT 0x27, 0x53, 0x66 and broadcast FM 0x02-0x05 (R12 sends them already, so the plan's "gap" there is out of date); TUNER_MEM and TUNER_MEM_CLEAR (no such link message: `firmware/oproto/oproto.h` has TUNER_STATE alone, and the tuner's memory is EEPROM ids 571-618, written by the tuner glue only); scan (no link or CAT message starts one: the radio's channel keys do, `CUI_A_SCAN_MEM` and `CUI_A_SCAN_BAND` in `pmr171_chanui_glue.c`).
 
 Run: `python3 tools/usbctl/usbctl.py R16 --run RUN/R16`, then `R17 --run RUN/R17`, `R18 --run RUN/R18`, `R19 --run RUN/R19` (RUN a new folder; none needs `--elf`).
+
+## K1-K4: keyed meters, the short and long tune, the CW keyer (keyed: the coordinator runs them under the owner's rules)
+
+Each K row runs on X's pattern: `--tx` and `--elf`, Hamlib for the set-up, `--secs` 3-5, `--tot` 40-60 (the TX timer, read back), `--gap` 30 or more, TX lock off, the SWR trip on, each band inside the region's table, or the row is refused before anything keys. Before each key-up the probe reads the frequency, mode, step, TX off, PA under 50 C and supply over 11.5 V. While keyed it stops on any trip, SWR over 3, PA 50 C, supply under 11.5 V, a failed probe read or a front-panel change, and unkeys on every path. An SWR trip in the first second (an outboard tuner matching): key again after 2 s, 3 tries at most, then the next band (`keyed_tries`, shared with X).
+
+| Row | Keys by | Reads | Pass |
+|---|---|---|---|
+| K1 | Hamlib `T 1`, FM, steps 1 to `--max-step` | `l RFPOWER_METER`, `l SWR` 1.5 s in; the probe's swrm.fwd_pwr and live SWR; txlast's SWR | the meter above 0 and at most 1; SWR from 1 to txlast's highest + 0.1; the meter's watts per unit logged (not known) |
+| K2 | Hamlib `U TUNER`, then CAT 0x21 d0 0/1 (short presses), FM, step 1 | the probe's txrx and txlast before and after each press; the dial; 0x0B d21 bit 6 | no press keys (the first that keys is unkeyed and ends K2, a finding); the dial unchanged; the tuner bit follows and ends where it began |
+| K3 | CAT 0x21 d0 2 (long tune), FM, step 1, the CAT session held | the probe's watch; txlast | it ends by itself within `--secs` (default 5; past that the row unkeys by 0x07 d0 1 and fails); the last live SWR under 3; the SWR trip setting logged raw |
+| K4 | link TEXT_SEND target 1 (send now, clear first) of "TEST ..." cut to 3-4 s at the keyer's WPM (TEXT_STATE), CW, step 1, default 40m=7030000, the link session held with PING | the probe's watch; txlast's keyed ms | the keyer ends it within `--secs` (default 5; past that the row clears the queue and fails); keyed ms from the text's time less 200 ms to the cap; the break-in delay logged |
+
+Run: `python3 tools/usbctl/usbctl.py K2 --run RUN/K2 --tx --elf ELF`, then K1, K3 and K4 the same way (`--bands 40m=HZ,20m=HZ` for more bands). The link's KEY has no key that keys CW (front-panel keys only, `OPKEY_*` in `firmware/oproto/oproto.h`), so K4 sends no KEY and reads no KEY_DONE.
