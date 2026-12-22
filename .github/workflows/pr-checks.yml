@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 40
     container: archlinux:base-20260906.0.587075
     env:
-      PKGS: git base-devel python python-pytest python-pyserial python-capstone python-pyelftools nodejs chromium hamlib
+      PKGS: git base-devel cmake python python-pytest python-pyserial python-capstone python-pyelftools nodejs chromium hamlib
     steps:
       - &arch
         name: Packages from the Arch Linux Archive (${{ env.ALA_DAY }})
