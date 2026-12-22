@@ -75,6 +75,7 @@ class Bus:
         self.panel, self.halts, self.halted_, self.writes, self.ops, self.fail_at = \
             panel, 0, False, [], 0, fail_at
         self.on_halt = None
+        self.stale = 0                                         # words left in SPI2's receive FIFO
 
     def halt(self):
         self.halts += 1
@@ -92,7 +93,15 @@ class Bus:
         assert self.halted_
         vals = []
         for op in ops:
+            if op[0] == "d":                                   # screen.drain_script
+                n = min(self.stale, op[1])
+                self.stale -= n
+                if self.stale:
+                    raise sc.RunError("SPI2's receive FIFO not empty")
+                self.r[(sc.SPI2, sc.SPI_SR)] &= ~(sc.RXFIFO | sc.DXP)
+                continue
             if op[0] == "x":                                   # screen.spi_loop_script's loop
+                assert not self.stale, "a stale word would be read as a frame"
                 n, i = op[1], 0
                 while n and i < 4 * op[1] + 64:
                     i += 1
@@ -520,8 +529,12 @@ class HoldBus(Bus):
         Bus.__init__(self, **kw)
         self.hold, self.idle, self.lag, self.left, self.stuck, self.reqs = 0, 0, lag, 0, stuck, []
 
+    held_sr = 0x1002
+
     def exec(self, ops):
         if self.halted_:
+            if ops == [sc.R(HOLD_AT + 4)]:
+                return [self.idle]                             # the idle word, read halted
             return Bus.exec(self, ops)
         vals = []
         for op in ops:
@@ -536,7 +549,7 @@ class HoldBus(Bus):
                 if self.hold and not self.stuck:
                     if self.left == 0:
                         self.idle = self.hold
-                        self.r[(sc.SPI2, sc.SPI_CR1)], self.r[(sc.SPI2, sc.SPI_SR)] = 0, 0x1002
+                        self.r[(sc.SPI2, sc.SPI_CR1)], self.r[(sc.SPI2, sc.SPI_SR)] = 0, self.held_sr
                     self.left -= 1
                 vals.append(self.idle)
         return vals
@@ -680,3 +693,60 @@ def test_read_bands_reads_the_tx_state_before_each_held_band_only():
     sc.read_bands(bus, "frame", ["a", "b", "c"], hold=0x2001F000, seq=1, clock=lambda: next(t),
                   total=90.0, sess=fake_session(calls), tx=TX_AT)
     assert bus.tx_reads == 2 and [c[1] for c in calls] == [0x2001F000, 0x2001F000, None]
+
+
+STALE_SR = 0x1002 | sc.DXP | sc.RXWNE | 1 << 13                  # radio-342-2: SPE 0, the FIFO not empty
+
+
+def test_idle_guard_takes_a_stale_fifo_only_when_held():
+    st = Bus(cr1=0, sr=STALE_SR).r
+    assert sc.idle_guard(st) == "SPI2's receive FIFO is not empty"
+    assert sc.idle_guard(st, True) is None
+    st[(sc.SPI2, sc.SPI_CR1)] = sc.SPE                         # SPE 1 is still refused, held or not
+    assert sc.idle_guard(st, True) == "SPI2 is on (SPE 1)"
+
+
+def test_a_held_band_drains_a_stale_fifo_and_is_read_at_the_first_halt():
+    b, info = HoldBus(panel=Panel("pi3", frame_bytes(1100)), sr=0x101a), {}
+    b.held_sr, b.stale = STALE_SR, 3
+    st, out, ok = sc.session(b, "frame", (0, 0, 44, 25), wait=lambda s: None, info=info, hold=HOLD_AT, seq=41)
+    assert ok and info["held"] is True and info["tries"] == 1 and b.halts == 1 and b.stale == 0
+    assert info["diffs"] == []
+
+
+def test_a_lapsed_hold_keeps_the_old_guard():
+    b, info = HoldBus(panel=Panel("pi3", frame_bytes(1100)), sr=0x101a), {}
+    b.held_sr, b.stale = STALE_SR, 3
+
+    def lapse(bus):
+        bus.idle = 0                                           # the firmware's 2 s ran out
+    b.on_halt = lapse
+    with pytest.raises(sc.Refused, match="receive FIFO is not empty 3"):
+        sc.session(b, "frame", (0, 0, 44, 25), tries=3, wait=lambda s: None, info=info, hold=HOLD_AT, seq=41)
+    assert b.stale == 3
+
+
+def test_without_a_hold_a_stale_fifo_is_still_refused():
+    b = Bus(Panel("pi3", frame_bytes(1100)), cr1=0, sr=STALE_SR)
+    with pytest.raises(sc.Refused, match="receive FIFO is not empty 3"):
+        sc.session(b, "frame", (0, 0, 44, 25), tries=3, wait=lambda s: None)
+
+
+def test_read_ops_drain_first_only_with_a_stale_fifo_and_always_after_the_frames():
+    st = Bus(cr1=0, sr=0x1002).r
+    drains = lambda ops: [o for o in ops if o[0] == "d"]
+    assert drains(sc.spi_read_ops(st, sc.RAMRD, 10)) == [("d", sc.DRAIN_CAP, 32)]
+    st[(sc.SPI2, sc.SPI_SR)], st[(sc.SPI2, sc.SPI_CFG1)] = STALE_SR, 0x7
+    ops = sc.spi_read_ops(st, sc.RAMRD, 10)
+    assert drains(ops) == [("d", sc.DRAIN_CAP, 8), ("d", sc.DRAIN_CAP, 32)]
+    assert ops.index(("d", sc.DRAIN_CAP, 8)) < [o[0] for o in ops].index("x")
+    sc.check_ops(st, ops, spi=True)
+    with pytest.raises(sc.Refused):
+        sc.check_ops(st, [("d", sc.DRAIN_CAP + 1, 8)], spi=True)
+
+
+def test_drain_script_reads_rxdr_while_the_fifo_shows_a_frame():
+    t = sc.drain_script(16, 8)
+    assert "$_i < 16" in t and "0x%08x 8 1" % (sc.SPI2 + sc.SPI_RXDR) in t
+    assert "& 0x%x" % (sc.RXP | sc.RXWNE | sc.RXPLVL) in t
+    assert "& 0x%x" % (sc.RXP | sc.RXWNE) in sc.drain_script(16, 32)

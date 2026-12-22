@@ -69,6 +69,8 @@ HOLD_TOTAL_S = 90.0   # one read's hold at most: a band refreshes the firmware's
 TX_SYM = "pmr171_txlast"   # the last key-up's record (firmware/meters, run.py's last key-up rows): word 11 bit 0 keyed now
 TX_MAGICS, TX_FLAGS_OFF, TX_KEYED = (0x54584C33, 0x54584C32, 0x54584C31), 44, 1   # TXL3, TXL2, TXL1
 TXTF, RXPLVL, RXWNE = 1 << 4, 3 << 13, 1 << 15   # SR (RM0433 SPI registers)
+DXP, RXFIFO = 1 << 2, RXP | RXPLVL | RXWNE       # SR: TXP and RXP both; the receive FIFO not empty
+DRAIN_CAP = 16   # RXDR reads that empty a stale receive FIFO; SR read after, so a FIFO still not empty refuses
 RDDID, CASET, RASET, RAMRD = 0x04, 0x2A, 0x2B, 0x2E
 ST7789V_ID = (0x85, 0x85, 0x52)                   # the fork's decoder (run.py lcdlog_lines)
 ID_BITS = 32                                      # a dummy clock, 24 bits, 7 spare
@@ -137,18 +139,22 @@ def guard(st):
     return None
 
 
-def idle_guard(st):
+def idle_guard(st, hold_idle=False):
     """None when SPI2's bus is idle for a frame band, else the reason: the panel DMA stream off,
     SPI2 off (SPE 0: Pmr171Dma_Finish or the HAL's close has run, so nothing waits on EOT; the
     fork's Pmr171Dma_Busy is asked only while a run is in flight), the receive FIFO empty, no
     flag set but EOT and TXTF (which the read sets again), the panel deselected (PD7 high: no
-    command or pixel run of the firmware's half-way), then guard's checks."""
+    command or pixel run of the firmware's half-way), then guard's checks. hold_idle: the
+    firmware's screen hold echoes this band's request, read while halted (issue #342): no panel
+    transfer starts, so nothing reads the receive FIFO, and words left in it (the last read's, a
+    BK4819 write's) are no refusal: spi_read_ops drains them first. SPE 1 stays one: CFG1 and
+    CFG2 can only be written with SPE off, so the read and its restore need SPI2 off."""
     cr1, sr = st[(SPI2, SPI_CR1)], st[(SPI2, SPI_SR)]
     if st[(DMA1, S4CR)] & DMA_EN:
         return "the panel DMA stream is on"
     if cr1 & SPE:
         return "SPI2 is on (SPE 1)"
-    if sr & (RXP | RXPLVL | RXWNE):
+    if sr & RXFIFO and not hold_idle:
         return "SPI2's receive FIFO is not empty"
     if sr & SR_FLAGS & ~(EOT | TXTF):
         return "SPI2 has a flag set the read can't put back (SR %08x)" % sr
@@ -172,6 +178,8 @@ def check_ops(st, ops, spi=False):
         if op[0] == "r" and op[1] in READ_OK:
             continue
         if op[0] == "x" and spi and not op[2] & ~(MASRX | SPE | SSI | CSTART):
+            continue
+        if op[0] == "d" and spi and op[1] <= DRAIN_CAP and op[2] in (8, 16, 32):
             continue
         if op[0] == "w":
             a, v = op[1], op[2]
@@ -244,6 +252,17 @@ def restored(st, back):
             and back[2] >> CS & 1 == st[(GPIOD, ODR)] >> CS & 1 and back[3] == st[(GPIOD, MODER)])
 
 
+def rx_width(cfg1):
+    """The RXDR access for CFG1's frame size (DSIZE + 1 bits): 8, 16 or 32."""
+    n = (cfg1 & 31) + 1
+    return 8 if n <= 8 else 16 if n <= 16 else 32
+
+
+def drain_mask(width):
+    """SR's receive-FIFO bits for a frame size: RXPLVL counts frames of 16 bits or less only."""
+    return RXP | RXWNE | (RXPLVL if width < 32 else 0)
+
+
 def spi_read_ops(st, cmd, nwords, hold=False):
     """The command bit-banged, then SPI2 a half-duplex receiver on PI3 (its own line) for nwords
     32-bit frames: MASRX stops the clock while the receive FIFO is full, so the SWD reads set the
@@ -252,6 +271,11 @@ def spi_read_ops(st, cmd, nwords, hold=False):
     for p in OUR_PINS:
         out = field(out, p, 1)
     ops = [W(GPIOI + BSRR, rst(SCK) | rst(MOSI) | rst(DC)), W(GPIOI + MODER, out)]
+    if st[(SPI2, SPI_SR)] & RXFIFO:
+        # a held band (idle_guard): the stale words out first, in the saved frame size, SPI2 on
+        # with no CSTART (no clock) and off its pins, so none is read as a frame
+        ops += [W(SPI2 + SPI_CR1, st[(SPI2, SPI_CR1)] & SSI | SPE),
+                ("d", DRAIN_CAP, rx_width(st[(SPI2, SPI_CFG1)])), W(SPI2 + SPI_CR1, st[(SPI2, SPI_CR1)] & SSI)]
     if not hold:
         ops.append(W(GPIOD + BSRR, rst(CS)))
     ops += byte_ops(cmd) + [W(GPIOI + BSRR, set_(DC))]
@@ -265,6 +289,7 @@ def spi_read_ops(st, cmd, nwords, hold=False):
     # UTC: SR SUSP with 5 frames done): ("x", n, CR1) is a loop that reads SR, takes a frame on RXP,
     # and on SUSP clears it and sets CSTART again (OcdTcl: in Tcl inside openocd)
     ops += [("x", nwords, cr1 | CSTART), R(SPI2 + SPI_SR)]
+    ops.append(("d", DRAIN_CAP, 32))   # after SR (whole or not): a word left over isn't left in the FIFO (radio-342-2)
     ops += [W(SPI2 + SPI_CR1, st[(SPI2, SPI_CR1)] & SSI), W(GPIOI + MODER, out)]
     return ops if hold else ops + [W(GPIOD + BSRR, set_(CS))]
 
@@ -296,6 +321,8 @@ def differences(st, back_spi, back_pins):
     d = []
     for o, v in zip(SPI_BACK, back_spi):
         want = st[(SPI2, o)] & ~CSTART if o == SPI_CR1 else st[(SPI2, o)]
+        if o == SPI_SR and want & RXFIFO:
+            want &= ~(RXFIFO | DXP)     # a held band's stale words, drained (spi_read_ops)
         if v != want:
             d.append("SPI2 %s saved %08x written %s read back %08x" % (
                 SPI_NAMES[o], st[(SPI2, o)], "%08x" % want if o != SPI_SR else "(IFCR)", v))
@@ -454,7 +481,10 @@ def session(bus, kind, region=None, tries=None, wait=time.sleep, info=None, cloc
         t_halt = clock()
         bus.halt()
         st = read_state(bus)
-        why = idle_guard(st) if frame else guard(st)
+        if frame and hold is not None:   # the hold's idle word, read halted: still this band's request
+            why = idle_guard(st, bus.exec([R(hold + 4)])[0] == seq & M32)
+        else:
+            why = idle_guard(st) if frame else guard(st)
         if why is None:
             break
         seen[why] = seen.get(why, 0) + 1
@@ -575,6 +605,14 @@ def spi_loop_script(n, cr1):
                         SPI2 + SPI_CR1, cr1))
 
 
+def drain_script(cap, width):
+    """SPI2's receive FIFO emptied: RXDR read (width bits) while SR shows a frame, at most cap
+    reads; then SR, which OcdTcl.exec checks."""
+    return ("set _i 0; while {$_i < %d && ([lindex [read_memory 0x%08x 32 1] 0] & 0x%x)} "
+            "{ read_memory 0x%08x %d 1; incr _i }; lindex [read_memory 0x%08x 32 1] 0"
+            % (cap, SPI2 + SPI_SR, drain_mask(width), SPI2 + SPI_RXDR, width, SPI2 + SPI_SR))
+
+
 def parse_tcl(out, want):
     try:
         vals = [int(t, 0) for t in out.split()]
@@ -626,13 +664,18 @@ class OcdTcl:
     def exec(self, ops):
         vals, part = [], []
         for op in ops + [None]:
-            if part and (op is None or op[0] == "x" or len(part) == CHUNK):
+            if part and (op is None or op[0] in ("x", "d") or len(part) == CHUNK):
                 vals += parse_tcl(self.cmd(tcl_script(part)), sum(1 for o in part if o[0] == "r"))
                 part = []
             if op is None:
                 break
-            if op[0] != "x":
+            if op[0] not in ("x", "d"):
                 part.append(op)
+                continue
+            if op[0] == "d":
+                sr = parse_tcl(self.cmd(drain_script(op[1], op[2])), 1)[0]
+                if sr & drain_mask(op[2]):
+                    raise RunError("SPI2's receive FIFO not empty after %d reads (SR %08x)" % (op[1], sr))
                 continue
             for k in range(0, op[1], SPI_CHUNK):
                 m = min(SPI_CHUNK, op[1] - k)
