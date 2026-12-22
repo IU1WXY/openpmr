@@ -20,7 +20,7 @@
 
 ## 3. The stick image, twice (coordinator)
 
-- [ ] 3.0 Submodules checked out at the commits the tree records: `git submodule status` shows no line starting with `-`, `+` or `U` (`git submodule update --init`); `tools/build-twice.sh` refuses otherwise.
+- [ ] 3.0 Submodules checked out at the commits the tree records: `git submodule status` shows no line starting with `-`, `+` or `U` (`git -c protocol.file.allow=always submodule update --init`, as `docs/working.md` says); `tools/build-twice.sh` refuses otherwise.
 - [ ] 3.1 `tools/build-uhsdr.sh firmware-pmr171` (waits for the build lock; it cleans first). Rc 0, 0 errors, and the layout, eeprom, pin and SAI checks ok. Its warnings are at or below `tools/warnings-baseline`. The toolchain is pinned in `tools/toolchain.txt` (package versions and SHA-256 of the compiler, assembler, linker and library files); `tools/toolchain-check.sh` compares this machine with it and a difference fails the step. Tool: `tools/build-twice.sh $R` does 3.1 to 3.6 and writes `$R/build-twice.txt` with the toolchain check's result line, the toolchain line and both hashes; on a mismatch it lists the symbols and sections that differ.
 - [ ] 3.2 `python3 -I tools/make-update.py`, which writes `build/uhsdr/FW-NEW.bin` and refuses an image the bootloader would not start. Then `mkdir -p $R && cp build/uhsdr/FW-NEW.bin $R/FW-NEW.1.bin && sha256sum $R/FW-NEW.1.bin`.
 - [ ] 3.3 The same two commands again from nothing (`tools/build-uhsdr.sh firmware-pmr171`, `python3 -I tools/make-update.py`), copied to `$R/FW-NEW.2.bin`.

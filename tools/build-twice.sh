@@ -19,7 +19,7 @@ for f in FW-NEW.bin FW-NEW.1.bin FW-NEW.2.bin build-twice.txt; do [ ! -e "$r/$f"
 # Submodules (codec2, ft8_lib, js8call, monocypher) must be checked out at the commits the tree records:
 # a worktree or clone without them fails in build 1 (22 Dec 2026 rehearsal: monocypher.h not found).
 sub=$(git -C "$ROOT" submodule status 2>&1 | awk '/^[-+U]/{print $2}' | tr '\n' ' ')
-[ -z "$sub" ] || die "refused: submodules not checked out at the recorded commits: ${sub}(git submodule update --init)"
+[ -z "$sub" ] || die "refused: submodules not checked out at the recorded commits: ${sub}(git -c protocol.file.allow=always submodule update --init: docs/working.md)"
 mkdir -p -- "$r"
 rec="$r/build-twice.txt"
 cd "$ROOT" || exit 2
