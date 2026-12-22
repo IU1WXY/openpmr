@@ -48,10 +48,10 @@ function held(answerAt, access = 0) {
   const reconnect = async () => { const ok = await p.reconnect(); if (ok) s = { connected: true, access, askControl: async () => asked.push(1) }; return ok; };
   return { p, asked, o: { reconnect, open: () => !!(s && s.connected), session: () => s, now: p.now, sleep: p.sleep } };
 }
-test('rejoin: held control, the link lost: back by itself, control not asked (#95 review)', async () => {
+test('rejoin: held control, the link lost: back and control asked again', async () => {
   const h = held(2500);
-  assert.equal(await R.rejoin({ ...h.o, had: true, why: 'lost' }), 'back');
-  assert.equal(h.asked.length, 0);
+  assert.equal(await R.rejoin({ ...h.o, had: true, why: 'lost' }), 'asked');
+  assert.equal(h.asked.length, 1);
 });
 test('rejoin: no control held: back by itself, control not asked (app-replug)', async () => {
   const h = held(2500);
@@ -67,9 +67,9 @@ test('rejoin: the radio never back: gone, nothing asked', async () => {
   assert.equal(await R.rejoin({ ...h.o, had: true, why: 'lost', capMs: 3000 }), 'gone');
   assert.equal(h.asked.length, 0);
 });
-test('rejoin: control already given back by the radio: back, not asked', async () => {
+test('rejoin: control already given back by the radio: not asked twice', async () => {
   const h = held(2500, 2);
-  assert.equal(await R.rejoin({ ...h.o, had: true, why: 'lost' }), 'back');
+  assert.equal(await R.rejoin({ ...h.o, had: true, why: 'lost' }), 'asked');
   assert.equal(h.asked.length, 0);
 });
 
