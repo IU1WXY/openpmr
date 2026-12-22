@@ -2,7 +2,7 @@
 
 22 Dec 2026, branch `layout-11` from `origin/fix-store-v3` (#6, d2465950). Stacked on #6: by `docs/flash-design.md` § 4.2 it merges only into a release after R1. No radio, no merge of master (the brief names none; master has 17 commits #6 lacks).
 
-## What changed (6db0b0e7, labels in the commit after it)
+## What changed (6db0b0e7; app-sizes labels 266eceeb; run.py test expectations e536119c)
 
 1. Linker `arm-gcc-link_h7_pmr171.ld`: `rom2` 256k to 512k (sectors 8-11); comments.
 2. `basesw/ovi40-h7/Src/main.c` `MPU_Config` region 3: `SubRegionDisable` 0xF0 to 0, so 8-11 are cacheable and executable (bank2-code had left 10-11 off for this job).
@@ -26,7 +26,7 @@
 
 ## Tests on 6db0b0e7
 
-make-update 12/12; bank2 negtest 13/13; `test_fwwriter` 583 checks, 0 failed; `test_serupd` pass; `test_oproto` 0 failed (6 failed before vectors.json was written again); `test_chan_glue` 12/12; `test_flash_store` 50/50; pytest `test_oproto.py` and `test_fwupdate_cli.py` 56 passed (`test_cli_backup_skips...` failed until its backup size was taken from `fwupdate.APP_END`, still 1-9, not `UPD_END`); `node --test` oproto, serial-update, dfu, aprs, send: 95 pass. `tools/swd/test_run.py`: see below. None run on the base for comparison.
+make-update 12/12; bank2 negtest 13/13; `test_fwwriter` 583 checks, 0 failed; `test_serupd` pass; `test_oproto` 0 failed (6 failed before vectors.json was written again); `test_chan_glue` 12/12; `test_flash_store` 50/50; pytest `test_oproto.py` and `test_fwupdate_cli.py` 56 passed (`test_cli_backup_skips...` failed until its backup size was taken from `fwupdate.APP_END`, still 1-9, not `UPD_END`); `node --test` oproto, serial-update, dfu, aprs, send: 95 pass. `tools/swd/test_run.py` (verbose, stopped at the call budget, 06:26 UTC): 176 passed, 2 failed, the rest not run. The two (`test_verify_app_match_and_mismatch`: now sectors 1-11 differ; `test_reset_rows_send_only_their_own_commands`: its refused breakpoint at 0x08140000 is now inside the image, moved to 0x08180000) are fixed in e536119c, not run again. None run on the base for comparison.
 
 ## Not run
 
@@ -46,4 +46,4 @@ Firmware build: merge checks were running (06:12 UTC), and the rules hand it bac
 
 ## Next
 
-Test_run.py result, then the draft PR.
+Done: the code, its tests above, the draft PR. Left: the firmware build (command above) and `tools/swd/test_run.py` whole on e536119c, both in the merge-check queue's run; finding 1's bit and the web and CLI limits it allows; `restore-app` over 1-11; the design's job 6 docs.
