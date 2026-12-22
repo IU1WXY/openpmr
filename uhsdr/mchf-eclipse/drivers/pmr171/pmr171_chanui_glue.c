@@ -177,21 +177,21 @@ static void vfo_snap(void)
     vfo_own.digi_lsb = ts.digi_lsb;      /* memory and set_split's slot, the other VFO's on the VFO's band */
     vfo_own.band = (uint8_t)ts.band->band_mode;
     vfo_own.ov = is_vfo_b() ? VFO_A : VFO_B;
-    memcpy(vfo_own.fmem, ts.filter_path_mem, sizeof vfo_own.fmem);
+    for (unsigned m = 0; m < FILTER_MODE_MAX; m++) for (unsigned i = 0; i < FILTER_PATH_MEM_MAX; i++) vfo_own.fmem[m][i] = ts.filter_path_mem[m][i];   /* ts is volatile */
 }
 
 /* recall-keyed-13 (review-260h 3): the VFO's mode back whole: its filter paths, DIGI codec and side. A DIGI codec the
  * channel started is stopped under its own mode first, then the VFO's digital mode set before its mode starts it */
 static void own_mode(void)
 {
-    memcpy(ts.filter_path_mem, vfo_own.fmem, sizeof vfo_own.fmem);   /* the chain takes the VFO's path for the mode */
+    for (unsigned m = 0; m < FILTER_MODE_MAX; m++) for (unsigned i = 0; i < FILTER_PATH_MEM_MAX; i++) ts.filter_path_mem[m][i] = vfo_own.fmem[m][i];   /* the chain takes the VFO's path */
     if (ts.dmod_mode == DEMOD_DIGI && (vfo_own.dmod != DEMOD_DIGI || ts.digital_mode != vfo_own.digital))
         set_mode(vfo_own.dmod == DEMOD_DIGI ? DEMOD_USB : vfo_own.dmod, vfo_own.cw_lsb);
     ts.digital_mode = vfo_own.digital;
     ts.digi_lsb = vfo_own.digi_lsb;
     set_mode(vfo_own.dmod, vfo_own.cw_lsb);
     set_filter_path(vfo_own.filter);
-    memcpy(ts.filter_path_mem, vfo_own.fmem, sizeof vfo_own.fmem);
+    for (unsigned m = 0; m < FILTER_MODE_MAX; m++) for (unsigned i = 0; i < FILTER_PATH_MEM_MAX; i++) ts.filter_path_mem[m][i] = vfo_own.fmem[m][i];
 }
 
 /* recall-keyed-8: every transition writes the request, set last; nothing but apply_named sets the radio from it */
