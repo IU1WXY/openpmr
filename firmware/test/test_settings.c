@@ -678,8 +678,8 @@ static void test_rownext(void)
     }
 }
 
-/* mode-rows (the owner's Q108 and Q111, 22 Dec 2026): SAM on Mode on no page of the PMR-171 (nothing there offers
-   SAM), its bit kept; fm-recall (the owner's Q114): FM on Mode on no page either, its bit kept (channel recall
+/* mode-rows (the owner's Q108 and Q111, 22 Dec 2026): SAM on Mode on no page of the PMR-171 (SAM is reached by
+   holding MODE in AM, which doesn't read it), its bit kept; fm-recall (the owner's Q114): FM on Mode on no page either, its bit kept (channel recall
    into FM no longer reads it); AM on Mode on in a fresh store */
 static void test_moderows(void)
 {
