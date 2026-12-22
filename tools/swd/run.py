@@ -262,7 +262,7 @@ STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 
 FLASH_ROWS = ("verify-app", "verify-store", "save-store", "flash-state",
               "verify-protected", "store-check", "settings-read") + WRITE_ROWS     # need RDP level 0
 RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore", "core-state",
-              "store-fault")  # need --reset, level 0
+              "store-fault", "reset-run")  # need --reset, level 0
 # save-store --span: (start, length, file, words, temporary name)
 SPANS = {"14": (0x08000000 + 14 * 0x20000, 0x20000, "sector14.bin", "sector 14", "s14"),
          "10-13": (STORE_LO, STORE_W_HI - STORE_LO, "sectors10-13.bin", "sectors 10-13", "s10-13")}
@@ -369,8 +369,10 @@ def store_fault_cmds(stop, entry):
             "rbp 0x%08x" % entry, "resume", "shutdown"]
 
 
+RESET_RUN_CMDS = ["init", "reset run", "shutdown"]   # reset-run: tools/usbctl's L5 and its last TX backstop
 RESET_ALLOWED = {
     "store-fault": {c for c in store_fault_cmds(APP_LO, APP_LO) if not c.startswith(("bp ", "rbp "))},
+    "reset-run": set(RESET_RUN_CMDS),
     "dtcm-reset": set(dtcm_cmds()) | {c for c in dtcm_cmds(APP_LO)
                                       if not c.startswith(("bp ", "rbp "))},
     "iwdg-reset": set(iwdg_cmds(False)) | set(iwdg_cmds(True)),
@@ -2235,6 +2237,8 @@ def prepare(args, tmp, dry_run):
                 raise Refused("%s at 0x%08x is not in sectors 1-9" % (n, a))
         ctx.update(sf_sym=name, stop=stop, entry=entry)
         return store_fault_cmds(stop, entry), ctx
+    if row == "reset-run":
+        return list(RESET_RUN_CMDS), ctx
     if row == "core-state":
         ctx["syms"] = elf_symbols(args.elf) if args.elf else None
         ctx["tick"] = ctx["syms"].get("uwTick", (None,))[0] if ctx["syms"] else None
@@ -4001,7 +4005,13 @@ def run_core(rec, cmds, ctx):
     return 0, s
 
 
-RESET_RUNS = {"dtcm-reset": run_dtcm, "iwdg-reset": run_iwdg, "fault-ignore": run_fault}
+def run_reset_run(rec):
+    """`reset run` and nothing else: the core restarts from flash as at power-on."""
+    reset_pass("reset-run", RESET_RUN_CMDS, rec, "pass 1", "reset")
+    return 0, ["reset-run: reset run sent; the radio restarts"]
+
+
+RESET_RUNS = {"dtcm-reset": run_dtcm, "iwdg-reset": run_iwdg, "fault-ignore": run_fault, "reset-run": run_reset_run}
 
 
 def write_before(row, rec):
