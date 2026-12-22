@@ -455,6 +455,11 @@ static uint8_t level_for(uint32_t hz)
  * then tun_start once they're idle); else the refusal's text.  firmware/test/test_tune_glue.c cuts this out. */
 static const char *start_tune(uint32_t hz)
 {
+    if (Pmr171ChanUi_Scanning())   /* review-260b 1: the tune would key on the scan's channel, a priority look's too */
+        return "Tune: stop the scan first";
+    if (Pmr171ChanUi_KeyUpWait())  /* review-260f 6: a channel, frequency or mode change not applied yet: the relays
+                                    * would move for the old frequency and the match be saved for it */
+        return "Tune: busy, try again";
     const tun_result_t r = tun_start_check(&tn, hz);
     if (r != TUN_RES_NONE) {
         end_res = r;
