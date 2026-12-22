@@ -5,6 +5,9 @@
  * Sending (js8_run): JS8_SEND's messages and, when set, the automatic replies, each key-up through the
  * TX check as FT8's; the TX audio and PTT hold go through the FT8 glue. Each slot's frames go to the links as JS8_LIST,
  * each joined message as JS8_MSG; a TX in a slot drops it (js8_cut), as FT8's fx_cut.
+ * While the automatic replies are on, a trip (any protection or the TX timer), a refused key-up, or a
+ * JS8 send ended by a refusal or TX dropping turns them off: none is sent until the link turns them
+ * on again (JS8_SEND action 4), and the JS8 screen's bottom line says why until then.
  *
  * Licence: GNU GPLv3 */
 #include <stdio.h>
@@ -13,6 +16,11 @@
 #ifndef PMR171_RX_ONLY
 #include "radio_management.h"
 #include "audio_driver.h"
+#include "txrefuse.h"
+#include "pmr171_txprotect_glue.h"   /* the trip count: a trip turns the automatic replies off */
+#include "pmr171_txrefuse_glue.h"    /* the refusal count */
+static uint32_t ar_trip_at, ar_txr_at;     /* the counts when the automatic replies were turned on */
+static uint8_t ar_off, ar_why, ar_ref, ar_prev;   /* turned off by a stop: its txr_reason_t, refused; RUN.run at the last check */
 #endif
 #include "arena.h"
 #include "js8.h"
@@ -291,6 +299,7 @@ uint8_t Pmr171Js8_TablePart(uint8_t table, int *at, uint8_t *rows, size_t cap, u
 }
 
 #ifdef PMR171_RX_ONLY
+const char *Pmr171Js8_AutoStop(void) { return NULL; }
 bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char **text, bool *autoreply)
 {
     (void)run; (void)frame; (void)frames; (void)text; (void)autoreply;
@@ -325,6 +334,7 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
         if (value > OPROTO_JS8_AUTO_MAX) return OPE_BAD_VALUE;
         auto_bits = (uint8_t)value;
         auto_port = port;
+        if (value) { ar_off = 0; ar_trip_at = pmr171_txpr_trip_count; ar_txr_at = pmr171_txr_count; }
         st.set.autoreply = auto_bits;
         return 0;
     }
@@ -345,8 +355,25 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
 
 /* a reply js8_station_heard made: only while the setting is on, the link that set it holds control, the operator's
  * watchdog has time left and nothing sends; the same start, TX check and stops as the link's, never queued or retried */
+/* a trip or a refusal since they were turned on, or a JS8 send refused or dropped: the automatic replies off */
+static void ar_check(void)
+{
+    const uint8_t was = ar_prev;
+    ar_prev = RUN.run;
+    if (!auto_bits) return;
+    const bool trip = pmr171_txpr_trip_count != ar_trip_at, ref = pmr171_txr_count != ar_txr_at;
+    const bool drop = was != JS8R_IDLE && RUN.run == JS8R_IDLE && (RUN.stop == JS8R_S_REFUSED || RUN.stop == JS8R_S_ENDED);
+    if (!trip && !ref && !drop) return;
+    ar_why = (uint8_t)(trip ? txr_from_txpr((txpr_reason_t)pmr171_txpr_trip_last) : ref ? (txr_reason_t)pmr171_txr_last : TXR_NONE);
+    ar_ref = !trip && (ref || RUN.stop == JS8R_S_REFUSED);
+    ar_off = 1;
+    auto_bits = 0;
+    st.set.autoreply = 0;
+}
+
 static void auto_reply(const char *reply, uint32_t now)
 {
+    ar_check();
     if (!auto_bits || RUN.run != JS8R_IDLE || !usb_dig() || !Pmr171Oproto_InControl(auto_port)
         || now - op_ms >= (uint32_t)pmr171_ft8_wd * 60000u) return;
     char call[12], grid[5];
@@ -378,6 +405,13 @@ uint32_t Pmr171Js8_TxFill(float *out, uint32_t n)
     return got;
 }
 
+const char *Pmr171Js8_AutoStop(void)
+{
+    if (!ar_off) return NULL;
+    const char *t = txr_text((txr_reason_t)ar_why);
+    return t[0] ? t : ar_ref ? "TX refused" : "TX dropped";
+}
+
 bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char **text, bool *autoreply)
 {
     if (RUN.run == JS8R_IDLE || !RUN.n) return false;
@@ -392,6 +426,7 @@ bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char 
 /* as the FT8 glue's send_tick: the key-up asked through the TX check, the samples at the TX path's rate */
 void Pmr171Js8_SendTick(uint32_t now, int64_t off)
 {
+    ar_check();
     if (RUN.run != JS8R_IDLE && (!usb_dig() || RUN.sub != sub || (ts.dmod_mode == DEMOD_LSB) != run_lsb)) js8_run_stop(&RUN, JS8R_S_MODE);
     const uint8_t o = Pmr171Ft8_Others();
     const struct js8_run_in in = {

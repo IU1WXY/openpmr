@@ -28,6 +28,9 @@ uint8_t Pmr171Js8_TablePart(uint8_t table, int *at, uint8_t *rows, size_t cap, u
 /* the screen's TX mark: true while a message sends (run enum js8r_run, frame n of m from 1, the text on the air,
  * auto an automatic reply); false when idle and always on a receive-only image */
 bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char **text, bool *autoreply);
+/* trip-beacons: why a trip or a refusal turned the automatic replies off (the refusal's text), until the
+ * link turns them on again; NULL otherwise and on a receive-only image */
+const char *Pmr171Js8_AutoStop(void);
 #ifndef PMR171_RX_ONLY
 struct oproto_msg;
 int  Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, uint16_t n);   /* JS8_SEND: 0 or a code */

@@ -16,6 +16,9 @@ static uint8_t pushed[OPROTO_PACKET_MAX];
 static uint16_t pushed_n;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
+volatile uint32_t pmr171_txpr_trip_count, pmr171_txr_count;   /* trip-beacons: the protection's trips and the refusals noted */
+volatile uint8_t pmr171_txpr_trip_last, pmr171_txr_last;
+static int refuse_next __attribute__((unused));   /* the next key-up refused by the TX check, noted as SwitchTxRx does */
 uint32_t HAL_GetTick(void) { return now_ms; }
 bool RadioManagement_IsTxDisabled(void) { return ts.tx_disable != 0; }
 void RadioManagement_Request_TxOn(void)
@@ -24,6 +27,7 @@ void RadioManagement_Request_TxOn(void)
 #ifdef PMR171_RX_ONLY
     refused++;
 #else
+    if (refuse_next) { refuse_next = 0; pmr171_txr_last = TXR_TX_LOCK; pmr171_txr_count++; return; }
     ts.ptt_req = true;
 #endif
 }
@@ -150,6 +154,14 @@ int main(void)
     pass(30000);
     CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "refused: not retried");
     ts.tx_disable = 0;
+    /* trip-beacons: the refusal turned APRS BEACON off and says why; nothing more until it's turned on again */
+    CHECK(pmr171_aprs_int == 0 && Pmr171Aprs_BeaconStop() && strcmp(Pmr171Aprs_BeaconStop(), "TX refused") == 0,
+          "refused: the beacon off, told (%s)", Pmr171Aprs_BeaconStop() ? Pmr171Aprs_BeaconStop() : "-");
+    pass(61000);
+    CHECK(requests == r0, "refused: nothing at the next interval with TX back");
+    pmr171_aprs_int = 1;
+    pass(10);
+    CHECK(Pmr171Aprs_BeaconStop() == NULL, "on again: the note goes");
 
     /* a trip mid-send */
     CHECK(until_keyed(61000), "keyed again on the next turn");
@@ -157,6 +169,9 @@ int main(void)
     const int o0 = offs;
     pass(20);
     CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_ENDED && offs == o0, "a trip ends it (stop %u)", last_stop);
+    CHECK(pmr171_aprs_int == 0 && Pmr171Aprs_BeaconStop() && strcmp(Pmr171Aprs_BeaconStop(), "TX dropped") == 0,
+          "TX dropped under it: the beacon off, told");
+    pmr171_aprs_int = 1;                        /* the operator turns it on again */
 
     /* the mode changed, the beacon turned off, another's key: each ends it at once */
     CHECK(until_keyed(61000), "keyed again");
@@ -408,6 +423,41 @@ int main(void)
     kiss_run(want, (uint16_t)wn, 10000);
     CHECK(last_stop == APRS_S_HOLD, "hold: the cap follows the TOT");
     tot_ms = KISS_HOLD_NO_TOT_MS;
+
+    /* trip-beacons: a trip at a beacon (1 min) turns it off: no key-up for two intervals; a refused key-up the
+     * same; turned on again, the next goes through the whole chain: asked, keyed, the frame on the air, pushed */
+    pmr171_kiss_tnc = 0;
+    pmr171_aprs_int = 0;
+    pass(20);
+    pmr171_aprs_int = 1;
+    CHECK(until_keyed(61000) && why == W_BEACON, "trip: a beacon keyed");
+    pmr171_txpr_trip_last = TXPR_VSWR_HIGH;
+    pmr171_txpr_trip_count++;
+    ts.txrx_mode = TRX_MODE_RX;                   /* the protection takes TX down */
+    pass(20);
+    const char *ws = txr_text(txr_from_txpr(TXPR_VSWR_HIGH));
+    CHECK(!Pmr171Aprs_Holding() && pmr171_aprs_int == 0 && ws[0] && Pmr171Aprs_BeaconStop()
+          && strcmp(Pmr171Aprs_BeaconStop(), ws) == 0, "trip: the beacon off, told why (%s)", Pmr171Aprs_BeaconStop() ? Pmr171Aprs_BeaconStop() : "-");
+    const int rtb = requests;
+    pass(130000);
+    CHECK(requests == rtb && ts.txrx_mode == TRX_MODE_RX, "trip: no key-up asked in 130 s (%d)", requests - rtb);
+    pmr171_aprs_int = 1;
+    refuse_next = 1;
+    for (int t = 0; t < 31000 && requests == rtb; t += 10) pass(10);
+    pass(20);
+    CHECK(requests == rtb + 1 && last_stop == APRS_S_REFUSED && pmr171_aprs_int == 0 && Pmr171Aprs_BeaconStop()
+          && strcmp(Pmr171Aprs_BeaconStop(), txr_text(TXR_TX_LOCK)) == 0, "refused key-up: the beacon off, told why");
+    pass(130000);
+    CHECK(requests == rtb + 1 && ts.txrx_mode == TRX_MODE_RX, "refused: no key-up asked in 130 s (%d)", requests - rtb - 1);
+    pmr171_aprs_int = 1;
+    fresh();
+    const int rtb2 = requests, ptb = pushes;
+    CHECK(until_keyed(31000) && why == W_BEACON && requests == rtb2 + 1 && Pmr171Aprs_BeaconStop() == NULL, "on again: keyed");
+    pass(1500);
+    CHECK(pushes == ptb + 1 && heard_n == wn && memcmp(heard, want, wn) == 0 && last_stop == APRS_S_DONE
+          && ts.txrx_mode == TRX_MODE_RX, "on again: the frame on the air and pushed");
+    CHECK(until_keyed(61000) && requests == rtb2 + 2, "on again: the next at its interval");
+    pass(1500);
 #endif
     printf("test_aprs_glue: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

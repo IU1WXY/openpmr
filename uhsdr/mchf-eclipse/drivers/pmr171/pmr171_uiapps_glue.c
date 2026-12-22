@@ -1627,6 +1627,7 @@ static void aprs_body(void)
     else
     {
         aa_beacon_text(ap.beacon_min, ap.beacon_sent, ap.beacon_ago, t, sizeof t);
+        if (ap.beacon_stop && !ap.beacon_min) snprintf(t, sizeof t, "Beacon off: %s", ap.beacon_stop);
         if (un) snprintf(u, sizeof u, "%u new msg%s", un, un == 1u ? "" : "s");
         else snprintf(u, sizeof u, "%u heard", (unsigned)s.aprs_n);
         ap_line(AP_TOP, t, dim, u, un ? amb : dim, bg);

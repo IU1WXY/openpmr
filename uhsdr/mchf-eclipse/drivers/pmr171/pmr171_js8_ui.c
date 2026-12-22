@@ -277,6 +277,14 @@ void Pmr171Js8Ui_Line(void)
         (void)text(x, 220, on_air, col(c->fg), col(c->panel), F11B, 0, W - 4 - x);
         return;
     }
+    const char *ao = Pmr171Js8_AutoStop();
+    if (ao)   /* a trip or a refusal turned the automatic replies off: why, until the link turns them on */
+    {
+        char b[48];
+        snprintf(b, sizeof b, "Auto reply off: %s", ao);
+        (void)text(4, 220, b, col(c->amb), col(c->panel), F11B, 0, W - 8);
+        return;
+    }
     if (sel_full[0])   /* the selected row, clipped in the list: its text in full, ending in a clip mark if longer still */
     {
         clip(4, 220, sel_full, col(c->fg), col(c->panel), F11B, W - 8);
