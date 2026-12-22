@@ -20,18 +20,11 @@ Brief: `steps-30.md` (21 Dec 2026). Branch `steps-30`, from master `55747a5f`. N
 - Tune power goes to 30 too (its list is indexed by level, so it had to change), drawn red above 25.
 - The watts table (`pwrtab`, "Point step") stays 1-25: its points and the watts mode end at the stock's top, so the watts mode never picks a step above 25. The meter's watts reading does not depend on the step.
 - Variants A 0, 1 and 3 and up hold at 25 (above). Any band on A 2 whose row is 100 or more is already at the 0.55 cap at step 25, so 26-30 add nothing there; whether this radio's rows are under 100 is not known here.
-
-## Protections at 26-30
-
-The SWR trip, the watt protection, the PA temperature limit and its fold-back, the TX timer, TX lock and TX range read no step (the fold-back goes to `RadioManagement_PowerLevelMin()`, now level 29, step 1). New host test `test_step30`: step 30 folds back to step 1 and returns, and the SWR trip and the watt protection trip at step 30. The watt protection's default is 25 W; step 25 on 40 m read about 24 W at the sitting, so steps above 25 there may trip it until the user raises the limit (not measured).
+- Protections at 26-30: the SWR trip, the watt protection, the PA temperature limit and its fold-back, the TX timer, TX lock and TX range read no step (the fold-back goes to `RadioManagement_PowerLevelMin()`, now level 29, step 1). New host test `test_step30`: step 30 folds back to step 1 and returns, and the SWR trip and the watt protection trip at step 30. The watt protection's default is 25 W; step 25 on 40 m read about 24 W at the sitting, so steps above 25 there may trip it until the user raises the limit (not measured).
 
 ## Tests (host, on `2ac51342`)
 
 test_txprotect ok (0 failed), test_eepromcal ok, test_mainview 0 failed, test_txcarrier ok, test_settings 6433349 checks 0 failed, test_uikeys 11143 checks 0 failed, test_cat passed, test_oproto 0 failed, test_pwrtab ok, test_chanui 0 failed, test_vupower ok, test_setstate_glue ok, test_tune_glue 0 failed, test_txc_glue ok. The new checks were not run against the base commit, so whether each failed before the change is not checked. No full suite (merge-check queue).
-
-Firmware build: ok, see Build below.
-
-## Build
 
 `tools/build-uhsdr.sh firmware-pmr171` on `2ac51342`, 02:07-02:23 UTC (13 min waiting on a merge check's lock): rc=0, 129 s, 36 warnings, 0 errors; flash guard 59 checks 0 failed, layout ok (bank 1 98136 B free), legacy, EEPROM, pins, NOR and bool order checks ok. Warnings not compared with the base.
 
@@ -69,22 +62,17 @@ Name steps 1-25 (by a search for "1-25", not read through): `docs/manual/03-keys
   build before). `TXC_FMPL_TOP` stays 30, the store's bound; test_txcarrier asserts it equals `EEPROMCAL_STEPS_TOP`.
 - On a9cb22e2: 10 touched host tests 0 failed, web 350 of 350; build rc=0, 0 errors, bank 1 85780 B free.
 
-## Fix round 3 (steps-30-fix-3, Aram's review of d8396bb7, points 1-3)
+## Fix round 3 (steps-30-fix-3, Aram's review of d8396bb7, points 1-3; all in 408e6dd3)
 
-- 1 (408e6dd3): the drive holds to the mode's top. `eepromcal_step_in_effect(step, model, range, variant, fm)` is
-  `eepromcal_hfp_step_v` held to `eepromcal_step_top(.., fm)`; `Pmr171EepromCal_StepInEffect(step, fm)` uses it, and
-  `SetPowerLevel` passes `ts.dmod_mode == DEMOD_FM`, so FM at a kept 26-30 drives at 25 from a mode switch, a channel,
-  CAT, the link or the bulk edit (the key-up calls `SetPowerLevel` again). The saved step is kept.
-- 2 (408e6dd3): `rfp_board_steps_model`: an own-risk radio (a saved model 0-7 other than 6) takes its saved model's
-  steps, so every model but the PMR-171 stays at 25 (the Q900 row, or the family's for the TBR-119, whose id is not
-  known); a yes-PMR-171 answer keeps the board's 30. Its tables stay the PMR-171 row's.
-- 3 (408e6dd3): a failed or out-of-range read of `EEPROM_TX_POWER_LEVEL` loads `TXPR_LEVEL_NOT_READ` (0xFF), which
-  `txpr_level_held` makes step 1 (UHSDR's level 2 when not in steps). A fresh store stays step 5.
-- Tests (f573e299, head's behaviour, then 408e6dd3): test_eepromcal 6 failed then 0, test_board 7 then 0,
-  test_txprotect 2 then 0 (step 28; 23 from a 1-25 store). On 408e6dd3 also test_chanui, test_txcarrier, test_txc_glue,
-  test_oproto, test_mainview and the 17 other tests that link eepromcal, txprotect or rfp_board: 0 failed. Web not
-  changed. Panelsim not built (its stub's signature changed). Points 4-8 of the review: not in this round.
-- Build on 408e6dd3: `tools/build-uhsdr.sh firmware-pmr171` rc=0, 162 s, 36 warnings, 0 errors; flash guard 59 checks 0 failed; layout ok, bank 1 85604 B free; bool order check 0 failing.
+- 1: the drive holds to the mode's top: `eepromcal_step_in_effect(.., fm)` is `eepromcal_hfp_step_v` held to
+  `eepromcal_step_top(.., fm)`; `SetPowerLevel` passes `ts.dmod_mode == DEMOD_FM` (and runs again at each key-up), so
+  FM at a kept 26-30 (mode switch, channel, CAT, link, bulk edit) drives at 25. The saved step is kept.
+- 2: `rfp_board_steps_model`: an own-risk radio (saved model 0-7 but 6) takes its saved model's steps, 25 (the Q900
+  row, or the family's for the TBR-119, id not known); a yes-PMR-171 keeps 30. Its tables stay the PMR-171 row's.
+- 3: a failed or out-of-range `EEPROM_TX_POWER_LEVEL` read loads `TXPR_LEVEL_NOT_READ` (0xFF): step 1 (`txpr_level_held`).
+- Tests: on f573e299 (head's behaviour) test_eepromcal 6, test_board 7, test_txprotect 2 failed; on 408e6dd3 those, the
+  brief's five and 17 more that link eepromcal, txprotect or rfp_board: 0 failed. Web unchanged; panelsim not built.
+- Build on 408e6dd3: `tools/build-uhsdr.sh firmware-pmr171` rc=0, 162 s, 36 warnings, 0 errors; flash guard 59 checks 0 failed; layout ok, bank 1 85604 B free; bool order check 0 failing. Review points 4-8: not in this round.
 
 ## Next
 
