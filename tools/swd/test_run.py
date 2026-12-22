@@ -618,6 +618,12 @@ def test_heartbeat_fault_and_stopped(rig):
     assert p.returncode == 3 and "no magic (0xffffffff)" in p.stdout
 
 
+def test_heartbeat_stall_named(rig):
+    hb(rig, **{"0x20000010": 0xFA17FA17, "0x20000014": 0x08020ABC, "0x20000028": 15, "0x20000008": 7})
+    p = rig.run("heartbeat")
+    assert "exception 15 SysTick: the stall guard, a keyed main loop held up (issue #152)" in p.stdout, p.stdout
+
+
 def test_gpio_label_and_decode(rig):
     assert "needs --label" in rig.run("gpio").stdout
     assert "label must be" in rig.run("gpio", "--label", "R X").stdout
@@ -3541,3 +3547,62 @@ def test_probe_type_jlink_verify_app(rig):
     rig.flash.write_bytes(pattern(0))
     p = rig.run("verify-app", "--probe-type", "jlink")
     assert p.returncode == 0 and "sectors 1-9 match the backup" in p.stdout, p.stdout
+
+
+# relay-start: the normal image's tuner relay start-up and rly.failed, read only
+RSTART_NM = ["24001000 00000020 B pmr171_expanders", "24001020 00000028 b rly.lto_priv.0"]
+RSTART_RD = ["mdw 0x24001000 8", "mdw 0x24001020 10"]
+
+
+def rstart_rig(rig, lines=RSTART_NM, started=0xFF, rset=1, failed=0, tries=0):
+    nm = rig.bindir / "arm-none-eabi-nm"
+    nm.write_text("#!/bin/sh\necho '08020000 T Reset_Handler'\n" + "".join("echo %s\n" % shlex.quote(x) for x in lines))
+    nm.chmod(0o755)
+    exps = [0x24000100, 0, 0, 0x4400 << 16, 0x0803 << 16 | 0x5ABF, started, 0, rset]   # expander_t, 32 bytes
+    rly = [0x0000B, 0x0000B, 0xFFFFF, 0, 40, 0, 0xFFFF, 0x0000B, tries | failed << 8, 0x08040000]   # tun_rly_t, 40 bytes
+    rig.mem["words"].update({"0x%08x" % (0x24001000 + 4 * i): v for i, v in enumerate(exps)})
+    rig.mem["words"].update({"0x%08x" % (0x24001020 + 4 * i): v for i, v in enumerate(rly)})
+    return str(make_elf(rig.tmp / "rx.elf", [(0x08020000, b"\x01" * 100)]))
+
+
+def test_relay_start_reads_only_and_passes(rig):
+    elf = rstart_rig(rig)
+    p = rig.run("relay-start", elf)
+    assert p.returncode == 0, p.stdout
+    assert rig.calls()[1] == ["init"] + RSTART_RD + ["sleep 1000"] + RSTART_RD + ["shutdown"]
+    for line in ("relay-start: expanders started 0xff, relays_set 1",
+                 "relays: known 0x000fffff, rly.tries 0, rly.failed 0 (TUN_RLY_OK)",
+                 "the relay start-up ran to its end and rly.failed is clear: as expected"):
+        assert line in p.stdout, (line, p.stdout)
+
+
+def test_relay_start_not_finished_fails(rig):
+    for started, rset in ((0xFF, 0), (0x9F, 1)):                 # no whole sequence; rows 5 and 6 not started
+        elf = rstart_rig(rig, started=started, rset=rset)
+        p = rig.run("relay-start", elf)
+        assert p.returncode == 3, p.stdout
+        assert "the relay start-up did not run to its end (relays_set %d" % rset in p.stdout, p.stdout
+        assert "as expected" not in p.stdout, p.stdout
+
+
+def test_relay_start_failed_set_fails(rig):
+    elf = rstart_rig(rig, failed=2, tries=3)
+    p = rig.run("relay-start", elf)
+    assert p.returncode == 3, p.stdout
+    assert "rly.tries 3, rly.failed 2" in p.stdout, p.stdout
+    assert "rly.failed is 2 (TUN_RLY_DEAD, stopped for good): the planner gave up" in p.stdout, p.stdout
+    assert "did not run to its end" not in p.stdout, p.stdout
+
+
+def test_relay_start_symbol_missing_or_old_refused(rig):
+    assert "relay-start needs an ELF file" in rig.run("relay-start").stdout
+    for lines, want in (([RSTART_NM[0]], "no rly symbol"),
+                        ([RSTART_NM[1]], "no pmr171_expanders symbol"),
+                        (["24001000 0000001c B pmr171_expanders", RSTART_NM[1]],
+                         "pmr171_expanders is 28 bytes in"),
+                        (RSTART_NM + ["24001100 00000028 b rly.lto_priv.1"], "lists rly 2 times")):
+        elf = rstart_rig(rig, lines=lines)
+        n = len(rig.calls())
+        p = rig.run("relay-start", elf)
+        assert p.returncode == 2 and want in p.stdout, (want, p.stdout)
+        assert len(rig.calls()) <= n + 1 and "mdw" not in str(rig.calls()[n + 1:]), rig.calls()[n:]

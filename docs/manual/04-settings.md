@@ -71,7 +71,7 @@ Most rows here are amber: refused while transmitting. VOX, the TX compressor and
 | TX range | filters, regional, wide open | filters |
 | Region | not set, IARU 1, 2, 3, Canada, United States | not set |
 | TX timer | off, 40-60 s | 60 s |
-| Watt protection | 1-50 W, one limit for every band, always on; VHF and UHF stop at 6 W at most | 25 W |
+| Watt protection | 1-50 W, one limit for every band, always on; VHF and UHF stop at 6 W at most | 20 W |
 | PA temp limit | 40-70 °C | 70 |
 | Power meter scale | 50-5000 % | 100 |
 | SWR trip | 2-10, never off | 3 |
