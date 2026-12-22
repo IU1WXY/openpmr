@@ -1,41 +1,52 @@
 # flash-quick: flash room without a behaviour change
 
-Brief `flash-quick` (22 Dec 2026). Branch `flash-quick` from `origin/batch-1` (9ed1161f). Commits: b04cff64 (13 more files at -Os), a96f0aef (`pmr171_fm_glue.c` back to -O2).
+Brief `flash-quick` (22 Dec 2026). Branch `flash-quick` from `origin/batch-1` (9ed1161f). Commits: b04cff64 (13 more files at -Os), a96f0aef (`pmr171_fm_glue.c` back to -O2), then fix-296 (review-296's findings): six more files back to -O2, so 7 files stay at -Os.
 
-## Result: 11 KB, not the 40 KB asked for
+## Result: not known for the head; 11 KB on b04cff64, less now
 | Region | Before | After (b04cff64) | Back |
 |---|---|---|---|
 | Bank 1 used / free | 833,348 / 84,156 B | 822,096 / 95,408 B | 11,252 B |
 | Sectors 8-9 used / free | 260,899 / 1,245 B | 260,791 / 1,353 B | 108 B |
-- Before: the build of check-287 (c41c1df2, 05:09 UTC). Its tree differs from 9ed1161f only in `app/`, `web/` and docs (12 files), none of which feed the image. The layout check run again on its ELF gives the figures above.
-- After: `tools/build-uhsdr.sh firmware-pmr171` on b04cff64 (05:40 UTC): rc=0, 36 warnings, 0 errors; flash guard 59 of 59; layout, legacy, eeprom, nor, pins and SAI checks ok.
-- a96f0aef is not built. Its build waited on a merge check that started during it, and was stopped (the brief: don't wait). In b04cff64, `pmr171_fm_glue.c` gave 1,032 B of the 11,200 B code saving; a96f0aef's own figure is not known until it is built.
+- Before: the build of check-287 (c41c1df2), whose image sources match 9ed1161f. After: `tools/build-uhsdr.sh firmware-pmr171` on b04cff64: rc=0, flash guard 59 of 59, layout, legacy, eeprom, nor, pins and SAI checks ok.
+- Neither a96f0aef nor the fix-296 head has been built by this job. The head's firmware build is queued (`fw flash-quick ...` in the coordinator's build queue); its layout lines are not known yet. The coordinator's chain build `fc-b4q` (41085052: #296's a96f0aef first, then batches 2-4) passed layout with 72,660 B free in bank 1.
+- In the b04cff64 build, the six files fix-296 puts back at -O2 gave 5,138 B of the code saving and `fm_glue` 1,032 B (per file, own functions only). What the 7 left give with LTO's cross-file inlining is not known until the head is built.
 
 ## What changed
-- `uhsdr/mchf-eclipse/Makefile`: #64's lists gain `js8/js8_msg`, `sat/sat`, `sat/sat_look`, `chanstore`, `memmap`, `t9`, `btmod`, `mainview`, and `pmr171_js8_ui`, `wspr_ui`, `sat_glue`, `chan_glue`, `modekey_glue`. Their code: 40,916 B before, 30,748 B after (b04cff64 build, `fm_glue` left out of both figures).
-- How they were picked: none has a function reached from an interrupt handler by direct calls (the layout check's walk, done over the whole ELF), none is TX switching, TX protection, DSP or audio, and a search of each for TX and PTT calls found only `Ptt_Presses` (in `fm_glue`).
-- Left at -O2, with their code in bank 1: `pmr171_ft817.c` 3,568 B (the USB receive callback calls `CatDriver_InterfaceBufferAddData`); `acall_glue` 5,774 B (`stop` reached from an interrupt); `ui_configuration.c` 2,036 B (calls `Pmr171TxPolicy_BandFollow`); `fwupdate_glue` 3,240 B (the update path); `main.c` 10,904 B (start-up and the main loop); `scope_glue` 5,240 B (drawn every frame); `eepromcal_glue` 2,428 B (TX power calibration); the FT8, decoder, tuner, JS8, keyer, CW text and APRS glue (they key TX).
-- No unused UHSDR code was found to drop: LTO and `--gc-sections` already leave UHSDR's menu code out. No fonts are in bank 1; its objects over 1,500 B were not checked for duplicate contents.
+- `uhsdr/mchf-eclipse/Makefile`: #64's -Os lists gain `js8/js8_msg`, `memmap`, `t9`, `mainview`, `pmr171_js8_ui`, `pmr171_wspr_ui`, `pmr171_modekey_glue`.
+- How they were picked: none has a function reached from an interrupt handler by direct calls (the layout check's walk over the whole ELF), none is TX switching, TX protection, DSP or audio.
+- Kept at -O2 (fix-296, review-296 item 2): what runs on every keyed main-loop pass before `Pmr171TxProtect_Tick` (`ui_driver.c:8362`), so the SWR, PA temperature and TOT trips wait no longer than before:
+  - satellite tracking: `pmr171_sat_glue.c`, `sat.c`, `sat_look.c` (`Pmr171Sat_Tick`, `ui_driver.c:8351`; SGP4 every 250 ms and the pass search at `pmr171_sat_glue.c:223-231`);
+  - the BT module: `btmod.c` (`Pmr171Bt_Poll`, `pmr171_cat_glue.c:1054`, calls `bt_rx` and `bt_poll` each pass, `pmr171_bt_glue.c:210-212`);
+  - the channel store: `pmr171_chan_glue.c`, `chanstore.c` (`Pmr171Chan_Poll`, `pmr171_cat_glue.c:1053`, calls `chanstore_erase_stuck` each pass, `pmr171_chan_glue.c:209-210`).
+- Reached before the protection tick only when a link command arrives while keyed, left at -Os: `memmap.c` (from `pmr171_oproto_glue.c`, `Pmr171Oproto_Poll` at `pmr171_cat_glue.c:1129`) and `pmr171_modekey_glue.c` (`Pmr171ModeKey_DigiStart` from `pmr171_cat_glue.c:240`). Their callers, `cat_glue` and `oproto_glue`, are already -Os on master (#64), as is `cat_dispatch`: so CAT and link handling already runs at -Os before the protection tick. Whether that matters is the next review's call.
+- `pmr171_js8_glue.c` (not at -Os) calls `js8_msg.c`'s frame unpacking only after a decode, which it skips while keyed (`pmr171_js8_glue.c:181-185`).
 
-## Open: TX code changed through LTO inlining (don't merge as is)
-In the b04cff64 build, 97 functions outside the 13 files changed size: LTO inlines differently across the -O2 and -Os boundary. These are on TX paths:
-- `txc_refused` (`firmware/txcarrier/txcarrier.c`): 364 to 408 B, and calls `si5351_tx_plan` three times where it called it once. Cause not found.
-- `RadioManagement_FmClose` (in the FM app's TX ops table): 160 to 6 B, a tail call into `pmr171_fm_glue.c` built at -Os. a96f0aef puts that file back at -O2; not checked, since a96f0aef is not built.
-- `Pmr171EepromCal_TxBandIndex`: 112 to 116 B, the same calls. Cause not checked.
-- A new out-of-line copy of `Pmr171Tune_Limits` (the board's tune range, `pmr171_tune_glue.h`).
-No build flag of a TX file changed, so the Safety box is not ticked. But the brief's "no TX code changed" does not hold in the build measured.
+## Hand check: interrupts (review-296 items 3, 4)
+- `txc_refused` (`firmware/txcarrier/txcarrier.c:198`) is called from `txc_fm_hi_unknown` (`:182`), `txc_key` (`:246`), `txc_retune` (`:364`) and `Pmr171TxCarrier_Refused` (`pmr171_txcarrier_glue.c:164`). Their callers: `Pmr171TxCarrier_FmHiRefused` (`:146`), `Pmr171TxCarrier_Key` (`:251`, from `RadioManagement_SwitchTxRx`, `radio_management.c:1772`), `Pmr171TxCarrier_Move` (`:343`), `Pmr171TxCarrier_MoveRefused` (`:364`), `Pmr171TxSwitch_KeyUpRefused` (`pmr171_txswitch_glue.c:106`). On the PMR-171, PTT runs from the main loop only (`ui_driver.c:8312`). None of these is address-taken (a search for them in initializers and assignments found none).
+- `flash_ops` (`pmr171_chan_glue.c:68`) is passed only to `chanstore_open` (`:110`) and used only through `s->fl` in `chanstore.c` (e.g. `:72`); every `chanstore_*` function is called only from `pmr171_chan_glue.c`. `backend` (`:250`) leaves only through `Pmr171Chan_Backend` (`:254`) to `chan_init` (`pmr171_cat_glue.c:880`, `Pmr171Cat_Init`, from `CatDriver_HandleProtocol`); `channel_manager.c`'s `chan_*` are called from `cat_glue`, `chanui_glue`, `oproto_glue` and the CAT ops table (`pmr171_cat_glue.c:815`), driven by `cat_rx` in `CatDriver_HandleProtocol`.
+- On the b04cff64-era ELF in this worktree (built 02:46 UTC), a direct-call walk from all 30 interrupt handlers (207 functions reached) reaches none of `txc_*`, `si5351_tx_plan`, `Pmr171TxCarrier_*`, `RadioManagement_SwitchTxRx`, `RadioManagement_HandlePttOnOff`, `chan_*`, `chanstore_*`, `Pmr171Chan_*`, `c_load*`, `c_store*`, `g_map`, `g_prog`, `g_erase` or `flush`. Script: `~/.cache/tmp/fix-296/isrreach.py`.
+- Not followed: 16 reached functions make indirect calls (USB OTG, DMA, PendSV, SPI2, the soft I2C bus, the voice keyer's `start` and `stop`, `put_byte`). None of the channel or carrier functions above is stored in a table they could call, as far as the search shows; their tables' targets were not each traced. Answer: none of `txc_refused`'s callers or the two tables' functions is reached from an interrupt, by direct calls or by the address-taking found.
+- Why `txc_refused` changed (364 to 408 B in b04cff64) is still not known; its callees are in `txcarrier`, `si5351` and `bk4819`, none on the list. To check on the head's build.
+
+## Open
+- `js8_msg.c` (5,144 to 6,554 B) and `t9.c` (1,544 to 2,382 B) grew at -Os in b04cff64: dropping them from the list may give about 2.2 KB more. Not changed here (outside the review's findings).
+- review-296 item 9 (the Safety box): the PR body now says why it is ticked.
 
 ## Tests
-- Host tests, built at -Os and at the Makefile's -O2: `test_sat`, `test_chanstore`, `test_memmap`, `test_t9`, `test_btmod`, `test_mainview`, `test_js8_words`, `test_js8` (535 checks): 16 of 16 runs pass. At -Os: `test_chan_glue` (2 of 2), `test_modekey_glue`, `test_modeset_glue` pass. Run on b04cff64's sources; a96f0aef changes only the Makefile. No full host suite (the merge-check queue runs it).
-- The flash guard and the layout check pass on b04cff64.
+- Host tests, at -Os and -O2, on b04cff64's sources: `test_sat`, `test_chanstore`, `test_memmap`, `test_t9`, `test_btmod`, `test_mainview`, `test_js8_words`, `test_js8` (16 of 16 runs pass); at -Os `test_chan_glue`, `test_modekey_glue`, `test_modeset_glue` pass. fix-296 changes only the Makefile; no host test was run for it. No full host suite (the merge-check queue runs it).
 
-## Where 40 KB could come from (not done)
-- FreeDV 700D: `codes0` and `codes1`, the Codec2 700C codebooks, take 81,920 B of bank 1. Dropping 700D changes what the radio does: the owner's call.
-- The store move (#6), then layout-11, as flash-room-now says.
-
-## Docs
-- `docs/flash-design.md` and `docs/reports/flash-room.md` may list the -Os files: not checked.
+## Radio run before merging (on the build of the merge result)
+The coordinator alone, receive only:
+1. Every mode on the mode key, each with its default sideband.
+2. The FM app opened and closed.
+3. The BT screen (pairing), T9 entry, the MEM map, the JS8 and WSPR screens.
+4. The satellite tracking screen with a GPS fix.
+5. Channel save and recall, and an update over the link.
+With the owner at the radio:
+6. A refused key-up (TX lock, or outside the TX range), with the right reason shown.
+7. TX power on a second band.
+8. One FT8 key-up.
+9. A settings save and a power cycle.
 
 ## Next
-1. Build a96f0aef: `tools/build-uhsdr.sh firmware-pmr171`, then the layout figures, then `python3 -I ~/.local/state/openpmr/flash-quick/files.py build/uhsdr/fw-i40h7-pmr171.elf 999999 after3-b1.tsv` and `compare.py before-b1.tsv after3-b1.tsv` with the 13 names (both in that folder, with the before data). Check `txc_refused`, `RadioManagement_FmClose` and `Pmr171EepromCal_TxBandIndex`.
-2. If `txc_refused` still differs, find which file's function now inlines into it differently (its callees are in `firmware/si5351` and `firmware/bk4819`), take that file off the list, and build again.
+1. When the queued build has run: its layout lines (bank 1 free, sectors 8-9) from `~/.cache/tmp/coord-dry/build-flash-quick.log`, into this report and the PR body; then the per-file and `txc_refused` comparison (`~/.local/state/openpmr/flash-quick/files.py` and `compare.py`).
