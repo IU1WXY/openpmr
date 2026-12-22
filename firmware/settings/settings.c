@@ -174,15 +174,21 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* tx-meter: the forward and reflected readings x this, so the watt limit acts on real watts */
     { 988, 2, ST_NUM, ST_F_TX, A, 1, 50, 5000, 10, "Power meter scale", " %", "", NULL, NULL,
       "The shown watts x this, after the meter's curve. 100: none. An older scale isn't kept." },
+    /* pwr-watts: one power setting in watts for every band, from each band's power table (store 989) */
+    { 989, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 500, 5, "Power in watts", "", "steps", NULL, NULL,
+      "1-50 W, from each band's power table. Steps, or a band not measured: the power step." },
     /* pwr-table: the power table's points (firmware/pwrtab, store ids 880-963); the first two pick which point */
     { ST_KEY_NONE + 54, 2, ST_NUM, ST_F_TX, A, 1, 0, 16, 1, "Power table band", "", "", NULL, NULL,
       "Which band's measured points the rows below show: the drive's band index, 0-16." },
     { ST_KEY_NONE + 55, 2, ST_NUM, ST_F_TX, A, 1, 1, 6, 1, "Power table point", "", "", NULL, NULL,
       "Which of the band's 6 measured points the rows below show." },
-    { ST_KEY_NONE + 56, 2, ST_NUM, ST_F_TX, A, 1, 0, 25, 1, "Point step", "", "empty", NULL, NULL,
-      "The power step the point was measured at, 1-25. Empty: the point is not used." },
+    { ST_KEY_NONE + 56, 2, ST_NUM, ST_F_TX, A, 1, 0, 30, 1, "Point step", "", "empty", NULL, NULL,
+      "The power step the point was measured at, up to the radio's top step. Stored by Save point." },
     { ST_KEY_NONE + 57, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 2047, 1, "Point watts", "", "", NULL, NULL,
-      "The forward power an outside meter read at that step on FM." },
+      "In tenths of a watt (123: 12.3 W), as an outside meter read at that step on FM. Stored by Save point." },
+    /* #66 blocking 2: the point is stored only here, as the two rows above show it */
+    { ST_KEY_NONE + 60, 2, ST_ACTION, ST_F_TX, A, 1, 0, 0, 1, "Save point", "", "", o_open, NULL,
+      "Stores the point's step and watts as shown above. Nothing is stored before this." },
     { 437, 2, ST_NUM, ST_F_TX | ST_F_HIOFF, A, 1, 40, 61, 1, "TX timer", " s", "off", NULL, NULL,
       "Transmit ends after this long, at every power level. Release PTT to key again." },
     { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 30, 1, "Tune power", "", "", o_tunepwr, NULL,
@@ -655,6 +661,7 @@ const st_group_t st_groups[ST_GROUPS] ST_BANK2 = {
 };
 
 __attribute__((weak)) int32_t st_step_top(void) { return 0; }
+__attribute__((weak)) int32_t st_point_step_top(void) { return 0; }
 
 /* steps-30-fix-4 (#214 review point 6): Tune power's lowest level is 30 - the board's top step, so the steps
  * above the top are not offered; its 30 stays "as TX power" */
@@ -667,8 +674,8 @@ static int32_t row_lo(unsigned row, const st_entry_t *r)
 /* A row's live top; a row whose top moves with the board or the mode gets its case here, as row_lo's */
 static int32_t row_hi(unsigned row, const st_entry_t *r)
 {
-    (void)row;
-    return r->hi;
+    const int32_t t = row == ST_R_PT_STEP ? st_point_step_top() : 0;   /* pwr-watts-top30: the board's top step */
+    return t > 0 && t < r->hi ? t : r->hi;
 }
 
 /* fix-214-lo: the range st_clamp keeps, which the link's SETTING reply advertises too (Tune power's 5-30 in FM) */

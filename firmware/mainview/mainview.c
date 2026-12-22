@@ -171,6 +171,12 @@ const char *mv_fmt_pstep(int high, uint8_t step, uint8_t set, char *out)
     return out;
 }
 
+const char *mv_fmt_unmeasured(uint8_t step, char *out)
+{
+    snprintf(out, 24, "STEP %u, NOT MEASURED", (unsigned)step);
+    return out;
+}
+
 int mv_pstep_red(unsigned step, unsigned stock)
 {
     return step > stock;
