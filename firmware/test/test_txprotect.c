@@ -581,6 +581,13 @@ static void test_step_down(void)
     in.temp_c = 45; tick(); CHECK(out.power_min && !out.unkey, "limit 50: lowest step from 45");
     in.temp_c = 80; tick(); unkey_release();
     CHECK(out.keyup == TXPR_HIGH_TEMP, "still hot after unkey: refused");
+    /* band-drive-3 (review-281b): unkeyed at the step-down's point a key-up is allowed but held from its start, and
+     * its first keyed tick holds the lowest step even when the reading has just dropped below that point */
+    fresh(); in.temp_c = 66; tick();
+    CHECK(out.hold_next && out.keyup == TXPR_OK && !out.power_min, "66 degC unkeyed at 70: allowed, the key-up held");
+    key(); in.temp_c = 64; tick(); CHECK(out.power_min && !out.hold_next, "keyed after a hot unkeyed tick: lowest step at once");
+    in.temp_c = 50; unkey_release(); CHECK(!out.hold_next && !out.power_min, "cool at the unkey: no hold for the next key-up");
+    key(); tick(); CHECK(!out.power_min, "next transmission at full power");
 }
 
 static void test_timer(void)

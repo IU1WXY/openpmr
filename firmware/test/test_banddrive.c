@@ -90,6 +90,9 @@ static void UiDriver_DisplayBand(const BandInfo *b) { (void)b; band_draws++; }
 /* band-drive-2: txprotect's hold on the lowest level for a hot PA (the last tick's power_min) */
 static bool txpr_held;
 static int Pmr171TxProtect_LevelHeld(void) { return txpr_held; }
+static int hold_starts;          /* band-drive-3: held calls that handed txprotect the user's level */
+static uint8_t hold_from;        /*   and that level */
+static void Pmr171TxProtect_HoldStart(void) { hold_starts++; hold_from = ts.power_level; }
 static uint8_t RadioManagement_PowerLevelMin(void) { return (uint8_t)(RadioManagement_PowerLevels()->count - 1u); }
 /* ui_driver.c's, by change_and_wrap_uint: past max back to min */
 static void incr_wrap_uint8(volatile uint8_t *p, uint8_t min, uint8_t max) { *p = *p >= max ? min : (uint8_t)(*p + 1u); }
@@ -98,15 +101,17 @@ bool RadioManagement_SetPowerLevel(const BandInfo *band, power_level_t power_lev
 #include RM_FN
 #include UID_FN
 
-/* a key-up at hz on step st: SwitchTxRx's own SetPowerLevel, the fresh value */
+/* a key-up at hz on step st: SwitchTxRx's own SetPowerLevel, the fresh value. band-drive-3 (Aram's review of #281):
+ * as the firmware makes it, inside SwitchTxRx (running) and before ts.txrx_mode turns TX, so still RX */
 static void key_up(uint32_t hz, uint8_t st)
 {
     tx_hz = hz;
-    ts.txrx_mode = TRX_MODE_TX;
+    ts.txrx_mode = TRX_MODE_RX;
     radioManagement_SwitchTxRx_running = true;
     pf_writes = 0;
     RadioManagement_SetPowerLevel(RadioManagement_GetBand(hz), (power_level_t)(PMR171_POWER_STEPS - st));
     CHECK(pf_writes == 1);   /* one write a call, and the hook is in place */
+    ts.txrx_mode = TRX_MODE_TX;
     radioManagement_SwitchTxRx_running = false;
     pf_writes = 0;
     ts.band_effective = RadioManagement_GetBand(hz);
@@ -220,12 +225,28 @@ int main(void)
     ts.band_effective = &b20;
     UiAction_ChangePowerLevel();                                            /* 16. the power key: 1 wraps to 25 */
     CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && NEAR(ts.tx_power_factor, 0.016f) && seen_max <= 0.0165f);
-    /* 17. the hold ends (an unkeyed tick, or a cool PA): a keyed raise gets what a key-up there gets */
+    /* 17. no hold (keyed with the PA cool since the key-up; a hold ends only at an unkeyed tick, never while keyed):
+     * a keyed raise gets what a key-up there gets */
     txpr_held = false;
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - 12));
     CHECK(ts.power_level == PMR171_POWER_STEPS - 12 && NEAR(ts.tx_power_factor, 0.192f));
 
-    (void)df; (void)mchf_pa; (void)pmr171_step_now; (void)Pmr171TxProtect_LevelHeld;
+    /* 18. band-drive-3 (review-281b): unkeyed the hold never applies, flag up or not (up while a key-up would be
+     * held, or still the last keyed tick's until the next tick): a level set in RX is the one asked */
+    ts.txrx_mode = TRX_MODE_RX;
+    txpr_held = true;
+    hold_starts = 0;
+    RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - 20));
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 20 && hold_starts == 0);
+    /* 19. band-drive-3 (review-281b): a key-up while the hold is up (the PA hot at the last unkeyed tick) starts at
+     * step 1 (0.016 at 20 m), in its own call, never at the user's step 20 until its first keyed tick; the user's
+     * step goes to txprotect, to give back at the unkey */
+    key_up(14300000u, 20);
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && NEAR(ts.tx_power_factor, 0.016f));
+    CHECK(hold_starts == 1 && hold_from == PMR171_POWER_STEPS - 20);
+    txpr_held = false;
+
+    (void)df; (void)mchf_pa; (void)pmr171_step_now; (void)Pmr171TxProtect_LevelHeld; (void)Pmr171TxProtect_HoldStart;
     printf("banddrive: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }
