@@ -923,14 +923,16 @@ static void k_move_keyed_refused(void)   /* recall-follow-2 (review-277 rank 3):
     tx();
     ts.tx_power_factor = 0.2f;
     const struct snap a = snap();
+    const uint8_t st = cui.state;
     g_move();
     Pmr171ChanUi_MoveTaken(MOVE_HZ, false);
+    CHECK(!want.set && cui.state == st);          /* recall-follow-3: no HERE request left, channel mode as it was */
     df.tune_new = 146940000u;                     /* the dial back (df.tune_old) */
     Pmr171ChanUi_MoveTaken(146940000u, true);     /* the main loop's next pass, on 9's frequency */
     CHECK(ts.fm_subaudible_tone_gen_select == 20 && ts.power_level == 3u && ts.tx_power_factor == 0.2f);
     CHECK(n_tones == a.tones && n_power == a.power);
-    rx(); tick();
-    CHECK(ts.fm_subaudible_tone_gen_select == 0 && ts.power_level == VFO_PWR && cui.on == CHANUI_ON_NONE);
+    rx(); tick();                                 /* recall-follow-3: the radio stays on 9 at RX */
+    CHECK(ts.fm_subaudible_tone_gen_select == 20 && ts.power_level == 3u && cui.on == 9 && df.tune_new == 146940000u);
 }
 static void k_move_keyed_cap(void)   /* recall-follow-3 (review-277b): a lowering's factor never shows above its value before */
 {

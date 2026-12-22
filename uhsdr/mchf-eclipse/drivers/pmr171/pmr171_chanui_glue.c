@@ -52,6 +52,9 @@ static uint16_t sc_last = SCAN_NO_MEM;
  * effect, or `hz` and `mode` when given. `seq` counts the writes, so a write during the apply is not lost */
 enum want_how { W_FULL, W_RESTORE, W_HERE, W_NO_MODE = 0xFF };
 static volatile struct { uint32_t hz, seq; uint16_t ch; uint8_t how, mode, set; } want;
+/* recall-follow-3 (review-277b): what a keyed move on a channel changed, put back if ChangeFrequency refuses it */
+static struct { uint32_t hz; uint16_t ch, cur; uint8_t how, mode, set, cat, swap, left, state, list, renaming, confirm; } keyed_was;
+static volatile uint32_t keyed_seq;    /* recall-follow-3: want.seq after that move's HERE request */
 
 #define QN 8u
 static volatile uint8_t q_key[QN], q_head, q_tail;
@@ -402,6 +405,13 @@ void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz)
     /* recall-keyed-8: a real move names no channel (HERE) when one is applied, channel mode was left, or a request
      * waits: it is the last writer. A CAT 0x42 not yet taken is dropped (review-260b 3). A scan keeps its own */
     if (!cui_ready || in_recall || from_hz == to_hz || cui.scanning) return;
+    const bool keyed = cui.on != CHANUI_ON_NONE && ts.txrx_mode == TRX_MODE_TX;
+    if (keyed) {   /* recall-follow-3: kept for a refusal (Pmr171ChanUi_MoveTaken) */
+        keyed_was.hz = want.hz; keyed_was.ch = want.ch; keyed_was.how = want.how; keyed_was.mode = want.mode;
+        keyed_was.set = want.set; keyed_was.cat = cat_mode_req; keyed_was.swap = swap_pend;
+        keyed_was.state = cui.state; keyed_was.list = cui.list; keyed_was.cur = cui.cur;
+        keyed_was.renaming = cui.renaming; keyed_was.confirm = cui.confirm;
+    }
     cat_mode_req = 0xFFu;
     const bool left = chanui_freq_moved(&cui, from_hz, to_hz);
     if (left || cui.on != CHANUI_ON_NONE || want.set) want_put(W_HERE, CHANUI_ON_NONE, 0, W_NO_MODE);
@@ -409,7 +419,7 @@ void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz)
     /* recall-follow 2 (#260's review, follow-up 2): keyed with a channel applied, the VFO's tones and a lowering come
      * once ChangeFrequency takes the move (Pmr171ChanUi_MoveTaken; recall-follow-2, review-277 rank 2 and 3): a move
      * the relay rule refuses applies nothing. A raise, split and the rest wait for the HERE apply at RX */
-    if (cui.on != CHANUI_ON_NONE && ts.txrx_mode == TRX_MODE_TX) { keyed_to = Pmr171Tune_Clamp(to_hz); keyed_move = 1; }
+    if (keyed) { keyed_to = Pmr171Tune_Clamp(to_hz); keyed_move = 1; keyed_seq = want.seq; keyed_was.left = left; }
 }
 
 /* recall-follow-2 (review-277 rank 2, 3): ChangeFrequency's word on a keyed move to dial_hz: taken, or refused (the
@@ -421,6 +431,20 @@ void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, bool taken)
 {
     if (!cui_ready || !keyed_move || dial_hz != keyed_to) return;
     keyed_move = 0;
+    /* recall-follow-3 (review-277b): refused, the dial stays on the channel's frequency, so the channel stays applied:
+     * the move's HERE request and what it changed are put back, unless a later request came or the step stands
+     * (a channel whose TX row is off, radio_management.c's chan_off) */
+    if (!taken && cui.on != CHANUI_ON_NONE && want.seq == keyed_seq && !chanui_tx_off(&cui)) {
+        want.hz = keyed_was.hz; want.ch = keyed_was.ch; want.how = keyed_was.how; want.mode = keyed_was.mode;
+        want.set = keyed_was.set; want.seq++;
+        if (cat_mode_req == 0xFFu) cat_mode_req = keyed_was.cat;
+        if (!swap_pend && keyed_was.swap) { swap_pend = keyed_was.swap; cui_note = NULL; }
+        if (keyed_was.left) {
+            cui.state = keyed_was.state; cui.list = keyed_was.list; cui.cur = keyed_was.cur;
+            cui.renaming = keyed_was.renaming; cui.confirm = keyed_was.confirm;
+        }
+        cui_dirty = 1;
+    }
     if (!taken || cui.on == CHANUI_ON_NONE || ts.txrx_mode != TRX_MODE_TX) return;
     set_tones(vfo_own.gen, vfo_own.det);
     if (vfo_own.power > ts.power_level) {
