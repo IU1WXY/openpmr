@@ -224,7 +224,8 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "setwalk", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
+#define SETWALK_PARTS 4u   /* fix-338: setwalk1 to setwalk4, the settings walk in parts (check.py reads this line) */
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -1121,11 +1122,18 @@ static void ui_scene(const char* s)
                 }
             }
             /* settings-app-fix: every group and each of its rows one turn at a time (every page and
-             * its scroll), then back to the groups; the covered, band and lost-text checks span it all */
-            if (!strcmp(s, "setwalk"))
+             * its scroll), then back to the groups; the covered, band and lost-text checks span it all.
+             * fix-338: the whole walk overflowed the 24 MB record, so it runs as SETWALK_PARTS scenes,
+             * setwalk1 to setwalk<SETWALK_PARTS>, each a run of the groups in table order: together they
+             * walk every group, whatever ST_GROUPS is */
+            if (!strncmp(s, "setwalk", 7))
             {
+                const unsigned part = (unsigned)(s[7] - '1');
+                if (s[7] < '1' || part >= SETWALK_PARTS || s[8] != '\0') { fprintf(stderr, "%s: no such part of the walk\n", s); host_exit(2); }
+                const unsigned g0 = part * ST_GROUPS / SETWALK_PARTS, g1 = (part + 1) * ST_GROUPS / SETWALK_PARTS;
                 Pmr171UiApps_Key(UK_TURN, false, -(int)ST_GROUPS);
-                for (unsigned g = 0; g < ST_GROUPS; g++)
+                if (g0 != 0) Pmr171UiApps_Key(UK_TURN, false, (int)g0);
+                for (unsigned g = g0; g < g1; g++)
                 {
                     uint16_t a[ST_ROWS];
                     const unsigned n = st_rows(g, ST_M_PMR171, a, ST_ROWS);
@@ -1328,6 +1336,7 @@ int main(int argc, char** argv)
     const int rly = !strcmp(scene, "rlykeys") ? 1 : !strcmp(scene, "rlyauto") ? 2 : !strcmp(scene, "rlyfail") ? 3 : !strcmp(scene, "rlywait") ? 4 : !strcmp(scene, "rlystrobe") ? 5 : 0;
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
+    if (!strncmp(scene, "setwalk", 7)) ui = scene;   /* fix-338: its parts, checked where the walk runs */
     stream_path = argv[2];
     if (!lsb && !battery && !batgreen && !batyellow && !fm && !split && !strong && !startup_stop && !ui && !tun && !rly && !spec_only && !wf_only && !zoom && !l25 && !l12 && !txpwr && !pwrstep && !prompt && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
     man = fopen(argv[3], "w");
