@@ -129,8 +129,10 @@
     if (lost) {
       const miss = el('span', 'miss', 'Incomplete: a frame was lost. '), b = el('button', 'agn', 'Ask again (AGN?)');
       b.disabled = !(canSend() && control() && m.from);
-      b.setAttribute('aria-label', 'Ask ' + (m.from || 'the sender') + ' again: sends ' + m.from + ' AGN?');
-      b.onclick = () => sendLine(m.from + ' AGN?', 'Asking ' + m.from + ' to send it again.');
+      b.setAttribute('aria-label', 'Ask ' + (m.from || 'the sender') + ' again: fills in ' + m.from + ' AGN?, Send sends it');
+      b.onclick = () => {   // a tap only fills in the call and the reply; Send sends it (the owner, question 39)
+        $('js8-to').value = m.from; toChanged(); $('js8-text').value = 'AGN?'; say('Ready: ' + m.from + ' AGN? Send sends it.');
+      };
       miss.append(b); li.append(miss);
     }
     return li;
@@ -225,6 +227,11 @@
   $('js8-sitrep').onclick = () => fill('sitrep');
   $('js8-pos').onclick = () => fill('pos');
   window.pmrTxStop.source('js8', () => { if (!session || J.stop(session) < 0) return false; sayTx('Stop sent.'); return true; });   // the one stop: JS8_TX confirms it
+  window.pmrTxStop.also(() => {   // the one stop turns automatic replies off too (the owner, question 39, 22 Dec 2026)
+    if (!session || !session.connected) return;
+    $('js8-auto').checked = false; $('js8-autoflag').hidden = true;
+    J.setAuto(session, false).then(showTx, e => sayTx('Automatic replies may still be on: ' + e.message));
+  });
   $('js8-auto').onchange = async () => {
     const on = $('js8-auto').checked;
     try { showTx(await J.setAuto(session, on)); $('js8-autoflag').hidden = !on; say(on ? 'Automatic replies on until the radio restarts: AUTO shows above.' : 'Automatic replies off.'); }

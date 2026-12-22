@@ -29,6 +29,8 @@
     // a sender hands over its stop once: fn() ends its send (sends the radio's stop, clears its queue)
     source(id, fn) { if (!(id in NAMES) || NO_STOP.has(id)) throw new Error('no such source: ' + id); this.stops.set(id, fn); return this; }
     listen(fn) { this.fns.push(fn); return this; }
+    // also(fn): run on every one stop, whatever sends (JS8's automatic replies, which key the radio later, go off)
+    also(fn) { (this.alls = this.alls || []).push(fn); return this; }
     // a sender's state: on while it sends; name overrides the shown name (FT4 on the FT8 panel)
     report(id, on, name, now) {
       if (!(id in NAMES)) throw new Error('no such source: ' + id);
@@ -93,6 +95,7 @@
           else out.stopped.push(id);
         }
       } finally { this.stopping = false; }
+      for (const fn of this.alls || []) try { fn(); } catch (e) { /* its own line says why */ }
       const names = ids => ids.map(i => NAMES[i]).join(', ');
       this.said = out.failed.length ? 'The stop of ' + names(out.failed) + ' failed: stop it at the radio.'
         : out.cannot.length ? 'The page has no stop for ' + names(out.cannot) + ': stop it at the radio.'

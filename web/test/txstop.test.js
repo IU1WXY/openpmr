@@ -265,9 +265,8 @@ test('FT8, JS8 and SSTV panels: the radio\'s report names the source, the one st
     s.emit(ev, on);
     assert.equal(hub.label(), 'Sending ' + name + '. Stop', ev);
     hub.stop();
-    const last = s.sent[s.sent.length - 1];
-    assert.equal(last[0], O.T[type], ev);
-    assert.ok(isStop(last[1]), ev + ' sends a stop');
+    // the stop is sent (JS8's automatic replies off may follow it: question 39)
+    assert.ok(s.sent.some(([t, f]) => t === O.T[type] && isStop(f)), ev + ' sends a stop');
     assert.equal(hub.sending(), true, ev + ': on until the radio confirms');
     assert.equal(hub.take(), 'Stop sent to ' + name + ', waiting for the radio.', ev);
     s.emit(ev, Object.assign({}, on, { run: 0, state: 0 }));   // the radio confirms
