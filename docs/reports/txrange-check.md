@@ -24,7 +24,7 @@ The span is the dial plus the mode's width (`txp_mode_span`): CW 200 Hz each sid
 | Wide open skips the bound | Yes, with the filter match; nothing else is skipped |
 | The SWR trip and the other protections hold in all three | Yes: `txpr_in_t` has no TX range input; the new test shows each one refusing in all three |
 | TX lock separate and off by default | Yes, and it refuses in all three choices |
-| Model-keyed tables | Not fully: gap 1 |
+| Model-keyed tables | Not fully: see Gaps |
 
 ## Ham band edges per region, Regional and Filters
 
@@ -46,14 +46,9 @@ The 60 m channels are 2.8 kHz wide, centred on 5332, 5348, 5358.5, 5373 and 5405
 
 ## Gaps
 
-1. The hardware bound (`txp_hw_bound`, `txp_hw_path`) is one table for the PMR-171, not keyed by model id and board variant as `txprotect` and `rfp_board` are. Held for now: `txp_check_tx_cal` refuses every key-up on a board `rfp_board` doesn't know, so another model can't key on this bound. Not fixed here: the TBR-119's and Q900's filter bounds aren't known, and the change reaches `txp_check`'s callers and the glue test stubs. The region plans and the choice don't differ by model. Next: a bound table keyed by model and variant, picked from `rfp_board`'s match.
-2. No gap in the three choices themselves, so no code change.
+No gap in the three choices themselves, so no code change. One gap beside them: the hardware bound (`txp_hw_bound`, `txp_hw_path`) is one table for the PMR-171, not keyed by model id and board variant as `txprotect` and `rfp_board` are. Held for now: `txp_check_tx_cal` refuses every key-up on a board `rfp_board` doesn't know, so another model can't key on this bound. Not fixed here: the TBR-119's and Q900's filter bounds aren't known, and the change reaches `txp_check`'s callers and the glue test stubs. The region plans and the choice don't differ by model. Next: a bound table keyed by model and variant, picked from `rfp_board`'s match.
 
-## Worth knowing
-
-- Every V/UHF key-up is refused in all three choices until `PMR171_VU_CONFIRM` is set after a keyed read (`Pmr171TxSwitch_VuRefused`).
-- In Wide open, the board's TX path table (`txswitch`) still refuses where it knows no path ("TX path not known here").
-- CAT 0x54 sets the region in the stock's numbers: Canada and the US read back as 2, and writing 2 leaves them; clearing the region under Regional is refused.
+Not gaps: every V/UHF key-up is refused in all three choices until `PMR171_VU_CONFIRM` is set after a keyed read (`Pmr171TxSwitch_VuRefused`). In Wide open, the board's TX path table (`txswitch`) still refuses where it knows no path ("TX path not known here"). CAT 0x54 sets the region in the stock's numbers; Canada and the US read back as 2, and writing 2 leaves them as they are.
 
 ## Tests
 
@@ -61,10 +56,4 @@ The 60 m channels are 2.8 kHz wide, centred on 5332, 5348, 5358.5, 5373 and 5405
 
 ## What only a radio can show
 
-- That the menu's TX range and Region reach the key-up path, with the refusal text on screen, in each choice.
-- That the bound's rows (`docs/reports/tx-bound.md`) match the filters the switch really selects.
-- The protections tripping on a keyed radio in each choice.
-
-## Overlaps
-
-#300 (`layout-11`) changes `test_txpolicy.c` in `t_board_unknown` only. No open pull request changes `txpolicy.c` or `txpolicy_plans.c`.
+That the menu's TX range and Region reach the key-up path, with the refusal text on screen, in each choice; that the bound's rows (`docs/reports/tx-bound.md`) match the filters the switch really selects; and the protections tripping on a keyed radio in each choice.
