@@ -30,7 +30,16 @@ Branch `keys-fix` from master `2d58af90`. Brief `keys-fix` (four items), then br
 - Not changed: it is the designed behaviour, asserted by `test_uiapps.c:665` ("a mode picked stays, the dial goes back", with CW), and whether the owner had opened the FT8 tile is not known. If the owner's rule covers it, the change is in `ua_ft8_end` (no dial back on a mode change, only on MENU) with that assertion changed: the owner's call, through the coordinator.
 - What settles it on the radio: set 7.030 MHz, open the FT8 tile, then pick CW: the dial reads 7.030 if this is the path. Then from 7.074 USB without the tile, pick CW: it should stay at 7.074.
 
+## 5. Round 2 (Aram's review, 22 Dec 2026): a panel PTT held at power-on keyed TX: fixed in 8216aa86
+- Cause: `pttpin_panel_t` started released with no seen-released gate, so a key held or stuck at power-on gave a press after the 20 ms debounce, on the first scans.
+- Fix: `seen_up` in `pttpin_panel_t`. A press counts only once scans have seen the key released for the debounce time since `pttpin_panel_init` (the glue's zeroed static is the same state) and since the last gap of 300 ms (`PTTPIN_PANEL_STALE_MS`) or more between scans. A key down without it gives neither a press nor a held level, so no "PTT held" reader (the release poll, the CW straight key in `cw_gen.c:699`, the tuner and sweep glues) sees it either.
+- How the mic PTT does it: its pin is an EXTI on the falling edge (`pmr171_pttpin_glue.c:32`, `GPIO_MODE_IT_FALLING`), so a press held from power-on gives no edge and keys nothing until let go and pressed again. Its held level is read live and has no gate: not changed here. The CAT TX is a command, not a level. The Power key already has its own gate (`seen_released`, `firmware/power`).
+- The matrix is read straight from GPIO (`km_read`), with no failure return; the one time its state is not known is a gap in the scans, which the gate covers.
+- Not checked: whether the key map's own keys (TUNE, from before #213) act on a key held at power-on.
+- Test: `test_pttpin` round 2 cases (held from power-on for 1000 scans, a bounce while held, let go then pressed, down after a gap, the gap at and just under 300 ms, held through a gap then let go and pressed). The same test on 5104b2c1's `pttpin.c`: 1309 failed. The earlier panel cases now start with the key seen released; their assertions are unchanged.
+
 ## Tests and build
+- Round 2, on 8216aa86: `test_pttpin` all passed; `test_keys` 0 failures; `test_keyscreen` 33 checks, 0 failed; `test_uikeys` 11270 checks, 0 failed; `test_uikeys_rxonly` 11270, 0 failed. Build firmware-pmr171 on 8216aa86: running.
 - Host, on 3b0a1853: `test_pttpin` all passed; `test_keys` 0 failures; `test_keyscreen` 33 checks, 0 failed. No full suite (merge-check queue).
 - Build `tools/build-uhsdr.sh firmware-pmr171` on 7d667f10: rc=0, 0 errors, 36 warnings, checks ok. On 3b0a1853: rc=0, 0 errors, 36 warnings, layout, saicheck and the negative tests ok; its last line: bool order check: 202 PMR-171 files, 0 failing
 
