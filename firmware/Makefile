@@ -428,8 +428,10 @@ build/test_dmr: $(DMRP) test/test_dmr.c | build
 # txr8-lows L2: the Bluetooth glue's in_tx line, cut from its source, is tested with the mic
 BTG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_bt_glue.c
 build/test_btmod: $(BTM) $(KPT) $(TXPR) $(MTR) $(EXP) $(EEC) test/test_btmod.c $(wildcard $(BTG_SRC)) | build
-	$(if $(wildcard $(BTG_SRC)),grep '^static int in_tx.void' $(BTG_SRC) > build/btmod_intx.c && test "$$(wc -l < build/btmod_intx.c)" = 1)
-	$(CC) $(CFLAGS) $(if $(wildcard $(BTG_SRC)),-DBTG_INTX='"$(abspath build/btmod_intx.c)"') $(filter-out $(BTG_SRC),$^) -o $@ -lm
+	@# txr8-fix-lows L2-a: the glue's in_tx cases are part of the test; a glue file moved, or an in_tx
+	@# line changed, fails the build instead of dropping them
+	@grep '^static int in_tx.void' $(BTG_SRC) > build/btmod_intx.c 2>/dev/null; test "$$(wc -l < build/btmod_intx.c)" = 1 || { echo "test_btmod: FAIL, no single in_tx line cut from $(BTG_SRC) (glue moved or changed)" >&2; rm -f build/btmod_intx.c; exit 1; }
+	$(CC) $(CFLAGS) -DBTG_INTX='"$(abspath build/btmod_intx.c)"' $(filter-out $(BTG_SRC),$^) -o $@ -lm
 build/test_btmod_rx: $(BTM) $(KPT) test/test_btmod.c | build
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY $^ -o $@
 
