@@ -497,7 +497,7 @@ build-fw/%.o: $(PMR171_FW)/%.c
 # renamed into .bank2_text (firmware/include/bank2.h's rule, layout check 5). Only for files none of whose functions
 # is reached from an interrupt handler, reaches the store's erase or program, or has its address taken: so not
 # uiapps.c and keyscreen.c (they reach the store) nor fmapp.c and musicapp.c (reached from the PTT interrupt).
-ROOM_B2_CODE := chanui/chanui chansets/chansets keyerapp/keyerapp aprsapp/aprsapp
+ROOM_B2_CODE := chanui/chanui chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg
 B2_TEXT = $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.text\./ { printf " --rename-section %s=.bank2_text%s", $$2, $$2 }')
 build-fw/settings/settings.o: $(PMR171_FW)/settings/settings.c
 	$(ECHO) "  [CC] $@ (no LTO, strings to .bank2_ro)"
@@ -506,8 +506,8 @@ build-fw/settings/settings.o: $(PMR171_FW)/settings/settings.c
 	$(OC) --rename-section .rodata.str1.1=.bank2_ro.st_str1 --rename-section .rodata.str1.4=.bank2_ro.st_str4 $(B2_TEXT) $@
 # room: the app screens' text and tables to flash sectors 8-9, the same way: these files draw and edit screens
 # from the main loop only (layout check 5), so each is built without LTO and every .rodata* section renamed
-# into .bank2_ro (unused ones are still dropped by --gc-sections).
-ROOM_B2 := uiapps/uiapps keyscreen/keyscreen chanui/chanui chansets/chansets fmapp/fmapp musicapp/musicapp keyerapp/keyerapp aprsapp/aprsapp uikeys/uikeys btmod/btmod
+# into .bank2_ro (unused ones are still dropped by --gc-sections). js8_msg.c, the JS8 text and word list code, the same.
+ROOM_B2 := uiapps/uiapps keyscreen/keyscreen chanui/chanui chansets/chansets fmapp/fmapp musicapp/musicapp keyerapp/keyerapp aprsapp/aprsapp uikeys/uikeys btmod/btmod js8/js8_msg
 $(patsubst %,build-fw/%.o,$(ROOM_B2)): build-fw/%.o: $(PMR171_FW)/%.c
 	$(ECHO) "  [CC] $@ (no LTO, read-only data to .bank2_ro)"
 	@mkdir -p $(dir $@)
@@ -527,8 +527,10 @@ PMR171_OS_DRV := uiapps_glue cat_glue uikeys_glue oproto_glue mainview_glue uimo
 # in the TX ops table), and what runs on every keyed main-loop pass before Pmr171TxProtect_Tick, so the SWR trip
 # waits no longer: satellite tracking (pmr171_sat_glue.c, sat.c, sat_look.c: Pmr171Sat_Tick), the BT module
 # (btmod.c: Pmr171Bt_Poll) and the channel store (pmr171_chan_glue.c, chanstore.c: Pmr171Chan_Poll).
-# Also kept at -O2: js8_msg.c and t9.c, which grew at -Os (by 1,410 and 838 B).
-PMR171_OS_FW += memmap/memmap mainview/mainview
+# Also kept at -O2: t9.c, which grew at -Os (by 838 B). js8_msg.c grew too, under -flto; built without it
+# (ROOM_B2) it takes 7.7 KB at -Os against 10.4 KB. It makes and reads JS8's text, never on a keyed pass's way
+# to the TX protection tick: a send's frames are all made before the key-up (js8_run_start).
+PMR171_OS_FW += memmap/memmap mainview/mainview js8/js8_msg
 PMR171_OS_DRV += js8_ui wspr_ui modekey_glue
 $(patsubst %,build-fw/%.o,$(PMR171_OS_FW)) $(patsubst %,drivers/pmr171/pmr171_%.o,$(PMR171_OS_DRV)): EXTRA_CFLAGS += -Os
 endif

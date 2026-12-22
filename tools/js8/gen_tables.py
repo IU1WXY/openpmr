@@ -49,7 +49,7 @@ def pack_words(ws):
     return (v << pad).to_bytes((n + pad) // 8, 'big')
 
 
-PAD = bytes(3)   # after the packed data: jsc_bits() in js8_msg.c reads 4 bytes at a time
+PAD = bytes(3)   # after the packed data: jsc_win() in js8_msg.c reads 4 bytes at a time
 
 
 JSC_STEP = 8   # words per checkpoint of the word list's index; JS8_JSC_STEP in js8_tables.h
