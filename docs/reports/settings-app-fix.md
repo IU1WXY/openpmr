@@ -1,0 +1,21 @@
+# settings-app-fix (22 Dec 2026, known issue 23)
+
+Branch `settings-app-fix`, base `31aa94b3` (master, #287 merged). No radio.
+
+## Done
+- `9679bc946`: the USB audio panel (hold RF) was already wired, by dead-keys (`c30c9cb73`): Format sets Settings' USB to the PC (id 436, `pmr171_usb_sdr`, read by `audio_driver.c` each block); the second row sets Settings' Line in gain (id 79) through the link's setter. Since usb-gain-fix (`fc92b5100`) that row is the line in jack's gain alone, and a turn with USB audio as the TX source is refused, so its label "USB/line in gain" promised a level it no longer sets. Renamed "Line in gain". Test: `test_uikeys` checks the label; it failed first (`test_uikeys.c:944`, 1 of 11125), then passed.
+- `1d278c2c2`: panelsim scene `setwalk`: from the groups list, every Settings group in turn, each of its rows one turn at a time (each page and its scroll), then back to the groups. The covered-text, band and lost-text checks span the whole walk, so any overdraw, stale text or clipped row on any page fails it. Not run: see Not done.
+- `e412c026f` (docs): README, manual chapters 3, 9 and 10 said the USB audio panel drives nothing; now "built, not tested with a PC". `development/hidden-settings.md`: the row's new name. Nothing hidden.
+
+## Not done
+- panelsim was not run: a merge check (check-337) ran the whole job, and heavy runs wait for none. So no drawing fault is pinned or fixed here, and no screenshot was taken. The last panelsim run on record, check-287 at `3155ab50` (22 Dec 06:22 UTC), passed, set scenes included. Which screens showed faults on a radio is recorded only as test.6's Apps grid help line cut off (manual chapter 9); later builds have not been looked at on a radio.
+- Next: `cd ~/Work/pmr171-wt/settings-app-fix && ~/Work/.venv/bin/python -I tools/panelsim/check.py` once no merge check runs; then look at `build/panelsim/setwalk.png` and each error the walk lists, and fix each with the walk failing first.
+- Freq. calibration row: left to #188. Calibration trims: left read only.
+
+## Tests (run again on this report's commit)
+test_uikeys 11125 checks 0 failed; test_uikeys_rxonly 11125/0; test_uiapps 67762/0; test_settings 6433457/0; test_menuwalk ok. panelsim: not run. Firmware build: queued (`fw settings-app-fix`), result not known at hand-back.
+
+## Known issue 23, new text
+"The Settings app had drawing faults on a radio in test.6 (the Apps grid's help line cut off); later builds have not been looked at on a radio. panelsim's walk of every Settings page (`setwalk`) is built, its first run pending. The USB audio panel is built, not tested with a PC. The Freq. calibration row shows but does nothing: #188 hides it. The calibration trims are read only."
+
+Docs made out of date: `docs/coverage.md` rows remote (Settings app) and USB audio still say the panel's rows drive nothing.
