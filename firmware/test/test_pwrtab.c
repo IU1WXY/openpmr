@@ -956,6 +956,54 @@ static void test_watts_top(void)
         CHECK(pwrtab_watts_top_dw(0u, 2u, b) == 0u && pwrtab_watts_set(0u, 2u, b, 200u) == 0u);
 }
 
+/* pwr-watts-2 (power-path-review L1): the steps path (PWR-W off), a band not measured with PWR-W on, and a lower
+ * step asked for read the step in effect through the drive's function (Pmr171EepromCal_HfFactor's): on master
+ * eepromcal_hfp_step, the range's top of 25; with #214 (steps-30) eepromcal_hfp_step_v, the board's top (30 on
+ * A 2). Built against #214's eepromcal it fails on #66's pwrtab before this change (steps 26-30 on A 2 at step 25). */
+static uint8_t drive_step(uint8_t step, uint8_t model, uint8_t range, uint8_t variant)
+{
+#ifdef EEPROMCAL_STEPS_TOP
+    return eepromcal_hfp_step_v(step, model, range, variant);
+#else
+    (void)model;
+    (void)variant;
+    return eepromcal_hfp_step(step, range);
+#endif
+}
+
+static void test_step_top(void)
+{
+    eepromcal_hfp_t t;
+    hfp_fill(&t);
+    uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS];
+    memset(tab, 0, sizeof tab);         /* no band measured */
+    unsigned n = 0;
+    for (uint8_t v = 0; v < 8u; v++) {
+        const pwrtab_model_t *m = pwrtab_model(P6, v);
+        if (!m)
+            continue;
+        for (uint8_t range = 0; range < 2u; range++)
+            for (uint8_t slot = 0; slot < 64u; slot++) {
+                if (pwrtab_row(m, slot) < 0)
+                    continue;
+                for (uint8_t step = 1; step <= 30u; step++) {
+                    float g = -1.0f, f = -2.0f, h = -2.0f, c = -2.0f;
+                    pwrtab_drive_t d;
+                    if (!eepromcal_hfp_factor(P6, v, &t, slot, range, drive_step(step, P6, range, v), &g))
+                        continue;
+                    CHECK(pwrtab_tx_factor_cap(P6, v, &t, range, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY,
+                                               0, step, 0, &f, &d) == 1 && f == g);
+                    CHECK(pwrtab_tx_factor_cap(P6, v, &t, range, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY,
+                                               200, step, 0, &h, &d) == 1 && fabsf(h - g) < 1e-6f);
+                    CHECK(pwrtab_tx_factor_cap(P6, v, &t, range, tab, slot, EEPROMCAL_NO_BAND, PWRTAB_K_STEADY,
+                                               0, 30, step, &c, &d) == 1 && fabsf(c - g) < 1e-6f);
+                    n++;
+                }
+            }
+    }
+    CHECK(n > 0u);
+}
+
 int main(void)
 {
     test_ids();
@@ -976,6 +1024,7 @@ int main(void)
     test_tx_refused();
     test_off_unchanged();
     test_watts_top();
+    test_step_top();
     printf("pwrtab: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;
 }

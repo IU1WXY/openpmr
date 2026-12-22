@@ -302,6 +302,20 @@ static int factor_at(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, u
     return 1;
 }
 
+/* pwr-watts-2 (power-path-review L1): the step in effect as the drive reads it (Pmr171EepromCal_HfFactor): the
+ * board's top through eepromcal_hfp_step_v once #214 (steps-30, which defines EEPROMCAL_STEPS_TOP) is in, the
+ * range's fixed top of 25 (eepromcal_hfp_step) before it; at #214's merge this is eepromcal_hfp_step_v alone */
+static uint8_t hfp_step(uint8_t step, uint8_t model, uint8_t range, uint8_t variant)
+{
+#ifdef EEPROMCAL_STEPS_TOP
+    return eepromcal_hfp_step_v(step, model, range, variant);
+#else
+    (void)model;
+    (void)variant;
+    return eepromcal_hfp_step(step, range);
+#endif
+}
+
 pwrtab_status_t pwrtab_drive(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t slot, uint8_t range,
                              const uint16_t pts[PWRTAB_POINTS], pwrtab_kind_t kind, uint16_t set_dw,
                              uint8_t user_step, pwrtab_drive_t *out)
@@ -320,7 +334,7 @@ pwrtab_status_t pwrtab_drive(uint8_t model, uint8_t variant, const eepromcal_hfp
     float s;
     pwrtab_status_t st = PWRTAB_OK;
     if (c.st == PWRTAB_UNMEASURED) {
-        s = (float)eepromcal_hfp_step(user_step, range);    /* Q2: the user's step */
+        s = (float)hfp_step(user_step, model, range, variant);    /* Q2: the user's step */
         st = PWRTAB_UNMEASURED;
     } else {
         out->measured = 1u;
@@ -379,7 +393,7 @@ static int slot_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t,
     const int r = m ? pwrtab_row(m, slot) : -1;
     if (set_dw == 0u || r < 0 || (unsigned)r >= PWRTAB_ROWS) {
         d->st = PWRTAB_UNMEASURED;      /* PWR-W off, or a slot the table can't hold: the step as before */
-        if (!eepromcal_hfp_factor(model, variant, t, slot, range, eepromcal_hfp_step(user_step, range), f))
+        if (!eepromcal_hfp_factor(model, variant, t, slot, range, hfp_step(user_step, model, range, variant), f))
             return 0;
         d->factor = *f;
         return 1;
@@ -409,7 +423,7 @@ int pwrtab_tx_factor_cap(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
         if (slot_factor(model, variant, t, range, tab, other, kind, set_dw, user_step, &b, &o)) {
             if (b < a)
                 a = b;
-        } else if (eepromcal_hfp_factor(model, variant, t, other, range, eepromcal_hfp_step(user_step, range), &b)
+        } else if (eepromcal_hfp_factor(model, variant, t, other, range, hfp_step(user_step, model, range, variant), &b)
                    && b < a) {
             a = b;                      /* review-66 note 7: a neighbour whose table is refused: its step's */
         }
@@ -417,9 +431,9 @@ int pwrtab_tx_factor_cap(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
     if (cap_step != 0u) {               /* review-66 finding 1: a lower level asked for wins */
         out->lower = 1u;
         float c;
-        if (!eepromcal_hfp_factor(model, variant, t, slot, range, eepromcal_hfp_step(cap_step, range), &c))
+        if (!eepromcal_hfp_factor(model, variant, t, slot, range, hfp_step(cap_step, model, range, variant), &c))
             return 0;                   /* the asked level's factor not known: refused, never the setting's */
-        if (nb && eepromcal_hfp_factor(model, variant, t, other, range, eepromcal_hfp_step(cap_step, range), &b)
+        if (nb && eepromcal_hfp_factor(model, variant, t, other, range, hfp_step(cap_step, model, range, variant), &b)
                 && b < c)
             c = b;
         if (c < a) {

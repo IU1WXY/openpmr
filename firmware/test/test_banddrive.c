@@ -278,6 +278,37 @@ int main(void)
     CHECK(last_cap == 0 && NEAR(ts.tx_power_factor, 0.30f));
     watts_pf = -1.0f;
 
+#ifdef BDRV_LEVEL_CAP
+    /* 22. pwr-watts-2 (power-path-review H2 and L2), for the merge of #66 and #299: define BDRV_LEVEL_CAP there, with
+     * #299's stubs (txpr_cap_level, its step cap's level; HoldStart(asked)). Power in watts (0.30 at 20 m), a level
+     * cap passed to the tick (#299's derate, step c), every hidden step: the key-up's own call, the tick's set-again
+     * (txpr_step_w on the first stepped tick) and a keyed raise to 25 each give the cap's factor (the stub's,
+     * 0.016 * c): never the watts figure over it (H2), never the hidden step's under it (L2) */
+    watts_pf = 0.30f;
+    txpr_held = false;
+    for (uint8_t c = 1; c < PMR171_POWER_STEPS; c++)
+    {
+        for (uint8_t st = 1; st <= PMR171_POWER_STEPS; st++)
+        {
+            const float cap_pf = 0.016f * c;
+            ts.txrx_mode = TRX_MODE_RX;
+            txpr_stepped = 0;
+            txpr_cap_level = (uint8_t)(PMR171_POWER_STEPS - c);
+            key_up(14300000u, st);
+            CHECK(ts.tx_power_factor <= cap_pf + 1e-6f && NEAR(ts.tx_power_factor, cap_pf));
+            txpr_stepped = 1;
+            RadioManagement_SetPowerLevel(RadioManagement_GetBand(14300000u), (power_level_t)ts.power_level);
+            CHECK(seen_max <= cap_pf + 1e-6f && NEAR(ts.tx_power_factor, cap_pf));
+            RadioManagement_SetPowerLevel(RadioManagement_GetBand(14300000u), (power_level_t)0);
+            CHECK(seen_max <= cap_pf + 1e-6f && NEAR(ts.tx_power_factor, cap_pf));
+        }
+    }
+    txpr_cap_level = 0;
+    txpr_stepped = 0;
+    ts.txrx_mode = TRX_MODE_RX;
+    watts_pf = -1.0f;
+#endif
+
     (void)df; (void)mchf_pa; (void)pmr171_step_now; (void)Pmr171TxProtect_LevelHeld; (void)Pmr171TxProtect_HoldStart;
     printf("banddrive: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
