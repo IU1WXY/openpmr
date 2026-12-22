@@ -10,7 +10,7 @@
   const GROUPS = [
     { id: 'operate', name: 'Operate', views: [
       { id: 'receive', name: 'Receive', sections: ['dsp'] },
-      { id: 'cw', name: 'CW', sections: ['cw', 'koch'] },
+      { id: 'cw', name: 'CW', sections: ['cwd', 'cw', 'cw-side', 'koch'] },   // dash-cw-pictures: one dashboard
       { id: 'spots', name: 'Spots', sections: ['spots'] },
       { id: 'satellites', name: 'Satellites', sections: ['sats'] },
       { id: 'panel', name: 'Front panel', sections: ['panel'] }] },
@@ -19,7 +19,7 @@
       { id: 'js8', name: 'JS8', sections: ['js8'] },
       { id: 'keyboard', name: 'Keyboard modes', sections: ['kbd', 'nbems', 'olivia'] },
       { id: 'decoders', name: 'Decoders', sections: ['dec'] },
-      { id: 'pictures', name: 'Pictures', sections: ['sstv', 'wefax'] }] },
+      { id: 'pictures', name: 'Pictures', sections: ['pic', 'sstv', 'wefax'] }] },
     { id: 'channels', name: 'Channels and memories', views: [
       { id: 'channels', name: 'Channels', sections: ['channels'] }] },
     { id: 'log', name: 'Log', views: [
