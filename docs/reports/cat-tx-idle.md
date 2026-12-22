@@ -4,7 +4,7 @@ Brief: `cat-tx-idle` (22 Dec 2026, the owner's yes to question 74). Branch `cat-
 
 ## What changed (commit c82888175)
 - `pmr171_cat_glue.c`: `cat_tx_idle()`, run after each pass of the FT-817 driver (`ft817_service`). Every CAT byte from the PC on USB counts (`usb_cat_n`, raised in `ft817_put` for USB and in `pmr_ring_put`, the stock frames' ring). When the FT-817 driver holds a key-up that came on USB, not by the virtual RTS PTT, and no such byte has come for 30 s, it unkeys as the driver's own PTT off does and notes refusal 69, so the links get PTT_STATE off with code 69 and the screen shows "TX off: no CAT poll for 30 s".
-- `firmware/txrefuse`: `TXR_CAT_IDLE`, wire code 69 (`TXR_WIRE_CAT_IDLE`), its own case in `txr_wire` so it stays 69 when the branches holding 64-67 merge ahead of it; `web/oproto.js` lists 69.
+- `firmware/txrefuse`: `TXR_CAT_IDLE = TXR_AT(69)`, wire code 69 named in the enum (fix-328), so it stays 69 in any merge order; `web/oproto.js` lists 69.
 - Untouched: the radio's PTT, the app's PTT (open protocol), our CAT's key-up (A5 A5 frames), FT-817 key-ups on RS-232 or Bluetooth, the virtual RTS PTT's key-up, and the TX timer.
 
 ## Tests
@@ -21,5 +21,14 @@ Brief: `cat-tx-idle` (22 Dec 2026, the owner's yes to question 74). Branch `cat-
 ## Docs
 `docs/protocol.md` (code 69), `docs/manual/05-transmitting.md` (the 30 s rule and the poll a program needs), `docs/test-plan-usb.md` (keep-alive line).
 
+## fix-328 (Aram's review, 22 Dec 2026; commit bdc7626df)
+- Explicit codes: `TXR_AT(code)` in `txrefuse.h`; `TXR_TUNER_RELAYS = TXR_AT(63)`, `TXR_CAT_IDLE = TXR_AT(69)`; codes 64-68 are gaps here (no text, `txr_wire` 0). `TXR_WIRE_CAT_IDLE` and its case in `txr_wire` removed.
+- Tests: `test_txrefuse` checks the codes from 48 against `docs/protocol.md` both ways; `web/test/oproto.test.js` checks `TX_CHECKS_MORE` against the same docs set. Before the fix the web test failed on the old list (57-60, 62, 63 missing; 1 failed of 1 run alone); `web/oproto.js` now lists them.
+- On bdc7626df: test_txrefuse ok, test_txrefuse_glue 47 checks 0 failed, test_catptt_glue 0 failed, oproto.test.js 23 of 23. Firmware build queued (`fw cat-tx-idle`), result not known at hand-back.
+- Merges: chan-txoff (64), relay-follow (65), pa-derate (66), fix-15-fm28-path (67, 68) need `= TXR_AT(n)` on their enum lines, and web entries for 64-66, or both tests fail.
+- WSPR and JT65: no default stays silent past 30 s (WSJT-X and JS8Call poll every 1 s through TX). fldigi keyed by a Hamlib or RigCAT command sends nothing while keyed (`hamlib.cxx:364`, `rigio.cxx` `rigCAT_loop`) and is cut at 30 s. Citations in the #328 comment. Correction: `cat-unkey-2.md:40` said fldigi's `hamlib_bypass` is never set true; it is set at each PTT on.
+- Question for the owner (in the #328 comment): A (recommended) start the 30 s only once a CAT byte has come during the key-up; B keep 30 s and document fldigi; C TX timer only.
+
 ## Next
 The coordinator merges after #216 and #307. A device check, keyed by FT-817 CAT over USB with the program stopped, is for the owner's test list.
+The owner's answer on A, B or C (fix-328); then the build result, and the merges listed under fix-328.
