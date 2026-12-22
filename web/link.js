@@ -184,7 +184,7 @@
         case T.FT8_LIST: this.emit('ft8list', f); break;
         case T.FT8_STATE: this.emit('ft8state', f); break;
         case T.FT8_TX: this.emit('ft8tx', f); break;
-        case T.JS8_TX: this.emit('js8tx', f); break;
+        case T.JS8_TX: this.js8tx = f; this.emit('js8tx', f); break;   // kept: a page opened later reads its AUTO
         case T.SSTV_ROW: this.emit('sstvrow', f); break;
         case T.SSTV_TX: this.emit('sstvtx', f); break;
         case T.WEFAX_LINE: this.emit('wefaxline', f); break;
