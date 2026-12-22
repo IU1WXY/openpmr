@@ -12,6 +12,7 @@
 /* After every other TX check: 1 (refused, the reason shown, nothing switched) while a
  * value the band of hz needs is not known or DAC1 isn't started. */
 int      Pmr171TxSwitch_VuRefused(uint32_t hz);      /* tx-vu: 1 on VHF/UHF while its drive is not confirmed */
+int      Pmr171TxSwitch_VuPath(uint32_t hz);         /* relay-rest-hf: 1 when hz keys the V/UHF path */
 int      Pmr171TxSwitch_KeyUpRefused(uint32_t hz);   /* 0: may key; else the txpr_reason_t shown */
 unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by); /* steps 4-6; by (txsw_by_t): LINE the mic's PTT (or the
                                                    shared PTT/dah line), CAT and VOX the stock's source 2 (exp 1 bits
