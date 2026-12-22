@@ -137,6 +137,7 @@ void CwDecoder_WpmDisplayClearOrPrepare(bool prepare) { }
 void CwDecoder_WpmDisplayUpdate(bool force_update) { }
 int sim_n_cwspeed, sim_n_dds, sim_n_cwdec;   /* counted for the "set" scene's CW rows */
 void CwGen_SetSpeed(void) { sim_n_cwspeed++; }
+void CwGen_AbortSending(void) { }   /* the keyed move's unkey (#308): nothing is sending in a scene */
 void softdds_configRunIQ(float32_t freq[2], uint32_t samp_rate, uint8_t smooth) { (void)freq; (void)samp_rate; (void)smooth; sim_n_dds++; }
 void CwDecode_Filter_Set(void) { sim_n_cwdec++; }
 /* settings-move-6: the glue's calls counted for the "set" scene (mainbuild.py renames them in the glue alone), then made */
@@ -265,6 +266,7 @@ int32_t Pmr171TxCarrier_CwShownOffset(void) { return 0; }   /* fix-130-1: the sc
 int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }   /* txif-import: the TX IF taken as loaded */
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: FM from 28 MHz taken as known */
 void Pmr171TxCarrier_TuneKeyUp(int on) { (void)on; }   /* tune-fm28: the tune flag around RadioManagement_Tune's key-up */
+int Pmr171TxCarrier_TuneKeyUpOn(void) { return 0; }   /* pwr-watts: no tune key-up under way in a scene */
 void Pmr171EepromCal_UseCoupling(void) { }   /* tx-vu-3 */
 int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }   /* tx-vu-2: the store's coupling factors taken as held */
 int Pmr171TxCarrier_Move(uint32_t hz) { (void)hz; return 0; }
@@ -384,6 +386,9 @@ int Pmr171EepromCal_LoadDefault(uint16_t id, int load_default, int marked) { (vo
 uint8_t Pmr171EepromCal_StepInEffect(uint8_t step, int fm) { (void)fm; return step; }
 uint8_t Pmr171EepromCal_StepTop(int fm) { return fm ? 25u : 30u; }
 uint8_t Pmr171EepromCal_StepStock(void) { return 25u; }
+const char *Pmr171EepromCal_PwrWNote(uint32_t hz) { (void)hz; return NULL; }   /* fix-66-8: no board here, no note */
+const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n) { (void)dw; (void)buf; (void)n; return NULL; }   /* pwr-hold-20: taken */
+uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am) { return am; }   /* pwr-hold-20: as pwrtab_am_hold_step with power in watts off */
 
 /* The MODE key sets FT8, JS8 or WSPR (id 523) through the FT8 glue, which panelsim doesn't build: the
  * glue's own store, so a pick from the mode list turns the decoder off here as on the radio. */
@@ -410,6 +415,10 @@ uint16_t pmr171_scan_from = 1, pmr171_scan_to = 1000, pmr171_scan_prio;
 void Pmr171ChanUi_KeyEvent(uint8_t kind, uint8_t code) { (void)kind; (void)code; }
 void Pmr171ChanUi_CatMode(uint8_t chan) { (void)chan; }
 int Pmr171ChanUi_TxOff(void) { return 0; }
+int Pmr171ChanUi_Scanning(void) { return 0; }   /* no scan runs in a scene */
+int Pmr171ChanUi_KeyUpWait(void) { return 0; }   /* recall-keyed-8: no scan or request waiting */
+void Pmr171ChanUi_BandSlot(uint32_t *hz, uint8_t *dmod, uint8_t *digital) { (void)hz; (void)dmod; (void)digital; }   /* no channel: the VFO's own as given */
+void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, uint8_t taken, uint8_t back) { (void)dial_hz; (void)taken; (void)back; }   /* recall-follow-2 */
 void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz) { (void)from_hz; (void)to_hz; }
 /* pmr171_menu_glue.c: the mode panels' UHSDR rows (modes-set) */
 int32_t Pmr171Menu_ModeGet(unsigned ctl) { (void)ctl; return 0; }
