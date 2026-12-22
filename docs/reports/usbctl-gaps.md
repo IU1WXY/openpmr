@@ -41,8 +41,11 @@ Radio state, before and after (rigctl patched; probe): 7.130 MHz FM, VFO A, `t` 
 
 Totals: 10 of 12 runs pass; 2 fail (R10 on stock Hamlib: runner parse error; R19: firmware, #251). Nothing keyed; no TX read.
 
+## Follow-ups (coordinator, 22 Dec 2026)
+- f7a586be: the patched-Hamlib `make hamlib` failure was the check, not the driver. Hamlib master (since 4b39d3cd6, Sep 2026) sets TIOCEXCL on the port; catsim keeps its pty slave open, so the flag outlived the first rigctl and every later open failed with EBUSY (row 2's trace: "Device or resource busy"). `hamlib.sh` also took rigctl's exit from PIPESTATUS after `got=$(a | b)`, which is the substitution's last command, so those failed opens passed as exit 0. Fixes: catsim clears TIOCEXCL each pass and hamlib.sh reads rigctl's own exit (both as on `hamlib-drv` d647aee8f, which is not merged; the exit fix is new); the split rows expect 0x1C on a driver that lists the levels (the patched one sends it, 4.7.2 sends 0x07 0x1C), as `hamlib-drv` has. The model number, version and library path were right (`ldd`: `~/.local/hamlib-openpmr/lib/libhamlib.so.5`). radio-hamlib-1's 45/45 ran on `hamlib-drv`'s check, which has these harness fixes and more rows. On f7a586be: stock rigctl 34/34, patched 34/34. `~/Work/hamlib` unchanged.
+- 40dcf53e: R10 asks `l STRENGTH` first; "Invalid parameter" (4.7.2 prints it on stdout with exit 0) skips the row (exit 4) with that reason, before anything is set. Test `test_R10_skips_a_hamlib_with_no_levels`. On 40dcf53e's code: it and 22 R10, R15, gap and level tests passed (23). Before the fix: not shown. A copy of `tools/` with the old `usbctl.py` failed at collection, outside the worktree, so the test never ran on the old code. The test asserts exit 4, while the old code crashed with exit 1 on the radio. R10 not re-run on the radio (no radio in this round).
+
 ## Next
-- R10: handle "Invalid parameter" from a Hamlib with no levels (a skip naming the Hamlib version), then re-run R10 on the stock rigctl.
+- R10 on the stock rigctl on the radio, to see the skip.
 - R11 and `U TUNER` once a K2 run shows a short press never keys, on an image that answers 0xF0.
 - Gap 5: a KEY-hold scan row, if the plan takes it.
-- The patched-Hamlib `make hamlib` failure above: its cause.
