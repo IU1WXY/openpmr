@@ -35,6 +35,19 @@ Unchanged, but for two frames no sender we know of sends:
 - The tests in `t_idle` use the new call, so they don't build on the old code; the failure before the fix is #215's L6 on the old catsim, not rerun here.
 - Firmware build (`tools/build-uhsdr.sh firmware-pmr171`): started 07:30 UTC on 48f906cb, waited on a merge check, then compiled; still running when the call budget ran out (pid 2912198, its build in process group 2912200, log `cat-idle/build.log` in the session's scratchpad). Result not known.
 
+## Brought up to date (cat-idle-2, 22 Dec 2026)
+
+- Merge of master (6aed806b, 77 commits) as e4944e0c: no conflicts.
+- On e4944e0c: `firmware/build/test_cat` all passed (built with `make -B`). catsim built from e4944e0c; the runner's tests on `usbctl-levels` at f42ef671 run against it unchanged, from a copy (`git archive f42ef671 tools pmr171` into the job folder, this catsim at its `firmware/build/catsim`, the path the test file takes from its own place): `pytest tools/usbctl/test_usbctl.py -k catsim` 7 passed, 1 failed. L6 passed; the rig path passed. R2 failed (8/12 modes): the case expects the radio's mode map, catsim keeps the mode as sent, the known case `docs/reports/usb-run.md` (on `usb-run`) leaves to the coordinator; not this change.
+- Same copy against catsim built from master 6aed806b: 6 passed, 2 failed: R2 as above, and L6 (LinkLost: no 0x0B reply, 6 failed checks). So L6 fails before the change and passes after it.
+- Not run: `make -C firmware hamlib` and the firmware build (the coordinator builds after this job).
+
+## The 500 ms and 0x69 checked
+
+- Longest frame: the stock queues no frame with LEN above 0x69 (`cat-trace.md`, hand-off 0x080945e0); a LEN 0x69 frame is 110 bytes, about 115 ms at 9600 8N1, under the gap. The longest data a handler reads is LEN 35 (40 bytes, 42 ms).
+- Polling: the runner's poll row, L8, polls at 1 Hz (the row list in `usb-run.md`); the idle drop only empties a partial frame, and a whole poll leaves the parser empty, so a poll every second or slower is never cut. The longest gap inside one frame the runner sends is L6's split write, 50 ms apart; L6's partial frame waits 600 ms and must be dropped. 500 ms sits between them and matches the glue's `PMR171_FRAME_IDLE_MS` and btmod's `FRAME_IDLE_MS` (both 500).
+- The 0x69 cap is what L6 needs: with the idle drop alone, a LEN 255 header takes the good polls sent inside 500 ms. Its cost is the case under "What a good frame does": the stock acts on commands 1, 2, 5, 7 and 8 above LEN 0x69 (`cat-fix.md`); no sender we know of sends one. Nothing changed.
+
 ## Findings for later
 
 - A host polling faster than every 500 ms keeps a bogus header with a LEN up to 0x69 alive: its polls are taken as the frame's bytes until 110 bytes have come (about 13 status polls), then the CRC fails and the hunt goes on. The glue's USB drop has the same limit. A smaller gap would shorten it, at the cost of the margin above.
@@ -46,4 +59,4 @@ None found: `docs/reports/cat-trace.md` describes the stock only.
 
 ## Next
 
-Read the firmware build's result (the last lines of its log, or rerun `tools/build-uhsdr.sh firmware-pmr171` on 48f906cb); the draft PR then needs only review.
+The coordinator's firmware build (`tools/build-uhsdr.sh firmware-pmr171`) and `make -C firmware hamlib` on the branch head; #219 is ready for review.
