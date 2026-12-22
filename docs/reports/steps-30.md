@@ -50,8 +50,8 @@ Name steps 1-25 (by a search for "1-25", not read through): `docs/manual/03-keys
 - L3 choice: the picker's top is the row's step top, its stock top in FM (`eepromcal_step_top`), through
   `RadioManagement_PowerStepTop()`. The power key's picker wraps between step 1 and that top; `SetPowerStep` (the
   link, the PA panel) holds to it. A step set above the top (a channel, or a mode change to FM) is kept as it is
-  and shown as the top (`RadioManagement_PowerStepShown`: the main view's red, the PA panel); the drive already
-  held it there (the programmer and the web app: round 2). Test: test_eepromcal's new rows (no build before: the old
+  and shown as the top (`RadioManagement_PowerStepShown`: the main view's red, the PA panel). The drive did not
+  hold it there in FM, as this round said: fixed in round 3 (the programmer and the web app: round 2). Test: test_eepromcal's new rows (no build before: the old
   `eepromcal_hfp_top` had no model), 0 failed after.
 - L4 (0d7b6c05): the stubs at 30 (test_tune_glue `PMR171_POWER_STEPS`, test_txc_glue `PA_LEVEL_TUNE_KEEP_CURRENT`),
   each with a `_Static_assert` against txprotect.h: with the old 25 both fail to build, with 30 both pass.
@@ -65,14 +65,26 @@ Name steps 1-25 (by a search for "1-25", not read through): `docs/manual/03-keys
   still takes 0-30 (kept as data, used as the top). The radio's channel programmer (`chanui_step_tops`, set each tick
   by the glue, 25 until set) wraps to the top for the channel's mode; a step above it is kept and the next turn goes
   on from the top. Tests: test_oproto, test_chanui and web chan-steps (each failed before: 2 builds, 1 of 5 tests).
-- `MV_PSTEP_STOCK_TOP` is gone: `mv_pstep_red(step, stock)` takes the board's stock top from `eepromcal_steps`
-  (`RadioManagement_PowerStepStock`). Test: test_mainview, 28 as a stock top (did not build before). `TXC_FMPL_TOP`
-  stays 30: it is the store's bound, the same on every model (level 30 - step on every row); including eepromcal.h in
-  txcarrier.h clashed with the TX switch glue test's stubs, so test_txcarrier asserts it equals `EEPROMCAL_STEPS_TOP`
-  (it passed before too: the value did not change).
-- Tests on a9cb22e2: test_chanui, test_oproto, test_mainview, test_txcarrier, test_memmap, test_eepromcal, test_uikeys
-  (11156 checks), test_setstate_glue, test_txc_glue, test_tune_glue 0 failed; web 350 of 350.
-- Build on a9cb22e2: `tools/build-uhsdr.sh firmware-pmr171` rc=0, 159 s, 36 warnings, 0 errors; flash guard 59 checks 0 failed; layout ok, bank 1 85780 B free; EEPROM, NOR and bool order checks ok.
+- `mv_pstep_red(step, stock)` takes the board's stock top (`RadioManagement_PowerStepStock`); test_mainview (did not
+  build before). `TXC_FMPL_TOP` stays 30, the store's bound; test_txcarrier asserts it equals `EEPROMCAL_STEPS_TOP`.
+- On a9cb22e2: 10 touched host tests 0 failed, web 350 of 350; build rc=0, 0 errors, bank 1 85780 B free.
+
+## Fix round 3 (steps-30-fix-3, Aram's review of d8396bb7, points 1-3)
+
+- 1 (408e6dd3): the drive holds to the mode's top. `eepromcal_step_in_effect(step, model, range, variant, fm)` is
+  `eepromcal_hfp_step_v` held to `eepromcal_step_top(.., fm)`; `Pmr171EepromCal_StepInEffect(step, fm)` uses it, and
+  `SetPowerLevel` passes `ts.dmod_mode == DEMOD_FM`, so FM at a kept 26-30 drives at 25 from a mode switch, a channel,
+  CAT, the link or the bulk edit (the key-up calls `SetPowerLevel` again). The saved step is kept.
+- 2 (408e6dd3): `rfp_board_steps_model`: an own-risk radio (a saved model 0-7 other than 6) takes its saved model's
+  steps, so every model but the PMR-171 stays at 25 (the Q900 row, or the family's for the TBR-119, whose id is not
+  known); a yes-PMR-171 answer keeps the board's 30. Its tables stay the PMR-171 row's.
+- 3 (408e6dd3): a failed or out-of-range read of `EEPROM_TX_POWER_LEVEL` loads `TXPR_LEVEL_NOT_READ` (0xFF), which
+  `txpr_level_held` makes step 1 (UHSDR's level 2 when not in steps). A fresh store stays step 5.
+- Tests (f573e299, head's behaviour, then 408e6dd3): test_eepromcal 6 failed then 0, test_board 7 then 0,
+  test_txprotect 2 then 0 (step 28; 23 from a 1-25 store). On 408e6dd3 also test_chanui, test_txcarrier, test_txc_glue,
+  test_oproto, test_mainview and the 17 other tests that link eepromcal, txprotect or rfp_board: 0 failed. Web not
+  changed. Panelsim not built (its stub's signature changed). Points 4-8 of the review: not in this round.
+- Build on 408e6dd3: `tools/build-uhsdr.sh firmware-pmr171` rc=0, 162 s, 36 warnings, 0 errors; flash guard 59 checks 0 failed; layout ok, bank 1 85604 B free; bool order check 0 failing.
 
 ## Next
 
