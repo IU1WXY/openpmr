@@ -36,5 +36,7 @@ Branch `fix-15-fm28-path` off master 9dbee000e. No radio, no key-up. Source: the
 - Found but not changed: in `test_txswitch.c`, the fix-15-fm28 checks of the PMR-171 row come after `if (fails) return 1`, so a failure there prints but doesn't fail the run. The new checks sit before that line.
 - Firmware build: queued (`fw fix-chan-mode ...`); its result is not known at this commit.
 
+- fix-318-2 (81b67e56b code, b1782cbe5 manual): the fix-15-fm28 checks now sit before `if (fails) return 1` in test_txswitch (one changed to fail on purpose gave exit 1, then put back); the stale FM-edge comments review-318 lists name `txsw_fm_hi_hz`; the manual quotes "TX off: FM direct path not known" and says FM on 10 m follows the step on the PMR-171 (tested on a computer only). test_txswitch, test_tune, test_tune_glue, test_txrefuse, test_txrefuse_glue (47), test_txc_glue and test_txcarrier pass on b1782cbe5. Still "FM from 28 MHz", not on review-318's list: txcarrier.h (txc_fm_hi_unknown, pa36_fm_hi, bw43_fm_hi), test_txc_glue.c:143, test_txrefuse.c:73, pmr171_txcarrier_glue.c lines 28, 39, 80, 100, 278.
+
 ## Next
 Coordinator: the firmware build's result, then the merge check. 6 m keeps the direct path's floor until a 6 m USB ladder shows the IF path follows the step there.
