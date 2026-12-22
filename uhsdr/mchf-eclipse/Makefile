@@ -252,7 +252,7 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
     INC_DIRS += -I$(PMR171_FW)/cryptdata -I$(PMR171_FW)/cryptlink -I$(PMR171_FW)/rng -I$(PMR171_FW)/hop -I$(PMR171_FW)/aprsapp
     SRC += drivers/pmr171/pmr171_fwprog.c drivers/pmr171/fwprog/fwprog_blob.S   # the serial update's writer, carried in sectors 8-9, and its handoff (fwprog)
     INC_DIRS += -I$(PMR171_FW)/fwwriter
-    SRC += drivers/pmr171/pmr171_oproto_glue.c $(PMR171_FW)/oproto/oproto.c $(PMR171_FW)/rtsrule/rtsrule.c $(PMR171_FW)/opctl/opctl.c $(PMR171_FW)/packet/kiss.c $(PMR171_FW)/packet/kissport.c   # the open protocol on USB; KISS beside it
+    SRC += drivers/pmr171/pmr171_oproto_glue.c $(PMR171_FW)/oproto/oproto.c $(PMR171_FW)/oproto/usbq.c $(PMR171_FW)/rtsrule/rtsrule.c $(PMR171_FW)/opctl/opctl.c $(PMR171_FW)/packet/kiss.c $(PMR171_FW)/packet/kissport.c   # the open protocol on USB; KISS beside it
     SRC += drivers/pmr171/pmr171_chan_glue.c $(PMR171_FW)/chanstore/chanstore.c $(PMR171_FW)/chanstore/chanimport.c $(PMR171_FW)/calib/calib.c $(PMR171_FW)/memmap/memmap.c drivers/pmr171/pmr171_chansets_glue.c $(PMR171_FW)/chansets/chansets.c   # channels in sectors 12-13, MEM, the channel sets
     SRC += drivers/pmr171/pmr171_chanui_glue.c $(PMR171_FW)/chanui/chanui.c $(PMR171_FW)/scan/scan.c   # channel mode, memory and band scan
     SRC += drivers/pmr171/pmr171_fm_glue.c $(PMR171_FW)/fmchip/fmchip.c $(PMR171_FW)/fmapp/fmapp.c $(PMR171_FW)/musicapp/musicapp.c $(PMR171_FW)/keyerapp/keyerapp.c   # KEYER (keyer-ui); broadcast FM; MUSIC (Bluetooth audio), the RDA5807-class chip on the expander bus
@@ -514,6 +514,15 @@ $(patsubst %,build-fw/%.o,$(ROOM_B2)): build-fw/%.o: $(PMR171_FW)/%.c
 PMR171_OS_FW := oproto/oproto uiapps/uiapps chanui/chanui uikeys/uikeys uimodes/uimodes cat/cat_dispatch aprsapp/aprsapp \
 	keyscreen/keyscreen chansets/chansets fmapp/fmapp musicapp/musicapp keyerapp/keyerapp settings/settings
 PMR171_OS_DRV := uiapps_glue cat_glue uikeys_glue oproto_glue mainview_glue uimodes_glue chanui_glue menu_glue
+# flash-quick: more of the same: the JS8 and WSPR screens, MEM map, the main view's layout
+# and the mode key. None has a function reached from an interrupt handler by direct calls, and none is TX switching
+# or protection. Kept at -O2: pmr171_fm_glue.c (at -Os its close stops being inlined into RadioManagement_FmClose,
+# in the TX ops table), and what runs on every keyed main-loop pass before Pmr171TxProtect_Tick, so the SWR trip
+# waits no longer: satellite tracking (pmr171_sat_glue.c, sat.c, sat_look.c: Pmr171Sat_Tick), the BT module
+# (btmod.c: Pmr171Bt_Poll) and the channel store (pmr171_chan_glue.c, chanstore.c: Pmr171Chan_Poll).
+# Also kept at -O2: js8_msg.c and t9.c, which grew at -Os (by 1,410 and 838 B).
+PMR171_OS_FW += memmap/memmap mainview/mainview
+PMR171_OS_DRV += js8_ui wspr_ui modekey_glue
 $(patsubst %,build-fw/%.o,$(PMR171_OS_FW)) $(patsubst %,drivers/pmr171/pmr171_%.o,$(PMR171_OS_DRV)): EXTRA_CFLAGS += -Os
 endif
 

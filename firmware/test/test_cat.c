@@ -850,6 +850,8 @@ static int cf_off, cf_copy_echoed, cf_off_echoed;
 static void cf_vfo_copy(void) { cf_copy++; cf_copy_echoed = is_echo(); }   /* cat-fill-2: echo first */
 static void cf_power_off(void) { cf_off++; cf_off_echoed = is_echo(); }
 static void cf_select(bool b) { cf_sel = b; }
+static int cf_busy;
+static int cf_ab_busy(uint8_t d0) { (void)d0; return cf_busy; }   /* recall-keyed-17 */
 static void cf_set_clock(const uint8_t t[6]) { memcpy(cf_clock, t, 6); cf_clock_n++; }
 static bool cf_in_tx(void) { return cf_tx; }
 static void cf_level(uint8_t cmd, int32_t v) { cf_lcmd = cmd; cf_lv = v; }
@@ -904,6 +906,10 @@ static void t_cat_fill(void)
     }
     CHECK(cat_spec_speed(31) == 0 && cat_p_spec_speed(0) == 31);    /* off reads 31, as set */
     CHECK(cat_spec_speed(32) == 1 && cat_p_spec_speed(1) == 30);    /* the stock's clamp to 30 */
+    /* r6-speed-2 (through rx-fixes' cat_p_spec_speed): 0x2E byte 16 reads off as 31, so a read written back by 0x24 keeps it off */
+    CHECK(cat_p_spec_speed(0) == 31 && cat_p_spec_speed(1) == 30 && cat_p_spec_speed(30) == 1);
+    for (int32_t s = 0; s <= 30; s++)
+        CHECK(cat_ctl_map(CAT_SPEC_RATE, cat_p_spec_speed(s), m) == 1 && m[0].v == s);
     /* cat-fill-2: the stock's power bar, W x 16 (range 0) or x 70 (range 1), truncated, at most 127 */
     CHECK(cat_po_bar(0, 1.0f) == 16 && cat_po_bar(0, 2.5f) == 40 && cat_po_bar(0, 7.9f) == 126);
     CHECK(cat_po_bar(0, 0.06f) == 0 && cat_po_bar(0, 8.0f) == 127 && cat_po_bar(0, 20.0f) == 127);
@@ -921,7 +927,7 @@ static void t_cat_fill(void)
 
     static struct cat_radio_ops fo;
     memset(&fo, 0, sizeof fo);
-    fo.vfo_copy = cf_vfo_copy; fo.select_vfo = cf_select; fo.set_clock = cf_set_clock;
+    fo.vfo_copy = cf_vfo_copy; fo.select_vfo = cf_select; fo.vfo_ab_busy = cf_ab_busy; fo.set_clock = cf_set_clock;
     fo.in_tx = cf_in_tx; fo.set_level = cf_level; fo.power_off = cf_power_off;
     fo.chan_mode = cf_chan_mode;
     fo.spec_type = cf_spec_type;
@@ -932,9 +938,17 @@ static void t_cat_fill(void)
     CHECK(send1(CAT_IF_USB, CAT_POWER, D(1)) == 1 && is_echo() && cf_off == 0);
     CHECK(send1(CAT_IF_USB, CAT_POWER, D(0)) == 1 && is_echo() && cf_off == 1 && cf_off_echoed);
     CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(31)) == 1 && cf_lcmd == CAT_SPEC_RATE && cf_lv == 31);
-    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(40)) == 1 && cf_lv == 31);
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(32)) == 1 && cf_lv == 30);   /* r6-speed: the stock's clamp, */
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(40)) == 1 && cf_lv == 30);   /* not off                      */
     CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(0)) == 1 && cf_lv == 1);
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(1)) == 1 && cf_lv == 1);   /* r6-speed-2: the edges */
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(30)) == 1 && cf_lv == 30);
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(255)) == 1 && cf_lv == 30);
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(1)) == 1 && cf_sel == 1 && cf_copy == 1);
+    cf_busy = 1;                            /* recall-keyed-17: a swap or A=B refused: no reply, nothing done */
+    CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(0)) == 0 && cf_sel == 1);
+    CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(2)) == 0 && cf_copy == 1);
+    cf_busy = 0;
     cf_tx = true;
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(2)) == 1 && cf_copy == 1);   /* never in TX */
     cf_tx = false;

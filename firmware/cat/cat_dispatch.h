@@ -56,7 +56,10 @@ struct cat_radio_ops {
     void (*power_off)(void);
     /* true while transmitting; NULL: the dispatcher's own CAT key state     */
     bool (*in_tx)(void);
-    /* the 32-bit value 0x66 reports (stock 0x0806d88c; guess: a tick)      */
+    /* the 32-bit value 0x66 reports. The stock appears to send the STM32 unique
+     * ID word 0 (0x1FF1E800, the chip serial; read in the code, stock 0x0806d88c,
+     * docs/reports/cat-0x66-uid.md). Ours deliberately sends a tick, never the
+     * raw ID: it identifies one radio and would end up in logs.               */
     uint32_t (*tick)(void);
     /* a millisecond clock for the parsers' idle drop (CAT_IDLE_MS); NULL: none */
     uint32_t (*now_ms)(void);
@@ -66,6 +69,7 @@ struct cat_radio_ops {
     int32_t (*cal_get)(uint8_t id);
     void    (*cal_set)(uint8_t id, int32_t v);
     void    (*vfo_copy)(void);   /* 0x1B d0 2: A=B (stock 0x080512d4); never in TX */
+    int     (*vfo_ab_busy)(uint8_t d0);   /* recall-keyed-17: 1: 0x1B d0 refused now, no reply; NULL: never */
     /* 0x52: the RTC set to 20yy-mm-dd hh:mm:ss, t = yy, mm, dd, hh, mm, ss as the stock clamps them */
     void    (*set_clock)(const uint8_t t[6]);
     int     (*region)(int set);
