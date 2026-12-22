@@ -665,9 +665,9 @@ def test_tx_row_refuses_short_gap(rig):
 
 
 # --- TX rows on the fake radio
-@pytest.mark.parametrize("path", ["link", "cat"])
-def test_t2_keys_and_unkeys(rig, path):
-    radio, run = rig
+@pytest.mark.parametrize("path", ["link", "cat", "rig"])
+def test_t2_keys_and_unkeys(trig, path):
+    radio, run = trig
     radio.settings[169][0] = 0
     code, out = run("T2", "--paths", path, "--tx", "--count", "2")
     assert code == 0, out
@@ -690,8 +690,8 @@ def test_t1_lock_failed_stops(rig):
     assert code == 2 and not radio.tx
 
 
-def test_failed_unkey_sends_every_path(rig):
-    radio, run = rig
+def test_failed_unkey_sends_every_path(trig):
+    radio, run = trig
     radio.settings[169][0] = 0
     radio.stuck = {"cat"}
     code, out = run("T2", "--paths", "cat", "--tx", "--count", "1")
@@ -700,8 +700,8 @@ def test_failed_unkey_sends_every_path(rig):
     assert any(k == "link" and m == T.PTT and p == b"\x00" for k, m, p in radio.sent)
 
 
-def test_failed_unkey_everywhere_is_loud(rig, capsys):
-    radio, run = rig
+def test_failed_unkey_everywhere_is_loud(trig, capsys):
+    radio, run = trig
     radio.settings[169][0] = 0
     radio.stuck = {"cat", "link", "lapse", "timer"}
     code, out = run("T2", "--paths", "cat", "--tx", "--count", "1")
@@ -710,27 +710,25 @@ def test_failed_unkey_everywhere_is_loud(rig, capsys):
 
 
 @pytest.mark.parametrize("case,code", [("repeats", 0), ("close", 0), ("cat", 0)])
-def test_t3_link_loss(rig, case, code):
-    radio, run = rig
+def test_t3_link_loss(trig, case, code):
+    radio, run = trig
     radio.settings[169][0] = 0
     got, out = run("T3", "--paths", "cat,link", "--tx", "--case", case, "--hold", "3")
     assert got == code, out
     assert not radio.tx
 
 
-def test_t3_cat_close_not_unkeyed_is_recorded(rig):
-    radio, run = rig
+def test_t3_cat_close_not_unkeyed_is_recorded(trig):
+    radio, run = trig
     radio.settings[169][0], radio.cat_close_unkeys = 0, False
     code, out = run("T3", "--paths", "cat,link", "--tx", "--case", "cat", "--hold", "3")
     assert "NOT by itself" in out and not radio.tx
 
 
-def test_t4_tx_timer(rig):
-    radio, run = rig
-    radio.settings[169][0] = 0
+def test_t4_refused_past_the_bounded_key_down(trig):
+    radio, run = trig        # was test_t4_tx_timer: a 40 s key-up, past the 3-5 s every keyed row keeps to now
     code, out = run("T4", "--paths", "link", "--tx")
-    assert code == 0, out
-    assert not radio.tx and radio.reason == 2
+    assert code == 3 and radio.keyups == 0, out
 
 
 # --- CAT rows against tools/catsim (the firmware's own CAT code on a pty)
@@ -880,8 +878,8 @@ def test_l5_needs_reset_and_probe(rig):
     assert radio.resets == 0
 
 
-def test_reset_only_after_every_unkey_failed(rig):
-    radio, run = rig
+def test_reset_only_after_every_unkey_failed(trig):
+    radio, run = trig
     radio.settings[169][0] = 0
     code, out = run("T2", "--paths", "cat", "--tx", "--reset", "--count", "1")
     assert code == 0 and radio.resets == 0, out
@@ -944,6 +942,8 @@ class XRadio(FakeRadio):
             elif c == "T":
                 self.key("rig") if args[i + 1] == "1" else self.unkey("rig")
                 i += 2
+            elif c == "t":
+                out, i = out + [str(int(self.tx))], i + 1
             else:
                 raise AssertionError(c)
         self.clock.now += 0.1
@@ -1830,3 +1830,96 @@ def test_late_reason_after_an_swr_retry_stops(krig):
     code, out = run("K1")
     assert code == 2 and not radio.tx and radio.keyups == 1, out
 
+
+
+# --- Aram's review of #215 (f42ef671): the T rows on X's machinery
+@pytest.fixture
+def trig(tmp_path):
+    clock = Clock()
+    radio = XRadio(clock)
+
+    def run(*argv):
+        out = io.StringIO()
+        code = U.main(list(argv) + ["--run", str(tmp_path / "run"), "--port", "fake", "--gap-file", str(tmp_path / "gap")],
+                      opener=lambda path: FakePort(radio), clock=clock, sleep=clock.sleep, out=out,
+                      probe=XProbe(radio), rig_run=radio.rigctl, wall=clock, boot=clock)
+        return code, out.getvalue()
+    return radio, run
+
+
+def _interrupt(r):
+    raise KeyboardInterrupt
+
+
+T_STOPS = dict(STOPS, supply0=(1.5, lambda r: setattr(r, "mv", 0)), ctrlc=(1.5, _interrupt))
+
+
+@pytest.mark.parametrize("path", ["cat", "rig", "link"])
+@pytest.mark.parametrize("case", ["swr", "pa", "volts", "supply0", "read", "trip", "self-unkey", "ctrlc"])
+def test_t2_live_stop_rules_on_every_path(trig, path, case, capsys):
+    radio, run = trig                        # item 2, 3: live, fail closed, on the CAT and Hamlib key-ups too
+    radio.events.append(T_STOPS[case])
+    code, out = run("T2", "--paths", path, "--tx", "--count", "1")
+    assert code == 2 and "probe reads TX OFF" in out, out
+    assert not radio.tx and radio.keyed_ms <= 2500
+    assert "!!! STOP T2" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("case", ["read", "ctrlc", "pa"])
+def test_failed_unkey_is_loud_whatever_stopped_the_row(trig, case, capsys):
+    radio, run = trig                        # item 1: a Stop or Ctrl-C first, then an unkey that fails
+    radio.stuck = {"cat", "link", "lapse", "timer", "rig"}
+    radio.events.append(T_STOPS[case])
+    code, out = run("T3", "--paths", "cat,link,rig", "--tx", "--case", "repeats", "--hold", "3")
+    assert code == 2 and "CHECK THE RADIO NOW" in out, out
+    assert "!!! STOP T3" in capsys.readouterr().err
+    assert sum(k == "cat" and m == 0x07 and p[:1] == b"\x01" for k, m, p in radio.sent) >= 2 * U.UNKEY_ROUNDS
+
+
+def test_refused_with_tx_on_and_a_failed_unkey_is_loud(trig, capsys):
+    radio, run = trig                        # item 1: a Refused while TX reads on
+    radio.stuck = {"cat", "link", "lapse", "timer", "rig"}
+    radio.key("cat")
+    code, out = run("T2", "--paths", "cat", "--tx", "--count", "1")
+    assert code == 2 and "CHECK THE RADIO NOW" in out, out
+    assert "!!! STOP T2" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("hold", ["2", "6", "50"])
+def test_t3_hold_bounded(trig, hold):
+    radio, run = trig                        # item 4: T3's --hold is the key-down's cap, 3-5 s
+    code, out = run("T3", "--paths", "cat,link", "--tx", "--case", "repeats", "--hold", hold)
+    assert code == 3 and radio.keyups == 0, out
+
+
+def test_t3_cat_not_unkeyed_is_capped(trig):
+    radio, run = trig                        # item 4 and the low item: the runner's own unkey at the cap
+    radio.cat_close_unkeys = False
+    code, out = run("T3", "--paths", "cat,link", "--tx", "--case", "cat", "--hold", "5")
+    assert "NOT by itself" in out and not radio.tx, out
+    assert radio.keyed_ms <= 5000
+
+
+@pytest.mark.parametrize("argv", [["T2", "--paths", "link", "--hz", "145500000"],
+                                  ["T3", "--paths", "cat,link", "--hz", "50200000"]])
+def test_vuhf_needs_load(trig, argv):
+    radio, run = trig                        # item 5: above HF only with --load naming the load
+    code, out = run(*argv, "--tx")
+    assert code == 3 and "--load" in out and radio.keyups == 0, out
+
+
+@pytest.mark.parametrize("setup,word", [(lambda r: r.settings[673].__setitem__(0, 0), "watt protection"),
+                                        (lambda r: r.settings[878].__setitem__(0, 90), "PA temperature limit"),
+                                        (lambda r: r.settings[426].__setitem__(0, 0), "SWR trip"),
+                                        (lambda r: setattr(r, "split", True), "split")])
+def test_t2_refuses_a_protection_off_or_split(trig, setup, word):
+    radio, run = trig                        # items 5, 6: every protection and the TX path read before the key-up
+    setup(radio)
+    code, out = run("T2", "--paths", "cat", "--tx", "--count", "1")
+    assert code == 3 and word in out and radio.keyups == 0, out
+
+
+def test_link_watch_zero_supply_stops():
+    meters = struct.pack("<hHHHh", 0, 0, 120, 0, 300)    # item 2: a supply of 0 mV is not "fine"
+    with pytest.raises(U.Stop):
+        U.watch(None, [(U.T.METERS, meters)])
