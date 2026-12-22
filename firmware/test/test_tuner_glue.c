@@ -72,6 +72,7 @@ txp_result_t Pmr171TxPolicy_CheckTx(uint32_t hz, uint8_t mode, uint8_t *pa)
 }
 int Pmr171TxProtect_KeyUp(void) { return TXPR_OK; }
 const sws_t *Pmr171SwrSweep_State(void) { return NULL; }
+void Pmr171SwrSweep_PowerOff(void) { }
 void Pmr171MainView_TunerIcon(void) { }
 int Pmr171Codec_BusFree(void) { return 1; }
 int Pmr171ChanUi_TxOff(void) { return 0; }   /* chan-txoff (#251): no channel with its TX off here */
