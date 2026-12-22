@@ -129,12 +129,13 @@ const KEYED = `(() => {
 // dash-screen: the screen box off a phone, the strip above the scope (see the head of this file).
 const SCREEN = `(() => {
   const s = document.getElementById('strip'), c = document.querySelector('.scope-col'), sc = c && c.querySelector('.scope'), out = [];
+  if (!s || !s.getClientRects().length) return [];   // a page (dash-menu) or a dashboard of its own (dash-ft8 on): no screen to check
   if (!sc || !sc.getClientRects().length) return ['screen: scope not shown'];
   const a = s.getBoundingClientRect(), b = c.getBoundingClientRect(), box = b.bottom - a.top, h = sc.getBoundingClientRect().height, n = Math.round;
   if (Math.abs(b.top - a.bottom) > 1.5 || Math.abs(b.left - a.left) > 1.5 || Math.abs(b.width - a.width) > 1.5)
     out.push('screen not one box (strip x=' + n(a.left) + '-' + n(a.right) + ' y=' + n(a.top) + '-' + n(a.bottom) + ', scope x=' + n(b.left) + '-' + n(b.right) + ' y=' + n(b.top) + '-' + n(b.bottom) + ')');
   if (a.top < -0.5 || b.bottom > innerHeight + 0.5) out.push('screen past the window (y=' + n(a.top) + '-' + n(b.bottom) + ' of ' + innerHeight + ')');
-  if (h < box / 2 - 0.5) out.push('screen: scope ' + n(h) + ' px of the box\'s ' + n(box) + ', under half (strip ' + n(a.height) + ' px)');
+  if (h < box / 2 - 0.5) out.push('screen: scope ' + n(h) + ' px of the box\\'s ' + n(box) + ', under half (strip ' + n(a.height) + ' px)');
   return out;
 })()`;
 // dash-menu: off a phone, 'open' opens the menu with Menu and measures it (under the bar, inside the screen, 12 tiles,

@@ -62,6 +62,7 @@
     const shown = el => !!el && el.getClientRects().length > 0;
     const current = () => (N.page ? N.page.current() : null);
     const strip = () => root.PmrStrip && root.PmrStrip.wired;
+    const sc = () => root.PmrScreen && root.PmrScreen.wired;
     const els = TILES.map((t, i) => {
       const b = doc.createElement('button');
       b.type = 'button'; b.className = 'menu-tile'; b.dataset.addr = t.addr;
@@ -126,6 +127,7 @@
       } else if (a.act === 'digit') {
         const f = $('freq');
         if (f && !f.disabled && shown(f)) { close(false); f.focus(); f.value = a.arg; f.setSelectionRange(1, 1); }
+        else if (sc() && sc().typeIfShown && sc().typeIfShown(a.arg)) close(false);   // dash-screen: off a phone the field shows only while typing on the screen
       }
     }, true);
     return { open, close, isOpen: () => !pop.hidden, tiles: els };
