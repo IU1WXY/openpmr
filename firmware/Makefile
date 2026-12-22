@@ -404,6 +404,18 @@ build/test_txchain: test/test_txchain.c build/txchain_frag.c txrefuse/txrefuse.c
 	@test "$$(grep -c 'Pmr171TxRefuse_Note(why)' build/txchain_frag.c)" = 1 || { echo "txchain: the chain's text not found in $(RM_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -DFRAG='"$(abspath build/txchain_frag.c)"' test/test_txchain.c txrefuse/txrefuse.c -o $@
 
+# chan-txoff-2 (review-251 F1): ChangeFrequency's keyed move, cut out of the fork's radio_management.c
+TXMV_T = $(if $(wildcard $(RM_SRC)),build/test_txmove)
+test: run-txmove
+.PHONY: run-txmove
+run-txmove: $(TXMV_T)
+	$(if $(TXMV_T),timeout 60 ./build/test_txmove,@echo "txmove: skipped, no $(RM_SRC)")
+build/txmove_frag.c: $(RM_SRC) tools/txmove_cut.awk | build
+	awk -v f="$(abspath $(RM_SRC))" -f tools/txmove_cut.awk $< > $@
+build/test_txmove: test/test_txmove.c build/txmove_frag.c | build
+	@test "$$(grep -c 'Pmr171ChanUi_TxOff()' build/txmove_frag.c)" = 1 || { echo "txmove: the keyed move's text not found in $(RM_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -Itxpolicy -Itxrefuse -DFRAG='"$(abspath build/txmove_frag.c)"' test/test_txmove.c txrefuse/txrefuse.c -o $@
+
 # fix-104-1: the key-up's wait for the tuner's relays (RadioManagement_TunerHoldsKeyUp) and the PTT request it
 # keeps (RadioManagement_HandlePttOnOff), cut out of radio_management.c's text and run over stubs
 PTTW_T = $(if $(wildcard $(RM_SRC)),build/test_pttwait)
@@ -1012,7 +1024,7 @@ TUNG_T = $(if $(and $(wildcard $(TUNG_SRC)),$(wildcard $(TXPRG_SRC)),$(wildcard 
 test: run-tune-glue
 run-tune-glue: $(TUNG_T)
 	$(if $(TUNG_T),timeout 60 ./build/test_tune_glue,@echo "tune glue: skipped, no $(TUNG_SRC)")
-build/test_tune_glue: test/test_tune_glue.c $(TUNG_SRC) $(TXPRG_SRC) $(MTRG_SRC) $(ATU) $(TXP) $(TXPR) | build
+build/test_tune_glue: test/test_tune_glue.c $(TUNG_SRC) $(TXPRG_SRC) $(MTRG_SRC) $(ATU) $(TXP) $(TXPR) txrefuse/txrefuse.c | build
 	awk '/^static const char \*start_tune\(/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) > build/tuneglue_start.c
 	awk '/^    txpr_in_t in = \{/{p=1} p{print} p&&/^    \};/{exit}' $(TXPRG_SRC) > build/tuneglue_in.c
 	awk '/^static uint8_t auto_no_band/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) >> build/tuneglue_start.c
@@ -1028,7 +1040,7 @@ build/test_tune_glue: test/test_tune_glue.c $(TUNG_SRC) $(TXPRG_SRC) $(MTRG_SRC)
 	@test "$$(grep -c 'if (!say && save_due(ms))' $(TUNG_SRC))" = 1 || { echo "tune glue: the tick's save_due not found in $(TUNG_SRC)"; exit 1; }
 	grep '^ *Pmr171TxProtect_SwrResult(m->' $(MTRG_SRC) > build/tuneglue_meters.c || true
 	@test "$$(grep -c 'Pmr171TxProtect_SwrResult(.*);$$' build/tuneglue_meters.c)" = 1 || { echo "tune glue: the tune floor's line not found in $(MTRG_SRC)"; exit 1; }
-	$(CC) $(CFLAGS) -Ituner -DSTART='"$(abspath build/tuneglue_start.c)"' -DIN='"$(abspath build/tuneglue_in.c)"' -DMETERS='"$(abspath build/tuneglue_meters.c)"' -DSAVE='"$(abspath build/tuneglue_save.c)"' test/test_tune_glue.c $(ATU) $(TXP) $(TXPR) -o $@ -lm
+	$(CC) $(CFLAGS) -Ituner -DSTART='"$(abspath build/tuneglue_start.c)"' -DIN='"$(abspath build/tuneglue_in.c)"' -DMETERS='"$(abspath build/tuneglue_meters.c)"' -DSAVE='"$(abspath build/tuneglue_save.c)"' test/test_tune_glue.c $(ATU) $(TXP) $(TXPR) txrefuse/txrefuse.c -o $@ -lm
 
 # relay-rest-hf-2 (review-255b): the real key-up gate (tx_hz, rly_quiet, Pmr171Tuner_KeyGate) and the TX switch's
 # Pmr171TxSwitch_VuPath, cut from the fork's text: skipped when it isn't there

@@ -2651,6 +2651,7 @@ static bool ft8_open(void)
     const uint32_t dial = uk_ft8_dial(hz);   /* the band's FT8 dial; none leaves it */
     if (dial && dial != df.tune_new)
     {
+        Pmr171ChanUi_FreqMoved(df.tune_new, dial);   /* review-251b R2 */
         df.tune_new = dial;
         UiDriver_FrequencyUpdateLOandDisplay(true);
     }
@@ -2684,6 +2685,7 @@ static void ft8_back(bool apps)
         (void)Pmr171ModeKey_Set(m);
     if (hz)
     {
+        Pmr171ChanUi_FreqMoved(df.tune_new, hz);   /* review-251b R2 */
         df.tune_new = hz;
         UiDriver_FrequencyUpdateLOandDisplay(true);
     }
