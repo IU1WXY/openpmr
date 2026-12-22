@@ -13,7 +13,8 @@ static void scrhold_end(scrhold_t *h, scrhold_finish_fn redraw, void *ctx)
     h->seen = 0u;
 }
 
-int scrhold_tick(scrhold_t *h, uint32_t now_ms, scrhold_finish_fn finish, scrhold_finish_fn redraw, void *ctx)
+int scrhold_tick(scrhold_t *h, uint32_t now_ms, int keyed, scrhold_finish_fn finish, scrhold_finish_fn redraw,
+                 void *ctx)
 {
     const uint32_t w = h->hold;
     if (w == 0u)
@@ -34,6 +35,16 @@ int scrhold_tick(scrhold_t *h, uint32_t now_ms, scrhold_finish_fn finish, scrhol
         }
         scrhold_end(h, redraw, ctx);
         h->expired++;
+        return 0;
+    }
+    if (keyed)
+    {
+        if (h->active && redraw != 0)
+        {
+            redraw(ctx);      /* the key-up's TX mark, refusal or TX-protect line drawn at once */
+        }
+        h->active = 0u;
+        h->idle = 0u;         /* seen and since_ms kept: the 2 s count runs on while keyed */
         return 0;
     }
     if (!h->active)

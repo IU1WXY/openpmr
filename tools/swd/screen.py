@@ -66,6 +66,8 @@ HOLD_POLLS, HOLD_POLL_S = 50, 0.01                # the idle echo: read up to 50
 HOLD_TOTAL_S = 90.0   # one read's hold at most: a band refreshes the firmware's 2 s, so the screen stays frozen
                       # for the whole read (30 bands of 8 rows took 30 halts of 2.3-2.5 s in screen-read.md);
                       # later bands are read with the halts alone, the hold ended
+TX_SYM = "pmr171_txlast"   # the last key-up's record (firmware/meters, run.py's last key-up rows): word 11 bit 0 keyed now
+TX_MAGICS, TX_FLAGS_OFF, TX_KEYED = (0x54584C33, 0x54584C32, 0x54584C31), 44, 1   # TXL3, TXL2, TXL1
 TXTF, RXPLVL, RXWNE = 1 << 4, 3 << 13, 1 << 15   # SR (RM0433 SPI registers)
 RDDID, CASET, RASET, RAMRD = 0x04, 0x2A, 0x2B, 0x2E
 ST7789V_ID = (0x85, 0x85, 0x52)                   # the fork's decoder (run.py lcdlog_lines)
@@ -381,27 +383,43 @@ def hold_on(bus, addr, seq, wait=time.sleep, polls=HOLD_POLLS):
     return False
 
 
+def keyed(bus, tx):
+    """The radio's TX state, read with the core running from tx (the address of TX_SYM): True
+    keyed. A magic not the record's reads as keyed, so no hold is set on a word it can't trust."""
+    w = bus.exec([R(tx), R(tx + TX_FLAGS_OFF)])
+    return w[0] not in TX_MAGICS or bool(w[1] & TX_KEYED)
+
+
 def hold_off(bus, addr):
     """The hold ended: request 0 (the firmware ends it by itself 2 s after the last request)."""
     bus.exec([W(addr, 0)])
 
 
-def read_bands(bus, kind, regions, hold=None, seq=1, clock=time.monotonic, total=HOLD_TOTAL_S, sess=None):
+def read_bands(bus, kind, regions, hold=None, seq=1, clock=time.monotonic, total=HOLD_TOTAL_S, sess=None, tx=None):
     """Each band's session, in order: [(region, state, words, restore ok, info)]. With hold, each
     band asks the firmware's hold with a new request (seq + i) while the read is under total
     seconds old; the first band past it ends the hold, so the screen draws again, and it and
     the rest are read with the halts alone (info's capped). The hold ends after the last band
-    or on an error; a failed hold_off then doesn't hide the error before it."""
+    or on an error; a failed hold_off then doesn't hide the error before it. With tx (the
+    address of TX_SYM), the TX state is read before each held band (issue #342): keyed at the
+    first band, no hold is set and every band is read with the halts alone (info's keyed);
+    keyed once the hold was set, the read stops (Refused) and the hold ends, so the key-up's
+    TX mark, refusal or TX-protect line shows at once."""
     sess = sess or session
-    bands, err, t0, on = [], None, clock(), hold is not None
+    bands, err, t0, on, off = [], None, clock(), hold is not None, "capped"
     try:
         for i, r in enumerate(regions):
             info = {}
             if on and clock() - t0 >= total:
                 on = False
                 hold_off(bus, hold)
+            if on and tx is not None and keyed(bus, tx):
+                if i:
+                    raise Refused("keyed mid-read (%s): the read stopped after %d of %d bands, the hold ended"
+                                  % (TX_SYM, i, len(regions)))
+                on, off = False, "keyed"
             if hold is not None and not on:
-                info["capped"] = True
+                info[off] = True
             st, out, ok = sess(bus, kind, r, info=info, hold=hold if on else None, seq=seq + i)
             bands.append((r, st, out, ok, info))
     except BaseException as e:

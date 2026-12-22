@@ -1191,7 +1191,8 @@ static void UiLcdHy28_Pmr171_HoldRedraw(void* ctx)
     }
 }
 
-// screen-hold: the main loop's tick, once a pass, with no panel transfer open
+// screen-hold: the main loop's tick, once a pass, with no panel transfer open. Keyed (the state the
+// strip's TX mark reads, whatever keyed it): the hold ends at once and a new one waits for the unkey
 void UiLcdHy28_Pmr171_HoldTick(void)
 {
     if (!pmr171_scrhold_on)
@@ -1199,7 +1200,7 @@ void UiLcdHy28_Pmr171_HoldTick(void)
         pmr171_scrhold = (scrhold_t){ 0 };
         pmr171_scrhold_on = 1u;
     }
-    (void)scrhold_tick(&pmr171_scrhold, HAL_GetTick(), UiLcdHy28_Pmr171_HoldFinish, UiLcdHy28_Pmr171_HoldRedraw, NULL);
+    (void)scrhold_tick(&pmr171_scrhold, HAL_GetTick(), ts.txrx_mode == TRX_MODE_TX, UiLcdHy28_Pmr171_HoldFinish, UiLcdHy28_Pmr171_HoldRedraw, NULL);
 }
 #endif
 

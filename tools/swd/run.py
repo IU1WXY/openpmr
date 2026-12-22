@@ -461,11 +461,16 @@ def screen_row(args, rec, tmp):
         rows = getattr(args, "band", None) or sc.BAND_ROWS
         regions = sc.band_regions(region, rows) if kind == "frame" else [region]
         n = sum(sc.op_count(kind, r) for r in regions)
-        hold, hold_line = None, "hold: off (--no-hold): halts until SPI2 is idle"
+        hold, hold_line, tx = None, "hold: off (--no-hold): halts until SPI2 is idle", None
         if kind != "frame":
             hold_line = None
         elif not getattr(args, "no_hold", False):
             hold, hold_line = screen_hold(getattr(args, "elf", None), sc.HOLD_SYM)
+            if hold is not None:   # #342: no hold while keyed, so the TX state must be readable
+                tx, _, rc = nm_symbol(args.elf, sc.TX_SYM)
+                if tx is None:
+                    hold, hold_line = None, ("hold: off, %s has no %s for the TX state (nm exit %s): "
+                                             "halts until SPI2 is idle" % (args.elf, sc.TX_SYM, rc))
         if hold_line:
             print(hold_line)
         if args.dry_run:
@@ -494,7 +499,9 @@ def screen_row(args, rec, tmp):
                 if why:
                     print("hold: off, %s: halts until SPI2 is idle" % why)
                     hold = None
-            bands = sc.read_bands(bus, kind, regions, hold=hold, seq=seq)   # a frame: one halt a band, the core runs between
+            bands = sc.read_bands(bus, kind, regions, hold=hold, seq=seq, tx=tx)   # a frame: one halt a band, the core runs between
+            if bands and bands[0][4].get("keyed"):
+                print("hold: off, the radio was keyed (%s): halts until SPI2 is idle" % sc.TX_SYM)
         finally:
             rc, log = bus.close()
             rec.session("screen", bus.argv, rc, log)

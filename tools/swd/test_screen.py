@@ -628,3 +628,55 @@ def test_read_bands_keeps_the_first_error_when_hold_off_fails():
     with pytest.raises(sc.RunError, match="bus gone"):   # no error before it: its own
         sc.read_bands(OffBus(fail_off=True), "frame", ["a"], hold=0x2001F000,
                       clock=lambda: 0.0, sess=fake_session([]))
+
+
+TX_AT = 0x24001000
+
+
+class TxBus(OffBus):
+    """OffBus with the last key-up's record: each TX read takes the next state (True keyed)."""
+    def __init__(self, states, magic=0x54584C33):
+        OffBus.__init__(self)
+        self.states, self.magic, self.tx_reads = list(states), magic, 0
+
+    def exec(self, ops):
+        OffBus.exec(self, ops)
+        if ops and ops[0][0] == "r":
+            assert [op for op in ops] == [("r", TX_AT), ("r", TX_AT + 44)]
+            self.tx_reads += 1
+            return [self.magic, 0x301 if self.states.pop(0) else 0x300]   # bits 8-15 a trip reason, not keyed
+        return []
+
+
+def test_keyed_reads_the_tx_records_flag_and_distrusts_a_bad_magic():
+    assert sc.keyed(TxBus([True]), TX_AT) is True
+    assert sc.keyed(TxBus([False]), TX_AT) is False
+    for m in (0x54584C32, 0x54584C31):
+        assert sc.keyed(TxBus([False], magic=m), TX_AT) is False
+    assert sc.keyed(TxBus([False], magic=0), TX_AT) is True
+
+
+def test_read_bands_sets_no_hold_while_keyed_and_reads_with_the_halts():
+    bus, calls = TxBus([True]), []
+    bands = sc.read_bands(bus, "frame", ["a", "b"], hold=0x2001F000, seq=7, clock=lambda: 0.0,
+                          sess=fake_session(calls), tx=TX_AT)
+    assert calls == [("a", None, 7), ("b", None, 8)] and bus.tx_reads == 1
+    assert [b[4].get("keyed") for b in bands] == [True, True]
+    assert not any(b[4].get("capped") for b in bands)
+    assert bus.writes == [(0x2001F000, 0)]   # nothing but the end's 0
+
+
+def test_read_bands_stops_and_ends_the_hold_when_keyed_mid_read():
+    bus, calls = TxBus([False, False, True]), []
+    with pytest.raises(sc.Refused, match="keyed mid-read .* after 2 of 4 bands"):
+        sc.read_bands(bus, "frame", ["a", "b", "c", "d"], hold=0x2001F000, seq=1, clock=lambda: 0.0,
+                      sess=fake_session(calls), tx=TX_AT)
+    assert calls == [("a", 0x2001F000, 1), ("b", 0x2001F000, 2)]
+    assert bus.writes == [(0x2001F000, 0)]
+
+
+def test_read_bands_reads_the_tx_state_before_each_held_band_only():
+    bus, calls, t = TxBus([False, False]), [], iter([0.0, 1.0, 2.0, 95.0])
+    sc.read_bands(bus, "frame", ["a", "b", "c"], hold=0x2001F000, seq=1, clock=lambda: next(t),
+                  total=90.0, sess=fake_session(calls), tx=TX_AT)
+    assert bus.tx_reads == 2 and [c[1] for c in calls] == [0x2001F000, 0x2001F000, None]

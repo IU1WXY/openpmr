@@ -9,7 +9,9 @@
  * holds for as long as it writes (tools/swd/screen.py caps one read's hold, HOLD_TOTAL_S).
  * Nothing else waits on it: dropped transfers return at once. The panel keeps the last
  * picture drawn before the hold; when the hold ends either way, redraw runs once, so the
- * parts dropped while held (the main view keeps what it last drew) are drawn again. */
+ * parts dropped while held (the main view keeps what it last drew) are drawn again.
+ * A key-up, whatever keyed it, ends the hold at once (redraw), so the TX mark, a refusal or the
+ * TX-protect line shows; a request while keyed isn't taken until the unkey (issue #342). */
 #ifndef SCRHOLD_H
 #define SCRHOLD_H
 
@@ -39,8 +41,12 @@ typedef void (*scrhold_finish_fn)(void *ctx);
 /* The main loop, once a pass, with no panel transfer open. finish (may be NULL) waits out
  * the transfer in flight and leaves the bus off; it runs once as a hold begins. redraw (may
  * be NULL) runs once as a hold ends, by the probe's 0 or after SCRHOLD_MAX_MS: the screen
- * drawn again whole. Both get ctx. Returns 1 while held. */
-int scrhold_tick(scrhold_t *h, uint32_t now_ms, scrhold_finish_fn finish, scrhold_finish_fn redraw, void *ctx);
+ * drawn again whole. Both get ctx. keyed: the radio transmits now (the state the TX mark shows):
+ * a hold ends at once, with redraw, and a request isn't taken (idle stays 0) until the unkey;
+ * its 2 s count runs on while keyed, so a request the probe stopped refreshing doesn't hold
+ * after the unkey. Returns 1 while held. */
+int scrhold_tick(scrhold_t *h, uint32_t now_ms, int keyed, scrhold_finish_fn finish, scrhold_finish_fn redraw,
+                 void *ctx);
 
 /* The panel driver, before it starts a transfer: 1 = held, don't start it (counted). */
 int scrhold_drop(scrhold_t *h);
