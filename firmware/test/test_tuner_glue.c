@@ -28,6 +28,7 @@ static uint32_t rx_dial, tx_dial;           /* the RX VFO's and the TX VFO's dia
 static int32_t xit, cw_off;                 /* R/X's XIT; the CW carrier's offset from the dial (0 outside CW) */
 static uint32_t chk_hz, chk_all, refuse_hz; /* the last TX check's frequency; every check's (1: they differ); the one TX Lock refuses */
 static unsigned chk_n, keyups;
+static unsigned refuse_n, refusals;   /* refusal-ends-tune: key-ups to refuse, as the TX switch does; refused so far */
 static uint32_t keyed_hz;
 
 uint32_t RadioManagement_GetTXDialFrequency(void)   /* as radio_management.c: in RX, split's TX VFO; else the dial */
@@ -36,6 +37,7 @@ uint32_t RadioManagement_GetTXDialFrequency(void)   /* as radio_management.c: in
 }
 bool RadioManagement_Tune(bool on)                  /* SwitchTxRx: keyed on the TX VFO's dial (split) plus XIT */
 {
+    if (on && refuse_n) { refuse_n--; refusals++; return false; }   /* refused: RX as it was */
     ts.txrx_mode = on ? TRX_MODE_TX : TRX_MODE_RX;
     df.tune_new = on ? (split ? tx_dial : rx_dial) + (uint32_t)xit : rx_dial;
     if (on) { keyups++; keyed_hz = df.tune_new; }
@@ -180,6 +182,7 @@ static void reset(int sp)
     ts = (struct stub_ts){ .txrx_mode = TRX_MODE_RX };
     df.tune_new = rx_dial;
     chk_n = keyups = 0; chk_hz = chk_all = keyed_hz = refuse_hz = 0;
+    refuse_n = refusals = 0;
     pmr171_tuner_auto = PMR171_TUNER_AUTO_OFF;
     pmr171_tuner_on = 0;
     /* the glue's own state from the scenario before */
@@ -347,6 +350,27 @@ int main(void)
     tick();
     (void)end_res_now(&band, &state);
     CHECK(state == TUN_MATCHED && band == b40, "no split, tuner on: 40 m's match recalled");
+
+    /* refusal-ends-tune (tx-integration-review-2, M1): a key-up refused for any reason (the TX policy, FM open,
+     * hop, crypt, busy: the TX switch's answer) ends the tune.  It is never asked again, so it can't key once
+     * the refusal's condition clears (here: at the next ask); the user presses TUNE again. */
+    reset(0);
+    pmr171_tuner_on = 1;
+    tick();
+    refuse_n = 1;
+    (void)Pmr171Tuner_Key(1);
+    run();
+    printf("refused key-up: %u asked, %u keyed, end %u\n", refusals, keyups, (unsigned)end_res_now(NULL, NULL));
+    CHECK(refusals == 1u && keyups == 0u && end_res_now(NULL, NULL) == TUN_RES_UNKEYED,
+          "a refused key-up ends the tune: asked once, never keyed");
+    reset(0);
+    pmr171_tuner_on = 1;
+    tick();
+    refuse_n = 1000u;
+    (void)Pmr171Tuner_Key(1);
+    run();
+    CHECK(refusals == 1u && keyups == 0u && end_res_now(NULL, NULL) == TUN_RES_UNKEYED,
+          "a key-up refused on and on: asked once");
 
     printf("tuner glue: %d checks, %d failed\n", checks, failed);
     return failed != 0;

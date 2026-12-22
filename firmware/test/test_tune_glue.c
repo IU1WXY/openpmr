@@ -47,13 +47,14 @@ static struct { uint8_t txrx_mode; _Bool ptt_req; _Bool tune; uint8_t vswr_prote
 static struct { uint16_t voltage; } pwmt = { 1380 };
 static uint8_t req_seen, swr_new, pmr171_tot_timer = 3, pmr171_pa_temp_limit = 70;
 static float swr_last = 1.5f, fwd_last = 0.3f, shown_last = 0.02f, fwd_x1_last = 0.04f, pmr171_watt_w = 0.3f;
-static int cat_ptt, beacon_on, cwtext_on, olivia_on, aprs_on;   /* tune-arms-auto: auto_source_held's world */
+static int cat_ptt, beacon_on, cwtext_on, olivia_on, aprs_on, keyer_on;   /* tune-arms-auto: auto_source_held's world */
 static int CatDriver_CatPttActive(void) { return cat_ptt; }
 static int Board_PttDahLinePressed(void) { return 0; }
 static int Pmr171CwBeacon_Running(void) { return beacon_on; }
 static int Pmr171CwText_Busy(void) { return cwtext_on; }
 static _Bool Pmr171Olivia_Keyed(void) { return olivia_on; }
 static int Pmr171Aprs_Holding(void) { return aprs_on; }
+static int Pmr171Keyer_Holding(void) { return keyer_on; }   /* refusal-ends-tune (review 2, L3): the voice keyer's clip */
 enum { DEMOD_USB = 1, DEMOD_DIGI = 7, TX_AUDIO_MIC = 0, TX_AUDIO_DIG = 3, TX_AUDIO_DIGIQ = 4 };   /* test values */
 #include HELD
 static int CwGen_SenderBusy(void) { return 0; }
@@ -333,9 +334,10 @@ int main(void)
     ts.dmod_mode = DEMOD_USB; ts.tx_audio_source = TX_AUDIO_MIC;
     CHECK(!auto_source_held(), "the operator's key-up, mic audio: not held");
     {
-        int *const src[5] = { &cat_ptt, &beacon_on, &cwtext_on, &olivia_on, &aprs_on };
-        const char *const nm[5] = { "CAT's PTT", "the beacon", "a text sender", "Olivia's send", "an APRS send" };
-        for (int k = 0; k < 5; k++) {
+        int *const src[6] = { &cat_ptt, &beacon_on, &cwtext_on, &olivia_on, &aprs_on, &keyer_on };
+        const char *const nm[6] = { "CAT's PTT", "the beacon", "a text sender", "Olivia's send", "an APRS send",
+                                    "a voice keyer clip" };
+        for (int k = 0; k < 6; k++) {
             *src[k] = 1;
             CHECK(auto_source_held(), "%s: held", nm[k]);
             *src[k] = 0;
