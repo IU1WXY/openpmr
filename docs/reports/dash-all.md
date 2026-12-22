@@ -76,3 +76,10 @@ f24b0746's but for this report.
 ## Next
 The coordinator: run the two commands above on f24b0746 when no merge check runs; then the real pull requests in
 the order above.
+
+## Review round 1 (dash-review-1, 22 Dec 2026)
+- #276 (nav-stop e2fd268b): Esc stops from any box (capture-phase handler in txstop.js `keys`); a stop shows "Stopped" only once its source reports its end, else "Stop sent to X, waiting for the radio." then, after 3 s (CONFIRM_MS, a default chosen here), "not confirmed: check the radio", and the button stays red; a stop that returns anything but true fails; a link close before a confirmation says so. Space or Enter on the stop button only stops; the page's Space keys PTT only with no button, key (role or tabindex), link or form control focused (`spaceKeys`, also the front panel job's find). Web tests 369 of 369 on e2fd268b; the 8 changed or new txstop tests fail on the old code.
+- #278 (dash-ft8 2554e7f1 merge, ab06700c): question 39, yes: a tap on a decode only fills in the call and reply, Auto sequence starts off. 2 FT8 tests fail on the old code; web tests 373 of 373 on the merge.
+- #279 (dash-js8 583eb96a merge, 181a0223): Ask again only fills in To and AGN?, Send sends it; the one stop also turns automatic replies off (hub `also`), whether or not JS8 is sending. 2 JS8 tests fail on the old code; web tests 379 of 379 on 181a0223.
+- Not done (Aram's medium items, follow-ups): Olivia and RTTY/PSK still report off from their own queue, not TEXT_STATE (item 4); the CW clear still needs control (item 5). Not known: whether the firmware answers JS8 or SSTV stop with a JS8_TX or SSTV_TX at once (the demo does).
+- Next: merge dash-js8 into dash-text, then dash-text into dash-cw-pictures, web tests on each, push; check the manual's Auto sequence and Ask again lines.
