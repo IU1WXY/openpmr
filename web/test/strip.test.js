@@ -292,6 +292,7 @@ test('fix-78: a held control ignores pushes; others show', () => {
   assert.equal(S.rxHeld({ vol: true }, s), null);
   assert.equal(S.rxHeld({ vol: false, rfg: true }, s), s);
   assert.equal(S.rxHeld({}, null), null);
+});
 
 test('app-mode-demo: the line beside the Mode list says why it is shut, and nothing once control is held', () => {
   assert.match(S.modeWhy({ connected: false }), /Try the demo/);
