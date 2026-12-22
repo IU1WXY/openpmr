@@ -53,9 +53,25 @@ Branch `fix-15-fm28-path` off master 9dbee000e. No radio, no key-up. Source: the
   after a 6 m tone key-up (BK4819 0x51 is never written on the IF path); 5. a receive check after a 28-30 MHz FM
   unkey (exp 7 code 3 to 1).
 
+- fix-318-4 (code d5a027800 and 4a4f0dfb1, merge 8e2122c75, docs 03e85cef1 and the next):
+  - Merged #320's head 0b0b47a0e (Aram's APPROVED is on that sha). One conflict, 05-transmitting.md's 10 m FM line:
+    kept #318's text and added #320's 14.7 W reading and its report link.
+  - Low 3: TXR 68 `TXR_FM_IQ_UNKNOWN` ("TX off: FM IF path not known"): `txc_fm_iq_unknown` and
+    `Pmr171TxCarrier_FmIqRefused` (FM below the edge refused for TXC_NK_IQ), checked after 58 in the key-up chain.
+    It applies only with UHSDR's translation on: untranslated FM needs no I/Q row. test_txc_glue: A 1 and A 3 at
+    28.5 MHz refused, A 2 not, 50.1 MHz not; test_txchain 17 checks alone, 133 pairs; test_txrefuse: wire 68.
+    Before d5a027800 those tests didn't build (no 68 and no FmIqRefused).
+  - Low 7: test_txmove builds again (a `Pmr171TxCarrier_PathMoved` stub, edge 30 MHz): keyed FM 29.99 to 30.000000 MHz
+    and 30.0 to 29.999999 MHz unkey with 67 and the dial moves on in RX; one side of the edge stays keyed.
+    test_txc_glue: 29.999999 MHz is the IF path, 30.000000 the direct; PathMoved at the edge both ways.
+  - Low 6 and the docs: manual 04 (the marked 10 m points), 05, 06 (rows for 67 and 68), 09 and 10; CHANGELOG;
+    protocol.md 67 and 68; web/oproto.js TX_CHECKS_MORE 67 and 68 with its test.
+  - Tests on d5a027800: test_txmove, test_txchain, test_txrefuse, test_txc_glue, test_txcarrier, test_banddrive
+    (the eepromcal glue's), test_pwrtab: all pass, 0 failures. web/test/oproto.test.js: 22 pass, 0 fail, run on 03e85cef1 (web files as at 4a4f0dfb1).
+  - A docs script failed part-way and its partial edits were committed (4a4f0dfb1, 03e85cef1) before I saw it;
+    the rest followed in the next commit.
+  - Not checked: which text Aram saw on A 1 (the review says 54); from the code, the switch's check (45) came first.
+
 ## Next
-fix-318-3 left: build test_txmove (cuts the keyed move from radio_management.c: may need a `Pmr171TxCarrier_PathMoved`
-stub) and the eepromcal glue's tests; low 3 (A 1/A 3 10 m FM refusal code 68); low 6 manual lines (05:84, 09:11,
-10:12) and the 04-settings note of the marking, CHANGELOG line; low 7 off_band tests; 67 in protocol.md and
-web/oproto.js; merge #320 (0b0b47a0, approved) into this branch; queue the firmware build.
-Coordinator: the firmware build's result, then the merge check. 6 m keeps the direct path's floor until a 6 m USB ladder shows the IF path follows the step there.
+Coordinator: the firmware build (queued after the last commit of fix-318-4), then the merge check. 6 m keeps the
+direct path's floor until a 6 m USB ladder shows the IF path follows the step there.

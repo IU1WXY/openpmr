@@ -9,7 +9,7 @@ One list of what works in part, what is coming and what is for a later version, 
 | Power and the radio's power meter | The meter reads far below the real output until you set the Power meter scale. Steps are not watts. SSB, AM and DIGI haven't been measured at full power. ([5](05-transmitting.md)) |
 | SWR reading | The radio showed no SWR where an outside tuner read 1.9, and the scale doesn't change SWR. The SWR trip has been seen once, on 60 m at an SWR of 4. ([6](06-protections.md)) |
 | CW power | About 10 W at step 25 where FM gave 23 to 25 W; the cause isn't found. ([5](05-transmitting.md)) |
-| FM on 10 m from 28 MHz | A key-up can put out several watts at any step. ([5](05-transmitting.md)) |
+| FM on 6 m from 30 MHz | A key-up can put out several watts at any step. On 10 m, FM follows the step on the PMR-171 with pull request #318 (tested on a computer only). ([5](05-transmitting.md)) |
 | Receive | The S-meter isn't checked against a known signal. Noise reduction hasn't been listened to. Some frequencies show birdies, and the waterfall shows marks while you tune. ([9](09-troubleshooting.md)) |
 | Settings app | Seen on a radio, with drawing faults on some screens. The rows added since test.11 are built, not seen. ([4](04-settings.md)) |
 | Digital modes | PSK31, APRS and NAVTEX showed no decode when chosen from a client. FT8, FT4 and JS8 decoded real signals on the radio on 10 Dec 2026, receive only; sending them on the radio has not been tried. CW heard nothing in that run, and RTTY, PSK31 and APRS were not run. The JS8 word list stops at 10,800 words. ([7](07-modes-and-apps.md)) |

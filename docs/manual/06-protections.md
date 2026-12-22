@@ -55,6 +55,8 @@ Every protection trip ends an A-CALL run (a refused key-up and the TX timer end 
 | TX off: TX switching failed, unkey failed, restart | The radio's switching didn't work. Turn the radio off and on. |
 | TX off: TX IF not known | Your radio's TX value is missing or out of range. |
 | TX off: V/UHF drive not known, FM direct path not known, meter cal not known | A value for this band isn't known yet. |
+| TX off: FM IF path not known | FM below 30 MHz goes through the IF path, and how that path works on this board isn't known yet: on the PMR-171 it's known only for board variant A 2. |
+| TX off: FM path changes here | You moved the dial across 30 MHz while keyed in FM. FM takes another path there, so TX stops; key again at the new frequency. |
 | TX off: CW practice | CW practice is on. Key-ups are refused while it is. |
 | TX off: set off for channel | The channel you are on has its TX row set to off in the channel programmer ([chapter 3](03-keys-and-screens.md), Channel mode). Turn the row on, pick another channel or go to the VFO. |
 | NO TX: SETTING (TX off: SWR/timer/watt setting) | One of those settings is out of range. Set it again. |

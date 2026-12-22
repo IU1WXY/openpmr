@@ -11,7 +11,7 @@ The ones most likely to catch you first:
 | The radio's power reads far below what an outside meter shows | Check against an outside meter: key 3 s each at steps 5, 10, 15 and 25 and send the pairs. <!-- TX --> | 1 |
 | Steps 1 to 6 give little or no power on 40, 20 and 17 m | Choose steps by the outside meter. <!-- TX --> | 2 |
 | The SWR reads nothing, or too much, into a known load | Trust an outside SWR meter. <!-- TX --> | 5 |
-| FM on 10 m from 28 MHz puts out several watts at step 1 | Check your antenna and supply first, and try USB before FM. <!-- TX --> | 4 |
+| FM on 6 m from 30 MHz puts out several watts at step 1 (on 10 m too, before pull request #318) | Check your antenna and supply first, and try USB before FM. <!-- TX --> | 4 |
 | "TX off: no calibration loaded" after the first install over stock | Turn the radio off and on again. | 17 |
 | A recalled channel comes up in the wrong mode | Check the mode after recalling; #98 and #108 are the fix. | 15 |
 | The radio's own tuner does nothing | It is off by default and no relay has moved on a radio yet. Use an external tuner. <!-- TX --> | 11 |
