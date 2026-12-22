@@ -221,6 +221,8 @@ eepromcal_status_t eepromcal_extract_txcal(const uint8_t *img, size_t len, uint8
  * which our rfp_board a reads from the same pins as the same numbers):
  *   A 0-2:      f = row[i] / 100 x 0.55, and on A 2 also x S / 20 (range 0) or S / 10 (range 1);
  *   A 3 and up: f = B[i][max(S - 1, 0)] / 100 x 0.55;
+ * (ours, variant-drive: A 0 and 1 also x step / 25 as A 2, never above the stock's drive; the rule
+ * per model and variant is the table hfp_rows in eepromcal.c)
  * then f = min(f, 0.55). row: the u16 at 0x24017014 + 0x286 + 2i, store ids 510-520, 524, none,
  * none, 525, 526, none (the descriptors at 0x080e6464: 0-250; defaults 50 for 510-519, 100 for
  * 520, 524, 525 and 526; ours uses no default, a value not loaded refuses). B: the byte at 0x154 + 20i + k of
@@ -301,7 +303,7 @@ int     eepromcal_power_steps(uint8_t model);
 /* The step in effect: the step kept within 1 and eepromcal_hfp_stepmax(range); 0 for a range not
  * 0 or 1. */
 uint8_t eepromcal_hfp_step(uint8_t step, uint8_t range);
-/* 1 and *f from the rule above with s our step 1-25 (A 2: row / 100 x 0.55 x step / 25, the step
+/* 1 and *f from the rule above with s our step 1-25 (A 0-2: row / 100 x 0.55 x step / 25, the step
  * first held to eepromcal_hfp_stepmax; A 3 and up: B at the stock's S = step x sdiv / 25 rounded
  * down, 1 at least); 0 (TX values not known) for a model not traced, a range not 0 or 1, a step 0
  * or past 25, a band index with no slot, or the slot's value not loaded. */
