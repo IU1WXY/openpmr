@@ -507,9 +507,12 @@ class Rec:
 
 @pytest.mark.parametrize("chunks,todo", [
     ([(0x08020000, b"\1" * 0xa0000)], "run restore-app --write"),                 # sectors 1-5
-    ([(0x08140000, b"\1" * 100)], "run restore-store --write"),                   # sector 10
+    ([(0x08140000, b"\1" * 100)], "run restore-app --write"),                     # sector 10: image (layout 11)
     ([(0x08020000, b"\1" * 100), (0x08140000, b"\1" * 100)],
-     "run restore-store --write then restore-app --write")])                     # 1 and 10
+     "run restore-app --write"),                                                 # 1 and 10
+    ([(0x08180000, b"\1" * 100)], "run restore-store --write"),                   # sector 12: the store
+    ([(0x08020000, b"\1" * 100), (0x08180000, b"\1" * 100)],
+     "run restore-store --write then restore-app --write")])                     # 1 and 12
 def test_readback_differs_names_the_restore_by_sectors(chunks, todo):
     run = load_run()
     run.write_before = lambda row, rec: ([], False, False, None)
