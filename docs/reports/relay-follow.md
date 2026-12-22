@@ -29,5 +29,23 @@ Branch `relay-follow`, stacked on `relay-rest` at 17f0ee1f (#255's head). Brief:
 - Review follow-up 5, for the record: the bypass retry backs off from 1 s to 60 s and runs only on a refused key-up, so after a long fault recovery can take PTT presses up to a minute apart. No code change.
 - `txswitch.c`'s own row still names `strobe_bit = 14`; it is that file's model-keyed row, and now must match the wiring row's `key_strobe` or the key-up's write is refused.
 
+## Round 2: Aram's review of #283 at c52f81a4
+- High, dd98f9c1: `rfp_relay_apply` (rfp_relays.c) runs `rfp_board_apply`, then, when the board is known, sets its row's `strobes` and `key_strobe` through the new `expander_relay_use` (nothing written); `Pmr171Expander_ApplyAnswer` calls it. Startup and pulse use the same helper. Test: `test_late_answer` (test_expander), each answer, relays off (no pulse: the key strobe low and high acknowledged) and on (after a pulse). It cannot build on c52f81a4 (`rfp_relay_apply` is new); its `rfp_board_apply`-alone line checks c52f81a4's path still refuses the strobe.
+- Medium 1, dd98f9c1: `expander_relay_check` also reads the config and polarity registers against the start-up's. Test: a reset chip whose floating inputs read the shadow (`test_relay_check`).
+- Medium 2, dd98f9c1: `check_bad` counts mismatches in a row; after `EXP_CHECK_REWRITES` (3) the rows are no longer marked for rewrite, `expander_relay_mismatch` is 1 until the next start-up, and the HF key gate returns `PMR171_TUNER_PINS`, shown as "TX off: relay pins mismatch" (TXR_TUNER_PINS, wire 64). V/UHF keys as before. Tests: test_relay_check, test_keygate_glue, test_txrefuse.
+- Low 1, dd98f9c1: `rly_step` restarts rows only when `allowed` (never keyed); `expander_relay_restart` writes row 6 only once row 5 is up. Test: test_relay_check.
+- Low 2, dd98f9c1: the `KeyGate` restart only with a relay wiring row. Test: test_keygate_glue.
+- Low 3, dd98f9c1: test_key_strobe checks the PMR-171 row's key strobe is one bit and group 0's strobe. Not done: tying txswitch.c's `strobe_bit = 14` to it at compile time (txswitch doesn't include expander.h); left open.
+- Low 4: no change (the safe direction, as the review says).
+- 3352dcbc: panelsim's stubs gained `expander_relay_mismatch` (0). Not built or run here.
+- Defaults chosen: 3 rewrites before the back-off; recovery from the back-off only at the next start-up (power cycle).
+
+## Tests on dd98f9c1
+27 test binaries built and run, 0 failing: test_expander, test_tuner, test_keygate_glue, test_txrefuse_glue, test_tune_glue, test_txrefuse, test_pttwait, test_rfpath, test_board, test_rfp_startup, test_exp4, test_txpath, test_fmchip, test_fmapp, test_eepromcal, test_txcarrier, test_tune, test_bandfollow, test_pwrtab, test_txprotect, test_txsweep, test_txchain, test_hop, test_hopsync, test_hoprun, test_txp_glue, test_acall_glue.
+
+## Not run (for the build queue)
+- The firmware build (`tools/build-uhsdr.sh firmware-pmr171`) and panelsim, both builds, on 3352dcbc.
+- On a radio: reading rows 5 and 6 at rest (Aram's medium 2 hardware question) is still open.
+
 ## Next
-Coordinator: the firmware build and panelsim runs above, then review of the draft pull request (base `relay-rest`).
+Coordinator: the firmware build and panelsim on 3352dcbc, then Aram's re-review of #283.
