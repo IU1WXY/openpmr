@@ -20,6 +20,7 @@
 #include "pmr171_chanui_glue.h"
 #include "pmr171_modekey_glue.h"   /* sb-digi: Pmr171ModeKey_DigiStart */
 #include "pmr171_eepromcal_glue.h"   /* Pmr171EepromCal_PowerSteps (power-steps-2) */
+#include "pmr171_txprotect_glue.h"   /* Pmr171TxProtect_RestorePending (unkey-order) */
 #include "pmr171_vox_glue.h"
 #include "pmr171_mainview_glue.h"
 #include "pmr171_uikeys_glue.h"
@@ -38,6 +39,8 @@ static struct chanui cui;
 static uint8_t cui_ready, cui_dirty, cui_label_shown, list_up;
 static const char *cui_note;
 static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power, digital, digi_lsb, band, ov, vb, iq; uint16_t filter; uint16_t fmem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } vfo_own;   /* recall-keyed-8: the VFO's own, written only while no channel is applied; recall-keyed-13: all a recall writes */
+static volatile uint8_t keyed_move;   /* recall-follow-2: a keyed move off a channel, waiting for ChangeFrequency's word */
+static volatile uint32_t keyed_to;    /* recall-follow-2: that move's frequency, clamped as ChangeFrequency's */
 static uint8_t own_kept;   /* recall-keyed-8: vfo_own taken at a scan start: the stop's apply keeps it */
 static uint8_t swap_pend;   /* recall-keyed-14 (review-260i 1): an A/B swap asked on a channel, done after its RESTORE */
 static const uint8_t AB_SWAP = 1u, AB_COPY = 2u;   /* recall-keyed-15 (review-260j R2a): swap_pend's two, the swap and A=B */
@@ -50,6 +53,9 @@ static uint16_t sc_last = SCAN_NO_MEM;
  * effect, or `hz` and `mode` when given. `seq` counts the writes, so a write during the apply is not lost */
 enum want_how { W_FULL, W_RESTORE, W_HERE, W_NO_MODE = 0xFF };
 static volatile struct { uint32_t hz, seq; uint16_t ch; uint8_t how, mode, set; } want;
+/* recall-follow-3 (review-277b): what a keyed move on a channel changed, put back if ChangeFrequency refuses it */
+static struct { uint32_t hz; uint16_t ch, cur; uint8_t how, mode, set, cat, swap, left, state, list, renaming, confirm; } keyed_was;
+static volatile uint32_t keyed_seq;    /* recall-follow-3: want.seq after that move's HERE request */
 
 #define QN 8u
 static volatile uint8_t q_key[QN], q_head, q_tail;
@@ -380,7 +386,8 @@ static int ab_on_channel(uint8_t what)
     /* recall-keyed-17 (review-260k R2): at RX the RESTORE and the swap or copy at once, as PowerOff applies, so an app's
      * next CAT frame (read every main-loop pass, the Tick every 10 ms) lands on the VFO it asked for. Keyed: a guard,
      * no route reaches it (review-260l R3a): every caller refuses TX first and CAT drops 0x1B in TX; the Tick would act */
-    if (ts.txrx_mode != TRX_MODE_TX) { apply_named(); ab_now(what); return 1; }
+    /* unkey-order: just after an unkey, the protection's level restore goes first; the Tick applies after it */
+    if (ts.txrx_mode != TRX_MODE_TX && !Pmr171TxProtect_RestorePending()) { apply_named(); ab_now(what); return 1; }
     swap_pend = what;
     cui_dirty = 1;
     return 1;
@@ -400,10 +407,56 @@ void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz)
     /* recall-keyed-8: a real move names no channel (HERE) when one is applied, channel mode was left, or a request
      * waits: it is the last writer. A CAT 0x42 not yet taken is dropped (review-260b 3). A scan keeps its own */
     if (!cui_ready || in_recall || from_hz == to_hz || cui.scanning) return;
+    const bool keyed = cui.on != CHANUI_ON_NONE && ts.txrx_mode == TRX_MODE_TX;
+    if (keyed && !keyed_move) {   /* recall-follow-3: kept for a refusal (Pmr171ChanUi_MoveTaken); recall-follow-4 (#277):
+                                   * only before the first of several keyed moves ChangeFrequency hasn't taken yet */
+        keyed_was.hz = want.hz; keyed_was.ch = want.ch; keyed_was.how = want.how; keyed_was.mode = want.mode;
+        keyed_was.set = want.set; keyed_was.cat = cat_mode_req; keyed_was.swap = swap_pend;
+        keyed_was.state = cui.state; keyed_was.list = cui.list; keyed_was.cur = cui.cur;
+        keyed_was.renaming = cui.renaming; keyed_was.confirm = cui.confirm;
+    }
     cat_mode_req = 0xFFu;
     const bool left = chanui_freq_moved(&cui, from_hz, to_hz);
     if (left || cui.on != CHANUI_ON_NONE || want.set) want_put(W_HERE, CHANUI_ON_NONE, 0, W_NO_MODE);
     if (left) cui_dirty = 1;
+    /* recall-follow 2 (#260's review, follow-up 2): keyed with a channel applied, the VFO's tones and a lowering come
+     * once ChangeFrequency takes the move (Pmr171ChanUi_MoveTaken; recall-follow-2, review-277 rank 2 and 3): a move
+     * the relay rule refuses applies nothing. A raise, split and the rest wait for the HERE apply at RX */
+    if (keyed) { keyed_to = Pmr171Tune_Clamp(to_hz); keyed_was.left = (keyed_move && keyed_was.left) || left; keyed_move = 1; keyed_seq = want.seq; }
+}
+
+/* recall-follow-2 (review-277 rank 2, 3): ChangeFrequency's word on a keyed move to dial_hz: taken, or refused (the
+ * relay rule, the TX range). Taken, with a channel still applied: the VFO's own tones, and its power only when strictly
+ * lower (a higher level index is less power). SetPowerLevel works the drive factor out again from scratch, without
+ * the keyed-move cap (tx-vu-4): it is held at its value before the call (pmr171_pf_cap, recall-follow-3, review-277b),
+ * written once already capped, so the audio interrupt never reads a higher one; MoveFactor caps it next */
+void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, uint8_t taken, uint8_t back)
+{
+    if (!cui_ready || !keyed_move || dial_hz != keyed_to) return;
+    keyed_move = 0;
+    /* recall-follow-3 (review-277b): refused, the dial stays on the channel's frequency, so the channel stays applied:
+     * the move's HERE request and what it changed are put back, unless a later request came or the step stands
+     * (a channel whose TX row is off, radio_management.c's chan_off). recall-follow-4 (#277): only where the dial goes
+     * back (back: the relay rule, the TX policy); off the band the dial moves on in RX, so the HERE request stands */
+    if (!taken && back && cui.on != CHANUI_ON_NONE && want.seq == keyed_seq && !chanui_tx_off(&cui)) {
+        want.hz = keyed_was.hz; want.ch = keyed_was.ch; want.how = keyed_was.how; want.mode = keyed_was.mode;
+        want.set = keyed_was.set; want.seq++;
+        if (cat_mode_req == 0xFFu) cat_mode_req = keyed_was.cat;
+        if (!swap_pend && keyed_was.swap) { swap_pend = keyed_was.swap;   /* recall-follow-4 (#277): only the drop's own note goes */
+            if (cui_note && (!strcmp(cui_note, "A/B: dropped") || !strcmp(cui_note, "A=B: dropped"))) cui_note = NULL; }
+        if (keyed_was.left) {
+            cui.state = keyed_was.state; cui.list = keyed_was.list; cui.cur = keyed_was.cur;
+            cui.renaming = keyed_was.renaming; cui.confirm = keyed_was.confirm;
+        }
+        cui_dirty = 1;
+    }
+    if (!taken || cui.on == CHANUI_ON_NONE || ts.txrx_mode != TRX_MODE_TX) return;
+    set_tones(vfo_own.gen, vfo_own.det);
+    if (vfo_own.power > ts.power_level) {
+        pmr171_pf_cap = ts.tx_power_factor;
+        RadioManagement_SetPowerLevel(ts.band, (power_level_t)vfo_own.power);
+        pmr171_pf_cap = -1.0f;
+    }
 }
 
 /* recall-keyed-8 (design row 12): a channel written or deleted over USB, or all of them (a region's set): the channel
@@ -610,6 +663,10 @@ static void apply_named(void)
 void Pmr171ChanUi_PowerOff(void)
 {
     if (!cui_ready) return;
+    /* recall-follow 1 (#260's review, follow-up 1): keyed, nothing is applied, so no mode, filter path, I/Q, split or
+     * power change mid-TX, and no TX switch of its own here. Every caller refuses TX already (the power key's hold,
+     * CAT 0x0C, the low-voltage off, the update's fu_why); keyed, the saves take the VFO's own through SaveOwn */
+    if (ts.txrx_mode == TRX_MODE_TX) return;
     /* review-260f 4: a move or band key not yet taken (HERE) is the last writer: its frequency stays, saved under the
      * band the band key set; RESTORE would put the VFO's frequency under that band */
     const bool here = want.set && want.how == W_HERE;
@@ -664,7 +721,11 @@ void Pmr171ChanUi_Tick(void)
     }
     const int32_t t = q_turn;
     if (t) { q_turn -= t; act(chanui_turn(&cui, (int)t)); }
-    if (want.set && !tx && !cui.scanning) apply_named();   /* recall-keyed-8: the one apply, at RX */
+    if (!tx) keyed_move = 0;   /* recall-follow-2: at RX the HERE apply has the move */
+    /* unkey-order: the protection's unkey restore (Pmr171TxProtect_Tick, its own 10 ms gate) sets the level from
+     * before a step-down; applied after the channel's, it would leave the old step on a channel stored lower. The
+     * apply waits for it (one tick at most; the request holds the key-up meanwhile), so the channel's step wins */
+    if (want.set && !tx && !cui.scanning && !Pmr171TxProtect_RestorePending()) apply_named();   /* recall-keyed-8: the one apply, at RX */
     if (swap_pend && !want.set) { const uint8_t w = swap_pend; swap_pend = 0; ab_now(w); }   /* recall-keyed-14, -15: asked keyed (a guard, review-260l R3a), its RESTORE now in effect */
     /* recall-keyed-3: the draw waits while keyed or a key-up is asked, so a key's note in the asked window shows at RX,
      * once, not before the TX screen. An unkey clears ptt_req (Request_TxOff) and never sets it: no asked window at RX. */

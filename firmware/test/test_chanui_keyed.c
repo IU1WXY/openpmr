@@ -37,7 +37,7 @@ static struct { uint8_t txrx_mode, ptt_req, dmod_mode, menu_mode, power_level, f
                 bool cw_lsb, tune, cw_text_entry, tx_stop_req, digi_lsb;
                 uint32_t fm_subaudible_tone_gen_select, fm_subaudible_tone_det_select; uint16_t filter_path; uint32_t vfo_mem_mode; int32_t iq_freq_mode;
                 uint16_t filter_path_mem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX];
-                const BandInfo *band; } ts = { .band = &band0, .cat_band_index = 255 };
+                float tx_power_factor; const BandInfo *band; } ts = { .band = &band0, .cat_band_index = 255 };
 static struct { uint32_t tune_new, tune_old, tuning_step; } df;
 static struct { struct { bool squelched; } fm_conf; } ads;
 static struct { uint32_t s_count; } sm;
@@ -79,7 +79,19 @@ STUB bool is_splitmode(void) { return split_on; }
 STUB uint32_t Pmr171Tune_Clamp(uint32_t hz) { return hz; }
 STUB uint32_t Pmr171BandPull_Recall(uint32_t hz) { return hz; }
 STUB uint8_t Pmr171EepromCal_PowerSteps(void) { return 0; }
-STUB void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t p) { (void)b; ts.power_level = p; n_power++; }
+/* recall-follow-2: SetPowerLevel works the drive factor out from scratch, without the keyed-move cap (radio_management.c,
+ * RadioManagement_SetBandPowerFactor): pf_fresh stands for that value */
+static float pf_fresh = 0.5f;
+/* recall-follow-3 (review-277b): radio_management.c's cap, honoured as RadioManagement_SetBandPowerFactor honours it
+ * (test_vupower); pf_seen is the factor the audio interrupt could read inside the call, pf_cap_seen the cap then */
+static float pmr171_pf_cap = -1.0f;
+static float pf_seen = -1.0f, pf_cap_seen = -1.0f;
+STUB void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t p)
+{
+    (void)b; ts.power_level = p; n_power++;
+    ts.tx_power_factor = (pmr171_pf_cap >= 0 && pf_fresh > pmr171_pf_cap) ? pmr171_pf_cap : pf_fresh;
+    pf_seen = ts.tx_power_factor; pf_cap_seen = pmr171_pf_cap;
+}
 STUB uint8_t RadioManagement_PowerStepSet(void) { n_read++; return 0; }   /* read_vfo: a save from the radio */
 STUB void UiDriver_UpdateDisplayAfterParamChange(void) {}
 STUB void Pmr171UiKeys_UncoverClear(int x, int w) { (void)x; (void)w; }
@@ -124,7 +136,15 @@ STUB void UiAction_CopyVfoABQuiet(void)
 static bool scan_fail;                         /* scan_begin finds nothing to scan */
 STUB bool scan_begin(bool mem) { (void)mem; return !scan_fail; }
 STUB void draw(void) { n_draw++; shown = cui_note; cui_note = NULL; }
+/* unkey-order: the protection's step-down, as pmr171_txprotect_glue.c keeps it: its level given back at the
+ * first unkeyed protection tick (prot_tick), which runs on its own 10 ms gate, before or after the Tick */
+static int prot_pending;
+static uint8_t prot_saved;
+STUB int Pmr171TxProtect_RestorePending(void) { return prot_pending; }
 #include CKG_FN
+#ifndef CKG_MOVE_TAKEN
+STUB void Pmr171ChanUi_MoveTaken(uint32_t hz, uint8_t taken, uint8_t back) { (void)hz; (void)taken; (void)back; }   /* 8d745dd6's glue has none */
+#endif
 STUB bool RadioManagement_IsGenericBand(const BandInfo *b) { (void)b; return false; }
 typedef struct { uint16_t id; void *val_ptr; } ConfigEntryDescriptor;
 enum { EEPROM_TX_POWER_LEVEL = 1, EEPROM_DIGI_MODE_CONF, EEPROM_FM_SUBAUDIBLE_TONE_GEN, EEPROM_FM_SUBAUDIBLE_TONE_DET,
@@ -689,6 +709,7 @@ static void g_ab(void)    { key(KEYS_EV_SHORT, KEY_AB); }
 static void g_cat1(void)  { Pmr171ChanUi_CatMode(1); }
 static void g_cat0(void)  { Pmr171ChanUi_CatMode(0); }
 static void g_move(void)  { const uint32_t f = df.tune_new; df.tune_new = MOVE_HZ; Pmr171ChanUi_FreqMoved(f, MOVE_HZ); }
+static void g_taken(void) { g_move(); Pmr171ChanUi_MoveTaken(MOVE_HZ, true, false); }   /* recall-follow-2: ChangeFrequency takes it */
 #ifndef CKG_OLD
 static void g_write5(void) { chan_record_t r = *chan_get(5); r.rx_hz = 146550000u; r.tx_hz = 147150000u; CHECK(chan_write_record(5, &r) == 0); Pmr171ChanUi_ChanTouched(5); }
 static void g_del5(void)   { chan_record_t r = *chan_get(5); r.rx_hz = r.tx_hz = 0; CHECK(chan_write_record(5, &r) == 0); Pmr171ChanUi_ChanTouched(5); }
@@ -834,6 +855,156 @@ static void k_poweroff(void)   /* row 14: powering off on 9: the saves see the V
     Pmr171ChanUi_PowerOff();
     CHECK(df.tune_new == VFO_HZ && ts.dmod_mode == DEMOD_FM && ts.fm_subaudible_tone_gen_select == 0);
     CHECK(ts.power_level == VFO_PWR && !split_on && cui.on == CHANUI_ON_NONE && !chanui_tx_off(&cui));
+}
+static void k_poweroff_keyed(void)   /* recall-follow 1: powering off keyed on 9 applies nothing; the save is the VFO's */
+{
+    setup2(true);
+    to9();
+    tx();
+    const struct snap a = snap();
+    Pmr171ChanUi_PowerOff();
+    CHECK(same(a, snap()) && ts.txrx_mode == TRX_MODE_TX && cui.on == 9 && df.tune_new == 146940000u);
+    struct pmr171_own o;
+    CHECK(Pmr171ChanUi_SaveOwn(&o) && o.rx == VFO_HZ && o.power == VFO_PWR && o.gen == 0 && !o.split);
+}
+static void k_move_keyed(void)   /* recall-follow 2: a keyed move off 9: the VFO's tones at once, power never raised */
+{
+    setup2(true);
+    to9();
+    CHECK(ts.power_level == 3u && ts.fm_subaudible_tone_gen_select == 20);
+    tx();
+    g_taken();
+    CHECK(ts.fm_subaudible_tone_gen_select == 0 && ts.power_level == 3u);   /* VFO_PWR 1 is a raise: at RX */
+    rx(); tick();
+    CHECK(ts.power_level == VFO_PWR && cui.on == CHANUI_ON_NONE);
+}
+static void k_move_keyed_lower(void)   /* recall-follow 2: the VFO at level 4, less than 9's 3: lowered at once */
+{
+    setup2(false);
+    ts.power_level = 4u;
+    Pmr171ChanUi_CatMode(1); tick();
+    to9();
+    CHECK(ts.power_level == 3u);
+    tx();
+    g_taken();
+    CHECK(ts.fm_subaudible_tone_gen_select == 0 && ts.power_level == 4u);   /* a lowering: at once */
+    rx(); tick();
+    CHECK(ts.power_level == 4u && cui.on == CHANUI_ON_NONE);
+}
+static void k_move_keyed_equal(void)   /* recall-follow-2 (review-277 rank 2): 9 with no power of its own: no power call */
+{
+    setup2(true);
+    EXT[9][0] = 0;
+    to9();
+    CHECK(ts.power_level == VFO_PWR);
+    tx();
+    ts.tx_power_factor = 0.2f;   /* the key-up's, capped by the keyed moves (MoveFactor) */
+    const unsigned p = n_power;
+    g_taken();
+    CHECK(ts.fm_subaudible_tone_gen_select == 0 && n_power == p && ts.tx_power_factor == 0.2f);
+}
+static void k_move_keyed_factor(void)   /* recall-follow-2 (review-277 rank 2): a lowering never raises the factor; a second move calls nothing */
+{
+    setup2(false);
+    ts.power_level = 4u;
+    Pmr171ChanUi_CatMode(1); tick();
+    to9();
+    tx();
+    ts.tx_power_factor = 0.2f;
+    g_taken();
+    CHECK(ts.power_level == 4u && ts.tx_power_factor <= 0.2f);
+    const unsigned p = n_power;
+    const float f = ts.tx_power_factor;
+    const uint32_t a = df.tune_new;
+    df.tune_new = MOVE_HZ + 25000u;
+    Pmr171ChanUi_FreqMoved(a, df.tune_new);
+    Pmr171ChanUi_MoveTaken(df.tune_new, true, false);
+    CHECK(n_power == p && ts.tx_power_factor == f && ts.power_level == 4u);
+}
+static void k_move_keyed_refused(void)   /* recall-follow-2 (review-277 rank 3): a move the relay rule refuses applies nothing */
+{
+    setup2(true);
+    to9();
+    tx();
+    ts.tx_power_factor = 0.2f;
+    const struct snap a = snap();
+    const uint8_t st = cui.state;
+    g_move();
+    Pmr171ChanUi_MoveTaken(MOVE_HZ, false, true);   /* the relay rule: the dial back */
+    CHECK(!want.set && cui.state == st);          /* recall-follow-3: no HERE request left, channel mode as it was */
+    df.tune_new = 146940000u;                     /* the dial back (df.tune_old) */
+    Pmr171ChanUi_MoveTaken(146940000u, true, false);     /* the main loop's next pass, on 9's frequency */
+    CHECK(ts.fm_subaudible_tone_gen_select == 20 && ts.power_level == 3u && ts.tx_power_factor == 0.2f);
+    CHECK(n_tones == a.tones && n_power == a.power);
+    rx(); tick();                                 /* recall-follow-3: the radio stays on 9 at RX */
+    CHECK(ts.fm_subaudible_tone_gen_select == 20 && ts.power_level == 3u && cui.on == 9 && df.tune_new == 146940000u);
+}
+static void k_move_keyed_offband(void)   /* recall-follow-4 (#277): refused off the band, the dial moves on in RX: no restore */
+{
+    setup2(true);
+    to9();
+    tx();
+    g_move();
+    Pmr171ChanUi_MoveTaken(MOVE_HZ, false, false);
+    CHECK(want.set);                              /* the move's HERE request stands */
+    rx(); tick();                                 /* unkeyed; ChangeFrequency left df.tune_new at the move */
+    CHECK(cui.on == CHANUI_ON_NONE && df.tune_new == MOVE_HZ);
+    CHECK(ts.power_level == VFO_PWR && ts.fm_subaudible_tone_gen_select == 0);   /* the VFO's own, not 9's */
+}
+static void k_move_keyed_twice(void)   /* recall-follow-4 (#277): two keyed moves, then a refusal: the state before both */
+{
+    setup2(true);
+    to9();
+    tx();
+    const uint8_t st = cui.state;
+    g_move();
+    df.tune_new = MOVE_HZ + 25000u;
+    Pmr171ChanUi_FreqMoved(MOVE_HZ, MOVE_HZ + 25000u);
+    Pmr171ChanUi_MoveTaken(MOVE_HZ + 25000u, false, true);
+    CHECK(!want.set && cui.state == st && cui.on == 9);
+}
+static void k_move_keyed_cap(void)   /* recall-follow-3 (review-277b): a lowering's factor never shows above its value before */
+{
+    setup2(false);
+    ts.power_level = 4u;
+    Pmr171ChanUi_CatMode(1); tick();
+    to9();
+    tx();
+    ts.tx_power_factor = 0.2f;
+    pf_fresh = 0.9f;                       /* the lower step's own row above the key-up's capped value */
+    pf_seen = pf_cap_seen = -1.0f;
+    const unsigned p = n_power;
+    g_taken();
+    CHECK(n_power == p + 1u && ts.power_level == 4u);
+    CHECK(pf_cap_seen == 0.2f && pf_seen == 0.2f && ts.tx_power_factor == 0.2f && pmr171_pf_cap < 0);
+    pf_fresh = 0.5f;
+}
+static void k_move_keyed_other_dial(void)   /* recall-follow-3 (review-277b): ChangeFrequency's dial not the move's: nothing applied */
+{
+    setup2(true);
+    to9();
+    tx();
+    ts.tx_power_factor = 0.2f;
+    const struct snap a = snap();
+    g_move();
+    Pmr171ChanUi_MoveTaken(MOVE_HZ + 12500u, true, false);
+    CHECK(ts.fm_subaudible_tone_gen_select == 20 && ts.power_level == 3u && ts.tx_power_factor == 0.2f);
+    CHECK(n_tones == a.tones && n_power == a.power);
+}
+static void k_move_keyed_rekey(void)   /* recall-follow-2 goal 2: a key-up before the RX apply waits for it; split until RX */
+{
+    setup2(false);
+    ROM[5].flags &= ~CHAN_FLAG_TX_OFF;
+    Pmr171ChanUi_CatMode(1); tick();
+    CHECK(cui.on == 5 && split_on);
+    tx();
+    g_taken();
+    CHECK(split_on && ts.fm_subaudible_tone_gen_select == 0);   /* split waits for RX */
+    keyed_on.n = 0;
+    asked(); ptt_pass();
+    CHECK(keyed_on.n == 0 && Pmr171ChanUi_KeyUpWait() && split_on);   /* held: no TX on 5's split */
+    tick(); ptt_pass();
+    CHECK(keyed_on.n == 1 && !keyed_on.split && keyed_on.hz == MOVE_HZ && keyed_on.power == VFO_PWR && keyed_on.tone == 0);
 }
 static void k_poweroff_vfo(void)   /* row 14: powering off in the VFO state changes nothing */
 {
@@ -1230,8 +1401,45 @@ static void run(const char *name, void (*fn)(void))
     total += f;
 }
 
+static void prot_tick(void)   /* txpr_step at the first unkeyed tick */
+{
+    if (ts.txrx_mode != TRX_MODE_TX && prot_pending) { prot_pending = 0; RadioManagement_SetPowerLevel(ts.band, prot_saved); }
+}
+
+static void c_unkey_order(void)   /* unkey-order: a channel recalled keyed, the PA's step-down: the channel's step wins */
+{
+    for (int prot_first = 0; prot_first <= 1; prot_first++) {
+        setup(false);                                               /* the VFO at level 2 */
+        EXT[5][0] = CHANUI_EXT_VERSION; EXT[5][CHANUI_EXT_POWER] = 2u;  /* 5 stored at power 2 of 5: level 3 */
+        tx();
+        prot_pending = 1; prot_saved = ts.power_level; ts.power_level = 4;   /* hot: stepped to the lowest */
+        Pmr171ChanUi_CatMode(1); tick(); CHECK(ts.power_level == 4 && cui.on == CHANUI_ON_NONE);
+        rx();
+        if (prot_first) prot_tick();
+        tick();                                                     /* the channel's tick, maybe before the restore */
+        prot_tick();
+        tick();
+        CHECK(cui.on == 5 && df.tune_new == 146520000u);
+        CHECK(ts.power_level == CHANUI_POWERS - 2u);                /* the channel's step, not the level from before */
+        Pmr171ChanUi_CatMode(0); tick();
+        CHECK(cui.on == CHANUI_ON_NONE && ts.power_level == 2);     /* the VFO's own, not the step-down's */
+    }
+    setup(false);                                                   /* A/B on a channel just after the unkey */
+    EXT[5][0] = CHANUI_EXT_VERSION; EXT[5][CHANUI_EXT_POWER] = 2u;
+    Pmr171ChanUi_CatMode(1); tick();
+    CHECK(cui.on == 5 && ts.power_level == CHANUI_POWERS - 2u);
+    tx();
+    prot_pending = 1; prot_saved = ts.power_level; ts.power_level = 4;
+    rx();
+    CHECK(Pmr171ChanUi_SwapAB() == 1);
+    prot_tick();
+    tick();
+    CHECK(cui.on == CHANUI_ON_NONE && ts.power_level == 2);         /* the VFO's own after the RESTORE */
+}
+
 int main(void)
 {
+    run("unkey order: the channel's step after the restore", c_unkey_order);
     run("keys and knob keyed", c_keys);
     run("key in the asked window", c_keys_asked);
     run("BAND held keyed", c_band_held);
@@ -1272,6 +1480,17 @@ int main(void)
 #ifndef CKG_OLD
     run("power-off on 9", k_poweroff);
     run("power-off in the VFO state", k_poweroff_vfo);
+    run("recall-follow 1: power-off keyed on 9", k_poweroff_keyed);
+    run("recall-follow 2: a keyed move off 9", k_move_keyed);
+    run("recall-follow 2: a keyed move off 9, the VFO lower", k_move_keyed_lower);
+    run("recall-follow-2: a keyed move off 9, equal level", k_move_keyed_equal);
+    run("recall-follow-2: a keyed move's factor, a second move", k_move_keyed_factor);
+    run("recall-follow-2: a keyed move the relay rule refuses", k_move_keyed_refused);
+    run("recall-follow-3: a keyed lowering's factor held at its cap", k_move_keyed_cap);
+    run("recall-follow-4: a keyed move refused off the band moves on at RX", k_move_keyed_offband);
+    run("recall-follow-4: two keyed moves, then a refusal", k_move_keyed_twice);
+    run("recall-follow-3: a keyed move ChangeFrequency took at another dial", k_move_keyed_other_dial);
+    run("recall-follow-2: a re-key before the RX apply", k_move_keyed_rekey);
     run("review-260f 1: a memory scan from the VFO finds nothing", k_scan_fail);
     run("review-260g 2: the autosave on a channel, the VFO's own", k_autosave);
     run("review-260g 1: power-off in a memory scan from the VFO", k_poweroff_scan);
