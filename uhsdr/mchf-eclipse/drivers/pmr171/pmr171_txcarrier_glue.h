@@ -23,6 +23,7 @@ int      Pmr171TxCarrier_FmHiRefused(uint32_t hz);   /* tx-vu: 1 for FM from 28 
  * 1 refused or a write failed (the caller unkeys). */
 int      Pmr171TxCarrier_Key(uint32_t hz);
 void     Pmr171TxCarrier_TuneKeyUp(int on);   /* tune-fm28: 1 over RadioManagement_Tune's key-up, then 0 */
+int      Pmr171TxCarrier_TuneKeyingUp(void);  /* band-drive-3: 1 while that key-up runs */
 /* The undo, only after a key-up: part 0 before the receive tune (the Si5351's receive
  * state), part 1 after it (the BK4819 receive-on, the exp 7 code). */
 void     Pmr171TxCarrier_Unkey(int part);
@@ -30,6 +31,7 @@ int      Pmr171TxCarrier_Faulted(void);          /* an unkey BK4819 write failed
 /* keyed TX move: the frequency set again; 1 failed, and every move is refused until the unkey */
 int      Pmr171TxCarrier_Move(uint32_t hz);
 void     Pmr171TxCarrier_Reading(float fwd_w);      /* txc-fm-digi-2: a new forward W; keyed FM from 28 MHz, the power loop */
+int      Pmr171TxCarrier_CwSignal(void);         /* cw-meter: CW's last audio block had the carrier on (break-in time: 0) */
 int      Pmr171TxCarrier_InvertSb(void);         /* keyed on a plain exciter: UHSDR's SSB sideband inverted */
 int      Pmr171TxCarrier_MoveRefused(uint32_t hz); /* keyed: step 8 can't be set at hz, or a move failed */
 void     Pmr171TxCarrier_Abort(void (*rx_tune)(void)); /* step 8 failed: undone, the receive tune, the switch */
