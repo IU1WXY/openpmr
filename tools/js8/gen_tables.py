@@ -131,9 +131,12 @@ def main():
     o.append('const uint32_t js8_jsc_seg[] = {' + (','.join(map(str, seg)) or '0') + '};')
     o.append('const uint32_t js8_jsc_nseg = %d;' % len(seg))
     order = sorted(range(len(dic)), key=lambda i: dic[i].encode('latin-1'))
-    # js8_jsc_idx_t is uint16_t in radio builds (a capped list, --words 10800): the compiler refuses a list it can't index
-    o.append('_Static_assert(sizeof(js8_jsc_idx_t) >= %d, "js8_jsc_sorted: a word index needs a wider js8_jsc_idx_t");' % (2 if max(order) <= 0xFFFF else 4))
-    o.append('JS8_BANK2 const js8_jsc_idx_t js8_jsc_sorted[] = {' + ','.join(map(str, order)) + '};')
+    # Each index in just the bits the list needs, first bit highest: 14 on the radio (10,800 words), 18 for the full list
+    sbits = max(1, (len(dic) - 1).bit_length())
+    v = ''.join(format(i, '0%db' % sbits) for i in order)
+    v = int(v + '0' * (-len(v) % 8), 2).to_bytes((len(v) + 7) // 8, 'big') + PAD
+    o.append('JS8_BANK2 const uint8_t js8_jsc_sorted[] = {' + ',\n'.join(','.join(map(str, v[k:k + 40])) for k in range(0, len(v), 40)) + '};')
+    o.append('const uint32_t js8_jsc_sbits = %d;' % sbits)
     o.append('const uint32_t js8_jsc_n = %d;' % len(dic))
     maxlen = max(len(s) for s in dic)
     o.append('_Static_assert(JS8_JSC_WMAX >= %d, "js8_jsc_blob: a word longer than JS8_JSC_WMAX");' % maxlen)

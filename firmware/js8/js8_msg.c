@@ -421,10 +421,12 @@ static int32_t jsc_find(const char *s, size_t len)
     uint32_t lo = 0, hi = js8_jsc_n;
     while (lo < hi) {
         uint32_t mid = (lo + hi) / 2;
-        const char *w = word_of(js8_jsc_sorted[mid]);
+        uint32_t p = mid * js8_jsc_sbits;
+        const uint32_t i = jsc_bits(js8_jsc_sorted, &p, js8_jsc_sbits);
+        const char *w = word_of(i);
         int c = strncmp(w, s, len);
         if (c == 0 && w[len]) c = 1;
-        if (c == 0) return (int32_t)js8_jsc_sorted[mid];
+        if (c == 0) return (int32_t)i;
         if (c < 0) lo = mid + 1; else hi = mid;
     }
     return -1;
