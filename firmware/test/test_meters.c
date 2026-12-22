@@ -842,6 +842,15 @@ static void test_txlast_supply(void)
     meters_feed_adc1(&mt, 1077, 2000, 100);
     meters_feed_adc1(&mt, 1081, 2000, 100);
     CHECK(mt.bat_last == 1081 && mt.bat_reads == 2, "the last battery read %u, reads %u", mt.bat_last, mt.bat_reads);
+    /* pa-record-2: a failed pair (meter-reads) is no battery read for the supply record, nor is a good
+     * battery count beside a failed NTC read (the pair is dropped from the battery average too) */
+    meters_feed_adc1(&mt, METERS_READ_FAILED, 2000, 100);
+    meters_feed_adc1(&mt, 1090, METERS_READ_FAILED, 100);
+    CHECK(mt.bat_last == 1081 && mt.bat_reads == 2, "a failed read reached the supply: last %u, reads %u",
+          mt.bat_last, mt.bat_reads);
+    meters_feed_adc1(&mt, 1085, 2000, 100);
+    CHECK(mt.bat_last == 1085 && mt.bat_reads == 3, "a good read after the failed ones: last %u, reads %u",
+          mt.bat_last, mt.bat_reads);
 }
 
 static void test_txlast_cw_hang(void)
