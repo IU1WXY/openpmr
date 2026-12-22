@@ -1317,7 +1317,9 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
 static uint32_t link_caps(void *ctx, uint32_t caps)
 {
     (void)ctx;
-    return Pmr171Chan_IsChs2() ? caps | OPROTO_CAP_CHS2 : caps & ~OPROTO_CAP_CHS2;
+    caps = Pmr171Chan_IsChs2() ? caps | OPROTO_CAP_CHS2 : caps & ~OPROTO_CAP_CHS2;
+    /* layout-11-2: bit 31, this firmware's writer takes sectors 1-11; the read keeps fw_layout_tag in the image */
+    return *(const volatile char *)fw_layout_tag ? caps | OPROTO_CAP_UPD11 : caps;
 }
 static const struct oproto_handlers handlers = { link_send, on_msg, on_ptt_drop, link_room, link_caps };
 

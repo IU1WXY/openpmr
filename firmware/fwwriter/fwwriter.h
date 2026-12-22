@@ -20,6 +20,11 @@
 #define FW_APP_BASE     0x08020000u          /* sector 1: offsets count from here */
 #define FW_APP_END      0x08180000u          /* exclusive: the end of sector 11 (layout-11) */
 #define FW_IMAGE_MAX    (FW_APP_END - FW_APP_BASE)   /* 1,441,792 bytes */
+/* layout-11-2: in every image this writer is built into; the apps (web/fwimage.js, pmr171 fwupdate.py) look for it.
+ * Such an image keeps settings and keys only in CHS2 (no v1 settings reader), so it goes only to a radio that
+ * reports CHS2 (HELLO_ACK bit 30); the glue reads it when it sets bit 31, which keeps it in the image. */
+#define FW_LAYOUT_TAG   "OpenPMR flash layout 11"
+extern const char fw_layout_tag[];
 #define FW_WORD         32u                  /* one flash word */
 #define FW_CHUNK_MAX    992u
 #define FW_SP_LOW       0x24000000u          /* the bootloader's stack check, strictly inside */

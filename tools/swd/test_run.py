@@ -187,7 +187,7 @@ def test_dry_run_write_rows(rig):
         "flash write_image erase {<tmp>/write-1.bin} 0x08100000 bin",
         "verify_image {<tmp>/write-1.bin} 0x08100000 bin",
         "dump_image {<tmp>/readback-0.bin} 0x08020000 0xe0000",
-        "dump_image {<tmp>/readback-1.bin} 0x08100000 0x40000",
+        "dump_image {<tmp>/readback-1.bin} 0x08100000 0x80000",
         "reset run", "shutdown"]
     assert dry(p, "reads before the write: ") == WRITE_READS
     elf = make_elf(rig.tmp / "boot.elf", [(0x08020000, b"\x01" * 10836), (0x20000000, 40)])
@@ -355,7 +355,7 @@ def test_restore_app(rig):
     assert "stock app restored and verified" in p.stdout
     got, bk = rig.flash.read_bytes(), pattern(0)
     for n in range(16):
-        assert sector(got, n) == (sector(bk, n) if 1 <= n <= 9 else sector(bytes(dev), n)), n
+        assert sector(got, n) == (sector(bk, n) if 1 <= n <= 11 else sector(bytes(dev), n)), n   # never 0, 12-15
     assert rig.calls()[1] == WRITE_READS
     cmds = rig.calls()[2]
     assert cmds[:2] == ["init", "reset halt"] and cmds[-2:] == ["reset run", "shutdown"]

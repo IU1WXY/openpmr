@@ -3,6 +3,8 @@
 #include "fwwriter.h"
 #include <string.h>
 
+const char fw_layout_tag[] = FW_LAYOUT_TAG;
+
 /* ---- the update guard: sectors 1-11 only (layout-11: the store is in 12-13) ---- */
 int fw_guard_sector(uint32_t sector) { return sector >= 1 && sector <= 11; }
 

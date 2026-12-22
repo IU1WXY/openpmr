@@ -6,6 +6,8 @@
   'use strict';
   const FLASH = 0x08000000, SECTOR = 0x20000;
   const APP_BASE = 0x08020000, APP_END = 0x08140000;       // sectors 1-9; 10-11 our store, 14-15 the unit's
+  const APP_END_11 = 0x08180000;                            // sectors 1-11: a radio that reports bit 31 (layout-11-2)
+  const LAYOUT11_TAG = 'OpenPMR flash layout 11';                // in every image whose writer takes 1-11 (fwwriter.h)
   const FLASH_WORD = 32;
   const SP_LOW = 0x24000000, SP_HIGH = 0x24100000;           // the bootloader's stack check, strictly inside
   const BOOT_MAX = 0x1E0000;
@@ -14,7 +16,8 @@
 
 
   // ---- the image: tools/make-update.py's checks, ported ----
-  function checkImage(bytes) {
+  function checkImage(bytes, end) {
+    end = end || APP_END_11;
     const img = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
     const errs = [], info = { size: img.length };
     if (img.length < 8) return { ok: false, padded: img, errs: ['image too short for a vector table (' + img.length + ' bytes)'], info };
@@ -34,16 +37,35 @@
     if (!(reset & 1)) errs.push('reset vector ' + hex(reset) + ' is not a Thumb address');
     else if (!((reset & ~1) >>> 0 >= APP_BASE && ((reset & ~1) >>> 0) < APP_BASE + Math.min(img.length, keep)))
       errs.push('reset vector ' + hex(reset) + ' outside the image (' + hex(APP_BASE) + '-' + hex(APP_BASE + Math.min(img.length, keep)) + ')');
-    if (APP_BASE + padded.length > APP_END || padded.length > BOOT_MAX)
-      errs.push('image of ' + padded.length + ' bytes ends at ' + hex(APP_BASE + padded.length) + ', past sector 9 (' + hex(APP_END) + ')');
+    if (APP_BASE + padded.length > end || padded.length > BOOT_MAX)
+      errs.push('image of ' + padded.length + ' bytes ends at ' + hex(APP_BASE + padded.length) + ', past sector ' + (sectorOf(end) - 1) + ' (' + hex(end) + ')');
     info.lastSector = sectorOf(APP_BASE + Math.max(keep, 1) - 1);
     return { ok: errs.length === 0, padded: padded.subarray(0, keep), errs, info };
   }
 
-  // which of sectors 1-9 hold anything but 0xFF, from bytes that start at sector 1 (index n: sector n)
+  // layout-11-2: whether the image holds the layout-11 tag, and why it can't go on a radio with these HELLO_ACK caps
+  const TAG_BYTES = Array.from(LAYOUT11_TAG, c => c.charCodeAt(0));
+  function hasTag(img) {
+    for (let i = img.indexOf(TAG_BYTES[0]); i >= 0 && i + TAG_BYTES.length <= img.length; i = img.indexOf(TAG_BYTES[0], i + 1))
+      if (TAG_BYTES.every((c, k) => img[i + k] === c)) return true;
+    return false;
+  }
+  function radioRefusal(img, caps) {
+    if (APP_BASE + img.length > APP_END && !((caps >>> 31) & 1))
+      return 'it runs past sector 9 (to ' + hex(APP_BASE + img.length) + '), and this radio\'s writer stops at sector 9 '
+        + '(it doesn\'t report bit 31). Put a build on it whose writer takes sectors 1-11 first';
+    if (!((caps >>> 30) & 1) && hasTag(img))
+      return 'this build keeps the settings and keys only in the CHS2 store, and this radio\'s store is the older layout '
+        + '(it doesn\'t report bit 30), so it would start with default settings and no keys. Put a release with the CHS2 '
+        + 'store whose image ends at sector 9 on first, start it once, then this build';
+    return '';
+  }
+
+  // which of sectors 1-9 (1-11 for a longer copy) hold anything but 0xFF, from bytes that start at sector 1 (index n: sector n)
   function heldSectors(bytes) {
-    const h = new Array(10).fill(false);
-    for (let n = 1; n <= 9; n++) {
+    const last = Math.max(9, Math.min(11, Math.floor(bytes.length / SECTOR)));
+    const h = new Array(last + 1).fill(false);
+    for (let n = 1; n <= last; n++) {
       const s = bytes.subarray((n - 1) * SECTOR, n * SECTOR);
       h[n] = s.some(x => x !== 0xFF);
     }
@@ -58,7 +80,7 @@
   // ---- backup verdicts: the image checks on sectors 1-9 ----
   function backupVerdict(bytes, afterFailedWrite) {
     const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
-    if (b.length !== APP_END - APP_BASE) return { bootable: false, why: 'not a whole copy of sectors 1-9' };
+    if (b.length !== APP_END - APP_BASE && b.length !== APP_END_11 - APP_BASE) return { bootable: false, why: 'not a whole copy of sectors 1-9 or 1-11' };
     if (afterFailedWrite) return { bootable: false, why: 'read after a write that didn\'t finish, so it holds part-written flash' };
     const c = checkImage(b);
     if (c.ok) return { bootable: true, why: 'holds a startable image' };
@@ -126,7 +148,7 @@
     return 'pmr171-backup-' + date.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z') + '.bin';
   }
 
-  const api = { FLASH, SECTOR, APP_BASE, APP_END, FLASH_WORD, SP_LOW, SP_HIGH, BOOT_MAX, hex, sectorOf, checkImage,
+  const api = { FLASH, SECTOR, APP_BASE, APP_END, APP_END_11, LAYOUT11_TAG, hasTag, radioRefusal, FLASH_WORD, SP_LOW, SP_HIGH, BOOT_MAX, hex, sectorOf, checkImage,
     heldSectors, firstDiff, backupVerdict, planBackups, pruneBackups, memoryStore, openStore, backupName };
   root.PmrImage = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

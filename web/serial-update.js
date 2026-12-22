@@ -133,12 +133,13 @@
       if (!s || !s.connected) throw new Error('Connect the radio first');
       await this.load();
       if (this.mark) throw new Error('An update didn\'t finish: the backup from before it is the one to keep');
-      let held = ALL;
-      if (s.has(O.Cap.UPDATE)) held = ((await s.request(T.UPDATE_GET, {}, [T.UPDATE_STATE])).held & ALL) || ALL;   // none held from a running app: read all
+      const wide = s.has(O.Cap.UPD11), mask = wide ? 0xFFE : ALL, last = wide ? 11 : 9;   // layout-11-2: 1-11 with bit 31
+      let held = mask;
+      if (s.has(O.Cap.UPDATE)) held = ((await s.request(T.UPDATE_GET, {}, [T.UPDATE_STATE])).held & mask) || mask;   // none held from a running app: read all
       const sectors = [];
-      for (let n = 1; n <= 9; n++) if (held & (1 << n)) sectors.push(n);
+      for (let n = 1; n <= last; n++) if (held & (1 << n)) sectors.push(n);
       const most = Math.min(O.UPD_READ_MAX, ((s.radio && s.radio.max_payload) || O.PAYLOAD_MAX) - 4);
-      const bytes = new Uint8Array(SIZE).fill(0xFF), total = sectors.length * SECTOR;
+      const bytes = new Uint8Array(wide ? I.APP_END_11 - I.APP_BASE : SIZE).fill(0xFF), total = sectors.length * SECTOR;
       let done = 0;
       for (const n of sectors) {
         for (let off = (n - 1) * SECTOR; off < n * SECTOR;) {
@@ -201,6 +202,9 @@
     chunk(s) { return Math.max(O.UPD_CHUNK_MIN, Math.min(CHUNK, (((s.radio && s.radio.max_payload) || O.PAYLOAD_MAX) - 8) & ~31)); }
     async begin(s, progress) {
       const j = this.job;
+      // layout-11-2: the radio's own window and store; its writer, once running, holds its own window
+      const why = s.radio && s.radio.release !== UPDATER ? I.radioRefusal(j.image, s.radio.caps || 0) : '';
+      if (why) { await this.forget(s); throw new UpdateError('This firmware can\'t go on this radio: ' + why + '.', 'refused'); }
       let st;
       try {
         st = await s.request(T.UPDATE_BEGIN, { size: j.size, sha256: j.sha, model: j.model, variant: j.variant, chunk: this.chunk(s),

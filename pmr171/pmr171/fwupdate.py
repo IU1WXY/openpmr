@@ -10,15 +10,18 @@ import hashlib
 import struct
 import time
 
-from .oproto import (T, Err, Decoder, OprotoError, encode, decode_payload, CAP_UPDATE, UPD_READ_MAX, UPD_CHUNK_MIN,
+from .oproto import (T, Err, Decoder, OprotoError, encode, decode_payload, CAP_UPDATE, CAP_CHS2, CAP_UPD11, UPD_READ_MAX, UPD_CHUNK_MIN,
                      UPD_STATES, PAYLOAD_MAX)
 
 FLASH, SECTOR = 0x08000000, 0x20000
 APP_BASE, APP_END = 0x08020000, 0x08140000          # sectors 1-9
+APP_END_11 = 0x08180000                              # sectors 1-11: a radio that reports bit 31 (layout-11-2)
+LAYOUT11_TAG = b"OpenPMR flash layout 11"                # in every image whose writer takes 1-11 (fwwriter.h)
 FLASH_WORD = 32
 SP_LOW, SP_HIGH = 0x24000000, 0x24100000             # the bootloader's stack check, strictly inside
 BOOT_MAX = 0x1E0000
 ALL = 0x3FE                                          # UPDATE_STATE held: bit n is sector n
+ALL_11 = 0xFFE                                       # the same over sectors 1-11
 CHUNK, WINDOW, TRIES, UPDATER = 992, {"usb": 16, "bluetooth": 4}, 5, "updater"
 IDLE, CONFIRM, REFUSED, ERASING, RECEIVING, CHECKING, VECTORS, DONE, FAILED, WAITING = range(10)
 WRITER = {ERASING, RECEIVING, CHECKING, VECTORS, DONE, FAILED, WAITING}
@@ -58,7 +61,7 @@ def state_words(st: dict) -> str:
     return "The radio is " + UPD_STATES[st["state"]] + "."
 
 
-def check_image(data: bytes) -> tuple:
+def check_image(data: bytes, end: int = APP_END_11) -> tuple:
     """(ok, padded image, errors, info), as fwimage.js checkImage: padded to a flash word, a blank tail cut."""
     img = bytes(data)
     errs, info = [], {"size": len(img)}
@@ -77,14 +80,27 @@ def check_image(data: bytes) -> tuple:
         errs.append(f"reset vector 0x{reset:08X} is not a Thumb address")
     elif not APP_BASE <= (reset & ~1) < top:
         errs.append(f"reset vector 0x{reset:08X} outside the image (0x{APP_BASE:08X}-0x{top:08X})")
-    if APP_BASE + len(padded) > APP_END or len(padded) > BOOT_MAX:
-        errs.append(f"image of {len(padded)} bytes ends at 0x{APP_BASE + len(padded):08X}, past sector 9 (0x{APP_END:08X})")
+    if APP_BASE + len(padded) > end or len(padded) > BOOT_MAX:
+        errs.append(f"image of {len(padded)} bytes ends at 0x{APP_BASE + len(padded):08X}, "
+                    f"past sector {(end - FLASH) // SECTOR - 1} (0x{end:08X})")
     info["last_sector"] = (APP_BASE + max(keep, 1) - 1 - FLASH) // SECTOR
     return not errs, padded[:keep], errs, info
 
 
 def held_sectors(held: int) -> list:
-    return [n for n in range(1, 10) if held & (1 << n)]
+    return [n for n in range(1, 12) if held & (1 << n)]
+
+
+def radio_refusal(img: bytes, caps: int) -> str:
+    """Why this checked image can't go on a radio with these HELLO_ACK caps, or "" (layout-11-2)."""
+    if APP_BASE + len(img) > APP_END and not caps & CAP_UPD11:
+        return (f"it runs past sector 9 (to 0x{APP_BASE + len(img):08X}), and this radio's writer stops at sector 9 "
+                "(it doesn't report bit 31). Put a build on it whose writer takes sectors 1-11 first")
+    if LAYOUT11_TAG in img and not caps & CAP_CHS2:
+        return ("this build keeps the settings and keys only in the CHS2 store, and this radio's store is the older "
+                "layout (it doesn't report bit 30), so it would start with default settings and no keys. Put a "
+                "release with the CHS2 store whose image ends at sector 9 on first, start it once, then this build")
+    return ""
 
 
 ASK_ON_RADIO = ("On the radio: press ▶ (RIGHT) to let this computer control it, or ◀ (LEFT) to say no. "
@@ -270,11 +286,13 @@ class Updater:
     # ---- back up: sectors 1-9 over FLASH_READ, the blank ones skipped and left 0xFF ----
     def backup(self) -> tuple:
         link = self.link or self.connect()
-        held = (self.state(link)["held"] & ALL if self.check_cap(link) else ALL) or ALL   # none held from an app: all
+        wide = bool(link.radio.get("caps", 0) & CAP_UPD11)   # layout-11-2: sectors 1-11 from a radio with bit 31
+        mask = ALL_11 if wide else ALL
+        held = (self.state(link)["held"] & mask if self.check_cap(link) else mask) or mask   # none held from an app: all
         if link.release == UPDATER:
             raise UpdateError("The radio's writer is running, so its flash is part-written: no backup now.", "refused")
         most = min(UPD_READ_MAX, link.radio.get("max_payload", PAYLOAD_MAX) - 4)
-        buf = bytearray(b"\xff" * (APP_END - APP_BASE))
+        buf = bytearray(b"\xff" * ((APP_END_11 if wide else APP_END) - APP_BASE))
         for n in held_sectors(held):
             for off in range((n - 1) * SECTOR, n * SECTOR, most):
                 ln = min(most, n * SECTOR - off)
@@ -341,6 +359,9 @@ class Updater:
 
     def begin(self, link: Link) -> None:
         j = self.job
+        why = "" if link.release == UPDATER else radio_refusal(j["image"], link.radio.get("caps", 0))
+        if why:                                       # the radio's writer, once running, holds its own window
+            raise UpdateError("This firmware can't go on this radio: " + why + ".", "refused")
         try:
             st = link.request(T.UPDATE_BEGIN, {"size": j["size"], "sha256": j["sha"], "model": 0xFF, "variant": 0xFF,
                                                "chunk": self.chunk(link), "first": j["image"][:32]}, {T.UPDATE_STATE})

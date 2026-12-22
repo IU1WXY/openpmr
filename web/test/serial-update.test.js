@@ -29,7 +29,8 @@ function image(n, seed) {
 class FakeRadio {
   constructor(o = {}) {
     this.o = o;
-    this.flash = new Uint8Array(SIZE).fill(0xFF);
+    this.flash = new Uint8Array(o.caps & O.Cap.UPD11 ? I.APP_END_11 - I.APP_BASE : SIZE).fill(0xFF);   // layout-11-2: 1-11 with bit 31
+    this.last = this.flash.length / SECTOR;
     this.flash.set(image(3 * SECTOR + 1000, 1));            // the old firmware: sectors 1-4 hold data
     this.mode = 'app'; this.caps = o.caps === undefined ? O.Cap.UPDATE : o.caps; this.release = 'OpenPMR 1.0';
     this.w = null; this.confirm = false; this.t = null; this.down = false;
@@ -55,7 +56,7 @@ class FakeRadio {
     setImmediate(() => { if (t.onClose) t.onClose('lost'); });
   }
   push() { if (this.t) this.out(this.t, T.UPDATE_STATE, this.state(), 0); }
-  held() { let h = 0; for (let n = 1; n <= 9; n++) if (this.flash.subarray((n - 1) * SECTOR, n * SECTOR).some(x => x !== 0xFF)) h |= 1 << n; return h; }
+  held() { let h = 0; for (let n = 1; n <= this.last; n++) if (this.flash.subarray((n - 1) * SECTOR, n * SECTOR).some(x => x !== 0xFF)) h |= 1 << n; return h; }
   state(size) {
     const w = this.mode === 'writer' ? this.w : null;
     const f = { state: this.confirm ? 1 : 0, reason: 0, next: 0, size: 0, sha256: new Uint8Array(32), erased: 0, to_erase: 0, held: this.held() };
@@ -116,7 +117,7 @@ class FakeRadio {
   }
   start(f) {
     const last = Math.ceil(f.size / SECTOR), list = [];
-    for (let n = 1; n <= 9; n++) if (n <= last || (this.held() & (1 << n))) list.push(n);
+    for (let n = 1; n <= this.last; n++) if (n <= last || (this.held() & (1 << n))) list.push(n);
     this.w = { size: f.size, sha: f.sha256, first: f.first, next: 0, state: 3, reason: 0, erased: 0, list, held0: null, flashErr: 0 };
   }
   erase() {
@@ -407,4 +408,43 @@ test('the update reconnects through the page with no navigator.serial (the app\'
   assert.ok(!R.same(a, { vid: 0x5680, pid: 0x5740, serial: 'B07' }));
   assert.ok(R.same({ usbVendorId: 0x5680, usbProductId: 0x5740 }, { getInfo: () => ({ usbVendorId: 0x5680, usbProductId: 0x5740 }) }));
   assert.ok(R.isWriter({ release: 'updater' }) && !R.isWriter({ release: 'OpenPMR 1.0' }));
+});
+
+// ---- layout-11-2: an image past sector 9 needs bit 31, an image with the layout tag needs CHS2 (bit 30) ----
+function tagged() {
+  const b = image(2 * SECTOR, 5);
+  b.set(Array.from(I.LAYOUT11_TAG, c => c.charCodeAt(0)), 5000);
+  return b;
+}
+test('layout-11-2: an image past sector 9 goes only to a radio with bit 31, and says why otherwise', async () => {
+  const big = image(9 * SECTOR + 4096, 3);
+  assert.equal(O.Cap.UPD11 >>> 0, 0x80000000);
+  assert.ok(I.checkImage(big).ok); assert.ok(!I.checkImage(big, I.APP_END).ok);
+  assert.ok(!I.checkImage(image(11 * SECTOR + 32, 3)).ok, 'past sector 11: no radio');
+  const old = await backedUp({ caps: O.Cap.UPDATE | O.Cap.CHS2 });
+  await assert.rejects(old.upd.write(big), e => e.kind === 'refused' && /past sector 9.*bit 31/.test(e.message));
+  assert.equal(await old.store.getMark(), null);
+  assert.ok(!old.radio.offsets || old.radio.offsets.length === 0);
+  const r = await backedUp({ caps: O.Cap.UPDATE | O.Cap.CHS2 | O.Cap.UPD11, newRelease: 'OpenPMR 1.1' });
+  const out = await r.upd.write(big, null, { release: 'OpenPMR 1.1' });
+  assert.ok(out.matches); assert.deepEqual(r.radio.flash.subarray(0, big.length), big);
+});
+test('layout-11-2: an image with the layout tag goes only to a radio that reports CHS2', async () => {
+  assert.ok(I.hasTag(tagged())); assert.ok(!I.hasTag(NEW));
+  const old = await backedUp({ caps: O.Cap.UPDATE | O.Cap.UPD11 });
+  await assert.rejects(old.upd.write(tagged()), e => e.kind === 'refused' && /CHS2 store.*bit 30.*default settings and no keys/.test(e.message));
+  assert.equal(await old.store.getMark(), null);
+  const r = await backedUp({ caps: O.Cap.UPDATE | O.Cap.CHS2, newRelease: 'OpenPMR 1.1' });
+  const out = await r.upd.write(tagged(), null, { release: 'OpenPMR 1.1' });
+  assert.ok(out.matches); assert.deepEqual(r.radio.flash.subarray(0, tagged().length), tagged());
+  assert.equal(I.radioRefusal(NEW, O.Cap.UPDATE), '');
+});
+test('layout-11-2: the backup reads sectors 1-11 from a radio with bit 31, 1-9 from one without', async () => {
+  const r = await backedUp({ caps: O.Cap.UPDATE | O.Cap.UPD11 });
+  const recs = await r.store.all();
+  assert.equal(recs[recs.length - 1].bytes.length, 11 * SECTOR);
+  assert.ok(recs[recs.length - 1].bootable);
+  const o = await backedUp();
+  const ro = await o.store.all();
+  assert.equal(ro[ro.length - 1].bytes.length, 9 * SECTOR);
 });

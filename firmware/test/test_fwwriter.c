@@ -512,8 +512,16 @@ static void test_sha_mismatch(void)
           "the check after word 0 fails: sector 1 erased (%d)", r);
 }
 
+/* layout-11-2: the tag the apps look for, and the window bit 31 stands for */
+static void test_layout_tag(void)
+{
+    CHECK(strcmp(fw_layout_tag, "OpenPMR flash layout 11") == 0, "the layout tag the apps look for");
+    CHECK(FW_APP_END == 0x08180000u && FW_IMAGE_MAX == 1441792u, "the window is sectors 1-11");
+}
+
 int main(void)
 {
+    test_layout_tag();
     test_hashes();
     test_guard();
     test_refusals();

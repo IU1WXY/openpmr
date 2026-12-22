@@ -2277,7 +2277,7 @@ def prepare(args, tmp, dry_run):
                                                            SECTOR) for n, d in ctx["dumps"]]
                 + ["shutdown"]), ctx
     if row == "restore-app":
-        lo, img = APP_LO, backup[APP_LO - FLASH_BASE:APP_HI - FLASH_BASE]
+        lo, img = APP_LO, backup[APP_LO - FLASH_BASE:IMG_HI - FLASH_BASE]   # layout-11-2: 1-11, stock V3.7.7's too
     elif row == "restore-store":  # the config and channel stores our image writes
         lo, img = STORE_LO, (store_file(args.from_file) if getattr(args, "from_file", None)
                              else backup[STORE_LO - FLASH_BASE:STORE_W_HI - FLASH_BASE])

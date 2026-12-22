@@ -288,6 +288,15 @@ static void t_hello_caps(void)
     client(&l, &m, 9, 0);
     sent_frames();
     CHECK(S.n == 1 && (S.pay[0][9] & 0x40) == 0x40, "HELLO_ACK: the link's caps with no handler");
+    /* layout-11-2: bit 31 (window 1-11) as the link has it, both ways, past the handler too */
+    CHECK(OPROTO_CAP_UPD11 == 0x80000000u, "bit 31");
+    for (int i = 0; i < 4; i++) {
+        oproto_link_init(&l, OPL_USB, 6, 0, 0x1FFu | (i & 1 ? OPROTO_CAP_UPD11 : 0u), i & 2 ? &HC : &H, &A);
+        memset(&m, 0, sizeof m); m.type = OP_HELLO; m.u.hello.major = 1; m.u.hello.max_payload = 512; m.u.hello.name_len = 4; m.u.hello.name = nm;
+        client(&l, &m, (uint8_t)(10 + i), 0);
+        sent_frames();
+        CHECK(S.n == 1 && (S.pay[0][9] & 0x80) == (i & 1 ? 0x80 : 0), "HELLO_ACK bit 31 as the link has it (%d)", i);
+    }
     store_chs2 = 0;
 }
 

@@ -9,7 +9,7 @@ import zlib
 import pytest
 
 from pmr171 import cli, fwupdate as fu
-from pmr171.oproto import T, Err, Decoder, CAP_UPDATE, CAP_CHS2, encode, frame, decode_payload, UPD_END
+from pmr171.oproto import T, Err, Decoder, CAP_UPDATE, CAP_CHS2, CAP_UPD11, encode, frame, decode_payload, UPD_END
 
 SECTOR = fu.SECTOR
 
@@ -219,7 +219,8 @@ def test_image_checks():
     assert any("stack pointer" in e for e in errs) and any("Thumb" in e for e in errs)
     struct.pack_into("<II", bad, 0, 0x24001000, fu.APP_BASE + 0x100001)
     assert any("outside the image" in e for e in fu.check_image(bytes(bad))[2])
-    assert any("past sector 9" in e for e in fu.check_image(image(UPD_END + 32))[2])
+    assert any("past sector 11" in e for e in fu.check_image(image(UPD_END + 32))[2])   # layout-11-2: no radio
+    assert any("past sector 9" in e for e in fu.check_image(image(fu.APP_END - fu.APP_BASE + 32), fu.APP_END)[2])
     ok, padded, _, info = fu.check_image(image(1000) + b"\xff" * (2 * SECTOR))
     assert ok and len(padded) == SECTOR and info["blank_tail"] == 1000 + 2 * SECTOR + 24 - SECTOR
     assert len(fu.check_image(image(1001))[1]) == 1024
@@ -453,3 +454,45 @@ def test_backup_reads_all_when_the_app_says_none_held():
     radio.held = 0                                           # test.3's app answered UPDATE_GET with held 0
     data, sectors = u.backup()
     assert sectors == list(range(1, 10))
+
+
+# ---- layout-11-2: an image past sector 9 needs bit 31, an image with the layout tag needs CHS2 (bit 30) ----
+def tagged_image():
+    b = bytearray(image())
+    b[5000:5000 + len(fu.LAYOUT11_TAG)] = fu.LAYOUT11_TAG
+    return bytes(b)
+
+
+def begins(radio):
+    return sum(x[1] == T.UPDATE_BEGIN for x in radio.log)
+
+
+def test_layout11_past_sector_9_needs_bit31():
+    big = image(9 * SECTOR + 4096)
+    assert fu.check_image(big)[0] and not fu.check_image(big, fu.APP_END)[0]
+    assert not fu.check_image(image(11 * SECTOR + 32))[0]
+    radio, u, _ = setup(caps=CAP_UPDATE | CAP_CHS2)
+    with pytest.raises(fu.UpdateError, match="past sector 9.*bit 31") as e:
+        run_update(u, big)
+    assert e.value.kind == "refused" and begins(radio) == 0
+    radio, u, _ = setup(caps=CAP_UPDATE | CAP_CHS2 | CAP_UPD11)
+    assert run_update(u, big)["release"] == "1.5.1" and written(radio, big)
+
+
+def test_layout11_tag_needs_chs2():
+    radio, u, _ = setup(caps=CAP_UPDATE | CAP_UPD11)
+    with pytest.raises(fu.UpdateError, match="CHS2 store.*bit 30.*default settings and no keys") as e:
+        run_update(u, tagged_image())
+    assert e.value.kind == "refused" and begins(radio) == 0
+    radio, u, _ = setup(caps=CAP_UPDATE | CAP_CHS2)
+    assert run_update(u, tagged_image())["release"] == "1.5.1" and written(radio, tagged_image())
+    assert fu.radio_refusal(image(), CAP_UPDATE) == ""                  # an untagged image in 1-9: any radio
+
+
+def test_layout11_backup_reads_1_to_11_with_bit31():
+    radio, u, _ = setup(caps=CAP_UPDATE | CAP_UPD11, held=(1, 11))
+    buf, secs = u.backup()
+    assert len(buf) == 11 * SECTOR and secs == [1, 11] and buf[10 * SECTOR:] == bytes([11]) * SECTOR
+    radio, u, _ = setup(caps=CAP_UPDATE, held=(1, 11))
+    buf, secs = u.backup()
+    assert len(buf) == 9 * SECTOR and secs == [1]
