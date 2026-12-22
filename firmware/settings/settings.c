@@ -425,7 +425,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 499, 8, ST_ONOFF, 0, A, 1, 0, 1, 1, "Fan follows temp", "", "", o_offon, NULL,
       "On: the fan's speed follows the PA temperature. Off: it runs full once on." },
     { 566, 8, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "Antenna tuner", "", "", o_offon, NULL,
-      "Off by default. A short TUNE press turns it on or off; on, it tunes over the Auto tune SWR." },
+      "Off by default. A short TUNE press turns it on or off, a hold tunes; on, it tunes over the Auto tune SWR." },
     { 567, 8, ST_LIST, ST_F_TX, A, 1, 14, 80, 1, "Auto tune at SWR", "", "", o_swr, NULL,
       "2.0 by default. Tuner on: a TX over this tunes after the unkey, never one by CAT, the app, data or beacon." },
     { 568, 8, ST_LIST, ST_F_TX, A, 1, 15, 80, 1, "Tuner accepts SWR", "", "", o_swr + 1, NULL,

@@ -88,7 +88,7 @@ struct chanui {
     int8_t   scan_dir;
     uint16_t cur, pick, count;
     uint16_t on;                         /* chan-txoff: the channel the radio is tuned to, CHANUI_ON_NONE the VFO */
-    uint8_t  on_scan;                    /* review-251 F2: `on` named by a scan's step: counted in the VFO too */
+    uint16_t scan_on;                    /* review-251 F2: the channel a running scan tuned: its TX row counts */
     struct chanui_vfo vfo;
     struct chanui_name name;
     uint32_t scan_hz;                    /* the scan's frequency, shown after its direction (0 none) */
@@ -96,12 +96,15 @@ struct chanui {
 
 void chanui_init(struct chanui *u, uint16_t count);
 void chanui_set_vfo(struct chanui *u, const struct chanui_vfo *v);
-/* chan-txoff: the glue names the channel it tuned to (a recall, a channel scan's step; CHANUI_ON_NONE
- * the VFO). chanui_tx_off: true while channel mode is on that channel and its TX row is off (read
- * live, so an edit counts at once); false on the VFO, another channel or an empty one. */
+/* chan-txoff, recall-keyed-8: the glue names the channel whose settings it applied (its apply step only;
+ * CHANUI_ON_NONE the VFO's own). chanui_tx_off: true while that channel's TX row is off, in channel mode or the
+ * VFO state, or while a scan runs, the TX row of the channel it tuned (read live, so an edit counts at once). */
 void chanui_set_on(struct chanui *u, uint16_t idx);
 void chanui_scan_on(struct chanui *u, uint16_t idx);   /* review-251 F2: a scan's channel, the priority one too:
-                                                          counted in the VFO state as well, until the next set_on */
+                                                          its TX row counts until the scan stops */
+/* recall-keyed-8: the channel applied was emptied (a USB delete): channel mode goes on to the next used channel, as the
+ * menu's Clear does, and returns it, or gives way to the VFO state (CHANUI_ON_NONE) */
+uint16_t chanui_gone(struct chanui *u);
 /* review-251b R1/R2: a frequency set outside channel mode's own steps, from_hz before, to_hz after: a real move
  * names no channel (its TX off lifts); a set that leaves the frequency as it was keeps it; a scan keeps its own.
  * R11: a real move also leaves channel mode (its menu, pick, name entry, or a list opened from it) for the VFO

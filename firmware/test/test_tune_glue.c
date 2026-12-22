@@ -44,6 +44,10 @@ static uint8_t RadioManagement_PowerLevelMin(void) { return PMR171_POWER_STEPS -
 static uint8_t chan_off;   /* review-251b R5: the glue's check() sets it; here the test does */
 static uint8_t noted;
 static void Pmr171TxRefuse_Note(uint8_t r) { noted = r; }
+static int scanning;   /* review-260b 1: Pmr171ChanUi_Scanning */
+static __attribute__((unused)) int Pmr171ChanUi_Scanning(void) { return scanning; }
+static int waiting;    /* review-260f 6: a request waiting for its apply; Pmr171ChanUi_KeyUpWait is a scan or that */
+static __attribute__((unused)) int Pmr171ChanUi_KeyUpWait(void) { return scanning || waiting; }
 #include START
 
 /* ---- Pmr171TxProtect_Tick's inputs ---- */
@@ -104,6 +108,66 @@ static void fresh(void)
 }
 
 static int fm_hi_at(void *ctx, uint32_t hz) { (void)ctx; return hz >= 28000000u; }
+
+/* tune-fix: Pmr171TxProtect_Tick's opening, cut from the glue (HEAD), then its inputs (IN), as one tick.
+ * The main loop's 10 ms block takes ms before the tuner's tick, whose key-up waits 150 ms (TXC_WAIT_MS)
+ * inside RadioManagement_SwitchTxRx; the clock is read after that. */
+#define TRX_MODE_TX 1
+static txpr_t gp;
+static txpr_t *Pmr171TxProtect_State(void) { return &gp; }
+static uint32_t hal_ms;
+__attribute__((unused)) static uint32_t HAL_GetTick(void) { return hal_ms; }   /* unused before tune-fix */
+static uint32_t last_ms, drive_ms;
+static _Bool drive_set;
+static txpr_out_t glue_tick(uint32_t ms)
+{
+#include HEAD
+    const uint32_t freq = 14200000u;
+    int16_t temp_c = 0;
+#include IN
+    txpr_out_t out;
+    txpr_tick(p, &in, &out);
+    return out;
+}
+/* one pass of the 10 ms block: ms at its start, the clock read block_ms later (a key-up's wait) */
+static txpr_out_t pass(uint32_t ms, uint32_t block_ms, _Bool clock_moves)
+{
+    hal_ms = ms + block_ms + 1u;
+    if (clock_moves)
+        ts.sysclock = hal_ms / 10u;   /* the audio clock, 100 Hz */
+    swr_new = 1;   /* a result each pass: the SWR watchdog fed */
+    return glue_tick(ms);
+}
+static void test_tick_timing(void)
+{
+    fresh();
+    txpr_init(&gp, TXPR_PMR171, TXPR_ANY_VARIANT);
+    last_ms = 1000u; ts.vswr_protection_threshold = 3; pmr171_tot_timer = 60;
+    ts.txrx_mode = 0; ts.tune = 0;
+    uint32_t ms = 1000u;
+    for (int i = 0; i < 20; i++, ms += 10u)
+        (void)pass(ms, 0, 1);
+    /* the tune's key-up in the tuner's tick: 150 ms between ms and the clock read */
+    ts.txrx_mode = TRX_MODE_TX; ts.tune = 1;
+    txpr_out_t o = pass(ms, 150u, 1);
+    CHECK(o.tripped == TXPR_OK, "the key-up's pass: no trip");
+    /* the next pass comes 2 ms after the clock read: the clock has not moved, and that is no stall */
+    ms += 152u;
+    hal_ms = ms + 1u;
+    swr_new = 1;
+    o = glue_tick(ms);
+    CHECK(o.tripped == TXPR_OK && gp.latch == TXPR_OK,
+          "a key-up inside the 10 ms block is not an audio clock stall: tripped %d", (int)o.tripped);
+    ms += 10u;
+    for (int i = 0; i < 5; i++, ms += 10u)
+        o = pass(ms, 0, 1);
+    CHECK(o.tripped == TXPR_OK && gp.latch == TXPR_OK, "keyed, the clock moving: no trip");
+    /* a real stall still trips: the clock still for 100 ms keyed */
+    int n = 0;
+    while (gp.latch == TXPR_OK && n < 30) { (void)pass(ms, 0, 0); ms += 10u; n++; }
+    CHECK(gp.latch == TXPR_NO_CLOCK && n == 10, "the clock still 100 ms keyed trips (10 passes of 10 ms): %d passes, latch %d", n, (int)gp.latch);
+    ts.txrx_mode = 0; ts.tune = 0; pmr171_tot_timer = 3;
+}
 
 /* ---- tuner-write-retry: the record's save, the glue's block over a store that fails on demand ---- */
 static uint8_t rec_dirty;
@@ -238,6 +302,33 @@ static void test_rly_begin(void)
 
 int main(void)
 {
+    /* review-260b 1: a tune start (long TUNE, CAT 0x21 data 2, the auto trigger) while a scan runs: refused, nothing moved */
+    fresh();
+    scanning = 1;
+    {
+        const char *say = start_tune(14200000u);
+        CHECK(say && !strcmp(say, "Tune: stop the scan first") && pend_start == 0 && forgets == 0 && end_res == TUN_RES_NONE
+              && change_n == 0, "a tune while scanning: refused (%s), pend %u", say ? say : "started", pend_start);
+        fresh();
+        say = auto_start(14200000u, 1);
+        CHECK(say && !strcmp(say, "Tune: stop the scan first") && pend_start == 0, "auto tune while scanning: refused (%s)",
+              say ? say : "started");
+    }
+    scanning = 0;
+    /* review-260f 6: a tune start while a channel, frequency or mode request waits for its apply: refused, nothing moved */
+    fresh();
+    waiting = 1;
+    {
+        const char *say = start_tune(14200000u);
+        CHECK(say && !strcmp(say, "Tune: busy, try again") && pend_start == 0 && forgets == 0 && end_res == TUN_RES_NONE
+              && change_n == 0, "a tune with a request waiting: refused (%s), pend %u", say ? say : "started", pend_start);
+        fresh();
+        say = auto_start(14200000u, 1);
+        CHECK(say && !strcmp(say, "Tune: busy, try again") && pend_start == 0, "auto tune with a request waiting: refused (%s)",
+              say ? say : "started");
+    }
+    waiting = 0;
+    fresh();
     const tun_layout_t *L = tun_layout(TUN_PMR171, 1);
     CHECK(L != NULL, "the PMR-171's row");
     static const struct { uint32_t hz; txp_result_t policy; tun_result_t r; } refused[] = {
@@ -378,6 +469,7 @@ int main(void)
         CHECK(auto_source_held(), "a tag not known: held");
         keyup_by = TXSW_BY_LINE;
     }
+    test_tick_timing();
     test_save();
     test_rly_begin();
     printf("test_tune_glue: %d failed\n", fails);
