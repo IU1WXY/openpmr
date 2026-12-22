@@ -253,7 +253,7 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
              "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll",
              "watch", "diag", "key-code", "flash-state", "symbol", "rom-check",
-             "verify-protected", "store-check", "settings-read")
+             "verify-protected", "store-check", "settings-read", "relay-start")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "restore-store", "restore-all", "flash-boot-test")
 STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
@@ -1048,6 +1048,13 @@ MODER_NAMES = ("input", "output", "alternate", "analog")
 def nm_symbol(elf, sym):
     """(address, size, nm's exit code) of sym in elf from the toolchain's nm; address None
     when the ELF has no such symbol."""
+    hits, rc = nm_symbols(elf, sym)
+    return (hits[0][0], hits[0][1], rc) if hits else (None, 0, rc)
+
+
+def nm_symbols(elf, sym, lto=False):
+    """Every (address, size) the toolchain's nm lists for sym (statics can share a name), and
+    nm's exit code; lto: also sym.lto_priv.N, the name the link-time optimizer gives a static."""
     nm = shutil.which("arm-none-eabi-nm")
     if not nm:
         raise Refused("arm-none-eabi-nm not found on PATH")
@@ -1058,11 +1065,9 @@ def nm_symbol(elf, sym):
                            timeout=60)
     except subprocess.TimeoutExpired:
         raise Refused("arm-none-eabi-nm took longer than 60 s")
-    for line in p.stdout.splitlines():
-        f = line.split()
-        if len(f) == 4 and f[3] == sym:
-            return int(f[0], 16), int(f[1], 16), p.returncode
-    return None, 0, p.returncode
+    hits = [(int(f[0], 16), int(f[1], 16)) for f in (line.split() for line in p.stdout.splitlines())
+            if len(f) == 4 and (f[3] == sym or lto and re.fullmatch(re.escape(sym) + r"\.lto_priv\.[0-9]+", f[3]))]
+    return hits, p.returncode
 
 
 def diag_symbol(elf, sym=DIAG_SYM, words=DIAG_WORDS, need=True):
@@ -1201,6 +1206,73 @@ def decode_keylog(reads, ctx, rec):
         ["last key timing: held %d ms, %d ms after the event before (a long about 1520 ms after its"
          " short: the line read held again at once; much later: a second press)"
          % (w[4] & 0xFFFF, w[4] >> 16)] if len(w) > 4 else [])
+
+
+# relay-start: the normal image (firmware-pmr171, built with PMR171_TUNER_RELAYS) in receive: did the tuner relay
+# start-up run to its end, and has the relay planner given up? Two symbols read twice 1 s apart, no halt, no write.
+# pmr171_expanders is expander_t (firmware/expander/expander.h, 32 bytes since fix-26-7): byte 20 started (bit n:
+# expander n took its start-up), byte 28 relays_set. expander_relays_set (expander.c) wants relays_set and rows 5
+# and 6 (EXP_ROW_STROBE, EXP_ROW_LATCH) started. rly is the tuner glue's static tun_rly_t (firmware/tuner/tuner.h,
+# 40 bytes): word 2 known, byte 32 tries, byte 33 failed (TUN_RLY_OK 0, _FALLBACK 1, _DEAD 2).
+RSTART_EXP_WORDS, RSTART_RLY_SYM, RSTART_RLY_WORDS = 8, "rly", 10
+RSTART_ROWS = 1 << 5 | 1 << 6
+RSTART_FAILED = {0: "TUN_RLY_OK", 1: "TUN_RLY_FALLBACK, fell back to bypass", 2: "TUN_RLY_DEAD, stopped for good"}
+
+
+def rstart_symbol(elf, sym, words, lto):
+    """sym's address: listed once by nm (lto: or as sym.lto_priv.N), at least words words, word-aligned RAM."""
+    hits, rc = nm_symbols(elf, sym, lto)
+    if not hits:
+        raise Refused("%s has no %s symbol (nm exit %s): not the normal image (firmware-pmr171) with the "
+                      "tuner relays" % (elf, sym, rc))
+    if len(hits) != 1:
+        raise Refused("%s lists %s %d times, not once: can't tell which to read" % (elf, sym, len(hits)))
+    a, n = hits[0]
+    if n < 4 * words:
+        raise Refused("%s is %d bytes in %s, not %d: an image before fix-26-7" % (sym, n, elf, 4 * words))
+    if a % 4 or not any(lo <= a and a + 4 * words <= hi for lo, hi in RAM_SPANS):
+        raise Refused("%s at 0x%08x is not word-aligned RAM" % (sym, a))
+    return a
+
+
+def rstart_state(e, r):
+    """(started, relays_set, known, tries, failed) from one read of each symbol."""
+    return e[5] & 0xFF, e[7] & 0xFF, r[2], r[8] & 0xFF, r[8] >> 8 & 0xFF
+
+
+def rstart_bad(st):
+    started, rset, _, _, failed = st
+    bad = []
+    if not rset or started & RSTART_ROWS != RSTART_ROWS:
+        bad.append("the relay start-up did not run to its end (relays_set %d, rows 5 and 6 %s): no relay "
+                   "position is known" % (rset, "started" if started & RSTART_ROWS == RSTART_ROWS else "not both started"))
+    if failed:
+        bad.append("rly.failed is %d (%s): the planner gave up on a relay write"
+                   % (failed, RSTART_FAILED.get(failed, "not a TUN_RLY_ value")))
+    return bad
+
+
+def decode_relay_start(reads, ctx, rec):
+    """Both reads must show the start-up ran to its end (expander_relays_set's test) and rly.failed clear."""
+    got = []
+    for nth in (0, 1):
+        e = words_at(reads, ctx["exps"], RSTART_EXP_WORDS, nth)
+        r = words_at(reads, ctx["rly"], RSTART_RLY_WORDS, nth)
+        if e is None or r is None:
+            raise RunError("the reads of %s or %s missing in openocd output" % (EXPS_SYM, RSTART_RLY_SYM))
+        rec.add("%s 0x%08x, read %d: %s" % (EXPS_SYM, ctx["exps"], nth + 1, hexes(e)))
+        rec.add("%s 0x%08x, read %d: %s" % (RSTART_RLY_SYM, ctx["rly"], nth + 1, hexes(r)))
+        got.append(rstart_state(e, r))
+    started, rset, known, tries, failed = got[1]
+    out = ["relay-start: expanders started 0x%02x, relays_set %d" % (started, rset),
+           "relays: known 0x%08x, rly.tries %d, rly.failed %d (%s)"
+           % (known, tries, failed, RSTART_FAILED.get(failed, "not a TUN_RLY_ value"))]
+    if got[0] != got[1]:
+        out.append("1 s earlier: started 0x%02x, relays_set %d, known 0x%08x, rly.tries %d, rly.failed %d" % got[0])
+    bad = rstart_bad(got[0]) + [b for b in rstart_bad(got[1]) if b not in rstart_bad(got[0])]
+    if bad:
+        return 3, out + bad
+    return 0, out + ["the relay start-up ran to its end and rly.failed is clear: as expected"]
 
 
 def rsr_names(v):
@@ -1881,7 +1953,7 @@ def prepare(args, tmp, dry_run):
         raise Refused("only %s take --reset" % ", ".join(RESET_ROWS))
     if args.write and row in RESET_ROWS:
         raise Refused("%s writes no flash: it takes --reset, not --write" % row)
-    if row in ("flash-boot-test", "diag", "key-code", "symbol", "ft8-mode"):
+    if row in ("flash-boot-test", "diag", "key-code", "symbol", "ft8-mode", "relay-start"):
         if not args.elf:
             raise Refused("%s needs an ELF file" % row)
     elif args.elf and row != "core-state":
@@ -2044,6 +2116,11 @@ def prepare(args, tmp, dry_run):
                                                       (ctx["knob"], KNOB_WORDS), (ctx["txl"], ctx["txl_n"]))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
+    if row == "relay-start":
+        ctx["exps"] = rstart_symbol(args.elf, EXPS_SYM, RSTART_EXP_WORDS, False)
+        ctx["rly"] = rstart_symbol(args.elf, RSTART_RLY_SYM, RSTART_RLY_WORDS, True)
+        rd = ["mdw 0x%08x %d" % (ctx["exps"], RSTART_EXP_WORDS), "mdw 0x%08x %d" % (ctx["rly"], RSTART_RLY_WORDS)]
+        return ["init"] + rd + ["sleep 1000"] + rd + ["shutdown"], ctx
     if row == "key-code":
         ctx["keylog"] = a = diag_symbol(args.elf, KEYLOG_SYM, KEYLOG_WORDS)
         ctx["keylog_n"] = KEYLOG_WORDS
@@ -4054,6 +4131,8 @@ def main(argv=None):
                     code, s = decode_rom_check(parse_reads(out), rec)
                 elif args.row == "key":
                     code, s = decode_key(parse_reads(out), ctx["word"])
+                elif args.row == "relay-start":
+                    code, s = decode_relay_start(parse_reads(out), ctx, rec)
                 elif args.row == "symbol":
                     code, s = decode_symbol(parse_reads(out), ctx, rec)
                 elif args.row == "ft8-mode":

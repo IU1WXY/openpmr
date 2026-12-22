@@ -93,16 +93,21 @@
 
     // One request at a time; its reply (same sequence) or its ERROR settles it, else 1 s passes.
     // item: a type answered many times before the reply (CHAN before CHAN_END); then it settles { items, end }.
-    request(type, fields, replies, item) {
+    // opts.ms: this request's reply time instead of the 1 s. opts.tag: an object of the caller's; its request goes
+    // out only while tag.cancelled is unset, sets tag.sent when it goes, and is this.pending.tag while unanswered.
+    request(type, fields, replies, item, opts) {
+      const ms = (opts && opts.ms) || this.replyMs, tag = opts && opts.tag;
       const run = () => new Promise((resolve, reject) => {
+        if (tag && tag.cancelled) { reject(new Error('Cancelled before it was sent.')); return; }
         if (!this.connected) { reject(new Error('Not connected.')); return; }
         const seq = this.nextSeq();
         const late = () => {
           this.pending = null;
-          reject(new Error('The radio did not answer ' + O.NAMES[type] + ' within ' + this.replyMs + ' ms.'));
+          reject(new Error('The radio did not answer ' + O.NAMES[type] + ' within ' + ms + ' ms.'));
         };
-        const timer = setTimeout(late, this.replyMs);
-        this.pending = { seq, type, replies, resolve, reject, timer, late, item, items: [] };
+        const timer = setTimeout(late, ms);
+        this.pending = { seq, type, replies, resolve, reject, timer, late, item, items: [], ms, tag };
+        if (tag) tag.sent = true;
         this.t.write(O.encode(type, seq, fields));
       });
       const p = this.queue.then(run, run);
@@ -122,7 +127,7 @@
         try { f = O.decodePayload(fr.type, fr.payload); } catch (e) { continue; } // unknown or unreadable: ignored (§7)
         const p = this.pending;
         if (p && p.item === fr.type && fr.seq === p.seq) {
-          p.items.push(f); clearTimeout(p.timer); p.timer = setTimeout(p.late, this.replyMs); continue;
+          p.items.push(f); clearTimeout(p.timer); p.timer = setTimeout(p.late, p.ms); continue;
         }
         if (p && fr.seq === p.seq && p.replies.includes(fr.type)) {
           this.settle(true, f);
@@ -169,10 +174,10 @@
         case T.CRYPT_STATE: this.crypt = f; this.emit('crypt', f); break;
         case T.HOP_STATE: this.hop = f; this.emit('hop', f); break;
         case T.NOISE_STATE: this.noise = f; this.emit('noise', f); break;
-        case T.TUNER_STATE: this.tuner = f; this.emit('tuner', f); break;
         case T.SAT_STATE: this.sat = f; this.emit('sat', f); break;
         case T.TEXT: this.emit('text', f); break;
         case T.TEXT_STATE: this.emit('textstate', f); break;
+        case T.TUNER_STATE: this.tuner = f; this.emit('tuner', f); break;   // nav-stop: a tune shows in the one stop
         case T.GPS: this.emit('gps', f); break;
         case T.FT8_LIST: this.emit('ft8list', f); break;
         case T.FT8_STATE: this.emit('ft8state', f); break;
