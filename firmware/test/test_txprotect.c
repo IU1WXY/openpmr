@@ -1482,6 +1482,36 @@ static void test_tune_hold_keyups(void)
     CHECK(l == TXPR_OK, "eight 1.5 s TUNE key-ups at SWR 8 (under the tune limit 10): no trip (%d)", (int)l);
 }
 
+/* tune-swr-accum (known issue 12 in #320's list): TUNE tapped 0.3 s every 0.5 s (0.2 s unkeyed) for 10 s into a
+ * load over the tune limit, a result every 50 ms (6 a tap, under the 25 in a row): the hold's time over the limit
+ * runs across the taps, so they trip, in keyed time at most twice what one long TUNE key-up takes */
+static unsigned tune_long_ms(float s)
+{
+    fresh(); swr_auto = 0; tick(); in.tune = 1; in.lowest_step = 1; key(); in.swr = s;
+    unsigned ms = 0;
+    while (p.latch == TXPR_OK && ms < 5000u) { ms += 10u; in.swr_new = (ms % 50u) == 0; tick(); }
+    in.swr_new = 0;
+    return ms;
+}
+static void test_tune_taps(void)
+{
+    static const float swrs[] = { 14.0f, 11.0f, NAN };
+    for (unsigned i = 0; i < sizeof swrs / sizeof swrs[0]; i++) {
+        const float s = swrs[i];
+        const unsigned one = tune_long_ms(s);
+        CHECK(p.latch == TXPR_VSWR_HIGH && one < TXPR_TUNE_HOLD_MS,
+              "one long TUNE key-up at SWR %.0f trips inside the hold: %u ms", (double)s, one);
+        fresh(); swr_auto = 0; tick();
+        txpr_reason_t l = TXPR_OK;
+        unsigned k = 0;
+        while (l == TXPR_OK && k < 20u) { l = tune_keyup(s, 300, 50, 200); k++; }
+        CHECK(l == TXPR_VSWR_HIGH, "TUNE tapped 0.3 s every 0.5 s for 10 s at SWR %.0f: the SWR trip (%d)",
+              (double)s, (int)l);
+        CHECK(k * 300u <= 2u * one + 300u, "the taps at SWR %.0f trip by tap %u, keyed %u ms; one long key-up %u ms",
+              (double)s, k, k * 300u, one);
+    }
+}
+
 /* stall-guard-2, finding 2: the trips' and the faults' TX off drops PB1 and PA9 before any expander
  * (I2C) write, so a guard firing mid-transfer still ends TX. */
 static void test_paoff_pins_first(void)
@@ -1660,6 +1690,7 @@ int main(void)
     test_swr_step();
     test_tune_hold();
     test_tune_hold_keyups();
+    test_tune_taps();
     test_power_store_step();
     test_derate();
     test_duty();
