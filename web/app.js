@@ -272,7 +272,7 @@
     if (pl) pl.textContent = powerSteps ? 'Power step, 1-' + O.stepTop(state, state.mode === 5) : 'Power, W';
     ui.power.min = powerSteps ? 1 : 0.1; ui.power.max = powerSteps ? O.stepTop(state, state.mode === 5) : 20; ui.power.step = powerSteps ? 1 : 0.5;
     if (document.activeElement !== ui.power) ui.power.value = powerSteps ? String(state.power_step) : (state.power_dw / 10).toFixed(1);
-    ui.power.style.color = powerSteps && O.powerStepRed(state.power_step) ? 'var(--tx)' : ''; // steps-30: red above 25, as the radio draws it
+    ui.power.style.color = powerSteps && O.powerStepRed(state.power_step, O.stepStock(state)) ? 'var(--tx)' : ''; // steps-30: red above the stock's top, as the radio draws it
     enableControls();
   }
   // Settings go one request at a time; a newer wish replaces an older one still waiting.
