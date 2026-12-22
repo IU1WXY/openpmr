@@ -52,16 +52,7 @@ Tally of the latest results: 13 pass (R1-R5, R7-R9, R14-R18), 5 FAIL (R6, R10, R
 - Decide: usb-run-2 into #215 or merge the pair together; catsim's mode stub for R2; the LEN 255 parser in `firmware/cat` for L6.
 - Slip, round 12: one empty heredoc command (a no-op guard check), against the no-hecript file.
 
-## Round 13: the default limits, the slow send; the reversion table not done (usbctl-keyed-10, 22 Dec 2026)
-Code c9aefe3e (`tools/usbctl/usbctl.py`, `test_usbctl.py`).
-- Default limits: `prot_defaults()` reads each protection's default from its store id's ConfigEntry row in `ui_configuration.c` (426, 673, 878, 490; the PMR171_BOARD branch of an `#ifdef`), the macro or enum resolved in the `firmware/` and `uhsdr/` headers. On this branch it reads SWR 3, watt 25 W, PA 70 C, range 0; the fake radio takes its values from it. With the source missing, or two rows that differ, that default is not known and the key-up is refused until R7 has recorded the radio's value. `test_prot_defaults_follow_the_firmware_table`.
-- With #236 (20 W): once #236 is merged into this branch, the tool reads 20 from `TXPR_WATT_HF_DEFAULT` with no change here (not run: #236 is not merged). A radio running a #236 build, checked by a tool whose tree still says 25, is refused on watt protection until R7 runs once (R7's record wins over the default); the reverse too. The radio's own build's default is not read: the SETTING reply holds value, min, max and flags, no default.
-- Slow send (Aram's 3): the fake watch now queues: passes the fake clock skipped during a send come back one by one, each 100 ms after the last, as Watch's queue does; the fake's `slow_send` makes U TUNER take that long. `test_k2_watch_runs_its_time_past_a_slow_send`: a 1.8 s send that keys 1.5 s after its end is caught by K2's own watch, not by the stop after it.
-- Runs: `-k 'slow_send or prot_defaults or k2'` 30 passed, on the working tree committed unchanged as c9aefe3e. The whole `test_usbctl.py` was not run (three merge checks running, and calls ran out): `cd tools/usbctl && nice python3 -m pytest -q -p no:cacheprovider test_usbctl.py`.
-- Reversion table (the 15 round-12 tests) and D's three ways: not done. The job's mutation script (23 reversions: each round-12 fix, D as T3's settle first, T3's single unkey frame, and `unkey_paths`' settle with a single frame, and the defaults) ran on a copy of `tools/`, but every run stopped at collection: `ModuleNotFoundError: No module named 'pmr171'` in the copy (PYTHONPATH at the worktree root didn't fix it; cause not known). No D test was added: the three ways were to be run against `test_t3_unkey_ahead_of_the_settle` first.
-- Next: find where `test_usbctl.py`'s `pmr171` import resolves, fix the copy, run the table, add a D test for each way that survives; the whole file; Aram's re-review.
-
-## Round 14: the reversion table, D's tests (usbctl-keyed-11, 22 Dec 2026; rounds 11-12 in the history file)
+## Round 14: the reversion table, D's tests (usbctl-keyed-11, 22 Dec 2026; rounds 11-13 in the history file)
 Tests 18235ba7 (`tools/usbctl/test_usbctl.py` only; `usbctl.py` unchanged).
 - The copy's import: `tools/rx-trial.py` puts `tools/../pmr171` on `sys.path` (line 33) and the copy held only `tools/`. With `pmr171/` copied beside it, collection works (`~/.local/state/openpmr/usbctl-keyed-11/mut11.py` runs keyed-10's `mut10.py` with that change). The script holds 22 reversions, not 23.
 - Each reversion in the copy of 10733850's `usbctl.py`, its tests run by `-k` (unreverted: 21 passed). Tests that fail:
