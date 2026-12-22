@@ -185,9 +185,10 @@ test('fix-344-3: Tune power\'s choices start at the reported lowest; each sends 
   }
 });
 
-test('fix-344-4: a mode change reads Tune power\'s range and choices again; FM to USB and back, each choice sends its own value', async () => {
-  // a radio whose Tune power keeps 5-30 in FM (mode 5) and 0-30 outside it; Mic gain's range never moves
-  const name = v => (v === 30 ? 'as TX power' : String(30 - v)), tp = 0x4000 + 313, mic = 0x4000 + 78;
+test('fix-344-5: a mode change reads only the live rows (Tune power, Point step) and Tune power\'s choices again; FM to USB and back, each choice sends its own value', async () => {
+  // a radio whose Tune power keeps 5-30 in FM (mode 5) and 0-30 outside it; Mic gain's range never moves, nor here Point step's
+  const name = v => (v === 30 ? 'as TX power' : String(30 - v)), tp = 0x4000 + 313, mic = 0x4000 + 78, pt = 0x1038;
+  assert.deepEqual(Table.live.slice().sort(), [pt, tp].sort(), 'the table marks Tune power and Point step live');
   const radio = { mode: 5, tp: 10 }, lo = () => (radio.mode === 5 ? 5 : 0), gets = [];
   const enc = new TextEncoder(), raw = list => { const out = []; for (const t of list) { const b = enc.encode(t); out.push(b.length, ...b); } return Uint8Array.from(out); };
   const setting = item => (item === tp ? { item, min: lo(), max: 30, value: radio.tp, text: name(radio.tp) } : { item, min: 2, max: 99, value: 40, text: '40' });
@@ -195,7 +196,8 @@ test('fix-344-4: a mode change reads Tune power\'s range and choices again; FM t
     state: { mode: 5, step_top: 30, step_fm_top: 25 },
     request: async (t, f) => {
       if (t === O.T.MENU_READ) return { items: [{ kind: 0, item: 0xD003, parent: 0, label: 'Transmit', flags: 0 },
-        { kind: 1, item: tp, parent: 0xD003, label: 'Tune power', flags: O.MF.ON | O.MF.TX }, { kind: 2, item: mic, parent: 0xD003, label: 'Mic gain', flags: O.MF.ON }] };
+        { kind: 1, item: tp, parent: 0xD003, label: 'Tune power', flags: O.MF.ON | O.MF.TX }, { kind: 2, item: mic, parent: 0xD003, label: 'Mic gain', flags: O.MF.ON },
+        { kind: 2, item: pt, parent: 0xD003, label: 'Point step', flags: O.MF.ON | O.MF.TX }] };
       if (t === O.T.SET_GET) { gets.push(f.item); return setting(f.item); }
       if (t === O.T.SET_DESC) {
         const names = [];
@@ -220,11 +222,11 @@ test('fix-344-4: a mode change reads Tune power\'s range and choices again; FM t
   await pick('FM');
   radio.mode = 1; gets.length = 0;
   let moved = await st.rebound(session, { mode: 1, step_top: 30, step_fm_top: 25 });
-  assert.deepEqual([moved.map(i => i.item), gets], [[tp], [tp, mic]], 'a new state reads every list and number row; Tune power moved');
+  assert.deepEqual([moved.map(i => i.item), gets], [[tp], [tp, pt]], 'a mode change reads only the live rows; Tune power moved');
   await pick('USB');
   radio.mode = 5; gets.length = 0;
   moved = await st.rebound(session, { mode: 5, step_top: 30, step_fm_top: 25 });
-  assert.deepEqual([moved.map(i => i.item), gets], [[tp], [tp]], 'a state seen before reads only the rows seen to move');
+  assert.deepEqual([moved.map(i => i.item), gets], [[tp], [tp, pt]], 'back to FM: the live rows again, never Mic gain');
   await pick('FM again');
   gets.length = 0;
   moved = await st.rebound(session, { mode: 5, step_top: 30, step_fm_top: 25, rx_hz: 7074000 });

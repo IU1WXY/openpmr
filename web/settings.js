@@ -15,6 +15,7 @@
       const t = root.OprotoSettingsTable || (typeof require === 'function' ? require('./settings-table.js') : null);
       MULS = new Map(t ? t.rows.map(r => [r[0], r[8] || 1]) : []);
       REVS = new Set(t ? t.rows.filter(r => r[13]).map(r => r[0]) : []);
+      LIVE = new Set(t && t.live ? t.live : []);
     }
     return MULS.get(item) || 1;
   }
@@ -22,6 +23,9 @@
   // stored is the brightest), from the same table.
   let REVS = null;
   function revOf(item) { mulOf(item); return REVS.has(item); }
+  // fix-344-5: a row whose range moves with the mode or the board (the table's live rows, settings.c row_lo, row_hi)
+  let LIVE = null;
+  function liveOf(item) { mulOf(item); return LIVE.has(item); }
   // A number row's value both ways (#77 round 3): to the value as shown (back false), or from a typed shown value to
   // the stored one (back true), rounded to the row's step from its low end. NaN for a value that is not a number.
   function shownValue(i, x, back) {
@@ -122,7 +126,7 @@
       this.items = got.items.map(i => Object.assign(i, { on: !!(i.flags & O.MF.ON), tx: !!(i.flags & O.MF.TX),
         restart: !!(i.flags & O.MF.RESTART), value: null }));
       this.byId = new Map(this.items.map(i => [i.item, i]));
-      this.boundAt = boundKey(session.state); this.boundSeen = new Set([this.boundAt]); this.boundLive = new Set();
+      this.boundAt = boundKey(session.state);
       for (const i of this.items) {
         if (i.kind === 0) continue;
         this.apply(await session.request(T.SET_GET, { item: i.item }, [T.SETTING]));
@@ -133,11 +137,11 @@
       return this.items;
     }
     // fix-344-4: a mode or step-top change moves a live range, and a list row's choices with it (SET_DESC sends those
-    // of the live range). In a state not seen before, every list and number row of the table is read again; in one seen
-    // before, only the rows seen to move. A list row whose range moved reads its choices again, so choice n is still
+    // of the live range). fix-344-5: only the table's live rows are read again (two requests, not one per row over
+    // Bluetooth). A list row whose range moved reads its choices again, so choice n is still
     // value min + n. One pass at a time, the last state given wins; resolves to the rows that moved, to draw again.
     rebound(session, state) {
-      if (!this.boundSeen || !state) return Promise.resolve([]);
+      if (this.boundAt === undefined || !state) return Promise.resolve([]);
       this.boundWant = state;
       if (!this.bounding) this.bounding = this.reboundPass(session).finally(() => { this.bounding = null; });
       return this.bounding;
@@ -146,14 +150,13 @@
       const moved = new Map();
       try {
         for (let key; (key = boundKey(this.boundWant)) !== this.boundAt;) {
-          const all = !this.boundSeen.has(key);
-          this.boundAt = key; this.boundSeen.add(key);
+          this.boundAt = key;
           for (const i of this.items) {
-            if (!this.inTable(i) || (i.kind !== 1 && i.kind !== 2) || !(all || this.boundLive.has(i.item))) continue;
+            if (!this.inTable(i) || (i.kind !== 1 && i.kind !== 2) || !liveOf(i.item)) continue;
             this.apply(await session.request(T.SET_GET, { item: i.item }, [T.SETTING]));
             const b = i.value ? [i.value.min, i.value.max].join('/') : '';
             if (b === i.bound) continue;
-            i.bound = b; this.boundLive.add(i.item);
+            i.bound = b;
             if (i.kind === 1) await this.desc(session, i);
             moved.set(i.item, i);
           }
