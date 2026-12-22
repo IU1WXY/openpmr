@@ -17,13 +17,12 @@
     $('ft8-mode').disabled = $('ft8-clock').disabled = !(on && control());
     const send = canSend() && control();
     ['ft8-station-set', 'ft8-cq', 'ft8-once'].forEach(id => { $(id).disabled = !send; });
-    $('ft8-stop').disabled = !canSend(); // always there: a refusal says why
     $('ft8-table').classList.toggle('can-send', send);
     draw();
   }
   // Sending: one FT8_SEND a tap; FT8_TX answers and is pushed as the run goes
   const sayTx = t => { $('ft8-tx').textContent = t; };
-  function showTx(f) { tx = f; sayTx(F.txLine(f)); $('ft8-stop').classList.toggle('on', f.run !== 0); }
+  function showTx(f) { tx = f; sayTx(F.txLine(f)); window.pmrTxStop.report('ft8', f.run !== 0, ft8 && ft8.mode === 2 ? 'FT4' : 'FT8'); }
   const parity = () => +$('ft8-parity').value, hz = () => +$('ft8-hz').value;
   async function sendNow(what, action, text) {
     if (!control()) { sayTx('Take control of the radio first.'); return; }
@@ -79,9 +78,10 @@
   }
   $('ft8-cq').onclick = () => sendNow('Calling CQ from the next ' + (parity() ? 'odd' : 'even') + ' slot.', O.Ft8Send.CQ, '');
   $('ft8-once').onclick = () => sendNow('Sending once in the next ' + (parity() ? 'odd' : 'even') + ' slot.', O.Ft8Send.TEXT, $('ft8-text').value);
-  $('ft8-stop').onclick = async () => {
+  window.pmrTxStop.source('ft8', async () => {   // the one stop (txstop.js)
+    if (!session) return;
     try { showTx(await F.stop(session, parity(), hz())); } catch (e) { sayTx(e.message); }
-  };
+  });
 
   const views = window.pmrViews || {};
   window.pmrViews = Object.assign({}, views, {
@@ -99,6 +99,6 @@
       enable();
       F.readStation(s).then(st => { if (st && session === s) showStation(st); });   // the page's fields stay when it fails
     },
-    closed() { if (views.closed) views.closed(); session = null; enable(); say('Not connected. The list stays until you clear it.'); },
+    closed() { if (views.closed) views.closed(); session = null; window.pmrTxStop.report('ft8', false); enable(); say('Not connected. The list stays until you clear it.'); },
   });
 })();

@@ -205,8 +205,6 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 #ft8-table .ans { display: none; } #ft8-table.can-send .ans { display: table-cell; }
 #ft8-send input#ft8-text { flex: 1 1 14rem; font-family: var(--mono); }
 #ft8-send input { text-transform: uppercase; }
-#ft8-stop { width: 100%; min-height: 64px; font-size: 1.15rem; font-weight: 650; position: sticky; bottom: var(--s2); z-index: 1; margin: var(--s3) 0; }
-#ft8-stop.on { background: var(--tx); color: var(--tx-ink); border-color: var(--tx); }
 .dec-rec { border-top: 1px solid var(--line); padding: var(--s2) 0; }
 .dec-rec h3 { font-size: 1rem; margin: 0 0 var(--s1); }
 .dec-rec pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); margin: 0; }
@@ -615,7 +613,6 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <form id="cw-form" class="cw-send">
     <input id="cw-text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="200" placeholder="Type, then Send" aria-label="Text to send in CW">
     <button id="cw-send" class="main" type="submit" disabled>Send</button>
-    <button id="cw-clear" type="button" disabled>Clear queue</button>
   </form>
   <div class="cw-presets" id="cw-presets"></div>
   <p><label for="cw-slot">Preset</label> <select id="cw-slot"></select> <input id="cw-slot-text" maxlength="32" placeholder="CQ CQ DE {CALL} K">
@@ -752,7 +749,6 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     </div>
     <p>Answer a CQ or a call with the button on its row. Standard and nonstandard messages only: free text can't be sent.</p>
     <p id="ft8-tx" role="status" aria-live="polite"></p>
-    <button id="ft8-stop" disabled>Stop sending</button>
   </div>
 </section>
 </div>
@@ -776,7 +772,6 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     <button id="js8-send" disabled>Send</button>
     <button id="js8-hb" disabled>Heartbeat</button>
     <button id="js8-cq" disabled>CQ</button>
-    <button id="js8-stop" disabled>Stop</button>
     <label><input id="js8-auto" type="checkbox" disabled> Answer queries automatically</label>
   </div>
   <p id="js8-tx" role="status" aria-live="polite">Not sending.</p>
@@ -809,7 +804,6 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
       <input id="kbd-text" autocomplete="off" spellcheck="false" maxlength="126" placeholder="Type, then Send" aria-label="Text to send in RTTY or PSK" disabled>
       <button id="kbd-send" class="main" type="submit" disabled>Send</button>
       <button id="kbd-queue" type="button" disabled>Queue</button>
-      <button id="kbd-stop" type="button" disabled>Clear queue</button>
     </form>
     <p>Sent: <span id="kbd-out" class="mono"></span><span id="kbd-pending" class="hint"></span> · Queue: <span id="kbd-queued">empty</span></p>
     <p id="kbd-why" class="hint" role="status" aria-live="polite">Send keys the radio in its RTTY or PSK mode; Queue holds the text until you press Send. Sending needs control.</p>
@@ -825,7 +819,6 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     <pre id="nbems-preview" class="cw-rx" aria-label="The wrapped form as it will be sent"></pre>
     <p id="nbems-time" class="hint"></p>
     <button id="nbems-send" class="main" type="button" disabled>Send</button>
-    <button id="nbems-stop" type="button" disabled>Stop</button>
     <p id="nbems-why" class="hint" role="status" aria-live="polite">Not connected.</p>
     <h3>Received forms</h3>
     <p id="nbems-partial" class="hint" aria-live="polite"></p>
@@ -845,7 +838,6 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <form id="olivia-form" class="cw-send">
     <input id="olivia-text" autocomplete="off" spellcheck="false" maxlength="255" placeholder="Type, then Send" aria-label="Text to send in Olivia or Contestia" disabled>
     <button id="olivia-send" class="main" type="submit" disabled>Send</button>
-    <button id="olivia-stop" type="button" disabled>Stop</button>
   </form>
   <p id="olivia-air" class="hint" aria-live="polite"></p>
   <p>Sent: <span id="olivia-out" class="mono"></span><span id="olivia-pending" class="hint"></span></p>
@@ -887,7 +879,6 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     <label>Mode <select id="sstv-mode" disabled><option value="0">Martin M1</option><option value="1">Scottie S1</option><option value="2" selected>Robot 36</option><option value="3">PD120</option></select></label>
     <label>Picture <input id="sstv-file" type="file" accept="image/*" disabled></label>
     <button id="sstv-arm" disabled>Arm</button>
-    <button id="sstv-stop" disabled>Stop</button>
   </div>
   <canvas id="sstv-tx" width="320" height="240"></canvas>
   <p id="sstv-tx-state" role="status" aria-live="polite">Not sending.</p>
@@ -1111,7 +1102,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     <tr><td><kbd>F</kbd></td><td>Next filter width</td></tr>
     <tr><td><kbd>G</kbd></td><td>Go to a frequency</td></tr>
     <tr><td><kbd>C</kbd></td><td>Ask for control</td></tr>
-    <tr><td><kbd>Esc</kbd></td><td>Stop transmitting</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Stop whatever is sending; the transmit button names it</td></tr>
   </table>
 </details>
 <footer>
@@ -1286,6 +1277,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="strip.js"></script>
 <script src="screen.js"></script>
 <script src="demo.js"></script>
+<script src="txstop.js"></script>
 <script src="app.js"></script>
 <script src="settings-ui.js"></script>
 <script src="tuner-mem-ui.js"></script>
