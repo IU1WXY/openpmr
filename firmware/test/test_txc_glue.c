@@ -558,7 +558,9 @@ int main(void)
             Pmr171TxCarrier_Abort(rx_tune);
         }
         /* fix-66-2 (review-protect finding 1): power in watts set, the step set 1 or 25: a meter that can't see
-         * the carrier climbs P to the cap of the step worked out for the watts, never to the band's full level */
+         * the carrier climbs P to the cap of the step worked out for the watts, never to the band's full level.
+         * fix-318: on model 3 (no row: its edge stays 28 MHz, so FM at 28.5 MHz is the direct path); the
+         * PMR-171's row keys 28.5 MHz FM on the IF path, checked after this loop */
         static const struct { float w; uint8_t cap, set; } wc[3] = { { 2.0f, 3, 1 }, { 2.0f, 3, 25 }, { 20.0f, 10, 25 } };
         for (unsigned k = 0; k < 3u; k++)
         {
@@ -566,7 +568,7 @@ int main(void)
             ts.dmod_mode = DEMOD_FM;
             ts.tune = 0;
             var_a = 2;
-            var_b = 6;
+            var_b = 3;
             pwr_step = wc[k].set;
             pwr_now = 0;
             w_target = wc[k].w;
@@ -580,8 +582,28 @@ int main(void)
                 over += txc_fmpl_p > txc_fmpl_cap(wc[k].cap);
             }
             CHECK(key == 0 && txc_fmpl_on && over == 0 && txc_fmpl_p == txc_fmpl_cap(wc[k].cap),
-                  "FM 28.5 MHz, %.0f W set (cap step %u, step set %u), meter blind: key %d, P %u (cap %u), %u over",
+                  "model 3 FM 28.5 MHz, %.0f W set (cap step %u, step set %u), meter blind: key %d, P %u (cap %u), %u over",
                   (double)wc[k].w, wc[k].cap, wc[k].set, key, txc_fmpl_p, txc_fmpl_cap(wc[k].cap), over);
+            Pmr171TxCarrier_Abort(rx_tune);
+        }
+        {   /* fix-318: the PMR-171 row (edge 30 MHz), the same 28.5 MHz FM with watts set: the IF path, the loop
+             * off, no direct 0x36 (0xFF90-0xFF97) */
+            for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 7;
+            ts.dmod_mode = DEMOD_FM;
+            ts.tune = 0;
+            var_a = 2;
+            var_b = 6;
+            pwr_step = 25;
+            pwr_now = 0;
+            w_target = 2.0f;
+            w_cap = 3;
+            nev = 0;
+            const int key = Pmr171TxCarrier_Key(28500000u);
+            for (unsigned i = 0; i < 50u; i++) Pmr171TxCarrier_Reading(0.01f, NAN);
+            int d36 = -1;
+            for (unsigned v = 0xFF90u; v <= 0xFF97u && d36 < 0; v++) d36 = find(EV_BK, 0x36, v, 0);
+            CHECK(key == 0 && nev > 0 && !txc_fmpl_on && d36 < 0,
+                  "PMR-171 FM 28.5 MHz, 2 W set: key %d, %d events, loop %u, direct 0x36 at %d", key, nev, txc_fmpl_on, d36);
             Pmr171TxCarrier_Abort(rx_tune);
         }
         /* pwr-watts-up-2: with power in watts the loop reads meter-fit's watts at x1, not the stock's F. A made-up
@@ -598,7 +620,7 @@ int main(void)
                 ts.dmod_mode = DEMOD_FM;
                 ts.tune = 0;
                 var_a = 2;
-                var_b = 6;
+                var_b = 3;   /* fix-318: model 3, 28.5 MHz FM direct */
                 pwr_step = 25;
                 pwr_now = 0;
                 w_target = fc[k].w;
@@ -612,7 +634,7 @@ int main(void)
                 Pmr171TxCarrier_Abort(rx_tune);
             }
             CHECK(key == 0 && p1[0] == p0[0] && p1[1] > p0[1] && p1[2] > p0[2] && p1[3] == p0[3],
-                  "FM 28.5 MHz loop: 12 W set, fit 12 W: P %u to %u (want held); no fit: %u to %u, steps: %u to %u (want up); "
+                  "model 3 FM 28.5 MHz loop: 12 W set, fit 12 W: P %u to %u (want held); no fit: %u to %u, steps: %u to %u (want up); "
                   "fit floor: %u to %u (want held)", p0[0], p1[0], p0[1], p1[1], p0[2], p1[2], p0[3], p1[3]);
         }
         w_target = -1.0f;
