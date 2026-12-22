@@ -510,7 +510,7 @@ def test_level_and_tuner_guards():
             U.cat_guard(U.cat_frame(cmd, data), tx=False)
 
 
-@pytest.mark.parametrize("row", ["R10", "R11", "R12", "R13", "R14", "R15"])
+@pytest.mark.parametrize("row", ["R10", "R12", "R13", "R14", "R15"])   # R11: a TX row (test_R11_*)
 def test_level_rows_pass(rig, row):
     radio, run = rig
     radio.nr, radio.step = True, 7
@@ -522,8 +522,9 @@ def test_level_rows_pass(rig, row):
 
 
 @pytest.mark.parametrize("ident", [None, b""])
-def test_R11_skips_without_identify(rig, ident):
-    radio, run = rig
+def test_R11_skips_without_identify(krig, ident):
+    radio, run = krig
+    _r11_rig(radio)
     radio.ident = ident                      # radio-rx-6: usb-rerun-22dec gave 0xF0 no answer
     if ident is None:
         on_cat = radio.on_cat
@@ -542,7 +543,7 @@ def test_mic_gain_ends_and_R12_in_fm(rig):
     assert radio.filt == 1 and not radio.nr
 
 
-@pytest.mark.parametrize("fault", ["smeter", "blind_tuner", "no_bit", "bfm_acts"])
+@pytest.mark.parametrize("fault", ["smeter", "bfm_acts"])   # R11's: test_R11_catches_faults
 def test_level_rows_catch_faults(rig, fault):
     radio, run = rig
     row = {"smeter": "R10", "blind_tuner": "R11", "no_bit": "R11", "bfm_acts": "R12"}[fault]
@@ -674,15 +675,16 @@ def test_t2_keys_and_unkeys(trig, path):
     assert radio.keyups == 2 and not radio.tx and radio.txl_hz == 7165000
 
 
-def test_t1_lock_on_nothing_keys(rig):
-    radio, run = rig
+def test_t1_lock_on_nothing_keys(trig):
+    radio, run = trig
+    radio.settings[169][0] = 1
     code, out = run("T1", "--paths", "cat,link", "--tx", "--count", "2")
     assert code == 0, out
     assert radio.keyups == 0
 
 
-def test_t1_lock_failed_stops(rig):
-    radio, run = rig
+def test_t1_lock_failed_stops(trig):
+    radio, run = trig
     real = radio.key
     radio.settings[169][0] = 1
     radio.key = lambda src: (radio.settings.__setitem__(169, [0, 0, 1]), real(src))[1] if src == "cat" else False
@@ -1327,7 +1329,7 @@ def test_r16_r19_catch_faults(rig, fault, row):
 class KRadio(XRadio):
     def __init__(self, clock):
         super().__init__(clock)
-        self.ident, self.meter, self.wpm, self.brk = True, 0.04, 20, None
+        self.ident, self.meter, self.wpm, self.brk = b"OPMR\x01", 0.04, 20, None   # tuner-bit's identify (R11)
         self.settings[89] = [8, 0, 50]       # TX to RX delay, UHSDR's default
         self.tune_s, self.short_keys, self.cleared, self.texts = 2.0, False, 0, []
         self.slow_meter, self.late_key, self.late_at, self.late_reason = 0, 0, None, None
@@ -1924,3 +1926,162 @@ def test_link_watch_zero_supply_stops():
     meters = struct.pack("<hHHHh", 0, 0, 120, 0, 300)    # item 2: a supply of 0 mV is not "fine"
     with pytest.raises(U.Stop):
         U.watch(None, [(U.T.METERS, meters)])
+
+
+# --- review-keyed-4: one gate for every row that keys or presses the tuner (each test failed at 69b84e35)
+def _r11_rig(radio):
+    """R11 on krig: u and U TUNER by the receive rows' rigctl (the driver's inversion fault too), the rest by KRadio's."""
+    x, rx_ = radio.rigctl, radio.rigctl_rx
+
+    def rc(argv, *a, **kw):
+        return (rx_ if any(c in ("u", "U") for c in argv) else x)(argv, *a, **kw)
+    radio.rigctl = rc
+
+
+def _record_off_now(radio, path):
+    now = radio.clock()
+    with open(path, "w") as f:
+        f.write(f"{now:.3f} {now:.3f} off\n")
+    return now
+
+
+@pytest.mark.parametrize("drops", [0, 2, 4])
+def test_t3_unkey_ahead_of_the_settle(trig, drops):
+    radio, run = trig                       # T3's fault (no unkey on the lapse or the link's close), and CAT
+    radio.settings[169][0] = 0              # dropping frames after a link session (rx-diag finding 3)
+    radio.stuck = {"lapse", "link"}
+    radio.drop_after_link = drops
+    code, out = run("T3", "--paths", "cat,link", "--tx", "--case", "repeats", "--hold", "5")
+    assert radio.keyed_ms <= 5000 and not radio.tx, (radio.keyed_ms, out)
+
+
+@pytest.mark.parametrize("row", ["X", "K1", "K2", "K3", "K4", "R11"])
+@pytest.mark.parametrize("item,val", [(673, 0), (878, 90)])
+def test_a_protection_off_refuses_every_keyed_row(xrig, krig, row, item, val):
+    radio, run = xrig if row == "X" else krig
+    if row == "R11":
+        _r11_rig(radio)
+    radio.settings[169][0] = 0
+    radio.settings[item][0] = val           # watt protection off, or the PA temperature limit out of its range
+    code, out = run() if row == "X" else run(row, "--paths", "cat,link,rig") if row == "R11" else run(row)
+    assert code == 3 and radio.keyups == 0 and not radio.tx, out
+    assert ("watt protection" if item == 673 else "PA temperature limit") in out, out
+    assert not any(k == "cat" and m == 0x21 for k, m, p in radio.sent), out
+
+
+def test_t3_gap_from_the_last_key_up(trig, tmp_path):
+    radio, run = trig
+    radio.settings[169][0] = 0
+    t_rec = _record_off_now(radio, tmp_path / "gap")
+    code, out = run("T3", "--paths", "cat,link", "--tx", "--case", "repeats", "--hold", "3")
+    assert radio.keyups == 1 and radio.since - t_rec >= 30, out
+
+
+def test_t1_gap_and_watch_when_the_lock_fails(trig, tmp_path):
+    radio, run = trig
+    radio.settings[169][0] = 1
+    orig = radio.key
+
+    def leaky(src):                         # the fault T1 looks for: the lock lets a key-up through
+        lock = radio.settings[169][0]
+        radio.settings[169][0] = 0
+        try:
+            return orig(src)
+        finally:
+            radio.settings[169][0] = lock
+    radio.key = leaky
+    t_rec = _record_off_now(radio, tmp_path / "gap")
+    code, out = run("T1", "--paths", "link", "--tx", "--count", "1")
+    assert code == 2 and radio.keyups == 1 and not radio.tx, out
+    assert radio.since - t_rec >= 30, out
+    with open(tmp_path / "gap") as f:       # the key-up marked: the next run waits --tot and the gap
+        assert f.read().split()[2] in ("on", "off")
+
+
+def _rig_times(radio, cmd):
+    orig, seen = radio.rigctl, []
+
+    def rc(*args, **kw):
+        argv = list(args[0]) if args else []
+        if cmd in argv:
+            seen.append((radio.clock(), kw.get("timeout"), argv))
+        return orig(*args, **kw)
+    radio.rigctl = rc
+    return seen
+
+
+def test_rig_key_and_press_time_limited(trig, krig):
+    radio, run = trig                       # T1's `T 1` and K2's `U TUNER`: never rigctl's 30 s (E, F)
+    radio.settings[169][0] = 1
+    seen = _rig_times(radio, "T")
+    code, out = run("T1", "--paths", "cat,link,rig", "--tx", "--count", "1")
+    assert code == 0 and seen and all(t <= U.X_RIG_KEY_S for _, t, a in seen if "1" in a), (seen, out)
+    radio, run = krig
+    radio.settings[169][0] = 0
+    seen = _rig_times(radio, "U")
+    code, out = run("K2")
+    assert seen and all(t <= U.X_RIG_KEY_S for _, t, _a in seen), (seen, out)
+
+
+def test_R11_needs_tx(krig):
+    radio, run = krig
+    _r11_rig(radio)
+    code, out = run("R11", "--paths", "cat,link,rig", tx=False)
+    assert code == 3 and "--tx" in out, out
+    assert not any(k == "cat" and m == 0x21 for k, m, p in radio.sent) and radio.tuner == 1
+
+
+def test_R11_passes_through_the_gate(krig, tmp_path):
+    radio, run = krig
+    _r11_rig(radio)
+    radio.settings[169][0] = 1              # TX lock on or off: R11 runs with either
+    t_rec = _record_off_now(radio, tmp_path / "gap")
+    seen = _rig_times(radio, "U")
+    code, out = run("R11", "--paths", "cat,link,rig")
+    assert code == 0 and out.startswith("R11 pass"), out
+    assert radio.keyups == 0 and radio.tuner == 1
+    times = [t for t, _, _a in seen]
+    assert times and times[0] - t_rec >= 30 and all(b - a >= 30 for a, b in zip(times, times[1:])), (times, t_rec)
+
+
+def test_R11_press_that_keys_stops(krig):
+    radio, run = krig
+    _r11_rig(radio)
+    radio.settings[169][0] = 0
+    orig = radio.rigctl
+
+    def keys(*args, **kw):                  # a short press that keys (the question K2 answers on the radio)
+        out = orig(*args, **kw)
+        if "U" in list(args[0]):
+            radio.key("cat")
+        return out
+    radio.rigctl = keys
+    code, out = run("R11", "--paths", "cat,link,rig")
+    assert code == 2 and "a short press keys" in out and not radio.tx, out
+
+
+@pytest.mark.parametrize("fault", ["blind_tuner", "no_bit"])
+def test_R11_catches_faults(krig, fault):
+    radio, run = krig
+    _r11_rig(radio)
+    if fault == "blind_tuner":
+        radio.blind_tuner = True             # the old driver: radio-hamlib-1 row 8's inversion
+    else:
+        radio.ident = b"OPMR\x00"            # answers, but layout 0: no tuner bit
+    code, out = run("R11", "--paths", "cat,link,rig")
+    assert code != 0 and out.startswith("R11 FAIL"), out
+    assert radio.keyups == 0 and not radio.tx
+
+
+def test_stop_signals_cover_sigint():
+    import signal
+    old = U.stop_signals()                  # review-keyed-4 G: a second Ctrl-C can't cut the unkey short
+    try:
+        assert signal.SIGINT in old
+        h = signal.getsignal(signal.SIGINT)
+        with pytest.raises(KeyboardInterrupt):
+            h(signal.SIGINT, None)
+        assert h(signal.SIGINT, None) is None
+    finally:
+        for sig, x in old.items():
+            signal.signal(sig, x)
