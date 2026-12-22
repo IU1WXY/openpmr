@@ -43,7 +43,7 @@ static uint32_t cat_ptt_at;
 /* cat-tx-idle: the glue's idle state, the clock and the refusal note */
 static volatile uint32_t usb_cat_n;
 static uint32_t idle_n, idle_ms, idle_up[2], idle_key[2], now_ms;
-static bool idle_was[2], idle_armed[2];
+static bool idle_was[2], idle_armed[2], idle_in_tx;
 static inline uint32_t HAL_GetTick(void) { return now_ms; }
 static int idle_notes;
 static txr_reason_t idle_noted;
@@ -68,7 +68,8 @@ static __IO uint8_t cat_buffer[CAT_BUFFER_SIZE];
 static __IO int32_t cat_head, cat_tail;
 typedef struct { bool cat_ptt_active; uint32_t lastbufferadd_time; } CatDriver;
 static CatDriver cat_driver;
-static struct { uint32_t sysclock; uint8_t dmod_mode; bool ptt_req, tune; } ts;
+#define TRX_MODE_RX 0
+static struct { uint32_t sysclock; uint8_t dmod_mode, txrx_mode; bool ptt_req, tune; } ts;
 #define DEMOD_CW 2
 static uint32_t irq_masked;
 static uint32_t __get_PRIMASK(void) { return irq_masked; }
@@ -711,6 +712,26 @@ int main(void)
     now_ms = 1020000;
     ft817_service();
     CHECK(!Ft817Cat_CatPttActive() && tx_off == 2 && idle_notes == 2);
+    /* 20a. txr8-lows L3: a CAT key-up another source ends (the link's TX off) takes CAT's flags with
+     * it, so the quiet rule neither ends another source's later key-up nor notes 69 */
+    reset();
+    ft817_key(CAT_IF_USB);
+    idle_in_tx = false;                     /* the glue's last look: RX */
+    ts.txrx_mode = 1;                       /* in TX */
+    ft817_service();
+    now_ms = 20000;
+    ft817_poll(CAT_IF_USB);                 /* a poll after the first 10 s: the rule armed */
+    ft817_service();
+    ts.txrx_mode = TRX_MODE_RX;             /* the link's TX off ends it; no CAT byte */
+    ft817_service();
+    CHECK(!Ft817Cat_CatPttActive() && !cat_ptt_active);
+    ts.txrx_mode = 1;                       /* another source keys; the program stays quiet */
+    now_ms = 200000;
+    ft817_service();
+    CHECK(tx_off == 0 && idle_notes == 0);
+    ts.txrx_mode = TRX_MODE_RX;
+    ft817_service();
+    CHECK(tx_off == 0 && idle_notes == 0);
     /* 20b. any CAT byte after the first 10 s restarts the 120 s: an FT-817 poll, a lone byte, a
      * byte for our CAT */
     reset();
