@@ -83,6 +83,7 @@
       d.append(b); box.append(d);
     }
     if (!got.length) box.append(el('p', '', 'No forms received yet.'));
+    box.scrollTop = box.scrollHeight;   // the newest at the foot (the Text dashboard)
     const part = Object.keys(scan.buf).map(s => scan.partial(s)).filter(Boolean);
     $('nbems-partial').textContent = part.length ? 'Receiving a form (' + part[0].length + ' characters so far).' : '';
   }
@@ -113,14 +114,14 @@
     async connected(s) {
       if (views.connected) views.connected(s);
       session = s; mode.reset(); feed.reset(); show();
-      s.on('text', f => { const r = scan.push(f.source, f.text, f.flags & 1); if (r.length) got.unshift(...r.reverse()); drawGot(); })
+      s.on('text', f => { const r = scan.push(f.source, f.text, f.flags & 1); if (r.length) got.push(...r); drawGot(); })
         .on('textstate', f => { mode.state(f); const p = feed.state(f); if (p) p.then(() => { if (!feed.active) finished(); }); show(); })
         .on('access', show);
       return true;
     },
     closed() {
       if (views.closed) views.closed();
-      for (const src of Object.keys(scan.buf)) got.unshift(...scan.flush(src));
+      for (const src of Object.keys(scan.buf)) got.push(...scan.flush(src));
       feed.stop(); session = null; drawGot(); show();
     },
   });
