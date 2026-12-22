@@ -194,7 +194,7 @@ static uint16_t digit_w(uint8_t f)
 
 /* a value right-aligned in a box of fixed width, drawn over in place: the gap left of it filled, never a clear
    (redrawn once a second with no flash) */
-static uint16_t clock_lw = 0xFFFFu, volts_lw = 0xFFFFu;
+static uint16_t clock_lw = 0xFFFFu, volts_lw = 0xFFFFu, tun_lw = 0xFFFFu;
 static int tun_drawn = -1;      /* the T's icon as last drawn */
 static int arm_drawn = -1;      /* and whether it read AT, auto tune armed (Aram's review of #233, point 6) */
 static mv_box_t tun_box;        /* and its box (w 0: never drawn) */   /* each box's text width as last drawn */
@@ -241,8 +241,7 @@ static uint16_t strip_right(const mv_layout_t* m, uint16_t y, uint16_t fh)
         rx -= 7;
         UiLcdHy28_DrawFullRect(rx, y, fh, 7, sb);
         rx -= tmax;   /* AT's width either way: the strip's other items stay put when it changes */
-        if (tmax > tw) { UiLcdHy28_DrawFullRect(rx, y, fh, tmax - tw, sb); }
-        Pmr171Font_Print(rx + tmax - tw, y, tt, mv_rgb565(mv_tuner_rgb((unsigned)ti)), sb, MV_F_TOPS);
+        box_text(rx, tmax, y, fh, tt, mv_rgb565(mv_tuner_rgb((unsigned)ti)), sb, &tun_lw);   /* AT to T: the whole box cleared */
         tun_box = (mv_box_t){ rx + tmax - tw, y, tw, fh };
     }
     return rx;
