@@ -556,7 +556,7 @@ def test_write_runs_when_rsr_unknown(rig):
      "restore-app --write"),
     ("restore-store", "verify_image", "an erase or write of sectors 10,11,12,13 began: the core "
      "may be left halted with a part-written image; run restore-store --write"),
-    ("restore-app", "verify_image", "an erase or write of sectors 1,2,3,4,5,6,7,8,9 began: the core "
+    ("restore-app", "verify_image", "an erase or write of sectors 1,2,3,4,5,6,7,8,9,10,11 began: the core "
      "may be left halted with a part-written image; run restore-app --write"),
     ("flash-boot-test", "dump_image", "an erase or write of sectors 1 began: the core may be "
      "left halted with a part-written image; run restore-app --write")])
