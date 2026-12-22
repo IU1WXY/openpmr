@@ -71,6 +71,9 @@
     ['tuner time', [569]], ['tuner steps', [570]], ['low voltage shutdown', [0x1008]], ['low voltage threshold', [387, v => v + 30]],
     ['save out-of-band freq.', [0x1003]], ['rx filter model', [434, v => (v > 7 ? 8 : v)]],
   ]);
+  // fix-344-4: what a row's live range follows on the radio (settings.c row_lo, row_hi): the mode (Tune power's lowest
+  // is 5 in FM, 0 outside it on a top-30 board) and the board's step tops, as STATE gives them
+  const boundKey = s => (s ? [s.mode, s.step_top, s.step_fm_top].join('/') : '');
   // SET_DESC_R's rest: from choice 0 the unit and the help, then choice names, each a length byte and its text.
   function descParse(f) {
     const b = f.raw instanceof Uint8Array ? f.raw : new Uint8Array(f.raw || []), dec = new TextDecoder();
@@ -119,13 +122,44 @@
       this.items = got.items.map(i => Object.assign(i, { on: !!(i.flags & O.MF.ON), tx: !!(i.flags & O.MF.TX),
         restart: !!(i.flags & O.MF.RESTART), value: null }));
       this.byId = new Map(this.items.map(i => [i.item, i]));
+      this.boundAt = boundKey(session.state); this.boundSeen = new Set([this.boundAt]); this.boundLive = new Set();
       for (const i of this.items) {
         if (i.kind === 0) continue;
         this.apply(await session.request(T.SET_GET, { item: i.item }, [T.SETTING]));
+        i.bound = i.value ? [i.value.min, i.value.max].join('/') : '';
         if (this.inTable(i)) await this.desc(session, i);
         if (onEach) onEach(i);
       }
       return this.items;
+    }
+    // fix-344-4: a mode or step-top change moves a live range, and a list row's choices with it (SET_DESC sends those
+    // of the live range). In a state not seen before, every list and number row of the table is read again; in one seen
+    // before, only the rows seen to move. A list row whose range moved reads its choices again, so choice n is still
+    // value min + n. One pass at a time, the last state given wins; resolves to the rows that moved, to draw again.
+    rebound(session, state) {
+      if (!this.boundSeen || !state) return Promise.resolve([]);
+      this.boundWant = state;
+      if (!this.bounding) this.bounding = this.reboundPass(session).finally(() => { this.bounding = null; });
+      return this.bounding;
+    }
+    async reboundPass(session) {
+      const moved = new Map();
+      try {
+        for (let key; (key = boundKey(this.boundWant)) !== this.boundAt;) {
+          const all = !this.boundSeen.has(key);
+          this.boundAt = key; this.boundSeen.add(key);
+          for (const i of this.items) {
+            if (!this.inTable(i) || (i.kind !== 1 && i.kind !== 2) || !(all || this.boundLive.has(i.item))) continue;
+            this.apply(await session.request(T.SET_GET, { item: i.item }, [T.SETTING]));
+            const b = i.value ? [i.value.min, i.value.max].join('/') : '';
+            if (b === i.bound) continue;
+            i.bound = b; this.boundLive.add(i.item);
+            if (i.kind === 1) await this.desc(session, i);
+            moved.set(i.item, i);
+          }
+        }
+      } catch (e) { this.boundAt = null; throw e; }   // read again at the next state
+      return [...moved.values()];
     }
     apply(s) { const i = this.byId.get(s.item); if (i) i.value = s; return i || null; }
     step(session, item, steps) { return session.request(T.SET_STEP, { item, steps }, [T.SETTING]).then(s => this.apply(s), setWhy); }

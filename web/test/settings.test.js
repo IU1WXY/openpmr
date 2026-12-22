@@ -185,6 +185,52 @@ test('fix-344-3: Tune power\'s choices start at the reported lowest; each sends 
   }
 });
 
+test('fix-344-4: a mode change reads Tune power\'s range and choices again; FM to USB and back, each choice sends its own value', async () => {
+  // a radio whose Tune power keeps 5-30 in FM (mode 5) and 0-30 outside it; Mic gain's range never moves
+  const name = v => (v === 30 ? 'as TX power' : String(30 - v)), tp = 0x4000 + 313, mic = 0x4000 + 78;
+  const radio = { mode: 5, tp: 10 }, lo = () => (radio.mode === 5 ? 5 : 0), gets = [];
+  const enc = new TextEncoder(), raw = list => { const out = []; for (const t of list) { const b = enc.encode(t); out.push(b.length, ...b); } return Uint8Array.from(out); };
+  const setting = item => (item === tp ? { item, min: lo(), max: 30, value: radio.tp, text: name(radio.tp) } : { item, min: 2, max: 99, value: 40, text: '40' });
+  const session = {
+    state: { mode: 5, step_top: 30, step_fm_top: 25 },
+    request: async (t, f) => {
+      if (t === O.T.MENU_READ) return { items: [{ kind: 0, item: 0xD003, parent: 0, label: 'Transmit', flags: 0 },
+        { kind: 1, item: tp, parent: 0xD003, label: 'Tune power', flags: O.MF.ON | O.MF.TX }, { kind: 2, item: mic, parent: 0xD003, label: 'Mic gain', flags: O.MF.ON }] };
+      if (t === O.T.SET_GET) { gets.push(f.item); return setting(f.item); }
+      if (t === O.T.SET_DESC) {
+        const names = [];
+        if (f.item === tp) for (let v = lo(); v <= 30; v++) names.push(name(v));
+        return { item: f.item, from: 0, count: names.length, step: 1, raw: raw(['', '', ...names]) };
+      }
+      if (t === O.T.SET_VALUE) { radio.tp = Math.min(30, Math.max(lo(), f.value)); return setting(f.item); }
+      throw new Error('not in this test');
+    } };
+  const st = new S.Settings();
+  await st.read(session);
+  const pick = async when => {
+    const c = st.controlOf(st.byId.get(tp));
+    assert.deepEqual(c.options.map(o => o.text), Array.from({ length: 31 - lo() }, (_, n) => name(lo() + n)), `${when}: the live range's choices`);
+    for (const o of c.options) {
+      const r = await st.change(session, tp, o.value, 'set');
+      assert.ok(r.ok, `${when}: ${o.text} set`);
+      assert.equal(name(radio.tp), o.text, `${when}: picking ${o.text} sends its own value`);
+      assert.equal(st.byId.get(tp).value.text, o.text, `${when}: the radio holds ${o.text}`);
+    }
+  };
+  await pick('FM');
+  radio.mode = 1; gets.length = 0;
+  let moved = await st.rebound(session, { mode: 1, step_top: 30, step_fm_top: 25 });
+  assert.deepEqual([moved.map(i => i.item), gets], [[tp], [tp, mic]], 'a new state reads every list and number row; Tune power moved');
+  await pick('USB');
+  radio.mode = 5; gets.length = 0;
+  moved = await st.rebound(session, { mode: 5, step_top: 30, step_fm_top: 25 });
+  assert.deepEqual([moved.map(i => i.item), gets], [[tp], [tp]], 'a state seen before reads only the rows seen to move');
+  await pick('FM again');
+  gets.length = 0;
+  moved = await st.rebound(session, { mode: 5, step_top: 30, step_fm_top: 25, rx_hz: 7074000 });
+  assert.deepEqual([moved, gets], [[], []], 'the same mode and tops read nothing');
+});
+
 test('CW paces by the radio\'s queue, and clear cancels it', async () => {
   const sent = [];
   const q = new Sender(w => { sent.push(w); return true; });
