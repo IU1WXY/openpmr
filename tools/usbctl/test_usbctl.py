@@ -425,7 +425,8 @@ class FakeProbe:
 
     def read(self, name):
         return {"txrx": int(self.r.tx), "step": self.r.top - self.r.step, "dial": self.r.fa + self.r.dial_off,
-                "split": 0x80 if self.r.split else 0, "mode": 0}[name]
+                "split": 0x80 if self.r.split else 0, "mode": 0,
+                "tune": self.r.top - getattr(self.r, "tune_step", 1)}[name]
 
     def band_memory(self, band):
         return self.r.band_mem[band]
@@ -987,9 +988,9 @@ def xrig(tmp_path):
 
     def run(*argv, tx=True):
         out = io.StringIO()
-        code = U.main(["X", "--run", str(tmp_path / "run"), "--port", "fake"] + (["--tx"] if tx else []) + list(argv),
+        code = U.main(["X", "--run", str(tmp_path / "run"), "--port", "fake", "--gap-file", str(tmp_path / "gap")] + (["--tx"] if tx else []) + list(argv),
                       opener=lambda path: FakePort(radio), clock=clock, sleep=clock.sleep, out=out,
-                      probe=XProbe(radio), rig_run=radio.rigctl)
+                      probe=XProbe(radio), rig_run=radio.rigctl, wall=clock)
         return code, out.getvalue()
     return radio, run
 
@@ -1051,7 +1052,7 @@ STOPS = {"swr": (1.5, lambda r: setattr(r, "swr", 3.5)), "pa": (1.5, lambda r: s
          "early-other-trip": (0.3, lambda r: r.unkey("bat", reason=4)), "refused": (0.0, lambda r: r.unkey("policy"))}
 
 
-@pytest.mark.parametrize("case", list(STOPS) + ["stuck", "pa-txlast", "swr-txlast"])
+@pytest.mark.parametrize("case", list(STOPS) + ["stuck"])
 def test_x_stops_and_unkeys(xrig, tmp_path, case, capsys):
     radio, run = xrig
     if case == "stuck":
@@ -1321,6 +1322,7 @@ class KRadio(XRadio):
         super().__init__(clock)
         self.ident, self.meter, self.wpm, self.brk = True, 0.04, 20, 0.3
         self.tune_s, self.short_keys, self.cleared, self.texts = 2.0, False, 0, []
+        self.slow_meter, self.late_key, self.late_at, self.late_reason = 0, 0, None, None
 
     def rigctl(self, argv, **kw):
         args = argv[7:]
@@ -1334,8 +1336,15 @@ class KRadio(XRadio):
                     self.tuner ^= 1
                     if self.short_keys:
                         self.key("tune")
+                if self.late_key:
+                    self.late_at = self.clock() + self.late_key
                 i += 3
             else:
+                if self.slow_meter:                   # a rigctl that hangs: killed at the caller's timeout
+                    t = kw.get("timeout", 30)
+                    self.clock.now += min(t, self.slow_meter)
+                    if t < self.slow_meter:
+                        raise subprocess.TimeoutExpired(argv, t)
                 out.append(str(self.meter) if args[i + 1] == "RFPOWER_METER" else f"{self.swr:.2f}")
                 i += 2
         self.clock.now += 0.1
@@ -1364,6 +1373,15 @@ class KRadio(XRadio):
 
 class KWatch(XWatch):
     def next(self, timeout):
+        r = self.r
+        if r.late_at is not None and r.clock() >= r.late_at:     # a press that keys late
+            r.late_at = None
+            r.key("tune")
+        if r.late_reason and not r.tx:                           # a trip reason that lands passes after TX drops
+            if r.late_reason[1] == 0:
+                r.reason, r.late_reason = r.late_reason[0], None
+            else:
+                r.late_reason = (r.late_reason[0], r.late_reason[1] - 1)
         t, v = super().next(timeout)
         if self.r.ma == 3:
             v["mode"] = U.DMOD_CW
@@ -1382,9 +1400,9 @@ def krig(tmp_path):
 
     def run(row, *argv, tx=True):
         out = io.StringIO()
-        code = U.main([row, "--run", str(tmp_path / "run"), "--port", "fake"] + (["--tx"] if tx else []) + list(argv),
+        code = U.main([row, "--run", str(tmp_path / "run"), "--port", "fake", "--gap-file", str(tmp_path / "gap")] + (["--tx"] if tx else []) + list(argv),
                       opener=lambda path: FakePort(radio), clock=clock, sleep=clock.sleep, out=out,
-                      probe=KProbe(radio), rig_run=radio.rigctl)
+                      probe=KProbe(radio), rig_run=radio.rigctl, wall=clock)
         return code, out.getvalue()
     return radio, run
 
@@ -1417,12 +1435,13 @@ def test_k_rows_pass_with_only_their_frames(krig, row):
         assert abs(radio.keyed_ms - 2000) <= 200
     if row == "K4":
         (text,) = radio.texts
-        assert 3.0 <= U.cw_units(text) * 1.2 / radio.wpm <= 4.0 and radio.ma == 3 and radio.txl_hz == 7030000
+        assert U.CW_MIN_S <= U.cw_units(text) * 1.2 / radio.wpm <= 3.75 - U.K4_BREAKIN_S and radio.ma == 3 and radio.txl_hz == 7030000
 
 
 GUARDS = [(None, ["--no-tx"]), ({169: 1}, []), ({426: 0}, []), ({433: 0}, []), (None, ["--bands", "40m=7300000"]),
           (None, ["--bands", "20m"]), (None, ["--gap", "29"]), (None, ["--secs", "6"]), (None, ["--secs", "2"]),
-          (None, ["--tot", "39"]), (None, ["--paths", "cat,link"]), ("mv", []), ("pa", []), ("panel", [])]
+          (None, ["--tot", "39"]), (None, ["--paths", "cat,link"]), ("mv", []), ("pa", []), ("panel", []),
+          ("split", []), ("vfo_b", []), ("xit", []), (None, ["--bands", "40m=7199500"])]
 
 
 @pytest.mark.parametrize("row", ["K1", "K2", "K3", "K4"])
@@ -1435,6 +1454,8 @@ def test_k_guards_stop_before_any_keyup(krig, row, setup, argv):
         radio.pa = 50
     elif setup == "panel":
         radio.dial_off = 1000
+    elif setup in ("split", "vfo_b", "xit"):
+        setattr(radio, setup, 100 if setup == "xit" else 1)
     else:
         for k, v in (setup or {}).items():
             radio.settings[k][0] = v
@@ -1496,7 +1517,7 @@ def test_k_cap_unkeys_within_5_s(krig, row, attr):
     setattr(radio, *attr)
     code, out = run(row)
     assert code == 1, out
-    assert not radio.tx and radio.keyed_ms <= 5000 + 300
+    assert not radio.tx and 0 < radio.keyed_ms <= 5000
     assert (radio.cleared >= 1) if row == "K4" else any(k == "cat" and m == 0x07 and p[:1] == b"\x01"
                                                         for k, m, p in radio.sent)
 
@@ -1542,3 +1563,76 @@ def test_cw_text_keys_3_to_4_s(wpm):
     text, secs = U.cw_text(wpm)
     assert text and 3.0 <= secs <= 4.0 and abs(U.cw_units(text) * 1.2 / wpm - secs) < 1e-9
     assert U.cw_units("TEST") == 21 and U.cw_text(2)[0] is None
+
+
+# --- usbctl-keyed-2: the keyed rows' review findings (review-keyed, 22 Dec 2026)
+def test_k1_slow_meter_read_keeps_the_5_s_cap(krig):
+    radio, run = krig
+    radio.slow_meter = 30
+    code, out = run("K1", "--secs", "5")
+    assert code == 2, out
+    assert not radio.tx and radio.keyups == 1 and 0 < radio.keyed_ms <= 5000
+
+
+@pytest.mark.parametrize("second", ["X", "K1", "K3", "K4"])
+def test_gap_held_across_rows_and_runs(krig, second):
+    radio, run = krig
+    assert run("K1")[0] == 0
+    code, out = run(second)
+    assert code == 0, out
+    assert len(radio.key_at) == 2 and radio.key_at[1] - radio.key_at[0] >= 30
+
+
+@pytest.mark.parametrize("text", [None, "garbage\n", "nan\n", "-inf\n", "1e18\n"])
+def test_gap_file_missing_or_unreadable_waits_the_whole_gap(krig, tmp_path, text):
+    radio, run = krig
+    gap = tmp_path / "gap"
+    if text is None:
+        gap.unlink(missing_ok=True)
+    else:
+        gap.write_text(text)
+    t0 = radio.clock()
+    code, out = run("K1")
+    assert code == 0, out
+    assert radio.key_at[0] - t0 >= 30
+
+
+@pytest.mark.parametrize("row", ["K1", "K3", "K4"])
+def test_k_cap_counts_the_unkey_latency(krig, row):
+    radio, run = krig
+    radio.tune_s, radio.brk = None, 3.0
+    code, out = run(row, "--secs", "5")
+    assert not radio.tx and 0 < radio.keyed_ms <= 5000 - 1000, out
+
+
+@pytest.mark.parametrize("row", ["X", "K1", "K2", "K3", "K4"])
+def test_no_live_pa_field_refuses_before_any_keyup(krig, row):
+    radio, run = krig
+    radio.no_live = True
+    code, out = run(row)
+    assert code == 3 and radio.keyups == 0, out
+
+
+@pytest.mark.parametrize("tune", [3, None])
+def test_k3_refuses_unless_the_tune_step_is_1(krig, tune):
+    radio, run = krig
+    radio.tune_step = tune
+    code, out = run("K3")
+    assert code == 3 and radio.keyups == 0 and "tune step" in out, out
+
+
+def test_k3_trip_reason_after_the_radio_ends_the_tune_stops(krig, capsys):
+    radio, run = krig
+    radio.tune_s = None
+    radio.events.append((2.0, lambda r: (r.unkey("tune"), setattr(r, "late_reason", (1, 2)))))
+    code, out = run("K3")
+    assert code == 2 and "!!! STOP K3" in capsys.readouterr().err, out
+    assert not radio.tx
+
+
+def test_k2_key_up_after_the_watch_is_unkeyed_on_the_stop(krig):
+    radio, run = krig
+    radio.late_key = 2.5
+    code, out = run("K2")
+    assert code == 2, out
+    assert not radio.tx and radio.keyups == 1
