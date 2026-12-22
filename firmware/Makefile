@@ -146,7 +146,7 @@ CATDRV_SRC ?= $(dir $(CATG_SRC))../cat/cat_driver.c
 SENDG_LIB = $(sort $(ARN) sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table codec2-host datac-table ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(MKG_T) $(LKG_T) $(CATFG_T) $(CATPG_T) $(TUNGR_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_filtsel build/test_swrsweep build/test_sweepcalc build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(MKG_T) $(LKG_T) $(CATFG_T) $(CATPG_T) $(TUNGR_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_ft817ee build/test_ft817ee_boot build/test_ft817ee_uhsdr build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_filtsel build/test_swrsweep build/test_sweepcalc build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -179,6 +179,9 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	./build/test_oproto
 	./build/test_dmr
 	./build/test_menuwalk
+	./build/test_ft817ee
+	./build/test_ft817ee_boot
+	./build/test_ft817ee_uhsdr
 	./build/test_rtsrule
 	./build/test_cwprac
 	./build/test_lights
@@ -414,6 +417,17 @@ build/test_sweepcalc: $(SWC) test/test_sweepcalc.c | build
 
 build/test_menuwalk: menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c test/test_menuwalk.c | build
 	$(CC) $(CFLAGS) -Imenuwalk -o $@ $^
+
+# ft817-ee-guard: UHSDR's FT-817 EEPROM read and write cases, cut from cat_driver.c, in the PMR-171 image, the boot
+# test image and UHSDR's own build
+build/ft817ee_cases.c: $(CATDRV_SRC) | build
+	awk '/case FT817_EEPROM_READ:/{p=1} /case FT817_READ_TX_STATE:/{exit} p' $(CATDRV_SRC) > $@
+build/test_ft817ee: test/test_ft817ee.c build/ft817ee_cases.c | build
+	$(CC) $(CFLAGS) -DPMR171_BOARD -DPMR171_CAT -DFT817EE='"$(abspath build/ft817ee_cases.c)"' test/test_ft817ee.c -o $@
+build/test_ft817ee_boot: test/test_ft817ee.c build/ft817ee_cases.c | build
+	$(CC) $(CFLAGS) -DPMR171_BOARD -DFT817EE='"$(abspath build/ft817ee_cases.c)"' test/test_ft817ee.c -o $@
+build/test_ft817ee_uhsdr: test/test_ft817ee.c build/ft817ee_cases.c | build
+	$(CC) $(CFLAGS) -DFT817EE='"$(abspath build/ft817ee_cases.c)"' test/test_ft817ee.c -o $@
 
 build/test_fwupdate: fwupdate/fwupdate.c test/test_fwupdate.c | build
 	$(CC) $(CFLAGS) -o $@ fwupdate/fwupdate.c test/test_fwupdate.c

@@ -96,6 +96,13 @@ int mw_action_step(struct mw_arm *a, unsigned row, int port, int steps, bool tx_
 const char *mw_action_text(unsigned row);   /* the question, at most 32 characters; "" for another row */
 /* SET_TEXT on a row: 0, MW_ERR_BAD (not a text row, or longer than 32) or MW_ERR_BUSY. */
 int mw_row_text(unsigned row, bool tx_busy, unsigned n);
+/* ft817-ee-guard: UHSDR's FT-817 EEPROM write above 0x7FFF (a store slot and a 16-bit value) on this model. Only a
+ * slot with a number, list or on/off row is written, and only as SET_VALUE writes it: mw_row_value's range, then
+ * set(row, v), the row's own set (the TX policy's refusals, UHSDR's side effects). 0 when set took it; else nonzero
+ * and nothing written: keyed or a PTT asked for (any row), a slot with no row on this model (calibration, the power
+ * tables and factors, the tuner's tunes), an action, info or text row, a range wider than 16 bits, or set's no. */
+typedef int (*mw_ee_set_fn)(unsigned row, int32_t v);
+int mw_ee_write(unsigned model, uint16_t slot, uint16_t raw, bool keyed, mw_ee_set_fn set);
 
 /* mode-row-push part 2: a row one link changed (SET_VALUE, SET_STEP, SET_TEXT) is pushed to every other link, as a
  * change made on the radio is; the link that asked learns it from its reply. The rows owed, oldest first. */

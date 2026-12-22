@@ -232,6 +232,26 @@ int mw_row_steps(unsigned row, bool tx_busy, int steps, int32_t *v)
     return r;
 }
 
+int mw_ee_write(unsigned model, uint16_t slot, uint16_t raw, bool keyed, mw_ee_set_fn set)
+{
+    if (keyed)
+        return MW_ERR_BUSY;
+    if (slot >= ST_KEY_NONE)                    /* ST_KEY_NONE + n: a row with no store slot */
+        return MW_ERR_BAD;
+    for (unsigned i = 0; i < ST_ROWS; i++)
+    {
+        const st_entry_t *r = &st_table[i];
+        if (r->key != slot || !(r->models & model))
+            continue;
+        if (r->lo < INT16_MIN || r->hi > (int32_t)UINT16_MAX)
+            return MW_ERR_BAD;
+        int32_t v = r->lo < 0 ? (int32_t)(int16_t)raw : (int32_t)raw;   /* a signed row is stored as int16 */
+        const int x = mw_row_value(i, keyed, &v);
+        return x ? x : set(i, v);
+    }
+    return MW_ERR_BAD;
+}
+
 int mw_action_step(struct mw_arm *a, unsigned row, int port, int steps, bool tx_busy, uint32_t now_ms)
 {
     const bool asked = a->on && a->row == row && a->port == port && now_ms - a->at_ms <= MW_ARM_MS;

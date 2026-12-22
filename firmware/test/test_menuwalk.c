@@ -447,6 +447,40 @@ static void test_usb_line_gain_src(void)
     }
 }
 
+/* ft817-ee-guard: UHSDR's FT-817 EEPROM write above 0x7FFF, mw_ee_write: only a settings row's own set */
+static int ee_calls, ee_ret;
+static unsigned ee_row;
+static int32_t ee_v;
+static int ee_set(unsigned row, int32_t v) { ee_calls++; ee_row = row; ee_v = v; return ee_ret; }
+static int ee(uint16_t slot, uint16_t raw, bool keyed) { ee_calls = 0; ee_v = -1; return mw_ee_write(ST_M_PMR171, slot, raw, keyed, ee_set); }
+
+static void test_ee(void)
+{
+    const int lock = st_find(169), sleep = st_find(177), cal = st_find(435);
+    CHECK(lock >= 0 && sleep >= 0 && cal >= 0);
+    /* keyed or a PTT asked for: refused, every row, nothing set */
+    CHECK(ee(169, 1, true) == MW_ERR_BUSY && ee_calls == 0);
+    CHECK(ee(177, 5, true) == MW_ERR_BUSY && ee_calls == 0);
+    /* no row: a power factor (EEPROM_BAND0_5W 97), the power table (880), the PA bias (7), a tuner tune (571) */
+    CHECK(ee(97, 50, false) == MW_ERR_BAD && ee_calls == 0);
+    CHECK(ee(880, 0x0814, false) == MW_ERR_BAD && ee_calls == 0);
+    CHECK(ee(7, 0, false) == MW_ERR_BAD && ee_calls == 0);
+    CHECK(ee(571, 0, false) == MW_ERR_BAD && ee_calls == 0);
+    /* the Calibration row is info only; ST_KEY_NONE + n rows (the power table's picker) have no slot */
+    CHECK(ee(435, 1, false) == MW_ERR_BAD && ee_calls == 0);
+    CHECK(st_find(ST_KEY_NONE + 54) >= 0 && ee(ST_KEY_NONE + 54, 3, false) == MW_ERR_BAD && ee_calls == 0);
+    /* TX lock: through the row's own set, the range clamped first, the set's refusal passed back */
+    ee_ret = 0;
+    CHECK(ee(169, 1, false) == 0 && ee_calls == 1 && ee_row == (unsigned)lock && ee_v == 1);
+    CHECK(ee(169, 7, false) == 0 && ee_calls == 1 && ee_row == (unsigned)lock && ee_v == 1);
+    ee_ret = 7;
+    CHECK(ee(169, 0, false) == 7 && ee_calls == 1 && ee_v == 0);
+    ee_ret = 0;
+    /* a user setting in range: Screen sleep 0-15 */
+    CHECK(ee(177, 5, false) == 0 && ee_calls == 1 && ee_row == (unsigned)sleep && ee_v == 5);
+    CHECK(ee(177, 0xFFFF, false) == 0 && ee_v == 15);
+}
+
 int main(void)
 {
     test_usb_line_gain_src();
@@ -508,6 +542,7 @@ int main(void)
 
     CHECK(mw_hash("5", 5) != mw_hash("6", 6) && mw_hash("ON", 1) != mw_hash("ON", 0) && mw_hash("", 0) != 0);
     test_owed();
+    test_ee();
     printf("test_menuwalk: %s\n", fails ? "FAIL" : "ok");
     return fails ? 1 : 0;
 }

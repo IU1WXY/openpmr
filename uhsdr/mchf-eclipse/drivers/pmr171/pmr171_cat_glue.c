@@ -37,6 +37,7 @@
 #include "uhsdr_rtc.h"
 #include "uikeys.h"               /* UK_MENU_*, UK_RX_STEP_HZ */
 #include "settings.h"             /* ST_R_SPEC_SPEED */
+#include "menuwalk.h"             /* mw_ee_write (ft817-ee-guard) */
 #include "pmr171_menu_glue.h"
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_uiapps_glue.h"
@@ -1141,4 +1142,13 @@ void Pmr171Cat_ServiceMid(void)
 void Pmr171Cat_SetSplit(int on)
 {
     glue_set_split(on != 0);
+}
+
+/* ft817-ee-guard: UHSDR's FT-817 EEPROM write above 0x7FFF never writes the store raw. Refused while keyed or with a
+ * PTT asked for on any link (the Settings page's TX rule, the link's tx_busy and the FT-817 driver's own PTT); a
+ * slot with a settings row on this model takes the row's own set with SET_VALUE's range; any other slot is refused. */
+int Pmr171Cat_EeWrite(uint16_t slot, uint16_t value, int cat_ptt)
+{
+    const int keyed = cat_ptt || ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || Pmr171Oproto_PttActive();
+    return mw_ee_write(ST_M_PMR171, slot, value, keyed != 0, Pmr171UiApps_RowSetLink);
 }
