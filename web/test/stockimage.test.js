@@ -76,3 +76,31 @@ test('the shipped list is empty and frozen: every file refused until it is fille
   const r = await K.recognise(A, radio);
   assert.equal(r.ok, false); assert.match(r.why, /doesn't list any stock firmware files yet/);
 });
+
+test('the list\'s own check: KNOWN passes; a bad size, hash, model, name or a hash twice is named', () => {
+  assert.deepEqual(K.checkKnown(K.KNOWN), []);
+  const good = { model: MINE, name: 'x', size: A.length, sha256: hex(A) };
+  assert.deepEqual(K.checkKnown([good]), []);
+  const errs = K.checkKnown([Object.assign({}, good, { size: 7 }), Object.assign({}, good, { size: K.AREA + 1, sha256: hex(B) }),
+    Object.assign({}, good, { sha256: hex(C).toUpperCase() }), Object.assign({}, good, { model: 256, sha256: hex(C) }),
+    Object.assign({}, good, { name: '', sha256: hex(new Uint8Array(9)) }), good, null]);
+  for (const w of ['entry 0: size', 'entry 1: size', 'entry 2: sha256', 'entry 3: model', 'entry 4: name', 'entry 5: sha256 listed twice',
+    'entry 6: size', 'entry 6: sha256', 'entry 6: model', 'entry 6: name']) assert.ok(errs.includes(w), w + ' in ' + errs);
+});
+
+test('match: a listed release in its file, padded, a copy of sectors 1-9 or a whole flash read, for any model; else null', async () => {
+  assert.equal((await K.match(A, { known })).name, 'the test stock 1.0');
+  assert.equal((await K.match(pad32(B), { known })).name, 'the other model\'s test stock');
+  const area = new Uint8Array(K.AREA).fill(0xFF); area.set(C);
+  assert.equal((await K.match(area, { known })).name, 'the test stock 0.9');
+  const dump = new Uint8Array(K.DUMP).fill(0xFF); dump.set(A, I.APP_BASE - I.FLASH);
+  assert.equal((await K.match(dump, { known })).name, 'the test stock 1.0');
+  assert.equal(await K.match(image(SIZE, 4), { known }), null);
+  assert.equal(await K.match(A), null, 'the shipped list is empty');
+  assert.equal(await K.match(A.subarray(0, 100), { known }), null);
+});
+
+test('a file past sector 9 (the size of the V3.7.7 file) is refused with the stick named', async () => {
+  const r = await K.recognise(image(1369200, 5), radio, { known });
+  assert.equal(r.ok, false); assert.match(r.why, /V3\.7\.7/); assert.match(r.why, /USB stick/);
+});

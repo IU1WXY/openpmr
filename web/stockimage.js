@@ -3,7 +3,10 @@
  * The app carries no stock bytes. A file is recognised only by its size and SHA-256 against KNOWN, the maker's releases
  * the app accepts, each for one model; anything else is refused. Three forms are taken: the maker's update file
  * (FW-NEW.bin, raw from 0x08020000), a copy of sectors 1-9 (1,179,648 bytes) and a whole 2 MB flash read (the
- * ST-Link's), cut to sectors 1-9. Every stock file measured ends in sector 9, so the writer's sectors 1-9 hold it. */
+ * ST-Link's), cut to sectors 1-9. Of the maker's files measured, PMR-171 V3.7.6, the stick file of an early unit,
+ * TBR-119 and Q900 end in sector 9 and fit the writer's sectors 1-9; PMR-171 V3.7.7 (1,369,200 bytes) reaches sector
+ * 11 and is refused here, by checkImage and by the writer: the USB stick writes it. match() is asked by every write
+ * path (serial-update.js, dfu-flow.js, dfu-ui.js's own file), so a listed stock image goes only through the stock path. */
 (function (root) {
   'use strict';
   const I = root.PmrImage || require('./fwimage.js');
@@ -37,7 +40,8 @@
     const no = why => ({ ok: false, form: r.form, why });
     if (!b.length) return no('The file is empty. Nothing was written.');
     if (r.form === 'big') return no('The file is ' + b.length + ' bytes: more than sectors 1-9 hold, and not a whole ' +
-      '2 MB flash read, so it isn\'t a stock firmware file. Nothing was written.');
+      '2 MB flash read, so the radio\'s writer can\'t take it (the stock V3.7.7 file is one of these). Nothing was ' +
+      'written. The USB stick writes it (FW-NEW.bin, see the install guide).');
     if (!radio || typeof radio.model !== 'number') return no('Connect the radio first: the page needs to know its model.');
     if (!known.length) return no('This app doesn\'t list any stock firmware files yet, so it can\'t check this one. ' +
       'Nothing was written. The USB stick still works (FW-NEW.bin, see the install guide).');
@@ -61,7 +65,31 @@
       'maker\'s update file for this model, or the USB stick (FW-NEW.bin, see the install guide).');
   }
 
-  const api = { DUMP, AREA, NOT_STATED, KNOWN, region, recognise, sha256hex };
+  // the KNOWN entry (any model) whose bytes a file holds from its start, or null
+  async function match(bytes, opts) {
+    const known = (opts && opts.known) || KNOWN, b = region(bytes).bytes;
+    for (const k of known) {
+      if (!k || !Number.isInteger(k.size) || k.size <= 0 || k.size > b.length) continue;
+      if (await sha256hex(b.subarray(0, k.size)) === String(k.sha256).toLowerCase()) return k;
+    }
+    return null;
+  }
+  // the list's own check, for whoever fills it: a size of 8 to 1,179,648 bytes, 64 lowercase hex digits, a u8 model,
+  // a name, no hash twice. [] when it passes.
+  function checkKnown(list) {
+    const errs = [], seen = new Set();
+    (list || []).forEach((k, i) => {
+      const at = 'entry ' + i + ': ';
+      if (!k || !Number.isInteger(k.size) || k.size < 8 || k.size > AREA) errs.push(at + 'size');
+      if (!k || typeof k.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(k.sha256)) errs.push(at + 'sha256');
+      else if (seen.has(k.sha256)) errs.push(at + 'sha256 listed twice'); else seen.add(k.sha256);
+      if (!k || !Number.isInteger(k.model) || k.model < 0 || k.model > 255) errs.push(at + 'model');
+      if (!k || typeof k.name !== 'string' || !k.name) errs.push(at + 'name');
+    });
+    return errs;
+  }
+
+  const api = { DUMP, AREA, NOT_STATED, KNOWN, region, recognise, match, checkKnown, sha256hex };
   root.PmrStock = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

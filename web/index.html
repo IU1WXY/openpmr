@@ -1003,7 +1003,7 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
     </div>
     <details id="upd-stock">
       <summary>Go back to the stock firmware</summary>
-      <p class="hint">Pick the maker's update file for this radio (FW-NEW.bin), or a whole 2 MB flash read made with an ST-Link. The page writes it only if it knows the file as the stock firmware for this model. Back up first (step 1): that backup is OpenPMR as it is now.</p>
+      <p class="hint">Pick the maker's update file for this radio (FW-NEW.bin), or a whole 2 MB flash read made with an ST-Link. The page writes it only if it knows the file as the stock firmware for this model. Back up first (step 1): that backup is OpenPMR as it is now. A file that reaches past sector 9, such as the PMR-171 V3.7.7 file, can't be written this way: use the USB stick. Only this button writes a stock file the page knows; other ways refuse it.</p>
       <p><input id="upd-stock-file" type="file" accept=".bin"></p>
       <p id="upd-stock-why" role="status" aria-live="polite"></p>
       <p><button id="upd-stock-write" type="button" disabled>Write the stock firmware</button></p>
