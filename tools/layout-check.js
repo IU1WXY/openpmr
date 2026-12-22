@@ -119,6 +119,47 @@ const KEYED = `(() => {
     return new Promise(r => setTimeout(r, 50));
   }).then(() => { if (s.classList.contains('tx')) out.push('strip still marked keyed'); return out; });
 })()`;
+// dash-menu: off a phone, 'open' opens the menu with Menu and measures it (under the bar, inside the screen, 12 tiles,
+// Hold to transmit uncovered); 'keys' checks Esc, F9, 1, Esc back to Radio, ], a digit into the dial, and a page under
+// the bar with no strip. Each key is a keydown on the page; nothing is sent to the radio.
+const MENU = step => `(() => {
+  const out = [], m = document.getElementById('menu'), b = document.getElementById('ptt'), bar = document.getElementById('dash');
+  const key = k => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+  const later = () => new Promise(r => setTimeout(r, 120)), at = () => location.hash;
+  if ('${step}' === 'open') {
+    document.getElementById('dash-menu').click();
+    if (m.hidden) return ['Menu did not open'];
+    const r = m.getBoundingClientRect(), d = bar.getBoundingClientRect(), p = b.getBoundingClientRect();
+    if (r.top < d.bottom - 0.5) out.push('menu starts inside the bar');
+    if (r.bottom > innerHeight + 0.5 || r.left < -0.5 || r.right > innerWidth + 0.5) out.push('menu past the screen');
+    const n = [...m.querySelectorAll('.menu-tile')].filter(t => t.getClientRects().length).length;
+    if (n !== 12) out.push(n + ' tiles shown');
+    const e = document.elementFromPoint((p.left + p.right) / 2, (p.top + p.bottom) / 2);
+    if (!e || !(e === b || b.contains(e))) out.push('Hold to transmit covered');
+    return out;
+  }
+  key('Escape'); if (!m.hidden) out.push('Esc did not close the menu');
+  key('F9'); if (m.hidden) out.push('F9 did not open the menu');
+  key('1'); if (!m.hidden || at() !== '#digital/ft8') out.push('1 did not open FT8 and FT4: ' + at());
+  return later().then(() => {
+    key('Escape'); return later();
+  }).then(() => {
+    if (at() !== '#operate/receive') out.push('Esc did not go back to Radio: ' + at());
+    key(']'); return later();
+  }).then(() => {
+    if (at() !== '#digital/ft8') out.push('] did not step to FT8: ' + at());
+    location.hash = '#operate/receive'; return later();
+  }).then(() => {
+    key('7'); const f = document.getElementById('freq');
+    if (document.activeElement !== f || f.value !== '7') out.push('7 did not type into the dial');
+    f.blur(); location.hash = '#settings/radio'; return later();
+  }).then(() => {
+    const s = document.getElementById('strip'), c = document.querySelector('.col').getBoundingClientRect();
+    if (s.getClientRects().length) out.push('a page keeps the strip');
+    if (Math.abs(c.top - bar.getBoundingClientRect().bottom) > 1) out.push('a page does not start under the bar');
+    location.hash = '#operate/receive'; return later();
+  }).then(() => out);
+})()`;
 // A phone's sheet: 'open' opens it and measures it; 'close' checks Esc, Esc while keyed, and a tap outside.
 const SHEET = (n, step) => `(() => {
   const out = [], sh = document.getElementById('sheet-${n}'), s = document.getElementById('strip'), b = document.getElementById('ptt');
@@ -130,8 +171,13 @@ const SHEET = (n, step) => `(() => {
     open();
     if (!isOpen()) return ['did not open'];
     const r = sh.getBoundingClientRect(), t = s.getBoundingClientRect(), p = b.getBoundingClientRect();
-    if (r.bottom > t.top + 0.5) out.push('ends ' + Math.round(r.bottom - t.top) + ' px into the strip');
-    if (r.top < 0) out.push('starts above the screen (' + Math.round(r.top) + ')');
+    if (innerWidth > 640) {   // dash-menu: off a phone the sheet is a popup under the strip, inside the screen
+      if (r.top < t.bottom - 0.5) out.push('starts ' + Math.round(t.bottom - r.top) + ' px into the strip');
+      if (r.bottom > innerHeight + 0.5 || r.left < -0.5 || r.right > innerWidth + 0.5) out.push('past the screen');
+    } else {
+      if (r.bottom > t.top + 0.5) out.push('ends ' + Math.round(r.bottom - t.top) + ' px into the strip');
+      if (r.top < 0) out.push('starts above the screen (' + Math.round(r.top) + ')');
+    }
     const e = document.elementFromPoint((p.left + p.right) / 2, (p.top + p.bottom) / 2);
     if (!e || !(e === b || b.contains(e))) out.push('Hold to transmit covered');
     return out;
@@ -209,8 +255,15 @@ const SHEET = (n, step) => `(() => {
       if (shots) await shot(`${prefix}-${w}-${text}-${theme}-${(view || 'page').replace('/', '-')}.png`);
     }
     const tag = `${w}x${h} ${text}px ${theme}`;
+    await evaluate(`location.hash = '#operate/receive'`); await wait(200);   // dash-menu: the last view, Encryption keys, is a page with no strip
     for (const f of (await evaluate(KEYED)).value || ['keyed measure failed']) fails.push(tag + ' keyed: ' + f);
-    if (phone) for (const n of ['freq', 'mode', 'filter', 'power']) {
+    if (!phone) {
+      for (const f of (await evaluate(MENU('open'))).value || ['menu measure failed']) fails.push(tag + ' menu: ' + f);
+      if (touch && theme === 'light') for (const f of (await evaluate(TARGETS)).value || ['targets measure failed']) fails.push(tag + ' menu: ' + f);
+      if (shots) await shot(`${prefix}-${w}-${text}-${theme}-menu.png`);
+      for (const f of (await evaluate(MENU('keys'))).value || ['menu measure failed']) fails.push(tag + ' menu: ' + f);
+    }
+    for (const n of ['freq', 'mode', 'filter', 'power']) {   // dash-menu: off a phone the sheets are popups under the strip
       for (const f of (await evaluate(SHEET(n, 'open'))).value || ['sheet measure failed']) fails.push(tag + ' sheet ' + n + ': ' + f);
       if (shots) await shot(`${prefix}-${w}-${text}-${theme}-sheet-${n}.png`);
       for (const f of (await evaluate(SHEET(n, 'close'))).value || ['sheet measure failed']) fails.push(tag + ' sheet ' + n + ': ' + f);
