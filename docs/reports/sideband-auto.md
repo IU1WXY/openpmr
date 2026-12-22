@@ -48,8 +48,16 @@ Branch `sideband-auto` from master 642cfbdf. The owner, 21 Dec 2026: "Set the si
 - Firmware build: not run (left to the coordinator).
 - Radio rows for the coordinator: (4) SSTV on 14.230 MHz, type 3.845 MHz: LSB; back to 14.230: USB; (5) FT8 on 20 m, VFO B on 20 m left in LSB, swap: FT8 on USB; (6) a channel stored as USB at 7 MHz with the LSB/USB auto-select on: recalled on USB.
 
+## 6. Round 2 (review-239 round 2: Aram's changes requested, 22 Dec 2026)
+- The restart path (30bb6a7e): `sb_auto` starts at none after a restart and `Pmr171ModeKey_SbLoad` re-armed only DIGI, so SSTV left on LSB below 10 MHz was noted as a pick at the first `Pmr171ModeKey_Now`. `SbLoad` now puts a mode that keeps its side in the demod (FT8, FT4, JS8, WSPR, Olivia, NavTex, DSC, Feld Hell, SSTV, WeFax) on the saved pick, else the table's side at the dial loaded, through `Pmr171ModeKey_SideAt`, which re-arms `sb_auto`; DIGI kinds as before (`DigiStart`). Voice SSB, CW, AM and FM: untouched. New `heard()` is `Now`'s mode lookup without the noting.
+- Default chosen: with no pick saved and the demod on the other side (an older image's start), the restart moves it to the table's side, as `DigiStart` does for DIGI and the MODE key's start does, instead of keeping it and noting it as a pick.
+- Test (test_modekey_glue, 2f2d623d): each of the 14 auto modes at 3.6, 3.845, 7.1, 14.1 and 21.1 MHz, with no pick on the table's side, no pick on the other side, and LSB picked and saved; then voice LSB on 20 m left alone. On 2f2d623d (the code of 4df27113): 100 failed, every demod-kind mode in the two no-pick cases. On 30bb6a7e: 0 failed.
+- Tests on 30bb6a7e: test_modekey_glue ok (0 failed), test_modeset_glue ok (0 failed), test_uikeys 11124 checks 0 failed, test_uikeys_rxonly 11124 checks 0 failed, test_catmode 1680 pairs 64751 checks 0 failed, test_catfreq_glue ok.
+- Voice SSB in #239 (read from the code, not changed): a band change (band keys, band list) brings back the side last used on that band, from UHSDR's band memory, and the table's side on a band never used. A frequency jump to another band (keypad, CAT, the app's STATE_SET) and a restart keep the side in use, and leaving the new band saves that side in its band memory. A hand pick holds on its band until picked again. See question 2.
+- Radio row for the coordinator: (7) SSTV on 3.7 MHz (LSB, no pick), restart: SSTV on LSB; band key to 20 m: USB; back to 80 m: LSB.
+
 ## Next
-- Build `firmware-pmr171` on the branch head (rc, warnings, layout, text/data/bss), then the radio rows above and in 5, then the owner's answer to question 1.
+- The radio rows in 4, 5 and 6, then the owner's answers to questions 1 and 2.
 
 ## Not done, out of date
 - `pmr171_uikeys_glue.h:55`'s comment still says "LSB below 10 MHz, USB above" (60 m left out); the decoder rows' side column duplicates the table for their dials (`d.sb` is now used only for FM and the 3 kHz LSB shift).
@@ -58,3 +66,4 @@ Branch `sideband-auto` from master 642cfbdf. The owner, 21 Dec 2026: "Set the si
 
 ## Questions for the owner
 1. Should RTTY start on LSB on every band? Recommend no (USB stays) until you name the side you use: no source I could fetch settles it. In this firmware mark is the higher RF tone on either side (sideband-free round 4), so only where the signal sits against the dial changes. With no answer, RTTY stays on USB; a yes is one row in `uk_sb_rows`.
+2. Should voice SSB go to the recommended side for the band on every band change and frequency jump, with a hand pick of LSB or USB holding until the band changes? Recommend yes: it follows "Set the side band automatically for the default or recommended side band for each band and mode" and keeps "the ability to change the sideband". Today a pick stays with its band for good, and a jump carries the side across bands. With no answer, voice SSB stays as it is.
