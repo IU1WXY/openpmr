@@ -89,11 +89,17 @@ static void UiDriver_DisplayPowerLevel(void) { if (ts.tx_power_factor > seen_max
 static void UiDriver_DisplayBand(const BandInfo *b) { (void)b; band_draws++; }
 /* band-drive-2: txprotect's hold on the lowest level for a hot PA (the last tick's power_min) */
 static bool txpr_held;
-static int Pmr171TxProtect_LevelHeld(void) { return txpr_held; }
 static int hold_starts;          /* band-drive-3: held calls that handed txprotect the user's level */
 static uint8_t hold_from;        /*   and that level */
 static void Pmr171TxProtect_HoldStart(void) { hold_starts++; hold_from = ts.power_level; }
 static uint8_t RadioManagement_PowerLevelMin(void) { return (uint8_t)(RadioManagement_PowerLevels()->count - 1u); }
+/* pa-derate: the held value is a level (the glue's level_cap: the lowest level allowed, 0 none), not a flag; a hold for
+ * a hot PA is the lowest level, a step cap the cap's level (step s is level 25 - s) */
+static uint8_t txpr_cap_level;   /* a step cap's level, 0 none; txpr_held wins */
+static int Pmr171TxProtect_LevelHeld(void)
+{
+    return txpr_held ? (int)RadioManagement_PowerLevelMin() : (int)txpr_cap_level;
+}
 /* ui_driver.c's, by change_and_wrap_uint: past max back to min */
 static void incr_wrap_uint8(volatile uint8_t *p, uint8_t min, uint8_t max) { *p = *p >= max ? min : (uint8_t)(*p + 1u); }
 bool RadioManagement_SetPowerLevel(const BandInfo *band, power_level_t power_level);   /* SetPowerStep comes first */
@@ -230,6 +236,13 @@ int main(void)
     txpr_held = false;
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - 12));
     CHECK(ts.power_level == PMR171_POWER_STEPS - 12 && NEAR(ts.tx_power_factor, 0.192f));
+    /* 17b. pa-derate: a step cap of 10 (level 15) held keyed: a raise to step 20 gets step 10, a lowering to 5 stands */
+    txpr_cap_level = (uint8_t)(PMR171_POWER_STEPS - 10);
+    RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - 20));
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 10);
+    RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - 5));
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 5);
+    txpr_cap_level = 0;
 
     /* 18. band-drive-3 (review-281b): unkeyed the hold never applies, flag up or not (up while a key-up would be
      * held, or still the last keyed tick's until the next tick): a level set in RX is the one asked */
