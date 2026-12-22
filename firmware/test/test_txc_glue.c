@@ -485,7 +485,7 @@ int main(void)
                 nev = 0;
                 const unsigned ref = Pmr171TxCarrier_Refused(hz10[h]);
                 const int key = Pmr171TxCarrier_Key(hz10[h]);
-                for (unsigned i = 0; i < 50u; i++) Pmr171TxCarrier_Reading(0.01f);
+                for (unsigned i = 0; i < 50u; i++) Pmr171TxCarrier_Reading(0.01f, 0.01f);
                 int d36 = -1;
                 for (unsigned v = 0xFF90u; v <= 0xFF97u && d36 < 0; v++) d36 = find(EV_BK, 0x36, v, 0);
                 CHECK(ref == 0u && key == 0 && nev > 0 && !txc_fmpl_on && d36 < 0,
