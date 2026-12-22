@@ -31,11 +31,16 @@ Branch `pa-record-2` off master 9dbee000, worktree `~/Work/pmr171-wt/pa-record-2
 - `tools/steptable.py` is not on master; it comes with #94 (8a2e639e, approved at that head). It reads 14 words and takes only TXL2 and TXL3 magics, so a TXL4 image's record reads as "not read" there. Not changed yet.
 - #66's head moved during the job (203f59ae, then 145b00eb).
 
+## Round 2 (draft PR #317; the coordinator's carry-on)
+
+- dce6c165: merged #66's head 145b00eb (approved by Aram at that head; it holds all ten conflicting members, #163 to #214, checked with `merge-base --is-ancestor`). One conflict, `Pmr171Meters_Tick`: kept #163's `Pmr171Meters_ReadCount` and the `reads_seen` supply feed. Git placed `bat_last`/`bat_reads` below #163's failed-read return in `meters_feed_adc1` on its own.
+- f0c7faa2: merged #94's head 8a2e639e (approved at that head), clean.
+- 6ecf16fe: `steptable.py` `TXL_MAGICS` takes TXL4. `test_meters` checks that a failed pair (a failed battery read, or a good one beside a failed NTC read) doesn't reach `bat_last`/`bat_reads`. Changed on purpose: `test_link.py`'s not-read case listed TXL4; it now reads TXL4 like TXL2/TXL3, and the not-read list has TXL5 in its place.
+- Merge-tree of 6ecf16fe: clean against base 3155ab50 and every chain member listed above.
+- Tests on 6ecf16fe: test_meters, test_meters_glue, test_eepromcal, test_txcarrier, test_txprotect, test_rtsrule, test_tune_glue all 0 failures; test_link.py `-k txlast` 9 passed; test_run.py `-k 'txlast or tx_row or txrow or diag'` 58 passed.
+- Firmware build queued after this report's commit: `fw pa-record-2 test_meters test_meters_glue test_txprotect`. Not run by this job.
+
 ## Next
 
-1. In this worktree: `git merge dbf7312a` (#163). Resolve `Pmr171Meters_Tick`: keep #163's `Pmr171Meters_ReadCount` in `meters_tick`, and #71's `reads_seen` feed. In `meters_feed_adc1`, move `m->bat_last = bat_count; m->bat_reads++;` below #163's `fail` return, so a failed read (`METERS_READ_FAILED`) never reaches the supply record; add a test of that in `test_txlast_supply`. Rerun merge-tree against #166 to #66.
-2. Merge #94's approved head 8a2e639e and add 0x54584C34 to `TXL_MAGICS` in `tools/swd/steptable.py`; run test_link.py's steptable tests.
-3. Rerun the six host tests and test_run.py's record tests; then queue: `fw pa-record-2 test_meters test_txprotect` in `~/.cache/tmp/coord-dry/builds-queue.txt`.
-4. Not in this job: `txrows.py` could stop a row on the keyed low under 11.5 V (the coordinator's TX rule); not asked, not done.
-
-Draft PR and the comment on #71: see the hand-back.
+1. The build queue's result for pa-record-2; then the coordinator's merge check.
+2. Not in this job: `txrows.py` could stop a row on the keyed low under 11.5 V (the coordinator's TX rule); not asked, not done.
