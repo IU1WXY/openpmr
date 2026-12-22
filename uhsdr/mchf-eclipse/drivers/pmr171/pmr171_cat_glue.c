@@ -472,7 +472,8 @@ static void glue_cal_set(uint8_t id, int32_t v)
  * rest without a line here have no UHSDR mapping yet and are ignored, the way the
  * dispatcher ignores an unsupported command. 0x0F (mic) and 0x10 stay as before;
  * 0x2A (UHSDR has no XIT) sets nothing. 0x23 is wired (CAT_REF_LEVEL below); 0x24 sets
- * the scope speed through the Settings row (31 - d0; d0 31 is off, which reads back 0). */
+ * the scope speed through the Settings row (31 - d0; d0 31 is off; what byte 16 of
+ * 0x2E reads back for off is set where that byte is filled, below). */
 /* The spectrum source, for CAT 0x39 and the open protocol's push (any rate:
  * it copies the current frame, never waits for a new one).  At magnify 0 the
  * 48 kHz span is rotated so the carrier sits in the middle and the DC bin (the
