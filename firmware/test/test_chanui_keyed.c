@@ -1133,6 +1133,17 @@ static void k_swap_scan(void)   /* review-260j R3a: a swap refused in a scan fro
     CHECK(n_swap == s && !is_vfo_b());
     own_kept = 0; cui_note = NULL;
 }
+static void k_swap_pend(void)   /* recall-keyed-16: a swap asked while one waits, with no request and no scan: refused */
+{
+    setup2(false); ts.vfo_mem_mode = 0; cui_note = NULL;
+    swap_pend = AB_SWAP;                                            /* set here: the glue's own path keeps want.set with it */
+    CHECK(!Pmr171ChanUi_KeyUpWait() && !own_kept && cui.on == CHANUI_ON_NONE);
+    const unsigned s = n_swap;
+    UiAction_ToggleVfoAB();
+    CHECK(n_swap == s && !is_vfo_b() && swap_pend == AB_SWAP && cui_note && !strcmp(cui_note, "A/B: wait"));
+    tick();                                                         /* the waiting swap, once */
+    CHECK(n_swap == s + 1u && is_vfo_b() && swap_pend == 0);
+}
 static void k_own_loops(void)   /* review-260i 5: own_mode's two path loops, each on its own */
 {
     setup2(false);
@@ -1229,6 +1240,7 @@ int main(void)
     run("review-260j R3b: a refused or dropped swap or A=B says so", k_ab_notes);
     run("review-260j R2b: HERE puts the I/Q conversion back", k_here_iq);
     run("review-260j R3a: a swap refused in a scan and with own_kept", k_swap_scan);
+    run("recall-keyed-16: a swap refused while one waits", k_swap_pend);
 #endif
     printf("test_chanui_keyed: %d failed\n", total);
     return total != 0;
