@@ -82,7 +82,8 @@ TEST_CODE, TEST_LOAD, LOCKUP_PC = 0x24070000, 0x00200000, 0xEFFFFFFE
 HB_ADDR, HB_WORDS = 0x20000000, 11
 DHCSR, DWT_PCSR = 0xE000EDF0, 0xE000101C   # read only, never halting: the core's state, a PC sample
 HB_CORE = (["mdw 0x%08x" % DHCSR] + ["mdw 0x%08x" % DWT_PCSR] * 3)
-EXCEPTIONS = {2: "NMI", 3: "HardFault", 4: "MemManage", 5: "BusFault", 6: "UsageFault"}
+EXCEPTIONS = {2: "NMI", 3: "HardFault", 4: "MemManage", 5: "BusFault", 6: "UsageFault",
+              15: "SysTick: the stall guard, a keyed main loop held up (issue #152)"}
 HB_MAGIC, HB_FAULT = 0x31373150, 0xFA17FA17
 STAGES = {1: "power hold", 2: "clocks", 3: "pins", 4: "SPI2",
           5: "panel started", 6: "looping",
@@ -3966,9 +3967,9 @@ def main(argv=None):
 
 def row_main(argv):
     av = argv
-    if av[:1] == ["tx-row"]:        # one call per TX radio row (docs/device-runs.md, TX rows): tools/swd/txrows.py
+    if av[:1] in (["tx-row"], ["tune-compare"]):        # one call per TX radio row (docs/device-runs.md, TX rows): tools/swd/txrows.py; tune-compare: tunecompare.py
         spec = importlib.util.spec_from_file_location("pmr171_txrows", os.path.join(os.path.dirname(
-            os.path.abspath(__file__)), "txrows.py"))
+            os.path.abspath(__file__)), "txrows.py" if av[0] == "tx-row" else "tunecompare.py"))
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
         return m.main(av[1:])
