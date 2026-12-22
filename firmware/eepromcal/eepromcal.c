@@ -590,7 +590,7 @@ uint8_t eepromcal_hfp_sdiv(uint8_t range)
 
 uint8_t eepromcal_hfp_stepmax(uint8_t range)
 {
-    return range == 0u ? EEPROMCAL_POWER_STEPS : range == 1u ? 12u : 0u;   /* 12 / 25 < 10 / 20 */
+    return range <= 1u ? EEPROMCAL_POWER_STEPS : 0u;   /* range-1-hold: range 1 to 25 too, the stock's S1 to 10 of /10 */
 }
 
 int eepromcal_power_steps(uint8_t model)
@@ -607,15 +607,66 @@ uint8_t eepromcal_hfp_step(uint8_t step, uint8_t range)
     return step < 1u ? 1u : step > top ? top : step;
 }
 
+/* steps-30-fix (L2): the steps by model and variant, first match wins. The PMR-171's A 2 rule (row / 100 x 0.55
+ * x step / 25, capped at 0.55) goes on to 30; A 0 and 1 take the row alone and A 3 and up B's columns, which end
+ * at the stock's 25. The Q900 (model 0): not known, so at the stock top. The TBR-119: its model id is not known
+ * (RFP_SU_MODEL_NOT_KNOWN), so no row: the family's, at the stock top. These are reached by the saved model of
+ * a radio run at its own risk (rfp_board_steps_model, steps-30-fix-3): its tables are the PMR-171's row, model 6,
+ * but its steps are its saved model's, so every saved model but 6 stays at 25. */
+static const eepromcal_steps_t steps_rows[] = {
+    { EEPROMCAL_MODEL_PMR171, 2u, EEPROMCAL_POWER_STEPS, EEPROMCAL_STEPS_TOP },
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_POWER_STEPS, EEPROMCAL_POWER_STEPS },
+    { 0u, EEPROMCAL_ANY_VARIANT, EEPROMCAL_POWER_STEPS, EEPROMCAL_POWER_STEPS },   /* Q900: not known */
+};
+static const eepromcal_steps_t steps_family = { EEPROMCAL_MODEL_NONE, EEPROMCAL_ANY_VARIANT,
+                                                EEPROMCAL_POWER_STEPS, EEPROMCAL_POWER_STEPS };
+
+const eepromcal_steps_t *eepromcal_steps(uint8_t model, uint8_t variant)
+{
+    for (size_t i = 0; i < sizeof steps_rows / sizeof steps_rows[0]; i++)
+        if (steps_rows[i].model == model
+                && (steps_rows[i].variant == EEPROMCAL_ANY_VARIANT || steps_rows[i].variant == variant))
+            return &steps_rows[i];
+    return &steps_family;
+}
+
+uint8_t eepromcal_step_top(uint8_t model, uint8_t variant, int fm)
+{
+    const eepromcal_steps_t *r = eepromcal_steps(model, variant);
+    return fm ? r->stock : r->top;
+}
+
+uint8_t eepromcal_hfp_top(uint8_t model, uint8_t range, uint8_t variant)
+{
+    if (eepromcal_hfp_stepmax(range) == 0u)
+        return 0u;
+    return eepromcal_steps(model, variant)->top;
+}
+
+uint8_t eepromcal_hfp_step_v(uint8_t step, uint8_t model, uint8_t range, uint8_t variant)
+{
+    const uint8_t top = eepromcal_hfp_top(model, range, variant);
+    if (top == 0u)
+        return 0u;
+    return step < 1u ? 1u : step > top ? top : step;
+}
+
+uint8_t eepromcal_step_in_effect(uint8_t step, uint8_t model, uint8_t range, uint8_t variant, int fm)
+{
+    const uint8_t s = eepromcal_hfp_step_v(step, model, range, variant);
+    const uint8_t top = eepromcal_step_top(model, variant, fm);   /* FM: the stock's top */
+    return s > top ? top : s;
+}
+
 int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t band_index,
                          uint8_t range, uint8_t s, float *f)
 {
-    const uint8_t top = eepromcal_hfp_stepmax(range);
-    if (!t || !f || !hfp_traced(model, variant) || top == 0u || s == 0u || s > EEPROMCAL_POWER_STEPS
+    const uint8_t top = eepromcal_hfp_top(model, range, variant);   /* steps-30: 30 on A 2, 25 on the others */
+    if (!t || !f || !hfp_traced(model, variant) || top == 0u || s == 0u || s > EEPROMCAL_STEPS_TOP
             || band_index >= EEPROMCAL_HFP_SLOTS)
         return 0;
     if (s > top)
-        s = top;                        /* power-steps: range 1 holds the step at 12 */
+        s = top;                        /* power-steps: never past the range's top */
     float v;
     if (variant <= 2u) {
         const uint16_t r = t->row[band_index];

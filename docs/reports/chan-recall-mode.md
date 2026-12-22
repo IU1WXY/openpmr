@@ -33,9 +33,9 @@ Round 2, Aram's review of 28fff6a3 (fix-98-1, commit 201495d6):
    channel comes up FM and the band comes back in its own mode. A SAM band scan stays SAM while stepping.
 
 ## Defaults chosen
-- A DIGI channel comes up DI-U: the channel record has no DIGI side field (stock CAT modes), and USB is
-  the project's default. Saving DI-L to a channel still stores plain DIGI; a side field would need a
-  record format change (not done).
+- A DIGI channel (the record holds no side): from another mode, plain DIGI's own pick (master's sb-digi,
+  `Pmr171ModeKey_DigiStart`, USB when none is saved); with RTTY, PSK or plain DIGI on, the side in use is kept.
+  Round 2 made plain DIGI always USB; the carry (below) takes sb-digi.
 - Mode skips (AM, CW, DIGI, FM off for the mode key) no longer stop a recall: the saved mode wins.
 
 ## Tests
@@ -56,23 +56,18 @@ case 2 and case 3 checks fail (the scan filter checks don't build there: the fun
 No full host suite run (the merge-check queue runs it).
 
 ## test.11
-Yes: test.11 has the same fault. The fork's tag `v1.0-beta1-test.11` (eaf48bce4, in the old fork repository)
-has `recall()` calling `set_cat_mode()` before `df.tune_new`, and `set_mode()` asking
-`RadioManagement_IsApplicableDemodMode()`. For the known-bugs list.
+test.11 (`v1.0-beta1-test.11`, eaf48bce4) has the same fault: for the known-bugs list.
 
-## Firmware build
-`tools/build-uhsdr.sh firmware-pmr171`:
-- e2f2b81d (read from the job's log by the coordinator): firmware-pmr171 rc=0 161s warnings=36
-  errors=0; layout: bank 1 807140 B used, 110364 B free.
-- 201495d6 (fix-98-1): firmware-pmr171 rc=0 246s warnings=36 errors=0; layout: bank 1 807308 B
-  used, 110196 B free (168 B more used than e2f2b81d); bool order check 0 failing.
+## Carry, 22 Dec 2026 (#315 folded in)
+Rule kept: #98's `set_mode_sides`. #315's `cat_mode_applies` (CAT 0x0A and the link) applies LSB, USB and AM always, FM with the I/Q shift, and CW, DIGI and SAM only when `RadioManagement_IsApplicableDemodMode` allows; for CW and DIGI that is the Mode key's skip list (`demod_mode_disable`, set from the virtual keyboard), so a CW or DIGI channel would stay in the old mode while the user hides that mode from the Mode key, though the radio runs it. #98's rule refuses only FM without the I/Q shift (an FM, WFM, packet or DMR channel, refused whole before the dial moves) and sets every other mode and side exactly.
+Merges (merge commits, on base 3155ab50): #98 at 807dcb93 conflicted with master itself (Makefile, glue), with #129 (Makefile) and with #251, #260 and #277 (glue; #277 holds both). Merged #129 18b7a6dc (clean, 72cbc9be), #277 1c22b667 (ee6119e1), then #214 6b2521f6 (f37814ef: the Makefile test line), which conflicted with that head.
+Glue: #260/#277's structure kept (`apply_named`, `recall_body`, `own_mode`, `vfo_own`, `scan_retune`); #98's `saved`, `save_vfo`, `restore_vfo` and `recall()` dropped (`vfo_own` keeps `digi_lsb` and the DIGI codec). `set_mode()` goes through `set_mode_sides`, so `own_mode()` sets the VFO's side exactly. `recall_body` sets the frequency before the mode; W_HERE and W_RESTORE keep #277's order (the frequency after the mode, for the CW shift). `apply_named` refuses an FM channel without the I/Q shift before anything moves (a note, the request cleared). The memory scan and the priority channel use `scan_mem`/`scan_prio`. `scan_retune` and a band look's return (the stop's W_HERE) set the mode when it differs from the radio's (#98 round 2, case 3).
+Tests, host, built and run on the final head: test_modeset_glue ok (0 failed): #315's cases, its CW case reversed (CW and DIGI hidden from the Mode key still apply) and a DIGI case added; 7 of these 9 checks fail on master's glue (FM, AM, LSB, USB, the VFO's FM, CW, DIGI). test_chanrecall_glue ok: ported to `recall_body`, `own_mode` and `scan_retune` (`recall()` and `restore_vfo()` in the test mirror `apply_named`'s W_FULL and W_RESTORE; `Pmr171ModeKey_DigiStart` stubbed as the pick), the plain-DIGI-on case now expects its side kept (sb-digi) and a case into plain DIGI added. test_chanui_keyed 0 failed (`fm_refused` stubbed false there; its "band scan's look" failed until the look's return took the band's mode). test_chanui 0 failed. Not run by a host test: `apply_named`'s refusal branch itself.
+Firmware: earlier rounds 201495d6 rc=0, warnings=36, errors=0. The carry's build is queued with #108's head (its report).
 
-## Not changed (Aram's follow-ups, on master too)
-- UP, DOWN and the knob reach `recall()` in channel mode with no TX check in this file.
-- `save_vfo()` doesn't keep `digital_mode`: an RTTY VFO can come back as plain DIGI.
-- `RadioManagement_SetDemodMode()` can move the dial by the sidetone ("CW Shift Keeps Signal").
-- AM: `set_mode()` sets AM whatever the translation setting; Settings doesn't offer it off in AM.
-- The CW-L check expects `cw_lsb` set; #72 and #97 make CW-L plain CW, so it follows them at merge.
+## Not changed
+- `RadioManagement_SetDemodMode()` can move the dial by the sidetone ("CW Shift Keeps Signal"): #108 sets the dial again.
+- AM ignores the translation setting. CAT 0x0A and the link keep `cat_mode_applies`: there the Mode-key skips still block CW and DIGI.
 
 ## Next
-Aram's re-review of 201495d6; the follow-ups above are for separate jobs.
+Aram's re-review of the new head; the dry run of the chain is in `docs/reports/chan-recall-2.md`.
