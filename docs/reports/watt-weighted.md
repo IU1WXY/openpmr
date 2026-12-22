@@ -53,8 +53,28 @@ No radio. No full host suite (the merge-check queue runs it). No firmware build:
 In call 14 a command held an empty heredoc (`python3 - edit2.py <<'X'`), against the rule for scripted edits; it
 ran nothing and changed nothing.
 
+## Review fixes (watt-weighted-2, 22 Dec 2026; review-txprot.md, local, the #232 part)
+
+- 8bc73dd0 (`txprotect.c`, `.h`, `test_txprotect.c`), R1, R2: the time trip's 2 results over are counted since the time
+  was last 0 (new `swr_dose_n`, `watt_dose_n`), not in a row, for the watt limit and #118's SWR trip alike; 25 in a
+  row stays. Done's "2 results in a row" is out of date. Cap in one function (`dose_add`) for both.
+- Bounds at 50 ms results: SWR 4.0/1.0 by turns on 3 trips at result 39 (1.95 s); 34 W/20 W on 21 W at result 43
+  (2.15 s); one-result key-ups 40 ms apart at SWR 14 or 500 W: the 4th. On aea8a388 none tripped (400 results, 20
+  key-ups). One result over never trips alone; each adds 50 ms x weight (1-8), results under and unkeyed time take
+  off half their time: 500 W spikes once a second, no trip in 50 s; every 500 ms, the 6th trips; a 1.5 x settle
+  result (75 ms) is gone after 150 ms under. R3 cap check: one 240 ms result at 500 W, 1 s under, then 21.5 W: no trip.
+- Changed existing assertions (please review; each trips sooner, none weakened): #103's 24-result key-ups (SWR 3.05,
+  21.5 W) and the post-tune key-up trip at the first result, not the second; `test_swr_floor` "single bad results
+  never trip" (R1's case) now trips at the 33rd-36th bad result, and its ceiling part, starting after a trip, no
+  longer tests the ceiling; its kept-SWR word test (one SWR 14 result per word, kept SWR between, under the floor)
+  trips in word 4 (4 x 400 ms), word 1 if the kept one added.
+- Tests on 8bc73dd0: test_txprotect ok (0 failed); rtsrule 0 failed; hop 77/0; hoprun 16/0; hopsync 56/0; txchain 15
+  alone, 102 pairs, 0 failed; tune_glue 0 failed; uikeys 11124/0. New checks on aea8a388's code: 8 failed; the
+  lone-spike and cap checks passed (the old rule trips less); the 3 later changes were not run on it.
+- Owner's questions (nothing changed): 1. hovering at the limit trips (21.1/20.9 W by turns on 21 W: result 97,
+  4.85 s); how often a set power at the limit reads over is not known: a margin? 2. keyed time under the SWR floor
+  doesn't fade the SWR time, so lone SWR 14 peaks add up: fade there too? 3. a trip zeroes the time (R3): keep it?
+
 ## Next
 
-Draft pull request #232 is open. The `firmware-pmr171` build was not run: at 13:50 UTC a merge check (check-222,
-started 13:29 UTC) was running with 2 more queued, past this job's budget, so the build is left to the coordinator
-(or to #232's merge check, which builds it).
+The `firmware-pmr171` build of 8bc73dd0 is left to the coordinator (not run). #232 stays a draft.
