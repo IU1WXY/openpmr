@@ -310,6 +310,8 @@ def main():
             words.update(on.get("fault", {}))
         elif parts[0] == "wait_halt":
             continue
+        elif parts[0] == "mwb":
+            bytes_[int(parts[1], 16)] = int(parts[2], 16) & 0xFF
         elif parts[0] == "mwh" or c in ("halt", "resume"):
             continue
         elif c == "step":

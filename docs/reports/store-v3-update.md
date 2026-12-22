@@ -25,5 +25,27 @@ No code beyond the merge. Radio rows stay as they are: the store writes on the r
 4. The web app's settings-store line now warns that going back to an older build and updating again changes settings (08fd9841; `web/test/serial-update.test.js` 18 pass, the new test fails on 4de4306b's words by reading). `docs/install.md`: settings, key slots and channels in 12-13, 10-11 only for older builds, and the warning (ab8343ad). Owed: the release notes (`docs/flash-design.md` step 4).
 Not done: the follow-ups in the review, panelsim. The firmware build was started on fc959d2b at hand-back (log `~/.cache/openpmr-jobs/fix-6-1/build-fc959d2b.log`); its result is not known here.
 
+## Round 2 (22 Dec 2026): origin/batch-1 merged in
+Merge f00d4f9c: origin/batch-1 (9ed1161f, master plus batch 1) into fix-store-v3 (6b8db205), 669 commits, 11 files in conflict. Master is 17 commits past batch-1; those are not in (the brief named batch-1), and none of them changes `ui_configuration.h`, `firmware/chanstore` or the store glue. The local branch fix-store-v3 was already at 6b8db205 with no commits of its own, so `tools/wt-new.sh` refused it; the worktree was added on it with that script's other steps (identity, submodules, ELFs).
+
+Conflicts, each with both sides read:
+1. `CHANGELOG.md`: both. Batch 1's loose power meter line, then this branch's "Settings, key slots and channels", then batch 1's sections.
+2. `docs/protocol.md` §7: batch 1's text (TUNER_MEM, 0xA7/0xAF) plus this branch's sentence on cap bit 30 (CHS2). Bit 30 is used nowhere on batch-1.
+3. `firmware/Makefile`: batch 1's test list plus `build/test_chs2`; `test_chanstore` at batch 1's 300 s, `test_chs2` at 900 s.
+4. `firmware/test/test_fault.c`: both sides' tests (store faults, IRQ hang, hang after hold; stall guard, mark in loop, keyed watchdog, keyed until run): 13 in main, the count line 13/13 (this branch's said 8/8 for 9 calls).
+5. `tools/panelsim/check.py`, 6. `tools/panelsim/main/sim_main.c`: batch 1's scene lists plus this branch's 13 Reset store scenes (`rs*`).
+7. `tools/panelsim/main/stubs.c`: batch 1's TX protection stubs (SwrResult's new arguments, LevelHeld, HoldStart, SwrLast) with this branch's Tick (the note scenes' text) and store stubs.
+8. `tools/swd/run.py`: the rows that need `--elf` hold both `store-fault` and `relay-start`.
+9. `pmr171_fault.c`: batch 1's stall guard (`stall_mark`, `Pmr171Stall_Tick`) kept; `Pmr171Fault_BootFaults` left out, as this branch removed it for `Pmr171Fault_StoreFaults` (no caller on either side but the tests this branch changed). The store mark uses `FAULT_WORDS[4-6]`, the stall record `HB_WORDS`: no shared word.
+10. `pmr171_txpolicy_glue.c`: batch 1's fix-130-2 (the CW loop gone, the dial checked) returning this branch's `store_why(r)`.
+11. `ui_configuration.c`: both lines, batch 1's `Pmr171ModeKey_Now()` first (the side noted), then this branch's `Pmr171Flash_SaveBegin()`.
+Auto-merged but checked: `ST_KEY_NONE + 50` (Reset store) and `+ 61` (Clear tuner memory) don't clash; `TXR_STORE` stays 17 on the wire, batch 1's tuner reasons 62 and 63 (txrefuse's static asserts and test pass).
+
+Settings and channels since 17 Dec: batch 1 adds ids 879, 964-987, 988, 991 and 992-994 (`EEPROM_FIRST_UNUSED` 964 to 995), keeps 673 for the one watt protection and drops 672 and 674. CHS2 keeps ids 0-1023 (`CHS2_SETTINGS`); `chs2_migrate` copies every id under 1024 the old page holds, and `t_migrate` fills all 1024 and checks each, so every new id moves in. No channel field changed on batch-1 (`firmware/chanstore`, `chansets` and the channel glue are as at the merge base, 9e77e073). Nothing in the build pins `EEPROM_FIRST_UNUSED <= CHS2_SETTINGS`: a `_Static_assert` beside the glue would; not added here (for a review).
+
+Tests on f00d4f9c: test_chs2 112677 checks, 0 failed; test_chanstore ok; test_settings 6433489 checks, 0 failed; test_memmap ok; test_chansets 1294, 0 failed; test_chanui 0 failed; test_flash_store 50/50; test_fault 13/13; test_chan_glue 12/12; test_txp_glue, test_txrefuse, test_txpolicy, test_oproto, test_setstate_glue, test_norflash pass; test_uiapps 67884, 0 failed. `node --test` on oproto and serial-update: 40 pass, 0 fail. `pmr171/tests/test_fwupdate_cli.py`: 33 passed. `tools/swd/test_run.py`: cut off by its 280 s timeout at 18 % under a load of about 25, result not known. Panelsim not run.
+Firmware build (`tools/build-uhsdr.sh firmware-pmr171`, layout, EEPROM and NOR checks) on f00d4f9c: not run. It waited on the build guard's CPU check (79 % in use; the guard waits up to 20 min) and was stopped at hand-back after about 11 min, before any step started. Owed: `tools/build-uhsdr.sh firmware-pmr171` on f00d4f9c (the report commit after it changes no code).
+Room: not known: it comes from that build.
+
 ## Next
-Owed (the coordinator runs them): `node --test web/test/`, `python3 tools/panelsim/check.py`, and whatever above says "not done at hand-back", on 70d2b648. Then the full suite in the merge-check queue, and store-review-1-0.
+Owed (the coordinator runs them) on this round's last commit: `python3 -m pytest -q tools/swd/test_run.py`, `python3 tools/panelsim/check.py`, then the full suite in the merge-check queue. Then the owner is asked whether to merge #6. Master's 17 commits past batch-1 come in with the merge check's update.

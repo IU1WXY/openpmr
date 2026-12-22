@@ -36,8 +36,9 @@ FORK = ROOT / "uhsdr" / "mchf-eclipse"
 OUT = ROOT / "build" / "panelsim"
 W, H = 320, 240
 SCENES = ("boot", "test")
+RELAY_SCENES = ("rlykeys", "rlyauto", "rlyfail", "rlywait", "rlystrobe")   # relays-on-2: main-relays/sim_main.elf (PMR171_TUNER_RELAYS)
 MAIN_SCENES = ("main", "lsb", "lsbtr", "battery", "batgreen", "batyellow", "fm", "strong", "split", "cwdec", "spec", "wf", "zoom", "l25", "l12", "startup", "startfail",
-               "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "tunoff", "tunon", "tunmatch", "tunfail", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "txpwr", "pwrstep", "papanel", "txoffnote", "mutenote", "bothnote", "rxmark", "txmark", "promptup", "promptgone", "aboutpick", "aboutscroll", "gpscompass",
+               "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "tunoff", "tunon", "tunmatch", "tunfail", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "txpwr", "pwrstep", "papanel", "txoffnote", "mutenote", "bothnote", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "promptup", "promptgone", "aboutpick", "aboutscroll", "gpscompass",
                "rsopen", "rsrow", "rsask", "rsno", "rsyes", "rsout", "rsnote", "rstxoff",
                "rsleft", "rslong", "rsenc", "rslink", "rsrestore")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
@@ -628,7 +629,8 @@ FU_SAME = (("fulink", "fulinkref", (0, 0, 320, 205), "drawn over the update ques
            ("fulinkout", "fumain", (0, 0, 320, 80), "the linked view not as with no question after the time-out"),
            ("fuappsout", "furow", (0, 16, 320, 184), "the SET page not back whole after the time-out"),
            ("sulink", "sulinkref", (0, 0, 320, 205), "drawn over the serial update question"),
-           ("sulinkout", "fumain", (0, 0, 320, 80), "the linked view not as with no question after the serial time-out"))
+           ("sulinkout", "fumain", (0, 0, 320, 80), "the linked view not as with no question after the serial time-out"),
+           ("txback", "rxback", (0, 0, 320, 80), "the top rows after a key-up not as with none"))   # tx-readout
 
 
 def check_about_scroll(frames):
@@ -722,10 +724,16 @@ def main():
     if not ok or fork_w:
         print("main build failed: " + msg[:600] + "".join("\n  " + w for w in fork_w[:10]))
         failed += len(MAIN_SCENES)
+    rok, rfork_w, _, rmsg = mainbuild.build(relays=True) if ok and not fork_w else (False, [], [], "the main build failed")
+    rfork_w = [w for w in rfork_w if not any(f in w and m in w for f, m in KNOWN_FORK_WARNINGS)]
+    if not rok or rfork_w:
+        print("relays build failed: " + rmsg[:600] + "".join("\n  " + w for w in rfork_w[:10]))
+        failed += len(RELAY_SCENES)
     scenes = SCENES + (MAIN_SCENES if ok and not fork_w else ())
+    relays = RELAY_SCENES if rok and not rfork_w else ()   # relays-on-2: these run the relays elf
     # the scenes run in a pool of at most 4 (the machine is shared; mcq-speed-4, 17 Dec 2026: one by one took about
     # 20 min of the merge check), their lines printed in the scenes' order, as before
-    for scene, lines, bad1, frame, covered, sh in scene_results([(sc, expected, msg) for sc in scenes]):
+    for scene, lines, bad1, frame, covered, sh in scene_results([(sc, expected, msg) for sc in scenes] + [(sc, expected, rmsg) for sc in relays]):
         for line in lines:
             print(line)
         if frame is not None:
@@ -739,7 +747,7 @@ def main():
     failed += check_apps_grid(frames)
     failed += check_fu(frames)
     failed += check_about_scroll(frames)
-    n = len(SCENES) + len(MAIN_SCENES)
+    n = len(SCENES) + len(MAIN_SCENES) + len(RELAY_SCENES)
     if covers:
         print(f"text later covered (listed, not failing): {len(covers)} distinct")
         for c in sorted(covers)[:40]:
