@@ -33,7 +33,8 @@
   }
   const STOCK_LOST = 'The link went before the radio said the stock firmware was written. If the radio now starts the ' +
     'stock firmware, it is done: the radio checks the whole image before it restarts. If it switches off at power-on, ' +
-    'write the stock file with the USB stick (FW-NEW.bin, see the install guide).';
+    'write the stock file with the USB stick (FW-NEW.bin, see the install guide). Once the stock firmware has started, ' +
+    'press "The stock firmware started" to clear this.';
   const WAITING = 'The link to the radio was lost. The radio is waiting with what it has: connect again (Connect, at the ' +
     'top of the page), then press "Continue the update".';
 
@@ -80,6 +81,15 @@
     async load() { this.mark = this.o.store ? await this.o.store.getMark() : null; return this.mark; }
     // a write started over the link that didn't finish, with its image kept
     waiting() { return !!(this.mark && this.mark.path === 'serial' && this.mark.image); }
+    // a write of the stock firmware whose end the page didn't see (STOCK_LOST)
+    stockWaiting() { return this.waiting() && !!this.mark.stock; }
+    // the person saw the stock firmware start: the radio checked the whole image before it restarted, so the mark
+    // goes. Only a stock job's mark: an OpenPMR update's mark stays for "Continue the update".
+    async stockStarted() {
+      if (!this.stockWaiting()) throw new UpdateError('No write of the stock firmware is waiting.', 'refused');
+      this.job = null; this.mark = null; this.ended = false;
+      await this.o.store.clearMark();
+    }
 
     note(f) { this.st = f; this.stN++; if (this.stWait) this.stWait(); }
     ack(f) { if (this.ackWait) this.ackWait(f); else this.acks.push(f); }

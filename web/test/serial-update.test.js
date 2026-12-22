@@ -404,6 +404,22 @@ test('back to the stock firmware: the writer\'s done ends it; the stock firmware
   assert.ok(r.radio.flash.subarray(NEW.length, 4 * SECTOR).every(x => x === 0xFF), 'the old tail erased');
 });
 
+test('back to the stock firmware: a job whose end the page didn\'t see is cleared once the stock is seen; an update\'s is kept', async () => {
+  const r = rig({ stock: true });
+  await r.open();
+  await r.store.setMark({ time: 1, backup: 'b', path: 'serial', image: NEW, stock: true });
+  await r.upd.load();
+  assert.ok(r.upd.waiting() && r.upd.stockWaiting());
+  await r.upd.stockStarted();
+  assert.equal(await r.store.getMark(), null);
+  assert.ok(!r.upd.waiting());
+  await r.store.setMark({ time: 1, backup: 'b', path: 'serial', image: NEW, stock: false });
+  await r.upd.load();
+  assert.ok(r.upd.waiting() && !r.upd.stockWaiting());
+  await assert.rejects(r.upd.stockStarted(), /No write of the stock firmware is waiting/);
+  assert.ok((await r.store.getMark()).image, 'an update\'s mark stays for Continue');
+});
+
 test('back to the stock firmware: the writer\'s guards still hold (no backup, a refusal keeps nothing)', async () => {
   const r = rig({ stock: true });
   await r.open();

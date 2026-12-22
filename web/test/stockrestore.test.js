@@ -180,3 +180,77 @@ test('no calibration, model, factory, TX or setting frame can be built', () => {
   assert.throws(() => R.request(0x40, 1, '00'.repeat(20)));
   assert.ok(Object.isFrozen(R.WRITES) && Object.isFrozen(R));
 });
+
+// The page section (stockrestore-ui.js) in a stand-in page: just the elements, events and APIs it uses, and a port
+// fed by the stand-in radio.
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+function fakePort(radio) {
+  const q = [], wait = [];
+  const push = v => { const w = wait.shift(); if (w) w(v); else q.push(v); };
+  radio.attach({ feed: b => push({ value: b, done: false }), timeout: 500 });
+  return {
+    open: async () => {}, setSignals: async () => {}, close: async () => {},
+    writable: { getWriter: () => ({ write: b => radio.write(b), releaseLock() {} }) },
+    readable: { getReader: () => ({ read: () => (q.length ? Promise.resolve(q.shift()) : new Promise(r => wait.push(r))),
+      cancel: async () => push({ done: true }), releaseLock() {} }) },
+  };
+}
+function page(port) {
+  const el = {}, saved = [], asked = [];
+  const make = () => ({ checked: false, disabled: false, hidden: true, value: '', textContent: '', title: '', files: [], on: {},
+    addEventListener(t, f) { this.on[t] = f; }, click() { return this.on.click && this.on.click(); } });
+  for (const id of ['sb-txoff', 'sr-open', 'sr-file', 'sr-start', 'sr-write', 'sr-cancel', 'sr-progress', 'sr-say', 'sr-done']) el[id] = make();
+  const ctx = {
+    document: { getElementById: id => el[id], createElement: () => ({ click() { saved.push(this.download); } }) },
+    navigator: { serial: { requestPort: async o => { asked.push(o); return port; } } },
+    URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} }, Blob: class {}, setTimeout, clearTimeout,
+  };
+  ctx.window = ctx; ctx.StockBackup = B; ctx.StockRestore = R;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'stockrestore-ui.js'), 'utf8'), ctx);
+  return { el, saved, asked };
+}
+async function until(f, what) {
+  for (let k = 0; k < 20000; k++) { if (f()) return; await new Promise(r => setImmediate(r)); }
+  assert.fail('gave up waiting for ' + what);
+}
+async function opened(edit) {
+  const doc = await fileFrom(8, edit), radio = new FakeStock(), p = page(fakePort(radio));
+  p.el['sr-file'].files = [{ text: async () => B.toText(doc) }];
+  await p.el['sr-file'].on.change();
+  return { radio, p };
+}
+
+test('page: the TX-EN box first; the before file is saved and nothing written until "Write the backup"; the box clears', async () => {
+  const { radio, p } = await opened(r => { r.c41[3] = rec41(446093750, 446093750, [5, 5], [7, 7], 'PMR8'); });
+  assert.equal(p.el['sr-start'].disabled, false);
+  await p.el['sr-start'].click();
+  assert.equal(p.asked.length, 0, 'no port asked for without the tick');
+  assert.match(p.el['sr-say'].textContent, /TX-EN off/);
+  p.el['sb-txoff'].checked = true;
+  const run = p.el['sr-start'].click();
+  await until(() => !p.el['sr-write'].hidden, 'the Write button');
+  assert.equal(JSON.stringify(p.asked), JSON.stringify([{ filters: [{ usbVendorId: 0x5680, usbProductId: 0x5740 }] }]));
+  assert.equal(p.saved.length, 1); assert.match(p.saved[0], /^pmr171-stock-before-\d{8}-\d{4}\.json$/);
+  assert.equal(writes(radio).length, 0, 'nothing written before the press');
+  p.el['sr-write'].onclick();
+  await run;
+  assert.deepEqual(writes(radio).map(chanOf), [3]);
+  assert.match(p.el['sr-say'].textContent, /^Done/);
+  assert.match(p.el['sr-done'].textContent, /Channels written and read back: 1 \(3\)/);
+  assert.equal(p.el['sb-txoff'].checked, false, 'ticked again for the next run');
+  onlyListed(radio);
+});
+
+test('page: Cancel after the before file writes nothing', async () => {
+  const { radio, p } = await opened(r => { r.region = 4; });
+  p.el['sb-txoff'].checked = true;
+  const run = p.el['sr-start'].click();
+  await until(() => !p.el['sr-cancel'].hidden, 'the Cancel button');
+  p.el['sr-cancel'].onclick();
+  await run;
+  assert.match(p.el['sr-say'].textContent, /^Cancelled\. Nothing was written\./);
+  assert.equal(writes(radio).length, 0);
+  assert.equal(p.el['sr-write'].hidden, true);
+});
