@@ -67,8 +67,7 @@ No firmware build and no radio run by this job: the coordinator builds.
 ## Review-264d M3 and Low (8b1b7f14)
 - Gap: the idle close marks the head `usbq_pass` read with `rx_ms` (`usbq_close_idle`): a packet after that read is fresh.
 - Low 1: `Ft817Cat_DropPort` counts the link's own bytes: 2 serial bytes ahead no longer cut a whole USB command.
-- M3, no change: in CAT state the driver takes every whole command each pass (at most 4 bytes stay), a disconnect
-  resets its buffer, and clone mode gives up on its timeouts (cat_driver.c:885, :968): a wait lasts a pass or a clone.
+- M3, no change: in CAT state the driver takes every whole command each pass (at most 4 bytes stay), a disconnect resets its buffer, and clone mode gives up on its timeouts (cat_driver.c:885, :968): a wait lasts a pass or a clone.
 - Low 2, 3, no change: a cut A5 frame is left to the stock parser's CRC, as on master; a BYE already drops the session's PTT (`opctl` `reset`), so the idle close unkeys nothing, an FT-817 key-up included.
 
 ## Limits
