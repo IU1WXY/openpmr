@@ -336,7 +336,7 @@ def test_backup_size_checked(rig):
 
 def test_verify_app_match_and_mismatch(rig):
     p = rig.run("verify-app")
-    assert p.returncode == 3 and "sectors 1, 2, 3, 4, 5, 6, 7, 8, 9 differ" in p.stdout
+    assert p.returncode == 3 and "sectors 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 differ" in p.stdout
     assert (rig.runs / "backup.sha256").read_text().startswith(
         hashlib.sha256(pattern(0)).hexdigest())
     rig.flash.write_bytes(pattern(0))
@@ -941,7 +941,7 @@ def test_reset_rows_refusals(rig, row):
 
 RESET_BAD = ["flash write_image erase {x.bin} 0x08020000 bin", "mww 0x08140000 0",
              "mww 0x52002008 0x08192a3b", "mww 0x2001ff00 0", "mwb 0x24070000 0",
-             "load_image {x.bin} 0x24000000", "bp 0x00000000 2 hw", "bp 0x08140000 2 hw",
+             "load_image {x.bin} 0x24000000", "bp 0x00000000 2 hw", "bp 0x08180000 2 hw",
              "rbp 0x08020001", "reset halt", "mdw 0x2001ff00 3; mww 0x52002008 0",
              "flash erase_sector 1 14 14", "reg pc 0x08000000", "mww 0x58004800 0x00005555"]
 
