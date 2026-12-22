@@ -7,6 +7,7 @@
   'use strict';
   const O = root.Oproto || require('./oproto.js');
   const I = root.PmrImage || require('./fwimage.js');
+  const Stock = () => root.PmrStock || require('./stockimage.js');   // loaded after this file in the page
   const T = O.T;
   const SIZE = I.APP_END - I.APP_BASE, SECTOR = I.SECTOR, ALL = 0x3FE;   // sectors 1-9, a bit each
   const CHUNK = 992, WINDOW = { usb: 16, bluetooth: 4 }, TRIES = 5, UPDATER = 'updater';
@@ -33,8 +34,10 @@
   }
   const STOCK_LOST = 'The link went before the radio said the stock firmware was written. If the radio now starts the ' +
     'stock firmware, it is done: the radio checks the whole image before it restarts. If it switches off at power-on, ' +
-    'write the stock file with the USB stick (FW-NEW.bin, see the install guide). Once the stock firmware has started, ' +
-    'press "The stock firmware started" to clear this.';
+    'write the stock file with the USB stick (FW-NEW.bin, see the install guide). The page leaves the port alone until ' +
+    'you press Connect. Once the stock firmware has started, press "The stock firmware started" to clear this.';
+  const STALE = 'The radio runs OpenPMR with no update on the way, so the stock firmware write that didn\'t finish was ' +
+    'dropped. Nothing was written. To go back to the stock firmware, pick its file again.';
   const WAITING = 'The link to the radio was lost. The radio is waiting with what it has: connect again (Connect, at the ' +
     'top of the page), then press "Continue the update".';
 
@@ -69,7 +72,7 @@
 
   // o: session() (the page's link or null), reconnect() (opens it again, no picker; resolves true when up),
   // bluetooth(session), store (fwimage.js's), save(rec), now(), sleep(ms), and for the tests ackMs, linkCapMs,
-  // confirmMs, doneMs.
+  // confirmMs, doneMs, known (stockimage.js's list); hold() (relink.js: no reconnect, rejoin or HELLO to the port).
   class SerialUpdate {
     constructor(o) {
       this.o = Object.assign({ now: () => Date.now(), sleep: ms => new Promise(r => setTimeout(r, ms)), ackMs: 3000,
@@ -105,6 +108,11 @@
     }
     // the page's link, opened again by itself if it went; else the radio is left waiting
     async link(capMs) {
+      if (this.stockEnded()) {                                  // the stock firmware may run now: no reopen, no HELLO
+        const s = this.o.session();
+        if (s && s.connected) { this.attach(s); return s; }
+        throw new UpdateError(STOCK_LOST, 'check');
+      }
       const end = this.now() + (capMs || this.o.linkCapMs);
       for (;;) {
         const s = this.o.session();
@@ -114,6 +122,8 @@
         if (!up) await this.o.sleep(1000);
       }
     }
+    stockEnded() { return !!(this.job && this.job.stock && this.ended); }
+    hush() { if (this.job && this.job.stock && this.o.hold) this.o.hold(); }   // before a stock job's UPDATE_END
     async ask(s, size) {
       try { this.note(await s.request(T.UPDATE_GET, size === undefined ? {} : { size }, [T.UPDATE_STATE])); return true; } catch (e) { return false; }
     }
@@ -135,6 +145,7 @@
       if (!store) throw new Error('This browser\'s storage isn\'t open yet');
       if (!s || !s.connected) throw new Error('Connect the radio first');
       await this.load();
+      if (this.mark && this.mark.stock) await this.dropStale(s);
       if (this.mark) throw new Error('An update didn\'t finish: the backup from before it is the one to keep');
       let held = ALL;
       if (s.has(O.Cap.UPDATE)) held = ((await s.request(T.UPDATE_GET, {}, [T.UPDATE_STATE])).held & ALL) || ALL;   // none held from a running app: read all
@@ -179,6 +190,14 @@
       const c = I.checkImage(img);
       if (!c.ok) throw new UpdateError('This firmware can\'t be written: ' + c.errs.join('; ') + '.', 'refused');
       const image = c.padded, sha = await sha256(image);
+      // every write asks the stock list: a stock image goes only through the stock path, for the connected model
+      const k = await Stock().match(image, { known: this.o.known }), s0 = this.o.session(), radio = s0 && s0.connected ? s0.radio : null;
+      if (opts.stock) {
+        if (!k || !radio || k.model !== radio.model) throw new UpdateError('The page writes the stock firmware only from a ' +
+          'file it knows as a stock release for the connected radio. Nothing was written.', 'refused');
+        opts = Object.assign({}, opts, { model: k.model, variant: Stock().NOT_STATED });
+      } else if (k) throw new UpdateError('This file is ' + k.name + ', the stock firmware: write it with "Go back to the ' +
+        'stock firmware". Nothing was written.', 'refused');
       this.job = { image, sha, size: image.length, model: opts.model, variant: opts.variant, release: opts.release, stock: !!opts.stock };
       this.mark = Object.assign({ time: this.now(), backup: this.backupId, path: 'serial' }, this.job);
       await this.o.store.setMark(this.mark);
@@ -194,6 +213,7 @@
       this.job = { image: m.image, sha: m.sha, size: m.size, model: m.model, variant: m.variant, release: m.release, stock: !!m.stock };
       this.ended = false;
       const s = await this.link();
+      if (m.stock && await this.dropStale(s)) throw new UpdateError(STALE, 'refused');
       this.needState = false;
       await this.ask(s);
       const st = this.st;
@@ -258,6 +278,7 @@
             if (this.ended && st.next < this.job.size) this.ended = false;   // the writer asks for the image again
             if (!this.ended) {
               if (await this.send(s, st.next, say) !== 'sent') continue;
+              this.hush();
               s.send(T.UPDATE_END, {});
               this.ended = true; this.doneEnd = this.now() + this.o.doneMs; this.endAt = this.now();
             } else if (st.next >= this.job.size && this.now() - this.endAt > 3000) {   // UPDATE_END lost on the way: again
@@ -269,9 +290,9 @@
           case ST.CHECKING: case ST.VECTORS: say({ step: 'check' }); break;
           case ST.DONE:
             say({ step: 'restart' });
-            if (!this.ended) { this.ended = true; this.doneEnd = this.now() + this.o.doneMs; }
+            if (!this.ended) { this.hush(); this.ended = true; this.doneEnd = this.now() + this.o.doneMs; }
             await this.o.sleep(1500);
-            if (s.connected && !this.fresh.has(s)) await this.rehello(s);   // a link that stayed up (Bluetooth)
+            if (s.connected && !this.fresh.has(s) && !this.stockEnded()) await this.rehello(s);   // a link that stayed up (Bluetooth)
             continue;
           case ST.FAILED: throw new UpdateError(stateWords(st), 'stopped');
           default: break;
@@ -329,10 +350,27 @@
     }
     // the stock firmware: the writer said done; the page can't ask the stock firmware anything
     async stockDone() {
-      const name = this.job.release || 'the stock firmware';
+      const name = this.job.release || 'the stock firmware', s = this.o.session();
       this.job = null; this.mark = null; this.ended = false;
       await this.o.store.clearMark();
+      if (s && s.connected) await s.close({ bye: false }).catch(() => {});   // a link that stays up (Bluetooth): closed, RTS low
       return { release: name, checked: 'radio', matches: true, stock: true };
+    }
+    // A stock write's mark while the radio answers as OpenPMR with its writer idle: the stock image isn't on the way
+    // (OpenPMR went back by stick, or the write never began), so the mark goes and Continue can't write the stock
+    // firmware over it. True when dropped.
+    async dropStale(s) {
+      if (!this.o.store || !s || !s.connected || !s.radio || s.radio.release === UPDATER) return false;
+      await this.load();
+      if (!(this.mark && this.mark.stock)) return false;
+      if (s.has(O.Cap.UPDATE)) {
+        let f = null;
+        try { f = await s.request(T.UPDATE_GET, {}, [T.UPDATE_STATE]); } catch (err) { return false; }
+        if (f.state !== ST.IDLE) return false;
+      }
+      this.job = null; this.mark = null; this.ended = false;
+      await this.o.store.clearMark();
+      return true;
     }
     // the new firmware: its release name, and the hash of what it runs against the file's
     async verify(s, say) {

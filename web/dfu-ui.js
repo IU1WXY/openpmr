@@ -253,8 +253,8 @@
     'restarts into the stock firmware. This page can\'t write to the stock firmware, so the way back to OpenPMR is the ' +
     'USB stick (see the install guide).';
   const STOCK_DONE = 'Done. The radio checked the stock firmware and restarted into it. The stock firmware doesn\'t answer ' +
-    'this page, so press Disconnect at the top of the page. It finds its own channels and settings as it left them: ' +
-    'OpenPMR never writes the flash sector that holds them.';
+    'this page, so the page closed the link and leaves the port alone until you press Connect. OpenPMR never writes the ' +
+    'flash sector where the stock keeps its channels and settings (an ST-Link install may have).';
   function stockDraw() {
     const b = $('upd-stock-write');
     const why = !serialOpen() ? 'Connect the radio first (Connect, at the top of the page).' :
@@ -357,8 +357,10 @@
     for (const e of c.errs) list.push(li(e, true));
     $('dfu-checks').replaceChildren(...list);
     if (window.pmrFwChoice) window.pmrFwChoice.picked();
-    if (c.ok) { fw = { ok: true, label: f.name, img: c.padded }; fwWhy = ''; }
-    else { fw = null; fwWhy = f.name + ' can\'t be written: ' + c.errs.join(' '); $('dfu-details').open = true; }
+    const stock = c.ok && window.PmrStock ? await window.PmrStock.match(c.padded) : null;   // only through the stock path
+    if (c.ok && !stock) { fw = { ok: true, label: f.name, img: c.padded }; fwWhy = ''; }
+    else { fw = null; fwWhy = f.name + ' can\'t be written: ' + (stock ? 'it is ' + stock.name + ', the stock firmware. Use "Go back ' +
+      'to the stock firmware" under the serial update, or the USB stick.' : c.errs.join(' ')); $('dfu-details').open = true; }
     ev.target.value = '';
     show(true); update();
   });
@@ -425,7 +427,7 @@
     store = s;
     flow = new F.Flow(D, { usb: navigator.usb, store: s, save: rec => link(rec).click() });
     upd = new S.SerialUpdate({ store: s, session: () => window.PmrRelink.updateSession(window, session), bluetooth, save: rec => link(rec).click(),
-      reconnect: window.PmrRelink.updateReconnect(window) });
+      reconnect: window.PmrRelink.updateReconnect(window), hold: () => window.PmrRelink.hold() });
     await upd.load();
     await drawKept();                                    // the kept backups survive a closed tab
     if (upd.waiting()) {
