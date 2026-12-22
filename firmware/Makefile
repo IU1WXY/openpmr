@@ -1273,7 +1273,7 @@ build/test_modeset_glue: test/test_modeset_glue.c $(MKG_SRC) $(CHUIG_SRC) $(RM_S
 	awk '/^(bool RadioManagement_IsApplicableDemodMode|uint32_t RadioManagement_NextNormalDemodMode|void RadioManagement_ToggleVfoAB)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/mset_rm.c
 	awk '/^(static void UiDriver_ToggleDigitalMode|static void UiDriver_ChangeToNextDemodMode|void UiDriver_SelectBandMemory)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(UID_SRC) > build/mset_uid.c
 	$(CC) $(CFLAGS) -DMKG_FN='"$(abspath build/mset_fn.c)"' -DCHUIG_FN='"$(abspath build/chuig_fn.c)"' -DRM_FN='"$(abspath build/mset_rm.c)"' -DUID_FN='"$(abspath build/mset_uid.c)"' -DUKG_FN='"$(abspath build/mset_ukg.c)"' test/test_modeset_glue.c $(UIM) $(UIK) -o $@
-build/test_chanui_keyed: test/test_chanui_keyed.c $(CKG_SRC) $(CATG_SRC) $(UID_SRC) $(RM_SRC) $(CUI) $(MMP) channel/channel_manager.c $(OPR) $(SCN) | build
+build/test_chanui_keyed: test/test_chanui_keyed.c $(CKG_SRC) $(CATG_SRC) $(UID_SRC) $(UID_SRC:ui_driver.c=ui_configuration.c) $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_uikeys_glue.c) $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_swrsweep_glue.c) $(RM_SRC) $(CUI) $(MMP) channel/channel_manager.c $(OPR) $(SCN) | build
 	awk '/\/\/ we are asked to start TX/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/ckg_req.c
 	@test "$$(grep -c Pmr171ChanUi_KeyUpWait build/ckg_req.c)" = 1 || { echo "chanui keyed: the PTT request's text not found in $(RM_SRC)"; exit 1; }
 	awk '/^#define (QN|LIST_W) / ||/^static [^(]*;/ || /^enum want_how / || /^static void recall_body\(uint16_t idx\);/' $(CKG_SRC) > build/ckg_decl.c
