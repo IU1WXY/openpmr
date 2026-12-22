@@ -402,6 +402,9 @@ void RadioManagement_Request_TxOnVox(void);  // VOX: the stock's PTT source 2 as
 void RadioManagement_Request_TxOnPaddle(void); // the dit or dah paddle: the last key-up's PTT source (vu-exp2)
 void RadioManagement_Request_TxOnCat(void);  // CAT's PTT: the stock's PTT source 2, exp 1 bits 8-10 not written
 uint8_t RadioManagement_KeyUpBy(void);       // PMR-171: the last key-up's txsw_by_t, latched at the switch to TX
+#ifdef PMR171_PANELSIM
+void RadioManagement_SimSetKeyUpBy(uint8_t by); // panelsim only: a scene's key-up source
+#endif
 void RadioManagement_Request_TxOff(void);
 
 bool RadioManagement_SwitchTxRx_Possible(void);

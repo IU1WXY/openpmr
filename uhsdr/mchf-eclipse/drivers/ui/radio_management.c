@@ -1534,6 +1534,13 @@ uint8_t RadioManagement_KeyUpBy(void)
 {
     return keyup_by;
 }
+#ifdef PMR171_PANELSIM
+// panelsim only: a scene that keys by setting ts.txrx_mode sets the key-up's source the switch to TX would latch
+void RadioManagement_SimSetKeyUpBy(uint8_t by)
+{
+    keyup_by = by;
+}
+#endif
 #endif
 
 #ifdef PMR171_BOARD
