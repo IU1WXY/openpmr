@@ -1262,9 +1262,9 @@ UID_SRC ?= ../uhsdr/mchf-eclipse/drivers/ui/ui_driver.c
 UKG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uikeys_glue.c
 build/test_modeset_glue: test/test_modeset_glue.c $(MKG_SRC) $(CHUIG_SRC) $(RM_SRC) $(UID_SRC) $(UKG_SRC) $(UIM) $(UIK) | build
 	awk '/^static void band_modes\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(UKG_SRC) > build/mset_ukg.c
-	awk '/^(static (int sb_now|void sb_start|uint8_t sb_set|void note)|int Pmr171ModeKey_Set|unsigned Pmr171ModeKey_Now|int Pmr171ModeKey_CwLsb|void Pmr171ModeKey_DigiStart)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(MKG_SRC) > build/mset_fn.c
+	awk '/^(static (int sb_now|void sb_start|uint8_t sb_set|void note)|int Pmr171ModeKey_Set|unsigned Pmr171ModeKey_Now|int Pmr171ModeKey_CwLsb|void Pmr171ModeKey_DigiStart|void Pmr171ModeKey_DigiFlip)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(MKG_SRC) > build/mset_fn.c
 	awk '/^static void (set_mode|set_cat_mode)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(CHUIG_SRC) > build/chuig_fn.c
-	awk '/^(bool RadioManagement_IsApplicableDemodMode|uint32_t RadioManagement_NextNormalDemodMode|void RadioManagement_ToggleVfoAB)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/mset_rm.c
+	awk '/^(bool RadioManagement_IsApplicableDemodMode|uint32_t RadioManagement_NextNormalDemodMode|void RadioManagement_ToggleVfoAB|uint32_t RadioManagement_NextAlternativeDemodMode)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/mset_rm.c
 	awk '/^(static void UiDriver_ToggleDigitalMode|static void UiDriver_ChangeToNextDemodMode|void UiDriver_SelectBandMemory)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(UID_SRC) > build/mset_uid.c
 	$(CC) $(CFLAGS) -DMKG_FN='"$(abspath build/mset_fn.c)"' -DCHUIG_FN='"$(abspath build/chuig_fn.c)"' -DRM_FN='"$(abspath build/mset_rm.c)"' -DUID_FN='"$(abspath build/mset_uid.c)"' -DUKG_FN='"$(abspath build/mset_ukg.c)"' test/test_modeset_glue.c $(UIM) $(UIK) -o $@
 build/test_modekey_glue: test/test_modekey_glue.c $(MKG_SRC) $(CATG_SRC) $(DECG_SRC) $(OPG_SRC) sbflip/sbflip.c $(UIK) $(KEY) $(TXP) $(BRD) $(CORE) | build

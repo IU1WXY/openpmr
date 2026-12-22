@@ -54,7 +54,14 @@ static bool is_vfo_b(void) { return (ts.vfo_mem_mode & VFO_MEM_MODE_VFO_B) != 0;
 /* the next three: UHSDR's digital mode box uses them off the PMR-171 only (the side it came from) */
 __attribute__((unused)) static bool is_ssb(uint8_t d) { return d == DEMOD_LSB || d == DEMOD_USB; }
 __attribute__((unused)) static bool RadioManagement_LSBActive(uint8_t d) { return d == DEMOD_LSB; }
-static uint32_t RadioManagement_NextAlternativeDemodMode(uint32_t d) { return d; }
+/* sb-rtty: the real RadioManagement_NextAlternativeDemodMode (the SIDEBAND action), and what its other cases use */
+enum { SAM_SIDEBAND_BOTH = 0, SAM_SIDEBAND_LSB, SAM_SIDEBAND_USB, SAM_SIDEBAND_STEREO, SAM_SIDEBAND_MAX };
+static struct { uint8_t sam_sideband; } ads;
+static bool fm5;
+static bool RadioManagement_FmDevIs5khz(void) { return fm5; }
+static void RadioManagement_FmDevSet5khz(bool on) { fm5 = on; }
+void Pmr171ModeKey_DigiFlip(void);
+uint32_t RadioManagement_NextAlternativeDemodMode(uint32_t loc_mode);
 static void RadioManagement_MuteTemporarilyRxAudio(void) { }
 static const BandInfo *RadioManagement_GetBandInfo(uint8_t i) { return &bands[i]; }
 static void UiDriver_UpdateDisplayAfterParamChange(void) { }
@@ -149,11 +156,25 @@ int main(void)
     for (unsigned i = 0; i < UM_DIAL_ROWS; i++) dial_mem[i] = 0;
     CHECK(Pmr171ModeKey_Set(UK_MD_FT8) == 1 && df.tune_new == ft.hz + SBF_SPAN_HZ && ts.dmod_mode == DEMOD_LSB);
 
+    /* sb-rtty: RTTY starts on LSB on the HF bands until the user's first pick, and that start is no pick; USB from
+     * 6 m up; PSK on USB. The SIDEBAND action (UHSDR's other-side toggle) is RTTY's pick at once: a band change
+     * (DigiStart) before the next look keeps it */
+    reset(UM_RG_ITU2, 7085000u);
+    CHECK(Pmr171ModeKey_Set(UK_MD_RTTY) == 1 && ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1);
+    CHECK(Pmr171ModeKey_Now() == UK_MD_RTTY && sb_mem[UK_MD_RTTY] == 0u);
+    UiDriver_ChangeToNextDemodMode(true);
+    CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 0 && sb_mem[UK_MD_RTTY] == 1u);
+    df.tune_new = 3580000u; Pmr171ModeKey_DigiStart(); CHECK(ts.digi_lsb == 0 && sb_mem[UK_MD_RTTY] == 1u);
+    reset(UM_RG_ITU2, 3580000u); CHECK(Pmr171ModeKey_Set(UK_MD_RTTY) == 1 && ts.digi_lsb == 1);
+    df.tune_new = 50300000u; Pmr171ModeKey_DigiStart(); CHECK(ts.digi_lsb == 0 && sb_mem[UK_MD_RTTY] == 0u);
+    reset(UM_RG_ITU2, 50300000u); CHECK(Pmr171ModeKey_Set(UK_MD_RTTY) == 1 && ts.digi_lsb == 0);
+    reset(UM_RG_ITU2, 7040000u); CHECK(Pmr171ModeKey_Set(UK_MD_PSK) == 1 && ts.digi_lsb == 0);
     /* RTTY through the real Set at 7.085 MHz: USB until a pick, never the side by frequency */
     reset(UM_RG_ITU2, 7085000u);
     ts.digi_lsb = 1;
     CHECK(Pmr171ModeKey_Set(UK_MD_RTTY) == 1 && ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_RTTY);
-    CHECK(ts.digi_lsb == 0 && Pmr171ModeKey_Now() == UK_MD_RTTY);
+    CHECK(ts.digi_lsb == 1 && Pmr171ModeKey_Now() == UK_MD_RTTY);   /* sb-rtty: RTTY's own LSB on HF, not by the auto-select */
+    CHECK(Pmr171ModeKey_Set(UK_MD_USB) == 1 && ts.digi_lsb == 0);    /* the user's USB pick */
 
     /* point 2: leaving the channel list (set_mode) with RTTY on USB at 7.085 MHz under the auto-select keeps USB,
      * and the user's pick stays USB */
@@ -195,7 +216,7 @@ int main(void)
     /* point 3: RTTY on LSB (the user's pick) on A, PSK with no pick on B: the A/B swap gives PSK its own USB, and
      * back on A RTTY's LSB */
     reset(UM_RG_ITU2, 7085000u);
-    CHECK(Pmr171ModeKey_Set(UK_MD_RTTY) == 1 && Pmr171ModeKey_Set(UK_MD_LSB) == 1 && ts.digi_lsb == 1);
+    CHECK(Pmr171ModeKey_Set(UK_MD_RTTY) == 1 && Pmr171ModeKey_Set(UK_MD_USB) == 1 && Pmr171ModeKey_Set(UK_MD_LSB) == 1 && ts.digi_lsb == 1);
     vfo[VFO_B].band[0].dial_value = 7040000u; vfo[VFO_B].band[0].decod_mode = DEMOD_DIGI;
     vfo[VFO_B].band[0].digital_mode = DigitalMode_BPSK;
     RadioManagement_ToggleVfoAB();
@@ -225,7 +246,7 @@ int main(void)
     /* sb-digi round 2: a band move (band_to) that keeps plain DIGI starts it on DIGI's own pick, not the side the new
      * band's memory left (RTTY's LSB here, or a stale one), and notes no new pick */
     reset(UM_RG_ITU2, 7085000u);
-    CHECK(Pmr171ModeKey_Set(UK_MD_RTTY) == 1 && Pmr171ModeKey_Set(UK_MD_LSB) == 1 && ts.digi_lsb == 1);   /* RTTY on LSB */
+    CHECK(Pmr171ModeKey_Set(UK_MD_RTTY) == 1 && Pmr171ModeKey_Set(UK_MD_USB) == 1 && Pmr171ModeKey_Set(UK_MD_LSB) == 1 && ts.digi_lsb == 1);   /* RTTY on LSB */
     ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = DigitalMode_None; ts.digi_lsb = 0;
     CHECK(Pmr171ModeKey_Now() == UK_MD_DIGI && sb_mem[UK_MD_DIGI] == 1u);                     /* plain DIGI on USB */
     {
@@ -250,7 +271,7 @@ int main(void)
     /* sb-digi round 3 (Aram's review of #206): recalling a channel stored as DIGI (set_cat_mode) starts plain DIGI on
      * its own pick, not the side RTTY left in ts.digi_lsb, and the next look saves no pick the user never made */
     reset(UM_RG_ITU2, 7085000u);
-    CHECK(Pmr171ModeKey_Set(UK_MD_RTTY) == 1 && Pmr171ModeKey_Set(UK_MD_LSB) == 1 && ts.digi_lsb == 1);   /* RTTY on LSB */
+    CHECK(Pmr171ModeKey_Set(UK_MD_RTTY) == 1 && Pmr171ModeKey_Set(UK_MD_USB) == 1 && Pmr171ModeKey_Set(UK_MD_LSB) == 1 && ts.digi_lsb == 1);   /* RTTY on LSB */
     ts.dmod_mode = DEMOD_USB; ts.digital_mode = DigitalMode_None;                                 /* then USB; the flag stays 1 */
     set_cat_mode(CAT_M_DIGI);
     CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_None && ts.digi_lsb == 0);   /* DIGI's own USB */

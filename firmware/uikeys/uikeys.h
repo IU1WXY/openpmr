@@ -241,6 +241,11 @@ int uk_sb_mode(unsigned m);
 enum { UK_SB_NONE = 0, UK_SB_DMOD, UK_SB_DIGI };
 int uk_sb_kind(unsigned m);
 int uk_sb_pick(const uint8_t *mem, unsigned m);
+/* sb-rtty: the side mode m starts on at hz, 1 LSB, 0 USB: the user's pick in mem once made, before it the mode's
+ * recommended side (the owner, 21 Dec 2026): RTTY on LSB on the HF bands (160 m to 10 m, 1.8 to 30 MHz), as it
+ * is run there, USB above; every other mode USB. uk_sb_banded: m's start side depends on the frequency. */
+int uk_sb_start(const uint8_t *mem, unsigned m, uint32_t hz);
+int uk_sb_banded(unsigned m);
 void uk_sb_note(uint8_t *mem, unsigned m, int lsb);
 /* sb-poweroff: mem kept over power off in UK_SB_KEEP_IDS settings ids, 2 bits a mode (mem's 0, 1 or 2), 8 modes an
  * id; uk_sb_restore puts them back, a pair of 3 and a mode with no sideband (CW too) as none */

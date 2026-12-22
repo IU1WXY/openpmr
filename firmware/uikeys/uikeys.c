@@ -454,6 +454,27 @@ int uk_sb_mode(unsigned m) { return uk_sb_kind(m) != UK_SB_NONE; }
 
 int uk_sb_pick(const uint8_t *mem, unsigned m) { return m < UK_MODES && mem[m] == 2u; }
 
+/* sb-rtty: the modes that start on LSB, and where (lo <= hz < hi); a mode not here starts on USB */
+static const struct { uint8_t m; uint32_t lo, hi; } uk_sb_lsb_rows[] = {
+    { UK_MD_RTTY, 1800000u, 30000000u },   /* RTTY: LSB on 160 m to 10 m */
+};
+
+int uk_sb_banded(unsigned m)
+{
+    for (unsigned i = 0; i < sizeof uk_sb_lsb_rows / sizeof uk_sb_lsb_rows[0]; i++)
+        if (uk_sb_lsb_rows[i].m == m) return 1;
+    return 0;
+}
+
+int uk_sb_start(const uint8_t *mem, unsigned m, uint32_t hz)
+{
+    if (m >= UK_MODES) return 0;
+    if (mem[m] == 1u || mem[m] == 2u) return mem[m] == 2u;
+    for (unsigned i = 0; i < sizeof uk_sb_lsb_rows / sizeof uk_sb_lsb_rows[0]; i++)
+        if (uk_sb_lsb_rows[i].m == m && hz >= uk_sb_lsb_rows[i].lo && hz < uk_sb_lsb_rows[i].hi) return 1;
+    return 0;
+}
+
 void uk_sb_note(uint8_t *mem, unsigned m, int lsb)
 {
     if (uk_sb_mode(m)) mem[m] = lsb ? 2u : 1u;

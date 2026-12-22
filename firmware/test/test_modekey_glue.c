@@ -18,6 +18,7 @@ static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV's start side, not
 enum { DigitalMode_None = 0, DigitalMode_FreeDV, DigitalMode_RTTY, DigitalMode_BPSK };
 static uint8_t pmr171_ft8_mode, pmr171_decoder, last_ft = 1, last_js = 3;
 static int sb_now(unsigned h);
+static struct { uint32_t tune_new; } df;   /* sb-rtty: the start side is by frequency (0: none, USB) */
 static uint16_t pmr171_sb_keep[UK_SB_KEEP_IDS];   /* sb-poweroff: the picks saved with the settings */
 void Pmr171ModeKey_DigiStart(void);
 void Pmr171ModeKey_SbLoad(void);
@@ -50,18 +51,19 @@ static int carries(unsigned mode, int lsb)
 int main(void)
 {
     /* the default: UHSDR's side by frequency was LSB (7 MHz); no pick yet: USB */
-    ts.digi_lsb = 1; sb_start(UK_MD_RTTY); CHECK(ts.digi_lsb == 0);
-    ts.digi_lsb = 1; sb_start(UK_MD_PSK);  CHECK(ts.digi_lsb == 0);
-    ts.cw_lsb = true; sb_start(UK_MD_CW);  CHECK(!ts.cw_lsb);
+    ts.digi_lsb = 0; sb_start(UK_MD_RTTY, 7085000u); CHECK(ts.digi_lsb == 1);   /* sb-rtty: RTTY's own LSB on HF */
+    ts.digi_lsb = 1; sb_start(UK_MD_RTTY, 50300000u); CHECK(ts.digi_lsb == 0);   /* and USB from 6 m up */
+    ts.digi_lsb = 1; sb_start(UK_MD_PSK, 7085000u);  CHECK(ts.digi_lsb == 0);
+    ts.cw_lsb = true; sb_start(UK_MD_CW, 7085000u);  CHECK(!ts.cw_lsb);
     /* after a pick of LSB, LSB; a pick of USB, USB */
-    uk_sb_note(sb_mem, UK_MD_RTTY, 1); ts.digi_lsb = 0; sb_start(UK_MD_RTTY); CHECK(ts.digi_lsb == 1);
-    ts.digi_lsb = 1; sb_start(UK_MD_PSK); CHECK(ts.digi_lsb == 0);   /* PSK's own pick, not RTTY's */
+    uk_sb_note(sb_mem, UK_MD_RTTY, 1); ts.digi_lsb = 0; sb_start(UK_MD_RTTY, 7085000u); CHECK(ts.digi_lsb == 1);
+    ts.digi_lsb = 1; sb_start(UK_MD_PSK, 7085000u); CHECK(ts.digi_lsb == 0);   /* PSK's own pick, not RTTY's */
     /* round 5: CW has no side to pick: a note is not kept, and CW starts on its one side, the upper */
-    uk_sb_note(sb_mem, UK_MD_CW, 1); CHECK(sb_mem[UK_MD_CW] == 0); ts.cw_lsb = true; sb_start(UK_MD_CW); CHECK(!ts.cw_lsb);
+    uk_sb_note(sb_mem, UK_MD_CW, 1); CHECK(sb_mem[UK_MD_CW] == 0); ts.cw_lsb = true; sb_start(UK_MD_CW, 7085000u); CHECK(!ts.cw_lsb);
     /* modes with no side, or kept in the demod, leave both flags */
     const unsigned other[] = { UK_MD_FM, UK_MD_AM, UK_MD_USB, UK_MD_FT8, UK_MD_APRS };
     for (unsigned i = 0; i < sizeof other / sizeof other[0]; i++) {
-        ts.digi_lsb = 1; ts.cw_lsb = true; sb_start(other[i]); CHECK(ts.digi_lsb == 1 && ts.cw_lsb);
+        ts.digi_lsb = 1; ts.cw_lsb = true; sb_start(other[i], 7085000u); CHECK(ts.digi_lsb == 1 && ts.cw_lsb);
     }
     /* sb_now: the side each mode keeps, read where it lives; -1 when the demod isn't that mode's */
     ts.dmod_mode = DEMOD_DIGI; ts.digi_lsb = 1; CHECK(sb_now(UK_MD_RTTY) == 1 && sb_now(UK_MD_PSK) == 1);
@@ -112,10 +114,10 @@ int main(void)
     for (unsigned i = 0; i < UK_MODES; i++) sb_mem[i] = 0;
     pmr171_ft8_mode = 0; pmr171_decoder = 0;
     ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = DigitalMode_RTTY;
-    ts.digi_lsb = 1; sb_start(UK_MD_RTTY); CHECK(carries(UK_MD_RTTY, 0));          /* the first pick: USB */
+    ts.digi_lsb = 1; sb_start(UK_MD_RTTY, 50300000u); CHECK(carries(UK_MD_RTTY, 0));         /* the first start on 6 m: USB (sb-rtty) */
     ts.dmod_mode = sb_set(UK_MD_RTTY, 1); CHECK(carries(UK_MD_RTTY, 1));           /* MODE key or Mode row: LSB */
     ts.digi_lsb = 0; CHECK(carries(UK_MD_RTTY, 0));                                /* UHSDR's menu: USB, noted */
-    ts.digi_lsb = 1; sb_start(UK_MD_RTTY); CHECK(carries(UK_MD_RTTY, 0));          /* so back in RTTY: USB */
+    ts.digi_lsb = 1; sb_start(UK_MD_RTTY, 7085000u); CHECK(carries(UK_MD_RTTY, 0));          /* so back in RTTY: USB */
     w.mode = CAT_RM_DIGI; w.digi_lsb = 1; auto_lsb = 0;
     CHECK(Pmr171Cat_ModeApply(&w, 1) == 1 && carries(UK_MD_RTTY, 1));             /* CAT or STATE_SET names LSB */
     ts.digital_mode = DigitalMode_BPSK; ts.digi_lsb = 0; CHECK(carries(UK_MD_PSK, 0));
@@ -203,7 +205,7 @@ int main(void)
         memcpy(pmr171_sb_keep, store, sizeof store);                    /* start */
         ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = DigitalMode_None; ts.digi_lsb = 0;
         Pmr171ModeKey_SbLoad(); CHECK(ts.digi_lsb == 1);                /* back in plain DIGI on its LSB */
-        CHECK(sb_mem[UK_MD_DIGI] == 2u && sb_mem[UK_MD_FDV] == 2u && sb_mem[UK_MD_RTTY] == 1u && sb_mem[UK_MD_PSK] == 0);
+        CHECK(sb_mem[UK_MD_DIGI] == 2u && sb_mem[UK_MD_FDV] == 2u && sb_mem[UK_MD_RTTY] == 0 && sb_mem[UK_MD_PSK] == 0);   /* sb-rtty: RTTY's start side (line 196) is no pick */
         ts.digital_mode = DigitalMode_FreeDV; ts.digi_lsb = 0; Pmr171ModeKey_SbLoad(); CHECK(ts.digi_lsb == 1);
         ts.digital_mode = DigitalMode_RTTY; Pmr171ModeKey_DigiStart(); CHECK(ts.digi_lsb == 0);
         for (unsigned i = 0; i < UK_SB_KEEP_IDS; i++) pmr171_sb_keep[i] = 0;   /* an empty store: USB */

@@ -273,6 +273,17 @@ static void test_band_mode(void)
     CHECK(uk_band_mode(m, a, 433000000) == UK_BM_FM);       /* 70 cm */
     CHECK(uk_band_mode(5, UK_BM_ANY, 145000000) == UK_BM_FM); /* another model: the stand-in rows */
     CHECK(uk_band_mode(m, a, 121500000) == UK_BM_AM);       /* the air band */
+    {   /* sb-rtty: the start side before a pick: RTTY on LSB on 160 m to 10 m, USB above; the others USB; a pick wins */
+        uint8_t mem[UK_MODES] = { 0 };
+        CHECK(uk_sb_start(mem, UK_MD_RTTY, 1840000u) == 1 && uk_sb_start(mem, UK_MD_RTTY, 7085000u) == 1);
+        CHECK(uk_sb_start(mem, UK_MD_RTTY, 29990000u) == 1 && uk_sb_start(mem, UK_MD_RTTY, 50300000u) == 0);
+        CHECK(uk_sb_start(mem, UK_MD_RTTY, 145000000u) == 0 && uk_sb_start(mem, UK_MD_RTTY, 0u) == 0);
+        CHECK(uk_sb_start(mem, UK_MD_PSK, 7040000u) == 0 && uk_sb_start(mem, UK_MD_DIGI, 7040000u) == 0);
+        CHECK(uk_sb_start(mem, UK_MD_FDV, 7040000u) == 0 && uk_sb_start(mem, UK_MODES, 7085000u) == 0);
+        CHECK(uk_sb_banded(UK_MD_RTTY) && !uk_sb_banded(UK_MD_PSK) && !uk_sb_banded(UK_MD_CW));
+        mem[UK_MD_RTTY] = 1u; CHECK(uk_sb_start(mem, UK_MD_RTTY, 7085000u) == 0);   /* the user's USB */
+        mem[UK_MD_PSK] = 2u;  CHECK(uk_sb_start(mem, UK_MD_PSK, 14070000u) == 1);   /* the user's LSB */
+    }
     CHECK(uk_band_mode(m, a, 118000000) == UK_BM_AM && uk_band_mode(m, a, 137000000) == UK_BM_AM);
     CHECK(uk_band_mode(m, a, 117999999) == UK_BM_USB && uk_band_mode(m, a, 137000001) == UK_BM_USB);
     /* vhf-ui: FM over VHF and UHF; 60 m USB */
