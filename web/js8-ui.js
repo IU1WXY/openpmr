@@ -224,7 +224,7 @@
   $('js8-checkin').onclick = () => fill('checkin');
   $('js8-sitrep').onclick = () => fill('sitrep');
   $('js8-pos').onclick = () => fill('pos');
-  window.pmrTxStop.source('js8', () => { if (session && J.stop(session) >= 0) sayTx('Stop sent.'); });   // the one stop: waits on nothing
+  window.pmrTxStop.source('js8', () => { if (!session || J.stop(session) < 0) return false; sayTx('Stop sent.'); return true; });   // the one stop: JS8_TX confirms it
   $('js8-auto').onchange = async () => {
     const on = $('js8-auto').checked;
     try { showTx(await J.setAuto(session, on)); $('js8-autoflag').hidden = !on; say(on ? 'Automatic replies on until the radio restarts: AUTO shows above.' : 'Automatic replies off.'); }
