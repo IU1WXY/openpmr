@@ -97,6 +97,8 @@ typedef struct {
     uint8_t link;              /* the module reported a connection               */
     uint8_t keyed;             /* the mic frame keyed the radio                  */
     uint8_t saw_tx;            /* TX seen since that key-up                      */
+    uint8_t need_rel;          /* an unkey the mic didn't ask for (a trip, a refusal, the time-out):
+                                  a press keys nothing until a release frame, as opctl's need_off */
     uint8_t rel_n;             /* bytes of 04 00 01 seen, in any frame           */
     uint8_t mic_ok;            /* enum bt_mic_ok: the owner's answer this connection */
     uint8_t shown, refused;    /* the prompt drawn; a refusal's window open      */

@@ -4,6 +4,9 @@
 #include <string.h>
 #include "kissport.h"
 #include "btmod.h"
+#ifndef PMR171_RX_ONLY
+#include "txprotect.h"
+#endif
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -24,7 +27,9 @@ static void f_ptt(void *u, int on) { (void)u; ptt_on = on; ptt_calls++; }
 static int f_op(void *u, uint8_t b) { (void)u; op_got[op_n++ & 63] = b; return ++op_in < 8 ? 1 : (op_in = 0); }
 static int f_cat(void *u, uint8_t b) { (void)u; cat_got[cat_n++ & 63] = b; return ++cat_in < 6 ? 1 : (cat_in = 0); }
 static int tx_refuse;          /* the radio refuses the key-up, or TX ends */
-static int f_intx(void *u) { (void)u; return ptt_on && !tx_refuse; }
+static int chain;              /* bt-need-off: in_tx reads the chain's radio below */
+static _Bool radio_tx;
+static int f_intx(void *u) { (void)u; return chain ? radio_tx : ptt_on && !tx_refuse; }
 static struct kiss_port KP;
 static int kiss_frames; static size_t kiss_len;
 static void f_kframe(void *u, const uint8_t *f, size_t n) { (void)u; (void)f; kiss_frames++; kiss_len = n; }
@@ -46,6 +51,73 @@ static void allow(void)        /* a press asks; the owner allows on the drawn pr
     static const uint8_t p[] = { 0x04, 0x00, 0x00 };
     bt_rx(&bt, p, 3, now); bt_mic_shown(&bt, now);
     now += BT_MIC_GUARD_MS; bt_mic_answer(&bt, 1, now, 0, now);
+}
+
+/* bt-need-off: the mic through the whole chain.  The trip latch is firmware/txprotect's own; the radio
+ * keys on the mic's request when txpr allows a key-up and unkeys on a trip or when the request ends,
+ * as the TX path does.  The held mic repeats its press every `every` ms (whether it does is not known). */
+static txpr_t P; static txpr_in_t PI; static txpr_out_t PO;
+static void chain_tick(void)   /* 10 ms of the main loop */
+{
+    PI.key_req = ptt_on != 0; PI.keyed = radio_tx; PI.clock++;
+    PI.swr_new = PI.clock % 5 == 0; PI.swr = 1.0f;
+    txpr_tick(&P, &PI, &PO);
+    if (radio_tx && (PO.unkey || !PI.key_req))
+        radio_tx = 0;
+    else if (!radio_tx && PI.key_req && PO.keyup == TXPR_OK)
+        radio_tx = 1;
+    wait_ms(10);
+}
+static int held(uint32_t ms, uint32_t every)  /* 1 when the radio keyed at any time */
+{
+    static const uint8_t press[] = { 0x04, 0x00, 0x00 };
+    int keyed = 0;
+    for (uint32_t t = 0; t < ms; t += 10) {
+        if (t % every == 0)
+            bt_rx(&bt, press, 3, now);
+        chain_tick();
+        keyed |= radio_tx;
+    }
+    return keyed;
+}
+static void chain_release(void)
+{
+    static const uint8_t release[] = { 0x04, 0x00, 0x01 };
+    bt_rx(&bt, release, 3, now); chain_tick();
+}
+static void test_chain(void)
+{
+    static const uint32_t every[] = { 100, 1000 };
+    for (int i = 0; i < 2; i++) {
+        const uint32_t e = every[i];
+        reset(1); allow(); chain = 1; radio_tx = 0;
+        txpr_init(&P, TXPR_PMR171, TXPR_ANY_VARIANT);
+        PI = (txpr_in_t){ .temp_known = 1, .temp_c = 30, .bat_known = 1, .bat_10mv = 1380,
+                          .freq_hz = 14200000u, .swr_threshold = 3, .tot_s = 60, .temp_limit_c = 70, .dt_ms = 10,
+                          .watt_w = TXPR_WATT_HF_DEFAULT, .swr_fwd_w = 1.0f };
+        ptt_calls = 0;
+        CHECK(held(200, e) && bt.saw_tx && ptt_calls == 1, "chain %u: a press keys", e);
+        PI.temp_c = 70; held(100, e);
+        CHECK(!radio_tx && !bt.keyed && ptt_on == 0 && ptt_calls == 2, "chain %u: the trip unkeys the mic", e);
+        PI.temp_c = 50;
+        CHECK(!held(3000, e) && ptt_calls == 2, "chain %u: a press held through the trip and past %u ms: no re-key (%d)",
+              e, TXPR_RELEASE_MS, ptt_calls);
+        CHECK(PO.keyup == TXPR_OK, "chain %u: the latch dropped", e);
+        chain_release();
+        CHECK(held(200, e) && bt.saw_tx && ptt_calls == 3, "chain %u: release, then press: keys", e);
+        chain_release();
+        CHECK(!radio_tx && ptt_on == 0 && ptt_calls == 4, "chain %u: release unkeys", e);
+        /* a refusal: too hot to key, so no TX is seen in BT_TX_WAIT_MS */
+        PI.temp_c = 70; chain_tick();
+        CHECK(!held(BT_TX_WAIT_MS + 100, e) && !bt.keyed && ptt_calls == 6, "chain %u: a refused key-up clears the mic", e);
+        PI.temp_c = 50;
+        CHECK(!held(3000, e) && ptt_calls == 6, "chain %u: refusal, then the press repeated: no re-key (%d)", e, ptt_calls);
+        CHECK(PO.keyup == TXPR_OK, "chain %u: allowed again", e);
+        chain_release();
+        CHECK(held(200, e) && bt.saw_tx && ptt_calls == 7, "chain %u: release, then press after a refusal: keys", e);
+        chain_release();
+        chain = 0;
+    }
 }
 #endif
 static void expect(const char *const *want, int n, const char *what)
@@ -186,15 +258,20 @@ int main(void)
         CHECK(ptt_on == 1, "keyed inside the time-out");
         wait_ms(1);
         CHECK(ptt_on == 0, "no release within the time-out unkeys");
+        bt_rx(&bt, press, 3, now); wait_ms(10);
+        CHECK(ptt_on == 0 && ptt_calls == 4, "bt-need-off: after the time-out a press keys nothing until a release");
+        bt_rx(&bt, release, 3, now);
         /* E: a refused key-up, or TX ended, clears the mic PTT */
         tx_refuse = 1; bt_rx(&bt, press, 3, now); wait_ms(BT_TX_WAIT_MS - 1);
         CHECK(bt.keyed == 1, "waits for TX");
         wait_ms(1);
         CHECK(bt.keyed == 0 && ptt_on == 0, "a key-up not seen in TX clears the mic PTT");
+        bt_rx(&bt, release, 3, now);   /* bt-need-off: a release before the next key-up */
         tx_refuse = 0; bt_rx(&bt, press, 3, now); wait_ms(10);
         CHECK(bt.keyed == 1 && bt.saw_tx == 1, "in TX");
         tx_refuse = 1; wait_ms(1); tx_refuse = 0;
         CHECK(bt.keyed == 0 && ptt_on == 0, "TX ended by a protection clears the mic PTT");
+        bt_rx(&bt, release, 3, now);   /* bt-need-off: a release before the next key-up */
         /* split-fixes, send-review-2 note 8: a release inside a KISS, our or an A5 frame still unkeys;
          * a press inside one keys nothing (data can hold the same bytes) */
         {
@@ -267,6 +344,9 @@ int main(void)
     reset(3); nroute = 0;
     CHECK(bt_music(&bt, 1) == -1 && nroute == 0, "no route on the TBR-119 yet");
 
+#ifndef PMR171_RX_ONLY
+    test_chain();
+#endif
     printf("btmod: %d failed\n", fails);
     return fails != 0;
 }

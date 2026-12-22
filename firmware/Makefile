@@ -425,8 +425,8 @@ build/test_oproto: $(OPR) oproto/oproto.h test/test_oproto.c oproto/vectors.json
 	$(CC) $(CFLAGS) -DVECTORS='"$(abspath oproto/vectors.json)"' $(OPR) test/test_oproto.c -o $@
 build/test_dmr: $(DMRP) test/test_dmr.c | build
 	$(CC) $(CFLAGS) $^ -o $@
-build/test_btmod: $(BTM) $(KPT) test/test_btmod.c | build
-	$(CC) $(CFLAGS) $^ -o $@
+build/test_btmod: $(BTM) $(KPT) $(TXPR) $(MTR) $(EXP) $(EEC) test/test_btmod.c | build
+	$(CC) $(CFLAGS) $^ -o $@ -lm
 build/test_btmod_rx: $(BTM) $(KPT) test/test_btmod.c | build
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY $^ -o $@
 

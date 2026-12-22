@@ -136,6 +136,15 @@ static void unkey(bt_t *b)
     }
 }
 
+/* An unkey the mic didn't ask for: a mic held through it, which may repeat its press, keys nothing
+ * until it sends a release (bt-need-off; trip-flags). */
+static void unasked(bt_t *b)
+{
+    if (b->keyed)
+        b->need_rel = 1;
+    unkey(b);
+}
+
 static void mic_refuse(bt_t *b, uint32_t now)
 {
     b->mic_ok = BT_MIC_ASK;
@@ -273,13 +282,13 @@ static void ready_issue(bt_t *b, uint32_t now)
 void bt_poll(bt_t *b, uint32_t now)
 {
     if (b->keyed && now - b->t_key >= b->tot_ms)
-        unkey(b);              /* no release within the time-out */
+        unasked(b);            /* no release within the time-out */
     if (b->keyed) {            /* a key-up refused (TX Lock, a protection) or TX ended */
         const int tx = b->ops->in_tx ? b->ops->in_tx(b->ops->u) : 0;
         if (tx)
             b->saw_tx = 1;
         else if (b->saw_tx || now - b->t_key >= BT_TX_WAIT_MS)
-            unkey(b);
+            unasked(b);
     }
     if (b->mic_ok == BT_MIC_ASKED && now - b->t_ask >= BT_MIC_PROMPT_MS)
         mic_refuse(b, now);    /* unanswered */
@@ -352,7 +361,7 @@ static void line_done(bt_t *b)
 static void mic_frame(bt_t *b, uint8_t v, uint32_t now)
 {
     /* 04 00 00 press, 04 00 01 release (bt-modes, uart-trace: medium) */
-    if (v == 0 && !b->keyed) {
+    if (v == 0 && !b->keyed && !b->need_rel) {
 #ifdef PMR171_RX_ONLY
         (void)now;             /* the receive-only image: no prompt, no key-up */
 #else
@@ -370,6 +379,7 @@ static void mic_frame(bt_t *b, uint8_t v, uint32_t now)
         }
 #endif
     } else if (v == 1) {
+        b->need_rel = 0;       /* a mic release frame, never a release found inside other data */
         unkey(b);
     }
 }
