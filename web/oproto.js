@@ -10,7 +10,7 @@
   const MODE_MAX = 7, VERSION = { major: 1, minor: 6 };
   const PONG_COUNTS = ['too_big', 'bad_crc', 'bad_len', 'idle_drops']; // PONG's 1.2 tail, radio to a 1.2 client
   const CHAN_MODE_MAX = 10, CHAN_NAME_MAX = 32, CHAN_RANGES = 4, CHAN_POWERS = 8, CF_SKIP = 1, CF_TX_OFF = 2, DCS_INVERT = 0x8000;
-  const CHAN_STEP_MAX = 25; // chan-steps: POWER_STEP (0x0D), 0 as the VFO, 1-25
+  const CHAN_STEP_MAX = 30; // chan-steps: POWER_STEP (0x0D), 0 as the VFO, 1-30 (steps-30-fix: was 1-25)
   const POWER_STEP_MAX = 30; // steps-30: STATE and STATE_SET's step, 1-30 on the PMR-171; the radio holds a step to its own top
   const POWER_STEP_STOCK = 25; // the stock's top drive: a step above it is drawn red, as on the radio
   const powerStepRed = n => n > POWER_STEP_STOCK;

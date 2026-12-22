@@ -182,7 +182,7 @@ enum oproto_tag {
 #define OPROTO_DCS_INVERT       0x8000u /* DCS: the code's octal value in bits 0-8, bit 15 inverted */
 #define OPROTO_CHAN_RANGES      4u
 #define OPROTO_CHAN_POWERS      8u
-#define OPROTO_CHAN_STEP_MAX    25u     /* POWER_STEP: 0 as the VFO, 1-25 */
+#define OPROTO_CHAN_STEP_MAX    30u     /* POWER_STEP: 0 as the VFO, 1-30 (steps-30-fix: was 1-25) */
 #define OPROTO_TONES            55u
 #define OPROTO_DCS_CODES        104u
 extern const uint16_t oproto_tones[OPROTO_TONES];     /* 0.1 Hz; CHAN_INFO's tone bitmap indexes it */
