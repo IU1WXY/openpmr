@@ -1968,6 +1968,43 @@ def test_t3_unkey_ahead_of_the_settle(trig, drops):
     assert radio.keyed_ms <= 5000 and not radio.tx, (radio.keyed_ms, out)
 
 
+def _first_cat_after_key_up(radio):
+    """The first CAT message the radio took after the first PTT on by the link (dropped frames never reach sent)."""
+    sent = radio.sent
+    on = next(i for i, (k, m, p) in enumerate(sent) if k == "link" and m == T.PTT and bytes(p)[:1] == b"\x01")
+    return next((m for k, m, p in sent[on:] if k == "cat"), None)
+
+
+@pytest.mark.parametrize("drops", [2, 4])
+def test_d_t3_own_unkey_ahead_of_any_settle(trig, monkeypatch, drops):
+    radio, run = trig                        # review-keyed-4 D: T3's unkey at the cap, with the link stuck and CAT
+    radio.settings[169][0] = 0               # dropping frames: no 0x2E read ahead of it, the 0x07 sent enough times
+    radio.stuck = {"lapse", "link"}          # that one gets through, so no stop is needed to unkey
+    radio.drop_after_link = drops
+    orig = U.Ctx.new_link
+
+    def new_link(self, *a, **kw):            # T3's held link session marks a link session as the CAT settle sees it
+        self.after_link = True
+        return orig(self, *a, **kw)
+    monkeypatch.setattr(U.Ctx, "new_link", new_link)
+    code, out = run("T3", "--paths", "cat,link", "--tx", "--case", "repeats", "--hold", "5")
+    assert code == 1 and "unkeyed by the runner" in out and "STOP" not in out, out
+    assert not radio.tx and radio.resets == 0 and _first_cat_after_key_up(radio) == 0x07, radio.sent[-12:]
+
+
+@pytest.mark.parametrize("drops", [2, 4])
+def test_d_unkey_paths_unkeys_ahead_of_any_settle(trig, drops):
+    radio, run = trig                        # review-keyed-4 D: a stop while the link keys, the link stuck; unkey_paths'
+    radio.settings[169][0] = 0               # CAT unkey goes first, sent enough times that one gets through
+    radio.stuck = {"lapse", "link"}
+    radio.drop_after_link = drops
+    radio.events.append(T_STOPS["ctrlc"])
+    code, out = run("T2", "--paths", "link", "--tx", "--count", "1")
+    assert code == 2 and "probe reads TX OFF" in out, out
+    assert not radio.tx and radio.resets == 0 and radio.keyed_ms <= 2500, (radio.keyed_ms, out)
+    assert _first_cat_after_key_up(radio) == 0x07, radio.sent[-12:]
+
+
 @pytest.mark.parametrize("row", ["X", "K1", "K2", "K3", "K4", "R11"])
 @pytest.mark.parametrize("item,val", [(673, 0), (878, 90)])
 def test_a_protection_off_refuses_every_keyed_row(xrig, krig, row, item, val):
