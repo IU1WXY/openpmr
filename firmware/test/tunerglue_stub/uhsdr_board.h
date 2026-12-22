@@ -6,9 +6,16 @@
 #include <stdbool.h>
 #define TRX_MODE_RX 0
 #define TRX_MODE_TX 1
-struct stub_ts { uint8_t txrx_mode, tune, tune_power_level, power_level, vswr_protection_threshold, ptt_req, dmod_mode; };
+struct stub_ts { uint8_t txrx_mode, tune, tune_power_level, power_level, vswr_protection_threshold, ptt_req, dmod_mode,
+                 tx_audio_source; };
+/* tune-arms-auto's auto_source_held: test values */
+#define DEMOD_DIGI     7
+#define TX_AUDIO_MIC   0
+#define TX_AUDIO_DIG   3
+#define TX_AUDIO_DIGIQ 4
 extern struct stub_ts ts;
 bool Board_PttDahLinePressed(void);
+bool Board_DitLinePressed(void);
 /* the TX switch's pins (pmr171_txswitch_glue.h's inline Pmr171TxSwitch_Pin, pmr171_full_pins.h's
  * PB1 and PA9), which the board header brings in through the HAL: declared only, never written here */
 typedef struct { volatile uint32_t ODR; } GPIO_TypeDef;

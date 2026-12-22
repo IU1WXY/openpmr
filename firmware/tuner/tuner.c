@@ -644,6 +644,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
     if (t->cfg.time_limit_ms < cap) cap = t->cfg.time_limit_ms;
 
     if (in->tripped != TXPR_OK) { t->tripped = in->tripped; end_abort(t, TUN_RES_PROTECT); }
+    else if (in->key_refused) end_abort(t, TUN_RES_UNKEYED);   /* refusal-ends-tune: a refused key-up is never asked again */
     else if (in->ptt) end_abort(t, TUN_RES_PTT);
     else if (in->stop_key) end_abort(t, TUN_RES_STOP);
     else if (in->hz && in->hz != t->hz) end_abort(t, TUN_RES_STOP);   /* fix-133-13: moved (dial, BAND, CAT, recall) in a gap: no key-up at the old band's step */
@@ -797,6 +798,13 @@ _Bool tun_trim_applies(const tun_t *t, _Bool keyed)
 void tun_auto_restart(tun_t *t)
 {
     t->auto_run = 0;
+    t->auto_held = 0;
+}
+
+void tun_auto_hold(tun_t *t)
+{
+    t->auto_run = 0;
+    t->auto_held = 1;
 }
 
 /* autotune-run: one result can show a ratio neither level had (forward and reflected are
@@ -805,7 +813,7 @@ _Bool tun_auto_want(tun_t *t, uint32_t hz, float fwd_w, uint16_t swr_x100)
 {
     const uint8_t run = t->auto_run;
     t->auto_run = 0;   /* any result that does not count starts the run again */
-    if (!t->lay || t->cfg.auto_x100 == TUN_AUTO_OFF || t->phase != P_IDLE) return 0;
+    if (!t->lay || t->cfg.auto_x100 == TUN_AUTO_OFF || t->phase != P_IDLE || t->auto_held) return 0;
     if (!(fwd_w >= TUN_MIN_CALC_W)) return 0;   /* an SSB pause reads as infinite SWR: no reading, no tune */
     if (swr_x100 == TUN_SWR_FAILED) return 0;
     if (hz < t->lay->lo_hz || hz > t->lay->hi_hz || swr_x100 <= t->cfg.auto_x100) return 0;

@@ -1291,6 +1291,22 @@ int main(void)
         setup(&T, &pc, &c2);
         int a = auto_feed(&T, 14200000u, 10.0f, 300, TUN_AUTO_RUN - 1, &f);
         tun_auto_restart(&T);   /* an unkey and a new key-up */
+        { /* tune-arms-auto: a held key-up never fires; the next key-up may */
+            tun_t H;
+            int fh;
+            setup(&H, &pc, &c2);
+            tun_auto_hold(&H);
+            CHECK(auto_feed(&H, 14200000u, 10.0f, 300, TUN_AUTO_RUN * 3, &fh) == 0, "a held key-up: no auto tune");
+            tun_auto_want(&H, 14200000u, 10.0f, 300);
+            CHECK(H.auto_held && H.auto_run == 0, "held: the run never counts");
+            setup(&H, &pc, &c2);
+            (void)auto_feed(&H, 14200000u, 10.0f, 300, TUN_AUTO_RUN - 1, &fh);
+            tun_auto_hold(&H);   /* a hold mid-run drops the run */
+            CHECK(!tun_auto_want(&H, 14200000u, 10.0f, 300), "a hold mid-run: no auto tune");
+            tun_auto_restart(&H);
+            CHECK(!H.auto_held && auto_feed(&H, 14200000u, 10.0f, 300, TUN_AUTO_RUN, &fh) == 1 && fh == TUN_AUTO_RUN - 1,
+                  "the next key-up: the hold ended, a run fires");
+        }
         a += auto_feed(&T, 14200000u, 10.0f, 300, TUN_AUTO_RUN - 1, &f);
         CHECK(a == 0 && tun_auto_want(&T, 14200000u, 10.0f, 300), "a new key-up starts the run again");
         setup(&T, &pc, &c2);
