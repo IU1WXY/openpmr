@@ -80,7 +80,7 @@ Each: FM carrier or CW key-down 3-5 s; 30 s or more between key-ups; ham bands o
 | TX timer | link PTT held | probe | T4 | unkey at 38-42 s, none in the next 10 s |
 | own TX: `F`, `M`, 0x28 step, SET_VALUE 437, `T 1`, `T 0` | Hamlib + CAT + link | probe watch, txlast | X | no stop; SWR from txlast |
 | l RFPOWER_METER, SWR keyed | Hamlib | probe swrm.fwd_pwr, txlast SWR | gap | within the meter's scale and txlast |
-| U TUNER 1/0, CAT 21 d0 0-1 (short tune) | Hamlib, CAT | 0x0B d21 bit 6, TX off (0x0B d0, probe) | R11 in receive (no key-up allowed by its guards) | whether a short tune keys is not known; run it here until known |
+| U TUNER 1/0, CAT 21 d0 0-1 (short tune) | Hamlib, CAT | 0x0B d21 bit 6, TX off (0x0B d0, probe) | R11, a TX row (--tx; each press through K2's gate) until a K2 run here shows a short press never keys | whether a short tune keys is not known; run it here until known |
 | CAT 21 d0 2 (long tune) | CAT | probe, txlast, SWR | gap (T1 checks it refused only) | ends under the SWR trip at minimal power |
 | KEY, TEXT_SEND (CW keyer) | link | KEY_DONE, txlast | gap | keyed time as sent |
 | steps 26-30 | link, CAT | probe | T5 refused | waits on the measured step watts |
