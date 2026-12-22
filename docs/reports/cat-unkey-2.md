@@ -15,9 +15,13 @@ Before the fix the new cases gave 7 failures (lines 549, 560, 567, 578, 607, 620
 
 Default chosen: in CW the check returns before reading the fall, as before, so a fall in CW stays live until the mode leaves CW (unchanged behaviour).
 
-## Note 5b: a PTT-on queued in usbq before the fall: real, not fixed
+## Note 5b: a PTT-on queued in usbq before the fall: fixed (usbq-fall, commit e95d7c2f)
 
 From the code: packets behind a BYE wait in usbq (`usbq.h:9-15`); the drain hands a CAT packet on later through `opq_cat` → `Pmr171Cat_UsbHandOff` → `cat_take`, and only then does it count (`rx_in`, `ft817_put_n`). A fall noted in between counts those bytes as after it, so their key-up stays until the TX timer. Not run; no test. A fix needs the fall placed in usbq's own order: usbq already marks a close at its head (`closed[]`, `usbq_close`), but that mark is also set by a DTR rise and the idle close, so the CAT side needs its own fall mark there, read by the drain when it reaches it. Left for a next job: it changes `firmware/oproto/usbq.c`.
+
+Fixed that way (usbq-fall, 22 Dec 2026). usbq has its own fall mark (`fell[]`), set by `usbq_fall` from `Pmr171Oproto_UsbLines` when DTR falls with the queue open (with nothing queued the CAT's own note is exact). The drain takes it when it reaches that slot, before the packet there, or at the queue's settle when it is the last; `io->fall` calls `Pmr171Cat_UsbFall`, which notes the fall again, masked, at `rx_in` and (`Ft817Cat_NoteFall`) the FT-817 count. Every byte handed before the mark was queued before the fall, so the check after the next pass ends a key-up they make; bytes after it count as later, as before. The interrupt's earlier note stays: it only ends less. As in case 10c of test_catptt_glue, such a PTT-on keys for one pass and is then ended; dropping it at the fall instead would need the CAT's bytes known at the fall, which only the drain's gate decides.
+
+Test: test_usbq `fall_5b` (commit 02e218a4), through the glue's real `Pmr171Oproto_UsbLines`, `Pmr171Cat_UsbLines`, `usb_pass`, the hand-off, `cat_fall_take`, `Ft817Cat_TakeFall` and `cat_dtr_gone` (cut out by the Makefile): an FT-817 PTT-on and a stock frame, each queued behind a BYE before the fall and handed after it, then keyed: both stayed keyed on 8aa8c23a (4 checks failed, at t=1000 and across the tick wrap); a PTT-on queued after the fall keys and stays. The settle path (a fall the pass didn't see) has no test.
 
 ## Note 6: a note only, no change. Note 7: docs updated (see below)
 
@@ -42,11 +46,17 @@ A USB FT-817 CAT key-up with no CAT byte from the PC for N seconds ends, as the 
 
 1. Should a USB FT-817 CAT key-up end after 30 s with no CAT bytes from the PC, so a crashed WSJT-X, JS8Call, fldigi or rigctld stops transmitting before the TX timer? Yes (recommended): build it, with a host test, and say so in the docs; a program set to poll slower than 30 s would be cut. No: the TX timer stays the only backstop. With no answer, nothing changes.
 
-## Tests (commit 5ed65a77, host binaries only, under nice)
+## Tests (commit e95d7c2f, host binaries only, under nice)
+
+catptt glue ok (0 failed); usbq 150 checks, 0 failed (on 02e218a4, the new test over 8aa8c23a's code: 150 checks, 4 failed); cat self-tests passed; catmode 1680 pairs, 64751 checks, 0 failed; oproto 0 failed; rtsrule 0 failed.
+
+Earlier, on 5ed65a77:
 
 catptt glue ok (0 failed); catfreq glue ok; usbq 130 checks, 0 failed; cat self-tests passed; catmode 1680 pairs, 64751 checks, 0 failed; modekey glue ok (0 failed); oproto 0 failed; rtsrule 0 failed. Full host suite not run (the merge-check queue runs it).
 
 ## Build
+
+`tools/build-uhsdr.sh firmware-pmr171` on e95d7c2f (usbq-fall): rc=0, 167 s, errors 0, warnings 36 (as on 5ed65a77); flash guard 59 checks, 0 failed; layout, legacy and EEPROM checks ok; bool order check 209 files, 0 failing. Earlier, on 5ed65a77:
 
 `tools/build-uhsdr.sh firmware-pmr171` on 5ed65a77: rc=0, 160 s, errors 0, warnings 36 (not compared with the base's count); saicheck pass, bool order check 209 files, 0 failing.
 
@@ -56,4 +66,4 @@ catptt glue ok (0 failed); catfreq glue ok; usbq 130 checks, 0 failed; cat self-
 
 ## Next
 
-Note 5b (usbq order) as its own job; the owner's answer to question 1.
+The owner's answer to question 1. Note 5b is fixed (above).
