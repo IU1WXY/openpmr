@@ -222,7 +222,7 @@
         .then(r => { if (r === 'asked') say('The radio is back. Control asked for again.'); });
     }
   }
-  ui.connect.onclick = () => connect(false);
+  ui.connect.onclick = () => { R.free(); connect(false); };   // by hand: the only way back to a port after a stock write
   ui.demo.onclick = () => connect(true);
   ui.disconnect.onclick = () => session && session.close();
   window.addEventListener('pagehide', () => { if (session) session.close(); });

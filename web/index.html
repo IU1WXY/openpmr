@@ -1641,6 +1641,13 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
       <button id="upd-backup" type="button" hidden>Back up again</button>
       <progress id="upd-progress" max="1" value="0" hidden></progress>
     </div>
+    <details id="upd-stock">
+      <summary>Go back to the stock firmware</summary>
+      <p class="hint">Pick the maker's update file for this radio (FW-NEW.bin), or a whole 2 MB flash read made with an ST-Link. The page writes it only if it knows the file as the stock firmware for this model. Back up first (step 1): that backup is OpenPMR as it is now. A file that reaches past sector 9, such as the PMR-171 V3.7.7 file, can't be written this way: use the USB stick. Only this button writes a stock file the page knows; other ways refuse it.</p>
+      <p><input id="upd-stock-file" type="file" accept=".bin"></p>
+      <p id="upd-stock-why" role="status" aria-live="polite"></p>
+      <p><button id="upd-stock-write" type="button" disabled>Write the stock firmware</button></p>
+    </details>
     <p id="upd-off" class="hint"></p>
     <p id="upd-why" role="status" aria-live="polite"></p>
     <p><span id="upd-saved"></span></p>
@@ -1789,6 +1796,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="repeaters-ui.js"></script>
 <script src="fwimage.js"></script>
 <script src="serial-update.js"></script>
+<script src="stockimage.js"></script>
 <script src="dfu.js"></script>
 <script src="dfu-flow.js"></script>
 <script src="dfu-ui.js"></script>
