@@ -224,7 +224,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "setwalk", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -1118,6 +1118,19 @@ static void ui_scene(const char* s)
                     if (sim_n_chan_import != 0) sw_fail(ST_R_CHAN_IMPORT, "import: done on the first press");
                     Pmr171UiApps_Key(UK_ENC, false, 0);
                     if (sim_n_chan_import != 1) sw_fail(ST_R_CHAN_IMPORT, "import: not done on the second press");
+                }
+            }
+            if (!strcmp(s, "setwalk"))   /* settings-app-fix: every group and each of its rows one turn at a time (every page and
+            {                              * its scroll), then back to the groups; the covered, band and lost-text checks span it all */
+                Pmr171UiApps_Key(UK_TURN, false, -(int)ST_GROUPS);
+                for (unsigned g = 0; g < ST_GROUPS; g++)
+                {
+                    uint16_t a[ST_ROWS];
+                    const unsigned n = st_rows(g, ST_M_PMR171, a, ST_ROWS);
+                    Pmr171UiApps_Key(UK_ENC, false, 0); steps(2);
+                    for (unsigned r = 1; r < n; r++) { Pmr171UiApps_Key(UK_TURN, false, 1); steps(2); }
+                    Pmr171UiApps_Key(UK_LR, false, -1); steps(2);
+                    Pmr171UiApps_Key(UK_TURN, false, 1);
                 }
             }
             if (!strcmp(s, "setpage")) { Pmr171UiApps_Key(UK_NUM, false, 6); Pmr171UiApps_Key(UK_TURN, false, 3); }   /* Scan, its 4th row */
