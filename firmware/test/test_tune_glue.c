@@ -69,7 +69,7 @@ static _Bool tk_keyed = 1;
 static txpr_in_t tick_in(void)
 {
     const _Bool keyed = tk_keyed;
-    const uint32_t freq = 14200000u, dt = 10u, pre = 0u;
+    const uint32_t freq = 14200000u, dt = 10u, pre = 0u, pre_next = 0u;   /* the glue's pre_next: no drive-on later in the tick */
     int16_t temp_c = 0;
 #include IN
     return in;
