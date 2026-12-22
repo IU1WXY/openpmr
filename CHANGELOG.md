@@ -19,6 +19,7 @@
 - The spectrum/waterfall Reference level (CAT 0x23) now does something: it moves the scope's AGC floor, so the picture can be raised or lowered. The default keeps it as it is until you set REF. Not tried on the radio: the scale, and which way it moves.
 - AM and FM are always on the MODE key, on the main screen and the channel screen, also on a radio updated from an earlier version; AM and FM channels come back in AM and FM (FM wherever the radio can receive it). The AM on Mode and FM on Mode switches are gone.
 - SAM on Mode is gone too: SAM is reached by holding MODE in AM on the channel screen.
+- CW and digital channels come back in their own mode, even with CW on Mode or Digital on Mode off; those switches only decide what the MODE key steps through.
 
 ### Digital modes
 
