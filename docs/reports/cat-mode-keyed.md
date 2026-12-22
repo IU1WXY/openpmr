@@ -37,4 +37,4 @@ Left by the guard: a caller that sets other state before SetDemodMode (channel m
 test_ft817mode ok (0 failed); test_cat passed; test_catmode 64751 checks, 0 failed; test_catfreq_glue ok; test_catptt_glue ok. Full host suite not run (merge-check queue).
 
 ## Firmware build
-Firmware build (tools/build-uhsdr.sh firmware-pmr171) on f54f8655: still running at hand-back, pid 2638942, log /home/user/.local/state/openpmr/jobs/cat-mode-keyed/build1.log (result not known)
+Firmware build (tools/build-uhsdr.sh firmware-pmr171) on f54f8655: rc 0, 0 errors, 36 warnings, 136 s; flash guard 59 checks, 0 failed; saicheck pass; layout ok, bank 1 87,088 B free.
