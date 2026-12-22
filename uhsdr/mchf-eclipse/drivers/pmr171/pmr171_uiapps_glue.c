@@ -912,6 +912,8 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         break;
     case ST_R_LINE_GAIN: /* as UHSDR's case, the TX gain of the source picked but the mic, and only it; with the mic,
                           * line left (the stored line in gain), which UHSDR showed but left. A TX row, so never during TX */
+        if (ts.tx_audio_source == TX_AUDIO_DIG || ts.tx_audio_source == TX_AUDIO_DIGIQ)   /* usb-gain-fix: no gain here reaches USB TX */
+        { refused = "USB audio: the computer sets the level"; return 1; }
         ts.tx_gain[ts.tx_audio_source == TX_AUDIO_MIC ? TX_AUDIO_LINEIN_L : ts.tx_audio_source] = (uint8_t)v;
         if (ts.dmod_mode != DEMOD_CW) UiDriver_RefreshEncoderDisplay();
         break;
@@ -1074,6 +1076,8 @@ void st_row_text(unsigned row, int32_t v, char *buf, size_t n)
     if (row == ST_R_SAT_LIST && n)
         Pmr171Sat_RowText((uint8_t)v, buf, (uint8_t)(n > 255 ? 255 : n));
 #endif
+    if (row == ST_R_LINE_GAIN && n && (ts.tx_audio_source == TX_AUDIO_DIG || ts.tx_audio_source == TX_AUDIO_DIGIQ))
+        snprintf(buf, n, "%s", "set by computer");   /* usb-gain-fix: USB TX runs at gain 1, the computer's level sets it */
     if (row == ST_R_PT_WATTS && n >= 9u && v >= 0 && v <= (int32_t)PWRTAB_DW_MAX) {   /* pwr-table: 0.1 W as "12.3 W" */
         char t[9];
         unsigned i = sizeof t, w = (unsigned)v;

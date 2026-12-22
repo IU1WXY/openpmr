@@ -487,7 +487,7 @@ void Codec_SwitchTxRxMode(uint8_t txrx_mode)
                 // with or without boost
                 Codec_SwitchMicTxRxMode(txrx_mode);
             }
-            else if (ts.tx_audio_source != TX_AUDIO_DIG || ts.tx_audio_source != TX_AUDIO_DIGIQ)
+            else if (ts.tx_audio_source != TX_AUDIO_DIG && ts.tx_audio_source != TX_AUDIO_DIGIQ)   /* usb-gain-fix: was ||, always true */
             {
                 // we change gain only if it is not a digital tx input source
                 Codec_LineInGainAdj(ts.tx_gain[ts.tx_audio_source]);

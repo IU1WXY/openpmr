@@ -37,8 +37,8 @@
  * included); the SWR trip acts only over the board's tune limit (tun_swr_trip_held).  Relays move only unkeyed
  * (tune-power): each new set drops the key, moves, settles, keys again and reads.
  * Any trip, the stop key, PTT, power not the tune's step, the radio leaving TX in
- * a reading, the step limit, the time limit (the tune's whole time) or TOT (its
- * keyed time) ends the tune; it then bypasses unless the best so far is within
+ * a reading, the step limit, the time limit (the tune's whole time, relay busy
+ * time included) or TOT (its keyed time) ends the tune; it then bypasses unless the best so far is within
  * the accept limit and the end was a limit (steps or time). */
 #ifndef TUNER_H
 #define TUNER_H
@@ -82,6 +82,7 @@
 
 enum { TUN_BYPASSED = 0, TUN_MATCHED = 1, TUN_TUNING = 2 };   /* the state byte */
 
+typedef struct tun_rlymap tun_rlymap_t;   /* fix-26-5: a model's relay coils (the relay planner, below) */
 typedef struct {
     uint8_t  model, variant;        /* variant 0: any */
     uint8_t  known;                 /* 1: traced in that model's stock image */
@@ -99,6 +100,7 @@ typedef struct {
     uint16_t reach_ppm;             /* a stored match holds within this of its frequency (tuner-memory: radio row 1 sets it) */
     uint8_t  tune_step[TUN_BANDS];  /* tune-power: per band (tun_band), the lowest power step measured to give our meter's
                                      * TUN_MIN_CALC_W; 0 no row: a tune there keys at step 1 (fix-133-10) */
+    const tun_rlymap_t *rly;        /* fix-26-5: the relays' coil codes, groups and start; NULL: none driven */
 } tun_layout_t;
 
 typedef struct {
@@ -172,6 +174,7 @@ typedef struct {
 
 typedef struct {
     uint32_t      dt_ms;
+    uint32_t      busy_ms;          /* tune-timestop: time passed with relays moving (dt_ms 0 then): the tune's time and keyed time only */
     _Bool         stop_key, ptt;    /* pressed since the last tick */
     _Bool         keyed;            /* the radio is in TX now */
     _Bool         power_is_lowest;  /* the power is the tune's step (tun_tune_step; the lowest without data) */
@@ -180,6 +183,7 @@ typedef struct {
     _Bool         reading;
     float         fwd_w, rev_w;
     uint32_t      hz;               /* fix-133-13: the frequency a key-up now would use (the glue's tx_hz in receive); 0: not given */
+    uint32_t      keyed_hz;         /* tune-keyed-band: the frequency the tune's carrier is on (the glue's tx_hz while keyed); 0: not given */
 } tun_in_t;
 
 typedef struct {
@@ -285,6 +289,16 @@ uint32_t     tun_reach_hz(const tun_t *t, uint32_t hz);
 int          tun_mem_store(tun_t *t, uint32_t hz, uint8_t side, uint8_t l_mask, uint8_t c_mask, uint16_t swr_x100);
 /* Clear one slot, or every one (slot -1).  0: refused (a tune is running, or no tuner). */
 _Bool        tun_mem_clear(tun_t *t, int slot);
+/* The link's list and clear (tuner-link-mem).  A slot's row: 0 empty (the row zeroed); hz 0 and
+ * TUN_ROW_CARRIED for a carried-over match (anywhere on its band). */
+#define TUN_ROW_STORED      0x01u
+#define TUN_ROW_CARRIED     0x02u
+typedef struct { uint8_t flags, band, side, l_mask, c_mask; uint32_t hz; uint16_t swr_x100; } tun_mem_row_t;
+_Bool        tun_mem_row(const tun_t *t, unsigned k, tun_mem_row_t *r);
+/* A clear of one slot or all (-1), with the reason when refused: keyed (TX on) first, then a tune
+ * running (tuning: the glue's tune running or about to start, or the core's), then no tuner. */
+enum { TUN_CLR_OK = 0, TUN_CLR_TX = 1, TUN_CLR_TUNING = 2, TUN_CLR_NO_TUNER = 3 };
+int          tun_mem_clear_why(tun_t *t, int slot, _Bool keyed, _Bool tuning);
 /* The store: 3 ids a slot, slot k's A and B at 2k, 2k+1 and its C at 2 x TUN_MEM_N + k.  A: bits
  * 15-12 the band + 1 (0 empty), 11-10 the side, 9-0 the position; B: inductor bits 7-0, capacitor
  * bits 15-8; C: bits 9-0 the SWR x100, 15-10 the check.  The check: 6 bits of a CRC-16 (CCITT) over
@@ -318,23 +332,29 @@ tun_icon_t   tun_icon(const tun_t *t, int on);
 _Bool        tun_swr_trip_held(const tun_t *t);
 
 /* ---- the relay planner (the glue drives the expanders) ----------------------
- * 20 latching relays, two coil codes each in one of three 4-bit groups: relays
- * 0-3 in group 0, 4-11 in group 1, 12-19 in group 2.  The stock's codes
+ * A model's latching relays, from its layout's row (tun_rlymap_t; fix-26-5).  The PMR-171's: 20, two coil codes
+ * each in one of three 4-bit groups: relays 0-3 in group 0, 4-11 in group 1, 12-19 in group 2.  The stock's codes
  * (docs/hardware-unknowns.md row 45; its table at 0x080e9d44, byte 12i+8): a base
  * per relay, 0 10 8 14 for relays 0-3, 0 2 4 6 12 14 8 10 for relays 4-11 and the
  * same for 12-19; +1 for position 1 in groups 0 and 2, +1 for position 0 in
  * group 1.  A position is the stock's "wanted" value; which one puts an element
  * in is not known (the layout's invert).  The stock's start-up sequence
- * (expander_start_ms) leaves relays 0, 1 and 3 at 1, the rest at 0: TUN_RLY_START.
+ * (expander_start_ms) leaves relays 0, 1 and 3 at 1, the rest at 0: the row's start.
  * One coil at a time: a pulse is the stock's whole pulse (the glue's expander_relay_pulse: the code on the
  * group's lines, its strobe low 10 ms, back at rest); the next tick is its end, which writes nothing and puts
  * no code back (fix-104-2: the stock never does, and after start-up the groups' codes 0xB and 0xA are the
  * codes that set relays 11 and 19 to 0).  Only relays whose position
  * differs from the wanted one, or is not known, are pulsed. */
-#define TUN_RLY_N       20u
+#define TUN_RLY_MAX     32u   /* fix-26-5: a row's relays, at most (one bit each) */
 #define TUN_RLY_HOLD_MS 10u
-#define TUN_RLY_START   0x0000Bu   /* positions after the start-up sequence, bit = relay */
 #define TUN_RLY_NO_CODE 0xFFu      /* fix-104-2: a pulse's end (TUN_RLY_RELEASE) writes no code */
+struct tun_rlymap {   /* fix-26-5 (#26 review, M3): keyed by model and variant through the layout's row */
+    uint8_t  n;                     /* relays, at most TUN_RLY_MAX */
+    uint8_t  group[TUN_RLY_MAX];    /* each relay's expander group (expander_relay_wiring) */
+    uint8_t  base[TUN_RLY_MAX];     /* its coil code for one position; +1 for the other */
+    uint8_t  up0_groups;            /* bit g: in group g the +1 code sets position 0, else position 1 */
+    uint32_t start;                 /* positions the start-up sequence leaves, bit = relay */
+};
 typedef enum { TUN_RLY_NONE, TUN_RLY_PULSE, TUN_RLY_RELEASE } tun_rly_kind_t;
 typedef struct { uint8_t kind, group, code, relay, on; } tun_rly_act_t;
 typedef struct {
@@ -344,12 +364,14 @@ typedef struct {
     uint16_t quiet_ms;               /* fix-83-6: ms since the last coil change (pulse or release), held at 0xFFFF */
     uint32_t safe;                   /* fix-104-1: where every relay goes when a write keeps failing (the bypass) */
     uint8_t  tries, failed;          /* fix-104-1: failed writes in a row; TUN_RLY_OK, _FALLBACK or _DEAD */
+    const tun_rlymap_t *map;         /* fix-26-5: the model's relays (tun_layout()->rly); NULL: none driven */
 } tun_rly_t;
-unsigned tun_rly_group(unsigned relay);
-uint8_t  tun_rly_code(unsigned relay, unsigned on);   /* the coil code that sets relay to on */
-/* The state the start-up sequence leaves: every relay known, at TUN_RLY_START, so
+uint32_t tun_rly_all(const tun_rlymap_t *m);   /* a bit for each of the row's relays; 0 for none */
+unsigned tun_rly_group(const tun_rlymap_t *m, unsigned relay);
+uint8_t  tun_rly_code(const tun_rlymap_t *m, unsigned relay, unsigned on);   /* the coil code that sets relay to on */
+/* The state the start-up sequence leaves: every relay known, at the row's start, so
  * the first move pulses only the relays that differ. */
-void     tun_rly_startup(tun_rly_t *r);
+void     tun_rly_startup(tun_rly_t *r, const tun_rlymap_t *m);
 _Bool    tun_rly_busy(const tun_rly_t *r);
 /* fix-83-6 (PR #83 review): no key-up of any kind while a relay moves or settles.  tun_rly_age adds dt_ms
  * to the time since the last coil change; tun_rly_quiet is 1 with nothing to move, no coil held and
@@ -368,6 +390,33 @@ uint32_t tun_tx_hz(uint32_t tx_dial_hz, _Bool keyed, int32_t xit_hz, int32_t cw_
 #define TUN_RLY_TRIES 3u
 enum { TUN_RLY_OK, TUN_RLY_FALLBACK, TUN_RLY_DEAD };
 void     tun_rly_dead(tun_rly_t *r);
+/* relay-gate (#227 review; the owner, 21 Dec 2026): the relays' state can't be confirmed: the planner stopped
+ * (TUN_RLY_DEAD) with a relay not known, or a relay row's rest write still due (the expander's rest_due).  Every
+ * key-up is refused while it holds.  tun_rly_retry sends a stopped planner with a relay not known back to the
+ * bypass (TUN_RLY_FALLBACK, TUN_RLY_TRIES tries anew; failing, it stops again); 1 when it did.  The glue calls
+ * it at a refused key-up, at most once per TUN_RLY_RETRY_MS.  Every relay: the row's, tun_rly_all(r->map). */
+#define TUN_RLY_RETRY_MS 1000u
+_Bool    tun_rly_unknown(const tun_rly_t *r, _Bool rest_due);
+_Bool    tun_rly_retry(tun_rly_t *r);
+/* relay-gate-2 (review-255): the relay part of the glue's key-up gate, ahead of tun_key_gate.  A rest write due
+ * refuses on every model, a tuner set up or not (1.1); no tuner: GO; relays not known: UNKNOWN, and a retry
+ * round (tun_rly_retry) runs only out of TX, when probe says rows 5 and 6 answer, the first at once and each
+ * next one gap ms after the last (TUN_RLY_RETRY_MS, doubled each round up to TUN_RLY_RETRY_MAX_MS: at most
+ * TUN_RLY_TRIES failed pulses a round, 2.2); the clock starts only when a round ran (4.1) and is reset once
+ * every relay is known.  ON: carry on to the tune's own wait.  relay-rest-hf (the owner, 21 Dec 2026): only on
+ * the HF path: vu, the key-up's TX frequency on the V/UHF path (the TX switch's txsw_band, TXSW_VU), keys from its
+ * own port, outside the tuner's relays: ON (GO with no tuner set up), a rest due or not, and no retry round. */
+#define TUN_RLY_RETRY_MAX_MS 60000u
+typedef struct { uint32_t at, gap; uint8_t set; } tun_rly_clk_t;
+typedef struct {
+    _Bool inited, rest_due, keyed, vu;
+    uint32_t now_ms;
+    _Bool (*probe)(void *ctx);   /* NULL: no probe */
+    void *ctx;
+} tun_rly_gate_in_t;
+/* ON: on to the key-up wait (tun_key_gate); GO: key now, the tuner holds nothing (V/UHF, no tuner); UNKNOWN: refuse */
+enum { TUN_RGATE_ON, TUN_RGATE_GO, TUN_RGATE_UNKNOWN };
+unsigned tun_rly_gate(tun_rly_t *r, tun_rly_clk_t *c, const tun_rly_gate_in_t *in);
 /* fix-104-1 (#104 review, point 2): the key-up's wait.  GO: key now; WAIT: not yet, the request stays set;
  * LATE: waited limit_ms since the first WAIT: refuse it.  quiet: no relay to move, no coil held, settled;
  * due: the match for the TX frequency is still to be switched in (tun_recall_due).  A wait not asked about
@@ -378,7 +427,7 @@ typedef struct { uint32_t t0, last; uint8_t on; } tun_kwait_t;
 #define TUN_KEY_SPARE_MS 200u
 tun_gate_t tun_key_gate(tun_kwait_t *w, uint32_t now_ms, _Bool quiet, _Bool due, uint32_t limit_ms);
 /* the wait's limit: every relay moved once (a pulse and its end, one 10 ms tick each), the settle, a spare */
-uint32_t tun_key_wait_ms(uint16_t settle_ms);
+uint32_t tun_key_wait_ms(const tun_rlymap_t *m, uint16_t settle_ms);
 /* fix-104-1 (#104 review, points 3 and 5): 1 when the next tick switches in another match: the tuner turned
  * on or off, a new band, a recall asked for, or a dial move to another stored match.  The key-up waits for it
  * (point 3: CAT sets a band and PTT in one pass).  Never during an SWR sweep (point 5): the sweep's dial
