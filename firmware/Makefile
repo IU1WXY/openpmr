@@ -1023,9 +1023,9 @@ check-tuner:
 build/test_tuner: $(ATU) tuner/tuner.h $(TXP) $(TXSW) test/test_tuner.c | build
 	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) -o $@ -lm
 
-build/test_tuner_glue: test/test_tuner_glue.c $(wildcard test/tunerglue_stub/*.h) $(TUNG_SRC) $(ATU) tuner/tuner.h $(TXP) $(BRD) | build
+build/test_tuner_glue: test/test_tuner_glue.c $(wildcard test/tunerglue_stub/*.h) $(TUNG_SRC) $(ATU) tuner/tuner.h $(TXP) $(BRD) txrefuse/txrefuse.c | build
 	cp $(TUNG_SRC) build/tung_src.c
-	$(CC) $(CFLAGS) -DPMR171_TUNER_RELAYS -Ituner -Itest/tunerglue_stub -I$(dir $(TUNG_SRC)) -DGLUE_SRC='"$(abspath build/tung_src.c)"' test/test_tuner_glue.c $(ATU) $(TXP) $(BRD) -o $@ -lm
+	$(CC) $(CFLAGS) -DPMR171_TUNER_RELAYS -Ituner -Itest/tunerglue_stub -I$(dir $(TUNG_SRC)) -DGLUE_SRC='"$(abspath build/tung_src.c)"' test/test_tuner_glue.c $(ATU) $(TXP) $(BRD) txrefuse/txrefuse.c -o $@ -lm
 
 # fix-133-3: the tuner glue's start_tune and the txprotect glue's inputs, cut from the fork's text: skipped when it isn't there
 TUNG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.c

@@ -18,7 +18,14 @@ typedef struct { power_level_t id; int32_t mW; } power_level_desc_t;
 typedef struct { const power_level_desc_t *levels; uint32_t count; } pa_power_levels_info_t;
 typedef struct { int band_mode; } BandInfo;
 typedef float float32_t;
-static struct { uint8_t dmod_mode, power_level, txrx_mode; int32_t power; bool power_modified; const BandInfo *band; } ts;
+enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
+static struct { uint8_t dmod_mode, power_level, txrx_mode; int32_t power; bool power_modified; const BandInfo *band;
+                float32_t tx_power_factor; } ts;
+/* band-drive (#208's chain): the hot-PA hold and the keyed factor cap, never in force here (unkeyed, PA cool) */
+static bool radioManagement_SwitchTxRx_running;
+static float32_t pmr171_pf_cap = -1;
+static bool Pmr171TxProtect_LevelHeld(void) { return false; }
+static void Pmr171TxProtect_HoldStart(void) { }
 static const struct { int32_t max_am_power, reference_power; } mchf_pa = { 2000, 5000 };
 
 static const power_level_desc_t mchf_levels[] = { { PA_LEVEL_FULL, 0 }, { PA_LEVEL_HIGH, 5000 }, { PA_LEVEL_MEDIUM, 2000 },
