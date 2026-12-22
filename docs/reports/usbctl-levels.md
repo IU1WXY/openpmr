@@ -52,32 +52,6 @@ Tally of the latest results: 13 pass (R1-R5, R7-R9, R14-R18), 5 FAIL (R6, R10, R
 - Decide: usb-run-2 into #215 or merge the pair together; catsim's mode stub for R2; the LEN 255 parser in `firmware/cat` for L6.
 - Slip, round 12: one empty heredoc command (a no-op guard check), against the no-hecript file.
 
-## Round 11: review-keyed-4's H-L and rig_guard (usbctl-keyed-8, 22 Dec 2026)
-Fix 68d27e20 (`tools/usbctl/usbctl.py`, `test_usbctl.py`). Tests, `-k 'not catsim'` under `nice` on 68d27e20: 366 passed, 8 deselected (73832b92: 353 passed). The 13 new tests on 73832b92's usbctl.py: 13 failed. Both runs went beside a running merge check (one test file, not a folder).
-- H: `main` refuses a --tot that is not positive and finite; `pre_key` refuses a --tot under the TX timer it reads (`ctx.tx_timer`); `gap_left` waits the larger of the two after an "on" mark. `test_tot_under_the_tx_timer_refused`, `test_gap_after_an_on_mark_waits_the_larger_timer`.
-- I: `tx_reads` reads the probe under `UNKEY_READ_S`, 6 s (a default chosen here: a symbol read holds a 1 s sleep; its real length on the radio is not known). A read cut off counts as failed: the next round goes out, and no reset without a read showing TX on. Whether openocd outlives the killed run.py is still not known. `test_probe_read_on_the_unkey_path_is_bounded`, `test_unkey_rounds_read_the_probe_bounded`.
-- J: `x_tx_path` runs the CAT settle after its link session, before the watch, so T2's CAT key-up no longer settles inside the keyed window. `test_t2_cat_settles_before_the_key_up`.
-- K: `x_after_hold` checks PA and supply on every pass the unkey loop and the settle loop read; the Stop says the unkey was already sent. `test_passes_after_the_hold_checked_for_pa_and_supply` (CAT and Hamlib; PA and supply).
-- L: `unkey_all` swaps the frames log for `QuietLog` and records through `quiet_rec`: a full disk loses records, never an unkey, round 2 or the reset. `test_full_disk_on_the_unkey_path_sends_every_unkey`.
-- rig_guard: `U TUNER` needs --tx, and so does CAT 0x21 d0 0/1 (`cat_guard`'s `press`, `Cat.press` from --tx, apart from `cat_keys`: K2 and R11 press but never send 0x21 2). `test_level_and_tuner_guards` changed to the new rule: it let `U TUNER 1` through without --tx; it now passes it with --tx. New: `test_tuner_press_needs_tx`.
-- Not known: the bounds of the other steps on the unkey path (the link's HELLO in `unkey_paths`, the port opens); not measured here.
-- Next: Aram reviews #215 again; a K2 run on the radio decides whether R11 goes back to receive; the first radio run with a stop shows how long a probe read on the unkey path takes.
-
-## Round 12: review-keyed-5 M-U and Aram's review of 2fba1780 (usbctl-keyed-9, 22 Dec 2026; rounds 9-10 in the history file)
-Fixes 6ba9348d, 058d3aef (`tools/usbctl/usbctl.py`, `test_usbctl.py`). Whole `test_usbctl.py` under `nice` on 058d3aef: 382 passed, 8 skipped (2fba1780: 366, 8). review-keyed-5's experiments on 058d3aef: 11 of 12 pass (`test_exp5.py` 3/3; `test_exp4.py`'s T1 case fails on its own setup, TX lock 0, as the review found). The new tests were not run against the old code: no reversion runs this round (calls ran out), so "fails before the fix" is by design, not checked.
-- M (Aram's 1): R11 restores the tuner only after its loop ends normally; an exception or signal records "tuner left unrestored" (start state, last read) and goes to main's unkey; a press that keys is named as the cause. `test_r11_a_stop_never_presses` (signal, keys: 3 presses).
-- N: `k2_press` unkeys on every path (`unkey_all(ctx, w.close)`) when a press keyed, then closes the watch; K2 and R11 use its result. `test_k2_press_unkeys_before_the_watch_closes`.
-- O (Aram's low 1): each of main's handlers marks the stop signal fired first; a later signal prints "ignored: the unkey on every path goes on". `test_signal_during_mains_unkey_is_ignored_loudly`.
-- Q: an "on" mark holds the TX timer and --tot of the run that wrote it; one without waits the gap plus 60 s (or this run's longer timer). `test_on_mark_carries_its_runs_timer_and_tot`.
-- Aram's 2: `pre_key` and `x_tx_path` compare each protection with R7's record (`KEY_DIR/r7-before.json`, written before R7's first change) or the firmware default (SWR 3, watt 25 W, PA 70 C, range 0, from its config tables); R7 restores item by item, a failure recorded, never raised. So a protection changed by hand refuses key-ups until R7 has run once. The fake radio's watt and PA moved to 25 and 70. `test_protection_in_range_but_not_as_found_refused`, `test_r7_records_and_restores_item_by_item`.
-- Aram's 3: the press watch runs K2_WATCH_S past the send's end, the send's 2 s in its cap. `test_k2_watch_covers_the_send` tests the cap only (the fake watch has no queue).
-- Aram's 4: `Beside`: a during() marked `blocks` (K1's rigctl, T2's CAT and rigctl reads) runs on its own thread, one at a time; the watch waits on it one pass (100 ms) at most and raises what it raised on the next pass; it is waited for (3 s at most) before the row's own unkey, never before a stop's. Inline ones are a send or a 20 ms pump. `test_blocking_during_never_holds_the_watch`.
-- Aram's 5: `unkey_paths` sends the TEXT_SEND clear ahead of PTT off. `test_unkey_paths_clears_cw_text_ahead_of_ptt_off`.
-- Aram's low 2: `x_tx_path` reads the TX timer and lock before each key-up and press against what the row set; low 3: T3's held sessions come from `Ctx.new_cat` and `new_link`. `test_tx_lock_read_before_each_key_up`, `test_t3_sessions_built_through_ctx`.
-- Not caught before (S-U): `test_t1_tries_go_through_k2_press_watch`, `test_press_rows_are_tx_rows`, `test_cat_press_flag_follows_tx`, `test_main_refuses_tot_not_positive`. D's three reversions: no test yet.
-- Radio checks, not fixes (P, R), not known: a symbol read's real time; whether `T 1`, `t`, `T 0` fit in rigctl's 2 s; whether openocd exits when the timeout kills run.py.
-- Next: each new test run against 2fba1780 by reversion (`mut.py`); a test for D; Aram's re-review.
-
 ## Round 13: the default limits, the slow send; the reversion table not done (usbctl-keyed-10, 22 Dec 2026)
 Code c9aefe3e (`tools/usbctl/usbctl.py`, `test_usbctl.py`).
 - Default limits: `prot_defaults()` reads each protection's default from its store id's ConfigEntry row in `ui_configuration.c` (426, 673, 878, 490; the PMR171_BOARD branch of an `#ifdef`), the macro or enum resolved in the `firmware/` and `uhsdr/` headers. On this branch it reads SWR 3, watt 25 W, PA 70 C, range 0; the fake radio takes its values from it. With the source missing, or two rows that differ, that default is not known and the key-up is refused until R7 has recorded the radio's value. `test_prot_defaults_follow_the_firmware_table`.
@@ -86,3 +60,29 @@ Code c9aefe3e (`tools/usbctl/usbctl.py`, `test_usbctl.py`).
 - Runs: `-k 'slow_send or prot_defaults or k2'` 30 passed, on the working tree committed unchanged as c9aefe3e. The whole `test_usbctl.py` was not run (three merge checks running, and calls ran out): `cd tools/usbctl && nice python3 -m pytest -q -p no:cacheprovider test_usbctl.py`.
 - Reversion table (the 15 round-12 tests) and D's three ways: not done. The job's mutation script (23 reversions: each round-12 fix, D as T3's settle first, T3's single unkey frame, and `unkey_paths`' settle with a single frame, and the defaults) ran on a copy of `tools/`, but every run stopped at collection: `ModuleNotFoundError: No module named 'pmr171'` in the copy (PYTHONPATH at the worktree root didn't fix it; cause not known). No D test was added: the three ways were to be run against `test_t3_unkey_ahead_of_the_settle` first.
 - Next: find where `test_usbctl.py`'s `pmr171` import resolves, fix the copy, run the table, add a D test for each way that survives; the whole file; Aram's re-review.
+
+## Round 14: the reversion table, D's tests (usbctl-keyed-11, 22 Dec 2026; rounds 11-12 in the history file)
+Tests 18235ba7 (`tools/usbctl/test_usbctl.py` only; `usbctl.py` unchanged).
+- The copy's import: `tools/rx-trial.py` puts `tools/../pmr171` on `sys.path` (line 33) and the copy held only `tools/`. With `pmr171/` copied beside it, collection works (`~/.local/state/openpmr/usbctl-keyed-11/mut11.py` runs keyed-10's `mut10.py` with that change). The script holds 22 reversions, not 23.
+- Each reversion in the copy of 10733850's `usbctl.py`, its tests run by `-k` (unreverted: 21 passed). Tests that fail:
+
+| Reversion | Fails |
+|---|---|
+| M | `test_r11_a_stop_never_presses` [keys], [signal] |
+| N | `test_k2_press_unkeys_before_the_watch_closes` |
+| O | `test_signal_during_mains_unkey_is_ignored_loudly`: the second signal escapes and stops the pytest session (no pass) |
+| Q-mark, Q-left | `test_on_mark_carries_its_runs_timer_and_tot` |
+| A2-check | `test_protection_in_range_but_not_as_found_refused` |
+| A2-restore, A2-record | `test_r7_records_and_restores_item_by_item` |
+| A3-cap; A3-loop | `test_k2_watch_covers_the_send`; `test_k2_watch_runs_its_time_past_a_slow_send` |
+| A4; A5 | `test_blocking_during_never_holds_the_watch`; `test_unkey_paths_clears_cw_text_ahead_of_ptt_off` |
+| low2 | `test_tx_lock_read_before_each_key_up` |
+| S; T-row; T-press; U | `test_t1_tries_go_through_k2_press_watch`; `test_press_rows_are_tx_rows`; `test_cat_press_flag_follows_tx`; `test_main_refuses_tot_not_positive` |
+| D-t3-settle, D-t3-once | none before; now `test_d_t3_own_unkey_ahead_of_any_settle` [2], [4] |
+| D-paths | none before; now `test_d_unkey_paths_unkeys_ahead_of_any_settle` [2], [4] |
+| low3, DEF | none (below) |
+
+- D-t3-settle could not fail before: T3's `drop()` closes its held link port without setting `ctx.after_link`, so a `ctx.cat()` after it never settles, whatever `settle=` says. The new test marks the held session as a link session (`Ctx.new_link` wrapped to set `after_link`). Code finding, not changed here: after T3's held link session ends, the next CAT session skips the settle. Whether `drop()` should set `after_link` is the coordinator's call.
+- low3 not caught: other T3 steps call `new_cat` and `new_link` through `ctx.cat()` and `ctx.link()`, so the test's list holds both whatever the held sessions use. DEF not caught: with the source missing, `prot_defaults()` returns before the reverted line, and with it present the hard-coded values equal this tree's (3, 25, 70, 0). Neither test written (calls).
+- Runs on 18235ba7: `-k "test_d_ or test_t3_unkey_ahead"` 7 passed. The whole file not run: a merge check was running. Owed: `cd tools/usbctl && nice python3 -m pytest -q -p no:cacheprovider test_usbctl.py`.
+- Next: that whole-file run; a low3 test that tells the held sessions' ports apart; a DEF test on a source copy whose watt default differs; the `drop()` question; Aram's re-review.
