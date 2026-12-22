@@ -98,7 +98,7 @@ The tiles named in this project's notes: Settings (press 8), APRS, HFSS, TEXT, A
 - A-CALL: sends a stored text in CW, RTTY or PSK31 from 8 slots, typed on the keypad. The slots start empty. <!-- TX -->
 - RADIO: the broadcast FM receiver. The knob steps 100 kHz. Seek, volume, 10 presets, no RDS. Hold a key on this screen to store a preset.
 - MUSIC: plays Bluetooth music and ends when you key up.
-- ABOUT: version, build, board, serial number, calibration source and licence. The knob picks a line, and a long line scrolls.
+- ABOUT: version, build, board, serial number, calibration source and licence. The board line shows the model and the board variant the radio reads at start-up, such as "PMR-171, board variant A 2", or "not known: receive only" when it can't tell. It shows no hardware version number. The knob picks a line, and a long line scrolls.
 - GPS: grid square, position, speed, heading, height, satellites, sunrise and sunset, and a compass. Whether your radio has a GPS or compass module is not known; without one it says "No GPS data".
 - FT8: the decoder screen. BAND tunes to the band's FT8 frequency. MENU calls CQ, and it answers by itself too: at most 5 calls, any key stops it, and the screen says why it stopped. <!-- TX -->
 
