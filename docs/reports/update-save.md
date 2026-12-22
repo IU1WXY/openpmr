@@ -9,19 +9,22 @@ Branch `update-save` from master 31aa94b3b. radio-296-2 row 5: 7.131 MHz set abo
 - Whether the VFO frequency is a store item: the power-off save writes it in the same call as every other setting, so this save covers what power-off covers. Not checked on the radio.
 
 ## Change (commit in the PR)
-- `serupd.c`/`.h`: `su_yes(stock, hooks)`: the save once, then the handoff; in stock mode the handoff only. Host-tested.
+- `serupd.c`/`.h`: `su_yes(stock, hooks)`: nothing when `ready` says no writer; else the save once, its result to `saved`, then the handoff; in stock mode the handoff only. Host-tested.
 - `pmr171_fwupdate_glue.c`: `Pmr171Update_SerialGo` runs `su_yes(0, ...)` with `UiDriver_SaveForRestart` as the save (the ROM path's save: the settings, a waiting channel save and erase). Master's BEGIN has no stock mode; #331 adds it, and its stock flag then goes in `su_yes`'s first argument (#331's stock path erases 10-13 anyway, left alone).
 - Sectors 0, 14, 15 and the serial EEPROM: not touched; the save writes only the store, the same as power-off.
 - A failed save doesn't stop the update. The writer leaves the store alone, so a failed save loses only the changes since the last save, as before this change; refusing the update instead would stop the one way to install a fix for a store that won't save (#340's full page).
 - Not known: how long the save takes when it needs a store erase; the host waits up to 30 s for the writer's link (`fwupdate.py:225`, `link_s`).
-- Also: a save runs even when the image carries no writer (the handoff returns, the update refused); a save is harmless there.
+- No writer in the image: no save now (review-341 low 4). `Pmr171Update_HasWriter` (`pmr171_fwprog.c`) is the handoff's own check, used by both.
+- Screen (review-341 lows 2 and 3): the notice is cleared before the save, so the save's text reads alone; then the notice's title with "Settings saved" or, in red, "Settings not saved: updating anyway", for 1 s (the ROM path's last screen also stays 1 s), then the writer's own screen. `UiDriver_SaveForRestart` now returns false when either save pass failed.
+- The host isn't told of a failed save: UPDATE_STATE has no state or reason for "saved: no" while the update goes on, and `codes.md` keeps no UPDATE_STATE numbers. Waiting on the coordinator: a reason number, or a different way. Not changed.
+- When #331 merges: its `su_go` keeps its order, and its `Pmr171Update_Handoff(&h)` (#331 glue.c:65) becomes `su_yes(img->stock, &k)`; `su_yes(0, ...)` there would save after `su_stock_erase` erased 10-13.
 
 ## Tests (worktree, 31aa94b3b plus the change)
-- test_serupd: PASS (0 failing), with the new `t_yes` (save once before the handoff; none in stock mode). It can't fail before the fix: `su_yes` is new.
-- test_fwupdate: ok (0 failed). Firmware build queued (`fw update-save test_serupd test_fwupdate`), not run by this job.
+- test_serupd: PASS (0 failing) on 1b8231546, `t_yes` 5 cases: saved, failed save (still hands off), stock, no writer, no writer in stock. The fix-341 cases can't run on 35d194cc1: the hooks are new.
+- test_fwupdate: ok (0 failed) on 1b8231546. Firmware build queued (`fw update-save test_serupd test_fwupdate`), not run by this job.
 
 ## Overlap
 - #331 stock-answers: `serupd.c`/`.h`, `test_serupd.c` and `Pmr171Update_SerialGo` all change there (its `su_go`); a merge puts `su_yes` after `su_go`, with `img->stock`.
 - #340 store-autosave: no shared file; it fixes the autosave this change no longer depends on for the update.
 
-Next: the coordinator's build queue; on the radio, row 5 again (set a frequency, update at once, read it back).
+Next: the coordinator's build queue (fix-341 head); the host part of low 2 needs a reason number; on the radio, row 5 again (set a frequency, update at once, read it back).
