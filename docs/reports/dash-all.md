@@ -1,8 +1,8 @@
 # dash-all: do the dashboard pull requests combine on dash-frame?
 
 Branch `dash-all` from `dash-frame` (#273, 09f43594). 22 Dec 2026, 04:04 UTC. No radio, no firmware build.
-State: five of seven merged (dash-screen, dash-menu, nav-stop, dash-ft8, dash-js8), web tests pass on each; dash-text
-and dash-cw-pictures not merged: the call budget ran out (Next). layout-check and web-smoke not run (the brief).
+State (updated 22 Dec 2026, 04:13 UTC, job dash-all-2): all seven merged; web tests 391/391 at f24b0746.
+layout-check and web-smoke not run: a merge check was running (Not run).
 
 ## Merges (merge commits, in the brief's order)
 1. `15ba5cd4` dash-screen (#274): no conflicts. It sits on 0f03bf9d, two dash-frame commits back.
@@ -24,26 +24,42 @@ and dash-cw-pictures not merged: the call budget ran out (Next). layout-check an
      dropped for dash-js8's (`closed()`'s `report('js8', false)` auto-merged). CSS: both kept. Manual: dash-ft8's FT8
      line and dash-js8's JS8 line.
    - `web/test/js8-dash.test.js` (dash-js8's): loads `txstop.js` first; its 2 `#js8-stop` clicks are the hub's stop.
+6. `451b90d4` dash-text (#280): `web/index.html` (1), `docs/manual/08-the-app.md` (1).
+   - CSS: both blocks kept. Fix found here: 1fdb9ab1 and a8ad3f31 had left two `@media` blocks open (dash-menu's
+     `pointer: coarse` before dash-ft8's block, dash-ft8's portrait one before dash-js8's), so FT8's rules sat inside
+     the coarse query and JS8's inside FT8's portrait one: the style sheet had 545 `{` to 543 `}`. Each block is now
+     closed before the next starts (596 to 596).
+   - Manual: dash-ft8's FT8 line, dash-js8's JS8 line, dash-text's Text modes line, then "SSTV pictures and weather
+     fax views." (the old Olivia-to-APRS line is covered by Text modes).
+   - `web/test/text-dash.test.js`: its stand-in page loads `txstop.js` first (nav-stop's `decoders-ui.js` calls
+     `pmrTxStop.source('text', ...)`). Before it, 5 of its tests failed with `pmrTxStop` undefined (375/380).
+7. `f24b0746` dash-cw-pictures (#282): `web/app.js` (1), `web/nav.js` (1), `web/index.html` (2).
+   - CW's stop: nav-stop's `txHub.source('cw', ...)` in `app.js` and the dropped `#cw-clear` auto-merged; nothing on
+     the CW page stops on its own. Presets queue at a press through `pmrCwQueue` (238adc6a, as on master).
+   - `app.js`: nav-stop's `.on('tuner', ...)` kept; `.on('text', cwText)` dropped (cw-ui.js listens now).
+   - `nav.js`: dash-text's Text modes view, dash-cw-pictures' Pictures view (`pic`, `sstv`, `wefax`).
+   - `index.html`: CSS both blocks, each closed (652 to 652); SSTV is dash-cw-pictures' layout without `#sstv-stop`
+     (the hub's since nav-stop; `txstop.test.js` checks it is gone).
+   - `web/test/pictures-dash.test.js`: loads `txstop.js` first (`sstv-ui.js` calls the hub). Before it, 2 failed (389/391).
 
 ## Tests (`node --test web/test/`)
 dash-frame: not counted (that run's output was not captured). 15ba5cd4: 350 pass. 36c0eca3: 357. 519c13ca: 366.
-1fdb9ab1: 370. a8ad3f31: 375 pass, 0 fail. The two tests' edits went in with each resolution, so no failing run was
+1fdb9ab1: 370. a8ad3f31: 375 pass, 0 fail. 451b90d4: 380 pass. f24b0746: 391 pass, 0 fail.
+The last two ran on the staged merge, the tree each commit holds (git status empty after each). The two tests' edits went in with each resolution, so no failing run was
 seen: without them the stand-in pages had no `window.pmrTxStop` and no `#ft8-stop` or `#js8-stop` handler.
 
-## Previewed, not merged (`git merge-tree` against a8ad3f31)
-- dash-text (#280): conflicts in `docs/manual/08-the-app.md` and `web/index.html`; its diff has no stop lines.
-- dash-cw-pictures (#282): conflicts in `web/app.js` and `web/index.html`; nav-stop moved `#cw-clear` and `#kbd-stop`
-  into the hub and dash-cw-pictures rewrites `app.js`'s CW code: expect the same stop work as FT8 and JS8.
-
 ## Merge order for the real pull requests
-#273, then the brief's order: #274 (merge master in; none expected), #275 (layout-check: keep both, as 36c0eca3),
-#276 (none seen), #278 (the stop work of 1fdb9ab1), #279 (the same for JS8 and the manual, a8ad3f31), #280 and #282
-(not known until merged). `git rerere` recorded every resolution above in this repository.
+#273, then #274 (merge master in; none expected), #275 (layout-check: keep both, as 36c0eca3), #276 (none seen),
+#278 (the stop move of 1fdb9ab1, and close dash-menu's coarse `@media` block before dash-ft8's CSS, as 451b90d4),
+#279 (the stop move of a8ad3f31, the manual, and close dash-ft8's portrait block before dash-js8's CSS),
+#280 (both CSS blocks, closed; the manual's four lines; text-dash.test.js loads txstop.js),
+#282 (both CSS blocks, closed; `#sstv-stop` out of its SSTV layout; app.js keeps the tuner report and drops
+`cwText`; nav.js as f24b0746; pictures-dash.test.js loads txstop.js). `git rerere` recorded every resolution here.
 
 ## Not run (hand back)
 - `cd ~/Work/pmr171-wt/dash-all && timeout 480 node tools/layout-check.js`
 - `cd ~/Work/pmr171-wt/dash-all && node tools/web-smoke.js ~/.local/state/openpmr/jobs/dash-all/smoke`
 
 ## Next
-Left: dash-text, dash-cw-pictures. In this worktree: `git merge --no-ff --no-edit origin/dash-text`, resolve keeping
-both sides, commit, `node --test web/test/`, push; then origin/dash-cw-pictures, its CW and keyboard stops in the hub.
+The coordinator: run the two commands above on f24b0746 when no merge check runs; then the real pull requests in
+the order above.
