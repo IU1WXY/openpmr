@@ -1138,6 +1138,7 @@ static int text_set(void *ctx, unsigned row, const char *t)
     return 0;
 }
 
+int32_t st_point_step_top(void) { return Pmr171EepromCal_StepTop(0); }   /* pwr-watts-top30: the table's top */
 int32_t st_clock_src(void) { return pmr171_clock_src; }   /* settings-time: settings.c's weak one replaced; the Time rows shown by hand alone */
 int32_t st_hop_step_khz(void) { return pmr171_hop_step ? pmr171_hop_step : 25; }   /* settings-g7-10: settings.c's weak one replaced */
 

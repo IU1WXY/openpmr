@@ -773,10 +773,24 @@ static void test_tune_top(void)
     CHECK(st_step(ST_R_TUNE_PWR, 30, 1) == 0, "tune power, no top");
 }
 
+/* pwr-watts-top30: the power table's point step stops at the board's top */
+static int32_t test_pt_top;
+int32_t st_point_step_top(void) { return test_pt_top; }
+static void test_point_step_top(void)
+{
+    test_pt_top = 25;
+    CHECK(st_clamp(ST_R_PT_STEP, 30) == 25 && st_step(ST_R_PT_STEP, 25, 1) == 25, "point step held at 25");
+    test_pt_top = 30;
+    CHECK(st_clamp(ST_R_PT_STEP, 30) == 30 && st_step(ST_R_PT_STEP, 30, 1) == 30 && st_clamp(ST_R_PT_STEP, 31) == 30,
+          "point step to 30");
+    test_pt_top = 0;
+}
+
 int main(void)
 {
     test_usb_line_gain();
     test_tune_top();
+    test_point_step_top();
     test_clock_rows();
     test_uk_set_rows();
     test_time();

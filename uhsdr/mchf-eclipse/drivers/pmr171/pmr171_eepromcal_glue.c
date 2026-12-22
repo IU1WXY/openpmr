@@ -152,14 +152,16 @@ int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf)
 static pwrtab_drive_t pmr171_pwr_last;   /* pwr-watts: the key-up band's drive, for the FM loop's target */
 static uint16_t pmr171_pwr_last_set;     /* fix-66-8: the figure that band ran on, 0 steps */
 
-/* review-66 finding 3: the kind's drive ratio (pwrtab's model table); TUNE runs in SSB, CW and DIGI only */
+/* review-66 finding 3: the kind's drive ratio (pwrtab's model table). pwr-watts-top30: FM, and a tune key-up in
+ * FM, take kinds of their own, which the drive holds to FM's step top (eepromcal_step_top(model, variant, 1)) */
 static pwrtab_kind_t tx_kind(void)
 {
+    const int fm = ts.dmod_mode == DEMOD_FM;
     return ts.dmod_mode == DEMOD_AM ? PWRTAB_K_AM
-         : RadioManagement_Tuning() ? PWRTAB_K_TUNE
+         : RadioManagement_Tuning() ? (fm ? PWRTAB_K_FM_TUNE : PWRTAB_K_TUNE)
          : (ts.dmod_mode == DEMOD_LSB || ts.dmod_mode == DEMOD_USB) ? PWRTAB_K_SSB
          : ts.dmod_mode == DEMOD_CW ? PWRTAB_K_CW
-         : ts.dmod_mode == DEMOD_DIGI ? PWRTAB_K_DIGI : PWRTAB_K_STEADY;
+         : ts.dmod_mode == DEMOD_DIGI ? PWRTAB_K_DIGI : fm ? PWRTAB_K_FM : PWRTAB_K_STEADY;
 }
 
 static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_drive_t *d, uint16_t *set_out)

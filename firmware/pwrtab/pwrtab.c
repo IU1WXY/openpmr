@@ -6,7 +6,7 @@
 
 /* No watts here: each unit's points are its own, in its settings store. */
 static const pwrtab_model_t models[] = {
-    /* the PMR-171: store ids 880-963 (877-878 are other branches'), step 1-25 (power-steps-3),
+    /* the PMR-171: store ids 880-963 (877-878 are other branches'), steps 1 to the board's top (pwrtab_steps),
      * the set figure 1-50 W, points from 2 W (the scaled meter reads 0.01 W below about
      * 1.15 W real), 7.2 % (0.3 dB) the top rule. The drive per kind (review-66 finding 3): SSB, the
      * digital modes and TUNE peak at 1.037 against FM's 0.875 at one factor (docs/reports/tx-power-b.md,
@@ -22,7 +22,7 @@ static const pwrtab_model_t models[] = {
      * Lifted once a supply current reading exists. A larger fuse (7.5 A, open with the owner) may move it to 30 W:
      * this figure only, the setting's note follows it. */
     { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, eepromcal_hfp_row_ids, 880u, 1u,
-      (uint8_t)EEPROMCAL_POWER_STEPS, 10u, 500u, 20u, 1072u,
+      10u, 500u, 20u, 1072u,
       { [PWRTAB_K_STEADY] = 10000u, [PWRTAB_K_SSB] = 8438u, [PWRTAB_K_AM] = 10000u,
         [PWRTAB_K_CW] = 8750u, [PWRTAB_K_DIGI] = 8438u, [PWRTAB_K_TUNE] = 8438u,
         [PWRTAB_K_FM] = 10000u, [PWRTAB_K_FM_TUNE] = 8438u },
@@ -141,14 +141,16 @@ int pwrtab_unpack(uint16_t v, uint8_t *step, uint16_t *dw)
 
 uint8_t pwrtab_steps(const pwrtab_model_t *m, uint8_t variant)
 {
-    (void)variant;
-    return m ? m->steps : 0u;
+    if (!m)
+        return 0u;
+    const uint8_t top = eepromcal_step_top(m->model, variant, 0);   /* pwr-watts-top30: the step picker's top */
+    const uint8_t most = (uint8_t)(0xFFFFu >> PWRTAB_STEP_SHIFT);   /* what a point holds: 31 */
+    return top < most ? top : most;
 }
 
 uint8_t pwrtab_kind_top(uint8_t model, uint8_t variant, pwrtab_kind_t kind)
 {
-    (void)kind;
-    return pwrtab_steps(pwrtab_model(model, variant), variant);
+    return eepromcal_step_top(model, variant, kind == PWRTAB_K_FM || kind == PWRTAB_K_FM_TUNE);
 }
 
 int pwrtab_set_step(const pwrtab_model_t *m, uint8_t variant, uint16_t *v, uint8_t step)
@@ -329,6 +331,35 @@ static uint8_t hfp_step(uint8_t step, uint8_t model, uint8_t range, uint8_t vari
 #endif
 }
 
+/* pwr-watts-top30: the step the drive reads for a step of the user's, also held to the kind's top (FM's in FM) */
+static uint8_t kind_step(uint8_t step, uint8_t model, uint8_t range, uint8_t variant, pwrtab_kind_t kind)
+{
+    const uint8_t s = hfp_step(step, model, range, variant), mt = pwrtab_kind_top(model, variant, kind);
+    return s > mt ? mt : s;
+}
+
+/* pwr-watts-top30: a slot whose top is past the kind's step top mt ends at mt: its watts there read between the
+ * points either side by the root, as pwrtab_drive reads them, so under mt the drive is unchanged */
+static void slot_top(pwrtab_slot_t *c, uint8_t mt)
+{
+    if (mt == 0u || c->n == 0u || c->step[c->top] <= mt)
+        return;
+    unsigned j = 0;
+    while (j < c->top && c->step[j] < mt)
+        j++;
+    if (c->step[j] != mt) {
+        const float r1 = sqrtf((float)c->dw[j]);
+        const float r0 = j ? sqrtf((float)c->dw[j - 1u]) : 0.0f, s0 = j ? (float)c->step[j - 1u] : 0.0f;
+        const float r = r0 + (r1 - r0) * ((float)mt - s0) / ((float)c->step[j] - s0);
+        c->step[j] = mt;
+        c->dw[j] = (uint16_t)(r * r + 0.5f);
+        if (j && c->dw[j] <= c->dw[j - 1u])
+            j--;                        /* rounded onto the point below: that point is the top */
+    }
+    c->top = (uint8_t)j;
+    c->n = (uint8_t)(j + 1u);
+}
+
 pwrtab_status_t pwrtab_drive(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t slot, uint8_t range,
                              const uint16_t pts[PWRTAB_POINTS], pwrtab_kind_t kind, uint16_t set_dw,
                              uint8_t user_step, pwrtab_drive_t *out)
@@ -340,6 +371,8 @@ pwrtab_status_t pwrtab_drive(uint8_t model, uint8_t variant, const eepromcal_hfp
     if (!m || pwrtab_row(m, slot) < 0 || set_dw < m->set_min_dw || set_dw > m->set_max_dw
             || (unsigned)kind >= (unsigned)PWRTAB_KINDS)
         return out->st = PWRTAB_BADARG;
+    const uint8_t mt = pwrtab_kind_top(model, variant, kind);   /* pwr-watts-top30: FM's top in FM */
+    out->mode_top = mt;
     pwrtab_slot_t c;
     pwrtab_check(m, variant, pts, &c);
     if (c.st == PWRTAB_FALLING || c.st == PWRTAB_BADARG)
@@ -347,9 +380,10 @@ pwrtab_status_t pwrtab_drive(uint8_t model, uint8_t variant, const eepromcal_hfp
     float s;
     pwrtab_status_t st = PWRTAB_OK;
     if (c.st == PWRTAB_UNMEASURED) {
-        s = (float)hfp_step(user_step, model, range, variant);    /* Q2: the user's step */
+        s = (float)kind_step(user_step, model, range, variant, kind);    /* Q2: the user's step */
         st = PWRTAB_UNMEASURED;
     } else {
+        slot_top(&c, mt);
         out->measured = 1u;
         out->top_step = c.step[c.top];
         out->top_dw = c.dw[c.top];
@@ -375,6 +409,8 @@ pwrtab_status_t pwrtab_drive(uint8_t model, uint8_t variant, const eepromcal_hfp
         if (s < (float)m->floor_step)
             s = (float)m->floor_step;
     }
+    if (s > (float)mt)
+        s = (float)mt;                 /* tx-integration-review item 2: never past the mode's top */
     float f;
     if (s <= 0.0f || !factor_at(model, variant, t, slot, range, s, &f)) {
         out->peak_dw = out->carrier_dw = 0.0f;
@@ -402,11 +438,12 @@ static int slot_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t,
                        uint16_t set_dw, uint8_t user_step, float *f, pwrtab_drive_t *d)
 {
     memset(d, 0, sizeof *d);
+    d->mode_top = pwrtab_kind_top(model, variant, kind);
     const pwrtab_model_t *m = pwrtab_model(model, variant);
     const int r = m ? pwrtab_row(m, slot) : -1;
     if (set_dw == 0u || r < 0 || (unsigned)r >= PWRTAB_ROWS) {
         d->st = PWRTAB_UNMEASURED;      /* PWR-W off, or a slot the table can't hold: the step as before */
-        if (!eepromcal_hfp_factor(model, variant, t, slot, range, hfp_step(user_step, model, range, variant), f))
+        if (!eepromcal_hfp_factor(model, variant, t, slot, range, kind_step(user_step, model, range, variant, kind), f))
             return 0;
         d->factor = *f;
         return 1;
@@ -436,7 +473,7 @@ int pwrtab_tx_factor_cap(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
         if (slot_factor(model, variant, t, range, tab, other, kind, set_dw, user_step, &b, &o)) {
             if (b < a)
                 a = b;
-        } else if (eepromcal_hfp_factor(model, variant, t, other, range, hfp_step(user_step, model, range, variant), &b)
+        } else if (eepromcal_hfp_factor(model, variant, t, other, range, kind_step(user_step, model, range, variant, kind), &b)
                    && b < a) {
             a = b;                      /* review-66 note 7: a neighbour whose table is refused: its step's */
         }
@@ -444,9 +481,9 @@ int pwrtab_tx_factor_cap(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
     if (cap_step != 0u) {               /* review-66 finding 1: a lower level asked for wins */
         out->lower = 1u;
         float c;
-        if (!eepromcal_hfp_factor(model, variant, t, slot, range, hfp_step(cap_step, model, range, variant), &c))
+        if (!eepromcal_hfp_factor(model, variant, t, slot, range, kind_step(cap_step, model, range, variant, kind), &c))
             return 0;                   /* the asked level's factor not known: refused, never the setting's */
-        if (nb && eepromcal_hfp_factor(model, variant, t, other, range, hfp_step(cap_step, model, range, variant), &b)
+        if (nb && eepromcal_hfp_factor(model, variant, t, other, range, kind_step(cap_step, model, range, variant, kind), &b)
                 && b < c)
             c = b;
         if (c < a) {
@@ -483,6 +520,8 @@ uint8_t pwrtab_loop_cap_step(const pwrtab_drive_t *d, uint16_t set_dw, uint8_t s
         c = d->top_step;
     if (d->hold_step > 0.0f && (float)c > d->hold_step)
         c = (unsigned)d->hold_step;     /* pwr-hold-20: rounded down at the hold's point, never past it */
+    if (d->mode_top != 0u && c > d->mode_top)
+        c = d->mode_top;                /* tx-integration-review item 2: the mode's top, FM's in FM, lower or not */
     if (c < 1u)
         c = 1u;
     if (d->lower && step_cap < c)

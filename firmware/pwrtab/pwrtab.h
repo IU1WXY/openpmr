@@ -38,7 +38,6 @@ typedef struct {
     const uint16_t *row_ids;            /* EEPROMCAL_HFP_SLOTS store ids of the drive rows, 0 for none */
     uint16_t store_first;               /* the settings store's first id; PWRTAB_POINTS per slot with a row */
     uint8_t floor_step;                 /* the lowest step the drive uses */
-    uint8_t steps;                      /* the highest step a point may hold */
     uint16_t set_min_dw, set_max_dw;    /* the set figure's range, 0.1 W */
     uint16_t anchor_min_dw;             /* points under this are not used for the drive (the meter is not trusted there) */
     uint16_t rise_x1000;                /* the top rule: a point under this / 1000 x the one below is "not rising enough" */

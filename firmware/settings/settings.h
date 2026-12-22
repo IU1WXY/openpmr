@@ -138,6 +138,9 @@ int32_t st_step(unsigned row, int32_t stored, int dir);
 /* steps-30-fix-4: the board's top power step for its variant and mode, the glue's RadioManagement_PowerStepTop;
  * 0 (the weak default): Tune power's own 30 */
 int32_t st_step_top(void);
+/* pwr-watts-top30: the power table point's top step, the board's in every mode (the glue's Pmr171EepromCal_StepTop(0));
+ * 0 (the weak default): the row's own 30 */
+int32_t st_point_step_top(void);
 /* settings-g7-10: the hop rates the hop glue takes (1 2 4 5 8 10 20 25 40 50 a second): dir 0 the rate at or below v, else the next one up or down */
 int32_t st_hop_rate(int32_t v, int dir);
 /* the hop step in kHz, the knob's step for Hop start and Hop end: the hop glue's; a weak 25 here when no glue links (host tests) */

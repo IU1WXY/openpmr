@@ -182,8 +182,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Which band's measured points the rows below show: the drive's band index, 0-16." },
     { ST_KEY_NONE + 55, 2, ST_NUM, ST_F_TX, A, 1, 1, 6, 1, "Power table point", "", "", NULL, NULL,
       "Which of the band's 6 measured points the rows below show." },
-    { ST_KEY_NONE + 56, 2, ST_NUM, ST_F_TX, A, 1, 0, 25, 1, "Point step", "", "empty", NULL, NULL,
-      "The power step the point was measured at, 1-25. Stored by Save point." },
+    { ST_KEY_NONE + 56, 2, ST_NUM, ST_F_TX, A, 1, 0, 30, 1, "Point step", "", "empty", NULL, NULL,
+      "The power step the point was measured at, up to the radio's top step. Stored by Save point." },
     { ST_KEY_NONE + 57, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 2047, 1, "Point watts", "", "", NULL, NULL,
       "In tenths of a watt (123: 12.3 W), as an outside meter read at that step on FM. Stored by Save point." },
     /* #66 blocking 2: the point is stored only here, as the two rows above show it */
@@ -661,6 +661,7 @@ const st_group_t st_groups[ST_GROUPS] ST_BANK2 = {
 };
 
 __attribute__((weak)) int32_t st_step_top(void) { return 0; }
+__attribute__((weak)) int32_t st_point_step_top(void) { return 0; }
 
 /* steps-30-fix-4 (#214 review point 6): Tune power's lowest level is 30 - the board's top step, so the steps
  * above the top are not offered; its 30 stays "as TX power" */
@@ -676,7 +677,9 @@ int32_t st_clamp(unsigned row, int32_t v)
         return 0;
     const st_entry_t *r = &st_table[row];
     const int32_t lo = row_lo(row, r);
-    return v < lo ? lo : v > r->hi ? r->hi : v;
+    const int32_t t = row == ST_R_PT_STEP ? st_point_step_top() : 0;   /* pwr-watts-top30: the board's top step */
+    const int32_t hi = t > 0 && t < r->hi ? t : r->hi;
+    return v < lo ? lo : v > hi ? hi : v;
 }
 
 __attribute__((weak)) void st_row_text(unsigned row, int32_t v, char *buf, size_t n)   /* settings-g11: the glue defines it */
