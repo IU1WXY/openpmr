@@ -70,6 +70,11 @@ Not built: `firmware-pmr171` is left to the coordinator.
 
 Tests on 27e5230d: fault 10/10, txprotect 0 failed, txrefuse glue 47 checks 0 failed, tune glue 0 failed, keyup_ops 0 failures. `t_wdg_keyed` covers fix 1 on the host stub.
 
+## Arming tests (review-txprot, code in e2d9d99a)
+- R2 arming: `t_keyed_until_run` now checks, from the sources, that `KeyOps` sets the guard's keyed and the keyed IWDG before its return, each `UnkeyOps` call (3: the refused key-up, the unkey, the carrier's end) sits inside a `Run`, `Pmr171_SysTickC` calls `Pmr171Stall_Tick(frame, Pmr171TxSwitch_Keyed())`, and `SysTick_Handler` branches to it. Each fails with its line removed: `guard_keyed = 1u` and `WdgKeyed(1)` at line 244, the SysTick call 273, the handler's branch 277, the carrier's unkey outside `Run` 261. In the host test rather than the Makefile, as `t_keyed_until_run` already was.
+- R3 PC and LR: `Pmr171Stall_Tick` writes them from SysTick's own frame before `Reset`; `t_stall` checks them at TX off (failed before the fix, line 165). R3 `unkey_run`: not changed, as `UnkeyOps` returns before it when the latch is unkeyed and only `KeyOps` keys the latch, setting the guard with it. R3 stall count: more than a line or two, left.
+- Tests on e2d9d99a: fault 10/10, txprotect 0 failed, txp glue all passed, txrefuse glue 47 checks 0 failed, tune glue 0 failed, keyup_ops 0 failures. TUNE with relay moves and a full SWR sweep timed against 1 s: owed, on the testing list.
+
 ## Next
 
 - Run `tools/build-uhsdr.sh firmware-pmr171` in `~/Work/pmr171-wt/stall-guard` on the branch's head, give text, data and bss, and disassemble the SysTick vector, stub and body (review finding 5); put the result line in the pull request's Checks.
