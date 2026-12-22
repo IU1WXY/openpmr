@@ -29,7 +29,8 @@ const char *Pmr171Tuner_Key(int is_long);
 const char *Pmr171Tuner_Tick(uint32_t ms);
 /* fix-104-1: the key-up's wait (RadioManagement_SwitchTxRx): GO, WAIT (the request stays set) or LATE (refused);
  * KeyWaiting: 1 after a WAIT until a GO or LATE */
-enum { PMR171_TUNER_GO, PMR171_TUNER_WAIT, PMR171_TUNER_LATE, PMR171_TUNER_UNKNOWN };   /* UNKNOWN: relay-gate */
+enum { PMR171_TUNER_GO, PMR171_TUNER_WAIT, PMR171_TUNER_LATE, PMR171_TUNER_UNKNOWN,   /* UNKNOWN: relay-gate */
+       PMR171_TUNER_PINS };   /* relay-follow-2: UNKNOWN with rows 5, 6 not reading back (expander_relay_mismatch) */
 int         Pmr171Tuner_KeyGate(void);
 int         Pmr171Tuner_KeyWaiting(void);
 int         Pmr171Tuner_Busy(void);   /* 1 while a tune runs or waits for its relays */

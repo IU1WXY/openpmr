@@ -465,7 +465,7 @@ unsigned sim_pulse_n, sim_pulse_cc;
 char sim_pulse_log[64];
 void Pmr171Expander_WaitMs(unsigned ms) { }
 static const exp_relay_wiring_t sim_wiring = { EXP_PMR171, 0u, 3u, { { 0u, EXP_STROBE_LOW_NIBBLE, EXP_LATCH_SEL(0), 0u, 1u },
-    { 4u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(1), 1u, 0u }, { 8u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(2), 0u, 0u } }, NULL, 0u, 0u };   /* expander.c's row (no start-up here) */
+    { 4u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(1), 1u, 0u }, { 8u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(2), 0u, 0u } }, NULL, 0u, 0u, EXP_STROBE_LOW_NIBBLE };   /* expander.c's row (no start-up here) */
 const exp_relay_wiring_t *expander_relay_wiring(uint8_t model, uint8_t variant) { (void)variant; return model == EXP_PMR171 ? &sim_wiring : NULL; }
 expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t *w, unsigned g, uint8_t code, void (*wait_ms)(unsigned ms))
 {
@@ -488,6 +488,13 @@ expander_status_t expander_relay_restart(expander_t *ex)   /* relay-gate-2: the 
     if (!ex) return EXP_BADARG;
     if (!sim_i2c_fail) ex->started |= both;
     return (ex->started & both) == both ? EXP_OK : EXP_IO;
+}
+expander_status_t expander_relay_check(expander_t *ex) { return ex && !sim_i2c_fail ? EXP_OK : EXP_IO; }   /* relay-follow */
+int expander_relay_mismatch(const expander_t *ex) { (void)ex; return 0; }   /* relay-follow-2: the sim's rows read back */
+int expander_relay_rows(const expander_t *ex)   /* relay-follow: expander.c's */
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    return ex && (ex->started & both) == both;
 }
 #endif
 uint16_t expander_output(const expander_t *ex, unsigned n) { return n < 16u ? sim_exp_out[n] : 0u; }

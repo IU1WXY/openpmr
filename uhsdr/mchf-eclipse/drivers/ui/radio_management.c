@@ -1445,13 +1445,13 @@ static bool RadioManagement_TunerHoldsKeyUp(bool tune_mode)
     {
         return false;
     }
-    if (g == PMR171_TUNER_LATE || g == PMR171_TUNER_UNKNOWN)   // relay-gate: UNKNOWN, the relays' state not known
+    if (g == PMR171_TUNER_LATE || g == PMR171_TUNER_UNKNOWN || g == PMR171_TUNER_PINS)   // relay-gate: UNKNOWN, the relays' state not known
     {
         ts.ptt_req = false;
 #ifdef PMR171_CAT
         CatDriver_DropPtt();
 #endif
-        Pmr171TxRefuse_Note(g == PMR171_TUNER_UNKNOWN ? TXR_TUNER_RELAYS : TXR_TUNER_WAIT);
+        Pmr171TxRefuse_Note(g == PMR171_TUNER_UNKNOWN ? TXR_TUNER_RELAYS : g == PMR171_TUNER_PINS ? TXR_TUNER_PINS : TXR_TUNER_WAIT);
     }
     else if (tune_mode && Pmr171Tuner_Busy() == 0)
     {
