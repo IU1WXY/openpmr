@@ -83,7 +83,7 @@ static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
     [UK_P_PA] = { "Power", UK_PA, 4, {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
         NUM("Power step", "", 1, 25, 1, 5, PWR, UK_PWR_STEP),
         /* keys-ind: the Transmit group's power rows, their ranges and defaults (settings.c 673, 490, 313); watt-protect: one watt row */
-        NUM("Watt protection", " W", 1, 50, 1, 21, SET, UK_SET_WATT), OPT("TX range", o_txrange, 0, SET, UK_SET_TX_RANGE),
+        NUM("Watt protection", " W", 1, 50, 1, 20, SET, UK_SET_WATT), OPT("TX range", o_txrange, 0, SET, UK_SET_TX_RANGE),
         OPT("Tune power", o_tunepwr, 25, SET, UK_SET_TUNE_PWR) } },
     [UK_P_CW] = { "CW keyer", UK_BAND, 4, {
         NUM("Speed", " WPM", 5, 48, 1, 22, CW, CWP_SPEED), OPT("Keyer", o_key, 0, CW, CWP_KEY),
@@ -445,7 +445,7 @@ int uk_sb_kind(unsigned m)
     switch (m) {
     case UK_MD_FT8: case UK_MD_FT4: case UK_MD_JS8: case UK_MD_WSPR: case UK_MD_OLIVIA:
     case UK_MD_NAVTEX: case UK_MD_DSC: case UK_MD_HELL: case UK_MD_SSTV: case UK_MD_WEFAX: return UK_SB_DMOD;
-    case UK_MD_RTTY: case UK_MD_PSK: return UK_SB_DIGI;
+    case UK_MD_RTTY: case UK_MD_PSK: case UK_MD_DIGI: case UK_MD_FDV: return UK_SB_DIGI;   /* sb-digi: plain DIGI, FreeDV */
     default: return UK_SB_NONE;
     }
 }
@@ -457,6 +457,25 @@ int uk_sb_pick(const uint8_t *mem, unsigned m) { return m < UK_MODES && mem[m] =
 void uk_sb_note(uint8_t *mem, unsigned m, int lsb)
 {
     if (uk_sb_mode(m)) mem[m] = lsb ? 2u : 1u;
+}
+
+_Static_assert(UK_SB_KEEP_IDS * 8u >= UK_MODES, "the kept sidebands' ids");
+
+void uk_sb_keep(uint16_t *keep, const uint8_t *mem)
+{
+    for (unsigned i = 0; i < UK_SB_KEEP_IDS; i++) keep[i] = 0;
+    for (unsigned m = 0; m < UK_MODES; m++)
+        if (uk_sb_mode(m) && (mem[m] == 1u || mem[m] == 2u))
+            keep[m / 8u] |= (uint16_t)((unsigned)mem[m] << (2u * (m % 8u)));
+}
+
+void uk_sb_restore(uint8_t *mem, const uint16_t *keep)
+{
+    for (unsigned m = 0; m < UK_MODES; m++)
+    {
+        const unsigned v = ((unsigned)keep[m / 8u] >> (2u * (m % 8u))) & 3u;
+        mem[m] = uk_sb_mode(m) && (v == 1u || v == 2u) ? (uint8_t)v : 0u;
+    }
 }
 
 int uk_sb_flip(unsigned was, int lsb_now, unsigned m)
