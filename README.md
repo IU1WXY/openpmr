@@ -45,7 +45,7 @@ Only what I have seen work on the radio:
 - The radio's power and SWR readings: power reads far low until you set the Power meter scale, and SWR read nothing where the tuner read 1.9 (see the known bugs). <!-- TX -->
 - Transmitting while hopping is refused, and so are VHF and UHF TX. SSB hasn't been measured at full power. <!-- TX -->
 - The USB audio panel drives nothing yet.
-- The radio's own tuner tunes in builds after test.11, but no relay has been seen to move on a radio yet.
+- The radio's own tuner tunes in builds after test.11 (no test build has one yet), but no relay has been seen to move on a radio yet.
 - PSK31, APRS and NAVTEX chosen from a client showed no decode.
 
 ## Built, not yet checked on the radio

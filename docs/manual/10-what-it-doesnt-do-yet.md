@@ -23,6 +23,8 @@ One list of what works in part, what is coming and what is for a later version, 
 
 Written and tested on a computer. [Chapter 7](07-modes-and-apps.md) and [chapter 4](04-settings.md) say which. In short: the scope and waterfall code, the key changes of test.10 and test.11, the RADIO, MUSIC, A-CALL, APRS, HFSS, TEXT, ABOUT and GPS apps, scanning, ATU control, the SWR sweep, GPS time and grid squares, satellite pass tracking, logging and ADIF, channel sets by region, FT8, FT4, JS8, WSPR, Olivia and Contestia, DSC, SSTV, WeFax and Hellschreiber, the web app's stock-radio backup and SWR sweep view, and encryption and frequency hopping with their Settings groups. <!-- TX -->
 
+The radio's own tuner: in builds after test.11 holding TUNE starts a tune, and the relays are driven ([chapter 5](05-transmitting.md)); no relay has been seen to move on a radio yet. <!-- TX -->
+
 ## Coming: open pull requests
 
 Not in any build. The pull request's number is the source.
@@ -32,7 +34,7 @@ Not in any build. The pull request's number is the source.
 | One power setting in watts, from the per-unit power table | #66 |
 | Holds 80 m to about 20 W at the top step | #50 |
 | Recalls a channel's saved mode and side exactly, and its follow-ups | #98, #108 |
-| Drives the tuner's relays; tunes by the TX frequency; tunes at the band's readable power step; keeps a tune's best set on a time stop; starts auto tune only from a reading of at least 0.25 W forward | #113, #104, #133, #138, #135 |
+| Starts auto tune only on a run of high SWR readings, not one | #168 |
 | The meter: HF correction curve, the power average restarting at each key-up, shown watts from a bench fit | #107, #163, #198 |
 | FX.25 and IL2P on packet, send off by default | #170, #179 to #183 |
 | A voice keyer and the KEYER app | #164, #165, #171, #190 |
@@ -47,7 +49,6 @@ Not in any build. The pull request's number is the source.
 | Feature | Note |
 |---|---|
 | VHF and UHF transmit | Refused with a reason until the power meter work is done. <!-- TX --> |
-| The radio's own tuner tuning | Built in builds after test.11 (holding TUNE starts a tune); no relay has been seen to move on a radio yet. <!-- TX --> |
 | Custom TX regions | Planned. Regions today are the choices in Settings › Transmit: IARU 1, 2 and 3, Canada and the United States. <!-- TX --> |
 | Transmitting while hopping, hop sets from memories | Refused. <!-- TX --> |
 | DMR | Groundwork only. D-STAR, Fusion, P25 and NXDN are listed as later, with no design. |
