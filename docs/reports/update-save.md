@@ -16,7 +16,7 @@ Branch `update-save` from master 31aa94b3b. radio-296-2 row 5: 7.131 MHz set abo
 - Not known: how long the save takes when it needs a store erase; the host waits up to 30 s for the writer's link (`fwupdate.py:225`, `link_s`).
 - No writer in the image: no save now (review-341 low 4). `Pmr171Update_HasWriter` (`pmr171_fwprog.c`) is the handoff's own check, used by both.
 - Screen (review-341 lows 2 and 3): the notice is cleared before the save, so the save's text reads alone; then the notice's title with "Settings saved" or, in red, "Settings not saved: updating anyway", for 1 s (the ROM path's last screen also stays 1 s), then the writer's own screen. `UiDriver_SaveForRestart` now returns false when either save pass failed.
-- The host isn't told of a failed save: UPDATE_STATE has no state or reason for "saved: no" while the update goes on, and `codes.md` keeps no UPDATE_STATE numbers. Waiting on the coordinator: a reason number, or a different way. Not changed.
+- The host is told of a failed save: UPDATE_STATE state 1 (confirm up) with reason 9, "settings not saved" (allocated in the coordinator's codes list), pushed from `go_saved` before the 1 s on screen. Firmware `FW_R_NOT_SAVED`/`OPROTO_UPD_WHY_NOT_SAVED`, the CLI (shows it on that state), the web app's lists, `docs/protocol.md`, `docs/serial-update.md`; the bad-value vector moved to reason 10. #331 adds no reason.
 - When #331 merges: its `su_go` keeps its order, and its `Pmr171Update_Handoff(&h)` (#331 glue.c:65) becomes `su_yes(img->stock, &k)`; `su_yes(0, ...)` there would save after `su_stock_erase` erased 10-13.
 
 ## Tests (worktree, 31aa94b3b plus the change)
@@ -27,4 +27,4 @@ Branch `update-save` from master 31aa94b3b. radio-296-2 row 5: 7.131 MHz set abo
 - #331 stock-answers: `serupd.c`/`.h`, `test_serupd.c` and `Pmr171Update_SerialGo` all change there (its `su_go`); a merge puts `su_yes` after `su_go`, with `img->stock`.
 - #340 store-autosave: no shared file; it fixes the autosave this change no longer depends on for the update.
 
-Next: the coordinator's build queue (fix-341 head); the host part of low 2 needs a reason number; on the radio, row 5 again (set a frequency, update at once, read it back).
+Next: the coordinator's build queue (fix-341 head);  on the radio, row 5 again (set a frequency, update at once, read it back).
