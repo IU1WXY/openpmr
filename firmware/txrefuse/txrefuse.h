@@ -48,7 +48,7 @@ typedef enum {
     TXR_PATH_MISMATCH,  /* bandpath-fix: the band path is not the TX frequency's (bandfollow): nothing keys, 61 */
     TXR_TUNER_WAIT,     /* fix-104-1: a tuner relay still moving or settling, or the TX frequency's match not yet in, past the key-up's wait: 62 */
     TXR_TUNER_RELAYS = TXR_AT(63), /* relay-gate: the tuner relays' state not known (tun_rly_unknown): no HF key-up, 63 */
-    TXR_CAT_IDLE = TXR_AT(69), /* cat-tx-idle: a USB CAT key-up (FT-817 or ours) unkeyed 30 s after the PC's last CAT byte, once one came during it: 69 */
+    TXR_CAT_IDLE = TXR_AT(69), /* cat-tx-idle: a USB CAT key-up (FT-817 or ours) unkeyed 120 s after the PC's last CAT byte, once one came 10 s or more into it: 69 */
     TXR_COUNT
 } txr_reason_t;
 

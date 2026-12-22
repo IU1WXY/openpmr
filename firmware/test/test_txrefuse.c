@@ -133,7 +133,7 @@ int main(void)
     CHECK(txr_wire(TXR_TUNER_WAIT) == 62 && !strcmp(txr_text(TXR_TUNER_WAIT), "TX off: tuner relays busy") && txr_screen(TXR_TUNER_WAIT));
     CHECK(txr_wire(TXR_PATH_MISMATCH) == 61 && !strcmp(txr_text(TXR_PATH_MISMATCH), "TX off: band filter not set"));
     /* cat-tx-idle: a quiet USB FT-817 CAT key-up: 69, its own text on the screen */
-    CHECK(txr_wire(TXR_CAT_IDLE) == 69 && !strcmp(txr_text(TXR_CAT_IDLE), "TX off: no CAT poll for 30 s")
+    CHECK(txr_wire(TXR_CAT_IDLE) == 69 && !strcmp(txr_text(TXR_CAT_IDLE), "TX off: no CAT poll for 120 s")
           && txr_screen(TXR_CAT_IDLE));
     printf("test_txrefuse: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;

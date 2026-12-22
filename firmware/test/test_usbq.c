@@ -86,8 +86,7 @@ static void glue_set_ptt(bool on) { if (!on && cat_ptt_active) { cat_ptt_active 
 static bool Ft817Cat_CatPttActive(void) { return cat_driver.cat_ptt_active; }
 #define Pmr171Aprs_KissAccess(s) ((void)(s))
 #define run(x) ((void)(x))
-/* cat-tx-idle (#328): ft817_service's 30 s rule, run as written; its refusal note counted */
-#define PMR171_CAT_IDLE_MS 30000u
+/* cat-tx-idle (#328): ft817_service's idle rule, run as written with the glue's own times; its refusal note counted */
 static int idle_notes;
 #define CAT_IDLE_NOTE() (idle_notes++)
 #include USBQ_GLUE
