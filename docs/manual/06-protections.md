@@ -15,7 +15,7 @@ Every limit is in a table keyed by the radio's model and board variant. The PMR-
 | PA temperature | The PA reaches your PA temp limit (Settings › Transmit, 40 to 70 °C, default 70, never past the model's row). A key-up is refused from the limit until 6 °C under it. At 5 °C under the limit, the power drops to step 1 for the rest of the key-up. An unknown or out-of-range PA reading refuses a key-up and trips while keyed. | PA off, unkey, held until PTT is released. | HIGH_TEMP (TX off: PA too hot) |
 | Supply low | The supply reads 5.50 V or less. It clears from 5.52 V. Not seen to act: on a tester's radio it restarted at 5.6 V at the supply, while its own reading was about 6.0 V. | A key-up is refused. | LOW_VOLTAGE (TX off: battery low) |
 | Supply high | The supply reads 18.01 V or more on HF (below 100 MHz), 17.51 V or more on VHF and UHF. | A key-up is refused. | HIGH_VOLTAGE (TX off: supply too high) |
-| Watt protection | Forward power stays over the limit for 25 results in a row. One limit for every band, 1 to 50 W, default 25 W, always on; VHF and UHF stop at 6 W at most. | PA off, unkey. | WATT PROTECTION and the reading, with a second line, below (TX off: over the watt limit) |
+| Watt protection | Forward power stays over the limit for 25 results in a row. One limit for every band, 1 to 50 W, default 20 W, always on; VHF and UHF stop at 6 W at most. Seen acting on a second test radio on 20 Dec 2026: set at 21 W, it stopped step-25 key-ups on 40 m and 12 m at 13.8 V. | PA off, unkey. | WATT PROTECTION and the reading, with a second line, below (TX off: over the watt limit) |
 | Audio clock | The audio clock stops for 100 ms while keyed. | PA off, unkey. | NO TX: AUDIO CLOCK (TX off: audio clock stopped) |
 | No SWR result | Keyed, and no SWR result for 250 ms. | PA off, unkey. | NO TX: NO SWR READING (TX off: no SWR reading) |
 
@@ -23,7 +23,7 @@ The supply limits only refuse a key-up. A supply reading outside them never trip
 
 The numbers for the supply limits are the stock firmware's, read from its code. The high side's clear points are the project's own, mirrored from the low side. The stock firmware's band split is read as HF below 100 MHz (medium confidence in the source).
 
-The watt protection's two lines, with the readings: "WATT PROTECTION: 27.3 W > 25 W", then "TX OFF: LOWER PWR OR RAISE LIMIT". The number is an example. On VHF and UHF a reading that isn't known passes for the first 5 s at the lowest step, with the SWR trip live, then trips ("WATT READING NOT KNOWN", "V/UHF: LOWEST STEP ONLY"). VHF and UHF key-ups are refused today, so this is built, not seen.
+The watt protection's two lines, with the readings: "WATT PROTECTION: 27.3 W > 20 W", then "TX OFF: LOWER PWR OR RAISE LIMIT". The number is an example. On VHF and UHF a reading that isn't known passes for the first 5 s at the lowest step, with the SWR trip live, then trips ("WATT READING NOT KNOWN", "V/UHF: LOWEST STEP ONLY"). VHF and UHF key-ups are refused today, so this is built, not seen.
 
 The radio's own power reading is far low until you set the Power meter scale ([chapter 5](05-transmitting.md)), but the watt protection and the SWR trip don't wait for it. The watt limit takes the larger of the shown watts and 14.12 times the unscaled reading, so it works at 100 %. The scale never changes the SWR. <!-- TX -->
 
@@ -75,7 +75,7 @@ These are merged and come in the next build (built, not seen on a radio unless a
 - High reflected power with no forward power reads as a fault and counts toward the SWR trip (pull request #67). <!-- TX -->
 - No false NO_SWR trip from the time before a key-up (pull request #86). <!-- TX -->
 - The PA temperature limit as a setting, 40 to 70 °C, default 70 (pull request #48). <!-- TX -->
-- One watt protection on every band, always on, one limit you set (1 to 50 W, default 25 W). The separate on/off and the VHF/UHF limit are gone. VHF and UHF keep a 6 W cap in the model table (pull requests #61 and #119). It acts near the limit you set at a scale of 100 %, as the watt limit takes the larger of the shown watts and 14.12 times the unscaled reading. <!-- TX -->
+- One watt protection on every band, always on, one limit you set (1 to 50 W, default 20 W). The separate on/off and the VHF/UHF limit are gone. VHF and UHF keep a 6 W cap in the model table (pull requests #61 and #119). It acts near the limit you set at a scale of 100 %, as the watt limit takes the larger of the shown watts and 14.12 times the unscaled reading. <!-- TX -->
 - The SWR trip also trips on weighted keyed time (pull request #118), so a high SWR trips sooner than 25 results. <!-- TX -->
 - Until the V/UHF meter factor is measured, a watt reading that isn't known on V/UHF passes the watt protection at the lowest power step only, for 5 s from the key-up, while the SWR trip is on and the TX timer is set to 40 to 60 s. The screen then shows "WATT READING NOT KNOWN / V/UHF: LOWEST STEP ONLY". After 5 s, at any other step, in a tune or an SWR sweep, an unknown reading trips as before. On HF an unknown reading still counts as over the limit (pull request #134). <!-- TX -->
 - Range 1 runs to step 25, with the trips tested above step 12 (pull request #105). <!-- TX -->

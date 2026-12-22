@@ -51,7 +51,7 @@
 #define TXPR_LEVEL_KEEP   0xffu  /* txpr_step: leave the power level as it is */
 #define TXPR_WATT_MIN     1u     /* the watt limit's settings, whole watts */
 #define TXPR_WATT_MAX     50u
-#define TXPR_WATT_HF_DEFAULT 25u /* the watt protection's default on every band (Q4, 16 Dec 2026); 25 W from 17 Dec 2026, the owner (was 21 W): 40 m step 25 reads about 23.7 W. V/UHF: the board row's vu_watt_cap_w */
+#define TXPR_WATT_HF_DEFAULT 20u /* the watt protection's default on every band (Q4, 16 Dec 2026); 25 W from 17 Dec 2026, the owner (was 21 W): 40 m step 25 reads about 23.7 W; 20 W from 21 Dec 2026, the owner (was 25 W): "I want it more to be 20". V/UHF: the board row's vu_watt_cap_w */
 #define TXPR_TEMP_MIN     40u    /* PA TEMP LIMIT, degC (thermal-review section 4) */
 #define TXPR_TEMP_MAX     70u    /* nothing above 70 until the measurements in thermal-review section 5 */
 #define TXPR_TEMP_DEFAULT 70u

@@ -17,7 +17,7 @@
 #include "dac.h"   /* tx-meter: the drive at the forward peak */
 
 static meters_t meters;
-uint16_t pmr171_meter_scale = METERS_SCALE_DEFAULT;   /* tx-meter: setting 876 */
+uint16_t pmr171_meter_scale = METERS_SCALE_DEFAULT;   /* tx-meter: setting 988 (meter-fit-2; 876 before, no longer read) */
 __attribute__((used)) meters_txlast_t pmr171_txlast = { .magic = METERS_TXLAST_MAGIC };   /* run.py diag */
 static bool meters_ready;
 
@@ -74,6 +74,11 @@ int Pmr171Meters_VuUncal(void)
     return meters_vu_uncal(Pmr171Meters_State()->b);
 }
 
+float Pmr171Meters_SwrGateW(void)
+{
+    return meters_swr_gate_w(&Pmr171Meters_State()->pwr);
+}
+
 int Pmr171Meters_UpdatePowerAndVSWR(void)
 {
     meters_t *m = Pmr171Meters_State();
@@ -97,7 +102,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     m->vu = !tpb || tx_hz >= tpb->vu_from_hz;
     if (!meters_feed_pwr_trip(m, fwd, rev, swrm.sensor_null, coupling, trim, trim_other))
         return false;
-    swrm.fwd_pwr = m->pwr.fwd_w;
+    swrm.fwd_pwr = m->pwr.shown_w;   /* meter-fit: the counts curve; the SWR sweep and the tuner keep fwd_w, beside rev_w */
     swrm.rev_pwr = m->pwr.rev_w;
     swrm.fwd_dbm = m->pwr.fwd_dbm;
     swrm.rev_dbm = m->pwr.rev_dbm;
@@ -108,6 +113,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
             .dac2 = (uint16_t)HAL_DAC_GetValue(&hdac, DAC_CHANNEL_2),
             .factor_x1000 = (uint16_t)(ts.tx_power_factor > 65.0f ? 65535u : ts.tx_power_factor * 1000.0f + 0.5f),
             .fwd_trim = trim, .meter_scale = m->meter_scale,
+            .carrier_off = ts.dmod_mode == DEMOD_CW && !Pmr171TxCarrier_CwSignal(),   /* cw-meter: break-in time */
         };
         meters_txlast_reading(&pmr171_txlast, &m->pwr, &d);
     } else
