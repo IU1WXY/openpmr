@@ -53,10 +53,11 @@ int Pmr171TxProtect_Stepped(void);          /* review-66: 1 while the PA tempera
 int  Pmr171TxProtect_Latch(void);   /* the latched trip's reason (txpr_reason_t), TXPR_OK none */
 int  Pmr171TxProtect_KeyUpAnswer(void);   /* the last tick's key-up answer (txpr_reason_t), nothing marked */
 int  Pmr171TxProtect_RestorePending(void);   /* unkey-order: the level from before the step-down, still to be given back */
-/* band-drive-2: 1 while the last tick held the lowest level for a hot PA (power_min, keyed): no keyed call raises
+/* band-drive-2: the lowest level allowed (0: none) while the last tick held it for a hot PA (power_min, keyed; pa-derate: or a step cap): no keyed call raises
  * the level then (RadioManagement_SetPowerLevel), not even until the next tick puts it back */
 int  Pmr171TxProtect_LevelHeld(void);
-/* band-drive-3: called by a held call before it sets the level: keeps the user's level to give back at the unkey */
-void Pmr171TxProtect_HoldStart(void);
+/* band-drive-3: called by a held call before it sets the level: keeps the user's level to give back at the unkey;
+ * asked, the level the call asked for, is kept instead when it is less power (not in tune; review on #299, point 3) */
+void Pmr171TxProtect_HoldStart(uint8_t asked);
 
 #endif

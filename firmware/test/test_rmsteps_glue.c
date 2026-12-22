@@ -25,8 +25,8 @@ static struct { uint8_t dmod_mode, power_level, txrx_mode, tune_power_level; int
 /* band-drive (#208's chain): the hot-PA hold and the keyed factor cap, never in force here (unkeyed, PA cool) */
 static bool radioManagement_SwitchTxRx_running;
 static float32_t pmr171_pf_cap = -1;
-static bool Pmr171TxProtect_LevelHeld(void) { return false; }
-static void Pmr171TxProtect_HoldStart(void) { }
+static int Pmr171TxProtect_LevelHeld(void) { return 0; }   /* pa-derate (#299): the held level, 0 none */
+static void Pmr171TxProtect_HoldStart(uint8_t asked) { (void)asked; }
 static const struct { int32_t max_am_power, reference_power; } mchf_pa = { 2000, 5000 };
 
 static const power_level_desc_t mchf_levels[] = { { PA_LEVEL_FULL, 0 }, { PA_LEVEL_HIGH, 5000 }, { PA_LEVEL_MEDIUM, 2000 },

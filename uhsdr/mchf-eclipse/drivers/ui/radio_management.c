@@ -736,13 +736,16 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
      * full drive until the next Pmr171TxProtect_Tick (10 ms or more of SysTick later) undoes it. band-drive-3: the
      * key-up's own call too while the PA is hot unkeyed (SwitchTxRx's, made before ts.txrx_mode turns TX, so
      * by radioManagement_SwitchTxRx_running), the user's level kept to give back at the unkey */
-    /* pwr-watts (power-path-review H2b): held at the lowest level already (step 1), no HoldStart, yet with power in
-     * watts the drive is the watts figure unless capped: the cap below takes the step at once, not at the first tick */
-    const bool hot_held = (ts.txrx_mode == TRX_MODE_TX || radioManagement_SwitchTxRx_running) && Pmr171TxProtect_LevelHeld();
-    if (hot_held && (uint32_t)power_level + 1u < (uint32_t)lv->count)
+    /* pwr-watts (power-path-review H2b): held at the cap's level already (step 1 when hot), no HoldStart, yet with power
+     * in watts the drive is the watts figure unless capped: the cap below takes the step at once, not at the first tick.
+     * pa-derate: the held level is the step cap's too; a lower power asked stands */
+    const uint32_t held = (uint32_t)Pmr171TxProtect_LevelHeld();
+    const bool hot_held = (ts.txrx_mode == TRX_MODE_TX || radioManagement_SwitchTxRx_running) && held != 0u
+            && held < (uint32_t)lv->count;
+    if (hot_held && (uint32_t)power_level < held)
     {
-        Pmr171TxProtect_HoldStart();
-        power_level = (power_level_t)(lv->count - 1u);
+        Pmr171TxProtect_HoldStart((uint8_t)power_level);
+        power_level = (power_level_t)held;
     }
     /* band-drive: keyed, outside the key-up's own call, a call that doesn't raise the level (UiDriver_DisplayBandForFreq
      * redrawing a band, the same level again from CAT, a link or the menu, a lowering, the SWR trip) never raises the
@@ -812,7 +815,15 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
              * level (SWR sweep, tuner, the user's tune power), the PA temperature step-down while keyed, and
              * AM's hold at step 2 in steps only: with power in watts AM's set figure is the peak and the carrier a quarter
              * of it (the owner's Q10 yes, pwr-hold-20); a band not measured there still runs on st, held at AM's step */
-            if ((RadioManagement_Tuning() && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT) || Pmr171TxProtect_Stepped() || hot_held)
+            if (RadioManagement_Tuning() && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT)
+            {
+                pmr171_cap_now = st;
+            }
+            else if (hot_held)   /* power-path-review H2 and L2 at #299: the cap's step, neither the watts over it nor a hidden step under it */
+            {
+                pmr171_cap_now = Pmr171EepromCal_StepInEffect((uint8_t)(PMR171_POWER_STEPS - held), ts.dmod_mode == DEMOD_FM);
+            }
+            else if (Pmr171TxProtect_Stepped())
             {
                 pmr171_cap_now = st;
             }
