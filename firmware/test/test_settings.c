@@ -259,7 +259,7 @@ static void test_fork(void)
     CHECK(h && c, "the store's descriptor read");
     if (h == NULL || c == NULL)
         return;
-    CHECK(strstr(c, "EEPROM_PMR171_WATT, &pmr171_watt_w, TXPR_WATT_HF_DEFAULT,") != NULL, "store 673 defaults to TXPR_WATT_HF_DEFAULT (25 W)");
+    CHECK(strstr(c, "EEPROM_PMR171_WATT, &pmr171_watt_w, TXPR_WATT_HF_DEFAULT,") != NULL, "store 673 defaults to TXPR_WATT_HF_DEFAULT (20 W)");
     /* review finding 3: every row with a store id, its range, mul, reverse and zero text pinned, and its range
        inside the store descriptor's where that is a number */
     static const struct { unsigned row; const char *id; int lo, hi, mul, rev; const char *zero; } all[] = {
@@ -737,8 +737,17 @@ static void test_clock_rows(void)
     CHECK(st_zone_q(-16, 1) == -12 && st_zone_q(-16, 0) == -16, "clock 8");
 }
 
+/* usb-gain-fix: the Line in gain row's text from the glue, which shows "set by computer" with USB audio */
+static void test_usb_line_gain(void)
+{
+    CHECK(st_table[ST_R_LINE_GAIN].flags & ST_F_GLUE, "Line in gain: its text from the glue");
+    CHECK(st_table[ST_R_LINE_GAIN].flags & ST_F_TX, "Line in gain: still a TX row");
+    CHECK(st_table[ST_R_LINE_GAIN].lo == 3 && st_table[ST_R_LINE_GAIN].hi == 31, "Line in gain: the codec's range");
+}
+
 int main(void)
 {
+    test_usb_line_gain();
     test_clock_rows();
     test_uk_set_rows();
     test_time();
