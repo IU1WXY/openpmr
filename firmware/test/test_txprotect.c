@@ -211,7 +211,7 @@ static void test_swr_time(void)
         key(); if ((r = swr_every(3.05f, 24, 5)) != 0) break;
         in.keyed = 0; ticks(4);
     }
-    CHECK(r == 2 && k == 2, "short key-ups into a bad load add up: trip at key-up 2's second result (key-up %u, result %u)", k, r);
+    CHECK(r == 1 && k == 2, "short key-ups into a bad load add up: trip at key-up 2's first result, the time's 25th over (key-up %u, result %u)", k, r);
     /* SWR 14 at 50 ms results: the 4th result (200 ms) trips, not the 25th */
     fresh(); swr_auto = 0; tick(); key();
     r = swr_every(14.0f, 24, 5); CHECK(r == 4, "SWR 14 trips at the 4th result (got %u)", r);
@@ -243,6 +243,25 @@ static void test_swr_time(void)
     r = swr_every(14.0f, 200, 5); CHECK(!r && !out.unkey, "tune: 10 s at SWR 14, no trip");
     in.swr_scan = 0;
     r = swr_every(14.0f, 4, 5);  CHECK(r == 4, "after the tune: SWR 14 trips at the 4th result, as from a fresh start (got %u)", r);
+    /* watt-weighted-2 (review R1): readings that come and go over the threshold, never 2 in a row, trip:
+     * SWR 4.0 and 1.0 by turns at 50 ms on 3, each over adds 50 ms x 1.78, each under takes off 25 ms */
+    fresh(); swr_auto = 0; tick(); key();
+    for (k = 1, r = 0; k <= 400 && !r; k++)
+        if (swr_every(k % 2 ? 4.0f : 1.0f, 1, 5))
+            r = k;
+    CHECK(r == 39, "SWR 4.0 and 1.0 by turns: trips at the 20th over, result 39 (1.95 s) (got %u)", r);
+    /* (review R2): key-ups too short for 2 results: one result at SWR 14 each, 40 ms apart: the 4th trips */
+    fresh(); swr_auto = 0; tick();
+    for (k = 1, r = 0; k <= 20 && !r; k++) {
+        key(); r = swr_every(14.0f, 1, 5);
+        if (!r) { in.keyed = 0; ticks(4); }
+    }
+    CHECK(r == 1 && k == 5, "one-result key-ups at SWR 14 add up: the 4th key-up trips (got key-up %u)", k - 1);
+    /* a lone spike doesn't trip: SWR 14 once a second in 60 s of good readings */
+    fresh(); swr_auto = 0; tick(); key();
+    for (k = 1, r = 0; k <= 50 && !r; k++)
+        r = swr_every(14.0f, 1, 5) + swr_every(1.0f, 19, 5);
+    CHECK(!r && !out.unkey, "SWR 14 once a second, 1.0 between: no trip in 50 s (under the 60 s TX timer)");
 }
 
 /* swr-trip-2 (Aram's review of #118): the trip fed from the meter's counts, as the glue feeds it:
@@ -300,7 +319,9 @@ static void test_swr_floor(void)
             for (unsigned i = 0; i < 20 && !r; i++) r = counts(100, 62, 100);
             for (unsigned i = 0; i < 5 && !r; i++) r = counts(60, 62, 100);
         }
-        CHECK(!r && !out.unkey, "a kept SWR 14 after one bad result adds no time: no trip (tripped in word %u)", r ? k - 1 : 0);
+        /* watt-weighted-2: the bad results, 400 ms each at the cap's weight, now add up across words (the kept one,
+         * under the floor, neither adds nor fades): the 4th word's trips; were the kept one adding, word 1's would */
+        CHECK(r && k - 1 == 4, "a kept SWR 14 after one bad result adds no time: only the bad results add, word 4 trips (got word %u)", r ? k - 1 : 0);
     }
     /* a bad load at steady forward trips as before */
     counts_start();
@@ -317,11 +338,14 @@ static void test_swr_floor(void)
      * then two bad in a row don't trip, as from a fresh start */
     counts_start();
     r = 0;
+    unsigned bad = 0;
     for (unsigned i = 0; i < 300 && !r; i++) {
-        r = counts(800, 400, 100);
+        r = counts(800, 400, 100); bad = i + 1;
         if (!r) r = counts(800, 62, 100);
     }
-    CHECK(!r, "single bad results never trip");
+    /* watt-weighted-2 (review R1): bad results between good ones now trip; steady, this SWR trips at the 21st,
+     * so each adds 59.5-62.5 ms and each good one takes off 25: the 33rd to the 36th bad result */
+    CHECK(r && bad >= 33 && bad <= 36, "single bad results between good ones trip (bad result %u)", bad);
     in.keyed = 0; in.key_req = 0; ticks(260); key();
     r = counts_n(800, 400, 100, 2);
     CHECK(!r && !out.unkey, "the time is capped: gone after 2.6 s unkeyed, two bad results then don't trip");
@@ -545,7 +569,7 @@ static void test_watt_time(void)
         key(); if ((r = watt_every(21.5f, 24, 5)) != 0) break;
         in.keyed = 0; ticks(4);
     }
-    CHECK(r == 2 && k == 2, "short key-ups over the watt limit add up: trip at key-up 2's second result (key-up %u, result %u)", k, r);
+    CHECK(r == 1 && k == 2, "short key-ups over the watt limit add up: trip at key-up 2's first result, the time's 25th over (key-up %u, result %u)", k, r);
     CHECK(p.watt_limit == 21 && p.watt_read_dw == 215, "the message's figures: limit %u, reading %u", p.watt_limit, p.watt_read_dw);
     /* unknown readings weigh 1 and still add up */
     fresh(); swr_auto = 0; in.watt_w = 21; tick();
@@ -604,7 +628,42 @@ static void test_watt_time(void)
     fresh(); swr_auto = 0; in.watt_w = 21; tick(); in.swr_tune = 1;
     key(); r = watt_every(30.0f, 17, 5); in.keyed = 0; tick(); in.swr_tune = 0; in.swr_new = 0;
     key(); r += watt_every(30.0f, 2, 5);
-    CHECK(r == 2 && txpr_keyup(&p) == TXPR_WATT_HIGH, "after a tune, a key-up's second result over trips on the tune's time (got %u)", r);
+    CHECK(r == 1 && txpr_keyup(&p) == TXPR_WATT_HIGH, "after a tune, a key-up's first result over trips on the tune's time, its 18th over (got %u)", r);
+    /* watt-weighted-2 (review R1, issue #103): readings that come and go over the limit, never 2 in a row, trip:
+     * 34 W and 20 W by turns at 50 ms on 21 W, each over adds 50 ms x 1.62, each under takes off 25 ms */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    for (k = 1, r = 0; k <= 400 && !r; k++)
+        if (watt_every(k % 2 ? 34.0f : 20.0f, 1, 5))
+            r = k;
+    CHECK(r == 43 && p.watt_limit == 21, "34 W and 20 W by turns: trips at the 22nd over, result 43 (2.15 s) (got %u)", r);
+    /* (review R2): hovering at the limit, 21.1 W and 20.9 W by turns on 21 W, trips at the 49th over (4.85 s) */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    for (k = 1, r = 0; k <= 400 && !r; k++)
+        if (watt_every(k % 2 ? 21.1f : 20.9f, 1, 5))
+            r = k;
+    CHECK(r == 97, "21.1 W and 20.9 W by turns on 21 W: trips at result 97 (got %u)", r);
+    /* (review R2): key-ups too short for 2 results: one result at 500 W each, 40 ms apart: the 4th trips */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick();
+    for (k = 1, r = 0; k <= 20 && !r; k++) {
+        key(); r = watt_every(500.0f, 1, 5);
+        if (!r) { in.keyed = 0; ticks(4); }
+    }
+    CHECK(r == 1 && k == 5, "one-result key-ups at 500 W add up: the 4th key-up trips (got key-up %u)", k - 1);
+    /* a lone spike doesn't trip: 500 W once a second (each adds 400 ms, gone in 800 ms) */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    for (k = 1, r = 0; k <= 50 && !r; k++)
+        r = watt_every(500.0f, 1, 5) + watt_every(20.0f, 19, 5);
+    CHECK(!r && !out.unkey, "500 W once a second, 20 W between: no trip in 50 s (under the 60 s TX timer)");
+    /* but closer: every 500 ms, each spike outruns the fade and the 6th trips */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    for (k = 1, r = 0; k <= 50 && !r; k++)
+        if (!(r = watt_every(500.0f, 1, 5)))
+            r = watt_every(20.0f, 9, 5) ? 100u : 0u;
+    CHECK(r == 1 && k == 7, "500 W every 500 ms: the 6th spike trips (got spike %u, %u)", k - 1, r);
+    /* (review R3) the cap: one 240 ms result at 500 W is held at 1.25 s, so after 1 s under one result just over doesn't trip */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    r = watt_every(500.0f, 1, 24) + watt_every(20.0f, 20, 5) + watt_every(21.5f, 1, 5);
+    CHECK(!r && !out.unkey, "one 240 ms result at 500 W, then 1 s under: a result at 21.5 W doesn't trip (the cap)");
 }
 
 /* merge-118: #118's SWR time and #61's always-on watt protection side by side; neither trips later than alone */

@@ -70,15 +70,27 @@ static float swr_weight(float swr, uint8_t threshold, uint8_t cap)
     return w < (float)cap ? (w > 1.0f ? w : 1.0f) : (float)cap;
 }
 
-static void dose_fade(float *dose, uint32_t ms)
+/* watt-weighted-2 (review R1): the results over since the time was last 0 start again only when it fades to 0 */
+static void dose_fade(float *dose, uint8_t *n, uint32_t ms)
 {
     const float f = (float)ms / (float)TXPR_SWR_FADE_DIV;
     *dose = *dose > f ? *dose - f : 0.0f;
+    if (*dose == 0.0f)
+        *n = 0;
+}
+
+static void dose_add(float *dose, uint8_t *n, float ms, uint32_t cap_ms)
+{
+    *dose += ms;
+    if (*dose > (float)cap_ms)
+        *dose = (float)cap_ms;   /* review 3: a ceiling, gone in 2.5 s unkeyed */
+    if (*n < 0xffu)
+        ++*n;
 }
 
 static void swr_fade(txpr_t *p, uint32_t ms)
 {
-    dose_fade(&p->swr_dose_ms, ms);
+    dose_fade(&p->swr_dose_ms, &p->swr_dose_n, ms);
 }
 
 /* watt-weighted (issue #103): the watt time's weight, forward / limit from 1 to the cap (the SWR's square
@@ -114,7 +126,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
 
     if (!keyed) {
         swr_fade(p, in->dt_ms);      /* unkeyed: the SWR time fades, so short key-ups still add up */
-        dose_fade(&p->watt_dose_ms, in->dt_ms);   /* watt-weighted: and the watt time */
+        dose_fade(&p->watt_dose_ms, &p->watt_dose_n, in->dt_ms);   /* watt-weighted: and the watt time */
     }
     if (!keyed || !p->was_keyed) {   /* each key-up starts the timer and the count afresh */
         p->tx_ms = 0;
@@ -227,16 +239,17 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
                     swr_fade(p, gap);
             } else {
                 ++p->swr_count;
-                if (timed) {
-                    p->swr_dose_ms += (float)gap * swr_weight(in->swr, in->swr_threshold, b->swr_weight_max);
-                    if (p->swr_dose_ms > (float)b->swr_trip_ms)
-                        p->swr_dose_ms = (float)b->swr_trip_ms;   /* review 3: a ceiling, gone in 2.5 s unkeyed */
-                }
-                /* the stock's count in a row, or the weighted time: whichever comes first */
+                if (timed)
+                    dose_add(&p->swr_dose_ms, &p->swr_dose_n,
+                             (float)gap * swr_weight(in->swr, in->swr_threshold, b->swr_weight_max), b->swr_trip_ms);
+                /* the stock's count in a row, or the weighted time: whichever comes first. watt-weighted-2: the
+                 * time's 2 results over are counted since it was last 0, not in a row, so readings that come and
+                 * go over the threshold, or key-ups too short for 2 results, still trip (review R1, R2) */
                 if (p->swr_count >= b->swr_trip_count ||
-                    (timed && p->swr_count >= TXPR_SWR_TRIP_MIN && p->swr_dose_ms >= (float)b->swr_trip_ms)) {
+                    (timed && p->swr_dose_n >= TXPR_SWR_TRIP_MIN && p->swr_dose_ms >= (float)b->swr_trip_ms)) {
                     p->swr_count = 0;
                     p->swr_dose_ms = 0.0f;
+                    p->swr_dose_n = 0;
                     p->latch = TXPR_VSWR_HIGH;
                 }
             }
@@ -271,19 +284,20 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
                 *wc = 0;    /* watt-weighted: the pass neither adds nor takes off watt time */
             else if (in->fwd_w <= (float)lim) {  /* NaN is not: counts as over (fail safe) */
                 *wc = 0;
-                dose_fade(&p->watt_dose_ms, wgap);
+                dose_fade(&p->watt_dose_ms, &p->watt_dose_n, wgap);
             } else {
                 /* watt-weighted (issue #103): as the SWR trip's time, keyed time over the limit weighted by how far
                  * over, capped at the row's time, fading instead of clearing at each key-up; the count in a row stays */
                 ++*wc;
-                p->watt_dose_ms += (float)wgap * watt_weight(in->fwd_w, lim, b->swr_weight_max);
-                if (p->watt_dose_ms > (float)b->swr_trip_ms)
-                    p->watt_dose_ms = (float)b->swr_trip_ms;
+                dose_add(&p->watt_dose_ms, &p->watt_dose_n,
+                         (float)wgap * watt_weight(in->fwd_w, lim, b->swr_weight_max), b->swr_trip_ms);
             }
+            /* watt-weighted-2: as the SWR time, its 2 results over counted since it was last 0 (review R1, R2) */
             if (p->latch == TXPR_OK && (*wc >= b->swr_trip_count ||
-                (*wc >= TXPR_SWR_TRIP_MIN && p->watt_dose_ms >= (float)b->swr_trip_ms))) {
+                (p->watt_dose_n >= TXPR_SWR_TRIP_MIN && p->watt_dose_ms >= (float)b->swr_trip_ms))) {
                 *wc = 0;
                 p->watt_dose_ms = 0.0f;
+                p->watt_dose_n = 0;
                 p->latch = TXPR_WATT_HIGH;
                 p->watt_limit = lim;
                 p->watt_vu = vu;
@@ -296,6 +310,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         if (p->latch == TXPR_OK && p->watt_pass && p->pass_ms >= TXPR_WATT_PASS_MS) {
             p->watt_count = 0;
             p->watt_dose_ms = 0.0f;
+            p->watt_dose_n = 0;
             p->latch = TXPR_WATT_HIGH;
             p->watt_limit = lim;
             p->watt_vu = vu;
