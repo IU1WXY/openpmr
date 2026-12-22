@@ -176,7 +176,9 @@ test('#77 round 4: a TX row\'s - and + buttons send nothing; a select or number 
   assert.ok(fields > 3 && plain > 0, 'TX rows of both sorts: ' + fields + ', ' + plain);
   assert.equal(st.controlOf(st.byId.get(16553)).needsSet, true, 'TX lock asks');
   const b = st.byId.get(16881), b0 = held(radio, b);   // Brightness, not a TX row: steps at once
-  assert.ok((await st.stepButton(s, b.item, b0 === b.value.max ? -1 : 1, '')).sent);
+  // A reversed row (#78) steps up as shown (settings.c, ST_F_REV): its shown top is its stored bottom.
+  const rev = !!require('../settings-table.js').rows.find(r => r[0] === b.item)[13];
+  assert.ok((await st.stepButton(s, b.item, b0 === (rev ? b.value.min : b.value.max) ? -1 : 1, '')).sent);
   assert.notEqual(held(radio, b), b0);
 });
 
