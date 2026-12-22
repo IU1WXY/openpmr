@@ -248,6 +248,7 @@ int Pmr171TxProtect_KeyUp(void) { return 0; }
 /* the TX switching (tx-path): no scene keys up, so no step runs */
 int Pmr171TxSwitch_VuRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: VHF/UHF taken as confirmed */
 int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return 0; }
+int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }   /* relay-rest-hf: taken as HF */
 unsigned Pmr171TxSwitch_KeyOps(void *ops, int by) { (void)ops; (void)by; return 0; }
 unsigned Pmr171TxSwitch_DriveOps(void *ops) { (void)ops; return 0; }
 unsigned Pmr171TxSwitch_UnkeyOps(void *ops) { (void)ops; return 0; }
@@ -475,6 +476,14 @@ expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t 
     }
     sim_pulse_n++; sim_pulse_cc += wait_ms == Pmr171Expander_WaitMs; sim_relay_writes++;
     return sim_i2c_fail ? EXP_IO : EXP_OK;
+}
+expander_status_t expander_relay_rest(expander_t *ex) { return ex && ex->rest_due ? EXP_IO : EXP_OK; }   /* relay-rest */
+expander_status_t expander_relay_restart(expander_t *ex)   /* relay-gate-2: the sim's rows answer unless sim_i2c_fail */
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    if (!ex) return EXP_BADARG;
+    if (!sim_i2c_fail) ex->started |= both;
+    return (ex->started & both) == both ? EXP_OK : EXP_IO;
 }
 #endif
 uint16_t expander_output(const expander_t *ex, unsigned n) { return n < 16u ? sim_exp_out[n] : 0u; }

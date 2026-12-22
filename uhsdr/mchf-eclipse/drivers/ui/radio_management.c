@@ -1386,10 +1386,11 @@ static volatile uint8_t tx_by; // who asked for the pending key-up (txsw_by_t): 
 #endif
 
 #ifdef PMR171_BOARD
-// fix-104-1 (#104 review, point 2): a key-up waits while a tuner relay moves or settles, or the TX frequency's
+// fix-104-1 (#104 review, point 2): an HF key-up waits while a tuner relay moves or settles, or the TX frequency's
 // match is still to be switched in; the asker's request stays set (RadioManagement_HandlePttOnOff). Past the
 // wait's limit it is refused with its own reason, CAT's PTT dropped as for any refusal. A TUNE press (tune_mode,
 // one call that nothing repeats) is refused at once; the tuner's own key-up (Pmr171Tuner_Busy) asks again itself.
+// A V/UHF key-up never waits on the HF relays: they are not in its path (the owner, 22 Dec 2026; tun_rly_gate).
 static bool RadioManagement_TunerHoldsKeyUp(bool tune_mode)
 {
     const int g = Pmr171Tuner_KeyGate();
@@ -1397,13 +1398,13 @@ static bool RadioManagement_TunerHoldsKeyUp(bool tune_mode)
     {
         return false;
     }
-    if (g == PMR171_TUNER_LATE)
+    if (g == PMR171_TUNER_LATE || g == PMR171_TUNER_UNKNOWN)   // relay-gate: UNKNOWN, the relays' state not known
     {
         ts.ptt_req = false;
 #ifdef PMR171_CAT
         CatDriver_DropPtt();
 #endif
-        Pmr171TxRefuse_Note(TXR_TUNER_WAIT);
+        Pmr171TxRefuse_Note(g == PMR171_TUNER_UNKNOWN ? TXR_TUNER_RELAYS : TXR_TUNER_WAIT);
     }
     else if (tune_mode && Pmr171Tuner_Busy() == 0)
     {

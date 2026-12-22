@@ -968,7 +968,7 @@ run-tuner: build/test_tuner
 	./build/test_tuner
 check-tuner:
 	$(CC) $(CFLAGS) -Ituner -fsyntax-only $(ATU)
-build/test_tuner: $(ATU) tuner/tuner.h $(TXP) test/test_tuner.c | build
+build/test_tuner: $(ATU) tuner/tuner.h $(TXP) $(TXSW) test/test_tuner.c | build
 	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) -o $@ -lm
 
 # fix-133-3: the tuner glue's start_tune and the txprotect glue's inputs, cut from the fork's text: skipped when it isn't there
@@ -996,6 +996,23 @@ build/test_tune_glue: test/test_tune_glue.c $(TUNG_SRC) $(TXPRG_SRC) $(MTRG_SRC)
 	grep '^ *Pmr171TxProtect_SwrResult(m->' $(MTRG_SRC) > build/tuneglue_meters.c || true
 	@test "$$(grep -c 'Pmr171TxProtect_SwrResult(.*);$$' build/tuneglue_meters.c)" = 1 || { echo "tune glue: the tune floor's line not found in $(MTRG_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -Ituner -DSTART='"$(abspath build/tuneglue_start.c)"' -DIN='"$(abspath build/tuneglue_in.c)"' -DMETERS='"$(abspath build/tuneglue_meters.c)"' -DSAVE='"$(abspath build/tuneglue_save.c)"' test/test_tune_glue.c $(ATU) $(TXP) $(TXPR) -o $@ -lm
+
+# relay-rest-hf-2 (review-255b): the real key-up gate (tx_hz, rly_quiet, Pmr171Tuner_KeyGate) and the TX switch's
+# Pmr171TxSwitch_VuPath, cut from the fork's text: skipped when it isn't there
+TXSG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txswitch_glue.c
+KGG_T = $(if $(and $(wildcard $(TUNG_SRC)),$(wildcard $(TXSG_SRC))),build/test_keygate_glue)
+test: run-keygate-glue
+run-keygate-glue: $(KGG_T)
+	$(if $(KGG_T),timeout 60 ./build/test_keygate_glue,@echo "keygate glue: skipped, no $(TUNG_SRC)")
+build/test_keygate_glue: test/test_keygate_glue.c $(TUNG_SRC) $(TXSG_SRC) $(ATU) $(TXSW) | build
+	awk '/^static uint32_t tx_hz\(void\)/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) > build/keygate_fn.c
+	grep '^static int rly_quiet(void)' $(TUNG_SRC) >> build/keygate_fn.c || true
+	awk '/^int Pmr171Tuner_KeyGate\(void\)/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) >> build/keygate_fn.c
+	@test "$$(grep -c -e '^static uint32_t tx_hz(void)$$' -e '^static int rly_quiet(void)' -e '^int Pmr171Tuner_KeyGate(void)$$' build/keygate_fn.c)" = 3 || { echo "keygate glue: tx_hz, rly_quiet or Pmr171Tuner_KeyGate not found in $(TUNG_SRC)"; exit 1; }
+	awk '/^static const txsw_row_t \*row\(void\)/{p=1} p{print} p&&/^}/{exit}' $(TXSG_SRC) > build/keygate_vu.c
+	awk '/^int Pmr171TxSwitch_VuPath\(uint32_t hz\)/{p=1} p{print} p&&/^}/{exit}' $(TXSG_SRC) >> build/keygate_vu.c
+	@test "$$(grep -c -e '^static const txsw_row_t \*row(void)$$' -e '^int Pmr171TxSwitch_VuPath(uint32_t hz)$$' build/keygate_vu.c)" = 2 || { echo "keygate glue: row or Pmr171TxSwitch_VuPath not found in $(TXSG_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -Ituner -I$(dir $(TUNG_SRC)) -DPMR171_TUNER_RELAYS -DKEYGATE='"$(abspath build/keygate_fn.c)"' -DVUPATH='"$(abspath build/keygate_vu.c)"' test/test_keygate_glue.c $(ATU) $(TXSW) -o $@ -lm
 
 # ldpc16 (datac-ldpc): our int16 layered min-sum LDPC decoder for the DATAC
 # modes, checked against codec2's; a block of its own like crypt's
