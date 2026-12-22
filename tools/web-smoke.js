@@ -88,8 +88,8 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   check('the FT8 panel shows for the demo radio', (await js("document.getElementById('ft8').hidden")) === false, await js("typeof window.OprotoFt8 + ' ' + Object.keys(window.pmrViews || {}) + ' ' + String(window.pmrViews && window.pmrViews.connected).slice(0, 80)"));
   await js("const m = document.getElementById('ft8-mode'); m.value = '2'; m.dispatchEvent(new Event('change'))");
   await js("document.getElementById('ft8-clock').click(); document.activeElement.blur()");
-  const ft8Rows = () => js("document.querySelectorAll('#ft8-table tbody tr').length");
-  await until("document.querySelectorAll('#ft8-table tbody tr').length >= 3", 20000); // one FT4 slot: up to 7.5 s
+  const ft8Rows = () => js("document.querySelectorAll('#ft8-act .dec').length");
+  await until("document.querySelectorAll('#ft8-act .dec').length >= 3", 20000); // one FT4 slot: up to 7.5 s
   check('FT4 decodes from the demo show in the FT8 panel', (await ft8Rows()) >= 3, [await text('#ft8-why'), await text('#ft8-state')]);
   check('the JS8 panel shows for the demo radio', (await js("document.getElementById('js8').hidden")) === false, '');
   await js("document.getElementById('js8-mode').value = '3'; document.getElementById('js8-set').click(); document.activeElement.blur()");

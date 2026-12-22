@@ -197,13 +197,6 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 #set-tree tr.dim { opacity: 0.65; }
 #set-tree input.num { width: 6rem; }
 .tx-mark { font-weight: 700; }
-.ft8-list { max-height: 24rem; overflow-y: auto; }
-#ft8-table td.num, #ft8-table th.num { text-align: right; }
-#ft8-table td.utc, #ft8-table td.num { white-space: nowrap; font-family: var(--mono); }
-#ft8-table td.msg { font-family: var(--mono); width: 100%; overflow-wrap: anywhere; }
-#ft8-table tr.cq td.msg { font-weight: 700; }
-#ft8-table .ans { display: none; } #ft8-table.can-send .ans { display: table-cell; }
-#ft8-send input#ft8-text { flex: 1 1 14rem; font-family: var(--mono); }
 #ft8-send input { text-transform: uppercase; }
 #ft8-stop { width: 100%; min-height: 64px; font-size: 1.15rem; font-weight: 650; position: sticky; bottom: var(--s2); z-index: 1; margin: var(--s3) 0; }
 #ft8-stop.on { background: var(--tx); color: var(--tx-ink); border-color: var(--tx); }
@@ -219,7 +212,6 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 .js8 td.num, .js8 th.num { text-align: right; } .js8 td.utc, .js8 td.num { white-space: nowrap; font-family: var(--mono); }
 .js8 td.msg { font-family: var(--mono); width: 100%; overflow-wrap: anywhere; } .js8 tr.cq td.msg { font-weight: 700; }
 @media (max-width: 30rem) { .js8 .dt { display: none; } }
-@media (max-width: 30rem) { #ft8-table .dt { display: none; } #ft8-table th, #ft8-table td { padding: var(--s1); } }
 #dfu-steps li.done { color: var(--muted, #666); }
 #dfu-steps li.now { font-weight: bold; }
 /* nav-shell: the side list, the views, the scope beside them, and the phone's bottom bar (docs/app-nav-design.md §3).
@@ -363,6 +355,90 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   .dash > :not(.ptt-row) { display: none; }
   #strip { padding-bottom: 0; }
   #dash .ptt-row { grid-area: ptt; margin: 0; padding: var(--s1) var(--s3) var(--s2); background: var(--paper); }
+}
+/* dash-ft8: the FT8 and FT4 dashboard (docs/app-dashboard.md § 4, docs/design/app-dashboard/ft8.html), after WSJT-X's
+   main window: a radio line, Band activity, RX frequency, Send, and an audio waterfall from 0 to 3000 Hz. Off a phone
+   the view takes the whole space under the bar (no strip, no scope column; Menu still shows the side list) and only
+   the lists and the Send box scroll, inside their boxes. Under 40rem it stays one column, as the phone shell. */
+#ft8 input { text-transform: uppercase; }
+#ft8 .lab { display: flex; align-items: center; gap: var(--s2); color: var(--muted); font-size: 0.875rem; margin: 0; }
+#ft8 .lab b { color: var(--ink); font-family: var(--mono); }
+#ft8 .lab > input, #ft8 .lab > select { color: var(--ink); min-width: 0; }
+.ft8-rline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s1) var(--s3);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.ft8-rline.sending { border-color: var(--tx); box-shadow: inset 4px 0 0 var(--tx); }
+.ft8-f { font: 600 1.5rem/1 var(--mono); }
+.ft8-slot { display: flex; align-items: center; gap: var(--s2); font: 0.875rem var(--mono); }
+.ft8-slot .t { width: 5rem; height: 8px; background: var(--paper); border: 1px solid var(--line); position: relative; }
+.ft8-slot .t i { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
+.ft8-slot.tx { color: var(--tx); } .ft8-slot.tx .t i { background: var(--tx); }
+.ft8-notes p { margin: 0; font-size: 0.8125rem; color: var(--muted); }
+.ft8-box { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; min-width: 0; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-top: var(--s3); }
+.ft8-box > h3 { display: flex; justify-content: space-between; gap: var(--s2); align-items: baseline; margin: 0; padding: var(--s2) var(--s3);
+  font-size: 1rem; border-bottom: 1px solid var(--line); }
+.ft8-box > h3 span { font-weight: 400; font-size: 0.8125rem; color: var(--muted); }
+.ft8-txm { grid-template-rows: auto minmax(0, 1fr); }
+.ft8-dl { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; max-height: 18rem; }
+.ft8-cols, .ft8-dl .dec { display: grid; grid-template-columns: 4.6em 2.6em 2.6em 3.4em minmax(0, 1fr); gap: var(--s2); padding: 0 var(--s3); font: 0.875rem var(--mono); }
+.ft8-cols { font-size: 0.75rem; color: var(--muted); padding-top: 2px; padding-bottom: 2px; border-bottom: 1px solid var(--line); }
+.ft8-dl .dec { width: 100%; min-height: 44px; align-items: center; text-align: left; background: none; color: inherit; border: 0;
+  border-bottom: 1px solid var(--line); border-radius: 0; margin: 0; }
+.ft8-dl .dec:hover { background: var(--paper); }
+.ft8-dl .dec span { white-space: nowrap; }
+.ft8-dl .dec .msg { overflow: hidden; text-overflow: ellipsis; }
+.ft8-dl .dec.cq .msg { color: var(--ok); font-weight: 600; }
+.ft8-dl .dec.me { background: var(--trace-fill); } .ft8-dl .dec.me .msg { font-weight: 700; }
+.ft8-dl .dec.sent { color: var(--tx); }
+.ft8-dl .tag { font-size: 0.75rem; font-weight: 400; margin-left: var(--s2); }
+.ft8-dl .period { padding: 1px var(--s3); font: 0.75rem var(--mono); color: var(--muted); background: var(--paper); border-bottom: 1px solid var(--line); }
+@media (pointer: fine) { .ft8-dl .dec { min-height: 30px; } }
+.ft8-in { display: grid; align-content: start; gap: var(--s2); padding: var(--s3); overflow-y: auto; min-height: 0; }
+.ft8-pair { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: var(--s2); align-items: end; }
+#ft8 .ft8-pair .lab { display: grid; gap: 2px; font-size: 0.8125rem; }
+#ft8 .ft8-pair input { font-family: var(--mono); width: 100%; }
+.ft8-note { margin: 0; font-size: 0.8125rem; color: var(--muted); }
+.ft8-msgs { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s1); }
+.ft8-txrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s1); align-items: center; }
+#ft8 .ft8-next { min-height: 44px; min-width: 3.8rem; gap: 6px; font: 0.8125rem var(--mono); color: var(--ink); }
+.ft8-txrow input { font: 0.875rem var(--mono); min-width: 0; width: 100%; }
+.ft8-now { padding: 0 var(--s2); min-width: 44px; font-size: 0.8125rem; }
+.ft8-ticks { display: flex; flex-wrap: wrap; gap: 0 var(--s4); }
+#ft8 .ft8-ticks .lab { min-height: 44px; }
+#ft8 .ft8-ticks input[type=number] { width: 5rem; }
+.ft8-acts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+#ft8-enable[aria-pressed="true"] { background: var(--tx); color: var(--tx-ink); border-color: var(--tx); }
+.ft8-wf { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 7rem; margin-top: var(--s3); background: var(--paper);
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-height: 0; }
+.ft8-wf canvas { width: 100%; height: 100%; min-height: 0; display: block; cursor: crosshair; touch-action: none; }
+.ft8-scale { display: flex; justify-content: space-between; padding: 2px var(--s3); font: 0.75rem var(--mono); color: var(--muted); border-top: 1px solid var(--line); }
+.ft8-mk { position: absolute; top: 0; bottom: 1.4rem; width: 1.7%; border: 2px solid var(--accent); border-top: 0; pointer-events: none; }
+.ft8-mk span { position: absolute; top: 2px; left: 100%; margin-left: 4px; font: 0.75rem var(--mono); background: var(--paper); padding: 0 2px; }
+.ft8-mk.t { border-color: var(--tx); border-style: dashed; } .ft8-mk.t span { top: 1.3rem; color: var(--tx); }
+@media (min-width: 40.0625rem) {
+  body[data-view="digital/ft8"] main.shell { grid-template-columns: var(--side-w) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "dash dash" "side col"; }
+  body[data-view="digital/ft8"] .side { grid-row: auto; }
+  body[data-view="digital/ft8"] #strip, body[data-view="digital/ft8"] .scope-col { display: none; }
+  body[data-view="digital/ft8"] .col { overflow: hidden; padding: var(--s3); }
+  body[data-view="digital/ft8"] .view[data-view="digital/ft8"] { height: 100%; padding-top: 0; overflow: hidden; }
+  #ft8:not([hidden]) { display: grid; height: 100%; gap: var(--s2) var(--s3); min-height: 0;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(19rem, 23rem); grid-template-rows: auto auto minmax(0, 1fr) clamp(6rem, 17vh, 11rem);
+    grid-template-areas: "rline rline rline" "notes notes notes" "act rx txm" "wf wf txm"; }
+  #ft8 .ft8-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ft8-rline { grid-area: rline; } .ft8-notes { grid-area: notes; } .ft8-act { grid-area: act; } .ft8-rx { grid-area: rx; } .ft8-txm { grid-area: txm; }
+  .ft8-notes { display: flex; gap: var(--s4); min-width: 0; } .ft8-notes p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .ft8-box, .ft8-wf { margin-top: 0; }
+  .ft8-dl { max-height: none; }
+  .ft8-wf { grid-area: wf; height: auto; }
+}
+@media (min-width: 40.0625rem) and (orientation: portrait) {
+  #ft8:not([hidden]) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto clamp(6rem, 11vh, 9rem);
+    grid-template-areas: "rline rline" "notes notes" "act rx" "txm txm" "wf wf"; }
+  .ft8-in { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); grid-template-areas: "msgs pair1" "msgs note1" "msgs pair2" "msgs ticks" "msgs acts" "tx stop" "note note"; }
+  .ft8-in > .ft8-msgs { grid-area: msgs; } .ft8-in > .ft8-pair:nth-of-type(1) { grid-area: pair1; } #ft8-station { grid-area: note1; }
+  .ft8-in > .ft8-pair:nth-of-type(2) { grid-area: pair2; } .ft8-in > .ft8-ticks { grid-area: ticks; } .ft8-in > .ft8-acts { grid-area: acts; }
+  #ft8-tx { grid-area: tx; } #ft8-stop { grid-area: stop; } .ft8-in > .ft8-note:last-child { grid-area: note; }
 }
 </style>
 </head>
@@ -604,39 +680,61 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 </div>
 
 <div class="view" data-view="digital/ft8" hidden>
-<section id="ft8" aria-label="FT8 and FT4" hidden>
-  <h2>FT8 and FT4</h2>
-  <div class="row">
-    <label>Decode <select id="ft8-mode" disabled><option value="0">Off</option><option value="1">FT8</option><option value="2">FT4</option></select></label>
-    <button id="ft8-clock" disabled>Set clock from this device</button>
-    <button id="ft8-clear">Clear list</button>
+<section id="ft8" class="ft8" aria-label="FT8 and FT4" hidden>
+  <h2 class="ft8-title">FT8 and FT4</h2>
+  <div class="ft8-rline" id="ft8-rline" role="group" aria-label="Radio">
+    <span class="ft8-f" id="ft8-f">-</span>
+    <span class="lab" id="ft8-rmode"></span>
+    <span class="lab" id="ft8-meter"></span>
+    <label class="lab">Band <select id="ft8-band" disabled></select></label>
+    <label class="lab">Decode <select id="ft8-mode" disabled><option value="0">Off</option><option value="1">FT8</option><option value="2">FT4</option></select></label>
+    <span class="ft8-slot" id="ft8-slot"><span id="ft8-slot-p">Not decoding</span><span class="t" aria-hidden="true"><i id="ft8-slot-bar"></i></span><span id="ft8-slot-s"></span></span>
+    <button id="ft8-clock" disabled>Set clock</button>
+    <button id="ft8-clear">Clear lists</button>
   </div>
-  <p id="ft8-why" role="status" aria-live="polite"></p>
-  <p id="ft8-state"></p>
-  <div class="ft8-list">
-    <table class="mems" id="ft8-table"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num dt">DT s</th><th class="num">Hz</th><th>Message</th><th class="ans"></th></tr></thead></table>
-  </div>
-  <div id="ft8-send" hidden>
-    <h3>Send</h3>
-    <div class="row">
-      <label>Callsign <input id="ft8-call" size="11" maxlength="11" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
-      <label>Grid <input id="ft8-grid" size="4" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
-      <button id="ft8-station-set" disabled>Save station</button>
+  <div class="ft8-notes"><p id="ft8-why" role="status" aria-live="polite"></p><p id="ft8-state"></p></div>
+  <section class="ft8-box ft8-act" aria-label="Band activity"><h3>Band activity <span>every decode, newest at the foot</span></h3>
+    <div class="ft8-cols" aria-hidden="true"><span>UTC</span><span>dB</span><span>DT</span><span>Hz</span><span>Message</span></div>
+    <ol class="ft8-dl" id="ft8-act"></ol></section>
+  <section class="ft8-box ft8-rx" aria-label="RX frequency"><h3>RX frequency <span id="ft8-rx-what"></span></h3>
+    <div class="ft8-cols" aria-hidden="true"><span>UTC</span><span>dB</span><span>DT</span><span>Hz</span><span>Message</span></div>
+    <ol class="ft8-dl" id="ft8-rx"></ol></section>
+  <section class="ft8-box ft8-txm" id="ft8-send" aria-label="Send" hidden><h3>Send <span id="ft8-offsets"></span></h3><div class="ft8-in">
+    <div class="ft8-pair">
+      <label class="lab">My call <input id="ft8-call" maxlength="11" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <label class="lab">My grid <input id="ft8-grid" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <button id="ft8-station-set" disabled>Save</button>
     </div>
-    <p id="ft8-station"></p>
-    <div class="row">
-      <label>Slots <select id="ft8-parity"><option value="0">Even, from :00</option><option value="1">Odd</option></select></label>
-      <label>Audio offset <input id="ft8-hz" type="number" min="200" max="2900" step="10" value="1500" size="5"> Hz</label>
+    <p id="ft8-station" class="ft8-note"></p>
+    <div class="ft8-pair">
+      <label class="lab">DX call <input id="ft8-dx" maxlength="11" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <label class="lab">DX grid <input id="ft8-dxgrid" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <button id="ft8-gen">Make</button>
     </div>
-    <div class="row">
-      <button id="ft8-cq" class="main" disabled>Call CQ</button>
-      <input id="ft8-text" maxlength="35" placeholder="One message, as X1DEMO X2TEST RR73" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="One message">
-      <button id="ft8-once" disabled>Send once</button>
+    <ol class="ft8-msgs">
+<li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-1" value="1">Tx1</label><input id="ft8-tx-1" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 1"><button id="ft8-now-1" class="ft8-now" disabled aria-label="Send message 1 now">Now</button></li>
+<li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-2" value="2">Tx2</label><input id="ft8-tx-2" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 2"><button id="ft8-now-2" class="ft8-now" disabled aria-label="Send message 2 now">Now</button></li>
+<li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-3" value="3">Tx3</label><input id="ft8-tx-3" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 3"><button id="ft8-now-3" class="ft8-now" disabled aria-label="Send message 3 now">Now</button></li>
+<li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-4" value="4">Tx4</label><input id="ft8-tx-4" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 4"><button id="ft8-now-4" class="ft8-now" disabled aria-label="Send message 4 now">Now</button></li>
+<li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-5" value="5">Tx5</label><input id="ft8-tx-5" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 5"><button id="ft8-now-5" class="ft8-now" disabled aria-label="Send message 5 now">Now</button></li>
+<li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-6" value="6" checked>Tx6</label><input id="ft8-tx-6" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 6"><button id="ft8-now-6" class="ft8-now" disabled aria-label="Send message 6 now">Now</button></li>
+    </ol>
+    <div class="ft8-ticks">
+      <label class="lab"><input type="checkbox" id="ft8-auto" checked>Auto sequence</label>
+      <label class="lab"><input type="checkbox" id="ft8-hold">Hold TX frequency</label>
+      <label class="lab">Slot <select id="ft8-parity"><option value="0">1st (even)</option><option value="1">2nd (odd)</option></select></label>
+      <label class="lab">TX <input id="ft8-hz" type="number" min="200" max="2900" step="10" value="1500"> Hz</label>
     </div>
-    <p>Answer a CQ or a call with the button on its row. Standard and nonstandard messages only: free text can't be sent.</p>
-    <p id="ft8-tx" role="status" aria-live="polite"></p>
+    <div class="ft8-acts"><button id="ft8-enable" class="main" aria-pressed="false" disabled>Enable TX</button><button id="ft8-log">Log QSO</button></div>
+    <p id="ft8-tx" class="ft8-note" role="status" aria-live="polite"></p>
     <button id="ft8-stop" disabled>Stop sending</button>
-  </div>
+    <p class="ft8-note">Each send is one tap: Enable TX sends the Next message (with Auto sequence, the radio runs the exchange); Now sends that message. Free text can't be sent.</p>
+  </div></section>
+  <section class="ft8-wf" aria-label="Audio waterfall, 0 to 3000 Hz; click sets RX, right-click or a long press sets TX">
+    <canvas id="ft8-wf"></canvas>
+    <div class="ft8-scale" aria-hidden="true"><span>0</span><span>500</span><span>1000</span><span>1500</span><span>2000</span><span>2500</span><span>3000 Hz</span></div>
+    <div class="ft8-mk" id="ft8-mk-rx"><span>RX</span></div><div class="ft8-mk t" id="ft8-mk-tx"><span>TX</span></div>
+  </section>
 </section>
 </div>
 
