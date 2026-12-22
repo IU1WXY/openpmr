@@ -44,3 +44,8 @@ Pull request #130 (open): its audio_driver change picks the CW gain pair, its co
 1. SWD read above (receive-only reads, no key-up needed for the first two steps; TUNE held needs the owner's OK as a key-up).
 2. The strip fix above, after #200 merges, so it can reuse `mv_tx_text`.
 3. Panelsim renders of the CW, FT8 and FreeDV screens, keyed and not, to confirm the table's "no" cells.
+
+## Since then (22 Dec 2026)
+Checked in batch 4 (b91f7189c), 22 Dec. This report is as written on 21 Dec; read it with these notes.
+- #200 merged on 21 Dec, so "Next" step 2 can go ahead; the strip fix is open as #211 (mode screens: volts, T and TX in the strip; PA hot note; redraw after a note).
+- "NO TX: AUDIO CLOCK" ("Cause: not known" above): traced and fixed by #208 (tune-fix), which is in batch 4: `docs/reports/tune-fix.md` section 1. Its cause: the tune's key-up holds the main loop about 150 ms inside the tick, so the clock check paired an early time with a later clock read. That is read in code and host-tested, not yet confirmed on the radio. The SWD read proposed above is therefore not needed first; #208 is still open.
