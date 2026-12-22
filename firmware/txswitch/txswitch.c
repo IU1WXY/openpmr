@@ -99,6 +99,12 @@ const txsw_row_t *txsw_row(uint8_t model, uint8_t variant)
     return NULL;
 }
 
+uint32_t txsw_fm_hi_hz(uint8_t model)
+{
+    const txsw_row_t *r = txsw_row(model, TXSW_ANY_VARIANT);
+    return r != NULL && r->fm_hi_hz != 0u ? r->fm_hi_hz : TXSW_FM_HI_DEFAULT;
+}
+
 txsw_band_t txsw_band(const txsw_row_t *r, uint32_t hz)
 {
     if (r != NULL && (r->known & K(TXSW_K_PATHS)))

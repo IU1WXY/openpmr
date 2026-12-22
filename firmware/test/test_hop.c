@@ -110,7 +110,17 @@ static void t_cells(void)   /* test 7, first part */
     /* fix-15-fm28: the PMR-171's FM path edge is 30 MHz (txswitch's fm_hi_hz), where its filter edge is too: 27-29 MHz
      * FM is one path now; the cells still carry the edge */
     CHECK(range(&set_x, 27000000u, 29000000u, 100, NULL, TXP_MODE_FM, &bad) == HOP_OK,
-          "27-29 MHz FM refused at %u", (unsigned)bad);
+          "PMR-171 27-29 MHz FM, one path: not kept (bad %u)", (unsigned)bad);
+    {   /* fix-318 (review-318 item 2): same_cell's above_fm term (hop.c), at a model that keeps 28 MHz (B 7) */
+        static const rfp_variant_t V7 = { 1u, 7u, 0u };
+        hop_settings_t h7;
+        hop_settings_default(&h7, 27000000u);
+        h7.end_hz = 29000000u; h7.step_khz = 100;
+        CHECK(hop_set_build(&set_x, &h7, NULL, &V7, NULL, TXP_MODE_FM, &bad) == HOP_ERR_FILTER_EDGE && set_x.n == 0
+              && bad >= 28000000u, "model 7, 27-29 MHz FM across its 28 MHz FM edge: not refused (bad %u)", (unsigned)bad);
+        CHECK(hop_set_build(&set_x, &h7, NULL, &V7, NULL, TXP_MODE_USB, &bad) == HOP_OK,
+              "model 7, 27-29 MHz USB: refused (bad %u)", (unsigned)bad);
+    }
     {
         hop_cell_t c28, c30;
         CHECK(hop_cell_of(28500000u, &V171, &c28) == HOP_OK && hop_cell_of(30500000u, &V171, &c30) == HOP_OK

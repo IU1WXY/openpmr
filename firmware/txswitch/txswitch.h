@@ -79,6 +79,9 @@ typedef struct {
 } txsw_op_t;
 
 const txsw_row_t *txsw_row(uint8_t model, uint8_t variant);   /* NULL: no row */
+#define TXSW_FM_HI_DEFAULT 28000000u      /* the stock's direct-FM edge (V3.7.7; txcarrier's TXC_FM_HI_HZ) */
+uint32_t txsw_fm_hi_hz(uint8_t model);    /* fix-318: the one record of the direct-FM edge, read by txcarrier and hop:
+                                             the model row's fm_hi_hz, else TXSW_FM_HI_DEFAULT */
 /* The band of the path this frequency keys; TXSW_BANDS when none is known for it. */
 txsw_band_t txsw_band(const txsw_row_t *r, uint32_t hz);
 /* The known bits this frequency's band needs and lacks; all bits with no row.  0: may key. */

@@ -51,6 +51,7 @@ int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed)
     return 0;
 }
 static int sw_no_hf;   /* fix-15-fm28: the switch keyed no HF path (a refusal or trip upstream) */
+uint8_t Pmr171TxSwitch_Model(void) { return var_b; }   /* fix-318: the model the switch glue keys its row by */
 int Pmr171TxSwitch_HfKeyed(uint32_t hz) { return !sw_no_hf && hz < 74000000u; }   /* the PMR-171 row's HF path */
 int Pmr171TxSwitch_Other(const txsw_op_t *o) { if (exp_fail) { exp_fail--; return 1; } ev(EV_EXP, o->a, o->v); return 0; }
 unsigned Pmr171TxSwitch_UnkeyOps(txsw_op_t *ops) { (void)ops; return 3u; }
@@ -483,6 +484,28 @@ int main(void)
                 Pmr171TxCarrier_Abort(rx_tune);
             }
         }
+        {   /* fix-318 (review-318 item 1): keyed FM 2.5 kHz, a move across the direct-FM edge (30 MHz on the
+             * PMR-171) needs the other path, which the retune doesn't set: refused, nothing written */
+            static const struct { uint32_t key, to; } mv[2] = { { 29900000u, 30100000u }, { 50000000u, 29000000u } };
+            pwr_step = 5;
+            pwr_now = 0;
+            for (unsigned m = 0; m < 2u; m++)
+            {
+                CHECK(Pmr171TxCarrier_Key(mv[m].key) == 0, "FM %u: not keyed", (unsigned)mv[m].key);
+                nev = 0;
+                const int refused = Pmr171TxCarrier_MoveRefused(mv[m].to);
+                const int moved = Pmr171TxCarrier_Move(mv[m].to);
+                CHECK(refused && moved != 0 && nev == 0, "keyed FM %u to %u, across the FM edge: refused %d, move %d, %d events",
+                      (unsigned)mv[m].key, (unsigned)mv[m].to, refused, moved, nev);
+                Pmr171TxCarrier_Abort(rx_tune);
+            }
+            CHECK(Pmr171TxCarrier_Key(29900000u) == 0 && !Pmr171TxCarrier_MoveRefused(29950000u)
+                  && Pmr171TxCarrier_Move(29950000u) == 0, "keyed FM 29.9 to 29.95, one path: refused");
+            Pmr171TxCarrier_Abort(rx_tune);
+            CHECK(Pmr171TxCarrier_Key(50000000u) == 0 && !Pmr171TxCarrier_MoveRefused(50100000u)
+                  && Pmr171TxCarrier_Move(50100000u) == 0, "keyed FM 50.0 to 50.1, one path: refused");
+            Pmr171TxCarrier_Abort(rx_tune);
+        }
         sw_no_hf = 1;   /* a TX range refusal, a trip, TX lock: the switch keyed nothing, so no carrier on 10 m FM */
         nev = 0;
         CHECK(Pmr171TxCarrier_Key(28500000u) == 0 && nev == 0, "PMR-171 FM 28.5, switch refused: %d events", nev);
@@ -491,7 +514,7 @@ int main(void)
         CHECK(txc_fm_hi(&in) && in.pa36_fm_hi >= 0, "PMR-171 FM 50.5: not direct (6 m keeps its path)");
         var_b = 3;
         (void)txc_fill(&in, 28500000u);
-        CHECK(in.fm_hi_hz == 0u && txc_fm_hi(&in), "model 3 FM 28.5: not direct (edge %u)", (unsigned)in.fm_hi_hz);
+        CHECK(in.fm_hi_hz == TXC_FM_HI_HZ && txc_fm_hi(&in), "model 3 FM 28.5: not direct (edge %u)", (unsigned)in.fm_hi_hz);
         pwr_step = 5;
         pwr_now = 0;
         var_a = 1;

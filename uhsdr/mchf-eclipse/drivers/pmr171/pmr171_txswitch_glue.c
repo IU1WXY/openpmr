@@ -28,9 +28,14 @@ __attribute__((used)) volatile uint16_t pmr171_txsw_unkey_fails;
 static txsw_latch_t latch;              /* the last check's frequency, and the keyed one: steps 4-6
                                            ran, the unkey undoes them (latched: tx-recheck finding A) */
 
+uint8_t Pmr171TxSwitch_Model(void)
+{
+    return pmr171_rfpath_model;
+}
+
 static const txsw_row_t *row(void)
 {
-    return txsw_row(pmr171_rfpath_model, TXSW_ANY_VARIANT);
+    return txsw_row(Pmr171TxSwitch_Model(), TXSW_ANY_VARIANT);
 }
 
 int Pmr171RfPath_GetVariant(rfp_variant_t *v);   /* defined in the rfpath glue */

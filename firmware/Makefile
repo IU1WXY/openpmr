@@ -720,7 +720,7 @@ run-hop: build/test_hop
 	./build/test_hop
 check-hop:
 	$(CC) $(CFLAGS) -Ihop -Icrypt -fsyntax-only $(HOP)
-build/test_hop: $(HOP) hop/hop.h $(CRY) crypt/crypt.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hop.c $(MONO_OBJ) | build
+build/test_hop: $(HOP) hop/hop.h $(TXSW) $(CRY) crypt/crypt.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hop.c $(MONO_OBJ) | build
 	$(CC) $(CFLAGS) -Ihop -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
 
 # hopsync (hop-sync): the time base, sync bursts, the hold and parking, over hop,
@@ -733,7 +733,7 @@ run-hopsync: build/test_hopsync
 	./build/test_hopsync
 check-hopsync:
 	$(CC) $(CFLAGS) -Ihop -Icrypt -fsyntax-only $(HSY)
-build/test_hopsync: $(HSY) hop/hopsync.h $(HOP) hop/hop.h $(CRY) crypt/crypt.h packet/ax25.c packet/ax25.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hopsync.c $(MONO_OBJ) | build
+build/test_hopsync: $(HSY) hop/hopsync.h $(HOP) hop/hop.h $(TXSW) $(CRY) crypt/crypt.h packet/ax25.c packet/ax25.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hopsync.c $(MONO_OBJ) | build
 	$(CC) $(CFLAGS) -Ihop -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
 
 # hoprun (hop-glue): the runner the fork's hop glue ticks: slot, channel, edge, mute, retune
@@ -745,7 +745,7 @@ run-hoprun: build/test_hoprun
 	./build/test_hoprun
 check-hoprun:
 	$(CC) $(CFLAGS) -Ihop -Icrypt -fsyntax-only $(HRN)
-build/test_hoprun: $(HRN) hop/hoprun.h $(HSY) hop/hopsync.h $(HOP) hop/hop.h $(CRY) crypt/crypt.h packet/ax25.c packet/ax25.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hoprun.c $(MONO_OBJ) | build
+build/test_hoprun: $(HRN) hop/hoprun.h $(HSY) hop/hopsync.h $(HOP) hop/hop.h $(TXSW) $(CRY) crypt/crypt.h packet/ax25.c packet/ax25.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hoprun.c $(MONO_OBJ) | build
 	$(CC) $(CFLAGS) -Ihop -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
 
 # keyscreen: the radio's Keys screen (slots, the entry page, PBKDF2 in slices)

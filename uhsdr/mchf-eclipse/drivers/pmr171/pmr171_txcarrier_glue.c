@@ -22,6 +22,8 @@ static volatile uint8_t txc_inv_sb; /* the key-up's txc_invert_sb, read by the T
 static uint8_t txc_keyed;       /* step 8 began: the unkey undoes it */
 static uint8_t txc_move_failed; /* a keyed move failed: every move refused, so the caller unkeys at once */
 static uint32_t txc_key_hz;
+static uint8_t txc_key_fm_hi;   /* fix-318: the key-up's FM path, direct (txc_fm_hi) or the IF */
+_Static_assert(TXSW_FM_HI_DEFAULT == TXC_FM_HI_HZ, "fix-318: one default direct-FM edge");
 static txc_seq_t txc_seq;
 /* txc-fm-digi-2: the stock's power loop for FM from 28 MHz (txc_fmpl_step): P, the keyed band's level and 0x36's
  * bits, and 0x36 as last written; the last txc_fill's level and bits, copied at a key-up */
@@ -67,15 +69,14 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
     in->tx_if_hz = Pmr171EepromCal_TxIf(&tx_if) == 0 ? tx_if : 0u;
     in->pa36_fm_hi = -1;
     in->bw43_fm_hi = TXC_FM_BW43;   /* txc-fm-digi: 0x0805f454(2), the stock's one call */
+    /* fix-318 (review-318 items 3 and 4): the direct-FM edge from txswitch's one record, by the model the switch
+     * glue looks its own row up by, so the two can't drift; no row: the stock's 28 MHz */
+    in->fm_hi_hz = txsw_fm_hi_hz(Pmr171TxSwitch_Model());
     if (!Pmr171RfPath_GetVariant(&v))
     {
         return 0;
     }
     in->code_swap = v.a == 2 || v.a == 3;
-    {   /* fix-15-fm28: the direct-FM edge from the model's row; no row: the stock's 28 MHz (TXC_FM_HI_HZ) */
-        const txsw_row_t *r = txsw_row(v.b, TXSW_ANY_VARIANT);
-        in->fm_hi_hz = r != NULL ? r->fm_hi_hz : 0u;
-    }
     /* txc-fm-digi: FM from 28 MHz, 0x36 as the stock's 0x0805f2e8 at key-up: the band's level (0x0804591c's index)
      * x +0x2e0; in tune that value wasn't read, so refused. txc-fm-digi-2: +0x2e0 at key-up is ours's TXC_FMPL_START
      * (the stock's 100), then the power loop trims it per reading (Pmr171TxCarrier_Reading) */
@@ -139,7 +140,7 @@ void Pmr171TxCarrier_CwEnvelope(float *i, float *q, uint16_t n)
 int Pmr171TxCarrier_IfRefused(uint32_t hz)
 {
     txc_in_t in;
-    (void)txc_fill(&in, hz);    /* the mode and the IF are set before anything that can fail */
+    (void)txc_fill(&in, hz);    /* the mode, the IF and the FM edge are set before anything that can fail */
     return !txc_fm_hi(&in) && !txc_if_ok(in.tx_if_hz);
 }
 
@@ -258,6 +259,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
     txc_keyed = 1;
     txc_move_failed = 0;
     txc_key_hz = hz;
+    txc_key_fm_hi = (uint8_t)txc_fm_hi(&in);
     txc_inv_sb = (uint8_t)txc_invert_sb(in.iq_path);
     txc_fmpl_on = 0;
     const int r = txc_run(0, txc_seq.n, 1, 1);
@@ -334,12 +336,25 @@ void Pmr171TxCarrier_Unkey(int part)
     }
 }
 
+/* fix-318 (review-318 item 1): keyed, a move to where FM needs the other path (direct or the IF, txc_fm_hi)
+ * than the key-up's: the retune writes only the Si5351 and 0x38/0x39, so the key-up's path setup would stay */
+static int txc_path_moved(uint32_t hz)
+{
+    txc_in_t in;
+    return !txc_fill(&in, hz) || (uint8_t)txc_fm_hi(&in) != txc_key_fm_hi;
+}
+
 int Pmr171TxCarrier_Move(uint32_t hz)
 {
     txc_in_t in;
     if (!txc_keyed || hz == txc_key_hz)
     {
         return 0;
+    }
+    if (txc_path_moved(hz))
+    {
+        txc_move_failed = 1;    /* fix-318: the other FM path: nothing written, refused, the caller unkeys */
+        return 1;
     }
     /* tx-review-4 finding 5: a TX move the checks let through re-runs the frequency set,
      * as the stock does: the Si5351 TX state, then 0x38/0x39 at the new dial */
@@ -364,7 +379,7 @@ int Pmr171TxCarrier_InvertSb(void)
 
 int Pmr171TxCarrier_MoveRefused(uint32_t hz)
 {
-    return txc_keyed && (txc_move_failed || (hz != txc_key_hz && Pmr171TxCarrier_Refused(hz) != 0u));
+    return txc_keyed && (txc_move_failed || (hz != txc_key_hz && (Pmr171TxCarrier_Refused(hz) != 0u || txc_path_moved(hz))));
 }
 
 void Pmr171TxCarrier_Abort(void (*rx_tune)(void))
