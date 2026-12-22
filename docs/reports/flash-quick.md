@@ -1,6 +1,6 @@
 # flash-quick: flash room without a behaviour change
 
-Brief `flash-quick` (22 Dec 2026). Branch `flash-quick` from `origin/batch-1` (9ed1161f). Commits: b04cff64 (13 more files at -Os), a96f0aef (`pmr171_fm_glue.c` back to -O2), then fix-296 (review-296's findings): six more files back to -O2, so 7 files stay at -Os.
+Brief `flash-quick` (22 Dec 2026). Branch `flash-quick` from `origin/batch-1` (9ed1161f). Commits: b04cff64 (13 more files at -Os), a96f0aef (`pmr171_fm_glue.c` back to -O2), then fix-296 (review-296's findings): six more files back to -O2, then fix-296-2: `js8_msg.c` and `t9.c` back to -O2 (they grew at -Os), so 5 files stay at -Os.
 
 ## Result: not known for the head; 11 KB on b04cff64, less now
 | Region | Before | After (b04cff64) | Back |
@@ -9,17 +9,17 @@ Brief `flash-quick` (22 Dec 2026). Branch `flash-quick` from `origin/batch-1` (9
 | Sectors 8-9 used / free | 260,899 / 1,245 B | 260,791 / 1,353 B | 108 B |
 - Before: the build of check-287 (c41c1df2), whose image sources match 9ed1161f. After: `tools/build-uhsdr.sh firmware-pmr171` on b04cff64: rc=0, flash guard 59 of 59, layout, legacy, eeprom, nor, pins and SAI checks ok.
 - Neither a96f0aef nor the fix-296 head has been built by this job. The head's firmware build is queued (`fw flash-quick ...` in the coordinator's build queue); its layout lines are not known yet. The coordinator's chain build `fc-b4q` (41085052: #296's a96f0aef first, then batches 2-4) passed layout with 72,660 B free in bank 1.
-- In the b04cff64 build, the six files fix-296 puts back at -O2 gave 5,138 B of the code saving and `fm_glue` 1,032 B (per file, own functions only). What the 7 left give with LTO's cross-file inlining is not known until the head is built.
+- In the b04cff64 build, the six files fix-296 puts back at -O2 gave 5,138 B of the code saving and `fm_glue` 1,032 B (per file, own functions only). What the 5 left give with LTO's cross-file inlining is not known until the head is built.
 
 ## What changed
-- `uhsdr/mchf-eclipse/Makefile`: #64's -Os lists gain `js8/js8_msg`, `memmap`, `t9`, `mainview`, `pmr171_js8_ui`, `pmr171_wspr_ui`, `pmr171_modekey_glue`.
+- `uhsdr/mchf-eclipse/Makefile`: #64's -Os lists gain `memmap`, `mainview`, `pmr171_js8_ui`, `pmr171_wspr_ui`, `pmr171_modekey_glue`.
 - How they were picked: none has a function reached from an interrupt handler by direct calls (the layout check's walk over the whole ELF), none is TX switching, TX protection, DSP or audio.
 - Kept at -O2 (fix-296, review-296 item 2): what runs on every keyed main-loop pass before `Pmr171TxProtect_Tick` (`ui_driver.c:8362`), so the SWR, PA temperature and TOT trips wait no longer than before:
   - satellite tracking: `pmr171_sat_glue.c`, `sat.c`, `sat_look.c` (`Pmr171Sat_Tick`, `ui_driver.c:8351`; SGP4 every 250 ms and the pass search at `pmr171_sat_glue.c:223-231`);
   - the BT module: `btmod.c` (`Pmr171Bt_Poll`, `pmr171_cat_glue.c:1054`, calls `bt_rx` and `bt_poll` each pass, `pmr171_bt_glue.c:210-212`);
   - the channel store: `pmr171_chan_glue.c`, `chanstore.c` (`Pmr171Chan_Poll`, `pmr171_cat_glue.c:1053`, calls `chanstore_erase_stuck` each pass, `pmr171_chan_glue.c:209-210`).
 - Reached before the protection tick only when a link command arrives while keyed, left at -Os: `memmap.c` (from `pmr171_oproto_glue.c`, `Pmr171Oproto_Poll` at `pmr171_cat_glue.c:1129`) and `pmr171_modekey_glue.c` (`Pmr171ModeKey_DigiStart` from `pmr171_cat_glue.c:240`). Their callers, `cat_glue` and `oproto_glue`, are already -Os on master (#64), as is `cat_dispatch`: so CAT and link handling already runs at -Os before the protection tick. Whether that matters is the next review's call.
-- `pmr171_js8_glue.c` (not at -Os) calls `js8_msg.c`'s frame unpacking only after a decode, which it skips while keyed (`pmr171_js8_glue.c:181-185`).
+- Back at -O2 (fix-296-2): `js8_msg.c` (5,144 to 6,554 B at -Os in b04cff64) and `t9.c` (1,544 to 2,382 B), which grew at -Os.
 
 ## Hand check: interrupts (review-296 items 3, 4)
 - `txc_refused` (`firmware/txcarrier/txcarrier.c:198`) is called from `txc_fm_hi_unknown` (`:182`), `txc_key` (`:246`), `txc_retune` (`:364`) and `Pmr171TxCarrier_Refused` (`pmr171_txcarrier_glue.c:164`). Their callers: `Pmr171TxCarrier_FmHiRefused` (`:146`), `Pmr171TxCarrier_Key` (`:251`, from `RadioManagement_SwitchTxRx`, `radio_management.c:1772`), `Pmr171TxCarrier_Move` (`:343`), `Pmr171TxCarrier_MoveRefused` (`:364`), `Pmr171TxSwitch_KeyUpRefused` (`pmr171_txswitch_glue.c:106`). On the PMR-171, PTT runs from the main loop only (`ui_driver.c:8312`). None of these is address-taken (a search for them in initializers and assignments found none).
@@ -29,11 +29,10 @@ Brief `flash-quick` (22 Dec 2026). Branch `flash-quick` from `origin/batch-1` (9
 - Why `txc_refused` changed (364 to 408 B in b04cff64) is still not known; its callees are in `txcarrier`, `si5351` and `bk4819`, none on the list. To check on the head's build.
 
 ## Open
-- `js8_msg.c` (5,144 to 6,554 B) and `t9.c` (1,544 to 2,382 B) grew at -Os in b04cff64: dropping them from the list may give about 2.2 KB more. Not changed here (outside the review's findings).
 - review-296 item 9 (the Safety box): the PR body now says why it is ticked.
 
 ## Tests
-- Host tests, at -Os and -O2, on b04cff64's sources: `test_sat`, `test_chanstore`, `test_memmap`, `test_t9`, `test_btmod`, `test_mainview`, `test_js8_words`, `test_js8` (16 of 16 runs pass); at -Os `test_chan_glue`, `test_modekey_glue`, `test_modeset_glue` pass. fix-296 changes only the Makefile; no host test was run for it. No full host suite (the merge-check queue runs it).
+- Host tests, at -Os and -O2, on b04cff64's sources: `test_sat`, `test_chanstore`, `test_memmap`, `test_t9`, `test_btmod`, `test_mainview`, `test_js8_words`, `test_js8` (16 of 16 runs pass); at -Os `test_chan_glue`, `test_modekey_glue`, `test_modeset_glue` pass. fix-296 and fix-296-2 change only the Makefile; no host test was run for them. No full host suite (the merge-check queue runs it).
 
 ## Radio run before merging (on the build of the merge result)
 The coordinator alone, receive only:
