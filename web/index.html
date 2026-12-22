@@ -354,6 +354,8 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   .nav-list h3 a, .nav-list .items a { display: flex; align-items: center; min-height: 44px; }
   summary { align-content: center; }
   label.button-like { display: inline-flex; align-items: center; }
+  .view label.button-like { min-height: 44px; box-sizing: border-box; }
+  .view label:not(.button-like, .lab, [for], td label) > select { min-width: 44px; }
   .view label:has(> input[type=checkbox], > input[type=radio]) { min-height: 44px; }
 }
 @media (max-width: 40rem) {
