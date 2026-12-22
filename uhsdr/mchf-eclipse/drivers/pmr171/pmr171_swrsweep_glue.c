@@ -40,6 +40,7 @@ static _Bool select_of(void *ctx, uint32_t hz, txp_sel_t *sel)
 
 const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
 {
+    if (Pmr171ChanUi_Scanning()) return "Stop the scan first";   /* review-260h 6: a scan's stop would retune over a step */
     if (active)
     {
         stop_req = true;
@@ -77,6 +78,7 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
         .stop_key = stop_req,
         .ptt = ts.ptt_req || CatDriver_CatPttActive() || Board_PttDahLinePressed(),
         .keyed = keyed,
+        .hold = Pmr171ChanUi_KeyUpWait() != 0,   /* review-260f 5: a channel apply waits: the key-up would be refused */
         /* unkeyed: the level the tune key-up will set */
         .power_is_lowest = (keyed ? ts.power_level : ts.tune_power_level) == RadioManagement_PowerLevelMin(),
         .tripped = (txpr_reason_t)Pmr171TxProtect_KeyUp(),

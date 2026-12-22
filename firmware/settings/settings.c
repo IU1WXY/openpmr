@@ -45,8 +45,8 @@ static const st_help_t h_range[] ST_BANK2 = {
 };
 static const st_opt_t o_region[] ST_BANK2 = { "not set", "IARU region 1", "IARU region 2", "IARU region 3",
                                               "Canada", "United States", "" };   /* txp_region_t */
-static const st_opt_t o_tunepwr[] ST_BANK2 = { "25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13", "12", "11", "10", "9", "8", "7", "6",
-    "5", "4", "3", "2", "1", "as TX power", "" };   /* power-steps-3: the level index is 25 - step, 25 keep the TX step */
+static const st_opt_t o_tunepwr[] ST_BANK2 = { "30", "29", "28", "27", "26", "25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13", "12", "11", "10", "9", "8", "7", "6",
+    "5", "4", "3", "2", "1", "as TX power", "" };   /* steps-30: the level index is 30 - step, 30 keep the TX step */
 static const st_opt_t o_txsrc[] ST_BANK2 = { "mic", "line in left", "line in right", "USB audio", "USB I/Q", "" };   /* TX_AUDIO_* */
 static const st_opt_t o_layout[] ST_BANK2 = { "1/3", "2/5", "1/2", "waterfall only", "spectrum only", "" };   /* mainview.h mv_disp */
 static const st_opt_t o_clock[] ST_BANK2 = { "from GPS", "from the laptop", "set by hand", "" };
@@ -174,19 +174,25 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* tx-meter: the forward and reflected readings x this, so the watt limit acts on real watts */
     { 988, 2, ST_NUM, ST_F_TX, A, 1, 50, 5000, 10, "Power meter scale", " %", "", NULL, NULL,
       "The shown watts x this, after the meter's curve. 100: none. An older scale isn't kept." },
+    /* pwr-watts: one power setting in watts for every band, from each band's power table (store 989) */
+    { 989, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 500, 5, "Power in watts", "", "steps", NULL, NULL,
+      "1-50 W, from each band's power table. Steps, or a band not measured: the power step." },
     /* pwr-table: the power table's points (firmware/pwrtab, store ids 880-963); the first two pick which point */
     { ST_KEY_NONE + 54, 2, ST_NUM, ST_F_TX, A, 1, 0, 16, 1, "Power table band", "", "", NULL, NULL,
       "Which band's measured points the rows below show: the drive's band index, 0-16." },
     { ST_KEY_NONE + 55, 2, ST_NUM, ST_F_TX, A, 1, 1, 6, 1, "Power table point", "", "", NULL, NULL,
       "Which of the band's 6 measured points the rows below show." },
     { ST_KEY_NONE + 56, 2, ST_NUM, ST_F_TX, A, 1, 0, 25, 1, "Point step", "", "empty", NULL, NULL,
-      "The power step the point was measured at, 1-25. Empty: the point is not used." },
+      "The power step the point was measured at, 1-25. Stored by Save point." },
     { ST_KEY_NONE + 57, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 2047, 1, "Point watts", "", "", NULL, NULL,
-      "The forward power an outside meter read at that step on FM." },
+      "In tenths of a watt (123: 12.3 W), as an outside meter read at that step on FM. Stored by Save point." },
+    /* #66 blocking 2: the point is stored only here, as the two rows above show it */
+    { ST_KEY_NONE + 60, 2, ST_ACTION, ST_F_TX, A, 1, 0, 0, 1, "Save point", "", "", o_open, NULL,
+      "Stores the point's step and watts as shown above. Nothing is stored before this." },
     { 437, 2, ST_NUM, ST_F_TX | ST_F_HIOFF, A, 1, 40, 61, 1, "TX timer", " s", "off", NULL, NULL,
       "Transmit ends after this long, at every power level. Release PTT to key again." },
-    { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 25, 1, "Tune power", "", "", o_tunepwr, NULL,
-      "The power step a tune uses, 1-25 (25 the most). Steps are not watts: none is measured yet." },
+    { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 30, 1, "Tune power", "", "", o_tunepwr, NULL,
+      "The power step a tune uses, to the radio's top (red above 25). Steps are not watts: none is measured yet." },
     { 5, 2, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "TX audio from", "", "", o_txsrc, NULL,
       "Where transmit audio comes from, but in CW." },
     { 78, 2, ST_NUM, ST_F_TX, A, 1, 2, 99, 1, "Mic gain", "", "", NULL, NULL, "The mic's gain. The mode panel sets it too." },
@@ -425,9 +431,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 499, 8, ST_ONOFF, 0, A, 1, 0, 1, 1, "Fan follows temp", "", "", o_offon, NULL,
       "On: the fan's speed follows the PA temperature. Off: it runs full once on." },
     { 566, 8, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "Antenna tuner", "", "", o_offon, NULL,
-      "The radio's own tuner, off by default. Tunes are held off for now: its relays are untested." },
+      "The radio's own tuner, off by default. Hold TUNE to tune. Its relays are untested on a radio." },
     { 567, 8, ST_LIST, ST_F_TX, A, 1, 14, 80, 1, "Auto tune at SWR", "", "", o_swr, NULL,
-      "Off by default. Else the tuner tunes when the SWR goes above this, once tunes are allowed." },
+      "Off by default. Else the tuner tunes when the SWR goes above this on a TX." },
     { 568, 8, ST_LIST, ST_F_TX, A, 1, 15, 80, 1, "Tuner accepts SWR", "", "", o_swr + 1, NULL,
       "The highest SWR a tune keeps as a match (5 % more with the stock search)." },
     { 877, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Tuner search", "", "", o_tsearch, NULL,
@@ -654,12 +660,23 @@ const st_group_t st_groups[ST_GROUPS] ST_BANK2 = {
     { "Broadcast FM", "Station, volume, presets." },
 };
 
+__attribute__((weak)) int32_t st_step_top(void) { return 0; }
+
+/* steps-30-fix-4 (#214 review point 6): Tune power's lowest level is 30 - the board's top step, so the steps
+ * above the top are not offered; its 30 stays "as TX power" */
+static int32_t row_lo(unsigned row, const st_entry_t *r)
+{
+    const int32_t t = row == ST_R_TUNE_PWR ? st_step_top() : 0;
+    return (t > 0 && r->hi - t > r->lo) ? r->hi - t : r->lo;
+}
+
 int32_t st_clamp(unsigned row, int32_t v)
 {
     if (row >= ST_ROWS)
         return 0;
     const st_entry_t *r = &st_table[row];
-    return v < r->lo ? r->lo : v > r->hi ? r->hi : v;
+    const int32_t lo = row_lo(row, r);
+    return v < lo ? lo : v > r->hi ? r->hi : v;
 }
 
 __attribute__((weak)) void st_row_text(unsigned row, int32_t v, char *buf, size_t n)   /* settings-g11: the glue defines it */
@@ -768,8 +785,8 @@ int32_t st_step(unsigned row, int32_t stored, int dir)
     if (row == ST_R_HOP_RATE)   /* settings-g7-10: the hop glue's rates alone, as UHSDR's case stepped them */
         return st_hop_rate(v, d);
     if (r->opt) {
-        const int32_t k = r->hi - r->lo + 1;
-        return r->lo + ((v - r->lo + d) % k + k) % k;
+        const int32_t lo = row_lo(row, r), k = r->hi - lo + 1;
+        return lo + ((v - lo + d) % k + k) % k;
     }
     const int32_t s = row == ST_R_HOP_START || row == ST_R_HOP_END ? st_hop_step_khz() : r->step > 0 ? r->step : 1;   /* settings-g7-10 */
     return st_clamp(row, v + ((r->flags & ST_F_REV) ? -d : d) * s);   /* up as shown */
