@@ -1392,6 +1392,12 @@ void UiAction_ToggleVfoAB()
 	{
 		return;   // tx-vu-3: no swap while keyed, by any route (CAT 0x1B, the A/B key, the link's keys): the mode and frequency would change with no TX check
 	}
+#ifdef PMR171_BOARD
+	if (Pmr171ChanUi_SwapAB())
+	{
+		return;   // recall-keyed-14 (review-260i 1): on a channel, channel mode is left first and the swap done after its RESTORE
+	}
+#endif
 
 	uint32_t old_dmod_mode = ts.dmod_mode;
 

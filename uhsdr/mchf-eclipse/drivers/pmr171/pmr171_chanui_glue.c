@@ -37,8 +37,9 @@ uint16_t pmr171_scan_from = 1, pmr171_scan_to = 1000, pmr171_scan_prio = 0;
 static struct chanui cui;
 static uint8_t cui_ready, cui_dirty, cui_label_shown, list_up;
 static const char *cui_note;
-static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power, digital, digi_lsb, band, ov; uint16_t filter; uint16_t fmem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } vfo_own;   /* recall-keyed-8: the VFO's own, written only while no channel is applied; recall-keyed-13: all a recall writes */
+static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power, digital, digi_lsb, band, ov, vb, iq; uint16_t filter; uint16_t fmem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } vfo_own;   /* recall-keyed-8: the VFO's own, written only while no channel is applied; recall-keyed-13: all a recall writes */
 static uint8_t own_kept;   /* recall-keyed-8: vfo_own taken at a scan start: the stop's apply keeps it */
+static uint8_t swap_pend;   /* recall-keyed-14 (review-260i 1): an A/B swap asked on a channel, done after its RESTORE */
 static struct scan cui_scan;
 static uint8_t sc_key, sc_mem;
 static uint16_t sc_last = SCAN_NO_MEM;
@@ -177,6 +178,8 @@ static void vfo_snap(void)
     vfo_own.digi_lsb = ts.digi_lsb;      /* memory and set_split's slot, the other VFO's on the VFO's band */
     vfo_own.band = (uint8_t)ts.band->band_mode;
     vfo_own.ov = is_vfo_b() ? VFO_A : VFO_B;
+    vfo_own.vb = is_vfo_b();             /* recall-keyed-14 (review-260i): the VFO in use, and the I/Q conversion */
+    vfo_own.iq = (uint8_t)ts.iq_freq_mode;   /* a CW channel's mode set turns on (rm:2045) */
     for (unsigned m = 0; m < FILTER_MODE_MAX; m++) for (unsigned i = 0; i < FILTER_PATH_MEM_MAX; i++) vfo_own.fmem[m][i] = ts.filter_path_mem[m][i];   /* ts is volatile */
 }
 
@@ -190,6 +193,7 @@ static void own_mode(void)
     ts.digital_mode = vfo_own.digital;
     ts.digi_lsb = vfo_own.digi_lsb;
     set_mode(vfo_own.dmod, vfo_own.cw_lsb);
+    ts.iq_freq_mode = vfo_own.iq;   /* recall-keyed-14 (review-260i 4): after the mode set, which turns it on for CW */
     set_filter_path(vfo_own.filter);
     for (unsigned m = 0; m < FILTER_MODE_MAX; m++) for (unsigned i = 0; i < FILTER_PATH_MEM_MAX; i++) ts.filter_path_mem[m][i] = vfo_own.fmem[m][i];
 }
@@ -197,6 +201,7 @@ static void own_mode(void)
 /* recall-keyed-8: every transition writes the request, set last; nothing but apply_named sets the radio from it */
 static void want_put(uint8_t how, uint16_t ch, uint32_t hz, uint8_t mode)
 {
+    swap_pend = 0;   /* recall-keyed-14: a later request drops a swap not yet done */
     want.how = how;
     want.ch = ch;
     want.hz = hz;
@@ -318,6 +323,8 @@ int Pmr171ChanUi_SaveOwn(struct pmr171_own *o)
     o->digital = vfo_own.digital;   /* recall-keyed-13: a scan's DIGI channel moves it too */
     o->band = vfo_own.band;
     o->ov = vfo_own.ov;
+    o->vb = vfo_own.vb;   /* recall-keyed-14 */
+    o->iq = vfo_own.iq;
     o->fmem = &vfo_own.fmem[0][0];
     o->split = named ? vfo_own.split : is_splitmode();
     o->other = named ? vfo_own.other : other_vfo()->dial_value;
@@ -339,6 +346,22 @@ void Pmr171ChanUi_BandSlot(uint32_t *hz, uint8_t *dmod, uint8_t *digital)
 }
 
 int Pmr171ChanUi_KeyUpWait(void) { return cui_ready && (cui.scanning || want.set || cat_mode_req != 0xFFu); }
+
+/* recall-keyed-14 (review-260i 1; the owner, 21 Dec 2026: a frequency move with a channel shown leaves channel mode):
+ * an A/B swap by any route that reaches UiAction_ToggleVfoAB (the A/B key's UHSDR action, CAT 0x1B, the FT-817 VFO
+ * select and toggle) on a channel leaves channel mode with RESTORE first and swaps at the Tick that applies it, so the
+ * VFO left keeps its own; refused while a request, a scan or a swap waits. 1: the caller swaps nothing now */
+int Pmr171ChanUi_SwapAB(void)
+{
+    if (!cui_ready) return 0;
+    if (Pmr171ChanUi_KeyUpWait() || own_kept || swap_pend) return 1;
+    if (cui.on == CHANUI_ON_NONE) return 0;
+    act(chanui_cat_mode(&cui, 0));   /* channel mode or the list left, as CAT 0x42 0 */
+    want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE);   /* also for a channel applied in the VFO state */
+    swap_pend = 1;
+    cui_dirty = 1;
+    return 1;
+}
 
 int Pmr171ChanUi_TxOff(void) { return cui_ready && chanui_tx_off(&cui); }
 
@@ -514,6 +537,13 @@ static void apply_named(void)
     const bool named = cui.on != CHANUI_ON_NONE;
     if (how == W_FULL) {
         if (!named && !own_kept) vfo_snap();
+        else if (!named) {   /* recall-keyed-14 (review-260i 2): power, tones and split set in a scan from the VFO are its own */
+            vfo_own.split = is_splitmode();
+            vfo_own.other = other_vfo()->dial_value;
+            vfo_own.gen = (uint8_t)ts.fm_subaudible_tone_gen_select;
+            vfo_own.det = (uint8_t)ts.fm_subaudible_tone_det_select;
+            vfo_own.power = ts.power_level;
+        }
         recall_body(ch);
     } else {
         if (how == W_RESTORE && (named || own_kept)) {   /* review-260g 1: a scan from the VFO moved them */
@@ -522,6 +552,12 @@ static void apply_named(void)
         }
         if (how == W_HERE && mode != W_NO_MODE) set_cat_mode(mode);
         if (how == W_HERE && hz) df.tune_new = hz;
+        if (how == W_HERE && (named || own_kept)) {   /* recall-keyed-14 (review-260i 3): a chain of channels' paths and DIGI */
+            const uint16_t fm = AudioFilter_GetFilterModeFromDemodMode(ts.dmod_mode);   /* the mode in effect keeps its path */
+            for (unsigned m = 0; m < FILTER_MODE_MAX; m++)
+                if (m != fm) for (unsigned i = 0; i < FILTER_PATH_MEM_MAX; i++) ts.filter_path_mem[m][i] = vfo_own.fmem[m][i];
+            if (ts.dmod_mode != DEMOD_DIGI) { ts.digital_mode = vfo_own.digital; ts.digi_lsb = vfo_own.digi_lsb; }
+        }
         if (named) {   /* review-260h 1: a split channel's TX out of the other VFO's slot, split on or off */
             vfo[vfo_own.ov].band[vfo_own.band].dial_value = vfo_own.other;
             if (how == W_RESTORE) set_split(vfo_own.rx, vfo_own.split ? vfo_own.other : vfo_own.rx);
@@ -601,6 +637,13 @@ void Pmr171ChanUi_Tick(void)
     const int32_t t = q_turn;
     if (t) { q_turn -= t; act(chanui_turn(&cui, (int)t)); }
     if (want.set && !tx && !cui.scanning) apply_named();   /* recall-keyed-8: the one apply, at RX */
+    if (swap_pend && !want.set) {   /* recall-keyed-14: a swap asked on a channel, its RESTORE now in effect */
+        swap_pend = 0;
+        const uint8_t was = is_vfo_b() ? VFO_B : VFO_A;
+        const uint32_t own = df.tune_new;   /* UHSDR stores df.tune_old, the channel's until the main loop tunes */
+        UiAction_ToggleVfoAB();
+        if ((is_vfo_b() ? VFO_B : VFO_A) != was) vfo[was].band[ts.band->band_mode].dial_value = own;
+    }
     /* recall-keyed-3: the draw waits while keyed or a key-up is asked, so a key's note in the asked window shows at RX,
      * once, not before the TX screen. An unkey clears ptt_req (Request_TxOff) and never sets it: no asked window at RX. */
     if (cui_dirty && ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req && !ts.menu_mode) { cui_dirty = 0; draw(); }

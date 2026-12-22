@@ -35,10 +35,10 @@ typedef struct { uint32_t tune, size; uint8_t band_mode; } BandInfo;
 static BandInfo band0 = { .band_mode = 1 };   /* the VFO's band: slot 1 */
 static struct { uint8_t txrx_mode, ptt_req, dmod_mode, menu_mode, power_level, fm_sql_threshold, digital_mode, cat_band_index;
                 bool cw_lsb, tune, cw_text_entry, tx_stop_req, digi_lsb;
-                uint32_t fm_subaudible_tone_gen_select, fm_subaudible_tone_det_select; uint16_t filter_path;
+                uint32_t fm_subaudible_tone_gen_select, fm_subaudible_tone_det_select; uint16_t filter_path; uint32_t vfo_mem_mode; int32_t iq_freq_mode;
                 uint16_t filter_path_mem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX];
                 const BandInfo *band; } ts = { .band = &band0, .cat_band_index = 255 };
-static struct { uint32_t tune_new, tuning_step; } df;
+static struct { uint32_t tune_new, tune_old, tuning_step; } df;
 static struct { struct { bool squelched; } fm_conf; } ads;
 static struct { uint32_t s_count; } sm;
 struct vfo_s { uint32_t dial_value; uint8_t decod_mode, digital_mode; };
@@ -60,10 +60,16 @@ static bool split_on;                          /* set_split's last: split on */
 
 STUB uint32_t HAL_GetTick(void) { return now_ms; }
 STUB uint8_t mode_to_cat(uint8_t d) { return d; }
-STUB void set_mode(uint8_t d, uint8_t cw_lsb) { ts.dmod_mode = d; ts.cw_lsb = cw_lsb; n_mode++; }
-STUB void set_cat_mode(uint8_t m) { if (m == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI) ts.digital_mode = 0; ts.dmod_mode = m; n_mode++; }   /* glue:89-92 */
+#define VFO_MEM_MODE_SPLIT 0x80
+#define VFO_MEM_MODE_VFO_B 0x40
+static uint16_t last_pick;                     /* the mode set's path: the mode's last used, as the chain takes it */
+/* rm:2045: a CW mode set turns the I/Q conversion on (2 here) */
+STUB void set_mode(uint8_t d, uint8_t cw_lsb) { if (d != ts.dmod_mode) { last_pick = ts.filter_path_mem[d % FILTER_MODE_MAX][0]; }
+                                               if (d == DEMOD_CW && !ts.iq_freq_mode) { ts.iq_freq_mode = 2; } ts.dmod_mode = d; ts.cw_lsb = cw_lsb; n_mode++; }
+STUB void set_cat_mode(uint8_t m) { if (m == DEMOD_CW && !ts.iq_freq_mode) { ts.iq_freq_mode = 2; } if (m == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI) ts.digital_mode = 0; ts.dmod_mode = m; n_mode++; }   /* glue:89-92 */
 STUB void set_tones(uint32_t gen, uint32_t det) { ts.fm_subaudible_tone_gen_select = gen; ts.fm_subaudible_tone_det_select = det; n_tones++; }
-STUB bool is_vfo_b(void) { return false; }
+STUB bool is_vfo_b(void) { return (ts.vfo_mem_mode & VFO_MEM_MODE_VFO_B) != 0; }
+STUB uint16_t AudioFilter_GetFilterModeFromDemodMode(uint8_t d) { return d % FILTER_MODE_MAX; }   /* as set_filter_path's */
 STUB struct vfo_s *other_vfo(void) { return &vfo[is_vfo_b() ? VFO_A : VFO_B].band[ts.band->band_mode]; }
 /* review-260h 4: as glue:110-115, the other VFO written only with split on */
 STUB void set_split(uint32_t rx, uint32_t tx) { const bool w = tx && tx != rx; if (w) other_vfo()->dial_value = tx; split_on = w; n_split++; }
@@ -88,14 +94,35 @@ struct scan_out scan_step(struct scan *s, const struct scan_in *in)
 
 #define PMR171_CHANUI_ALL 0xFFFFu                  /* pmr171_chanui_glue.h */
 /* the glue header's, as pmr171_chanui_glue.h has it (recall-keyed-12) */
-struct pmr171_own { uint32_t rx, other, gen, det; uint8_t dmod, split, power, digital, band, ov; const uint16_t *fmem; };
+struct pmr171_own { uint32_t rx, other, gen, det; uint8_t dmod, split, power, digital, band, ov, vb, iq; const uint16_t *fmem; };
+int Pmr171ChanUi_SwapAB(void);
+static unsigned n_swap;
+/* ui_driver.c's UiAction_ToggleVfoAB with RadioManagement_ToggleVfoAB (rm:2828-2850): the VFO left takes df.tune_old */
+STUB void UiAction_ToggleVfoAB(void)
+{
+    if (ts.txrx_mode == TRX_MODE_TX) return;
+#if CKG_SWAP_HOOK
+    if (Pmr171ChanUi_SwapAB()) return;
+#endif
+    const uint8_t a = is_vfo_b() ? VFO_B : VFO_A, n = a == VFO_A ? VFO_B : VFO_A, b = ts.band->band_mode;
+    vfo[a].band[b].dial_value = df.tune_old; vfo[a].band[b].decod_mode = ts.dmod_mode; vfo[a].band[b].digital_mode = ts.digital_mode;
+    ts.vfo_mem_mode ^= VFO_MEM_MODE_VFO_B;
+    df.tune_new = vfo[n].band[b].dial_value; ts.dmod_mode = vfo[n].band[b].decod_mode; n_swap++;
+}
 #include CKG_DECL
 static bool scan_fail;                         /* scan_begin finds nothing to scan */
 STUB bool scan_begin(bool mem) { (void)mem; return !scan_fail; }
 STUB void draw(void) { n_draw++; shown = cui_note; cui_note = NULL; }
 #include CKG_FN
 STUB bool RadioManagement_IsGenericBand(const BandInfo *b) { (void)b; return false; }
-#include CKG_SAVEC   /* ui_configuration.c's save choice (review-260h 5) */
+typedef struct { uint16_t id; void *val_ptr; } ConfigEntryDescriptor;
+enum { EEPROM_TX_POWER_LEVEL = 1, EEPROM_DIGI_MODE_CONF, EEPROM_FM_SUBAUDIBLE_TONE_GEN, EEPROM_FM_SUBAUDIBLE_TONE_DET,
+       EEPROM_VFO_MEM_MODE, EEPROM_FREQ_CONV_MODE };
+static uint32_t wr_val;                        /* the value WriteOwn stored (review-260i 5: its own cut) */
+STUB uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor *d)
+{ wr_val = d->id <= EEPROM_DIGI_MODE_CONF ? *(const uint8_t *)d->val_ptr : *(const uint32_t *)d->val_ptr; return 0; }
+#include CKG_SAVEC
+#include CKG_WOWN   /* ui_configuration.c's save choice (review-260h 5) */
 
 /* recall-keyed-7: radio_management.c's PTT request (cut out by the Makefile, as test_pttwait's) over the real
  * KeyUpWait, with the settings recorded at the TX switch */
@@ -943,10 +970,105 @@ static void k_digi_filter(void)   /* review-260h 3: a DIGI channel with its own 
     uint32_t hz = df.tune_new; uint8_t dm = ts.dmod_mode;
     save_pick(&hz, &dm);
     CHECK(save_own.digital == 3 && save_fmem(DEMOD_DIGI % FILTER_MODE_MAX, 0) == 31 && dm == DEMOD_FM);
+    ConfigEntryDescriptor dd = { EEPROM_DIGI_MODE_CONF, &ts.digital_mode };   /* review-260i 5: WriteOwn's digital mode */
+    wr_val = 9; UiConfiguration_WriteOwn(&dd);
+    CHECK(wr_val == 3 && CKG_CLEAR_AFTER == 1);                     /* and the save's clear after the filter paths */
     save_own_in = false;
     want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE); tick();
     CHECK(cui.on == CHANUI_ON_NONE && ts.dmod_mode == DEMOD_FM && ts.digital_mode == 3);
     CHECK(ts.filter_path_mem[DEMOD_DIGI % FILTER_MODE_MAX][0] == 31 && ts.filter_path_mem[DEMOD_FM % FILTER_MODE_MAX][0] == 32);
+}
+static void k_swap(void)   /* review-260i 1: an A/B swap on 5 (CAT 0x1B, the FT-817 select or toggle): RESTORE, then the swap */
+{
+    CHECK(CKG_SWAP_HOOK == 1);                                      /* ui_driver.c's UiAction_ToggleVfoAB asks the glue */
+    setup2(false);
+    vfo_other.dial_value = VFO_B_OWN; vfo_other.decod_mode = DEMOD_USB;
+    Pmr171ChanUi_CatMode(1); tick();
+    df.tune_old = df.tune_new;                                      /* the main loop tuned to 5 */
+    CHECK(cui.on == 5 && split_on);
+    UiAction_ToggleVfoAB();
+    CHECK(!is_vfo_b() && n_swap == 0 && Pmr171ChanUi_KeyUpWait()); /* channel mode left first; a key-up waits */
+    tick();
+    CHECK(cui.on == CHANUI_ON_NONE && cui.state == CUI_VFO && is_vfo_b() && n_swap == 1 && !split_on);
+    CHECK(vfo[VFO_A].band[1].dial_value == VFO_HZ && vfo[VFO_A].band[1].decod_mode == DEMOD_FM);   /* VFO A's own */
+    CHECK(df.tune_new == VFO_B_OWN && ts.dmod_mode == DEMOD_USB && ts.power_level == VFO_PWR && ts.fm_subaudible_tone_gen_select == 0);
+}
+static void k_swap_wait(void)   /* review-260i 1: in the VFO at once; refused while a request waits */
+{
+    setup2(false);
+    df.tune_old = df.tune_new;
+    UiAction_ToggleVfoAB();
+    CHECK(is_vfo_b() && n_swap == 1);
+    UiAction_ToggleVfoAB();
+    CHECK(!is_vfo_b() && n_swap == 2 && df.tune_new == VFO_HZ);
+    Pmr171ChanUi_CatMode(1);                                        /* not yet applied */
+    UiAction_ToggleVfoAB();
+    CHECK(!is_vfo_b() && n_swap == 2);
+    tick();
+    CHECK(cui.on == 5 && !is_vfo_b());
+}
+static void k_scan_power(void)   /* review-260i 2: power and tones set over CAT in a scan from the VFO; a stop on 5 ("as VFO") */
+{
+    setup2(false);
+    act(CUI_A_SCAN_MEM); sc_mem = 1; chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
+    CHECK(own_kept);
+    ts.power_level = 3; ts.fm_subaudible_tone_gen_select = 7; ts.fm_subaudible_tone_det_select = 8;
+    next_out = (struct scan_out){ .active = false, .retune = true, .hz = 146520000u, .mode = DEMOD_FM, .mem = 5, .stop = SCAN_STOP_PTT };
+    tick();
+    CHECK(cui.on == 5 && ts.power_level == 3);                      /* 5's power 0: the VFO's, as set in the scan */
+    want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE); tick();
+    CHECK(cui.on == CHANUI_ON_NONE && df.tune_new == VFO_HZ && ts.power_level == 3);
+    CHECK(ts.fm_subaudible_tone_gen_select == 7 && ts.fm_subaudible_tone_det_select == 8);
+}
+static void k_here_chain(void)   /* review-260i 3: DIGI channel 7, FM channel 8, a move: the VFO's digital mode and DIGI path */
+{
+    setup2(false);
+    ts.digital_mode = 3; ts.digi_lsb = true;
+    ts.filter_path_mem[DEMOD_DIGI % FILTER_MODE_MAX][0] = 31; ts.filter_path_mem[DEMOD_FM % FILTER_MODE_MAX][0] = 32;
+    put(7, 14074000u, 14074000u, DEMOD_DIGI, 0, 42);
+    put(8, 145000000u, 145000000u, DEMOD_FM, 0, 44);
+    want_put(W_FULL, 7, 0, W_NO_MODE); tick();
+    ts.digi_lsb = false;                                            /* DigiStart's pick on 7 */
+    want_put(W_FULL, 8, 0, W_NO_MODE); tick();
+    CHECK(cui.on == 8 && ts.digital_mode == 0 && ts.filter_path_mem[DEMOD_DIGI % FILTER_MODE_MAX][0] == 42);
+    g_move(); tick();
+    CHECK(cui.on == CHANUI_ON_NONE && df.tune_new == MOVE_HZ && ts.dmod_mode == DEMOD_FM);
+    CHECK(ts.digital_mode == 3 && ts.digi_lsb && ts.filter_path_mem[DEMOD_DIGI % FILTER_MODE_MAX][0] == 31);
+    CHECK(ts.filter_path_mem[DEMOD_FM % FILTER_MODE_MAX][0] == 44);   /* the mode in effect keeps 8's path */
+}
+static void k_cw_iq(void)   /* review-260i 4: a CW channel over USB with I/Q conversion off: off again, and in the save */
+{
+    setup2(false);
+    ts.dmod_mode = DEMOD_USB; ts.iq_freq_mode = 0;
+    put(6, 7030000u, 7030000u, DEMOD_CW, 0, 0);
+    want_put(W_FULL, 6, 0, W_NO_MODE); tick();
+    CHECK(cui.on == 6 && ts.dmod_mode == DEMOD_CW && ts.iq_freq_mode == 2);
+    uint32_t hz = df.tune_new; uint8_t dm = ts.dmod_mode;
+    save_pick(&hz, &dm);
+    ConfigEntryDescriptor d = { EEPROM_FREQ_CONV_MODE, &ts.iq_freq_mode };
+    wr_val = 9; UiConfiguration_WriteOwn(&d);
+    CHECK(save_own_in && save_own.iq == 0 && wr_val == 0);
+    ts.vfo_mem_mode = VFO_MEM_MODE_VFO_B;                           /* WriteOwn: the VFO in use is the snapshot's (A) */
+    ConfigEntryDescriptor v = { EEPROM_VFO_MEM_MODE, &ts.vfo_mem_mode };
+    wr_val = 9; UiConfiguration_WriteOwn(&v);
+    CHECK(wr_val == 0);
+    ts.vfo_mem_mode = 0; save_own_in = false;
+    want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE); tick();
+    CHECK(cui.on == CHANUI_ON_NONE && ts.dmod_mode == DEMOD_USB && ts.iq_freq_mode == 0);
+}
+static void k_own_loops(void)   /* review-260i 5: own_mode's two path loops, each on its own */
+{
+    setup2(false);
+    ts.filter_path = 33;                                            /* the VFO's path, not the mode's last used */
+    ts.filter_path_mem[DEMOD_FM % FILTER_MODE_MAX][0] = 32; ts.filter_path_mem[DEMOD_DIGI % FILTER_MODE_MAX][0] = 31;
+    put(8, 145000000u, 145000000u, DEMOD_FM, 0, 44);
+    put(7, 14074000u, 14074000u, DEMOD_DIGI, 0, 42);
+    want_put(W_FULL, 8, 0, W_NO_MODE); tick();
+    want_put(W_FULL, 7, 0, W_NO_MODE); tick();
+    CHECK(cui.on == 7 && ts.filter_path_mem[DEMOD_FM % FILTER_MODE_MAX][0] == 44);
+    want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE); tick();
+    CHECK(last_pick == 32);                                         /* the first loop: the mode set takes the VFO's path */
+    CHECK(ts.dmod_mode == DEMOD_FM && ts.filter_path == 33 && ts.filter_path_mem[DEMOD_FM % FILTER_MODE_MAX][0] == 32);   /* the second */
 }
 static void k_sweep_scan(void)   /* review-260h 6: the sweep refuses to start while a scan runs */
 {
@@ -1020,6 +1142,12 @@ int main(void)
     run("review-260h 2: a band key's old slot on a channel", k_band_slot);
     run("review-260h 3: DIGI channel, digital mode and filter paths", k_digi_filter);
     run("review-260h 6: no sweep start in a scan", k_sweep_scan);
+    run("review-260i 1: an A/B swap on a split channel", k_swap);
+    run("review-260i 1: an A/B swap in the VFO, and with a request waiting", k_swap_wait);
+    run("review-260i 2: power and tones set in a scan from the VFO", k_scan_power);
+    run("review-260i 3: HERE after a chain of channels", k_here_chain);
+    run("review-260i 4: a CW channel and the I/Q conversion", k_cw_iq);
+    run("review-260i 5: own_mode's two path loops", k_own_loops);
 #endif
     printf("test_chanui_keyed: %d failed\n", total);
     return total != 0;

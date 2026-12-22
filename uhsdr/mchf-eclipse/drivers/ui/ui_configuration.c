@@ -1423,10 +1423,12 @@ static uint16_t UiConfiguration_WriteOwn(const ConfigEntryDescriptor* ced_ptr)
     {
     case EEPROM_TX_POWER_LEVEL:         u8 = save_own.power; d.val_ptr = &u8; break;
     case EEPROM_DIGI_MODE_CONF:         u8 = save_own.digital; d.val_ptr = &u8; break;   // recall-keyed-13 (review-260h 3)
+    case EEPROM_FREQ_CONV_MODE:         u32 = save_own.iq; d.val_ptr = &u32; break;   // recall-keyed-14 (review-260i 4)
     case EEPROM_FM_SUBAUDIBLE_TONE_GEN: u32 = save_own.gen; d.val_ptr = &u32; break;
     case EEPROM_FM_SUBAUDIBLE_TONE_DET: u32 = save_own.det; d.val_ptr = &u32; break;
     case EEPROM_VFO_MEM_MODE:
-        u32 = (ts.vfo_mem_mode & ~(uint32_t)VFO_MEM_MODE_SPLIT) | (save_own.split ? VFO_MEM_MODE_SPLIT : 0u);
+        u32 = (ts.vfo_mem_mode & ~(uint32_t)(VFO_MEM_MODE_SPLIT | VFO_MEM_MODE_VFO_B)) | (save_own.split ? VFO_MEM_MODE_SPLIT : 0u)
+            | (save_own.vb ? VFO_MEM_MODE_VFO_B : 0u);   // recall-keyed-14: the VFO in use before the channel
         d.val_ptr = &u32;
         break;
     default: break;
