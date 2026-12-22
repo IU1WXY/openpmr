@@ -378,6 +378,61 @@ def test_run_row_needs_write_and_dry_run_sends_nothing(capsys, tmp_path):
         run.screen_row(args, None, "<tmp>")
 
 
+def test_run_row_written_read_returns_its_exit(monkeypatch, tmp_path):
+    """#342: a held frame read and a region each end with the restore's result
+    (radio-342-3 crashed here: NameError on ok after a frame read)."""
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    seen = {}
+
+    class Bus:
+        argv = ["openocd"]
+
+        def __init__(self, *a):
+            pass
+
+        def close(self):
+            return 0, ""
+
+    def bands(bus, kind, regions, hold=None, seq=1, tx=None):
+        seen["hold"] = hold
+        return [(r, "st", "out", seen["ok"](i), {"held": hold is not None}) for i, r in enumerate(regions)]
+
+    class Rec:
+        def session(self, *a):
+            pass
+
+        def add(self, ln):
+            pass
+
+    monkeypatch.setattr(m, "OcdTcl", Bus)
+    monkeypatch.setattr(m, "read_bands", bands)
+    monkeypatch.setattr(m, "frame_summary", lambda b, d, p: ["frame %d bands" % len(b)])
+    monkeypatch.setattr(m, "summary", lambda kind, st, out, ok, *a: ["%s %s %s %s" % (kind, st, out, ok)])
+    monkeypatch.setattr(run, "load_screen", lambda: m)
+    monkeypatch.setattr(run, "run_guards", lambda rec: (None, "guards ok"))
+    monkeypatch.setattr(run, "other_openocd", lambda: [])
+    monkeypatch.setattr(run.shutil, "which", lambda exe: "/usr/bin/openocd")
+    monkeypatch.setattr(run, "screen_hold", lambda elf, sym: (0x2001F000, "hold: on"))
+    monkeypatch.setattr(run, "nm_symbol", lambda elf, sym: (0x2001F100, 1, 0))
+    monkeypatch.setattr(run, "hold_image_differs", lambda bus, sc, elf: None)
+    args = type("A", (), {"region": None, "out": str(tmp_path / "r.png"), "dry_run": False, "write": True,
+                          "dummy": None, "runs_dir": str(tmp_path), "probe": False, "elf": "fw.elf",
+                          "band": None, "no_hold": False})()
+    seen["ok"] = lambda i: True
+    rc, lines = run.screen_row(args, Rec(), str(tmp_path))
+    assert rc == 0 and seen["hold"] == 0x2001F000
+    assert lines[0] == "guards ok" and any("bands held before the halt" in ln for ln in lines), lines
+    seen["ok"] = lambda i: i != 3                          # one band's restore differs: exit 1
+    assert run.screen_row(args, Rec(), str(tmp_path))[0] == 1
+    args.region = "0,0,32,8"                               # a region: its one session's result
+    seen["ok"] = lambda i: True
+    rc, lines = run.screen_row(args, Rec(), str(tmp_path))
+    assert rc == 0 and seen["hold"] is None and "st out True" in lines[1], lines
+    seen["ok"] = lambda i: False
+    assert run.screen_row(args, Rec(), str(tmp_path))[0] == 1
+
+
 def frame_bytes(n):
     return bytes((i * 37 + 11) & 0xFC for i in range(3 * n))
 

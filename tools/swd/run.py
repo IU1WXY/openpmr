@@ -510,11 +510,13 @@ def screen_row(args, rec, tmp):
             png = args.out or os.path.join(os.path.expanduser(args.runs_dir),
                                            "screen-%s.png" % utc("%Y%m%dT%H%M%SZ"))
         if kind == "frame":
+            ok = all(b[3] for b in bands)                  # #342: every band's restore read back as saved
             lines = sc.frame_summary(bands, args.dummy, png)
             if hold is not None:
                 lines.append("hold: %d of %d bands held before the halt" % (
                     sum(1 for b in bands if b[4].get("held")), len(bands)))
         else:
+            _, st, out, ok, info = bands[0]                # a region or the probe: its one session
             lines = sc.summary(kind, st, out, ok, region, args.dummy, png)
             lines.append("halt %.2f s" % info.get("halt_s", 0.0))
     except sc.Refused as e:
