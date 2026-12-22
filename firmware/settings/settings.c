@@ -535,7 +535,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 178, 10, ST_NUM, 0, A, 1, 0, 200, 1, "Voltmeter cal.", "", "", NULL, NULL,
       "Adjusts the supply voltage shown. 100 is no correction." },   /* menu-out-fix */
     { 174, 10, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "Freq. translation", "", "", o_iqmode, NULL,
-      "The LO sits 6 or 12 kHz off the receive frequency. AM, FM and CW need it: picking one turns it on at -12 kHz." },   /* menu-out-fix; am-fm-translation */
+      "The LO sits 6 or 12 kHz off the receive frequency. AM, FM and CW turn it on at -12 kHz." },   /* menu-out-fix; am-fm-translation */
     { 9, 10, ST_NUM, ST_F_HIOFF, A, 1, 0, 9, 1, "RX codec gain", "", "auto", NULL, NULL,
       "The audio codec's receive input gain, 0 to 8, or auto." },   /* menu-out-fix */
     { 297, 10, ST_NUM, ST_F_TX, A, 10, 0, 25, 1, "TX start muting", " ms", "", NULL, NULL,
