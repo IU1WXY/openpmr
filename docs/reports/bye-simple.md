@@ -37,44 +37,44 @@ No firmware build and no radio run by this job: the coordinator builds.
 - CAT bytes behind a BYE act in the main loop's pass that decodes the BYE, not at the interrupt:
   one pass later at most, or the next pass when the frame cap (`MW_PASS_FRAMES`) stops the pass.
   The pass time on the radio: not known (not measured). CAT packets after the drain route as master.
-- RAM: one bitmap of 256 bytes, and since review-264b a 16-bit tick per ring slot (4096 bytes,
+- RAM: one bitmap of 256 bytes (since review-264d a second, `closed`), and since review-264b a 16-bit tick per ring slot (4096 bytes,
   replacing 392 of stamps). Whether it fits, and the flash: not known until the coordinator's build.
 
-## Tests (host, on 3eefe079)
-- New `test_usbq` (real decoder, KISS port and usbq): 69 checks, 0 failed; `-DUSBQ_AS_MASTER` (no
-  `usbq_bye`), 19 failed, all "new": BYE then CAT in one packet and in the next; FT-817 PTT ON then
-  OFF in order; BYE, close, reopen, CAT 3 ms later; 400 sessions round the ring. Unchanged both ways:
-  KISS data holding a whole BYE ends nothing; BYE then HELLO claims again; a claimed session keeps
-  every packet. Ticks 1000, 2^31 and 2^32. `make build/test_usbq && ./build/test_usbq`.
-- On 0c610065: test_usbq 98 checks, 0 failed (18 failed on 1493095b's code); the other 7 suites 0 failed.
+## Tests (host)
+- `test_usbq` runs the real usbq, decoder, KISS port and the glue's routing, gate, hand-off, FT-817
+  buffer, `port_closed`, `link_closed`, `usb_pass` and `Pmr171Oproto_UsbLines` (review-264b N5,
+  `test/glue_cut.awk`), at ticks 1000, 2^31 and 2^32: `make build/test_usbq && ./build/test_usbq`.
+- 03cb8fd3: test_usbq 124 checks, 0 failed (with review-264d's fixes taken out, its 8 new checks fail);
+  test_oproto, test_cat, test_rtsrule, test_opports, test_kissport, test_catptt_glue, test_catfreq_glue: 0 failed.
 
-## Review-264 fixes (bye-simple-2, 42922ddc)
-- R1: the drain judges and feeds each packet at its own arrival (`take_stamp`); `r1_stall` failed
-  4 of 75 on 3eefe079's usbq.c. R2: `port_closed` calls `usbq_bye` for a BYE held at the cap.
-  R3a/R3b: the hand-off takes a packet whole or not at all; a gap tells the CAT side. N1 and N2 below change R3 and R1.
+## Review-264 fixes (42922ddc)
+- R1: each packet judged and fed at its own arrival (`take_stamp`). R2: `port_closed` calls `usbq_bye`
+  for a BYE held at the cap. R3a/R3b: a hand-off is whole or none; a gap tells the CAT side.
 
-## Review-264b fixes (bye-simple-3, 0c610065)
-- N1: a CAT packet with no room stays queued and the drain stops for the pass (usbq.c, `cat_wait`,
-  `cat_waits` counts); `Ft817Cat_DropPort` drops only the USB bytes past the last whole 5-byte
-  command from `cat_tail`. Gap marks are taken, and the CAT side told, before the hand-off (not
-  after, as the review put it): the cut must go before the next command lands behind it.
-- N2: a 16-bit tick per start slot (`at_ms`), rebuilt from the newest arrival; exact under 65.5 s behind it.
-- N3: `usbq_settle` clears a mark at `head` as the queue closes, telling the CAT side if the last
-  packet was its. N4: the A5 hand-off needs room in the stock ring for the whole packet.
-- N5 (R3c): test_usbq runs the glue's real routing, gate, link side, hand-off, FT-817 buffer and
-  `port_closed` (`test/glue_cut.awk`); the real oproto link decodes. New: N1 (the unkey waiting;
-  the unkey in one drain with a full buffer), R3b's cut command, N3, N4, N2 (73 packets), R2
-  (a held BYE, then DTR falls). On 1493095b's code 18 of 98 checks failed, every new N case.
+## Review-264b fixes (0c610065)
+- N1: a CAT packet with no room stays queued and the drain stops for the pass (`cat_wait`, `cat_waits`);
+  `Ft817Cat_DropPort` drops only the USB bytes past the last whole 5-byte command. Gap marks are taken,
+  and the CAT side told, before the hand-off: the cut must go before the next command lands behind it.
+- N2: a 16-bit tick per start slot (`at_ms`), exact under 65.5 s behind the newest. N3: `usbq_settle`
+  clears a mark at `head` as the queue closes, telling the CAT side. N4: the A5 hand-off needs room for all of it.
+
+## Review-264d fixes (03cb8fd3)
+- M1: a close without a BYE (DTR moving, `Pmr171Oproto_UsbLines`; the idle close, `usb_pass`) marks
+  the ring at `head` while the queue is open (`usbq_close`, a 256-byte `closed` bitmap); the drain takes
+  it as a BYE there, so what follows goes through the gate fresh. Not `usbq_bye` in `link_closed`: that
+  runs a pass later, so the old session's queued bytes would be judged fresh too (a cut frame's tail could
+  reach FT-817); the mark keeps the close's place. An unplug already resets the queue.
+- M2: `usbq_put` returns -1 when none of a packet fits, counted in `drops`; `Pmr171Cat_UsbReceive` acts
+  on an FT-817 PTT off in it (`usb_dropped`: TX off as the driver's, flags only; not for C3 5A or A5 A5
+  packets). No diag message reports the USB counters (`overflows`, `cat_waits`, `drops`) yet.
 
 ## Limits
-- A port closed without a BYE, then a CAT frame within ms of the reopen: still lost, as on master
-  (the bytes behind a DTR change aren't marked).
+- The idle close marks `head` as it is then: a packet landing between the pass's snapshot and the
+  close drains on the old side. Review-264d's M3 and Low items: not addressed in this round.
 - A lone `A5` packet behind a BYE goes to FT-817, as master's gate does with no session.
-- The cut-command drop assumes 5-byte commands: in clone mode, or with another link's bytes
-  in the cut, what it drops is not the cut alone. A CAT wait holds the USB bytes behind it.
+- The cut-command drop assumes 5-byte commands (clone mode, other links' bytes); a CAT wait holds the USB bytes behind it.
 
-## Radio results (22 Dec 2026, head 727ef9f2)
-- Build and host tests (the coordinator's runner): build ok, the 8 suites pass; with the old `usbq.c` the new tests fail 6 checks.
-- Receive only, nothing keyed (run folder `20261222T001244Z-rx9`, local). R1 126/126, R2 27/27: 0 retries after BYE on R1, R2 and R6 (rx-3 had 19).
-- R6 210/234, 25 failed, not this branch's: 23 are 0x23 reference level (reads 21 minus the set; before #254, which this branch lacks), 2 are 0x24 (#266).
-- Review-264c: no rank 1 or 2 finding.
+## Radio results (22 Dec 2026, head 727ef9f2, before review-264d)
+- Build ok, the 8 suites pass (the coordinator's runner). Receive only (`20261222T001244Z-rx9`, local):
+  R1 126/126, R2 27/27, 0 retries after BYE (rx-3 had 19); R6 210/234, its 25 failures not this branch's
+  (23 are 0x23 reference level, before #254; 2 are 0x24, #266). Review-264c: no rank 1 or 2 finding.
