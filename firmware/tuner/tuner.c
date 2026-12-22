@@ -644,6 +644,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
     if (t->cfg.time_limit_ms < cap) cap = t->cfg.time_limit_ms;
 
     if (in->tripped != TXPR_OK) { t->tripped = in->tripped; end_abort(t, TUN_RES_PROTECT); }
+    else if (in->key_refused) end_abort(t, TUN_RES_UNKEYED);   /* refusal-ends-tune: a refused key-up is never asked again */
     else if (in->ptt) end_abort(t, TUN_RES_PTT);
     else if (in->stop_key) end_abort(t, TUN_RES_STOP);
     else if (in->hz && in->hz != t->hz) end_abort(t, TUN_RES_STOP);   /* fix-133-13: moved (dial, BAND, CAT, recall) in a gap: no key-up at the old band's step */

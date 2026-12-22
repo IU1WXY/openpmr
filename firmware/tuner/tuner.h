@@ -36,7 +36,7 @@
  * no row in the band table: step 1, fix-133-10), keyed through the radio's normal key-up (txprotect
  * included); the SWR trip acts only over the board's tune limit (tun_swr_trip_held).  Relays move only unkeyed
  * (tune-power): each new set drops the key, moves, settles, keys again and reads.
- * Any trip, the stop key, PTT, power not the tune's step, the radio leaving TX in
+ * Any trip, a refused key-up (never asked again), the stop key, PTT, power not the tune's step, the radio leaving TX in
  * a reading, the step limit, the time limit (the tune's whole time, relay busy
  * time included) or TOT (its keyed time) ends the tune; it then bypasses unless the best so far is within
  * the accept limit and the end was a limit (steps or time). */
@@ -177,6 +177,7 @@ typedef struct {
     uint32_t      busy_ms;          /* tune-timestop: time passed with relays moving (dt_ms 0 then): the tune's time and keyed time only */
     _Bool         stop_key, ptt;    /* pressed since the last tick */
     _Bool         keyed;            /* the radio is in TX now */
+    _Bool         key_refused;      /* refusal-ends-tune: the glue asked for the key-up and TX didn't come up: ends (TUN_RES_UNKEYED) */
     _Bool         power_is_lowest;  /* the power is the tune's step (tun_tune_step; the lowest without data) */
     txpr_reason_t tripped;          /* txprotect: a trip, its latch, or its key-up refusal */
     uint8_t       tot_s;            /* TOT-TIMER: 40-60, 61 off */

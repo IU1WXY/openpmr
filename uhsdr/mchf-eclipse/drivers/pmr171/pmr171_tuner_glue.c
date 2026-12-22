@@ -40,6 +40,7 @@
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_olivia_glue.h"
 #include "pmr171_aprs_glue.h"
+#include "pmr171_keyer_glue.h"
 #include "pmr171_txswitch_glue.h"
 #include "rfp_board.h"
 #include "softi2c.h"
@@ -171,6 +172,7 @@ static void rly_step(int allowed)
 /* ---- the tune ---------------------------------------------------------------- */
 static tun_t tn;
 static uint8_t inited, tuning, start_req, stop_req, pend_start, auto_pend, last_on = 0xFF, last_band = TUN_NO_BAND;
+static uint8_t key_refused;   /* refusal-ends-tune: the tune's own key-up was refused; the next tick ends the tune */
 static uint8_t saved_level, tune_level, rec_dirty, recall_req;
 static volatile uint8_t rd_new;
 static volatile float rd_fwd, rd_rev;
@@ -485,12 +487,14 @@ static const char *auto_start(uint32_t hz, _Bool lowest)
 }
 
 /* tune-arms-auto (Aram's first condition for auto tune on by default, review of #135): a key-up from CAT,
- * the app's link, a digital mode, the computer's audio, a text sender or the beacon never starts an auto
- * tune; only the operator's own key-up does.  firmware/test/test_tune_glue.c cuts this out. */
+ * the app's link, a digital mode, the computer's audio, a text sender, a voice keyer clip (refusal-ends-tune,
+ * review 2 L3) or the beacon never starts an auto tune; only the operator's own key-up does.  The link and the
+ * Bluetooth mic are held through CatDriver_CatPttActive (pmr171_cat_glue.c).  firmware/test/test_tune_glue.c
+ * cuts this out. */
 static _Bool auto_source_held(void)
 {
     return CatDriver_CatPttActive() || Pmr171CwBeacon_Running() || Pmr171CwText_Busy() || Pmr171Olivia_Keyed()
-           || Pmr171Aprs_Holding() || ts.dmod_mode == DEMOD_DIGI || ts.tx_audio_source == TX_AUDIO_DIG
+           || Pmr171Aprs_Holding() || Pmr171Keyer_Holding() || ts.dmod_mode == DEMOD_DIGI || ts.tx_audio_source == TX_AUDIO_DIG
            || ts.tx_audio_source == TX_AUDIO_DIGIQ
 #ifdef PMR171_CAT
            || Pmr171Oproto_PttActive()
@@ -541,6 +545,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
                 saved_level = ts.tune_power_level;
                 ts.tune_power_level = tune_level = level_for(hz);   /* the band's tune step, never more */
                 tuning = 1;
+                key_refused = 0;
                 wall_ms = 0;
                 end_res = TUN_RES_NONE;
                 change_n++;
@@ -555,6 +560,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             .stop_key = stop_req || rly.failed != TUN_RLY_OK || sweep_running() || wall_ms > tn.cfg.time_limit_ms + 3000u,
             .ptt = ts.ptt_req || CatDriver_CatPttActive() || Board_PttDahLinePressed(),
             .keyed = keyed,
+            .key_refused = key_refused,
             .power_is_lowest = (keyed ? ts.power_level : ts.tune_power_level) == tune_level,
             .tripped = (txpr_reason_t)Pmr171TxProtect_KeyUp(),
             .tot_s = pmr171_tot_timer,
@@ -568,11 +574,15 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             last_swr = tun_swr_x100(rd_fwd, rd_rev);
         stop_req = 0;
         rd_new = 0;
+        key_refused = 0;
         tun_tick(&tn, &in, &o);
         apply(&o);
-        if (o.key && !keyed && rly_quiet())   /* after apply(): never key with relays still to move or settling */
+        if (o.key && !keyed && rly_quiet()) {   /* after apply(): never key with relays still to move or settling */
             ts.tune = RadioManagement_Tune(true);
-        else if (!o.key && keyed)
+            /* refusal-ends-tune (tx-integration-review-2, M1): refused for any reason, the tune ends at the next
+             * tick (TUN_RES_UNKEYED) and never asks again, so it can't key once the refusal's condition clears */
+            key_refused = !(ts.tune && ts.txrx_mode == TRX_MODE_TX);
+        } else if (!o.key && keyed)
             ts.tune = RadioManagement_Tune(false);
         if (tn.state != TUN_TUNING || tn.result != TUN_RES_NONE) {
             end_tune();
