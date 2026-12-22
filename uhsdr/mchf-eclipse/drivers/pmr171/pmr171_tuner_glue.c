@@ -89,7 +89,10 @@ static int put_reg(uint8_t n, uint16_t v)
     return softi2c_write(pmr171_expanders.bus, expander_startup[n].addr7, b, sizeof b) == SOFTI2C_OK;
 }
 
-/* Puts code in group g and latches it; the strobe always ends at rest.  Group 0 goes through the stock's latch
+/* relay-follow (#255 review, 4): latch() writes row 5 past the shadow (put_reg).  Nothing in the firmware reaches
+ * it today (nothing emits TXSW_OP_TUNER), but panelsim's rlystrobeglue scene calls Pmr171Tuner_SourceCode, so it
+ * is guarded, not removed: both rows started and no rest due, and a NACKed strobe write marks the rest due.
+ * Puts code in group g and latches it; the strobe always ends at rest.  Group 0 goes through the stock's latch
  * 0x0805cc00, as its relay writer does (0x0805cd7a): exp 6 bit 12 high before the code (0x0805cc0c) and again
  * after the strobe (0x0805cc5c; keyup-exp-3). */
 static int latch(unsigned g, uint8_t code)
@@ -97,6 +100,8 @@ static int latch(unsigned g, uint8_t code)
     const exp_relay_wiring_t *w = wiring();
     if (!w || g >= w->n_groups)
         return 0;
+    if (!expander_relay_rows(&pmr171_expanders) || pmr171_expanders.rest_due)
+        return 0;   /* relay-follow (4) */
     const exp_relay_group_t *gr = &w->g[g];
     const uint16_t on = gr->sel_end ? gr->sel : 0u;
     if (on && expander_set(&pmr171_expanders, EXP_ROW_LATCH, on, on) != EXP_OK)
@@ -110,6 +115,8 @@ static int latch(unsigned g, uint8_t code)
     for (unsigned w = 0; w < EXP_STROBE_WAIT; w++)
         pmr171_expanders.bus->delay(pmr171_expanders.bus->ctx);
     ok &= put_reg(EXP_ROW_STROBE, rest);
+    if (!ok)   /* relay-follow (4): the strobe may be left low; the shadow holds the rest, which the tick writes */
+        pmr171_expanders.rest_due |= (uint8_t)(1u << EXP_ROW_STROBE);
     if (on)
         ok &= expander_set(&pmr171_expanders, EXP_ROW_LATCH, on, on) == EXP_OK;
     return ok;
