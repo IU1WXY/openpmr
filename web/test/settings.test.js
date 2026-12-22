@@ -138,6 +138,27 @@ test('a version 1 backup finds the table rows its UHSDR items went to (V1)', () 
   assert.deepEqual(missing.map(m => m.item), [0x127]);
 });
 
+test('fix-214-lo-2: a restored value outside the live range is sent clamped and reported as clamped, not missing', () => {
+  const st = new S.Settings();
+  const row = (key, label, min, max, value) =>
+    ({ kind: 1, item: 0x4000 + key, parent: 0xD004, label, value: { item: 0x4000 + key, min, max, value, text: String(value) } });
+  // Tune power in FM: the radio keeps 5 to 30
+  st.items = [{ kind: 0, item: 0xD004, parent: 0, label: 'TX' }, row(700, 'Tune power', 5, 30, 10), row(701, 'Point step', 0, 25, 5),
+    row(702, 'Mic gain', 0, 50, 0)];
+  st.byId = new Map(st.items.map(i => [i.item, i]));
+  const p = st.plan([
+    { item: 0x4000 + 700, label: 'TX / Tune power', value: 0, text: '0' },
+    { item: 0x4000 + 701, label: 'TX / Point step', value: 30, text: '30' },
+    { item: 0x4000 + 702, label: 'TX / Mic gain', value: -3, text: '-3' },
+    { item: 0x4000 + 702, label: 'TX / Mic gain', value: 'loud', text: 'loud' }]);
+  assert.deepEqual(p.changes.map(c => [c.item - 0x4000, c.value, c.clamped]), [[700, 5, '5'], [701, 25, '25']]);
+  assert.deepEqual(p.clamped.map(c => [c.item - 0x4000, c.saved, c.to, c.change]), [[700, '0', '5', true], [701, '30', '25', true], [702, '-3', '0', false]]);
+  assert.deepEqual(p.missing.map(m => m.text), ['loud']);
+  // in range: sent as saved, nothing clamped
+  const q = st.plan([{ item: 0x4000 + 700, label: 'TX / Tune power', value: 20, text: '20' }]);
+  assert.deepEqual([q.changes.map(c => [c.value, c.clamped]), q.clamped.length], [[[20, null]], 0]);
+});
+
 test('CW paces by the radio\'s queue, and clear cancels it', async () => {
   const sent = [];
   const q = new Sender(w => { sent.push(w); return true; });

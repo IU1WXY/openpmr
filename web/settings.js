@@ -203,13 +203,19 @@
       return a ? { ...s, item: 0x4000 + a[0], value: a[1] ? a[1](s.value) : s.value } : s;
     }
     plan(list) {
-      const out = [], missing = [];
+      const out = [], missing = [], clamped = [];
       for (const s0 of list) {
         const s = this.alias(s0), i = this.match(s);
-        if (!i || !valued(i) || !i.value || !(s.value >= i.value.min && s.value <= i.value.max)) { missing.push(s); continue; }
-        if (i.value.value !== s.value) out.push({ item: i.item, label: this.path(i), before: i.value.text, after: s.text, value: s.value, tx: i.tx, restart: i.restart });
+        const n = typeof s.value === 'string' && s.value.trim() !== '' ? Number(s.value) : s.value;
+        if (!i || !valued(i) || !i.value || typeof n !== 'number' || !Number.isFinite(n)) { missing.push(s); continue; }
+        // fix-214-lo-2: a saved value outside the radio's live range (a Tune power of 0 in FM, where the radio keeps
+        // 5 to 30) is sent clamped to that range, as the radio would hold it, and reported as clamped, not as missing
+        const lo = i.value.min, hi = i.value.max, v = n < lo ? lo : n > hi ? hi : n;
+        const to = v === n ? null : i.kind === 1 && i.desc && i.desc.choices && i.desc.choices[v - lo] !== undefined ? i.desc.choices[v - lo] : String(shownValue(i, v, false));
+        if (to !== null) clamped.push({ item: i.item, label: this.path(i), saved: s.text, to, change: i.value.value !== v });
+        if (i.value.value !== v) out.push({ item: i.item, label: this.path(i), before: i.value.text, after: s.text, value: v, clamped: to, tx: i.tx, restart: i.restart });
       }
-      return { changes: out, missing };
+      return { changes: out, missing, clamped };
     }
     // Sets each change; TX-related ones only when withTx. Returns { done, skipped, errors: [{ label, error }] }.
     async restore(session, plan, withTx) {
