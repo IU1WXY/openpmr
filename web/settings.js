@@ -257,14 +257,16 @@
   // pressOnly: keys the app sends as a short press only, never a HOLD, each with why: their long press on the radio
   // can transmit or change TX (the owner, 17 Dec 2026). On the PMR-171, the long press of 1 to 4 starts that A-CALL
   // slot (UK_A_AUTOCALL, firmware/uikeys/uikeys.c), which sends after A-CALL's own TX check; PA's switches the TX lock.
+  // side: the side of the screen a block sits on in the dashboard (face.js sides). captions: the keys that show the
+  // radio's state under their label, by kind (face.js caption): the band, the mode, the filter, the power.
   const PANELS = {
     '6/0': { name: 'PMR-171', pressOnly: {
       1: 'its long press starts A-CALL slot 1, which can transmit', 2: 'its long press starts A-CALL slot 2, which can transmit',
       3: 'its long press starts A-CALL slot 3, which can transmit', 4: 'its long press starts A-CALL slot 4, which can transmit',
-      PA: 'its long press switches the TX lock' }, blocks: [
-      { label: 'Keys left of the screen', rows: [['POWER', 'BAND', 'SPLIT'], ['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['PTT', '0', '.']] },
-      { label: 'Keys right of the screen', rows: [['AF', 'RF', 'RX'], ['MODE', 'UP', 'TUNE'], ['LEFT', 'MENU', 'RIGHT'], ['AB', 'DOWN', 'NR'], ['DSP', 'PA', 'BW']] },
-      { label: 'Tuning knob, beside R/X', knob: true, rows: [['KNOB']] },
+      PA: 'its long press switches the TX lock' }, captions: { BAND: 'band', MODE: 'mode', BW: 'filter', PA: 'power' }, blocks: [
+      { label: 'Keys left of the screen', side: 'left', rows: [['POWER', 'BAND', 'SPLIT'], ['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['PTT', '0', '.']] },
+      { label: 'Keys right of the screen', side: 'right', rows: [['AF', 'RF', 'RX'], ['MODE', 'UP', 'TUNE'], ['LEFT', 'MENU', 'RIGHT'], ['AB', 'DOWN', 'NR'], ['DSP', 'PA', 'BW']] },
+      { label: 'Tuning knob, beside R/X', side: 'right', knob: true, rows: [['KNOB']] },
     ] },
   };
   const KEY_LABELS = { KNOB: 'Knob press', POWER: 'Power', RX: 'R/X', AB: 'A/B', UP: 'Up', DOWN: 'Down', LEFT: 'Left', RIGHT: 'Right' };

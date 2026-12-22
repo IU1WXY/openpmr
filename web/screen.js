@@ -91,6 +91,7 @@
       if (g('sub-split')) g('sub-split').textContent = v.split;
       const st = g('sub-step'), stepText = picked(step) || 'step';
       if (st) { st.innerHTML = 'step <b>' + stepText + '</b>'; st.setAttribute('aria-label', 'Step: ' + stepText); }
+      if (win.pmrCaptions) win.pmrCaptions(v, hz);   // the front panel's captions (settings-ui.js)
       return v;
     }
     // Tune n steps of the digit at place, from the last frequency asked for while the radio's answer is on its way.

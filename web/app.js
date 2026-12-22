@@ -474,10 +474,16 @@
       ui['ptt-why'].textContent = p.reason ? 'Not transmitting: ' + O.PTT_REASONS[p.reason] + (p.txcheck ? ' (' + (O.TX_CHECKS[p.txcheck] || O.TX_CHECKS_MORE[p.txcheck] || 'check ' + p.txcheck) + ').' : '.') : 'Not transmitting.';
     }
   }
-  ui.ptt.addEventListener('pointerdown', e => { if (e.button !== 0) return; if (stopFirst()) { e.preventDefault(); return; } ui.ptt.setPointerCapture(e.pointerId); pressPtt(); e.preventDefault(); });
-  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) ui.ptt.addEventListener(ev, releasePtt);
-  ui.ptt.addEventListener('contextmenu', e => e.preventDefault());
-  ui.ptt.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+  // #ptt and the front panel's PTT key (settings-ui.js, by window.pmrPtt.bind) on the one path: the main button only; a
+  // press while another send is on is its stop; else the pointer is held and pressPtt asks, refused as it refuses.
+  function bindPtt(b) {
+    b.addEventListener('pointerdown', e => { if (e.button !== 0) return; if (stopFirst()) { e.preventDefault(); return; } b.setPointerCapture(e.pointerId); pressPtt(); e.preventDefault(); });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, releasePtt);
+    b.addEventListener('contextmenu', e => e.preventDefault());
+    b.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+  }
+  bindPtt(ui.ptt);
+  window.pmrPtt = { bind: bindPtt };
   window.addEventListener('blur', releasePtt);
   document.addEventListener('visibilitychange', () => { if (document.hidden) releasePtt(); });
 

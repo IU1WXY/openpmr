@@ -7,7 +7,11 @@
   let session = null, settings = null, panel = null, plan = null;
   const control = () => session && session.connected && session.access === O.Access.CONTROL;
   const say = t => { $('set-why').textContent = t; };
-  const pnSay = t => { $('pn-why').textContent = t; };
+  const F = window.PmrFace;
+  // Off a phone the keys are drawn around the screen (#face), on a phone in the Front panel view (#pn-keys)
+  const wide = window.matchMedia ? window.matchMedia('(min-width: 40.0625rem)') : { matches: false, addEventListener() {} };
+  const pnSay = t => { $('pn-why').textContent = t; const f = $('face-why'); if (f) f.textContent = t; };
+  const panelKeys = () => ['pn-keys', 'pn-turn', 'face-l', 'face-r'].flatMap(id => Array.from($(id).querySelectorAll('button')));
   const el = (tag, attrs, text) => { const e = document.createElement(tag); Object.assign(e, attrs || {}); if (text !== undefined) e.textContent = text; return e; };
 
   function enable() {
@@ -15,7 +19,7 @@
     $('set-read').disabled = !(on && session.has(O.Cap.SETTINGS));
     $('set-search').disabled = $('set-backup').disabled = !settings;
     $('set-restore').disabled = !(settings && on);
-    for (const b of document.querySelectorAll('#panel button:not([data-none])')) b.disabled = !keys;
+    for (const b of panelKeys()) if (!b.dataset.none && !b.dataset.ptt) b.disabled = !keys;   // PTT follows #ptt
   }
   function row(i, label) {   // label: the radio page's name for it, the menu's shown on hover
     const tr = el('tr', { className: i.on ? '' : 'dim', title: i.on ? '' : 'Not in use in this mode or band' });
@@ -180,36 +184,78 @@
       pnSay({ press: 'Pressed ', hold: 'Holding ', release: 'Let go of ' }[what] + shown + '.');
     } catch (e) { pnSay('The radio refused ' + shown + ' (' + S.errorText(e) + ').'); }
   }
+  // #ptt's state on the panel's PTT keys: enabled, pressed and on as it is
+  function mirrorPtt(b) {
+    const p = $('ptt');
+    b.disabled = p.disabled; b.setAttribute('aria-pressed', p.getAttribute('aria-pressed') || 'false'); b.classList.toggle('on', p.classList.contains('on'));
+  }
+  if (window.MutationObserver) new MutationObserver(() => panelKeys().filter(b => b.dataset.ptt).forEach(mirrorPtt)).observe($('ptt'), { attributes: true, attributeFilter: ['disabled', 'aria-pressed', 'class'] });
+  // The keys' captions (settings.js PANELS captions, face.js caption) from the status line's values (screen.js)
+  let caps = [], capV = null, capHz = 0;
+  function captions() { const p = S.panelFor(session && session.radio); for (const c of caps) c.node.textContent = F.caption(p, c.name, capV, capHz); }
+  window.pmrCaptions = (v, hz) => { capV = v; capHz = hz; captions(); };
+  function withCaption(b, name, radio) {
+    const p = S.panelFor(radio);
+    if (/^\d$/.test(name)) b.classList.add('pn-digit');
+    if (p && p.captions && p.captions[name]) { const node = el('small', { className: 'pn-cap' }); b.append(node); caps.push({ name, node }); }
+    return b;
+  }
   function keyButton(name, radio) {
+    if (name === 'PTT' && window.pmrPtt) {   // PTT on #ptt's own path (app.js): its refusals, its stop, its release
+      const b = el('button', { type: 'button', className: 'pn-ptt', title: 'PTT: hold to transmit, as Hold to transmit in the bar.' }, S.keyLabel(name));
+      b.dataset.key = name; b.dataset.ptt = '1';
+      window.pmrPtt.bind(b); mirrorPtt(b);
+      return b;
+    }
     if (!S.keyLinked(name)) {   // drawn as on the radio, but the link has no id for it: does nothing
       const b = el('button', { type: 'button', className: 'pn-none', title: S.keyNote(name) }, S.keyLabel(name));
       b.dataset.key = name; b.dataset.none = '1'; b.setAttribute('aria-disabled', 'true');
       b.addEventListener('click', () => pnSay(S.keyNote(name)));
-      return b;
+      return withCaption(b, name, radio);
     }
     const b = el('button', { type: 'button', disabled: true }, S.keyLabel(name));
     b.dataset.key = name;
     const note = S.holdNote(radio, name);
     if (note) b.title = note;
     buttons.bind(b, name, S.keyHolds(radio, name));   // settings.js PanelButtons: press, hold and let go
-    return b;
+    return withCaption(b, name, radio);
+  }
+  // Off a phone, the knob block: a ring to turn (face.js Knob: drag, wheel, keys), its first key as the cap to press
+  function knobBlock(g, radio) {
+    const name = g.rows[0] && g.rows[0][0], cap = name ? keyButton(name, radio) : null;
+    const ring = el('div', { className: 'pn-ring', tabIndex: 0, title: 'Tuning knob: drag around its ring, or up and down over its cap, or use the wheel or the arrow keys, to turn it; tap its cap to press it.' });
+    ring.setAttribute('role', 'spinbutton'); ring.setAttribute('aria-label', 'Tuning knob'); ring.setAttribute('aria-valuetext', 'turns the radio\'s tuning knob');
+    if (cap) ring.append(cap);
+    const knob = new F.Knob((what, n) => (what === 'turn' ? turn(n) : name && S.keyLinked(name) ? key('press', name) : null), deg => ring.style.setProperty('--turn', deg + 'deg'));
+    knob.bind(ring, cap);
+    const why = el('p', { id: 'face-why' }); why.setAttribute('role', 'status'); why.setAttribute('aria-live', 'polite');
+    return [ring, el('p', { className: 'pn-knobcap' }, g.label), why];
   }
   // The keys for this radio's model and variant (settings.js PANELS), each block as on the radio; none, with a line
   // saying so, for one with no table
+  // Off a phone around the screen (face.js sides), on a phone in the Front panel view.
   function drawPanel(radio) {
-    const box = $('pn-keys'), p = S.panelFor(radio);
-    box.textContent = '';
+    const box = $('pn-keys'), p = S.panelFor(radio), face = wide.matches;
+    for (const id of ['pn-keys', 'face-l', 'face-r']) $(id).textContent = '';
+    caps = [];
     $('pn-turn').hidden = !p;
     if (!p) {
-      box.append(el('p', {}, radio ? 'The app has no front panel for this radio (model ' + radio.model + ', board ' + radio.variant + '), so it shows no keys.' : 'Connect to a radio to see its keys.'));
+      const none = radio ? 'The app has no front panel for this radio (model ' + radio.model + ', board ' + radio.variant + '), so it shows no keys.' : 'Connect to a radio to see its keys.';
+      box.append(el('p', {}, none));
+      if (face && radio) $('face-l').append(el('p', { className: 'pn-none-line' }, none));
       return;
     }
-    for (const g of p.blocks) {
+    const block = g => {
       const div = el('div', { className: 'pn-group' + (g.knob ? ' pn-knob' : '') });
       div.setAttribute('role', 'group'); div.setAttribute('aria-label', g.label);
+      if (g.knob && face) { div.append(...knobBlock(g, radio)); return div; }
+      div.style.setProperty('--cols', String(Math.max(...g.rows.map(r => r.length))));
       for (const r of g.rows) { const row = el('div', { className: 'pn-row' }); for (const name of r) row.append(keyButton(name, radio)); div.append(row); }
-      box.append(div);
-    }
+      return div;
+    };
+    if (!face) for (const g of p.blocks) box.append(block(g));
+    else { const s = F.sides(p); for (const g of s.left) $('face-l').append(block(g)); for (const g of s.right) $('face-r').append(block(g)); }
+    captions();
   }
   drawPanel(null);
   const turn = async steps => {
@@ -219,6 +265,8 @@
   $('pn-ccw').addEventListener('click', () => turn(-1));
   $('pn-cw').addEventListener('click', () => turn(1));
   buttons.watch(window, document);
+  // Across 40rem the keys move between the screen's sides and the Front panel view: every key let go first
+  wide.addEventListener('change', () => { buttons.letGoAll(); drawPanel(session && session.radio); enable(); });
 
   window.pmrViews = {
     connected(s) {
