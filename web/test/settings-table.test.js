@@ -9,7 +9,13 @@ const Table = require('../settings-table.js');
 const { DemoRadio } = require('../demo.js');
 
 test('web/settings-table.js is up to date with settings.c (node tools/settings-table.js writes it again)', () => {
-  assert.equal(fs.readFileSync(Gen.OUT, 'utf8'), Gen.build());
+  assert.ok(Gen.upToDate(fs.readFileSync(Gen.OUT, 'utf8')), 'node tools/settings-table.js');
+});
+
+test('the drift check passes on a checkout with CRLF line endings (#77 round 4)', () => {
+  const want = Gen.build();
+  assert.ok(Gen.upToDate(want.replace(/\n/g, '\r\n'), want));
+  assert.ok(!Gen.upToDate(want.replace('Brightness', 'Brightnes'), want), 'a real change still fails it');
 });
 
 test('the demo has every group and row of settings.c, with the radio\'s ids, kinds, flags, labels and ranges', () => {
