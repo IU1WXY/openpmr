@@ -109,7 +109,16 @@ static int mem_has(uint8_t b)
 /* the expanders: a bus that answers */
 static void nodelay(void *c) { (void)c; }
 static const softi2c_bus_t bus = { .delay = nodelay };
-expander_t pmr171_expanders = { .bus = &bus, .started = 1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH };
+/* relays_set: as after a start-up sequence that ran (fix-26-7), so a tune's relays are known */
+expander_t pmr171_expanders = { .bus = &bus, .started = 1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH, .relays_set = 1u };
+/* fix-26-5's wiring row, as a stand-in: three groups, so latch() has a row; the pulse below ignores it */
+static const exp_relay_wiring_t wiring_row = { EXP_PMR171, 0u, 3u, { { 0 } }, NULL, 0u, 0u };
+const exp_relay_wiring_t *expander_relay_wiring(uint8_t model, uint8_t variant)
+{
+    (void)variant;
+    return model == EXP_PMR171 ? &wiring_row : NULL;
+}
+int expander_relays_set(const expander_t *ex) { return ex->relays_set; }
 const expander_init_t expander_startup[EXPANDER_COUNT];
 static uint16_t exp_out[EXPANDER_COUNT];
 expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value)
@@ -119,9 +128,10 @@ expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16
     return EXP_OK;
 }
 uint16_t expander_output(const expander_t *ex, unsigned n) { (void)ex; return exp_out[n]; }
-expander_status_t expander_relay_pulse(expander_t *ex, unsigned g, uint8_t code, void (*wait_ms)(unsigned ms))
+expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t *w, unsigned g, uint8_t code,
+                                       void (*wait_ms)(unsigned ms))
 {
-    (void)ex; (void)g; (void)code; (void)wait_ms;
+    (void)ex; (void)w; (void)g; (void)code; (void)wait_ms;
     return EXP_OK;
 }
 softi2c_status_t softi2c_write(const softi2c_bus_t *b, uint8_t addr7, const uint8_t *data, size_t len)
