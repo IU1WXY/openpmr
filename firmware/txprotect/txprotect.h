@@ -243,7 +243,8 @@ int           txpr_power_fresh(uint8_t *level, uint8_t *done, int steps);
 uint8_t       txpr_level_held(uint8_t level, int steps);
 /* steps-30-fix-3 (#214 review point 3): the TX power level a failed or out-of-range read of the store
  * loads (ui_configuration.c); txpr_level_held makes it step 1 in steps, UHSDR's default level not. */
-#define TXPR_LEVEL_NOT_READ 2u
+#define TXPR_LEVEL_NOT_READ 0xFFu
+#define TXPR_OLD_DEFAULT    2u     /* UHSDR's PA_LEVEL_DEFAULT, not in steps */
 /* The step a level is: 1-30 in steps, 0 not in steps. */
 uint8_t       txpr_step_set(uint8_t level, int steps);
 /* fix-134-1: the level is the step table's step 1; never outside the steps, whose V/UHF power is not known. */

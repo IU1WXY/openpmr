@@ -610,7 +610,9 @@ uint8_t eepromcal_hfp_step(uint8_t step, uint8_t range)
 /* steps-30-fix (L2): the steps by model and variant, first match wins. The PMR-171's A 2 rule (row / 100 x 0.55
  * x step / 25, capped at 0.55) goes on to 30; A 0 and 1 take the row alone and A 3 and up B's columns, which end
  * at the stock's 25. The Q900 (model 0): not known, so at the stock top. The TBR-119: its model id is not known
- * (RFP_SU_MODEL_NOT_KNOWN), so no row: the family's, at the stock top. */
+ * (RFP_SU_MODEL_NOT_KNOWN), so no row: the family's, at the stock top. These are reached by the saved model of
+ * a radio run at its own risk (rfp_board_steps_model, steps-30-fix-3): its tables are the PMR-171's row, model 6,
+ * but its steps are its saved model's, so every saved model but 6 stays at 25. */
 static const eepromcal_steps_t steps_rows[] = {
     { EEPROMCAL_MODEL_PMR171, 2u, EEPROMCAL_POWER_STEPS, EEPROMCAL_STEPS_TOP },
     { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_POWER_STEPS, EEPROMCAL_POWER_STEPS },
@@ -651,8 +653,9 @@ uint8_t eepromcal_hfp_step_v(uint8_t step, uint8_t model, uint8_t range, uint8_t
 
 uint8_t eepromcal_step_in_effect(uint8_t step, uint8_t model, uint8_t range, uint8_t variant, int fm)
 {
-    (void)fm;
-    return eepromcal_hfp_step_v(step, model, range, variant);
+    const uint8_t s = eepromcal_hfp_step_v(step, model, range, variant);
+    const uint8_t top = eepromcal_step_top(model, variant, fm);   /* FM: the stock's top */
+    return s > top ? top : s;
 }
 
 int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t band_index,

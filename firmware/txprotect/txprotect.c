@@ -389,6 +389,8 @@ uint8_t txpr_drive_step(uint8_t old_level)
 
 uint8_t txpr_level_held(uint8_t level, int steps)
 {
+    if (!steps && level == TXPR_LEVEL_NOT_READ)
+        return TXPR_OLD_DEFAULT;               /* steps-30-fix-3: a failed read, UHSDR's levels */
     return (steps && level >= TXPR_POWER_STEPS) ? (uint8_t)(TXPR_POWER_STEPS - 1u) : level;
 }
 
