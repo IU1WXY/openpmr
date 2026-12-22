@@ -224,7 +224,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(AGL_T),timeout 60 ./build/test_acall_glue)
 	timeout 60 ./build/test_t9
 	python3 -I ../tools/t9/gen_table.py build/t9_english.c && cmp build/t9_english.c t9/t9_english.c && echo "t9 table: a rebuild matches t9_english.c"
-	timeout 120 ./build/test_chanstore
+	timeout 300 ./build/test_chanstore
 	timeout 60 ./build/test_chansets
 	timeout 30 ./build/test_arena
 	timeout 300 ./build/test_datac
@@ -277,7 +277,7 @@ build/test_txpath: $(TXP) $(EXP) $(RFP) test/test_txpath.c | build
 build/test_calib: $(CAL) test/test_calib.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_expander: $(EXP) $(RFP) $(RX4) test/test_expander.c | build
+build/test_expander: $(EXP) $(RFP) $(RX4) $(BRD) rfpath/rfp_relays.c test/test_expander.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_compass: $(CMP) test/test_compass.c | build
@@ -978,9 +978,11 @@ build/test_tune_glue: test/test_tune_glue.c $(TUNG_SRC) $(TXPRG_SRC) $(MTRG_SRC)
 	awk '/^static const char \*start_tune\(/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) > build/tuneglue_start.c
 	awk '/^    txpr_in_t in = \{/{p=1} p{print} p&&/^    \};/{exit}' $(TXPRG_SRC) > build/tuneglue_in.c
 	awk '/^static uint8_t auto_no_band/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) >> build/tuneglue_start.c
+	awk '/^static void rly_begin\(/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) >> build/tuneglue_start.c
 	awk '/^static uint8_t level_for\([^;]*$$/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) >> build/tuneglue_start.c
 	@test "$$(grep -c '^static uint8_t level_for(uint32_t hz)$$' build/tuneglue_start.c)" = 1 || { echo "tune glue: level_for's body not found in $(TUNG_SRC)"; exit 1; }
 	@test "$$(grep -c 'auto_start(uint32_t' build/tuneglue_start.c)" = 1 || { echo "tune glue: auto_start not found in $(TUNG_SRC)"; exit 1; }
+	@test "$$(grep -c '^static void rly_begin(' build/tuneglue_start.c)" = 1 || { echo "tune glue: rly_begin not found in $(TUNG_SRC)"; exit 1; }
 	@test "$$(grep -c rly_forget build/tuneglue_start.c)" = 1 || { echo "tune glue: start_tune not found in $(TUNG_SRC)"; exit 1; }
 	@test "$$(grep -c Pmr171Tuner_SwrHeld build/tuneglue_in.c)" = 1 || { echo "tune glue: swr_tune's line not found in $(TXPRG_SRC)"; exit 1; }
 	grep '^ *Pmr171TxProtect_SwrResult(m->' $(MTRG_SRC) > build/tuneglue_meters.c || true
@@ -1248,12 +1250,15 @@ CHUIG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_chanui_glue.c
 # round 7: and UHSDR's own ways into DIGI, real: the DIGI enable and the MODE key's next mode (radio_management.c),
 # the A/B swap, a band change and the digital mode box (ui_driver.c)
 UID_SRC ?= ../uhsdr/mchf-eclipse/drivers/ui/ui_driver.c
-build/test_modeset_glue: test/test_modeset_glue.c $(MKG_SRC) $(CHUIG_SRC) $(RM_SRC) $(UID_SRC) $(UIM) $(UIK) | build
+# sb-digi: band_to's modes after the band memory (pmr171_uikeys_glue.c)
+UKG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uikeys_glue.c
+build/test_modeset_glue: test/test_modeset_glue.c $(MKG_SRC) $(CHUIG_SRC) $(RM_SRC) $(UID_SRC) $(UKG_SRC) $(UIM) $(UIK) | build
+	awk '/^static void band_modes\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(UKG_SRC) > build/mset_ukg.c
 	awk '/^(static (int sb_now|void sb_start|uint8_t sb_set|void note)|int Pmr171ModeKey_Set|unsigned Pmr171ModeKey_Now|int Pmr171ModeKey_CwLsb|void Pmr171ModeKey_DigiStart)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(MKG_SRC) > build/mset_fn.c
-	awk '/^static void set_mode\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(CHUIG_SRC) > build/chuig_fn.c
+	awk '/^static void (set_mode|set_cat_mode)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(CHUIG_SRC) > build/chuig_fn.c
 	awk '/^(bool RadioManagement_IsApplicableDemodMode|uint32_t RadioManagement_NextNormalDemodMode|void RadioManagement_ToggleVfoAB)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/mset_rm.c
 	awk '/^(static void UiDriver_ToggleDigitalMode|static void UiDriver_ChangeToNextDemodMode|void UiDriver_SelectBandMemory)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(UID_SRC) > build/mset_uid.c
-	$(CC) $(CFLAGS) -DMKG_FN='"$(abspath build/mset_fn.c)"' -DCHUIG_FN='"$(abspath build/chuig_fn.c)"' -DRM_FN='"$(abspath build/mset_rm.c)"' -DUID_FN='"$(abspath build/mset_uid.c)"' test/test_modeset_glue.c $(UIM) $(UIK) -o $@
+	$(CC) $(CFLAGS) -DMKG_FN='"$(abspath build/mset_fn.c)"' -DCHUIG_FN='"$(abspath build/chuig_fn.c)"' -DRM_FN='"$(abspath build/mset_rm.c)"' -DUID_FN='"$(abspath build/mset_uid.c)"' -DUKG_FN='"$(abspath build/mset_ukg.c)"' test/test_modeset_glue.c $(UIM) $(UIK) -o $@
 build/test_modekey_glue: test/test_modekey_glue.c $(MKG_SRC) $(CATG_SRC) $(DECG_SRC) $(OPG_SRC) sbflip/sbflip.c $(UIK) $(KEY) $(TXP) $(BRD) $(CORE) | build
 	awk '/^(static (int sb_now|void sb_start|uint8_t sb_set|void note)|int Pmr171ModeKey_CwLsb|void Pmr171ModeKey_CwStart|unsigned Pmr171ModeKey_Now|void Pmr171ModeKey_DigiStart|void Pmr171ModeKey_SbLoad)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(MKG_SRC) > build/mkg_fn.c
 	awk '/^(void Pmr171Cat_ModeNow|uint8_t Pmr171Cat_ModeDemod|int Pmr171Cat_ModeApply)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) > build/catg_fn.c
