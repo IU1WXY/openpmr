@@ -54,7 +54,7 @@ Every protection trip ends an A-CALL run (a refused key-up and the TX timer end 
 | TX off: Crypt can't seal mode | The encryption can't be used in this mode. |
 | TX off: TX switching failed, unkey failed, restart | The radio's switching didn't work. Turn the radio off and on. |
 | TX off: TX IF not known | Your radio's TX value is missing or out of range. |
-| TX off: V/UHF drive not known, FM >28 MHz not known, meter cal not known | A value for this band isn't known yet. |
+| TX off: V/UHF drive not known, FM direct path not known, meter cal not known | A value for this band isn't known yet. |
 | TX off: CW practice | CW practice is on. Key-ups are refused while it is. |
 | NO TX: SETTING (TX off: SWR/timer/watt setting) | One of those settings is out of range. Set it again. |
 | NO TX: PA TEMP, NO TX: BATTERY, NO TX: FREQ (TX off: PA temp unknown, battery unknown, TX frequency unknown) | The reading is missing or out of its range (PA -40 to 125 °C, supply 1.00 to 50.00 V). |
@@ -70,7 +70,7 @@ Gap: the meaning column is written from the message table and the notes beside e
 
 These are merged and come in the next build (built, not seen on a radio unless a line says so): <!-- TX -->
 
-- FM on 10 m from 28 MHz: the power loop stops at each power step's share of the band's level (pull request #36, issue #15), but a key-up still starts at the loop's lowest level, so expect several watts at any step until that is fixed too. <!-- TX -->
+- FM on 6 m, the direct path (from 30 MHz on the PMR-171): the power loop stops at each power step's share of the band's level (pull request #36, issue #15), but from the code a key-up still starts at the loop's lowest level, so expect several watts at any step until that is fixed too. FM on 10 m follows the step on the PMR-171 with pull request #318, which moved the direct path up to 30 MHz; this is tested on a computer, not yet on a radio. <!-- TX -->
 - The Power meter scale no longer lowers the noise floors, so a high scale no longer reads noise as a high SWR, and the watt limit stays at the stock's own factor at any scale (pull request #30). <!-- TX -->
 - High reflected power with no forward power reads as a fault and counts toward the SWR trip (pull request #67). <!-- TX -->
 - No false NO_SWR trip from the time before a key-up (pull request #86). <!-- TX -->
