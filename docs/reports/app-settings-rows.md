@@ -36,7 +36,6 @@ TX checkbox. The demo's TX rows carry the TX flag from `settings.c` (68 rows) an
 ## Tests on b5a61136
 `node --test web/test/`: 304 pass, 0 fail. `node tools/page-load.js`: pass. `node tools/layout-check.js`: pass in 152
 cases, 4 known failures (front panel keys on a phone, review job 5). No firmware build, no radio. No screenshot made.
-
 ## Round 2: A-9, one control per row (brief `app-settings-rows-2.md`)
 - `6f392a30`: `web/settings.js` gains `controlOf(row)` and `change(session, item, raw, how)`, and `wheelGuard`.
   A table list row with its choices gets a select (option value min + index); a number row gets the − and + steps
