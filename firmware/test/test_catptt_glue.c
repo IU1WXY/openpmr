@@ -43,6 +43,7 @@ static uint32_t cat_ptt_at;
 /* cat-tx-idle: the glue's idle state, the clock and the refusal note */
 static volatile uint32_t usb_cat_n;
 static uint32_t idle_n, idle_ms, now_ms;
+static bool idle_was[2], idle_armed[2];
 static inline uint32_t HAL_GetTick(void) { return now_ms; }
 static int idle_notes;
 static txr_reason_t idle_noted;
@@ -158,6 +159,14 @@ static void ft817_queue(enum cat_iface i)
         (void)ft817_put(i, ptt_on[k]);
 }
 
+/* an FT-817 frequency read (03) from link i: a whole command, so the driver's 5-byte framing holds */
+static void ft817_poll(enum cat_iface i)
+{
+    static const uint8_t poll[5] = { 0, 0, 0, 0, 0x03 };
+    for (int k = 0; k < 5; k++)
+        (void)ft817_put(i, poll[k]);
+}
+
 /* what CatDriver_CatPttActive() reads from the two CAT paths */
 static bool cat_keyed(void) { return cat_ptt_active || Ft817Cat_CatPttActive(); }
 
@@ -175,6 +184,7 @@ static void reset(void)
     ts.dmod_mode = 0;
     now_ms = idle_ms = 0;
     idle_n = usb_cat_n;
+    idle_was[0] = idle_was[1] = idle_armed[0] = idle_armed[1] = false;
     idle_notes = 0;
     idle_noted = TXR_NONE;
     cat_usb_service();                      /* connected, nothing keyed */
@@ -649,23 +659,37 @@ int main(void)
     ft817_service();
     CHECK(Ft817Cat_CatPttActive() && tx_off == 1);
 
-    /* 20. cat-tx-idle: a USB FT-817 CAT key-up ends after 30 s with no CAT byte from the PC */
+    /* 20. cat-tx-idle (#328, the owner's option A): a USB FT-817 CAT key-up with no CAT byte after
+     * the command that keyed it stays keyed, the TX timer its end (fldigi sends nothing while
+     * keyed); a byte during the key-up starts the 30 s, and 30 s quiet after it unkeys once, 69 */
     reset();
+    ft817_poll(CAT_IF_USB);                 /* a poll before the key-up starts nothing */
+    ft817_service();
     now_ms = 1000;
     ft817_key(CAT_IF_USB);
-    now_ms = 30999;
+    now_ms = 600000;
     ft817_service();
     CHECK(Ft817Cat_CatPttActive() && tx_off == 0 && idle_notes == 0);
-    now_ms = 31000;
+    ft817_poll(CAT_IF_USB);                 /* a poll during the key-up */
+    ft817_service();
+    now_ms = 629999;
+    ft817_service();
+    CHECK(Ft817Cat_CatPttActive() && tx_off == 0 && idle_notes == 0);
+    now_ms = 630000;
     ft817_service();
     CHECK(!Ft817Cat_CatPttActive() && tx_off == 1 && idle_notes == 1 && idle_noted == TXR_CAT_IDLE);
-    now_ms = 90000;
+    now_ms = 690000;
     ft817_service();
     CHECK(tx_off == 1 && idle_notes == 1);   /* once */
-    ft817_key(CAT_IF_USB);                  /* the program keys again: a new 30 s */
-    now_ms = 119999;
+    ft817_key(CAT_IF_USB);                  /* the program keys again: no byte since, no 30 s */
+    now_ms = 900000;
     ft817_service();
-    CHECK(Ft817Cat_CatPttActive() && tx_off == 1);
+    CHECK(Ft817Cat_CatPttActive() && tx_off == 1 && idle_notes == 1);
+    ft817_poll(CAT_IF_USB);                 /* a poll during the new key-up: its own 30 s */
+    ft817_service();
+    now_ms = 930000;
+    ft817_service();
+    CHECK(!Ft817Cat_CatPttActive() && tx_off == 2 && idle_notes == 2);
     /* 20b. any CAT byte restarts the 30 s: an FT-817 poll, a lone byte, a byte for our CAT */
     reset();
     ft817_key(CAT_IF_USB);
@@ -692,34 +716,52 @@ int main(void)
     /* 20c. bytes on another link don't hold a USB key-up */
     reset();
     ft817_key(CAT_IF_USB);
+    now_ms = 5000;
+    (void)ft817_put(CAT_IF_USB, 0x00);
+    ft817_service();
     now_ms = 20000;
     (void)ft817_put(CAT_IF_RS232, 0x00);
     ft817_service();
-    now_ms = 30000;
+    now_ms = 34999;
+    ft817_service();
+    CHECK(Ft817Cat_CatPttActive() && tx_off == 0);
+    now_ms = 35000;
     ft817_service();
     CHECK(!Ft817Cat_CatPttActive() && tx_off == 1 && idle_notes == 1);
-    /* 20d. other key-ups untouched: the FT-817 command set on RS-232 or Bluetooth, the virtual RTS
-     * PTT's, our CAT's on USB; the app's and the radio's PTT are no CAT path the rule reads */
+    /* 20d. other key-ups untouched, a USB byte during them or not: the FT-817 command set and our
+     * CAT on RS-232 or Bluetooth, the virtual RTS PTT's; the app's and the radio's PTT are no CAT
+     * path the rule reads */
     static const enum cat_iface other[2] = { CAT_IF_RS232, CAT_IF_BT };
     for (int k = 0; k < 2; k++) {
         reset();
         ft817_key(other[k]);
+        now_ms = 1000;
+        (void)ft817_put(CAT_IF_USB, 0x00);
+        ft817_service();
         now_ms = 600000;
         ft817_service();
         CHECK(Ft817Cat_CatPttActive() && tx_off == 0 && idle_notes == 0);
+        reset();
+        cat_key(other[k]);
+        ft817_service();
+        now_ms = 1000;
+        usb_bytes("\xA5", 1);
+        cat_usb_service();
+        ft817_service();
+        now_ms = 600000;
+        cat_usb_service();
+        ft817_service();
+        CHECK(cat_ptt_active && tx_off == 0 && idle_notes == 0);
     }
     reset();
     rts_keyed = true;
     ft817_key(CAT_IF_USB);
+    now_ms = 1000;
+    (void)ft817_put(CAT_IF_USB, 0x00);
+    ft817_service();
     now_ms = 600000;
     ft817_service();
     CHECK(Ft817Cat_CatPttActive() && tx_off == 0 && idle_notes == 0);
-    reset();
-    cat_key(CAT_IF_USB);
-    now_ms = 600000;
-    cat_usb_service();
-    ft817_service();
-    CHECK(cat_ptt_active && tx_off == 0 && idle_notes == 0);
     reset();
     now_ms = 600000;                        /* nothing keyed: nothing to end */
     ft817_service();
@@ -738,6 +780,32 @@ int main(void)
     now_ms = 200000;
     ft817_service();
     CHECK(!Ft817Cat_CatPttActive() && tx_off == 0 && idle_notes == 0);
+    /* 20f. our CAT's key-up on USB (A5 A5 frames, Hamlib's PMR-171 model): the same rule (#328) */
+    reset();
+    usb_bytes("\xA5\xA5", 2);               /* the key-up frame's bytes, counted before it keys */
+    cat_key(CAT_IF_USB);
+    cat_usb_service();
+    ft817_service();
+    now_ms = 600000;                        /* no byte since: the TX timer is its end */
+    cat_usb_service();
+    ft817_service();
+    CHECK(cat_ptt_active && tx_off == 0 && idle_notes == 0);
+    usb_bytes("\xA5", 1);                   /* a byte during the key-up starts the 30 s */
+    cat_usb_service();
+    ft817_service();
+    now_ms = 620000;
+    (void)ft817_put(CAT_IF_USB, 0x00);       /* any CAT byte on USB restarts it */
+    ft817_service();
+    now_ms = 649999;
+    cat_usb_service();
+    ft817_service();
+    CHECK(cat_ptt_active && tx_off == 0 && idle_notes == 0);
+    now_ms = 650000;
+    ft817_service();
+    CHECK(!cat_ptt_active && tx_off == 1 && idle_notes == 1 && idle_noted == TXR_CAT_IDLE);
+    now_ms = 700000;
+    ft817_service();
+    CHECK(tx_off == 1 && idle_notes == 1);   /* once */
 
     (void)rx_buf;
     printf("catptt glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);

@@ -101,12 +101,15 @@ static volatile bool cat_fell;
 static volatile bool usb_dtr;                          /* the last line-state request's DTR */
 static uint32_t cat_ptt_at;                            /* rx_out when our USB key-up was asked */
 
-/* cat-tx-idle: a USB FT-817 CAT key-up ends after 30 s with no CAT byte from the PC, so a program
- * that crashed keyed (Hamlib programs never drop DTR) doesn't hold TX until the TX timer. A program
- * keyed must send something at least every 30 s; the ones that poll while keyed do. */
+/* cat-tx-idle: a USB CAT key-up, the FT-817 command set's or ours (A5 A5 frames), ends after 30 s
+ * with no CAT byte from the PC, so a program that crashed keyed (Hamlib programs never drop DTR)
+ * doesn't hold TX until the TX timer. The 30 s runs only once a CAT byte has come during that
+ * key-up (#328, the owner's option A): a program that polls while keyed must poll at least every
+ * 30 s; one that sends nothing while keyed (fldigi) is ended by the TX timer. */
 #define PMR171_CAT_IDLE_MS 30000u
 static volatile uint32_t usb_cat_n;   /* CAT bytes from the PC on USB (the USB interrupt, or the hand-off masked) */
 static uint32_t idle_n, idle_ms;      /* main loop: usb_cat_n as last seen, and when it last moved */
+static bool idle_was[2], idle_armed[2];   /* per path (FT-817, ours): keyed at the last look; a byte came since */
 #ifdef PMR171_BOARD
 #define CAT_IDLE_NOTE() Pmr171TxRefuse_Note(TXR_CAT_IDLE)   /* the links and the screen are told */
 #else
@@ -1133,20 +1136,36 @@ static void cat_dtr_gone(bool ft817);
  * tagged when its bytes were queued, so a byte on another link, before the pass or after,
  * doesn't move it (cat-ptt-unplug); the driver notes it as it keys (Ft817Cat_TxOnCat), so a
  * PTT-off then a PTT-on from another link in one pass gives the PTT-on's. */
-/* cat-tx-idle, after the driver's pass: the bytes it keyed on were counted before it, so a key-up
- * starts its 30 s then. Not the virtual RTS PTT's key-up (the RTS rule's to end), nor one that came
- * on another link. */
+/* cat-tx-idle, after the driver's pass: the bytes a key-up was asked with were counted before the
+ * look that first sees it, so only a byte counted after that look starts its 30 s. Not the virtual
+ * RTS PTT's key-up (the RTS rule's to end), nor one that came on another link. */
 static void cat_tx_idle(void)
 {
     const uint32_t now = HAL_GetTick(), n = usb_cat_n;
-    if (n != idle_n) {
+    const bool moved = n != idle_n;
+    if (moved) {
         idle_n = n;
         idle_ms = now;
     }
-    if (Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB && !Ft817Cat_KeyRts()
-        && now - idle_ms >= PMR171_CAT_IDLE_MS) {
-        Ft817Cat_DropPtt();                     /* CatDriver_CatEnableTX(false) in cat_driver.c */
-        RadioManagement_Request_TxOff();
+    const bool keyed[2] = {
+        Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB && !Ft817Cat_KeyRts(),
+        cat_ptt_active && cat_ptt_iface == CAT_IF_USB,
+    };
+    for (int k = 0; k < 2; k++) {
+        if (!keyed[k])
+            idle_armed[k] = false;
+        else if (moved && idle_was[k])
+            idle_armed[k] = true;
+        idle_was[k] = keyed[k];
+        if (!idle_armed[k] || now - idle_ms < PMR171_CAT_IDLE_MS)
+            continue;
+        if (k == 0) {
+            Ft817Cat_DropPtt();                 /* CatDriver_CatEnableTX(false) in cat_driver.c */
+            RadioManagement_Request_TxOff();
+        } else {
+            glue_set_ptt(false);
+        }
+        idle_was[k] = idle_armed[k] = false;
         CAT_IDLE_NOTE();
     }
 }
