@@ -45,6 +45,13 @@ Brief: `cat-tx-idle` (22 Dec 2026, the owner's yes to question 74). Branch `cat-
 - Edge: a PTT off then on within one main-loop pass leaves the key-up seen, so its 10 s counts from the first key-up's start.
 - Tests: on the glue before the fix, test_catptt_glue 8 failed (cases 20, 20b, 20c, 20f, 20g, 20h). New cases: F7 reads at 50 ms, 5 s and 9.999 s keep the key-up past 600 s; a poll 10 s in arms it, unkeyed at 120 s after it, not 119.999 s, once, 69; the same for our CAT; the earlier cases moved to 120 s, other links' bytes now 11 s in. After: test_catptt_glue 0 failed, test_usbq 168 checks 0 failed, test_txrefuse, test_catfreq_glue, test_modekey_glue ok, web oproto 23 passed.
 
+## fix-328-4 (review-328-3's findings, 22 Dec 2026; commit 641686172)
+- M2: `Pmr171TxProtect_Unkey` (every protection trip, the TX timer's included) now calls `CatDriver_DropPtt`, as the refusals do. Chosen over a check in `cat_tx_idle` for "CAT's own key-up": the flags stay the one state, and a stale flag did more than feed the rule: it held the trip's latch (`key_req`), so nothing keyed until it dropped. Tests 20e2 (FT-817) and 20e3 (our CAT) in test_catptt_glue, which now runs the protection glue's own unkey (cut by the Makefile): 4 checks fail with 696ca5988's glue.
+- L1: `cat_tx_idle` keeps each path's PTT-on count (`Ft817Cat_KeyAt`, `cat_ptt_at`); a new count, a re-key on the same link included, restarts the 10 s. Test 20e4 fails with 696ca5988's glue.
+- L2: test_usbq's cut takes any `idle_n` state line; its new `idle_grace` cases fail 2 checks with d5cd3feee^'s glue instead of not building.
+- M1: manual 05, protocol.md and test-plan-usb.md say the rule acts only with the TX timer off, as above.
+- Not checked: whether the open protocol's and the Bluetooth mic's PTT flags outlive a trip the same way.
+
 ## Next
 The coordinator merges after #216 and #307. A device check, keyed by FT-817 CAT over USB with the program stopped, is for the owner's test list.
 The firmware build of fix-328-3 and Aram's re-review; then the merges listed under fix-328.
