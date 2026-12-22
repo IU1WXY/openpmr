@@ -38,22 +38,23 @@ Brief `dash-panel` (22 Dec 2026); design `docs/app-dashboard.md` § 2, § 8 job 
   96. Not run on the base (it needs `face.js`). layout-check and web-smoke: Round 3, below.
 
 ## For the next review (not changed here)
-- Space on a focused panel key also reaches the page's Space-is-PTT handler (`app.js` keydown), as in the Front
-  panel view before; on the dashboard more people will focus the keys.
-- Wider than 40rem the Front panel view shows only its heading and line.
-- TUNE stays dashed until it has a KEY id; it then needs the TX checks (design § 2).
+- Wider than 40rem the Front panel view shows only its heading and line. TUNE stays dashed until it has a KEY id.
 
 ## Docs now out of date
 `docs/app-dashboard.md` § 8: the Front panel row and job 3 are done here. Device steps: none.
 
-## Round 3 (brief dash-panel-3, 22 Dec 2026: #285's layout-check and web-smoke failures)
-- 1eb9da27: merged `origin/batch3-web` (#297, 912795f4, 19 commits), six conflicts: kept this branch's FT8, JS8 and
-  `#face` code (the stop's true or false, question 39); `tools/layout-check.js` took #297's two SCREEN lines.
-- 6ccff6fd: 146 "select under 44 px": the page was wrong (`#set-tree select.choice`'s 40 px beat the touch rule), now
-  44 px with touch. web-smoke counts the demo's own list (`DemoRadio.menuList()`, from `web/settings-table.js`: 313),
-  not 68. Panel key: the smoke step was wrong: off a phone the keys are in `#face`, not `#pn-keys`; it takes either.
-- 922eb9d5: the SCREEN check, live after #297, failed 4 cases on 6ccff6fd: at 820x1180 (keys under the screen) the
-  scope was 191 px under a 217 px strip. Rows now scope 3fr, column 2fr; dd1a6af7's 14rem floor overflowed 1366x768
-  at 24 px (8 cases) and is replaced. "393 > 387" at 1280x800: not seen on 6ccff6fd or after; cause not known.
-- Runs on 922eb9d5: layout-check four sizes pass (190 cases), default pass (266); web-smoke all passed; web/test 437/437.
-- Next: the coordinator's merge check on #285 after #297 merges; the owner decides on #81 and #99, which this branch carries.
+## Round 3 (dash-panel-3): #285's layout-check and web-smoke failures
+- 1eb9da27 merged `origin/batch3-web` (#297, 19 commits, six conflicts); 6ccff6fd fixed `#set-tree select.choice` (44 px),
+  web-smoke's counts and panel step; 922eb9d5 the portrait scope (3fr, column 2fr). All passed on 922eb9d5.
+
+## Round 4 (dash-panel-4, 22 Dec 2026): Aram's review of #285 at 330c6d35, fixed in 77f7dab6
+- High: app.js keeps the PTT hold (`pttHeld`); `window.pmrPtt.release` lets go of a panel key's hold, called first in
+  `drawPanel` (every redraw) and in `letGoAll`. The page also lets go when the hold's pointer ends anywhere (pointerup,
+  pointercancel, lostpointercapture on the document), for a key taken out by any path. #ptt's own hold stays (never
+  redrawn). KEY holds: `letGoAll` already ran before both redraws; nothing else clears the keys.
+- Medium: `#pn-keys button`, `#face button`: touch-action, user-select, -webkit-touch-callout none. Not tried on a phone.
+- Lows: 3, turns made while one is on its way add up and go as one (127 a KEY at most); the wheel is still a step an
+  event. 4, a cap drag cancels the cap's hold (`PanelButtons.cancel`). 5, a WeakSet in `PmrTxStop.keys`. 6, docs fixed.
+- face.test.js: 8 new, 7 failed on 330c6d35, all pass. Changed: the `pmrPtt` regex allows `release`; the knob test awaits
+  each wheel and key event (values unchanged). hardware-reference.md went in 77f7dab6 with the code, not on its own.
+- Runs on 77f7dab6: web/test 445/445, web-smoke all passed, layout-check default pass (266). Next: Aram's re-review.
