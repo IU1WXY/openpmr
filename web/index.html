@@ -452,6 +452,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 @media (min-width: 40.0625rem) and (pointer: coarse) {
   .subtabs a, #strip .sheet-btns button { min-height: 44px; }
   .subtabs a { min-width: 44px; justify-content: center; }
+}
 /* dash-ft8: the FT8 and FT4 dashboard (docs/app-dashboard.md § 4, docs/design/app-dashboard/ft8.html), after WSJT-X's
    main window: a radio line, Band activity, RX frequency, Send, and an audio waterfall from 0 to 3000 Hz. Off a phone
    the view takes the whole space under the bar (no strip, no scope column; Menu still shows the side list) and only
@@ -535,6 +536,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   .ft8-in > .ft8-msgs { grid-area: msgs; } .ft8-in > .ft8-pair:nth-of-type(1) { grid-area: pair1; } #ft8-station { grid-area: note1; }
   .ft8-in > .ft8-pair:nth-of-type(2) { grid-area: pair2; } .ft8-in > .ft8-ticks { grid-area: ticks; } .ft8-in > .ft8-acts { grid-area: acts; }
   #ft8-tx { grid-area: tx; } .ft8-in > .ft8-note:last-child { grid-area: note; }
+}
 /* dash-js8: the JS8 dashboard (docs/app-dashboard.md § 4, docs/design/app-dashboard/js8.html, docs/design/js8-tactical.md):
    a radio line, Heard, Traffic with its tabs, Send, and an audio waterfall from 0 to 3000 Hz. Off a phone the view takes
    the whole space under the bar (no strip, no scope column) and only the lists and the Send box scroll, inside their
@@ -623,6 +625,70 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   .js8-in { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "pair quick" "text quick" "go opts" "tx tx" "note note"; }
   .js8-in > .js8-pair { grid-area: pair; } #js8-text { grid-area: text; } .js8-in > .js8-go { grid-area: go; } .js8-in > .js8-quick { grid-area: quick; align-content: start; }
   .js8-in > .js8-opts { grid-area: opts; } #js8-tx { grid-area: tx; } .js8-in > .js8-note:last-child { grid-area: note; }
+}
+/* dash-text: the Text modes dashboard (docs/app-dashboard.md § 4, "Text"): RTTY, PSK, Olivia, Contestia, NBEMS, NavTex,
+   DSC, Hell and APRS on one page with a mode switch. A radio line, the switch, the decoder's state, the mode's pane
+   (today's sections, ids unchanged: the text newest at the foot and its send line; APRS adds the station list), the
+   macros and an audio waterfall from 0 to 3000 Hz. Off a phone the view takes the whole space under the bar and only
+   the text, the lists and the NBEMS form scroll, inside their boxes. Under 40rem it stays one column, as the phone shell. */
+#txt .lab { display: flex; align-items: center; gap: var(--s2); color: var(--muted); font-size: 0.875rem; margin: 0; }
+#txt .lab b { color: var(--ink); font-family: var(--mono); }
+#txt .lab > input { color: var(--ink); min-width: 0; width: 7rem; font-family: var(--mono); text-transform: uppercase; }
+.txt-rline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s1) var(--s3);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.txt-rline.sending { border-color: var(--tx); box-shadow: inset 4px 0 0 var(--tx); }
+.txt-f { font: 600 1.5rem/1 var(--mono); }
+.txt-modes { display: flex; gap: 2px; padding: 0 var(--s2); border-bottom: 1px solid var(--line); overflow-x: auto; }
+.txt-modes button { background: none; color: inherit; border: 0; border-radius: 0; border-bottom: 3px solid transparent; white-space: nowrap; margin: 0; }
+.txt-modes button[aria-selected=true] { border-bottom-color: var(--accent); font-weight: 650; }
+.txt-state { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.txt-state b { color: var(--ink); font-family: var(--mono); font-weight: 600; }
+#txt .txt-pane { display: none; flex-direction: column; gap: var(--s2); min-height: 0; min-width: 0; margin: 0; padding: var(--s2) var(--s3);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+#txt[data-mode=rtty] #kbd, #txt[data-mode=psk] #kbd, #txt[data-mode=olivia] #olivia, #txt[data-mode=contestia] #olivia,
+#txt[data-mode=nbems] #nbems, #txt[data-mode=navtex] #dec, #txt[data-mode=dsc] #dec, #txt[data-mode=hell] #dec, #txt[data-mode=aprs] #dec { display: flex; }
+#txt .txt-pane[hidden] { display: none !important; }
+#txt[data-mode=rtty] #kbd-psk, #txt[data-mode=psk] #kbd-rtty { display: none; }
+#txt .txt-pane p, #txt .txt-pane form, #txt .txt-pane fieldset { margin: 0; }
+#kbd-rtty, #kbd-psk, #olivia-rx, #txt #dec-list { flex: 1 1 0; min-height: 4rem; max-height: none; overflow-y: auto; margin: 0;
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+#txt .dec-rec { display: none; }
+#txt[data-mode=navtex] .dec-rec[data-type=navtex], #txt[data-mode=dsc] .dec-rec[data-type=dsc], #txt[data-mode=dsc] .dec-rec[data-type=dsctext],
+#txt[data-mode=hell] .dec-rec[data-type=hell], #txt[data-mode=aprs] .dec-rec[data-type=packet] { display: block; }
+#txt:not([data-mode=aprs]) .dec-aprs { display: none; }
+#txt #nbems { overflow-y: auto; }
+.txt-macros { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.txt-macros[hidden] { display: none; }
+.txt-mac { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.txt-mac button { margin: 0; }
+.txt-wf { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 7rem; background: var(--paper);
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-height: 0; }
+.txt-wf canvas { width: 100%; height: 100%; min-height: 0; display: block; }
+.txt-scale { display: flex; justify-content: space-between; padding: 2px var(--s3); font: 0.75rem var(--mono); color: var(--muted); border-top: 1px solid var(--line); }
+.txt-mk { position: absolute; top: 0; bottom: 1.4rem; width: 0; border-left: 2px dashed var(--accent); pointer-events: none; }
+.txt-mk[hidden] { display: none; }
+.txt-mk span { position: absolute; top: 2px; left: 4px; font: 0.75rem var(--mono); background: var(--paper); color: var(--accent); padding: 0 2px; }
+@media (min-width: 40.0625rem) {
+  body[data-view="digital/keyboard"] main.shell { grid-template-columns: var(--side-w) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "dash dash" "side col"; }
+  body[data-view="digital/keyboard"] .side { grid-row: auto; }
+  body[data-view="digital/keyboard"] #strip, body[data-view="digital/keyboard"] .scope-col { display: none; }
+  body[data-view="digital/keyboard"] .col { overflow: hidden; padding: var(--s3); }
+  body[data-view="digital/keyboard"] .view[data-view="digital/keyboard"] { height: 100%; padding-top: 0; overflow: hidden; }
+  #txt { display: grid; height: 100%; min-height: 0; gap: var(--s2); grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto clamp(5rem, 14vh, 8rem);
+    grid-template-areas: "rline" "modes" "state" "main" "macros" "wf"; }
+  #txt .txt-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .txt-rline { grid-area: rline; } .txt-modes { grid-area: modes; } .txt-state { grid-area: state; } .txt-macros { grid-area: macros; }
+  .txt-main { grid-area: main; display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; min-width: 0; }
+  .txt-state { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .txt-wf { grid-area: wf; height: auto; }
+  #txt[data-mode=aprs] #dec:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr); gap: var(--s2) var(--s3); }
+  #txt[data-mode=aprs] #dec > .row, #txt[data-mode=aprs] #dec > #dec-why { grid-column: 1 / -1; }
+  #txt[data-mode=aprs] .dec-aprs { display: flex; flex-direction: column; gap: var(--s2); min-height: 0; }
+  #txt[data-mode=aprs] .dec-aprs h3 { margin: 0; font-size: 1rem; }
+  #txt .dec-stations { flex: 1 1 0; min-height: 0; max-height: none; overflow: auto; }
 }
 </style>
 </head>
@@ -982,14 +1048,21 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 </div>
 
 <div class="view" data-view="digital/keyboard" hidden>
-<details id="kbd" open>
-    <summary>RTTY and PSK from the radio's decoders</summary>
-    <h3>RTTY</h3>
+<section id="txt" class="txtd" aria-label="Text modes" data-mode="rtty">
+  <h2 class="txt-title">Text modes</h2>
+  <div class="txt-rline" id="txt-rline" role="group" aria-label="Radio">
+    <span class="txt-f" id="txt-f">-</span>
+    <span class="lab" id="txt-rmode"></span>
+    <span class="lab" id="txt-meter"></span>
+    <span class="lab">Band <b id="txt-band">-</b></span>
+  </div>
+  <div class="txt-modes" id="txt-modes" role="tablist" aria-label="Mode"></div>
+  <p class="txt-state" id="txt-state" role="status" aria-live="polite"></p>
+  <div class="txt-main">
+<section id="kbd" class="txt-pane" aria-label="RTTY and PSK">
     <pre id="kbd-rtty" class="cw-rx" aria-live="polite" aria-label="Decoded RTTY"></pre>
-    <h3>PSK</h3>
     <pre id="kbd-psk" class="cw-rx" aria-live="polite" aria-label="Decoded PSK"></pre>
     <button id="kbd-clear" type="button">Clear text</button>
-    <h3>Send RTTY or PSK</h3>
     <form id="kbd-form" class="cw-send">
       <input id="kbd-text" autocomplete="off" spellcheck="false" maxlength="126" placeholder="Type, then Send" aria-label="Text to send in RTTY or PSK" disabled>
       <button id="kbd-send" class="main" type="submit" disabled>Send</button>
@@ -997,9 +1070,8 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     </form>
     <p>Sent: <span id="kbd-out" class="mono"></span><span id="kbd-pending" class="hint"></span> · Queue: <span id="kbd-queued">empty</span></p>
     <p id="kbd-why" class="hint" role="status" aria-live="polite">Send keys the radio in its RTTY or PSK mode; Queue holds the text until you press Send. Sending needs control.</p>
-  </details>
-<details id="nbems">
-    <summary>NBEMS forms (flmsg's format, sent in PSK)</summary>
+  </section>
+<section id="nbems" class="txt-pane" aria-label="NBEMS forms">
     <p class="hint">Fill a form; the box below shows exactly what goes out, wrapped with its checksum as flmsg and fldigi read it. Send keys the radio in its PSK mode, a piece at a time as its queue takes it. Sending needs control.</p>
     <label>Form <select id="nbems-form"></select></label>
     <label>Your call <input id="nbems-call" autocomplete="off" spellcheck="false" maxlength="12"></label>
@@ -1014,9 +1086,8 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     <p id="nbems-partial" class="hint" aria-live="polite"></p>
     <div id="nbems-got"></div>
     <button id="nbems-clear" type="button">Clear forms</button>
-  </details>
-<section id="olivia" aria-label="Olivia and Contestia" hidden>
-  <h2>Olivia and Contestia</h2>
+  </section>
+<section id="olivia" class="txt-pane" aria-label="Olivia and Contestia" hidden>
   <fieldset id="olivia-ctl" disabled>
     <label>Pair <select id="olivia-pair"></select></label>
     <label>Centre, Hz <input id="olivia-centre" type="number" min="500" max="2500" step="10" value="1500"></label>
@@ -1033,17 +1104,14 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <p>Sent: <span id="olivia-out" class="mono"></span><span id="olivia-pending" class="hint"></span></p>
   <p id="olivia-why" class="hint" role="status" aria-live="polite">Send keys one burst with the text, in the pair and centre above. Sending needs control.</p>
 </section>
-</div>
-
-<div class="view" data-view="digital/decoders" hidden>
-<section id="dec" aria-label="NavTex, DSC and Hell" hidden>
-  <h2>NavTex, DSC, Hell and APRS</h2>
+<section id="dec" class="txt-pane" aria-label="NavTex, DSC and Hell" hidden>
   <div class="row">
     <label>Decoder <select id="dec-mode" disabled><option value="0">Off</option><option value="1">NavTex</option><option value="2">DSC HF</option><option value="3">DSC VHF</option><option value="4">Hell</option><option value="5">APRS</option></select></label>
     <button id="dec-clear">Clear list</button>
   </div>
   <p id="dec-why" role="status" aria-live="polite"></p>
   <div class="dec-list" id="dec-list"></div>
+  <div class="dec-aprs">
   <h3>APRS stations heard</h3>
   <div class="row">
     <label>Your grid <input id="dec-grid" size="8" maxlength="8" placeholder="FN74" autocomplete="off" aria-describedby="dec-grid-why"></label>
@@ -1051,6 +1119,19 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   </div>
   <p id="dec-grid-why" class="hint">With your grid, each station with a position shows its distance and bearing. It stays in this browser; your location is never asked for.</p>
   <div class="dec-stations" id="dec-stations"></div>
+  </div>
+</section>
+  </div>
+  <div class="txt-macros" id="txt-macros" role="group" aria-label="Macros: each fills the send line">
+    <label class="lab">My call <input id="txt-me" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+    <label class="lab">To <input id="txt-call" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+    <span class="txt-mac" id="txt-mac"></span>
+  </div>
+  <section class="txt-wf" aria-label="Audio waterfall, 0 to 3000 Hz">
+    <canvas id="txt-wf"></canvas>
+    <div class="txt-scale" aria-hidden="true"><span>0</span><span>500</span><span>1000</span><span>1500</span><span>2000</span><span>2500</span><span>3000 Hz</span></div>
+    <div class="txt-mk" id="txt-mk" hidden><span>Centre</span></div>
+  </section>
 </section>
 </div>
 
@@ -1480,6 +1561,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="noise-ui.js"></script>
 <script src="olivia.js"></script>
 <script src="olivia-ui.js"></script>
+<script src="text-ui.js"></script>
 <script src="sat.js"></script>
 <script src="sat-ui.js"></script>
 <script src="spots.js"></script>
