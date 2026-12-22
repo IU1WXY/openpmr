@@ -312,6 +312,7 @@ static void glue_set_freq(uint32_t a_hz, uint32_t b_hz)
     if (act) {
         const uint32_t f = act - freq_delta();
         if (f != df.tune_new) {
+            Pmr171ChanUi_FreqMoved(df.tune_new, f);   /* chan-txoff (review-251 F3): no channel's frequency */
             if (ts.flags1 & FLAGS1_CAT_IN_SANDBOX) {
                 sandbox_note();
                 df.tune_new = f;          /* applied by the main loop; the sandbox keeps the band memory out */
@@ -603,6 +604,14 @@ static void glue_vfo_copy(void)
         UiAction_CopyVfoABQuiet();
 }
 
+/* recall-keyed-17 (review-260k R2): 0x1B gets no reply when the swap or A=B would be refused; a select of the VFO in
+ * use does nothing, so is never refused */
+static int glue_vfo_ab_busy(uint8_t d0)
+{
+    if (d0 != 2 && (d0 == 1) == is_vfo_b()) return 0;
+    return Pmr171ChanUi_AbBusy();
+}
+
 /* cat-fill-2: 0x0C d0 0, after the echo: the next main-loop pass saves the store and powers off as the
  * power key's 3 s hold does (UiDriver_PowerDownCleanup(true), Board_HandlePowerDown); RX only, as the key */
 static void glue_power_off(void)
@@ -704,7 +713,9 @@ static int glue_chan_read(uint16_t idx, uint8_t out24[24])
 
 static int glue_chan_write(uint16_t idx, const uint8_t rec[32])
 {
-    return chan_write_wire(idx, rec);
+    const int e = chan_write_wire(idx, rec);
+    if (!e) Pmr171ChanUi_ChanTouched(idx);   /* review-260f 3: the channel applied, from its new record */
+    return e;
 }
 
 static uint8_t glue_fill_status(uint8_t out[27])
@@ -828,7 +839,9 @@ static void glue_set_band(uint8_t b)
 {
     if (b > 13 || ts.txrx_mode == TRX_MODE_TX)
         return;
+    const uint32_t was = df.tune_new;
     UiDriver_SelectBandMemory(get_active_vfo(), b == 0 ? BAND_MODE_160 : (uint8_t)(b - 1));
+    Pmr171ChanUi_FreqMoved(was, df.tune_new);   /* review-251b R2: the CAT band select */
 }
 
 static bool glue_in_tx(void)
@@ -869,6 +882,7 @@ static const struct cat_radio_ops glue_ops = {
     .fill_params = glue_fill_params,
     .fill_meter  = NULL,  /* 0x2D: 0x0B's d22, d23 (the dispatcher) */
     .vfo_copy    = glue_vfo_copy,
+    .vfo_ab_busy = glue_vfo_ab_busy,
     .set_clock   = glue_set_clock,
     .spectrum_read = glue_spectrum_read,
     .chan_summary  = chan_summary_wire,  /* 0x44 */
