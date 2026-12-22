@@ -4,9 +4,10 @@
  * HDLC deframer as it is, and, turned back into a line level (up to
  * polarity, which IL2P's sync search takes either way), to the IL2P
  * receiver. Whichever framing arrives comes out through the one callback as
- * an AX.25 frame without FCS. FX.25 joins here later: its tag search and
- * Reed-Solomon (rs.h) take the same data bits, and a frame it fixes must be
- * dropped when the HDLC deframer also passed it (FX.25 is plain AX.25 inside).
+ * an AX.25 frame without FCS. The FX.25 receiver (fx25.h) takes the same
+ * data bits as the HDLC deframer; FX.25 is plain AX.25 inside, so a frame the
+ * deframer passed while that block was coming in is not passed again (the
+ * deframer always sees the closing flag before the block's parity ends).
  *
  * Transmit: plain AX.25 unless the caller asks for IL2P (a setting, later).
  * Portable C11, no allocation, no hardware.
@@ -16,11 +17,16 @@
 
 #include "ax25.h"
 #include "il2p.h"
+#include "fx25.h"
 
 struct pk_rx {
     struct hdlc_rx hdlc;
     struct il2p_rx il2p;
+    struct fx25_rx fx25;
     uint8_t level;
+    uint16_t seen_len;               /* the frame the deframer passed in this FX.25 block */
+    uint8_t seen[FX25_FRAME_MAX];
+    uint32_t fx25_dups;              /* FX.25 frames not passed: the deframer had them */
 };
 
 void pk_rx_init(struct pk_rx *r);

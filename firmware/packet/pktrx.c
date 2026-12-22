@@ -10,11 +10,34 @@ void pk_rx_init(struct pk_rx *r)
     memset(r, 0, sizeof *r);
     hdlc_rx_init(&r->hdlc);
     il2p_rx_init(&r->il2p);
+    fx25_rx_init(&r->fx25);
+}
+
+struct pk_out { struct pk_rx *r; hdlc_frame_cb cb; void *ctx; };
+
+static void from_hdlc(void *c, const uint8_t *f, size_t n)
+{
+    struct pk_out *o = c;
+    if (fx25_rx_busy(&o->r->fx25) && n <= FX25_FRAME_MAX) {
+        memcpy(o->r->seen, f, n);
+        o->r->seen_len = (uint16_t)n;
+    }
+    o->cb(o->ctx, f, n);
+}
+
+static void from_fx25(void *c, const uint8_t *f, size_t n)
+{
+    struct pk_out *o = c;
+    if (o->r->seen_len == n && memcmp(o->r->seen, f, n) == 0) { o->r->fx25_dups++; return; }
+    o->cb(o->ctx, f, n);
 }
 
 void pk_rx_bit(struct pk_rx *r, int bit, hdlc_frame_cb cb, void *ctx)
 {
-    hdlc_rx_bit(&r->hdlc, bit, cb, ctx);
+    struct pk_out o = { r, cb, ctx };
+    hdlc_rx_bit(&r->hdlc, bit, from_hdlc, &o);
+    fx25_rx_bit(&r->fx25, bit, from_fx25, &o);
+    if (!fx25_rx_busy(&r->fx25)) r->seen_len = 0;
     if (!bit) r->level ^= 1u;                   /* NRZI: a 0 was a change */
     il2p_rx_level(&r->il2p, r->level, cb, ctx);
 }
