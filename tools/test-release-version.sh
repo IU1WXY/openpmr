@@ -10,7 +10,7 @@ S="$T/m/tools/release-version.sh"; H="$T/m/uhsdr/mchf-eclipse/drivers/pmr171/pmr
 pass=0; fail=0; ck() { if [ "$1" = ok ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $2"; fi; }
 # a fixture, not the live changelog and name: no CHANGELOG.md, a name the tests never use
 rm -f "$T/m/CHANGELOG.md"; sed -i 's/^#define PMR171_RELEASE_NAME "[^"]*"$/#define PMR171_RELEASE_NAME "0.0"/' "$H"
-for bad in "1""1.0-" "v1.0-beta1" "1.0-beta1;x" "1.0-beta1-test" "" "1.0-beta1 x"; do
+for bad in "1" "1.0-" "v1.0-beta1" "1.0-beta1;x" "1.0-beta1-test" "" "1.0-beta1 x"; do
   "$S" "$bad" >/dev/null 2>&1 && ck no "bad name accepted: '$bad'" || ck ok; done
 [ ! -e "$T/m/CHANGELOG.md" ] && ! grep -q 'beta1' "$H" && ck ok || ck no "refusals wrote files"
 "$S" 1.0-beta1 >/dev/null 2>&1 && ck ok || ck no "good name refused"
