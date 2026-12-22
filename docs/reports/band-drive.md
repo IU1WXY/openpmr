@@ -1,4 +1,4 @@
-# band-drive: a keyed band change never raises the HF drive
+# band-drive: keyed, a call that keeps or lowers the level never raises the drive; a hot PA holds step 1
 
 Brief: `band-drive` (review-277b, rank 2 and rank 3). Branch `band-drive`, from master 52fe72c9.
 
@@ -63,6 +63,21 @@ None known.
 - Not run (heavy, a merge check was running): `tools/build-uhsdr.sh firmware-pmr171` and panelsim's build
   (`tools/panelsim/mainbuild.py`), both of which compile the changed glue, radio_management.c and stubs.c.
 
+## Round 3: review-281b's rank 3s, Aram's notes on 69f63242 (22 Dec 2026, bee939e8)
+- (a) test_banddrive row 18: unkeyed, the flag up, a level set in RX is the one asked; review-281b's mutant D fails it (line 238).
+- (b) Row 17's comment: a hold ends only at an unkeyed tick, never while keyed.
+- (c) txprotect keeps `hot_idle` (unkeyed, at the step-down's point) and gives `hold_next`; the next key-up's first tick
+  holds from it. The glue's `LevelHeld` is `power_min || hold_next`. SwitchTxRx's key-up call runs before `ts.txrx_mode`
+  turns TX, so SetPowerLevel holds it by `radioManagement_SwitchTxRx_running` too, and `Pmr171TxProtect_HoldStart` keeps
+  the user's level (`ts.power_temp` for a tune's key-up, via the new `Pmr171TxCarrier_TuneKeyingUp`) to give back at the unkey.
+- (d) Checked, no change: the open protocol's STATE answer reads `RadioManagement_PowerStepSet()` from `ts.power_level`,
+  the level in force; CAT 0x08 echoes the request, as the stock does for every level setter, and its status (0x0B)
+  reads `ts.power_level`. Only that echo carries the asked value; changing it would break the stock's reply format.
+- Aram (2): `key_up()` now models the real path (RX during the call, running set); the row was fixed, not removed.
+  Aram (1): a keyed raise of the level, one step or more, gets the fresh factor; the PR's title and body now say so.
+- Tests on bee939e8 (light, under nice): test_banddrive ok, test_txprotect ok (0 failed), test_vupower ok,
+  test_tune_glue 0 failed. On 69f63242's code: test_banddrive fails line 246 (no HoldStart), test_txprotect's new rows
+  fail (lines 587-588); bee939e8 without the running term fails lines 245-246. Glue changes: firmware build only.
+
 ## Next
-The firmware build and panelsim on b9db6961 or later, by the coordinator's queue; the earlier build on 722780ee:
-its result is not known (no log found by review-281).
+The firmware build (`tools/build-uhsdr.sh firmware-pmr171`) and panelsim on bee939e8 or later, by the coordinator's queue.
