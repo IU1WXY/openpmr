@@ -15,10 +15,34 @@ The plan was written against an older `usb-run-2`; `usb-run` at 105c2522 already
 `tools/catsim/hamlib.sh` row `vfo-toggle` (`make -C firmware hamlib`): `G TOGGLE` then `v`; fails if any frame but 0x0B and 0xF0 reaches the harness. By hand on catsim (22 Dec), Hamlib 4.7.2 (stock, 40f63488f) and the patched 5.0.0~git (08f351a5d) both answer "Feature not available" and send no frame. So the driver lists RIG_OP_TOGGLE in its caps with no `vfo_op`: the caps entry is the thing to change, or a `vfo_op` added; which is the driver's owner's choice, not made here.
 
 ## Commits
-(filled in as made)
+- d0e8ff93: `tools/catsim/hamlib.sh` row `vfo-toggle`; `test_gap_rows_cannot_key` in `tools/usbctl/test_usbctl.py` (R10, R12-R19: not TX rows, and without `--tx` the guards refuse CAT 0x00, 0x07 d0 0, 0x21 d0 0/1/2, link PTT 1, TEXT_SEND with text, rigctl `T 1`, `U TUNER` 0/1/2, `G TUNE`; R11 stays a TX row). No runner code changed: `usbctl.py` is 105c2522's.
+- Host runs on d0e8ff93: `pytest -k gap_rows_cannot_key` 9 passed. `make -C firmware hamlib` (stock rigctl 4.7.2 on PATH): 34 passed, 0 failed, 7 answers differ (as before; `vfo-toggle` passes, its answer is rigctl's trace text). The pattern was checked to catch 0x1B, 0x07 and 0x21 frames and pass 0x0B and 0xF0. The whole file and the full host suite: not run (the merge-check queue).
+- Finding, not fixed: `make hamlib` with `~/.local/hamlib-openpmr/bin` first on PATH: 4 passed, 30 failed; after the first row the harness logs no frame at all, so that run's `vfo-toggle` pass proves nothing. Cause not known; the target uses the stock rigctl by default.
 
-## Radio run
-(filled in when the run ends)
+## Radio run (22 Dec 2026, 10:18-10:31 UTC, receive only, nothing keyed)
+Folder `~/Work/pmr171-re/swd/runs/usbctl/20261222T101851Z-gaps/` (`progress.txt`, one `.out` and folder per row). Script and state reader: `~/Work/pmr171-wt/usbctl-gaps-job/rows.sh`, `snapshot.py` (not committed). Runner `usbctl.py` at 105c2522 with `--elf` the sitting-22dec ELF (`~/Work/pmr171-wt/sitting-22dec/build/uhsdr/fw-i40h7-pmr171.elf`, sha256 e88d4c23...); that this ELF is the flashed image was taken from the coordinator's earlier row script, not checked against flash here. Idle before each row (no run.py, rigctl, rigctld or openocd), no merge check, and `t` read 0 after every row.
+
+| Row | rigctl | Result | Values read |
+|---|---|---|---|
+| R10 levels | patched 5.0.0~git 08f351a5d | pass 6/6 | STRENGTH 0, RAWSTR 18, 0x2D d0 18 (no TX bit), RFPOWER_METER 0.0, SWR 0.0, `t` 0, probe txrx 0, three times; `L RFPOWER` 0.05, 0.5, 1.0 read back as steps 1, 12, 25 by STATE and the probe; start step back |
+| R10 levels | stock 4.7.2 40f63488f | FAIL (runner error) | `ValueError: 'error'`: by hand, stock rigctl answers "Invalid parameter" to `l` STRENGTH, RAWSTR, RFPOWER_METER, SWR and RFPOWER: Hamlib 4.7.2's driver reads no levels. The runner should report that as not supported instead of crashing (not changed here) |
+| R15 G TOGGLE | patched | pass | exit 0, "Feature not available", 0x0B VFO A, A and B unchanged |
+| R15 G TOGGLE | stock | pass | the same |
+| R12 CAT gap commands | none (CAT) | pass 94/94 | on 14.074 MHz USB, set for the row (NR needs a USB frequency); restored |
+| R13 band 0x1D | none | pass 16/16 | wires 1-13 and 0, 14, 255; frequency and mode back |
+| R14 span 0x22 | none | pass 8/8 | 0x0B d16 5, 4, 3, 2, 1, 0, then 0, 0 for 6 and 9; code 0 back |
+| R16 spectrum 0x39 | none | pass 5/5 | 512 points (8-28), CRC good, one frame each |
+| R17 menu, SET_STEP | none | pass 6/6 | handset volume back |
+| R18 pushes, TIME_SET | none | pass 8/8 | TUNER_STATE 00 05 ffff 0000 00, HOP_STATE off, CRYPT_STATE off; TIME_SET listen-only ERROR 4, in control no ERROR. TIME_SET is not undone: the radio holds the host's UTC |
+| R19 channels | none | FAIL 3/4 | spare channel 999, cleared after. CHAN_SET tag 0x0C 0x02 (TX off) read back 0x00: the known gap that waits on #251 (chan-txoff) |
+| R11 tuner | not run | | a TX row in the code (above) |
+
+Radio state, before and after (rigctl patched; probe): 7.130 MHz FM, VFO A, `t` 0, probe txrx 0, power step 29, split 0, dial 7130000, dmod 5, both times. Tuner: not known: the patched driver answers `u TUNER` "Feature not available" (no tuner bit on this image), and the probe read no tuner symbol. `l RFPOWER` read alone answers "not set through this driver yet" (the patched driver reports it only after an `L RFPOWER` in the same session). Changed and not put back: the clock (R18 TIME_SET).
+
+Totals: 10 of 12 runs pass; 2 fail (R10 on stock Hamlib: runner parse error; R19: firmware, #251). Nothing keyed; no TX read.
 
 ## Next
-Wait for the radio run (`~/Work/pmr171-wt/usbctl-gaps-job/rows.sh`, pid in `rows.pid`), then `make -C firmware hamlib` and fill in the results.
+- R10: handle "Invalid parameter" from a Hamlib with no levels (a skip naming the Hamlib version), then re-run R10 on the stock rigctl.
+- R11 and `U TUNER` once a K2 run shows a short press never keys, on an image that answers 0xF0.
+- Gap 5: a KEY-hold scan row, if the plan takes it.
+- The patched-Hamlib `make hamlib` failure above: its cause.
