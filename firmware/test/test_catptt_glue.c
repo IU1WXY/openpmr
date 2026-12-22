@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "cat_dispatch.h"
+#include "txrefuse.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -39,6 +40,14 @@ static volatile uint32_t cat_fall_at;
 static volatile bool cat_fell;
 static volatile bool usb_dtr;
 static uint32_t cat_ptt_at;
+/* cat-tx-idle: the glue's idle state, the clock and the refusal note */
+static volatile uint32_t usb_cat_n;
+static uint32_t idle_n, idle_ms, now_ms;
+static inline uint32_t HAL_GetTick(void) { return now_ms; }
+static int idle_notes;
+static txr_reason_t idle_noted;
+#define PMR171_CAT_IDLE_MS 30000u
+#define CAT_IDLE_NOTE() (idle_notes++, idle_noted = TXR_CAT_IDLE)
 
 /* the radio and the FT-817 driver */
 static int tx_on, tx_off, presses;
@@ -164,6 +173,10 @@ static void reset(void)
     usb_dtr = false;
     rts_keyed = false;
     ts.dmod_mode = 0;
+    now_ms = idle_ms = 0;
+    idle_n = usb_cat_n;
+    idle_notes = 0;
+    idle_noted = TXR_NONE;
     cat_usb_service();                      /* connected, nothing keyed */
 }
 
@@ -635,6 +648,96 @@ int main(void)
     ft817_queue(CAT_IF_USB);
     ft817_service();
     CHECK(Ft817Cat_CatPttActive() && tx_off == 1);
+
+    /* 20. cat-tx-idle: a USB FT-817 CAT key-up ends after 30 s with no CAT byte from the PC */
+    reset();
+    now_ms = 1000;
+    ft817_key(CAT_IF_USB);
+    now_ms = 30999;
+    ft817_service();
+    CHECK(Ft817Cat_CatPttActive() && tx_off == 0 && idle_notes == 0);
+    now_ms = 31000;
+    ft817_service();
+    CHECK(!Ft817Cat_CatPttActive() && tx_off == 1 && idle_notes == 1 && idle_noted == TXR_CAT_IDLE);
+    now_ms = 90000;
+    ft817_service();
+    CHECK(tx_off == 1 && idle_notes == 1);   /* once */
+    ft817_key(CAT_IF_USB);                  /* the program keys again: a new 30 s */
+    now_ms = 119999;
+    ft817_service();
+    CHECK(Ft817Cat_CatPttActive() && tx_off == 1);
+    /* 20b. any CAT byte restarts the 30 s: an FT-817 poll, a lone byte, a byte for our CAT */
+    reset();
+    ft817_key(CAT_IF_USB);
+    now_ms = 20000;
+    {
+        static const uint8_t poll[5] = { 0, 0, 0, 0, 0x03 };   /* read the frequency */
+        for (int k = 0; k < 5; k++)
+            (void)ft817_put(CAT_IF_USB, poll[k]);
+    }
+    ft817_service();
+    now_ms = 45000;
+    (void)ft817_put(CAT_IF_USB, 0x00);
+    ft817_service();
+    now_ms = 70000;
+    usb_bytes("\xA5", 1);
+    cat_usb_service();
+    ft817_service();
+    now_ms = 99999;
+    ft817_service();
+    CHECK(Ft817Cat_CatPttActive() && tx_off == 0 && idle_notes == 0);
+    now_ms = 100000;
+    ft817_service();
+    CHECK(!Ft817Cat_CatPttActive() && tx_off == 1 && idle_notes == 1);
+    /* 20c. bytes on another link don't hold a USB key-up */
+    reset();
+    ft817_key(CAT_IF_USB);
+    now_ms = 20000;
+    (void)ft817_put(CAT_IF_RS232, 0x00);
+    ft817_service();
+    now_ms = 30000;
+    ft817_service();
+    CHECK(!Ft817Cat_CatPttActive() && tx_off == 1 && idle_notes == 1);
+    /* 20d. other key-ups untouched: the FT-817 command set on RS-232 or Bluetooth, the virtual RTS
+     * PTT's, our CAT's on USB; the app's and the radio's PTT are no CAT path the rule reads */
+    static const enum cat_iface other[2] = { CAT_IF_RS232, CAT_IF_BT };
+    for (int k = 0; k < 2; k++) {
+        reset();
+        ft817_key(other[k]);
+        now_ms = 600000;
+        ft817_service();
+        CHECK(Ft817Cat_CatPttActive() && tx_off == 0 && idle_notes == 0);
+    }
+    reset();
+    rts_keyed = true;
+    ft817_key(CAT_IF_USB);
+    now_ms = 600000;
+    ft817_service();
+    CHECK(Ft817Cat_CatPttActive() && tx_off == 0 && idle_notes == 0);
+    reset();
+    cat_key(CAT_IF_USB);
+    now_ms = 600000;
+    cat_usb_service();
+    ft817_service();
+    CHECK(cat_ptt_active && tx_off == 0 && idle_notes == 0);
+    reset();
+    now_ms = 600000;                        /* nothing keyed: nothing to end */
+    ft817_service();
+    CHECK(tx_off == 0 && idle_notes == 0);
+    /* 20e. the TX timer still acts: a polling program's key-up ends by the backstop
+     * (CatDriver_DropPtt), and the quiet time after it unkeys nothing more */
+    reset();
+    ft817_key(CAT_IF_USB);
+    for (now_ms = 10000; now_ms <= 50000; now_ms += 10000) {
+        (void)ft817_put(CAT_IF_USB, 0x00);
+        ft817_service();
+    }
+    CHECK(Ft817Cat_CatPttActive() && tx_off == 0);
+    cat_ptt_active = false;                 /* CatDriver_DropPtt */
+    Ft817Cat_DropPtt();
+    now_ms = 200000;
+    ft817_service();
+    CHECK(!Ft817Cat_CatPttActive() && tx_off == 0 && idle_notes == 0);
 
     (void)rx_buf;
     printf("catptt glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);

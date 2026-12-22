@@ -74,6 +74,7 @@ uhsdr_bool Ft817Cat_CatPttActive(void);
 #include "pmr171_bt_glue.h"
 #include "pmr171_nor_glue.h"   /* the SPI NOR, read only */
 #include "pmr171_hop_glue.h"   /* Pmr171Hop_Cat: CAT 0x49 */
+#include "pmr171_txrefuse_glue.h"   /* cat-tx-idle: TXR_CAT_IDLE */
 uhsdr_bool Ft817Cat_Cloning(void);
 #endif
 
@@ -100,6 +101,18 @@ static volatile bool cat_fell;
 static volatile bool usb_dtr;                          /* the last line-state request's DTR */
 static uint32_t cat_ptt_at;                            /* rx_out when our USB key-up was asked */
 
+/* cat-tx-idle: a USB FT-817 CAT key-up ends after 30 s with no CAT byte from the PC, so a program
+ * that crashed keyed (Hamlib programs never drop DTR) doesn't hold TX until the TX timer. A program
+ * keyed must send something at least every 30 s; the ones that poll while keyed do. */
+#define PMR171_CAT_IDLE_MS 30000u
+static volatile uint32_t usb_cat_n;   /* CAT bytes from the PC on USB (the USB interrupt, or the hand-off masked) */
+static uint32_t idle_n, idle_ms;      /* main loop: usb_cat_n as last seen, and when it last moved */
+#ifdef PMR171_BOARD
+#define CAT_IDLE_NOTE() Pmr171TxRefuse_Note(TXR_CAT_IDLE)   /* the links and the screen are told */
+#else
+#define CAT_IDLE_NOTE() ((void)0)
+#endif
+
 /* A PMR-171 frame is open: set by the USB interrupt on an A5 A5 packet, cleared by
  * the main loop once the ring is drained and the parser holds no partial frame
  * (the frame ended, or the parser dropped it).  While it is open every packet goes
@@ -114,6 +127,8 @@ struct pmr171_ft817_link pmr171_ft817_link;
 static int ft817_put(enum cat_iface port, uint8_t c)
 {
     ft817_port = (uint8_t)port;
+    if (port == CAT_IF_USB)
+        usb_cat_n++;                   /* cat-tx-idle */
     return Ft817Cat_AddDataOn(c, (uint8_t)port);
 }
 static uint32_t pmr_last_ms;           /* main loop: when the open frame last grew */
@@ -128,6 +143,7 @@ CatInterfaceState CatDriver_GetInterfaceState(void)
 static int pmr_ring_put(uint8_t c)
 {
     uint32_t next = (rx_head + 1) % PMR171_RX_SIZE;
+    usb_cat_n++;                       /* cat-tx-idle: from the PC, kept or not */
     if (next == rx_tail)
         return 0;
     rx_buf[rx_head] = c;
@@ -1117,12 +1133,31 @@ static void cat_dtr_gone(bool ft817);
  * tagged when its bytes were queued, so a byte on another link, before the pass or after,
  * doesn't move it (cat-ptt-unplug); the driver notes it as it keys (Ft817Cat_TxOnCat), so a
  * PTT-off then a PTT-on from another link in one pass gives the PTT-on's. */
+/* cat-tx-idle, after the driver's pass: the bytes it keyed on were counted before it, so a key-up
+ * starts its 30 s then. Not the virtual RTS PTT's key-up (the RTS rule's to end), nor one that came
+ * on another link. */
+static void cat_tx_idle(void)
+{
+    const uint32_t now = HAL_GetTick(), n = usb_cat_n;
+    if (n != idle_n) {
+        idle_n = n;
+        idle_ms = now;
+    }
+    if (Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB && !Ft817Cat_KeyRts()
+        && now - idle_ms >= PMR171_CAT_IDLE_MS) {
+        Ft817Cat_DropPtt();                     /* CatDriver_CatEnableTX(false) in cat_driver.c */
+        RadioManagement_Request_TxOff();
+        CAT_IDLE_NOTE();
+    }
+}
+
 static void ft817_service(void)
 {
     Ft817Cat_HandleProtocol();
     if (Ft817Cat_CatPttActive())
         ft817_ptt_iface = (enum cat_iface)Ft817Cat_KeyPort();
     cat_dtr_gone(true);
+    cat_tx_idle();
 }
 
 void CatDriver_HandleProtocol(void)
