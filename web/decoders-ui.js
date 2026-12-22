@@ -5,12 +5,10 @@
   const O = window.Oproto, D = window.OprotoDecoders;
   const $ = id => document.getElementById(id);
   const recs = new D.Records(), stations = new D.Stations(), kbd = new D.TextLog(), GRID_KEY = 'aprs-grid';
-  // RTTY and PSK text from the radio's decoders, beside the CW panel's decoded CW; drawn while it's open
+  // RTTY and PSK text from the radio's decoders, beside the CW panel's decoded CW, newest at the foot
   function drawKbd() {
-    if (!$('kbd').open) return;
     for (const [src, id] of [[2, 'kbd-rtty'], [3, 'kbd-psk']]) { const e = $(id); e.textContent = kbd.text[src]; e.scrollTop = e.scrollHeight; }
   }
-  $('kbd').ontoggle = drawKbd;
   $('kbd-clear').onclick = () => { kbd.clear(); drawKbd(); };
   // the RTTY and PSK send box: off with the reason unless connected, in control and the radio in RTTY or PSK
   const tx = new D.TextSend();
@@ -72,8 +70,9 @@
   function draw() {
     const list = $('dec-list');
     list.replaceChildren();
-    for (const r of recs.list) {
+    for (const r of recs.list.slice().reverse()) {   // oldest first: the newest at the foot (the Text dashboard)
       const d = el('div', 'dec-rec');
+      d.setAttribute('data-type', r.type);
       if (r.type === 'navtex') {
         const state = r.done ? (r.complete ? 'complete' : 'ended early') + ', ' + r.chars + ' characters, ' + r.lost + ' lost' : 'receiving';
         d.append(el('h3', '', 'NavTex ' + (r.header || '(no header)') + ' · ' + state), el('pre', '', r.text));
@@ -90,6 +89,7 @@
       list.append(d);
     }
     if (!recs.list.length) list.append(el('p', '', 'Nothing decoded yet.'));
+    list.scrollTop = list.scrollHeight;
   }
   // Mic-E's extras in words: message, speed and course, altitude, the radio
   function micELine(m) {
