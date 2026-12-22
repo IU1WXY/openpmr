@@ -1,5 +1,6 @@
 /* Host test of firmware/mainview: the mockup's numbers and the layout keying. */
 #include "mainview.h"
+#include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
@@ -89,11 +90,15 @@ int main(void)
     CHECK(mv_tuner_rgb(5) == MV_TUN_KEYED && mv_tuner_rgb(5) != MV_FG && mv_rgb565(MV_TUN_KEYED) != mv_rgb565(MV_FG));   /* keyed: the stock's value, never white */
     CHECK(mv_tuner_rgb(0) == 0 && mv_tuner_rgb(6) == 0 && mv_tuner_rgb(1) == MV_TUN_OFF && mv_tuner_rgb(2) == MV_FG
           && mv_tuner_rgb(3) == MV_TUN_MATCHED && mv_tuner_rgb(4) == MV_DIM);   /* the T: off dim, on white, matched green, failed grey */
+    CHECK(!strcmp(mv_tuner_text(0), "T") && !strcmp(mv_tuner_text(1), "AT"));   /* Aram's review of #233, point 6: AT while auto tune is armed */   /* the T: off dim, on white, matched green, failed grey */
     CHECK(mv_rgb565(MV_TUN_OFF) != mv_rgb565(MV_DIM) && mv_rgb565(MV_TUN_OFF) != mv_rgb565(MV_STRIP));
     CHECK(strcmp(mv_fmt_pa(0, 5000, b), "PA L 5 W") == 0 && strcmp(mv_fmt_pa(1, 0, b), "PA H full") == 0);
     CHECK(strcmp(mv_fmt_pa(0, 500, b), "PA L 0.5 W") == 0 && strcmp(mv_fmt_pa(0, 50, b), "PA L 50 mW") == 0);
     CHECK(strcmp(mv_fmt_pa(1, 2500, b), "PA H 2.5 W") == 0 && strcmp(mv_fmt_pa(0, 20000, b), "PA L 20 W") == 0);
     CHECK(strcmp(mv_fmt_pstep(1, 20, 20, b), "PA H 20") == 0 && strcmp(mv_fmt_pstep(0, 1, 1, b), "PA L 1") == 0);   /* power-steps */
+    CHECK(!mv_pstep_red(0, 25) && !mv_pstep_red(1, 25) && !mv_pstep_red(25, 25) && mv_pstep_red(26, 25) && mv_pstep_red(30, 25));   /* steps-30: red above 25 */
+    CHECK(!mv_pstep_red(26, 28) && !mv_pstep_red(28, 28) && mv_pstep_red(29, 28));   /* steps-30-fix: above the board's own stock top */
+    CHECK(strcmp(mv_fmt_pstep(1, 30, 30, b), "PA H 30") == 0 && strcmp(mv_fmt_pstep(1, 25, 30, b), "PA H 25 (30)") == 0);   /* steps-30 */
     CHECK(strcmp(mv_fmt_pstep(0, 10, 15, b), "PA L 10 (15)") == 0 && strcmp(mv_fmt_pstep(0, 7, 0, b), "PA L 7") == 0);
     CHECK(strcmp(mv_fmt_freq(7074000, b), " 7.074.000") == 0);
     CHECK(strcmp(mv_fmt_freq(145500123, b), "145.500.123") == 0);   /* vhf-ui: the 1 Hz digit from 100 MHz up */
@@ -154,6 +159,27 @@ int main(void)
         char t[8];
         CHECK(!strcmp(mv_dbm_text(-73, 0, t), "-73 dBm") && !strcmp(mv_dbm_text(-120, 0, t), "-120dBm"));
         CHECK(!strcmp(mv_dbm_text(-150, 1, t), "-150/Hz") && strlen(mv_dbm_text(-99999, 1, t)) == 7);
+    }
+    {   /* tx-readout: the watts and SWR, always MV_TX_CHARS long */
+        static const struct { float w, s; const char *want; } c[] = {
+            { 16.2f, 1.3f,  "16.2 W SWR 1.3 " }, { 0.0f, NAN,    " 0.0 W SWR --  " }, { 0.01f, 14.0f, " 0.0 W SWR 14  " },
+            { 0.12f, NAN,   " 0.1 W SWR --  " }, { 0.08f, 1.3f,  " 0.1 W SWR 1.3 " }, { 99.9f, 9.94f, "99.9 W SWR 9.9 " },
+            { 99.94f, 9.95f, "99.9 W SWR 10  " }, { 99.96f, 14.0f, " 100 W SWR 14  " }, { 5000.0f, 1e9f, " 999 W SWR 99  " },
+            { INFINITY, INFINITY, " 999 W SWR 99  " }, { 5.0f, NAN, " 5.0 W SWR --  " }, { 5.0f, 0.5f, " 5.0 W SWR --  " },
+            { NAN, 1.3f, "  -- W SWR --  " }, { -1.0f, 1.3f, "  -- W SWR --  " }, { 9.96f, 1.04f, "10.0 W SWR 1.0 " },
+        };
+        char t[16];
+        for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+            mv_tx_text(c[i].w, c[i].s, t);
+            if (strcmp(t, c[i].want) != 0 || strlen(t) != MV_TX_CHARS) { fails++; printf("FAIL mv_tx_text %zu: \"%s\", want \"%s\"\n", i, t, c[i].want); }
+        }
+        for (unsigned i = 0; i <= 999; i++) {   /* every tenth from 0 to 99.9 */
+            char want[16];
+            snprintf(want, sizeof want, "%2u.%u W SWR 1.5 ", i / 10u, i % 10u);
+            CHECK(strcmp(mv_tx_text((float)i / 10.0f, 1.5f, t), want) == 0);
+        }
+        /* it fits its place in the 16 px font (advance 9.625 px): from the step's x to the line's end */
+        CHECK(L->step_x + (MV_TX_CHARS * 154 + 8) / 16 <= L->vfo.x + L->vfo.w);
     }
     printf("%s: %d failed\n", "test_mainview", fails);
     return fails != 0;

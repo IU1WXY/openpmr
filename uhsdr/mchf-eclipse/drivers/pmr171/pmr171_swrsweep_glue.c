@@ -18,6 +18,8 @@
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_swrsweep_glue.h"
 #include "pmr171_tuner_glue.h"
+#include "pmr171_chanui_glue.h"   // review-251b R2: a frequency set names no channel
+#include "pmr171_meters_glue.h"
 
 #ifndef PMR171_RX_ONLY
 static sws_t sw;
@@ -66,6 +68,7 @@ static _Bool select_of(void *ctx, uint32_t hz, txp_sel_t *sel)
 
 const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
 {
+    if (Pmr171ChanUi_Scanning()) return "Stop the scan first";   /* review-260h 6: a scan's stop would retune over a step */
     if (active)
     {
         stop_req = true;
@@ -117,6 +120,7 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
         .ptt = ts.ptt_req || CatDriver_CatPttActive() || Board_PttDahLinePressed(),
         .tx_other = ts.txrx_mode == TRX_MODE_TX && !ts.tune,   /* VOX, a beacon, CAT, a dit: ends the sweep */
         .keyed = keyed,
+        .hold = Pmr171ChanUi_KeyUpWait() != 0,   /* review-260f 5: a channel apply waits: the key-up would be refused */
         /* unkeyed: the level the tune key-up will set */
         .power_is_lowest = (keyed ? ts.power_level : ts.tune_power_level) == RadioManagement_PowerLevelMin(),
         .tripped = (txpr_reason_t)Pmr171TxProtect_KeyUp(),
@@ -124,15 +128,22 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
         .reading = rd_new,
         .fwd_w = rd_fwd,
         .rev_w = rd_rev,
+        /* on the point only once STATE_UPDATE_FREQUENCY has retuned (radio_management.c sets tune_old) */
+        .tuned_hz = df.tune_old == df.tune_new ? (uint32_t)df.tune_old : 0u,
     };
     last_ms = ms;
     stop_req = false;
     rd_new = false;
     sws_out_t o;
     sws_tick(&sw, &in, &o);
+    if (o.restart)
+        Pmr171Meters_PwrRestart();   /* meter-reads: before this pass's read (ui_driver.c: the sweep ticks first) */
     scan = o.swr_scan;
     if (o.freq_hz)
+    {
+        Pmr171ChanUi_FreqMoved(df.tune_new, o.freq_hz);   /* review-251b R2 */
         df.tune_new = o.freq_hz;   /* the policy allowed it (port.check) before it is tuned */
+    }
     if (o.key && !keyed) {
         if (sws_cw_step(&sw, &cw, true, ts.txrx_mode == TRX_MODE_TX) == SWS_CW_SET)
             mode_cw();   /* CW and the key-up in one tick, as the tune's */
@@ -148,6 +159,7 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
         if (sw.stop == SWS_STOP_PTT)
             ts.ptt_req = false;   /* the press that stopped the sweep keys nothing after it */
         ts.tune_power_level = saved_level;
+        Pmr171ChanUi_FreqMoved(df.tune_new, saved_freq);
         df.tune_new = saved_freq;
         active = false;
         if (sws_cw_step(&sw, &cw, false, ts.txrx_mode == TRX_MODE_TX) == SWS_CW_BACK)
