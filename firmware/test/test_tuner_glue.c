@@ -130,6 +130,17 @@ expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16
     return EXP_OK;
 }
 uint16_t expander_output(const expander_t *ex, unsigned n) { (void)ex; return exp_out[n]; }
+/* relay-rest-hf and tune-arms-auto (this branch): the relays' rest, the probe read, the V/UHF path and the senders
+ * auto_source_held asks, so the glue links; the tests here key HF only, with no sender running */
+expander_status_t expander_relay_rest(expander_t *ex) { (void)ex; return EXP_OK; }
+expander_status_t expander_relay_restart(expander_t *ex) { (void)ex; return EXP_OK; }
+expander_status_t expander_read_inputs(expander_t *ex, unsigned n, uint16_t *pins) { (void)ex; (void)n; *pins = 0; return EXP_OK; }
+int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }
+int Pmr171Aprs_Holding(void) { return 0; }
+int Pmr171CwBeacon_Running(void) { return 0; }
+int Pmr171CwText_Busy(void) { return 0; }
+_Bool Pmr171Olivia_Keyed(void) { return 0; }
+int Pmr171Keyer_Holding(void) { return 0; }
 expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t *w, unsigned g, uint8_t code,
                                        void (*wait_ms)(unsigned ms))
 {
