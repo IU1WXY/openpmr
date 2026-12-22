@@ -85,7 +85,7 @@ Rows in the key panels (`firmware/uikeys/uikeys.c`) that had nothing behind them
 - Audio panel, Speaker (on, off): no speaker switch in ours and none found in the stock's AF panel (`docs/stock-firmware.md`, AF › SVOL is the volume).
 - RF panel, Attenuator (0, 10, 20 dB): no attenuator found on the board or in either stock (`docs/reports/keep-audit.md`, preamp and attenuator row).
 - R/X long, "Repeater offset" (Shift, Offset): the stock's R/X long is the RIT and XIT offsets, and the stock works repeaters with split and the tones (`docs/stock-firmware.md`, Repeaters); its channel record holds no shift or offset. The panel is now RIT and XIT.
-- RF long, USB audio "To the laptop": no level behind it in ours (the codec's USB receive audio has no gain setting). "From the laptop" became "USB/line in gain": Settings' Line in gain (id 79), which is the USB TX gain too.
+- RF long, USB audio "To the laptop": no level behind it in ours (the codec's USB receive audio has no gain setting). "From the laptop" became "USB/line in gain": Settings' Line in gain (id 79), the line in jack's gain only: with USB audio or USB I/Q picked the computer's audio level sets TX, and the row shows "set by computer" (usb-gain-fix).
 - SPLIT long, CTCSS: the stock's L-Time (lead-in length) is not added: UHSDR's tone burst is a fixed 1 s, so there is nothing to set. Its L-Voice is the panel's Tone burst (Settings' FM tone burst, id 303). "Squelch by tone" became RX tone, the FM panel's RX tone item (UHSDR's tone detector); whether that detector gates the squelch was not traced in this job.
 
 ## CW decoder rows hidden (decoders-own, 14 Dec 2026)
