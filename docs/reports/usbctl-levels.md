@@ -61,7 +61,17 @@ Fix 91bb36b6 (`tools/usbctl/usbctl.py`, `test_usbctl.py`). Tests, `-k 'not catsi
 - E: T1's tries go through `k2_press` (the gap and its marks, the protections and TX path, the probe's first pass and watch, the unkey on every path); its Hamlib try is one rigctl (`T 1 t T 0`) under `X_RIG_KEY_S`, read by Hamlib `t` instead of CAT 0x0B; T1 now takes `t_keyed`'s limits (FM, --hold 3-5). `test_t1_gap_and_watch_when_the_lock_fails`; T1's two older tests moved to `trig`.
 - F: `k2_press`'s `U TUNER` runs under `X_RIG_KEY_S`. `test_rig_key_and_press_time_limited` (T1 and K2).
 - G: `stop_signals` covers SIGINT. `test_stop_signals_cover_sigint`.
-- Left: H (--tot against the radio's TX timer), I (the probe's 120 s timeout, in run.py), J (T2 cat settles inside the keyed window; fails safe), K, L. `rig_guard` still lets `U TUNER` through without --tx (`test_rig_guard` asserts it); the row gate covers R11 and K2.
+- Left: H-L and the `rig_guard` gap: fixed in round 11.
 - Fake: KRadio's `ident` is now the identify bytes (`OPMR` and layout 1, was `True`), so R11 runs on `krig`.
 - Slips: one call held an empty heredoc (it ran nothing), and one edit used `sed -i` in place of a script file.
-- Next: Aram reviews #215 again; a K2 run on the radio decides whether R11 goes back to receive.
+
+## Round 11: review-keyed-4's H-L and rig_guard (usbctl-keyed-8, 22 Dec 2026)
+Fix 68d27e20 (`tools/usbctl/usbctl.py`, `test_usbctl.py`). Tests, `-k 'not catsim'` under `nice` on 68d27e20: 366 passed, 8 deselected (73832b92: 353 passed). The 13 new tests on 73832b92's usbctl.py: 13 failed. Both runs went beside a running merge check (one test file, not a folder).
+- H: `main` refuses a --tot that is not positive and finite; `pre_key` refuses a --tot under the TX timer it reads (`ctx.tx_timer`); `gap_left` waits the larger of the two after an "on" mark. `test_tot_under_the_tx_timer_refused`, `test_gap_after_an_on_mark_waits_the_larger_timer`.
+- I: `tx_reads` reads the probe under `UNKEY_READ_S`, 6 s (a default chosen here: a symbol read holds a 1 s sleep; its real length on the radio is not known). A read cut off counts as failed: the next round goes out, and no reset without a read showing TX on. Whether openocd outlives the killed run.py is still not known. `test_probe_read_on_the_unkey_path_is_bounded`, `test_unkey_rounds_read_the_probe_bounded`.
+- J: `x_tx_path` runs the CAT settle after its link session, before the watch, so T2's CAT key-up no longer settles inside the keyed window. `test_t2_cat_settles_before_the_key_up`.
+- K: `x_after_hold` checks PA and supply on every pass the unkey loop and the settle loop read; the Stop says the unkey was already sent. `test_passes_after_the_hold_checked_for_pa_and_supply` (CAT and Hamlib; PA and supply).
+- L: `unkey_all` swaps the frames log for `QuietLog` and records through `quiet_rec`: a full disk loses records, never an unkey, round 2 or the reset. `test_full_disk_on_the_unkey_path_sends_every_unkey`.
+- rig_guard: `U TUNER` needs --tx, and so does CAT 0x21 d0 0/1 (`cat_guard`'s `press`, `Cat.press` from --tx, apart from `cat_keys`: K2 and R11 press but never send 0x21 2). `test_level_and_tuner_guards` changed to the new rule: it let `U TUNER 1` through without --tx; it now passes it with --tx. New: `test_tuner_press_needs_tx`.
+- Not known: the bounds of the other steps on the unkey path (the link's HELLO in `unkey_paths`, the port opens); not measured here.
+- Next: Aram reviews #215 again; a K2 run on the radio decides whether R11 goes back to receive; the first radio run with a stop shows how long a probe read on the unkey path takes.
