@@ -9,6 +9,7 @@
 /* Non-zero while a value step 8 needs at hz in the current mode is not known (the
  * txc_refuse_t, or 0x100 with the board variant not read): the key-up is refused. */
 unsigned Pmr171TxCarrier_Refused(uint32_t hz);
+int      Pmr171TxCarrier_PathMoved(uint32_t hz);   /* fix-318-3: keyed, 1 when FM at hz takes the other path (direct or the IF) than the key-up's */
 /* txif-import: 1 when a key-up at hz in the current mode uses the TX IF and the unit's is not loaded or
  * out of range (TXR_TX_IF_UNKNOWN); 0 otherwise. */
 int      Pmr171TxCarrier_IfRefused(uint32_t hz);

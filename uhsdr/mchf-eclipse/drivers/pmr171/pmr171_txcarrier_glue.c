@@ -388,6 +388,11 @@ int Pmr171TxCarrier_InvertSb(void)
     return txc_keyed && txc_inv_sb;
 }
 
+int Pmr171TxCarrier_PathMoved(uint32_t hz)
+{
+    return txc_keyed && hz != txc_key_hz && txc_path_moved(hz);
+}
+
 int Pmr171TxCarrier_MoveRefused(uint32_t hz)
 {
     return txc_keyed && (txc_move_failed || (hz != txc_key_hz && (Pmr171TxCarrier_Refused(hz) != 0u || txc_path_moved(hz))));

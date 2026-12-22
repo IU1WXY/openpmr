@@ -225,4 +225,22 @@ int pwrtab_tx_factor_held(uint8_t model, uint8_t variant, const eepromcal_hfp_t 
  * it (pwrtab_table_dw). 0: no cap. A band not measured still takes the user's step, which the caller holds at
  * AM's step. */
 uint8_t pwrtab_am_hold_step(uint16_t set_dw, uint8_t am_step);
+/* fix-318-3 (review of #318, item 1): 10 m's points (band index PWRTAB_REMEASURE_SLOT) stored before #318 were
+ * measured with FM on the direct path, about 14.5 W at any step; FM there takes the IF path since. One store word
+ * (EEPROM_PMR171_PWRTAB_MARK) holds a one-shot marking: PWRTAB_REMEASURE_DONE once it ran, bit i for that slot's
+ * point i still to be measured again. Marked points are kept, not erased (the point editor shows them, a
+ * re-measure can be compared), but no drive reads them: watts mode runs that band on the step until a point is
+ * saved again. */
+#define PWRTAB_REMEASURE_SLOT 9u
+#define PWRTAB_REMEASURE_DONE 0x8000u
+/* At the store's load: *mark without PWRTAB_REMEASURE_DONE (absent from an earlier build's store: 0) marks each
+ * stored point of the slot and sets it; 1 when *mark changed. With it set, nothing changes (points measured after). */
+int pwrtab_remeasure_mark(const pwrtab_model_t *m, const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint16_t *mark);
+/* 1: the slot's point is marked to be measured again */
+int pwrtab_remeasure(uint16_t mark, uint8_t slot, uint8_t point);
+/* Save point stored the point: its mark is cleared */
+void pwrtab_remeasure_clear(uint16_t *mark, uint8_t slot, uint8_t point);
+/* The table the drive reads: tab with the marked points empty (0xFFFF) */
+void pwrtab_in_use(const pwrtab_model_t *m, const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint16_t mark,
+                   uint16_t out[PWRTAB_ROWS][PWRTAB_POINTS]);
 #endif

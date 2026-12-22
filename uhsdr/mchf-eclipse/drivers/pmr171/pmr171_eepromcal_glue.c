@@ -125,6 +125,34 @@ uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point)
     return &pmr171_pwrtab[r][point];
 }
 
+/* fix-318-3: the store's layout is the PMR-171's, so its rows are the PMR-171 table's */
+static const pwrtab_model_t *pwr_store_model(void)
+{
+    return pwrtab_model(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT);
+}
+
+void Pmr171EepromCal_PwrTabMark(void)
+{
+    (void)pwrtab_remeasure_mark(pwr_store_model(), (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, &pmr171_pwrtab_mark);
+}
+
+int Pmr171EepromCal_PwrPointRemeasure(uint8_t slot, uint8_t point)
+{
+    const uint16_t *p = Pmr171EepromCal_PwrPoint(slot, point);
+    return p != NULL && pwrtab_unpack(*p, NULL, NULL) && pwrtab_remeasure(pmr171_pwrtab_mark, slot, point);
+}
+
+void Pmr171EepromCal_PwrPointSaved(uint8_t slot, uint8_t point)
+{
+    pwrtab_remeasure_clear(&pmr171_pwrtab_mark, slot, point);
+}
+
+/* fix-318-3: the table as the drive reads it, the marked points empty; a copy on the caller's stack */
+static void pwr_in_use(uint16_t out[PWRTAB_ROWS][PWRTAB_POINTS])
+{
+    pwrtab_in_use(pwr_store_model(), (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, pmr171_pwrtab_mark, out);
+}
+
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf)
 {
     /* hf-fix: a board not known on the PMR-171's TX row (the TX switch's row()) is refused, -1 */
@@ -181,9 +209,11 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
     *set_out = set;
     const pwrtab_kind_t kind = tx_kind();
     float f = 0;
+    uint16_t use[PWRTAB_ROWS][PWRTAB_POINTS];   /* fix-318-3: 10 m's marked points not read */
+    pwr_in_use(use);
     /* pwr-hold-20: held to the model's hold (20 W) until a supply current reading exists */
     if (!pmr171_txcal.ok || !pwrtab_tx_factor_held(pmr171_board.model, pmr171_board.a, &pmr171_hfp, pmr171_txcal.range,
-                                                   (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, bi, other, kind,
+                                                   (const uint16_t (*)[PWRTAB_POINTS])use, bi, other, kind,
                                                    set, step, cap, PWRTAB_CURRENT_READ, &f, d))
         return -1;
     if (pf)
@@ -270,8 +300,10 @@ int Pmr171EepromCal_PwrTableBad(uint32_t hz)
         return 0;
     uint8_t other;
     const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
+    uint16_t use[PWRTAB_ROWS][PWRTAB_POINTS];   /* fix-318-3: 10 m's marked points not read */
+    pwr_in_use(use);
     return (int)pwrtab_tx_refused(pmr171_board.model, pmr171_board.a, &pmr171_hfp, pmr171_txcal.range,
-                                  (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, bi, tx_kind(), set,
+                                  (const uint16_t (*)[PWRTAB_POINTS])use, bi, tx_kind(), set,
                                   RadioManagement_PowerStep(), PWRTAB_CURRENT_READ);
 }
 

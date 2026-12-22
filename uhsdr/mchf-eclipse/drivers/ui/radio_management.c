@@ -1121,6 +1121,10 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             {
                 Pmr171TxRefuse_Note(TXR_CHAN_TX_OFF); // review-251b R4: the refusal's reason: 64 to the links, its text on screen
             }
+            else if (off_band && Pmr171TxCarrier_PathMoved(dial_freq))
+            {
+                Pmr171TxRefuse_Note(TXR_FM_PATH_MOVE); // fix-318-3: FM across the direct-FM edge: 67 to the links, its text on screen
+            }
 #ifdef PMR171_CAT
             CatDriver_DropPtt(); // a CAT program's key-up ends too; its next PTT on meets the TX check
             if (txp != TXP_OK)

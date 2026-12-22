@@ -92,6 +92,7 @@ uint8_t pmr171_swr_step; // EEPROM_PMR171_SWR_STEP: the one-time VSWR-THRESHOLD 
 uint8_t pmr171_pwr_steps; // EEPROM_PMR171_PWR_STEPS: the store holds the power as steps (power-steps-2)
 uint16_t pmr171_pwr_w; // EEPROM_PMR171_PWR_W: the power setting in watts, 0.1 W, 0 steps (pwr-watts)
 uint16_t pmr171_pwrtab[PWRTAB_ROWS][PWRTAB_POINTS]; // EEPROM_PMR171_PWRTAB: the power table (pwr-table)
+uint16_t pmr171_pwrtab_mark; // EEPROM_PMR171_PWRTAB_MARK: 10 m's points to be measured again (fix-318-3)
 #if EEPROM_PMR171_PWRTAB + PWRTAB_ROWS * PWRTAB_POINTS > EEPROM_FIRST_UNUSED || PWRTAB_ROWS * PWRTAB_POINTS != 84
 #error "pwr-table: the power table's store ids"
 #endif
@@ -813,6 +814,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 81, &pmr171_pwrtab[13][3], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 82, &pmr171_pwrtab[13][4], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 83, &pmr171_pwrtab[13][5], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB_MARK, &pmr171_pwrtab_mark, 0, 0, 0xffff},   /* fix-318-3: 0 absent (not marked yet) */
     { ConfigEntry_UInt8, EEPROM_PMR171_CW_PRACTICE, &pmr171_cw_practice, 0, 0, 1},
     // the stock's per-band trims and TX level, written once by Pmr171EepromCal_Import
     { ConfigEntry_UInt8 | Calib_Val, EEPROM_PMR171_FWD_TRIM + 0, &pmr171_cal_bands.fwd[0], EEPROMCAL_TRIM_X1, 0, EEPROMCAL_TRIM_MAX},
@@ -1649,6 +1651,8 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
         }
         ts.power_level = txpr_level_held(ts.power_level, steps);   /* tx-review-5 finding 5: a stored 25 is step 1 in steps */
     }
+    // fix-318-3: 10 m's power table points from before #318 (FM there on the direct path) marked once to be measured again
+    Pmr171EepromCal_PwrTabMark();
     // dead-settings-2: a store from before HVOL drove the handset loads it once as 64 (no handset gets louder)
     spkvol_hvol_load(&pmr171_hvol, &pmr171_hvol_mark);
     // KEY-VOLUME: the key beep is on whenever its volume is above 0, as the stock's
