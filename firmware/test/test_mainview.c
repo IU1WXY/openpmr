@@ -94,6 +94,7 @@ int main(void)
     CHECK(strcmp(mv_fmt_pa(0, 500, b), "PA L 0.5 W") == 0 && strcmp(mv_fmt_pa(0, 50, b), "PA L 50 mW") == 0);
     CHECK(strcmp(mv_fmt_pa(1, 2500, b), "PA H 2.5 W") == 0 && strcmp(mv_fmt_pa(0, 20000, b), "PA L 20 W") == 0);
     CHECK(strcmp(mv_fmt_pstep(1, 20, 20, b), "PA H 20") == 0 && strcmp(mv_fmt_pstep(0, 1, 1, b), "PA L 1") == 0);   /* power-steps */
+    CHECK(strcmp(mv_fmt_unmeasured(25, b), "STEP 25, NOT MEASURED") == 0 && strcmp(mv_fmt_unmeasured(1, b), "STEP 1, NOT MEASURED") == 0);   /* pwr-watts Q2 */
     CHECK(!mv_pstep_red(0, 25) && !mv_pstep_red(1, 25) && !mv_pstep_red(25, 25) && mv_pstep_red(26, 25) && mv_pstep_red(30, 25));   /* steps-30: red above 25 */
     CHECK(!mv_pstep_red(26, 28) && !mv_pstep_red(28, 28) && mv_pstep_red(29, 28));   /* steps-30-fix: above the board's own stock top */
     CHECK(strcmp(mv_fmt_pstep(1, 30, 30, b), "PA H 30") == 0 && strcmp(mv_fmt_pstep(1, 25, 30, b), "PA H 25 (30)") == 0);   /* steps-30 */
