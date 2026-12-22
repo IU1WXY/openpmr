@@ -5442,6 +5442,9 @@ static bool UiDriver_SaveConfiguration()
 /* The settings as the power-off save writes them, for a restart that skips it (pmr171_fwupdate_glue.c). */
 void UiDriver_SaveForRestart(void)
 {
+#ifdef PMR171_BOARD
+	Pmr171Tuner_PowerOff();    // a tune in the middle: ended, the user's mode back before the save
+#endif
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
 	Pmr171ChanUi_PowerOff();   // recall-keyed-8: never a channel's settings saved as the VFO's
 #endif
@@ -5470,6 +5473,9 @@ static void UiDriver_PowerDownCleanup(bool saveConfiguration)
 	UiLcdHy28_PrintTextCentered(60,156,240,"Powering off...",Blue2,Black,0);
 	UiLcdHy28_PrintTextCentered(60,168,240,txp,Blue2,Black,0);
 
+#ifdef PMR171_BOARD
+	Pmr171Tuner_PowerOff();    // a tune in the middle: ended, the user's mode back before the save
+#endif
 	if (saveConfiguration)
 	{
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)

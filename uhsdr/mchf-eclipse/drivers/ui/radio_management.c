@@ -20,6 +20,8 @@
 #include "radio_management.h"
 #ifdef PMR171_BOARD
 #include "txprotect.h"
+#include "pmr171_tuner_glue.h"
+#include "pmr171_swrsweep_glue.h"
 #endif
 #ifdef PMR171_RX_ONLY
 #include "pmr171_txpolicy_glue.h"
@@ -1511,13 +1513,21 @@ bool RadioManagement_SwitchTxRx_Possible()
 
 #ifdef PMR171_BOARD
 static volatile uint8_t tx_by; // who asked for the pending key-up (txsw_by_t): a line (tx-review-3 finding 5), CAT (keyup-exp-2), VOX (keyup-exp-3)
+// tune-arms-auto (Aram's review of #233, point 2): the last key-up's tx_by (TUNE for a tune's), latched at the switch
+// to TX and kept past the unkey: the tuner's auto trigger lets only LINE and PADDLE arm an auto tune
+static uint8_t keyup_by = TXSW_BY_OTHER;
+uint8_t RadioManagement_KeyUpBy(void)
+{
+    return keyup_by;
+}
 #endif
 
 #ifdef PMR171_BOARD
 // fix-104-1 (#104 review, point 2): an HF key-up waits while a tuner relay moves or settles, or the TX frequency's
 // match is still to be switched in; the asker's request stays set (RadioManagement_HandlePttOnOff). Past the
 // wait's limit it is refused with its own reason, CAT's PTT dropped as for any refusal. A TUNE press (tune_mode,
-// one call that nothing repeats) is refused at once; the tuner's own key-up (Pmr171Tuner_Busy) asks again itself.
+// one call that nothing repeats) is refused at once; the tuner's own key-up (Pmr171Tuner_Busy) is asked only with
+// its relays quiet, and a refusal ends the tune (refusal-ends-tune).
 // A V/UHF key-up never waits on the HF relays: they are not in its path (the owner, 22 Dec 2026; tun_rly_gate).
 static bool RadioManagement_TunerHoldsKeyUp(bool tune_mode)
 {
@@ -1796,6 +1806,9 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 
         if(txrx_mode_final == TRX_MODE_TX)
         {
+#ifdef PMR171_BOARD
+            keyup_by = tune_mode ? TXSW_BY_TUNE : tx_by; // tune-arms-auto: before the key-up's steps set tx_by back to OTHER
+#endif
 
 
             // We mute the audio BEFORE we activate the PTT.
@@ -2414,6 +2427,12 @@ void RadioManagement_HandlePttOnOff()
     // not when tuning, in this case we are TXing already anyway until tune is being stopped
     if(ts.tune == false)
     {
+#ifdef PMR171_BOARD
+        if (ts.ptt_req && (Pmr171Tuner_CwHeld() || Pmr171SwrSweep_CwHeld()))
+        {
+            ts.ptt_req = false;   // the tune's CW carrier mode is set (till its end puts the user's back): refused, never CW at the user's power
+        }
+#endif
         // we are asked to start TX
         if(ts.ptt_req)
         {
