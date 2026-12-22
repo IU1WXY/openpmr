@@ -37,3 +37,6 @@ Not known, and what settles it: CLK1's destination and the BK4819's reference (a
 
 ## Carry-up (carry-tx-e, 22 Dec 2026)
 - Merge line (batch terms, merge commits): base 3155ab50 (e08c7937), then #66's approved head 145b00eb (f5271341); merges clean on the chain (batches 2-3, 260 277 208 214 66). With the base's fix-130-2 (173, CW offset) six rows are hidden: `ST_ROWS - 6u` in test_menuwalk, `hidden == 6u` in test_settings, 75 beside 173 in the every-model check (also beside #66's ctl-rx label check), and both sections kept in `development/hidden-settings.md`. On f5271341: test_settings 6435533 checks 0 failed, test_menuwalk ok.
+
+## Fix (fix-188-uiapps, 22 Dec 2026)
+- test_uiapps.c:235 still counted five rows on no page; 75 is hidden by `ST_M_NONE` as 173 is, by design, so the test was the side to change: `ST_ROWS - 6u`, 75 named in the message (7ddae2dd). Failed before: test_uiapps 67821 checks, 1 failed (on 4923beb0). On 7ddae2dd: test_uiapps 67821 checks, 0 failed; test_settings 6435533, 0 failed; test_menuwalk ok. No firmware change, so no build.
