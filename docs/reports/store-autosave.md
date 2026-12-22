@@ -15,4 +15,4 @@ Job store-autosave, branch `store-autosave` from origin/master 31aa94b3b. No rad
 - panelsim stubs the two new functions. `test_flash_store` gains `case_count_only`.
 
 ## Tests
-See the commit lines below. Device steps (owed, receive only): 1. Install, and fill the page to under 994 free slots. 2. Change a setting and wait 15 s. 3. `pmr171_autosave[0]` goes up, `[2]` stays the same, and the store holds the new value.
+`test_flash_store` built from d88b5e48c's code (built just before that commit, same files), run beside a merge check (load 12-15): case 28 ("power loss before each step of a transfer", which never turns on the count) hit its 600 s alarm (signal 14), so it timed out and did not fail an assertion. The full result is in the pull request's comment. The firmware build and `test_flash_store` are queued (`fw store-autosave test_flash_store`). Device steps (owed, receive only): 1. Install, and fill the page to under 994 free slots. 2. Change a setting and wait 15 s. 3. `pmr171_autosave[0]` goes up, `[2]` stays the same, and the store holds the new value.
