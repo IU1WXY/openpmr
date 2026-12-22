@@ -21,7 +21,7 @@ What that settles:
 - **1.0 is the core** below; the rest of `docs/coverage.md` comes in 1.x, one finished feature per release. Our own tuner search may be the default once the radio shows it reliable. The SWR trip was seen acting (60 m, SWR 4, 16 Dec).
 - **The phone app and Bluetooth control come after 1.0.** The web app and the Linux and Windows desktop apps are in 1.0.
 - **VHF and UHF TX are in 1.0** (vu-trace, test row 21, then the job that sets the confirm).
-- **No tester gate.** The 2-week window with 5 to 10 testers is dropped; 1.0 is tagged when both maintainers agree (`CONTRIBUTING.md`, a release goes out when both maintainers agree), and the owner's word (`LAUNCH.md`) stays needed for going public. Phase F below stays the way to bring in testers for the first public release, with no required length.
+- **No tester gate and no clean window.** The 2-week window with 5 to 10 testers is dropped, and so is a one-week wait with no new bugs (the owner, 22 Dec 2026: "We won't do the 1 week bug free wait."). 1.0 is tagged after the candidate's tests pass on its exact file and Aram has checked the finished TX work, on the owner's word (`LAUNCH.md`; `CONTRIBUTING.md`: a release goes out when both maintainers agree). Phase F below stays the way to bring in testers for the first public release, with no required length.
 - **A duty-cycle limit and temperature derating are in 1.0** (`pa-derate`, after the heat run). The TX timer today stops a key-up after 40 to 60 s, or is off; its default is 60 s (setting 437). No duty-cycle limit exists yet.
 - **UHSDR parts are rewritten before 1.0 only where a fault was seen on the radio.** The rest of work-plan phase 2 comes after 1.0.
 - **A tuner match memory per part of a band, and a review of how the storage is used**: job `tuner-memory` (brief `docs/briefs/tuner-memory.md`).
@@ -129,7 +129,7 @@ Later betas: updates by cable from the web app (device test 1 decides); Bluetoot
 The owner, 3 Dec 2026: "push daily updates on the github after release until the project is stabilized".
 - Each day with changes: the source pushed and a beta build published, after the merge check and the no-key-up device rows pass on our radio. A TX path change waits for its TX test with the owner there. No update on a day without changes. Every build with its source and SHA-256 (GPLv3).
 - A daily routine, set up at release, does the build, the checks and the notes; testers' bug reports become test rows.
-- Stable: the owner dropped the 2-week gate (16 Dec 2026, "4. No"). 1.0 is tagged when both maintainers agree (`CONTRIBUTING.md`), once the "1.0 stable" list above holds. Then releases go back to `RELEASE.md`'s pace, one per finished feature.
+- Stable: the owner dropped the 2-week gate (16 Dec 2026, "4. No"). No one-week clean window either (the owner, 22 Dec 2026, quoted above). 1.0 is tagged once the "1.0 stable" list above holds, the candidate's tests have passed and Aram has signed off the TX work, on the owner's word (`CONTRIBUTING.md`). Then releases go back to `RELEASE.md`'s pace, one per finished feature.
 
 ## When
 

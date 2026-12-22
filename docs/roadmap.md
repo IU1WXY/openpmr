@@ -130,7 +130,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 
 ## 1.0 public
 
-The first public release is a beta before 1.0, proposed 3 Dec 2026: `docs/release-1-roadmap.md` (its scope, phases and jobs). What 1.0 stable means, with the owner's answers of 16 Dec 2026, is in the same file under "1.0 stable": the core list of `docs/reports/stable-plan.md`; the phone app and Bluetooth control, and the rest of `docs/coverage.md`, come after it, one finished feature per release; no 2-week tester gate; 1.0 is tagged when both maintainers agree (`CONTRIBUTING.md`), after the co-maintainer has checked the finished TX work.
+The first public release is a beta before 1.0, proposed 3 Dec 2026: `docs/release-1-roadmap.md` (its scope, phases and jobs). What 1.0 stable means, with the owner's answers of 16 Dec 2026, is in the same file under "1.0 stable": the core list of `docs/reports/stable-plan.md`; the phone app and Bluetooth control, and the rest of `docs/coverage.md`, come after it, one finished feature per release; no 2-week tester gate and no one-week clean window (the owner, 22 Dec 2026); 1.0 is tagged after the candidate's tests and the co-maintainer's check of the finished TX work, on the owner's word (`CONTRIBUTING.md`).
 
 70. Release checklist (`RELEASE.md`), source with every binary (GPLv3), when both maintainers agree (`CONTRIBUTING.md`).
 
