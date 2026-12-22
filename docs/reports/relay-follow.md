@@ -47,5 +47,10 @@ Branch `relay-follow`, stacked on `relay-rest` at 17f0ee1f (#255's head). Brief:
 - The firmware build (`tools/build-uhsdr.sh firmware-pmr171`) and panelsim, both builds, on 3352dcbc.
 - On a radio: reading rows 5 and 6 at rest (Aram's medium 2 hardware question) is still open.
 
+## Batch merge: #251 (22 Dec 2026)
+
+- Merged #251's approved head 9032e26b (`chan-txoff`) in 42b6fe017, as Aram's batch terms ask: #251 goes first and both gave `txrefuse.c/.h` their code 64. #251 keeps 64 (TXR_CHAN_TX_OFF); TXR_TUNER_PINS moves to 65, after it in the enum, in test_txrefuse and in `docs/protocol.md`'s table.
+- On 42b6fe017: test_txrefuse, test_txprotect, test_expander (relay check), test_pttwait, test_tune_glue, test_txmove ok; test_keygate_glue 28 checks, test_txrefuse_glue 47, test_swrsweep 306, test_txchain 117 pairs: 0 failed.
+
 ## Next
 Coordinator: the firmware build and panelsim on 3352dcbc, then Aram's re-review of #283.
