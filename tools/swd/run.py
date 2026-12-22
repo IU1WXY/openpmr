@@ -410,7 +410,22 @@ def load_screen():
         "pmr171_screen", os.path.join(os.path.dirname(os.path.abspath(__file__)), "screen.py"))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
+    m.PASS_FDS = RL.fds()           # its openocd holds the radio's lock too
     return m
+
+
+def load_radiolock():
+    """tools/radiolock.py: the one lock every program that talks to the radio holds."""
+    if "openpmr_radiolock" not in sys.modules:
+        spec = importlib.util.spec_from_file_location("openpmr_radiolock", os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "radiolock.py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        sys.modules["openpmr_radiolock"] = m
+    return sys.modules["openpmr_radiolock"]
+
+
+RL = load_radiolock()
 
 
 def screen_row(args, rec, tmp):
@@ -888,7 +903,7 @@ def openocd(cmds, timeout, rec, title):
         argv += ["-c", c]
     try:
         p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, text=True, timeout=timeout)
+                           stderr=subprocess.STDOUT, text=True, timeout=timeout, pass_fds=RL.fds())
     except subprocess.TimeoutExpired as e:
         out = e.output or ""
         out = out if isinstance(out, str) else out.decode()
@@ -2590,7 +2605,7 @@ def openocd_poll(cmds, timeout, rec, title, press):
     for c in cmds:
         argv += ["-c", c]
     p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, text=True)
+                         stderr=subprocess.STDOUT, text=True, pass_fds=RL.fds())
     killed = []
     timer = threading.Timer(timeout, lambda: (killed.append(1), p.kill()))
     timer.start()
@@ -2988,7 +3003,7 @@ def run_watch(cmds, ctx, rec):
               ctx.get("stuck_s", WATCH_STUCK_S) * 1000)
     timeout = ctx["cap"] + 60
     p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, text=True)
+                         stderr=subprocess.STDOUT, text=True, pass_fds=RL.fds())
     killed = []
     timer = threading.Timer(timeout, lambda: (killed.append(1), p.kill()))
     timer.start()
@@ -3972,7 +3987,21 @@ def on_stop(signum, frame):
 
 
 def main(argv=None):
+    """The row under the radio's lock (tools/radiolock.py) for the whole run, openocd included;
+    a dry run or a help request sends nothing, so it takes no lock."""
     av = sys.argv[1:] if argv is None else argv
+    if "--dry-run" in av or "-h" in av or "--help" in av:
+        return row_main(av)
+    try:
+        with RL.hold("run.py " + " ".join(av)):
+            return row_main(av)
+    except RL.Busy as e:
+        print("refused: %s" % e)
+        return 2
+
+
+def row_main(argv):
+    av = argv
     if av[:1] in (["tx-row"], ["tune-compare"]):        # one call per TX radio row (docs/device-runs.md, TX rows): tools/swd/txrows.py; tune-compare: tunecompare.py
         spec = importlib.util.spec_from_file_location("pmr171_txrows", os.path.join(os.path.dirname(
             os.path.abspath(__file__)), "txrows.py" if av[0] == "tx-row" else "tunecompare.py"))
