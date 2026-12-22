@@ -130,6 +130,7 @@ const KEYED = `(() => {
 // dash-screen: the screen box off a phone, the strip above the scope (see the head of this file).
 const SCREEN = `(() => {
   const s = document.getElementById('strip'), c = document.querySelector('.scope-col'), sc = c && c.querySelector('.scope'), out = [];
+  if (!s || !s.getClientRects().length) return [];   // a page (dash-menu) or a dashboard of its own (dash-ft8 on): no screen to check
   if (!sc || !sc.getClientRects().length) return ['screen: scope not shown'];
   const a = s.getBoundingClientRect(), b = c.getBoundingClientRect(), box = b.bottom - a.top, h = sc.getBoundingClientRect().height, n = Math.round;
   if (Math.abs(b.top - a.bottom) > 1.5 || Math.abs(b.left - a.left) > 1.5 || Math.abs(b.width - a.width) > 1.5)
