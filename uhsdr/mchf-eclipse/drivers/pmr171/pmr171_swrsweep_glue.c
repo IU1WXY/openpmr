@@ -13,6 +13,7 @@
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_swrsweep_glue.h"
 #include "pmr171_chanui_glue.h"   // review-251b R2: a frequency set names no channel
+#include "pmr171_meters_glue.h"
 
 #ifndef PMR171_RX_ONLY
 static sws_t sw;
@@ -85,12 +86,16 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
         .reading = rd_new,
         .fwd_w = rd_fwd,
         .rev_w = rd_rev,
+        /* on the point only once STATE_UPDATE_FREQUENCY has retuned (radio_management.c sets tune_old) */
+        .tuned_hz = df.tune_old == df.tune_new ? (uint32_t)df.tune_old : 0u,
     };
     last_ms = ms;
     stop_req = false;
     rd_new = false;
     sws_out_t o;
     sws_tick(&sw, &in, &o);
+    if (o.restart)
+        Pmr171Meters_PwrRestart();   /* meter-reads: before this pass's read (ui_driver.c: the sweep ticks first) */
     scan = o.swr_scan;
     if (o.freq_hz)
     {
