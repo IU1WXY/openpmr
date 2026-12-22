@@ -511,6 +511,10 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         return NULL;
     const int tx = ts.txrx_mode == TRX_MODE_TX;
     const int keyed = tx && ts.tune;
+    /* Aram's review of #233 (140222183), point 1: TX up and not the tune's (the dit paddle, an FT8, APRS or
+     * keyer hold, USB VOX: none reach .ptt) ends a tune, pending or running, as PTT does: Tune(true) would
+     * make that TX the tune's carrier.  The tune's own unkey is synchronous (ts.tune and RX together). */
+    const int other_tx = tx && !ts.tune;
     tun_rly_age(&rly, dt);
     rly.safe = tn.lay->bypass;
     rly_step(!tx);   /* tune-power: never in TX, a tune's key-up included */
@@ -528,7 +532,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         auto_pend = 0;
     }
     if (pend_start) {   /* every relay to a known position (bypass), then the search */
-        if (stop_req || rly.failed != TUN_RLY_OK) {
+        if (stop_req || rly.failed != TUN_RLY_OK || other_tx) {
             pend_start = stop_req = 0;
             rly.want = tn.lay->bypass;
             if (!say)   /* relays-on-3: a relay failure said this tick wins over "Tune stopped" */
@@ -558,7 +562,8 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             .dt_ms = busy ? 0u : dt,
             .busy_ms = busy ? dt : 0u,   /* tune-timestop: the engine's run_ms keeps up with wall_ms */
             .stop_key = stop_req || rly.failed != TUN_RLY_OK || sweep_running() || wall_ms > tn.cfg.time_limit_ms + 3000u,
-            .ptt = ts.ptt_req || CatDriver_CatPttActive() || Board_PttDahLinePressed(),
+            .ptt = ts.ptt_req || CatDriver_CatPttActive() || Board_PttDahLinePressed() || Board_DitLinePressed()
+                   || other_tx,
             .keyed = keyed,
             .key_refused = key_refused,
             .power_is_lowest = (keyed ? ts.power_level : ts.tune_power_level) == tune_level,
