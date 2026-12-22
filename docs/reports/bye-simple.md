@@ -46,9 +46,7 @@ No firmware build and no radio run by this job: the coordinator builds.
   OFF in order; BYE, close, reopen, CAT 3 ms later; 400 sessions round the ring. Unchanged both ways:
   KISS data holding a whole BYE ends nothing; BYE then HELLO claims again; a claimed session keeps
   every packet. Ticks 1000, 2^31 and 2^32. `make build/test_usbq && ./build/test_usbq`.
-- On afc2b9be: test_usbq 77 checks, 0 failed. On 0c610065: test_usbq 98 checks, 0 failed (18 failed
-  on 1493095b's code); test_oproto, test_cat, test_rtsrule, test_opports, test_kissport,
-  test_catptt_glue, test_catfreq_glue: 0 failed each on both (no merge check running).
+- On 0c610065: test_usbq 98 checks, 0 failed (18 failed on 1493095b's code); the other 7 suites 0 failed.
 
 ## Review-264 fixes (bye-simple-2, 42922ddc)
 - R1: the drain judges and feeds each packet at its own arrival (`take_stamp`); `r1_stall` failed
@@ -75,6 +73,8 @@ No firmware build and no radio run by this job: the coordinator builds.
 - The cut-command drop assumes 5-byte commands: in clone mode, or with another link's bytes
   in the cut, what it drops is not the cut alone. A CAT wait holds the USB bytes behind it.
 
-## What a radio re-run should show (R1, R2, R6 on the coordinator's build)
-- "0x2E after a link session" answered on try 1 every time: 0 retries (rx-3 had 19: R1 15, R2 3, R6 1).
-- Every other row as rx-3. A retry left means a cause this doesn't cover: the frames log's gap from BYE to CAT then says which.
+## Radio results (22 Dec 2026, head 727ef9f2)
+- Build and host tests (the coordinator's runner): build ok, the 8 suites pass; with the old `usbq.c` the new tests fail 6 checks.
+- Receive only, nothing keyed (run folder `20261222T001244Z-rx9`, local). R1 126/126, R2 27/27: 0 retries after BYE on R1, R2 and R6 (rx-3 had 19).
+- R6 210/234, 25 failed, not this branch's: 23 are 0x23 reference level (reads 21 minus the set; before #254, which this branch lacks), 2 are 0x24 (#266).
+- Review-264c: no rank 1 or 2 finding.
