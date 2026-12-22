@@ -2473,6 +2473,26 @@ def test_t3_every_port_gets_ctx_narrowing(trig, monkeypatch):
         assert opened and not missed, (case, len(opened), len(missed))
 
 
+@pytest.mark.parametrize("case", ["repeats", "close"])
+def test_t3_next_cat_session_settles_after_the_held_link(trig, monkeypatch, case):
+    radio, run = trig                        # usbctl-keyed-13 (#215): T3's held link session closes in drop(); the
+    seen = []                                # next CAT session on the same Ctx reads 0x2E first, as after ctx.link()
+    row = U.ROWS["T3"]
+
+    def then_cat(ctx):
+        res = row(ctx)
+        n = len(radio.sent)
+        with ctx.cat() as c:
+            c.send(0x0B)
+        seen.extend(m for k, m, p in radio.sent[n:] if k == "cat")
+        return res
+    monkeypatch.setitem(U.ROWS, "T3", then_cat)
+    radio.settings[169][0] = 0
+    code, out = run("T3", "--paths", "cat,link", "--tx", "--case", case, "--hold", "3")
+    assert seen[:1] == [0x2E] and 0x0B in seen, (seen, out)
+    assert not radio.tx
+
+
 def test_t1_tries_go_through_k2_press_watch(trig, tmp_path):
     radio, run = trig                        # review-keyed-5 T: the probe's watch names the leaked key-up
     radio.settings[169][0] = 1
