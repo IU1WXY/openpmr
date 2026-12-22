@@ -192,6 +192,7 @@ static void tune_to(uint64_t hz)
 {
     if (hz < st.lo) hz = st.lo;
     if (hz > st.hi) hz = st.hi;
+    Pmr171ChanUi_FreqMoved(df.tune_new, (uint32_t)hz);   /* chan-txoff (review-251b R1): a typed frequency, only a real move */
     df.tune_new = (uint32_t)hz;
     UiDriver_FrequencyUpdateLOandDisplay(true);
 }
@@ -266,6 +267,7 @@ static void band_to(uint64_t hz, bool jump)
     if (hz > st.hi) hz = st.hi;
     const BandInfo* nb = band_file((uint32_t)hz);
     const uint32_t was = df.tune_new;
+    Pmr171ChanUi_FreqMoved(was, (uint32_t)hz);   /* review-251b R1: before the band memory moves the dial */
     const uk_modes_t now = { ts.dmod_mode, ts.digital_mode };
     const bool lsb = ts.cw_lsb;
     const uint8_t cur = ts.band->band_mode;

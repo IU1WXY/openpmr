@@ -120,9 +120,13 @@ static void set_filter_path(uint16_t p)
     AudioDriver_SetProcessingChain(ts.dmod_mode, false);
 }
 
-static void recall(uint16_t idx)
+static uint8_t in_recall;   /* review-251b R11: a recall's own frequency set leaves nothing */
+static void recall_body(uint16_t idx);
+static void recall(uint16_t idx) { in_recall = 1; recall_body(idx); in_recall = 0; }
+static void recall_body(uint16_t idx)
 {
     const chan_record_t *r = chan_get(idx);
+    chanui_set_on(&cui, idx);                       /* chan-txoff: its TX row counts from here */
     if (!chanui_in_use(idx)) return;
     set_cat_mode(r->rx_mode);
     set_filter_path(chanui_filter(idx));             /* 0: the mode's, as set_cat_mode left it */
@@ -174,6 +178,7 @@ static void save_vfo(void)
 
 static void restore_vfo(void)
 {
+    chanui_set_on(&cui, CHANUI_ON_NONE);            /* chan-txoff: no channel's TX row counts */
     set_mode(saved.dmod, saved.cw_lsb);
     set_filter_path(saved.filter);
     df.tune_new = saved.rx;
@@ -206,7 +211,10 @@ static void scan_begin(bool mem)
     if (e) { cui_note = mem ? "No channels to scan" : "No band to scan"; cui_dirty = 1; return; }
     struct scan_target pt;
     if (chanui_prio(pmr171_scan_prio, &pt))         /* SET's priority channel */
+    {
         scan_set_priority(&cui_scan, &pt);
+        scan_set_priority_mem(&cui_scan, (uint16_t)(pmr171_scan_prio - 1u));   /* chanui_prio: 1..CHAN_COUNT */
+    }
     sc_mem = mem;
     sc_key = cui.scan_dir < 0 ? SCAN_KEY_DOWN : SCAN_KEY_NONE;
     sc_last = SCAN_NO_MEM;
@@ -261,6 +269,17 @@ void Pmr171ChanUi_Turn(int32_t detents) { q_turn += detents; }
 int Pmr171ChanUi_OwnsKeys(void) { return cui_ready && chanui_owns_keys(&cui); }
 
 int Pmr171ChanUi_Scanning(void) { return cui_ready && cui.scanning; }
+
+int Pmr171ChanUi_TxOff(void) { return cui_ready && chanui_tx_off(&cui); }
+
+/* chan-txoff (review-251 F3, review-251b R1/R2): a frequency set outside channel mode's own steps (CAT, Hamlib,
+ * the link, the dial or keypad, a band or mode key, an app, the SWR sweep, the satellite app), from_hz the
+ * frequency before and to_hz after: only a real move names no channel (chanui_freq_moved); a scan keeps its own. */
+static volatile uint8_t moved_left;   /* review-251b R11: a move left channel mode: the poll closes the list */
+void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz)
+{
+    if (cui_ready && !in_recall && chanui_freq_moved(&cui, from_hz, to_hz)) { moved_left = 1; cui_dirty = 1; }
+}
 
 int Pmr171ChanUi_ListUp(void) { return cui_ready && chanui_in_list(&cui); }
 
@@ -366,6 +385,7 @@ static void scan_tick(void)
     sc_key = SCAN_KEY_NONE;
     const struct scan_out o = scan_step(&cui_scan, &in);
     if (o.retune) {
+        chanui_scan_on(&cui, o.mem);   /* chan-txoff: the channel tuned, the priority one too (review-251 F2); a band step none */
         if (sc_mem) set_cat_mode(o.mode);
         df.tune_new = o.hz;
         if (o.active) { chanui_scan_hz(&cui, o.hz); cui_dirty = 1; }   /* the scan line shows it */
@@ -396,6 +416,11 @@ void Pmr171ChanUi_Tick(void)
         cui_dirty = 1;
     }
     if (!tx && tx_held != CUI_A_NONE) { const enum chanui_act a = tx_held; tx_held = CUI_A_NONE; act(a); }
+    if (moved_left) {                   /* review-251b R11: VFO mode at the new frequency, the list gone */
+        moved_left = 0;
+        if (list_up) list_hide();
+        cui_dirty = 1;
+    }
     if (cat_mode_req != 0xFFu) {        /* CAT 0x42 (link-fix): 1 channel mode without the list, 0 VFO mode */
         const uint8_t want = cat_mode_req;
         cat_mode_req = 0xFFu;
