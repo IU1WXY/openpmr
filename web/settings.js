@@ -130,7 +130,7 @@
       return this.items;
     }
     apply(s) { const i = this.byId.get(s.item); if (i) i.value = s; return i || null; }
-    step(session, item, steps) { return session.request(T.SET_STEP, { item, steps }, [T.SETTING]).then(s => this.apply(s)); }
+    step(session, item, steps) { return session.request(T.SET_STEP, { item, steps }, [T.SETTING]).then(s => this.apply(s), setWhy); }
     // An action row (kind 5, link-fix): a step runs it, or the radio asks first (SETTING flag ASK, its text
     // what the action does, such as Import channels replacing every channel); confirm(text) decides, and
     // a second step within 15 s runs it. Null when not confirmed.
@@ -141,7 +141,7 @@
       return this.step(session, item, 1);
     }
     shownValue(i, x, back) { return shownValue(i, x, back); }   // a number row's value as shown, or back to stored
-    set(session, item, value) { return session.request(T.SET_VALUE, { item, value }, [T.SETTING]).then(s => this.apply(s)); }
+    set(session, item, value) { return session.request(T.SET_VALUE, { item, value }, [T.SETTING]).then(s => this.apply(s), setWhy); }
     // The control a row gets (A-9): a list row with its choices a select (each option's value min + its index), a
     // number row a stepper with a field to type in, on/off and a list without choices the step buttons, an action row
     // Run, a text row its field, an info row none. A TX row's select and typed value wait for its Set button (a closed
@@ -255,13 +255,16 @@
       return r;
     }
   }
+  // fix-66-4 (Q10): ERROR 3's detail on SET_VALUE and SET_STEP, the reason a power row was refused (protocol.md §5)
+  const SET_WHY = { 1: 'the power in watts is over the watt protection', 2: 'the watt protection is under the power in watts' };
+  function setWhy(e) { if (e && e.code === 3 && SET_WHY[e.detail]) e.why = SET_WHY[e.detail]; throw e; }
   // The mouse wheel over a number field with focus would change it: never (A-9). Returns whether it was stopped.
   function wheelGuard(ev, active) {
     if (!ev || !ev.target || ev.target.type !== 'number' || ev.target !== active) return false;
     ev.preventDefault();
     return true;
   }
-  function errorText(e) { return e && e.code !== undefined && O.ERRORS[e.code] ? O.ERRORS[e.code] : (e && e.message) || String(e); }
+  function errorText(e) { return e && e.why ? e.why : e && e.code !== undefined && O.ERRORS[e.code] ? O.ERRORS[e.code] : (e && e.message) || String(e); }
 
   const C = root.OprotoChan || require('./channels.js');
   // A settings backup, or the channel backup with the settings beside its channels.
