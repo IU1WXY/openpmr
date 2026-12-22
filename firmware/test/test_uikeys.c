@@ -1270,6 +1270,78 @@ static void test_sideband3(void)
     CHECK(uk_mode_heard(UK_MD_LSB, 0, 1) == UK_MD_NAVTEX && uk_mode_heard(UK_MD_LSB, 0, 4) == UK_MD_HELL);
 }
 
+/* mode-list-hide: the Modes list leaves out each mode whose "on Mode" row is off, keeps the mode heard,
+ * and the knob, a pick and right act on the rows shown (radio-325-326: the list still offered CW and DIGI) */
+static void test_mode_list_hide(void)
+{
+    const uint32_t digi = 1u << UK_MD_DIGI | 1u << UK_MD_RTTY | 1u << UK_MD_PSK | 1u << UK_MD_FDV;
+    CHECK(uk_mode_hidden(1, 1, 1) == 0);
+    CHECK(uk_mode_hidden(0, 1, 1) == 1u << UK_MD_AM && uk_mode_hidden(1, 0, 1) == 1u << UK_MD_CW && uk_mode_hidden(1, 1, 0) == digi);
+    for (unsigned c = 0; c < 8; c++) {   /* each combination of the three rows off, from USB */
+        const int am = c & 1, cw = (c >> 1) & 1, dg = (c >> 2) & 1;
+        uk_state_t s;
+        uk_init(&s, 1800000u, 54000000u);
+        s.mode_now = UK_MD_USB;
+        s.mode_hide = uk_mode_hidden(am, cw, dg);
+        const uk_out_t o = uk_press(&s, UK_MODE, 0, 0);
+        CHECK(o.act == UK_A_MODE_LIST && s.panel == UK_P_MODES && s.md[s.row] == UK_MD_USB);
+        unsigned want = 0, last = 0;
+        for (unsigned r = 0; r < UK_MODES; r++) {
+            const unsigned m = uk_mode_list[r];
+            const int hid = (m == UK_MD_AM && !am) || (m == UK_MD_CW && !cw) || (((digi >> m) & 1u) && !dg);
+            if (hid) continue;
+            CHECK(want < s.nm && s.md[want] == m);   /* every mode shown, in the list's order */
+            want++;
+        }
+        CHECK(s.nm == want);
+        for (unsigned i = 0; i < s.nm; i++) {
+            CHECK(!((s.mode_hide >> s.md[i]) & 1u));
+            CHECK(i == 0 || uk_mode_row(s.md[i]) > last);
+            last = uk_mode_row(s.md[i]);
+        }
+        for (int i = 0; i < 40; i++) {   /* the knob never lands on a hidden mode, and stops at the ends */
+            uk_press(&s, UK_TURN, 0, 1);
+            CHECK(s.row < s.nm && !((s.mode_hide >> s.md[s.row]) & 1u));
+        }
+        CHECK(s.row == s.nm - 1 && s.md[s.row] == UK_MD_WEFAX);
+    }
+    /* the review's case: CW, Digital and AM off; from FM the knob goes to USB down and FT8 up */
+    uk_state_t s;
+    uk_init(&s, 1800000u, 54000000u);
+    s.mode_now = UK_MD_FM;
+    s.mode_hide = uk_mode_hidden(0, 0, 0);
+    uk_modes_open(&s);
+    CHECK(s.nm == UK_MODES - 6 && s.md[s.row] == UK_MD_FM);
+    uk_out_t o = uk_press(&s, UK_TURN, 0, -1);
+    CHECK(o.act == UK_A_LIST_ROW && s.md[s.row] == UK_MD_USB);
+    o = uk_press(&s, UK_TURN, 0, 2);
+    CHECK(s.md[s.row] == UK_MD_FT8);
+    o = uk_press(&s, UK_MENU, 0, 0);
+    CHECK(o.act == UK_A_SET_MODE && o.arg == UK_MD_FT8 && o.closed == 1);
+    uk_modes_open(&s);
+    o = uk_press(&s, UK_TURN, 0, 1);
+    o = uk_press(&s, UK_LR, 0, 1);   /* right: the shown row's own panel */
+    CHECK(o.act == UK_A_PANEL && o.panel == uk_mode_panel(UK_MD_FT8));
+    /* the mode in use hidden: still in the list, shown on its row, and picked again */
+    uk_init(&s, 1800000u, 54000000u);
+    s.mode_now = UK_MD_CW;
+    s.mode_hide = uk_mode_hidden(0, 0, 0);
+    uk_modes_open(&s);
+    CHECK(s.nm == UK_MODES - 5 && s.md[s.row] == UK_MD_CW && s.md[s.row + 1] == UK_MD_FM && s.md[s.row - 1] == UK_MD_USB);
+    o = uk_press(&s, UK_TURN, 0, 1);
+    CHECK(s.md[s.row] == UK_MD_FM);
+    o = uk_press(&s, UK_TURN, 0, -1);
+    o = uk_press(&s, UK_ENC, 0, 0);
+    CHECK(o.act == UK_A_SET_MODE && o.arg == UK_MD_CW);
+    s.mode_now = UK_MD_RTTY;   /* a hidden digital mode in use: it alone of the four */
+    uk_modes_open(&s);
+    CHECK(s.nm == UK_MODES - 5 && s.md[s.row] == UK_MD_RTTY && s.md[s.row - 1] == UK_MD_FM && s.md[s.row + 1] == UK_MD_FT8);
+    s.mode_hide = 0;   /* all rows on: the whole list, as before */
+    uk_modes_open(&s);
+    CHECK(s.nm == UK_MODES && s.row == uk_mode_row(UK_MD_RTTY));
+    for (unsigned r = 0; r < UK_MODES; r++) CHECK(s.md[r] == uk_mode_list[r]);
+}
+
 int main(void)
 {
     test_step_default();
@@ -1296,6 +1368,7 @@ int main(void)
     test_uncover_staged();
     test_uncover_parts();
     test_keys_ind();
+    test_mode_list_hide();
     printf("uikeys: %d checks, %d failed\n", checks, failed);
     return failed != 0;
 }
