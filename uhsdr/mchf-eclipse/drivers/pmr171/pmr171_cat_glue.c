@@ -304,7 +304,7 @@ int Pmr171Cat_ModeApply(const struct cat_rsel *want, int digi_named)
     ts.digi_lsb = now.digi_lsb;       /* sideband-free: never the auto side; a side CAT or the link names is the user's pick */
     if (!digi_named)
         w.digi_lsb = now.digi_lsb;    /* none named: the side stays the user's */
-    if (!cat_rsel_set(&now, &w, ts.iq_freq_mode != FREQ_IQ_CONV_MODE_OFF)) // tx-vu-2: FM needs the I/Q shift
+    if (!cat_rsel_set(&now, &w, 1))   // am-fm-translation: FM always; SetDemodMode turns the I/Q shift on when it is off
         return 0;
     const uint8_t d = Pmr171Cat_ModeDemod(now.mode);
     const int into_digi = d == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI;

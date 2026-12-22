@@ -371,7 +371,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Shows the CW decoder's signal LED. On by default." },
     /* menu-out-fix-7 */
     { ST_KEY_NONE + 46, 4, ST_ONOFF, 0, ST_M_NONE, 1, 0, 1, 1, "FM on Mode", "", "", o_offon, NULL,   /* fm-recall: hidden; nothing on the PMR-171 reads it since am-fm-always (development/hidden-settings.md) */
-      "UHSDR's FM switch. Hidden: the Mode key, channels and CAT set FM wherever the radio can receive it." },
+      "UHSDR's FM switch. Hidden: the Mode key, channels and CAT always set FM." },
     { ST_KEY_NONE + 47, 4, ST_ONOFF, 0, ST_M_NONE, 1, 0, 1, 1, "SAM on Mode", "", "", o_offon, NULL,   /* mode-rows: hidden; SAM is reached by holding MODE in AM, which doesn't read it (development/hidden-settings.md) */
       "UHSDR's SAM switch. Hidden: holding MODE in AM on the channel screen goes to SAM without reading it." },
     { 554, 5, ST_LIST, 0, A, 1, 0, 2, 1, "Scan range", "", "", o_srange, NULL,
@@ -535,7 +535,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 178, 10, ST_NUM, 0, A, 1, 0, 200, 1, "Voltmeter cal.", "", "", NULL, NULL,
       "Adjusts the supply voltage shown. 100 is no correction." },   /* menu-out-fix */
     { 174, 10, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "Freq. translation", "", "", o_iqmode, NULL,
-      "The LO sits 6 or 12 kHz off the receive frequency. Off is not allowed in AM and FM." },   /* menu-out-fix */
+      "The LO sits 6 or 12 kHz off the receive frequency. AM, FM and CW need it: picking one turns it on at -12 kHz." },   /* menu-out-fix; am-fm-translation */
     { 9, 10, ST_NUM, ST_F_HIOFF, A, 1, 0, 9, 1, "RX codec gain", "", "auto", NULL, NULL,
       "The audio codec's receive input gain, 0 to 8, or auto." },   /* menu-out-fix */
     { 297, 10, ST_NUM, ST_F_TX, A, 10, 0, 25, 1, "TX start muting", " ms", "", NULL, NULL,

@@ -239,7 +239,7 @@
     [4117,53259,5,1,"Track satellite",0,0,1,1,"","",["press the knob"],"Tracks the satellite shown above, on the dial's frequency.",0],
     [16763,53259,2,1,"dBm calibration",-100,100,1,1," dB","",null,"An offset in dB added to the dBm and dBm/Hz readings.",0],
     [16562,53259,2,1,"Voltmeter cal.",0,200,1,1,"","",null,"Adjusts the supply voltage shown. 100 is no correction.",0],
-    [16558,53259,1,3,"Freq. translation",0,4,1,1,"","",["off","+6 kHz","-6 kHz","+12 kHz","-12 kHz"],"The LO sits 6 or 12 kHz off the receive frequency. Off is not allowed in AM and FM.",0],
+    [16558,53259,1,3,"Freq. translation",0,4,1,1,"","",["off","+6 kHz","-6 kHz","+12 kHz","-12 kHz"],"The LO sits 6 or 12 kHz off the receive frequency. AM, FM and CW need it: picking one turns it on at -12 kHz.",0],
     [16393,53259,2,1,"RX codec gain",0,9,1,1,"","auto",null,"The audio codec's receive input gain, 0 to 8, or auto.",0],
     [16681,53259,2,3,"TX start muting",0,25,1,10," ms","",null,"From RX to TX, audio and RF mute about this long, against clicks. Mic and line in: 40 ms anyway.",0],
     [16541,53259,2,3,"ALC release time",0,20,1,1,"","",null,"Compressor release. Set only at the panel's compressor CUS; acts only with TX compressor off.",0],
