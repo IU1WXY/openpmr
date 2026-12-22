@@ -38,5 +38,24 @@ Branch `fix-15-fm28-path` off master 9dbee000e. No radio, no key-up. Source: the
 
 - fix-318-2 (81b67e56b code, b1782cbe5 manual): the fix-15-fm28 checks now sit before `if (fails) return 1` in test_txswitch (one changed to fail on purpose gave exit 1, then put back); the stale FM-edge comments review-318 lists name `txsw_fm_hi_hz`; the manual quotes "TX off: FM direct path not known" and says FM on 10 m follows the step on the PMR-171 (tested on a computer only). test_txswitch, test_tune, test_tune_glue, test_txrefuse, test_txrefuse_glue (47), test_txc_glue and test_txcarrier pass on b1782cbe5. Still "FM from 28 MHz", not on review-318's list: txcarrier.h (txc_fm_hi_unknown, pa36_fm_hi, bw43_fm_hi), test_txc_glue.c:143, test_txrefuse.c:73, pmr171_txcarrier_glue.c lines 28, 39, 80, 100, 278.
 
+- fix-318-3 (Aram's review at b276658b; code 0b55ec2cc), stopped early: /home fell to 944 MB free.
+  - Medium, marked not erased: store id 995 (`EEPROM_PMR171_PWRTAB_MARK`, FIRST_UNUSED 996) holds a one-shot mark,
+    0x8000 once run and bit i for band index 9's point i. At the store's load each stored 10 m point is marked once;
+    points saved after it are kept. The drive reads a copy with marked points empty (`pwrtab_in_use`), so watts mode on
+    10 m falls back to the user's step (not measured, hold_step 0) until a point is saved again; Save point clears
+    its mark. The editor's help line says "Measure this point again". Marking keeps the old readings beside a new
+    measurement. test_pwrtab's test_remeasure didn't build before (6 errors), passes now.
+  - Low 2: TXR 67 `TXR_FM_PATH_MOVE` ("TX off: FM path changes here") noted by radio_management's off_band path when
+    `Pmr171TxCarrier_PathMoved`. 65 and 66 copied word for word from pa-derate (#283's and #299's) so the codes line up.
+  - Tests on 0b55ec2cc: test_pwrtab, test_txrefuse, test_fmapp and 15 of 16 targets using the changed sources pass;
+    test_pttwait doesn't build ("tuner.h: No such file", an include path my change didn't touch; not rerun).
+- Radio readings to add (Aram's lows 4 and 5): 3. a watts-mode key-up at 28.5 MHz; 4. a 10 m FM key-up right
+  after a 6 m tone key-up (BK4819 0x51 is never written on the IF path); 5. a receive check after a 28-30 MHz FM
+  unkey (exp 7 code 3 to 1).
+
 ## Next
+fix-318-3 left: build test_txmove (cuts the keyed move from radio_management.c: may need a `Pmr171TxCarrier_PathMoved`
+stub) and the eepromcal glue's tests; low 3 (A 1/A 3 10 m FM refusal code 68); low 6 manual lines (05:84, 09:11,
+10:12) and the 04-settings note of the marking, CHANGELOG line; low 7 off_band tests; 67 in protocol.md and
+web/oproto.js; merge #320 (0b0b47a0, approved) into this branch; queue the firmware build.
 Coordinator: the firmware build's result, then the merge check. 6 m keeps the direct path's floor until a 6 m USB ladder shows the IF path follows the step there.
