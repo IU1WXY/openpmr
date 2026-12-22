@@ -22,7 +22,7 @@ Branch `release-notice` from `origin/master` 845abc2b. Code: a5e02d7f. Brief: th
 - Storage keys `pmr.fwnotice.*` (on, channel, asked, seen, hidden, wrote).
 
 ## Tests on a5e02d7f
-- `node --test web/test/fwnotice.test.js web/test/fwlib.test.js`: 21 tests, 21 pass. fwnotice: 13 (order; newer, same, older; stable by default and testing; testing counts a newer stable; once a day, the next day, a clock set back; no network; refused; setting off; hidden across days and a newer one; no release name with and without a written record; dev build; storage off).
+- `node --test web/test/fwnotice.test.js web/test/fwlib.test.js`: 21 tests, 21 pass (fwlib 10, fwnotice 11). fwnotice: (order; newer, same, older; stable by default and testing; testing counts a newer stable; once a day, the next day, a clock set back; no network; refused; setting off; hidden across days and a newer one; no release name with and without a written record; dev build; storage off).
 - Not run: the page load in headless Chromium (a merge check was running, so this heavy step is handed back): `cd ~/Work/pmr171-wt/release-notice && tools/capped.sh timeout 120 node tools/page-load.js`. The full `web/test` suite: left to the merge-check queue.
 - Not tried: the packaged app and a real radio. The packaged app loads `web/` as is (`app/tauri.conf.json` `frontendDist`), and its CSP allows `connect-src https:`, so it should work the same; not checked by a run.
 
