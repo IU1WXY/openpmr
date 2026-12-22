@@ -111,12 +111,12 @@ uint8_t Pmr171TxProtect_WattLimit(uint32_t hz)
 static void Pmr171TxProtect_PaOff(void)
 {
     Board_SetPaBiasValue(0);              // RadioManagement_DisablePaBias (static there); UHSDR drives one DAC channel
-    Board_EnableTXSignalPath(false);      // UHSDR's TX enable
-    (void)expander_set_bit(&pmr171_expanders, 2, 3, 0);
-    (void)expander_set_bit(&pmr171_expanders, 2, 4, 0);
 #ifndef PMR171_RX_ONLY
-    Pmr171TxSwitch_PinsLow();             // PB1 and PA9 low, as the stock's trip (0x0806d1a0(0))
+    Pmr171TxSwitch_PinsLow();             // PB1 and PA9 low, as the stock's trip (0x0806d1a0(0)): before any I2C, as txsw_unkey
 #endif
+    Board_EnableTXSignalPath(false);      // UHSDR's TX enable
+    (void)expander_set_bit(&pmr171_expanders, 2, 3, 0);   // a guard firing mid-transfer may fail these; the pins are already low
+    (void)expander_set_bit(&pmr171_expanders, 2, 4, 0);
 }
 
 void Pmr171TxProtect_FaultOff(void)
