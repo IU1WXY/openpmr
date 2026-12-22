@@ -52,3 +52,25 @@ Next: the coordinator merges #260, then this pull request (base `recall-keyed`).
 - Left for review: `UiDriver_DisplayBandForFreq`'s own `HandlePowerLevelChange` on a band change (review-277: not traced
   whether it runs keyed) is unchanged; `SaveOwn` keyed after a move still saves `vfo_own.rx` (unreachable now).
 - Next: the coordinator's merge check of #277.
+
+## Round 3 (recall-follow-3, review-277b; code ae735c7a, 8dbe686f)
+
+- ae735c7a, the cap written once: `radio_management.c` gains `pmr171_pf_cap` (PMR-171 only, negative none), and
+  `RadioManagement_SetBandPowerFactor` writes `ts.tx_power_factor` once, already capped, on the HF path and UHSDR's.
+  `Pmr171ChanUi_MoveTaken` sets the cap to the factor before its `SetPowerLevel` call and clears it after, so
+  `TxProcessor_Run` never reads a higher value. `power_modified` is worked out from the uncapped value, as before.
+  Masking the audio interrupt instead was not used: it would hold the interrupt over the codec's I2C sidetone write.
+- ae735c7a, tests: test_chanui_keyed `k_move_keyed_cap` (the stub honours the cap as the real function does and
+  records the factor and cap inside the call: both 0.2 with the fresh value at 0.9; not run on e343ac03, where the stub had no cap and
+  would record 0.9) and `k_move_keyed_other_dial` (ChangeFrequency's dial not `keyed_to`: no tones,
+  no power, factor kept). test_vupower: the cap on both paths (below and above the fresh value, cleared).
+- 8dbe686f, its own commit so it can be dropped if the owner says no: a refused keyed move puts back the move's HERE
+  request, a CAT 0x42 or A/B swap it dropped, and the channel-mode state it left, unless a later request came
+  (`want.seq`) or the channel's TX row is off (the chan_off unkey, where the step stands). The radio stays on the
+  channel at RX. `k_move_keyed_refused` now checks no request left, the state as before, and channel 9 still applied
+  at RX (tones 20, power 3, 146.940 MHz): its old last check (VFO at RX) was the behaviour this commit changes.
+- Runs on 8dbe686f: test_chanui_keyed 0 failed, test_chanui 0 failed, test_txmove 0 failed; test_vupower 0 failed
+  on ae735c7a (not touched after). Not run: the full host suite, the firmware build, the radio.
+- Left for review: a swap put back after its "A/B: dropped" note was drawn leaves that note shown once; no row covers
+  a refusal after a later request. The owner's answer on staying on the channel is not known yet.
+- Next: the coordinator's firmware build and merge check of #277; drop 8dbe686f if the owner says no.
