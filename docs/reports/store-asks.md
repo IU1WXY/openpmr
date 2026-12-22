@@ -27,5 +27,11 @@ Not host tested: the uiapps glue picking `ua_rs_other` (`rs_page_draw`). panelsi
 4. SAVE LOST name: needs a mid-log settings entry with a flipped bit, so 12-13 rewritten by SWD (read, change, erase, write). Expect the note's second line names that row. Recoverable by Reset store.
 "STORE NOT MOVED" needs a program fault during the move; no radio row known for it.
 
+## Carry-up after #6 (carry-f, 22 Dec 2026)
+- Merged #6's carried head 5a1ca820 (base 3155ab50 and the chain's conflicting heads inside it), as a merge commit; after it no chain member conflicts with this head.
+- One conflict, firmware/test/test_fault.c: keeps `t_count_any` and the chain's `t_stall`, `t_stall_mark_in_loop`, `t_wdg_keyed`, `t_keyed_until_run`; the count is 14/14.
+- TX (carry-triage-2 disagreement 4): the merge carries the chain's CW TX check and #238's stall guard (`Pmr171Stall_Tick`); the txpolicy files are as on #6's head, and pmr171_fault.c differs from it only by this branch's own five lines.
+- Tests on the merge: test_fault 14/14, test_chanstore 0 failed, test_chan_glue 21/21, test_oproto 0 failed. Firmware build queued (coordinator's build queue).
+
 ## Next
 Done: items 1-3, tests, draft pull request. Left: the firmware build (coordinator), the CHANGELOG lines above, the radio rows.
