@@ -1,0 +1,40 @@
+# band-drive: a keyed band change never raises the HF drive
+
+Brief: `band-drive` (review-277b, rank 2 and rank 3). Branch `band-drive`, from master 52fe72c9.
+
+## What changed (commit 722780ee; 5bcd98e3 was a first form, replaced)
+- `RadioManagement_SetPowerLevel` (radio_management.c): keyed (`ts.txrx_mode == TRX_MODE_TX`), outside the key-up's own call (`radioManagement_SwitchTxRx_running`), a call that doesn't raise the level holds the factor in use as the cap, so `SetBandPowerFactor` never writes a higher value; the caller's cap goes back after the call. A caller's own lower cap stands.
+- The cap is recall-follow-3's (`pmr171_pf_cap`, #277's branch at ae735c7a): its declaration and the two writes in `SetBandPowerFactor` are copied line for line, and so is its `test_vupower.c` change, so both branches make the same change there. The capped value is worked out before the one write: no audio block (`TxProcessor_Run`) sees a higher value.
+- `UiDriver_DisplayBandForFreq` itself is unchanged: it still redraws the band and still calls `HandlePowerLevelChange`; keyed, that call can now only keep or lower the factor. Unkeyed it recomputes in full, as before.
+- New host test `firmware/test/test_banddrive.c` (Makefile rule at the end of the file): cuts `SetBandPowerFactor`, `SetPowerLevel`, `HandlePowerLevelChange` and `DisplayBandForFreq` from the sources and runs them over stubs.
+
+## Keyed paths to SetBandPowerFactor (line numbers on master 52fe72c9)
+All go through `RadioManagement_SetPowerLevel`; each with an equal or lower level is now capped:
+1. `UiDriver_DisplayBandForFreq` -> `HandlePowerLevelChange` (ui_driver.c:2649), from `UiDriver_UpdateFrequency` (:2729).
+2. CAT: pmr171_cat_glue.c:462 (as the menu), :608, :611.
+3. Channel recall: pmr171_chanui_glue.c:134, :137, :182.
+4. Open protocol: pmr171_oproto_glue.c:429.
+5. TX protection's step: pmr171_txprotect_glue.c:211.
+6. `RadioManagement_SetPowerStep` (radio_management.c:378).
+7. The SWR trip's lowering (radio_management.c:2663).
+8. The menu (ui_menu.c:515) and ui_driver.c:7137.
+Not capped, by design: the key-up's own call in `SwitchTxRx` (radio_management.c:1756, fresh); tune off (:816) runs after the switch to RX.
+
+## Defaults chosen
+- A keyed call that raises the level (lower `power_level` index) gets the fresh value, what a key-up there would get; a lower level keeps the lower of the fresh value and the one in use.
+- PMR-171 builds only (`PMR171_BOARD`); the upstream build is unchanged.
+
+## Tests (722780ee)
+- test_banddrive: 0 failed (11 rows). On master's four functions: 7 checks fail (rows 1, 4, 5, 6, 10, 11): keyed gap-to-band (0.12 rose to 0.16), keyed redraw in the strip, same level again, a lower level whose fresh value is higher, VHF/UHF same level, a caller's cap. Rows 2, 3, 7, 8, 9 (unkeyed recompute, lowering, raise, key-up) pass on both, as they should.
+- test_vupower: 0 failed (with #277's cap rows); on master's function it fails (no cap).
+- Firmware build `firmware-pmr171`: see Next. Full host suite, panelsim, radio: not run (the merge-check queue and the brief).
+
+## Where it meets #277 (recall-follow, ae735c7a)
+- `git merge-tree` of this branch and recall-follow: one conflict, firmware/Makefile, and master 52fe72c9 alone has the same conflict with recall-follow (its base is 68c7a0ff). radio_management.c and test_vupower.c merge cleanly.
+- #277's `Pmr171ChanUi_MoveTaken` holds the cap around its lowering `SetPowerLevel`; with this change that call holds the lower of the two, so its later restore no longer has a higher value to undo.
+
+## Docs made out of date
+None known.
+
+## Next
+Firmware build `firmware-pmr171` on 722780ee: running, log in the job folder.
