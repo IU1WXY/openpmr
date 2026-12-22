@@ -233,25 +233,18 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
                     p->latch = TXPR_VSWR_HIGH;
                 }
             }
-        } else if (tune_hold) {
-            /* tune-fix (the owner's yes, 21 Dec 2026): an external tuner finds its match on the tune carrier;
-             * only readings over the tune's limit count (25 in a row trip), the SWR time fades; after the
-             * hold the normal trip below.  The watchdogs, watts, PA heat, timer and supply act as always */
-            const uint8_t lim = b->swr_tune_max > in->swr_threshold ? b->swr_tune_max : in->swr_threshold;
-            swr_fade(p, in->dt_ms);
-            if (in->swr_new && swr_ok) {
-                if (!swr_over(in->swr, lim))
-                    p->swr_count = 0;
-                else if (++p->swr_count >= b->swr_trip_count) {
-                    p->swr_count = 0;
-                    p->latch = TXPR_VSWR_HIGH;
-                }
-            }
         } else if (in->swr_new && swr_ok) {
+            /* tune-fix (the owner's yes, 21 Dec 2026): during the hold an external tuner finds its match on the
+             * tune carrier, and only readings over the tune's limit count. tune-fix-2 (tune-steps-review M1): the
+             * hold uses this trip with the tune's limit as its threshold, so its time over the limit runs across
+             * TUNE key-ups as the normal one does, and short ones still trip. The watchdogs, watts, PA heat,
+             * timer and supply act as always */
+            const uint8_t thr = !tune_hold ? in->swr_threshold
+                              : b->swr_tune_max > in->swr_threshold ? b->swr_tune_max : in->swr_threshold;
             /* swr-trip-2 (review of #118, 1 and 2): under the floor the SWR is the detectors' rest
              * level or the meter's kept one: it neither adds nor takes off time (the count takes it) */
             const _Bool timed = !(in->swr_fwd_w < (float)b->swr_time_fwd_mw / 1000.0f);
-            if (!swr_over(in->swr, in->swr_threshold)) {
+            if (!swr_over(in->swr, thr)) {
                 p->swr_count = 0;
                 if (timed)
                     swr_fade(p, gap);
@@ -259,7 +252,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
                 ++p->swr_count;
                 if (timed)
                     dose_add(&p->swr_dose_ms, &p->swr_dose_n,
-                             (float)gap * swr_weight(in->swr, in->swr_threshold, b->swr_weight_max), b->swr_trip_ms);
+                             (float)gap * swr_weight(in->swr, thr, b->swr_weight_max), b->swr_trip_ms);
                 /* the stock's count in a row, or the weighted time: whichever comes first. watt-weighted-2: the
                  * time's 2 results over are counted since it was last 0, not in a row, so readings that come and
                  * go over the threshold, or key-ups too short for 2 results, still trip (review R1, R2) */
