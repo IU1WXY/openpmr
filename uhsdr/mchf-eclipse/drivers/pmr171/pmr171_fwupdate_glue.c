@@ -45,7 +45,14 @@ static void su_tell(uint8_t state, uint8_t why)
 static int go_ready(void *x) { (void)x; return Pmr171Update_HasWriter(); }
 /* the power-off save, its text on a clear screen, not over the notice */
 static int go_save(void *x) { (void)x; Pmr171UiApps_UpdateSaving(); return UiDriver_SaveForRestart() ? 0 : 1; }
-static void go_saved(void *x, int ok) { (void)x; Pmr171UiApps_UpdateSaved(ok); HAL_Delay(1000); }   /* then the writer's screen */
+/* the save's result on screen; a failed one told to the link too (it goes out during the second) */
+static void go_saved(void *x, int ok)
+{
+    (void)x;
+    Pmr171UiApps_UpdateSaved(ok);
+    if (!ok) su_tell(OPROTO_UPD_CONFIRM, FW_R_NOT_SAVED);
+    HAL_Delay(1000);   /* then the writer's screen */
+}
 static void go_handoff(void *x) { Pmr171Update_Handoff(x); }
 
 /* The confirm's Yes: the writer's block from the BEGIN, then su_yes: the power-off save, then the writer

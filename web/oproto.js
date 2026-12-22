@@ -262,7 +262,8 @@
   const UPD_READ_MAX = PAYLOAD_MAX - 4, UPD_BEGIN_LEN = 72, UPD_STATE_LEN = 46;
   const UPD_STATES = ['idle', 'confirm up', 'refused', 'erasing', 'receiving', 'checking', 'vectors', 'done', 'failed', 'waiting'];
   const UPD_REASONS = ['none', 'transmitting', 'a TX request waits', 'battery under the warning level',
-    'battery under the floor', 'model', 'image checks', 'flash error', 'SHA-256'];
+    'battery under the floor', 'model', 'image checks', 'flash error', 'SHA-256',
+    'settings not saved'];
   const UPD_ACKS = ['OK', 'bad CRC', 'not the next offset', 'flash error'];
   const UPD_TYPES = new Set([T.UPDATE_BEGIN, T.UPDATE_STATE, T.UPDATE_CHUNK, T.UPDATE_ACK, T.UPDATE_END, T.FLASH_READ,
     T.FLASH_DATA, T.UPDATE_GET]);

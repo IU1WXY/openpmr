@@ -56,6 +56,7 @@ static void t_yes(void)
     CHECK(!strcmp(y_run(1, 1, 0), "H"), "yes, stock mode: no save, the handoff");
     CHECK(!strcmp(y_run(0, 0, 0), ""), "yes, no writer: no save, no handoff");
     CHECK(!strcmp(y_run(1, 0, 0), ""), "yes, no writer in stock mode: nothing");
+    CHECK(FW_R_NOT_SAVED == 9 && FW_R_SHA == 8, "yes: a failed save's reason is 9, after the writer's 8");
 }
 
 int main(void)
