@@ -374,7 +374,8 @@ bool RadioManagement_SetPowerStep(uint8_t step)
     {
         return false;
     }
-    const uint8_t st = step < 1u ? 1u : step > PMR171_POWER_STEPS ? PMR171_POWER_STEPS : step;
+    const uint8_t top = RadioManagement_PowerStepTop();   /* steps-30-fix (L3): 25 where 26-30 add no drive */
+    const uint8_t st = step < 1u ? 1u : step > top ? top : step;
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - st));
     return true;
 #else
@@ -383,13 +384,33 @@ bool RadioManagement_SetPowerStep(uint8_t step)
 #endif
 }
 
+uint8_t RadioManagement_PowerStepTop(void)
+{
+#ifdef PMR171_BOARD
+    if (RadioManagement_PowerLevels() != &mchf_power_levelsInfo)
+    {
+        return Pmr171EepromCal_StepTop(ts.dmod_mode == DEMOD_FM);
+    }
+#endif
+    return 0;
+}
+
+uint8_t RadioManagement_PowerStepShown(void)
+{
+    /* steps-30-fix (L3): a step set above the top (a channel or a store from another variant or mode) is shown
+     * as the top, and kept */
+    const uint8_t set = RadioManagement_PowerStepSet();
+    const uint8_t top = RadioManagement_PowerStepTop();
+    return (set != 0 && top != 0 && set > top) ? top : set;
+}
+
 uint8_t RadioManagement_PowerStep(void)
 {
-    const uint8_t set = RadioManagement_PowerStepSet();
+    const uint8_t set = RadioManagement_PowerStepShown();
 #ifdef PMR171_BOARD
     if (set != 0 && pmr171_step_now != 0)
     {
-        return pmr171_step_now;
+        return pmr171_step_now < set ? pmr171_step_now : set;
     }
 #endif
     return set;

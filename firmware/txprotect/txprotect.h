@@ -212,7 +212,9 @@ int           txpr_swr_step(uint8_t *threshold, uint8_t *done);
  * power's 25 "as TX power" (power-steps-2's builds, never released: 1-20, level 20 - step).  Earlier builds stored UHSDR's five levels (0 full, 1 5 W,
  * 2 2 W, 3 1 W, 4 0.5 W; tune 5 "as TX power"). */
 #define TXPR_POWER_STEPS 30u   /* steps-30 (the owner, 21 Dec 2026): steps 1-30, stored as level 30 - step */
-#define TXPR_STOCK_STEPS 25u   /* steps-30: the stock's top drive; the 1-25 builds' steps, CAT 0x28's and the link's top */
+#define TXPR_STOCK_STEPS 25u   /* steps-30: the 1-25 builds' stores (their format, the same on every model) and CAT 0x28's scale;
+                                * steps-30-fix (L2): the model's own stock top and step top are eepromcal_steps's rows, and
+                                * TXPR_POWER_STEPS is their bound, EEPROMCAL_STEPS_TOP (asserted in the eepromcal glue) */
 #define TXPR_OLD_STEPS   20u   /* power-steps-2's builds */
 #define TXPR_OLD_LEVELS   5u
 #define TXPR_TUNE_AS_TX  30u

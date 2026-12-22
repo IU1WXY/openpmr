@@ -607,17 +607,43 @@ uint8_t eepromcal_hfp_step(uint8_t step, uint8_t range)
     return step < 1u ? 1u : step > top ? top : step;
 }
 
-uint8_t eepromcal_hfp_top(uint8_t range, uint8_t variant)
+/* steps-30-fix (L2): the steps by model and variant, first match wins. The PMR-171's A 2 rule (row / 100 x 0.55
+ * x step / 25, capped at 0.55) goes on to 30; A 0 and 1 take the row alone and A 3 and up B's columns, which end
+ * at the stock's 25. The Q900 (model 0): not known, so at the stock top. The TBR-119: its model id is not known
+ * (RFP_SU_MODEL_NOT_KNOWN), so no row: the family's, at the stock top. */
+static const eepromcal_steps_t steps_rows[] = {
+    { EEPROMCAL_MODEL_PMR171, 2u, EEPROMCAL_POWER_STEPS, EEPROMCAL_STEPS_TOP },
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_POWER_STEPS, EEPROMCAL_POWER_STEPS },
+    { 0u, EEPROMCAL_ANY_VARIANT, EEPROMCAL_POWER_STEPS, EEPROMCAL_POWER_STEPS },   /* Q900: not known */
+};
+static const eepromcal_steps_t steps_family = { EEPROMCAL_MODEL_NONE, EEPROMCAL_ANY_VARIANT,
+                                                EEPROMCAL_POWER_STEPS, EEPROMCAL_POWER_STEPS };
+
+const eepromcal_steps_t *eepromcal_steps(uint8_t model, uint8_t variant)
 {
-    static const uint8_t top[] = { EEPROMCAL_POWER_STEPS, EEPROMCAL_POWER_STEPS, EEPROMCAL_STEPS_TOP };   /* by A 0-2 */
-    if (eepromcal_hfp_stepmax(range) == 0u)
-        return 0u;
-    return variant < sizeof top / sizeof top[0] ? top[variant] : (uint8_t)EEPROMCAL_POWER_STEPS;
+    for (size_t i = 0; i < sizeof steps_rows / sizeof steps_rows[0]; i++)
+        if (steps_rows[i].model == model
+                && (steps_rows[i].variant == EEPROMCAL_ANY_VARIANT || steps_rows[i].variant == variant))
+            return &steps_rows[i];
+    return &steps_family;
 }
 
-uint8_t eepromcal_hfp_step_v(uint8_t step, uint8_t range, uint8_t variant)
+uint8_t eepromcal_step_top(uint8_t model, uint8_t variant, int fm)
 {
-    const uint8_t top = eepromcal_hfp_top(range, variant);
+    const eepromcal_steps_t *r = eepromcal_steps(model, variant);
+    return fm ? r->stock : r->top;
+}
+
+uint8_t eepromcal_hfp_top(uint8_t model, uint8_t range, uint8_t variant)
+{
+    if (eepromcal_hfp_stepmax(range) == 0u)
+        return 0u;
+    return eepromcal_steps(model, variant)->top;
+}
+
+uint8_t eepromcal_hfp_step_v(uint8_t step, uint8_t model, uint8_t range, uint8_t variant)
+{
+    const uint8_t top = eepromcal_hfp_top(model, range, variant);
     if (top == 0u)
         return 0u;
     return step < 1u ? 1u : step > top ? top : step;
@@ -626,7 +652,7 @@ uint8_t eepromcal_hfp_step_v(uint8_t step, uint8_t range, uint8_t variant)
 int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t band_index,
                          uint8_t range, uint8_t s, float *f)
 {
-    const uint8_t top = eepromcal_hfp_top(range, variant);   /* steps-30: 30 on A 2, 25 on the others */
+    const uint8_t top = eepromcal_hfp_top(model, range, variant);   /* steps-30: 30 on A 2, 25 on the others */
     if (!t || !f || !hfp_traced(model, variant) || top == 0u || s == 0u || s > EEPROMCAL_STEPS_TOP
             || band_index >= EEPROMCAL_HFP_SLOTS)
         return 0;

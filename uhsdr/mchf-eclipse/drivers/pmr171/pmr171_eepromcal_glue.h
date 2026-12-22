@@ -63,6 +63,8 @@ int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf);   /* power-s
 int Pmr171EepromCal_PowerSteps(void);
 /* power-steps: the step held to the stock's power range (eepromcal_hfp_step), the step itself when not loaded */
 uint8_t Pmr171EepromCal_StepInEffect(uint8_t step);
+/* steps-30-fix (L3): the step picker's top for the board, the stock's top in FM (eepromcal_step_top) */
+uint8_t Pmr171EepromCal_StepTop(int fm);
 
 void Pmr171EepromCal_Import(void);
 /* import-boot: 1 gives id its default at a settings load; a defaults load reads the ids the import

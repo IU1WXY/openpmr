@@ -560,16 +560,33 @@ static void test_hfp(void)
         CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, s, &f) && near(f, 0.70f * 0.55f * (float)s / 25.0f)
               && f > 0.70f * 0.55f && f < EEPROMCAL_HFP_CAP);
         CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, s, &f) && near(f, 0.70f * 0.55f * (float)s / 25.0f));
-        CHECK(eepromcal_hfp_step_v(s, 0, 2) == s && eepromcal_hfp_step_v(s, 1, 2) == s && eepromcal_hfp_step_v(s, 0, 3) == 25
-              && eepromcal_hfp_step_v(s, 0, 0) == 25 && eepromcal_hfp_step_v(s, 1, 1) == 25 && eepromcal_hfp_step_v(s, 2, 2) == 0);
+        CHECK(eepromcal_hfp_step_v(s, P6, 0, 2) == s && eepromcal_hfp_step_v(s, P6, 1, 2) == s && eepromcal_hfp_step_v(s, P6, 0, 3) == 25
+              && eepromcal_hfp_step_v(s, P6, 0, 0) == 25 && eepromcal_hfp_step_v(s, P6, 1, 1) == 25 && eepromcal_hfp_step_v(s, P6, 2, 2) == 0);
         CHECK(eepromcal_hfp_factor(P6, 3, &t, 2, 0, s, &f) && near(f, (float)t.b[2][19] / 100.0f * 0.55f));   /* B ends at 25's */
         CHECK(eepromcal_hfp_factor(P6, 1, &t, 3, 0, s, &f) && near(f, 0.70f * 0.55f));
     }
     CHECK(!eepromcal_hfp_factor(P6, 2, &t, 3, 0, 31, &f) && !eepromcal_hfp_factor(P6, 3, &t, 2, 0, 31, &f));
-    CHECK(eepromcal_hfp_top(0, 2) == 30 && eepromcal_hfp_top(1, 2) == 30 && eepromcal_hfp_top(2, 2) == 0 && eepromcal_hfp_top(0, 3) == 25
-          && eepromcal_hfp_top(0, 0) == 25 && eepromcal_hfp_top(0, 255) == 25);
+    CHECK(eepromcal_hfp_top(P6, 0, 2) == 30 && eepromcal_hfp_top(P6, 1, 2) == 30 && eepromcal_hfp_top(P6, 2, 2) == 0 && eepromcal_hfp_top(P6, 0, 3) == 25
+          && eepromcal_hfp_top(P6, 0, 0) == 25 && eepromcal_hfp_top(P6, 0, 255) == 25);
     for (uint8_t s = 1; s <= 25; s++)
-        CHECK(eepromcal_hfp_step_v(s, 0, 2) == s && eepromcal_hfp_step_v(s, 1, 3) == s);
+        CHECK(eepromcal_hfp_step_v(s, P6, 0, 2) == s && eepromcal_hfp_step_v(s, P6, 1, 3) == s);
+    /* steps-30-fix (L2, L3): the steps by model and variant; the picker's top, the stock's in FM */
+    CHECK(eepromcal_steps(P6, 2)->model == P6 && eepromcal_steps(P6, 2)->stock == 25 && eepromcal_steps(P6, 2)->top == 30);
+    CHECK(eepromcal_steps(P6, 0)->top == 25 && eepromcal_steps(P6, 1)->top == 25 && eepromcal_steps(P6, 3)->top == 25
+          && eepromcal_steps(P6, 255)->top == 25 && eepromcal_steps(P6, 1)->stock == 25);
+    CHECK(eepromcal_steps(0, 2)->top == 25 && eepromcal_steps(0xFE, 2)->top == 25 && eepromcal_steps(0xFE, 2)->stock == 25);
+    CHECK(eepromcal_step_top(P6, 2, 0) == 30 && eepromcal_step_top(P6, 2, 1) == 25 && eepromcal_step_top(P6, 1, 0) == 25
+          && eepromcal_step_top(P6, 3, 1) == 25 && eepromcal_step_top(0, 2, 0) == 25);
+    CHECK(eepromcal_hfp_top(0, 0, 2) == 25 && eepromcal_hfp_step_v(28, 0, 0, 2) == 25 && eepromcal_hfp_step_v(28, P6, 0, 2) == 28);
+    {
+        int bad = 0;
+        for (unsigned m = 0; m < 256; m++)
+            for (unsigned a = 0; a < 8; a++) {
+                const eepromcal_steps_t *r = eepromcal_steps((uint8_t)m, (uint8_t)a);
+                bad += r->top > EEPROMCAL_STEPS_TOP || r->stock > r->top || r->stock == 0;
+            }
+        CHECK(bad == 0);   /* no row past the store's 30, none whose top is below its stock's */
+    }
     /* range-1-hold (issue #15): a range-1 radio's drive rises at every step past 12, to row x 0.55 at 25;
      * a row of 40 gives the issue's 40 m figures (0.0968 at step 11, 0.1056 at 12, flat to 25 before) */
     {
