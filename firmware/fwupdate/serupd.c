@@ -34,7 +34,8 @@ int su_hash_step(su_hash_t *h, su_at_fn at, void *ctx, uint32_t budget, uint8_t 
 
 void su_yes(int stock, const su_yes_hooks_t *k)
 {
-    if (!stock) k->save(k->ctx);   /* before the writer's first erase */
+    if (!k->ready(k->ctx)) return;                       /* no writer: no save, no handoff */
+    if (!stock) k->saved(k->ctx, k->save(k->ctx) == 0);   /* before the writer's first erase; a failed one goes on */
     k->handoff(k->ctx);
 }
 

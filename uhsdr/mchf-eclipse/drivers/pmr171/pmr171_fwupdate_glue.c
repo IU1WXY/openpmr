@@ -42,7 +42,10 @@ static void su_tell(uint8_t state, uint8_t why)
 #endif
 }
 
-static void go_save(void *x) { (void)x; UiDriver_SaveForRestart(); }   /* the power-off save */
+static int go_ready(void *x) { (void)x; return Pmr171Update_HasWriter(); }
+/* the power-off save, its text on a clear screen, not over the notice */
+static int go_save(void *x) { (void)x; Pmr171UiApps_UpdateSaving(); return UiDriver_SaveForRestart() ? 0 : 1; }
+static void go_saved(void *x, int ok) { (void)x; Pmr171UiApps_UpdateSaved(ok); HAL_Delay(1000); }   /* then the writer's screen */
 static void go_handoff(void *x) { Pmr171Update_Handoff(x); }
 
 /* The confirm's Yes: the writer's block from the BEGIN, then su_yes: the power-off save, then the writer
@@ -52,7 +55,7 @@ uint8_t Pmr171Update_SerialGo(const void *b, uint8_t port)
 {
     static fw_handoff_t h;   /* 2 KB and more: not on the stack */
     su_handoff_fill(&h, b, port == 1 ? FW_LINK_BT : FW_LINK_USB, pmr171_rfpath_model, 0, battery_mv());
-    const su_yes_hooks_t k = { go_save, go_handoff, &h };
+    const su_yes_hooks_t k = { go_ready, go_save, go_saved, go_handoff, &h };
     su_yes(0, &k);
     return FW_R_NONE;
 }

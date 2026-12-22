@@ -39,8 +39,15 @@ uint16_t su_held(const uint8_t *sector1, uint32_t sector_size);
  * channel save and erase), then handoff, which starts the writer, whose first erase is the update's first; the writer
  * erases sectors 1-9 only, so what save wrote stays. Stock mode (stock nonzero) skips the save: it erases the store
  * (sectors 10-13) anyway. A failed save doesn't stop the update: save returns nothing, and the store then holds
- * what it held before the save. handoff returns only when this image carries no writer (the update refused). */
-typedef struct { void (*save)(void *ctx); void (*handoff)(void *ctx); void *ctx; } su_yes_hooks_t;
+ * what it held before the save; saved hears how it went (the screen shows it). ready first: zero when this image
+ * carries no writer, so the handoff can't go: nothing is saved or handed off (the update refused). */
+typedef struct {
+    int (*ready)(void *ctx);           /* nonzero: the handoff will go */
+    int (*save)(void *ctx);            /* 0 saved, else it failed */
+    void (*saved)(void *ctx, int ok);  /* the save's outcome, before the handoff */
+    void (*handoff)(void *ctx);
+    void *ctx;
+} su_yes_hooks_t;
 void su_yes(int stock, const su_yes_hooks_t *k);
 int su_hash_start(su_hash_t *h, uint32_t size);   /* 0, or -1 for a size past sector 9 (nothing starts) */
 /* Up to budget bytes: 1 when done (out holds the hash, busy cleared), 0 more to do, -1 none running. */

@@ -48,5 +48,6 @@ _Static_assert(sizeof(fw_handoff_t) <= FW_HANDOFF_SPACE, "fw_handoff_t outgrew i
 
 /* The app's hook (the fork's pmr171_fwprog.c): never returns. */
 void Pmr171Update_Handoff(const fw_handoff_t *h);
+int Pmr171Update_HasWriter(void);   /* nonzero when this image carries the writer, so the handoff goes */
 
 #endif
