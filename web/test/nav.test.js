@@ -39,7 +39,7 @@ test('every section of the page is in exactly one view, inside that view\'s wrap
     assert.equal(html.split('id="' + s + '"').length - 1, 1, s + ' once in the page');
     assert.ok(pane(i).includes('id="' + s + '"'), s + ' inside ' + v.addr);
   }
-  const SHELL = ['tune-link', 'access', 'operator', 'strip'];   // atop every view: the link, control and the strip
+  const SHELL = ['tune-link', 'access', 'operator', 'strip', 'fw-notice'];   // atop every view: the link, control, the strip and the new-firmware notice
   const ids = [...html.matchAll(/<(?:section|details) id="([^"]+)"/g)].map(m => m[1]).filter(id => !SHELL.includes(id));
   assert.ok(ids.length >= 30, 'sections found: ' + ids.length);
   for (const id of ids) assert.equal(N.VIEWS.filter((v, i) => pane(i).includes('id="' + id + '"')).length, 1, id + ' in exactly one view');

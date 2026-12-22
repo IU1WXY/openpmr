@@ -160,6 +160,7 @@
       ui.connect.hidden = ui.demo.hidden = true;
       ui.disconnect.hidden = false;
       chLink(ack);
+      if (app && window.pmrFwNotice) window.pmrFwNotice.connected(ack, !!demo);   // release-notice
     } catch (e) {
       if (session) await session.close().catch(() => {});
       const msg = ((e && e.message) || String(e)) + (useDemo ? '' : ' Check that the radio runs our firmware with the open protocol.');
@@ -202,6 +203,7 @@
     txHub.unkeyed();   // no more TX_STATE: Keyed elsewhere ends, and an end held for the radio to unkey goes through
     const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin below
     stopTicker();
+    if (window.pmrFwNotice) window.pmrFwNotice.closed();
     ui.drops.textContent = ''; ui.drops.hidden = true;
     ui.secure.textContent = ''; ui.secure.hidden = true;
     ui['ptt-why'].textContent = '';   // nav-stop: cleared first, so each sender's "ended" line stays: a lost link ends no send silently
