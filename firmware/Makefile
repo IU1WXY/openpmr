@@ -1290,3 +1290,15 @@ build/test_modekey_glue: test/test_modekey_glue.c $(MKG_SRC) $(CATG_SRC) $(DECG_
 	awk '/^static bool (ssb_dig|dec_mirror)\(/; /^static bool dec_flip\(/{p=1} p{print} p&&/^}/{p=0}' $(DECG_SRC) > build/decg_fn.c
 	awk '/^static uint8_t mode_out\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/opg_fn.c
 	$(CC) $(CFLAGS) -DMKG_FN='"$(abspath build/mkg_fn.c)"' -DCATG_FN='"$(abspath build/catg_fn.c)"' -DDECG_FN='"$(abspath build/decg_fn.c)"' -DOPG_FN='"$(abspath build/opg_fn.c)"' test/test_modekey_glue.c sbflip/sbflip.c $(UIK) $(KEY) $(TXP) $(BRD) $(CORE) rxpanel/rxpanel.c rxpanel/cwpanel.c -o $@ -lm
+
+# band-drive: keyed, a band redrawn (UiDriver_DisplayBandForFreq, ui_driver.c) or a power call that doesn't raise
+# the level never raises the drive factor (RadioManagement_SetPowerLevel, radio_management.c), cut out and run over stubs
+BDRV_T = $(if $(and $(wildcard $(RM_SRC)),$(wildcard $(UID_SRC))),build/test_banddrive)
+test: run-banddrive
+run-banddrive: $(BDRV_T)
+	$(if $(BDRV_T),timeout 60 ./build/test_banddrive,@echo "banddrive: skipped, no $(RM_SRC) or $(UID_SRC)")
+build/test_banddrive: test/test_banddrive.c $(RM_SRC) $(UID_SRC) | build
+	awk '/^(static bool RadioManagement_SetBandPowerFactor|bool RadioManagement_SetPowerLevel|bool RadioManagement_SetPowerStep)\(/{p=1} p{print} p&&/^}/{p=0}' $(RM_SRC) \
+		| sed -E 's|(ts\.tx_power_factor[[:space:]]*[-+*/]?=[^=][^;]*);|(\1, pf_wrote());|g' > build/bdrv_rm.c   # band-drive-2: each write seen
+	awk '/^void (UiDriver_HandlePowerLevelChange|UiDriver_DisplayBandForFreq|UiAction_ChangePowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(UID_SRC) > build/bdrv_uid.c
+	$(CC) $(CFLAGS) -DPMR171_BOARD -DRM_FN='"$(abspath build/bdrv_rm.c)"' -DUID_FN='"$(abspath build/bdrv_uid.c)"' test/test_banddrive.c -o $@
