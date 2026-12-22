@@ -36,7 +36,7 @@ Brief `docs/briefs/link-keyed.md`. Branch `link-keyed` from `origin/master` 0e8d
 - `build/test_streams_glue` alone (one compile, outside the lock): all passed on cacf233b; on ede6ecc5's parent glue, 1 FAILED (above).
 - `python3 -m pytest -q` (pmr171) on cacf233b: 126 passed.
 - `node --test web/test/`: on cacf233b 301 of 302, the fail was `every good vector both ways` (it counts 124 vectors; now 125). d4e8c4c6 sets the count to 125: 302 passed. The test itself is unchanged otherwise, and now checks the TX_STATE vector both ways in the web decoder.
-- `git merge origin/master` at hand-back: already up to date (d4e8c4c6).
+- Merge line (carry-tx-e, 22 Dec 2026, batch terms, merge commits): base 3155ab50 (8de7b807), then the approved heads of #169 d506f17f, #264 dbee61a9, #73 db85d7dc, #260 3e5d3c11, #214 6b2521f6. Conflicts: the Makefile `test:` line each time (both sides' targets kept, `$(STRG_T)` after `$(LKG_T)`) and the web vector count (131 good, 12 raw: the base's 130 plus TX_STATE). Merges clean on the chain (batches 2-3, 260 277 208 214 66). On d2962d91: test_oproto 0 failed, test_streams_glue all passed, web 350 of 350, pytest test_oproto 24 passed.
 - Not run: `tools/build-uhsdr.sh`, txtick (no code under `uhsdr/` changed). No radio runs (brief).
 
 ### Next
