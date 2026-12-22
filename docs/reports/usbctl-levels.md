@@ -52,28 +52,11 @@ Tally of the latest results: 13 pass (R1-R5, R7-R9, R14-R18), 5 FAIL (R6, R10, R
 - Decide: usb-run-2 into #215 or merge the pair together; catsim's mode stub for R2; the LEN 255 parser in `firmware/cat` for L6.
 - Slip, round 12: one empty heredoc command (a no-op guard check), against the no-hecript file.
 
-## Round 14: the reversion table, D's tests (usbctl-keyed-11, 22 Dec 2026; rounds 11-13 in the history file)
-Tests 18235ba7 (`tools/usbctl/test_usbctl.py` only; `usbctl.py` unchanged).
-- The copy's import: `tools/rx-trial.py` puts `tools/../pmr171` on `sys.path` (line 33) and the copy held only `tools/`. With `pmr171/` copied beside it, collection works (`~/.local/state/openpmr/usbctl-keyed-11/mut11.py` runs keyed-10's `mut10.py` with that change). The script holds 22 reversions, not 23.
-- Each reversion in the copy of 10733850's `usbctl.py`, its tests run by `-k` (unreverted: 21 passed). Tests that fail:
-
-| Reversion | Fails |
-|---|---|
-| M | `test_r11_a_stop_never_presses` [keys], [signal] |
-| N | `test_k2_press_unkeys_before_the_watch_closes` |
-| O | `test_signal_during_mains_unkey_is_ignored_loudly`: the second signal escapes and stops the pytest session (no pass) |
-| Q-mark, Q-left | `test_on_mark_carries_its_runs_timer_and_tot` |
-| A2-check | `test_protection_in_range_but_not_as_found_refused` |
-| A2-restore, A2-record | `test_r7_records_and_restores_item_by_item` |
-| A3-cap; A3-loop | `test_k2_watch_covers_the_send`; `test_k2_watch_runs_its_time_past_a_slow_send` |
-| A4; A5 | `test_blocking_during_never_holds_the_watch`; `test_unkey_paths_clears_cw_text_ahead_of_ptt_off` |
-| low2 | `test_tx_lock_read_before_each_key_up` |
-| S; T-row; T-press; U | `test_t1_tries_go_through_k2_press_watch`; `test_press_rows_are_tx_rows`; `test_cat_press_flag_follows_tx`; `test_main_refuses_tot_not_positive` |
-| D-t3-settle, D-t3-once | none before; now `test_d_t3_own_unkey_ahead_of_any_settle` [2], [4] |
-| D-paths | none before; now `test_d_unkey_paths_unkeys_ahead_of_any_settle` [2], [4] |
-| low3, DEF | none (below) |
-
-- D-t3-settle could not fail before: T3's `drop()` closes its held link port without setting `ctx.after_link`, so a `ctx.cat()` after it never settles, whatever `settle=` says. The new test marks the held session as a link session (`Ctx.new_link` wrapped to set `after_link`). Code finding, not changed here: after T3's held link session ends, the next CAT session skips the settle. Whether `drop()` should set `after_link` is the coordinator's call.
-- low3 not caught: other T3 steps call `new_cat` and `new_link` through `ctx.cat()` and `ctx.link()`, so the test's list holds both whatever the held sessions use. DEF not caught: with the source missing, `prot_defaults()` returns before the reverted line, and with it present the hard-coded values equal this tree's (3, 25, 70, 0). Neither test written (calls).
-- Runs on 18235ba7: `-k "test_d_ or test_t3_unkey_ahead"` 7 passed. The whole file not run: a merge check was running. Owed: `cd tools/usbctl && nice python3 -m pytest -q -p no:cacheprovider test_usbctl.py`.
-- Next: that whole-file run; a low3 test that tells the held sessions' ports apart; a DEF test on a source copy whose watt default differs; the `drop()` question; Aram's re-review.
+## Round 15: T3's drop() settles the next CAT session; low3 and DEF tests (usbctl-keyed-12, 22 Dec 2026; round 14 in the history file)
+Code and tests 3c8bc10e (`tools/usbctl/usbctl.py`, `tools/usbctl/test_usbctl.py`).
+- Fix: T3's `drop()` sets `ctx.after_link` when the session it closes was its held link session (case close, repeats), so the next `ctx.cat()` reads 0x2E first, as after `ctx.link()`. The runner's own unkey still goes first (`settle=False`).
+- No test fails without that fix: in the fake, T3 opens no CAT session after its held link session but its own unkey (three 0x07, `settle=False`), so the settle can't show inside one T3 run. A test written for it (first CAT message after the key-up, past the 0x07s, is 0x2E) failed with the fix in, for that reason, and was taken out before the commit. A test needs a CAT session after T3 in the same `Ctx`: a call of `row_T3` and then `ctx.cat()` on one `Ctx` built as the `trig` fixture builds it. Not written (calls).
+- low3: `test_t3_every_port_gets_ctx_narrowing` checks that each `FakePort` opened in T3 cat and T3 close was handed to `Ctx.new_cat` or `Ctx.new_link`, so the held sessions' ports are told apart from the others.
+- DEF: `test_prot_defaults_follow_a_changed_source` copies `ui_configuration.h/.c` and a `txprotect.h` with the watt default 17 and the PA limit 55 to a temporary tree; `prot_defaults()` must give 17 and 55.
+- Runs on the tree before the commit: `-k "test_t3_ or test_d_ or test_prot_defaults"` 20 passed before the settle test failed and stopped the run (`-x`); then the two new tests 2 passed. Not run on 3c8bc10e itself (budget). Not run: the mutation rows (`~/.local/state/openpmr/usbctl-keyed-12/mut12.py --extra ~/.local/state/openpmr/usbctl-keyed-12/extra.py low3 low3-cat low3-link DEF drop-link`, rows written, not run), so whether the new tests fail with low3 and DEF reverted is not known.
+- Next: run `cd tools/usbctl && nice python3 -m pytest -q -p no:cacheprovider -k "test_t3_ or test_d_ or test_prot_defaults" test_usbctl.py` on 3c8bc10e; the mutation rows above (drop the drop-link row: no test for it yet); the drop() test above; the whole file (coordinator's queue); Aram's re-review.

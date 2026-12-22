@@ -148,3 +148,29 @@ Code c9aefe3e (`tools/usbctl/usbctl.py`, `test_usbctl.py`).
 - Runs: `-k 'slow_send or prot_defaults or k2'` 30 passed, on the working tree committed unchanged as c9aefe3e. The whole `test_usbctl.py` was not run (three merge checks running, and calls ran out): `cd tools/usbctl && nice python3 -m pytest -q -p no:cacheprovider test_usbctl.py`.
 - Reversion table (the 15 round-12 tests) and D's three ways: not done. The job's mutation script (23 reversions: each round-12 fix, D as T3's settle first, T3's single unkey frame, and `unkey_paths`' settle with a single frame, and the defaults) ran on a copy of `tools/`, but every run stopped at collection: `ModuleNotFoundError: No module named 'pmr171'` in the copy (PYTHONPATH at the worktree root didn't fix it; cause not known). No D test was added: the three ways were to be run against `test_t3_unkey_ahead_of_the_settle` first.
 - Next: find where `test_usbctl.py`'s `pmr171` import resolves, fix the copy, run the table, add a D test for each way that survives; the whole file; Aram's re-review.
+
+## Round 14: the reversion table, D's tests (usbctl-keyed-11, 22 Dec 2026; rounds 11-13 in the history file)
+Tests 18235ba7 (`tools/usbctl/test_usbctl.py` only; `usbctl.py` unchanged).
+- The copy's import: `tools/rx-trial.py` puts `tools/../pmr171` on `sys.path` (line 33) and the copy held only `tools/`. With `pmr171/` copied beside it, collection works (`~/.local/state/openpmr/usbctl-keyed-11/mut11.py` runs keyed-10's `mut10.py` with that change). The script holds 22 reversions, not 23.
+- Each reversion in the copy of 10733850's `usbctl.py`, its tests run by `-k` (unreverted: 21 passed). Tests that fail:
+
+| Reversion | Fails |
+|---|---|
+| M | `test_r11_a_stop_never_presses` [keys], [signal] |
+| N | `test_k2_press_unkeys_before_the_watch_closes` |
+| O | `test_signal_during_mains_unkey_is_ignored_loudly`: the second signal escapes and stops the pytest session (no pass) |
+| Q-mark, Q-left | `test_on_mark_carries_its_runs_timer_and_tot` |
+| A2-check | `test_protection_in_range_but_not_as_found_refused` |
+| A2-restore, A2-record | `test_r7_records_and_restores_item_by_item` |
+| A3-cap; A3-loop | `test_k2_watch_covers_the_send`; `test_k2_watch_runs_its_time_past_a_slow_send` |
+| A4; A5 | `test_blocking_during_never_holds_the_watch`; `test_unkey_paths_clears_cw_text_ahead_of_ptt_off` |
+| low2 | `test_tx_lock_read_before_each_key_up` |
+| S; T-row; T-press; U | `test_t1_tries_go_through_k2_press_watch`; `test_press_rows_are_tx_rows`; `test_cat_press_flag_follows_tx`; `test_main_refuses_tot_not_positive` |
+| D-t3-settle, D-t3-once | none before; now `test_d_t3_own_unkey_ahead_of_any_settle` [2], [4] |
+| D-paths | none before; now `test_d_unkey_paths_unkeys_ahead_of_any_settle` [2], [4] |
+| low3, DEF | none (below) |
+
+- D-t3-settle could not fail before: T3's `drop()` closes its held link port without setting `ctx.after_link`, so a `ctx.cat()` after it never settles, whatever `settle=` says. The new test marks the held session as a link session (`Ctx.new_link` wrapped to set `after_link`). Code finding, not changed here: after T3's held link session ends, the next CAT session skips the settle. Whether `drop()` should set `after_link` is the coordinator's call.
+- low3 not caught: other T3 steps call `new_cat` and `new_link` through `ctx.cat()` and `ctx.link()`, so the test's list holds both whatever the held sessions use. DEF not caught: with the source missing, `prot_defaults()` returns before the reverted line, and with it present the hard-coded values equal this tree's (3, 25, 70, 0). Neither test written (calls).
+- Runs on 18235ba7: `-k "test_d_ or test_t3_unkey_ahead"` 7 passed. The whole file not run: a merge check was running. Owed: `cd tools/usbctl && nice python3 -m pytest -q -p no:cacheprovider test_usbctl.py`.
+- Next: that whole-file run; a low3 test that tells the held sessions' ports apart; a DEF test on a source copy whose watt default differs; the `drop()` question; Aram's re-review.
