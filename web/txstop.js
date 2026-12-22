@@ -16,6 +16,9 @@
     sstv: 'SSTV', tune: 'the tune', remote: 'keyed elsewhere' };
   const NO_STOP = new Set(['tune', 'remote']);   // nothing the page sends ends these
   const QUIET_MS = 1000;   // TX_STATE this soon after the page's own send ended is its tail, not another sender
+  // #276 review item 4: these read off once the radio holds all their text, while it still keys it out. An end they
+  // report while the radio is keyed (TX_STATE) waits for the radio to unkey, so the button stays their stop.
+  const TAIL = new Set(['olivia', 'text']);
   const CONFIRM_MS = 3000;   // a stop the source has not confirmed by then is said to be not confirmed
 
   class Hub {
@@ -24,6 +27,7 @@
       this.on = new Map(); this.stops = new Map(); this.seq = 0; this.endedAt = -Infinity; this.said = ''; this.fns = [];
       this.asked = new Map();   // id -> when its stop was sent, until the source confirms it
       this.dropped = new Set();   // stops the link closed on before a confirmation: their end says nothing more
+      this.held = new Set(); this.radioKeyed = false;   // TAIL ends that wait for the radio to unkey
       this.timer = opts && 'timer' in opts ? opts.timer : typeof setTimeout === 'function' ? setTimeout : null;
     }
     // a sender hands over its stop once: fn() ends its send (sends the radio's stop, clears its queue)
@@ -39,9 +43,10 @@
         if (was && (!name || was.name === name)) return false;
         this.on.set(id, { name: name || (was && was.name) || NAMES[id], seq: was ? was.seq : ++this.seq });
         if (id !== 'remote') this.on.delete('remote');
-        this.dropped.delete(id);
+        this.dropped.delete(id); this.held.delete(id);
       } else {
         if (!was) return false;
+        if (TAIL.has(id) && this.radioKeyed) { this.held.add(id); return false; }   // on until the radio unkeys
         this.on.delete(id);
         if (id !== 'remote') this.endedAt = now === undefined ? Date.now() : now;
         if (this.asked.delete(id)) this.said = 'Stopped ' + was.name + '.';   // the source's own end confirms the stop
@@ -54,11 +59,18 @@
     // TX_STATE seen: the radio is keyed. With none of the page's own sources on, something else keyed it.
     keyed(now) {
       const t = now === undefined ? Date.now() : now;
+      this.radioKeyed = true;
       if ([...this.on.keys()].some(k => k !== 'remote')) return false;
       if (t - this.endedAt < QUIET_MS) return false;
       return this.report('remote', true, null, t);
     }
-    unkeyed(now) { return this.report('remote', false, null, now); }
+    // the radio unkeyed (or the link closed): a TAIL source's end held for it goes through now
+    unkeyed(now) {
+      this.radioKeyed = false;
+      let changed = false;
+      for (const id of [...this.held]) { this.held.delete(id); changed = this.report(id, false, null, now) || changed; }
+      return this.report('remote', false, null, now) || changed;
+    }
     // the source the button names: the one started last
     current() {
       let best = null;

@@ -300,3 +300,38 @@ test('a PTT key added to the one stop\'s keys only stops on Space or Enter, neve
   assert.match(app, /function bindPtt\(b\) \{\n    pttKeys\.add\(b\);/, 'every key bindPtt binds, #ptt and the panel\'s, is added');
   assert.ok(app.indexOf('const pttKeys = PmrTxStop.keys(') < app.indexOf('bindPtt(ui.ptt);'), 'the keys exist before the first bind');
 });
+
+// #276 review item 4: Olivia and RTTY/PSK read off once the radio holds all their text; the radio keys on
+test('Olivia and RTTY/PSK stay on while the radio still keys their text, until it unkeys', () => {
+  const h = new Hub({ timer: null });
+  h.report('text', true, null, 0);
+  h.keyed(100);
+  assert.equal(h.report('text', false, null, 200), false, 'the queue is empty but the radio still keys');
+  assert.equal(h.current().id, 'text');
+  h.keyed(1500);
+  assert.equal(h.current().id, 'text', 'never Keyed elsewhere while its own text goes out');
+  assert.equal(h.unkeyed(2600), true);
+  assert.equal(h.sending(), false);
+  assert.equal(h.take(), 'Sending ' + NAMES.text + ' ended.');
+  h.report('olivia', true, null, 3000);
+  assert.equal(h.report('olivia', false, null, 3100), true, 'the radio not keyed: off at once');
+  // the one stop is confirmed when the radio unkeys, not when the queue reads empty
+  h.report('olivia', true, null, 5000); h.keyed(5100);
+  h.source('olivia', () => { h.report('olivia', false, null, 5200); return true; });
+  assert.deepEqual(h.stop(5200).sent, ['olivia']);
+  assert.equal(h.take(), 'Stop sent to ' + NAMES.olivia + ', waiting for the radio.');
+  h.unkeyed(6300);
+  assert.equal(h.take(), 'Stopped ' + NAMES.olivia + '.');
+  // FT8 has the radio's own push: not held
+  h.report('ft8', true, null, 7000); h.keyed(7100);
+  assert.equal(h.report('ft8', false, null, 7200), true);
+  const app = read('app.js');
+  assert.match(app, /for \(const id of \['ptt', 'tune'\]\) txHub\.report\(id, false\);\n    txHub\.unkeyed\(\);/, 'a closed link ends held sources');
+});
+
+// #276 review item 5: the CW stop clears the radio's queue with or without control
+test('the CW stop sends the radio\'s clear without control', () => {
+  const app = read('app.js');
+  assert.match(app, /cancel = !!\(session && session\.connected && session\.has\(O\.Cap\.TEXT_STATE\)\)/);
+  assert.doesNotMatch(app, /cancel = control\(\) &&/);
+});
