@@ -194,7 +194,8 @@
   window.pmrApp = { reconnect, session: () => session, why: () => quietWhy };
   function closed(why) {
     txHub.lost();   // a stop sent and not confirmed: the ends the close brings don't confirm it
-    for (const id of ['ptt', 'tune', 'remote']) txHub.report(id, false);
+    for (const id of ['ptt', 'tune']) txHub.report(id, false);
+    txHub.unkeyed();   // no more TX_STATE: Keyed elsewhere ends, and an end held for the radio to unkey goes through
     const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin below
     stopTicker();
     ui.drops.textContent = ''; ui.drops.hidden = true;
@@ -831,7 +832,7 @@
     if (t.trim() && cwQueue(t)) { $('cw-text').value = ''; cwSay('Queued for the radio’s keyer.'); }
   });
   txHub.source('cw', () => {   // the one stop: clears the queue, and the radio's too
-    const n = cwSender.clear(), cancel = control() && session.has(O.Cap.TEXT_STATE);
+    const n = cwSender.clear(), cancel = !!(session && session.connected && session.has(O.Cap.TEXT_STATE));   // no control needed
     const sent = !cancel || session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }) >= 0; // the radio drops what it holds too
     cwShowQueue();
     cwSay(!sent ? 'The radio did not take the clear: stop it at the radio.' : cancel ? 'Cleared, and the radio stopped sending.'
