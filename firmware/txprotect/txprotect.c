@@ -453,6 +453,8 @@ uint8_t txpr_drive_step(uint8_t old_level)
 
 uint8_t txpr_level_held(uint8_t level, int steps)
 {
+    if (!steps && level == TXPR_LEVEL_NOT_READ)
+        return TXPR_OLD_DEFAULT;               /* steps-30-fix-3: a failed read, UHSDR's levels */
     return (steps && level >= TXPR_POWER_STEPS) ? (uint8_t)(TXPR_POWER_STEPS - 1u) : level;
 }
 
@@ -481,12 +483,18 @@ int txpr_power_store_step(uint8_t *level, uint8_t *tune, uint8_t *done, int step
         return 0;
     const uint8_t was = *done;
     *done = TXPR_MARK_STEPS;
+    if (was == 2u) {                             /* steps-30: the 1-25 builds' store, the same steps */
+        const uint8_t up = (uint8_t)(TXPR_POWER_STEPS - TXPR_STOCK_STEPS);
+        *level = *level >= TXPR_STOCK_STEPS ? (uint8_t)(TXPR_POWER_STEPS - 1u) : (uint8_t)(*level + up);
+        *tune = *tune >= TXPR_OLD25_TUNE_AS_TX ? (uint8_t)TXPR_TUNE_AS_TX : (uint8_t)(*tune + up);
+        return 1;
+    }
     *level = (uint8_t)(TXPR_POWER_STEPS - 1u);   /* step 1: the user turns it up */
     if (was == 1u) {                             /* power-steps-2's 1-20 */
         if (*tune >= TXPR_OLD_TUNE_AS_TX)
             *tune = TXPR_TUNE_AS_TX;
         else {
-            const uint8_t s = (uint8_t)((TXPR_OLD_STEPS - *tune) * TXPR_POWER_STEPS / TXPR_OLD_STEPS);
+            const uint8_t s = (uint8_t)((TXPR_OLD_STEPS - *tune) * TXPR_STOCK_STEPS / TXPR_OLD_STEPS);
             *tune = (uint8_t)(TXPR_POWER_STEPS - (s < 1u ? 1u : s));
         }
     } else if (*tune < TXPR_OLD_LEVELS)
