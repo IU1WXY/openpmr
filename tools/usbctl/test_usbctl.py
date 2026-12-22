@@ -218,7 +218,9 @@ class FakeRadio:
         a, out, err, i = argv[7:], [], [], 0
         while i < len(a):
             c = a[i]
-            if c == "l":
+            if c == "l" and getattr(self, "no_levels", False):
+                out.append("Invalid parameter")     # Hamlib 4.7.2: no levels in the driver, on stdout, exit 0
+            elif c == "l":
                 out.append({"STRENGTH": "60", "RAWSTR": str(min(self.smeter, 33)), "RFPOWER": f"{self.rfpower:.6f}",
                             "RFPOWER_METER": "0.000000", "SWR": "0.000000"}[a[i + 1]])
             elif c == "L":
@@ -1317,6 +1319,16 @@ def test_gap_rows_cannot_key(row):
     for args in (["T", "1"], ["U", "TUNER", "0"], ["U", "TUNER", "1"], ["U", "TUNER", "2"], ["G", "TUNE"]):
         with pytest.raises(U.Refused):
             U.rig_guard(args, tx=False)
+
+
+def test_R10_skips_a_hamlib_with_no_levels(rig):
+    """usbctl-gaps: stock Hamlib 4.7.2 answers "Invalid parameter" to every `l` (on stdout, exit 0); R10 skips
+    with that reason and sets nothing, where it crashed on float('error')."""
+    radio, run = rig
+    radio.no_levels, radio.step, radio.rfpower = True, 7, 0.33
+    code, out = run("R10", "--paths", "cat,link,rig")
+    assert code == 4 and out.startswith("R10 skipped: ") and "Invalid parameter" in out, out
+    assert radio.step == 7 and radio.rfpower == 0.33 and radio.keyups == 0     # no `L RFPOWER` sent
 
 
 def test_r16_r19_pass(rig):
