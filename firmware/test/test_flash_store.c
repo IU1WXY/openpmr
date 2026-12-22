@@ -1050,6 +1050,28 @@ static long save_reads(uint32_t changes)
     }
     return (long)(pmr171_tab_reads - r0);
 }
+/* store-autosave: the count-only mode counts the values that differ, writes nothing, then ends */
+static void case_count_only(void)
+{
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    for (uint16_t id = 1; id <= 100; id++) CHECK(Flash_UpdateVariable(id, (uint16_t)(id + 7u)) == HAL_OK);
+    const uint32_t free0 = Pmr171Flash_FreeSlots();
+    Pmr171Flash_CountBegin();
+    for (uint16_t id = 1; id <= 100; id++)
+    {
+        CHECK(Flash_UpdateVariable(id, (uint16_t)(id % 10u == 0u ? id + 9u : id + 7u)) == HAL_OK);
+    }
+    CHECK(Flash_UpdateVariable(200, 5) == HAL_OK);   /* not in the store yet: counted */
+    CHECK(Pmr171Flash_CountEnd() == 11u);
+    CHECK(Pmr171Flash_FreeSlots() == free0);
+    uint16_t v = 0;
+    CHECK(Flash_ReadVariable(10, &v) == 0 && v == 17u);
+    CHECK(Flash_ReadVariable(200, &v) != 0);
+    CHECK(Flash_UpdateVariable(10, 19) == HAL_OK);   /* the count has ended: written */
+    CHECK(Pmr171Flash_FreeSlots() == free0 - 1u);
+    CHECK(Flash_ReadVariable(10, &v) == 0 && v == 19u);
+}
 static void fill_to(uint32_t slot)
 {
     for (uint32_t n = 0; pmr171_next_free_slot((uint8_t)pmr171_valid_page()) < slot && n < 5000 && !fails; n++)
@@ -1165,6 +1187,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "probe: a double ECC error on the read", case_probe_double_ecc },
     { "probe: a single ECC flag cleared and counted", case_probe_single_ecc },
     { "the one-pass table against a scan a look-up; a save's words and slot reads", case_table_vs_scan },
+    { "count only: what differs is counted, nothing written", case_count_only },
 };
 
 int main(void)

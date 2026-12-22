@@ -80,6 +80,8 @@ uint16_t Flash_UpdateVariable(uint16_t addr, uint16_t value);
 int Pmr171Flash_ChanProgram(uint32_t addr, const uint32_t* words);   /* one 32-byte flash word */
 int Pmr171Flash_ChanErase(uint32_t sector);
 uint32_t Pmr171Flash_FreeSlots(void);   /* pf2-fix: free variable slots in the settings page; 0 no valid page */
+void Pmr171Flash_CountBegin(void);       /* store-autosave: Flash_UpdateVariable counts what differs, writes nothing */
+uint32_t Pmr171Flash_CountEnd(void);     /* ends the count; returns the values that would have been written */
 int Pmr171Flash_ChanReadable(uint32_t addr);   /* 1: the flash word reads without a bus fault or double ECC error */
 int Pmr171Flash_Readable(uint32_t addr, uint32_t len);   /* 1: every flash word in sectors 10-14 reads; read only */
 /* Key slots 0-3, a 48-byte record each (firmware/keyslot): Get 1 present, 0 empty,

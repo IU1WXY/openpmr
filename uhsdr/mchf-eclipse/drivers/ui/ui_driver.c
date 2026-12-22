@@ -3034,9 +3034,12 @@ static uitime_note_t ui_note;
 // parity-fix-2: the settings saved once they have stood 10 s unchanged, in RX only, so a pulled
 // battery or a crash keeps them. Looked at every 500 ms; a save writes only the values that
 // differ from the store (Flash_UpdateVariable). Word: [0] saves done, [1] saves failed,
-// [2] saves skipped (pf2-fix): fewer free slots in the store's page than values (MAX_VAR_ADDR), so
-// the save might start a page transfer (about 2 s of erase in use); left for the power-off save or
-// a menu save, and tried again after 60 s. A battery pulled meanwhile loses what changed since the last save.
+// [2] saves skipped (pf2-fix): the save might start a page transfer (about 2 s of erase in use), so
+// it is left for the power-off save or a menu save, and tried again after 60 s. store-autosave: with
+// fewer free slots than MAX_VAR_ADDR, a first pass counts the values that differ from the store and
+// writes nothing; the save is skipped only when they and a margin don't fit, not for the last
+// MAX_VAR_ADDR slots of each page's life (994 of 4094 since EEPROM_FIRST_UNUSED reached 995).
+#define PMR171_AUTOSAVE_MARGIN 16u   /* slots: a value that moves between the count and the save */
 volatile uint32_t pmr171_autosave[3] __attribute__((used));
 static void UiDriver_AutoSave(void)
 {
@@ -3053,11 +3056,17 @@ static void UiDriver_AutoSave(void)
             && ts.cat_band_index == 255 && ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH;
     if (uitime_save_due(&sv, ms, UiConfiguration_SettingsHash(), may))
     {
-        if (Pmr171Flash_FreeSlots() < MAX_VAR_ADDR)
+        const uint32_t free_slots = Pmr171Flash_FreeSlots();
+        if (free_slots < MAX_VAR_ADDR)
         {
-            uitime_save_done(&sv, ms, false);   // not saved: retried after 60 s, as a failure is
-            pmr171_autosave[2]++;
-            return;
+            Pmr171Flash_CountBegin();
+            (void)UiConfiguration_SaveEepromValues();   // counts only: nothing written
+            if (free_slots < Pmr171Flash_CountEnd() + PMR171_AUTOSAVE_MARGIN)
+            {
+                uitime_save_done(&sv, ms, false);   // not saved: retried after 60 s, as a failure is
+                pmr171_autosave[2]++;
+                return;
+            }
         }
         const bool ok = UiConfiguration_SaveEepromValues() == 0;
         uitime_save_done(&sv, HAL_GetTick(), ok);

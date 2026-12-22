@@ -559,6 +559,8 @@ void Pmr171Update_Poll(void)
  * autosave runs as it did before the check. */
 #include "uhsdr_flash.h"
 uint32_t Pmr171Flash_FreeSlots(void) { return 0xFFFFu; }
+void Pmr171Flash_CountBegin(void) { }
+uint32_t Pmr171Flash_CountEnd(void) { return 0u; }
 
 /* smeter-fix: the S-meter offset lives in pmr171_rfpath_glue.c, which the sim does not build */
 #include <stdint.h>
