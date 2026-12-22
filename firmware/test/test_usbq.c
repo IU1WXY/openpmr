@@ -26,7 +26,8 @@ static void __disable_irq(void) { primask = 1; }
 static void __set_PRIMASK(uint32_t v) { primask = v; }
 enum cat_iface { CAT_IF_USB, CAT_IF_RS232 };
 static struct { uint32_t lastbufferadd_time; bool cat_ptt_active; } cat_driver;
-static struct { uint32_t sysclock; } ts;
+static struct { uint32_t sysclock; uint8_t dmod_mode; } ts;
+#define DEMOD_CW 3
 #define Ft817Cat_InterfaceBufferAddData CatDriver_InterfaceBufferAddData
 #define PMR171_RX_SIZE 512u
 static volatile uint8_t  rx_buf[PMR171_RX_SIZE];
@@ -75,6 +76,9 @@ static void RadioManagement_Request_TxOff(void) { tx_offs++; }
 static bool rtsrule_lines(void *r, bool dtr, bool rtsl, uint32_t now) { (void)r; (void)rtsl; (void)now; if (!dtr) rts.hello = false; return false; }
 static bool rtsrule_idle(void *r, uint32_t rx, uint32_t now) { (void)r; return rts.hello && now - rx >= 5000u; }
 static void rtsrule_close(void *r) { (void)r; rts.hello = false; }
+/* usbq-fall: what cat_dtr_gone calls: our CAT's unkey, the FT-817 driver's key state */
+static void glue_set_ptt(bool on) { if (!on && cat_ptt_active) { cat_ptt_active = false; tx_offs++; } }
+static bool Ft817Cat_CatPttActive(void) { return cat_driver.cat_ptt_active; }
 #define Pmr171Aprs_KissAccess(s) ((void)(s))
 #define run(x) ((void)(x))
 #include USBQ_GLUE
@@ -462,6 +466,70 @@ static void m1_closed(uint32_t t0, const char *at)
     CHECK(!Q.open && Q.tail == Q.head, "%s M1: the queue empties and the interrupt routes again", at);
 }
 
+/* usbq-fall (cat-unkey-2 note 5b): a PTT-on queued behind a BYE before DTR falls, handed to the
+ * CAT by a drain after the fall, came before it: the CAT's check ends the key-up it makes. One
+ * queued after the fall keys and stays, as a program that runs with DTR low. Through the glue's
+ * real Pmr171Oproto_UsbLines and Pmr171Cat_UsbLines (the USB interrupt calls both, in that
+ * order), usb_pass, the hand-off, cat_fall_take, Ft817Cat_TakeFall and cat_dtr_gone. */
+static void fall_open(uint32_t t)
+{
+    session(t);
+    cat_fell = ft817_fell = false;
+    Pmr171Cat_UsbLines(3);                  /* the port open: DTR and RTS up */
+}
+static void fall_now(void)
+{
+    Pmr171Oproto_UsbLines(2);               /* DTR falls */
+    Pmr171Cat_UsbLines(2);
+}
+/* the FT-817 driver keys on the USB bytes it has taken (Ft817Cat_TxOnCat), then the CAT's check */
+static bool ft817_keys_and_stays(void)
+{
+    cat_driver.cat_ptt_active = true;
+    ft817_key_at = ft817_put_n;
+    ft817_key_rts = false;
+    ft817_ptt_iface = CAT_IF_USB;
+    cat_dtr_gone(true);
+    return cat_driver.cat_ptt_active;
+}
+static void fall_5b(uint32_t t0, const char *at)
+{
+    uint32_t t = t0;
+    fall_open(t);                           /* 1. the FT-817 driver's PTT-on, queued before the fall */
+    (void)usb(bye, bn, t += 1);
+    CHECK(usb(ptt_on, 5, t += 1) == 1, "%s 5b: the PTT on queues behind the BYE", at);
+    fall_now();
+    usb_pass(t += 1);
+    cat_seen();
+    CHECK(ft_op_n == 1 && ft_ops[0] == 0x08, "%s 5b: the PTT on reaches the FT-817 driver after the fall (%zu)", at, ft_op_n);
+    CHECK(!ft817_keys_and_stays(), "new: %s 5b: an FT-817 PTT on queued before the fall: its key-up ends", at);
+
+    fall_open(t += 10);                     /* 2. our CAT's stock frame, queued before the fall */
+    (void)usb(bye, bn, t += 1);
+    CHECK(usb(cat_get, sizeof cat_get, t += 1) == 1, "%s 5b: the stock frame queues behind the BYE", at);
+    fall_now();
+    usb_pass(t += 1);
+    cat_seen();
+    rx_out = rx_in;                         /* cat_usb_service took them; the frame keys */
+    CHECK(stock_n == sizeof cat_get, "%s 5b: the stock frame reaches our CAT after the fall (%zu)", at, stock_n);
+    cat_ptt_active = true;
+    cat_ptt_iface = CAT_IF_USB;
+    cat_ptt_at = rx_out;
+    cat_dtr_gone(false);
+    CHECK(!cat_ptt_active, "new: %s 5b: our CAT's PTT on queued before the fall: its key-up ends", at);
+
+    fall_open(t += 10);                     /* 3. a PTT-on queued after the fall keys and stays */
+    (void)usb(bye, bn, t += 1);
+    fall_now();
+    CHECK(usb(ptt_on, 5, t += 1) == 1, "%s 5b: the PTT on after the fall queues behind it", at);
+    usb_pass(t += 1);
+    cat_seen();
+    CHECK(ft_op_n == 1 && ft_ops[0] == 0x08, "%s 5b: the PTT on after the fall reaches the driver (%zu)", at, ft_op_n);
+    CHECK(ft817_keys_and_stays(), "%s 5b: a PTT on queued after the fall stays keyed", at);
+    cat_dtr_gone(true);
+    CHECK(cat_driver.cat_ptt_active, "%s 5b: and on the next check", at);
+}
+
 /* bye-simple-3: a packet that comes in the instant between the pass's read of the head and the
  * idle close (an interrupt during the drain) is after the close, as one a moment later */
 static uint32_t late_t;
@@ -546,6 +614,8 @@ int main(void)
     m1_closed(1000u, "t=1000");
     m1_closed(0xFFFFFFF0u, "t~2^32");
     m2_full(1000u, "t=1000");
+    fall_5b(1000u, "t=1000");
+    fall_5b(0xFFFFFFF0u, "t~2^32");
     idle_gap(1000u, "t=1000");
     idle_gap(0xFFFFFFF0u, "t~2^32");
     drop_port("t=1000");
