@@ -13,6 +13,8 @@ int Pmr171ModeKey_CwLsb(void);       /* CW's side after a band change: the user'
 void Pmr171ModeKey_SbLoad(void);      /* sb-poweroff: each mode's sideband pick back after the settings load */
 void Pmr171ModeKey_DigiStart(void);   /* ts.digi_lsb: the codec's own pick (RTTY, PSK, plain DIGI, FreeDV), as ts.digital_mode (#72, sb-digi) */
 uint16_t Pmr171ModeKey_BandDemod(uint16_t dm, uint32_t hz);   /* sideband-auto: a band change's demod, FT8 and the like on their side */
+uint16_t Pmr171ModeKey_BandNew(uint16_t dm, uint32_t hz);   /* ssb-band-side: BandDemod into another band, voice SSB on its side */
+uint16_t Pmr171ModeKey_BandSide(unsigned h, uint16_t dm, uint32_t hz);   /* ssb-band-side: SideAt, voice SSB on the band's side */
 uint16_t Pmr171ModeKey_SideAt(unsigned h, uint16_t dm, uint32_t hz);   /* sideband-auto-2: as BandDemod, for mode h taken before */
 uint32_t Pmr171ModeKey_SsbSide(uint32_t hz);   /* sideband-auto-2: UHSDR's auto LSB/USB, from uk_sb_rows */
 unsigned Pmr171ModeKey_Now(void);     /* the uk_mode heard, UK_MODES for one not in the list */

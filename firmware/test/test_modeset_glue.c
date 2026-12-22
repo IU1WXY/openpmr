@@ -65,6 +65,8 @@ static bool ready = true;
 uint32_t Pmr171ModeKey_SsbSide(uint32_t hz);
 uint16_t Pmr171ModeKey_SideAt(unsigned h, uint16_t dm, uint32_t hz);
 uint16_t Pmr171ModeKey_BandDemod(uint16_t dm, uint32_t hz);
+uint16_t Pmr171ModeKey_BandSide(unsigned h, uint16_t dm, uint32_t hz);   /* ssb-band-side */
+uint16_t Pmr171ModeKey_BandNew(uint16_t dm, uint32_t hz);
 static void RadioManagement_SetDemodMode(uint8_t d) { ts.dmod_mode = d; }
 static bool is_vfo_b(void) { return (ts.vfo_mem_mode & VFO_MEM_MODE_VFO_B) != 0; }
 typedef uint8_t vfo_name_t;
@@ -260,7 +262,7 @@ int main(void)
         vfo[VFO_A].band[0].digital_mode = DigitalMode_None;                                    /* left in USB */
         const uk_modes_t now2 = { ts.dmod_mode, ts.digital_mode };
         UiDriver_SelectBandMemory(VFO_A, 0);
-        CHECK(ts.dmod_mode == DEMOD_USB);
+        CHECK(ts.dmod_mode == DEMOD_LSB);   /* ssb-band-side: the band memory's voice USB on 40 m's side, LSB */
         ts.digi_lsb = 0;                                                                       /* a stale USB */
         band_modes(uk_move_modes(1, now2, (uk_modes_t){ ts.dmod_mode, ts.digital_mode }), true, false);
         CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1 && sb_mem[UK_MD_DIGI] == 2u);     /* DIGI's LSB kept */

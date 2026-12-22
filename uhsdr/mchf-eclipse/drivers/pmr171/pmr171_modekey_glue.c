@@ -191,6 +191,25 @@ uint32_t Pmr171ModeKey_SsbSide(uint32_t hz)
     return uk_sb_rec(UK_MD_USB, hz) == 1 ? DEMOD_LSB : DEMOD_USB;
 }
 
+/* ssb-band-side (the owner's yes to #239's question 2, 22 Dec 2026): a band change (BandNew) or a jump into another
+ * band (band_to) puts voice SSB on uk_sb_rows' side at hz, whatever side it left or the band memory holds; a hand
+ * pick then holds within the band (a jump inside it, the A/B swap, a restart: SideAt and BandDemod leave it).
+ * Mode h (Pmr171ModeKey_Now's, before the move) with demod dm: SSTV, FT8 and the like as SideAt, others dm */
+uint16_t Pmr171ModeKey_BandSide(unsigned h, uint16_t dm, uint32_t hz)
+{
+    if ((dm == DEMOD_LSB || dm == DEMOD_USB) && h < UK_MODES && uk_sb_kind(h) != UK_SB_DMOD)
+        return (uint16_t)Pmr171ModeKey_SsbSide(hz);
+    return Pmr171ModeKey_SideAt(h, dm, hz);
+}
+
+/* ssb-band-side: BandDemod for a change to another band (UiDriver_SelectBandMemory), voice SSB on the band's side */
+uint16_t Pmr171ModeKey_BandNew(uint16_t dm, uint32_t hz)
+{
+    if (dm != DEMOD_LSB && dm != DEMOD_USB)
+        return dm;
+    return Pmr171ModeKey_BandSide(Pmr171ModeKey_Now(), dm, hz);   /* the mode the band change leaves */
+}
+
 /* sideband-free round 5: CW is its own mode with no sideband choice (@picocryptfan, 16 Dec 2026: "Cw is its own
  * mode. Its just a carrier"): it receives on the upper side, after a band change too, never UHSDR's side by
  * frequency (UiDriver_SelectBandMemory's CalculateCWSidebandMode) */
