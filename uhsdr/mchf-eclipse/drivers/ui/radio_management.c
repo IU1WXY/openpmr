@@ -529,7 +529,7 @@ static bool RadioManagement_SetBandPowerFactor(const BandInfo* band, int32_t pow
             const float32_t old_pf = ts.tx_power_factor;
             const float32_t pf = hf > 0 ? hf_pf : 0;
             ts.tx_power_factor = (pmr171_pf_cap >= 0 && pf > pmr171_pf_cap) ? pmr171_pf_cap : pf;   /* recall-follow-3 */
-            ts.power_modified |= (ts.tx_power_factor == 0);
+            ts.power_modified |= (pf == 0);   /* recall-follow-4 (#277): from the uncapped value, as UHSDR's pf_max below */
             return ts.tx_power_factor != old_pf;
         }
     }
