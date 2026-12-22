@@ -40,6 +40,7 @@ void Pmr171ChanUi_ChanTouched(uint16_t idx);   /* a channel written or deleted o
 void Pmr171ChanUi_PowerOff(void);   /* before the power-off and restart saves: the VFO's own back */
 /* chan-txoff: 1 while the channel in use has its TX row off: every key-up refused (TXR_CHAN_TX_OFF) */
 int  Pmr171ChanUi_TxOff(void);
+void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, bool taken);   /* recall-follow-2: ChangeFrequency's word on a keyed move */
 void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz);   /* chan-txoff: a CAT, link, dial, band, mode-key or app set,
                                                                      the frequency before and after: a real move names no channel */
 /* The main loop, every 10 ms: the queued keys, the scan step and its retune, the screen. */

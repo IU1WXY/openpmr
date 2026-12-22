@@ -38,6 +38,8 @@ static struct chanui cui;
 static uint8_t cui_ready, cui_dirty, cui_label_shown, list_up;
 static const char *cui_note;
 static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power, digital, digi_lsb, band, ov, vb, iq; uint16_t filter; uint16_t fmem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } vfo_own;   /* recall-keyed-8: the VFO's own, written only while no channel is applied; recall-keyed-13: all a recall writes */
+static volatile uint8_t keyed_move;   /* recall-follow-2: a keyed move off a channel, waiting for ChangeFrequency's word */
+static volatile uint32_t keyed_to;    /* recall-follow-2: that move's frequency, clamped as ChangeFrequency's */
 static uint8_t own_kept;   /* recall-keyed-8: vfo_own taken at a scan start: the stop's apply keeps it */
 static uint8_t swap_pend;   /* recall-keyed-14 (review-260i 1): an A/B swap asked on a channel, done after its RESTORE */
 static const uint8_t AB_SWAP = 1u, AB_COPY = 2u;   /* recall-keyed-15 (review-260j R2a): swap_pend's two, the swap and A=B */
@@ -404,12 +406,26 @@ void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz)
     const bool left = chanui_freq_moved(&cui, from_hz, to_hz);
     if (left || cui.on != CHANUI_ON_NONE || want.set) want_put(W_HERE, CHANUI_ON_NONE, 0, W_NO_MODE);
     if (left) cui_dirty = 1;
-    /* recall-follow 2 (#260's review, follow-up 2): keyed with a channel applied, the VFO's own tones at once, and its
-     * power at once only when no higher than the level in effect (a higher level index is less power), so a keyed
-     * move never raises power; a raise, split and the rest wait for the HERE apply at RX */
-    if (cui.on != CHANUI_ON_NONE && ts.txrx_mode == TRX_MODE_TX) {
-        set_tones(vfo_own.gen, vfo_own.det);
-        if (vfo_own.power >= ts.power_level) RadioManagement_SetPowerLevel(ts.band, (power_level_t)vfo_own.power);
+    /* recall-follow 2 (#260's review, follow-up 2): keyed with a channel applied, the VFO's tones and a lowering come
+     * once ChangeFrequency takes the move (Pmr171ChanUi_MoveTaken; recall-follow-2, review-277 rank 2 and 3): a move
+     * the relay rule refuses applies nothing. A raise, split and the rest wait for the HERE apply at RX */
+    if (cui.on != CHANUI_ON_NONE && ts.txrx_mode == TRX_MODE_TX) { keyed_to = Pmr171Tune_Clamp(to_hz); keyed_move = 1; }
+}
+
+/* recall-follow-2 (review-277 rank 2, 3): ChangeFrequency's word on a keyed move to dial_hz: taken, or refused (the
+ * relay rule, the TX range). Taken, with a channel still applied: the VFO's own tones, and its power only when strictly
+ * lower (a higher level index is less power). SetPowerLevel works the drive factor out again from scratch, without
+ * the keyed-move cap (tx-vu-4), so the factor never ends above its value before the call; MoveFactor caps it next */
+void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, bool taken)
+{
+    if (!cui_ready || !keyed_move || dial_hz != keyed_to) return;
+    keyed_move = 0;
+    if (!taken || cui.on == CHANUI_ON_NONE || ts.txrx_mode != TRX_MODE_TX) return;
+    set_tones(vfo_own.gen, vfo_own.det);
+    if (vfo_own.power > ts.power_level) {
+        const float f = ts.tx_power_factor;
+        RadioManagement_SetPowerLevel(ts.band, (power_level_t)vfo_own.power);
+        if (ts.tx_power_factor > f) ts.tx_power_factor = f;
     }
 }
 
@@ -675,6 +691,7 @@ void Pmr171ChanUi_Tick(void)
     }
     const int32_t t = q_turn;
     if (t) { q_turn -= t; act(chanui_turn(&cui, (int)t)); }
+    if (!tx) keyed_move = 0;   /* recall-follow-2: at RX the HERE apply has the move */
     if (want.set && !tx && !cui.scanning) apply_named();   /* recall-keyed-8: the one apply, at RX */
     if (swap_pend && !want.set) { const uint8_t w = swap_pend; swap_pend = 0; ab_now(w); }   /* recall-keyed-14, -15: asked keyed (a guard, review-260l R3a), its RESTORE now in effect */
     /* recall-keyed-3: the draw waits while keyed or a key-up is asked, so a key's note in the asked window shows at RX,
