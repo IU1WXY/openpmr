@@ -188,6 +188,7 @@
       !(fw && fw.ok) ? (fwWhy || 'No firmware to write: use another file.') : !upd.backupId ? 'Back up the radio first.' : '';
     w.hidden = waiting || updStep !== 'write'; w.disabled = updBusy || !!why; w.title = why;
     w.textContent = 'Write ' + (fw && fw.ok ? fw.label : 'the firmware');
+    $('upd-stock-seen').hidden = !upd.stockWaiting(); $('upd-stock-seen').disabled = updBusy;
     c.hidden = !waiting; c.disabled = updBusy || !serialOpen(); c.title = serialOpen() ? '' : 'Connect the radio first (Connect, at the top of the page).';
     $('upd-backup').hidden = waiting || updStep === 'done' || updBusy; $('upd-backup').disabled = updBusy || !serialOpen();
     $('upd-close').disabled = updBusy; $('upd-close').title = updBusy ? 'Wait until the page says it\'s done.' : '';
@@ -241,6 +242,13 @@
     upd.write(fw.img, onStep, { release: fw.release, model: fw.model, variant: fw.variant }))));
   $('upd-continue').addEventListener('click', () => updRun(() => updWrite(() => upd.resume(onStep))));
   $('upd-close').addEventListener('click', () => { updShow(false); updSay(''); });
+  $('upd-stock-seen').addEventListener('click', () => {
+    if (!window.confirm('Has the radio started the stock firmware? Only then is the write done. If it switches off at ' +
+      'power-on instead, press Cancel and write the stock file with the USB stick (see the install guide).')) return;
+    updRun(async () => {
+      try { await upd.stockStarted(); updStep = 'done'; updSay(STOCK_DONE); } catch (e) { updSay(e.message); }
+    });
+  });
 
   // ---- back to the stock firmware: the maker's file, recognised by stockimage.js, written by the same writer ----
   const STOCK_ASK = 'Write the stock firmware to the radio? It replaces OpenPMR. The radio checks the whole file, then ' +
