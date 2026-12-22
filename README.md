@@ -44,7 +44,7 @@ Only what I have seen work on the radio:
 
 - The radio's power and SWR readings: power reads far low until you set the Power meter scale, and SWR read nothing where the tuner read 1.9 (see the known bugs). <!-- TX -->
 - Transmitting while hopping is refused, and so are VHF and UHF TX. SSB hasn't been measured at full power. <!-- TX -->
-- The USB audio panel drives nothing yet.
+- The USB audio panel (hold RF): built, not tested with a PC.
 - The radio's own tuner can't tune yet (relays untested).
 - PSK31, APRS and NAVTEX chosen from a client showed no decode.
 

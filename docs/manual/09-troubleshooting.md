@@ -22,7 +22,7 @@ Everything else:
 - In test.10, the web app and the desktop app didn't start: a script error at load left every button doing nothing. Fixed in test.11.
 - The Settings app has drawing faults on some screens. The Apps grid's help line was cut off in test.6, and later builds haven't been looked at on a radio.
 - PSK31, APRS and NAVTEX showed no decode when chosen from a client. FT8, FT4 and JS8 decoded real signals on the radio on 10 Dec 2026 (receive only); the other digital decoders have no recorded real signal decoded on the radio.
-- The USB audio panel drives nothing yet.
+- The USB audio panel is built, not tested with a PC.
 - The S-meter uses your radio's own calibration and isn't checked against a known signal. Noise reduction hasn't been listened to.
 - Some frequencies show birdies, and the waterfall shows marks while you tune.
 - Within 12 kHz of a filter edge, the receive filter is chosen by the radio's internal oscillator, not the signal's. Which it should follow isn't settled.
