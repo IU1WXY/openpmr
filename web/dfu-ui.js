@@ -163,7 +163,7 @@
   }
 
   // ---- the serial update: the radio's own writer, over this page's link (serial-update.js) ----
-  let upd = null, updBusy = false, updStep = 'backup';
+  let upd = null, updBusy = false, updStep = 'backup', stockFw = null;
   const serialPath = () => S.pathFor(session) === 'serial';
   const serialReady = () => !!upd && (serialPath() || (upd.waiting() && serialOpen()));
   const bluetooth = s => { const p = s && s.t && s.t.port, i = p && p.getInfo ? p.getInfo() : null; return !!i && !i.usbVendorId; };
@@ -192,6 +192,7 @@
     $('upd-backup').hidden = waiting || updStep === 'done' || updBusy; $('upd-backup').disabled = updBusy || !serialOpen();
     $('upd-close').disabled = updBusy; $('upd-close').title = updBusy ? 'Wait until the page says it\'s done.' : '';
     $('upd-off').textContent = !w.hidden && why ? why : !c.hidden && c.title ? c.title : '';
+    stockDraw();
   }
   function updShow(open) { $('upd-flow').hidden = !open; $('dfu-start').hidden = open; if (open) $('dfu-flow').hidden = true; }
   function updProgress(text, d, t) {
@@ -217,7 +218,7 @@
     try {
       const r = await go();
       updStep = 'done'; $('upd-progress').hidden = true;
-      updSay('Done. The radio runs ' + (r.release || 'the new firmware') + (r.checked === 'radio' ? ', checked by the radio.' :
+      updSay(r.stock ? STOCK_DONE : 'Done. The radio runs ' + (r.release || 'the new firmware') + (r.checked === 'radio' ? ', checked by the radio.' :
         ', and what it runs matches the file.') + (r.matches ? '' : ' Its name isn\'t the one the file gives (' + (fw && fw.release) + ').'));
     } catch (e) { $('upd-progress').hidden = true; updSay(e.message); }
     await drawKept();
@@ -238,6 +239,37 @@
     upd.write(fw.img, onStep, { release: fw.release, model: fw.model, variant: fw.variant }))));
   $('upd-continue').addEventListener('click', () => updRun(() => updWrite(() => upd.resume(onStep))));
   $('upd-close').addEventListener('click', () => { updShow(false); updSay(''); });
+
+  // ---- back to the stock firmware: the maker's file, recognised by stockimage.js, written by the same writer ----
+  const STOCK_ASK = 'Write the stock firmware to the radio? It replaces OpenPMR. The radio checks the whole file, then ' +
+    'restarts into the stock firmware. This page can\'t write to the stock firmware, so the way back to OpenPMR is the ' +
+    'USB stick (see the install guide).';
+  const STOCK_DONE = 'Done. The radio checked the stock firmware and restarted into it. The stock firmware doesn\'t answer ' +
+    'this page, so press Disconnect at the top of the page. It finds its own channels and settings as it left them: ' +
+    'OpenPMR never writes the flash sector that holds them.';
+  function stockDraw() {
+    const b = $('upd-stock-write');
+    const why = !serialOpen() ? 'Connect the radio first (Connect, at the top of the page).' :
+      !linked() ? 'The page needs control of the radio first: take control at the top of the page.' :
+      !(stockFw && stockFw.ok) ? 'Pick the stock firmware file first.' : !upd.backupId ? 'Back up the radio first.' :
+      upd.waiting() ? 'Finish the update that is waiting first.' : '';
+    b.disabled = updBusy || !!why || updStep !== 'write'; b.title = why;
+  }
+  $('upd-stock-file').addEventListener('change', async ev => {
+    const f = ev.target.files && ev.target.files[0];
+    stockFw = null; $('upd-stock-why').textContent = '';
+    if (f) {
+      const r = await window.PmrStock.recognise(new Uint8Array(await f.arrayBuffer()), session && session.radio);
+      stockFw = r.ok ? r : null;
+      $('upd-stock-why').textContent = r.ok ? f.name + ' is ' + r.name + ' (' + r.image.length + ' bytes).' : f.name + ': ' + r.why;
+    }
+    updDraw();
+  });
+  $('upd-stock-write').addEventListener('click', () => {
+    const s = stockFw;
+    if (!s || !window.confirm(STOCK_ASK)) return;
+    updRun(() => updWrite(() => upd.write(s.image, onStep, { model: s.model, variant: s.variant, release: s.name, stock: true })));
+  });
 
   $('dfu-start').addEventListener('click', async () => {
     if (serialReady()) { openSerial(); return; }

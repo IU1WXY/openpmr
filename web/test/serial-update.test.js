@@ -64,7 +64,7 @@ class FakeRadio {
     return f;
   }
   rx(t, bytes) {
-    if (!t.up) return;
+    if (!t.up || this.mode === 'stock') return;            // the stock firmware: no open protocol, so no answer
     for (const fr of t.dec.feed(bytes, Date.now())) {
       const f = O.decodePayload(fr.type, fr.payload);         // the page's frames all decode, or the test fails
       if (fr.type === T.UPDATE_CHUNK) { this.inflight++; this.maxInflight = Math.max(this.maxInflight, this.inflight); }
@@ -152,7 +152,7 @@ class FakeRadio {
     this.flash.set(w.held0, 0); this.order.push('vectors');
     w.state = 7; this.push();
     setTimeout(() => {                                      // the reboot into the new firmware
-      this.mode = 'app'; this.w = null; this.release = this.o.newRelease || 'OpenPMR 1.1';
+      this.mode = this.o.stock ? 'stock' : 'app'; this.w = null; this.release = this.o.newRelease || 'OpenPMR 1.1';
       if (this.o.oldApp) this.caps = 0;
       if (!this.o.bluetooth) { this.drop(); this.gone(); }
     }, 5);
@@ -391,4 +391,22 @@ test('the update reconnects through the page with no navigator.serial (the app\'
   assert.ok(!R.same(a, { vid: 0x5680, pid: 0x5740, serial: 'B07' }));
   assert.ok(R.same({ usbVendorId: 0x5680, usbProductId: 0x5740 }, { getInfo: () => ({ usbVendorId: 0x5680, usbProductId: 0x5740 }) }));
   assert.ok(R.isWriter({ release: 'updater' }) && !R.isWriter({ release: 'OpenPMR 1.0' }));
+});
+
+test('back to the stock firmware: the writer\'s done ends it; the stock firmware answers nothing after the restart', async () => {
+  const r = await backedUp({ stock: true });
+  const steps = new Set();
+  const out = await r.upd.write(NEW, p => steps.add(p.step), { model: 0xFF, variant: 0xFF, release: 'the test stock', stock: true });
+  assert.deepEqual(written(r), NEW);
+  assert.equal(out.stock, true); assert.equal(out.checked, 'radio'); assert.equal(out.release, 'the test stock');
+  assert.ok(steps.has('write') && !steps.has('restart'));
+  assert.equal(await r.store.getMark(), null);
+  assert.ok(r.radio.flash.subarray(NEW.length, 4 * SECTOR).every(x => x === 0xFF), 'the old tail erased');
+});
+
+test('back to the stock firmware: the writer\'s guards still hold (no backup, a refusal keeps nothing)', async () => {
+  const r = rig({ stock: true });
+  await r.open();
+  await assert.rejects(r.upd.write(NEW, null, { stock: true }), /Back up the radio first/);
+  assert.equal(await r.store.getMark(), null);
 });

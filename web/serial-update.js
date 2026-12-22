@@ -31,6 +31,9 @@
     if (f.state === ST.IDLE) return 'The update was cancelled on the radio. Nothing changed.';
     return 'The radio is ' + (O.UPD_STATES[f.state] || 'in state ' + f.state) + '.';
   }
+  const STOCK_LOST = 'The link went before the radio said the stock firmware was written. If the radio now starts the ' +
+    'stock firmware, it is done: the radio checks the whole image before it restarts. If it switches off at power-on, ' +
+    'write the stock file with the USB stick (FW-NEW.bin, see the install guide).';
   const WAITING = 'The link to the radio was lost. The radio is waiting with what it has: connect again (Connect, at the ' +
     'top of the page), then press "Continue the update".';
 
@@ -166,7 +169,7 @@
       const c = I.checkImage(img);
       if (!c.ok) throw new UpdateError('This firmware can\'t be written: ' + c.errs.join('; ') + '.', 'refused');
       const image = c.padded, sha = await sha256(image);
-      this.job = { image, sha, size: image.length, model: opts.model, variant: opts.variant, release: opts.release };
+      this.job = { image, sha, size: image.length, model: opts.model, variant: opts.variant, release: opts.release, stock: !!opts.stock };
       this.mark = Object.assign({ time: this.now(), backup: this.backupId, path: 'serial' }, this.job);
       await this.o.store.setMark(this.mark);
       this.ended = false;
@@ -178,7 +181,7 @@
       await this.load();
       if (!this.waiting()) throw new UpdateError('No update is waiting to carry on.', 'refused');
       const m = this.mark;
-      this.job = { image: m.image, sha: m.sha, size: m.size, model: m.model, variant: m.variant, release: m.release };
+      this.job = { image: m.image, sha: m.sha, size: m.size, model: m.model, variant: m.variant, release: m.release, stock: !!m.stock };
       this.ended = false;
       const s = await this.link();
       this.needState = false;
@@ -212,7 +215,15 @@
     async drive(progress) {
       const say = p => { if (progress) progress(p); };
       for (;;) {
-        const s = await this.link(this.ended ? Math.max(1000, this.doneEnd - this.now()) : 0);
+        // back to the stock firmware: it has no open protocol, so nothing answers after the restart, and the writer's
+        // done ends the job (it hashed the image before writing the vectors, and the whole image again after them)
+        if (this.job && this.job.stock && this.st && this.st.state === ST.DONE && this.st.size === this.job.size &&
+          same(this.st.sha256, this.job.sha)) return this.stockDone();
+        let s;
+        try { s = await this.link(this.ended ? Math.max(1000, this.doneEnd - this.now()) : 0); } catch (e) {
+          if (this.ended && this.job && this.job.stock) throw new UpdateError(STOCK_LOST, 'check');
+          throw e;
+        }
         if (this.ended && this.fresh.has(s) && s.radio && s.radio.release !== UPDATER) return this.verify(s, say);
         if (this.ended && this.now() > this.doneEnd)
           throw new UpdateError('The radio hasn\'t come back after the update. Turn it off and on, then press Connect.', 'check');
@@ -305,6 +316,13 @@
         } else if (!e.stale) again(a.next);
       }
       return 'sent';
+    }
+    // the stock firmware: the writer said done; the page can't ask the stock firmware anything
+    async stockDone() {
+      const name = this.job.release || 'the stock firmware';
+      this.job = null; this.mark = null; this.ended = false;
+      await this.o.store.clearMark();
+      return { release: name, checked: 'radio', matches: true, stock: true };
     }
     // the new firmware: its release name, and the hash of what it runs against the file's
     async verify(s, say) {
