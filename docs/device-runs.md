@@ -36,6 +36,14 @@ The J-Link path first ran on a radio on 15 Dec 2026: aramder's PMR-171 (stock V3
 3. `run.py verify-app --probe-type jlink --backup <the first flash.bin>`, then `verify-protected` and `verify-store` the same way: all pass.
 4. Only then a write row, with the rules above.
 
+## One radio run at a time
+
+Every program that talks to the radio holds one lock for its whole run: `tools/swd/run.py` (every row, `tx-row` included, and the openocd sessions it starts) and `tools/rx-trial.py`. The lock is an exclusive `flock` on `${XDG_STATE_HOME:-~/.local/state}/openpmr/radio.lock`, outside the repository (`tools/radiolock.py`). The holder writes one line into it, its pid, its start time in UTC and its command. A second run waits up to 60 s (`OPENPMR_RADIO_LOCK_WAIT` sets another cap), then refuses with exit 2 and that line. The kernel drops the lock when the holder ends, `kill -9` included, but not while an openocd it started is still running.
+
+A nested call goes ahead under the lock already held: run.py's own rows inside `tx-row`, the `run.py ft8-mode` that `rx-trial.py --cat` starts, and any command run as `python3 -I tools/radiolock.py run -- CMD`. Use that form for `rigctl`, `rigctld` or a script of several rows, so nothing else gets the radio between them. `python3 -I tools/radiolock.py status` prints `free` or the holder's line. Dry runs and `--help` take no lock.
+
+A check by process name (`pgrep` for openocd, run.py or rigctl) only paces runs now. It can't stop two runs overlapping, and it can match the waiting shell or a stand-in. The lock does that job. The guard below that refuses while another `openocd` runs stays as a second check.
+
 ## Guards (every row, before anything else)
 
 The guards run in their own `openocd` session (`init`, then reads of `CPUID`, `DBGMCU_IDC` and `FLASH_OPTSR_CUR`, then `shutdown`; no halt). Any failure ends the call with exit 2 and its reason.
