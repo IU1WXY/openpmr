@@ -1,10 +1,9 @@
 /* cw-r-cat: CW has no side.  Runs the real FT-817 CAT mode set and mode read (cat_driver.c) and the
- * real CW dial offset, CW sideband and alternate-mode code (radio_management.c), cut out of their
- * text, over stubs, in every CW offset mode (0-5) and SHIFT mode (6-8).  Built with -DPMR171_BOARD
- * (test_cwside: CW-R, the side flip, an LSB or auto offset mode and a stale ts.cw_lsb leave the
- * carrier where CW puts it) and without it (test_cwside_other: other boards keep CW-R).
- * Round 2: the real RadioManagement_LSBActive and TxProcessor_CW (tx_processor.c) too, so the carrier is
- * checked whole: the LO (dial + CW dial offset) and the I/Q side of the tone TxProcessor_CW sends. */
+ * real CW sideband and alternate-mode code (radio_management.c), cut out of their text, over stubs, in
+ * every CW offset mode (0-5) and SHIFT mode (6-8).  Built with -DPMR171_BOARD (test_cwside: CW-R, the side
+ * flip and an LSB or auto offset mode never set ts.cw_lsb, and CAT reads CW back as CW) and without it
+ * (test_cwside_other: other boards keep CW-R).  The carrier's offset and I/Q side are the chain's fix-130
+ * code (txcarrier glue), tested in test_txc_glue; the dial offset and LSBActive parts were dropped. */
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -59,48 +58,6 @@ static void UiDriver_UpdateDisplayAfterParamChange(void) { }
 
 #include RM_FRAG
 
-/* TxProcessor_CW's world: the CW generator and the TUNE DDS both give one complex tone at the sidetone */
-typedef float float32_t;
-#define BLK 64
-#define FS 48000.0
-#define TWO_PI 6.283185307179586
-typedef float32_t audio_block_t[BLK];
-typedef struct { float32_t i_buffer[BLK], q_buffer[BLK]; } iq_buffer_t;
-static void tone_iq(float32_t *i, float32_t *q, uint16_t n)
-{
-    for (uint16_t k = 0; k < n; k++) {
-        i[k] = (float32_t)cos(TWO_PI * ts.cw_sidetone_freq * k / FS);
-        q[k] = (float32_t)sin(TWO_PI * ts.cw_sidetone_freq * k / FS);
-    }
-}
-static void softdds_runIQ(float32_t *i, float32_t *q, uint16_t n) { tone_iq(i, q, n); }
-static bool CwGen_Process(float32_t *i, float32_t *q, uint16_t n) { tone_iq(i, q, n); return true; }
-static void arm_copy_f32(const float32_t *s, float32_t *d, uint32_t n) { memcpy(d, s, n * sizeof *d); }
-
-#include TX_FRAG
-
-/* the signed tone of the I/Q pair in Hz (its sign is the I/Q side, in this test's own convention) */
-static double tone_hz(const float32_t *i, const float32_t *q)
-{
-    double a = 0;
-    for (int k = 0; k + 1 < BLK; k++)
-        a += atan2((double)i[k] * q[k + 1] - (double)q[k] * i[k + 1], (double)i[k] * i[k + 1] + (double)q[k] * q[k + 1]);
-    return a / (BLK - 1) * FS / TWO_PI;
-}
-typedef struct { int32_t lo; double tone; audio_block_t a; bool on; } cwtx_t;
-/* one CW TX block: the LO the dial and CW dial offset give, and the tone TxProcessor_CW sends around it */
-static cwtx_t cw_tx(bool lsb, bool tune)
-{
-    cwtx_t r;
-    iq_buffer_t iq;
-    memset(&iq, 0, sizeof iq);
-    ts.dmod_mode = DEMOD_CW; ts.cw_lsb = lsb; ts.tune = tune;
-    r.lo = (int32_t)df.tune_new + RadioManagement_GetCWDialOffset();
-    r.on = TxProcessor_CW(r.a, &iq, BLK);
-    r.tone = tone_hz(iq.i_buffer, iq.q_buffer);
-    return r;
-}
-
 static void read_mode(void)
 {
 #include CAT_READ
@@ -119,56 +76,40 @@ int main(void)
     static const band_info_t b40 = { BAND_MODE_40 };
     ts.band = &b40; ts.cw_sidetone_freq = 650; df.tune_new = 7030000u;   /* 40 m: the auto modes pick LSB */
     for (cur_m = 0; cur_m <= 8; cur_m++) {
-        int32_t cw;
-        const int shift = cur_m >= 6;
         ts.cw_offset_mode = (uint8_t)cur_m;
-        /* CW from FT-817 CAT: the carrier every other path must keep */
+        /* CW from FT-817 CAT */
         ts.dmod_mode = DEMOD_USB; ts.cw_lsb = false; mode_set(2);
         CHECK(ts.dmod_mode == DEMOD_CW && !ts.cw_lsb && resp[0] == 0);
-        cw = RadioManagement_GetCWDialOffset();
-        CHECK(cw == (shift ? -650 : 0));
         read_mode(); CHECK(resp[4] == 2);
         /* CW-R from FT-817 CAT */
         mode_set(3);
         CHECK(ts.dmod_mode == DEMOD_CW && resp[0] == 0);
         read_mode();
 #ifdef PMR171_BOARD
-        CHECK(!ts.cw_lsb && RadioManagement_GetCWDialOffset() == cw && resp[4] == 2);
+        CHECK(!ts.cw_lsb && resp[4] == 2);
 #else
-        CHECK(ts.cw_lsb && RadioManagement_GetCWDialOffset() == -cw && resp[4] == 3);
+        CHECK(ts.cw_lsb && resp[4] == 3);
 #endif
         /* UHSDR's alternate mode from CW (the side flip) */
         mode_set(2); (void)RadioManagement_NextAlternativeDemodMode(DEMOD_CW);
 #ifdef PMR171_BOARD
-        CHECK(!ts.cw_lsb && RadioManagement_GetCWDialOffset() == cw);
+        CHECK(!ts.cw_lsb);
 #else
         CHECK(ts.cw_lsb);
 #endif
         /* saved settings, the menu, a band change: the side from the offset mode (LSB 1, 4, 7; auto 2, 5, 8) */
         ts.cw_lsb = RadioManagement_CalculateCWSidebandMode();
 #ifdef PMR171_BOARD
-        CHECK(!ts.cw_lsb && RadioManagement_GetCWDialOffset() == cw);
+        CHECK(!ts.cw_lsb);
 #else
         CHECK(ts.cw_lsb == (cur_m % 3 != 0));
 #endif
-        /* the carrier whole, through TxProcessor_CW: ts.cw_lsb true against false, keyed and in TUNE */
-        for (int tune = 0; tune <= 1; tune++) {
-            const cwtx_t u = cw_tx(false, tune), l = cw_tx(true, tune);
-            CHECK(u.on && l.on && fabs(fabs(u.tone) - 650.0) < 1.0);
+        /* a stale ts.cw_lsb, from any path not listed, read back over FT-817 CAT */
+        ts.cw_lsb = true; read_mode();
 #ifdef PMR171_BOARD
-            CHECK(l.lo == u.lo && l.tone == u.tone);             /* LO, I/Q side, carrier: all the same */
-            CHECK(memcmp(l.a, u.a, sizeof u.a) == 0);            /* and the sidetone audio */
+        CHECK(resp[4] == 2);
 #else
-            CHECK(fabs(l.tone + u.tone) < 1e-6);                 /* the I/Q side flips in every mode */
-            CHECK(l.lo - u.lo == (shift ? 2 * 650 : 0));         /* and only SHIFT moves the LO to match */
-#endif
-        }
-        /* a stale ts.cw_lsb, from any path not listed */
-        ts.cw_lsb = true;
-#ifdef PMR171_BOARD
-        CHECK(RadioManagement_GetCWDialOffset() == cw);
-#else
-        CHECK(RadioManagement_GetCWDialOffset() == -cw);
+        CHECK(resp[4] == 3);
 #endif
     }
 #ifdef PMR171_BOARD
