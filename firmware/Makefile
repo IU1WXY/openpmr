@@ -378,6 +378,16 @@ run-vupower: $(VUPW_T)
 build/test_vupower: test/test_vupower.c $(RM_SRC) | build
 	awk '/^static bool RadioManagement_SetBandPowerFactor\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/vupower_fn.c
 	$(CC) $(CFLAGS) -DPMR171_BOARD -DVUPOWER='"$(abspath build/vupower_fn.c)"' test/test_vupower.c -o $@
+# band-drive: keyed, a band redrawn (UiDriver_DisplayBandForFreq, ui_driver.c) or a power call that doesn't raise
+# the level never raises the drive factor (RadioManagement_SetPowerLevel, radio_management.c), cut out the same way
+BDRV_T = $(if $(and $(wildcard $(RM_SRC)),$(wildcard $(UID_SRC))),build/test_banddrive)
+test: run-banddrive
+run-banddrive: $(BDRV_T)
+	$(if $(BDRV_T),timeout 60 ./build/test_banddrive,@echo "banddrive: skipped, no $(RM_SRC) or $(UID_SRC)")
+build/test_banddrive: test/test_banddrive.c $(RM_SRC) $(UID_SRC) | build
+	awk '/^(static bool RadioManagement_SetBandPowerFactor|bool RadioManagement_SetPowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/bdrv_rm.c
+	awk '/^void UiDriver_(HandlePowerLevelChange|DisplayBandForFreq)\(/{p=1} p{print} p&&/^}/{p=0}' $(UID_SRC) > build/bdrv_uid.c
+	$(CC) $(CFLAGS) -DPMR171_BOARD -DRM_FN='"$(abspath build/bdrv_rm.c)"' -DUID_FN='"$(abspath build/bdrv_uid.c)"' test/test_banddrive.c -o $@
 test: run-txchain
 run-txchain: $(TXCH_T)
 	$(if $(TXCH_T),timeout 60 ./build/test_txchain,@echo "txchain: skipped, no $(RM_SRC)")

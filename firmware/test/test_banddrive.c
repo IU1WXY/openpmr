@@ -1,0 +1,181 @@
+/* band-drive: keyed, UiDriver_DisplayBandForFreq (ui_driver.c) redraws the band but never raises the drive factor, and
+ * no other RadioManagement_SetPowerLevel call that doesn't raise the level does either (radio_management.c); the cap is
+ * applied before the one write, so nothing called after it (the sidetone gain, the display) sees a higher value.
+ * The four functions are cut out by the Makefile and run over the stubs below. */
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+
+static int fails;
+#define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
+#define NEAR(a, b) ((a) > (b) - 0.0005f && (a) < (b) + 0.0005f)
+
+typedef float float32_t;
+typedef unsigned power_level_t;
+#define __IO volatile
+#define MAX_BANDS 4
+#define BAND_GEN 20
+#define BAND_MODE_80 0
+#define BAND_MODE_10 1
+#define ADJ_REF_PWR 0
+#define ADJ_FULL_POWER 1
+#define PA_LEVEL_FULL 0u
+#define PA_LEVEL_MINIMAL 0
+#define PMR171_POWER_STEPS 25u
+#define TX_POWER_FACTOR_MAX_INTERNAL 10.0f
+#define DEMOD_AM 2
+#define DEMOD_USB 0
+#define TRX_MODE_RX 0
+#define TRX_MODE_TX 1
+
+typedef struct { uint32_t tune; uint8_t band_mode; } BandInfo;
+typedef struct { int32_t mW; } lvl_t;
+typedef struct { const lvl_t *levels; uint32_t count; } pa_power_levels_info_t;
+static const lvl_t mchf_rf_power_levels[] = { { 500 } };
+static const pa_power_levels_info_t mchf_power_levelsInfo = { mchf_rf_power_levels, 1 };
+static lvl_t step_levels[PMR171_POWER_STEPS];
+static const pa_power_levels_info_t steps = { step_levels, PMR171_POWER_STEPS };
+static const struct { int32_t max_am_power, reference_power; } mchf_pa = { 2000, 100000 };
+static const BandInfo b80 = { 3500000u, 0 }, b10 = { 28000000u, 1 }, b20 = { 14000000u, 2 }, b2m = { 144000000u, 3 },
+        bgen = { 0, BAND_GEN };
+static const BandInfo *const bandInfo[MAX_BANDS] = { &b80, &b10, &b20, &b2m };
+static struct
+{
+    float32_t tx_power_factor;
+    bool power_modified;
+    uint8_t pwr_adj[2][4];
+    uint8_t dmod_mode, power_level, txrx_mode;
+    int32_t power;
+    const BandInfo *band_effective;
+} ts;
+static struct { uint32_t tune_old; } df;
+static uint8_t pmr171_step_now;
+static __IO bool radioManagement_SwitchTxRx_running;
+static uint32_t tx_hz;
+static float32_t seen_max;   /* the highest factor anything called after the write saw */
+static int band_draws;
+
+/* the stock's HF rule as the stubs' rows: 20 m 0.40 at step 25, the strip above it to the next stock band the lower
+ * neighbour's 0.30 (between bands, eepromcal's min), scaled by the step; VHF/UHF not the HF path */
+static int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf)
+{
+    if (hz >= 30000000u)
+    {
+        return 0;
+    }
+    *pf = (hz >= 14000000u && hz < 14350000u ? 0.40f : 0.30f) * step / 25.0f;
+    return 1;
+}
+static uint8_t txpr_level_held(uint8_t level, bool steps_on) { (void)steps_on; return level; }
+static uint8_t Pmr171EepromCal_StepInEffect(uint8_t st) { return st; }
+static const pa_power_levels_info_t *RadioManagement_PowerLevels(void) { return &steps; }
+static bool RadioManagement_IsGenericBand(const BandInfo *b) { return b->band_mode == BAND_GEN; }
+static uint32_t RadioManagement_GetTXDialFrequency(void) { return tx_hz; }
+static bool RadioManagement_IsPowerFactorReduce(uint32_t hz) { return hz < 8000000u; }
+static const BandInfo *RadioManagement_GetBandInfo(uint8_t m) { return bandInfo[m]; }
+static float32_t RadioManagement_CalculatePowerFactorScale(int32_t p) { (void)p; return 1.0f; }
+static const BandInfo *RadioManagement_GetBand(uint32_t hz)
+{
+    return hz >= 144000000u && hz < 148000000u ? &b2m : hz >= 14000000u && hz < 14350000u ? &b20 : &bgen;
+}
+static bool RadioManagement_UsesTxSidetone(void) { return true; }   /* CW: the sidetone gain is set after the write */
+static void Codec_TxSidetoneSetgain(uint8_t m) { (void)m; if (ts.tx_power_factor > seen_max) seen_max = ts.tx_power_factor; }
+static void UiDriver_DisplayPowerLevel(void) { if (ts.tx_power_factor > seen_max) seen_max = ts.tx_power_factor; }
+static void UiDriver_DisplayBand(const BandInfo *b) { (void)b; band_draws++; }
+
+#include RM_FN
+#include UID_FN
+
+/* a key-up at hz on step st: SwitchTxRx's own SetPowerLevel, the fresh value */
+static void key_up(uint32_t hz, uint8_t st)
+{
+    tx_hz = hz;
+    ts.txrx_mode = TRX_MODE_TX;
+    radioManagement_SwitchTxRx_running = true;
+    RadioManagement_SetPowerLevel(RadioManagement_GetBand(hz), (power_level_t)(PMR171_POWER_STEPS - st));
+    radioManagement_SwitchTxRx_running = false;
+    ts.band_effective = RadioManagement_GetBand(hz);
+    seen_max = 0;
+    band_draws = 0;
+}
+
+int main(void)
+{
+    for (unsigned i = 0; i < PMR171_POWER_STEPS; i++)
+    {
+        step_levels[i].mW = 1000;
+    }
+    ts.pwr_adj[ADJ_REF_PWR][3] = 30;   /* 2 m: 0.30 */
+    ts.dmod_mode = DEMOD_USB;
+
+    /* 1. keyed between two of the stock's bands (14.4 MHz, UHSDR's generic band), then into the nearest band
+     * (20 m): the band is redrawn, the factor stays the key-up's 0.30 at step 10, never 20 m's 0.40 */
+    key_up(14400000u, 10);
+    CHECK(NEAR(ts.tx_power_factor, 0.12f));
+    tx_hz = 14300000u;                 /* ChangeFrequency's MoveFactor kept 0.12 */
+    UiDriver_DisplayBandForFreq(14300000u);
+    CHECK(band_draws == 1 && ts.band_effective == &b20);
+    CHECK(NEAR(ts.tx_power_factor, 0.12f));
+    CHECK(seen_max <= 0.1205f);
+
+    /* 2. unkeyed, the same move: the full recompute, 20 m's 0.40 at step 10 */
+    key_up(14400000u, 10);
+    ts.txrx_mode = TRX_MODE_RX;
+    tx_hz = 14300000u;
+    UiDriver_DisplayBandForFreq(14300000u);
+    CHECK(band_draws == 1 && NEAR(ts.tx_power_factor, 0.16f));
+
+    /* 3. keyed, from the band into the strip: lowering is fine */
+    key_up(14300000u, 10);
+    CHECK(NEAR(ts.tx_power_factor, 0.16f));
+    tx_hz = 14400000u;
+    UiDriver_DisplayBandForFreq(14400000u);
+    CHECK(band_draws == 1 && NEAR(ts.tx_power_factor, 0.12f));
+
+    /* 4. keyed in the strip (generic band): every keyed redraw recomputes, and none raises */
+    key_up(14400000u, 10);
+    ts.tx_power_factor = 0.10f;        /* lower than a key-up here (an earlier move's cap) */
+    UiDriver_DisplayBandForFreq(14400000u);
+    CHECK(NEAR(ts.tx_power_factor, 0.10f) && seen_max <= 0.1005f);
+
+    /* 5. keyed, the same level again (CAT, a link, the menu, SetPowerStep, txprotect's step): no rise */
+    key_up(14400000u, 10);
+    tx_hz = 14300000u;
+    RadioManagement_SetPowerLevel(&b20, (power_level_t)(PMR171_POWER_STEPS - 10));
+    CHECK(NEAR(ts.tx_power_factor, 0.12f) && seen_max <= 0.1205f);
+
+    /* 6. keyed, a lower level (a channel's lowering, the SWR trip, txprotect's step down) whose fresh value is above
+     * the capped one: 20 m's row at step 9 (0.144) above the strip's at step 10 (0.12): stays 0.12, never seen higher */
+    key_up(14400000u, 10);
+    tx_hz = 14300000u;
+    RadioManagement_SetPowerLevel(&b20, (power_level_t)(PMR171_POWER_STEPS - 9));
+    CHECK(NEAR(ts.tx_power_factor, 0.12f) && seen_max <= 0.1205f);
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 9);
+
+    /* 7. keyed, a lower level whose fresh value is lower: the fresh value */
+    key_up(14300000u, 10);
+    RadioManagement_SetPowerLevel(&b20, (power_level_t)(PMR171_POWER_STEPS - 5));
+    CHECK(NEAR(ts.tx_power_factor, 0.08f));
+
+    /* 8. keyed, a raised level: what a key-up there gets */
+    key_up(14400000u, 10);
+    tx_hz = 14300000u;
+    RadioManagement_SetPowerLevel(&b20, (power_level_t)(PMR171_POWER_STEPS - 12));
+    CHECK(NEAR(ts.tx_power_factor, 0.192f));
+
+    /* 9. the key-up itself (SwitchTxRx's call): fresh, above the factor before it */
+    ts.tx_power_factor = 0.05f;
+    key_up(14300000u, 10);
+    CHECK(NEAR(ts.tx_power_factor, 0.16f));
+
+    /* 10. VHF/UHF (UHSDR's path), keyed, the same level: no rise above the factor in use */
+    key_up(145500000u, 10);
+    CHECK(NEAR(ts.tx_power_factor, 0.30f));
+    ts.tx_power_factor = 0.20f;
+    RadioManagement_SetPowerLevel(&b2m, (power_level_t)(PMR171_POWER_STEPS - 10));
+    CHECK(NEAR(ts.tx_power_factor, 0.20f) && seen_max <= 0.2005f);
+
+    (void)df; (void)mchf_pa; (void)pmr171_step_now;
+    printf("banddrive: %s\n", fails ? "FAILED" : "ok");
+    return fails != 0;
+}

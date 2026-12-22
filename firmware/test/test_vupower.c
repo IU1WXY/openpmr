@@ -49,17 +49,23 @@ int main(void)
     ts.pwr_adj[ADJ_REF_PWR][3] = 30;    /* 2 m */
 
     tx_hz = 145500000u;                 /* keyed on 2 m with ts.band 20 m (split, a frequency set in TX) */
-    RadioManagement_SetBandPowerFactor(&b20, 500);
+    RadioManagement_SetBandPowerFactor(&b20, 500, -1);
     CHECK(ts.tx_power_factor > 0.29f && ts.tx_power_factor < 0.31f);   /* 2 m's, not 20 m's 0.60 */
 
     tx_hz = 50000000u;                  /* between the set's bands with ts.band 20 m: the lower neighbour */
     ts.tx_power_factor = 0;
-    RadioManagement_SetBandPowerFactor(&b20, 500);
+    RadioManagement_SetBandPowerFactor(&b20, 500, -1);
     CHECK(ts.tx_power_factor > 0.29f && ts.tx_power_factor < 0.31f);
 
     tx_hz = 14200000u;                  /* the band passed is the TX frequency's: unchanged */
-    RadioManagement_SetBandPowerFactor(&b20, 500);
+    RadioManagement_SetBandPowerFactor(&b20, 500, -1);
     CHECK(ts.tx_power_factor > 0.59f && ts.tx_power_factor < 0.61f);
+
+    tx_hz = 145500000u;                 /* band-drive: a cap below the fresh 0.30 is what's written */
+    RadioManagement_SetBandPowerFactor(&b20, 500, 0.2f);
+    CHECK(ts.tx_power_factor > 0.19f && ts.tx_power_factor < 0.21f);
+    RadioManagement_SetBandPowerFactor(&b20, 500, 0.5f);   /* a cap above it: the fresh value */
+    CHECK(ts.tx_power_factor > 0.29f && ts.tx_power_factor < 0.31f);
 
     (void)df; (void)RadioManagement_GetBand;   /* used by the cut function; kept for its mutant */
     printf("vupower: %s\n", fails ? "FAILED" : "ok");
