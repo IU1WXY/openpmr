@@ -23,13 +23,17 @@ from __future__ import annotations
 import argparse
 import contextlib
 import csv
+import fcntl
 import hashlib
 import importlib.util
 import json
+import math
 import os
+import pwd
 import queue
 import re
 import shutil
+import signal
 import statistics
 import struct
 import termios
@@ -589,8 +593,9 @@ class Probe:
 # --- a row's context -----------------------------------------------------------------------------------------
 class Ctx:
     def __init__(self, a, opener=None, rig_run=subprocess.run, probe=None, clock=time.monotonic, sleep=time.sleep,
-                 out=sys.stdout, wall=time.time):
+                 out=sys.stdout, wall=time.time, boot=None):
         self.a, self.clock, self.sleep, self.out, self.wall = a, clock, sleep, out, wall
+        self.boot = boot or (lambda: time.clock_gettime(time.CLOCK_BOOTTIME))   # the gap's second clock
         self.opener = opener or rx.Port
         self.paths = [p for p in a.paths.split(",") if p]
         os.makedirs(a.run, exist_ok=True)
@@ -1427,9 +1432,11 @@ def unkey_all(ctx):
         with contextlib.suppress(Exception):
             ctx.rig("T", 0, timeout=X_RIG_KEY_S)
     with contextlib.suppress(Exception):
-        gap_mark(ctx)
+        gap_mark(ctx, True)                  # "on" until a read shows TX off: the next run waits --tot too
     p, c = tx_reads(ctx)
     if p == 0 and c == 0:
+        with contextlib.suppress(Exception):
+            gap_mark(ctx, False)
         return True
     if not (ctx.a.reset and (p or c)):
         return False                         # the reset only once a read shows TX still on
@@ -1822,8 +1829,11 @@ X_SETTLE_S = 0.5                 # txlast read this long after TX off for a late
                                  # delay is not known: a chosen default)
 X_RIG_KEY_S = 2.0                # rigctl's `T 1` inside a key-up returns this soon, or the row unkeys and stops
 X_EDGE_FM, X_EDGE_CW = 5000, 1000    # Hz kept from each band edge: FM deviation, the CW offset
-GAP_FILE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "openpmr",
-                        "usbctl-last-key")   # the last key-up's start or end, wall clock: every keyed row's gap
+KEY_DIR = os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local", "state", "openpmr")   # fixed, not $HOME or
+                                 # $XDG_STATE_HOME: every keyed run on this machine shares its lock and record
+KEY_RECORD, KEY_LOCK = "usbctl-last-key", "usbctl-key.lock"   # in KEY_DIR: the last key-up, one keyed run at a time
+GAP_FILE = os.path.join(KEY_DIR, KEY_RECORD)   # --gap-file's default; a run naming another reads and writes both
+GAP_READS = 5                    # gap_wait reads the records again after each sleep, this many times at most
 X_BANDS = {"40m": 7165000}       # the tx-plan rows' frequency (tools/swd/txrows.py HZ_40M); other bands need =HZ
 TRIP_SWR = 1                     # pmr171_txlast reason (tools/swd/run.py TXL_TRIPS)
 TXL_LIMITS, TXL_SWR_ACTED = 2 | 4 | 16, 4            # watt limit, SWR trip, heat guard acted (run.py txlast_lines)
@@ -1838,7 +1848,8 @@ X_FIELDS = {"txrx": "ts.txrx_mode", "step": "ts.power_level", "dial": "df.tune_n
             "swr": ("swr_last", "(char *) 0", "sizeof(float)"), "fwd": "swrm.fwd_pwr",
             "pa": ("meters", "&((meters_t *) 0)->temp_c", "sizeof(((meters_t *) 0)->temp_c)"),
             "pa_known": ("meters", "&((meters_t *) 0)->have_temp", "sizeof(((meters_t *) 0)->have_temp)"),
-            "volts": "pwmt.voltage", "range": ("pmr171_pwr_range", "(char *) 0", "sizeof(char)")}
+            "volts": "pwmt.voltage", "range": ("pmr171_pwr_range", "(char *) 0", "sizeof(char)"),
+            "tune": "ts.tune_power_level"}      # K3: the step a tune keys at, read while it runs
 X_FLOATS, X_SIGNED = {"swr", "fwd"}, {"pa"}
 # Optional: an image may have none of these (fw-i40h7.elf of 18 Dec 2026: no swr_last or meters symbol). Then
 # the SWR is pmr171_txlast's (this key-up's highest) and the PA temperature its peak-while-keyed word.
@@ -2071,31 +2082,60 @@ def x_hold(a):
     return min(float(a.secs), X_KEY_MAX_S - X_UNKEY_S - WATCH_GAP_S)
 
 
-def gap_mark(ctx):
-    """The wall clock into --gap-file, before each key-up or press and after each unkey: every keyed row, retry
-    and run waits its gap from it, after a crash too."""
-    f = ctx.a.gap_file
-    os.makedirs(os.path.dirname(os.path.abspath(f)), exist_ok=True)
-    with open(f + ".tmp", "w") as o:
-        o.write(f"{ctx.wall():.3f}\n")
-    os.replace(f + ".tmp", f)
+def gap_files(ctx):
+    """The gap's records, once each: the machine's (KEY_DIR) and --gap-file."""
+    return list(dict.fromkeys(os.path.abspath(f) for f in (os.path.join(KEY_DIR, KEY_RECORD), ctx.a.gap_file)))
+
+
+def gap_mark(ctx, on):
+    """The wall clock, CLOCK_BOOTTIME and "on" or "off" into every gap record: "on" before each key-up or press,
+    "off" after each unkey. Every keyed row, retry and run waits its gap from them, after a crash too."""
+    line = f"{ctx.wall():.3f} {ctx.boot():.3f} {'on' if on else 'off'}\n"
+    for f in gap_files(ctx):
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        tmp = f"{f}.{os.getpid()}.tmp"
+        with open(tmp, "w") as o:
+            o.write(line)
+        os.replace(tmp, f)
+
+
+def gap_left(ctx, wait, waited=0.0):
+    """(s still to wait, what each record read): wait from an "off" mark; --tot plus wait from an "on" one or a
+    one-number mark of the old format (a run that stopped keyed: the TX timer ends that key-up); the whole wait
+    when a record is missing or unreadable, or neither clock is a time behind it (fail closed). Of the wall clock
+    and CLOCK_BOOTTIME the shorter time since counts, so a clock step can't shorten the gap; a boot time behind
+    the record (a reboot) is left out."""
+    worst, seen = 0.0, []
+    for f in gap_files(ctx):
+        need, since = wait, None
+        try:
+            with open(f) as fh:
+                parts = fh.read().split()
+            marks = [float(x) for x in parts[:2]]
+            need = wait if parts[2:3] == ["off"] else wait + float(ctx.a.tot)
+            spans = [now - m for now, m in zip((ctx.wall(), ctx.boot()), marks)]
+            spans = [x for x in spans if 0 <= x < float("inf")]
+            since = min(spans) if spans else None
+        except (OSError, ValueError, IndexError):
+            pass
+        worst = max(worst, max(0.0, need - (waited if since is None else since)))   # not known: from the 1st read
+        seen.append(f"{os.path.basename(f)} {'not known' if since is None else f'{since:.1f} s'} of {need:.0f} s")
+    return worst, "; ".join(seen)
 
 
 def gap_wait(ctx, wait):
-    """Sleep out wait s from --gap-file's time; the whole wait when the file is missing, can't be read or isn't a
-    time behind the clock (fail closed). The s slept."""
-    try:
-        with open(ctx.a.gap_file) as f:
-            since = ctx.wall() - float(f.read().strip())
-    except (OSError, ValueError):
-        since = None
-    known = since is not None and 0 <= since < float("inf")
-    left = max(0.0, wait - since) if known else wait
-    ctx.rec("host", "gap from the last key-up (--gap-file)", f"{wait:.0f} s",
-            f"{since:.1f} s" if known else "not known: the whole gap", None, f"waited {left:.1f} s")
-    if left > 0:
+    """Sleep until every gap record's wait is out (gap_left), reading them again after each sleep: a key-up by
+    another run meanwhile restarts it. The s slept; still not out after GAP_READS reads stops or refuses."""
+    slept = 0.0
+    for _ in range(GAP_READS):
+        left, seen = gap_left(ctx, wait, slept)
+        ctx.rec("host", "gap from the last key-up (every record)", f"{wait:.0f} s", seen, None,
+                f"waiting {left:.1f} s")
+        if left <= 0.001:
+            return slept
         ctx.sleep(left)
-    return left
+        slept += left
+    raise (Stop if ctx.x_keyups else Refused)(f"the gap was not out after {GAP_READS} reads: another keyed run?")
 
 
 def x_tx_path(ctx, hz):
@@ -2149,7 +2189,7 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
     try:
         last, v = x_pre(ctx, w, hz, step, dmod)
         n0 = v["txl"][1]
-        gap_mark(ctx)                            # a crash while keyed still leaves the gap's start
+        gap_mark(ctx, True)                      # "on": a crash while keyed waits --tot and the gap
         keyed, t_key = True, ctx.clock()
         ctx.x_keyups += 1
         key()
@@ -2209,7 +2249,7 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
             if t - t_un > X_UNKEY_S:
                 raise Stop("the unkey was not seen by the probe within 1 s")
         keyed = False
-        gap_mark(ctx)
+        gap_mark(ctx, False)
         t_off = last
         while last - t_off < X_SETTLE_S:         # passes more: a trip's reason may land after TX drops
             t, v = w.next(1.0)
@@ -2219,9 +2259,13 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
         res["txl"] = v["txl"] if v["txl"][1] == n0 + 1 else res["txl"]
         res.setdefault("kind", "ok")
         txl = res["txl"]
-        if res["kind"] == "ok" and (txl is None or txl[11] >> 8 & 0xFF or txl[11] & TXL_LIMITS):
-            raise Stop("after the key-up: " + ("txlast did not count it: its trip reason is not known" if txl is None
-                       else f"a trip or limit, reason {txl[11] >> 8 & 0xFF}, flags 0x{txl[11] & 0xFF:x}"))
+        if res["kind"] == "ok" and txl is None:
+            raise Stop("after the key-up: txlast did not count it: its trip reason is not known")
+        if txl is not None:                      # the last pass and the unkey too: SWR over 3 stops; after an SWR
+            reason, fl, swr = txl[11] >> 8 & 0xFF, txl[11] & 0xFF, txl[6] / 100     # retry's break, any other
+            if (reason or fl & TXL_LIMITS or swr > X_SWR_MAX) if res["kind"] == "ok" else (   # reason or limit
+                    reason not in (0, TRIP_SWR) or fl & (TXL_LIMITS & ~TXL_SWR_ACTED)):
+                raise Stop(f"after the key-up: a trip or limit, reason {reason}, flags 0x{fl:x}, SWR {swr:.2f}")
     except BaseException as e:
         w.close()
         if keyed:
@@ -2471,7 +2515,7 @@ def k2_press(ctx, hz, path, val, n_start=None):
         out["n0"] = n0
         if n_start is not None and n0 != n_start:
             raise Stop(f"txlast counts {n0 - n_start} key-ups since K2's first press: one went unwatched")
-        gap_mark(ctx)
+        gap_mark(ctx, True)
         pressed, t0 = True, ctx.clock()
         ctx.x_keyups += 1
         if path == "rig":
@@ -2490,7 +2534,7 @@ def k2_press(ctx, hz, path, val, n_start=None):
         out["dial1"] = v["dial"]
         if not out["keyed"] and ctx.cat_status()["tx"] != 0:     # TX read back off after the watch
             out.update(keyed=True, at_ms=(ctx.clock() - t0) * 1000, txrx="on by CAT 0x0B", more=v["txl"][1] - n0)
-        gap_mark(ctx)
+        gap_mark(ctx, out["keyed"])
     except BaseException as e:
         w.close()
         if pressed:
@@ -2539,16 +2583,20 @@ def row_K2(ctx):
 
 
 def k3_tune_step(ctx, name):
-    """A tune keys at the band's tune step (pmr171_tuner_glue.c level_for), not ts.power_level's: read
-    ts.tune_power_level before each tune and go ahead at step 1 only; a read that fails refuses."""
-    try:
-        raw = ctx.probe.read("tune")
-        st = STEPS - raw
-    except Exception:
-        raw = st = None
-    if not k_note(ctx, "probe", f"{name}: tune step, probe {STEPS} - tune_power_level", 1,
-                  "not read" if raw is None else f"{st} (raw {raw})", st == 1):
-        raise (Stop if ctx.x_keyups else Refused)(f"tune step {'not read' if st is None else st}: K3 tunes at step 1 only")
+    """K3's during(): the step the tune keys at, read while it keys. The glue sets ts.tune_power_level to the band's
+    tune step only at the tune's start and puts the saved level back after (pmr171_tuner_glue.c:419, :327), so the
+    value before the tune says nothing. Two keyed passes in a row at a step other than 1, or unread, stop (one pass
+    may straddle the tune's start or end); during.seen holds each pass's step."""
+    seen = []
+
+    def during(el, v, left):
+        raw = v.get("tune")
+        seen.append(None if raw is None else STEPS - raw)
+        if len(seen) >= 2 and seen[-1] != 1 and seen[-2] != 1:
+            raise Stop(f"{name}: the tune keys at step {'not read' if seen[-1] is None else seen[-1]}, not 1 "
+                       f"(probe {STEPS} - tune_power_level, two passes in a row)")
+    during.seen = seen
+    return during
 
 
 def row_K3(ctx):
@@ -2578,8 +2626,12 @@ def row_K3(ctx):
     try:
         for name, hz in bands:
             x_set(ctx, hz, 1, True)
-            res, tries = keyed_tries(ctx, lambda: k3_tune_step(ctx, name) or x_keyup(
-                                         ctx, hz, 1, key=key, unkey=unkey, ends=True, stop_first=unkey),
+            step = {}
+
+            def tune_once():
+                step["during"] = k3_tune_step(ctx, name)
+                return x_keyup(ctx, hz, 1, key=key, unkey=unkey, ends=True, during=step["during"], stop_first=unkey)
+            res, tries = keyed_tries(ctx, tune_once,
                                      lambda r, n, s="": x_row(ctx, name, hz, 1, r, n, s), state)
             if res is None:
                 nomatch.append(name)
@@ -2587,6 +2639,9 @@ def row_K3(ctx):
             capped = res.get("capped", False)
             x_row(ctx, name, hz, 1, res, tries, f"on at the {hold:.2f} s cap: unkeyed by the row" if capped else "")
             done += 1
+            seen = step["during"].seen
+            k_note(ctx, "probe", f"{name}: tune step while keyed, probe {STEPS} - tune_power_level", 1,
+                   f"1 on {seen.count(1)} of {len(seen)} keyed passes", 1 in seen)
             k_note(ctx, "probe", f"{name}: the tune ended by itself", f"within {hold:.2f} s",
                    "no: capped" if capped else f"{res['ended_ms']:.0f} ms", not capped)
             live = res["swr_live"]
@@ -2623,13 +2678,15 @@ def row_K4(ctx):
             if not k_note(ctx, "link", f"{name}: TEXT_STATE: the CW keyer, its queue empty", "1, 0 queued",
                           f"{tgt}, {queued} queued, {wpm} WPM", tgt == CW_TARGET and queued == 0 and wpm > 0):
                 raise (Stop if ctx.x_keyups else Refused)(f"TEXT_STATE: target {tgt}, {queued} queued, {wpm} WPM")
-            # TX on is the text and the break-in: from CW_MIN_S to the hold less K4_MARGIN_S
-            lo, hi = ((CW_MIN_S, hold - K4_BREAKIN_S - K4_MARGIN_S) if brk is None
-                      else (CW_MIN_S - brk, hold - brk - K4_MARGIN_S))
+            # TX on is the text, the 3-unit letter gap after its last element (the sender stays sending through
+            # it, cwtext.c:88, :139; cw_gen holds TX) and the break-in: from CW_MIN_S to the hold less K4_MARGIN_S
+            tail = 3 * 1.2 / wpm
+            lo, hi = ((CW_MIN_S - tail, hold - K4_BREAKIN_S - K4_MARGIN_S - tail) if brk is None
+                      else (CW_MIN_S - brk - tail, hold - brk - K4_MARGIN_S - tail))
             text, secs = cw_text(wpm, lo, hi)
             if text is None:
                 raise (Stop if ctx.x_keyups else Refused)(f"no text of {lo:.2f}-{hi:.2f} s at {wpm} WPM")
-            on = secs + (brk or 0.0)
+            on = secs + tail + (brk or 0.0)
             ctx.link_text = text.encode()
             ctx.rec("link", f"{name}: K4's text at {wpm} WPM, TX on with the break-in",
                     f"{CW_MIN_S:.2f}-{hold - K4_MARGIN_S:.2f} s", f"{text!r}: {secs:.3f} s, on {on:.3f} s"
@@ -2676,8 +2733,9 @@ def row_K4(ctx):
                    f"{on * 1000 - 200:.0f}-{hold * 1000:.0f}", ms,
                    ms is not None and on * 1000 - 200 <= ms <= hold * 1000)
             if ms is not None:
-                ctx.rec("probe", f"{name}: keyed ms past the text's time (the break-in delay)",
-                        "" if brk is None else f"{brk * 1000:.0f} read", f"{ms - secs * 1000:.0f}", None, "logged")
+                ctx.rec("probe", f"{name}: keyed ms past the text and its letter gap (the break-in delay)",
+                        "" if brk is None else f"{brk * 1000:.0f} read", f"{ms - (secs + tail) * 1000:.0f}", None,
+                        "logged")
     finally:
         ctx.x_file.close()
     figs = (f"{done} CW sends on {', '.join(n for n, _ in bands)}, cap {hold:.2f} s"
@@ -3224,6 +3282,32 @@ def parser():
     return ap
 
 
+def key_lock():
+    """One keyed run at a time on this machine: an exclusive flock on KEY_DIR/KEY_LOCK, held to the run's end; the
+    fd. OSError (BlockingIOError) when another run holds it."""
+    os.makedirs(KEY_DIR, exist_ok=True)
+    fd = os.open(os.path.join(KEY_DIR, KEY_LOCK), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        raise
+    return fd
+
+
+def stop_signals():
+    """SIGTERM and SIGHUP raise KeyboardInterrupt in a keyed run, so the unkey on every path runs (`timeout` and a
+    stop by process group send them); later ones are ignored, so they can't cut that unkey short. The old
+    handlers, to put back."""
+    fired = []
+
+    def handler(sig, frame):
+        if not fired:
+            fired.append(sig)
+            raise KeyboardInterrupt(f"signal {signal.Signals(sig).name}")
+    return {sig: signal.signal(sig, handler) for sig in (signal.SIGTERM, signal.SIGHUP)}
+
+
 def main(argv=None, **inject) -> int:
     a = parser().parse_args(argv)
     if a.row in NOT_YET:
@@ -3232,8 +3316,8 @@ def main(argv=None, **inject) -> int:
     if a.row not in ROWS:
         print(f"{a.row}: no such row")
         return 3
-    if a.row[0] in "TXK" and a.gap < 30:
-        print(f"{a.row}: refused: --gap under 30 s")
+    if a.row[0] in "TXK" and not 30 <= a.gap < math.inf:      # nan fails both
+        print(f"{a.row}: refused: --gap under 30 s or not a finite number")
         return 3
     global STEPS
     probe = inject.pop("probe", None)
@@ -3244,13 +3328,29 @@ def main(argv=None, **inject) -> int:
             print(f"{a.row} refused: {e}", file=inject.get("out", sys.stdout))
             return 3
     STEPS = getattr(probe, "steps", None)
-    ctx = Ctx(a, probe=probe, **inject)
+    keyed, lock = a.row[0] in "TXK" and a.tx, None
+    if keyed:
+        try:
+            lock = key_lock()
+        except OSError as e:
+            print(f"{a.row} refused: another keyed run holds {os.path.join(KEY_DIR, KEY_LOCK)} ({e})",
+                  file=inject.get("out", sys.stdout))
+            return 3
+    try:
+        ctx = Ctx(a, probe=probe, **inject)
+    except BaseException:
+        if lock is not None:
+            os.close(lock)
+        raise
+    old = stop_signals() if keyed else {}
     t0 = ctx.clock()
     try:
         ok, figs = ROWS[a.row](ctx)
         code, word = (0, "pass") if ok and ctx.fails == 0 else (1, "FAIL")
     except Refused as e:
         code, word, figs = 3, "refused", str(e)
+        if keyed and ctx.probe is not None and any(tx_reads(ctx)):     # refused with TX read on: unkey it
+            figs += "; TX read on: unkey sent on every path" + ("" if unkey_all(ctx) else ", TX STILL ON")
     except Skipped as e:
         code, word, figs = 4, "skipped", str(e)
     except Stop as e:                  # a TX row's Stop unkeys on every path again and reads TX back
@@ -3263,7 +3363,11 @@ def main(argv=None, **inject) -> int:
         if a.row[0] in "TXK" and a.tx and ctx.probe is not None and not unkey_all(ctx):
             code, word, figs = 2, "STOPPED", loud(ctx, figs + "; unkey on every path did not read TX off")
     finally:
+        for sig, h in old.items():
+            signal.signal(sig, h)
         ctx.close()
+        if lock is not None:
+            os.close(lock)
     ctx.summary(f"{a.row} {word}: {figs}; {ctx.fails} failed checks, {ctx.clock() - t0:.1f} s, "
                 f"{os.path.basename(ctx.base)}.csv")
     return code

@@ -426,7 +426,7 @@ class FakeProbe:
     def read(self, name):
         return {"txrx": int(self.r.tx), "step": self.r.top - self.r.step, "dial": self.r.fa + self.r.dial_off,
                 "split": 0x80 if self.r.split else 0, "mode": 0,
-                "tune": self.r.top - getattr(self.r, "tune_step", 1)}[name]
+                "tune": self.r.top - getattr(self.r, "pre_tune_step", 1)}[name]
 
     def band_memory(self, band):
         return self.r.band_mem[band]
@@ -990,7 +990,7 @@ def xrig(tmp_path):
         out = io.StringIO()
         code = U.main(["X", "--run", str(tmp_path / "run"), "--port", "fake", "--gap-file", str(tmp_path / "gap")] + (["--tx"] if tx else []) + list(argv),
                       opener=lambda path: FakePort(radio), clock=clock, sleep=clock.sleep, out=out,
-                      probe=XProbe(radio), rig_run=radio.rigctl, wall=clock)
+                      probe=XProbe(radio), rig_run=radio.rigctl, wall=clock, boot=clock)
         return code, out.getvalue()
     return radio, run
 
@@ -1374,7 +1374,8 @@ class KRadio(XRadio):
             self.unkey("cw")
         elif text and self.ma == 3 and self.key("cw"):
             self.texts.append(text)
-            self.events.append((U.cw_units(text) * 1.2 / self.wpm + self.break_s(), lambda r: r.unkey("cw")))
+            self.events.append(((U.cw_units(text) + 3) * 1.2 / self.wpm + self.break_s(),    # the last letter gap
+                                lambda r: r.unkey("cw")))                                   # (cwtext.c:139) keys
         self.push(U.TEXT_STATE, struct.pack("<BBHH", 1, self.wpm, len(text), 40 - len(text)), seq)
 
 
@@ -1392,6 +1393,9 @@ class KWatch(XWatch):
         t, v = super().next(timeout)
         if self.r.ma == 3:
             v["mode"] = U.DMOD_CW
+        st = getattr(r, "tune_step", 1) if r.tx and r.src == "tune" else getattr(r, "pre_tune_step", 1)
+        if st is not None:
+            v["tune"] = r.top - st          # the glue's ts.tune_power_level: the band's step only while a tune keys
         return t, v
 
 
@@ -1409,7 +1413,7 @@ def krig(tmp_path):
         out = io.StringIO()
         code = U.main([row, "--run", str(tmp_path / "run"), "--port", "fake", "--gap-file", str(tmp_path / "gap")] + (["--tx"] if tx else []) + list(argv),
                       opener=lambda path: FakePort(radio), clock=clock, sleep=clock.sleep, out=out,
-                      probe=KProbe(radio), rig_run=radio.rigctl, wall=clock)
+                      probe=KProbe(radio), rig_run=radio.rigctl, wall=clock, boot=clock)
         return code, out.getvalue()
     return radio, run
 
@@ -1442,7 +1446,7 @@ def test_k_rows_pass_with_only_their_frames(krig, row):
         assert abs(radio.keyed_ms - 2000) <= 200
     if row == "K4":
         (text,) = radio.texts
-        on = U.cw_units(text) * 1.2 / radio.wpm + radio.break_s()
+        on = (U.cw_units(text) + 3) * 1.2 / radio.wpm + radio.break_s()
         assert 3.0 <= on <= 3.75 - U.K4_MARGIN_S and radio.ma == 3 and radio.txl_hz == 7030000
 
 
@@ -1576,8 +1580,9 @@ def test_cw_text_keys_3_to_4_s(wpm):
 @pytest.mark.parametrize("delay", [0, 8, 25, 50])
 def test_cw_text_lands_in_k4s_window_at_every_speed(delay):
     brk = (delay * 50 + 1) / 1500
-    lo, hi = 3.0 - brk, 3.75 - brk - U.K4_MARGIN_S
     for wpm in range(5, 49):
+        tail = 3 * 1.2 / wpm                       # the letter gap after the last element keys too
+        lo, hi = 3.0 - brk - tail, 3.75 - brk - U.K4_MARGIN_S - tail
         text, secs = U.cw_text(wpm, lo, hi)
         assert text and lo <= secs <= hi and set(text) <= set("TES ") and len(text) <= U.CW_TEXT_MAX, (wpm, delay)
         assert text[0] in "TE" and abs(U.cw_units(text) * 1.2 / wpm - secs) < 1e-9
@@ -1594,10 +1599,10 @@ def test_k4_text_and_break_in_key_3_s_to_the_hold(krig, delay):
         radio.settings[89][0] = delay
     code, out = run("K4")
     (text,) = radio.texts
-    on = U.cw_units(text) * 1.2 / radio.wpm + radio.break_s()
+    on = (U.cw_units(text) + 3) * 1.2 / radio.wpm + radio.break_s()
     assert code == 0 and radio.keyups == 1 and 3.0 <= on <= 3.75 - U.K4_MARGIN_S, out
     if delay in (None, "range"):
-        assert 3.0 <= U.cw_units(text) * 1.2 / radio.wpm <= 3.75 - U.K4_BREAKIN_S - U.K4_MARGIN_S
+        assert 3.0 <= (U.cw_units(text) + 3) * 1.2 / radio.wpm <= 3.75 - U.K4_BREAKIN_S - U.K4_MARGIN_S
 
 
 def test_k4_refuses_when_no_text_fits(krig):
@@ -1656,12 +1661,13 @@ def test_no_live_pa_field_refuses_before_any_keyup(krig, row):
     assert code == 3 and radio.keyups == 0, out
 
 
-@pytest.mark.parametrize("tune", [3, None])
-def test_k3_refuses_unless_the_tune_step_is_1(krig, tune):
-    radio, run = krig
-    radio.tune_step = tune
-    code, out = run("K3")
-    assert code == 3 and radio.keyups == 0 and "tune step" in out, out
+@pytest.mark.parametrize("before,during,code", [(1, 3, 2), (1, None, 2), (3, 1, 0)])
+def test_k3_checks_the_step_the_tune_keys_at(krig, before, during, code):
+    radio, run = krig                         # the glue sets the band's step at the tune's start, restores after
+    radio.pre_tune_step, radio.tune_step = before, during
+    got, out = run("K3")
+    assert got == code and radio.keyups == 1 and not radio.tx, out
+    assert code == 0 or "the tune keys at step" in out, out
 
 
 def test_k3_trip_reason_after_the_radio_ends_the_tune_stops(krig, capsys):
@@ -1679,3 +1685,105 @@ def test_k2_key_up_after_the_watch_is_unkeyed_on_the_stop(krig):
     code, out = run("K2")
     assert code == 2, out
     assert not radio.tx and radio.keyups == 1
+
+
+# --- review-keyed-2: signals, the machine's gap lock and record, the last pass's SWR, K3's step, a refusal keyed
+@pytest.fixture(autouse=True)
+def _key_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(U, "KEY_DIR", str(tmp_path / "keys"))     # the machine's lock and record, kept out of ~
+
+
+@pytest.mark.parametrize("sig", ["SIGTERM", "SIGHUP"])
+def test_signal_while_keyed_unkeys(krig, sig):
+    import signal
+    radio, run = krig
+    s, hit = getattr(signal, sig), []
+
+    def mine(*_):                                  # stands in for the default: the process ends, TX left on
+        hit.append(1)
+    old = signal.signal(s, mine)
+    try:
+        radio.events.append((1.0, lambda r: os.kill(os.getpid(), s)))
+        code, out = run("K1")
+        assert code == 2 and not radio.tx and not hit and f"signal {sig}" in out, out
+        assert signal.getsignal(s) is mine          # put back after the run
+    finally:
+        signal.signal(s, old)
+
+
+@pytest.mark.parametrize("gap", ["29", "nan", "inf"])
+def test_gap_under_30_or_not_finite_refused(krig, gap):
+    radio, run = krig
+    code, out = run("K1", "--gap", gap)
+    assert code == 3 and radio.keyups == 0, out
+
+
+def test_second_keyed_run_refused_while_one_holds_the_lock(krig):
+    import fcntl
+    radio, run = krig
+    os.makedirs(U.KEY_DIR, exist_ok=True)
+    fd = os.open(os.path.join(U.KEY_DIR, U.KEY_LOCK), os.O_RDWR | os.O_CREAT)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        code, out = run("K1")
+        assert code == 3 and radio.keyups == 0 and "another keyed run" in out, out
+    finally:
+        os.close(fd)
+    assert run("K1")[0] == 0 and radio.keyups == 1
+
+
+def test_gap_held_whatever_gap_file_a_run_names(krig, tmp_path):
+    radio, run = krig
+    assert run("K1")[0] == 0
+    other = tmp_path / "other-gap"
+    other.write_text("0.000 0.000 off\n")         # its own record: a key-up long past
+    code, out = run("K1", "--gap-file", str(other))
+    assert code == 0, out
+    assert len(radio.key_at) == 2 and radio.key_at[1] - radio.key_at[0] >= 30
+
+
+def test_a_run_that_stopped_keyed_waits_the_tx_timer_and_the_gap(krig, tmp_path):
+    radio, run = krig
+    now = radio.clock()
+    (tmp_path / "gap").write_text(f"{now:.3f} {now:.3f} on\n")
+    code, out = run("K1")
+    assert code == 0, out
+    assert radio.key_at[0] - now >= 40 + 30
+
+
+def test_gap_read_again_after_the_sleep(krig, tmp_path):
+    radio, run = krig
+    clock, marks, real = radio.clock, [], radio.clock.sleep
+
+    def sleep(s):
+        if not marks and s >= 20:                  # another run's key-up ends during this run's wait
+            real(10)
+            marks.append(clock())
+            (tmp_path / "gap").write_text(f"{clock():.3f} {clock():.3f} off\n")
+            s -= 10
+        real(s)
+    clock.sleep = sleep
+    code, out = run("K1")
+    assert code == 0 and marks, out
+    assert radio.key_at[0] - marks[0] >= 30
+
+
+def test_swr_over_3_in_the_last_pass_stops(krig):
+    radio, run = krig
+    unkey = radio.unkey
+
+    def high(src, reason=0):                       # the SWR txlast holds goes over 3 as TX drops
+        radio.swr = 3.5 if radio.tx else radio.swr
+        return unkey(src, reason)
+    radio.unkey = high
+    code, out = run("K1")
+    assert code == 2 and not radio.tx and radio.keyups == 1, out
+
+
+def test_late_reason_after_an_swr_retry_stops(krig):
+    radio, run = krig
+    radio.events.append((0.3, lambda r: (r.unkey("swr", reason=1), setattr(r, "flags_x", 4),
+                                         setattr(r, "late_reason", (2, 1)))))
+    code, out = run("K1")
+    assert code == 2 and not radio.tx and radio.keyups == 1, out
+
