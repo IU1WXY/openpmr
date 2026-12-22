@@ -25,3 +25,8 @@ Brief: `~/.local/state/openpmr/briefs/mode-list-hide.md`. Branch `mode-list-hide
 
 ## Next
 - The coordinator's build queue runs the firmware build; then the radio check above.
+
+## panelsim-338-339 (22 Dec 2026)
+- `fca00ff77`: panelsim scene `modeshide`: CW and Digital on Mode off, then MODE on USB. The sim reads the texts printed after the press: no row of CW, DIGI, FreeDV, RTTY or PSK31, and USB, FM and FT8 drawn, else it exits with the fault.
+- panelsim not run on this branch: the job's calls went to #338's run and its fix, and a firmware build from the build queue started during the job. The scene is not compiled yet: whether it builds and passes is not known.
+- Next: once no merge check or firmware build runs, `cd ~/Work/pmr171-wt/mode-list-hide && ~/Work/.venv/bin/python -I tools/panelsim/check.py`.
