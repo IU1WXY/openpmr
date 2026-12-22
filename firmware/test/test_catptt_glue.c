@@ -712,8 +712,11 @@ int main(void)
     now_ms = 1020000;
     ft817_service();
     CHECK(!Ft817Cat_CatPttActive() && tx_off == 2 && idle_notes == 2);
-    /* 20a. txr8-lows L3: a CAT key-up another source ends (the link's TX off) takes CAT's flags with
-     * it, so the quiet rule neither ends another source's later key-up nor notes 69 */
+    /* 20a. txr8-lows L3: a CAT key-up whose carrier a path switching to RX itself ends (a CAT PTT
+     * that stops the front panel's carrier, or the tuner's Tune(false)), with no request standing,
+     * takes CAT's flags with it, so the quiet rule neither ends another source's later key-up nor
+     * notes 69. (The link's TX off can't end a CAT key-up: HandlePttOnOff holds TX while a CAT flag
+     * is on.) */
     reset();
     ft817_key(CAT_IF_USB);
     idle_in_tx = false;                     /* the glue's last look: RX */
@@ -722,7 +725,7 @@ int main(void)
     now_ms = 20000;
     ft817_poll(CAT_IF_USB);                 /* a poll after the first 10 s: the rule armed */
     ft817_service();
-    ts.txrx_mode = TRX_MODE_RX;             /* the link's TX off ends it; no CAT byte */
+    ts.txrx_mode = TRX_MODE_RX;             /* the carrier ends: RX, no request, no CAT byte */
     ft817_service();
     CHECK(!Ft817Cat_CatPttActive() && !cat_ptt_active);
     ts.txrx_mode = 1;                       /* another source keys; the program stays quiet */
@@ -732,6 +735,37 @@ int main(void)
     ts.txrx_mode = TRX_MODE_RX;
     ft817_service();
     CHECK(tx_off == 0 && idle_notes == 0);
+    /* 20a-2. txr8-lows L3: the drop never unkeys a CAT key-up still running: in TX the flags stay
+     * through the glue's looks, and a TX-to-RX gap with a request standing (a tune's gap, a CAT
+     * re-key) keeps them; only then does the quiet rule end it, at its own 120 s */
+    reset();
+    ft817_key(CAT_IF_USB);
+    idle_in_tx = false;
+    ts.txrx_mode = 1;
+    ft817_service();
+    now_ms = 20000;
+    ft817_poll(CAT_IF_USB);                 /* a poll after the first 10 s: the rule armed */
+    ft817_service();
+    for (now_ms = 30000; now_ms <= 130000; now_ms += 10000)
+        ft817_service();
+    now_ms = 130000;                        /* the loop left it at 140000 */
+    CHECK(Ft817Cat_CatPttActive() && tx_off == 0 && idle_notes == 0);
+    ts.ptt_req = true;                      /* a request stands across the gap */
+    ts.txrx_mode = TRX_MODE_RX;
+    ft817_service();
+    ts.txrx_mode = 1;
+    ft817_service();
+    ts.ptt_req = false;
+    ft817_service();
+    CHECK(Ft817Cat_CatPttActive() && tx_off == 0 && idle_notes == 0);
+    now_ms = 139999;
+    ft817_service();
+    CHECK(Ft817Cat_CatPttActive() && tx_off == 0 && idle_notes == 0);
+    now_ms = 140000;                        /* 120 s quiet after the poll: the rule's own end */
+    ft817_service();
+    CHECK(!Ft817Cat_CatPttActive() && tx_off == 1 && idle_notes == 1);
+    ts.txrx_mode = TRX_MODE_RX;
+    idle_in_tx = false;
     /* 20b. any CAT byte after the first 10 s restarts the 120 s: an FT-817 poll, a lone byte, a
      * byte for our CAT */
     reset();

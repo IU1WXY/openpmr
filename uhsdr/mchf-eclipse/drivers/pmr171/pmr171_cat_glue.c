@@ -1148,8 +1148,12 @@ static void cat_dtr_gone(bool ft817);
 static bool idle_in_tx;   /* txr8-lows L3: the radio was in TX at the last look */
 static void cat_tx_idle(void)
 {
-    /* txr8-lows L3: a transmission that ends with a CAT flag still on was ended by another source
-     * (the link's TX off, a key): CAT's flags go with it, so the rule never ends a later key-up */
+    /* txr8-lows L3: a transmission that ends with a CAT flag still on and no request standing was
+     * ended by a path that switches to RX itself: a CAT PTT that stops the front panel's carrier
+     * (uikeys_glue.c), or the tuner turning its carrier off (Tune(false)). CAT's flags go with it,
+     * so the rule never ends a later key-up. The link's TX off can't end a CAT key-up (HandlePttOnOff
+     * leaves TX only when no CAT flag is on), and a key-up still running is never dropped here:
+     * only a TX-to-RX edge with no request standing reaches the drop */
     const bool in_tx = ts.txrx_mode != TRX_MODE_RX;
     if (idle_in_tx && !in_tx && !ts.ptt_req && (cat_ptt_active || Ft817Cat_CatPttActive()))
         CatDriver_DropPtt();
