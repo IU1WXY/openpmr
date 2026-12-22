@@ -916,6 +916,10 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <section id="tune-link" class="notice" hidden aria-label="Tune link">
   <p><span id="tune-link-text"></span> <button id="tune-link-go" type="button" hidden>Tune</button></p>
 </section>
+<section id="fw-notice" class="notice" hidden aria-label="New firmware">
+  <p id="fw-notice-text"></p>
+  <div class="row"><a id="fw-notice-go" href="#radio/update">Open the update</a> <a id="fw-notice-notes" href="#" target="_blank" rel="noopener">The release on GitHub</a> <button id="fw-notice-hide" type="button">Hide for this release</button></div>
+</section>
 <div id="ctl">
 <section id="access" class="notice" hidden>
   <p id="access-text"></p>
@@ -1643,6 +1647,13 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
       <button id="upd-backup" type="button" hidden>Back up again</button>
       <progress id="upd-progress" max="1" value="0" hidden></progress>
     </div>
+    <details id="upd-stock">
+      <summary>Go back to the stock firmware</summary>
+      <p class="hint">Pick the maker's update file for this radio (FW-NEW.bin), or a whole 2 MB flash read made with an ST-Link. The page writes it only if it knows the file as the stock firmware for this model. Back up first (step 1): that backup is OpenPMR as it is now. A file that reaches past sector 9, such as the PMR-171 V3.7.7 file, can't be written this way: use the USB stick. Only this button writes a stock file the page knows; other ways refuse it.</p>
+      <p><input id="upd-stock-file" type="file" accept=".bin"></p>
+      <p id="upd-stock-why" role="status" aria-live="polite"></p>
+      <p><button id="upd-stock-write" type="button" disabled>Write the stock firmware</button></p>
+    </details>
     <p id="upd-off" class="hint"></p>
     <p id="upd-why" role="status" aria-live="polite"></p>
     <p><span id="upd-saved"></span></p>
@@ -1651,6 +1662,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <fieldset id="fw-choice"><legend>Firmware to write</legend>
     <div id="fw-list"></div>
     <p><button id="fw-github" type="button">Look on GitHub again</button></p>
+    <p><label><input id="fwn-on" type="checkbox"> When the app connects, tell me (once a day at most) when newer</label> <select id="fwn-channel" aria-label="Which firmware to watch"><option value="stable">stable</option><option value="testing">testing</option></select> firmware is out on GitHub</p>
     <p id="fw-say" role="status" aria-live="polite"></p>
   </fieldset>
   <p class="hint"><a href="#" id="dfu-other">Use another file</a> (a backup of yours, or another version). <input id="dfu-file" type="file" accept=".bin,application/octet-stream" hidden></p>
@@ -1790,11 +1802,14 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="repeaters-ui.js"></script>
 <script src="fwimage.js"></script>
 <script src="serial-update.js"></script>
+<script src="stockimage.js"></script>
 <script src="dfu.js"></script>
 <script src="dfu-flow.js"></script>
 <script src="dfu-ui.js"></script>
 <script src="fwlib.js"></script>
 <script src="fwlib-ui.js"></script>
+<script src="fwnotice.js"></script>
+<script src="fwnotice-ui.js"></script>
 <script src="stick.js"></script>
 <script src="stick-ui.js"></script>
 <script src="sweep.js"></script>

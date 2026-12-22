@@ -194,6 +194,7 @@
       ui.connect.hidden = ui.demo.hidden = true;
       ui.disconnect.hidden = false;
       chLink(ack);
+      if (app && window.pmrFwNotice) window.pmrFwNotice.connected(ack, !!demo);   // release-notice
     } catch (e) {
       if (session) await session.close().catch(() => {});
       const msg = ((e && e.message) || String(e)) + (useDemo ? '' : ' Check that the radio runs our firmware with the open protocol.');
@@ -241,6 +242,7 @@
     const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin asks for it again
     const again = why === 'lost' && !hush && !demo && !!lastPort;   // app-replug: back by itself when the radio is back
     stopTicker();
+    if (window.pmrFwNotice) window.pmrFwNotice.closed();
     ui.drops.textContent = ''; ui.drops.hidden = true;
     ui.secure.textContent = ''; ui.secure.hidden = true;
     ui['ptt-why'].textContent = '';   // nav-stop: cleared first, so each sender's "ended" line stays: a lost link ends no send silently
@@ -268,9 +270,10 @@
     }
     ui.disconnect.hidden = !(auto && !auto.stopped);   // while it waits, Disconnect stops the tries
   }
-  // the buttons first end a running automatic try and close what it opened (R.userTakes)
+  // the buttons first end a running automatic try and close what it opened (R.userTakes); Connect by hand is also
+  // the only way back to a port after a stock write (R.free)
   const take = act => R.userTakes({ stop: stopAuto, reconnect, session: () => session, act });
-  ui.connect.onclick = () => take(() => connect(false));
+  ui.connect.onclick = () => take(() => { R.free(); return connect(false); });
   ui.demo.onclick = () => take(() => connect(true));
   ui.disconnect.onclick = () => {
     const waiting = auto && !auto.stopped;
