@@ -47,3 +47,8 @@ budget, so it was stopped to leave nothing waiting on the lock. No result line a
 ## Next
 Run `tools/build-uhsdr.sh firmware-pmr171` on this branch once the lock is free, and add its result line
 and bank 1 free here.
+
+## Batch carry (22 Dec 2026)
+- 79ab6986: base 3155ab50 merged in; conflict in `txprotect.h`, both `hot_idle` and `pre_carry_ms` kept. Clean against every batch member afterwards. test_txprotect, test_txp_glue, test_vox_glue and test_vox_glue_rx pass on it.
+- Dry run on base 3155ab50 (22 Dec 2026): batches 2 and 3, then #260 #277 #208 #214 #66 (145b00eb) #233 #102 #35 #27 #74 (b49d1b3f), each merged on the one before: 48 in, none left out (tree 3902e2bf).
+- This push needs Aram's approval again.
