@@ -49,9 +49,6 @@ const uint16_t expander_rx_band[EXPANDER_COUNT] = { [2] = 0x0018 };
 /* See expander.h: expander 5 bits 9 and 13 select broadcast FM audio, under a hold. */
 const uint16_t expander_fm_audio_bits[EXPANDER_COUNT] = { [5] = 0x2200 };
 
-/* See expander.h: the key-up's own TX-side bits. */
-const uint16_t expander_key_bits[EXPANDER_COUNT] = { [5] = 0x4000 };
-
 expander_status_t expander_fm_audio(expander_t *ex, int on)
 {
     if (!ex)
@@ -101,7 +98,8 @@ static const exp_relay_wiring_t relay_wirings[] = {
                             { 4u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(1), 1u, 0u },
                             { 8u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(2), 0u, 0u } },
       pmr171_startup_seq, (uint8_t)(sizeof pmr171_startup_seq / sizeof pmr171_startup_seq[0]),
-      (uint16_t)(1u << 9 | 1u << 13) },   /* fix-26-6: its start-up, then row 5 bits 9, 13 low (0x0805ccc4(2)) */
+      (uint16_t)(1u << 9 | 1u << 13),     /* fix-26-6: its start-up, then row 5 bits 9, 13 low (0x0805ccc4(2)) */
+      EXP_STROBE_LOW_NIBBLE },            /* relay-follow: the key-up's strobe, group 0's (txswitch strobe_bit 14) */
 };
 
 const exp_relay_wiring_t *expander_relay_wiring(uint8_t model, uint8_t variant)
@@ -234,6 +232,7 @@ expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t 
     if ((ex->started & both) != both)
         return EXP_NOT_STARTED;
     ex->strobes = wiring_strobes(w);   /* relay-master-2: the rest check's strobes */
+    ex->key_strobe = w->key_strobe;    /* relay-follow: the key-up's strobe */
     if (expander_relay_rest(ex) != EXP_OK)
         return EXP_IO;   /* relay-rest: a coil may still be driven: no other pulse until rest is acknowledged */
     relay_seq_t q = { ex->bus, wait_ms, ex->output[EXP_ROW_STROBE], ex->output[EXP_ROW_LATCH], 1, 0 };
@@ -257,6 +256,7 @@ expander_status_t expander_relay_startup(expander_t *ex, const exp_relay_wiring_
         return EXP_BADARG;
     ex->relays_set = 0;                                   /* fix-26-7: set again only by a whole sequence */
     ex->strobes = wiring_strobes(w);                      /* relay-master-2: the rest check's strobes */
+    ex->key_strobe = w ? w->key_strobe : 0u;              /* relay-follow: the key-up's strobe */
     if (!w || !w->startup || !w->n_startup)
         return EXP_OK;                                    /* no row, or a row with no sequence: nothing pulsed */
     if ((ex->started & both) != both)
@@ -306,6 +306,7 @@ uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_
     ex->rest_due = 0;
     ex->relays_set = 0;
     ex->strobes = 0;   /* relay-master-2: no relay wiring row given yet */
+    ex->key_strobe = 0;
     for (unsigned n = 0; n < EXPANDER_COUNT; n++) {
         const expander_init_t *e = &expander_startup[n];
         ex->output[n] = e->output;
@@ -362,7 +363,7 @@ expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16
 
 expander_status_t expander_key_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value)
 {
-    return n < EXPANDER_COUNT ? put(ex, n, mask, value, 0, expander_key_bits[n]) : EXP_BADARG;
+    return n < EXPANDER_COUNT ? put(ex, n, mask, value, 0, n == EXP_ROW_STROBE ? ex->key_strobe : 0u) : EXP_BADARG;
 }
 
 expander_status_t expander_fm_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value)

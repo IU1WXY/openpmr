@@ -393,7 +393,7 @@ static void test_relay_rest(void)
 static void test_relay_rest_row(void)
 {
     static const exp_relay_wiring_t one = { 99u, 0u, 1u, { { 8u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(2), 0u, 0u } },
-                                            NULL, 0u, 0u };
+                                            NULL, 0u, 0u, EXP_STROBE_LOW_NIBBLE };   /* relay-follow: the key strobe the old table gave */
     expander_t ex;
     sim_reset(1);
     CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && ex.strobes == 0);
@@ -451,6 +451,24 @@ static void test_relay_gate2(void)
     CHECK(r16(&devs[5], 2) == expander_output(&ex, 5) && r16(&devs[5], 6) == expander_startup[5].config);
     CHECK(expander_relay_pulse(&ex, PMRW, 2, 0xA, log_wait) == EXP_OK && r16(&devs[5], 2) == expander_output(&ex, 5));
     CHECK(expander_relay_restart(&ex) == EXP_OK);
+}
+
+/* relay-follow: the key-up's strobe comes from the relay wiring row in use, none before a row is given */
+static void test_key_strobe(void)
+{
+    expander_t ex;
+    sim_reset(1);
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && ex.started == 0xFF);
+    CHECK(expander_key_set(&ex, 5, 0x4000, 0x0000) == EXP_REFUSED_TX && r16(&devs[5], 2) == 0x4400);
+    { exp_relay_wiring_t w = *PMRW; w.startup = NULL; w.key_strobe = 0x0400;
+      CHECK(expander_relay_startup(&ex, &w, log_wait) == EXP_OK && ex.key_strobe == 0x0400);
+      CHECK(expander_key_set(&ex, 5, 0x4000, 0x0000) == EXP_REFUSED_TX && r16(&devs[5], 2) == 0x4400);
+      CHECK(expander_key_set(&ex, 5, 0x0400, 0x0000) == EXP_OK && r16(&devs[5], 2) == 0x4000);
+      CHECK(expander_key_set(&ex, 5, 0x0400, 0x0400) == EXP_OK && r16(&devs[5], 2) == 0x4400); }
+    CHECK(PMRW->key_strobe == EXP_STROBE_LOW_NIBBLE);
+    CHECK(expander_relay_startup(&ex, PMRW, log_wait) == EXP_OK && expander_key_set(&ex, 5, 0x4000, 0x0000) == EXP_OK);
+    CHECK(expander_key_set(&ex, 5, 0x4000, 0x4000) == EXP_OK && r16(&devs[5], 2) == 0x4400);
+    CHECK(expander_relay_startup(&ex, NULL, log_wait) == EXP_OK && expander_key_set(&ex, 5, 0x4000, 0) == EXP_REFUSED_TX);
 }
 
 static void test_tx_refused(void)
@@ -598,6 +616,7 @@ int main(void)
     test_relay_rest();
     test_relays_known();
     test_tx_refused();
+    test_key_strobe();
     test_relay_gate2();
     test_relay_rest_row();
     test_exp2_band();
