@@ -157,7 +157,8 @@ uint8_t pmr171_gps_clock;
 
 /* the js8tx scene: a three-frame message from the link, its second frame keyed; js8auto: the same as an automatic reply */
 int sim_js8_tx;
-const char *Pmr171Js8_AutoStop(void) { return NULL; }
+const char *sim_js8_off;   /* the js8off scene: why the automatic replies stopped */
+const char *Pmr171Js8_AutoStop(void) { return sim_js8_off; }
 bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char **text, bool *autoreply)
 {
     if (!sim_js8_tx) return false;
