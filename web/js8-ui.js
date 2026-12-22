@@ -20,6 +20,7 @@
   const LEVELS = [['red', /^(EMERG|RED)/], ['amber', /^(NEED|AMBER)/], ['green', /^(GOOD|GREEN)/]];
   const FAMILIES = { tactical: 'JS8-Tactical', commstat: 'CommStat', spotter: 'JS8Spotter' };
   let session = null, state = null, meters = null, tx = null, ctl = null, clockOff = 0, myCall = '', myGrid = '';
+  let autoKnown = null; // does the radio report its automatic replies (JS8_TX flags bits 1-7)? null: not known yet
   let tab = 'all', heard = {}, sendAs = {}, ticks = 0;
   try { sendAs = JSON.parse((window.localStorage && window.localStorage.getItem('pmr.js8.sendAs')) || '{}') || {}; } catch (e) { sendAs = {}; }
   const control = () => !!(session && session.connected && session.access === O.Access.CONTROL);
@@ -196,7 +197,10 @@
     try { if (window.localStorage) window.localStorage.setItem('pmr.js8.sendAs', JSON.stringify(sendAs)); } catch (e) { /* kept for this page */ }
     say(to + ' sends as ' + FAMILIES[sendAs[to]] + '.');
   };
-  function showTx(f) { tx = f; sayTx(J.txLine(f)); window.pmrTxStop.report('js8', f.run !== 0); drawLine(); tick(); }
+  function autoBox(on) { $('js8-auto').checked = on; $('js8-autoflag').hidden = !on; }
+  // the toggle and AUTO as the radio reports them; a radio before js8-auto-bit reports 0, so its toggle stays the page's
+  function showAuto(f) { const b = J.autoBits(f); if (b) autoKnown = true; if (b || autoKnown) autoBox(b > 0); }
+  function showTx(f) { tx = f; showAuto(f); sayTx(J.txLine(f)); window.pmrTxStop.report('js8', f.run !== 0); drawLine(); tick(); }
   async function start(action, text, what) {
     if (!control()) { sayTx('Take control of the radio first.'); return; }
     try { showTx(await J.send(session, action, $('js8-hz').value, text)); if (what) say(what); } catch (e) { sayTx(e.message); }
@@ -234,8 +238,12 @@
   });
   $('js8-auto').onchange = async () => {
     const on = $('js8-auto').checked;
-    try { showTx(await J.setAuto(session, on)); $('js8-autoflag').hidden = !on; say(on ? 'Automatic replies on until the radio restarts: AUTO shows above.' : 'Automatic replies off.'); }
-    catch (e) { $('js8-auto').checked = !on; $('js8-autoflag').hidden = !$('js8-auto').checked; sayTx(e.message); }
+    try {
+      const r = await J.setAuto(session, on);
+      if (on && !J.autoBits(r)) autoKnown = false; // its answer carries no bits: a radio before js8-auto-bit
+      showTx(r); if (autoKnown !== true) autoBox(on);
+      say($('js8-auto').checked ? 'Automatic replies on until the radio restarts: AUTO shows above.' : 'Automatic replies off.');
+    } catch (e) { autoBox(!on); sayTx(e.message); }
   };
   $('js8-hz').onchange = () => marks();
 
@@ -312,7 +320,7 @@
       session = s; state = s.state || null; meters = null; tx = null; ctl = null;
       $('js8').hidden = !s.has(O.Cap.JS8);
       $('js8-state').textContent = '';
-      $('js8-auto').checked = false; $('js8-autoflag').hidden = true; sayTx('Not sending.');
+      autoKnown = null; autoBox(false); if (s.js8tx) showAuto(s.js8tx); sayTx('Not sending.'); // AUTO as the radio last reported
       say('Pick a speed and Set to start decoding; that needs control. The lists fill as the radio decodes.');
       s.on('js8list', f => { frames.add(f); if (tab === 'band') drawFrames(); }).on('js8msg', addMsg).on('js8ctl', showCtl).on('js8tx', showTx)
         .on('js8table', addTable).on('access', enable)
