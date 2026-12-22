@@ -47,6 +47,14 @@
     if (USB_FIRST.includes(row) && (side === 'LSB' || side === 'USB')) k[row] = side;
     return k;
   }
+  // app-mode-demo: why the Mode list can't be picked yet, shown beside it; empty while control is held (the owner,
+  // 22 Dec 2026: "when selecting the mode nothing changes": the list is shut until connected and given control).
+  function modeWhy(v) {
+    if (!v || !v.connected) return 'Connect the radio, or Try the demo, to pick a mode.';
+    if (v.access === O.Access.CONTROL) return '';
+    if (v.access === O.Access.WAITING) return 'Waiting for the radio to accept: then pick a mode.';
+    return 'Listen only: Ask for control to pick a mode.';
+  }
   // The notices fold while control is held (body.held); they come back as they were when it isn't.
   function dock(rootEl, held) {
     rootEl.classList.toggle('held', !!held);
@@ -137,7 +145,7 @@
   // fix-78: a control the user is dragging keeps its place; a value the radio pushes meanwhile waits for the release.
   const rxHeld = (held, s) => (s && held && held[s.key] ? null : s);
 
-  const api = { RX_CTL, rxCtl, rxSet, rxShown, rxHeld, OTHER, ROW_OF_STATE, SIDE_OF_STATE, USB_FIRST, SHEETS, choices, pick, shown, sidebands, sideFor, sideMode, keep, dock, toggled, onEsc, tapCloses, labels, keyed, refresh, wire };
+  const api = { RX_CTL, rxCtl, rxSet, rxShown, rxHeld, OTHER, ROW_OF_STATE, SIDE_OF_STATE, USB_FIRST, SHEETS, choices, pick, shown, sidebands, sideFor, sideMode, keep, modeWhy, dock, toggled, onEsc, tapCloses, labels, keyed, refresh, wire };
   if (typeof document !== 'undefined' && root.document === document) api.wired = wire(document);
   root.PmrStrip = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
