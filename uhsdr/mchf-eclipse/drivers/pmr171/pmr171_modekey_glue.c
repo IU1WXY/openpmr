@@ -66,9 +66,9 @@ static void note(void)
 }
 
 static int sb_now(unsigned h);
-unsigned Pmr171ModeKey_Now(void)
+/* the mode heard now (uk_mode), nothing noted (review-239 round 2: SbLoad's too) */
+static unsigned heard(void)
 {
-    note();
     unsigned base = UK_MODES;
     switch (ts.dmod_mode)
     {
@@ -86,7 +86,13 @@ unsigned Pmr171ModeKey_Now(void)
         break;
     default: break;
     }
-    const unsigned h = uk_mode_heard(base, pmr171_ft8_mode, pmr171_decoder);
+    return uk_mode_heard(base, pmr171_ft8_mode, pmr171_decoder);
+}
+
+unsigned Pmr171ModeKey_Now(void)
+{
+    note();
+    const unsigned h = heard();
     const int lsb = sb_now(h);
     if (lsb >= 0 && !(h == sb_auto && lsb == sb_auto_lsb))
     {   /* a flip by any way in (STATE_SET, CAT, UHSDR's menu) is the mode's pick; SSTV's start side isn't one */
@@ -137,11 +143,15 @@ void Pmr171ModeKey_DigiStart(void)
 }
 
 /* sb-poweroff: after the settings load (UiConfiguration_LoadEepromValues), the picks saved at power off back in
- * sb_mem, and a start in DIGI (RTTY, PSK, plain DIGI, FreeDV) on its own pick: USB when none is saved (a new store, a settings reset) */
+ * sb_mem, and a start in DIGI (RTTY, PSK, plain DIGI, FreeDV) on its own pick, else uk_sb_rows' side (a new store, a
+ * settings reset). Review-239 round 2: a mode that keeps its side in the demod (FT8, SSTV and the like) the same way,
+ * at the dial loaded; either start re-arms sb_auto, so the table's side isn't noted as a pick. Voice SSB: untouched */
 void Pmr171ModeKey_SbLoad(void)
 {
     uk_sb_restore(sb_mem, pmr171_sb_keep);
+    sb_auto = UK_MODES;
     if (ts.dmod_mode == DEMOD_DIGI) Pmr171ModeKey_DigiStart();
+    else ts.dmod_mode = (uint8_t)Pmr171ModeKey_SideAt(heard(), ts.dmod_mode, df.tune_new);
 }
 
 /* sideband-free part 3: mode was flipped to side flip (1 LSB, 0 USB), written where UHSDR keeps it; the demod to set */

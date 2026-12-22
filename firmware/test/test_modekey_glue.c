@@ -22,6 +22,7 @@ static int sb_now(unsigned h);
 static uint16_t pmr171_sb_keep[UK_SB_KEEP_IDS];   /* sb-poweroff: the picks saved with the settings */
 void Pmr171ModeKey_DigiStart(void);
 void Pmr171ModeKey_SbLoad(void);
+uint16_t Pmr171ModeKey_SideAt(unsigned h, uint16_t dm, uint32_t hz);   /* review-239 round 2: SbLoad's demod start */
 
 #include MKG_FN
 /* round 3: CAT's mode set (pmr171_cat_glue.c) and SSTV's send and mirror rule (pmr171_dec_glue.c), cut out too */
