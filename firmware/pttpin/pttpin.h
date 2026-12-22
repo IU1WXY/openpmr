@@ -57,12 +57,19 @@ _Bool pttpin_release(int64_t *deadline, _Bool held, int64_t now);
  * the mic PTT; ours keys while held and unkeys on release, as the mic PTT does.  It is
  * read by the main loop's key scan, not a pin of its own, so its level is held only while
  * scans keep seeing it: if the scans stop for PTTPIN_PANEL_STALE_MS it reads released and
- * TX ends by the release path; a key still down when the scans come back gives no new press. */
+ * TX ends by the release path; a key still down when the scans come back gives no new press.
+ * Released first (keys-fix round 2, Aram's review of #213): a press counts only once scans
+ * have seen the key released for the debounce time since pttpin_panel_init and since the
+ * last gap of PTTPIN_PANEL_STALE_MS or more between scans (the times its state is not known).
+ * A key held or stuck at power-on gives neither a press nor a held level until it is let go
+ * and pressed again, as the mic PTT, keyed by its falling edge alone, gives no edge for a
+ * press held from power-on. */
 #define PTTPIN_PANEL_DEBOUNCE_MS 20u    /* as keys_default_timing's */
 #define PTTPIN_PANEL_STALE_MS    300u
 typedef struct {
     uint16_t same_ms;            /* how long raw has read the same */
     uint8_t raw;                 /* the last scan's raw level */
+    uint8_t seen_up;             /* seen released since init or the last gap: a press counts */
     volatile uint8_t down;       /* the debounced level, read by the release poll (SysTick) */
     volatile uint32_t until;     /* down counts as held until this ms clock */
 } pttpin_panel_t;

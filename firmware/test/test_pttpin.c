@@ -10,6 +10,14 @@
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
+/* The panel PTT seen released for the debounce time by scans 10 ms apart, ending 10 ms before t */
+static void panel_up(pttpin_panel_t *p, uint32_t t)
+{
+    (void)pttpin_panel_step(p, false, 10, t - 30u);
+    (void)pttpin_panel_step(p, false, 10, t - 20u);
+    (void)pttpin_panel_step(p, false, 10, t - 10u);
+}
+
 int main(void)
 {
     const pttpin_row_t *r = pttpin_row(PTTPIN_PMR171, 2);
@@ -54,6 +62,7 @@ int main(void)
         pttpin_panel_t p;
         pttpin_panel_init(&p);
         CHECK(!pttpin_panel_held(&p, 0) && !pttpin_panel_held(&p, 5000), "up at start");
+        panel_up(&p, 1000);                         /* seen released first (round 2) */
         CHECK(!pttpin_panel_step(&p, true, 10, 1000), "down: the debounce starts");
         CHECK(!pttpin_panel_step(&p, true, 10, 1010) && !pttpin_panel_held(&p, 1010), "10 ms: not yet");
         CHECK(pttpin_panel_step(&p, true, 10, 1020), "20 ms: the press");
@@ -84,12 +93,14 @@ int main(void)
 
         /* a 10 ms bounce: no press */
         pttpin_panel_init(&p);
+        panel_up(&p, 100);
         (void)pttpin_panel_step(&p, true, 10, 100);
         CHECK(!pttpin_panel_step(&p, false, 10, 110) && !pttpin_panel_step(&p, false, 10, 120), "bounce: nothing");
         CHECK(!pttpin_panel_held(&p, 120), "bounce: not held");
 
         /* the scans stop while held: released after PTTPIN_PANEL_STALE_MS, and no new press after */
         pttpin_panel_init(&p);
+        panel_up(&p, 2000);
         (void)pttpin_panel_step(&p, true, 10, 2000);
         (void)pttpin_panel_step(&p, true, 10, 2010);
         CHECK(pttpin_panel_step(&p, true, 10, 2020), "press");
@@ -102,10 +113,77 @@ int main(void)
         /* the ms clock wraps while held */
         pttpin_panel_init(&p);
         const uint32_t w = 0xffffffffu - 15u;
+        panel_up(&p, w);
         (void)pttpin_panel_step(&p, true, 10, w);
         (void)pttpin_panel_step(&p, true, 10, w + 10u);
         CHECK(pttpin_panel_step(&p, true, 10, w + 20u) && pttpin_panel_held(&p, w + 20u), "press across the wrap");
         CHECK(pttpin_panel_held(&p, w + 20u + 100u), "held across the wrap");
+
+        /* Round 2 (Aram's review of #213): released first.  Held from power-on: 10 s of scans
+           give no press and no held level, so neither the TX request nor the release poll,
+           the CW key or any other "PTT held" reader sees it */
+        pttpin_panel_init(&p);
+        t = 0;
+        for (int i = 0; i < 1000; i++) {
+            t += 10;
+            CHECK(!pttpin_panel_step(&p, true, 10, t), "held from power-on: no press (scan %d)", i);
+            CHECK(!pttpin_panel_held(&p, t), "held from power-on: not held (scan %d)", i);
+        }
+        /* a release shorter than the debounce (a bounce) does not count as let go */
+        t += 10;
+        CHECK(!pttpin_panel_step(&p, false, 10, t), "bounce up while held from power-on: nothing");
+        for (int i = 0; i < 10; i++) {
+            t += 10;
+            CHECK(!pttpin_panel_step(&p, true, 10, t) && !pttpin_panel_held(&p, t), "down again after the bounce: nothing (scan %d)", i);
+        }
+        /* let go for the debounce time, then pressed: that press keys */
+        t += 10; (void)pttpin_panel_step(&p, false, 10, t);
+        t += 10; (void)pttpin_panel_step(&p, false, 10, t);
+        t += 10; CHECK(!pttpin_panel_step(&p, false, 10, t) && !pttpin_panel_held(&p, t), "let go: nothing to release");
+        t += 10; (void)pttpin_panel_step(&p, true, 10, t);
+        t += 10; (void)pttpin_panel_step(&p, true, 10, t);
+        t += 10; CHECK(pttpin_panel_step(&p, true, 10, t) && pttpin_panel_held(&p, t), "let go then pressed: the press");
+
+        /* a gap in the scans while released, the key down when they come back (pressed in the
+           gap, or a stuck read): not known, so nothing until let go */
+        pttpin_panel_init(&p);
+        panel_up(&p, 5000);
+        t = 5000 + 1000;
+        CHECK(!pttpin_panel_step(&p, true, 1000, t), "down after a gap: no press");
+        for (int i = 0; i < 300; i++) {
+            t += 10;
+            CHECK(!pttpin_panel_step(&p, true, 10, t) && !pttpin_panel_held(&p, t), "down after a gap: nothing (scan %d)", i);
+        }
+        /* the gap at the stale time exactly counts; one just under it does not */
+        pttpin_panel_init(&p);
+        panel_up(&p, 9000);
+        CHECK(!pttpin_panel_step(&p, true, PTTPIN_PANEL_STALE_MS, 9000 + PTTPIN_PANEL_STALE_MS), "stale-time gap: down");
+        CHECK(!pttpin_panel_step(&p, true, 10, 9310) && !pttpin_panel_step(&p, true, 10, 9320), "stale-time gap: no press");
+        pttpin_panel_init(&p);
+        panel_up(&p, 9000);
+        (void)pttpin_panel_step(&p, true, PTTPIN_PANEL_STALE_MS - 1u, 9000 + PTTPIN_PANEL_STALE_MS - 1u);
+        (void)pttpin_panel_step(&p, true, 10, 9309);
+        CHECK(pttpin_panel_step(&p, true, 10, 9319), "gap under the stale time: the press counts");
+
+        /* the scans stop while held and come back with the key still down: no press on the
+           recovery, and none until it is let go and pressed again */
+        pttpin_panel_init(&p);
+        panel_up(&p, 20000);
+        (void)pttpin_panel_step(&p, true, 10, 20000);
+        (void)pttpin_panel_step(&p, true, 10, 20010);
+        CHECK(pttpin_panel_step(&p, true, 10, 20020), "press before the gap");
+        t = 20020 + 1000;
+        CHECK(!pttpin_panel_step(&p, true, 1000, t), "recovery, still down: no press");
+        for (int i = 0; i < 300; i++) {
+            t += 10;
+            CHECK(!pttpin_panel_step(&p, true, 10, t), "recovery, still down: no press (scan %d)", i);
+        }
+        t += 10; (void)pttpin_panel_step(&p, false, 10, t);
+        t += 10; (void)pttpin_panel_step(&p, false, 10, t);
+        t += 10; CHECK(!pttpin_panel_step(&p, false, 10, t) && !pttpin_panel_held(&p, t), "let go after the recovery");
+        t += 10; (void)pttpin_panel_step(&p, true, 10, t);
+        t += 10; (void)pttpin_panel_step(&p, true, 10, t);
+        t += 10; CHECK(pttpin_panel_step(&p, true, 10, t), "pressed again after the recovery: the press");
     }
 
     if (fails) { printf("test_pttpin: %d failed\n", fails); return 1; }

@@ -74,10 +74,13 @@ void pttpin_panel_init(pttpin_panel_t *p)
     p->raw = 0;
     p->same_ms = 0;
     p->until = 0;
+    p->seen_up = 0;                  /* not known yet: released first */
 }
 
 _Bool pttpin_panel_step(pttpin_panel_t *p, _Bool raw, uint16_t dt_ms, uint32_t now)
 {
+    if (dt_ms >= PTTPIN_PANEL_STALE_MS)
+        p->seen_up = 0;              /* no scan for the stale time: not known, released first */
     if ((uint8_t)raw != p->raw) {
         p->raw = (uint8_t)raw;
         p->same_ms = 0;              /* a change: the debounce starts again */
@@ -85,8 +88,12 @@ _Bool pttpin_panel_step(pttpin_panel_t *p, _Bool raw, uint16_t dt_ms, uint32_t n
         p->same_ms = (uint16_t)(p->same_ms > 0xffffu - dt_ms ? 0xffffu : p->same_ms + dt_ms);
     }
     _Bool press = 0;
+    if (p->same_ms >= PTTPIN_PANEL_DEBOUNCE_MS && !p->raw)
+        p->seen_up = 1;              /* released for the debounce time: a press may count */
     if (p->same_ms >= PTTPIN_PANEL_DEBOUNCE_MS && p->raw != p->down) {
-        if (p->raw) {
+        if (p->raw && !p->seen_up) {
+            /* held since start-up or a gap: no press and no held level until let go */
+        } else if (p->raw) {
             p->until = now + PTTPIN_PANEL_STALE_MS;   /* before down: the poll never sees an old one */
             p->down = 1;
             press = 1;

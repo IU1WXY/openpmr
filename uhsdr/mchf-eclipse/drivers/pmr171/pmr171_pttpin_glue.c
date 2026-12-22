@@ -63,7 +63,9 @@ __attribute__((noinline)) void Pmr171PttPin_Init(void)   /* the pin check looks 
     row = r;
 }
 
-static pttpin_panel_t panel;       /* the front panel's PTT key (code 30), from the key scan */
+/* the front panel's PTT key (code 30), from the key scan; zeroed at start-up as
+ * pttpin_panel_init leaves it: not yet seen released, so a key held at power-on keys nothing */
+static pttpin_panel_t panel;
 
 static _Bool pin_held(pttpin_line_t line)
 {
