@@ -39,7 +39,7 @@ Branch `keys-fix` from master `2d58af90`. Brief `keys-fix` (four items), then br
 - Test: `test_pttpin` round 2 cases (held from power-on for 1000 scans, a bounce while held, let go then pressed, down after a gap, the gap at and just under 300 ms, held through a gap then let go and pressed). The same test on 5104b2c1's `pttpin.c`: 1309 failed. The earlier panel cases now start with the key seen released; their assertions are unchanged.
 
 ## Tests and build
-- Round 2, on 8216aa86: `test_pttpin` all passed; `test_keys` 0 failures; `test_keyscreen` 33 checks, 0 failed; `test_uikeys` 11270 checks, 0 failed; `test_uikeys_rxonly` 11270, 0 failed. Build firmware-pmr171 on 8216aa86: running.
+- Round 2, on 8216aa86: `test_pttpin` all passed; `test_keys` 0 failures; `test_keyscreen` 33 checks, 0 failed; `test_uikeys` 11270 checks, 0 failed; `test_uikeys_rxonly` 11270, 0 failed. Build `tools/build-uhsdr.sh firmware-pmr171` on 8216aa86: rc=0, 0 errors, 36 warnings, flash guard 59 checks 0 failed, layout, legacy, eeprom, nor, pins and saicheck ok; its last line: bool order check: 202 PMR-171 files, 0 failing.
 - Host, on 3b0a1853: `test_pttpin` all passed; `test_keys` 0 failures; `test_keyscreen` 33 checks, 0 failed. No full suite (merge-check queue).
 - Build `tools/build-uhsdr.sh firmware-pmr171` on 7d667f10: rc=0, 0 errors, 36 warnings, checks ok. On 3b0a1853: rc=0, 0 errors, 36 warnings, layout, saicheck and the negative tests ok; its last line: bool order check: 202 PMR-171 files, 0 failing
 
