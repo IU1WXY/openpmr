@@ -797,7 +797,7 @@
     if (!cwTimer) cwTimer = setInterval(() => {
       const now = performance.now();
       cwSender.tick(now); cwShowQueue();
-      if (!cwSender.sending(now)) { clearInterval(cwTimer); cwTimer = null; }
+      if (!cwSender.sending(now)) { clearInterval(cwTimer); cwTimer = null; cwShowQueue(); }   // nav-stop: the end reaches the one stop
     }, 50);
     cwShowQueue();
     return true;
