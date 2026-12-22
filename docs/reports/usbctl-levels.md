@@ -51,3 +51,22 @@ Tally of the latest results: 13 pass (R1-R5, R7-R9, R14-R18), 5 FAIL (R6, R10, R
 - Radio, receive only: `R10 --elf`, `R12` on a USB frequency, `R13 --elf`, `R6` (cause first), R11 on a tuner-bit image; each puts back what it changed.
 - Decide: usb-run-2 into #215 or merge the pair together; catsim's mode stub for R2; the LEN 255 parser in `firmware/cat` for L6.
 - Slip this round: one empty heredoc command (no-op), against the no-heredoc rule.
+
+## Round 9: Aram's review of #215 at f42ef671 (usb-run-fix, 22 Dec 2026)
+- `7a37ea45`: merge of `origin/usb-run` (f42ef671, its report commit). One conflict, this file: it took usb-run's text; rounds 1-8 moved word for word to `usbctl-levels-history.md`.
+- `07ba1ca4`, `tools/usbctl/usbctl.py` and its tests (line numbers at that commit):
+  1. Unkey result: `unkey_all` (:1423) sends the unkey on every path (`unkey_paths`, :1452) up to `UNKEY_ROUNDS` (2) times, recording each round that doesn't read TX off. T2 and T3 key through `x_keyup` (:2231): its stop unkeys on every path whatever the first exception (Stop, Ctrl-C, SIGTERM, Refused) and puts the read-back in the Stop. `main` (:3404-3420): a Refused or Skipped with TX read on, or not read, unkeys; a failed unkey ends STOPPED, loud, "CHECK THE RADIO NOW", for every kind of stop.
+  2. Link stop rules: the probe's watch holds every T key-up's stop rules, as X's: a pass over 250 ms late or a failed read, SWR over 3, PA 50 C or unknown, supply under 11.5 V. `watch` (:1569) also stops on a supply of 0 in the link's pushes.
+  3. CAT and Hamlib: the same `x_keyup` on all three paths, the path's session held open through the key-up (`t_path`, :1634), PTT on again every 250 ms on the link; the rig path reads Hamlib `t` while keyed, with no CAT session (a CAT close can unkey: T3 cat).
+  4. Holds: T2 and T3 take `--hold` 3-5 as the key-down's cap (`t_keyed`, :1616; `x_hold` 3.75 s at most); each call while keyed is time-limited; no probe read while keyed but the watch. T3 (:1767) drops control 2 s before the cap (rig at once) and the runner unkeys at the cap. T4 (:1841) is refused: its 40 s key-up is past the bound.
+  5. Band and port: above 30 MHz a key-up needs `--load` naming the load on that port (`t_load`, :1465, in `tx_setup` and in `x_tx_path` :2207 for X and the K rows). The question added: "which port has a load on it, and what is it?". `x_tx_path` runs before each T key-up: split and VFO B off, RIT and XIT 0, TX frequency plus XIT in the region's bands.
+  6. Protections: `pre_key` (:1520) reads the SWR trip, watt protection, PA temperature limit and TX range, and refuses one off or out of its range.
+  - Low, T3's own unkey outside the try: gone, the unkey is `x_keyup`'s. `x_keyup` (:2279): with `ends`, a key-up txlast counted that ended between two passes is "ended" (rigctl's exit in T3 rig), not "not seen".
+- Not done: the other low item (DTR and RTS on open; receive rows not confirming OpenPMR): receive rows, outside this brief.
+- Defaults chosen: `UNKEY_ROUNDS` 2; `HF_TOP_HZ` 30 MHz (the port split was not checked: everything above HF needs `--load`); T3's loss 2 s before the cap (`T3_AFTER_S`); txlast's keyed ms within 600 ms of the cap (`T_TOL_MS`); a CAT or Hamlib read while keyed only with 1.5 s of the hold left.
+- Tests (`tools/usbctl/test_usbctl.py -k 'not catsim'`, under nice): 332 passed, 8 deselected on 07ba1ca4. The same tests on the old `usbctl.py` (7a37ea45's): 41 failed, 291 passed; there T2 keyed 10/10 at 145.5 MHz with no load named.
+- New: `test_t2_live_stop_rules_on_every_path` (8 stops x 3 paths), `test_failed_unkey_is_loud_whatever_stopped_the_row`, `test_refused_with_tx_on_and_a_failed_unkey_is_loud`, `test_t3_hold_bounded`, `test_t3_cat_not_unkeyed_is_capped`, `test_vuhf_needs_load`, `test_t2_refuses_a_protection_off_or_split`, `test_link_watch_zero_supply_stops`.
+- Changed tests: the keyed T tests run on X's fakes (`trig`: the probe's watch, the region's bands, Hamlib `t`); `test_t2_keys_and_unkeys` gained the rig path; `test_t4_tx_timer` became `test_t4_refused_past_the_bounded_key_down`, a changed expectation for the review to check.
+- Finding, not fixed: the tests' gap records also go to this machine's `~/.local/state/openpmr/usbctl-last-key` (`gap_files`), with the fake clock's times; a real keyed run reads that record.
+- Slip: one call held an empty heredoc (it ran nothing), against the no-heredoc rule.
+- Next: the coordinator pushes this branch to usb-run; Aram reviews #215 once. T4 waits for a form the owner watches at the radio.
