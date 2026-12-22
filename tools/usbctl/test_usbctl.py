@@ -1320,9 +1320,16 @@ def test_r16_r19_catch_faults(rig, fault, row):
 class KRadio(XRadio):
     def __init__(self, clock):
         super().__init__(clock)
-        self.ident, self.meter, self.wpm, self.brk = True, 0.04, 20, 0.3
+        self.ident, self.meter, self.wpm, self.brk = True, 0.04, 20, None
+        self.settings[89] = [8, 0, 50]       # TX to RX delay, UHSDR's default
         self.tune_s, self.short_keys, self.cleared, self.texts = 2.0, False, 0, []
         self.slow_meter, self.late_key, self.late_at, self.late_reason = 0, 0, None, None
+
+    def break_s(self):
+        """The keyer's break-in as cw_gen.c keys it: the stored delay x 50 + 1 ticks of 1500 a second."""
+        if self.brk is not None:
+            return self.brk
+        return (self.settings[89][0] * 50 + 1) / 1500 if 89 in self.settings else 0.3
 
     def rigctl(self, argv, **kw):
         args = argv[7:]
@@ -1367,7 +1374,7 @@ class KRadio(XRadio):
             self.unkey("cw")
         elif text and self.ma == 3 and self.key("cw"):
             self.texts.append(text)
-            self.events.append((U.cw_units(text) * 1.2 / self.wpm + self.brk, lambda r: r.unkey("cw")))
+            self.events.append((U.cw_units(text) * 1.2 / self.wpm + self.break_s(), lambda r: r.unkey("cw")))
         self.push(U.TEXT_STATE, struct.pack("<BBHH", 1, self.wpm, len(text), 40 - len(text)), seq)
 
 
@@ -1435,7 +1442,8 @@ def test_k_rows_pass_with_only_their_frames(krig, row):
         assert abs(radio.keyed_ms - 2000) <= 200
     if row == "K4":
         (text,) = radio.texts
-        assert U.CW_MIN_S <= U.cw_units(text) * 1.2 / radio.wpm <= 3.75 - U.K4_BREAKIN_S and radio.ma == 3 and radio.txl_hz == 7030000
+        on = U.cw_units(text) * 1.2 / radio.wpm + radio.break_s()
+        assert 3.0 <= on <= 3.75 - U.K4_MARGIN_S and radio.ma == 3 and radio.txl_hz == 7030000
 
 
 GUARDS = [(None, ["--no-tx"]), ({169: 1}, []), ({426: 0}, []), ({433: 0}, []), (None, ["--bands", "40m=7300000"]),
@@ -1548,12 +1556,12 @@ def test_link_guard_text_send_cw_only():
     assert U.link_guard(clear, False) == U.TEXT_SEND
     assert U.link_guard(U.frame(U.TEXT_STATE_GET, 1, b"\x01"), False) == U.TEXT_STATE_GET
     good = U.frame(U.TEXT_SEND, 1, bytes([1, 3]) + b"TEST TE")
-    assert U.link_guard(good, True, text=True) == U.TEXT_SEND
-    for f, tx, text in ((good, True, False),
-                        (U.frame(U.TEXT_SEND, 1, bytes([2, 3]) + b"TEST"), True, True),
-                        (U.frame(U.TEXT_SEND, 1, bytes([1, 1]) + b"TEST"), True, True),
-                        (U.frame(U.TEXT_SEND, 1, bytes([1, 3]) + b"CQ"), True, True),
-                        (U.frame(U.TEXT_SEND, 1, bytes([1, 3]) + b"T" * 41), True, True)):
+    assert U.link_guard(good, True, text=b"TEST TE") == U.TEXT_SEND
+    for f, tx, text in ((good, True, b""), (good, True, b"TEST T"), (good, True, b"TEST TEST"),
+                        (U.frame(U.TEXT_SEND, 1, bytes([2, 3]) + b"TEST"), True, b"TEST"),
+                        (U.frame(U.TEXT_SEND, 1, bytes([1, 1]) + b"TEST"), True, b"TEST"),
+                        (U.frame(U.TEXT_SEND, 1, bytes([1, 3]) + b"CQ"), True, b"CQ"),
+                        (U.frame(U.TEXT_SEND, 1, bytes([1, 3]) + b"T" * 41), True, b"T" * 41)):
         with pytest.raises(U.Refused):
             U.link_guard(f, tx, text=text)
 
@@ -1562,7 +1570,42 @@ def test_link_guard_text_send_cw_only():
 def test_cw_text_keys_3_to_4_s(wpm):
     text, secs = U.cw_text(wpm)
     assert text and 3.0 <= secs <= 4.0 and abs(U.cw_units(text) * 1.2 / wpm - secs) < 1e-9
-    assert U.cw_units("TEST") == 21 and U.cw_text(2)[0] is None
+    assert U.cw_units("TEST") == 21 and U.cw_text(2, 3.1, 3.5)[0] is None   # no odd count of 0.6 s units
+
+
+@pytest.mark.parametrize("delay", [0, 8, 25, 50])
+def test_cw_text_lands_in_k4s_window_at_every_speed(delay):
+    brk = (delay * 50 + 1) / 1500
+    lo, hi = 3.0 - brk, 3.75 - brk - U.K4_MARGIN_S
+    for wpm in range(5, 49):
+        text, secs = U.cw_text(wpm, lo, hi)
+        assert text and lo <= secs <= hi and set(text) <= set("TES ") and len(text) <= U.CW_TEXT_MAX, (wpm, delay)
+        assert text[0] in "TE" and abs(U.cw_units(text) * 1.2 / wpm - secs) < 1e-9
+
+
+@pytest.mark.parametrize("delay", [0, 50, None, "range"])
+def test_k4_text_and_break_in_key_3_s_to_the_hold(krig, delay):
+    radio, run = krig
+    if delay is None:
+        del radio.settings[89]
+    elif delay == "range":
+        radio.settings[89] = [8, 0, 60]
+    else:
+        radio.settings[89][0] = delay
+    code, out = run("K4")
+    (text,) = radio.texts
+    on = U.cw_units(text) * 1.2 / radio.wpm + radio.break_s()
+    assert code == 0 and radio.keyups == 1 and 3.0 <= on <= 3.75 - U.K4_MARGIN_S, out
+    if delay in (None, "range"):
+        assert 3.0 <= U.cw_units(text) * 1.2 / radio.wpm <= 3.75 - U.K4_BREAKIN_S - U.K4_MARGIN_S
+
+
+def test_k4_refuses_when_no_text_fits(krig):
+    radio, run = krig
+    radio.settings[89] = [8, 0, 60]     # not 0-50: the reserve, 3.0-3.25 s; at 7 WPM no odd count of units lands
+    radio.wpm = 7
+    code, out = run("K4")
+    assert code == 3 and "no text of" in out and radio.keyups == 0 and not radio.texts
 
 
 # --- usbctl-keyed-2: the keyed rows' review findings (review-keyed, 22 Dec 2026)

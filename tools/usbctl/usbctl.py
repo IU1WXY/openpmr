@@ -180,7 +180,7 @@ CW_TEXT, CW_TEXT_MAX = frozenset(b"TES "), 40              # K4's text: "TEST " 
 LINK_ALWAYS = {T.HELLO, T.BYE, T.PING, T.PONG, T.STATE_GET, T.MENU_READ, SET_DESC, T.SET_GET}
 
 
-def link_guard(data: bytes, tx: bool, spare=frozenset(), text=False) -> int:
+def link_guard(data: bytes, tx: bool, spare=frozenset(), text=b"") -> int:
     """The type of a link frame the runner may send, or Refused."""
     if len(data) < 8 or data[:2] != rx.SYNC:
         raise Refused("not a link frame")
@@ -219,8 +219,10 @@ def link_guard(data: bytes, tx: bool, spare=frozenset(), text=False) -> int:
         return mtype                         # a read of the CW keyer's queue
     if mtype == TEXT_SEND and len(p) > 2 and p[0] == CW_TARGET and p[1] == TS_NOW | TS_CLEAR \
             and len(p) - 2 <= CW_TEXT_MAX and set(p[2:]) <= CW_TEXT:
+        if text and p[2:] == text:
+            return mtype            # K4 alone, with --tx (Ctx.link), the text it chose for the keyer's speed
         if text:
-            return mtype            # K4 alone, with --tx (Ctx.link); link PTT on stays refused
+            raise Refused("TEXT_SEND: not the text K4 chose for the keyer's speed")
         raise Refused("TEXT_SEND keys TX by the CW keyer: only K4, with --tx")
     if mtype == T.PTT and len(p) == 1 and p[0] == 0:
         return mtype                         # PTT off: always allowed
@@ -370,7 +372,7 @@ class Link(rx.Link):
         super().__init__(port, log, clock)
         self.tx, self.run_t0 = tx, self.t0 if run_t0 is None else run_t0
         self.spare = frozenset()         # R19: the one channel index a write may go to
-        self.text_ok = False             # K4: TEXT_SEND of CW_TEXT to the CW keyer
+        self.text_ok = b""               # K4: TEXT_SEND of this text alone to the CW keyer
 
     def _note(self, way, mtype, seq, p):
         self.log.write(json.dumps({"t": round(self.clock() - self.t0, 3), "run_t": round(self.clock() - self.run_t0, 3),
@@ -606,7 +608,7 @@ class Ctx:
         self.probe = probe
         self.fails = 0
         self.cat_only, self.link_tx = None, None   # row X: CAT X_CAT only, no link PTT on
-        self.cat_keys, self.link_text = False, False   # K3: 0x21 d0 2 inside cat_only; K4: TEXT_SEND (CW)
+        self.cat_keys, self.link_text = False, b""      # K3: 0x21 d0 2 inside cat_only; K4: TEXT_SEND (CW)
         self.caps, self.after_link = None, False    # the last HELLO_ACK's capability bits; a link session just closed
 
     def rec(self, path, what, setv, readv, ok, note=""):
@@ -634,7 +636,7 @@ class Ctx:
     def link(self, control=True, ptt_off=False):
         port = self.opener(self.a.port)
         link = Link(port, self.log, self.a.tx if self.link_tx is None else self.link_tx, self.clock, self.t0)
-        link.text_ok = self.link_text and self.a.tx
+        link.text_ok = self.link_text if self.a.tx else b""   # K4: its own text only
         try:
             self.caps = rx.hello(link, control=control).get("caps", self.caps)
             yield link
@@ -2337,10 +2339,13 @@ def row_X(ctx):
 K1_READ_S = 1.5        # K1 reads Hamlib's meters once, this far into the key-up
 K1_SWR_TOL = 0.1       # Hamlib's SWR may read this far above txlast's highest for the key-up (rounding)
 K1_MIN_LEFT_S = 0.5    # K1 skips the meter read when less than this is left of the hold
-K4_BREAKIN_S = 0.4     # K4 keeps this much of the hold for the CW break-in delay (not read before: logged after)
+K4_BREAKIN_S = 0.4     # K4's reserve for the break-in delay when the radio's TX to RX delay can't be read
+K4_MARGIN_S = 0.1      # K4 keeps this much of the hold past its text and break-in: the keyer's rise and tick rounding
+CW_DELAY, CW_DELAY_MAX = 89, 50   # settings row "TX to RX delay" (firmware/settings/settings.c:281), stored 0-50
+CW_TICK_HZ = 1500      # the keyer's tick; its break-in is the stored delay x 50 + 1 ticks (uhsdr cw_gen.c:403, 424)
 K2_WATCH_S = 2.0       # K2 watches this long after each short TUNE press for a key-up
 CW_BANDS = {"40m": 7030000}           # K4's default: in 40 m's CW end (BAND=HZ for any other)
-CW_MIN_S, CW_MAX_S = 2.5, 4.0         # K4's text: as long as fits in CW_MAX_S at the keyer's speed, at least CW_MIN_S
+CW_MIN_S, CW_MAX_S = 3.0, 4.0         # K4's TX on, text and break-in: at least the owner's 3 s; cw_text's default top
 CW_UNITS = {"T": 3, "E": 1, "S": 5}   # each letter's dot units, its own gaps included
 
 
@@ -2351,17 +2356,49 @@ def cw_units(text):
 
 
 def cw_text(wpm, lo=CW_MIN_S, hi=CW_MAX_S):
-    """The longest start of "TEST TEST ..." that keys in at most hi s at wpm (a unit 1.2/wpm s); (text, s), or
-    (None, s) when that is under lo s."""
-    base, best = ("TEST " * 8)[:CW_TEXT_MAX].strip(), ("", 0.0)
-    for n in range(1, len(base) + 1):
-        t = base[:n]
-        if t.endswith(" "):
-            continue
-        secs = cw_units(t) * 1.2 / wpm
-        if secs <= hi:
-            best = (t, secs)
-    return best if best[1] >= lo else (None, best[1])
+    """A text of T, E, S and spaces that keys for lo to hi s at wpm (a unit 1.2/wpm s), as long as fits. Every such
+    text keys an odd number of units, so it aims at the most odd units within hi: the longest start of "TEST TEST ..."
+    within that, then E added to the last word (4 units each) and its last E made a T (2 units). (text, s), or
+    (None, s) when no odd count of units lands in lo-hi or the text would pass CW_TEXT_MAX."""
+    unit = 1.2 / wpm
+    n = int(hi / unit + 1e-9)
+    n -= 1 - n % 2
+    if n < 1 or n * unit < lo - 1e-9:
+        return None, max(n, 0) * unit
+    base, t = ("TEST " * 8)[:CW_TEXT_MAX].strip(), "E"
+    for k in range(1, len(base) + 1):
+        if not base[:k].endswith(" ") and cw_units(base[:k]) <= n:
+            t = base[:k]
+    r = n - cw_units(t)
+    t += "E" * (r // 4)
+    if r % 4:
+        i = t.rfind("E")
+        t = t[:i] + "T" + t[i + 1:] if i >= 0 else t.replace("T", "S", 1)
+    secs = cw_units(t) * unit
+    return (t, secs) if len(t) <= CW_TEXT_MAX and cw_units(t) == n else (None, secs)
+
+
+def k4_breakin(ctx, k, name):
+    """The CW keyer's break-in delay in s, from the settings row TX to RX delay by SET_GET (capability bit 10): the
+    stored 0-50 times 50, plus 1, ticks of 1500 a second. None when the image lists no settings, the read fails or
+    the row's range isn't 0-50: K4 then keeps K4_BREAKIN_S of the hold for it."""
+    what = f"{name}: SET_GET {CW_DELAY}, TX to RX delay (stored, 0-50)"
+    if not (ctx.caps or 0) >> 10 & 1:
+        ctx.rec("link", what, "", "no settings (capability bit 10)", None, f"a {K4_BREAKIN_S} s reserve")
+        return None
+    try:
+        v, lo, hi, _ = k.setting(CW_DELAY)
+    except Stop:
+        raise
+    except Exception as e:
+        ctx.rec("link", what, "", f"no read: {e}", None, f"a {K4_BREAKIN_S} s reserve")
+        return None
+    if (lo, hi) != (0, CW_DELAY_MAX) or not lo <= v <= hi:
+        ctx.rec("link", what, f"0-{CW_DELAY_MAX}", f"{v} ({lo}-{hi})", None, f"a {K4_BREAKIN_S} s reserve")
+        return None
+    brk = (v * 50 + 1) / CW_TICK_HZ
+    ctx.rec("link", what, f"0-{CW_DELAY_MAX}", v, True, f"break-in {brk * 1000:.0f} ms")
+    return brk
 
 
 def k_note(ctx, path, what, want, got, ok, note=""):
@@ -2565,8 +2602,8 @@ def row_K3(ctx):
 
 
 def row_K4(ctx):
-    """The CW keyer by the link: TEXT_SEND (target 1, send now, clear first) of "TEST ..." cut to 3-4 s at the
-    keyer's speed (TEXT_STATE), at step 1 in CW on each band of --bands (default 40m=7030000), watched as X's
+    """The CW keyer by the link: TEXT_SEND (target 1, send now, clear first) of a "TEST ..." text that, with the
+    break-in delay read first (k4_breakin), keys 3.0 s to the hold less K4_MARGIN_S at the keyer's speed (TEXT_STATE), at step 1 in CW on each band of --bands (default 40m=7030000), watched as X's
     key-up; the keyer ends it, --secs (default 5) the cap, where the row clears the queue and fails. Pass: txlast's
     keyed time from the text's time (less 200 ms) to the cap. The link's KEY has no key that keys CW (the
     front-panel keys only: firmware/oproto/oproto.h OPKEY_*), so K4 sends no KEY."""
@@ -2575,7 +2612,6 @@ def row_K4(ctx):
     hold = x_hold(a)
     if not (ctx.caps or 0) >> 5 & 1 or not (ctx.caps or 0) >> 12 & 1:
         raise Refused("the image lists no text to send or text queue (capability bits 5, 12): receive-only?")
-    ctx.link_text = True
     done, nomatch, state = 0, [], {"last": None, "wait": a.gap}
     try:
         for name, hz in bands:
@@ -2583,12 +2619,21 @@ def row_K4(ctx):
             with ctx.link(control=False) as k:
                 tgt, wpm, queued, room = struct.unpack_from("<BBHH", k.request(TEXT_STATE_GET, bytes([CW_TARGET]),
                                                                                 {TEXT_STATE}))
+                brk = k4_breakin(ctx, k, name)
             if not k_note(ctx, "link", f"{name}: TEXT_STATE: the CW keyer, its queue empty", "1, 0 queued",
                           f"{tgt}, {queued} queued, {wpm} WPM", tgt == CW_TARGET and queued == 0 and wpm > 0):
                 raise (Stop if ctx.x_keyups else Refused)(f"TEXT_STATE: target {tgt}, {queued} queued, {wpm} WPM")
-            text, secs = cw_text(wpm, hi=hold - K4_BREAKIN_S)
+            # TX on is the text and the break-in: from CW_MIN_S to the hold less K4_MARGIN_S
+            lo, hi = ((CW_MIN_S, hold - K4_BREAKIN_S - K4_MARGIN_S) if brk is None
+                      else (CW_MIN_S - brk, hold - brk - K4_MARGIN_S))
+            text, secs = cw_text(wpm, lo, hi)
             if text is None:
-                raise (Stop if ctx.x_keyups else Refused)(f"no text of {CW_MIN_S}-{hold - K4_BREAKIN_S:.2f} s at {wpm} WPM")
+                raise (Stop if ctx.x_keyups else Refused)(f"no text of {lo:.2f}-{hi:.2f} s at {wpm} WPM")
+            on = secs + (brk or 0.0)
+            ctx.link_text = text.encode()
+            ctx.rec("link", f"{name}: K4's text at {wpm} WPM, TX on with the break-in",
+                    f"{CW_MIN_S:.2f}-{hold - K4_MARGIN_S:.2f} s", f"{text!r}: {secs:.3f} s, on {on:.3f} s"
+                    + ("" if brk is not None else " and the break-in"), None, "logged")
             sent = {}
 
             def key():
@@ -2628,11 +2673,11 @@ def row_K4(ctx):
                    "no: capped" if capped else f"{res['ended_ms']:.0f} ms", not capped)
             ms = res["txl"][3] if res["txl"] else None
             k_note(ctx, "probe", f"{name}: txlast keyed ms, {text!r} at {wpm} WPM to the cap",
-                   f"{secs * 1000 - 200:.0f}-{hold * 1000:.0f}", ms,
-                   ms is not None and secs * 1000 - 200 <= ms <= hold * 1000)
+                   f"{on * 1000 - 200:.0f}-{hold * 1000:.0f}", ms,
+                   ms is not None and on * 1000 - 200 <= ms <= hold * 1000)
             if ms is not None:
-                ctx.rec("probe", f"{name}: keyed ms past the text's time (the break-in delay)", "",
-                        f"{ms - secs * 1000:.0f}", None, "logged")
+                ctx.rec("probe", f"{name}: keyed ms past the text's time (the break-in delay)",
+                        "" if brk is None else f"{brk * 1000:.0f} read", f"{ms - secs * 1000:.0f}", None, "logged")
     finally:
         ctx.x_file.close()
     figs = (f"{done} CW sends on {', '.join(n for n, _ in bands)}, cap {hold:.2f} s"
