@@ -130,6 +130,8 @@ uint8_t RadioManagement_PowerLevelMin(void);
 uint8_t RadioManagement_PowerStepSet(void);
 /* steps-30-fix (L3): the step picker's top in this mode (0 not in steps), and the step set held to it, as shown */
 uint8_t RadioManagement_PowerStepTop(void);
+uint8_t RadioManagement_PowerStepTopIn(int fm);   /* steps-30-fix: the top outside FM (0) or in FM (1), 0 not in steps */
+uint8_t RadioManagement_PowerStepStock(void);     /* steps-30-fix: the stock's top drive, a step above it drawn red */
 uint8_t RadioManagement_PowerStepShown(void);
 bool RadioManagement_SetPowerStep(uint8_t step);   /* pa-panel: the link's STATE_SET and the PA panel; false when not in steps */
 uint8_t RadioManagement_PowerStep(void);

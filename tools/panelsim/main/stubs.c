@@ -374,6 +374,7 @@ uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point) { (void)slot; (v
 int Pmr171EepromCal_LoadDefault(uint16_t id, int load_default, int marked) { (void)id; (void)marked; return load_default != 0; }   /* import-boot: no import here */
 uint8_t Pmr171EepromCal_StepInEffect(uint8_t step) { return step; }
 uint8_t Pmr171EepromCal_StepTop(int fm) { return fm ? 25u : 30u; }
+uint8_t Pmr171EepromCal_StepStock(void) { return 25u; }
 
 /* The MODE key sets FT8, JS8 or WSPR (id 523) through the FT8 glue, which panelsim doesn't build: the
  * glue's own store, so a pick from the mode list turns the decoder off here as on the radio. */

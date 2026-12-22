@@ -238,7 +238,9 @@ enum oproto_key {                       /* the key map's names (firmware/keys/ke
 #define OPROTO_TS_CLEAR         0x02u   /* clear the queue first; with no text, cancel the send */
 #define OPROTO_SCALE_DBM        0x01u   /* SPECTRUM scale: calibrated dBm (0: dB relative to full scale) */
 
-struct oproto_state { uint32_t rx_hz, tx_hz; uint8_t mode, flags; uint16_t filter_hz, power_dw; uint8_t power_step; int16_t rit_hz, xit_hz; };   /* power_step 1.6: 0 none; rit_hz, xit_hz (vfo-keep): STATE only, sent when either is not 0 */
+struct oproto_state { uint32_t rx_hz, tx_hz; uint8_t mode, flags; uint16_t filter_hz, power_dw; uint8_t power_step; int16_t rit_hz, xit_hz; uint8_t step_top, step_fm_top; };   /* power_step 1.6: 0 none; rit_hz, xit_hz (vfo-keep): STATE only, sent when either is not 0; step_top, step_fm_top
+ * (steps-30-fix): STATE only, the highest step the radio offers outside FM and in FM, sent after RIT and XIT
+ * when step_top is not 0; 0 from an older radio (a client takes 25) */
 
 /* One message. Text, names, points and samples point into the frame they came from. */
 struct oproto_msg {

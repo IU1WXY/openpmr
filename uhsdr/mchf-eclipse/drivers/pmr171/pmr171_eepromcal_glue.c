@@ -101,6 +101,11 @@ uint8_t Pmr171EepromCal_StepTop(int fm)
     return eepromcal_step_top(steps_model(), pmr171_board.a, fm);   /* steps-30-fix (L3) */
 }
 
+uint8_t Pmr171EepromCal_StepStock(void)
+{
+    return eepromcal_steps(steps_model(), pmr171_board.a)->stock;   /* steps-30-fix: red above it */
+}
+
 uint8_t Pmr171EepromCal_StepInEffect(uint8_t step)
 {
     const uint8_t s = pmr171_txcal.ok ? eepromcal_hfp_step_v(step, steps_model(), pmr171_txcal.range, pmr171_board.a) : 0u;   /* steps-30 */

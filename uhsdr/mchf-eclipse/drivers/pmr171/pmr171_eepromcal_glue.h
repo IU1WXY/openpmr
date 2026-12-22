@@ -65,6 +65,7 @@ int Pmr171EepromCal_PowerSteps(void);
 uint8_t Pmr171EepromCal_StepInEffect(uint8_t step);
 /* steps-30-fix (L3): the step picker's top for the board, the stock's top in FM (eepromcal_step_top) */
 uint8_t Pmr171EepromCal_StepTop(int fm);
+uint8_t Pmr171EepromCal_StepStock(void);   /* steps-30-fix: the stock's top drive for the board (eepromcal_steps) */
 
 void Pmr171EepromCal_Import(void);
 /* import-boot: 1 gives id its default at a settings load; a defaults load reads the ids the import

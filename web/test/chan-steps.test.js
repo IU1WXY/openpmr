@@ -19,15 +19,15 @@ test('POWER_STEP: tag 0x0D, u8, every step round-trips, 31 refused', () => {
 test('a steps model: the view and the bulk edit in steps', () => {
   assert.equal(C.steps(STEPS), true);
   assert.equal(C.steps(WATTS), false);
-  const opts = C.powerOptions(STEPS);
+  const opts = C.powerOptions(STEPS, 30);
   assert.equal(opts.length, 31);
   assert.deepEqual(opts[0], ['as VFO', 0]);
   assert.deepEqual(opts[25], ['step 25', 25]);
   assert.deepEqual(opts[30], ['step 30', 30]);
-  assert.equal(C.bulkPowerLabel(STEPS), 'power step, 1-30');
-  assert.deepEqual(C.bulkPower('12', STEPS), { power_step: 12 });
-  assert.deepEqual(C.bulkPower('0', STEPS), { power_step: 0 });
-  for (const bad of ['31', '-1', '2.5', '', 'five']) assert.ok(C.bulkPower(bad, STEPS).error, bad);
+  assert.equal(C.bulkPowerLabel(STEPS, 30), 'power step, 1-30');
+  assert.deepEqual(C.bulkPower('12', STEPS, 30), { power_step: 12 });
+  assert.deepEqual(C.bulkPower('0', STEPS, 30), { power_step: 0 });
+  for (const bad of ['31', '-1', '2.5', '', 'five']) assert.ok(C.bulkPower(bad, STEPS, 30).error, bad);
 });
 
 test('a watts model keeps its own levels', () => {
@@ -46,4 +46,19 @@ test('CSV: the power step column out and back; 31 refused', () => {
   assert.equal(rows[0].chan.power_step, 17);
   const bad = C.parseCsv(csv.replace(',17,', ',31,'), STEPS);
   assert.ok(bad[0].error && /power step/.test(bad[0].error));
+});
+
+test('steps-30-fix: the pickers stop at the radio\'s top for the mode; an older radio is offered 1-25', () => {
+  assert.equal(C.powerOptions(STEPS).length, 26);
+  assert.equal(C.powerOptions(STEPS, 25).length, 26);
+  assert.equal(C.bulkPowerLabel(STEPS), 'power step, 1-25');
+  assert.ok(C.bulkPower('26', STEPS).error);
+  assert.deepEqual(C.bulkPower('26', STEPS, 30), { power_step: 26 });
+  assert.equal(O.stepTop(null, false), 25);
+  const st = { rx_hz: 7100000, tx_hz: 7100000, mode: 1, flags: 0, filter_hz: 2400, power_dw: 0, power_step: 28, step_top: 30, step_fm_top: 25 };
+  const m = O.decodePayload(O.T.STATE, O.encodePayload(O.T.STATE, st));
+  assert.equal(m.power_step, 28); assert.equal(m.step_top, 30); assert.equal(m.step_fm_top, 25);
+  assert.equal(O.stepTop(m, false), 30); assert.equal(O.stepTop(m, true), 25);
+  const old = O.decodePayload(O.T.STATE, O.encodePayload(O.T.STATE, { ...st, step_top: 0 }));
+  assert.equal(old.step_top, undefined); assert.equal(O.stepTop(old, false), 25);
 });

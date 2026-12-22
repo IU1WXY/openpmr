@@ -150,6 +150,7 @@ int     chanui_ext_next(uint16_t idx, bool fresh, int step, uint8_t e[CHAN_EXT_S
  * full 25; power-steps-3), the screen shows that step, and a turn skips 2 (1 W, the same step as 1).
  * Other models keep UHSDR's names. */
 void    chanui_power_steps(bool on);
+void    chanui_step_tops(uint8_t top, uint8_t fm_top);   /* steps-30-fix: the programmer's top outside FM and in FM, 25 until set */
 bool    chanui_power_steps_on(void);
 uint8_t chanui_power_step(uint8_t p);                                     /* 0 for 0 (as the VFO) */
 uint8_t chanui_power_from_step(uint8_t step);                             /* the p of the highest step not above step, 1 at least */

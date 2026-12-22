@@ -384,15 +384,31 @@ bool RadioManagement_SetPowerStep(uint8_t step)
 #endif
 }
 
-uint8_t RadioManagement_PowerStepTop(void)
+uint8_t RadioManagement_PowerStepTopIn(int fm)
 {
 #ifdef PMR171_BOARD
     if (RadioManagement_PowerLevels() != &mchf_power_levelsInfo)
     {
-        return Pmr171EepromCal_StepTop(ts.dmod_mode == DEMOD_FM);
+        return Pmr171EepromCal_StepTop(fm);
     }
+#else
+    (void)fm;
 #endif
     return 0;
+}
+
+uint8_t RadioManagement_PowerStepTop(void)
+{
+    return RadioManagement_PowerStepTopIn(ts.dmod_mode == DEMOD_FM);
+}
+
+uint8_t RadioManagement_PowerStepStock(void)
+{
+#ifdef PMR171_BOARD
+    return Pmr171EepromCal_StepStock();
+#else
+    return 0;
+#endif
 }
 
 uint8_t RadioManagement_PowerStepShown(void)

@@ -456,9 +456,9 @@ static void pop_frame(const mv_colours_t* c, int n, int rh, const char* title, c
 static int step_red(const uk_row_t* r, int32_t v)
 {
     if (r->src == UK_SRC_PWR && r->ctl == UK_PWR_STEP)
-        return v > 0 && mv_pstep_red((unsigned)v);
+        return v > 0 && mv_pstep_red((unsigned)v, RadioManagement_PowerStepStock());
     if (r->src == UK_SRC_SET && r->ctl == UK_SET_TUNE_PWR)
-        return v >= 0 && v < PA_LEVEL_TUNE_KEEP_CURRENT && mv_pstep_red((unsigned)(PMR171_POWER_STEPS - v));
+        return v >= 0 && v < PA_LEVEL_TUNE_KEEP_CURRENT && mv_pstep_red((unsigned)(PMR171_POWER_STEPS - v), RadioManagement_PowerStepStock());
     return 0;
 }
 

@@ -772,3 +772,6 @@ int main(void)
     }
     return fails != 0;
 }
+/* steps-30-fix: the FM hold's bound is the steps table's bound, not a PMR-171 number */
+#include "eepromcal.h"
+_Static_assert(TXC_FMPL_TOP == EEPROMCAL_STEPS_TOP, "TXC_FMPL_TOP is EEPROMCAL_STEPS_TOP");

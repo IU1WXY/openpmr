@@ -171,9 +171,9 @@ const char *mv_fmt_pstep(int high, uint8_t step, uint8_t set, char *out)
     return out;
 }
 
-int mv_pstep_red(unsigned step)
+int mv_pstep_red(unsigned step, unsigned stock)
 {
-    return step > MV_PSTEP_STOCK_TOP;
+    return step > stock;
 }
 
 const char *mv_fmt_freq(uint32_t hz, char *out)
