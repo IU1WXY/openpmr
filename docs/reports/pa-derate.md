@@ -12,7 +12,7 @@
   - Order among refusals: after PA too hot, before the battery checks.
 - **Applying the cap.** `txpr_out_t.step_max` is the highest step allowed now, keyed or for the next key-up.
   - The glue turns it into a level (step s is level 25 - s). Below step 2, or outside the power steps, it uses the lowest level, as a fail-safe.
-  - `txpr_step` holds the level at or under the cap and gives the user's level back at the unkey. It changed from "any change is undone" to "a raise is undone": a user who lowers the power while capped keeps the lower power. The two rules differ only when the level is under the lowest, which can't happen in steps, so the existing `txpr_step` checks pass unchanged.
+  - `txpr_step` holds the level at or under the cap and gives the user's level back at the unkey. It changed from "any change is undone" to "a raise is undone": a lower power set while capped stands while keyed. At the unkey it gives back the level from before the key-up or the lowest power the user set while keyed, whichever is less power (round 3); a raise made while keyed is not kept. A request for exactly the cap's level reads the same as a redraw of the held level, so the level from before comes back then.
   - `Pmr171TxProtect_LevelHeld` now returns that level (0: none) rather than a flag. `RadioManagement_SetPowerLevel` holds a key-up's own power set, CAT, the open protocol and a channel recall at the cap at once, as band-drive-2/3 did for the step-down. It doesn't wait a tick at full drive.
 - **TX range.** `txprotect` takes no TX range input. The protections hold in regional, filters and wide open alike, and a host test runs each choice.
 
@@ -41,7 +41,7 @@ All 17 binaries pass, 0 failed:
 - New in `test_txprotect`:
   - `test_derate`: each point, the hysteresis both ways, held while keyed, the limit setting moving the points, an unknown reading.
   - `test_duty`: the window's edge at 299.99 and 300 s, an hour's gap, the cap at 149.99 and 150 s, the refusal at 239.99 and 240 s with no unkey, recovery at 349.99 and 350 s and at 389.99 and 390 s, and 20 minutes of FT8's pattern with no effect.
-  - `test_derate_ranges`: in each TX range choice the policy allows 20 m, and the cap, the step-down, the temperature, SWR and watt trips, the timer and the duty refusal each act.
+  - `test_derate_ranges`: in each TX range choice the policy allows 20 m; txprotect takes no range, so its cap, step-down, temperature, SWR and watt trips, timer and duty refusal run once (round 3).
 - The other 16, run unchanged: txrefuse (the new code 64), txchain 15+102, pttwait, rtsrule, hop 77, hopsync 56, hoprun 16, acall_glue 163, tune_glue, txrefuse_glue 47, tuner 1412, swrsweep 65, acall, keyup_ops, txcarrier, txp_glue.
 
 ## Existing checks changed
@@ -51,6 +51,16 @@ All 17 binaries pass, 0 failed:
 - `docs/protocol.md`: PTT_STATE code 64 added.
 - Out of date, left as they are: `pa-safety.md` §2, rows "A temperature derating" and "A duty-cycle limit" (now built, figures pending the heat run), and §4 job 8.
 
+## Round 3 (Aram's review at e97d9447; code 7a002abd)
+- Point 3: keyed, a user's level under the held one (less power) is kept by `txpr_step`, and a held call's asked level by `txpr_step_lower` through `Pmr171TxProtect_HoldStart(asked)` (not in tune), so the unkey never gives back more power than the user's last choice except the exact-cap case above. `oproto_glue.c:327` still reports the capped level as the step set while keyed: not changed here.
+- Point 4: `TXPR_DUTY_WINDOW_MAX_S` (1966 s), a static assertion on the PMR-171 row's window, and a check over every row in `test_duty`.
+- Point 5: a keyed main-loop stall longer than a window loses that keyed time: a tick whose `dt` is a window or more empties every bucket, the keyed time it just added too.
+- Point 6: the duty budget is in RAM, so a power cycle resets it; the temperature derate still covers a hot PA.
+- Point 7: at a PA TEMP LIMIT of 40 the points are 20, 25 and 30 °C, so a room-temperature PA is capped before it keys. A note for the heat run.
+- Point 8: `test_derate_ranges` cut to one run; the unknown-reading check starts from a cap of 10; new checks for the duty cap held while the share falls to 145 s mid-TX, and for the unkey keeping a lower level.
+- Point 9: the wire code moves from 64 to 66 when this branch takes `master` after #251 and #283, with `test_txrefuse.c`, `protocol.md` and the app and web decoders.
+- Tests on 7a002abd: txprotect 0 failed, banddrive ok, txrefuse ok, txrefuse_glue 47, tune_glue 0 failed, hop 77, hoprun 16, hopsync 56, rtsrule, txchain 15+102, pttwait, acall_glue 163, tuner 1412, swrsweep 65, acall, keyup_ops, txcarrier: all pass. txp_glue all passed. Before the fix (d29a6aff's `txprotect.c`) 3 of the point 3 checks fail; the other new checks cover behaviour that already held.
+
 ## Next
-- The coordinator's build queue runs `tools/build-uhsdr.sh firmware-pmr171` in `~/Work/pmr171-wt/pa-derate` and puts its app sizes line here. Then the merge check.
+- Still owed after round 3 (two other jobs' builds held the queue at 22 Dec 2026 08:25 UTC): the coordinator's build queue runs `tools/build-uhsdr.sh firmware-pmr171` in `~/Work/pmr171-wt/pa-derate` and puts its app sizes line here. Then the merge check.
 - The owner: keep these figures until the heat run? Recommended yes.
