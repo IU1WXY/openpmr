@@ -1303,6 +1303,22 @@ def test_r16_r19_guards():
         assert U.link_guard(U.frame(m, 1, p), tx=False) == m
 
 
+@pytest.mark.parametrize("row", ["R10", "R12", "R13", "R14", "R15", "R16", "R17", "R18", "R19"])
+def test_gap_rows_cannot_key(row):
+    """usbctl-gaps: the remote-ctl-plan gap rows run without --tx, and without it every key-up and tuner press
+    on every path is refused before it is sent; R11 (U TUNER, CAT 0x21 d0 0/1) stays a TX row."""
+    assert not U.tx_row(row) and U.tx_row("R11")
+    for cmd, data in ((0x00, b""), (0x07, b"\x00"), (0x21, b"\x00"), (0x21, b"\x01"), (0x21, b"\x02")):
+        with pytest.raises(U.Refused):
+            U.cat_guard(U.cat_frame(cmd, data), tx=False)
+    for mtype, p in ((T.PTT, b"\x01"), (U.TEXT_SEND, bytes([U.CW_TARGET, U.TS_NOW | U.TS_CLEAR]) + b"TEST")):
+        with pytest.raises(U.Refused):
+            U.link_guard(U.frame(mtype, 1, p), tx=False)
+    for args in (["T", "1"], ["U", "TUNER", "0"], ["U", "TUNER", "1"], ["U", "TUNER", "2"], ["G", "TUNE"]):
+        with pytest.raises(U.Refused):
+            U.rig_guard(args, tx=False)
+
+
 def test_r16_r19_pass(rig):
     radio, run = rig
     radio.push_on = True

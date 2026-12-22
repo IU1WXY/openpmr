@@ -87,6 +87,10 @@ row split-mode "LSB|0" "MODE " S 1 VFOB X LSB 0 x
 # § 5) and as Hamlib reads it.
 row vfo-B "VFOB" "VFO 1" V VFOB v
 row vfo-A "VFOA" "VFO 0" V VFOA v
+# G TOGGLE (remote-ctl-plan gap 6): the caps list RIG_OP_TOGGLE but the driver
+# has no vfo_op, so Hamlib answers "Feature not available" and sends no frame
+# but status polls and the identify: any other command reaching the radio fails.
+row vfo-toggle "|Feature not available||VFOA" '!RX cmd (0[^B]|[1-9A-E].|F[^0])' G TOGGLE v
 # set_powerstat has no letter; rigctl takes its command byte 0x87
 row power-on "" "TX cmd 0C" $'\x87' 1
 row power-off "" "POWER_OFF" $'\x87' 0
