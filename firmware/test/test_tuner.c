@@ -410,7 +410,7 @@ static void test_mem(void)
     seq = NULL; seq_n = 0;
     /* the auto trigger: once per part */
     c.search = TUN_SEARCH_STOCK; c.auto_x100 = 200; setup(&T, &pc, &c);
-    CHECK(tun_auto_want(&T, 14100000u, 300) && !tun_auto_want(&T, 14120000u, 300) && tun_auto_want(&T, 14250000u, 300), "auto: once per part");
+    CHECK(tun_auto_want(&T, 14100000u, 10.0f, 300) && !tun_auto_want(&T, 14120000u, 10.0f, 300) && tun_auto_want(&T, 14250000u, 10.0f, 300), "auto: once per part");
     /* the key: a miss with its fallback in use starts a tune (which tries it first) */
     put(&T, 0, (tun_match_t){ .stored = 1, .band = 5, .side = 0, .l_mask = 1, .c_mask = 1, .pos = TUN_POS_ANY });
     tun_key_in_t ki = { 0, 1, 0, 0, 1 };
@@ -644,7 +644,7 @@ int main(void)
     tun_init(&T, NULL, NULL, NULL);
     CHECK(tun_start(&T, 14200000u) == TUN_RES_NO_TUNER, "no tuner refuses");
     CHECK(tun_recall(&T, 14200000u, &out) == TUN_RES_NO_TUNER, "no tuner recall");
-    CHECK(!tun_auto_want(&T, 14200000u, 900) && !tun_trim_applies(&T, 1), "no tuner: no auto, no trim");
+    CHECK(!tun_auto_want(&T, 14200000u, 10.0f, 900) && !tun_trim_applies(&T, 1), "no tuner: no auto, no trim");
     tun_cfg_default(&cfg);
     CHECK(cfg.accept_x100 == 300 && cfg.auto_x100 == TUN_AUTO_OFF && tun_cfg_check(&cfg) == TUN_RES_NONE, "defaults");
     tun_cfg_t c2 = cfg; c2.accept_x100 = 140; CHECK(tun_cfg_check(&c2) == TUN_RES_BAD_CFG, "accept 1.4");
@@ -1233,14 +1233,22 @@ int main(void)
 
     /* the auto trigger */
     setup(&T, &pc, &cfg);
-    CHECK(!tun_auto_want(&T, 14200000u, 900), "off by default");
+    CHECK(!tun_auto_want(&T, 14200000u, 10.0f, 900), "off by default");
     c2 = cfg; c2.auto_x100 = 200; setup(&T, &pc, &c2);
-    CHECK(!tun_auto_want(&T, 14200000u, 190), "under the setting");
-    CHECK(tun_auto_want(&T, 14200000u, 250) && !tun_auto_want(&T, 14200000u, 250), "once per band");
-    CHECK(tun_auto_want(&T, 7100000u, 250), "another band");
-    CHECK(!tun_auto_want(&T, 144000000u, 900) && !tun_auto_want(&T, 15000000u, 900), "outside the bands");
+    CHECK(!tun_auto_want(&T, 14200000u, 10.0f, 190), "under the setting");
+    CHECK(tun_auto_want(&T, 14200000u, 10.0f, 250) && !tun_auto_want(&T, 14200000u, 10.0f, 250), "once per band");
+    CHECK(tun_auto_want(&T, 7100000u, 10.0f, 250), "another band");
+    CHECK(!tun_auto_want(&T, 144000000u, 10.0f, 900) && !tun_auto_want(&T, 15000000u, 10.0f, 900), "outside the bands");
+    /* review of #135: an SSB pause reads as infinite SWR; under TUN_MIN_CALC_W it is no reading */
+    setup(&T, &pc, &c2);
+    CHECK(tun_swr_x100(0.10f, 0) == TUN_SWR_INF && !tun_auto_want(&T, 14200000u, 0.10f, tun_swr_x100(0.10f, 0)),
+          "0.10 W: no tune");
+    CHECK(tun_swr_x100(10.0f, 0.0982f) == 122 && !tun_auto_want(&T, 14200000u, 10.0f, tun_swr_x100(10.0f, 0.0982f)),
+          "10 W at SWR 1.22: no tune");
+    CHECK(tun_swr_x100(10.0f, 2.5f) == 300 && tun_auto_want(&T, 14200000u, 10.0f, tun_swr_x100(10.0f, 2.5f)),
+          "10 W at SWR 3.0: a tune, the band not used up by the low readings");
     tun_start(&T, 3600000u);
-    CHECK(!tun_auto_want(&T, 3600000u, 900), "not while tuning");
+    CHECK(!tun_auto_want(&T, 3600000u, 10.0f, 900), "not while tuning");
     CHECK(strcmp(tun_result_text(TUN_RES_MATCHED), "Matched") == 0, "text");
 
     /* fix-83-6 (PR #83 review, point 2): no key-up while a relay moves or inside its settle */
