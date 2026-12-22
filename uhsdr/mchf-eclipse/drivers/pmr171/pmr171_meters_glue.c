@@ -167,7 +167,10 @@ const char *Pmr171Meters_StartupTempRow(void)
 {
     meters_t s;   /* a state of its own: the running meters and the fan rule's timing stay as they are */
     meters_init(&s, pmr171_rfpath_model, METERS_ANY_VARIANT);
-    for (unsigned i = 0; i < METERS_TEMP_FIRST; i++) {
+    /* meter-glue-tests (review-163 4): a failed pair is read again, so one failure no longer shows "not read" and
+     * starts the fan. Up to 3 retries: the 4th failure ends it "failed" (METERS_ADC1_FAIL_RUN, as the running
+     * meters), so the loop stops at 4 good pairs or 4 failed, at most 7 pairs (14 reads, each polled 10 ms at most) */
+    for (unsigned i = 0; i < METERS_TEMP_FIRST + METERS_ADC1_FAIL_RUN - 1u && !s.temp_tried; i++) {
         uint16_t bat = Pmr171Meters_ReadCount(s.b->in.battery_adc, s.b->in.battery_ch);   /* meter-reads: a failed */
         uint16_t ntc = Pmr171Meters_ReadCount(s.b->in.temp_adc, s.b->in.temp_ch);         /* read dropped, not 0 */
         meters_feed_adc1(&s, bat, ntc, (uint16_t)ts.voltmeter_calibrate);
