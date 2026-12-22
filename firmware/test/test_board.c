@@ -32,6 +32,22 @@ int main(void)
     CHECK(b.model == 6 && b.a == 2 && rfp_board_known(&b));
     CHECK(rfp_board_name(&b) && strcmp(rfp_board_name(&b), "PMR-171") == 0);
     CHECK(rfp_board_row_count == 1);
+    /* About's board line (known issue 25): the matched row's name and its variant A, from the
+     * board the power tables use, never a fixed hardware version; nothing for a board not settled */
+    {
+        char lab[40];
+        rfp_board_t u = { RFP_BOARD_UNKNOWN, RFP_BOARD_UNKNOWN }, other = { 6u, 3u };
+        CHECK(rfp_board_label(&b, lab, sizeof lab) == strlen("PMR-171, board variant A 2"));
+        CHECK(strcmp(lab, "PMR-171, board variant A 2") == 0);
+        CHECK(rfp_board_label(&b, lab, 8) == 0 && lab[0] == '\0');   /* too small: nothing cut short */
+        strcpy(lab, "x");
+        CHECK(rfp_board_label(&u, lab, sizeof lab) == 0 && lab[0] == '\0');
+        strcpy(lab, "x");
+        CHECK(rfp_board_label(&other, lab, sizeof lab) == 0 && lab[0] == '\0');   /* no row for A 3 */
+        strcpy(lab, "x");
+        CHECK(rfp_board_label(NULL, lab, sizeof lab) == 0 && lab[0] == '\0');
+        CHECK(rfp_board_label(&b, NULL, 0) == 0);
+    }
     /* every other A and expander mask: unknown */
     for (unsigned a = 0; a < 256; a++)
         for (unsigned m = 0; m < 256; m++) {

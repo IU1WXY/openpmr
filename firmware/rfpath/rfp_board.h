@@ -64,5 +64,10 @@ int rfp_board_identify(const rfp_board_inputs_t *in, rfp_board_t *out);
 int rfp_board_known(const rfp_board_t *b);
 /* The model's name for a known board, NULL for an unknown one. */
 const char *rfp_board_name(const rfp_board_t *b);
+/* About's board line (known issue 25): the matched row's name and variant A, as
+ * "PMR-171, board variant A 2", in out (n bytes); its length. 0 and out empty for an unknown
+ * board, NULL inputs or an n too small: the caller says "not known". No hardware version is
+ * claimed: which marking each variant A is, is not known (docs/hardware-unknowns.md, 11). */
+size_t rfp_board_label(const rfp_board_t *b, char *out, size_t n);
 
 #endif

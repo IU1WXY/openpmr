@@ -580,17 +580,17 @@ static void test_about(void)
     CHECK(!strcmp(r[0].label, "Version") && !strcmp(r[0].value, "1.0-beta1-test.6"), "about: version %s", r[0].value);
     CHECK(!strcmp(r[1].value, "22f9adf8") && !strcmp(r[2].value, "not known"), "about: commits %s %s", r[1].value, r[2].value);
     CHECK(!strcmp(r[3].value, "Dec 7 2026 15:40:00"), "about: built, one space: %s", r[3].value);
-    CHECK(!strcmp(r[4].value, "unknown: receive only"), "about: no board %s", r[4].value);
+    CHECK(!strcmp(r[4].value, "not known: receive only"), "about: no board %s", r[4].value);
     CHECK(!strcmp(r[5].label, "Serial number") && !strcmp(r[5].value, "003900213438510A30363630"), "about: serial %s", r[5].value);
     CHECK(!strcmp(r[6].value, "stock, serial EEPROM") && !strcmp(r[7].value, "kept from an earlier start"), "about: cal %s / %s", r[6].value, r[7].value);
     CHECK(!strcmp(r[8].value, "github.com/picocryptfan/openpmr") && !strcmp(r[9].value, "GPL-3.0-or-later; based on UHSDR"), "about: source and licence");
     for (unsigned i = 0; i < UA_ABOUT_ROWS; i++)
         CHECK(r[i].label && r[i].label[0] && strlen(r[i].value) > 0 && strlen(r[i].value) <= 32, "about: row %u fits", i);
-    in.board = "PMR-171 (A)";
+    in.board = "PMR-171, board variant A 2";
     in.release = NULL;
     in.built = "";
     ua_about_rows(&in, r);
-    CHECK(!strcmp(r[4].value, "PMR-171 (A)") && !strcmp(r[0].value, "not known") && !strcmp(r[3].value, "not known"), "about: board and the not-known values");
+    CHECK(!strcmp(r[4].value, "PMR-171, board variant A 2") && !strcmp(r[0].value, "not known") && !strcmp(r[3].value, "not known"), "about: board and the not-known values");
     /* every state: the unit's own only once imported or kept, a word for each, and one past the end */
     for (unsigned c = 0; c <= UA_CAL_CHECK_FAILED + 1u; c++) {
         const char *src, *st;

@@ -1397,7 +1397,8 @@ static void ab_fill(void)
     in.main_commit = PMR171_MAIN_COMMIT;
     in.fork_commit = PMR171_FORK_COMMIT;
     in.built = __DATE__ " " __TIME__;
-    in.board = rfp_board_name(&pmr171_board);
+    static char ab_board[40];   /* the board the power tables use (pmr171_board): model and variant A */
+    in.board = rfp_board_label(&pmr171_board, ab_board, sizeof ab_board) ? ab_board : NULL;
     Pmr171About_Uid(in.uid);
     in.cal = Pmr171About_Cal();
     ab_n = ua_about_rows(&in, ab_r);
