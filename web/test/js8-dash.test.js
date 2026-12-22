@@ -176,3 +176,38 @@ test('each status colour has its word; the latest #CHECKIN or #SITREP decides', 
   p.$('js8-to').value = '@XNET'; p.$('js8-to').oninput();
   assert.equal(p.$('js8-as').value, 'commstat');
 });
+
+// js8-auto-bit: the radio reports its automatic replies (JS8_TX flags bits 1-7), so the page shows the radio's state
+test('a reconnect with auto replies on shows AUTO, as the radio reports it', async () => {
+  const p = await start();
+  p.$('js8-auto').checked = true; await p.$('js8-auto').onchange(); await flush();
+  assert.ok(p.radio.js8.auto > 0);
+  p.s.close && p.s.close();
+  const s2 = new Session(new DemoTransport({ radio: p.radio, now: () => p.clock.t, auto: false }), { name: 'node test 2', now: () => p.clock.t });
+  await s2.open(); await flush();
+  const q = page();
+  q.window.pmrViews.connected(s2); await flush();
+  assert.equal(q.$('js8-auto').checked, true, 'the toggle on after the reconnect');
+  assert.equal(q.$('js8-autoflag').hidden, false, 'AUTO shows after the reconnect');
+});
+
+test('AUTO follows the radio when another link turns automatic replies on or off', async () => {
+  const p = await start();
+  assert.equal(p.$('js8-autoflag').hidden, true);
+  p.radio.js8.auto = J.JS8_AUTO_ALL; p.radio.push(O.T.JS8_TX, p.radio.js8TxState()); await flush();
+  assert.equal(p.$('js8-auto').checked, true); assert.equal(p.$('js8-autoflag').hidden, false);
+  p.radio.js8.auto = 0; p.radio.push(O.T.JS8_TX, p.radio.js8TxState()); await flush();
+  assert.equal(p.$('js8-auto').checked, false); assert.equal(p.$('js8-autoflag').hidden, true);
+});
+
+test('a radio that does not report the bits: the toggle stays the page own, as before', async () => {
+  const p = await start();
+  p.radio.js8TxState = function () { return Object.assign({}, this.js8tx, { flags: this.js8tx.flags & 1 }); };
+  p.$('js8-auto').checked = true; await p.$('js8-auto').onchange(); await flush();
+  assert.equal(p.$('js8-auto').checked, true); assert.equal(p.$('js8-autoflag').hidden, false);
+  assert.ok(p.radio.js8.auto > 0);
+  p.radio.push(O.T.JS8_TX, p.radio.js8TxState()); await flush();
+  assert.equal(p.$('js8-autoflag').hidden, false, 'a push without the bits leaves AUTO on');
+  p.$('js8-auto').checked = false; await p.$('js8-auto').onchange(); await flush();
+  assert.equal(p.$('js8-auto').checked, false); assert.equal(p.$('js8-autoflag').hidden, true); assert.equal(p.radio.js8.auto, 0);
+});
