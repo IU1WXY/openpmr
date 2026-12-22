@@ -26,6 +26,11 @@ const char *Pmr171Tuner_Key(int is_long);
 /* The main loop's 10 ms tick, before txprotect's.  Returns a text to show once
  * (the end of a tune, in plain words), else NULL. */
 const char *Pmr171Tuner_Tick(uint32_t ms);
+/* fix-104-1: the key-up's wait (RadioManagement_SwitchTxRx): GO, WAIT (the request stays set) or LATE (refused);
+ * KeyWaiting: 1 after a WAIT until a GO or LATE */
+enum { PMR171_TUNER_GO, PMR171_TUNER_WAIT, PMR171_TUNER_LATE };
+int         Pmr171Tuner_KeyGate(void);
+int         Pmr171Tuner_KeyWaiting(void);
 int         Pmr171Tuner_Busy(void);   /* 1 while a tune runs or waits for its relays */
 /* The main view's T: tuner.h's tun_icon_t (0 no tuner, 1 off, 2 on, 3 matched, 4 a failed tune). */
 int         Pmr171Tuner_Icon(void);
@@ -45,5 +50,12 @@ int         Pmr171Tuner_State(uint8_t *state, uint8_t *band, uint16_t *swr_x100,
                               uint16_t *readings, uint8_t *end);
 /* The match record: read once at start-up (the config is loaded). */
 void        Pmr171Tuner_LoadMatches(void);
+/* tuner-memory: clear one slot or all (-1); 0 refused (TX, a tune, no tuner) */
+int         Pmr171Tuner_ClearMemory(int slot);
+/* tuner-link-mem: the same clear with its reason, tuner.h's TUN_CLR_* (0 cleared, 1 TX, 2 a tune, 3 no tuner) */
+int         Pmr171Tuner_ClearWhy(int slot);
+/* slot k's match as the link lists it (oproto.h): 0 empty (all 0); hz 0 for a carried-over match */
+struct oproto_tuner_slot;
+int         Pmr171Tuner_MemEntry(unsigned k, struct oproto_tuner_slot *s);
 
 #endif

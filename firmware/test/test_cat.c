@@ -605,10 +605,13 @@ static void t_cw_cat(void)
     CHECK(cat_power_range_step(0, 1, 2) == 0 && cat_power_range_step(1, 0, 2) == 1
           && cat_power_range_step(1, 9, 2) == 1);
     /* power-steps: 0x28 as our step, range 0 d0 / 5, range 1 2 x (d0 / 10) held at 10; the stock's 0 is step 1 */
-    /* power-steps-3: steps 1-25, the same drive rounded down; range 1 at most 12 */
+    /* power-steps-3: steps 1-25, the same drive rounded down; range 1 to 25 too (range-1-hold) */
     CHECK(cat_power_step(0, 100) == 25 && cat_power_step(0, 75) == 18 && cat_power_step(0, 5) == 1 && cat_power_step(0, 0) == 1);
     CHECK(cat_power_step(0, 255) == 25 && cat_power_step(0, 49) == 11);
-    CHECK(cat_power_step(1, 50) == 12 && cat_power_step(1, 30) == 7 && cat_power_step(1, 100) == 12 && cat_power_step(1, 9) == 1);
+    /* range-1-hold (issue #15): the stock's 0x28 takes S1 to 10 of /10 on range 1, its full drive, so step 25
+     * at d0 100 (was held at 12, half the stock's top) */
+    CHECK(cat_power_step(1, 50) == 12 && cat_power_step(1, 30) == 7 && cat_power_step(1, 100) == 25 && cat_power_step(1, 9) == 1);
+    CHECK(cat_power_step(1, 60) == 15 && cat_power_step(1, 80) == 20 && cat_power_step(1, 255) == 25);
     /* 0x2E: 30 bytes, each position where the fill put it */
     static struct cat_radio_ops ops;
     ops = *kc.ops; ops.fill_params = k_params; ops.cal_get = k_cal_get; ops.cal_set = k_cal_set;
@@ -863,6 +866,9 @@ static void t_cat_fill(void)
     CHECK(cat_po_bar(0, 0.06f) == 0 && cat_po_bar(0, 8.0f) == 127 && cat_po_bar(0, 20.0f) == 127);
     CHECK(cat_po_bar(1, 1.0f) == 70 && cat_po_bar(1, 0.5f) == 35 && cat_po_bar(1, 2.0f) == 127);
     CHECK(cat_po_bar(0, -1.0f) == 0 && cat_po_bar(1, 0.0f) == 0);
+    /* meter-fit-2: from the shown watts (curve watts): 8 W and 20 W far from full, full only from about 112 W */
+    CHECK(cat_po_bar_w(0, 8.0f) == 9 && cat_po_bar_w(0, 20.0f) == 22 && cat_po_bar_w(0, 0.01f) == 0);
+    CHECK(cat_po_bar_w(0, 111.0f) == 125 && cat_po_bar_w(0, 113.0f) == 127 && cat_po_bar_w(1, 5.0f) == 34);
     CHECK(cat_ctl_map(CAT_XIT, -7, m) == 1 && m[0].ctl == CAT_CTL_XIT && m[0].v == -7);
     CHECK(cat_ctl_map(CAT_ATU, 1, m) == 1 && m[0].ctl == CAT_CTL_TUNE && m[0].v == 0);
     CHECK(cat_ctl_map(CAT_ATU, 2, m) == 1 && m[0].ctl == CAT_CTL_TUNE && m[0].v == 1);
