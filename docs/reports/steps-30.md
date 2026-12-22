@@ -16,7 +16,7 @@ Brief: `steps-30.md` (21 Dec 2026). Branch `steps-30`, from master `55747a5f`. N
 
 - CAT 0x28 (`cat_power_step`) stays 1-25, unchanged: it maps the stock's drive scale, whose top is step 25. Hamlib's driver sets no power.
 - The link (oproto STATE_SET) stayed 1-25 here; steps-usb (`docs/reports/steps-usb.md`) changed it to 1-30, with the app's value drawn red above 25.
-- Channels keep steps 1-25 (`OPROTO_CHAN_STEP_MAX`, `chanui`): a channel's step is a link protocol value.
+- Channels keep steps 1-30 since the fix round below (they held 1-25 before it, and a channel saved at 26-30 came back at 25).
 - Tune power goes to 30 too (its list is indexed by level, so it had to change), drawn red above 25.
 - The watts table (`pwrtab`, "Point step") stays 1-25: its points and the watts mode end at the stock's top, so the watts mode never picks a step above 25. The meter's watts reading does not depend on the step.
 - Variants A 0, 1 and 3 and up hold at 25 (above). Any band on A 2 whose row is 100 or more is already at the 0.55 cap at step 25, so 26-30 add nothing there; whether this radio's rows are under 100 is not known here.
@@ -38,6 +38,33 @@ Firmware build: ok, see Build below.
 ## Docs made out of date
 
 Name steps 1-25 (by a search for "1-25", not read through): `docs/manual/03-keys-and-screens.md`, `docs/manual/04-settings.md`, `docs/settings-app.md`, `docs/stock-firmware.md` (the stock, likely right as is), `docs/reports/power-steps.md`. `docs/protocol.md`'s 1-25 for the link stays right.
+
+## Fix round (steps-30-fix, 22 Dec 2026: tune-steps-review M2, L2, L3, L4)
+
+- M2 (05e73e13): a channel keeps 26-30. Byte 5 of the channel extension already held the step as a byte, so the
+  record needed no change: `OPROTO_CHAN_STEP_MAX` (so `CHANUI_STEPS`) and the web app's `CHAN_STEP_MAX` go to 30.
+  Old channels load as they are (1-25 unchanged). A 1-25 build finds 26-30 past its top and reads byte 2, level 5
+  (full), as step 25. The radio's channel programmer wraps 0-30. Test: test_chanui's new 26-30 store and set
+  (11 failed before, 0 after); the 26-refused bounds in test_chanui, test_memmap and web chan-steps move to 31.
+- L2, L3 (e314995d): `eepromcal_steps(model, variant)` rows {stock top, step top}: PMR-171 A 2 {25, 30}, PMR-171
+  any other {25, 25}, Q900 (model 0) not known {25, 25}; the TBR-119's model id is not known, so no row: the
+  family's {25, 25}. `eepromcal_hfp_top` takes the model and reads the row. The store keeps level 30 - step on
+  every row: `TXPR_POWER_STEPS` and `PMR171_POWER_STEPS` are the table's bound `EEPROMCAL_STEPS_TOP` (asserted in
+  the eepromcal glue), so a store moves between boards unchanged. `TXPR_STOCK_STEPS` stays: the 1-25 builds' store
+  format and CAT 0x28's scale, the same on every model.
+- L3 choice: the picker's top is the row's step top, its stock top in FM (`eepromcal_step_top`), through
+  `RadioManagement_PowerStepTop()`. The power key's picker wraps between step 1 and that top; `SetPowerStep` (the
+  link, the PA panel) holds to it. A step set above the top (a channel, or a mode change to FM) is kept as it is
+  and shown as the top (`RadioManagement_PowerStepShown`: the main view's red, the PA panel); the drive already
+  held it there. The radio's channel programmer and the web app still offer 1-30; the radio uses such a step as
+  its top. STATE still carries the step set. Test: test_eepromcal's new rows (no build before: the old
+  `eepromcal_hfp_top` had no model), 0 failed after.
+- L4 (0d7b6c05): the stubs at 30 (test_tune_glue `PMR171_POWER_STEPS`, test_txc_glue `PA_LEVEL_TUNE_KEEP_CURRENT`),
+  each with a `_Static_assert` against txprotect.h: with the old 25 both fail to build, with 30 both pass.
+- Not changed: `MV_PSTEP_STOCK_TOP` and `TXC_FMPL_TOP` (review L2 names them; the brief's list does not).
+- Tests on e314995d: test_chanui, test_eepromcal, test_memmap, test_txprotect, test_txcarrier, test_oproto,
+  test_setstate_glue 0 failed; test_tune_glue 0 failed; test_txc_glue ok; web 349 tests, 349 passed.
+- Build on e314995d: `tools/build-uhsdr.sh firmware-pmr171` rc=0, 158 s, 36 warnings, 0 errors; flash guard 59 checks 0 failed; layout ok, bank 1 86200 B free; EEPROM, NOR and bool order checks ok.
 
 ## Next
 
