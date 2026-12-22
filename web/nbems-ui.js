@@ -45,7 +45,7 @@
   function show() {
     const w = why();
     $('nbems-send').disabled = !!w || feed.active || !$('nbems-call').value.trim();
-    $('nbems-stop').disabled = !feed.active;
+    window.pmrTxStop.report('nbems', !!feed.active);
     if (feed.active) say('Sending: ' + feed.sent + ' of ' + feed.total + ' characters given to the radio.');
     else if (w) say(w);
     else if (!$('nbems-call').value.trim()) say('Put your call in: the form carries it.');
@@ -101,11 +101,11 @@
   $('nbems-fields').addEventListener('input', preview);
   for (const id of ['nbems-call', 'nbems-name']) $(id).addEventListener('input', preview);
   $('nbems-send').onclick = send;
-  $('nbems-stop').onclick = () => {   // a stop: drops what isn't given yet and clears the radio's queue
+  window.pmrTxStop.source('nbems', () => {   // the one stop: drops what isn't given yet and clears the radio's queue
     if (!feed.stop()) return;
     if (session && session.connected) session.send(O.T.TEXT_SEND, { target: feed.target, flags: O.TS.CLEAR, text: '' });
     finished();
-  };
+  });
   drawFields(); drawGot();
 
   const views = window.pmrViews || {};

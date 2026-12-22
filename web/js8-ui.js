@@ -194,7 +194,7 @@
     try { if (window.localStorage) window.localStorage.setItem('pmr.js8.sendAs', JSON.stringify(sendAs)); } catch (e) { /* kept for this page */ }
     say(to + ' sends as ' + FAMILIES[sendAs[to]] + '.');
   };
-  function showTx(f) { tx = f; sayTx(J.txLine(f)); $('js8-stop').classList.toggle('on', f.run !== 0); drawLine(); tick(); }
+  function showTx(f) { tx = f; sayTx(J.txLine(f)); window.pmrTxStop.report('js8', f.run !== 0); drawLine(); tick(); }
   async function start(action, text, what) {
     if (!control()) { sayTx('Take control of the radio first.'); return; }
     try { showTx(await J.send(session, action, $('js8-hz').value, text)); if (what) say(what); } catch (e) { sayTx(e.message); }
@@ -224,7 +224,7 @@
   $('js8-checkin').onclick = () => fill('checkin');
   $('js8-sitrep').onclick = () => fill('sitrep');
   $('js8-pos').onclick = () => fill('pos');
-  $('js8-stop').onclick = () => { if (session && J.stop(session) >= 0) sayTx('Stop sent.'); };   // one click, waits on nothing
+  window.pmrTxStop.source('js8', () => { if (session && J.stop(session) >= 0) sayTx('Stop sent.'); });   // the one stop: waits on nothing
   $('js8-auto').onchange = async () => {
     const on = $('js8-auto').checked;
     try { showTx(await J.setAuto(session, on)); $('js8-autoflag').hidden = !on; say(on ? 'Automatic replies on until the radio restarts: AUTO shows above.' : 'Automatic replies off.'); }
@@ -271,7 +271,6 @@
     $('js8-sendbox').hidden = !can;
     for (const id of ['js8-text', 'js8-hz']) $(id).disabled = !can;
     for (const id of ['js8-send', 'js8-hb', 'js8-cq', 'js8-snrq', 'js8-checkin', 'js8-sitrep', 'js8-pos', 'js8-auto']) $(id).disabled = !(can && control());
-    $('js8-stop').disabled = !can;   // no control needed: a refusal never blocks a stop
     drawLine(); drawTraffic(); drawHeard();
   }
   function showCtl(f) {
@@ -319,7 +318,7 @@
       if (s.has(O.Cap.JS8)) ask();   // listen-only too: it starts the decodes coming
       F.readStation(s).then(st => { if (session === s) station(st); });
     },
-    closed() { if (views.closed) views.closed(); session = null; enable(); say('Not connected. The lists stay until you clear them.'); },
+    closed() { if (views.closed) views.closed(); session = null; window.pmrTxStop.report('js8', false); enable(); say('Not connected. The lists stay until you clear them.'); },
   });
   toChanged(); marks(); drawTraffic(); drawHeard();
 })();

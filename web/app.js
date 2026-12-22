@@ -123,11 +123,12 @@
     startTicker(); // the keep-alive: the radio closes a session that sends nothing for 5 s
     session.on('state', s => { state = s; showState(); })
       .on('meters', showMeters)
-      .on('txstate', showTxState)
+      .on('txstate', f => { showTxState(f); txHub.keyed(); })
       .on('spectrum', f => { spectrum = f; drawSpectrum(f); addWaterfallRow(f); if (window.pmrMarks) window.pmrMarks.frame(f); })
       .on('access', showAccess)
       .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); })
       .on('ptt', showPtt)
+      .on('tuner', f => txHub.report('tune', f.state === 2))
       .on('text', cwText)
       .on('drops', showDrops)
       .on('crypt', showSecure)
@@ -193,13 +194,14 @@
   let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
   window.pmrApp = { reconnect, session: () => session, why: () => quietWhy };
   function closed(why) {
+    for (const id of ['ptt', 'tune', 'remote']) txHub.report(id, false);
     const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin below
     stopTicker();
     ui.drops.textContent = ''; ui.drops.hidden = true;
     ui.secure.textContent = ''; ui.secure.hidden = true;
+    ui['ptt-why'].textContent = '';   // nav-stop: cleared first, so each sender's "ended" line stays: a lost link ends no send silently
     if (window.pmrViews) window.pmrViews.closed();
-    showPttButton(false);
-    ui['ptt-why'].textContent = '';
+    showPttButton();
     ui.connect.hidden = ui.demo.hidden = false;
     ui.disconnect.hidden = true;
     chLink(null);
@@ -253,8 +255,9 @@
     if (ui.sideband.options.length < 2) ui.sideband.disabled = true;   // AM and FM: no sideband to pick
     S.dock(document.body, on);   // app-strip: the notices folded while control is held
     S.refresh(document);   // nav-strip: the phone's Mode, Filter and Power buttons show what the controls hold
-    ui.ptt.disabled = !(on && session.has(O.Cap.PTT));
+    ui.ptt.disabled = !(on && session.has(O.Cap.PTT)) && !txHub.sending();   // the one stop needs no control
     cwEnable();
+    if (window.PmrScreen && state) window.PmrScreen.state(state);   // dash-screen: the dial, VFO, split and status line
   }
   function showState() {
     if (!state) return;
@@ -326,6 +329,7 @@
     ui['m-swr'].textContent = m.swr_x100 ? (m.swr_x100 / 100).toFixed(2) : '–';
     ui['m-bat'].textContent = (m.battery_mv / 1000).toFixed(2) + ' V';
     ui['m-pa'].textContent = (m.pa_temp_x10 / 10).toFixed(1) + ' °C';
+    if (window.PmrScreen) window.PmrScreen.meters(m);   // dash-screen: the S-meter, Forward and SWR, the battery
   }
 
   // power-limit: the TX panel, filled from TX_STATE while keyed; hidden 1 s after the last one
@@ -338,7 +342,7 @@
     }));
     t.hidden = false;
     clearTimeout(txStateTimer);
-    txStateTimer = setTimeout(() => { t.hidden = true; }, 1000);
+    txStateTimer = setTimeout(() => { t.hidden = true; txHub.unkeyed(); }, 1000);
   }
 
   // --- spectrum and waterfall ----------------------------------------------------------------------------
@@ -437,11 +441,24 @@
     }
   }
   function stopTicker() { if (ticker) { ticker.stop(); ticker = null; } }
-  function showPttButton(on) {
+  // nav-stop: the button is the one stop (txstop.js). Every sender reports there; while any sends the button is red,
+  // names it and stops it on a click or Esc. Held PTT still stops on release.
+  const txHub = window.pmrTxStop;
+  function showPttButton() {
+    const on = txHub.sending();
     ui.ptt.classList.toggle('on', on);
     ui.ptt.setAttribute('aria-pressed', String(on));
-    ui.ptt.textContent = on ? 'Transmitting. Release to stop' : 'Hold to transmit';
+    ui.ptt.textContent = txHub.label();
+    if (on) ui.ptt.disabled = false;
+    else if (session) ui.ptt.disabled = !(control() && session.has(O.Cap.PTT));
+    const said = txHub.take();
+    if (said) ui['ptt-why'].textContent = said;
   }
+  txHub.listen(showPttButton).source('ptt', () => { if (session) session.pttOff(); });
+  function oneStop() { txHub.stop(); releasePtt(); }
+  // a press while something other than held PTT sends is a stop, never a key-up. The CW queue's end by the page's clock
+  // reaches the hub only on its 50 ms timer, so it is read again first: a send that has just ended is not stopped.
+  function stopFirst() { cwShowQueue(); const c = txHub.current(); if (!c || c.id === 'ptt') return false; oneStop(); return true; }
   function pressPtt() {
     if (!control() || !session.pttOn()) return;
     startTicker();
@@ -449,16 +466,16 @@
   }
   function releasePtt() {
     if (session) session.pttOff();
-    showPttButton(false);
+    txHub.report('ptt', false);
   }
   function showPtt(p) {
-    showPttButton(!!p.on);
+    txHub.report('ptt', !!p.on);
     if (p.on) ui['ptt-why'].textContent = 'On the air at ' + (state ? fmtHz(state.tx_hz) : '') + '.';
     else {
       ui['ptt-why'].textContent = p.reason ? 'Not transmitting: ' + O.PTT_REASONS[p.reason] + (p.txcheck ? ' (' + (O.TX_CHECKS[p.txcheck] || O.TX_CHECKS_MORE[p.txcheck] || 'check ' + p.txcheck) + ').' : '.') : 'Not transmitting.';
     }
   }
-  ui.ptt.addEventListener('pointerdown', e => { if (e.button !== 0) return; ui.ptt.setPointerCapture(e.pointerId); pressPtt(); e.preventDefault(); });
+  ui.ptt.addEventListener('pointerdown', e => { if (e.button !== 0) return; if (stopFirst()) { e.preventDefault(); return; } ui.ptt.setPointerCapture(e.pointerId); pressPtt(); e.preventDefault(); });
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) ui.ptt.addEventListener(ev, releasePtt);
   ui.ptt.addEventListener('contextmenu', e => e.preventDefault());
   ui.ptt.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
@@ -472,7 +489,7 @@
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
     const k = e.key;
     if (k === ' ') { e.preventDefault(); if (!e.repeat) pressPtt(); return; }
-    if (k === 'Escape') { releasePtt(); return; }
+    if (k === 'Escape') { oneStop(); return; }
     if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); tune(k === 'ArrowUp' ? 1 : -1); return; }
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
       e.preventDefault();
@@ -484,7 +501,7 @@
     switch (k.toLowerCase()) {
       case 'm': if (state) setState({ mode: (state.mode + 1) % O.MODES.length }); break;
       case 'f': { const l = FILTERS[state.mode] || []; if (l.length) setState({ filter_hz: l[(l.indexOf(state.filter_hz) + 1) % l.length] }); break; }
-      case 'g': e.preventDefault(); ui.freq.focus(); break;
+      case 'g': e.preventDefault(); if (!(window.PmrScreen && window.PmrScreen.wired && window.PmrScreen.wired.typeIfShown())) ui.freq.focus(); break;
       case 'c': if (session && session.access === O.Access.LISTEN) session.askControl(); break;
       default: break;
     }
@@ -765,7 +782,7 @@
   function cwShowQueue() {
     const now = performance.now();
     $('cw-queue').textContent = cwSender.queued || (cwSender.sending(now) ? 'the radio is sending the last word' : 'empty');
-    $('cw-clear').disabled = !cwSender.queued;
+    txHub.report('cw', !!(cwSender.queued || cwSender.sending(now)));
   }
   function cwStop() { cwSender.clear(); cwShowQueue(); }
   window.pmrCwQueue = cwQueue;   // the contest panel sends its exchange through the same queue
@@ -783,7 +800,7 @@
     if (!cwTimer) cwTimer = setInterval(() => {
       const now = performance.now();
       cwSender.tick(now); cwShowQueue();
-      if (!cwSender.sending(now)) { clearInterval(cwTimer); cwTimer = null; }
+      if (!cwSender.sending(now)) { clearInterval(cwTimer); cwTimer = null; cwShowQueue(); }   // nav-stop: the end reaches the one stop
     }, 50);
     cwShowQueue();
     return true;
@@ -803,7 +820,7 @@
     const t = $('cw-text').value;
     if (t.trim() && cwQueue(t)) { $('cw-text').value = ''; cwSay('Queued for the radio’s keyer.'); }
   });
-  $('cw-clear').addEventListener('click', () => {
+  txHub.source('cw', () => {   // the one stop: clears the queue, and the radio's too
     const n = cwSender.clear(), cancel = control() && session.has(O.Cap.TEXT_STATE);
     if (cancel) session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }); // the radio drops what it holds too
     cwShowQueue();
