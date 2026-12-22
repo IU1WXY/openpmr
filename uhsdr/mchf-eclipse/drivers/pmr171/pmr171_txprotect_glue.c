@@ -12,6 +12,7 @@
 #include "pmr171_expander_glue.h"
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_txswitch_glue.h"
+#include "pmr171_txcarrier_glue.h"
 #include "txprotect.h"
 #include "txrefuse.h"
 #include "pmr171_txrefuse_glue.h"
@@ -41,6 +42,7 @@ static _Bool  shown;                   /* one text per PTT press */
 static _Bool  pass_shown;              /* vu-uncal: the watt pass's warning is up in this TX */
 static uint32_t pass_ms;               /*   and when it was last drawn */
 static txpr_step_t step;               /* the step-down while hot, held */
+static _Bool  level_min;              /* band-drive-2: the last tick's power_min; band-drive-3: or hold_next */
 
 static txpr_t *Pmr171TxProtect_State(void)
 {
@@ -71,6 +73,20 @@ int Pmr171TxProtect_KeyUp(void)
 /* The latched trip's reason: the voice keyer tells the TX timer from a trip */
 int Pmr171TxProtect_Latch(void) { return (int)Pmr171TxProtect_State()->latch; }
 int Pmr171TxProtect_KeyUpAnswer(void) { return (int)txpr_keyup(Pmr171TxProtect_State()); }
+int Pmr171TxProtect_LevelHeld(void) { return level_min; }
+
+/* band-drive-3: a keyed call held before a tick took the step (a key-up while the PA is hot): the user's level, by the
+ * tick's own rule (before tune when tune set its own; the tune's key-up runs before ts.tune is set), given back at
+ * the unkey as the step-down's is */
+void Pmr171TxProtect_HoldStart(void)
+{
+    if (!step.stepped)
+    {
+        const _Bool tune = ts.tune || Pmr171TxCarrier_TuneKeyingUp();
+        step.saved = (tune && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT) ? ts.power_temp : ts.power_level;
+        step.stepped = 1;
+    }
+}
 
 /* Another check's refusal (txswitch), shown and latched as the protection's own */
 void Pmr171TxProtect_Refused(int reason)
@@ -111,12 +127,12 @@ uint8_t Pmr171TxProtect_WattLimit(uint32_t hz)
 static void Pmr171TxProtect_PaOff(void)
 {
     Board_SetPaBiasValue(0);              // RadioManagement_DisablePaBias (static there); UHSDR drives one DAC channel
-    Board_EnableTXSignalPath(false);      // UHSDR's TX enable
-    (void)expander_set_bit(&pmr171_expanders, 2, 3, 0);
-    (void)expander_set_bit(&pmr171_expanders, 2, 4, 0);
 #ifndef PMR171_RX_ONLY
-    Pmr171TxSwitch_PinsLow();             // PB1 and PA9 low, as the stock's trip (0x0806d1a0(0))
+    Pmr171TxSwitch_PinsLow();             // PB1 and PA9 low, as the stock's trip (0x0806d1a0(0)): before any I2C, as txsw_unkey
 #endif
+    Board_EnableTXSignalPath(false);      // UHSDR's TX enable
+    (void)expander_set_bit(&pmr171_expanders, 2, 3, 0);   // a guard firing mid-transfer may fail these; the pins are already low
+    (void)expander_set_bit(&pmr171_expanders, 2, 4, 0);
 }
 
 void Pmr171TxProtect_FaultOff(void)
@@ -165,9 +181,11 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
                    || Board_PttDahLinePressed() || CwGen_SenderBusy(),
         .swr_new = swr_new,
         .swr = swr_last,
-        .swr_scan = Pmr171SwrSweep_Scan() != 0, // only while the sweep is keyed
+        .swr_scan = Pmr171SwrSweep_Scan() != 0 && !Pmr171Meters_PwrFailing(), // only while the sweep is keyed; meter-reads: not while reads fail
         .swr_tune = Pmr171Tuner_SwrHeld() != 0, // a tune runs: the trip only over the board's tune limit (fix-133-tune)
-        .tune_other = keyed && !ts.tune,  // fix-133-4: a key-up not the tune's (the tuner's keyed is TX and ts.tune) gets the normal limits
+        // fix-133-4: a key-up not the tune's (the tuner's keyed is TX and ts.tune) gets the normal limits; meter-reads:
+        // failing power reads lift the tune's watchdog hold through tune_other, and keep the tune's counts
+        .tune_other = (keyed && !ts.tune) || Pmr171Meters_PwrFailing(),
         .temp_known = Pmr171Meters_PaTempC(&temp_c) != 0,
         .temp_c = temp_c,
         .bat_known = 1,                 // 0 until read: out of range, refused
@@ -192,6 +210,8 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
 
     txpr_out_t out;
     txpr_tick(p, &in, &out);
+    level_min = out.power_min || out.hold_next;   // band-drive-2: before the step below, which may call RadioManagement_SetPowerLevel;
+                                                  // band-drive-3: unkeyed too, so the next key-up's own call is held (only keyed calls are)
     Pmr171Meters_TxLastKey(in.keyed, ms, freq, in.temp_known, in.temp_c);   // tx-meter: the last key-up's record
 
     if (out.pa_off)

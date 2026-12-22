@@ -211,6 +211,23 @@ void meters_init(meters_t *m, uint8_t model, uint8_t variant)
 
 bool meters_feed_adc1(meters_t *m, uint16_t bat_count, uint16_t temp_count, uint16_t cal)
 {
+    const bool fail = bat_count == METERS_READ_FAILED || temp_count == METERS_READ_FAILED;
+    m->adc1_hist = (uint8_t)(m->adc1_hist << 1 | (fail ? 1u : 0u));
+    if (fail) {
+        if (__builtin_popcount(m->adc1_hist) < (int)METERS_ADC1_FAIL_RUN)
+            return false;
+        /* meter-reads: a mostly failing sensor ends unknown (refused, the trip), never on the last good value,
+         * and its average starts again, so it comes back only from a stretch of mostly good pairs */
+        const bool news = !m->adc1_bad;
+        m->adc1_bad = true;
+        m->have_bat = m->have_temp = m->have_first = false;
+        m->temp_tried = true;
+        m->battery_10mv = 0;
+        m->bat_sum = 0;
+        m->temp_sum = 0;
+        m->bat_n = 0;
+        return news;
+    }
     m->bat_sum += bat_count;
     m->temp_sum += temp_count;
     if (!m->temp_tried && m->bat_n + 1u == METERS_TEMP_FIRST) {
@@ -224,6 +241,7 @@ bool meters_feed_adc1(meters_t *m, uint16_t bat_count, uint16_t temp_count, uint
     m->have_bat = true;
     m->have_temp = meters_temp_c(m->b, m->temp_sum / (float)METERS_BAT_SAMPLES, &m->temp_c);
     m->temp_tried = true;
+    m->adc1_bad = false;
     m->bat_sum = 0;
     m->temp_sum = 0;
     m->bat_n = 0;
@@ -251,9 +269,39 @@ bool meters_feed_pwr(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     return meters_feed_pwr_trip(m, fwd_count, rev_count, sensor_null, coupling, fwd_scale, fwd_scale);
 }
 
+void meters_pwr_restart(meters_t *m)
+{
+    m->fwd_sum = 0;
+    m->rev_sum = 0;
+    m->pwr_n = 0;
+    m->pwr_fail = 0;
+}
+
+void meters_key(meters_t *m, bool keyed)
+{
+    if (keyed != m->keyed) {
+        m->keyed = keyed;
+        meters_pwr_restart(m);
+    }
+}
+
+bool meters_pwr_failing(const meters_t *m)
+{
+    return m->pwr_bad;
+}
+
 bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
                           uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale, uint16_t other_scale)
 {
+    if (fwd_count == METERS_READ_FAILED || rev_count == METERS_READ_FAILED) {
+        if (++m->pwr_fail >= METERS_PWR_FAIL_RUN) {
+            /* review-163 1: counted per window, so good reads in between can't end it: the scan's hold
+             * stays lifted until a full result, and the result holds only reads after the failures */
+            m->pwr_bad = true;
+            meters_pwr_restart(m);
+        }
+        return false;
+    }
     m->fwd_sum += fwd_count;
     m->rev_sum += rev_count;
     if (++m->pwr_n < METERS_PWR_SAMPLES)
@@ -292,9 +340,8 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     m->trip_fwd_w = (k != k || shown != shown) ? NAN : (shown > k ? shown : k);
     m->trip_fwd_x1_w = x1;
     m->have_pwr = true;
-    m->fwd_sum = 0;
-    m->rev_sum = 0;
-    m->pwr_n = 0;
+    m->pwr_bad = false;
+    meters_pwr_restart(m);
     return true;
 }
 
@@ -392,22 +439,27 @@ void meters_txlast_idle(meters_txlast_t *r, const meters_power_t *p)
 }
 
 /* txlast-raw: the first, steady and now counts, and the step at the first result */
-static void txl_raw(meters_txlast_t *r, const meters_power_t *p, uint8_t step)
+static void txl_raw(meters_txlast_t *r, const meters_power_t *p, uint8_t step, bool carrier_off)
 {
-    const uint32_t i = r->results % METERS_TXL_STEADY;
     if (r->results == 0u)
         r->first = r->now;
-    r->ring_fwd[i] = p->fwd_count;
-    r->ring_rev[i] = p->rev_count;
+    if (!carrier_off) {   /* cw-meter: a result with the carrier off leaves the steady counts as they were */
+        const uint32_t i = r->ring_n % METERS_TXL_STEADY;
+        r->ring_fwd[i] = p->fwd_count;
+        r->ring_rev[i] = p->rev_count;
+        if (r->ring_n < UINT32_MAX)
+            r->ring_n++;
+    }
     if (r->results < UINT32_MAX)
         r->results++;
-    const uint32_t n = r->results < METERS_TXL_STEADY ? r->results : METERS_TXL_STEADY;
+    const uint32_t n = r->ring_n < METERS_TXL_STEADY ? r->ring_n : METERS_TXL_STEADY;
     float f = 0.0f, rv = 0.0f;
     for (uint32_t k = 0; k < n; k++) {
         f += r->ring_fwd[k];
         rv += r->ring_rev[k];
     }
-    r->steady = txl_pair(f / (float)n, rv / (float)n);
+    if (n)
+        r->steady = txl_pair(f / (float)n, rv / (float)n);
     const uint32_t step_first = r->results == 1u ? step : (r->info & 0xFFu);
     r->info = step_first | n << 8 | (r->results < 65535u ? r->results : 65535u) << 16;
 }
@@ -417,7 +469,7 @@ void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const me
     r->now = txl_pair(p->fwd_count, p->rev_count);
     if (!(r->flags & METERS_TXL_KEYED))
         return;
-    txl_raw(r, p, d->step);
+    txl_raw(r, p, d->step, d->carrier_off);
     const uint32_t f = txl_mw(p->fwd_w), rv = txl_mw(p->rev_w);
     if (f > r->fwd_mw || r->step == 0u) {
         if (f > r->fwd_mw)

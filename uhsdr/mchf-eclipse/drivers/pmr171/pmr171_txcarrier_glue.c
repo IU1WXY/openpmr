@@ -97,6 +97,7 @@ void Pmr171TxCarrier_TuneKeyUp(int on)
 {
     txc_tune_keyup = on != 0;
 }
+int Pmr171TxCarrier_TuneKeyingUp(void) { return txc_tune_keyup; }   /* band-drive-3: for txprotect's held key-up */
 
 _Static_assert(EEPROMCAL_TX_IF_MIN == TXC_TX_IF_MIN && EEPROMCAL_TX_IF_MAX == TXC_TX_IF_MAX, "the TX IF's range");
 /* bandpath-fix part 3: the TX carrier's offset from the dial (CW's shift modes), the filters' signal */
@@ -379,8 +380,16 @@ void Pmr171TxCarrier_Abort(void (*rx_tune)(void))
  * pitch; CLK2 follows (txc_si_offset) and the carrier lands on the dial. The audio block keeps the tone at the pitch. */
 int32_t AudioDriver_GetTranslateFreq(void);                                      /* audio_driver.h */
 void FreqShift(float *i_buffer, float *q_buffer, size_t blockSize, int32_t shift);   /* freq_shift.h */
+static volatile int txc_cw_signal;   /* cw-meter: the CW generator's last block had the carrier on */
+
+int Pmr171TxCarrier_CwSignal(void)
+{
+    return txc_cw_signal;
+}
+
 void Pmr171TxCarrier_CwTx(float *i, float *q, uint16_t n, int signal_active, uint8_t dmod_mode, uint8_t digital_mode)
 {
+    txc_cw_signal = signal_active != 0;
     const int32_t translate_freq = AudioDriver_GetTranslateFreq();
     if (signal_active && translate_freq != 0 && RadioManagement_IsTxAtZeroIF(dmod_mode, digital_mode) == false)
     {
