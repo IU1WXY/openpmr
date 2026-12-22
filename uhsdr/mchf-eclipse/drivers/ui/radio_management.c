@@ -1141,6 +1141,9 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             {
                 df.tune_new = df.tune_old; // the dial shows where TX was (protocol.md 6.7); RX comes back there
             }
+#ifndef PMR171_RX_ONLY
+            CwGen_AbortSending(); // refusal-ends-send: a CW text, keyer macro or RTTY/PSK send ends with this unkey
+#endif
             if (ts.tune)
             {
                 ts.tune = RadioManagement_Tune(false);
