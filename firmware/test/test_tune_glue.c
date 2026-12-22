@@ -36,8 +36,9 @@ static void rly_forget(void) { rly.known = 0; forgets++; }
 static struct { int unused; } pmr171_expanders;
 static int ex_set;
 static int expander_relays_set(const void *ex) { (void)ex; return ex_set; }
-/* fix-133-10: level_for's world, stubs: the power is a step (level 25 - step), its lowest level step 1's */
-#define PMR171_POWER_STEPS 25u
+/* fix-133-10: level_for's world, stubs: the power is a step (level 30 - step), its lowest level step 1's */
+#define PMR171_POWER_STEPS 30u
+_Static_assert(PMR171_POWER_STEPS == TXPR_POWER_STEPS, "steps-30-fix (L4): the stub's steps are the firmware's");
 static uint8_t RadioManagement_PowerStepSet(void) { return 5u; }
 static uint8_t RadioManagement_PowerLevelMin(void) { return PMR171_POWER_STEPS - 1u; }
 static uint8_t chan_off;   /* review-251b R5: the glue's check() sets it; here the test does */
