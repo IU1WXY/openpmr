@@ -140,10 +140,20 @@ static void seq_put(relay_seq_t *q, unsigned row, uint16_t v)
     q->bad = (uint8_t)(w ? q->bad & ~(1u << row) : q->bad | 1u << row);
 }
 
-/* relay-gate-2 (review-255, 4.2): the row's shadow leaves no coil driven: row 5's strobes high */
+/* relay-gate-2 (review-255, 4.2): the row's shadow leaves no coil driven: row 5's strobes high (relay-master-2:
+ * those of the wiring row in use) */
 static int at_rest(const expander_t *ex, unsigned n)
 {
-    return n != EXP_ROW_STROBE || (ex->output[n] & EXP_STROBES) == EXP_STROBES;
+    return n != EXP_ROW_STROBE || (ex->output[n] & ex->strobes) == ex->strobes;
+}
+
+/* relay-master-2: the row 5 bits that strobe w's groups */
+static uint16_t wiring_strobes(const exp_relay_wiring_t *w)
+{
+    uint16_t s = 0;
+    for (unsigned g = 0; w && g < w->n_groups && g < EXP_RELAY_GROUPS; g++)
+        s |= w->g[g].strobe;
+    return s;
 }
 
 /* relay-rest (#227 review, follow-up 1): a row whose last write was NACKed may hold a strobe low, a coil
@@ -223,6 +233,7 @@ expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t 
         return EXP_BADARG;
     if ((ex->started & both) != both)
         return EXP_NOT_STARTED;
+    ex->strobes = wiring_strobes(w);   /* relay-master-2: the rest check's strobes */
     if (expander_relay_rest(ex) != EXP_OK)
         return EXP_IO;   /* relay-rest: a coil may still be driven: no other pulse until rest is acknowledged */
     relay_seq_t q = { ex->bus, wait_ms, ex->output[EXP_ROW_STROBE], ex->output[EXP_ROW_LATCH], 1, 0 };
@@ -245,6 +256,7 @@ expander_status_t expander_relay_startup(expander_t *ex, const exp_relay_wiring_
     if (!ex || !ex->bus)
         return EXP_BADARG;
     ex->relays_set = 0;                                   /* fix-26-7: set again only by a whole sequence */
+    ex->strobes = wiring_strobes(w);                      /* relay-master-2: the rest check's strobes */
     if (!w || !w->startup || !w->n_startup)
         return EXP_OK;                                    /* no row, or a row with no sequence: nothing pulsed */
     if ((ex->started & both) != both)
@@ -293,6 +305,7 @@ uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_
     ex->fm_audio = 0;
     ex->rest_due = 0;
     ex->relays_set = 0;
+    ex->strobes = 0;   /* relay-master-2: no relay wiring row given yet */
     for (unsigned n = 0; n < EXPANDER_COUNT; n++) {
         const expander_init_t *e = &expander_startup[n];
         ex->output[n] = e->output;
@@ -331,7 +344,7 @@ static expander_status_t put(expander_t *ex, unsigned n, uint16_t mask, uint16_t
     if (write_reg(ex->bus, e->addr7, EXP_REG_OUTPUT, next) != SOFTI2C_OK) {
         if (n == EXP_ROW_STROBE || n == EXP_ROW_LATCH) {   /* relay-gate-2 (review-255, 2.1): the chip may hold */
             if (n == EXP_ROW_STROBE)                       /* a strobe low: the rest written again (rest_due) */
-                ex->output[n] |= EXP_STROBES;
+                ex->output[n] |= ex->strobes;
             ex->rest_due |= (uint8_t)(1u << n);
         }
         return EXP_IO;

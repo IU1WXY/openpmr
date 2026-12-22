@@ -39,7 +39,6 @@
 #define EXP_STROBE_LOW_NIBBLE   (1u << 14)
 #define EXP_STROBE_HIGH_NIBBLE  (1u << 10)
 #define EXP_LATCH_SEL(g)        (1u << (12u + (g)))  /* row 6: group g's select */
-#define EXP_STROBES             (EXP_STROBE_LOW_NIBBLE | EXP_STROBE_HIGH_NIBBLE)  /* row 5's strobes, at rest high */
 #define EXP_REST_RETRIES        3u  /* relay-rest: retries of a NACKed last write of a relay sequence */
 #define EXP_STROBE_WAIT         8u  /* bus half-bit delays per millisecond of the sequence's
                                      * waits when no millisecond wait is given (host) */
@@ -74,6 +73,9 @@ typedef struct {
     uint8_t rest_due;                /* bit n (rows 5, 6): a relay sequence's last write NACKed, its retries
                                       * too: the chip may hold a strobe low, a coil driven; the shadow holds
                                       * the rest value, which expander_relay_rest writes again */
+    uint16_t strobes;                /* relay-master-2: row 5's strobe bits, at rest high, of the relay wiring row in
+                                      * use (expander_relay_startup, expander_relay_pulse); 0 from expander_start
+                                      * until a row is given: no strobe known, row 5's shadow is its rest */
 } expander_t;
 
 /* Broadcast FM audio (docs/reports/radio-trace.md § 2): expander 5 bits 9 and 13,

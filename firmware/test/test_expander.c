@@ -388,6 +388,37 @@ static void test_relay_rest(void)
     }
 }
 
+/* relay-master-2: the rest check takes its strobes from the wiring row in use; the PMR-171's row keeps bits 14 and
+ * 10, and a row strobing on bit 10 alone leaves bit 14 out of it */
+static void test_relay_rest_row(void)
+{
+    static const exp_relay_wiring_t one = { 99u, 0u, 1u, { { 8u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(2), 0u, 0u } },
+                                            NULL, 0u, 0u };
+    expander_t ex;
+    sim_reset(1);
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && ex.strobes == 0);
+    CHECK(expander_relay_startup(&ex, PMRW, log_wait) == EXP_OK && ex.strobes == 0x4400);
+    sim_reset(1);
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && expander_relay_pulse(&ex, PMRW, 2, 0xA, log_wait) == EXP_OK
+          && ex.strobes == 0x4400);
+    sim_reset(1);
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && expander_relay_startup(&ex, &one, log_wait) == EXP_OK
+          && ex.strobes == 0x0400 && r16(&devs[5], 2) == 0x4400);
+    CHECK(expander_key_set(&ex, 5, 0x4000, 0x0000) == EXP_OK && r16(&devs[5], 2) == 0x0400 && ex.rest_due == 0);
+    devs[5].nack = 1;   /* bit 14 back high NACKed: not this row's strobe, the shadow keeps it low */
+    CHECK(expander_key_set(&ex, 5, 0x4000, 0x4000) == EXP_IO && ex.rest_due == 1u << EXP_ROW_STROBE
+          && expander_output(&ex, 5) == 0x0400);
+    CHECK(expander_relay_rest(&ex) == EXP_OK && ex.rest_due == 0 && r16(&devs[5], 2) == 0x0400); /* at rest: bit 10 high */
+    devs[5].nack = -1;  /* this row's own strobe: the pulse's rest write NACKed, the row stays due */
+    CHECK(expander_relay_pulse(&ex, &one, 0, 0xA, log_wait) == EXP_IO && ex.rest_due == 1u << EXP_ROW_STROBE
+          && expander_output(&ex, 5) == 0x0400);
+    CHECK(expander_relay_pulse(&ex, &one, 0, 0xA, log_wait) == EXP_IO);
+    devs[5].nack = 0;
+    CHECK(expander_relay_rest(&ex) == EXP_OK && ex.rest_due == 0 && r16(&devs[5], 2) == 0x0400);
+    CHECK(expander_relay_pulse(&ex, &one, 0, 0x5, log_wait) == EXP_OK && r16(&devs[5], 2) == 0x0400
+          && (r16(&devs[6], 2) & 0x0F00) == 0x0500);
+}
+
 /* relay-gate-2 (review-255): put()'s NACKed strobe-high (2.1), rest_due kept by a strobe-low (4.2), and rows 5 and
  * 6 that didn't start, started again (3.1) */
 static void test_relay_gate2(void)
@@ -568,6 +599,7 @@ int main(void)
     test_relays_known();
     test_tx_refused();
     test_relay_gate2();
+    test_relay_rest_row();
     test_exp2_band();
     test_fuzz();
     if (failures) {
