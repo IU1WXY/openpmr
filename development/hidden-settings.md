@@ -96,3 +96,7 @@ The block, noise cut, spike cut, LED and snap rows act on ours as they did on UH
 
 ## CW offset row hidden (fix-130-2, 18 Dec 2026)
 - CW offset (id 173, choices TX, RX and shift; UHSDR's CW Freq. Offset): hidden (`ST_M_NONE`); its store id stays. Since #130's fix round 1 the carrier goes out on the dial, the receiver shifts by the pitch and the screen shows the dial in every offset mode, and since fix round 2 the keep-signal switch acts in every mode too. The row writes only the offset part on CW's one side (modes 0, 3 and 6), and nothing a user sees or hears differs between them. CW has no sideband choice (sideband-free round 5), so no choice is left for the row to make.
+
+## SAM on Mode hidden (mode-rows, 22 Dec 2026)
+- SAM on Mode (UHSDR's `FLAGS1_SAM_ENABLE`, no store id of its own): hidden (`ST_M_NONE`); the bit stays as saved. Nothing on the PMR-171 offers SAM: the Mode key's list has no SAM row, and channel recall and CAT set no SAM. The owner's yes to Q108 on #339.
+- FM on Mode was to be hidden with it, but stays: channel recall into FM (`pmr171_chanui_glue.c` `set_mode`) goes through UHSDR's `RadioManagement_IsApplicableDemodMode`, which reads the bit outside 10m. Its text now says so.

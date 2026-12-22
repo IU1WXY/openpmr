@@ -85,8 +85,8 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | LSB/USB auto | LSB_USB_AUTO_SELECT (175) | off, on, on with USB on 60m | store |
 | | CW decoder block | CW_DECODER_BLOCKSIZE (411) | 8-128 | store |
 | | CW keyer: opens the keyer screen (speed, keyer, pitch, break-in; MODE twice, turn to CW, right arrow does the same) | `no store id`, an action | press the knob | - |
-| | AM on Mode; CW on Mode; Digital on Mode: off, the Mode key skips that mode | AM_MODE_DISABLE (152), `ts.demod_mode_disable` bits `AM, CW, DIGI`, on = bit clear; `CW and Digital have no store id of their own` | off, on, each | off; on; on |
-| | FM on Mode; SAM on Mode: off, the Mode key skips that mode (FM stays reachable on 10m with LSB/USB auto on) | `FLAGS2 bit FM_MODE_ENABLE`; `FLAGS1 bit SAM_ENABLE`, no store id of their own | off, on, each | off; off |
+| | AM on Mode; CW on Mode; Digital on Mode: off, the Mode key's list leaves out that mode (Digital: DIGI, RTTY, PSK31 and FreeDV), except the mode in use | AM_MODE_DISABLE (152), `ts.demod_mode_disable` bits `AM, CW, DIGI`, on = bit clear; `CW and Digital have no store id of their own` | off, on, each | on; on; on (AM on since mode-rows) |
+| | FM on Mode: the Mode key's list has FM either way; channel recall into FM reads it outside 10m. SAM on Mode: hidden since mode-rows (`development/hidden-settings.md`) | `FLAGS2 bit FM_MODE_ENABLE`; `FLAGS1 bit SAM_ENABLE`, no store id of their own | off, on, each | off; off |
 | | CW decoder: noise cut; spike cut; 3 Goertzel; tune helper; LED | CW_DECODER_FLAGS (430): `bit 0, bits 1-2, bit 3, bit 4, bit 5`; only noise cut has the store id as its row | off, on; off, spike, short pulse; off, on; off, on (the yellow line into the green box); off, on | on; off; off; on; on |
 | 6 Scan | Range, from, to | 554-556 | the band, two channels, channels list; 1-1000 | the band; 1; 1000 |
 | | On a signal, wait after, time on, stop level, priority channel | 557-560, PMR171_SCAN_SLEVEL (491) | 3 choices; 1-10 s; 1-30 s; S1-S15; off, 1-1000 | wait until it drops; 2 s; 5 s; store; off |

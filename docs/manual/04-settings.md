@@ -121,7 +121,8 @@ The Power meter scale and PA temp limit rows are not in the design. Power meter 
 | CW beacon: on, mode, dot length | off, on; off, QRSS, DFCW; 1-120 s | off; off; 3 s |
 | Koch trainer: on, lesson, speed, overall speed | off, on; 1-39; 5-60 wpm; none, 1-60 | off; 1; 20; none |
 | LSB/USB auto | off, on, on with USB on 60m | on with USB on 60m |
-| AM on Mode; CW on Mode; Digital on Mode; FM on Mode; SAM on Mode | off means the MODE key skips that mode | off, on, on, off, off |
+| AM on Mode; CW on Mode; Digital on Mode | off leaves that mode out of the MODE key's list (Digital: DIGI, RTTY, PSK31 and FreeDV), except the mode in use | on, on, on |
+| FM on Mode | the MODE key's list has FM either way; channel recall into FM reads it outside 10m | off |
 | CW decoder: noise cut, spike cut, 3 Goertzel, tune helper, LED | off, on | on, off, off, on, on |
 
 Sideband is your choice in every mode, digital modes too. USB is the default. The sideband you pick for each digital mode is lost at power-off.
