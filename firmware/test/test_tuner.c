@@ -1266,7 +1266,7 @@ int main(void)
             CHECK(in.vu && tun_rly_gate(&V, &c, &in) == TUN_RGATE_GO && V.failed == TUN_RLY_DEAD && !c.set && probes == 1,
                   "relay-rest-hf: a V/UHF key-up, relays not known: passes, no retry round (%u)", (unsigned)probes);
             in.rest_due = 1;
-            CHECK(tun_rly_gate(&V, &c, &in) == TUN_RGATE_ON, "relay-rest-hf: V/UHF, a rest write due: passes");
+            CHECK(tun_rly_gate(&V, &c, &in) == TUN_RGATE_GO, "relay-rest-hf: V/UHF, a rest write due: passes");
             in.inited = 0;
             CHECK(tun_rly_gate(&V, &c, &in) == TUN_RGATE_GO, "relay-rest-hf: V/UHF, no tuner set up, a rest due: GO");
             in.inited = 1, in.vu = txsw_band(row, tun_tx_hz(7074000u, 0, 0, 0)) == TXSW_VU;
