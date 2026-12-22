@@ -85,6 +85,9 @@ const char *mv_fmt_pstep(int high, uint8_t step, uint8_t set, char *out);
  * green; 4 a failed tune, grey; 0 (no tuner) and anything else 0, not drawn. */
 enum { MV_TUN_OFF = 0x55524b, MV_TUN_MATCHED = 0x5fd35f };
 uint32_t mv_tuner_rgb(unsigned icon);
+/* The tuner's letters (Aram's review of #233, point 6): "AT" while auto tune is armed, else "T"; the colour above
+ * still says off, on, matched or failed. */
+const char *mv_tuner_text(unsigned armed);
 
 /* "14.074.000", right-aligned in 10 characters as the mockup's fmtF; 100 MHz up all 11 or 12
  * ("146.520.001", vhf-ui); out holds 13. */

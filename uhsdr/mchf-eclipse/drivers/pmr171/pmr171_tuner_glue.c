@@ -693,6 +693,13 @@ int Pmr171Tuner_Icon(void)
 
 int Pmr171Tuner_SwrHeld(void) { return inited && tun_swr_trip_held(&tn); }
 
+/* Aram's review of #233, point 6: auto tune armed, shown on the strip as AT: the tuner on (a short TUNE press) and
+ * Auto tune at SWR not off.  Both are stored settings, so the armed state stays over a restart, as intended. */
+int Pmr171Tuner_AutoArmed(void)
+{
+    return layout() && pmr171_tuner_on && pmr171_tuner_auto > PMR171_TUNER_AUTO_OFF;
+}
+
 #ifdef PMR171_PANELSIM
 /* panelsim's T scenes: 1 on; 2 on, the band's match recalled; 3 on, after a tune that found none (stopped) */
 int Pmr171Tuner_SimState(int s)
@@ -819,6 +826,7 @@ int         Pmr171Tuner_KeyGate(void) { return PMR171_TUNER_GO; }
 int         Pmr171Tuner_KeyWaiting(void) { return 0; }
 int         Pmr171Tuner_Icon(void) { return layout() ? TUN_ICON_OFF : TUN_ICON_NONE; }
 int         Pmr171Tuner_SwrHeld(void) { return 0; }
+int         Pmr171Tuner_AutoArmed(void) { return 0; }   /* no tune in this image */
 void        Pmr171Tuner_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
 int         Pmr171Tuner_TrimApplies(int keyed) { (void)keyed; return 1; }
 const char *Pmr171Tuner_StatusText(void) { return layout() ? "Off in this image" : "No tuner"; }
