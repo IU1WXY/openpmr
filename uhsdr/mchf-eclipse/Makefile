@@ -515,10 +515,11 @@ PMR171_OS_FW := oproto/oproto uiapps/uiapps chanui/chanui uikeys/uikeys uimodes/
 	keyscreen/keyscreen chansets/chansets fmapp/fmapp musicapp/musicapp keyerapp/keyerapp settings/settings
 PMR171_OS_DRV := uiapps_glue cat_glue uikeys_glue oproto_glue mainview_glue uimodes_glue chanui_glue menu_glue
 # flash-quick: more of the same: the JS8 and WSPR screens and JS8 text, satellite tracking (list, tick, orbit
-# math), the channel store, MEM map, T9 entry, the BT and FM screens, the main view's layout and the mode key.
-# None has a function reached from an interrupt handler by direct calls, and none is TX switching or protection.
+# math), the channel store, MEM map, T9 entry, the BT screen, the main view's layout and the mode key. None has a
+# function reached from an interrupt handler by direct calls, and none is TX switching or protection. Not
+# pmr171_fm_glue.c: at -Os its close stops being inlined into RadioManagement_FmClose, in the TX ops table.
 PMR171_OS_FW += js8/js8_msg sat/sat sat/sat_look chanstore/chanstore memmap/memmap t9/t9 btmod/btmod mainview/mainview
-PMR171_OS_DRV += js8_ui wspr_ui sat_glue chan_glue fm_glue modekey_glue
+PMR171_OS_DRV += js8_ui wspr_ui sat_glue chan_glue modekey_glue
 $(patsubst %,build-fw/%.o,$(PMR171_OS_FW)) $(patsubst %,drivers/pmr171/pmr171_%.o,$(PMR171_OS_DRV)): EXTRA_CFLAGS += -Os
 endif
 
