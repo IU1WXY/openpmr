@@ -44,14 +44,12 @@ No firmware build and no radio run by this job: the coordinator builds.
 - `test_usbq` runs the real usbq, decoder, KISS port and the glue's routing, gate, hand-off, FT-817
   buffer, `port_closed`, `link_closed`, `usb_pass` and `Pmr171Oproto_UsbLines` (review-264b N5,
   `test/glue_cut.awk`), at ticks 1000, 2^31 and 2^32: `make build/test_usbq && ./build/test_usbq`.
-- 03cb8fd3: test_usbq 124 checks, 0 failed (with review-264d's fixes taken out, its 8 new checks fail);
+- 8b1b7f14: test_usbq 130 checks, 0 failed (with its fixes taken out, 4 of its 6 new checks fail);
   test_oproto, test_cat, test_rtsrule, test_opports, test_kissport, test_catptt_glue, test_catfreq_glue: 0 failed.
 
-## Review-264 fixes (42922ddc)
+## Review-264 (42922ddc) and review-264b (0c610065) fixes
 - R1: each packet judged and fed at its own arrival (`take_stamp`). R2: `port_closed` calls `usbq_bye`
   for a BYE held at the cap. R3a/R3b: a hand-off is whole or none; a gap tells the CAT side.
-
-## Review-264b fixes (0c610065)
 - N1: a CAT packet with no room stays queued and the drain stops for the pass (`cat_wait`, `cat_waits`);
   `Ft817Cat_DropPort` drops only the USB bytes past the last whole 5-byte command. Gap marks are taken,
   and the CAT side told, before the hand-off: the cut must go before the next command lands behind it.
@@ -61,16 +59,19 @@ No firmware build and no radio run by this job: the coordinator builds.
 ## Review-264d fixes (03cb8fd3)
 - M1: a close without a BYE (DTR moving, `Pmr171Oproto_UsbLines`; the idle close, `usb_pass`) marks
   the ring at `head` while the queue is open (`usbq_close`, a 256-byte `closed` bitmap); the drain takes
-  it as a BYE there, so what follows goes through the gate fresh. Not `usbq_bye` in `link_closed`: that
-  runs a pass later, so the old session's queued bytes would be judged fresh too (a cut frame's tail could
-  reach FT-817); the mark keeps the close's place. An unplug already resets the queue.
+  it as a BYE there, so what follows goes through the gate fresh. Not `usbq_bye` in `link_closed`: a pass
+  later, the old session's queued bytes would be judged fresh too; the mark keeps the close's place.
 - M2: `usbq_put` returns -1 when none of a packet fits, counted in `drops`; `Pmr171Cat_UsbReceive` acts
-  on an FT-817 PTT off in it (`usb_dropped`: TX off as the driver's, flags only; not for C3 5A or A5 A5
-  packets). No diag message reports the USB counters (`overflows`, `cat_waits`, `drops`) yet.
+  on an FT-817 PTT off in it (`usb_dropped`, flags only; not C3 5A or A5 A5). No diag reports the counters yet.
+
+## Review-264d M3 and Low (8b1b7f14)
+- Gap: the idle close marks the head `usbq_pass` read with `rx_ms` (`usbq_close_idle`): a packet after that read is fresh.
+- Low 1: `Ft817Cat_DropPort` counts the link's own bytes: 2 serial bytes ahead no longer cut a whole USB command.
+- M3, no change: in CAT state the driver takes every whole command each pass (at most 4 bytes stay), a disconnect
+  resets its buffer, and clone mode gives up on its timeouts (cat_driver.c:885, :968): a wait lasts a pass or a clone.
+- Low 2, 3, no change: a cut A5 frame is left to the stock parser's CRC, as on master; a BYE already drops the session's PTT (`opctl` `reset`), so the idle close unkeys nothing, an FT-817 key-up included.
 
 ## Limits
-- The idle close marks `head` as it is then: a packet landing between the pass's snapshot and the
-  close drains on the old side. Review-264d's M3 and Low items: not addressed in this round.
 - A lone `A5` packet behind a BYE goes to FT-817, as master's gate does with no session.
 - The cut-command drop assumes 5-byte commands (clone mode, other links' bytes); a CAT wait holds the USB bytes behind it.
 
