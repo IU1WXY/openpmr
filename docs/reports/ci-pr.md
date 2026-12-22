@@ -53,6 +53,10 @@ Brief: `ci-pr` (22 Dec 2026). Branch `ci-pr`, worktree `~/Work/pmr171-wt/ci-pr`,
 - web smoke: left out of CI (`if: false`) until #250 (batch 3) regenerates `web/settings-table.js`; its
   Settings read fails on master too, 68 settings against 48 expected (8a0710218).
 
+## Run 3 (51016847639, on 42cebf6e2)
+- All four jobs green: host-tests 10.8 min, panelsim 3.4 min, firmware-image 2.4 min, public-tree
+  11 s. The runner resolved system-ui and sans-serif to Liberation Sans and ui-monospace to JetBrainsMono
+  Nerd Font, and the layout check passed with Chromium 152, so the fonts were the cause.
+
 ## Next
-Read run 3, on 8a0710218 or later (`gh run list --branch ci-pr`). If web layout still fails, compare its
-fc-match lines to this machine's, then the Chromium version.
+The coordinator: review and merge #303. Turn web smoke back on (`if: ${{ !cancelled() }}`) when #250 merges.
