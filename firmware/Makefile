@@ -652,6 +652,13 @@ build/test_usbq: oproto/usbq.c oproto/usbq.h $(KPT) $(OPR) test/test_usbq.c test
 	$(CC) $(CFLAGS) -DUSBQ_GLUE='"$(abspath build/usbq_glue.c)"' oproto/usbq.c $(KPT) $(OPR) test/test_usbq.c -o $@
 build/test_beacon: $(BCN) packet/beacon.h test/test_beacon.c | build
 	$(CC) $(CFLAGS) $(BCN) test/test_beacon.c -o $@
+# il2p: IL2P framing, its Reed-Solomon and the shared receive path (host)
+IL2P     = packet/rs.c packet/il2p.c packet/pktrx.c packet/ax25.c packet/afsk.c
+test: run-il2p
+run-il2p: build/test_il2p
+	timeout 300 ./build/test_il2p
+build/test_il2p: $(IL2P) packet/rs.h packet/il2p.h packet/pktrx.h test/test_il2p.c | build
+	$(CC) $(CFLAGS) $(IL2P) test/test_il2p.c -o $@ -lm
 # NavTex characters and DSC calls right against SNR (a minute or two)
 decoders-table: build/test_navtex build/test_dsc
 	timeout 900 ./build/test_navtex --table
