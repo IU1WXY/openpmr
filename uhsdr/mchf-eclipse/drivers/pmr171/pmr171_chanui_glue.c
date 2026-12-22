@@ -415,7 +415,8 @@ void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz)
 /* recall-follow-2 (review-277 rank 2, 3): ChangeFrequency's word on a keyed move to dial_hz: taken, or refused (the
  * relay rule, the TX range). Taken, with a channel still applied: the VFO's own tones, and its power only when strictly
  * lower (a higher level index is less power). SetPowerLevel works the drive factor out again from scratch, without
- * the keyed-move cap (tx-vu-4), so the factor never ends above its value before the call; MoveFactor caps it next */
+ * the keyed-move cap (tx-vu-4): it is held at its value before the call (pmr171_pf_cap, recall-follow-3, review-277b),
+ * written once already capped, so the audio interrupt never reads a higher one; MoveFactor caps it next */
 void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, bool taken)
 {
     if (!cui_ready || !keyed_move || dial_hz != keyed_to) return;
@@ -423,9 +424,9 @@ void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, bool taken)
     if (!taken || cui.on == CHANUI_ON_NONE || ts.txrx_mode != TRX_MODE_TX) return;
     set_tones(vfo_own.gen, vfo_own.det);
     if (vfo_own.power > ts.power_level) {
-        const float f = ts.tx_power_factor;
+        pmr171_pf_cap = ts.tx_power_factor;
         RadioManagement_SetPowerLevel(ts.band, (power_level_t)vfo_own.power);
-        if (ts.tx_power_factor > f) ts.tx_power_factor = f;
+        pmr171_pf_cap = -1.0f;
     }
 }
 

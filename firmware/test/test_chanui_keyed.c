@@ -82,7 +82,16 @@ STUB uint8_t Pmr171EepromCal_PowerSteps(void) { return 0; }
 /* recall-follow-2: SetPowerLevel works the drive factor out from scratch, without the keyed-move cap (radio_management.c,
  * RadioManagement_SetBandPowerFactor): pf_fresh stands for that value */
 static float pf_fresh = 0.5f;
-STUB void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t p) { (void)b; ts.power_level = p; ts.tx_power_factor = pf_fresh; n_power++; }
+/* recall-follow-3 (review-277b): radio_management.c's cap, honoured as RadioManagement_SetBandPowerFactor honours it
+ * (test_vupower); pf_seen is the factor the audio interrupt could read inside the call, pf_cap_seen the cap then */
+static float pmr171_pf_cap = -1.0f;
+static float pf_seen = -1.0f, pf_cap_seen = -1.0f;
+STUB void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t p)
+{
+    (void)b; ts.power_level = p; n_power++;
+    ts.tx_power_factor = (pmr171_pf_cap >= 0 && pf_fresh > pmr171_pf_cap) ? pmr171_pf_cap : pf_fresh;
+    pf_seen = ts.tx_power_factor; pf_cap_seen = pmr171_pf_cap;
+}
 STUB uint8_t RadioManagement_PowerStepSet(void) { n_read++; return 0; }   /* read_vfo: a save from the radio */
 STUB void UiDriver_UpdateDisplayAfterParamChange(void) {}
 STUB void Pmr171UiKeys_UncoverClear(int x, int w) { (void)x; (void)w; }
@@ -923,6 +932,34 @@ static void k_move_keyed_refused(void)   /* recall-follow-2 (review-277 rank 3):
     rx(); tick();
     CHECK(ts.fm_subaudible_tone_gen_select == 0 && ts.power_level == VFO_PWR && cui.on == CHANUI_ON_NONE);
 }
+static void k_move_keyed_cap(void)   /* recall-follow-3 (review-277b): a lowering's factor never shows above its value before */
+{
+    setup2(false);
+    ts.power_level = 4u;
+    Pmr171ChanUi_CatMode(1); tick();
+    to9();
+    tx();
+    ts.tx_power_factor = 0.2f;
+    pf_fresh = 0.9f;                       /* the lower step's own row above the key-up's capped value */
+    pf_seen = pf_cap_seen = -1.0f;
+    const unsigned p = n_power;
+    g_taken();
+    CHECK(n_power == p + 1u && ts.power_level == 4u);
+    CHECK(pf_cap_seen == 0.2f && pf_seen == 0.2f && ts.tx_power_factor == 0.2f && pmr171_pf_cap < 0);
+    pf_fresh = 0.5f;
+}
+static void k_move_keyed_other_dial(void)   /* recall-follow-3 (review-277b): ChangeFrequency's dial not the move's: nothing applied */
+{
+    setup2(true);
+    to9();
+    tx();
+    ts.tx_power_factor = 0.2f;
+    const struct snap a = snap();
+    g_move();
+    Pmr171ChanUi_MoveTaken(MOVE_HZ + 12500u, true);
+    CHECK(ts.fm_subaudible_tone_gen_select == 20 && ts.power_level == 3u && ts.tx_power_factor == 0.2f);
+    CHECK(n_tones == a.tones && n_power == a.power);
+}
 static void k_move_keyed_rekey(void)   /* recall-follow-2 goal 2: a key-up before the RX apply waits for it; split until RX */
 {
     setup2(false);
@@ -1381,6 +1418,8 @@ int main(void)
     run("recall-follow-2: a keyed move off 9, equal level", k_move_keyed_equal);
     run("recall-follow-2: a keyed move's factor, a second move", k_move_keyed_factor);
     run("recall-follow-2: a keyed move the relay rule refuses", k_move_keyed_refused);
+    run("recall-follow-3: a keyed lowering's factor held at its cap", k_move_keyed_cap);
+    run("recall-follow-3: a keyed move ChangeFrequency took at another dial", k_move_keyed_other_dial);
     run("recall-follow-2: a re-key before the RX apply", k_move_keyed_rekey);
     run("review-260f 1: a memory scan from the VFO finds nothing", k_scan_fail);
     run("review-260g 2: the autosave on a channel, the VFO's own", k_autosave);

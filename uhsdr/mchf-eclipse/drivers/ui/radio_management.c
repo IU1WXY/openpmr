@@ -338,6 +338,10 @@ static const power_level_desc_t pmr171_step_levels[PMR171_POWER_STEPS] =
 #undef PS_
 static const pa_power_levels_info_t pmr171_step_levelsInfo = { .levels = pmr171_step_levels, .count = PMR171_POWER_STEPS };
 static uint8_t pmr171_step_now;   /* the step in effect from the last RadioManagement_SetPowerLevel, 0 none */
+/* recall-follow-3 (review-277b): a cap on the drive factor a caller holds around RadioManagement_SetPowerLevel, negative
+ * none: RadioManagement_SetBandPowerFactor writes the factor once, already capped, so the audio interrupt
+ * (TxProcessor_Run) never reads a value above it */
+float32_t pmr171_pf_cap = -1.0f;
 #endif
 
 const pa_power_levels_info_t* RadioManagement_PowerLevels(void)
@@ -523,7 +527,8 @@ static bool RadioManagement_SetBandPowerFactor(const BandInfo* band, int32_t pow
         if (hf != 0)
         {
             const float32_t old_pf = ts.tx_power_factor;
-            ts.tx_power_factor = hf > 0 ? hf_pf : 0;
+            const float32_t pf = hf > 0 ? hf_pf : 0;
+            ts.tx_power_factor = (pmr171_pf_cap >= 0 && pf > pmr171_pf_cap) ? pmr171_pf_cap : pf;   /* recall-follow-3 */
             ts.power_modified |= (ts.tx_power_factor == 0);
             return ts.tx_power_factor != old_pf;
         }
@@ -626,11 +631,16 @@ static bool RadioManagement_SetBandPowerFactor(const BandInfo* band, int32_t pow
 
     const float32_t old_pf = ts.tx_power_factor;
 
-    ts.tx_power_factor =
+    const float32_t pf_max =
             (power_factor > TX_POWER_FACTOR_MAX_INTERNAL) ?
             TX_POWER_FACTOR_MAX_INTERNAL : power_factor;
+#ifdef PMR171_BOARD
+    ts.tx_power_factor = (pmr171_pf_cap >= 0 && pf_max > pmr171_pf_cap) ? pmr171_pf_cap : pf_max;   /* recall-follow-3 */
+#else
+    ts.tx_power_factor = pf_max;
+#endif
 
-    ts.power_modified |=  (power_factor == 0 || ts.tx_power_factor != power_factor);
+    ts.power_modified |=  (power_factor == 0 || pf_max != power_factor);
 
     return ts.tx_power_factor != old_pf;
 }
