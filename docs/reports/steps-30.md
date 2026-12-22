@@ -76,3 +76,12 @@ Fix rounds 1 and 2: `docs/reports/steps-30-history.md`.
 ## Next
 
 Harmonics check (Aram) at steps 26-30 before 1.0; a radio run of steps 26-30 on 40 m and 20 m with the owner watching.
+
+## Carry for the batch (steps-30-carry, 22 Dec 2026)
+- Base 3155ab50 (master 9dbee000 merged with #287's head). Before: #214 conflicted with #287 itself and with #169 #168 #232 #266 #112 #264 #251 #73 #116 #260 #277 #208 (firmware/Makefile, the CAT glue, chanui.h).
+- af393f49: merged #287 (batch-1, 5aa0250e, Aram's approval at that head). Makefile: both test lists (our test_rmsteps_glue, its test_tuner_glue). CAT glue: our high_power from RadioManagement_PowerIsHigh, its tuner_on bit.
+- 4cc592e4: merged #208 (tune-fix, 1155b5d1, Aram's approval at that head), which holds #169 #264 #251 #73 #260 #277. Makefile: its list plus test_rmsteps_glue. chanui.h: our 1..30 step comment, its CHANUI_ON_NONE.
+- d87cb116: three test harnesses failed to build on 4cc592e4 and now pass: test_rmsteps_glue stubs the band-drive hold and factor cap (held off), test_chanui_keyed stubs Pmr171EepromCal_StepTop, test_tuner_glue stubs the channel and refusal calls and links txrefuse.c.
+- Dry run on 3155ab50, batches 2 and 3, then 260 277 208 214: all 42 in, none left out (#214 at d87cb116).
+- Tests on d87cb116: 28 host binaries pass (the brief's list and every test file either side changed), web 350 of 350. Firmware build (firmware-pmr171) ok: 0 errors, 36 warnings, bank 1 74816 B free; layout and EEPROM checks ok.
+- Not covered: SetPowerLevel's hot-PA hold with 30 steps (test_rmsteps_glue stubs it off).
