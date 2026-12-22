@@ -74,9 +74,9 @@ int main(void)
     CHECK(keyed_move(146520000u) && ts.tx_stop_req && !ts.ptt_req && to_rx == 0);
     setup(); chan_off = true; pol = TXP_REFUSED_TX_LOCK;   /* the policy's refusal first, its reason sent */
     CHECK(keyed_move(146520000u) && refused == 1 && !ts.ptt_req && df.tune_new == 145500000u);
-    /* review-251b R4: the chan_off unkey says why: 63 to the links, the refusal's text on screen */
+    /* review-251b R4: the chan_off unkey says why: 64 to the links, the refusal's text on screen */
     setup(); chan_off = true; noted = -1;
-    CHECK(keyed_move(146520000u) && noted == TXR_CHAN_TX_OFF && txr_wire((txr_reason_t)noted) == 63);
+    CHECK(keyed_move(146520000u) && noted == TXR_CHAN_TX_OFF && txr_wire((txr_reason_t)noted) == 64);
     setup(); noted = -1; pol = TXP_REFUSED_TX_LOCK;   /* the policy's refusal: sent as before, not noted here */
     CHECK(keyed_move(146520000u) && noted == -1);
     /* recall-follow-2 (review-277 rank 2, 3): the relay rule refuses: the glue hears "refused", the factor stays */

@@ -656,6 +656,10 @@ bool RadioManagement_UsesTxSidetone()
     return ts.dmod_mode == DEMOD_CW || is_demod_rtty() || is_demod_psk() || (ts.tune && !ts.iq_freq_mode);
 }
 
+#ifdef PMR171_BOARD
+static __IO bool radioManagement_SwitchTxRx_running; // band-drive: for RadioManagement_SetPowerLevel; defined below
+#endif
+
 /**
  * @brief API Function, implements application logic for changing the power level including filter changes
  *
@@ -671,6 +675,27 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
     const pa_power_levels_info_t* lv = RadioManagement_PowerLevels();
 #ifdef PMR171_BOARD
     power_level = (power_level_t)txpr_level_held((uint8_t)power_level, lv != &mchf_power_levelsInfo); // tx-review-5 finding 5: steps 1-25
+    /* band-drive-2 (review-281): keyed, while txprotect holds the lowest level for a hot PA, no call raises the level:
+     * CAT, the open protocol, a channel recall, the power key's wrap (step 1 to 25) get the held level at once, not
+     * full drive until the next Pmr171TxProtect_Tick (10 ms or more of SysTick later) undoes it. band-drive-3: the
+     * key-up's own call too while the PA is hot unkeyed (SwitchTxRx's, made before ts.txrx_mode turns TX, so
+     * by radioManagement_SwitchTxRx_running), the user's level kept to give back at the unkey */
+    if ((ts.txrx_mode == TRX_MODE_TX || radioManagement_SwitchTxRx_running) && Pmr171TxProtect_LevelHeld()
+            && (uint32_t)power_level + 1u < (uint32_t)lv->count)
+    {
+        Pmr171TxProtect_HoldStart();
+        power_level = (power_level_t)(lv->count - 1u);
+    }
+    /* band-drive: keyed, outside the key-up's own call, a call that doesn't raise the level (UiDriver_DisplayBandForFreq
+     * redrawing a band, the same level again from CAT, a link or the menu, a lowering, the SWR trip) never raises the
+     * factor above the one in use: held as the cap (a caller's own, if lower, stands), so it's never written higher;
+     * a raised level gets what a key-up there would get */
+    const float32_t pf_cap_held = pmr171_pf_cap;
+    if (ts.txrx_mode == TRX_MODE_TX && radioManagement_SwitchTxRx_running == false && power_level >= ts.power_level
+            && (pmr171_pf_cap < 0 || ts.tx_power_factor < pmr171_pf_cap))
+    {
+        pmr171_pf_cap = ts.tx_power_factor;
+    }
 #endif
     int32_t power = power_level < lv->count ? lv->levels[power_level].mW : -1;
 
@@ -743,6 +768,9 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
         }
     }
 
+#ifdef PMR171_BOARD
+    pmr171_pf_cap = pf_cap_held;   // band-drive: the caller's cap back
+#endif
     return retval;
 }
 
@@ -1017,7 +1045,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             ts.ptt_req = false;
             if (chan_off)
             {
-                Pmr171TxRefuse_Note(TXR_CHAN_TX_OFF); // review-251b R4: the refusal's reason: 63 to the links, its text on screen
+                Pmr171TxRefuse_Note(TXR_CHAN_TX_OFF); // review-251b R4: the refusal's reason: 64 to the links, its text on screen
             }
 #ifdef PMR171_CAT
             CatDriver_DropPtt(); // a CAT program's key-up ends too; its next PTT on meets the TX check
@@ -1414,10 +1442,11 @@ static volatile uint8_t tx_by; // who asked for the pending key-up (txsw_by_t): 
 #endif
 
 #ifdef PMR171_BOARD
-// fix-104-1 (#104 review, point 2): a key-up waits while a tuner relay moves or settles, or the TX frequency's
+// fix-104-1 (#104 review, point 2): an HF key-up waits while a tuner relay moves or settles, or the TX frequency's
 // match is still to be switched in; the asker's request stays set (RadioManagement_HandlePttOnOff). Past the
 // wait's limit it is refused with its own reason, CAT's PTT dropped as for any refusal. A TUNE press (tune_mode,
 // one call that nothing repeats) is refused at once; the tuner's own key-up (Pmr171Tuner_Busy) asks again itself.
+// A V/UHF key-up never waits on the HF relays: they are not in its path (the owner, 22 Dec 2026; tun_rly_gate).
 static bool RadioManagement_TunerHoldsKeyUp(bool tune_mode)
 {
     const int g = Pmr171Tuner_KeyGate();
@@ -1425,13 +1454,13 @@ static bool RadioManagement_TunerHoldsKeyUp(bool tune_mode)
     {
         return false;
     }
-    if (g == PMR171_TUNER_LATE)
+    if (g == PMR171_TUNER_LATE || g == PMR171_TUNER_UNKNOWN)   // relay-gate: UNKNOWN, the relays' state not known
     {
         ts.ptt_req = false;
 #ifdef PMR171_CAT
         CatDriver_DropPtt();
 #endif
-        Pmr171TxRefuse_Note(TXR_TUNER_WAIT);
+        Pmr171TxRefuse_Note(g == PMR171_TUNER_UNKNOWN ? TXR_TUNER_RELAYS : TXR_TUNER_WAIT);
     }
     else if (tune_mode && Pmr171Tuner_Busy() == 0)
     {
@@ -2262,7 +2291,15 @@ void RadioManagement_Request_TxOn()
         (void)Pmr171Music_End(MU_END_TX); // MUSIC ends on any TX request, taken or not
     }
     Pmr171TxPolicy_RxOnlyRefuse(); // PTT, CAT, the link, CW keying: no TX request is taken
+#ifdef PMR171_PROTECT_FORCED
+    // tx-plan 3 F (fix-73-1): no request reaches SwitchTxRx here, so the press asks the protection itself and its
+    // forced case refuses with its own text at the next tick. The links get that reason; the receive-only note,
+    // drawn after the protection text, would cover it. The protection's state is touched from the main loop only.
+    const int txpr = __get_IPSR() == 0 ? Pmr171TxProtect_KeyUp() : TXPR_OK;
+    Pmr171TxRefuse_Note(txpr != TXPR_OK ? txr_from_txpr((txpr_reason_t)txpr) : TXR_RX_ONLY);
+#else
     Pmr171TxRefuse_Note(TXR_RX_ONLY);
+#endif
 #else
 #ifdef PMR171_BOARD
     // apps-review finding 2: closing MUSIC or FM writes the expander on the soft I2C bus, which has no lock against
