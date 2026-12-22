@@ -94,7 +94,7 @@
     try { p = await Cw.readSlot(session, O.T, n); } catch (e) { say('The radio did not answer for slot ' + (n + 1) + '.'); return false; }
     if (!p.text) { say('Slot ' + (n + 1) + ' is empty.'); readSlots(); return false; }
     const r = Cw.expand(p.text, { call: $('cw-call').value.trim().toUpperCase(), grid: $('cw-grid').value.trim(), utcMin: Cw.utcMin(new Date()), serial: num('cw-nr') || 1 });
-    if (r.missing.length) { say('Set your ' + r.missing.join(' and ') + ' under Keyer first: the preset puts it in.'); return false; }
+    if (r.missing.length) { say('Set your ' + [...new Set(r.missing)].join(' and ') + ' under Keyer first: the preset puts it in.'); return false; }
     const i = $('cw-text'), was = i.value || '', max = i.maxLength > 0 ? i.maxLength : 200;
     i.value = ((was && !/\s$/.test(was) ? was + ' ' : was) + r.text).slice(0, max);
     if (r.usedNr) nrPending = true;
