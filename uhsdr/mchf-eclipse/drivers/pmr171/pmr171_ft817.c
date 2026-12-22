@@ -44,8 +44,10 @@ int Ft817Cat_AddDataOn(uint8_t c, uint8_t port)
      * and neither writer's cat_head is lost to the other */
     const uint32_t primask = __get_PRIMASK();
     __disable_irq();
-    ft817_tag[cat_head] = port;
+    const int32_t at = cat_head;
     const int r = Ft817Cat_InterfaceBufferAddData(c);
+    if (r)          /* txr8-fix-lows L4-a: a refused byte (ring full) leaves the slot's tag alone */
+        ft817_tag[at] = port;
     __set_PRIMASK(primask);
     return r;
 }
