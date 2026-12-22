@@ -835,6 +835,38 @@ static void k_poweroff(void)   /* row 14: powering off on 9: the saves see the V
     CHECK(df.tune_new == VFO_HZ && ts.dmod_mode == DEMOD_FM && ts.fm_subaudible_tone_gen_select == 0);
     CHECK(ts.power_level == VFO_PWR && !split_on && cui.on == CHANUI_ON_NONE && !chanui_tx_off(&cui));
 }
+static void k_poweroff_keyed(void)   /* recall-follow 1: powering off keyed on 9 applies nothing; the save is the VFO's */
+{
+    setup2(true);
+    to9();
+    tx();
+    const struct snap a = snap();
+    Pmr171ChanUi_PowerOff();
+    CHECK(same(a, snap()) && ts.txrx_mode == TRX_MODE_TX && cui.on == 9 && df.tune_new == 146940000u);
+    struct pmr171_own o;
+    CHECK(Pmr171ChanUi_SaveOwn(&o) && o.rx == VFO_HZ && o.power == VFO_PWR && o.gen == 0 && !o.split);
+}
+static void k_move_keyed(void)   /* recall-follow 2: a keyed move off 9: the VFO's tones at once, power never raised */
+{
+    setup2(true);
+    to9();
+    CHECK(ts.power_level == 3u && ts.fm_subaudible_tone_gen_select == 20);
+    tx();
+    g_move();
+    CHECK(ts.fm_subaudible_tone_gen_select == 0 && ts.power_level == 3u);   /* VFO_PWR 1 is a raise: at RX */
+    rx(); tick();
+    CHECK(ts.power_level == VFO_PWR && cui.on == CHANUI_ON_NONE);
+    setup2(false);                                                  /* the VFO at level 4, less than 9's 3 */
+    ts.power_level = 4u;
+    Pmr171ChanUi_CatMode(1); tick();
+    to9();
+    CHECK(ts.power_level == 3u);
+    tx();
+    g_move();
+    CHECK(ts.fm_subaudible_tone_gen_select == 0 && ts.power_level == 4u);   /* a lowering: at once */
+    rx(); tick();
+    CHECK(ts.power_level == 4u && cui.on == CHANUI_ON_NONE);
+}
 static void k_poweroff_vfo(void)   /* row 14: powering off in the VFO state changes nothing */
 {
     setup2(false);
@@ -1272,6 +1304,9 @@ int main(void)
 #ifndef CKG_OLD
     run("power-off on 9", k_poweroff);
     run("power-off in the VFO state", k_poweroff_vfo);
+    run("recall-follow 1: power-off keyed on 9", k_poweroff_keyed);
+    run("recall-follow 2: a keyed move off 9", k_move_keyed);
+    run("recall-follow 2: a keyed move off 9, the VFO lower", k_move_keyed_lower);
     run("review-260f 1: a memory scan from the VFO finds nothing", k_scan_fail);
     run("review-260g 2: the autosave on a channel, the VFO's own", k_autosave);
     run("review-260g 1: power-off in a memory scan from the VFO", k_poweroff_scan);

@@ -404,6 +404,13 @@ void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz)
     const bool left = chanui_freq_moved(&cui, from_hz, to_hz);
     if (left || cui.on != CHANUI_ON_NONE || want.set) want_put(W_HERE, CHANUI_ON_NONE, 0, W_NO_MODE);
     if (left) cui_dirty = 1;
+    /* recall-follow 2 (#260's review, follow-up 2): keyed with a channel applied, the VFO's own tones at once, and its
+     * power at once only when no higher than the level in effect (a higher level index is less power), so a keyed
+     * move never raises power; a raise, split and the rest wait for the HERE apply at RX */
+    if (cui.on != CHANUI_ON_NONE && ts.txrx_mode == TRX_MODE_TX) {
+        set_tones(vfo_own.gen, vfo_own.det);
+        if (vfo_own.power >= ts.power_level) RadioManagement_SetPowerLevel(ts.band, (power_level_t)vfo_own.power);
+    }
 }
 
 /* recall-keyed-8 (design row 12): a channel written or deleted over USB, or all of them (a region's set): the channel
@@ -610,6 +617,10 @@ static void apply_named(void)
 void Pmr171ChanUi_PowerOff(void)
 {
     if (!cui_ready) return;
+    /* recall-follow 1 (#260's review, follow-up 1): keyed, nothing is applied, so no mode, filter path, I/Q, split or
+     * power change mid-TX, and no TX switch of its own here. Every caller refuses TX already (the power key's hold,
+     * CAT 0x0C, the low-voltage off, the update's fu_why); keyed, the saves take the VFO's own through SaveOwn */
+    if (ts.txrx_mode == TRX_MODE_TX) return;
     /* review-260f 4: a move or band key not yet taken (HERE) is the last writer: its frequency stays, saved under the
      * band the band key set; RESTORE would put the VFO's frequency under that band */
     const bool here = want.set && want.how == W_HERE;
