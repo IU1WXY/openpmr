@@ -6,8 +6,9 @@
  * TX check as FT8's; the TX audio and PTT hold go through the FT8 glue. Each slot's frames go to the links as JS8_LIST,
  * each joined message as JS8_MSG; a TX in a slot drops it (js8_cut), as FT8's fx_cut.
  * While the automatic replies are on, a trip (any protection or the TX timer), a refused key-up, or a
- * JS8 send ended by a refusal or TX dropping turns them off: none is sent until the link turns them
- * on again (JS8_SEND action 4), and the JS8 screen's bottom line says why until then.
+ * JS8 send ended by a refusal or TX dropping turns them off, and stops a reply waiting or on the air:
+ * none is sent until the link turns them on again (JS8_SEND action 4), and the JS8 screen's bottom line
+ * says why until then (when it isn't showing the selected row's full text).
  *
  * Licence: GNU GPLv3 */
 #include <stdio.h>
@@ -369,6 +370,10 @@ static void ar_check(void)
     ar_off = 1;
     auto_bits = 0;
     st.set.autoreply = 0;
+    if (RUN.run != JS8R_IDLE && RUN.autoreply) {   /* a reply waiting for its slot or on the air stops too */
+        js8_run_stop(&RUN, ar_ref ? JS8R_S_REFUSED : JS8R_S_ENDED);
+        ar_prev = JS8R_IDLE;                        /* its stop is this one, not a drop for the next check */
+    }
 }
 
 static void auto_reply(const char *reply, uint32_t now)

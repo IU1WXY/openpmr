@@ -458,6 +458,27 @@ int main(void)
           && ts.txrx_mode == TRX_MODE_RX, "on again: the frame on the air and pushed");
     CHECK(until_keyed(61000) && requests == rtb2 + 2, "on again: the next at its interval");
     pass(1500);
+
+    /* fix-349 (L2): a trip or a refused key-up from another source between beacons turns the beacon off too */
+    pmr171_txpr_trip_last = TXPR_VSWR_HIGH;
+    pmr171_txpr_trip_count++;                     /* the mic keyed into a fault and tripped, between beacons */
+    pass(20);
+    CHECK(!Pmr171Aprs_Holding() && pmr171_aprs_int == 0 && Pmr171Aprs_BeaconStop() && strcmp(Pmr171Aprs_BeaconStop(), ws) == 0,
+          "a trip on another key-up: the beacon off, told (%s)", Pmr171Aprs_BeaconStop() ? Pmr171Aprs_BeaconStop() : "-");
+    const int rtb3 = requests;
+    pass(130000);
+    CHECK(requests == rtb3, "a trip on another key-up: no key-up asked in 130 s (%d)", requests - rtb3);
+    pmr171_aprs_int = 1;
+    pass(20);
+    CHECK(pmr171_aprs_int == 1 && Pmr171Aprs_BeaconStop() == NULL, "on again: the trip before it isn't counted");
+    pmr171_txr_last = TXR_TX_LOCK;
+    pmr171_txr_count++;                           /* a CAT key-up refused, between beacons */
+    pass(20);
+    CHECK(pmr171_aprs_int == 0 && Pmr171Aprs_BeaconStop() && strcmp(Pmr171Aprs_BeaconStop(), txr_text(TXR_TX_LOCK)) == 0,
+          "a refusal on another key-up: the beacon off, told");
+    const int rtb4 = requests;
+    pass(130000);
+    CHECK(requests == rtb4, "a refusal on another key-up: no key-up asked in 130 s (%d)", requests - rtb4);
 #endif
     printf("test_aprs_glue: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

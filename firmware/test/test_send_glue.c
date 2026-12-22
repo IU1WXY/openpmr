@@ -292,6 +292,18 @@ static void test_js8(void)
     pass(31000);
     CHECK(RUN.run == JS8R_IDLE && requests == r0, "refused: a query after it sends nothing");
     CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0 && auto_bits == 0x01, "on again");
+    /* fix-349 (L1): a reply already waiting for its slot when a trip comes stops with the replies: no key-up from it */
+    r0 = requests;
+    auto_reply("K1ABC SNR?", now_ms);
+    CHECK(RUN.run != JS8R_IDLE && RUN.autoreply, "a reply waits for its slot");
+    pmr171_txpr_trip_last = TXPR_VSWR_HIGH;
+    pmr171_txpr_trip_count++;
+    pass(10);
+    CHECK(RUN.run == JS8R_IDLE && RUN.stop == JS8R_S_ENDED && auto_bits == 0,
+          "a trip: the waiting reply stops too (run %d, stop %d)", RUN.run, RUN.stop);
+    pass(31000);
+    CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "a trip: no key-up from the waiting reply (%d)", requests - r0);
+    CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0 && auto_bits == 0x01, "on again");
     CHECK(js8_send(1, OPROTO_JS8_AUTO, 0, "") == 0 && auto_bits == 0, "automatic replies off");
 }
 #endif

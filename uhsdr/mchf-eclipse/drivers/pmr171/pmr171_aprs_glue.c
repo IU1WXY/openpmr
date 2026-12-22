@@ -17,10 +17,10 @@
  * APRS_END_MS have passed since TX came on. A frequency change while keyed ends it. A link's frame
  * needs control on its port. A change of APRS BEACON never brings the next beacon nearer than the
  * interval after the last key-up. Under PMR171_RX_ONLY none of the send code is built.
- * A beacon's send ended by a trip (any protection or the TX timer), by TX dropping under it, or by a
- * refused key-up (or a refusal or trip counted while it was keyed) turns APRS BEACON off: nothing
- * more is sent until the operator turns it on again in the menu, as it was started. The screen's
- * beacon line says why (the refusal's text from firmware/txrefuse) until then.
+ * While APRS BEACON is on, any trip (any protection or the TX timer) or refused key-up, whatever keyed
+ * (the mic, CAT, a link or the beacon itself), or a beacon's send ended by TX dropping under it or
+ * refused, turns it off: nothing more is sent until the operator turns it on again in the menu, as
+ * it was started. The screen's beacon line says why (the refusal's text from firmware/txrefuse) until then.
  */
 #include <string.h>
 #include "uhsdr_board.h"                /* first: UHSDR's bool (no <stdbool.h> ahead of it) */
@@ -168,7 +168,7 @@ static int link_port = -1;
 static uint8_t link_seq;
 static uint32_t t0, t_on, send_ms, f_on, bcn_last;
 static bool bcn_any;                            /* a beacon asked for TX since power-up, at bcn_last */
-static uint32_t bcn_trip_at, bcn_txr_at;       /* the trip and refusal counts when the beacon's send started */
+static uint32_t bcn_trip_at, bcn_txr_at;       /* the trip and refusal counts when the beacon was turned on */
 static uint8_t bcn_off, bcn_off_why, bcn_off_ref;  /* a stop turned the beacon off: its txr_reason_t (TXR_NONE: none counted), refused */
 static uint8_t frame[OPROTO_PACKET_MAX];
 static uint16_t flen;
@@ -196,7 +196,8 @@ static bool kiss_other_ctl(int port)
     return false;
 }
 
-/* a beacon's send ended: a trip, a drop or a refusal turns APRS BEACON off until the operator turns it on */
+/* a trip or a refusal since the beacon was turned on, or its send dropped or refused: APRS BEACON off until
+ * the operator turns it on (each Tick while on, with APRS_S_NONE, and at each end of a beacon's send) */
 static void bcn_stop(uint8_t why_stop)
 {
     const bool trip = pmr171_txpr_trip_count != bcn_trip_at, ref = pmr171_txr_count != bcn_txr_at;
@@ -323,12 +324,19 @@ void Pmr171Aprs_Tick(void)
 {
     const uint32_t now = HAL_GetTick();
     if (bcn_min != pmr171_aprs_int) {
+        const bool was_on = bcn_min != 0u && bcn_min != 0xFFu && !bcn_off;
         bcn_min = pmr171_aprs_int;
-        if (bcn_min) bcn_off = 0;               /* turned on again: the stop's note goes */
+        if (bcn_min && !was_on) {               /* turned on: the stop's note goes, and the counts start here */
+            bcn_off = 0;
+            bcn_trip_at = pmr171_txpr_trip_count;
+            bcn_txr_at = pmr171_txr_count;
+        }
         bcn_set(&B, bcn_min, now);
         if (bcn_any && B.interval_ms != 0u && (int32_t)(B.next_ms - (bcn_last + B.interval_ms)) < 0)
             B.next_ms = bcn_last + B.interval_ms;   /* changing it never beacons faster than the interval */
     }
+    if (bcn_min != 0u && bcn_min != 0xFFu && !bcn_off && !(st != A_IDLE && why == W_BEACON))
+        bcn_stop(APRS_S_NONE);                  /* a trip or a refusal from any source; a beacon's own send at its end */
     if (st != A_IDLE) { run(now); return; }
     if (aud && ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req) aud = 0;
     if (kq_n && kiss_turn(now)) return;
@@ -343,8 +351,6 @@ void Pmr171Aprs_Tick(void)
     if (bcn_tick(&B, now, flen != 0u, busy) == BCN_SEND) {
         bcn_last = now;
         bcn_any = true;
-        bcn_trip_at = pmr171_txpr_trip_count;
-        bcn_txr_at = pmr171_txr_count;
         (void)start(W_BEACON, -1, now);
     }
 }
