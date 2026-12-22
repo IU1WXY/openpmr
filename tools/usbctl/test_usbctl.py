@@ -16,6 +16,11 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CATSIM = os.path.join(REPO, "firmware", "build", "catsim")
 
 
+def fw_unit(wpm):
+    """The CW unit in s as the firmware keys it: div_round(1200, wpm) whole ms (cwtext.c:40, :46)."""
+    return (1200 + wpm // 2) // wpm / 1000
+
+
 class Clock:
     def __init__(self):
         self.now = 1000.0
@@ -970,7 +975,9 @@ class XWatch:
         return r.clock(), v
 
     def close(self):
-        pass
+        hook = getattr(self.r, "close_hook", None)
+        if hook is not None and self.r.keyups:     # a close after a key-up: the test's hang or failure
+            hook()
 
 
 class XProbe(FakeProbe):
@@ -1374,7 +1381,7 @@ class KRadio(XRadio):
             self.unkey("cw")
         elif text and self.ma == 3 and self.key("cw"):
             self.texts.append(text)
-            self.events.append(((U.cw_units(text) + 3) * 1.2 / self.wpm + self.break_s(),    # the last letter gap
+            self.events.append(((U.cw_units(text) + 3) * fw_unit(self.wpm) + self.break_s(),    # the last letter gap
                                 lambda r: r.unkey("cw")))                                   # (cwtext.c:139) keys
         self.push(U.TEXT_STATE, struct.pack("<BBHH", 1, self.wpm, len(text), 40 - len(text)), seq)
 
@@ -1409,11 +1416,11 @@ def krig(tmp_path):
     clock = Clock()
     radio = KRadio(clock)
 
-    def run(row, *argv, tx=True):
+    def run(row, *argv, tx=True, wall=None, boot=None):
         out = io.StringIO()
         code = U.main([row, "--run", str(tmp_path / "run"), "--port", "fake", "--gap-file", str(tmp_path / "gap")] + (["--tx"] if tx else []) + list(argv),
                       opener=lambda path: FakePort(radio), clock=clock, sleep=clock.sleep, out=out,
-                      probe=KProbe(radio), rig_run=radio.rigctl, wall=clock, boot=clock)
+                      probe=KProbe(radio), rig_run=radio.rigctl, wall=wall or clock, boot=boot or clock)
         return code, out.getvalue()
     return radio, run
 
@@ -1446,7 +1453,7 @@ def test_k_rows_pass_with_only_their_frames(krig, row):
         assert abs(radio.keyed_ms - 2000) <= 200
     if row == "K4":
         (text,) = radio.texts
-        on = (U.cw_units(text) + 3) * 1.2 / radio.wpm + radio.break_s()
+        on = (U.cw_units(text) + 3) * fw_unit(radio.wpm) + radio.break_s()
         assert 3.0 <= on <= 3.75 - U.K4_MARGIN_S and radio.ma == 3 and radio.txl_hz == 7030000
 
 
@@ -1573,20 +1580,22 @@ def test_link_guard_text_send_cw_only():
 @pytest.mark.parametrize("wpm", [10, 15, 20, 25, 30, 40])
 def test_cw_text_keys_3_to_4_s(wpm):
     text, secs = U.cw_text(wpm)
-    assert text and 3.0 <= secs <= 4.0 and abs(U.cw_units(text) * 1.2 / wpm - secs) < 1e-9
+    assert text and 3.0 <= secs <= 4.0 and abs(U.cw_units(text) * fw_unit(wpm) - secs) < 1e-9
     assert U.cw_units("TEST") == 21 and U.cw_text(2, 3.1, 3.5)[0] is None   # no odd count of 0.6 s units
 
 
-@pytest.mark.parametrize("delay", [0, 8, 25, 50])
-def test_cw_text_lands_in_k4s_window_at_every_speed(delay):
-    brk = (delay * 50 + 1) / 1500
-    for wpm in range(5, 49):
-        tail = 3 * 1.2 / wpm                       # the letter gap after the last element keys too
+def test_cw_text_lands_in_k4s_window_at_every_speed():
+    for wpm, delay in ((w, d) for w in range(5, 61) for d in range(0, 51)):
+        brk = (delay * 50 + 1) / 1500
+        tail = 3 * fw_unit(wpm)                        # the letter gap after the last element keys too
         lo, hi = 3.0 - brk - tail, 3.75 - brk - U.K4_MARGIN_S - tail
         text, secs = U.cw_text(wpm, lo, hi)
-        assert text and lo <= secs <= hi and set(text) <= set("TES ") and len(text) <= U.CW_TEXT_MAX, (wpm, delay)
+        assert text and lo - 1e-9 <= secs <= hi + 1e-9 and set(text) <= set("TES ") and len(text) <= U.CW_TEXT_MAX, \
+            (wpm, delay)
+        on = (U.cw_units(text) + 3) * fw_unit(wpm) + brk    # TX on as the radio keys it: whole-ms units
+        assert 3.0 - 1e-9 <= on <= 3.75 - U.K4_MARGIN_S + 1e-9, (wpm, delay, on)
         # no leading or trailing space; "S" alone is right at 5-6 WPM with the longest break-in (5 units, as "EE")
-        assert text == text.strip() and abs(U.cw_units(text) * 1.2 / wpm - secs) < 1e-9
+        assert text == text.strip() and abs(U.cw_units(text) * fw_unit(wpm) - secs) < 1e-9
 
 
 @pytest.mark.parametrize("delay", [0, 50, None, "range"])
@@ -1600,10 +1609,10 @@ def test_k4_text_and_break_in_key_3_s_to_the_hold(krig, delay):
         radio.settings[89][0] = delay
     code, out = run("K4")
     (text,) = radio.texts
-    on = (U.cw_units(text) + 3) * 1.2 / radio.wpm + radio.break_s()
+    on = (U.cw_units(text) + 3) * fw_unit(radio.wpm) + radio.break_s()
     assert code == 0 and radio.keyups == 1 and 3.0 <= on <= 3.75 - U.K4_MARGIN_S, out
     if delay in (None, "range"):
-        assert 3.0 <= (U.cw_units(text) + 3) * 1.2 / radio.wpm <= 3.75 - U.K4_BREAKIN_S - U.K4_MARGIN_S
+        assert 3.0 <= (U.cw_units(text) + 3) * fw_unit(radio.wpm) <= 3.75 - U.K4_BREAKIN_S - U.K4_MARGIN_S
 
 
 def test_k4_refuses_when_no_text_fits(krig):
@@ -1713,10 +1722,42 @@ def test_signal_while_keyed_unkeys(krig, sig):
 
 
 @pytest.mark.parametrize("gap", ["29", "nan", "inf"])
-def test_gap_under_30_or_not_finite_refused(krig, gap):
+def test_gap_under_30_or_not_finite_refused(krig, gap, capsys):
     radio, run = krig
     code, out = run("K1", "--gap", gap)
-    assert code == 3 and radio.keyups == 0, out
+    said = capsys.readouterr().out             # main prints this refusal to stdout
+    assert code == 3 and radio.keyups == 0 and "--gap under 30 s or not a finite number" in said, out + said
+
+
+@pytest.mark.parametrize("which,step", [("wall", 1e6), ("boot", 1e6), ("wall", -1e6), ("boot", -1e6)])
+def test_gap_held_when_one_clock_steps(krig, which, step):
+    radio, run = krig
+    assert run("K1")[0] == 0
+    clock = radio.clock
+    code, out = run("K1", **{which: lambda: clock() + step})    # one clock steps, the other runs on
+    assert code == 0, out
+    assert len(radio.key_at) == 2 and radio.key_at[1] - radio.key_at[0] >= 30, out
+
+
+@pytest.mark.parametrize("close", ["hangs", "raises"])
+def test_stop_unkeys_before_the_watch_closes(krig, close):
+    radio, run = krig
+    seen, unkey = {}, radio.unkey
+
+    def first_unkey(src, reason=0):
+        seen.setdefault("unkey_at", radio.clock())
+        return unkey(src, reason)
+
+    def hook():
+        seen.setdefault("tx_at_close", radio.tx)
+        radio.clock.now += 10                  # Watch.close's wait(timeout=10)
+        if close == "raises":
+            raise subprocess.TimeoutExpired("openocd", 10)
+    radio.unkey, radio.close_hook = first_unkey, hook
+    radio.events.append((0.3, lambda r: (seen.setdefault("stop_at", r.clock()), setattr(r, "dial_off", 1000))))
+    code, out = run("K1")
+    assert code == 2 and not radio.tx and radio.keyups == 1, out
+    assert seen["tx_at_close"] is False and seen["unkey_at"] - seen["stop_at"] < 1.0, (seen, out)
 
 
 def test_second_keyed_run_refused_while_one_holds_the_lock(krig):

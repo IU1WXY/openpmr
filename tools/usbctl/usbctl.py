@@ -1420,8 +1420,10 @@ def loud(ctx, msg):
     return line
 
 
-def unkey_all(ctx):
-    """The unkey on every path, each in its own port session; True when the probe then reads TX off."""
+def unkey_all(ctx, close=None):
+    """The unkey on every path, each in its own port session; True when the probe then reads TX off. close (a
+    watch's, to free the probe for the reads) runs after the unkeys and before the reads: a close that hangs or
+    fails can't hold back or skip them."""
     with contextlib.suppress(Exception):
         with ctx.cat() as c:
             c.send(0x07, b"\x01", timeout=0.5)
@@ -1433,6 +1435,9 @@ def unkey_all(ctx):
             ctx.rig("T", 0, timeout=X_RIG_KEY_S)
     with contextlib.suppress(Exception):
         gap_mark(ctx, True)                  # "on" until a read shows TX off: the next run waits --tot too
+    if close is not None:
+        with contextlib.suppress(Exception):
+            close()
     p, c = tx_reads(ctx)
     if p == 0 and c == 0:
         with contextlib.suppress(Exception):
@@ -2020,10 +2025,25 @@ class Watch:
         return got
 
     def close(self):
-        if self.p is not None:
-            if self.p.poll() is None:
-                self.p.kill()
-            self.p.wait(timeout=10)
+        p, self.p = self.p, None             # once: a second close returns at once, after a timed-out wait too
+        if p is not None:
+            if p.poll() is None:
+                p.kill()
+            p.wait(timeout=10)
+
+
+def stop_unkey(ctx, w, e, stop_first=None):
+    """A row stopping keyed: stop_first(), the unkey on every path, then the watch closed (inside unkey_all, before
+    its probe reads), so a close that hangs or fails can't hold back or skip the unkey. The Stop to raise."""
+    try:
+        if stop_first is not None:
+            with contextlib.suppress(Exception):
+                stop_first()
+        back = unkey_all(ctx, close=w.close)
+    finally:
+        with contextlib.suppress(Exception):
+            w.close()
+    return Stop(f"{e}; unkey sent on every path, probe reads TX {'OFF' if back else 'ON: CHECK THE RADIO NOW'}")
 
 
 def x_bands(spec, plan, table=None, margin=0):
@@ -2267,14 +2287,9 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
                     reason not in (0, TRIP_SWR) or fl & (TXL_LIMITS & ~TXL_SWR_ACTED)):
                 raise Stop(f"after the key-up: a trip or limit, reason {reason}, flags 0x{fl:x}, SWR {swr:.2f}")
     except BaseException as e:
-        w.close()
         if keyed:
-            if stop_first is not None:
-                with contextlib.suppress(Exception):
-                    stop_first()
-            back = unkey_all(ctx)
-            raise Stop(f"{e}; unkey sent on every path, probe reads TX "
-                       f"{'OFF' if back else 'ON: CHECK THE RADIO NOW'}") from e
+            raise stop_unkey(ctx, w, e, stop_first) from e
+        w.close()
         raise
     w.close()
     return res
@@ -2399,12 +2414,17 @@ def cw_units(text):
     return sum(sum(CW_UNITS[c] for c in w) + 3 * (len(w) - 1) for w in words) + 7 * (len(words) - 1)
 
 
+def cw_unit(wpm):
+    """The keyer's unit in s at wpm: 1200 / wpm ms rounded to a whole ms, as cwt_times (cwtext.c:46) keys it."""
+    return (1200 + wpm // 2) // wpm / 1000
+
+
 def cw_text(wpm, lo=CW_MIN_S, hi=CW_MAX_S):
-    """A text of T, E, S and spaces that keys for lo to hi s at wpm (a unit 1.2/wpm s), as long as fits. Every such
+    """A text of T, E, S and spaces that keys for lo to hi s at wpm (a unit cw_unit(wpm) s), as long as fits. Every such
     text keys an odd number of units, so it aims at the most odd units within hi: the longest start of "TEST TEST ..."
     within that, then E added to the last word (4 units each) and its last E made a T (2 units). (text, s), or
     (None, s) when no odd count of units lands in lo-hi or the text would pass CW_TEXT_MAX."""
-    unit = 1.2 / wpm
+    unit = cw_unit(wpm)
     n = int(hi / unit + 1e-9)
     n -= 1 - n % 2
     if n < 1 or n * unit < lo - 1e-9:
@@ -2536,11 +2556,9 @@ def k2_press(ctx, hz, path, val, n_start=None):
             out.update(keyed=True, at_ms=(ctx.clock() - t0) * 1000, txrx="on by CAT 0x0B", more=v["txl"][1] - n0)
         gap_mark(ctx, out["keyed"])
     except BaseException as e:
-        w.close()
         if pressed:
-            back = unkey_all(ctx)
-            raise Stop(f"{e}; unkey sent on every path, probe reads TX "
-                       f"{'OFF' if back else 'ON: CHECK THE RADIO NOW'}") from e
+            raise stop_unkey(ctx, w, e) from e
+        w.close()
         raise
     w.close()
     return out
@@ -2680,7 +2698,7 @@ def row_K4(ctx):
                 raise (Stop if ctx.x_keyups else Refused)(f"TEXT_STATE: target {tgt}, {queued} queued, {wpm} WPM")
             # TX on is the text, the 3-unit letter gap after its last element (the sender stays sending through
             # it, cwtext.c:88, :139; cw_gen holds TX) and the break-in: from CW_MIN_S to the hold less K4_MARGIN_S
-            tail = 3 * 1.2 / wpm
+            tail = 3 * cw_unit(wpm)
             lo, hi = ((CW_MIN_S - tail, hold - K4_BREAKIN_S - K4_MARGIN_S - tail) if brk is None
                       else (CW_MIN_S - brk - tail, hold - brk - K4_MARGIN_S - tail))
             text, secs = cw_text(wpm, lo, hi)
