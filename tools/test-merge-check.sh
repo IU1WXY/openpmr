@@ -16,7 +16,7 @@ a="$(basename "$0") $* @$(basename "$PWD")"
 case "$a" in *" build/uhsdr/fw-i40h7.elf"*) exit 1 ;; esac
 [ -n "$STUB_KILL" ] && [[ $a == *"$STUB_KILL"* ]] && kill -9 $PPID
 [ -n "$STUB_TRUNC" ] && [[ $a == *"$STUB_TRUNC"* ]] && : >build/mc-lanes/5-fw.txt
-[ -n "$STUB_FAIL" ] && [[ $a == *"$STUB_FAIL"* ]] && { echo "1 failed"; exit 1; }
+[ -n "$STUB_FAIL" ] && [[ $a == *"$STUB_FAIL"* ]] && { if [ -n "$STUB_FAIL_LINE" ]; then for i in 1 2 3 4 5 6 7; do echo "$STUB_FAIL_LINE"; done; else echo "1 failed"; fi; exit 1; }
 # STUB_LOG: each call, and for each build whether the merge-check lock is held and PMR171_MERGE_CHECK is set
 [ -n "$STUB_LOG" ] && { echo "$a"; case "$a" in build-uhsdr.sh*) flock -n -s "$PMR171_MC_LOCK" true && echo "mclock free" || echo "mclock held, merge check ${PMR171_MERGE_CHECK:-unset}" ;; esac; } >>"$STUB_LOG"
 echo "warnings=0 errors=0"
@@ -60,12 +60,29 @@ c=$(grep -c "^make -s -j$mj -O -C firmware check test @" "$T/stub.log"); h=$(gre
 flock -n "$T/mclock" true && e=free || e=held
 [ "$c $h $f $e" = "1 5 0 free" ] && ck ok "fw lane at -j$mj; the merge-check lock held through its builds, free after" || ck no "fw lane at -j$mj; the merge-check lock held through its builds, free after" "make -j$mj -O lines $c, builds seeing it held $c/$h, free $f, after the check $e (want 1 5 0 free)"
 case_ "a failing phase" "FAIL: *swd tests*" "^swd tests rc=1" STUB_FAIL=tools/swd
+# a failing step keeps its output in build/mc-<step>.log, and at most 5 of its failing lines reach the record, their
+# rc= written rc: so the verdict names only the step
+case_ "a failing step's lines reach the record" "FAIL: firmware check test" "^  FAIL test_stub rc:3$" STUB_FAIL="check test" STUB_FAIL_LINE="FAIL test_stub rc=3"
+c=$(grep -c '^  FAIL test_stub rc:3$' "$R/build/merge-check.txt"); l=$(grep -c '^FAIL test_stub rc=3$' "$R/build/mc-fw-test.log" 2>/dev/null)
+[ "$c $l" = "5 7" ] && ck ok "at most 5 failing lines, the whole output in build/mc-fw-test.log" || ck no "at most 5 failing lines, the whole output in build/mc-fw-test.log" "record lines $c, log lines $l (want 5 7)"
 case_ "a killed lane" "FAIL: *lanes*" "^lanes rc=[1-9]" STUB_KILL=tools/swd
 case_ "a lane that exits 0 with a phase missing" "FAIL: *missing*" "fw 0, cargo" STUB_TRUNC=hamlib
 case_ "a failed join that loses a failing line" "FAIL: *" "" STUB_FAIL=tools/swd STUB_JOIN=4-host STUB_JOIN_DROP="swd tests"
 case_ "a failed verdict awk" "FAIL: *" "" STUB_AWK=1
 case_ "a failed layout check under flash free" "FAIL: *flash free*" "" STUB_FAIL=check-pmr171-layout
 case_ "a failed git status under uhsdr dirty" "FAIL: *uhsdr dirty*" "" STUB_GIT=1
+# the record of a one-parent HEAD has no base or head line; a two-parent HEAD (tools/pr-check-prep.sh's merge of master
+# and a pull request's head) records its parents as base and head, between the tree and result lines
+grep -q '^base \|^head ' "$T"/checks/*.merge-check && ck no "a one-parent HEAD writes no base or head line" || ck ok "a one-parent HEAD writes no base or head line"
+c1=$(git -C "$R" rev-parse HEAD); tt=$(git -C "$R" rev-parse 'HEAD^{tree}'); gi() { git -C "$R" -c user.name=t -c user.email=t@example.invalid "$@"; }
+s1=$(gi commit-tree "$tt" -p "$c1" -m side) && mg=$(gi commit-tree "$tt" -p "$c1" -p "$s1" -m merge) && git -C "$R" checkout -q --detach "$mg"
+case_ "a two-parent HEAD no check ref names" "pass" ""
+grep -q '^base \|^head ' "$T"/checks/*.merge-check && ck no "a merge no check ref names writes no base or head line" || ck ok "a merge no check ref names writes no base or head line"
+git -C "$R" update-ref refs/openpmr/check/7 "$mg"
+case_ "a check commit named by refs/openpmr/check/7" "pass" ""
+bh=$(sed -n '/^tree /,/^result /{/^base \|^head /p}' "$T"/checks/*.merge-check | tr '\n' ' ')
+[ "$bh" = "base $c1 head $s1 " ] && ck ok "a check commit records base and head" || ck no "a check commit records base and head" "got \"$bh\""
+git -C "$R" checkout -q --detach "$c1"
 # busy(): at 99 % CPU a build waits, unless PMR171_BUILD_CPU_WAIT=0 (the merge check's builds); low memory still waits
 b=$(src tools/build-uhsdr.sh | sed -n '/^busy() {/,/^}/p')
 bz() { ( eval "$b"; cpu_ticks() { local t; t=$(( $(cat "$T/ticks") + 100 )); echo $t >"$T/ticks"; echo "$t 0"; }
