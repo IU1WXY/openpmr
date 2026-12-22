@@ -127,7 +127,7 @@ test('a radio with no release name: the name this app last wrote, said as such; 
   assert.equal(await run(s, lister(GH), undefined), null);
   assert.equal(await run(s, lister(GH), '', T0 + 10), null, 'not on the next connect either');
   s = store(); N.setChannel(s, 'testing'); N.wrote(s, '1.0-beta1-test.12', T0);
-  n = await run(s, lister(GH), '');
+  const n = await run(s, lister(GH), '');
   assert.equal(n.text, 'OpenPMR 1.0-beta1-test.13 (testing) is out; this radio doesn\'t say which version it runs; this app last wrote 1.0-beta1-test.12 to a radio.');
   N.wrote(s, '1.0-beta1-test.13', T0);
   assert.equal(await run(s, lister(GH), '', T0 + 10), null);
