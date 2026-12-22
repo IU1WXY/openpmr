@@ -291,6 +291,38 @@ int main(void)
         set_cat_mode(CAT_M_NFM); CHECK(ts.dmod_mode == DEMOD_FM);
         set_cat_mode(CAT_M_AM); CHECK(ts.dmod_mode == DEMOD_AM);
     }
+    /* q117-recall (the owner, 22 Dec 2026, yes to Q117): with CW on Mode and Digital on Mode off, a channel stored in
+     * CW, CW-R or DIGI comes back in that mode on HF, 2 m and 70 cm (set_cat_mode: the channel screen, CAT 0x42 and
+     * the link's channel mode, the memory scan); the MODE key still skips CW and DIGI */
+    static const uint32_t q_hz[3] = { 7030000u, 146520000u, 446006250u };
+    static const uint8_t q_cat[3] = { CAT_M_CWL, CAT_M_CWR, CAT_M_DIGI };
+    static const uint8_t q_dmod[3] = { DEMOD_CW, DEMOD_CW, DEMOD_DIGI };
+    for (unsigned k = 0; k < 3u; k++) {
+        for (unsigned m = 0; m < 3u; m++) {
+            reset(UM_RG_ITU2, q_hz[k]);
+            ts.demod_mode_disable = DEMOD_CW_DISABLE | DEMOD_DIGI_DISABLE;
+            set_cat_mode(q_cat[m]);
+            CHECK(ts.dmod_mode == q_dmod[m]);
+            if (q_dmod[m] == DEMOD_DIGI) CHECK(ts.digital_mode == DigitalMode_None);
+            if (q_dmod[m] == DEMOD_CW) CHECK(ts.cw_lsb == false);
+        }
+        reset(UM_RG_ITU2, q_hz[k]);
+        ts.demod_mode_disable = DEMOD_CW_DISABLE | DEMOD_DIGI_DISABLE;
+        unsigned seen = 0;
+        for (unsigned i = 0; i < 2u * DEMOD_NUM_MODE; i++) {
+            UiDriver_ChangeToNextDemodMode(0);
+            seen |= 1u << ts.dmod_mode;
+        }
+        CHECK(!((seen >> DEMOD_CW) & 1u));     /* the MODE key still honours the rows */
+        CHECK(!((seen >> DEMOD_DIGI) & 1u));
+    }
+    /* the band memory recall (UiDriver_SelectBandMemory) has its own path and never read the rows: CW comes back */
+    reset(UM_RG_ITU2, 7030000u);
+    ts.demod_mode_disable = DEMOD_CW_DISABLE | DEMOD_DIGI_DISABLE;
+    vfo[VFO_A].band[0].dial_value = 7030000u; vfo[VFO_A].band[0].decod_mode = DEMOD_CW;
+    vfo[VFO_A].band[0].digital_mode = DigitalMode_None;
+    UiDriver_SelectBandMemory(VFO_A, 0);
+    CHECK(ts.dmod_mode == DEMOD_CW);
     printf("test_modeset_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

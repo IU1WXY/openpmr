@@ -66,7 +66,10 @@ static void set_mode(uint8_t dmod, uint8_t cw_lsb)
     const uint8_t digi_lsb = ts.digi_lsb;
     /* fm-recall (the owner's Q114, 22 Dec 2026): an FM channel comes back in FM whatever "FM on Mode" says (its row
      * is hidden), as CAT's rule (cat_mode_applies): FM needs only the FM path, UHSDR's I/Q shift */
-    const bool en = dmod == DEMOD_FM ? ts.iq_freq_mode != FREQ_IQ_CONV_MODE_OFF : RadioManagement_IsApplicableDemodMode(dmod);
+    /* q117-recall (the owner's Q117, 22 Dec 2026): a CW or DIGI channel comes back in CW or DIGI whatever "CW on Mode" and
+     * "Digital on Mode" say; those rows steer only the MODE key and the Modes list */
+    const bool en = dmod == DEMOD_FM ? ts.iq_freq_mode != FREQ_IQ_CONV_MODE_OFF
+                  : (dmod == DEMOD_CW || dmod == DEMOD_DIGI) ? true : RadioManagement_IsApplicableDemodMode(dmod);
     ts.digi_lsb = digi_lsb;
     if (en && (dmod != ts.dmod_mode || cw_lsb != ts.cw_lsb)) {
         ts.cw_lsb = cw_lsb;

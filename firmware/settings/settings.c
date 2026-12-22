@@ -346,9 +346,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 152, 4, ST_ONOFF, 0, ST_M_NONE, 1, 0, 1, 1, "AM on Mode", "", "", o_offon, NULL,   /* am-fm-always: hidden; nothing on the PMR-171 reads it (development/hidden-settings.md) */
       "UHSDR's AM switch. Hidden: the Mode key, channels and CAT always set AM." },
     { ST_KEY_NONE + 34, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW on Mode", "", "", o_offon, NULL,
-      "On by default. Off: the Mode key skips CW." },
+      "On by default. Off: the Mode key skips CW; CW channels still come back in CW." },
     { ST_KEY_NONE + 35, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "Digital on Mode", "", "", o_offon, NULL,
-      "On by default. Off: the Mode key skips the digital modes." },
+      "On by default. Off: the Mode key skips the digital modes; digital channels still come back in them." },
     { 430, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW noise cut", "", "", o_offon, NULL,
       "The CW decoder's noise canceller. On by default." },
     { ST_KEY_NONE + 36, 4, ST_LIST, 0, A, 1, 0, 2, 1, "CW spike cut", "", "", o_cwspike, h_cwspike,
