@@ -856,7 +856,10 @@ static void k_move_keyed(void)   /* recall-follow 2: a keyed move off 9: the VFO
     CHECK(ts.fm_subaudible_tone_gen_select == 0 && ts.power_level == 3u);   /* VFO_PWR 1 is a raise: at RX */
     rx(); tick();
     CHECK(ts.power_level == VFO_PWR && cui.on == CHANUI_ON_NONE);
-    setup2(false);                                                  /* the VFO at level 4, less than 9's 3 */
+}
+static void k_move_keyed_lower(void)   /* recall-follow 2: the VFO at level 4, less than 9's 3: lowered at once */
+{
+    setup2(false);
     ts.power_level = 4u;
     Pmr171ChanUi_CatMode(1); tick();
     to9();
