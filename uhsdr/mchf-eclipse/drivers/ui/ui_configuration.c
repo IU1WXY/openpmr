@@ -1376,12 +1376,44 @@ uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor* ced_p
     return retval;
 }
 
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+// recall-keyed-12 (review-260g 1, 2): set by UiConfiguration_SaveEepromValues for its one save while a channel is
+// applied or a scan from the VFO runs: the VFO's own power, tones and split stored in place of the live ones
+static struct pmr171_own save_own;
+static bool save_own_in;
+static uint16_t UiConfiguration_WriteOwn(const ConfigEntryDescriptor* ced_ptr)
+{
+    uint8_t u8;
+    uint32_t u32;
+    ConfigEntryDescriptor d = *ced_ptr;
+    switch (ced_ptr->id)
+    {
+    case EEPROM_TX_POWER_LEVEL:         u8 = save_own.power; d.val_ptr = &u8; break;
+    case EEPROM_FM_SUBAUDIBLE_TONE_GEN: u32 = save_own.gen; d.val_ptr = &u32; break;
+    case EEPROM_FM_SUBAUDIBLE_TONE_DET: u32 = save_own.det; d.val_ptr = &u32; break;
+    case EEPROM_VFO_MEM_MODE:
+        u32 = (ts.vfo_mem_mode & ~(uint32_t)VFO_MEM_MODE_SPLIT) | (save_own.split ? VFO_MEM_MODE_SPLIT : 0u);
+        d.val_ptr = &u32;
+        break;
+    default: break;
+    }
+    return UiConfiguration_WriteConfigEntryData(&d);
+}
+#endif
+
 uint16_t UiConfiguration_WriteConfigEntries()
 {
     uint16_t retval = HAL_OK;
     int idx;
     for (idx = 0; ConfigEntryInfo[idx].typeId != ConfigEntry_Stop ; idx++)
     {
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        if (save_own_in)
+        {
+            retval = UiConfiguration_WriteOwn(&ConfigEntryInfo[idx]);
+            continue;
+        }
+#endif
         retval = UiConfiguration_WriteConfigEntryData(&ConfigEntryInfo[idx]);
     }
     return retval;
@@ -1683,7 +1715,16 @@ uint16_t UiConfiguration_SaveEepromValues(void)
     }
     else
     {
-        const uint8_t dmod_mode = ts.dmod_mode;
+        uint8_t dmod_mode = ts.dmod_mode;
+        uint32_t tune_own = df.tune_new;
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        save_own_in = Pmr171ChanUi_SaveOwn(&save_own) != 0;   // recall-keyed-12: a channel or a scan: the VFO's own
+        if (save_own_in)
+        {
+            dmod_mode = save_own.dmod;
+            tune_own = save_own.rx;
+        }
+#endif
 #ifdef PMR171_BOARD
         (void)Pmr171ModeKey_Now();   // sb-poweroff: a side picked since the MODE key last looked is noted, so it is saved
 #endif
@@ -1700,7 +1741,7 @@ uint16_t UiConfiguration_SaveEepromValues(void)
         if(RadioManagement_IsGenericBand(ts.band) == false && ts.cat_band_index == 255)			// not in a sandbox
         {
             // save current band/frequency/mode settings
-            vfo[get_active_vfo()].band[ts.band->band_mode].dial_value = df.tune_new;
+            vfo[get_active_vfo()].band[ts.band->band_mode].dial_value = tune_own;
             // Save decode mode
             vfo[get_active_vfo()].band[ts.band->band_mode].decod_mode = dmod_mode;
 
@@ -1711,7 +1752,7 @@ uint16_t UiConfiguration_SaveEepromValues(void)
             // TODO: move value to a static variable, so that it can be read/written with standard approach
             if (retval == HAL_OK)
             {
-                retval = UiWriteSettingEEPROM_UInt32(EEPROM_FREQ_HIGH,EEPROM_FREQ_LOW, df.tune_new);
+                retval = UiWriteSettingEEPROM_UInt32(EEPROM_FREQ_HIGH,EEPROM_FREQ_LOW, tune_own);
             }
         }
         else
@@ -1720,20 +1761,35 @@ uint16_t UiConfiguration_SaveEepromValues(void)
         }
 
         // Save stored band/mode/frequency memory from RAM
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        // recall-keyed-12: a channel's split TX frequency sits in the other VFO's slot of this band: the VFO's own there
+        const uint16_t own_band = save_own_in && RadioManagement_IsGenericBand(ts.band) == false && ts.cat_band_index == 255
+                ? ts.band->band_mode : MAX_BANDS;
+        const vfo_name_t own_vfo = get_active_vfo() == VFO_A ? VFO_B : VFO_A;
+        VfoReg other_own = vfo[own_vfo].band[own_band < MAX_BANDS ? own_band : 0];
+        other_own.dial_value = save_own.other;
+#define OWN_SLOT(v, i) ((i) == own_band && (v) == own_vfo ? &other_own : &vfo[(v)].band[(i)])
+#else
+#define OWN_SLOT(v, i) (&vfo[(v)].band[(i)])
+#endif
         for(i = 0; retval == HAL_OK && i < MAX_BANDS; i++)      // scan through each band's frequency/mode data
         {
             // UiWriteSettingsBandMode(i,EEPROM_BAND0_MODE,EEPROM_BAND0_FREQ_HIGH,EEPROM_BAND0_FREQ_LOW,  &vfo[VFO_WORK].band[i]);
-            retval = UiWriteSettingsBandMode(i,EEPROM_BAND0_MODE_A,EEPROM_BAND0_FREQ_HIGH_A,EEPROM_BAND0_FREQ_LOW_A, &vfo[VFO_A].band[i]);
+            retval = UiWriteSettingsBandMode(i,EEPROM_BAND0_MODE_A,EEPROM_BAND0_FREQ_HIGH_A,EEPROM_BAND0_FREQ_LOW_A, OWN_SLOT(VFO_A, i));
             if (retval == HAL_OK)
             {
-                UiWriteSettingsBandMode(i,EEPROM_BAND0_MODE_B,EEPROM_BAND0_FREQ_HIGH_B,EEPROM_BAND0_FREQ_LOW_B, &vfo[VFO_B].band[i]);
+                UiWriteSettingsBandMode(i,EEPROM_BAND0_MODE_B,EEPROM_BAND0_FREQ_HIGH_B,EEPROM_BAND0_FREQ_LOW_B, OWN_SLOT(VFO_B, i));
             }
         }
+#undef OWN_SLOT
 
         if (retval == HAL_OK)
         {
             retval = UiConfiguration_WriteConfigEntries();
         }
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        save_own_in = false;
+#endif
 
 
         if (retval == HAL_OK)

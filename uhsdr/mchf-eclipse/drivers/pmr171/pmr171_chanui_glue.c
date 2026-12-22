@@ -286,7 +286,23 @@ int Pmr171ChanUi_Scanning(void) { return cui_ready && cui.scanning; }
 /* recall-keyed-8: the PTT handler holds every key-up while a scan runs or a request waits for its apply (CAT 0x42's
  * too): the key-up goes out after the next Tick's apply_named, on one channel in full or on none, never a mix */
 /* review-260f 2: a channel's settings in effect, or a request waiting: the autosave waits */
-int Pmr171ChanUi_Named(void) { return cui_ready && (cui.on != CHANUI_ON_NONE || want.set); }
+/* recall-keyed-12 (review-260g 1, 2): the one helper of the autosave and the power-off save (ui_configuration.c). A
+ * channel applied: the VFO's own taken before its recall (vfo_snap), all five. No channel, a scan from the VFO running or
+ * its stop not yet applied (own_kept): the snapshot taken at the scan start for frequency and mode, the only two a scan
+ * moves; split, tones and power live. Else 0: the live values are the VFO's own (a request waiting changes none yet) */
+int Pmr171ChanUi_SaveOwn(struct pmr171_own *o)
+{
+    if (!cui_ready || (cui.on == CHANUI_ON_NONE && !own_kept)) return 0;
+    const bool named = cui.on != CHANUI_ON_NONE;
+    o->rx = vfo_own.rx;
+    o->dmod = vfo_own.dmod;
+    o->split = named ? vfo_own.split : is_splitmode();
+    o->other = named ? vfo_own.other : other_vfo()->dial_value;
+    o->gen = named ? vfo_own.gen : (uint32_t)ts.fm_subaudible_tone_gen_select;
+    o->det = named ? vfo_own.det : (uint32_t)ts.fm_subaudible_tone_det_select;
+    o->power = named ? vfo_own.power : (uint8_t)ts.power_level;
+    return 1;
+}
 
 int Pmr171ChanUi_KeyUpWait(void) { return cui_ready && (cui.scanning || want.set || cat_mode_req != 0xFFu); }
 
@@ -466,7 +482,7 @@ static void apply_named(void)
         if (!named && !own_kept) vfo_snap();
         recall_body(ch);
     } else {
-        if (how == W_RESTORE && named) {
+        if (how == W_RESTORE && (named || own_kept)) {   /* review-260g 1: a scan from the VFO moved them */
             set_mode(vfo_own.dmod, vfo_own.cw_lsb);
             set_filter_path(vfo_own.filter);
             df.tune_new = vfo_own.rx;
@@ -499,7 +515,7 @@ void Pmr171ChanUi_PowerOff(void)
     /* review-260f 4: a move or band key not yet taken (HERE) is the last writer: its frequency stays, saved under the
      * band the band key set; RESTORE would put the VFO's frequency under that band */
     const bool here = want.set && want.how == W_HERE;
-    if (cui.on == CHANUI_ON_NONE && !here) return;
+    if (cui.on == CHANUI_ON_NONE && !here && !own_kept) return;   /* review-260g 1: a scan from the VFO: its own back */
     if (!here) want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE);
     apply_named();
 }

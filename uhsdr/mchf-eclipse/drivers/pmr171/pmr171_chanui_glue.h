@@ -26,7 +26,10 @@ void Pmr171ChanUi_Turn(int32_t detents);
 int  Pmr171ChanUi_OwnsKeys(void);
 int  Pmr171ChanUi_ListUp(void);     /* the channels list is up: only its keys act */
 int  Pmr171ChanUi_Scanning(void);   /* a scan runs: every key and the knob stop or skip it */
-int  Pmr171ChanUi_Named(void);       /* review-260f 2: a channel applied or a request waiting: the autosave waits */
+/* recall-keyed-12 (review-260g 1, 2): what the autosave and the power-off save store as the VFO's in place of the live
+ * frequency, mode, split, tones and power, while a channel is applied or a scan from the VFO runs */
+struct pmr171_own { uint32_t rx, other, gen, det; uint8_t dmod, split, power; };
+int  Pmr171ChanUi_SaveOwn(struct pmr171_own *o);   /* 1: o filled, the saves store it; 0: the live values are the VFO's */
 int  Pmr171ChanUi_KeyUpWait(void);   /* recall-keyed-8: a scan, or a request waiting for its apply: the key-up waits */
 #define PMR171_CHANUI_ALL 0xFFFFu    /* Pmr171ChanUi_ChanTouched: every channel (a region's set) */
 void Pmr171ChanUi_ChanTouched(uint16_t idx);   /* a channel written or deleted over USB */
