@@ -20,7 +20,7 @@ The demo radio lives in the page (`demo.js`) and answers the way the protocol sa
 The demo refuses to transmit outside 1.8 to 54 MHz, 144 to 148 MHz and 420 to 450 MHz. Those ranges are made up for the demo; the real radio's limits come from its filters and PA.
 
 ## CW and the Koch trainer
-The CW view shows the decoder's text as it arrives. Type in the box and press **Send**, or use a message button (CQ, Report, Locator, 73); set your callsign, grid, the next serial number and the speed under **CW settings**. Sending needs control, as transmit does. The page keeps the queue and hands the radio a word at a time, so **Clear queue** stops a long send after the word the radio has. The demo radio sends the text back as its decoder would, at the speed you set.
+The CW view shows the decoder's text as it arrives. Type in the box and press **Send**, or press one of the radio's eight A-CALL presets, which queues its text at once; set your callsign, grid, the next serial number and the speed under **Keyer**. Sending needs control, as transmit does. The page keeps the queue and hands the radio a word at a time, so **Clear queue** stops a long send after the word the radio has. The demo radio sends the text back as its decoder would, at the speed you set.
 
 The Koch trainer needs no radio. Pick a lesson, press **Play lesson**, type what you hear and press **Grade**. At 90% the next lesson adds a character. Your settings and grades stay in this browser.
 

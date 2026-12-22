@@ -11,9 +11,9 @@ today's sections kept with their ids, CSS in a block of its own (the `dash-cw-pi
     tabs CW and Koch practice, a state line, the panes, an audio waterfall 0-3000 Hz. The CW tab: decoded text with
     the send line and queue on the left; Presets and Keyer on the right (the old "CW settings" fold is now the Keyer
     box, same inputs and ids). Koch practice is the second tab, today's trainer unchanged.
-  - Presets now fill the send line and never send (the brief); before, a press queued the slot for the keyer.
-    `{NR}` fills in the serial; Next serial moves on only when a line a preset filled is sent (`pmrCwSent`, called
-    from app.js's Send). The preset buttons, the slot read and the decoded text moved from `app.js` to `cw-ui.js`.
+  - Presets: a press queues the slot's text for the keyer at once, as on master (changed back in the second round,
+    #282: the "fill only" idea was the brief's, not the owner's or the design's). Buttons need control, as before.
+    The preset buttons, the slot read and the decoded text moved from `app.js` to `cw-ui.js`.
   - The Keyer line sets the radio's keyer speed (TEXT_STATE wpm, asked at connect) beside the page's pacing speed,
     and says which Speed to set when they differ. The state line says what the radio doesn't send (SNR, decoder speed).
   - Pictures (`#digital/pictures`, unchanged): radio line, tabs SSTV and Weather fax, the waterfall; each pane in three
@@ -22,8 +22,8 @@ today's sections kept with their ids, CSS in a block of its own (the `dash-cw-pi
     "This app can’t send weather fax yet."). With no radio connected, one line says so in place of the panes.
   - `dash-line.js`: the radio line and waterfall shared by the two (the same code as `text-ui.js` on job 8's branch).
 - `198463c4`: tests `web/test/cw-dash.test.js` (7) and `web/test/pictures-dash.test.js` (3), against the demo radio:
-  tabs and their memory; CW text at the foot and the radio's queue in the state line; presets fill after what's
-  there, cut at 200, the demo's keyer gets nothing; Next serial; the keyer's speed and the mismatch; the Koch tab's
+  tabs and their memory; CW text at the foot and the radio's queue in the state line; a preset press queues its text
+  for the demo's keyer, refused without control; Next serial moves on at a press with {NR}; the keyer's speed and the mismatch; the Koch tab's
   speed, spacing and sidetone; SSTV send from the demo (fitted, armed, 240 rows), the picture coming in, the gallery
   entry with its picture; the page holds every id once, in order.
 - Found by the tests: a preset with `{CALL}` twice said "Set your callsign and callsign" (cw.js `expand` lists each
@@ -49,8 +49,10 @@ public source here: not checked.
 - The waterfall has no marks: the radio's CW pitch is its own setting and the app doesn't read it here.
 
 ## Not done, or out of date
-- `web/README.md` and `docs/manual/08-the-app.md` still describe CW presets as sending at a press and the old page.
-- `tools/web-smoke.js` was not checked for selectors this change moved (jobs 6 and 7 changed it for theirs).
+- Second round: `web/README.md` now says presets queue at a press and names the Keyer box; `docs/manual/08-the-app.md`
+  needs no change. Every id `tools/web-smoke.js` uses is in `web/index.html`; its CW step (send box, `cw-form`, `cw-rx`) is
+  unchanged. `tools/layout-check.js` takes its views from `PmrNav.VIEWS`, which holds `operate/cw` and `digital/pictures`.
+  Not run: the smoke and layout checks (browser runs; a merge check may be running).
 - A rule slip: one empty heredoc was run on the command line (no file changed).
 
 ## Next

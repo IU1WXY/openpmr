@@ -1,9 +1,8 @@
 /* The CW dashboard (docs/app-dashboard.md § 4, "CW"): a radio line, two tabs (CW, and Koch practice), a state line,
  * the panes and an audio waterfall from 0 to 3000 Hz (dash-line.js). The CW tab holds the decoded text and the send
  * queue (app.js keeps the queue and its pacing) beside the presets and the keyer. The presets are the radio's eight
- * A-CALL slots (cw.js readSlots): a press reads the slot again, fills in {CALL}, {GRID}, {UTC} and {NR}, and puts the
- * text in the send line after what's there. Nothing sends until Send; Next serial moves on only once a line a preset
- * filled with it is sent. The keyer line sets the radio's keyer speed (TEXT_STATE's wpm, docs/protocol.md) beside the
+ * A-CALL slots (cw.js readSlots): a press reads the slot again, fills in {CALL}, {GRID}, {UTC} and {NR}, and queues
+ * the text for the radio's keyer at once, as before (app.js's pmrCwQueue); Next serial moves on when {NR} went in. The keyer line sets the radio's keyer speed (TEXT_STATE's wpm, docs/protocol.md) beside the
  * page's. Page only: no decoder or protocol change. Hooks into app.js's pmrViews. */
 (function () {
   'use strict';
@@ -11,7 +10,7 @@
   const $ = id => document.getElementById(id);
   const TAB_KEY = 'pmr.cw.tab', TABS = [['cw', 'CW'], ['koch', 'Koch practice']];
   const line = window.PmrDashLine('cwd');
-  let session = null, tab = 'cw', radio = null, slots = null, nrPending = false;
+  let session = null, tab = 'cw', radio = null, slots = null;
   const connected = () => !!(session && session.connected);
   const say = t => { $('cw-why').textContent = t; };
   const num = id => +$(id).value || 0;
@@ -65,7 +64,7 @@
     e.scrollTop = e.scrollHeight;
   }
 
-  // --- the presets: a press fills the send line, nothing sends ---------------------------------------------------
+  // --- the presets: a press queues the slot's text for the keyer ----------------------------------------------------
   const buttons = [];
   for (let n = 0; n < Cw.SLOTS; n++) {
     const b = document.createElement('button');
@@ -73,12 +72,15 @@
     b.onclick = () => fill(n);
     buttons.push(b); $('cw-presets').append(b);
   }
+  // queueing transmits: as before, a press needs control and a radio that takes text
+  const canSend = () => !!(session && session.connected && session.access === O.Access.CONTROL && session.has(O.Cap.TEXT_SEND));
   function drawSlots() {
+    const can = canSend();
     buttons.forEach((b, n) => {
       const s = slots && slots[n];
       b.textContent = (n + 1) + (s && s.text ? ': ' + s.text : ': empty');
-      b.title = s && s.text ? 'Fills the send line with: ' + s.text : 'Empty: set it under Edit or on the radio’s A-CALL screen.';
-      b.disabled = !(s && s.text);
+      b.title = s && s.text ? 'Queues for the keyer: ' + s.text : 'Empty: set it under Edit or on the radio’s A-CALL screen.';
+      b.disabled = !can || !(s && s.text);
     });
   }
   async function readSlots() {
@@ -95,22 +97,18 @@
     if (!p.text) { say('Slot ' + (n + 1) + ' is empty.'); readSlots(); return false; }
     const r = Cw.expand(p.text, { call: $('cw-call').value.trim().toUpperCase(), grid: $('cw-grid').value.trim(), utcMin: Cw.utcMin(new Date()), serial: num('cw-nr') || 1 });
     if (r.missing.length) { say('Set your ' + [...new Set(r.missing)].join(' and ') + ' under Keyer first: the preset puts it in.'); return false; }
-    const i = $('cw-text'), was = i.value || '', max = i.maxLength > 0 ? i.maxLength : 200;
-    i.value = ((was && !/\s$/.test(was) ? was + ' ' : was) + r.text).slice(0, max);
-    if (r.usedNr) nrPending = true;
-    say('In the send line: ' + r.text + '. Nothing goes out until Send.');
-    if (i.focus && !i.disabled) i.focus();
+    if (!window.pmrCwQueue || !window.pmrCwQueue(r.text)) return false;   // it says why in the line below the send box
+    if (r.usedNr) {
+      const e = $('cw-nr');
+      e.value = String(Math.min(9999, (num('cw-nr') || 1) + 1));
+      if (typeof Event === 'function' && e.dispatchEvent) e.dispatchEvent(new Event('change'));   // app.js keeps it
+    }
+    say('Queued: ' + r.text);
     return true;
   }
-  // app.js calls these: after a line is queued, and after a slot is saved
-  window.pmrCwSent = () => {
-    if (!nrPending) return;
-    nrPending = false;
-    const e = $('cw-nr');
-    e.value = String(Math.min(9999, (num('cw-nr') || 1) + 1));
-    if (typeof Event === 'function' && e.dispatchEvent) e.dispatchEvent(new Event('change'));   // app.js keeps it
-  };
+  // app.js calls these: after a slot is saved, and when control or the radio's abilities change
   window.pmrCwSlots = readSlots;
+  window.pmrCwDraw = drawSlots;
 
   for (const id of ['cw-wpm', 'cw-eff', 'cw-tone']) { const e = $(id); if (e.addEventListener) e.addEventListener('change', drawState); }
 
@@ -118,7 +116,7 @@
   window.pmrViews = Object.assign({}, views, {
     connected(s) {
       if (views.connected) views.connected(s);
-      session = s; radio = null; slots = null; nrPending = false;
+      session = s; radio = null; slots = null;
       line.connected(s);
       s.on('text', f => { if (session === s) text(f); })
         .on('textstate', f => { if (session === s && f.target === 1) { radio = f; drawState(); } });

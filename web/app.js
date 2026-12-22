@@ -758,6 +758,7 @@
     const on = control() && session.has(O.Cap.TEXT_SEND);
     $('cw-send').disabled = !on;
     $('cw-slot-save').disabled = !(session && session.has(O.Cap.TEXT_SEND));
+    if (window.pmrCwDraw) window.pmrCwDraw();
   }
   function cwShowQueue() {
     const now = performance.now();
@@ -792,7 +793,7 @@
   $('cw-form').addEventListener('submit', e => {
     e.preventDefault();
     const t = $('cw-text').value;
-    if (t.trim() && cwQueue(t)) { $('cw-text').value = ''; cwSay('Queued for the radio’s keyer.'); if (window.pmrCwSent) window.pmrCwSent(t); }
+    if (t.trim() && cwQueue(t)) { $('cw-text').value = ''; cwSay('Queued for the radio’s keyer.'); }
   });
   $('cw-clear').addEventListener('click', () => {
     const n = cwSender.clear(), cancel = control() && session.has(O.Cap.TEXT_STATE);
@@ -800,7 +801,7 @@
     cwShowQueue();
     cwSay(cancel ? 'Cleared, and the radio stopped sending.' : n ? 'Cleared. The radio finishes the word it has.' : 'Nothing was queued.');
   });
-  // The presets (A-CALL's slots) are cw-ui.js's: a press fills the send line; pmrCwSlots reads them again
+  // The presets (A-CALL's slots) are cw-ui.js's: a press queues the text through pmrCwQueue; pmrCwSlots reads them again, pmrCwDraw redraws them
   $('cw-slot-save').addEventListener('click', async () => {
     const n = +$('cw-slot').value;
     try { const t = await Cw.writeSlot(session, O.T, n, $('cw-slot-text').value); cwSay('Slot ' + (n + 1) + ' saved on the radio: ' + (t || 'empty') + '.'); }

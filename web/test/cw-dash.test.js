@@ -1,8 +1,8 @@
 'use strict';
 // The CW dashboard (web/cw-ui.js with web/dash-line.js, docs/app-dashboard.md § 4) in a stand-in page against the demo
-// radio: the tabs, the decoded text and the radio's send queue, the presets filling the send line and never sending,
-// Next serial moving on only once a filled line is sent, the keyer's speed beside the page's, and the Koch tab.
-// No radio, no browser. app.js isn't loaded: the test calls its two hooks (pmrCwSent, pmrCwSlots) as app.js does.
+// radio: the tabs, the decoded text and the radio's send queue, the presets queueing their text for the keyer at once,
+// Next serial moving on when a preset's {NR} went in, the keyer's speed beside the page's, and the Koch tab.
+// No radio, no browser. app.js isn't loaded: the test stands in for its hooks (pmrCwQueue, pmrCwSlots) as app.js does.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -43,6 +43,11 @@ function page(store = {}) {
   for (const f of ['dash-line.js', 'cw-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);
   return { $, window, store };
 }
+// app.js's pmrCwQueue, as far as the presets need it: control and text first, then the radio's keyer gets the text
+function queueVia(p) {
+  p.queued = [];
+  p.window.pmrCwQueue = t => { if (!p.s.access || p.s.access !== O.Access.CONTROL) return false; p.queued.push(t); return p.s.textSend(t, 1); };
+}
 const names = e => e.children.map(b => b._t);
 const change = (p, id, v) => { p.$(id).value = v; p.$(id).dispatchEvent({ type: 'change' }); };
 
@@ -54,6 +59,7 @@ async function start(store) {
   await s.setState({ mode: 3, rx_hz: 7030000, tx_hz: 7030000 }); await flush();
   await s.subscribe(O.Stream.TEXT, 1, 0); await flush();   // as app.js does
   const p = page(store);
+  queueVia(p);
   p.window.pmrViews.connected(s); await settle();
   const run = async ms => { for (let i = 0; i < ms / 10; i++) { clock.t += 10; radio.tick(clock.t); } await settle(); };
   return Object.assign(p, { radio, s, clock, run });
@@ -87,41 +93,53 @@ test('CW text and the send queue: the decoder\'s text lands at the foot; the sta
   assert.equal(p.$('cw-rx').textContent, was, 'closing keeps the text');
 });
 
-test('presets: the radio\'s A-CALL slots; a press fills the send line after what\'s there and never sends', async () => {
+test('presets: the radio\'s A-CALL slots; a press queues the text for the keyer at once, as before', async () => {
   const p = await start();
   const b = p.$('cw-presets').children;
   assert.equal(b.length, 8);
   assert.equal(b[0].textContent, '1: CQ CQ DE {CALL} {CALL} K', 'the demo\'s slot 1');
   assert.deepEqual(b.slice(1).map(x => [x.textContent, x.disabled]), [2, 3, 4, 5, 6, 7, 8].map(n => [n + ': empty', true]));
+  assert.equal(b[0].disabled, false, 'with control and a slot text, a press is allowed');
   assert.equal(await p.window.pmrCw.fill(0), false, 'no call yet');
   assert.match(p.$('cw-why').textContent, /^Set your callsign under Keyer first/);
-  assert.equal(p.$('cw-text').value, '');
+  assert.deepEqual(p.queued, []);
   p.$('cw-call').value = 'x1demo';
   p.$('cw-text').value = 'TU';
   assert.equal(await p.window.pmrCw.fill(0), true);
-  assert.equal(p.$('cw-text').value, 'TU CQ CQ DE X1DEMO X1DEMO K', 'after what was there, with a space');
-  assert.match(p.$('cw-why').textContent, /Nothing goes out until Send/);
-  await p.run(3000);
-  assert.equal(p.radio.cwq, '', 'nothing went to the radio\'s keyer');
-  assert.equal(p.$('cw-rx').textContent, '', 'and nothing was keyed');
-  p.$('cw-text').value = 'X'.repeat(190);
-  await p.window.pmrCw.fill(0);
-  assert.equal(p.$('cw-text').value.length, 200, 'cut at the send line\'s length');
+  assert.deepEqual(p.queued, ['CQ CQ DE X1DEMO X1DEMO K'], 'queued as it stands, at once');
+  assert.equal(p.$('cw-text').value, 'TU', 'the send line is left alone');
+  assert.equal(p.$('cw-why').textContent, 'Queued: CQ CQ DE X1DEMO X1DEMO K');
+  await p.run(30000);
+  assert.match(p.$('cw-rx').textContent, /CQ CQ DE X1DEMO X1DEMO K/, 'the radio\'s keyer sent it');
 });
 
-test('Next serial moves on only once a line a preset filled with {NR} is sent', async () => {
+test('presets: the queue says no (no control, no text): nothing queued, the serial stays; buttons follow control', async () => {
+  const p = await start();
+  await Cw.writeSlot(p.s, O.T, 1, 'NR {NR}'); await p.window.pmrCwSlots(); await settle();
+  p.window.pmrCwQueue = () => { p.$('cw-why').textContent = 'Ask for control first: sending CW transmits.'; return false; };
+  assert.equal(await p.window.pmrCw.fill(1), false);
+  assert.equal(p.$('cw-nr').value, '1', 'a refused press leaves the serial');
+  assert.match(p.$('cw-why').textContent, /^Ask for control first/);
+  p.s.access = O.Access.VIEW;   // control lost: app.js's cwEnable calls pmrCwDraw
+  p.window.pmrCwDraw();
+  assert.ok(p.$('cw-presets').children.every(x => x.disabled), 'no control: every preset is off');
+});
+
+test('Next serial moves on as a preset with {NR} is queued', async () => {
   const p = await start();
   let saved = 0;
   p.$('cw-nr').addEventListener('change', () => { saved++; });   // app.js keeps it on change
   await Cw.writeSlot(p.s, O.T, 1, 'NR {NR}'); await p.window.pmrCwSlots(); await settle();
   assert.equal(p.$('cw-presets').children[1].textContent, '2: NR {NR}', 'read again after a save');
   assert.equal(await p.window.pmrCw.fill(1), true);
-  assert.equal(p.$('cw-text').value, 'NR 001');
-  assert.equal(p.$('cw-nr').value, '1', 'filling uses the serial, it doesn\'t move it');
-  p.window.pmrCwSent('NR 001');
+  assert.deepEqual(p.queued, ['NR 001']);
   assert.equal(p.$('cw-nr').value, '2'); assert.equal(saved, 1);
-  p.window.pmrCwSent('TU');
-  assert.equal(p.$('cw-nr').value, '2', 'a line with no preset serial leaves it');
+  assert.equal(await p.window.pmrCw.fill(1), true);
+  assert.deepEqual(p.queued, ['NR 001', 'NR 002']);
+  assert.equal(p.$('cw-nr').value, '3');
+  await Cw.writeSlot(p.s, O.T, 2, 'TU'); await p.window.pmrCwSlots(); await settle();
+  assert.equal(await p.window.pmrCw.fill(2), true);
+  assert.equal(p.$('cw-nr').value, '3', 'a line with no serial leaves it');
 });
 
 test('the keyer: the radio\'s speed beside the page\'s, and what to set when they differ', async () => {
@@ -143,7 +161,7 @@ test('the Koch tab: runs with no radio, at the page\'s speed, spacing and sideto
   assert.equal(p.$('cwd-state').textContent, 'Koch practice runs in this browser, no radio needed. It plays at 18 wpm, spaced to 10, sidetone 650 Hz: set them under Keyer on the CW tab.');
 });
 
-test('the page: the CW view holds the dashboard with today\'s ids, the presets\' text says they only fill', () => {
+test('the page: the CW view holds the dashboard with today\'s ids, the presets\' text says a press queues', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const view = html.slice(html.indexOf('<div class="view" data-view="operate/cw"'), html.indexOf('<div class="view" data-view="operate/spots"'));
   let at = -1;
@@ -153,6 +171,6 @@ test('the page: the CW view holds the dashboard with today\'s ids, the presets\'
     assert.ok(i > at, id + ' in order in the CW view'); at = i;
     assert.equal(html.split('id="' + id + '"').length, 2, id + ' once');
   }
-  assert.match(view, /A press fills the send line; nothing goes out until Send\./);
+  assert.match(view, /A press queues its text for the radio’s keyer, like Send/);
   assert.ok(html.indexOf('src="app.js"') < html.indexOf('src="dash-line.js"') && html.indexOf('src="dash-line.js"') < html.indexOf('src="cw-ui.js"'));
 });
