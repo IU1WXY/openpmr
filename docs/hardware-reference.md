@@ -42,7 +42,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   settings), sector 15 an older copy in the same format (`docs/reports/calib-format.md`).
   A stick update erases sector 1 up to the sector holding the file's last byte, never sector 0:
   a 1.37 MB stock file erases 1-11, a file over 1,703,936 bytes reaches 14-15
-  (`docs/reports/usb-update.md`). Our image stays in 1-9 (`tools/make-update.py`).
+  (`docs/reports/usb-update.md`). Our image stays in 1-9 up to the combined-store release; from layout 11 it may use 1-11 (`tools/make-update.py`, `docs/flash-design.md` §4).
   Sectors 12-13 (`0x08180000`) are our channel store, sector 14's channels copied in at the first boot (`docs/reports/channels-store.md`).
   Layout rule: a sector header with our magic and a good CRC is never erased or imported over, whatever its layout, model or sizes. A store of another layout opens read only and refuses saves until a migration for it exists; each layout change ships one, with a host test that keeps every channel. The stock import runs only when neither sector holds our magic (`docs/reports/chanstore-fix.md`).
   Nothing is linked in bank 2 (sectors 8-15): a program or erase there holds up the main loop (display, knobs, CAT, key-up), not code fetches; interrupts run on from bank 1. Bank 2 is not cacheable (MPU region 2).

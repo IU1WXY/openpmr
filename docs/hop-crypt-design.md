@@ -41,7 +41,7 @@ Both licences fit a GPLv3 fork and the web app. **Pick: ChaCha20-Poly1305.** The
 - Key id: the first 2 bytes of the `id` output, shown as 4 hex digits (`3F2A`). Operators compare it to know they hold the same key; it goes clear in each header so a receiver picks its slot. Two keys share an id once in 65 536: data then fails its tag, voice plays noise.
 - Four slots, each a net name, a key id and the 32-byte master. The passphrase is never stored.
 - On the radio: Keys, a slot, the passphrase by T9 (`firmware/t9`; its word list makes five random words quick), the net name; the radio derives and shows the key id. From the apps: the app derives the master and sends it in KEY_SET over USB, paired Bluetooth or a sealed LAN session, never an open LAN link. The radio never sends a key back.
-- Kept in the config store, flash sectors 10-11, as a record of its own. Never the serial EEPROM, never sectors 0, 14 or 15. The backup the restore tools write holds no keys, so a restore clears them.
+- Kept in the combined store, flash sectors 12-13 (CHS2, `docs/flash-design.md` §3), as a record of its own; builds before it kept them in the config store, sectors 10-11. Never the serial EEPROM, never sectors 0, 14 or 15. The backup the restore tools write holds no keys, so a restore clears them.
 
 ### Nonces
 - The 96-bit nonce is a 64-bit session from the H743's true random number generator (datasheet; it has seed and clock fault flags) plus a 32-bit counter.
