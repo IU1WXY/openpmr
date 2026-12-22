@@ -40,3 +40,8 @@ No TX, no TUNE. It needs at least one stored match on the radio (from an earlier
 2. Case (a): `TUNER_MEM_CLEAR` one stored slot; read `TUNER_MEM` (slot empty) and `pmr171_store_state[1]` (low half 0, count up by 3 or fewer per changed slot). Power off over CAT (`0x0C`, `pmr171_cat_glue.c:546-552`), power on (the power key: who presses it, not known). Read `TUNER_MEM`: expect the slot still empty and the others as in step 1.
 3. Case (b): clear a second stored slot; within 2 s cut the power. On the battery this needs the owner (pull the battery) or an SWD reset as a stand-in for the MCU; whether an SWD reset keeps the radio's power latch on is not known. Power on; expect the slot empty.
 4. Pass: each row's file holds the before and after lists and store state; any slot that comes back holding its old match fails the row.
+
+## Since then (22 Dec 2026)
+Checked in batch 4 (b91f7189c), 22 Dec. This report is as written on 21 Dec.
+- Finding 4.1 (a failed write is lost) is fixed by #231 (tuner-write-retry, merged; commit 3ff1ba3f4): `pmr171_tuner_glue.c` `write_changed` counts failed writes and `save_after` retries them in receive, 4 tries 5 s apart, then shows one note.
+- #115 (tuner memory commands, "open" in section 5) merged on 21 Dec, so step 1 no longer needs the `origin/tuner-link-mem` branch.
