@@ -148,7 +148,7 @@ No TX-side pin is driven, and the only one set up is PD4, as the encoder's input
 | PG9 | in up | 0802f81c | - | MENU key or the encoder push, own pin, low = pressed (code 10) | read in the scan 0x0806dcfc; F9 and ENTER send code 10 (keys) | one | differs |
 | PG10 | in-irq-fall up | 0802f830 | - | key input on EXTI line 10 (PTT, dit or dah candidate); shares the line with PA10 | its EXTI callback branch tests the demodulator mode, as UHSDR's paddle/PTT handler does | one | differs |
 | PG11 | out-pp | 0808f176 | - | SCT3258 data strobe, pulsed low once per byte both ways | dmr-1 | medium-high | differs (OVI40: BUTTON_G4) |
-| PG12 | out-pp up; af-pp AF5 | 0802f80a 08030372 | - | SPI6_MISO, or an output: both set up | `__FILE__` spi.c; clock SPI6; OVI40 HAL_SPI_Init | two | same |
+| PG12 | out-pp up; af-pp AF5 | 0802f80a 08030372 | - | an output (the fan); the SPI6 set-up never runs, no SPI6 init (stock-376-rows-15-20-44-56 § 6, V3.7.6 static) | `__FILE__` spi.c; clock SPI6; OVI40 HAL_SPI_Init | two | same |
 | PG13 | af-pp AF5; af-pp AF11 | 08030372 08065836 | - | Ethernet RMII TXD0; SPI6_SCK also set up | `__FILE__` spi.c; clock SPI6; OVI40 HAL_SPI_Init; AF11 with the other RMII pins, one setup function | two | same |
 | PG14 | af-pp AF5; af-pp AF11 | 08030372 08065836 | - | Ethernet RMII TXD1; SPI6_MOSI also set up | `__FILE__` spi.c; clock SPI6; OVI40 HAL_SPI_Init; AF11 with the other RMII pins, one setup function | two | same |
 | PH1 | out-pp up | 0806cbd8 | - | output, use not traced | - | guess | differs (OVI40: BUTTON_S18) |
