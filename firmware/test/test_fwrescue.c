@@ -99,6 +99,10 @@ static void t_text(void)
     /* the pins first, before the clocks; and no TX line named in the writer but through the table's list */
     const char *s = strstr(r, "void fpr_start(const fw_handoff_t *h)\n{\n    rx_pins(h);\n    clocks();\n");
     CHECK(s != NULL && strstr(s, "expander_start") > s);
+    /* the TX lines are held low, by a level nothing else sets (review-400 L3), before the receive chip's lines */
+    CHECK(strstr(r, "static void rx_pins(const fw_handoff_t *h)\n{\n    for (unsigned i = 0; i < h->n_rx_pins && i < FW_HANDOFF_PINS; i++) "
+                    "hold(h->rx_pins[i].port, h->rx_pins[i].pin, 0);\n    for (unsigned i = 0; i < h->n_lo_lines") != NULL);
+    CHECK(strstr(r, "\nstatic void hold(uint8_t p, uint8_t n, int high)\n{") && strstr(r, "\n    out((GPIO_TypeDef *)(GPIOA_BASE + 0x400u * p), n, high);\n}\n"));
     /* review-361-2 M1, L5: only an offered image restarts the count; TX off is said once expander 2 reads back so */
     CHECK(strstr(m, "fwr_left_s(openings, fp_now_ms() - P.offered_ms)") && strstr(m, "P.rescue_wait_ms = ") && !strstr(m, "heard_ms"));
     CHECK(strstr(m, "fpr_tx_off()") && strstr(r, "ex.started == 0xFFu") && strstr(r, "expander_read_inputs(&ex, n, &fpr_ex_pins[n])"));

@@ -1618,7 +1618,7 @@ run-fwprog: build/test_fwprog
 build/test_fwprog: $(FWW) fwwriter/fwprog.c $(OPR) fwwriter/fwwriter.h fwwriter/fwprog.h test/test_fwprog.c | build
 	$(CC) $(CFLAGS) -Ifwwriter $(filter %.c,$^) -o $@
 
-# rxlines (rx-lines): the receive chip's lines at rest from the first step, and in each path that ends in a stop or a wait
+# rxlines (rx-lines): the receive chip's lines at rest from our first step, and in each path that ends in a stop or a wait
 test: run-rxlines
 .PHONY: run-rxlines
 run-rxlines: build/test_rxlines

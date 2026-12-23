@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* rx-lines: the receive chip's select, clock and data at rest from the first step of every start, and in every path that
+/* rx-lines: the receive chip's select, clock and data at rest from our firmware's first step at every start, and in every path that
  * ends in a stop, a wait or the update writer. The glue runs here over a model of its two ports; the paths' order is
  * read from their text, as their register code isn't built here. */
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include "uhsdr_board.h"
 #include "pmr171_full_pins.h"
 #include "rxlines.h"
@@ -15,6 +16,7 @@ static int fails, checks;
 GPIO_TypeDef stub_port[9];
 static unsigned clocks, touched, sel_low, early, order_bad;
 static uint32_t pull[9][16];
+static uint64_t sel_ns;                  /* when the select's level was last written */
 static uint8_t board = 0xFFu;            /* what the start words keep; 0xFF: nothing, so the build's own */
 
 static unsigned mode(unsigned p, unsigned n) { return stub_port[p].MODER >> (2u * n) & 3u; }
@@ -25,12 +27,19 @@ static void look(void)
     if (mode(1, 10) == 1u && !level(1, 10)) sel_low++;
     if ((mode(4, 2) == 1u || mode(4, 6) == 1u) && mode(1, 10) != 1u) order_bad++;
 }
+static uint64_t now_ns(void)
+{
+    struct timespec t;
+    (void)timespec_get(&t, TIME_UTC);
+    return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
+}
 uint8_t Pmr171Fault_Board(uint8_t none) { return board == 0xFFu ? none : board; }
 void stub_clock(unsigned port) { clocks |= 1u << port; touched++; }
 void HAL_GPIO_WritePin(GPIO_TypeDef *p, uint32_t pins, GPIO_PinState s)
 {
     const unsigned n = (unsigned)(p - stub_port);
     if (!(clocks & 1u << n)) early++;
+    if (n == 1u && pins == GPIO_PIN_10) sel_ns = now_ns();
     p->ODR = s ? p->ODR | pins : p->ODR & ~pins;
     touched++;
     look();
@@ -117,6 +126,31 @@ static void t_hold(void)
     }
 }
 
+/* the shortest time from the call to the select's rise, of many: the ports as given, the clock and data on SPI4 */
+static uint64_t rise_ns(uint32_t sel_moder, uint32_t odr)
+{
+    uint64_t best = UINT64_MAX;
+    for (unsigned i = 0; i < 1000u; i++) {
+        reset(0xFFFFFFFFu, odr);
+        stub_port[1].MODER = sel_moder;
+        stub_port[4].MODER = 2u << 4 | 2u << 12;
+        const uint64_t t0 = now_ns();
+        Pmr171RxLines_Hold();
+        if (sel_ns >= t0 && sel_ns - t0 < best) best = sel_ns - t0;
+    }
+    return best;
+}
+/* a word under way (the select driven low) gets its time before the select rises, and only then (review-400 L4). Here
+ * the wait's turns take 1.6 us or more, at one clock a turn and 6 GHz; without it the rise comes in well under 1 us */
+static void t_wait(void)
+{
+    board = 0xFFu;
+    CHECK(WORD_TURNS >= 20u * 480u);         /* 20 us at 480 MHz, were a turn one clock */
+    const uint64_t word = rise_ns(1u << 20, 0), high = rise_ns(1u << 20, 1u << 10), floats = rise_ns(0xFFFFFFFFu, 0);
+    CHECK(word != UINT64_MAX && word >= 1000u);
+    CHECK(high < word / 2u && floats < word / 2u);
+}
+
 static char text[1 << 20];
 static const char *load(const char *path)
 {
@@ -185,6 +219,7 @@ int main(void)
 {
     t_table();
     t_hold();
+    t_wait();
     t_paths();
     printf("rxlines: %d checks, %s (%d failures)\n", checks, fails ? "FAIL" : "ok", fails);
     return fails != 0;
