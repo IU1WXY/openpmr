@@ -1034,7 +1034,7 @@ static void rs_scene(const char *s)
         return;
     }
     sim_store_closed = strcmp(s, "rsopen") != 0;
-    Pmr171UiKeys_Event(true, KEY_MENU);   /* the apps grid, tile 8 (Settings), System, its second row */
+    Pmr171UiKeys_Event(false, KEY_MENU);   /* the apps grid, tile 8 (Settings), System, its second row */
     steps(50);
     Pmr171UiApps_Key(UK_TURN, false, 7);
     Pmr171UiApps_Key(UK_ENC, false, 0);
