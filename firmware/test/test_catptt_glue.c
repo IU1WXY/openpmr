@@ -53,7 +53,8 @@ static txr_reason_t idle_noted;
 /* the radio and the FT-817 driver */
 static int tx_on, tx_off, tx_off_cmd, presses;   /* tx_off_cmd: those that lock VOX too */
 static bool tx_disabled;
-static void Pmr171Ptt_Press(void) { presses++; }
+static void Pmr171Ptt_LinkPress(void) { presses++; }
+#define Pmr171Ptt_Press Pmr171Ptt_LinkPress
 static bool RadioManagement_IsTxDisabled(void) { return tx_disabled; }
 static void RadioManagement_Request_TxOnCat(void) { tx_on++; }
 static void RadioManagement_Request_TxOff(void) { tx_off++; }
@@ -99,7 +100,21 @@ static volatile uint32_t *rx_in_at(void)
 #define CatDriver_CatPttActive           Ft817Cat_CatPttActive
 void Ft817Cat_TxOnCat(void);
 #define RadioManagement_Request_TxOnCat  Ft817Cat_TxOnCat
+#ifndef PMR171_BOARD
+#define PMR171_BOARD                            /* the radio's build: its key-up stops the radio's own sends */
+#define UNBOARD
+#endif
+#ifndef PMR171_CAT
+#define PMR171_CAT
+#define UNCAT
+#endif
 #include FT817DRV
+#ifdef UNBOARD
+#undef PMR171_BOARD
+#endif
+#ifdef UNCAT
+#undef PMR171_CAT
+#endif
 #undef RadioManagement_Request_TxOnCat
 static uint8_t ft817_tag[CAT_BUFFER_SIZE];
 static uint8_t ft817_key_port;
@@ -553,7 +568,11 @@ int main(void)
         (void)ft817_put(CAT_IF_USB, 0);
     ft817_service();
     rts_keyed = true;
+    const int p0 = presses;
     CatDriver_CatEnableTX(true);            /* as the driver's RTS loop keys */
+    CHECK(presses == p0 + 1);               /* it stops what the radio sends, as CAT's own PTT */
+    CatDriver_CatEnableTX(true);
+    CHECK(presses == p0 + 1);               /* held: no second stop */
     ft817_service();
     CHECK(Ft817Cat_CatPttActive() && Ft817Cat_KeyRts() && ft817_ptt_iface == CAT_IF_USB);
     Pmr171Cat_UsbLines(2);

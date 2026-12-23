@@ -23,6 +23,7 @@
 #include "radio_management.h"
 #include "config_storage.h"
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
+#include "pmr171_cwtext_glue.h"
 #include "pmr171_chanui_glue.h"   // review-251b R2: a CAT frequency names no channel
 #endif
 
@@ -48,6 +49,12 @@ static void CatDriver_CatEnableTX(bool enable)
 {
     if (enable)
     {
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        if (cat_driver.cat_ptt_active == false)
+        {
+            Pmr171Ptt_LinkPress(); // fix-368-2: the FT-817 command's PTT, or RTS's, stops any automatic send first, as CAT's own does
+        }
+#endif
         if(RadioManagement_IsTxDisabled() == false)
         {
             RadioManagement_Request_TxOnCat();

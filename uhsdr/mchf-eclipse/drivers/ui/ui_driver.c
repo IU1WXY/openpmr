@@ -3044,6 +3044,7 @@ void Pmr171Cat_ServiceMid(void);   // pmr171_cat_glue.c (parity-fix-2)
 #include "uhsdr_flash.h"   // Pmr171Flash_FreeSlots (pf2-fix)
 #include "pmr171_keys_glue.h"
 #include "pmr171_tuner_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_sat_glue.h"
 #ifdef PMR171_CAT
 #include "pmr171_oproto_glue.h"
@@ -3126,8 +3127,10 @@ static void UiDriver_AutoSave(void)
     }
 }
 #define UI_NOTE_HOLD_MS 1000u
+static const char *ui_note_txt;               // the one shown
 static void UiDriver_ShowTxProtect(const char *txt)
 {
+    ui_note_txt = txt;
     UiDriver_DisplayMessageStart();
     const uint16_t scope_middle_y = sd.Slayout->full.h/2+sd.Slayout->full.y;
     const char *nl = strchr(txt, '\n');   // power-limit: the watt trip's message is two lines
@@ -3146,6 +3149,21 @@ static void UiDriver_ShowTxProtect(const char *txt)
         UiLcdHy28_PrintTextCentered(sd.Slayout->full.x, scope_middle_y-6, sd.Slayout->full.w,txt,Red,Black,0);
     }
     uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_HOLD_MS);
+}
+// a note that stays as long as its cause does (NULL: it ended, the note goes after its hold). Drawn once; another
+// note's hold runs out first
+static void UiDriver_HoldNote(const char *txt)
+{
+    static const char *was;
+    if (txt != NULL && (txt != was || !ui_note.up))
+    {
+        UiDriver_ShowTxProtect(txt);
+    }
+    else if (txt != NULL && txt == ui_note_txt)
+    {
+        uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_HOLD_MS);
+    }
+    was = txt;
 }
 // parity-fix: audio half-transfers seen to stop (ts.sysclock still for 100 ms) and the
 // audio path restarted through the codec's restart and its retry; read by the symbol row
@@ -8471,6 +8489,9 @@ void UiDriver_TaskHandler_MainTasks()
 	Pmr171Dec_Tick();   // NavTex, DSC, Feld Hell: a bounded slice of the audio ring into the decoder, one DECODE out
 #endif
 #ifdef PMR171_BOARD
+	Pmr171PttStop_Tick(HAL_GetTick());   // after the senders: a PTT press that stopped one counts as let go only once it is
+#endif
+#ifdef PMR171_BOARD
 	// PMR-171: the PTT release timer and the TX protection run on SysTick, every 10 ms,
 	// so a stopped audio DMA (ts.sysclock) can't stop them (tx-review finding 2)
 	{
@@ -8504,6 +8525,7 @@ void UiDriver_TaskHandler_MainTasks()
 	        {
 	            UiDriver_DisplayVoltage();
 	        }
+	        UiDriver_HoldNote(Pmr171PttStop_Note());    // the PTT pressed stopped a send and keys nothing: said while it's held
 	        const char *txt = Pmr171TxProtect_Tick(ms); // SWR, PA temperature, battery, TX timer, watchdogs
 	        if (txt != NULL)
 	        {

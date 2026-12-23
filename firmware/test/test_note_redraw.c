@@ -10,7 +10,7 @@ static uint8_t ma_q;
 static const char *drawn = "";
 static int full, colours = 1;
 __attribute__((unused)) static const int *C(void) { return colours ? &colours : NULL; }
-__attribute__((unused)) static void draw(void) { drawn = "app"; full++; }
+static void Pmr171UiApps_Restore(void) { drawn = "app"; full++; }   /* the page and its key line */
 __attribute__((unused)) static void fu_page_draw(void) { drawn = "update"; }
 __attribute__((unused)) static void ma_page_draw(void) { drawn = "model"; }
 __attribute__((unused)) static void banded(int y, int h, void (*f)(void)) { f(); full += y == 0 && h == 240; }

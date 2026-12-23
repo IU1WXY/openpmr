@@ -3,6 +3,7 @@
  *
  *  Licence: GNU GPLv3
  */
+#include <stdlib.h>
 #include <string.h>
 #include "uhsdr_board.h"
 #include "pmr171_oproto_glue.h"
@@ -156,6 +157,11 @@ void Pmr171Cat_CwSet(int c, int32_t v) { (void)c; (void)v; }
 int UiDriver_Pmr171Action(int action) { (void)action; return 0; }
 uint8_t pmr171_gps_clock;
 
+/* ptt-stops-send: no PTT line here, so nothing is stopped or dropped */
+void Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
+_Bool Pmr171PttStop_Taken(void) { return 0; }
+_Bool Pmr171PttStop_Drops(void) { return 0; }
+const char *Pmr171PttStop_Note(void) { return getenv("SIM_PTTSTOP") ? "stopped: let go, then press to talk" : 0; }   /* SIM_PTTSTOP=1: any scene with the note up */
 /* the js8tx scene: a three-frame message from the link, its second frame keyed; js8auto: the same as an automatic reply */
 int sim_js8_tx;
 const char *sim_js8_off;   /* the js8off scene: why the automatic replies stopped */

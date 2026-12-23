@@ -51,6 +51,7 @@
  * break timer are done. */
 static int text_k = -1;
 static bool text_path;
+static bool text_fed;    /* the keyer's element is a button's text's, not the hand's */
 static bool text_tone;   /* DFCW's dash tone is on the DDS */
 #define CW_TEXT_DOWN (text_k > 0)
 #define CW_TEXT_HOLD (text_k >= 0)   /* the send holds TX through its gaps */
@@ -585,6 +586,12 @@ static inline uint8_t CwGen_TranslateToUperCase( uint8_t c )
 
 static void CwGen_CheckPaddleState(void)
 {
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+   if (CwGen_DahRequested() || CwGen_DitRequested())
+   {
+      text_fed = false;
+   }
+#endif
    if (CwGen_DahRequested())
    {
       ps.port_state |= CW_DAH_L;
@@ -633,6 +640,9 @@ static void CwGen_CheckDigiBufferState(void)
     // shift pseudo code further and simulate pressing one of paddles.
     if ( ps.sending_char > 1  )
     {
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+        text_fed = true;
+#endif
         uint32_t t = ps.sending_char % 4;
         if ( t == 3 )
         {
@@ -1089,6 +1099,33 @@ static void CwGen_TestFirstPaddle()
 }
 
 #ifdef PMR171_BOARD
+#ifndef PMR171_RX_ONLY
+/* fix-368-2: a stopped text's TX goes off inside an element or its break time, and the keyer runs in TX only: the rest
+ * would be keyed at the start of the next over, or end it. With interrupts off. The hand's own element stays. */
+static void CwGen_TextGone(void)
+{
+    if (text_path || text_fed)
+    {
+        ps.key_timer   = 0;
+        ps.break_timer = 0;
+        ps.sm_tbl_ptr  = 0;
+        ps.cw_state    = CW_IDLE;
+        ps.cw_char     = 0;
+        ps.port_state &= ~(CW_DIT_L | CW_DAH_L | CW_DIT_PROC | CW_END_PROC);
+    }
+    text_path = text_fed = false;
+}
+
+/* The switch to receive (SwitchTxRx), the output already muted */
+void CwGen_TxOff(void)
+{
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    CwGen_TextGone();
+    __set_PRIMASK(primask);
+}
+#endif
+
 // PMR-171 TX protection: at a trip, nothing queued may key again (pmr171_txprotect_glue.c).
 // From the main loop; the sender runs in the audio interrupt, so with interrupts off.
 void CwGen_AbortSending(void)
@@ -1098,6 +1135,12 @@ void CwGen_AbortSending(void)
     DigiModes_TxBufferReset();
     ps.sending_char = 0;
     ps.port_state &= ~(CW_DIT_L | CW_DAH_L);
+#ifndef PMR171_RX_ONLY
+    if (ts.txrx_mode != TRX_MODE_TX)
+    {
+        CwGen_TextGone();   // TX went off under the text
+    }
+#endif
     __set_PRIMASK(primask);
 }
 

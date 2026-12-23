@@ -10,6 +10,7 @@
 #include "pmr171_vox_glue.h"
 #include "pmr171_gps_glue.h"
 #include "pmr171_oproto_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_fwupdate_glue.h"
 #include "pmr171_nb.h"
 #include "pmr171_lmsnr.h"
@@ -391,7 +392,7 @@ static void radio(struct opctl_radio *r)
 static void run(uint8_t tx)
 {
     if (tx == OPCTL_TX_ON) {
-        Pmr171Ptt_Press();                   /* a link's PTT stops any automatic send first */
+        Pmr171Ptt_LinkPress();               /* a link's PTT stops any automatic send first */
         RadioManagement_Request_TxOn();      /* the TX check again, in RadioManagement_SwitchTxRx */
     } else if (tx == OPCTL_TX_OFF)
         RadioManagement_Request_TxOffCmd();
@@ -1787,7 +1788,7 @@ void Pmr171Oproto_Poll(int connected)
         (void)oproto_pager_pump(&ports[i].chan_pg, &ports[i].link, OP_RESERVE);
 
     Pmr171Koch_Poll();                      /* the Koch sender's next group (no TX) */
-    const bool line = Board_PttDahLinePressed() != 0;
+    const bool line = Board_PttDahLinePressed() != 0 || Pmr171PttStop_Taken();   /* one that stopped a send too */
     if (line && !ptt_line)
         (void)key_in(OPCTL_KEY_PTT, now, false, now);   /* the radio's PTT ends a link's key-up */
     ptt_line = line;

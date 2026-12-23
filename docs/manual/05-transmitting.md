@@ -136,6 +136,14 @@ Don't count on the computer's volume slider, or its mute. The radio offers the c
 
 ## The tune carrier
 
+Press PTT to stop anything the radio is sending by itself: FT8, FT4, JS8, Olivia, APRS, SSTV, CW, RTTY or PSK text, the CW beacon, A-CALL or a KEYER clip. It ends the whole send, also between two frames or calls. That press doesn't transmit, and while you hold it the screen says "stopped: let go, then press to talk". Let go, then press again to talk. A paddle in CW, and PTT from CAT or the app, stop the send and transmit at once. <!-- TX -->
+
+A KISS frame still waiting for a clear channel isn't stopped: your press talks, and the frame goes out afterwards.
+
+PTT stops TUNE, a tune and the SWR sweep the same way: let go, then press again to talk. PTT from a program (CAT, an FT-817 program, or RTS when you turned that on) stops a send too, and then the program is on the air, not you.
+
+In RTTY and PSK, letting go of PTT ends TX. PSK sends its closing tone first.
+
 Hold `.` to send a carrier for tuning. Any key, PTT or 30 seconds ends it, whatever the TX timer is set to. It refuses while a tune or an SWR sweep runs. <!-- TX -->
 
 <!-- source: docs/tester-guide.md -->

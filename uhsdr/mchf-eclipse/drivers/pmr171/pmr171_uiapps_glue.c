@@ -2791,7 +2791,7 @@ void Pmr171UiApps_Redraw(void)
             banded(0, 240, ma_q ? ma_page_draw : fu_page_draw);
     }
     else if (up)
-        draw();
+        Pmr171UiApps_Restore();                 /* the page and its key line */
 }
 bool Pmr171UiApps_Linked(void) { return up && !fu_up && !ma_q && s.view == UA_V_LINKED; }   /* encoder-fix: the knob tunes from it */
 

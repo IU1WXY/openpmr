@@ -48,6 +48,7 @@
 #include "pmr171_expander_glue.h"
 #include "pmr171_swrsweep_glue.h"
 #include "pmr171_tuner_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_txcarrier_glue.h"
 #include "pmr171_cwtext_glue.h"
@@ -664,7 +665,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             .dt_ms = busy ? 0u : dt,
             .busy_ms = busy ? dt : 0u,   /* tune-timestop: the engine's run_ms keeps up with wall_ms */
             .stop_key = stop_req || rly.failed != TUN_RLY_OK || sweep_running() || wall_ms > tn.cfg.time_limit_ms + 3000u,
-            .ptt = ts.ptt_req || CatDriver_CatPttActive() || Board_PttDahLinePressed() || Board_DitLinePressed()
+            .ptt = ts.ptt_req || Pmr171PttStop_Taken() || CatDriver_CatPttActive() || Board_PttDahLinePressed() || Board_DitLinePressed()
                    || other_tx,
             .keyed = keyed,
             .key_refused = key_refused,
