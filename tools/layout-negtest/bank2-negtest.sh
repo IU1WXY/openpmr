@@ -34,6 +34,7 @@ one CODE_B2 "code in bank 2 (sectors 8-9): .bank2_code In_Bank2" "interrupt"
 one SECTOR10 "section .s10 0x08140000-0x0814000f outside" "interrupt"
 one BIG "B free in bank 1 (image ends at 0x080f" "interrupt|bank 2"
 one ISR_CODE "bank-2 code reachable from an interrupt: TIM3_IRQHandler > Helper > Cold" "store|address"
+one ISR_DMA "bank-2 code reachable from an interrupt: SAI_DMARxHalfCplt > Helper > Cold" "store|address"
 one ADDR_CODE "address taken off allow-none.txt: Cold in Hooker" "interrupt|store"
 one ADDR_MOVW "address taken off allow-none.txt: Cold in Builder" "interrupt|store"
 one ADDR_DATA "address taken off allow-none.txt: Cold in .rodata" "interrupt|store"
@@ -52,5 +53,5 @@ writers=$(awk '/^[a-z].*\(/ && !/;[ \t]*$/ { f = $0; sub(/\(.*/, "", f); sub(/.*
 missing=$(for w in $writers; do case "|$list|" in *"|$w|"*) ;; *) echo "$w" ;; esac; done | tr '\n' ' ')
 if [ "$(wc -w <<<"$writers")" -ge 5 ] && [ -z "$missing" ]; then echo "ok CHAN_STORE (the channel manager's $(wc -w <<<"$writers") writers)"
 else echo "FAIL CHAN_STORE: writers found:" $writers "; not in the check: $missing"; fails=$((fails + 1)); fi
-[ $fails -eq 0 ] && echo "bank2 negtest: 19 of 19 ok" || echo "bank2 negtest: $fails of 19 FAILED"
+[ $fails -eq 0 ] && echo "bank2 negtest: 20 of 20 ok" || echo "bank2 negtest: $fails of 20 FAILED"
 exit $((fails > 0))

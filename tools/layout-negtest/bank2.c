@@ -62,6 +62,11 @@ B2T int chanui_tx_off(void) { return (int)sink; }
 #ifdef ISR_READ
 void TIM2_IRQHandler(void) { Reader(); }
 #endif
+#ifdef ISR_DMA   /* the audio's DMA callback, called through a pointer */
+__attribute__((noinline)) static void SAI_DMARxHalfCplt(void) { Helper(); }
+static void (*volatile half)(void) = SAI_DMARxHalfCplt;
+void DMA1_Stream0_IRQHandler(void) { half(); sink++; }
+#endif
 #ifdef ISR_WRITE
 void EXTI0_IRQHandler(void) { Saver(); }
 #endif

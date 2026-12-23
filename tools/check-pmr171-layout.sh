@@ -90,8 +90,9 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 # linker script) and main-loop-only code (.bank2_text, BANK2_CODE in firmware/include/bank2.h):
 # no other code there, at least 64 KB free in bank 1 (0x08020000-0x080fffff), and no bank-2 read,
 # no bank-2 function and no store write (Flash_Erase, Flash_Program, the HAL's erase and program)
-# reachable from an interrupt handler (*_Handler, *_IRQHandler, but Reset_Handler) by direct calls
-# and branches. With no threads, bank 2 is then read and run only in the main loop, and so never
+# reachable from an interrupt handler (*_Handler, *_IRQHandler, but Reset_Handler, and the HAL's DMA
+# callbacks, *_DMA*Cplt and *_DMA*Error, which the DMA handler calls through pointers: the audio
+# interrupt's work hangs from SAI_DMARxCplt and SAI_DMARxHalfCplt) by direct calls and branches. With no threads, bank 2 is then read and run only in the main loop, and so never
 # while the store erases or programs there. A bank-2 function's address may be taken (a code
 # literal, a movw/movt pair into one register, a word in a data section; odd, a Thumb function
 # pointer: an even one is data, such as the end of .bank2_ro that crt's frame_dummy holds) only where
@@ -142,7 +143,7 @@ done < <($OBJDUMP -d --no-show-raw-insn "$elf" | awk -v lo=$B2_LO -v hi=$B2_HI '
   /\t(b[a-z.]*|cbn?z)\t.*<[^>]+>/ { t = $0; sub(/.*</, "", t); sub(/[+>].*/, "", t); if (t != f) e[f] = e[f] " " t }
   END {
     n = 0
-    for (g in fn) if (g ~ /_(IRQ)?Handler(\.|$)/ && g !~ /^Reset_Handler(\.|$)/) { q[n++] = g; seen[g] = 1; via[g] = g }
+    for (g in fn) if (g ~ /(_(IRQ)?Handler|_DMA[A-Za-z]*(Cplt|Error))(\.|$)/ && g !~ /^Reset_Handler(\.|$)/) { q[n++] = g; seen[g] = 1; via[g] = g }
     for (i = 0; i < n; i++) {
       g = q[i]
       if (rd[g]) print "bank-2-read\t" via[g]
