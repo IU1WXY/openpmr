@@ -14,6 +14,12 @@ lock=${MERGE_CHECK_LOCK:-$(git rev-parse --path-format=absolute --git-common-dir
 mkdir -p build
 exec 9>"$lock"
 flock -n 9 || { echo "merge check already running: $(date -u +%H:%MZ)" >&2; exit 1; }
+# No check while a probe or the radio is on USB: a check runs its own branch's tests (tools/on-usb.sh says why).
+. tools/on-usb.sh || { echo "merge check not started: no tools/on-usb.sh" | tee build/merge-check.txt >&2; exit 3; }
+on_usb=$(on_usb)
+if [ -n "$on_usb" ]; then  # the old check's result goes too: the queue runner reads that file
+  echo "merge check not started: on USB:$on_usb; unplug it first" | tee build/merge-check.txt >&2; exit 3
+fi
 # Its builds wait up to 3 h for the build lock (tools/build-uhsdr.sh gives up after 25 min by default).
 export PMR171_BUILD_WAIT=${PMR171_BUILD_WAIT:-10800}
 exec >build/merge-check.txt 2>&1
@@ -63,14 +69,17 @@ lane_panelsim() { hostcheck tools/panelsim/check.py; }  # the fork's sources int
 lane_fw() {  # firmware/build only (firmware/Makefile builds nothing next to its sources)
   # -j: no two targets of check or test write one file (mcq-speed-4); at most 4 jobs, the machine is shared
   local mj; mj=$(nproc 2>/dev/null) || mj=1; [ "$mj" -gt 4 ] && mj=4
-  tools/capped.sh make -s -j"$mj" -O -C firmware check test >build/mc-fw-test.log 2>&1; r=$?; echo "firmware check test rc=$r"; failing $r build/mc-fw-test.log; tm "firmware check test"
+  # then tools/make-twice.sh --lines (seconds): a second make in the folder compiles the same files as the first
+  { tools/capped.sh make -s -j"$mj" -O -C firmware check test && tools/make-twice.sh --lines; } >build/mc-fw-test.log 2>&1; r=$?; echo "firmware check test rc=$r"; failing $r build/mc-fw-test.log; tm "firmware check test"
   tools/capped.sh timeout 600 make -s -C firmware hamlib >build/mc-fw-hamlib.log 2>&1; r=$?; echo "firmware hamlib rc=$r"; failing $r build/mc-fw-hamlib.log; tm "firmware hamlib"
 }
 lane_host() {
   out=$($py -I tools/txtick/check.py 2>&1); echo "txtick check rc=$?: $(echo "$out" | tail -1 | cut -c1-200)"; tm "txtick check"
-  tools/capped.sh python3 -I -m pytest -q -o tmp_path_retention_policy=failed tools/swd >build/mc-swd-tests.log 2>&1; r=$?; echo "swd tests rc=$r"; failing $r build/mc-swd-tests.log; tm "swd tests"
+  tools/capped.sh env PMR171_MERGE_CHECK=1 python3 -I -m pytest -q -o tmp_path_retention_policy=failed tools/swd >build/mc-swd-tests.log 2>&1; r=$?; echo "swd tests rc=$r"; failing $r build/mc-swd-tests.log; tm "swd tests"
+  tools/capped.sh python3 -I -m pytest -q -o tmp_path_retention_policy=failed development/hw-dump >build/mc-hw-dump-tests.log 2>&1; r=$?; echo "hw-dump tests rc=$r"; failing $r build/mc-hw-dump-tests.log; tm "hw-dump tests"
   tools/capped.sh $py -I -m pytest -q -p no:cacheprovider tools/txtick >build/mc-txtick-tests.log 2>&1; r=$?; echo "txtick tests rc=$r"; failing $r build/mc-txtick-tests.log; tm "txtick tests"
   : >build/mc-tool-script-tests.log; r=0; for t in tools/test-*.py; do $py -I "$t" >>build/mc-tool-script-tests.log 2>&1 || r=1; done; echo "tool script tests rc=$r"; failing $r build/mc-tool-script-tests.log; tm "tool script tests"
+  tools/capped.sh $py -I -m pytest -q -p no:cacheprovider -o tmp_path_retention_policy=none tools/js8 >build/mc-js8-tests.log 2>&1; r=$?; echo "js8 word list tests rc=$r"; failing $r build/mc-js8-tests.log; tm "js8 word list tests"
   (cd pmr171 && ../tools/capped.sh $py -m pytest -q -o tmp_path_retention_policy=failed) >build/mc-pmr171-tests.log 2>&1; r=$?; echo "pmr171 tests rc=$r"; failing $r build/mc-pmr171-tests.log; tm "pmr171 tests"
   tools/capped.sh timeout 300 node --test web/test/ >build/mc-web-tests.log 2>&1; r=$?; echo "web tests rc=$r"; failing $r build/mc-web-tests.log; tm "web tests"
   out=$(tools/capped.sh timeout 120 node tools/page-load.js 2>&1); r=$?; echo "web page load rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"; tm "web page load"
@@ -100,7 +109,7 @@ echo "tracked files changed at end $(gcount --porcelain --untracked-files=no) (w
 want="build both ;build firmware-pmr171 ;build firmware-pmr171-boot ;build firmware-pmr171-negtest ;build firmware-pmr171-rx ;\
 pin check on build/;pin check on fw-i40h7-pmr171-rx.elf ;pin check on fw-i40h7.elf ;flash free ;app sizes ;txtick check ;\
 tools/panelsim/check.py ;tools/rfswitch/check.py ;tools/boardio/check.py ;tools/boardchips/check.py ;tools/pinmap/check.py ;\
-swd tests ;txtick tests ;tool script tests ;firmware check test ;firmware hamlib ;pmr171 tests ;web tests ;web page load ;web layout ;\
+swd tests ;hw-dump tests ;txtick tests ;tool script tests ;firmware check test ;firmware hamlib ;pmr171 tests ;web tests ;web page load ;web layout ;\
 app cargo tests ;mockup render ;files changed or untracked at start ;submodules ;lanes rc=;lanes joined ;\
 fx_tx symbols in the rx image ;uhsdr dirty after ;head moved ;tracked files changed at end "
 miss=$(awk -v want="$want" 'BEGIN { n = split(want, w, ";") }

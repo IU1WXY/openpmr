@@ -6,7 +6,7 @@ If you meet something that isn't here, [Report a problem](../README.md#report-a-
 
 ## Transmit and power
 
-1. The radio's own power reading comes from a curve fitted on one radio, where it reads within -5 to +6 % of an outside meter from 1 W up on nine bands (CHANGELOG, `docs/reports/meter-fit.md`). It isn't checked on a second radio yet. Check it against an outside meter: key 3 s each at steps 5, 10, 15 and 25 and send the pairs. Fix: #66 (power in watts from the per-unit table).
+1. The radio's own power reading comes from a curve fitted on one radio, where it reads within -5 to +6 % of an outside meter from 1 W up on nine bands (CHANGELOG, `docs/reports/meter-fit.md`). It isn't checked on a second radio yet. Check it against an outside meter: turn on Low power (Settings › Transmit) if your build has it, so steps 5 and 10 are used as set, then key 3 s each at steps 5, 10, 15 and 25 and send the pairs. Fix: #66 (power in watts from the per-unit table).
 2. Steps 1 to 6 give little or no power on 40, 20 and 17 m, and the power flattens above about step 20. Choose steps by an outside meter. Fix: #214 (steps 1 to 30), #313 (the drive follows the step on board variants A 0 and 1), #66.
 3. Steps 26 to 30 (with #214): a channel saved at one of them comes back at that step, but in FM on every board, and in every mode on every board but A 2, the radio transmits at step 25's power. The main view shows it as "PA H 25 (28)" (step in effect, then the step you set). The channel programmer still shows the stored step, "step 28", with no mark. Keep channels at step 25 or below, or read the main view. Fix: #319 makes the channel programmer show "step 25 (28)" too, if it merges.
 4. FM on 10 m from 28 MHz can put out far more than the step asks: two readings of step 1 gave 14.7 W (a second test radio, 28.500 MHz, 20 Dec 2026, 12.0 V; release notes of test.12) and 21 W (16 Dec 2026; `docs/reports/power-steps-16dec.md`). The new cap lowers it only in part. Check the antenna and supply before a first key-up there. Fix: #318 (FM on 10 m follows the step), if it merges; it hasn't been tried on a radio (issue #15).
@@ -20,7 +20,7 @@ If you meet something that isn't here, [Report a problem](../README.md#report-a-
 ## Tuner and keyed changes
 
 11. The radio's own tuner is off by default, and no relay has moved on a radio yet. Use an external tuner or a band your antenna already matches. Fix: #233, #208, #168 (tuner); #27, #74 (tune in CW).
-12. With #208, short TUNE presses repeated in a row into an SWR between 3 and 10 don't add up to an SWR trip: each press gets its own 2 s hold for the tuner to match. Above SWR 10, or with no SWR reading, a run of short presses does trip (a host test, #324). Don't repeat TUNE into a bad load.
+12. A tune (TUNE held) trips only over an SWR of 10, however often you repeat it: time spent at an SWR of 3 to 10 doesn't add up to a trip. The tune's own time limit and the duty budget still end it. Don't repeat TUNE into a bad load. No fix yet.
 13. A mode change by FT-817 CAT while keyed skips the AM power cap, and a knob turn in channel mode while keyed leaves a half-applied channel and can raise the power. Don't change mode or channel while keyed. Fix: #311, #260, #277.
 14. After a refused key-up the tuner asks again on each tick for up to 1 s (code read, not confirmed). The SWR sweep already stops at its first refusal. Fix: #233 (a refused tune key-up ends the tune), if it merges.
 
@@ -28,7 +28,7 @@ If you meet something that isn't here, [Report a problem](../README.md#report-a-
 
 15. FM and AM channels don't apply their mode on recall, so a channel can come up in the wrong mode. A channel's filter can differ by how you entered it; the cause is not known. Fix: #98, #108 (a receive-only radio check of the fix passed on 22 Dec 2026).
 16. A stale power step can come back after an older build saved the channel: no byte tells that build's write apart, so this is a known gap (`firmware/chanui/chanui.c`, the comment above `ext_read`). No fix yet.
-17. The first start after installing over the stock firmware can fail to set up the settings store: transmit says "TX off: no calibration loaded" and nothing is kept. Turn the radio off and on again. Fix: not known; #6 and #296 touch the store.
+17. Fixed in test.10, after it showed on test.9: the first start after installing over the stock firmware could fail to set up the settings store, so transmit said "TX off: no calibration loaded" and nothing was kept. An install started by power-on and one by USB stick over the stock haven't been tried since. If you see it, turn the radio off and on again and tell me.
 18. A knob turn from the app failed once. Control can end during a key press sent from the app. Two link losses (about 72 s and 184 s into a run) were seen once and not again. The cause is not known. No fix yet.
 19. Hamlib's own PMR-171 driver (model 40001) reads no S-meter, power or SWR. Use the app's rigctld server with Hamlib model 2 instead. Fix: #220, #250; #217 (a patch to Hamlib's driver, a draft).
 
@@ -39,4 +39,4 @@ If you meet something that isn't here, [Report a problem](../README.md#report-a-
 22. Switching to CW can move the dial to 7.030 MHz. One path is found: closing the FT8 tile puts the dial back to where it was before the tile. Not changed; noted on #213.
 23. The Settings app has drawing faults on some screens, the USB audio panel drives nothing, the Freq. calibration row shows but does nothing, and the calibration trims are read only. Fix: #188 hides the row; the rest has no fix yet.
 24. The apps are Linux first (Chromium, Chrome and Edge; Firefox, Safari and phones are untried). "Go back to the stock firmware" in the app refuses every file for now, and the app can't talk to a radio on the stock firmware, so the first install is by USB stick. Fix: #82 (Windows build), #290 (the stock restore).
-25. The About screen says hardware V4.0 on any board. If you opened your radio, send the board's marking. Whether your radio has a GPS or compass module is not known; without one the GPS app says "No GPS data". No fix yet.
+25. The About screen's Board row shows the model and the board variant, A 0 to A 3, not the board's marking, so it won't match what is printed on your board. The V4.0 you may have seen is the stock firmware's About screen. Whether your radio has a GPS or compass module is not known; without one the GPS app says "No GPS data". No fix yet.

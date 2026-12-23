@@ -378,12 +378,20 @@ static void test_errors(void)
 
 /* ---------- the bit stream: both framings through one receiver ---------- */
 
-struct got { int n; size_t len[8]; uint8_t f[8][AX25_FRAME_MAX]; };
+struct got { int n; size_t len[8]; unsigned fl[8]; uint8_t f[8][AX25_FRAME_MAX]; };
 static void on_frame(void *ctx, const uint8_t *p, size_t n)
 {
     struct got *g = ctx;
     if (g->n < 8) { g->len[g->n] = n; memcpy(g->f[g->n], p, n); }
     g->n++;
+}
+
+/* from pk_rx: the frame and its flags */
+static void on_pk(void *ctx, const uint8_t *p, size_t n, unsigned flags)
+{
+    struct got *g = ctx;
+    if (g->n < 8) g->fl[g->n] = flags;
+    on_frame(ctx, p, n);
 }
 
 static uint8_t lv[4][IL2P_TX_BITS(24, 4) / 8 + HDLC_TX_BITS(AX25_FRAME_MAX, 24, 4) / 8 + 64];
@@ -397,7 +405,7 @@ static void feed(const uint8_t *l, size_t nb, int invert, size_t flip, struct pk
         unsigned b = ((l[i >> 3] >> (i & 7u)) & 1u) ^ (unsigned)invert ^ (i == flip);
         int d = b == prev;
         prev = b;
-        pk_rx_bit(r, d, on_frame, g);
+        pk_rx_bit(r, d, on_pk, g);
         if (alone) hdlc_rx_bit(alone, d, on_frame, ga);
     }
 }
@@ -453,6 +461,7 @@ static void test_stream(void)
         /* plain AX.25 comes out as the deframer alone gives it */
         CHECK(ga.n == 2 && ga.len[0] == la && ga.len[1] == ld && r.hdlc.frames == alone.frames);
         CHECK(r.il2p.frames == 2);
+        CHECK(g.fl[0] == 0u && g.fl[1] == 0u && g.fl[2] == 0u && g.fl[3] == 0u);   /* HDLC and the higher level: unmarked */
     }
 }
 
@@ -481,7 +490,7 @@ static int over_air(const struct afsk_cfg *c, enum pk_tx_fmt fmt, const uint8_t 
     int before = g->n;
     for (size_t i = 0; i < n; i++) {
         int b = afsk_demod_feed(&d, audio[i] + sigma * gauss());
-        if (b >= 0) pk_rx_bit(&r, b, on_frame, g);
+        if (b >= 0) pk_rx_bit(&r, b, on_pk, g);
     }
     return g->n - before;
 }
@@ -764,6 +773,30 @@ static void test_low_fec(void)
     CHECK(r.low_fec == 1 && r.bad_header == 0 && r.bad_payload == 0 && r.frames == 2);
     CHECK(g.n == 2 && g.len[0] == len && memcmp(g.f[0], f, len) == 0 &&
           g.len[1] == len && memcmp(g.f[1], f, len) == 0);
+    /* the same levels through pk_rx: the lower-level frame marked, ours not */
+    struct pk_rx pr;
+    struct got gp = { 0 };
+    pk_rx_init(&pr);
+    feed(l, at, 0, (size_t)-1, &pr, &gp, NULL, NULL);
+    CHECK(gp.n == 2 && gp.fl[0] == PK_RX_LOW_FEC && gp.fl[1] == 0u && pr.il2p.low_fec == 1u &&
+          gp.len[0] == len && memcmp(gp.f[0], f, len) == 0 && gp.len[1] == len && memcmp(gp.f[1], f, len) == 0);
+    /* a plain AX.25 frame after the lower-level one: unmarked, and il2p.low cleared */
+    static uint8_t hl[HDLC_TX_BITS(AX25_FRAME_MAX, 4, 2) / 8u + 1u];
+    static uint8_t l2[4u + IL2P_SYNC_BYTES + IL2P_CODED_MAX + 2u + sizeof hl + 8u];
+    size_t a2 = 0;
+    for (unsigned i = 0; i < 4u; i++) put8(l2, &a2, 0x55u);
+    put8(l2, &a2, (uint8_t)(IL2P_SYNC >> 16));
+    put8(l2, &a2, (uint8_t)(IL2P_SYNC >> 8));
+    put8(l2, &a2, (uint8_t)IL2P_SYNC);
+    for (size_t i = 0; i < m; i++) put8(l2, &a2, low[i]);
+    for (unsigned i = 0; i < 2u; i++) put8(l2, &a2, 0x55u);
+    const size_t hn = hdlc_tx_build(f, len, 4, 2, hl, sizeof hl * 8u);
+    a2 = append(l2, a2, hl, hn);
+    struct got g2 = { 0 };
+    pk_rx_init(&pr);
+    feed(l2, a2, 0, (size_t)-1, &pr, &g2, NULL, NULL);
+    CHECK(hn && g2.n == 2 && g2.fl[0] == PK_RX_LOW_FEC && g2.fl[1] == 0u && pr.hdlc.frames == 1u &&
+          pr.il2p.low == 0u && g2.len[1] == len && memcmp(g2.f[1], f, len) == 0);
 }
 
 int main(void)

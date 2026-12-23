@@ -1,6 +1,6 @@
 # cat-parity: every stock CAT command against ours (static)
 
-Brief `docs/briefs/cat-parity.md`, 10 Dec 2026 UTC. Main `652a19b5`, fork `71379178` (read only). Stock: the V3.7.6 image (SWD backup from 0x20000), dispatcher `0x08057b28`, jump table at `0x08057b4a` (`tools/stock-ana.sh cases`, 104 entries); `ts` = `0x2405d3a0`, d0 = first data byte. Ours: `cat_dispatch.c` (cd), `pmr171_cat_glue.c` (glue). No device, no build, no code changed. Earlier traces: cat-trace, cat-fix, bw-cat-trace, cw-cat, settings-trace-3, hamlib-check.
+Brief `docs/briefs/cat-parity.md`, 10 Dec 2026 UTC. Main `652a19b5`, fork `71379178` (read only). Stock: the V3.7.2 image (SWD backup from 0x20000), dispatcher `0x08057b28`, jump table at `0x08057b4a` (`tools/stock-ana.sh cases`, 104 entries); `ts` = `0x2405d3a0`, d0 = first data byte (corrected 23 Dec 2026: the backup is V3.7.2). Ours: `cat_dispatch.c` (cd), `pmr171_cat_glue.c` (glue). No device, no build, no code changed. Earlier traces: cat-trace, cat-fix, bw-cat-trace, cw-cat, settings-trace-3, hamlib-check.
 
 ## Commands the stock answers
 | cmd | stock | ours |

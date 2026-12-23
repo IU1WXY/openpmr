@@ -11,12 +11,13 @@
 # HAL_FLASH_Program/HAL_FLASHEx_Erase.
 # Usage: tools/check-pmr171-layout.sh <elf> [--no-flash-writes]
 set -u
-elf=${1:?usage: $0 <elf> [--no-flash-writes]}
-noflash=0
+elf=${1:?usage: $0 <elf> [--no-flash-writes|--crash-test]}
+noflash=0 crash=0
 case ${2:-} in
   '') ;;
   --no-flash-writes) noflash=1 ;;
-  *) echo "usage: $0 <elf> [--no-flash-writes]"; exit 2 ;;
+  --crash-test) crash=1 ;;
+  *) echo "usage: $0 <elf> [--no-flash-writes|--crash-test]"; exit 2 ;;
 esac
 [ -r "$elf" ] || { echo "layout: cannot read $elf"; exit 2; }
 OBJDUMP=arm-none-eabi-objdump NM=arm-none-eabi-nm
@@ -49,12 +50,15 @@ done < <($OBJDUMP -h "$elf" | awk '/^ *[0-9]+ / { name = $2; size = $3; lma = $5
 
 # 2. vector table at the app base, reset vector inside the app, VTOR source matches
 [ "$lowest" -eq $APP_LO ] || bad "lowest load address $(hex $lowest), not $(hex $APP_LO)"
-mapfile -t vec < <(words $APP_LO 2)
-if [ "${#vec[@]}" -ne 2 ]; then
+mapfile -t vec < <(words $APP_LO 8)
+if [ "${#vec[@]}" -lt 2 ]; then
   bad "no vector table at $(hex $APP_LO)"
 else
   reset=$(( vec[1] & ~1 ))
   { [ "$reset" -ge $APP_LO ] && [ "$reset" -lt $APP_HI ]; } || bad "reset vector $(hex "${vec[1]}") outside the app"
+  # word 7: the models the image is for (firmware/fwwriter/fw_mark.h), the PMR-171's bit; the boot test image has none
+  [ "$noflash" -eq 1 ] || [ "${vec[7]:-0}" -eq $((0x4D504F40)) ] ||
+    bad "no model mark: vector word 7 is $(hex "${vec[7]:-0}"), not 0x4d504f40"
 fi
 isr=$($NM "$elf" | awk '$3 == "_linker_isr_loc" { print $1 }')
 [ "${isr:+0x$isr}" = "$(printf '0x%08x' $APP_LO)" ] || bad "_linker_isr_loc (VTOR) is ${isr:-missing}, not $(hex $APP_LO)"
@@ -88,7 +92,7 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 [ -z "$ar" ] || bad "in the mode arena $(hex $AR_LO)-$(hex $((AR_HI - 1))): ${ar% }"
 # 5. flash sectors 8-9 (bank 2, 0x08100000-0x0813ffff) hold read-only tables (.bank2_ro in the
 # linker script) and main-loop-only code (.bank2_text, BANK2_CODE in firmware/include/bank2.h):
-# no other code there, at least 64 KB free in bank 1 (0x08020000-0x080fffff), and no bank-2 read,
+# no other code there, at least 64 KB free in bank 1 (0x08020000-0x080fffff) and 4 KB in sectors 8-9, and no bank-2 read,
 # no bank-2 function and no store write (Flash_Erase, Flash_Program, the HAL's erase and program)
 # reachable from an interrupt handler (*_Handler, *_IRQHandler, but Reset_Handler, and the HAL's DMA
 # callbacks, *_DMA*Cplt and *_DMA*Error, which the DMA handler calls through pointers: the audio
@@ -109,16 +113,18 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 # without it), a pointer built otherwise (movw and
 # movt into different registers, arithmetic), and a data word not 4-byte aligned.
 CHAN_STORE="chan_write_wire|write_rec|chan_write_record|chan_write_record_ext|chan_set_ext"
-B2_LO=$((0x08100000)) B2_HI=$((0x08140000)) B1_MIN_FREE=65536 end1=$APP_LO b2=0
+B2_LO=$((0x08100000)) B2_HI=$((0x08140000)) B1_MIN_FREE=65536 B2_MIN_FREE=4096 end1=$APP_LO end2=$B2_LO b2=0
 while read -r name size lma; do
   size=$((0x$size)) lma=$((0x$lma)); [ "$size" -eq 0 ] && continue
   if [ "$lma" -lt $B2_LO ]; then [ $((lma + size)) -gt $end1 ] && end1=$((lma + size))
-  elif [ "$lma" -lt $B2_HI ]; then b2=$((b2 + size)); fi
+  elif [ "$lma" -lt $B2_HI ]; then b2=$((b2 + size)); [ $((lma + size)) -gt $end2 ] && end2=$((lma + size)); fi
 done < <($OBJDUMP -h "$elf" | awk '/^ *[0-9]+ / { name = $2; size = $3; lma = $5; next }
                                    /LOAD/ && name != "" { print name, size, lma; name = "" }')
-echo "layout: bank 1 $((end1 - APP_LO)) B used, $((B2_LO - end1)) B free; sectors 8-9 $b2 B"
+echo "layout: bank 1 $((end1 - APP_LO)) B used, $((B2_LO - end1)) B free; sectors 8-9 $b2 B, $((B2_HI - end2)) B free"
 [ $((B2_LO - end1)) -ge $B1_MIN_FREE ] ||
   bad "$((B2_LO - end1)) B free in bank 1 (image ends at $(hex $end1)), under $B1_MIN_FREE"
+[ $((B2_HI - end2)) -ge $B2_MIN_FREE ] ||
+  bad "$((B2_HI - end2)) B free in sectors 8-9 (they end at $(hex $end2)), under $B2_MIN_FREE"
 code=$($OBJDUMP -h "$elf" | awk -v lo=$B2_LO -v hi=$B2_HI '
   function h(s,  i, n, c) { n = 0; s = tolower(s)
     for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) break; n = n * 16 + c - 1 }
@@ -263,10 +269,14 @@ fi
 
 # 7. the serial update's writer (drivers/pmr171/fwprog), carried as pmr171_fwprog_blob in sectors 8-9 and
 # linked on its own: every section in ITCM (0x00000000, 64 KB) or DTCM after the handoff block
-# (0x20001000-0x2001ffff), no undefined symbol, the flash registers (0x52002000-0x520023ff) only in
+# and below the words a reset must keep (0x20001000-0x2001fbff), no undefined symbol, the flash registers (0x52002000-0x520023ff) only in
 # fw_flash_* functions, never OPTKEYR's keys, and the blob the writer's image byte for byte. The writer's
 # ELF is the image's name with -fwprog (tools/build-uhsdr.sh copies it) or $FWPROG_ELF.
 # With --no-flash-writes the image carries no writer.
+# boot-rescue: an image that crashes at start-up on purpose is only ever the crash test image
+crashfn=$($NM "$elf" | awk '$3 ~ /^Pmr171Crash_TestImage/ { print $3 }')
+[ -z "$crashfn" ] || [ $crash -eq 1 ] || bad "a crash test image (Pmr171Crash_TestImage): never a release"
+[ -n "$crashfn" ] || [ $crash -eq 0 ] || bad "--crash-test, but the image has no Pmr171Crash_TestImage"
 blob=$($NM "$elf" | awk '$3 == "pmr171_fwprog_blob" { print $1 }')
 blobend=$($NM "$elf" | awk '$3 == "pmr171_fwprog_blob_end" { print $1 }')
 if [ $noflash -eq 1 ]; then
@@ -282,7 +292,7 @@ elif [ -n "$blob" ]; then
       [ $s -eq 0 ] && continue
       as=$v; case $flags in *LOAD*) as="$v $l" ;; esac
       for a in $as; do
-        { [ $((a + s)) -le $((0x10000)) ] || { [ $a -ge $((0x20001000)) ] && [ $((a + s)) -le $((0x20020000)) ]; }; } ||
+        { [ $((a + s)) -le $((0x10000)) ] || { [ $a -ge $((0x20001000)) ] && [ $((a + s)) -le $((0x2001fc00)) ]; }; } ||
           bad "writer section $name at $(hex $a) (+$s B) outside ITCM and DTCM"
       done
       [ $v -ge $((0x20000000)) ] && dtcm=$((dtcm + s))
@@ -303,7 +313,7 @@ elif [ -n "$blob" ]; then
       bad "the blob in sectors 8-9 is not the writer's image ($wsz B, $(stat -c %s "$wbin") B built)"
     fi
     ebss=$($NM "$w" | awk '$3 == "_ebss" { print $1 }')
-    echo "writer: ITCM $wsz B of 65536, DTCM $dtcm B of 126976 (stack $((0x20020000 - 16#$ebss)) B), blob at $(hex $((16#$blob)))"
+    echo "writer: ITCM $wsz B of 65536, DTCM $dtcm B of 125952 (stack $((0x2001fc00 - 16#$ebss)) B), blob at $(hex $((16#$blob)))"
     rm -f "$wbin" "$wbin.b2"
   fi
 fi

@@ -819,25 +819,110 @@ pub fn now_secs() -> u64 {
 /// How long a format confirmation stays good, in seconds.
 pub const CONFIRM_SECS: u64 = 300;
 
-/// The format confirmation the page asked for when it showed its confirm step: one at a time, for one drive (its
-/// key), used once. A format needs it (`allow_format`), so no call to stick_make formats without that step.
+/// The format confirmation the person gave in the app's own dialog (`confirm_format`): one at a time, for one drive
+/// (its key), used once. A format needs it (`allow_format`), so no call to stick_make formats without that click.
 #[derive(Default)]
-pub struct Confirm(std::sync::Mutex<Option<(String, String, u64)>>);
+pub struct Confirm {
+    held: std::sync::Mutex<Option<(String, String, u64)>>,
+    asking: std::sync::atomic::AtomicBool,
+}
 
 impl Confirm {
     /// A new confirmation for `key`; an older one is dropped.
     pub fn issue(&self, key: &str, token: String, now: u64) -> String {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some((token.clone(), key.to_string(), now));
+        *self.held.lock().unwrap_or_else(|e| e.into_inner()) = Some((token.clone(), key.to_string(), now));
         token
     }
     /// The token must be the last one issued, for this key, and under CONFIRM_SECS old. Right or wrong, it is used up.
     fn take(&self, token: Option<&str>, key: &str, now: u64) -> Result<(), String> {
-        let held = self.0.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let held = self.held.lock().unwrap_or_else(|e| e.into_inner()).take();
         match (held, token) {
             (Some((t, k, at)), Some(given)) if !t.is_empty() && t == given && k == key && now >= at && now - at <= CONFIRM_SECS => Ok(()),
             _ => Err("The format wasn't confirmed for this drive, or the confirmation is too old. Nothing was changed: press the button again and confirm.".into()),
         }
     }
+}
+
+/// What the person did with the app's own format dialog, which the page can't open, answer or skip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    Erase,
+    Leave,
+    /// The dialog went away without a result.
+    Closed,
+    /// No answer within ASK_SECS; the dialog may still be on screen, and a click there then does nothing.
+    TimedOut,
+}
+
+/// The app's own dialog before a format (main.rs: the dialog plugin). A trait, so tests can answer it.
+pub trait Ask {
+    fn ask(&self, title: &str, text: &str) -> Answer;
+}
+
+/// How long the format dialog waits for an answer, in seconds.
+pub const ASK_SECS: u64 = 120;
+pub const ASK_TITLE: &str = "Erase this USB drive?";
+pub const ASK_ERASE: &str = "Erase and format";
+pub const ASK_LEAVE: &str = "Leave it";
+
+/// The size as the page shows it (stick.js sizeText).
+fn size_text(b: u64) -> String {
+    if b >= 1_000_000_000 {
+        format!("{:.1} GB", b as f64 / 1e9)
+    } else if b >= 1_000_000 {
+        format!("{} MB", (b as f64 / 1e6).round())
+    } else {
+        format!("{b} bytes")
+    }
+}
+
+/// The dialog's text: the drive by model, size, serial and device, and that the format erases it.
+pub fn ask_text(d: &Drive) -> String {
+    let serial = if d.serial.is_empty() { "no serial number shown".to_string() } else { format!("serial {}", d.serial) };
+    format!(
+        "Everything on this drive will be erased:\n\n{} ({}, {}, {})\nNow: {}\n\nThe format deletes all of it, and that can't be undone. Then the firmware is written to it.",
+        d.model,
+        size_text(d.size),
+        serial,
+        d.path,
+        plan(d).layout
+    )
+}
+
+/// One format dialog at a time; the flag drops with this.
+struct Asking<'a>(&'a std::sync::atomic::AtomicBool);
+impl Drop for Asking<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// stick_confirm: the drive must be listed with that key and a "format" plan, before the dialog and again after it;
+/// only the Erase click there issues the token. Any older confirmation is dropped first, so a refusal leaves none.
+pub fn confirm_format(
+    c: &Confirm,
+    list: impl Fn() -> Result<Vec<Drive>, String>,
+    key: &str,
+    ask: &dyn Ask,
+    token: impl FnOnce() -> Result<String, String>,
+    now: impl FnOnce() -> u64,
+) -> Result<String, String> {
+    use std::sync::atomic::Ordering;
+    if c.asking.swap(true, Ordering::SeqCst) {
+        return Err("The app is already asking about a format: answer its window first.".into());
+    }
+    let _one = Asking(&c.asking);
+    *c.held.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let d = choose(list()?, |x| x.key == key, "format")?;
+    match ask.ask(ASK_TITLE, &ask_text(&d)) {
+        Answer::Erase => {}
+        Answer::Leave | Answer::Closed => return Err("Nothing was changed: the format wasn't confirmed.".into()),
+        Answer::TimedOut => {
+            return Err(format!("Nothing was changed: the app's question had no answer in {ASK_SECS} s. Close it, then press the button again."));
+        }
+    }
+    choose(list()?, |x| x.key == key, "format")?;
+    Ok(c.issue(key, token()?, now()))
 }
 
 /// stick_make's gate: a write goes on (and leaves a confirmation alone); a format only with this drive's confirmation.

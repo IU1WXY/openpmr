@@ -1,6 +1,6 @@
 # bw-cat-trace: the BW key, the WFM check and the CAT commands still unread
 
-Brief: `docs/briefs/bw-cat-trace.md`. Static reading of the V3.7.6 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small local scripts outside the repository; fork `pmr171` read only. No device, no build of the fork, no code changed. Written 29 Nov 2026 UTC. `ts` is the stock state struct `0x2405d3a0`; d0 is the first data byte (`ts+0x51a`), d1 the second.
+Brief: `docs/briefs/bw-cat-trace.md`. Static reading of the V3.7.2 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small local scripts outside the repository; fork `pmr171` read only (corrected 23 Dec 2026: the backup is V3.7.2). No device, no build of the fork, no code changed. Written 29 Nov 2026 UTC. `ts` is the stock state struct `0x2405d3a0`; d0 is the first data byte (`ts+0x51a`), d1 the second.
 
 ## Commits
 `33666f8` `docs/stock-firmware.md` (BW bullet, CAT 0x28-0x37 sub-bullet); then the commit holding this report.

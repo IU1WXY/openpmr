@@ -45,6 +45,9 @@ int js8_run_start(struct js8_run *r, uint8_t sub, uint8_t how, const char *mycal
     if (how == JS8R_TEXT) {
         if (!text || !text[0] || strlen(text) >= JS8_TEXT_LEN) return JS8R_E_VALUE;
         snprintf(t, sizeof t, "%s", text);
+        /* a character JS8 has no code for: refused here, keyed too, before what sends is touched. A look-up in 32
+         * bytes, not a build */
+        if (js8_text_check((enum js8_sub)sub, t)) return JS8R_E_VALUE;
     } else {
         snprintf(t, sizeof t, "%s%s%s", how == JS8R_CQ ? "CQ CQ CQ" : "HEARTBEAT", mygrid[0] ? " " : "", mygrid);
     }
@@ -88,14 +91,18 @@ static enum js8r_act tick(struct js8_run *r, const struct js8_run_in *in, uint32
     if (r->run == JS8R_IDLE) return JS8R_NONE;
     if (!in->link_up) return halt(r, JS8R_S_LINK_LOST);
     if (in->ms - r->last_cmd >= r->wd_ms) return halt(r, JS8R_S_WATCHDOG);
+    if (in->ptt) return halt(r, JS8R_S_PTT);
     if (in->other) return halt(r, JS8R_S_OTHER);
     const struct js8_sub_info *si = js8_sub((enum js8_sub)r->sub);
     const int64_t slot = js8_slot_of((enum js8_sub)r->sub, in->utc_ms);
     const uint32_t into = (uint32_t)(in->utc_ms - slot * (int64_t)si->period_ms), late = js8_run_late_ms(r->sub);
+    if (in->wait && !in->tx_on && !in->pending && r->run != JS8R_SENDING) r->held = 1;
     switch (r->run) {
     case JS8R_WAIT:
-        if (r->i > 0 && (slot > r->slot + 1 || (slot == r->slot + 1 && into > late)))
-            return halt(r, JS8R_S_LATE);   /* the next frame missed its slot: the message would break */
+        if (r->i > 0 && (slot > r->slot + 1 || (slot == r->slot + 1 && into > late))) {
+            if (!r->held) return halt(r, JS8R_S_LATE);   /* the next frame missed its slot: the message would break */
+            r->i = 0;                     /* for a flash erase: the message again from its first frame */
+        }
         if (r->off_wait) {                /* our own unkey, or the one before a restart */
             if (in->tx_on || in->pending) return JS8R_NONE;
             r->off_wait = 0;
@@ -113,16 +120,28 @@ static enum js8r_act tick(struct js8_run *r, const struct js8_run_in *in, uint32
             if (slot == r->slot_seen) return JS8R_NONE;
             if (into > late) { r->slot_seen = slot; return JS8R_NONE; }   /* too late in this one: the next */
         }
+        if (in->wait) return JS8R_NONE;   /* this slot if it still allows it after the stop, else the next */
+        r->held = 0;
         r->slot_seen = slot;
         r->slot = slot;
         r->run = JS8R_KEYING;
         return JS8R_KEY;
     case JS8R_KEYING:
-        if (slot != r->slot || into > late) return halt(r, JS8R_S_LATE);
+        if (slot != r->slot || into > late) {
+            if (!r->held || in->tx_on) return halt(r, JS8R_S_LATE);
+            r->i = 0;                     /* the stop took this slot: the message from its first frame in the next */
+            r->run = JS8R_WAIT;
+            return JS8R_NONE;
+        }
         if (in->tx_on) {
             *lead_ms = into < si->start_ms ? si->start_ms - into : 0u;
             r->run = JS8R_SENDING;
             return JS8R_AUDIO;
+        }
+        if (r->held) {
+            if (in->wait) return JS8R_NONE;
+            r->held = 0;
+            return JS8R_KEY;
         }
         if (!in->pending) return halt(r, JS8R_S_REFUSED);
         return JS8R_NONE;

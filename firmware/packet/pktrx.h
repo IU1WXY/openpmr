@@ -4,8 +4,9 @@
  * HDLC deframer as it is, and, turned back into a line level (up to
  * polarity, which IL2P's sync search takes either way), to the IL2P
  * receiver. Whichever framing arrives comes out through the one callback as
- * an AX.25 frame without FCS. The FX.25 receiver (fx25.h) takes the same
- * data bits as the HDLC deframer; FX.25 is plain AX.25 inside, so a frame the
+ * an AX.25 frame without FCS, with PK_RX_LOW_FEC set only for an IL2P frame
+ * at the lower FEC level (whatever shows it marks it). The FX.25 receiver (fx25.h)
+ * takes the same data bits as the HDLC deframer; FX.25 is plain AX.25 inside, so a frame the
  * deframer passed while that block was coming in is not passed again (the
  * deframer always sees the closing flag before the block's parity ends).
  *
@@ -19,6 +20,12 @@
 #include "il2p.h"
 #include "fx25.h"
 
+/* frame flags: an IL2P frame at the lower FEC level (header bit 7 clear): 2 to
+ * 8 parity bytes and no CRC, so more likely wrong. HDLC frames and IL2P at the
+ * higher level carry 0. */
+#define PK_RX_LOW_FEC 0x01u
+typedef void (*pk_frame_cb)(void *ctx, const uint8_t *frame, size_t len, unsigned flags);
+
 struct pk_rx {
     struct hdlc_rx hdlc;
     struct il2p_rx il2p;
@@ -31,7 +38,7 @@ struct pk_rx {
 
 void pk_rx_init(struct pk_rx *r);
 /* one data bit after NRZI, as afsk_demod_feed gives it */
-void pk_rx_bit(struct pk_rx *r, int bit, hdlc_frame_cb cb, void *ctx);
+void pk_rx_bit(struct pk_rx *r, int bit, pk_frame_cb cb, void *ctx);
 
 enum pk_tx_fmt { PK_TX_AX25 = 0, PK_TX_IL2P = 1 };
 
