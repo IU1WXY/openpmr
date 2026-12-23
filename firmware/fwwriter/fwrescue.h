@@ -9,10 +9,11 @@
 #define FWR_ROWS 7u
 #define FWR_COLS 26u           /* the writer's screen: 26 characters a row (fpl_line) */
 
-/* Row 0-6 of the rescue screen. fault_pc: where the last fault was, 0 when no fault was recorded. */
-const char *fwr_row(unsigned row, uint32_t fault_pc, char buf[FWR_COLS + 1u]);
-/* How long the rescue still waits, in seconds, before it starts the radio by itself: quiet_ms since the last client's
- * frame, 5 minutes in the first rescue, 5 more in each one after it, an hour at most; 0: now. */
+/* Row 0-6 of the rescue screen. fault_pc: where the last fault was, 0 when no fault was recorded. tx_off: every
+ * expander took its receive levels and expander 2's TX bits read back low; else the last row says it isn't confirmed. */
+const char *fwr_row(unsigned row, uint32_t fault_pc, int tx_off, char buf[FWR_COLS + 1u]);
+/* How long the rescue still waits, in seconds, before it starts the radio by itself: quiet_ms since an image
+ * was last offered (UPDATE_BEGIN) or since it opened, 5 minutes in the first rescue, 5 more in each one after it, an hour at most; 0: now. */
 #define FWR_WAIT_MS 300000u
 uint32_t fwr_left_s(uint8_t openings, uint32_t quiet_ms);
 /* Row 4: "NORMAL START IN 4:59" */

@@ -103,7 +103,7 @@ int Pmr171Fault_StartCount(uint32_t rcc_rsr)
     }
     START_WORDS[3] = 0;                    /* this start's own end, from here */
     __DSB();
-    tx_held = n.tx_held;
+    tx_held = n.tx_held && (rcc_rsr & PMR171_RSR_POWER_ON) == 0;   /* turned off and on: somebody is there */
     return n.open;
 }
 

@@ -200,6 +200,11 @@
         : 'Connected to the radio\'s updater on the ' + transport.label + '. An update that was under way carries on. If the radio shows OPENPMR RESCUE, press Update the radio.');
       ui.connect.hidden = ui.demo.hidden = true;
       ui.disconnect.hidden = false;
+      if (!app) {                                              // fix-361-2: a rescue's count, and its way out
+        const at = id => document.getElementById(id);
+        at('rescue-start').onclick = () => R.startNow(s).then(() => say('The radio is starting.'), e => say('The radio didn\'t start: ' + e.message));
+        R.watchRescue({ session: s, show: t => { at('rescue').hidden = !t; at('rescue-say').textContent = t; } });
+      }
       chLink(ack);
       if (app && window.pmrFwNotice) window.pmrFwNotice.connected(ack, !!demo);   // release-notice
     } catch (e) {

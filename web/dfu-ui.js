@@ -10,6 +10,12 @@
   let busy = false, writing = false, asked = false, skipRestart = false, done = false, searching = false, askTimer = null;
 
   const say = t => { $('dfu-why').textContent = t; };
+  // the image's model mark against the radio: false when it is another model's (said through tell) or the person says no
+  function modelSure(img, model, tell) {
+    const m = window.PmrImage.modelCheck(img, model);
+    if (m.no) { tell(m.no + ' Nothing was written.'); return false; }
+    return !m.ask || window.confirm(m.ask);
+  }
   const serialOpen = () => !!(session && session.connected);
   const linked = () => serialOpen() && !!window.Oproto && session.access === window.Oproto.Access.CONTROL;
   const dfu = () => flow && flow.dfu;
@@ -38,7 +44,9 @@
     write: 'Step 4 of 4. Keep the cable in and the radio on until the page says it\'s done.',
     done: 'Done. The radio restarts into the new firmware, and this page connects to it again by itself.',
   };
+  let lastModel;                                             // the last connected radio's, for the ROM updater, which can't say
   function update() {
+    if (session && session.connected && session.radio) lastModel = session.radio.model;
     const v = F.view(state());
     for (const n of $('dfu-steps').children) {
       const k = F.STEPS.indexOf(n.dataset.step) + 1;
@@ -243,8 +251,10 @@
     });
   }
   $('upd-backup').addEventListener('click', () => updRun(updBackup));
-  $('upd-write').addEventListener('click', () => updRun(() => updWrite(() =>
-    upd.write(fw.img, onStep, { release: fw.release, model: fw.model, variant: fw.variant }))));
+  $('upd-write').addEventListener('click', () => {
+    if (!modelSure(fw.img, session && session.radio ? session.radio.model : undefined, updSay)) return;
+    updRun(() => updWrite(() => upd.write(fw.img, onStep, { release: fw.release, model: fw.model, variant: fw.variant, sure: true })));
+  });
   $('upd-continue').addEventListener('click', () => updRun(() => updWrite(() => upd.resume(onStep))));
   $('upd-close').addEventListener('click', () => { updShow(false); updSay(''); });
   $('upd-stock-seen').addEventListener('click', () => {
@@ -331,7 +341,7 @@
 
   $('dfu-backup').addEventListener('click', () => run(backup));
 
-  $('dfu-write').addEventListener('click', () => { writing = true; run(async () => {
+  $('dfu-write').addEventListener('click', () => { if (!modelSure(fw.img, lastModel, say)) return; writing = true; run(async () => {
     recover(null);
     const names = { erase: 'Erasing', write: 'Writing', verify: 'Checking', vectors: 'Writing the start of the firmware' };
     try {

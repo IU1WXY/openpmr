@@ -236,7 +236,8 @@ static void show_rescue(uint8_t state)
         rescue_page = 1;
         shown_left = 0xFFFFFFFFu;
         for (unsigned r = 0; r < FWR_ROWS; r++)
-            fpl_line((int)r, fwr_row(r, rescue_pc, line), r == 0 ? 0x07FFu : r == 1 ? 0xFFE0u : 0xFFFFu);
+            fpl_line((int)r, fwr_row(r, rescue_pc, fpr_tx_off(), line), r == 0 ? 0x07FFu : r == 1 ? 0xFFE0u
+                     : r == FWR_ROWS - 1u && !fpr_tx_off() ? 0xF800u : 0xFFFFu);
         fpr_light();
     } else if (rescue_page) {                     /* an update began: its own screen from here */
         rescue_page = 0;
@@ -255,7 +256,7 @@ static void rescue_tick(void)
     if (!fwr_may_switch_off(P.fw.state)) return;
     if (fpr_off_asked()) { hb_back(); fpr_off(); }
     if (P.restart) rescue_leave(SC_RETRY);
-    const uint32_t left = fwr_left_s(openings, fp_now_ms() - P.heard_ms);
+    const uint32_t left = fwr_left_s(openings, fp_now_ms() - P.offered_ms);
     if (left == 0) rescue_leave(SC_AUTO);
     if (left != shown_left) { shown_left = left; fpl_line(4, fwr_count(left, line), 0xFFFFu); }
     if (fp_now_ms() - supply_ms >= 1000u) { supply_ms = fp_now_ms(); P.battery_mv = fpr_supply_mv(); }
@@ -371,7 +372,8 @@ int main(void)
     cfg.takeover_links = h->takeover_links;
     fwp_init(&P, &ops, &cfg, rescue ? fpr_supply_mv() : h->battery_mv, send_cb, NULL);
     P.rescue = rescue;
-    P.heard_ms = fp_now_ms();
+    P.offered_ms = fp_now_ms();
+    P.rescue_wait_ms = rescue ? fwr_left_s(openings, 0) * 1000u : 0u;
     b.size = h->image_size;
     memcpy(b.sha256, h->sha256, 32);
     b.model = h->image_model;

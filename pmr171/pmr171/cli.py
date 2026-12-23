@@ -119,6 +119,22 @@ def _fw_backup(u, path):
     return path
 
 
+def _fw_model_sure(ask, unmarked):
+    """A file with no model mark is written only after a yes, or with --unmarked."""
+    if not ask:
+        return True
+    print(ask)
+    if unmarked:
+        return True
+    try:
+        yes = input("Is it for this radio? Type yes to write it: ").strip().lower() in ("y", "yes")
+    except EOFError:
+        yes = False
+    if not yes:
+        print("stopped: nothing was written (--unmarked skips this question)", file=sys.stderr)
+    return yes
+
+
 def cmd_fw(a):
     from .fwupdate import UpdateError, UPDATER, held_sectors, reason_words
     from .oproto import UPD_STATES, CAP_UPDATE
@@ -130,7 +146,10 @@ def cmd_fw(a):
             radio, st = u.status(a.hash)
             print(f"firmware : {radio.get('release') or '(no name)'}, serial update "
                   f"{'yes' if radio.get('caps', 0) & CAP_UPDATE else 'no (bit 28 unset)'}")
-            print(f"state    : {UPD_STATES[st['state']]}, next 0x{st['next']:x} of 0x{st['size']:x}")
+            if radio.get("release") == UPDATER and st["state"] == 0 and st["next"]:
+                print(f"state    : in rescue: update it, or it tries to start in {st['next']} s (`pmr171 restart`: now)")
+            else:
+                print(f"state    : {UPD_STATES[st['state']]}, next 0x{st['next']:x} of 0x{st['size']:x}")
             print(f"reason   : {reason_words(st['reason']) if st['reason'] else 'none'}")
             print(f"held     : sectors {', '.join(map(str, held_sectors(st['held']))) or 'none'}")
             if a.hash:
@@ -143,6 +162,8 @@ def cmd_fw(a):
         resume = u.resumable(link)
         if resume:
             print("the radio's writer holds this image: carrying on at its next offset, no backup")
+        elif not _fw_model_sure(u.check_model(link), a.unmarked):
+            return 1
         elif not a.no_backup and link.release != UPDATER:
             from .diag import crashed
             how = "" if a.backup else crashed(u)         # a backup asked for by name is taken
@@ -207,6 +228,7 @@ def main(argv=None):
     u = fws.add_parser("update", parents=[force], help="write an image; a backup first; carries on after a lost link")
     u.add_argument("file")
     u.add_argument("--no-backup", action="store_true", help="skip the backup before writing")
+    u.add_argument("--unmarked", action="store_true", help="write a file that doesn't say which model it is for, without asking")
     u.add_argument("--backup", metavar="FILE", help="where the backup goes")
     u.add_argument("--release", help="the release name the new firmware should report")
     s = fws.add_parser("status", parents=[force], help="the update state, its reason and the held sectors")

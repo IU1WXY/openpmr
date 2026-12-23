@@ -59,7 +59,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_CHAN_TX_OFF]     = { "TX off: set off for channel", 1 },
     [TXR_TUNER_PINS]      = { "TX off: relay pins mismatch", 1 },
     [TXR_PA_DUTY]         = { "TX off: duty limit, PA cooling", 0 },
-    [TXR_RESCUE_START]    = { "TX off: 10 min after a rescue", 1 },
+    [TXR_RESCUE_START]    = { "TX off: crashed, turn off and on", 1 },
 };
 
 txr_reason_t txr_from_txp(txp_result_t r)

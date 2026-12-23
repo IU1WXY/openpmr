@@ -78,7 +78,7 @@ int main(void)
           && txr_screen(TXR_TUNER_RELAYS));   /* relay-gate */
     CHECK(txr_wire(TXR_TUNER_PINS) == 65 && !strcmp(txr_text(TXR_TUNER_PINS), "TX off: relay pins mismatch")
           && txr_screen(TXR_TUNER_PINS));   /* relay-follow-2 */
-    CHECK(txr_wire(TXR_RESCUE_START) == 72 && !strcmp(txr_text(TXR_RESCUE_START), "TX off: 10 min after a rescue")
+    CHECK(txr_wire(TXR_RESCUE_START) == 72 && !strcmp(txr_text(TXR_RESCUE_START), "TX off: crashed, turn off and on")
           && txr_screen(TXR_RESCUE_START));   /* boot-rescue */
     CHECK(txr_screen(TXR_FM_OPEN) && txr_screen(TXR_FREQ) && txr_screen(TXR_TX_DISABLED) && txr_screen(TXR_BUSY));
     CHECK(!txr_screen(TXR_HOP) && !txr_screen(TXR_CRYPT));

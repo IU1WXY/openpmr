@@ -91,6 +91,9 @@ static void t_text(void)
     /* the pins first, before the clocks; and no TX line named in the writer but through the table's list */
     const char *s = strstr(r, "void fpr_start(const fw_handoff_t *h)\n{\n    rx_pins(h);\n    clocks();\n");
     CHECK(s != NULL && strstr(s, "expander_start") > s);
+    /* review-361-2 M1, L5: only an offered image restarts the count; TX off is said once expander 2 reads back so */
+    CHECK(strstr(m, "fwr_left_s(openings, fp_now_ms() - P.offered_ms)") && strstr(m, "P.rescue_wait_ms = ") && !strstr(m, "heard_ms"));
+    CHECK(strstr(m, "fpr_tx_off()") && strstr(r, "ex.started == 0xFFu") && strstr(r, "expander_read_inputs(&ex, n, &fpr_ex_pins[n])"));
     CHECK(!strstr(r, "GPIOB, 1,") && !strstr(r, "GPIOA, 9,") && !strstr(r, "GPIOA, 4,") && !strstr(r, "GPIOA, 5,") && !strstr(r, "DAC1->"));
 }
 
@@ -127,7 +130,7 @@ static void t_rows(void)
     char all[512] = "", buf[FWR_COLS + 1u];
     for (int pc = 0; pc < 2; pc++)
         for (unsigned r = 0; r < FWR_ROWS; r++) {
-            const char *s = fwr_row(r, pc ? 0x0802ABCDu : 0, buf);
+            const char *s = fwr_row(r, pc ? 0x0802ABCDu : 0, 1, buf);
             CHECK(strlen(s) > 0 && strlen(s) <= FWR_COLS);
             for (const char *p = s; *p; p++) if (!strchr(g, *p)) { printf("no glyph for '%c'\n", *p); fails++; }
             strcat(all, s); strcat(all, "\n");
@@ -135,7 +138,9 @@ static void t_rows(void)
     CHECK(strstr(all, "3 STARTS IN A ROW CRASHED") && strstr(all, "THE APP") && strstr(all, "PMR171 FW UPDATE"));
     CHECK(strstr(all, "NORMAL START IN 5:00") && strstr(all, "OR HOLD POWER 3 S, THEN ON") && strstr(all, "TX IS OFF\n"));
     CHECK(strstr(all, "TX IS OFF. FAULT 0802ABCD\n") != NULL && SC_LIMIT == 3u);
-    CHECK(fwr_row(FWR_ROWS, 0, buf)[0] == 0);
+    CHECK(fwr_row(FWR_ROWS, 0, 1, buf)[0] == 0);
+    /* review-361-2 L5: not every expander answered: the screen doesn't say TX is off */
+    for (int pc = 0; pc < 2; pc++) CHECK(!strcmp(fwr_row(FWR_ROWS - 1u, pc ? 0x0802ABCDu : 0, 0, buf), "TX OFF NOT CONFIRMED"));
 }
 
 static void t_supply(void)
@@ -214,12 +219,13 @@ static void t_writer(void)
     CHECK(got[OP_ERROR] == 1 && last[OP_ERROR].u.error.code == OPE_BUSY && got[OP_RESTART] == 0 && !P.restart);
     got[OP_ERROR] = 0;
     P.rescue = 1;
-    P.heard_ms = now;
+    P.offered_ms = now;
+    const uint32_t since = now;
     now += 200000u; tell(&m);                                                          /* the rescue's does, on the cable */
-    CHECK(got[OP_RESTART] == 1 && last[OP_RESTART].u.restart.how == OPROTO_RESTART_UNSAVED && P.restart && P.heard_ms == now);
+    CHECK(got[OP_RESTART] == 1 && last[OP_RESTART].u.restart.how == OPROTO_RESTART_UNSAVED && P.restart && P.offered_ms == since);
     P.restart = 0;
-    fwp_rx(&P, FW_LINK_USB, (const uint8_t *)"noise", 5, now + 9000u);              /* bytes that are no frame: no client */
-    CHECK(P.heard_ms == now);
+    fwp_rx(&P, FW_LINK_USB, (const uint8_t *)"noise", 5, now + 9000u);              /* bytes that are no frame */
+    CHECK(P.offered_ms == since);
     tell_on(FW_LINK_BT, &m);                                                           /* and on Bluetooth */
     CHECK(got[OP_RESTART] == 2 && P.restart);
     P.restart = 0;
@@ -228,6 +234,27 @@ static void t_writer(void)
     tell(&m);
     CHECK(got[OP_HELLO_ACK] == 1 && last[OP_HELLO_ACK].u.hello_ack.access == OPA_CONTROL && last[OP_HELLO_ACK].u.hello_ack.caps == OPROTO_CAP_UPDATE);
     CHECK(last[OP_UPDATE_STATE].u.upd_state.state == FW_S_IDLE && fwr_may_switch_off(P.fw.state));
+    CHECK(last[OP_UPDATE_STATE].u.upd_state.next == 0);                              /* no wait set: no count */
+    /* review-361-2 M1: a page that is open, its pings, looks and reads don't hold the rescue; an offered image does */
+    P.rescue_wait_ms = fwr_left_s(1, 0) * 1000u;
+    now = since + 250000u;
+    const uint8_t idle[] = { OP_HELLO, OP_PING, OP_UPDATE_GET, OP_FLASH_READ, OP_BYE, OP_HELLO };
+    for (unsigned i = 0; i < sizeof idle; i++) {
+        struct oproto_msg q;
+        memset(&q, 0, sizeof q); q.type = idle[i];
+        if (idle[i] == OP_HELLO) q = m;
+        if (idle[i] == OP_FLASH_READ) q.u.flash_read.len = 32;
+        now += 1000u; tell(&q);
+        CHECK(P.offered_ms == since);
+    }
+    CHECK(last[OP_UPDATE_STATE].u.upd_state.next == 44u && fwr_left_s(1, now - P.offered_ms) == 44u);   /* the page's count is the screen's */
+    now = since + 400000u; memset(&b, 0, sizeof b); b.type = OP_UPDATE_GET; tell(&b);
+    CHECK(last[OP_UPDATE_STATE].u.upd_state.next == 0);
+    b = begin_msg(padded); tell_on(FW_LINK_BT, &b);                                  /* not taken over Bluetooth: not offered */
+    CHECK(P.offered_ms == since);
+    b.u.upd_begin.first[3] = 0x20; tell(&b);                                         /* offered and refused: the count starts over */
+    CHECK(P.offered_ms == now && last[OP_UPDATE_STATE].u.upd_state.state == FW_S_REFUSED && last[OP_UPDATE_STATE].u.upd_state.next == 300u);
+    P.rescue_wait_ms = 0; got[OP_ERROR] = 0;
     for (int i = 0; i < 100; i++) { now += 60000u; fw_poll(&P.fw); }                 /* it waits, for hours */
     CHECK(P.fw.state == FW_S_IDLE && !fwp_done(&P));
     b = begin_msg(padded);

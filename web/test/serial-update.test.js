@@ -22,7 +22,7 @@ function image(n, seed) {
   const b = new Uint8Array(n);
   for (let i = 8; i < n; i++) b[i] = (i * 31 + seed) & 0xFF;
   const dv = new DataView(b.buffer);
-  dv.setUint32(0, 0x24080000, true); dv.setUint32(4, I.APP_BASE + 0x401, true);
+  dv.setUint32(0, 0x24080000, true); dv.setUint32(4, I.APP_BASE + 0x401, true); dv.setUint32(28, 0x4D504F02, true);   // for model 1, the fake radio
   return I.checkImage(b).padded;
 }
 
@@ -528,6 +528,28 @@ test('a radio in rescue: backed up and written over the same link, with no notic
   assert.ok(!steps.has('confirm') && steps.has('write'), [...steps].join());
   assert.equal(r.radio.mode, 'app');
   assert.ok(Buffer.from(written(r)).equals(Buffer.from(NEW)));
+});
+
+// fix-361-2: the image's model mark (vector slot 7) is checked before anything is sent
+const marked = w => { const b = NEW.slice(); new DataView(b.buffer).setUint32(28, w, true); return b; };
+test('another model\'s image is refused, one with no mark waits for a yes', async () => {
+  const r = await backedUp(), begins = r.radio.begins;
+  await assert.rejects(r.upd.write(marked(0x4D504F40)), e => e.kind === 'refused' && /for the PMR-171, not for this radio \(AILUNCE\)/.test(e.message));
+  await assert.rejects(r.upd.write(marked(0x4D504F40), null, { sure: true }), /not for this radio/);
+  await assert.rejects(r.upd.write(marked(0)), e => e.kind === 'refused' && /doesn't say which model/.test(e.message));
+  assert.equal(r.radio.begins, begins, 'nothing was sent');
+  assert.equal(r.upd.waiting(), false);
+  await r.upd.write(marked(0), null, { sure: true });
+  assert.notEqual(r.radio.begins, begins);
+});
+test('modelCheck: every set against every model', () => {
+  for (let set = 0; set < 256; set++) for (let m = 0; m < 8; m++) {
+    const c = I.modelCheck(marked(0x4D504F00 + set), m);
+    assert.equal(!c.no, !!(set >> m & 1)); assert.equal(c.ask, '');
+  }
+  assert.match(I.modelCheck(marked(0x4D504F40), undefined).ask, /can't see which model this radio is/);
+  assert.equal(I.modelCheck(marked(0x4D504F40), undefined).no, '');
+  for (const w of [0, 0xFFFFFFFF, 0x08020201, 0x4D504E40]) assert.match(I.modelCheck(marked(w), 6).ask, /doesn't say which model/);
 });
 
 // review-361 M1: a firmware that crashes may not last a backup

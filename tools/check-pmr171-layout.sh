@@ -50,12 +50,15 @@ done < <($OBJDUMP -h "$elf" | awk '/^ *[0-9]+ / { name = $2; size = $3; lma = $5
 
 # 2. vector table at the app base, reset vector inside the app, VTOR source matches
 [ "$lowest" -eq $APP_LO ] || bad "lowest load address $(hex $lowest), not $(hex $APP_LO)"
-mapfile -t vec < <(words $APP_LO 2)
-if [ "${#vec[@]}" -ne 2 ]; then
+mapfile -t vec < <(words $APP_LO 8)
+if [ "${#vec[@]}" -lt 2 ]; then
   bad "no vector table at $(hex $APP_LO)"
 else
   reset=$(( vec[1] & ~1 ))
   { [ "$reset" -ge $APP_LO ] && [ "$reset" -lt $APP_HI ]; } || bad "reset vector $(hex "${vec[1]}") outside the app"
+  # word 7: the models the image is for (firmware/fwwriter/fw_mark.h), the PMR-171's bit; the boot test image has none
+  [ "$noflash" -eq 1 ] || [ "${vec[7]:-0}" -eq $((0x4D504F40)) ] ||
+    bad "no model mark: vector word 7 is $(hex "${vec[7]:-0}"), not 0x4d504f40"
 fi
 isr=$($NM "$elf" | awk '$3 == "_linker_isr_loc" { print $1 }')
 [ "${isr:+0x$isr}" = "$(printf '0x%08x' $APP_LO)" ] || bad "_linker_isr_loc (VTOR) is ${isr:-missing}, not $(hex $APP_LO)"

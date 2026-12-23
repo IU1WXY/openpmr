@@ -42,6 +42,7 @@ const struct keyslot_io *Pmr171Crypt_Io(void)
 uint8_t sim_link_bits[2];   /* port 0 USB, 1 Bluetooth: 1 a session, 2 in control, 4 asking */
 uint32_t sim_utc_ms = 12u * 3600000u + 34u * 60000u + 7500u;   /* 12:34:07.5, an even slot */
 
+int Pmr171Fault_TxHeld(void) { return 0; }   /* no rescue in the simulator */
 int Pmr171Oproto_LinkState(int port, const char **client) { if (client) *client = NULL; return sim_link_bits[port & 1]; }
 int sim_prompt, sim_pk_calls;   /* prompt-any: a link's prompt asking, and the panel keys the link code was given */
 int Pmr171Oproto_PanelKey(int allow) { (void)allow; sim_pk_calls++; return sim_prompt; }

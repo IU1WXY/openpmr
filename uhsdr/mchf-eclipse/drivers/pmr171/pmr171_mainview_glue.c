@@ -19,6 +19,8 @@
 #include "pmr171_tuner_glue.h"   /* the strip's T */
 #include "pmr171_crypt_glue.h"   /* the lock and the last receive in the strip */
 #include "pmr171_hop_glue.h"     /* the hop mark */
+#include "pmr171_fault.h"        /* the TX hold after a rescue */
+#include "txrefuse.h"
 #include "pmr171_oproto_glue.h"  /* who holds control (usb-control) */
 #pragma weak Pmr171UiKeys_Message   /* panelsim builds the main view without the key map */
 #pragma weak Pmr171UiKeys_Notice
@@ -271,11 +273,13 @@ void Pmr171MainView_VoltsText(char* out, size_t n, bool* warn, uint16_t* colour)
     *colour = volts_level == MV_BAT_NONE && M != NULL ? C(dim) : volts_col;   /* the level's colour, dim with no reading */
 }
 
-/* usb-control: the ports whose client holds control, bit 0 USB, bit 1 Bluetooth, as the strip last showed them */
+/* usb-control: the ports whose client holds control, bit 0 USB, bit 1 Bluetooth, and bit 2 the TX hold after a rescue
+ * (boot-rescue), as the strip last showed them */
 static uint8_t ctl_bits;
 static uint8_t ctl_now(void)
 {
-    return (uint8_t)(((Pmr171Oproto_LinkState(0, NULL) & 2) ? 1u : 0u) | ((Pmr171Oproto_LinkState(1, NULL) & 2) ? 2u : 0u));
+    return (uint8_t)(((Pmr171Oproto_LinkState(0, NULL) & 2) ? 1u : 0u) | ((Pmr171Oproto_LinkState(1, NULL) & 2) ? 2u : 0u)
+                     | (Pmr171Fault_TxHeld() ? 4u : 0u));
 }
 
 void Pmr171MainView_Refresh(void)
@@ -304,7 +308,9 @@ void Pmr171MainView_Refresh(void)
      * (textexit: USB over CW's 500). Items in their old places draw over in place, with no flash. */
     strip_items_t it = { .n = 0, .at = x };
     const bool tx = ts.txrx_mode == TRX_MODE_TX;
-    strip_add(&it, tx ? "TX" : "", C(red));   /* tx-indicator: red TX first while transmitting, gone in receive */
+    /* tx-indicator: red TX first while transmitting, gone in receive; boot-rescue: amber TX OFF while TX is held */
+    const bool held = !tx && Pmr171Fault_TxHeld();
+    strip_add(&it, tx ? "TX" : held ? "TX OFF" : "", held ? C(amb) : C(red));
     tx_box = (mv_box_t){ x, y, (uint16_t)Pmr171Font_Width("TX", MV_F_TOPS), fh };
     tx_drawn = tx && it.x[0] != STRIP_NONE;
     strip_add(&it, vfo_b ? "VFO B" : "VFO A", C(fg));
@@ -571,7 +577,7 @@ void Pmr171MainView_AlertDraw(bool scope_pass)
     const char* msg = Pmr171UiKeys_Message != NULL ? Pmr171UiKeys_Message() : NULL;
     if (msg == NULL && alert_cui[0] == 0 && Pmr171UiKeys_Notice != NULL)
     {   /* keys-ind: TX off or muted stays on the line, under a key's message and any other alert */
-        msg = Pmr171UiKeys_Notice();
+        msg = Pmr171Fault_TxHeld() ? txr_text(TXR_RESCUE_START) : Pmr171UiKeys_Notice();   /* boot-rescue: how to end the hold */
     }
     const char* s = msg != NULL ? msg : alert_cui;
     const uint16_t col = msg != NULL ? C(fg) : alert_cui_col, x = m->pad;

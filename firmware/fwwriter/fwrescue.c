@@ -15,11 +15,12 @@ static const char *const rows[FWR_ROWS] = {
     "TX IS OFF",
 };
 
-const char *fwr_row(unsigned row, uint32_t fault_pc, char buf[FWR_COLS + 1u])
+const char *fwr_row(unsigned row, uint32_t fault_pc, int tx_off, char buf[FWR_COLS + 1u])
 {
     static const char at[] = ". FAULT ";
     size_t n = 0;
     if (row >= FWR_ROWS) return "";
+    if (row == FWR_ROWS - 1u && !tx_off) return "TX OFF NOT CONFIRMED";
     if (row != FWR_ROWS - 1u || fault_pc == 0) return rows[row];
     for (const char *s = rows[row]; *s; s++) buf[n++] = *s;
     for (const char *s = at; *s; s++) buf[n++] = *s;

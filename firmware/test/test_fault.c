@@ -328,6 +328,9 @@ static void t_start_count(void)
     CHECK(next_start(IWDG) == 1);
     writer(SC_RETRY);
     CHECK(next_start(SOFT) == 0 && !Pmr171Fault_TxHeld());
+    /* review-361-2 L3: the radio turned off and on ends the hold, though the RAM kept the words */
+    writer(SC_AUTO);
+    CHECK(next_start(POWER) == 0 && !Pmr171Fault_TxHeld());
 }
 
 /* review-361 M1: a crash late in the run counts for 10 minutes; what the user ends never does */

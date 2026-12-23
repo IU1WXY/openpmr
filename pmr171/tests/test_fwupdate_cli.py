@@ -186,7 +186,23 @@ class FakePort:
 def image(n=40000, seed=1):
     b = bytearray(random.Random(seed).randbytes(n))
     struct.pack_into("<II", b, 0, 0x24001000, fu.APP_BASE + 0x201)
+    struct.pack_into("<I", b, 28, 0x4D504FFF)               # the model mark: every model, the fake radio's too
     return bytes(b)
+
+
+def test_the_model_mark():
+    img = bytearray(image())
+    for bits in range(256):
+        struct.pack_into("<I", img, 28, 0x4D504F00 | bits)
+        for m in range(8):
+            no, ask = fu.model_check(img, m)
+            assert bool(no) == (not bits >> m & 1) and not ask
+    struct.pack_into("<I", img, 28, 0x4D504F40)
+    assert fu.model_check(img, 0)[0] == "This firmware is for the PMR-171, not for this radio (Q900)."
+    for word in (0, 0xFFFFFFFF, 0x4D504E40):
+        struct.pack_into("<I", img, 28, word)
+        no, ask = fu.model_check(img, 6)
+        assert not no and "doesn't say which model" in ask
 
 
 def setup(**kw):
@@ -403,6 +419,35 @@ def test_cli_update_with_backup_and_release(fake_cli, tmp_path, capsys):
     assert (tmp_path / "pre.bin").exists() and "updated: the radio runs 1.5.1" in out and "read back" in out
     assert cli.main(["fw", "update", str(img), "--no-backup", "--release", "other"]) == 1
     assert "isn't other" in capsys.readouterr().err
+
+
+def test_cli_model_mark(fake_cli, tmp_path, capsys, monkeypatch):
+    img, b = tmp_path / "fw.bin", bytearray(image())
+    asked = []
+
+    def answer(words):
+        def _input(q):
+            asked.append(q)
+            if words is None:
+                raise EOFError
+            return words
+        monkeypatch.setattr("builtins.input", _input)
+    struct.pack_into("<I", b, 28, 0x4D504F00)                # a mark that names no model: another radio's
+    img.write_bytes(bytes(b))
+    answer("yes")
+    assert cli.main(["fw", "update", str(img), "--no-backup", "--unmarked"]) == 1 and not asked
+    assert "not for this radio" in capsys.readouterr().err
+    struct.pack_into("<I", b, 28, 0)
+    img.write_bytes(bytes(b))
+    for words in ("no", "", None):
+        answer(words)
+        assert cli.main(["fw", "update", str(img), "--no-backup"]) == 1
+        r = capsys.readouterr()
+        assert "doesn't say which model" in r.out and "nothing was written" in r.err
+    assert len(asked) == 3
+    answer("yes")
+    assert cli.main(["fw", "update", str(img), "--no-backup"]) == 0 and len(asked) == 4
+    assert cli.main(["fw", "update", str(img), "--no-backup", "--unmarked"]) == 0 and len(asked) == 4
 
 
 def test_cli_update_refusal_words(fake_cli, tmp_path, capsys):

@@ -282,3 +282,27 @@ test('dropText: Bluetooth names a restart and the prompt; no promise to reconnec
   assert.match(R.dropText({}, false), /Connect again/);
   for (const [p, a] of [[usb, true], [bt, false], [{}, false]]) assert.match(R.dropText(p, a), /Transmit was stopped/);
 });
+
+// fix-361-2 (review-361-2 M1): the rescue's own start, counted on the page
+test('a rescue is shown with its count, until an update begins or the link goes', async () => {
+  let t = 0, tick = null, shown = null, on = null;
+  const sent = [];
+  const s = { connected: true, on: (n, f) => { if (n === 'updstate') on = f; },
+    request: async (type, f) => { sent.push([type, f]); on({ state: 0, next: 300 }); return { state: 0, next: 300 }; } };
+  await R.watchRescue({ session: s, show: x => { shown = x; }, now: () => t, every: f => { tick = f; return 1; }, stop: () => { tick = null; } });
+  assert.equal(shown, 'The radio is in rescue: update it, or it tries to start in 300 s.');
+  t = 10500; tick();
+  assert.match(shown, /in 290 s/);
+  assert.equal(sent.length, 1, 'the count runs here: the page keeps asking nothing');
+  on({ state: 2, next: 300 });                       // refused: the count starts over
+  assert.match(shown, /in 300 s/);
+  on({ state: 3, next: 0 });                         // an update began
+  assert.equal(shown, ''); assert.equal(tick, null);
+  on({ state: 0, next: 5 }); assert.match(shown, /in 5 s/);
+  s.connected = false; tick();
+  assert.equal(shown, ''); assert.equal(tick, null);
+  on({ state: 0, next: 0 }); assert.equal(shown, '', 'an update\'s writer, no rescue');
+  s.connected = true;
+  await R.startNow(s);
+  assert.deepEqual(sent[1], [require('../oproto.js').T.RESTART, { how: 1 }]);
+});

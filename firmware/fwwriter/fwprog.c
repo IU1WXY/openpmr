@@ -34,6 +34,10 @@ static void state_msg(const fwp_t *p, struct oproto_msg *m)
     m->u.upd_state.erased = st.erased;
     m->u.upd_state.to_erase = st.to_erase;
     m->u.upd_state.held = st.held;
+    if (st.state == FW_S_IDLE && p->rescue_wait_ms) {   /* a rescue: the seconds until it starts the radio by itself */
+        const uint32_t quiet = p->now_ms - p->offered_ms;
+        m->u.upd_state.next = quiet < p->rescue_wait_ms ? (p->rescue_wait_ms - quiet + 999u) / 1000u : 0u;
+    }
 }
 
 void fwp_push_state(fwp_t *p)
@@ -99,7 +103,6 @@ static void on_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *pl, ui
     fw_ack_t ack;
     int rc;
 
-    p->heard_ms = p->now_ms;
     rc = oproto_msg_decode(type, pl, len, &m);
     if (rc != OPE_OK) {
         send_error(p, link, (uint8_t)rc, type, seq);      /* a payload that doesn't parse */
@@ -141,6 +144,7 @@ static void on_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *pl, ui
         memcpy(b.first, m.u.upd_begin.first, 32);
         rc = fw_begin(&p->fw, link, &b, p->battery_mv);
         if (rc == FW_BUSY) break;
+        p->offered_ms = p->now_ms;
         state_msg(p, &r);
         if (rc > 0) { r.u.upd_state.state = FW_S_REFUSED; r.u.upd_state.reason = (uint8_t)rc; }
         send_msg(p, link, &r, seq);

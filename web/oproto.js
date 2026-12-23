@@ -137,6 +137,7 @@
   TX_CHECKS_MORE[63] = 'tuner relay positions not known';
   TX_CHECKS_MORE[64] = 'TX is set off for this channel';
   TX_CHECKS_MORE[65] = 'tuner relay pins read back wrong';
+  TX_CHECKS_MORE[72] = 'TX is off after a crash: turn the radio off and on';
   TX_CHECKS_MORE[66] = 'duty limit reached: let the PA cool';
   // the text for a TX check code; a code with no text shows its number
   function txCheckText(code) { return TX_CHECKS[code] || TX_CHECKS_MORE[code] || 'check ' + code; }

@@ -120,9 +120,10 @@ int main(void)
         if (ok || notes != 1 || noted != expect(a, -1))
             printf("  %s alone: keyed %d, notes %d, reason %u, want %u\n", st_name[a], ok, notes, noted, expect(a, -1));
         CHECK(!ok && notes == 1 && noted == expect(a, -1) && noted != TXR_NONE);
-        if (a >= S_FAULT) CHECK(!ts.ptt_req);              /* 56-59, the switch, hop, crypt: the PTT ask dropped */
-        if (a >= S_FAULT && a != S_SWITCH) CHECK(drops == 1);   /* and CAT's PTT */
-        if (a < S_FAULT) CHECK(ts.ptt_req && drops == 0);
+        const bool drop = a >= S_FAULT || a == S_RESCUE;   /* review-361-2 L2: the hold after a rescue drops them too */
+        if (drop) CHECK(!ts.ptt_req);              /* 56-59, the switch, hop, crypt: the PTT ask dropped */
+        if (drop && a != S_SWITCH) CHECK(drops == 1);   /* and CAT's PTT */
+        if (!drop) CHECK(ts.ptt_req && drops == 0);
         CHECK(protect_asked == (a == S_BOUND || a == S_BADMODE ? 0 : 1));   /* not after the bound or a bad mode */
     }
     for (int a = 0; a < S_N; a++)                          /* each pair: the first wins */

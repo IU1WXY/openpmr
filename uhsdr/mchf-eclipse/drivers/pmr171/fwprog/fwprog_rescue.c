@@ -15,6 +15,8 @@
 static expander_t ex;
 static power_key_t key;
 static uint32_t key_ms;
+uint16_t fpr_ex_pins[8] __attribute__((used));
+uint8_t fpr_ex_read __attribute__((used));
 
 static int until(volatile uint32_t *r, uint32_t mask, uint32_t want)
 {
@@ -192,6 +194,8 @@ void fpr_start(const fw_handoff_t *h)
     pin(GPIOH, 8, OUT, 1, 1, 0);
     /* every expander at its start-up level: expander 2's bits 3 and 4 low, so TX stays off */
     (void)expander_start(&ex, &bus);
+    for (unsigned n = 0; n < 8u; n++)
+        if (expander_read_inputs(&ex, n, &fpr_ex_pins[n]) == EXP_OK) fpr_ex_read |= (uint8_t)(1u << n);
     fp_kick();
     (void)expander_set_bit(&ex, 0, 5, 1);                       /* the panel's reset, as the app pulses it */
     fp_delay_ms(1);
@@ -207,6 +211,8 @@ void fpr_start(const fw_handoff_t *h)
     power_key_init(&key);
     key_ms = fp_now_ms();
 }
+
+int fpr_tx_off(void) { return ex.started == 0xFFu && (fpr_ex_read & 1u << 2) && !(fpr_ex_pins[2] & 0x18u); }
 
 void fpr_light(void) { level(GPIOD, 2, 1); }
 

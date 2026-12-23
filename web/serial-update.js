@@ -211,6 +211,11 @@
         opts = Object.assign({}, opts, { model: k.model, variant: Stock().NOT_STATED });
       } else if (k) throw new UpdateError('This file is ' + k.name + ', the stock firmware: write it with "Go back to the ' +
         'stock firmware". Nothing was written.', 'refused');
+      else {                                                 // the image's model mark; opts.sure: the person said yes to ask
+        const m = I.modelCheck(image, radio ? radio.model : undefined);
+        if (m.no) throw new UpdateError(m.no + ' Nothing was written.', 'refused');
+        if (m.ask && !opts.sure && (radio || !m.models)) throw new UpdateError(m.ask + ' Nothing was written.', 'refused');
+      }
       this.job = { image, sha, size: image.length, model: opts.model, variant: opts.variant, release: opts.release, stock: !!opts.stock };
       this.mark = Object.assign({ time: this.now(), backup: this.backupId, path: 'serial' }, this.job);
       await this.o.store.setMark(this.mark);
