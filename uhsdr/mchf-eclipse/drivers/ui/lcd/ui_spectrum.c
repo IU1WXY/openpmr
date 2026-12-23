@@ -409,12 +409,14 @@ static void UiSpectrum_FFTWindowFunction(char mode)
     {
     case FFT_WINDOW_RECTANGULAR:	// No processing at all
         break;
+#ifndef PMR171_BOARD // nothing chooses these three (the call is always Hann), and their terms are wrong: (len) - 1 for (len - 1)
     case FFT_WINDOW_COSINE:			// Sine window function (a.k.a. "Cosine Window").  Kind of wide...
         for(int i = 0; i < sd.fft_iq_len; i++)
         {
             sd.FFT_Samples[i] = arm_sin_f32((PI * (float32_t)i)/sd.fft_iq_len - 1) * sd.FFT_Samples[i];
         }
         break;
+#endif
     case FFT_WINDOW_BARTLETT:		// a.k.a. "Triangular" window - Bartlett (or Fej?r) window is special case where demonimator is "N-1". Somewhat better-behaved than Rectangular
         for(int i = 0; i < sd.fft_iq_len; i++)
         {
@@ -451,6 +453,7 @@ static void UiSpectrum_FFTWindowFunction(char mode)
             sd.FFT_Samples[i] = (0.53836 - (0.46164 * arm_cos_f32(PI*2 * (float32_t)i / (float32_t)(sd.fft_iq_len-1)))) * sd.FFT_Samples[i];
         }
         break;
+#ifndef PMR171_BOARD // as the cosine window above
     case FFT_WINDOW_BLACKMAN:		// Approx. same "narrowness" as Hamming but not as good sidelobe rejection - probably best for "default" use.
         for(int i = 0; i < sd.fft_iq_len; i++)
         {
@@ -463,6 +466,7 @@ static void UiSpectrum_FFTWindowFunction(char mode)
             sd.FFT_Samples[i] = (0.355768 - (0.487396*arm_cos_f32((2*PI*(float32_t)i)/(float32_t)sd.fft_iq_len-1)) + (0.144232*arm_cos_f32((4*PI*(float32_t)i)/(float32_t)sd.fft_iq_len-1)) - (0.012604*arm_cos_f32((6*PI*(float32_t)i)/(float32_t)sd.fft_iq_len-1))) * sd.FFT_Samples[i];
         }
         break;
+#endif
     }
 
     float32_t gcalc = 1.0/ads.codec_gain_calc;                // Get gain setting of codec and convert to multiplier factor
