@@ -156,6 +156,15 @@ static void load(uint8_t sort)
     int n = 0;
     uint32_t g = 0;
     const struct js8_rx *d = Pmr171Js8_Decodes(&n, &g);
+    /* the same decodes as last time (a redraw, another sort): their texts are here, and each word of one is a search
+     * of the word list, so none is read again, keyed or not */
+    static int n_src;
+    if (d && g == gen_l && n == n_src)
+    {
+        um_ft8_order(ln, n_l, sort, idx);
+        return;
+    }
+    n_src = d ? n : 0;
     gen_l = g;
     n_l = 0;
     for (int i = 0; d && i < n && n_l < MAXL; i++)

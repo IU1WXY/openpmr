@@ -2,11 +2,13 @@
 """Which words of JS8Call's list the radio should keep: the "?" a kept set shows on firmware/test/data/js8_corpus.txt,
 and the flash it takes in three packings. It reads the frames JS8Call's full list sends (js8_corpus_full.txt), so it
 compiles nothing. Report: docs/reports/js8-words-2.md.
-Usage (from the repository root): js8_pick.py [--freq count_1w.txt] [--names FILE,FILE] [--sizes 10800,12000,...]
-                                            [--fit BYTES,BYTES,...]
-  --freq   words and counts, one pair a line: ranks the pieces JS8Call's encoder cuts them into
+Usage (from the repository root): js8_pick.py [--freq FILE,FILE] [--names FILE,FILE] [--sizes 10800,12000,...]
+                                            [--fit BYTES,BYTES,...] [--write FILE BYTES]
+  --freq   words and counts, one pair a line (word_counts.py): ranks the pieces JS8Call's encoder cuts them into. Each
+           file counts the same; the shards of one source go as one file
   --names  first names, "NAME percent ..." a line (US Census dist.male.first and dist.female.first)
   --fit    also the most words of the ranking that fit in that many bytes of flash
+  --write  only writes those words' indices, as the radio's build reads them: radio_words.txt
 Neither list is in the repository. Without --freq only JS8Call's own order is measured. Weights: MIX below."""
 import os
 import re
@@ -17,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import gen_tables  # noqa: E402
 import js8_words  # noqa: E402
+from gen_tables import G0, G1, GHOLE, GRID, grid_index, grid_word, huff_widths  # noqa: E402, F401
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
 JS8 = ROOT + '/firmware/third_party/js8call'
@@ -24,34 +27,6 @@ DATA = ROOT + '/firmware/test/data'
 FULL = 262144
 S, C = 7, 9                    # JSC's stop and continue digits (js8_msg.c)
 A64 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-+'
-
-# ---- grids: 17,868 of the 17,869 are one run in index order, 100 squares to a field, the fields in A to Z order.
-# 32 accented characters sit inside the run, in the places of BO60 to BO91
-G0 = 10144                     # AO00
-GFIELDS = ('AO AP BB BK BL BO BP BQ CB CM CN CO CP CQ DB DK DL DM DN DO DP DQ EB EJ EK EL EM EN EO EP EQ FB FC FD FE FF FG '
-           'FH FI FJ FK FL FM FN FO FP FQ GF GG GH GI GJ GN GO GP GQ HB HD HH HI HP HQ IB IJ IK IL IM IN IO IP JB JF JG JH '
-           'JI JJ JK JL JM JN JO JP JQ KB KC KF KG KH KI KJ KK KL KM KN KO KP KQ LB LC LG LH LI LJ LK LL LM LN LO LP LQ MB '
-           'MC ME MJ MK ML MM MN MO MP MQ NB NC NJ NK NL NM NN NO NP NQ OB OC OF OG OI OJ OK OL OM ON OO OP OQ PB PC PF PG '
-           'PH PI PJ PK PL PM PN PO PP PQ QB QC QE QF QG QH QI QM QN QO QP QQ RB RE RF RG RH RJ RK RO RP').split()
-G1 = G0 + 100 * len(GFIELDS)   # one past RP99
-GHOLE = range(10704, 10736)
-GRID = re.compile(r'^[A-R]{2}[0-9]{2}$')
-
-
-def grid_word(i):
-    """the grid at index i, or None"""
-    if not G0 <= i < G1 or i in GHOLE:
-        return None
-    return '%s%02d' % (GFIELDS[(i - G0) // 100], (i - G0) % 100)
-
-
-def grid_index(w):
-    """the index of grid w, or None: w isn't one word of the list by this rule"""
-    if not GRID.match(w) or w[:2] not in GFIELDS:
-        return None
-    i = G0 + 100 * GFIELDS.index(w[:2]) + int(w[2:])
-    return None if i in GHOLE else i
-
 
 # ---- the list and JS8Call's encoder and decoder ----
 def load():
@@ -203,27 +178,25 @@ def size_sorted(items, step=16, huff=False):
         pos += (bits + 7) // 8
         groups += 1
     ib = max(i for i, _ in items).bit_length()
-    return pos + 3 + 2 * groups + 4 * (pos >> 16) + (len(items) * ib + 7) // 8 + 3 + (2 * 28 if huff else 0)
+    return pos + 3 + 2 * groups + 4 * (pos >> 16) + (len(items) * ib + 7) // 8 + 3 + (76 if huff else 0)
 
 
-def huff_widths(parts):
-    import heapq
-    n = {'end': len(parts), 'esc': 1}
-    for _, t in parts:
-        for ch in t:
-            k = ch if 'A' <= ch <= 'Z' else 'esc'
-            n[k] = n.get(k, 0) + 1
-    h = [(v, i, [k]) for i, (k, v) in enumerate(sorted(n.items()))]
-    heapq.heapify(h)
-    out = dict.fromkeys(n, 0)
-    tie = len(h)
-    while len(h) > 1:
-        a, b = heapq.heappop(h), heapq.heappop(h)
-        for k in a[2] + b[2]:
-            out[k] += 1
-        h = h if not heapq.heappush(h, (a[0] + b[0], tie, a[2] + b[2])) else h
-        tie += 1
-    return out
+HEAD = """# The words of JS8Call's list the radio keeps, by their index there: each number is the step from the one before, the
+# first from -1. Made by js8_pick.py --write; the build reads it with gen_tables.py --keep. The grids aren't here: they
+# go by rule. Ranked from:
+# - Tatoeba's English sentences (tatoeba.org, CC BY 2.0 FR), eng_sentences.tsv.bz2 of 19 Dec 2026
+# - Google Books Ngram Viewer 1-grams, version 20200217, American English, 1990 to 2019 (CC BY 3.0)
+# - first names, US Census Bureau 1990 (dist.male.first and dist.female.first, a work of the US government)
+# - made-up callsigns, and JS8Call's own order (GPL-3.0-or-later)
+"""
+
+
+def write_keep(path, keep):
+    steps = [b - a for a, b in zip([-1] + sorted(keep), sorted(keep))]
+    with open(path, 'w', encoding='utf-8') as fh:
+        fh.write(HEAD)
+        for k in range(0, len(steps), 40):
+            fh.write(' '.join(map(str, steps[k:k + 40])) + '\n')
 
 
 def size_mapped(kept):
@@ -342,7 +315,8 @@ def main():
     print('grids: %d in the list, %d by the rule, %d wrong, and RR73 at %d' % (sum(1 for w in words if GRID.match(w)), len(grids), len(bad), index['RR73']))
     every = cuts([(a + b + '%02d' % n, 1) for a in 'ABCDEFGHIJKLMNOPQR' for b in 'ABCDEFGHIJKLMNOPQR' for n in range(100)], index)
     names = cuts([p for f in (arg('--names') or '').split(',') if f for p in read_pairs(f)], index)
-    freq = cuts(read_pairs(arg('--freq')), index) if arg('--freq') else []
+    files = [cuts(read_pairs(f), index) for f in (arg('--freq') or '').split(',') if f]
+    freq = [(c, v / len(files)) for f in files for c, v in f]
     calls = cuts(call_words(), index)
     plain = [i for i in range(FULL) if grid_word(i) is None]
     rows = [('list order', n, set(range(n)), False) for n in sizes]
@@ -350,6 +324,11 @@ def main():
     if freq:
         rk = ranked(words, weigh(list(zip(MIX, (freq, names, calls, own_order(plain))))))
         print('ranked: %d entries carry weight' % len(rk))
+        if arg('--write'):
+            n = fit(rk, words, int(sys.argv[sys.argv.index('--write') + 2]), True)
+            write_keep(arg('--write'), rk[:n])
+            print('%d words written' % n)
+            return
         more = []
         for room in (int(x) for x in (arg('--fit') or '').split(',') if x):
             more += [(room, h, fit(rk, words, room, h)) for h in (False, True)]

@@ -6,6 +6,7 @@ import sys
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_tables  # noqa: E402
 import js8_pick as P  # noqa: E402
 import js8_words  # noqa: E402
 
@@ -52,8 +53,25 @@ def test_today_matches_the_c_pins(words, corpus):
     c = open(P.ROOT + '/firmware/test/test_js8_words.c', encoding='utf-8').read()
     cap, lines, marks = (int(re.search(r'#define %s (\d+)' % n, c).group(1)) for n in ('PIN_CAP', 'PIN_Q_LINES', 'PIN_Q_WORDS'))
     ls, sent = corpus
-    r = P.score(ls, sent, js8_words.kinds(ls, set(words)), set(range(cap)))
+    keep = gen_tables.read_keep(js8_words.KEEP)
+    assert len(keep) == cap and not any(P.grid_word(i) for i in keep)
+    r = P.score(ls, sent, js8_words.kinds(ls, set(words)), js8_words.held('radio'))
     assert (r[0], r[3]) == (lines, marks)
+
+
+def test_radio_words_keep_every_character_and_sign(words):
+    """what the radio could send with the first 10,800 words it still can: js8_pick.py always()"""
+    assert set(P.always(words)) <= gen_tables.read_keep(js8_words.KEEP)
+
+
+def test_measured_size_is_the_built_size(words):
+    items = [(i, words[i]) for i in gen_tables.read_keep(js8_words.KEEP)]
+    assert gen_tables.packed_size(gen_tables.pack(items)) == P.size_sorted(items, huff=True)
+
+
+def test_keep_file_round_trip(tmp_path):
+    P.write_keep(str(tmp_path / 'k'), {0, 5, 262143})
+    assert gen_tables.read_keep(str(tmp_path / 'k')) == {0, 5, 262143}
 
 
 def test_cut_is_the_longest_entry(words):

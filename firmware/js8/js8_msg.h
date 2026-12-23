@@ -59,7 +59,7 @@ int js8_huff_decode(const uint8_t *bits, int n, char *out, int max);
 int js8_jsc_encode(const char *text, uint8_t *bits, int max, int *chars);
 int js8_jsc_decode(const uint8_t *bits, int n, char *out, int max);
 /* 0 when every character of text has a code in the submode's data frames;
- * else the first position that hasn't, plus one */
+ * else the first position that hasn't, plus one. One look-up a character */
 int js8_text_check(enum js8_sub s, const char *text);
 
 /* a whole message to frames: "TO CMD [NUM] [TEXT]" goes as a directed frame

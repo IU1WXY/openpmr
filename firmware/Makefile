@@ -568,10 +568,10 @@ $(JS8_TAB): ../tools/js8/gen_tables.py $(JS8_DIR)/JS8.cpp $(JS8_DIR)/varicode.cp
 	python3 -I ../tools/js8/gen_tables.py $(JS8_DIR) $@
 build/test_js8: $(ARN) $(JS8) $(JS8_TAB) test/test_js8.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
 	$(CC) $(CFLAGS) -Iarena -Ijs8 -I$(FTL_DIR) $^ -o $@ -lm
-# the radio's word list, as its image builds it: the first 10,800 words (test_js8_words pins today's cap)
-build/js8_tables_radio.c: ../tools/js8/gen_tables.py $(JS8_DIR)/JS8.cpp $(JS8_DIR)/varicode.cpp $(JS8_DIR)/jsc_map.cpp | build
-	python3 -I ../tools/js8/gen_tables.py $(JS8_DIR) $@ --words 10800
-build/test_js8_words: $(ARN) js8/js8_msg.c js8/js8.h js8/js8_msg.h build/js8_tables_radio.c test/test_js8_words.c test/data/js8_corpus.txt test/data/js8_corpus_full.txt | build
+# the radio's word list, as its image builds it: the words of radio_words.txt, the grids by rule (test_js8_words pins it)
+build/js8_tables_radio.c: ../tools/js8/gen_tables.py ../tools/js8/radio_words.txt $(JS8_DIR)/JS8.cpp $(JS8_DIR)/varicode.cpp $(JS8_DIR)/jsc_map.cpp | build
+	python3 -I ../tools/js8/gen_tables.py $(JS8_DIR) $@ --keep ../tools/js8/radio_words.txt
+build/test_js8_words: $(ARN) js8/js8_msg.c js8/js8.h js8/js8_msg.h js8/js8_tables.h build/js8_tables_radio.c test/test_js8_words.c test/data/js8_corpus.txt test/data/js8_corpus_full.txt $(JS8_DIR)/jsc_map.cpp | build
 	$(CC) $(CFLAGS) -Iarena -Ijs8 $(filter build/js8_tables_radio.c test/test_js8_words.c,$^) -o $@ -lm
 test: build/test_js8_words
 build/test_js8run: $(ARN) $(JS8) $(JS8_TAB) js8/js8_run.c js8/js8_run.h test/test_js8run.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build

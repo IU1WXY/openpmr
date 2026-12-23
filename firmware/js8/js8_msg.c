@@ -397,54 +397,153 @@ static inline uint32_t jsc_win(const uint8_t *b, uint32_t p)
     const uint8_t *q = b + (p >> 3);
     return ((uint32_t)q[0] << 24 | (uint32_t)q[1] << 16 | (uint32_t)q[2] << 8 | q[3]) << (p & 7u);
 }
-/* word i, unpacked (js8_tables.h): its checkpoint's offset, then past the words before it in its group of
- * JS8_JSC_STEP, 5 codes a read. The text holds until the next call (main loop only, as the table's flash sectors are) */
-static const char *word_of(uint32_t i)
+#ifndef JSC_COUNT
+#define JSC_COUNT(what)   /* test_js8_words.c counts the reads */
+#endif
+/* ---- the grids, by rule (js8_tables.h) ---- */
+static uint32_t bits_in(uint32_t v) { uint32_t n = 0; for (; v; v &= v - 1u) n++; return n; }
+/* the list's index of the grid at s, 4 characters, or -1: not one the list has by the rule */
+static int32_t grid_index(const char *s)
 {
-    uint32_t k = i / JS8_JSC_STEP, hi = 0;
+    const uint32_t a = (uint8_t)s[0] - 'A', b = (uint8_t)s[1] - 'A', c = (uint8_t)s[2] - '0', d = (uint8_t)s[3] - '0';
+    if (a > 17u || b > 17u || c > 9u || d > 9u || !(js8_grid_f[a] >> b & 1u)) return -1;
+    uint32_t f = bits_in(js8_grid_f[a] & ((1u << b) - 1u));
+    for (uint32_t k = 0; k < a; k++) f += bits_in(js8_grid_f[k]);
+    const uint32_t i = JS8_GRID0 + 100u * f + 10u * c + d;
+    return i - JS8_GRID_HOLE < JS8_GRID_HOLES ? -1 : (int32_t)i;
+}
+/* the grid at index i into w, or false */
+static bool grid_word(uint32_t i, char w[5])
+{
+    if (i < JS8_GRID0 || i - JS8_GRID_HOLE < JS8_GRID_HOLES) return false;
+    i -= JS8_GRID0;
+    uint32_t f = i / 100u, a = 0, b = 0;
+    for (; a < 18u; a++) { const uint32_t n = bits_in(js8_grid_f[a]); if (f < n) break; f -= n; }
+    if (a > 17u) return false;
+    for (; !(js8_grid_f[a] >> b & 1u) || f--; b++) ;
+    w[0] = (char)('A' + a); w[1] = (char)('A' + b); w[2] = (char)('0' + i / 10u % 10u); w[3] = (char)('0' + i % 10u); w[4] = 0;
+    return true;
+}
+
+/* ---- the words (js8_tables.h): in byte order, each beside its index in JS8Call's list. Main loop only, as the
+ * tables' flash sectors are; a word's text is the caller's, on its stack ---- */
+struct jsc_w { uint32_t p; uint32_t len; char w[JS8_JSC_WMAX + 1]; };   /* the bit after the word, and the word */
+/* the next word of a group, given the one before it; a group's first is whole */
+static void jsc_next(struct jsc_w *t, bool first)
+{
+    uint32_t o = 0, p = t->p;
+    if (!first) { o = jsc_win(js8_jsc_blob, p) >> 28; p += 4; }
+    for (;;) {
+        JSC_COUNT(codes);
+        const uint32_t win = jsc_win(js8_jsc_blob, p), v = win >> (32 - JS8_JSC_LMAX);
+        uint32_t n = 1;
+        while (v >= js8_jsc_lim[n]) n++;   /* lim[JS8_JSC_LMAX] is past every v: the code is complete */
+        uint32_t c = js8_jsc_sym[js8_jsc_cum[n] - 1u - ((js8_jsc_lim[n] - 1u - v) >> (JS8_JSC_LMAX - n))];
+        p += n;
+        if (c == 1u) { c = jsc_win(js8_jsc_blob, p) >> 24; p += 8; }
+        if (!c || o >= JS8_JSC_WMAX) break;
+        t->w[o++] = (char)c;
+    }
+    t->w[o] = 0;
+    t->len = o;
+    t->p = p;
+}
+/* the first word of group k */
+static void jsc_first(struct jsc_w *t, uint32_t k)
+{
+    uint32_t hi = 0;
     while (hi < js8_jsc_nseg && js8_jsc_seg[hi] <= k) hi++;
-    static char w[JS8_JSC_WMAX + 1];
-    uint32_t p = ((hi << 16) + js8_jsc_ck[k]) * 8u, r = i % JS8_JSC_STEP, o = 0;
-    while (r) {
-        uint32_t v = jsc_win(js8_jsc_blob, p);
-        for (int n = 5; n && r; n--, v <<= 5, p += 5) {
-            const uint32_t c = v >> 27;
-            if (c == 31u) { p += 13; break; }
-            if (!c) r--;
-        }
-    }
-    while (o < JS8_JSC_WMAX) {
-        const uint32_t v = jsc_win(js8_jsc_blob, p), c = v >> 27;
-        if (!c) break;
-        if (c == 31u) { w[o++] = (char)(v >> 19 & 0xFFu); p += 13; }
-        else { w[o++] = (char)('A' - 1 + c); p += 5; }
-    }
-    w[o] = 0;
-    return w;
+    t->p = ((hi << 16) + js8_jsc_ck[k]) * 8u;
+    jsc_next(t, true);
 }
-/* the index of the k-th word in byte order */
-static uint32_t sorted_at(uint32_t k)
+/* the index in JS8Call's list of the k-th word */
+static uint32_t index_at(uint32_t k)
 {
-    return jsc_win(js8_jsc_sorted, k * js8_jsc_sbits) >> (32u - js8_jsc_sbits);
+    return (jsc_win(js8_jsc_hi, k * js8_jsc_hbits) >> (32u - js8_jsc_hbits)) << 8 | js8_jsc_lo[k];
 }
-/* the dictionary word equal to s[0..len), or -1: a binary search in byte order */
-static int32_t jsc_find(const char *s, size_t len)
+static inline uint32_t four(const uint8_t *q) { uint32_t v; memcpy(&v, q, 4); return v; }
+/* where the word with index i is, or -1: the low bytes read through once, sixteen at a time, the rest only where one
+ * is right (about 1 in 256) */
+static int32_t jsc_place(uint32_t i)
 {
-    uint32_t lo = 0, hi = js8_jsc_n;
-    while (lo < hi) {
-        uint32_t mid = (lo + hi) / 2;
-        const uint32_t i = sorted_at(mid);
-        const char *w = word_of(i);
-        int c = strncmp(w, s, len);
-        if (c == 0 && w[len]) c = 1;
-        if (c == 0) return (int32_t)i;
-        if (c < 0) lo = mid + 1; else hi = mid;
+    const uint32_t pat = (i & 0xFFu) * 0x01010101u;
+    uint32_t k = 0;
+#define JSC_HIT(x) (((x ^ pat) - 0x01010101u) & ~(x ^ pat))   /* bit 7 of a byte set where it is i's */
+    for (; k + 16u <= js8_jsc_n; k += 16u) {
+        const uint8_t *q = js8_jsc_lo + k;
+        const uint32_t a = four(q), b = four(q + 4), c = four(q + 8), d = four(q + 12);
+        JSC_COUNT(rows);
+        if (!((JSC_HIT(a) | JSC_HIT(b) | JSC_HIT(c) | JSC_HIT(d)) & 0x80808080u)) continue;
+        for (uint32_t j = k; j < k + 16u; j++) if (js8_jsc_lo[j] == (uint8_t)i && index_at(j) == i) return (int32_t)j;
     }
+#undef JSC_HIT
+    for (; k < js8_jsc_n; k++) if (index_at(k) == i) return (int32_t)k;
     return -1;
+}
+/* the text of index i into w, or false: a word this list doesn't hold */
+static bool jsc_text(uint32_t i, char w[JS8_JSC_WMAX + 1])
+{
+    if (grid_word(i, w)) return true;
+    const int32_t k = jsc_place(i);
+    if (k < 0) return false;
+    struct jsc_w t;
+    jsc_first(&t, (uint32_t)k / JS8_JSC_STEP);
+    for (uint32_t r = (uint32_t)k % JS8_JSC_STEP; r; r--) jsc_next(&t, false);
+    memcpy(w, t.w, t.len + 1u);
+    return true;
+}
+/* w against s[0..len) in byte order */
+static int jsc_cmp(const struct jsc_w *t, const char *s, uint32_t len)
+{
+    const int c = memcmp(t->w, s, t->len < len ? t->len : len);
+    return c ? c : (t->len > len) - (t->len < len);
+}
+/* the last word at or before s[0..len) in byte order into *t, and its place, or -1 */
+static int32_t jsc_floor(const char *s, uint32_t len, struct jsc_w *t)
+{
+    uint32_t lo = 0, hi = (js8_jsc_n + JS8_JSC_STEP - 1u) / JS8_JSC_STEP;   /* the groups before lo start at or before s, those from hi on after it */
+    while (lo < hi) {
+        const uint32_t mid = (lo + hi) / 2u;
+        jsc_first(t, mid);
+        if (jsc_cmp(t, s, len) <= 0) lo = mid + 1u; else hi = mid;
+    }
+    if (!lo) return -1;
+    uint32_t k = (lo - 1u) * JS8_JSC_STEP;
+    jsc_first(t, lo - 1u);
+    for (uint32_t e = k + JS8_JSC_STEP; k + 1u < js8_jsc_n && k + 1u < e; k++) {
+        struct jsc_w u = *t;
+        jsc_next(&u, false);
+        if (jsc_cmp(&u, s, len) > 0) break;
+        *t = u;
+    }
+    return (int32_t)k;
+}
+/* the index of the longest word s[0..len) starts with, its length in *L, or -1. Any word that s starts with is at or
+ * before the last word w that isn't after s, so w starts with it too: when w itself isn't one, the answer is in what
+ * w and s share, and that is shorter each time */
+static int32_t jsc_longest(const char *s, uint32_t len, uint32_t *L)
+{
+    const int32_t g = len >= 4u ? grid_index(s) : -1;
+    if (len > js8_jsc_maxlen) len = js8_jsc_maxlen;
+    while (len > (g < 0 ? 0u : 4u)) {
+        struct jsc_w t;
+        const int32_t k = jsc_floor(s, len, &t);
+        if (k < 0) break;
+        uint32_t m = 0;
+        while (m < t.len && m < len && t.w[m] == s[m]) m++;
+        if (m == t.len) {
+            if (g >= 0 && m <= 4u) break;
+            *L = m;
+            return (int32_t)index_at((uint32_t)k);
+        }
+        len = m;
+    }
+    *L = 4;
+    return g;
 }
 
 #define JSC_S 7u
-#define JS8_JSC_FULL 262144u   /* JS8Call's list; the radio may carry the first part only */
+#define JS8_JSC_FULL 262144u   /* JS8Call's list; the radio carries part of it */
 #define JSC_C 9u
 static int jsc_word(uint32_t index, bool sep, uint8_t *bits, int n, int max)
 {
@@ -474,11 +573,9 @@ int js8_jsc_encode(const char *text, uint8_t *bits, int max, int *chars)
         if (we == ws && !last_word) { space = true; }
         size_t cur = ws, end = space ? ws + 1 : we;
         while (cur < end) {
-            size_t L = end - cur < js8_jsc_maxlen ? end - cur : js8_jsc_maxlen;
-            int32_t idx = -1;
-            for (; L > 0 && idx < 0; L--) idx = jsc_find(t + cur, L);
+            uint32_t L;
+            const int32_t idx = jsc_longest(t + cur, (uint32_t)(end - cur), &L);
             if (idx < 0) { *chars = used; return used ? n : -1; }
-            L++;
             bool fin = cur + L >= end;
             bool sep = fin && !space && !last_word;
             int r = jsc_word((uint32_t)idx, sep, bits, n, max);
@@ -507,7 +604,8 @@ int js8_jsc_decode(const uint8_t *bits, int n, char *out, int max)
         p++;
         uint32_t idx = j * JSC_S + b + base[k];
         if (idx >= JS8_JSC_FULL) return -1;
-        const char *w = idx < js8_jsc_n ? word_of(idx) : "?";   /* a word past a capped list */
+        char w[JS8_JSC_WMAX + 1] = "?";   /* a word this list doesn't hold */
+        jsc_text(idx, w);
         size_t L = strlen(w);
         if (o + (int)L + 2 > max) return -1;
         memcpy(out + o, w, L); o += (int)L;
@@ -520,11 +618,10 @@ int js8_jsc_decode(const uint8_t *bits, int n, char *out, int max)
 
 int js8_text_check(enum js8_sub s, const char *text)
 {
+    (void)s;   /* every character the Huffman code has is in the word list too (gen_tables.py checks it) */
     for (int i = 0; text[i]; i++) {
-        char c = (char)toupper((unsigned char)text[i]);
-        bool ok = jsc_find(&c, 1) >= 0;
-        if (s == JS8_NORMAL) for (int k = 0; k < js8_nhuff && !ok; k++) ok = js8_huff[k].ch == (uint8_t)c;
-        if (!ok) return i + 1;
+        const uint8_t c = (uint8_t)toupper((unsigned char)text[i]);
+        if (!(js8_jsc_ok[c >> 3] >> (c & 7u) & 1u)) return i + 1;
     }
     return 0;
 }
