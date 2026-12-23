@@ -14,7 +14,6 @@ struct stub_ts {
     bool tune, ptt_req, tx_stop_req, rtc_present;
     const struct stub_band { uint8_t band_mode; } *band;
 };
-#define PMR171_JS8_INFO_IDS 15   /* ui_configuration.h */
 enum { VFO_A = 0, VFO_B };
 struct stub_vfo { struct { uint32_t dial_value; } band[1]; };   /* split: the TX dial is the other VFO's */
 extern struct stub_vfo vfo[2];

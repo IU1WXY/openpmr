@@ -166,6 +166,11 @@ static char sim_js8_text[128];
 static const char *sim_js8_why;
 static uint8_t sim_js8_frames;
 void Pmr171Js8_Me(char call[12], char grid[5]) { strcpy(call, "Q9YOU"); strcpy(grid, "FN84"); }
+uint16_t pmr171_js8_info[15];   /* the store words, as pmr171_js8_glue.c has them */
+/* ptt-stops-send: no PTT line here, so nothing is stopped or dropped */
+void Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
+_Bool Pmr171PttStop_Taken(void) { return 0; }
+_Bool Pmr171PttStop_Drops(void) { return 0; }
 void Pmr171Js8_InfoText(char *buf, size_t n) { if (n) buf[0] = 0; }
 int Pmr171Js8_SetInfo(const char *t) { (void)t; return 0; }
 const char *Pmr171Js8_From(int i, int8_t *snr) { (void)i; (void)snr; return NULL; }   /* each made frame has its callsign */

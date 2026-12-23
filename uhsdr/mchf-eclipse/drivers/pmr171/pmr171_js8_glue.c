@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "uhsdr_board.h"
+#include "ui_configuration.h"   /* PMR171_JS8_INFO_IDS */
 #ifndef PMR171_RX_ONLY
 #include "radio_management.h"
 #include "audio_driver.h"
