@@ -26,7 +26,8 @@ static void __disable_irq(void) { primask = 1; }
 static void __set_PRIMASK(uint32_t v) { primask = v; }
 enum cat_iface { CAT_IF_USB, CAT_IF_RS232 };
 static struct { uint32_t lastbufferadd_time; bool cat_ptt_active; } cat_driver;
-static struct { uint32_t sysclock; uint8_t dmod_mode; } ts;
+#define TRX_MODE_RX 0   /* txr8-lows L3: cat_tx_idle reads the radio's state */
+static struct { uint32_t sysclock; uint8_t dmod_mode, txrx_mode; bool ptt_req; } ts;
 #define DEMOD_CW 3
 #define Ft817Cat_InterfaceBufferAddData CatDriver_InterfaceBufferAddData
 #define PMR171_RX_SIZE 512u
@@ -87,6 +88,11 @@ static void glue_set_ptt(bool on) { if (!on && cat_ptt_active) { cat_ptt_active 
 static bool Ft817Cat_CatPttActive(void) { return cat_driver.cat_ptt_active; }
 #define Pmr171Aprs_KissAccess(s) ((void)(s))
 #define run(x) ((void)(x))
+/* cat-tx-idle (#328): ft817_service's idle rule, run as written with the glue's own times; its refusal note counted */
+static int idle_notes;
+#define CAT_IDLE_NOTE() (idle_notes++)
+static bool idle_in_tx;   /* txr8-lows L3: the glue's, above the cut; the radio stays in RX here */
+static void CatDriver_DropPtt(void) { cat_ptt_active = false; cat_driver.cat_ptt_active = false; }
 #include USBQ_GLUE
 
 /* ---- the test's side ---- */
@@ -513,6 +519,36 @@ static void fall_now(void)
 }
 /* no TX request left for the PTT handler, and no CAT path holding a key-up */
 static bool never_keyed(void) { return !ptt_req && !cat_driver.cat_ptt_active && !cat_ptt_active; }
+/* fix-328-4 (review-328-3 L2): the idle rule's grace through the queue. Hamlib's FT-817 driver reads
+ * the TX status right after its PTT on: that read doesn't start the quiet time; a byte 60 s in does.
+ * The rule before the grace (d5cd3fee^) armed on the read and fails the first check. */
+static void idle_grace(uint32_t t0, const char *at)
+{
+    static const uint8_t txs[] = { 0, 0, 0, 0, 0xF7 };   /* read TX status */
+    uint32_t t = t0;
+    fall_open(t);
+    ft817_service();                        /* nothing keyed: the rule's look forgets the case before */
+    idle_notes = 0;
+    (void)usb(bye, bn, t += 1);             /* the open protocol's session ends: CAT bytes after it */
+    CHECK(usb(ptt_on, 5, t += 1) == 1, "%s grace: the PTT on queues behind the BYE", at);
+    pass(t += 1);
+    ft817_service();
+    CHECK(cat_driver.cat_ptt_active && tx_offs == 0, "%s grace: keyed", at);
+    (void)usb(txs, 5, t += 1);
+    pass(t += 1);
+    ft817_service();
+    tick = t += PMR171_CAT_IDLE_MS + 1000u;
+    ft817_service();
+    CHECK(cat_driver.cat_ptt_active && tx_offs == 0 && idle_notes == 0,
+          "new: %s grace: the TX status read right after the PTT on doesn't start the quiet time", at);
+    (void)usb(txs, 5, t += 1);              /* past the first 10 s: starts it */
+    pass(t += 1);
+    ft817_service();
+    tick = t += PMR171_CAT_IDLE_MS;
+    ft817_service();
+    CHECK(!cat_driver.cat_ptt_active && tx_offs == 1 && idle_notes == 1,
+          "new: %s grace: a byte past the first 10 s, then quiet: ended once, told once (%d, %d)", at, tx_offs, idle_notes);
+}
 static void fall_5b(uint32_t t0, const char *at)
 {
     uint32_t t = t0;
@@ -669,6 +705,8 @@ int main(void)
     fall_5b(0xFFFFFFF0u, "t~2^32");
     fall_settle(1000u, "t=1000");
     fall_settle(0xFFFFFFF0u, "t~2^32");
+    idle_grace(1000u, "t=1000");
+    idle_grace(0xFFFFFFF0u, "t~2^32");
     idle_gap(1000u, "t=1000");
     idle_gap(0xFFFFFFF0u, "t~2^32");
     drop_port("t=1000");

@@ -74,6 +74,7 @@ uhsdr_bool Ft817Cat_CatPttActive(void);
 #include "pmr171_bt_glue.h"
 #include "pmr171_nor_glue.h"   /* the SPI NOR, read only */
 #include "pmr171_hop_glue.h"   /* Pmr171Hop_Cat: CAT 0x49 */
+#include "pmr171_txrefuse_glue.h"   /* cat-tx-idle: TXR_CAT_IDLE */
 uhsdr_bool Ft817Cat_Cloning(void);
 #endif
 
@@ -100,6 +101,26 @@ static volatile bool cat_fell;
 static volatile bool usb_dtr;                          /* the last line-state request's DTR */
 static uint32_t cat_ptt_at;                            /* rx_out when our USB key-up was asked */
 
+/* cat-tx-idle: a USB CAT key-up, the FT-817 command set's or ours (A5 A5 frames), ends after 120 s
+ * with no CAT byte from the PC, so a program that crashed keyed (Hamlib programs never drop DTR)
+ * doesn't hold TX until the TX timer. The 120 s runs only once a CAT byte has come 10 s or more
+ * into that key-up (#328, the owner's option A and Q109): Hamlib's FT-817 driver reads the TX
+ * status right after each key-up it sends (ft817.c), so bytes in the first 10 s don't count; each
+ * PTT on, a re-key included, starts its own 10 s. With the TX timer on (40-60 s) the timer ends a CAT
+ * key-up first; with it off, this rule ends it 120 s after the last CAT byte that came 10 s or more
+ * into it. A protection trip drops the CAT flags (Pmr171TxProtect_Unkey), so the rule never acts on
+ * a key-up that has already ended. Both times here only (Q110). */
+#define PMR171_CAT_IDLE_MS       120000u   /* the quiet time that ends a USB CAT key-up */
+#define PMR171_CAT_IDLE_GRACE_MS 10000u    /* CAT bytes this soon after the key-up don't arm it */
+static volatile uint32_t usb_cat_n;   /* CAT bytes from the PC on USB (the USB interrupt, or the hand-off masked) */
+static uint32_t idle_n, idle_ms, idle_up[2], idle_key[2];   /* main loop: usb_cat_n as last seen, when it last moved; per path, when a look first saw the key-up, and its PTT on's count */
+static bool idle_was[2], idle_armed[2];   /* per path (FT-817, ours): keyed at the last look; a byte came since */
+#ifdef PMR171_BOARD
+#define CAT_IDLE_NOTE() Pmr171TxRefuse_Note(TXR_CAT_IDLE)   /* the links and the screen are told */
+#else
+#define CAT_IDLE_NOTE() ((void)0)
+#endif
+
 /* A PMR-171 frame is open: set by the USB interrupt on an A5 A5 packet, cleared by
  * the main loop once the ring is drained and the parser holds no partial frame
  * (the frame ended, or the parser dropped it).  While it is open every packet goes
@@ -114,6 +135,8 @@ struct pmr171_ft817_link pmr171_ft817_link;
 static int ft817_put(enum cat_iface port, uint8_t c)
 {
     ft817_port = (uint8_t)port;
+    if (port == CAT_IF_USB)
+        usb_cat_n++;                   /* cat-tx-idle */
     return Ft817Cat_AddDataOn(c, (uint8_t)port);
 }
 static uint32_t pmr_last_ms;           /* main loop: when the open frame last grew */
@@ -128,6 +151,7 @@ CatInterfaceState CatDriver_GetInterfaceState(void)
 static int pmr_ring_put(uint8_t c)
 {
     uint32_t next = (rx_head + 1) % PMR171_RX_SIZE;
+    usb_cat_n++;                       /* cat-tx-idle: from the PC, kept or not */
     if (next == rx_tail)
         return 0;
     rx_buf[rx_head] = c;
@@ -1131,12 +1155,66 @@ static void cat_dtr_gone(bool ft817);
  * tagged when its bytes were queued, so a byte on another link, before the pass or after,
  * doesn't move it (cat-ptt-unplug); the driver notes it as it keys (Ft817Cat_TxOnCat), so a
  * PTT-off then a PTT-on from another link in one pass gives the PTT-on's. */
+/* cat-tx-idle, after the driver's pass: the bytes a key-up was asked with were counted before the
+ * look that first sees it, so only a byte counted after that look, and 10 s or more after it, starts
+ * its 120 s. Not the virtual
+ * RTS PTT's key-up (the RTS rule's to end), nor one that came on another link. */
+static bool idle_in_tx;   /* txr8-lows L3: the radio was in TX at the last look */
+static void cat_tx_idle(void)
+{
+    /* txr8-lows L3: a transmission that ends with a CAT flag still on and no request standing was
+     * ended by a path that switches to RX itself: a CAT PTT that stops the front panel's carrier
+     * (uikeys_glue.c), or the tuner turning its carrier off (Tune(false)). CAT's flags go with it,
+     * so the rule never ends a later key-up. The link's TX off can't end a CAT key-up (HandlePttOnOff
+     * leaves TX only when no CAT flag is on), and a key-up still running is never dropped here:
+     * only a TX-to-RX edge with no request standing reaches the drop */
+    const bool in_tx = ts.txrx_mode != TRX_MODE_RX;
+    if (idle_in_tx && !in_tx && !ts.ptt_req && (cat_ptt_active || Ft817Cat_CatPttActive()))
+        CatDriver_DropPtt();
+    idle_in_tx = in_tx;
+    const uint32_t now = HAL_GetTick(), n = usb_cat_n;
+    const bool moved = n != idle_n;
+    if (moved) {
+        idle_n = n;
+        idle_ms = now;
+    }
+    const bool keyed[2] = {
+        Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB && !Ft817Cat_KeyRts(),
+        cat_ptt_active && cat_ptt_iface == CAT_IF_USB,
+    };
+    /* each PTT on moves its path's count (a re-key on the same link too): a new 10 s (fix-328-4) */
+    const uint32_t key[2] = { Ft817Cat_KeyAt(), cat_ptt_at };
+    for (int k = 0; k < 2; k++) {
+        if (!keyed[k])
+            idle_armed[k] = false;
+        else if (!idle_was[k] || key[k] != idle_key[k]) {
+            idle_up[k] = now;
+            idle_armed[k] = false;
+        }
+        else if (moved && now - idle_up[k] >= PMR171_CAT_IDLE_GRACE_MS)
+            idle_armed[k] = true;
+        idle_was[k] = keyed[k];
+        idle_key[k] = key[k];
+        if (!idle_armed[k] || now - idle_ms < PMR171_CAT_IDLE_MS)
+            continue;
+        if (k == 0) {
+            Ft817Cat_DropPtt();                 /* CatDriver_CatEnableTX(false) in cat_driver.c */
+            RadioManagement_Request_TxOff();
+        } else {
+            glue_set_ptt(false);
+        }
+        idle_was[k] = idle_armed[k] = false;
+        CAT_IDLE_NOTE();
+    }
+}
+
 static void ft817_service(void)
 {
     Ft817Cat_HandleProtocol();
     if (Ft817Cat_CatPttActive())
         ft817_ptt_iface = (enum cat_iface)Ft817Cat_KeyPort();
     cat_dtr_gone(true);
+    cat_tx_idle();
 }
 
 void CatDriver_HandleProtocol(void)

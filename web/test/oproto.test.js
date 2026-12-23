@@ -218,6 +218,17 @@ test('HELLO_ACK: the release name (1.3) after the 1.2 fields, and the line the a
   assert.throws(() => O.encodePayload(O.T.HELLO_ACK, { ...base, release: 'x'.repeat(33) }), e => e.code === O.Err.BAD_VALUE);
 });
 
+test('TX_CHECKS_MORE names the refusal codes from 48 that docs/protocol.md names, and no other (fix-328)', () => {
+  const doc = fs.readFileSync(path.join(__dirname, '../../docs/protocol.md'), 'utf8');
+  const a = doc.indexOf('48 broadcast FM open');
+  const e = doc.indexOf(' A key-up refused', a);
+  assert.ok(a > 0 && e > a);
+  const codes = new Set([48]);
+  for (const m of doc.slice(a, e).matchAll(/, (\d+) /g)) if (Number(m[1]) >= 48) codes.add(Number(m[1]));
+  const web = Object.keys(O.TX_CHECKS_MORE).map(Number).filter(c => c >= 48);
+  assert.deepEqual(web.sort((x, y) => x - y), [...codes].sort((x, y) => x - y));
+});
+
 test('needsControl matches the control column of docs/protocol.md', () => {
   const doc = fs.readFileSync(path.join(__dirname, '../../docs/protocol.md'), 'utf8').split('\n');
   const want = [];
