@@ -1487,6 +1487,7 @@ int main(int argc, char** argv)
         {
             pmr171_tuner_on = 1; pmr171_tuner_auto = 20u;
             for (int i = 0; i < 300; i++) (void)RLY_TICK();   /* the setting taken in receive; the relays moved and settled */
+            RadioManagement_SimSetKeyUpBy(TXSW_BY_LINE);   /* the mic's PTT: only a line or the paddle arms an auto tune (#233) */
             ts.txrx_mode = TRX_MODE_TX; ts.tune = 0;
             int busy_tx = 0;
             for (unsigned i = 0; i < TUN_AUTO_RUN; i++) {   /* autotune-run (#168): TUN_AUTO_RUN results in a row fire it */
@@ -1500,6 +1501,7 @@ int main(int argc, char** argv)
             RLY_WANT(!busy_tx && t && !strcmp(t, "Auto tune, lowest power: TUNE stops") && Pmr171Tuner_Busy(), "rlyautotune");
             (void)Pmr171Tuner_Key(0);
             for (int i = 0; i < 100; i++) (void)RLY_TICK();
+            RadioManagement_SimSetKeyUpBy(TXSW_BY_OTHER);
         }
         else if (rly == 3)   /* every bus write fails: the planner gives up to bypass, then stops for good */
         {

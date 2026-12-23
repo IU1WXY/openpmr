@@ -644,6 +644,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
     if (t->cfg.time_limit_ms < cap) cap = t->cfg.time_limit_ms;
 
     if (in->tripped != TXPR_OK) { t->tripped = in->tripped; end_abort(t, TUN_RES_PROTECT); }
+    else if (in->key_refused) end_abort(t, TUN_RES_UNKEYED);   /* refusal-ends-tune: a refused key-up is never asked again */
     else if (in->ptt) end_abort(t, TUN_RES_PTT);
     else if (in->stop_key) end_abort(t, TUN_RES_STOP);
     else if (in->hz && in->hz != t->hz) end_abort(t, TUN_RES_STOP);   /* fix-133-13: moved (dial, BAND, CAT, recall) in a gap: no key-up at the old band's step */
@@ -797,6 +798,13 @@ _Bool tun_trim_applies(const tun_t *t, _Bool keyed)
 void tun_auto_restart(tun_t *t)
 {
     t->auto_run = 0;
+    t->auto_held = 0;
+}
+
+void tun_auto_hold(tun_t *t)
+{
+    t->auto_run = 0;
+    t->auto_held = 1;
 }
 
 /* autotune-run: one result can show a ratio neither level had (forward and reflected are
@@ -805,7 +813,7 @@ _Bool tun_auto_want(tun_t *t, uint32_t hz, float fwd_w, uint16_t swr_x100)
 {
     const uint8_t run = t->auto_run;
     t->auto_run = 0;   /* any result that does not count starts the run again */
-    if (!t->lay || t->cfg.auto_x100 == TUN_AUTO_OFF || t->phase != P_IDLE) return 0;
+    if (!t->lay || t->cfg.auto_x100 == TUN_AUTO_OFF || t->phase != P_IDLE || t->auto_held) return 0;
     if (!(fwd_w >= TUN_MIN_CALC_W)) return 0;   /* an SSB pause reads as infinite SWR: no reading, no tune */
     if (swr_x100 == TUN_SWR_FAILED) return 0;
     if (hz < t->lay->lo_hz || hz > t->lay->hi_hz || swr_x100 <= t->cfg.auto_x100) return 0;
@@ -833,6 +841,49 @@ const char *tun_result_text(tun_result_t r)
     };
     return (unsigned)r < TUN_RES_COUNT ? txt[r] : "?";
 }
+
+/* ---- the tune carrier's mode ------------------------------------------------ */
+void tun_mode_arm(tun_modekeep_t *k, const tun_radio_t *now)
+{
+    k->saved = *now;
+    k->held = 1;
+    k->cw = 0;
+}
+
+static int radio_same(const tun_radio_t *a, const tun_radio_t *b)
+{
+    return a->mode == b->mode && a->cw_lsb == b->cw_lsb && a->digi_lsb == b->digi_lsb && a->digital == b->digital
+        && a->filter == b->filter && a->dial_hz == b->dial_hz;
+}
+
+int tun_mode_take(tun_modekeep_t *k, const tun_radio_t *now, uint8_t cw_mode, tun_radio_t *set)
+{
+    if (k->held && k->cw)
+        return 0;
+    if (!k->held || !radio_same(now, &k->saved)) {   /* the user moved the dial, band or mode since the start */
+        k->held = k->cw = 0;
+        return -1;
+    }
+    k->cw = 1;
+    *set = *now;
+    set->mode = cw_mode;
+    set->filter = 0;
+    set->dial_hz = k->saved.dial_hz;   /* the dial stays where the user left it */
+    return 1;
+}
+
+int tun_mode_give(tun_modekeep_t *k, tun_radio_t *back)
+{
+    const int was_cw = k->held && k->cw;
+    if (was_cw)
+        *back = k->saved;
+    k->held = k->cw = 0;
+    return was_cw;
+}
+
+int tun_mode_cw_held(const tun_modekeep_t *k) { return k->held && k->cw; }
+
+int tun_end_drops_ptt(tun_result_t r) { return r == TUN_RES_PTT; }
 
 const char *tun_end_text(tun_result_t r, int bypassed, char *buf, unsigned n)
 {
@@ -1064,6 +1115,11 @@ tun_icon_t tun_icon(const tun_t *t, int on)
     if (t->phase != P_IDLE) return TUN_ICON_ON;
     if (t->state == TUN_MATCHED) return TUN_ICON_MATCHED;
     return t->failed ? TUN_ICON_FAILED : TUN_ICON_ON;
+}
+
+tun_icon_t tun_icon_tx(const tun_t *t, int on, int keyed)
+{
+    return t->lay && keyed ? TUN_ICON_KEYED : tun_icon(t, on);
 }
 
 _Bool tun_swr_trip_held(const tun_t *t)
