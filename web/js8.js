@@ -147,13 +147,15 @@
   // JS8_MSG's text with every word: the parts read with the full list, when they are what the radio's text says with
   // "?" for any word it doesn't hold; else null, and the radio's text stands.
   function whole(parts, m, words) {
-    const heard = m.text, cut = heard.length >= O.JS8_TEXT_MAX;   // the radio stops at 159 characters
+    // the radio stops at 159 bytes, after a whole character: an accented letter is two in UTF-8 (an older radio sent it
+    // as one byte that isn't UTF-8, read as U+FFFD)
+    const heard = m.text, cut = heard.replace(/[\x80-\xff]/g, '**').length >= O.JS8_TEXT_MAX - 1;
     const head = (m.flags & O.Js8Flag.CQ ? CQS[m.flags >> 4 & 7] : 'HEARTBEAT') + (m.grid ? ' ' + m.grid : '');
     let text = '', at = new Set([0]);
     for (const x of parts) {
       if (x === '...' && !(m.flags & O.Js8Flag.LOST)) return null;   // the radio lost no frame: the app did, past the cut
       const sep = x.sep ? ' ' : '', t = x === '...' ? x : x.head ? head : x.huff !== undefined ? letters(x.huff, words.huff) : words.word(x.i) + sep;
-      const forms = [t.replace(/[\x80-\xff]/g, '\ufffd')].concat(x.i === undefined ? [] : ['?' + sep]), next = new Set();
+      const forms = [t, t.replace(/[\x80-\xff]/g, '\ufffd')].concat(x.i === undefined ? [] : ['?' + sep]), next = new Set();
       for (const p of at) for (const f of forms) {
         if (heard.startsWith(f, p)) next.add(p + f.length);
         else if (cut && p + f.length > heard.length && f.startsWith(heard.slice(p))) next.add(heard.length);

@@ -82,6 +82,28 @@ test('a text the radio cut at its 159 characters reads past them', () => {
   assert.equal(read(far, cut, { flags: O.Js8Flag.LOST }), LONG.repeat(10) + '...' + LONG, 'lost by the radio too');
 });
 
+// frames of word codes for these words (js8_jsc_encode), the fast submodes' data frames, one word a frame
+const at = w => { for (let i = 0; i < words.n; i++) if (words.word(i) === w) return i; throw new Error('no word ' + w); };
+function dataFrame(w, sep, bits) {
+  let r = at(w), k = 0, m = 7;
+  while (r >= m) { r -= m; m *= 9; k++; }
+  let j = Math.floor(r / 7), b = '';
+  for (let i = 0; i < k; i++) { b = (7 + j % 9).toString(2).padStart(4, '0') + b; j = Math.floor(j / 9); }
+  b += (r % 7).toString(2).padStart(4, '0') + (sep ? '1' : '0');
+  return [airOf((b + '0').padEnd(72, '1')), bits | DATA];
+}
+
+test('a text with accents: the radio sends UTF-8, an older one a byte that reads as U+FFFD', () => {
+  const f = [dataFrame('O', false, FIRST), dataFrame('L', false, 0), dataFrame('\xc9', true, 0), dataFrame('MONCTON', false, LAST)];
+  assert.equal(read(f, 'OL\xc9 ?'), 'OL\xc9 MONCTON');
+  assert.equal(read(f, 'OL� ?'), 'OL\xc9 MONCTON', 'an older radio');
+  assert.equal(read(f, 'OL\xc8 ?'), null, 'another letter');
+  // 159 bytes at most, whole characters: 79 of two bytes, 158, and the last one is cut
+  const n = 85, long = Array.from({ length: n }, (_, i) => dataFrame('\xc9', false, i === 0 ? FIRST : i === n - 1 ? LAST : 0));
+  assert.equal(read(long, '\xc9'.repeat(79)), '\xc9'.repeat(n));
+  assert.equal(read(long, '\xc9'.repeat(78)), null, 'shorter than the cut: not the same message');
+});
+
 test('the radio\'s text wins when the app can\'t read the frames', () => {
   const past = '1'.repeat(2) + '1111'.repeat(6) + '0110' + '1';   // a word number past the list
   assert.equal(read([[airOf((past + '0').padEnd(72, '1')), FIRST | LAST]], 'HELLO ?'), null, 'a number past the list');
