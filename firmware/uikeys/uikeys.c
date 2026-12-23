@@ -683,7 +683,7 @@ static int panel_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
         if (s->back == UK_P_MODES) {
             const uint8_t row = s->back_row;
             uk_modes_open(s);
-            s->row = row < UK_MODES ? row : s->row;
+            s->row = row < s->nm ? row : s->row;   /* the list may be shorter now (mode-list-hide) */
             o->act = UK_A_MODE_LIST;
             o->panel = UK_P_MODES;
             return 1;
