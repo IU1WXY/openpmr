@@ -7,7 +7,9 @@ root=$(cd "$(dirname "$0")/.." && pwd -P); rev=${1:-}
 src() { if [ -n "$rev" ]; then git -C "$root" show "$rev:$1"; else cat "$root/$1"; fi; }
 T=$(mktemp -d "${TMPDIR:-/tmp}/test-mc.XXXXXX") || exit 2; trap 'rm -rf "${T:?}"' EXIT
 R=$T/repo; mkdir -p "$R/tools" "$R/pmr171" "$R/app" "$R/firmware" "$T/venv/bin" "$T/bin" "$T/checks"
-src tools/merge-check.sh >"$R/tools/mc-under-test.sh" && src tools/check-record.sh >"$R/tools/check-record.sh" || exit 2
+src tools/merge-check.sh >"$R/tools/mc-under-test.sh" && src tools/check-record.sh >"$R/tools/check-record.sh" &&
+  src tools/job-checks.sh >"$R/tools/jc-under-test.sh" || exit 2
+src tools/on-usb.sh >"$R/tools/on-usb.sh" 2>/dev/null || rm -f "$R/tools/on-usb.sh"   # an older REV has none
 REALCAT=$(command -v cat) REALAWK=$(command -v awk) REALGIT=$(command -v git); export REALCAT REALAWK REALGIT
 # one stub for every tool: STUB_FAIL, STUB_KILL (kills the lane that runs it) and STUB_TRUNC (empties the fw lane's
 # file, so that lane still exits 0) match against "tool args @folder"; the negative pin check exits 1, as it should
@@ -62,6 +64,24 @@ for u in "0483 3748 ST-Link" "0483 374b ST-Link" "1366 0101 J-Link" "5680 5740 r
   fi
 done; rm -rf "${T:?}/usb"
 case_ "all pass, nothing on USB" "pass" ""
+case_ "hw-dump tests fail" "FAIL: hw-dump tests" "^hw-dump tests rc=1" STUB_FAIL="development/hw-dump"
+# tools/job-checks.sh: the same refusal, in its own file; without a device its steps run
+jc() { (cd "$R" && env PATH="$T/bin:$PATH" OPENPMR_VENV="$T/venv" MERGE_CHECK_USB="$T/usb" STUB_LOG="$T/stub.log" PMR171_MC_LOCK="$T/mclock" \
+  timeout 120 bash tools/jc-under-test.sh . none </dev/null >/dev/null 2>&1); }
+for u in "0483 3748 ST-Link" "1366 0101 J-Link" "5680 5740 radio" "046d c52b -"; do
+  read -r v p w <<<"$u"; mkdir -p "$T/usb/1-1"; echo "$v" >"$T/usb/1-1/idVendor"; echo "$p" >"$T/usb/1-1/idProduct"
+  mkdir -p "$R/build"; echo "swd tests rc=0" >"$R/build/job-checks.txt"; rm -f "$T/stub.log"; jc; r=$?
+  if [ "$w" = - ]; then
+    [ $r = 0 ] && grep -q '^swd tests rc=0' "$R/build/job-checks.txt" && grep -q 'pytest.* tools/swd' "$T/stub.log" && ck ok "job-checks runs with another USB device" || ck no "job-checks runs with another USB device" "exit $r"
+  else
+    [ $r = 3 ] && grep -q "not started: on USB: .*$w ($v:$p)" "$R/build/job-checks.txt" && ! grep -q 'rc=' "$R/build/job-checks.txt" && [ ! -e "$T/stub.log" ] &&
+      ck ok "job-checks refused with $w $v:$p on USB" || ck no "job-checks refused with $w $v:$p on USB" "exit $r, $(head -1 "$R/build/job-checks.txt")"
+  fi
+done; rm -rf "${T:?}/usb"
+# without tools/on-usb.sh neither can tell, so neither starts
+mv "$R/tools/on-usb.sh" "$T/on-usb.off" 2>/dev/null; rm -f "$T/stub.log"; jc; r=$?
+[ $r = 3 ] && [ ! -e "$T/stub.log" ] && ck ok "job-checks refused without on-usb.sh" || ck no "job-checks refused without on-usb.sh" "exit $r"
+mv "$T/on-usb.off" "$R/tools/on-usb.sh" 2>/dev/null
 # only the verdict starts with "result": the queue runner reads ^result (pass|FAIL)
 c=$(grep -c '^result' "$R/build/merge-check.txt"); m=$(grep -c '^missing result lines rc=0 (want 0)$' "$R/build/merge-check.txt")
 [ "$c $m" = "1 1" ] && ck ok "only the verdict line starts with result" || ck no "only the verdict line starts with result" "$c lines start with result, $m missing-lines lines"

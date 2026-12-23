@@ -14,19 +14,11 @@ lock=${MERGE_CHECK_LOCK:-$(git rev-parse --path-format=absolute --git-common-dir
 mkdir -p build
 exec 9>"$lock"
 flock -n 9 || { echo "merge check already running: $(date -u +%H:%MZ)" >&2; exit 1; }
-# No check while a probe or the radio is on USB, until every branch has tools/testguard.py: a check runs its own
-# branch's tests, and on 23 Dec 2026 a test wrote a real radio's flash. MERGE_CHECK_USB: test-merge-check.sh's folder.
-on_usb=
-for d in "${MERGE_CHECK_USB:-/sys/bus/usb/devices}"/*/; do
-  { read -r v <"$d/idVendor" && read -r p <"$d/idProduct"; } 2>/dev/null || continue
-  case $v:$p in
-    0483:37*) on_usb="$on_usb an ST-Link ($v:$p)," ;;
-    1366:*) on_usb="$on_usb a J-Link ($v:$p)," ;;
-    5680:5740) on_usb="$on_usb the radio ($v:$p)," ;;
-  esac
-done
+# No check while a probe or the radio is on USB: a check runs its own branch's tests (tools/on-usb.sh says why).
+. tools/on-usb.sh || { echo "merge check not started: no tools/on-usb.sh" | tee build/merge-check.txt >&2; exit 3; }
+on_usb=$(on_usb)
 if [ -n "$on_usb" ]; then  # the old check's result goes too: the queue runner reads that file
-  echo "merge check not started: on USB:${on_usb%,}; unplug it first" | tee build/merge-check.txt >&2; exit 3
+  echo "merge check not started: on USB:$on_usb; unplug it first" | tee build/merge-check.txt >&2; exit 3
 fi
 # Its builds wait up to 3 h for the build lock (tools/build-uhsdr.sh gives up after 25 min by default).
 export PMR171_BUILD_WAIT=${PMR171_BUILD_WAIT:-10800}
@@ -83,6 +75,7 @@ lane_fw() {  # firmware/build only (firmware/Makefile builds nothing next to its
 lane_host() {
   out=$($py -I tools/txtick/check.py 2>&1); echo "txtick check rc=$?: $(echo "$out" | tail -1 | cut -c1-200)"; tm "txtick check"
   tools/capped.sh python3 -I -m pytest -q -o tmp_path_retention_policy=failed tools/swd >build/mc-swd-tests.log 2>&1; r=$?; echo "swd tests rc=$r"; failing $r build/mc-swd-tests.log; tm "swd tests"
+  tools/capped.sh python3 -I -m pytest -q -o tmp_path_retention_policy=failed development/hw-dump >build/mc-hw-dump-tests.log 2>&1; r=$?; echo "hw-dump tests rc=$r"; failing $r build/mc-hw-dump-tests.log; tm "hw-dump tests"
   tools/capped.sh $py -I -m pytest -q -p no:cacheprovider tools/txtick >build/mc-txtick-tests.log 2>&1; r=$?; echo "txtick tests rc=$r"; failing $r build/mc-txtick-tests.log; tm "txtick tests"
   (cd pmr171 && ../tools/capped.sh $py -m pytest -q -o tmp_path_retention_policy=failed) >build/mc-pmr171-tests.log 2>&1; r=$?; echo "pmr171 tests rc=$r"; failing $r build/mc-pmr171-tests.log; tm "pmr171 tests"
   tools/capped.sh timeout 300 node --test web/test/ >build/mc-web-tests.log 2>&1; r=$?; echo "web tests rc=$r"; failing $r build/mc-web-tests.log; tm "web tests"
@@ -109,11 +102,11 @@ echo "uhsdr dirty after $(gcount --short -- uhsdr) (want 0)"
 echo "head moved rc=$([ "$(git rev-parse HEAD)" = "$c0" ] && echo 0 || echo 1) (want 0)"
 echo "tracked files changed at end $(gcount --porcelain --untracked-files=no) (want 0)"
 # every result line is in build/merge-check.txt itself (only the verdict line starts with "result": the queue runner greps it), starts a line and has an rc=: a lane that stopped part-way, or
-# a line lost in the writing (a full disk), fails the check, naming what's missing (the 26 phases, then the rest)
+# a line lost in the writing (a full disk), fails the check, naming what's missing (the 27 phases, then the rest)
 want="build both ;build firmware-pmr171 ;build firmware-pmr171-boot ;build firmware-pmr171-negtest ;build firmware-pmr171-rx ;\
 pin check on build/;pin check on fw-i40h7-pmr171-rx.elf ;pin check on fw-i40h7.elf ;flash free ;app sizes ;txtick check ;\
 tools/panelsim/check.py ;tools/rfswitch/check.py ;tools/boardio/check.py ;tools/boardchips/check.py ;tools/pinmap/check.py ;\
-swd tests ;txtick tests ;firmware check test ;firmware hamlib ;pmr171 tests ;web tests ;web page load ;web layout ;\
+swd tests ;hw-dump tests ;txtick tests ;firmware check test ;firmware hamlib ;pmr171 tests ;web tests ;web page load ;web layout ;\
 app cargo tests ;mockup render ;files changed or untracked at start ;submodules ;lanes rc=;lanes joined ;\
 fx_tx symbols in the rx image ;uhsdr dirty after ;head moved ;tracked files changed at end "
 miss=$(awk -v want="$want" 'BEGIN { n = split(want, w, ";") }
