@@ -1279,11 +1279,11 @@ build/test_restart_save: test/test_restart_save.c test/glue_cut.awk $(UIDRV_SRC)
 	awk -f test/glue_cut.awk -v re='^(static bool UiDriver_SaveConfiguration|bool UiDriver_SaveFor(Reset|Restart))[(]' $(UIDRV_SRC) > build/rsave_ui.c
 	$(CC) $(CFLAGS) -DPMR171_BOARD -DCFGSAVE='"$(abspath build/rsave_cfg.c)"' -DUISAVE='"$(abspath build/rsave_ui.c)"' test/test_restart_save.c -o $@
 
-build/test_restart_glue: test/test_restart_glue.c test/glue_cut.awk fwupdate/diaglink.c fwupdate/diaglink.h fwwriter/fwwriter.c oproto/oproto.c oproto/oproto.h $(OPG_SRC) $(UIDRV_SRC) | build
+build/test_restart_glue: test/test_restart_glue.c oproto/oprxaudio.c oproto/oprxaudio.h test/glue_cut.awk fwupdate/diaglink.c fwupdate/diaglink.h fwwriter/fwwriter.c oproto/oproto.c oproto/oproto.h $(OPG_SRC) $(UIDRV_SRC) | build
 	awk -f test/glue_cut.awk -v re='^(static dl_(restart|hash)_t dl_|static uint8_t dl_(hash|restart)_port|static BANK2_CODE (void|bool) (diag_env|tune_up|diag_hash_poll)[(]|static void (restart_(get|poll)|streams_off)[(])' $(OPG_SRC) > build/restart_fns.c
 	awk -f test/glue_cut.awk -v re='^bool UiDriver_SaveFor' $(UIDRV_SRC) > build/restart_save.c
 	$(CC) $(CFLAGS) -DPMR171_BOARD -DPMR171_CAT -Ifwwriter -Iinclude -DGLUE='"$(abspath build/restart_fns.c)"' -DUISAVE='"$(abspath build/restart_save.c)"' \
-	  test/test_restart_glue.c fwupdate/diaglink.c fwwriter/fwwriter.c oproto/oproto.c -o $@
+	  test/test_restart_glue.c fwupdate/diaglink.c fwwriter/fwwriter.c oproto/oproto.c oproto/oprxaudio.c -o $@
 
 build/test_undercover: test/test_undercover.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_dec_glue.c | build
 	awk '/^static void (panel_poll|wefax_draw|sstv_draw)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) $(dir $(OPG_SRC))pmr171_dec_glue.c > build/undercover_fns.c
@@ -1311,8 +1311,8 @@ build/test_linkkeys_glue: test/test_linkkeys_glue.c $(OPG_SRC) $(dir $(OPG_SRC))
 	awk '/^static (void|bool) (keydone_flush|keydone_due_now|link_keys_off|link_keys_hello|link_keys_poll|hold_runs|key_msg)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/linkkeys_fns.c
 	$(CC) $(CFLAGS) -I$(dir $(OPG_SRC)) -DGLUE_FNS='"$(abspath build/linkkeys_fns.c)"' test/test_linkkeys_glue.c $(OPR) keys/keys.c -o $@
 
-build/test_streams_glue: test/test_streams_glue.c $(OPG_SRC) $(USBC_SRC) $(OPR) | build
-	awk '/^static (uint32_t|bool|void) (cdc_room|port_room|stream_fits|due|send_state|streams_poll)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/streams_fns.c
+build/test_streams_glue: test/test_streams_glue.c oproto/oprxaudio.c oproto/oprxaudio.h $(OPG_SRC) $(USBC_SRC) $(OPR) | build
+	awk '/^static (uint32_t|bool|void) (cdc_room|port_room|stream_fits|due|send_state|rxa_told|streams_poll)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/streams_fns.c
 	awk '/^uint32_t CDC_Tx_Free\(void\)/{p=1} p{print} p&&/^}/{exit}' $(USBC_SRC) > build/cdc_free_fn.c
 	$(CC) $(CFLAGS) -DGLUE_FNS='"$(abspath build/streams_fns.c)"' -DCDC_FREE='"$(abspath build/cdc_free_fn.c)"' test/test_streams_glue.c $(OPR) -o $@
 

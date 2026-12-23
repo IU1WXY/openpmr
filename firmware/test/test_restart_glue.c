@@ -83,6 +83,8 @@ static uint32_t Pmr171Flash_Writes(uint32_t sector) { (void)sector; return write
 static int Pmr171Flash_HashRead(uint32_t a, uint32_t w[8]) { memset(w, (int)(a >> 5), 32); return 1; }
 
 static void UiDriver_TellNotSaved(void) { }      /* 3 s to read it (#366); test_save_result has the real one */
+#include "oprxaudio.h"
+static struct oprxa rxa;                          /* streams_off stops the receive audio's tap */
 #include UISAVE
 #include GLUE
 

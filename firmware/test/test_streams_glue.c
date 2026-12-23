@@ -99,6 +99,10 @@ static int t_link_send(struct oproto_link *l, const struct oproto_msg *m, int se
     return 0;
 }
 #define oproto_link_send t_link_send
+static int t_link_offer(struct oproto_link *l, const struct oproto_msg *m, int seq) { return t_link_send(l, m, seq) == 0 ? OPL_SENT : OPL_NOT_SENT; }
+#define oproto_link_offer t_link_offer
+#include "oprxaudio.c"                      /* app-rx-audio: the real tap and pump, on this send */
+static struct oprxa rxa;
 #include GLUE_FNS
 
 static void reset(void)
@@ -178,8 +182,40 @@ static void test_two_ports(void)
     CHECK(sent[0][OP_METERS] > 0 && sent[1][OP_METERS] > 0, "METERS goes on in receive");
 }
 
+/* app-rx-audio: 50 frames a second to a host that reads; one that doesn't never loses the replies' room; a
+ * backup's pause is told when it ends */
+static void test_rxaudio(void)
+{
+    static float blk[480];                  /* 10 ms at 48 kHz */
+    uint32_t now = 5000;
+    reset();
+    memset(&rxa, 0, sizeof rxa);
+    ports[0].sub[OPS_AUDIO].rate = OPRXA_RATE;
+    oprxa_set(&rxa, true);
+    for (uint32_t end = now + 1000; now < end; now += 10) {
+        oprxa_tap(&rxa, blk, 480);
+        pass(now);
+        CDC_Tx_PtrOut = CDC_Tx_PtrIn;       /* the host reads */
+    }
+    CHECK(sent[0][OP_AUDIO] == 50 && rxa.busy == 0 && rxa.full == 0, "50 sound frames in a second");
+    CHECK(sent[1][OP_AUDIO] == 0, "none on Bluetooth");
+    for (uint32_t end = now + 1000; now < end; now += 10) {
+        oprxa_tap(&rxa, blk, 480);
+        pass(now);
+    }
+    CHECK(CDC_Tx_Free() >= OP_RESERVE && rxa.busy > 0 && overruns == 0, "a host not reading: frames dropped, the replies' room kept");
+    CDC_Tx_PtrOut = CDC_Tx_PtrIn;
+    const int told = sent[0][OP_SUBSCRIBED], n = sent[0][OP_AUDIO];
+    CHECK(oprxa_hold(&rxa, now), "a backup read pauses it");
+    for (uint32_t end = now + 990; now < end; now += 10) { oprxa_tap(&rxa, blk, 480); pass(now); }
+    CHECK(sent[0][OP_AUDIO] == n && sent[0][OP_SUBSCRIBED] == told, "nothing sent during the pause");
+    for (uint32_t end = now + 100; now < end; now += 10) { oprxa_tap(&rxa, blk, 480); pass(now); CDC_Tx_PtrOut = CDC_Tx_PtrIn; }
+    CHECK(sent[0][OP_SUBSCRIBED] == told + 1 && sent[0][OP_AUDIO] > n, "1 s after the last read it goes on, and says so");
+}
+
 int main(void)
 {
+    test_rxaudio();
     test_full_ring();
     test_two_ports();
     if (fails) { printf("streams glue: %d FAILED\n", fails); return 1; }
