@@ -160,6 +160,8 @@ USB to the PC (receive audio, the default, or I/Q for SDR), RS-232 CAT (off, sto
 
 USB control: "Allow" by default on USB only. Bluetooth and other links still ask. "Ask on the radio" brings the question back.
 
+A TX power calibration set from a computer over CAT (the stock commands 0x55 to 0x64, TX power table 0x56) lasts only until the radio is powered off. The stock firmware saves it; OpenPMR does not, so a program can't change your saved power calibration. Set it in the power menu to keep it.
+
 ### 9 Radio
 
 Fan on at (30-70 °C, default 45) and fan follows temperature (default on). Antenna tuner (off by default; a short TUNE press turns it on or off), Auto tune at SWR (off, or SWR 1.5 to 8.0; off by default in the builds so far, 2.0 with the pull requests below), Tuner accepts SWR (1.5 to 8.0), Tuner search (the stock's, which stops at the first match, or a longer one that goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, and Tuner state (read only). Low voltage cutoff (off by default: on, the radio turns itself off when the supply falls below the next row's voltage) and Low voltage at (3.0 to 15.6 V, the voltage the cutoff acts at). Until Low voltage cutoff is on, nothing here protects the battery. Coming: pull request #135 makes an auto tune start only from a reading of at least 0.25 W forward, so a pause in SSB no longer starts one, and #233 makes Auto tune at SWR 2.0 by default, so a short TUNE press that turns the tuner on also arms auto tune, as on the stock firmware; a transmission keyed by CAT, the app, a digital mode, the computer's audio, a text sender or the beacon never starts one. They are drafts, not in any build.
