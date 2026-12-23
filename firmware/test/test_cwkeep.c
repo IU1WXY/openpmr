@@ -96,6 +96,9 @@ static void Pmr171TxRefuse_Note(uint8_t r);
 
 static void Pmr171TxRefuse_Note(uint8_t r) { (void)r; notes++; CwGen_AbortSending(); }
 static void CatDriver_DropPtt(void) { cat_ptt = false; }
+static volatile bool line_tx;
+#define Pmr171PttStop_Drops() false
+#include "pttpin.h"
 #include KEEP_RM
 
 static const pttpin_row_t *row;
@@ -104,6 +107,9 @@ static GPIO_TypeDef ports[9];
 static GPIO_TypeDef *port_of(uint8_t p) { return p < 9u ? &ports[p] : NULL; }
 static uint8_t up = 0xEu;
 _Bool Pmr171PttPin_Held(pttpin_line_t line);
+_Bool Pmr171PttPin_Raw(pttpin_line_t line);
+static bool Pmr171PttStop_Press(void) { return false; }
+static bool Pmr171PttStop_Taken(void) { return false; }
 void Pmr171PttPin_Exti(uint16_t gpio_pin);
 #include KEEP_PIN
 static bool Board_PttDahLinePressed(void) { return Pmr171PttPin_Held(PTTPIN_LINE_PTT) || Pmr171PttPin_Held(PTTPIN_LINE_DAH); }

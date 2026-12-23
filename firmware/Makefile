@@ -481,7 +481,7 @@ run-cwkeep: $(CWK_T)
 build/test_cwkeep: test/test_cwkeep.c $(RM_SRC) $(CWK_D)/audio/cw/cw_gen.c $(CWK_D)/audio/cw/cw_gen.h $(CWK_D)/audio/audio_driver.c $(CWK_D)/audio/tx_processor.c $(CWK_D)/pmr171/pmr171_pttpin_glue.c $(CWK_D)/pmr171/pmr171_txprotect_glue.c pttpin/pttpin.c txrefuse/txrefuse.c | build
 	mkdir -p build/cwkeep && for h in $(CWK_H); do : > build/cwkeep/$$h; done && cp $(CWK_D)/audio/cw/cw_gen.c $(CWK_D)/audio/cw/cw_gen.h build/cwkeep/
 	awk '/^const int32_t ptt_debounce_time/{print} /^void RadioManagement_(Request_TxOn|Request_TxOnLine|Request_TxOnPaddle|Request_TxOff|HandlePttOnOff)\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{print} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/cwkeep/rm.c
-	awk '/^_Bool Pmr171PttPin_Held/{p=1} p{print} /^void Pmr171PttPin_Exti/{q=1} q&&/^}/{exit}' $(CWK_D)/pmr171/pmr171_pttpin_glue.c > build/cwkeep/pin.c
+	awk '/^static pttpin_panel_t panel/{p=1} p{print} /^void Pmr171PttPin_Exti/{q=1} q&&/^}/{exit}' $(CWK_D)/pmr171/pmr171_pttpin_glue.c > build/cwkeep/pin.c
 	@test "$$(grep -c 'CwGen_KeysKept' build/cwkeep/rm.c)" = 2 && test "$$(grep -c 'CwGen_KeyAsked' build/cwkeep/pin.c)" = 1 || { echo "cwkeep: the key-up's text not found"; exit 1; }
 	@test "$$(grep -A2 'if (txrx_mode_final == TRX_MODE_RX)' $(RM_SRC) | grep -c 'CwGen_TxEnds();')" = 1 || { echo "cwkeep: the switch to receive no longer tells the keyer"; exit 1; }
 	@test "$$(grep -c 'CwGen_Keep(adb.iq_buf' $(CWK_D)/audio/audio_driver.c)" = 1 && test "$$(grep -c 'CwGen_Keep(adb.iq_buf' $(CWK_D)/audio/tx_processor.c)" = 1 \

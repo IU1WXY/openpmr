@@ -58,9 +58,6 @@ static void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 
 static void ptt_pass(void)
 {
-#define __get_PRIMASK() 0u
-#define __disable_irq() ((void)0)
-#define __set_PRIMASK(x) ((void)(x))
 #include REQ
 }
 

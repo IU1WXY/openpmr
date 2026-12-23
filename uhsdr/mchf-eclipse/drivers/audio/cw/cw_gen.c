@@ -647,16 +647,16 @@ static inline uint8_t CwGen_TranslateToUperCase( uint8_t c )
 
 static void CwGen_CheckPaddleState(void)
 {
-#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
-   if (CwGen_DahRequested() || CwGen_DitRequested())
-   {
-      text_fed = false;
-   }
-#endif
 #ifdef PMR171_BOARD
    if (ts.txrx_mode == TRX_MODE_RX && ts.cw_text_entry == false && KEEPING == false && CatDriver_CatPttActive() == false)
    {
       return;   // cw-key-memory: in receive only a press that asked for TX counts, so a refused one can't go out later
+   }
+#endif
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+   if (CwGen_DahRequested() || CwGen_DitRequested())
+   {
+      text_fed = false;
    }
 #endif
    if (CwGen_DahRequested())
