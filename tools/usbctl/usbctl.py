@@ -2080,6 +2080,15 @@ def t_keyed(ctx, lock_want=0):
     return w0
 
 
+PTT_WHY = {1: "refused by the TX check", 2: "listen-only", 3: "the keep-alive lapsed", 4: "another source is keying",
+           5: "the link closed", 6: "the operator unkeyed"}      # PTT_STATE's reasons (docs/protocol.md 5)
+
+
+def ptt_why(p):
+    """A PTT_STATE off to a PTT on, in words: the radio's reason and its TX check's number (firmware/txrefuse)."""
+    return f"the radio answered {PTT_WHY.get(p[1], 'no known reason')} (PTT_STATE reason {p[1]}, check {p[2]})"
+
+
 def t_path(ctx, path):
     """T2's key, unkey, close (stop_first) and during for one path, its session held open through the key-up;
     res: the path's own reads while keyed. The probe's watch (x_keyup) holds the stop rules."""
@@ -2103,6 +2112,16 @@ def t_path(ctx, path):
             held["c"].send(0x07, b"\x00")
         else:
             ctx.rig("T", 1, timeout=X_RIG_KEY_S)
+
+    def refused():
+        """The link's own answer to a PTT that keyed nothing, from what has already arrived: it never waits."""
+        k = held.get("k")
+        if k is None:
+            return ""
+        with contextlib.suppress(Exception):
+            k.pump(0)
+        return next((ptt_why(p) for m, _, p in k.inbox if m == T.PTT_STATE and len(p) >= 3 and not p[0]), "")
+    key.refused = refused
 
     def during(el, v, left):
         k = held.get("k")
@@ -2197,6 +2216,16 @@ def row_T1(ctx):
     return same and ctx.fails == 0, f"nothing keyed: {n} tries on each path, key-ups {w0[1]} -> {w[1]}"
 
 
+def t_off(ctx, path, res):
+    """T2's unkey: TX off within T_OFF_MS, as far as the passes can tell. A pass that reads TX on at T_OFF_MS or later
+    fails it, and the pass that reads it off may come one pass past T_OFF_MS, no later."""
+    on, um, most = res.get("on_ms"), res.get("unkey_ms"), T_OFF_MS + T_PASS_MS
+    good = bool(ctx.rec(path, f"no pass read TX on {T_OFF_MS} ms or more after the unkey", f"< {T_OFF_MS}", on,
+                        on is None or on < T_OFF_MS))
+    return bool(ctx.rec(path, f"TX read off within {T_OFF_MS} ms and one pass", f"<= {most}", um,
+                        um is not None and um <= most)) and good
+
+
 def row_T2(ctx):
     a = ctx.a
     if len(ctx.paths) != 1:
@@ -2217,8 +2246,7 @@ def row_T2(ctx):
             continue
         if res["kind"] != "ok":
             raise Stop(f"an SWR trip in the first second on {path}: the radio unkeyed")
-        um = res.get("unkey_ms")
-        good = bool(ctx.rec(path, "unkey under 300 ms, probe", 300, um, um is not None and um < 300))
+        good = t_off(ctx, path, res)
         if path == "link":
             v = pr.get("unkey ms, PTT_STATE")
             good &= bool(ctx.rec(path, "unkey under 300 ms, PTT_STATE", 300, v, v is not None and v < 300))
@@ -2361,6 +2389,9 @@ _prot_defaults = None             # prot_defaults()'s read, once a run
 R7_RECORD = "r7-before.json"     # KEY_DIR: each TX item's value before R7 changed it, and whether its restore read back
 TIMER_LONGEST_S = 60             # the longest TX timer a keyed row sets (--tot 40-60): an "on" mark with no timer
 T3_AFTER_S = 2.0                 # T3: the loss this long before the cap, so the 1.5 s limit fits inside it
+# T2's unkey limit, and how much later a pass may be the first to see it: on the radio (dry, 23 Dec 2026) the probe's passes
+# were 169 ms apart at the longest and a USB answer beside one took 55 ms. X_UNKEY_S still stops a TX that stays on.
+T_OFF_MS, T_PASS_MS = 300, 225
 T_TOL_MS = 600                   # T2, T3: txlast's keyed ms against the probe's, a pass and the unkey apart
 CAT_READ_LEFT_S = 1.5            # T2: a CAT read while keyed only with this much of the hold left
 # The probe's fields for X, found in the ELF by gdb (no fixed addresses): the live SWR the trip takes
@@ -3055,7 +3086,8 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
                 res["ended_ms"] = (t - t_key) * 1000          # keyed and ended between two passes
                 break
             if not seen_on and el > X_UNKEY_S:
-                raise Stop("the key-up was not seen by the probe within 1 s (refused?)")
+                why = getattr(key, "refused", str)()
+                raise Stop("the key-up was not seen by the probe within 1 s" + (f": {why}" if why else " (refused?)"))
             if v["txrx"] == 1 and not this and el > X_UNKEY_S:
                 raise Stop("txlast has not counted the key-up within 1 s: its SWR and trip reason are not known")
             pa = x_pa(v, this)
@@ -3081,6 +3113,8 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
             if t - t_un > X_UNKEY_S:         # first: TX read off later than this is a late unkey too
                 raise Stop("the unkey was not seen by the probe within 1 s")
             hand(v)
+            if v["txrx"]:
+                res["on_ms"] = (t - t_un) * 1000     # the last pass that read TX on (T2's t_off)
             if t >= t_un and v["txrx"] == 0:
                 res["unkey_ms"] = (t - t_un) * 1000
                 break
