@@ -952,7 +952,7 @@ static void al_open(const char* s, const char* page)
     else
     {
         steps(100);
-        Pmr171UiKeys_Event(true, KEY_MENU);
+        Pmr171UiKeys_Event(false, KEY_MENU);   /* menus: MENU pressed opens the Apps grid */
         steps(50);
         Pmr171UiApps_Key(UK_TURN, false, 7);   /* tile 8, Settings */
         Pmr171UiApps_Key(UK_ENC, false, 0);
