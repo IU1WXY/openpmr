@@ -61,6 +61,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_PA_DUTY]         = { "TX off: duty limit, PA cooling", 0 },
     [TXR_CAT_IDLE]        = { "TX off: no CAT poll for 120 s", 1 },
     [TXR_RESCUE_START]    = { "TX off: crashed, turn off and on", 1 },
+    [TXR_PTT_LATE]        = { "TX off: PTT on came too late", 1 },
     [TXR_FDV_SHUT]        = { "TX off: 700D shut, use 1600", 1 },   /* a mode in its way is named: Pmr171Fdv700_TxText */
 };
 _Static_assert(TXR_WIRE_OTHER == 48u && TXR_AT(48) == TXR_FM_OPEN, "TXR_AT counts as txr_wire does");

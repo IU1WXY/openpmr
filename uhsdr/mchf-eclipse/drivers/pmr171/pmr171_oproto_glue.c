@@ -165,12 +165,27 @@ static void opq_link(void *ctx, uint8_t b, bool gap, uint32_t rx_ms)
     if (kiss_port_take(&kp[0], oproto_dec_busy(&P->link.dec, rx_ms), b, rx_ms, kiss_rx, &ports[0]) < 0)
         oproto_link_rx(&P->link, &b, 1, rx_ms);
 }
-static bool opq_cat(void *ctx, const uint8_t *p, size_t n) { (void)ctx; return Pmr171Cat_UsbHandOff(p, (uint32_t)n) != 0; }
+static bool opq_cat(void *ctx, const uint8_t *p, size_t n) { (void)ctx; return Pmr171Cat_UsbHandOff(p, (uint32_t)n, opq.pkt_ms) != 0; }
 static void opq_cat_lost(void *ctx) { (void)ctx; Pmr171Cat_UsbLost(); }
 static bool opq_hold(void *ctx) { (void)ctx; return port_hold(P); }
 static void opq_cut(void *ctx) { (void)ctx; kiss_port_cut(&kp[0]); ports[0].link.dec.n = 0; }   /* the frames opq_wants reads */
 static void opq_fall(void *ctx) { (void)ctx; Pmr171Cat_UsbFall(); }
-static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost, opq_cut, opq_fall };
+/* usb-rx-flow: the packet at rx_ms came late because the port wasn't taking any: a frame it goes on
+ * with isn't idle */
+static void opq_resume(void *ctx, uint32_t rx_ms)
+{
+    (void)ctx;
+    ports[0].link.dec.last_ms = rx_ms;
+    kp[0].last_ms = rx_ms;
+}
+static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost, opq_cut, opq_fall, opq_resume };
+/* ours or KISS's frame is open, or was when the port stopped taking packets: its rest is to come */
+static bool usb_busy(uint32_t now)
+{
+    if (oproto_dec_busy(&ports[0].link.dec, now) || kiss_port_busy(&kp[0], now))
+        return true;
+    return (ports[0].link.dec.n > 0 || kp[0].in) && (CDC_Rx_IsHeld() || usbq_resuming(&opq, now));
+}
 
 int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len)
 {
@@ -182,6 +197,17 @@ int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len)
     return r;                               /* review-264d M2: -1, the ring full: dropped, counted */
 }
 int Pmr171Oproto_UsbQueued(void) { return opq.open; }
+uint32_t Pmr171Oproto_UsbRoom(void) { return usbq_room(&opq); }
+void Pmr171Oproto_UsbResumed(uint32_t held_ms) { usbq_resumed(&opq, held_ms, HAL_GetTick()); }
+/* fix-376, USB interrupt: a new configuration: the old session is over, as DTR falling and more: its
+ * queued bytes go unread (usb_pass) */
+void Pmr171Oproto_UsbNew(void)
+{
+    usbq_new(&opq);
+    rtsrule_close(&rts);
+    op_dtr = false;
+    op_lines++;
+}
 
 void Pmr171Oproto_UsbLines(uint16_t wValue)
 {
@@ -1761,6 +1787,10 @@ static void usb_pass(uint32_t now)
 {
     P = &ports[0];
     was_connected = true;
+    if (opq.renew) {                        /* fix-376: plugged in anew, seen or not */
+        usbq_reset(&opq, &opq_io);
+        opq_cut(NULL);
+    }
     if (op_lines != P->ctl.lines)
         link_closed();                      /* DTR moved since the last pass: before this pass's bytes */
 
@@ -1776,7 +1806,7 @@ static void usb_pass(uint32_t now)
         __set_PRIMASK(primask);
         link_closed();
     }
-    usbq_settle(&opq, &opq_io, oproto_dec_busy(&P->link.dec, now) || kiss_port_busy(&kp[0], now));
+    usbq_settle(&opq, &opq_io, usb_busy(now));
 }
 
 /* review-pf2b: the main loop's pass begins (CatDriver_HandleProtocol). Pmr171Cat_ServiceMid calls

@@ -149,6 +149,8 @@ int main(void)
     /* cat-tx-idle: a quiet USB FT-817 CAT key-up: 69, its own text on the screen */
     CHECK(txr_wire(TXR_CAT_IDLE) == 69 && !strcmp(txr_text(TXR_CAT_IDLE), "TX off: no CAT poll for 120 s")
           && txr_screen(TXR_CAT_IDLE));
+    CHECK(txr_wire(TXR_PTT_LATE) == 73 && !strcmp(txr_text(TXR_PTT_LATE), "TX off: PTT on came too late")
+          && txr_screen(TXR_PTT_LATE));   /* fix-376 */
     printf("test_txrefuse: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;
 }

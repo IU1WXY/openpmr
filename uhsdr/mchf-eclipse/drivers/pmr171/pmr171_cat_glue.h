@@ -30,11 +30,21 @@ uint8_t Pmr171Cat_Ft817Send(uint8_t *buf, uint16_t len);
 
 /* The USB CDC receive interrupt (usbd_cdc_if.c): one OUT packet. */
 void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len);
+/* usb-rx-flow (usbd_cdc_if.c), the USB interrupt or masked: every ring a packet can go to has room
+ * for a whole one; and: packets are asked for again after a wait. */
+#define PMR171_USB_PKT 64u
+int  Pmr171Cat_UsbRoom(void);
+void Pmr171Cat_UsbResumed(uint32_t held_ms);   /* held_ms: when the wait began */
+/* fix-376, the USB interrupt: the class's Init (a new configuration): nothing from before it is acted on. */
+void Pmr171Cat_UsbNew(void);
+/* fix-376, main loop: 1 when a CAT PTT on whose last byte came at at_ms is too late to key; the refusal
+ * is noted then. fell: it came before a DTR fall; keyed: this driver keys already. */
+int  Pmr171Cat_PttLate(uint8_t port, uint32_t at_ms, int fell, int keyed);
 /* cat-unkey: each CDC SET_CONTROL_LINE_STATE request (USB interrupt): DTR falling ends a CAT
  * key-up asked for on USB before it. */
 void Pmr171Cat_UsbLines(uint16_t wValue);
 int  Pmr171Cat_UsbLinkMay(void);                              /* bye-simple: main loop, behind a BYE */
-int  Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len);   /* a packet behind a BYE that isn't ours; 0: no room */
+int  Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len, uint32_t at_ms);   /* a packet behind a BYE that isn't ours; 0: no room */
 void Pmr171Cat_UsbFall(void);                                  /* usbq-fall: the drain reached a DTR fall */
 void Pmr171Cat_UsbLost(void);                                  /* USB bytes behind a BYE were lost */
 void Pmr171Cat_ServiceMid(void);   /* parity-fix-2: USB CAT bytes answered mid-pass (main loop only) */

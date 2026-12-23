@@ -116,6 +116,10 @@ static uint32_t ft817_key_at, rx_out, cat_ptt_at;
 static bool ft817_key_rts, rts_down, cat_ptt_active;
 static struct cat_ctx ctx;
 static enum cat_iface cat_ptt_iface;
+/* usb-rx-flow: no PTT on here is late: test_usbrx_glue */
+static uint32_t rx_chunk_ms, pass_was_ms, cat_fall_at;
+static bool cat_fell;
+static int Pmr171Cat_PttLate(uint8_t port, uint32_t at_ms, int fell, int keyed) { (void)port; (void)at_ms; (void)fell; (void)keyed; return 0; }
 static struct opctl lk;
 static struct oproto_link ll;
 static bool CatDriver_PTTKeyPressed(void) { return rts_down; }

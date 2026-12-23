@@ -22,6 +22,11 @@ static CatInterfaceState CatDriver_GetInterfaceState(void) { return link_state; 
 
 /* the glue's state, as in pmr171_cat_glue.c */
 #define PMR171_RX_SIZE 512u
+#define PMR171_USB_PKT 64u
+#define PMR171_FRAME_IDLE_MS 500u
+static uint32_t rx_first_ms;
+static void CDC_Rx_Poll(void) {}            /* the port's waits: test_usbrx_glue */
+static int CDC_Tx_Wait(void) { return 0; }
 static volatile uint8_t rx_buf[PMR171_RX_SIZE];
 static volatile uint32_t rx_head, rx_tail;
 static struct cat_ctx ctx;
@@ -39,6 +44,11 @@ static uint32_t rx_out;
 static volatile uint32_t cat_fall_at;
 static volatile bool cat_fell;
 static volatile bool usb_dtr;
+/* fix-376: a PTT on's age and a new configuration: test_usbrx_glue */
+static volatile bool usb_new;
+static volatile uint32_t rx_new_head, rx_new_in, usb_fall_ms;
+static uint32_t rx_at[PMR171_RX_SIZE], rx_chunk_ms, pass_was_ms;
+static int Pmr171Cat_PttLate(uint8_t port, uint32_t at_ms, int fell, int keyed) { (void)port; (void)at_ms; (void)fell; (void)keyed; return 0; }
 static uint32_t cat_ptt_at;
 /* cat-tx-idle: the glue's idle state, the clock and the refusal note */
 static volatile uint32_t usb_cat_n;
@@ -65,7 +75,7 @@ static void RadioManagement_Request_TxOffCmd(void) { tx_off++; tx_off_cmd++; }  
  * PTT flag (cat_driver.c), and the link tags and key-up note (pmr171_ft817.c). Only the
  * command loop, which needs the whole driver, is modelled (Ft817Cat_HandleProtocol below). */
 #define __IO volatile
-#define CAT_BUFFER_SIZE 256
+#define CAT_BUFFER_SIZE 512
 static __IO uint8_t cat_buffer[CAT_BUFFER_SIZE];
 static __IO int32_t cat_head, cat_tail;
 typedef struct { bool cat_ptt_active; uint32_t lastbufferadd_time; } CatDriver;
@@ -126,6 +136,9 @@ static volatile uint32_t ft817_fall_n;
 static volatile bool ft817_fell;
 static uint32_t ft817_key_at;
 static bool ft817_key_rts;
+static uint32_t ft817_at[CAT_BUFFER_SIZE];
+static volatile uint32_t ft817_new_n;
+static volatile bool ft817_waited;
 static bool rts_keyed;                      /* the RTS rule's answer, as the driver reads it */
 static bool CatDriver_PTTKeyPressed(void) { return rts_keyed; }
 #include FT817TAG
@@ -197,7 +210,7 @@ static void RadioManagement_SwitchTxRx(int mode, bool b) { (void)mode; (void)b; 
 static void usb_bytes(const char *s, int n)
 {
     for (int k = 0; k < n; k++)
-        (void)pmr_ring_put((uint8_t)s[k]);
+        (void)pmr_ring_put((uint8_t)s[k], 0);
 }
 
 /* an FT-817 PTT-on queued from link i, the driver's pass not yet run */
@@ -205,7 +218,7 @@ static void ft817_queue(enum cat_iface i)
 {
     static const uint8_t ptt_on[5] = { 0, 0, 0, 0, 0x08 };
     for (int k = 0; k < 5; k++)
-        (void)ft817_put(i, ptt_on[k]);
+        (void)ft817_put(i, ptt_on[k], 0);
 }
 
 /* an FT-817 frequency read (03) from link i: a whole command, so the driver's 5-byte framing holds */
@@ -213,7 +226,7 @@ static void ft817_poll(enum cat_iface i)
 {
     static const uint8_t poll[5] = { 0, 0, 0, 0, 0x03 };
     for (int k = 0; k < 5; k++)
-        (void)ft817_put(i, poll[k]);
+        (void)ft817_put(i, poll[k], now_ms);
 }
 
 /* what CatDriver_CatPttActive() reads from the two CAT paths */
@@ -245,7 +258,7 @@ static void ft817_key(enum cat_iface i)
 {
     static const uint8_t ptt_on[5] = { 0, 0, 0, 0, 0x08 };
     for (int k = 0; k < 5; k++)
-        (void)ft817_put(i, ptt_on[k]);
+        (void)ft817_put(i, ptt_on[k], 0);
     ft817_service();
 }
 
@@ -254,8 +267,8 @@ static void ft817_key(enum cat_iface i)
 static void ft817_cmd(enum cat_iface i, uint8_t op)
 {
     for (int k = 0; k < 4; k++)
-        (void)ft817_put(i, 0x00);
-    (void)ft817_put(i, op);
+        (void)ft817_put(i, 0x00, now_ms);
+    (void)ft817_put(i, op, now_ms);
     ft817_service();
 }
 
@@ -271,7 +284,7 @@ static const uint8_t ee_wr[5] = { 0x80, 0x10, 0x01, 0x00, 0xBC };
 static void ee_put(enum cat_iface i)
 {
     for (int k = 0; k < 5; k++)
-        (void)ft817_put(i, ee_wr[k]);
+        (void)ft817_put(i, ee_wr[k], now_ms);
 }
 
 int main(void)
@@ -377,8 +390,8 @@ int main(void)
      * driver's pass: the key-up keeps USB, and an unplug ends it */
     reset();
     for (int k = 0; k < 5; k++)
-        (void)ft817_put(CAT_IF_USB, k == 4 ? 0x08 : 0);
-    (void)ft817_put(CAT_IF_RS232, 0x00);
+        (void)ft817_put(CAT_IF_USB, k == 4 ? 0x08 : 0, 0);
+    (void)ft817_put(CAT_IF_RS232, 0x00, 0);
     ft817_service();
     CHECK(Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB);
     link_state = CAT_DISCONNECTED;
@@ -386,9 +399,9 @@ int main(void)
     CHECK(!cat_keyed() && tx_off == 1);
     reset();
     for (int k = 0; k < 5; k++)
-        (void)ft817_put(CAT_IF_USB, k == 4 ? 0x08 : 0);
+        (void)ft817_put(CAT_IF_USB, k == 4 ? 0x08 : 0, 0);
     for (int k = 0; k < 5; k++)
-        (void)ft817_put(CAT_IF_RS232, k == 4 ? 0xE7 : 0);   /* a serial status read */
+        (void)ft817_put(CAT_IF_RS232, k == 4 ? 0xE7 : 0, 0);   /* a serial status read */
     ft817_service();
     CHECK(Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB);
     link_state = CAT_DISCONNECTED;
@@ -397,8 +410,8 @@ int main(void)
     /* and the other way: a serial PTT-on, then a USB byte before the pass, stays on an unplug */
     reset();
     for (int k = 0; k < 5; k++)
-        (void)ft817_put(CAT_IF_RS232, k == 4 ? 0x08 : 0);
-    (void)ft817_put(CAT_IF_USB, 0x00);
+        (void)ft817_put(CAT_IF_RS232, k == 4 ? 0x08 : 0, 0);
+    (void)ft817_put(CAT_IF_USB, 0x00, 0);
     ft817_service();
     CHECK(ft817_ptt_iface == CAT_IF_RS232);
     link_state = CAT_DISCONNECTED;
@@ -410,10 +423,10 @@ int main(void)
      * ends it (review-162 item 1) */
     reset();
     for (int k = 0; k < 5; k++)
-        (void)ft817_put(CAT_IF_USB, k == 4 ? 0x08 : 0);
+        (void)ft817_put(CAT_IF_USB, k == 4 ? 0x08 : 0, 0);
     link_state = CAT_DISCONNECTED;
     cat_usb_service();                      /* the edge: nothing keyed yet */
-    (void)ft817_put(CAT_IF_RS232, 0x00);
+    (void)ft817_put(CAT_IF_RS232, 0x00, 0);
     CHECK(irq_masked == 0);                 /* the mask is put back */
     ft817_service();
     CHECK(Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB);
@@ -425,9 +438,9 @@ int main(void)
     reset();
     ft817_key(CAT_IF_RS232);
     for (int k = 0; k < 5; k++)
-        (void)ft817_put(CAT_IF_RS232, k == 4 ? 0x88 : 0);
+        (void)ft817_put(CAT_IF_RS232, k == 4 ? 0x88 : 0, 0);
     for (int k = 0; k < 5; k++)
-        (void)ft817_put(CAT_IF_USB, k == 4 ? 0x08 : 0);
+        (void)ft817_put(CAT_IF_USB, k == 4 ? 0x08 : 0, 0);
     ft817_service();
     CHECK(Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB && tx_on == 2);
     link_state = CAT_DISCONNECTED;
@@ -596,7 +609,7 @@ int main(void)
     reset();
     Pmr171Cat_UsbLines(3);
     for (int k = 0; k < 5; k++)             /* a USB command the driver takes: its last byte is USB's */
-        (void)ft817_put(CAT_IF_USB, 0);
+        (void)ft817_put(CAT_IF_USB, 0, 0);
     ft817_service();
     rts_keyed = true;
     const int p0 = presses;
@@ -709,8 +722,8 @@ int main(void)
     Pmr171Cat_UsbLines(3);
     ft817_queue(CAT_IF_USB);
     Pmr171Cat_UsbLines(0);
-    (void)ft817_put(CAT_IF_USB, 0x01);
-    (void)ft817_put(CAT_IF_USB, 0x02);
+    (void)ft817_put(CAT_IF_USB, 0x01, 0);
+    (void)ft817_put(CAT_IF_USB, 0x02, 0);
     Ft817Cat_DropPort((uint8_t)CAT_IF_USB);
     CHECK(CatDriver_InterfaceBufferHasData() == 5);
     ft817_service();
@@ -719,7 +732,7 @@ int main(void)
     reset();
     Pmr171Cat_UsbLines(3);
     ft817_queue(CAT_IF_USB);
-    (void)ft817_put(CAT_IF_USB, 0x01);
+    (void)ft817_put(CAT_IF_USB, 0x01, 0);
     Ft817Cat_DropPort((uint8_t)CAT_IF_USB);
     ft817_service();
     CHECK(Ft817Cat_CatPttActive());
@@ -842,11 +855,11 @@ int main(void)
     {
         static const uint8_t poll[5] = { 0, 0, 0, 0, 0x03 };   /* read the frequency */
         for (int k = 0; k < 5; k++)
-            (void)ft817_put(CAT_IF_USB, poll[k]);
+            (void)ft817_put(CAT_IF_USB, poll[k], now_ms);
     }
     ft817_service();
     now_ms = 100000;
-    (void)ft817_put(CAT_IF_USB, 0x00);
+    (void)ft817_put(CAT_IF_USB, 0x00, now_ms);
     ft817_service();
     now_ms = 200000;
     usb_bytes("\xA5", 1);
@@ -862,10 +875,10 @@ int main(void)
     reset();
     ft817_key(CAT_IF_USB);
     now_ms = 15000;
-    (void)ft817_put(CAT_IF_USB, 0x00);
+    (void)ft817_put(CAT_IF_USB, 0x00, now_ms);
     ft817_service();
     now_ms = 100000;
-    (void)ft817_put(CAT_IF_RS232, 0x00);
+    (void)ft817_put(CAT_IF_RS232, 0x00, now_ms);
     ft817_service();
     now_ms = 134999;
     ft817_service();
@@ -881,7 +894,7 @@ int main(void)
         reset();
         ft817_key(other[k]);
         now_ms = 11000;
-        (void)ft817_put(CAT_IF_USB, 0x00);
+        (void)ft817_put(CAT_IF_USB, 0x00, now_ms);
         ft817_service();
         now_ms = 600000;
         ft817_service();
@@ -902,7 +915,7 @@ int main(void)
     rts_keyed = true;
     ft817_key(CAT_IF_USB);
     now_ms = 11000;
-    (void)ft817_put(CAT_IF_USB, 0x00);
+    (void)ft817_put(CAT_IF_USB, 0x00, now_ms);
     ft817_service();
     now_ms = 600000;
     ft817_service();
@@ -916,7 +929,7 @@ int main(void)
     reset();
     ft817_key(CAT_IF_USB);
     for (now_ms = 10000; now_ms <= 50000; now_ms += 10000) {
-        (void)ft817_put(CAT_IF_USB, 0x00);
+        (void)ft817_put(CAT_IF_USB, 0x00, now_ms);
         ft817_service();
     }
     CHECK(Ft817Cat_CatPttActive() && tx_off == 0);
@@ -932,7 +945,7 @@ int main(void)
     now_ms = 0;
     ft817_key(CAT_IF_USB);
     for (now_ms = 10000; now_ms <= 50000; now_ms += 10000) {
-        (void)ft817_put(CAT_IF_USB, 0x00);
+        (void)ft817_put(CAT_IF_USB, 0x00, now_ms);
         ft817_service();
     }
     now_ms = 60000;
@@ -1002,7 +1015,7 @@ int main(void)
     cat_usb_service();
     ft817_service();
     now_ms = 620000;
-    (void)ft817_put(CAT_IF_USB, 0x00);       /* any CAT byte on USB restarts it */
+    (void)ft817_put(CAT_IF_USB, 0x00, now_ms);       /* any CAT byte on USB restarts it */
     ft817_service();
     now_ms = 739999;
     cat_usb_service();
@@ -1026,7 +1039,7 @@ int main(void)
         for (int j = 0; j < 3; j++) {
             now_ms = at[j];
             for (int b = 0; b < 5; b++)
-                (void)ft817_put(CAT_IF_USB, txstat[b]);
+                (void)ft817_put(CAT_IF_USB, txstat[b], now_ms);
             ft817_service();
         }
     }
@@ -1038,7 +1051,7 @@ int main(void)
     now_ms = 1000;
     ft817_key(CAT_IF_USB);
     now_ms = 1050;
-    (void)ft817_put(CAT_IF_USB, 0x00);
+    (void)ft817_put(CAT_IF_USB, 0x00, now_ms);
     ft817_service();
     now_ms = 11000;
     ft817_poll(CAT_IF_USB);
@@ -1099,12 +1112,12 @@ int main(void)
     /* a USB byte queued after the serial write doesn't lend it USB's grant, nor a serial byte take it away */
     reset(); ee_calls = 0;
     ee_put(CAT_IF_RS232);
-    (void)ft817_put(CAT_IF_USB, 0x00);
+    (void)ft817_put(CAT_IF_USB, 0x00, now_ms);
     ft817_service();
     CHECK(ee_calls == 1 && !ee_granted);
     reset(); ee_calls = 0;
     ee_put(CAT_IF_USB);
-    (void)ft817_put(CAT_IF_RS232, 0x00);
+    (void)ft817_put(CAT_IF_RS232, 0x00, now_ms);
     ft817_service();
     CHECK(ee_calls == 1 && ee_granted);
     /* review of #347, point 3: any byte of the five from the serial port, at any place in the ring, and it isn't USB's */
@@ -1114,11 +1127,11 @@ int main(void)
             reset(); ee_calls = 0; usb_grant = 1;
             cat_head = cat_tail = start;
             for (int k = 0; k < 5; k++)
-                CHECK(ft817_put((from >> k) & 1u ? CAT_IF_RS232 : CAT_IF_USB, w[k]) != 0);
+                CHECK(ft817_put((from >> k) & 1u ? CAT_IF_RS232 : CAT_IF_USB, w[k], now_ms) != 0);
             ft817_service();
             CHECK(ee_calls == 1 && ee_granted == (from == 0));
             for (int k = 0; k < 5; k++)     /* the next one, all USB's, right behind it: taken */
-                CHECK(ft817_put(CAT_IF_USB, w[k]) != 0);
+                CHECK(ft817_put(CAT_IF_USB, w[k], now_ms) != 0);
             ft817_service();
             CHECK(ee_calls == 2 && ee_granted);
         }
@@ -1139,9 +1152,9 @@ int main(void)
         for (int k = 0; k < 5; k++)
             took += cat_buffer_remove(&b) ? 1 : 0;      /* the driver took the command */
         for (int k = 0; k < CAT_BUFFER_SIZE - 1; k++)
-            full += ft817_put(CAT_IF_USB, 0x00);        /* a long burst fills the ring */
+            full += ft817_put(CAT_IF_USB, 0x00, now_ms);        /* a long burst fills the ring */
         CHECK(took == 5 && full == CAT_BUFFER_SIZE - 1);
-        CHECK(ft817_put(CAT_IF_RS232, 0x00) == 0);      /* refused: no room */
+        CHECK(ft817_put(CAT_IF_RS232, 0x00, now_ms) == 0);      /* refused: no room */
         CHECK(Ft817Cat_CmdPort() == CAT_IF_USB);
         (void)Pmr171Cat_EeWrite(0x10, 1, 0);            /* the driver's switch */
         CHECK(ee_calls == 1 && ee_granted);
@@ -1151,9 +1164,9 @@ int main(void)
         for (int k = 0; k < 5; k++)
             took += cat_buffer_remove(&b) ? 1 : 0;
         for (int k = 0; k < CAT_BUFFER_SIZE - 1; k++)
-            full += ft817_put(CAT_IF_RS232, 0x00);
+            full += ft817_put(CAT_IF_RS232, 0x00, now_ms) || ft817_put(CAT_IF_USB, 0x00, now_ms);   /* usb-rx-flow: the last 64 bytes are USB's */
         CHECK(took == 5 && full == CAT_BUFFER_SIZE - 1);
-        CHECK(ft817_put(CAT_IF_USB, 0x00) == 0);
+        CHECK(ft817_put(CAT_IF_USB, 0x00, now_ms) == 0);
         CHECK(Ft817Cat_CmdPort() == CAT_IF_RS232);
         (void)Pmr171Cat_EeWrite(0x10, 1, 0);
         CHECK(ee_calls == 1 && !ee_granted);
