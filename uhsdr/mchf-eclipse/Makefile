@@ -503,7 +503,8 @@ build-fw/%.o: $(PMR171_FW)/%.c
 # the TX check that asks it; and what saves a channel, for the channel manager's writers reach the store's erase
 # through the backend's pointers (review-352). The layout check's check 5 fails a build where either lands in 8-9.
 B2_KEEP := chanui_tx_off|row_off|chanui_in_use|chanui_edit|chanui_key|chanui_turn|chanui_store_vfo|chanui_link_ext|chanui_set_step|chansets_load
-ROOM_B2_CODE := chanui/chanui chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg js8/js8_compose
+# js8_compose.c: only its text and tables are in 8-9. Its code is in bank 1, at -Os (4,328 B against 5,808), for 8-9 are full.
+ROOM_B2_CODE := chanui/chanui chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg
 B2_TEXT = $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.text\./ && $$2 !~ /^\.text\.($(B2_KEEP))(\.|$$)/ { printf " --rename-section %s=.bank2_text%s", $$2, $$2 }')
 build-fw/settings/settings.o: $(PMR171_FW)/settings/settings.c
 	$(ECHO) "  [CC] $@ (no LTO, strings to .bank2_ro)"
@@ -536,7 +537,7 @@ PMR171_OS_DRV := uiapps_glue cat_glue uikeys_glue oproto_glue mainview_glue uimo
 # Also kept at -O2: t9.c, which grew at -Os (by 838 B). js8_msg.c grew too, under -flto; built without it
 # (ROOM_B2) it takes 7.7 KB at -Os against 10.4 KB. It makes and reads JS8's text. A message is never built while
 # keyed: one sent while the radio transmits, over JS8's own too, is built once TX is off (js8_run_start).
-PMR171_OS_FW += memmap/memmap mainview/mainview js8/js8_msg
+PMR171_OS_FW += memmap/memmap mainview/mainview js8/js8_msg js8/js8_compose
 PMR171_OS_DRV += js8_ui wspr_ui modekey_glue
 $(patsubst %,build-fw/%.o,$(PMR171_OS_FW)) $(patsubst %,drivers/pmr171/pmr171_%.o,$(PMR171_OS_DRV)): EXTRA_CFLAGS += -Os
 endif

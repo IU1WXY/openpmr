@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * JS8 messages written on the radio itself (js8_compose.h). On the radio its code and
- * text are in flash sectors 8-9 (bank2.h's rule; the firmware's Makefile, ROOM_B2_CODE): main loop only. */
+ * JS8 messages written on the radio itself (js8_compose.h). On the radio its text and tables
+ * are in flash sectors 8-9 (bank2.h's rule; the firmware's Makefile, ROOM_B2): main loop only. */
 #include <stdio.h>
 #include <string.h>
 #include "js8_compose.h"
