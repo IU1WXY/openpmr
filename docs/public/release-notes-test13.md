@@ -1,10 +1,10 @@
 # OpenPMR 1.0-beta1-test.13 (draft)
 
-> Draft, not a release. test.13 isn't out, and the firmware it describes hasn't run on a radio yet. The lines marked "to confirm" in the source of this page are settled on the day.
+> Draft, not a release. test.13 isn't out. The lines marked "to confirm" in the source of this page are settled on the day.
 
 Open firmware for the Guohetec PMR-171, with a companion app that controls and updates the radio over its USB-C cable (Linux today). This is a test build. The last firmware was test.11: test.12 was the Linux app alone, so these notes list what changed in the radio since test.11. [CHANGELOG.md](../../CHANGELOG.md) has the longer list, and [the manual](../manual/README.md) explains the screens and settings.
 
-Almost everything here has been tested on a computer only. "Tried on a radio" below lists what has been seen on one. <!-- to confirm at release: the results of this build's own radio run -->
+Much of this has been tested on a computer only. "Tried on a radio" below lists what has been seen on one.
 
 It runs on the PMR-171 only. The TBR-119 and Q900 don't have their tables yet.
 
@@ -17,7 +17,7 @@ It runs on the PMR-171 only. The TBR-119 and Q900 don't have their tables yet.
 - The watt limit can't be turned off any more. There is one limit for every band, 1 to 50 W, and it starts at 20 W (Settings › Transmit › Watt protection). <!-- TX -->
 - The Power meter scale you set for test.11 isn't kept. The meter has a new curve, and the scale starts again at 100 %. Leave it there unless an outside meter tells you otherwise. <!-- TX -->
 - Holding TUNE now transmits and works the radio's own tuner. test.11 refused it. No tuner relay has moved on a radio with this firmware yet, so leave TUNE alone if you use an external tuner. <!-- TX -->
-- TX lock is on if your radio has no TX lock setting saved. Hold PA to turn it off or on. <!-- to confirm at release: PMR171_TX_LOCK_DEFAULT is 1 in the build --> <!-- TX -->
+- TX lock is on if your radio has no TX lock setting saved. Hold PA to turn it off or on. <!-- TX -->
 
 Before your first key-up, turn on Low power, set a low step, and use a band your antenna is matched on. <!-- TX -->
 
@@ -113,10 +113,11 @@ Most of this needs this build's app, not test.12's.
 
 - Data sent quickly over USB is no longer dropped. Before, a PTT off could be lost that way. <!-- TX -->
 - A key-up from a program ends when the USB cable is pulled, when the program closes the port (if it drops DTR), or 120 s after the program's last command, if it was still sending commands 10 s or more into the key-up. Otherwise the TX timer ends it, so leave the timer on. <!-- TX -->
-- A key-up that was refused no longer leaves the radio believing the program holds PTT. Before, your next over with the mic could stay on after you let go. <!-- to confirm at release: the CAT PTT fix is in the image; else this goes to "Known not to work" --> <!-- TX -->
+- A key-up that was refused no longer leaves the radio believing the program holds PTT. Before, your next over with the mic could stay on after you let go. <!-- TX -->
 - A frequency, band or mode set from the computer stops a running scan.
 - The reference level command (0x23) now moves the spectrum and waterfall. In test.11 it did nothing.
 - The command that reads and writes a channel (0x40 and 0x41) now has the transmit tone first, as the stock firmware does. Update the `pmr171` tool with the firmware. A channel that an older build wrote with two different tones has them swapped: write it again.
+- Command 0x26 can set the FM tone burst, and the parameter report (0x2E) carries the scope span, the tones and the tone burst.
 - An FT-817 program can no longer change the mode or write settings while transmitting. <!-- TX -->
 - A transmit power calibration set by a program lasts until you turn the radio off. It is never saved. <!-- TX -->
 
@@ -126,8 +127,17 @@ Nothing here was run on this exact build. <!-- to confirm at release -->
 
 On my radio, receive only:
 
-- 23 Dec 2026, an earlier image of this build: it installed and kept its settings over a restart. After deliberate crashes it opened its updater by itself and took new firmware over USB. Control over USB passed every check: frequency, mode, VFO and split, power step, levels and channels, and 10 minutes of meter readings with no gap over 0.6 s.
+- 23 Dec 2026, an image with all of this build's changes: it installed and kept its settings over a restart. In 5 minutes each, FT8 decoded 421 messages on 20 m and 287 on 40 m. JS8 decoded 6 messages on 40 m in 5 minutes. Control over USB passed every check, by CAT, the app's link and Hamlib: frequency, mode, VFO and split, power step, levels, RIT and XIT, bad frames, and 10 minutes of meter readings with no gap over 0.6 s.
+- 23 Dec 2026, an image from the day before: after deliberate crashes it opened its updater by itself and took new firmware over USB.
 - 22 Dec 2026, builds before that: channels came back in their saved modes. FT8 decoded 107 messages on 40 m in just over 2 minutes. JS8 decoded 10 messages in 10 minutes and listed 36 of 39 slots.
+
+On my radio, transmitting on 23 Dec 2026, in FM at step 1 with Low power on: <!-- TX -->
+
+- About 30 key-ups of 3 s on 160, 80, 40, 20 and 17 m, from the app's link, CAT and Hamlib. Each one started and ended when told to. <!-- TX -->
+- With TX lock on, a key-up from each of the three was refused. <!-- TX -->
+- With the link or the port closed in the middle of a key-up, TX ended 0.1 s later. When the app's PTT message stopped coming, it ended after 1 s. <!-- TX -->
+- The TX timer, set to 40 s, ended a key-up after 40.1 s. <!-- TX -->
+- The radio showed about 10 mW, too little for an SWR reading. So this says nothing about power or how the signal sounds. <!-- TX -->
 
 On my radio, transmitting in FM on 16 Dec 2026: the power at each step on 160, 80, 40, 20 and 17 m, against an outside meter ([the table](../reports/power-steps-16dec.md)). The SWR trip stopped a tune on 12 m. <!-- TX -->
 
@@ -142,13 +152,14 @@ On a second radio with a 50 ohm load, on earlier builds up to 20 Dec 2026 ([#15]
 
 - The radio's own tuner and auto tune. <!-- TX -->
 - The front panel's PTT key, PTT stopping a send, and the late CW keying. <!-- TX -->
-- VOX, Low power, power in watts, steps 26 to 30, the limits on heat and long sending, and TX off for a channel. <!-- TX -->
+- VOX, power in watts, steps 26 to 30, the limits on heat and long sending, and TX off for a channel. <!-- TX -->
 - Sending JS8, from the radio or the app. <!-- TX -->
 - Voice in SSB, listened to on another receiver. <!-- TX -->
 - The app's new layout, its server for other programs, and putting stock channels back.
 
 ## Known not to work
 
+- After crashes or a long stay in the updater, my radio's receiver went deaf twice: low noise on every band and no stations. Restarting didn't help. The second time, turning the radio off and on with the POWER button brought it back. The cause isn't known. This build holds the receive chip's control lines still and resets its clock chip at every start, which may or may not cure it.
 - Transmitting on 2 m and 70 cm is refused. <!-- TX -->
 - FM on 10 m from 28 MHz ignores the power step (see the top). <!-- TX -->
 - Steps 1 to 6 gave no power on 40, 20 and 17 m, and power hardly rises above step 20. <!-- TX -->
@@ -215,6 +226,7 @@ Send a photo of the screen, what you did and what happened, the firmware name fr
 
 ## Thanks
 
-Thank you to Aram (aramder) for the [PMR-171 teardown](https://aramd.net/PMR-171-Teardown/), the bench measurements and the code reviews.
+- Aram ([@aramder](https://github.com/aramder)): the [PMR-171 teardown](https://aramd.net/PMR-171-Teardown/), the bench measurements on a second radio, the code reviews, and in this build the watts and SWR shown while transmitting, FT8 and JS8 after midnight and the channel tone order.
+- [@IU1WXY](https://github.com/IU1WXY): tracing the stock firmware, and in this build the CAT reference level, the FM tone burst and the parameter report.
 
 GPLv3 or later ([LICENSE](../../LICENSE)). The firmware's source is in this repository under `uhsdr/`.
