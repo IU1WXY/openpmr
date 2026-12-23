@@ -74,7 +74,7 @@ Before each session: the radio in receive, `ts.txrx_mode` 0 by the probe, TX loc
 | Row | What | Pass (proposed) |
 |---|---|---|
 | L1 | 1000 set-and-read cycles of frequency and mode, each path | 0 missed or wrong replies |
-| L2 | Back to back: 100 frames with no wait, mixed sets and 0x0B polls | every frame answered in order; the radio's screen and RX audio keep running (probe heartbeat moves) |
+| L2 | Back to back: 100 frames with no wait, mixed sets and 0x0B polls; again with `--count 2000` (about 24 KB, more than the radio's rings hold) | every frame answered in order; the radio's screen and RX audio keep running (probe heartbeat moves) |
 | L3 | Close and reopen the port 200 times, a read after each | 200/200 answered; the link needs a new HELLO, then answers |
 | L4 | A second program opens the port while the first runs (rigctld and rx-trial) | which one gets the replies is logged; the radio never keys, never hangs; the first recovers when the second closes |
 | L5 | The radio restarts (probe reset in receive) while the script polls | the port comes back; the script reconnects within 30 s; state read back as before |
