@@ -161,7 +161,8 @@ uint8_t pmr171_gps_clock;
 void Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
 _Bool Pmr171PttStop_Taken(void) { return 0; }
 _Bool Pmr171PttStop_Drops(void) { return 0; }
-const char *Pmr171PttStop_Note(void) { return getenv("SIM_PTTSTOP") ? "stopped: let go, then press to talk" : 0; }   /* SIM_PTTSTOP=1: any scene with the note up */
+int sim_ptt_note;   /* a fifth argument to sim_main.elf: any scene with the PTT stop's note up */
+const char *Pmr171PttStop_Note(void) { return sim_ptt_note ? "stopped: let go, then press to talk" : 0; }
 /* the js8tx scene: a three-frame message from the link, its second frame keyed; js8auto: the same as an automatic reply */
 int sim_js8_tx;
 /* js8-keypad: a message written on the radio. The sending itself (pmr171_js8_glue.c) is stood in for: sim_js8_run is the

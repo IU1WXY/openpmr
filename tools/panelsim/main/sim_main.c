@@ -1336,7 +1336,7 @@ void Pmr171MainView_SetDisplay(uint8_t d);   /* pmr171_mainview_glue.h */
 
 int main(int argc, char** argv)
 {
-    if (argc != 4) { fprintf(stderr, "usage: sim_main <scene> <stream> <manifest>\n"); return 2; }
+    if (argc != 4 && argc != 5) { fprintf(stderr, "usage: sim_main <scene> <stream> <manifest> [pttstop]\n"); return 2; }
     const char* scene = argv[1];
     const int lsbtr = strcmp(scene, "lsbtr") == 0;   /* LSB 7.108 with the -12 kHz translate: the spectrum edge labels count from the LO */
     const int lsb = strcmp(scene, "lsb") == 0 || lsbtr, battery = strcmp(scene, "battery") == 0;
@@ -1488,6 +1488,7 @@ int main(int argc, char** argv)
         }
     }
     if (ui) { ui_scene(ui); mode_exit(ui); mode_pick(ui); }
+    if (argc > 4) { extern int sim_ptt_note; sim_ptt_note = 1; steps(30); if (!strcmp(argv[4], "pttgone")) { sim_ptt_note = 0; steps(200); } }   /* the PTT stop's note up over the scene (scene.c) */
 #ifdef PMR171_TUNER_RELAYS
     if (rly)   /* relays-on-2: the real glue with its relays driven; each check fails the scene when its behaviour is undone */
     {
