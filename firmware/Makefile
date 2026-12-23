@@ -335,7 +335,7 @@ build/test_cat: $(CORE) $(TXP) test/test_cat.c | build
 build/test_txpolicy: $(TXP) $(BRD) $(TXPR) $(MTR) $(EXP) $(EEC) test/test_txpolicy.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 build/test_calhold: cat/cal_hold.c test/test_calhold.c | build
-
+	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_txpath: $(TXP) $(EXP) $(RFP) test/test_txpath.c | build
 	$(CC) $(CFLAGS) $^ -o $@
