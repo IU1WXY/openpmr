@@ -5451,7 +5451,15 @@ static bool UiDriver_SaveConfiguration()
 	if (savedConfiguration)
 	{
 		// save settings; save-result: a failed save is tried once more, as nothing may come after it
-		if (UiConfiguration_SaveEepromValues() == 0 || UiConfiguration_SaveEepromValues() == 0)
+		// each save ends a CAT band, and the next would store its frequency as the VFO's own: put back after each
+		const uint8_t cat_band = ts.cat_band_index;
+		bool ok = false;
+		for (int n = 0; !ok && n < 2; n++)
+		{
+			ok = UiConfiguration_SaveEepromValues() == 0;
+			ts.cat_band_index = cat_band;
+		}
+		if (ok)
 		{
 			txp = "Saving settings finished";
 			txc = Green;
