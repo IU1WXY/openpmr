@@ -13,6 +13,7 @@ enum { DEMOD_USB = 1, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_FM, DEMOD_DIGI, DEMOD
 static struct { uint8_t dmod_mode, digi_lsb, digital_mode, iq_freq_mode, tx_audio_source; bool cw_lsb; } ts;
 static uint8_t sb_mem[UK_MODES];
 static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV's start side, not a pick */
+static uint8_t last_heard = UK_MODES, last_dmod;  /* decoder-side: Now's last look */
 static struct { uint32_t tune_new; } df;   /* sideband-auto: sb_start reads the dial */
 /* round 4: Pmr171ModeKey_Now (what the pushed SETTING's Mode row sends) and note() cut out too */
 #define USE_FREEDV   /* sb-digi: FreeDV's pick too; UHSDR's order (radio_management.h) */
@@ -308,6 +309,11 @@ int main(void)
         df.tune_new = 14200000u; ts.dmod_mode = DEMOD_LSB;   /* voice LSB on 20 m: left on its side, nothing noted */
         Pmr171ModeKey_SbLoad();
         CHECK(ts.dmod_mode == DEMOD_LSB && Pmr171ModeKey_Now() == UK_MD_LSB && sb_mem[UK_MD_LSB] == 0 && sb_auto == UK_MODES);
+        /* decoder-side: FT8 turned on by a link right after a start on voice LSB, before the first Now: no pick */
+        Pmr171ModeKey_SbLoad(); pmr171_ft8_mode = 1;
+        CHECK(Pmr171ModeKey_Now() == UK_MD_FT8 && sb_mem[UK_MD_FT8] == 0);
+        ts.dmod_mode = DEMOD_USB; CHECK(Pmr171ModeKey_Now() == UK_MD_FT8 && sb_mem[UK_MD_FT8] == 1u);   /* a flip after it is one */
+        pmr171_ft8_mode = 0;
     }
     printf("test_modekey_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;

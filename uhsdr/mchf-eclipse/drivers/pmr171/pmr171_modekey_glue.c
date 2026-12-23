@@ -30,6 +30,7 @@ _Static_assert(UK_SB_KEEP_IDS == PMR171_SB_KEEP_IDS && EEPROM_PMR171_SB_KEEP + P
                "the kept sidebands' store ids");
 static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72, sideband-auto: a mode on its start side from uk_sb_rows, not
                                                    * a pick, until the user's first; UK_MODES none */
+static uint8_t last_heard = UK_MODES, last_dmod;   /* decoder-side: Now's mode and demod at its last look */
 static uint8_t last_ft = 1, last_js = 3;   /* id 523's last FT8 or FT4, and last JS8 submode */
 static uint32_t dial_mem[UM_DIAL_ROWS];    /* the operator's last frequency per dial row: mode and band */
 uint16_t pmr171_dial_keep[UM_DIAL_KEEP_IDS];   /* small-fixes: the most recent of them, saved with the settings (826-873) */
@@ -95,6 +96,11 @@ unsigned Pmr171ModeKey_Now(void)
     note();
     const unsigned h = heard();
     const int lsb = sb_now(h);
+    /* decoder-side: a decoder turned on past Set (the link's FT8_CTL and JS8_CTL, the settings rows) finds the side the
+     * mode before it left in the demod: not a pick, so the next band change puts it on uk_sb_side's */
+    if (h != last_heard && ts.dmod_mode == last_dmod && lsb >= 0 && uk_sb_kind(h) == UK_SB_DMOD) { sb_auto = (uint8_t)h; sb_auto_lsb = (uint8_t)lsb; }
+    last_heard = (uint8_t)h;
+    last_dmod = ts.dmod_mode;
     if (lsb >= 0 && !(h == sb_auto && lsb == sb_auto_lsb))
     {   /* a flip by any way in (STATE_SET, CAT, UHSDR's menu) is the mode's pick; SSTV's start side isn't one */
         uk_sb_note(sb_mem, h, lsb);
@@ -162,6 +168,8 @@ void Pmr171ModeKey_SbLoad(void)
     sb_auto = UK_MODES;
     if (ts.dmod_mode == DEMOD_DIGI) Pmr171ModeKey_DigiStart();
     else ts.dmod_mode = (uint8_t)Pmr171ModeKey_SideAt(heard(), ts.dmod_mode, df.tune_new);
+    last_heard = (uint8_t)heard();   /* decoder-side: a decoder turned on before the first Now */
+    last_dmod = ts.dmod_mode;
 }
 
 /* sideband-free part 3: mode was flipped to side flip (1 LSB, 0 USB), written where UHSDR keeps it; the demod to set */
@@ -303,6 +311,8 @@ int Pmr171ModeKey_Set(unsigned m)
         ts.digital_mode = dig;
     }
     UiDriver_SetDemodMode(dm);
+    last_heard = (uint8_t)heard();   /* decoder-side: a flip before the next Now is a pick */
+    last_dmod = ts.dmod_mode;
     if (d.hz)
     {
         Pmr171ChanUi_FreqMoved(df.tune_new, d.hz);   /* review-251b R2: the mode's dial */

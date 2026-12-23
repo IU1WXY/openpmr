@@ -43,6 +43,7 @@ static struct { struct { uint32_t dial_value; uint16_t decod_mode, digital_mode;
 static struct { uint8_t first_time; } nr_params;
 static uint8_t sb_mem[UK_MODES];
 static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV's start side, not a pick */
+static uint8_t last_heard = UK_MODES, last_dmod;  /* decoder-side: Now's last look */
 static uint16_t pmr171_sb_keep[UK_SB_KEEP_IDS];   /* sb-poweroff: the picks saved with the settings */
 static uint8_t last_ft = 1, last_js = 3;
 static uint32_t dial_mem[UM_DIAL_ROWS];
@@ -110,7 +111,7 @@ bool RadioManagement_IsApplicableDemodMode(uint32_t demod_mode);
 static void reset(uint8_t region, uint32_t hz)
 {
     for (unsigned i = 0; i < UK_MODES; i++) sb_mem[i] = 0;
-    sb_auto = UK_MODES;
+    sb_auto = last_heard = UK_MODES; last_dmod = 0;
     for (unsigned i = 0; i < UM_DIAL_ROWS; i++) dial_mem[i] = 0;
     for (unsigned i = 0; i < UM_DIAL_KEEP_IDS; i++) pmr171_dial_keep[i] = 0;
     dial_restored = 1;
@@ -557,6 +558,40 @@ int main(void)
     df.tune_new = 14200000u;
     set_mode(DEMOD_LSB, false);
     CHECK(ts.dmod_mode == DEMOD_LSB);
+
+    /* decoder-side: a decoder turned on past Set (the link's FT8_CTL: 1 FT8, 2 FT4, 8 Olivia; JS8_CTL: 3; WSPR's row: 7)
+     * while voice is on 40 m's LSB. That LSB is voice's, not a pick for the decoder: nothing is noted or saved, and
+     * a band key to 20 m puts it on USB, where its screen opens (pmr171_uimodes_glue.c mode_now) */
+    {
+        static const struct { uint8_t v; unsigned m; } on[] = {
+            { 1, UK_MD_FT8 }, { 2, UK_MD_FT4 }, { 3, UK_MD_JS8 }, { 7, UK_MD_WSPR }, { 8, UK_MD_OLIVIA } };
+        for (unsigned i = 0; i < sizeof on / sizeof on[0]; i++)
+            for (int c = 0; c < 3; c++)
+            {   /* c 0: no pick; 1: USB picked before; 2: LSB picked once the decoder is on */
+                const unsigned m = on[i].m;
+                reset(UM_RG_ITU2, 7150000u);
+                for (unsigned k = 0; k < UK_SB_KEEP_IDS; k++) pmr171_sb_keep[k] = 0;
+                if (c == 1) uk_sb_note(sb_mem, m, 0);
+                const uint8_t had = sb_mem[m];
+                ts.dmod_mode = DEMOD_LSB;
+                CHECK(Pmr171ModeKey_Now() == UK_MD_LSB);
+                pmr171_ft8_mode = on[i].v;
+                CHECK(Pmr171ModeKey_Now() == m && Pmr171ModeKey_Now() == m && sb_mem[m] == had && ts.dmod_mode == DEMOD_LSB);
+                if (c == 2)
+                {   /* the user's own: to USB and back to LSB, both by hand */
+                    ts.dmod_mode = DEMOD_USB; CHECK(Pmr171ModeKey_Now() == m && sb_mem[m] == 1u);
+                    ts.dmod_mode = DEMOD_LSB; CHECK(Pmr171ModeKey_Now() == m && sb_mem[m] == 2u);
+                }
+                vfo[VFO_A].band[1].dial_value = 14074000u; vfo[VFO_A].band[1].decod_mode = DEMOD_USB;
+                vfo[VFO_A].band[1].digital_mode = DigitalMode_None;
+                UiDriver_SelectBandMemory(VFO_A, 1);
+                CHECK(ts.dmod_mode == (c == 2 ? DEMOD_LSB : DEMOD_USB));
+                CHECK(Pmr171ModeKey_Now() == m && sb_mem[m] == (c == 2 ? 2u : had));
+                uint16_t saved = 0;
+                for (unsigned k = 0; k < UK_SB_KEEP_IDS; k++) saved |= pmr171_sb_keep[k];
+                CHECK((saved != 0) == (c != 0));
+            }
+    }
 
     printf("test_modeset_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
