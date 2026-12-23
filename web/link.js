@@ -229,6 +229,8 @@
     giveControl() { this.keep.release(); return this.send(T.CONTROL, { want: 0 }); }
     pttOn() { return this.connected && this.has(O.Cap.PTT) && this.keep.press(this.now()); }
     pttOff() { return this.keep.release(); }
+    // Another program's stop: PTT off goes out even with no key-up held here, as VOX may be what it means to stop.
+    pttStop() { return this.pttOff() || (this.connected && this.has(O.Cap.PTT) && this.send(T.PTT, { on: 0 }) >= 0); }
     // Also the keep-alive: the radio closes a session with no frame for 5 s, so an idle page pings every 2 s.
     pttTick() {
       const now = this.now();

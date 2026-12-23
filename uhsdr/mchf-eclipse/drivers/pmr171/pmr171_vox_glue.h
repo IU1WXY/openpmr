@@ -19,12 +19,14 @@ void Pmr171Vox_Tick(void);
 int Pmr171Vox_Holding(void);
 /* VOX is locked (enum vox_lock, vox.h; else 0) after a TOT, a trip or a refused key-up, and
  * after a reset that cut any TX short, and after a TX-off by CAT or the app or its stop of a
- * send, until it is turned off and on again (VOX_LOCK_ENDED; a reset keeps that lock); and from start-up, USB's return, another path's TX, a mode that sends
+ * send, in TX or within 10 s of VOX's own, until it is turned off and on again (VOX_LOCK_ENDED;
+ * a reset keeps that lock); and from start-up, USB's return, another path's TX, a mode that sends
  * the PC's audio after one that doesn't, or VOX's own 3 min, until that audio has been quiet
  * for VOX_START_QUIET ms. */
 int Pmr171Vox_Locked(void);
 /* CAT or the app asks for TX off (RadioManagement_Request_TxOffCmd) or stops a send (vox_stop,
- * pmr171_oproto_glue.c); interrupt or main loop. With VOX on it locks, TX on or not. */
+ * pmr171_oproto_glue.c), before the TX request is cleared; interrupt or main loop. With VOX on it
+ * locks while TX is on or asked for, and in receive if VOX was transmitting within the last 10 s. */
 void Pmr171Vox_TxOffCmd(void);
 /* A lock's text for the message line and how to open it, once for each lock, or why VOX says
  * nothing to the PC's audio in CW, RTTY and PSK, once each time; else NULL. */

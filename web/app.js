@@ -387,7 +387,8 @@
   };
   // rigctl.js: other programs through the app's rigctld server, keyed through the same PTT path as the button
   window.pmrRig = { session: () => session, control: () => !!control(),
-    ptt: on => { if (on) { pressPtt(); pttClient = true; } else releasePtt(); return !!(session && session.keep.held) === on; } };
+    ptt: on => { if (on) { pressPtt(); pttClient = true; } else releasePtt(); return !!(session && session.keep.held) === on; },
+    stop: () => { if (session) session.pttStop(); releasePtt(); } };   // a program's own unkey: the radio is told even when no key-up is held here
   window.pmrTune = { may: () => !!control(), set: f => setState(f), now: () => (state ? { hz: state.rx_hz, mode: state.mode } : null) };   // spots and tune links (spots-ui.js): only with control, never PTT
   ui.up.onclick = () => tune(1);
   ui.down.onclick = () => tune(-1);

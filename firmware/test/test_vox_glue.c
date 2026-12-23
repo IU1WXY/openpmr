@@ -8,7 +8,8 @@
  * Pmr171TxPolicy_RxOnlyRefuse); otherwise it sets ts.ptt_req, which the main
  * loop's PTT handler (here loop()) turns into TX.  The reset-proof marks are
  * variables that boot() leaves alone; their words are test_fault's.  The app's messages go through the
- * head of on_msg and the function it calls there, cut from pmr171_oproto_glue.c (the Makefile).
+ * head of on_msg and the function it calls there, cut from pmr171_oproto_glue.c, and the VOX row's
+ * text through its line of pmr171_uiapps_glue.c (the Makefile).
  */
 #include <stdio.h>
 #include <string.h>
@@ -24,6 +25,7 @@ struct op_port { struct oproto_link link; uint8_t work; bool held_on; uint8_t he
 static struct op_port port, *P = &port, *set_port;
 #define MW_PASS_FRAMES 4
 #include OPON_SRC
+#include "settings.h"
 #endif
 static bool cat_on, app_on;
 bool CatDriver_CatPttActive(void) { return cat_on; }
@@ -313,17 +315,6 @@ static void t_review3(void)
         CHECK(asked() == 1 && on_air(), "TX-off %d: off and on keys", c);
         quiet();
     }
-    /* review-353-4 M1: in a pause of VOX's own over, and with nothing sent for long */
-    for (int c = 0; c < 2; c++) {
-        m_keyed = m_vox = 0; boot(); quiet(); notes = 0;
-        if (c == 0) { loud(100); amp = 0; loop(60, 10); CHECK(asked() == 1 && ts.txrx_mode == TRX_MODE_RX, "VOX let go in a pause"); }
-        Pmr171Vox_TxOffCmd(); loud(300); amp = 0; loop(1000, 10); loud(300);
-        CHECK(asked() == 0 && Pmr171Vox_Locked() == VOX_LOCK_ENDED && m_vox == 1, "a TX-off in receive (%d): never keys", c);
-        CHECK(notes == 1 && !strcmp(last_note, "VOX locked\nSet VOX off, then on"), "a TX-off in receive (%d): told once (%d, %s)", c, notes, last_note);
-        off_on(); loud(20);
-        CHECK(asked() == 1 && on_air(), "a TX-off in receive (%d): off and on keys", c);
-        quiet();
-    }
     pmr171_vox_en = 0; loop(1, 10); Pmr171Vox_TxOffCmd(); loop(1, 10); pmr171_vox_en = 1; loud(20);
     CHECK(asked() == 1 && on_air(), "a TX-off with VOX off locks nothing");
     quiet();
@@ -364,7 +355,95 @@ static void t_review3(void)
     CHECK(notes == 0, "VOX off in CW: nothing said");
     ts.dmod_mode = DEMOD_USB; loop(1, 10); pmr171_vox_en = 1; quiet();
 }
-/* review-353-4 M2: the app's PTT off and its stop of a send lock, on the air or not; what starts one doesn't */
+/* The TX-off as it reaches the glue: CAT's (RadioManagement_Request_TxOffCmd), the app's PTT off, its stop of an FT8 send */
+static void tx_off(int from)
+{
+    struct oproto_msg m;
+    memset(&m, 0, sizeof m);
+    m.type = from == 1 ? OP_PTT : OP_FT8_SEND;
+    if (from == 2) m.u.ft8_send.action = OPROTO_FT8_STOP;
+    port.work = 0; port.held_on = false;
+    if (from) on_msg(&port, &port.link, 1, &m);
+    else Pmr171Vox_TxOffCmd();
+}
+
+/* ms of the clock in passes of the main loop of 10 or 95 ms */
+static void run_ms(uint32_t ms, int slow)
+{
+    for (const uint32_t t0 = now; now - t0 < ms; ) { if (slow) now += 85; loop(1, slow ? 95 : 10); }
+}
+
+/* fix-353-5: a TX-off in receive locks only if VOX itself was transmitting in the last 10 s */
+static void t_off_in_receive(void)
+{
+    static const uint32_t after[] = { 0, 200, 1000, 5000, 9000, 11000, 60000 };   /* ms after VOX let go */
+    for (int from = 0; from < 3; from++)
+        for (int slow = 0; slow < 2; slow++)
+            for (int wrap = 0; wrap < 3; wrap++)         /* the ms clock wraps in the over, or in the wait after it */
+                for (unsigned i = 0; i < sizeof after / sizeof after[0]; i++) {
+                    if (wrap) now = 0u - (wrap == 1 ? 4000u : 4650u + after[i] / 2u);
+                    m_keyed = m_vox = 0; boot(); quiet(); notes = 0;
+                    loud(100); amp = 0;
+                    for (int k = 0; k < 100 && ts.txrx_mode == TRX_MODE_TX; k++) run_ms(10, slow);
+                    CHECK(asked() == 1 && ts.txrx_mode == TRX_MODE_RX && !Pmr171Vox_Locked(), "VOX let go in a pause");
+                    run_ms(after[i], slow);
+                    tx_off(from); loud(100);
+                    const bool locks = after[i] <= 9000;
+                    CHECK(asked() == !locks && on_air() == !locks && Pmr171Vox_Locked() == (locks ? VOX_LOCK_ENDED : VOX_OPEN) && m_vox == locks,
+                          "TX-off %d, %u ms after VOX's over, slow %d, wrap %d: lock %d", from, (unsigned)after[i], slow, wrap, Pmr171Vox_Locked());
+                    CHECK(notes == locks && (!locks || !strcmp(last_note, "VOX locked\nSet VOX off, then on")), "told %d (%s)", notes, last_note);
+                    if (locks) {
+                        amp = 0; loop(1200, 10); loud(300);
+                        CHECK(asked() == 0, "it stays locked past the 10 s");
+                        off_on(); loud(20);
+                        CHECK(asked() == 1 && on_air(), "off and on keys");
+                    }
+                    quiet();
+                }
+    for (int from = 0; from < 3; from++) {
+        /* a program connects, its sound playing, and sends a TX-off: VOX hasn't keyed since the start */
+        m_keyed = m_vox = 0; boot(); notes = 0; loud(100);
+        for (int k = 0; k < 5; k++) { tx_off(from); loud(20); }
+        CHECK(asked() == 0 && Pmr171Vox_Locked() == VOX_LOCK_START && m_vox == 0, "TX-off %d in the start's wait: it goes on, no other lock (%d)", from, Pmr171Vox_Locked());
+        CHECK(notes == 1 && !strcmp(last_note, "VOX waits for 3 s of quiet\nOr set VOX off, then on"), "told of the wait (%d, %s)", notes, last_note);
+        amp = 0; loop(T(VOX_START_QUIET) - 30, 10); tx_off(from); loop(40, 10);
+        CHECK(!Pmr171Vox_Locked(), "TX-off %d: the 3 s aren't started again", from);
+        tx_off(from); loop(1, 10); loud(20);
+        CHECK(asked() == 1 && on_air(), "TX-off %d, VOX never keyed: the next sound keys", from);
+        quiet();
+        /* another source's over isn't VOX's: its program's TX-off after the TX timer ended it */
+        m_keyed = m_vox = 0; boot(); quiet(); tx(); loop(100, 10); rx(); loop(20, 10); tx_off(from); loop(5, 10);
+        CHECK(Pmr171Vox_Locked() != VOX_LOCK_ENDED && m_vox == 0, "TX-off %d after another source's over: no lock", from);
+        quiet();
+    }
+}
+
+/* review-353-4 L3: the VOX row in Settings, as its line of the settings page writes over the table's text */
+static const char *row(unsigned e, bool ed, const char *table)
+{
+    static char v[48];
+    snprintf(v, sizeof v, "%s", table);
+#include ROW_SRC
+    return v;
+}
+static void t_row(void)
+{
+    m_keyed = m_vox = 0; boot(); loop(1, 10);
+    CHECK(Pmr171Vox_Locked() == VOX_LOCK_START && !strcmp(row(ST_R_VOX, false, "on"), "on"), "the 3 s wait: on");
+    quiet();
+    CHECK(!strcmp(row(ST_R_VOX, false, "on"), "on"), "open: on");
+    loud(20); Pmr171Vox_TxOffCmd(); RadioManagement_Request_TxOff(); loop(2, 10); (void)asked();
+    CHECK(!strcmp(row(ST_R_VOX, false, "on"), "on, locked"), "locked: %s", row(ST_R_VOX, false, "on"));
+    CHECK(!strcmp(row(ST_R_VOX, true, "off"), "off"), "in an edit: the value picked");
+    CHECK(!strcmp(row(ST_R_VOX_LEVEL, false, "10"), "10"), "another row");
+    pmr171_vox_en = 0;
+    CHECK(!strcmp(row(ST_R_VOX, false, "off"), "off"), "set off, before VOX's next tick: off");
+    loop(1, 10); pmr171_vox_en = 1; amp = 0; loop(1, 10);
+    CHECK(!strcmp(row(ST_R_VOX, false, "on"), "on"), "off and on: on");
+    quiet();
+}
+
+/* review-353-4 M2: the app's PTT off and its stop of a send lock, on the air or in a pause of VOX's own over; what starts one doesn't */
 static void t_app_stop(void)
 {
     static const uint8_t txt[] = "CQ";
@@ -385,17 +464,18 @@ static void t_app_stop(void)
     m[n++].type = OP_STATE_GET;
     m[n++].type = OP_HELLO;
     for (int i = 0; i < n; i++)
-        for (int air = 0; air < 2; air++) {
+        for (int air = 0; air < 3; air++) {      /* nothing sent; the radio's own send; 3.5 s after VOX's over */
             m_keyed = m_vox = 0; boot(); quiet(); port.work = 0; port.held_on = false;
-            if (air) { tx(); amp = 0; loop(50, 10); }    /* the radio's own send */
+            if (air == 1) { tx(); amp = 0; loop(50, 10); }
+            if (air == 2) { loud(20); quiet(); }
             on_msg(&port, &port.link, 1, &m[i]);
-            if (air) { loop(1, 10); rx(); }              /* its unkey, by the send's own code */
+            if (air == 1) { loop(1, 10); rx(); }         /* its unkey, by the send's own code */
             loud(100);                           /* the PC, quiet through the send, plays right after it */
-            if (i < stops) CHECK(asked() == 0 && Pmr171Vox_Locked() == VOX_LOCK_ENDED, "stop %d, on the air %d: locked", i, air);
+            if (i < stops && air) CHECK(asked() == 0 && Pmr171Vox_Locked() == VOX_LOCK_ENDED, "stop %d, on the air %d: locked", i, air);
             else CHECK(asked() == 1 && on_air(), "message %d, on the air %d: no lock", i, air);
             pmr171_vox_en = 0; rx(); quiet(); pmr171_vox_en = 1;
         }
-    boot(); quiet(); port.work = MW_PASS_FRAMES; port.held_on = false;   /* over the pass's cap: it waits, and counts when it is taken */
+    boot(); quiet(); loud(20); quiet(); port.work = MW_PASS_FRAMES; port.held_on = false;   /* over the pass's cap: it waits, and counts when it is taken */
     on_msg(&port, &port.link, 1, &m[0]); loop(1, 10);
     CHECK(port.held_on && !Pmr171Vox_Locked(), "held for the next pass");
     port.work = 0; port.held_on = false; on_msg(&port, &port.link, 1, &port.held); loop(1, 10);
@@ -473,6 +553,8 @@ int main(void)
     t_usb_gone();
     t_review2();
     t_review3();
+    t_off_in_receive();
+    t_row();
     t_app_stop();
     t_lost_off();
 #endif

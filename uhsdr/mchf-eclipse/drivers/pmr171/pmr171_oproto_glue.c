@@ -917,8 +917,7 @@ static void streams_off(void)
 }
 
 /* review-353-4 M1, M2: the app's PTT off, or its stop of a send (the forms of these that need no control),
- * is a person's stop: it locks VOX as CAT's TX-off does. It counts with nothing on the air too, as it
- * may come between two words of the PC's sound. A send's own end isn't one. */
+ * is a person's stop: it locks VOX as CAT's TX-off does (vox.h). A send's own end isn't one. */
 static void vox_stop(const struct oproto_msg *m)
 {
     const uint8_t t = m->type;

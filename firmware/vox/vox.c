@@ -90,15 +90,20 @@ static void hear(struct vox *v, const struct vox_in *in, uint32_t packets, const
 static enum vox_act keyed(struct vox *v, const struct vox_in *in)
 {
     const int tx = in->tx_on || in->pending;
+    const int off = in->off_cmd || in->off_rx;
+    if (in->tx_on) {
+        v->sent = 1;
+        v->sent_at = in->ms;
+    }
     v->tail = VOX_TAIL;                 /* the unkey below is VOX's own, not another path's TX */
     v->keyed = 0;
     if (!in->enable) {
         v->locked = VOX_OPEN;
         return tx ? VOX_UNKEY : VOX_NONE;
     }
-    if (in->off_cmd || !tx) {           /* a TX-off; refused, tripped, timed out: drop, lock until VOX off */
+    if (off || !tx) {                   /* a TX-off; refused, tripped, timed out: drop, lock until VOX off */
         v->locked = VOX_LOCK_ENDED;
-        return in->off_cmd && tx && !in->taken ? VOX_UNKEY : VOX_NONE;   /* one lost in the switch to TX: asked again */
+        return off && tx && !in->taken ? VOX_UNKEY : VOX_NONE;   /* one lost in the switch to TX: asked again */
     }
     if (!in->threshold)
         return VOX_UNKEY;
@@ -120,6 +125,8 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, uint32_t packets, 
 {
     const uint32_t dt = v->started ? in->ms - v->last : 0u;
     const int now_sent = v->started && in->usb_source && !v->source;
+    if (v->last - v->sent_at >= VOX_STOP_MS)   /* at the last tick: the TX-offs below came after it */
+        v->sent = 0;
     v->started = 1;
     v->last = in->ms;
     v->source = in->usb_source;
@@ -132,7 +139,7 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, uint32_t packets, 
 
     if (!in->tx_on)
         v->tail = 0;
-    if (in->off_cmd)
+    if (in->off_cmd || (in->off_rx && v->sent))
         v->locked = VOX_LOCK_ENDED;
     if (!in->enable || !in->threshold) {
         if (!in->enable || v->locked != VOX_LOCK_ENDED)   /* only the operator's off clears that one */

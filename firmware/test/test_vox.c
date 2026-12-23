@@ -12,7 +12,7 @@ struct radio { struct vox v; struct vox_in in; int refuse, keys, unkeys; };
 static void reset(struct radio *r)
 {
     vox_init(&r->v);
-    r->in = (struct vox_in){ 1, 20, 1, 1, 0, 0, 0, 0, 0xFFFFFF00u };   /* the clock wraps early on */
+    r->in = (struct vox_in){ 1, 20, 1, 1, 0, 0, 0, 0, 0, 0xFFFFFF00u };   /* the clock wraps early on */
     r->refuse = 0; r->keys = 0; r->unkeys = 0;
 }
 
@@ -23,7 +23,7 @@ static void pass(struct radio *r, unsigned ms, unsigned pk, const uint8_t *level
 {
     r->in.ms += ms;
     const enum vox_act a = vox_tick(&r->v, &r->in, pk, level);
-    r->in.off_cmd = 0;
+    r->in.off_cmd = r->in.off_rx = 0;
     if (a == VOX_KEY) { r->keys++; r->in.pending = 1; }
     if (a == VOX_UNKEY) { r->unkeys++; r->in.tx_on = 0; r->in.pending = 0; }
     if (r->in.pending) { r->in.pending = 0; r->in.tx_on = !r->refuse; }
@@ -393,22 +393,48 @@ static void command_in_pause(void)
             for (int i = 0; i < 20000 && !r.unkeys; i++) talk_pass(&r, next_ms(p, at), &at);
             CHECK(r.unkeys == 1 && !r.in.tx_on, "in a pause");
             const int k = r.keys;
-            r.in.off_cmd = 1;
+            r.in.off_rx = 1;
             for (uint32_t end = at + 60000u; at < end; ) talk_pass(&r, next_ms(p, at), &at);
             CHECK(r.keys == k && vox_locked(&r.v) == VOX_LOCK_ENDED, "TX-off in pause %u, pass %u ms: the next word never keys", (unsigned)t0, pass_ms[p]);
         }
     stuck(&r, r.keys, "a TX-off in a pause");
     off_on(&r, r.keys + 1, "a TX-off in a pause");
 
-    for (int lk = 0; lk < 3; lk++) {             /* during another lock, or at level 0: VOX is on, so it locks */
-        reset(&r);
-        if (lk == 0) vox_start_lock(&r.v);
-        if (lk == 1) r.in.usb_up = 0;
-        if (lk == 2) r.in.threshold = 0;
-        tick(&r, 0, 0); r.in.off_cmd = 1; tick(&r, 0, 0);
-        r.in.usb_up = 1; r.in.threshold = 20;
-        stuck(&r, 0, "a TX-off during another lock");
-    }
+    /* fix-353-5: during another lock, or at level 0: it locks if VOX has just sent, else it changes nothing */
+    for (int lk = 0; lk < 3; lk++)
+        for (int own = 0; own < 2; own++) {
+            reset(&r);
+            if (own) { ticks(&r, 10, 10, 100); ticks(&r, 100, 10, 0); CHECK(r.unkeys == 1, "VOX's own over"); }
+            if (lk == 0) vox_start_lock(&r.v);
+            if (lk == 1) r.in.usb_up = 0;
+            if (lk == 2) r.in.threshold = 0;
+            tick(&r, 0, 0);
+            const uint8_t was = vox_locked(&r.v);
+            r.in.off_rx = 1; tick(&r, 0, 0);
+            CHECK(vox_locked(&r.v) == (own ? VOX_LOCK_ENDED : was), "a TX-off during lock %d, own %d: %u", lk, own, vox_locked(&r.v));
+            r.in.usb_up = 1; r.in.threshold = 20;
+            if (own) { stuck(&r, 1, "a TX-off during another lock"); continue; }
+            ticks(&r, T(VOX_START_QUIET) + 2, 10, 0); ticks(&r, 10, 10, 100);
+            CHECK(r.keys == 1 && r.in.tx_on, "lock %d and a TX-off, VOX never keyed: quiet, then sound keys", lk);
+        }
+
+    /* the 10 s, to the pass, with the clock's wrap at every place in them; and a clock come round to the over again */
+    for (uint32_t w = 0; w < 12000u; w += 370u)
+        for (int c = 0; c < 3; c++) {
+            reset(&r);
+            r.in.ms = 0u - w - 700u;
+            ticks(&r, 10, 10, 100);
+            while (!r.unkeys) tick(&r, 10, 0);
+            const uint32_t end = r.in.ms;
+            ticks(&r, c == 0 ? T(VOX_STOP_MS) - 1 : c == 1 ? T(VOX_STOP_MS) : 1100, 10, 0);
+            if (c == 2) r.in.ms = end + 5000u;   /* 49.7 days on */
+            r.in.off_rx = 1; tick(&r, 10, 0);
+            CHECK(vox_locked(&r.v) == (c == 0 ? VOX_LOCK_ENDED : VOX_OPEN), "wrap at %u, case %d: lock %u", (unsigned)w, c, vox_locked(&r.v));
+        }
+    reset(&r);                                   /* a key-up refused, then VOX off and on: VOX wasn't transmitting */
+    r.refuse = 1; ticks(&r, 10, 10, 100);
+    r.in.enable = 0; ticks(&r, 30, 10, 0); r.in.enable = 1; r.refuse = 0; r.in.off_rx = 1; tick(&r, 10, 0);
+    CHECK(r.keys == 1 && !vox_locked(&r.v), "a TX-off after a refused key-up, off and on: no lock");
 
     /* L1: the radio lost the TX-off itself (it came during the switch to TX): VOX asks for it again */
     reset(&r);

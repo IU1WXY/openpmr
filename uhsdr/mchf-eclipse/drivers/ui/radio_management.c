@@ -2450,7 +2450,7 @@ void RadioManagement_Request_TxOff()
 void RadioManagement_Request_TxOffCmd()
 {
 #ifdef PMR171_CAT
-    Pmr171Vox_TxOffCmd();
+    Pmr171Vox_TxOffCmd();   // before the request below clears what it looks at
 #endif
     RadioManagement_Request_TxOff();
 }

@@ -24,10 +24,11 @@
     return a;
   }
 
-  // Keys or unkeys through the app's PTT; a key-up waits for the radio's PTT_STATE, and one it doesn't answer in
+  // Keys or unkeys through the app's PTT. An unkey always reaches the radio, held here or not: it locks VOX if VOX is
+  // transmitting or was within the last 10 s (firmware/vox/vox.h). A key-up waits for the radio's PTT_STATE, and one it doesn't answer in
   // time is let go again, so it can't key late.
   function ptt(rig, s, on) {
-    if (!on) { rig.ptt(false); return Promise.resolve({ answer: { on: false } }); }
+    if (!on) { rig.stop(); return Promise.resolve({ answer: { on: false } }); }
     if (!rig.control()) return Promise.resolve({ error: { why: 'control' } });
     return new Promise(resolve => {
       let done = false, timer = null;

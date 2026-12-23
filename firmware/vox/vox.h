@@ -22,9 +22,11 @@
  * TX timer, when it is on, bounds a stuck source.  With it off, VOX ends its own
  * sending after VOX_RUN_MS, counted over every gap shorter than VOX_RUN_GAP.
  *
- * A TX-off by CAT or the app, or the app's stop of a send (vox_in.off_cmd), sets that same
- * lock, whatever keyed and with nothing on the air too: the PC may play on, and voice and
- * slow CW have gaps no wait for quiet can tell from an end, so it may come in one of them.
+ * A TX-off by CAT or the app, or the app's stop of a send, sets that same lock while the
+ * radio transmits, whatever keyed it (vox_in.off_cmd): the PC may play on, and voice and slow
+ * CW have gaps no wait for quiet can tell from an end.  As it may come in one of those gaps,
+ * one in receive (vox_in.off_rx) sets it too if VOX itself was transmitting less than
+ * VOX_STOP_MS before.  Otherwise it changes nothing: some programs send one as they connect.
  *
  * The other lock opens by itself, once the audio has been at or under the threshold (or
  * not sent at all) for VOX_START_QUIET ms in a row with USB up; quiet before the lock
@@ -51,6 +53,7 @@
 #define VOX_TAIL              200u  /* ms for VOX's own unkey to finish; TX after that is another path's */
 #define VOX_RUN_MS            180000u  /* VOX's longest sending; the TX timer's longest is 60 s, so this ends one only with it off */
 #define VOX_RUN_GAP           1500u /* ms of quiet that start VOX_RUN_MS again; JS8's frames are 2 s apart */
+#define VOX_STOP_MS           10000u /* ms after VOX's own TX in which a TX-off in receive is a stop of it (the coordinator, 23 Dec 2026) */
 #define VOX_START_QUIET       3000u /* ms of quiet that open VOX_LOCK_START and _RUN; a choice, not measured */
 #define VOX_THRESHOLD_MAX     100u
 #define VOX_THRESHOLD_DEFAULT 10u   /* about -20 dBFS peak; settings-trace-5 found no stock default */
@@ -65,17 +68,19 @@ struct vox {
     uint8_t source;    /* vox_in.usb_source at the last tick */
     uint8_t keyed;     /* VOX asked for TX and holds it */
     uint8_t locked;    /* enum vox_lock */
+    uint8_t sent;      /* sent_at is set: VOX's TX, less than VOX_STOP_MS before the last tick */
     uint8_t running;   /* since is set: VOX has keyed and no VOX_RUN_GAP of quiet came after */
     uint32_t last;     /* ms at the last tick */
     uint32_t idle;     /* ms since the last packet */
     uint32_t quiet;    /* ms since the last sound, or since USB came up */
     uint32_t tail;     /* ms left for VOX's own unkey to finish */
     uint32_t since;    /* ms at the first key-up of VOX's sending */
+    uint32_t sent_at;  /* ms at the last tick that found VOX transmitting */
 };
 
 enum vox_lock {
     VOX_OPEN = 0,
-    VOX_LOCK_ENDED,    /* a key-up failed, TX was ended, or CAT or the app sent a TX-off: wait for VOX off */
+    VOX_LOCK_ENDED,    /* a key-up failed, TX was ended, or a TX-off by CAT or the app stopped it: wait for VOX off */
     VOX_LOCK_START,    /* start-up, USB went away, another path's TX, another mode: wait for quiet, or VOX off */
     VOX_LOCK_RUN       /* VOX_RUN_MS up: the same wait */
 };
@@ -87,7 +92,8 @@ struct vox_in {
     uint8_t usb_up;     /* the USB device is configured */
     uint8_t tx_on;      /* the radio is transmitting */
     uint8_t pending;    /* a TX request is waiting to be checked */
-    uint8_t off_cmd;    /* since the last tick CAT or the app sent a TX-off, or stopped a send; TX on or not */
+    uint8_t off_cmd;    /* since the last tick CAT or the app sent a TX-off, or stopped a send, with TX on or asked for */
+    uint8_t off_rx;     /* the same, in receive */
     uint8_t taken;      /* CAT or the app keys now (after that TX-off, when both are set) */
     uint32_t ms;        /* a running ms clock */
 };

@@ -29,11 +29,15 @@ static const char *note;    /* for the message line, once */
 static bool tx_was_off;     /* VOX's last key-up met TX disabled, as TX lock does */
 static bool ran_out;        /* the text for VOX_LOCK_RUN has been said */
 static bool deaf_told;      /* and the one for a mode that doesn't send the PC's sound */
-static volatile bool off_cmd;   /* CAT or the app sent a TX-off, or stopped a send, since the last tick */
+static volatile bool off_cmd;   /* CAT or the app sent a TX-off, or stopped a send, since the last tick, with TX on or asked for */
+static volatile bool off_rx;    /* the same, in receive: a stop only if VOX has just sent (vox.c) */
 
 void Pmr171Vox_TxOffCmd(void)
 {
-    off_cmd = true;
+    if (ts.txrx_mode == TRX_MODE_TX || ts.tune || ts.ptt_req)
+        off_cmd = true;
+    else
+        off_rx = true;
 }
 
 /* The lock only VOX off opens is kept across a reset: a second one can't open it. */
@@ -130,11 +134,13 @@ void Pmr171Vox_Tick(void)
     UsbdAudio_OutPeaks(n, peak, heard);
     for (uint32_t i = 0; i < heard; i++)
         level[i] = vox_peak_level(&peak[i], 1);
-    const bool cmd = off_cmd;
-    if (cmd) {                                   /* one that comes after this read stays for the next tick */
+    const bool cmd = off_cmd, cmd_rx = off_rx;   /* one that comes after this read stays for the next tick */
+    if (cmd)
         off_cmd = false;
+    if (cmd_rx)
+        off_rx = false;
+    if (cmd || cmd_rx)
         tx_was_off = false;
-    }
     const uint32_t inits = UsbdAudio_OutInits();
     const bool usb_kept = inits == last_inits;   /* set up again since the last tick: USB went away in between */
     last_inits = inits;
@@ -146,6 +152,7 @@ void Pmr171Vox_Tick(void)
         .tx_on = ts.txrx_mode == TRX_MODE_TX || ts.tune,
         .pending = ts.ptt_req,
         .off_cmd = cmd,
+        .off_rx = cmd_rx,
         .taken = CatDriver_CatPttActive() || Pmr171Oproto_PttActive(),
         .ms = HAL_GetTick(),
     };
