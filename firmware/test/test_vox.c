@@ -54,6 +54,100 @@ static void off_on(struct radio *r, int keys, const char *what)
     CHECK(r->keys == keys && r->in.tx_on && !vox_locked(&r->v), "%s: off and on again keys", what);
 }
 
+/* a start-up: the glue's vox_init and vox_start_lock, then ticks */
+static void start(struct radio *r)
+{
+    reset(r);
+    vox_start_lock(&r->v);
+}
+
+static void start_up(void)
+{
+    struct radio r;
+
+    start(&r);                                   /* audio already playing: a crash with the PC still sending */
+    ticks(&r, 6000, 10, 100);
+    CHECK(r.keys == 0 && !r.in.tx_on && vox_locked(&r.v), "start: audio playing never keys (%d)", r.keys);
+    ticks(&r, 10, 10, 0);                        /* a gap shorter than the wait, as silence and as no stream */
+    ticks(&r, 200, 10, 100);
+    ticks(&r, VOX_START_QUIET - 1, 0, 0);
+    ticks(&r, 200, 10, 100);
+    ticks(&r, VOX_START_QUIET - 1, 10, 0);
+    ticks(&r, 200, 10, 100);
+    CHECK(r.keys == 0 && vox_locked(&r.v), "start: short gaps don't open it, nor add up (%d)", r.keys);
+    ticks(&r, VOX_START_QUIET + VOX_WINDOW, 10, 0);
+    CHECK(!vox_locked(&r.v), "start: silence opens it");
+    ticks(&r, 20, 10, 100);
+    CHECK(r.keys == 1 && r.in.tx_on, "start: keys after the silence (%d)", r.keys);
+
+    start(&r);                                   /* a normal start: no stream yet, then the operator talks */
+    ticks(&r, VOX_START_QUIET - 1, 0, 0);
+    CHECK(vox_locked(&r.v), "start: waits the whole time");
+    ticks(&r, 1, 0, 0);
+    CHECK(!vox_locked(&r.v) && r.keys == 0, "start: no stream is quiet");
+    ticks(&r, 20, 10, 100);
+    CHECK(r.keys == 1 && r.in.tx_on, "start: quiet first, then audio keys");
+    r.in.tx_on = 0;                              /* a trip after it: the lock that only off clears */
+    ticks(&r, 10, 10, 100);
+    stuck(&r, 1, "start, then a trip");
+    ticks(&r, 2 * VOX_START_QUIET, 10, 0);
+    CHECK(vox_locked(&r.v), "start, then a trip: quiet doesn't open that lock");
+    off_on(&r, 2, "start, then a trip");
+
+    start(&r);                                   /* audio at the threshold is quiet, as it is for keying */
+    ticks(&r, VOX_START_QUIET, 10, 20);
+    CHECK(!vox_locked(&r.v) && r.keys == 0, "start: at the threshold is quiet");
+
+    start(&r);                                   /* USB not up yet: the PC hasn't had its chance to play */
+    r.in.usb_up = 0;
+    ticks(&r, 10 * VOX_START_QUIET, 0, 0);
+    r.in.usb_up = 1;
+    ticks(&r, 200, 10, 100);
+    CHECK(r.keys == 0 && vox_locked(&r.v), "start: the time before USB is up doesn't count (%d)", r.keys);
+
+    start(&r);                                   /* USB drops part-way: the count starts again */
+    ticks(&r, VOX_START_QUIET - 1, 0, 0);
+    r.in.usb_up = 0;
+    tick(&r, 0, 0);
+    r.in.usb_up = 1;
+    ticks(&r, VOX_START_QUIET - 1, 0, 0);
+    ticks(&r, 200, 10, 100);
+    CHECK(r.keys == 0 && vox_locked(&r.v), "start: a USB drop starts the count again (%d)", r.keys);
+
+    start(&r);                                   /* another source at the start, then USB with audio playing */
+    r.in.usb_source = 0;
+    ticks(&r, 200, 10, 100);
+    r.in.usb_source = 1;
+    ticks(&r, 200, 10, 100);
+    CHECK(r.keys == 0 && vox_locked(&r.v), "start: a source change doesn't open it (%d)", r.keys);
+
+    start(&r);                                   /* VOX off at the start: turned on later keys as before */
+    r.in.enable = 0;
+    ticks(&r, 20, 10, 100);
+    CHECK(r.keys == 0 && !vox_locked(&r.v), "start: VOX off has no lock");
+    r.in.enable = 1;
+    ticks(&r, 5, 10, 100);
+    CHECK(r.keys == 1 && r.in.tx_on, "start: VOX turned on in the menu keys, as before");
+
+    start(&r);                                   /* level 0 is VOX off too */
+    r.in.threshold = 0;
+    ticks(&r, 20, 10, 100);
+    r.in.threshold = 20;
+    ticks(&r, 5, 10, 100);
+    CHECK(r.keys == 1 && r.in.tx_on, "start: VOX level raised from 0 keys, as before");
+
+    start(&r);                                   /* the operator's off and on opens it, as after a trip */
+    ticks(&r, 200, 10, 100);
+    off_on(&r, 1, "start");
+
+    start(&r);                                   /* another path's TX while waiting: left alone */
+    r.in.tx_on = 1;
+    ticks(&r, 200, 10, 100);
+    r.in.tx_on = 0;
+    ticks(&r, 200, 10, 100);
+    CHECK(r.keys == 0 && r.unkeys == 0, "start: PTT meanwhile doesn't open it");
+}
+
 int main(void)
 {
     struct radio r;
@@ -146,6 +240,8 @@ int main(void)
     r.in.tx_on = 1;
     ticks(&r, 20, 10, 100);
     CHECK(r.keys == 0 && r.unkeys == 0, "another path's TX: left alone");
+
+    start_up();
 
     printf("test_vox: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;

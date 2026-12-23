@@ -7,6 +7,7 @@
  * loop's PTT handler (here loop()) turns into TX.
  */
 #include <stdio.h>
+#include <string.h>
 #include GLUE_SRC
 
 struct stub_ts ts;
@@ -54,14 +55,26 @@ static void off_on(void)
     pmr171_vox_en = 0; loop(1, 10); pmr171_vox_en = 1;
 }
 
+/* a restart: RAM cleared, the saved VOX settings loaded, the PC as it was */
+static void boot(void)
+{
+    memset(&vox, 0, sizeof vox); last_pkts = 0; started = false;
+    ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX;
+}
+
 int main(void)
 {
     (void)refused;
+    boot();
     CHECK(pmr171_vox_threshold == 10, "default threshold %u", pmr171_vox_threshold);
     ts.tx_audio_source = TX_AUDIO_DIG;
     pmr171_vox_en = 1;
     amp = 32000;                                 /* about -0.2 dBFS peak */
-    loop(300, 10);
+    loop(1000, 10);
+    CHECK(requests == 0 && ts.txrx_mode != TRX_MODE_TX && Pmr171Vox_Locked(), "start with audio playing: never asks (%d)", requests);
+    amp = 0; loop(VOX_START_QUIET + VOX_WINDOW, 10);
+    CHECK(!Pmr171Vox_Locked(), "start: open after the quiet");
+    amp = 32000; loop(300, 10);
 #ifdef PMR171_RX_ONLY
     CHECK(requests == 1 && refused == 1, "rx-only: asked once, refused (%d)", requests);
     CHECK(ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req && !Pmr171Vox_Holding(), "rx-only: never keys");
@@ -83,6 +96,14 @@ int main(void)
     CHECK(requests == 2 && ts.txrx_mode == TRX_MODE_RX && Pmr171Vox_Locked(), "TOT: locked through a 10 s gap");
     off_on(); loop(10, 10);
     CHECK(requests == 3 && ts.txrx_mode == TRX_MODE_TX, "TOT: off and on keys");
+    boot(); loop(1000, 10);                      /* a crash while keyed, the PC still playing */
+    CHECK(requests == 3 && ts.txrx_mode == TRX_MODE_RX, "restart with audio playing: never keys (%d)", requests);
+    boot(); loop(VOX_START_QUIET + 1, 0); loop(10, 10);
+    CHECK(requests == 4 && ts.txrx_mode == TRX_MODE_TX, "restart, quiet, then audio: keys (%d)", requests);
+    pmr171_vox_en = 0; boot(); loop(300, 10);
+    CHECK(requests == 4 && !Pmr171Vox_Locked(), "restart with VOX off: nothing (%d)", requests);
+    pmr171_vox_en = 1; loop(10, 10);
+    CHECK(requests == 5 && ts.txrx_mode == TRX_MODE_TX, "VOX turned on while audio plays: keys, as before (%d)", requests);
     amp = 0; loop(100, 10);
 #endif
     ts.tx_disable = 1;                           /* TX lock: the glue asks nothing */

@@ -27,6 +27,7 @@ void Pmr171Vox_Tick(void)
 {
     if (!started) {
         vox_init(&vox);
+        vox_start_lock(&vox);   /* a PC still playing after a crash must not key: wait for quiet once */
         last_pkts = UsbdAudio_OutPackets();
         started = true;
     }

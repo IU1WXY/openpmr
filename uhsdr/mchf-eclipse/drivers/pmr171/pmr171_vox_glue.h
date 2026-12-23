@@ -18,7 +18,8 @@ void Pmr171Vox_Tick(void);
  * VOX holds TX (1, else 0): the PTT release timer leaves it keyed, as it does for CAT. */
 int Pmr171Vox_Holding(void);
 /* VOX is locked after a TOT, a trip or a refused key-up, until it is turned
- * off and on again: the menu shows VOX_EN as LOCKED. */
+ * off and on again, and from start-up until the PC's audio has been quiet for
+ * VOX_START_QUIET ticks. */
 int Pmr171Vox_Locked(void);
 
 /* The dial for a band being entered: with the rule on, outside band b goes to

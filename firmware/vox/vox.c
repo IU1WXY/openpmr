@@ -7,6 +7,12 @@ void vox_init(struct vox *v)
     memset(v, 0, sizeof *v);
 }
 
+void vox_start_lock(struct vox *v)
+{
+    v->locked = VOX_LOCK_START;
+    v->quiet = 0;
+}
+
 uint8_t vox_peak_level(const int16_t *s, unsigned n)
 {
     uint32_t peak = 0;
@@ -62,11 +68,11 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, unsigned packets, 
 
     if (v->keyed) {
         if (!active) {                     /* VOX off, another source, USB gone */
-            v->keyed = 0; v->locked = 0; v->hang = 0;
+            v->keyed = 0; v->locked = VOX_OPEN; v->hang = 0;
             return in->tx_on || in->pending ? VOX_UNKEY : VOX_NONE;
         }
         if (!in->tx_on && !in->pending) {  /* refused, tripped, timed out: drop, lock until VOX off */
-            v->keyed = 0; v->locked = 1; v->hang = 0;
+            v->keyed = 0; v->locked = VOX_LOCK_ENDED; v->hang = 0;
             return VOX_NONE;
         }
         if (over) {
@@ -77,8 +83,17 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, unsigned packets, 
         }
         return VOX_NONE;
     }
+    if (v->locked == VOX_LOCK_START) {
+        if (!in->usb_up || vox_level(v) > in->threshold)
+            v->quiet = 0;
+        else if (v->quiet < VOX_START_QUIET)
+            v->quiet++;
+        if (!in->enable || !in->threshold || v->quiet >= VOX_START_QUIET)
+            v->locked = VOX_OPEN;
+        return VOX_NONE;
+    }
     if (v->locked) {
-        if (!in->enable) v->locked = 0;    /* only the operator's off clears it */
+        if (!in->enable) v->locked = VOX_OPEN;   /* only the operator's off clears it */
         return VOX_NONE;
     }
     if (over && !in->tx_on && !in->pending) {  /* never takes over another path's TX */
