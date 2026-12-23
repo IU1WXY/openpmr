@@ -118,7 +118,7 @@ LMSNR_SRC ?= $(dir $(NB_SRC))pmr171_lmsnr.c
 # the fork's APRS send glue, built as is and with -DPMR171_RX_ONLY: skipped when it isn't there
 APRSG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_aprs_glue.c
 APRSG_T = $(if $(wildcard $(APRSG_SRC)),build/test_aprs_glue build/test_aprs_glue_rx)
-APRSG_LIB = $(BCN) packet/afsk.c $(KPT)
+APRSG_LIB = $(BCN) packet/afsk.c $(KPT) txrefuse/txrefuse.c
 # the fork's FT8 and JS8 send glue, with the link's JS8_SEND case and caps cut from its oproto glue,
 # built as is and with -DPMR171_RX_ONLY (no sign-compare: the radio's flags don't have it): skipped when they aren't there
 FT8G_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_ft8_glue.c
@@ -155,7 +155,7 @@ CHRG_T = $(if $(wildcard $(CHUIG_SRC)),build/test_chanrecall_glue)
 CATPG_T = $(if $(wildcard $(CATG_SRC)),build/test_catptt_glue build/test_ft817mode)
 FT817_SRC ?= $(dir $(CATG_SRC))pmr171_ft817.c
 CATDRV_SRC ?= $(dir $(CATG_SRC))../cat/cat_driver.c
-SENDG_LIB = $(sort $(ARN) sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
+SENDG_LIB = $(sort $(ARN) sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR) txrefuse/txrefuse.c)
 
 # A test binary or object is rebuilt when a header or source it read changes: its compile
 # also writes build/<output>.d (tools/ccdep.sh, the second preprocess-only run, since -MMD

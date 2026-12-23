@@ -20,6 +20,8 @@ static int fails, checks, requests, offs, keys, in_ctl[2] = { 1, 1 }, err, repli
 static int peak __attribute__((unused));   /* the TX audio's peak while TX is on */
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
+volatile uint32_t pmr171_txpr_trip_count, pmr171_txr_count;   /* trip-beacons: the protection's trips and the refusals noted */
+volatile uint8_t pmr171_txpr_trip_last, pmr171_txr_last;
 uint32_t HAL_GetTick(void) { return now_ms; }
 bool RadioManagement_IsTxDisabled(void) { return ts.tx_disable != 0; }
 void RadioManagement_Request_TxOn(void) { requests++; ts.ptt_req = true; }
@@ -88,6 +90,85 @@ static bool until_keyed(int ms)
 static uint8_t ft8_stop(void) { struct oproto_msg m; Pmr171Ft8_TxMsg(&m); return m.u.ft8_tx.stop; }
 static uint8_t ft8_run(void) { struct oproto_msg m; Pmr171Ft8_TxMsg(&m); return m.u.ft8_tx.run; }
 static int ft8_cq(void) { return Pmr171Ft8_Send(0, OPROTO_FT8_CQ, 0, 1500, (const uint8_t *)"", 0); }
+
+/* fix-349-3: the review's orders of a reply's own trip and what else comes with it */
+static bool reply_keyed(const char *text)
+{
+    for (int t = 0; t < 1000 && (RUN.run != JS8R_IDLE || ts.txrx_mode != TRX_MODE_RX); t += 10) pass(10);
+    if (js8_send(1, OPROTO_JS8_AUTO, 0x01, "") != 0) return false;
+    auto_reply(text, now_ms);
+    return RUN.autoreply && until_keyed(31000) && RUN.autoreply;
+}
+static void trip(void) { pmr171_txpr_trip_last = TXPR_VSWR_HIGH; pmr171_txpr_trip_count++; ts.txrx_mode = TRX_MODE_RX; }
+static bool off_as(const char *t) { const char *a = Pmr171Js8_AutoStop(); return auto_bits == 0 && a && strcmp(a, t) == 0; }
+static const char *told(void) { const char *a = Pmr171Js8_AutoStop(); return a ? a : "-"; }
+static void test_js8_order(void)
+{
+    const char *const swr = txr_text(TXR_VSWR_HIGH);
+    /* J1: tripped and unkeyed before the glue saw TX on */
+    pass(1000);
+    auto_reply("K1ABC SNR?", now_ms);
+    for (int t = 0; t < 31000 && RUN.run != JS8R_KEYING; t += 10) pass(10);
+    CHECK(RUN.run == JS8R_KEYING && RUN.autoreply, "J1: a reply asked for TX");
+    ts.ptt_req = false;
+    trip();
+    pass(20);
+    CHECK(off_as(swr), "J1: a trip before TX was seen: off, told (%s)", told());
+    /* J2: tripped, then a panel key takes over in the same pass */
+    CHECK(reply_keyed("K1ABC SNR?"), "J2: a reply keyed");
+    trip();
+    keys = 1;
+    pass(20);
+    keys = 0;
+    CHECK(off_as(swr), "J2: a trip before the takeover is the reply's (%s)", told());
+    /* J5: a panel key takes over, then its key-up trips */
+    CHECK(reply_keyed("K1ABC SNR?"), "J5: a reply keyed");
+    keys = 1;
+    pass(20);
+    trip();
+    keys = 0;
+    pass(20);
+    CHECK(auto_bits == 0x01 && !Pmr171Js8_AutoStop(), "J5: a trip after the takeover isn't (%s)", told());
+    /* J7: a trip in the second frame of a longer reply */
+    CHECK(reply_keyed("K1ABC THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG 0123456789") && RUN.n >= 3, "J7: a reply of %d frames keyed", RUN.n);
+    for (int t = 0; t < 31000 && !(RUN.i == 1 && RUN.run == JS8R_SENDING); t += 10) pass(10);
+    CHECK(RUN.i == 1 && RUN.run == JS8R_SENDING, "J7: frame 2 on the air (frame %d, stop %d)", RUN.i + 1, RUN.stop);
+    trip();
+    pass(20);
+    int r0 = requests;
+    CHECK(off_as(swr), "J7: a trip in frame 2: off, told (%s)", told());
+    pass(45000);
+    CHECK(requests == r0 && RUN.run == JS8R_IDLE, "J7: no key-up in 45 s");
+    /* J3, J4 (L1): the link's stop, or a new message, between the trip and the next check */
+    CHECK(reply_keyed("K1ABC SNR?"), "J3: a reply keyed");
+    trip();
+    CHECK(js8_send(1, OPROTO_JS8_STOP, 0, "") == 0, "J3: the link's stop");
+    pass(20);
+    CHECK(off_as(swr), "J3: the stop doesn't hide the trip (%s)", told());
+    CHECK(reply_keyed("K1ABC SNR?"), "J4: a reply keyed");
+    trip();
+    CHECK(js8_send(1, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == 0, "J4: a new message");
+    pass(20);
+    CHECK(off_as(swr), "J4: a new message doesn't hide the trip (%s)", told());
+    CHECK(js8_send(1, OPROTO_JS8_STOP, 0, "") == 0, "the message stopped");
+    /* L3: another key-up refused while the reply is on the air, then TX drops */
+    CHECK(reply_keyed("K1ABC SNR?"), "L3: a reply keyed");
+    pass(50);
+    pmr171_txr_last = TXR_TX_LOCK;
+    pmr171_txr_count++;
+    pass(50);
+    ts.txrx_mode = TRX_MODE_RX;
+    pass(20);
+    CHECK(off_as("TX dropped"), "L3: the drop's own reason (%s)", told());
+    CHECK(reply_keyed("K1ABC SNR?"), "L3: a reply keyed again");
+    pass(50);
+    pmr171_txr_last = TXR_PATH_MISMATCH;
+    pmr171_txr_count++;
+    ts.txrx_mode = TRX_MODE_RX;
+    pass(20);
+    CHECK(off_as(txr_text(TXR_PATH_MISMATCH)), "L3: a drop noted as it happens: its reason (%s)", told());
+    CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0 && auto_bits == 0x01 && !Pmr171Js8_AutoStop(), "on again");
+}
 
 static void test_ft8(void)
 {
@@ -259,8 +340,90 @@ static void test_js8(void)
     pass(31000);
     CHECK(requests == r0, "the reply is not retried");
     in_ctl[1] = 1;
+    /* trip-beacons, q118-own-trip: a trip of a reply's own key-up turns the automatic replies off and says why; a
+     * query then sends nothing; on again from the link, it answers. A reply's own key-up refused the same (below). */
+    r0 = requests;
+    auto_reply("K1ABC SNR?", now_ms);
+    CHECK(RUN.autoreply && until_keyed(16000) && requests == r0 + 1, "a reply keyed");
+    pmr171_txpr_trip_last = TXPR_VSWR_HIGH;
+    pmr171_txpr_trip_count++;
+    ts.txrx_mode = TRX_MODE_RX;                   /* the protection takes TX down */
+    pass(10);
+    const char *ws = txr_text(txr_from_txpr(TXPR_VSWR_HIGH)), *ao = Pmr171Js8_AutoStop();
+    CHECK(auto_bits == 0 && ws[0] && ao && strcmp(ao, ws) == 0, "the reply's trip: automatic replies off, told (%s)", ao ? ao : "-");
+    r0 = requests;
+    auto_reply("K1ABC SNR?", now_ms);
+    pass(31000);
+    CHECK(RUN.run == JS8R_IDLE && requests == r0, "a trip: a query after it sends nothing");
+    CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0 && auto_bits == 0x01 && !Pmr171Js8_AutoStop(), "on again from the link");
+    auto_reply("K1ABC SNR?", now_ms);
+    CHECK(RUN.run != JS8R_IDLE && RUN.autoreply && until_keyed(16000) && requests == r0 + 1, "on again: it answers");
+    in_ctl[1] = 0;
+    pass(10);
+    in_ctl[1] = 1;
+    CHECK(ts.txrx_mode == TRX_MODE_RX && auto_bits == 0x01, "the link's loss ends the reply, not the setting");
+    /* q118-own-trip: a trip or a refusal of another source's key-up (the mic, TUNE, CAT, the link, another app), CAT's
+     * idle unkey, a trip while a reply waits for its slot, a refusal while a reply is on the air and the link's own
+     * JS8 send refused leave them on */
+    pmr171_txpr_trip_count++;                     /* the mic or TUNE tripped */
+    pass(10);
+    pmr171_txr_last = TXR_TX_LOCK;
+    pmr171_txr_count++;                           /* a CAT or link key-up refused */
+    pass(10);
+    pmr171_txr_count++;                           /* CAT's idle unkey, noted as a refusal */
+    pass(10);
+    ao = Pmr171Js8_AutoStop();
+    CHECK(auto_bits == 0x01 && !ao, "trips and refusals of other key-ups, CAT's idle unkey: still on (%s)", ao ? ao : "-");
+    r0 = requests;
+    auto_reply("K1ABC SNR?", now_ms);
+    CHECK(RUN.run == JS8R_WAIT && RUN.autoreply, "a reply waits for its slot");
+    pmr171_txpr_trip_count++;
+    pass(10);
+    CHECK(RUN.run != JS8R_IDLE && auto_bits == 0x01, "a trip while it waits: the reply still waits (run %d, stop %d)", RUN.run, RUN.stop);
+    CHECK(until_keyed(16000) && requests == r0 + 1 && RUN.autoreply, "and keys in its slot");
+    pmr171_txr_count++;                           /* another source's key-up refused while the reply is on the air */
+    pass(10);
+    CHECK(RUN.run != JS8R_IDLE && auto_bits == 0x01 && !Pmr171Js8_AutoStop(), "a refusal on another key-up while it sends: still on");
+    in_ctl[1] = 0;
+    pass(10);
+    in_ctl[1] = 1;
+    ts.tx_disable = 1;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == 0, "a link send with TX disabled, the replies on");
+    for (int t = 0; t < 31000 && RUN.run != JS8R_IDLE; t += 10) pass(10);
+    pass(10);
+    ts.tx_disable = 0;
+    ao = Pmr171Js8_AutoStop();
+    CHECK(RUN.stop == JS8R_S_REFUSED && auto_bits == 0x01 && !ao, "the link's own send refused: still on (%s)", ao ? ao : "-");
+    ts.tx_disable = 1;
+    auto_reply("K1ABC SNR?", now_ms);
+    CHECK(RUN.run != JS8R_IDLE, "a reply started with TX disabled");
+    for (int t = 0; t < 31000 && RUN.run != JS8R_IDLE; t += 10) pass(10);
+    pass(10);
+    ao = Pmr171Js8_AutoStop();
+    CHECK(RUN.stop == JS8R_S_REFUSED && auto_bits == 0 && ao && strcmp(ao, "TX refused") == 0,
+          "the reply's key-up refused: off, told (stop %d, %s)", RUN.stop, ao ? ao : "-");
+    ts.tx_disable = 0;
+    r0 = requests;
+    auto_reply("K1ABC SNR?", now_ms);
+    pass(31000);
+    CHECK(RUN.run == JS8R_IDLE && requests == r0, "refused: a query after it sends nothing");
+    CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0 && auto_bits == 0x01, "on again");
+    /* fix-349-2 (L2): turned on right after a link send ended refused, before the next check: not read as a drop */
+    ts.tx_disable = 1;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == 0, "a link send with TX disabled");
+    for (int t = 0; t < 31000 && RUN.run != JS8R_IDLE; t += 10) pass(10);
+    ts.tx_disable = 0;
+    CHECK(RUN.run == JS8R_IDLE && RUN.stop == JS8R_S_REFUSED, "the link send refused (stop %d)", RUN.stop);
+    CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0 && auto_bits == 0x01, "on right after the refusal");
+    pass(10);
+    ao = Pmr171Js8_AutoStop();
+    CHECK(auto_bits == 0x01 && !ao, "a send refused before the turn-on leaves them on (%s)", ao ? ao : "-");
+    CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0 && auto_bits == 0x01, "on again");
+    test_js8_order();
     CHECK(js8_send(1, OPROTO_JS8_AUTO, OPROTO_JS8_AUTO_MAX, "") == 0 && (reply_flags & 0xFE) == 0xFE, "all on reported: %#x", reply_flags);
     CHECK((reply_flags & 0x01) == 0x01, "the automatic reply flag kept beside them: %#x", reply_flags);
+    pass(10);                                     /* the push says all on first: on and off within a pass is no change */
+    CHECK((push_flags & 0xFE) == 0xFE, "all on pushed: flags %#x", push_flags);
     p0 = tx_pushes;
     CHECK(js8_send(1, OPROTO_JS8_AUTO, 0, "") == 0 && auto_bits == 0, "automatic replies off");
     CHECK((reply_flags & 0xFE) == 0, "off reported: %#x", reply_flags);

@@ -56,10 +56,12 @@ static inline _Bool uitime_stall(uitime_stall_t *s, uint32_t now_ms, uint32_t co
 /* parity-fix-2: settings saved on change. The glue hashes the settings' RAM (the store's
  * descriptor table, the VFOs, the frequency) every pass it looks; a save is due once the
  * hash has stood still for quiet_ms and differs from the last one saved, and only when the
- * caller says a save may run now (RX, no channel erase busy). A failed save waits retry_ms. */
+ * caller says a save may run now (RX, no channel erase busy). A failed save waits retry_ms.
+ * uitime_save_ask: the next look that may save does, with no quiet time and changed or not (a
+ * change made before the first look, which only primes, is saved too), until one has gone through. */
 #define UITIME_SAVE_QUIET_MS 10000u
 #define UITIME_SAVE_RETRY_MS 60000u
-typedef struct { uint32_t saved, seen, since_ms; _Bool primed, failed; } uitime_save_t;
+typedef struct { uint32_t saved, seen, since_ms; _Bool primed, failed, asked; } uitime_save_t;
 
 static inline uint32_t uitime_hash(uint32_t h, const void *p, uint32_t n)   /* FNV-1a; start 2166136261u */
 {
@@ -68,6 +70,8 @@ static inline uint32_t uitime_hash(uint32_t h, const void *p, uint32_t n)   /* F
     return h;
 }
 
+static inline void uitime_save_ask(uitime_save_t *s) { s->asked = 1; }
+
 /* 1: save now, then report how it went with uitime_save_done. The first call only primes:
  * what was loaded at start is what the store holds. */
 static inline _Bool uitime_save_due(uitime_save_t *s, uint32_t now_ms, uint32_t hash, _Bool may_save)
@@ -75,20 +79,22 @@ static inline _Bool uitime_save_due(uitime_save_t *s, uint32_t now_ms, uint32_t 
     if (!s->primed)
     {
         s->primed = 1; s->saved = s->seen = hash; s->since_ms = now_ms; s->failed = 0;
-        return 0;
+        return s->asked && may_save;
     }
     if (hash != s->seen)
     {
         s->seen = hash; s->since_ms = now_ms; s->failed = 0;   /* a new change: wait quiet again */
     }
-    if (s->seen == s->saved || !may_save)
+    if ((s->seen == s->saved && !s->asked) || !may_save)
         return 0;
+    if (s->asked && !s->failed)
+        return 1;
     return (uint32_t)(now_ms - s->since_ms) >= (s->failed ? UITIME_SAVE_RETRY_MS : UITIME_SAVE_QUIET_MS);
 }
 
 static inline void uitime_save_done(uitime_save_t *s, uint32_t now_ms, _Bool ok)
 {
-    if (ok) { s->saved = s->seen; s->failed = 0; }
+    if (ok) { s->saved = s->seen; s->failed = 0; s->asked = 0; }
     else    { s->failed = 1; s->since_ms = now_ms; }
 }
 

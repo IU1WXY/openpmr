@@ -3074,9 +3074,12 @@ static uint16_t UiDriver_AutoSaveCount(void)
     }
     return r;
 }
+static uitime_save_t autosave_st;
+// fix-349-3: a save as soon as one may run, without the 10 s (the APRS beacon's stop)
+void UiDriver_SaveAsk(void) { uitime_save_ask(&autosave_st); }
+bool UiDriver_SaveAsked(void) { return autosave_st.asked; }
 static void UiDriver_AutoSave(void)
 {
-    static uitime_save_t sv;
     static uint32_t last_ms;
     const uint32_t ms = HAL_GetTick();
     if (ms - last_ms < 500u)
@@ -3088,12 +3091,12 @@ static void UiDriver_AutoSave(void)
     const bool may = ts.txrx_mode == TRX_MODE_RX && !ts.ptt_req && !ts.powering_down
             && ts.cat_band_index == 255 && ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH;
     // on a channel or in a scan the save runs too, with the VFO's own in their place (Pmr171ChanUi_SaveOwn, review-260g 2)
-    if (uitime_save_due(&sv, ms, UiConfiguration_SettingsHash(), may))
+    if (uitime_save_due(&autosave_st, ms, UiConfiguration_SettingsHash(), may))
     {
         const pmr171_autosave_t r = Pmr171Flash_AutoSave(MAX_VAR_ADDR, UiDriver_AutoSaveCount,
                 UiConfiguration_SaveEepromValues);
         // skipped: not saved, retried after 60 s, as a failure is
-        uitime_save_done(&sv, r == PMR171_AUTOSAVE_SKIPPED ? ms : HAL_GetTick(), r == PMR171_AUTOSAVE_OK);
+        uitime_save_done(&autosave_st, r == PMR171_AUTOSAVE_SKIPPED ? ms : HAL_GetTick(), r == PMR171_AUTOSAVE_OK);
         pmr171_autosave[r]++;
     }
 }

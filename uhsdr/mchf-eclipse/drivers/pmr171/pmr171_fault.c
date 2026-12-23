@@ -17,6 +17,10 @@
 #define FAULT_MAGIC 0x464C5431u
 #define FAULT_MAX   99u           /* the count stops here: count_get reads 100 or more as no count */
 
+/* The TX mark (pmr171_fault.h), three more words: valid with the magic and the complement only. */
+#define TXM_WORDS ((volatile uint32_t *)0x2001FF10u)
+#define TXM_MAGIC 0x314D5854u     /* "TXM1" in memory order */
+
 static bool boot_done;
 
 #define WDG_MAGIC 0x31474457u      /* "WDG1" in FAULT_WORDS[3]: the fault path started the IWDG */
@@ -64,6 +68,20 @@ static void count_set(uint32_t n)
     FAULT_WORDS[1] = n;
     FAULT_WORDS[2] = ~n;
     __DSB();
+}
+
+void Pmr171Fault_TxMarkSet(uint32_t what)
+{
+    TXM_WORDS[1] = what;
+    TXM_WORDS[2] = ~what;
+    TXM_WORDS[0] = TXM_MAGIC;
+    __DSB();
+}
+
+uint32_t Pmr171Fault_TxMark(void)
+{
+    const uint32_t m = guarded_read(&TXM_WORDS[0]), w = guarded_read(&TXM_WORDS[1]), c = guarded_read(&TXM_WORDS[2]);
+    return m == TXM_MAGIC && w == ~c ? w : 0u;
 }
 
 /* A stacked frame word, or 0xFFFFFFFF when the frame is not in RAM (a bad stack). */

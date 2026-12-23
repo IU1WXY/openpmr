@@ -13,6 +13,11 @@ void Pmr171Fault_Reset(void) __attribute__((noreturn));
 uint32_t Pmr171Fault_BootFaults(void);
 /* The boot got through: the count starts over (unless the store was closed). */
 void Pmr171Fault_BootDone(void);
+/* A word kept in the DTCM across a reset (a fault, the stall guard, the watchdog), not across a loss of
+ * its power: what a sender that starts by itself has on the air (pmr171_aprs_glue.c), 0 for nothing.
+ * TxMark reads 0 when the words hold no mark (a cold start). RAM only: no flash, safe while keyed. */
+void Pmr171Fault_TxMarkSet(uint32_t what);
+uint32_t Pmr171Fault_TxMark(void);
 /* The IWDG a fault started is stopped by the system reset that follows (device check 5 Dec 2026,
  * tools/swd/iwdg-survive.tcl; an earlier note here said the opposite):
  * WdgBoot, from Pmr171Hb_Start, refreshes it and, with the fault path's mark in the DTCM,

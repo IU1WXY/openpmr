@@ -277,6 +277,37 @@ static void t_keyed_until_run(void)
     CHECK(she != NULL && sb != NULL && sb < she);
 }
 
+/* fix-349-3: the TX mark. Kept by a fault's reset, 0 for words that hold none (a cold start's), apart from the
+ * fault count and the watchdog's word; a read goes through the guarded loads. */
+static void t_tx_mark(void)
+{
+    volatile uint32_t *const w = (volatile uint32_t *)0x2001FF10u;
+    static const uint32_t junk[][3] = { { 0, 0, 0 }, { ~0u, ~0u, ~0u }, { 0xDEADBEEFu, 4u, ~4u }, { 4u, ~4u, 0x314D5854u } };
+    for (unsigned i = 0; i < sizeof junk / sizeof junk[0]; i++)
+    {
+        for (unsigned k = 0; k < 3; k++) w[k] = junk[i][k];
+        CHECK(Pmr171Fault_TxMark() == 0u);
+    }
+    memset((void*)FAULT_WORDS, 0, 16);
+    Pmr171Fault_TxMarkSet(0x1204u);
+    CHECK(Pmr171Fault_TxMark() == 0x1204u);
+    CHECK(FAULT_WORDS[0] == 0 && FAULT_WORDS[1] == 0 && FAULT_WORDS[2] == 0 && FAULT_WORDS[3] == 0);
+    boot_done = true;
+    fault();
+    CHECK(Pmr171Fault_TxMark() == 0x1204u);
+    Pmr171Fault_BootDone(); fault();
+    CHECK(Pmr171Fault_TxMark() == 0x1204u);
+    nev = 0; ev[0] = 0; (void)Pmr171Fault_TxMark();
+    CHECK(strchr(ev, 'g') != NULL);
+    for (unsigned b = 0; b < 32; b++)
+    {
+        w[1] ^= 1u << b; CHECK(Pmr171Fault_TxMark() == 0u); w[1] ^= 1u << b;
+        w[0] ^= 1u << b; CHECK(Pmr171Fault_TxMark() == 0u); w[0] ^= 1u << b;
+    }
+    Pmr171Fault_TxMarkSet(0);
+    CHECK(Pmr171Fault_TxMark() == 0u);
+}
+
 int main(void)
 {
     void* m = mmap((void*)0x2001F000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
@@ -293,6 +324,7 @@ int main(void)
     t_stall_mark_in_loop();
     t_wdg_keyed();
     t_keyed_until_run();
-    printf("fault: %s\n", fails ? "FAILED" : "10/10 tests passed");
+    t_tx_mark();
+    printf("fault: %s\n", fails ? "FAILED" : "11/11 tests passed");
     return fails ? 1 : 0;
 }
