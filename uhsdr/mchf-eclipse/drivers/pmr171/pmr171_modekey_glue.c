@@ -28,9 +28,8 @@ static uint8_t sb_mem[UK_MODES];           /* sideband-free: each mode's last si
 uint16_t pmr171_sb_keep[PMR171_SB_KEEP_IDS];   /* sb-poweroff: sb_mem saved with the settings (992-994, uk_sb_keep) */
 _Static_assert(UK_SB_KEEP_IDS == PMR171_SB_KEEP_IDS && EEPROM_PMR171_SB_KEEP + PMR171_SB_KEEP_IDS <= EEPROM_FIRST_UNUSED,
                "the kept sidebands' store ids");
-static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV on its start side, not a pick (the table's LSB at 3845,
-                                                   * 3735, 7171 kHz, USB elsewhere, until the user's first pick);
-                                                   * UK_MODES none */
+static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72, sideband-auto: a mode on its start side from uk_sb_rows, not
+                                                   * a pick, until the user's first; UK_MODES none */
 static uint8_t last_ft = 1, last_js = 3;   /* id 523's last FT8 or FT4, and last JS8 submode */
 static uint32_t dial_mem[UM_DIAL_ROWS];    /* the operator's last frequency per dial row: mode and band */
 uint16_t pmr171_dial_keep[UM_DIAL_KEEP_IDS];   /* small-fixes: the most recent of them, saved with the settings (826-873) */
@@ -68,9 +67,9 @@ static void note(void)
 }
 
 static int sb_now(unsigned h);
-unsigned Pmr171ModeKey_Now(void)
+/* the mode heard now (uk_mode), nothing noted (review-239 round 2: SbLoad's too) */
+static unsigned heard(void)
 {
-    note();
     unsigned base = UK_MODES;
     switch (ts.dmod_mode)
     {
@@ -88,7 +87,13 @@ unsigned Pmr171ModeKey_Now(void)
         break;
     default: break;
     }
-    const unsigned h = uk_mode_heard(base, pmr171_ft8_mode, pmr171_decoder);
+    return uk_mode_heard(base, pmr171_ft8_mode, pmr171_decoder);
+}
+
+unsigned Pmr171ModeKey_Now(void)
+{
+    note();
+    const unsigned h = heard();
     const int lsb = sb_now(h);
     if (lsb >= 0 && !(h == sb_auto && lsb == sb_auto_lsb))
     {   /* a flip by any way in (STATE_SET, CAT, UHSDR's menu) is the mode's pick; SSTV's start side isn't one */
@@ -111,12 +116,18 @@ static int sb_now(unsigned h)
     }
 }
 
-/* sideband-free part 3: the side mode m starts on, set where UHSDR keeps it: the user's last pick, USB until
- * the first (CLAUDE.md: "USB is their default"), not UHSDR's side by frequency. The demod's modes: Set's own. */
-static void sb_start(unsigned m)
+/* sideband-free part 3: the side mode m starts on, set where UHSDR keeps it: the user's last pick, else
+ * (sideband-auto) uk_sb_rows' side for the band, not noted as a pick; not UHSDR's side by frequency. The
+ * demod's modes: Set's own. */
+static void sb_start(unsigned m, uint32_t hz)
 {
     const int k = uk_sb_kind(m);
-    if (k == UK_SB_DIGI) ts.digi_lsb = (uint8_t)uk_sb_pick(sb_mem, m);   /* RTTY, PSK, plain DIGI, FreeDV (RTTY's polarity follows it) */
+    if (k == UK_SB_DIGI)
+    {   /* RTTY, PSK, plain DIGI, FreeDV (RTTY's polarity follows it) */
+        const int lsb = uk_sb_side(sb_mem, m, hz);
+        ts.digi_lsb = (uint8_t)lsb;
+        if (!sb_mem[m]) { sb_auto = (uint8_t)m; sb_auto_lsb = (uint8_t)lsb; }
+    }
     if (m == UK_MD_CW) ts.cw_lsb = false;   /* sideband-free round 5: CW has one side, the upper */
 }
 
@@ -124,20 +135,24 @@ static void sb_start(unsigned m)
  * (the A/B swap, a band change, UHSDR's digital mode box) sets the side to the new mode's own pick, USB until one */
 void Pmr171ModeKey_DigiStart(void)
 {
-    if (ts.digital_mode == DigitalMode_RTTY) sb_start(UK_MD_RTTY);
-    else if (ts.digital_mode == DigitalMode_BPSK) sb_start(UK_MD_PSK);
-    else if (ts.digital_mode == DigitalMode_None) sb_start(UK_MD_DIGI);   /* sb-digi: plain DIGI's own pick */
+    if (ts.digital_mode == DigitalMode_RTTY) sb_start(UK_MD_RTTY, df.tune_new);
+    else if (ts.digital_mode == DigitalMode_BPSK) sb_start(UK_MD_PSK, df.tune_new);
+    else if (ts.digital_mode == DigitalMode_None) sb_start(UK_MD_DIGI, df.tune_new);   /* sb-digi: plain DIGI's own pick */
 #ifdef USE_FREEDV
-    else if (ts.digital_mode == DigitalMode_FreeDV) sb_start(UK_MD_FDV);
+    else if (ts.digital_mode == DigitalMode_FreeDV) sb_start(UK_MD_FDV, df.tune_new);
 #endif
 }
 
 /* sb-poweroff: after the settings load (UiConfiguration_LoadEepromValues), the picks saved at power off back in
- * sb_mem, and a start in DIGI (RTTY, PSK, plain DIGI, FreeDV) on its own pick: USB when none is saved (a new store, a settings reset) */
+ * sb_mem, and a start in DIGI (RTTY, PSK, plain DIGI, FreeDV) on its own pick, else uk_sb_rows' side (a new store, a
+ * settings reset). Review-239 round 2: a mode that keeps its side in the demod (FT8, SSTV and the like) the same way,
+ * at the dial loaded; either start re-arms sb_auto, so the table's side isn't noted as a pick. Voice SSB: untouched */
 void Pmr171ModeKey_SbLoad(void)
 {
     uk_sb_restore(sb_mem, pmr171_sb_keep);
+    sb_auto = UK_MODES;
     if (ts.dmod_mode == DEMOD_DIGI) Pmr171ModeKey_DigiStart();
+    else ts.dmod_mode = (uint8_t)Pmr171ModeKey_SideAt(heard(), ts.dmod_mode, df.tune_new);
 }
 
 /* sideband-free part 3: mode was flipped to side flip (1 LSB, 0 USB), written where UHSDR keeps it; the demod to set */
@@ -146,6 +161,35 @@ static uint8_t sb_set(unsigned was, int flip)
     const int k = uk_sb_kind(was);
     if (k == UK_SB_DIGI) ts.digi_lsb = (uint8_t)flip;
     return k == UK_SB_DIGI ? DEMOD_DIGI : flip ? DEMOD_LSB : DEMOD_USB;
+}
+
+/* sideband-auto: a band change (UiDriver_SelectBandMemory) to the band memory's demod dm at hz. In a mode that keeps
+ * its side in the demod (FT8, SSTV, NavTex and the like), the mode's side for the new band: the user's last pick,
+ * else uk_sb_rows', not noted as a pick; not the SSB side the band memory holds. Any other mode: dm. */
+uint16_t Pmr171ModeKey_BandDemod(uint16_t dm, uint32_t hz)
+{
+    if (dm != DEMOD_LSB && dm != DEMOD_USB)
+        return dm;
+    return Pmr171ModeKey_SideAt(Pmr171ModeKey_Now(), dm, hz);   /* the mode the band change leaves */
+}
+
+/* sideband-auto-2 (review-239): the demod dm for mode h (Pmr171ModeKey_Now's, taken before the move) at hz: in a mode
+ * that keeps its side in the demod, the user's last pick, else uk_sb_rows' side, not noted as a pick; else dm. A
+ * frequency jump (band_to) puts it on the demod it keeps, the VFO A/B swap (BandDemod) on VFO B's */
+uint16_t Pmr171ModeKey_SideAt(unsigned h, uint16_t dm, uint32_t hz)
+{
+    if ((dm != DEMOD_LSB && dm != DEMOD_USB) || h >= UK_MODES || uk_sb_kind(h) != UK_SB_DMOD)
+        return dm;
+    const int lsb = uk_sb_side(sb_mem, h, hz);
+    if (!sb_mem[h]) { sb_auto = (uint8_t)h; sb_auto_lsb = (uint8_t)lsb; }
+    return lsb ? DEMOD_LSB : DEMOD_USB;
+}
+
+/* sideband-auto-2 (review-239, finding 3): UHSDR's LSB/USB auto-select (RadioManagement_SSB_AutoSideBand) on
+ * uk_sb_rows' voice side at hz, not its own 10 MHz rule: USB on 60 m whatever the setting */
+uint32_t Pmr171ModeKey_SsbSide(uint32_t hz)
+{
+    return uk_sb_rec(UK_MD_USB, hz) == 1 ? DEMOD_LSB : DEMOD_USB;
 }
 
 /* sideband-free round 5: CW is its own mode with no sideband choice (@picocryptfan, 16 Dec 2026: "Cw is its own
@@ -213,16 +257,17 @@ int Pmr171ModeKey_Set(unsigned m)
          * the passband holds the same signals (sbflip.h), a remembered one is where the user left it. Round 6:
          * not SSTV's, which isn't mirrored (pmr171_dec_glue.c dec_mirror): its picture is on the side picked.
          * #72 (the owner, 17 Dec 2026): SSTV starts on the table's LSB at 3845, 3735 and 7171 kHz until the
-         * user's first pick, USB everywhere else; neither start is noted as a pick */
-        const bool table_lsb = m == UK_MD_SSTV && !sb_mem[m] && d.hz && d.sb == UM_SB_LSB;
-        const bool lsb = table_lsb || uk_sb_pick(sb_mem, m);
-        if (m == UK_MD_SSTV && !sb_mem[m]) { sb_auto = (uint8_t)m; sb_auto_lsb = table_lsb; }
+         * user's first pick, USB everywhere else; neither start is noted as a pick. sideband-auto (the owner,
+         * 21 Dec 2026): every such mode starts on uk_sb_rows' side where it lands (SSTV: LSB below 10 MHz but
+         * 60 m, which holds #72's dials) until the user's first pick, and that start isn't a pick either */
+        const bool lsb = uk_sb_side(sb_mem, m, d.hz ? d.hz : hz) != 0;
+        if (!sb_mem[m]) { sb_auto = (uint8_t)m; sb_auto_lsb = lsb; }
         if (lsb && d.hz && !d.remembered && dm == DEMOD_USB && m != UK_MD_SSTV) d.hz += SBF_SPAN_HZ;
         dm = lsb ? DEMOD_LSB : DEMOD_USB;
     }
     Pmr171Ft8_SetMode(uk_mode_523(m, last_ft, last_js));
     pmr171_decoder = uk_mode_dec(m, d.hz ? d.hz : hz);   /* 0 stops the one running */
-    sb_start(m);   /* RTTY, PSK, plain DIGI, FreeDV: the user's last side, USB until the first pick; CW: its one side */
+    sb_start(m, d.hz ? d.hz : hz);   /* sideband-auto-2: at the dial moved to; RTTY, PSK, plain DIGI, FreeDV: the user's last side, USB until the first pick; CW: its one side */
     if (dm == DEMOD_DIGI)
     {
         if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode != dig)

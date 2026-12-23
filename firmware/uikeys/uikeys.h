@@ -120,8 +120,8 @@ uint32_t uk_band_pick(const uk_edge_t *b, unsigned n, unsigned want, uint32_t me
 
 /* The mode a band starts in when its band memory holds none (a band the owner has used
  * keeps the mode last set there: UHSDR's band memory). The stock's per-band choice is
- * not traced (docs/stock-firmware.md: LSB after a settings reset), so: LSB below 10 MHz,
- * USB above, FM on 2 m and 70 cm, AM on the air band (118-137 MHz). Rows keyed by model identity (0-7) and board variant
+ * not traced (docs/stock-firmware.md: LSB after a settings reset), so: SSB on uk_sb_rows' side
+ * (sideband-auto: LSB below 10 MHz but 60 m, USB above), FM on 2 m and 70 cm, AM on the air band (118-137 MHz). Rows keyed by model identity (0-7) and board variant
  * A as rxp_row is; the PMR-171's rows stand in for every model until others are traced. */
 enum { UK_BM_LSB, UK_BM_USB, UK_BM_FM, UK_BM_AM };
 #define UK_BM_ANY 0xFFu
@@ -260,6 +260,16 @@ void uk_sb_note(uint8_t *mem, unsigned m, int lsb);
 void uk_sb_keep(uint16_t *keep, const uint8_t *mem);
 void uk_sb_restore(uint8_t *mem, const uint16_t *keep);
 int uk_sb_flip(unsigned was, int lsb_now, unsigned m);
+/* sideband-auto (the owner, 21 Dec 2026: "Set the side band automatically for the default or recommended side
+ * band for each band and mode"): the one table of the recommended side, keyed by mode (a bit per uk_mode) and
+ * band (lo-hi Hz); the first row that holds both wins. Sources: docs/reports/sideband-auto.md. uk_sb_rec: 1 LSB,
+ * 0 USB, -1 for a mode with no side (CW, AM, FM, APRS). uk_sb_side: mode m's side at hz, 1 LSB or 0 USB: the
+ * user's last pick (mem, as uk_sb_note keeps it) where there is one, else the table's. */
+typedef struct { uint32_t modes, lo, hi; uint8_t lsb; } uk_sb_row_t;
+extern const uk_sb_row_t uk_sb_rows[];
+extern const unsigned uk_sb_row_count;
+int uk_sb_rec(unsigned m, uint32_t hz);
+int uk_sb_side(const uint8_t *mem, unsigned m, uint32_t hz);
 /* decoders-mode: a decoder comes on with its mode and goes off when the mode is left (the owner,
  * 7 Dec 2026). FT4 is 523's 2, Olivia its 8. uk_mode_dec: id 540's value for a mode (NavTex 1,
  * DSC 2 on HF or 3 from 30 MHz up, Feld Hell 4, APRS 5, SSTV 6, WeFax 7), 0 for every other mode.

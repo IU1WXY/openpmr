@@ -2447,6 +2447,9 @@ const BandInfo* RadioManagement_GetBand(uint32_t freq)
 }
 
 uint32_t RadioManagement_SSB_AutoSideBand(uint32_t freq) {
+#ifdef PMR171_BOARD
+    return Pmr171ModeKey_SsbSide(freq);   // sideband-auto-2: uk_sb_rows' side, not the 10 MHz rule below
+#else
     uint32_t retval;
 
     if((ts.lsb_usb_auto_select == AUTO_LSB_USB_60M) && ((freq < USB_FREQ_THRESHOLD) && (RadioManagement_GetBand(freq)->band_mode != BAND_MODE_60)))       // are we <10 MHz and NOT on 60 meters?
@@ -2462,6 +2465,7 @@ uint32_t RadioManagement_SSB_AutoSideBand(uint32_t freq) {
         retval = DEMOD_USB;
     }
     return retval;
+#endif
 }
 
 /**
@@ -3464,13 +3468,18 @@ void RadioManagement_ToggleVfoAB()
     vfo[vfo_active].band[ts.band->band_mode].decod_mode = ts.dmod_mode;    //band_decod_mode[ts.band];
     vfo[vfo_active].band[ts.band->band_mode].digital_mode = ts.digital_mode;
 
+    uint16_t new_dmod_mode = vfo[vfo_new].band[ts.band->band_mode].decod_mode;
+#ifdef PMR171_BOARD
+    // sideband-auto-2 (review-239, finding 2): FT8, SSTV and the like on their own side at VFO B's dial, not VFO B's SSB side
+    new_dmod_mode = Pmr171ModeKey_BandDemod(new_dmod_mode, vfo[vfo_new].band[ts.band->band_mode].dial_value);
+#endif
     df.tune_new = vfo[vfo_new].band[ts.band->band_mode].dial_value;
 
     bool digitalModeDiffers = ts.digital_mode != vfo[vfo_new].band[ts.band->band_mode].digital_mode;
     bool newIsDigitalMode = vfo[vfo_new].band[ts.band->band_mode].decod_mode == DEMOD_DIGI;
     ts.digital_mode = vfo[vfo_new].band[ts.band->band_mode].digital_mode;
 
-    if(ts.dmod_mode != vfo[vfo_new].band[ts.band->band_mode].decod_mode || (newIsDigitalMode &&  digitalModeDiffers) )
+    if(ts.dmod_mode != new_dmod_mode || (newIsDigitalMode &&  digitalModeDiffers) )
     {
 #ifdef PMR171_BOARD
         if (newIsDigitalMode)
@@ -3478,7 +3487,7 @@ void RadioManagement_ToggleVfoAB()
             Pmr171ModeKey_DigiStart();   /* sideband-free (#72): RTTY and PSK share ts.digi_lsb: the new one's own pick */
         }
 #endif
-        RadioManagement_SetDemodMode(vfo[vfo_new].band[ts.band->band_mode].decod_mode);
+        RadioManagement_SetDemodMode(new_dmod_mode);
     }
     nr_params.first_time = 1; // restart in case of VFO-Toggle
 }

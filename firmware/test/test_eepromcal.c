@@ -857,8 +857,7 @@ static float cap_ref(const eepromcal_hfp_t *t, uint8_t variant, uint8_t bi, uint
     float v;
     if (variant <= 2u) {
         v = (float)t->row[bi] / 100.0f * EEPROMCAL_HFP_CAP;
-        if (variant == 2u)
-            v = v * (float)s / (float)EEPROMCAL_POWER_STEPS;
+        v = v * (float)s / (float)EEPROMCAL_POWER_STEPS;   /* variant-drive (#313): A 0 and 1 by the step too */
     } else {
         const uint8_t k = (uint8_t)(s * eepromcal_hfp_sdiv(range) / EEPROMCAL_POWER_STEPS);
         v = (float)t->b[bi][k > 0u ? k - 1u : 0u] / 100.0f * EEPROMCAL_HFP_CAP;
@@ -914,7 +913,7 @@ static void test_drive_cap(void)
     /* the cap applies after the 0.55 ceiling, so a row past it is still lowered */
     t.row[EEPROMCAL_BI_80M] = 250u;
     CHECK(eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_BI_80M, 0, 25, &f) && near(f, 0.55f * cap) && f < 0.55f);
-    CHECK(eepromcal_hfp_factor(P6, 1, &t, EEPROMCAL_BI_80M, 0, 1, &f) && near(f, 0.55f * cap));
+    CHECK(eepromcal_hfp_factor(P6, 1, &t, EEPROMCAL_BI_80M, 0, 25, &f) && near(f, 0.55f * cap));   /* variant-drive (#313): was step 1, which A 1 now scales */
     /* refusals stay refusals: the cap never turns a not-known into a drive */
     CHECK(!eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_BI_80M, 2, 10, &f) && !eepromcal_hfp_factor(0u, 2, &t, EEPROMCAL_BI_80M, 0, 10, &f));
     t.row_ok = 0u;

@@ -3875,6 +3875,9 @@ void UiDriver_SelectBandMemory(uint16_t vfo_sel, uint8_t new_band_index)
 
 		uint16_t new_dmod_mode = vfo[vfo_sel].band[new_band_index].decod_mode;
 		uint16_t new_digital_mode = vfo[vfo_sel].band[new_band_index].digital_mode;
+#ifdef PMR171_BOARD
+		new_dmod_mode = Pmr171ModeKey_BandDemod(new_dmod_mode, df.tune_new);   // sideband-auto: FT8, SSTV and the like on their side for the new band
+#endif
 
 		bool isNewDigitalMode = ts.digital_mode != new_digital_mode && new_dmod_mode == DEMOD_DIGI;
 
