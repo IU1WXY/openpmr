@@ -138,11 +138,11 @@ void CwDecoder_WpmDisplayClearOrPrepare(bool prepare) { }
 void CwDecoder_WpmDisplayUpdate(bool force_update) { }
 int sim_n_cwspeed, sim_n_dds, sim_n_cwdec;   /* counted for the "set" scene's CW rows */
 void CwGen_SetSpeed(void) { sim_n_cwspeed++; }
-void CwGen_TxOff(void) { }
 void CwGen_DropKept(void) { }
 bool CwGen_KeysKept(void) { return false; }
 bool CwGen_KeptMoved(void) { return false; }
 void CwGen_TxEnds(void) { }
+void CwGen_TxOff(void) { }
 /* fix-368-4: the end of an RTTY or PSK over: nothing is keyed in a scene */
 void CwGen_Over(cwgen_over_t at) { (void)at; }
 bool CwGen_TypedBusy(void) { return false; }

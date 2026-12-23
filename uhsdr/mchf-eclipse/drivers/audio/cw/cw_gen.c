@@ -1229,98 +1229,6 @@ static void CwGen_TestFirstPaddle()
 }
 
 #ifdef PMR171_BOARD
-#ifndef PMR171_RX_ONLY
-/* fix-368-2: a stopped text's TX goes off inside an element or its break time, and the keyer runs in TX only: the rest
- * would be keyed at the start of the next over, or end it. With interrupts off. The hand's own element stays. */
-static void CwGen_TextGone(void)
-{
-    if (text_path || text_fed)
-    {
-        ps.key_timer   = 0;
-        ps.break_timer = 0;
-        ps.sm_tbl_ptr  = 0;
-        ps.cw_state    = CW_IDLE;
-        ps.cw_char     = 0;
-        ps.port_state &= ~(CW_DIT_L | CW_DAH_L | CW_DIT_PROC | CW_END_PROC);
-    }
-    text_path = text_fed = false;
-}
-
-/* The switch to receive (SwitchTxRx), the output already muted, and PSK's closing tone (HandlePttOnOff).
- * fix-368-3: in RTTY and PSK the keyer types: what it, or a text cut short, left in the queue goes too, and an element half typed, or the next over starts with them. A straight
- * key's CW never reads the queue. While the UI has the queue it is the macro recorder's */
-void CwGen_TxOff(void)
-{
-    const uint32_t primask = __get_PRIMASK();
-    __disable_irq();
-    const uint32_t reader = DigiModes_TxBufferGetCurrentConsumer();
-    const bool typed = reader == RTTY || reader == BPSK;
-    if (typed && keep_next)
-    {
-        __set_PRIMASK(primask);
-        return;
-    }
-    tap = 0;
-    if (typed)
-    {
-        text_fed = true;
-        ps.space_timer = 0;
-    }
-    CwGen_TextGone();
-    if (typed || (reader == CW && ts.cw_keyer_mode == CW_KEYER_MODE_STRAIGHT))
-    {
-        DigiModes_TxBufferReset();
-        ps.sending_char = 0;
-    }
-    __set_PRIMASK(primask);
-}
-
-/* fix-368-4: RTTY and PSK. A paddle's edge, from its interrupt; never the mic's PTT. In TX the keyer reads the line itself */
-void CwGen_PaddleTap(bool dah_line)
-{
-    if ((is_demod_rtty() || is_demod_psk()) && ts.cw_keyer_mode != CW_KEYER_MODE_STRAIGHT)
-    {
-        tapped = true;
-        if (ts.txrx_mode != TRX_MODE_TX)
-        {
-            tap |= dah_line != (ts.cw_paddle_reverse != 0) ? CW_DAH_L : CW_DIT_L;
-        }
-    }
-}
-
-/* From the PTT handler, with interrupts off: how far the end of an RTTY or PSK over is */
-void CwGen_Over(cwgen_over_t at)
-{
-    keep_next = at == CWGEN_OVER_SWITCH;
-    over_ends = at == CWGEN_OVER_ENDS || at == CWGEN_OVER_SWITCH;
-    if (at == CWGEN_OVER_ENDS || at == CWGEN_OVER_NONE)
-    {
-        tapped = false;
-    }
-    if (at == CWGEN_OVER_NONE)
-    {
-        tap = 0; // in receive with no TX asked for: that key-up was refused or let go
-    }
-}
-
-/* Something keyed or queued isn't sent yet, a paddle is down, or the break time after the last element runs */
-bool CwGen_TypedBusy(void)
-{
-    if (DigiModes_TxBufferHasDataFor(RTTY) || DigiModes_TxBufferHasDataFor(BPSK))
-    {
-        return true;
-    }
-    return ts.cw_keyer_mode != CW_KEYER_MODE_STRAIGHT // it doesn't run with a straight key: what it holds stands still
-            && (Board_DitLinePressed() || tap != 0 || ps.cw_state != CW_IDLE || ps.break_timer > 0 || (ps.port_state & (CW_DIT_L | CW_DAH_L | CW_END_PROC)) != 0);
-}
-
-/* The next over has something to send: keyed by hand since this one's end, or put there with a TX request */
-bool CwGen_TypedNext(bool asked)
-{
-    return (asked || tapped) && CwGen_TypedBusy();
-}
-#endif
-
 static inline uint16_t CwGen_Kept(uint32_t block) { return keep.env[block % KEEP_N]; }
 
 /* the block the keyer just made, written down for the air */
@@ -1569,6 +1477,97 @@ void CwGen_DropKept(void)
     keep.dropped = keep.up;
     __set_PRIMASK(primask);
 }
+#ifndef PMR171_RX_ONLY
+/* fix-368-2: a stopped text's TX goes off inside an element or its break time, and the keyer runs in TX only: the rest
+ * would be keyed at the start of the next over, or end it. With interrupts off. The hand's own element stays. */
+static void CwGen_TextGone(void)
+{
+    if (text_path || text_fed)
+    {
+        ps.key_timer   = 0;
+        ps.break_timer = 0;
+        ps.sm_tbl_ptr  = 0;
+        ps.cw_state    = CW_IDLE;
+        ps.cw_char     = 0;
+        ps.port_state &= ~(CW_DIT_L | CW_DAH_L | CW_DIT_PROC | CW_END_PROC);
+    }
+    text_path = text_fed = false;
+}
+
+/* The switch to receive (SwitchTxRx), the output already muted, and PSK's closing tone (HandlePttOnOff).
+ * fix-368-3: in RTTY and PSK the keyer types: what it, or a text cut short, left in the queue goes too, and an element half typed, or the next over starts with them. A straight
+ * key's CW never reads the queue. While the UI has the queue it is the macro recorder's */
+void CwGen_TxOff(void)
+{
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    const uint32_t reader = DigiModes_TxBufferGetCurrentConsumer();
+    const bool typed = reader == RTTY || reader == BPSK;
+    if (typed && keep_next)
+    {
+        __set_PRIMASK(primask);
+        return;
+    }
+    tap = 0;
+    if (typed)
+    {
+        text_fed = true;
+        ps.space_timer = 0;
+    }
+    CwGen_TextGone();
+    if (typed || (reader == CW && ts.cw_keyer_mode == CW_KEYER_MODE_STRAIGHT))
+    {
+        DigiModes_TxBufferReset();
+        ps.sending_char = 0;
+    }
+    __set_PRIMASK(primask);
+}
+
+/* fix-368-4: RTTY and PSK. A paddle's edge, from its interrupt; never the mic's PTT. In TX the keyer reads the line itself */
+void CwGen_PaddleTap(bool dah_line)
+{
+    if ((is_demod_rtty() || is_demod_psk()) && ts.cw_keyer_mode != CW_KEYER_MODE_STRAIGHT)
+    {
+        tapped = true;
+        if (ts.txrx_mode != TRX_MODE_TX)
+        {
+            tap |= dah_line != (ts.cw_paddle_reverse != 0) ? CW_DAH_L : CW_DIT_L;
+        }
+    }
+}
+
+/* From the PTT handler, with interrupts off: how far the end of an RTTY or PSK over is */
+void CwGen_Over(cwgen_over_t at)
+{
+    keep_next = at == CWGEN_OVER_SWITCH;
+    over_ends = at == CWGEN_OVER_ENDS || at == CWGEN_OVER_SWITCH;
+    if (at == CWGEN_OVER_ENDS || at == CWGEN_OVER_NONE)
+    {
+        tapped = false;
+    }
+    if (at == CWGEN_OVER_NONE)
+    {
+        tap = 0; // in receive with no TX asked for: that key-up was refused or let go
+    }
+}
+
+/* Something keyed or queued isn't sent yet, a paddle is down, or the break time after the last element runs */
+bool CwGen_TypedBusy(void)
+{
+    if (DigiModes_TxBufferHasDataFor(RTTY) || DigiModes_TxBufferHasDataFor(BPSK))
+    {
+        return true;
+    }
+    return ts.cw_keyer_mode != CW_KEYER_MODE_STRAIGHT // it doesn't run with a straight key: what it holds stands still
+            && (Board_DitLinePressed() || tap != 0 || ps.cw_state != CW_IDLE || ps.break_timer > 0 || (ps.port_state & (CW_DIT_L | CW_DAH_L | CW_END_PROC)) != 0);
+}
+
+/* The next over has something to send: keyed by hand since this one's end, or put there with a TX request */
+bool CwGen_TypedNext(bool asked)
+{
+    return (asked || tapped) && CwGen_TypedBusy();
+}
+#endif
 
 // PMR-171 TX protection: at a trip, nothing queued may key again (pmr171_txprotect_glue.c).
 // From the main loop; the sender runs in the audio interrupt, so with interrupts off.
@@ -1578,7 +1577,7 @@ void CwGen_AbortSending(void)
     __disable_irq();
     DigiModes_TxBufferReset();
     ps.sending_char = 0;
-    ps.port_state &= ~(CW_DIT_L | CW_DAH_L);
+    ps.port_state &= ~(CW_DIT_L | CW_DAH_L);   // what a key's over has kept stays: the refusal may be another asker's
 #ifndef PMR171_RX_ONLY
     tap = 0;
     tapped = false;
@@ -1587,7 +1586,6 @@ void CwGen_AbortSending(void)
         CwGen_TextGone();   // TX went off under the text
     }
 #endif
-    ps.port_state &= ~(CW_DIT_L | CW_DAH_L);   // what a key's over has kept stays: the refusal may be another asker's
     __set_PRIMASK(primask);
 }
 

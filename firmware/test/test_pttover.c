@@ -155,7 +155,8 @@ static void ms1(void)
         float i[32], q[32], side[32]; memset(i, 0, sizeof i); memset(side, 0, sizeof side);
 #ifdef CS_KEEP                                  /* cw-key-memory's keyer runs in receive too, and keys the air later */
         if (ts.txrx_mode != TRX_MODE_TX) { (void)CwGen_Keep(i, q, 32); continue; }
-        const bool on = CwGen_ProcessTx(i, q, side, 32);
+        if (ts.tune) continue;
+        const bool on = ts.dmod_mode == DEMOD_CW ? CwGen_ProcessTx(i, q, side, 32) : pr_keyer() && CwGen_Process(i, q, 32);   /* RTTY and PSK: tx_processor.c, TxProcessor_CwInputForDigitalModes */
 #else
         if (ts.txrx_mode != TRX_MODE_TX || !pr_keyer()) continue;
         const bool on = CwGen_Process(i, q, 32);
@@ -225,6 +226,9 @@ static void edge(int line)
 #endif
     if (act & PTTPIN_DO_DAH) CwGen_DahIRQ();
     if (act & PTTPIN_DO_DIT) CwGen_DitIRQ();
+#ifdef CS_KEEP
+    if (act & PTTPIN_DO_TX) CwGen_KeyAsked();        /* pmr171_pttpin_glue.c */
+#endif
 }
 static void setup(uint8_t keyer)
 {
@@ -686,6 +690,58 @@ static void trip(void)
     CwGen_AbortSending(); cat_ptt = false; ts.ptt_req = false;
     if (tx()) RadioManagement_SwitchTxRx(TRX_MODE_RX, false);
 }
+/* F1 and no F2: nothing in the keyer ends TX; a mic tap does, and the TX timer's trip */
+static void f1_stays(int mode)
+{
+    bool on[2], off[2];
+    for (int e = 0; e < 2; e++) {
+        begin(mode, 0); kbd_key(KEY_F1); prun(50, 1); kbd_key('E' - 'A' + 4);
+        prun(70000, 5); on[e] = tx();
+        if (e) trip(); else { ev(1, PTTPIN_LINE_PTT, 1); ev(151, PTTPIN_LINE_PTT, 0); }
+        prun(3000, 1); off[e] = !tx();
+    }
+    CHECK(on[0] && on[1] && off[0] && off[1], "%s, F1 without F2: TX on 70 s later %d %d, off after a mic tap %d, after a trip %d", mn[mode], on[0], on[1], off[0], off[1]);
+}
+#ifdef CS_KEEP
+/* CW (review-368-4, H1): a tap of 1 to 40 ms alone, and a second at each ms of the first one's key-up: TX ends, an element was
+ * on the air, and the next press keys. Each ms in turn takes 4 widths; "long": all 40 */
+static void cw_taps(uint8_t keyer, int line, int tm, bool second, bool all)
+{
+    int n = 0, stuck = 0, nokey = 0, silent = 0, lost = 0, first_w = 0, first_at = -1;
+    for (int at = 0; at < (second ? tm + 12 : 10); at++) for (int k = 0; k < (all || !second ? 40 : 4); k++, n++) {
+        const int w = 1 + (all || !second ? k : (at * 7 + k * 10) % 40);
+        begin(M_CW, keyer);                  /* an over first: the break time CwGen_Init sets would end the first one after power-on */
+        ev(1, line, 1); ev(101, line, 0); prun(100, 1); while ((tx() || ts.ptt_req) && now_ms < 60000000) prun(1, 1);
+        prun(300, 1); tx_ms = tm;
+        prun((uint32_t)(second ? 1 : 1 + at), 1);
+        const int u = ups; energy = 0;
+        if (second) { ev(1, line, 1); ev(3, line, 0); ev(4 + (uint32_t)at, line, 1); ev(4 + (uint32_t)(at + w), line, 0); }
+        else { ev(1, line, 1); ev(1 + (uint32_t)w, line, 0); }
+        const uint32_t t = now_ms;
+        prun(60, 1); while ((tx() || ts.ptt_req) && now_ms - t < 2500) prun(1, 1);
+        if (tx() || ts.ptt_req) { stuck++; if (first_at < 0) { first_at = at; first_w = w; } continue; }
+        nokey += ups == u; silent += ups != u && energy <= 0;
+        prun(300, 1); const int v = ups;
+        ev(1, line, 1); ev(121 + (uint32_t)tm, line, 0); prun(60 + (uint32_t)tm, 1); lost += ups == v;
+    }
+    tx_ms = 16;
+    CHECK(!stuck && !nokey && !silent && !lost, "CW, keyer %d, %s, key-up %d ms, %s: %d taps: TX left on %d (first: %d ms wide, at %d ms), no key-up %d, nothing on the air %d, the next press lost %d",
+          keyer, line_name(line), tm, second ? "a second tap in it" : "one tap", n, stuck, first_w, first_at, nokey, silent, lost);
+    if (all) printf("  CW keyer %d %s, key-up %d ms, %s: %d taps\n", keyer, line_name(line), tm, second ? "two" : "one", n);
+}
+static void cw_rows(bool all)
+{
+    static const uint8_t keyers[] = { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_ULTIMATE, CW_KEYER_MODE_STRAIGHT };
+    for (int two = 0; two < 2; two++) for (int tm = 16; tm <= 152; tm += 136) for (int k = 0; k < 4; k++) {
+        cw_taps(keyers[k], PTTPIN_LINE_DAH, tm, two, all);
+        if (k < 3) cw_taps(keyers[k], PTTPIN_LINE_DIT, tm, two, all);
+    }
+}
+#define GROUPS 6
+#else
+static void cw_rows(bool all) { (void)all; }
+#define GROUPS 5
+#endif
 /* random runs, by a fixed seed */
 static uint32_t rnd_s;
 static uint32_t rnd(uint32_t n) { rnd_s ^= rnd_s << 13; rnd_s ^= rnd_s >> 17; rnd_s ^= rnd_s << 5; return rnd_s % n; }
@@ -756,7 +812,7 @@ static void groups_next(int g, bool all)
         for (int r = from; r < to; r++) fuzz(r);
         CHECK(!f_stuck && !f_eaten && !f_stays, "random runs %d to %d: TX left on after %d, the next press keyed nothing %d, its TX left on %d (first: run %d)", from, to - 1, f_stuck, f_eaten, f_stays, f_first);
         CHECK(f_kind[0] > 50 && f_kind[1] > 50 && f_kind[2] > 50, "random runs %d to %d: F1 or its end %d, refusals %d, trips in TX %d", from, to - 1, f_kind[0], f_kind[1], f_kind[2]);
-        if (g == 0) for (int m = M_RTTY; m <= M_PSK; m++) f1_gone(m);
+        if (g == 0) for (int m = M_RTTY; m <= M_PSK; m++) { f1_gone(m); f1_stays(m); }
         for (int m = M_RTTY; m <= M_PSK; m++) for (int p = 0; p <= 300; p += 300) {
             if (g == 0) by_hand(m, 12, 8, p);
             if (g == 1) by_hand(m, 12, 20, p);
@@ -785,7 +841,7 @@ static void rows_before(void)
     for (int m = M_CW; m <= M_PSK; m++) bounce(m, some, 2);
     both(1); both(10); both(40);
 }
-/* five processes side by side, each its own radio: group 4 is fix-368-3's rows */
+/* processes side by side, each its own radio: group 4 is fix-368-3's rows, group 5 the CW taps over #373's keyer */
 int main(int argc, char **argv)
 {
     const bool all = argc > 1 && !strcmp(argv[1], "long");
@@ -794,12 +850,12 @@ int main(int argc, char **argv)
     Rtty_Modem_Init(PO_RATE); Psk_Modem_Init(PO_RATE);
     if (pipe(p)) return 1;
     fflush(stdout);
-    for (int g = 0; g < 5; g++) {
+    for (int g = 0; g < GROUPS; g++) {
         if (only >= 0 && g != only) continue;
         const pid_t c = fork();
         if (c < 0) return 1;
         if (c == 0) {
-            if (g == 4) rows_before(); else groups_next(g, all);
+            if (g == 5) cw_rows(all); else if (g == 4) rows_before(); else groups_next(g, all);
             const int r[2] = { checks, fails };
             fflush(stdout);
             _exit(write(p[1], r, sizeof r) != (ssize_t)sizeof r);
@@ -809,7 +865,7 @@ int main(int argc, char **argv)
     int r[2], n = 0, st;
     while (read(p[0], r, sizeof r) == (ssize_t)sizeof r) { checks += r[0]; fails += r[1]; n++; }
     while (wait(&st) > 0) if (!WIFEXITED(st) || WEXITSTATUS(st)) bad++;
-    if (bad || n != (only >= 0 ? 1 : 5)) { printf("FAIL pttover: a group ended without its result\n"); fails++; }
+    if (bad || n != (only >= 0 ? 1 : GROUPS)) { printf("FAIL pttover: a group ended without its result\n"); fails++; }
     printf("pttover: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

@@ -25,7 +25,8 @@ enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { DEMOD_USB, DEMOD_CW };
 enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_PADDLE };
 enum { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_STRAIGHT, CW_KEYER_MODE_ULTIMATE };
-enum { TX_DISABLE_RXMODE = 1, PSK_MOD_ACTIVE, PSK_MOD_POSTAMBLE, PSK_MOD_INACTIVE, CW, RTTY, BPSK };
+enum { TX_DISABLE_RXMODE = 1, PSK_MOD_OFF, PSK_MOD_INACTIVE, PSK_MOD_PREAMBLE, PSK_MOD_ACTIVE, PSK_MOD_POSTAMBLE, CW, RTTY, BPSK };
+typedef int psk_modulator_t;
 typedef float float32_t;
 static struct { uint8_t txrx_mode, dmod_mode, cw_keyer_mode, cw_rx_delay, cw_keyer_speed, cw_keyer_weight, cw_paddle_reverse; volatile bool ptt_req, tx_stop_req; bool tune, cw_text_entry; uint8_t tx_disable; uint32_t cw_sidetone_freq, samp_rate; const int *band; } ts;
 static bool is_vfo_b(void) { return false; }
@@ -68,6 +69,8 @@ static void Pmr171Vox_TxOffCmd(void) {}
 /* ptt-stops-send's stop, with nothing sent: test_pttstop_glue has the real one with a stop for an erase */
 static bool Pmr171PttStop_Press(void) { return false; }
 static bool Pmr171PttStop_Taken(void) { return false; }
+static bool Pmr171PttStop_Carrier(void) { return false; }
+static bool Rtty_Modulator_Sending(void) { return false; }
 #define Pmr171PttStop_Drops() false
 #define Pmr171PttStop_ProgramWaits() false
 static volatile bool line_tx;
@@ -133,6 +136,7 @@ bool oproto_link_send(struct oproto_link *l, const struct oproto_msg *m, int seq
 #define CatDriver_DropPtt() (cat_drops++, CatDriver_DropPtt())
 void CwGen_DahIRQ(void);
 void CwGen_DitIRQ(void);
+void CwGen_PaddleTap(bool dah_line);
 void CwGen_DropKeys(void);
 void Pmr171Keys_Drop(void);
 void Pmr171PttPin_Drop(void);
