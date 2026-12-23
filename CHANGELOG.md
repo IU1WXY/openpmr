@@ -16,6 +16,7 @@
 
 ### Receive and screen
 
+- The channels list (hold BAND) stays whole while it is open: the spectrum, the waterfall and the main screen's notes no longer draw over it, and a dial, mode or decoder change from the app or CAT shows when you close it. A save takes the frequency the radio is on now, not the one it was on when the list opened, and the list's bottom line says what was saved ("Saved CH35 7.13200 USB"). A red note, such as a TX refusal, goes in the open screen's own message line, or waits until a pop-up closes. Not tried on a radio yet.
 - CAT 0x24 (spectrum speed) with a value of 32 to 255 now sets the same speed as 30, as the stock firmware does; before, it turned the spectrum off. 31 still turns it off, and the 0x2E read now reports off as 31, so an app that reads the setting and writes it back keeps the spectrum off. Built and tested on a computer, not yet tried on the radio.
 - The spectrum/waterfall Reference level (CAT 0x23) now does something: it moves the scope's AGC floor, so the picture can be raised or lowered. The default keeps it as it is until you set REF. Not tried on the radio: the scale, and which way it moves.
 
