@@ -1746,6 +1746,27 @@ def test_diag_knob(rig):
     p = rig.run("diag", old)                                     # an image before enc-step: no knob line
     assert p.returncode == 0 and "knob:" not in p.stdout, p.stdout
 
+
+def test_diag_js8(rig):
+    """fix-370: the JS8 slots lost and why; TX's and the slot it was turned on in are no problem, any other is."""
+    at = 0x24003800
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_js8diag" % (at, 4 * 12))
+    diag_mem(rig)
+    w = [0x4A533831, 1, 61, 56, 4, 1, 0, 3, 0, 0, 2, 6100000]
+    for lost, short, line, bad in ((4, 0, "0 dropped, 0 short, 0 with no sample, 0 with no reason; 2 decodes hurried", False),
+                                   (6, 1, "0 dropped, 1 short, 0 with no sample, 1 with no reason; 2 decodes hurried", True)):
+        w[4], w[8] = lost, short
+        rig.mem["words"].update({"0x%08x" % (at + 4 * i): v for i, v in enumerate(w)})
+        p = rig.run("diag", elf)
+        assert p.returncode == 0, p.stdout
+        rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()   # stdout is capped at SUMMARY_MAX
+        assert "js8 Fast: 61 slots, 56 decoded, %d lost, %d in hand; longest slice 6100000 cycles" % (lost, 5 - lost if lost < 5 else 0) in rec, rec
+        assert "js8 lost: 3 by TX, 1 late (one: it was turned on in that slot), " + line in rec, rec
+        assert ("js8 slots lost, not by TX 2" in rec) == bad, rec
+    p = rig.run("diag", diag_rig(rig, "2400219c 00000040 B pmr171_diag"))       # an image before fix-370: no JS8 line
+    assert p.returncode == 0 and "js8 " not in p.stdout, p.stdout
+
+
 def test_diag_txlast(rig):
     """tx-meter: pmr171_txlast, the last key-up's peaks, drive and trips, read with the diag block."""
     txl = 0x24003400
