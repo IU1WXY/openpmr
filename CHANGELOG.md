@@ -21,6 +21,8 @@
 
 ### Digital modes
 
+- JS8 messages show fewer "?". The radio's word list now holds 14,100 words, chosen by how often people use them, and it knows every grid square in JS8Call's list. In my test text, lines with a "?" went from 53.0% to 24.7% and words from 9.6% to 3.6%. The same text also goes out in 920 frames where it took 951. Built and tested on a computer, not yet tried on the radio.
+- A JS8 text with a character JS8 can't send is refused at once, and a message already on the air goes on. Before, that message ended and the new one stopped without being sent. Built and tested on a computer, not yet tried on the radio. <!-- TX -->
 - The sideband you pick for a digital mode is kept over a power-off: RTTY, PSK, plain DIGI, FreeDV, FT8, FT4, JS8, WSPR, Olivia, NavTex, DSC, Feld Hell, SSTV and WeFax come back on the side you last used, USB until you pick one. Plain DIGI and FreeDV now keep a side of their own, apart from RTTY's and PSK's: in either, LSB or USB from the MODE key's list moves it to that side and stays in the mode, and the side it is already on leaves for plain SSB, as in RTTY and PSK. DIGI set by CAT with no side named, and a band change that keeps DIGI, start on DIGI's own side. Built and tested on a computer, not yet tried on the radio.
 
 ## 1.0-beta1-test.11 - 2026-12-15

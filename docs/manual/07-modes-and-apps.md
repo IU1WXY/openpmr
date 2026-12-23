@@ -21,7 +21,7 @@ Press MODE for the Modes list. Picking a mode turns its decoder on and tunes to 
 | RTTY | works in part. The decoder ran when chosen from a client, on an earlier build on 10 Dec 2026. Sending (A-CALL, TEXT) is built. <!-- TX --> |
 | PSK31 | in part. Built; a decode did not show when chosen from a client. Sending (A-CALL, TEXT) is built. <!-- TX --> |
 | FT8, FT4 | built: decoding, free text, directed CQs, compound calls, and the CQ call. Receive decoded real signals on the radio on 10 Dec 2026: FT8 on 40 m (165 decodes) and 80 m (53), FT4 on 40 m (44). That run was receive only; sending these on the radio has not been tried, and no later run is recorded. <!-- TX --> |
-| JS8 | built. Receive decoded a real signal on the radio on 10 Dec 2026: 7 messages on 40 m, receive only. Sending JS8 on the radio has not been tried. Free text keeps its first word. Its word list holds 10,800 words, and a word outside it shows as "?". |
+| JS8 | built. Receive decoded a real signal on the radio on 10 Dec 2026: 7 messages on 40 m, receive only. Sending JS8 on the radio has not been tried. Free text keeps its first word. Its word list holds 14,100 of JS8Call's words, the ones people use most, and every grid square JS8Call's list has. A word outside it shows as "?": in my test text 3.6% of words did, and 24.7% of lines had one. |
 | WSPR | built. |
 | Olivia, Contestia | built: receive on the radio, and sending text from the app, tested on a computer. Not yet seen decoding a real signal on the radio. |
 | Hellschreiber, DSC, SSTV, WeFax | built. The modes list has them. |
