@@ -264,6 +264,10 @@ _Bool        tun_tune_step_known(const tun_layout_t *lay, uint32_t hz);   /* fix
  * there, with tune_dw's). 0, no floor: not measured, another board variant or power range than the one read, or (fix-364)
  * a step that gives more than the user's Watt protection, watt_w. */
 uint8_t      tun_floor_step(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint8_t watt_w, uint32_t hz);
+/* fix-364c: the Watt protection (whole watts) the band's tune step needs when the limit, watt_w, is under what that step
+ * gave (tune_dw); 0: it fits, or no reading there. The figures are one radio's; on another board or range its own watts
+ * are not known, so they stand in there too. */
+uint8_t      tun_tune_needs_w(const tun_layout_t *lay, uint8_t watt_w, uint32_t hz);
 /* The step in use for a kept step set (0 not in steps): raised to the floor, then held to a protection's cap (0 none),
  * which always wins. */
 uint8_t      tun_floor_use(uint8_t floor, uint8_t set, uint8_t cap);

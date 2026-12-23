@@ -137,6 +137,12 @@ uint8_t tun_floor_step(const tun_layout_t *lay, uint8_t variant, uint8_t range, 
            && lay->tune_dw[tun_band(hz)] <= watt_w * 10u ? tun_tune_step(lay, hz) : 0u;
 }
 
+uint8_t tun_tune_needs_w(const tun_layout_t *lay, uint8_t watt_w, uint32_t hz)
+{
+    const uint8_t dw = tun_tune_step_known(lay, hz) ? lay->tune_dw[tun_band(hz)] : 0u;
+    return dw > watt_w * 10u ? (uint8_t)((dw + 9u) / 10u) : 0u;
+}
+
 uint8_t tun_floor_use(uint8_t floor, uint8_t set, uint8_t cap)
 {
     const uint8_t st = set != 0u && set < floor ? floor : set;

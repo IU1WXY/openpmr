@@ -206,6 +206,13 @@ static void test_tune_power(void)
     }
     for (unsigned b = 0; b < TUN_BANDS; b++)
         CHECK((L->tune_step[b] != 0) == (L->tune_dw[b] != 0), "band %u: a step read has its watts", b);
+    /* fix-364c: the limit a tune's step needs, in whole watts up; 0 it fits, or nothing measured there */
+    for (size_t i = 0; i < sizeof lim / sizeof lim[0]; i++)
+        for (unsigned w = 0; w <= 255; w++)
+            CHECK(tun_tune_needs_w(L, (uint8_t)w, lim[i].hz) == (w >= lim[i].least_w ? 0u : lim[i].least_w), "tune at %u Hz, limit %u W: needs %u",
+                  (unsigned)lim[i].hz, w, tun_tune_needs_w(L, (uint8_t)w, lim[i].hz));
+    CHECK(tun_tune_needs_w(L, 1, 24940000u) == 0u && tun_tune_needs_w(L, 1, 15000000u) == 0u && tun_tune_needs_w(NULL, 1, 7100000u) == 0u,
+          "12 m, 15 MHz, no tuner: nothing measured, nothing needed");
     for (unsigned fl = 0; fl <= 30; fl++) for (unsigned set = 0; set <= 30; set++) for (unsigned cap = 0; cap <= 30; cap++) {
         const unsigned got = tun_floor_use((uint8_t)fl, (uint8_t)set, (uint8_t)cap), up = set && set < fl ? fl : set;
         CHECK(got == (cap && up > cap ? cap : up), "use: floor %u set %u cap %u gives %u", fl, set, cap, got);

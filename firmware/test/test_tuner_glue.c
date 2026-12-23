@@ -347,6 +347,54 @@ int main(void)
     CHECK(rn != NULL && !strcmp(rn, "Power 4.2 W: tuner's lowest") && raised_note() == NULL, "watts: the floor's watts, said once");
     watts_on = 0; pmr171_pwr_w = 0; step_now = 0; step_kept = 0; raised_said = 0;
 
+    /* fix-364c (review-364-2, medium 1): the tuner's own tune never keys its step over the user's Watt protection. 40 m's
+     * tune step gave 4.3 W: a limit of 4 refuses it with what it needs, 5 lets it key; Low power and the range don't matter */
+    for (unsigned lp = 0; lp < 2u; lp++) for (unsigned rg = 0; rg < 2u; rg++) {
+        reset(0);
+        pmr171_tuner_on = 1; step_kept = 5; pmr171_watt_w = 4; pmr171_low_power = (uint8_t)lp; pmr171_txcal.range = (uint8_t)rg;
+        tick();
+        const char *k = Pmr171Tuner_Key(1);
+        CHECK(k && !strcmp(k, "Tune needs 5 W: see Watt protection"), "TUNE over the limit: refused at the press, with why");
+        for (unsigned i = 0; i < 300u; i++) tick();
+        CHECK(keyups == 0u && !Pmr171Tuner_Busy(), "TUNE over the limit: no key-up");
+        pmr171_watt_w = 5;
+        k = Pmr171Tuner_Key(1);
+        CHECK(k && !strcmp(k, "Tuning at tune step: TUNE stops"), "TUNE at the limit: starts");
+        for (unsigned i = 0; i < 300u && keyups == 0u; i++) tick();
+        CHECK(keyups == 1u, "TUNE at the limit: keyed");
+        run();
+    }
+    pmr171_low_power = 0; pmr171_txcal.range = 0;
+    /* the limit lowered after the start (a link's set): no key-up over it */
+    reset(0);
+    pmr171_tuner_on = 1; pmr171_watt_w = 20;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    tick();
+    CHECK(Pmr171Tuner_Busy() && keyups == 0u, "started under a limit of 20 W, not keyed yet");
+    pmr171_watt_w = 4;
+    for (unsigned i = 0; i < 300u; i++) tick();
+    CHECK(keyups == 0u && !Pmr171Tuner_Busy(), "the limit lowered before the key-up: the tune stops, no key-up");
+    /* the auto tune: the send goes on, the note comes once after it, and later sends don't ask again */
+    auto_reset(TXSW_BY_LINE);
+    step_kept = 5; raised_said = ~0u;
+    for (unsigned send = 0; send < 4u; send++) {
+        auto_tx(3.0f, 6u);
+        CHECK(ts.txrx_mode == TRX_MODE_TX && !ts.tune && (send == 0u) == (auto_pend != 0), "auto over the limit: the send goes on, asked for once");
+        ts.txrx_mode = TRX_MODE_RX;
+        unsigned said = 0;
+        for (unsigned i = 0; i < 300u; i++) {
+            now_ms += 10u;
+            const char *t = Pmr171Tuner_Tick(now_ms);
+            said += t && !strcmp(t, "Tune needs 5 W: see Watt protection");
+        }
+        CHECK(said == (send == 0u) && keyups == 0u && !Pmr171Tuner_Busy(), "auto over the limit: said once, never keyed");
+    }
+    pmr171_watt_w = 5;   /* raised: the next send at SWR 3 tunes, with no dial move */
+    auto_tx(3.0f, 6u);
+    CHECK(auto_pend && auto_unkey(), "the limit raised: the next send's auto tune starts");
+    pmr171_watt_w = 50; step_kept = 0; raised_said = 0;
+
     /* the tick's TX check (tun_start): on the TX VFO in split, with XIT in receive, with the CW offset */
     reset(1);
     refused("split TUNE: the TX check on the TX VFO");
