@@ -261,7 +261,9 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     const _Bool tune_key = in->swr_tune && !in->tune_other;
     /* tune-fix: plain TUNE at the lowest step, our tuner not tuning. tune-accum-2 (the owner's yes to question 99),
      * fix-329: the hold is the row's swr_tune_hold_ms of keyed time over the threshold in its sliding window,
-     * across TUNE key-ups, so a run of short presses into SWR 3 to 10 trips as one long press does */
+     * across TUNE key-ups, so a run of short presses into SWR 3 to 10 trips as one long press does.
+     * review-n9-a M1: no key gives plain TUNE now (holding TUNE runs the tuner, which sets swr_tune). L2, before one
+     * does again: tx_ms counts only with the TX timer on, so with it off the hold's first budget never ends */
     const _Bool tune_plain = in->tune && in->lowest_step && !in->swr_tune && b && b->swr_tune_hold_ms;
 
     const _Bool swr_ok = in->swr_threshold >= TXPR_SWR_MIN && in->swr_threshold <= TXPR_SWR_MAX;

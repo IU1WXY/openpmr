@@ -75,8 +75,21 @@ static bool body_has(const char *src, const char *from, const char *const *needl
     return true;
 }
 
+/* review-n9-a L3: no way out of the function between its two CalSaveView calls, or the live table stays on the stored values */
+static bool view_closed(const char *src, const char *from)
+{
+    const char *p = strstr(src, from), *end = p ? strstr(p, "\n}\n") : NULL;
+    const char *a = p ? strstr(p, "Pmr171Cat_CalSaveView(true)") : NULL, *b = a ? strstr(a, "Pmr171Cat_CalSaveView(false)") : NULL;
+    if (!a || !b || !end || b > end) return false;
+    for (const char *q = a; q < b; q++)
+        if (!strncmp(q, "return", 6) || !strncmp(q, "goto ", 5)) return false;
+    return true;
+}
+
 int main(void)
 {
+    CHECK(view_closed("f()\n{ Pmr171Cat_CalSaveView(true); x(); Pmr171Cat_CalSaveView(false);\n return go;\n}\n", "f()"));
+    CHECK(!view_closed("f()\n{ Pmr171Cat_CalSaveView(true); if (!go) { return false; } Pmr171Cat_CalSaveView(false);\n}\n", "f()"));
     for (int l = 0; l < 2; l++)
         for (int b = 0; b < BANDS; b++)
             adj[l][b] = store[l][b] = 50;
@@ -149,9 +162,11 @@ int main(void)
                                       "UiConfiguration_WriteConfigEntryData(",
                                       "Pmr171Cat_CalSaveView(false)", "return go;" };
     CHECK(body_has(cfg, "static bool UiConfiguration_WriteConfigEntries(void)", wr, 5));
+    CHECK(view_closed(cfg, "static bool UiConfiguration_WriteConfigEntries(void)"));
     static const char *const hs[] = { "Pmr171Cat_CalSaveView(true)", "uitime_hash(h, (const void*)ConfigEntryInfo",
                                       "Pmr171Cat_CalSaveView(false)" };
     CHECK(body_has(cfg, "uint32_t UiConfiguration_SettingsHash(void)", hs, 3));
+    CHECK(view_closed(cfg, "uint32_t UiConfiguration_SettingsHash(void)"));
     static const char *const off[] = { "UiConfiguration_WriteConfigEntries()" };
     CHECK(body_has(cfg, "uint16_t UiConfiguration_SaveEepromValues(", off, 1));   /* power-off save */
     /* #326: every load and "load defaults" sets pwr_adj through ReadConfigEntryData (its table's two

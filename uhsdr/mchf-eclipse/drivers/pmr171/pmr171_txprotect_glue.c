@@ -266,6 +266,8 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .bat_known = 1,                 // 0 until read: out of range, refused
         .bat_10mv = pwmt.voltage,
         .freq_hz = freq,
+        // review-n9-a L1, before a key gives plain TUNE again: with power in watts, or the tuner's floor, the drive isn't
+        // step 1's though the kept step is 1, and plain TUNE's hold must not apply
         .lowest_step = txpr_lowest_step(ts.power_level, RadioManagement_PowerStepSet() != 0u),   // fix-134-1: step 1 of the steps only (tune's too)
         .vu_uncal = Pmr171Meters_VuUncal() != 0,   // fix-134-1: the pass only while the V/UHF factor is not known
         .tune = ts.tune != 0,           // fix-134-2: plain TUNE: no pass

@@ -636,7 +636,7 @@ float eepromcal_drive_cap(uint8_t model, uint8_t variant, uint8_t band_index)
 }
 
 /* steps-30-fix (L2): the steps by model and variant, first match wins. The PMR-171's A 2 rule (row / 100 x 0.55
- * x step / 25, capped at 0.55) goes on to 30; A 0 and 1 take the row alone and A 3 and up B's columns, which end
+ * x step / 25, capped at 0.55) goes on to 30; A 0 and 1 take the same rule (#313) and A 3 and up B's columns, which end
  * at the stock's 25. The Q900 (model 0): not known, so at the stock top. The TBR-119: its model id is not known
  * (RFP_SU_MODEL_NOT_KNOWN), so no row: the family's, at the stock top. These are reached by the saved model of
  * a radio run at its own risk (rfp_board_steps_model, steps-30-fix-3): its tables are the PMR-171's row, model 6,
