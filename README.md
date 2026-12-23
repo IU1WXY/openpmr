@@ -39,7 +39,8 @@ Each line says its state. "Built" means merged on `master` and tested on a compu
 - Built, channels and tuner: the recalled channel's mode (#98, #108), no channel settings applied while keyed (#260, #277), the channel programmer showing the step in effect (#319), auto tune at SWR 2 only from real readings (#135, #168, #233). <!-- TX -->
 - Built, the apps: the app as a Hamlib rigctld server for WSJT-X, JS8Call and fldigi (#220, #250), the dashboard (#273 to #276, #278 to #280, #282, #285, #292), a notice when new firmware is out (#286), the stock restore (#290, #291), a Windows build (#82).
 - Built, receive: JS8 decoding every slot and the PSK31 meter (#302, #305).
-- Open, transmit: the drive following the step on board variants A 0 and 1 (#313), FM on 10 m following the step (#318), the recommended sideband for each band and mode by default (#239). <!-- TX -->
+- Built, transmit: the drive following the step on board variants A 0 and 1 (#313), the recommended sideband for each band and mode by default, shown on the digital modes' screens (#239). <!-- TX -->
+- Open, transmit: FM on 10 m following the step (#318). <!-- TX -->
 
 None of the open lines is tried on a radio. The pull request numbers are on [GitHub](https://github.com/picocryptfan/openpmr/pulls).
 

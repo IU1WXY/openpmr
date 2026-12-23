@@ -133,7 +133,7 @@ The Power meter scale and PA temp limit rows are not in the design. Power meter 
 | CW on Mode; Digital on Mode | off leaves that mode out of the MODE key's list (Digital: DIGI, RTTY, PSK31 and FreeDV), except the mode in use. A channel stored in that mode still comes back in it, and USB CAT and the app can still set it. AM and FM are always in the list; picking AM, FM or CW, or recalling a channel in one, turns Freq. translation on if it was off | on, on |
 | CW decoder: noise cut, spike cut, 3 Goertzel, tune helper, LED | off, on | on, off, off, on, on |
 
-Sideband is your choice in every mode, digital modes too. USB is the default. The sideband you pick for each digital mode is lost at power-off.
+Sideband is your choice in every mode, digital modes too. Each mode starts on the recommended side for the band, and the side you pick for a digital mode is kept, through power-off too ([chapter 7](07-modes-and-apps.md)).
 
 ### 6 Scan
 
