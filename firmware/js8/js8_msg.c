@@ -430,18 +430,24 @@ static bool grid_word(uint32_t i, char w[5])
 /* ---- the words (js8_tables.h): in byte order, each beside its index in JS8Call's list. Main loop only, as the
  * tables' flash sectors are; a word's text is the caller's, on its stack ---- */
 struct jsc_w { uint32_t p; uint32_t len; char w[JS8_JSC_WMAX + 1]; };   /* the bit after the word, and the word */
+/* the symbol of the code at bit *p, in Huffman table k */
+static inline uint32_t jsc_sym(uint32_t k, uint32_t *p)
+{
+    const uint16_t *lim = js8_jsc_lim[k];
+    const uint32_t v = jsc_win(js8_jsc_blob, *p) >> (32 - JS8_JSC_LMAX);
+    uint32_t n = 1;
+    while (v >= lim[n]) n++;   /* lim[JS8_JSC_LMAX] is past every v: the code is complete */
+    *p += n;
+    return js8_jsc_sym[k][js8_jsc_cum[k][n] - 1u - ((lim[n] - 1u - v) >> (JS8_JSC_LMAX - n))];
+}
 /* the next word of a group, given the one before it; a group's first is whole */
 static void jsc_next(struct jsc_w *t, bool first)
 {
-    uint32_t o = 0, p = t->p;
-    if (!first) { o = jsc_win(js8_jsc_blob, p) >> 28; p += 4; }
+    uint32_t p = t->p, o = first ? 0 : jsc_sym(JS8_JSC_CTX, &p);
     for (;;) {
         JSC_COUNT(codes);
-        const uint32_t win = jsc_win(js8_jsc_blob, p), v = win >> (32 - JS8_JSC_LMAX);
-        uint32_t n = 1;
-        while (v >= js8_jsc_lim[n]) n++;   /* lim[JS8_JSC_LMAX] is past every v: the code is complete */
-        uint32_t c = js8_jsc_sym[js8_jsc_cum[n] - 1u - ((js8_jsc_lim[n] - 1u - v) >> (JS8_JSC_LMAX - n))];
-        p += n;
+        const uint32_t before = o ? (uint32_t)(uint8_t)t->w[o - 1u] - 'A' : 26u;
+        uint32_t c = jsc_sym(js8_jsc_ctx[before < 26u ? before : 26u], &p);
         if (c == 1u) { c = jsc_win(js8_jsc_blob, p) >> 24; p += 8; }
         if (!c || o >= JS8_JSC_WMAX) break;
         t->w[o++] = (char)c;
