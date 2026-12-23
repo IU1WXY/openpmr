@@ -6,8 +6,9 @@ reference; ours runs as the radio runs it, a slice of work every --pass-ms of au
   rx_truth.py REC.wav [REC2.wav ...] --work DIR --boost INCLUDE_DIR [--subs NFTS] [--modem COMMIT ...] [--listen DIR]
   rx_truth.py --synth --work DIR --boost INCLUDE_DIR [--subs N] [--snr=-26,-24,-22,-20,-18] [--doppler 0,1]
 
-A recording is 12 kHz mono 16-bit, named rx-YYYYMMDDTHHMMSS.mmmZ.wav for the UTC of its first sample. Each is also
-played backwards, where no frame can be: what "decodes" there is the false rate. --modem adds our decoder as it was at
+A recording is 12 kHz mono 16-bit, named rx-YYYYMMDDTHHMMSS.mmmZ.wav for the UTC of its first sample. --control also
+plays it backwards, where no frame can be (what "decodes" there is the false rate), and with JS8Call's slots half a
+slot off (stations whose clock no decoder allows for): three times JS8Call's work, which is about real time / 10. --modem adds our decoder as it was at
 a commit (6fb4a25b: image fc-b4r); the working tree's is always run. --listen: the folder of the listener that ran
 beside the recording, for the radio's own counts. Only numbers are printed; the decodes stay in --work, which must be
 outside the repository. Boost is headers only (boost/crc.hpp, multi_index, ccmath)."""
@@ -106,11 +107,11 @@ def recording(a, wav, ref, ours):
     t0, mins = start_ms(wav) + a.late_ms, (os.path.getsize(wav) - 44) / 24000 / 60
     print('\n%s: %.1f minutes' % (os.path.basename(wav), mins))
     truth, back = {}, {}
+    off = {}
     for s in a.subs:
         truth.update(frames([ref, wav, t0, s, 0, 0]))
+    for s in a.subs if a.control else '':
         back.update(frames([ref, wav, t0, s, 0, 1]))
-    off = {}
-    for s in a.subs:                         # half a slot off: stations whose clock no decoder allows for
         off.update(frames([ref, wav, t0, s, PERIOD[s] // 2, 0]))
     seen = {(k[0], k[2], k[3]) for k in truth}
     off = {k: v for k, v in off.items() if (k[0], k[2], k[3]) not in seen}
@@ -120,12 +121,22 @@ def recording(a, wav, ref, ours):
         got, wrong, note = {}, {}, []
         for s in a.subs:
             got.update(frames([exe, wav, t0, s, 0, a.pass_ms], note))
-            wrong.update(frames([exe, wav, t0, s, 1, a.pass_ms]))
+            if a.control:
+                wrong.update(frames([exe, wav, t0, s, 1, a.pass_ms]))
         table.append((name, len(got), by_snr(truth, got)))
         keep[name] = got
-        print('%s: %d frames, %d of JS8Call\'s, %d backwards; %s' % (name, len(got), len(set(got) & set(truth)), len(wrong), '; '.join(note)))
+        both = sorted(got[k][0] - truth[k][0] for k in got if k in truth)
+        print('%s: %d frames, %d of JS8Call\'s, SNR %+d dB from its (middle)%s' % (name, len(got), len(both), both[len(both) // 2] if both else 0,
+              ', %d backwards' % len(wrong) if a.control else ''))
+        print('\n'.join('  %s %s' % x for x in zip(a.subs, note)))
     rows('found, by JS8Call SNR', table)
-    print('JS8Call by submode: %s; backwards (false) %d; only half a slot off %d' % (dict(Counter(k[0] for k in truth)), len(back), len(off)))
+    print('\nby submode and ten minutes')
+    for s in a.subs:
+        for name, d in [('JS8Call', truth)] + [(n, keep[n]) for n, _ in ours]:
+            c = Counter(int((k[1] * PERIOD[s] - t0) // 600000) for k in d if k[0] == s)
+            print('%s %-24s %4d  %s' % (s, name, sum(c.values()), ' '.join('%4d' % c[i] for i in range(int(mins // 10) + 1))))
+    if a.control:
+        print('JS8Call backwards (false): %d; only half a slot off: %d' % (len(back), len(off)))
     dts = sorted(v[1] for v in truth.values())
     if dts:
         print('DT ms: %d %d %d %d %d (lowest, quarter, middle, three quarters, highest)' % tuple(dts[(len(dts) - 1) * q // 4] for q in range(5)))
@@ -161,6 +172,7 @@ def main():
     p.add_argument('--pass-ms', type=float, default=8.0, help='audio between two decode slices; 0: no time limit')
     p.add_argument('--late-ms', type=int, default=0, help="added to the name's start time")
     p.add_argument('--listen')
+    p.add_argument('--control', action='store_true')
     p.add_argument('--synth', action='store_true')
     p.add_argument('--no-ref', action='store_true')
     p.add_argument('--snr', default='-26,-24,-22,-20,-18')

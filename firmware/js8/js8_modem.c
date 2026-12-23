@@ -159,6 +159,7 @@ struct js8 {
     uint32_t srow;        /* its next search row */
     int nc, di;           /* candidates found, the next one tried */
     bool cand_on;         /* candidate di's LDPC under way, split over slices */
+    uint8_t half;         /* its place between the grid's: 1 half a row on, 2 half a bin up, 3 both */
     int bp_it, bp_best;   /* its next pass, the fewest checks failed so far */
     int bp_last, bp_flat; /* the checks its last pass failed; the passes since that last fell */
     uint8_t cw[174];
@@ -366,14 +367,59 @@ static int bp_run(struct js8 *e, int passes)
 
 static uint32_t sym_row(uint32_t t, int sym) { return t + 2u * (uint32_t)sym; }
 
-/* a candidate's soft bits, then its LDPC from the start */
+/* the amplitude of a spectrogram count (0.5 dB): 10^((v - 64) / 40) */
+static inline float amp(int v)
+{
+    static const float hi[16] = { 0.02511886f, 0.06309573f, 0.1584893f, 0.3981072f, 1.0f, 2.511886f, 6.309573f, 15.84893f,
+                                  39.81072f, 100.0f, 251.1886f, 630.9573f, 1584.893f, 3981.072f, 10000.0f, 25118.86f };
+    static const float lo[16] = { 1.0f, 1.059254f, 1.122018f, 1.188502f, 1.258925f, 1.333521f, 1.412538f, 1.496236f,
+                                  1.584893f, 1.678804f, 1.778279f, 1.883649f, 1.995262f, 2.113489f, 2.238721f, 2.371374f };
+    return hi[v >> 4] * lo[v & 15];
+}
+
+/* a candidate's symbol sym at tone k. The grid is half a symbol by half a tone (Slow: a whole one), so a frame can sit
+ * between its places: half's rows and bins are summed, as amplitudes */
+static float tone_amp(const struct js8 *e, const struct cand *c, int sym, int k, unsigned half)
+{
+    const uint32_t r = sym_row(c->t, sym), b = c->b + e->si->fos * (uint32_t)k;
+    float a = amp(wfv(e, r, b));
+    if (half & 1u) a += amp(wfv(e, r + 1u, b));
+    if (half & 2u) a += amp(wfv(e, r, b + 1u));
+    if (half == 3u) a += amp(wfv(e, r + 1u, b + 1u));
+    return a;
+}
+
+/* how far the Costas tones stand above the other seven, in those others' own spread */
+static float contrast(const struct js8 *e, const struct cand *c, unsigned half)
+{
+    const uint8_t (*cs)[7] = js8_costas[e->si->costas];
+    float on = 0.0f, off = 0.0f, off2 = 0.0f;
+    for (int a = 0; a < 3; a++)
+        for (int k = 0; k < 7; k++)
+            for (int q = 0; q < 8; q++) {
+                const float v = tone_amp(e, c, 36 * a + k, q, half);
+                if (q == cs[a][k]) on += v; else { off += v; off2 += v * v; }
+            }
+    on /= 21.0f; off /= 147.0f;
+    const float var = off2 / 147.0f - off * off;
+    return var > 0.0f ? (on - off) / sqrtf(var) : 0.0f;
+}
+
+/* a candidate's place between the grid's, by its Costas tones; its soft bits there; then its LDPC from the start */
 static void cand_llr(struct js8 *e, const struct cand *c)
 {
-    const uint32_t fos = e->si->fos;
+    float best = contrast(e, c, 0);
+    e->half = 0;
+    for (unsigned h = 1; h < 4; h++) {
+        if ((h & 1u) && c->t + 2u * (JS8_NN - 1u) + 1u >= e->nsteps) continue;
+        if ((h & 2u) && c->b + 7u * e->si->fos + 1u >= e->nbins) continue;
+        const float v = contrast(e, c, h);
+        if (v > best) { best = v; e->half = (uint8_t)h; }
+    }
     for (int j = 0; j < 58; j++) {
         int sym = j < 29 ? 7 + j : 43 + (j - 29);
         float p[8];
-        for (int k = 0; k < 8; k++) p[k] = (float)wfv(e, sym_row(c->t, sym), c->b + fos * k) * 0.5f * 0.2302585f;
+        for (int k = 0; k < 8; k++) p[k] = tone_amp(e, c, sym, k, e->half);
 #define MX4(a, b, c_, d) fmaxf(fmaxf(p[a], p[b]), fmaxf(p[c_], p[d]))
         e->llr[3 * j]     = MX4(4, 5, 6, 7) - MX4(0, 1, 2, 3);
         e->llr[3 * j + 1] = MX4(2, 3, 6, 7) - MX4(0, 1, 4, 5);
@@ -416,8 +462,8 @@ static int cand_frame(struct js8 *e, const struct cand *c, struct js8_rx *out)
     double binw = (double)JS8_RATE / e->nfft;
     double snr = sig > noise ? 10.0 * log10((sig - noise) / noise) + 10.0 * log10(1.5 * binw / 2500.0) : -30.0;
     out->snr = (int8_t)(snr < -30 ? -30 : snr > 40 ? 40 : lround(snr));
-    out->hz = (uint16_t)lround((e->bin0 + c->b) * binw);
-    double t0 = ((double)c->t - fos) * e->step / JS8_RATE;
+    out->hz = (uint16_t)lround((e->bin0 + c->b + (e->half & 2u ? 0.5 : 0.0)) * binw);
+    double t0 = ((double)c->t - fos + (e->half & 1u ? 0.5 : 0.0)) * e->step / JS8_RATE;
     out->dt_cs = (int16_t)lround((t0 - e->si->start_ms / 1000.0) * 100.0);
     out->slot = e->ready_slot;
     return 0;

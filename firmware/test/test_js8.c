@@ -545,6 +545,67 @@ static void test_slow_decode(void)
 }
 
 /* 100 ms of TX mid-slot: with js8_cut the slot is dropped at once and counted; the next slot decodes either way */
+/* Frames halfway between the spectrogram's rows and bins (half a symbol by half a tone; Slow a whole tone), the worst
+ * place: found as well as JS8Call finds them (tools/js8/rx_truth.py). And frames among steady carriers, which score as
+ * Costas arrays do but are none: they must not fill the candidate list. */
+static int between_grid(enum js8_sub s, float snr, int slots, int carriers)
+{
+    const struct js8_sub_info *si = js8_sub(s);
+    const uint32_t N = si->period_ms * 12u;
+    const float tone = 12000.0f / si->nsps, binw = tone / si->fos;
+    const float amp = sqrtf(2.0f * powf(10.0f, snr / 10.0f) * 2500.0f / 6000.0f);
+    int got = 0;
+    for (int k = 0; k < slots; k++) {
+        char t[4][13];
+        for (uint32_t i = 0; i < N; i++) slot_buf[i] = gauss();
+        for (int c = 0; c < carriers; c++) {
+            const float w = 6.28318531f * (500.0f + 600.0f * (float)(c % 4) + 450.0f * (float)(c / 4) / (float)(carriers / 4)) / 12000.0f;   /* between the frames */
+            float ph = 0.0f;
+            for (uint32_t i = 0; i < N; i++) { slot_buf[i] += sinf(ph); ph += w; if (ph > 6.28318531f) ph -= 6.28318531f; }
+        }
+        for (int q = 0; q < 4; q++) {
+            rtext(t[q]);
+            struct js8_tx x;
+            /* a row starts every nsps / 2 samples; tone 0 a quarter of a symbol after one, half a bin above a bin */
+            const uint32_t at = (si->start_ms * 12u / (si->nsps / 2u)) * (si->nsps / 2u) + si->nsps / 4u;
+            const float hz = (floorf((400.0f + 600.0f * (float)q) / binw) + 0.5f) * binw;
+            js8_tx_prepare(&x, s, t[q], 0, hz, 12000, 0);
+            static float b[4096];
+            uint32_t o = at, n;
+            while ((n = js8_tx_fill(&x, b, 4096)) > 0) { for (uint32_t i = 0; i < n && o + i < N; i++) slot_buf[o + i] += amp * b[i]; o += n; }
+        }
+        struct arena a;
+        arena_init(&a, mem, sizeof mem);
+        struct js8_cfg c;
+        js8_cfg_default(&c, s);
+        enum arena_rc rc;
+        struct js8 *e = js8_open(&a, &c, &rc);
+        const int64_t t0 = 10 * (int64_t)si->period_ms;
+        for (uint32_t i = 0; i < N; i += 1200) js8_feed(e, slot_buf + i, N - i < 1200 ? N - i : 1200, t0 + i / 12);
+        int n = 0;
+        js8_decode(e);
+        const struct js8_rx *l = js8_list(e, &n);
+        for (int i = 0; i < n; i++) for (int q = 0; q < 4; q++) got += !strcmp(l[i].text, t[q]);
+        js8_close(e);
+    }
+    return got;
+}
+
+static void test_between_grid(void)
+{
+    const uint64_t keep = rs;       /* the tests after this one keep their noise */
+    static const struct { enum js8_sub s; float snr; int slots, carriers, least; } c[] = {
+        { JS8_NORMAL, -18.0f, 10, 0, 34 }, { JS8_FAST, -16.0f, 10, 0, 34 }, { JS8_TURBO, -13.0f, 10, 0, 34 },
+        { JS8_SLOW, -20.0f, 5, 0, 17 }, { JS8_NORMAL, -14.0f, 5, 40, 17 },
+    };
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+        const int got = between_grid(c[i].s, c[i].snr, c[i].slots, c[i].carriers);
+        printf("js8 between the grid %s %.0f dB, %d carriers: %d of %d\n", js8_sub(c[i].s)->name, (double)c[i].snr, c[i].carriers, got, 4 * c[i].slots);
+        CHECK(got >= c[i].least, "between the grid %s: %d", js8_sub(c[i].s)->name, got);
+    }
+    rs = keep;
+}
+
 static void test_cut(void)
 {
     const struct js8_sub_info *si = js8_sub(JS8_NORMAL);
@@ -805,10 +866,12 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--b2b")) { test_back_to_back(); printf("js8 back to back: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--hb")) { test_heartbeat(); printf("js8 heartbeat: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--first")) { test_first_word(); printf("js8 first word: %d checks, %d failed\n", checks, fails); return fails != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--between")) { test_between_grid(); printf("js8: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--table")) { table(); for (int s = 0; s < JS8_NSUB; s++) printf("arena %s: %zu B\n", js8_sub(s)->name, high[s]); return 0; }
     test_code();
     test_modem();
     test_sliced();
+    test_between_grid();
     test_back_to_back();
     test_slow_decode();
     test_cut();
