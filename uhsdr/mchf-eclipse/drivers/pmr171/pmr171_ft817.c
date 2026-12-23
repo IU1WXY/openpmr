@@ -113,6 +113,14 @@ bool Ft817Cat_PttLate(void)
     __set_PRIMASK(primask);
     return Pmr171Cat_PttLate(ft817_tag[i], ft817_at[i], fell, cat_driver.cat_ptt_active) != 0;
 }
+/* fix-376-2: a failed clone-in's rest: 5 s after from_ms are over, by the next byte's arrival. A USB
+ * packet's bytes share theirs, so what is taken next is never the middle of a packet's command: a
+ * program that sends one every 0.3 s or faster would not be in step again */
+bool Ft817Cat_DropOver(uint32_t from_ms)
+{
+    const uint32_t at = CatDriver_InterfaceBufferHasData() ? ft817_at[cat_tail] : HAL_GetTick();
+    return (int32_t)(at - from_ms) >= CLONE_DROP_MAX_MS;
+}
 uint8_t Ft817Cat_KeyPort(void)
 {
     return ft817_key_port;

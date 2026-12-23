@@ -193,8 +193,8 @@ static volatile uint32_t CDC_Rx_HeldMs, CDC_Rx_AskMs;   /* since when; the last 
 #define CDC_RX_AGAIN_MS 1000u
 
 /* fix-376 L3, L4: no packet is asked for at the endpoint, and none is on its way through the
- * interrupt: a request made as the bus woke was lost (the suspend callback stops the PHY clock and
- * nothing in our code starts it again: usbd_conf.c), or ST's core dropped a packet that came with
+ * interrupt: a request made as the bus woke was lost (the PHY clock, stopped by the suspend callback,
+ * runs again from the resume callback: usbd_conf.c), or ST's core dropped a packet that came with
  * the suspend and so never asked for the next. By the endpoint's own enable bit, so a request that
  * stands is never made twice. */
 static int CDC_Rx_Idle(void)

@@ -248,6 +248,10 @@ void HAL_PCD_SuspendCallback(PCD_HandleTypeDef *hpcd)
 void HAL_PCD_ResumeCallback(PCD_HandleTypeDef *hpcd)
 {
   /* USER CODE BEGIN 3 */
+  /* fix-376-2: the suspend callback stopped the PHY clock, and the application starts it again on a
+   * resume (RM0433 Rev 9, 57.14.67, STPPCLK), before anything asks for a packet. Cleared twice is
+   * harmless: the bit is the application's alone, and ST's USB_DevInit clears it when it is clear. */
+  __HAL_PCD_UNGATE_PHYCLOCK(hpcd);
   /* USER CODE END 3 */
   USBD_LL_Resume((USBD_HandleTypeDef*)hpcd->pData);
 }

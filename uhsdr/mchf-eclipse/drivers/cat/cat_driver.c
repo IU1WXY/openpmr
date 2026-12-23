@@ -170,8 +170,12 @@ static void cat_buffer_reset()
  * dropping them lost a PTT off without a word. all: everything old, after a clone-out (a broken
  * clone-in drops the image's rest itself: CLONEIN_DROP).
  */
+#define CLONE_DROP_MAX_MS 5000      // a failed clone-in's rest is dropped this long at most (fix-376-2)
 #ifdef PMR171_CAT
 bool Ft817Cat_PttLate(void);        // pmr171_ft817.c: this PTT on came too late to key (fix-376)
+bool Ft817Cat_DropOver(uint32_t from_ms);   // and: that time is over, by the next byte's arrival
+#else
+#define Ft817Cat_DropOver(from_ms) (HAL_GetTick() - (from_ms) >= CLONE_DROP_MAX_MS)
 #endif
 static void cat_driver_sync_data(bool all)
 {
@@ -932,6 +936,7 @@ static void CatDriver_HandleCloneIn()
     static uint8_t blockWant = 0;
     static uint32_t last_sysclk;
     static uint32_t imageLeft;      // the image's bytes not taken yet
+    static uint32_t dropFrom;       // when it failed (ms)
 
     switch (ft817.clonein_state)
     {
@@ -988,6 +993,7 @@ static void CatDriver_HandleCloneIn()
             {
                 ft817.clonein_state = CLONEIN_DROP;
                 last_sysclk = ts.sysclock;
+                dropFrom = HAL_GetTick();
             }
         }
         else if (last_sysclk <= ts.sysclock)
@@ -995,21 +1001,24 @@ static void CatDriver_HandleCloneIn()
             // timeout
             ft817.clonein_state = CLONEIN_DROP;
             last_sysclk = ts.sysclock;
+            dropFrom = HAL_GetTick();
         }
         break;
     }
     case CLONEIN_DROP:
     {
-        // until nothing came for 0.3 s or the image's length has gone by; clone mode holds, so every
+        // until nothing came for 0.3 s, the image's length has gone by, or 5 s are over (a program that
+        // never stops sending would not be heard again: fix-376-2); clone mode holds, so every
         // USB byte still comes here. Emptied each pass, so the port takes packets between two passes
         // and a held main loop isn't mistaken for a quiet port
         uint8_t c;
-        while (imageLeft > 0 && cat_buffer_remove(&c))
+        bool over = false;
+        while (imageLeft > 0 && !(over = Ft817Cat_DropOver(dropFrom)) && cat_buffer_remove(&c))
         {
             imageLeft--;
             last_sysclk = ts.sysclock;
         }
-        if (imageLeft == 0 || ts.sysclock - last_sysclk >= CAT_DRIVER_TIMEOUT)
+        if (imageLeft == 0 || over || ts.sysclock - last_sysclk >= CAT_DRIVER_TIMEOUT)
         {
             ft817.clonein_state = CLONEIN_DONE;
         }

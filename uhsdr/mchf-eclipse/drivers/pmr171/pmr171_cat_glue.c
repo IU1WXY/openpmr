@@ -121,7 +121,8 @@ static int ft817_put(enum cat_iface port, uint8_t c, uint32_t at_ms)
     return Ft817Cat_AddDataOn(c, (uint8_t)port, at_ms);
 }
 /* fix-376: a PTT on that comes late never keys: over 1 s after its last byte came to the radio, or,
- * on USB, from before the port closed (DTR fell, in CW too) or was configured anew. */
+ * on USB, from before the port closed (DTR fell) or was configured anew. In CW a DTR that falls is the
+ * key going up, no closed port (fix-376-2): there the 1 s alone stops a PTT on from a program gone. */
 #define PTT_LATE_MS 1000u
 static uint32_t rx_at[PMR171_RX_SIZE];                 /* when each byte in rx_buf came (ms) */
 static uint32_t rx_chunk_ms;                           /* main loop: and those being parsed */
@@ -200,7 +201,8 @@ int Pmr171Cat_PttLate(uint8_t port, uint32_t at_ms, int fell, int keyed)
 {
     const uint32_t age = HAL_GetTick() - at_ms;
     /* the fall's time for a command the open protocol's queue handed over after the fall's note */
-    if (age <= PTT_LATE_MS && !(port == CAT_IF_USB && (usb_new || fell || HAL_GetTick() - usb_fall_ms < age)))
+    const bool closed = ts.dmod_mode != DEMOD_CW && (fell || HAL_GetTick() - usb_fall_ms < age);
+    if (age <= PTT_LATE_MS && !(port == CAT_IF_USB && (usb_new || closed)))
         return 0;
     if (!keyed && ts.txrx_mode != TRX_MODE_TX)   /* a refusal's note ends a send under way */
         Pmr171TxRefuse_Note(TXR_PTT_LATE);
@@ -1085,6 +1087,10 @@ uhsdr_bool CatDriver_CloneOutStart(void)
 
 uhsdr_bool CatDriver_CloneInStart(void)
 {
+    /* fix-376-2: a clone-in takes every USB byte, and a PTT off can't be told from an image's (any
+     * value, any order): so none starts while a CAT PTT keys. A link's PTT ends by its keep-alive. */
+    if (cat_ptt_active || Ft817Cat_CatPttActive())
+        return false;
     return Ft817Cat_CloneInStart();
 }
 
