@@ -133,4 +133,4 @@ The owner, 3 Dec 2026: "push daily updates on the github after release until the
 
 ## When
 
-No date until the first key-ups on our build. (A labelled guess of the timing stood here until 8 Dec 2026; removed under the never-guess rule.)
+Power steps 26-30 go into 1.0 only after Aram's harmonics check (the owner, 21 Dec 2026).
