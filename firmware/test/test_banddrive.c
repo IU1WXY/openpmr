@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
-#include "tuner.h"
+uint8_t tun_floor_hold(uint8_t floor, uint8_t top, uint8_t set, uint8_t ask);   /* tuner.h: its txprotect.h clashes with the stubs */
 #include "eepromcal.h"   /* steps-30-fix-5: the real step tops and step in effect */
 
 static int fails;
@@ -124,6 +124,7 @@ static void Pmr171TxProtect_HoldStart(uint8_t asked) { hold_starts++; hold_from 
 static uint8_t RadioManagement_PowerLevelMin(void) { return (uint8_t)(RadioManagement_PowerLevels()->count - 1u); }
 static uint8_t tun_floor;        /* tuner-floor: the tuner's lowest step, 0 none */
 static uint8_t Pmr171Tuner_PowerFloor(void) { return tun_floor; }
+static uint8_t RadioManagement_PowerStepSet(void) { return (uint8_t)(PMR171_POWER_STEPS - ts.power_level); }
 /* pa-derate: the held value is a level (the glue's level_cap: the lowest level allowed, 0 none), not a flag; a hold for
  * a hot PA is the lowest level, a step cap the cap's level (step s is level 25 - s) */
 static uint8_t txpr_cap_level;   /* a step cap's level, 0 none; txpr_held wins */
