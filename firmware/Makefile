@@ -1520,3 +1520,13 @@ build/test_banddrive: test/test_banddrive.c $(RM_SRC) $(UID_SRC) $(EEC) softi2c/
 		| sed -E 's|(ts\.tx_power_factor[[:space:]]*[-+*/]?=[^=][^;]*);|(\1, pf_wrote());|g' > build/bdrv_rm.c   # band-drive-2: each write seen
 	awk '/^void (UiDriver_HandlePowerLevelChange|UiDriver_DisplayBandForFreq|UiAction_ChangePowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(UID_SRC) > build/bdrv_uid.c
 	$(CC) $(CFLAGS) -DPMR171_BOARD -DRM_FN='"$(abspath build/bdrv_rm.c)"' -DUID_FN='"$(abspath build/bdrv_uid.c)"' test/test_banddrive.c $(EEC) softi2c/softi2c.c -o $@
+
+# review-next-image L1: what a note covered, drawn again
+NOTER_SRC = ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uiapps_glue.c
+test: run-note-redraw
+.PHONY: run-note-redraw
+run-note-redraw: build/test_note_redraw
+	./build/test_note_redraw
+build/test_note_redraw: test/test_note_redraw.c test/glue_cut.awk $(NOTER_SRC) | build
+	awk -f test/glue_cut.awk -v re='^void Pmr171UiApps_Redraw[(]' $(NOTER_SRC) > build/note_redraw.c
+	$(CC) $(CFLAGS) -DREDRAW='"$(abspath build/note_redraw.c)"' test/test_note_redraw.c -o $@

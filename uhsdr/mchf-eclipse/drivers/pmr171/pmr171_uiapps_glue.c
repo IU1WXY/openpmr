@@ -2782,7 +2782,17 @@ static void ft8_back(bool apps)
     }
 }
 bool Pmr171UiApps_Up(void) { return up || fu_up || ma_q; }
-void Pmr171UiApps_Redraw(void) { if (up && !fu_up && !ma_q) draw(); }   /* screens-fix: after a note over it */
+/* screens-fix: after a note over it; the update's question and the model's too (review-next-image L1) */
+void Pmr171UiApps_Redraw(void)
+{
+    if (fu_up || ma_q)
+    {
+        if (C() != NULL)
+            banded(0, 240, ma_q ? ma_page_draw : fu_page_draw);
+    }
+    else if (up)
+        draw();
+}
 bool Pmr171UiApps_Linked(void) { return up && !fu_up && !ma_q && s.view == UA_V_LINKED; }   /* encoder-fix: the knob tunes from it */
 
 void Pmr171UiApps_Open(void)
