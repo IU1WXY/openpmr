@@ -88,7 +88,7 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 [ -z "$ar" ] || bad "in the mode arena $(hex $AR_LO)-$(hex $((AR_HI - 1))): ${ar% }"
 # 5. flash sectors 8-9 (bank 2, 0x08100000-0x0813ffff) hold read-only tables (.bank2_ro in the
 # linker script) and main-loop-only code (.bank2_text, BANK2_CODE in firmware/include/bank2.h):
-# no other code there, at least 64 KB free in bank 1 (0x08020000-0x080fffff), and no bank-2 read,
+# no other code there, at least 64 KB free in bank 1 (0x08020000-0x080fffff) and 4 KB in sectors 8-9, and no bank-2 read,
 # no bank-2 function and no store write (Flash_Erase, Flash_Program, the HAL's erase and program)
 # reachable from an interrupt handler (*_Handler, *_IRQHandler, but Reset_Handler, and the HAL's DMA
 # callbacks, *_DMA*Cplt and *_DMA*Error, which the DMA handler calls through pointers: the audio
@@ -109,16 +109,18 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 # without it), a pointer built otherwise (movw and
 # movt into different registers, arithmetic), and a data word not 4-byte aligned.
 CHAN_STORE="chan_write_wire|write_rec|chan_write_record|chan_write_record_ext|chan_set_ext"
-B2_LO=$((0x08100000)) B2_HI=$((0x08140000)) B1_MIN_FREE=65536 end1=$APP_LO b2=0
+B2_LO=$((0x08100000)) B2_HI=$((0x08140000)) B1_MIN_FREE=65536 B2_MIN_FREE=4096 end1=$APP_LO end2=$B2_LO b2=0
 while read -r name size lma; do
   size=$((0x$size)) lma=$((0x$lma)); [ "$size" -eq 0 ] && continue
   if [ "$lma" -lt $B2_LO ]; then [ $((lma + size)) -gt $end1 ] && end1=$((lma + size))
-  elif [ "$lma" -lt $B2_HI ]; then b2=$((b2 + size)); fi
+  elif [ "$lma" -lt $B2_HI ]; then b2=$((b2 + size)); [ $((lma + size)) -gt $end2 ] && end2=$((lma + size)); fi
 done < <($OBJDUMP -h "$elf" | awk '/^ *[0-9]+ / { name = $2; size = $3; lma = $5; next }
                                    /LOAD/ && name != "" { print name, size, lma; name = "" }')
-echo "layout: bank 1 $((end1 - APP_LO)) B used, $((B2_LO - end1)) B free; sectors 8-9 $b2 B"
+echo "layout: bank 1 $((end1 - APP_LO)) B used, $((B2_LO - end1)) B free; sectors 8-9 $b2 B, $((B2_HI - end2)) B free"
 [ $((B2_LO - end1)) -ge $B1_MIN_FREE ] ||
   bad "$((B2_LO - end1)) B free in bank 1 (image ends at $(hex $end1)), under $B1_MIN_FREE"
+[ $((B2_HI - end2)) -ge $B2_MIN_FREE ] ||
+  bad "$((B2_HI - end2)) B free in sectors 8-9 (they end at $(hex $end2)), under $B2_MIN_FREE"
 code=$($OBJDUMP -h "$elf" | awk -v lo=$B2_LO -v hi=$B2_HI '
   function h(s,  i, n, c) { n = 0; s = tolower(s)
     for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) break; n = n * 16 + c - 1 }
