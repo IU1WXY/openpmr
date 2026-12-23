@@ -45,6 +45,17 @@ static void trip_branch(txpr_reason_t tripped)
 
 int main(void)
 {
+    /* #176: "keyed or tuning" hears every source alone, and none */
+    CHECK(!Pmr171TxRefuse_Keyed(), "nothing held");
+    int *const src[] = { &held.cat, &held.link, &held.bt, &held.vox, &held.keyer };
+    for (unsigned i = 0; i < sizeof src / sizeof src[0]; i++) {
+        *src[i] = 1; CHECK(Pmr171TxRefuse_Keyed(), "PTT source %u", i); *src[i] = 0;
+    }
+    ts.txrx_mode = TRX_MODE_TX; CHECK(Pmr171TxRefuse_Keyed(), "TX"); ts.txrx_mode = TRX_MODE_RX;
+    ts.ptt_req = true; CHECK(Pmr171TxRefuse_Keyed(), "a key-up asked"); ts.ptt_req = false;
+    ts.tune = true; CHECK(Pmr171TxRefuse_Keyed(), "TUNE"); ts.tune = false;
+    CHECK(!Pmr171TxRefuse_Keyed(), "all let go");
+
     /* the trips that can fire while keyed (txprotect.c), with the code each must carry (docs/protocol.md) */
     static const struct { txpr_reason_t r; uint8_t code; } trips[] = {
         { TXPR_VSWR_HIGH, 33 }, { TXPR_TOT, 34 }, { TXPR_HIGH_TEMP, 35 }, { TXPR_NO_TEMP, 40 },

@@ -23,9 +23,7 @@ uint32_t HAL_GetTick(void) { return 100000u; }
 void Pmr171Oproto_TxRefusedAll(uint8_t txcheck, int listeners) { (void)txcheck; (void)listeners; }
 
 /* UHSDR's state, as much as the cut text reads */
-enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { DEMOD_CW = 3 };
-static struct { bool ptt_req, tx_stop_req, tune; uint8_t txrx_mode, dmod_mode; float tx_power_factor; } ts;
 static struct { uint32_t tune_new, tune_old; } df;
 
 /* cw_gen.c's sender state and code table, as far as the buffer reader goes: E a dit, T a dah */

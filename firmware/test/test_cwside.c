@@ -38,6 +38,9 @@ static struct {
 } ts;
 static struct { uint8_t sam_sideband; } ads;
 static struct { uint32_t tune_new; } df;
+#ifdef PMR171_BOARD
+static void Pmr171ModeKey_DigiFlip(void) { ts.digi_lsb = !ts.digi_lsb; }   /* pmr171_modekey_glue.c: the flip; the pick it notes is tested in test_modeset_glue */
+#endif
 static struct { uint8_t req[5]; } ft817;
 static uint8_t resp[5];
 static int bc;
