@@ -941,7 +941,11 @@ static BANK2_CODE bool tune_up(void)
 
 static BANK2_CODE void diag_env(dl_env_t *e, bool usb)
 {
+#ifndef PMR171_RX_ONLY
     e->keyed = tx_busy() || Pmr171TxSwitch_Keyed();
+#else
+    e->keyed = tx_busy();                   /* the receive image has no TX switch */
+#endif
     e->pending = ts.ptt_req || tune_up();
     e->asking = Pmr171Update_Up() != 0;
     e->usb = usb;
