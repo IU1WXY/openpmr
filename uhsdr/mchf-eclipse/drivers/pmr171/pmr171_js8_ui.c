@@ -282,6 +282,14 @@ void Pmr171Js8Ui_Line(void)
         clip(4, 220, sel_full, col(c->fg), col(c->panel), F11B, W - 8);
         return;
     }
+    const char *ao = Pmr171Js8_AutoStop();
+    if (ao)   /* a trip or a refusal turned the automatic replies off: why, in the hint's place, never over the selected row */
+    {
+        char b[48];
+        snprintf(b, sizeof b, "Auto reply off: %s", ao);
+        (void)text(4, 220, b, col(c->amb), col(c->panel), F11B, 0, W - 8);
+        return;
+    }
 #ifdef PMR171_RX_ONLY
     (void)text(4, 220, "Receive only: no heartbeat or replies", col(c->dim), col(c->panel), F11B, 0, W - 8);
 #else

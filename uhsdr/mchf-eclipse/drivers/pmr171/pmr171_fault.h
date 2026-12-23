@@ -13,6 +13,21 @@ void Pmr171Fault_Reset(void) __attribute__((noreturn));
 uint32_t Pmr171Fault_BootFaults(void);
 /* The boot got through: the count starts over (unless the store was closed). */
 void Pmr171Fault_BootDone(void);
+/* A word kept in the DTCM across a reset (a fault, the stall guard, the watchdog), not across a loss of
+ * its power: what a sender that starts by itself has on the air (pmr171_aprs_glue.c), 0 for nothing.
+ * TxMark reads 0 when the words hold no mark (a cold start). RAM only: no flash, safe while keyed. */
+void Pmr171Fault_TxMarkSet(uint32_t what);
+uint32_t Pmr171Fault_TxMark(void);
+/* Two more marks of the same kind, each in words of its own. "A transmission was running": the TX switch sets
+ * it at every key-up, whatever its source, before the key-up's steps, and clears it once the unkey's have run
+ * (pmr171_txswitch_glue.c). KeyedAtReset: 1 when the words held it before this run's first key-up; the first
+ * KeyedMark or KeyedAtReset reads them, so a key-up before VOX's first tick can't hide it. KeyedAtResetDone:
+ * judged, the words cleared unless keyed now. "VOX is locked until it is turned off" (pmr171_vox_glue.c). */
+void Pmr171Fault_KeyedMark(int on);
+int Pmr171Fault_KeyedAtReset(void);
+void Pmr171Fault_KeyedAtResetDone(void);
+void Pmr171Fault_VoxLockMark(int on);
+int Pmr171Fault_VoxLockAtReset(void);
 /* The IWDG a fault started is stopped by the system reset that follows (device check 5 Dec 2026,
  * tools/swd/iwdg-survive.tcl; an earlier note here said the opposite):
  * WdgBoot, from Pmr171Hb_Start, refreshes it and, with the fault path's mark in the DTCM,

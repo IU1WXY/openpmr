@@ -26,7 +26,7 @@ Press MODE for the Modes list. Picking a mode turns its decoder on and tunes to 
 | Olivia, Contestia | built: receive on the radio, and sending text from the app, tested on a computer. Not yet seen decoding a real signal on the radio. |
 | Hellschreiber, DSC, SSTV, WeFax | built. The modes list has them. |
 | NAVTEX | in part. Built; a decode did not show when chosen from a client. |
-| APRS, KISS TNC (1200 baud) | in part. The APRS tile is receive only. A decode did not show when APRS was chosen from a client on 10 Dec 2026. Mic-E, object, item and weather positions show as "no position". Since test.11 the packet receiver measures each tone's amplitude with its own detector and runs three slicers at once (level, and the lower tone weighted +3 dB and -3 dB, to undo the audio's twist), and a frame the slicers decode twice shows once (pull request #187, tested on a computer only). |
+| APRS, KISS TNC (1200 baud) | in part. The APRS tile is receive only. A decode did not show when APRS was chosen from a client on 10 Dec 2026. Mic-E, object, item and weather positions show as "no position". Since test.11 the packet receiver measures each tone's amplitude with its own detector and runs three slicers at once (level, and the lower tone weighted +3 dB and -3 dB, to undo the audio's twist), and a frame the slicers decode twice shows once (pull request #187, tested on a computer only). KISS TNC stays on over a restart, so a program left running on the computer keys the radio again with its next frame. <!-- TX --> |
 | FreeDV | built. |
 | DMR | later. Groundwork only, tested on a computer; the screen says "TX off: DMR TX not traced yet". |
 | WFM | not a mode. The broadcast FM receiver is the RADIO app. |
@@ -34,6 +34,8 @@ Press MODE for the Modes list. Picking a mode turns its decoder on and tunes to 
 Gap: the sources don't say which of the "built" modes have been seen decoding a real signal on the radio, other than those named. The 10 Dec 2026 run did not cover CW (it heard nothing), RTTY, PSK31 or APRS.
 
 <!-- source: README.md, docs/public/release-notes-test11.md, docs/coverage.md, docs/deferred-features.md, commits fbda15b0, 47f054c6, f8f2b266, 981b0a0a, pull requests #72, #130, #160, #164, #166, #170, #179, #181, #183, #187 -->
+
+A program on the computer can also key the radio by its sound alone, with VOX on and TX audio from USB. Make another device the computer's default sound output first, and give the radio's to your program only, or the computer's own sounds go out on the air too ([how, on Linux and Windows](05-transmitting.md#vox)). VOX did not work in earlier test builds. After the radio starts, or USB comes back, wait for 3 seconds of quiet before the first send: a send begun during that wait is not transmitted. If the program keys the radio by CAT or the RTS line, keep VOX off: the end of its first transmission locks VOX. [Chapter 5](05-transmitting.md#vox) says how to set the level for your computer, what locks VOX and how to open it. Built, tested on a computer, not yet on a radio. <!-- TX -->
 
 ## Station aids
 

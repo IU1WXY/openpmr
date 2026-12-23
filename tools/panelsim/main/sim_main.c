@@ -254,7 +254,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -685,6 +685,7 @@ static void sim_sweep(int live, uint32_t lo, uint32_t hi)   /* a dip 18/35 of th
 }
 extern int sim_fdv;   /* stubs.c: the FreeDV scenes' state */
 extern int sim_js8_tx;   /* scene.c: the js8tx scene's message on the air, 2 for js8auto's automatic reply */
+extern const char *sim_js8_off;   /* scene.c: js8off's reason the automatic replies stopped */
 
 /* the radio's loop with the key map: 10 ms a step, the scope fed as in the main scenes */
 static void steps(int n)
@@ -1418,6 +1419,7 @@ int main(int argc, char** argv)
     if (ft8) { pmr171_ft8_mode = !strncmp(ui, "wspr", 4) ? 7 : strncmp(ui, "js8", 3) ? 1 : 3; }   /* js8, js8tx: JS8 Normal; wspr: WSPR */
     if (ui && !strcmp(ui, "wsprfull")) { sim_wspr_slot = 1; sim_utc_ms -= 120000u; }   /* the older slot first */
     sim_js8_tx = !ui ? 0 : !strcmp(ui, "js8tx") ? 1 : !strcmp(ui, "js8auto") ? 2 : 0;
+    sim_js8_off = ui && !strcmp(ui, "js8off") ? "TX off: SWR too high" : NULL;   /* txr_text(TXR_VSWR_HIGH) */
     const uint32_t freq = lsbtr ? 7108000 : lsb ? 7074000 : fm ? 29600000 : cw ? 7030000 : ft8 ? (pmr171_ft8_mode == 7 ? 10138700 : pmr171_ft8_mode >= 3 ? 14078000 : 14074000) : fdv ? 14236000 : (ui && !strcmp(ui, "vswr2m")) ? 144200000 : 14200000;
     const BandInfo* band = RadioManagement_GetBand(freq);
     const vfo_name_t v = get_active_vfo();

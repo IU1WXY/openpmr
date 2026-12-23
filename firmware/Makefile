@@ -106,6 +106,7 @@ TXPRG_SRC ?= $(dir $(MTRG_SRC))pmr171_txprotect_glue.c
 MTRG_T = $(if $(wildcard $(MTRG_SRC)),build/test_meters_glue)
 # the fork's VOX glue (uhsdr/, gitignored), built as is and with -DPMR171_RX_ONLY: skipped when it isn't there
 VOXG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_vox_glue.c
+USBA_SRC ?= ../uhsdr/mchf-eclipse/drivers/usb/app/usbd_audio_if.c
 VOXG_T = $(if $(wildcard $(VOXG_SRC)),build/test_vox_glue build/test_vox_glue_rx)
 # the fork's tuner glue, built with its relay writes on (PMR171_TUNER_RELAYS): skipped when it isn't there
 TUNG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.c
@@ -118,7 +119,7 @@ LMSNR_SRC ?= $(dir $(NB_SRC))pmr171_lmsnr.c
 # the fork's APRS send glue, built as is and with -DPMR171_RX_ONLY: skipped when it isn't there
 APRSG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_aprs_glue.c
 APRSG_T = $(if $(wildcard $(APRSG_SRC)),build/test_aprs_glue build/test_aprs_glue_rx)
-APRSG_LIB = $(BCN) packet/afsk.c $(KPT)
+APRSG_LIB = $(BCN) packet/afsk.c $(KPT) txrefuse/txrefuse.c
 # the fork's FT8 and JS8 send glue, with the link's JS8_SEND case and caps cut from its oproto glue,
 # built as is and with -DPMR171_RX_ONLY (no sign-compare: the radio's flags don't have it): skipped when they aren't there
 FT8G_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_ft8_glue.c
@@ -155,7 +156,7 @@ CHRG_T = $(if $(wildcard $(CHUIG_SRC)),build/test_chanrecall_glue)
 CATPG_T = $(if $(wildcard $(CATG_SRC)),build/test_catptt_glue build/test_ft817mode)
 FT817_SRC ?= $(dir $(CATG_SRC))pmr171_ft817.c
 CATDRV_SRC ?= $(dir $(CATG_SRC))../cat/cat_driver.c
-SENDG_LIB = $(sort $(ARN) sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
+SENDG_LIB = $(sort $(ARN) sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR) txrefuse/txrefuse.c)
 
 # A test binary or object is rebuilt when a header or source it read changes: its compile
 # also writes build/<output>.d (tools/ccdep.sh, the second preprocess-only run, since -MMD
@@ -986,18 +987,22 @@ build/test_txp_glue: test/test_txp_glue.c $(wildcard test/txpglue_stub/*.h) $(TX
 	cp $(TXPG_SRC) build/txpg_src.c
 	$(CC) $(CFLAGS) -Itest/txpglue_stub -I$(dir $(TXPG_SRC)) -DGLUE_SRC='"$(abspath build/txpg_src.c)"' test/test_txp_glue.c $(TXP) $(EXP) $(RFP) $(BRD) -o $@
 
-build/test_vox_glue: test/test_vox_glue.c $(wildcard test/voxglue_stub/*.h) $(VOXG_SRC) $(VOX) $(BPL) | build
+build/test_vox_glue: test/test_vox_glue.c $(wildcard test/voxglue_stub/*.h) $(VOXG_SRC) $(USBA_SRC) $(VOX) $(BPL) $(OPG_SRC) $(OPR) $(dir $(VOXG_SRC))pmr171_uiapps_glue.c | build
 	cp $(VOXG_SRC) build/voxg_src.c
-	$(CC) $(CFLAGS) -Itest/voxglue_stub -I$(dir $(VOXG_SRC)) -DGLUE_SRC='"$(abspath build/voxg_src.c)"' test/test_vox_glue.c $(VOX) $(BPL) -o $@
+	cp $(USBA_SRC) build/voxg_usb.c
+	awk '/^static void vox_stop\(/{p=1} p{print} p&&/^}/{p=0} /^static void on_msg\(/{q=1} q{print} q&&/^    switch/{print "    default: (void)now; break;\n    }\n}"; exit}' $(OPG_SRC) > build/voxg_on.c
+	grep -A1 'if (e == ST_R_VOX ' $(dir $(VOXG_SRC))pmr171_uiapps_glue.c > build/voxg_row.c
+	$(CC) $(CFLAGS) -Itest/voxglue_stub -I$(dir $(VOXG_SRC)) -DGLUE_SRC='"$(abspath build/voxg_src.c)"' -DUSB_SRC='"$(abspath build/voxg_usb.c)"' -DOPON_SRC='"$(abspath build/voxg_on.c)"' -DROW_SRC='"$(abspath build/voxg_row.c)"' test/test_vox_glue.c $(VOX) $(BPL) $(OPR) -o $@
 build/test_lmsnr: test/test_lmsnr.c test/nb_stub/arm_math.h $(LMSNR_SRC) $(dir $(NB_SRC))pmr171_lmsnr.h | build
 	$(CC) $(CFLAGS) -Itest/nb_stub -I$(dir $(NB_SRC)) test/test_lmsnr.c $(LMSNR_SRC) -lm -o $@
 build/test_notch: test/test_notch.c test/nb_stub/arm_math.h $(NOTCH_SRC) $(dir $(NB_SRC))pmr171_notch.h | build
 	$(CC) $(CFLAGS) -Itest/nb_stub -I$(dir $(NB_SRC)) test/test_notch.c $(NOTCH_SRC) -lm -o $@
 build/test_nb: test/test_nb.c test/nb_stub/arm_math.h $(NB_SRC) $(dir $(NB_SRC))pmr171_nb.h | build
 	$(CC) $(CFLAGS) -Itest/nb_stub -I$(dir $(NB_SRC)) test/test_nb.c $(NB_SRC) -lm -o $@
-build/test_vox_glue_rx: test/test_vox_glue.c $(wildcard test/voxglue_stub/*.h) $(VOXG_SRC) $(VOX) $(BPL) | build
+build/test_vox_glue_rx: test/test_vox_glue.c $(wildcard test/voxglue_stub/*.h) $(VOXG_SRC) $(USBA_SRC) $(VOX) $(BPL) | build
 	cp $(VOXG_SRC) build/voxg_src_rx.c
-	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -Itest/voxglue_stub -I$(dir $(VOXG_SRC)) -DGLUE_SRC='"$(abspath build/voxg_src_rx.c)"' test/test_vox_glue.c $(VOX) $(BPL) -o $@
+	cp $(USBA_SRC) build/voxg_usb_rx.c
+	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -Itest/voxglue_stub -I$(dir $(VOXG_SRC)) -DGLUE_SRC='"$(abspath build/voxg_src_rx.c)"' -DUSB_SRC='"$(abspath build/voxg_usb_rx.c)"' test/test_vox_glue.c $(VOX) $(BPL) -o $@
 build/test_aprs_glue: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) | build
 	cp $(APRSG_SRC) build/aprsg_src.c
 	$(CC) $(CFLAGS) -DAPRS_GLUE_HOST -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm

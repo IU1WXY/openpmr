@@ -5,6 +5,10 @@
  * Sending (js8_run): JS8_SEND's messages and, when set, the automatic replies, each key-up through the
  * TX check as FT8's; the TX audio and PTT hold go through the FT8 glue. Each slot's frames go to the links as JS8_LIST,
  * each joined message as JS8_MSG; a TX in a slot drops it (js8_cut), as FT8's fx_cut.
+ * While the automatic replies are on, a trip (any protection or the TX timer), a refused key-up, or a
+ * JS8 send ended by a refusal or TX dropping turns them off, and stops a reply waiting or on the air:
+ * none is sent until the link turns them on again (JS8_SEND action 4), and the JS8 screen's bottom line
+ * says why until then (when it isn't showing the selected row's full text).
  *
  * Licence: GNU GPLv3 */
 #include <stdio.h>
@@ -13,6 +17,12 @@
 #ifndef PMR171_RX_ONLY
 #include "radio_management.h"
 #include "audio_driver.h"
+#include "txrefuse.h"
+#include "pmr171_txprotect_glue.h"   /* the trip count: a trip turns the automatic replies off */
+#include "pmr171_txrefuse_glue.h"    /* the refusal count */
+static uint32_t ar_trip_at, ar_txr_at;     /* the counts at an automatic reply's own key-up; the refusals' then at each check on the air */
+static bool ar_asked;                      /* that key-up asked for TX: a refusal noted then is its own */
+static uint8_t ar_off, ar_why, ar_ref, ar_prev;   /* turned off by a stop: its txr_reason_t, refused; RUN.run at the last check */
 #endif
 #include "arena.h"
 #include "js8.h"
@@ -291,6 +301,7 @@ uint8_t Pmr171Js8_TablePart(uint8_t table, int *at, uint8_t *rows, size_t cap, u
 }
 
 #ifdef PMR171_RX_ONLY
+const char *Pmr171Js8_AutoStop(void) { return NULL; }
 bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char **text, bool *autoreply)
 {
     (void)run; (void)frame; (void)frames; (void)text; (void)autoreply;
@@ -319,15 +330,20 @@ static bool usb_dig(void)
 
 /* TX on, or a key-up waiting, whoever asked: a message started now is built once TX is off (js8_run_start) */
 static bool keyed_now(void) { return ts.txrx_mode == TRX_MODE_TX || ts.ptt_req; }
+static void ar_check(void);
 
 int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, uint16_t n)
 {
+    ar_check();                                 /* first: a stop or a new send would hide a reply's trip or drop */
     if (action == OPROTO_JS8_STOP) { js8_run_stop(&RUN, JS8R_S_LINK); return 0; }
     op_ms = HAL_GetTick();
     if (action == OPROTO_JS8_AUTO) {
         if (value > OPROTO_JS8_AUTO_MAX) return OPE_BAD_VALUE;
         auto_bits = (uint8_t)value;
         auto_port = port;
+        if (value) {   /* the run as it is now: a send that ended before this is no drop */
+            ar_off = 0; ar_prev = RUN.run;
+        }
         st.set.autoreply = auto_bits;
         return 0;
     }
@@ -348,8 +364,33 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
 
 /* a reply js8_station_heard made: only while the setting is on, the link that set it holds control, the operator's
  * watchdog has time left and nothing sends; the same start, TX check and stops as the link's, never queued or retried */
+/* an automatic reply's own key-up tripped (a trip counted since it), or its send refused or dropped: the automatic
+ * replies off. Another source's trip or refusal, the link's own JS8 sends, CAT's idle unkey and a trip while a reply
+ * waits for its slot leave them on (the owner's Q118). A refusal only names the reason, and only the reply's own: noted
+ * since its key-up when that was refused, or in the pass TX dropped, not one of another key-up before it */
+static void ar_check(void)
+{
+    const uint8_t was = ar_prev;
+    ar_prev = RUN.run;
+    if (!auto_bits || !RUN.autoreply || (was < JS8R_KEYING && RUN.run < JS8R_KEYING)) return;
+    if (RUN.run == JS8R_SENDING && ts.txrx_mode == TRX_MODE_TX) ar_txr_at = pmr171_txr_count;   /* TX still on: another's */
+    const bool trip = pmr171_txpr_trip_count != ar_trip_at, ref = ar_asked && pmr171_txr_count != ar_txr_at;
+    const bool drop = RUN.run == JS8R_IDLE && (RUN.stop == JS8R_S_REFUSED || RUN.stop == JS8R_S_ENDED);
+    if (!(trip && RUN.run >= JS8R_KEYING) && !drop) return;   /* a trip after the reply ended isn't its own */
+    ar_why = (uint8_t)(trip ? txr_from_txpr((txpr_reason_t)pmr171_txpr_trip_last) : ref ? (txr_reason_t)pmr171_txr_last : TXR_NONE);
+    ar_ref = !trip && (ref || RUN.stop == JS8R_S_REFUSED);
+    ar_off = 1;
+    auto_bits = 0;
+    st.set.autoreply = 0;
+    if (RUN.run != JS8R_IDLE && RUN.autoreply) {   /* a reply waiting for its slot or on the air stops too */
+        js8_run_stop(&RUN, ar_ref ? JS8R_S_REFUSED : JS8R_S_ENDED);
+        ar_prev = JS8R_IDLE;                        /* its stop is this one, not a drop for the next check */
+    }
+}
+
 static void auto_reply(const char *reply, uint32_t now)
 {
+    ar_check();
     if (!auto_bits || RUN.run != JS8R_IDLE || !usb_dig() || !Pmr171Oproto_InControl(auto_port)
         || now - op_ms >= (uint32_t)pmr171_ft8_wd * 60000u) return;
     char call[12], grid[5];
@@ -381,6 +422,13 @@ uint32_t Pmr171Js8_TxFill(float *out, uint32_t n)
     return got;
 }
 
+const char *Pmr171Js8_AutoStop(void)
+{
+    if (!ar_off) return NULL;
+    const char *t = txr_text((txr_reason_t)ar_why);
+    return t[0] ? t : ar_ref ? "TX refused" : "TX dropped";
+}
+
 bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char **text, bool *autoreply)
 {
     if (RUN.run == JS8R_IDLE || !RUN.n) return false;
@@ -395,6 +443,7 @@ bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char 
 /* as the FT8 glue's send_tick: the key-up asked through the TX check, the samples at the TX path's rate */
 void Pmr171Js8_SendTick(uint32_t now, int64_t off)
 {
+    ar_check();
     if (RUN.run != JS8R_IDLE && (!usb_dig() || RUN.sub != sub || (ts.dmod_mode == DEMOD_LSB) != run_lsb)) js8_run_stop(&RUN, JS8R_S_MODE);
     const uint8_t o = Pmr171Ft8_Others();
     const struct js8_run_in in = {
@@ -407,8 +456,13 @@ void Pmr171Js8_SendTick(uint32_t now, int64_t off)
     case JS8R_KEY:
         tx_done = 0;
         tx_audio = 1;                               /* silence, not the PC's audio, while keyed for a send */
-        if (!RadioManagement_IsTxDisabled()         /* as CAT TX; otherwise no TX shows and js8_run stops, refused */
-                && !Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_JS8))   /* Crypt on: automatic replies too */
+        if (RUN.autoreply) {                        /* a reply's counts start at its own key-up (q118-own-trip) */
+            ar_trip_at = pmr171_txpr_trip_count;
+            ar_txr_at = pmr171_txr_count;
+        }
+        ar_asked = !RadioManagement_IsTxDisabled()  /* as CAT TX; otherwise no TX shows and js8_run stops, refused */
+                && !Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_JS8);   /* Crypt on: automatic replies too */
+        if (ar_asked)
             RadioManagement_Request_TxOn();         /* the TX check again in RadioManagement_SwitchTxRx */
         break;
     case JS8R_AUDIO: {

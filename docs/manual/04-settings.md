@@ -16,7 +16,7 @@ Amber settings are the ones that change what goes out: TX lock, TX range, region
 
 ## The same list in the app
 
-Connect the cable in the app and open Settings, then Read settings. It shows the same groups, names and help texts, from the radio's own list, with the same refusals. Back up saves every setting to a file, and Restore puts it back, including files from older builds.
+Connect the cable in the app and open Settings, then Read settings. It shows the same groups, names and help texts, from the radio's own list, with the same refusals. Back up saves every setting to a file, and Restore puts it back, including files from older builds. Restore changes the TX settings, turns VOX on and lowers the VOX level only with "Set the TX settings too" ticked.
 
 <!-- source: docs/tester-guide.md -->
 
@@ -79,7 +79,7 @@ Most rows here are amber: refused while transmitting. VOX, the TX compressor and
 | Mic gain; line in gain; TX audio from | 2-99; 3-31; mic, line in left, line in right, USB audio, USB I/Q | 15; 12; mic |
 | TX compressor | off, 1-10 | off |
 | TX bass, treble; TX EQ 500 Hz, 1 kHz, 2 kHz | -20 to 5 dB; -20 to 20 dB | 4, 4; 0 |
-| VOX; VOX level | off, on; 0 (off) to 100 % | off; 10 |
+| VOX; VOX level ([how to set it](05-transmitting.md#set-the-vox-level)) | off, on; 0 (off) to 100 % | off; 10 |
 | Mic type | electret, dynamic | electret |
 | TX audio filter | standard, soprano, tenor, bass | standard |
 | SSB TX filter; AM TX filter | off, on | on |

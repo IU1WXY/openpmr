@@ -17,6 +17,15 @@
 #define FAULT_MAGIC 0x464C5431u
 #define FAULT_MAX   99u           /* the count stops here: count_get reads 100 or more as no count */
 
+/* The marks (pmr171_fault.h), three words each: valid with the magic and the complement only. Like the words
+ * above, outside every region of the linker scripts (the keyer's clips end at 0x2001EFFF). */
+#define TXM_WORDS ((volatile uint32_t *)0x2001FF10u)
+#define TXM_MAGIC 0x314D5854u     /* "TXM1" in memory order */
+#define KYM_WORDS ((volatile uint32_t *)0x2001FF20u)
+#define KYM_MAGIC 0x314D594Bu     /* "KYM1": a transmission was running */
+#define VXM_WORDS ((volatile uint32_t *)0x2001FF30u)
+#define VXM_MAGIC 0x314D5856u     /* "VXM1": VOX locked until it is turned off */
+
 static bool boot_done;
 
 #define WDG_MAGIC 0x31474457u      /* "WDG1" in FAULT_WORDS[3]: the fault path started the IWDG */
@@ -65,6 +74,53 @@ static void count_set(uint32_t n)
     FAULT_WORDS[2] = ~n;
     __DSB();
 }
+
+static void mark_set(volatile uint32_t *p, uint32_t magic, uint32_t what)
+{
+    p[1] = what;
+    p[2] = ~what;
+    p[0] = magic;
+    __DSB();
+}
+
+static uint32_t mark_get(volatile uint32_t *p, uint32_t magic)
+{
+    const uint32_t m = guarded_read(&p[0]), w = guarded_read(&p[1]), c = guarded_read(&p[2]);
+    return m == magic && w == ~c ? w : 0u;
+}
+
+void Pmr171Fault_TxMarkSet(uint32_t what) { mark_set(TXM_WORDS, TXM_MAGIC, what); }
+uint32_t Pmr171Fault_TxMark(void) { return mark_get(TXM_WORDS, TXM_MAGIC); }
+
+static bool keyed_seen, keyed_boot, keyed_now;    /* the words read; what they held; keyed in this run */
+
+int Pmr171Fault_KeyedAtReset(void)
+{
+    if (!keyed_seen)
+    {
+        keyed_seen = true;
+        keyed_boot = mark_get(KYM_WORDS, KYM_MAGIC) == 1u;
+    }
+    return keyed_boot;
+}
+
+void Pmr171Fault_KeyedMark(int on)
+{
+    (void)Pmr171Fault_KeyedAtReset();     /* what the reset left, before it is written over */
+    keyed_now = on != 0;
+    mark_set(KYM_WORDS, KYM_MAGIC, keyed_now ? 1u : 0u);
+}
+
+void Pmr171Fault_KeyedAtResetDone(void)
+{
+    if (!keyed_now)
+    {
+        mark_set(KYM_WORDS, KYM_MAGIC, 0u);
+    }
+}
+
+void Pmr171Fault_VoxLockMark(int on) { mark_set(VXM_WORDS, VXM_MAGIC, on ? 1u : 0u); }
+int Pmr171Fault_VoxLockAtReset(void) { return mark_get(VXM_WORDS, VXM_MAGIC) == 1u; }
 
 /* A stacked frame word, or 0xFFFFFFFF when the frame is not in RAM (a bad stack). */
 static uint32_t frame_word(const uint32_t *frame, unsigned i)

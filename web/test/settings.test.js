@@ -138,6 +138,36 @@ test('a version 1 backup finds the table rows its UHSDR items went to (V1)', () 
   assert.deepEqual(missing.map(m => m.item), [0x127]);
 });
 
+test('a restore turns VOX on only with the TX settings (review-353-2 M2)', async () => {
+  const make = (vox, level) => {
+    const st = new S.Settings(), sent = [];
+    const row = (key, label, max, value) =>
+      ({ kind: 1, item: 0x4000 + key, parent: 0xD003, label, tx: false, value: { item: 0x4000 + key, min: 0, max, value, text: String(value) } });
+    st.items = [{ kind: 0, item: 0xD003, parent: 0, label: 'Transmit' }, row(506, 'VOX', 1, vox), row(507, 'VOX level', 100, level)];
+    st.byId = new Map(st.items.map(i => [i.item, i]));
+    st.set = async (session, item, value) => { sent.push([item - 0x4000, value]); };
+    return { st, sent };
+  };
+  const file = (vox, level) => [{ item: 0x4000 + 506, label: 'Transmit / VOX', value: vox, text: '' }, { item: 0x4000 + 507, label: 'Transmit / VOX level', value: level, text: '' }];
+  for (const [had, want, withTx, sets] of [
+    [[0, 10], [1, 10], false, []], [[0, 10], [1, 10], true, [[506, 1]]],   // on: only with the tick
+    [[1, 0], [1, 10], false, []], [[1, 0], [1, 10], true, [[507, 10]]],    // the level up from 0 turns it on too
+    [[1, 10], [0, 10], false, [[506, 0]]], [[1, 10], [1, 0], false, [[507, 0]]],   // off never waits
+    [[1, 10], [1, 20], false, [[507, 20]]]]) {
+    const { st, sent } = make(...had);
+    await st.restore(null, st.plan(file(...want)), withTx);
+    assert.deepEqual(sent, sets, had + ' to ' + want + (withTx ? ', ticked' : ''));
+  }
+  // a version 1 file, by its old label
+  for (const [to, tx] of [[1, true], [49, true], [60, false], [0, false]]) {   // review-353-3 L3: a lower level hears more
+    const c = make(1, 50).st.plan(file(1, to)).changes;
+    assert.deepEqual(c.map(x => [x.value, !!x.tx]), [[to, tx]], 'level 50 to ' + to);
+  }
+  const { st, sent } = make(0, 10), old = [{ item: 0x126, label: 'Base / VOX_EN', value: 1, text: 'ON' }];
+  const r = await st.restore(null, st.plan(old), false);
+  assert.deepEqual([sent, r.skipped], [[], 1]);
+});
+
 test('CW paces by the radio\'s queue, and clear cancels it', async () => {
   const sent = [];
   const q = new Sender(w => { sent.push(w); return true; });

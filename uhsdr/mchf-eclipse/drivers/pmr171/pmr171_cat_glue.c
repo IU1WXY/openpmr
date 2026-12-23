@@ -153,7 +153,7 @@ static void usb_dropped(const uint8_t *buf, uint32_t len)
         if (buf[i] == 0x88) {
             cat_ptt_active = false;
             Ft817Cat_DropPtt();
-            RadioManagement_Request_TxOff();
+            RadioManagement_Request_TxOffCmd();
             return;
         }
 }
@@ -373,7 +373,7 @@ static void glue_set_ptt(bool tx)
         }
     } else {
         cat_ptt_active = false;
-        RadioManagement_Request_TxOff();
+        RadioManagement_Request_TxOffCmd();
     }
 }
 
@@ -1182,7 +1182,7 @@ static void cat_link_gone(enum cat_iface i)
         glue_set_ptt(false);
     if (Ft817Cat_CatPttActive() && ft817_ptt_iface == i) {
         Ft817Cat_DropPtt();                     /* CatDriver_CatEnableTX(false) in cat_driver.c */
-        RadioManagement_Request_TxOff();
+        RadioManagement_Request_TxOffCmd();
     }
 }
 
@@ -1243,7 +1243,7 @@ static void cat_dtr_gone(bool ft817)
     } else if (Ft817Cat_TakeFall(&fall) && Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB
         && !Ft817Cat_KeyRts() && (int32_t)(fall - Ft817Cat_KeyAt()) >= 0) {
         Ft817Cat_DropPtt();                     /* CatDriver_CatEnableTX(false) in cat_driver.c */
-        RadioManagement_Request_TxOff();
+        RadioManagement_Request_TxOffCmd();
     }
 }
 

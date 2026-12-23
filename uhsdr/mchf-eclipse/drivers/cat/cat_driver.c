@@ -57,7 +57,11 @@ static void CatDriver_CatEnableTX(bool enable)
     else
     {
         cat_driver.cat_ptt_active = false;
+#ifdef PMR171_BOARD
+        RadioManagement_Request_TxOffCmd();
+#else
         RadioManagement_Request_TxOff();
+#endif
     }
 }
 

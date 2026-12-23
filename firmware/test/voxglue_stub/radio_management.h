@@ -6,6 +6,7 @@
 #include "uhsdr_board.h"
 typedef struct BandInfo { uint32_t tune; uint32_t size; } BandInfo;
 bool RadioManagement_IsTxDisabled(void);
+static inline bool is_demod_psk(void) { return ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_BPSK; }
 void RadioManagement_Request_TxOn(void);
 void RadioManagement_Request_TxOnVox(void);
 void RadioManagement_Request_TxOff(void);
