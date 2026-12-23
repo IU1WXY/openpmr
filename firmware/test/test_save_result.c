@@ -46,7 +46,7 @@ enum { VFO_A, VFO_B };
 static BandInfo bands[MAX_BANDS] = { { 0 }, { 1 }, { 2 } };
 static struct
 {
-    uint8_t txrx_mode, dmod_mode, configstore_in_use, cat_band_index, ptt_req, powering_down;
+    uint8_t txrx_mode, dmod_mode, configstore_in_use, cat_band_index, ptt_req, powering_down, lcd_blanking_flag;
     const BandInfo *band;
     uint32_t xverter_offset, xverter_offset_tx;
     uint16_t filter_path_mem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX];
@@ -75,12 +75,14 @@ static int Pmr171ModeKey_Now(void) { return 0; }
 /* the store's writes; bad_id[] fail with bad_res[], bad_all fails every one */
 static uint16_t bad_id[2], bad_all;
 static uint16_t bad_res[2] = { HAL_BUSY, HAL_TIMEOUT };
+static unsigned ptt_at;                  /* that try's PTT press */
 static unsigned sr_tries, sr_writes;     /* writes that would change the store; those that landed */
 uint16_t ConfigStorage_WriteVariable(uint16_t addr, uint16_t value)
 {
     uint16_t v;
     if ((Flash_ReadVariable(addr, &v) == 0 && v == value) || pmr171_count_only) return Flash_UpdateVariable(addr, value);
     sr_tries++;
+    if (ptt_at && sr_tries == ptt_at) ts.ptt_req = 1;   /* the PTT interrupt in the middle of a save */
     if (bad_all) return bad_all;
     for (int k = 0; k < 2; k++) if (bad_id[k] == addr) return bad_res[k];
     sr_writes++;
@@ -90,8 +92,30 @@ uint16_t ConfigStorage_WriteVariable(uint16_t addr, uint16_t value)
 #include SR_SAVE_C                       /* ui_configuration.c's save and hash */
 
 static uitime_note_t ui_note;
-static unsigned notes;
-__attribute__((unused)) static void UiDriver_ShowTxProtect(const char *txt) { (void)txt; (void)ui_note; notes++; }
+static unsigned notes, turn_notes;       /* "Settings are not being saved"; the turn-over's own note */
+__attribute__((unused)) static void UiDriver_ShowTxProtect(const char *txt)
+{
+    (void)ui_note;
+    if (strncmp(txt, "Saving settings", 15) == 0) turn_notes++; else notes++;
+}
+/* page-roll: the last key, knob turn or TX; the glue's word on the moment: 0 never now, 1 safe, 2 quiet */
+__attribute__((unused)) static volatile uint32_t ui_input_ms;
+static int moment = 2;
+__attribute__((unused)) static int Pmr171Update_Moment(void) { return moment; }
+static void UiDriver_LightForNote(void) { ts.lcd_blanking_flag = 0; }
+/* radio_management.c's own: a PTT pressed and let go while the main loop stood still */
+enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT };
+static int tx_by;
+static bool ptt_down;
+static unsigned stale_looks;
+static bool Board_PttDahLinePressed(void) { stale_looks++; return ptt_down; }
+#undef __disable_irq
+#undef __enable_irq
+#define __disable_irq() ((void)0)
+#define __enable_irq() ((void)0)
+#define RadioManagement_DropStalePtt() RadioManagement_DropStalePtt(void)
+#include SR_PTT_C
+#undef RadioManagement_DropStalePtt
 #include SR_AUTO_C                       /* ui_driver.c's autosave */
 
 /* ---- the cases ---- */
@@ -240,18 +264,248 @@ static void case_set_back(void)
     sr_run(90000);
     CHECK(Flash_ReadVariable(101, &v) == 0 && v == 1);
 }
-/* no room for the autosave (a page with fewer than 16 free): nothing written, told once after 5 looks; the power-off save works */
+/* page-roll. The store as a radio in use has it: nearly every id written, so a turn-over carries them; then `free` free */
+static bool sr_page_end(uint32_t free)
+{
+    if (!sr_start()) return false;
+    for (uint16_t id = 500; id < 994u; id++) { if (Flash_WriteVariable(id, id) != HAL_OK) return false; model[id] = id; }
+    fill_to(PMR171_SLOTS - free);
+    sr_run(1000);
+    return Pmr171Flash_FreeSlots() == free;
+}
+static uint32_t sr_until_saved(uint16_t want, uint32_t cap_ms)   /* ms until the region is in the store */
+{
+    const uint32_t t0 = now_ms;
+    while (now_ms - t0 < cap_ms && !sr_region_is(want)) sr_run(500);
+    return now_ms - t0;
+}
+/* no room for the autosave: the page turned over 30 s after the last key, one erase, the note once, all there after a cut */
 static void case_no_room(void)
 {
-    CHECK(sr_start());
-    fill_to(PMR171_SLOTS - 10u);
-    sr_run(1000);
-    region = 4;
-    sr_run(200000);
-    CHECK(notes == 0 && sr_writes == 0);
+    CHECK(sr_page_end(10));
+    const long e0 = erases_all();
+    ui_input_ms = now_ms;
+    sr_values(4);
+    sr_run(29000);
+    CHECK(sr_writes == 0 && erases_all() == e0 && turn_notes == 0);
+    const uint32_t ms = 29000u + sr_until_saved(4, 3600000u);
+    printf("    at a page's end: saved %u.%u s after the change\n", (unsigned)(ms / 1000u), (unsigned)(ms % 1000u / 100u));
+    CHECK(ms <= 31000u && erases_all() == e0 + 1 && turn_notes == 1 && notes == 0 && pmr171_autosave[1] == 0);
     sr_run(3600000);
-    CHECK(notes == 1 && sr_writes == 0 && sr_region_is(1) && pmr171_autosave[2] > 50u);
-    CHECK(UiConfiguration_SaveEepromValues() == 0 && sr_region_is(4));
+    CHECK(erases_all() == e0 + 1 && turn_notes == 1 && notes == 0);
+    CHECK(Flash_Init() == HAL_OK && sr_region_is(4));
+    uint16_t v;
+    for (uint16_t id = 500; id < 994u; id++) CHECK(Flash_ReadVariable(id, &v) == 0 && v == (id < 700u ? id : model[id]));
+}
+/* never quiet: a key every 20 s, or a menu open: 10 minutes, then the next moment that is merely safe */
+static void case_never_quiet(void)
+{
+    for (int menu = 0; menu < 2; menu++)
+    {
+        CHECK(sr_page_end(5));
+        const long e0 = erases_all();
+        moment = menu ? 1 : 2;
+        sr_values((uint16_t)(6 + menu));
+        uint32_t t = 0;
+        for (; t < 590000u; t += 20000u) { if (!menu) ui_input_ms = now_ms; sr_run(20000); }
+        CHECK(sr_writes == 0 && erases_all() == e0);
+        moment = 0;                                        /* a tune, a sweep or an update: never */
+        sr_run(1800000);
+        CHECK(sr_writes == 0 && erases_all() == e0 && notes == 0);
+        moment = 1;
+        ts.txrx_mode = TRX_MODE_TX; sr_run(60000); ts.txrx_mode = TRX_MODE_RX;
+        ts.ptt_req = 1; sr_run(5000); ts.ptt_req = 0;
+        CHECK(sr_writes == 0 && erases_all() == e0);
+        sr_run(500);
+        CHECK(sr_region_is((uint16_t)(6 + menu)) && erases_all() == e0 + 1);
+        moment = 2;
+        turn_notes = 0;
+    }
+}
+/* between overs, or an app changing settings: no turn-over within 30 s of TX or of the last change */
+static void case_quiet_restarts(void)
+{
+    CHECK(sr_page_end(5));
+    const long e0 = erases_all();
+    sr_values(4);
+    for (int k = 0; k < 6; k++) { ts.txrx_mode = TRX_MODE_TX; sr_run(20000); ts.txrx_mode = TRX_MODE_RX; sr_run(25000); }
+    CHECK(sr_writes == 0 && erases_all() == e0);
+    for (int k = 0; k < 6; k++) { s_u16++; sr_run(25000); }
+    CHECK(sr_writes == 0 && erases_all() == e0);
+    CHECK(sr_until_saved(4, 60000u) <= 10000u && erases_all() == e0 + 1);
+}
+/* the changes fit in the last slots: saved at the quiet moment with no erase and no note; set back: nothing to do */
+static void case_last_slots(void)
+{
+    CHECK(sr_page_end(10));
+    const long e0 = erases_all();
+    region = 4;
+    CHECK(sr_until_saved(4, 60000u) <= 31000u);
+    CHECK(sr_writes == 1 && erases_all() == e0 && turn_notes == 0 && Pmr171Flash_FreeSlots() == 9u);
+    region = 5; sr_run(12000); region = 4; sr_run(3600000);
+    CHECK(sr_writes == 1 && erases_all() == e0 && turn_notes == 0 && notes == 0);
+}
+/* a key-up asked in the middle: still asked when the save returns, but for a mic PTT already let go */
+static void case_ptt_in_turn(void)
+{
+    static const struct { int by; bool down, asked; } k[] =
+        { { TXSW_BY_LINE, true, true }, { TXSW_BY_LINE, false, false }, { TXSW_BY_CAT, false, true } };
+    for (unsigned i = 0; i < 3u; i++)
+    {
+        CHECK(sr_page_end(5));
+        ts.txrx_mode = TRX_MODE_RX; turn_notes = 0;
+        sr_values((uint16_t)(14u + i));
+        tx_by = k[i].by; ptt_down = k[i].down;
+        ptt_at = sr_tries + 12u;
+        sr_run(31000);
+        CHECK(ts.ptt_req == (k[i].asked ? 1 : 0) && sr_region_is((uint16_t)(14u + i)) && turn_notes == 1);
+    }
+    CHECK(stale_looks == 2);
+}
+/* the supply cut at every step of the autosave's own turn-over: at the next start every value is the old or the new one */
+static void case_cut_in_turn(void)
+{
+    static uint8_t snap[WIN_SIZE], snapprog[NFW];
+    static uint16_t want[437], was[437];
+    static bool in[437];
+    CHECK(sr_page_end(5));
+    memcpy(snap, flash, WIN_SIZE); memcpy(snapprog, programmed, NFW);
+    for (uint16_t id = 0; id < 437u; id++) in[id] = Flash_ReadVariable(id, &was[id]) == 0;
+    long steps = 0, runs = 0;
+    for (int pass = -1; pass <= 6; pass++)                /* -1: whole, for the new values and the count of steps */
+        for (long c = pass < 0 ? 1000000 : 0; pass < 0 || c < steps; c++)
+        {
+            pid_t p = 0;
+            dc_reset(); memcpy(flash, snap, WIN_SIZE); memcpy(programmed, snapprog, NFW);
+            pmr171_tab_page = 0xFF;
+            if (pass >= 0 && c < steps - 3 && (pass > 1 || c % 29 != 0)) continue;   /* test_flash_store cuts every step; the kinds differ only in the erase */
+            if (pass >= 0) { fflush(stdout); p = fork(); } /* the autosave's own state starts fresh each time */
+            if (p > 0)
+            {
+                int st = 0;
+                waitpid(p, &st, 0);
+                if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) printf("    erase kind %d, cut at step %ld of %ld\n", pass, c, steps);
+                CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+                runs++;
+                continue;
+            }
+            sr_values(4);
+            torn = pass < 0 ? 0 : pass;
+            volatile bool lost = false;
+            budget = c;
+            if (setjmp(cut) == 0) sr_run(31000); else lost = true;
+            if (pass < 0)
+            {
+                steps = 1000000 - budget;
+                budget = -1;
+                CHECK(!lost && sr_region_is(4) && steps > 500);
+                for (uint16_t id = 0; id < 437u; id++) if (in[id]) CHECK(Flash_ReadVariable(id, &want[id]) == 0);
+                sr_values(1); sr_run(60000);
+                break;
+            }
+            budget = -1;
+            dc_reset();
+            bool ok = lost && Flash_Init() == HAL_OK;
+            uint16_t v;
+            for (uint16_t id = 0; ok && id < 437u; id++)
+                if (in[id]) ok = Flash_ReadVariable(id, &v) == 0 && (v == was[id] || v == want[id]);
+            for (uint16_t id = 500; ok && id < 994u; id++) ok = Flash_ReadVariable(id, &v) == 0 && v == (id < 700u ? id : model[id]);
+            _exit(ok ? 0 : 1);
+        }
+    printf("    the supply cut in the autosave's turn-over (%ld steps): %ld cuts, every value whole\n", steps, runs);
+}
+/* review-362 M1: told on a dark screen: lit, and told once more at the next key; not again after that, nor once saved */
+static void case_told_in_the_dark(void)
+{
+    for (int fixed = 0; fixed < 2; fixed++)
+    {
+        CHECK(sr_page_end(2000));
+        notes = 0;
+        bad_all = HAL_ERROR;
+        s_u16 = (uint16_t)(200 + fixed);                   /* neither pass's stored value */
+        now_ms += 90000000u;                               /* past the limit's day from the pass before */
+        ts.lcd_blanking_flag = 1;
+        for (unsigned t = 0; t < 600u && notes == 0; t++) sr_run(1000);
+        CHECK(notes == 1 && ts.lcd_blanking_flag == 0);
+        ts.lcd_blanking_flag = 1;                          /* dark again, nobody there */
+        sr_run(3600000);
+        CHECK(notes == 1);
+        if (fixed) { bad_all = 0; now_ms += 90000000u; sr_run(70000); }
+        ts.lcd_blanking_flag = 0; ui_input_ms = now_ms;    /* a key wakes it */
+        sr_run(1000);
+        CHECK(notes == (fixed ? 1u : 2u));
+        ui_input_ms = now_ms + 1u;
+        sr_run(5000);
+        CHECK(notes == (fixed ? 1u : 2u));
+        bad_all = 0; now_ms += 90000000u; sr_run(70000);
+        CHECK(sr_until_saved(1, 1000u) == 0);
+    }
+}
+/* the store fails as the page is turned: the same limit as any failed save */
+static void case_turn_fails(void)
+{
+    CHECK(sr_page_end(5));
+    sr_values(4);
+    bad_all = HAL_ERROR;
+    for (unsigned d = 0; d < 30u; d++) sr_run(86400000u);
+    printf("    a store that fails at the turn-over, 30 days: %u tries, told %u times\n", (unsigned)pmr171_autosave[1], notes);
+    CHECK(pmr171_autosave[1] >= 5u && pmr171_autosave[1] <= 5u + 30u && notes == 1);
+    bad_all = 0;
+    sr_run(86400000u + 700000u);
+    CHECK(sr_region_is(4));
+}
+/* how long until a change is safe with room in the page: the manual's figure */
+static void case_safe_after(void)
+{
+    CHECK(sr_page_end(2000));
+    region = 4;
+    const uint32_t ms = sr_until_saved(4, 60000u);
+    printf("    with room in the page: saved %u.%u s after the change\n", (unsigned)(ms / 1000u), (unsigned)(ms % 1000u / 100u));
+    CHECK(ms <= 10500u);
+}
+/* page-roll: a year in a truck: 4 starts a day, each ended by its supply 45 s after the last change, never the power key;
+ * 10 changes a day of the dial (up to 4 values) and a setting. No change is lost; the erases are the page fills. */
+static void case_truck_year(void)
+{
+    CHECK(sr_page_end(2000));
+    const long e0 = erases_all();
+    const unsigned w0 = sr_writes;
+    unsigned lost = 0;
+    for (unsigned d = 0; d < 365u; d++)
+        for (unsigned st = 0; st < 4u; st++)
+        {
+            for (unsigned c = 0; c < (st < 2u ? 3u : 2u); c++)
+            {
+                df.tune_new += 0x10001u; vfo[0].band[1].dial_value = df.tune_new; s_u16++;
+                sr_run(12000);
+            }
+            sr_run(33000);
+            uint16_t v = 0;
+            if (Flash_Init() != HAL_OK || Flash_ReadVariable(101, &v) != 0 || v != s_u16) lost++;
+        }
+    const long e = erases_all() - e0;
+    printf("    a truck's year: %u values written, %ld erases, %u starts with a change lost\n", sr_writes - w0, e, lost);
+    CHECK(lost == 0 && notes == 0 && pmr171_autosave[1] == 0);
+    CHECK(e >= 1 && e <= (long)((sr_writes - w0) / (4094u - 600u - 16u)) + 2);
+}
+/* the radio left on for a year, a setting changed every 10 minutes: never a power-off save */
+static void case_left_on_year(void)
+{
+    CHECK(sr_page_end(2000));
+    const long e0 = erases_all();
+    const unsigned w0 = sr_writes;
+    for (unsigned k = 0; k < 365u * 144u; k++)
+    {
+        df.tune_new += 0x10001u; vfo[0].band[1].dial_value = df.tune_new; s_u16++;
+        sr_run(12000);
+        if (!sr_region_is(region) || autosave_roll.waits) sr_run(33000);   /* a page end: its quiet moment */
+        now_ms += 555000u;
+    }
+    uint16_t v = 0;
+    const long e = erases_all() - e0;
+    printf("    left on for a year, a change every 10 minutes: %u values written, %ld erases (%ld a page of 10,000 rated)\n",
+           sr_writes - w0, e, (e + 1) / 2);
+    CHECK(Flash_ReadVariable(101, &v) == 0 && v == s_u16 && notes == 0 && e / 2 < 1000);
 }
 /* a year with nothing wrong: 40 changes a day and a power-off save each evening; the erases are the page fills, no more */
 static void case_year(void)
@@ -274,7 +528,7 @@ static void case_year(void)
            (unsigned)pmr171_autosave[0], (unsigned)pmr171_autosave[1], (unsigned)pmr171_autosave[2], notes);
     /* a transfer carries the store's live values: under 100 ids here */
     CHECK(e >= 1 && e <= (long)(sr_writes / (4094u - 100u - 16u)) + 1 && pmr171_autosave[1] == 0);
-    CHECK((long)notes <= e);   /* only at a page's end, where the autosave has no room until a power-off save */
+    CHECK(notes == 0);   /* page-roll: at a page's end the autosave turns it over itself */
 }
 
 static const struct { const char *name; void (*fn)(void); } sr_cases[] =
@@ -286,7 +540,17 @@ static const struct { const char *name; void (*fn)(void); } sr_cases[] =
     { "the region set with 986 slots free is saved (23 Dec 2026)", case_region },
     { "a failing store: tries 60 s apart, told once, then one a day until it works", case_retry },
     { "a value set back after a save that half landed is saved", case_set_back },
-    { "no room for the autosave: told once, the power-off save works", case_no_room },
+    { "page-roll: no room: the page turned over 30 s after the last key, one erase", case_no_room },
+    { "page-roll: never quiet: after 10 minutes at the next safe moment, never keyed or in a tune", case_never_quiet },
+    { "page-roll: TX or a change starts the 30 s again", case_quiet_restarts },
+    { "page-roll: changes that fit the last slots need no erase; set back, nothing to do", case_last_slots },
+    { "page-roll: a PTT pressed in the turn-over is still asked after it", case_ptt_in_turn },
+    { "page-roll: the supply cut in the autosave's turn-over", case_cut_in_turn },
+    { "page-roll: a store that fails at the turn-over keeps the limit", case_turn_fails },
+    { "review-362: told on a dark screen: lit, and told again at the next key", case_told_in_the_dark },
+    { "page-roll: a change is safe 10 s later with room in the page", case_safe_after },
+    { "page-roll: a year in a truck, switched off by its supply: nothing lost", case_truck_year },
+    { "page-roll: a year left on: erases against the rated 10,000", case_left_on_year },
     { "a year with nothing wrong: no erase but the page fills", case_year },
 };
 int main(void)
@@ -299,7 +563,7 @@ int main(void)
     {
         fflush(stdout);
         const pid_t pid = fork();
-        if (pid == 0) { alarm(120); sr_cases[i].fn(); fflush(stdout); _exit(fails ? 1 : 0); }
+        if (pid == 0) { alarm(300); sr_cases[i].fn(); fflush(stdout); _exit(fails ? 1 : 0); }
         int st = 0;
         waitpid(pid, &st, 0);
         if (WIFEXITED(st) && WEXITSTATUS(st) == 0) passed++;

@@ -176,20 +176,35 @@ extern volatile uint32_t pmr171_hal_sr2;       /* the HAL's: SR2 as its bank 2 p
 #define PMR171_SR_ERRS (FLASH_SR_WRPERR | FLASH_SR_PGSERR | FLASH_SR_STRBERR | FLASH_SR_INCERR \
                         | FLASH_SR_OPERR | FLASH_SR_RDPERR | FLASH_SR_RDSERR | FLASH_SR_SNECCERR \
                         | FLASH_SR_DBECCERR)
-#define PMR171_WAIT_MAX 0x10000000u            /* polls: seconds, past a sector erase's longest */
+/* review-362 M3: one wait is 3 s at most: a 128 KB erase takes 1.1 s, 2.2 s at the longest, at our 32-bit parallelism
+ * (DS12110 Rev 11, table 43). After a wait that ran out the bank is taken as stuck, and each later wait looks once until
+ * it is seen idle: a power-off's tries and reads together stay far inside the watchdog's 32 s. */
+#define PMR171_WAIT_MS  3000u
+#define PMR171_WAIT_MAX 0x10000000u            /* polls: the cap should the tick stand still */
+#ifndef PMR171_FLASH_TICK
+#define PMR171_FLASH_TICK() HAL_GetTick()
+#endif
+static bool pmr171_bank_stuck;
 
 static bool pmr171_tab_stale = true;   /* pf2-fix: set by every program and erase, see pmr171_tab_get */
 static uint8_t pmr171_tab_page = 0xFF;  /* the page the table holds; 0xFF none (pf2-fix-2: set so by every erase) */
 
 static bool pmr171_flash_idle(void)
 {
+    const uint32_t t0 = PMR171_FLASH_TICK();
     for (uint32_t n = 0; n < PMR171_WAIT_MAX; n++)
     {
         if ((PMR171_FLASH_SR2() & PMR171_SR_BUSY) == 0)
         {
+            pmr171_bank_stuck = false;
             return true;
         }
+        if (pmr171_bank_stuck || PMR171_FLASH_TICK() - t0 >= PMR171_WAIT_MS)
+        {
+            break;
+        }
     }
+    pmr171_bank_stuck = true;
     return false;
 }
 
@@ -1122,6 +1137,42 @@ static HAL_StatusTypeDef Flash_Format(void)
     return retval;
 }
 
+/* page-roll: how many variables a page holds, all its slots read (an erase cut short can leave a gap), and the slots
+ * used. Uses the look-up table, which is rebuilt after. */
+static uint32_t pmr171_page_count(uint8_t page, uint32_t* used)
+{
+    uint32_t n = 0;
+    memset(pmr171_tab_has, 0, sizeof pmr171_tab_has);
+    pmr171_tab_scan(page, PMR171_SLOT_FIRST, PMR171_SLOTS);
+    for (uint32_t id = 0; id < PMR171_TAB_N; id++)
+    {
+        n += (pmr171_tab_has[id / 8u] >> (id % 8u)) & 1u;
+    }
+    *used = 0;
+    for (uint32_t slot = PMR171_SLOT_FIRST; slot < PMR171_SLOTS; slot++)
+    {
+        *used += pmr171_fw_blank(pmr171_slot_addr(page, slot)) ? 0u : 1u;
+    }
+    pmr171_tab_page = 0xFF;
+    pmr171_tab_stale = true;
+    return n;
+}
+
+/* page-roll: both pages marked receiving. Only a cut in the old page's erase that took its valid mark and left its first
+ * leaves this: the copy was whole before that erase began. So the copy holds every variable the old page still does,
+ * each once: the page with more variables, or with as many in fewer slots. NO_VALID_PAGE: neither holds any. */
+static uint16_t pmr171_whole_copy(void)
+{
+    uint32_t used0, used1;
+    const uint32_t n0 = pmr171_page_count(PAGE0, &used0);
+    const uint32_t n1 = pmr171_page_count(PAGE1, &used1);
+    if (n0 == 0 && n1 == 0)
+    {
+        return NO_VALID_PAGE;
+    }
+    return n0 > n1 || (n0 == n1 && used0 <= used1) ? PAGE0 : PAGE1;
+}
+
 uint16_t Flash_InitA(void)
 {
     pmr171_tab_page = 0xFF;   /* pf2-fix: rebuilt at the first look-up */
@@ -1133,6 +1184,16 @@ uint16_t Flash_InitA(void)
     pmr171_page_state_t so = best == PAGE0 ? s1 : s0;
     uint16_t retval;
 
+    if (sb == PMR171_PG_RECEIVE && so == PMR171_PG_RECEIVE)
+    {
+        const uint16_t whole = pmr171_whole_copy();
+        if (whole != NO_VALID_PAGE)
+        {
+            best = (uint8_t)whole;             /* the last branch below: the other erased, this one marked valid */
+            other = best == PAGE0 ? PAGE1 : PAGE0;
+            so = PMR171_PG_OTHER;
+        }
+    }
     if (sb < PMR171_PG_RECEIVE || sb == so)
     {
         retval = Flash_Format();        /* blank, stock leftovers, or a pair this store never leaves */
@@ -1224,6 +1285,32 @@ pmr171_autosave_t Pmr171Flash_AutoSave(uint32_t near, uint16_t (*count)(void), u
     return save() == 0 ? PMR171_AUTOSAVE_OK : PMR171_AUTOSAVE_FAILED;
 }
 
+/* page-roll: 1: this save's values don't fit the page's free slots, so writing them turns it over (an erase) */
+int Pmr171Flash_SaveTurns(uint16_t (*count)(void))
+{
+    Pmr171Flash_CountBegin();
+    (void)count();
+    return Pmr171Flash_CountEnd() > Pmr171Flash_FreeSlots();
+}
+
+/* page-roll (review-362 L3): a turn-over that failed at the old page's erase left that page the valid one, perhaps with
+ * part of it gone, and the other a whole copy. It is finished before anything else is written; the copy is never erased
+ * for a new one. *page: the valid page after it. Bank 2 unlocked by the caller. */
+static uint16_t pmr171_finish_left(uint16_t* page)
+{
+    uint16_t retval = HAL_OK;
+    const uint8_t other = *page == PAGE0 ? PAGE1 : PAGE0;
+    if (pmr171_page_state(other) == PMR171_PG_RECEIVE)
+    {
+        retval = pmr171_finish_transfer((uint8_t)*page, other);
+        if (retval == HAL_OK)
+        {
+            *page = other;
+        }
+    }
+    return retval;
+}
+
 uint16_t Flash_UpdateVariable(uint16_t addr, uint16_t value)
 {
     uint16_t DataRead = 0;
@@ -1251,7 +1338,7 @@ uint16_t Flash_WriteVariable(uint16_t addr, uint16_t value)
     uint16_t retval = NO_VALID_PAGE;
 
     pmr171_flash_unlock();
-    if (page != NO_VALID_PAGE)
+    if (page != NO_VALID_PAGE && (retval = pmr171_finish_left(&page)) == HAL_OK)
     {
         retval = pmr171_write_to_page(page, virtAddress, value);
         if (retval == PAGE_FULL)
@@ -1292,7 +1379,7 @@ int Pmr171Flash_KeyGet(uint8_t slot, uint8_t rec[48])
 int Pmr171Flash_KeyPut(uint8_t slot, const uint8_t rec[48])
 {
     static const uint8_t cleared[PMR171_KEY_REC];
-    const uint16_t page = pmr171_valid_page();
+    uint16_t page = pmr171_valid_page();
     uint16_t retval = NO_VALID_PAGE;
     if (slot >= PMR171_KEY_SLOTS)
     {
@@ -1303,7 +1390,7 @@ int Pmr171Flash_KeyPut(uint8_t slot, const uint8_t rec[48])
         rec = cleared;
     }
     pmr171_flash_unlock();
-    if (page != NO_VALID_PAGE)
+    if (page != NO_VALID_PAGE && (retval = pmr171_finish_left(&page)) == HAL_OK)
     {
         retval = pmr171_key_to_page((uint8_t)page, slot, rec);
         if (retval == PAGE_FULL)

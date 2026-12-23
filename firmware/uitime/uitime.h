@@ -131,6 +131,32 @@ static inline _Bool uitime_cap_done(uitime_cap_t *c, uint32_t now_ms, uitime_try
     return 1;
 }
 
+/* page-roll: a save that doesn't fit the settings page turns it over, which holds the main loop for over a second (an
+ * erase). It waits for a quiet moment: no key, knob or TX and no setting changed for UITIME_ROLL_QUIET_MS, and `moment`
+ * UITIME_MOMENT_QUIET. With none in UITIME_ROLL_WAIT_MS it takes the next one that is only safe. Never at
+ * UITIME_MOMENT_NEVER (keyed or asked to be, a tune, a sweep, an update). */
+#define UITIME_ROLL_QUIET_MS 30000u
+#define UITIME_ROLL_WAIT_MS  600000u
+enum { UITIME_MOMENT_NEVER = 0, UITIME_MOMENT_SAFE = 1, UITIME_MOMENT_QUIET = 2 };
+typedef struct { uint32_t since_ms, hash, hash_ms; _Bool waits; } uitime_roll_t;
+
+static inline void uitime_roll_want(uitime_roll_t *r, uint32_t now_ms)   /* the save found no room */
+{
+    if (!r->waits) { r->waits = 1; r->since_ms = now_ms; }
+}
+
+/* 1: save now, page turned over if need be; then clear waits. input_ms: the last key, knob turn or TX. unsaved 0: the
+ * settings are as stored again, nothing to wait for. Called at every look, so it sees each change. */
+static inline _Bool uitime_roll_due(uitime_roll_t *r, uint32_t now_ms, uint32_t hash, _Bool unsaved, uint32_t input_ms, int moment)
+{
+    if (hash != r->hash) { r->hash = hash; r->hash_ms = now_ms; }
+    if (!unsaved) r->waits = 0;
+    if (!r->waits || moment <= UITIME_MOMENT_NEVER) return 0;
+    if ((uint32_t)(now_ms - r->since_ms) >= UITIME_ROLL_WAIT_MS) return 1;
+    return moment >= UITIME_MOMENT_QUIET && (uint32_t)(now_ms - input_ms) >= UITIME_ROLL_QUIET_MS
+        && (uint32_t)(now_ms - r->hash_ms) >= UITIME_ROLL_QUIET_MS;
+}
+
 /* parity-fix-2: the knob's speed for UHSDR's dynamic tune, from the SysTick ms instead of the
  * audio interrupt it assumed ran at 4000/s (ours runs at 1500/s). 5000 per count per ms: a
  * count every delta_ms ms at 2 counts a detent, so the thresholds 80, 160 and 300 fall at 8, 16

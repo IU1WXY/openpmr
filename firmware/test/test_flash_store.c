@@ -17,6 +17,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include "flash_hal_stub.h"
+static uint32_t fl_ms;                          /* review-362 M3: the flash's own clock: 1 ms a tick look */
+uint32_t stub_tick(void) { return fl_ms++; }
 #include FLASH_SRC
 
 #define WIN_BASE   0x08140000u                 /* sector 10 */
@@ -213,8 +215,10 @@ uint32_t stub_cr2_read(void)
     if (v & FLASH_CR_PG) pg_seen = true;
     return v;
 }
+static bool bank_stuck;
 uint32_t stub_sr2_read(void)
 {
+    if (bank_stuck) return stub_flash_regs.SR2 | FLASH_SR_BSY;
     uint32_t v = stub_flash_regs.SR2;
     run_end();
     return v;
@@ -226,6 +230,7 @@ static void run_start(int kind, uint8_t* dst, const uint8_t* src)
     if (src) memcpy(run_buf, src, sizeof run_buf);
     stub_flash_regs.SR2 |= FLASH_SR_QW | FLASH_SR_BSY;
 }
+static long erase_err_at = -1;
 static bool run_busy(void)
 {
     if (!run_kind) return false;
@@ -280,10 +285,30 @@ HAL_StatusTypeDef HAL_FLASHEx_Erase(FLASH_EraseInitTypeDef* e, uint32_t* sectorE
     bad_erased(s);
     if (power_goes())
     {
-        if (torn) memset(s + SECT / 2, 0xFF, SECT / 2);   /* the header half survives */
+        /* page-roll: what a cut erase leaves is any part of the sector. 1: the header half survives; 2: only the valid
+         * mark is gone; 3: only the receive mark is left; 4: the header half is gone; 5: only the receive mark is gone;
+         * 6: the valid mark and the upper half are gone, so the newest values with them */
+        switch (torn)
+        {
+        case 1: memset(s + SECT / 2, 0xFF, SECT / 2); break;
+        case 2: memset(s + FW, 0xFF, FW); break;
+        case 3: memset(s + FW, 0xFF, SECT - FW); break;
+        case 4: memset(s, 0xFF, SECT / 2); break;
+        case 5: memset(s, 0xFF, FW); break;
+        case 6: memset(s + FW, 0xFF, FW); memset(s + SECT / 2, 0xFF, SECT / 2); break;
+        default: break;
+        }
+        if (torn) memset(programmed + (sector - 10) * (SECT / FW), 1, SECT / FW);   /* no program before a whole erase */
         longjmp(cut, 1);
     }
     erases[sector]++;
+    if (erase_err_at >= 0 && erase_err_at-- == 0)
+    {
+        memset(s + SECT / 2, 0xFF, SECT / 2);
+        stub_flash_regs.SR2 |= FLASH_SR_OPERR;
+        pFlash.ErrorCode = HAL_FLASH_ERROR_PGS_BANK2;
+        return HAL_ERROR;
+    }
     run_start(2, s, NULL);
     run_sector = sector;
     memset(programmed + (sector - 10) * (SECT / FW), 0, SECT / FW);
@@ -543,6 +568,88 @@ static void power_loss(int tornmode)
     }
     CHECK(steps > NB_OF_VAR);                   /* every step of the transfer was cut once */
     CHECK(refused == 0);
+}
+/* page-roll: a truck's supply. The turn-over cut in its last steps (the copy's end, the old page's erase, the valid mark)
+ * and here and there in the copy, each way an erase can stop; then the next start cut too, at every step of a short
+ * recovery and here and there in a long one; the start after that has every value, the changed one old or new. */
+static void case_power_loss_twice(void)
+{
+    static uint8_t snap[WIN_SIZE], snapprog[NFW], mid[WIN_SIZE], midprog[NFW];
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    for (uint16_t id = 0; id < NB_OF_VAR; id++) put(id, (uint16_t)(id + 100u));
+    for (uint32_t n = 0; n < 4094u - NB_OF_VAR && !fails; n++) put(11, (uint16_t)n);   /* page full */
+    CHECK(!fails && Pmr171Flash_FreeSlots() == 0);
+    memcpy(snap, flash, WIN_SIZE); memcpy(snapprog, programmed, NFW);
+    budget = 1000000;
+    CHECK(Flash_WriteVariable(5, 0x5555) == HAL_OK);
+    const long steps = 1000000 - budget;
+    CHECK(steps > NB_OF_VAR && steps < 5000);
+    long runs = 0;
+    for (int mode = 0; mode <= 6; mode++)
+        for (long c1 = 0; c1 < steps; c1 += c1 < steps - 4 && c1 + 257 < steps - 4 ? 257 : c1 < steps - 4 ? steps - 4 - c1 : 1)
+            for (volatile long c2 = -1, more = 1; more; )   /* -1: the recovery not cut */
+            {
+                dc_reset(); memcpy(flash, snap, WIN_SIZE); memcpy(programmed, snapprog, NFW);
+                budget = c1; torn = mode;
+                if (setjmp(cut) == 0) { Flash_WriteVariable(5, 0x5555); CHECK(!"the first cut came"); }
+                memcpy(mid, flash, WIN_SIZE); memcpy(midprog, programmed, NFW);
+                dc_reset(); memcpy(flash, mid, WIN_SIZE); memcpy(programmed, midprog, NFW);
+                budget = c2;
+                if (setjmp(cut) == 0) { CHECK(Flash_Init() == HAL_OK); if (c2 >= 0) more = 0; }
+                budget = -1;
+                if (more) { dc_reset(); CHECK(Flash_Init() == HAL_OK); }
+                uint16_t v = 0;
+                const bool ok5 = Flash_ReadVariable(5, &v) == 0 && (v == 105u || v == 0x5555);
+                if (!ok5) printf("    erase kind %d, cut at step %ld of %ld, then at %ld of the start: id 5 reads %u\n", mode, c1, steps, c2, (unsigned)v);
+                CHECK(ok5);
+                model[5] = v;
+                read_all();
+                if (fails) { printf("    erase kind %d, cut at step %ld of %ld, then at %ld of the start\n", mode, c1, steps, c2); return; }
+                runs++;
+                c2 += c2 < 6 ? 1 : 211;
+            }
+    printf("    a turn-over of %ld steps: %ld cuts and starts, every value there\n", steps, runs);
+    CHECK(refused == 0);
+}
+/* review-362 M3: a bank stuck busy: one wait of 3 s, then none: a power-off's three saves and all their reads end well
+ * inside the watchdog's 32 s, and the store works again once the bank is idle */
+static void case_bank_stuck(void)
+{
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    for (uint16_t id = 0; id < 700; id++) put(id, id);
+    const uint32_t t0 = fl_ms;
+    bank_stuck = true;
+    unsigned bad = 0;
+    for (int save = 0; save < 3; save++)
+        for (uint16_t id = 0; id < 700; id++) bad += Flash_UpdateVariable(id, (uint16_t)(id + 1u)) != HAL_OK;
+    printf("    a stuck bank: 3 saves of 700 values took %u ms of waits\n", (unsigned)(fl_ms - t0));
+    CHECK(bad == 2100u && fl_ms - t0 < 10000u);
+    bank_stuck = false;
+    put(5, 0x1234);
+    read_all();
+}
+/* review-362 L3: a turn-over whose last erase fails: the old page stays the valid one, here with its newer half gone. The
+ * whole copy is never erased for a new one: the next write finishes the turn-over, or fails again and loses nothing. */
+/* erase_err_at: erases from now until one fails with part of the sector gone */
+static void case_turn_erase_fails(void)
+{
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    for (uint16_t id = 0; id < NB_OF_VAR; id++) put(id, (uint16_t)(id + 100u));
+    for (uint32_t n = 0; n < 4094u - NB_OF_VAR && !fails; n++) put(11, (uint16_t)n);
+    CHECK(!fails && Pmr171Flash_FreeSlots() == 0);
+    erase_err_at = 0;
+    CHECK(Flash_WriteVariable(5, 0x5555) != HAL_OK);
+    model[5] = 0x5555;                         /* it went into the copy */
+    erase_err_at = 0;
+    CHECK(Flash_WriteVariable(6, 0x6666) != HAL_OK);
+    erase_err_at = -1;
+    put(6, 0x6667);
+    read_all();
+    CHECK(Flash_Init() == HAL_OK);
+    read_all();
 }
 static void case_power_loss_before(void) { power_loss(0); }
 static void case_power_loss_torn(void) { power_loss(1); }
@@ -1255,6 +1362,9 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "a full transfer of 1023 ids fits", case_full_transfer },
     { "power loss before each step of a transfer", case_power_loss_before },
     { "power loss in the middle of each step", case_power_loss_torn },
+    { "review-362: a bank stuck busy is waited for once", case_bank_stuck },
+    { "review-362: a turn-over whose erase fails keeps the whole copy", case_turn_erase_fails },
+    { "page-roll: the turn-over cut, each way an erase can stop, and the next start cut too", case_power_loss_twice },
     { "guard refuses sectors 0-9, 14, 15", case_guard },
     { "probe: a double ECC error on the read", case_probe_double_ecc },
     { "probe: a single ECC flag cleared and counted", case_probe_single_ecc },
@@ -1281,7 +1391,7 @@ int main(void)
         {
             /* a case that loops fails by SIGALRM, never hangs make; a power-loss case cuts each of a
              * transfer's 1027 steps, with a boot and two full reads after each */
-            alarm(cases[i].fn == case_power_loss_before || cases[i].fn == case_power_loss_torn || cases[i].fn == case_table_vs_scan ? 600 : 60);
+            alarm(cases[i].fn == case_power_loss_before || cases[i].fn == case_power_loss_torn || cases[i].fn == case_power_loss_twice || cases[i].fn == case_table_vs_scan ? 600 : 60);
             cases[i].fn();
             fflush(stdout);
             _exit(fails ? 1 : 0);

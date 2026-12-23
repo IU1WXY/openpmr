@@ -915,6 +915,22 @@ static void streams_off(void)
     P->gps_once = false;
 }
 
+/* page-roll: the last message that wasn't only a look at the radio's state */
+static uint32_t worked_ms;
+static bool worked;
+uint32_t Pmr171Oproto_WorkedMs(void) { return worked ? HAL_GetTick() - worked_ms : 0xFFFFFFFFu; }
+static void work_note(uint8_t type)
+{
+    switch (type) {
+    case OP_HELLO: case OP_BYE: case OP_PING: case OP_PONG: case OP_ERROR: case OP_STATE_GET: case OP_SUBSCRIBE:
+    case OP_SET_GET: case OP_SET_DESC: case OP_TEXT_STATE_GET: case OP_TUNER_MEM: case OP_TIME_SET:
+        break;
+    default:
+        worked_ms = HAL_GetTick();
+        worked = true;
+    }
+}
+
 static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
 {
     P = ctx;
@@ -925,6 +941,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         return;
     }
     P->work++;
+    work_note(m->type);
     const uint32_t now = l->now_ms;
     switch (m->type) {
     case OP_HELLO: {

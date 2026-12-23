@@ -12,6 +12,18 @@
 #include "pmr171_swrsweep_glue.h"
 #include "pmr171_tuner_glue.h"
 #include "pmr171_eepromcal_glue.h"
+#include "pmr171_uimodes_glue.h"
+#include "pmr171_ft8_glue.h"
+#include "pmr171_vox_glue.h"
+#include "pmr171_keyer_glue.h"
+#include "pmr171_aprs_glue.h"
+#include "pmr171_hop_glue.h"
+#if defined(PMR171_CAT)
+#include "pmr171_chanui_glue.h"
+#include "pmr171_cwtext_glue.h"
+#endif
+#include "cat_driver.h"
+#include "uitime.h"
 #include "meters.h"
 #include "ui_driver.h"
 #include "uikeys.h"
@@ -63,6 +75,31 @@ static void env(fu_env_t *e)
     /* pwmt.voltage is the battery in 10 mV, 0 before the first reading; the warning level is
      * the low-battery setting (meters_low_battery: off unless its bit 7 is set) */
     e->battery_low = pwmt.voltage > 0 && meters_low_battery(pwmt.voltage, ts.low_power_config);
+}
+
+/* page-roll: the autosave turning the settings page over holds the main loop for over a second (an erase). Never while
+ * keyed, with a key-up asked by anything, in a tune, a sweep or an update; only safe with a screen or menu open, a mode
+ * receiving, a scan, a send between its parts, or an app at work in the last 30 s. */
+int Pmr171Update_Moment(void)
+{
+    fu_env_t e;
+    env(&e);
+    if (e.tx || e.tx_pending || ts.tune || su_up || Pmr171Update_Up() || CatDriver_CatPttActive())
+        return UITIME_MOMENT_NEVER;
+#if defined(PMR171_CAT) && !defined(PMR171_RX_ONLY)
+    if (Pmr171Tuner_Busy() || Pmr171SwrSweep_Scan() || Pmr171SwrSweep_CwHeld() || Pmr171Vox_Holding()
+        || Pmr171Keyer_Holding() || Pmr171Ft8_Holding() || Pmr171Aprs_Holding())
+        return UITIME_MOMENT_NEVER;
+    if (Pmr171CwText_Busy() || Pmr171CwBeacon_Running() || Pmr171Keyer_Recording())
+        return UITIME_MOMENT_SAFE;
+#endif
+#if defined(PMR171_CAT)
+    if (Pmr171Oproto_Asking() || Pmr171ChanUi_Scanning() || Pmr171Oproto_WorkedMs() < UITIME_ROLL_QUIET_MS)
+        return UITIME_MOMENT_SAFE;
+#endif
+    if (ts.menu_mode || Pmr171UiApps_Up() || Pmr171UiModes_Up() || Pmr171Ft8_ArenaUsed() || Pmr171Hop_Running())
+        return UITIME_MOMENT_SAFE;
+    return UITIME_MOMENT_QUIET;
 }
 
 static void h_save(void *x) { (void)x; UiDriver_SaveForRestart(); }

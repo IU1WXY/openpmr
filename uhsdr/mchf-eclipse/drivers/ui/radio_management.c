@@ -2445,6 +2445,20 @@ void RadioManagement_Request_TxOff()
     ts.tx_stop_req = true;
 }
 
+#ifdef PMR171_BOARD
+/* page-roll: after the main loop stood still for an erase: a mic PTT pressed and already let go keys nothing (a key-up
+ * the tuner holds is dropped the same way, fix-104-1). One still held stays asked, and is taken at the next pass. */
+void RadioManagement_DropStalePtt()
+{
+    __disable_irq();   // the PTT's interrupt asks: never a new press cleared here
+    if (ts.ptt_req && tx_by == TXSW_BY_LINE && ts.txrx_mode == TRX_MODE_RX && Board_PttDahLinePressed() == false)
+    {
+        ts.ptt_req = false;
+    }
+    __enable_irq();
+}
+#endif
+
 const int32_t ptt_debounce_time = 3; // n*10ms, delay for debouncing manually started TX (using the PTT button / input line)
 
 #define PTT_BREAK_IDLE (-1)

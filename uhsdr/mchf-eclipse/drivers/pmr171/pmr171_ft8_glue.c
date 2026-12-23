@@ -472,6 +472,9 @@ static void push_part(void)
     if (r > 0) { list_i = k; list_pending = k < n; }
 }
 
+/* page-roll: a mode holds the shared RAM (FT8, FT4, JS8, WSPR, Olivia, SSTV, WEFAX, FreeDV): it is receiving or sending */
+int Pmr171Ft8_ArenaUsed(void) { return a_ok && A.owner != ARENA_FREE; }
+
 void Pmr171Ft8_Tick(void)
 {
     const uint32_t now = HAL_GetTick();
