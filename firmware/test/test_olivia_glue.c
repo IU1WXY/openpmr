@@ -275,6 +275,12 @@ int main(void)
     reset(); keyup("HELLO"); ts.tune = true; dropped(__LINE__, 1);                   /* TUNE */
     reset(); keyup("HELLO"); ts.txrx_mode = TRX_MODE_RX; dropped(__LINE__, 1);       /* a protection, the TX timer */
     reset(); keyup("HELLO"); Pmr171Olivia_Close(); dropped(__LINE__, 1);             /* Olivia off (pmr171_ft8_glue.c) */
+    /* ptt-stops-send: the mic's PTT as a stop lets TX go too, on the air and asked for; held text isn't a send */
+    reset(); CHECK(!Pmr171Olivia_Sending()); keyup("HELLO"); CHECK(Pmr171Olivia_Sending());
+    Pmr171Olivia_PttStop(); CHECK(ov_audio == 1u); dropped(__LINE__, 1); CHECK(!Pmr171Olivia_Sending());
+    reset(); CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == 0); CHECK(Pmr171Olivia_Sending()); (void)poll(&m);
+    CHECK(Pmr171Olivia_Sending() && ts.ptt_req); Pmr171Olivia_PttStop(); dropped(__LINE__, 1);
+    reset(); CHECK(Pmr171Olivia_Send(1, 0, U("AB"), 2) == 0); CHECK(!Pmr171Olivia_Sending());
     /* 5: stops before TX is up */
     reset(); CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == 0); (void)poll(&m);
     now_ms += OV_WAIT_MS; dropped(__LINE__, 1);                                      /* TX refused */

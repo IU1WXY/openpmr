@@ -36,6 +36,7 @@ static uint8_t last_phase, last_n, last_left;
 /* acall-2: a slot's text typed on the keypad (t9), opened by the right arrow on the slot; -1 none open */
 static t9_t ed;
 static int8_t ed_slot = -1;
+static volatile uint8_t ptt_stop;        /* the operator's PTT, from its interrupt: the calls end at the next poll */
 static uint16_t ed_seen;
 _Static_assert((int)T9_KNEXT == (int)UA_T9_NEXT && (int)T9_KACCEPT == (int)UA_T9_ACCEPT && (int)T9_KDEL == (int)UA_T9_DEL
                && (int)T9_KMODE == (int)UA_T9_MODE && (int)T9_KPHRASE == (int)UA_T9_PHRASE, "uiapps' A-CALL entry codes are t9's keys");
@@ -247,6 +248,7 @@ int Pmr171Acall_Ui(int code, unsigned row)
             note = "No UTC time yet: GPS has not set the clock";
             return 0;
         }
+        ptt_stop = 0;
         const enum acl_end e = acl_start(&run, &cfg, (unsigned)(code - 0x10), &fl);
         if (e != ACL_E_NONE) return 0;   /* the state line says why */
         at_mode = ts.dmod_mode;
@@ -267,6 +269,8 @@ int Pmr171Acall_Ui(int code, unsigned row)
 }
 
 int Pmr171Acall_Running(void) { return acl_running(&run); }
+_Bool Pmr171Acall_Sending(void) { return acl_running(&run) != 0; }
+void Pmr171Acall_PttStop(void) { ptt_stop = 1; }
 
 int Pmr171Acall_Poll(int on_screen)
 {
@@ -285,8 +289,8 @@ int Pmr171Acall_Poll(int on_screen)
             stop(why == TXR_TOT ? ACL_E_TXTIMER : ACL_E_TRIP);
             note = txr_text(why);
         }
-        else if (dropped) stop(ACL_E_DROP);
-        else if (Board_PttDahLinePressed() || (run.phase == ACL_P_WAIT && tx)) stop(ACL_E_PTT);
+        else if (dropped && !ptt_stop) stop(ACL_E_DROP);
+        else if (ptt_stop || Board_PttDahLinePressed() || (run.phase == ACL_P_WAIT && tx)) stop(ACL_E_PTT);
         else if (ts.dmod_mode != at_mode || ts.digital_mode != at_dig) stop(ACL_E_MODE);
         else if (band_now() != at_band) stop(ACL_E_BAND);
         else {

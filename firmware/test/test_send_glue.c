@@ -80,6 +80,35 @@ static void pass(int ms)
 }
 
 #ifndef PMR171_RX_ONLY
+/* the mic's PTT: held, as the interrupt and the main loop have it (test_pttstop_glue has the pin and the gate) */
+static int mic;
+_Bool Pmr171PttStop_Taken(void) { return mic != 0; }
+static bool until_keyed(int ms);
+static void ptt_stops(const char *what, int (*start)(void), uint8_t (*run)(void))
+{
+    for (int st = 0; st < 4; st++) {                /* on the air, between frames, waiting for a slot, keying */
+        keys = 0; ts.tx_disable = 0; ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX;
+        pass(500);
+        CHECK(start() == 0, "%s %d: taken", what, st);
+        if (st == 0 || st == 1) { CHECK(until_keyed(61000), "%s %d: keyed", what, st); pass(1000); }
+        if (st == 1) {
+            for (int k = 0; k < 20000 && ts.txrx_mode == TRX_MODE_TX; k += 10) pass(10);
+            pass(100);
+        }
+        if (st == 2) pass(20);
+        if (st == 3) for (int k = 0; k < 61000 && !ts.ptt_req; k += 10) { pass(10); }
+        CHECK(run() != 0 && (Pmr171Ft8_Sending() || Pmr171Js8_Sending()), "%s %d: a send in hand", what, st);
+        const int r0 = requests;
+        mic = 1; if (ts.txrx_mode != TRX_MODE_TX) ts.ptt_req = false;       /* the press, as Pmr171PttStop_Press leaves it */
+        pass(20);
+        CHECK(run() == 0 && ts.txrx_mode == TRX_MODE_RX && !ts.ptt_req && !Pmr171Ft8_Holding(), "%s %d: the whole send ended at once", what, st);
+        CHECK(!Pmr171Ft8_Sending() && !Pmr171Js8_Sending(), "%s %d: nothing left to send", what, st);
+        pass(2000);
+        mic = 0;
+        pass(61000);
+        CHECK(requests == r0, "%s %d: no frame after it (%d)", what, st, requests - r0);
+    }
+}
 static bool until_keyed(int ms)
 {
     for (int k = 0; k < ms && ts.txrx_mode != TRX_MODE_TX; k += 10) pass(10);
@@ -87,6 +116,8 @@ static bool until_keyed(int ms)
 }
 static uint8_t ft8_stop(void) { struct oproto_msg m; Pmr171Ft8_TxMsg(&m); return m.u.ft8_tx.stop; }
 static uint8_t ft8_run(void) { struct oproto_msg m; Pmr171Ft8_TxMsg(&m); return m.u.ft8_tx.run; }
+static int js8_long(void) { return js8_send(0, OPROTO_JS8_MSG, 1500, "Q9ABC TESTING THREE FRAMES OF PLAIN TEXT HERE"); }
+static uint8_t js8_running(void) { struct oproto_msg m; Pmr171Js8_TxMsg(&m); return m.u.js8_tx.run; }
 static int ft8_cq(void) { return Pmr171Ft8_Send(0, OPROTO_FT8_CQ, 0, 1500, (const uint8_t *)"", 0); }
 
 static void test_ft8(void)
@@ -448,6 +479,10 @@ int main(void)
     test_js8_replace();
     test_crypt();
     test_lsb();
+    pmr171_ft8_mode = 1; pmr171_ft8_wd = 10; ts.dmod_mode = DEMOD_USB; pass(50);
+    ptt_stops("FT8", ft8_cq, ft8_run);
+    pmr171_ft8_mode = 3; pass(50);
+    ptt_stops("JS8", js8_long, js8_running);
 #endif
     printf("test_send_glue%s: %d checks, %d failed\n",
 #ifdef PMR171_RX_ONLY

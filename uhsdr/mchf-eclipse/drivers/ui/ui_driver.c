@@ -3035,6 +3035,7 @@ void Pmr171Cat_ServiceMid(void);   // pmr171_cat_glue.c (parity-fix-2)
 #include "uhsdr_flash.h"   // Pmr171Flash_FreeSlots (pf2-fix)
 #include "pmr171_keys_glue.h"
 #include "pmr171_tuner_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_sat_glue.h"
 #ifdef PMR171_CAT
 #include "pmr171_oproto_glue.h"
@@ -8389,6 +8390,9 @@ void UiDriver_TaskHandler_MainTasks()
 	Pmr171Ft8_Tick();   // FT8/FT4: the audio ring into the decoder, one bounded slice of a decode a pass
 	Pmr171Gps_Tick();   // GPS: the receive ring into the NMEA parser, the clock from GPS UTC
 	Pmr171Dec_Tick();   // NavTex, DSC, Feld Hell: a bounded slice of the audio ring into the decoder, one DECODE out
+#endif
+#ifdef PMR171_BOARD
+	Pmr171PttStop_Tick(HAL_GetTick());   // after the senders: a PTT press that stopped one counts as let go only once it is
 #endif
 #ifdef PMR171_BOARD
 	// PMR-171: the PTT release timer and the TX protection run on SysTick, every 10 ms,

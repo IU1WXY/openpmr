@@ -21,6 +21,7 @@
 #ifdef PMR171_BOARD
 #include "txprotect.h"
 #include "pmr171_tuner_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_swrsweep_glue.h"
 #endif
 #ifdef PMR171_RX_ONLY
@@ -2464,6 +2465,11 @@ void RadioManagement_HandlePttOnOff()
         if (ts.ptt_req && (Pmr171Tuner_CwHeld() || Pmr171SwrSweep_CwHeld()))
         {
             ts.ptt_req = false;   // the tune's CW carrier mode is set (till its end puts the user's back): refused, never CW at the user's power
+        }
+        // ptt-stops-send: the operator's PTT is stopping a send: the send's own request, or VOX's, keys nothing
+        if (ts.ptt_req && Pmr171PttStop_Drops())
+        {
+            ts.ptt_req = false;
         }
 #endif
         // we are asked to start TX

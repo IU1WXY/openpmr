@@ -346,6 +346,20 @@ int main(void)
     pass(30000);
     CHECK(requests == 1, "no key-up after");
 
+    /* ptt-stops-send: the mic's press as the interrupt gives it (the line reads as up), on the air and in the gap */
+    for (int st = 0; st < 2; st++) {
+        fresh();
+        CHECK(!Pmr171Keyer_Sending(), "nothing sent");
+        Pmr171Keyer_Send(0, 1);
+        pass(st ? 1500 : 400);
+        CHECK(Pmr171Keyer_Sending() && (ts.txrx_mode == TRX_MODE_TX) == (st == 0), "a clip %s", st ? "in the loop's gap" : "on the air");
+        Pmr171Keyer_PttPress();
+        pass(10);
+        CHECK(Pmr171Keyer_Why() == KEYER_WHY_PTT && offs == 1 && ts.txrx_mode == TRX_MODE_RX, "PTT ends it at once: why %u offs %d", Pmr171Keyer_Why(), offs);
+        pass(30000);
+        CHECK(requests == 1 && !Pmr171Keyer_Sending(), "the loop doesn't go on");
+    }
+
     /* any PTT source (Pmr171Ptt_Press): Bluetooth's PTT mid-clip; TX left to it, with the mic */
     fresh();
     Pmr171Keyer_Send(0, 0);
