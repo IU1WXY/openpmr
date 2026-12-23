@@ -8,6 +8,7 @@
 
 void Pmr171PttPin_Init(void);                 /* once the model is loaded; again on a model change */
 _Bool Pmr171PttPin_Held(pttpin_line_t line);   /* false for a line this model doesn't have, or before Init */
+_Bool Pmr171PttPin_Raw(pttpin_line_t line);    /* the pin itself, a press that stopped a send too */
 void Pmr171PttPin_Exti(uint16_t gpio_pin);    /* from HAL_GPIO_EXTI_Callback */
 void Pmr171PttPin_Irq(unsigned first, unsigned last);   /* an EXTI IRQ handler's lines */
 

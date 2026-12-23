@@ -13,6 +13,9 @@ extern struct stub_ts ts;
 extern struct stub_df df;
 uint32_t HAL_GetTick(void);
 bool Board_PttDahLinePressed(void);
+bool is_demod_rtty(void);
+bool is_demod_psk(void);
+bool CwGen_SenderBusy(void);
 bool Board_DitLinePressed(void);
 extern uint32_t stub_primask;        /* 1: interrupts off; the test may hold an interrupt for the next turn-on */
 void stub_set_primask(uint32_t x);

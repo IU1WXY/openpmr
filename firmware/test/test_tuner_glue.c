@@ -52,6 +52,8 @@ bool RadioManagement_Tune(bool on)                  /* SwitchTxRx: keyed on the 
 uint8_t RadioManagement_PowerLevelMin(void) { return 0; }
 uint8_t RadioManagement_PowerStepSet(void) { return 0; }   /* UHSDR levels: a tune at the lowest level, as before */
 bool Board_PttDahLinePressed(void) { return false; }
+static int mic_stop;   /* the PTT press that stopped a send (pmr171_pttstop_glue.c), whose line reads as up */
+_Bool Pmr171PttStop_Taken(void) { return mic_stop != 0; }
 static int dit;   /* Aram's review of #233, point 1: the dit paddle's line */
 bool Board_DitLinePressed(void) { return dit != 0; }
 static int cat_ptt;   /* Aram's review of #233, point 4: CAT's PTT, a hold that can appear mid key-up */
@@ -443,6 +445,17 @@ int main(void)
     CHECK(refusals == 1u && keyups == 0u && end_res_now(NULL, NULL) == TUN_RES_UNKEYED,
           "a key-up refused on and on: asked once");
 
+    /* ptt-stops-send: a tune for a send's key-up; the PTT that stops the send (its line then reads as up) ends the tune */
+    reset(0);
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    run_to_start();
+    CHECK(Pmr171Tuner_Busy(), "a tune runs");
+    mic_stop = 1;
+    for (unsigned i = 0; i < 50u; i++) tick();
+    CHECK(!Pmr171Tuner_Busy() && !ts.tune && !ts.ptt_req && end_res_now(NULL, NULL) == TUN_RES_PTT, "the stopping press ends it, no request left");
+    mic_stop = 0;
     /* Aram's review of #233 (140222183), point 1: TX up for another source (the dit paddle's CW, an FT8, APRS
      * or keyer hold, USB VOX: none of them in .ptt) when the tune would key.  The tune ends as for PTT and never
      * keys: that TX is left as it is, not made the tune's carrier. */
