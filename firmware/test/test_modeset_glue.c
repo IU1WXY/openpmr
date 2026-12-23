@@ -7,6 +7,7 @@
 #include "uikeys.h"
 #include "uimodes.h"
 #include "sbflip.h"
+#include "cat_proto.h"   /* sb-digi: CAT_M_DIGI, a channel record's mode (set_cat_mode) */
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -35,6 +36,7 @@ static struct { struct { uint32_t dial_value; uint16_t decod_mode, digital_mode;
 static struct { uint8_t first_time; } nr_params;
 static uint8_t sb_mem[UK_MODES];
 static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV's start side, not a pick */
+static uint16_t pmr171_sb_keep[UK_SB_KEEP_IDS];   /* sb-poweroff: the picks saved with the settings */
 static uint8_t last_ft = 1, last_js = 3;
 static uint32_t dial_mem[UM_DIAL_ROWS];
 static uint16_t pmr171_dial_keep[UM_DIAL_KEEP_IDS];
@@ -45,6 +47,7 @@ static void set_filter(uint32_t hz) { filter_hz = hz; }
 static void UiDriver_SetDemodMode(uint8_t d) { ts.dmod_mode = d; }
 static void UiDriver_FrequencyUpdateLOandDisplay(bool full) { (void)full; }
 static void Pmr171Ft8_SetMode(uint8_t v) { pmr171_ft8_mode = v; }
+static void Pmr171ChanUi_FreqMoved(uint32_t f, uint32_t t) { (void)f; (void)t; }
 /* UHSDR's side by frequency, which its DIGI enable used under the LSB/USB auto-select: LSB below 10 MHz */
 static uint8_t RadioManagement_SSB_AutoSideBand(uint32_t hz) { return hz < 10000000u ? DEMOD_LSB : DEMOD_USB; }
 static void RadioManagement_SetDemodMode(uint8_t d) { ts.dmod_mode = d; }
@@ -67,6 +70,7 @@ bool RadioManagement_IsApplicableDemodMode(uint32_t demod_mode);
 #include MKG_FN
 #include CHUIG_FN
 #include UID_FN
+#include UKG_FN
 
 static void reset(uint8_t region, uint32_t hz)
 {
@@ -219,6 +223,96 @@ int main(void)
     ts.txrx_mode = TRX_MODE_TX; CHECK(Pmr171ModeKey_Set(UK_MD_SSTV) == 0 && df.tune_new == 14100000u);
     ts.txrx_mode = TRX_MODE_RX; ts.tune = 1; CHECK(Pmr171ModeKey_Set(UK_MD_SSTV) == 0 && df.tune_new == 14100000u);
 
+    /* sb-digi round 2: a band move (band_to) that keeps plain DIGI starts it on DIGI's own pick, not the side the new
+     * band's memory left (RTTY's LSB here, or a stale one), and notes no new pick */
+    reset(UM_RG_ITU2, 7085000u);
+    CHECK(Pmr171ModeKey_Set(UK_MD_RTTY) == 1 && Pmr171ModeKey_Set(UK_MD_LSB) == 1 && ts.digi_lsb == 1);   /* RTTY on LSB */
+    ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = DigitalMode_None; ts.digi_lsb = 0;
+    CHECK(Pmr171ModeKey_Now() == UK_MD_DIGI && sb_mem[UK_MD_DIGI] == 1u);                     /* plain DIGI on USB */
+    {
+        vfo[VFO_A].band[1].dial_value = 14080000u; vfo[VFO_A].band[1].decod_mode = DEMOD_DIGI;
+        vfo[VFO_A].band[1].digital_mode = DigitalMode_RTTY;                                    /* left in RTTY */
+        const uk_modes_t now = { ts.dmod_mode, ts.digital_mode };
+        UiDriver_SelectBandMemory(VFO_A, 1);
+        CHECK(ts.digital_mode == DigitalMode_RTTY && ts.digi_lsb == 1);                        /* RTTY's own LSB */
+        band_modes(uk_move_modes(1, now, (uk_modes_t){ ts.dmod_mode, ts.digital_mode }), true, false);   /* a jump */
+        CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_None && ts.digi_lsb == 0);
+        CHECK(sb_mem[UK_MD_DIGI] == 1u && sb_mem[UK_MD_RTTY] == 2u && Pmr171ModeKey_Now() == UK_MD_DIGI);
+        ts.digi_lsb = 1; CHECK(Pmr171ModeKey_Now() == UK_MD_DIGI && sb_mem[UK_MD_DIGI] == 2u);   /* DIGI on LSB */
+        vfo[VFO_A].band[0].dial_value = 7074000u; vfo[VFO_A].band[0].decod_mode = DEMOD_USB;
+        vfo[VFO_A].band[0].digital_mode = DigitalMode_None;                                    /* left in USB */
+        const uk_modes_t now2 = { ts.dmod_mode, ts.digital_mode };
+        UiDriver_SelectBandMemory(VFO_A, 0);
+        CHECK(ts.dmod_mode == DEMOD_USB);
+        ts.digi_lsb = 0;                                                                       /* a stale USB */
+        band_modes(uk_move_modes(1, now2, (uk_modes_t){ ts.dmod_mode, ts.digital_mode }), true, false);
+        CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1 && sb_mem[UK_MD_DIGI] == 2u);     /* DIGI's LSB kept */
+    }
+    /* sb-digi round 3 (Aram's review of #206): recalling a channel stored as DIGI (set_cat_mode) starts plain DIGI on
+     * its own pick, not the side RTTY left in ts.digi_lsb, and the next look saves no pick the user never made */
+    reset(UM_RG_ITU2, 7085000u);
+    CHECK(Pmr171ModeKey_Set(UK_MD_RTTY) == 1 && Pmr171ModeKey_Set(UK_MD_LSB) == 1 && ts.digi_lsb == 1);   /* RTTY on LSB */
+    ts.dmod_mode = DEMOD_USB; ts.digital_mode = DigitalMode_None;                                 /* then USB; the flag stays 1 */
+    set_cat_mode(CAT_M_DIGI);
+    CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_None && ts.digi_lsb == 0);   /* DIGI's own USB */
+    CHECK(Pmr171ModeKey_Now() == UK_MD_DIGI && sb_mem[UK_MD_DIGI] != 2u && sb_mem[UK_MD_RTTY] == 2u);
+    sb_mem[UK_MD_DIGI] = 2u; ts.dmod_mode = DEMOD_USB; ts.digi_lsb = 0;                          /* DIGI's own LSB */
+    set_cat_mode(CAT_M_DIGI); CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1);
+    ts.digital_mode = DigitalMode_RTTY; ts.digi_lsb = 0;                                         /* in RTTY already: kept */
+    set_cat_mode(CAT_M_DIGI); CHECK(ts.digital_mode == DigitalMode_RTTY && ts.digi_lsb == 0);
+    /* #97: CW has no side (the owner, 16 Dec 2026: "Cw is its own mode. Its just a carrier"). A band move (band_to:
+     * SelectBandMemory, then band_modes with the side from before the move) leaves CW on its one side, the one the
+     * receive offset takes as normal (ts.cw_lsb 0, RadioManagement_GetCWDialOffset), never a side left before */
+    reset(UM_RG_ITU2, 7030000u);
+    ts.dmod_mode = DEMOD_CW; ts.cw_lsb = true;                                       /* a CW-R side left before */
+    {
+        vfo[VFO_A].band[1].dial_value = 14030000u; vfo[VFO_A].band[1].decod_mode = DEMOD_CW;
+        vfo[VFO_A].band[1].digital_mode = DigitalMode_None;                              /* the new band in CW */
+        const uk_modes_t now = { ts.dmod_mode, ts.digital_mode };
+        const bool lsb = ts.cw_lsb;
+        UiDriver_SelectBandMemory(VFO_A, 1);
+        band_modes(uk_move_modes(1, now, (uk_modes_t){ ts.dmod_mode, ts.digital_mode }), true, lsb);   /* a jump */
+        CHECK(ts.dmod_mode == DEMOD_CW && !ts.cw_lsb);
+        /* a jump in CW into a band memory stored as USB: CW kept, on its one side */
+        vfo[VFO_A].band[0].dial_value = 7200000u; vfo[VFO_A].band[0].decod_mode = DEMOD_USB;
+        vfo[VFO_A].band[0].digital_mode = DigitalMode_None;
+        ts.cw_lsb = true;
+        const uk_modes_t now2 = { ts.dmod_mode, ts.digital_mode };
+        UiDriver_SelectBandMemory(VFO_A, 0);
+        band_modes(uk_move_modes(1, now2, (uk_modes_t){ ts.dmod_mode, ts.digital_mode }), true, true);
+        CHECK(ts.dmod_mode == DEMOD_CW && !ts.cw_lsb);
+        /* the band list's pick (not a jump) from USB into a band memory stored as CW, a side left before */
+        ts.dmod_mode = DEMOD_USB; ts.cw_lsb = true;
+        const uk_modes_t now3 = { ts.dmod_mode, ts.digital_mode };
+        UiDriver_SelectBandMemory(VFO_A, 1);
+        band_modes(uk_move_modes(0, now3, (uk_modes_t){ ts.dmod_mode, ts.digital_mode }), false, true);
+        CHECK(ts.dmod_mode == DEMOD_CW && !ts.cw_lsb);
+    }
+    /* #97: the channel list: a channel stored as CW-R or CW-L recalls as CW; leaving the list (set_mode with the side
+     * saved on entry) and a recall in another mode clear a side left before */
+    reset(UM_RG_ITU2, 7030000u);
+    ts.cw_lsb = true; set_cat_mode(CAT_M_CWR); CHECK(ts.dmod_mode == DEMOD_CW && !ts.cw_lsb);
+    ts.dmod_mode = DEMOD_USB; ts.cw_lsb = true; set_cat_mode(CAT_M_CWL); CHECK(ts.dmod_mode == DEMOD_CW && !ts.cw_lsb);
+    set_mode(DEMOD_CW, true); CHECK(ts.dmod_mode == DEMOD_CW && !ts.cw_lsb);         /* the list's restore of a side */
+    ts.cw_lsb = true; set_mode(DEMOD_LSB, ts.cw_lsb); CHECK(ts.dmod_mode == DEMOD_LSB && !ts.cw_lsb);   /* LSB: the auto-select refuses USB below 10 MHz */
+    ts.dmod_mode = DEMOD_CW; ts.cw_lsb = true; set_mode(DEMOD_CW, false); CHECK(!ts.cw_lsb);   /* same mode */
+    /* chan-mode (#315, 22 Dec 2026, radio-260-2 and chan-mode-debug on the radio), under #98's rule: a channel's mode
+     * applies exactly, not by UHSDR's Mode-key list. The radio read AM off in that list (demod_mode_disable 1), "FM on
+     * Mode" off (flags2 bit 0 clear) and the LSB/USB auto-select on; only FM needs the I/Q shift */
+    reset(UM_RG_ITU2, 100000u);
+    ts.demod_mode_disable = DEMOD_AM_DISABLE; ts.flags2 = 0; ts.lsb_usb_auto_select = 2; ts.iq_freq_mode = 4;
+    set_cat_mode(CAT_M_NFM); CHECK(ts.dmod_mode == DEMOD_FM);    /* channel 999, FM, after a USB channel at 100 kHz */
+    set_cat_mode(CAT_M_AM);  CHECK(ts.dmod_mode == DEMOD_AM);    /* channel 998, AM */
+    df.tune_new = 145500000u;
+    set_cat_mode(CAT_M_LSB); CHECK(ts.dmod_mode == DEMOD_LSB);   /* LSB left from 145.5 MHz (the auto side USB) */
+    df.tune_new = 7130000u; ts.dmod_mode = DEMOD_LSB;
+    set_cat_mode(CAT_M_USB); CHECK(ts.dmod_mode == DEMOD_USB);   /* USB left from 7.13 MHz (the auto side LSB) */
+    set_mode(DEMOD_FM, false); CHECK(ts.dmod_mode == DEMOD_FM);  /* the VFO's own FM back (own_mode, A=B) */
+    ts.dmod_mode = DEMOD_USB; ts.iq_freq_mode = FREQ_IQ_CONV_MODE_OFF;
+    set_cat_mode(CAT_M_NFM); CHECK(ts.dmod_mode == DEMOD_USB);   /* no I/Q shift, no FM */
+    ts.iq_freq_mode = 4; ts.demod_mode_disable = DEMOD_CW_DISABLE | DEMOD_DIGI_DISABLE;
+    set_cat_mode(CAT_M_CWR); CHECK(ts.dmod_mode == DEMOD_CW);    /* CW skipped by the Mode key only: the channel's CW */
+    set_cat_mode(CAT_M_DIGI); CHECK(ts.dmod_mode == DEMOD_DIGI); /* DIGI the same */
     printf("test_modeset_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

@@ -43,6 +43,8 @@
 #define TXC_FMPL_FLOOR     10u        /* txc-fm-digi-2: the loop's lowest when it lowers P (0x08048b40-0x08048b48) */
 #define TXC_FMPL_START     TXC_FMPL_FLOOR /* ours: P at key-up (the stock's is 100); level x 10 / 100 is 0 for every level 0-7 */
 #define TXC_FMPL_STEPS     25u        /* our power steps; the stock's HF setting +0x2df is 0-20 W, one setting 1.25 of our steps */
+#define TXC_FMPL_TOP       30u        /* steps-30-fix: the store's bound EEPROMCAL_STEPS_TOP, the same on every model (level 30 - step on
+                                       * every row of eepromcal_steps; test_txcarrier asserts it); steps-30: steps 26-30 take step 25's target and cap (the stock's 0-20 W setting ends there) */
 #define TXC_UNKEY_TRIES    50u        /* an unkey BK4819 write: tries, 1 ms apart, while SPI2 is busy */
 
 typedef enum { TXC_SSB = 0, TXC_AM, TXC_CW, TXC_FM, TXC_DIGI, TXC_OTHER } txc_mode_t;
@@ -112,6 +114,8 @@ int32_t txc_fm_pa36(int level, uint16_t pct, uint8_t model_b, int region_itu);
 float    txc_fmpl_target_w(uint8_t step);           /* 0 outside 1-TXC_FMPL_STEPS */
 float    txc_fmpl_meas_w(float fwd_w);
 uint16_t txc_fmpl_step(uint16_t p, uint8_t step, float fwd_w, int fresh);
+/* pwr-watts: one step toward target_w (the power setting's, Pmr171EepromCal_LoopTargetW); txc_fmpl_step is this at step x 20 / 25 */
+uint16_t txc_fmpl_step_w(uint16_t p, float target_w, float fwd_w, int fresh);
 /* fm-10m (issue #15): our guard on the stock's loop, which the glue calls. The stock's loop has no bound
  * but the meter: the meter's no-carrier value (0.01 W, meters_power_scaled) measures 0.14 W, over the 0.1 hold,
  * so a carrier the meter can't see counts as under target and P climbs to 100, the band's full level, at
@@ -127,10 +131,30 @@ uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh);
  * (RadioManagement_PowerStep: lower when calibration or the AM limit holds the drive down), the lower of the two.
  * txc_fmpl_next(p, s, ...) is txc_fmpl_held(p, s, s, ...). */
 uint16_t txc_fmpl_held(uint16_t p, uint8_t step_set, uint8_t step_now, float fwd_w, int fresh);
-/* The CW carrier offset added to the BK4819's TX frequency, 0x080454a8(1) (CW only, 0 otherwise): in the
- * SHIFT modes (cw_offset_mode 6-8) + the sidetone (750 Hz in tune), negated in CW-L; 0 in modes 0-5. Times
- * q as txc_si_offset (-1 on a mirrored exciter, the model of tx-review-5; the stock's sign on a plain one). */
+/* fix-66-2 (review-protect finding 1): the watts target under the cap, never without it: txc_fmpl_step_w toward
+ * target_w, held to txc_fmpl_cap(cap_step). In steps the glue passes the step set's target and the lower of the
+ * step set and the step in effect, which is txc_fmpl_held; with power in watts, pwrtab_loop_cap_step's. */
+uint16_t txc_fmpl_held_w(uint16_t p, float target_w, uint8_t cap_step, float fwd_w, int fresh);
+/* pwr-watts-up-2: the loop's reading. With the target the power table's watts (fit), meter-fit's curve watts at
+ * x1 (fit_w) as the F that txc_fmpl_meas_w takes back to them; else, or fit_w not a number (no curve), the stock's
+ * F (fwd_w), as before */
+float    txc_fmpl_reading(float fwd_w, float fit_w, int fit);
+/* The CW carrier offset added to the BK4819's TX frequency, the stock's 0x080454a8(1). The stock shifts by the
+ * sidetone in the SHIFT modes (cw_offset_mode 6-8); cw-fix: 0 in every mode, the carrier on the dial (the
+ * owner's yes, 17 Dec 2026), since CW's baseband no longer holds the pitch (txc_cw_envelope). */
 int32_t txc_cw_offset(const txc_in_t *in);
+/* cw-fix: CW's TX baseband, in place: the CW generator's I/Q (its envelope on the sidetone DDS, I and Q swapped
+ * in CW-L) to that envelope on a carrier at 0 Hz (I = |I + jQ|, Q = 0), the level kept. UHSDR's FreqShift then
+ * moves it to the translate frequency, where SSB's carrier and FM go, whatever the pitch (docs/reports/cw-fix.md). */
+void txc_cw_envelope(float *i, float *q, unsigned n);
+/* fix-130-1 (Aram's review of #130, point 1): CW's receive offset, UHSDR's RadioManagement_GetCWDialOffset on the
+ * PMR-171: the receiver tuned a pitch below the dial in CW-U (lsb 0) and a pitch above it in CW-L, in every offset
+ * mode, so the station heard at the pitch sits on the dial, where the carrier goes out (txc_cw_offset 0). UHSDR
+ * shifted the receiver in the SHIFT modes 6-8 only, so in modes 0-5 that station sat a pitch off the carrier. */
+int32_t txc_cw_rx_offset(uint8_t cw_offset_mode, int lsb, uint32_t pitch_hz);
+/* fix-130-1 (point 1): what the screen adds to the dial in CW: 0 in every offset mode, so it shows the carrier's
+ * frequency. UHSDR added the pitch in its RX display modes 3-5 (ui_driver.c), a pitch off the carrier. */
+int32_t txc_cw_shown_offset(uint8_t cw_offset_mode, int lsb, uint32_t pitch_hz);
 /* The BK4819 0x07 word for a sub-tone in 0.1 Hz: floor(t x 20.64888 / 10), the stock's scale (0x0805f7e0);
  * -1 outside TXC_TONE_MIN_DHZ-MAX. The stock first cuts the tone to whole Hz (0x0805f7ae); ours keeps the tenth. */
 int32_t txc_tone_word(uint16_t tone_dhz);
@@ -148,8 +172,13 @@ int txc_unkey(const txc_in_t *in, txc_seq_t *s);
 /* The Si5351 TX offset, the stock's rule from ts+0x1f8, which is UHSDR's ts.iq_freq_mode
  * (the stock keeps UHSDR's config store): 1-4 give +6, -6, +12, -12 kHz, the values of
  * AudioDriver_GetTranslateFreq, so CLK2 follows our TX DSP's translation; 0 for any
- * other value, in CW, and where the mode transmits at zero IF (RadioManagement_IsTxAtZeroIF).
+ * other value and where the mode transmits at zero IF (RadioManagement_IsTxAtZeroIF; cw-fix: CW goes out
+ * translated on the PMR-171, as FM, so CW gets the offset too; mode is kept for the callers).
  * tx-review-5 finding 1: times q, -1 on a mirrored exciter (txc_iq_t); the stock's sign otherwise. */
+int txc_cw_untranslated(const txc_in_t *in);   /* fix-130-3: CW with translation off, refused by the glue */
+/* fix-130-4 (the owner's Q29): the handset's line out (codec register 3) muted in TX by UHSDR's rule (its TX mute
+ * setting, or translation on) and in CW always: CW goes out translated and the right slot carries its Q */
+int txc_lineout_muted(int tx, int mute_setting, int translated, int cw);
 int32_t txc_si_offset(int32_t iq_mode, uint8_t mode, int zero_if, uint8_t iq_path);
 /* The model table: the exciter's txc_iq_t by board variant A (1-3) and model B (0-7); TXC_IQ_NK for
  * every board until a receiver check of a USB key-up (docs/hardware-unknowns.md row 9). */

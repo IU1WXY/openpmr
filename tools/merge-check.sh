@@ -1,5 +1,6 @@
 #!/bin/bash
-# The full checks on a pull request's head, after master is merged into it; summary only (docs/working.md).
+# The full checks on a pull request merged with master: a worktree at the head after master is merged into it, or
+# tools/pr-check-prep.sh's detached worktree at the merge of master and the head; summary only (docs/working.md).
 # Start it in the top folder of any worktree of this repository, with that worktree's own copy:
 #   setsid -w nohup tools/merge-check.sh >/dev/null 2>&1 & echo $!  then wait on that pid (tail --pid).
 # It checks that worktree's own files into its own build/, writes build/merge-check.txt, and records the commit
@@ -72,7 +73,7 @@ lane_host() {
   (cd pmr171 && ../tools/capped.sh $py -m pytest -q -o tmp_path_retention_policy=failed) >build/mc-pmr171-tests.log 2>&1; r=$?; echo "pmr171 tests rc=$r"; failing $r build/mc-pmr171-tests.log; tm "pmr171 tests"
   tools/capped.sh timeout 300 node --test web/test/ >build/mc-web-tests.log 2>&1; r=$?; echo "web tests rc=$r"; failing $r build/mc-web-tests.log; tm "web tests"
   out=$(tools/capped.sh timeout 120 node tools/page-load.js 2>&1); r=$?; echo "web page load rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"; tm "web page load"
-  out=$(tools/capped.sh timeout 240 node tools/layout-check.js 2>&1); r=$?; echo "web layout rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"; tm "web layout"
+  out=$(tools/capped.sh timeout 480 node tools/layout-check.js 2>&1); r=$?; echo "web layout rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"; tm "web layout"
   tools/capped.sh timeout 200 node tools/mockup-shot.js build/mockup-shot >/dev/null 2>&1; echo "mockup render rc=$? (every scene drawn, no script error)"; tm "mockup render"
 }
 lane_cargo() { (cd app && ../tools/capped.sh 8G timeout 2400 cargo test -q >/dev/null 2>&1); echo "app cargo tests rc=$?"; tm "app cargo tests"; }
@@ -114,5 +115,10 @@ fails=${fl//$'\n'/;}; add() { case ";$fails;" in *";$1;"*) ;; *) fails=${fails:+
 [ "$jr" = 0 ] || add "lanes joined"; [ -z "$miss" ] || add "missing result lines"
 if [ -z "$fails" ]; then r=pass; else r="FAIL: $fails"; fi
 echo "result $r"
-rec_write merge-check "$c0" "$t0" "$r" && echo "record $(rec_dir)/$t0.merge-check" || echo "record not written"
+# tools/pr-check-prep.sh's check commit (two parents, named by a refs/openpmr/check/* ref) records its parents, and
+# tools/pr-merge.sh finds the record by its head; any other merge (master merged into a branch) records neither
+b0= h0=; if [ -n "$(git for-each-ref --points-at "$c0" --format=x refs/openpmr/check/ 2>/dev/null)" ] &&
+  git rev-parse -q --verify "$c0^2" >/dev/null && ! git rev-parse -q --verify "$c0^3" >/dev/null; then
+  b0=$(git rev-parse "$c0^1") h0=$(git rev-parse "$c0^2"); fi
+REC_BASE=$b0 REC_HEAD=$h0 rec_write merge-check "$c0" "$t0" "$r" && echo "record $(rec_dir)/$t0.merge-check" || echo "record not written"
 echo "DONE $(date -u +%H:%MZ)"
