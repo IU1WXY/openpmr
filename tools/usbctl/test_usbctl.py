@@ -1,10 +1,14 @@
 """Host tests for tools/usbctl: every row type against a fake radio (CAT and link on one fake port, a fake probe,
 a fake clock), the refusals, the failed-unkey path, and CAT rows against tools/catsim (firmware/build/catsim)."""
 import io
+import json
 import os
+import re
 import struct
+import types
 import subprocess
 import sys
+import warnings
 
 import pytest
 
@@ -13,6 +17,7 @@ import usbctl as U  # noqa: E402
 
 T = U.T
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+RIGCTL_CHECK = U.rigctl_check                  # the real one: _key_dir puts a stand-in in its place
 CATSIM = os.path.join(REPO, "firmware", "build", "catsim")
 
 
@@ -441,6 +446,26 @@ class FakeProbe:
                 "split": 0x80 if self.r.split else 0, "mode": 0,
                 "tune": self.r.top - getattr(self.r, "pre_tune_step", 1)}[name]
 
+    def image_differs(self):
+        return getattr(self.r, "other_image", None)
+
+    def watch(self, cap_s, clock=None):       # one pass before anything is set (look); XProbe and KProbe have more
+        r = self.r
+
+        class One:
+            def next(self, timeout):
+                return r.clock(), {"txrx": int(r.tx)}
+
+            def close(self):
+                pass
+        return One()
+
+    def fm_hi(self):                  # Probe.fm_hi: None, an image without #318
+        return getattr(self.r, "fm_hi", None)
+
+    def meter_curve(self):            # Probe.meter_curve: False, an image that scales its record's watts
+        return getattr(self.r, "curve", False)
+
     def band_memory(self, band):
         return self.r.band_mem[band]
 
@@ -684,6 +709,51 @@ def test_t2_keys_and_unkeys(trig, path):
     assert radio.keyups == 2 and not radio.tx and radio.txl_hz == 7165000
 
 
+def slow_unkey(radio, src, ms):
+    """The radio takes ms to unkey on src's PTT off."""
+    real, tick, due = radio.unkey, radio.tick, []
+
+    def unkey(s, reason=0):
+        if s != src or not radio.tx:
+            return real(s, reason)
+        if not due:
+            due.append(radio.clock() + ms / 1000)
+        return False
+
+    def late():
+        tick()
+        if due and radio.tx and radio.clock() >= due[0]:
+            real(src)
+            if src == "link":
+                radio.push(T.PTT_STATE, bytes([0, 0, 0]))
+    radio.unkey, radio.tick = unkey, late
+
+
+@pytest.mark.parametrize("ms,want", [(250, 0), (420, 1), (5000, 2)])
+def test_t2_judges_the_unkey_by_what_the_passes_allow(trig, ms, want):
+    """Passes 100 ms apart: off at 250 ms is first read at 300, which is no late unkey; on at 400 is one; staying on stops."""
+    radio, run = trig
+    radio.settings[169][0] = 0
+    slow_unkey(radio, "cat", ms)
+    code, out = run("T2", "--paths", "cat", "--tx", "--count", "1")
+    assert code == want and not radio.tx, out
+
+
+@pytest.mark.parametrize("on,off,good", [(None, 40, True), (224, 393, True), (299, 525, True), (299, 526, False),
+                                         (300, 340, False), (None, 526, False), (None, None, False)])
+def test_t2_unkey_figures(on, off, good):
+    ctx = types.SimpleNamespace(rec=lambda path, what, want, got, ok, note="": ok)
+    assert U.t_off(ctx, "link", {"on_ms": on, "unkey_ms": off}) is good
+
+
+def test_t2_a_refused_ptt_ends_with_the_radio_s_reason(trig):
+    radio, run = trig
+    radio.settings[169][0] = 0
+    radio.key = lambda src: False
+    code, out = run("T2", "--paths", "link", "--tx", "--count", "1")
+    assert code == 2 and "refused by the TX check (PTT_STATE reason 1, check 51)" in out and radio.keyups == 0, out
+
+
 def test_t1_lock_on_nothing_keys(trig):
     radio, run = trig
     radio.settings[169][0] = 1
@@ -743,10 +813,16 @@ def test_t4_refused_past_the_bounded_key_down(trig):
 
 
 # --- CAT rows against tools/catsim (the firmware's own CAT code on a pty)
+@pytest.fixture(scope="session")
+def catsim_built():
+    """Built here (a few files, the host's compiler), never skipped: a test left out in silence proves nothing."""
+    p = subprocess.run(["make", "-s", "-C", os.path.join(REPO, "firmware"), "build/catsim"], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=600)
+    assert p.returncode == 0 and os.access(CATSIM, os.X_OK), "make -C firmware build/catsim failed: " + p.stdout[-800:]
+
+
 @pytest.fixture
-def catsim(tmp_path):
-    if not os.access(CATSIM, os.X_OK):
-        pytest.skip("firmware/build/catsim not built (make -C firmware build/catsim)")
+def catsim(tmp_path, catsim_built):
     p = subprocess.Popen([CATSIM, "60"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                          stderr=open(tmp_path / "sim.log", "w"), text=True)
     line = p.stdout.readline().split()
@@ -758,7 +834,9 @@ def catsim(tmp_path):
 
 @pytest.mark.parametrize("argv", [["R2"], ["R3", "--count", "2"], ["L2"], ["L6"], ["L7", "--count", "20"],
                                   ["R1", "--points", "3"], ["L4", "--count", "3"]])
-def test_catsim_cat_rows(catsim, tmp_path, argv):
+def test_catsim_cat_rows(catsim, tmp_path, argv, monkeypatch):
+    if argv == ["R2"]:                       # catsim's stub keeps each CAT mode as sent (op_mode), CW-L, WFM, PKT and DMR
+        monkeypatch.setattr(U, "CAT_READS", {v: v for v in range(10)})   # too; what the radio does with those is not in it
     out = io.StringIO()
     code = U.main(argv + ["--run", str(tmp_path / "run"), "--port", catsim, "--paths", "cat"], out=out)
     assert code == 0, out.getvalue()
@@ -766,7 +844,8 @@ def test_catsim_cat_rows(catsim, tmp_path, argv):
 
 def test_catsim_rig_path(catsim, tmp_path, monkeypatch):
     if not U.shutil.which("rigctl"):
-        pytest.skip("no rigctl")
+        warnings.warn("test_catsim_rig_path not run: it needs Hamlib's rigctl on PATH")   # said without -rs too
+        pytest.skip("needs Hamlib's rigctl on PATH")
     monkeypatch.setenv("OPENPMR_TEST_RIGCTL", U.shutil.which("rigctl"))   # named, and only on catsim's pty
     out = io.StringIO()
     code = U.main(["R1", "--points", "2", "--run", str(tmp_path / "run"), "--port", catsim, "--paths", "cat,rig"],
@@ -983,14 +1062,18 @@ class XRadio(FakeRadio):
     def __init__(self, clock):
         super().__init__(clock)
         self.settings[169][0], self.settings[433][0] = 0, 1
-        self.prange, self.swr, self.pa, self.mv, self.fwd, self.flags_x = 0, 1.2, 30, 13000, 4.0, 0
+        self.prange, self.swr, self.pa, self.mv, self.fwd, self.flags_x = 0, 1.2, 30, 13000, 0.1, 0
         self.swr_trips, self.events, self.bad_read, self.rig_cmds, self.key_at = 0, [], False, [], []
+        self.key_ma = []
+        self.touch = {"keys": 7, "detents": 40, "knob": 2, "ptt": 3}      # the firmware's counts since start
 
     def key(self, src):
+        self.touch["ptt"] += 1               # Pmr171Ptt_Press: every source, a refused one too
         ok = super().key(src)
         if ok:
             self.flags_x = 0
             self.key_at.append(self.clock())
+            self.key_ma.append(self.ma)      # the mode keyed: the row puts the radio's own back after
             if self.swr_trips:
                 self.swr_trips -= 1
                 self.events.append((0.3, lambda r: (r.unkey("swr", reason=1), setattr(r, "flags_x", 4))))
@@ -1042,12 +1125,13 @@ class XWatch:
         if r.bad_read and r.tx:
             raise U.Stop("a failed probe read: openocd reported an error or a word was missing")
         w = [0x54584C33, r.keyups, r.txl_hz, r.keyed_ms, int(r.fwd * 1000), 0, int(r.swr * 100)] + [0] * 8
+        w[10] = getattr(r, "scale", 100) << 16 | 100   # the forward trim and the meter scale, percent
         w[11], w[12] = int(r.tx) | r.reason << 8 | r.flags_x, (r.pa & 0xFFFF) << 16 | (r.pa & 0xFFFF)
         v = {"txrx": int(r.tx), "step": 25 - r.step, "dial": r.fa + r.dial_off,
                            "mode": 5 if r.ma == 6 else r.ma, "swr": r.swr, "fwd": r.fwd if r.tx else 0.0, "pa": r.pa,
-                           "pa_known": 1, "volts": r.mv // 10, "range": r.prange, "txl": w}
+                           "pa_known": 1, "volts": r.mv // 10, "range": r.prange, "txl": w, **r.touch}
         for k in (U.X_OPTIONAL if getattr(r, "no_live", False) else ()):
-            del v[k]                                  # an image without them: txlast's words
+            v.pop(k, None)                            # an image without them: txlast's words
         return r.clock(), v
 
     def close(self):
@@ -1058,7 +1142,7 @@ class XWatch:
 
 class XProbe(FakeProbe):
     def plans(self):
-        return {1: [(7000000, 7200000, "40 m"), (14000000, 14350000, "20 m")], 2: [], 3: [], 4: [], 5: []}
+        return {1: [(7000000, 7200000, "40 m"), (14000000, 14350000, "20 m"), (28000000, 29700000, "10 m")], 2: [], 3: [], 4: [], 5: []}
 
     def watch(self, cap_s, clock=None):
         return XWatch(self.r)
@@ -1078,6 +1162,11 @@ def xrig(tmp_path):
     return radio, run
 
 
+def timer_sets(radio):
+    return [struct.unpack_from("<i", p, 2)[0] for k, m, p in radio.sent
+            if k != "cat" and m == T.SET_VALUE and struct.unpack_from("<H", p)[0] == U.ITEM + 437]
+
+
 def x_keyups(tmp_path):
     import csv
     import glob
@@ -1089,7 +1178,7 @@ def test_x_one_keyup_and_only_allowed_frames(xrig, tmp_path):
     radio, run = xrig
     code, out = run("--secs", "3")
     assert code == 0, out
-    assert radio.keyups == 1 and not radio.tx and radio.txl_hz == 7165000 and radio.ma == 6
+    assert radio.keyups == 1 and not radio.tx and radio.txl_hz == 7165000 and radio.key_ma == [6]
     assert radio.settings[437][0] == 40 and radio.step == 1
     rows = x_keyups(tmp_path)
     assert len(rows) == 1 and rows[0]["band"] == "40m" and rows[0]["stop"] == "" and rows[0]["tries"] == "1"
@@ -1181,7 +1270,7 @@ def test_x_steps_go_up_one_per_keyup(xrig, tmp_path):
     radio, run = xrig
     code, out = run("--max-step", "3", "--tot", "60")
     assert code == 0, out
-    assert [r["step"] for r in x_keyups(tmp_path)] == ["1", "2", "3"] and radio.settings[437][0] == 60
+    assert [r["step"] for r in x_keyups(tmp_path)] == ["1", "2", "3"] and 60 in timer_sets(radio)
     assert all(b - a >= 30 for a, b in zip(radio.key_at, radio.key_at[1:]))
 
 
@@ -1193,11 +1282,16 @@ def test_x_power_step_map():
 
 
 class _Popen:
+    """openocd's output for the watch's loop: a word only where the loop echoes its mdw, with the empty line after it, for
+    a bare mdw inside a loop prints nothing (openocd 0.12, on the radio and in the test below)."""
     def __init__(self, lines):
-        self.stdout, self.argv = iter(lines), None
+        self.lines, self.stdout, self.argv = lines, None, None
 
     def __call__(self, argv, **kw):
         self.argv = argv
+        said = [(int(a, 16), int(n)) for a, n in re.findall(r"echo \[mdw (0x[0-9a-f]{8}) (\d+)\]", " ".join(argv))]
+        self.stdout = iter([x for ln in self.lines for x in ([ln] if not ln.startswith("0x") else [ln, ""] if any(
+            a <= int(ln[:10], 16) < a + 4 * n for a, n in said) else [])])
         return self
 
     def poll(self):
@@ -1217,7 +1311,7 @@ def test_watch_reads_passes_and_stops_on_error():
     p = _Popen(good + ["ux", "0x24000100: 00000100", "Error: read failed", "ux-end"])
     spans = {"txrx": (0x24000101, 1), "swr": (0x24000200, 4), "pa": (0x24000206, 2), "txl": (0x24000300, 60)}
     w = U.Watch(spans, 2.0, ["-f", "x.cfg"], popen=p, clock=lambda: 5.0)
-    assert "mdw 0x24000100 1" in w.loop and "mdw 0x24000300 15" in w.loop and "mdw 0x24000204 1" in w.loop
+    assert all(f"echo [mdw {r}]" in w.loop for r in ("0x24000100 1", "0x24000300 15", "0x24000204 1"))
     assert p.argv[-4:] == ["-c", w.loop, "-c", "shutdown"]
     t, v = w.next(1.0)
     assert v == {"txrx": 1, "swr": 3.5, "pa": -2, "txl": list(range(15))}
@@ -1230,6 +1324,42 @@ def test_watch_reads_passes_and_stops_on_error():
         U.watch_guard(w.loop.replace("mdw", "mww"))
     with pytest.raises(U.Refused):
         U.watch_guard(w.loop.replace("sleep 100", "reset run"))
+    for bad in ("mdw 0x24000100 1", "echo [mdw 0x24000100 1; halt]", "echo [mdw 0x24000100 [halt]]", "echo [mww 0x24000100 1]"):
+        with pytest.raises(U.Refused):
+            U.watch_guard(w.loop.replace("echo [mdw 0x24000100 1]", bad))
+
+
+# openocd's mdw as a proc that gives its text back, as the real one does; each word reads as its own address
+MDW_PROC = ('proc mdw {a n} {set o ""; for {set i 0} {$i < $n} {incr i} {set x [expr {$a + 4 * $i}]; if {$i % 8 == 0} '
+            '{append o [format "0x%08x: " $x]}; append o [format "%08x " $x]; if {$i % 8 == 7 || $i == $n - 1} '
+            '{append o "\\n"}}; return $o}')
+
+
+def test_the_watch_reads_through_the_real_openocd():
+    """The watch's own command line on the real openocd, its dummy adapter and no target, so mdw is MDW_PROC. `version`,
+    a command of openocd's own, shows the rule: bare in a loop it prints nothing, echoed it prints."""
+    exe = U.shutil.which("openocd")
+    if not exe:
+        import warnings
+        warnings.warn("test_the_watch_reads_through_the_real_openocd not run: it needs openocd on PATH")
+        pytest.skip("needs openocd on PATH")
+    cfg = ["-c", "adapter driver dummy", "-c", "transport select jtag", "-c", "gdb_port disabled; tcl_port disabled; "
+           "telnet_port disabled", "-c", MDW_PROC]
+    said = []
+    for cmd in ("version", "echo [version]"):
+        p = subprocess.run([exe, *cfg, "-c", 'for {set i 0} {$i < 1} {incr i} { echo "ux"; %s; echo "ux-end" }' % cmd,
+                            "-c", "shutdown"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True, timeout=30).stdout
+        assert "ux\n" in p and "ux-end" in p, p[-600:]
+        said.append(p.split("ux\n", 1)[1].split("ux-end")[0].strip())
+    assert said[0] == "" and "Open On-Chip Debugger" in said[1]
+    w = U.Watch({"txrx": (0x24000101, 1), "txl": (0x24000300, 60)}, 0.5, cfg)
+    try:
+        for _ in range(3):
+            _, v = w.next(20.0)
+            assert v == {"txrx": 1, "txl": [0x24000300 + 4 * i for i in range(15)]}
+    finally:
+        w.close()
 
 
 def test_x_parse_gdb_lines():
@@ -1630,7 +1760,7 @@ def test_k_rows_pass_with_only_their_frames(krig, row):
     if row == "K4":
         (text,) = radio.texts
         on = (U.cw_units(text) + 3) * fw_unit(radio.wpm) + radio.break_s()
-        assert 3.0 <= on <= 3.75 - U.K4_MARGIN_S and radio.ma == 3 and radio.txl_hz == 7030000
+        assert 3.0 <= on <= 3.75 - U.K4_MARGIN_S and radio.key_ma == [3] and radio.txl_hz == 7030000
 
 
 GUARDS = [(None, ["--no-tx"]), ({169: 1}, []), ({426: 0}, []), ({433: 0}, []), (None, ["--bands", "40m=7300000"]),
@@ -1876,6 +2006,7 @@ def test_k2_key_up_after_the_watch_is_unkeyed_on_the_stop(krig):
 # --- review-keyed-2: signals, the machine's gap lock and record, the last pass's SWR, K3's step, a refusal keyed
 @pytest.fixture(autouse=True)
 def _key_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(U, "rigctl_check", lambda: ("rigctl", "a stand-in"))
     monkeypatch.setattr(U, "KEY_DIR", str(tmp_path / "keys"))     # the machine's lock and record, kept out of ~
     monkeypatch.setattr(U, "GAP_FILE", str(tmp_path / "keys" / U.KEY_RECORD))   # --gap-file's default too, or the tests write the real record
 
@@ -2754,6 +2885,1095 @@ def test_main_refuses_tot_not_positive(xrig, capsys):
     code, out = run("--tot", "0")
     assert code == 3 and "--tot not a positive finite number" in capsys.readouterr().out + out
     assert radio.keyups == 0
+
+
+# --- own-tx-fix: what row X and T1-T3 lacked before the coordinator may key alone
+def test_x_sym_finds_the_lto_name_and_never_picks():
+    syms = {"meters.lto_priv.0": [(0x24025724, 168)], "meters.c.a46d094f": [(0x280be0, 4)], "ts": [(0x24000000, 8)],
+            "swr_last.lto_priv.0": [(0x24000714, 4)], "swr_last.lto_priv.1": [(0x24000814, 4)],
+            "same": [(0x24000100, 4)], "same.lto_priv.3": [(0x24000100, 4)], "two": [(1, 4), (2, 4)]}
+    assert U.x_sym(syms, "meters") == 0x24025724 and U.x_sym(syms, "ts") == 0x24000000
+    assert U.x_sym(syms, "same") == 0x24000100 and U.x_sym(syms, "none") is None
+    for name in ("swr_last", "two"):
+        with pytest.raises(U.Refused, match="never a pick"):
+            U.x_sym(syms, name)
+
+
+def _fake_gdb(monkeypatch, tmp_path, syms):
+    sys.path.insert(0, os.path.join(U.TOOLS, "swd"))
+    import txrows
+    monkeypatch.setattr(txrows, "gdb_exe", lambda: "gdb")
+    monkeypatch.setattr(U, "nm_sized", lambda e: syms)
+    lines = []
+    for i, (k, e) in enumerate(U.X_FIELDS.items()):
+        at = 0x10 if isinstance(e, tuple) else 0x24001000 + 4 * i
+        lines += [f"@@{i}", f"$1 = 0x{at:x}", "$2 = 4"]
+    runs = []
+
+    def run(argv, **kw):
+        runs.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "\n".join(lines) + "\n", "")
+    monkeypatch.setattr(U.subprocess, "run", run)
+    elf = tmp_path / "fw.elf"
+    elf.write_bytes(b"elf")
+    return str(elf), runs
+
+
+def test_x_resolve_with_renamed_statics(monkeypatch, tmp_path):
+    names = {e[0] for e in U.X_FIELDS.values() if isinstance(e, tuple)}
+    syms = {f"{n}.lto_priv.{i}": [(0x24002000 + 0x100 * i, 64)] for i, n in enumerate(sorted(names))}
+    elf, runs = _fake_gdb(monkeypatch, tmp_path, syms)
+    (tmp_path / ("owntx-%s.json" % U.hashlib.sha256(b"elf").hexdigest()[:16])).write_text(
+        '{"fields": {"txrx": [1, 1]}, "plans": {}}')          # an older runner's cache: not the fields asked for
+    fields, _, fm_hi = U.x_resolve(elf, str(tmp_path))
+    assert fm_hi is None
+    i = sorted(names).index("meters")
+    assert fields["pa"] == (0x24002010 + 0x100 * i, 4) and all(fields.values()) and len(runs) == 1
+    assert U.x_resolve(elf, str(tmp_path))[0] == fields and len(runs) == 1            # its own cache is taken
+    syms["meters.lto_priv.9"] = [(0x24009000, 64)]
+    with pytest.raises(U.Refused, match="never a pick"):
+        U.x_resolve(elf, str(tmp_path / "keys") if (tmp_path / "keys").mkdir() is None else "")
+
+
+def _in_gap(radio, act):
+    """act(radio) once, in the first wait after a key-up: a hand on the radio between two of the row's key-ups."""
+    real = radio.clock.sleep
+
+    def sleep(sec):
+        if radio.keyups and not radio.tx and act:
+            radio.clock.sleep = real
+            act(radio)
+        real(sec)
+    radio.clock.sleep = sleep
+
+
+@pytest.mark.parametrize("what", ["keyups", "keys", "detents", "knob", "ptt"])
+def test_x_touched_between_two_keyups_stops(xrig, what, capsys):
+    radio, run = xrig
+
+    def hand(r):
+        if what == "keyups":
+            r.keyups += 1
+        else:
+            r.touch[what] += 1
+    _in_gap(radio, hand)
+    code, out = run("--max-step", "2")
+    assert code == 2 and "the radio was touched" in out, out
+    assert len(radio.key_at) == 1 and not radio.tx
+
+
+@pytest.mark.parametrize("what", ["keys", "detents", "knob"])
+def test_x_touched_while_keyed_stops(xrig, what):
+    radio, run = xrig
+    radio.events.append((1.5, lambda r: r.touch.__setitem__(what, r.touch[what] + 1)))
+    code, out = run()
+    assert code == 2 and U.TOUCH[what] in out and not radio.tx, out
+
+
+def test_x_untouched_two_steps_pass_and_unseen_counts_are_named(xrig):
+    radio, run = xrig
+    code, out = run("--max-step", "2")
+    assert code == 0 and "can't be seen" not in out, out
+    del radio.touch["detents"]
+    radio.key = lambda src, real=type(radio).key: real(radio, src)
+    code, out = run("--max-step", "2")
+    assert code == 0 and "can't be seen by: knob detents" in out, out
+
+
+@pytest.mark.parametrize("row,argv", [("T1", ["--count", "2"]), ("T2", ["--paths", "rig", "--count", "2"])])
+def test_t_rows_touched_between_keyups_stop(trig, row, argv):
+    radio, run = trig
+    radio.settings[169][0] = int(row == "T1")
+    real, n = radio.clock.sleep, []
+
+    def sleep(sec):
+        if sec > 5:
+            n.append(1)
+            if len(n) == 2:
+                radio.touch["keys"] += 1
+        real(sec)
+    radio.clock.sleep = sleep
+    code, out = run(row, "--tx", *argv)
+    assert code == 2 and "key events 7 -> 8" in out and not radio.tx, out
+
+
+def test_x_says_swr_not_measured_and_goes_no_higher(xrig, tmp_path):
+    radio, run = xrig
+    radio.fwd = 0.02
+    code, out = run("--max-step", "3")
+    assert code == 3 and radio.keyups == 1 and "step 2 needs an SWR reading at step 1" in out, out
+    assert out.count("step 1: SWR not measured (forward power too low)") == 1 and "on 1 of 1" in out
+    rows = x_keyups(tmp_path)
+    assert rows[0]["swr"] == "not measured" and rows[1]["stop"].startswith("refused") and len(rows) == 2
+
+
+def test_x_blind_band_refused_the_next_band_still_runs(xrig):
+    radio, run = xrig
+    radio.fwd = 0.02
+    code, out = run("--max-step", "2", "--bands", "40m,20m=14250000", "--swr-blind-ok", "20m")
+    assert code == 3 and radio.keyups == 3 and "40m step 2 needs" in out and "20m step 2 needs" not in out, out
+
+
+def test_x_blind_ok_names_the_band(xrig):
+    radio, run = xrig
+    radio.fwd = 0.02
+    code, out = run("--max-step", "2", "--swr-blind-ok", "40m")
+    assert code == 0 and radio.keyups == 2 and "on 2 of 2" in out, out
+    code, out = run("--max-step", "2", "--swr-blind-ok", "80m")
+    assert code == 3 and radio.keyups == 2 and "not in --bands" in out, out
+
+
+@pytest.mark.parametrize("mw,scale,flags,want", [(80, 100, 0, False), (81, 100, 0, True), (400, 500, 0, False),
+                                                 (4000, 500, 0, True), (4000, 100, 8, False), (4000, 0, 0, False)])
+def test_swr_read_is_the_firmware_floor(mw, scale, flags, want):
+    txl = [0] * 15
+    txl[4], txl[10], txl[11] = mw, scale << 16 | 100, flags
+    assert U.swr_read(txl, False) is want
+    assert U.swr_read(None, False) is False
+
+
+@pytest.mark.parametrize("mw,scale,hz,want", [(80, 500, 7100000, False), (81, 500, 7100000, True), (81, 500, 145000000, False),
+                                              (4000, 0, 7100000, False), (81, 50, 29999999, True), (79, 50, 7100000, False),
+                                              (81, 500, 50200000, True), (81, 500, 99999999, True), (81, 500, 100000000, False)])
+def test_swr_read_on_a_curve_image_leaves_the_scale_out_at_hf(mw, scale, hz, want):
+    txl = [0] * 15                           # review-364-2: such an image doesn't scale its record's watts
+    txl[2], txl[4], txl[10] = hz, mw, scale << 16 | 100
+    assert U.swr_read(txl, True) is want
+
+
+def test_power_over_on_a_curve_image_leaves_the_scale_out(krig):
+    radio, run = krig                        # 0.29 W in the record at step 1 is too much; scale 500 made it 0.06 W
+    txl = [0] * 15
+    txl[2], txl[4], txl[7], txl[10] = 7100000, 290, 1, 500 << 16 | 100
+    v = {"txl": txl, "txrx": 0}
+    assert U.power_over(7100000, 1, v, True, False) is None
+    assert "the record's peak forward 0.29 W" in U.power_over(7100000, 1, v, True, True)
+    txl[2] = 50200000                        # 6 m keeps the curve (review-364-3, low 8): 0.06 W before, so it passed
+    assert "the record's peak forward 0.29 W" in U.power_over(50200000, 1, v, True, True)
+    txl[2], txl[10] = 0, 100 << 16 | 100     # at 100 both ways agree
+    assert U.power_over(7100000, 1, v, True, False) == U.power_over(7100000, 1, v, True, True)
+
+
+@pytest.mark.parametrize("curve,code_want", [(True, 2), (False, 0)])
+def test_the_row_uses_the_images_curve(krig, monkeypatch, curve, code_want):
+    radio, run = krig
+    radio.curve, radio.scale = curve, 500
+    real = XWatch.next
+
+    def nxt(self, timeout):
+        t, v = real(self, timeout)
+        if radio.keyups and not radio.tx:
+            v["txl"][4] = 290
+        return t, v
+    monkeypatch.setattr(XWatch, "next", nxt)
+    code, out = run("X", *X1)
+    assert code == code_want and ("after the key-up: more power than step 1 asks" in out) is curve and not radio.tx, out
+
+
+@pytest.mark.parametrize("a,want", [(0.002, True), (0.0, False), (float("nan"), None), (float("inf"), None)])
+def test_meter_curve_reads_the_live_curve_once(monkeypatch, a, want):
+    p, asked = object.__new__(U.Probe), []
+    p.elf, p._curve = "x.elf", None
+    words = [U.struct.unpack("<I", U.struct.pack("<f", x))[0] for x in (100.0, a, 1.0)]
+    p._words = lambda sym, off, n, timeout=120: asked.append((sym, off, n)) or words
+    monkeypatch.setattr(U, "nm_sized", lambda e: {U.CURVE_SYM: [(0x24000500, 12)]})
+    if want is None:
+        with pytest.raises(U.Stop, match="gave no number"):
+            p.meter_curve()
+        return
+    assert p.meter_curve() is want and p.meter_curve() is want and asked == [(U.CURVE_SYM, 0, 3)]
+
+
+def test_meter_curve_not_in_the_image_or_no_symbols(monkeypatch):
+    p = object.__new__(U.Probe)
+    p.elf, p._curve = "x.elf", None
+    p._words = lambda *a, **k: pytest.fail("read")
+    monkeypatch.setattr(U, "nm_sized", lambda e: {"ts": [(0x24000100, 4)]})
+    assert p.meter_curve() is False          # from before the curve: scaled, as before
+    p._curve = None
+    monkeypatch.setattr(U, "nm_sized", lambda e: {})
+    with pytest.raises(U.Stop, match="no symbols"):
+        p.meter_curve()
+
+
+@pytest.mark.parametrize("row", ["X", "K1", "T1", "T2", "T3"])
+def test_other_image_or_rigctl_refused_before_anything_is_set(krig, row, monkeypatch):
+    radio, run = krig
+    radio.settings[169][0] = int(row == "T1")
+    argv = ["--paths", "rig"] if row == "T2" else []
+    radio.other_image = "the radio's image is not the ELF's: 0x1 at 0x08020000, the ELF 0x2"
+    code, out = run(row, *argv)
+    assert code == 3 and "image is not the ELF's" in out, out
+    radio.other_image = None
+
+    def no():
+        raise U.Refused("the rigctl in PATH is /usr/bin/rigctl, not the patched one")
+    monkeypatch.setattr(U, "rigctl_check", no)
+    code, out = run(row, *argv)
+    assert code == 3 and "not the patched" in out, out
+    assert radio.keyups == 0 and not radio.rig_cmds and not any(k == "cat" and m in (0x28, 0x09) for k, m, _ in radio.sent)
+
+
+def _image_probe(tmp_path, reply):
+    import types
+    segs = [(0x08020000, bytes(range(256)) * 40), (0x08030000, b"\x55" * 130)]
+
+    class SwdRefused(Exception):
+        pass
+    p = U.Probe.__new__(U.Probe)
+    p.elf, p.swd = "fw.elf", types.SimpleNamespace(elf_image=lambda e: (0x08020000, b"", segs), OPENOCD_CFG=["-f", "x"],
+                                                   Refused=SwdRefused)
+    mem = {a + i: x for a, b in segs for i, x in enumerate(b)}
+    p.run_dir = str(tmp_path)
+
+    def run(argv, **kw):
+        cmds = [argv[i + 1] for i, x in enumerate(argv) if x == "-c"]
+        assert cmds[0] == "init" and cmds[-1] == "shutdown"
+        files = []
+        for c in cmds[1:-1]:
+            m = U.re.fullmatch(r"dump_image \{([^{}]+)\} 0x(080[0-9a-f]{5}) 0x([0-9a-f]+)", c)
+            assert m and os.path.isabs(m.group(1)), c
+            files.append(m.group(1))
+            with open(m.group(1), "wb") as f:
+                f.write(bytes(mem[int(m.group(2), 16) + i] for i in range(int(m.group(3), 16))))
+        return reply(argv, files, mem)
+    p.run = run
+    return p, segs, mem
+
+
+def test_image_differs_compares_every_byte(tmp_path):
+    done = subprocess.CompletedProcess
+
+    def cut(argv, files, mem):
+        os.truncate(files[-1], 129)
+        return done(argv, 0, "", "")
+
+    def gone(argv, files, mem):
+        os.remove(files[0])
+        return done(argv, 0, "", "")
+
+    def late(*a):
+        raise subprocess.TimeoutExpired("openocd", 60)
+    p, segs, mem = _image_probe(tmp_path, lambda a, f, m: done(a, 0, "", ""))
+    assert p.image_differs() is None and p.image_bytes == 10240 + 130 == sum(len(b) for _, b in segs)
+    for at in (*range(0x08020000, 0x08022800, 97), 0x08030000, 0x08030081):     # a change of one byte anywhere
+        mem[at] ^= 1
+        why = p.image_differs()
+        assert "image is not the ELF's" in why and f"0x{at:08x}" in why and not p.image_bytes, why
+        mem[at] ^= 1
+    for reply, text in ((cut, "read 10369 of 10370 bytes"), (gone, "read 130 of 10370 bytes"), (late, "failed"),
+                        (lambda a, f, m: done(a, 1, "", ""), "openocd exit 1")):
+        p, _, _ = _image_probe(tmp_path, reply)
+        assert text in p.image_differs()
+    p.swd.elf_image = lambda e: (0, b"", [])
+    assert "loads nothing" in p.image_differs()
+    assert not list(tmp_path.iterdir())                # nothing of the image is left in the run folder
+
+
+def test_rigctl_check_by_path_version_and_driver(monkeypatch, tmp_path):
+    good, other = tmp_path / "good", tmp_path / "other"
+    line = " 40001  GUOHETEC               PMR-171                 %s      Stable      RIG_MODEL_PMR171"
+    texts = {"ver": f"rigctl Hamlib 5.0.0~git 2026-12-21T20:55:57Z SHA={U.RIGCTL_SHA} 64-bit", "drv": U.RIGCTL_DRIVER}
+
+    def script(d):
+        d.mkdir(exist_ok=True)
+        f = d / "rigctl"
+        f.write_text('#!/bin/sh\nif [ "$1" = -l ]; then echo "%s"; else echo "%s"; fi\n' % (line % texts["drv"], texts["ver"]))
+        f.chmod(0o755)
+    monkeypatch.setattr(U, "RIGCTL_DIR", str(good))
+    monkeypatch.setenv("PATH", f"{good}:/usr/bin:/bin")
+    script(good), script(other)
+    exe, text = RIGCTL_CHECK()
+    assert exe == str(good / "rigctl") and U.RIGCTL_SHA in text and U.RIGCTL_DRIVER in text
+    for k, v in (("ver", "rigctl Hamlib 4.7.2 2026-06-21T13:07:37Z SHA=40f63488f 64-bit"),
+                 ("ver", texts["ver"].replace(U.RIGCTL_SHA, "0123456789")), ("drv", "20250611.0")):
+        was, texts[k] = texts[k], v
+        script(good)
+        with pytest.raises(U.Refused):
+            RIGCTL_CHECK()
+        texts[k] = was
+    script(good)
+    monkeypatch.setenv("PATH", f"{other}:{good}:/usr/bin:/bin")
+    with pytest.raises(U.Refused, match="not the patched"):
+        RIGCTL_CHECK()
+
+
+def _unkey_rig(radio, act):
+    real = radio.rigctl
+
+    def rigctl(argv, **kw):
+        if argv[7:] == ["T", "0"] and radio.tx:
+            return act(argv, real, kw)
+        return real(argv, **kw)
+    radio.rigctl = rigctl
+
+
+def test_rigctl_slow_to_exit_after_its_unkey_passes(xrig):
+    import time
+    radio, run = xrig
+    seen = []
+
+    def act(argv, real, kw):
+        out = real(argv, **kw)               # TX off, then rigctl takes its time to close and exit
+        seen.append(kw["timeout"])
+        time.sleep(0.4)
+        return out
+    _unkey_rig(radio, act)
+    code, out = run()
+    assert code == 0 and seen == [U.X_RIG_KEY_S], out
+
+
+def test_rigctl_hung_with_tx_on_is_unkeyed_within_the_probes_second(xrig, monkeypatch):
+    import threading
+    radio, run = xrig
+    free, at = threading.Event(), []
+    _unkey_rig(radio, lambda argv, real, kw: (at.append(radio.clock()), free.wait(20),
+                                              subprocess.CompletedProcess(argv, -9, "", ""))[2])
+    kill = U.Rig.kill
+    monkeypatch.setattr(U.Rig, "kill", lambda self: (at.append("killed"), free.set(), kill(self)))
+    real_all = U.unkey_all
+    monkeypatch.setattr(U, "unkey_all", lambda ctx, **k: (at.append(radio.clock()), real_all(ctx, **k))[1])
+    code, out = run()
+    assert code == 2 and "not seen by the probe within 1 s" in out and not radio.tx, out
+    assert at[1] == "killed" and at[2] - at[0] <= U.X_UNKEY_S + U.WATCH_GAP_S
+
+
+def test_unkey_command_failed_after_tx_read_off_stops(xrig, monkeypatch):
+    import threading
+    radio, run = xrig
+    seen, off, real_next = threading.Event(), [], XWatch.next
+
+    def nxt(self, timeout):
+        t, v = real_next(self, timeout)
+        if radio.keyups and not radio.tx:
+            off.append(t)
+            if len(off) > 1:                 # the probe has read TX off: the unkey loop is over
+                seen.set()
+        return t, v
+
+    def act(argv, real, kw):
+        real(argv, **kw)
+        assert seen.wait(10)
+        return subprocess.CompletedProcess(argv, 1, "", "error")
+    monkeypatch.setattr(XWatch, "next", nxt)
+    _unkey_rig(radio, act)
+    code, out = run()
+    assert code == 2 and "the probe read TX off, but the unkey command failed" in out and not radio.tx, out
+
+
+def test_dry_turns_tx_off_for_every_guard(xrig, monkeypatch):
+    radio, run = xrig
+    monkeypatch.setitem(U.ROWS, "X", lambda ctx: ctx.rig("T", 1))        # a row that forgot it is dry
+    code, out = run("--dry")
+    assert code == 3 and radio.keyups == 0 and not radio.key_at, out
+
+
+@pytest.mark.parametrize("case", ["fails", "late"])
+def test_unkey_command_failed_or_late_stops(xrig, case):
+    radio, run = xrig
+
+    def act(argv, real, kw):
+        if case == "fails":
+            real(argv, **kw)                 # TX off, and rigctl says it failed
+            return subprocess.CompletedProcess(argv, 1, "", "error")
+        t0, watch = radio.clock(), XWatch.next
+
+        def off_late(self, timeout):         # TX off 1.05 s after the unkey was sent: late is not confirmed
+            if radio.clock() - t0 > 1.0:
+                XWatch.next = watch
+                radio.unkey("rig")
+            return watch(self, timeout)
+        XWatch.next = off_late
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    _unkey_rig(radio, act)
+    code, out = run()
+    assert code == 2 and not radio.tx, out
+    assert ("the unkey command failed" if case == "fails" else "within 1 s") in out or "rigctl exit 1" in out
+
+
+def test_rig_kill_ends_a_running_call():
+    import threading
+    import time
+    rig, got = U.Rig("fake"), []
+    kw = dict(stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    th = threading.Thread(target=lambda: got.append(rig.run(["sleep", "20"], timeout=30, **kw)))
+    t0 = time.monotonic()
+    th.start()
+    while rig.p is None and time.monotonic() - t0 < 10:
+        time.sleep(0.01)
+    rig.kill()
+    th.join(10)
+    assert got and got[0].returncode == -9 and time.monotonic() - t0 < 15 and rig.p is None
+    assert rig.run(["echo", "hi"], timeout=10, **kw).stdout == "hi\n"
+    with pytest.raises(subprocess.TimeoutExpired):
+        rig.run(["sleep", "20"], timeout=0.2, **kw)
+
+
+def test_steps_cat_cannot_set_are_skipped_never_a_neighbour(xrig, tmp_path):
+    assert [n for n in range(1, 31) if not U.cat_sets(0, n)] == [4, 9, 14, 19, 24, 26, 27, 28, 29, 30]
+    radio, run = xrig
+    code, out = run("--max-step", "5")
+    assert code == 0 and radio.keyups == 4 and "steps 4 skipped" in out, out
+    rows = x_keyups(tmp_path)
+    assert [r["step"] for r in rows] == ["1", "2", "3", "4", "5"] and rows[3]["keyed_ms"] == ""
+    assert rows[3]["stop"] == "skipped: CAT 0x28 can't set step 4 in power range 0"
+    sent = [U.cat_power_step(0, p[0]) for k, m, p in radio.sent if k == "cat" and m == 0x28]
+    assert sent == [1, 2, 3, 5]
+
+
+def test_a_test_run_never_writes_the_live_records(xrig, monkeypatch, tmp_path):
+    radio, run = xrig
+    monkeypatch.setattr(U, "LIVE_KEY_DIR", U.KEY_DIR)          # as if nothing had moved KEY_DIR away
+    code, out = run()
+    assert code == 3 and "a test run never writes" in out and radio.keyups == 0, out
+    assert not os.path.exists(os.path.join(U.KEY_DIR, U.KEY_RECORD))
+    with pytest.raises(U.Refused):
+        U.r7_write({})
+    monkeypatch.delenv("PYTEST_CURRENT_TEST")                  # outside pytest a faked clock or port is enough
+    code, out = run()
+    assert code == 3 and "a test run never writes" in out and radio.keyups == 0, out
+    U.live_only(os.path.join(U.KEY_DIR, U.KEY_RECORD))         # a real run writes it
+
+
+DRY = [("X", ["--max-step", "5"], 4), ("T1", ["--count", "3"], 5), ("T2", ["--paths", "link", "--count", "2"], 2),
+       ("T2", ["--paths", "cat", "--count", "2"], 2), ("T2", ["--paths", "rig", "--count", "2"], 2), ("T3", [], 1)]
+
+
+@pytest.mark.parametrize("tx", [False, True])
+@pytest.mark.parametrize("row,argv,n", DRY)
+def test_dry_prints_each_keyup_and_keys_nothing(krig, row, argv, n, tx):
+    radio, run = krig
+    radio.settings[169][0] = int(row == "T1")
+    radio.key = lambda src: pytest.fail(f"a dry run keyed by {src}")
+    code, out = run(row, "--dry", *argv, tx=tx)
+    assert code == 0 and "dry pass" in out, out
+    assert sum(ln.startswith("DRY") and ("would key" in ln or "would try" in ln) for ln in out.splitlines()) == n, out
+    assert not any(c == "T" and a[i + 1] != "0" for a in radio.rig_cmds for i, c in enumerate(a))
+    assert not any(k == "cat" and (m == 0 or m == 7 and p[:1] != b"\x01" or m == 0x21) for k, m, p in radio.sent)
+    assert not any(k == "link" and m == T.PTT and p != b"\x00" for k, m, p in radio.sent)
+    assert not os.path.exists(os.path.join(U.KEY_DIR, U.KEY_RECORD))
+    if "rig" in argv or row in ("X", "T1", "T3"):
+        assert out.count("rigctl T 0 took") == 1, out
+
+
+@pytest.mark.parametrize("row", U.DRY_ROWS)
+@pytest.mark.parametrize("fault", ["pa", "mv", "image", "timer", "region"])
+def test_dry_finds_what_would_refuse_the_real_run(krig, row, fault):
+    radio, run = krig
+    radio.settings[169][0] = int(row == "T1")
+    argv = ["--paths", "rig"] if row == "T2" else []
+    if fault == "timer":                     # X sets the timer; the T rows read it
+        if row == "X":
+            radio.settings[169][0] = 1
+        else:
+            radio.settings[437][0] = 0
+    elif fault == "region":
+        radio.settings[433][0] = 0
+    elif fault == "image":
+        radio.other_image = "the radio's image is not the ELF's"
+    else:
+        setattr(radio, fault, {"pa": 50, "mv": 11400}[fault])
+    code, out = run(row, "--dry", *argv, tx=False)
+    assert code == 3 and "refused" in out and radio.keyups == 0, out
+
+
+def test_dry_only_for_its_rows_and_never_beside_a_keyed_run(krig, capsys):
+    import fcntl
+    radio, run = krig
+    code, _ = run("K1", "--dry")
+    assert code == 3 and "--dry is for" in capsys.readouterr().out
+    os.makedirs(U.KEY_DIR, exist_ok=True)
+    fd = os.open(os.path.join(U.KEY_DIR, U.KEY_LOCK), os.O_RDWR | os.O_CREAT)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        code, out = run("X", "--dry", tx=False)
+        assert code == 3 and "another keyed run" in out, out
+    finally:
+        os.close(fd)
+
+
+# --- low-step-tools: no test tool keys at more power than it asked for ---
+
+def floor_radio(radio, low=0, floor=14):
+    """An image with tuner-floor's Low power row: STATE and the drive raise a kept step under the floor."""
+    radio.settings[U.LOW_POWER] = [low, 0, 1]
+    base = radio.state
+
+    def state():
+        p = bytearray(base())
+        if not radio.settings[U.LOW_POWER][0] and p[14]:
+            p[14] = max(p[14], floor)
+        return bytes(p)
+    radio.state = state
+    return radio
+
+
+def low_sets(radio):
+    return [struct.unpack_from("<i", p, 2)[0] for k, m, p in radio.sent
+            if k != "cat" and m == T.SET_VALUE and struct.unpack_from("<H", p)[0] == U.ITEM + U.LOW_POWER]
+
+
+def low_file():
+    return os.path.join(U.KEY_DIR, U.LOW_RECORD)
+
+
+X1 = ("--bands", "40m=7165000", "--max-step", "1")
+LOW_ROWS = [("X", X1), ("T1", ("--paths", "cat")), ("T2", ("--paths", "cat")), ("R4", ())]
+
+
+@pytest.mark.parametrize("row,argv", LOW_ROWS)
+def test_low_power_on_for_the_row_and_put_back(krig, row, argv):
+    radio, run = krig
+    floor_radio(radio)
+    if row == "T1":
+        radio.settings[169][0] = 1
+    code, out = run(row, *argv, tx=row[0] in "XT")
+    assert low_sets(radio) == [1, 0] and radio.settings[U.LOW_POWER][0] == 0, out
+    assert "tuner's lowest" not in out and "step in use" not in out and "LOW POWER" not in out, out
+    assert not os.path.exists(low_file())
+
+
+def test_low_power_on_for_rfpower_and_the_kept_step_back(rig):
+    radio, run = rig
+    floor_radio(radio)
+    radio.nr, radio.step = True, 7
+    code, out = run("R10")
+    assert code == 0 and low_sets(radio) == [1, 0] and radio.step == 7, out      # the kept step, not the raised one
+
+
+def test_low_power_already_on_is_left_on(krig):
+    radio, run = krig
+    floor_radio(radio, low=1)
+    code, out = run("X", *X1)
+    assert code == 0 and low_sets(radio) == [] and radio.settings[U.LOW_POWER][0] == 1, out
+
+
+def test_image_without_the_row_goes_on(krig):
+    radio, run = krig
+    code, out = run("X", *X1)
+    assert code == 0 and radio.keyups == 1 and low_sets(radio) == [], out
+
+
+def test_low_power_refused_keys_nothing(krig):
+    radio, run = krig
+    floor_radio(radio)
+    radio.refuse = set(radio.refuse) | {(U.LOW_POWER, 1)}
+    code, out = run("X", *X1)
+    assert code != 0 and radio.keyups == 0, out
+
+
+def test_low_power_that_does_not_take_keys_nothing(krig):
+    radio, run = krig
+    floor_radio(radio)
+    radio.settings[U.LOW_POWER] = [0, 0, 0]              # clamped back to off
+    code, out = run("X", *X1)
+    assert code == 3 and radio.keyups == 0 and "Low power read back 0/0" in out, out
+
+
+def test_low_power_put_back_after_a_stop(krig):
+    radio, run = krig
+    floor_radio(radio)
+    radio.events.append((1.0, lambda r: setattr(r, "mv", 11000)))
+    code, out = run("X", *X1)
+    assert code == 2 and "supply" in out and low_sets(radio) == [1, 0] and not os.path.exists(low_file()), out
+
+
+def test_low_power_never_put_back_while_tx_may_be_on(krig, monkeypatch):
+    radio, run = krig
+    floor_radio(radio)
+    radio.events.append((1.0, lambda r: setattr(r, "mv", 11000)))
+    monkeypatch.setattr(U, "unkey_all", lambda ctx, close=None: False)       # no path unkeys it
+    monkeypatch.setattr(U, "tx_reads", lambda ctx: (1, 1))
+    code, out = run("X", *X1)
+    assert code == 2 and low_sets(radio) == [1] and "LOW POWER IS STILL ON" in out and "TX does not read off" in out, out
+    assert json.load(open(low_file()))["was"] == 0
+
+
+def test_radio_lost_is_said_at_the_end_and_the_next_start_puts_it_back(krig, monkeypatch, capsys):
+    radio, run = krig
+    floor_radio(radio)
+    real = U.Link.setting
+
+    def lost(self, store, value=None):
+        if (store, value) == (U.LOW_POWER, 0):
+            raise U.rx.LinkLost("gone")
+        return real(self, store, value)
+    monkeypatch.setattr(U.Link, "setting", lost)
+    code, out = run("X", *X1)
+    assert code == 1 and "LOW POWER IS STILL ON, it was off" in out and os.path.exists(low_file()), out
+    monkeypatch.setattr(U.Link, "setting", real)
+    capsys.readouterr()
+    run("R1", tx=False)
+    assert "left LOW POWER ON" in capsys.readouterr().err and radio.settings[U.LOW_POWER][0] == 1
+    code, out = run("R4", tx=False)                      # the radio reads on: the file's value is the old one
+    assert "left LOW POWER ON" in capsys.readouterr().err and radio.settings[U.LOW_POWER][0] == 0
+    assert not os.path.exists(low_file())
+
+
+@pytest.mark.parametrize("state_step", [14, 2, 0])
+@pytest.mark.parametrize("row,argv", LOW_ROWS[:3])
+def test_step_in_use_above_the_step_or_not_read_refuses(krig, row, argv, state_step, monkeypatch):
+    radio, run = krig
+    if row == "T1":
+        radio.settings[169][0] = 1
+    real, n = U.x_tx_path, []
+
+    def late(ctx, hz, step):                             # raised only after every set-up read passed
+        base = radio.state
+        n.append(step)
+
+        def state():
+            p = bytearray(base())
+            p[14] = state_step
+            return bytes(p)
+        radio.state = state
+        return real(ctx, hz, step)
+    monkeypatch.setattr(U, "x_tx_path", late)
+    code, out = run(row, *argv)
+    assert n == [1] and code == 3 and radio.keyups == 0 and "step in use no higher than asked" in out, out
+
+
+@pytest.mark.parametrize("field,val,text", [("watts", 200, "power set in watts"), ("low", 0, "Low power row")])
+@pytest.mark.parametrize("keyed", [False, True])
+def test_watts_or_the_floor_seen_by_the_probe(krig, field, val, text, keyed):
+    radio, run = krig
+    good = {"watts": 0, "low": 1}
+    radio.touch.update(good if keyed else {**good, field: val})
+    if keyed:
+        radio.events.append((0.5, lambda r: r.touch.update({field: val})))
+    code, out = run("X", *X1)
+    assert (code, radio.keyups) == ((2, 1) if keyed else (3, 0)) and text in out and not radio.tx, out
+
+
+@pytest.mark.parametrize("fwd,step_at_peak", [(0.29, 0), (3.0, 0), (float("nan"), 0), (0.05, 14)])
+def test_too_much_power_while_keyed_ends_it_at_once(krig, monkeypatch, fwd, step_at_peak):
+    radio, run = krig
+    real, seen = XWatch.next, []
+
+    def nxt(self, timeout):
+        t, v = real(self, timeout)
+        if radio.tx:
+            seen.append(t)
+            v["fwd"] = fwd
+            v["txl"][4], v["txl"][7] = 0 if fwd != fwd else int(fwd * 1000), step_at_peak
+        return t, v
+    monkeypatch.setattr(XWatch, "next", nxt)
+    code, out = run("X", *X1)
+    want = "drives at step 14, not 1" if step_at_peak else "more power than step 1 asks"
+    assert code == 2 and want in out and not radio.tx and len(seen) == 1, out
+
+
+def test_curve_watts_over_the_step_stop_with_the_record_in_bounds(krig, monkeypatch):
+    radio, run = krig
+    real = XWatch.next
+
+    def nxt(self, timeout):
+        t, v = real(self, timeout)
+        v["fwd"] = 2.7 if radio.tx else 0.0              # the counts curve at the tuner's lowest step
+        return t, v
+    monkeypatch.setattr(XWatch, "next", nxt)
+    code, out = run("X", *X1)
+    assert code == 2 and "forward now 2.70 W" in out and not radio.tx, out
+
+
+def test_too_much_power_seen_only_in_the_last_pass_stops(krig, monkeypatch):
+    radio, run = krig
+    real = XWatch.next
+
+    def nxt(self, timeout):
+        t, v = real(self, timeout)
+        if radio.keyups and not radio.tx:
+            v["txl"][4] = 290                            # the peak in the record as the radio unkeyed
+        return t, v
+    monkeypatch.setattr(XWatch, "next", nxt)
+    code, out = run("X", *X1)
+    assert code == 2 and "after the key-up: more power than step 1 asks" in out and not radio.tx, out
+
+
+def test_step_limits():
+    L = U.step_limit()
+    rows = [ln.split("|")[1:-1] for ln in open(os.path.join(os.path.dirname(U.TOOLS), "docs", "reports",
+                                                            "power-steps-16dec.md")) if re.match(r"\| \d", ln)]
+    assert len(rows) == 25
+    for r in rows:                                       # the report's own figures, cell by cell
+        for name, cell in zip(L.OWNER_W, r[1:]):
+            m = re.match(r"\s*(?:([\d.]+)(?:→([\d.]+))?|–) \((?:([\d.]+)|–)\)", cell)
+            own, raw = m.group(2) or m.group(1), m.group(3)
+            n = int(r[0]) - 1
+            got = L.OWNER_W[name][n], L.RAW_W[name][n]
+            falls = m.group(2) is not None               # a reading that fell in the key-up: either figure
+            assert got[1] == (None if raw is None else float(raw)), (name, n + 1)
+            assert got[0] == (None if own is None else float(own)) or falls and got[0] == float(m.group(1)), (name, n + 1)
+    floors = {"160 m": (1.9e6, 8), "80 m": (3.6e6, 9), "40 m": (7.165e6, 14), "20 m": (14.2e6, 14), "17 m": (18.1e6, 13)}
+    for name, (hz, fl) in floors.items():
+        raw, own = L.RAW_W[name][fl - 1], L.OWNER_W[name][fl - 1]
+        assert L.over(hz, 1, raw * 1000, 100) and L.over(hz, 1, raw * 2500, 250) and L.over(hz, 1, None, 0, own / 1.4)
+        for step in range(1, 26):                        # its own reading is never over
+            r, o = L._at(L.RAW_W[name], step), L._at(L.OWNER_W[name], step)
+            assert L.over(hz, step, r * 1000, 100, o) is None
+    assert L.over(28.4e6, 1, 0, 100, 21.0) and L.over(146e6, 1, 0, 100, 1.5) and L.over(7.1e6, 30, 1300, 100, 23) is None
+    for bad in (0, 31):
+        with pytest.raises(ValueError):
+            L.limits(7.1e6, bad)
+
+
+# --- fix-367: review-367's findings ---
+
+def _pass(radio, act):
+    """act(radio, v) on every pass the probe reads, after it is read; the undo is the monkeypatch's."""
+    base = XWatch.next
+
+    def nxt(self, timeout):
+        t, v = base(self, timeout)
+        act(self.r, v)
+        return t, v
+    return nxt
+
+
+def _bump(radio, what):
+    if what == "step":
+        radio.step = 9
+    elif what == "dial":
+        radio.fa += 10
+    else:
+        radio.touch[what] += 1
+
+
+@pytest.mark.parametrize("when", ["dropping", "off"])
+@pytest.mark.parametrize("what", ["keys", "detents", "knob", "ptt", "step", "dial"])
+def test_x_touched_as_tx_drops_stops(xrig, what, when):
+    """M1: a hand on the radio at the unkey itself, or in the half second watched after it."""
+    radio, run = xrig
+    if when == "dropping":
+        real, hit = radio.unkey, []
+
+        def unkey(src, reason=0):
+            if radio.tx and not hit:
+                hit.append(1)
+                _bump(radio, what)
+            return real(src, reason)
+        radio.unkey = unkey
+    else:
+        real, hit = radio.tick, []
+
+        def tick():
+            if radio.keyups and not radio.tx and not hit and radio.clock() - radio.trip_at > 0.25:
+                hit.append(1)
+                _bump(radio, what)
+            real()
+        radio.tick = tick
+    code, out = run("--max-step", "2")
+    assert hit and code == 2 and len(radio.key_at) == 1 and not radio.tx, out
+    assert "touched as TX dropped" in out or what in ("step", "dial"), out
+
+
+def test_x_mic_pressed_while_keyed_stops(xrig):
+    """M1: a press while keyed adds one to the PTT count and no key-up."""
+    radio, run = xrig
+    radio.events.append((1.5, lambda r: r.touch.__setitem__("ptt", r.touch["ptt"] + 1)))
+    code, out = run()
+    assert code == 2 and "PTT or key presses 3 -> 5" in out and not radio.tx and radio.keyed_ms < 1900, out
+
+
+@pytest.mark.parametrize("row,argv,ok", [("T2", ["--paths", "link"], True), ("T2", ["--paths", "cat"], False),
+                                         ("T2", ["--paths", "rig"], False), ("T3", ["--case", "cat"], False),
+                                         ("T3", ["--case", "rig"], False), ("T3", ["--case", "close"], True)])
+def test_t_rows_press_count_only_where_it_is_fixed(krig, row, argv, ok):
+    """The link's keep-alive presses again every 250 ms; the other paths press once."""
+    radio, run = krig
+    radio.events.append((0.4, lambda r: r.touch.__setitem__("ptt", r.touch["ptt"] + 1)))
+    code, out = run(row, *argv, "--count", "1")
+    assert ("PTT or key presses" not in out) == ok and (code == 2) == (not ok), out
+
+
+@pytest.mark.parametrize("at", ["keyed", "late", "nan"])
+def test_x_swr_that_is_no_number_stops(xrig, monkeypatch, at):
+    """M2: the radio counts such a reading as over; it isn't "too low to measure"."""
+    radio, run = xrig
+
+    def act(r, v):
+        if at == "nan" and r.tx:
+            v["swr"] = float("nan")
+        elif at == "keyed" and r.keyups or at == "late" and r.keyups and not r.tx:
+            v["txl"][11] |= U.TXL_SWR_BAD
+    monkeypatch.setattr(XWatch, "next", _pass(radio, act))
+    code, out = run()
+    assert code == 2 and "no number" in out and "too low" not in out and not radio.tx, out
+    assert at == "late" or radio.keyed_ms < 500
+
+
+def _deaf(radio, monkeypatch, back=False):
+    """From the first unkey on: USB gone, the probe's reads failing, every unkey lost. back: the reset brings them back."""
+    base_read, base_reset, sent = FakeProbe.read, FakeProbe.reset, []
+    radio.deaf = False
+
+    def read(self, name, timeout=None):
+        if radio.deaf:
+            raise U.Stop("probe read failed")
+        return base_read(self, name, timeout)
+
+    def reset(self):
+        sent.append(radio.clock())
+        base_reset(self)
+        radio.deaf = not back
+        if not back:
+            radio.down_until = radio.clock() + 1e9
+    monkeypatch.setattr(FakeProbe, "read", read)
+    monkeypatch.setattr(FakeProbe, "reset", reset)
+
+    def go(r):
+        r.stuck, r.deaf, r.down_until, r.bad_read = {"rig", "cat", "link", "lapse"}, True, r.clock() + 1e9, True
+    radio.events.append((1.0, go))
+    return sent
+
+
+@pytest.mark.parametrize("back", [True, False])
+def test_reset_when_nothing_can_be_read(xrig, monkeypatch, back):
+    """M3: the reset is sent with both reads lost, after the unkey on every path, once."""
+    radio, run = xrig
+    sent = _deaf(radio, monkeypatch, back)
+    code, out = run("--reset")
+    assert len(sent) == 1 and code == 2 and not radio.tx, out
+    assert ["T", "0"] in radio.rig_cmds
+    assert sent[0] - radio.since < 15, sent
+    assert ("CHECK THE RADIO NOW" in out) == (not back), out
+
+
+def test_no_blind_reset_without_reset(xrig, monkeypatch):
+    radio, run = xrig
+    sent = _deaf(radio, monkeypatch)
+    code, out = run()
+    assert code == 2 and not sent and "CHECK THE RADIO NOW" in out, out
+
+
+@pytest.mark.parametrize("probe,cat,resets", [(0, None, 0), (None, 0, 0), (1, None, 1), (None, 1, 1), (None, None, 1),
+                                              (1, 0, 1)])
+def test_reset_never_where_a_read_says_off(monkeypatch, probe, cat, resets):
+    import types
+    n, order = [], []
+    ctx = types.SimpleNamespace(a=types.SimpleNamespace(reset=True), blind_reset=False, log=None,
+                                probe=types.SimpleNamespace(reset=lambda: n.append(len(order))))
+    monkeypatch.setattr(U, "unkey_paths", lambda c: order.append("unkey"))
+    monkeypatch.setattr(U, "gap_mark", lambda *a: None)
+    monkeypatch.setattr(U, "quiet_rec", lambda *a: None)
+    monkeypatch.setattr(U, "wait_back", lambda *a: None)
+    monkeypatch.setattr(U, "tx_reads", lambda c: (probe, cat))
+    assert not U._unkey_all(ctx, None)
+    assert len(n) == resets and all(x >= 1 for x in n)
+    assert not U._unkey_all(ctx, None)
+    assert len(n) == (1 if (probe, cat) == (None, None) else 2 * resets)       # blind: once a run
+
+
+@pytest.mark.parametrize("edge,ok", [(None, False), (28000000, False), (29700000, False), (30000000, True)])
+@pytest.mark.parametrize("row,argv", [("X", ("--bands", "10m=28500000")), ("X", ("--bands", "10m=29695000")),
+                                      ("T2", ("--paths", "cat", "--count", "1", "--hz", "28500000")),
+                                      ("X", ("--bands", "10m=28500000", "--dry"))])
+def test_10m_fm_needs_an_image_whose_step_acts_there(krig, row, argv, edge, ok):
+    """M4."""
+    radio, run = krig
+    radio.fm_hi = edge
+    code, out = run(row, *argv)
+    if ok and "29695000" not in argv[1]:               # 5 kHz deviation fits 28.5; 29.695 is on the margin, allowed
+        assert code == 0, out
+    if not ok:
+        assert code == 3 and "ignores the power step in FM on 10 m" in out and not radio.keyups, out
+        assert radio.fa == 7074000 and radio.ma == 1 and 40 not in timer_sets(radio)[:-1], out
+
+
+def test_10m_fm_refused_at_the_key_up_too(krig, monkeypatch):
+    """x_tx_path reads the frequency and mode the radio would key: a dial moved to 10 m after the set-up."""
+    radio, run = krig
+    real = U.x_set
+
+    def late(ctx, hz, *a, **k):
+        real(ctx, hz, *a, **k)
+        radio.fa = 28500000
+    monkeypatch.setattr(U, "x_set", late)
+    code, out = run("X")
+    assert code == 3 and "ignores the power step" in out and not radio.keyups, out
+
+
+def test_cw_on_10m_goes_on(krig):
+    radio, run = krig
+    code, out = run("K4", "--bands", "10m=28050000")
+    assert code == 0 and radio.keyups == 1, out
+
+
+def test_x_resolve_reads_the_fm_edge(monkeypatch, tmp_path):
+    """gdb's own lines for the model row (an ELF of #318's branch wasn't built here: the value line is a made one)."""
+    names = {e[0] for e in U.X_FIELDS.values() if isinstance(e, tuple)}
+    elf, runs = _fake_gdb(monkeypatch, tmp_path, {n: [(0x24002000, 64)] for n in names})
+    fake = U.subprocess.run
+    for i, (lines, want) in enumerate(((("$1 = 6", "$2 = 30000000"), 30000000), (("$1 = 6", "There is no member named fm_hi_hz."), None),
+                                       (("$1 = 7", "$2 = 30000000"), None), (("No symbol table is loaded.",), None))):
+        monkeypatch.setattr(U.subprocess, "run", lambda argv, _l=lines, **kw: subprocess.CompletedProcess(
+            argv, 0, fake(argv, **kw).stdout + "@@p0\n" + "\n".join(_l) + "\n@@p1\n", ""))
+        d = tmp_path / str(i)
+        d.mkdir()
+        assert U.x_resolve(elf, str(d))[2] == want
+        n = len(runs)
+        assert U.x_resolve(elf, str(d))[2] == want and len(runs) == n          # from its cache
+
+
+FOUND = (14250000, 0, 17, 60)
+
+
+def _found(radio):
+    radio.fa, radio.ma, radio.step, radio.settings[437][0] = FOUND
+    return radio
+
+
+def _as_found(radio):
+    return (radio.fa, radio.ma, radio.step, radio.settings[437][0])
+
+
+@pytest.mark.parametrize("row,argv,lock", [("X", (), 0), ("X", ("--dry",), 0), ("T1", ("--paths", "cat", "--count", "1"), 1),
+                                           ("T2", ("--paths", "cat", "--count", "1"), 0), ("T3", ("--case", "cat"), 0),
+                                           ("K1", (), 0), ("K2", (), 0), ("K3", (), 0), ("K4", (), 0)])
+def test_settings_back_as_found_after_a_pass(krig, row, argv, lock):
+    """M5, and the TX lock untouched."""
+    radio, run = krig
+    _found(radio).settings[169][0] = lock
+    code, out = run(row, *argv, *(("--tot", "60") if row[0] == "T" else ()))    # a T row takes the timer it finds
+    assert code == 0, out
+    assert _as_found(radio) == FOUND and radio.settings[169][0] == lock, out
+    assert "put back as found: 14250000 Hz" in out and "NOT AS FOUND" not in out
+    assert not os.path.exists(os.path.join(U.KEY_DIR, U.FOUND_RECORD))
+
+
+@pytest.mark.parametrize("end", ["trip", "touch", "no match", "refused", "signal", "bug"])
+def test_settings_back_as_found_after_every_other_ending(krig, monkeypatch, end):
+    radio, run = krig
+    _found(radio)
+    want = 0 if end == "no match" else 2
+    if end == "trip":
+        radio.events.append((1.5, lambda r: r.unkey("swr", reason=1)))
+    elif end == "touch":
+        radio.events.append((1.5, lambda r: _bump(r, "keys")))
+    elif end == "no match":
+        radio.swr_trips, want = 3, 1
+    elif end == "refused":
+        radio.settings[426][0], want = 0, 3
+    elif end == "signal":
+        radio.events.append((1.5, _interrupt))
+    else:
+        monkeypatch.setattr(U, "touch_start", lambda ctx: 1 / 0)
+        want = 1
+    code, out = run("X")
+    assert code == want and not radio.tx, out
+    assert _as_found(radio) == FOUND, out
+
+
+def test_settings_back_with_the_floor(krig):
+    """On an image with the Low power row the kept step comes back, not the raised one, and Low power last."""
+    radio, run = krig
+    floor_radio(_found(radio))
+    radio.step = 3
+    code, out = run("X")
+    assert code == 0 and radio.step == 3 and radio.fa == 14250000 and low_sets(radio) == [1, 0], out
+
+
+def test_settings_not_put_back_are_said_now_and_next_time(krig, monkeypatch, capsys):
+    radio, run = krig
+    _found(radio)
+    real = U.Link.state_set
+    monkeypatch.setattr(U.Link, "state_set", lambda self, **k: (_ for _ in ()).throw(U.LinkLost("gone")))
+    code, out = run("X")
+    assert code == 1 and "NOT AS FOUND" in out and "14250000 Hz" in out and "step 17" in out, out
+    monkeypatch.setattr(U.Link, "state_set", real)
+    capsys.readouterr()
+    code, out = run("X")
+    said = out + "".join(capsys.readouterr())
+    assert code == 0 and "an earlier run did not put the radio's settings back; before it: 14250000 Hz" in said, said
+    code, out = run("X")
+    assert code == 0 and "earlier run" not in out + "".join(capsys.readouterr()), out
+
+
+def test_settings_never_put_back_while_tx_may_be_on(krig):
+    radio, run = krig
+    _found(radio)
+    radio.stuck = {"rig", "cat", "link", "lapse", "timer", "cw"}         # every path the unkey tries
+    code, out = run("X")
+    assert code == 2 and radio.tx and radio.fa == 7165000 and "NOT AS FOUND (TX does not read off)" in out, out
+
+
+def test_tx_lock_changed_by_a_person_is_said_and_left(krig, monkeypatch):
+    radio, run = krig
+    real = U.x_set
+    monkeypatch.setattr(U, "x_set", lambda *a, **k: (real(*a, **k), radio.settings[169].__setitem__(0, 1)))
+    code, out = run("X")
+    assert radio.settings[169][0] == 1 and not radio.keyups and "TX lock 1" in out and "NOT AS FOUND" in out, out
+
+
+@pytest.mark.parametrize("row,argv", [("X", ()), ("X", ("--dry",)), ("T2", ("--paths", "cat")), ("K1", ())])
+@pytest.mark.parametrize("fault", ["tx", "watts"])
+def test_nothing_set_with_tx_on_or_power_in_watts(krig, monkeypatch, row, argv, fault):
+    """L5: refused before the frequency, mode, step, timer or Low power is set."""
+    radio, run = krig
+    floor_radio(_found(radio))
+    if fault == "tx":
+        radio.key("mic")
+    else:
+        monkeypatch.setattr(KWatch, "next", _pass_k(lambda r, v: v.__setitem__("watts", 55)))
+    code, out = run(row, *argv)
+    assert code == 3 and "nothing set" in out and not radio.key_at[1:], out
+    assert _as_found(radio) == FOUND and not low_sets(radio) and not timer_sets(radio), out
+
+
+def _pass_k(act):
+    base = KWatch.next
+
+    def nxt(self, timeout):
+        t, v = base(self, timeout)
+        act(self.r, v)
+        return t, v
+    return nxt
+
+
+def test_missing_power_fields_are_named(krig, monkeypatch):
+    """L4."""
+    radio, run = krig
+    _, out = run("X")
+    assert "not in this ELF, so not checked while keyed: Low power row, power set in watts" in out, out
+    monkeypatch.setattr(KWatch, "next", _pass_k(lambda r, v: v.update(low=1, watts=0)))
+    code, out = run("X")
+    assert code == 0 and "not checked while keyed" not in out, out
+
+
+def test_a_band_named_twice_is_refused(xrig):
+    """L1."""
+    radio, run = xrig
+    code, out = run("--bands", "40m,40M=7100000")
+    assert code == 3 and "names 40m twice" in out and not radio.keyups, out
+
+
+@pytest.mark.parametrize("row,argv", [("X", ()), ("T2", ("--paths", "cat", "--count", "1"))])
+def test_first_key_up_waits_out_the_gap_from_the_first_look(krig, tmp_path, row, argv):
+    """L2: a key-up by hand just before the row is in no record of ours."""
+    radio, run = krig
+    os.makedirs(U.KEY_DIR, exist_ok=True)
+    for f in (os.path.join(U.KEY_DIR, U.KEY_RECORD), str(tmp_path / "gap")):
+        with open(f, "w") as o:
+            o.write(f"{radio.clock() - 500:.3f} {radio.clock() - 500:.3f} off\n")
+    t0 = radio.clock()
+    code, out = run(row, *argv)
+    assert code == 0 and radio.key_at[0] - t0 >= 30, out
+
+
+def test_dry_run_stopped_by_a_signal_puts_all_back(krig, monkeypatch):
+    """L3: a real SIGTERM in a dry run."""
+    import signal
+    radio, run = krig
+    floor_radio(_found(radio))
+    old = signal.getsignal(signal.SIGTERM)
+    monkeypatch.setattr(U, "x_dry", lambda *a: os.kill(os.getpid(), signal.SIGTERM))
+    signal.signal(signal.SIGTERM, lambda *a: None)     # were it not caught, this would swallow it
+    try:
+        code, out = run("X", "--dry", tx=False)
+    finally:
+        signal.signal(signal.SIGTERM, old)
+    assert code == 1 and "SIGTERM" in out, out
+    assert _as_found(radio) == FOUND and low_sets(radio) == [1, 0] and not radio.keyups, out
 
 
 # --- review-keyed-6: a reply with no value, T1-T3 and every protection, R7's record left by a run cut short
