@@ -53,7 +53,7 @@ The app's "Go back to the stock firmware" (pull request #290) refuses every file
 | Stock channels, APRS, DMR, network settings (sector 14) | kept, only read: its channels copied into ours once | kept: a stock file stays below sector 14 |
 | Stock settings and calibration (serial EEPROM) | kept | kept, as the stock left them |
 
-Going back to a build before store-v3, then updating again, changes settings with no message on the radio. The older build starts from the settings in 10-11 as they were at the first store-v3 boot, so a TX lock set since is gone. When you update again, the store-v3 build goes on from its own copy in 12-13, so whatever you changed on the older build is dropped. Check the TX lock and your settings after each step. The web app says the same next to the radio's settings store.
+Going back to a build before store-v3, then updating again, changes settings with no message on the radio. The older build starts from the settings in 10-11 as they were at the first store-v3 boot, so a TX lock set since is gone. When you update again, the store-v3 build goes on from its own copy in 12-13, so whatever you changed on the older build is dropped. Check the TX lock and your settings after each step. The web app says the same next to the radio's settings store, and asks before it writes an older build to such a radio. An update from a USB stick can't ask.
 
 A key slot you clear or change keeps its old bytes readable in flash for a while: in the store's log and its older copy in 12-13 until the store is next copied and the old sector erased, and in 10-11 until a later build reuses them. Anyone with the radio open and an SWD probe could read them.
 
