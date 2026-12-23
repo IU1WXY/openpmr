@@ -570,23 +570,31 @@ static int sync_hits(const struct js8 *e, uint32_t t, uint32_t b)
     return hits;
 }
 
-/* the candidate search over rows [t0, t1): the best max_candidates by Costas score */
+/* the candidate search over rows [t0, t1): the best max_candidates by Costas score. sum holds each Costas row's eight
+ * tones from bin b, one for each b % fos, moved up a tone at a time */
 static void search_rows(struct js8 *e, uint32_t t0, uint32_t t1)
 {
     const uint32_t fos = e->si->fos;
     const uint8_t (*cs)[7] = js8_costas[e->si->costas];
     int nc = e->nc, lo = -1;          /* lo: the full list's lowest, -1 to be found again */
-    for (uint32_t t = t0; t < t1; t++)
+    const uint8_t *row[21];
+    int sum[21][2];
+    for (uint32_t t = t0; t < t1; t++) {
+        for (int i = 0; i < 21; i++) {
+            row[i] = e->wf + (size_t)sym_row(t, 36 * (i / 7) + i % 7) * e->nbins;
+            for (uint32_t p = 0; p < fos; p++) {
+                sum[i][p] = 0;
+                for (uint32_t q = 0; q < 8; q++) sum[i][p] += row[i][p + fos * q];
+            }
+        }
         for (uint32_t b = 0; b + 7u * fos < e->nbins; b++) {
+            const uint32_t p = b & (fos - 1u);          /* fos is 1 or 2 */
             int score = 0;
-            for (int a = 0; a < 3; a++)
-                for (int k = 0; k < 7; k++) {
-                    uint32_t r = sym_row(t, 36 * a + k);
-                    int sum = 0;
-                    for (uint32_t q = 0; q < 8; q++) sum += wfv(e, r, b + fos * q);
-                    int v = wfv(e, r, b + fos * cs[a][k]);
-                    score += v - (sum - v) / 7;
-                }
+            for (int i = 0; i < 21; i++) {
+                if (b >= fos) sum[i][p] += row[i][b + 7u * fos] - row[i][b - fos];
+                const int v = row[i][b + fos * cs[i / 7][i % 7]];
+                score += v - (sum[i][p] - v) / 7;
+            }
             score /= 21;
             if (score < e->cfg.min_score) continue;
             if (nc >= e->cfg.max_candidates) {
@@ -598,6 +606,7 @@ static void search_rows(struct js8 *e, uint32_t t0, uint32_t t1)
             e->cands[lo] = (struct cand){ (int16_t)score, (uint16_t)t, (uint16_t)b };
             lo = -1;
         }
+    }
     e->nc = nc;
 }
 
