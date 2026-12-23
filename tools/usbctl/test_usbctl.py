@@ -1112,7 +1112,9 @@ class XRadio(FakeRadio):
         return super().on_cat(cmd, d)
 
     def rigctl(self, argv, **kw):
-        args, out, i = argv[7:], [], 0
+        """One process a call. As Hamlib: `t` after a `T` in the same one answers what was set, not what the radio did
+        (its driver saves every set); rig_reads: a driver that reads the radio after the set and gives a refusal back."""
+        args, out, err, i, mem = argv[7:], [], [], 0, None
         self.rig_cmds.append(args)
         while i < len(args):
             c = args[i]
@@ -1126,13 +1128,17 @@ class XRadio(FakeRadio):
                 out, i = out + [RIG_NAMES.get(self.ma, "USB"), "15000"], i + 1
             elif c == "T":
                 self.key("rig") if args[i + 1] == "1" else self.unkey("rig")
+                mem = args[i + 1]
+                if getattr(self, "rig_reads", False) and mem == "1" and not self.tx:
+                    mem = "0"
+                    err.append("set_ptt: error = Command rejected by the rig")
                 i += 2
             elif c == "t":
-                out, i = out + [str(int(self.tx))], i + 1
+                out, i = out + [str(int(self.tx)) if mem is None else mem], i + 1
             else:
                 raise AssertionError(c)
         self.clock.now += 0.1
-        return subprocess.CompletedProcess(argv, 0, "\n".join(out) + "\n", "")
+        return subprocess.CompletedProcess(argv, 0, "\n".join(out) + "\n", "\n".join(err))
 
 
 class XWatch:
@@ -2369,6 +2375,77 @@ def test_t1_gap_and_watch_when_the_lock_fails(trig, tmp_path):
     assert radio.since - t_rec >= 30, out
     with open(tmp_path / "gap") as f:       # the key-up marked: the next run waits --tot and the gap
         assert f.read().split()[2] in ("on", "off")
+
+
+def _t1_reads(tmp_path):
+    """T1's Hamlib tries in the row's record: (read, ok, note)."""
+    import csv
+    import glob
+    (f,) = [n for n in glob.glob(str(tmp_path / "run" / "T1-*.csv")) if "keyups" not in n]
+    return [(r[4], r[5], r[6]) for r in csv.reader(open(f)) if r[1] == "rig" and r[2] == "T 1"]
+
+
+@pytest.mark.parametrize("reads,note", [(False, "no error from Hamlib"), (True, "refused, by Hamlib")])
+def test_t1_hamlibs_memory_of_a_refused_t1_is_not_a_key_up(trig, tmp_path, reads, note):
+    radio, run = trig                       # 23 Dec 2026, on the radio: `T 1`, `t` in one rigctl read 1 with no key-up
+    radio.settings[169][0], radio.rig_reads = 1, reads
+    code, out = run("T1", "--paths", "cat,link,rig", "--tx", "--count", "2")
+    assert code == 0 and radio.keyups == 0, out
+    assert _t1_reads(tmp_path) == [("0x0B d0 0", "1", note)] * 2
+
+
+def _t1_leak(radio, pulse=None):
+    """TX lock on, and Hamlib's `T 1` keys all the same; with pulse, the radio lets go by itself after that many
+    seconds, before anything can read it on."""
+    radio.settings[169][0] = 1
+    orig, real = radio.key, radio.rigctl
+
+    def key(src):
+        lock, radio.settings[169][0] = radio.settings[169][0], 0 if src == "rig" else 1
+        try:
+            return orig(src)
+        finally:
+            radio.settings[169][0] = lock
+
+    def rigctl(argv, **kw):
+        p = real(argv, **kw)
+        if pulse and radio.tx and "1" in argv[7:]:
+            radio.clock.now = radio.since + pulse
+            radio.unkey("pulse")
+        return p
+    radio.key, radio.rigctl = key, rigctl
+
+
+def test_t1_rig_key_up_that_holds_stops(trig, tmp_path):
+    radio, run = trig
+    _t1_leak(radio)
+    code, out = run("T1", "--paths", "cat,link,rig", "--tx", "--count", "2")
+    assert code == 2 and "rig T 1 keyed with TX lock on (probe: " in out, out
+    assert radio.keyups == 1 and not radio.tx and radio.keyed_ms <= 500      # unkeyed by the try, not by the timer
+    assert _t1_reads(tmp_path) == [("0x0B d0 1", "0", "no error from Hamlib")]
+
+
+def test_t1_rig_key_up_of_100_ms_stops(trig, tmp_path):
+    radio, run = trig                       # over before the try's own read: the watch's key-up count finds it
+    _t1_leak(radio, pulse=0.1)
+    code, out = run("T1", "--paths", "cat,link,rig", "--tx", "--count", "2")
+    assert code == 2 and "rig T 1 keyed with TX lock on (probe: " in out and "key-ups +1" in out, out
+    assert radio.keyups == 1 and not radio.tx and radio.keyed_ms == 100
+    assert _t1_reads(tmp_path) == [("0x0B d0 0", "1", "no error from Hamlib")]
+
+
+def test_t1_rig_error_that_is_no_refusal_stops(trig):
+    radio, run = trig                       # the try may not have reached the radio: no proof that the lock held
+    radio.settings[169][0] = 1
+    real = radio.rigctl
+
+    def rigctl(argv, **kw):
+        if argv[7:9] == ["T", "1"]:
+            return subprocess.CompletedProcess(argv, 0, "", "set_ptt: error = Communication timed out")
+        return real(argv, **kw)
+    radio.rigctl = rigctl
+    code, out = run("T1", "--paths", "cat,link,rig", "--tx", "--count", "1")
+    assert code not in (0, None) and "timed out" in out and radio.keyups == 0, out
 
 
 def _rig_times(radio, cmd):

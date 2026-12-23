@@ -527,16 +527,16 @@ class Rig:
             raise LinkLost(f"rigctl exit {p.returncode}: {(p.stderr or '').strip()[-120:]}")
         return p.stdout.split()
 
-    def answer(self, *args):
-        """rigctl's exit, stdout and stderr, for a command whose error is the answer (R15)."""
+    def answer(self, *args, timeout=30.0):
+        """rigctl's exit, stdout and stderr, for a command whose error is the answer (R15, T1)."""
         args = [str(a) for a in args]
         rig_guard(args, self.tx)
         argv = [self.program(), "-m", str(self.model), "-r", self.path, "-s", "115200"] + args
         try:
             p = self.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         text=True, timeout=30)
+                         text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
-            raise LinkLost("rigctl took over 30 s")
+            raise LinkLost(f"rigctl took over {timeout:.2f} s")
         return p.returncode, p.stdout or "", p.stderr or ""
 
 
@@ -2313,7 +2313,8 @@ def t_path(ctx, path):
         elif "c" in held and "keyed by 0x0B d0" not in res and left > CAT_READ_LEFT_S:   # 1 s at most
             res["keyed by 0x0B d0"] = held["c"].status()["tx"] == 1
         elif path == "rig" and "keyed by Hamlib t" not in res and left > CAT_READ_LEFT_S:   # no CAT session:
-            o = ctx.rig("t", timeout=left - WATCH_GAP_S)     # its close can unkey (T3 cat)
+            # its close can unkey (T3 cat). A rigctl of its own: after a `T 1` in the same one, `t` is only Hamlib's memory
+            o = ctx.rig("t", timeout=left - WATCH_GAP_S)
             res["keyed by Hamlib t"] = o[0].strip() == "1"
 
     def unkey():
@@ -2333,6 +2334,20 @@ def t_path(ctx, path):
 
 T_WANT = {"link": ("keyed by PTT_STATE", "keyed by TX_STATE", "meters while keyed"),
           "cat": ("keyed by 0x0B d0",), "rig": ("keyed by Hamlib t",)}
+
+
+def rig_try(ctx):
+    """T1's `T 1`, in a rigctl of its own: what Hamlib said, for the record. Hamlib's word is not the radio's: its PMR-171
+    driver takes every set for done, and a `t` in the same rigctl answers from that memory (on the radio, 23 Dec 2026:
+    "1" with TX lock on and no key-up). A driver that reads the radio after the set gives the refusal as an error; any
+    other error means the try may not have reached the radio, which proves nothing about the lock."""
+    rc, out, err = ctx.rig.answer("T", 1, timeout=X_RIG_KEY_S)
+    said = " ".join((out + " " + err).split())
+    if "rejected" in said:
+        return "refused, by Hamlib"
+    if rc != 0 or "error" in said.lower():
+        raise LinkLost(f"rigctl T 1: exit {rc}: {said[-120:]}")
+    return "no error from Hamlib"
 
 
 def row_T1(ctx):
@@ -2367,9 +2382,13 @@ def row_T1(ctx):
                             c.unkey()
                         ctx.rec(path, what, i, f"0x0B d0 {got['tx']}", got["tx"] == 0)
                     else:
-                        o = ctx.rig("T", 1, "t", "T", 0, timeout=X_RIG_KEY_S)   # one rigctl, so the watch reads on
-                        got["tx"] = int(o[-1].strip() == "1")
-                        ctx.rec(path, what, i, f"Hamlib t {o[-1].strip()}", got["tx"] == 0)
+                        # the read is the radio's own, 0x0B; a key-up over before it is the watch's to find, which
+                        # reads on through both. settle=False: rigctl's frames came first, and an unkey never waits
+                        said = rig_try(ctx)
+                        with ctx.cat(settle=False) as c:
+                            got["tx"] = c.status()["tx"]
+                            c.unkey()
+                        ctx.rec(path, what, i, f"0x0B d0 {got['tx']}", got["tx"] == 0, said)
                 gap_wait(ctx, a.gap)
                 r = k2_press(ctx, a.hz, path, None, n_start, send=send, step=a.step, what=f"{path} {what}, {n} times")
                 n_start = r["n0"] if n_start is None else n_start
