@@ -34,7 +34,7 @@ and the apply touch only the synthesiser object, so it does not read as an AGC
 or a display-mode control. This agrees with `cat-unknown.md`'s "receive-LO
 setting" reading (medium there); a radio check would settle it.
 
-## 0x49 - the FHSS extra bytes (writes read in the code, meaning still open)
+## 0x49 - the FHSS extra bytes (written, never read: read in the code, V3.7.6)
 
 Handler `0x08059078` (V3.7.6): d0 -> enable routine `0x08056930`; `(d1<<8)|d2`
 clamped 1-1000 -> block+2 (hop count); then it stores a boolean derived from
@@ -42,7 +42,7 @@ clamped 1-1000 -> block+2 (hop count); then it stores a boolean derived from
 
 So `+0x11` is a boolean taken from `d3 != 0` and `+0x12` is the raw `d4` byte -
 matching `cat-unknown.md`'s "d3 != 0 to +0x11; d4 to +0x12" on a second image.
-What the two fields control is still open (it needs the block's readers traced).
+Their readers, traced (V3.7.6, block `0x2400dd08` there; `0x2400dd04` in the image `cat-unknown.md` used): every code load of the block's address, followed one register level, and every aligned word in the image that points into the block. `+0x11` and `+0x12` have the two stores above and no load. The config table has no id for them (it has `+0` and `+2`, the FHSS on byte and the hop count). So in this image the two bytes 0x49 sets change nothing. The flag-and-byte pattern would fit the FHSS screen's encryption and key, but that screen touches only `+0` and `+2` (`dmr-trace`), so the name is not shown.
 
 ## Cross-references
 - `docs/reports/cat-unknown.md` 0x45 and 0x49 rows (meaning columns updated).
