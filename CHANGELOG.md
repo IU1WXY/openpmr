@@ -21,6 +21,7 @@
 
 ### Digital modes
 
+- Picking a mode, CW included, after the FT8 app moved the frequency now keeps the frequency you are on. Before, the radio went back to where it was before FT8. Holding MENU to leave FT8 for the apps still puts the old mode and frequency back. Tested on a computer, not on a radio.
 - The sideband you pick for a digital mode is kept over a power-off: RTTY, PSK, plain DIGI, FreeDV, FT8, FT4, JS8, WSPR, Olivia, NavTex, DSC, Feld Hell, SSTV and WeFax come back on the side you last used, USB until you pick one. Plain DIGI and FreeDV now keep a side of their own, apart from RTTY's and PSK's: in either, LSB or USB from the MODE key's list moves it to that side and stays in the mode, and the side it is already on leaves for plain SSB, as in RTTY and PSK. DIGI set by CAT with no side named, and a band change that keeps DIGI, start on DIGI's own side. Built and tested on a computer, not yet tried on the radio.
 
 ## 1.0-beta1-test.11 - 2026-12-15
