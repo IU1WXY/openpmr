@@ -161,6 +161,26 @@ def cmd_fw(a):
         u.drop()
 
 
+def cmd_diag(a):
+    from . import diag
+    from .fwupdate import UpdateError
+    u = _fw_updater(a)
+    try:
+        if a.cmd == "restart":
+            print(f"restarted: up {diag.restart(u, save=not a.no_save) / 1000:.1f} s")
+        elif a.sector:
+            for n in a.sector:
+                print(f"sector {n}: {diag.sector_hash(u, n)}")
+        else:
+            print("\n".join(diag.lines(diag.read(u), full=a.full)))
+        return 0
+    except UpdateError as e:
+        print(e, file=sys.stderr)
+        return 1
+    finally:
+        u.drop()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser("pmr171")
     ap.add_argument("--port"); ap.add_argument("--baud", type=int, default=115200)
@@ -186,9 +206,18 @@ def main(argv=None):
     u.add_argument("--release", help="the release name the new firmware should report")
     s = fws.add_parser("status", parents=[force], help="the update state, its reason and the held sectors")
     s.add_argument("--hash", type=int, metavar="N", help="also the SHA-256 of the first N bytes of sector 1 on")
+    d = sub.add_parser("diag", help="the radio's insides: last reset and fault, last key-up, the settings store (reads only)")
+    d.add_argument("--sector", type=int, choices=range(16), action="append", metavar="N",
+                   help="instead, the SHA-256 of flash sector N (0-15), worked out on the radio; may be repeated")
+    d.add_argument("--full", action="store_true",
+                   help="every word, also this unit's calibration words and the exact transmit frequency: not for a public report")
+    r = sub.add_parser("restart", help="save the settings and restart the radio (USB cable only, refused while it transmits)")
+    r.add_argument("--no-save", action="store_true", help="restart without saving: what changed since the last save is lost")
     a = ap.parse_args(argv)
+    a.force = getattr(a, "force", False)
     handler = {"probe": cmd_probe, "monitor": cmd_monitor,
-               "channels": cmd_channels, "get": cmd_get, "fw": cmd_fw}[a.cmd]
+               "channels": cmd_channels, "get": cmd_get, "fw": cmd_fw,
+               "diag": cmd_diag, "restart": cmd_diag}[a.cmd]
     try:
         return handler(a)
     except (OSError, ImportError) as e:

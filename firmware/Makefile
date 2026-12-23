@@ -137,6 +137,8 @@ AGL_T = $(if $(wildcard $(AGL_SRC)),build/test_acall_glue)
 KBDG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_kbdrx_glue.c
 KBDG_T = $(if $(wildcard $(KBDG_SRC)),build/test_kbdrx_glue)
 SETSG_T = $(if $(wildcard $(OPG_SRC)),build/test_setstate_glue)
+RSTG_T = $(if $(wildcard $(OPG_SRC)),build/test_restart_glue)
+UIDRV_SRC ?= $(dir $(OPG_SRC))../ui/ui_driver.c
 RMG_SRC ?= $(dir $(FT8G_SRC))../ui/radio_management.c
 RMG_T = $(if $(wildcard $(RMG_SRC)),build/test_rmsteps_glue)
 LKG_T = $(if $(wildcard $(OPG_SRC)),build/test_linkkeys_glue)
@@ -166,7 +168,7 @@ build/test_% build/ftl/%.o build/mono/%.o build/ft2ref/%.o: override CC := $(CC_
 -include $(wildcard build/*.d build/*/*.d build/*/*/*.d)
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table codec2-host datac-table ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_txpforce build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_usbq build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(MTRG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(RMG_T) $(MKG_T) $(CKG_T) $(LKG_T) $(CATFG_T) $(CATPG_T) $(TUNGR_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_filtsel build/test_swrsweep build/test_sweepcalc build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow $(CHRG_T)
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_txpforce build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_usbq build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(MTRG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(RSTG_T) $(RMG_T) $(MKG_T) $(CKG_T) $(LKG_T) $(CATFG_T) $(CATPG_T) $(TUNGR_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_diaglink build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_filtsel build/test_swrsweep build/test_sweepcalc build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow $(CHRG_T)
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -211,6 +213,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	./build/test_settings
 	./build/test_fwupdate
 	./build/test_serupd
+	./build/test_diaglink
 	./build/test_uimodes
 	./build/test_uimodes_rxonly
 	./build/test_spidma
@@ -283,6 +286,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(CWG_T),timeout 60 ./build/test_cwtext_glue,@echo "cwtext glue: skipped, no $(CWG_SRC)")
 	$(if $(CWG_T),timeout 60 ./build/test_cwtext_glue_rx,@echo "cwtext glue rx-only: skipped, no $(CWG_SRC)")
 	$(if $(KBDG_T),timeout 60 ./build/test_kbdrx_glue,@echo "kbdrx glue: skipped, no $(KBDG_SRC)")
+	$(if $(RSTG_T),timeout 60 ./build/test_restart_glue,@echo "restart glue: skipped, no $(OPG_SRC)")
 	$(if $(SETSG_T),timeout 60 ./build/test_setstate_glue,@echo "setstate glue: skipped, no $(OPG_SRC)")
 	$(if $(RMG_T),timeout 60 ./build/test_rmsteps_glue,@echo "rmsteps glue: skipped, no $(RMG_SRC)")
 	$(if $(MKG_T),timeout 60 ./build/test_modekey_glue,@echo "modekey glue: skipped, no $(MKG_SRC)")
@@ -484,6 +488,9 @@ build/test_menuwalk: menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikey
 
 build/test_fwupdate: fwupdate/fwupdate.c test/test_fwupdate.c | build
 	$(CC) $(CFLAGS) -o $@ fwupdate/fwupdate.c test/test_fwupdate.c
+
+build/test_diaglink: fwupdate/diaglink.c fwupdate/diaglink.h fwwriter/fwwriter.c oproto/oproto.h test/test_diaglink.c | build
+	$(CC) $(CFLAGS) -Ifwwriter -Iinclude -o $@ fwupdate/diaglink.c fwwriter/fwwriter.c test/test_diaglink.c
 
 build/test_serupd: fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c test/test_serupd.c | build
 	$(CC) $(CFLAGS) -Ifwwriter -o $@ fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c test/test_serupd.c
@@ -1024,6 +1031,12 @@ build/test_cwtext_glue: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*.h)
 build/test_cwtext_glue_rx: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*.h) $(CWG_SRC) $(CWT) | build
 	cp $(CWG_SRC) build/cwg_src_rx.c
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -Itest/cwglue_stub -I$(dir $(CWG_SRC)) -DCWG_SRC='"$(abspath build/cwg_src_rx.c)"' test/test_cwtext_glue.c $(CWT) -o $@
+build/test_restart_glue: test/test_restart_glue.c test/glue_cut.awk fwupdate/diaglink.c fwupdate/diaglink.h fwwriter/fwwriter.c oproto/oproto.h $(OPG_SRC) $(UIDRV_SRC) | build
+	awk -f test/glue_cut.awk -v re='^(static dl_(restart|hash)_t dl_|static uint8_t dl_hash_port|static BANK2_CODE (void|bool) (diag_env|tune_up|diag_hash_poll)[(]|static void (restart_(get|poll)|streams_off)[(])' $(OPG_SRC) > build/restart_fns.c
+	awk -f test/glue_cut.awk -v re='^bool UiDriver_SaveFor' $(UIDRV_SRC) > build/restart_save.c
+	$(CC) $(CFLAGS) -DPMR171_BOARD -DPMR171_CAT -Ifwwriter -Iinclude -DGLUE='"$(abspath build/restart_fns.c)"' -DUISAVE='"$(abspath build/restart_save.c)"' \
+	  test/test_restart_glue.c fwupdate/diaglink.c fwwriter/fwwriter.c -o $@
+
 build/test_setstate_glue: test/test_setstate_glue.c $(OPG_SRC) | build
 	awk '/^static bool set_state\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) > build/setstate_fn.c
 	$(CC) $(CFLAGS) -DSETSTATE='"$(abspath build/setstate_fn.c)"' test/test_setstate_glue.c -o $@

@@ -5,6 +5,7 @@
 #include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_
 #include "pmr171_uikeys_glue.h"   /* dial-fix */
 #include "pmr171_tuner_glue.h"
+#include "pmr171_swrsweep_glue.h"
 #include "pmr171_aprs_glue.h"
 #include "pmr171_vox_glue.h"
 #include "pmr171_gps_glue.h"
@@ -42,6 +43,12 @@
 #include "pmr171_scope_glue.h"   /* Pmr171Scope_Overlay */
 #include "pmr171_sat_glue.h"
 #include "serupd.h"
+#include "diaglink.h"
+#include "bank2.h"
+#include "meters.h"                /* pmr171_txlast */
+#include "pmr171_power_glue.h"   /* pmr171_diag */
+#include "pmr171_fault.h"
+#include "uhsdr_flash.h"
 #include "gps.h"                /* after UHSDR's headers: its <stdbool.h> would change their bool */
 #include "rtsrule.h"
 #include "opctl.h"
@@ -910,10 +917,117 @@ static void noise_poll(void)
     if (Pmr171Oproto_PushAll(&a) != 0) { was = a; sent_ms = now; }
 }
 
+static dl_hash_t dl_hash;                /* diag-link: DIAG_GET section 3, a slice each poll */
+static uint8_t dl_hash_port, dl_hash_seq;
+
+/* the port's session ends (HELLO, BYE, closed): its pushes, and a sector's hash it asked for (review-358 L8) */
 static void streams_off(void)
 {
     memset(P->sub, 0, sizeof P->sub);
     P->gps_once = false;
+    if (dl_hash_port == (uint8_t)(P - ports)) dl_hash.busy = 0;
+}
+
+/* diag-link: the radio's insides and a restart over the link (docs/protocol.md, DIAG_GET and RESTART) */
+extern meters_txlast_t pmr171_txlast;
+extern volatile uint32_t pmr171_autosave[3];
+static dl_restart_t dl_restart;
+
+/* A tune or an SWR sweep between its key-ups, or its CW not yet given back: RESTART waits, it doesn't end them */
+static BANK2_CODE bool tune_up(void)
+{
+    const sws_t *s = Pmr171SwrSweep_State();
+    return (s && sws_running(s)) || Pmr171SwrSweep_CwHeld() || Pmr171Tuner_Busy() || Pmr171Tuner_CwHeld();
+}
+
+static BANK2_CODE void diag_env(dl_env_t *e, bool usb)
+{
+#ifndef PMR171_RX_ONLY
+    e->keyed = tx_busy() || Pmr171TxSwitch_Keyed();
+#else
+    e->keyed = tx_busy();                   /* the receive image has no TX switch */
+#endif
+    e->pending = ts.ptt_req || tune_up();
+    e->asking = Pmr171Update_Up() != 0;
+    e->usb = usb;
+}
+
+static BANK2_CODE void diag_get(const struct oproto_msg *m, uint8_t seq)
+{
+    enum { N = sizeof pmr171_diag / 4u };
+    uint32_t w[2u + PMR171_FAULT_WORDS + N];
+    struct oproto_msg a = { .type = OP_DIAG };
+    a.u.diag.section = m->u.diag.section; a.u.diag.data = (const uint8_t *)w;
+    if (m->u.diag.section == OPROTO_DIAG_START) {
+        w[0] = pmr171_diag.rcc_rsr;
+        w[1] = HAL_GetTick();
+        Pmr171Fault_Words(&w[2]);
+        for (unsigned i = 0; i < N; i++) w[2u + PMR171_FAULT_WORDS + i] = ((const volatile uint32_t *)&pmr171_diag)[i];
+        a.u.diag.len = sizeof w;
+    } else if (m->u.diag.section == OPROTO_DIAG_KEYUP) {
+        a.u.diag.data = (const uint8_t *)&pmr171_txlast;
+        a.u.diag.len = METERS_TXLAST_WORDS * 4u;
+    } else if (m->u.diag.section == OPROTO_DIAG_STORE) {
+        Pmr171Flash_StoreDiag(w);
+        for (unsigned i = 0; i < 3u; i++) w[PMR171_STORE_DIAG_WORDS + i] = pmr171_autosave[i];
+        a.u.diag.len = (PMR171_STORE_DIAG_WORDS + 3u) * 4u;
+    } else {                                /* a sector's hash: answered when it is done, diag_hash_poll */
+        dl_env_t e;
+        diag_env(&e, true);
+        const int why = dl_hash_start(&dl_hash, m->u.diag.arg, e.keyed, Pmr171Flash_Writes(m->u.diag.arg));
+        if (why) send_error((uint8_t)why, OP_DIAG_GET, seq);
+        else { dl_hash_port = (uint8_t)(P - ports); dl_hash_seq = seq; }
+        return;
+    }
+    reply_send(&a, seq);
+}
+
+static BANK2_CODE void diag_hash_poll(void)
+{
+    uint8_t sha[32];
+    dl_env_t e;
+    diag_env(&e, true);
+    const int r = dl_hash_step(&dl_hash, Pmr171Flash_HashRead, e.keyed, Pmr171Flash_Writes(dl_hash.sector), sha);
+    if (r == DL_MORE || !ports[dl_hash_port].link.hello) return;
+    P = &ports[dl_hash_port];
+    if (r != DL_DONE) {
+        send_error_why(r == DL_UNREADABLE ? OPE_BAD_VALUE : OPE_BUSY, OP_DIAG_GET, dl_hash_seq,
+                       r == DL_KEYED ? 0u : r == DL_CHANGED ? OPROTO_WHY_SECTOR_WRITTEN : 1u);
+        return;
+    }
+    struct oproto_msg a = { .type = OP_DIAG };
+    a.u.diag.section = OPROTO_DIAG_SECTOR; a.u.diag.arg = dl_hash.sector; a.u.diag.len = 32; a.u.diag.data = sha;
+    reply_send(&a, dl_hash_seq);
+}
+
+/* Bank 1: the save writes the store */
+static void restart_get(const struct oproto_msg *m, uint8_t seq)
+{
+    dl_env_t e;
+    diag_env(&e, P == &ports[0]);
+    const int why = !Pmr171Oproto_InControl((int)(P - ports)) ? OPE_LISTEN_ONLY : dl_restart_ask(&e, m->u.restart.how);
+    if (why) { send_error_why((uint8_t)why, OP_RESTART, seq, why == OPE_LINK_REFUSED ? OPROTO_WHY_OWN_CABLE : 0u); return; }
+    struct oproto_msg a = *m;
+    if (a.u.restart.how == OPROTO_RESTART_SAVE) {     /* the radio stays as it is, a channel applied too: PTT may still win */
+        if (!UiDriver_SaveForReset()) a.u.restart.how = OPROTO_RESTART_NOT_SAVED;   /* no restart to lose the settings */
+        Pmr171UiApps_Restore();                       /* the save's text off now: a dropped restart draws nothing keyed */
+    }
+    P = &ports[0];
+    reply_send(&a, seq);
+    if (a.u.restart.how != OPROTO_RESTART_NOT_SAVED) dl_restart_arm(&dl_restart, HAL_GetTick(), seq);
+}
+
+static void restart_poll(uint32_t now)
+{
+    dl_env_t e;
+    diag_env(&e, true);
+    const int r = dl_restart_poll(&dl_restart, &e, now);
+    if (r == DL_R_DROPPED) Pmr171Oproto_SendError(0, OPE_BUSY, OP_RESTART, dl_restart.seq);
+    if (r != DL_R_GO) return;
+    *(__IO uint32_t *)(SRAM2_BASE) = 0;     /* never the bootloader's 0x99: this restart comes back to the app */
+    __DSB();
+    SCB_CleanDCache();
+    NVIC_SystemReset();
 }
 
 /* review-353-4 M1, M2: the app's PTT off, or its stop of a send (the forms of these that need no control),
@@ -1233,6 +1347,12 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         reply_send(&a, seq);
         break;
     }
+    case OP_DIAG_GET:
+        diag_get(m, seq);
+        break;
+    case OP_RESTART:
+        restart_get(m, seq);
+        break;
     case OP_UPDATE_GET:                     /* idle; the hash, when a size is given, over main loop passes */
         if (!m->u.upd_get.has_size) {       /* the notice up after a BEGIN: confirm, so the app waits on it */
             static uint16_t held;           /* sectors 1-9 don't change while the app runs: read once */
@@ -1619,13 +1739,17 @@ void Pmr171Oproto_PassStart(void) { pass_due = true; }
 void Pmr171Oproto_Poll(int connected)
 {
     noise_poll();
+    const bool hashing = upd_hash.busy;
     upd_hash_poll();
+    if (dl_hash.busy && !hashing) diag_hash_poll();   /* one hash's slice a poll, up to three a pass */
     const uint32_t now = HAL_GetTick();
+    if (dl_restart.armed) restart_poll(now);
     if (!inited) {
         for (int i = 0; i < OP_PORTS; i++) {
             oproto_link_init(&ports[i].link, i ? OPL_BT : OPL_USB, pmr171_rfpath_model, 0, OP_CAPS | OPROTO_CAP_NOISE | (Pmr171Tuner_Present() ? OPROTO_CAP_TUNER : 0u) | OPROTO_CAP_SAT | OPROTO_CAP_SSTV | OPROTO_CAP_WEFAX | OPROTO_CAP_TEXT
                             | OPROTO_CAP_UPDATE | OPROTO_CAP_SETTAB, &handlers, &ports[i]);   /* bit 28: the serial update passed on the radio (6 Dec 2026) */
             ports[i].link.release = Pmr171_FirmwareName();   /* HELLO_ACK's release name (1.3) */
+            ports[i].link.caps2 = OPROTO_CAP2_DIAG;
             opctl_init(&ports[i].ctl);
             opctl_share(&ports[i].ctl, port_ctl, OP_PORTS);
             kiss_port_init(&kp[i]);

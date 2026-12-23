@@ -25,6 +25,10 @@
 - SAM on Mode is gone too: SAM is reached by holding MODE in AM on the channel screen.
 - Every channel comes back in its own saved mode, LSB and USB too, whatever the frequency before it; CW and digital channels do so even with CW on Mode or Digital on Mode off; those switches only decide what the MODE key steps through.
 
+### The app
+
+- Connection has "Save a report for the developers": a small text file from the connected radio with its last restart, last crash, last transmission and settings memory, for you to attach to a bug report. It holds no calibration, callsign, position or keys, and the page sends it nowhere. `pmr171 diag` prints the same from the command line; only `pmr171 diag --full` adds your radio's calibration words and the exact transmit frequency. And `pmr171 restart` saves the settings and restarts the radio over USB. Not yet tried on a radio.
+
 ### Digital modes
 
 - Picking a mode, CW included, after the FT8 app moved the frequency now keeps the frequency you are on. Before, the radio went back to where it was before FT8. Holding MENU to leave FT8 for the apps still puts the old mode and frequency back. Tested on a computer, not on a radio.

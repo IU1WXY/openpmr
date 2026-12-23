@@ -742,6 +742,34 @@ static long erases_all(void) { return erases[10] + erases[11] + erases[12] + era
 
 /* this unit's start (1 Dec 2026): both banks locked, sectors 10-11 blank, the HAL back before
  * the flash is done. Image J stopped after the receive mark with Flash_Init 1. */
+/* diag-link: the store's state for DIAG section 2, nothing written; and the sector hash's guarded read */
+static void case_store_diag(void)
+{
+    uint32_t w[PMR171_STORE_DIAG_WORDS], fw[PMR171_FW_WORDS];
+    memset(flash, 0xFF, WIN_SIZE);
+    Pmr171Flash_StoreDiag(w);
+    CHECK((w[4] & 0xFFFFu) == 0 && w[4] >> 16 == 0xFFu && w[5] == (4094u << 16));   /* both pages erased, no valid page */
+    CHECK(Flash_Init() == HAL_OK);
+    CHECK(Flash_UpdateVariable(7, 0x1234) == HAL_OK && Flash_UpdateVariable(8, 0x1234) == HAL_OK);
+    const uint32_t before = programs;
+    Pmr171Flash_StoreDiag(w);
+    CHECK(w[0] == pmr171_store_state[0] && w[1] == pmr171_store_state[1] && w[1] >> 16 == 2u && w[2] == 0 && w[3] == 0);
+    CHECK((w[4] & 0xFFu) == PMR171_PG_VALID && (w[4] >> 8 & 0xFFu) == PMR171_PG_ERASED && w[4] >> 16 == PAGE0);
+    CHECK((w[5] & 0xFFFFu) == 4094u - Pmr171Flash_FreeSlots() && (w[5] & 0xFFFFu) == 2u && w[5] >> 16 == 4094u);
+    CHECK(w[6] == Pmr171Flash_EccCount() && programs == before);
+    CHECK(Pmr171Flash_HashRead(WIN_BASE, fw) == 1 && !memcmp(fw, flash, FW));
+    CHECK(Pmr171Flash_HashRead(0x08200000u, fw) == 0 && Pmr171Flash_HashRead(0x07FFFFE0u, fw) == 0 && Pmr171Flash_HashRead(WIN_BASE + 4u, fw) == 0);
+    /* review-358 M2: each sector's own count of programs and erases, 10 to 13, the channel store's too */
+    uint32_t n[16], word[PMR171_FW_WORDS] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    for (uint32_t s = 0; s < 16u; s++) n[s] = Pmr171Flash_Writes(s);
+    CHECK(Flash_UpdateVariable(7, 0x4321) == HAL_OK && Pmr171Flash_Writes(10) != n[10] && Pmr171Flash_Writes(11) == n[11]);
+    n[10] = Pmr171Flash_Writes(10);
+    CHECK(Pmr171Flash_ChanProgram(0x08180000u, word) == 0 && Pmr171Flash_Writes(12) == n[12] + 1u && Pmr171Flash_Writes(13) == n[13]);
+    CHECK(Pmr171Flash_ChanErase(13) == 0 && Pmr171Flash_Writes(13) == n[13] + 1u && Pmr171Flash_Writes(12) == n[12] + 1u);
+    CHECK(Pmr171Flash_ChanErase(12) == 0 && Pmr171Flash_Writes(12) == n[12] + 2u && Pmr171Flash_Writes(10) == n[10]);
+    for (uint32_t s = 0; s < 17u; s++) if (s < 10u || s > 13u) CHECK(Pmr171Flash_Writes(s) == 0u);
+}
+
 static void case_unit_start(void)
 {
     flash_blank();
@@ -1256,6 +1284,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "power loss before each step of a transfer", case_power_loss_before },
     { "power loss in the middle of each step", case_power_loss_torn },
     { "guard refuses sectors 0-9, 14, 15", case_guard },
+    { "the store's state for DIAG, and the sector hash's read", case_store_diag },
     { "probe: a double ECC error on the read", case_probe_double_ecc },
     { "probe: a single ECC flag cleared and counted", case_probe_single_ecc },
     { "the one-pass table against a scan a look-up; a save's words and slot reads", case_table_vs_scan },

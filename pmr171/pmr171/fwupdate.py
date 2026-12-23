@@ -116,8 +116,8 @@ class LinkLost(OSError):
 
 
 class RadioError(Exception):
-    def __init__(self, code: int, about: int):
-        self.code, self.about = code, about
+    def __init__(self, code: int, about: int, detail: int = 0):
+        self.code, self.about, self.detail = code, about, detail
         super().__init__(ERR_WORDS.get(code, f"error {code}"))
 
 
@@ -131,6 +131,8 @@ def parse_hello_ack(p: bytes) -> dict:
     f = dict(zip(names, struct.unpack_from("<BBHBBIB", p)))
     if len(p) > 11:                                          # 1.3: the release name, n8 then its bytes
         f["release"] = bytes(p[12:12 + p[11]]).decode("utf-8", "replace")
+        if len(p) >= 16 + p[11]:                             # the second capability word, absent from older radios
+            f["caps2"] = struct.unpack_from("<I", p, 12 + p[11])[0]
     return f
 
 
@@ -179,7 +181,7 @@ class Link:
                     return f
                 if m == T.ERROR and (f["about_seq"] == seq and seq is not None or f["about_type"] in about):
                     del self.queue[i]
-                    raise RadioError(f["code"], f["about_type"])
+                    raise RadioError(f["code"], f["about_type"], f["detail"])
             left = end - self.clock.now()
             if left <= 0:
                 return None

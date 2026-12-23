@@ -28,6 +28,10 @@ int Pmr171Fault_KeyedAtReset(void);
 void Pmr171Fault_KeyedAtResetDone(void);
 void Pmr171Fault_VoxLockMark(int on);
 int Pmr171Fault_VoxLockAtReset(void);
+/* diag-link, DIAG section 0: [0] faults in a row, before a start was done, that this start found; then the
+ * heartbeat's fault record: marker (0xFA17FA17 or 0), PC, LR, CFSR, HFSR, BFAR, IPSR. */
+#define PMR171_FAULT_WORDS 8u
+void Pmr171Fault_Words(uint32_t w[PMR171_FAULT_WORDS]);
 /* The IWDG a fault started is stopped by the system reset that follows (device check 5 Dec 2026,
  * tools/swd/iwdg-survive.tcl; an earlier note here said the opposite):
  * WdgBoot, from Pmr171Hb_Start, refreshes it and, with the fault path's mark in the DTCM,

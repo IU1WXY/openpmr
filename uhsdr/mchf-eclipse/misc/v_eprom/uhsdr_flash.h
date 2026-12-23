@@ -95,6 +95,15 @@ int Pmr171Flash_Readable(uint32_t addr, uint32_t len);   /* 1: every flash word 
 int Pmr171Flash_KeyGet(uint8_t slot, uint8_t rec[48]);
 int Pmr171Flash_KeyPut(uint8_t slot, const uint8_t rec[48]);
 uint32_t Pmr171Flash_EccCount(void);           /* bank-2 ECC flags found and cleared */
+/* diag-link, DIAG section 2, read only: [0]-[3] pmr171_store_state; [4] page 0's state, page 1's << 8 (0 erased,
+ * 1 other, 2 receiving, 3 received, 4 valid), the page in use << 16 (0xFF none); [5] variable slots used in it,
+ * all it has << 16; [6] the ECC count. */
+#define PMR171_STORE_DIAG_WORDS 7u
+void Pmr171Flash_StoreDiag(uint32_t w[PMR171_STORE_DIAG_WORDS]);
+/* diag-link: one flash word of any sector, 0-15, under the store's guard: 1 read, 0 not (read only) */
+int Pmr171Flash_HashRead(uint32_t addr, uint32_t out[8]);
+/* programs and erases of a sector issued since the start; 0 for any but 10-13, the only ones written */
+uint32_t Pmr171Flash_Writes(uint32_t sector);
 #endif
 
 #endif /* __UHSDR_FLASH_H */

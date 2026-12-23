@@ -269,9 +269,19 @@ uint32_t Pmr171Fault_BootFaults(void)
     return count_get();
 }
 
+static uint32_t start_faults;             /* the count as this start found it */
+
+void Pmr171Fault_Words(uint32_t w[PMR171_FAULT_WORDS])
+{
+    w[0] = boot_done ? start_faults : count_get();   /* the first 15 s: the count itself, not yet cleared (review-358 L1) */
+    for (unsigned i = 0; i < 7u; i++)
+        w[1u + i] = HB_WORDS[4u + i];
+}
+
 void Pmr171Fault_BootDone(void)
 {
     boot_done = true;
+    start_faults = count_get();
     if (count_get() < PMR171_FAULTS_CLOSE)
         count_set(0);
 }
