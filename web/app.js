@@ -190,7 +190,7 @@
         if (demo && DEMO_STARTS_WITH_CONTROL) { demo.acceptNext = true; await session.askControl(); }
       });
       say(app ? 'Connected to the ' + transport.label + ', ' + O.helloText(ack) + '.'
-        : 'Connected to the radio\'s updater on the ' + transport.label + '. The update carries on.');
+        : 'Connected to the radio\'s updater on the ' + transport.label + '. An update that was under way carries on. If the radio shows OPENPMR RESCUE, press Update the radio.');
       ui.connect.hidden = ui.demo.hidden = true;
       ui.disconnect.hidden = false;
       chLink(ack);

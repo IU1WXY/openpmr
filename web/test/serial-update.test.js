@@ -514,3 +514,18 @@ test('every write path asks the stock list: the generic serial write and the ROM
   flow.dfu = { backup: { id: 1 }, write: async () => { throw new Error('written'); } };
   await assert.rejects(flow.write(NEW, null), /the test stock, the stock firmware/);
 });
+
+// boot-rescue: three starts that didn't finish, and the radio opened its writer by itself: idle, nothing begun, flash whole
+test('a radio in rescue: backed up and written over the same link, with no notice on the radio', async () => {
+  const r = rig({ newRelease: 'OpenPMR 1.1' });
+  r.radio.mode = 'writer';
+  await r.open();
+  assert.equal(r.session().radio.release, 'updater');
+  assert.equal(S.pathFor(r.session()), 'serial');
+  await r.upd.backup();
+  const steps = new Set();
+  await r.upd.write(NEW, p => steps.add(p.step), { model: 1, variant: 0, release: 'OpenPMR 1.1' });
+  assert.ok(!steps.has('confirm') && steps.has('write'), [...steps].join());
+  assert.equal(r.radio.mode, 'app');
+  assert.ok(Buffer.from(written(r)).equals(Buffer.from(NEW)));
+});

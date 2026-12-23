@@ -25,7 +25,9 @@ static uint32_t tick, sram;
 static uint32_t HAL_GetTick(void) { return tick; }
 static void __DSB(void) {}
 static void SCB_CleanDCache(void) {}
-static void NVIC_SystemReset(void) { resets++; }
+static int cleared, cleared_first;   /* boot-rescue: the unfinished-start count, set to 0 before the reset */
+static void Pmr171Fault_StartsClear(void) { cleared++; }
+static void NVIC_SystemReset(void) { cleared_first = cleared; resets++; }
 static bool tx_busy(void) { return keyed; }
 static int Pmr171TxSwitch_Keyed(void) { return keyed; }
 static int Pmr171Update_Up(void) { return asking; }
@@ -78,6 +80,7 @@ static void fresh(void)
     keyed = asking = tuning = sweeping = mode_held = ptt_in_save = false;
     control = on_channel = save_ok = chan_ok = true;
     saves = chan_flushes = left_channel = ended_tune = restores = resets = 0;
+    cleared = cleared_first = 0;
     tick = 1000;
     P = ports;
 }
@@ -98,12 +101,13 @@ static void t_restart(void)
     CHECK(resets == 0, "the answer goes first");
     wait_out();
     CHECK(resets == 1 && sram == 0, "then the reset, back to the app");
+    CHECK(cleared_first == 1, "a restart asked for is no failed start");
 
     fresh(); ask(1); wait_out();
     CHECK(saves == 0 && chan_flushes == 0 && out.how == OPROTO_RESTART_UNSAVED && resets == 1, "without the save");
 
     fresh(); save_ok = false; ask(0); wait_out();
-    CHECK(out.type == OP_RESTART && out.how == OPROTO_RESTART_NOT_SAVED && resets == 0, "a failed save: no restart");
+    CHECK(out.type == OP_RESTART && out.how == OPROTO_RESTART_NOT_SAVED && resets == 0 && cleared == 0, "a failed save: no restart");
     CHECK(on_channel && left_channel == 0, "a failed save: the channel and its TX-off stay");
     CHECK(restores == 1, "a failed save: its text off the screen");
 

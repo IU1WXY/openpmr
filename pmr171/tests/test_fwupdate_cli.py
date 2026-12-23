@@ -444,3 +444,21 @@ def test_backup_reads_all_when_the_app_says_none_held():
     radio.held = 0                                           # test.3's app answered UPDATE_GET with held 0
     data, sectors = u.backup()
     assert sectors == list(range(1, 10))
+
+
+def test_a_radio_in_rescue_takes_the_update_with_no_backup_and_no_question(fake_cli, tmp_path, capsys, monkeypatch):
+    """boot-rescue: three starts that didn't finish, so the radio opened its writer by itself: idle, nothing begun."""
+    make = cli._fw_updater
+
+    def rescued(a):
+        u = make(a)
+        fake_cli["radio"].mode, fake_cli["radio"].release = "writer", fu.UPDATER
+        return u
+    monkeypatch.setattr(cli, "_fw_updater", rescued)
+    img = tmp_path / "fw.bin"
+    img.write_bytes(image())
+    assert cli.main(["fw", "update", str(img), "--backup", str(tmp_path / "pre.bin"), "--release", "1.5.1"]) == 0
+    radio, out = fake_cli["radio"], capsys.readouterr().out
+    assert "updated: the radio runs 1.5.1" in out and written(radio, image())
+    assert not (tmp_path / "pre.bin").exists() and "5 s" not in out
+    assert T.CONTROL not in [t for mode, t in radio.log if mode == "writer"]
