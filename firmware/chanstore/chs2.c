@@ -479,10 +479,12 @@ int chs2_open(struct chs2 *s, const struct chanstore_flash *fl, unsigned sector_
             s->v1 = (int8_t)pick;
         }
     }
-    /* beside our active copy the other sector is kept as it is, until a copy erases it as its target: a
-     * good v1 sector for a downgrade (store-v2-fix 3), our previous copy (store-v2-fix-3 3), or a cut copy */
+    /* beside our active copy a good copy is kept as it is, until a copy erases it as its target: a good v1
+     * sector for a downgrade (store-v2-fix 3), our previous copy (store-v2-fix-3 3). store-next-4: anything else there,
+     * a cut copy or an older one whose erase was cut, is erased at this start (chs2_service), so its torn words aren't
+     * read at every start until the next copy */
     for (int i = 0; i < 2; i++)
-        s->dirty[i] = s->active < 0 && i != s->v1 && !sector_blank(s, i);
+        s->dirty[i] = (s->active < 0 ? i != s->v1 : k[i] == H_NONE) && !sector_blank(s, i);
     index_store(s);
     return CHS_OK;
 }

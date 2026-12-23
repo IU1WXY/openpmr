@@ -439,6 +439,31 @@ static void t_erase_cost(void)
     CHECK(fl[old][14] == CHS2_LAYOUT);            /* the old copy still whole */
 }
 
+/* store-next-4 (review-store-next L3): a copy cut part way is junk beside the one in use: erased at the next start, once,
+ * and not in TX, so no later start reads its torn words. A blank sector asks for no erase. */
+static void t_cut_copy_erased(void)
+{
+    make_v1(&A);
+    boot();
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+    const int a = st.active, o = 1 - a;
+    for (long cut = 1; cut <= 3001; cut += 1500) {       /* the first word of the base, two inside it, each torn */
+        ops = 0;
+        cut_at = cut;
+        CHECK(chs2_turn(&st, true) != CHS_OK && dead == 1);
+        boot();
+        CHECK(st.active == a && st.dirty[o] && chs2_passed(&st) == 0);
+        n_erase = 0;
+        CHECK(chs2_service(&st, false) && n_erase == 0);
+        CHECK(!chs2_service(&st, true) && n_erase == 1);
+        uint32_t left = 0;
+        for (uint32_t i = 0; i < SEC; i++) left += fl[o][i] != 0xFF;
+        CHECK(left == 0);
+        boot();
+        CHECK(!st.dirty[o] && !chs2_service(&st, true) && n_erase == 1 && matches(&st, &A));
+    }
+}
+
 static void t_guard_fresh(void)
 {
     static struct chs2 g;
@@ -1295,6 +1320,11 @@ static void t_erase_left(void)
                 n_named += chs2_passed(&st) == 12u + (unsigned)o;
                 if (cut_kind == E_ZERO && part[p] == 40) CHECK(chs2_passed(&st) == 12u + (unsigned)o);
                 if (cut_kind == E_NONE) CHECK(chs2_passed(&st) == 0);
+                bool junk = false;                       /* no good header and not blank: this start's erase takes it */
+                for (uint32_t i = 0; st.kind[o] == 0 && i < SEC && !junk; i++) junk = fl[o][i] != 0xFF || bad[o][i / 32] == 1;
+                CHECK(st.dirty[o] == junk);
+                (void)chs2_service(&st, true);
+                CHECK(st.active == a && matches(&st, &A) && (!junk || (fl[o][0] == 0xFF && fl[o][SEC - 1] == 0xFF)));
                 CHECK(chs2_turn(&st, true) == CHS_OK && st.active == o);   /* and the copy goes in at the next try */
                 boot();
                 n_wrong += st.active != o || !matches(&st, &A) || chs2_passed(&st) != 0;
@@ -1359,7 +1389,8 @@ int main(int argc, char **argv)
         printf("chs2 oldcut: %d checks, %d failed\n", checks, fails);
         return fails != 0;
     }
-    if (argc > 1 && strcmp(argv[1], "eraseleft") == 0) { /* store-next-4's case alone */
+    if (argc > 1 && strcmp(argv[1], "eraseleft") == 0) { /* store-next-4's cases alone */
+        t_cut_copy_erased();
         t_erase_left();
         CHECK(outside == 0);
         printf("chs2 eraseleft: %d checks, %d failed\n", checks, fails);
@@ -1380,6 +1411,7 @@ int main(int argc, char **argv)
     t_guard_fresh();
     t_fix();
     t_erase_cost();
+    t_cut_copy_erased();
     t_full();
     t_migrate_cuts();
     t_copy_cuts();
