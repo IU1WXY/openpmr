@@ -2,6 +2,7 @@
 
 import importlib.util
 import os
+import re
 import struct
 import zlib
 
@@ -391,11 +392,15 @@ def test_run_row_written_read_returns_its_exit(monkeypatch, tmp_path):
         def __init__(self, *a):
             pass
 
+        def exec(self, ops):
+            assert ops == [("r", 0x2001F100)]                  # the model id's word
+            return [6]
+
         def close(self):
             return 0, ""
 
     def bands(bus, kind, regions, hold=None, seq=1, tx=None):
-        seen["hold"] = hold
+        seen["hold"], seen["tx"] = hold, tx
         return [(r, "st", "out", seen["ok"](i), {"held": hold is not None}) for i, r in enumerate(regions)]
 
     class Rec:
@@ -415,7 +420,7 @@ def test_run_row_written_read_returns_its_exit(monkeypatch, tmp_path):
     monkeypatch.setattr(run.shutil, "which", lambda exe: "/usr/bin/openocd")
     monkeypatch.setattr(run, "screen_hold", lambda elf, sym: (0x2001F000, "hold: on"))
     monkeypatch.setattr(run, "nm_symbol", lambda elf, sym: (0x2001F100, 1, 0))
-    monkeypatch.setattr(run, "hold_image_differs", lambda bus, sc, elf: None)
+    monkeypatch.setattr(run, "image_differs", lambda bus, sc, elf: None)
     args = type("A", (), {"region": None, "out": str(tmp_path / "r.png"), "dry_run": False, "write": True,
                           "dummy": None, "runs_dir": str(tmp_path), "probe": False, "elf": "fw.elf",
                           "band": None, "no_hold": False})()
@@ -428,7 +433,8 @@ def test_run_row_written_read_returns_its_exit(monkeypatch, tmp_path):
     args.region = "0,0,32,8"                               # a region: its one session's result
     seen["ok"] = lambda i: True
     rc, lines = run.screen_row(args, Rec(), str(tmp_path))
-    assert rc == 0 and seen["hold"] is None and "st out True" in lines[1], lines
+    assert rc == 0 and seen["hold"] is None and "st out True" in lines[2], lines
+    assert lines[1].startswith("TX read 0 times") and seen["tx"].addr == 0x2001F100, lines
     seen["ok"] = lambda i: False
     assert run.screen_row(args, Rec(), str(tmp_path))[0] == 1
 
@@ -699,29 +705,97 @@ def test_read_bands_keeps_the_first_error_when_hold_off_fails():
 
 
 TX_AT = 0x24001000
+TX_OPS = [("r", sc.GPIOB + sc.ODR), ("r", sc.GPIOA + sc.ODR), ("r", TX_AT), ("r", TX_AT + 44)]
+
+
+def check():
+    """The PMR-171's TX check, its record at TX_AT."""
+    return sc.TxCheck(TX_AT, sc.TX_PINS[6])
 
 
 class TxBus(OffBus):
-    """OffBus with the last key-up's record: each TX read takes the next state (True keyed)."""
-    def __init__(self, states, magic=0x54584C33):
+    """OffBus with the TX key lines low and the last key-up's record: each TX read takes the next
+    state (True keyed, "PB1" or "PA9" that line high with the record still off)."""
+    def __init__(self, states, magic=0x54584C34):
         OffBus.__init__(self)
         self.states, self.magic, self.tx_reads = list(states), magic, 0
 
     def exec(self, ops):
         OffBus.exec(self, ops)
         if ops and ops[0][0] == "r":
-            assert [op for op in ops] == [("r", TX_AT), ("r", TX_AT + 44)]
+            assert [op for op in ops] == TX_OPS
             self.tx_reads += 1
-            return [self.magic, 0x301 if self.states.pop(0) else 0x300]   # bits 8-15 a trip reason, not keyed
+            s = self.states.pop(0)
+            return [~(1 << 1) & 0xFFFF | (s == "PB1") << 1, ~(1 << 9) & 0xFFFF | (s == "PA9") << 9,   # the others high
+                    self.magic, 0x301 if s is True else 0x300]   # bits 8-15 a trip reason, not keyed
         return []
 
 
-def test_keyed_reads_the_tx_records_flag_and_distrusts_a_bad_magic():
-    assert sc.keyed(TxBus([True]), TX_AT) is True
-    assert sc.keyed(TxBus([False]), TX_AT) is False
-    for m in (0x54584C32, 0x54584C31):
-        assert sc.keyed(TxBus([False], magic=m), TX_AT) is False
-    assert sc.keyed(TxBus([False], magic=0), TX_AT) is True
+def test_tx_check_reads_the_records_flag_and_distrusts_a_bad_magic():
+    c = check()
+    assert c.why(TxBus([True]), "start", "now") == "keyed now (pmr171_txlast)"
+    assert c.why(TxBus([False]), "start", "now") is None
+    for m in (0x54584C33, 0x54584C32, 0x54584C31):
+        assert c.why(TxBus([False], magic=m), "halts", "now") is None
+    assert "can't be read now" in c.why(TxBus([False], magic=0), "bands", "now")
+    assert c.field() == "tx_reads=6 tx_off=4 start=1 bands=0 halts=3"
+    assert c.line() == ("TX read 6 times, off 4 times (1 at the start, 0 between bands, 3 in halts): "
+                        "PB1 and PA9 low, pmr171_txlast not keyed")
+
+
+@pytest.mark.parametrize("pin,band", [("PB1", "HF"), ("PA9", "VHF/UHF")])
+def test_a_tx_key_line_high_is_keyed_whatever_the_record_says(pin, band):
+    # review-342-3 high 1: the record is set after the drive is on, and in cached RAM
+    c = check()
+    assert c.why(TxBus([pin]), "start", "now") == "keyed now (%s high, %s)" % (pin, band)
+    assert c.why(TxBus([pin], magic=0), "start", "now") == "keyed now (%s high, %s)" % (pin, band)
+    calls = []
+    with pytest.raises(sc.Refused, match="keyed at the start .%s high.*nothing halted" % pin):
+        sc.read_bands(TxBus([pin]), "frame", ["a", "b"], sess=fake_session(calls), tx=check())
+    assert calls == []
+    with pytest.raises(sc.Refused, match="keyed mid-read .%s high.* after 1 of 2 bands" % pin):
+        sc.read_bands(TxBus([False, pin]), "frame", ["a", "b"], sess=fake_session(calls), tx=check())
+    assert len(calls) == 1
+
+
+def firmware(*path):
+    with open(os.path.join(HERE, "..", "..", *path)) as f:
+        return f.read()
+
+
+def test_the_tx_key_lines_are_the_firmwares_own_table():
+    c, h = firmware("firmware", "txswitch", "txswitch.c"), firmware("firmware", "txswitch", "txswitch.h")
+    rows = re.findall(r"\{ \.model = (\w+), \.variant = (\w+),\s*\.key = "
+                      r"\{ \{ P(\w), (\d+) \}, \{ P(\w), (\d+) \} \}", c)
+    assert len(rows) == c.count(".model = ") == len(sc.TX_PINS) > 0
+    for name, variant, hp, hn, vp, vn in rows:
+        assert variant == "TXSW_ANY_VARIANT"                     # TX_PINS has no variant: a row for one needs it
+        model = int(re.search(r"#define %s\s+(\d+)u" % name, h).group(1))
+        port = lambda p: 0x58020000 + 0x400 * (ord(p) - ord("A"))
+        assert sc.TX_PINS[model] == ((port(hp), int(hn), "P%s%s" % (hp, hn), "HF"),
+                                     (port(vp), int(vn), "P%s%s" % (vp, vn), "VHF/UHF"))
+
+
+def test_the_firmwares_record_magic_is_known():
+    # review-342-3 medium 3: batch 4's TXL4 was refused at every read
+    m = re.search(r"#define METERS_TXLAST_MAGIC\s+(0x[0-9A-Fa-f]+)u", firmware("firmware", "meters", "meters.h"))
+    assert int(m.group(1), 16) in sc.TX_MAGICS
+
+
+class Words:
+    """A bus of plain words, read only."""
+    def __init__(self, words):
+        self.words = words
+
+    def exec(self, ops):
+        return [self.words[a] for _, a in ops]
+
+
+def test_the_model_id_picks_the_key_lines_and_an_unknown_one_is_refused():
+    assert sc.model_pins(Words({0x24000190: 0x00060000}), 0x24000192) is sc.TX_PINS[6]
+    for w in (0x00FF0606, 0x00000606, 0x00050606):               # 0xFF not set, 0 the Q900, 5
+        with pytest.raises(sc.Refused, match="has no TX key lines .*nothing halted"):
+            sc.model_pins(Words({0x24000190: w}), 0x24000192)
 
 
 @pytest.mark.parametrize("hold", [0x2001F000, None])
@@ -730,10 +804,10 @@ def test_read_bands_refuses_to_start_while_keyed(hold):
     bus, calls = TxBus([True]), []
     with pytest.raises(sc.Refused, match="keyed at the start .*did not start, nothing halted"):
         sc.read_bands(bus, "frame", ["a", "b"], hold=hold, seq=7, clock=lambda: 0.0,
-                      sess=fake_session(calls), tx=TX_AT)
+                      sess=fake_session(calls), tx=check())
     assert calls == [] and bus.tx_reads == 1 and bus.writes == []
     with pytest.raises(sc.Refused, match="TX state can't be read at the start"):
-        sc.read_bands(TxBus([False], magic=0), "probe", [None], sess=fake_session(calls), tx=TX_AT)
+        sc.read_bands(TxBus([False], magic=0), "probe", [None], sess=fake_session(calls), tx=check())
     assert calls == []
 
 
@@ -741,7 +815,7 @@ def test_read_bands_stops_and_ends_the_hold_when_keyed_mid_read():
     bus, calls = TxBus([False, False, True]), []
     with pytest.raises(sc.Refused, match="keyed mid-read .* after 2 of 4 bands"):
         sc.read_bands(bus, "frame", ["a", "b", "c", "d"], hold=0x2001F000, seq=1, clock=lambda: 0.0,
-                      sess=fake_session(calls), tx=TX_AT)
+                      sess=fake_session(calls), tx=check())
     assert calls == [("a", 0x2001F000, 1), ("b", 0x2001F000, 2)]
     assert bus.writes == [(0x2001F000, 0)]
 
@@ -749,56 +823,117 @@ def test_read_bands_stops_and_ends_the_hold_when_keyed_mid_read():
 def test_read_bands_reads_the_tx_state_before_every_band_held_or_not():
     bus, calls, t = TxBus([False] * 3), [], iter([0.0, 1.0, 2.0, 95.0])
     sc.read_bands(bus, "frame", ["a", "b", "c"], hold=0x2001F000, seq=1, clock=lambda: next(t),
-                  total=90.0, sess=fake_session(calls), tx=TX_AT)
+                  total=90.0, sess=fake_session(calls), tx=check())
     assert bus.tx_reads == 3 and [c[1] for c in calls] == [0x2001F000, 0x2001F000, None]
 
 
 def test_read_bands_without_a_hold_stops_at_a_key_up_between_bands():
     bus, calls = TxBus([False, False, True]), []
     with pytest.raises(sc.Refused, match="keyed mid-read .*after 2 of 3 bands$"):
-        sc.read_bands(bus, "frame", ["a", "b", "c"], sess=fake_session(calls), tx=TX_AT)
+        sc.read_bands(bus, "frame", ["a", "b", "c"], sess=fake_session(calls), tx=check())
     assert [c[0] for c in calls] == ["a", "b"] and bus.writes == []
 
 
-TXL3 = 0x54584C33
+TXL4 = 0x54584C34
 
 
 class TxHaltBus(HoldBus):
-    """HoldBus with the last key-up's record at TX_AT, read halted or not: keyed from halt
-    keyed_at on (None: never); log: each halt, TX read, other halted read and resume, in order."""
-    def __init__(self, keyed_at=None, **kw):
+    """HoldBus with the TX key lines and the last key-up's record at TX_AT, read halted or not:
+    keyed from halt keyed_at on (None: never), shown by the record or by the line pin names, the
+    record then still off; log: each halt, TX read, other halted read and resume, in order.
+    tx_fails and state_fails: that halted read ends in a RunError, or in the exception given."""
+    resume_cmd = "openocd -c init -c halt -c resume -c shutdown"
+
+    def __init__(self, keyed_at=None, pin=None, magic=TXL4, tx_fails=None, state_fails=None, resume_fails=0, **kw):
         HoldBus.__init__(self, **kw)
-        self.keyed_at, self.log = keyed_at, []
+        self.keyed_at, self.log, self.key_line, self.magic = keyed_at, [], pin, magic
+        self.tx_fails, self.state_fails, self.resume_fails = tx_fails, state_fails, resume_fails
 
     def halt(self):
         HoldBus.halt(self)
         self.log.append("halt")
 
     def resume(self):
+        if self.resume_fails:
+            self.resume_fails -= 1
+            self.log.append("resume failed")
+            raise sc.RunError("link lost")
         HoldBus.resume(self)
         self.log.append("resume")
 
     def exec(self, ops):
-        if ops == [sc.R(TX_AT), sc.R(TX_AT + sc.TX_FLAGS_OFF)]:
+        if ops == TX_OPS:
+            if self.halted_ and self.tx_fails:
+                raise self.tx_fails
             k = self.keyed_at is not None and self.halts >= self.keyed_at
             self.log.append("tx keyed" if k else "tx")
-            return [TXL3, 0x301 if k else 0x300]
+            return [(k and self.key_line == "PB1") << 1, (k and self.key_line == "PA9") << 9, self.magic,
+                    0x301 if k and not self.key_line else 0x300]
         if self.halted_:
+            if self.state_fails and len(ops) == len(sc.STATE_READS):
+                raise self.state_fails
             self.log.append("ops")
         return HoldBus.exec(self, ops)
 
 
-def test_a_key_up_during_the_echo_poll_is_found_at_the_halt_and_resumed_at_once():
-    b = TxHaltBus(keyed_at=1, panel=Panel("pi3", frame_bytes(1100)), sr=0x101a)
+@pytest.mark.parametrize("pin", [None, "PB1", "PA9"])
+def test_a_key_up_during_the_echo_poll_is_found_at_the_halt_and_resumed_at_once(pin):
+    b = TxHaltBus(keyed_at=1, pin=pin, panel=Panel("pi3", frame_bytes(1100)), sr=0x101a)
     with pytest.raises(sc.Refused, match="keyed at halt 1 .*resumed at once"):
-        sc.session(b, "frame", (0, 0, 44, 25), wait=lambda s: None, info={}, hold=HOLD_AT, seq=5, tx=TX_AT)
+        sc.session(b, "frame", (0, 0, 44, 25), wait=lambda s: None, info={}, hold=HOLD_AT, seq=5, tx=check())
     assert b.log == ["halt", "tx keyed", "resume"] and not b.halted_ and b.writes == []
+
+
+def test_an_untrusted_record_found_halted_is_refused_and_resumed():
+    b = TxHaltBus(magic=0, panel=Panel("pi3", frame_bytes(1100)), **IDLE)
+    with pytest.raises(sc.Refused, match="can't be read at halt 1 .*resumed at once"):
+        sc.session(b, "frame", (0, 0, 44, 25), wait=lambda s: None, tx=check())
+    assert b.log == ["halt", "tx", "resume"] and not b.halted_ and b.writes == []
+
+
+class Stop(BaseException):
+    """run.py's Stopped: a stop signal."""
+
+
+@pytest.mark.parametrize("err", [sc.RunError("link lost"), Stop()])
+@pytest.mark.parametrize("where", ["halt", "tx_fails", "state_fails", "resume"])
+def test_an_error_or_a_stop_anywhere_in_a_halt_resumes_the_core(where, err):
+    # review-342-3 high 2: an error at the halt, the TX read or the state read left the core halted
+    kw = {where: err} if where.endswith("fails") else {}
+    b = TxHaltBus(panel=Panel("pi3", frame_bytes(1100)), **dict(IDLE, **kw))
+    if where == "halt":
+        def broken(bus):                                       # halted, then the DHCSR read fails
+            raise err
+        b.on_halt = broken
+    elif where == "resume":                                    # the first resume, then a retry
+        real, first = b.resume, [err]
+
+        def resume():
+            if first:
+                raise first.pop()
+            real()
+        b.resume = resume
+        if isinstance(err, sc.RunError):                       # a later try resumed: the read is good
+            assert sc.session(b, "frame", (0, 0, 44, 25), wait=lambda s: None, tx=check())[2] is True
+            assert not b.halted_
+            return
+    with pytest.raises(type(err)):
+        sc.session(b, "frame", (0, 0, 44, 25), wait=lambda s: None, tx=check())
+    assert not b.halted_ and b.log[-1] == "resume"
+
+
+def test_a_resume_that_keeps_failing_says_so_with_the_command_to_run():
+    b = TxHaltBus(tx_fails=sc.RunError("probe gone"), resume_fails=99, **IDLE)
+    with pytest.raises(sc.ResumeFailed) as e:
+        sc.session(b, "frame", (0, 0, 44, 25), wait=lambda s: None, tx=check())
+    assert b.log == ["halt"] + ["resume failed"] * sc.RESUME_TRIES and b.halted_
+    assert "CORE MAY STILL BE HALTED" in str(e.value) and b.resume_cmd in str(e.value)
 
 
 def test_a_key_up_during_the_guards_retries_is_found_at_that_halt():
     b = TxHaltBus(keyed_at=3, cr1=1)                           # SPE 1: the idle guard refuses each halt
     with pytest.raises(sc.Refused, match="keyed at halt 3 "):
-        sc.session(b, "frame", (0, 0, 44, 25), tries=10, wait=lambda s: None, rnd=lambda: 0.0, tx=TX_AT)
+        sc.session(b, "frame", (0, 0, 44, 25), tries=10, wait=lambda s: None, rnd=lambda: 0.0, tx=check())
     assert b.halts == 3 and b.log[-3:] == ["halt", "tx keyed", "resume"] and not b.halted_
     assert b.log[:4] == ["halt", "tx", "ops", "resume"] and b.writes == []
 
@@ -808,8 +943,160 @@ def test_a_key_up_between_bands_is_found_at_the_next_halt():
     b = TxHaltBus(panel=Panel("pi3", frame_bytes(1100)), **IDLE)
     b.on_halt = lambda bus: setattr(bus, "keyed_at", 2) if bus.halts == 2 else None
     with pytest.raises(sc.Refused, match="keyed at halt 1 "):
-        sc.read_bands(b, "frame", sc.band_regions((0, 0, 44, 25)), tx=TX_AT)
+        sc.read_bands(b, "frame", sc.band_regions((0, 0, 44, 25)), tx=check())
     assert b.halts == 2 and b.log[-3:] == ["halt", "tx keyed", "resume"] and not b.halted_
+
+
+def test_a_whole_read_counts_its_tx_reads():
+    b, c = TxHaltBus(panel=Panel("pi3", frame_bytes(1100)), **IDLE), check()
+    regions = sc.band_regions((0, 0, 44, 25))
+    sc.read_bands(b, "frame", regions, tx=c)
+    n = len(regions)
+    assert n > 1 and c.field() == "tx_reads=%d tx_off=%d start=1 bands=%d halts=%d" % (2 * n, 2 * n, n - 1, n)
+
+
+class RowBus(TxHaltBus):
+    """screen_row's whole bus: the model id's word, and OcdTcl's constructor, argv and close."""
+    argv, model, kw = ["openocd"], 6, {}
+
+    def __init__(self, *a):
+        TxHaltBus.__init__(self, panel=Panel("pi3", frame_bytes(1100)), **dict(IDLE, **self.kw))
+        RowBus.last = self
+
+    def exec(self, ops):
+        if ops == [("r", MODEL_AT & ~3)]:
+            return [self.model << 8 * (MODEL_AT & 3)]
+        return TxHaltBus.exec(self, ops)
+
+    def close(self):
+        return 0, "log"
+
+
+MODEL_AT = 0x24000192
+
+
+class Rec:
+    def __init__(self):
+        self.lines = []
+
+    def session(self, *a):
+        pass
+
+    def add(self, *ln):
+        self.lines += ln
+
+
+@pytest.fixture
+def row(monkeypatch, tmp_path):
+    """run.screen_row on RowBus: only the ELF's symbols, its image check, the guards and openocd
+    are stood in for, so the TX check runs as run.py wires it (review-342-3 medium 5)."""
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    symbols = {"pmr171_txlast": TX_AT, "pmr171_rfpath_model": MODEL_AT, "pmr171_scrhold": HOLD_AT}
+    real = m.read_bands
+    monkeypatch.setattr(m, "OcdTcl", type("RowBusHere", (RowBus,), {}))
+    monkeypatch.setattr(m, "read_bands", lambda *a, **k: real(*a, clock=lambda: 0.0, **k))
+    monkeypatch.setattr(run, "load_screen", lambda: m)
+    monkeypatch.setattr(run, "run_guards", lambda rec: (None, "guards ok"))
+    monkeypatch.setattr(run, "other_openocd", lambda: [])
+    monkeypatch.setattr(run.shutil, "which", lambda exe: "/usr/bin/openocd")
+    monkeypatch.setattr(run, "nm_symbol", lambda elf, sym: (symbols.get(sym), 1, 0))
+    monkeypatch.setattr(run, "image_differs", lambda bus, sc, elf: None)
+    args = type("A", (), {"region": "0,0,44,25", "out": str(tmp_path / "r.png"), "dry_run": False, "write": True,
+                          "dummy": None, "runs_dir": str(tmp_path), "probe": False, "elf": "fw.elf",
+                          "band": None, "no_hold": False})()
+
+    def go(symbols_=None, differs=None, model=6, **kw):
+        symbols.update(symbols_ or {})
+        monkeypatch.setattr(RowBus, "kw", kw)
+        monkeypatch.setattr(RowBus, "model", model)
+        monkeypatch.setattr(run, "image_differs", lambda bus, sc, elf: differs)
+        rec = Rec()
+        return run.screen_row(args, rec, str(tmp_path)), rec
+    go.args = args
+    return go
+
+
+def test_run_row_reads_tx_and_says_how_often(row):
+    (rc, lines), rec = row()
+    n = len(sc.band_regions((0, 0, 44, 25)))
+    assert rc == 0 and lines[1] == (
+        "TX read %d times, off %d times (1 at the start, %d between bands, %d in halts): PB1 and PA9 low, "
+        "pmr171_txlast not keyed" % (2 * n, 2 * n, n - 1, n)), lines
+    assert "tx_reads=%d tx_off=%d start=1 bands=%d halts=%d" % (2 * n, 2 * n, n - 1, n) in rec.lines
+
+
+@pytest.mark.parametrize("no_hold", [False, True])
+@pytest.mark.parametrize("pin", [None, "PB1", "PA9"])
+def test_run_row_refuses_a_keyed_radio(row, pin, no_hold):
+    row.args.no_hold = no_hold
+    with pytest.raises(run.Refused, match="keyed at the start"):
+        row(keyed_at=0, pin=pin)
+    assert RowBus.last.halts == 0 and RowBus.last.writes == [] and RowBus.last.reqs in ([], [0])
+    with pytest.raises(run.Refused, match="keyed at halt 1 "):
+        row(keyed_at=1, pin=pin)
+    assert RowBus.last.halts == 1 and not RowBus.last.halted_ and RowBus.last.writes == []
+
+
+def test_run_row_refuses_what_hides_the_tx_state(row):
+    for sym in ("pmr171_txlast", "pmr171_rfpath_model"):
+        with pytest.raises(run.Refused, match="has no %s" % sym):
+            row({sym: None})
+        row.args.elf, elf = None, row.args.elf
+        with pytest.raises(run.Refused, match="name the running image's ELF"):
+            row()
+        row.args.elf = elf
+        row({"pmr171_txlast": TX_AT, "pmr171_rfpath_model": MODEL_AT})
+    for model in (0, 5, 0xFF):
+        with pytest.raises(run.Refused, match="model id %d .*nothing halted" % model):
+            row(model=model)
+        assert RowBus.last.halts == 0 and RowBus.last.writes == []
+    with pytest.raises(run.Refused, match="the image is another: .*nothing halted"):
+        row(differs="the image is another")
+    assert RowBus.last.halts == 0 and RowBus.last.writes == []
+
+
+def test_run_row_says_loudly_when_the_core_may_be_halted(row, capsys):
+    with pytest.raises(run.RunError, match="CORE MAY STILL BE HALTED"):
+        row(tx_fails=sc.RunError("probe gone"), resume_fails=99)
+    assert "*** THE RADIO'S CORE MAY STILL BE HALTED" in capsys.readouterr().err
+
+
+class Link:
+    """A socket to openocd's Tcl port: each send takes the next reply; an exception is raised at
+    the read, its reply still to come (late, for a reader that kept this connection)."""
+    def __init__(self, replies):
+        self.replies, self.sent, self.closed = replies, [], False
+
+    def settimeout(self, s):
+        pass
+
+    def sendall(self, b):
+        self.sent.append(b)
+
+    def recv(self, n):
+        r = self.replies.pop(0)
+        if isinstance(r, BaseException):
+            raise r
+        return r + b"\x1a"
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.mark.parametrize("err", [TimeoutError("timed out"), Stop()])
+def test_a_late_reply_is_not_taken_for_the_next_calls(monkeypatch, err):
+    old, new = Link([err, b"late"]), Link([b"", b"0x00030003", b"", b"0x00010001"])
+    bus = sc.OcdTcl.__new__(sc.OcdTcl)
+    bus.sock, bus.port = old, 1234
+    monkeypatch.setattr(sc.socket, "create_connection", lambda at, timeout: new if at == ("127.0.0.1", 1234) else None)
+    with pytest.raises(sc.RunError if isinstance(err, OSError) else Stop):
+        bus.exec([sc.R(0x24000000)])
+    assert old.closed and bus.sock is None
+    with pytest.raises(sc.RunError, match="did not resume"):    # S_HALT still set
+        bus.resume()
+    bus.resume()
+    assert new.sent[0] == b"resume\x1a" and len(new.sent) == 4
 
 
 STALE_SR = 0x1002 | sc.DXP | sc.RXWNE | 1 << 13                  # radio-342-2: SPE 0, the FIFO not empty

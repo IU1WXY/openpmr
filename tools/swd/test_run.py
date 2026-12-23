@@ -3867,10 +3867,10 @@ def test_screen_hold_only_in_the_image_the_elf_names():
     real, run.elf_image = run.elf_image, lambda elf: (run.APP_LO, img, [])
     try:
         bus = Bus(img)
-        assert run.hold_image_differs(bus, sc, "fw.elf") is None
+        assert run.image_differs(bus, sc, "fw.elf") is None
         assert len(bus.reads) == 32 and run.APP_LO in bus.reads and run.APP_LO + 508 in bus.reads
         other = img[:500] + b"\x00" * 12   # another build: its end differs
-        why = run.hold_image_differs(Bus(other), sc, "fw.elf")
+        why = run.image_differs(Bus(other), sc, "fw.elf")
         assert why and "differs from fw.elf at 0x%08x" % (run.APP_LO + 500) in why
     finally:
         run.elf_image = real
@@ -3879,6 +3879,6 @@ def test_screen_hold_only_in_the_image_the_elf_names():
         raise run.Refused("not an ELF")
     run.elf_image = refuse
     try:
-        assert "can't check" in run.hold_image_differs(Bus(img), sc, "x.elf")
+        assert "can't check" in run.image_differs(Bus(img), sc, "x.elf")
     finally:
         run.elf_image = real

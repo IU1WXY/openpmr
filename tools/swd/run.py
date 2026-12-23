@@ -427,9 +427,9 @@ def screen_hold(elf, sym):
 
 
 def screen_tx(elf, sym):
-    """sym's address (screen.TX_SYM) in elf: screen halts the core, so it reads the TX state
-    first and at every halt, and refuses while keyed (#342, fix-342-6). Refused when no ELF is
-    named or it lacks sym: a key-up couldn't be seen."""
+    """sym's address (screen.TX_SYM, or MODEL_SYM for the key lines' row) in elf: screen halts the
+    core, so it reads the TX state first and at every halt, and refuses while keyed (#342).
+    Refused when no ELF is named or it lacks sym: a key-up couldn't be seen."""
     if not elf:
         raise Refused("screen halts the core, so it reads the TX state (%s) first: name the running "
                       "image's ELF" % sym)
@@ -440,11 +440,11 @@ def screen_tx(elf, sym):
     return addr
 
 
-def hold_image_differs(bus, sc, elf, n=16):
+def image_differs(bus, sc, elf, n=16):
     """None when the radio runs elf: the first and the last n words of its image read back from
     flash as the ELF has them (the vector table, and the end, which moves with any change).
-    Else why not: the hold's address is the ELF's, so RAM is written only in an image known to
-    have the hold there; otherwise the halts as before."""
+    Else why not: the TX record's, the model's and the hold's addresses are the ELF's, so another
+    image is refused."""
     import struct
     try:
         lo, img, _ = elf_image(elf)
@@ -501,14 +501,18 @@ def screen_row(args, rec, tmp):
             print(hold_line)
         if args.dry_run:
             print("dry run, nothing sent")
-            print("screen %s: halt; guard (panel DMA off, SPI2 off or idle, PB13, PG3, PD6, PG7 "
-                  "high, pin modes; PD7 held low if the firmware left it low; a frame band only on an idle bus: SPE 0, receive FIFO empty, PD7 high; else resume, a random wait, retry, up to %d tries); frames %s, %d register accesses; "
-                  "restore and read back; resume; %d halt(s)" % (kind, sc.IDLE_TRIES if kind == "frame" else sc.GUARD_TRIES, ", ".join(
+            print("screen %s: the radio's image is the ELF's; TX off at the start, before each band and first in each halt (the "
+                  "model's TX key lines low, PB1 and PA9 on the PMR-171, and %s not keyed), else refused, a halt resumed at once; "
+                  "halt; guard (panel DMA off, SPI2 off or idle, PB13, PG3, PD6, PG7 "
+                  "high, pin modes; PD7 held low if the firmware left it low; a frame band only on an idle bus: SPE 0, a stale receive FIFO drained, PD7 high; else resume, a random wait, retry, up to %d tries); frames %s, %d register accesses; "
+                  "restore and read back; resume; %d halt(s). A PTT press held during a halt keys the radio when the halt ends, "
+                  "up to 4 s late" % (kind, sc.TX_SYM, sc.IDLE_TRIES if kind == "frame" else sc.GUARD_TRIES, ", ".join(
                       "0x%02x" % c for c, _, _ in frames), n, len(regions)))
             return 0, []
         if not args.write:
             raise Refused("screen drives PI1, PI3, PI8 and PD7 with the core halted: it needs --write")
-        tx = screen_tx(getattr(args, "elf", None), sc.TX_SYM)
+        tx_at = screen_tx(getattr(args, "elf", None), sc.TX_SYM)
+        model_at = screen_tx(args.elf, sc.MODEL_SYM)
         g, line = run_guards(rec)
         pids = other_openocd()
         if pids:
@@ -521,15 +525,17 @@ def screen_row(args, rec, tmp):
         bands = []
         seq = random.randint(1, 0x7FFF0000)            # a request the idle word can't hold from before
         try:
-            if hold is not None:
-                why = hold_image_differs(bus, sc, args.elf)
-                if why:
-                    print("hold: off, %s: halts until SPI2 is idle" % why)
-                    hold = None
+            why = image_differs(bus, sc, args.elf)
+            if why:
+                raise Refused("%s: screen reads the TX state at the ELF's addresses, so it needs the running "
+                              "image's ELF; nothing halted or written" % why)
+            tx = sc.TxCheck(tx_at, sc.model_pins(bus, model_at))
             bands = sc.read_bands(bus, kind, regions, hold=hold, seq=seq, tx=tx)   # a frame: one halt a band, the core runs between
         finally:
             rc, log = bus.close()
             rec.session("screen", bus.argv, rc, log)
+            if tx is not None:
+                rec.add(tx.field())
         png = None
         if region:
             png = args.out or os.path.join(os.path.expanduser(args.runs_dir),
@@ -546,8 +552,12 @@ def screen_row(args, rec, tmp):
             lines.append("halt %.2f s" % info.get("halt_s", 0.0))
     except sc.Refused as e:
         raise Refused(str(e))
+    except sc.ResumeFailed as e:
+        print("\n*** %s ***\n" % e, file=sys.stderr, flush=True)
+        raise RunError(str(e))
     except sc.RunError as e:
         raise RunError(str(e))
+    lines.insert(0, tx.line())                             # first: a long read's last lines are only in the record
     lines.append("%d register accesses in %.1f s" % (n, time.monotonic() - t0))
     for ln in lines:
         rec.add(ln)
@@ -4128,7 +4138,9 @@ def row_main(argv):
     ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
                                  "has each row.")
     ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS + NOR_ROWS + SCREEN_ROWS)
-    ap.add_argument("--region", help="screen: x,y,w,h of the pixels to read; without it, the whole screen")
+    ap.add_argument("--region", help="screen: x,y,w,h of the pixels to read; without it, the whole screen. "
+                    "Refused while the radio is keyed. The core is halted for up to 4 s at a time: a PTT press held "
+                    "during a halt keys the radio when the halt ends, up to 4 s late")
     ap.add_argument("--probe", action="store_true", help="screen: RDDID only")
     ap.add_argument("--out", help="screen: the PNG to write (default in --runs-dir)")
     ap.add_argument("--dummy", type=int, choices=range(9), help="screen: dummy clocks before the pixels "

@@ -20,12 +20,20 @@ failed guard resumes the core, waits and halts again, GUARD_TRIES times, then re
 nothing written. Every write goes through check_ops: GPIOI BSRR for PI1, PI3, PI8, GPIOD BSRR
 for PD7, GPIOI MODER for those three pins only; nothing else is ever written.
 
+TX: a halted radio can't unkey, and its watchdog and protections stand still, so TX is read
+before the read starts, before each band and first in each halt (TxCheck): the TX key lines from
+their port registers, which no cache holds, then the last key-up's record. Any sign of a key-up
+refuses, and a halt resumes at once. Every way out of a halt resumes the core (resume_core).
+Not covered: a PTT press held during a halt keys the radio when the halt ends, up to 4 s late
+(the longest halt measured was 3.97 s).
+
 Bit-banged over SWD, so slow: RDDID is about 130 register accesses, a pixel about 75. The pixel
 read is for small regions (MAX_PIXELS); a whole frame needs another path (the report's Next).
 """
 
 import os
 import random
+import shlex
 import socket
 import struct
 import subprocess
@@ -36,7 +44,7 @@ PASS_FDS = ()      # run.py sets the radio lock's descriptor here, so openocd ho
 
 M32 = 0xFFFFFFFF
 DHCSR, S_HALT = 0xE000EDF0, 1 << 17
-GPIOB, GPIOD, GPIOG, GPIOI = 0x58020400, 0x58020C00, 0x58021800, 0x58022000
+GPIOA, GPIOB, GPIOD, GPIOG, GPIOI = 0x58020000, 0x58020400, 0x58020C00, 0x58021800, 0x58022000
 MODER, IDR, ODR, BSRR = 0x00, 0x10, 0x14, 0x18
 SPI2, SPI_CR1, SPI_SR, CSTART = 0x40003800, 0x00, 0x14, 1 << 9
 SPE, TXC = 1 << 0, 1 << 12                      # CR1 SPE; SR TXC (RM0433 SPI registers)
@@ -69,7 +77,13 @@ HOLD_TOTAL_S = 90.0   # one read's hold at most: a band refreshes the firmware's
                       # for the whole read (30 bands of 8 rows took 30 halts of 2.3-2.5 s in screen-read.md);
                       # later bands are read with the halts alone, the hold ended
 TX_SYM = "pmr171_txlast"   # the last key-up's record (firmware/meters, run.py's last key-up rows): word 11 bit 0 keyed now
-TX_MAGICS, TX_FLAGS_OFF, TX_KEYED = (0x54584C33, 0x54584C32, 0x54584C31), 44, 1   # TXL3, TXL2, TXL1
+TX_MAGICS = (0x54584C34, 0x54584C33, 0x54584C32, 0x54584C31)   # TXL4 (meters.h's), and older images' TXL3 to TXL1
+TX_FLAGS_OFF, TX_KEYED = 44, 1
+MODEL_SYM = "pmr171_rfpath_model"   # the model id the firmware picks its TX switch row by (one byte)
+# The TX key lines by model id, any variant: firmware/txswitch/txswitch.c's rows[].key (test_screen.py compares
+# them). Each goes high before the key-up's drive and low after the unkey's. A model with no row is refused.
+TX_PINS = {6: ((GPIOB, 1, "PB1", "HF"), (GPIOA, 9, "PA9", "VHF/UHF"))}
+RESUME_TRIES, RESUME_WAIT_S, RESUME_LINK_S = 5, 0.1, 5
 TXTF, RXPLVL, RXWNE = 1 << 4, 3 << 13, 1 << 15   # SR (RM0433 SPI registers)
 DXP, RXFIFO = 1 << 2, RXP | RXPLVL | RXWNE       # SR: TXP and RXP both; the receive FIFO not empty
 DRAIN_CAP = 16   # RXDR reads that empty a stale receive FIFO; SR read after, so a FIFO still not empty refuses
@@ -89,6 +103,10 @@ class Refused(Exception):
 
 class RunError(Exception):
     pass
+
+
+class ResumeFailed(RunError):
+    """The core may still be halted: the message says so and how to resume it."""
 
 
 def W(a, v):
@@ -415,23 +433,71 @@ def hold_on(bus, addr, seq, wait=time.sleep, polls=HOLD_POLLS):
     return False
 
 
-def tx_state(bus, tx):
-    """The radio's TX state from tx (the address of TX_SYM), read halted or not: True keyed,
-    False not, None when the magic isn't the record's (a word it can't trust)."""
-    w = bus.exec([R(tx), R(tx + TX_FLAGS_OFF)])
-    return None if w[0] not in TX_MAGICS else bool(w[1] & TX_KEYED)
+def model_pins(bus, addr):
+    """The TX key lines (TX_PINS) of the radio's model id, read from addr (MODEL_SYM's address)
+    with the core running. A model with no row is refused: a key-up couldn't be seen."""
+    model = bus.exec([R(addr & ~3)])[0] >> 8 * (addr & 3) & 0xFF
+    if model not in TX_PINS:
+        raise Refused("model id %d (%s) has no TX key lines in screen.py's TX_PINS: a key-up couldn't be seen, "
+                      "nothing halted or written" % (model, MODEL_SYM))
+    return TX_PINS[model]
 
 
-def keyed(bus, tx):
-    """tx_state, an untrusted record read as keyed."""
-    return tx_state(bus, tx) is not False
+class TxCheck:
+    """Whether the radio is keyed, read halted or not: the TX key lines' output bits (pins, a row of
+    TX_PINS), then the last key-up's record at addr (TX_SYM). The record alone can lag: the main
+    loop sets it after the drive is on, in cached RAM (review-342-3)."""
+
+    def __init__(self, addr, pins):
+        self.addr, self.pins = addr, pins
+        self.off = {"start": 0, "bands": 0, "halts": 0}        # the reads that found TX off, by place
+        self.reads = 0
+
+    def why(self, bus, place, when):
+        """None with TX off (counted under place), else the refusal's reason, found when."""
+        self.reads += 1
+        v = bus.exec([R(port + ODR) for port, _, _, _ in self.pins] + [R(self.addr), R(self.addr + TX_FLAGS_OFF)])
+        high = ["%s high, %s" % (name, band) for (_, pin, name, band), x in zip(self.pins, v) if x >> pin & 1]
+        magic, flags = v[-2:]
+        if high:
+            return "keyed %s (%s)" % (when, "; ".join(high))
+        if magic not in TX_MAGICS:
+            return "the TX state can't be read %s (%s's magic isn't the record's)" % (when, TX_SYM)
+        if flags & TX_KEYED:
+            return "keyed %s (%s)" % (when, TX_SYM)
+        self.off[place] += 1
+        return None
+
+    def line(self):
+        return "TX read %d times, off %d times (%d at the start, %d between bands, %d in halts): %s low, %s not keyed" % (
+            self.reads, sum(self.off.values()), self.off["start"], self.off["bands"], self.off["halts"],
+            " and ".join(p[2] for p in self.pins), TX_SYM)
+
+    def field(self):
+        return "tx_reads=%d tx_off=%d start=%d bands=%d halts=%d" % (
+            self.reads, sum(self.off.values()), self.off["start"], self.off["bands"], self.off["halts"])
 
 
-def tx_why(state, when):
-    """The refusal for a TX state not False (tx_state), found when."""
-    if state:
-        return "keyed %s (%s)" % (when, TX_SYM)
-    return "the TX state can't be read %s (%s's magic isn't the record's)" % (when, TX_SYM)
+def resume_core(bus, wait=time.sleep):
+    """The core resumed, whatever ended the halt: up to RESUME_TRIES tries. A stop signal in one is
+    kept until the core runs. ResumeFailed when every try fails, with the command that resumes it."""
+    err = stop = None
+    for n in range(RESUME_TRIES):
+        try:
+            if n:
+                wait(RESUME_WAIT_S)
+            bus.resume()
+            break
+        except Exception as e:
+            err = e
+        except BaseException as e:
+            err = stop = e
+    else:
+        raise ResumeFailed("THE RADIO'S CORE MAY STILL BE HALTED: %d resumes failed (%s). Halted, its watchdog is "
+                           "frozen and a keyed PA stays keyed. Resume it now with: %s ; if that fails, turn the "
+                           "radio off" % (RESUME_TRIES, str(err) or type(err).__name__, bus.resume_cmd))
+    if stop is not None:
+        raise stop
 
 
 def hold_off(bus, addr):
@@ -444,17 +510,17 @@ def read_bands(bus, kind, regions, hold=None, seq=1, clock=time.monotonic, total
     band asks the firmware's hold with a new request (seq + i) while the read is under total
     seconds old; the first band past it ends the hold, so the screen draws again, and it and
     the rest are read with the halts alone (info's capped). The hold ends after the last band
-    or on an error; a failed hold_off then doesn't hide the error before it. With tx (the
-    address of TX_SYM), the TX state is read with the core running before the read starts and
-    before every band, held or not, and each band's session reads it first at every halt (#342,
-    fix-342-6): keyed or unreadable at the start, the read is refused with nothing halted or
-    written; later, the read stops (Refused) and the hold ends, so the key-up's TX mark, refusal
-    or TX-protect line shows at once."""
+    or on an error; a failed hold_off then doesn't hide the error before it. With tx (a
+    TxCheck), TX is read with the core running before the read starts and before every band,
+    held or not, and each band's session reads it first at every halt (#342): keyed or
+    unreadable at the start, the read is refused with nothing halted or written; later, the read
+    stops (Refused) and the hold ends, so the key-up's TX mark, refusal or TX-protect line shows
+    at once."""
     sess = sess or session
     if tx is not None:
-        state = tx_state(bus, tx)
-        if state is not False:
-            raise Refused("%s: the read did not start, nothing halted or written" % tx_why(state, "at the start"))
+        why = tx.why(bus, "start", "at the start")
+        if why:
+            raise Refused("%s: the read did not start, nothing halted or written" % why)
     bands, err, t0, on = [], None, clock(), hold is not None
     try:
         for i, r in enumerate(regions):
@@ -463,10 +529,10 @@ def read_bands(bus, kind, regions, hold=None, seq=1, clock=time.monotonic, total
                 on = False
                 hold_off(bus, hold)
             if i and tx is not None:
-                state = tx_state(bus, tx)
-                if state is not False:
+                why = tx.why(bus, "bands", "mid-read")
+                if why:
                     raise Refused("%s: the read stopped after %d of %d bands%s" % (
-                        tx_why(state, "mid-read"), i, len(regions), ", the hold ended" if hold is not None else ""))
+                        why, i, len(regions), ", the hold ended" if hold is not None else ""))
             if hold is not None and not on:
                 info["capped"] = True
             st, out, ok = sess(bus, kind, r, info=info, hold=hold if on else None, seq=seq + i, tx=tx)
@@ -492,9 +558,10 @@ def session(bus, kind, region=None, tries=None, wait=time.sleep, info=None, cloc
     (idle_guard), resuming between halts for a random time up to IDLE_WAIT_S. With hold (the
     address of HOLD_SYM), a frame band first asks the firmware's screen hold for request seq
     (info's held: whether its idle word echoed it); the halts and guards are as without. With tx
-    (the address of TX_SYM), each halt reads the TX state before anything else, and keyed or
-    unreadable resumes the core at once and refuses (#342, fix-342-6): a keyed radio is halted
-    for that one read only."""
+    (a TxCheck), each halt reads TX before anything else, and keyed or unreadable resumes the core
+    at once and refuses (#342): a keyed radio is halted for that one read only. Every way out of a
+    halt, a probe error or a stop signal from the halt command on included, goes through
+    resume_core."""
     frame = kind == "frame"
     tries = tries or (IDLE_TRIES if frame else GUARD_TRIES)
     if frame and hold is not None:
@@ -504,25 +571,33 @@ def session(bus, kind, region=None, tries=None, wait=time.sleep, info=None, cloc
     why, seen, t0 = None, {}, clock()
     for n in range(1, tries + 1):
         t_halt = clock()
-        bus.halt()
-        if tx is not None:
-            state = tx_state(bus, tx)
-            if state is not False:
-                bus.resume()
-                raise Refused("%s: resumed at once, nothing written" % tx_why(state, "at halt %d" % n))
-        st = read_state(bus)
-        why = idle_guard(st) if frame else guard(st)
+        try:
+            bus.halt()
+            keyed = tx.why(bus, "halts", "at halt %d" % n) if tx is not None else None
+            if keyed:
+                raise Refused("%s: resumed at once, nothing written" % keyed)
+            st = read_state(bus)
+            why = idle_guard(st) if frame else guard(st)
+            if why is None:
+                if info is not None:
+                    info["tries"] = n
+                out, ok = read_halted(bus, kind, region, st, info)
+        finally:
+            resume_core(bus, wait)
         if why is None:
-            break
+            if info is not None:
+                info["halt_s"] = clock() - t_halt
+            return st, out, ok
         seen[why] = seen.get(why, 0) + 1
-        bus.resume()
         wait(IDLE_WAIT_S * rnd() if frame else GUARD_WAIT_S)
-    else:
-        raise Refused("no idle bus in %d halts over %.1f s, gave up at the cap: %s" % (
-            tries, clock() - t0, "; ".join("%s %d" % kv for kv in sorted(seen.items(), key=lambda kv: -kv[1])))
-            if frame else "%s (%d tries)" % (why, tries))
-    if info is not None:
-        info["tries"] = n
+    raise Refused("no idle bus in %d halts over %.1f s, gave up at the cap: %s" % (
+        tries, clock() - t0, "; ".join("%s %d" % kv for kv in sorted(seen.items(), key=lambda kv: -kv[1])))
+        if frame else "%s (%d tries)" % (why, tries))
+
+
+def read_halted(bus, kind, region, st, info):
+    """The frames with the core halted, the guards passed on state st, and the restore, which runs
+    whatever happens in them: ([words per frame], restore ok). The caller resumes."""
     out, ok = [], False
     try:
         for cmd, params, nread in plan(kind, region):
@@ -530,21 +605,16 @@ def session(bus, kind, region=None, tries=None, wait=time.sleep, info=None, cloc
             check_ops(st, ops, kind == "frame")
             out.append(bus.exec(ops))
     finally:
-        try:
-            spi = spi_restore_ops(st) if kind == "frame" else []
-            rops = spi + restore_ops(st)
-            check_ops(st, rops, kind == "frame")
-            back = bus.exec(rops)
-            diffs = differences(st, back[:6], back[-4:]) if spi else []
-            ok = restored(st, back[-4:]) and not diffs
-            if info is not None:
-                info["diffs"] = diffs if spi else ([] if ok else ["pins: " + " ".join(
-                    "%08x" % v for v in back[-4:])])
-        finally:
-            bus.resume()
-            if info is not None:
-                info["halt_s"] = clock() - t_halt
-    return st, out, ok
+        spi = spi_restore_ops(st) if kind == "frame" else []
+        rops = spi + restore_ops(st)
+        check_ops(st, rops, kind == "frame")
+        back = bus.exec(rops)
+        diffs = differences(st, back[:6], back[-4:]) if spi else []
+        ok = restored(st, back[-4:]) and not diffs
+        if info is not None:
+            info["diffs"] = diffs if spi else ([] if ok else ["pins: " + " ".join(
+                "%08x" % v for v in back[-4:])])
+    return out, ok
 
 
 def bits(words, pin):
@@ -660,9 +730,10 @@ class OcdTcl:
         s.close()
         if "tcl_port disabled" not in cfg:
             raise RunError("internal: the openocd configuration has no tcl_port line")
+        self.resume_cmd = shlex.join([exe] + list(cfg) + ["-c", "init", "-c", "halt", "-c", "resume", "-c", "shutdown"])
         self.argv = [exe] + [("tcl_port %d" % port if c == "tcl_port disabled" else c) for c in cfg] \
             + ["-c", "init"]
-        self.log_path, self.sock = log_path, None
+        self.log_path, self.sock, self.port = log_path, None, port
         with open(log_path, "w") as log:
             self.p = subprocess.Popen(self.argv, stdin=subprocess.DEVNULL, stdout=log,
                                       stderr=subprocess.STDOUT, pass_fds=PASS_FDS)
@@ -676,16 +747,29 @@ class OcdTcl:
                 if time.monotonic() > end:
                     raise RunError("openocd's Tcl port did not open in %d s" % connect_s)
                 time.sleep(0.2)
-        self.sock.settimeout(30)
 
-    def cmd(self, script):
-        self.sock.sendall(script.encode() + b"\x1a")
-        buf = b""
-        while not buf.endswith(b"\x1a"):
-            d = self.sock.recv(65536)
-            if not d:
-                raise RunError("openocd closed its Tcl link")
-            buf += d
+    def cmd(self, script, link_s=30):
+        """script's reply. A call that ends without its reply (a timeout, a lost link, a stop signal)
+        drops the connection, so a late reply is never taken for the next call's; the next call
+        connects again."""
+        try:
+            if self.sock is None:
+                self.sock = socket.create_connection(("127.0.0.1", self.port), timeout=1)
+            self.sock.settimeout(link_s)
+            self.sock.sendall(script.encode() + b"\x1a")
+            buf = b""
+            while not buf.endswith(b"\x1a"):
+                d = self.sock.recv(65536)
+                if not d:
+                    raise RunError("openocd closed its Tcl link")
+                buf += d
+        except BaseException as e:
+            if self.sock is not None:
+                self.sock.close()
+                self.sock = None
+            if isinstance(e, OSError):
+                raise RunError("openocd's Tcl link: %s" % (str(e) or type(e).__name__))
+            raise
         return buf[:-1].decode(errors="replace")
 
     def exec(self, ops):
@@ -721,18 +805,19 @@ class OcdTcl:
             raise RunError("the core did not halt")
 
     def resume(self):
-        self.cmd("resume")
-        if self.halted():
+        self.cmd("resume", RESUME_LINK_S)
+        if parse_tcl(self.cmd(tcl_script([R(DHCSR)]), RESUME_LINK_S), 1)[0] & S_HALT:
             raise RunError("the core did not resume")
 
     def close(self):
         """Returns (return code, log text)."""
         try:
-            if self.sock:
+            if self.p.poll() is None:
                 try:
-                    self.cmd("shutdown")
-                except (OSError, RunError):
+                    self.cmd("shutdown", RESUME_LINK_S)
+                except RunError:
                     pass
+            if self.sock:
                 self.sock.close()
         finally:
             try:
