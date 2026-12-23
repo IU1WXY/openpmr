@@ -36,6 +36,8 @@ void RadioManagement_Request_TxOn(void)
 }
 void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; }
 bool env_other(void) { return other != 0; }
+static int mic;                                 /* the operator's PTT held after it stopped a send */
+_Bool Pmr171PttStop_Taken(void) { return mic != 0; }
 bool env_busy(void) { return busy != 0; }
 bool env_fix(int32_t *lat, int32_t *lon) { *lat = 455000000; *lon = -732500000; return fix != 0; }
 void env_call(char *call, size_t cap) { snprintf(call, cap, "N0CALL"); }
@@ -302,6 +304,24 @@ int main(void)
     Pmr171Aprs_TxAudio(a, 4);
     CHECK(a[0].l == 7, "the mic back after");
 
+    /* ptt-stops-send: the operator's PTT on the air ends the packet at once; the next beacon comes at its interval */
+    {
+        const int q0 = requests;
+        while (requests == q0) pass(10);
+        pass(200);
+        CHECK(ts.txrx_mode == TRX_MODE_TX && Pmr171Aprs_Sending(), "a beacon on the air");
+        const int o0 = offs, p0 = pushes;
+        mic = 1;
+        pass(10);
+        CHECK(offs == o0 + 1 && ts.txrx_mode == TRX_MODE_RX && !Pmr171Aprs_Sending() && last_stop == APRS_S_STOP && pushes == p0, "PTT: ended at once, stop %u", last_stop);
+        pass(90000);
+        CHECK(requests == q0 + 1 && pmr171_aprs_int == 1u, "no beacon while it's held, and the beacon stays on");
+        mic = 0;
+        pass(61000);
+        CHECK(requests > q0 + 1, "the next beacon follows once it's let go");
+        pass(3000);
+        while (requests == q0 + 2 || Pmr171Aprs_Sending()) pass(10);
+    }
     /* refused: TX disabled, so no request; ends, not retried this turn */
     ts.tx_disable = 1;
     const int r0 = requests;

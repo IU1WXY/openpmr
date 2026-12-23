@@ -753,9 +753,9 @@ int Pmr171Flash_Readable(uint32_t addr, uint32_t len)
 }
 
 /* pf2-fix: inline, as before parity-fix-2 (the background erase gained little and was undone).
- * No code is linked in bank 2, but sectors 8-9 hold const tables (fonts, menus, ConfigEntryInfo,
- * the JS8 word list) that the main loop reads nearly every pass, and a bank 2 read waits for the
- * erase (RM0433), so the loop would wait for most of it anyway. Interrupts run on throughout. */
+ * Sectors 8-9, in bank 2 too, hold const tables (fonts, menus, ConfigEntryInfo, the JS8 word list) and
+ * screen code (firmware/include/bank2.h) that the main loop uses nearly every pass, and a bank 2 read
+ * waits for the erase (RM0433), so the loop would wait for most of it anyway. Interrupts run on throughout. */
 int Pmr171Flash_ChanErase(uint32_t sector)
 {
     if (sector != 12 && sector != 13)

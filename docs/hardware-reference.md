@@ -45,7 +45,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   (`docs/reports/usb-update.md`). Our image stays in 1-9 (`tools/make-update.py`).
   Sectors 12-13 (`0x08180000`) are our channel store, sector 14's channels copied in at the first boot (`docs/reports/channels-store.md`).
   Layout rule: a sector header with our magic and a good CRC is never erased or imported over, whatever its layout, model or sizes. A store of another layout opens read only and refuses saves until a migration for it exists; each layout change ships one, with a host test that keeps every channel. The stock import runs only when neither sector holds our magic (`docs/reports/chanstore-fix.md`).
-  Nothing is linked in bank 2 (sectors 8-15): a program or erase there holds up the main loop (display, knobs, CAT, key-up), not code fetches; interrupts run on from bank 1. Bank 2 is not cacheable (MPU region 2).
+  Sectors 8-9, in bank 2 with the stores, hold tables, text and code that only the main loop reads and runs (`firmware/include/bank2.h`); nothing is linked in sectors 10-15. A program or erase in bank 2 holds up the main loop (display, knobs, CAT, key-up), which waits for it in bank 1; interrupts run on from bank 1. Sectors 10-15 are not cacheable (MPU region 2), 8-9 are.
 - **Calibration:** not in flash. The stock keeps it in UHSDR's config store on an I2C
   serial EEPROM (24xx class, probed by type at boot), one 16-bit value per UHSDR id:
   frequency reference (id 75), voltmeter (178), S-meter dBm offset (379), PA bias (7),
@@ -775,6 +775,23 @@ The questions the brief asked, each with both sides:
 - Ethernet/LwIP integration, Bluetooth AT-command glue: not yet reconstructed as open
   code (stock behavior documented at a protocol level only).
 - RF-side band-filter switching and PA control: Guohetec-specific, not yet reconstructed.
+
+## Front panel
+
+Read from the owner's photo of the front, 16 Dec 2026. The screen sits in the middle, with a block of 15 keys on each side, 3 across and 5 down:
+
+| Left of the screen | | | Right of the screen | | |
+|---|---|---|---|---|---|
+| power | BAND | SPLIT | AF | RF | R/X |
+| 1 | 2 | 3 | MODE | up | TUNE |
+| 4 | 5 | 6 | left | MENU | right |
+| 7 | 8 | 9 | A/B | down | NR |
+| PTT | 0 | . | DSP | PA | BW |
+
+- The tuning knob is at the upper right, next to R/X. The MIC socket is at the lower right.
+- Two antenna sockets are on the left side. Cables hide part of their labels: the upper one starts "74-" and the lower one "0.1-", both in MHz; the full ranges were not read.
+- That makes 30 keys and the knob. The firmware's key map (`firmware/keys/keys_map.c`) names 26 of them: the digits, `.`, MODE, BAND, MENU, RF, BW, AF, PA, the four arrows, SPLIT, R/X, DSP and A/B. Power, PTT, TUNE and NR have no name there. By count they are likely the four codes the map leaves unnamed (11, 14, 16 and 30); the panel alone doesn't say which key is which code (the mic keys above give code 14 as TUNE and 11 as NR, likely).
+- PTT and TUNE key up the radio. The app's panel (`web/settings.js` `PANELS`) draws every key in this layout, but only keys with a link id act; the rest, TUNE among them, do nothing and say so. Its PTT key keys the radio while held, as the bar's Hold to transmit does. Keys 1 to 4 and PA take a short press only from the app: their long press starts an A-CALL slot, which can transmit, or switches the TX lock.
 
 ## Lights and fan as our firmware drives them
 

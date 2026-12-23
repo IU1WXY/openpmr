@@ -6,7 +6,7 @@
 #define JS8_TABLES_H
 #include <stdint.h>
 
-/* On the radio the word list (blob and both indexes, about 91 KB), the parity matrix and the Huffman codes (main loop only) sits in flash sectors 8-9
+/* On the radio the word list (blob and both indexes, about 65 KB), the parity matrix and the Huffman codes (main loop only) sits in flash sectors 8-9
  * (bank 2, 0x08100000), not in bank 1 with the code: the PMR-171 linker script's .bank2_ro
  * and its rule (read only from the main loop). Elsewhere it is plain const data. */
 #if defined(PMR171_BOARD) && defined(__arm__)
@@ -33,21 +33,22 @@ extern const struct js8_basecall js8_basecalls[];
 extern const int js8_nbasecalls;
 extern const char *const js8_cqs[8];
 extern const char *const js8_hbs[8];
-extern const char js8_jsc_blob[];
-/* The word list's index: word i starts JS8_JSC_STEP-checkpoint i / JS8_JSC_STEP's offset, which is js8_jsc_ck[k]
+/* The words, packed: 5-bit codes, first bit highest, 1 to 26 for A to Z, 31 then 8 bits for any other character, 0 at
+ * a word's end. Each group of JS8_JSC_STEP words starts on a byte; 3 bytes of padding end it. 43.8 KB on the radio,
+ * where the words as text took 66.8 KB. */
+#define JS8_JSC_WMAX 26   /* the longest word, in characters */
+extern const uint8_t js8_jsc_blob[];
+/* The word list's index: word i's group starts at checkpoint i / JS8_JSC_STEP's byte offset, js8_jsc_ck[k]
  * (its low 16 bits) plus 64 KB for each js8_jsc_seg entry <= k, then i % JS8_JSC_STEP words on (word_of() in
  * js8_msg.c). 2.7 KB on the radio, where an offset per word took 43 KB. */
 #define JS8_JSC_STEP 8
 extern const uint16_t js8_jsc_ck[];
 extern const uint32_t js8_jsc_seg[];
 extern const uint32_t js8_jsc_nseg;
-/* An index into the word list. The radio's list is capped (--words 10 800), so its sorted index is uint16_t (21.6 KB, not 43 KB);
- * host builds keep the full 262 144 words. gen_tables.py adds a static assert that the type is wide enough. */
-#if defined(JS8_JSC_IDX16) || (defined(PMR171_BOARD) && defined(__arm__))
-typedef uint16_t js8_jsc_idx_t;
-#else
-typedef uint32_t js8_jsc_idx_t;
-#endif
-extern const js8_jsc_idx_t js8_jsc_sorted[];    /* indices in byte order of their words */
+/* The words' indices in byte order of the words, js8_jsc_sbits bits each, packed first bit highest, 3 bytes of padding
+ * at the end: 14 bits on the radio, whose list is capped (--words 10 800; 18.9 KB, not 21.6 KB); 18 in host builds,
+ * which keep the full 262 144 words. */
+extern const uint8_t js8_jsc_sorted[];
+extern const uint32_t js8_jsc_sbits;
 extern const uint32_t js8_jsc_n, js8_jsc_maxlen, js8_jsc_blob_size;
 #endif

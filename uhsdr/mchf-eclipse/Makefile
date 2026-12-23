@@ -252,7 +252,7 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
     INC_DIRS += -I$(PMR171_FW)/cryptdata -I$(PMR171_FW)/cryptlink -I$(PMR171_FW)/rng -I$(PMR171_FW)/hop -I$(PMR171_FW)/aprsapp
     SRC += drivers/pmr171/pmr171_fwprog.c drivers/pmr171/fwprog/fwprog_blob.S   # the serial update's writer, carried in sectors 8-9, and its handoff (fwprog)
     INC_DIRS += -I$(PMR171_FW)/fwwriter
-    SRC += drivers/pmr171/pmr171_oproto_glue.c $(PMR171_FW)/oproto/oproto.c $(PMR171_FW)/rtsrule/rtsrule.c $(PMR171_FW)/opctl/opctl.c $(PMR171_FW)/packet/kiss.c $(PMR171_FW)/packet/kissport.c   # the open protocol on USB; KISS beside it
+    SRC += drivers/pmr171/pmr171_oproto_glue.c $(PMR171_FW)/oproto/oproto.c $(PMR171_FW)/oproto/usbq.c $(PMR171_FW)/rtsrule/rtsrule.c $(PMR171_FW)/opctl/opctl.c $(PMR171_FW)/packet/kiss.c $(PMR171_FW)/packet/kissport.c   # the open protocol on USB; KISS beside it
     SRC += drivers/pmr171/pmr171_chan_glue.c $(PMR171_FW)/chanstore/chanstore.c $(PMR171_FW)/chanstore/chanimport.c $(PMR171_FW)/calib/calib.c $(PMR171_FW)/memmap/memmap.c drivers/pmr171/pmr171_chansets_glue.c $(PMR171_FW)/chansets/chansets.c   # channels in sectors 12-13, MEM, the channel sets
     SRC += drivers/pmr171/pmr171_chanui_glue.c $(PMR171_FW)/chanui/chanui.c $(PMR171_FW)/scan/scan.c   # channel mode, memory and band scan
     SRC += drivers/pmr171/pmr171_fm_glue.c $(PMR171_FW)/fmchip/fmchip.c $(PMR171_FW)/fmapp/fmapp.c $(PMR171_FW)/musicapp/musicapp.c $(PMR171_FW)/keyerapp/keyerapp.c   # KEYER (keyer-ui); broadcast FM; MUSIC (Bluetooth audio), the RDA5807-class chip on the expander bus
@@ -343,6 +343,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	drivers/pmr171/pmr171_meters_glue.c \
 	drivers/pmr171/pmr171_txprotect_glue.c \
 	drivers/pmr171/pmr171_pttpin_glue.c \
+	drivers/pmr171/pmr171_pttstop_glue.c \
 	drivers/pmr171/pmr171_txswitch_glue.c \
 	drivers/pmr171/pmr171_txcarrier_glue.c \
 	drivers/pmr171/pmr171_fault.c \
@@ -493,20 +494,31 @@ build-fw/%.o: $(PMR171_FW)/%.c
 # flash sectors 8-9 with the table. A string literal can't carry a section attribute and LTO hides an object's
 # sections, so settings.c is built without LTO and its string sections renamed into .bank2_ro (the linker's
 # *(.bank2_ro*)). Only main-loop code reads them, as it reads st_table (tools/check-pmr171-layout.sh check 5).
+# flash-room-4: code to sectors 8-9 too, beside the text and tables it reads: every .text.* section of the object
+# renamed into .bank2_text (firmware/include/bank2.h's rule, layout check 5). Only for files none of whose functions
+# is reached from an interrupt handler, reaches the store's erase or program, or has its address taken: so not
+# uiapps.c and keyscreen.c (they reach the store) nor fmapp.c and musicapp.c (reached from the PTT interrupt).
+# In these files two groups stay in bank 1 (B2_KEEP): chanui_tx_off with what it calls, the channel's TX off, with
+# the TX check that asks it; and what saves a channel, for the channel manager's writers reach the store's erase
+# through the backend's pointers (review-352). The layout check's check 5 fails a build where either lands in 8-9.
+B2_KEEP := chanui_tx_off|row_off|chanui_in_use|chanui_edit|chanui_key|chanui_turn|chanui_store_vfo|chanui_link_ext|chanui_set_step|chansets_load
+ROOM_B2_CODE := chanui/chanui chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg
+B2_TEXT = $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.text\./ && $$2 !~ /^\.text\.($(B2_KEEP))(\.|$$)/ { printf " --rename-section %s=.bank2_text%s", $$2, $$2 }')
 build-fw/settings/settings.o: $(PMR171_FW)/settings/settings.c
 	$(ECHO) "  [CC] $@ (no LTO, strings to .bank2_ro)"
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -fno-lto -MT $@ -MMD -MP -MF $(@:.o=.d) -std=gnu11 -c ${INC_DIRS} $< -o $@
-	$(OC) --rename-section .rodata.str1.1=.bank2_ro.st_str1 --rename-section .rodata.str1.4=.bank2_ro.st_str4 $@
+	$(OC) --rename-section .rodata.str1.1=.bank2_ro.st_str1 --rename-section .rodata.str1.4=.bank2_ro.st_str4 $(B2_TEXT) $@
 # room: the app screens' text and tables to flash sectors 8-9, the same way: these files draw and edit screens
 # from the main loop only (layout check 5), so each is built without LTO and every .rodata* section renamed
-# into .bank2_ro (unused ones are still dropped by --gc-sections).
-ROOM_B2 := uiapps/uiapps keyscreen/keyscreen chanui/chanui chansets/chansets fmapp/fmapp musicapp/musicapp keyerapp/keyerapp aprsapp/aprsapp uikeys/uikeys btmod/btmod
+# into .bank2_ro (unused ones are still dropped by --gc-sections). js8_msg.c, the JS8 text and word list code, the same.
+ROOM_B2 := uiapps/uiapps keyscreen/keyscreen chanui/chanui chansets/chansets fmapp/fmapp musicapp/musicapp keyerapp/keyerapp aprsapp/aprsapp uikeys/uikeys btmod/btmod js8/js8_msg
 $(patsubst %,build-fw/%.o,$(ROOM_B2)): build-fw/%.o: $(PMR171_FW)/%.c
 	$(ECHO) "  [CC] $@ (no LTO, read-only data to .bank2_ro)"
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -fno-lto -MT $@ -MMD -MP -MF $(@:.o=.d) -std=gnu11 -c ${INC_DIRS} $< -o $@
-	$(OC) $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.rodata/ { printf " --rename-section %s=.bank2_ro.ui%s", $$2, $$2 }') $@
+	$(OC) $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.rodata/ { printf " --rename-section %s=.bank2_ro.ui%s", $$2, $$2 }') \
+		$(if $(filter $(ROOM_B2_CODE),$*),$(B2_TEXT)) $@
 # flash-room-3: -Os for cold code only (screens, menus, settings, key UI, CAT and link parsing), all run from the
 # main loop. The DSP, audio, interrupt handlers, TX switching and TX protection stay -O2: ui_driver.c (it holds
 # the audio interrupt's callback), radio_management.c, the GPS and other UART glue (their IRQ handlers) are not here.
@@ -514,6 +526,17 @@ $(patsubst %,build-fw/%.o,$(ROOM_B2)): build-fw/%.o: $(PMR171_FW)/%.c
 PMR171_OS_FW := oproto/oproto uiapps/uiapps chanui/chanui uikeys/uikeys uimodes/uimodes cat/cat_dispatch aprsapp/aprsapp \
 	keyscreen/keyscreen chansets/chansets fmapp/fmapp musicapp/musicapp keyerapp/keyerapp settings/settings
 PMR171_OS_DRV := uiapps_glue cat_glue uikeys_glue oproto_glue mainview_glue uimodes_glue chanui_glue menu_glue
+# flash-quick: more of the same: the JS8 and WSPR screens, MEM map, the main view's layout
+# and the mode key. None has a function reached from an interrupt handler by direct calls, and none is TX switching
+# or protection. Kept at -O2: pmr171_fm_glue.c (at -Os its close stops being inlined into RadioManagement_FmClose,
+# in the TX ops table), and what runs on every keyed main-loop pass before Pmr171TxProtect_Tick, so the SWR trip
+# waits no longer: satellite tracking (pmr171_sat_glue.c, sat.c, sat_look.c: Pmr171Sat_Tick), the BT module
+# (btmod.c: Pmr171Bt_Poll) and the channel store (pmr171_chan_glue.c, chanstore.c: Pmr171Chan_Poll).
+# Also kept at -O2: t9.c, which grew at -Os (by 838 B). js8_msg.c grew too, under -flto; built without it
+# (ROOM_B2) it takes 7.7 KB at -Os against 10.4 KB. It makes and reads JS8's text. A message is never built while
+# keyed: one sent while the radio transmits, over JS8's own too, is built once TX is off (js8_run_start).
+PMR171_OS_FW += memmap/memmap mainview/mainview js8/js8_msg
+PMR171_OS_DRV += js8_ui wspr_ui modekey_glue
 $(patsubst %,build-fw/%.o,$(PMR171_OS_FW)) $(patsubst %,drivers/pmr171/pmr171_%.o,$(PMR171_OS_DRV)): EXTRA_CFLAGS += -Os
 endif
 

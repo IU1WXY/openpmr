@@ -41,6 +41,7 @@
 #include "ax25.h"
 #include "beacon.h"
 #include "pmr171_aprs_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "kissport.h"
 #include "txrefuse.h"
 #include "pmr171_txprotect_glue.h"   /* the trip count: a trip stops the beacon */
@@ -318,6 +319,11 @@ static int start(uint8_t w, int port, uint32_t now)
 
 static void run(uint32_t now)
 {
+    if (Pmr171PttStop_Taken()) {                /* the operator's PTT: this packet, and KISS's next one waiting */
+        if (why == W_KISS) kq_n = 0;
+        end(APRS_S_STOP);
+        return;
+    }
     if (env_other()) { end(APRS_S_OTHER); return; }
     if (ts.tx_stop_req) { end(APRS_S_STOP); return; }
     if (ts.dmod_mode != DEMOD_FM) { end(APRS_S_MODE); return; }
@@ -370,7 +376,7 @@ static bool kiss_turn(uint32_t now)
     }
     if ((int32_t)(now - kq_next) < 0) return false;
     kq_next = now + 10u * acc.slottime;
-    const bool busy = aud || env_busy() || env_other() || ts.txrx_mode != TRX_MODE_RX || ts.ptt_req || ts.tx_stop_req;
+    const bool busy = aud || Pmr171PttStop_Taken() || env_busy() || env_other() || ts.txrx_mode != TRX_MODE_RX || ts.ptt_req || ts.tx_stop_req;
     if (!kiss_may_send(&acc, busy, rnd8())) return false;
     memcpy(frame, kq, kq_n);
     flen = kq_n;
@@ -401,7 +407,7 @@ void Pmr171Aprs_Tick(void)
     flen = 0;
     if (ts.dmod_mode == DEMOD_FM && env_fm_path() && env_fix(&lat, &lon))
         flen = (uint16_t)bcn_frame(call, pmr171_aprs_ssid, pmr171_aprs_path, pmr171_aprs_sym, lat, lon, frame, sizeof frame);
-    const bool busy = aud || env_busy() || env_other() || ts.txrx_mode != TRX_MODE_RX || ts.ptt_req || ts.tx_stop_req;
+    const bool busy = aud || Pmr171PttStop_Taken() || env_busy() || env_other() || ts.txrx_mode != TRX_MODE_RX || ts.ptt_req || ts.tx_stop_req;
     if (bcn_tick(&B, now, flen != 0u, busy) == BCN_SEND) {
         bcn_last = now;
         bcn_any = true;
@@ -410,6 +416,7 @@ void Pmr171Aprs_Tick(void)
 }
 
 int Pmr171Aprs_Holding(void) { return st != A_IDLE; }
+_Bool Pmr171Aprs_Sending(void) { return st != A_IDLE; }
 
 const char *Pmr171Aprs_BeaconStop(void)
 {

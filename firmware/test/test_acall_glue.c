@@ -215,6 +215,25 @@ int main(void)
         }
         ts.txrx_mode = TRX_MODE_RX;
     }
+    /* ptt-stops-send: the PTT ends the calls while one is on the air and in the wait between two; none follows */
+    CHECK(link_text(0x4000u + 686u + 32u, "CQ DE {CALL} K") == 0);
+    Pmr171Acall_Set(1, 3); Pmr171Acall_Set(2, 5);
+    for (int st = 0; st < 2; st++) {
+        const unsigned s0 = sends;
+        ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; drop = 0;
+        CHECK(!Pmr171Acall_Sending());
+        Pmr171Acall_Ui(UA_ACL_SEND + 2, 0);
+        CHECK(sends == s0 + 1 && Pmr171Acall_Sending());
+        for (int i = 0; i < 10; i++) { now_ms += 100; ts.txrx_mode = TRX_MODE_TX; (void)Pmr171Acall_Poll(1); }
+        if (st == 1) { ts.txrx_mode = TRX_MODE_RX; for (int i = 0; i < 10; i++) { now_ms += 100; (void)Pmr171Acall_Poll(1); } }
+        CHECK(Pmr171Acall_Sending() && sends == s0 + 1);
+        Pmr171Acall_PttStop();
+        ts.txrx_mode = TRX_MODE_RX; drop = st == 0;      /* the text sender let TX go in the same press */
+        (void)Pmr171Acall_Poll(1);
+        CHECK(!Pmr171Acall_Sending() && run.end == ACL_E_PTT);
+        for (int i = 0; i < 300; i++) { now_ms += 100; (void)Pmr171Acall_Poll(1); }
+        CHECK(sends == s0 + 1);
+    }
     printf("test_acall_glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
