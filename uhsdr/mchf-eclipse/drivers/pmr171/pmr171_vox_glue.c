@@ -24,6 +24,8 @@ static bool started;
 static bool lock_marked;    /* the reset-proof mark holds the lock that only VOX off opens */
 static uint8_t told;        /* the lock the screen has been told of */
 static const char *note;    /* for the message line, once */
+static bool tx_was_off;     /* VOX's last key-up met TX disabled, as TX lock does */
+static bool ran_out;        /* VOX ended its own key-up at VOX_RUN_MS */
 
 /* The lock only VOX off opens is kept across a reset: a second one can't open it. */
 static void lock_mark(void)
@@ -53,17 +55,36 @@ static void vox_begin(void)
     started = true;
 }
 
-/* A lock is told once: the one VOX off opens as it comes, the wait for quiet when it holds sound back. */
+/* The PC's sound is what goes out (tx_processor.c): not in CW, RTTY or PSK, where a key-up would send
+ * the radio's own signal or none. */
+static bool pc_sound_sent(void)
+{
+    if (ts.tx_audio_source == TX_AUDIO_DIGIQ)
+        return ts.dmod_mode != DEMOD_CW && !(ts.dvmode && ts.digital_mode == DigitalMode_BPSK);
+    if (ts.tx_audio_source != TX_AUDIO_DIG)
+        return false;
+    return ts.dvmode ? ts.digital_mode == DigitalMode_FreeDV : ts.dmod_mode != DEMOD_CW;
+}
+
+/* A lock is told once: the one VOX off opens as it comes, the start's wait for quiet when it holds sound
+ * back, the one after another path's TX not at all. */
 static void lock_note(const struct vox_in *in)
 {
     const uint8_t lk = vox_locked(&vox);
     if (lk == VOX_OPEN) {
         told = VOX_OPEN;
         note = NULL;
+        ran_out = false;
+    } else if (lk == VOX_LOCK_QUIET) {
+        told = lk;
+        if (ran_out)
+            note = "VOX stopped after 3 min\nWaits for quiet";
+        ran_out = false;
     } else if (lk != told && in->enable && in->threshold && in->usb_source
                && (lk == VOX_LOCK_ENDED || (in->usb_up && vox_level(&vox) > in->threshold))) {
         told = lk;
-        note = lk == VOX_LOCK_ENDED ? "VOX locked\nSet VOX off, then on"
+        note = lk == VOX_LOCK_ENDED ? (tx_was_off ? "TX is off: VOX locked\nSet VOX off, then on"
+                                                  : "VOX locked\nSet VOX off, then on")
                                     : "VOX waits for 3 s of quiet\nOr set VOX off, then on";
     }
 }
@@ -93,17 +114,20 @@ void Pmr171Vox_Tick(void)
     const struct vox_in in = {
         .enable = pmr171_vox_en != 0,
         .threshold = pmr171_vox_threshold,
-        .usb_source = ts.tx_audio_source == TX_AUDIO_DIG || ts.tx_audio_source == TX_AUDIO_DIGIQ,
+        .usb_source = pc_sound_sent(),
         .usb_up = UsbdAudio_OutUp() && usb_kept,
         .tx_on = ts.txrx_mode == TRX_MODE_TX || ts.tune,
         .pending = ts.ptt_req,
+        .ms = HAL_GetTick(),
     };
     switch (vox_tick(&vox, &in, pk > VOX_WINDOW ? VOX_WINDOW : (unsigned)pk, level)) {
     case VOX_KEY:
-        if (RadioManagement_IsTxDisabled() == false)  /* as CAT TX; otherwise vox sees no TX and drops it */
+        tx_was_off = RadioManagement_IsTxDisabled() != false;
+        if (!tx_was_off)                         /* as CAT TX; otherwise vox sees no TX and drops it */
             RadioManagement_Request_TxOnVox();   /* the stock's PTT source 2 (0x0806bf82, keyup-exp-3) */
         break;
     case VOX_UNKEY:
+        ran_out = vox_locked(&vox) == VOX_LOCK_QUIET;
         RadioManagement_Request_TxOff();
         break;
     default:

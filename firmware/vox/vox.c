@@ -26,7 +26,7 @@ uint8_t vox_peak_level(const int16_t *s, unsigned n)
         const uint32_t a = (uint32_t)(x < 0 ? -x : x);
         if (a > peak) peak = a;
     }
-    return (uint8_t)((peak * 100u) >> 15);
+    return (uint8_t)((peak * 100u + 32767u) >> 15);   /* rounded up: any peak over 98 % reads 99 or more */
 }
 
 uint8_t vox_level(const struct vox *v)
@@ -68,11 +68,18 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, unsigned packets, 
     if (v->idle >= VOX_STALL)
         clear_window(v);   /* stream stopped: its old level must not hold TX */
 
-    const int active = in->enable && in->threshold && in->usb_source && in->usb_up;
-    const int over = active && v->idle < VOX_STALL && vox_level(v) > in->threshold;
+    const int on = in->enable && in->threshold;
+    const int active = on && in->usb_source && in->usb_up && v->idle < VOX_STALL;
+    const int over = active && vox_level(v) > in->threshold;
+    /* a click lifts the average for up to VOX_WINDOW packets, but is one loud tick: count those */
+    if (active && packets && level > in->threshold)
+        v->rise = v->rise < VOX_ATTACK ? (uint8_t)(v->rise + 1u) : v->rise;
+    else if (!over)
+        v->rise = 0;
 
     if (v->keyed) {
-        if (!in->enable || !in->threshold || !in->usb_source) {  /* VOX off, another source */
+        v->tail = VOX_TAIL;                /* the unkey below is VOX's own, not another path's TX */
+        if (!on || !in->usb_source) {      /* VOX off, another source */
             v->keyed = 0; v->locked = VOX_OPEN; v->hang = 0;
             return in->tx_on || in->pending ? VOX_UNKEY : VOX_NONE;
         }
@@ -91,30 +98,45 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, unsigned packets, 
             v->keyed = 0; v->hang = 0;
             return VOX_UNKEY;
         }
+        if (in->ms - v->since >= VOX_RUN_MS) {   /* sound that doesn't stop, and no TX timer ended it */
+            v->keyed = 0; v->hang = 0;
+            v->locked = VOX_LOCK_QUIET; v->quiet = 0;
+            return VOX_UNKEY;
+        }
         return VOX_NONE;
     }
-    if (v->locked == VOX_OPEN && !in->usb_up && in->enable && in->threshold)
+    if (!in->tx_on)
+        v->tail = 0;
+    if (!on && v->locked == VOX_LOCK_QUIET)
+        v->locked = VOX_OPEN;
+    if (on && !in->usb_up && (v->locked == VOX_OPEN || v->locked == VOX_LOCK_QUIET))
         vox_start_lock(v);
     if (v->locked == VOX_LOCK_START) {
         if (!in->usb_up || vox_level(v) > in->threshold)
             v->quiet = 0;
         else if (v->quiet < VOX_START_QUIET)
             v->quiet++;
-        if (!in->enable || !in->threshold || v->quiet >= VOX_START_QUIET)
+        if (!on || v->quiet >= VOX_START_QUIET)
             v->locked = VOX_OPEN;
         return VOX_NONE;
     }
-    if (v->locked) {
+    if (v->locked == VOX_LOCK_ENDED) {
         if (!in->enable) v->locked = VOX_OPEN;   /* only the operator's off clears it */
         return VOX_NONE;
     }
-    if (in->tx_on || v->other) {   /* another path's TX, and the packets up to its end: not VOX's */
-        v->other = in->tx_on != 0;
-        clear_window(v);
+    if (in->tx_on) {               /* another path's TX: nothing until the sound has been quiet after it */
+        if (v->tail) v->tail--;    /* VOX's own unkey, still under way */
+        else if (on) { v->locked = VOX_LOCK_QUIET; v->quiet = 0; }
         return VOX_NONE;
     }
-    if (over && !in->pending) {
-        v->keyed = 1; v->hang = 0;
+    if (v->locked == VOX_LOCK_QUIET) {
+        v->quiet = vox_level(v) > in->threshold ? 0u : (uint16_t)(v->quiet + 1u);
+        if (v->quiet >= VOX_HANG)
+            v->locked = VOX_OPEN;
+        return VOX_NONE;
+    }
+    if (over && v->rise >= VOX_ATTACK && !in->pending) {
+        v->keyed = 1; v->hang = 0; v->since = in->ms;
         return VOX_KEY;
     }
     return VOX_NONE;

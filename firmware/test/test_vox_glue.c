@@ -31,6 +31,8 @@ void Pmr171Fault_KeyedAtResetDone(void) { if (ts.txrx_mode != TRX_MODE_TX) m_key
 void Pmr171Fault_VoxLockMark(int on) { m_vox = on; }
 int Pmr171Fault_VoxLockAtReset(void) { return m_vox; }
 
+static uint32_t now;
+uint32_t HAL_GetTick(void) { return now; }
 bool RadioManagement_IsTxDisabled(void) { return ts.tx_disable != 0; }
 static int in_vox, plain;   /* keyup-exp-3: VOX keys through its own entry (the stock's PTT source 2) */
 void RadioManagement_Request_TxOn(void)
@@ -70,6 +72,7 @@ static void loop(int n, uint32_t pk)
 {
     while (n--) {
         packets(pk);
+        now += 10;
         Pmr171Vox_Tick();
         if (ts.ptt_req) { ts.ptt_req = false; tx(); }
         const char *s = Pmr171Vox_Note();
@@ -86,6 +89,7 @@ static void off_on(void)
 static void boot(void)
 {
     memset(&vox, 0, sizeof vox); last_pkts = last_inits = 0; started = lock_marked = false; told = 0; note = NULL;
+    tx_was_off = ran_out = false;
     memset((void *)out_buffer, 0, sizeof out_buffer); out_buffer_head = out_buffer_tail = 0;
     out_pkt_count = out_inits = 0; out_pkt_peak = 0;
     m_boot = m_keyed;
@@ -214,6 +218,66 @@ static void t_usb_gone(void)
     CHECK(asked() == 0 && Pmr171Vox_Locked(), "a trip that takes USB down with it: the trip's lock");
     off_on(); quiet();
 }
+
+/* review-353-2, on the whole glue and the packets */
+static void t_review2(void)
+{
+    /* H1: CAT, the app, the mic (TX) and TUNE end with the PC still playing */
+    for (int tune = 0; tune < 2; tune++) {
+        m_keyed = m_vox = 0; boot(); quiet(); notes = 0;
+        if (tune) ts.tune = true; else tx();
+        loud(300);
+        if (tune) ts.tune = false; else rx();
+        loud(6000);
+        CHECK(asked() == 0 && ts.txrx_mode == TRX_MODE_RX && notes == 0, "%s ended, sound goes on: never keys", tune ? "TUNE" : "CAT");
+        amp = 0; loop(VOX_HANG + VOX_WINDOW, 10); loud(20);
+        CHECK(asked() == 1 && on_air(), "%s ended, quiet once, then sound: keys", tune ? "TUNE" : "CAT");
+        quiet();
+    }
+    CHECK(m_vox == 0, "that wait isn't the lock a restart keeps");
+
+    /* M3: one packet opens the stream, or comes in a silent one */
+    amp = 32000; packets(1); loop(100, 0);
+    CHECK(asked() == 0, "a 1 ms click that opens the stream: never keys");
+    amp = 0; loop(100, 10); amp = 32000; packets(1); loop(1, 0); amp = 0; loop(100, 10);
+    CHECK(asked() == 0, "a 1 ms click in a silent stream: never keys");
+
+    /* M4: no TX timer in this harness */
+    notes = 0; loud(18100);
+    CHECK(asked() == 1 && ts.txrx_mode == TRX_MODE_RX && notes == 1 && !strcmp(last_note, "VOX stopped after 3 min\nWaits for quiet"),
+          "181 s of sound: ended once, told once (%d, %s)", notes, last_note);
+    loud(3000);
+    CHECK(asked() == 0 && notes == 1, "it goes on: never keys again, said once");
+    quiet(); loud(20);
+    CHECK(asked() == 1 && on_air(), "quiet, then sound: keys");
+    quiet();
+
+    /* L1: the text says TX is off */
+    ts.tx_disable = 1; notes = 0; loud(300);
+    CHECK(asked() == 0 && notes == 1 && !strcmp(last_note, "TX is off: VOX locked\nSet VOX off, then on"), "TX lock: %d, %s", notes, last_note);
+    ts.tx_disable = 0; off_on(); loud(20);
+    CHECK(asked() == 1 && on_air(), "TX lock off, VOX off and on: keys");
+    notes = 0; rx(); loop(5, 10);
+    CHECK(notes == 1 && !strcmp(last_note, "VOX locked\nSet VOX off, then on"), "a trip after it: its own text (%s)", last_note);
+    off_on(); quiet();
+
+    /* L2: only where the PC's sound goes out (tx_processor.c) */
+    static const struct { uint8_t src, dmod, dig; bool dv; int keys; } md[] = {
+        { TX_AUDIO_DIG, DEMOD_USB, 0, false, 1 }, { TX_AUDIO_DIG, DEMOD_LSB, 0, false, 1 }, { TX_AUDIO_DIG, DEMOD_AM, 0, false, 1 },
+        { TX_AUDIO_DIG, DEMOD_FM, 0, false, 1 }, { TX_AUDIO_DIG, DEMOD_CW, 0, false, 0 },
+        { TX_AUDIO_DIG, DEMOD_USB, DigitalMode_FreeDV, true, 1 }, { TX_AUDIO_DIG, DEMOD_USB, DigitalMode_RTTY, true, 0 },
+        { TX_AUDIO_DIG, DEMOD_USB, DigitalMode_BPSK, true, 0 }, { TX_AUDIO_DIG, DEMOD_USB, DigitalMode_BPSK, false, 1 },
+        { TX_AUDIO_DIGIQ, DEMOD_USB, 0, false, 1 }, { TX_AUDIO_DIGIQ, DEMOD_CW, 0, false, 0 },
+        { TX_AUDIO_DIGIQ, DEMOD_USB, DigitalMode_BPSK, true, 0 }, { TX_AUDIO_DIGIQ, DEMOD_USB, DigitalMode_RTTY, true, 1 },
+        { TX_AUDIO_MIC, DEMOD_USB, 0, false, 0 }, { TX_AUDIO_LINEIN_L, DEMOD_USB, 0, false, 0 } };
+    for (unsigned i = 0; i < sizeof md / sizeof md[0]; i++) {
+        ts.tx_audio_source = md[i].src; ts.dmod_mode = md[i].dmod; ts.digital_mode = md[i].dig; ts.dvmode = md[i].dv;
+        loud(50);
+        CHECK(asked() == md[i].keys, "mode case %u: keyed %d", i, !md[i].keys);
+        quiet();
+    }
+    ts.tx_audio_source = TX_AUDIO_DIG; ts.dmod_mode = DEMOD_USB; ts.digital_mode = 0; ts.dvmode = false;
+}
 #endif
 
 int main(void)
@@ -263,6 +327,7 @@ int main(void)
     t_usb_level();
     t_reset();
     t_usb_gone();
+    t_review2();
 #endif
     ts.tx_disable = 1;                           /* TX lock: the glue asks nothing */
     off_on(); amp = 32000; loop(300, 10);

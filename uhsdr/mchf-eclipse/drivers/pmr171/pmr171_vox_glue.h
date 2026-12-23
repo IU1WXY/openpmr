@@ -19,7 +19,8 @@ void Pmr171Vox_Tick(void);
 int Pmr171Vox_Holding(void);
 /* VOX is locked after a TOT, a trip or a refused key-up, and after a reset that cut
  * any TX short, until it is turned off and on again (a reset keeps that lock); and from
- * start-up, or USB's return, until the PC's audio has been quiet for VOX_START_QUIET ticks. */
+ * start-up, or USB's return, until the PC's audio has been quiet for VOX_START_QUIET ticks;
+ * and from another path's TX, or VOX's own after 3 min, until it has been quiet for VOX_HANG. */
 int Pmr171Vox_Locked(void);
 /* A lock's text for the message line and how to open it, once for each lock; else NULL. */
 const char *Pmr171Vox_Note(void);
