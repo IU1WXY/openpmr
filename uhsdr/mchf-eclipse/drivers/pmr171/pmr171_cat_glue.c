@@ -62,9 +62,9 @@ void       Ft817Cat_UsbResumed(uint32_t held_ms);        /* the port takes packe
 void       Ft817Cat_DropPort(uint8_t port);              /* pmr171_ft817.c: a link's bytes not yet taken */
 uint8_t    Ft817Cat_KeyPort(void);                       /* the link of the command that keyed */
 void       Ft817Cat_NoteFall(void);                      /* cat-unkey: USB DTR fell (the USB interrupt) */
-bool       Ft817Cat_TakeFall(uint32_t *fall);            /* the live fall's count; retired once passed */
+uhsdr_bool Ft817Cat_TakeFall(uint32_t *fall);            /* the live fall's count; retired once passed */
 uint32_t   Ft817Cat_KeyAt(void);                         /* that count up to the command that keyed */
-bool       Ft817Cat_KeyRts(void);                        /* the key-up was the virtual RTS PTT's */
+uhsdr_bool Ft817Cat_KeyRts(void);                        /* the key-up was the virtual RTS PTT's */
 uint8_t    Ft817Cat_CmdPort(void);                       /* the link of the command running now */
 void       Ft817Cat_HandleProtocol(void);
 uhsdr_bool Ft817Cat_CatPttActive(void);
@@ -1162,7 +1162,7 @@ uhsdr_bool CatDriver_CatPttActive(void)
 }
 
 /* page-roll: 1: nothing that came in on USB or Bluetooth waits for the main loop */
-bool Ft817Cat_RxEmpty(void);
+uhsdr_bool Ft817Cat_RxEmpty(void);
 uint32_t Ft817Cat_PutCount(void);                       /* bytes the FT-817 driver was given */
 int Pmr171Cat_RxEmpty(void)
 {
