@@ -884,6 +884,20 @@ static void save_programs(uint32_t changes)
     CHECK(copies == c0 && programs - p0 == (long)changes);
 }
 /* page-roll: a cut in an older build's last erase can leave both pages receiving: the whole copy moves in */
+/* a whole copy whose valid mark was cut beside a receiving page: the receiving page's values go first, the rest from the
+ * whole one, as batch 7's own start (Flash_InitA's PMR171_PG_DONE) reads the pair */
+static void case_v1_cut_mark_and_receive(void)
+{
+    for (int part = 0; part < 2; part++)
+    {
+        flash_blank();
+        v1_page_marks((uint8_t)!part, 2); v1_page_marks((uint8_t)part, 0);
+        for (uint16_t id = 0; id < 600; id++) v1_var((uint8_t)!part, id, (uint16_t)(id + 7u), true);
+        for (uint16_t id = 0; id < 40; id++) v1_var((uint8_t)part, id, (uint16_t)(id + 900u), true);
+        CHECK(Flash_Init() == HAL_OK);
+        read_all();
+    }
+}
 static void case_v1_both_receive(void)
 {
     for (int part = 0; part < 2; part++)
@@ -1792,6 +1806,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "probe: a double ECC error on the read", case_probe_double_ecc },
     { "probe: a single ECC flag cleared and counted", case_probe_single_ecc },
     { "the one-pass table against a scan a look-up; a save's programs", case_table_vs_scan },
+    { "store-next: v1 a copy with its valid mark cut beside a receiving page", case_v1_cut_mark_and_receive },
     { "store-next: two receiving pages: the whole copy moves in", case_v1_both_receive },
     { "store-next: a busy bank at the start: nothing moved or written on it", case_busy_start },
     { "store-next: the autosave's count and decision on the log; DIAG's store words", case_autosave_log },

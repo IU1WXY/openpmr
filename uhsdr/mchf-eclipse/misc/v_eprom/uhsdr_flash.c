@@ -1021,8 +1021,10 @@ int Pmr171Flash_V1Begin(void)              /* 1: a page with settings reads */
     pmr171_v1_stuck = pmr171_stuck_n;
     const pmr171_page_state_t s0 = pmr171_page_state(PAGE0), s1 = pmr171_page_state(PAGE1);
     const pmr171_page_state_t sb = s0 >= s1 ? s0 : s1;
-    pmr171_v1_newer = s0 == PMR171_PG_VALID && s1 == PMR171_PG_RECEIVE ? PAGE1
-                    : s1 == PMR171_PG_VALID && s0 == PMR171_PG_RECEIVE ? PAGE0 : NO_VALID_PAGE;
+    /* a receiving page beside a valid one, or beside a whole copy whose valid mark was cut: its values go first, as the
+     * older builds' own start finishes such a copy (pmr171_finish_transfer; test/oldstore) */
+    pmr171_v1_newer = s0 >= PMR171_PG_DONE && s1 == PMR171_PG_RECEIVE ? PAGE1
+                    : s1 >= PMR171_PG_DONE && s0 == PMR171_PG_RECEIVE ? PAGE0 : NO_VALID_PAGE;
     pmr171_v1_page = s0 == PMR171_PG_RECEIVE && s1 == PMR171_PG_RECEIVE ? pmr171_whole_copy()
                    : sb < PMR171_PG_RECEIVE || s0 == s1 ? NO_VALID_PAGE : (s0 > s1 ? PAGE0 : PAGE1);
     memset(pmr171_tab_has, 0, sizeof pmr171_tab_has);
