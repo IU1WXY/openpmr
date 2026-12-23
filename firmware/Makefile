@@ -745,7 +745,7 @@ build/test_flash_store: test/test_flash_store.c $(wildcard test/flash_stub/*.h) 
 # save-result: the settings save, its hash and the autosave as the radio runs them, cut from ui_configuration.c and
 # ui_driver.c, over the real store on test_flash_store.c's flash
 SR_CFG = $(SR_UI:ui_driver.c=ui_configuration.c)
-build/test_save_result: test/test_save_result.c test/test_flash_store.c uitime/uitime.h $(wildcard test/flash_stub/*.h) $(FLASH_SRC) $(SR_UI) $(SR_CFG) | build
+build/test_save_result: test/test_save_result.c test/test_flash_store.c test/glue_cut.awk uitime/uitime.h $(wildcard test/flash_stub/*.h) $(FLASH_SRC) $(SR_UI) $(SR_CFG) | build
 	awk '/^static uint16_t UiWriteSettingEEPROM_UInt16\(uint16_t addr, uint16_t set_val\)/{p=1} p&&/^#ifdef PMR171_BOARD/{exit} p{print}' $(SR_CFG) > build/sr_save.c
 	awk '/^static uint16_t __attribute__ \(\(noinline\)\) UiWriteSettingEEPROM_UInt32_16/{p=1} p&&/^#if 0/{exit} p{print}' $(SR_CFG) >> build/sr_save.c
 	awk '/^static uint16_t UiWriteSettingEEPROM_Filter\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
@@ -754,9 +754,10 @@ build/test_save_result: test/test_save_result.c test/test_flash_store.c uitime/u
 	awk '/^uint32_t UiConfiguration_SettingsHash\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
 	awk '/^uint16_t UiConfiguration_SaveEepromValues\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
 	awk '/^\/\/ parity-fix-2: the settings saved once they/{p=1} p&&/^#define UI_NOTE_HOLD_MS/{exit} p{print}' $(SR_UI) > build/sr_auto.c
+	awk -f test/glue_cut.awk -v re='^(static )?(bool|void) UiDriver_(SaveConfiguration|SaveForRestart|PowerDownCleanup)[(]' $(SR_UI) > build/sr_off.c
 	$(CC) $(CFLAGS) $(FLASH_CFLAGS) -DSTM32H7 -DPMR171_BOARD -Itest/flash_stub -Itest -Iuitime -I$(dir $(FLASH_SRC)) \
 	  -DFLASH_SRC='"$(abspath $(FLASH_SRC))"' -DCONFIG_STORAGE_SRC='"$(abspath $(dir $(FLASH_SRC))../config_storage.h)"' \
-	  -DSR_SAVE_C='"$(abspath build/sr_save.c)"' -DSR_AUTO_C='"$(abspath build/sr_auto.c)"' test/test_save_result.c -o $@
+	  -DSR_SAVE_C='"$(abspath build/sr_save.c)"' -DSR_AUTO_C='"$(abspath build/sr_auto.c)"' -DSR_OFF_C='"$(abspath build/sr_off.c)"' test/test_save_result.c -o $@
 
 # firmware/cat on a pty with a stub radio, driven by rigctl (tools/catsim/)
 SIM = ../tools/catsim/catsim.c ../tools/catsim/catsim_bound.c
