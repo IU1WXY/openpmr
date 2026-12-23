@@ -10,7 +10,23 @@
 #endif
 #ifdef PMR171_CAT
 #include "pmr171_oproto_glue.h"
+#include "cat_driver.h"
+#include "pmr171_bt_glue.h"
+#include "pmr171_vox_glue.h"
+#include "pmr171_keyer_glue.h"
 #endif
+
+int Pmr171TxRefuse_Keyed(void)
+{
+    const txr_keyed_t k = {
+        .tx = ts.txrx_mode == TRX_MODE_TX, .ptt_req = ts.ptt_req != 0, .tune = ts.tune != 0,
+#ifdef PMR171_CAT
+        .cat_ptt = CatDriver_CatPttActive() != 0, .link_ptt = Pmr171Oproto_PttActive() != 0,
+        .bt_ptt = Pmr171Bt_PttActive() != 0, .vox = Pmr171Vox_Holding() != 0, .keyer = Pmr171Keyer_Holding() != 0,
+#endif
+    };
+    return txr_keyed(&k);
+}
 
 volatile uint32_t pmr171_txr_count;
 volatile uint8_t  pmr171_txr_last;

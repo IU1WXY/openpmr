@@ -12,6 +12,7 @@
 #include "pmr171_js8_ui.h"
 #include "pmr171_uimodes_glue.h"
 #include "pmr171_font.h"
+#include "pmr171_txrefuse_glue.h"
 #include "mainview.h"
 #include "js8_station.h"
 #ifndef PMR171_RX_ONLY
@@ -218,40 +219,91 @@ static void load(uint8_t sort)
     um_ft8_order(ln, n_l, sort, idx);
 }
 static char sel_full[64];   /* the selected row's text when the list clips it, shown in full on the bottom line; else empty */
-static void list(uint8_t sel)
+#define STG_NONE 0xFFu
+static uint8_t stg_next = STG_NONE, stg_sel;   /* ft8-stall-5: the staged redraw's next step (rows, then ROWS the side column) */
+static bool stg_side;                           /* the side column owed at its end */
+static void side(void);
+static uint8_t clamp_sel(uint8_t sel) { return n_l && sel >= n_l ? (uint8_t)(n_l - 1u) : sel; }
+/* one row of the list; full gets the selected row's text when the list clips it */
+static void row(unsigned i, uint8_t sel, char *full)
 {
-    char full[sizeof sel_full] = "";
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg);
-    if (n_l && sel >= n_l) sel = (uint8_t)(n_l - 1u);
     const unsigned first = sel >= ROWS ? sel - (ROWS - 1u) : 0u;
     const struct js8_station *st = Pmr171Js8_Station(NULL);
     const char *me = st && st->mycall[0] ? st->mycall : NULL;
     char b[64];
-    for (unsigned i = 0; i < ROWS; i++)
+    const int y = 38 + (int)i * 16;
+    const unsigned k = first + i;
+    const bool on = k == sel && k < n_l;
+    rect(0, y, 216, 16, on ? col(c->amb) : bg);
+    if (k >= n_l)
     {
-        const int y = 38 + (int)i * 16;
-        const unsigned k = first + i;
-        const bool on = k == sel && k < n_l;
-        rect(0, y, 216, 16, on ? col(c->amb) : bg);
-        if (k >= n_l)
-        {
-            if (k == 0 && !unread) (void)text(4, y + 13, "No decodes yet", col(c->dim), bg, F11, 0, 210);
-            continue;
-        }
-        const um_ft8_line_t *l = &ln[idx[k]];
-        um_ft8_row(b, sizeof b, l);
-        const bool mine = me && strstr(l->text, me) != NULL;
-        const uint16_t fg = on ? bg : mine ? col(c->red) : strncmp(l->text, "CQ ", 3) == 0 ? col(c->amb) : col(c->fg);
-        clip(4, y + 13, b, fg, on ? col(c->amb) : bg, on || mine ? F11B : F11, 210);   /* the columns fixed, the text to the pane's edge */
-        if (on && Pmr171Font_Width(b, F11B) > 210)
-            snprintf(full, sizeof full, "%s", l->text);
+        if (k == 0 && !unread) (void)text(4, y + 13, "No decodes yet", col(c->dim), bg, F11, 0, 210);
+        return;
     }
-    if (strcmp(full, sel_full) != 0)   /* the bottom line follows the selection: its text in full, or the hint back */
+    const um_ft8_line_t *l = &ln[idx[k]];
+    um_ft8_row(b, sizeof b, l);
+    const bool mine = me && strstr(l->text, me) != NULL;
+    const uint16_t fg = on ? bg : mine ? col(c->red) : strncmp(l->text, "CQ ", 3) == 0 ? col(c->amb) : col(c->fg);
+    clip(4, y + 13, b, fg, on ? col(c->amb) : bg, on || mine ? F11B : F11, 210);   /* the columns fixed, the text to the pane's edge */
+    if (on && Pmr171Font_Width(b, F11B) > 210)
+        snprintf(full, sizeof sel_full, "%s", l->text);
+}
+static void line_follows(const char *full)   /* the bottom line follows the selection: its text in full, or the hint back */
+{
+    if (strcmp(full, sel_full) != 0)
     {
         memcpy(sel_full, full, sizeof sel_full);
         Pmr171Js8Ui_Line();
     }
+}
+static void list(uint8_t sel)
+{
+    char full[sizeof sel_full] = "";
+    sel = clamp_sel(sel);
+    for (unsigned i = 0; i < ROWS; i++)
+        row(i, sel, full);
+    line_follows(full);
+    stg_next = stg_side ? (uint8_t)ROWS : STG_NONE;   /* a side column still owed draws on the next pass */
+}
+/* ft8-stall-5: keyed, a list redraw a row a pass, the selected row first (as FT8's), and with_side the side column after */
+static void list_staged(uint8_t sel, bool with_side)
+{
+    stg_side = with_side || (stg_next != STG_NONE && stg_side);
+    stg_sel = clamp_sel(sel);
+    stg_next = 0;
+}
+void Pmr171Js8Ui_Step(bool on)
+{
+    if (stg_next == STG_NONE)
+        return;
+    if (!on || C() == NULL)
+    {
+        stg_next = STG_NONE;
+        stg_side = false;
+        return;
+    }
+#ifndef PMR171_RX_ONLY
+    if (stg_next < ROWS && wr.state != JS8C_LIST)   /* the writing pane opened over the list: no row on it, the side column still */
+    {
+        stg_next = stg_side ? (uint8_t)ROWS : STG_NONE;
+        return;
+    }
+#endif
+    if (stg_next < ROWS)
+    {
+        char full[sizeof sel_full] = "";
+        row(um_stage_row(stg_next, stg_sel >= ROWS ? ROWS - 1u : stg_sel, ROWS), stg_sel, full);
+        if (stg_next == 0u)
+            line_follows(full);
+        if (++stg_next < ROWS || stg_side)
+            return;
+    }
+    else
+        side();
+    stg_next = STG_NONE;
+    stg_side = false;
 }
 /* the right column: the stations heard, newest first, then the messages to us, newest first */
 static void side(void)
@@ -547,7 +599,7 @@ BANK2_CODE bool Pmr171Js8Ui_Key(unsigned key, bool is_long, int arg, uint8_t sel
         rect(0, 22, 216, 16, col(C()->bg));
         (void)text(4, 35, " dB   Hz  text", col(C()->dim), col(C()->bg), F11, 0, 210);
         load(sort);
-        list(sel);
+        if (Pmr171TxRefuse_Keyed()) list_staged(sel, false); else list(sel);   /* ft8-stall-5 */
     }
     Pmr171Js8Ui_Line();
     return true;
@@ -642,6 +694,8 @@ void Pmr171Js8Ui_Draw(uint8_t sel, uint8_t sort)
     progress(&sl);
     rect(216, 22, 1, 186, col(c->faint));
     load(sort);
+    stg_side = false;
+    stg_next = STG_NONE;
 #ifndef PMR171_RX_ONLY
     if (wr.state != JS8C_LIST) wr_pane();
     else
@@ -670,12 +724,25 @@ unsigned Pmr171Js8Ui_Tick(uint8_t sel, uint8_t sort)
     if (g != gen_l && !load_waits())
     {
         load(sort);
+        const bool k_up = Pmr171TxRefuse_Keyed();   /* ft8-stall-5: no pass while keyed draws the whole list */
 #ifndef PMR171_RX_ONLY
-        if (wr.state != JS8C_LIST) { if (wr.state == JS8C_TO) wr_pane(); }   /* the stations heard moved */
+        if (wr.state != JS8C_LIST)   /* the writing pane is in the list's place */
+        {
+            if (wr.state == JS8C_TO) wr_pane();   /* the stations heard moved */
+            stg_side = k_up;
+            stg_next = k_up ? (uint8_t)ROWS : STG_NONE;
+            if (!k_up) side();
+        }
         else
 #endif
+        if (k_up)
+            list_staged(sel, true);
+        else
+        {
+            stg_side = false;
             list(sel);
-        side();
+            side();
+        }
     }
 #ifndef PMR171_RX_ONLY
     struct js8c_in in;
@@ -705,6 +772,6 @@ void Pmr171Js8Ui_List(uint8_t sel, uint8_t sort)
         const um_slot_t sl = slot_now();
         strip(&sl, sort);
     }
-    list(sel);
+    if (Pmr171TxRefuse_Keyed()) list_staged(sel, false); else list(sel);   /* ft8-stall-5: keyed, a row a pass */
 }
 unsigned Pmr171Js8Ui_Lines(void) { return n_l; }

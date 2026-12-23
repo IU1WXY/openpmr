@@ -27,6 +27,8 @@ static const char *refuse, *end_why;
 static uint8_t sent_how;
 static int sends, ended_now;
 static uint32_t tick;
+static bool tuning;            /* keyed as #176 counts it, the TX switch and PTT aside: TUNE, VOX holding */
+int Pmr171TxRefuse_Keyed(void) { return ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || tuning; }
 uint32_t HAL_GetTick(void) { return tick; }
 uint8_t pmr171_ft8_wd = 6;
 struct rfp_board pmr171_board;
@@ -293,8 +295,48 @@ static void test_three(void)
     later();
 }
 
+/* #176 with this image's screen: keyed, a list is drawn a row a pass, the selected row first, then the side column; no
+ * row is drawn over a message being written */
+static unsigned steps(void) { unsigned n = 0; while (stg_next != STG_NONE && n < 40u) { Pmr171Js8Ui_Step(true); n++; } return n; }
+static unsigned lines_seen(void) { unsigned n = 0; for (const char *p = drawn; (p = strstr(p, "LINE ")) != NULL; p++) n++; return n; }
+static void test_staged(void)
+{
+    named = NULL; from = NULL; ndec = 2; gen++; tuning = false;
+    later();
+    CHECK(lines_seen() == 2 && steps() == 0, "receive: the whole list at once: '%s'", drawn);
+    tuning = true; gen++;
+    later();
+    CHECK(lines_seen() == 0 && !SEEN("Heard"), "keyed: nothing of the list in the tick's own pass: '%s'", drawn);
+    clear(); Pmr171Js8Ui_Step(true);
+    CHECK(lines_seen() == 1 && !SEEN("Heard"), "one row in the first pass: '%s'", drawn);
+    clear();
+    CHECK(steps() == ROWS && lines_seen() == 1 && SEEN("Heard"), "the other rows, then the side column: '%s'", drawn);
+    clear(); Pmr171Js8Ui_List(1, 0);
+    CHECK(lines_seen() == 0, "the knob keyed: staged");
+    Pmr171Js8Ui_Step(true);
+    CHECK(lines_seen() == 1 && SEEN("LINE 1"), "the row picked comes first: '%s'", drawn);
+    /* a message opened with rows still owed */
+    Pmr171Js8Ui_List(0, 0);
+    gen++; later();
+    CHECK(press(UK_MENU, false, 0) && wr.state != JS8C_LIST, "MENU writes");
+    clear(); (void)steps();
+    CHECK(lines_seen() == 0 && SEEN("Heard"), "no row over the message, the side column still: '%s'", drawn);
+    gen++; later(); (void)steps();
+    CHECK(lines_seen() == 0 && SEEN("Heard"), "new decodes under it: the side column alone: '%s'", drawn);
+    /* closed while keyed: the list comes back a row a pass */
+    for (unsigned i = 0; i < 5u && wr.state != JS8C_LIST; i++) (void)press(UK_MENU, true, 0);
+    CHECK(wr.state == JS8C_LIST && lines_seen() == 0, "closed keyed: no whole list in the key's pass: %d '%s'", wr.state, drawn);
+    (void)steps();
+    CHECK(lines_seen() == 2, "then all of it: '%s'", drawn);
+    /* a whole draw ends a staged one */
+    Pmr171Js8Ui_List(0, 0);
+    Pmr171Js8Ui_Draw(0, 0);
+    CHECK(steps() == 0, "nothing owed after a whole draw");
+    tuning = false; ndec = 0; gen++; later();
+}
 int main(void)
 {
+    test_staged();
     test_write();
     test_info_and_long();
     wr.ready = 0;
@@ -351,7 +393,9 @@ int main(void)
     ndec = 0; gen++;
     ts.txrx_mode = TRX_MODE_TX;
     clear();
-    CHECK(Pmr171Js8Ui_Tick(0, 0) == 0 && SEEN("No decodes yet"), "an emptied list clears while keyed: nothing to read");
+    CHECK(Pmr171Js8Ui_Tick(0, 0) == 0, "an emptied list");
+    Pmr171Js8Ui_Step(true);   /* #176: keyed, a row a pass, the selected one first */
+    CHECK(reads == 0 && SEEN("No decodes yet"), "an emptied list clears while keyed: nothing to read");
     printf("test_js8_ui: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

@@ -41,6 +41,10 @@ __attribute__((unused)) static void stop_for(uint32_t ms, uint32_t more)
     if (ts.txrx_mode != TRX_MODE_TX) ts.ptt_req = 0;
 }
 bool RadioManagement_IsTxDisabled(void) { return RadioManagement_TxStale() || ts.tx_disable != 0; }
+#include "pmr171_keys_glue.h"
+volatile pmr171_linkdiag_t pmr171_linkdiag;   /* ft8-stall-3: the stop pass's counter, not read here */
+void Pmr171LinkDiag_Max(volatile uint32_t *max, uint32_t t0) { (void)max; (void)t0; }
+void Pmr171LinkDiag_Span(volatile uint32_t *max, volatile uint32_t *calls, uint32_t t0) { (void)max; (void)t0; *calls += 1u; }   /* ft8-stall-5: the ft8 glue times its switch here */
 void RadioManagement_Request_TxOn(void) { requests++; ts.ptt_req = true; }
 void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; if (ky_on) ts.tx_stop_req = true; else ts.txrx_mode = TRX_MODE_RX; }
 bool CatDriver_CatPttActive(void) { return false; }
