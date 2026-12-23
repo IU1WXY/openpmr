@@ -8,6 +8,10 @@ is keyed. --swr-skip-owner: the owner said at the radio to go on without an SWR 
 (as run.py tx-row), and only when that first STEP is power step 1 (picocryptfan's maintainer file: "at step 1");
 every later step needs one. FREQ_HZ must be inside a Region 2 ham band. STEPs run 1 to 25, each higher than the one
 before; KEY_S over 0 and at most 50 s, GAP_S over 0.
+The whole run has the radio's Low power row on (lowpower.py), put back at the end, so an image with the tuner floor
+drives at the step asked. link.py keys only at a step in use no higher than the one asked and watches the forward
+watts; beside it pmr171_txlast is read over SWD while keyed, and a read that fails, a higher step or more watts than
+the step may show (steplimit.py) sends link.py SIGTERM, which unkeys.
 Per step: set the step over the link (link.py), check the state (FM, RX = TX = FREQ, the step), key KEY_S by the
 link's PTT (it drops within 1 s if the repeats stop), read pmr171_txlast over SWD, log one record, then rest GAP_S
 from the end of the key-up before the next step.
@@ -38,11 +42,16 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 S = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, S)
+import lowpower  # noqa: E402
+import steplimit  # noqa: E402
 W = os.path.normpath(os.path.join(S, "..", ".."))
 LINK_TIMEOUT_S = 60
+KEYED_READ_S = 6         # a pmr171_txlast read while keyed that takes longer is a failed one
 TRIP_MASK = 0xFF1E      # meters.h METERS_TXL_*: watt, SWR, invalid SWR, heat; bits 8-15 the trip's reason
 TEMP_NONE = -32768      # METERS_TXL_TEMP_NONE
 KEYED = 0x1             # METERS_TXL_KEYED: keyed now
@@ -79,8 +88,11 @@ def _die_with_parent():
         pass
 
 
-def link(*args):
-    """(exit code, whole output); exit code None when link.py had to be stopped."""
+def link(*args, watch=None):
+    """(exit code, whole output); exit code None when link.py had to be stopped. watch: called over and over while
+    link.py runs; the reason it returns stops link.py, whose exit unkeys, and ends the output."""
+    if watch:
+        return link_watched(args, watch)
     try:
         r = subprocess.run([sys.executable, os.path.join(S, "link.py")] + [str(a) for a in args],
                            capture_output=True, text=True, timeout=LINK_TIMEOUT_S, stdin=subprocess.DEVNULL,
@@ -91,9 +103,53 @@ def link(*args):
         return None, part + "link.py did not end within %d s and was stopped\n" % LINK_TIMEOUT_S
 
 
-def txlast(elf):
-    r = subprocess.run([sys.executable, "tools/swd/run.py", "symbol", elf, "--sym", "pmr171_txlast", "--words", "14"],
-                       cwd=W, capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL)
+def link_watched(args, watch):
+    with tempfile.TemporaryFile("w+") as f:
+        p = subprocess.Popen([sys.executable, os.path.join(S, "link.py")] + [str(a) for a in args], stdout=f,
+                             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, preexec_fn=_die_with_parent)
+        end, why = time.monotonic() + LINK_TIMEOUT_S, None
+        try:
+            while p.poll() is None and not why:
+                why = watch()
+                if time.monotonic() > end:
+                    why = why or "it did not end within %d s" % LINK_TIMEOUT_S
+            if p.poll() is not None:
+                why = None        # it had ended by itself: main's own checks read the record
+        finally:                  # a stop of this script too: the PTT is off before anything else is done
+            if p.poll() is None:
+                p.terminate()
+                try:
+                    p.wait(5)
+                except subprocess.TimeoutExpired:
+                    p.kill()      # the radio's PTT drops within 1 s of the last repeat
+                    p.wait()
+        f.seek(0)
+        return p.returncode, f.read() + ("steptable.py stopped link.py: %s\n" % why if why else "")
+
+
+def more_power(r, freq, step):
+    """Why the record shows more power than the step asked, or None."""
+    if r["step"] > step:
+        return "the radio drives at step %d, not %d" % (r["step"], step)
+    return steplimit.over(freq, step, r["fwd"] * 1000, r["scale"] * 100)
+
+
+def keyed_watch(elf, freq, step, last_keyups):
+    """link()'s watch for one key-up: pmr171_txlast, once it is this key-up's."""
+    def watch():
+        r = txlast(elf, KEYED_READ_S)
+        if not r:
+            return "pmr171_txlast not read while keyed"
+        return more_power(r, freq, step) if r["keyups"] != last_keyups else None
+    return watch
+
+
+def txlast(elf, timeout=90):
+    try:
+        r = subprocess.run([sys.executable, "tools/swd/run.py", "symbol", elf, "--sym", "pmr171_txlast", "--words",
+                            "14"], cwd=W, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return None
     words = []
     for line in r.stdout.splitlines():
         m = re.match(r"^\+0[0-9a-f]+: (.*)$", line)
@@ -109,16 +165,17 @@ def txlast(elf):
                 scale=scale / 100 if 50 <= scale <= 5000 else 1.0)
 
 
-def ptt_record(step, key_s):
+def ptt_record(step, key_s, watch=None):
     """Key by link.py and log its whole output as this key-up's record.
     Returns (keyed, why): keyed True when the radio reported on; why None when the hold ended as asked
     (link.py exit 0), else why it didn't."""
-    code, out = link("ptt", key_s)
+    code, out = link("ptt", key_s, step, watch=watch)
     say("step %d: link.py ptt %s, its output:" % (step, "exit %d" % code if code is not None else "stopped"))
     for line in out.rstrip("\n").splitlines():
         say("  | " + line)
     off = [line for line in out.splitlines() if line.startswith(("radio reports PTT off", "no PTT_STATE",
-                                                                  "no HELLO_ACK", "port closed", "link.py did not"))]
+                                                                  "no HELLO_ACK", "port closed", "link.py did not",
+                                                                  "not keyed: ", "hold ended", "steptable.py stopped"))]
     why = None if code == 0 else "link.py ptt %s (%s)" % ("exit %d" % code if code is not None else "stopped",
                                                            off[-1] if off else "not a clean end of the hold")
     if any(line.startswith("PTT_STATE on") for line in out.splitlines()):
@@ -151,6 +208,8 @@ def stop_reasons(r, freq, step, base_swr, key_s, need_swr=True):
         why.append("TX at %d Hz, not %d" % (r["tx_hz"], freq))
     if r["step"] != step:
         why.append("step at peak %d, not %d" % (r["step"], step))
+    elif more_power(r, freq, step):
+        why.append(more_power(r, freq, step))
     if r["flags"] & TRIP_MASK:
         reason = (r["flags"] >> 8) & 0xFF
         why.append("trip flags 0x%x, reason %d (%s)" % (r["flags"], reason, TRIP_REASONS[reason]
@@ -223,6 +282,9 @@ def main(argv):
     if not 0 < key_s <= PTT_CAP_S or not gap_s > 0:
         sys.exit("KEY_S %g must be over 0 and at most %.0f s, GAP_S %g over 0: nothing keyed"
                  % (key_s, PTT_CAP_S, gap_s))
+    port = os.environ.get("LINK_PORT")
+    if not port:
+        sys.exit("LINK_PORT is not set: nothing keyed")
     elf = os.environ.get("ELF", os.path.join(W, "build", "uhsdr", "fw-i40h7-pmr171.elf"))
     log = open(os.environ.get("STEPTABLE_LOG", "steptable.log"), "a")
     first = txlast(elf)
@@ -230,6 +292,18 @@ def main(argv):
         sys.exit("txlast not read")
     t0_temp, last_keyups = first["t_un"], first["keyups"]
     say("band at %d Hz, steps %s, PA %d C, key-ups so far %d" % (freq, steps, t0_temp, last_keyups))
+    try:
+        with lowpower.LowPower(port, "steptable", say) as low:
+            run_steps(elf, freq, steps, key_s, gap_s, skip_swr, last_keyups)
+    except lowpower.Failed as e:
+        say("%s: nothing keyed" % e)
+        sys.exit(8)
+    if low.lost:
+        sys.exit(8)
+    say("band done")
+
+
+def run_steps(elf, freq, steps, key_s, gap_s, skip_swr, last_keyups):
     base_swr = None
     for i, step in enumerate(steps):
         code, out = link("step", step)
@@ -244,7 +318,7 @@ def main(argv):
             say("before step %d's key-up: %s, stopping, no later step keyed" % (step, why))
             sys.exit(6)
         say("step %d: keying %.0f s" % (step, key_s))
-        keyed, ended = ptt_record(step, key_s)
+        keyed, ended = ptt_record(step, key_s, keyed_watch(elf, freq, step, last_keyups))
         t_end = time.time()
         r = txlast(elf)
         if not r or r["keyups"] != last_keyups + 1:
@@ -277,7 +351,6 @@ def main(argv):
             if left <= 0:
                 break
             time.sleep(min(left, POLL_S))
-    say("band done")
 
 
 if __name__ == "__main__":

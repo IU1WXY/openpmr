@@ -26,7 +26,9 @@ spec.loader.exec_module(st)
 
 class FakeRadio:
     """Answers HELLO with HELLO_ACK; each PTT on goes to on_ptt(n, seconds since the first, reply);
-    a PTT off gets PTT_STATE off, reason off_reason (0 unless a test sets it). at(seconds, frames) sends frames that long after the first PTT on."""
+    a PTT off gets PTT_STATE off, reason off_reason (0 unless a test sets it). It has a tuner floor: a kept step under
+    floor reads as floor in STATE while the Low power row (low; None: an image without it) is off. METERS go out
+    every 50 ms once asked for, with fwd_dw while PTT is on. at(seconds, frames) sends frames that long after the first PTT on."""
 
     def __init__(self, on_ptt=None):
         self.master, self.slave = os.openpty()
@@ -34,6 +36,8 @@ class FakeRadio:
         self.port = os.ttyname(self.slave)
         self.on_ptt, self.seq, self.got, self.timed = on_ptt, 0, [], []
         self.t_first, self.off_reason = None, 0
+        self.kept, self.floor, self.low, self.hz, self.flags = 19, 0, None, 7165000, 0
+        self.steps_known, self.meters, self.fwd_dw, self.sub, self.t_m, self.stick = True, True, 0, False, 0, False
         self.stop = threading.Event()
         self.th = threading.Thread(target=self.loop, daemon=True)
         self.th.start()
@@ -44,6 +48,21 @@ class FakeRadio:
 
     def ptt_state(self, on, reason=0, txcheck=0):
         return self.frame(o.T.PTT_STATE, {"on": on, "reason": reason, "txcheck": txcheck})
+
+    def used(self):
+        return max(self.kept, 0 if self.low else self.floor)
+
+    def state(self):
+        f = {"rx_hz": self.hz, "tx_hz": self.hz, "mode": 5, "flags": self.flags, "filter_hz": 0, "power_dw": 0}
+        return self.frame(o.T.STATE, dict(f, power_step=self.used()) if self.steps_known else f)
+
+    def setting(self, f, t):
+        if f["item"] != 0x4000 + 996 or self.low is None:
+            return self.frame(o.T.ERROR, {"code": 3, "about_type": t, "about_seq": 0, "detail": 0})
+        if t == o.T.SET_VALUE and not self.stick:
+            self.low = f["value"]
+        return self.frame(o.T.SETTING, {"item": f["item"], "flags": 0, "value": self.low, "min": 0, "max": 1,
+                                        "text": "Low power"})
 
     def reply(self, *frames):
         os.write(self.master, b"".join(frames))     # one write: the frames reach the link in one read
@@ -59,6 +78,10 @@ class FakeRadio:
                 for item in [x for x in self.timed if time.monotonic() - self.t_first >= x[0]]:
                     self.timed.remove(item)
                     os.write(self.master, item[1])
+            if self.sub and self.meters and time.monotonic() - self.t_m > 0.05:
+                self.t_m = time.monotonic()
+                self.reply(self.frame(o.T.METERS, {"signal_dbm_x10": 0, "fwd_dw": self.fwd_dw if self.ptt_ons() else 0,
+                                                   "swr_x100": 0, "battery_mv": 8000, "pa_temp_x10": 300}))
             r, _, _ = select.select([self.master], [], [], 0.01)
             if not r:
                 continue
@@ -72,6 +95,15 @@ class FakeRadio:
                 if t == o.T.HELLO:
                     self.reply(self.frame(o.T.HELLO_ACK, {"major": 1, "minor": 6, "max_payload": 1024, "model": 1,
                                                           "variant": 0, "caps": 0, "access": 0}))
+                elif t == o.T.STATE_GET:
+                    self.reply(self.state())
+                elif t == o.T.STATE_SET:
+                    self.kept = f.get("power_step", self.kept)
+                    self.reply(self.state())
+                elif t in (o.T.SET_GET, o.T.SET_VALUE):
+                    self.reply(self.setting(f, t))
+                elif t == o.T.SUBSCRIBE and f["stream"] == o.Stream.METERS:
+                    self.sub = True
                 elif t == o.T.PTT and f["on"]:
                     if self.t_first is None:
                         self.t_first = time.monotonic()
@@ -118,7 +150,7 @@ def keyed_first(n, dt, rd):
 
 def test_hold_keyed_prints_every_state(radio):
     rd = radio(keyed_first)
-    code, out, took = run_link(rd.port, "ptt", 1.0)
+    code, out, took = run_link(rd.port, "ptt", 1.0, 19)
     assert code == 0, out
     assert "PTT_STATE on reason 0 (as asked) txcheck 0 at +0." in out
     assert "PTT off after 1." in out
@@ -128,7 +160,7 @@ def test_hold_keyed_prints_every_state(radio):
 
 def test_refusal_at_once_ends_hold(radio):
     rd = radio(lambda n, dt, r: r.reply(r.ptt_state(0, 1, 51)) if n == 1 else None)
-    code, out, took = run_link(rd.port, "ptt", 5.0)
+    code, out, took = run_link(rd.port, "ptt", 5.0, 19)
     assert code == 3, out
     assert "PTT_STATE off reason 1 (refused by the TX check) txcheck 51 at +0." in out
     assert "radio reports PTT off: reason 1 (refused by the TX check) txcheck 51" in out
@@ -142,7 +174,7 @@ def test_off_inside_first_half_second_after_on(radio):
             rd.reply(rd.ptt_state(1))
             rd.at(0.3, rd.ptt_state(0, 1, 17))
     rd = radio(f)
-    code, out, took = run_link(rd.port, "ptt", 5.0)
+    code, out, took = run_link(rd.port, "ptt", 5.0, 19)
     assert code == 3, out
     assert "radio reports PTT off: reason 1 (refused by the TX check) txcheck 17 at 0." in out
     assert took < 2.5
@@ -150,7 +182,7 @@ def test_off_inside_first_half_second_after_on(radio):
 
 def test_on_and_off_in_one_read_no_hang(radio):
     rd = radio(lambda n, dt, r: r.reply(r.ptt_state(1), r.ptt_state(0, 1, 51)) if n == 1 else None)
-    code, out, took = run_link(rd.port, "ptt", 6.0)
+    code, out, took = run_link(rd.port, "ptt", 6.0, 19)
     assert code == 3, out
     assert out.index("PTT_STATE on") < out.index("PTT_STATE off reason 1")
     assert took < 3.0                                           # not the whole 6 s hold
@@ -162,7 +194,7 @@ def test_trip_later_ends_hold(radio):
             rd.reply(rd.ptt_state(1))
             rd.at(1.5, rd.ptt_state(0, 1, 47))
     rd = radio(f)
-    code, out, took = run_link(rd.port, "ptt", 10.0)
+    code, out, took = run_link(rd.port, "ptt", 10.0, 19)
     assert code == 3, out
     assert "radio reports PTT off: reason 1 (refused by the TX check) txcheck 47 at 1." in out
     assert "no key-up" not in out
@@ -171,7 +203,7 @@ def test_trip_later_ends_hold(radio):
 
 def test_no_reply_says_so(radio):
     rd = radio(None)
-    code, out, took = run_link(rd.port, "ptt", 1.0)
+    code, out, took = run_link(rd.port, "ptt", 1.0, 19)
     assert code == 4, out
     assert "no PTT_STATE answered the PTT request" in out
 
@@ -179,15 +211,33 @@ def test_no_reply_says_so(radio):
 # steptable.py
 
 
+def fake_low(monkeypatch):
+    """No radio for the Low power row here: test_lowpower.py has it."""
+    class Low:
+        lost = ""
+
+        def __init__(self, port, who, say):
+            assert port == "a port"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+    monkeypatch.setenv("LINK_PORT", "a port")
+    monkeypatch.setattr(st.lowpower, "LowPower", Low)
+
+
 def setup_table(monkeypatch, tmp_path, ptt_result, keyups_after):
     monkeypatch.setenv("GAP_S", "35")
+    fake_low(monkeypatch)
     monkeypatch.setenv("STEPTABLE_LOG", str(tmp_path / "steptable.log"))
     idle = dict(keyups=41, t_un=30, flags=0)        # at the start and just before the key-up
     reads = iter([idle, idle, dict(keyups=keyups_after, tx_hz=7165000, keyed_ms=4900, fwd=1.0, rev=0.004, swr=1.14,
                                    step=19, flags=0, t_key=30, t_peak=33, t_un=31, scale=1.0)])
-    monkeypatch.setattr(st, "txlast", lambda elf: next(reads))
+    monkeypatch.setattr(st, "txlast", lambda *a: next(reads))
 
-    def link(*args):
+    def link(*args, watch=None):
         if args[0] == "step":
             return 0, "hello ack: model 1 variant 0 access 1\nstate: {'rx_hz': 7165000, 'tx_hz': 7165000, " \
                       "'mode': 5, 'power_step': 19}\n"
@@ -228,7 +278,7 @@ def test_table_link_hang_logged(monkeypatch, tmp_path):
     code, out = st.link("ptt", 5)
     assert code is None and "PTT on 5.0 s" in out and "did not end within 60 s" in out
     st.log = open(tmp_path / "l.log", "a")
-    monkeypatch.setattr(st, "link", lambda *a: (code, out))
+    monkeypatch.setattr(st, "link", lambda *a, **k: (code, out))
     assert st.ptt_record(19, 5)[0] is False
     st.log.close()
     log = (tmp_path / "l.log").read_text()
@@ -276,13 +326,14 @@ def table(monkeypatch, tmp_path, steps, freq=7165000, ptt=None, over=None, key_s
     stdin, when given, is the whole input as typed, read by the real ask() instead.
     Returns (exit code, the steps keyed, the log, the clock)."""
     monkeypatch.setenv("GAP_S", str(gap_s))
+    fake_low(monkeypatch)
     monkeypatch.setenv("KEY_S", str(key_s))
     monkeypatch.setenv("STEPTABLE_LOG", str(tmp_path / "steptable.log"))
     clock = Clock()
     monkeypatch.setattr(st, "time", clock)
     s = dict(keyups=41, step=None, keyed=[], flags=0)
 
-    def link(*args):
+    def link(*args, watch=None):
         if args[0] == "step":
             s["step"] = int(args[1])
             return step_code, "hello ack: model 1 variant 0 access 1\nstate: {'rx_hz': %d, 'tx_hz': %d, 'mode': 5, " \
@@ -290,9 +341,13 @@ def table(monkeypatch, tmp_path, steps, freq=7165000, ptt=None, over=None, key_s
         s["keyed"].append(s["step"])
         s["keyups"] += 1
         clock.now += key_s
+        assert args[2] == s["step"], "link.py was not told the step"
+        why = watch()
+        if why:
+            return 6, CLEAN + "steptable.py stopped link.py: %s\n" % why
         return ptt(s["step"]) if ptt else (0, CLEAN)
 
-    def txlast(elf):
+    def txlast(elf, timeout=90):
         if on_read:
             on_read(s, clock)
         if s.get("unread"):
@@ -398,7 +453,7 @@ def test_table_kill_ends_link(tmp_path):
 
 def test_link_sigterm_sends_ptt_off(radio):
     rd = radio(keyed_first)
-    p = subprocess.Popen([sys.executable, LINK_PY, "ptt", "10"], env=dict(os.environ, LINK_PORT=rd.port),
+    p = subprocess.Popen([sys.executable, LINK_PY, "ptt", "10", "19"], env=dict(os.environ, LINK_PORT=rd.port),
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True)
     t = time.monotonic()
     while rd.ptt_ons() < 2 and time.monotonic() - t < 5:
@@ -442,12 +497,12 @@ def test_table_keyed_time_checked(monkeypatch, tmp_path, keyed_ms):
 
 
 def test_table_no_swr_reading_stops_unless_owner_skips_first(monkeypatch, tmp_path):
-    none = dict(fwd=0.04, swr=1.0)
+    none, low = dict(fwd=0.04, swr=1.0), dict(fwd=0.1)      # 0.1 W: an SWR reading, and within steps 2 and 3
     for d in "abc":
         (tmp_path / d).mkdir()
     code, keyed, log, _ = table(monkeypatch, tmp_path / "a", [19, 20], over={19: none})
     assert code == 4 and keyed == [19] and "no SWR reading" in log
-    code, keyed, log, _ = table(monkeypatch, tmp_path / "b", [1, 2, 3], extra=["--swr-skip-owner"], over={1: none})
+    code, keyed, log, _ = table(monkeypatch, tmp_path / "b", [1, 2, 3], extra=["--swr-skip-owner"], over={1: none, 2: low, 3: low})
     assert code == 0 and keyed == [1, 2, 3], log
     code, keyed, log, _ = table(monkeypatch, tmp_path / "c", [1, 2, 3], extra=["--swr-skip-owner"],
                                 over={1: none, 2: none})
@@ -576,6 +631,6 @@ def test_txlast_reads_the_record(monkeypatch, scale_x100, scale):
 def test_off_in_closing_drain_not_clean(radio):
     rd = radio(keyed_first)
     rd.off_reason = 6           # the owner's PTT right at the end of the hold
-    code, out, _ = run_link(rd.port, "ptt", 1.0)
+    code, out, _ = run_link(rd.port, "ptt", 1.0, 19)
     assert code == 3, out
     assert "radio reports PTT off: reason 6 (the operator unkeyed) txcheck 0 in the closing drain" in out
