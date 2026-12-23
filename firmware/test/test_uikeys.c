@@ -900,6 +900,18 @@ static void test_mode_key(void)
         CHECK(t.row == 7 && q.act == UK_A_CLOSE && q.closed == 1 && t.panel == UK_P_NONE && t.modes == old_nortty);
     }
     uk_state_t s;
+    {   /* review-next-image L2: a mode's page opened from the list's last row, the list shorter when it is left */
+        uk_init(&s, 1800000u, 54000000u);
+        s.mode_now = UK_MD_USB;
+        uk_modes_open(&s);
+        s.row = (uint8_t)(s.nm - 1u);
+        const unsigned long was = s.nm;
+        uk_out_t b = uk_press(&s, UK_LR, 0, 1);
+        CHECK(b.act == UK_A_PANEL && s.back == UK_P_MODES && s.back_row == was - 1u);
+        s.modes = 0;
+        b = uk_press(&s, UK_MENU, 1, 0);
+        CHECK(b.act == UK_A_MODE_LIST && s.panel == UK_P_MODES && s.nm < was && s.row < s.nm && s.md[s.row] == UK_MD_USB);
+    }
     uk_init(&s, 1800000u, 54000000u);
     CHECK(s.modes == UK_MODE_KEYS_DEF);
     s.mode_now = UK_MD_USB;
