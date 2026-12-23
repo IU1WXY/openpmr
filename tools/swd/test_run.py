@@ -3049,7 +3049,7 @@ def chs2_sec(gen, chans=(), exts=(), inline=(), sets=None, keys=(), log=(), layo
 
 
 def chs2_entry(kind, a, body):
-    n = {1: 4, 2: 1, 3: 2, 4: 1, 5: 5, 6: 4}[kind]
+    n = {1: 4, 2: 1, 3: 2, 4: 1, 5: 5, 6: 4, 8: 1}[kind]
     e = bytearray(n * 32)
     e[0], e[1] = 0xA5, kind
     struct.pack_into("<H", e, 2, a)
@@ -3058,7 +3058,7 @@ def chs2_entry(kind, a, body):
     return bytes(e)
 
 
-CHS2_LOG = (chs2_entry(1, 3, chs2_rec(3)), chs2_entry(2, 3, chs2_ext(3)), chs2_entry(3, 2, bytes([1]) + bytes(47)),
+CHS2_LOG = (chs2_entry(8, 0, struct.pack("<I", 9)), chs2_entry(1, 3, chs2_rec(3)), chs2_entry(2, 3, chs2_ext(3)), chs2_entry(3, 2, bytes([1]) + bytes(47)),
             chs2_entry(4, 2, struct.pack("<HHHH", 6, 1, 7, 2)), chs2_entry(5, 10, chs2_rec(10) + chs2_ext(10)),
             chs2_entry(6, 11, chs2_rec(11) + chs2_ext(11)[2:6]))
 CHS2 = chs2_sec(9, (0, 1, 2), (1, 2), (2,), {5: 7, 900: 1}, (0,), CHS2_LOG)
@@ -3070,7 +3070,7 @@ CHS2 = chs2_sec(9, (0, 1, 2), (1, 2), (2,), {5: 7, 900: 1}, (0,), CHS2_LOG)
                       "0 entries skipped",
                       "log: 1 channel, 1 ext, 1 key, 1 settings, 1 chan+ext 5-word, 1 chan+ext 4-word entries",
                       "store-check: valid (CHS2)"]),
-    (chs2_sec(9, (0,), log=CHS2_LOG[:5] + (torn(CHS2_LOG[5], 100), CHS2_LOG[0])), BLANK, 0,
+    (chs2_sec(9, (0,), log=CHS2_LOG[1:6] + (torn(CHS2_LOG[6], 100), CHS2_LOG[1])), BLANK, 0,
      ["active: sector 12, CHS2, 2 settings, 1 key slots in use, 3 channels, 2 exts (0 inline), 1 entries skipped",
       "1 chan+ext 5-word, 0 chan+ext 4-word entries", "store-check: valid (CHS2)"]),
     (torn(CHS2, 32 + 2752), BLANK, 3, ["sector 12: CHS2 header good, base doesn't check (a torn copy: never read)",
@@ -3428,6 +3428,12 @@ SR3_TORN_SAVE = chs2_sec(9, sets={5: 7}, log=(chs2_entry(4, 1, struct.pack("<HH"
                                               chs2_entry(4, 1, struct.pack("<HH", 6, 2))))
 
 
+def sr3_gen(gen, value, header=True):
+    """A copy of ours with its generation word, a save after it; header False: the header fails its check."""
+    s = chs2_sec(gen, sets={5: 7}, log=(chs2_entry(8, 0, struct.pack("<I", gen)), chs2_entry(4, 1, struct.pack("<HH", 5, value))))
+    return s if header else torn(s, 28)
+
+
 @pytest.mark.parametrize("s12,s13,args,code,lines", [
     (SR3_LIVE, BLANK, ["--id", "5", "--id", "6", "--id", "7"], 0,
      ["live: sector 12, CHS2 copy, generation 9", "id 5: 21 (0x0015)", "id 6: 2 (0x0002)", "id 7: nothing stored",
@@ -3441,6 +3447,9 @@ SR3_TORN_SAVE = chs2_sec(9, sets={5: 7}, log=(chs2_entry(4, 1, struct.pack("<HH"
      ["sector 12: our magic, header torn", "STORE DAMAGED, TX OFF", "not valid: store damaged", "!id 5:"]),
     (torn(chs2_sec(10, sets={5: 9}), 32 + 500), SR3_LIVE, ["--id", "5"], 3,
      ["sector 12: CHS2 header good, base doesn't check, generation 10", "STORE DAMAGED, TX OFF", "!id 5:"]),
+    (sr3_gen(9, 21), sr3_gen(8, 3, False), ["--id", "5"], 0,
+     ["sector 13: passed over, an older copy (generation 8), its header gone", "id 5: 21", "0 log entries skipped"]),
+    (sr3_gen(9, 21), sr3_gen(10, 3, False), ["--id", "5"], 3, ["STORE DAMAGED, TX OFF"]),
     (SR3_LIVE, torn(chs2_sec(8, sets={5: 1}), 32 + 500), ["--id", "5"], 0,
      ["live: sector 12, CHS2 copy, generation 9", "id 5: 21", "!STORE DAMAGED"]),
     (SR3_TORN_SAVE, BLANK, ["--id", "5", "--id", "6"], 0,
@@ -3450,7 +3459,7 @@ SR3_TORN_SAVE = chs2_sec(9, sets={5: 7}, log=(chs2_entry(4, 1, struct.pack("<HH"
                                    torn(chs2_entry(4, 1, struct.pack("<HH", 5, 44)), 20))), BLANK, ["--id", "5"], 0,
      ["id 5: 21", "!SAVE LOST"]),
 ], ids=["live-12-13", "newest-13", "none-10-11", "chs1-only-10-11", "damaged-newest-header", "damaged-newer-than-good",
-        "damaged-older-than-good", "torn-save-lost", "torn-last-write-not-lost"])
+        "older-by-its-word", "newer-by-its-word", "damaged-older-than-good", "torn-save-lost", "torn-last-write-not-lost"])
 def test_settings_read_chs2(rig, s12, s13, args, code, lines):
     dev = bytearray(pattern(0))
     dev[10 * S:11 * S], dev[11 * S:12 * S] = sr_page(sr_var(5, 7)), sr_page(sr_var(5, 7))

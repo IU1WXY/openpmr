@@ -3713,6 +3713,7 @@ CHS2_CHMAP = CHS2_KEYS_AT + CHS2_KEYS * CHS2_KEY
 CHS2_EXMAP, CHS2_INMAP, CHS2_RECS = CHS2_CHMAP + CHS2_MAPB, CHS2_CHMAP + 2 * CHS2_MAPB, CHS2_CHMAP + 3 * CHS2_MAPB
 CHS2_CHAN, CHS2_EXT, CHS2_KEYE, CHS2_SET, CHS2_CHANX, CHS2_CHANI = 1, 2, 3, 4, 5, 6
 CHS2_GAP = 7   # T_GAP: marks the bad words before it as a cut's, not a fault
+CHS2_GEN = 8   # T_GEN: the copy's generation, its log's first word (store-next-5)
 CHS_INLINE, CHS_MAX_REC = 4, 4 * CHS_FW - 8   # CHANSTORE_EXT_INLINE, CHANSTORE_MAX_REC
 
 
@@ -3775,7 +3776,7 @@ def chs2_scan(sec, model=CHS_MODEL):
         e, k = sec[w * CHS_FW:(w + n) * CHS_FW], n * CHS_FW - 4
         t, a = e[1], struct.unpack_from("<H", e, 2)[0]
         both = t == CHS2_CHANX or (t == CHS2_CHANI and room)
-        ok = (e[0] == CHS_TAG and (both or CHS2_CHAN <= t <= CHS2_SET or t == CHS2_GAP) and n == words_of(t)
+        ok = (e[0] == CHS_TAG and (both or CHS2_CHAN <= t <= CHS2_SET or t in (CHS2_GAP, CHS2_GEN)) and n == words_of(t)
               and struct.unpack_from("<I", e, k)[0] == zlib.crc32(e[:k]))
         if not ok and gap < 0:      # fix-6-2 2: scan_log's run of words that didn't check
             gap = w
@@ -3798,7 +3799,7 @@ def chs2_scan(sec, model=CHS_MODEL):
                 if i < CHS2_SETTINGS:
                     sets.add(i)
                     vals[i] = struct.unpack_from("<H", e, 6 + 4 * j)[0]
-        elif ok and t == CHS2_GAP:
+        elif ok and t in (CHS2_GAP, CHS2_GEN):
             used = False
             bad -= 1
         else:
@@ -4074,7 +4075,7 @@ def chs2_has_entry(sec, model=CHS_MODEL):
         for v1 in (False, True):
             t = e[1]
             both = t == CHS_T_V1CHANX if v1 else t == CHS2_CHANX or (t == CHS2_CHANI and room)
-            if not both and not (CHS2_CHAN <= t <= (CHS2_EXT if v1 else CHS2_SET)) and (v1 or t != CHS2_GAP):
+            if not both and not (CHS2_CHAN <= t <= (CHS2_EXT if v1 else CHS2_SET)) and (v1 or t not in (CHS2_GAP, CHS2_GEN)):
                 continue
             n = 4 if t == CHS2_CHAN or (v1 and t == CHS_T_V1CHANX) else 1 if v1 else \
                 (8 + rec + (CHS_INLINE if t == CHS2_CHANI else CHS_EXT) + CHS_FW - 1) // CHS_FW \
@@ -4085,6 +4086,15 @@ def chs2_has_entry(sec, model=CHS_MODEL):
                 if struct.unpack_from("<I", f, k)[0] == zlib.crc32(f[:k]):
                     return True
     return False
+
+
+def chs2_gen_word(sec):
+    """chs2.c gen_word: the generation the copy's own log word gives, whatever became of its header; None without one."""
+    for w in range(1, len(sec) // CHS_FW):
+        e = sec[w * CHS_FW:(w + 1) * CHS_FW]
+        if e[0] == CHS_TAG and e[1] == CHS2_GEN and struct.unpack_from("<I", e, CHS_FW - 4)[0] == zlib.crc32(e[:CHS_FW - 4]):
+            return struct.unpack_from("<I", e, 4)[0]
+    return None
 
 
 def chs2_kind(sec, model=CHS_MODEL):
@@ -4114,6 +4124,14 @@ def settings_v3(secs, ids=(), dials=False, model=CHS_MODEL):
     k = [x[0] for x in kg]
     lines = ["; ".join("sector %d: %s" % (n, H_NAMES[x] + (", generation %d" % g if x in (H_V1, H_V2, H_DAMAGED) else ""))
                        for n, (x, g) in zip(CHS_SECTORS, kg))]
+    for i in (0, 1):   # chs2_open: a copy with no good header beside our good one is the older one when its generation word says so
+        g = chs2_gen_word(secs[i]) if k[i] == H_NOHDR and k[1 - i] == H_V2 else None
+        if g is not None and not 0 < ((g - kg[1 - i][1]) & 0xFFFFFFFF) < 0x80000000:
+            k[i] = H_NONE
+            lines.append("sector %d: passed over, an older copy (generation %d), its header gone" % (CHS_SECTORS[i], g))
+        elif k[i] == H_NOHDR and k[1 - i] == H_V2 and g is None:
+            lines.append("sector %d: no generation word: the firmware compares the two copies there, not done here, and may "
+                         "pass it over" % CHS_SECTORS[i])
     damaged = H_NOHDR in k
     for i in (0, 1):
         if k[i] == H_DAMAGED:
