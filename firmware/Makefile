@@ -1827,6 +1827,28 @@ build/test_chanui_keyed: test/test_chanui_keyed.c $(CKG_SRC) $(CATG_SRC) $(dir $
 	awk '/ckg-save begin/{p=1} p{print} /ckg-save end/{exit}' $(UID_SRC:ui_driver.c=ui_configuration.c) > build/ckg_save.c
 	awk '/^static uint16_t UiConfiguration_WriteOwn\(/{p=1} p{print} p&&/^}/{exit}' $(UID_SRC:ui_driver.c=ui_configuration.c) > build/ckg_wown.c
 	$(CC) $(CFLAGS) -DCKG_SAVEC='"$(abspath build/ckg_save.c)"' -DCKG_WOWN='"$(abspath build/ckg_wown.c)"' -DCKG_BANDSLOT=$$(cat $(UID_SRC) $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_uikeys_glue.c) | grep -c 'Pmr171ChanUi_BandSlot(&own_hz') -DCKG_SWEEP_SCAN=$$(grep -c 'if (Pmr171ChanUi_Scanning()) return' $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_swrsweep_glue.c)) -DCKG_RM='"$(abspath build/ckg_rm.c)"' -DCKG_DECL='"$(abspath build/ckg_decl.c)"' -DCKG_FN='"$(abspath build/ckg_fn.c)"' -DCKG_REQ='"$(abspath build/ckg_req.c)"' -DCKG_CAT='"$(abspath build/ckg_cat.c)"' -DCKG_CATSET='"$(abspath build/ckg_catset.c)"' -DCKG_ROW='"$(abspath build/ckg_row.c)"' -DCKG_RESTORE='"$(abspath build/ckg_restore.c)"' -DCKG_FTSPLIT='"$(abspath build/ckg_ftsplit.c)"' -DCKG_AUTOSAVE_NAMED=$$(grep -c 'Pmr171ChanUi_Named()' $(UID_SRC)) $$(grep -q '^int Pmr171ChanUi_SaveOwn' $(CKG_SRC) && echo -DCKG_SAVE) $$(grep -q '^void Pmr171ChanUi_MoveTaken' $(CKG_SRC) && echo -DCKG_MOVE_TAKEN) -DCKG_SAVE_OWN=$$(grep -c 'Pmr171ChanUi_SaveOwn(' $(UID_SRC:ui_driver.c=ui_configuration.c)) -DCKG_SWAP_HOOK=$$(grep -c 'if (Pmr171ChanUi_SwapAB())' $(UID_SRC)) -DCKG_COPY_HOOK=$$(grep -c 'if (Pmr171ChanUi_CopyAB())' $(UID_SRC)) -DCKG_CLEAR_AFTER=$$(awk '/save_own_in = false/{n++; if (!f) b=1} /retval = UiWriteSettingEEPROM_Filter\(\)/{f=1} END{print (n == 1 && !b) ? 1 : 0}' $(UID_SRC:ui_driver.c=ui_configuration.c)) test/test_chanui_keyed.c build/ckg_scan.o $(CUI) $(MMP) channel/channel_manager.c $(OPR) -o $@
+
+# small-fixes-1: the S-meter's table search, cut from ui_driver.c, against a guard page past the table
+SMT_T = $(if $(wildcard $(UID_SRC)),build/test_smeter_loop)
+test: run-smeterloop
+.PHONY: run-smeterloop
+run-smeterloop: $(SMT_T)
+	$(if $(SMT_T),timeout 60 ./build/test_smeter_loop,@echo "smeter loop: skipped, no $(UID_SRC)")
+build/test_smeter_loop: test/test_smeter_loop.c $(UID_SRC) | build
+	awk '/^#define[ \t]+S_Meter_Cal_Size/{print} /^const float S_Meter_Cal_dbm\[/{p=1} p{print} p&&/^};/{p=0}' $(UID_SRC) > build/smeter_tab.c
+	awk '/\/\/ find corresponding signal level/{p=1} p{print} p&&/nothing to do here/{q=1} q&&/^[ \t]*}[ \t]*$$/{exit}' $(UID_SRC) > build/smeter_loop.c
+	$(CC) $(CFLAGS) -DSMT_TAB='"$(abspath build/smeter_tab.c)"' -DSMT_LOOP='"$(abspath build/smeter_loop.c)"' test/test_smeter_loop.c -o $@
+
+# small-fixes-1: Pmr171Nor_Snapshot's CFG1 put back, cut from the NOR glue, on a stubbed SPI2
+NORG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_nor_glue.c
+NORSNAP_T = $(if $(wildcard $(NORG_SRC)),build/test_nor_snap)
+test: run-norsnap
+.PHONY: run-norsnap
+run-norsnap: $(NORSNAP_T)
+	$(if $(NORSNAP_T),timeout 60 ./build/test_nor_snap,@echo "nor snapshot: skipped, no $(NORG_SRC)")
+build/test_nor_snap: test/test_nor_snap.c $(NORG_SRC) | build
+	awk '/^#define NOR_MBR_/{print} /^static void Pmr171Nor_(Cfg1|Snapshot)\(/{p=1} p{print} p&&/^}/{p=0}' $(NORG_SRC) > build/norsnap_fn.c
+	$(CC) $(CFLAGS) -DNORSNAP_FN='"$(abspath build/norsnap_fn.c)"' test/test_nor_snap.c -o $@
 build/test_modekey_glue: test/test_modekey_glue.c $(MKG_SRC) $(CATG_SRC) $(DECG_SRC) $(OPG_SRC) sbflip/sbflip.c $(UIK) $(KEY) $(TXP) $(BRD) $(CORE) | build
 	awk '/^(static (int sb_now|void sb_start|uint8_t sb_set|void note|unsigned heard)|int Pmr171ModeKey_CwLsb|void Pmr171ModeKey_CwStart|unsigned Pmr171ModeKey_Now|void Pmr171ModeKey_DigiStart|void Pmr171ModeKey_SbLoad|uint16_t Pmr171ModeKey_SideAt)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(MKG_SRC) > build/mkg_fn.c
 	awk '/^(void Pmr171Cat_ModeNow|uint8_t Pmr171Cat_ModeDemod|int Pmr171Cat_ModeApply)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) > build/catg_fn.c
