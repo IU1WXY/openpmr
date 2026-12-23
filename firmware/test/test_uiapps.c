@@ -674,7 +674,13 @@ static void test_ft8(void)
     CHECK(ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz) && m == UK_MD_LSB && hz == 7150000 && !t.on, "ft8: MENU puts the mode and dial back");
     CHECK(!ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz), "ft8: only once");
     ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
-    CHECK(ua_ft8_end(&t, UK_MD_CW, 7074000, &m, &hz) && m == UK_MODES && hz == 7150000, "ft8: a mode picked stays, the dial goes back");
+    CHECK(!ua_ft8_end(&t, UK_MD_CW, 7074000, &m, &hz) && m == UK_MODES && hz == 0 && !t.on, "ft8: a mode picked keeps the frequency too (the owner)");
+    CHECK(!ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz) && hz == 0, "ft8: and the old dial is forgotten");
+    for (unsigned k = 0; k < UK_MODES; k++) {
+        ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
+        const int back = ua_ft8_end(&t, k, 7074000, &m, &hz);
+        CHECK(k == UK_MD_FT8 ? back && m == UK_MD_LSB && hz == 7150000 : !back && m == UK_MODES && hz == 0, "ft8: mode %u picked", k);
+    }
     ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
     CHECK(!ua_ft8_end(&t, UK_MD_FT8, 7076000, &m, &hz) && m == UK_MODES && hz == 0, "ft8: tuned in FT8, nothing put back");
     ua_ft8_begin(&t, UK_MD_USB, 9000000, 9000000);
