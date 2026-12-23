@@ -537,7 +537,20 @@ PMR171_OS_DRV := uiapps_glue cat_glue uikeys_glue oproto_glue mainview_glue uimo
 # keyed: one sent while the radio transmits, over JS8's own too, is built once TX is off (js8_run_start).
 PMR171_OS_FW += memmap/memmap mainview/mainview js8/js8_msg
 PMR171_OS_DRV += js8_ui wspr_ui modekey_glue
-$(patsubst %,build-fw/%.o,$(PMR171_OS_FW)) $(patsubst %,drivers/pmr171/pmr171_%.o,$(PMR171_OS_DRV)): EXTRA_CFLAGS += -Os
+# flash-room-6: the spectrum and scope (drawn in receive only), the DSC and fax decoders (fed in receive only), the
+# scan, the update screen and the USB host's enumeration. The rule for adding a file: no function of it may run in
+# an interrupt, in the key-up, unkey or TX protection code, or on each keyed main-loop pass before
+# Pmr171TxProtect_Tick, by calls or through pointers, read from the sources (the linked image hides inlined calls).
+# Kept at -O2 by it: the audio interrupt's (pmr171_dec_glue.c, pmr171_js8_glue.c, pmr171_aprs_glue.c,
+# pmr171_koch_glue.c, stm32h7xx_hal_sai.c), the hop timer's (pmr171_crypt_glue.c), the USB host interrupt's
+# (usbh_hid.c), the PTT interrupt's by a pointer (fmchip.c); TX's (stm32h7xx_hal_adc.c, audio_management.c,
+# channel_manager.c, eepromcal.c, pmr171_eepromcal_glue.c, si5351_plan.c, message.c, cryptdata.c,
+# monocypher-ed25519.c, pmr171_acall_glue.c); a keyed pass's (gps.c, menuwalk.c, pmr171_font.c, pmr171_nor_glue.c,
+# stm32h7xx_hal_rtc.c).
+PMR171_OS_FW += dsc/dsc wefax/wefax_rx scan/scan
+PMR171_OS_DRV += scope_glue fwupdate_glue
+PMR171_OS_OBJ := drivers/ui/lcd/ui_spectrum.o $(patsubst %.c,%.o,$(filter %/usbh_ctlreq.c,$(SRC) $(HAL_SRC)))
+$(patsubst %,build-fw/%.o,$(PMR171_OS_FW)) $(patsubst %,drivers/pmr171/pmr171_%.o,$(PMR171_OS_DRV)) $(PMR171_OS_OBJ): EXTRA_CFLAGS += -Os
 endif
 
 ifneq ($(FTL_SRC),)
