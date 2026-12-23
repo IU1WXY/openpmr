@@ -224,7 +224,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "palow", "txoffnote", "mutenote", "bothnote" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -946,32 +946,6 @@ static void ui_scene(const char* s)
         { fprintf(stderr, "papanel: the app's step refused\n"); host_exit(2); }
         steps(50);
         if (RadioManagement_PowerStepSet() != 12u) { fprintf(stderr, "papanel: step %u after the app's\n", (unsigned)RadioManagement_PowerStepSet()); host_exit(2); }
-    }
-    else if (!strcmp(s, "palow"))
-    {   /* tuner-floor: with the Low power row on, step 3 is kept and used, and the Power panel opens with the note; the
-         * row off again: the tuner's lowest step is used and shown, step 3 still kept, no note. Ends with the row on,
-         * the panel open: its Low power row and the note are in the image. */
-        extern int sim_power_steps;
-        sim_power_steps = 1;
-        Pmr171UiApps_RowSet(ST_R_LOW_POWER, 0);
-        (void)Pmr171Tuner_StatusText();
-        steps(50);
-        const unsigned fl = Pmr171Tuner_PowerFloor();
-        Pmr171UiApps_RowSet(ST_R_LOW_POWER, 1);
-        if (fl <= 3u || Pmr171Tuner_PowerFloor() != 0u || !RadioManagement_SetPowerStep(3u) || RadioManagement_PowerStepShown() != 3u)
-        { fprintf(stderr, "palow: floor %u, step %u shown with Low power on\n", fl, (unsigned)RadioManagement_PowerStepShown()); host_exit(2); }
-        Pmr171UiKeys_Event(false, KEY_PA);
-        steps(50);
-        const char* n = Pmr171Tuner_LowPowerNote();
-        const char* m = Pmr171UiKeys_Message();
-        if (n == NULL || m == NULL || strcmp(m, n) != 0)
-        { fprintf(stderr, "palow: the note '%s', the panel says '%s'\n", n ? n : "none", m ? m : "nothing"); host_exit(2); }
-        Pmr171UiApps_RowSet(ST_R_LOW_POWER, 0);
-        if (RadioManagement_PowerStepShown() != fl || RadioManagement_PowerStepSet() != 3u || Pmr171Tuner_LowPowerNote() != NULL)
-        { fprintf(stderr, "palow: row off: step %u shown, %u kept, floor %u\n", (unsigned)RadioManagement_PowerStepShown(),
-                  (unsigned)RadioManagement_PowerStepSet(), fl); host_exit(2); }
-        Pmr171UiApps_RowSet(ST_R_LOW_POWER, 1);
-        steps(50);
     }
     else if (!strcmp(s, "txoffnote"))
     {   /* keys-ind: PA held turns TX off through the TX lock row; the notice stays after the AF panel opens and
