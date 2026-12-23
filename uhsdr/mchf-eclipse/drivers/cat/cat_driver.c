@@ -174,9 +174,9 @@ static void cat_buffer_reset()
 #ifdef PMR171_CAT
 bool Ft817Cat_PttLate(void);        // pmr171_ft817.c: this PTT on came too late to key (fix-376)
 bool Ft817Cat_DropOver(uint32_t from_ms);   // and: that time is over, by the next byte's arrival
-void Ft817Cat_CloneRest(bool on);   // a failed clone-in's rest may still come: PTT on waits for a quiet port
+void Ft817Cat_CloneRest(void);      // a failed clone-in's rest may still come: no piece of it is a PTT on
 #else
-#define Ft817Cat_CloneRest(on) ((void)(on))
+#define Ft817Cat_CloneRest() ((void)0)
 #define Ft817Cat_DropOver(from_ms) (HAL_GetTick() - (from_ms) >= CLONE_DROP_MAX_MS)
 #endif
 static void cat_driver_sync_data(bool all)
@@ -996,7 +996,7 @@ static void CatDriver_HandleCloneIn()
                 ft817.clonein_state = CLONEIN_DROP;
                 last_sysclk = ts.sysclock;
                 dropFrom = HAL_GetTick();
-                Ft817Cat_CloneRest(true);
+                Ft817Cat_CloneRest();
             }
         }
         else if (last_sysclk <= ts.sysclock)
@@ -1005,15 +1005,16 @@ static void CatDriver_HandleCloneIn()
             ft817.clonein_state = CLONEIN_DROP;
             last_sysclk = ts.sysclock;
             dropFrom = HAL_GetTick();
-            Ft817Cat_CloneRest(true);
+            Ft817Cat_CloneRest();
         }
         break;
     }
     case CLONEIN_DROP:
     {
         // until nothing came for 0.3 s, the image's length has gone by, or 5 s are over (a program that
-        // never stops sending would not be heard again: fix-376-2); clone mode holds, so every
-        // USB byte still comes here. Emptied each pass, so the port takes packets between two passes
+        // never stops sending would not be heard again: fix-376-2); clone mode holds, so every USB
+        // packet still comes here but one that starts A5 A5 (stock CAT), and a refused PTT on may follow
+        // (Ft817Cat_CloneRest). Emptied each pass, so the port takes packets between two passes
         // and a held main loop isn't mistaken for a quiet port
         uint8_t c;
         bool over = false;
@@ -1024,10 +1025,6 @@ static void CatDriver_HandleCloneIn()
         }
         if (imageLeft == 0 || over || ts.sysclock - last_sysclk >= CAT_DRIVER_TIMEOUT)
         {
-            if (!over)
-            {
-                Ft817Cat_CloneRest(false);
-            }
             ft817.clonein_state = CLONEIN_DONE;
         }
         break;
@@ -1053,9 +1050,9 @@ static void CatDriver_HandleCloneIn()
 }
 
 
-bool CatDriver_CloneOutStart()
+bool CatDriver_CloneOutStart()  // true: started, or under way
 {
-    bool retval = false;
+    bool retval = ft817.state == CAT_CLONEOUT;
     if (ft817.state == CAT_CAT)
     {
         retval = true;
@@ -1065,9 +1062,9 @@ bool CatDriver_CloneOutStart()
     return retval;
 }
 
-bool CatDriver_CloneInStart()
+bool CatDriver_CloneInStart()   // true: started, or under way
 {
-    bool retval = false;
+    bool retval = ft817.state == CAT_CLONEIN;
     if (ft817.state == CAT_CAT)
     {
         retval = true;

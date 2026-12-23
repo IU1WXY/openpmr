@@ -99,6 +99,8 @@ int main(void)
     CHECK(txr_wire(TXR_PATH_MISMATCH) == 61 && !strcmp(txr_text(TXR_PATH_MISMATCH), "TX off: band filter not set"));
     CHECK(txr_wire(TXR_PTT_LATE) == 73 && !strcmp(txr_text(TXR_PTT_LATE), "TX off: PTT on came too late")
           && txr_screen(TXR_PTT_LATE));   /* fix-376 */
+    CHECK(txr_wire(TXR_COPY_FAILED) == 74 && !strcmp(txr_text(TXR_COPY_FAILED), "TX off: settings copy failed")
+          && txr_screen(TXR_COPY_FAILED));   /* fix-376-3 */
     printf("test_txrefuse: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;
 }

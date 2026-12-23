@@ -52,8 +52,9 @@ typedef bool uhsdr_bool;
 
 /* UHSDR's FT-817 driver, built beside this glue under its own prefix (pmr171_ft817.c). */
 int        Ft817Cat_InterfaceBufferAddData(uint8_t c);
-int        Ft817Cat_AddDataOn(uint8_t c, uint8_t port, uint32_t at_ms);   /* pmr171_ft817.c: the byte, its link, when it came */
-void       Ft817Cat_NoteByte(uint8_t port, uint32_t at_ms);   /* fix-376-2: a link's byte came: is it quiet? */
+int        Ft817Cat_AddDataOn(uint8_t c, uint8_t tag, uint32_t at_ms);    /* pmr171_ft817.c: the byte, its link, when it came */
+void       Ft817Cat_NotePacket(uint8_t port, uint32_t len, uint32_t at_ms);   /* fix-376-3: a link's packet came, this long */
+void       Ft817Cat_CloneRest(void);                     /* a clone-in's image may come and is no command */
 void       Ft817Cat_NoteNew(void);                       /* fix-376: a new USB configuration (its interrupt) */
 void       Ft817Cat_DropOld(uint8_t port);               /* and the main loop: that link's bytes from before it */
 uint32_t   Ft817Cat_Room(void);                          /* pmr171_ft817.c: free bytes in its buffer */
@@ -162,7 +163,7 @@ static int pmr_ring_put(uint8_t c, uint32_t at_ms)
 /* USB interrupt: one CDC OUT packet, sorted by its first two bytes as the stock
  * does.  The stock's "--" packets (a text path not traced yet) go to the FT-817
  * driver with every other packet. */
-static void cat_take(const uint8_t *buf, uint32_t len, uint32_t at_ms);
+static void cat_take(const uint8_t *buf, uint32_t len, uint32_t at_ms, bool own);
 static uint32_t pmr_ring_room(void)
 {
     return PMR171_RX_SIZE - 1u - (rx_head - rx_tail + PMR171_RX_SIZE) % PMR171_RX_SIZE;
@@ -210,6 +211,13 @@ int Pmr171Cat_PttLate(uint8_t port, uint32_t at_ms, int fell, int keyed)
         Pmr171TxRefuse_Note(TXR_PTT_LATE);
     return 1;
 }
+/* fix-376-3: a PTT on that may be a piece of a failed clone-in's image: it says so and never keys */
+int Pmr171Cat_PttImage(int keyed)
+{
+    if (!keyed && ts.txrx_mode != TRX_MODE_TX)   /* a refusal's note ends a send under way */
+        Pmr171TxRefuse_Note(TXR_COPY_FAILED);
+    return 1;
+}
 #ifdef PMR171_BOARD
 void Ft817Cat_DropPtt(void);
 /* review-264d M2, USB interrupt: a packet the open protocol's full ring dropped whole (counted
@@ -230,7 +238,10 @@ static void usb_dropped(const uint8_t *buf, uint32_t len)
 #endif
 void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
 {
-    Ft817Cat_NoteByte((uint8_t)CAT_IF_USB, HAL_GetTick());
+    static bool full;                       /* the packet before was full: this one goes on with its write */
+    const bool own = !full;
+    full = len == PMR171_USB_PKT;
+    Ft817Cat_NotePacket((uint8_t)CAT_IF_USB, len, HAL_GetTick());
     if (len == 0)
         return;
 #ifdef PMR171_BOARD
@@ -246,7 +257,7 @@ void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
             return;
     }
 #endif
-    cat_take(buf, len, HAL_GetTick());
+    cat_take(buf, len, HAL_GetTick(), own);
 }
 
 #ifdef PMR171_BOARD
@@ -263,8 +274,11 @@ int Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len, uint32_t at_ms)
      * ring the same (review-264b N4). usb-rx-flow: and leaves a packet's room, the one asked for */
     const int room = (pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)
                       ? pmr_ring_room() : Ft817Cat_Room()) >= len + PMR171_USB_PKT;
-    if (room)
-        cat_take(buf, len, at_ms);
+    static bool full;                       /* as Pmr171Cat_UsbReceive's, in the order they are handed off */
+    if (room) {
+        cat_take(buf, len, at_ms, !full);
+        full = len == PMR171_USB_PKT;
+    }
     __set_PRIMASK(primask);
     return room;
 }
@@ -273,16 +287,21 @@ int Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len, uint32_t at_ms)
 void Pmr171Cat_UsbLost(void) { Ft817Cat_DropPort((uint8_t)CAT_IF_USB); }
 #endif
 
-/* USB interrupt (or the hand-off, masked): a packet that isn't the open protocol's */
-static void cat_take(const uint8_t *buf, uint32_t len, uint32_t at_ms)
+/* USB interrupt (or the hand-off, masked): a packet that isn't the open protocol's. own: the packet
+ * before it was not a full one, so this is not the end of a longer write */
+static void cat_take(const uint8_t *buf, uint32_t len, uint32_t at_ms, bool own)
 {
     if (pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)) {
         pmr_open = true;
         for (uint32_t i = 0; i < len; i++)
             (void)pmr_ring_put(buf[i], at_ms);
     } else {
-        for (uint32_t i = 0; i < len; i++)
-            (void)ft817_put(CAT_IF_USB, buf[i], at_ms);
+        for (uint32_t i = 0; i < len; i++) {
+            if (own && len == 5u && i == 0)
+                (void)Ft817Cat_AddDataOn(buf[i], (uint8_t)CAT_IF_USB | PMR171_FT817_OWN, at_ms);
+            else
+                (void)ft817_put(CAT_IF_USB, buf[i], at_ms);
+        }
     }
 }
 
@@ -1092,10 +1111,13 @@ uhsdr_bool CatDriver_CloneOutStart(void)
 
 uhsdr_bool CatDriver_CloneInStart(void)
 {
-    /* fix-376-2: a clone-in takes every USB byte, and a PTT off can't be told from an image's (any
-     * value, any order): so none starts while a CAT PTT keys. A link's PTT ends by its keep-alive. */
-    if (cat_ptt_active || Ft817Cat_CatPttActive())
+    /* fix-376-2: a clone-in takes every USB packet but one that starts A5 A5, and a PTT off can't be
+     * told from an image's (any value, any order): so none starts while a CAT PTT keys. A link's PTT
+     * ends by its keep-alive. fix-376-3: the computer may send its image all the same. */
+    if (cat_ptt_active || Ft817Cat_CatPttActive()) {
+        Ft817Cat_CloneRest();
         return false;
+    }
     return Ft817Cat_CloneInStart();
 }
 

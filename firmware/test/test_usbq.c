@@ -31,13 +31,14 @@ static struct { uint32_t sysclock; uint8_t dmod_mode; } ts;
 #define Ft817Cat_InterfaceBufferAddData CatDriver_InterfaceBufferAddData
 #define PMR171_RX_SIZE 512u
 #define PMR171_USB_PKT 64u
+#define PMR171_FT817_OWN 0x80u
 static int CDC_Rx_IsHeld(void) { return 0; }   /* the port's waits: test_usbrx_glue */
 static volatile uint8_t  rx_buf[PMR171_RX_SIZE];
 static volatile uint32_t rx_head, rx_tail;
 static volatile bool pmr_open;
 static volatile uint8_t ft817_port;
 static bool Ft817Cat_Cloning(void) { return false; }
-static void Ft817Cat_NoteByte(uint8_t port, uint32_t at_ms) { (void)port; (void)at_ms; }
+static void Ft817Cat_NotePacket(uint8_t port, uint32_t len, uint32_t at_ms) { (void)port; (void)len; (void)at_ms; }
 int Pmr171Oproto_UsbQueued(void);
 int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len);
 static uint32_t tick;
@@ -129,7 +130,7 @@ static void cat_seen(void)
 {
     while (!drv && CatDriver_InterfaceBufferHasData() >= 5)
         for (int k = 0; k < 5; k++) {
-            const uint8_t tag = ft817_tag[cat_tail];
+            const uint8_t tag = ft817_tag[cat_tail] & 0x7F;
             uint8_t b = 0;
             (void)cat_buffer_remove(&b);
             if (tag != CAT_IF_USB)

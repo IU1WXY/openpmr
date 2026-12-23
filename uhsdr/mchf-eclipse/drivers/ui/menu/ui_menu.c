@@ -3493,10 +3493,10 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
         clr = White;
         if(var>=1)
         {
-            CatDriver_CloneOutStart();
-            txt_ptr = "Working";
+            const bool started = CatDriver_CloneOutStart();   // not while a CAT PTT keys, or with no USB
+            txt_ptr = started ? "Working" : "Refused";
             var = 1;
-            clr = Green;
+            clr = started ? Green : Red;
         }
         break;
      case MENU_DEBUG_CLONEIN:
@@ -3504,10 +3504,10 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
         clr = White;
         if(var>=1)
         {
-            CatDriver_CloneInStart();
-            txt_ptr = "Waiting";
+            const bool started = CatDriver_CloneInStart();   // not while a CAT PTT keys, or with no USB
+            txt_ptr = started ? "Waiting" : "Refused";
             var = 1;
-            clr = Green;
+            clr = started ? Green : Red;
         }
         break;
         //     case MENU_DEBUG_NEW_NB:

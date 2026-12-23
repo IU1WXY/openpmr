@@ -47,6 +47,7 @@ typedef enum {
     TXR_TUNER_PINS,     /* relay-follow-2: as 63, and the relay rows keep reading back wrong (expander_relay_mismatch), 65 */
     TXR_PA_DUTY,        /* pa-derate: the duty budget spent (TXPR_PA_DUTY): the next key-up refused, 66 */
     TXR_PTT_LATE = TXR_AT(73), /* fix-376: a CAT PTT on that waited over 1 s, or whose port closed meanwhile: 73 */
+    TXR_COPY_FAILED = TXR_AT(74), /* fix-376-3: an FT-817 PTT on that may be a piece of a failed clone-in's image: 74 */
     TXR_COUNT
 } txr_reason_t;
 

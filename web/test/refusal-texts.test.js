@@ -57,6 +57,7 @@ test('refusal texts: every code in the protocol table has a text', () => {
 test('refusal texts: the codes the open pull requests add have a text (63 #255, 64 #251, 65 #283, 66 #299)', () => {
   for (let c = 63; c <= 66; c++) assert.ok(O.TX_CHECKS_MORE[c], 'text for ' + c);
   assert.equal(O.txCheckText(73), 'the PTT command came too late: press again');   // #376
+  assert.equal(O.txCheckText(74), 'a settings copy (FT-817 clone) failed: try again in 10 s');
 });
 
 test('refusal texts: a code with no text shows its number', () => {
