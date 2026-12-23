@@ -3,6 +3,7 @@
  *
  *  Licence: GNU GPLv3
  */
+#include <stdlib.h>
 #include <string.h>
 #include "uhsdr_board.h"
 #include "pmr171_oproto_glue.h"
@@ -159,6 +160,7 @@ uint8_t pmr171_gps_clock;
 void Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
 _Bool Pmr171PttStop_Taken(void) { return 0; }
 _Bool Pmr171PttStop_Drops(void) { return 0; }
+const char *Pmr171PttStop_Note(void) { return getenv("SIM_PTTSTOP") ? "stopped: let go, then press to talk" : 0; }   /* SIM_PTTSTOP=1: any scene with the note up */
 /* the js8tx scene: a three-frame message from the link, its second frame keyed; js8auto: the same as an automatic reply */
 int sim_js8_tx;
 bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char **text, bool *autoreply)
