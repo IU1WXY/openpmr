@@ -22,7 +22,7 @@ case "$a" in *" build/uhsdr/fw-i40h7.elf"*) exit 1 ;; esac
 echo "warnings=0 errors=0"
 case "$a" in check-pmr171-layout.sh*) echo "layout: bank 1 x x x 1000 x x x x 2000" ;; esac
 exit 0'
-for f in "$T/venv/bin/python" "$T"/bin/{python3,make,node,cargo,arm-none-eabi-nm} "$R"/tools/{build-uhsdr.sh,check-pmr171-layout.sh}; do echo "$stub" >"$f"; done
+for f in "$T/venv/bin/python" "$T"/bin/{python3,make,node,cargo,arm-none-eabi-nm} "$R"/tools/{build-uhsdr.sh,check-pmr171-layout.sh,make-twice.sh}; do echo "$stub" >"$f"; done
 # a join that loses the lines matching STUB_JOIN_DROP from lane STUB_JOIN and fails, as a full disk would
 printf '%s\n' '#!/bin/bash' 'if [ -n "$STUB_JOIN" ] && [ $# -eq 1 ] && [ "$1" = "build/mc-lanes/$STUB_JOIN.txt" ]; then "$REALCAT" "$1" | grep -vF "$STUB_JOIN_DROP"; exit 1; fi' 'exec "$REALCAT" "$@"' >"$T/bin/cat"
 # the verdict's awk (the one whose program names "want non-zero") fails with STUB_AWK set
@@ -65,6 +65,7 @@ case_ "a failing phase" "FAIL: *swd tests*" "^swd tests rc=1" STUB_FAIL=tools/sw
 case_ "a failing step's lines reach the record" "FAIL: firmware check test" "^  FAIL test_stub rc:3$" STUB_FAIL="check test" STUB_FAIL_LINE="FAIL test_stub rc=3"
 c=$(grep -c '^  FAIL test_stub rc:3$' "$R/build/merge-check.txt"); l=$(grep -c '^FAIL test_stub rc=3$' "$R/build/mc-fw-test.log" 2>/dev/null)
 [ "$c $l" = "5 7" ] && ck ok "at most 5 failing lines, the whole output in build/mc-fw-test.log" || ck no "at most 5 failing lines, the whole output in build/mc-fw-test.log" "record lines $c, log lines $l (want 5 7)"
+case_ "a second make that compiles other files" "FAIL: firmware check test" "^firmware check test rc=1" STUB_FAIL=make-twice
 case_ "a killed lane" "FAIL: *lanes*" "^lanes rc=[1-9]" STUB_KILL=tools/swd
 case_ "a lane that exits 0 with a phase missing" "FAIL: *missing*" "fw 0, cargo" STUB_TRUNC=hamlib
 case_ "a failed join that loses a failing line" "FAIL: *" "" STUB_FAIL=tools/swd STUB_JOIN=4-host STUB_JOIN_DROP="swd tests"
