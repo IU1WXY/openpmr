@@ -443,6 +443,11 @@ static void test_our_call(void)
         { "Q9YOU/P", "TESTING", "DE Q9YOU/P ", "DE Q9YOU/P TESTING", "||DE Q9YOU/P TESTING" },
         { "Q9YOU", "Q2DEF SNR?", "", "Q2DEF SNR?", "Q9YOU|Q2DEF|" },
         { "Q9YOU", "Q9YOU Q2DEF 73", "", "Q2DEF 73", "Q9YOU|Q2DEF|" },
+        /* review-363-2 M4: twice at the front, it went out with none */
+        { "Q9YOU", "Q9YOU Q9YOU TEST", "DE ", "DE Q9YOU Q9YOU TEST", "||DE Q9YOU Q9YOU TEST" },
+        { "Q9YOU", "Q9YOU Q9YOU Q9YOU TEST", "DE ", "DE Q9YOU Q9YOU Q9YOU TEST", "||DE Q9YOU Q9YOU Q9YOU TEST" },
+        { "Q9YOU", "Q9YOU Q9YOU", "", "Q9YOU", "||Q9YOU" },
+        { "Q9YOU/P", "Q9YOU/P Q9YOU/P TEST", "DE ", "DE Q9YOU/P Q9YOU/P TEST", "||DE Q9YOU/P Q9YOU/P TEST" },
     };
     for (unsigned i = 0; i < sizeof W / sizeof W[0]; i++) {
         char f[JS8_CALL_LEN + 4];
@@ -456,6 +461,29 @@ static void test_our_call(void)
         CHECK(!strcmp(f, W[i].front), "'%s': '%s' in front", W[i].typed, f);
         CHECK(text_now() == JS8R_TEXT && !strcmp(out, W[i].goes), "'%s' shown as '%s'", W[i].typed, out);
         CHECK(!strcmp(sent_text(), W[i].air), "'%s' heard as '%s'", W[i].typed, sent_text());
+    }
+    /* every text of up to four of these words, ours among them: our callsign is in what another station joins, as the
+     * station it's from or in the text */
+    static const char *const P[] = { "", "Q9YOU", "Q9YOUR", "DE", "TEST", "Q2DEF", "73", "@NET", "CQ", "HB" };
+    enum { NP = sizeof P / sizeof P[0] };
+    for (unsigned v = 1; v < NP * NP * NP * NP; v++) {
+        fresh();
+        in.call = "Q9YOU";
+        js8c_open(&c, &in, NULL, 0, false);
+        c.to[0] = 0;
+        for (unsigned x = v, k = 0; k < 4; k++, x /= NP) if (x % NP) { if (c.draft[0]) strcat(c.draft, " "); strcat(c.draft, P[x % NP]); }
+        (void)key(UK_ENC, false, 0);
+        if (text_now() != JS8R_TEXT) continue;
+        struct js8_air a[JS8R_FRAMES];
+        const int n = __real_js8_build(0, in.call, "FN20", out, a, JS8R_FRAMES);
+        char all[JS8_TEXT_LEN] = "";
+        for (int i = 0; i < n; i++) {
+            struct js8_frame f;
+            char l[JS8_TEXT_LEN] = "";
+            if (js8_frame_unpack(&a[i], &f) == 0) js8_frame_line(&f, l, sizeof l);
+            snprintf(all + strlen(all), sizeof all - strlen(all), "%s", l);
+        }
+        CHECK(n > 0 && strstr(all, "Q9YOU"), "typed '%s', shown '%s', on the air '%s'", c.draft, out, all);
     }
     /* the longest text and callsign fit; an A-CALL text to no one names us too */
     fresh();
@@ -635,8 +663,26 @@ static void test_offset(void)
     in.sub = 2;
     while (st.nact < JS8_ACT_N) hear("Q5MNO", 0, 1);
     for (int i = 0; i < st.nact; i++) st.act[i].hz = (uint16_t)(200 + 70 * i);
+    for (int i = 0; i < st.nact; i++) st.act[i].last_ms = 5000;
     js8c_open(&c, &in, NULL, 0, false);
-    CHECK(c.hz == 1500 && js8c_near(&in, c.hz), "none clear: the middle, %u", c.hz);
+    CHECK(c.hz == 1500 && js8c_near(&in, c.hz), "none clear, all heard at once: the middle, %u", c.hz);
+    /* review-363-2 M6: else where they were heard longest ago, never where someone was in the last slot */
+    for (int i = 0; i < st.nact; i++) st.act[i].last_ms = st.act[i].hz > 1300 && st.act[i].hz < 1800 ? 5000 : st.act[i].hz >= 1800 ? 3000 : 1000;
+    c.hz = 0;
+    (void)settle();
+    CHECK(c.hz >= 1000 && c.hz < 1200 && js8c_near(&in, c.hz), "none clear: the one heard longest ago, %u", c.hz);
+    for (int i = 0; i < st.nact; i++) if (st.act[i].hz < 1800) st.act[i].last_ms = 5000;
+    c.hz = 0;
+    (void)settle();
+    CHECK(c.hz >= 1800, "then the next, %u", c.hz);
+    static struct js8_rx all[2];
+    all[0].hz = 2100; all[1].hz = 2400;
+    in.rx = all; in.nrx = 2;
+    for (int i = 0; i < st.nact; i++) st.act[i].last_ms = 1000;
+    c.hz = 0;
+    (void)settle();
+    CHECK(c.hz == 1500, "nor on a frame just heard, %u", c.hz);
+    in.nrx = 0;
 }
 /* L2, L6: a report JS8 can't carry isn't changed on the way; closing keeps the draft and leaves the editor */
 static void test_small(void)

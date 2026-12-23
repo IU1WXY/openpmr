@@ -93,8 +93,17 @@ const char *js8c_near(const struct js8c_in *in, uint16_t hz)
     for (int i = 0; i < in->nrx; i++) if (near_hz(in, hz, in->rx[i].hz)) return "a station";
     return NULL;
 }
+/* when someone was last heard where a message at hz would go: INT64_MIN nobody, INT64_MAX in the last slot */
+static int64_t heard_at(const struct js8c_in *in, uint16_t hz)
+{
+    int64_t t = INT64_MIN;
+    for (int i = 0; i < in->nrx; i++) if (near_hz(in, hz, in->rx[i].hz)) return INT64_MAX;
+    for (int i = 0; in->st && i < in->st->nact; i++) if (in->st->act[i].last_ms > t && near_hz(in, hz, in->st->act[i].hz)) t = in->st->act[i].last_ms;
+    for (int i = 0; in->st && i < in->st->nhb; i++) if (in->st->hb[i].last_ms > t && near_hz(in, hz, in->st->hb[i].hz)) t = in->st->hb[i].last_ms;
+    return t;
+}
 /* the offset nearest the middle where nobody was heard; a heartbeat's in JS8Call's heartbeat sub-channel, 500 to 1000 Hz,
- * anything else above it. With every one taken, the middle */
+ * anything else above it. With every one taken, the one heard longest ago */
 static void own_hz(struct js8c *c, const struct js8c_in *in)
 {
     if (c->hz_set) return;
@@ -102,10 +111,13 @@ static void own_hz(struct js8c *c, const struct js8c_in *in)
     const uint16_t lo = hb ? 500u : 1000u, hi = hb ? 950u : 2500u, mid = hb ? 750u : 1500u;
     if (c->hz >= lo && c->hz <= hi && !js8c_near(in, c->hz)) return;
     c->hz = mid;
-    for (uint16_t d = 0; d <= 1000u; d = (uint16_t)(d + 10u))
+    int64_t best = INT64_MAX;
+    for (uint16_t d = 0; d <= 1000u && best != INT64_MIN; d = (uint16_t)(d + 10u))
         for (int up = 1; up >= 0; up--) {
             const uint16_t hz = (uint16_t)(up ? mid + d : mid - d);
-            if (hz >= lo && hz <= hi && !js8c_near(in, hz)) { c->hz = hz; return; }
+            if (hz < lo || hz > hi) continue;
+            const int64_t t = heard_at(in, hz);
+            if (t < best) { best = t; c->hz = hz; }
         }
 }
 
@@ -125,12 +137,14 @@ unsigned js8c_seconds(const struct js8c_in *in, unsigned frames)
 static uint8_t page(const struct js8c *c) { return c->state == JS8C_HZ ? c->back : c->state; }
 
 /* what goes in front of the text t so our callsign goes with it: "DE Q9YOU ", or "DE " when t starts with it, as JS8 takes
- * a callsign off the front; "" when it goes anyway */
+ * a callsign off the front; "" when it goes anyway. Twice at the front it wouldn't: js8c_text takes one off, js8_build the next */
 static void front(const struct js8c_in *in, const char *t, char out[JS8_CALL_LEN + 4])
 {
     out[0] = 0;
-    if (!in->call[0] || (js8_text_look((enum js8_sub)in->sub, in->call, t) & JS8_LOOK_NAMED)) return;
-    if (js8_text_mine(in->call, t)) snprintf(out, 4, "DE ");
+    if (!in->call[0]) return;
+    const size_t m = js8_text_mine(in->call, t);
+    if (!(m && js8_text_mine(in->call, t + m)) && (js8_text_look((enum js8_sub)in->sub, in->call, t) & JS8_LOOK_NAMED)) return;
+    if (m) snprintf(out, 4, "DE ");
     else snprintf(out, JS8_CALL_LEN + 4, "DE %.11s ", in->call);
 }
 void js8c_front(const struct js8c *c, const struct js8c_in *in, char out[JS8_CALL_LEN + 4])
