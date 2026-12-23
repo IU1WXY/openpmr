@@ -33,7 +33,8 @@ Send:
 - a photo of the screen, with the serial number covered if it shows (the ABOUT page shows it);
 - what you did, what you expected, and what happened;
 - the firmware name, from the radio's ABOUT page;
-- the radio model and its hardware version.
+- the radio model and its hardware version;
+- after a crash, the file from Save a report for the developers in the app ([chapter 8](08-the-app.md)), saved before you turn the radio off.
 
 Send it as a GitHub issue on the OpenPMR repository, post it in the OpenPMR group on Facebook, or join the SimpleX group (the link is in the README).
 

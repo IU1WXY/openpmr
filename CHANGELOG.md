@@ -19,6 +19,10 @@
 - CAT 0x24 (spectrum speed) with a value of 32 to 255 now sets the same speed as 30, as the stock firmware does; before, it turned the spectrum off. 31 still turns it off, and the 0x2E read now reports off as 31, so an app that reads the setting and writes it back keeps the spectrum off. Built and tested on a computer, not yet tried on the radio.
 - The spectrum/waterfall Reference level (CAT 0x23) now does something: it moves the scope's AGC floor, so the picture can be raised or lowered. The default keeps it as it is until you set REF. Not tried on the radio: the scale, and which way it moves.
 
+### The app
+
+- Connection has "Save a report for the developers": a small text file from the connected radio with its last restart, last crash, last transmission and settings memory, for you to attach to a bug report. It holds no calibration, callsign, position or keys, and the page sends it nowhere. `pmr171 diag` prints the same from the command line, and `pmr171 restart` saves the settings and restarts the radio over USB. Not yet tried on a radio.
+
 ### Digital modes
 
 - The sideband you pick for a digital mode is kept over a power-off: RTTY, PSK, plain DIGI, FreeDV, FT8, FT4, JS8, WSPR, Olivia, NavTex, DSC, Feld Hell, SSTV and WeFax come back on the side you last used, USB until you pick one. Plain DIGI and FreeDV now keep a side of their own, apart from RTTY's and PSK's: in either, LSB or USB from the MODE key's list moves it to that side and stays in the mode, and the side it is already on leaves for plain SSB, as in RTTY and PSK. DIGI set by CAT with no side named, and a band change that keeps DIGI, start on DIGI's own side. Built and tested on a computer, not yet tried on the radio.
