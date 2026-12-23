@@ -99,6 +99,7 @@ static void on_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *pl, ui
     fw_ack_t ack;
     int rc;
 
+    p->heard_ms = p->now_ms;
     rc = oproto_msg_decode(type, pl, len, &m);
     if (rc != OPE_OK) {
         send_error(p, link, (uint8_t)rc, type, seq);      /* a payload that doesn't parse */
@@ -106,6 +107,10 @@ static void on_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *pl, ui
     }
     p->seq[link] = seq;
     memset(&r, 0, sizeof r);
+    if (p->rescue && link == FW_LINK_BT && (type == OP_UPDATE_BEGIN || type == OP_FLASH_READ)) {
+        send_error(p, link, OPE_BUSY, type, seq);         /* no confirm in a rescue: writing takes the cable */
+        return;
+    }
     switch (type) {
     case OP_HELLO:
         on_hello(p, link, seq);
@@ -118,6 +123,13 @@ static void on_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *pl, ui
         return;
     case OP_BYE:
         fwp_link_lost(p, link);
+        return;
+    case OP_RESTART:
+        if (!p->rescue || p->fw.state != FW_S_IDLE) break;
+        r.type = OP_RESTART;
+        r.u.restart.how = OPROTO_RESTART_UNSAVED;         /* the writer holds no settings to save */
+        send_msg(p, link, &r, seq);
+        p->restart = 1;
         return;
     case OP_UPDATE_BEGIN: {
         fw_begin_t b;

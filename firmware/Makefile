@@ -1287,8 +1287,8 @@ run-fwrescue: build/test_fwrescue
 	timeout 300 ./build/test_fwrescue
 FWR_LCD ?= ../uhsdr/mchf-eclipse/drivers/pmr171/fwprog/fwprog_lcd.c
 build/test_fwrescue: $(FWW) fwwriter/fwprog.c fwwriter/fwrescue.c $(OPR) fwwriter/fwwriter.h fwwriter/fwprog.h fwwriter/fwrescue.h \
-		fwwriter/startcount.h test/test_fwrescue.c | build
-	$(CC) $(CFLAGS) -Ifwwriter -DLCD_SRC='"$(FWR_LCD)"' $(filter %.c,$^) -o $@
+		fwwriter/startcount.h fwwriter/fwrescue_pins.h txswitch/txswitch.c test/test_fwrescue.c | build
+	$(CC) $(CFLAGS) -Ifwwriter -Itxswitch -DLCD_SRC='"$(FWR_LCD)"' -DWRITER_DIR='"$(dir $(FWR_LCD))"' $(filter %.c,$^) -o $@
 
 # dspctl (dsp-fix): the DSP key's states behind the panel's on/off rows, and the NB's level when it comes on
 DSPC = dspctl/dspctl.c

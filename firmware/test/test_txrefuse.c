@@ -14,6 +14,10 @@ int main(void)
     uint8_t seen[256] = { 0 };
     for (int r = TXR_NONE + 1; r < TXR_COUNT; r++) {
         const char *t = txr_text((txr_reason_t)r);
+        if (r > TXR_PA_DUTY && !t[0]) {   /* a gap, a code another branch holds */
+            CHECK(txr_wire((txr_reason_t)r) == 0);
+            continue;
+        }
         CHECK(t[0] != 0);
         CHECK(strlen(t) <= TXR_TEXT_MAX);
         CHECK(!strncmp(t, "TX off: ", 8) || !strcmp(t, "TX lock is on"));
@@ -74,6 +78,8 @@ int main(void)
           && txr_screen(TXR_TUNER_RELAYS));   /* relay-gate */
     CHECK(txr_wire(TXR_TUNER_PINS) == 65 && !strcmp(txr_text(TXR_TUNER_PINS), "TX off: relay pins mismatch")
           && txr_screen(TXR_TUNER_PINS));   /* relay-follow-2 */
+    CHECK(txr_wire(TXR_RESCUE_START) == 72 && !strcmp(txr_text(TXR_RESCUE_START), "TX off: 10 min after a rescue")
+          && txr_screen(TXR_RESCUE_START));   /* boot-rescue */
     CHECK(txr_screen(TXR_FM_OPEN) && txr_screen(TXR_FREQ) && txr_screen(TXR_TX_DISABLED) && txr_screen(TXR_BUSY));
     CHECK(!txr_screen(TXR_HOP) && !txr_screen(TXR_CRYPT));
     /* tx-fix-2: a TX switching step failed at key-up: 54, on the screen */

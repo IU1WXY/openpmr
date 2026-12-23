@@ -10,6 +10,8 @@
 #include "serupd.h"
 #include "pmr171_fault.h"
 #include "pmr171_rfpath_glue.h"
+#include "txswitch.h"
+#include "fwrescue_pins.h"
 #include <stddef.h>
 #include <string.h>
 
@@ -114,10 +116,14 @@ void Pmr171Update_Handoff(const fw_handoff_t *h)
 void Pmr171Rescue_Open(void)
 {
     uint32_t w[PMR171_FAULT_WORDS];
+    const uint8_t model = Pmr171Fault_Board(PMR171_RFPATH_MODEL_DEFAULT);   /* never seen since power-on: this build's board */
     Pmr171Fault_Words(w);
     memset(&blk, 0, sizeof blk);
+    blk.n_rx_pins = (uint8_t)fwr_rx_pins(txsw_row(model, TXSW_ANY_VARIANT), &blk);
+    for (unsigned i = 0; i < FW_HANDOFF_HB; i++) blk.hb[i] = ((const volatile uint32_t *)FW_HANDOFF_ADDR)[i];
     blk.link = FW_LINK_USB;
-    blk.model = pmr171_rfpath_model == PMR171_RFPATH_MODEL_UNSET ? 0u : pmr171_rfpath_model;   /* no settings read yet: the PMR-171, as USB's names */
+    blk.model = model;                             /* a file for another model is refused, as in the app */
+    blk.openings = (uint8_t)Pmr171Fault_Openings();
     blk.floor_mv = (uint16_t)SU_FLOOR_MV;          /* the supply: the writer reads it itself */
     blk.rescue = 1;
     blk.fault_pc = w[1] == 0xFA17FA17u ? w[2] : 0u;

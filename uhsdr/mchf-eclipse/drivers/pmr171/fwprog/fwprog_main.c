@@ -42,7 +42,7 @@ void fp_set_core_hz(uint32_t hz) { cyc_ms = hz / 1000u; }
 #define BT_RING 2048u
 static uint8_t bt_ring[BT_RING];
 static uint16_t bt_w, bt_r;
-static uint8_t bt_on;      /* 0 in a rescue: the module's UART has no clock */
+static uint8_t bt_on;
 static void bt_drain(void)
 {
     if (!bt_on) return;
@@ -152,11 +152,23 @@ static int fw_flash_hw_read(void *ctx, uint32_t addr, uint8_t *dst, uint32_t len
 {
     uint32_t bank = addr >= 0x08100000u, bad;
     (void)ctx;
+    /* a word with two bad bits sets the flag and answers the load with a bus error (RM0433 4.7.7): with FAULTMASK and
+       BFHFNMIGN set the load carries on, so it is a read that failed, tried again and reported, never a fault */
     FL_CCR(bank) = SR_DBECC;
+    SCB->CFSR = SCB_CFSR_BUSFAULTSR_Msk;
+    __disable_fault_irq();
+    SCB->CCR |= SCB_CCR_BFHFNMIGN_Msk;
+    __DSB();
+    __ISB();
     memcpy(dst, (const void *)addr, len);
     __DSB();
-    bad = FL_SR(bank) & SR_DBECC;
+    SCB->CCR &= ~SCB_CCR_BFHFNMIGN_Msk;
+    __DSB();
+    __ISB();
+    bad = (FL_SR(bank) & SR_DBECC) | (SCB->CFSR & SCB_CFSR_BUSFAULTSR_Msk);
     FL_CCR(bank) = SR_DBECC;
+    SCB->CFSR = SCB_CFSR_BUSFAULTSR_Msk;
+    __enable_fault_irq();
     return bad ? 1 : 0;
 }
 
@@ -188,7 +200,33 @@ static char *put_s(char *o, const char *s) { while (*s) *o++ = *s++; *o = 0; ret
 /* ---- boot-rescue: opened by the start-up code, no update to begin ---- */
 static uint8_t rescue;           /* this run is a rescue */
 static uint8_t rescue_page;      /* its screen shows: no update has begun */
-static uint32_t rescue_pc, supply_ms;
+static uint32_t rescue_pc, supply_ms, shown_left;
+static uint8_t openings;         /* rescues in a row: how long this one waits */
+static uint32_t hb[FW_HANDOFF_HB];   /* the app's heartbeat and fault record, under the block */
+
+static void starts_store(uint32_t v)
+{
+    volatile uint32_t *w = (volatile uint32_t *)SC_ADDR;
+    w[0] = SC_MAGIC;
+    w[1] = v;
+    w[2] = ~v;
+}
+/* before the app starts again: its record back, for the next start's report */
+static void hb_back(void)
+{
+    for (unsigned i = 0; i < FW_HANDOFF_HB; i++) ((volatile uint32_t *)FW_HANDOFF_ADDR)[i] = hb[i];
+    __DSB();
+}
+/* one normal start: SC_RETRY, a client asked; SC_AUTO, nobody there, so that start holds TX */
+static void rescue_leave(uint32_t how)
+{
+    const uint32_t t = fp_now_ms();
+    fpl_line(4, "STARTING", 0xFFFFu);
+    while (fp_now_ms() - t < 1000u && !(fpu_idle() && (BT->ISR & USART_ISR_TC))) fp_service();
+    starts_store((uint32_t)openings << 8 | how);
+    hb_back();
+    NVIC_SystemReset();
+}
 
 static void show_rescue(uint8_t state)
 {
@@ -196,6 +234,7 @@ static void show_rescue(uint8_t state)
     if (state == FW_S_IDLE) {
         if (rescue_page) return;
         rescue_page = 1;
+        shown_left = 0xFFFFFFFFu;
         for (unsigned r = 0; r < FWR_ROWS; r++)
             fpl_line((int)r, fwr_row(r, rescue_pc, line), r == 0 ? 0x07FFu : r == 1 ? 0xFFE0u : 0xFFFFu);
         fpr_light();
@@ -208,11 +247,17 @@ static void show_rescue(uint8_t state)
     }
 }
 
-/* each pass while nothing has begun: the power key, and the supply for BEGIN's floor once a second */
+/* each pass while nothing has begun: the power key, a client's RESTART, the count to a normal start by itself, and
+   the supply for BEGIN's floor once a second */
 static void rescue_tick(void)
 {
+    char line[FWR_COLS + 1u];
     if (!fwr_may_switch_off(P.fw.state)) return;
-    if (fpr_off_asked()) fpr_off();
+    if (fpr_off_asked()) { hb_back(); fpr_off(); }
+    if (P.restart) rescue_leave(SC_RETRY);
+    const uint32_t left = fwr_left_s(openings, fp_now_ms() - P.heard_ms);
+    if (left == 0) rescue_leave(SC_AUTO);
+    if (left != shown_left) { shown_left = left; fpl_line(4, fwr_count(left, line), 0xFFFFu); }
     if (fp_now_ms() - supply_ms >= 1000u) { supply_ms = fp_now_ms(); P.battery_mv = fpr_supply_mv(); }
 }
 
@@ -267,6 +312,7 @@ static void stop(const char *why)
     fpl_line(3, why, 0xF800u);
     if (rescue && fwr_may_switch_off(P.fw.state)) {   /* nothing written: the watchdog restarts the radio, about 32 s */
         fpl_line(5, "RESTARTS BY ITSELF", 0xFFE0u);
+        starts_store((uint32_t)openings << 8 | SC_AUTO);
         for (;;) {}
     }
     fpl_line(5, "DO NOT REMOVE THE BATTERY", 0xFFE0u);
@@ -299,7 +345,9 @@ int main(void)
     if (!bad && h->rescue) {
         rescue = 1;
         rescue_pc = h->fault_pc;
-        fpr_start();
+        openings = h->openings;
+        for (unsigned i = 0; i < FW_HANDOFF_HB; i++) hb[i] = h->hb[i];
+        fpr_start(h);
     }
     fpl_init();
     if (!rescue) {
@@ -307,8 +355,8 @@ int main(void)
         fpl_line(5, "DO NOT REMOVE THE BATTERY", 0xFFE0u);
         if (bad) stop("HANDOFF BAD: RESTART");
         if (h->core_hz >= 1000000u) cyc_ms = h->core_hz / 1000u;
-        bt_init();
     }
+    bt_init();
     fpu_init(h);
     resets = fpu_resets();
 
@@ -322,6 +370,8 @@ int main(void)
     cfg.floor_mv = h->floor_mv;
     cfg.takeover_links = h->takeover_links;
     fwp_init(&P, &ops, &cfg, rescue ? fpr_supply_mv() : h->battery_mv, send_cb, NULL);
+    P.rescue = rescue;
+    P.heard_ms = fp_now_ms();
     b.size = h->image_size;
     memcpy(b.sha256, h->sha256, 32);
     b.model = h->image_model;

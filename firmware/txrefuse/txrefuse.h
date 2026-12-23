@@ -12,6 +12,8 @@
 #include "txpolicy.h"
 #include "txprotect.h"
 
+/* A code another branch holds is a gap: no text, txr_wire 0. */
+#define TXR_AT(code) (TXR_FM_OPEN + (code) - 48)
 typedef enum {
     TXR_NONE = 0,
     /* the TX policy (txp_result_t), the same numbers */
@@ -44,6 +46,7 @@ typedef enum {
     TXR_CHAN_TX_OFF,    /* chan-txoff: the channel in use has its TX row off (the channel programmer): 64 */
     TXR_TUNER_PINS,     /* relay-follow-2: as 63, and the relay rows keep reading back wrong (expander_relay_mismatch), 65 */
     TXR_PA_DUTY,        /* pa-derate: the duty budget spent (TXPR_PA_DUTY): the next key-up refused, 66 */
+    TXR_RESCUE_START = TXR_AT(72), /* boot-rescue: the rescue started the radio by itself, no TX until that start has finished: 72 */
     TXR_COUNT
 } txr_reason_t;
 

@@ -3,7 +3,7 @@
    app has set anything up. Everything the update path finds running is started here, from registers, with
    the app's own values (main.c's SystemClock_Config, pmr171_full_pins.h, ui_lcd_hy28.c, usbd_conf.c): the
    clocks, TX off, the expanders at their start-up levels, the panel, USB's core, the supply reading and the
-   power key. Bluetooth stays off: the rescue waits on USB. No flash register is touched here. */
+   power key, the Bluetooth module's UART. No flash register is touched here. */
 #include "fwprog_hw.h"
 #include "expander.h"
 #include "power_key.h"
@@ -142,12 +142,41 @@ static void spi2_start(void)
     SPI2->CR2 = 0;
 }
 
-void fpr_start(void)
+/* TX off before anything else: the PTT lines and the PA's bias and drive low, as in receive. Which pins, the app's
+   TX table says, by model and board (fwrescue_pins.h); for a board it doesn't know none, and they stay as the reset
+   leaves them: inputs. The DACs have no clock since the reset. */
+static void rx_pins(const fw_handoff_t *h)
 {
+    for (unsigned i = 0; i < h->n_rx_pins && i < FW_HANDOFF_PINS; i++) {
+        const uint8_t p = h->rx_pins[i].port, n = h->rx_pins[i].pin;
+        if (p > 8u || n > 15u) continue;
+        RCC->AHB4ENR |= 1u << p;
+        (void)RCC->AHB4ENR;
+        __DSB();
+        out((GPIO_TypeDef *)(GPIOA_BASE + 0x400u * p), n, 0);
+    }
+}
+
+/* The Bluetooth module on USART1, 115200 8N1 from the bus's 64 MHz: heard only if the firmware had set the module up
+   since the radio was turned on (btmod's 115200). */
+static void bt_uart(void)
+{
+    RCC->APB2ENR |= RCC_APB2ENR_USART1EN;
+    (void)RCC->APB2ENR;
+    __DSB();
+    pin(GPIOB, 6, AF, 0, 1, 7);
+    pin(GPIOB, 7, AF, 0, 1, 7);
+    USART1->CR1 = 0;
+    USART1->CR2 = 0;
+    USART1->CR3 = USART_CR3_OVRDIS;
+    USART1->BRR = (CORE_HZ + 57600u) / 115200u;
+    USART1->CR1 = USART_CR1_TE | USART_CR1_RE | USART_CR1_UE;
+}
+
+void fpr_start(const fw_handoff_t *h)
+{
+    rx_pins(h);
     clocks();
-    /* TX off first: PB1 (HF) and PA9 (V/UHF) low, as the app's trip; the DACs have no clock since the reset */
-    out(GPIOB, 1, 0);
-    out(GPIOA, 9, 0);
     out(GPIOC, 13, 1);                                          /* the power hold, high already */
     pin(GPIOC, 8, IN, 0, 1, 0);                                 /* the power key, pulled up */
     out(GPIOD, 2, 0);                                           /* the backlight, off until the panel is black */
@@ -173,6 +202,7 @@ void fpr_start(void)
     spi2_start();
     fpl_panel(pmr171_panel_start, sizeof pmr171_panel_start);
     adc_start();
+    bt_uart();
     fpu_core();
     power_key_init(&key);
     key_ms = fp_now_ms();

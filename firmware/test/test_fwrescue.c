@@ -8,43 +8,97 @@
 #include "fwprog.h"
 #include "fwrescue.h"
 #include "startcount.h"
+#include "fwrescue_pins.h"
 
 static int fails, checks;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
 
 /* ---- the count ---- */
 static uint32_t v;
-static int start(int power_on) { int open = 9; v = sc_start(v, power_on, &open); return open; }
+static sc_next_t nx;
+static int start(int crashed) { v = sc_start(v, crashed, &nx); return nx.open; }
 
 static void t_count(void)
 {
-    v = 0;                                              /* three starts that don't finish, the fourth opens */
-    CHECK(start(1) == 0 && v == 1u);
-    CHECK(start(0) == 0 && v == 2u);
-    CHECK(start(0) == 0 && v == 3u);
-    CHECK(start(0) == 1);
-    /* out of the writer: one normal start, off and on with the RAM kept or by a reset */
-    for (int power_on = 0; power_on < 2; power_on++) {
-        v = SC_RETRY;
-        CHECK(start(power_on) == 0);
-        CHECK(start(0) == 1 && v == SC_RETRY);          /* it crashed too: the writer again */
-    }
-    v = SC_RETRY; (void)start(1); v = 0;                /* it ran: the count starts over */
+    v = 0;                                              /* three starts that crash, the fourth opens */
     CHECK(start(0) == 0 && v == 1u);
-    /* a power cut in the middle of a start is no crash, however often */
+    CHECK(start(1) == 0 && v == 2u);
+    CHECK(start(1) == 0 && v == 3u);
+    CHECK(start(1) == 1 && v == (1u << 8 | SC_RETRY));
+    /* out of the writer: one normal start, off and on with the RAM kept or by a reset */
+    for (int crashed = 0; crashed < 2; crashed++)
+        for (uint32_t how = SC_RETRY; how <= SC_AUTO; how++) {
+            v = 1u << 8 | how;
+            CHECK(start(crashed) == 0 && nx.tx_held == (how == SC_AUTO));
+            CHECK(start(1) == 1 && v == (2u << 8 | SC_RETRY) && !nx.tx_held);   /* it crashed too: the writer again */
+        }
+    v = SC_RETRY; (void)start(0); v = 0;                /* it ran: the count starts over */
+    CHECK(start(1) == 0 && v == 1u);
+    v = 5u << 8 | SC_LIMIT; CHECK(start(0) == 0 && v == 1u);   /* the user ended it: the openings too */
+    /* a start that ends any other way is no crash, however often */
     v = 0;
-    for (int i = 0; i < 20; i++) CHECK(start(1) == 0 && v == 1u);
-    v = 3u; CHECK(start(1) == 0 && v == 1u);
-    /* never two openings with no normal start between them */
+    for (int i = 0; i < 20; i++) CHECK(start(0) == 0 && v == 1u);
+    v = 3u; CHECK(start(0) == 0 && v == 1u);
+    /* never two openings with no normal start between them; the openings stop at SC_OPENINGS */
     v = 0;
-    for (int i = 0, last = 0; i < 40; i++) { int o = start(0); CHECK(!(o && last)); last = o; }
+    for (int i = 0, last = 0; i < 60; i++) { int o = start(1); CHECK(!(o && last) && v >> 8 <= SC_OPENINGS); last = o; }
+    CHECK(v >> 8 == SC_OPENINGS && sc_value(SC_MAGIC, v, ~v) == v);
+}
+
+/* review-361 M2: nobody there: 5 minutes, then 5 more each time, an hour at most */
+static void t_wait(void)
+{
+    char b[FWR_COLS + 1u];
+    CHECK(fwr_left_s(1, 0) == 300u && fwr_left_s(1, 299001u) == 1u && fwr_left_s(1, 299999u) == 1u);
+    CHECK(fwr_left_s(1, 300000u) == 0 && fwr_left_s(1, 0xFFFFFFFFu) == 0 && fwr_left_s(0, 0) == 300u);
+    for (unsigned n = 1; n <= SC_OPENINGS; n++) CHECK(fwr_left_s((uint8_t)n, 0) == 300u * n);
+    CHECK(fwr_left_s(SC_OPENINGS, 0) == 3600u && fwr_left_s(255, 0) == 3600u && fwr_left_s(2, 300000u) == 300u);
+    CHECK(!strcmp(fwr_count(300u, b), "NORMAL START IN 5:00") && !strcmp(fwr_count(9u, b), "NORMAL START IN 0:09"));
+    CHECK(!strcmp(fwr_count(3600u, b), "NORMAL START IN 60:00") && !strcmp(fwr_count(3599u, b), "NORMAL START IN 59:59"));
+}
+
+/* the lines held at receive, by the TX table: the PMR-171's PTT lines, bias and drive; none for a board it doesn't know */
+static void t_pins(void)
+{
+    fw_handoff_t h;
+    memset(&h, 0xEE, sizeof h);
+    CHECK(fwr_rx_pins(txsw_row(TXSW_PMR171, TXSW_ANY_VARIANT), &h) == 4u);
+    CHECK(h.rx_pins[0].port == 1u && h.rx_pins[0].pin == 1u && h.rx_pins[1].port == 0 && h.rx_pins[1].pin == 9u);   /* PB1, PA9 */
+    CHECK(h.rx_pins[2].port == 0 && h.rx_pins[2].pin == 4u && h.rx_pins[3].port == 0 && h.rx_pins[3].pin == 5u);    /* PA4, PA5 */
+    memset(&h, 0xEE, sizeof h);
+    for (unsigned m = 0; m < 256u; m++)
+        if (m != TXSW_PMR171) CHECK(fwr_rx_pins(txsw_row((uint8_t)m, TXSW_ANY_VARIANT), &h) == 0 && h.rx_pins[0].port == 0xEEu);
+    CHECK(FW_HANDOFF_VERSION == 3u && sizeof h.hb == 44u);
+}
+
+/* the writer's register code isn't built here: its order, from the text */
+static void t_text(void)
+{
+    static char m[65536], r[65536];
+    FILE *f = fopen(WRITER_DIR "/fwprog_main.c", "r"), *g = fopen(WRITER_DIR "/fwprog_rescue.c", "r");
+    CHECK(f && g);
+    if (!f || !g) return;
+    m[fread(m, 1, sizeof m - 1, f)] = 0; fclose(f);
+    r[fread(r, 1, sizeof r - 1, g)] = 0; fclose(g);
+    /* M4: the read of a word that may hold two bad bits runs with bus faults ignored, and both signs of it are looked at */
+    const char *a = strstr(m, "static int fw_flash_hw_read("), *z = a ? strstr(a, "\n}\n") : NULL;
+    CHECK(a && z);
+    if (!a || !z) return;
+    const char *off = strstr(a, "__disable_fault_irq();"), *ign = strstr(a, "SCB->CCR |= SCB_CCR_BFHFNMIGN_Msk;"), *cp = strstr(a, "memcpy(dst");
+    const char *back = strstr(a, "SCB->CCR &= ~SCB_CCR_BFHFNMIGN_Msk;"), *bad = strstr(a, "bad = (FL_SR(bank) & SR_DBECC) | (SCB->CFSR & SCB_CFSR_BUSFAULTSR_Msk);");
+    const char *on = strstr(a, "__enable_fault_irq();");
+    CHECK(off && ign && cp && back && bad && on && off < ign && ign < cp && cp < back && back < bad && bad < on && on < z);
+    /* the pins first, before the clocks; and no TX line named in the writer but through the table's list */
+    const char *s = strstr(r, "void fpr_start(const fw_handoff_t *h)\n{\n    rx_pins(h);\n    clocks();\n");
+    CHECK(s != NULL && strstr(s, "expander_start") > s);
+    CHECK(!strstr(r, "GPIOB, 1,") && !strstr(r, "GPIOA, 9,") && !strstr(r, "GPIOA, 4,") && !strstr(r, "GPIOA, 5,") && !strstr(r, "DAC1->"));
 }
 
 static void t_unreadable(void)
 {
     CHECK(sc_value(SC_MAGIC, 3u, ~3u) == 3u && sc_value(SC_MAGIC, SC_RETRY, ~SC_RETRY) == SC_RETRY);
     CHECK(sc_value(0, 3u, ~3u) == 0 && sc_value(SC_MAGIC, 3u, 3u) == 0 && sc_value(SC_MAGIC, 3u, ~2u) == 0);
-    CHECK(sc_value(SC_MAGIC, 5u, ~5u) == 0 && sc_value(SC_MAGIC, 0xFFFFFFFFu, 0u) == 0);
+    CHECK(sc_value(SC_MAGIC, 6u, ~6u) == 0 && sc_value(SC_MAGIC, 13u << 8 | 3u, ~(13u << 8 | 3u)) == 0 && sc_value(SC_MAGIC, 0xFFFFFFFFu, 0u) == 0);
     CHECK(sc_value(0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu) == 0 && sc_value(0, 0, 0) == 0);
     srand(3);
     for (int i = 0; i < 1000000; i++) {
@@ -53,7 +107,7 @@ static void t_unreadable(void)
         if (i & 1) r[0] = SC_MAGIC;
         if (sc_value(r[0], r[1], r[2]) != 0) { CHECK(!"random words read as a count"); break; }
     }
-    CHECK(SC_ADDR >= SC_FAULT_ADDR + 16u && SC_ADDR + 12u <= 0x20020000u);
+    CHECK(SC_ADDR >= SC_FAULT_ADDR + 16u && SC_ADDR + 4u * SC_WORDS <= 0x20020000u);
 }
 
 /* ---- the words: each fits the row and every character has a glyph ---- */
@@ -78,8 +132,8 @@ static void t_rows(void)
             for (const char *p = s; *p; p++) if (!strchr(g, *p)) { printf("no glyph for '%c'\n", *p); fails++; }
             strcat(all, s); strcat(all, "\n");
         }
-    CHECK(strstr(all, "3 STARTS DID NOT FINISH") && strstr(all, "THE APP") && strstr(all, "PMR171 FW UPDATE"));
-    CHECK(strstr(all, "NORMAL START") && strstr(all, "HOLD POWER 3 S") && strstr(all, "TX IS OFF\n"));
+    CHECK(strstr(all, "3 STARTS IN A ROW CRASHED") && strstr(all, "THE APP") && strstr(all, "PMR171 FW UPDATE"));
+    CHECK(strstr(all, "NORMAL START IN 5:00") && strstr(all, "OR HOLD POWER 3 S, THEN ON") && strstr(all, "TX IS OFF\n"));
     CHECK(strstr(all, "TX IS OFF. FAULT 0802ABCD\n") != NULL && SC_LIMIT == 3u);
     CHECK(fwr_row(FWR_ROWS, 0, buf)[0] == 0);
 }
@@ -115,13 +169,14 @@ static void f_send(void *ctx, uint8_t link, const uint8_t *p, size_t n)
     for (size_t i = 0; i < n; i++) oproto_dec_feed(&rx, p[i], now, on_reply, NULL);
 }
 static uint8_t frame[OPROTO_FRAME_MAX];
-static void tell(const struct oproto_msg *m)
+static void tell_on(uint8_t link, const struct oproto_msg *m)
 {
     size_t n = oproto_frame_msg(m, 9, frame, sizeof frame);
     CHECK(n > 0);
-    fwp_rx(&P, FW_LINK_USB, frame, n, ++now);
+    fwp_rx(&P, link, frame, n, ++now);
     fw_poll(&P.fw);
 }
+static void tell(const struct oproto_msg *m) { tell_on(FW_LINK_USB, m); }
 
 #define IMG 70000u
 static uint8_t img[IMG + 32];
@@ -152,9 +207,22 @@ static void t_writer(void)
     for (uint32_t i = 0; i < sizeof flash; i++) flash[i] = (uint8_t)(i * 7u);   /* the image that crashes */
     memcpy(was, flash, sizeof flash);
     oproto_dec_init(&rx);
-    fw_config_default(&cfg, 0, 0);
+    fw_config_default(&cfg, TXSW_PMR171, 0);
     cfg.floor_mv = 11000;
     fwp_init(&P, &ops, &cfg, 0, f_send, NULL);
+    memset(&m, 0, sizeof m); m.type = OP_RESTART; tell(&m);                          /* an update's writer takes no restart */
+    CHECK(got[OP_ERROR] == 1 && last[OP_ERROR].u.error.code == OPE_BUSY && got[OP_RESTART] == 0 && !P.restart);
+    got[OP_ERROR] = 0;
+    P.rescue = 1;
+    P.heard_ms = now;
+    now += 200000u; tell(&m);                                                          /* the rescue's does, on the cable */
+    CHECK(got[OP_RESTART] == 1 && last[OP_RESTART].u.restart.how == OPROTO_RESTART_UNSAVED && P.restart && P.heard_ms == now);
+    P.restart = 0;
+    fwp_rx(&P, FW_LINK_USB, (const uint8_t *)"noise", 5, now + 9000u);              /* bytes that are no frame: no client */
+    CHECK(P.heard_ms == now);
+    tell_on(FW_LINK_BT, &m);                                                           /* and on Bluetooth */
+    CHECK(got[OP_RESTART] == 2 && P.restart);
+    P.restart = 0;
 
     memset(&m, 0, sizeof m); m.type = OP_HELLO; m.u.hello.major = 1; m.u.hello.minor = 5; m.u.hello.max_payload = 1024;
     tell(&m);
@@ -166,6 +234,12 @@ static void t_writer(void)
     tell(&b);                                                                          /* no supply reading: 0 mV */
     CHECK(last[OP_UPDATE_STATE].u.upd_state.state == FW_S_REFUSED && last[OP_UPDATE_STATE].u.upd_state.reason == FW_R_FLOOR);
     P.battery_mv = 12600;
+    tell_on(FW_LINK_BT, &b);                                                           /* never written over Bluetooth: no confirm */
+    CHECK(got[OP_ERROR] == 1 && last[OP_ERROR].u.error.code == OPE_BUSY && P.fw.state == FW_S_IDLE);
+    got[OP_ERROR] = 0;
+    m = b; m.u.upd_begin.model = TXSW_PMR171; m.u.upd_begin.size = 4;                  /* this radio's model isn't refused as another */
+    tell(&m);
+    CHECK(last[OP_UPDATE_STATE].u.upd_state.reason == FW_R_IMAGE);
     m = b; m.u.upd_begin.first[3] = 0x20;                                             /* not an image */
     tell(&m);
     CHECK(last[OP_UPDATE_STATE].u.upd_state.state == FW_S_REFUSED && last[OP_UPDATE_STATE].u.upd_state.reason == FW_R_IMAGE);
@@ -182,6 +256,8 @@ static void t_writer(void)
     CHECK(last[OP_UPDATE_STATE].u.upd_state.state == FW_S_ERASING && !fwr_may_switch_off(P.fw.state));
     for (int i = 0; i < 20; i++) fw_poll(&P.fw);
     CHECK(P.fw.state == FW_S_RECEIVING && !fwr_may_switch_off(P.fw.state));
+    memset(&m, 0, sizeof m); m.type = OP_RESTART; got[OP_ERROR] = 0; tell(&m);          /* half written: no restart */
+    CHECK(got[OP_ERROR] == 1 && !P.restart);
     for (uint32_t off = 0; off < padded; off += 992u) {
         uint32_t n = padded - off < 992u ? padded - off : 992u;
         memset(&m, 0, sizeof m); m.type = OP_UPDATE_CHUNK; m.u.upd_chunk.offset = off; m.u.upd_chunk.len = (uint16_t)n;
@@ -198,6 +274,9 @@ static void t_writer(void)
 int main(void)
 {
     t_count();
+    t_wait();
+    t_pins();
+    t_text();
     t_unreadable();
     t_rows();
     t_supply();

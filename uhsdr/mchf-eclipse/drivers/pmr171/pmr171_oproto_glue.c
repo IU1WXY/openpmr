@@ -954,7 +954,7 @@ static BANK2_CODE void diag_env(dl_env_t *e, bool usb)
 static BANK2_CODE void diag_get(const struct oproto_msg *m, uint8_t seq)
 {
     enum { N = sizeof pmr171_diag / 4u };
-    uint32_t w[2u + PMR171_FAULT_WORDS + N];
+    uint32_t w[2u + PMR171_FAULT_WORDS + N + 1u];
     struct oproto_msg a = { .type = OP_DIAG };
     a.u.diag.section = m->u.diag.section; a.u.diag.data = (const uint8_t *)w;
     if (m->u.diag.section == OPROTO_DIAG_START) {
@@ -962,6 +962,7 @@ static BANK2_CODE void diag_get(const struct oproto_msg *m, uint8_t seq)
         w[1] = HAL_GetTick();
         Pmr171Fault_Words(&w[2]);
         for (unsigned i = 0; i < N; i++) w[2u + PMR171_FAULT_WORDS + i] = ((const volatile uint32_t *)&pmr171_diag)[i];
+        w[2u + PMR171_FAULT_WORDS + N] = Pmr171Fault_LastEnd();   /* boot-rescue: a client skips the backup after a crash */
         a.u.diag.len = sizeof w;
     } else if (m->u.diag.section == OPROTO_DIAG_KEYUP) {
         a.u.diag.data = (const uint8_t *)&pmr171_txlast;

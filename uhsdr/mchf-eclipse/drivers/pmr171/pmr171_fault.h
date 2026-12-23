@@ -16,13 +16,25 @@
 void Pmr171Fault_Reset(void) __attribute__((noreturn));
 /* Faults in a row before the boot was done (0 after a power-on). */
 uint32_t Pmr171Fault_BootFaults(void);
+/* RCC_RSR's IWDG1RSTF: the watchdog ended the start before (RM0433 8.7.40, RCC_RSR). */
+#define PMR171_RSR_WATCHDOG (1u << 26)
 /* boot-rescue (firmware/fwwriter/startcount.h): StartCount, once at each start, right after Pmr171Hb_Start, with
- * RCC_RSR as main found it: counts this start as unfinished; 1 when the update writer is to open instead
- * (Pmr171Rescue_Open). LoopRan, each main loop pass: the start has finished once the loop has run 30 s. StartsClear,
- * before each restart or power-off somebody asked for, and each update: none of them is a crash. */
+ * RCC_RSR as main found it: 1 when the 3 starts before ended in a fault or a watchdog reset and the update writer
+ * is to open instead (Pmr171Rescue_Open). LoopRan, each main loop pass: the start has finished once the loop has
+ * run 10 minutes, and a crash after that counts from 1. StartsClear, before each restart or power-off somebody
+ * asked for, and each update: none of them is a crash. */
 int Pmr171Fault_StartCount(uint32_t rcc_rsr);
 void Pmr171Fault_LoopRan(uint32_t ms);
 void Pmr171Fault_StartsClear(void);
+/* 1: the rescue started the radio by itself, with nobody there: no key-up until this start has finished. */
+int Pmr171Fault_TxHeld(void);
+/* How the start before ended (DIAG section 0's last word): anything else, a fault, the watchdog, or the rescue in between. */
+enum { PMR171_END_OTHER = 0, PMR171_END_FAULT = 1, PMR171_END_WATCHDOG = 2, PMR171_END_RESCUE = 3 };
+uint32_t Pmr171Fault_LastEnd(void);
+uint32_t Pmr171Fault_Openings(void);          /* the rescues in a row, this one too */
+/* The model the settings gave, kept over resets for a rescue, which reads no settings; none: not known since power-on. */
+void Pmr171Fault_BoardSet(uint8_t model);
+uint8_t Pmr171Fault_Board(uint8_t none);
 /* The boot got through: the count starts over (unless the store was closed). */
 void Pmr171Fault_BootDone(void);
 /* diag-link, DIAG section 0: [0] faults in a row, before a start was done, that this start found; then the

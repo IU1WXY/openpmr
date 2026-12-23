@@ -292,6 +292,10 @@ int fpu_send(const uint8_t *p, size_t n)
     return 0;
 }
 
+/* The USB turnaround time: at least 9 with an AHB clock of 30 MHz or more (RM0433 Rev 9, Table 528), so for the
+   rescue's 64 MHz and for the app's 200 MHz, which an update keeps. */
+#define TRDT 9u
+
 /* As the app's HAL_PCD_Init (usbd_conf.c: device, full speed, the internal PHY, no VBUS sensing); the clock is
    on and the core reset (fwprog_rescue.c). */
 void fpu_core(void)
@@ -309,7 +313,7 @@ void fpu_core(void)
     for (n = 0; (G->GRSTCTL & USB_OTG_GRSTCTL_CSRST) && n < 200000u; n++) {}
     G->GCCFG = USB_OTG_GCCFG_PWRDWN;                                           /* the PHY on */
     G->GUSBCFG = (G->GUSBCFG & ~(USB_OTG_GUSBCFG_FHMOD | USB_OTG_GUSBCFG_TRDT)) | USB_OTG_GUSBCFG_FDMOD
-                 | 6u << USB_OTG_GUSBCFG_TRDT_Pos;
+                 | TRDT << USB_OTG_GUSBCFG_TRDT_Pos;
     fp_delay_ms(50);
     DV->DCTL |= USB_OTG_DCTL_SDIS;
     G->GOTGCTL |= USB_OTG_GOTGCTL_BVALOEN;
@@ -325,6 +329,7 @@ void fpu_init(const fw_handoff_t *h)
     G->GAHBCFG &= ~USB_OTG_GAHBCFG_GINT;
     DV->DCTL |= USB_OTG_DCTL_SDIS;                  /* the pull-up stays dropped for 200 ms */
     G->GINTMSK = 0;
+    G->GUSBCFG = (G->GUSBCFG & ~USB_OTG_GUSBCFG_TRDT) | TRDT << USB_OTG_GUSBCFG_TRDT_Pos;
     for (uint8_t i = 0; i < NEP; i++) {
         if (IEP(i)->DIEPCTL & USB_OTG_DIEPCTL_EPENA) IEP(i)->DIEPCTL |= USB_OTG_DIEPCTL_SNAK | USB_OTG_DIEPCTL_EPDIS;
         if (OEP(i)->DOEPCTL & USB_OTG_DOEPCTL_EPENA) OEP(i)->DOEPCTL |= USB_OTG_DOEPCTL_SNAK | USB_OTG_DOEPCTL_EPDIS;

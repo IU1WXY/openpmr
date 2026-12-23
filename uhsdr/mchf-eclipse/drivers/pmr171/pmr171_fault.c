@@ -67,10 +67,12 @@ static void count_set(uint32_t n)
     __DSB();
 }
 
-/* boot-rescue: the starts in a row that didn't finish (startcount.h). */
+/* boot-rescue: the starts in a row that ended in a crash (startcount.h). */
 #define START_WORDS ((volatile uint32_t *)SC_ADDR)
 static uint32_t loop_from;                /* the main loop's first pass, in ms */
 static uint8_t loop_seen;                 /* 0 no pass yet, 1 the run is timed, 2 the start has finished */
+static uint8_t tx_held;                   /* the rescue started the radio by itself: no TX until this start has finished */
+static uint8_t last_end;                  /* how the start before ended: PMR171_END_* */
 
 static void starts_set(uint32_t v)
 {
@@ -83,9 +85,26 @@ static void starts_set(uint32_t v)
 int Pmr171Fault_StartCount(uint32_t rcc_rsr)
 {
     const uint32_t m = guarded_read(&START_WORDS[0]), v = guarded_read(&START_WORDS[1]), c = guarded_read(&START_WORDS[2]);
-    int open;
-    starts_set(sc_start(sc_value(m, v, c), (rcc_rsr & PMR171_RSR_POWER_ON) != 0, &open));
-    return open;
+    const uint32_t mark = guarded_read(&START_WORDS[3]), was = sc_value(m, v, c);
+    sc_next_t n;
+    if ((rcc_rsr & PMR171_RSR_POWER_ON) != 0)
+    {
+        last_end = PMR171_END_OTHER;
+        START_WORDS[4] = 0;                /* the board: not known until the settings are read */
+    }
+    else
+    {
+        last_end = mark == SC_CRASHED ? PMR171_END_FAULT : (rcc_rsr & PMR171_RSR_WATCHDOG) != 0 ? PMR171_END_WATCHDOG : PMR171_END_OTHER;
+    }
+    starts_set(sc_start(was, last_end != PMR171_END_OTHER, &n));
+    if ((was & 0xFFu) >= SC_RETRY)
+    {
+        last_end = PMR171_END_RESCUE;
+    }
+    START_WORDS[3] = 0;                    /* this start's own end, from here */
+    __DSB();
+    tx_held = n.tx_held;
+    return n.open;
 }
 
 void Pmr171Fault_StartsClear(void)
@@ -103,8 +122,36 @@ void Pmr171Fault_LoopRan(uint32_t ms)
     else if (loop_seen == 1 && ms - loop_from >= SC_RUN_MS)
     {
         loop_seen = 2;
+        tx_held = 0;
         starts_set(0);
     }
+}
+
+int Pmr171Fault_TxHeld(void)
+{
+    return tx_held;
+}
+
+uint32_t Pmr171Fault_LastEnd(void)
+{
+    return last_end;
+}
+
+uint32_t Pmr171Fault_Openings(void)
+{
+    return sc_value(START_WORDS[0], START_WORDS[1], START_WORDS[2]) >> 8;   /* written by StartCount: readable */
+}
+
+void Pmr171Fault_BoardSet(uint8_t model)
+{
+    START_WORDS[4] = SC_BOARD | model;
+    __DSB();
+}
+
+uint8_t Pmr171Fault_Board(uint8_t none)
+{
+    const uint32_t b = guarded_read(&START_WORDS[4]);
+    return (b & 0xFFFFFF00u) == SC_BOARD ? (uint8_t)b : none;
 }
 
 /* A stacked frame word, or 0xFFFFFFFF when the frame is not in RAM (a bad stack). */
@@ -210,6 +257,8 @@ void Pmr171Fault_Reset(void)
 #endif
     const uint32_t n = count_get();
     count_set(!boot_done ? (n < FAULT_MAX ? n + 1u : n) : n >= PMR171_FAULTS_CLOSE ? n : 0u);
+    START_WORDS[3] = SC_CRASHED;          /* this start ended in a fault; a lock-up before here ends in the watchdog, which counts too */
+    __DSB();
     NVIC_SystemReset();
     for (;;)                              /* the reset is pending; never return to the fault */
     {
@@ -272,6 +321,7 @@ void Pmr171Fault_BootDone(void)
 }
 
 #ifndef FAULT_SRC  /* not in firmware/test/test_fault.c: its stubs have no HFSR, BFAR or tick */
+#include "pmr171_rfpath_glue.h"
 /* used: only the fault entries' asm branches here, which LTO does not see */
 __attribute__((used)) void Pmr171Fault_Record(const uint32_t *frame)
 {
@@ -305,8 +355,10 @@ void Pmr171Hb_Start(void)
  * fault or, with PMR171_CRASH_HANG, a hang the watchdog ends. The layout check fails any other image that
  * has this function. */
 _Static_assert((PMR171_CRASH_AT) >= PMR171_HB_STAGE_BUS && (PMR171_CRASH_AT) <= PMR171_HB_STAGE_STORE, "a stage before the main loop");
+static const char crash_mark[] __attribute__((used)) = "PMR171 CRASH TEST IMAGE";   /* tools/make-update.py refuses a file with it */
 void __attribute__((noinline, used)) Pmr171Crash_TestImage(uint32_t stage)
 {
+    __asm__ volatile ("" : : "r"(crash_mark));
     if (stage != (PMR171_CRASH_AT))
     {
         return;
@@ -336,6 +388,10 @@ void Pmr171Hb_Loop(void)
 {
     HB_WORDS[2] = HB_WORDS[2] + 1u;
     HB_WORDS[3] = HAL_GetTick();
+    if (loop_seen == 0)
+    {
+        Pmr171Fault_BoardSet(pmr171_rfpath_model);   /* the settings are read: a rescue knows whose TX lines to hold */
+    }
     Pmr171Fault_LoopRan(HB_WORDS[3]);
     stall_mark();
     Pmr171Fault_WdgKick();

@@ -11,6 +11,12 @@
 
 /* Row 0-6 of the rescue screen. fault_pc: where the last fault was, 0 when no fault was recorded. */
 const char *fwr_row(unsigned row, uint32_t fault_pc, char buf[FWR_COLS + 1u]);
+/* How long the rescue still waits, in seconds, before it starts the radio by itself: quiet_ms since the last client's
+ * frame, 5 minutes in the first rescue, 5 more in each one after it, an hour at most; 0: now. */
+#define FWR_WAIT_MS 300000u
+uint32_t fwr_left_s(uint8_t openings, uint32_t quiet_ms);
+/* Row 4: "NORMAL START IN 4:59" */
+const char *fwr_count(uint32_t left_s, char buf[FWR_COLS + 1u]);
 /* The supply in mV from a 12-bit count on PA6: 2.5 V reference, 21:1 divider (firmware/meters, VOLTMETER
  * at its default). 0 for no reading, which refuses an update as a low battery does. */
 uint16_t fwr_supply_mv(uint32_t count);
