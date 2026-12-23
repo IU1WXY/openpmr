@@ -183,8 +183,7 @@
     loading = false;
     try { words = J.wordList(window.OprotoJs8Words); } catch (e) { return; }   // no list in the file
     for (const m of msgs.list.slice().reverse()) {   // oldest first: the latest status decides
-      if (!m.parts) continue;
-      wholeText(m);
+      if (m.parts) wholeText(m);   // one whose frames didn't come still counts below, with the radio's text
       const l = level(m.text);
       if (l && heard[m.from]) heard[m.from].status = l;
     }

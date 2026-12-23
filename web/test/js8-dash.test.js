@@ -232,6 +232,10 @@ const wordsPage = () => {
   p.window.pmrViews.connected(s);
   const say = (k, f) => on[k].forEach(h => h(f));
   p.hear = slot => { say('js8list', { slot, sub: 0, flags: O.FT8_LAST, lines: [FRAME] }); say('js8msg', msg({ sub: 0, slot, hz: 1000, text: 'GOOD EVENING FROM ?' })); };
+  p.hearText = (slot, frame, text) => {   // frame null: its JS8_LIST was lost
+    if (frame) say('js8list', { slot, sub: 0, flags: O.FT8_LAST, lines: [Object.assign({}, FRAME, { text: frame })] });
+    say('js8msg', msg({ sub: 0, slot, hz: 1000, text }));
+  };
   p.open = v => { p.document.body.dataset.view = v; say('js8ctl', { mode: 1, offset_ms: 0 }); };   // it ticks, as the page does 4 times a second
   p.texts = () => items(p, 'js8-traffic').map(txt);
   p.scripts = p.document.head.children;
@@ -249,6 +253,17 @@ test('the word list loads when the JS8 page first opens; messages already there 
   assert.deepEqual(p.texts(), ['GOOD EVENING FROM NEWFOUNDLAND']);
   p.hear(11);
   assert.deepEqual(p.texts(), ['GOOD EVENING FROM NEWFOUNDLAND', 'GOOD EVENING FROM NEWFOUNDLAND']);
+});
+test('the word list loading never puts an older SITREP\'s status over a newer one\'s', () => {
+  const p = wordsPage(), status = () => { const st = heardRows(p)[0].children[4]; return [st.children[0].className, st.children[1]]; };
+  p.open('digital/ft8');
+  p.hearText(10, 'zHTJKXPQApZF', '#SITREP S:GREEN');
+  assert.deepEqual(status(), ['js8-dot green', 'green']);
+  p.hearText(20, null, '#SITREP S:RED');
+  assert.deepEqual(status(), ['js8-dot red', 'red']);
+  p.open('digital/js8'); p.window.OprotoJs8Words = WORDS; p.scripts[0].onload();
+  assert.deepEqual(p.texts(), ['#SITREP S:GREEN', '#SITREP S:RED']);
+  assert.deepEqual(status(), ['js8-dot red', 'red'], 'the newer one had no frames here, and still decides');
 });
 test('a word list that fails to load leaves the page as it was, and the next opening tries again', () => {
   const p = wordsPage();
