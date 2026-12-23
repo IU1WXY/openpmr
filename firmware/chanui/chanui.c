@@ -621,11 +621,12 @@ static void name_of(uint16_t idx, char out[CHAN_NAME_LEN + 1])
 
 /* chan-fix: the keys' hint after the text, only when it fits whole */
 #define CUI_HINT_SCAN "L:down R:up"
-#define CUI_HINT_CHAN "A/B: VFO  MENU: menu"
+#define CUI_HINT_CHAN "MENU: menu"   /* A/B is on the key line (chanui_bar) */
+#define CUI_HINT_MAX  32u   /* fix-359: the whole characters of the 16 px font (9.625 px) on the 320 px line, from x 4 */
 static void hint(char *t, size_t n, const char *sep, const char *h)
 {
     const size_t l = strlen(t);
-    if (l + strlen(sep) + strlen(h) <= CHANUI_LINE) snprintf(t + l, n - l, "%s%s", sep, h);
+    if (l + strlen(sep) + strlen(h) <= CUI_HINT_MAX) snprintf(t + l, n - l, "%s%s", sep, h);
 }
 
 uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE + 1], int *cursor)
@@ -788,9 +789,9 @@ uint16_t chanui_gone(struct chanui *u)
 const char *const *chanui_bar(const struct chanui *u, unsigned *n)
 {
     static const char *const scan[] = { "◀", "down", "▶", "up", "any other", "stop" };
-    static const char *const chan[] = { "knob", "ch", "◀▶", "save; hold scan", "A/B", "VFO" };   /* MENU is on the channel's own line; four don't fit */
+    static const char *const chan[] = { "knob", "ch", "◀▶", "save/hold scan", "A/B", "VFO" };   /* MENU is on the channel's own line; 32 bytes fit in 3 or 4 pairs */
     static const char *const pick[] = { "knob", "ch", "MENU", "save here", "◀", "back", "A/B", "VFO" };
-    static const char *const name[] = { "knob", "letter", "◀▶", "move", "MENU", "save", "A/B", "VFO" };
+    static const char *const name[] = { "knob", "pick", "◀▶", "move", "MENU", "save", "A/B", "VFO" };
     static const char *const menu[] = { "knob", "row", "MENU", "change", "◀", "back", "A/B", "VFO" };
     static const char *const edit[] = { "knob", "value", "MENU", "done", "A/B", "VFO" };
     static const char *const ask[] = { "MENU", "yes", "◀", "no", "A/B", "VFO" };

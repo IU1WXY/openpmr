@@ -590,6 +590,7 @@ static void open_list(uk_state_t *s, uk_out_t *o)
         if (s->hz_now >= uk_bands[s->band[i]].lo && s->hz_now <= uk_bands[s->band[i]].hi)
             s->row = (uint8_t)i;
     s->panel = UK_P_BAND;
+    s->band_tip = s->band_tip ? 2 : 1;
 }
 
 /* The mockup's popKey for the list: 1 when the key was the list's. */
@@ -838,6 +839,7 @@ uk_out_t uk_double(uk_state_t *s, unsigned key, int arg)
 static const uk_pair_t bar_main[] = {{"MENU", "hold: keys"}, {"knob", "tune"}, {"press", "step"}, {"BAND", "bands"}};
 static const uk_pair_t bar_bw[] = {{"knob", "width"}, {"BW", "close"}};
 static const uk_pair_t bar_list[] = {{"knob", "row"}, {"press", "edit"}, {"hold", "back"}};   /* menus-fix */
+static const uk_pair_t bar_band_tip[] = {{"knob", "row"}, {"press", "go"}, {"hold BAND", "channels"}};   /* fix-359: the first Band list; 32 bytes fit */
 static const uk_pair_t bar_edit[] = {{"knob", "value"}, {"press", "done"}, {"hold", "back"}};
 static const uk_pair_t bar_keydir[] = {{"knob", "move"}, {"MENU", "close"}};
 /* menus-fix: MENU held, a row per key, short ; held (docs/manual/03-keys-and-screens.md) */
@@ -863,6 +865,7 @@ size_t uk_bar(const uk_state_t *s, const uk_pair_t **out)
     if (s->panel == UK_P_MODES) { *out = bar_modes; return sizeof bar_modes / sizeof bar_modes[0]; }
     if (s->panel == UK_P_KEYDIR) { *out = bar_keydir; return sizeof bar_keydir / sizeof bar_keydir[0]; }
     if (s->panel != UK_P_NONE && s->edit) { *out = bar_edit; return sizeof bar_edit / sizeof bar_edit[0]; }
+    if (s->panel == UK_P_BAND && s->band_tip == 1) { *out = bar_band_tip; return sizeof bar_band_tip / sizeof bar_band_tip[0]; }
     if (s->panel != UK_P_NONE) { *out = bar_list; return sizeof bar_list / sizeof bar_list[0]; }
     if (s->entry_on) { *out = bar_entry; return sizeof bar_entry / sizeof bar_entry[0]; }
     *out = bar_main;

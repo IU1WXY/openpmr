@@ -300,6 +300,7 @@ typedef struct {
     uint8_t bw_open;                /* bw-cycle part 2: BW opened the width, the knob turns it */
     uint32_t bw_ms;                 /* its time left with no turn */
     uint8_t edit;                   /* menus-fix: the panel's row entered: the knob steps its value, a press leaves it */
+    uint8_t band_tip;               /* fix-359: the Band list's key line names channel mode: 0 not yet, 1 now, 2 done since power-on */
     uint8_t back, back_row;         /* menus-fix: the page a panel's hold goes back to (UK_P_MODES, else the main screen) and its row */
 } uk_state_t;
 

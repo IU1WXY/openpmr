@@ -147,7 +147,7 @@ static void t_mode(void)
     CHECK(chanui_owns_keys(&u));
     CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_SCAN && strcmp(line, "SCAN band down L:down R:up") == 0 && !lab[0]);
     chanui_scan_hz(&u, 14074000u);                  /* labels-over: the scan's frequency after its direction */
-    CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_SCAN && strcmp(line, "SCAN band down 14.074.000 L:down R:up") == 0);
+    CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_SCAN && strcmp(line, "SCAN band down 14.074.000") == 0);   /* fix-359: 32 characters fit, so no hint; the key line names the arrows */
     chanui_scan_state(&u, false, SCAN_STOP_KEY, SCAN_NO_MEM);
     CHECK(u.scan_hz == 0 && strcmp((chanui_text(&u, lab, line, &cur), line), "Scan stopped: key") == 0);
 }
@@ -428,7 +428,7 @@ static void t_scanrange(void)
     CHECK(strcmp(line, "SCAN chans down L:down R:up") == 0);
     chanui_scan_hz(&u, 7074000u);
     chanui_text(&u, lab, line, &cur);
-    CHECK(strcmp(line, "SCAN chans down 7.074.000 L:down R:up") == 0);
+    CHECK(strcmp(line, "SCAN chans down 7.074.000") == 0);
     chanui_scan_state(&u, false, SCAN_STOP_KEY, SCAN_NO_MEM);
     chanui_set_scan(&u, 1, 901, 7);                 /* two channels, either order */
     const struct chanui_range *g = chanui_scan_ctx(&u);
@@ -760,13 +760,13 @@ static void t_stepmark(void)   /* chan-step-mark: the programmer row marks a sto
     chanui_power_steps(false);
 }
 
-/* menus: the key line in a state: a word it must hold, and its bytes inside mainview's fit (mv_keys_gap: 8 px each on the radio's font, 4 px gaps, 320 px) */
+/* menus: the key line in a state: a word it must hold, and its bytes inside mainview's fit (mv_keys_gap: 9 px each on the radio's font, 4 px gaps, 320 px) */
 static void t_bar(const struct chanui *u, const char *has)
 {
     unsigned n = 0, w = 4, hit = 0;
     const char *const *b = chanui_bar(u, &n);
     CHECK(b != NULL && n >= 2 && n <= 4);
-    for (unsigned i = 0; b != NULL && i < 2 * n; i++) { w += 8u * (unsigned)strlen(b[i]) + 4u; hit |= strcmp(b[i], has) == 0; }
+    for (unsigned i = 0; b != NULL && i < 2 * n; i++) { w += 9u * (unsigned)strlen(b[i]) + 4u; hit |= strcmp(b[i], has) == 0; }
     CHECK(hit && w - 4u <= 320u);
 }
 
@@ -793,7 +793,7 @@ static void t_chanfix(void)
         default: break;
         }
         CHECK(u.state == to[i] && !u.list);
-        t_bar(&u, i == 0 ? "◀▶" : i == 1 ? "save here" : i == 2 ? "letter" : i == 3 ? "change" : i == 4 ? "done" : "yes");
+        t_bar(&u, i == 0 ? "◀▶" : i == 1 ? "save here" : i == 2 ? "pick" : i == 3 ? "change" : i == 4 ? "done" : "yes");
         CHECK(strcmp(chanui_bar(&u, &nb)[nb * 2 - 2], "A/B") == 0 && strcmp(chanui_bar(&u, &nb)[nb * 2 - 1], "VFO") == 0);   /* the way out, in every state */
         CHECK(chanui_key(&u, CUI_K_AB) == CUI_A_LEAVE && u.state == CUI_VFO && !chanui_owns_keys(&u));
         CHECK(chanui_in_use(5) && stores == 0);   /* nothing stored or cleared on the way out */
@@ -816,12 +816,12 @@ static void t_chanfix(void)
     CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.state == CUI_LIST && chanui_in_use(at) && chan_get(at)->rx_hz == 145500000);
     CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_ENTER && u.state == CUI_CHAN && u.cur == at);   /* go to it */
     chanui_text(&u, lab, line, &cur);
-    CHECK(strcmp(lab, "CH001") == 0 && strncmp(line, "CH001 ", 6) == 0 && strstr(line, "A/B: VFO  MENU: menu"));
+    CHECK(strcmp(lab, "CH001") == 0 && strncmp(line, "CH001 ", 6) == 0 && strstr(line, "  MENU: menu") && strlen(line) <= 32);
     u.cur = 5;
     chanui_text(&u, lab, line, &cur);
-    CHECK(strcmp(line, "CH006 SIMPLEX  A/B: VFO  MENU: menu") == 0);
+    CHECK(strcmp(line, "CH006 SIMPLEX  MENU: menu") == 0);   /* fix-359: whole on the screen; A/B is on the key line */
     CHECK(chanui_key(&u, CUI_K_RIGHT) == CUI_A_DRAW && u.state == CUI_PICK);
-    CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_PICK && strcmp(line, "Store in CH006? SIMPLEX  MENU: yes") == 0);
+    CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_PICK && strcmp(line, "Store in CH006? SIMPLEX") == 0);   /* 34 with the hint: the key line has "MENU save here" */
     u.state = CUI_CHAN;
     u.cur = 9;                                        /* a long line: the hint is left out whole, never cut */
     chanui_scan_state(&u, false, SCAN_STOP_SIGNAL, SCAN_NO_MEM);

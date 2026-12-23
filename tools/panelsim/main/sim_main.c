@@ -224,7 +224,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "chanhint", "chansave", "chanscan", "chanout", "txoffnote", "mutenote", "bothnote" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "chanhint", "chansave", "chanscan", "chanout", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -966,6 +966,17 @@ static void ui_scene(const char* s)
         if (Pmr171UiApps_Up() || !Pmr171UiKeys_Covers() || n != 2 || strcmp(k[1].key, "MENU") || strcmp(k[1].what, "close"))
         { fprintf(stderr, "menudir: MENU held: the key directory is not up\n"); host_exit(2); }
     }
+    else if (!strcmp(s, "bandtip"))
+    {   /* fix-359: the first Band list since power-on names the way into channel mode on its key line */
+        steps(50);
+        Pmr171UiKeys_Event(false, KEY_BAND);
+        steps(200);
+        size_t n = 0;
+        const mv_key_t* k = Pmr171UiKeys_Bar(&n);
+        const unsigned cw = Pmr171Font_Width("0000000000000000", P171_FONT_14B) / 16 + 1;
+        if (n != 3 || strcmp(k[2].key, "hold BAND") || !Pmr171MainView_KeyBarOn() || mv_keys_gap(k, n, cw, Pmr171MainView_Layout()->pad, 320u) == 0)
+        { fprintf(stderr, "bandtip: hold BAND is not on the key line\n"); host_exit(2); }
+    }
     else if (!strncmp(s, "chan", 4))
     {   /* menus: channel mode's line and key line, from the real chanui over three made-up channels (stubs.c) */
         extern void sim_chan_key(uint8_t code, int is_long);
@@ -982,9 +993,12 @@ static void ui_scene(const char* s)
         steps(2000);   /* past a whole scope frame: the channel line is drawn with one */
         size_t n = 0;
         const mv_key_t* k = Pmr171UiKeys_Bar(&n);
-        const char* want = !strcmp(s, "chansave") ? "save here" : !strcmp(s, "chanscan") ? "up" : "save; hold scan";
+        const char* want = !strcmp(s, "chansave") ? "save here" : !strcmp(s, "chanscan") ? "up" : "save/hold scan";
         if (Pmr171UiKeys_Message() != NULL || Pmr171UiKeys_Notice() != NULL) { fprintf(stderr, "%s: a note lies over the channel line\n", s); host_exit(2); }
         if (n < 3 || strcmp(k[1].what, want) || !Pmr171MainView_KeyBarOn()) { fprintf(stderr, "%s: the key line is not channel mode's\n", s); host_exit(2); }
+        const unsigned cw = Pmr171Font_Width("0000000000000000", P171_FONT_14B) / 16 + 1;   /* as keybar_draw: every pair shows, A/B VFO last on a channel */
+        if (mv_keys_gap(k, n, cw, Pmr171MainView_Layout()->pad, 320u) == 0 || (strcmp(s, "chanscan") && strcmp(k[n - 1].what, "VFO")))
+        { fprintf(stderr, "%s: a pair of the key line is cut, or A/B VFO is missing\n", s); host_exit(2); }
         if (!strcmp(s, "chanout"))
         {   /* A/B: the VFO, and the main screen's key line again */
             sim_chan_key(KEY_AB, false);

@@ -435,7 +435,16 @@ static void test_step_bar_sleep(void)
     uk_press(&s, UK_NUM, 0, 1);
     CHECK(uk_bar(&s, &p) == 4 && strcmp(p[0].key, "0-9") == 0);
     uk_press(&s, UK_BAND, 0, 0);
-    CHECK(uk_bar(&s, &p) == 3 && strcmp(p[2].what, "back") == 0);   /* menus-fix */
+    CHECK(uk_bar(&s, &p) == 3 && strcmp(p[2].key, "hold BAND") == 0 && strcmp(p[2].what, "channels") == 0);   /* fix-359: the first Band list says the way into channel mode */
+    unsigned w = 4;                          /* and fits: mv_keys_gap at 9 px a byte */
+    for (unsigned i = 0; i < 3; i++) w += 9u * (unsigned)(strlen(p[i].key) + strlen(p[i].what)) + 8u;
+    CHECK(w - 4u <= 320u);
+    uk_press(&s, UK_TURN, 0, 1);
+    CHECK(uk_bar(&s, &p) == 3 && strcmp(p[2].what, "channels") == 0);   /* while that list is up */
+    uk_press(&s, UK_BAND, 0, 0);
+    CHECK(s.panel == UK_P_NONE && uk_bar(&s, &p) == 4);
+    uk_press(&s, UK_BAND, 0, 0);
+    CHECK(uk_bar(&s, &p) == 3 && strcmp(p[2].what, "back") == 0);   /* menus-fix; the note only once */
     CHECK(uk_bar_on(&s));
     uk_tick(&s, 4999);
     CHECK(uk_bar_on(&s));
