@@ -124,6 +124,32 @@ static void fresh(int s, bool on, bool tx)
     asks = keyups = 0;
 }
 
+/* a send that any panel key ends (FT8, JS8, Olivia, APRS, a KEYER clip: Pmr171Keys_Physical, seen a debounce before the PTT
+ * key's press), with a switch to receive of sw ms, no key scan in it: the PTT key's press is still that send's stop */
+#include "keys.h"
+static uint32_t km_phys;
+uint32_t Pmr171Keys_Physical(void);
+#include PHYS
+static void key_ends_send(int s, uint32_t sw)
+{
+    fresh(s, true, true);
+    uint32_t last = now_ms - 10;
+    for (int k = 0; k < 80; k++, now_ms += 10) {
+        const bool down = k < 60;
+        km_phys = down ? 1ul << KEY_PTT : 0u;
+        Pmr171PttPin_Panel(down, (uint16_t)(now_ms - last));
+        last = now_ms;
+        if (send[s] && (Pmr171PttStop_Taken() || Pmr171Keys_Physical() != 0u)) { send[s] = false; RadioManagement_Request_TxOff(); now_ms += sw; }
+        gate();
+        if (ts.ptt_req) { ts.ptt_req = false; keyups++; ts.txrx_mode = TRX_MODE_TX; }
+        Pmr171PttStop_Tick(now_ms);
+    }
+    CHECK(!send[s] && asks == 0 && keyups == 0 && ts.txrx_mode == TRX_MODE_RX, "panel, %s, %u ms to receive: the press that ended it keys nothing (asks %d, key-ups %d)", name[s], (unsigned)sw, asks, keyups);
+    km_phys = 1ul << KEY_BAND;
+    CHECK(Pmr171Keys_Physical() != 0u, "another panel key still ends it");
+    km_phys = 0;
+}
+
 int main(void)
 {
     for (int i = 0; i < 9; i++) stub_gpio[i].IDR = 0xFFFFu;
@@ -206,6 +232,7 @@ int main(void)
             CHECK(asks == 1 && keyups == 1 && held() && ts.txrx_mode == TRX_MODE_TX, "panel, %s %d: pressed again, it keys", name[s], st);
         }
     }
+    for (int s = 0; s < 8; s++) for (uint32_t sw = 0; sw < 290; sw += 35) key_ends_send(s, sw);
     /* both held after a stop: letting one go isn't letting go */
     fresh(1, true, true); panel = true; pass(40); line(true); pass(20); panel = false; pass(500);
     CHECK(asks == 0 && Pmr171PttStop_Taken(), "panel up, mic still down: still the stopping press");
