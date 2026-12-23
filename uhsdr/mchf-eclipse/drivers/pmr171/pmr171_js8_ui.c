@@ -44,7 +44,7 @@ static const um_pair_t bar_to[] = { { "knob", "pick" }, { "press", "write" }, { 
 static const um_pair_t bar_edit[] = { { "press", "send" }, { "MENU", "reply" }, { "hold MENU", "back" } };
 static const um_pair_t bar_own[] = { { "press", "send" }, { "hold MENU", "back" } };   /* CQ and HB: nothing to type */
 static const um_pair_t bar_ready[] = { { "press", "send" }, { "MENU", "write" }, { "hold MENU", "back" } };
-static const um_pair_t bar_hz[] = { { "knob", "10 Hz" }, { "◀▶", "50 Hz" }, { "MENU", "auto" }, { "press", "back" } };
+static const um_pair_t bar_hz[] = { { "knob", "10 Hz" }, { "◀▶", "50" }, { "MENU", "auto" }, { "press", "back" } };
 #define BAR_OWN 5u                 /* after js8_compose.h's states */
 extern t9_t pmr171_t9_entry;       /* pmr171_acall_glue.c: the one keypad entry */
 static struct js8c wr;             /* the message being written */

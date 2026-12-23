@@ -251,7 +251,7 @@ static void test_three(void)
     /* the offset: clear of 1500 and 1800, shown, set, sent */
     CHECK(SEEN("A/B|") && SEEN("1560 Hz"), "the offset: '%s'", drawn);
     CHECK(press(UK_AB, false, 0) && SEEN("Audio offset") && SEEN("Nobody heard there") && SEEN("goes out at 1560 Hz"), "A/B: '%s'", drawn);
-    CHECK(!strcmp(bar_text(), "knob 10 Hz, ◀▶ 50 Hz, MENU auto, press back"), "'%s'", bar_text());
+    CHECK(!strcmp(bar_text(), "knob 10 Hz, ◀▶ 50, MENU auto, press back"), "'%s'", bar_text());
     (void)press(UK_TURN, false, -2);
     CHECK(SEEN("1540 Hz") && SEEN("Q2DEF was heard there"), "the knob: '%s'", drawn);
     (void)press(UK_LR, false, 1);
