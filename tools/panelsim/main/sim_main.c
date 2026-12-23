@@ -1039,7 +1039,7 @@ static void ui_scene(const char* s)
                 if (pick ? m != NULL : m == NULL || strcmp(m, "stays on 7.074.000") != 0) mode_fail(s, pick ? "the note came twice" : "no note that the dial stays");
             }
         }
-        steps(1500);   /* past a whole scope frame: the note is drawn with one */
+        for (int i = 0; i < 10; i++) { Pmr171UiKeys_Stays(df.tune_new); steps(200); }   /* checked above; kept up past its 5 s for the image: it is drawn with a whole scope frame */
     }
     else if (!strcmp(s, "chanclear"))
     {   /* fix-359-2: Clear's question on the longest channel number: whole on the screen, and only MENU and LEFT answer it */
