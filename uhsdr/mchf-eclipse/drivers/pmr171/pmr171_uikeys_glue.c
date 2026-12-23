@@ -587,6 +587,8 @@ static void panel_load(void)
         else if (r->src == UK_SRC_PWR)   /* pa-panel: the step in use (0, not in steps, shows as 1) */
         {
             st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
+            const char *low = Pmr171Tuner_LowPowerNote();   /* tuner-floor: a saved step under the tuner's */
+            if (low != NULL) st.msg = low;
         }
         else if (r->src == UK_SRC_RXO)   /* dead-keys: the RIT or XIT offset */
         {
@@ -619,8 +621,12 @@ static bool panel_set(unsigned i)
         spec_set(r->ctl, st.val[st.panel][i]);
     else if (r->src == UK_SRC_PWR)
     {   /* pa-panel: the link's STATE_SET setter, then what the radio took */
-        (void)RadioManagement_SetPowerStep((uint8_t)st.val[st.panel][i]);
+        const uint8_t ask = (uint8_t)st.val[st.panel][i];
+        (void)RadioManagement_SetPowerStep(ask);
         st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
+        const char *low = Pmr171Tuner_LowPowerNote();   /* tuner-floor */
+        if (low != NULL) st.msg = low;
+        else if (ask < RadioManagement_PowerStepSet()) st.msg = "The tuner's lowest power here";
     }
     else if (r->src == UK_SRC_RXO)
     {   /* dead-keys: the offset, to 20 Hz; RIT heard at once, XIT at the next key-up (every TX check sees it) */

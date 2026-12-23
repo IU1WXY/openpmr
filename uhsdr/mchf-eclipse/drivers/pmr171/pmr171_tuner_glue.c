@@ -46,6 +46,7 @@
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_expander_glue.h"
+#include "pmr171_eepromcal_glue.h" // tuner-floor: power in watts
 #include "pmr171_swrsweep_glue.h"
 #include "pmr171_tuner_glue.h"
 #include "pmr171_uikeys_glue.h"
@@ -524,6 +525,22 @@ static void end_tune(void)
 }
 
 static const char *save_record(void);
+
+/* tuner-floor: 1 (no floor, as before) until the Low power row has a store id: with no row nobody could lift it */
+uint8_t pmr171_low_power = 1;
+
+uint8_t Pmr171Tuner_PowerFloor(void)
+{
+    return pmr171_low_power ? 0u : tun_floor_step(tn.lay, RadioManagement_GetTXDialFrequency());
+}
+
+const char *Pmr171Tuner_LowPowerNote(void)
+{
+    const uint32_t hz = RadioManagement_GetTXDialFrequency();
+    if (pmr171_pwr_w != 0u && Pmr171EepromCal_PwrWNote(hz) == NULL)   /* power in watts: the step isn't the power */
+        return NULL;
+    return tun_floor_note(tun_floor_step(tn.lay, hz), RadioManagement_PowerStep());
+}
 
 /* tune-power: the level of the band's tune step (tun_tune_step); not in steps (UHSDR's levels) or no data, the lowest. */
 static uint8_t level_for(uint32_t hz)

@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include "txprotect.h"
 #include "eepromcal.h"
+#include "tuner.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -50,6 +51,9 @@ static uint8_t Pmr171EepromCal_StepInEffect(uint8_t st, int fm) { return eepromc
 static bool RadioManagement_SetBandPowerFactor(const BandInfo *b, int32_t p) { (void)b; (void)p; return false; }
 static bool RadioManagement_UsesTxSidetone(void) { return false; }
 static void Codec_TxSidetoneSetgain(uint8_t m) { (void)m; }
+
+static uint8_t tun_floor;   /* tuner-floor: the tuner glue's Pmr171Tuner_PowerFloor, 0 none */
+static uint8_t Pmr171Tuner_PowerFloor(void) { return tun_floor; }
 
 uint8_t RadioManagement_PowerStepSet(void);
 bool RadioManagement_SetPowerStep(uint8_t step);
@@ -98,6 +102,18 @@ int main(void)
     board(1, DEMOD_USB);
     CHECK(RadioManagement_PowerIsHigh());                 /* a 25-top board shows H at 25 */
     CHECK(RadioManagement_SetPowerStep(24) && !RadioManagement_PowerIsHigh());
+    /* tuner-floor: the setter (the PA panel, the links, CAT) stops at the tuner's lowest step; a recall under it stands */
+    board(2, DEMOD_USB);
+    CHECK(RadioManagement_SetPowerStep(20));
+    tun_floor = 14;
+    CHECK(RadioManagement_SetPowerStep(3) && RadioManagement_PowerStepSet() == 14 && pmr171_step_now == 14);
+    CHECK(RadioManagement_SetPowerStep(15) && RadioManagement_PowerStepSet() == 15);
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 5u));   /* a channel's or a saved 5 */
+    CHECK(RadioManagement_PowerStepSet() == 5 && pmr171_step_now == 5);
+    CHECK(RadioManagement_SetPowerStep(4) && RadioManagement_PowerStepSet() == 5);    /* less asked: never raised to 14 */
+    CHECK(RadioManagement_SetPowerStep(8) && RadioManagement_PowerStepSet() == 8);
+    tun_floor = 0;                                        /* Low power on, or a band not measured */
+    CHECK(RadioManagement_SetPowerStep(3) && RadioManagement_PowerStepSet() == 3);
     model = 0;                                            /* an own-risk radio saved as model 0: 25 */
     board(2, DEMOD_USB);
     CHECK(RadioManagement_SetPowerStep(30) && RadioManagement_PowerStepSet() == 25 && RadioManagement_PowerIsHigh());

@@ -257,6 +257,15 @@ void         tun_init(tun_t *t, const tun_layout_t *lay, const tun_cfg_t *c, con
 uint8_t      tun_band(uint32_t hz);                 /* TUN_NO_BAND outside the bands */
 uint8_t      tun_tune_step(const tun_layout_t *lay, uint32_t hz);   /* tune-power: the tune's power step, 1 without data */
 _Bool        tun_tune_step_known(const tun_layout_t *lay, uint32_t hz);   /* fix-133-tune: a measured step for hz's band */
+/* tuner-floor: the lowest power step the tuner can work with at hz: tune_step, the one table (a band's reading goes
+ * there); 0 not measured, no floor. */
+uint8_t      tun_floor_step(const tun_layout_t *lay, uint32_t hz);
+/* The step a request for ask gives over floor (0 none) and up to top (0 none), with set in use. A request under the
+ * floor gets the floor, but never more than the higher of ask and set: a step already under the floor (saved, or from
+ * another band) is never raised by asking for less. */
+uint8_t      tun_floor_hold(uint8_t floor, uint8_t top, uint8_t set, uint8_t ask);
+/* What a step under the floor costs, for the screen; NULL at the floor or over it, or with no floor. */
+const char  *tun_floor_note(uint8_t floor, uint8_t step);
 tun_result_t tun_start(tun_t *t, uint32_t hz);      /* TUN_RES_NONE: started */
 tun_result_t tun_start_check(tun_t *t, uint32_t hz);   /* fix-133-3: tun_start's refusals, nothing started or moved
                                                           (only tun_t.refused set): TUN_RES_NONE, it would start */

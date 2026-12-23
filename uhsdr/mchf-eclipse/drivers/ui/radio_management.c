@@ -20,6 +20,7 @@
 #include "radio_management.h"
 #ifdef PMR171_BOARD
 #include "txprotect.h"
+#include "tuner.h"   // tuner-floor: tun_floor_hold
 #include "pmr171_tuner_glue.h"
 #include "pmr171_swrsweep_glue.h"
 #endif
@@ -388,7 +389,7 @@ bool RadioManagement_SetPowerStep(uint8_t step)
         return false;
     }
     const uint8_t top = RadioManagement_PowerStepTop();   /* steps-30-fix (L3): 25 where 26-30 add no drive */
-    const uint8_t st = step < 1u ? 1u : step > top ? top : step;
+    const uint8_t st = tun_floor_hold(Pmr171Tuner_PowerFloor(), top, RadioManagement_PowerStepSet(), step);   /* tuner-floor */
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - st));
     return true;
 #else

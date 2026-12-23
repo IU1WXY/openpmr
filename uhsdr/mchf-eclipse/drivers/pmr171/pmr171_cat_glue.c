@@ -693,8 +693,8 @@ static void glue_set_level(uint8_t cmd, int32_t v)
         /* power-steps: the stock's step for the range (cat_power_step); tx-review-5 finding 5: in steps by
          * the levels table, never a UHSDR level there (a step 0 is held to step 1 by SetPowerLevel) */
         if (RadioManagement_PowerLevels() != &mchf_power_levelsInfo)
-            RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS
-                - cat_power_step(pmr171_pwr_range, (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v))));
+            (void)RadioManagement_SetPowerStep(cat_power_step(pmr171_pwr_range,   /* tuner-floor: the link's and the panel's setter */
+                (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v)));
         else
         RadioManagement_SetPowerLevel(ts.band, percent_to_level(cat_power_percent(
             pmr171_pwr_range, cat_power_scale(pmr171_pwr_range, (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v)))));

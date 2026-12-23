@@ -188,6 +188,20 @@ static void test_tune_power(void)
         CHECK(tun_tune_step(L, want[i].hz) == want[i].step, "tune step at %u Hz: %u, want %u",
               (unsigned)want[i].hz, tun_tune_step(L, want[i].hz), want[i].step);
     CHECK(tun_tune_step(NULL, 7100000u) == 1u, "no tuner: the lowest step");
+    /* tuner-floor: the floor is the tune step where measured, none elsewhere */
+    for (size_t i = 0; i < sizeof want / sizeof want[0]; i++)
+        CHECK(tun_floor_step(L, want[i].hz) == (tun_tune_step_known(L, want[i].hz) ? want[i].step : 0u), "floor at %u Hz: %u",
+              (unsigned)want[i].hz, tun_floor_step(L, want[i].hz));
+    CHECK(tun_floor_step(L, 7100000u) == 14u && tun_floor_step(L, 24940000u) == 0u && tun_floor_step(NULL, 7100000u) == 0u,
+          "floor: 40 m 14, 12 m and no tuner none");
+    for (unsigned fl = 0; fl <= 30; fl++) for (unsigned set = 0; set <= 30; set++) for (unsigned ask = 0; ask <= 40; ask++) {
+        const unsigned got = tun_floor_hold((uint8_t)fl, 30, (uint8_t)set, (uint8_t)ask), a = ask < 1 ? 1 : ask > 30 ? 30 : ask;
+        const unsigned lim = set > a ? set : a;   /* never more than the higher of asked and set (set 0: not known) */
+        CHECK(got >= a && got <= 30 && (set == 0 || got <= lim) && (a < fl || got == a) && (set < fl || a >= fl || got == fl),
+              "hold: floor %u set %u ask %u gives %u", fl, set, ask, got);
+    }
+    CHECK(tun_floor_hold(0, 25, 10, 28) == 25 && tun_floor_hold(14, 25, 20, 28) == 25 && tun_floor_hold(0, 30, 20, 0) == 1, "hold: the top and step 1");
+    CHECK(tun_floor_note(14, 13) && !tun_floor_note(14, 14) && !tun_floor_note(0, 1) && !tun_floor_note(14, 0), "the note under the floor only");
 }
 
 static void setup(tun_t *t, pctx_t *pc, const tun_cfg_t *c)
