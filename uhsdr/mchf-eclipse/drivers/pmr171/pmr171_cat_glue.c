@@ -1199,7 +1199,7 @@ static void cat_tx_idle(void)
             continue;
         if (k == 0) {
             Ft817Cat_DropPtt();                 /* CatDriver_CatEnableTX(false) in cat_driver.c */
-            RadioManagement_Request_TxOff();
+            RadioManagement_Request_TxOffCmd();     /* a CAT TX-off, as below: VOX locked, or the PC's sound keys next */
         } else {
             glue_set_ptt(false);
         }
