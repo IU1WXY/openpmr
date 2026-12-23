@@ -184,7 +184,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   code). Expected: BAND sets bit 3 (PB2 low), MENU bit 10, MODE bit 15, BW bit 4, AF bit 8,
   RF bit 0, PA bit 1, the D-pad bits 6, 7, 17, 18, digit d bit 19 + d. Unknown, to name:
   bits 2, 5, 9, 11, 12, 14, 16 (PC8), 29, 30 (the encoder push is PG9, above; digits 0
-  and 1 read as bits 19 and 20, 30 Nov 2026). Power: hold 3 s and see whether PC8 goes low.
+  and 1 read as bits 19 and 20, 30 Nov 2026). Power: hold 3 s and see whether PC8 goes low. In V3.7.6 code 16's long press runs the power-off routine (stock-376-rows-15-20-44-56 § 1, static).
 - **Networking:** onboard Ethernet PHY + LwIP stack. Stock protocol: outbound TCP 8081
   (CAT control) and UDP 8000 (audio/IQ streaming).
 - **USB:** USB-C is data-only (CDC-ACM serial + USB Audio composite) — does not power the
@@ -346,8 +346,8 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   key and a settings-reset routine store 45 000 000, so the default is 45 MHz (two anchors
   for the unit and range, one for the default). The mode offset (`0x08032fd4`) comes from
   settings `+0x1f8`: 1, 2, 3, 4 give +6, -6, +12, -12 kHz, anything else 0; it is left out
-  for two modes (`0x0804552c`). What `+0x1f8` names is not traced (synth-match). The flag `0x24016f8c` (set from three bytes at `0x2400dd04`) skips both Si5351
-  steps; what sets those bytes is not traced.
+  for two modes (`0x0804552c`). `+0x1f8` is store id 174, the RX/TX frequency translation (stock-376-rows-15-20-44-56 § 2; V3.7.6 static, name inferred). The flag `0x24016f8c` (set from three bytes at `0x2400dd04`) skips both Si5351
+  steps; those bytes are the CAT 0x49 FHSS block's +0 (on), +8 and +0x14 (stock-376-rows-15-20-44-56 § 3); who writes +8 and +0x14 is not traced.
 - **Si5351 output rule** (`0x08045188`, CLK2): the R divider is /64 up to 500 kHz and /8
   up to 4 MHz; above 270 MHz the output is a third of the asked value and above 810 MHz a
   fifth (so the 4x IF of a 200 MHz setting is asked as 266.7 MHz, a third of 800 MHz; the synth job's 160 MHz was wrong). The PLL is reset when
