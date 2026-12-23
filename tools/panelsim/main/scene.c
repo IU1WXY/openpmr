@@ -136,7 +136,7 @@ const struct js8_station *Pmr171Js8_Station(uint32_t *msgs)
     static const struct { const char *c; int snr; const char *g; } heard[] = { { "Q1ABC", -9, "FN20" }, { "Q3GHI", -18, "EM12" }, { "Q2DEF", -12, "FN42" }, { "Q4JKL", -6, "" }, { "Q6PQR", -3, "JO62" } };
     memset(&jst, 0, sizeof jst);
     strcpy(jst.mycall, "Q9YOU");
-    for (int i = 0; i < 5; i++) { strcpy(jst.act[i].call, heard[i].c); strcpy(jst.act[i].grid, heard[i].g); jst.act[i].snr = (int8_t)heard[i].snr; jst.act[i].last_ms = i; }
+    for (int i = 0; i < 5; i++) { strcpy(jst.act[i].call, heard[i].c); strcpy(jst.act[i].grid, heard[i].g); jst.act[i].snr = (int8_t)heard[i].snr; jst.act[i].last_ms = i; jst.act[i].hz = (uint16_t)jmade[i == 0 ? 0 : i == 1 ? 2 : i == 2 ? 1 : i == 3 ? 3 : 5].hz; }
     jst.nact = 5;
     strcpy(jst.inbox[0].from, "Q7STU"); jst.inbox[0].cmd = -1; strcpy(jst.inbox[0].text, "QTH?");
     strcpy(jst.inbox[1].from, "Q2DEF"); jst.inbox[1].cmd = -1; strcpy(jst.inbox[1].text, "HOW COPY? 73");
@@ -166,6 +166,8 @@ static char sim_js8_text[128];
 static const char *sim_js8_why;
 static uint8_t sim_js8_frames;
 void Pmr171Js8_Me(char call[12], char grid[5]) { strcpy(call, "Q9YOU"); strcpy(grid, "FN84"); }
+void Pmr171Js8_InfoText(char *buf, size_t n) { if (n) buf[0] = 0; }
+int Pmr171Js8_SetInfo(const char *t) { (void)t; return 0; }
 const char *Pmr171Js8_From(int i, int8_t *snr) { (void)i; (void)snr; return NULL; }   /* each made frame has its callsign */
 const char *Pmr171Js8_PanelSend(uint8_t how, const char *text, uint16_t hz)
 {
