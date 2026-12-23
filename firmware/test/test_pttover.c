@@ -707,13 +707,15 @@ static void cw_taps(uint8_t keyer, int line, int tm, bool second, bool all)
     int n = 0, stuck = 0, nokey = 0, silent = 0, lost = 0, first_w = 0, first_at = -1;
     for (int at = 0; at < (second ? tm + 12 : 10); at++) for (int k = 0; k < (all || !second ? 40 : 4); k++, n++) {
         const int w = 1 + (all || !second ? k : (at * 7 + k * 10) % 40);
-        begin(M_CW, keyer); tx_ms = tm;
+        begin(M_CW, keyer);                  /* an over first: the break time CwGen_Init sets would end the first one after power-on */
+        ev(1, line, 1); ev(101, line, 0); prun(100, 1); while ((tx() || ts.ptt_req) && now_ms < 60000000) prun(1, 1);
+        prun(300, 1); tx_ms = tm;
         prun((uint32_t)(second ? 1 : 1 + at), 1);
         const int u = ups; energy = 0;
         if (second) { ev(1, line, 1); ev(3, line, 0); ev(4 + (uint32_t)at, line, 1); ev(4 + (uint32_t)(at + w), line, 0); }
         else { ev(1, line, 1); ev(1 + (uint32_t)w, line, 0); }
         const uint32_t t = now_ms;
-        prun(60, 1); while ((tx() || ts.ptt_req) && now_ms - t < 9000) prun(1, 1);
+        prun(60, 1); while ((tx() || ts.ptt_req) && now_ms - t < 2500) prun(1, 1);
         if (tx() || ts.ptt_req) { stuck++; if (first_at < 0) { first_at = at; first_w = w; } continue; }
         nokey += ups == u; silent += ups != u && energy <= 0;
         prun(300, 1); const int v = ups;
