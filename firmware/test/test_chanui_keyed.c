@@ -185,6 +185,7 @@ static void ptt_pass(void)
 {
 #define PMR171_BOARD 1
 #include CKG_REQ
+    (void)refused;   /* cat-ptt-refused: the end of the handler reads it (test_pttrefuse) */
 #undef PMR171_BOARD
 }
 
