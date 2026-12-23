@@ -3845,6 +3845,12 @@ static void UiDriver_ChangeToNextDemodMode(bool select_alternative_mode)
 	else
 	{
 		new_mode = RadioManagement_NextNormalDemodMode(new_mode);
+#ifdef PMR171_BOARD
+		if (new_mode == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI)
+		{
+			Pmr171ModeKey_DigiStart();   // the codec's own side, not the one left in ts.digi_lsb, and no pick
+		}
+#endif
 	}
 
 	// TODO: We call this always, since we may have switched sidebands or the digital mode
@@ -3883,7 +3889,10 @@ void UiDriver_SelectBandMemory(uint16_t vfo_sel, uint8_t new_band_index)
 #endif
 
 		bool isNewDigitalMode = ts.digital_mode != new_digital_mode && new_dmod_mode == DEMOD_DIGI;
-
+#ifdef PMR171_BOARD
+		// sb-rtty: the same codec on another band starts again: RTTY's side differs by band (LSB on HF, USB from 6 m)
+		isNewDigitalMode = isNewDigitalMode || (new_dmod_mode == DEMOD_DIGI && new_band_index != ts.band->band_mode);
+#endif
 
 		// we need to mute here since changing bands may cause audible click/pops
 		RadioManagement_MuteTemporarilyRxAudio();

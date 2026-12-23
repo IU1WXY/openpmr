@@ -620,6 +620,7 @@ static void scan_retune(uint16_t mem, uint8_t mode, uint32_t hz)
     if (sc_mem || mem != SCAN_NO_MEM) set_cat_mode(mode);   /* a channel's mode: a band scan's priority channel too */
     else set_mode_dig(sc_own.dmod, sc_own.cw_lsb, sc_own.digi_lsb, sc_own.digital);   /* #108: the band scan's own */
     df.tune_new = hz;                                /* again: the CW shift (#108) */
+    Pmr171ModeKey_NotPick();
 }
 
 static void scan_tick(void)
@@ -661,6 +662,7 @@ static void apply_named(void)
     const uint32_t hz = want.hz;
     const uint8_t mode = want.mode;
     in_recall = 1;
+    (void)Pmr171ModeKey_Now();   /* the user's own flip since the last look, noted before the channel's side */
     if (how == W_FULL && (ch >= CHAN_COUNT || !chanui_in_use(ch))) {
         const bool chan = cui.state != CUI_VFO;
         ch = chan ? chanui_gone(&cui) : CHANUI_ON_NONE;
@@ -706,6 +708,7 @@ static void apply_named(void)
     own_kept = 0;
     rem.have = rem.scan = 0;                        /* rem_apply puts them back after a set by the computer */
     in_recall = 0;
+    Pmr171ModeKey_NotPick();   /* the channel's side, or the VFO's back: not the user's pick */
     UiDriver_UpdateDisplayAfterParamChange();
     if (list_up && !chanui_in_list(&cui)) list_hide();   /* channel mode left (review-251b R11) */
     cui_dirty = 1;

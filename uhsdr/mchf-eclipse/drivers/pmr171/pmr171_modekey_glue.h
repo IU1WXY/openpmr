@@ -21,6 +21,8 @@ void Pmr171ModeKey_DecSide(unsigned was);
 uint16_t Pmr171ModeKey_SideAt(unsigned h, uint16_t dm, uint32_t hz);   /* sideband-auto-2: as BandDemod, for mode h taken before */
 uint32_t Pmr171ModeKey_SsbSide(uint32_t hz);   /* sideband-auto-2: UHSDR's auto LSB/USB, from uk_sb_rows */
 void Pmr171ModeKey_DigiFlip(void);   /* sb-rtty: the DIGI side toggled, noted as the pick */
+void Pmr171ModeKey_NotPick(void);    /* the side in use was set by a channel or a scan: no pick */
+int Pmr171ModeKey_Back(unsigned mode);   /* Set for the end of a tile's mode: LSB and USB are voice, never a flip */
 unsigned Pmr171ModeKey_Now(void);     /* the uk_mode heard, UK_MODES for one not in the list */
 int Pmr171ModeKey_Set(unsigned mode); /* 0: refused (sending or tuning, as UHSDR's own MODE); 1 set;
                                         2 set, a digital mode with no usual frequency here: tuned as it was */

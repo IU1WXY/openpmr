@@ -25,7 +25,7 @@ enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_
 #define FREQ_IQ_CONV_MODE_DEFAULT 4
 #define BAND_MODE_10 9
 #define VFO_MEM_MODE_VFO_B 0x80
-#define MAX_BANDS 2
+#define MAX_BANDS 3
 /* UHSDR's (ui_configuration.h, radio_management.h): its own LSB/USB auto-select, for the real one below */
 #define AUTO_LSB_USB_ON 1
 #define AUTO_LSB_USB_60M 2
@@ -35,16 +35,17 @@ enum { VFO_A = 0, VFO_B = 1 };
 enum { DigitalMode_None = 0, DigitalMode_RTTY = 1, DigitalMode_BPSK = 2 };
 enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
 typedef struct { uint8_t band_mode; } BandInfo;
-static const BandInfo bands[2] = { { 0 }, { 1 } };
+static const BandInfo bands[3] = { { 0 }, { 1 }, { 2 } };   /* below 10 MHz, to 30 MHz, 6 m and up */
 static struct { uint8_t dmod_mode, digi_lsb, digital_mode, tune, txrx_mode, lsb_usb_auto_select, iq_freq_mode, vfo_mem_mode;
                 uint16_t demod_mode_disable; uint8_t cat_band_index; uint32_t flags1, flags2; bool cw_lsb; const BandInfo *band; } ts;
 static struct { uint32_t tune_new, tune_old; } df;
-static struct { struct { uint32_t dial_value; uint16_t decod_mode, digital_mode; } band[2]; } vfo[2];
+static struct { struct { uint32_t dial_value; uint16_t decod_mode, digital_mode; } band[3]; } vfo[2];
 static struct { uint8_t first_time; } nr_params;
 static uint8_t sb_mem[UK_MODES];
 static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV's start side, not a pick */
 static uint8_t last_heard = UK_MODES, last_dmod;  /* decoder-side: Now's last look */
 static uint16_t pmr171_sb_keep[UK_SB_KEEP_IDS];   /* sb-poweroff: the picks saved with the settings */
+static uint8_t voice_dm, voice_band = 0xFFu, sb_back;   /* decoder-side 2 */
 static uint8_t last_ft = 1, last_js = 3;
 static uint32_t dial_mem[UM_DIAL_ROWS];
 static uint16_t pmr171_dial_keep[UM_DIAL_KEEP_IDS];
@@ -59,7 +60,7 @@ static void Pmr171ChanUi_FreqMoved(uint32_t f, uint32_t t) { (void)f; (void)t; }
 static void Pmr171ChanUi_BandSlot(uint32_t *hz, uint8_t *dm, uint8_t *dg) { (void)hz; (void)dm; (void)dg; }   /* no channel here: the VFO's own already */
 /* UHSDR's side by frequency, which its DIGI enable used under the LSB/USB auto-select: LSB below 10 MHz */
 /* sideband-auto-2: the band list for band_to and UHSDR's auto-select: below 10 MHz band 0, else band 1 */
-static const BandInfo *RadioManagement_GetBand(uint32_t hz) { return &bands[hz < 10000000u ? 0 : 1]; }
+static const BandInfo *RadioManagement_GetBand(uint32_t hz) { return &bands[hz < 10000000u ? 0 : hz < 30000000u ? 1 : 2]; }
 static const BandInfo *band_file(uint32_t hz) { return RadioManagement_GetBand(hz); }
 static bool RadioManagement_IsGenericBand(const BandInfo *b) { (void)b; return false; }
 static uint8_t Pmr171UiKeys_BandMode(uint32_t hz) { (void)hz; return DEMOD_USB; }
@@ -106,16 +107,19 @@ static uint32_t HAL_GetTick(void) { return 0; }   /* ft8-stall-4: Pmr171ModeKey_
 static struct { uint32_t mode_set_ms, demod_ms, freq_set_ms, mode_set_n, demod_n, freq_set_n; } pmr171_linkdiag;
 static void Pmr171LinkDiag_Span(volatile uint32_t *max, volatile uint32_t *n, uint32_t t0) { (void)max; (void)t0; (*n)++; }
 
+void Pmr171ModeKey_NotPick(void);
+int Pmr171ModeKey_Set(unsigned m);
 #include RM_FN
 #include MKG_FN
 #include CHUIG_FN
 #include UID_FN
 #include UKG_FN
+#include UMG_FN   /* pmr171_uimodes_glue.c's mode_now */
 
 static void reset(uint8_t region, uint32_t hz)
 {
     for (unsigned i = 0; i < UK_MODES; i++) sb_mem[i] = 0;
-    sb_auto = last_heard = UK_MODES; last_dmod = 0;
+    sb_auto = last_heard = UK_MODES; last_dmod = 0; voice_band = 0xFFu;
     for (unsigned i = 0; i < UM_DIAL_ROWS; i++) dial_mem[i] = 0;
     for (unsigned i = 0; i < UM_DIAL_KEEP_IDS; i++) pmr171_dial_keep[i] = 0;
     dial_restored = 1;
@@ -236,8 +240,9 @@ int main(void)
     reset(UM_RG_ITU2, 7085000u);
     ts.dmod_mode = DEMOD_FM; ts.digital_mode = DigitalMode_RTTY;
     UiDriver_ChangeToNextDemodMode(0);
-    CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 0);
-    CHECK(Pmr171ModeKey_Now() == UK_MD_RTTY && sb_mem[UK_MD_RTTY] == 1u);
+    CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1);   /* Q100: RTTY's own LSB on HF, */
+    CHECK(Pmr171ModeKey_Now() == UK_MD_RTTY && sb_mem[UK_MD_RTTY] == 0u);   /* and no pick */
+    CHECK(Pmr171ModeKey_Set(UK_MD_USB) == 1 && ts.digi_lsb == 0);
     /* the user's LSB pick above 10 MHz holds too (the side by frequency would be USB) */
     CHECK(Pmr171ModeKey_Set(UK_MD_LSB) == 1 && ts.digi_lsb == 1);
     df.tune_new = 14085000u; ts.dmod_mode = DEMOD_FM;
@@ -623,12 +628,102 @@ int main(void)
                     Pmr171ModeKey_DecSide(Pmr171ModeKey_Now());
                     CHECK(ts.dmod_mode == DEMOD_LSB && sb_mem[m] == 2u);
                 }
-                const uint8_t side = ts.dmod_mode;
                 const unsigned on = Pmr171ModeKey_Now();
                 pmr171_ft8_mode = 0;   /* stopped: voice, on the side it is on */
                 Pmr171ModeKey_DecSide(on);
-                CHECK(ts.dmod_mode == side && Pmr171ModeKey_Now() == (side == DEMOD_LSB ? UK_MD_LSB : UK_MD_USB));
+                CHECK(ts.dmod_mode == DEMOD_LSB && Pmr171ModeKey_Now() == UK_MD_LSB);
             }
+    }
+
+    /* n9-b 1: RTTY on both sides of 30 MHz, each band left in RTTY: band key, keypad and CAT all take the band's side,
+     * no pick; the user's pick holds */
+    for (int r = 0; r < 2; r++) for (int p = 0; p < 3; p++) {
+        reset(UM_RG_ITU2, 14080000u);
+        ts.band = &bands[1];
+        vfo[VFO_A].band[2].dial_value = 50300000u; vfo[VFO_A].band[2].decod_mode = DEMOD_DIGI;
+        vfo[VFO_A].band[2].digital_mode = DigitalMode_RTTY;
+        if (p) uk_sb_note(sb_mem, UK_MD_RTTY, p == 2);
+        CHECK(Pmr171ModeKey_Set(UK_MD_RTTY) == 1 && ts.digi_lsb == (p != 1));
+        vfo[VFO_A].band[1].dial_value = df.tune_new; vfo[VFO_A].band[1].decod_mode = DEMOD_DIGI;
+        vfo[VFO_A].band[1].digital_mode = DigitalMode_RTTY;
+        if (r) band_to(50300000u, true); else UiDriver_SelectBandMemory(VFO_A, 2);
+        CHECK(ts.band == &bands[2] && Pmr171ModeKey_Now() == UK_MD_RTTY && ts.digi_lsb == (p == 2) && sb_mem[UK_MD_RTTY] == p);
+        if (r) band_to(14080000u, true); else UiDriver_SelectBandMemory(VFO_A, 1);
+        CHECK(ts.band == &bands[1] && Pmr171ModeKey_Now() == UK_MD_RTTY && ts.digi_lsb == (p != 1) && sb_mem[UK_MD_RTTY] == p);
+    }
+    /* n9-b 2: a tile's end (MENU held, ft8_back): voice on the side before it, the tile's mode off, no pick noted */
+    {
+        static const struct { unsigned tile, voice; uint32_t hz; } e[] = { { UK_MD_FT8, UK_MD_LSB, 7150000u },
+            { UK_MD_FT8, UK_MD_USB, 14200000u }, { UK_MD_RTTY, UK_MD_USB, 14200000u }, { UK_MD_RTTY, UK_MD_LSB, 7150000u } };
+        for (unsigned i = 0; i < sizeof e / sizeof e[0]; i++) {
+            reset(UM_RG_ITU2, e[i].hz);
+            ts.dmod_mode = e[i].voice == UK_MD_LSB ? DEMOD_LSB : DEMOD_USB;
+            CHECK(Pmr171ModeKey_Now() == e[i].voice && Pmr171ModeKey_Set(e[i].tile) == 1);
+            CHECK(Pmr171ModeKey_Back(e[i].voice) == 1 && Pmr171ModeKey_Now() == e[i].voice && pmr171_ft8_mode == 0u);
+            CHECK(sb_mem[e[i].tile] == 0u);
+        }
+    }
+    /* n9-b 3: a channel's side over FT8 or SSTV, and the VFO's back (apply_named's order: Now, the mode, NotPick): no
+     * pick, so the next band change is on the mode's own side; the user's pick stands, and a flip after it is a pick */
+    for (int p = 0; p < 3; p++) {
+        reset(UM_RG_ITU2, 3800000u);
+        if (p) uk_sb_note(sb_mem, UK_MD_SSTV, p == 2);
+        CHECK(Pmr171ModeKey_Set(UK_MD_SSTV) == 1);
+        const uint8_t own = ts.dmod_mode;
+        CHECK(own == (p == 1 ? DEMOD_USB : DEMOD_LSB));
+        for (int c = 0; c < 2; c++) {
+            (void)Pmr171ModeKey_Now(); set_cat_mode(c ? CAT_M_LSB : CAT_M_USB); Pmr171ModeKey_NotPick();
+            CHECK(Pmr171ModeKey_Now() == UK_MD_SSTV && sb_mem[UK_MD_SSTV] == p && ts.dmod_mode == (c ? DEMOD_LSB : DEMOD_USB));
+        }
+        set_mode(own, 0); Pmr171ModeKey_NotPick();
+        CHECK(Pmr171ModeKey_Now() == UK_MD_SSTV && sb_mem[UK_MD_SSTV] == p && ts.dmod_mode == own);
+        CHECK(Pmr171ModeKey_BandDemod(DEMOD_LSB, 14230000u) == (p == 2 ? DEMOD_LSB : DEMOD_USB));
+        Pmr171ModeKey_NotPick();   /* BandDemod armed the other band's side: this one's again */
+        ts.dmod_mode = own == DEMOD_LSB ? DEMOD_USB : DEMOD_LSB;   /* the user's flip, by any way in */
+        CHECK(Pmr171ModeKey_Now() == UK_MD_SSTV && sb_mem[UK_MD_SSTV] == (own == DEMOD_LSB ? 1u : 2u));
+    }
+    /* n9-b 7: JS8 on 20 m, a band key to a band left in CW, then to 40 m left in LSB voice: JS8 is heard again, on its
+     * own side, and that LSB is no pick */
+    reset(UM_RG_ITU2, 14078000u);
+    ts.band = &bands[1];
+    CHECK(Pmr171ModeKey_Set(UK_MD_JS8) == 1 && ts.dmod_mode == DEMOD_USB);
+    vfo[VFO_A].band[2].dial_value = 50100000u; vfo[VFO_A].band[2].decod_mode = DEMOD_CW;
+    vfo[VFO_A].band[2].digital_mode = DigitalMode_None;
+    vfo[VFO_A].band[0].dial_value = 7150000u; vfo[VFO_A].band[0].decod_mode = DEMOD_LSB;
+    vfo[VFO_A].band[0].digital_mode = DigitalMode_None;
+    UiDriver_SelectBandMemory(VFO_A, 2);
+    CHECK(Pmr171ModeKey_Now() == UK_MD_CW);
+    CHECK(Pmr171ModeKey_BandDemod(DEMOD_LSB, 7150000u) == DEMOD_USB && sb_mem[UK_MD_JS8] == 0u);   /* the A/B swap to a VFO in LSB voice */
+    UiDriver_SelectBandMemory(VFO_A, 0);
+    CHECK(Pmr171ModeKey_Now() == UK_MD_JS8 && ts.dmod_mode == DEMOD_USB && sb_mem[UK_MD_JS8] == 0u);
+#define TURN(x) do { const unsigned was_ = Pmr171ModeKey_Now(); x; Pmr171ModeKey_DecSide(was_); } while (0)
+    /* n9-b 5, 6: FT8 and the like turned on past Set over 40 m's LSB voice (FT8_CTL, JS8_CTL, the rows): on USB, or the
+     * user's own LSB, with the mode's screen either way, and no pick; off again: voice on the side it had; keyed: after it */
+    {
+        static const struct { uint8_t v; unsigned m; } on[] = {
+            { 1, UK_MD_FT8 }, { 2, UK_MD_FT4 }, { 3, UK_MD_JS8 }, { 7, UK_MD_WSPR }, { 8, UK_MD_OLIVIA } };
+        for (unsigned i = 0; i < sizeof on / sizeof on[0]; i++) for (int p = 0; p < 3; p++) for (int v = 0; v < 2; v++) {
+            const unsigned m = on[i].m;
+            reset(UM_RG_ITU2, 7074000u);
+            if (p) uk_sb_note(sb_mem, m, p == 2);
+            ts.dmod_mode = v ? DEMOD_LSB : DEMOD_USB;
+            TURN((void)0); CHECK(ts.dmod_mode == (v ? DEMOD_LSB : DEMOD_USB));   /* voice alone: untouched */
+            TURN(pmr171_ft8_mode = on[i].v);
+            CHECK(Pmr171ModeKey_Now() == m && sb_mem[m] == p && ts.dmod_mode == (p == 2 ? DEMOD_LSB : DEMOD_USB));
+            CHECK(mode_now() == UM_M_FT8);
+            TURN(pmr171_ft8_mode = 0);
+            CHECK(ts.dmod_mode == (v ? DEMOD_LSB : DEMOD_USB) && sb_mem[m] == p && mode_now() == UM_M_OTHER);
+        }
+        reset(UM_RG_ITU2, 7150000u);   /* the Decoder row: SSTV on 40 m over a hand USB; FT8 off after a band change */
+        ts.dmod_mode = DEMOD_USB; TURN(pmr171_decoder = 6);
+        CHECK(Pmr171ModeKey_Now() == UK_MD_SSTV && ts.dmod_mode == DEMOD_LSB && sb_mem[UK_MD_SSTV] == 0u);
+        TURN(pmr171_decoder = 0); CHECK(ts.dmod_mode == DEMOD_USB);
+        TURN(pmr171_ft8_mode = 1);
+        vfo[VFO_A].band[1].dial_value = 14074000u; vfo[VFO_A].band[1].decod_mode = DEMOD_LSB;
+        vfo[VFO_A].band[1].digital_mode = DigitalMode_None;
+        UiDriver_SelectBandMemory(VFO_A, 1); (void)Pmr171ModeKey_Now(); ts.dmod_mode = DEMOD_LSB;   /* LSB picked in FT8 */
+        CHECK(Pmr171ModeKey_Now() == UK_MD_FT8 && sb_mem[UK_MD_FT8] == 2u && mode_now() == UM_M_FT8);
+        TURN(pmr171_ft8_mode = 0); CHECK(ts.dmod_mode == DEMOD_USB);
     }
 
     printf("test_modeset_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);

@@ -10,9 +10,10 @@ static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
 enum { DEMOD_USB = 1, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_FM, DEMOD_DIGI, DEMOD_SAM };
-static struct { uint8_t dmod_mode, digi_lsb, digital_mode, iq_freq_mode, tx_audio_source; bool cw_lsb; } ts;
+static struct { uint8_t dmod_mode, digi_lsb, digital_mode, iq_freq_mode, tx_audio_source; bool cw_lsb; const struct { uint8_t band_mode; } *band; } ts;
 static uint8_t sb_mem[UK_MODES];
 static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV's start side, not a pick */
+static uint8_t voice_dm, voice_band = 0xFFu;   /* decoder-side 2 */
 static uint8_t last_heard = UK_MODES, last_dmod;  /* decoder-side: Now's last look */
 static struct { uint32_t tune_new; } df;   /* sideband-auto: sb_start reads the dial */
 /* round 4: Pmr171ModeKey_Now (what the pushed SETTING's Mode row sends) and note() cut out too */
@@ -53,6 +54,8 @@ static int carries(unsigned mode, int lsb)
 
 int main(void)
 {
+    static const uint8_t band0[1] = { 0 };
+    ts.band = (const void *)band0;
     /* the default: UHSDR's side by frequency was LSB (7 MHz); no pick yet: USB */
     ts.digi_lsb = 0; sb_start(UK_MD_RTTY, 7085000u); CHECK(ts.digi_lsb == 1);   /* sb-rtty: RTTY's own LSB on HF */
     ts.digi_lsb = 1; sb_start(UK_MD_RTTY, 50300000u); CHECK(ts.digi_lsb == 0);   /* and USB from 6 m up */

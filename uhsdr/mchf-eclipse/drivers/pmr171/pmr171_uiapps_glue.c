@@ -2813,7 +2813,7 @@ static void ft8_back(bool apps)
         return;
     }
     if (m < UK_MODES)
-        (void)Pmr171ModeKey_Set(m);
+        (void)Pmr171ModeKey_Back(m);
     if (hz)
     {
         Pmr171ChanUi_FreqMoved(df.tune_new, hz);   /* review-251b R2 */
