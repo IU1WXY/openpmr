@@ -28,8 +28,17 @@ FORBIDDEN = ("halt", "reset", "write", "erase", "mww", "mwb", "mwh", "load_image
              "program", "resume", "step", "flash", "verify_image")
 
 
+VT = struct.pack("<2I", 0x2407FFF8, 0x08020021)      # a valid vector table's start: stack pointer, reset vector
+
+
+def app(n, fill=b"\x01"):
+    """A fake app image of n bytes that starts with a valid vector table."""
+    return VT + fill * (n - len(VT))
+
+
 def pattern(seed):
-    return b"".join(bytes([(17 * n + seed) & 0xFF]) * S for n in range(16))
+    d = b"".join(bytes([(17 * n + seed) & 0xFF]) * S for n in range(16))
+    return d[:S] + VT + d[S + len(VT):]
 
 
 def sector(data, n):
@@ -63,6 +72,13 @@ class Rig:
         oc.write_text("#!/bin/sh\nexec %s -I %s \"$@\"\n"
                       % (shlex.quote(sys.executable), shlex.quote(str(STANDIN))))
         oc.chmod(0o755)
+        self.path = tmp / "path"
+        self.path.mkdir()
+        for t in self.tools:            # wrappers, so PATH holds nothing else (never /usr/bin's openocd)
+            real = shutil.which(t)
+            if real:
+                (self.path / t).write_text("#!/bin/sh\nexec %s \"$@\"\n" % shlex.quote(real))
+                (self.path / t).chmod(0o755)
         self.bindir, self.proc = bindir, tmp / "proc"
         self.proc.mkdir()
         self.runs, self.log, self.memf = tmp / "runs", tmp / "openocd.log", tmp / "mem.json"
@@ -73,6 +89,7 @@ class Rig:
         self.flash.write_bytes(pattern(0x5A))
         self.env = {}
 
+    tools = ("jimsh", "timeout", "arm-none-eabi-nm", "arm-none-eabi-addr2line")   # what the rows and stand-ins run
     stock = "V3.7.2"      # the build the rows that read stock RAM are run for; None: no flag
 
     def run(self, *args):
@@ -90,9 +107,12 @@ class Rig:
 
     def environ(self):
         self.memf.write_text(json.dumps(self.mem))
-        return dict(os.environ, PATH="%s:%s" % (self.bindir, os.environ["PATH"]),
-                    PMR171_SWD_PROC=str(self.proc), STANDIN_LOG=str(self.log),
-                    STANDIN_MEM=str(self.memf), STANDIN_FLASH=str(self.flash), **self.env)
+        env = dict(os.environ, PATH="%s:%s" % (self.bindir, self.path), OPENPMR_TEST="1",
+                   OPENPMR_TEST_OPENOCD=str(self.bindir / "openocd"),
+                   PMR171_SWD_PROC=str(self.proc), STANDIN_LOG=str(self.log),
+                   STANDIN_MEM=str(self.memf), STANDIN_FLASH=str(self.flash))
+        env.update(self.env)
+        return env
 
     def calls(self):
         if not self.log.exists():
@@ -190,7 +210,7 @@ def test_dry_run_write_rows(rig):
         "dump_image {<tmp>/readback-1.bin} 0x08100000 0x40000",
         "reset run", "shutdown"]
     assert dry(p, "reads before the write: ") == WRITE_READS
-    elf = make_elf(rig.tmp / "boot.elf", [(0x08020000, b"\x01" * 10836), (0x20000000, 40)])
+    elf = make_elf(rig.tmp / "boot.elf", [(0x08020000, app(10836)), (0x20000000, 40)])
     p = rig.run("flash-boot-test", str(elf), "--dry-run")
     assert p.returncode == 0, p.stdout
     assert dry(p, "row flash-boot-test: ") == [
@@ -280,7 +300,7 @@ def record_hash(rig):
 
 def test_write_rows_need_write(rig):
     record_hash(rig)
-    elf = make_elf(rig.tmp / "boot.elf", [(0x08020000, b"\x01" * 64)])
+    elf = make_elf(rig.tmp / "boot.elf", [(0x08020000, app(64))])
     for args in (["restore-app"], ["flash-boot-test", str(elf)]):
         p = rig.run(*args)
         assert p.returncode == 2 and "it needs --write" in p.stdout, p.stdout
@@ -373,7 +393,7 @@ def test_restore_verify_failure(rig):
 def test_flash_boot_test(rig):
     record_hash(rig)
     before = rig.flash.read_bytes()
-    code = bytes(range(256)) * 42 + b"\xab" * 84
+    code = VT + (bytes(range(256)) * 42 + b"\xab" * 84)[len(VT):]
     elf = make_elf(rig.tmp / "boot.elf", [(0x08020000, code[:10824]),
                                           (0x08020000 + 10824, code[10824:]),
                                           (0x20000000, 40)])
@@ -396,7 +416,7 @@ WRITE_READS = ["init", "mdw 0x20000000 11", "mdw 0x2001ff00 4", "mdw 0x580244d0"
 def write_args(rig, row):
     if row != "flash-boot-test":
         return [row, "--write"]
-    return [row, str(make_elf(rig.tmp / "boot.elf", [(0x08020000, b"\x01" * 100)])), "--write"]
+    return [row, str(make_elf(rig.tmp / "boot.elf", [(0x08020000, app(100))])), "--write"]
 
 
 @pytest.mark.parametrize("row", ["restore-app", "restore-store", "flash-boot-test"])
@@ -1556,7 +1576,7 @@ def test_restore_store_and_full_image_rows(rig):
         "dump_image {<tmp>/readback-0.bin} 0x08140000 0x80000",
         "reset run", "shutdown"]
     assert "needs --write" in rig.run("restore-store").stdout
-    elf = make_elf(rig.tmp / "full.elf", [(0x08020000, b"\x02" * 0x100000), (0x24000000, 4096)])
+    elf = make_elf(rig.tmp / "full.elf", [(0x08020000, app(0x100000, b"\x02")), (0x24000000, 4096)])
     p = rig.run("flash-boot-test", str(elf), "--dry-run")
     assert p.returncode == 0, p.stdout
     assert dry(p, "row flash-boot-test: ") == [
@@ -3364,6 +3384,7 @@ def test_tx_row_guards_refuse_before_any_key_up(rig, n, kw, extra, why):
 def test_tx_row_phone_guard(rig, focus, calls, why):
     elf = tx_rig(rig)
     adb = rig.bindir / "adb"
+    rig.env["OPENPMR_TEST_ADB"] = str(adb)
     adb.write_text("#!/bin/sh\ncase \"$*\" in *window*) echo %s;; *) printf '%%s\\n' %s;; esac\n"
                    % (shlex.quote(focus), shlex.quote(calls)))
     adb.chmod(0o755)

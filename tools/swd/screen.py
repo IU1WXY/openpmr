@@ -29,8 +29,12 @@ import random
 import socket
 import struct
 import subprocess
+import sys
 import time
 import zlib
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import testguard  # noqa: E402
 
 M32 = 0xFFFFFFFF
 DHCSR, S_HALT = 0xE000EDF0, 1 << 17
@@ -511,6 +515,11 @@ class OcdTcl:
     """One openocd with its Tcl port on localhost; closed (and its log recorded) by close()."""
 
     def __init__(self, exe, cfg, log_path, connect_s=15):
+        try:
+            if testguard.in_test() and exe != testguard.exe("openocd"):
+                raise Refused("in a test, and %s is not the stand-in openocd" % exe)
+        except testguard.Refused as e:
+            raise Refused(str(e))
         s = socket.socket()
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -707,7 +716,6 @@ def decode_main(argv):
 
 
 if __name__ == "__main__":
-    import sys
     if len(sys.argv) not in (7, 8) or sys.argv[1] != "decode":
         sys.exit("usage: screen.py decode RAW W H DUMMY OUT.png [ROWS]")
     sys.exit(decode_main(sys.argv[2:]))

@@ -14,6 +14,20 @@ lock=${MERGE_CHECK_LOCK:-$(git rev-parse --path-format=absolute --git-common-dir
 mkdir -p build
 exec 9>"$lock"
 flock -n 9 || { echo "merge check already running: $(date -u +%H:%MZ)" >&2; exit 1; }
+# No check while a probe or the radio is on USB, until every branch has tools/testguard.py: a check runs its own
+# branch's tests, and on 23 Dec 2026 a test wrote a real radio's flash. MERGE_CHECK_USB: test-merge-check.sh's folder.
+on_usb=
+for d in "${MERGE_CHECK_USB:-/sys/bus/usb/devices}"/*/; do
+  { read -r v <"$d/idVendor" && read -r p <"$d/idProduct"; } 2>/dev/null || continue
+  case $v:$p in
+    0483:37*) on_usb="$on_usb an ST-Link ($v:$p)," ;;
+    1366:*) on_usb="$on_usb a J-Link ($v:$p)," ;;
+    5680:5740) on_usb="$on_usb the radio ($v:$p)," ;;
+  esac
+done
+if [ -n "$on_usb" ]; then  # the old check's result goes too: the queue runner reads that file
+  echo "merge check not started: on USB:${on_usb%,}; unplug it first" | tee build/merge-check.txt >&2; exit 3
+fi
 # Its builds wait up to 3 h for the build lock (tools/build-uhsdr.sh gives up after 25 min by default).
 export PMR171_BUILD_WAIT=${PMR171_BUILD_WAIT:-10800}
 exec >build/merge-check.txt 2>&1

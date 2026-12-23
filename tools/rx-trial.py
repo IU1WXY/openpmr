@@ -33,6 +33,8 @@ from collections import Counter, defaultdict
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pmr171"))
 from pmr171.oproto import SYNC, Decoder, Stream, T, frame  # noqa: E402
 from pmr171.fwupdate import parse_hello_ack  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testguard  # noqa: E402
 
 SET_DESC, SET_DESC_R = 0x87, 0x88
 ALLOWED = {T.HELLO, T.BYE, T.PING, T.PONG, T.CONTROL, T.STATE_GET, T.STATE_SET, T.SUBSCRIBE, T.MENU_READ,
@@ -125,6 +127,10 @@ class Port:
     """The CDC ACM port, raw, without pyserial."""
 
     def __init__(self, path):
+        try:
+            testguard.port(path)
+        except testguard.Refused as e:
+            raise Refused(str(e))
         self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         tty.setraw(self.fd)
 

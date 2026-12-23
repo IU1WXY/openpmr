@@ -760,9 +760,10 @@ def test_catsim_cat_rows(catsim, tmp_path, argv):
     assert code == 0, out.getvalue()
 
 
-def test_catsim_rig_path(catsim, tmp_path):
+def test_catsim_rig_path(catsim, tmp_path, monkeypatch):
     if not U.shutil.which("rigctl"):
         pytest.skip("no rigctl")
+    monkeypatch.setenv("OPENPMR_TEST_RIGCTL", U.shutil.which("rigctl"))   # named, and only on catsim's pty
     out = io.StringIO()
     code = U.main(["R1", "--points", "2", "--run", str(tmp_path / "run"), "--port", catsim, "--paths", "cat,rig"],
                   out=out)

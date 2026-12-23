@@ -41,7 +41,7 @@ case_() {
   local name=$1 want=$2 log=$3 got; shift 3
   rm -rf "${R:?}/build" "$T/lock"; rm -f "$T"/checks/*
   mkdir -p "$R/build/uhsdr" && : >"$R/build/uhsdr/fw-i40h7-pmr171-boot.elf"  # the pin check finds the boot ELF by name
-  (cd "$R" && env "$@" PATH="$T/bin:$PATH" OPENPMR_VENV="$T/venv" OPENPMR_CHECKS="$T/checks" MERGE_CHECK_LOCK="$T/lock" PMR171_MC_LOCK="$T/mclock" \
+  (cd "$R" && env "$@" PATH="$T/bin:$PATH" OPENPMR_VENV="$T/venv" OPENPMR_CHECKS="$T/checks" MERGE_CHECK_LOCK="$T/lock" PMR171_MC_LOCK="$T/mclock" MERGE_CHECK_USB="$T/usb" \
     timeout 120 bash tools/mc-under-test.sh </dev/null >/dev/null 2>&1)
   got=$(sed -n 's/^result //p' "$T"/checks/*.merge-check 2>/dev/null)
   if [[ $got != $want ]]; then ck no "$name" "result \"$got\", want \"$want\""
@@ -49,6 +49,19 @@ case_() {
   else ck ok "$name"; fi
 }
 case_ "all pass" "pass" ""
+# a probe or the radio on USB: nothing starts, exit 3, and the file names it in place of the last check's result
+for u in "0483 3748 ST-Link" "0483 374b ST-Link" "1366 0101 J-Link" "5680 5740 radio" "046d c52b -"; do
+  read -r v p w <<<"$u"; mkdir -p "$T/usb/1-1" "$T/usb/1-0"; echo "$v" >"$T/usb/1-1/idVendor"; echo "$p" >"$T/usb/1-1/idProduct"
+  if [ "$w" = - ]; then case_ "another USB device ($v:$p) is no matter" "pass" ""
+  else
+    echo "result pass" >"$R/build/merge-check.txt"; rm -f "$T"/checks/* "$T/stub.log"
+    (cd "$R" && env PATH="$T/bin:$PATH" OPENPMR_VENV="$T/venv" OPENPMR_CHECKS="$T/checks" MERGE_CHECK_LOCK="$T/lock" PMR171_MC_LOCK="$T/mclock" \
+      MERGE_CHECK_USB="$T/usb" STUB_LOG="$T/stub.log" timeout 120 bash tools/mc-under-test.sh </dev/null >/dev/null 2>&1); r=$?
+    [ $r = 3 ] && grep -q "not started: on USB: .*$w ($v:$p)" "$R/build/merge-check.txt" && ! grep -q '^result' "$R/build/merge-check.txt" &&
+      [ ! -e "$T/stub.log" ] && [ -z "$(ls "$T/checks")" ] && ck ok "refused with $w $v:$p on USB" || ck no "refused with $w $v:$p on USB" "exit $r, $(head -1 "$R/build/merge-check.txt")"
+  fi
+done; rm -rf "${T:?}/usb"
+case_ "all pass, nothing on USB" "pass" ""
 # only the verdict starts with "result": the queue runner reads ^result (pass|FAIL)
 c=$(grep -c '^result' "$R/build/merge-check.txt"); m=$(grep -c '^missing result lines rc=0 (want 0)$' "$R/build/merge-check.txt")
 [ "$c $m" = "1 1" ] && ck ok "only the verdict line starts with result" || ck no "only the verdict line starts with result" "$c lines start with result, $m missing-lines lines"
