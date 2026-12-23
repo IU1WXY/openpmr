@@ -153,9 +153,9 @@ Press PTT to stop anything the radio is sending by itself: FT8, FT4, JS8, Olivia
 
 A KISS frame still waiting for a clear channel isn't stopped: your press talks, and the frame goes out afterwards.
 
-PTT stops TUNE, a tune and the SWR sweep the same way: let go, then press again to talk. PTT from a program (CAT, an FT-817 program, or RTS when you turned that on) stops a send too, and then the program is on the air, not you.
+PTT stops TUNE, a tune and the SWR sweep the same way: let go, then press again to talk. PTT from a program (CAT, an FT-817 program, or RTS when you turned that on) stops a send too, and then the program is on the air, not you. Over TUNE, a tune or the sweep it does the same, and so does PTT from the app. If a check refuses that key-up, or it isn't on the air within a second, the radio drops the program's PTT and the program has to ask again.
 
-In RTTY and PSK, letting go of PTT ends TX. PSK sends its closing tone first.
+In RTTY and PSK, letting go of PTT ends TX, even while a keyer button's text is going out. PSK sends its closing tone first, a little over a second; let go in the first second or so and there is none. Text not sent when TX goes off is dropped. To talk again during the closing tone, press PTT and hold it: you're on the air again when the tone ends.
 
 Hold `.` to send a carrier for tuning. Any key, PTT or 30 seconds ends it, whatever the TX timer is set to. It refuses while a tune or an SWR sweep runs. <!-- TX -->
 

@@ -496,7 +496,7 @@ static uint32_t key_ms;
 static void key_ends(uint32_t now, bool was, bool own)
 {
     const bool down = Pmr171Keys_Physical() != 0u;
-    if (was && RUN.run == JS8R_IDLE && RUN.stop == JS8R_S_OTHER && down) { key_ate = true; key_own = own; }
+    if (was && RUN.run == JS8R_IDLE && (RUN.stop == JS8R_S_OTHER || RUN.stop == JS8R_S_PTT) && down) { key_ate = true; key_own = own; }
     if (down) key_ms = now;
     else if (key_ate && now - key_ms >= KEY_EVENT_MS) key_ate = false;
 }
@@ -532,6 +532,7 @@ bool Pmr171Js8_PanelEnd(const char **why)
     case JS8R_S_DONE:     *why = NULL; break;
     case JS8R_S_REFUSED:  *why = t && t[0] ? t : "TX refused"; break;
     case JS8R_S_ENDED:    *why = t && t[0] ? t : "TX dropped"; break;
+    case JS8R_S_PTT:
     case JS8R_S_OTHER:    *why = "Stopped by PTT or a key"; break;
     case JS8R_S_WATCHDOG: *why = "Stopped: the TX watchdog"; break;
     case JS8R_S_LATE:     *why = "Stopped: missed its slot"; break;
@@ -645,7 +646,7 @@ void Pmr171Js8_SendTick(uint32_t now, int64_t off)
     const struct js8_run_in in = {
         .wait = wait,
         .utc_ms = (int64_t)now + off + drift, .ms = now, .tx_on = ts.txrx_mode == TRX_MODE_TX, .pending = ts.ptt_req,
-        .audio_done = tx_done, .other = (o & 1u) != 0u,
+        .audio_done = tx_done, .ptt = Pmr171PttStop_Taken(), .other = (o & 1u) != 0u,
         .link_up = (uint8_t)((panel && !RUN.autoreply) || Pmr171Oproto_InControl(RUN.autoreply ? auto_port : run_port)), .other_tx = (o & 2u) != 0u,
     };
     uint32_t lead = 0;

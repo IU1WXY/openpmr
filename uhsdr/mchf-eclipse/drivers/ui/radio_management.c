@@ -972,9 +972,11 @@ bool RadioManagement_Tune(bool tune)
 
 #ifdef PMR171_BOARD
             Pmr171TxCarrier_TuneKeyUp(1); // tune-fm28: the key-up checks know it's a tune (ts.tune is set from our return)
+            Pmr171PttStop_TuneKeyUp(1);   // fix-368-3: and a PTT press inside it stops the carrier, as one after it does
 #endif
             RadioManagement_SwitchTxRx(TRX_MODE_TX,true);
 #ifdef PMR171_BOARD
+            Pmr171PttStop_TuneKeyUp(0);
             Pmr171TxCarrier_TuneKeyUp(0);
 #endif
             // tune ON, this will also update the power to use our
@@ -2073,6 +2075,12 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
                 ts.audio_dac_muting_flag = false; // unmute audio output unless timed muting is active
             }
             ts.txrx_mode = txrx_mode_final;
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+            if (txrx_mode_final == TRX_MODE_RX)
+            {
+                CwGen_TxOff(); // fix-368-3: and what a held paddle typed while the switch ran
+            }
+#endif
         }
     }
     radioManagement_SwitchTxRx_running = false;
@@ -2632,6 +2640,12 @@ void RadioManagement_HandlePttOnOff()
         if (ts.ptt_req && (Pmr171Tuner_CwHeld() || Pmr171SwrSweep_CwHeld()))
         {
             ts.ptt_req = false;   // the tune's CW carrier mode is set (till its end puts the user's back): refused, never CW at the user's power
+#ifdef PMR171_CAT
+            if (Pmr171PttStop_ProgramWaits() == false) // a program's PTT over that tune or sweep keys once it has ended
+            {
+                CatDriver_DropPtt(); // fix-368-3: the request and CAT's flag go together, as with every refusal
+            }
+#endif
         }
         // ptt-stops-send: the operator's PTT is stopping a send: the send's own request, or VOX's, keys nothing
         if (ts.ptt_req && Pmr171PttStop_Drops())
@@ -2643,13 +2657,43 @@ void RadioManagement_HandlePttOnOff()
         {
             ts.tx_stop_req = true;
         }
+        // fix-368-3: RTTY's or PSK's over ends: that holds until TX is off, whatever the keyer, a paddle or the queue adds
+        // in PSK's closing tone. A key-up asked meanwhile keys after it, if it is still held (below)
+        static bool over_end;
+        static uint8_t over_by; // who asked, a bit each (txsw_by_t)
+        if (ts.txrx_mode != TRX_MODE_TX)
+        {
+            over_end = false; // TX went off some other way
+            over_by = 0;
+        }
+        else
+        {
+            const bool closing = is_demod_psk() && (Psk_Modulator_GetState() == PSK_MOD_POSTAMBLE || Psk_Modulator_GetState() == PSK_MOD_INACTIVE);
+            over_end = over_end || (closing && CatDriver_CatPttActive() == false);
+            if (over_end && ts.ptt_req)
+            {
+                over_by |= (uint8_t)(1u << tx_by);
+                ts.ptt_req = false;
+            }
+            if (over_end && closing == false)
+            {
+                ts.tx_stop_req = true;
+            }
+#ifndef PMR171_RX_ONLY
+            if (over_end)
+            {
+                CwGen_TxOff(); // the queue and the keyer stay empty: no text left that counts as a send, no break time to cut the tone
+            }
+#endif
+        }
         // fix-368-2: RTTY and PSK: the line that keyed TX, let go, ends it whatever the key type; PSK sends its postamble
         static int64_t line_break_timer = PTT_BREAK_IDLE;
-        if (line_tx && ts.ptt_req == false && ts.txrx_mode == TRX_MODE_TX && (is_demod_rtty() || is_demod_psk()) && CatDriver_CatPttActive() == false)
+        if (line_tx && over_end == false && ts.ptt_req == false && ts.txrx_mode == TRX_MODE_TX && (is_demod_rtty() || is_demod_psk()) && CatDriver_CatPttActive() == false)
         {
             if (pttpin_release(&line_break_timer, Board_PttDahLinePressed(), ptt_clock))
             {
-                line_tx = false; // once: PSK's own end switches TX off
+                line_tx = false;
+                over_end = true;
                 ts.tx_stop_req = true;
             }
         }
@@ -2702,6 +2746,9 @@ void RadioManagement_HandlePttOnOff()
             else if (ts.txrx_mode == TRX_MODE_RX) // TX disabled outside CW: dropped here, before the TX switch's check
             {
                 Pmr171TxRefuse_Note(Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) == TXP_REFUSED_TX_LOCK ? TXR_TX_LOCK : TXR_TX_DISABLED);
+#ifdef PMR171_CAT
+                CatDriver_DropPtt(); // fix-368-3: as every refusal
+#endif
             }
             if (held == false && ts.txrx_mode == TRX_MODE_RX)
             {
@@ -2730,8 +2777,8 @@ void RadioManagement_HandlePttOnOff()
 #endif
         }
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
-        else if (CatDriver_CatPttActive() == false
-                 && ((Pmr171Vox_Holding() == false && Pmr171Ft8_Holding() == false && Pmr171Aprs_Holding() == false && Pmr171Keyer_Holding() == 0) || ts.tx_stop_req == true)) // VOX, a keyed FT8/FT4 or APRS send and a keyed voice keyer clip hold TX as CAT does
+        else if (over_end || (CatDriver_CatPttActive() == false
+                 && ((Pmr171Vox_Holding() == false && Pmr171Ft8_Holding() == false && Pmr171Aprs_Holding() == false && Pmr171Keyer_Holding() == 0) || ts.tx_stop_req == true))) // VOX, a keyed FT8/FT4 or APRS send and a keyed voice keyer clip hold TX as CAT does
 #else
         else if (CatDriver_CatPttActive() == false)
 #endif
@@ -2761,6 +2808,23 @@ void RadioManagement_HandlePttOnOff()
                     {
                         RadioManagement_SwitchTxRx(TRX_MODE_RX,false);
                         ptt_break_timer = PTT_BREAK_IDLE;
+                        if (over_end) // a key-up asked while the over ended, through every check of a new one
+                        {
+                            if (CatDriver_CatPttActive())
+                            {
+                                RadioManagement_Request_TxOnCat();
+                            }
+                            else if ((over_by & (1u << TXSW_BY_LINE)) && Board_PttDahLinePressed())
+                            {
+                                RadioManagement_Request_TxOnLine();
+                            }
+                            else if ((over_by & (1u << TXSW_BY_PADDLE)) && (Board_PttDahLinePressed() || Board_DitLinePressed()))
+                            {
+                                RadioManagement_Request_TxOnPaddle();
+                            }
+                            over_end = false;
+                            over_by = 0;
+                        }
                     }
 #else
                     // ... the PTT line is released ...

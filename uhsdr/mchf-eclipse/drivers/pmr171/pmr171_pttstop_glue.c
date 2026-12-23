@@ -17,7 +17,9 @@
  * goes out on a held PTT.
  *
  * CAT's and a link's PTT don't come here: they stop a send and take TX over, as before. So does a paddle in the
- * CW modes.
+ * CW modes. Over a carrier a program's own TX request goes with the carrier's end, so it's asked again then, through
+ * every check (Pmr171PttStop_Program). Refused, or not on the air in PTTSTOP_PROG_MS, its PTT is dropped: left counted
+ * as on, it would hold TX after the mic's next over.
  */
 #include "uhsdr_board.h"
 #include "radio_management.h"
@@ -29,6 +31,10 @@ void  Pmr171PttStop_OtherKey(void) {}
 _Bool Pmr171PttStop_Taken(void) { return 0; }
 _Bool Pmr171PttStop_Drops(void) { return 0; }
 const char *Pmr171PttStop_Note(void) { return 0; }
+void  Pmr171PttStop_TuneKeyUp(_Bool on) { (void)on; }
+void  Pmr171PttStop_Program(void) { }
+_Bool Pmr171PttStop_Carrier(void) { return 0; }
+_Bool Pmr171PttStop_ProgramWaits(void) { return 0; }
 void  Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
 #else
 #include "cat_driver.h"
@@ -37,6 +43,8 @@ void  Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
 #include "pmr171_pttpin_glue.h"
 #include "pmr171_tuner_glue.h"
 #include "pmr171_swrsweep_glue.h"
+#include "pmr171_cat_glue.h"
+#include "pmr171_txrefuse_glue.h"
 
 static volatile uint8_t taken;
 static volatile uint32_t up_ms;          /* the PTT was last down, or pressed */
@@ -46,8 +54,12 @@ static volatile uint8_t held;            /* the wired PTT, until the main loop h
 static volatile uint32_t down_ms;        /* it was last seen down */
 static volatile uint32_t open_ms;        /* the pass that first saw it up since */
 static volatile uint8_t open;
+static volatile uint8_t tune_keyup;      /* TUNE's own key-up runs; ts.tune is set only after it */
+static uint8_t prog;                     /* a program's PTT came over a carrier: PROG_WAIT till that ends, then PROG_ASKED */
+static uint32_t prog_ms;
+enum { PROG_NONE, PROG_WAIT, PROG_ASKED };
 
-static _Bool carrier(void) { return ts.tune || Pmr171Tuner_Busy() || Pmr171SwrSweep_Running(); }
+static _Bool carrier(void) { return ts.tune || tune_keyup || Pmr171Tuner_Busy() || Pmr171SwrSweep_Running(); }
 
 static _Bool sending(void)
 {
@@ -67,8 +79,8 @@ _Bool Pmr171PttStop_Press(void)
     if (down) {
         held = 1;
         down_ms = now;
-        open = 0;
     }
+    open = 0;                            /* an edge: the contact moved */
     if (!taken && (same || (!sending() && !(sent && now - sent_ms < PTTSTOP_AFTER_MS))))
         return 0;
     up_ms = now;
@@ -87,10 +99,46 @@ _Bool Pmr171PttStop_Taken(void) { return taken != 0; }
 _Bool Pmr171PttStop_Drops(void) { return taken != 0 && !link_tx(); }
 const char *Pmr171PttStop_Note(void) { return taken ? "stopped: let go, then press to talk" : 0; }
 
+void Pmr171PttStop_TuneKeyUp(_Bool on) { tune_keyup = on; }
+_Bool Pmr171PttStop_Carrier(void) { return carrier(); }
+_Bool Pmr171PttStop_ProgramWaits(void) { return prog != PROG_NONE; }
+
+void Pmr171PttStop_Program(void)
+{
+    if (!carrier())
+        return;
+    prog = PROG_WAIT;
+    prog_ms = HAL_GetTick();
+}
+
+static void program_tick(uint32_t ms)
+{
+    const _Bool tx = ts.txrx_mode == TRX_MODE_TX;
+    if (prog == PROG_NONE)
+        return;
+    if (!link_tx() || (tx && !carrier())) {      /* it let go, or a refusal dropped it; or it is on the air */
+        prog = PROG_NONE;
+        return;
+    }
+    const _Bool refused = prog == PROG_ASKED && !tx && !ts.ptt_req;
+    if (refused || ms - prog_ms >= PTTSTOP_PROG_MS) {
+        prog = PROG_NONE;
+        if (!tx)
+            ts.ptt_req = 0;
+        CatDriver_DropPtt();                     /* the open protocol's own flag goes by its own rule (opctl_poll) */
+        if (!refused)
+            Pmr171TxRefuse_Note(TXR_BUSY);
+    } else if (prog == PROG_WAIT && !tx && !carrier() && !Pmr171Tuner_CwHeld() && !Pmr171SwrSweep_CwHeld()) {
+        RadioManagement_Request_TxOnCat();       /* the PTT handler's next pass: every check of a key-up */
+        prog = PROG_ASKED;
+    }
+}
+
 void Pmr171PttStop_Tick(uint32_t ms)
 {
-    if (taken && ts.tune && !Pmr171Tuner_Busy() && !Pmr171SwrSweep_Running())
+    if ((taken || prog) && ts.tune && !Pmr171Tuner_Busy() && !Pmr171SwrSweep_Running())
         ts.tune = RadioManagement_Tune(false);   /* TUNE: the panel's DOT hold, or UHSDR's own */
+    program_tick(ms);
     const _Bool on = sending();
     if (on) {
         sent_ms = ms;
@@ -111,7 +159,7 @@ void Pmr171PttStop_Tick(uint32_t ms)
         }
         if (ms - open_ms >= PTTSTOP_HELD_MS && (int32_t)(ms - down_ms) >= (int32_t)PTTSTOP_HELD_MS)
             held = 0;
-        if ((int32_t)(ms - up_ms) >= (int32_t)PTTSTOP_UP_MS && !on && off)
+        if (ms - open_ms >= PTTSTOP_SIGHT_MS && (int32_t)(ms - up_ms) >= (int32_t)PTTSTOP_UP_MS && !on && off)
             taken = 0;
     }
     __set_PRIMASK(primask);

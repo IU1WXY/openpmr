@@ -91,6 +91,7 @@ static enum js8r_act tick(struct js8_run *r, const struct js8_run_in *in, uint32
     if (r->run == JS8R_IDLE) return JS8R_NONE;
     if (!in->link_up) return halt(r, JS8R_S_LINK_LOST);
     if (in->ms - r->last_cmd >= r->wd_ms) return halt(r, JS8R_S_WATCHDOG);
+    if (in->ptt) return halt(r, JS8R_S_PTT);
     if (in->other) return halt(r, JS8R_S_OTHER);
     const struct js8_sub_info *si = js8_sub((enum js8_sub)r->sub);
     const int64_t slot = js8_slot_of((enum js8_sub)r->sub, in->utc_ms);

@@ -21,7 +21,8 @@
 enum js8r_run  { JS8R_IDLE = 0, JS8R_WAIT = 1, JS8R_KEYING = 2, JS8R_SENDING = 3 };
 enum js8r_how  { JS8R_STOP = 0, JS8R_TEXT = 1, JS8R_HB = 2, JS8R_CQ = 3 };
 enum js8r_stop { JS8R_S_NONE = 0, JS8R_S_LINK = 1, JS8R_S_REFUSED = 2, JS8R_S_ENDED = 3, JS8R_S_OTHER = 4,
-                 JS8R_S_LINK_LOST = 5, JS8R_S_WATCHDOG = 6, JS8R_S_LATE = 7, JS8R_S_DONE = 8, JS8R_S_MODE = 9 };
+                 JS8R_S_LINK_LOST = 5, JS8R_S_WATCHDOG = 6, JS8R_S_LATE = 7, JS8R_S_DONE = 8, JS8R_S_MODE = 9,
+                JS8R_S_PTT = 10 /* the PTT stopped it */ };
 enum js8r_act  { JS8R_NONE = 0, JS8R_KEY = 1, JS8R_AUDIO = 2, JS8R_UNKEY = 3 };
 enum js8r_err  { JS8R_OK = 0, JS8R_E_CALL = 1, JS8R_E_VALUE = 2 };
 
@@ -43,6 +44,7 @@ struct js8_run_in {
     uint8_t  tx_on;       /* the radio transmits */
     uint8_t  pending;     /* a key-up waits for the TX check */
     uint8_t  audio_done;  /* the frame's samples are all out */
+    uint8_t  ptt;         /* a PTT press that stopped a send (Pmr171PttStop_Taken): said before other */
     uint8_t  other;       /* a key, PTT, CAT TX, the link's PTT, VOX or tune: anyone but this */
     uint8_t  link_up;     /* the link that started it still holds control (an automatic reply: 1) */
     uint8_t  wait;        /* no key-up is taken for now, and one asked was dropped: a flash erase, not a refusal */

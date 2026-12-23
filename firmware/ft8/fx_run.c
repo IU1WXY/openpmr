@@ -100,6 +100,7 @@ static enum fxr_act tick(struct fx_run *r, const struct fx_run_in *in, uint32_t 
     if (r->run == FXR_IDLE) return FXR_NONE;
     if (!in->link_up) return halt(r, FXR_S_LINK_LOST);
     if (in->ms - r->last_cmd >= r->wd_ms) return halt(r, FXR_S_WATCHDOG);
+    if (in->ptt) return halt(r, FXR_S_PTT);
     if (in->other) return halt(r, FXR_S_OTHER);
     const int64_t slot = fx_slot_of((enum fx_mode)r->mode, in->utc_ms);
     const uint32_t into = (uint32_t)fx_ms_into((enum fx_mode)r->mode, in->utc_ms), late = fx_run_late_ms(r->mode);

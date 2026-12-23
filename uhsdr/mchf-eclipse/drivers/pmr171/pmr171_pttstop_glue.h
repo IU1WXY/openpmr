@@ -7,6 +7,8 @@
 
 #define PTTSTOP_UP_MS    50u     /* the PTT let go this long, all of it, before a press counts again: contact bounce */
 #define PTTSTOP_HELD_MS  30u     /* a held PTT open for less is still held: the PTT handler's release, PTTPIN_RELEASE_TICKS of 10 ms */
+#define PTTSTOP_SIGHT_MS 20u     /* and seen up twice, this far apart: one sight can be a bounce, however long the pass */
+#define PTTSTOP_PROG_MS  1000u   /* a program's PTT over a carrier: on the air by then, or dropped */
 #define PTTSTOP_AFTER_MS 150u    /* a send just ended: a press this soon after was meant as its stop */
 
 /* The wired PTT (its interrupt) or the Bluetooth mic's: true when a send was on the air, between its frames or
@@ -17,6 +19,10 @@ void  Pmr171PttStop_OtherKey(void);  /* the press to come is another key's than 
 _Bool Pmr171PttStop_Taken(void);     /* such a press, until the PTT is let go, every send has ended and TX is off */
 const char *Pmr171PttStop_Note(void);   /* for the screen as long as that lasts, else NULL */
 _Bool Pmr171PttStop_Drops(void);     /* the PTT handler: a TX request now is the stopped send's (or VOX's): dropped */
+void  Pmr171PttStop_TuneKeyUp(_Bool on);   /* RadioManagement_Tune, round its key-up: a press then stops the carrier */
+void  Pmr171PttStop_Program(void);   /* a program's PTT, CAT's or a link's, before its TX request: it stops a carrier */
+_Bool Pmr171PttStop_Carrier(void);   /* a carrier is on, or its tune or sweep runs */
+_Bool Pmr171PttStop_ProgramWaits(void);   /* that program isn't on the air yet */
 void  Pmr171PttStop_Tick(uint32_t ms);   /* the main loop, each pass, after the senders */
 
 /* Each sender's: a send on the air, between its frames or waiting for its slot, turn or TX. Read in the interrupt. */

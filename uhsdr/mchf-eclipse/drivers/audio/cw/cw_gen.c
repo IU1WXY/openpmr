@@ -1205,12 +1205,26 @@ static void CwGen_TextGone(void)
     text_path = text_fed = false;
 }
 
-/* The switch to receive (SwitchTxRx), the output already muted */
+/* The switch to receive (SwitchTxRx), the output already muted, and PSK's closing tone (HandlePttOnOff). fix-368-3: in RTTY and PSK the keyer types: what it, or
+ * a text cut short, left in the queue goes too, and an element half typed, or the next over starts with them. A straight
+ * key's CW never reads the queue. While the UI has the queue it is the macro recorder's */
 void CwGen_TxOff(void)
 {
     const uint32_t primask = __get_PRIMASK();
     __disable_irq();
+    const uint32_t reader = DigiModes_TxBufferGetCurrentConsumer();
+    const bool typed = reader == RTTY || reader == BPSK;
+    if (typed)
+    {
+        text_fed = true;
+        ps.space_timer = 0;
+    }
     CwGen_TextGone();
+    if (typed || (reader == CW && ts.cw_keyer_mode == CW_KEYER_MODE_STRAIGHT))
+    {
+        DigiModes_TxBufferReset();
+        ps.sending_char = 0;
+    }
     __set_PRIMASK(primask);
 }
 #endif

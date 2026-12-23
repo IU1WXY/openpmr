@@ -41,6 +41,7 @@ void RadioManagement_Request_TxOff(void) { ts.ptt_req = false; ts.tx_stop_req = 
 static bool macro_on;   /* a keyer button's text in UHSDR's own CW sender */
 void CwGen_AbortSending(void) { aborts++; macro_on = false; }
 bool CwGen_SenderBusy(void) { return macro_on; }
+void Pmr171PttStop_Program(void) { }
 #ifndef STUB_DIGI_MODE
 static bool digi_rtty;   /* the radio in RTTY, for a keyer button's text there */
 bool is_demod_rtty(void) { return digi_rtty; }

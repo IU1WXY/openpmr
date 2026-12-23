@@ -37,6 +37,11 @@ int Pmr171Tuner_Busy(void) { return 0; }
 int Pmr171SwrSweep_Running(void);
 int Pmr171SwrSweep_Running(void) { return 0; }
 bool RadioManagement_Tune(bool on) { return on; }
+void RadioManagement_Request_TxOnCat(void) { asks++; ts.ptt_req = true; }
+void CatDriver_DropPtt(void);
+void CatDriver_DropPtt(void) { cat = 0; }
+void Pmr171TxRefuse_Note(int why);
+void Pmr171TxRefuse_Note(int why) { (void)why; }
 bool Pmr171Tuner_CwHeld(void);
 bool Pmr171Tuner_CwHeld(void) { return false; }
 bool Pmr171SwrSweep_CwHeld(void);

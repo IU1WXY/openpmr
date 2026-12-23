@@ -25,7 +25,7 @@ enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { DEMOD_USB, DEMOD_CW };
 enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_PADDLE };
 enum { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_STRAIGHT, CW_KEYER_MODE_ULTIMATE };
-enum { TX_DISABLE_RXMODE = 1, PSK_MOD_ACTIVE, PSK_MOD_POSTAMBLE, CW };
+enum { TX_DISABLE_RXMODE = 1, PSK_MOD_ACTIVE, PSK_MOD_POSTAMBLE, PSK_MOD_INACTIVE, CW, RTTY, BPSK };
 typedef float float32_t;
 static struct { uint8_t txrx_mode, dmod_mode, cw_keyer_mode, cw_rx_delay, cw_keyer_speed, cw_keyer_weight, cw_paddle_reverse; volatile bool ptt_req, tx_stop_req; bool tune, cw_text_entry; uint8_t tx_disable; uint32_t cw_sidetone_freq, samp_rate; const int *band; } ts;
 static bool is_vfo_b(void) { return false; }
@@ -69,12 +69,14 @@ static void Pmr171Vox_TxOffCmd(void) {}
 static bool Pmr171PttStop_Press(void) { return false; }
 static bool Pmr171PttStop_Taken(void) { return false; }
 #define Pmr171PttStop_Drops() false
+#define Pmr171PttStop_ProgramWaits() false
 static volatile bool line_tx;
 _Bool Pmr171PttPin_Raw(pttpin_line_t line);
 /* typed CW */
 static char typed;
 static bool DigiModes_TxBufferRemove(uint8_t *c, int m) { (void)m; *c = (uint8_t)typed; typed = 0; return *c != 0; }
 static void DigiModes_TxBufferReset(void) { typed = 0; }
+static int DigiModes_TxBufferGetCurrentConsumer(void) { return CW; }   /* fix-368-3: only RTTY and PSK are typed text: test_pttover */
 static void DigiModes_TxBufferPutChar(char c, int m) { (void)c; (void)m; }
 static void DigiModes_TxBufferPutSign(const char *c, int m) { (void)c; (void)m; }
 

@@ -25,7 +25,7 @@ enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { DEMOD_USB, DEMOD_CW };
 enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_PADDLE };
 enum { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_STRAIGHT, CW_KEYER_MODE_ULTIMATE };
-enum { TX_DISABLE_RXMODE = 1, PSK_MOD_ACTIVE, PSK_MOD_POSTAMBLE, CW };
+enum { TX_DISABLE_RXMODE = 1, PSK_MOD_ACTIVE, PSK_MOD_POSTAMBLE, PSK_MOD_INACTIVE, CW, RTTY, BPSK };
 static struct {
     uint8_t txrx_mode, dmod_mode, cw_keyer_mode, cw_rx_delay, cw_keyer_speed, cw_keyer_weight, cw_paddle_reverse;
     volatile bool ptt_req, tx_stop_req;
@@ -68,6 +68,7 @@ static void Psk_Modulator_SetState(int s) { (void)s; }
 static void Pmr171Ptt_Press(void) {}
 static bool DigiModes_TxBufferRemove(uint8_t *c, int m) { (void)m; *c = 0; return false; }
 static void DigiModes_TxBufferReset(void) {}
+static int DigiModes_TxBufferGetCurrentConsumer(void) { return CW; }   /* fix-368-3: only RTTY and PSK are typed text: test_pttover */
 static int DigiModes_TxBufferHasDataFor(int m) { (void)m; return 0; }
 static char sent[64];                      /* the hand's characters, as the keyer reads them */
 static void DigiModes_TxBufferPutChar(char c, int m) { (void)m; const size_t n = strlen(sent); if (n < sizeof sent - 1) { sent[n] = c; sent[n + 1] = 0; } }
@@ -87,6 +88,7 @@ static void softdds_runIQ(float *i, float *q, uint16_t n) { softdds_genIQSingleT
 void RadioManagement_Request_TxOn(void);
 void RadioManagement_Request_TxOnLine(void);
 void RadioManagement_Request_TxOnPaddle(void);
+bool RadioManagement_Request_TxOnCat(void);
 void RadioManagement_Request_TxOff(void);
 static void RadioManagement_SwitchTxRx(uint8_t mode, bool tune_mode);
 static bool Board_PttDahLinePressed(void);
@@ -100,6 +102,7 @@ static bool RadioManagement_TxStale(void) { return false; }   /* page-roll's era
 void Pmr171PttPin_Look(void);
 static volatile bool line_tx;
 #define Pmr171PttStop_Drops() false
+#define Pmr171PttStop_ProgramWaits() false
 #include "uitime.h"
 #include "pttpin.h"
 #include KEEP_RM

@@ -758,7 +758,7 @@ int16_t Psk_Modulator_GenSample()
                         Psk_Modulator_SetState(PSK_MOD_ACTIVE);
                     }
                 }
-                else if (DigiModes_TxBufferHasData())
+                else if (Psk_Modulator_GetState() == PSK_MOD_ACTIVE && DigiModes_TxBufferHasData()) // fix-368-3: the closing tone takes nothing more
                 {
                     if (DigiModes_TxBufferRemove( &psk_state.tx_char, BPSK ))
                     {
