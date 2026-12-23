@@ -9,12 +9,15 @@
  * The codec runs in PendSV, over the main loop, and asks Pmr171Fdv_Ready() first; this runs in the main loop only,
  * so no decode is under way when the books go. Nothing is taken, unpacked or given back while keyed or tuning. */
 #include <stddef.h>
+#include <stdio.h>
+#include <string.h>
 #include "uhsdr_board.h"
 #include "radio_management.h"
 #include "cat_driver.h"
 #include "freedv_uhsdr.h"
 #include "arena.h"
 #include "pmr171_tuner_glue.h"
+#include "pmr171_swrsweep_glue.h"
 #include "pmr171_fdv.h"
 #include "pmr171_fdv_cb.h"
 
@@ -38,7 +41,7 @@ uint32_t Pmr171Fdv700_Gave(void) { return gave; }
 static int keyed(void)
 {
     return ts.txrx_mode != TRX_MODE_RX || ts.ptt_req || ts.tx_stop_req || ts.tune || CatDriver_CatPttActive()
-        || Pmr171Tuner_Busy() || Pmr171Tuner_CwHeld();   /* a tune's CW carrier: the user's mode comes back after it */
+        || Pmr171Tuner_Busy() || Pmr171Tuner_CwHeld() || Pmr171SwrSweep_CwHeld();   /* a tune's or a sweep's CW: the user's mode comes back after it */
 }
 
 static const char *holder(uint8_t owner)
@@ -47,6 +50,15 @@ static const char *holder(uint8_t owner)
         [ARENA_FT8] = "FT8 is on", [ARENA_FT4] = "FT4 is on", [ARENA_WSPR] = "WSPR is on", [ARENA_SSTV] = "SSTV is on",
         [ARENA_JS8] = "JS8 is on", [ARENA_WEFAX] = "WeFax is on", [ARENA_OLIVIA] = "Olivia is on", [ARENA_FT2] = "FT2 is on" };
     return owner < ARENA_OWNERS && on[owner] ? on[owner] : "memory in use";
+}
+
+const char *Pmr171Fdv700_TxText(void)
+{
+    static char b[33];           /* TXR_TEXT_MAX and its end */
+    const char *const on = why ? strstr(why, " is on") : NULL;
+    if (on == NULL) return NULL;
+    snprintf(b, sizeof b, "TX off: turn %.*s off for 700D", (int)(on - why), why);
+    return b;
 }
 
 void Pmr171Fdv700_Tick(struct arena *a)

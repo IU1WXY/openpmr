@@ -55,6 +55,8 @@ static int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return on[S_SWIT
 static int Pmr171Hop_TxRefuse(void) { return on[S_HOP]; }
 static int Pmr171Crypt_ClearRefuse(const char *why) { crypt_why = why; return on[S_CRYPT]; }
 static int Pmr171Fdv_Ready(void) { return fdv_ready; }
+static const char *fdv_why;      /* why it can't open */
+static const char *Pmr171Fdv700_Why(void) { return fdv_why; }
 static void CatDriver_DropPtt(void) { drops++; }
 static void Pmr171TxRefuse_Note(uint8_t r) { notes++; noted = r; }
 static int Pmr171ChanUi_TxOff(void) { return on[S_CHAN]; }   /* chan-txoff: the channel in use has its TX row off, PTT kept */
@@ -145,6 +147,8 @@ int main(void)
     /* flash-700d: FreeDV without its codebooks never keys, crypt's reason first; no other mode asks */
     memset(on, 0, sizeof on); fdv_ready = false; notes = drops = 0; ts.ptt_req = true;
     CHECK(!chain(7100000u, &pa) && noted == TXR_BUSY && notes == 1 && !ts.ptt_req && drops == 1);
+    fdv_why = "FT8 is on"; ts.ptt_req = true; notes = drops = 0;
+    CHECK(!chain(7100000u, &pa) && noted == TXR_FDV_SHUT && txr_wire(noted) == 75 && notes == 1 && !ts.ptt_req && drops == 1);
     on[S_CRYPT] = true; CHECK(!chain(7100000u, &pa) && noted == TXR_CRYPT);
     on[S_CRYPT] = false; ts.digital_mode = DigitalMode_RTTY; CHECK(chain(7100000u, &pa));
     ts.digital_mode = DigitalMode_FreeDV; ts.dmod_mode = DEMOD_USB; CHECK(chain(7100000u, &pa));

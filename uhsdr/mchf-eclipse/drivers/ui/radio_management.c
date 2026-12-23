@@ -1800,7 +1800,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             tx_ok = false;
             ts.ptt_req = false;
             CatDriver_DropPtt();
-            why = TXR_BUSY; // the FreeDV screen says which mode has the memory
+            why = Pmr171Fdv700_Why() ? TXR_FDV_SHUT : TXR_BUSY; // shut, or the pass before it opens
         }
 #endif
 #endif

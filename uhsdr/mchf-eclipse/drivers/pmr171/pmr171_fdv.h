@@ -17,5 +17,6 @@ struct arena;
 void Pmr171Fdv700_Tick(struct arena *a);   /* the main loop, before another mode claims the arena */
 int  Pmr171Fdv_Ready(void);                /* 1: the codec may run (1600, or 700D with its books); PendSV and the key-up ask */
 const char *Pmr171Fdv700_Why(void);        /* why 700D can't open, else NULL */
+const char *Pmr171Fdv700_TxText(void);     /* a key-up refused for it: "TX off: turn FT8 off for 700D"; NULL: no mode to name */
 uint32_t Pmr171Fdv700_Gave(void);          /* counts the arena given back: a mode refused meanwhile tries again */
 #endif

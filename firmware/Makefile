@@ -1266,7 +1266,7 @@ build/test_fdv700: test/test_fdv700.c $(wildcard test/fdv700_stub/*.h) $(F7D)/pm
 	@grep -q 'SRC := $$(filter-out drivers/freedv/codebooknewamp1.c,$$(SRC)) drivers/pmr171/pmr171_fdv_cb.c drivers/pmr171/pmr171_fdv700.c' $(F7D)/../Makefile \
 	  || { echo "fdv700: the image still builds the plain tables"; exit 1; }
 	$(CC) $(CFLAGS) $(F7D_DEF) -Itest/fdv700_stub -Iarena -I$(F7D)/pmr171 -isystem $(F7D)/freedv -DHANDLE_FN='"$(abspath build/f7d_handle.c)"' \
-	  test/test_fdv700.c build/f7d_fdv700.c $(F7D)/pmr171/pmr171_fdv_cb.c $(ARN) $(F7D_O) -lm -o $@
+	  test/test_fdv700.c build/f7d_fdv700.c $(F7D)/pmr171/pmr171_fdv_cb.c $(ARN) $(F7D_O) -Wl,--wrap=Pmr171FdvCb_Unpack -lm -o $@
 
 # rsmp: the resampler between the decoders' tap and Olivia (olivia-glue); its own lines
 RSM      = rsmp/rsmp.c

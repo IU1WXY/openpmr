@@ -32,10 +32,15 @@ struct stub_ts ts;
 struct stub_dwt stub_dwt;
 freedv_conf_t freedv_conf;
 struct freedv *f_FREEDV;
-static int cat_ptt, tuner_busy, cw_held;
+static int cat_ptt, tuner_busy, cw_held, sweep_cw;
 int CatDriver_CatPttActive(void) { return cat_ptt; }
 int Pmr171Tuner_Busy(void) { return tuner_busy; }
 int Pmr171Tuner_CwHeld(void) { return cw_held; }
+int Pmr171SwrSweep_CwHeld(void) { return sweep_cw; }
+static int unpacks, damage;        /* the unpacker counted, and made to find a bad sum */
+int __real_Pmr171FdvCb_Unpack(float *out);
+int __wrap_Pmr171FdvCb_Unpack(float *out);
+int __wrap_Pmr171FdvCb_Unpack(float *out) { unpacks++; return __real_Pmr171FdvCb_Unpack(out) && !damage; }
 
 static float plain[FDV_CB_VALUES], unpacked[FDV_CB_VALUES];
 
@@ -190,16 +195,19 @@ static void test_arena(void *mem, size_t bytes)
         CHECK(kept);
         char line[40];                              /* fdv_status's */
         CHECK(snprintf(line, sizeof line, "%s can't open: %s", "700D", Pmr171Fdv700_Why()) < (int)sizeof line);
+        const char *const tx = Pmr171Fdv700_TxText();                       /* the key-up's: the whole of it fits */
+        CHECK(snprintf(line, sizeof line, "TX off: turn %s", by[i].why) > 0 && tx && strlen(tx) <= 32u && strstr(tx, " off for 700D")
+              && strncmp(tx, line, strlen(line) - strlen(" is on")) == 0);
         if (i & 1) { mode(DEMOD_USB, DigitalMode_None); tick(); CHECK(why_is(NULL) && Pmr171Fdv700_Gave()); arena_release(&A, by[i].owner); continue; }
         CHECK(arena_release(&A, by[i].owner) == ARENA_OK); tick(); CHECK(books_ok() && why_is(NULL));
     }
     mode(DEMOD_USB, DigitalMode_None); tick(); CHECK(shut());
 
     /* keyed in any way: not opened, not given back; done on the first pass after */
-    for (int k = 0; k < 7; k++) {
+    for (int k = 0; k < 8; k++) {
         #define KEY(v) do { switch (k) { case 0: ts.txrx_mode = (v) ? TRX_MODE_TX : TRX_MODE_RX; break; case 1: ts.ptt_req = (v); break; \
             case 2: ts.tx_stop_req = (v); break; case 3: ts.tune = (v); break; case 4: cat_ptt = (v); break; \
-            case 5: tuner_busy = (v); break; default: cw_held = (v); } } while (0)
+            case 5: tuner_busy = (v); break; case 6: cw_held = (v); break; default: sweep_cw = (v); } } while (0)
         KEY(1); mode(DEMOD_DIGI, DigitalMode_FreeDV); tick(); CHECK(shut() && !Pmr171Fdv_Ready());
         KEY(0); tick(); CHECK(books_ok());
         const uint32_t g = Pmr171Fdv700_Gave();
@@ -259,6 +267,21 @@ static void test_handle(void)
     tick(); CHECK(shut()); avail = 5000; FreeDv_HandleFreeDv(); CHECK(n_rx == 2);
 }
 
+/* ---- 5: a bad table sum: said, never sent, and not tried again on each pass. Last: it lasts until a restart */
+static void test_damaged(void)
+{
+    static uint8_t mem[256 * 1024] __attribute__((aligned(32)));
+    CHECK(arena_init(&A, mem, sizeof mem) == ARENA_OK);
+    memset(&ts, 0, sizeof ts);
+    f_FREEDV = (struct freedv *)&A; freedv_conf.mode = 1; mode(DEMOD_DIGI, DigitalMode_FreeDV);
+    damage = 1; unpacks = 0;
+    for (int i = 0; i < 5; i++) { tick(); CHECK(shut() && !Pmr171Fdv_Ready() && why_is("bad tables") && A.owner == ARENA_FREE); }
+    CHECK(unpacks == 1 && Pmr171Fdv700_TxText() == NULL);      /* no mode to turn off */
+    mode(DEMOD_USB, DigitalMode_None); tick(); CHECK(why_is(NULL));
+    mode(DEMOD_DIGI, DigitalMode_FreeDV); tick(); tick(); CHECK(unpacks == 1 && shut() && why_is("bad tables"));
+    freedv_conf.mode = 0; tick(); CHECK(Pmr171Fdv_Ready() && why_is(NULL));   /* 1600 runs */
+}
+
 int main(void)
 {
     CHECK(sizeof codes0 == FDV_CB_BYTES / 2 && sizeof codes1 == FDV_CB_BYTES / 2);
@@ -286,6 +309,7 @@ int main(void)
         munmap(radio, sizeof mem);
     }
     test_handle();
+    test_damaged();
     printf("fdv700: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
