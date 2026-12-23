@@ -585,6 +585,35 @@ static void test_info(void)      /* INFO's own text, kept as store words: whole 
     CHECK(!b[0], "'%s'", b);
     pmr171_js8_info[0] = 0;
 }
+static void test_info_reply(void)    /* fix-363-2: the automatic INFO? reply sends that text, as it is at that moment */
+{
+    struct js8_air air[JS8R_FRAMES];
+    struct js8_join j;
+    struct js8_msg m;
+    char me[12], grid[5], ask[40], got[JS8_TEXT_LEN], want[60];
+    bool whole = false;
+    Pmr171Js8_Me(me, grid);
+    snprintf(ask, sizeof ask, "%s INFO?", me);
+    const int n = js8_build(JS8_NORMAL, "Q2DEF", "FN20", ask, air, JS8R_FRAMES);
+    js8_join_init(&j);
+    for (int i = 0; i < n; i++) {
+        struct js8_frame f;
+        const struct js8_rx rx = { .hz = 1500, .slot = i + 1 };
+        whole = js8_frame_unpack(&air[i], &f) == 0 && js8_join_add(&j, &f, &rx, &m) > 0;
+    }
+    CHECK(whole && !strcmp(m.to, me) && !strcmp(m.from, "Q2DEF"), "Q2DEF asks %s: %d frames", me, n);
+    const uint8_t was = st.set.autoreply;
+    st.set.autoreply = JS8_A_INFO;
+    CHECK(Pmr171Js8_SetInfo("") == 0 && heard(&m, 1000, got, sizeof got) == 0, "none written: no reply");
+    CHECK(Pmr171Js8_SetInfo("QCX 5W dipole") == 0 && heard(&m, 2000, got, sizeof got) == 1 && !strcmp(got, "Q2DEF INFO QCX 5W DIPOLE"), "'%s'", got);
+    CHECK(Pmr171Js8_SetInfo("123456789012345678901234567890") == 0 && heard(&m, 3000, got, sizeof got) == 1, "changed with JS8 open");
+    snprintf(want, sizeof want, "Q2DEF INFO %s", "123456789012345678901234567890");
+    CHECK(!strcmp(got, want), "'%s'", got);
+    st.set.autoreply = 0;
+    CHECK(heard(&m, 4000, got, sizeof got) == 0, "the setting off: no reply");
+    st.set.autoreply = was;
+    CHECK(Pmr171Js8_SetInfo("") == 0, "cleared");
+}
 static void test_panel_js8(void)
 {
     test_info();
@@ -593,6 +622,7 @@ static void test_panel_js8(void)
     pmr171_ft8_mode = 3;
     pass(100);
     CHECK(Pmr171Js8_IsOpen() && !strcmp(panel_end(), "-"), "JS8 open, nothing sent from here yet");
+    test_info_reply();
     in_ctl[0] = in_ctl[1] = 0;            /* no phone, no laptop */
     int r0 = requests;
     CHECK(Pmr171Js8_PanelSend(JS8R_TEXT, "Q2DEF GOOD MORNING FROM THE RADIO ALONE", 1500) == NULL, "taken");

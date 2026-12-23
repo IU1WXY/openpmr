@@ -106,6 +106,13 @@ int Pmr171Js8_SetInfo(const char *t)
     return 0;
 }
 
+/* a message heard; the automatic INFO? reply sends the operator's text as it is now, and none written: no reply */
+static int heard(const struct js8_msg *m, int64_t t_ms, char *reply, size_t n)
+{
+    Pmr171Js8_InfoText(st.set.info, sizeof st.set.info);
+    return js8_station_heard(&st, m, t_ms, reply, n);
+}
+
 bool Pmr171Js8_Open(struct arena *a, uint8_t mode, uint32_t rate)
 {
     if (J || mode < JS8_MODE_FIRST || mode > JS8_MODE_FIRST + 3u || rate < JS8_RATE || rate % JS8_RATE) return false;
@@ -263,7 +270,7 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
         struct js8_msg m;
         if (js8_frame_unpack(&a, &f) != 0 || js8_join_add(&join, &f, &l[i], &m) <= 0) continue;
         char reply[JS8_TEXT_LEN];
-        const int ar = js8_station_heard(&st, &m, (int64_t)now + off, reply, sizeof reply);
+        const int ar = heard(&m, (int64_t)now + off, reply, sizeof reply);
 #ifndef PMR171_RX_ONLY
         if (ar == 1 && reply[0]) auto_reply(reply, now);   /* one at most: the rest find it busy */
 #else
