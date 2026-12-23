@@ -107,7 +107,7 @@ PTT stops TUNE, a tune and the SWR sweep the same way: let go, then press again 
 
 In RTTY and PSK, letting go of PTT ends TX, even while a keyer button's text is going out. PSK sends its closing tone first, a little over a second; let go in the first second or so and there is none. Text not sent when you let go is dropped. With a paddle or a keyer button there's nothing to let go: TX ends by itself when all the text is sent and you've keyed nothing for the break delay, or for a word gap and a half at your keyer speed if that's longer. Letters you key during the closing tone aren't lost: they go out right after it. To talk again during the closing tone, press PTT and hold it: you're on the air again when the tone ends.
 
-Hold `.` to send a carrier for tuning. Any key, PTT or 30 seconds ends it, whatever the TX timer is set to. It refuses while a tune or an SWR sweep runs. <!-- TX -->
+Hold `.` to send a carrier for tuning. Any key, PTT or 30 seconds ends it, whatever the TX timer is set to. It refuses while a tune or an SWR sweep runs. The dial doesn't move while a carrier is up. A tune and the sweep key more than once, and between two key-ups the knob, the app's knob and the satellite page can still move it, so leave them alone until it ends. <!-- TX -->
 
 <!-- source: docs/tester-guide.md -->
 
