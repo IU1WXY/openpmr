@@ -595,7 +595,7 @@ static void left_on(void)
         snprintf(what, sizeof what, "TX held in CW by %s", who == 0 ? "CAT" : who == 1 ? "VOX" : "typed CW's gaps");
         ready(CW_KEYER_MODE_STRAIGHT, 20, 0);
         cat_ptt = who == 0; vox = who == 1; text_now = who == 2 ? 0 : -1; ts.ptt_req = true;
-        run(8000); CHECK(stuck() && nair == 0);
+        run(8000); CHECK(stuck() && nair == 0 && !ts.tx_stop_req);
         cat_ptt = vox = false; text_now = -1;
         run(100); CHECK(!stuck());
     }
