@@ -4,6 +4,7 @@
  * and interrupt, cw_gen.c's keyer and straight key, pmr171_keys_glue.c's scan rule. The audio interrupt runs 3 blocks
  * each 2 ms throughout; the main loop passes every 10 ms, but not in the stop. A key pressed or let go in it never
  * starts TX and leaves no element; the next press, made after it, keys and unkeys.
+ * fix-366-4 (review-next-image M1): a refused CAT, FT-817, RTS or link key-up leaves no PTT held, over their own text too.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -13,6 +14,8 @@
 #include "txrefuse.h"
 #include "uitime.h"
 #include "keys.h"
+#include "cat_dispatch.h"
+#include "opctl.h"
 
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s  [%s]\n", __FILE__, __LINE__, #x, what); fails++; } } while (0)
@@ -24,13 +27,14 @@ enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_PADDLE };
 enum { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_STRAIGHT, CW_KEYER_MODE_ULTIMATE };
 enum { TX_DISABLE_RXMODE = 1, PSK_MOD_ACTIVE, PSK_MOD_POSTAMBLE, CW };
 typedef float float32_t;
-static struct { uint8_t txrx_mode, dmod_mode, cw_keyer_mode, cw_rx_delay; volatile bool ptt_req, tx_stop_req; bool tune, cw_text_entry; } ts;
+static struct { uint8_t txrx_mode, dmod_mode, cw_keyer_mode, cw_rx_delay; volatile bool ptt_req, tx_stop_req; bool tune, cw_text_entry; uint8_t tx_disable; } ts;
 static struct { uint32_t tune_new; } df = { 14050000u };
 static uint32_t now_ms, erases;
 static bool in_irq, queue_empty = true;
 static volatile uint8_t tx_by, keyup_by;
 static int keyups, notes, cat_drops;
 static uint8_t noted;
+static bool note_due, fm_stuck;   /* fm_stuck: broadcast FM open and its close fails */
 
 static uint32_t HAL_GetTick(void) { return now_ms; }
 static uint32_t __get_IPSR(void) { return in_irq; }
@@ -40,16 +44,14 @@ static void __disable_irq(void) {}
 static void __enable_irq(void) {}
 static uint32_t Pmr171Flash_Erases(void) { return erases; }
 static int Pmr171Cat_RxEmpty(void) { return queue_empty; }
-static void CatDriver_DropPtt(void) { cat_drops++; }
-static void Pmr171TxRefuse_Note(uint8_t r) { notes++; noted = r; }
-static bool RadioManagement_FmRefuse(void) { return false; }
+static void Pmr171TxRefuse_Note(uint8_t r) { notes++; noted = r; note_due = true; }
+static bool RadioManagement_FmRefuse(void) { if (fm_stuck) Pmr171TxRefuse_Note(TXR_FM_OPEN); return fm_stuck; }
 static bool RadioManagement_IsTxDisabledBy(int x) { (void)x; return false; }
 static int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return TXP_OK; }
 static int Pmr171Tuner_CwHeld(void) { return 0; }
 static int Pmr171SwrSweep_CwHeld(void) { return 0; }
 static int Pmr171ChanUi_KeyUpWait(void) { return 0; }
 static int Pmr171Tuner_KeyWaiting(void) { return 0; }
-static bool CatDriver_CatPttActive(void) { return false; }
 static bool CatDriver_CWKeyPressed(void) { return false; }
 static bool Pmr171Vox_Holding(void) { return false; }
 static bool Pmr171Ft8_Holding(void) { return false; }
@@ -86,7 +88,37 @@ void RadioManagement_Request_TxOnLine(void);
 void RadioManagement_Request_TxOnPaddle(void);
 void RadioManagement_Request_TxOff(void);
 bool RadioManagement_TxStale(void);
-static bool RadioManagement_IsTxDisabled(void) { return RadioManagement_TxStale(); }
+#include SK_RMH_C                  /* IsTxDisabled and Request_TxOnCat's line, from radio_management.h */
+/* CAT's own text: our glue's PTT, the FT-817 driver's (its commands and the RTS line), and the app link's (opctl.c whole) */
+#define uhsdr_bool bool
+#define __IO volatile
+#define CAT_BUFFER_SIZE 256
+static __IO int32_t cat_head, cat_tail;
+static struct { bool cat_ptt_active; } cat_driver;
+static uint8_t ft817_tag[CAT_BUFFER_SIZE], ft817_key_port;
+static volatile uint32_t ft817_put_n;
+static uint32_t ft817_key_at, rx_out, cat_ptt_at;
+static bool ft817_key_rts, rts_down, cat_ptt_active;
+static struct cat_ctx ctx;
+static enum cat_iface cat_ptt_iface;
+static struct opctl lk;
+static struct oproto_link ll;
+static bool CatDriver_PTTKeyPressed(void) { return rts_down; }
+static int Pmr171Oproto_PttActive(void) { return lk.ptt; }
+static int Pmr171Bt_PttActive(void) { return 0; }
+void oproto_link_ptt_result(struct oproto_link *l, int seq, bool on, uint8_t reason, uint8_t txcheck, uint32_t now) { (void)l; (void)seq; (void)on; (void)reason; (void)txcheck; (void)now; }
+void oproto_link_tick(struct oproto_link *l, uint32_t now) { (void)l; (void)now; }
+void oproto_link_close(struct oproto_link *l) { (void)l; }
+void oproto_link_set_access(struct oproto_link *l, uint8_t access, uint8_t reason) { (void)l; (void)access; (void)reason; }
+bool oproto_link_send(struct oproto_link *l, const struct oproto_msg *m, int seq) { (void)l; (void)m; (void)seq; return true; }
+#include SK_FT_C
+#define RadioManagement_Request_TxOnCat  Ft817Cat_TxOnCat
+#define CatDriver_CatPttActive           Ft817Cat_CatPttActive
+#include SK_DRV_C
+#undef RadioManagement_Request_TxOnCat
+#undef CatDriver_CatPttActive
+#include SK_CAT_C
+#define CatDriver_DropPtt() (cat_drops++, CatDriver_DropPtt())
 void CwGen_DahIRQ(void);
 void CwGen_DitIRQ(void);
 void CwGen_DropKeys(void);
@@ -122,6 +154,7 @@ static struct { uint32_t dial_detents; } pmr171_linkdiag;
 static uint32_t km_enc_count, km_dial_t0;
 #undef PMR171_CAT
 #include SK_ENC_C
+#define PMR171_CAT
 
 /* the audio interrupt, 1500 blocks a second: as audio_driver.c calls CwGen_Process */
 static unsigned carrier, elements;
@@ -142,9 +175,11 @@ static void audio(unsigned ms)
     }
     in_irq = false;
 }
-static void RadioManagement_SwitchTxRx(uint8_t mode, bool tune_mode)
+static void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 {
     (void)tune_mode;
+#include SK_FM_C                   /* its first refusal */
+    const uint8_t mode = txrx_mode;
     if (mode == TRX_MODE_TX) { keyups++; keyup_by = tx_by; tx_by = TXSW_BY_OTHER; }
     ts.txrx_mode = mode;
     now_ms += 4u;
@@ -253,6 +288,63 @@ static void links(void)   /* CAT, a link, an app, the tune: refused till their q
     CHECK(keyups == 1 && ts.txrx_mode == TRX_MODE_TX);
     line(0, false); wait_ms(100, true);
     CHECK(ts.txrx_mode == TRX_MODE_RX);
+}
+
+/* review-next-image M1: every asker's key-up, refused: nothing of it holds TX once the mic is let go */
+static uint8_t link_ok(void *u, uint32_t hz) { (void)u; (void)hz; return 0; }
+static uint8_t link_safe(void *u) { (void)u; return 0; }
+static void ask(int src, bool on)
+{
+    if (src == 0) { ctx.active = CAT_IF_USB; glue_set_ptt(on); return; }
+    if (src <= 2) { rts_down = src == 2 && on; CatDriver_CatEnableTX(on); return; }
+    const struct opctl_radio r = { .tx = ts.txrx_mode == TRX_MODE_TX, .tx_req = ts.ptt_req,
+                                   .tx_disabled = RadioManagement_IsTxDisabled(), .policy = link_ok, .protect = link_safe };
+    const struct oproto_msg m = { .type = OP_PTT, .u.ptt.on = on };
+    run(opctl_msg(&lk, &ll, 0, &m, &r, now_ms));
+}
+static void passes(unsigned ms)   /* the main loop: the PTT handler, then a refusal told to the links */
+{
+    for (unsigned t = 0; t < ms; t += 10u) {
+        wait_ms(10, true);
+        if (note_due) { note_due = false; run(opctl_refused(&lk, &ll, noted, now_ms)); }
+    }
+}
+static void refused(void)
+{
+    static const char *const sn[] = { "our CAT", "FT-817 CAT", "RTS", "the link or an app" };
+    static const char *const cn[] = { "in the wait after an erase", "with FM open", "with FM opened before the switch" };
+    static const char *const on[] = { "off first", "off late", "never off" };
+    for (int s = 0; s < 4; s++) for (int c = 0; c < 3; c++) for (int o = 0; o < 3; o++) {
+        char t[96];
+        snprintf(t, sizeof t, "%s %s, %s", sn[s], cn[c], on[o]);
+        what = t;
+        cat_ptt_active = cat_driver.cat_ptt_active = false;
+        opctl_init(&lk); lk.access = OPA_CONTROL;
+        ready(DEMOD_USB, CW_KEYER_MODE_IAM_B);
+        note_due = false;
+        if (c == 0) { wait_ms(700, false); erases++; queue_empty = false; }
+        fm_stuck = c == 1;
+        ask(s, true);
+        fm_stuck = c != 0;
+        passes(20);
+        CHECK(keyups == 0 && !ts.ptt_req && !CatDriver_CatPttActive());
+        fm_stuck = false; queue_empty = true;
+        passes(100);
+        if (o == 0) ask(s, false);
+        passes(20);
+        for (int n = 1; n <= 2; n++) {                     /* the mic: keyed, let go, twice */
+            line(0, true); passes(100);
+            CHECK(keyups == n && ts.txrx_mode == TRX_MODE_TX);
+            line(0, false); passes(100);
+            CHECK(keyups == n && ts.txrx_mode == TRX_MODE_RX);
+            if (n == 1 && o == 1) { ask(s, false); passes(20); }
+        }
+        ask(s, false); passes(20);                         /* and the program's next over is its own */
+        ask(s, true); passes(100);
+        CHECK(keyups == 3 && ts.txrx_mode == TRX_MODE_TX && CatDriver_CatPttActive());
+        ask(s, false); passes(20);
+        CHECK(ts.txrx_mode == TRX_MODE_RX && !CatDriver_CatPttActive());
+    }
 }
 
 static void waits(void)   /* fix-366-3: what a sender with a time of its own looks at: 1 until the stop is over, and once for a stop missed */
@@ -419,6 +511,7 @@ int main(void)
     lines_in_stop();
     waits();
     links();
+    refused();
     sender();
     panel();
     knob();

@@ -15,6 +15,7 @@
  * TX timer bounds a stuck source.
  * After a flash erase (stopped, then wait) VOX only waits: audio from in the stop
  * doesn't count, a key-up dropped by it doesn't lock, and audio that goes on keys at its end.
+ * An erase never ends TX: a key-up that was on the air and isn't any more locks VOX then too.
  */
 #ifndef VOX_H
 #define VOX_H
@@ -34,6 +35,7 @@ struct vox {
     uint8_t idle;      /* ticks since the last packet */
     uint8_t hang;
     uint8_t keyed;     /* VOX asked for TX and holds it */
+    uint8_t air;       /* and TX has been seen on since */
     uint8_t locked;    /* a key-up failed or TX was ended: wait for VOX off */
 };
 

@@ -50,8 +50,7 @@ static void CatDriver_CatEnableTX(bool enable)
     {
         if(RadioManagement_IsTxDisabled() == false)
         {
-            RadioManagement_Request_TxOnCat();
-            cat_driver.cat_ptt_active = true;
+            cat_driver.cat_ptt_active = RadioManagement_Request_TxOnCat(); // a refused key-up holds nothing
         }
     }
     else

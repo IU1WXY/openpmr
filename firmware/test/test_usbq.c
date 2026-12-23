@@ -74,7 +74,7 @@ static uint32_t op_lines;
 static int tx_offs, tx_ons;
 static bool ptt_req;                        /* ts.ptt_req: a TX request the main loop's PTT handler would take */
 static void RadioManagement_Request_TxOff(void) { tx_offs++; ptt_req = false; }
-static void RadioManagement_Request_TxOnCat(void) { tx_ons++; ptt_req = true; }
+static bool RadioManagement_Request_TxOnCat(void) { tx_ons++; ptt_req = true; return true; }
 static bool CatDriver_PTTKeyPressed(void) { return false; }
 static bool drv;                            /* usbq-fall: the FT-817 bytes left for ft817_service */
 static void Ft817Cat_HandleProtocol(void);

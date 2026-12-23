@@ -45,7 +45,7 @@ static int tx_on, tx_off, presses;
 static bool tx_disabled;
 static void Pmr171Ptt_Press(void) { presses++; }
 static bool RadioManagement_IsTxDisabled(void) { return tx_disabled; }
-static void RadioManagement_Request_TxOnCat(void) { tx_on++; }
+static bool RadioManagement_Request_TxOnCat(void) { tx_on++; return true; }
 static void RadioManagement_Request_TxOff(void) { tx_off++; }
 /* the driver's buffer, each byte with its link, as pmr171_ft817.c keeps them; its loop
  * takes whole 5-byte commands, and a PTT-on (08) keys with the link of its last byte */
@@ -85,7 +85,7 @@ static volatile uint32_t *rx_in_at(void)
 }
 #define CatDriver_InterfaceBufferAddData Ft817Cat_InterfaceBufferAddData
 #define CatDriver_CatPttActive           Ft817Cat_CatPttActive
-void Ft817Cat_TxOnCat(void);
+bool Ft817Cat_TxOnCat(void);
 #define RadioManagement_Request_TxOnCat  Ft817Cat_TxOnCat
 #include FT817DRV
 #undef RadioManagement_Request_TxOnCat

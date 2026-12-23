@@ -66,12 +66,14 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, unsigned packets, 
     const int over = active && v->idle < VOX_STALL && vox_level(v) > in->threshold;
 
     if (v->keyed) {
+        if (in->tx_on)
+            v->air = 1;
         if (!active) {                     /* VOX off, another source, USB gone */
             v->keyed = 0; v->locked = 0; v->hang = 0;
             return in->tx_on || in->pending ? VOX_UNKEY : VOX_NONE;
         }
         if (!in->tx_on && !in->pending) {  /* refused, tripped, timed out: drop, lock until VOX off */
-            v->keyed = 0; v->locked = !wait; v->hang = 0;   /* in the wait it was dropped, not refused */
+            v->keyed = 0; v->locked = v->air || !wait; v->hang = 0;   /* in the wait it was dropped, not refused, unless it was on the air */
             return VOX_NONE;
         }
         if (over) {
@@ -87,7 +89,7 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, unsigned packets, 
         return VOX_NONE;
     }
     if (over && !wait && !in->tx_on && !in->pending) {  /* never takes over another path's TX */
-        v->keyed = 1; v->hang = 0;
+        v->keyed = 1; v->air = 0; v->hang = 0;
         return VOX_KEY;
     }
     return VOX_NONE;
