@@ -33,7 +33,7 @@ typedef uint8_t power_level_t;
 #define MAX_BANDS 4
 typedef struct { uint32_t tune, size; uint8_t band_mode; } BandInfo;
 static BandInfo band0 = { .band_mode = 1 };   /* the VFO's band: slot 1 */
-static struct { uint8_t txrx_mode, ptt_req, dmod_mode, menu_mode, power_level, fm_sql_threshold, digital_mode, cat_band_index; uint32_t flags1;
+static struct { uint8_t txrx_mode, ptt_req, dmod_mode, menu_mode, power_level, tune_power_level, fm_sql_threshold, digital_mode, cat_band_index; uint32_t flags1;
                 bool cw_lsb, tune, cw_text_entry, tx_stop_req, digi_lsb;
                 uint32_t fm_subaudible_tone_gen_select, fm_subaudible_tone_det_select; uint16_t filter_path; uint32_t vfo_mem_mode; int32_t iq_freq_mode;
                 uint16_t filter_path_mem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX];
@@ -166,7 +166,9 @@ STUB int Pmr171EepromCal_PwrWOn(uint32_t hz) { (void)hz; return 0; }
 #define RadioManagement_GetTXDialFrequency() df.tune_new
 #define RadioManagement_GetBand(hz) ((void)(hz), ts.band)
 #define step prot_step
+#define PA_LEVEL_TUNE_KEEP_CURRENT 30
 void Pmr171TxProtect_RestoreNow(void);
+int Pmr171TxProtect_LevelTakes(uint8_t level);
 #include CKG_RESTORE
 #undef step
 #define PMR171_RK_SPLIT 0x01u
@@ -1796,7 +1798,7 @@ static int32_t Pmr171UiApps_RowGet(unsigned r) { (void)r; return 0; }
 static int mw_row_steps(unsigned r, int busy, int n, int32_t *v) { (void)r; (void)busy; *v = n; return row_no; }
 static int mw_row_value(unsigned r, int busy, int32_t *v) { (void)r; (void)busy; (void)v; return row_no; }
 static int Pmr171UiApps_RowSetLink(unsigned r, int32_t v)
-{ if (r == ST_R_FM_TONE_TX) ts.fm_subaudible_tone_gen_select = (uint32_t)v; if (r == ST_R_FM_TONE_RX) ts.fm_subaudible_tone_det_select = (uint32_t)v; return 0; }
+{ if (r == ST_R_FM_TONE_TX && ts.ptt_req) return 7; if (r == ST_R_FM_TONE_TX) ts.fm_subaudible_tone_gen_select = (uint32_t)v; if (r == ST_R_FM_TONE_RX) ts.fm_subaudible_tone_det_select = (uint32_t)v; return 0; }
 #include CKG_ROW
 #undef after
 static void row(int r, int32_t v) { const struct mw_entry e = { r }; (void)row_change(&e, false, v, 0, 0, 0); }
@@ -1992,13 +1994,105 @@ static void k_rt_first(void)   /* M3: one set in a scan, then a frequency: on th
     r_freq(14076000u);
     CHECK(cui.on == CHANUI_ON_NONE && ts.power_level == 3);
 }
-static void k_rt_back(void)   /* a poll, or what was read written back, ends no scan; a refused tone neither */
+static void k_rt_power(void)   /* fix-374-3 (M2): any power ends a scan and holds at a PTT, one equal to the VFO's own too */
+{
+    for (int c = 0; c < 8; c++) {
+        const bool chan = c & 1, first_tick = c & 2, freq = c & 4;
+        rs_fresh(true, chan, false);
+        const uint8_t v = ts.power_level;                           /* as read in the scan */
+        cat_power((power_level_t)v);
+        CHECK(!cui.scanning && cui.on == 5 && ts.power_level == v);
+        if (first_tick) tick();
+        if (freq) glue_set_freq(14076000u, 0);
+        keyup();
+        CHECK(freq ? out(14076000u, 14076000u, DEMOD_USB, v, 0) : out(146520000u, 147120000u, DEMOD_FM, v, 12));
+        rx();
+    }
+    rs_fresh(true, false, false);                                   /* the VFO's own, 3; channel 5's is 1, more power */
+    CHECK(ts.power_level == 3);
+}
+/* fix-374-3 (M1): on 5, a set while keyed; then, at RX, A and a PTT. own: a tune's own power, or none (30) */
+static void kx_tune(uint8_t own) { ts.tune = true; ts.tune_power_level = own; prot_saved = ts.power_level; if (own != 30) ts.power_level = own; tx(); }
+static void kx_untune(void) { rx(); ts.tune = false; if (ts.tune_power_level != 30) ts.power_level = prot_saved; ts.tune_power_level = 30; }
+static bool kx_a(uint8_t power, uint32_t tone)
+{
+    tick(); r_freq(14076000u); keyup();
+    const bool ok = out(14076000u, 14076000u, DEMOD_FM, power, tone) && !split_on && cui.on == CHANUI_ON_NONE;
+    rx();
+    return ok;
+}
+static void k_rt_keyed(void)
+{
+    for (int c = 0; c < 4; c++) {                                   /* a split, ignored: the VFO's own split comes back */
+        rs_fresh(false, true, false);
+        tx();
+        if (c & 1) ft_split(c & 2 ? FT817_SPLIT_ON : FT817_SPLIT_OFF); else cat_set_split(c & 2);
+        CHECK(split_on);
+        rx();
+        CHECK(kx_a(3, 0));
+    }
+    rs_fresh(false, true, false);                                   /* a power, as ever: it holds */
+    tx(); cat_power((power_level_t)4); rx();
+    CHECK(kx_a(4, 0));
+    rs_fresh(false, true, false);                                   /* in a tune with its own power: gone at its end */
+    kx_tune(24); cat_power((power_level_t)4); kx_untune();
+    CHECK(ts.power_level == 1 && kx_a(3, 0));
+    rs_fresh(false, true, false);                                   /* the one set before the tune is not forgotten */
+    cat_power((power_level_t)4);
+    kx_tune(24); cat_power((power_level_t)2); kx_untune();
+    CHECK(ts.power_level == 4 && kx_a(4, 0));
+    rs_fresh(false, true, false);                                   /* a tune at the power in use */
+    kx_tune(30); cat_power((power_level_t)4); kx_untune();
+    CHECK(ts.power_level == 4 && kx_a(4, 0));
+    for (int v = 0; v < 6; v += 4) {                                /* a hot PA's hold at 24: more power than 5's own is not given back, less is */
+        rs_fresh(false, true, false);
+        prot_pending = 1; prot_saved = 1; ts.power_level = level_cap = 24;
+        tx(); cat_power((power_level_t)v);
+        ts.power_level = 24; if (v > prot_saved) prot_saved = (uint8_t)v;   /* SetPowerLevel's hold and HoldStart */
+        rx(); level_cap = 0; prot_tick();
+        CHECK(ts.power_level == (v ? 4 : 1) && kx_a(v ? 4 : 3, 0));
+    }
+    rs_fresh(false, true, false);                                   /* the TX tone's row refuses while keyed; the RX tone's takes it */
+    tx(); row_no = 7; row(ST_R_FM_TONE_TX, 7); row_no = 0; row(ST_R_FM_TONE_RX, 9); rx();
+    CHECK(kx_a(3, 0) && ts.fm_subaudible_tone_det_select == 9);
+    rs_fresh(false, true, false);                                   /* a PTT asked for, not keyed yet: the row's set refuses it */
+    asked(); row(ST_R_FM_TONE_TX, 7); rx();
+    CHECK(ts.fm_subaudible_tone_gen_select == 12 && kx_a(3, 0));
+    rs_fresh(true, false, false);                                   /* CAT's mode, frequency and B, ignored: no trace */
+    cat_power((power_level_t)4);
+    tx(); glue_set_mode(DEMOD_CW, DEMOD_USB); glue_set_freq(7074000u, 14080000u); rx();
+    CHECK(cui.on == 5 && ts.dmod_mode == DEMOD_FM && df.tune_new == 146520000u && vfo_other.dial_value == 147120000u);
+    r_freq(14076000u); keyup();
+    CHECK(out(14076000u, 14076000u, DEMOD_USB, 4, 0) && vfo_other.dial_value == OWN_B);
+    rx();
+    level_cap = 0; ts.tune = false;
+    /* the rule itself: tune's own power; not held; held, the level given back, a tune at the power in use */
+    ts.tune = true; ts.tune_power_level = 24; prot_pending = 0; CHECK(!Pmr171TxProtect_LevelTakes(4));
+    ts.tune_power_level = 30; CHECK(Pmr171TxProtect_LevelTakes(4));
+    prot_pending = 1; prot_saved = 1; level_cap = 20; CHECK(!Pmr171TxProtect_LevelTakes(4) && Pmr171TxProtect_LevelTakes(22));
+    ts.tune = false; CHECK(!Pmr171TxProtect_LevelTakes(0) && Pmr171TxProtect_LevelTakes(1) && Pmr171TxProtect_LevelTakes(4));
+    prot_pending = 0; ts.power_level = 1; CHECK(!Pmr171TxProtect_LevelTakes(0) && Pmr171TxProtect_LevelTakes(4) && Pmr171TxProtect_LevelTakes(22));
+    level_cap = 0; CHECK(Pmr171TxProtect_LevelTakes(0));
+}
+static void k_rt_twice(void)   /* fix-374-3 (L1): A sent twice from a split channel, no poll between: the VFO keeps its own B */
+{
+    for (int scan = 0; scan < 2; scan++) {
+        rs_fresh(scan, true, false);
+        const uint32_t b = tell_b(vfo_other.dial_value);
+        CHECK(b == 147120000u);
+        glue_set_freq(14076000u, b); glue_set_freq(14077000u, b); glue_set_freq(14078000u, b);
+        CHECK(vfo_other.dial_value == OWN_B && no_chan_in_memory());
+        cat_set_split(true); keyup();
+        CHECK(keyed_on.hz == 14078000u && tx_hz == b);              /* split on: where the program last said */
+        rx();
+    }
+}
+static void k_rt_back(void)   /* a poll, or a tone read written back, ends no scan; a refused tone neither */
 {
     for (int chan = 0; chan < 2; chan++) {
         rs_fresh(true, chan, false);
         (void)tell_b(vfo_other.dial_value);
-        cat_power((power_level_t)ts.power_level);
-        row(ST_R_FM_TONE_TX, (int32_t)ts.fm_subaudible_tone_gen_select);
+        row(ST_R_FM_TONE_TX, (int32_t)ts.fm_subaudible_tone_gen_select);   /* fix-374-3: a power written back ends it: k_rt_power */
         row(ST_R_FM_TONE_RX, (int32_t)ts.fm_subaudible_tone_det_select);
         row(ST_R_OTHER, 3);
         row_no = 7; row(ST_R_FM_TONE_TX, 7); row_no = 0;
@@ -2119,7 +2213,10 @@ int main(void)
     run("fix-374-2 M2: the other VFO's frequency, set or read back", k_rt_b);
     run("fix-374-2 M3: every order of six sets", k_rt_orders);
     run("fix-374-2 M3: a set, then a frequency", k_rt_first);
-    run("fix-374-2: a poll, or what was read written back", k_rt_back);
+    run("fix-374-2: a poll, or a tone read written back", k_rt_back);
+    run("fix-374-3: any power ends a scan", k_rt_power);
+    run("fix-374-3: a set ignored while keyed leaves no note", k_rt_keyed);
+    run("fix-374-3: a frequency sent twice from a split channel", k_rt_twice);
     run("fix-374-2: the 10 ms after an unkey", k_rt_unkey);
     run("fix-374-2 L-c: 0x42 0 after the scan's end", k_rt_vfo);
 #endif

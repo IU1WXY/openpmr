@@ -363,9 +363,11 @@ static void glue_set_freq(uint32_t a_hz, uint32_t b_hz)
     if (!oth)
         return;
     /* scan-remote-stop: with split off, the frequency the radio told sent back is no set, neither over the TX frequency of
-     * the channel the scan ended on nor, a channel's, into the VFO's own. fix-374-2: with split on it is where TX goes */
+     * the channel the scan ended on nor, a channel's, into the VFO's own. fix-374-2: with split on it is where TX goes.
+     * fix-374-3: nor when the program sends it again before it reads the status */
+    const bool again = oth == b_held;
     b_held = 0;
-    if (told && !split && oth_chan)
+    if (told && !split && (oth_chan || again))
         b_held = oth;
     else if (told && !split)
         other_vfo()->dial_value = oth;    /* dial-fix-2: after the band move, the new band's other VFO */

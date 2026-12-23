@@ -818,15 +818,18 @@ void Pmr171ChanUi_RemoteApply(void)
 }
 
 /* fix-374-2: before a power, split or tone set by the computer (PMR171_RK_*, the value asked): just after an unkey, the
- * protection gives its power back first; a running scan ends as at a mode, so the set comes on top. A power or tone the
- * same as now ends no scan (a program writing back what it read); a split always does: CAT tells no program the split */
+ * protection gives its power back first; a running scan ends as at a mode, so the set comes on top. A tone the same as
+ * now ends no scan (a program writing back what it read); a split always does: CAT tells no program the split.
+ * fix-374-3: so does a power: the channel's own, which may be more, would else go out at a PTT after it. Keyed, a set
+ * that does not hold (a split, some powers) is not noted: the next frequency would take the channel's value with it */
 void Pmr171ChanUi_RemoteWill(uint8_t what, uint8_t v)
 {
     if (ts.txrx_mode != TRX_MODE_TX) Pmr171TxProtect_RestoreNow();
     if (!cui_ready) return;
-    const bool back = (what == PMR171_RK_POWER && v == ts.power_level) || (what == PMR171_RK_GEN && v == ts.fm_subaudible_tone_gen_select)
+    const bool back = (what == PMR171_RK_GEN && v == ts.fm_subaudible_tone_gen_select)
                       || (what == PMR171_RK_DET && v == ts.fm_subaudible_tone_det_select);
     if (ts.txrx_mode != TRX_MODE_TX && !(cui.scanning && back)) remote_end(PMR171_REMOTE_MODE);
+    if (ts.txrx_mode == TRX_MODE_TX && (what == PMR171_RK_SPLIT || (what == PMR171_RK_POWER && !Pmr171TxProtect_LevelTakes(v)))) return;
     if (cui.scanning || cui.on != CHANUI_ON_NONE) rem.have |= what;
 }
 

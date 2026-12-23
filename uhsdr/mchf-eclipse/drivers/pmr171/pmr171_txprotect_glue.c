@@ -112,6 +112,20 @@ void Pmr171TxProtect_RestoreNow(void)
         (void)RadioManagement_SetPowerLevel(RadioManagement_GetBand(freq), lvl);
 }
 
+/* fix-374-3: a power level set while keyed: 1 when it is still there after the unkey. Not in a tune with a power of its
+ * own (its end puts the level from before it back), nor, while the level is held for a hot PA, more power than the level
+ * given back at the unkey; in a tune HoldStart takes none, so only one under the held level counts there */
+int Pmr171TxProtect_LevelTakes(uint8_t level)
+{
+    if (ts.tune && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT)
+        return 0;
+    if (!step.stepped && (level_cap == 0u || level >= level_cap))
+        return 1;
+    if (ts.tune && level <= level_cap)
+        return 0;
+    return level >= (step.stepped ? step.saved : ts.power_level);   /* a higher level is less power */
+}
+
 /* band-drive-3: a keyed call held before a tick took the step (a key-up while the PA is hot): the user's level, by the
  * tick's own rule (before tune when tune set its own; the tune's key-up runs before ts.tune is set), given back at
  * the unkey as the step-down's is */
