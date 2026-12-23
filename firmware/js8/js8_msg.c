@@ -639,10 +639,20 @@ static uint8_t phone_key(char c)
 }
 unsigned js8_words_keys(const uint8_t *key, unsigned n, char (*out)[16], unsigned max, bool stem)
 {
+    /* what the last exact search that found none passed on its way: the start of the longer word that comes first. The keypad
+     * asks for that next (review-363 L9), and a second pass over the list would find the same */
+    static struct { uint8_t key[15], n; uint32_t x; char w[16]; } far;
     uint32_t ix[16];
     unsigned m = 0;
     if (!n || n > 15u || !max) return 0;
     if (max > 16u) max = 16u;
+    if (stem && max == 1u && far.n == n && !memcmp(far.key, key, n)) {
+        if (far.x == UINT32_MAX) return 0;
+        memcpy(out[0], far.w, 16u);
+        return 1;
+    }
+    if (!stem) { far.n = 0; far.x = UINT32_MAX; }
+    JSC_COUNT(scans);
     for (char c = '2'; c <= 'Z'; c++) {     /* only the words that start with one of the first key's */
         if (phone_key(c) != key[0]) continue;
         struct jsc_w t;
@@ -650,10 +660,13 @@ unsigned js8_words_keys(const uint8_t *key, unsigned n, char (*out)[16], unsigne
         uint32_t k = at < 0 ? 0u : (uint32_t)at;
         if (at < 0) jsc_first(&t, 0);
         while (t.w[0] <= c) {
-            if (t.w[0] == c && (stem ? t.len > n : t.len == n)) {
+            if (t.w[0] == c && (stem ? t.len > n : t.len == n || (t.len > n && !m))) {
                 unsigned i = 1;
                 while (i < n && phone_key(t.w[i]) == key[i]) i++;
-                if (i == n) {
+                if (i == n && !stem && t.len > n) {
+                    const uint32_t x = index_at(k);
+                    if (x < far.x) { far.x = x; memcpy(far.w, t.w, n); far.w[n] = 0; }
+                } else if (i == n) {
                     const uint32_t x = index_at(k);
                     unsigned p = m;
                     while (p && ix[p - 1u] > x) p--;
@@ -670,6 +683,7 @@ unsigned js8_words_keys(const uint8_t *key, unsigned n, char (*out)[16], unsigne
             if (k % JS8_JSC_STEP) jsc_next(&t, false); else jsc_first(&t, k / JS8_JSC_STEP);
         }
     }
+    if (!stem && !m) { memcpy(far.key, key, n); far.n = (uint8_t)n; }
     return m;
 }
 
