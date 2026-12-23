@@ -92,6 +92,45 @@ static inline void uitime_save_done(uitime_save_t *s, uint32_t now_ms, _Bool ok)
     else    { s->failed = 1; s->since_ms = now_ms; }
 }
 
+/* save-result: after a save that failed part-way the store no longer holds what `saved` stands for, so a value then set
+ * back is a change to save too. Not for a skipped one, which wrote nothing. */
+static inline void uitime_save_partial(uitime_save_t *s) { s->saved = ~s->seen; }
+
+/* save-result: the limit on tries that fail, so a broken store isn't worn by them: 60 s apart whatever changes
+ * meanwhile, and after UITIME_CAP_TRIES in a row one a day, until one works. A try skipped for want of room writes
+ * nothing, so it keeps its 60 s. After UITIME_CAP_TRIES tries of either kind with nothing saved, the caller tells
+ * the user, once until a save works. */
+#define UITIME_CAP_TRIES   5u
+#define UITIME_CAP_REST_MS 86400000u
+typedef struct { uint32_t last_ms; uint8_t fails, misses; _Bool told; } uitime_cap_t;
+typedef enum { UITIME_TRY_OK, UITIME_TRY_FAILED, UITIME_TRY_SKIPPED } uitime_try_t;
+
+static inline _Bool uitime_cap_may(const uitime_cap_t *c, uint32_t now_ms)
+{
+    return c->fails == 0u
+        || (uint32_t)(now_ms - c->last_ms) >= (c->fails < UITIME_CAP_TRIES ? UITIME_SAVE_RETRY_MS : UITIME_CAP_REST_MS);
+}
+
+/* 1: tell the user now that the settings aren't being saved */
+static inline _Bool uitime_cap_done(uitime_cap_t *c, uint32_t now_ms, uitime_try_t r)
+{
+    if (r == UITIME_TRY_OK)
+    {
+        c->fails = c->misses = 0u; c->told = 0;
+        return 0;
+    }
+    if (r == UITIME_TRY_FAILED)
+    {
+        c->last_ms = now_ms;
+        if (c->fails < UITIME_CAP_TRIES) c->fails++;
+    }
+    if (c->misses < UITIME_CAP_TRIES) c->misses++;
+    if (c->misses < UITIME_CAP_TRIES || c->told)
+        return 0;
+    c->told = 1;
+    return 1;
+}
+
 /* parity-fix-2: the knob's speed for UHSDR's dynamic tune, from the SysTick ms instead of the
  * audio interrupt it assumed ran at 4000/s (ours runs at 1500/s). 5000 per count per ms: a
  * count every delta_ms ms at 2 counts a detent, so the thresholds 80, 160 and 300 fall at 8, 16

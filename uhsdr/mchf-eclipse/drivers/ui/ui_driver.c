@@ -3074,6 +3074,10 @@ static uint16_t UiDriver_AutoSaveCount(void)
     }
     return r;
 }
+// save-result: tries that fail are 60 s apart, then one a day (uitime_cap_*), and the screen says so once
+static uitime_cap_t autosave_cap;
+static void UiDriver_ShowTxProtect(const char *txt);
+#define UI_NOTE_SAVE_MS 4000u
 static void UiDriver_AutoSave(void)
 {
     static uitime_save_t sv;
@@ -3086,7 +3090,8 @@ static void UiDriver_AutoSave(void)
     last_ms = ms;
     // the save resets a CAT band sandbox (cat_band_index): none while one is up
     const bool may = ts.txrx_mode == TRX_MODE_RX && !ts.ptt_req && !ts.powering_down
-            && ts.cat_band_index == 255 && ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH;
+            && ts.cat_band_index == 255 && ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH
+            && uitime_cap_may(&autosave_cap, ms);
     // on a channel or in a scan the save runs too, with the VFO's own in their place (Pmr171ChanUi_SaveOwn, review-260g 2)
     if (uitime_save_due(&sv, ms, UiConfiguration_SettingsHash(), may))
     {
@@ -3095,6 +3100,17 @@ static void UiDriver_AutoSave(void)
         // skipped: not saved, retried after 60 s, as a failure is
         uitime_save_done(&sv, r == PMR171_AUTOSAVE_SKIPPED ? ms : HAL_GetTick(), r == PMR171_AUTOSAVE_OK);
         pmr171_autosave[r]++;
+        if (r == PMR171_AUTOSAVE_FAILED)
+        {
+            uitime_save_partial(&sv);
+        }
+        if (uitime_cap_done(&autosave_cap, HAL_GetTick(), r == PMR171_AUTOSAVE_OK ? UITIME_TRY_OK
+                : r == PMR171_AUTOSAVE_SKIPPED ? UITIME_TRY_SKIPPED : UITIME_TRY_FAILED))
+        {
+            // the power-off save makes the room a skipped one waits for, and says so if it fails too
+            UiDriver_ShowTxProtect("Settings are not being saved\nTurn off with the power key");
+            uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_SAVE_MS);
+        }
     }
 }
 #define UI_NOTE_HOLD_MS 1000u
@@ -5434,8 +5450,8 @@ static bool UiDriver_SaveConfiguration()
 
 	if (savedConfiguration)
 	{
-		// save settings
-		if (UiConfiguration_SaveEepromValues() == 0)
+		// save settings; save-result: a failed save is tried once more, as nothing may come after it
+		if (UiConfiguration_SaveEepromValues() == 0 || UiConfiguration_SaveEepromValues() == 0)
 		{
 			txp = "Saving settings finished";
 			txc = Green;
@@ -5474,6 +5490,7 @@ void UiDriver_SaveForRestart(void)
 static void UiDriver_PowerDownCleanup(bool saveConfiguration)
 {
 	const char* txp;
+	bool saved = true;
 	// Power off all - high to disable main regulator
 
 	ts.powering_down = 1;   // indicate that we should be powering down
@@ -5507,7 +5524,7 @@ static void UiDriver_PowerDownCleanup(bool saveConfiguration)
 
 	if(saveConfiguration)
 	{
-		UiConfiguration_SaveEepromValues();     // save EEPROM values
+		saved = UiConfiguration_SaveEepromValues() == 0;     // save EEPROM values
 	}
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
 	Pmr171Chan_PowerOff();     // a channel save still waiting, and a waiting erase
@@ -5515,6 +5532,11 @@ static void UiDriver_PowerDownCleanup(bool saveConfiguration)
 
 #ifdef PMR171_BOARD
 	HAL_Delay(300);   // parity-fix: the save and erase above are done when they return; 0.3 s for the note (was 3 s)
+	if (!saved)       // save-result: time to read that the settings weren't saved
+	{
+		UiLcdHy28_PrintTextCentered(60,176,260,"Settings were not saved",Red,Black,0);
+		HAL_Delay(3000);
+	}
 #else
 	HAL_Delay(3000);
 #endif
