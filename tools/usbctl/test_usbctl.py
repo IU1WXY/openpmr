@@ -1,5 +1,6 @@
 """Host tests for tools/usbctl: every row type against a fake radio (CAT and link on one fake port, a fake probe,
 a fake clock), the refusals, the failed-unkey path, and CAT rows against tools/catsim (firmware/build/catsim)."""
+import errno
 import io
 import json
 import os
@@ -37,11 +38,25 @@ class Clock:
         self.now += max(0.0, s)
 
 
+def port_rule(radio, rigctl):
+    """As the radio and the port are: while a link session is open every packet goes to the link, so rigctl gets no answer,
+    and while another program holds the port exclusively rigctl can't open it. radio.rig_shut keeps those calls."""
+    def ruled(argv, **kw):
+        if radio.link_mode or radio.excl is not None:
+            radio.rig_shut.append(argv[7:])
+            return subprocess.CompletedProcess(argv, 2, "", "no answer: the port is another's")
+        return rigctl(argv, **kw)
+    return ruled
+
+
 class FakeRadio:
     """CAT and the link on one port, as the firmware glue: a HELLO claims the port until it closes."""
 
     def __init__(self, clock):
-        self.clock = clock
+        self.clock, self.excl, self.rig_shut = clock, None, []
+        for n in ("rigctl", "rigctl_rx"):
+            if hasattr(self, n):
+                setattr(self, n, port_rule(self, getattr(self, n)))
         self.fa, self.fb, self.ma, self.mb, self.vfo_b, self.split, self.step = 7074000, 14074000, 1, 1, 0, 0, 1
         self.settings = {169: [1, 0, 1], 437: [40, 40, 61], 490: [0, 0, 2], 433: [0, 0, 5], 426: [U.prot_defaults()["swr_trip"], 2, 10],
                          673: [U.prot_defaults()["watt_prot"], 1, 50], 878: [U.prot_defaults()["pa_limit"], 40, 70], 313: [1, 1, 25], 567: [0, 0, 10]}
@@ -275,7 +290,8 @@ class FakeRadio:
                 + bytes([12, 1, c[4]]))
 
     def state(self):
-        return struct.pack("<IIBBHHBhh", self.fa, self.fa, U.CAT_TO_LINK.get(self.ma, 6), 0, 2400, 0, self.step,
+        return struct.pack("<IIBBHHBhh", self.fa, self.fb if self.split else self.fa, U.CAT_TO_LINK.get(self.ma, 6),
+                           self.split << 1, 2400, 0, self.step,
                            self.rit, self.xit) + (b"" if self.fm_top is None else bytes([self.top, self.fm_top]))
 
     def on_link(self, m, seq, p):
@@ -415,7 +431,16 @@ class FakePort:
     def __init__(self, radio):
         if radio.clock() < radio.down_until:
             raise FileNotFoundError("the port is gone (the radio restarts)")
+        if radio.excl is not None:
+            raise OSError(errno.EBUSY, "the port is held exclusively")
         self.r = radio
+
+    def excl(self):
+        self.r.excl = self
+
+    def share(self):
+        if self.r.excl is self:
+            self.r.excl = None
 
     def write(self, data):
         self.r.write(bytes(data))
@@ -429,6 +454,7 @@ class FakePort:
         return out
 
     def close(self):
+        self.share()
         self.r.close()
 
 
@@ -834,9 +860,7 @@ def catsim(tmp_path, catsim_built):
 
 @pytest.mark.parametrize("argv", [["R2"], ["R3", "--count", "2"], ["L2"], ["L6"], ["L7", "--count", "20"],
                                   ["R1", "--points", "3"], ["L4", "--count", "3"]])
-def test_catsim_cat_rows(catsim, tmp_path, argv, monkeypatch):
-    if argv == ["R2"]:                       # catsim's stub keeps each CAT mode as sent (op_mode), CW-L, WFM, PKT and DMR
-        monkeypatch.setattr(U, "CAT_READS", {v: v for v in range(10)})   # too; what the radio does with those is not in it
+def test_catsim_cat_rows(catsim, tmp_path, argv):
     out = io.StringIO()
     code = U.main(argv + ["--run", str(tmp_path / "run"), "--port", catsim, "--paths", "cat"], out=out)
     assert code == 0, out.getvalue()
@@ -860,7 +884,9 @@ def test_a_test_opens_only_a_pty(tmp_path, monkeypatch, kind):
     f.write_bytes(b"")
     (tmp_path / "l").symlink_to(f)
     port = {"device": "/dev/ttyACM0", "file": str(f), "link": str(tmp_path / "l")}[kind]
-    monkeypatch.setattr(U.rx.os, "open", lambda *a, **k: pytest.fail(f"opened {a}"))
+    real = os.open                           # the radio lock (tools/radiolock.py) is opened before the port is looked at
+    monkeypatch.setattr(U.rx.os, "open", lambda p, *a, **k: real(p, *a, **k) if os.path.basename(p) == "radio.lock"
+                        else pytest.fail(f"opened {p}"))
     out = io.StringIO()
     assert U.main(["R2", "--run", str(tmp_path / "run"), "--port", port, "--paths", "cat"], out=out) == 3
     assert "refused: in a test, and " in out.getvalue()
@@ -1335,7 +1361,7 @@ MDW_PROC = ('proc mdw {a n} {set o ""; for {set i 0} {$i < $n} {incr i} {set x [
             '{append o "\\n"}}; return $o}')
 
 
-def test_the_watch_reads_through_the_real_openocd():
+def test_the_watch_reads_through_the_real_openocd(monkeypatch, tmp_path):
     """The watch's own command line on the real openocd, its dummy adapter and no target, so mdw is MDW_PROC. `version`,
     a command of openocd's own, shows the rule: bare in a loop it prints nothing, echoed it prints."""
     exe = U.shutil.which("openocd")
@@ -1353,6 +1379,10 @@ def test_the_watch_reads_through_the_real_openocd():
         assert "ux\n" in p and "ux-end" in p, p[-600:]
         said.append(p.split("ux\n", 1)[1].split("ux-end")[0].strip())
     assert said[0] == "" and "Open On-Chip Debugger" in said[1]
+    dummy = tmp_path / "ocd-dummy"           # the one script tools/testguard.py lets start it, the dummy adapter first
+    dummy.write_text('#!/bin/sh\nexec %s -c "adapter driver dummy" "$@"\n' % os.path.realpath(exe))
+    dummy.chmod(0o755)
+    monkeypatch.setenv("OPENPMR_TEST_OPENOCD", str(dummy))
     w = U.Watch({"txrx": (0x24000101, 1), "txl": (0x24000300, 60)}, 0.5, cfg)
     try:
         for _ in range(3):
@@ -2008,6 +2038,7 @@ def test_k2_key_up_after_the_watch_is_unkeyed_on_the_stop(krig):
 def _key_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(U, "rigctl_check", lambda: ("rigctl", "a stand-in"))
     monkeypatch.setattr(U, "KEY_DIR", str(tmp_path / "keys"))     # the machine's lock and record, kept out of ~
+    monkeypatch.setenv("OPENPMR_RADIO_LOCK", str(tmp_path / "radio.lock"))
     monkeypatch.setattr(U, "GAP_FILE", str(tmp_path / "keys" / U.KEY_RECORD))   # --gap-file's default too, or the tests write the real record
 
 
@@ -3362,9 +3393,9 @@ def test_dry_finds_what_would_refuse_the_real_run(krig, row, fault):
     radio, run = krig
     radio.settings[169][0] = int(row == "T1")
     argv = ["--paths", "rig"] if row == "T2" else []
-    if fault == "timer":                     # X sets the timer; the T rows read it
+    if fault == "timer":                     # X sets the timer, so its SWR trip is off here; TX lock on is only named
         if row == "X":
-            radio.settings[169][0] = 1
+            radio.settings[426][0] = 0
         else:
             radio.settings[437][0] = 0
     elif fault == "region":
@@ -4077,3 +4108,140 @@ def test_a_lock_or_timer_reply_with_no_value_refuses_every_keyed_row(xrig, krig,
     code, out = run()
     assert code == 3 and radio.keyups == 0 and not radio.tx and not presses, (presses, out)
     assert "(no value" in out, out
+
+
+# --- review-375: the port and the radio's lock, the headers, Power in watts, the TX path right before the key-up
+def test_each_header_is_read_once(monkeypatch):
+    seen, real = [], open
+
+    def counted(f, *a, **kw):
+        seen.append(str(f))
+        return real(f, *a, **kw)
+    monkeypatch.setattr(U, "open", counted, raising=False)
+    monkeypatch.setattr(U, "_prot_defaults", None)
+    assert None not in U.prot_defaults().values()
+    heads = [f for f in seen if f.endswith(".h") and not f.endswith("ui_configuration.h")]
+    assert len(heads) > 100 and len(heads) == len(set(heads))
+
+
+def test_a_busy_radio_lock_refuses_the_run(xrig, tmp_path, monkeypatch):
+    radio, run = xrig
+    monkeypatch.setenv("OPENPMR_RADIO_LOCK_WAIT", "0")
+    lock = os.path.join(REPO, "tools", "radiolock.py")
+    p = subprocess.Popen([sys.executable, "-I", lock, "run", "--", "sh", "-c", "echo held; read x"], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, text=True)
+    try:
+        assert p.stdout.readline() == "held\n"
+        code, out = run()
+        assert code == 3 and "the radio is busy" in out and not radio.sent and not radio.rig_cmds, out
+    finally:
+        p.communicate("x\n", timeout=20)
+    seen, real = [], U.run_row
+    monkeypatch.setattr(U, "run_row", lambda a, i: (seen.append(U.rx.RL.holder_line()), real(a, i))[1])
+    assert run()[0] == 0 and "usbctl.py X" in seen[0] and U.rx.RL.holder_line() == ""
+
+
+def test_the_port_is_closed_to_others_until_shared_or_closed():
+    import pty
+    m, s = pty.openpty()
+    name = os.ttyname(s)
+    os.close(s)
+    try:
+        for let_go in ("share", "close"):
+            p = U.RadioPort(name)
+            p.excl()
+            with pytest.raises(OSError) as e:
+                os.open(name, os.O_RDWR | os.O_NOCTTY)
+            assert e.value.errno == errno.EBUSY
+            getattr(p, let_go)()
+            os.close(os.open(name, os.O_RDWR | os.O_NOCTTY))
+            if let_go == "share":
+                p.close()
+        p.share()                                # after its close: another file's number by now, never touched
+    finally:
+        os.close(m)
+
+
+def test_every_session_holds_the_port_until_an_unkey_on_every_path(xrig, monkeypatch):
+    radio, run = xrig
+    held, write = [], FakePort.write
+    monkeypatch.setattr(FakePort, "write", lambda self, d: (held.append((radio.excl is self, radio.tx)), write(self, d))[1])
+    assert run()[0] == 0 and held and all(x for x, _ in held) and not radio.rig_shut
+    del held[:]
+    radio.clock.now += 60
+    radio.events.append((1.0, lambda r: setattr(r, "pa", 60)))
+    code, out = run()
+    assert code == 2 and not radio.tx and [x for x, tx in held if tx] and not any(x for x, tx in held if tx), out
+
+
+@pytest.mark.parametrize("val,novalue", [(50, False), (0, True)])
+def test_power_in_watts_refuses_with_no_symbol_for_it(xrig, val, novalue):
+    radio, run = xrig                            # XWatch has no "watts" field: an ELF without the symbol
+    radio.settings[U.POWER_WATTS] = [val, 0, 500]
+    if novalue:
+        radio.noval.add(U.POWER_WATTS)
+    code, out = run()
+    assert code == 3 and "Power in watts" in out and "nothing set" in out and radio.keyups == 0 and radio.step == 1, out
+
+
+def test_power_in_watts_at_zero_keys(xrig):
+    radio, run = xrig
+    radio.settings[U.POWER_WATTS] = [0, 0, 500]
+    assert run()[0] == 0 and radio.keyups == 1
+
+
+LATE = {"split": lambda r: vars(r).update(split=1, fb=r.fa), "split elsewhere": lambda r: setattr(r, "split", 1),
+        "xit": lambda r: setattr(r, "xit", 500),
+        "lock": lambda r: r.settings[169].__setitem__(0, 1), "timer": lambda r: r.settings[437].__setitem__(0, 61),
+        "watts": lambda r: r.settings.__setitem__(U.POWER_WATTS, [50, 0, 500])}
+
+
+def late(monkeypatch, radio, what):
+    """The setting changed after every check of x_tx_path, before the key-up."""
+    real = U.x_tx_path
+    monkeypatch.setattr(U, "x_tx_path", lambda *a: (real(*a), LATE[what](radio))[0])
+
+
+@pytest.mark.parametrize("what", LATE)
+def test_a_tx_path_changed_late_never_keys(xrig, monkeypatch, what):
+    radio, run = xrig
+    late(monkeypatch, radio, what)
+    code, out = run()
+    assert code == 3 and radio.keyups == 0 and "read-back before the key-up: now:" in out, out
+
+
+def test_a_lost_source_is_not_tx_on(xrig, monkeypatch):
+    radio, run = xrig
+    radio.events.append((1.0, lambda r: setattr(r, "bad_read", True)))
+    real = XProbe.read
+    monkeypatch.setattr(XProbe, "read", lambda self, *a, **k: real(self, *a, **k) if not radio.keyups else 1 // 0)
+    code, out = run()
+    assert code == 2 and "the probe was lost, TX is off by CAT" in out and "TX ON" not in out, out
+    assert "put back as found" in out and radio.fa == 7074000 and radio.ma == 1
+
+
+def test_tx_says():
+    import types
+    for src, says in (([("probe", 0), ("CAT", 0)], "probe reads TX OFF"), ([("probe", 1), ("CAT", None)], "probe reads TX ON"),
+                      ([("probe", None), ("USB", 0), ("CAT", 0)], "the probe was lost, TX is off by USB and CAT"),
+                      ([("probe", 0), ("USB", None), ("CAT", None)], "USB and CAT were lost, TX is off by probe"),
+                      ([("link", None), ("CAT", None)], "nothing read whether TX is off: CHECK THE RADIO NOW")):
+        assert says in U.tx_says(types.SimpleNamespace(tx_src=src))
+
+
+@pytest.mark.parametrize("row", ["X", "T2", "T3"])
+def test_a_dry_run_names_tx_lock_and_a_key_up_refuses_on_it(krig, row):
+    radio, run = krig
+    radio.settings[169][0] = 1
+    args = {"X": [], "T2": ["--paths", "link", "--count", "1"], "T3": ["--case", "repeats"]}[row]
+    code, out = run(row, *args, "--dry")
+    assert code == 0 and "TX lock is on: a run with --tx refuses" in out and radio.keyups == 0, out
+    code, out = run(row, *args)
+    assert code == 3 and "TX lock" in out and radio.keyups == 0, out
+
+
+def test_a_dry_run_measures_the_probe_for_10_s(xrig):
+    radio, run = xrig
+    code, out = run("--max-step", "2", "--dry", "--swr-blind-ok", "40m")
+    lines = [x for x in out.splitlines() if x.startswith("DRY X: watch held 10.")]
+    assert code == 0 and len(lines) == 1 and "10.0 a second, 100 ms apart (longest 100 ms)" in lines[0], out
