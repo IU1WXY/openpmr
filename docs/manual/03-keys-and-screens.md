@@ -27,7 +27,7 @@ This is the main screen's key table. Other screens use the same keys differently
 | PA | The Power panel. | TX lock on or off. <!-- TX --> |
 | TUNE | The radio's own tuner on or off. | Tune carrier. Held off for now: see [chapter 5](05-transmitting.md). <!-- TX --> |
 | `.` | The DMR screen. DMR is groundwork only. | Nothing. TUNE gives a carrier. |
-| Power | Cycles the meter shown. | Powers the radio off. |
+| Power | Cycles the meter shown, on a channel too. | Powers the radio off. |
 
 Gap: the sources say AF hold and NR hold act, but not exactly what they do. Volume 0 mutes the radio, and holding AF brings the last volume back (test.11 release notes). The NR hold's choices aren't listed. Check both on the radio.
 
@@ -43,14 +43,15 @@ Gap: that keyboard list is the stock's. It hasn't been checked on OpenPMR.
 
 ## Channel mode and the channel programmer
 
-Hold BAND to open the channels list, turn the knob to a channel and press MENU to go to it. That is channel mode, where the knob picks a stored channel. Press MENU there to open the channel programmer, and turn the knob to a row to change it. Press A/B to go back to the VFO from anywhere in channel mode. The channels also show in the app's channel table.
+Hold BAND to open the channels list; a list, a panel or a decoder's screen that is open closes first. In the Apps grid and its screens, hold MENU to leave them first. Turn the knob to a channel and press MENU to go to it. That is channel mode, where the knob picks a stored channel. Press MENU there to open the channel programmer, and turn the knob to a row to change it. Press A/B to go back to the VFO from anywhere in channel mode. The channels also show in the app's channel table.
 
 The line over the spectrum gives the channel's number and name. The key line at the bottom stays up in channel mode and says what each key does there:
 
 | Where | Keys |
 |---|---|
 | On a channel | Knob: another channel. ◀ or ▶: save the VFO to a channel. Hold ◀ or ▶: scan down or up. MENU: the channel programmer. |
-| Saving | Knob: which channel. MENU: save here, then the name. ◀: back. |
+| Clear or Save over | MENU: yes. ◀: no. The knob and the arrows up and down do nothing. |
+| Saving | Knob: which channel. A channel in use is named: "Replace CH001 SIMPLEX?". MENU: save here, then the name. ◀: back. |
 | The name | Knob: the letter. ◀ ▶: move. MENU: save. |
 | Scanning | ◀: scan down. ▶: scan up. Any other key stops. |
 

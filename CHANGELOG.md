@@ -21,7 +21,7 @@
 
 ### Digital modes
 
-- Picking a mode, CW included, after the FT8 app moved the frequency now keeps the frequency you are on. Before, the radio went back to where it was before FT8. Holding MENU to leave FT8 for the apps still puts the old mode and frequency back. Tested on a computer, not on a radio.
+- Picking a mode, voice modes and CW included, after the FT8 app moved the frequency now keeps the frequency you are on, and the screen says so once: "stays on 7.074.000". Before, the radio went back to where it was before FT8. Holding MENU to leave FT8 for the apps still puts the old mode and frequency back. Tested on a computer, not on a radio.
 - The sideband you pick for a digital mode is kept over a power-off: RTTY, PSK, plain DIGI, FreeDV, FT8, FT4, JS8, WSPR, Olivia, NavTex, DSC, Feld Hell, SSTV and WeFax come back on the side you last used, USB until you pick one. Plain DIGI and FreeDV now keep a side of their own, apart from RTTY's and PSK's: in either, LSB or USB from the MODE key's list moves it to that side and stays in the mode, and the side it is already on leaves for plain SSB, as in RTTY and PSK. DIGI set by CAT with no side named, and a band change that keeps DIGI, start on DIGI's own side. Built and tested on a computer, not yet tried on the radio.
 
 ## 1.0-beta1-test.11 - 2026-12-15
@@ -44,8 +44,10 @@ The eleventh build for testers, not a release. TX Lock is on in this build when 
 - MENU opens the Apps grid with a press. Hold it on the main screen for a list of what every key does. Over a decoder's screen, holding MENU still opens the Apps grid.
 - In a panel the knob moves between rows, a press enters a row and turning then changes it. Hold to go back.
 - The Power panel (PA) also has SWR trip, TX timer, PA temp limit and the tuner's three settings.
-- Channel mode shows what its keys do on the bottom line all the time, and A/B goes back to the VFO from anywhere in it.
-- The front panel PTT key transmits while held. A short press of the power key shows the next meter. Holding `.` no longer sends a carrier: use TUNE. A key held while the radio starts does nothing until you let go and press it again.
+- Channel mode shows what its keys do on the bottom line all the time, and A/B goes back to the VFO from anywhere in it. The power key shows the next meter there too.
+- Holding BAND closes an open list, panel or decoder's screen before the channels list opens. Before, it stayed open underneath and kept the knob and MENU.
+- Clearing a channel or saving over it asks "MENU yes, LEFT no", and only those keys answer. Saving to a channel in use names it: "Replace CH001 SIMPLEX?".
+- The front panel PTT key transmits while held. A short press of the power key shows the next meter. Holding `.` no longer sends a carrier: use TUNE. A key or the knob held while the radio starts does nothing until you let go and press it again.
 - The CW, RTTY, PSK, FT8, JS8 and FreeDV screens show the supply volts, the tuner sign T and a red TX while transmitting.
 - Built and tested on a computer, not yet on a radio.
 - R/X works: a short press steps off, RIT, XIT, off, and the strip shows "RIT +120" or "XIT -200". A long press opens the RIT and XIT panel, plus or minus 1200 Hz in 20 Hz steps. XIT moves the transmit frequency only, and every TX rule checks the moved frequency. The panel's Repeater offset rows drove nothing and are gone. Tried on the radio (radio-check-2 row 3, the short press). <!-- TX -->
