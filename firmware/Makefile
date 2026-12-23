@@ -559,12 +559,13 @@ build/test_pttover: test/test_pttover.c $(wildcard test/cwstop_stub/*.h test/ptt
 	$(CC) $(CFLAGS) -O2 -DPMR171_BOARD -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Wno-missing-field-initializers -Itest/cwstop_stub -Itest/pttover_stub -idirafter $(dir $(PTTO_PSK)) -Idecrx -c build/pttover_psk.c -o build/pttover_psk.o
 	$(CC) $(CFLAGS) -O2 -DPMR171_BOARD -DUSE_RTTY_PROCESSOR -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Wno-missing-field-initializers -Itest/cwstop_stub -Itest/pttover_stub -idirafter $(dir $(PTTO_PSK)) -Idecrx -c build/pttover_rtty.c -o build/pttover_rtty.o
 	$(CC) $(CFLAGS) -O2 -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Itest/cwstop_stub -Itest/pttover_stub -idirafter $(dir $(PTTO_PSK)) -Ioproto -Icwtext -Itxpolicy -Ipttpin -Ikeyer -Iinclude $(KEYUP_D) -DCS_CWGEN='"$(abspath build/pttover_cwgen.c)"' -DCS_DIGI='"$(abspath build/pttover_digi.c)"' -DCS_CWTEXT='"$(abspath build/pttover_cwtext.c)"' -DPO_RADIO='"$(abspath build/pttover_radio.c)"' -DPO_KBD='"$(abspath build/pttover_kbd.c)"' $(if $(shell grep -l CwGen_KeyAsked $(CWSTOP_CW)),-DCS_KEEP) $(if $(shell grep -l CwGen_PaddleTap $(CWSTOP_CW)),-DPO_NEXT) $(PTTO_X) test/test_pttover.c build/pttover_psk.o build/pttover_rtty.o decrx/pskrx.c decrx/cwrx.c cwtext/cwtext.c -lm -o $@
-build/test_pttstop_glue: test/test_pttstop_glue.c $(wildcard test/pttstop_stub/*.h) $(PTTS_SRC) $(RM_SRC) $(PTTP) | build
+build/test_pttstop_glue: test/test_pttstop_glue.c $(wildcard test/pttstop_stub/*.h) $(PTTS_SRC) $(dir $(PTTS_SRC))pmr171_keys_glue.c $(RM_SRC) $(PTTP) | build
+	grep '^uint32_t Pmr171Keys_Physical(void) {' $(dir $(PTTS_SRC))pmr171_keys_glue.c > build/pttstop_phys.c
 	awk '/ptt_req && Pmr171PttStop_Drops/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/pttstop_gate.c
 	@grep -q 'ptt_req = false' build/pttstop_gate.c || { echo "pttstop: the PTT handler's gate not found in $(RM_SRC)"; exit 1; }
 	cp $(PTTS_SRC) build/pttstop_src.c
 	cp $(dir $(PTTS_SRC))pmr171_pttpin_glue.c build/pttstop_pin.c
-	$(CC) $(CFLAGS) -DPMR171_CAT -Itest/pttstop_stub -I$(dir $(PTTS_SRC)) -Ipttpin -Ituner -Iswrsweep -DGATE='"$(abspath build/pttstop_gate.c)"' test/test_pttstop_glue.c build/pttstop_src.c build/pttstop_pin.c $(filter %.c,$(PTTP)) -o $@
+	$(CC) $(CFLAGS) -DPMR171_CAT -Itest/pttstop_stub -I$(dir $(PTTS_SRC)) -Ipttpin -Ikeys -Ituner -Iswrsweep -DPHYS='"$(abspath build/pttstop_phys.c)"' -DGATE='"$(abspath build/pttstop_gate.c)"' test/test_pttstop_glue.c build/pttstop_src.c build/pttstop_pin.c $(filter %.c,$(PTTP)) -o $@
 build/test_pttwait: test/test_pttwait.c $(RM_SRC) txrefuse/txrefuse.c | build
 	awk '/^static bool RadioManagement_TunerHoldsKeyUp\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/pttwait_gate.c
 	awk '/\/\/ we are asked to start TX/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/pttwait_req.c

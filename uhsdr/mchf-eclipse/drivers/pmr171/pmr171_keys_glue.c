@@ -97,7 +97,10 @@ uint32_t Pmr171Oproto_LinkKeys(void);   /* pmr171_oproto_glue.c: KEY from the op
 int32_t  Pmr171Oproto_LinkTurn(void);
 #endif
 
-uint32_t Pmr171Keys_Physical(void) { return km_phys; }
+/* what ends a send as "a panel key". Not the PTT key: it does by the PTT's own stop (Pmr171PttStop_Press), a debounce later. Ended here
+ * first, a slow switch to receive could put that press past the stop's time, and it would key */
+uint32_t Pmr171Keys_Physical(void) { return km_phys & ~(1ul << KEY_PTT); }
+_Bool Pmr171Keys_AnyDown(void) { return km_phys != 0u; }
 int Pmr171Keys_FromPanel(uint8_t code) { return keys_from_panel(&km_state, code); }
 static uint32_t km_began;                           /* when km_began_code's latest press began */
 static uint8_t km_began_code = KEYS_NONE, km_active = KEYS_NONE;

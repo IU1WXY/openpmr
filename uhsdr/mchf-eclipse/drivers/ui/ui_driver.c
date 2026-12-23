@@ -7158,7 +7158,7 @@ void UiDriver_StartUpScreenFinish()
 	        HAL_Delay(10);
 	        if (!su_warn) { continue; }
 	        (void)Pmr171Keys_Scan(&raw);
-	        const bool down = Pmr171Keys_Physical() != 0u;
+	        const bool down = Pmr171Keys_AnyDown();
 	        pressed = all_up && down;
 	        all_up = all_up || !down;
 	    }
@@ -7167,7 +7167,7 @@ void UiDriver_StartUpScreenFinish()
 	        uint32_t raw;
 	        HAL_Delay(10);
 	        (void)Pmr171Keys_Scan(&raw);
-	        pressed = Pmr171Keys_Physical() != 0u;
+	        pressed = Pmr171Keys_AnyDown();
 	    }
 	}
 #else
