@@ -1256,6 +1256,40 @@ def test_r4_fm_top_missed_fails(rig, tmp_path):
     assert code != 0, out
 
 
+@pytest.mark.parametrize("fm_top", [10, 26, 0])
+def test_r4_a_wrong_fm_top_told_by_state_fails(rig, tmp_path, fm_top):
+    radio, run = rig
+    radio.top, radio.ma, radio.fm_top = 30, U.CAT_FM, fm_top    # held where STATE says, so only the cross-check sees it
+    code, out = run("R4", "--paths", "link")
+    assert code != 0, out
+    assert "STATE's FM top" in next((tmp_path / "run").glob("R4-*.csv")).read_text()
+
+
+def test_r4_a_top_of_0_fails(rig, tmp_path):
+    radio, run = rig
+    radio.fm_top = 25
+    radio.state = lambda: FakeRadio.state(radio)[:-2] + bytes([0, 25])
+    code, out = run("R4", "--paths", "link")
+    assert code != 0, out                       # a reported 0 is a value, not a frame without the tops
+
+
+def test_r4_fm_put_back_when_the_mode_change_gets_no_answer(rig, monkeypatch):
+    radio, run = rig
+    radio.top, radio.fm_top, radio.ma = 30, 25, U.CAT_FM
+    real, lost = U.Link.state_set, []
+
+    def state_set(self, hz=None, mode=None, step=None):
+        got = real(self, hz=hz, mode=mode, step=step)
+        if mode == U.LINK_USB and not lost:
+            lost.append(radio.ma)               # the radio took it, the answer never came
+            raise U.LinkLost("no answer")
+        return got
+    monkeypatch.setattr(U.Link, "state_set", state_set)
+    code, out = run("R4", "--paths", "link")
+    assert code != 0 and lost and lost[0] != U.CAT_FM, out
+    assert radio.ma == U.CAT_FM, out
+
+
 def test_r4_without_the_image_is_refused(rig):
     radio, run = rig
     code, out = run("R4", "--paths", "cat,link", probe=False)

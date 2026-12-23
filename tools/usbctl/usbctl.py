@@ -871,6 +871,9 @@ def row_R3(ctx):
 LINK_FM, LINK_USB = CAT_TO_LINK[CAT_FM], CAT_TO_LINK[RIG_MODES["USB"]]   # STATE's mode byte: DEMOD_FM 5, USB
 
 
+FM_STEPS = 25     # FM's top power step in every image with more steps than that (#214)
+
+
 def r4_steps(ctx, steps, top, fm_top, mode, where=""):
     """Each step set by STATE_SET, wanted back as min(step, the mode's top): FM ends at its own top (the firmware's
     RadioManagement_PowerStepTop), so the steps above it read that top, recorded as held, not as failures."""
@@ -896,14 +899,20 @@ def row_R4(ctx):
     with ctx.link() as k:
         s0 = k.state()
     st0, mode0 = s0["power_step"], s0["mode"]
-    top = s0["step_top"] or STEPS                    # older frames carry no tops: every step expected back
-    fm_top = s0["step_fm_top"] or top
+    top = STEPS if s0["step_top"] is None else s0["step_top"]    # older frames carry no tops: every step expected back
+    fm_top = top if s0["step_fm_top"] is None else s0["step_fm_top"]
     moved = False
+    tops_ok = True
+    if s0["step_top"] is not None:                   # the radio's own tops are checked too, not only held to
+        tops_ok &= bool(ctx.rec("link", "STATE's top step, the image's", STEPS, top, top == STEPS))
+        want = min(FM_STEPS, STEPS)
+        tops_ok &= bool(ctx.rec("link", "STATE's FM top", want, fm_top, fm_top == want))
     try:
         ok, n, held = r4_steps(ctx, range(1, STEPS + 1), top, fm_top, mode0)
         if mode0 == LINK_FM and top > fm_top:        # the steps above FM's top, outside FM: read back as set
             with ctx.link() as k:
-                moved, got = True, k.state_set(mode=LINK_USB)["mode"]
+                moved = True                         # before the call: the radio may take it and the answer be lost
+                got = k.state_set(mode=LINK_USB)["mode"]
             if ctx.rec("link", "mode USB by STATE_SET, for the steps above FM's top", LINK_USB, got, got == LINK_USB):
                 o, m, h = r4_steps(ctx, range(fm_top + 1, top + 1), top, fm_top, LINK_USB, ", outside FM")
                 ok, n, held = ok + o, n + m, held + h
@@ -927,7 +936,7 @@ def row_R4(ctx):
         if st0:
             with ctx.link() as k:
                 k.state_set(step=st0)
-    return ok == n, (f"{ok}/{n} steps read back" + (f", {held} held at the mode's top" if held else "")
+    return ok == n and tops_ok, (f"{ok}/{n} steps read back" + ("" if tops_ok else ", STATE's tops wrong") + (f", {held} held at the mode's top" if held else "")
                      + ("" if ctx.probe else " (no probe: STATE only)"))
 
 
