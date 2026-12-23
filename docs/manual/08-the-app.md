@@ -103,13 +103,13 @@ In open pull requests, not in any build:
 
 ## Save a report for the developers
 
-If the radio crashed or restarted by itself, connect it before you turn it off, open Radio › Connection and press Save a report for the developers. You get a small text file to attach to your bug report; the page sends it nowhere. It holds the firmware's name and the model, why the radio last restarted, its uptime and last crash, the last transmission's length, step, watts, SWR, temperatures, supply and whole MHz, some counters, and how full the settings memory is. It has no calibration, callsign, position or keys. Turning the radio off loses the crash. Built, not yet tried on a radio; older firmware can't do it, and the page says so.
+If the radio crashed or restarted by itself, connect it before you turn it off, open Radio › Connection and press Save a report for the developers. You get a small text file to attach to your bug report; the page sends it nowhere. It holds the firmware's name and the model, why the radio last restarted, its uptime and last crash, the last transmission's length, step, watts, SWR, temperatures, supply and whole MHz, some counters, the receiver's mode, AGC, noise blanker and filter width, how full the settings memory is, and the time you saved the file. It has no calibration, callsign, position or keys. Turning the radio off loses the crash. Built, not yet tried on a radio; older firmware can't do it, and the page says so.
 
 <!-- source: docs/protocol.md, DIAG_GET -->
 
 ## The command line
 
-`pmr171 diag` prints the same record, with every word of it, for a developer. `pmr171 diag --sector 14` prints the SHA-256 of one flash sector, worked out on the radio. `pmr171 restart` saves the settings and restarts the radio over the USB cable; it refuses while the radio transmits. Built, not yet tried on a radio.
+`pmr171 diag` prints what that file holds. `pmr171 diag --full` adds your radio's calibration words and the exact transmit frequency: don't post that one in public. `pmr171 diag --sector 14` prints the SHA-256 of one flash sector, worked out on the radio; sectors 14 and 15 hold your radio's own calibration, so their hashes are its alone. `pmr171 restart` saves the settings and restarts the radio over the USB cable; it refuses while the radio transmits or tunes, and over Bluetooth. If the save fails, the radio doesn't restart; `--no-save` restarts it anyway. Built, not yet tried on a radio.
 
 `pmr171 fw update FW-NEW.bin` updates a radio from a computer without the app. It backs up first, then writes and checks, and it carries on where it stopped if the cable comes out. Works (seen on a radio, 6 and 7 Dec 2026).
 
