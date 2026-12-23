@@ -25,7 +25,7 @@ The apply `0x0806d2d8` reads as a frequency-band reprogram of the RX synthesiser
 - it reads **`OBJ+0x23`** back (at `0x0806d3aa`) and ORs that 0-7 value into the
   synthesiser control word at **bit 14**, alongside other fixed and per-band bits;
 - it then computes the PLL divider from the frequency with 64-bit math and an
-  `88 MHz` reference constant (`0x804d610`).
+  `88 MHz` reference constant (`0x0806d610`).
 
 So `0x45`'s 0-7 value lands in three bits of the RX synthesiser/PLL control
 word, applied at once against the current frequency's band row. From that bit-14
