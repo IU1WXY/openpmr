@@ -30,6 +30,8 @@ bool CwGen_KeptMoved(void);
 #define CS_TXENDS() CwGen_TxOff()     /* RadioManagement_SwitchTxRx, at its switch to RX */
 #endif
 void CwGen_TxOff(void);
+#include "pmr171_pttpin_glue.h"
+_Bool Pmr171PttPin_Held(pttpin_line_t l) { (void)l; return 0; }
 struct stub_ts ts;
 struct stub_df df;
 uint32_t stub_primask;
@@ -135,7 +137,13 @@ static void ms1(void)
 static int ups; static uint32_t t_tx;
 static void RadioManagement_SwitchTxRx(int m, bool tune) { (void)tune; if (m == TRX_MODE_RX) CS_TXENDS();  if (m == TRX_MODE_TX) { for (int i = 0; i < 16; i++) ms1(); ups++; t_tx = now_ms; } ts.txrx_mode = (uint8_t)m; }
 #define tx_by h_tx_by
+#define TXSW_BY_OTHER 0
 #define TXSW_BY_LINE 1
+#define PSK_MOD_OFF 90
+#define PSK_MOD_PREAMBLE 91
+typedef int psk_modulator_t;
+#define Pmr171Bt_PttActive() false
+#define Rtty_Modulator_Sending() false
 #define TXSW_BY_PADDLE 3
 static int h_tx_by;
 #define RadioManagement_IsTxDisabled() false

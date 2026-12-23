@@ -13,6 +13,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+static __attribute__((unused)) uint32_t tap; static __attribute__((unused)) bool tapped;   /* cw_gen.c's */
 #include GLUE_SRC
 
 static int fails, checks;

@@ -8496,7 +8496,11 @@ static void UiDriver_HandleUSB_Keyboard()
                         UiDriver_TextMsgClear();
                       break;
                     case KEY_F1:
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+                      RadioManagement_Request_TxOnKeyboard();
+#else
                       RadioManagement_Request_TxOn();
+#endif
                       break;
                     case KEY_F2:
                       RadioManagement_Request_TxOff();
@@ -8564,6 +8568,12 @@ static void UiDriver_HandleUSB_Keyboard()
             memcpy( keys_buffer, k_pinfo->keys, sizeof(k_pinfo->keys));
         }
     }
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+    else if (RadioManagement_KeyboardLetGo())
+    {
+        RadioManagement_Request_TxOff();   // as KEY_F2
+    }
+#endif
 #endif // USE_USBKEYBOARD
 }
 

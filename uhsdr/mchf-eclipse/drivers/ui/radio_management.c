@@ -91,6 +91,7 @@ extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pmr171_bk4819_glue.h"
 #ifdef PMR171_CAT
 #include "pmr171_oproto_glue.h"
+#include "pmr171_bt_glue.h"
 #include "pmr171_vox_glue.h"
 #include "pmr171_ft8_glue.h"
 #include "pmr171_aprs_glue.h"
@@ -2627,6 +2628,39 @@ bool RadioManagement_TxWait(uint32_t *seen)
 const int32_t ptt_debounce_time = 3; // n*10ms, delay for debouncing manually started TX (using the PTT button / input line)
 
 #define PTT_BREAK_IDLE (-1)
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+static volatile bool kbd_tx; // a USB keyboard's F1 is its PTT until F2: its text is typed at the hand's speed
+void RadioManagement_Request_TxOnKeyboard()
+{
+    RadioManagement_Request_TxOn();
+    kbd_tx = ts.ptt_req;
+}
+
+// fix-368-5: the keyboard was pulled out, or its port is off: nobody is left to press F2
+bool RadioManagement_KeyboardLetGo()
+{
+    const bool held = kbd_tx;
+    kbd_tx = false;
+    return held;
+}
+
+// fix-368-4: RTTY and PSK: what holds TX now, asked on every pass; when nothing does, the over ends. Lines, senders and the
+// queue as they are, never a flag that says who keyed: a request, a timer or a tap left behind holds nothing.
+// The closing tone after that is HandlePttOnOff's over_end. With interrupts off
+static bool RadioManagement_TypedTxHeld(void)
+{
+    return Board_PttDahLinePressed()                                                 // the mic's PTT, a straight key, the dah paddle
+            || kbd_tx
+            || CatDriver_CatPttActive()
+#ifdef PMR171_CAT
+            || Pmr171Oproto_PttActive() || Pmr171Bt_PttActive()
+            || Pmr171Vox_Holding() || Pmr171Ft8_Holding() || Pmr171Aprs_Holding() || Pmr171Keyer_Holding()
+#endif
+            || Pmr171PttStop_Carrier()                                               // a tune, the sweep
+            || CwGen_TypedBusy()                                                     // text not yet sent, a paddle down, an element, the break time
+            || (is_demod_rtty() && Rtty_Modulator_Sending());                        // PSK's last character ends before its closing tone
+}
+#endif
 void RadioManagement_HandlePttOnOff()
 {
     static int64_t ptt_break_timer = PTT_BREAK_IDLE;
@@ -2667,50 +2701,103 @@ void RadioManagement_HandlePttOnOff()
         {
             ts.tx_stop_req = true;
         }
-        // fix-368-3: RTTY's or PSK's over ends: that holds until TX is off, whatever the keyer, a paddle or the queue adds
-        // in PSK's closing tone. A key-up asked meanwhile keys after it, if it is still held (below)
+        // RTTY's or PSK's over ends: that holds until TX is off (fix-368-3). Once, here, for every reason (fix-368-4): a stop or
+        // the PTT let go, which drop what isn't sent, or nothing holds TX any more. What's keyed or asked from then on is the
+        // next over's
         static bool over_end;
-        static uint8_t over_by; // who asked, a bit each (txsw_by_t)
+#ifndef PMR171_RX_ONLY
+        static uint8_t over_by;  // who asked since, a bit each (txsw_by_t)
+        static bool over_ptt;    // the PTT is down since before the end: no new press
+        static bool next_asked;  // the next over is asked for
+        static int64_t line_break_timer = PTT_BREAK_IDLE, hold_break_timer = PTT_BREAK_IDLE;
+        const uint32_t over_primask = __get_PRIMASK();
+        __disable_irq();
+        const bool typed_mode = is_demod_rtty() || is_demod_psk();
         if (ts.txrx_mode != TRX_MODE_TX)
         {
             over_end = false; // TX went off some other way
             over_by = 0;
+            line_break_timer = hold_break_timer = PTT_BREAK_IDLE;
+            if (ts.ptt_req == false)
+            {
+                kbd_tx = false;
+                CwGen_Over(CWGEN_OVER_NONE);
+                if (next_asked)
+                {
+                    CwGen_TxOff(); // refused: its letters don't wait for some later over
+                    next_asked = false;
+                }
+            }
+        }
+        else if (typed_mode == false)
+        {
+            ts.tx_stop_req = ts.tx_stop_req || over_end;
         }
         else
         {
-            const bool closing = is_demod_psk() && (Psk_Modulator_GetState() == PSK_MOD_POSTAMBLE || Psk_Modulator_GetState() == PSK_MOD_INACTIVE);
-            over_end = over_end || (closing && CatDriver_CatPttActive() == false);
-            if (over_end && ts.ptt_req)
+            const psk_modulator_t psk = is_demod_psk() ? Psk_Modulator_GetState() : PSK_MOD_ACTIVE;
+            const bool closing = psk == PSK_MOD_POSTAMBLE || psk == PSK_MOD_INACTIVE;
+            const bool cat = CatDriver_CatPttActive();
+            next_asked = false;
+            if (over_end == false)
             {
-                over_by |= (uint8_t)(1u << tx_by);
-                ts.ptt_req = false;
-            }
-            if (over_end && closing == false)
-            {
-                ts.tx_stop_req = true;
-            }
-#ifndef PMR171_RX_ONLY
-            if (over_end)
-            {
-                CwGen_TxOff(); // the queue and the keyer stay empty: no text left that counts as a send, no break time to cut the tone
-            }
+                const bool stop = ts.tx_stop_req && ts.ptt_req == false && cat == false && psk != PSK_MOD_OFF;
+                bool line_up = false, idle = false;
+#ifdef PMR171_CAT
+                const bool link = Pmr171Oproto_PttActive();
+#else
+                const bool link = false;
 #endif
-        }
-        // fix-368-2: RTTY and PSK: the line that keyed TX, let go, ends it whatever the key type; PSK sends its postamble
-        static int64_t line_break_timer = PTT_BREAK_IDLE;
-        if (line_tx && over_end == false && ts.ptt_req == false && ts.txrx_mode == TRX_MODE_TX && (is_demod_rtty() || is_demod_psk()) && CatDriver_CatPttActive() == false)
-        {
-            if (pttpin_release(&line_break_timer, Board_PttDahLinePressed(), ptt_clock))
+                line_up = pttpin_release(&line_break_timer, line_tx == false || ts.ptt_req || cat || link || Board_PttDahLinePressed(), ptt_clock);
+                idle = pttpin_release(&hold_break_timer, ts.ptt_req || RadioManagement_TypedTxHeld(), ptt_clock);
+                if (stop || line_up || idle || ((closing || psk == PSK_MOD_OFF) && cat == false))
+                {
+                    over_end = true;
+                    over_by = ts.ptt_req ? (uint8_t)(1u << tx_by) : 0; // asked since the text's end mark began the closing tone
+                    ts.ptt_req = false;
+                    over_ptt = Board_PttDahLinePressed();
+                    line_tx = false;
+                    kbd_tx = false;
+                    if (stop || line_up)
+                    {
+                        CwGen_TxOff();
+                    }
+                    CwGen_Over(CWGEN_OVER_ENDS);
+                    line_break_timer = hold_break_timer = PTT_BREAK_IDLE;
+                    ts.tx_stop_req = closing == false;
+                }
+            }
+            else
             {
-                line_tx = false;
-                over_end = true;
-                ts.tx_stop_req = true;
+                if (ts.ptt_req)
+                {
+                    over_by |= (uint8_t)(1u << tx_by);
+                    ts.ptt_req = false;
+                }
+                over_ptt = over_ptt && Board_PttDahLinePressed();
+                if (closing == false)
+                {
+                    ts.tx_stop_req = true;
+                    if (psk == PSK_MOD_OFF && Pmr171PttStop_Drops() == false && CwGen_TypedNext((over_by & ((1u << TXSW_BY_OTHER) | (1u << TXSW_BY_PADDLE))) != 0))
+                    {
+                        // the closing tone is over and more was keyed in it: the next over starts here, with no gap for the keyer
+                        Psk_Modulator_SetState(PSK_MOD_PREAMBLE);
+                        CwGen_Over(CWGEN_OVER_RUNS);
+                        ts.tx_stop_req = false;
+                        over_end = false;
+                        line_tx = (over_by & (1u << TXSW_BY_LINE)) && Board_PttDahLinePressed();
+                        over_by = 0;
+                    }
+                }
+                else if (ts.tx_stop_req) // a stop in the closing tone: off now, with what was keyed since
+                {
+                    CwGen_TxOff();
+                    over_by = 0;
+                }
             }
         }
-        else
-        {
-            line_break_timer = PTT_BREAK_IDLE;
-        }
+        __set_PRIMASK(over_primask);
+#endif
 #endif
         // we are asked to start TX
         if(ts.ptt_req)
@@ -2816,25 +2903,64 @@ void RadioManagement_HandlePttOnOff()
                     // the stock's release: 3 ticks of our clock (10 ms each) after the release
                     if (pttpin_release(&ptt_break_timer, Board_PttDahLinePressed(), ptt_clock) || ts.tx_stop_req == true)
                     {
+#ifndef PMR171_RX_ONLY
+                        if (over_end && Pmr171PttStop_Drops() == false)
+                        {
+                            CwGen_Over(CWGEN_OVER_SWITCH); // what the hand keys while the switch runs is the next over's
+                        }
+#endif
                         RadioManagement_SwitchTxRx(TRX_MODE_RX,false);
                         ptt_break_timer = PTT_BREAK_IDLE;
-                        if (over_end) // a key-up asked while the over ended, through every check of a new one
+#ifndef PMR171_RX_ONLY
+                        if (over_end && ts.txrx_mode != TRX_MODE_TX) // the next over, through every check of a key-up
                         {
+                            const uint32_t primask = __get_PRIMASK();
+                            __disable_irq();
+                            if (ts.ptt_req) // asked while the switch ran
+                            {
+                                over_by |= (uint8_t)(1u << tx_by);
+                                ts.ptt_req = false;
+                            }
+                            const bool other = (over_by & (1u << TXSW_BY_OTHER)) != 0;
+                            const bool line = Board_PttDahLinePressed();
+                            const bool more = CwGen_TypedNext(other);
+                            next_asked = true;
                             if (CatDriver_CatPttActive())
                             {
                                 RadioManagement_Request_TxOnCat();
                             }
-                            else if ((over_by & (1u << TXSW_BY_LINE)) && Board_PttDahLinePressed())
+                            else if (line && (over_by & (1u << TXSW_BY_LINE)))
                             {
                                 RadioManagement_Request_TxOnLine();
                             }
-                            else if ((over_by & (1u << TXSW_BY_PADDLE)) && (Board_PttDahLinePressed() || Board_DitLinePressed()))
+                            else if (more || (line && over_ptt == false && (over_by & (1u << TXSW_BY_PADDLE))))
                             {
                                 RadioManagement_Request_TxOnPaddle();
                             }
+                            else if (other && (kbd_tx
+#ifdef PMR171_CAT
+                                    || Pmr171Oproto_PttActive() || Pmr171Bt_PttActive()
+#endif
+                                    ))
+                            {
+                                const bool kbd = kbd_tx;
+                                RadioManagement_Request_TxOn();
+                                kbd_tx = kbd;
+                            }
+                            else
+                            {
+                                next_asked = false;
+                            }
+                            CwGen_Over(CWGEN_OVER_RUNS);
+                            if (next_asked == false)
+                            {
+                                CwGen_TxOff(); // typed with no TX asked for
+                            }
                             over_end = false;
                             over_by = 0;
+                            __set_PRIMASK(primask);
                         }
+#endif
                     }
 #else
                     // ... the PTT line is released ...

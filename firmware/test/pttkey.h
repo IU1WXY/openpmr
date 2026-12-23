@@ -138,6 +138,17 @@ static void ky_psk_set(int s) { ky_psk = s; ky_post = now_ms; }
 #define TXSW_BY_LINE 1
 #define TXSW_BY_PADDLE 3
 #define CwGen_TxOff() ((void)0)
+/* fix-368-4: what holds TX in RTTY and PSK: here a text that goes out until it is stopped. test_pttover has the real keyer and queue */
+typedef enum { CWGEN_OVER_NONE, CWGEN_OVER_RUNS, CWGEN_OVER_ENDS, CWGEN_OVER_SWITCH } cwgen_over_t;
+#define CwGen_Over(at) ((void)(at))
+#define CwGen_TypedBusy() true
+#define CwGen_TypedNext(asked) ((void)(asked), false)
+#define Rtty_Modulator_Sending() false
+#define Pmr171Bt_PttActive() false
+#define TXSW_BY_OTHER 0
+#define PSK_MOD_PREAMBLE KY_PSK_ON
+#define PSK_MOD_OFF KY_PSK_OFF
+typedef int psk_modulator_t;
 #define CwGen_KeysKept() false                             /* #373's kept CW keys: test_cwkeep and test_cwstop have them */
 #define CwGen_KeptMoved() false
 #define CwGen_DropKept() ((void)0)
@@ -158,8 +169,15 @@ static volatile bool line_tx;                              /* as RadioManagement
 #define RadioManagement_HandlePttOnOff ky_handler
 #define Pmr171PttPin_Look() ((void)0)                       /* page-roll's stop for an erase: test_stopkeys, test_pttstop_glue */
 #define RadioManagement_TxStale() false
+#ifndef RadioManagement_Request_TxOn
+#define RadioManagement_Request_TxOn() ((void)(ts.ptt_req = true))
+#define KY_OWN_TXON
+#endif
 #include KY_HANDLER
 #undef RadioManagement_TxStale
+#ifdef KY_OWN_TXON
+#undef RadioManagement_Request_TxOn
+#endif
 
 /* the wired PTT's falling edge, as pmr171_pttpin_glue.c takes it */
 static void ky_edge(void)

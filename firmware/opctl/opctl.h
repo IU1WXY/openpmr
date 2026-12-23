@@ -42,6 +42,7 @@ struct opctl {
 struct opctl_radio {
     bool tx;                  /* in TX */
     bool tx_req;              /* a key-up asked for, not yet done (ts.ptt_req) */
+    bool on_air;              /* any TX or carrier, the TUNE, tune or sweep a PTT may take over included: no retune */
     bool tx_disabled;
     bool split;
     uint32_t rx_hz, tx_hz;

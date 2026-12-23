@@ -3,11 +3,16 @@
  * resting paddle, ends it, and leaves nothing for the next; PTT inside a carrier's key-up; a program's PTT over a carrier;
  * a bouncing contact at every pass length. The real psk.c, rtty.c, cw_gen.c, digi buffer, pmr171_cwtext_glue.c, PTT stop
  * and PTT handler, with 1 ms interrupts. TUNE's watch (tx_watch) and the tuner's and the sweep's ends are short copies.
- * PO_BASE: built over the code before fix-368-3, to see the checks fail. */
+ * fix-368-4 (review-368-3): paddle taps at every ms of a key-up, an over and its closing tone; texts keyed by hand; two
+ * buttons; and random runs of all of it. "test_pttover long": each tap width at each ms, not in turn (minutes).
+ * fix-368-5: a USB keyboard's F1 and F2 through the radio's own handler, and the keyboard pulled out while F1 holds TX.
+ * PO_BASE: built over the code before fix-368-3, to see the checks fail; PO_NEXT: the code has fix-368-4 (the Makefile). */
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
+#include <unistd.h>
+#include <sys/wait.h>
 #include "uhsdr_board.h"
 #define __IO volatile
 #define CW_KEYER_MODE_IAM_B 0
@@ -48,9 +53,14 @@ void stub_set_primask(uint32_t x) { stub_primask = x; }
 #include "oproto.h"
 #include "pmr171_txpolicy_glue.h"
 static bool line_ptt, line_dah, line_dit, cat_ptt;
+static int rx_ms, tx_ms = 16;           /* how long the switches take: the radio's own times aren't known */
 _Bool Pmr171PttStop_Taken(void);
 bool Board_PttDahLinePressed(void) { return (line_ptt && !Pmr171PttStop_Taken()) || line_dah; }
 bool Board_DitLinePressed(void) { return line_dit; }
+#ifdef PO_NEXT
+#include "pmr171_pttpin_glue.h"
+_Bool Pmr171PttPin_Held(pttpin_line_t l) { return l == PTTPIN_LINE_DAH && line_dah; }
+#endif
 bool CatDriver_CatPttActive(void) { return cat_ptt; }
 bool CatDriver_CWKeyPressed(void) { return false; }
 bool is_demod_rtty(void) { return ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_RTTY; }
@@ -58,7 +68,8 @@ bool is_demod_psk(void) { return ts.dmod_mode == DEMOD_DIGI && ts.digital_mode =
 void softdds_configRunIQ(float *f, uint32_t r, uint8_t s) { (void)f; (void)r; (void)s; }
 void softdds_runIQ(float *i, float *q, uint16_t n) { for (int k = 0; k < n; k++) i[k] = q[k] = 1.0f; }
 static int m_chars;                     /* characters a modulator took */
-void UiDriver_TextMsgPutChar(char c) { (void)c; m_chars++; }
+static char sbuf[512]; static int sn;    /* them, without spaces and controls */
+void UiDriver_TextMsgPutChar(char c) { m_chars++; if (c > ' ' && sn < 500) sbuf[sn++] = c; }
 void UiDriver_TextMsgClear(void) {}
 static volatile bool line_tx; static int h_tx_by;
 static bool pr_tune(bool on); static void pr_irq(void); static bool pr_keyer(void);
@@ -131,13 +142,13 @@ void Pmr171PttStop_TuneKeyUp(_Bool on);
 #undef sent
 #undef held
 #undef down_ms
-#define PO_RATE 12000                    /* a quarter of the radio's 48000, for the run time: the times are the same */
+#define PO_RATE 12000                    /* a quarter of the radio's 48000, for the run time: PSK's times are the same; RTTY's bits are counted for 48000 (ms1) */
 /* the audio interrupt: the modulators' samples and a block each 2/3 ms, in TX only (tx_processor.c); the carrier's level */
 static double lev, energy; static uint32_t blk_acc, on_ms;
 static void ms1(void)
 {
     now_ms++; pr_irq(); if (ts.txrx_mode == TRX_MODE_TX)
-        for (int i = 0; i < PO_RATE / 1000; i++) (void)(is_demod_rtty() ? Rtty_Modulator_GenSample() : is_demod_psk() ? Psk_Modulator_GenSample() : 0);
+        for (int i = 0; i < (is_demod_rtty() ? 48 : PO_RATE / 1000); i++) (void)(is_demod_rtty() ? Rtty_Modulator_GenSample() : is_demod_psk() ? Psk_Modulator_GenSample() : 0);
     blk_acc += 3; lev = 0;
     while (blk_acc >= 2) {
         blk_acc -= 2;
@@ -159,13 +170,14 @@ static int ups; static uint32_t t_tx;
 static void RadioManagement_SwitchTxRx(int m, bool tune)
 {
     if (m == TRX_MODE_TX && !tune && deny) { ts.ptt_req = false; CatDriver_DropPtt(); return; }   /* as each refusal does */
-    if (m == TRX_MODE_RX) CS_TXENDS();
-    if (m == TRX_MODE_TX) { for (int i = 0; i < 16; i++) ms1(); ups++; t_tx = now_ms; if (is_demod_psk()) (void)Psk_Modulator_SetState(PSK_MOD_PREAMBLE); }
+    if (m == TRX_MODE_RX) { CS_TXENDS(); if (ts.txrx_mode == TRX_MODE_TX) for (int i = 0; i < rx_ms; i++) ms1(); }
+    if (m == TRX_MODE_TX) { for (int i = 0; i < tx_ms; i++) ms1(); ups++; t_tx = now_ms; if (is_demod_psk()) (void)Psk_Modulator_SetState(PSK_MOD_PREAMBLE); }
     else (void)Psk_Modulator_SetState(PSK_MOD_INACTIVE);
     ts.txrx_mode = (uint8_t)m;
     if (m == TRX_MODE_RX) CwGen_TxOff();
 }
 #define tx_by h_tx_by
+#define TXSW_BY_OTHER 0
 #define TXSW_BY_LINE 1
 #define TXSW_BY_PADDLE 3
 #define RadioManagement_IsTxDisabled() tx_off
@@ -177,8 +189,25 @@ static void RadioManagement_SwitchTxRx(int m, bool tune)
 #define Pmr171Keyer_Holding() 0
 #define Pmr171PttPin_Look() ((void)0)     /* page-roll's stop for an erase: test_stopkeys */
 #define RadioManagement_TxStale() false
+#define Pmr171Bt_MicKeyed() false
+#define Pmr171Bt_PttActive() false
 #include KY_HANDLER
 #undef RadioManagement_TxStale
+/* ui_driver.c's USB keyboard, cut out of it: one is plugged in or not, with one key down or none */
+typedef struct { uint8_t lshift, keys[6]; } HID_KEYBD_Info_TypeDef;
+enum { HID_UNKNOWN, HID_KEYBOARD };
+enum { KEY_ESCAPE = 0x29, KEY_BACKSPACE = 0x2A, KEY_F1 = 0x3A, KEY_F2 = 0x3B, KEY_F5 = 0x3E, KEY_F6 = 0x3F, KEY_F7 = 0x40 };
+static HID_KEYBD_Info_TypeDef kb; static bool kb_in;
+#define USE_USBKEYBOARD
+#define USBH_HID_GetDeviceType(h) (kb_in ? HID_KEYBOARD : HID_UNKNOWN)
+#define USBH_HID_GetKeybdInfo(h) (&kb)
+#define USBH_HID_GetASCIICode(k, i) ((k)->keys[i] >= 4 && (k)->keys[i] < 30 ? 'A' + (k)->keys[i] - 4 : 0)
+static void UiAction_RecordKeyerBtn1(void) {} static void UiAction_PlayKeyerBtn1(void) {}
+static void UiAction_RecordKeyerBtn2(void) {} static void UiAction_PlayKeyerBtn2(void) {}
+static void UiAction_RecordKeyerBtn3(void) {} static void UiAction_PlayKeyerBtn3(void) {}
+#include PO_KBD
+static void kbd_down(uint8_t k) { kb_in = true; memset(&kb, 0, sizeof kb); UiDriver_HandleUSB_Keyboard(); kb.keys[0] = k; UiDriver_HandleUSB_Keyboard(); }
+static void kbd_key(uint8_t k) { kbd_down(k); kb.keys[0] = 0; UiDriver_HandleUSB_Keyboard(); }
 static uint32_t h10;
 static void prun(uint32_t ms, int L);
 static int fails, checks;
@@ -191,6 +220,9 @@ static void edge(int line)
     if (line == PTTPIN_LINE_PTT && Pmr171PttStop_Press()) return;
     if (act & PTTPIN_DO_PRESS) Pmr171Ptt_Press();
     if (act & PTTPIN_DO_TX) { if (line == PTTPIN_LINE_PTT) TxOnLine(); else TxOnPaddle(); }
+#ifdef PO_NEXT
+    if (line != PTTPIN_LINE_PTT && (act & PTTPIN_DO_TX)) CwGen_PaddleTap(line == PTTPIN_LINE_DAH);
+#endif
     if (act & PTTPIN_DO_DAH) CwGen_DahIRQ();
     if (act & PTTPIN_DO_DIT) CwGen_DitIRQ();
 }
@@ -216,7 +248,7 @@ static bool pr_tune(bool on)
 }
 /* interrupts, by the millisecond */
 static struct { uint32_t t; int line, lev; } evq[256]; static int evn;
-static void ev(uint32_t at, int line, int l) { evq[evn].t = now_ms + at; evq[evn].line = line; evq[evn++].lev = l; }
+static void ev(uint32_t at, int line, int l) { if (evn == 256) { printf("FAIL pttover: too many events\n"); exit(1); } evq[evn].t = now_ms + at; evq[evn].line = line; evq[evn++].lev = l; }
 static void pr_irq(void)
 {
     for (int i = 0; i < evn; i++) if (evq[i].t == now_ms) {
@@ -253,16 +285,17 @@ static void carrier_on(int which)        /* TUNE, the tuner's tune, the sweep */
     c_tuner = which == 1; c_sweep = which == 2; ts.tune = pr_tune(true);
 }
 /* what a link's PTT rule (opctl.c) is told: the open protocol's radio(), cut out of its glue */
-struct opctl_radio { bool tx, tx_req, tx_disabled, split; uint32_t rx_hz, tx_hz; void *policy, *protect, *ctx; };
+struct opctl_radio { bool on_air, tx, tx_req, tx_disabled, split; uint32_t rx_hz, tx_hz; void *policy, *protect, *ctx; };
 struct po_port { struct { bool ptt; } ctl; };
+static bool r_on_air;                    /* what opctl_may_retune asks */
 static void radio_of(bool ptt, bool *tx_on, bool *tx_req)
 {
     static struct po_port port, *P;
-    struct opctl_radio o, *const r = &o;
+    struct opctl_radio o = { .on_air = false }, *const r = &o;
     P = &port; P->ctl.ptt = ptt;
 #include PO_RADIO
     (void)P;
-    *tx_on = o.tx; *tx_req = o.tx_req;
+    *tx_on = o.tx; *tx_req = o.tx_req; r_on_air = o.on_air;
 }
 static void cat_on(void) { if (!cat_ptt) Pmr171Ptt_LinkPress(); TxOnCat(); cat_ptt = true; }
 static void cat_off(void) { cat_ptt = false; RadioManagement_Request_TxOff(); }
@@ -276,7 +309,7 @@ static void ppass(int L)
     if (ts.tx_stop_req || ts.ptt_req) RadioManagement_HandlePttOnOff();
     (void)Pmr171CwText_Poll(now_ms, &a);
     Pmr171PttStop_Tick(now_ms);
-    if (now_ms - h10 >= 10) { h10 = now_ms; RadioManagement_HandlePttOnOff(); own(); }
+    if (now_ms - h10 >= 10) { h10 = now_ms; RadioManagement_HandlePttOnOff(); own(); UiDriver_HandleUSB_Keyboard(); }
     watch();
     for (int i = 0; i < L; i++) { ms1(); if (watch_bad && !ts.tune && ts.txrx_mode == TRX_MODE_TX) bad_tx++; }
 }
@@ -287,7 +320,7 @@ static void begin(int mode, uint8_t keyer)
 {
     evn = 0; ts.tune = false; ts.txrx_mode = TRX_MODE_RX; car_on = c_tuner = c_sweep = false; cat_at_on = cat_at_off = 0; watch_bad = false; bad_tx = 0;
     setup(keyer);
-    line_tx = false; m_chars = 0; c_held = deny = tx_off = false; (void)Psk_Modulator_SetState(PSK_MOD_INACTIVE);
+    kb_in = false; line_tx = false; m_chars = 0; c_held = deny = tx_off = false; (void)Psk_Modulator_SetState(PSK_MOD_INACTIVE);
     ts.dmod_mode = mode == M_USB ? DEMOD_USB : mode == M_CW ? DEMOD_CW : DEMOD_DIGI;
     ts.digital_mode = mode == M_RTTY ? DigitalMode_RTTY : mode == M_PSK ? DigitalMode_BPSK : DigitalMode_None;
     active_consumer = mode == M_RTTY ? RTTY : mode == M_PSK ? BPSK : CW;
@@ -427,6 +460,7 @@ static void program(int which, int L)
     begin(M_USB, 0); carrier_on(which); prun(500, L);
     radio_of(false, &r.tx, &r.tx_req);
     CHECK(tx() && !r.tx && !r.tx_req, "%s, passes of %d ms: no other source to a link's PTT", cn[which], L);
+    CHECK(r_on_air, "%s, passes of %d ms: the dial may not move", cn[which], L);
     const int u = ups;
     cat_on(); radio_of(true, &r.tx, &r.tx_req);
     CHECK(!r.tx, "%s: the carrier's TX isn't the link's", cn[which]);
@@ -506,11 +540,236 @@ static void both(int L)
     }
     CHECK(!noair && !end, "passes of %d ms, mic and program over typed CW: %d: the program not on the air %d, TX or a send left %d", L, n, noair, end);
 }
-int main(void)
+
+/* ---- fix-368-4 ---- */
+/* 3 s after everything is let go and the last letter is taken, TX is off; the next press keys, and ends */
+static bool quiet(void) { return !DigiModes_TxBufferHasData() && !line_ptt && !line_dah && !line_dit && !cat_ptt && ps.cw_state == CW_IDLE; }
+static int off_quiet(int L)              /* ms from there to TX off, -1: it stays on */
+{
+    uint32_t q = now_ms;
+    for (const uint32_t t = now_ms; now_ms - t < 60000;) {
+        if (!tx() && !ts.ptt_req) { ppass(L); if (!tx() && !ts.ptt_req) return (int)(now_ms - q); }
+        if (!quiet()) q = now_ms;
+        else if (now_ms - q > 3000 + 2 * (uint32_t)L) return -1;
+        ppass(L);
+    }
+    return -1;
+}
+static const int widths[] = { 3, 8, 15, 25, 40, 60 };
+enum { T_KEYUP, T_OVER, T_CLOSING };
+static const char *const tn[] = { "its key-up", "the over", "the over's end" };
+static void taps(int mode, uint8_t keyer, int line, int where, bool all)
+{
+    static const int from[2][3] = { { 0, 0, 0 }, { 0, 0, 0 } }, to[2][3] = { { 40, 400, 90 }, { 40, 700, 1200 } };
+    int n = 0, stuck = 0, first = -1, last = -1, eaten = 0, stays = 0, blank = 0, left = 0, most = 0;
+    const int row = mode == M_PSK;
+    for (int at = from[row][where]; at < to[row][where]; at++) for (int w = all ? 0 : at % 6; w < 6; w += all ? 1 : 6, n++) {
+        begin(mode, keyer); sn = 0;
+        rx_ms = at % 11; tx_ms = 16 + at % 7 * 9;
+        if (where == T_KEYUP) { ev(1, line, 1); ev(1 + (uint32_t)widths[(w + 3) % 6], line, 0); prun((uint32_t)at, 1); }
+        else if (where == T_OVER) { ev(1, line, 1); ev(31, line, 0); prun(200 + (uint32_t)at, 1); }
+        else { ev(1, PTTPIN_LINE_PTT, 1); ev(701, PTTPIN_LINE_PTT, 0); prun(mode == M_PSK ? 2000 : 701, 1); prun(1, 1); if (at) prun((uint32_t)at, 1); }
+        ev(1, line, 1); ev(1 + (uint32_t)widths[w], line, 0);
+        const int u = ups, c = m_chars;
+        prun(100, 1);
+        const int off = off_quiet(1);
+        if (off < 0) { stuck++; if (first < 0) first = at; last = at; continue; }
+        if (off > most) most = off;
+        if (keyer != CW_KEYER_MODE_STRAIGHT && ups != u && m_chars == c && where != T_CLOSING) blank++;   /* keyed for a paddle that was up again, and sent nothing */
+        left += DigiModes_TxBufferHasData() != 0;
+        prun(200, 1);                        /* sooner, the press is taken as that send's stop (PTTSTOP_AFTER_MS) */
+        const int v = ups;
+        ev(1, PTTPIN_LINE_PTT, 1); ev(301, PTTPIN_LINE_PTT, 0);
+        prun(250, 1); eaten += ups != v + 1 || !tx();
+        prun(mode == M_PSK ? 1600 : 300, 1); stays += tx();
+    }
+    rx_ms = 0; tx_ms = 16;
+    CHECK(!stuck && !eaten && !stays && !blank && !left, "%s, keyer %d, %s tapped in %s: %d: TX left on %d (at %d to %d ms), keyed and sent nothing %d, text left %d, the next press keyed nothing %d, its TX left on %d",
+          mn[mode], keyer, line_name(line), tn[where], n, stuck, first, last, blank, left, eaten, stays);
+    if (all) printf("  %s keyer %d %s, %s: %d taps, TX off within %d ms of the last letter\n", mn[mode], keyer, line_name(line), tn[where], n, most);
+}
+static const char *mors(char c)
+{
+    switch (c) {
+    case 'A': return ".-"; case 'B': return "-..."; case 'C': return "-.-."; case 'D': return "-.."; case 'E': return ".";
+    case 'Q': return "--.-"; case 'S': return "..."; case 'T': return "-"; case '9': return "----.";
+    }
+    return "";
+}
+/* a hand on the paddles: each press a little early and held most of its element; more ms between words */
+static uint32_t hand(const char *t, int wpm, int pause, int early)
+{
+    double u = 1200.0 / wpm, at = 30;
+    for (; *t; t++) {
+        if (*t == ' ') { at += 4 * u + pause; continue; }
+        for (const char *m = mors(*t); *m; m++) {
+            const int l = *m == '.' ? PTTPIN_LINE_DIT : PTTPIN_LINE_DAH; const double d = *m == '.' ? u : 3 * u;
+            ev((uint32_t)(at - 0.2 * u), l, 1); ev((uint32_t)(at + d - 0.1 * u - early), l, 0); at += d + u;
+        }
+        at += 2 * u;
+    }
+    return (uint32_t)at;
+}
+static void by_hand(int mode, int wpm, int delay, int pause)
+{
+    int n = 0, stuck = 0, got = 0, whole = 0; char bad[64] = "";
+    rx_ms = 10;
+    for (int j = 0; j < 40; j++, n++) {
+        begin(mode, 0); ts.cw_keyer_speed = (uint8_t)wpm; ts.cw_rx_delay = (uint8_t)delay; CwGen_SetSpeed();
+        sn = 0;
+        prun(hand("TEST DE Q9ABC", wpm, pause + j * 7, j % 9), 1);
+        stuck += off_quiet(1) < 0; sbuf[sn] = 0; got += sn;
+        if (!strcmp(sbuf, "TESTDEQ9ABC")) whole++; else snprintf(bad, sizeof bad, "%.40s", sbuf);
+    }
+    rx_ms = 0;
+    CHECK(whole == n && !stuck, "%s, %d wpm, break delay %d, words %d ms further apart: %d texts by hand: whole %d, letters %d of %d (one: %s), TX left on %d", mn[mode], wpm, delay, pause, n, whole, got, n * 11, bad, stuck);
+}
+static void macro(const char *p, bool eot) { for (; *p; p++) DigiModes_TxBufferPutChar((uint8_t)*p, UI); if (eot) DigiModes_TxBufferPutChar(4, UI); RadioManagement_Request_TxOn(); }
+/* the first text since power-on, and a second button in the first one's text or closing tone */
+static void buttons(int mode)
+{
+    for (int eot = 0; eot < 2; eot++) {
+        begin(mode, 0); sn = 0; CwGen_Init();
+        macro("CQ CQ CQ", eot); prun(60, 1);
+        const int off = off_after(30000, 1); sbuf[sn] = 0;
+        CHECK(!strcmp(sbuf, "CQCQCQ") && off > 0, "%s: the first button's text since CwGen_Init goes out whole (\"%s\", TX %d ms)", mn[mode], sbuf, off);
+        int n = 0, whole = 0, stay = 0;
+        for (int at = 100; at < 5000; at += 40) {
+            begin(mode, 0); sn = 0;
+            macro("CQ CQ", eot); prun((uint32_t)at, 1);
+            if (!tx()) break;
+            macro("BBBB", eot); n++;
+            stay += off_quiet(1) < 0; sbuf[sn] = 0; whole += !strcmp(sbuf, "CQCQBBBB");
+        }
+        CHECK(n > 10 && whole == n && !stay, "%s, end mark %d: a second button in the first one's text or closing tone: %d: both whole %d, TX left on %d", mn[mode], eot, n, whole, stay);
+    }
+}
+/* fix-368-5: F1 holds TX; the keyboard is pulled out at each moment of a typed text, F1 itself still down or not: what F2 does */
+static int f1_over(int mode, int at, int end, int *left, int *chars)   /* ms from the end to TX off, -1: it stays on */
+{
+    begin(mode, 0); sn = 0; while (now_ms % 10) prun(1, 1);
+    h10 = now_ms;                            /* both ends at the same ms */
+    kbd_down(KEY_F1); if (end != 2) kb.keys[0] = 0;
+    prun(100, 1);
+    if (end != 2) for (const char *p = "TESTDE"; *p; p++) kbd_key((uint8_t)(*p - 'A' + 4));
+    prun((uint32_t)at, 1);
+    if (!tx()) return -2;
+    if (end == 0) kb.keys[0] = KEY_F2; else kb_in = false;       /* both seen at the next 10 ms */
+    const int off = off_after(5000, 1);
+    kb.keys[0] = 0;
+    *left = DigiModes_TxBufferHasData() != 0; *chars = sn;
+    return off;
+}
+static void f1_gone(int mode)
+{
+    int n = 0, stays = 0, differs = 0, text = 0, again = 0, early = 0;
+    for (int at = 5; at < 6000; at += 97, n++) {
+        int l0 = 0, c0 = 0, l1 = 0, c1 = 0;
+        const int f2 = f1_over(mode, at, 0, &l0, &c0), gone = f1_over(mode, at, 1, &l1, &c1);
+        early += f2 == -2 || gone == -2; stays += gone == -1; text += l1;
+        differs += f2 != gone || abs(c0 - c1) > (mode == M_RTTY) || l0 != l1;   /* RTTY's bit clock runs on from the run before: a letter more or less */
+        prun(1000, 1); kbd_key(KEY_F1); prun(300, 1); again += !tx();   /* plugged in again: F1 keys */
+    }
+    int l = 0, c = 0;
+    const int down = f1_over(mode, 3000, 2, &l, &c);
+    CHECK(n > 50 && !stays && !differs && !text && !again && !early && down >= 0, "%s, F1 and the keyboard pulled out: %d: TX off before %d, left on %d, not as F2 ends it %d, text left %d, F1 again keyed nothing %d; pulled with F1 down: %d ms",
+          mn[mode], n, early, stays, differs, text, again, down);
+    /* no F1: a keyboard that goes away ends nobody else's TX */
+    begin(mode, 0); kb_in = true; prun(50, 1); ev(1, PTTPIN_LINE_PTT, 1); prun(1000, 1); const bool on = tx(); kb_in = false; prun(1000, 1);
+    CHECK(on && tx(), "%s: the mic's over goes on when a keyboard is pulled out", mn[mode]);
+    begin(mode, 0); sn = 0; kb_in = true; button(); prun(500, 1); kb_in = false; const int off = off_after(60000, 1); sbuf[sn] = 0;
+    CHECK(off > 0 && !strcmp(sbuf, "CQCQDEQ9ABCQ9ABCK"), "%s: a button's text goes out whole when a keyboard is pulled out (\"%s\", TX %d ms)", mn[mode], sbuf, off);
+}
+/* the TX protection's trip (Pmr171TxProtect_Unkey, and the PTTs it lets go) */
+static void trip(void)
+{
+    CwGen_AbortSending(); cat_ptt = false; ts.ptt_req = false;
+    if (tx()) RadioManagement_SwitchTxRx(TRX_MODE_RX, false);
+}
+/* random runs, by a fixed seed */
+static uint32_t rnd_s;
+static uint32_t rnd(uint32_t n) { rnd_s ^= rnd_s << 13; rnd_s ^= rnd_s >> 17; rnd_s ^= rnd_s << 5; return rnd_s % n; }
+static int f_stuck, f_eaten, f_stays, f_first = -1, f_kind[3];
+static void fuzz(int run)
+{
+    static const uint8_t ks[] = { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_ULTIMATE, CW_KEYER_MODE_STRAIGHT };
+    static const int Ls[] = { 1, 1, 5, 10, 29, 63 };
+    rnd_s = 2463534242u + (uint32_t)run * 7919u; for (int i = 0; i < 8; i++) (void)rnd(2);
+    int mode = M_RTTY + (int)rnd(2);
+    begin(mode, ks[rnd(4)]);
+    const int L = Ls[rnd(6)];
+    rx_ms = (int)rnd(12); tx_ms = 16 + (int)rnd(50); ts.cw_paddle_reverse = rnd(4) == 0;
+    uint32_t busy = now_ms;                  /* the lines are let go by then */
+    bool f1 = false;
+    for (int e = 3 + (int)rnd(7); e > 0; e--) {
+        const uint32_t w = rnd(3) ? 3 + rnd(58) : 60 + rnd(700);
+        switch (rnd(12)) {
+        case 0: case 1: case 2: {
+            const int line = rnd(2) ? PTTPIN_LINE_DIT : PTTPIN_LINE_DAH, at = 1 + (int)rnd(20);
+            ev((uint32_t)at, line, 1); ev((uint32_t)at + w, line, 0); if (now_ms + (uint32_t)at + w > busy) busy = now_ms + (uint32_t)at + w;
+            break; }
+        case 3: case 4:
+            ev(1, PTTPIN_LINE_PTT, 1); ev(1 + w, PTTPIN_LINE_PTT, 0); if (now_ms + 1 + w > busy) busy = now_ms + 1 + w;
+            break;
+        case 5: macro(rnd(2) ? "CQ" : "TEST DE", rnd(3) == 0); break;
+        case 6: if (cat_ptt) cat_off(); else cat_on(); break;
+        case 7: if (rnd(2)) RadioManagement_Request_TxOff(); else DigiModes_TxBufferPutChar('K', KeyBoard); break;
+        case 8: if (f1 && rnd(2)) kb_in = false; else kbd_key(f1 ? KEY_F2 : KEY_F1); f1 = !f1; f_kind[0]++; break;
+        case 9: deny = rnd(2); f_kind[1] += deny; break;
+        case 10: if (tx() || rnd(2)) { f_kind[2] += tx(); trip(); } break;
+        default:                             /* the radio changes neither in TX */
+            if (!tx() && !ts.ptt_req) {
+                if (rnd(2)) { ts.cw_keyer_mode = ks[rnd(4)]; break; }
+                mode = M_RTTY + (int)rnd(2);
+                ts.digital_mode = mode == M_RTTY ? DigitalMode_RTTY : DigitalMode_BPSK;
+                active_consumer = mode == M_RTTY ? RTTY : BPSK; DigiModes_TxBufferReset();
+            }
+        }
+        prun(rnd(3) ? 1 + rnd(90) : 100 + rnd(1300), L);
+    }
+    while ((int32_t)(now_ms - busy) < 2) ppass(L);
+    deny = false;
+    if (cat_ptt) cat_off();
+    if (f1) { if (rnd(2)) kb_in = false; else kbd_key(KEY_F2); }
+    prun(11, L);
+    if (!tx() && !ts.ptt_req) DigiModes_TxBufferReset();     /* typed ahead: it would lengthen the next over, rightly */
+    const bool stuck = off_quiet(L) < 0;
+    if (stuck) { f_stuck++; if (f_first < 0) f_first = run; rx_ms = 0; tx_ms = 16; return; }
+    DigiModes_TxBufferReset(); prun(200, L);
+    const int u = ups;
+    ev(1, PTTPIN_LINE_PTT, 1); ev(401, PTTPIN_LINE_PTT, 0);
+    prun(330, L); const bool eaten = ups != u + 1 || !tx();
+    prun(mode == M_PSK ? 2200 : 600, L); const bool stays = tx();
+    f_eaten += eaten; f_stays += stays; if ((eaten || stays) && f_first < 0) f_first = run;
+    rx_ms = 0; tx_ms = 16;
+}
+#define FUZZ_RUNS 2000
+static void groups_next(int g, bool all)
+{
+    static const uint8_t keyers[] = { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_ULTIMATE, CW_KEYER_MODE_STRAIGHT };
+    if (g < 4) {
+        for (int m = M_RTTY; m <= M_PSK; m++) for (int w = T_KEYUP; w <= T_CLOSING; w++) {
+            taps(m, keyers[g], PTTPIN_LINE_DAH, w, all);
+            if (g < 3) taps(m, keyers[g], PTTPIN_LINE_DIT, w, all);
+        }
+        const int from = g * FUZZ_RUNS / 4, to = (g + 1) * FUZZ_RUNS / 4;
+        for (int r = from; r < to; r++) fuzz(r);
+        CHECK(!f_stuck && !f_eaten && !f_stays, "random runs %d to %d: TX left on after %d, the next press keyed nothing %d, its TX left on %d (first: run %d)", from, to - 1, f_stuck, f_eaten, f_stays, f_first);
+        CHECK(f_kind[0] > 50 && f_kind[1] > 50 && f_kind[2] > 50, "random runs %d to %d: F1 or its end %d, refusals %d, trips in TX %d", from, to - 1, f_kind[0], f_kind[1], f_kind[2]);
+        if (g == 0) for (int m = M_RTTY; m <= M_PSK; m++) f1_gone(m);
+        for (int m = M_RTTY; m <= M_PSK; m++) for (int p = 0; p <= 300; p += 300) {
+            if (g == 0) by_hand(m, 12, 8, p);
+            if (g == 1) by_hand(m, 12, 20, p);
+            if (g == 2) { by_hand(m, 20, 8, p); by_hand(m, 25, 8, p); }
+            if (g == 3) { by_hand(m, 20, 20, p); by_hand(m, 25, 20, p); }
+        }
+        if (g == 3) for (int m = M_RTTY; m <= M_PSK; m++) buttons(m);
+    }
+}
+static void rows_before(void)
 {
     static const uint8_t keyers[] = { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_ULTIMATE, CW_KEYER_MODE_STRAIGHT };
     static const int all[] = { 1, 5, 10, 29, 46, 63, 80, 131, 199 }, some[] = { 10, 63 };
-    Rtty_Modem_Init(PO_RATE); Psk_Modem_Init(PO_RATE);
     for (int m = M_RTTY; m <= M_PSK; m++) {
         for (int k = 0; k < 4; k++) { over_ptt(m, keyers[k], false, k ? 5 : 1); over_ptt(m, keyers[k], true, 5); }
         over_ptt(m, 0, false, 20);
@@ -525,6 +784,32 @@ int main(void)
     bounce(M_USB, all, 9);
     for (int m = M_CW; m <= M_PSK; m++) bounce(m, some, 2);
     both(1); both(10); both(40);
+}
+/* five processes side by side, each its own radio: group 4 is fix-368-3's rows */
+int main(int argc, char **argv)
+{
+    const bool all = argc > 1 && !strcmp(argv[1], "long");
+    const int only = argc > 1 && !all ? atoi(argv[1]) : -1;
+    int p[2], bad = 0;
+    Rtty_Modem_Init(PO_RATE); Psk_Modem_Init(PO_RATE);
+    if (pipe(p)) return 1;
+    fflush(stdout);
+    for (int g = 0; g < 5; g++) {
+        if (only >= 0 && g != only) continue;
+        const pid_t c = fork();
+        if (c < 0) return 1;
+        if (c == 0) {
+            if (g == 4) rows_before(); else groups_next(g, all);
+            const int r[2] = { checks, fails };
+            fflush(stdout);
+            _exit(write(p[1], r, sizeof r) != (ssize_t)sizeof r);
+        }
+    }
+    close(p[1]);
+    int r[2], n = 0, st;
+    while (read(p[0], r, sizeof r) == (ssize_t)sizeof r) { checks += r[0]; fails += r[1]; n++; }
+    while (wait(&st) > 0) if (!WIFEXITED(st) || WEXITSTATUS(st)) bad++;
+    if (bad || n != (only >= 0 ? 1 : 5)) { printf("FAIL pttover: a group ended without its result\n"); fails++; }
     printf("pttover: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

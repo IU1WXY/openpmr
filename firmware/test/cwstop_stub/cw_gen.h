@@ -30,6 +30,12 @@ void    CwGen_DitIRQ(void);
 
 uint8_t CwGen_CharacterIdFunc( uint32_t );
 #ifdef PMR171_BOARD
+/* fix-368-4: the end of an RTTY or PSK over, by the PTT handler */
+typedef enum { CWGEN_OVER_NONE, CWGEN_OVER_RUNS, CWGEN_OVER_ENDS, CWGEN_OVER_SWITCH } cwgen_over_t;
+void    CwGen_PaddleTap(bool dah_line);
+void    CwGen_Over(cwgen_over_t at);
+bool    CwGen_TypedBusy(void);
+bool    CwGen_TypedNext(bool asked);
 void    CwGen_AbortSending(void);   // flush the CW text and the digital modes' TX buffer
 bool    CwGen_SenderBusy(void);     // a character sending or queued
 #endif

@@ -416,6 +416,8 @@ void RadioManagement_Request_TxOnLine(void); // the mic's PTT or the paddle
 void RadioManagement_Request_TxOnVox(void);  // VOX: the stock's PTT source 2 as CAT's (0x0806bf82)
 void RadioManagement_Request_TxOnPaddle(void); // the dit or dah paddle: the last key-up's PTT source (vu-exp2)
 bool RadioManagement_Request_TxOnCat(void);  // 1 taken, 0 refused (no PTT flag stays set for it); CAT's PTT: the stock's PTT source 2, exp 1 bits 8-10 not written
+void RadioManagement_Request_TxOnKeyboard();   // a USB keyboard's F1, until F2
+bool RadioManagement_KeyboardLetGo();          // no USB keyboard: true once if its F1 still held TX, for F2's stop
 uint8_t RadioManagement_KeyUpBy(void);       // PMR-171: the last key-up's txsw_by_t, latched at the switch to TX
 #ifdef PMR171_PANELSIM
 void RadioManagement_SimSetKeyUpBy(uint8_t by); // panelsim only: a scene's key-up source

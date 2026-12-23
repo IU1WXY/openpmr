@@ -17,7 +17,10 @@ static int fails;
 enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_DIGI };
 enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
 enum { FREQ_IQ_CONV_MODE_OFF = 0, FREQ_IQ_CONV_MODE_DEFAULT = 3 };
-enum { FT817_MODE_SET = 0x07, FT817_PTT_ON = 0x08 };
+enum { FT817_SET_FREQ = 0x01, FT817_SPLIT_ON = 0x02, FT817_MODE_SET = 0x07, FT817_PTT_ON = 0x08, FT817_TOGGLE_VFO = 0x81, FT817_SPLIT_OFF = 0x82 };
+enum { TX_AUDIO_DIGIQ = 3 };
+typedef unsigned long po_ulong;
+#define ulong po_ulong
 #define FLAGS1_CAT_IN_SANDBOX 0x01u
 #define TX_DISABLE_RXMODE     0x02u
 
@@ -26,6 +29,7 @@ static const BandInfo band40 = { 3 };
 static struct {
     uint8_t dmod_mode, txrx_mode, digital_mode, iq_freq_mode, cat_band_index;
     bool cw_lsb, cw_offset_shift_keep_signal;
+    uint8_t xlat, tx_audio_source;
     uint32_t flags1, tx_disable, cw_sidetone_freq;
     const BandInfo *band;
     struct { int inhibit; } dsp;
@@ -50,6 +54,15 @@ static bool RadioManagement_LSBActive(uint8_t m) { return m == DEMOD_LSB; }
 static void AudioDriver_SetProcessingChain(uint8_t m, bool b) { (void)m; (void)b; chain_calls++; }
 static void AudioManagement_SetSidetoneForDemodMode(uint8_t m, bool b) { (void)m; (void)b; }
 
+/* fix-368-4: TX, or TUNE, a tune or the sweep between two of its key-ups */
+static bool carrier;
+static int vfo_calls, split_calls;
+static bool Pmr171PttStop_OnAir(void) { return ts.txrx_mode == TRX_MODE_TX || carrier; }
+static uint32_t AudioDriver_GetTranslateFreq(void) { return 0; }
+static void Pmr171ChanUi_FreqMoved(uint32_t a, uint32_t b) { (void)a; (void)b; }
+static void UiAction_ToggleVfoAB(void) { vfo_calls++; }
+static void UiDriver_SetSplitMode(bool on) { (void)on; split_calls++; }
+
 /* the FT-817 driver's case, with SetDemodMode counted (the real one is tested on its own below) */
 static void ft817_set_mode(uint8_t m) { set_mode_calls++; ts.dmod_mode = m; }
 static void ft817_cmd(uint8_t cmd, uint8_t mode)
@@ -60,7 +73,9 @@ static void ft817_cmd(uint8_t cmd, uint8_t mode)
 #define RadioManagement_SetDemodMode ft817_set_mode
     switch (cmd)
     {
+#define PMR171_CAT 1
 #include FT817MODE
+#undef PMR171_CAT
     default:
         break;
     }
@@ -106,6 +121,18 @@ int main(void)
     reset(DEMOD_USB, TRX_MODE_TX);
     ft817_cmd(FT817_MODE_SET, 0x01);
     CHECK(resp[0] == 0xFF && set_mode_calls == 0);
+
+    /* fix-368-4: the dial, the VFO, split and the mode under TX and under a carrier: NACK, nothing moves; then they work */
+    static const uint8_t moves[] = { FT817_SET_FREQ, FT817_TOGGLE_VFO, FT817_SPLIT_ON, FT817_SPLIT_OFF, FT817_MODE_SET };
+    for (int how = 0; how < 3; how++) for (unsigned i = 0; i < sizeof moves; i++) {
+        reset(DEMOD_USB, how == 0 ? TRX_MODE_TX : TRX_MODE_RX);
+        carrier = how == 1; vfo_calls = split_calls = 0;
+        ft817.req[1] = 0x20; ft817.req[2] = ft817.req[3] = 0;
+        ft817_cmd(moves[i], 0x00);
+        const int moved = (df.tune_new != 7074000u) + vfo_calls + split_calls + set_mode_calls;
+        CHECK(bc == 1 && resp[0] == (how < 2 ? 0xFF : 0x00) && moved == (how < 2 ? 0 : 1));
+        carrier = false;
+    }
 
     /* not keyed: the mode set works as before */
     reset(DEMOD_USB, TRX_MODE_RX);
