@@ -38,6 +38,8 @@
 #include "pmr171_vox_glue.h"
 #include "cw_decoder.h"   /* cw_decoder_config */
 #include "pmr171_ft8_glue.h"   /* pmr171_ft8_mode, _wd */
+void Pmr171Js8_InfoText(char *buf, size_t n);   /* pmr171_js8_glue.h, which takes <stdbool.h>: this file has UHSDR's bool */
+int  Pmr171Js8_SetInfo(const char *t);
 #include "pmr171_fdv.h"   /* FreeDV's panel controls: the table's FreeDV rows */
 #include "pmr171_olivia_glue.h"
 #include "pmr171_dec_glue.h"   /* pmr171_decoder, _wefax_lpm, _ioc */
@@ -1078,6 +1080,8 @@ void st_text_value(unsigned row, char *buf, size_t n)
         buf[0] = 0;
     if (row == ST_R_FT8_STATION)
         Pmr171Ft8_StationText(buf, n);
+    else if (row == ST_R_JS8_INFO)   /* js8-keypad */
+        Pmr171Js8_InfoText(buf, n);
     else if (Pmr171Acall_RowText(row, buf, n))   /* apps-join: a slot's text */
         ;
     else if (row == ST_R_TUNER_STATE && n)   /* settings-g89: an info row's text */
@@ -1127,6 +1131,13 @@ static int text_set(void *ctx, unsigned row, const char *t)
     {
         if (acl) refused = bad_acl_text;
         return acl;
+    }
+    if (row == ST_R_JS8_INFO)   /* js8-keypad: a text only, no TX check (its send has them all) */
+    {
+        if (Pmr171Js8_SetInfo(t) == 0)
+            return 0;
+        refused = bad_acl_text;
+        return 1;
     }
     if (row != ST_R_FT8_STATION)
         return 1;

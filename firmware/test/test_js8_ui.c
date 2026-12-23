@@ -34,6 +34,8 @@ t9_t pmr171_t9_entry;
 static char me[12] = "Q9YOU";
 void Pmr171Js8_Me(char call[12], char grid[5]) { strcpy(call, me); strcpy(grid, "FN20"); }
 static uint16_t sent_hz;
+static const char *info = "";
+void Pmr171Js8_InfoText(char *b, size_t n) { snprintf(b, n, "%s", info); }
 static const char *from;
 const char *Pmr171Js8_From(int i, int8_t *snr) { if (i || !from) return NULL; *snr = -17; return from; }
 const char *Pmr171Js8_PanelSend(uint8_t how, const char *t, uint16_t hz) { sends++; sent_hz = hz; sent_how = how; snprintf(air_text, sizeof air_text, "%s", t); return refuse; }
@@ -100,6 +102,12 @@ static void test_info_and_long(void)
     (void)press(UK_TURN, false, 2);
     later();
     CHECK(SEEN("Q2DEF INFO PMR-171 OPENPMR"), "INFO: '%s'", drawn);
+    info = "123456789012345678901234567890";
+    (void)press(UK_TURN, false, 1);
+    (void)press(UK_TURN, false, -1);
+    later();
+    CHECK(SEEN("INFO 123456789012345678901234567890|"), "the operator's own: '%s'", drawn);
+    info = "";
     (void)press(UK_ENC, true, 0);
     (void)press(UK_ENC, true, 0);
     CHECK(!Pmr171Js8Ui_BarStays(), "back to the decodes");

@@ -77,6 +77,34 @@ static struct { uint8_t run, i, n, stop, autob; uint16_t wd_min; char text[JS8_T
 static void auto_reply(const char *reply, uint32_t now);
 #endif
 
+/* js8-keypad: INFO's text, the operator's own; empty: the model and OPENPMR (pmr171_js8_ui.c) */
+uint16_t pmr171_js8_info[PMR171_JS8_INFO_IDS];
+void Pmr171Js8_InfoText(char *buf, size_t n)
+{
+    size_t k = 0;
+    for (unsigned i = 0; i < 2u * PMR171_JS8_INFO_IDS && k + 1u < n; i++) {
+        const uint8_t c = (uint8_t)(pmr171_js8_info[i / 2u] >> ((i & 1u) ? 8 : 0));
+        if (c < 0x20u || c >= 0x7Fu) break;
+        buf[k++] = (char)c;
+    }
+    if (n) buf[k] = 0;
+}
+int Pmr171Js8_SetInfo(const char *t)
+{
+    while (*t == ' ') t++;
+    size_t n = strlen(t);
+    while (n && t[n - 1u] == ' ') n--;
+    if (n > 2u * PMR171_JS8_INFO_IDS || js8_text_check(JS8_NORMAL, t)) return 1;
+    uint16_t w[PMR171_JS8_INFO_IDS] = { 0 };
+    for (size_t i = 0; i < n; i++) {
+        const char c = t[i] >= 'a' && t[i] <= 'z' ? (char)(t[i] - 32) : t[i];   /* as it goes on the air */
+        if (c < 0x20 || c >= 0x7F) return 1;
+        w[i / 2u] |= (uint16_t)((uint8_t)c << ((i & 1u) ? 8 : 0));
+    }
+    memcpy(pmr171_js8_info, w, sizeof w);
+    return 0;
+}
+
 bool Pmr171Js8_Open(struct arena *a, uint8_t mode, uint32_t rate)
 {
     if (J || mode < JS8_MODE_FIRST || mode > JS8_MODE_FIRST + 3u || rate < JS8_RATE || rate % JS8_RATE) return false;

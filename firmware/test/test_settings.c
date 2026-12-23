@@ -42,7 +42,7 @@ static void test_table(void)
             CHECK(e->helps[v - e->lo] && strlen(e->helps[v - e->lo]) < ST_HELP_W, "row %u choice %ld help under %u bytes", r, (long)v, ST_HELP_W);
         CHECK(e->label[0], "row %u label", r);
         CHECK(st_find(e->key) == (int)r, "row %u: key %u its own", r, e->key);
-        CHECK((e->key < 879u && e->key != 876u) || e->key == 988u || e->key == 989u ||   /* acall: 675-813; usb-control: 817; small-fixes: 874-875; meter-fit-2: 988 the meter scale (876 not read); tuner-stock-search: 877; pa-temp-limit: 878; pwr-watts: 989 */ (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
+        CHECK((e->key < 879u && e->key != 876u) || e->key == 988u || e->key == 989u || e->key == 997u ||   /* js8-keypad: 997 JS8 INFO text; acall: 675-813; usb-control: 817; small-fixes: 874-875; meter-fit-2: 988 the meter scale (876 not read); tuner-stock-search: 877; pa-temp-limit: 878; pwr-watts: 989 */ (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
         CHECK(e->group < ST_GROUPS && (r == 0 || e->group >= st_table[r - 1].group), "row %u group in order", r);
         CHECK(e->key != ST_KEY_NONE + 50u || !strcmp(e->label, "Reset store"), "row %u: 0x1000 + 50 is store-v3's Reset store (PR #6)", r);
         CHECK((e->key != ST_KEY_NONE + 58u || !strcmp(e->label, "Volume")) && (e->key != ST_KEY_NONE + 59u || !strcmp(e->label, "RF gain")),
@@ -315,6 +315,7 @@ static void test_fork(void)
         { ST_R_WEFAX_IOC, "EEPROM_PMR171_WEFAX_IOC", 0, 1, 1, 0, "" },
         { ST_R_CW_PRACTICE, "EEPROM_PMR171_CW_PRACTICE", 0, 1, 1, 0, "" }, { ST_R_FDV_SQL, "EEPROM_PMR171_FDV_SQL", 0, 1, 1, 0, "" },   /* settings-move-8 */
         { ST_R_FT8_STATION, "EEPROM_PMR171_FT8_STATION", 0, 16, 1, 0, "none" },
+        { ST_R_JS8_INFO, "EEPROM_PMR171_JS8_INFO", 0, 30, 1, 0, "factory" },   /* js8-keypad */
         { ST_R_METER, "EEPROM_PMR171_METER", 0, 2, 1, 0, "" }, { ST_R_TZ, "EEPROM_PMR171_TZ", -48, 56, 15, 0, "UTC" },   /* settings-finish */
         { ST_R_DST, "EEPROM_PMR171_DST", 0, 1, 1, 0, "" }, { ST_R_SECS, "EEPROM_PMR171_CLOCK_SECS", 0, 1, 1, 0, "" },   /* small-fixes */
         { ST_R_USB_SDR, "EEPROM_PMR171_USB_SDR", 0, 1, 1, 0, "" }, { ST_R_RS232, "EEPROM_PMR171_RS232", 0, 7, 1, 0, "" },   /* settings-g89 */

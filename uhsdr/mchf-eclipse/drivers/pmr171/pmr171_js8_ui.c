@@ -319,7 +319,7 @@ bool js8c_acall(unsigned slot, bool fill, char *out, size_t n, const char **why)
 }
 static BANK2_CODE void wr_in(struct js8c_in *in)
 {
-    static char call[12], grid[5], model[24];   /* INFO's text: "PMR-171 OPENPMR", in capitals as it goes on the air */
+    static char call[12], grid[5], model[32];   /* INFO's text: the operator's own, else "PMR-171 OPENPMR", in capitals as it goes on the air */
     uint8_t r, f, n;
     const char *t;
     bool a;
@@ -333,7 +333,8 @@ static BANK2_CODE void wr_in(struct js8c_in *in)
     in->call = js8_run_call_ok(call) ? call : "";
     in->grid = grid;
     const char *const bn = rfp_board_name(&pmr171_board);
-    snprintf(model, sizeof model, "%s%sOPENPMR", bn ? bn : "", bn ? " " : "");
+    Pmr171Js8_InfoText(model, sizeof model);
+    if (!model[0]) snprintf(model, sizeof model, "%.20s%sOPENPMR", bn ? bn : "", bn ? " " : "");
     in->model = model;
     in->sub = (uint8_t)sub();
     in->busy = keyed() || Pmr171Js8_TxView(&r, &f, &n, &t, &a);

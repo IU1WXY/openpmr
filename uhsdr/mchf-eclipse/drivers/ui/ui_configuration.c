@@ -99,6 +99,10 @@ eepromcal_bands_t pmr171_cal_bands; // EEPROM_PMR171_FWD_TRIM, _SWR_TRIM, _TX_LE
 uint8_t pmr171_key_labels, pmr171_linked_view, pmr171_clock_src, pmr171_meter;
 extern uint8_t ua_apps_order;      /* firmware/uiapps/uiapps.h: Apps shown (dead-settings-3) */
 extern uint16_t pmr171_dial_keep[PMR171_DIAL_KEEP_IDS];   /* pmr171_modekey_glue.c: firmware/uimodes um_dial_keep's slots */
+extern uint16_t pmr171_js8_info[PMR171_JS8_INFO_IDS];     /* pmr171_js8_glue.c: JS8's INFO text (js8-keypad) */
+#if EEPROM_PMR171_JS8_INFO + PMR171_JS8_INFO_IDS > EEPROM_FIRST_UNUSED
+#error "js8-keypad: the INFO text's store ids"
+#endif
 extern uint16_t pmr171_sb_keep[PMR171_SB_KEEP_IDS];       /* pmr171_modekey_glue.c: firmware/uikeys uk_sb_keep (sb-poweroff) */
 extern uint16_t ua_app_use[8];     /* firmware/uiapps/uiapps.h: UA_USE_WORDS, the apps' use counts */
 uint8_t pmr171_model_ask;   /* owner-asks: RFP_ASK_* */
@@ -729,6 +733,21 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 0, &pmr171_sb_keep[0], 0, 0, 0xffff},   /* sb-poweroff: each mode's last sideband */
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 1, &pmr171_sb_keep[1], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 2, &pmr171_sb_keep[2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 0, &pmr171_js8_info[0], 0, 0, 0xffff},   /* js8-keypad: JS8's INFO text */
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 1, &pmr171_js8_info[1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 2, &pmr171_js8_info[2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 3, &pmr171_js8_info[3], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 4, &pmr171_js8_info[4], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 5, &pmr171_js8_info[5], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 6, &pmr171_js8_info[6], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 7, &pmr171_js8_info[7], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 8, &pmr171_js8_info[8], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 9, &pmr171_js8_info[9], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 10, &pmr171_js8_info[10], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 11, &pmr171_js8_info[11], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 12, &pmr171_js8_info[12], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 13, &pmr171_js8_info[13], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 14, &pmr171_js8_info[14], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 0, &pmr171_pwrtab[0][0], 0, 0, 0xffff},   /* pwr-table: the power table points (firmware/pwrtab), 0 empty */
     { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 1, &pmr171_pwrtab[0][1], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 2, &pmr171_pwrtab[0][2], 0, 0, 0xffff},

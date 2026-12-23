@@ -10,6 +10,10 @@ struct arena;
 struct js8_rx;
 struct js8_station;
 #define JS8_MODE_FIRST 3u   /* pmr171_ft8_mode 3-6: JS8 Normal, Fast, Turbo, Slow */
+/* js8-keypad: the INFO answer's text, a settings row (ids 997-1011): "" none set. SetInfo: 1 when it is over 30 characters
+ * or has one JS8 can't send, and nothing changes */
+void Pmr171Js8_InfoText(char *buf, size_t n);
+int  Pmr171Js8_SetInfo(const char *t);
 bool Pmr171Js8_Open(struct arena *a, uint8_t mode, uint32_t rate);   /* rate: the tap's, a whole multiple of 12 kHz */
 void Pmr171Js8_Close(void);
 bool Pmr171Js8_IsOpen(void);

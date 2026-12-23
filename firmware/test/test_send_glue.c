@@ -569,8 +569,25 @@ static const char *panel_end(void)       /* how the radio's own message ended: "
 }
 static bool said(const char *why, const char *want) { return why && strstr(why, want) != NULL; }
 /* js8-keypad: a message written on the radio: the link's path and checks with no link, stopped by PTT or a key */
+static void test_info(void)      /* INFO's own text, kept as store words: whole back, or refused and unchanged */
+{
+    static const struct { const char *set, *got; int no; } W[] = {
+        { "", "", 0 }, { "QCX 5W dipole", "QCX 5W DIPOLE", 0 }, { "  A ", "A", 0 }, { "123456789012345678901234567890", "123456789012345678901234567890", 0 },
+        { "1234567890123456789012345678901", "123456789012345678901234567890", 1 }, { "A\x7f", "123456789012345678901234567890", 1 }, { "\xc3\x89", "123456789012345678901234567890", 1 }, { " ", "", 0 } };
+    char b[33];
+    for (unsigned i = 0; i < sizeof W / sizeof W[0]; i++) {
+        CHECK(Pmr171Js8_SetInfo(W[i].set) == W[i].no, "INFO '%s'", W[i].set);
+        Pmr171Js8_InfoText(b, sizeof b);
+        CHECK(!strcmp(b, W[i].got), "INFO '%s': '%s'", W[i].set, b);
+    }
+    pmr171_js8_info[0] = 0xFFFFu;         /* a store never written */
+    Pmr171Js8_InfoText(b, sizeof b);
+    CHECK(!b[0], "'%s'", b);
+    pmr171_js8_info[0] = 0;
+}
 static void test_panel_js8(void)
 {
+    test_info();
     ts.dmod_mode = DEMOD_USB;
     ts.tx_audio_source = TX_AUDIO_DIG;
     pmr171_ft8_mode = 3;
