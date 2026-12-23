@@ -73,7 +73,7 @@ enum oproto_type {
 /* diag-link (1.6). The first capability word is full, so a second one follows HELLO_ACK's release name.
    DIAG_GET (0xD0) u8 section, u8 arg (the sector, 0-15, in section 3; else 0): reads only, no control, answered while
    keyed but for section 3. DIAG (0xD1) u8 section, u8 arg, then u32 words (sections 0-2; a newer radio adds words at
-   the end) or the sector's SHA-256 (32 bytes), never its bytes. RESTART (0xD2, control, USB only) u8 how; the radio's
+   the end) or the sector's SHA-256 (32 bytes), never its bytes. RESTART (0xD2, control, oproto_link_near) u8 how; the radio's
    answer is the same type, then it restarts unless how is OPROTO_RESTART_NOT_SAVED. */
 #define OPROTO_CAP2_DIAG        (1u << 0)
 #define OPROTO_DIAG_MAX         1020u
@@ -160,13 +160,17 @@ enum oproto_err {
     OPE_RX_ONLY = 14,
     OPE_LINK_REFUSED = 15,
 };
-/* ERROR details: 15 about RESTART, only the USB cable's own client may; 7 about DIAG_GET, the sector was written */
-enum { OPROTO_WHY_OWN_CABLE = 1, OPROTO_WHY_SECTOR_WRITTEN = 1 };
+/* ERROR details: 15 about RESTART, not from a client near the radio (oproto_link_near); 7 about DIAG_GET, the sector was written */
+enum { OPROTO_WHY_NOT_NEAR = 1, OPROTO_WHY_SECTOR_WRITTEN = 1 };
 
 enum oproto_access { OPA_LISTEN = 0, OPA_WAITING = 1, OPA_CONTROL = 2 };
 enum oproto_ptt_reason { OPP_OK = 0, OPP_TX_CHECK = 1, OPP_LISTEN_ONLY = 2, OPP_LAPSED = 3,
                          OPP_OTHER_SOURCE = 4, OPP_LINK_CLOSED = 5, OPP_OPERATOR = 6 };
 enum oproto_link_kind { OPL_USB = 0, OPL_BT = 1, OPL_LAN = 2 };
+/* Somebody is near the radio: its own USB cable or Bluetooth, never a network link. The one rule for an action that can
+ * leave the radio needing hands (RESTART today). It knows the link, not who is behind it: what relays frames for
+ * somebody else (the app's hub, #269's RELAY) refuses theirs itself. */
+bool oproto_link_near(uint8_t kind);
 enum oproto_stream { OPS_STATE = 1, OPS_METERS = 2, OPS_SPECTRUM = 3, OPS_TEXT = 4, OPS_AUDIO = 5, OPS_GPS = 6 };
 
 #define OPROTO_MODE_MAX         7u

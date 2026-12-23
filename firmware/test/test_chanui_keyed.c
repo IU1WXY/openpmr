@@ -286,6 +286,18 @@ static void c_band_held(void)   /* BAND held keyed in the VFO: no save, no list 
     CHECK(n_read == a.read + 1 && chanui_in_list(&cui));
 }
 
+static void c_restart_wait(void)   /* fix-358-2 (review-358-2 L9): a frequency set on a channel waits for its tick */
+{
+    setup(true);
+    CHECK(cui.on != CHANUI_ON_NONE && !Pmr171ChanUi_Waiting());
+    const uint32_t from = df.tune_new;
+    df.tune_new = 7100000u;
+    Pmr171ChanUi_FreqMoved(from, 7100000u);
+    CHECK(Pmr171ChanUi_Waiting());
+    tick(); tick();
+    CHECK(!Pmr171ChanUi_Waiting() && df.tune_new == 7100000u && cui.on == CHANUI_ON_NONE);
+}
+
 static void c_list_close(void)   /* the list up at key-up: closed, its recall once at RX */
 {
     setup(true);
@@ -397,6 +409,7 @@ static void c_scan_ptt_full(void)   /* review-260b 2: a PTT stop of a memory sca
 {
     scan_on();
     CHECK(Pmr171ChanUi_KeyUpWait());                                /* a key-up waits for the stop */
+    CHECK(!Pmr171ChanUi_Waiting());                                 /* fix-358-2: a scan alone holds no RESTART */
     const struct snap a = snap();
     asked();
     next_out = (struct scan_out){ .active = false, .mem = 9, .stop = SCAN_STOP_PTT };   /* outside a look: no retune */
@@ -1459,6 +1472,7 @@ int main(void)
     run("keys and knob keyed", c_keys);
     run("key in the asked window", c_keys_asked);
     run("BAND held keyed", c_band_held);
+    run("restart waits for a channel request", c_restart_wait);
     run("list close at key-up", c_list_close);
     run("CAT 0x42 keyed", c_cat);
     run("CAT 0x42 with the key-up asked", c_cat_asked);

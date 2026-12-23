@@ -109,7 +109,7 @@ If the radio crashed or restarted by itself, connect it before you turn it off, 
 
 ## The command line
 
-`pmr171 diag` prints what that file holds. `pmr171 diag --full` adds your radio's calibration words and the exact transmit frequency: don't post that one in public. `pmr171 diag --sector 14` prints the SHA-256 of one flash sector, worked out on the radio; sectors 14 and 15 hold your radio's own calibration, so their hashes are its alone. `pmr171 restart` saves the settings and restarts the radio over the USB cable; it refuses while the radio transmits or tunes, and over Bluetooth. If the save fails, the radio doesn't restart; `--no-save` restarts it anyway. Built, not yet tried on a radio.
+`pmr171 diag` prints what that file holds. `pmr171 diag --full` adds your radio's calibration words and the exact transmit frequency: don't post that one in public. `pmr171 diag --sector 14` prints the SHA-256 of one flash sector, worked out on the radio; sectors 14 and 15 hold your radio's own calibration, so their hashes are its alone. `pmr171 restart` saves the settings and restarts the radio, over the USB cable or Bluetooth; it refuses while the radio transmits or tunes. Over Bluetooth the radio first asks on its own screen, and the link drops with the restart: the command connects again and says whether the radio restarted. It never works for a guest or over a network. If the save fails, the radio doesn't restart; `--no-save` restarts it anyway. Built, not yet tried on a radio.
 
 `pmr171 fw update FW-NEW.bin` updates a radio from a computer without the app. It backs up first, then writes and checks, and it carries on where it stopped if the cable comes out. Works (seen on a radio, 6 and 7 Dec 2026).
 

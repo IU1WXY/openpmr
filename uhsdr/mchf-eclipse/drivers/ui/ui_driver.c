@@ -5487,12 +5487,21 @@ bool UiDriver_SaveForRestart(void)
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
 /* fix-358 (review-358 M1): the same save for the link's RESTART, which may still not happen (the save fails, PTT is
  * pressed), so the radio stays as it is: a channel stays applied with its TX-off, the save taking the VFO's own from
- * Pmr171ChanUi_SaveOwn as the autosave does; a tune or a sweep is refused before it; a CAT band stays one. */
+ * Pmr171ChanUi_SaveOwn as the autosave does; a tune or a sweep is refused before it; a CAT band stays one.
+ * fix-358-2 (review-362 M2): each save ends a CAT band, and the next would store the CAT frequency as the VFO's own, so
+ * the band is put back after each. Its own two tries: UiDriver_SaveConfiguration may save twice with none between. */
 bool UiDriver_SaveForReset(void)
 {
-	const uint8_t cat_band = ts.cat_band_index;   // the save ends a CAT band: one save only, then put back
-	bool ok = UiDriver_SaveConfiguration();
-	ts.cat_band_index = cat_band;
+	const uint8_t cat_band = ts.cat_band_index;
+	const bool store = ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH || ts.configstore_in_use == CONFIGSTORE_IN_USE_I2C;
+	bool ok = false;
+	UiLcdHy28_PrintTextCentered(sd.Slayout->full.x, sd.Slayout->full.h/2+sd.Slayout->full.y-6, sd.Slayout->full.w,
+			store ? "Saving settings to Flash Memory" : "Detected problems: Not saving",Blue,Black,0);
+	for (int n = 0; store && !ok && n < 2; n++)
+	{
+		ok = UiConfiguration_SaveEepromValues() == 0;
+		ts.cat_band_index = cat_band;
+	}
 	ok = Pmr171Chan_PowerOff() != 0 && ok;
 	return ok;
 }

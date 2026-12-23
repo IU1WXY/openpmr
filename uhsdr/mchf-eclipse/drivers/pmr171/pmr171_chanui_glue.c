@@ -372,6 +372,7 @@ void Pmr171ChanUi_BandSlot(uint32_t *hz, uint8_t *dmod, uint8_t *digital)
     *digital = o.digital;
 }
 
+int Pmr171ChanUi_Waiting(void) { return cui_ready && want.set; }
 int Pmr171ChanUi_KeyUpWait(void) { return cui_ready && (cui.scanning || want.set || cat_mode_req != 0xFFu); }
 
 static void apply_named(void);

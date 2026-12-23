@@ -211,7 +211,7 @@ def main(argv=None):
                    help="instead, the SHA-256 of flash sector N (0-15), worked out on the radio; may be repeated")
     d.add_argument("--full", action="store_true",
                    help="every word, also this unit's calibration words and the exact transmit frequency: not for a public report")
-    r = sub.add_parser("restart", help="save the settings and restart the radio (USB cable only, refused while it transmits)")
+    r = sub.add_parser("restart", help="save the settings and restart the radio (over USB or Bluetooth; refused while it transmits)")
     r.add_argument("--no-save", action="store_true", help="restart without saving: what changed since the last save is lost")
     a = ap.parse_args(argv)
     a.force = getattr(a, "force", False)

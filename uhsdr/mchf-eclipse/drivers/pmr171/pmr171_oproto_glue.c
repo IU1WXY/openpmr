@@ -932,6 +932,7 @@ static void streams_off(void)
 extern meters_txlast_t pmr171_txlast;
 extern volatile uint32_t pmr171_autosave[3];
 static dl_restart_t dl_restart;
+static uint8_t dl_restart_port;          /* the port that asked: a dropped restart is said there */
 
 /* A tune or an SWR sweep between its key-ups, or its CW not yet given back: RESTART waits, it doesn't end them */
 static BANK2_CODE bool tune_up(void)
@@ -940,7 +941,7 @@ static BANK2_CODE bool tune_up(void)
     return (s && sws_running(s)) || Pmr171SwrSweep_CwHeld() || Pmr171Tuner_Busy() || Pmr171Tuner_CwHeld();
 }
 
-static BANK2_CODE void diag_env(dl_env_t *e, bool usb)
+static BANK2_CODE void diag_env(dl_env_t *e, bool near)
 {
 #ifndef PMR171_RX_ONLY
     e->keyed = tx_busy() || Pmr171TxSwitch_Keyed();
@@ -949,7 +950,8 @@ static BANK2_CODE void diag_env(dl_env_t *e, bool usb)
 #endif
     e->pending = ts.ptt_req || tune_up();
     e->asking = Pmr171Update_Up() != 0;
-    e->usb = usb;
+    e->near = near;
+    e->moving = Pmr171ChanUi_Waiting() != 0;
 }
 
 static BANK2_CODE void diag_get(const struct oproto_msg *m, uint8_t seq)
@@ -1004,16 +1006,18 @@ static BANK2_CODE void diag_hash_poll(void)
 static void restart_get(const struct oproto_msg *m, uint8_t seq)
 {
     dl_env_t e;
-    diag_env(&e, P == &ports[0]);
+    struct op_port *const from = P;                   /* the save may serve another port */
+    diag_env(&e, oproto_link_near(P->link.kind));
     const int why = !Pmr171Oproto_InControl((int)(P - ports)) ? OPE_LISTEN_ONLY : dl_restart_ask(&e, m->u.restart.how);
-    if (why) { send_error_why((uint8_t)why, OP_RESTART, seq, why == OPE_LINK_REFUSED ? OPROTO_WHY_OWN_CABLE : 0u); return; }
+    if (why) { send_error_why((uint8_t)why, OP_RESTART, seq, why == OPE_LINK_REFUSED ? OPROTO_WHY_NOT_NEAR : 0u); return; }
     struct oproto_msg a = *m;
     if (a.u.restart.how == OPROTO_RESTART_SAVE) {     /* the radio stays as it is, a channel applied too: PTT may still win */
         if (!UiDriver_SaveForReset()) a.u.restart.how = OPROTO_RESTART_NOT_SAVED;   /* no restart to lose the settings */
         Pmr171UiApps_Restore();                       /* the save's text off now: a dropped restart draws nothing keyed */
     }
-    P = &ports[0];
+    P = from;
     reply_send(&a, seq);
+    dl_restart_port = (uint8_t)(P - ports);
     if (a.u.restart.how != OPROTO_RESTART_NOT_SAVED) dl_restart_arm(&dl_restart, HAL_GetTick(), seq);
 }
 
@@ -1022,7 +1026,7 @@ static void restart_poll(uint32_t now)
     dl_env_t e;
     diag_env(&e, true);
     const int r = dl_restart_poll(&dl_restart, &e, now);
-    if (r == DL_R_DROPPED) Pmr171Oproto_SendError(0, OPE_BUSY, OP_RESTART, dl_restart.seq);
+    if (r == DL_R_DROPPED) Pmr171Oproto_SendError(dl_restart_port, OPE_BUSY, OP_RESTART, dl_restart.seq);
     if (r != DL_R_GO) return;
     *(__IO uint32_t *)(SRAM2_BASE) = 0;     /* never the bootloader's 0x99: this restart comes back to the app */
     __DSB();

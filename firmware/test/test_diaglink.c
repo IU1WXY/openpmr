@@ -76,11 +76,13 @@ static void t_hash(void)
 
 static void t_restart(void)
 {
-    const dl_env_t ok = { .usb = 1 };
+    const dl_env_t ok = { .near = 1 };
     dl_env_t e = ok;
     CHECK(dl_restart_ask(&ok, 0) == 0 && dl_restart_ask(&ok, 1) == 0, "restart: with the save and without");
     CHECK(dl_restart_ask(&ok, 2) == OPE_BAD_VALUE, "restart: 2 is only an answer");
-    e.usb = 0; CHECK(dl_restart_ask(&e, 0) == OPE_LINK_REFUSED, "restart: the USB cable only");
+    e.near = 0; CHECK(dl_restart_ask(&e, 0) == OPE_LINK_REFUSED && dl_restart_ask(&e, 1) == OPE_LINK_REFUSED, "restart: only with somebody near the radio");
+    e = ok; e.moving = 1; CHECK(dl_restart_ask(&e, 0) == OPE_BUSY, "restart: a channel request waits, so the save would miss it");
+    CHECK(dl_restart_ask(&e, 1) == 0, "restart: without the save there is nothing to miss");
     e = ok; e.keyed = 1; CHECK(dl_restart_ask(&e, 1) == OPE_BUSY, "restart: refused while keyed");
     e = ok; e.pending = 1; CHECK(dl_restart_ask(&e, 1) == OPE_BUSY, "restart: refused while a key-up waits");
     e = ok; e.asking = 1; CHECK(dl_restart_ask(&e, 0) == OPE_BUSY, "restart: refused while the update's question is up");

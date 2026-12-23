@@ -14,11 +14,19 @@ static int fails;
 #define __IO volatile
 
 /* ---- the radio ---- */
-static struct { bool ptt_req; uint8_t cat_band_index; } ts;
-struct op_port { struct { bool hello; } link; uint8_t sub[8]; bool gps_once; };
+static struct { bool ptt_req; uint8_t cat_band_index, configstore_in_use; } ts;
+#define CONFIGSTORE_IN_USE_I2C 0x00
+#define CONFIGSTORE_IN_USE_FLASH 0xFF
+enum { Blue, Black };
+struct lay { struct { int x, y, w, h; } full; };
+static const struct lay lay;
+static struct { const struct lay *Slayout; } sd = { &lay };
+static void UiLcdHy28_PrintTextCentered(int x, int y, int w, const char *t, int fg, int bg, int font)
+{ (void)x; (void)y; (void)w; (void)t; (void)fg; (void)bg; (void)font; }
+struct op_port { struct { bool hello; uint8_t kind; } link; uint8_t sub[8]; bool gps_once; };
 static struct op_port ports[2], *P = ports;
 static bool keyed, asking, control, on_channel, tuning, sweeping, mode_held;
-static bool save_ok, chan_ok, ptt_in_save;
+static bool save_ok, chan_ok, ptt_in_save, port_in_save, waiting;
 static int saves, chan_flushes, left_channel, ended_tune, restores, resets, saved_band;
 static uint32_t tick, sram;
 #define SRAM2_BASE ((uintptr_t)&sram)
@@ -31,6 +39,7 @@ static int Pmr171TxSwitch_Keyed(void) { return keyed; }
 static int Pmr171Update_Up(void) { return asking; }
 static int Pmr171Oproto_InControl(int port) { (void)port; return control; }
 static void Pmr171UiApps_Restore(void) { restores++; }
+static int Pmr171ChanUi_Waiting(void) { return waiting; }   /* a frequency change on a channel, until its tick */
 typedef struct { bool on; } sws_t;
 static sws_t sweep;
 static const sws_t *Pmr171SwrSweep_State(void) { sweep.on = sweeping; return &sweep; }
@@ -49,6 +58,7 @@ static int UiConfiguration_SaveEepromValues(void)
     saved_band = ts.cat_band_index;
     ts.cat_band_index = 255;             /* as the real one leaves a CAT band */
     if (ptt_in_save) ts.ptt_req = true;
+    if (port_in_save) { P = &ports[P == ports]; port_in_save = false; }
     return save_ok ? 0 : 1;
 }
 static bool UiDriver_SaveConfiguration(void) { return UiConfiguration_SaveEepromValues() == 0; }
@@ -78,11 +88,12 @@ static void fresh(void)
     memset(&out, 0, sizeof out);
     memset(&dl_restart, 0, sizeof dl_restart);
     memset(&ts, 0, sizeof ts);
-    ts.cat_band_index = 255;
-    keyed = asking = tuning = sweeping = mode_held = ptt_in_save = false;
+    ts.cat_band_index = 255; ts.configstore_in_use = CONFIGSTORE_IN_USE_FLASH;
+    keyed = asking = tuning = sweeping = mode_held = ptt_in_save = port_in_save = waiting = false;
     control = on_channel = save_ok = chan_ok = true;
     saves = chan_flushes = left_channel = ended_tune = restores = resets = 0;
     tick = 1000;
+    ports[0].link.kind = OPL_USB; ports[1].link.kind = OPL_BT;
     P = ports;
 }
 static void ask(uint8_t how)
@@ -123,7 +134,7 @@ static void t_restart(void)
     CHECK(out.code == OPE_BUSY && resets == 0 && on_channel && restores == 1, "keyed in the 200 ms: the same");
 
     fresh(); ts.cat_band_index = 3; save_ok = false; ask(0);
-    CHECK(ts.cat_band_index == 3 && saved_band == 3 && saves == 1, "a CAT band stays one, and its frequency is not saved as the VFO's");
+    CHECK(ts.cat_band_index == 3 && saved_band == 3 && saves == 2, "a CAT band stays one through both tries, and its frequency is not saved as the VFO's");
 }
 
 /* A hash's answer belongs to the session that asked: a new HELLO, BYE or a closed port (streams_off) ends it (L8) */
@@ -145,10 +156,45 @@ static void t_hash(void)
     CHECK(out.code == OPE_BUSY && out.detail == 0, "hash: a key-up, ERROR 7 detail 0");
 }
 
+/* fix-358-2: Bluetooth as the cable: the save, the keyed and pending rules, and every answer to the port that asked,
+ * whatever port was served meanwhile */
+static void t_bluetooth(void)
+{
+    for (int port = 0; port < 2; port++) {
+        fresh(); P = &ports[port]; port_in_save = true; ask(0);
+        CHECK(out.type == OP_RESTART && out.how == OPROTO_RESTART_SAVE && out.port == port && saves > 0 && resets == 0, "saved, and said to the port that asked");
+        wait_out();
+        CHECK(resets == 1, "then the reset");
+        fresh(); P = &ports[port]; save_ok = false; port_in_save = true; ask(0); wait_out();
+        CHECK(out.how == OPROTO_RESTART_NOT_SAVED && out.port == port && resets == 0, "a failed save: said to the port that asked, no restart");
+        fresh(); P = &ports[port]; keyed = true; ask(1);
+        CHECK(out.code == OPE_BUSY && out.port == port, "keyed: refused");
+        fresh(); P = &ports[port]; ts.ptt_req = true; ask(1);
+        CHECK(out.code == OPE_BUSY && out.port == port, "a key-up waits: refused");
+        fresh(); P = &ports[port]; control = false; ask(1);
+        CHECK(out.code == OPE_LISTEN_ONLY && out.port == port, "no control: refused");
+        fresh(); P = &ports[port]; ask(1); P = &ports[!port]; keyed = true; wait_out();
+        CHECK(out.type == OP_ERROR && out.code == OPE_BUSY && out.about == OP_RESTART && out.port == port && resets == 0, "a key-up in the 200 ms: said to the port that asked");
+    }
+}
+
+/* review-358-2 L9: SET then RESTART back to back, the channel's tick not yet come */
+static void t_waiting(void)
+{
+    fresh(); waiting = true; ask(0); wait_out();
+    CHECK(out.type == OP_ERROR && out.code == OPE_BUSY && saves == 0 && resets == 0, "a frequency change still waits: ERROR 7, nothing saved");
+    waiting = false; ask(0); wait_out();
+    CHECK(out.how == OPROTO_RESTART_SAVE && saves == 1 && resets == 1, "asked again after it: saved, restarted");
+    fresh(); waiting = true; ask(1); wait_out();
+    CHECK(resets == 1 && saves == 0, "without the save it goes");
+}
+
 static void t_refused(void)
 {
-    fresh(); P = &ports[1]; ask(0);
-    CHECK(out.code == OPE_LINK_REFUSED && out.detail == OPROTO_WHY_OWN_CABLE && saves == 0, "off the cable: ERROR 15 detail 1");
+    fresh(); ports[1].link.kind = OPL_LAN; P = &ports[1]; ask(0);
+    CHECK(out.code == OPE_LINK_REFUSED && out.detail == OPROTO_WHY_NOT_NEAR && out.port == 1 && saves == 0, "a network link: ERROR 15 detail 1");
+    fresh(); ports[1].link.kind = OPL_LAN; P = &ports[1]; ask(1); wait_out();
+    CHECK(out.code == OPE_LINK_REFUSED && resets == 0, "a network link: without the save too");
     fresh(); control = false; ask(0);
     CHECK(out.code == OPE_LISTEN_ONLY && saves == 0, "no control");
     fresh(); keyed = true; ask(0);
@@ -174,6 +220,8 @@ int main(void)
 {
     t_restart();
     t_refused();
+    t_bluetooth();
+    t_waiting();
     t_hash();
     t_update();
     printf("restart glue: %s\n", fails ? "FAILED" : "all passed");

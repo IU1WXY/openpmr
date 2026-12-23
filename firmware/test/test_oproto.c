@@ -1398,10 +1398,14 @@ static void t_keydone(void)
     CHECK(!oproto_keydone_due(&d, 0, false, false, false) && oproto_keydone_due(&d, 0, true, false, false), "release: when up");
 }
 
-/* review-358 M3: RESTART is the USB cable's own client's alone, whatever that link's access; ERROR 15 detail 1. The
+/* fix-358-2: RESTART only over a link with somebody near the radio, the USB cable or Bluetooth (oproto_link_near),
+ * whatever another link's access; ERROR 15 detail 1. The
  * last check is for #269's RELAY (0xCE), unknown here: with it in, a RESTART inside one must still not reach the glue */
 static void t_restart_link(void)
 {
+    CHECK(oproto_link_near(OPL_USB) && oproto_link_near(OPL_BT), "near the radio: the cable and Bluetooth");
+    for (unsigned k = 0; k < 256; k++)
+        CHECK(oproto_link_near((uint8_t)k) == (k == OPL_USB || k == OPL_BT), "near the radio: link kind %u", k);
     static const uint8_t kinds[] = { OPL_USB, OPL_BT, OPL_LAN };
     for (unsigned k = 0; k < 3; k++) {
         struct oproto_link l;
@@ -1416,8 +1420,8 @@ static void t_restart_link(void)
         memset(&m, 0, sizeof m); m.type = OP_RESTART;
         client(&l, &m, 2, 0);
         sent_frames();
-        if (kinds[k] == OPL_USB) {
-            CHECK(S.n == 0 && A.msgs == before + 1 && A.last_type == OP_RESTART, "RESTART: the cable's own reaches the glue");
+        if (kinds[k] != OPL_LAN) {
+            CHECK(S.n == 0 && A.msgs == before + 1 && A.last_type == OP_RESTART, "RESTART over link kind %u reaches the glue", kinds[k]);
             uint8_t f[OPROTO_FRAME_MAX];
             size_t n = 0;
             A.last_type = 0;
@@ -1429,7 +1433,7 @@ static void t_restart_link(void)
             sent_frames();
             CHECK(S.n == 1 && S.type[0] == OP_ERROR && A.last_type != OP_RESTART, "RESTART inside RELAY: an ERROR, never the glue");
         } else
-            CHECK(S.n == 1 && S.type[0] == OP_ERROR && S.pay[0][0] == OPE_LINK_REFUSED && S.pay[0][1] == OP_RESTART && S.pay[0][3] == OPROTO_WHY_OWN_CABLE
+            CHECK(S.n == 1 && S.type[0] == OP_ERROR && S.pay[0][0] == OPE_LINK_REFUSED && S.pay[0][1] == OP_RESTART && S.pay[0][3] == OPROTO_WHY_NOT_NEAR
                   && A.msgs == before, "RESTART over link kind %u: ERROR 15 detail 1", kinds[k]);
     }
 }
