@@ -1,28 +1,36 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Host tests for the fork's VOX glue (pmr171_vox_glue.c, included whole),
- * built as is and with -DPMR171_RX_ONLY.  The TX request entry is a stub that
- * does what RadioManagement_Request_TxOn does in each build: under
- * -DPMR171_RX_ONLY it refuses and takes no request (radio_management.c,
+ * Host tests for the fork's VOX glue (pmr171_vox_glue.c, included whole) on
+ * the real USB packet code (usbd_audio_if.c, included whole too: a stub of it
+ * hid that VOX never saw the PC's audio in receive), built as is and with
+ * -DPMR171_RX_ONLY.  The PC is packets() and usb_plug().  The TX request entry
+ * is a stub that does what RadioManagement_Request_TxOn does in each build:
+ * under -DPMR171_RX_ONLY it refuses and takes no request (radio_management.c,
  * Pmr171TxPolicy_RxOnlyRefuse); otherwise it sets ts.ptt_req, which the main
- * loop's PTT handler (here loop()) turns into TX.
+ * loop's PTT handler (here loop()) turns into TX.  The reset-proof marks are
+ * variables that boot() leaves alone; their words are test_fault's.
  */
 #include <stdio.h>
 #include <string.h>
 #include GLUE_SRC
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+#include USB_SRC
+#pragma GCC diagnostic pop
 
 struct stub_ts ts;
-static int fails, requests, refused, offs;
-static uint32_t pkts;
+USBD_HandleTypeDef hUsbDeviceFS;
+static int fails, requests, refused, offs, notes;
+static const char *last_note = "";
 static int16_t amp;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
-uint32_t UsbdAudio_OutPackets(void) { return pkts; }
-uint8_t UsbdAudio_OutUp(void) { return 1; }
-uint16_t UsbdAudio_OutRecent(int16_t *dst, uint16_t n)
-{
-    for (uint16_t i = 0; i < n; i++) dst[i] = (int16_t)(i & 1 ? -amp : amp);
-    return n;
-}
+static int m_keyed, m_vox, m_boot;   /* the marks; what the first was at the last start */
+void Pmr171Fault_KeyedMark(int on) { m_keyed = on; }
+int Pmr171Fault_KeyedAtReset(void) { return m_boot; }
+void Pmr171Fault_KeyedAtResetDone(void) { if (ts.txrx_mode != TRX_MODE_TX) m_keyed = 0; }
+void Pmr171Fault_VoxLockMark(int on) { m_vox = on; }
+int Pmr171Fault_VoxLockAtReset(void) { return m_vox; }
+
 bool RadioManagement_IsTxDisabled(void) { return ts.tx_disable != 0; }
 static int in_vox, plain;   /* keyup-exp-3: VOX keys through its own entry (the stock's PTT source 2) */
 void RadioManagement_Request_TxOn(void)
@@ -36,17 +44,36 @@ void RadioManagement_Request_TxOn(void)
 #endif
 }
 void RadioManagement_Request_TxOnVox(void) { in_vox = 1; RadioManagement_Request_TxOn(); in_vox = 0; }
-void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; }
+static void tx(void) { ts.txrx_mode = TRX_MODE_TX; Pmr171Fault_KeyedMark(1); }
+static void rx(void) { ts.txrx_mode = TRX_MODE_RX; Pmr171Fault_KeyedMark(0); }
+void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; rx(); }
 const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return NULL; }
 bool RadioManagement_IsGenericBand(const BandInfo *b) { (void)b; return true; }
 
-/* n ticks of 10 ms with pk USB packets each, then the PTT handler */
+/* n packets of 1 ms from the PC at amp, through the USB class's callback; in TX the audio driver takes them */
+static void packets(uint32_t n)
+{
+    int16_t s[AUDIO_OUT_PACKET / 2];
+    for (unsigned i = 0; i < AUDIO_OUT_PACKET / 2; i++) s[i] = (int16_t)(i & 1 ? -amp : amp);
+    while (n--) {
+        (void)USBD_AUDIO_fops_FS.AudioCmd((uint8_t *)s, sizeof s, AUDIO_CMD_PLAY);
+        if (ts.txrx_mode == TRX_MODE_TX) {
+            AudioSample_t a[AUDIO_OUT_PACKET / 4];
+            UsbdAudio_FillTxBuffer(a, AUDIO_OUT_PACKET / 4);
+        }
+    }
+}
+static void usb_plug(void) { hUsbDeviceFS.dev_state = USBD_STATE_CONFIGURED; (void)USBD_AUDIO_fops_FS.Init(48000, 0, 0); }
+
+/* n ticks of 10 ms with pk USB packets each, then the PTT handler and the message line */
 static void loop(int n, uint32_t pk)
 {
     while (n--) {
-        pkts += pk;
+        packets(pk);
         Pmr171Vox_Tick();
-        if (ts.ptt_req) { ts.ptt_req = false; ts.txrx_mode = TRX_MODE_TX; }
+        if (ts.ptt_req) { ts.ptt_req = false; tx(); }
+        const char *s = Pmr171Vox_Note();
+        if (s) { notes++; last_note = s; }
     }
 }
 
@@ -55,12 +82,139 @@ static void off_on(void)
     pmr171_vox_en = 0; loop(1, 10); pmr171_vox_en = 1;
 }
 
-/* a restart: RAM cleared, the saved VOX settings loaded, the PC as it was */
+/* a restart: RAM cleared but for the marks, the saved VOX settings loaded, USB up, the PC as it was */
 static void boot(void)
 {
-    memset(&vox, 0, sizeof vox); last_pkts = 0; started = false;
+    memset(&vox, 0, sizeof vox); last_pkts = last_inits = 0; started = lock_marked = false; told = 0; note = NULL;
+    memset((void *)out_buffer, 0, sizeof out_buffer); out_buffer_head = out_buffer_tail = 0;
+    out_pkt_count = out_inits = 0; out_pkt_peak = 0;
+    m_boot = m_keyed;
     ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX;
+    usb_plug();
 }
+
+#ifndef PMR171_RX_ONLY
+static void usb_unplug(void) { hUsbDeviceFS.dev_state = USBD_STATE_DEFAULT; (void)USBD_AUDIO_fops_FS.DeInit(0); }
+static int asked(void) { const int n = requests; requests = 0; return n; }
+static bool on_air(void) { return ts.txrx_mode == TRX_MODE_TX && Pmr171Vox_Holding(); }
+/* past the start's wait: silence from the PC, then nothing pending */
+static void quiet(void) { amp = 0; loop(VOX_START_QUIET + VOX_WINDOW + VOX_HANG, 10); (void)asked(); }
+static void loud(int n) { amp = 32000; loop(n, 10); }
+
+/* review-353 H1: VOX hears the PC in receive, on the packets themselves */
+static void t_usb_level(void)
+{
+    m_keyed = m_vox = 0; pmr171_vox_en = 1; boot(); quiet();
+    loud(20);
+    CHECK(asked() == 1 && on_air(), "the PC's audio in receive keys");
+    quiet();
+    CHECK(ts.txrx_mode == TRX_MODE_RX && !Pmr171Vox_Locked(), "released");
+
+    pmr171_vox_en = 0; boot(); loud(300);
+    uint32_t used = 0;
+    for (unsigned i = 0; i < USB_AUDIO_OUT_BUF_SIZE; i++) used += out_buffer[i] != 0;
+    CHECK(UsbdAudio_OutPeak() == 32000 && UsbdAudio_OutPackets() == 3000, "receive: the peak and the count read");
+    CHECK(audio_out_buffer_fill() == 0 && used == 0, "receive: the TX buffer takes nothing (%u, %u)", audio_out_buffer_fill(), (unsigned)used);
+    int16_t one[AUDIO_OUT_PACKET / 2] = { 0 };
+    static const struct { int16_t s, peak; } pk[] = { { 0, 0 }, { 1, 1 }, { -1, 1 }, { 32767, 32767 }, { -32767, 32767 }, { -32768, 32767 } };
+    for (unsigned i = 0; i < sizeof pk / sizeof pk[0]; i++)
+        for (unsigned at = 0; at < AUDIO_OUT_PACKET / 2; at += AUDIO_OUT_PACKET / 2 - 1) {
+            one[at] = pk[i].s;
+            (void)USBD_AUDIO_fops_FS.AudioCmd((uint8_t *)one, sizeof one, AUDIO_CMD_PLAY);
+            CHECK(UsbdAudio_OutPeak() == pk[i].peak, "peak of %d at %u: %d", pk[i].s, at, UsbdAudio_OutPeak());
+            one[at] = 0;
+        }
+
+    /* a CAT over that ends with the PC's audio, at every offset of the end: silence after it never keys */
+    pmr171_vox_en = 1;
+    for (int over = 1; over < 60; over += 7) {
+        boot(); quiet();
+        tx(); loud(over); CHECK(!Pmr171Vox_Holding(), "a CAT over isn't VOX's");
+        rx(); amp = 0; loop(300, 10);
+        CHECK(asked() == 0 && !Pmr171Vox_Locked(), "after a CAT over of %d ticks, silence: never keys", over);
+        tx(); loud(over);
+        rx(); loop(300, 0);
+        CHECK(asked() == 0, "after a CAT over of %d ticks, no stream: never keys", over);
+    }
+    loud(20);
+    CHECK(asked() == 1 && on_air(), "sound after the over keys");
+    quiet();
+}
+
+/* a reset during any transmission: locked until VOX off, over more resets; a normal start waits for quiet */
+static void t_reset(void)
+{
+    m_keyed = m_vox = 0; boot(); quiet(); loud(20);
+    CHECK(asked() == 1 && on_air() && m_keyed == 1, "VOX's own over");
+    notes = 0; boot(); loop(1000, 10);
+    CHECK(asked() == 0 && Pmr171Vox_Locked(), "reset in TX, audio playing: never keys");
+    CHECK(notes == 1 && !strcmp(last_note, "VOX locked\nSet VOX off, then on"), "told once: %d (%s)", notes, last_note);
+    quiet(); loud(300);
+    CHECK(asked() == 0 && Pmr171Vox_Locked(), "reset in TX: quiet doesn't open it (the next FT8 over)");
+    CHECK(m_keyed == 0 && m_vox == 1, "the lock's own mark stands for it (%d %d)", m_keyed, m_vox);
+    boot(); quiet(); loud(300);
+    CHECK(asked() == 0 && Pmr171Vox_Locked(), "a second reset, in receive, doesn't open it");
+    off_on(); loop(10, 10);
+    CHECK(asked() == 1 && on_air() && m_vox == 0, "off and on keys");
+    quiet();
+    boot(); quiet(); loud(20);
+    CHECK(asked() == 1 && on_air(), "the start after that: a normal one");
+    quiet();
+
+    tx(); amp = 0; loop(50, 10);                 /* the mic, CAT, TUNE: whatever keyed */
+    boot(); quiet(); loud(300);
+    CHECK(asked() == 0 && Pmr171Vox_Locked(), "reset in another source's TX: locked too");
+    pmr171_vox_en = 0; loop(1, 10);
+    boot(); loop(300, 10); pmr171_vox_en = 1; loop(10, 10);
+    CHECK(asked() == 1 && on_air(), "VOX off before the next start: turned on, it keys");
+    rx(); loop(5, 10);                           /* a trip */
+    CHECK(Pmr171Vox_Locked() && m_vox == 1 && m_keyed == 0, "a trip's lock marked");
+    boot(); quiet(); loud(300);
+    CHECK(asked() == 0 && Pmr171Vox_Locked(), "a trip's lock is kept over a restart");
+    pmr171_vox_en = 0; tx(); boot(); loop(10, 10);
+    CHECK(!Pmr171Vox_Locked() && m_vox == 0 && m_keyed == 0, "reset in TX with VOX off: no lock");
+    pmr171_vox_en = 1; quiet();
+
+    /* a key-up before VOX's first tick is this run's, not the reset's: the mark stays, the lock doesn't come */
+    m_keyed = m_vox = 0; boot(); tx(); loop(5, 0);
+    CHECK(m_keyed == 1 && vox_locked(&vox) == VOX_LOCK_START, "keyed before the first tick: its mark kept (%d)", m_keyed);
+    rx(); quiet();
+
+    notes = 0; m_keyed = m_vox = 0; boot(); loop(1000, 0);
+    CHECK(notes == 0 && !Pmr171Vox_Locked(), "a quiet start says nothing");
+    notes = 0; boot(); loud(200); amp = 0; loop(100, 10); loud(200);
+    CHECK(asked() == 0 && notes == 1 && !strcmp(last_note, "VOX waits for 3 s of quiet\nOr set VOX off, then on"),
+          "sound held back at the start: told once, %d (%s)", notes, last_note);
+    ts.tx_audio_source = TX_AUDIO_MIC; notes = 0; boot(); loud(200);
+    CHECK(notes == 0, "TX audio from the mic: nothing said");
+    ts.tx_audio_source = TX_AUDIO_DIG; quiet();
+}
+
+/* review-353 M1: USB goes away and comes back with the PC playing */
+static void t_usb_gone(void)
+{
+    m_keyed = m_vox = 0; boot(); quiet(); loud(20);
+    CHECK(asked() == 1 && on_air(), "keyed");
+    const int o = offs;
+    notes = 0; usb_unplug(); loop(1, 0);
+    CHECK(offs == o + 1 && ts.txrx_mode == TRX_MODE_RX && !Pmr171Vox_Holding(), "USB gone in VOX's TX: released");
+    loop(1000, 0); usb_plug(); loud(500);
+    CHECK(asked() == 0 && Pmr171Vox_Locked() && notes == 1, "USB back with audio playing: never keys, told once (%d)", notes);
+    quiet(); loud(20);
+    CHECK(asked() == 1 && on_air(), "3 s of quiet, then audio: keys");
+    quiet();
+    usb_unplug(); loop(500, 0); usb_plug(); loud(500);
+    CHECK(asked() == 0 && Pmr171Vox_Locked(), "USB gone in receive: the same");
+    quiet();
+    usb_unplug(); usb_plug(); loud(500);         /* gone and back while the main loop was held up */
+    CHECK(asked() == 0 && Pmr171Vox_Locked(), "USB gone and back between two ticks: the same");
+    quiet(); loud(20);
+    CHECK(asked() == 1, "keyed again");
+    usb_unplug(); rx(); loop(1, 0); usb_plug(); quiet(); loud(300);
+    CHECK(asked() == 0 && Pmr171Vox_Locked(), "a trip that takes USB down with it: the trip's lock");
+    off_on(); quiet();
+}
+#endif
 
 int main(void)
 {
@@ -91,12 +245,13 @@ int main(void)
     CHECK(requests == 1, "under the default threshold: no key");
     amp = 4000; loop(100, 10);                   /* -18 dBFS peak reads 12 */
     CHECK(requests == 2 && ts.txrx_mode == TRX_MODE_TX, "over the default threshold: keyed");
-    ts.txrx_mode = TRX_MODE_RX;                  /* the TX timer ends TX */
+    rx();                                        /* the TX timer ends TX */
     loop(10, 10); amp = 0; loop(1000, 0); amp = 32000; loop(300, 10);
     CHECK(requests == 2 && ts.txrx_mode == TRX_MODE_RX && Pmr171Vox_Locked(), "TOT: locked through a 10 s gap");
     off_on(); loop(10, 10);
     CHECK(requests == 3 && ts.txrx_mode == TRX_MODE_TX, "TOT: off and on keys");
-    boot(); loop(1000, 10);                      /* a crash while keyed, the PC still playing */
+    rx(); amp = 0; loop(100, 10); off_on(); amp = 32000;
+    boot(); loop(1000, 10);                      /* a crash in receive, the PC playing */
     CHECK(requests == 3 && ts.txrx_mode == TRX_MODE_RX, "restart with audio playing: never keys (%d)", requests);
     boot(); loop(VOX_START_QUIET + 1, 0); loop(10, 10);
     CHECK(requests == 4 && ts.txrx_mode == TRX_MODE_TX, "restart, quiet, then audio: keys (%d)", requests);
@@ -105,6 +260,9 @@ int main(void)
     pmr171_vox_en = 1; loop(10, 10);
     CHECK(requests == 5 && ts.txrx_mode == TRX_MODE_TX, "VOX turned on while audio plays: keys, as before (%d)", requests);
     amp = 0; loop(100, 10);
+    t_usb_level();
+    t_reset();
+    t_usb_gone();
 #endif
     ts.tx_disable = 1;                           /* TX lock: the glue asks nothing */
     off_on(); amp = 32000; loop(300, 10);

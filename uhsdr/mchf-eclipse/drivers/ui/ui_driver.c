@@ -8465,6 +8465,16 @@ void UiDriver_TaskHandler_MainTasks()
 	        {
 	            UiDriver_DisplayMessageStop();   // the note's 1 s is up: the spectrum or menu back
 	        }
+#if defined(PMR171_CAT)
+	        if (ui_note.up == false && ts.txrx_mode != TRX_MODE_TX)   // after a trip's or a refusal's own note, not over it
+	        {
+	            const char *vn = Pmr171Vox_Note();   // VOX locked, and how to open it: once for each lock
+	            if (vn != NULL)
+	            {
+	                UiDriver_ShowTxProtect(vn);
+	            }
+	        }
+#endif
 	        if (!ts.powering_down
 	            && uitime_stall(&audio_stall, HAL_GetTick(), ts.sysclock, UITIME_STALL_MS, UITIME_STALL_RETRY_MS))   // tune-fix: timed at the read
 	        {

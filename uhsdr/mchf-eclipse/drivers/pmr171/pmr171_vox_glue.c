@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * PMR-171 open firmware: VOX on USB audio and the OUT-BAND-EN recall rule.
- * The USB interrupt only counts packets (usbd_audio_if.c); the level is read
- * here, from the main loop.  A VOX key-up is asked for through the same entry
+ * The USB interrupt counts the packets and keeps the newest one's peak
+ * (usbd_audio_if.c); the level is read here, from the main loop.  A VOX key-up is asked for through the same entry
  * as CAT TX (RadioManagement_Request_TxOn), so it meets the same TX check in
  * RadioManagement_SwitchTxRx: the hardware bound, the TX protection, TX lock
  * and region lock.  Under -DPMR171_RX_ONLY that entry refuses it.
@@ -12,38 +12,89 @@
 #include "vox.h"
 #include "bandpull.h"
 #include "pmr171_vox_glue.h"
+#include "pmr171_fault.h"
 
 uint8_t pmr171_band_pull = BANDPULL_DEFAULT;
 uint8_t pmr171_vox_en = VOX_ENABLE_DEFAULT;
 uint8_t pmr171_vox_threshold = VOX_THRESHOLD_DEFAULT;
 
-#define VOX_PEEK 96u   /* one 1 ms packet, 48 kHz stereo */
-
 static struct vox vox;
-static uint32_t last_pkts;
+static uint32_t last_pkts, last_inits;
 static bool started;
+static bool lock_marked;    /* the reset-proof mark holds the lock that only VOX off opens */
+static uint8_t told;        /* the lock the screen has been told of */
+static const char *note;    /* for the message line, once */
+
+/* The lock only VOX off opens is kept across a reset: a second one can't open it. */
+static void lock_mark(void)
+{
+    const bool held = vox_locked(&vox) == VOX_LOCK_ENDED;
+    if (held != lock_marked) {
+        lock_marked = held;
+        Pmr171Fault_VoxLockMark(held);
+    }
+}
+
+/* The first tick. A PC still playing after a crash must not key: after a reset that cut any TX
+ * short, or with the lock below still on at the reset, VOX is locked until it is turned off;
+ * otherwise until 3 s of quiet. */
+static void vox_begin(void)
+{
+    vox_init(&vox);
+    lock_marked = Pmr171Fault_VoxLockAtReset() != 0;
+    if (lock_marked || Pmr171Fault_KeyedAtReset())
+        vox_off_lock(&vox);
+    else
+        vox_start_lock(&vox);
+    lock_mark();
+    Pmr171Fault_KeyedAtResetDone();     /* VOX's own mark stands for it now */
+    last_pkts = UsbdAudio_OutPackets();
+    last_inits = UsbdAudio_OutInits();
+    started = true;
+}
+
+/* A lock is told once: the one VOX off opens as it comes, the wait for quiet when it holds sound back. */
+static void lock_note(const struct vox_in *in)
+{
+    const uint8_t lk = vox_locked(&vox);
+    if (lk == VOX_OPEN) {
+        told = VOX_OPEN;
+        note = NULL;
+    } else if (lk != told && in->enable && in->threshold && in->usb_source
+               && (lk == VOX_LOCK_ENDED || (in->usb_up && vox_level(&vox) > in->threshold))) {
+        told = lk;
+        note = lk == VOX_LOCK_ENDED ? "VOX locked\nSet VOX off, then on"
+                                    : "VOX waits for 3 s of quiet\nOr set VOX off, then on";
+    }
+}
+
+const char *Pmr171Vox_Note(void)
+{
+    const char *const n = note;
+    note = NULL;
+    return n;
+}
 
 void Pmr171Vox_Tick(void)
 {
-    if (!started) {
-        vox_init(&vox);
-        vox_start_lock(&vox);   /* a PC still playing after a crash must not key: wait for quiet once */
-        last_pkts = UsbdAudio_OutPackets();
-        started = true;
-    }
+    if (!started)
+        vox_begin();
     const uint32_t n = UsbdAudio_OutPackets();
     const uint32_t pk = n - last_pkts;
     last_pkts = n;
     uint8_t level = 0;
     if (pk) {
-        int16_t s[VOX_PEEK];
-        level = vox_peak_level(s, UsbdAudio_OutRecent(s, VOX_PEEK));
+        const int16_t peak = UsbdAudio_OutPeak();
+        level = vox_peak_level(&peak, 1);
     }
+    const uint32_t inits = UsbdAudio_OutInits();
+    const bool usb_kept = inits == last_inits;   /* set up again since the last tick: USB went away in between */
+    last_inits = inits;
     const struct vox_in in = {
         .enable = pmr171_vox_en != 0,
         .threshold = pmr171_vox_threshold,
         .usb_source = ts.tx_audio_source == TX_AUDIO_DIG || ts.tx_audio_source == TX_AUDIO_DIGIQ,
-        .usb_up = UsbdAudio_OutUp(),
+        .usb_up = UsbdAudio_OutUp() && usb_kept,
         .tx_on = ts.txrx_mode == TRX_MODE_TX || ts.tune,
         .pending = ts.ptt_req,
     };
@@ -58,6 +109,8 @@ void Pmr171Vox_Tick(void)
     default:
         break;
     }
+    lock_mark();
+    lock_note(&in);
 }
 
 int Pmr171Vox_Holding(void)

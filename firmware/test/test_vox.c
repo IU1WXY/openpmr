@@ -146,6 +146,74 @@ static void start_up(void)
     r.in.tx_on = 0;
     ticks(&r, 200, 10, 100);
     CHECK(r.keys == 0 && r.unkeys == 0, "start: PTT meanwhile doesn't open it");
+
+    reset(&r);                                   /* after a reset in TX: the lock a trip leaves */
+    vox_off_lock(&r.v);
+    ticks(&r, 2 * VOX_START_QUIET, 0, 0);
+    ticks(&r, 2 * VOX_START_QUIET, 10, 0);
+    stuck(&r, 0, "reset in TX");
+    off_on(&r, 1, "reset in TX");
+}
+
+/* USB going away sets the start-up lock again (review-353 M1) */
+static void usb_gone(void)
+{
+    struct radio r;
+
+    reset(&r);                                   /* while VOX holds TX */
+    ticks(&r, 5, 10, 100);
+    r.in.usb_up = 0;
+    tick(&r, 0, 0);
+    CHECK(!r.in.tx_on && r.unkeys == 1 && vox_locked(&r.v) == VOX_LOCK_START, "USB gone in TX: released, locked");
+    ticks(&r, 2 * VOX_START_QUIET, 0, 0);
+    r.in.usb_up = 1;
+    ticks(&r, 1000, 10, 100);
+    CHECK(r.keys == 1, "USB back with audio: never keys (%d)", r.keys);
+    ticks(&r, VOX_START_QUIET + VOX_WINDOW, 10, 0);
+    ticks(&r, 5, 10, 100);
+    CHECK(r.keys == 2 && r.in.tx_on, "USB back, quiet, then audio: keys");
+
+    reset(&r);                                   /* in receive, for one tick, VOX open */
+    r.in.usb_up = 0;
+    tick(&r, 0, 0);
+    r.in.usb_up = 1;
+    ticks(&r, 1000, 10, 100);
+    CHECK(r.keys == 0 && vox_locked(&r.v), "USB gone in receive: locked (%d)", r.keys);
+    off_on(&r, 1, "USB gone");
+
+    reset(&r);                                   /* a trip in the same tick: its own lock, not the one quiet opens */
+    ticks(&r, 5, 10, 100);
+    r.in.usb_up = 0; r.in.tx_on = 0;
+    tick(&r, 0, 0);
+    CHECK(vox_locked(&r.v) == VOX_LOCK_ENDED && r.unkeys == 0, "a trip and USB gone: the trip's lock");
+    ticks(&r, 1000, 0, 0);
+    r.in.usb_up = 1;
+    stuck(&r, 1, "a trip and USB gone");
+    off_on(&r, 2, "a trip and USB gone");
+
+    reset(&r);                                   /* VOX off or at level 0: no lock */
+    r.in.enable = 0; r.in.usb_up = 0;
+    ticks(&r, 10, 0, 0);
+    CHECK(!vox_locked(&r.v), "USB gone, VOX off: no lock");
+    r.in.enable = 1; r.in.threshold = 0;
+    ticks(&r, 10, 0, 0);
+    CHECK(!vox_locked(&r.v), "USB gone, level 0: no lock");
+}
+
+/* another path's TX with the PC playing (CAT), then quiet: what played during it never keys */
+static void after_other(void)
+{
+    struct radio r;
+    for (int n = 1; n < 20; n++) {
+        reset(&r);
+        r.in.tx_on = 1; ticks(&r, n, 10, 100);
+        r.in.tx_on = 0;
+        tick(&r, 10, 100);                       /* the packets up to its end */
+        ticks(&r, 100, 10, 0);
+        CHECK(r.keys == 0 && !vox_locked(&r.v), "after %d ticks of CAT's TX: old audio never keys (%d)", n, r.keys);
+        ticks(&r, 5, 10, 100);
+        CHECK(r.keys == 1, "after it, new audio keys");
+    }
 }
 
 int main(void)
@@ -242,6 +310,8 @@ int main(void)
     CHECK(r.keys == 0 && r.unkeys == 0, "another path's TX: left alone");
 
     start_up();
+    usb_gone();
+    after_other();
 
     printf("test_vox: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;

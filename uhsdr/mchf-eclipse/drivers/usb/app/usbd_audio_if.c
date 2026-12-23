@@ -189,7 +189,7 @@ uint16_t audio_out_buffer_fill()
 }
 
 #ifdef PMR171_BOARD
-// PMR-171 VOX: the interrupt only counts packets; the level is read from the main loop
+// PMR-171 VOX: the interrupt counts packets and keeps the newest one's peak; the main loop does the rest
 static volatile uint32_t out_pkt_count;
 uint32_t UsbdAudio_OutPackets(void)
 {
@@ -202,19 +202,34 @@ uint8_t UsbdAudio_OutUp(void)
             && AudioState != AUDIO_STATE_INACTIVE && AudioState != AUDIO_STATE_ERROR;
 }
 
-// the newest n samples the PC sent, oldest first; read only, so a race costs one stale sample
-uint16_t UsbdAudio_OutRecent(int16_t *dst, uint16_t n)
+// Counts the host's set-ups of the audio function, so a USB drop between two reads of OutUp shows.
+static volatile uint32_t out_inits;
+uint32_t UsbdAudio_OutInits(void)
 {
-    const uint16_t head = out_buffer_head;
-    if (n > USB_AUDIO_OUT_BUF_SIZE)
+    return out_inits;
+}
+
+// The newest packet's peak. Kept apart from out_buffer, which in RX takes no packets and holds the last TX's
+// samples; filling it in RX would send old audio at the next key-up.
+static volatile int16_t out_pkt_peak;
+int16_t UsbdAudio_OutPeak(void)
+{
+    return out_pkt_peak;
+}
+
+static int16_t out_peak(const uint8_t *pbuf, uint32_t size)
+{
+    const int16_t *s = (const int16_t*)pbuf;
+    int32_t peak = 0;
+    for (uint32_t i = 0; i < size/2; i++)
     {
-        n = USB_AUDIO_OUT_BUF_SIZE;
+        const int32_t a = s[i] < 0 ? -(int32_t)s[i] : s[i];
+        if (a > peak)
+        {
+            peak = a;
+        }
     }
-    for (uint16_t i = 0; i < n; i++)
-    {
-        dst[i] = out_buffer[(head + USB_AUDIO_OUT_BUF_SIZE - n + i) % USB_AUDIO_OUT_BUF_SIZE];
-    }
-    return n;
+    return peak > INT16_MAX ? INT16_MAX : (int16_t)peak;
 }
 #endif
 
@@ -312,6 +327,9 @@ static int8_t AUDIO_Init_FS(uint32_t  AudioFreq, uint32_t Volume, uint32_t optio
 { 
     /* USER CODE BEGIN 0 */
     AudioState = AUDIO_STATE_ACTIVE;
+#ifdef PMR171_BOARD
+    out_inits++;
+#endif
     return (USBD_OK);
     /* USER CODE END 0 */
 }
@@ -405,6 +423,7 @@ static int8_t AUDIO_AudioCmd_FS (uint8_t* pbuf, uint32_t size, uint8_t cmd)
             }
             AudioState = AUDIO_STATE_PLAYING;
 #ifdef PMR171_BOARD
+            out_pkt_peak = out_peak(pbuf, size);   // RX and TX, whatever the source
             out_pkt_count++;
 #endif
             return USBD_OK;

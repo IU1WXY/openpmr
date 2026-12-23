@@ -17,10 +17,12 @@ void Pmr171Vox_Tick(void);
  * (pmr171_ft8_glue.c, through fx.h), so one type both sides agree on.
  * VOX holds TX (1, else 0): the PTT release timer leaves it keyed, as it does for CAT. */
 int Pmr171Vox_Holding(void);
-/* VOX is locked after a TOT, a trip or a refused key-up, until it is turned
- * off and on again, and from start-up until the PC's audio has been quiet for
- * VOX_START_QUIET ticks. */
+/* VOX is locked after a TOT, a trip or a refused key-up, and after a reset that cut
+ * any TX short, until it is turned off and on again (a reset keeps that lock); and from
+ * start-up, or USB's return, until the PC's audio has been quiet for VOX_START_QUIET ticks. */
 int Pmr171Vox_Locked(void);
+/* A lock's text for the message line and how to open it, once for each lock; else NULL. */
+const char *Pmr171Vox_Note(void);
 
 /* The dial for a band being entered: with the rule on, outside band b goes to
  * its start + 3 kHz.  For a recall: a frequency in no ham band goes to the

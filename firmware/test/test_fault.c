@@ -6,6 +6,7 @@
 #define _GNU_SOURCE
 #include <setjmp.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include "uhsdr_board.h"
@@ -242,6 +243,11 @@ static void t_keyed_until_run(void)
     CHECK(ke != NULL && kl != NULL && kl < ke);
     const char *ka = strstr(kl, "\n    if (latch.keyed)\n    {\n        guard_keyed = 1u;\n        Pmr171Fault_WdgKeyed(1);");
     CHECK(ka != NULL && ka < ke);
+    /* fix-353: the reset-proof mark "a transmission was running", set and cleared with them */
+    const char *km = strstr(ka, "\n        Pmr171Fault_KeyedMark(1);"), *kb = strstr(ka, "\n    }\n");
+    CHECK(km != NULL && kb != NULL && km < kb && kb < ke);
+    const char *rm = strstr(r, "Pmr171Fault_KeyedMark(0);");
+    CHECK(rm != NULL && rc < rm && rm < re);
     const char *kd = strstr(ka, "\n    __DSB();"), *kr = strstr(ka, "\n    return ");
     CHECK(kd != NULL && kr != NULL && kd < kr && kr < ke);
     /* and disarmed on every unkey path: each UnkeyOps call is inside a Run, whose end (Ran) stands the guard
@@ -308,6 +314,82 @@ static void t_tx_mark(void)
     CHECK(Pmr171Fault_TxMark() == 0u);
 }
 
+/* a restart, as far as fault.c's own variables go; the words stay */
+static void restart(void) { keyed_seen = keyed_boot = keyed_now = false; }
+
+/* fix-353: "a transmission was running" and VOX's lock. */
+static void t_keyed_marks(void)
+{
+    volatile uint32_t *const w = (volatile uint32_t *)0x2001FF00u, *const k = w + 8, *const x = w + 12;
+    static const uint32_t junk[][3] = { { 0, 0, 0 }, { ~0u, ~0u, ~0u }, { 0xDEADBEEFu, 1u, ~1u }, { 1u, ~1u, 0x314D594Bu },
+        { 0x314D594Bu, 0u, ~0u }, { 0x314D594Bu, 2u, ~2u }, { 0x314D594Bu, 1u, 1u }, { 0x314D5856u, 2u, ~2u },
+        { 0x314D5854u, 1u, ~1u } };                      /* cold starts, torn writes, #349's magic */
+    for (unsigned i = 0; i < sizeof junk / sizeof junk[0]; i++)
+    {
+        for (unsigned n = 0; n < 3; n++) k[n] = x[n] = junk[i][n];
+        restart();
+        CHECK(Pmr171Fault_KeyedAtReset() == 0 && Pmr171Fault_VoxLockAtReset() == 0);
+    }
+    uint32_t r = 2463534242u;                            /* random patterns: a million, none a mark */
+    unsigned hit = 0;
+    for (unsigned i = 0; i < 1000000u; i++)
+    {
+        for (unsigned n = 0; n < 3; n++) { r ^= r << 13; r ^= r >> 17; r ^= r << 5; k[n] = x[n] = r; }
+        restart();
+        hit += Pmr171Fault_KeyedAtReset() != 0 || Pmr171Fault_VoxLockAtReset() != 0;
+    }
+    CHECK(hit == 0);
+
+    for (unsigned i = 0; i < 64; i++) w[i] = 0xA5A50000u + i;
+    restart();
+    Pmr171Fault_KeyedMark(1);
+    for (unsigned i = 0; i < 64; i++) CHECK((i >= 8 && i < 11) || w[i] == 0xA5A50000u + i);   /* its own three words only */
+    CHECK(Pmr171Fault_KeyedAtReset() == 0);              /* this run's key-up isn't the reset's */
+    boot_done = true; fault(); restart();
+    CHECK(Pmr171Fault_KeyedAtReset() == 1);
+    restart(); Pmr171Fault_KeyedMark(1);                 /* a key-up before anyone asked */
+    CHECK(Pmr171Fault_KeyedAtReset() == 1);
+    Pmr171Fault_KeyedAtResetDone();                      /* judged while keyed: this run's mark stays */
+    CHECK(k[1] == 1u && k[2] == ~1u);
+    restart(); Pmr171Fault_KeyedMark(1); Pmr171Fault_KeyedMark(0);
+    CHECK(Pmr171Fault_KeyedAtReset() == 1);              /* the first asker still learns of the reset's */
+    restart(); CHECK(Pmr171Fault_KeyedAtReset() == 0);   /* unkeyed: the next start is a normal one */
+    Pmr171Fault_KeyedMark(1); restart(); CHECK(Pmr171Fault_KeyedAtReset() == 1);
+    Pmr171Fault_KeyedAtResetDone(); restart(); CHECK(Pmr171Fault_KeyedAtReset() == 0);
+    for (unsigned b = 0; b < 96; b++)
+    {
+        Pmr171Fault_KeyedMark(1); Pmr171Fault_VoxLockMark(1);
+        k[b / 32] ^= 1u << (b % 32); x[b / 32] ^= 1u << (b % 32);
+        restart();
+        CHECK(Pmr171Fault_KeyedAtReset() == 0 && Pmr171Fault_VoxLockAtReset() == 0);
+    }
+
+    for (unsigned i = 0; i < 64; i++) w[i] = 0xA5A50000u + i;
+    Pmr171Fault_VoxLockMark(1);
+    for (unsigned i = 0; i < 64; i++) CHECK((i >= 12 && i < 15) || w[i] == 0xA5A50000u + i);
+    fault(); CHECK(Pmr171Fault_VoxLockAtReset() == 1);
+    Pmr171Fault_VoxLockMark(0); CHECK(Pmr171Fault_VoxLockAtReset() == 0);
+    nev = 0; ev[0] = 0; restart(); (void)Pmr171Fault_KeyedAtReset();
+    CHECK(strchr(ev, 'g') != NULL);                      /* through the guarded loads: no valid ECC after a power-on */
+
+    /* no region of the image's linker script reaches the words (0x2001FF00-0x2001FF3B) */
+    static char ld[65536];
+    CHECK(src_read("../uhsdr/mchf-eclipse/linker/arm-gcc-link_h7_pmr171.ld", ld, sizeof ld));
+    unsigned regions = 0;
+    for (char *p = ld; (p = strstr(p, ": ORIGIN = ")) != NULL; regions++)
+    {
+        char *e = NULL;
+        const unsigned long at = strtoul(p + 11, &e, 0);
+        p = strstr(e, "LENGTH = ");
+        CHECK(p != NULL);
+        if (p == NULL) return;
+        unsigned long len = strtoul(p + 9, &e, 0);
+        if (*e == 'k' || *e == 'K') len *= 1024ul;
+        CHECK(at + len <= 0x2001FF00ul || at >= 0x2001FF40ul);
+    }
+    CHECK(regions >= 5u);
+}
+
 int main(void)
 {
     void* m = mmap((void*)0x2001F000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
@@ -325,6 +407,7 @@ int main(void)
     t_wdg_keyed();
     t_keyed_until_run();
     t_tx_mark();
-    printf("fault: %s\n", fails ? "FAILED" : "11/11 tests passed");
+    t_keyed_marks();
+    printf("fault: %s\n", fails ? "FAILED" : "12/12 tests passed");
     return fails ? 1 : 0;
 }

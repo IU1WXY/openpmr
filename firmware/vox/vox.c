@@ -13,6 +13,11 @@ void vox_start_lock(struct vox *v)
     v->quiet = 0;
 }
 
+void vox_off_lock(struct vox *v)
+{
+    v->locked = VOX_LOCK_ENDED;
+}
+
 uint8_t vox_peak_level(const int16_t *s, unsigned n)
 {
     uint32_t peak = 0;
@@ -67,13 +72,18 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, unsigned packets, 
     const int over = active && v->idle < VOX_STALL && vox_level(v) > in->threshold;
 
     if (v->keyed) {
-        if (!active) {                     /* VOX off, another source, USB gone */
+        if (!in->enable || !in->threshold || !in->usb_source) {  /* VOX off, another source */
             v->keyed = 0; v->locked = VOX_OPEN; v->hang = 0;
             return in->tx_on || in->pending ? VOX_UNKEY : VOX_NONE;
         }
         if (!in->tx_on && !in->pending) {  /* refused, tripped, timed out: drop, lock until VOX off */
             v->keyed = 0; v->locked = VOX_LOCK_ENDED; v->hang = 0;
             return VOX_NONE;
+        }
+        if (!in->usb_up) {                 /* USB gone: released, and quiet first once it is back */
+            v->keyed = 0; v->hang = 0;
+            vox_start_lock(v);
+            return VOX_UNKEY;
         }
         if (over) {
             v->hang = 0;
@@ -83,6 +93,8 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, unsigned packets, 
         }
         return VOX_NONE;
     }
+    if (v->locked == VOX_OPEN && !in->usb_up && in->enable && in->threshold)
+        vox_start_lock(v);
     if (v->locked == VOX_LOCK_START) {
         if (!in->usb_up || vox_level(v) > in->threshold)
             v->quiet = 0;
@@ -96,7 +108,12 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, unsigned packets, 
         if (!in->enable) v->locked = VOX_OPEN;   /* only the operator's off clears it */
         return VOX_NONE;
     }
-    if (over && !in->tx_on && !in->pending) {  /* never takes over another path's TX */
+    if (in->tx_on || v->other) {   /* another path's TX, and the packets up to its end: not VOX's */
+        v->other = in->tx_on != 0;
+        clear_window(v);
+        return VOX_NONE;
+    }
+    if (over && !in->pending) {
         v->keyed = 1; v->hang = 0;
         return VOX_KEY;
     }

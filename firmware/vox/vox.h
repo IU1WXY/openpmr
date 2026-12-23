@@ -12,14 +12,17 @@
  * happen (refused, or TX ended by a trip, the TX timer or anything else) clears
  * the request and locks VOX: it stays locked, however the audio comes and goes,
  * until the operator turns VOX off and on again (a tick with enable 0), so the
- * TX timer bounds a stuck source.
+ * TX timer bounds a stuck source.  What the PC played during another path's TX
+ * (CAT, the mic) never keys after it: only packets that came in since do.
  *
- * Start-up: VOX is a saved setting and the lock is not, so after a crash or a
- * supply dip a PC that is still playing would key the radio by itself.  With
- * vox_start_lock VOX starts locked, and this lock also opens by itself, once USB
- * has been up and the level at or under the threshold (or no audio sent at all)
- * for VOX_START_QUIET ticks in a row.  VOX off or level 0 clears it as well, so
- * turning VOX on later works as it does without it.
+ * Start-up: VOX is a saved setting, so after a crash or a supply dip a PC that is
+ * still playing would key the radio by itself.  With vox_start_lock VOX starts
+ * locked, and this lock also opens by itself, once USB has been up and the level at
+ * or under the threshold (or no audio sent at all) for VOX_START_QUIET ticks in a
+ * row.  USB going away sets it again, VOX's own TX at that moment ended first.  VOX
+ * off or level 0 clears it as well, so turning VOX on later works as it does without
+ * it.  After a reset that cut any TX short the glue takes vox_off_lock instead: the
+ * lock a trip leaves, which quiet doesn't open.
  */
 #ifndef VOX_H
 #define VOX_H
@@ -41,13 +44,14 @@ struct vox {
     uint8_t hang;
     uint8_t keyed;     /* VOX asked for TX and holds it */
     uint8_t locked;    /* enum vox_lock */
+    uint8_t other;     /* another path's TX is on, or ended since the last tick */
     uint16_t quiet;    /* start-up lock: ticks of quiet so far */
 };
 
 enum vox_lock {
     VOX_OPEN = 0,
     VOX_LOCK_ENDED,    /* a key-up failed or TX was ended: wait for VOX off */
-    VOX_LOCK_START     /* start-up: wait for quiet, or VOX off */
+    VOX_LOCK_START     /* start-up, or USB went away: wait for quiet, or VOX off */
 };
 
 struct vox_in {
@@ -62,12 +66,14 @@ struct vox_in {
 enum vox_act { VOX_NONE = 0, VOX_KEY, VOX_UNKEY };
 
 void vox_init(struct vox *v);
-/* After vox_init, at start-up only: locked until the audio has been quiet. */
+/* After vox_init, at start-up: locked until the audio has been quiet. */
 void vox_start_lock(struct vox *v);
+/* After vox_init, at a start-up after a reset in TX: locked until VOX is turned off. */
+void vox_off_lock(struct vox *v);
 uint8_t vox_peak_level(const int16_t *s, unsigned n);
 uint8_t vox_level(const struct vox *v);
-/* Not 0 while locked: after a failed or ended key-up until VOX is turned off,
- * or since start-up until the audio has been quiet. */
+/* Not 0 while locked (enum vox_lock): after a failed or ended key-up until VOX is
+ * turned off, or since start-up or USB's return until the audio has been quiet. */
 uint8_t vox_locked(const struct vox *v);
 /* packets: USB audio packets since the last tick, each taken at level. */
 enum vox_act vox_tick(struct vox *v, const struct vox_in *in, unsigned packets, uint8_t level);
