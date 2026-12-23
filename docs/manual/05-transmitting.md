@@ -101,27 +101,27 @@ A key-up that is refused says why, with a TX mark on the main screen. A refused 
 
 With VOX on (Settings › Transmit) and TX audio from USB, any sound from the computer over the VOX level keys the radio, notification sounds too. The radio unkeys about half a second after the sound stops. VOX is off by default. In earlier test builds it didn't work: in receive the radio never saw the computer's sound. It does now, tested on a computer, not yet on a radio. <!-- TX -->
 
-If your program keys the radio itself, by CAT or the RTS line, keep VOX off. With both on, which of the two starts a transmission depends on the program. If VOX did, the program's TX-off locks VOX. <!-- TX -->
+If your program keys the radio itself, by CAT or the RTS line, keep VOX off. With both on, the program's first TX-off locks VOX. <!-- TX -->
 
 What to expect: <!-- TX -->
 
-- A sound has to last 60 ms to key, so a click doesn't. That much of the start of each send isn't transmitted, and neither is what plays while the radio switches to transmit. <!-- TX -->
-- When the radio starts, and when USB comes back, VOX waits until the sound has been quiet for 3 seconds in a row. A send begun during that wait isn't transmitted, and the screen says once "VOX waits for 3 s of quiet". A program that pauses for 3 seconds and then plays again does key the radio. <!-- TX -->
-- When any other transmission ends (the mic, CAT, an app, TUNE), VOX waits until the sound has been quiet for half a second. So a stop command stops the transmission even if the computer plays on. The screen says nothing about this wait. <!-- TX -->
-- When a VOX key-up is refused, or its transmission is ended by a protection, the TX timer or a stop command, VOX is locked and quiet doesn't open it. The screen says once "VOX locked": turn VOX off, then on. With TX lock on, or on a frequency your settings don't let you transmit on, it says "TX is off: VOX locked". Fix that first. <!-- TX -->
+- It takes about 60 ms of sound within 150 ms to key, so a single click doesn't. A steady send loses that much at its start, and what plays while the radio switches to transmit. Some notification sounds last long enough to key. <!-- TX -->
+- When the radio starts, when USB comes back, when the mic, the front panel or TUNE ends a transmission, and when you change to a mode or TX audio source that sends the computer's sound, VOX waits until the sound has been quiet for 3 seconds in a row. Quiet just before counts too. A send begun during that wait isn't transmitted, and the screen says once "VOX waits for 3 s of quiet". A program that pauses for 3 seconds and then plays again does key the radio. <!-- TX -->
+- When a program ends a transmission by CAT, or the app ends one it started, VOX is locked, whatever the computer plays after it. The screen says once "VOX locked": turn VOX off, then on. <!-- TX -->
+- When a VOX key-up is refused, or its transmission is ended by a protection, the TX timer or a stop command, VOX is locked the same way, and quiet doesn't open it. With TX lock on, or on a frequency your settings don't let you transmit on, it says "TX is off: VOX locked". Fix that first. <!-- TX -->
 - A restart that cut any transmission short, whatever keyed it, locks VOX the same way, and further restarts keep the lock. The lock is gone if the radio's memory loses its power or after a firmware update by the serial port. Then only the 3 seconds of quiet hold VOX. <!-- TX -->
-- With the TX timer off, VOX ends its own transmission after 3 minutes of sound without a break, and waits for half a second of quiet. The screen says "VOX stopped after 3 min". A single send longer than that is cut. <!-- TX -->
-- In CW, RTTY and PSK the radio doesn't send the computer's sound, so VOX doesn't key there (RTTY with the USB IQ source is the exception). <!-- TX -->
+- With the TX timer off, VOX stops after 3 minutes of sending, and waits for 3 seconds of quiet. A gap of 1.5 seconds or more starts the 3 minutes again; shorter ones count as sending. The screen says "VOX stopped after 3 min". A single send longer than that is cut. <!-- TX -->
+- In CW, RTTY and PSK the radio doesn't send the computer's sound, so VOX doesn't key there (RTTY with the USB IQ source is the exception). When there is sound that would have keyed, the screen says once "No VOX in CW, RTTY or PSK". <!-- TX -->
 
 ### Set the VOX level
 
 Do this once for each computer, and again when you change the program or its sound output. TX lock keeps the radio from transmitting while you try. <!-- TX -->
 
-1. Turn TX lock on and pick the mode you will send in. Set TX audio to USB, VOX level to 10 and VOX on, with the computer silent for 3 seconds. <!-- TX -->
+1. Stop all sound on the computer and turn TX lock on. Pick the mode you will send in (not CW, RTTY or PSK). Set TX audio to USB and VOX level to 10, wait 3 seconds, then turn VOX on. <!-- TX -->
 2. Play your program's transmit sound. If VOX hears it, the screen says "TX is off: VOX locked". If it says nothing, raise the program's own output level or lower the VOX level. <!-- TX -->
 3. Turn VOX off, then on. Do that after each try that locked it. <!-- TX -->
 4. Play the sounds that must not key the radio, such as a notification. If one locks VOX, turn it off in the computer's settings, send it to another sound device, or raise the VOX level and repeat step 2. <!-- TX -->
-5. Turn VOX off, then on, and TX lock off. <!-- TX -->
+5. Stop all sound on the computer. Then turn VOX off, TX lock off, and VOX on. With the sound still playing, VOX on would key the radio at once. <!-- TX -->
 
 The level is the sound's peak as a share of full scale: at 10, a peak over 10 % keys. At 100 nothing does. <!-- TX -->
 
