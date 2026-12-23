@@ -109,7 +109,7 @@ static size_t stream(size_t at, unsigned tag, const uint8_t *blk, unsigned nerr,
 }
 
 struct got { const uint8_t *want; size_t wlen; int n, good, wrong; };
-static void on_frame(void *ctx, const uint8_t *p, size_t n)
+static void on_frame(void *ctx, const uint8_t *p, size_t n, unsigned flags)
 {
     struct got *g = ctx;
     g->n++;
