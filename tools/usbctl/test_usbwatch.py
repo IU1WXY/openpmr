@@ -527,6 +527,15 @@ def test_a_peak_alone_is_no_comparison(go):
     assert r.keyups == 1 and not proofs() and "no file for --usb-alone: no pass compared" in out, out
 
 
+def test_live_watts_with_no_peak_in_the_record_are_no_comparison(go):
+    """The key-up's record says no SWR was worked out, whatever the live watts read."""
+    r, words = go.radio, go.radio.words
+    r.swr, r.fwd = 1.0, 0.1
+    r.words = lambda src="usb": [10 if i == 4 else x for i, x in enumerate(words(src))]
+    code, out = go("both")
+    assert code == 0 and r.keyups == 1 and not proofs() and "no file for --usb-alone: SWR not measured" in out, out
+
+
 ENDS = {"a trip": lambda r: r.events.append(ev(1.5, reason=2)), "low supply": lambda r: r.events.append(ev(1.0, mv=11400)),
         "the watches apart": lambda r: r.events.append(ev(1.0, usb_mv=12500)),
         "the record differs": lambda r: r.events.append(ev(1.0, usb_swr=1.3)), "refused": lambda r: setattr(r, "key", lambda src: False),
