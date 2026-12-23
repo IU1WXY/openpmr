@@ -97,6 +97,14 @@ A key-up that is refused says why, with a TX mark on the main screen. A refused 
 
 <!-- source: README.md, docs/public/release-notes-test11.md -->
 
+## CW keying
+
+After you press the key, the radio takes about 0.16 seconds to get its carrier up. That figure is from the waits in the code, not from a measurement. What you key in that time is kept and sent once the carrier is there, so the whole transmission goes out about 0.16 seconds after your hand, with your own spacing. This holds for a straight key and for paddles. When you stop, the radio stays in transmit until your last element has gone out, then for the CW delay you set (CW, TX-to-RX delay). If the radio's tuner has to move a relay first, the transmission is late by that wait as well, up to about a second. <!-- TX -->
+
+When a key-up is refused, or a protection ends it, nothing you keyed is sent later. Press again. <!-- TX -->
+
+The radio makes no sidetone in CW for now. If you listen to yourself on a second receiver, you hear your keying 0.16 seconds late, and paddles are hard to time by that sound. A keyer with its own tone gets around it. All of this came after test.11 and has been tested on a computer, not yet on the radio. <!-- TX -->
+
 ## The tune carrier
 
 Hold `.` to send a carrier for tuning. Any key, PTT or 30 seconds ends it, whatever the TX timer is set to. It refuses while a tune or an SWR sweep runs. <!-- TX -->
