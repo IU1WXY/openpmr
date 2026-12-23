@@ -14,6 +14,7 @@
 #include "radio_management.h"
 #include "cat_driver.h"
 #include "arena.h"
+#include "js8.h"
 #include "fx.h"
 #include "fx_ring.h"
 #include "fx_clock.h"
@@ -59,6 +60,7 @@ static struct { uint8_t run, step, stop; uint16_t wd_min; char text[FX_TEXT_LEN]
 
 /* the mode arena: one region, one owner at a time (firmware/arena) */
 uint8_t pmr171_fx_arena[256u * 1024u] __attribute__((section(".fxarena"), aligned(32)));
+_Static_assert(sizeof pmr171_fx_arena == JS8_ARENA_BYTES, "js8_modem.c checks its size against JS8_ARENA_BYTES");
 static struct arena A;
 static bool a_ok;
 

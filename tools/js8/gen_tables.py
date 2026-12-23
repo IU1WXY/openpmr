@@ -7,6 +7,7 @@ JSC dictionary (jsc_map.cpp). Nothing it writes is committed.
 Usage: gen_tables.py JS8CALL_DIR OUT.c [--keep FILE | --words N]
   --keep   the words the radio keeps, as js8_pick.py --write wrote them (radio_words.txt)
   --words  the first N of JS8Call's list, to measure. With neither, all of it. The grids go by rule every time."""
+import heapq
 import re
 import sys
 
@@ -65,8 +66,15 @@ def grid_index(w):
 
 
 # ---- the words, packed (js8_tables.h) ----
-JSC_STEP = 16   # words to a group; JS8_JSC_STEP in js8_tables.h
+JSC_STEP = 30   # words to a group; JS8_JSC_STEP in js8_tables.h
 JSC_LMAX = 15   # the longest Huffman code
+JSC_SYMS = 28   # symbols to a table: A to Z, the word's end and the escape
+END, ESC = 0, 1
+# which Huffman table a letter is in, by the one before it: letters that are followed by much the same ones share a
+# table (found by joining the 28 tables, the cheapest pair each time). A word's start and what isn't A to Z go with AIOU
+JSC_AFTERS = ('AIOU', 'E', 'N', 'DGSXY', 'BCFHJKLMPQRTVWZ')
+JSC_CTX = len(JSC_AFTERS)
+JSC_AFTER = {chr(c): next((k for k, s in enumerate(JSC_AFTERS) if chr(c) in s), 0) for c in range(256)} | {'': 0}
 
 
 def front(items, step=JSC_STEP):
@@ -84,13 +92,8 @@ def front(items, step=JSC_STEP):
     return parts
 
 
-def huff_widths(parts):
-    import heapq
-    n = {'end': len(parts), 'esc': 1}
-    for _, t in parts:
-        for ch in t:
-            k = ch if 'A' <= ch <= 'Z' else 'esc'
-            n[k] = n.get(k, 0) + 1
+def huff_widths(n):
+    """the length of each symbol's Huffman code, from a dict of counts"""
     h = [(v, i, [k]) for i, (k, v) in enumerate(sorted(n.items()))]
     heapq.heapify(h)
     out = dict.fromkeys(n, 0)
@@ -99,61 +102,103 @@ def huff_widths(parts):
         a, b = heapq.heappop(h), heapq.heappop(h)
         for k in a[2] + b[2]:
             out[k] += 1
-        h = h if not heapq.heappush(h, (a[0] + b[0], tie, a[2] + b[2])) else h
+        heapq.heappush(h, (a[0] + b[0], tie, a[2] + b[2]))
         tie += 1
     return out
 
 
 def canonical(width):
-    """symbol to code, shortest first, and among equals A to Z, then the word's end, then the escape"""
-    order = sorted(width, key=lambda s: (width[s], len(s), s))
+    """symbol to code, shortest first, and among equals the lower symbol"""
     code, out, last = 0, {}, 0
-    for s in order:
+    for s in sorted(width, key=lambda s: (width[s], s)):
         code <<= width[s] - last
         last = width[s]
         out[s] = format(code, '0%db' % last)
         code += 1
-    return order, out
+    return out
+
+
+def coded(items):
+    """(index, word) in byte order as groups of (table, symbol, bits after it): table JSC_CTX for a count of shared
+    letters, else the letter's by the one before it; symbol END, ESC and 8 bits, or the letter"""
+    out = []
+    for k, ((shared, tail), (_, w)) in enumerate(zip(front(items), items)):
+        if k % JSC_STEP == 0:
+            out.append([])
+        else:
+            out[-1].append((JSC_CTX, shared, ''))
+        at = len(w) - len(tail)
+        for ch in tail:
+            t = JSC_AFTER[w[at - 1] if at else '']
+            out[-1].append((t, ord(ch), '') if 'A' <= ch <= 'Z' else (t, ESC, format(ch.encode('latin-1')[0], '08b')))
+            at += 1
+        out[-1].append((JSC_AFTER[w[-1]], END, ''))
+    return out
+
+
+def tables(groups):
+    """each table's code lengths. Two symbols are in every table whatever the words, so no code is empty"""
+    n = [{END: 1, ESC: 1} for _ in range(JSC_CTX)] + [{0: 1, 1: 1}]
+    for g in groups:
+        for t, s, _ in g:
+            n[t][s] = n[t].get(s, 0) + 1
+    width = [huff_widths(x) for x in n]
+    assert max(max(w.values()) for w in width) <= JSC_LMAX, 'a Huffman code over %d bits' % JSC_LMAX
+    return width
+
+
+def by_text(items):
+    return sorted(items, key=lambda x: x[1].encode('latin-1'))
 
 
 def pack(items):
     """the kept (index, word) pairs as js8_msg.c reads them: a dict of the arrays"""
-    items = sorted(items, key=lambda x: x[1].encode('latin-1'))
+    items = by_text(items)
     assert all(a[1] != b[1] for a, b in zip(items, items[1:])), 'a word twice'
-    parts = front(items)
-    order, code = canonical(huff_widths(parts))
-    assert max(map(len, code.values())) <= JSC_LMAX, 'a Huffman code over %d bits' % JSC_LMAX
+    groups = coded(items)
+    code = [canonical(w) for w in tables(groups)]
     blob, ck = bytearray(), []
-    for k in range(0, len(parts), JSC_STEP):
+    for g in groups:
         ck.append(len(blob))
-        bits = ''
-        for shared, tail in parts[k:k + JSC_STEP]:
-            if shared is not None:
-                bits += format(shared, '04b')
-            for ch in tail:
-                bits += code[ch] if 'A' <= ch <= 'Z' else code['esc'] + format(ch.encode('latin-1')[0], '08b')
-            bits += code['end']
+        bits = ''.join(code[t][s] + more for t, s, more in g)
         bits += '0' * (-len(bits) % 8)
         blob += int(bits, 2).to_bytes(len(bits) // 8, 'big')
-    lim, cum = [0] * (JSC_LMAX + 1), [0] * (JSC_LMAX + 1)
-    for n in range(1, JSC_LMAX + 1):
-        lim[n], cum[n] = lim[n - 1], cum[n - 1]
-        for s in order:
-            if len(code[s]) == n:
-                lim[n] = (int(code[s], 2) + 1) << (JSC_LMAX - n)
-                cum[n] += 1
+    lim, cum, sym = [], [], []
+    for c in code:
+        a, m = [0] * (JSC_LMAX + 1), [0] * (JSC_LMAX + 1)
+        for n in range(1, JSC_LMAX + 1):
+            a[n], m[n] = a[n - 1], m[n - 1]
+            for b in c.values():
+                if len(b) == n:
+                    a[n] = (int(b, 2) + 1) << (JSC_LMAX - n)
+                    m[n] += 1
+        lim.append(a)
+        cum.append(m)
+        sym.append(list(c) + [0] * (JSC_SYMS - len(c)))
     hb = max(1, max(i for i, _ in items).bit_length() - 8)
     hi = ''.join(format(i >> 8, '0%db' % hb) for i, _ in items)
     hi += '0' * (-len(hi) % 8)
     seg = [next(k for k, v in enumerate(ck) if v >= s << 16) for s in range(1, (ck[-1] >> 16) + 1)]
     return dict(n=len(items), blob=bytes(blob) + PAD, ck=[v & 0xFFFF for v in ck], seg=seg, lo=bytes(i & 255 for i, _ in items),
-                hi=int(hi, 2).to_bytes(len(hi) // 8, 'big') + PAD, hbits=hb, lim=lim, cum=cum,
-                sym=[{'end': 0, 'esc': 1}.get(s) if len(s) > 1 else ord(s) for s in order], maxlen=max(len(w) for _, w in items))
+                hi=int(hi, 2).to_bytes(len(hi) // 8, 'big') + PAD, hbits=hb, lim=lim, cum=cum, sym=sym, maxlen=max(len(w) for _, w in items))
+
+
+TAB_BYTES = (JSC_CTX + 1) * (3 * (JSC_LMAX + 1) + JSC_SYMS) + 27   # js8_jsc_lim, _cum and _sym, and js8_jsc_ctx
 
 
 def packed_size(p):
     """bytes of flash for the word list: every array in it, not js8_jsc_ok nor the grid fields"""
-    return len(p['blob']) + 2 * len(p['ck']) + 4 * len(p['seg']) + len(p['lo']) + len(p['hi']) + 2 * len(p['lim']) + len(p['cum']) + len(p['sym'])
+    return len(p['blob']) + 2 * len(p['ck']) + 4 * len(p['seg']) + len(p['lo']) + len(p['hi']) + TAB_BYTES
+
+
+def size_of(items):
+    """packed_size of (index, word) pairs, without packing them"""
+    groups = coded(by_text(items))
+    width = tables(groups)
+    blob = sum((sum(width[t][s] + len(more) for t, s, more in g) + 7) // 8 for g in groups)
+    last = blob - (sum(width[t][s] + len(more) for t, s, more in groups[-1]) + 7) // 8
+    ib = max(9, max(i for i, _ in items).bit_length())
+    return blob + 2 * len(groups) + 4 * (last >> 16) + len(items) + (len(items) * (ib - 8) + 7) // 8 + 2 * len(PAD) + TAB_BYTES
 
 
 def read_keep(path):
@@ -240,14 +285,14 @@ def main():
     def arr(name, ctype, v, extra=''):
         v = list(v)
         o.append('JS8_BANK2 const %s %s[%s] = {' % (ctype, name, extra) + ',\n'.join(','.join(map(str, v[k:k + 40])) for k in range(0, len(v), 40)) + '};')
-    o.append('_Static_assert(JS8_JSC_STEP == %d && JS8_JSC_LMAX == %d, "js8_tables.h differs from gen_tables.py");' % (JSC_STEP, JSC_LMAX))
+    o.append('_Static_assert(JS8_JSC_STEP == %d && JS8_JSC_LMAX == %d && JS8_JSC_CTX == %d && JS8_JSC_SYMS == %d, "js8_tables.h differs from gen_tables.py");' % (JSC_STEP, JSC_LMAX, JSC_CTX, JSC_SYMS))
     o.append('_Static_assert(JS8_JSC_WMAX >= %d, "js8_jsc_blob: a word longer than JS8_JSC_WMAX");' % p['maxlen'])
     arr('js8_jsc_blob', 'uint8_t', p['blob'])
     arr('js8_jsc_ck', 'uint16_t', p['ck'])
     arr('js8_jsc_seg', 'uint32_t', p['seg'] or [0])
-    arr('js8_jsc_lim', 'uint16_t', p['lim'])
-    arr('js8_jsc_cum', 'uint8_t', p['cum'])
-    arr('js8_jsc_sym', 'uint8_t', p['sym'])
+    for name, ctype in (('lim', 'uint16_t'), ('cum', 'uint8_t'), ('sym', 'uint8_t')):
+        o.append('JS8_BANK2 const %s js8_jsc_%s[%d][%d] = {%s};' % (ctype, name, JSC_CTX + 1, len(p[name][0]), ',\n'.join('{' + ','.join(map(str, v)) + '}' for v in p[name])))
+    arr('js8_jsc_ctx', 'uint8_t', [JSC_AFTER[chr(65 + k)] for k in range(26)] + [JSC_AFTER['']])
     arr('js8_jsc_lo', 'uint8_t', p['lo'])
     arr('js8_jsc_hi', 'uint8_t', p['hi'])
     for name, v in (('nseg', len(p['seg'])), ('hbits', p['hbits']), ('n', p['n']), ('maxlen', p['maxlen'])):

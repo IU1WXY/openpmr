@@ -191,9 +191,10 @@
   // answered by JS8_TX. Needs control; the radio's TX check decides each key-up.
   function send(s, action, hz, text) {
     if (!(action >= Js8Send.MSG && action <= Js8Send.CQ)) return Promise.reject(new Error('No JS8 send action ' + action + '.'));
-    text = action === Js8Send.MSG ? String(text || '').trim().replace(/\s+/g, ' ').toUpperCase() : '';
+    text = action === Js8Send.MSG ? String(text || '').normalize('NFC').trim().replace(/\s+/g, ' ').toUpperCase() : '';
     if (action === Js8Send.MSG && !text) return Promise.reject(new Error('No message to send.'));
-    if (text.length > O.JS8_TEXT_MAX) return Promise.reject(new Error('A message is ' + O.JS8_TEXT_MAX + ' characters at most.'));
+    if (new TextEncoder().encode(text).length > O.JS8_TEXT_MAX)   // the link's bytes, UTF-8
+      return Promise.reject(new Error('A message is ' + O.JS8_TEXT_MAX + ' characters at most, and an accented letter counts as two.'));
     const v = Math.round(+hz);
     if (!(v >= HZ_MIN && v <= HZ_MAX)) return Promise.reject(new Error('The audio offset is ' + HZ_MIN + ' to ' + HZ_MAX + ' Hz.'));
     return s.request(T.JS8_SEND, { action, value: v, text }, [T.JS8_TX]);

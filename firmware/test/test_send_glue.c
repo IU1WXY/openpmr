@@ -425,6 +425,12 @@ static void test_js8(void)
     pass(10);
     CHECK(ts.txrx_mode == TRX_MODE_RX && offs == o0 + 1 && !Pmr171Js8_Keyed() && RUN.stop == JS8R_S_LINK,
           "a JS8 stop unkeys at once: mode %d offs %d stop %d", ts.txrx_mode, offs - o0, RUN.stop);
+    pass(50);                                       /* receiving again: the slot TX was in, from its samples */
+    static const float quiet[120];
+    for (int k = 0; k < 10; k++) { Pmr171Ft8_AudioTap(quiet, 120, 12000u); pass(10); }
+    CHECK(pmr171_js8diag.magic == PMR171_JS8DIAG_MAGIC && pmr171_js8diag.sub == 0 && pmr171_js8diag.cut >= 1 &&
+              pmr171_js8diag.slots - pmr171_js8diag.decoded - pmr171_js8diag.lost <= 2,
+          "JS8's slots for diag: %u, decoded %u, lost %u, cut %u", pmr171_js8diag.slots, pmr171_js8diag.decoded, pmr171_js8diag.lost, pmr171_js8diag.cut);
     r0 = requests;
     pass(31000);
     CHECK(requests == r0, "nothing keys after a JS8 stop");
@@ -659,8 +665,10 @@ static void test_js8_replace(void)
     toolong[sizeof toolong - 1] = 0;
     js8_on_air();
     r0 = requests;
-    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, toolong) == 0, "a text that won't build, over the one on the air");
+    const uint32_t op_was0 = op_ms;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, toolong) == 0 && js8_send(0, OPROTO_JS8_MSG, 1500, toolong) == 0, "a text that won't build, over the one on the air, twice");
     pass(31000);
+    CHECK(op_ms == op_was0, "it leaves the automatic replies' watchdog as it was (review-356-2 L4)");
     CHECK(requests == r0 && keyed_builds == 0 && ts.txrx_mode == TRX_MODE_RX && RUN.run == JS8R_IDLE && RUN.stop == JS8R_S_REFUSED,
           "refused, nothing keyed: %d, stop %d", requests - r0, RUN.stop);
 
@@ -673,6 +681,7 @@ static void test_js8_replace(void)
     ts.txrx_mode = TRX_MODE_RX;
     pass(30);
     CHECK(builds == 1 && keyed_builds == 0 && RUN.n == n, "built once it ends: %d, keyed %d", builds, keyed_builds);
+    CHECK(now_ms - op_ms == 530u, "and the watchdog runs from the send: %u ms", (unsigned)(now_ms - op_ms));
     CHECK(js8_send(0, OPROTO_JS8_STOP, 0, "") == 0, "stopped");
     pass(10);
 
@@ -744,7 +753,16 @@ static void test_js8_accents_heard(void)
     memset(q[0].text, 0xC9, JS8_TEXT_LEN - 1);
     qn = 1;
     push_msg();
-    CHECK(strlen(got_msg) == 158 && !memcmp(got_msg + 156, "\u00C9", 2), "159 accents: cut to %u bytes of whole characters", (unsigned)strlen(got_msg));
+    CHECK(strlen(got_msg) == 159 && !memcmp(got_msg + 154, "\u00C9...", 5), "159 accents: cut to whole characters, and says so: %u bytes", (unsigned)strlen(got_msg));
+    memset(q[0].text, 'A', JS8_TEXT_LEN - 1);
+    q[0].text[JS8_TEXT_LEN - 2] = '\xC9';       /* 160 bytes: the cut falls in ASCII */
+    qn = 1;
+    push_msg();
+    CHECK(strlen(got_msg) == 159 && !strcmp(got_msg + 155, "A..."), "a character over: '%s'", got_msg);
+    q[0].text[JS8_TEXT_LEN - 2] = 'A';
+    qn = 1;
+    push_msg();
+    CHECK(strlen(got_msg) == 159 && !strchr(got_msg, '.'), "159 that fit are whole");
 
     memset(&st.inbox[0], 0, sizeof st.inbox[0]);
     strcpy(st.inbox[0].from, "K1ABC");

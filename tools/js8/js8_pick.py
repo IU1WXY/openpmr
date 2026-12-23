@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import gen_tables  # noqa: E402
 import js8_words  # noqa: E402
-from gen_tables import G0, G1, GHOLE, GRID, grid_index, grid_word, huff_widths  # noqa: E402, F401
+from gen_tables import G0, G1, GHOLE, GRID, grid_index, grid_word  # noqa: E402, F401
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
 JS8 = ROOT + '/firmware/third_party/js8call'
@@ -160,31 +160,18 @@ def size_prefix(kept):
 def size_sorted(items, step=16, huff=False):
     """words in byte order, step to a group; all but a group's first drop the letters shared with the word before (a
     4-bit count). Beside each word its own index in the full list, so any set of words can be kept and there's no index
-    map: a received index is found by reading that array through. items: (index, word)"""
-    items = sorted(items, key=lambda x: x[1].encode('latin-1'))
-    parts = []
-    for k, (_, w) in enumerate(items):
-        n = 0
-        if k % step:
-            p = items[k - 1][1]
-            while n < min(15, len(p), len(w)) and p[n] == w[n]:
-                n += 1
-        parts.append((k % step != 0, w[n:]))
-    width = {}
+    map: a received index is found by reading that array through. huff: as the radio has it, gen_tables.pack().
+    items: (index, word)"""
     if huff:
-        width = huff_widths(parts)
+        return gen_tables.size_of(items)
+    items = gen_tables.by_text(items)
+    parts = gen_tables.front(items, step)
     pos = groups = 0
     for k in range(0, len(parts), step):
-        bits = 0
-        for shared, t in parts[k:k + step]:
-            bits += 4 * shared
-            for ch in t:
-                bits += width[ch] if ch in width else (width['esc'] + 8 if huff else code_bits(ch))
-            bits += width['end'] if huff else 5
-        pos += (bits + 7) // 8
+        pos += (sum(4 * (shared is not None) + sum(map(code_bits, t)) + 5 for shared, t in parts[k:k + step]) + 7) // 8
         groups += 1
     ib = max(i for i, _ in items).bit_length()
-    return pos + 3 + 2 * groups + 4 * (pos >> 16) + (len(items) * ib + 7) // 8 + 3 + (76 if huff else 0)
+    return pos + 3 + 2 * groups + 4 * (pos >> 16) + (len(items) * ib + 7) // 8 + 3
 
 
 HEAD = """# The words of JS8Call's list the radio keeps, by their index there: each number is the step from the one before, the
@@ -213,7 +200,7 @@ def size_mapped(kept):
 CALLS = ['K', 'N', 'W', 'KB', 'KC', 'KD', 'KE', 'KF', 'KG', 'KI', 'KJ', 'KK', 'KM', 'KN', 'KO', 'AA', 'AB', 'AC', 'AD', 'AE', 'AF', 'AI',
          'VE', 'VA', 'G', 'M', 'DL', 'F', 'I', 'EA', 'SP', 'OK', 'PA', 'ON', 'JA', 'VK', 'ZL', 'PY', 'LU']
 # our words, callsigns, JS8Call's own order (1 / (place + 50)), which fills what is left
-MIX = (0.86, 0.04, 0.10)
+MIX = (0.68, 0.25, 0.07)
 COUNTED = 0.5                  # of our words' share, what a file of counts takes
 
 
@@ -311,10 +298,14 @@ def own_words(have, path=OWN):
     return out
 
 
+US_X = 0.55                    # the share of callsigns that aren't the US's, which gives none with X after the digit
+
+
 def call_words():
+    """a callsign for every three letters after the digit; nobody gives a Q code's"""
     az = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
-    suf = [a + b + c for a in az for b in az for c in az]
-    return [(CALLS[k % len(CALLS)] + str(k * 7 % 10) + s, 1.0) for k, s in enumerate(suf)]
+    return [(CALLS[k % len(CALLS)] + str(k * 7 % 10) + s, US_X if s[0] == 'X' else 1.0) for k, s in enumerate(a + b + c for a in az for b in az for c in az)
+            if s[0] != 'Q' and s != 'SOS']
 
 
 def read_pairs(path):
@@ -388,11 +379,11 @@ def always(words):
 
 
 def ranked(words, weight):
-    """indices, best first: weight for each bit it takes"""
+    """indices, best first: weight for each bit it takes, 18 of index and about 5 and 1.5 a letter packed"""
     al = always(words)
     s = set(al)
     rest = [i for i in weight if i not in s and grid_word(i) is None]
-    rest.sort(key=lambda i: (-weight[i] / (18 + 5 * len(words[i])), i))
+    rest.sort(key=lambda i: (-weight[i] / (23 + 1.5 * len(words[i])), i))
     return al + rest
 
 

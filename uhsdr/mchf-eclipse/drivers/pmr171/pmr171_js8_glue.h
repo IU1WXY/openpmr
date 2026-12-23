@@ -9,6 +9,11 @@
 struct arena;
 struct js8_rx;
 struct js8_station;
+/* read by SWD (tools/swd/run.py diag): the open submode's slots since it was opened, kept after it closes; every slot
+ * that gave no list is in lost, whatever the cause (js8.h's js8_stats) */
+#define PMR171_JS8DIAG_MAGIC 0x4A533831u   /* "JS81" */
+typedef struct { uint32_t magic, sub, slots, decoded, lost, late, dropped, cut, shorted, missed, hurried, slice_max; } pmr171_js8diag_t;
+extern volatile pmr171_js8diag_t pmr171_js8diag;
 #define JS8_MODE_FIRST 3u   /* pmr171_ft8_mode 3-6: JS8 Normal, Fast, Turbo, Slow */
 bool Pmr171Js8_Open(struct arena *a, uint8_t mode, uint32_t rate);   /* rate: the tap's, a whole multiple of 12 kHz */
 void Pmr171Js8_Close(void);

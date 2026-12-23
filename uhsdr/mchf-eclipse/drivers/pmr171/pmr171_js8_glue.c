@@ -61,12 +61,17 @@ static bool list_pending;
 static struct js8_msg q[JS8_QMSG];
 static int qn;
 static uint32_t q_lost;
+volatile pmr171_js8diag_t pmr171_js8diag __attribute__((used)) = { .magic = PMR171_JS8DIAG_MAGIC };
 #ifndef PMR171_RX_ONLY
 static struct js8_run RUN;
 static int run_port = -1, auto_port = -1;   /* the link that started the message; the one that set the automatic replies */
 static uint8_t auto_bits;                   /* JS8_SEND action 4: held until the radio restarts */
 static uint16_t last_hz = 1500u;            /* the last action 1-3's Hz: an automatic reply's */
 static uint32_t op_ms;                      /* the operator's last JS8_SEND: the watchdog of an automatic reply */
+#ifndef PMR171_RX_ONLY
+static uint32_t op_before;                  /* what it was before a send taken while keyed, whose text isn't built yet */
+static bool op_unbuilt;
+#endif
 static struct js8_tx tx;
 static volatile uint8_t tx_audio;           /* 0 off, 1 keyed for a send: silence, 2 the samples */
 static volatile uint8_t tx_done;            /* the frame's samples are all out */
@@ -141,12 +146,17 @@ static uint16_t slot_of_day(int64_t s)
     return (uint16_t)(s < 0 ? s + per_day : s);
 }
 
-/* a text of JS8's (Latin-1) for a link or the screen (UTF-8), the last character that doesn't fit left out; good until
- * the next call: the main loop only */
+/* a text of JS8's (Latin-1) for a link or the screen (UTF-8), one that doesn't fit cut after a whole character and
+ * ended in "..."; good until the next call: the main loop only */
 static const char *utf8(const char *s)
 {
     static char b[OPROTO_JS8_TEXT_MAX + 1u];
-    (void)js8_to_utf8(s, b, sizeof b);
+    size_t n = js8_to_utf8(s, b, sizeof b), want = 0;
+    for (const char *p = s; *p; p++) want += (uint8_t)*p < 0x80u ? 1u : 2u;
+    if (want > n) {
+        while (n > OPROTO_JS8_TEXT_MAX - 3u || ((uint8_t)b[n] & 0xC0u) == 0x80u) n--;
+        memcpy(b + n, "...", 4);
+    }
     return b;
 }
 
@@ -195,10 +205,28 @@ static void push_msg(void)
     memmove(q, q + 1, (size_t)qn * sizeof q[0]);
 }
 
+static void diag_tick(void)
+{
+    struct js8_stats s;
+    js8_stats(J, &s);
+    pmr171_js8diag.sub = sub;
+    pmr171_js8diag.slots = s.slots + s.missed_slots;
+    pmr171_js8diag.decoded = s.decoded_slots;
+    pmr171_js8diag.lost = s.lost_slots;
+    pmr171_js8diag.late = s.late_slots;
+    pmr171_js8diag.dropped = s.dropped_slots;
+    pmr171_js8diag.cut = s.cut_slots;
+    pmr171_js8diag.shorted = s.short_slots;
+    pmr171_js8diag.missed = s.missed_slots;
+    pmr171_js8diag.hurried = s.hurried_slots;
+    pmr171_js8diag.slice_max = slice_max;
+}
+
 void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
 {
     if (!J) return;
     js8_set_offset(J, off + drift);
+    diag_tick();
     t_now = (int64_t)now + off + drift;
     if (tx) js8_cut(J, (int64_t)now);              /* TX in a slot: it is dropped, not decoded short */
     if (list_pending) push_list();                  /* one push a pass: the list, then the messages */
@@ -359,7 +387,7 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
             ar_off = 0; ar_prev = RUN.run;
         }
         st.set.autoreply = auto_bits;
-        op_ms = now;
+        op_ms = op_before = now;
         return 0;
     }
     if (action > OPROTO_JS8_CQ) return OPE_BAD_VALUE;
@@ -369,6 +397,8 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
     if (js8_from_utf8(t, n, text, sizeof text) < 0) return OPE_BAD_VALUE;
     station(call, grid);
     if (js8_run_start(&RUN, sub, action, call, grid, value, text, pmr171_ft8_wd, now, keyed_now()) != JS8R_OK) return OPE_BAD_VALUE;
+    if (!op_unbuilt) op_before = op_ms;
+    op_unbuilt = !RUN.n;
     op_ms = now;
     run_lsb = ts.dmod_mode == DEMOD_LSB;
     run_port = port;
@@ -483,7 +513,12 @@ void Pmr171Js8_SendTick(uint32_t now, int64_t off)
         .link_up = (uint8_t)Pmr171Oproto_InControl(RUN.autoreply ? auto_port : run_port), .other_tx = (o & 2u) != 0u,
     };
     uint32_t lead = 0;
-    switch (js8_run_tick(&RUN, &in, &lead)) {
+    const enum js8r_act act = js8_run_tick(&RUN, &in, &lead);
+    if (op_unbuilt && (RUN.n || RUN.run == JS8R_IDLE)) {   /* a text that didn't build leaves the watchdog, as one refused at once */
+        if (!RUN.n && RUN.stop == JS8R_S_REFUSED) op_ms = op_before;
+        op_unbuilt = false;
+    }
+    switch (act) {
     case JS8R_KEY:
         tx_done = 0;
         tx_audio = 1;                               /* silence, not the PC's audio, while keyed for a send */

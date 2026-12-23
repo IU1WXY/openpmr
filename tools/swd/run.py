@@ -1378,7 +1378,7 @@ def decode_diag(reads, ctx, rec):
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
         % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + bk_lines(w2, nw) + scope_lines(w2, nw) + screen_lines(w1, w2) + \
-        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx) + txlast_lines(reads, ctx)   # an older image: no panel DMA line
+        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx) + js8_lines(reads, ctx) + txlast_lines(reads, ctx)   # an older image: no panel DMA line
 
 
 STORE_SYM, STORE_WORDS = "pmr171_store_state", 4   # misc/v_eprom/uhsdr_flash.c (rx-store; rx-keys' had 2)
@@ -1441,6 +1441,28 @@ def mpu_region_line(r, rbar, rasr):
 LKD_SYM, LKD_WORDS, LKD_MAGIC = "pmr171_linkdiag", 48, 0x4C4B4431   # the fork's pmr171_keys_glue.h (linked-off-3: dial words 43-47)
 LKD_WORDS_OLD = 35                                     # dial-own before linked-off-3: dial words 30-34
 KNOB_SYM, KNOB_WORDS, KNOB_MAGIC = "pmr171_knobdiag", 16, 0x4B4E4232   # the fork's pmr171_keys_glue.h (enc-step, KNB2 from part 2)
+
+JS8D_SYM, JS8D_WORDS, JS8D_MAGIC = "pmr171_js8diag", 12, 0x4A533831   # pmr171_js8_glue.h (fix-370)
+
+
+def js8_lines(reads, ctx):
+    """fix-370: the JS8 slots since the submode was turned on, and every one that gave no list, by its cause."""
+    if ctx.get("js8d") is None:
+        return []
+    w = words_at(reads, ctx["js8d"], JS8D_WORDS, 0)
+    if w is None:
+        return ["js8: the read of %s missing" % JS8D_SYM]
+    if w[0] != JS8D_MAGIC:
+        return ["js8: %s magic 0x%08x, not 0x%08x" % (JS8D_SYM, w[0], JS8D_MAGIC)]
+    sub, slots, decoded, lost, late, dropped, cut, short, missed, hurried, cyc = w[1:12]
+    if not slots:
+        return ["js8: no slot yet"]
+    return ["js8 %s: %d slots, %d decoded, %d lost, %d in hand; longest slice %d cycles"
+            % (("Normal", "Fast", "Turbo", "Slow")[sub] if sub < 4 else "submode %d" % sub, slots, decoded, lost,
+               max(0, slots - decoded - lost), cyc),
+            "js8 lost: %d by TX, %d late (one: it was turned on in that slot), %d dropped, %d short, %d with no sample"
+            ", %d with no reason; %d decodes hurried"
+            % (cut, late, dropped, short, missed, max(0, lost - cut - late - dropped - short - missed), hurried)]
 
 
 def knob_lines(reads, ctx):
@@ -1797,6 +1819,8 @@ PROBLEM_FIELDS = (
     ("band path variant reads failed", r"^band path: .* (\d+) variant reads failed", _n()),
     ("panel DMA fallbacks", r"^panel DMA: runs \d+, fallbacks (\d+),", _n()),
     ("panel DMA timed out", r"^panel DMA: .*timed out (\d+),", _n()),
+    ("js8 slots lost, not by TX", r"^js8 lost: \d+ by TX, (\d+) late .*?, (\d+) dropped, (\d+) short, .* (\d+) with no reason;",
+     lambda m: max(0, int(m.group(1)) - 1) + sum(int(m.group(i)) for i in (2, 3, 4))),
     ("scope FFT frames dropped", r"^scope: (\d+) FFT frames dropped", _n()),
     ("band path FM moves refused", r"^expanders: .*FM moves refused (\d+)", _n()),
     ("band path not the signal's", r"^band path for the signal: (applied \d+ Hz, signal \d+ Hz), .*apart",
@@ -2165,6 +2189,7 @@ def prepare(args, tmp, dry_run):
                 if " bytes in " not in str(ex):
                     raise                                       # neither size: an image before dial-own, no dial line
         ctx["knob"] = diag_symbol(args.elf, KNOB_SYM, KNOB_WORDS, need=False)   # an image before enc-step: none
+        ctx["js8d"] = diag_symbol(args.elf, JS8D_SYM, JS8D_WORDS, need=False)   # an image before fix-370: none
         for n in (TXL_WORDS_SUPPLY, TXL_WORDS_RAW, TXL_WORDS):            # pa-record-2: 22 words; txlast-raw 20; before 15
             try:
                 ctx["txl"], ctx["txl_n"] = diag_symbol(args.elf, TXL_SYM, n, need=False), n   # tx-meter; None before it
@@ -2174,7 +2199,7 @@ def prepare(args, tmp, dry_run):
                     raise
         log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
                                                       (ctx["mpu"], MPU_WORDS), (ctx["lkd"], ctx["lkd_n"]),
-                                                      (ctx["knob"], KNOB_WORDS), (ctx["txl"], ctx["txl_n"]))
+                                                      (ctx["knob"], KNOB_WORDS), (ctx["js8d"], JS8D_WORDS), (ctx["txl"], ctx["txl_n"]))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
     if row == "relay-start":
