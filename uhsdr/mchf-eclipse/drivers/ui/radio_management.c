@@ -2486,6 +2486,14 @@ void RadioManagement_Request_TxOnKeyboard()
     kbd_tx = ts.ptt_req;
 }
 
+// fix-368-5: the keyboard was pulled out, or its port is off: nobody is left to press F2
+bool RadioManagement_KeyboardLetGo()
+{
+    const bool held = kbd_tx;
+    kbd_tx = false;
+    return held;
+}
+
 // fix-368-4: RTTY and PSK: what holds TX now, asked on every pass; when nothing does, the over ends. Lines, senders and the
 // queue as they are, never a flag that says who keyed: a request, a timer or a tap left behind holds nothing.
 // The closing tone after that is HandlePttOnOff's over_end. With interrupts off

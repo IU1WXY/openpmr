@@ -8377,6 +8377,12 @@ static void UiDriver_HandleUSB_Keyboard()
             memcpy( keys_buffer, k_pinfo->keys, sizeof(k_pinfo->keys));
         }
     }
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+    else if (RadioManagement_KeyboardLetGo())
+    {
+        RadioManagement_Request_TxOff();   // as KEY_F2
+    }
+#endif
 #endif // USE_USBKEYBOARD
 }
 
