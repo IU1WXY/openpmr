@@ -2561,12 +2561,6 @@ void RadioManagement_HandlePttOnOff()
 
             // if we have a ptt request, all stop requests are cancelled
             ts.tx_stop_req = false;
-#ifdef PMR171_BOARD
-            if (ts.txrx_mode == TRX_MODE_TX && ts.dmod_mode == DEMOD_CW && (keyup_by == TXSW_BY_PADDLE || keyup_by == TXSW_BY_LINE))
-            {
-                CwGen_KeyUpBreak(); // review-366 H1: a key let go before TX came up still ends it
-            }
-#endif
             // the ptt request has been processed, unless the tuner holds it (fix-104-1)
             if (held == false)
             {

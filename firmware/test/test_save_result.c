@@ -331,7 +331,7 @@ static void case_no_room(void)
     uint16_t v;
     for (uint16_t id = 500; id < 994u; id++) CHECK(Flash_ReadVariable(id, &v) == 0 && v == (id < 700u ? id : model[id]));
 }
-/* never quiet: a key every 20 s, or a menu open: 10 minutes, then the next moment that is merely safe */
+/* never quiet: a key every 20 s, or a menu open: told once after 10 minutes, and after a day the next moment that is merely safe */
 static void case_never_quiet(void)
 {
     for (int menu = 0; menu < 2; menu++)
@@ -384,7 +384,7 @@ static void case_last_slots(void)
     region = 5; sr_run(12000); region = 4; sr_run(3600000);
     CHECK(sr_writes == 1 && erases_all() == e0 && turn_notes == 0 && notes == 0);
 }
-/* a key-up asked in the middle: still asked when the save returns, but for a mic PTT already let go */
+/* a key-up asked in the middle: dropped when the save returns, with the lines, the keyer, CAT and the panel's keys */
 static void case_ptt_in_turn(void)
 {
     CHECK(sr_page_end(5));
@@ -519,10 +519,12 @@ static void truck_year(bool start_turn)
                 sr_run(12000);
             }
             sr_run(33000);
-            uint16_t v = 0;
+            uint16_t v = 0, hi = 0, lo = 0;
             const bool up = Flash_Init() == HAL_OK;
             if (start_turn && Pmr171Flash_StartFull()) turned += Pmr171Flash_StartTurn() == 1;
-            if (!up || Flash_ReadVariable(101, &v) != 0 || v != s_u16) lost++;
+            if (!up || Flash_ReadVariable(101, &v) != 0 || v != s_u16
+                || Flash_ReadVariable(EEPROM_BAND0_FREQ_HIGH_A + 1, &hi) != 0 || Flash_ReadVariable(EEPROM_BAND0_FREQ_LOW_A + 1, &lo) != 0
+                || (((uint32_t)hi << 16) | lo) != df.tune_new) lost++;   /* the dial too (review-366-3 L3) */
         }
     const long e = erases_all() - e0;
     printf("    a truck's year: %u values written, %ld erases, %u starts with a change lost\n", sr_writes - w0, e, lost);
@@ -649,10 +651,10 @@ static const struct { const char *name; void (*fn)(void); } sr_cases[] =
     { "a failing store: tries 60 s apart, told once, then one a day until it works", case_retry },
     { "a value set back after a save that half landed is saved", case_set_back },
     { "page-roll: no room: the page turned over 30 s after the last key, one erase", case_no_room },
-    { "page-roll: never quiet: after 10 minutes at the next safe moment, never keyed or in a tune", case_never_quiet },
+    { "page-roll: never quiet: told once after 10 minutes, turned over after a day at the next safe moment, never keyed or in a tune", case_never_quiet },
     { "page-roll: TX or a change starts the 30 s again", case_quiet_restarts },
     { "page-roll: changes that fit the last slots need no erase; set back, nothing to do", case_last_slots },
-    { "page-roll: a PTT pressed in the turn-over is still asked after it", case_ptt_in_turn },
+    { "page-roll: a PTT pressed in the turn-over is dropped with every key, and a new press is taken", case_ptt_in_turn },
     { "page-roll: the supply cut in the autosave's turn-over", case_cut_in_turn },
     { "page-roll: a store that fails at the turn-over keeps the limit", case_turn_fails },
     { "review-362: told on a dark screen: lit, and told again at the next key", case_told_in_the_dark },

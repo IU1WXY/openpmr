@@ -90,7 +90,6 @@ static bool RadioManagement_IsTxDisabled(void) { return RadioManagement_TxStale(
 void CwGen_DahIRQ(void);
 void CwGen_DitIRQ(void);
 void CwGen_DropKeys(void);
-void CwGen_KeyUpBreak(void);
 void Pmr171Keys_Drop(void);
 void Pmr171PttPin_Drop(void);
 void Pmr171PttPin_Look(void);
@@ -127,23 +126,6 @@ static uint32_t km_enc_count, km_dial_t0;
 /* the audio interrupt, 1500 blocks a second: as audio_driver.c calls CwGen_Process */
 static unsigned carrier, elements;
 static bool was_on;
-static unsigned switch_ms = 4;     /* the TX switch's own time: 160 for the PMR-171's key-up (txcarrier.h) */
-static uint32_t el_t0, el_down, el_gap;   /* a hand on a straight key: elements from el_t0 while el_down is set */
-static void line(int l, bool on);
-static uint32_t script_e[20];             /* or a text: down at the even ones, up at the odd ones */
-static int script_n;
-static void hand(void)
-{
-    if (script_n) {
-        int i = 0;
-        while (i < script_n && (int32_t)(now_ms - script_e[i]) >= 0) i++;
-        if (((i & 1) != 0) != wire[1]) line(1, (i & 1) != 0);
-        return;
-    }
-    if (el_down == 0u) return;
-    const bool on = (now_ms - el_t0) % (el_down + el_gap) < el_down;
-    if (on != wire[1]) line(1, on);
-}
 static void audio(unsigned ms)
 {
     float32_t i[1], q[1];
@@ -164,9 +146,9 @@ static void RadioManagement_SwitchTxRx(uint8_t mode, bool tune_mode)
 {
     (void)tune_mode;
     if (mode == TRX_MODE_TX) { keyups++; keyup_by = tx_by; tx_by = TXSW_BY_OTHER; }
-    for (unsigned t = 4; mode == TRX_MODE_TX && t < switch_ms; t += 2u) { now_ms += 2u; hand(); audio(2); }   /* the switch takes time; the audio interrupt runs on */
     ts.txrx_mode = mode;
-    for (unsigned t = 0; t < 4u; t += 2u) { now_ms += 2u; hand(); audio(2); }
+    now_ms += 4u;
+    audio(4);
 }
 static void line(int l, bool on)   /* a falling edge interrupts, a rising one doesn't */
 {
@@ -184,7 +166,6 @@ static void wait_ms(uint32_t ms, bool passes)
 {
     for (uint32_t t = 0; t < ms; t += 2u) {
         now_ms += 2u;
-        hand();
         audio(2);
         if (passes && t % 10u == 0) RadioManagement_HandlePttOnOff();
     }
@@ -234,97 +215,6 @@ static void lines_in_stop(void)
         wait_ms(1000, true);
         CHECK(keyups == 1 && ts.txrx_mode == TRX_MODE_RX);
         CHECK(k == 4 || elements == 1);
-    }
-}
-
-static void tap_short(void)   /* H1, with no stop at all: a tap over before TX is up; TX ends by itself */
-{
-    static const char *const kn[] = { "short tap, iambic B", "short tap, iambic A", "short tap, straight", "short tap, ultimatic" };
-    for (int k = 0; k < 4; k++) {
-        what = kn[k];
-        ready(DEMOD_CW, (uint8_t)k);
-        line(1, true);
-        line(1, false);                                    /* no audio block and no pass saw it down */
-        wait_ms(20, true);
-        CHECK(keyups == 1);
-        wait_ms(1000, true);
-        CHECK(ts.txrx_mode == TRX_MODE_RX);
-    }
-}
-
-/* review-366-2 M3: a straight key at CW delay 0 with the radio's own key-up time: an element shorter than it is lost,
- * as before, but the one after it is heard, if it comes within the delay (160 ms at the least) of TX coming up; so three of
- * six, not none. fix-366-3: later ones are lost each time, as TX no longer waits 1.1 s for them. The last ends by itself. */
-static void straight_short(void)
-{
-    static const uint16_t el[][2] = { { 120, 120 }, { 60, 60 }, { 100, 300 }, { 150, 1050 } };   /* the last: words of one dit, 8 a minute */
-    for (unsigned d = 0; d < 9; d += 8) for (unsigned k = 0; k < 4; k++) {
-        char s[80];
-        snprintf(s, sizeof s, "straight key, delay %u, %u ms down, %u up", d, el[k][0], el[k][1]);
-        what = s;
-        ready(DEMOD_CW, CW_KEYER_MODE_STRAIGHT);
-        ts.cw_rx_delay = (uint8_t)d;
-        switch_ms = 160;
-        el_t0 = now_ms + 2u; el_down = el[k][0]; el_gap = el[k][1];
-        wait_ms(6u * (el_down + el_gap) - el_gap / 2u, true);
-        el_down = 0; line(1, false);
-        CHECK(elements >= (el[k][0] + el[k][1] <= 160u + (d ? 267u : 160u) ? 3u : 0u));
-        wait_ms(2000, true);
-        CHECK(ts.txrx_mode == TRX_MODE_RX);
-        const int n = keyups;
-        wait_ms(3000, true);
-        CHECK(ts.txrx_mode == TRX_MODE_RX && keyups == n);
-        switch_ms = 4;
-    }
-}
-
-/* fix-366-3: how long TX stays up after keying, against master's own code run in this harness (29b681573): the CW delay
- * after the last element heard, to the ms, and as many elements heard. Master never ends a TX whose last element was over
- * before it came up; here that one ends after the CW delay as well, 160 ms (the key-up's own time) at the least. */
-static void tails(void)
-{
-    static const uint8_t wpm[] = { 5, 20, 40 }, dl[] = { 0, 1, 4, 8, 50 };
-    static const struct { const char *n; uint8_t u[12]; int8_t heard[2][3]; } T[] = {   /* dits down, up, down; heard at delay 0 and 8 */
-        { "E", { 1 }, { { 1, 0, 0 }, { 1, 0, 0 } } },
-        { "T", { 3 }, { { 1, 1, 0 }, { 1, 1, 0 } } },
-        { "5", { 1, 1, 1, 1, 1, 1, 1, 1, 1 }, { { 5, 2, 1 }, { 5, 4, 2 } } },
-        { "EEE", { 1, 3, 1, 3, 1 }, { { 3, 1, 1 }, { 3, 2, 1 } } },
-        { "TEST", { 3, 3, 1, 3, 1, 1, 1, 1, 1, 3, 3 }, { { 6, 4, 2 }, { 6, 6, 5 } } },
-    };
-    for (int k = 0; k < 2; k++) for (unsigned d = 0; d < 5; d++) for (unsigned w = 0; w < 3; w++) for (unsigned t = 0; t < (k ? 2u : 5u); t++) {
-        char s[80];
-        snprintf(s, sizeof s, "%s, delay %u, %u wpm, %s", k ? "paddle" : "straight key", dl[d], wpm[w], T[t].n);
-        what = s;
-        const uint32_t dit = 1200u / wpm[w];
-        ready(DEMOD_CW, k ? CW_KEYER_MODE_IAM_B : CW_KEYER_MODE_STRAIGHT);
-        ts.cw_rx_delay = dl[d];
-        ps.dit_time = ps.pause_time = dit * 3u / 2u; ps.dah_time = 3u * ps.dit_time; ps.space_time = 7u * ps.dit_time;
-        switch_ms = 160;
-        if (k) { line(t ? 1 : 2, true); wait_ms(20, true); line(t ? 1 : 2, false); }
-        else {
-            uint32_t a = now_ms + 2u;
-            int n = 0;
-            for (; n < 12 && T[t].u[n]; n++) { script_e[n] = a; a += T[t].u[n] * dit; }
-            script_e[n] = a;
-            script_n = n + 1;
-        }
-        uint32_t last = 0, up = 0, off = 0;
-        for (unsigned ms = 0; ms < 8000u; ms += 2u) {
-            const unsigned c = carrier;
-            wait_ms(2, true);
-            if (carrier != c) last = now_ms;
-            if (ts.txrx_mode == TRX_MODE_TX) { if (!up || now_ms - off > 2u) up = now_ms; off = now_ms; }   /* the last TX */
-        }
-        script_n = 0;
-        switch_ms = 4;
-        const int blocks = ts.cw_rx_delay * 50 + 1;
-        const bool lost = last < up;          /* nothing heard in it */
-        const int want = lost ? (blocks < 240 ? 240 : blocks) * 2 / 3 : blocks * 2 / 3 + (k ? (int)dit : 0);
-        const int got = (int)(off - (lost ? up : last));
-        CHECK(ts.txrx_mode == TRX_MODE_RX && up != 0);
-        if (!(got <= want && got >= want - 3)) { printf("    %s: TX %d ms after, not %d\n", s, got, want); CHECK(!"the tail"); }
-        if (k) CHECK(elements == 1);
-        else if (dl[d] == 0 || dl[d] == 8) CHECK((int)elements == T[t].heard[dl[d] != 0][w]);
     }
 }
 
@@ -527,9 +417,6 @@ int main(void)
     if (row == NULL) { printf("stop keys: no row\n"); return 1; }
     wires();
     lines_in_stop();
-    tap_short();
-    straight_short();
-    tails();
     waits();
     links();
     sender();

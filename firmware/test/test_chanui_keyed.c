@@ -164,8 +164,7 @@ STUB uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor *
 enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_PADDLE };
 enum { TXP_OK, TXP_REFUSED_TX_LOCK };
 enum { TXR_TX_LOCK = 1, TXR_TX_DISABLED };
-static uint8_t tx_by = TXSW_BY_OTHER, keyup_by = TXSW_BY_OTHER;
-static void CwGen_KeyUpBreak(void) {}   /* page-roll: test_stopkeys */
+static uint8_t tx_by = TXSW_BY_OTHER;
 STUB bool RadioManagement_IsTxDisabled(void) { return false; }
 STUB bool Board_PttDahLinePressed(void) { return true; }
 STUB int Pmr171Tuner_KeyWaiting(void) { return 0; }
