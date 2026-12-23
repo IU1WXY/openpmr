@@ -116,6 +116,17 @@ def test_diag_reads_with_no_control():
     assert "HardFault" in text and "page 10: valid" in text and "page 11: erased" in text
 
 
+def test_diag_store_line_after_the_move():
+    r, u, _ = make()
+    d = diag.read(u)
+    d[2].update(pages=4 | 0 << 8 | 13 << 16, slots_used=700, slots_total=4096)
+    line = [x for x in diag.lines(d) if x.startswith("store")][0]
+    assert "sector 13 in use, 700 of 4096 log words used; the old settings pages: sector 10 valid, sector 11 erased" in line
+    d[2]["pages"] = 4 | 0xFF << 16                # the store closed or not opened
+    line = [x for x in diag.lines(d) if x.startswith("store")][0]
+    assert "none in use; sector 10: valid" in line and "slots used" not in line and "log words" not in line
+
+
 def test_diag_words_a_newer_radio_adds_are_kept():
     d = diag.name_words(2, struct.pack("<12I", *range(12)))
     assert d["more"] == [10, 11]

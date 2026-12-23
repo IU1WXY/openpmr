@@ -99,8 +99,8 @@ HB_LOOPING = (6, 0x15)  # the boot test's last stage, the full image's
 # diag only (issue #153): the system exceptions EXCEPTIONS doesn't name; EXCEPTIONS wins
 SYS_EXCEPTIONS = {11: "SVCall", 12: "DebugMonitor", 14: "PendSV", 15: "SysTick"}
 # the boot-fault count at DTCM_REC: magic, n, ~n (pmr171_fault.c count_get: n past 99 is no count;
-# PMR171_FAULTS_CLOSE in pmr171_fault.h: 3 in a row keep the channel store closed)
-BF_MAGIC, BF_MAX, BF_CLOSE = DTCM_VALS[0], 99, 3
+# PMR171_FAULTS_CLOSE in pmr171_fault.h: 2 in a row keep the store closed)
+BF_MAGIC, BF_MAX, BF_CLOSE = DTCM_VALS[0], 99, 2
 
 GPIO_BASE, PORTS = 0x58020000, "ABCDEFGHIJK"
 RCC_AHB4ENR = 0x580244E0
@@ -2867,7 +2867,7 @@ def hb_diag_line(reads, rec):
         s.append("boot faults: not read")
     elif c[0] == BF_MAGIC and c[1] == ~c[2] & 0xFFFFFFFF and c[1] <= BF_MAX:
         s.append("boot faults: %d in a row (count valid%s)"
-                 % (c[1], ", the channel store stays closed" if c[1] >= BF_CLOSE else ""))
+                 % (c[1], ", the store stays closed" if c[1] >= BF_CLOSE else ""))
     else:
         s.append("boot faults: no valid count (magic 0x%08x, n 0x%08x, ~n 0x%08x), the image reads 0"
                  % tuple(c))

@@ -2057,18 +2057,18 @@ def test_diag_heartbeat_fault_and_boot_faults(rig):
     hb(rig, **{"0x20000004": 0x18, "0x20000008": 0, "0x20000010": 0xFA17FA17, "0x20000014": 0x08020ABC,
                "0x20000018": 0x080201F3, "0x2000001c": 0x00000400, "0x20000020": 0x40000000,
                "0x20000028": 3})
-    boot_count(rig, 2)
+    boot_count(rig, 1)
     p = rig.run("diag", elf)
     assert ("heartbeat: stage 0x18 config and channel stores, loops 0, no main loop pass yet; "
             "last fault since power-on: PC 0x08020abc LR 0x080201f3 CFSR 0x00000400 HFSR 0x40000000 "
-            "BFAR 0x00000000, exception 3 HardFault; boot faults: 2 in a row (count valid)" in p.stdout), p.stdout
+            "BFAR 0x00000000, exception 3 HardFault; boot faults: 1 in a row (count valid)" in p.stdout), p.stdout
     prob = [ln for ln in p.stdout.splitlines() if ln.startswith("problems: ")][0]
-    assert "fault since power-on: PC 0x08020abc" in prob and "boot faults 2" in prob, prob
+    assert "fault since power-on: PC 0x08020abc" in prob and "boot faults 1" in prob, prob
     rig.mem["words"]["0x20000028"] = 15        # the stall guard's mark (#238), or SysTick before it
-    boot_count(rig, 3)
+    boot_count(rig, 2)
     p = rig.run("diag", elf)
     assert "exception 15 SysTick" in p.stdout and "15 unknown" not in p.stdout, p.stdout
-    assert "boot faults: 3 in a row (count valid, the channel store stays closed)" in p.stdout, p.stdout
+    assert "boot faults: 2 in a row (count valid, the store stays closed)" in p.stdout, p.stdout
 
 
 @pytest.mark.parametrize("words,why", [

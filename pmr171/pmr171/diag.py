@@ -204,8 +204,16 @@ def lines(d: dict, full: bool = False) -> list:
     st = d.get(2)
     if st and "slots" in st:
         state = [PAGES[x] if x < len(PAGES) else str(x) for x in (st["pages"] & 0xFF, st["pages"] >> 8 & 0xFF)]
-        out.append(f"store    : page 10: {state[0]}, page 11: {state[1]}; {st['slots_used']} of {st['slots_total']} slots used, "
-                   f"{st['last_save'] >> 16} saves, first error 0x{st['error']:08x}")
+        use = st["pages"] >> 16 & 0xFF
+        # the third byte: the page in use, 0 or 1, on a radio with its settings in sectors 10-11; the sector, 12 or 13, since the move
+        if use in (12, 13):
+            what = (f"sector {use} in use, {st['slots_used']} of {st['slots_total']} log words used; "
+                    f"the old settings pages: sector 10 {state[0]}, sector 11 {state[1]}")
+        elif use == 0xFF:
+            what = f"none in use; sector 10: {state[0]}, sector 11: {state[1]}"
+        else:
+            what = f"page 10: {state[0]}, page 11: {state[1]}; {st['slots_used']} of {st['slots_total']} slots used"
+        out.append(f"store    : {what}, {st['last_save'] >> 16} saves, first error 0x{st['error']:08x}")
     for n, sec in d.items():
         out.append(f"section {n}: " + " ".join(f"{name}=0x{v:x}" if isinstance(v, int) else f"{name}={v}" for name, v in sec.items()))
     if full:

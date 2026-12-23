@@ -57,8 +57,8 @@ Neither way touches the bootloader. Keep the stock file and a good stick where y
 | | OpenPMR installed over stock | Stock installed over OpenPMR |
 |---|---|---|
 | Firmware in sectors 1 up to the file's size | replaced | replaced |
-| OpenPMR's settings (flash sectors 10-11) | start from defaults | erased by a stock file of about 1.37 MB (V3.7.7); a 1,134,380-byte one (V3.7.6) leaves them |
-| OpenPMR's channels (sectors 12-13) | the stock's channels copied in once | kept; the stock doesn't read them |
+| OpenPMR's settings, key slots and channels (flash sectors 12-13) | settings start from defaults, the stock's channels copied in once | kept; the stock doesn't read them |
+| The settings of an OpenPMR from before they moved to sectors 12-13 (sectors 10-11) | - | erased by a stock file of about 1.37 MB (V3.7.7); a 1,134,380-byte one (V3.7.6) leaves them |
 | Stock channels, APRS, DMR, network settings (sector 14) | kept, only read | kept |
 | Stock settings and calibration (serial EEPROM) | kept | kept as the stock left them |
 
