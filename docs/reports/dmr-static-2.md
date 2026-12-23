@@ -1,6 +1,6 @@
 # dmr-static-2: the stock's DMR fields, call flow, boot forms, key-up and audio
 
-Brief `docs/briefs/dmr-static-2.md`. Static reading of the stock V3.7.6 app (SWD backup, `tools/stock-ana.sh`, capstone scripts in the job folder) and the maker's CT3258 packet document (field names only). No code, no build, no device. Details: `docs/dmr-design.md`.
+Brief `docs/briefs/dmr-static-2.md`. Static reading of the stock V3.7.2 app (SWD backup, `tools/stock-ana.sh`, capstone scripts in the job folder) and the maker's CT3258 packet document (field names only) (corrected 23 Dec 2026: the backup is V3.7.2). No code, no build, no device. Details: `docs/dmr-design.md`.
 
 ## Found
 - The brief and the code disagree: `0x0807E45C`-`0x0807E554` aren't field wrappers but the local handlers of a packet server (`0x0807E5A0`, fed by `0x0807E680`) that forwards other packets to the module unchanged. High.

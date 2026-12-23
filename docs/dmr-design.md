@@ -1,6 +1,6 @@
 # DMR on OpenPMR: the module and the plan
 
-Design only (dmr-1, 9 Dec 2026). Sources: a static reading of the stock V3.7.6 app from this unit's SWD backup (addresses below are in it), and the chip maker's public SCT3258 datasheet (v2.0) and CT3258 packet document, read but not copied. No device, no build. Confidence: high, medium or low on each finding; what is not known says so.
+Design only (dmr-1, 9 Dec 2026). Sources: a static reading of the stock V3.7.2 app from this unit's SWD backup (addresses below are in it), and the chip maker's public SCT3258 datasheet (v2.0) and CT3258 packet document, read but not copied. No device, no build. Confidence: high, medium or low on each finding; what is not known says so.
 
 ## The module
 
