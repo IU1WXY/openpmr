@@ -42,6 +42,27 @@ static int f_prog(void *c, unsigned sec, uint32_t off, const uint8_t w[32])
     return 0;
 }
 static long n_erase;                              /* store-v2-fix-3 3: erases asked for */
+/* store-next-4: what a cut erase leaves isn't known for this chip, so each kind the review of store-next used:
+ * cut_part words from the front erased, or at zero, or unreadable (8 at most), or all from there on erased; bits
+ * risen here and there with some words unreadable; or nothing changed */
+enum { E_FRONT, E_ZERO, E_NOREAD, E_TAIL, E_BITS, E_NONE, E_KINDS };
+static int cut_kind;
+static uint32_t cut_part = NW / 2, cut_seed = 1;
+static uint32_t cut_rnd(void) { cut_seed ^= cut_seed << 13; cut_seed ^= cut_seed >> 17; cut_seed ^= cut_seed << 5; return cut_seed; }
+static void cut_erase(int i)
+{
+    for (uint32_t w = 0; w < NW; w++) {
+        uint8_t *p = fl[i] + w * 32;
+        const bool front = w < cut_part;
+        if (cut_kind == E_FRONT ? front : cut_kind == E_TAIL && !front) { memset(p, 0xFF, 32); bad[i][w] = 0; }
+        else if (cut_kind == E_ZERO && front) { memset(p, 0, 32); bad[i][w] = 2; }
+        else if (cut_kind == E_NOREAD && front && w < 8) bad[i][w] = 1;
+        else if (cut_kind == E_BITS) {
+            for (int k = 0; k < 32; k++) p[k] |= (uint8_t)(cut_rnd() & cut_rnd() & cut_rnd());
+            bad[i][w] = cut_rnd() % 4u ? 2 : 1;
+        }
+    }
+}
 static int f_erase(void *c, unsigned sec)
 {
     n_erase++;
@@ -49,9 +70,8 @@ static int f_erase(void *c, unsigned sec)
     const int i = si(sec);
     if (i < 0) { outside++; return -1; }
     if (dead) return -1;
-    if (ops++ == cut_at) {               /* torn: the first half erased */
-        memset(fl[i], 0xFF, SEC / 2);
-        memset(bad[i], 0, NW / 2);
+    if (ops++ == cut_at) {               /* torn: cut_kind and cut_part say what is left */
+        cut_erase(i);
         dead = 1;
         return -1;
     }
@@ -204,7 +224,7 @@ static void t_migrate_cuts(void)
 {
     make_v1(&A);
     save();
-    long n_old = 0, n_new = 0, n_bad = 0;
+    long n_old = 0, n_new = 0, n_bad = 0, n_stop = 0;
     for (long cut = 0;; cut++) {
         restore();
         boot();
@@ -216,6 +236,14 @@ static void t_migrate_cuts(void)
         dead = 0;
         cut_at = -1;
         boot();
+        if (cut == 0 && chs2_damaged(&st)) {     /* the older build's older copy, what is left of it more than one channel off
+                                                  * (review-store-next L5, left as it is): Reset store brings all back */
+            CHECK(chs2_reset_sectors(&st) == 1u << (1 - v1));
+            memset(fl[1 - v1], 0xFF, SEC);
+            memset(bad[1 - v1], 0, NW);
+            n_stop++;
+            boot();
+        }
         if (chs2_needs_migration(&st)) {
             n_old++;
             if (st.v1 != v1 || memcmp(fl[v1], snap[v1], SEC) != 0) n_bad++;
@@ -226,9 +254,11 @@ static void t_migrate_cuts(void)
         }
         if (!matches(&st, &A)) n_bad++;
         if (done) { CHECK(r == CHS_OK); break; }
+        if (cut == 0 && ++cut_kind < E_KINDS) cut--;   /* the erase, the first step: every kind of leftover */
+        else cut_kind = E_FRONT;
     }
-    printf("migration cuts: %ld steps, %ld kept the old stores, %ld the new, %ld bad\n",
-           n_old + n_new, n_old, n_new, n_bad);
+    printf("migration cuts: %ld steps, %ld kept the old stores (%ld after Reset store), %ld the new, %ld bad\n",
+           n_old + n_new, n_old, n_stop, n_new, n_bad);
     CHECK(n_bad == 0 && n_old > 3000 && n_new >= 1);
 }
 
@@ -270,6 +300,8 @@ static void t_copy_cuts(void)
         CHECK(chs2_put(&st, 7, B.rec[7], true) == CHS_OK);
         boot();
         if (!matches(&st, &B)) n_bad++;
+        if (cut == 0 && ++cut_kind < E_KINDS) cut--;   /* the erase, the first step: every kind of leftover */
+        else cut_kind = E_FRONT;
     }
     printf("copy cuts: %ld steps, %ld before the save, %ld after, %ld bad\n", n_a + n_b + n_bad, n_a, n_b, n_bad);
     CHECK(n_bad == 0 && n_a > 3000 && n_b >= 1);
@@ -1210,14 +1242,96 @@ static void t_old_cut(void)
         bad[a][0] = 1;
         stops(1u << a);
     }
-    /* an older build's sector with its header gone beside our good copy: as before */
+    /* an older build's sector with its header gone beside our good copy: the one our copy was made from, so passed
+     * over (store-next-4; it stopped here before, the review's M1) */
     make_v1x(&A, 3);
     boot();
     CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
-    bad[1 - st.active][0] = 1;
-    stops(1u << (1 - st.active));
+    const int a = st.active;
+    bad[1 - a][0] = 1;
+    boot();
+    CHECK(!chs2_damaged(&st) && !chs2_readonly(&st) && st.active == a && matches(&st, &A));
+    CHECK(chs2_passed(&st) == 12u + (unsigned)(1 - a));
     wipe();
 #undef AGAIN
+}
+
+/* store-next-4 (review-store-next M1): each copy erases the other sector first. That erase cut, with any leftover,
+ * beside our good copy: the start uses the good copy, all of it, and names a sector passed over with its header gone;
+ * a newer copy whose own header fails still stops. The other sector: the older build's (n 0), then ours (n 1). */
+static void t_erase_left(void)
+{
+    static const uint32_t part[] = { 1, 8, 40, NW / 4, NW / 2, 3700, NW - 40, NW - 1 };
+    static uint8_t was[2][SEC], was_bad[2][NW];
+    long n_cut = 0, n_stop = 0, n_wrong = 0, n_named = 0;
+    make_v1(&A);
+    boot();
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+    for (int n = 0; n < 2; n++) {
+        for (uint16_t v = 1; v <= 200; v++) {            /* saves in the log of the copy in use */
+            const uint16_t ids[2] = { 9, (uint16_t)(700u + v) }, vals[2] = { v, (uint16_t)(v * 3u + (unsigned)n) };
+            CHECK(chs2_set_put(&st, ids, vals, 2, true) == CHS_OK);
+            A.set[9] = v;
+            A.set[ids[1]] = vals[1];
+        }
+        rec_of(A.rec[11], 11, 40u + (unsigned)n);
+        CHECK(chs2_put(&st, 11, A.rec[11], true) == CHS_OK);
+        const int a = st.active, o = 1 - a;
+        memcpy(was, fl, sizeof fl);
+        memcpy(was_bad, bad, sizeof bad);
+        for (cut_kind = 0; cut_kind < E_KINDS; cut_kind++)
+            for (unsigned p = 0; p < sizeof part / sizeof part[0]; p++) {
+                memcpy(fl, was, sizeof fl);
+                memcpy(bad, was_bad, sizeof bad);
+                boot();
+                cut_part = part[p];
+                ops = 0;
+                cut_at = 0;
+                CHECK(chs2_turn(&st, true) != CHS_OK && dead == 1);
+                boot();
+                n_cut++;
+                if (chs2_damaged(&st)) { n_stop++; continue; }
+                n_wrong += st.active != a || !matches(&st, &A);
+                n_named += chs2_passed(&st) == 12u + (unsigned)o;
+                if (cut_kind == E_ZERO && part[p] == 40) CHECK(chs2_passed(&st) == 12u + (unsigned)o);
+                if (cut_kind == E_NONE) CHECK(chs2_passed(&st) == 0);
+                CHECK(chs2_turn(&st, true) == CHS_OK && st.active == o);   /* and the copy goes in at the next try */
+                boot();
+                n_wrong += st.active != o || !matches(&st, &A) || chs2_passed(&st) != 0;
+            }
+        memcpy(fl, was, sizeof fl);
+        memcpy(bad, was_bad, sizeof bad);
+        for (int f = 0; f < 3; f++) {                    /* a whole copy, a save after it, then its header fails */
+            memcpy(fl, was, sizeof fl);
+            memcpy(bad, was_bad, sizeof bad);
+            boot();
+            const uint16_t id = 9, v = 999;
+            CHECK(chs2_turn(&st, true) == CHS_OK && st.active == o && chs2_set_put(&st, &id, &v, 1, true) == CHS_OK);
+            if (f == 0) bad[o][0] = 1;                   /* unreadable, a bit off, its magic gone */
+            else fl[o][f == 1 ? 28 : 0] ^= 1;
+            boot();
+            CHECK(chs2_damaged(&st) && !chs2_in_use(&st) && chs2_passed(&st) == 0 && chs2_reset_sectors(&st) == 1u << o);
+        }
+        memcpy(fl, was, sizeof fl);
+        memcpy(bad, was_bad, sizeof bad);
+        boot();
+        CHECK(chs2_turn(&st, true) == CHS_OK && st.active == o);   /* our own older copy from here on */
+    }
+    cut_kind = E_FRONT;
+    cut_part = NW / 2;
+    /* the rule's limit: Import channels makes a copy unlike what the older one would write. Its header failing later
+     * is taken for an erase cut there, so the start goes back to before the import; the sector is named */
+    const int a = st.active;
+    stock_n = 100;
+    CHECK(chs2_rebuild(&st, stock_src, NULL, true) == CHS_OK && st.active == 1 - a);
+    const uint16_t id = 9, v = 998;
+    CHECK(chs2_set_put(&st, &id, &v, 1, true) == CHS_OK);
+    bad[1 - a][0] = 1;
+    boot();
+    CHECK(!chs2_damaged(&st) && st.active == a && matches(&st, &A) && chs2_passed(&st) == 12u + (unsigned)(1 - a));
+    printf("cut erases beside a good copy: %ld, %ld stop, %ld wrong, %ld named\n", n_cut, n_stop, n_wrong, n_named);
+    CHECK(n_cut == 2 * E_KINDS * 8 && n_stop == 0 && n_wrong == 0 && n_named >= 20);
+    wipe();
 }
 
 static void fix62(void)
@@ -1245,6 +1359,12 @@ int main(int argc, char **argv)
         printf("chs2 oldcut: %d checks, %d failed\n", checks, fails);
         return fails != 0;
     }
+    if (argc > 1 && strcmp(argv[1], "eraseleft") == 0) { /* store-next-4's case alone */
+        t_erase_left();
+        CHECK(outside == 0);
+        printf("chs2 eraseleft: %d checks, %d failed\n", checks, fails);
+        return fails != 0;
+    }
     if (argc > 1 && strcmp(argv[1], "fix62") == 0) {     /* fix-6-2's cases alone */
         fix62();
         CHECK(outside == 0);
@@ -1265,6 +1385,7 @@ int main(int argc, char **argv)
     t_copy_cuts();
     fix62();
     t_old_cut();
+    t_erase_left();
     CHECK(outside == 0);                 /* fix-6-2 6: no write or erase outside 12-13 in any case */
     printf("chs2: %d checks, %d failed\n", checks, fails);
     return fails != 0;

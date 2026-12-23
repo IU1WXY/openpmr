@@ -74,7 +74,7 @@ struct chs2 {
     bool     magic[2];
     bool     readonly;             /* a good header of another layout: never erased or written */
     bool     damaged;              /* fix-6-1 2: our newest copy's base fails its check: nothing used */
-    uint8_t  passed;               /* store-next-3: the sector of an older build's cut copy, passed over (chs2_passed) */
+    uint8_t  passed;               /* store-next-3, -4: the sector passed over, its header gone (chs2_passed) */
     uint8_t  kind[2];              /* fix-6-2: each sector's header kind at the open (chs2_reset_sectors) */
     uint16_t lost;                 /* fix-6-2 2: entries that failed with a good one after (chs2_lost) */
     int16_t  lost_set;             /* store-asks 1: the one lost entry's setting id when it reads, -1 not known */
@@ -104,9 +104,9 @@ bool chs2_blank(const struct chs2 *s);
 bool chs2_import_ok(const struct chs2 *s);     /* neither sector ever held our magic */
 bool chs2_readonly(const struct chs2 *s);
 bool chs2_damaged(const struct chs2 *s);   /* fix-6-1 2, fix-6-2 1: read only, no copy, a flash fault to show */
-/* store-next-3: the sector (12 or 13) of an older build's channel copy whose header doesn't check over entries
- * that do, passed over at this open for the other sector's copy, which holds all it holds but for one channel at most;
- * 0 none. For the serial diagnostics: the first start alone sees it, the move writes over that sector. */
+/* store-next-3, -4: the sector (12 or 13) whose header doesn't check over entries that do, passed over at this open for
+ * the other sector's good copy: an older build's cut copy, which held nothing more but for one channel at most, or the
+ * older copy beside ours, its erase cut part way; 0 none. For the serial diagnostics. */
 unsigned chs2_passed(const struct chs2 *s);
 /* fix-6-2 2: log entries of our copy that didn't check with a good one after them (a flash fault,
  * not a cut): their older values are used; for a note */

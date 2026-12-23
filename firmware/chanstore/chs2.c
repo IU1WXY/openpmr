@@ -398,6 +398,23 @@ static bool v1_cut_copy(struct chs2 *s, int t)
     return true;
 }
 
+static int base_out(struct chs2 *s, int t, chanstore_src src, void *ctx, bool cmp, uint32_t n[3], uint32_t *crc);
+/* store-next-4: sector t holds entries under no good header, the other one, o, is a good copy of ours. t is the newer
+ * of the two only when its base is, byte for byte, what o would write now: a copy is made from what o holds, and
+ * nothing is saved into o once that copy has its header. Any other t is the older one, its erase cut part way.
+ * The limit: a copy made by Import channels is unlike o, so if its header fails later (a flash fault) it is taken for
+ * the older one, and the import and the saves since are lost; chs2_passed names the sector.
+ * Uses the index, which index_store fills again after it. */
+static bool newer_copy(struct chs2 *s, int t)
+{
+    uint32_t n[3], crc;
+    s->active = (int8_t)(1 - t);
+    index_store(s);
+    const bool same = base_out(s, t, NULL, NULL, true, n, &crc) == CHS_OK;
+    s->active = -1;
+    return same;
+}
+
 int chs2_open(struct chs2 *s, const struct chanstore_flash *fl, unsigned sector_a, unsigned sector_b, uint8_t model)
 {
     if (!s || !fl || !fl->map || !fl->program || !fl->erase)
@@ -429,8 +446,12 @@ int chs2_open(struct chs2 *s, const struct chanstore_flash *fl, unsigned sector_
             k[i] = H_NONE;                        /* store-next-3: an older build's cut copy, as one with no header */
             s->passed = s->sector[i];
         }
+        if (k[i] == H_NOHDR && k[1 - i] == H_V2 && !newer_copy(s, i)) {
+            k[i] = H_NONE;                        /* store-next-4: the older copy, its erase cut part way */
+            s->passed = s->sector[i];
+        }
         if (k[i] == H_NOHDR)
-            s->damaged = true;                    /* fix-6-2 1: its generation unknown: never taken as older */
+            s->damaged = true;                    /* fix-6-2 1: our newer copy, or its generation unknown */
         if (k[i] != H_DAMAGED)
             continue;
         if (k[1 - i] == H_V2 && (int32_t)(gen[1 - i] - gen[i]) > 0)
@@ -584,7 +605,14 @@ bool chs2_start_full(const struct chs2 *s)
 }
 
 /* A base written word by word into sector t, its CRC kept as it goes. */
-struct wr { struct chs2 *s; int t; uint32_t at, fill, crc; int r; uint8_t buf[FW]; };
+struct wr { struct chs2 *s; int t; uint32_t at, fill, crc; int r; uint8_t buf[FW]; bool cmp; };
+static int wr_word(struct wr *w)
+{
+    if (!w->cmp)
+        return prog(w->s, w->t, w->at++, w->buf);
+    const uint32_t a = w->at++;
+    return a < WORDS && rdok(w->s, w->t, a) && !memcmp(smap(w->s, w->t) + a * FW, w->buf, FW) ? CHS_OK : CHS_ERR_FLASH;
+}
 static void put_bytes(struct wr *w, const uint8_t *p, size_t n)
 {
     w->crc = crc_up(w->crc, p, n);
@@ -597,7 +625,7 @@ static void put_bytes(struct wr *w, const uint8_t *p, size_t n)
         p += k;
         n -= k;
         if (w->fill == FW) {
-            w->r = prog(w->s, w->t, w->at++, w->buf);
+            w->r = wr_word(w);
             w->fill = 0;
         }
     }
@@ -612,23 +640,11 @@ static int ready_other(struct chs2 *s, int t, bool may_erase)
     return erase(s, t);
 }
 
-/* Copy the live state into the other sector as a new base, header last. With
- * src, the channels come from src instead (the stock import) and no ext is kept. */
-static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
+/* The live state written as a base into sector t, or, cmp, compared with the base there (CHS_OK: the same; nothing
+ * written). With src, the channels come from src instead (the stock import) and no ext is kept. n: channels, exts,
+ * inline exts. */
+static int base_out(struct chs2 *s, int t, chanstore_src src, void *ctx, bool cmp, uint32_t n[3], uint32_t *crc)
 {
-    if (s->readonly)
-        return CHS_ERR_LAYOUT;
-    if (!may_erase)
-        return CHS_BUSY;                          /* thousands of programs: never in TX */
-    const int from = cur(s);
-    const int t = from < 0 ? (s->dirty[0] && !s->dirty[1] ? 1 : 0) : 1 - from;
-    if (!s->fresh[t])
-        s->dirty[t] = true;                       /* not erased this boot: it may only read as erased (fix 4) */
-    int r = ready_other(s, t, may_erase);
-    if (r)
-        return r;
-    s->dirty[t] = true;
-    s->fresh[t] = false;
     const uint16_t nc = s->model->channels;
     uint8_t chmap[MAPB], exmap[MAPB], inmap[MAPB], rec[CHANSTORE_MAX_REC], tmp[CHS2_KEY_SIZE], x[CHANSTORE_EXT_SIZE];
     memset(chmap, 0, sizeof chmap);
@@ -645,9 +661,10 @@ static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
         }
     }
     const uint32_t nch = popcount(chmap, nc), nx = popcount(exmap, nc), nin = popcount(inmap, nc);
+    n[0] = nch; n[1] = nx; n[2] = nin;
     if (1u + base_words(s, nch, nx, nin) > WORDS)
         return CHS_ERR_FULL;
-    struct wr w = { s, t, 1, 0, ~0u, CHS_OK, { 0 } };
+    struct wr w = { s, t, 1, 0, ~0u, CHS_OK, { 0 }, cmp };
     put_bytes(&w, s->set_has, sizeof s->set_has);
     for (unsigned id = 0; id < CHS2_SETTINGS; id++) {
         uint8_t v[2];
@@ -683,10 +700,32 @@ static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
         }
     if (w.fill && w.r == CHS_OK) {
         memset(w.buf + w.fill, 0, FW - w.fill);
-        w.r = prog(s, t, w.at++, w.buf);
+        w.r = wr_word(&w);
     }
     wipe(w.buf, sizeof w.buf);
-    r = w.r;
+    *crc = w.crc;
+    return w.r;
+}
+
+/* Copy the live state into the other sector as a new base, header last. With
+ * src, the channels come from src instead (the stock import) and no ext is kept. */
+static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
+{
+    if (s->readonly)
+        return CHS_ERR_LAYOUT;
+    if (!may_erase)
+        return CHS_BUSY;                          /* thousands of programs: never in TX */
+    const int from = cur(s);
+    const int t = from < 0 ? (s->dirty[0] && !s->dirty[1] ? 1 : 0) : 1 - from;
+    if (!s->fresh[t])
+        s->dirty[t] = true;                       /* not erased this boot: it may only read as erased (fix 4) */
+    int r = ready_other(s, t, may_erase);
+    if (r)
+        return r;
+    s->dirty[t] = true;
+    s->fresh[t] = false;
+    uint32_t n[3], crc = 0;
+    r = base_out(s, t, src, ctx, false, n, &crc);
     if (r == CHS_OK && s->src && s->src->whole && !s->src->whole(s->src->ctx))
         r = CHS_ERR_FLASH;
     if (r == CHS_OK) {
@@ -694,16 +733,16 @@ static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
         memset(h, 0, sizeof h);
         wr32(h, CHANSTORE_MAGIC);
         wr32(h + 4, s->active >= 0 ? s->gen + 1u : 1u);
-        wr16(h + 8, nc);
+        wr16(h + 8, s->model->channels);
         wr16(h + 10, s->model->rec_size);
         h[12] = s->model->model;
         h[13] = CHANSTORE_EXT_SIZE;
         h[14] = CHS2_LAYOUT;
-        wr16(h + 16, (uint16_t)base_words(s, nch, nx, nin));
-        wr16(h + 18, (uint16_t)nch);
-        wr16(h + 20, (uint16_t)nx);
+        wr16(h + 16, (uint16_t)base_words(s, n[0], n[1], n[2]));
+        wr16(h + 18, (uint16_t)n[0]);
+        wr16(h + 20, (uint16_t)n[1]);
         wr16(h + 22, CHS2_SETTINGS);
-        wr32(h + 24, ~w.crc);
+        wr32(h + 24, ~crc);
         wr32(h + 28, chanstore_crc32(h, 28));
         r = prog(s, t, 0, h);
     }

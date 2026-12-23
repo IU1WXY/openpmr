@@ -214,8 +214,8 @@ def lines(d: dict, full: bool = False) -> list:
         else:
             what = f"page 10: {state[0]}, page 11: {state[1]}; {st['slots_used']} of {st['slots_total']} slots used"
         passed = st["pages"] >> 24
-        if passed in (12, 13):   # store-next-3: said by the one start that saw it
-            what += (f"; at this start sector {passed} held an older build's channel copy with a cut header, "
+        if passed in (12, 13):   # store-next-3, -4: said by the start that saw it
+            what += (f"; at this start sector {passed} held an older or cut copy with no good header, "
                      "and the other sector's copy was used")
         out.append(f"store    : {what}, {st['last_save'] >> 16} saves, first error 0x{st['error']:08x}")
     for n, sec in d.items():

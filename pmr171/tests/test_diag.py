@@ -122,10 +122,10 @@ def test_diag_store_line_after_the_move():
     d[2].update(pages=4 | 0 << 8 | 13 << 16, slots_used=700, slots_total=4096)
     line = [x for x in diag.lines(d) if x.startswith("store")][0]
     assert "sector 13 in use, 700 of 4096 log words used; the old settings pages: sector 10 valid, sector 11 erased" in line
-    assert "cut header" not in line
-    d[2]["pages"] = 4 | 13 << 16 | 12 << 24        # store-next-3: an older build's cut copy passed over
+    assert "no good header" not in line
+    d[2]["pages"] = 4 | 13 << 16 | 12 << 24        # store-next-3, -4: an older or cut copy passed over
     line = [x for x in diag.lines(d) if x.startswith("store")][0]
-    assert "sector 13 in use" in line and "at this start sector 12 held an older build's channel copy with a cut header" in line
+    assert "sector 13 in use" in line and "at this start sector 12 held an older or cut copy with no good header" in line
     d[2]["pages"] = 4 | 0xFF << 16                # the store closed or not opened
     line = [x for x in diag.lines(d) if x.startswith("store")][0]
     assert "none in use; sector 10: valid" in line and "slots used" not in line and "log words" not in line

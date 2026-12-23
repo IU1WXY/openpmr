@@ -115,7 +115,7 @@ int Pmr171Flash_KeyPut(uint8_t slot, const uint8_t rec[48]);
 uint32_t Pmr171Flash_EccCount(void);           /* bank-2 ECC flags found and cleared */
 /* diag-link, DIAG section 2, read only: [0]-[3] pmr171_store_state; [4] the old settings pages' states, sector 10's
  * and sector 11's << 8 (0 erased, 1 other, 2 receiving, 3 received, 4 valid), the store's sector << 16 (12 or 13, 0xFF
- * none), and << 24 the sector where this start passed over an older build's copy with a cut header (12 or 13, 0
+ * none), and << 24 the sector this start passed over, its header gone, for the other one's good copy (12 or 13, 0
  * none: chs2_passed); [5] its log's flash words used, all it has << 16; [6] the ECC count. */
 #define PMR171_STORE_DIAG_WORDS 7u
 void Pmr171Flash_StoreDiag(uint32_t w[PMR171_STORE_DIAG_WORDS]);
