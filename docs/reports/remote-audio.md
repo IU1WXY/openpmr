@@ -17,7 +17,7 @@
 - SSB: `tx_processor.c:1050-1057`, the USB stream as the voice. AM: `:1066`. FM: `:1079` (an APRS send replaces it, `:1077`). FreeDV: `:1026`.
 - Digital modes: RTTY and PSK make their own audio (`:1032,1037`); CW ignores it (`:1043-1045`). FT8, FT4, JS8, Olivia and SSTV sends need the source on USB audio and replace the stream (`:999-1001`; `docs/protocol.md:90,98,114`).
 - USB I/Q: the computer's stereo pair goes out as I and Q, except in CW, tune and PSK (`tx_processor.c:1008`).
-- Level: with USB audio the gain is 1 (`tx_processor.c:392-395`), and our compressor is skipped (`:481-483`); `TxProcessor_FilterAudio` gets a flag set only for other sources (`:479`), not traced further. The "Line in gain" row (`settings.c:193`) writes `tx_gain[3]` while the source is USB (`pmr171_uiapps_glue.c:429`), as does the computer's volume control on the out stream (`usbd_audio_if.c:462-463`). That value reaches only the codec's line-in gain, through a condition that is always true (`drivers/audio/codec/codec.c:490`, `!= DIG || != DIGIQ`). So the computer's sample level alone sets the TX level from USB, and the row does nothing then.
+- Level: with USB audio the gain is 1 (`tx_processor.c:392-395`), and our compressor is skipped (`:481-483`); `TxProcessor_FilterAudio` gets a flag set only for other sources (`:479`), not traced further. The "Line in gain" row (`settings.c:193`) writes `tx_gain[3]` while the source is USB (`pmr171_uiapps_glue.c:429`), as does the computer's volume control on the out stream (`usbd_audio_if.c:462-463`). That value reaches only the codec's line-in gain, through a condition that was always true when this was traced (`drivers/audio/codec/codec.c:490`, `!= DIG || != DIGIQ`); #248 (usb-gain-fix, merged 22 Dec) made it `&&`, so on USB audio the row no longer reaches the codec. As traced, the computer's sample level alone sets the TX level from USB, and the row does nothing then.
 - VOX: with VOX on and the source on USB, audio from the computer keys TX by its level (`drivers/pmr171/pmr171_vox_glue.c:30-45`; off by default, `docs/stock-firmware.md:128`).
 - On air, SSB: confirmed on Aram's bench (20 Dec 2026, master a972d84a and later the tx-readout-198 image; his write-ups, not in this repository): "TX audio from" on USB audio, a computer's 1 kHz tone keyed over CAT gave USB TX on every HF band, 1.18 W on 40 m and 2.52 W on 20 m at step 10, 15.1-19.1 W at step 25 at 12.0 V, about 70 key-ups, no trips; the 700/1900 Hz two-tone runs used the same path. Not checked there: level and ALC against the input level, receive audio quality, LSB, AM, FM. Row T1 still covers those modes.
 
@@ -44,15 +44,15 @@ Receive only (no OK needed beyond the standing one):
 3. R3: change the computer's volume on the stream: `rx_gain[RX_AUDIO_DIG]` follows and the recorded level with it.
 4. R4: in receive, VOX off, "TX audio from" on USB audio, the computer plays a tone to the radio: the out buffer's fill stays 0 (`usbd_audio_if.c:367`) and the radio stays in receive.
 
-TX, a later sitting under the TX rules (item 10, ham bands, lowest power):
+TX, a later sitting under the TX rules (ham bands, lowest power):
 5. T1: "TX audio from" on USB audio, USB mode, the computer plays 1 kHz at -20 dBFS, a 3-5 s key-up by Hamlib: forward power with the tone against silence. Then LSB, AM, FM.
-6. T2: as T1 at two "Line in gain" values: power should not change (`codec.c:490`).
+6. T2: as T1 at two "Line in gain" values: power should not change (`codec.c:490`, now `&&` since #248).
 
 ## 4. Jobs that follow
 
 - 11a remote-audio-rx (on 7): capture, Opus, AUDIO format 2 with vectors in C, Python and JS, the page's player; remote playback on 9. Host: cargo round trips, the jitter buffer, guests hear. Radio: R1-R3. About 60 calls.
 - 11b remote-audio-tx (on 11a and 9): the TX gate, the play-out before PTT off, the source check. Host: cargo tests (no audio out unless the holder is keyed; out stops at the lapse; a guest's audio dropped). Radio: R4, then T1. About 50.
-- 11c usb-gain-fix (firmware, small): `codec.c:490` to `&&`, and the "Line in gain" row on USB audio shown as set by the computer. Host: the settings test. About 15.
+- 11c usb-gain-fix (done: #248, merged 22 Dec; firmware, small): `codec.c:490` to `&&`, and the "Line in gain" row on USB audio shown as set by the computer. Host: the settings test. About 15.
 - Together about 125 calls, more than the plan's 80.
 
 ## Questions
