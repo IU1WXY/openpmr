@@ -15,7 +15,9 @@ REALCAT=$(command -v cat) REALAWK=$(command -v awk) REALGIT=$(command -v git); e
 # file, so that lane still exits 0) match against "tool args @folder"; the negative pin check exits 1, as it should
 stub='#!/bin/bash
 a="$(basename "$0") $* @$(basename "$PWD")"
-case "$a" in *" build/uhsdr/fw-i40h7.elf"*) exit 1 ;; esac
+# as the real ones: the pin check and nm exit 1 on a missing ELF, with no "pins FAIL" line; STUB_FX: nm lists an fx_tx_ symbol
+for f in "$@"; do case "$f" in build/uhsdr/*.elf) case "$a" in *check-pmr171-pins.py*|arm-none-eabi-nm*) [ -e "$f" ] || { echo "No such file: $f"; exit 1; } ;; esac ;; esac; done
+case "$a" in *" build/uhsdr/fw-i40h7.elf"*) echo "pins FAIL: PD4"; exit 1 ;; arm-none-eabi-nm*) echo "08000000 T main"; [ -z "$STUB_FX" ] || echo "08000010 T fx_tx_run" ;; esac
 [ -n "$STUB_KILL" ] && [[ $a == *"$STUB_KILL"* ]] && kill -9 $PPID
 [ -n "$STUB_TRUNC" ] && [[ $a == *"$STUB_TRUNC"* ]] && : >build/mc-lanes/5-fw.txt
 [ -n "$STUB_FAIL" ] && [[ $a == *"$STUB_FAIL"* ]] && { if [ -n "$STUB_FAIL_LINE" ]; then for i in 1 2 3 4 5 6 7; do echo "$STUB_FAIL_LINE"; done; else echo "1 failed"; fi; exit 1; }
@@ -42,7 +44,8 @@ ck() { n=$((n + 1)); if [ "$1" = ok ]; then ok=$((ok + 1)); echo "ok   $2"; else
 case_() {
   local name=$1 want=$2 log=$3 got; shift 3
   rm -rf "${R:?}/build" "$T/lock"; rm -f "$T"/checks/*
-  mkdir -p "$R/build/uhsdr" && : >"$R/build/uhsdr/fw-i40h7-pmr171-boot.elf"  # the pin check finds the boot ELF by name
+  mkdir -p "$R/build/uhsdr"  # the pin check finds the boot ELF by name; STUB_GONE=NAME: the builds left no NAME.elf
+  for e in fw-i40h7 fw-i40h7-pmr171 fw-i40h7-pmr171-boot fw-i40h7-pmr171-rx; do case " $* " in *" STUB_GONE=$e "*) ;; *) : >"$R/build/uhsdr/$e.elf" ;; esac; done
   (cd "$R" && env "$@" PATH="$T/bin:$PATH" OPENPMR_VENV="$T/venv" OPENPMR_CHECKS="$T/checks" MERGE_CHECK_LOCK="$T/lock" PMR171_MC_LOCK="$T/mclock" MERGE_CHECK_USB="$T/usb" \
     timeout 120 bash tools/mc-under-test.sh </dev/null >/dev/null 2>&1)
   got=$(sed -n 's/^result //p' "$T"/checks/*.merge-check 2>/dev/null)
@@ -105,6 +108,11 @@ case_ "a failed join that loses a failing line" "FAIL: *" "" STUB_FAIL=tools/swd
 case_ "a failed verdict awk" "FAIL: *" "" STUB_AWK=1
 case_ "a failed layout check under flash free" "FAIL: *flash free*" "" STUB_FAIL=check-pmr171-layout
 case_ "a failed git status under uhsdr dirty" "FAIL: *uhsdr dirty*" "" STUB_GIT=1
+# a check that reads a build's ELF fails when there is none (23 Dec 2026: fx_tx counted 0 symbols in no file)
+case_ "an fx_tx symbol in the rx image" "FAIL: fx_tx symbols in the rx image" "^fx_tx symbols in the rx image rc=1 \(want 0\)$" STUB_FX=1
+case_ "no rx ELF" "FAIL: pin check on fw-i40h7-pmr171-rx.elf;fx_tx symbols in the rx image" "^fx_tx symbols in the rx image rc=1 .*no symbols read" STUB_GONE=fw-i40h7-pmr171-rx
+case_ "no OVI40 ELF for the pin check to fail" "FAIL: pin check on fw-i40h7.elf" "^pin check on fw-i40h7.elf rc=0 .*not judged" STUB_GONE=fw-i40h7
+case_ "no boot ELF" "FAIL: *missing result lines" "^missing result lines rc=1 .*pin check on build" STUB_GONE=fw-i40h7-pmr171-boot
 # the record of a one-parent HEAD has no base or head line; a two-parent HEAD (tools/pr-check-prep.sh's merge of master
 # and a pull request's head) records its parents as base and head, between the tree and result lines
 grep -q '^base \|^head ' "$T"/checks/*.merge-check && ck no "a one-parent HEAD writes no base or head line" || ck ok "a one-parent HEAD writes no base or head line"
