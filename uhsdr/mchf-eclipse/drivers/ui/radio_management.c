@@ -2478,6 +2478,18 @@ bool RadioManagement_TxStale()
     }
     return uitime_stop_on(&stop, now, Pmr171Cat_RxEmpty() != 0);
 }
+
+/* fix-366-3: a sender's look, each tick, before it reads ts.ptt_req (FT8, JS8, APRS, the voice keyer): 1: an erase dropped
+ * what it asked, or no request is taken yet. It waits and asks again: no refusal. *seen is the sender's own count, so a
+ * stop that was over before its tick came round is seen as well. */
+bool RadioManagement_TxWait(uint32_t *seen)
+{
+    const bool on = RadioManagement_TxStale();
+    const uint32_t n = Pmr171Flash_Erases();
+    const bool stopped = n != *seen;
+    *seen = n;
+    return on || stopped;
+}
 #endif
 
 const int32_t ptt_debounce_time = 3; // n*10ms, delay for debouncing manually started TX (using the PTT button / input line)

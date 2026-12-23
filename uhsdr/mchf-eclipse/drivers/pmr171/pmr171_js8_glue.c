@@ -394,7 +394,10 @@ void Pmr171Js8_SendTick(uint32_t now, int64_t off)
 {
     if (RUN.run != JS8R_IDLE && (!usb_dig() || RUN.sub != sub || (ts.dmod_mode == DEMOD_LSB) != run_lsb)) js8_run_stop(&RUN, JS8R_S_MODE);
     const uint8_t o = Pmr171Ft8_Others();
+    static uint32_t erases;
+    const bool wait = RadioManagement_TxWait(&erases);   /* first: it drops a request from before an erase's end */
     const struct js8_run_in in = {
+        .wait = wait,
         .utc_ms = (int64_t)now + off + drift, .ms = now, .tx_on = ts.txrx_mode == TRX_MODE_TX, .pending = ts.ptt_req,
         .audio_done = tx_done, .other = (o & 1u) != 0u,
         .link_up = (uint8_t)Pmr171Oproto_InControl(RUN.autoreply ? auto_port : run_port), .other_tx = (o & 2u) != 0u,

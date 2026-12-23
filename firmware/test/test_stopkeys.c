@@ -130,8 +130,16 @@ static bool was_on;
 static unsigned switch_ms = 4;     /* the TX switch's own time: 160 for the PMR-171's key-up (txcarrier.h) */
 static uint32_t el_t0, el_down, el_gap;   /* a hand on a straight key: elements from el_t0 while el_down is set */
 static void line(int l, bool on);
+static uint32_t script_e[20];             /* or a text: down at the even ones, up at the odd ones */
+static int script_n;
 static void hand(void)
 {
+    if (script_n) {
+        int i = 0;
+        while (i < script_n && (int32_t)(now_ms - script_e[i]) >= 0) i++;
+        if (((i & 1) != 0) != wire[1]) line(1, (i & 1) != 0);
+        return;
+    }
     if (el_down == 0u) return;
     const bool on = (now_ms - el_t0) % (el_down + el_gap) < el_down;
     if (on != wire[1]) line(1, on);
@@ -239,13 +247,14 @@ static void tap_short(void)   /* H1, with no stop at all: a tap over before TX i
         line(1, false);                                    /* no audio block and no pass saw it down */
         wait_ms(20, true);
         CHECK(keyups == 1);
-        wait_ms(k == CW_KEYER_MODE_STRAIGHT ? 1200 : 1000, true);   /* a straight key's TX stays up 1.1 s for the next element */
+        wait_ms(1000, true);
         CHECK(ts.txrx_mode == TRX_MODE_RX);
     }
 }
 
 /* review-366-2 M3: a straight key at CW delay 0 with the radio's own key-up time: an element shorter than it is lost,
- * as before, but the one after it is heard; so three of six, not none. The last lone one ends by itself. */
+ * as before, but the one after it is heard, if it comes within the delay (160 ms at the least) of TX coming up; so three of
+ * six, not none. fix-366-3: later ones are lost each time, as TX no longer waits 1.1 s for them. The last ends by itself. */
 static void straight_short(void)
 {
     static const uint16_t el[][2] = { { 120, 120 }, { 60, 60 }, { 100, 300 }, { 150, 1050 } };   /* the last: words of one dit, 8 a minute */
@@ -259,13 +268,63 @@ static void straight_short(void)
         el_t0 = now_ms + 2u; el_down = el[k][0]; el_gap = el[k][1];
         wait_ms(6u * (el_down + el_gap) - el_gap / 2u, true);
         el_down = 0; line(1, false);
-        CHECK(elements >= 3);
+        CHECK(elements >= (el[k][0] + el[k][1] <= 160u + (d ? 267u : 160u) ? 3u : 0u));
         wait_ms(2000, true);
         CHECK(ts.txrx_mode == TRX_MODE_RX);
         const int n = keyups;
         wait_ms(3000, true);
         CHECK(ts.txrx_mode == TRX_MODE_RX && keyups == n);
         switch_ms = 4;
+    }
+}
+
+/* fix-366-3: how long TX stays up after keying, against master's own code run in this harness (29b681573): the CW delay
+ * after the last element heard, to the ms, and as many elements heard. Master never ends a TX whose last element was over
+ * before it came up; here that one ends after the CW delay as well, 160 ms (the key-up's own time) at the least. */
+static void tails(void)
+{
+    static const uint8_t wpm[] = { 5, 20, 40 }, dl[] = { 0, 1, 4, 8, 50 };
+    static const struct { const char *n; uint8_t u[12]; int8_t heard[2][3]; } T[] = {   /* dits down, up, down; heard at delay 0 and 8 */
+        { "E", { 1 }, { { 1, 0, 0 }, { 1, 0, 0 } } },
+        { "T", { 3 }, { { 1, 1, 0 }, { 1, 1, 0 } } },
+        { "5", { 1, 1, 1, 1, 1, 1, 1, 1, 1 }, { { 5, 2, 1 }, { 5, 4, 2 } } },
+        { "EEE", { 1, 3, 1, 3, 1 }, { { 3, 1, 1 }, { 3, 2, 1 } } },
+        { "TEST", { 3, 3, 1, 3, 1, 1, 1, 1, 1, 3, 3 }, { { 6, 4, 2 }, { 6, 6, 5 } } },
+    };
+    for (int k = 0; k < 2; k++) for (unsigned d = 0; d < 5; d++) for (unsigned w = 0; w < 3; w++) for (unsigned t = 0; t < (k ? 2u : 5u); t++) {
+        char s[80];
+        snprintf(s, sizeof s, "%s, delay %u, %u wpm, %s", k ? "paddle" : "straight key", dl[d], wpm[w], T[t].n);
+        what = s;
+        const uint32_t dit = 1200u / wpm[w];
+        ready(DEMOD_CW, k ? CW_KEYER_MODE_IAM_B : CW_KEYER_MODE_STRAIGHT);
+        ts.cw_rx_delay = dl[d];
+        ps.dit_time = ps.pause_time = dit * 3u / 2u; ps.dah_time = 3u * ps.dit_time; ps.space_time = 7u * ps.dit_time;
+        switch_ms = 160;
+        if (k) { line(t ? 1 : 2, true); wait_ms(20, true); line(t ? 1 : 2, false); }
+        else {
+            uint32_t a = now_ms + 2u;
+            int n = 0;
+            for (; n < 12 && T[t].u[n]; n++) { script_e[n] = a; a += T[t].u[n] * dit; }
+            script_e[n] = a;
+            script_n = n + 1;
+        }
+        uint32_t last = 0, up = 0, off = 0;
+        for (unsigned ms = 0; ms < 8000u; ms += 2u) {
+            const unsigned c = carrier;
+            wait_ms(2, true);
+            if (carrier != c) last = now_ms;
+            if (ts.txrx_mode == TRX_MODE_TX) { if (!up || now_ms - off > 2u) up = now_ms; off = now_ms; }   /* the last TX */
+        }
+        script_n = 0;
+        switch_ms = 4;
+        const int blocks = ts.cw_rx_delay * 50 + 1;
+        const bool lost = last < up;          /* nothing heard in it */
+        const int want = lost ? (blocks < 240 ? 240 : blocks) * 2 / 3 : blocks * 2 / 3 + (k ? (int)dit : 0);
+        const int got = (int)(off - (lost ? up : last));
+        CHECK(ts.txrx_mode == TRX_MODE_RX && up != 0);
+        if (!(got <= want && got >= want - 3)) { printf("    %s: TX %d ms after, not %d\n", s, got, want); CHECK(!"the tail"); }
+        if (k) CHECK(elements == 1);
+        else if (dl[d] == 0 || dl[d] == 8) CHECK((int)elements == T[t].heard[dl[d] != 0][w]);
     }
 }
 
@@ -304,6 +363,23 @@ static void links(void)   /* CAT, a link, an app, the tune: refused till their q
     CHECK(keyups == 1 && ts.txrx_mode == TRX_MODE_TX);
     line(0, false); wait_ms(100, true);
     CHECK(ts.txrx_mode == TRX_MODE_RX);
+}
+
+static void waits(void)   /* fix-366-3: what a sender with a time of its own looks at: 1 until the stop is over, and once for a stop missed */
+{
+    what = "a sender's look";
+    ready(DEMOD_USB, CW_KEYER_MODE_IAM_B);
+    uint32_t seen = erases;
+    CHECK(!RadioManagement_TxWait(&seen));
+    RadioManagement_Request_TxOn();
+    now_ms += 700u; erases++;
+    CHECK(RadioManagement_TxWait(&seen) && !ts.ptt_req);   /* its request dropped */
+    CHECK(RadioManagement_TxWait(&seen));
+    wait_ms(100, true);
+    CHECK(!RadioManagement_TxWait(&seen) && notes == 0 && keyups == 0);
+    erases++;
+    wait_ms(100, true);                                    /* over before this sender looked */
+    CHECK(RadioManagement_TxWait(&seen) && !RadioManagement_TxWait(&seen));
 }
 
 static void sender(void)   /* the keyer's memory: a character half sent and the rest typed */
@@ -453,6 +529,8 @@ int main(void)
     lines_in_stop();
     tap_short();
     straight_short();
+    tails();
+    waits();
     links();
     sender();
     panel();

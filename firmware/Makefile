@@ -475,7 +475,7 @@ build/test_pttwait: test/test_pttwait.c $(RM_SRC) txrefuse/txrefuse.c | build
 # page-roll (review-366): the keys in a stop for a flash erase, over the fork's own text (test_stopkeys.c)
 SK_D = $(dir $(RM_SRC))..
 build/test_stopkeys: test/test_stopkeys.c $(RM_SRC) $(SK_D)/audio/cw/cw_gen.c $(SK_D)/pmr171/pmr171_pttpin_glue.c $(SK_D)/pmr171/pmr171_keys_glue.c pttpin/pttpin.c keys/keys.c txrefuse/txrefuse.c uitime/uitime.h | build
-	awk '/^const int32_t ptt_debounce_time/{print} /^(void|bool) RadioManagement_(TxStale|Request_TxOn|Request_TxOnLine|Request_TxOnPaddle|Request_TxOff|HandlePttOnOff)\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{print} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/sk_rm.c
+	awk '/^const int32_t ptt_debounce_time/{print} /^(void|bool) RadioManagement_(TxStale|TxWait|Request_TxOn|Request_TxOnLine|Request_TxOnPaddle|Request_TxOff|HandlePttOnOff)\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{print} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/sk_rm.c
 	awk '/^\/\/ States/{p=1} p{print} /^PaddleState/{exit}' $(SK_D)/audio/cw/cw_gen.c > build/sk_cw.c
 	awk '/^#define CW_SPACE_CHAR/{p=1} /^const uint32_t cw_char_codes/{p=1} /^const char cw_sign_onechar/{exit} p{print}' $(SK_D)/audio/cw/cw_gen.c >> build/sk_cw.c
 	printf '%s\n' '#define CW_SMOOTH_TBL_SIZE 128' 'static void CwGen_RemoveClickOnRisingEdge(float32_t *i, float32_t *q, uint32_t n) { (void)i; (void)q; (void)n; ps.sm_tbl_ptr += 16; }' 'static void CwGen_RemoveClickOnFallingEdge(float32_t *i, float32_t *q, uint32_t n) { (void)i; (void)q; (void)n; ps.sm_tbl_ptr = ps.sm_tbl_ptr > 16 ? ps.sm_tbl_ptr - 16 : 0; }' 'static void CwGen_TestFirstPaddle(void);' 'static void CwGen_AddChar(uint32_t code);' 'static void CwGen_SetBreakTime(void);' >> build/sk_cw.c

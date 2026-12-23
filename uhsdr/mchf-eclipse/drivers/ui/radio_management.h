@@ -337,6 +337,7 @@ extern const cw_mode_map_entry_t cw_mode_map[];
 extern SWRMeter                    swrm;
 
 #ifdef PMR171_BOARD
+bool RadioManagement_TxWait(uint32_t *seen); // page-roll: TxStale for a sender with a time of its own; see there
 bool RadioManagement_TxStale(void); // page-roll: 1: a key-up asked now may be from before an erase ended; the first look drops what came in
 #endif
 inline bool RadioManagement_IsTxDisabled()

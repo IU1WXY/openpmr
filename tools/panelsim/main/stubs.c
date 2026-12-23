@@ -592,6 +592,7 @@ pmr171_autosave_t Pmr171Flash_AutoSave(uint32_t near, uint16_t (*count)(void), u
 int Pmr171Flash_SaveTurns(uint16_t (*count)(void)) { (void)count; return 0; }   /* page-roll: never a page to turn over here */
 int Pmr171Update_Moment(void) { return 2; }
 _Bool RadioManagement_TxStale(void) { return 0; }
+_Bool RadioManagement_TxWait(uint32_t *seen) { (void)seen; return 0; }
 
 /* smeter-fix: the S-meter offset lives in pmr171_rfpath_glue.c, which the sim does not build */
 #include <stdint.h>

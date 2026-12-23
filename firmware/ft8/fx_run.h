@@ -28,6 +28,8 @@ enum fxr_err  { FXR_OK = 0, FXR_E_CALL = 1, FXR_E_VALUE = 2 };
 struct fx_run {
     struct fx_seq seq;
     uint8_t mode, run, stop, how, parity, unkey, off_wait;
+    uint8_t held;              /* keying, and a flash erase dropped the request: asked again after it */
+    struct fx_seq seq0;        /* the sequence before this slot's text, for a slot such a stop took */
     uint8_t unkeyed;           /* the last tick returned FXR_UNKEY: its pending is stale (the unkey clears the request) */
     uint16_t hz;
     uint32_t wd_ms, last_cmd;  /* the local clock (ms) of the operator's last command */
@@ -44,6 +46,7 @@ struct fx_run_in {
     uint8_t  link_up;     /* the link that started it still holds control */
     uint8_t  decoding;    /* the last slot's decode isn't done yet */
     uint8_t  other_tx;    /* another source holds TX (CAT, the link's PTT, VOX, tune): not a plain panel key */
+    uint8_t  wait;        /* no key-up is taken for now, and one asked was dropped: a flash erase, not a refusal */
 };
 
 void fx_run_init(struct fx_run *r);

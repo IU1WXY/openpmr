@@ -30,7 +30,17 @@ static txp_settings_t S;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 uint32_t HAL_GetTick(void) { return now_ms; }
-int RadioManagement_IsTxDisabled(void) { return ts.tx_disable != 0; }
+/* fix-366-3: a flash erase held the main loop for ms: the requests asked before its end are dropped, and for `settle` ms
+ * more none is taken (radio_management.c's TxStale and TxWait; test_stopkeys has their own text) */
+static uint32_t erases, settle_t0, settle;
+static int RadioManagement_TxStale(void) { return now_ms - settle_t0 < settle; }
+int RadioManagement_TxWait(uint32_t *seen) { const int s = erases != *seen; *seen = erases; return RadioManagement_TxStale() || s; }
+__attribute__((unused)) static void stop_for(uint32_t ms, uint32_t more)
+{
+    now_ms += ms; erases++; settle_t0 = now_ms; settle = more;
+    if (ts.txrx_mode != TRX_MODE_TX) ts.ptt_req = 0;
+}
+int RadioManagement_IsTxDisabled(void) { return RadioManagement_TxStale() || ts.tx_disable != 0; }
 void RadioManagement_Request_TxOn(void) { requests++; ts.ptt_req = 1; }
 /* TX off at once, or as the PTT handler does: after off_ticks ticks, unless a PTT request comes first */
 void RadioManagement_Request_TxOff(void)
@@ -488,6 +498,34 @@ int main(void)
         pass(30000);
         CHECK(ts.txrx_mode == TRX_MODE_RX && requests == 1, "mic PTT case %d: let go, RX and no key-up after", lp);
     }
+
+    /* fix-366-3: a repeat due as a flash erase holds the main loop, or a send whose request it dropped, waits for its end:
+     * the whole clip goes out and the loop runs on */
+    for (int asked = 0; asked < 2; asked++) for (int more = 0; more <= 2000; more += more ? 1950 : 50) {
+        fresh();
+        keyer_loop_set(&K, 3, 2000);
+        CHECK(Pmr171Keyer_Send(0, 1) == KEYER_OK, "stop %d %d: a loop of 3", asked, more);
+        pass(1500);
+        CHECK(requests == 1 && ts.txrx_mode == TRX_MODE_RX && Pmr171Keyer_State() == KEYER_GAP, "stop %d %d: in the gap", asked, more);
+        const uint32_t whole = txn;             /* the first send, with no stop */
+        while (now_ms < K.gap_t0 + K.gap_ms - 100u) pass(10);
+        for (int k = 0; asked && requests == 1 && k < 60; k++) pass(10);
+        CHECK(requests == 1 + asked, "stop %d %d: asked %d", asked, more, requests);
+        stop_for(700, (uint32_t)more);
+        pass(more);
+        CHECK(requests == 1 + asked && Pmr171Keyer_Refused() == PMR171_KEYER_R_NONE, "stop %d %d: waits, refused %d", asked, more, Pmr171Keyer_Refused());
+        txn = 0;
+        pass(1500);
+        CHECK(requests == 2 + asked && whole > 40000u && txn == whole, "stop %d %d: the clip whole: %u", asked, more, (unsigned)txn);
+        pass(8000);
+        CHECK(Pmr171Keyer_Why() == KEYER_WHY_CAP && keyer_sends(&K) == 3u && ts.txrx_mode == TRX_MODE_RX, "stop %d %d: the loop to its end, why %d", asked, more, Pmr171Keyer_Why());
+    }
+    fresh();
+    CHECK(Pmr171Keyer_Send(0, 0) == KEYER_OK, "stop: a send");
+    stop_for(700, 50);
+    ts.tx_disable = 1;
+    pass(200);
+    CHECK(Pmr171Keyer_Why() == KEYER_WHY_REFUSED && ts.txrx_mode == TRX_MODE_RX, "a refusal after a stop is still one");
 
     /* review 165, 2: a loop ends when the frequency, band or mode changes (the panel's dial and CAT
      * both write df.tune_new and ts.dmod_mode; the host has the one variable for each) */

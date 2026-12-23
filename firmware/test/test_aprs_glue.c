@@ -17,7 +17,17 @@ static uint16_t pushed_n;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 uint32_t HAL_GetTick(void) { return now_ms; }
-bool RadioManagement_IsTxDisabled(void) { return ts.tx_disable != 0; }
+/* fix-366-3: a flash erase held the main loop for ms: the requests asked before its end are dropped, and for `settle` ms
+ * more none is taken (radio_management.c's TxStale and TxWait; test_stopkeys has their own text) */
+static uint32_t erases, settle_t0, settle;
+bool RadioManagement_TxStale(void) { return now_ms - settle_t0 < settle; }
+bool RadioManagement_TxWait(uint32_t *seen) { const int s = erases != *seen; *seen = erases; return RadioManagement_TxStale() || s; }
+__attribute__((unused)) static void stop_for(uint32_t ms, uint32_t more)
+{
+    now_ms += ms; erases++; settle_t0 = now_ms; settle = more;
+    if (ts.txrx_mode != TRX_MODE_TX) ts.ptt_req = 0;
+}
+bool RadioManagement_IsTxDisabled(void) { return RadioManagement_TxStale() || ts.tx_disable != 0; }
 void RadioManagement_Request_TxOn(void)
 {
     requests++;
@@ -408,6 +418,39 @@ int main(void)
     kiss_run(want, (uint16_t)wn, 10000);
     CHECK(last_stop == APRS_S_HOLD, "hold: the cap follows the TOT");
     tot_ms = KISS_HOLD_NO_TOT_MS;
+    /* fix-366-3: a beacon or a KISS frame due as a flash erase holds the main loop waits for its end and goes out;
+     * a link's frame taken before it too, one asked in it is refused to the app at once, never sent later */
+    kiss_idle();
+    pass(KISS_REST_MS + 1000);
+    for (int w = 0; w < 3; w++) for (int asked = w == 2; asked < 2; asked++) for (int more = 0; more <= 2000; more += more ? 1950 : 50) {
+        const int q0 = requests, e0 = refusals;
+        pmr171_aprs_int = w == 0;
+        pass(10);
+        if (w == 0) B.next_ms = now_ms;
+        if (w == 1) CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0, "a stop: a KISS frame taken");
+        if (w == 2) CHECK(Pmr171Aprs_SendFrame(2, 7, want, (uint16_t)wn) == 0, "a stop: a link's frame taken");
+        for (int k = 0; asked && requests == q0 && k < 3000; k++) pass(10);
+        CHECK(requests == q0 + asked && ts.txrx_mode == TRX_MODE_RX, "a stop %d %d %d: asked %d", w, asked, more, requests - q0);
+        stop_for(1200, (uint32_t)more);
+        pass(more);
+        CHECK(requests == q0 + asked && (!asked || Pmr171Aprs_Holding()), "a stop %d %d %d: waits, stop %d", w, asked, more, last_stop);
+        last_stop = 99;
+        CHECK(until_keyed(8000), "a stop %d %d %d: goes out, stop %d", w, asked, more, last_stop);
+        kiss_idle();
+        CHECK(requests == q0 + asked + 1 && last_stop == APRS_S_DONE && refusals == e0, "a stop %d %d %d: whole, stop %d", w, asked, more, last_stop);
+    }
+    pmr171_aprs_int = 0;
+    pass(10);
+    stop_for(1200, 50);
+    CHECK(Pmr171Aprs_SendFrame(2, 8, want, (uint16_t)wn) == OPE_TX_REFUSED && !Pmr171Aprs_Holding(), "a link's frame queued in the stop: refused");
+    pass(100);
+    stop_for(1200, 50);
+    ts.tx_disable = 1;
+    pass(100);
+    CHECK(Pmr171Aprs_SendFrame(2, 9, want, (uint16_t)wn) == 0, "TX disabled: taken");
+    pass(50);
+    CHECK(last_stop == APRS_S_REFUSED && !Pmr171Aprs_Holding(), "a refusal after a stop is still one");
+    ts.tx_disable = 0;
 #endif
     printf("test_aprs_glue: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
