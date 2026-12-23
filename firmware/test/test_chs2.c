@@ -721,7 +721,7 @@ static void t_reserve(void)
         if (chs2_put_ext(&st, c, x, true) != CHS_OK) break;
         nx++;
     }
-    CHECK(nx == 640u);                           /* (4096 - 1 - 64) words: 1000 records and 640 exts of 16 bytes */
+    CHECK(nx == 638u);                           /* (4096 - 2 - 64) words: 1000 records and 638 exts of 16 bytes (640 before the generation word) */
     ext_in_of(x, 900, 1);
     CHECK(chs2_put_ext(&st, 900, x, true) == CHS_ERR_FULL);
     for (uint16_t c = 0; c < NCH; c++) {
