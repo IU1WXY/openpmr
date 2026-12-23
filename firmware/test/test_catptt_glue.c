@@ -60,6 +60,8 @@ void Ft817Cat_TxOnCat(void);
 #include FT817DRV
 #undef RadioManagement_Request_TxOnCat
 static uint8_t ft817_tag[CAT_BUFFER_SIZE];
+static uint8_t ft817_run[CAT_BUFFER_SIZE];
+#define FT817_PORT_MIXED 0xFFu
 static uint8_t ft817_key_port;
 #include FT817TAG
 
@@ -378,6 +380,21 @@ int main(void)
     (void)ft817_put(CAT_IF_RS232, 0x00);
     ft817_service();
     CHECK(ee_calls == 1 && ee_granted);
+    /* review of #347, point 3: any byte of the five from the serial port, at any place in the ring, and it isn't USB's */
+    for (int start = 0; start < CAT_BUFFER_SIZE; start++)
+        for (unsigned from = 0; from < 32; from++) {
+            static const uint8_t w[5] = { 0x80, 0x10, 0x01, 0x00, 0xBC };
+            reset(); ee_calls = 0; usb_grant = 1;
+            cat_head = cat_tail = start;
+            for (int k = 0; k < 5; k++)
+                CHECK(ft817_put((from >> k) & 1u ? CAT_IF_RS232 : CAT_IF_USB, w[k]) != 0);
+            ft817_service();
+            CHECK(ee_calls == 1 && ee_granted == (from == 0));
+            for (int k = 0; k < 5; k++)     /* the next one, all USB's, right behind it: taken */
+                CHECK(ft817_put(CAT_IF_USB, w[k]) != 0);
+            ft817_service();
+            CHECK(ee_calls == 2 && ee_granted);
+        }
     /* USB without its grant: refused there too */
     reset(); ee_calls = 0; usb_grant = 0;
     ee_put(CAT_IF_USB);

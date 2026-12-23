@@ -72,4 +72,5 @@ void Pmr171Cat_SetSplit(int on);   /* dead-keys: the SPLIT key, through glue_set
 /* ft817-ee-guard: UHSDR's FT-817 EEPROM write above 0x7FFF (cat_driver.c): 0 when a settings row's own set took
  * it, else nonzero (NACK) and nothing written (mw_ee_write). cat_ptt: the FT-817 driver's own PTT. */
 int Pmr171Cat_EeWrite(uint16_t slot, uint16_t value, int cat_ptt);
+#define FT817_PORT_MIXED 0xFFu   /* Ft817Cat_CmdPort: the command's five bytes came on more than one link */
 #endif /* PMR171_CAT_GLUE_H */

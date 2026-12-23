@@ -458,8 +458,8 @@ static int ee(uint16_t slot, uint16_t raw, bool keyed) { ee_calls = 0; ee_v = -1
 
 static void test_ee(void)
 {
-    const int lock = st_find(169), sleep = st_find(177), cal = st_find(435);
-    CHECK(lock >= 0 && sleep >= 0 && cal >= 0);
+    const int sleep = st_find(177), cal = st_find(435);
+    CHECK(sleep >= 0 && cal >= 0);
     /* keyed or a PTT asked for: refused, every row, nothing set */
     CHECK(ee(169, 1, true) == MW_ERR_BUSY && ee_calls == 0);
     CHECK(ee(177, 5, true) == MW_ERR_BUSY && ee_calls == 0);
@@ -471,13 +471,41 @@ static void test_ee(void)
     /* the Calibration row is info only; ST_KEY_NONE + n rows (the power table's picker) have no slot */
     CHECK(ee(435, 1, false) == MW_ERR_BAD && ee_calls == 0);
     CHECK(st_find(ST_KEY_NONE + 54) >= 0 && ee(ST_KEY_NONE + 54, 3, false) == MW_ERR_BAD && ee_calls == 0);
-    /* TX lock: through the row's own set, the range clamped first, the set's refusal passed back */
-    ee_ret = 0;
-    CHECK(ee(169, 1, false) == 0 && ee_calls == 1 && ee_row == (unsigned)lock && ee_v == 1);
-    CHECK(ee(169, 7, false) == 0 && ee_calls == 1 && ee_row == (unsigned)lock && ee_v == 1);
+    /* review of #347, point 2: what may transmit and which link may control, never this way: TX lock, TX range, Region,
+     * the CAT sandbox (315 is CAT's IQ frequency, not it), RTS PTT, RS-232, USB to the PC, USB control */
+    static const uint16_t never[] = { 169, 490, 433, 409, 438, 436, 817,
+        426, 673, 878, 437,             /* the SWR trip, watt protection, PA temperature limit, TX timer */
+        506, 507, 675, 678, 685,        /* VOX and its level, A-CALL's mode, the first and last slot's on */
+        544, 548 };                     /* the APRS beacon, the KISS TNC */
+    for (unsigned k = 0; k < sizeof never / sizeof never[0]; k++)
+        for (uint16_t v = 0; v < 3; v++) {
+            const int r = ee(never[k], v, false);
+            if (st_find(never[k]) < 0 || r != MW_ERR_BAD || ee_calls)
+                printf("slot %u value %u: row %d, %d, %d sets\n", never[k], v, st_find(never[k]), r, ee_calls);
+            CHECK(st_find(never[k]) >= 0 && r == MW_ERR_BAD && ee_calls == 0);
+        }
+    CHECK(st_table[ST_R_CAT_SANDBOX].group == st_table[ST_R_USB_CONTROL].group);
+    unsigned shut = 0, open = 0;
+    for (unsigned i = 0; i < ST_ROWS; i++) {   /* every row of the three pages, and the other pages still written */
+        const st_entry_t *r = &st_table[i];
+        if (r->key >= ST_KEY_NONE || !(r->models & ST_M_PMR171)) continue;
+        const bool page = !strcmp(st_groups[r->group].name, "Transmit") || !strcmp(st_groups[r->group].name, "Links")
+                          || r->group == st_table[ST_R_ACL_MODE].group;
+        const int x = ee(r->key, (uint16_t)r->lo, false);
+        if (page) { shut++; CHECK(x == MW_ERR_BAD && ee_calls == 0); }
+        else if (ee_calls) open++;
+    }
+    CHECK(shut >= 30 && open >= 100);
+    /* a user setting: through the row's own set, the range clamped first, the set's refusal passed back */
     ee_ret = 7;
-    CHECK(ee(169, 0, false) == 7 && ee_calls == 1 && ee_v == 0);
+    CHECK(ee(177, 4, false) == 7 && ee_calls == 1 && ee_v == 4);
     ee_ret = 0;
+    /* point 4: brightness and LED brightness (0 stored is the brightest, the page shows 5 less it): the raw word is the
+     * row's stored value, as 0xBB reads it, so a program that writes back what it read changes nothing */
+    for (uint16_t v = 0; v <= 5; v++) {
+        CHECK(ee(497, v, false) == 0 && ee_row == ST_R_BRIGHT && ee_v == v && st_from_shown(ee_row, 5 - v) == v);
+        CHECK(ee(496, v, false) == 0 && ee_v == v && st_from_shown(ee_row, 5 - v) == v);
+    }
     /* a user setting in range: Screen sleep 0-15 */
     CHECK(ee(177, 5, false) == 0 && ee_calls == 1 && ee_row == (unsigned)sleep && ee_v == 5);
     CHECK(ee(177, 0xFFFF, false) == 0 && ee_v == 15);

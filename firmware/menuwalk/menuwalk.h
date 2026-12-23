@@ -101,7 +101,9 @@ int mw_row_text(unsigned row, bool tx_busy, unsigned n);
  * slot with a number, list or on/off row is written, and only as SET_VALUE writes it: mw_row_value's range, then
  * set(row, v), the row's own set (the TX policy's refusals, UHSDR's side effects). 0 when set took it; else nonzero
  * and nothing written: no grant (MW_ERR_LISTEN, any slot: granted is the link's own rule for a SET_VALUE, held or
- * given with no prompt, opctl_grant_now), the USB control row even with the grant, keyed or a PTT asked for (any row), a slot with no row on this model (calibration, the power
+ * given with no prompt, opctl_grant_now), a row that decides what may
+ * transmit or which link may control even with the grant (the Transmit, Links and A-CALL pages, the APRS beacon,
+ * the KISS TNC), keyed or a PTT asked for (any row), a slot with no row on this model (calibration, the power
  * tables and factors, the tuner's tunes), an action, info or text row, a range wider than 16 bits, or set's no. */
 typedef int (*mw_ee_set_fn)(unsigned row, int32_t v);
 int mw_ee_write(unsigned model, uint16_t slot, uint16_t raw, bool keyed, bool granted, mw_ee_set_fn set);

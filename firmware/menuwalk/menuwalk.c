@@ -232,6 +232,17 @@ int mw_row_steps(unsigned row, bool tx_busy, int steps, int32_t *v)
     return r;
 }
 
+/* The rows an FT-817 write never sets, the grant or not (review of #347): one 5-byte command with no question asked, and
+ * some FT-817 programs write the EEPROM blind. The Transmit page (TX lock, TX range, Region, the SWR, watt and heat
+ * trips, the TX timer, VOX), the Links page (RS-232, PTT by RTS, the CAT sandbox, USB control), A-CALL, and the two
+ * other rows that make the radio send by itself or for a computer. A new row on those pages is refused too. */
+static bool mw_ee_never(unsigned row)
+{
+    const unsigned group = st_table[row].group;
+    return group == st_table[ST_R_TXLOCK].group || group == st_table[ST_R_USB_CONTROL].group
+        || group == st_table[ST_R_ACL_MODE].group || row == ST_R_APRS_INT || row == ST_R_KISS;
+}
+
 int mw_ee_write(unsigned model, uint16_t slot, uint16_t raw, bool keyed, bool granted, mw_ee_set_fn set)
 {
     if (!granted)
@@ -245,7 +256,7 @@ int mw_ee_write(unsigned model, uint16_t slot, uint16_t raw, bool keyed, bool gr
         const st_entry_t *r = &st_table[i];
         if (r->key != slot || !(r->models & model))
             continue;
-        if (i == ST_R_USB_CONTROL)              /* fix-347-2: the grant's own setting, on the radio only */
+        if (mw_ee_never(i))                     /* fix-347-2: USB control, the grant's own setting, first */
             return MW_ERR_BAD;
         if (r->lo < INT16_MIN || r->hi > (int32_t)UINT16_MAX)
             return MW_ERR_BAD;
