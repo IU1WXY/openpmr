@@ -269,6 +269,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     if (out.abort_send)                 // a trip, a latch, or unkeyed any refusal of a key request (pa-derate: the duty stop too)
     {
         CwGen_AbortSending();           // the CW text and the digital modes' TX buffer: no re-key
+        CwGen_DropKept();               // cw-key-memory: nor what a key's over hasn't sent yet
     }
     {
         // the user's level: before tune when tune set its own (RadioManagement_Tune)

@@ -137,6 +137,8 @@ void CwDecoder_WpmDisplayClearOrPrepare(bool prepare) { }
 void CwDecoder_WpmDisplayUpdate(bool force_update) { }
 int sim_n_cwspeed, sim_n_dds, sim_n_cwdec;   /* counted for the "set" scene's CW rows */
 void CwGen_SetSpeed(void) { sim_n_cwspeed++; }
+void CwGen_DropKept(void) { }
+bool CwGen_KeysKept(void) { return false; }
 void CwGen_AbortSending(void) { }   /* the keyed move's unkey (#308): nothing is sending in a scene */
 void softdds_configRunIQ(float32_t freq[2], uint32_t samp_rate, uint8_t smooth) { (void)freq; (void)samp_rate; (void)smooth; sim_n_dds++; }
 void CwDecode_Filter_Set(void) { sim_n_cwdec++; }

@@ -37,6 +37,7 @@ static bool Board_PttDahLinePressed(void) { return line_pressed; }
 static void CatDriver_DropPtt(void) { drops++; }
 static void Pmr171TxRefuse_Note(uint8_t r) { notes++; noted = r; }
 int Pmr171ChanUi_KeyUpWait(void) { return look; }
+static bool CwGen_KeysKept(void) { return false; }   /* test_cwkeep */
 
 #include GATE
 

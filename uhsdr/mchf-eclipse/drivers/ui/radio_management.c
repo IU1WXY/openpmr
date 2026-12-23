@@ -1145,6 +1145,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             }
 #ifndef PMR171_RX_ONLY
             CwGen_AbortSending(); // refusal-ends-send: a CW text, keyer macro or RTTY/PSK send ends with this unkey
+            CwGen_DropKept();     // cw-key-memory: and what a key's over hasn't sent yet
 #endif
             if (ts.tune)
             {
@@ -2482,7 +2483,7 @@ void RadioManagement_HandlePttOnOff()
                 // up here. The hold ends with the scan's stop, on Request_TxOff, or with the mic's PTT let go.
                 if (Pmr171ChanUi_KeyUpWait())
                 {
-                    held = !(tx_by == TXSW_BY_LINE && Board_PttDahLinePressed() == false);
+                    held = !(tx_by == TXSW_BY_LINE && Board_PttDahLinePressed() == false && CwGen_KeysKept() == false);
                 }
                 else
 #endif
@@ -2493,7 +2494,7 @@ void RadioManagement_HandlePttOnOff()
                 // PTT, VOX, CAT, a key or an app keys once the relays are quiet (or is refused past the wait's
                 // limit); Request_TxOff clears it as before. The mic's PTT let go before then drops it.
                 held = ts.txrx_mode == TRX_MODE_RX && Pmr171Tuner_KeyWaiting()
-                       && !(tx_by == TXSW_BY_LINE && Board_PttDahLinePressed() == false);
+                       && !(tx_by == TXSW_BY_LINE && Board_PttDahLinePressed() == false && CwGen_KeysKept() == false); // cw-key-memory: a tapped CW key waits too
 #endif
                 }
 #endif

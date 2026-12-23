@@ -168,6 +168,7 @@ static uint8_t tx_by = TXSW_BY_OTHER;
 STUB bool RadioManagement_IsTxDisabled(void) { return false; }
 STUB bool Board_PttDahLinePressed(void) { return true; }
 STUB int Pmr171Tuner_KeyWaiting(void) { return 0; }
+STUB bool CwGen_KeysKept(void) { return false; }   /* test_cwkeep */
 STUB int Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return TXP_OK; }
 STUB void Pmr171TxRefuse_Note(int r) { (void)r; }
 static struct { int n; uint32_t hz, tx_vfo, tone; uint8_t mode, power; bool split, txoff; } keyed_on;

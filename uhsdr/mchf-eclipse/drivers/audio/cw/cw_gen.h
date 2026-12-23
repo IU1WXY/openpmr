@@ -32,6 +32,12 @@ uint8_t CwGen_CharacterIdFunc( uint32_t );
 #ifdef PMR171_BOARD
 void    CwGen_AbortSending(void);   // flush the CW text and the digital modes' TX buffer
 bool    CwGen_SenderBusy(void);     // a character sending or queued
+/* cw-key-memory: what is keyed while TX comes up goes out late, not lost */
+void    CwGen_KeyAsked(void);       // a key's press asked for TX (its interrupt)
+bool    CwGen_Keep( float32_t *i_buffer, float32_t *q_buffer, uint32_t size );   // each audio block with no CW going out
+bool    CwGen_ProcessTx( float32_t *i_buffer, float32_t *q_buffer, float32_t *side, uint32_t size );   // each one with
+bool    CwGen_KeysKept(void);       // an element waits for TX
+void    CwGen_DropKept(void);       // a trip or a refusal: none of it is sent
 #endif
 
 #endif

@@ -108,10 +108,46 @@ typedef struct PaddleState
 // Public paddle state
 PaddleState  ps;
 
+static bool   CwGen_Keyer( float32_t* i_buffer, float32_t* q_buffer, uint32_t size, bool text );
 static bool   CwGen_ProcessStraightKey( float32_t* i_buffer, float32_t* q_buffer, uint32_t size );
 static bool   CwGen_ProcessIambic( float32_t* i_buffer, float32_t* q_buffer, uint32_t size );
 static void   CwGen_TestFirstPaddle();
 static void   CwGen_ResetBufferSending();
+static void   CwGen_BreakOver(void);
+
+#ifdef PMR171_BOARD
+/* cw-key-memory: TX comes up some 0.16 s after the press that asks for it (docs/reports/cw-key-memory.md lists the waits),
+ * and longer while a tuner relay settles; what was keyed meanwhile never went out. So from that press on the keyer runs with
+ * the hand, in receive too, and each audio block's envelope is written down here; once TX is up the air reads it back, the
+ * whole over late by the same number of blocks. The break timer's end is written down as well: TX goes off when the air gets
+ * there, unless an element still waits. Nothing is kept past the over, or when the key-up is refused, dropped or tripped. */
+#define KEEP_N      2048u    /* blocks, 1500 a second, a power of two: 1.36 s; the longest wait for a tuner relay is 1.04 s */
+#define KEEP_TONE   0x100u   /* key down, no edge */
+#define KEEP_RISE   0x200u   /* the rising edge from this place in sm_table (the low byte) */
+#define KEEP_FALL   0x300u   /* the falling edge */
+#define KEEP_EDGE   0x300u
+#define KEEP_BREAK  0x400u   /* the hand's break timer ran out in this block */
+#define KEEP_START  0x800u   /* an element's first block */
+static struct
+{
+    uint16_t      env[KEEP_N];
+    uint32_t      hand;      /* blocks written */
+    uint32_t      air;       /* blocks sent: hand - air is how late the air is */
+    uint32_t      waiting;   /* elements the hand has begun and the air hasn't */
+    uint32_t      begun;     /* the first block of the air's last element */
+    bool          sending;   /* and it isn't over */
+    volatile bool on;
+    bool          up;        /* TX is up for it */
+    bool          mute;      /* dropped with an element under way: silent to its end */
+    bool          was;       /* the block before had the key down */
+    bool          brk;
+    soft_dds_t    dds;       /* the air's tone: the other one plays with the hand */
+} keep;
+static uint16_t keep_env;    /* this block's edge, from the two shapers */
+#define KEEPING (keep.on)
+#else
+#define KEEPING false
+#endif
 
 #define CW_SPACE_CHAR		1
 
@@ -464,6 +500,9 @@ static void CwGen_RemoveClickOnRisingEdge( float32_t* i_buffer, float32_t* q_buf
 {
     assert( i_buffer && q_buffer );
     assert( !( size < CW_SMOOTH_LEN )); // size shouldn't be less
+#ifdef PMR171_BOARD
+    keep_env = KEEP_RISE | ps.sm_tbl_ptr;
+#endif
 	// Do not overload
 	if(ps.sm_tbl_ptr < (CW_SMOOTH_TBL_SIZE ))
 	{
@@ -495,6 +534,9 @@ static void CwGen_RemoveClickOnFallingEdge( float32_t* i_buffer, float32_t* q_bu
 {
     assert( i_buffer && q_buffer );
     assert( !( size < CW_SMOOTH_LEN )); // size shouldn't be less
+#ifdef PMR171_BOARD
+    keep_env = KEEP_FALL | ps.sm_tbl_ptr;
+#endif
 	// Do not overload
 		// Fix ptr, so we start from the last element
     if(ps.sm_tbl_ptr > (CW_SMOOTH_TBL_SIZE - 1))
@@ -585,6 +627,12 @@ static inline uint8_t CwGen_TranslateToUperCase( uint8_t c )
 
 static void CwGen_CheckPaddleState(void)
 {
+#ifdef PMR171_BOARD
+   if (ts.txrx_mode == TRX_MODE_RX && ts.cw_text_entry == false && KEEPING == false && CatDriver_CatPttActive() == false)
+   {
+      return;   // cw-key-memory: in receive only a press that asked for TX counts, so a refused one can't go out later
+   }
+#endif
    if (CwGen_DahRequested())
    {
       ps.port_state |= CW_DAH_L;
@@ -653,7 +701,6 @@ static void CwGen_CheckDigiBufferState(void)
  */
 bool CwGen_Process( float32_t *i_buffer, float32_t *q_buffer, uint32_t blockSize )
 {
-	bool retval;
 	bool text = false;
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
 	text_k = Pmr171CwText_Tick();   // once per audio block
@@ -672,6 +719,16 @@ bool CwGen_Process( float32_t *i_buffer, float32_t *q_buffer, uint32_t blockSize
 		text_path = false;
 	}
 	text = text_path;
+#endif
+	return CwGen_Keyer(i_buffer, q_buffer, blockSize, text);
+}
+
+/* one audio block of the keyer the settings pick; the straight key's for CAT keying and typed CW */
+static bool CwGen_Keyer( float32_t *i_buffer, float32_t *q_buffer, uint32_t blockSize, bool text )
+{
+	bool retval;
+#ifdef PMR171_BOARD
+	keep_env = 0;
 #endif
 
 	if(( ts.cw_keyer_mode == CW_KEYER_MODE_STRAIGHT ) || CatDriver_CatPttActive() || text)
@@ -717,7 +774,7 @@ static bool CwGen_ProcessStraightKey( float32_t *i_buffer, float32_t *q_buffer, 
 			}
 			else if (--ps.break_timer == 0)
 			{
-			    RadioManagement_Request_TxOff();
+			    CwGen_BreakOver();
 			}
 		}
 		retval = false;
@@ -921,7 +978,7 @@ static bool CwGen_ProcessIambic( float32_t* i_buffer, float32_t* q_buffer, uint3
 				{
 					if (--ps.break_timer == 0)
 					{
-					    RadioManagement_Request_TxOff();
+					    CwGen_BreakOver();
 					}
 				}
 
@@ -935,7 +992,7 @@ static bool CwGen_ProcessIambic( float32_t* i_buffer, float32_t* q_buffer, uint3
 		{
 			// It is NECESSARY to eliminate a "glitch" at the beginning of the
 		    // first Iambic Morse DIT element in a string!
-		    if ( ts.txrx_mode == TRX_MODE_TX || ts.cw_text_entry )
+		    if ( ts.txrx_mode == TRX_MODE_TX || ts.cw_text_entry || KEEPING )
 		    {
                 ps.cw_state = CW_DIT_CHECK;
                 rerunStateMachine = true;
@@ -1072,6 +1129,19 @@ static bool CwGen_ProcessIambic( float32_t* i_buffer, float32_t* q_buffer, uint3
 }
 
 
+/* the break timer ran out: TX off, or once the air gets here */
+static void CwGen_BreakOver(void)
+{
+#ifdef PMR171_BOARD
+	if (keep.on)
+	{
+		keep.brk = true;
+		return;
+	}
+#endif
+	RadioManagement_Request_TxOff();
+}
+
 static void CwGen_TestFirstPaddle()
 {
 	if(ts.cw_keyer_mode == CW_KEYER_MODE_ULTIMATE)
@@ -1089,6 +1159,195 @@ static void CwGen_TestFirstPaddle()
 }
 
 #ifdef PMR171_BOARD
+static inline uint16_t CwGen_Kept(uint32_t block) { return keep.env[block % KEEP_N]; }
+
+/* the block the keyer just made, written down for the air */
+static void CwGen_KeepBlock(bool down)
+{
+    const bool start = down && (keep.was == false || keep_env == KEEP_RISE);
+    uint16_t e = down ? (keep_env ? keep_env : KEEP_TONE) : 0;
+    keep.was = down;
+    keep.mute = keep.mute && down && start == false;
+    if (keep.mute)
+    {
+        e = 0;
+    }
+    else if (start)
+    {
+        e |= KEEP_START;
+        keep.waiting++;
+    }
+    if (keep.brk)
+    {
+        e |= KEEP_BREAK;
+        keep.brk = false;
+    }
+    keep.env[keep.hand++ % KEEP_N] = e;
+}
+
+/* the over is done, or its TX never came: the keyer at rest, nothing left for a later one */
+static void CwGen_KeepEnd(void)
+{
+    keep.on = keep.up = keep.mute = keep.was = keep.brk = keep.sending = false;
+    keep.waiting = 0;
+    keep.air = keep.hand;
+    if (ps.key_timer != 0 || ps.cw_state != CW_IDLE)
+    {
+        ps.key_timer = 0;
+        ps.cw_state  = CW_IDLE;
+        ps.cw_char   = 0;
+    }
+    ps.port_state &= ~(CW_DIT_L | CW_DAH_L | CW_DIT_PROC);
+    ps.break_timer = 0;
+}
+
+/* From a key line's interrupt, its TX request made: keep what is keyed from here on. A key-up CAT holds keeps nothing: its
+ * keying goes out as it comes. */
+void CwGen_KeyAsked(void)
+{
+    if (keep.on || ts.dmod_mode != DEMOD_CW || ts.cw_text_entry || ts.ptt_req == false
+            || (ts.txrx_mode == TRX_MODE_RX && CatDriver_CatPttActive()))
+    {
+        return;
+    }
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    if (ts.txrx_mode == TRX_MODE_RX)
+    {
+        CwGen_KeepEnd();
+    }
+    keep.up = ts.txrx_mode == TRX_MODE_TX;   /* up already: on the air with the hand; kept should it end under this press */
+    keep.on = true;
+    __set_PRIMASK(primask);
+}
+
+/* Each audio block with no CW going out: receive, the key-up, TX's first muted blocks. True: the hand's keyer ran here. */
+bool CwGen_Keep( float32_t *i_buffer, float32_t *q_buffer, uint32_t blockSize )
+{
+    if (ts.txrx_mode == TRX_MODE_RX)
+    {
+        if (keep.on && (ts.ptt_req == false || ts.dmod_mode != DEMOD_CW || ts.cw_text_entry))
+        {
+            CwGen_KeepEnd();   // refused, let go, or the over is done
+        }
+        if (keep.sending)   // pressed as TX went off: the element that cut comes again, whole
+        {
+            if (keep.hand - keep.begun < KEEP_N)
+            {
+                keep.air = keep.begun;
+                keep.waiting++;
+            }
+            else
+            {
+                keep.mute = true;
+            }
+            keep.sending = false;
+        }
+        keep.up = false;
+    }
+    if (keep.on == false || keep.up)
+    {
+        return false;
+    }
+#ifndef PMR171_RX_ONLY
+    text_k = Pmr171CwText_Tick();   // -1: the press ended any send
+#endif
+    CwGen_KeepBlock(CwGen_Keyer(i_buffer, q_buffer, blockSize, false));
+    if (keep.waiting == 0)
+    {
+        keep.air = keep.hand;
+    }
+    else
+    {
+        while ((CwGen_Kept(keep.air) & KEEP_START) == 0)
+        {
+            keep.air++;   // to the first element not sent
+        }
+        if (keep.hand - keep.air >= KEEP_N)
+        {
+            CwGen_KeepEnd();                 // full: no TX in all that time, so the request goes too
+            RadioManagement_Request_TxOff();
+        }
+    }
+    return true;
+}
+
+/* One audio block of CW TX: the tone with the hand in side, the air's in the I and Q buffers. True: a tone on the air. */
+bool CwGen_ProcessTx( float32_t *i_buffer, float32_t *q_buffer, float32_t *side, uint32_t blockSize )
+{
+    const bool down = CwGen_Process(i_buffer, q_buffer, blockSize);
+    for (uint32_t i = 0; i < blockSize; i++)
+    {
+        side[i] = down ? i_buffer[i] : 0;
+    }
+    if (keep.on == false)
+    {
+        return down;
+    }
+    CwGen_KeepBlock(down);
+    if (keep.up == false)
+    {
+        keep.up = true;
+        if (keep.waiting == 0 && down == false && ps.break_timer == 0)
+        {
+            CwGen_SetBreakTime();   // the press was too short for a block to see: TX still ends by itself
+        }
+    }
+    const uint16_t e = CwGen_Kept(keep.air++);
+    if (e & KEEP_START)
+    {
+        keep.waiting--;
+        keep.begun = keep.air - 1u;
+    }
+    keep.sending = (e & KEEP_EDGE) != 0;
+    if ((e & KEEP_BREAK) && keep.waiting == 0)
+    {
+        RadioManagement_Request_TxOff();
+    }
+    if ((e & KEEP_EDGE) == 0)
+    {
+        return false;
+    }
+    if (keep.air != keep.hand)   // late: a tone of its own, shaped as that block was
+    {
+        if (e & KEEP_START)
+        {
+            softdds_setFreqDDS(&keep.dds, ts.cw_sidetone_freq, ts.samp_rate, true);
+        }
+        softdds_genIQSingleTone(&keep.dds, i_buffer, q_buffer, blockSize);
+        const uint32_t at = ps.sm_tbl_ptr;
+        ps.sm_tbl_ptr = e & 0xFFu;
+        if ((e & KEEP_EDGE) == KEEP_RISE)
+        {
+            CwGen_RemoveClickOnRisingEdge(i_buffer, q_buffer, blockSize);
+        }
+        else if ((e & KEEP_EDGE) == KEEP_FALL)
+        {
+            CwGen_RemoveClickOnFallingEdge(i_buffer, q_buffer, blockSize);
+        }
+        ps.sm_tbl_ptr = at;
+    }
+    return true;
+}
+
+/* An element waits for TX: the request holds though the key is up again (the tuner's relays, a scan's stop). */
+bool CwGen_KeysKept(void)
+{
+    return keep.on && keep.up == false && keep.waiting != 0;
+}
+
+/* A trip or a refusal: nothing keyed so far is sent, now or later; an element under way stays silent to its end. */
+void CwGen_DropKept(void)
+{
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    keep.waiting = 0;
+    keep.air = keep.hand;
+    keep.brk = keep.sending = false;
+    keep.mute = keep.on && keep.was;
+    __set_PRIMASK(primask);
+}
+
 // PMR-171 TX protection: at a trip, nothing queued may key again (pmr171_txprotect_glue.c).
 // From the main loop; the sender runs in the audio interrupt, so with interrupts off.
 void CwGen_AbortSending(void)
@@ -1098,6 +1357,10 @@ void CwGen_AbortSending(void)
     DigiModes_TxBufferReset();
     ps.sending_char = 0;
     ps.port_state &= ~(CW_DIT_L | CW_DAH_L);
+    if (ts.txrx_mode == TRX_MODE_RX)   // up, another asker's refusal leaves the operator's over alone; a trip drops it too
+    {
+        CwGen_DropKept();
+    }
     __set_PRIMASK(primask);
 }
 

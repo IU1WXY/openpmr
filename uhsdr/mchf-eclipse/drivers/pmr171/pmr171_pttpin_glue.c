@@ -93,6 +93,8 @@ void Pmr171PttPin_Exti(uint16_t gpio_pin)
         CwGen_DahIRQ();
     if (act & PTTPIN_DO_DIT)
         CwGen_DitIRQ();
+    if (act & PTTPIN_DO_TX)
+        CwGen_KeyAsked();                    /* cw-key-memory: CW keeps what is keyed till TX is up */
 }
 
 void Pmr171PttPin_Irq(unsigned first, unsigned last)
