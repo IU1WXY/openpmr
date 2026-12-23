@@ -56,6 +56,12 @@ int Pmr171Fault_VoxLockAtReset(void);
  * heartbeat's fault record: marker (0xFA17FA17 or 0), PC, LR, CFSR, HFSR, BFAR, IPSR. */
 #define PMR171_FAULT_WORDS 8u
 void Pmr171Fault_Words(uint32_t w[PMR171_FAULT_WORDS]);
+/* store-v2-fix 1: faults that hit inside the store's own boot code (StoreBegin to StoreEnd) before
+ * the boot was done; a boot that gets through clears it. The store stays closed at PMR171_FAULTS_CLOSE. */
+uint32_t Pmr171Fault_StoreFaults(void);
+void Pmr171Fault_StoreBegin(void);
+void Pmr171Fault_StoreClear(void);   /* Reset store: the store's fault count to 0 */
+void Pmr171Fault_StoreEnd(void);
 /* The IWDG a fault started is stopped by the system reset that follows (device check 5 Dec 2026,
  * tools/swd/iwdg-survive.tcl; an earlier note here said the opposite):
  * WdgBoot, from Pmr171Hb_Start, refreshes it and, with the fault path's mark in the DTCM,

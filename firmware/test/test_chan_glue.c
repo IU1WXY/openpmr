@@ -23,21 +23,38 @@ static int fails;
 #define CHECK(c) do { if (!(c)) { printf("    line %d: %s\n", __LINE__, #c); fails++; return; } } while (0)
 
 uint32_t HAL_GetTick(void) { return 0; }
-uint32_t Pmr171Fault_BootFaults(void) { return faults; }
+static uint32_t store_faults;
+static int mark, begins, unmarked, cleared, prog_fail;
+static uint32_t erased;
+uint32_t Pmr171Fault_StoreFaults(void) { return store_faults; }
+void Pmr171Fault_StoreBegin(void) { mark = 1; begins++; }
+void Pmr171Fault_StoreEnd(void) { mark = 0; }
+void Pmr171Fault_StoreClear(void) { cleared++; store_faults = 0; }
 void Pmr171Fault_BootDone(void) {}
-int Pmr171Flash_Readable(uint32_t addr, uint32_t len) { return !(bad && bad - addr < len); }
+int Pmr171Flash_Readable(uint32_t addr, uint32_t len) { if (!mark) unmarked++; return !(bad && bad - addr < len); }
 int Pmr171Flash_ChanReadable(uint32_t addr) { return Pmr171Flash_Readable(addr, 32); }
+/* store-v2: no old settings page here */
+static uint32_t stuck_n, stuck_step;   /* the bank's waits that ran out: one more at each look when stuck_step is 1 */
+static uint16_t v1_id = 0xFFFF, v1_val;
+static int v1_part;
+int Pmr171Flash_V1Begin(void) { return v1_id != 0xFFFF; }
+int Pmr171Flash_V1Whole(void) { return !v1_part; }
+uint32_t Pmr171Flash_Stuck(void) { return stuck_n += stuck_step; }
+int Pmr171Flash_V1Setting(uint16_t id, uint16_t* value) { if (id != v1_id) return 0; *value = v1_val; return 1; }
+int Pmr171Flash_V1Key(uint8_t slot, uint8_t rec[48]) { (void)slot; memset(rec, 0, 48); return -1; }
 int Pmr171Flash_ChanErase(uint32_t sector)
 {
     if (sector != 12 && sector != 13) return -1;
+    erased |= 1u << sector;
     memset((void*)(uintptr_t)(0x08000000u + sector * CHANSTORE_SECTOR_SIZE), 0xFF, CHANSTORE_SECTOR_SIZE);
     return 0;
 }
 int Pmr171Flash_ChanProgram(uint32_t addr, const uint32_t* words)
 {
     uint8_t* p = (uint8_t*)(uintptr_t)addr;
-    if (prog_fails) return -1;
+    if (prog_fails || prog_fail) return -1;
     if (addr < WIN || addr >= 0x081C0000u || addr % 32) return -1;
+    if (!mark) unmarked++;
     for (int i = 0; i < 32; i++) if (p[i] != 0xFF) return -1;
     memcpy(p, words, 32);
     return 0;
@@ -95,10 +112,184 @@ static void case_poweroff_says(void)
     CHECK(Pmr171Chan_PowerOff() == 0);
 }
 
+/* store-v2-fix 1: three boot faults outside the store's code leave it open; three in it close it, TX off */
+static void case_boot_faults(void)
+{
+    faults = 3;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetPut(7, 70) == 0);
+}
+static void case_store_faults(void)
+{
+    store_faults = 3;
+    CHECK(Pmr171Store_Open() != 0 && Pmr171Store_SetPut(7, 70) != 0);
+    const char* n = Pmr171Chan_Note();
+    CHECK(n && strstr(n, "TX OFF"));
+}
+/* store-v2-fix-3 1: the migration's copy fails: the note says TX is off and a restart tries again */
+static void case_not_moved(void)
+{
+    prog_fail = 1;
+    CHECK(Pmr171Store_Open() != 0);
+    const char* n = Pmr171Chan_Note();
+    CHECK(n && strstr(n, "NOT MOVED") && strstr(n, "TX OFF") && strstr(n, "RESTART"));
+}
+/* store-v3-fix-3 2 (store-v3-review finding 2): a read-only store with no CHS2 copy (store-v2's 0x82
+ * header) isn't up: the config store is ERROR, so TX is refused (17), and the note says TX is off */
+static void case_readonly_no_copy(void)
+{
+    uint8_t* h = (uint8_t*)(uintptr_t)WIN;
+    const uint32_t m = CHANSTORE_MAGIC, gen = 1;
+    memcpy(h, &m, 4); memcpy(h + 4, &gen, 4);
+    h[8] = 1000 & 0xFF; h[9] = 1000 >> 8; h[10] = 116; h[11] = 0;
+    h[12] = CHANSTORE_MODEL_PMR171; h[13] = CHANSTORE_EXT_SIZE; h[14] = 0x82;
+    const uint32_t c = chanstore_crc32(h, 28);
+    memcpy(h + 28, &c, 4);
+    CHECK(Pmr171Store_Open() != 0 && chs2_readonly(&cs) && !chs2_in_use(&cs) && Pmr171Chan_IsChs2() == 0);
+    CHECK(Pmr171Store_SetPut(7, 70) != 0);
+    const char* n = Pmr171Chan_Note();
+    CHECK(n && strstr(n, "READ ONLY") && strstr(n, "TX OFF"));
+}
+/* and a healthy CHS2 store is up (config store FLASH: never 17), its note not TX OFF */
+static void case_chs2_up(void)
+{
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Chan_IsChs2() == 1 && !chs2_readonly(&cs));
+    const char* n = Pmr171Chan_Note();
+    CHECK(!n || !strstr(n, "TX OFF"));
+}
+/* store-v2-fix-3 2: every use of the store is inside the fault path's store mark, once each */
+static void case_mark_whole(void)
+{
+    uint16_t v = 0;
+    uint8_t k[48];
+    chan_record_t r;
+    rec_fill(&r, 0x21);
+    CHECK(Pmr171Store_Open() == 0 && begins == 2);   /* store-next: the look, then the move */
+    CHECK(Pmr171Store_SetPut(7, 70) == 0 && Pmr171Store_SetGet(7, &v) == 1 && v == 70);
+    memset(k, 0x5A, sizeof k);
+    CHECK(Pmr171Store_KeyPut(1, k) == 0 && Pmr171Store_KeyGet(1, k) == 1);
+    CHECK(Pmr171Chan_Backend()->store(3, &r) == 0);
+    Pmr171Chan_Backend()->load(3, &r);
+    Pmr171Chan_Poll();
+    Pmr171Chan_PowerOff();
+    CHECK(begins == 10 && mark == 0 && unmarked == 0);
+}
+/* store-v2-fix-3 5: Reset store does nothing to an open store */
+static void case_reset_open(void)
+{
+    uint16_t v = 0;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetPut(7, 70) == 0);
+    erased = 0;
+    CHECK(Pmr171Chan_Closed() == 0 && Pmr171Chan_ResetStore() == 0);
+    CHECK(erased == 0 && cleared == 0 && Pmr171Store_SetGet(7, &v) == 1 && v == 70);
+}
+/* store-v2-fix-3 5: on a closed store it erases 12 and 13 only and clears the fault count */
+static void case_reset_closed(void)
+{
+    uint8_t* s12 = (uint8_t*)(uintptr_t)WIN;
+    uint8_t* s14 = s12 + 2u * CHANSTORE_SECTOR_SIZE;
+    memset(s12, 0x00, 64); memset(s12 + CHANSTORE_SECTOR_SIZE, 0x00, 64); s14[100] = 0x42;
+    store_faults = 3;
+    CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 1);
+    CHECK(Pmr171Chan_ResetStore() == 1);
+    CHECK(erased == (1u << 12 | 1u << 13) && cleared == 1 && store_faults == 0);
+    CHECK(s12[0] == 0xFF && s12[63] == 0xFF && s12[CHANSTORE_SECTOR_SIZE] == 0xFF && s14[100] == 0x42);
+}
+void NVIC_SystemReset(void) { }   /* Pmr171Chan_Restart: not called by these cases */
+/* store-v2-fix-5 6: in TX, Reset store erases nothing and keeps the count (its only TX guard) */
+static void case_reset_tx(void)
+{
+    uint8_t* s12 = (uint8_t*)(uintptr_t)WIN;
+    memset(s12, 0x00, 64); memset(s12 + CHANSTORE_SECTOR_SIZE, 0x00, 64);
+    store_faults = 3;
+    CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 1);
+    erased = 0; cleared = 0; ts.txrx_mode = TRX_MODE_TX;
+    const int r = Pmr171Chan_ResetStore();
+    ts.txrx_mode = TRX_MODE_RX;
+    CHECK(r == 0 && erased == 0 && cleared == 0 && store_faults == 3 && s12[0] == 0x00);
+}
+/* fix-6-2 4: Reset store on a damaged store erases only the damaged sector: the good copy beside stays */
+static void case_reset_damaged(void)
+{
+    static struct chs2 t;
+    const uint16_t id = 7, v = 70, w = 71;
+    CHECK(chs2_open(&t, &flash_ops, CHANSTORE_SECTOR_A, CHANSTORE_SECTOR_B, CHANSTORE_MODEL_PMR171) == CHS_OK);
+    CHECK(chs2_migrate(&t, NULL, true) == CHS_OK && chs2_set_put(&t, &id, &v, 1, true) == CHS_OK);
+    const unsigned a = t.sector[t.active], o = t.sector[1 - t.active];
+    uint8_t* pa = (uint8_t*)(uintptr_t)(0x08000000u + a * CHANSTORE_SECTOR_SIZE);
+    uint8_t* po = (uint8_t*)(uintptr_t)(0x08000000u + o * CHANSTORE_SECTOR_SIZE);
+    memcpy(po, pa, CHANSTORE_SECTOR_SIZE);           /* a good copy beside */
+    CHECK(chs2_set_put(&t, &id, &w, 1, true) == CHS_OK);
+    pa[28] ^= 1;                                     /* the newest header fails its check, a save after it */
+    erased = 0;
+    CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 1);
+    const char* n = Pmr171Chan_Note();
+    CHECK(n && strcmp(n, "STORE DAMAGED, TX OFF") == 0);
+    CHECK(Pmr171Chan_ResetStore() == 1 && erased == 1u << a && po[0] != 0xFF && pa[0] == 0xFF);
+}
+/* store-next (review-366 L4): a wait for the bank that ran out during the open looks like no store: not opened, nothing
+ * moved over it, no Reset store */
+static void case_not_read(void)
+{
+    uint16_t v = 0;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetPut(7, 70) == 0);
+    looked = moved = cs_open = false; erased = 0; stuck_step = 1;
+    CHECK(Pmr171Store_MoveDue() == 0 && Pmr171Store_Open() != 0 && Pmr171Store_Up() == 0 && Pmr171Store_SetRoom() == 0);
+    const char* n = Pmr171Chan_Note();
+    CHECK(n && strstr(n, "NOT READ") && strstr(n, "TX OFF") && Pmr171Chan_Closed() == 0 && Pmr171Chan_ResetStore() == 0 && erased == 0);
+    CHECK(Pmr171Store_SetPut(8, 80) != 0);
+    looked = moved = false; stuck_step = 0;       /* the next start: all there */
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetGet(7, &v) == 1 && v == 70);
+}
+/* and one that ran out while the old settings were read: no header lands, the next start moves them */
+static void case_move_not_whole(void)
+{
+    uint16_t v = 0;
+    v1_id = 33; v1_val = 333; v1_part = 1;
+    CHECK(Pmr171Store_MoveDue() == 1 && Pmr171Store_Open() != 0 && !chs2_in_use(&cs));
+    const char* n = Pmr171Chan_Note();
+    CHECK(n && strstr(n, "NOT MOVED"));
+    CHECK(Pmr171Store_SetPut(8, 80) != 0 && !chs2_in_use(&cs));   /* nor by a later save's own try */
+    looked = moved = cs_open = false; v1_part = 0;
+    CHECK(Pmr171Store_MoveDue() == 1 && Pmr171Store_Open() == 0 && Pmr171Store_SetGet(33, &v) == 1 && v == 333);
+    CHECK(Pmr171Store_MoveDue() == 0);
+}
+/* page-roll on this store: a nearly full log is copied at a start; a failed copy leaves the one in use */
+static void case_start_turn(void)
+{
+    uint16_t v = 0;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_StartFull() == 0);
+    uint16_t k = 0;
+    while (Pmr171Store_StartFull() == 0 && k < 5000u) { k++; if (Pmr171Store_SetPut(7, k) != 0) break; }
+    CHECK(Pmr171Store_SetRoom() == (CHS2_START_FREE - 1u) * 6u);
+    prog_fail = 1;
+    CHECK(Pmr171Store_Turn() != 0 && Pmr171Store_Up() == 1 && Pmr171Store_SetGet(7, &v) == 1 && v == k);
+    prog_fail = 0; ts.txrx_mode = TRX_MODE_TX; erased = 0;
+    CHECK(Pmr171Store_Turn() != 0 && erased == 0);
+    ts.txrx_mode = TRX_MODE_RX;
+    CHECK(Pmr171Store_Turn() == 0 && Pmr171Store_StartFull() == 0 && Pmr171Store_SetRoom() > 3000u * 6u);
+    looked = moved = cs_open = false;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetGet(7, &v) == 1 && v == k);
+    chan_record_t r;                               /* every channel in use: a fresh log is short, and not turned at every start */
+    for (uint16_t c = 0; c < 1000u; c++) { rec_fill(&r, (uint8_t)(c + 1u)); CHECK(Pmr171Chan_Backend()->store(c, &r) == 0); }
+    CHECK(Pmr171Store_Turn() == 0 && Pmr171Store_StartFull() == 0 && Pmr171Store_SetRoom() < 500u * 6u);
+}
 static const struct { const char* name; void (*fn)(void); } cases[] = {
+    { "store-next: a store that can't be read is left alone", case_not_read },
+    { "store-next: a move that didn't read all is not kept", case_move_not_whole },
+    { "store-next: the start's turn-over", case_start_turn },
     { "power-off: a waiting save that is lost is said", case_poweroff_says },
     { "import: an unreadable word in sector 14", case_import_unreadable },
     { "menu import: waiting saves kept when it won't run", case_menu_import_keeps },
+    { "store-v2-fix 1: faults outside the store leave it open", case_boot_faults },
+    { "store-v3-fix-3 2: read only with no CHS2 copy: not up, TX off", case_readonly_no_copy },
+    { "store-v3-fix-3 2: a healthy CHS2 store is up", case_chs2_up },
+    { "store-v2-fix 1: faults in the store close it, TX off", case_store_faults },
+    { "store-v2-fix-3 1: not moved: TX off, a restart retries", case_not_moved },
+    { "store-v2-fix-3 2: the mark over every store use", case_mark_whole },
+    { "store-v2-fix-3 5: Reset store refused while open", case_reset_open },
+    { "store-v2-fix-3 5: Reset store erases 12-13 only", case_reset_closed },
+    { "store-v2-fix-5 6: Reset store refused in TX", case_reset_tx },
+    { "fix-6-2 4: Reset store keeps a good copy beside a damaged one", case_reset_damaged },
 };
 
 int main(void)

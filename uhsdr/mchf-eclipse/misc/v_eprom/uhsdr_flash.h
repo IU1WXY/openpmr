@@ -74,26 +74,38 @@
 uint16_t Flash_Init();
 uint16_t Flash_ReadVariable(uint16_t addr, uint16_t* value);
 uint16_t Flash_WriteVariable(uint16_t addr, uint16_t value);
+#ifdef PMR171_BOARD
+/* store-v2-fix 5: a save's settings held from Begin and written at End, up to six a store word */
+void Pmr171Flash_SaveBegin(void);
+uint16_t Pmr171Flash_SaveEnd(void);
+#endif
 uint16_t Flash_UpdateVariable(uint16_t addr, uint16_t value);
 #if defined(PMR171_BOARD)
 /* the channel store's writers, sectors 12-13 only: 0 ok, -1 refused or failed */
 int Pmr171Flash_ChanProgram(uint32_t addr, const uint32_t* words);   /* one 32-byte flash word */
 int Pmr171Flash_ChanErase(uint32_t sector);
-uint32_t Pmr171Flash_FreeSlots(void);   /* pf2-fix: free variable slots in the settings page; 0 no valid page */
+uint32_t Pmr171Flash_FreeSlots(void);   /* settings a save may write with no copy of the store (an erase); 0 no store or read only */
 void Pmr171Flash_CountBegin(void);       /* store-autosave: Flash_UpdateVariable counts what differs, writes nothing */
 uint32_t Pmr171Flash_CountEnd(void);     /* ends the count; returns the values that would have been written */
-/* store-autosave: one autosave. With fewer than `near` free slots, count() runs once in count mode,
+/* store-autosave: one autosave. With room for fewer than `near` settings, count() runs once in count mode,
  * and the save is skipped when what it would write plus PMR171_AUTOSAVE_MARGIN doesn't fit; else
  * save() runs (0 ok). The values index the autosave's counters. */
 #define PMR171_AUTOSAVE_MARGIN 16u   /* slots: a value that moves between the count and the save */
 typedef enum { PMR171_AUTOSAVE_OK = 0, PMR171_AUTOSAVE_FAILED = 1, PMR171_AUTOSAVE_SKIPPED = 2 } pmr171_autosave_t;
 pmr171_autosave_t Pmr171Flash_AutoSave(uint32_t near, uint16_t (*count)(void), uint16_t (*save)(void));
 int Pmr171Flash_SaveTurns(uint16_t (*count)(void));   /* page-roll: 1: the save count() counts won't fit: it erases */
-int Pmr171Flash_StartFull(void);   /* page-roll: at a start: 1: the page has too few free slots left for the day */
+int Pmr171Flash_StartFull(void);   /* page-roll: at a start: 1: too few free words left for the day */
 int Pmr171Flash_StartTurn(void);   /* and turns it over: 1 done */
-int Pmr171Flash_StartLeft(void);   /* before the store's init: 1: a turn-over was cut short, the init finishes it (an erase) */
-int Pmr171Flash_StartKept(void);   /* after a failed init or turn-over: 1: a page with the settings still reads */
+int Pmr171Flash_StartLeft(void);   /* before the store's init: 1: the first start's move is due (an erase may run) */
+int Pmr171Flash_StartKept(void);   /* after a failed init or turn-over: 1: the store with the settings is still up */
 uint32_t Pmr171Flash_Erases(void);   /* erases since the start, sectors 10-13: each held the main loop */
+/* store-v2: the old settings page (sectors 10-11), read only, for the migration. V1Begin picks and reads the
+ * pages once (1: settings there); V1Whole 0: a wait for the bank ran out since, so nothing is built on it. */
+int Pmr171Flash_V1Begin(void);
+int Pmr171Flash_V1Whole(void);
+int Pmr171Flash_V1Setting(uint16_t id, uint16_t* value);   /* 1 found */
+int Pmr171Flash_V1Key(uint8_t slot, uint8_t rec[48]);       /* 1 present, 0 empty, -1 none */
+uint32_t Pmr171Flash_Stuck(void);   /* waits for the bank that ran out since the start */
 int Pmr171Flash_ChanReadable(uint32_t addr);   /* 1: the flash word reads without a bus fault or double ECC error */
 int Pmr171Flash_Readable(uint32_t addr, uint32_t len);   /* 1: every flash word in sectors 10-14 reads; read only */
 /* Key slots 0-3, a 48-byte record each (firmware/keyslot): Get 1 present, 0 empty,

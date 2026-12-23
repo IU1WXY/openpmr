@@ -3077,11 +3077,10 @@ static uitime_note_t ui_note;
 // parity-fix-2: the settings saved once they have stood 10 s unchanged, in RX only, so a pulled
 // battery or a crash keeps them. Looked at every 500 ms; a save writes only the values that
 // differ from the store (Flash_UpdateVariable). Word: [0] saves done, [1] saves failed,
-// [2] saves skipped (pf2-fix): the save might start a page transfer (an erase, over a second), so it
+// [2] saves skipped (pf2-fix): the save would copy the store into its other sector (an erase, over a second), so it
 // waits for a quiet moment (page-roll, uitime_roll_*), looked at again after 60 s too. store-autosave: with
-// fewer free slots than MAX_VAR_ADDR, a first pass counts the values that differ from the store and
-// writes nothing; the save is skipped only when they and a margin don't fit, not for the last
-// MAX_VAR_ADDR slots of each page's life (994 of 4094 since EEPROM_FIRST_UNUSED reached 995).
+// room for fewer than MAX_VAR_ADDR settings, a first pass counts the values that differ from the store and
+// writes nothing; the save is skipped only when they and a margin don't fit the log's free words.
 // The decision is Pmr171Flash_AutoSave (uhsdr_flash.c, tested in test_flash_store).
 volatile uint32_t pmr171_autosave[3] __attribute__((used));   // indexed by pmr171_autosave_t
 // fix-340: the count pass. The save copies the dial and mode into the active band's memory before

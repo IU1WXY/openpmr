@@ -61,6 +61,8 @@ static int get_active_vfo(void) { return VFO_A; }
 static bool RadioManagement_IsGenericBand(const BandInfo *b) { (void)b; return false; }
 static void ConfigStorage_CopySerial2RAMCache(void) {}
 static int Pmr171ModeKey_Now(void) { return 0; }
+static void Pmr171Flash_SaveBegin(void) { }
+static uint16_t Pmr171Flash_SaveEnd(void) { return 0; }   /* the batch itself: test_flash_store */
 static int chan_ok, chan_flushes;
 static int Pmr171Chan_PowerOff(void) { chan_flushes++; return chan_ok; }
 

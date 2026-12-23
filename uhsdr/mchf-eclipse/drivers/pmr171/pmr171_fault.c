@@ -13,6 +13,7 @@
 #include "pmr171_fault.h"
 #include "keepram.h"
 #include "startcount.h"
+#include "pmr171_power_glue.h"          /* pmr171_diag.rcc_rsr: Pmr171Power_HoldEarly's copy of RCC_RSR */
 #include "pmr171_txprotect_glue.h"
 
 #define FAULT_WORDS ((volatile uint32_t *)KEEPRAM_FAULT)   /* keepram.h: every such word */
@@ -69,6 +70,22 @@ static uint32_t count_get(void)
     return m == FAULT_MAGIC && n == ~c && n <= FAULT_MAX ? n : 0u;
 }
 
+/* store-v2-fix 1: STORE_WORDS[0] marks the store's boot code running; [1] and [2] count the
+ * faults that hit inside it before the boot was done (valid with the count's magic in [0]) */
+#define STORE_WORDS ((volatile uint32_t *)KEEPRAM_STORE)   /* was FAULT_WORDS[4]-[6], the beacon's mark since #349 */
+#define STORE_MARK 0x53544F52u
+#define STORE_MARK_LATE 0x5354524Cu   /* store-v2-fix-5: set after the boot got through, never counted */
+static uint32_t store_get(void)
+{
+    const uint32_t m = guarded_read(&FAULT_WORDS[0]), n = guarded_read(&STORE_WORDS[1]), c = guarded_read(&STORE_WORDS[2]);
+    return m == FAULT_MAGIC && n == ~c && n <= FAULT_MAX ? n : 0u;
+}
+static void store_set(uint32_t n)
+{
+    STORE_WORDS[1] = n;
+    STORE_WORDS[2] = ~n;
+    __DSB();
+}
 static void count_set(uint32_t n)
 {
     FAULT_WORDS[0] = FAULT_MAGIC;
@@ -249,6 +266,23 @@ static void wdg_set(uint32_t pr)
 void Pmr171Fault_WdgBoot(void)
 {
     WDG_KICK();                           /* what is left of the fault path's timeout, if it runs */
+    /* store-v2-fix-5 5: a boot's mark still set at a watchdog reset is a hang in the store (or the fault
+     * path stopped before its count): counted as a store fault. The fault path clears the mark before
+     * its own count, so nothing is counted twice. The reset flags are then removed (RMVF, the one
+     * writable bit), so an older reset's flag can't count a later mark. */
+    /* store-v3-fix-3 3: main's Pmr171Power_HoldEarly keeps RCC_RSR in pmr171_diag and clears the flags
+     * before this runs, so its copy is read too (zero from start-up when HoldEarly hasn't run) */
+    const bool hang = ((RCC->RSR | pmr171_diag.rcc_rsr) & RCC_RSR_IWDG1RSTF) != 0u
+                      && guarded_read(&STORE_WORDS[0]) == STORE_MARK;
+    RCC->RSR = RCC_RSR_RMVF;
+    RCC->RSR = 0u;
+    STORE_WORDS[0] = 0u;                  /* store-v2-fix-3 2: the mark is not this boot's */
+    if (hang)
+    {
+        const uint32_t sn = store_get();
+        count_set(count_get());           /* the magic store_get needs, the count as it reads */
+        store_set(sn < FAULT_MAX ? sn + 1u : sn);
+    }
     if (guarded_read(&FAULT_WORDS[3]) == WDG_MAGIC)
     {
         wdg_set(WDG_LONG);                /* the fault path started it: about 32 s from here */
@@ -312,7 +346,14 @@ void Pmr171Fault_Reset(void)
 #ifndef PMR171_RX_ONLY
     wdg_set(WDG_LONG);                    /* TX is off: time for the bootloader and the boot */
 #endif
-    const uint32_t n = count_get();
+    const uint32_t n = count_get(), sn = store_get();
+    /* store-v2-fix-5 3: the store's own code runs in thread mode; a fault in an interrupt (stacked
+     * xPSR's exception number not 0) is not the store's. No frame read: not known, counted as before. */
+    const uint32_t xpsr = frame_word(fault_frame, 7);
+    const bool thread = xpsr == 0xFFFFFFFFu || (xpsr & 0x1FFu) == 0u;
+    const bool in_store = thread && guarded_read(&STORE_WORDS[0]) == STORE_MARK;
+    STORE_WORDS[0] = 0u;
+    store_set(!boot_done && in_store ? (sn < FAULT_MAX ? sn + 1u : sn) : sn);
     count_set(!boot_done ? (n < FAULT_MAX ? n + 1u : n) : n >= PMR171_FAULTS_CLOSE ? n : 0u);
     START_WORDS[3] = SC_CRASHED;          /* this start ended in a fault; a lock-up before here ends in the watchdog, which counts too */
     __DSB();
@@ -373,8 +414,27 @@ void Pmr171Fault_BootDone(void)
 {
     boot_done = true;
     start_faults = count_get();
+    store_set(0u);                        /* a boot that got through: the next reset tries the store again */
     if (count_get() < PMR171_FAULTS_CLOSE)
         count_set(0);
+}
+uint32_t Pmr171Fault_StoreFaults(void)
+{
+    return store_get();
+}
+void Pmr171Fault_StoreClear(void)
+{
+    store_set(0u);                        /* store-v2-fix-3 5: Reset store, before its restart */
+}
+void Pmr171Fault_StoreBegin(void)
+{
+    STORE_WORDS[0] = boot_done ? STORE_MARK_LATE : STORE_MARK;
+    __DSB();
+}
+void Pmr171Fault_StoreEnd(void)
+{
+    STORE_WORDS[0] = 0u;
+    __DSB();
 }
 
 #ifndef FAULT_SRC  /* not in firmware/test/test_fault.c: its stubs have no HFSR, BFAR or tick */

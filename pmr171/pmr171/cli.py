@@ -137,7 +137,7 @@ def _fw_model_sure(ask, unmarked):
 
 def cmd_fw(a):
     from .fwupdate import UpdateError, UPDATER, held_sectors, reason_words
-    from .oproto import UPD_STATES, CAP_UPDATE
+    from .oproto import UPD_STATES, CAP_UPDATE, CAP_CHS2
     u = _fw_updater(a)
     try:
         if a.fw == "backup":
@@ -146,6 +146,7 @@ def cmd_fw(a):
             radio, st = u.status(a.hash)
             print(f"firmware : {radio.get('release') or '(no name)'}, serial update "
                   f"{'yes' if radio.get('caps', 0) & CAP_UPDATE else 'no (bit 28 unset)'}")
+            print(f"store    : {'CHS2' if radio.get('caps', 0) & CAP_CHS2 else 'older layout (bit 30 unset)'}")
             if radio.get("release") == UPDATER and st["state"] == 0 and st["next"]:
                 print(f"state    : in rescue: update it, or it tries to start in {st['next']} s (`pmr171 restart`: now)")
             else:

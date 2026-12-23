@@ -258,7 +258,9 @@ extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
 #define SETWALK_PARTS 10u   /* fix-338-2: setwalk1 to setwalk10, the settings walk's rows in parts of at most 18.0 of the record's 24 MB (MiB), measured (check.py reads this line) */
-static const char* const UI_SCENES[] = { "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "cwstored", "txoffnote", "mutenote", "bothnote" };
+static const char* const UI_SCENES[] = { "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "cwstored", "txoffnote", "mutenote", "bothnote",
+                                           "rsopen", "rsrow", "rsask", "rsno", "rsyes", "rsout", "rsnote", "rstxoff",
+                                           "rsleft", "rslong", "rsenc", "rslink", "rsrestore" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -1011,6 +1013,84 @@ static void fu_scene(const char* s)
  * to the prompt (Pmr171Oproto_PanelKey), not to the screen, and Settings stays on its group list. promptnone: no
  * prompt, and RIGHT reaches Settings: it opens the selected group (Pmr171UiApps_SetSelLabel goes from none to a row). */
 extern int sim_prompt, sim_pk_calls;
+/* store-v2-fix-4: SET's Reset store row and its question, and the store's notes. rsopen: the store
+ * open, System's second row is not Reset store but Model check, and its press asks nothing (store-v3-fix-2;
+ * on store-v2 the knob stayed on Firmware update, then System's only other row). rsrow: closed, the row picked. rsask: its question up, no text lost. rsno, rsyes, rsout: MENU
+ * says no, a short RIGHT yes (one reset, one restart), 30 s no. rsnote, rstxoff: the store's note and
+ * TX refusal through the notes' path, each narrower than the scope it is centred in. */
+extern int sim_store_closed, sim_store_resets, sim_restarts;
+extern const char *sim_txprotect_txt;
+bool Pmr171UiApps_ResetStoreUp(void);
+static void rs_fail(const char *s, const char *why) { fprintf(stderr, "%s: %s\n", s, why); host_exit(2); }
+static void rs_scene(const char *s)
+{
+    steps(100);
+    if (!strncmp(s, "rsnote", 6) || !strcmp(s, "rstxoff"))
+    {
+        const char *t = s[2] == 'n' ? "STORE NOT MOVED, TX OFF: RESTART" : "TX off: store";
+        if (UiLcdHy28_TextWidth(t, 0) > sd.Slayout->full.w) rs_fail(s, "the text is wider than the scope");
+        sim_txprotect_txt = t;
+        steps(30);   /* inside the note's 1 s */
+        return;
+    }
+    sim_store_closed = strcmp(s, "rsopen") != 0;
+    Pmr171UiKeys_Event(true, KEY_MENU);   /* the apps grid, tile 8 (Settings), System, its second row */
+    steps(50);
+    Pmr171UiApps_Key(UK_TURN, false, 7);
+    Pmr171UiApps_Key(UK_ENC, false, 0);
+    Pmr171UiApps_Key(UK_TURN, false, sim_group("System"));   /* store-v3-fix-2: by name; System is no longer the last group (A-CALL, Broadcast FM after it) */
+    Pmr171UiApps_Key(UK_ENC, false, 0);
+    Pmr171UiApps_Key(UK_TURN, false, 1);
+    steps(50);
+    if (!strcmp(s, "rsopen"))   /* store-v3-fix-2: System has more rows than on store-v2, so the knob no longer stays on Firmware update: */
+    {                           /* with Reset store hidden, the second row is the one after it, Model check, and its press asks nothing */
+        const char *l = Pmr171UiApps_SetSelLabel();
+        if (l == NULL || strcmp(l, "Model check") != 0) rs_fail(s, "store open: the second row is not Model check");
+    }
+    if (!strcmp(s, "rsrow")) { if (Pmr171UiApps_ResetStoreUp() || sim_fu_up()) rs_fail(s, "a question is up"); return; }
+    const uint16_t lost = pmr171_text_lost;
+    Pmr171UiApps_Key(UK_ENC, false, 0);
+    steps(50);
+    if (!strcmp(s, "rsopen")) { if (Pmr171UiApps_ResetStoreUp() || sim_fu_up()) rs_fail(s, "store open: the press asked a question"); return; }
+    if (!Pmr171UiApps_ResetStoreUp()) rs_fail(s, "store closed: the question is not up");
+    if (pmr171_text_lost != lost) rs_fail(s, "the question's text does not fit");
+    if (!strcmp(s, "rsask")) return;
+    if (!strcmp(s, "rslink"))   /* store-v2-fix-5 2: a link's RIGHT is dropped; the question stays */
+    {
+        Pmr171UiKeys_FromLink(true);
+        Pmr171UiKeys_Event(false, KEY_RIGHT);
+        Pmr171UiKeys_FromLink(false);
+        steps(100);
+        if (!Pmr171UiApps_ResetStoreUp() || sim_store_resets || sim_restarts) rs_fail(s, "a link's key answered the question");
+        return;
+    }
+    if (!strcmp(s, "rsrestore"))   /* store-v2-fix-5 4: the page put back (an update's question gone) says no */
+    {
+        Pmr171UiApps_Restore();
+        steps(50);
+        Pmr171UiApps_Key(UK_LR, false, 1);
+        steps(100);
+        if (sim_store_resets || sim_restarts) rs_fail(s, "a RIGHT after Restore said yes");
+        return;
+    }
+    if (!strcmp(s, "rsno")) Pmr171UiApps_Key(UK_MENU, false, 0);
+    else if (!strcmp(s, "rsyes")) Pmr171UiApps_Key(UK_LR, false, 1);
+    else if (!strcmp(s, "rsleft")) Pmr171UiApps_Key(UK_LR, false, -1);   /* store-v2-fix-5 6: each no */
+    else if (!strcmp(s, "rslong")) Pmr171UiApps_Key(UK_LR, true, 1);
+    else if (!strcmp(s, "rsenc")) Pmr171UiApps_Key(UK_ENC, false, 0);
+    else { sim_ms += 31000u; }
+    steps(100);
+    const int yes = !strcmp(s, "rsyes");
+    if (Pmr171UiApps_ResetStoreUp()) rs_fail(s, "the question is still up");
+    if (pmr171_text_lost != lost) rs_fail(s, "after the answer: text does not fit");
+    if (sim_store_resets != yes || sim_restarts != yes) rs_fail(s, yes ? "yes: not one reset and one restart" : "no: the store was reset");
+    if (!yes && !Pmr171UiApps_Up()) rs_fail(s, "no: the Settings page is not back");
+}
+
+/* prompt-any: a link's "allow control?" prompt asking (scene.c's sim_prompt) while UHSDR's menu (promptmenu)
+ * or the apps grid (promptapps) is up: a short RIGHT on the radio goes to the prompt (Pmr171Oproto_PanelKey),
+ * not to the screen. promptnone: no prompt, and RIGHT still moves the menu. */
+extern int sim_prompt, sim_pk_calls, sim_menu_moves;
 static void prompt_scene(const char* s)
 {
     const int asking = strcmp(s, "promptnone") != 0, apps = !strcmp(s, "promptapps");
@@ -1596,6 +1676,7 @@ static void ui_scene(const char* s)
         const unsigned w = Pmr171MainView_Layout()->pad + Pmr171Font_Width(n, P171_FONT_16);
         if (w > 320u) { fprintf(stderr, "bothnote: the notice ends at %u, past 320\n", w); host_exit(2); }
     }
+    else if (!strncmp(s, "rs", 2)) { rs_scene(s); }
     else if (!strncmp(s, "modes", 5))
     {
         const int hide = !strcmp(s, "modeshide");   /* mode-list-hide: CW and Digital on Mode off */
