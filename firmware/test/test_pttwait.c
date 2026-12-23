@@ -38,6 +38,11 @@ static void CatDriver_DropPtt(void) { drops++; }
 static void Pmr171TxRefuse_Note(uint8_t r) { notes++; noted = r; }
 int Pmr171ChanUi_KeyUpWait(void) { return look; }
 static bool CwGen_KeysKept(void) { return false; }   /* test_cwkeep */
+static bool CwGen_KeptMoved(void) { return false; }
+static void CwGen_DropKept(void) { }
+static uint32_t __get_PRIMASK(void) { return 0; }
+static void __set_PRIMASK(uint32_t v) { (void)v; }
+static void __disable_irq(void) { }
 
 #include GATE
 

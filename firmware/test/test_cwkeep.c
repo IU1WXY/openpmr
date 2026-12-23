@@ -2,7 +2,8 @@
  * cw-key-memory (review-366-3): no CW element is lost while the radio goes to transmit. The fork's own cw_gen.c, whole,
  * with radio_management.c's requests and HandlePttOnOff and pmr171_pttpin_glue.c's lines and interrupt, cut out by the
  * Makefile, under a scripted hand: audio blocks 1500 a second, the main loop's look every 10 ms, a key-up of 152 ms in
- * which the audio interrupt runs on and TX's first 10 ms muted (the TX mute default) (block() calls the keyer as audio_driver.c and tx_processor.c do). The measure is the
+ * which the audio interrupt runs on and TX's first 10 ms muted (the TX mute default) (block() calls the keyer as audio_driver.c and tx_processor.c do).
+ * The switch to receive is muted too, but for its last 3 ms, when TX is still the mode and no carrier is left. The measure is the
  * same hand on a radio that is always in TX: as many elements, each as long, shaped alike, and one lag for a whole over.
  * With arguments it prints what review-366-3's simulation of master prints: "table MS" or "random MS TEXTS KEYER".
  */
@@ -30,7 +31,11 @@ static struct {
     volatile bool ptt_req, tx_stop_req;
     bool tune, cw_text_entry;
     uint32_t cw_sidetone_freq, samp_rate;
+    const int *band;
 } ts;
+static const int bands[2];
+static bool vfo_b, vox;
+static bool is_vfo_b(void) { return vfo_b; }
 static struct { uint32_t tune_new; } df = { 14050000u };
 static uint64_t blk;
 static bool in_irq;
@@ -52,7 +57,7 @@ static int Pmr171Tuner_CwHeld(void) { return 0; }
 static int Pmr171SwrSweep_CwHeld(void) { return 0; }
 static int Pmr171ChanUi_KeyUpWait(void) { return scan_wait; }
 static int Pmr171Tuner_KeyWaiting(void) { return tuner_wait; }
-static bool Pmr171Vox_Holding(void) { return false; }
+static bool Pmr171Vox_Holding(void) { return vox; }
 static bool Pmr171Ft8_Holding(void) { return false; }
 static bool Pmr171Aprs_Holding(void) { return false; }
 static int Pmr171Keyer_Holding(void) { return 0; }
@@ -86,6 +91,7 @@ void RadioManagement_Request_TxOff(void);
 static void RadioManagement_SwitchTxRx(uint8_t mode, bool tune_mode);
 static bool Board_PttDahLinePressed(void);
 static bool Board_DitLinePressed(void);
+static void Pmr171TxRefuse_Note(uint8_t r);
 #include CW_SRC
 
 static void Pmr171TxRefuse_Note(uint8_t r) { (void)r; notes++; CwGen_AbortSending(); }
@@ -137,23 +143,29 @@ static void out(el_t *e, int *n, bool *was, bool on, const float *i, const float
     if (on) { e[*n - 1].b = blk; e[*n - 1].sum += s; }
     *was = on;
 }
+static bool unkey;                         /* the switch to receive runs */
+static int unkey_end;                      /* its blocks with the mute over and TX still the mode */
+static void (*hook)(void);                 /* another interrupt, each block */
 static void block(void)
 {
     static float i[32], q[32], side[32];
     blk++;
     while (iE < nE && now() + 1e-4 >= t0 + E[iE].t) { line(E[iE].l, E[iE].on); iE++; }
     in_irq = true;
+    if (hook) hook();
     bool on = false;
     if (ts.txrx_mode == TRX_MODE_RX) {
         if (!CwGen_Keep(i, q, 32) && ts.cw_keyer_mode != CW_KEYER_MODE_STRAIGHT && (ts.cw_text_entry || ts.dmod_mode == DEMOD_CW))
             (void)CwGen_Process(i, q, 32);
         to_tx = true;
     } else if (to_tx || muted > 0) { to_tx = false; muted--; (void)CwGen_Keep(i, q, 32); }
+    else if (unkey && --unkey_end >= 0) (void)CwGen_Keep(i, q, 32);
     else if (ts.dmod_mode == DEMOD_CW) {
         on = CwGen_ProcessTx(i, q, side, 32);
         bool s = false;
         for (int k = 0; k < 32; k++) s |= side[k] != 0.0f;
         out(tone, &ntone, &tone_was, s, side, NULL);
+        if (unkey) { CHECK(!on); on = false; }   /* PB1 is low: nobody hears it */
     }
     in_irq = false;
     out(air, &nair, &air_was, on, i, q);
@@ -174,7 +186,9 @@ static void RadioManagement_SwitchTxRx(uint8_t mode, bool tune_mode)
     tuner_wait = false;
     if (mode == TRX_MODE_TX && refuse) { block(); CatDriver_DropPtt(); Pmr171TxRefuse_Note(TXR_TX_LOCK); return; }   /* some checks leave the request to HandlePttOnOff */
     if (mode == TRX_MODE_TX) { keyups++; tx_by = TXSW_BY_OTHER; }
+    if (mode == TRX_MODE_RX && ts.txrx_mode == TRX_MODE_TX) { CwGen_TxEnds(); unkey = true; unkey_end = (int)((U_ms - 3) * 1.5); }
     for (double t = 0; t < (mode == TRX_MODE_TX ? S_ms : U_ms); t += 2.0 / 3.0) block();
+    unkey = false;
     ts.txrx_mode = mode;
     if (mode == TRX_MODE_TX) { tx_up = blk; muted = (int)(MUTE_MS * 1.5); }
 }
@@ -224,6 +238,7 @@ static void ready(uint8_t keyer, int wpm, int delay)
     ts.txrx_mode = TRX_MODE_RX; ts.dmod_mode = DEMOD_CW; ts.cw_keyer_mode = keyer; ts.cw_rx_delay = (uint8_t)delay;
     ts.cw_keyer_speed = (uint8_t)wpm; ts.cw_keyer_weight = 100; ts.cw_sidetone_freq = 750; ts.samp_rate = 48000;
     ts.ptt_req = ts.tx_stop_req = ts.tune = ts.cw_text_entry = false;
+    ts.band = &bands[0]; vfo_b = vox = false;
     muted = 0;
     cat_ptt = cat_key = scan_wait = tuner_wait = refuse = late = always = false;
     tuner_ms = 0; text_now = -1; nE = iE = meant = 0; sent[0] = 0;
@@ -258,7 +273,8 @@ static void reference(const char *txt, uint8_t keyer, int wpm, double phase)
     memcpy(ref, air, sizeof ref); nref = nair; memcpy(ref_sent, sent, sizeof sent);
 }
 static const char *const kname[] = { "iambic B", "iambic A", "straight", "ultimatic" };
-/* every element of the hand's on the air, as long and shaped alike, one lag an over, TX's end the CW delay after the last */
+/* every element of the hand's on the air, as long and shaped alike, one lag an over; TX ends the CW delay after the hand's last
+ * element or as the air's is sent, the later one; after a relay's wait the CW delay after the air's */
 static void same(const char *txt, uint8_t keyer, int wpm, int delay, double phase)
 {
     snprintf(what, sizeof what, "%s, %s, %d wpm, delay %d, phase %.1f, key-up %.0f ms", txt, kname[keyer], wpm, delay, phase, S_ms + MUTE_MS);
@@ -275,8 +291,10 @@ static void same(const char *txt, uint8_t keyer, int wpm, int delay, double phas
         CHECK(lag * 2 / 3 >= S_ms + MUTE_MS - 1 && lag * 2 / 3 <= S_ms + MUTE_MS + U_ms + 12);
         if (k && air[k].over == air[k - 1].over) CHECK(air[k].a - air[k - 1].a == ref[k].a - ref[k - 1].a);
     }
-    const double tail = (double)(tx_dn - last_c) * 2 / 3, cw = (delay * 50 + 1) * 2.0 / 3.0 + (keyer == CW_KEYER_MODE_STRAIGHT ? 0 : ps.pause_time * 2.0 / 3.0);
-    CHECK(tail >= cw + U_ms - 2 && tail <= cw + U_ms + 13);
+    const double tail = (double)(tx_dn - last_c) * 2 / 3, lag = (double)((last_c - b0) - (ref[nref - 1].b - ref0)) * 2 / 3;
+    const double air_cw = (delay * 50 + 1) * 2.0 / 3.0, hand_cw = air_cw + (keyer == CW_KEYER_MODE_STRAIGHT ? 0 : ps.pause_time * 2.0 / 3.0) - lag;
+    const double end = lag < 250 ? fmax(hand_cw, 0) : fmax(hand_cw, air_cw);
+    CHECK(tail >= end + U_ms - 2 && tail <= end + U_ms + 13);
     CHECK(keyer == CW_KEYER_MODE_STRAIGHT || strncmp(sent, ref_sent, strlen(txt)) == 0);   /* the decoded text too */
 }
 
@@ -469,7 +487,7 @@ static void sidetone(void)   /* the audio block's tone goes with the hand once T
     for (uint8_t k = 0; k < 4; k++) {
         snprintf(what, sizeof what, "the audio block, %s", kname[k]);
         reference("5NN TU", k, 20, 0);
-        ready(k, 20, 8);
+        ready(k, 20, 50);
         const uint64_t b0 = blk;
         key("5NN TU", 20, 0);
         CHECK(ntone >= nref - 2 && ntone <= nref);
@@ -522,6 +540,223 @@ static int randoms(int n, uint8_t keyer)
     return 0;
 }
 
+/* ---- fix-373: review-373's cases (M1 to M3, L1 to L5) */
+static bool stuck(void) { return ts.txrx_mode == TRX_MODE_TX; }
+static double stop_at = 1e18;
+static uint64_t stopped;
+static void stop_hook(void) { if (now() >= stop_at) { stop_at = 1e18; stopped = blk; RadioManagement_Request_TxOff(); } }   /* CAT's RTS off, over USB */
+
+/* M1, L1, L2: no way in leaves TX up with no carrier */
+static void left_on(void)
+{
+    for (uint8_t k = 0; k < 4; k++) for (int held = 0; held < 2; held++) for (int st = 900; st < 1500; st += 15) {
+        snprintf(what, sizeof what, "%s, %s, no main loop pass for %d ms", kname[k], held ? "held" : "tapped", st);
+        ready(k, 20, 8);
+        t0 = now();
+        E[nE++] = (edge_t){ 0, 1, 1 }; E[nE++] = (edge_t){ held ? 3500 : 60, 1, 0 };
+        always = true; run(st); always = false;
+        run(400);
+        const int n = notes;                    /* dropped: the screen says so, once */
+        CHECK(n == (nair == 0));
+        run(3600);
+        CHECK(!stuck() && !keep.on && notes == n && (n || nair >= 1));
+        if (n && !held) CHECK(nair == 0);
+    }
+    for (uint8_t k = 0; k < 4; k += 2) for (int d = 0; d <= 8; d += 8) for (int g = 0; g < 900; g += 3) {
+        snprintf(what, sizeof what, "a glitch %.0f ms after the press, %s, delay %d", 100 + g * 2.0 / 3.0, kname[k], d);
+        ready(k, 20, d);
+        t0 = now();
+        const double at = 100 + g * 2.0 / 3.0;
+        E[nE++] = (edge_t){ 0, 1, 1 }; E[nE++] = (edge_t){ 60, 1, 0 };
+        E[nE++] = (edge_t){ at, 1, 1 }; E[nE++] = (edge_t){ at, 1, 0 };
+        run(2000);
+        CHECK(!stuck() && nair == 1 && !keep.on);
+    }
+    for (uint8_t k = 0; k < 4; k += 2) for (int ms = 5; ms < 175; ms += 5) for (int again = 0; again < 2; again++) {
+        snprintf(what, sizeof what, "a stop from an interrupt %d ms into the key-up, %s%s", ms, kname[k], again ? ", pressed again in it" : "");
+        ready(k, 20, 8);
+        stop_at = now() + ms; hook = stop_hook;
+        if (again) { t0 = now(); E[nE++] = (edge_t){ 0, 1, 1 }; E[nE++] = (edge_t){ 3, 1, 0 }; E[nE++] = (edge_t){ ms + 2, 1, 1 }; E[nE++] = (edge_t){ ms + 62, 1, 0 }; run(2000); }
+        else tap(1, 60, 2000);
+        hook = NULL; stop_at = 1e18;
+        CHECK(!stuck() && !keep.on && (nair <= again || ms > 155));
+        if (again && ms < 150) CHECK(nair == 1);   /* asked after the stop: it wins */
+    }
+    for (uint8_t k = 0; k < 4; k++) for (int d = 0; d < 9; d += 8) for (int line_up = 0; line_up < 2; line_up++) {
+        snprintf(what, sizeof what, "TX asked with no key, %s, delay %d", kname[k], d);
+        ready(k, 20, d);
+        if (line_up) { ts.ptt_req = true; run(60); }   /* the first ends by itself, and the next */
+        run(1200); ts.ptt_req = true;
+        run(30); CHECK(keyups == 1 + line_up);
+        run(d * 50 * 2 / 3 + 80);
+        CHECK(!stuck() && nair == 0);
+    }
+    for (int who = 0; who < 3; who++) {
+        snprintf(what, sizeof what, "TX held in CW by %s", who == 0 ? "CAT" : who == 1 ? "VOX" : "typed CW's gaps");
+        ready(CW_KEYER_MODE_STRAIGHT, 20, 0);
+        cat_ptt = who == 0; vox = who == 1; text_now = who == 2 ? 0 : -1; ts.ptt_req = true;
+        run(8000); CHECK(stuck() && nair == 0);
+        cat_ptt = vox = false; text_now = -1;
+        run(100); CHECK(!stuck());
+    }
+}
+
+/* M2: what is pressed during the return to receive goes out whole at every CW delay (same() mutes that switch as the radio does) */
+static void unkey_whole(void)
+{
+    static const char *const T[] = { "TEST", "5NN TU", "E E E", "TETETE" };
+    static const uint8_t W[] = { 13, 20, 25, 30, 40 }, D[] = { 0, 2, 4, 8 };
+    for (int u = 15; u <= 30; u += 15) for (unsigned d = 0; d < 4; d++) for (uint8_t k = 0; k <= 2; k += 2)
+        for (unsigned t = 0; t < 4; t++) for (unsigned w = 0; w < 5; w++) for (int ph = 0; ph < 6; ph++) {
+            U_ms = u;
+            same(T[t], k, W[w], D[d], ph * 1.7);
+        }
+    U_ms = 15;
+}
+
+/* L3: someone else's stop in the operator's over: nothing begun before it goes out after it, what is pressed after it does */
+static void stop_in_over(void)
+{
+    for (uint8_t k = 0; k <= 2; k += 2) for (int ms = 200; ms < 700; ms += 7) {
+        snprintf(what, sizeof what, "a stop %d ms into an over, %s", ms, kname[k]);
+        reference("55", k, 20, 0);
+        ready(k, 20, 8);
+        const uint64_t b0 = blk;
+        stop_at = now() + ms; hook = stop_hook;
+        t0 = now(); (void)script("55", 60, k != CW_KEYER_MODE_STRAIGHT);
+        run(5000);
+        const uint64_t bs = stopped - b0;
+        hook = NULL; stop_at = 1e18;
+        int first = 0, fresh = 0, whole_ = 1;
+        for (int i = 0; i < nair; i++) first += air[i].over == 1;
+        for (int i = 0; i < nref; i++) fresh += ref[i].a - ref0 >= bs;
+        for (int i = first; i < nair; i++) whole_ &= air[i].b - air[i].a == ref[nref - nair + i].b - ref[nref - nair + i].a;
+        CHECK(keyups <= 2 && !stuck() && !keep.on);
+        if (keyups == 2) CHECK(nair - first <= fresh && whole_);
+    }
+}
+
+/* L4, L5: the band or the VFO changed while the tuner holds the key-up; another asker's refusal in that time */
+static void while_it_waits(void)
+{
+    for (uint8_t k = 0; k < 4; k++) for (int h = 0; h < 4; h++) {
+        snprintf(what, sizeof what, "%s, %s while the tuner holds it", kname[k], h == 0 ? "the band changed" : h == 1 ? "the VFO changed" : h == 2 ? "the band changed as the relays rest" : "another asker's refusal");
+        ready(k, 20, 8);
+        tuner_ms = now() + 400;
+        tap(1, 60, 100);
+        CHECK(keyups == 0 && CwGen_KeysKept());
+        if (h == 0) ts.band = &bands[1];
+        if (h == 1) vfo_b = true;
+        if (h == 2) { ts.band = &bands[1]; tuner_ms = 0; }
+        if (h == 3) Pmr171TxRefuse_Note(TXR_BUSY);
+        const int n = notes;
+        run(1500);
+        CHECK(!stuck() && !keep.on);
+        if (h == 3) CHECK(nair == 1 && keyups == 1);
+        else {
+            CHECK(nair == 0 && keyups == 0 && notes == n + 1);
+            tap(1, 60, 1500);
+            CHECK(nair == 1 && keyups == 1);
+        }
+    }
+    snprintf(what, sizeof what, "a scan's stop puts another band on");
+    ready(CW_KEYER_MODE_STRAIGHT, 20, 8);
+    scan_wait = true; tap(1, 60, 20); ts.band = &bands[1]; scan_wait = false; run(1500);
+    CHECK(nair == 1 && keyups == 1 && notes == 0);
+}
+
+/* M3: receive between words, and the space heard on the air against the hand's */
+static int rx_blk, rx_snap, seen_k, tx_k;
+static void rx_hook(void)
+{
+    if (keyups != seen_k) { seen_k = keyups; rx_snap = rx_blk; }
+    if (ts.txrx_mode == TRX_MODE_TX) tx_k = keyups;
+    else if (tx_k != 0 && keyups == tx_k) rx_blk++;
+}
+static double rx_between(uint8_t k, int wpm, int d)
+{
+    ready(k, wpm, d);
+    rx_blk = rx_snap = seen_k = tx_k = 0; hook = rx_hook;
+    t0 = now(); (void)script("TT T", 1200.0 / wpm, k != CW_KEYER_MODE_STRAIGHT);
+    run(5000); hook = NULL;
+    return rx_snap * 2 / 3.0;
+}
+/* a dit, a gap, a dit: how much longer the gap is on the air than in the hand; the least and the most */
+static void space_err(int d, double wait, double lo, double hi, double *a, double *b)
+{
+    *a = 1e9; *b = -1e9;
+    for (double gap = lo; gap < hi; gap += 7) {
+        ready(CW_KEYER_MODE_STRAIGHT, 20, d);
+        tuner_ms = now() + wait; t0 = now();
+        E[nE++] = (edge_t){ 0, 1, 1 }; E[nE++] = (edge_t){ 60, 1, 0 };
+        E[nE++] = (edge_t){ 60 + gap, 1, 1 }; E[nE++] = (edge_t){ 120 + gap, 1, 0 };
+        run(gap + wait + 1500);
+        CHECK(nair == 2 && !stuck());
+        const double e = (double)(air[1].a - air[0].a) * 2 / 3 - 60 - gap;
+        if (e < *a) *a = e;
+        if (e > *b) *b = e;
+    }
+}
+static void words(void)
+{
+    static const uint8_t W[] = { 13, 20, 30 };
+    /* master's receive time at the default delay (review-373's run); its 30 ms for the paddle at 30 wpm is of a text a dah short:
+     * the space is 280 ms there, the delay with the paddle's pause 298 */
+    static const int M[2][3] = { { 370, 130, 0 }, { 270, 30, 0 } };
+    for (int p = 0; p < 2; p++) for (int w = 0; w < 3; w++) {
+        snprintf(what, sizeof what, "receive before the last word of TT T, %s, %d wpm", p ? "paddle" : "straight", W[w]);
+        const double r = rx_between(p ? CW_KEYER_MODE_IAM_B : CW_KEYER_MODE_STRAIGHT, W[w], 8);
+        CHECK(r >= M[p][w] - 11 && nair == 3);
+    }
+    for (int d = 0; d <= 8; d += 4) {
+        double a, b;
+        snprintf(what, sizeof what, "the space on the air, delay %d", d);
+        space_err(d, 0, 20, 700, &a, &b);
+        CHECK(a >= -13 && b <= U_ms + 13);
+        snprintf(what, sizeof what, "the space on the air after a relay's wait, delay %d", d);
+        space_err(d, 600, 20, 1600, &a, &b);
+        CHECK(b <= U_ms + 13);
+    }
+    /* after a relay's wait a space ends no shorter than the CW delay and a key-up */
+    snprintf(what, sizeof what, "a word's space after a relay's wait");
+    for (double gap = 620; gap < 1500; gap += 20) {
+        ready(CW_KEYER_MODE_STRAIGHT, 20, 8);
+        tuner_ms = now() + 600; t0 = now();
+        E[nE++] = (edge_t){ 0, 1, 1 }; E[nE++] = (edge_t){ 60, 1, 0 }; E[nE++] = (edge_t){ 60 + gap, 1, 1 }; E[nE++] = (edge_t){ 120 + gap, 1, 0 };
+        run(gap + 2200);
+        CHECK(nair == 2 && (double)(air[1].a - air[0].b) * 2 / 3 > 420);
+    }
+}
+static int report(void)
+{
+    for (int p = 0; p < 2; p++) for (int d = 0; d <= 8; d += 4) for (int w = 0; w < 3; w++) {
+        const double r = rx_between(p ? CW_KEYER_MODE_IAM_B : CW_KEYER_MODE_STRAIGHT, (int[]){ 13, 20, 30 }[w], d);
+        printf("%s d%d %d wpm: rx %.0f ms, sent %d/3\n", p ? "paddle" : "straight", d, (int[]){ 13, 20, 30 }[w], r, nair);
+    }
+    for (int d = 0; d <= 8; d += 4) for (int r = 0; r < 2; r++) {
+        double a, b;
+        space_err(d, r ? 600 : 0, 20, r ? 1600 : 700, &a, &b);
+        printf("d%d wait %d: the space on the air %+.0f to %+.0f ms from the hand's\n", d, r ? 600 : 0, a, b);
+    }
+    for (int u = 15; u <= 30; u += 15) for (int p = 0; p < 2; p++) for (int d = 0; d <= 8; d += d ? d : 2) {
+        static const char *const T[] = { "TEST", "5NN TU", "E E E", "TETETE" };
+        int bad = 0, runs = 0;
+        const uint8_t k = p ? CW_KEYER_MODE_IAM_B : CW_KEYER_MODE_STRAIGHT;
+        U_ms = u;
+        for (int t = 0; t < 4; t++) for (int w = 0; w < 5; w++) for (int ph = 0; ph < 6; ph++) {
+            const int wpm = (int[]){ 13, 20, 25, 30, 40 }[w];
+            reference(T[t], k, wpm, ph * 1.7);
+            ready(k, wpm, d);
+            key(T[t], wpm, ph * 1.7);
+            int s = nair != nref || stuck();
+            for (int i = 0; !s && i < nair; i++) s = air[i].b - air[i].a + 2 < ref[i].b - ref[i].a;
+            bad += s; runs++;
+        }
+        printf("unkey %d ms, %s d%d: %d of %d texts short of an element\n", u, p ? "paddle" : "straight", d, bad, runs);
+    }
+    return 0;
+}
+
 int main(int c, char **v)
 {
     for (int k = 0; k < 1024; k++) tab[k] = 32767.0f * (float)sin(k * 3.14159265358979 / 512.0);
@@ -529,6 +764,7 @@ int main(int c, char **v)
     if (row == NULL) { printf("cw keep: no row\n"); return 1; }
     if (c > 2) S_ms = atof(v[2]) - MUTE_MS;
     if (c > 1 && strcmp(v[1], "table") == 0) return table();
+    if (c > 1 && strcmp(v[1], "report") == 0) return report();
     if (c > 4) return randoms(atoi(v[3]), (uint8_t)atoi(v[4]));
     texts();
     taps();
@@ -537,6 +773,11 @@ int main(int c, char **v)
     holds();
     others();
     sidetone();
+    left_on();
+    unkey_whole();
+    stop_in_over();
+    while_it_waits();
+    words();
     printf("cw keep: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

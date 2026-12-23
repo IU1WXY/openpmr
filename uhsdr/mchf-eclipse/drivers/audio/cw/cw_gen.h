@@ -37,7 +37,9 @@ void    CwGen_KeyAsked(void);       // a key's press asked for TX (its interrupt
 bool    CwGen_Keep( float32_t *i_buffer, float32_t *q_buffer, uint32_t size );   // each audio block with no CW going out
 bool    CwGen_ProcessTx( float32_t *i_buffer, float32_t *q_buffer, float32_t *side, uint32_t size );   // each one with
 bool    CwGen_KeysKept(void);       // an element waits for TX
+bool    CwGen_KeptMoved(void);      // the band or the VFO changed while it waited
 void    CwGen_DropKept(void);       // a trip or a refusal: none of it is sent
+void    CwGen_TxEnds(void);         // the switch to receive begins
 #endif
 
 #endif
