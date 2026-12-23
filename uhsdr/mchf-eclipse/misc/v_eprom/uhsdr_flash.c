@@ -258,6 +258,11 @@ uint32_t Pmr171Flash_EccCount(void)
 {
     return pmr171_ecc_seen;
 }
+
+/* review-358 M2: counted as each program or erase is issued, so a sector's hash over several passes sees one */
+static uint32_t pmr171_writes[4];   /* sectors 10-13 */
+static void pmr171_wrote(uint32_t sector) { if (sector - PAGE0_ID < 4u) { pmr171_writes[sector - PAGE0_ID]++; } }
+uint32_t Pmr171Flash_Writes(uint32_t sector) { return sector - PAGE0_ID < 4u ? pmr171_writes[sector - PAGE0_ID] : 0u; }
 #endif
 
 HAL_StatusTypeDef Flash_Erase(uint32_t sector)
@@ -292,6 +297,7 @@ flashEraseOp.Banks = FLASH_BANK_1;
 
 #if defined(PMR171_BOARD)
 Pmr171Fault_WdgKick();            /* a sector erase takes seconds: a full time-out each side */
+pmr171_wrote(sector);
 const HAL_StatusTypeDef hal = HAL_FLASHEx_Erase(&flashEraseOp, &sectorError);
 Pmr171Fault_WdgKick();
 return pmr171_flash_done(hal, hal != HAL_OK ? pFlash.ErrorCode : 0u, PMR171_ST_ERASE, PMR171_ST_ERASE_BUSY, sector);
@@ -653,6 +659,7 @@ static HAL_StatusTypeDef Flash_Program(uint32_t toAddress, const uint32_t* words
     {
         return pmr171_flash_fail(PMR171_ST_PROGRAM, where, FLASH->SR2, 0u);
     }
+    pmr171_wrote((toAddress - FLASH_BANK1_BASE) / FLASH_SECTOR_SIZE);
     const HAL_StatusTypeDef hal = HAL_FLASH_Program(FLASH_TYPEPROGRAM_FLASHWORD, toAddress, (uintptr_t)buf);
     pmr171_pg_off();
     const bool hal_eop = (pmr171_hal_sr2 & FLASH_SR_EOP) != 0;

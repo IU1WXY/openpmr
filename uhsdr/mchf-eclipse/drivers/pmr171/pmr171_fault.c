@@ -217,7 +217,7 @@ static uint32_t start_faults;             /* the count as this start found it */
 
 void Pmr171Fault_Words(uint32_t w[PMR171_FAULT_WORDS])
 {
-    w[0] = start_faults;
+    w[0] = boot_done ? start_faults : count_get();   /* the first 15 s: the count itself, not yet cleared (review-358 L1) */
     for (unsigned i = 0; i < 7u; i++)
         w[1u + i] = HB_WORDS[4u + i];
 }

@@ -159,6 +159,8 @@ enum oproto_err {
     OPE_RX_ONLY = 14,
     OPE_LINK_REFUSED = 15,
 };
+/* ERROR details: 15 about RESTART, only the USB cable's own client may; 7 about DIAG_GET, the sector was written */
+enum { OPROTO_WHY_OWN_CABLE = 1, OPROTO_WHY_SECTOR_WRITTEN = 1 };
 
 enum oproto_access { OPA_LISTEN = 0, OPA_WAITING = 1, OPA_CONTROL = 2 };
 enum oproto_ptt_reason { OPP_OK = 0, OPP_TX_CHECK = 1, OPP_LISTEN_ONLY = 2, OPP_LAPSED = 3,

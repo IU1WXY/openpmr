@@ -1021,7 +1021,7 @@ build/test_cwtext_glue_rx: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*
 	cp $(CWG_SRC) build/cwg_src_rx.c
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -Itest/cwglue_stub -I$(dir $(CWG_SRC)) -DCWG_SRC='"$(abspath build/cwg_src_rx.c)"' test/test_cwtext_glue.c $(CWT) -o $@
 build/test_restart_glue: test/test_restart_glue.c test/glue_cut.awk fwupdate/diaglink.c fwupdate/diaglink.h fwwriter/fwwriter.c oproto/oproto.h $(OPG_SRC) $(UIDRV_SRC) | build
-	awk -f test/glue_cut.awk -v re='^(static dl_restart_t dl_restart;|static BANK2_CODE (void|bool) (diag_env|tune_up)[(]|static void restart_(get|poll)[(])' $(OPG_SRC) > build/restart_fns.c
+	awk -f test/glue_cut.awk -v re='^(static dl_(restart|hash)_t dl_|static uint8_t dl_hash_port|static BANK2_CODE (void|bool) (diag_env|tune_up|diag_hash_poll)[(]|static void (restart_(get|poll)|streams_off)[(])' $(OPG_SRC) > build/restart_fns.c
 	awk -f test/glue_cut.awk -v re='^bool UiDriver_SaveFor' $(UIDRV_SRC) > build/restart_save.c
 	$(CC) $(CFLAGS) -DPMR171_BOARD -DPMR171_CAT -Ifwwriter -Iinclude -DGLUE='"$(abspath build/restart_fns.c)"' -DUISAVE='"$(abspath build/restart_save.c)"' \
 	  test/test_restart_glue.c fwupdate/diaglink.c fwwriter/fwwriter.c -o $@

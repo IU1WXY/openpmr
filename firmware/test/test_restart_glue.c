@@ -66,6 +66,10 @@ static void send_error_why(uint8_t code, uint8_t type, uint8_t seq, uint8_t deta
 static inline void send_error(uint8_t code, uint8_t type, uint8_t seq) { send_error_why(code, type, seq, 0); }
 static void Pmr171Oproto_SendError(int port, uint8_t code, uint8_t type, uint8_t seq) { P = &ports[port]; send_error(code, type, seq); }
 
+static uint32_t writes;
+static uint32_t Pmr171Flash_Writes(uint32_t sector) { (void)sector; return writes; }
+static int Pmr171Flash_HashRead(uint32_t a, uint32_t w[8]) { memset(w, (int)(a >> 5), 32); return 1; }
+
 #include UISAVE
 #include GLUE
 
@@ -122,8 +126,29 @@ static void t_restart(void)
     CHECK(ts.cat_band_index == 3 && saved_band == 3 && saves == 1, "a CAT band stays one, and its frequency is not saved as the VFO's");
 }
 
+/* A hash's answer belongs to the session that asked: a new HELLO, BYE or a closed port (streams_off) ends it (L8) */
+static void t_hash(void)
+{
+    fresh(); ports[0].link.hello = ports[1].link.hello = true;
+    CHECK(dl_hash_start(&dl_hash, 12, 0, writes) == 0, "hash: starts"); dl_hash_port = 1; dl_hash_seq = 7;
+    P = &ports[0]; streams_off(); CHECK(dl_hash.busy, "hash: the other port's session leaves it");
+    for (int i = 0; i < 40 && dl_hash.busy; i++) diag_hash_poll();
+    CHECK(out.n == 1 && out.type == OP_DIAG && out.port == 1 && out.seq == 7, "hash: answered to its port");
+    fresh(); (void)dl_hash_start(&dl_hash, 12, 0, writes); diag_hash_poll();
+    P = &ports[1]; streams_off();
+    for (int i = 0; i < 40 && dl_hash.busy; i++) diag_hash_poll();   /* as Pmr171Oproto_Poll asks */
+    CHECK(!dl_hash.busy && out.n == 0, "hash: a new session never gets the old one's");
+    fresh(); (void)dl_hash_start(&dl_hash, 12, 0, writes); diag_hash_poll(); writes++; diag_hash_poll();
+    CHECK(out.type == OP_ERROR && out.code == OPE_BUSY && out.about == OP_DIAG_GET && out.detail == OPROTO_WHY_SECTOR_WRITTEN && out.seq == 7,
+          "hash: a save between two slices, ERROR 7 detail 1");
+    fresh(); (void)dl_hash_start(&dl_hash, 12, 0, writes); keyed = true; diag_hash_poll();
+    CHECK(out.code == OPE_BUSY && out.detail == 0, "hash: a key-up, ERROR 7 detail 0");
+}
+
 static void t_refused(void)
 {
+    fresh(); P = &ports[1]; ask(0);
+    CHECK(out.code == OPE_LINK_REFUSED && out.detail == OPROTO_WHY_OWN_CABLE && saves == 0, "off the cable: ERROR 15 detail 1");
     fresh(); control = false; ask(0);
     CHECK(out.code == OPE_LISTEN_ONLY && saves == 0, "no control");
     fresh(); keyed = true; ask(0);
@@ -149,6 +174,7 @@ int main(void)
 {
     t_restart();
     t_refused();
+    t_hash();
     t_update();
     printf("restart glue: %s\n", fails ? "FAILED" : "all passed");
     return fails ? 1 : 0;

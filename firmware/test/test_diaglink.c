@@ -38,13 +38,13 @@ static void t_hash(void)
     uint8_t out[32], w[32];
     for (unsigned k = 0; k < sizeof sectors; k++) {
         reads = 0;
-        CHECK(dl_hash_start(&h, sectors[k], 0) == 0 && h.busy, "hash: starts");
+        CHECK(dl_hash_start(&h, sectors[k], 0, 7) == 0 && h.busy, "hash: starts");
         CHECK(reads == 0, "hash: the start reads nothing");
         int passes = 0, r;
         do {
             const uint32_t before = reads;
             memset(out, 0xEE, sizeof out);
-            r = dl_hash_step(&h, rd, 0, out);
+            r = dl_hash_step(&h, rd, 0, 7, out);
             passes++;
             CHECK((reads - before) * 32u <= DL_HASH_STEP, "hash: a pass reads one slice at most");
         } while (r == DL_MORE && passes < 1000);
@@ -53,16 +53,25 @@ static void t_hash(void)
         CHECK(passes == (int)(DL_SECTOR / DL_HASH_STEP), "hash: 128 KB over 16 passes");
         CHECK(lo == 0x08000000u + sectors[k] * DL_SECTOR && hi == lo + DL_SECTOR - 32u && reads == DL_SECTOR / 32u, "hash: that sector only");
     }
-    CHECK(dl_hash_step(&h, rd, 0, out) == DL_IDLE, "hash: none under way");
-    CHECK(dl_hash_start(&h, 16, 0) == OPE_BAD_VALUE && !h.busy, "hash: no sector 16");
-    CHECK(dl_hash_start(&h, 14, 1) == OPE_BUSY && !h.busy, "hash: refused while keyed");
-    CHECK(dl_hash_start(&h, 14, 0) == 0 && dl_hash_start(&h, 15, 0) == OPE_BUSY && h.sector == 14, "hash: a second one waits its turn");
+    CHECK(dl_hash_step(&h, rd, 0, 0, out) == DL_IDLE, "hash: none under way");
+    CHECK(dl_hash_start(&h, 16, 0, 0) == OPE_BAD_VALUE && !h.busy, "hash: no sector 16");
+    CHECK(dl_hash_start(&h, 14, 1, 0) == OPE_BUSY && !h.busy, "hash: refused while keyed");
+    CHECK(dl_hash_start(&h, 14, 0, 0) == 0 && dl_hash_start(&h, 15, 0, 9) == OPE_BUSY && h.sector == 14, "hash: a second one waits its turn");
     reads = 0;
-    CHECK(dl_hash_step(&h, rd, 1, out) == DL_KEYED && !h.busy && reads == 0, "hash: a key-up drops it, nothing read");
+    CHECK(dl_hash_step(&h, rd, 1, 0, out) == DL_KEYED && !h.busy && reads == 0, "hash: a key-up drops it, nothing read");
     bad_at = 0x08000000u + 12u * DL_SECTOR + 9000u / 32u * 32u;
-    CHECK(dl_hash_start(&h, 12, 0) == 0 && dl_hash_step(&h, rd, 0, out) == DL_MORE, "hash: up to the bad word");
-    CHECK(dl_hash_step(&h, rd, 0, out) == DL_UNREADABLE && !h.busy, "hash: a word that doesn't read ends it");
+    CHECK(dl_hash_start(&h, 12, 0, 0) == 0 && dl_hash_step(&h, rd, 0, 0, out) == DL_MORE, "hash: up to the bad word");
+    CHECK(dl_hash_step(&h, rd, 0, 0, out) == DL_UNREADABLE && !h.busy, "hash: a word that doesn't read ends it");
     bad_at = 0;
+    /* review-358 M2: a program or an erase of the sector between two slices, the last two too, ends it: never a hash of
+     * old and new bytes */
+    for (int at = 0; at < (int)(DL_SECTOR / DL_HASH_STEP); at++) {
+        int r = DL_MORE;
+        CHECK(dl_hash_start(&h, 12, 0, 41) == 0, "hash: starts at the count");
+        for (int i = 0; i < at; i++) r = dl_hash_step(&h, rd, 0, 41, out);
+        reads = 0;
+        CHECK(r == DL_MORE && dl_hash_step(&h, rd, 0, 42, out) == DL_CHANGED && !h.busy && reads == 0, "hash: a write to the sector ends it");
+    }
 }
 
 static void t_restart(void)

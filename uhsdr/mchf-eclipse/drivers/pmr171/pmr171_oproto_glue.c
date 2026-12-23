@@ -916,17 +916,20 @@ static void noise_poll(void)
     if (Pmr171Oproto_PushAll(&a) != 0) { was = a; sent_ms = now; }
 }
 
+static dl_hash_t dl_hash;                /* diag-link: DIAG_GET section 3, a slice each poll */
+static uint8_t dl_hash_port, dl_hash_seq;
+
+/* the port's session ends (HELLO, BYE, closed): its pushes, and a sector's hash it asked for (review-358 L8) */
 static void streams_off(void)
 {
     memset(P->sub, 0, sizeof P->sub);
     P->gps_once = false;
+    if (dl_hash_port == (uint8_t)(P - ports)) dl_hash.busy = 0;
 }
 
 /* diag-link: the radio's insides and a restart over the link (docs/protocol.md, DIAG_GET and RESTART) */
 extern meters_txlast_t pmr171_txlast;
 extern volatile uint32_t pmr171_autosave[3];
-static dl_hash_t dl_hash;
-static uint8_t dl_hash_port, dl_hash_seq;
 static dl_restart_t dl_restart;
 
 /* A tune or an SWR sweep between its key-ups, or its CW not yet given back: RESTART waits, it doesn't end them */
@@ -966,7 +969,7 @@ static BANK2_CODE void diag_get(const struct oproto_msg *m, uint8_t seq)
     } else {                                /* a sector's hash: answered when it is done, diag_hash_poll */
         dl_env_t e;
         diag_env(&e, true);
-        const int why = dl_hash_start(&dl_hash, m->u.diag.arg, e.keyed);
+        const int why = dl_hash_start(&dl_hash, m->u.diag.arg, e.keyed, Pmr171Flash_Writes(m->u.diag.arg));
         if (why) send_error((uint8_t)why, OP_DIAG_GET, seq);
         else { dl_hash_port = (uint8_t)(P - ports); dl_hash_seq = seq; }
         return;
@@ -979,11 +982,12 @@ static BANK2_CODE void diag_hash_poll(void)
     uint8_t sha[32];
     dl_env_t e;
     diag_env(&e, true);
-    const int r = dl_hash_step(&dl_hash, Pmr171Flash_HashRead, e.keyed, sha);
+    const int r = dl_hash_step(&dl_hash, Pmr171Flash_HashRead, e.keyed, Pmr171Flash_Writes(dl_hash.sector), sha);
     if (r == DL_MORE || !ports[dl_hash_port].link.hello) return;
     P = &ports[dl_hash_port];
     if (r != DL_DONE) {
-        send_error_why(r == DL_KEYED ? OPE_BUSY : OPE_BAD_VALUE, OP_DIAG_GET, dl_hash_seq, r == DL_KEYED ? 0u : 1u);
+        send_error_why(r == DL_UNREADABLE ? OPE_BAD_VALUE : OPE_BUSY, OP_DIAG_GET, dl_hash_seq,
+                       r == DL_KEYED ? 0u : r == DL_CHANGED ? OPROTO_WHY_SECTOR_WRITTEN : 1u);
         return;
     }
     struct oproto_msg a = { .type = OP_DIAG };
@@ -997,7 +1001,7 @@ static void restart_get(const struct oproto_msg *m, uint8_t seq)
     dl_env_t e;
     diag_env(&e, P == &ports[0]);
     const int why = !Pmr171Oproto_InControl((int)(P - ports)) ? OPE_LISTEN_ONLY : dl_restart_ask(&e, m->u.restart.how);
-    if (why) { send_error((uint8_t)why, OP_RESTART, seq); return; }
+    if (why) { send_error_why((uint8_t)why, OP_RESTART, seq, why == OPE_LINK_REFUSED ? OPROTO_WHY_OWN_CABLE : 0u); return; }
     struct oproto_msg a = *m;
     if (a.u.restart.how == OPROTO_RESTART_SAVE) {     /* the radio stays as it is, a channel applied too: PTT may still win */
         if (!UiDriver_SaveForReset()) a.u.restart.how = OPROTO_RESTART_NOT_SAVED;   /* no restart to lose the settings */
@@ -1721,7 +1725,7 @@ void Pmr171Oproto_Poll(int connected)
     noise_poll();
     const bool hashing = upd_hash.busy;
     upd_hash_poll();
-    if (dl_hash.busy && !hashing) diag_hash_poll();   /* one hash's slice a pass */
+    if (dl_hash.busy && !hashing) diag_hash_poll();   /* one hash's slice a poll, up to three a pass */
     const uint32_t now = HAL_GetTick();
     if (dl_restart.armed) restart_poll(now);
     if (!inited) {

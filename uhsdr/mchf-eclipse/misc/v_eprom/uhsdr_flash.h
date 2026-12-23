@@ -94,6 +94,8 @@ uint32_t Pmr171Flash_EccCount(void);           /* bank-2 ECC flags found and cle
 void Pmr171Flash_StoreDiag(uint32_t w[PMR171_STORE_DIAG_WORDS]);
 /* diag-link: one flash word of any sector, 0-15, under the store's guard: 1 read, 0 not (read only) */
 int Pmr171Flash_HashRead(uint32_t addr, uint32_t out[8]);
+/* programs and erases of a sector issued since the start; 0 for any but 10-13, the only ones written */
+uint32_t Pmr171Flash_Writes(uint32_t sector);
 #endif
 
 #endif /* __UHSDR_FLASH_H */
