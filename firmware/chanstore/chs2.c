@@ -769,7 +769,9 @@ static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
         uint8_t h[FW];
         memset(h, 0, sizeof h);
         wr32(h, CHANSTORE_MAGIC);
-        wr32(h + 4, s->active >= 0 ? s->gen + 1u : 1u);
+        s->gen++;                                 /* 1 for the first. store-next-5: counted before the write: a header that
+                                                   * reports a failure may have landed, so the next try's copy is newer */
+        wr32(h + 4, s->gen);
         wr16(h + 8, s->model->channels);
         wr16(h + 10, s->model->rec_size);
         h[12] = s->model->model;
@@ -787,7 +789,6 @@ static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
         return r;                                 /* t stays dirty: never read, erased before reuse */
     /* the old copy is kept unerased until it is the target (store-v2-fix-3 3): one erase a copy, and
      * none at a boot that copies nothing; the v1 store is kept the same way (fix 3) */
-    s->gen = s->active >= 0 ? s->gen + 1u : 1u;
     s->active = (int8_t)t;
     s->v1 = -1;
     s->dirty[t] = false;

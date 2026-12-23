@@ -1448,6 +1448,49 @@ static void t_gen_word(void)
     wipe();
 }
 
+/* store-next-5 (review-store-fixes F3): the move's header lands but reports a failure, and its second try goes into the other
+ * sector (no older store there): the second copy has the next generation, so it is the one used from then on, also when
+ * the first sector's erase never works, or is cut */
+static void t_twice(void)
+{
+    const uint16_t id = 7, v = 200;
+    uint16_t g = 0;
+    uint8_t h[32];
+    memset(pg_has, 0, sizeof pg_has);
+    memset(pg_key, 0, sizeof pg_key);
+    pg_has[7] = 1;
+    pg_val[7] = 100;
+    for (int e = -1; e < E_KINDS; e++) {
+        wipe();
+        boot();
+        ops = 0;
+        CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+        const long all = ops;
+        const int a = st.active;
+        memcpy(h, fl[a], sizeof h);
+        wipe();
+        boot();
+        ops = 0;
+        cut_at = all - 2;                                /* the header; the generation word is the last */
+        CHECK(chs2_migrate(&st, &SRC, true) != CHS_OK && dead == 1);
+        memcpy(fl[a], h, sizeof h);                      /* it landed */
+        dead = bad[a][0] = 0;
+        cut_at = -1;
+        CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK && st.active == 1 - a);
+        CHECK(chs2_set_put(&st, &id, &v, 1, true) == CHS_OK);
+        if (e >= 0) {
+            cut_kind = e;
+            ops = 0;
+            cut_at = 0;
+            (void)chs2_service(&st, true);
+        }
+        boot();
+        CHECK(!chs2_damaged(&st) && st.active == 1 - a && chs2_set_get(&st, 7, &g) && g == v);
+    }
+    cut_kind = E_FRONT;
+    wipe();
+}
+
 static void fix62(void)
 {
     t_lost_name();
@@ -1477,6 +1520,7 @@ int main(int argc, char **argv)
         t_cut_copy_erased();
         t_erase_left();
         t_gen_word();
+        t_twice();
         CHECK(outside == 0);
         printf("chs2 eraseleft: %d checks, %d failed\n", checks, fails);
         return fails != 0;
@@ -1504,6 +1548,7 @@ int main(int argc, char **argv)
     t_old_cut();
     t_erase_left();
     t_gen_word();
+    t_twice();
     CHECK(outside == 0);                 /* fix-6-2 6: no write or erase outside 12-13 in any case */
     printf("chs2: %d checks, %d failed\n", checks, fails);
     return fails != 0;
