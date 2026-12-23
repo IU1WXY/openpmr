@@ -46,6 +46,9 @@ void Pmr171UiKeys_UncoverClear(uint16_t x, uint16_t w);   /* the same after a cl
 int Pmr171UiKeys_Uncovering(void);       /* a staged uncover not yet done (int: ui_spectrum.c declares it so) */
 /* The key line: a message, or NULL and the pairs. */
 const char* Pmr171UiKeys_Message(void);
+/* fix-364c: with a panel open, s (copied; a line break read as a space) is its note, on the key hints' line for 5 s or till
+ * the next key: true. No panel: false, the caller shows it. */
+bool Pmr171UiKeys_PanelNote(const char* s);
 /* keys-ind: the main screen's lasting notice (TX off, muted: which key undoes it), or NULL */
 const char* Pmr171UiKeys_Notice(void);
 const mv_key_t* Pmr171UiKeys_Bar(size_t* n);

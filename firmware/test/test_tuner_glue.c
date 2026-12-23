@@ -338,6 +338,9 @@ int main(void)
     CHECK(raised_note() == NULL, "another kept step on the same band: said already");
     raised_said = ~(1u << tun_band(RadioManagement_GetTXDialFrequency()));
     CHECK(raised_note() != NULL && raised_note() == NULL, "said on every other band: said here once");
+    raised_said = 0;
+    Pmr171Tuner_RaisedSaid();
+    CHECK(raised_said == 1u << tun_band(RadioManagement_GetTXDialFrequency()) && raised_note() == NULL, "said by the panel: not said again");
     step_kept = fl; raised_said = 0;
     CHECK(raised_note() == NULL, "at the floor: nothing to say");
     step_kept = 5; pmr171_low_power = 1;

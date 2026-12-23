@@ -66,6 +66,8 @@ extern uint8_t pmr171_low_power;   /* EEPROM_PMR171_LOW_POWER, the Low power row
 uint8_t     Pmr171Tuner_PowerFloor(void);
 /* The note for the power step in effect when it is under the tuner's floor, Low power on or off; else NULL. */
 const char *Pmr171Tuner_LowPowerNote(void);
+/* fix-364c: the panel said the floor holds on this band: the once-a-band note counts as said. */
+void        Pmr171Tuner_RaisedSaid(void);
 /* The menu's status: "No tuner", "Tuning 42", "Matched 1.4" ... */
 const char *Pmr171Tuner_StatusText(void);
 /* TUNER_STATE's fields; 0 with no tuner (nothing to send). */

@@ -3105,6 +3105,15 @@ static void UiDriver_ShowTxProtect(const char *txt)
     }
     uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_HOLD_MS);
 }
+// fix-364c: a note that is no protection's: on the key line while a panel is open (over the spectrum it would cut the panel)
+static void UiDriver_ShowNote(const char *txt)
+{
+#if defined(PMR171_CAT)
+    bool Pmr171UiKeys_PanelNote(const char *s);   // pmr171_uikeys_glue.h
+    if (Pmr171UiKeys_PanelNote(txt)) { return; }
+#endif
+    UiDriver_ShowTxProtect(txt);
+}
 // parity-fix: audio half-transfers seen to stop (ts.sysclock still for 100 ms) and the
 // audio path restarted through the codec's restart and its retry; read by the symbol row
 uint32_t pmr171_audio_stall_restarts;
@@ -8420,7 +8429,7 @@ void UiDriver_TaskHandler_MainTasks()
 	            const char *tt = Pmr171Tuner_Tick(ms);   // the tuner: its relays, its tune's key-up and ends
 	            if (tt != NULL)
 	            {
-	                UiDriver_ShowTxProtect(tt);   // a tune's end, in plain words, where the notes show
+	                UiDriver_ShowNote(tt);   // a tune's end, in plain words, where the notes show
 	            }
 	        }
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)   // pmr171_sat_glue.c is in the CAT list
@@ -8428,7 +8437,7 @@ void UiDriver_TaskHandler_MainTasks()
 	            const char *st = Pmr171Sat_Tick(ms);   // satellite tracking: Doppler on receive and the split TX, every 250 ms
 	            if (st != NULL)
 	            {
-	                UiDriver_ShowTxProtect(st);   // why tracking stopped
+	                UiDriver_ShowNote(st);   // why tracking stopped
 	            }
 	        }
 #endif
@@ -8444,7 +8453,7 @@ void UiDriver_TaskHandler_MainTasks()
 	        const char *why = Pmr171TxRefuse_Tick(); // tx-indicator: a refused key-up's reason, PTT_STATE to the links
 	        if (why != NULL)
 	        {
-	            UiDriver_ShowTxProtect(why);
+	            UiDriver_ShowNote(why);
 	        }
 #ifdef PMR171_CAT // the channel store comes with the PMR-171 CAT
 	        if (ts.txrx_mode != TRX_MODE_TX)   // the note's 1 s display waits for RX
@@ -8452,7 +8461,7 @@ void UiDriver_TaskHandler_MainTasks()
 	            const char *note = Pmr171Chan_Note();   // a save refused, the store read only or closed
 	            if (note != NULL)
 	            {
-	                UiDriver_ShowTxProtect(note);
+	                UiDriver_ShowNote(note);
 	            }
 	        }
 #endif

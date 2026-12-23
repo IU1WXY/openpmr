@@ -163,6 +163,17 @@ bool Pmr171UiKeys_TakeTurn(int32_t d)
 
 bool Pmr171UiKeys_Covers(void) { return ready && (st.panel != UK_P_NONE || Pmr171UiApps_Up()); }
 const char* Pmr171UiKeys_Message(void) { return ready ? st.msg : NULL; }
+bool Pmr171UiKeys_PanelNote(const char* s)
+{
+    static char t[64];
+    if (!ready || st.panel == UK_P_NONE || s == NULL)
+        return false;
+    snprintf(t, sizeof t, "%s", s);
+    for (char* p = t; *p; p++) { if (*p == '\n') { *p = ' '; } }
+    st.msg = t;
+    st.bar_ms = UK_BAR_MS;
+    return true;
+}
 const char* Pmr171UiKeys_Notice(void) { return ready ? uk_notice(&st) : NULL; }   /* keys-ind */
 
 const mv_key_t* Pmr171UiKeys_Bar(size_t* n)
@@ -627,7 +638,11 @@ static bool panel_set(unsigned i)
         st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
         const char *low = Pmr171Tuner_LowPowerNote();   /* tuner-floor */
         if (low != NULL) st.msg = low;
-        else if (under) st.msg = "Tuner's lowest; see Low power";
+        else if (under)
+        {
+            st.msg = "Tuner's lowest; see Low power";
+            Pmr171Tuner_RaisedSaid();   /* fix-364c: said here, so the tuner's own note doesn't take its place */
+        }
     }
     else if (r->src == UK_SRC_RXO)
     {   /* dead-keys: the offset, to 20 Hz; RIT heard at once, XIT at the next key-up (every TX check sees it) */

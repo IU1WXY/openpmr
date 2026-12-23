@@ -559,6 +559,12 @@ const char *Pmr171Tuner_LowPowerNote(void)
 
 /* tuner-floor: said once a band (its bit, tun_band) since the start when the floor raises the power; NULL nothing to say */
 static uint32_t raised_said;
+void Pmr171Tuner_RaisedSaid(void)
+{
+    const uint8_t b = tun_band(RadioManagement_GetTXDialFrequency());
+    if (b < TUN_BANDS)
+        raised_said |= 1ul << b;
+}
 static const char *raised_note(void)
 {
     static char t[40];
