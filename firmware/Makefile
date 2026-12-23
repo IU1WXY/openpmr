@@ -190,6 +190,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	./build/test_settings
 	./build/test_fwupdate
 	./build/test_serupd
+	$(if $(FWUG_T),timeout 60 ./build/test_fwupdate_glue,@echo "fwupdate glue: skipped, no $(FWUG_SRC)")
 	./build/test_uimodes
 	./build/test_uimodes_rxonly
 	./build/test_spidma
@@ -420,6 +421,16 @@ build/test_fwupdate: fwupdate/fwupdate.c test/test_fwupdate.c | build
 
 build/test_serupd: fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c test/test_serupd.c | build
 	$(CC) $(CFLAGS) -Ifwwriter -o $@ fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c test/test_serupd.c
+
+# the serial update's glue and the save it runs, on stubs; its own line here keeps the test list above as it was
+FWUG_SRC ?= $(dir $(OPG_SRC))pmr171_fwupdate_glue.c
+FWUG_UI ?= $(dir $(OPG_SRC))../ui/ui_driver.c
+FWUG_T = $(if $(wildcard $(FWUG_SRC)),build/test_fwupdate_glue)
+test: $(FWUG_T)
+build/test_fwupdate_glue: test/test_fwupdate_glue.c $(FWUG_SRC) $(FWUG_UI) fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c | build
+	sed '/^#include "/d' $(FWUG_SRC) > build/fwupdate_glue.c
+	awk '/^bool UiDriver_SaveForRestart\(/{p=1} p{print} p&&/^}/{exit}' $(FWUG_UI) > build/fwupdate_save.c
+	$(CC) $(CFLAGS) -Ifwwriter -DGLUE='"$(abspath build/fwupdate_glue.c)"' -DUISAVE='"$(abspath build/fwupdate_save.c)"' -o $@ test/test_fwupdate_glue.c fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c
 
 build/test_oproto: $(OPR) oproto/oproto.h test/test_oproto.c oproto/vectors.json | build
 	$(CC) $(CFLAGS) -DVECTORS='"$(abspath oproto/vectors.json)"' $(OPR) test/test_oproto.c -o $@
