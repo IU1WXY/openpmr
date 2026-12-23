@@ -84,6 +84,7 @@ static uint32_t panel_ms, notice_ms;
 static bool     key_down, ptt_line;         /* a key held and the radio's PTT, as the last pass saw them */
 static uint32_t key_down_ms;                /* when the last key press began */
 static uint8_t  lk_code = KEYS_NONE;        /* the stock key code the link holds down */
+static uint8_t  lk_hold = KEYS_NONE;        /* the key of the link's last HOLD, until another key or a press */
 static uint32_t lk_until;                   /* when it is let go: a press's length or a hold's 5 s */
 static int32_t  lk_turn;                    /* encoder steps from the link, not yet taken */
 
@@ -763,6 +764,13 @@ static bool tx_busy(void)
     return ts.txrx_mode == TRX_MODE_TX || Pmr171Oproto_PttActive();
 }
 
+/* A HOLD of this key still runs: the link holds it, or its release isn't through the key scan yet.
+ * Another HOLD would join it as one long press */
+static bool hold_runs(uint8_t code)
+{
+    return lk_hold == code && (lk_code == code || (Pmr171Keys_LinkScan() & PMR171_LINK_BUSY) != 0);
+}
+
 static void key_msg(struct oproto_link *l, uint8_t seq, const struct oproto_msg *m, uint32_t now)
 {
     const uint8_t act = m->u.key.action;
@@ -778,10 +786,15 @@ static void key_msg(struct oproto_link *l, uint8_t seq, const struct oproto_msg 
         send_error(7u, m->type, seq);
         return;
     }
+    if (act == OPKA_HOLD && hold_runs((uint8_t)code)) {   /* refused, the first left as it is: its KEY_DONE and its 5 s */
+        send_error(7u, m->type, seq);
+        return;
+    }
     if (act == OPKA_TURN)
         lk_turn += m->u.key.steps;
     else if (act == OPKA_PRESS || act == OPKA_HOLD) {
         lk_code = (uint8_t)code;            /* down through the scan's own debounce and long press */
+        lk_hold = act == OPKA_HOLD ? (uint8_t)code : KEYS_NONE;
         lk_until = now + (act == OPKA_HOLD ? LK_HOLD_MS : keys_default_timing.debounce_ms + 100u);
     } else if (lk_code == (uint8_t)code)
         lk_code = KEYS_NONE;
