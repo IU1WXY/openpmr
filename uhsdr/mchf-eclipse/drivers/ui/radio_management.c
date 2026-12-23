@@ -91,6 +91,10 @@ extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pmr171_ft8_glue.h"
 #include "pmr171_aprs_glue.h"
 #include "pmr171_keyer_glue.h"
+#include "pmr171_keys_glue.h"
+#include "pmr171_pttpin_glue.h"
+#include "uhsdr_flash.h"
+#include "uitime.h"
 #endif
 #endif
 
@@ -2402,6 +2406,11 @@ void RadioManagement_Request_TxOn()
 {
 #ifdef PMR171_BOARD
     tx_by = TXSW_BY_OTHER; // any other key-up: a link, an app
+    if (RadioManagement_TxStale())
+    {
+        Pmr171TxRefuse_Note(TXR_BUSY); // page-roll: asked while the main loop stood still for an erase
+        return;
+    }
 #endif
 #ifdef PMR171_RX_ONLY
     if (__get_IPSR() == 0) // apps-review finding 2: MUSIC's route close writes the expander, never from an interrupt
@@ -2446,16 +2455,28 @@ void RadioManagement_Request_TxOff()
 }
 
 #ifdef PMR171_BOARD
-/* page-roll: after the main loop stood still for an erase: a mic PTT pressed and already let go keys nothing (a key-up
- * the tuner holds is dropped the same way, fix-104-1). One still held stays asked, and is taken at the next pass. */
-void RadioManagement_DropStalePtt()
+/* page-roll (review-366 H1, M1): a flash erase, from whatever save, held the main loop for over a second. Every key-up
+ * asked, latched or queued meanwhile is dropped, held keys too, and a link's until its queue has been seen empty: TX
+ * starts only on a press made after it. Looked at wherever a request is taken; the main loop only does the drop. */
+bool RadioManagement_TxStale()
 {
-    __disable_irq();   // the PTT's interrupt asks: never a new press cleared here
-    if (ts.ptt_req && tx_by == TXSW_BY_LINE && ts.txrx_mode == TRX_MODE_RX && Board_PttDahLinePressed() == false)
+    static uitime_stop_t stop;
+    if (__get_IPSR() != 0)
     {
-        ts.ptt_req = false;
+        return false;   // a key line's own interrupt: Pmr171PttPin_Held leaves the held lines out
     }
-    __enable_irq();
+    const uint32_t now = HAL_GetTick();
+    if (uitime_stop_new(&stop, Pmr171Flash_Erases(), now, ts.txrx_mode == TRX_MODE_RX))
+    {
+        __disable_irq();   // the lines and the keyer ask from interrupts
+        ts.ptt_req = false;
+        Pmr171PttPin_Drop();
+        CwGen_DropKeys();
+        __enable_irq();
+        CatDriver_DropPtt();
+        Pmr171Keys_Drop();
+    }
+    return uitime_stop_on(&stop, now, Pmr171Cat_RxEmpty() != 0);
 }
 #endif
 
@@ -2471,6 +2492,13 @@ void RadioManagement_HandlePttOnOff()
     const int64_t ptt_clock = ts.sysclock;
 #endif
 
+#ifdef PMR171_BOARD
+    Pmr171PttPin_Look();
+    if (RadioManagement_TxStale())
+    {
+        return; // page-roll: a fresh press waits the few ms out
+    }
+#endif
     // not when tuning, in this case we are TXing already anyway until tune is being stopped
     if(ts.tune == false)
     {
@@ -2521,6 +2549,12 @@ void RadioManagement_HandlePttOnOff()
 
             // if we have a ptt request, all stop requests are cancelled
             ts.tx_stop_req = false;
+#ifdef PMR171_BOARD
+            if (ts.txrx_mode == TRX_MODE_TX && ts.dmod_mode == DEMOD_CW && (keyup_by == TXSW_BY_PADDLE || keyup_by == TXSW_BY_LINE))
+            {
+                CwGen_KeyUpBreak(); // review-366 H1: a key let go before TX came up still ends it
+            }
+#endif
             // the ptt request has been processed, unless the tuner holds it (fix-104-1)
             if (held == false)
             {

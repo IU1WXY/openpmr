@@ -1101,6 +1101,31 @@ void CwGen_AbortSending(void)
     __set_PRIMASK(primask);
 }
 
+/* page-roll (review-366 M1): the keyer as after a break: no element latched or under way, no break running. From
+ * RadioManagement_TxStale, in receive, with interrupts off. */
+void CwGen_DropKeys(void)
+{
+    CwGen_AbortSending();
+    ps.port_state  = 0;
+    ps.cw_state    = CW_IDLE;
+    ps.key_timer   = 0;
+    ps.break_timer = 0;
+    ps.cw_char     = 0;
+}
+
+/* review-366 H1: only a press or an element starts the break timer, and only it ends a CW over keyed by a key: one let
+ * go before TX came up left TX on. Called right after such a key-up. */
+void CwGen_KeyUpBreak(void)
+{
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    if (ps.key_timer == 0 && ps.break_timer == 0)
+    {
+        CwGen_SetBreakTime();
+    }
+    __set_PRIMASK(primask);
+}
+
 bool CwGen_SenderBusy(void)
 {
     return ps.sending_char != 0 || DigiModes_TxBufferHasDataFor(CW) != 0;

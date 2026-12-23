@@ -81,6 +81,10 @@ uint8_t Ft817Cat_KeyPort(void)
 {
     return ft817_key_port;
 }
+bool Ft817Cat_RxEmpty(void)
+{
+    return cat_head == cat_tail;
+}
 uint32_t Ft817Cat_PutCount(void)
 {
     return ft817_put_n;

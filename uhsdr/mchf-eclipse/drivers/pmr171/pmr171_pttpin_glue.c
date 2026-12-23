@@ -14,6 +14,7 @@
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_full_pins.h"
 #include "pmr171_pttpin_glue.h"
+#include "uitime.h"
 
 static const pttpin_row_t *row;     /* NULL: no row, nothing set up, nothing read */
 
@@ -63,7 +64,32 @@ __attribute__((noinline)) void Pmr171PttPin_Init(void)   /* the pin check looks 
     row = r;
 }
 
+/* page-roll: lines held when the main loop's stop for an erase ended: up until they have been up (uitime_line_stale) */
+static uitime_line_t was[PTTPIN_LINE_DIT + 1];
+static volatile uint8_t stale;
+static _Bool low(pttpin_line_t line);
+
+void Pmr171PttPin_Drop(void)      /* interrupts off */
+{
+    for (unsigned l = PTTPIN_LINE_PTT; l <= PTTPIN_LINE_DIT; l++) {
+        was[l] = (uitime_line_t){ .stale = low((pttpin_line_t)l) };
+        stale = (uint8_t)((stale & ~(1u << l)) | (unsigned)was[l].stale << l);
+    }
+}
+
+void Pmr171PttPin_Look(void)      /* the main loop, each pass; nothing else writes them after the drop */
+{
+    for (unsigned l = PTTPIN_LINE_PTT; stale != 0u && l <= PTTPIN_LINE_DIT; l++)
+        if (!uitime_line_stale(&was[l], low((pttpin_line_t)l), HAL_GetTick()))
+            stale = (uint8_t)(stale & ~(1u << l));
+}
+
 _Bool Pmr171PttPin_Held(pttpin_line_t line)
+{
+    return low(line) && !(stale & (1u << line));   /* low() is false for a line past the last */
+}
+
+static _Bool low(pttpin_line_t line)
 {
     if (row == NULL || line > PTTPIN_LINE_DIT || !(up & (1u << line)))
         return false;                        /* an unset pin reads 0, which would be "held" */

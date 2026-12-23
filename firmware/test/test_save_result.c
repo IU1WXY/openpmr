@@ -103,19 +103,22 @@ __attribute__((unused)) static volatile uint32_t ui_input_ms;
 static int moment = 2;
 __attribute__((unused)) static int Pmr171Update_Moment(void) { return moment; }
 static void UiDriver_LightForNote(void) { ts.lcd_blanking_flag = 0; }
-/* radio_management.c's own: a PTT pressed and let go while the main loop stood still */
-enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT };
-static int tx_by;
-static bool ptt_down;
-static unsigned stale_looks;
-static bool Board_PttDahLinePressed(void) { stale_looks++; return ptt_down; }
+/* radio_management.c's own: what is asked while the main loop stands still; the keys themselves are test_stopkeys's */
+static unsigned pin_drops, cw_drops, cat_drops, key_drops;
+static void Pmr171PttPin_Drop(void) { pin_drops++; }
+static void CwGen_DropKeys(void) { cw_drops++; }
+static void CatDriver_DropPtt(void) { cat_drops++; }
+static void Pmr171Keys_Drop(void) { key_drops++; }
+static int Pmr171Cat_RxEmpty(void) { return 1; }
 #undef __disable_irq
 #undef __enable_irq
+#undef __get_IPSR
 #define __disable_irq() ((void)0)
 #define __enable_irq() ((void)0)
-#define RadioManagement_DropStalePtt() RadioManagement_DropStalePtt(void)
+#define __get_IPSR() 0u
+#define RadioManagement_TxStale() RadioManagement_TxStale(void)
 #include SR_PTT_C
-#undef RadioManagement_DropStalePtt
+#undef RadioManagement_TxStale
 #include SR_AUTO_C                       /* ui_driver.c's autosave */
 
 /* ---- the cases ---- */
@@ -305,19 +308,24 @@ static void case_never_quiet(void)
         CHECK(sr_page_end(5));
         const long e0 = erases_all();
         moment = menu ? 1 : 2;
+        notes = 0;
         sr_values((uint16_t)(6 + menu));
-        uint32_t t = 0;
-        for (; t < 590000u; t += 20000u) { if (!menu) ui_input_ms = now_ms; sr_run(20000); }
-        CHECK(sr_writes == 0 && erases_all() == e0);
-        moment = 0;                                        /* a tune, a sweep or an update: never */
-        sr_run(1800000);
+        for (uint32_t t = 0; t < 590000u; t += 20000u) { if (!menu) ui_input_ms = now_ms; sr_run(20000); }
         CHECK(sr_writes == 0 && erases_all() == e0 && notes == 0);
-        moment = 1;
+        moment = 0;                                        /* FT8, a tune, a sweep or an update: told once, never turned */
+        sr_run(1800000);
+        CHECK(sr_writes == 0 && erases_all() == e0 && notes == 1);
+        moment = 1;                                        /* a decoder or an app at work: up to a day */
+        sr_run(80000000);
+        CHECK(sr_writes == 0 && erases_all() == e0 && notes == 1);
+        moment = 0; sr_run(5000000); moment = 1;
         ts.txrx_mode = TRX_MODE_TX; sr_run(60000); ts.txrx_mode = TRX_MODE_RX;
         ts.ptt_req = 1; sr_run(5000); ts.ptt_req = 0;
         CHECK(sr_writes == 0 && erases_all() == e0);
-        sr_run(500);
-        CHECK(sr_region_is((uint16_t)(6 + menu)) && erases_all() == e0 + 1);
+        sr_run(29000);                                     /* a day gone, and never right after an unkey */
+        CHECK(sr_writes == 0 && erases_all() == e0);
+        sr_run(2000);
+        CHECK(sr_region_is((uint16_t)(6 + menu)) && erases_all() == e0 + 1 && notes == 1);
         moment = 2;
         turn_notes = 0;
     }
@@ -348,19 +356,17 @@ static void case_last_slots(void)
 /* a key-up asked in the middle: still asked when the save returns, but for a mic PTT already let go */
 static void case_ptt_in_turn(void)
 {
-    static const struct { int by; bool down, asked; } k[] =
-        { { TXSW_BY_LINE, true, true }, { TXSW_BY_LINE, false, false }, { TXSW_BY_CAT, false, true } };
-    for (unsigned i = 0; i < 3u; i++)
-    {
-        CHECK(sr_page_end(5));
-        ts.txrx_mode = TRX_MODE_RX; turn_notes = 0;
-        sr_values((uint16_t)(14u + i));
-        tx_by = k[i].by; ptt_down = k[i].down;
-        ptt_at = sr_tries + 12u;
-        sr_run(31000);
-        CHECK(ts.ptt_req == (k[i].asked ? 1 : 0) && sr_region_is((uint16_t)(14u + i)) && turn_notes == 1);
-    }
-    CHECK(stale_looks == 2);
+    CHECK(sr_page_end(5));
+    ts.txrx_mode = TRX_MODE_RX; turn_notes = 0;
+    (void)RadioManagement_TxStale();
+    pin_drops = cw_drops = cat_drops = key_drops = 0;
+    sr_values(14u);
+    ptt_at = sr_tries + 12u;
+    sr_run(31000);
+    CHECK(ts.ptt_req == 0 && sr_region_is(14u) && turn_notes == 1);
+    CHECK(pin_drops == 1 && cw_drops == 1 && cat_drops == 1 && key_drops == 1);
+    now_ms += 60u;
+    CHECK(!RadioManagement_TxStale());
 }
 /* the supply cut at every step of the autosave's own turn-over: at the next start every value is the old or the new one */
 static void case_cut_in_turn(void)
@@ -465,8 +471,10 @@ static void case_safe_after(void)
 }
 /* page-roll: a year in a truck: 4 starts a day, each ended by its supply 45 s after the last change, never the power key;
  * 10 changes a day of the dial (up to 4 values) and a setting. No change is lost; the erases are the page fills. */
-static void case_truck_year(void)
+static void truck_year(bool start_turn)
 {
+    const uint32_t r0 = pmr171_autoroll[0];
+    unsigned turned = 0;
     CHECK(sr_page_end(2000));
     const long e0 = erases_all();
     const unsigned w0 = sr_writes;
@@ -481,13 +489,24 @@ static void case_truck_year(void)
             }
             sr_run(33000);
             uint16_t v = 0;
-            if (Flash_Init() != HAL_OK || Flash_ReadVariable(101, &v) != 0 || v != s_u16) lost++;
+            const bool up = Flash_Init() == HAL_OK;
+            if (start_turn && Pmr171Flash_StartFull()) turned += Pmr171Flash_StartTurn() == 1;
+            if (!up || Flash_ReadVariable(101, &v) != 0 || v != s_u16) lost++;
         }
     const long e = erases_all() - e0;
     printf("    a truck's year: %u values written, %ld erases, %u starts with a change lost\n", sr_writes - w0, e, lost);
     CHECK(lost == 0 && notes == 0 && pmr171_autosave[1] == 0);
+    if (start_turn)   /* the page turned at the starts alone: no stop in use, all year */
+    {
+        printf("    turned over at %u starts, in use %u times\n", turned, (unsigned)(pmr171_autoroll[0] - r0));
+        CHECK(turned >= 1 && turned == (unsigned)e && pmr171_autoroll[0] == r0);
+        CHECK(e <= (long)((sr_writes - w0) / (4094u - 600u - 1024u)) + 2);
+        return;
+    }
     CHECK(e >= 1 && e <= (long)((sr_writes - w0) / (4094u - 600u - 16u)) + 2);
 }
+static void case_truck_year(void) { truck_year(false); }
+static void case_truck_year_start(void) { truck_year(true); }
 /* the radio left on for a year, a setting changed every 10 minutes: never a power-off save */
 static void case_left_on_year(void)
 {
@@ -520,6 +539,7 @@ static void case_year(void)
             df.tune_new += 1000u + 65536u * (c % 3u == 0u); s_u16++;
             sr_run(12000);
             now_ms += 600000u;
+            sr_run(500);   /* the quiet 10 minutes are looked at before the next change, as in the radio */
         }
         CHECK(UiConfiguration_SaveEepromValues() == 0);
     }
@@ -550,6 +570,7 @@ static const struct { const char *name; void (*fn)(void); } sr_cases[] =
     { "review-362: told on a dark screen: lit, and told again at the next key", case_told_in_the_dark },
     { "page-roll: a change is safe 10 s later with room in the page", case_safe_after },
     { "page-roll: a year in a truck, switched off by its supply: nothing lost", case_truck_year },
+    { "the same year, the page turned over at the starts", case_truck_year_start },
     { "page-roll: a year left on: erases against the rated 10,000", case_left_on_year },
     { "a year with nothing wrong: no erase but the page fills", case_year },
 };

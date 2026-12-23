@@ -31,6 +31,8 @@ void    CwGen_DitIRQ(void);
 uint8_t CwGen_CharacterIdFunc( uint32_t );
 #ifdef PMR171_BOARD
 void    CwGen_AbortSending(void);   // flush the CW text and the digital modes' TX buffer
+void    CwGen_DropKeys(void);       // page-roll: nothing latched, nothing under way
+void    CwGen_KeyUpBreak(void);     // after a key-up by a key: the break timer runs, whatever the key did
 bool    CwGen_SenderBusy(void);     // a character sending or queued
 #endif
 

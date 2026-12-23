@@ -187,6 +187,8 @@ static int in_tx(void *u) { (void)u; return ts.txrx_mode == TRX_MODE_TX || ts.pt
 
 static const bt_ops_t ops = { send_cmd, set_baud, route, tx_check, ptt, feed_oproto, feed_cat, NULL, in_tx, feed_kiss };
 
+int Pmr171Bt_RxEmpty(void) { return rx_head == rx_tail; }   /* page-roll */
+
 void Pmr171Bt_Poll(void)
 {
     const uint32_t now = HAL_GetTick();

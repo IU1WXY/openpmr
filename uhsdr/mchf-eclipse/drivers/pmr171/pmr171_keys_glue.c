@@ -17,6 +17,7 @@
 #include "uikeys.h"
 #endif
 #include "ui_rotary.h"
+#include "radio_management.h"
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
 #include "pmr171_chanui_glue.h"
 #include "pmr171_uimodes_glue.h"   /* encoder-first: Pmr171UiModes_Up */
@@ -176,8 +177,24 @@ static uint32_t swd_key(uint16_t dt_ms)
 static uint8_t km_link_scan;   /* review-fixes-2: PMR171_LINK_*, as the last scan left them */
 uint8_t Pmr171Keys_LinkScan(void) { return km_link_scan; }
 
+/* page-roll: a stop for an erase: a key down or let go in it does nothing, held ones until they are up */
+static uint8_t km_stopped;
+static uint32_t km_stale, km_link_stale;
+void Pmr171Keys_Drop(void)
+{
+    keys_init(&km_state);
+    keys_dbl_init(&km_dbl);
+    km_stopped = 1;
+}
+static uint32_t fresh(uint32_t bits, uint32_t *was)
+{
+    *was = km_stopped ? bits : *was & bits;
+    return bits & ~*was;
+}
 uint32_t Pmr171Keys_Scan(uint32_t *raw)
 {
+    if (km_stopped && !RadioManagement_TxStale())
+        km_stopped = 2;                     /* the last scan that takes what is down as from before */
     uint32_t now = HAL_GetTick();
     uint32_t dt = now - km_last_tick;
     km_last_tick = now;
@@ -204,6 +221,10 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
     /* the panel's LEFT takes control back: the link's keys stay out while it is down */
     const uint16_t step_ms = (uint16_t)(dt > 1000u ? 1000u : dt);
     bits |= swd_key(step_ms);           /* the SWD key, as the panel's own */
+    bits = fresh(bits, &km_stale);
+    link = fresh(link, &km_link_stale);
+    if (km_stopped == 2)
+        km_stopped = 0;
     km_state.repeat = 1ul << KEY_UP | 1ul << KEY_DOWN;   /* step on while held (the owner) */
     const uint32_t was_stable = km_state.stable;
     keys_event_t ev = keys_step_src(&km_state, &keys_default_timing, bits, link, 1ul << KEY_LEFT, step_ms);

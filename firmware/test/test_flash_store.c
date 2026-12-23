@@ -10,6 +10,7 @@
 #define _GNU_SOURCE
 #include <setjmp.h>
 #include <signal.h>
+#include <sys/time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -121,8 +122,10 @@ static uint32_t dc_count(void)
     for (uint32_t l = 0; l < NFW; l++) n += dc_valid[l];
     return n;
 }
+static long fw_reads;                          /* flash words read */
 void stub_dcache_loads(uint32_t addr, uint32_t nfw)
 {
+    fw_reads += nfw;
     for (uint32_t f = 0; f < nfw; f++)
     {
         const uint32_t a = addr + f * FW;
@@ -216,9 +219,11 @@ uint32_t stub_cr2_read(void)
     return v;
 }
 static bool bank_stuck;
+static uint32_t stuck_till;                    /* when it lets go (fl_us), 0 never */
 uint32_t stub_sr2_read(void)
 {
     fl_us++;
+    if (stuck_till != 0 && fl_us >= stuck_till) bank_stuck = false;
     if (bank_stuck) return stub_flash_regs.SR2 | FLASH_SR_BSY;
     uint32_t v = stub_flash_regs.SR2;
     run_end();
@@ -612,6 +617,156 @@ static void case_power_loss_twice(void)
             }
     printf("    a turn-over of %ld steps: %ld cuts and starts, every value there\n", steps, runs);
     CHECK(refused == 0);
+}
+/* page-roll (review-366): the turn-over at a start: a page with few slots left, the four Hop keys, one of them cleared */
+static uint8_t st_snap[WIN_SIZE], st_prog[NFW];
+static bool st_keys(void)
+{
+    uint8_t got[48];
+    bool ok = true;
+    for (uint8_t k = 0; k < 4; k++) if (k != 1) ok = ok && Pmr171Flash_KeyGet(k, got) == 1 && got[0] == 1 && got[7] == 0x11 * (k + 1) && got[47] == 0x11 * (k + 1);
+    return ok;
+}
+static void st_page(uint16_t ids)
+{
+    uint8_t rec[48];
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    for (uint16_t id = 0; id < ids; id++) put(id, (uint16_t)(id + 100u));
+    for (uint8_t k = 0; k < 4; k++) { key_rec(rec, (uint8_t)(0x11 * (k + 1))); CHECK(Pmr171Flash_KeyPut(k, rec) == 0); }
+    CHECK(Pmr171Flash_KeyPut(1, NULL) == 0);
+    for (uint32_t n = 0; Pmr171Flash_FreeSlots() >= PMR171_START_FREE && !fails; n++)
+    {
+        CHECK(!Pmr171Flash_StartFull());
+        put(11, (uint16_t)n);
+    }
+    memcpy(st_snap, flash, WIN_SIZE); memcpy(st_prog, programmed, NFW);
+}
+static void st_again(void) { dc_reset(); memcpy(flash, st_snap, WIN_SIZE); memcpy(programmed, st_prog, NFW); }
+static void case_start_turn(void)
+{
+    st_page(NB_OF_VAR);
+    CHECK(Pmr171Flash_StartFull());
+    const long e0 = erases[10] + erases[11];
+    const uint32_t c0 = Pmr171Flash_Erases();
+    CHECK(Pmr171Flash_StartTurn() == 1 && erases[10] + erases[11] == e0 + 1 && Pmr171Flash_Erases() == c0 + 1);
+    CHECK(!Pmr171Flash_StartFull() && Pmr171Flash_FreeSlots() >= 3000u && page_blank(0) && st_keys());
+    read_all();
+    CHECK(Flash_Init() == HAL_OK && !Pmr171Flash_StartFull() && erases[10] + erases[11] == e0 + 1 && st_keys());
+    read_all();
+}
+/* the supply cut at every step of it, each way an erase can stop, and the next start cut too; and a radio switched off
+ * the same few steps into each start gets there in the end */
+static void case_start_turn_cuts(void)
+{
+    st_page(60);
+    budget = 1000000;
+    CHECK(Pmr171Flash_StartTurn() == 1);
+    const long steps = 1000000 - budget;
+    CHECK(steps == 1 + 60 + 6 + 1 + 1);        /* the receive mark, the values, three keys, the erase, the valid mark */
+    long runs = 0, back = 0;
+    for (int mode = 0; mode <= 6 && !fails; mode++)
+        for (volatile long c1 = 0; c1 < steps && !fails; c1++)
+            for (volatile long c2 = -1, more = 1; more && !fails; c2 += c2 < 4 ? 1 : 5)
+            {
+                uint8_t got[48];
+                st_again();
+                budget = c1; torn = mode;
+                if (setjmp(cut) == 0) { (void)Pmr171Flash_StartTurn(); CHECK(!"the first cut came"); }
+                dc_reset();
+                budget = c2;
+                if (setjmp(cut) == 0) { CHECK(Flash_Init() == HAL_OK); if (c2 >= 0) more = 0; }
+                budget = -1;
+                if (more) { dc_reset(); CHECK(Flash_Init() == HAL_OK); }
+                if (Pmr171Flash_StartFull() && Pmr171Flash_StartTurn() != 1)
+                {
+                    printf("    erase kind %d, cut at step %ld of %ld, then at %ld of the start: the turn after it failed, 0x%x, state %d %d\n", mode, c1, steps, c2, (unsigned)pmr171_store_state[1], pmr171_page_state(PAGE0), pmr171_page_state(PAGE1));
+                    CHECK(!"turned over");
+                }
+                read_all();
+                CHECK(st_keys() && Pmr171Flash_FreeSlots() >= 3000u);
+                back += Pmr171Flash_KeyGet(1, got) == 1;
+                if (fails) printf("    erase kind %d, cut at step %ld of %ld, then at %ld of the start\n", mode, c1, steps, c2);
+                runs++;
+            }
+    printf("    a start's turn-over of %ld steps: %ld cuts and starts, every value and key there; a cleared key back in %ld\n", steps, runs, back);
+    for (volatile int every = 3; every <= 40 && !fails; every += 37)
+    {
+        st_again();
+        volatile int starts = 0;
+        for (volatile bool done = false; !done && starts < 200; )
+        {
+            dc_reset(); torn = 1; budget = every + starts % 3; starts++;   /* not always at the same step: a cut on each valid mark copies again for ever */
+            if (setjmp(cut) == 0) { CHECK(Flash_Init() == HAL_OK); if (Pmr171Flash_StartFull()) (void)Pmr171Flash_StartTurn(); done = true; }
+        }
+        budget = -1;
+        printf("    cut %d to %d steps into each start: done at start %d, pages %d %d\n", every, every + 2, starts, pmr171_page_state(PAGE0), pmr171_page_state(PAGE1));
+        CHECK(starts < 200 && !Pmr171Flash_StartFull() && st_keys());
+        read_all();
+    }
+    /* refused isn't 0 here: a cut erase that left the page reading blank is found by its first program, then erased */
+}
+/* an unreadable word anywhere in a page whose erase was cut */
+static void case_start_turn_unreadable(void)
+{
+    st_page(60);
+    for (int mode = 1; mode <= 6 && !fails; mode++)
+        for (volatile uint32_t at = 0; at < SECT && !fails; at += 3u * 4096u)
+        {
+            st_again();
+            budget = 1 + 60 + 6; torn = mode;      /* the erase */
+            if (setjmp(cut) == 0) { (void)Pmr171Flash_StartTurn(); CHECK(!"the cut came"); }
+            budget = -1; dc_reset();
+            bad_set(WIN_BASE + at);
+            CHECK(Flash_Init() == HAL_OK && st_keys());
+            read_all();
+            if (fails) printf("    erase kind %d, unreadable at 0x%x\n", mode, (unsigned)at);
+            if (bad_pg) bad_erased(flash + (bad_pg - WIN_BASE) / SECT * SECT);
+        }
+}
+/* review-366 L2: a valid mark torn, the copy made again, and that copy's erase cut once it had taken a key */
+static void case_key_after_two_cuts(void)
+{
+    st_page(60);
+    budget = 1 + 60 + 6 + 1; torn = 1;             /* the valid mark */
+    if (setjmp(cut) == 0) { (void)Pmr171Flash_StartTurn(); CHECK(!"the first cut came"); }
+    dc_reset(); torn = 2;
+    budget = pmr171_page_state(PAGE1) == PMR171_PG_DONE ? 1 + 60 + 6 : 0;
+    if (setjmp(cut) == 0) { (void)Flash_Init(); CHECK(!"the second cut came"); }
+    budget = -1; dc_reset();
+    CHECK(pmr171_page_state(PAGE0) == PMR171_PG_RECEIVE && pmr171_page_state(PAGE1) == PMR171_PG_RECEIVE);
+    for (uint32_t s = PMR171_SLOT_FIRST; s < PMR171_SLOTS; s++)
+        if ((*(uint32_t*)(void*)(flash + SECT + s * FW) >> 16) == PMR171_KEY_TAG >> 16) memset(flash + SECT + s * FW, 0xFF, FW);
+    CHECK(Flash_Init() == HAL_OK && st_keys());
+    read_all();
+}
+/* review-366 M2: what the stop is made of, at its longest: every value and key held, the page full */
+static void case_turn_count(void)
+{
+    st_page(NB_OF_VAR);
+    for (uint32_t n = 0; Pmr171Flash_FreeSlots() > 0 && !fails; n++) put(11, (uint16_t)n);
+    const long r0 = fw_reads;
+    budget = 1000000;
+    CHECK(Flash_WriteVariable(5, 0x5555) == HAL_OK);
+    printf("    the longest turn-over: %ld flash words read, %ld programmed, 1 erase\n", fw_reads - r0, 1000000 - budget - 1);
+    CHECK(fw_reads - r0 < 40000);
+    model[5] = 0x5555;
+    budget = -1;
+    read_all();
+}
+/* review-366 L4: a bank busy past the wait as the marks are read, then idle: the store is never formatted on that */
+static void case_busy_start(void)
+{
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    for (uint16_t id = 0; id < 60; id++) put(id, (uint16_t)(id + 100u));
+    const long e0 = erases[10] + erases[11];
+    stuck_till = fl_us + 3000500u;
+    bank_stuck = true;
+    CHECK(Flash_Init() != HAL_OK && erases[10] + erases[11] == e0);
+    bank_stuck = false; stuck_till = 0;
+    CHECK(Flash_Init() == HAL_OK);
+    read_all();
 }
 /* review-362 M3: a bank stuck busy: one wait of 3 s, then none: a power-off's three saves and all their reads end well
  * inside the watchdog's 32 s, and the store works again once the bank is idle */
@@ -1363,6 +1518,12 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "a full transfer of 1023 ids fits", case_full_transfer },
     { "power loss before each step of a transfer", case_power_loss_before },
     { "power loss in the middle of each step", case_power_loss_torn },
+    { "a start with few slots left turns the page over", case_start_turn },
+    { "that turn-over cut at every step, twice, and at each start", case_start_turn_cuts },
+    { "an unreadable word in a half-erased page", case_start_turn_unreadable },
+    { "two cuts keep every Hop key", case_key_after_two_cuts },
+    { "the longest turn-over, counted", case_turn_count },
+    { "a bank busy at a start is never formatted", case_busy_start },
     { "review-362: a bank stuck busy is waited for once", case_bank_stuck },
     { "review-362: a turn-over whose erase fails keeps the whole copy", case_turn_erase_fails },
     { "page-roll: the turn-over cut, each way an erase can stop, and the next start cut too", case_power_loss_twice },
@@ -1374,6 +1535,11 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "autosave: saved far from full or when the changes fit, skipped when they and the margin don't", case_autosave_decision },
 };
 
+static void cpu_limit(int s)   /* seconds of this process's own CPU time */
+{
+    const struct itimerval t = { { 0, 0 }, { s, 0 } };
+    setitimer(ITIMER_PROF, &t, NULL);
+}
 int main(void)
 {
     flash = mmap((void*)(uintptr_t)WIN_BASE, WIN_SIZE, PROT_READ | PROT_WRITE,
@@ -1390,9 +1556,9 @@ int main(void)
         pid_t pid = fork();
         if (pid == 0)
         {
-            /* a case that loops fails by SIGALRM, never hangs make; a power-loss case cuts each of a
+            /* a case that loops fails by SIGPROF, never hangs make, and a busy computer fails none (review-366 M5); a power-loss case cuts each of a
              * transfer's 1027 steps, with a boot and two full reads after each */
-            alarm(cases[i].fn == case_power_loss_before || cases[i].fn == case_power_loss_torn || cases[i].fn == case_power_loss_twice || cases[i].fn == case_table_vs_scan ? 600 : 60);
+            cpu_limit(cases[i].fn == case_power_loss_before || cases[i].fn == case_power_loss_torn || cases[i].fn == case_power_loss_twice || cases[i].fn == case_table_vs_scan ? 600 : 60);
             cases[i].fn();
             fflush(stdout);
             _exit(fails ? 1 : 0);

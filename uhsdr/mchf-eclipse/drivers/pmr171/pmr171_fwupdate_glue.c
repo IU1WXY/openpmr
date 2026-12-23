@@ -21,7 +21,10 @@
 #if defined(PMR171_CAT)
 #include "pmr171_chanui_glue.h"
 #include "pmr171_cwtext_glue.h"
+#include "pmr171_dec_glue.h"
+#include "pmr171_cat_glue.h"
 #endif
+#include "cw_gen.h"
 #include "cat_driver.h"
 #include "uitime.h"
 #include "meters.h"
@@ -79,12 +82,15 @@ static void env(fu_env_t *e)
 
 /* page-roll: the autosave turning the settings page over holds the main loop for over a second (an erase). Never while
  * keyed, with a key-up asked by anything, in a tune, a sweep or an update; only safe with a screen or menu open, a mode
- * receiving, a scan, a send between its parts, or an app at work in the last 30 s. */
+ * receiving, a scan, a send between its parts, or an app at work in the last 30 s. review-366 M3, M4: never while a mode
+ * holds the shared RAM (FT8, JS8 and WSPR keep slots of their own); NavTex, DSC, Hell and APRS receive, and a program on
+ * either CAT, are at work too. */
 int Pmr171Update_Moment(void)
 {
     fu_env_t e;
     env(&e);
-    if (e.tx || e.tx_pending || ts.tune || su_up || Pmr171Update_Up() || CatDriver_CatPttActive())
+    if (e.tx || e.tx_pending || ts.tune || su_up || Pmr171Update_Up() || CatDriver_CatPttActive() || Pmr171Ft8_ArenaUsed()
+        || CwGen_SenderBusy())
         return UITIME_MOMENT_NEVER;
 #if defined(PMR171_CAT) && !defined(PMR171_RX_ONLY)
     if (Pmr171Tuner_Busy() || Pmr171SwrSweep_Scan() || Pmr171SwrSweep_CwHeld() || Pmr171Vox_Holding()
@@ -94,10 +100,12 @@ int Pmr171Update_Moment(void)
         return UITIME_MOMENT_SAFE;
 #endif
 #if defined(PMR171_CAT)
+    if (pmr171_decoder != 0 || Pmr171Cat_QuietMs() < UITIME_ROLL_QUIET_MS)
+        return UITIME_MOMENT_SAFE;
     if (Pmr171Oproto_Asking() || Pmr171ChanUi_Scanning() || Pmr171Oproto_WorkedMs() < UITIME_ROLL_QUIET_MS)
         return UITIME_MOMENT_SAFE;
 #endif
-    if (ts.menu_mode || Pmr171UiApps_Up() || Pmr171UiModes_Up() || Pmr171Ft8_ArenaUsed() || Pmr171Hop_Running())
+    if (ts.menu_mode || Pmr171UiApps_Up() || Pmr171UiModes_Up() || Pmr171Hop_Running())
         return UITIME_MOMENT_SAFE;
     return UITIME_MOMENT_QUIET;
 }

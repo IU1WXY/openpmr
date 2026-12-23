@@ -1551,6 +1551,11 @@ static bool port_hold(const struct op_port *p)
 {
     return p->held_on || set_port == p || p->work >= MW_PASS_FRAMES;
 }
+/* page-roll: no packet from USB and no held frame waits */
+int Pmr171Oproto_RxEmpty(void)
+{
+    return !inited || (opq.head == opq.tail && !ports[0].held_on && !ports[1].held_on);
+}
 int Pmr171Oproto_BtHold(void) { return inited && port_hold(&ports[1]); }
 
 /* Each pass: a SET_VALUE in progress, then a frame held at the last pass's cap. */

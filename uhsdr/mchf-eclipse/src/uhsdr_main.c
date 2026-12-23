@@ -408,6 +408,23 @@ void timeTest()
     }
 }
 #endif
+#ifdef PMR171_BOARD
+/* page-roll (review-366): a settings page nearly full is turned over here, before any key is taken, so the stop in use
+ * stays rare. Cut by the supply, it is finished at the next start (Flash_InitA), and a supply cut is no crash to the
+ * rescue's count. Not in the start after a crash: that one only has to get through; the autosave's own turn is left.
+ * For SWD: [0] turned over, [1] failed, [2] the last one's ms. */
+volatile uint32_t pmr171_startroll[3] __attribute__((used));
+static void Main_TurnSettingsPage(void)
+{
+    if (ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH && Pmr171Fault_BootFaults() == 0 && Pmr171Flash_StartFull())
+    {
+        UiLcdHy28_PrintTextCentered(60, 176, 260, "Tidying the settings: leave it on", White, Black, 0);
+        const uint32_t t0 = HAL_GetTick();
+        pmr171_startroll[Pmr171Flash_StartTurn() ? 0 : 1]++;
+        pmr171_startroll[2] = HAL_GetTick() - t0;
+    }
+}
+#endif
 // Power on
 int mchfMain(void)
 {
@@ -443,6 +460,7 @@ int mchfMain(void)
     PMR171_HB_STAGE(PMR171_HB_STAGE_STORE);
     ConfigStorage_Init();
 #ifdef PMR171_BOARD
+    Main_TurnSettingsPage();
     Pmr171EepromCal_Import(); // the stock's calibration, read once from the serial EEPROM, never written
 #ifndef PMR171_RX_ONLY
     Pmr171EepromCal_LoadTx(); // the HF drive's inputs, read at every start-up as the stock does, never written

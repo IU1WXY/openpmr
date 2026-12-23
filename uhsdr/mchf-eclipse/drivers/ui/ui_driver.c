@@ -3121,7 +3121,7 @@ static uint16_t UiDriver_AutoSaveTurn(void)
         pmr171_autoroll[1] = HAL_GetTick() - t0;
         pmr171_autoroll[0]++;
         uitime_note_show(&ui_note, HAL_GetTick(), 500u);
-        RadioManagement_DropStalePtt();
+        (void)RadioManagement_TxStale();   // every key-up asked in the stop dropped now
     }
     return r;
 }
@@ -3153,6 +3153,12 @@ static void UiDriver_AutoSave(void)
     const uint32_t input_ms = ms - ui_input_ms < ms - tx_ms ? ui_input_ms : tx_ms;
     const bool turn = uitime_roll_due(&autosave_roll, ms, hash, sv.seen != sv.saved, input_ms,
             may ? Pmr171Update_Moment() : UITIME_MOMENT_NEVER);
+    if (!turn && uitime_roll_tell(&autosave_roll, ms, ts.txrx_mode == TRX_MODE_RX && !ts.ptt_req && !ts.powering_down))   // review-366 M3, L3: no quiet moment yet, or never one
+    {
+        UiDriver_LightForNote();
+        UiDriver_ShowTxProtect("Settings page full:\nturn the radio off and on");
+        uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_SAVE_MS);
+    }
     if (due || turn)
     {
         const pmr171_autosave_t r = !turn ? Pmr171Flash_AutoSave(MAX_VAR_ADDR, UiDriver_AutoSaveCount,
@@ -3170,7 +3176,7 @@ static void UiDriver_AutoSave(void)
             uitime_roll_want(&autosave_roll, ms);   // no failure: the turn-over makes the room
             return;
         }
-        autosave_roll.waits = false;
+        uitime_roll_done(&autosave_roll, r == PMR171_AUTOSAVE_OK);
         if (uitime_cap_done(&autosave_cap, HAL_GetTick(), r == PMR171_AUTOSAVE_OK ? UITIME_TRY_OK : UITIME_TRY_FAILED))
         {
             UiDriver_AutoSaveNotSaved();

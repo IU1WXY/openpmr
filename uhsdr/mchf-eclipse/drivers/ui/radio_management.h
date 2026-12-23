@@ -336,8 +336,17 @@ extern const cw_mode_map_entry_t cw_mode_map[];
 // SWR/Power meter
 extern SWRMeter                    swrm;
 
+#ifdef PMR171_BOARD
+bool RadioManagement_TxStale(void); // page-roll: 1: a key-up asked now may be from before an erase ended; the first look drops what came in
+#endif
 inline bool RadioManagement_IsTxDisabled()
 {
+#ifdef PMR171_BOARD
+    if (RadioManagement_TxStale())
+    {
+        return true; // every link, the tune and the sweep: refused as with TX disabled, for the few ms
+    }
+#endif
     return (ts.tx_disable > 0);
 }
 
@@ -397,7 +406,6 @@ uint64_t RadioManagement_Transverter_GetFreq(const uint32_t dial_freq, const uin
 
 
 void RadioManagement_Request_TxOn(void);
-void RadioManagement_DropStalePtt(void); // page-roll: a mic PTT pressed and let go while the main loop stood still
 void RadioManagement_Request_TxOnLine(void); // the mic's PTT or the paddle
 void RadioManagement_Request_TxOnVox(void);  // VOX: the stock's PTT source 2 as CAT's (0x0806bf82)
 void RadioManagement_Request_TxOnPaddle(void); // the dit or dah paddle: the last key-up's PTT source (vu-exp2)

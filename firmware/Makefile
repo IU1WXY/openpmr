@@ -472,6 +472,19 @@ build/test_pttwait: test/test_pttwait.c $(RM_SRC) txrefuse/txrefuse.c | build
 	@test "$$(grep -c Pmr171Tuner_KeyWaiting build/pttwait_req.c)" = 1 || { echo "pttwait: the request's text not found in $(RM_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -Ituner -DGATE='"$(abspath build/pttwait_gate.c)"' -DREQ='"$(abspath build/pttwait_req.c)"' test/test_pttwait.c txrefuse/txrefuse.c -o $@
 
+# page-roll (review-366): the keys in a stop for a flash erase, over the fork's own text (test_stopkeys.c)
+SK_D = $(dir $(RM_SRC))..
+build/test_stopkeys: test/test_stopkeys.c $(RM_SRC) $(SK_D)/audio/cw/cw_gen.c $(SK_D)/pmr171/pmr171_pttpin_glue.c $(SK_D)/pmr171/pmr171_keys_glue.c pttpin/pttpin.c keys/keys.c txrefuse/txrefuse.c uitime/uitime.h | build
+	awk '/^const int32_t ptt_debounce_time/{print} /^(void|bool) RadioManagement_(TxStale|Request_TxOn|Request_TxOnLine|Request_TxOnPaddle|Request_TxOff|HandlePttOnOff)\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{print} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/sk_rm.c
+	awk '/^\/\/ States/{p=1} p{print} /^PaddleState/{exit}' $(SK_D)/audio/cw/cw_gen.c > build/sk_cw.c
+	awk '/^#define CW_SPACE_CHAR/{p=1} /^const uint32_t cw_char_codes/{p=1} /^const char cw_sign_onechar/{exit} p{print}' $(SK_D)/audio/cw/cw_gen.c >> build/sk_cw.c
+	printf '%s\n' '#define CW_SMOOTH_TBL_SIZE 128' 'static void CwGen_RemoveClickOnRisingEdge(float32_t *i, float32_t *q, uint32_t n) { (void)i; (void)q; (void)n; ps.sm_tbl_ptr += 16; }' 'static void CwGen_RemoveClickOnFallingEdge(float32_t *i, float32_t *q, uint32_t n) { (void)i; (void)q; (void)n; ps.sm_tbl_ptr = ps.sm_tbl_ptr > 16 ? ps.sm_tbl_ptr - 16 : 0; }' 'static void CwGen_TestFirstPaddle(void);' 'static void CwGen_AddChar(uint32_t code);' 'static void CwGen_SetBreakTime(void);' >> build/sk_cw.c
+	awk '/^static inline uint8_t CwGen_TranslateToUperCase/{p=1} /^(static )?(void|bool|uint32_t) (CwGen_GetBreakTime|CwGen_SetBreakTime|CwGen_CheckPaddleState|CwGen_CheckDigiBufferState|CwGen_ProcessStraightKey|CwGen_ProcessIambic|CwGen_TestFirstPaddle|CwGen_ResetBufferSending|CwGen_DitIRQ|CwGen_DahIRQ|CwGen_DropKeys|CwGen_KeyUpBreak|CwGen_AbortSending|CwGen_AddChar|CwGen_ReverseCode)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(SK_D)/audio/cw/cw_gen.c >> build/sk_cw.c
+	awk '/^\/\* page-roll: lines held when/{p=1} p{print} /^void Pmr171PttPin_Exti/{q=1} q&&/^}/{exit}' $(SK_D)/pmr171/pmr171_pttpin_glue.c > build/sk_pin.c
+	awk '/^\/\* page-roll: a stop for an erase/{p=1} /^uint32_t Pmr171Keys_Scan/{exit} p{print}' $(SK_D)/pmr171/pmr171_keys_glue.c > build/sk_keys.c
+	$(CC) $(CFLAGS) -Wno-sign-compare -DPMR171_BOARD -DPMR171_CAT -Ipttpin -Itxrefuse -Iuitime -Ikeys -DSK_RM_C='"$(abspath build/sk_rm.c)"' -DSK_CW_C='"$(abspath build/sk_cw.c)"' \
+	  -DSK_PIN_C='"$(abspath build/sk_pin.c)"' -DSK_KEYS_C='"$(abspath build/sk_keys.c)"' test/test_stopkeys.c pttpin/pttpin.c keys/keys.c txrefuse/txrefuse.c -o $@
+
 build/test_txrefuse: txrefuse/txrefuse.c test/test_txrefuse.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
@@ -744,8 +757,8 @@ build/test_save_result: test/test_save_result.c test/test_flash_store.c uitime/u
 	awk '/^uint32_t UiConfiguration_SettingsHash\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
 	awk '/^uint16_t UiConfiguration_SaveEepromValues\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
 	awk '/^\/\/ parity-fix-2: the settings saved once they/{p=1} p&&/^#define UI_NOTE_HOLD_MS/{exit} p{print}' $(SR_UI) > build/sr_auto.c
-	awk '/^void RadioManagement_DropStalePtt\(/{p=1} p{print} p&&/^}/{exit}' $(SR_UI:ui_driver.c=radio_management.c) > build/sr_ptt.c
-	@test -s build/sr_ptt.c || { echo "save result: DropStalePtt not found"; exit 1; }
+	awk '/^bool RadioManagement_TxStale\(/{p=1} p{print} p&&/^}/{exit}' $(SR_UI:ui_driver.c=radio_management.c) > build/sr_ptt.c
+	@test -s build/sr_ptt.c || { echo "save result: TxStale not found"; exit 1; }
 	$(CC) $(CFLAGS) $(FLASH_CFLAGS) -DSTM32H7 -DPMR171_BOARD -Itest/flash_stub -Itest -Iuitime -I$(dir $(FLASH_SRC)) \
 	  -DFLASH_SRC='"$(abspath $(FLASH_SRC))"' -DCONFIG_STORAGE_SRC='"$(abspath $(dir $(FLASH_SRC))../config_storage.h)"' \
 	  -DSR_SAVE_C='"$(abspath build/sr_save.c)"' -DSR_AUTO_C='"$(abspath build/sr_auto.c)"' -DSR_PTT_C='"$(abspath build/sr_ptt.c)"' test/test_save_result.c -o $@
