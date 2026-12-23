@@ -908,7 +908,7 @@ static void test_mode_key(void)
         const unsigned long was = s.nm;
         uk_out_t b = uk_press(&s, UK_LR, 0, 1);
         CHECK(b.act == UK_A_PANEL && s.back == UK_P_MODES && s.back_row == was - 1u);
-        s.modes = 0;
+        s.mode_hide = uk_mode_hidden(0, 0);
         b = uk_press(&s, UK_MENU, 1, 0);
         CHECK(b.act == UK_A_MODE_LIST && s.panel == UK_P_MODES && s.nm < was && s.row < s.nm && s.md[s.row] == UK_MD_USB);
     }
