@@ -170,18 +170,12 @@ static void opq_resume(void *ctx, uint32_t rx_ms)
     kp[0].last_ms = rx_ms;
 }
 static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost, opq_cut, opq_fall, opq_resume };
-/* ours or KISS's frame is open, or was when the port stopped taking packets and its rest is to come:
- * fix-376 L1, its own age, without the wait alone */
+/* ours or KISS's frame is open, or was when the port stopped taking packets: its rest is to come */
 static bool usb_busy(uint32_t now)
 {
     if (oproto_dec_busy(&ports[0].link.dec, now) || kiss_port_busy(&kp[0], now))
         return true;
-    const bool held = CDC_Rx_IsHeld() != 0;
-    if (!held && !usbq_resuming(&opq, now))
-        return false;
-    const uint32_t from = held ? CDC_Rx_HeldSince() : opq.held_ms, after = held ? 0 : now - opq.resumed_ms;
-    return (ports[0].link.dec.n > 0 && from - ports[0].link.dec.last_ms + after < OPROTO_IDLE_MS)
-        || (kp[0].in && from - kp[0].last_ms + after < KISS_PORT_IDLE_MS);
+    return (ports[0].link.dec.n > 0 || kp[0].in) && (CDC_Rx_IsHeld() || usbq_resuming(&opq, now));
 }
 
 int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len)

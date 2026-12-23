@@ -95,7 +95,6 @@ int CDC_Tx_Wait(void);
 void CDC_Rx_Start(void);
 void CDC_Rx_Poll(void);
 int  CDC_Rx_IsHeld(void);
-uint32_t CDC_Rx_HeldSince(void);   /* while held: the tick the wait began at */
 #endif
 /* USER CODE END EXPORTED_TYPES */
 

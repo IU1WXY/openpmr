@@ -226,11 +226,6 @@ void CDC_Rx_Start(void)
     CDC_Rx_Next();
 }
 
-uint32_t CDC_Rx_HeldSince(void)
-{
-    return CDC_Rx_HeldMs;
-}
-
 int CDC_Rx_IsHeld(void)
 {
     return CDC_Rx_Held;

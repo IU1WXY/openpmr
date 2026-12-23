@@ -31,7 +31,6 @@ static struct { uint32_t sysclock; uint8_t dmod_mode; } ts;
 #define Ft817Cat_InterfaceBufferAddData CatDriver_InterfaceBufferAddData
 #define PMR171_RX_SIZE 512u
 #define PMR171_USB_PKT 64u
-static uint32_t CDC_Rx_HeldSince(void) { return 0; }
 static int CDC_Rx_IsHeld(void) { return 0; }   /* the port's waits: test_usbrx_glue */
 static volatile uint8_t  rx_buf[PMR171_RX_SIZE];
 static volatile uint32_t rx_head, rx_tail;

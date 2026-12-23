@@ -171,7 +171,6 @@ static void cat_buffer_reset()
  * clone-in drops the image's rest itself: CLONEIN_DROP).
  */
 #ifdef PMR171_CAT
-uint32_t Ft817Cat_WaitNow(void);    // pmr171_ft817.c: the time (10 ms) the USB port has not been taking packets
 bool Ft817Cat_PttLate(void);        // pmr171_ft817.c: this PTT on came too late to key (fix-376)
 #endif
 static void cat_driver_sync_data(bool all)
@@ -183,11 +182,7 @@ static void cat_driver_sync_data(bool all)
 
     if (bufsz && (all || bufsz < 5))
     {
-        uint32_t limit = CAT_DRIVER_TIMEOUT;
-#ifdef PMR171_CAT
-        limit += Ft817Cat_WaitNow();
-#endif
-        if ( ts.sysclock - limit > cat_driver.lastbufferadd_time)
+        if ( ts.sysclock - CAT_DRIVER_TIMEOUT > cat_driver.lastbufferadd_time)
         {
             // if we are here the first bufsz bytes are older than 200ms
             // if in the meantime new bytes arrive, no problem, we keep them

@@ -108,7 +108,6 @@ void Pmr171Cat_UsbResumed(void);
 #else
 void Pmr171Cat_UsbResumed(uint32_t held_ms);
 int Pmr171Cat_PttLate(uint8_t port, uint32_t at_ms, int fell, int keyed);
-uint32_t Ft817Cat_WaitNow(void);
 bool Ft817Cat_PttLate(void);
 #endif
 void Ft817Cat_TxOnCat(void);
@@ -886,8 +885,70 @@ static void replug(void)
     hUsbDeviceFS.dev_state = 1; armed = false;
     wait_ms(50);
     config();
+    fill(FT817, 1);                         /* and a new command on USB before the main loop gets there */
+    wait_ms(5);
     passes(3);
+    CHECK(ft_n == 5, "a new FT-817 command behind the serial port's, plugged in again: %zu bytes", ft_n);
     CHECK(tx_ons == 1 && ft817_key_port == CAT_IF_RS232, "the serial port's PTT on, USB plugged in again: %d", tx_ons);
+}
+
+/* the same, one hold: what was open or up before it doesn't bend what comes after */
+static void replug_state(void)
+{
+    uint8_t b[OPROTO_FRAME_MAX], c[OPROTO_FRAME_MAX];
+    fresh();                                /* half a stock frame open, then an FT-817 command */
+    fill(STOCK, 1);
+    src_n -= 4;
+    wait_ms(5);
+    unplug(false, 100);
+    fill(FT817, 1);
+    wait_ms(5);
+    passes(5);
+    CHECK(ft_n == 5, "half a stock frame, plugged in again, an FT-817 command: %zu bytes", ft_n);
+    fresh();                                /* DTR was up; the new program never raises it: no fall */
+    hUsbDeviceFS.dev_state = 1; armed = false;
+    wait_ms(100);
+    config();
+    put_ptt_on(FT817);
+    wait_ms(5);
+    lines(0);
+    passes(3);
+    CHECK(tx_ons == 1, "DTR up before, plugged in again, PTT on with DTR low: on %d", tx_ons);
+    fresh();                                /* the link's session ends without a line state */
+    hello();
+    passes(3);
+    closes = 0;
+    hUsbDeviceFS.dev_state = 1; armed = false;
+    wait_ms(100);
+    config();
+    passes(3);
+    CHECK(closes == 1 && !rts.hello, "the link's session, plugged in again: closed %d", closes);
+    fresh();                                /* the start of a long frame of ours, then a HELLO: taken at once */
+    const struct oproto_msg g = { .type = OP_STATE_GET };
+    const size_t over = oproto_frame_msg(&g, 0, c, sizeof c);
+    hello();
+    const size_t p = src_n - over;
+    int at = 7;
+    while (at > 2 && (src[at] | src[at + 1] << 8) != (int)p) at--;
+    CHECK((src[at] | src[at + 1] << 8) == (int)p, "the frame's length field");
+    memcpy(b, src, 9);
+    b[at] = 200;
+    src_n = 0;
+    put(b, 9);
+    passes(2);
+    unplug(false, 100);
+    hello();
+    wait_ms(5);
+    passes(3);
+    CHECK(rts.hello, "a long frame's start, plugged in again, a HELLO: not taken");
+    fresh();                                /* the same start, its queue still open, then an FT-817 command */
+    put(b, 9);
+    passes(2);
+    unplug(false, 100);
+    fill(FT817, 1);
+    wait_ms(5);
+    passes(3);
+    CHECK(ft_n == 5, "a long frame's start, plugged in again, an FT-817 command: %zu bytes", ft_n);
 }
 
 /* M2: a clone image whose first or fifth block is refused, sent without waiting: nothing of it is a
@@ -1027,6 +1088,7 @@ int main(void)
     closed_behind();
     replug();
     replug_mid();
+    replug_state();
     clone_stream();
     cut_long_ago();
     wakes();

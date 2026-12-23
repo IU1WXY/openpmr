@@ -64,10 +64,6 @@ void Ft817Cat_UsbResumed(uint32_t held_ms)
     ft817_waited = true;
     cat_driver.lastbufferadd_time += (HAL_GetTick() - held_ms) / 10u;
 }
-uint32_t Ft817Cat_WaitNow(void)
-{
-    return !ft817_waited && CDC_Rx_IsHeld() ? (HAL_GetTick() - CDC_Rx_HeldSince()) / 10u : 0;
-}
 int Ft817Cat_AddDataOn(uint8_t c, uint8_t port, uint32_t at_ms)
 {
     /* the USB interrupt and the main loop (serial) both add: the tag and the byte go in as one,
