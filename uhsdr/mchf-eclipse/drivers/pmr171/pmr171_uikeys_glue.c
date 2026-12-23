@@ -1041,8 +1041,9 @@ static bool tx_watch(uint32_t dt, bool key)
 }
 #endif
 
-/* Any key, on any route, ends a carrier or a panel FT8 run before it does anything else (merge-review 1:
- * a BAND hold went straight to channel mode, stopped nothing, and every key after it went there too).
+/* Any key but the PTT's, on any route, ends a panel FT8 run before it does anything else (merge-review 1: a BAND
+ * hold went straight to channel mode, stopped nothing, and every key after it went there too). A carrier (TUNE,
+ * the tuner's tune, the sweep) isn't ended here: the PTT and its own key end it.
  * Called from the key scan, in the main loop as Poll is. True when the key was the stop. */
 bool Pmr171UiKeys_TxStop(void)
 {

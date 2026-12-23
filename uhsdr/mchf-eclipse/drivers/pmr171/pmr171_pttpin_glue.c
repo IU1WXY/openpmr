@@ -82,18 +82,21 @@ static _Bool pin_held(pttpin_line_t line)
     return port != NULL && p.pin < 16u && (port->IDR & (1u << p.pin)) == 0u;   /* active low */
 }
 
+/* the panel's PTT key is the mic PTT's: "PTT held" for the release poll and every reader */
+static _Bool panel_held(pttpin_line_t line)
+{
+    return line == PTTPIN_LINE_PTT && row != NULL && pttpin_panel_held(&panel, HAL_GetTick());
+}
+
 _Bool Pmr171PttPin_Raw(pttpin_line_t line)
 {
-    if (pin_held(line))
-        return true;
-    /* the panel's PTT key is the mic PTT's: "PTT held" for the release poll and every reader */
-    return line == PTTPIN_LINE_PTT && row != NULL && pttpin_panel_held(&panel, HAL_GetTick());
+    return pin_held(line) || panel_held(line) || (line == PTTPIN_LINE_PTT && row != NULL && pttpin_panel_stopping(&panel, HAL_GetTick()));
 }
 
 /* a PTT press that stopped a send, the mic's or the panel key's, reads as up until it's let go: nothing keys on it */
 _Bool Pmr171PttPin_Held(pttpin_line_t line)
 {
-    return Pmr171PttPin_Raw(line) && !(line == PTTPIN_LINE_PTT && Pmr171PttStop_Taken());
+    return (pin_held(line) || panel_held(line)) && !(line == PTTPIN_LINE_PTT && Pmr171PttStop_Taken());
 }
 
 /* A press's actions, the same for the mic's edge and the panel key's press: the TX request
@@ -132,14 +135,21 @@ void Pmr171PttPin_Panel(_Bool down, uint16_t dt_ms)
 {
     if (row == NULL)
         return;                          /* before Init: the mic's lines aren't set up either */
-    if (!pttpin_panel_step(&panel, down, dt_ms, HAL_GetTick()))
+    const _Bool talk = pttpin_panel_step(&panel, down, dt_ms, HAL_GetTick());
+    const _Bool late = pttpin_panel_late(&panel);   /* from in a gap between scans: it stops a send, and never keys */
+    if (!talk && !late)
         return;
     /* The mic PTT's press, through the same TX request. The mic's and the paddles' interrupts run press() too, so
      * they wait until this one is done, and then run: an edge isn't lost, and a cancel or a TX request never starts
      * inside another. By priority, not all interrupts off: the audio goes on while closing FM writes the expander. */
     const uint32_t basepri = __get_BASEPRI();
     __set_BASEPRI(LINE_IRQ_PRIO << (8u - __NVIC_PRIO_BITS));
-    press(PTTPIN_LINE_PTT, true);
+    /* First as a stop, dated by the last scan that saw the key up: the finger came down since, at a time no one saw.
+     * Such a press never reads as held, so no slow pass can turn it into a key-up. */
+    if (Pmr171PttStop_PressSince(panel.up_ms))
+        pttpin_panel_stops(&panel, HAL_GetTick());
+    else if (talk)
+        press(PTTPIN_LINE_PTT, true);
     __set_BASEPRI(basepri);
 }
 

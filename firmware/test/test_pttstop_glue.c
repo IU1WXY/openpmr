@@ -28,6 +28,8 @@ void RadioManagement_Request_TxOnPaddle(void) { asks++; ts.ptt_req = true; }
 void RadioManagement_Request_TxOff(void) { ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; }
 bool CatDriver_CatPttActive(void) { return cat != 0; }
 int Pmr171Oproto_PttActive(void) { return link_ptt; }
+static int bt_ptt;
+int Pmr171Bt_PttActive(void) { return bt_ptt; }
 void CwGen_DahIRQ(void) { dahs++; }
 void CwGen_PaddleTap(bool dah_line) { (void)dah_line; }
 void CwGen_DitIRQ(void) { }
@@ -150,6 +152,169 @@ static void key_ends_send(int s, uint32_t sw)
     km_phys = 0;
 }
 
+/* review-menus-368, M1 and M2: a PTT pressed as a send ends, whatever ends it, and one that goes down over a long
+ * main-loop pass. In the main loop's order: the senders, PttStop_Tick, the PTT handler with its switch to receive (sw ms, no
+ * key scan in it), a trip, the key scan. The finger moves by the millisecond, the mic's edge comes at once */
+enum { BY_ITSELF, BY_TRIP, BY_KEY, BY_TAIL, ENDS };
+static const char *const by[ENDS] = { "by itself", "by a trip or the TX timer", "by another panel key", "by itself, TX up 300 ms more" };
+static uint32_t finger_ms, lift_ms, scan_ms, rx_ms;
+static bool by_mic, mic_down;
+static int stopped, wrong_held;
+static bool finger(void) { return (int32_t)(now_ms - finger_ms) >= 0 && (int32_t)(now_ms - lift_ms) < 0; }
+static void go(uint32_t ms)
+{
+    for (; ms; ms--) {
+        now_ms++;
+        if (by_mic && finger() != mic_down) { mic_down = !mic_down; line(mic_down); }
+    }
+}
+static void run(int s, int how, uint32_t te, uint32_t sw, uint32_t gap, uint32_t end)
+{
+    bool off = false, tripped = false;
+    uint32_t off_ms = 0;
+    while ((int32_t)(now_ms - end) < 0) {
+        const bool due = (int32_t)(now_ms - te) >= 0;
+        if (send[s] && (Pmr171PttStop_Taken() || tripped || (due && how != BY_TRIP && how != BY_KEY) || Pmr171Keys_Physical() != 0u)) {
+            if (!tripped && !due) stopped++;
+            send[s] = false; ts.ptt_req = false;
+            if (ts.txrx_mode == TRX_MODE_TX) { off = true; off_ms = now_ms + (how == BY_TAIL ? 300u : 0u); }
+        }
+        Pmr171PttStop_Tick(now_ms);
+        gate();
+        if (off && (int32_t)(now_ms - off_ms) >= 0) { off = false; go(sw); ts.txrx_mode = TRX_MODE_RX; rx_ms = now_ms; }
+        else if (ts.ptt_req) { ts.ptt_req = false; if (ts.txrx_mode == TRX_MODE_RX) keyups++; ts.txrx_mode = TRX_MODE_TX; }
+        else if (!off && !send[s] && !held()) ts.txrx_mode = TRX_MODE_RX;
+        if (how == BY_TRIP && due && send[s] && !tripped) { tripped = true; go(sw); ts.txrx_mode = TRX_MODE_RX; rx_ms = now_ms; }
+        if (gap && (int32_t)(now_ms - (finger_ms - gap / 2u)) >= 0) { go(gap); gap = 0; }
+        km_phys = (!by_mic && finger() ? 1ul << KEY_PTT : 0u) | (how == BY_KEY && due ? 1ul << KEY_BAND : 0u);
+        Pmr171PttPin_Panel(!by_mic && finger(), (uint16_t)(now_ms - scan_ms));
+        scan_ms = now_ms;
+        if (held() && keyups == 0 && asks == 0) wrong_held++;
+        go(10);
+    }
+    km_phys = 0;
+}
+static void begin(int s, bool on, bool mic)
+{
+    by_mic = mic; mic_down = false;
+    finger_ms = lift_ms = now_ms;
+    panel = 0;
+    fresh(s < 0 ? 0 : s, on, on);
+    sender = -1;
+    scan_ms = now_ms - 10u;
+    stopped = wrong_held = 0;
+    for (int i = 0; i < 8; i++) stops[i] = 0;
+}
+/* let go for 200 ms and pressed again: that one keys, once */
+static bool again(int s)
+{
+    asks = keyups = 0;
+    finger_ms = now_ms + 200u; lift_ms = finger_ms + 100u;
+    run(s, BY_ITSELF, now_ms, 0, 0, now_ms + 500u);
+    return asks == 1 && keyups == 1 && ts.txrx_mode == TRX_MODE_RX;
+}
+static void ends(void)
+{
+    static const uint32_t sws[] = { 0, 50, 110, 120, 130, 160, 200, 250, 290, 300, 400 };
+    for (int s = 0; s < 8; s++) for (int how = 0; how < ENDS; how++) for (unsigned w = 0; w < sizeof sws / sizeof *sws; w++) {
+        if (how == BY_KEY && (s == 4 || s > 5)) continue;   /* no panel key ends those */
+        int keyed = 0, first = 999, lost = 0, stuck = 0, wh = 0;
+        for (int off = -40; off <= 200 + (int)sws[w] + (how == BY_TAIL ? 300 : 0); off += off < 20 ? 1 : 3) {
+            begin(s, true, false);
+            const uint32_t te = now_ms + 200u + (uint32_t)(off + 40) % 10u;
+            finger_ms = te + (uint32_t)off; lift_ms = finger_ms + 700u;
+            run(s, how, te, sws[w], 0, lift_ms);
+            const bool blind = (int32_t)(finger_ms - rx_ms) <= 0;
+            if (blind && (asks || keyups)) { keyed++; if (off < first) first = off; }
+            if (blind) wh += wrong_held;
+            if (!blind && off >= 175 && (int32_t)(finger_ms - rx_ms) > 20 && how != BY_TAIL && asks != 1) lost++;
+            run(s, BY_ITSELF, now_ms, 0, 0, now_ms + 100u);
+            if (!again(s)) stuck++;
+        }
+        CHECK(keyed == 0, "panel, %s ended %s, %u ms to receive: pressed before it was over, %d presses key the radio, from %d ms", name[s], by[how], (unsigned)sws[w], keyed, first);
+        CHECK(wh == 0, "panel, %s ended %s, %u ms: such a press reads as held in %d scans", name[s], by[how], (unsigned)sws[w], wh);
+        CHECK(lost == 0, "panel, %s ended %s, %u ms: pressed 175 ms after the end or later, %d don't key", name[s], by[how], (unsigned)sws[w], lost);
+        CHECK(stuck == 0, "panel, %s ended %s, %u ms: let go and pressed again, %d don't key", name[s], by[how], (unsigned)sws[w], stuck);
+    }
+    /* the mic's PTT has its interrupt: as before this fix */
+    for (int s = 0; s < 8; s++) for (unsigned w = 0; w < sizeof sws / sizeof *sws; w++) {
+        int bad = 0, first = 999;
+        for (int off = -40; off <= 200; off++) {
+            begin(s, true, true);
+            const uint32_t te = now_ms + 200u;
+            finger_ms = te + (uint32_t)off; lift_ms = finger_ms + 300u;
+            run(s, BY_ITSELF, te, sws[w], 0, lift_ms + 100u);
+            if (asks && off < first) first = off;
+            if ((asks != 0) != (off >= 140)) bad++;
+        }
+        CHECK(bad == 0, "mic, %s, %u ms to receive: keys from 140 ms after the end on, no earlier press (first %d, %d wrong)", name[s], (unsigned)sws[w], first, bad);
+    }
+}
+static void long_passes(void)
+{
+    for (int s = 0; s < 8; s++) for (int m = 0; m < 2; m++) for (uint32_t gap = 0; gap <= 1500; gap += 50) {
+        begin(s, true, m != 0);
+        const uint32_t te = now_ms + 60000u;
+        finger_ms = now_ms + 1000u; lift_ms = finger_ms + 2000u;
+        run(s, BY_ITSELF, te, 40, gap, lift_ms);
+        CHECK(stopped == 1 && !send[s] && asks == 0 && keyups == 0 && wrong_held == 0, "%s, %s, a %u ms pass as it goes down: stopped %d, asks %d, key-ups %d, held in %d scans", m ? "mic" : "panel", name[s], (unsigned)gap, stopped, asks, keyups, wrong_held);
+        CHECK(s < 3 || stops[s] == 1, "%s, %s, a %u ms pass: told to stop once, not %d times", m ? "mic" : "panel", name[s], (unsigned)gap, stops[s]);
+        run(s, BY_ITSELF, now_ms, 0, 0, now_ms + 100u);
+        CHECK(again(s), "%s, %s, a %u ms pass: let go and pressed again, it keys", m ? "mic" : "panel", name[s], (unsigned)gap);
+    }
+    /* every pass long, the finger down over many of them: stopped, and never read as held or keyed */
+    for (int s = 0; s < 8; s++) for (uint32_t each = 100; each <= 700; each += 100) {
+        begin(s, true, false);
+        finger_ms = now_ms + 990u; lift_ms = finger_ms + 6000u;
+        while ((int32_t)(now_ms - lift_ms) < 0) run(s, BY_ITSELF, now_ms + 60000u, each, 0, now_ms + 1u), go(each);
+        CHECK(!send[s] && asks == 0 && keyups == 0 && wrong_held == 0, "panel, %s, every pass %u ms: stopped, keys nothing (asks %d, held in %d scans)", name[s], (unsigned)each, asks, wrong_held);
+        run(s, BY_ITSELF, now_ms, 0, 0, now_ms + 100u);
+        CHECK(again(s), "panel, %s, every pass %u ms: let go and pressed again, it keys", name[s], (unsigned)each);
+    }
+}
+static void talk(void)                  /* nothing sent: the key-up keeps its delay, and a press of unknown age keys nothing */
+{
+    for (uint32_t at = 0; at < 10; at++) {
+        begin(-1, false, false);
+        finger_ms = now_ms + 500u + at; lift_ms = finger_ms + 400u;
+        run(0, BY_ITSELF, now_ms, 0, 0, finger_ms + 20u);
+        CHECK(asks == 0, "in receive, %u: not before 20 ms", (unsigned)at);
+        run(0, BY_ITSELF, now_ms, 0, 0, finger_ms + 41u);
+        CHECK(asks == 1 && keyups == 1 && ts.txrx_mode == TRX_MODE_TX, "in receive, %u: keyed 30 ms after the scan that saw it (asks %d)", (unsigned)at, asks);
+        run(0, BY_ITSELF, now_ms, 0, 0, lift_ms);
+        CHECK(held() && ts.txrx_mode == TRX_MODE_TX, "and held while it's down");
+        run(0, BY_ITSELF, now_ms, 0, 0, now_ms + 60u);
+        CHECK(!held() && ts.txrx_mode == TRX_MODE_RX, "let go: receive");
+    }
+    for (uint32_t gap = 0; gap <= 700; gap += 50) {
+        begin(-1, false, false);
+        finger_ms = now_ms + 500u; lift_ms = finger_ms + 1000u;
+        run(0, BY_ITSELF, now_ms, 0, gap, lift_ms);
+        CHECK(asks == (gap < 300u) && !Pmr171PttStop_Taken(), "in receive, a %u ms pass as it goes down: asks %d", (unsigned)gap, asks);
+        run(0, BY_ITSELF, now_ms, 0, 0, now_ms + 100u);
+        CHECK(again(0), "in receive, a %u ms pass: pressed again, it keys", (unsigned)gap);
+    }
+    /* TX left up by someone else's PTT once the send is over isn't that send's: the panel's PTT talks */
+    static const char *const whose[] = { "the send itself", "the Bluetooth mic", "CAT", "a link", "a paddle" };
+    for (int w = 0; w < 5; w++) {
+        begin(7, true, false);
+        run(7, BY_ITSELF, now_ms + 60000u, 0, 0, now_ms + 100u);
+        send[7] = false;
+        bt_ptt = w == 1; cat = w == 2; link_ptt = w == 3;
+        if (w == 4) stub_gpio[2].IDR &= ~GPIO_PIN_2;
+        for (int k = 0; k < 60; k++, now_ms += 10) {
+            ts.txrx_mode = TRX_MODE_TX;
+            Pmr171PttStop_Tick(now_ms);
+            Pmr171PttPin_Panel(k >= 50, 10);
+        }
+        CHECK((asks == 0) == (w == 0) && Pmr171PttStop_Taken() == (w == 0), "a picture over, TX up by %s: asks %d", whose[w], asks);
+        bt_ptt = cat = link_ptt = 0;
+        stub_gpio[2].IDR |= GPIO_PIN_2;
+        scan_ms = now_ms - 10u;
+    }
+    begin(-1, false, false);
+}
+
 int main(void)
 {
     for (int i = 0; i < 9; i++) stub_gpio[i].IDR = 0xFFFFu;
@@ -232,7 +397,8 @@ int main(void)
             CHECK(asks == 1 && keyups == 1 && held() && ts.txrx_mode == TRX_MODE_TX, "panel, %s %d: pressed again, it keys", name[s], st);
         }
     }
-    for (int s = 0; s < 8; s++) for (uint32_t sw = 0; sw < 290; sw += 35) key_ends_send(s, sw);
+    static const int by_key[] = { 0, 1, 2, 3, 5 };          /* the others no panel key ends: only the PTT's own stop does */
+    for (int k = 0; k < 5; k++) for (uint32_t sw = 0; sw < 290; sw += 35) key_ends_send(by_key[k], sw);
     /* both held after a stop: letting one go isn't letting go */
     fresh(1, true, true); panel = true; pass(40); line(true); pass(20); panel = false; pass(500);
     CHECK(asks == 0 && Pmr171PttStop_Taken(), "panel up, mic still down: still the stopping press");
@@ -249,6 +415,9 @@ int main(void)
     fresh(4, true, true); nested = 0; mic_in_press = true; panel = true; pass(60);
     CHECK(!mic_in_press && nested == 0 && asks == 0 && keyups == 0 && !send[4] && Pmr171PttStop_Taken(), "a stop from both at once: stopped, nothing keyed (nested %d, asks %d)", nested, asks);
     CHECK(basepri == 0, "the interrupts are let in again");
+    ends();
+    long_passes();
+    talk();
     printf("test_pttstop_glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

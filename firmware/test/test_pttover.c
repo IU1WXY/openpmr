@@ -60,10 +60,11 @@ enum { LINE_PANEL = 8 };
 static bool by_panel;                   /* the rows' PTT is the panel's key, not the mic's */
 static bool panel_key;                  /* the key, as the main loop's scan reads it */
 static pttpin_panel_t pk; static uint32_t pk_last, pk_every = 10; static int pk_presses;
-static bool ptt_down(void) { return line_ptt || pttpin_panel_held(&pk, now_ms); }     /* Pmr171PttPin_Raw */
+static bool ptt_held(void) { return line_ptt || pttpin_panel_held(&pk, now_ms); }     /* Pmr171PttPin_Held, before the stop */
+static bool ptt_down(void) { return ptt_held() || pttpin_panel_stopping(&pk, now_ms); }   /* Pmr171PttPin_Raw */
 static int rx_ms, tx_ms = 16;           /* how long the switches take: the radio's own times aren't known */
 _Bool Pmr171PttStop_Taken(void);
-bool Board_PttDahLinePressed(void) { return (ptt_down() && !Pmr171PttStop_Taken()) || line_dah; }
+bool Board_PttDahLinePressed(void) { return (ptt_held() && !Pmr171PttStop_Taken()) || line_dah; }
 bool Board_DitLinePressed(void) { return line_dit; }
 #ifdef PO_NEXT
 #include "pmr171_pttpin_glue.h"
@@ -119,6 +120,7 @@ void Pmr171Sstv_PttStop(void) {}
 #define Pmr171Acall_Sending() 0
 #define Pmr171Sstv_Sending() 0
 #define Pmr171PttPin_Raw(l) ptt_down()
+#define Pmr171Bt_PttActive() false
 #define Pmr171Tuner_Busy() c_tuner
 #define Pmr171SwrSweep_Running() c_sweep
 #define RadioManagement_Tune(x) pr_tune(x)
@@ -196,7 +198,6 @@ static void RadioManagement_SwitchTxRx(int m, bool tune)
 #define Pmr171Aprs_Holding() false
 #define Pmr171Keyer_Holding() 0
 #define Pmr171Bt_MicKeyed() false
-#define Pmr171Bt_PttActive() false
 #include KY_HANDLER
 /* ui_driver.c's USB keyboard, cut out of it: one is plugged in or not, with one key down or none */
 typedef struct { uint8_t lshift, keys[6]; } HID_KEYBD_Info_TypeDef;
@@ -217,20 +218,13 @@ static uint32_t h10;
 static void prun(uint32_t ms, int L);
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL pttover: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
+/* the press is the radio's own, cut out of pmr171_pttpin_glue.c: its stop, its cancel, its TX request, its elements */
+#define RadioManagement_IsTxDisabledBy(by) false
+#include PO_PRESS
 static void edge(int line)
 {
-    const bool panel = line == LINE_PANEL; if (panel) line = PTTPIN_LINE_PTT;
-    const pttpin_mode_t m = { .cw_type = ts.dmod_mode == DEMOD_CW || is_demod_rtty() || is_demod_psk(), .straight = ts.cw_keyer_mode == CW_KEYER_MODE_STRAIGHT, .rx_only = false };
-    if (panel) pk_presses++; else if (line == PTTPIN_LINE_PTT) line_ptt = true; else if (line == PTTPIN_LINE_DAH) line_dah = true; else line_dit = true;
-    const unsigned act = pttpin_edge(line, true, &m);
-    if (line == PTTPIN_LINE_PTT && Pmr171PttStop_Press()) return;
-    if (act & PTTPIN_DO_PRESS) Pmr171Ptt_Press();
-    if (act & PTTPIN_DO_TX) { if (line == PTTPIN_LINE_PTT) TxOnLine(); else TxOnPaddle(); }
-#ifdef PO_NEXT
-    if (line != PTTPIN_LINE_PTT && (act & PTTPIN_DO_TX)) CwGen_PaddleTap(line == PTTPIN_LINE_DAH);
-#endif
-    if (act & PTTPIN_DO_DAH) CwGen_DahIRQ();
-    if (act & PTTPIN_DO_DIT) CwGen_DitIRQ();
+    if (line == PTTPIN_LINE_PTT) line_ptt = true; else if (line == PTTPIN_LINE_DAH) line_dah = true; else line_dit = true;
+    press((pttpin_line_t)line, true);
 }
 /* the main loop's key scan: at most one a pass, none while a switch runs */
 static void panel_scan(void)
@@ -238,7 +232,12 @@ static void panel_scan(void)
     const uint32_t dt = now_ms - pk_last;
     if (dt < pk_every) return;
     pk_last = now_ms;
-    if (pttpin_panel_step(&pk, panel_key, (uint16_t)(dt > 1000 ? 1000 : dt), now_ms)) edge(LINE_PANEL);
+    /* as Pmr171PttPin_Panel: a stop first, dated by the last scan that saw the key up; one from in a gap never keys */
+    const bool talk = pttpin_panel_step(&pk, panel_key, (uint16_t)(dt > 1000 ? 1000 : dt), now_ms), late = pttpin_panel_late(&pk);
+    if (!talk && !late) return;
+    pk_presses++;
+    if (Pmr171PttStop_PressSince(pk.up_ms)) pttpin_panel_stops(&pk, now_ms);
+    else if (talk) press(PTTPIN_LINE_PTT, true);
 }
 /* ms more than the mic's edge the key's press or its letting go can take: the debounce, by scans a pass apart */
 static uint32_t slack(int L) { return by_panel ? 40u + 3u * (uint32_t)L : 0u; }
