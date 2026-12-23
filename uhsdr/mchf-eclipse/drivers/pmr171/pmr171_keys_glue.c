@@ -88,6 +88,7 @@ static int km_direct(void *ctx, unsigned input)
 
 static const keys_hooks_t km_hooks = { km_drive_low, km_release, km_read, km_direct, 0 };
 static keys_state_t km_state;
+static keys_held_t km_held;        /* held-at-boot: a key held at power-on counts once let go */
 static keys_dbl_t km_dbl = { KEYS_NONE, 0 };   /* the double press (keys_double) */
 static uint32_t km_phys;          /* the last scan's own keys, before the link's */
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
@@ -133,6 +134,7 @@ void Pmr171Keys_Init(void)
     g.Pin = GPIO_PIN_9;
     HAL_GPIO_Init(GPIOG, &g);
     keys_init(&km_state);
+    keys_held_init(&km_held);
     keys_dbl_init(&km_dbl);
     km_last_tick = HAL_GetTick();
 }
@@ -192,6 +194,9 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
     bits |= Pmr171UiKeys_MicRaw();     /* the hand mic's keys repeat panel keys (its PTT stays out) */
 #endif
     km_phys = bits;
+    /* held-at-boot: the panel's and the mic's keys released first (keys_held_first); the knob, the
+     * link and the SWD key are added below */
+    bits = keys_held_first(&km_held, &keys_default_timing, bits, (uint16_t)(dt > 1000u ? 1000u : dt));
     int knob_fed = 0;
     if (km_enc_ready)   /* enc-step: the knob from the 1 kHz poll, held down until this scan has it */
     {
