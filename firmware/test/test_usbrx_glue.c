@@ -1,0 +1,604 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * usb-rx-flow: no byte from the computer is dropped on the USB serial port. The real code from the
+ * endpoint to every reader, cut out of the sources (the Makefile): CDC_Receive_FS, the wait for room
+ * and the answers' ring (usbd_cdc_if.c), the interrupt's routing, the stock CAT's ring and the main
+ * loop's service (pmr171_cat_glue.c), the FT-817 driver's buffer, its old-data rule and clone-in
+ * (cat_driver.c, pmr171_ft817.c), the link's queue and pass (usbq.c, pmr171_oproto_glue.c) and
+ * KISS. Modelled: the endpoint (one packet each time it is asked for, else the computer waits), a
+ * computer that sends as fast as it can (16 packets a ms), and a main loop that is slow or held.
+ * An interrupt can land wherever the code unmasks them, reads the clock or is in a reader.
+ * -DUSBRX_OLD builds it on sources from before the change, which must fail. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdbool.h>
+#include "usbq.h"
+#include "kissport.h"
+#include "kiss.h"
+#include "oproto.h"
+#include "cat_dispatch.h"
+
+static int checks, fails;
+#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; if (fails < 60) { printf("FAIL: " __VA_ARGS__); printf("\n"); } } } while (0)
+#define __IO volatile
+#define PMR171_BOARD
+#define PMR171_CAT
+#define PMR171_USB_PKT 64u
+
+/* ---- the computer and the endpoint */
+static uint32_t tick, primask;
+static void irq_point(void);
+static uint32_t __get_PRIMASK(void) { return primask; }
+static void __disable_irq(void) { primask = 1; }
+static void __set_PRIMASK(uint32_t v) { primask = v; if (!v) irq_point(); }
+static uint32_t HAL_GetTick(void) { irq_point(); return tick; }
+
+#define USBD_OK 0
+#define USBD_FAIL 2
+#define USBD_STATE_CONFIGURED 3
+#define USBD_STATE_SUSPENDED 4
+#define CDC_OUT_EP 1
+#define CDC_DATA_FS_OUT_PACKET_SIZE 64
+#define CDC_DATA_FS_IN_PACKET_SIZE 64
+typedef struct { uint8_t dev_state; } USBD_HandleTypeDef;
+static USBD_HandleTypeDef hUsbDeviceFS;
+static uint8_t *out_buf, *in_buf;
+static bool armed, in_flight, reads = true;
+static uint16_t in_len;
+static int doubles, bad_state;              /* asked for twice, or while suspended or not set up */
+static uint8_t rx_host[1u << 17];           /* what the computer read */
+static size_t rx_host_n;
+static int USBD_LL_PrepareReceive(USBD_HandleTypeDef *d, uint8_t ep, uint8_t *b, uint16_t n)
+{
+    (void)ep; (void)n;
+    doubles += armed;
+    bad_state += d->dev_state != USBD_STATE_CONFIGURED;
+    out_buf = b;
+    armed = true;
+    return 0;
+}
+static uint8_t *tx_p; static uint16_t tx_n;
+static void USBD_CDC_SetTxBuffer(USBD_HandleTypeDef *d, uint8_t *b, uint16_t n) { (void)d; tx_p = b; tx_n = n; }
+static void USBD_CDC_SetRxBuffer(USBD_HandleTypeDef *d, uint8_t *b) { (void)d; out_buf = b; }
+static void USBD_CDC_TransmitPacket(USBD_HandleTypeDef *d) { (void)d; in_buf = tx_p; in_len = tx_n; in_flight = true; }
+__attribute__((unused)) static void USBD_CDC_ReceivePacket(USBD_HandleTypeDef *d) { (void)USBD_LL_PrepareReceive(d, CDC_OUT_EP, out_buf, 64); }
+
+/* ---- what the cut-outs use */
+typedef enum { CAT_DISCONNECTED = 0, CAT_CONNECTED } CatInterfaceState;
+static CatInterfaceState CatDriver_GetInterfaceState(void) { return hUsbDeviceFS.dev_state == USBD_STATE_CONFIGURED ? CAT_CONNECTED : CAT_DISCONNECTED; }
+static struct { uint32_t lastbufferadd_time; bool cat_ptt_active; } cat_driver;
+static struct { uint32_t sysclock; uint8_t dmod_mode; } ts;
+#define DEMOD_CW 3
+enum { CAT_INIT, CAT_CAT, CAT_CLONEOUT, CAT_CLONEIN };
+enum { CLONEIN_INIT, CLONEIN_BLOCK_RECV, CLONEIN_BLOCK_RECV_START, CLONEIN_FINAL_PROCESSING, CLONEIN_DONE };
+typedef struct { uint8_t len, count; } ft817_block_t;
+static struct { int state, clonein_state; } ft817;
+static int clone_ok, clone_blocks;
+static bool CatDriver_BlockRecv(uint16_t num, uint16_t idx, uint16_t rpt, uint8_t *b, size_t n)
+{
+    (void)idx; (void)rpt;
+    bool good = b[0] == (uint8_t)num;
+    for (size_t i = 1; i < n; i++) good &= b[i] == (uint8_t)(num * 7u + i);
+    clone_ok += good;
+    clone_blocks++;
+    return true;
+}
+static void CatDriver_CloneSendAck(void) {}
+int CatDriver_InterfaceBufferAddData(uint8_t c);
+void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len);
+int Pmr171Cat_UsbRoom(void);
+void Pmr171Cat_UsbResumed(void);
+#include "usbrx_defs.h"
+#include "usbrx_cdc.c"
+#include "usbrx_drv.c"
+#define Ft817Cat_InterfaceBufferAddData CatDriver_InterfaceBufferAddData
+static volatile uint8_t ft817_port;
+static struct { uint8_t dev_state; } pmr171_ft817_link;
+static struct cat_ctx ctx;
+static bool was_connected, cat_ptt_active;
+static int tx_offs, tx_ons;
+static uint32_t off_ms;                     /* when the last PTT off was acted on */
+static void RadioManagement_Request_TxOff(void) { tx_offs++; off_ms = tick; }
+static void RadioManagement_Request_TxOnCat(void) { tx_ons++; }
+static bool CatDriver_PTTKeyPressed(void) { return false; }
+static bool Ft817Cat_CatPttActive(void) { return cat_driver.cat_ptt_active; }
+static void glue_set_ptt(bool on) { cat_ptt_active = on; if (!on) RadioManagement_Request_TxOff(); }
+static void Ft817Cat_HandleProtocol(void);
+static int Pmr171Uart_Send(const uint8_t *b, uint32_t n) { (void)b; (void)n; return 1; }
+static int Pmr171Bt_Send(const uint8_t *b, uint32_t n) { (void)b; (void)n; return 1; }
+int Pmr171Oproto_UsbQueued(void);
+int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len);
+uint32_t Pmr171Oproto_UsbRoom(void);
+void Pmr171Oproto_UsbResumed(void);
+void Pmr171Oproto_UsbLines(uint16_t wValue);
+static void Pmr171Oproto_Poll(int connected);
+static void Pmr171Oproto_PassStart(void);
+static void Pmr171Pll_Poll(void) {}
+static void Pmr171Cat_Init(void) {}
+static void Pmr171Chan_Poll(void) {}
+static void Pmr171Bt_Poll(void) {}
+static void Pmr171Fm_Poll(void) {}
+static void Pmr171Compass_Poll(void) {}
+static void Pmr171Lights_Poll(void) {}
+static void Pmr171Nor_Poll(void) {}
+static void Pmr171Crypt_Tick(void) {}
+static int serial_n;                        /* FT-817 commands the serial port brings each pass */
+static void rs232_poll(void);
+static void cat_link_gone(enum cat_iface i);
+static void cat_dtr_gone(bool ft817);
+static void cat_usb_service(void);
+#include "usbrx_ft817.c"
+#include "usbrx_cat.c"
+
+static struct usbq opq;
+static volatile uint32_t op_rx_ms, op_lines;
+#define OP_PORTS 2
+struct opctl { uint8_t access; uint32_t lines; };
+struct op_port {
+    struct oproto_link link;
+    struct opctl ctl;
+    bool settings_on, ft8_on, held_on;
+    struct oproto_msg held;
+};
+static struct op_port ports[OP_PORTS], *P = &ports[0], *set_port;
+static struct kiss_port kp[OP_PORTS];
+static struct { bool hello; } rts;
+static bool op_dtr;
+static int work, kiss_n, kiss_bad, closes;
+static uint32_t kiss_refused;
+#define PASS_FRAMES 8                       /* MW_PASS_FRAMES */
+static bool port_hold(const struct op_port *p) { return p == &ports[0] && work >= PASS_FRAMES; }
+static int Pmr171Aprs_SendKiss(int port, const uint8_t *f, uint16_t n)
+{
+    (void)port;
+    kiss_bad += n != 250 || f[0] != (uint8_t)kiss_n;
+    for (int i = 1; i < n; i++) kiss_bad += f[i] != (uint8_t)(kiss_n + i);
+    kiss_n++;
+    return 0;
+}
+static void streams_off(void) {}
+static void link_keys_off(void) {}
+static void Pmr171Sstv_SessionEnd(int port) { (void)port; }
+static void Pmr171Aprs_KissClosed(int port) { (void)port; }
+static void Pmr171Menu_SetCancel(void) {}
+static int opctl_lines(struct opctl *c, struct oproto_link *l, uint32_t count) { (void)l; c->lines = count; closes++; return 0; }
+static bool rtsrule_lines(void *r, bool dtr, bool rtsl, uint32_t now) { (void)r; (void)rtsl; (void)now; if (!dtr) rts.hello = false; return false; }
+static bool rtsrule_idle(void *r, uint32_t rx, uint32_t now) { (void)r; return rts.hello && now - rx >= 5000u; }
+static void rtsrule_close(void *r) { (void)r; rts.hello = false; }
+#define Pmr171Aprs_KissAccess(s) ((void)(s))
+#define run(x) ((void)(x))
+#include "usbrx_link.c"
+#ifdef USBRX_OLD                            /* before: nobody waits for room */
+static void CDC_Rx_Poll(void) {}
+static void CDC_Rx_Start(void) { USBD_CDC_ReceivePacket(&hUsbDeviceFS); }
+static int CDC_Rx_IsHeld(void) { return 0; }
+#endif
+
+/* ---- the readers' far side: what each took, in order */
+static uint8_t ft[1u << 15];
+static size_t ft_n, ft_usb;                 /* ft_usb: USB's bytes in what the driver took */
+static int stock_n, stock_bad, link_n, link_bad, reply_len;
+static uint8_t link_seq;
+static void stock_frame(const cat_frame_t *f)
+{
+    if (f->cmd == 0x07) {                   /* the stock's PTT set, as the glue's dispatcher */
+        glue_set_ptt(f->data[0] == 0);
+        return;
+    }
+    stock_bad += f->data_len != 5 || f->data[0] != (uint8_t)stock_n || f->data[1] != (uint8_t)(stock_n >> 8);
+    stock_n++;
+    if (reply_len) {
+        uint8_t r[256], b[300];
+        memset(r, (uint8_t)stock_n, sizeof r);
+        const size_t n = cat_frame_build(b, 0x0B, r, (size_t)reply_len);
+        glue_send(CAT_IF_USB, b, n);
+    }
+}
+void cat_rx(struct cat_ctx *c, enum cat_iface iface, const uint8_t *data, size_t len)
+{
+    cat_frame_t f;
+    const uint32_t now = tick;
+    irq_point();
+    for (size_t k = 0; k < len; k++)
+        for (bool got = cat_parser_feed_at(&c->parser[iface], data[k], now, &f); got; got = cat_parser_next(&c->parser[iface], &f))
+            stock_frame(&f);
+}
+/* cat_driver.c's loop: the states, the old-data rule, whole commands */
+static void Ft817Cat_HandleProtocol(void)
+{
+    uint8_t cmd[5];
+    if (pmr171_ft817_link.dev_state != USBD_STATE_CONFIGURED) {
+        if (ft817.state != CAT_INIT) { cat_buffer_reset(); ft817.state = CAT_INIT; }
+        return;
+    }
+    if (ft817.state == CAT_CLONEIN) { CatDriver_HandleCloneIn(); return; }
+#ifdef USBRX_OLD
+    ft817.state = CAT_CAT;
+    cat_driver_sync_data();
+#else
+    if (ft817.state == CAT_INIT) { ft817.state = CAT_CAT; cat_driver_sync_data(true); }
+    cat_driver_sync_data(false);
+#endif
+    for (;;) {
+        const int32_t at = cat_tail;
+        if (!CatDriver_InterfaceBufferGetData(cmd, 5)) break;
+        for (int k = 0; k < 5; k++) ft_usb += ft817_tag[(at + k) % CAT_BUFFER_SIZE] == CAT_IF_USB;
+        irq_point();
+        if (ft817_tag[(cat_tail + CAT_BUFFER_SIZE - 1) % CAT_BUFFER_SIZE] != CAT_IF_USB) continue;
+        if (cmd[4] == 0x08) { Ft817Cat_TxOnCat(); cat_driver.cat_ptt_active = true; }
+        else if (cmd[4] == 0x88) { cat_driver.cat_ptt_active = false; RadioManagement_Request_TxOff(); }
+        else if (ft_n + 5 <= sizeof ft) { memcpy(ft + ft_n, cmd, 5); ft_n += 5; }
+    }
+}
+static void rs232_poll(void)
+{
+    for (int i = 0; i < serial_n * 5; i++) (void)ft817_put(CAT_IF_RS232, 0);
+}
+static void on_msg(void *c, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
+{
+    (void)c; (void)l;
+    work++;
+    if (m->type == OP_HELLO) { rts.hello = true; usbq_hello(&opq, &opq_io); }
+    else if (m->type == OP_BYE) usbq_bye(&opq, &opq_io);
+    else if (m->type == OP_PTT) { if (!m->u.ptt.on) RadioManagement_Request_TxOff(); }
+    else { link_bad += seq != link_seq; link_seq = (uint8_t)(seq + 1); link_n++; }
+    irq_point();
+}
+static void send_stub(void *c, const uint8_t *f, size_t n) { (void)c; (void)f; (void)n; }
+static const struct oproto_handlers H = { send_stub, on_msg, NULL, NULL };
+static void Pmr171Oproto_PassStart(void) { work = 0; }
+static void Pmr171Oproto_Poll(int connected)
+{
+    if (connected) { usb_pass(HAL_GetTick()); return; }
+    if (was_connected || opq.open) { usbq_reset(&opq, &opq_io); rtsrule_close(&rts); op_dtr = false; }
+}
+
+/* ---- the run: ms by ms, the interrupts between and inside the main loop's code */
+static uint8_t src[1u << 16];
+static size_t src_n, src_at;
+static int budget, pkt = 64;                /* packets left this ms; bytes a packet carries */
+static bool in_irq, jitter = true;
+static void host_out(int most)
+{
+    while (most-- > 0 && budget > 0 && armed && src_at < src_n && hUsbDeviceFS.dev_state == USBD_STATE_CONFIGURED) {
+        uint32_t n = src_n - src_at < (size_t)pkt ? (uint32_t)(src_n - src_at) : (uint32_t)pkt;
+        if (pkt == 0) { n = 1u + (uint32_t)rand() % 64u; if (n > src_n - src_at) n = (uint32_t)(src_n - src_at); }
+        memcpy(out_buf, src + src_at, n);
+        src_at += n;
+        budget--;
+        armed = false;
+        (void)CDC_Receive_FS(out_buf, &n);
+    }
+}
+static void irq_point(void)
+{
+    if (in_irq || primask || !jitter || rand() % 4) return;
+    in_irq = true;
+    host_out(1 + rand() % 3);
+    in_irq = false;
+}
+static void ms(void)                        /* 1 ms of interrupts */
+{
+    in_irq = true;
+    tick++;
+    if (tick % 10 == 0) ts.sysclock++;
+    budget = 16;
+    if (hUsbDeviceFS.dev_state == USBD_STATE_CONFIGURED) {
+        (void)CDC_SOF(&hUsbDeviceFS);
+        for (int k = 0; k < 16 && in_flight && reads; k++) {
+            if (rx_host_n + in_len <= sizeof rx_host) { memcpy(rx_host + rx_host_n, in_buf, in_len); rx_host_n += in_len; }
+            in_flight = false;
+            (void)CDC_DataIn(&hUsbDeviceFS);
+        }
+    }
+    host_out(16);
+    in_irq = false;
+}
+static void wait_ms(int n) { while (n-- > 0) ms(); }
+static int pass_ms = 6, hold_pct, hold_max;
+static void pass(void)                      /* the main loop's: the service at its start and at two more points */
+{
+    CatDriver_HandleProtocol();
+    if (hold_pct && rand() % 100 < hold_pct) wait_ms(rand() % hold_max);
+    wait_ms(pass_ms / 3);
+    cat_usb_service();
+    wait_ms(pass_ms / 3);
+    cat_usb_service();
+    wait_ms(pass_ms - 2 * (pass_ms / 3));
+}
+static void config(void)                    /* SET_CONFIGURATION: the class's Init, in the interrupt */
+{
+    hUsbDeviceFS.dev_state = USBD_STATE_CONFIGURED;
+    armed = in_flight = false;
+    (void)CDC_Init_FS();
+    CDC_Rx_Start();
+}
+static void lines(uint16_t v) { Pmr171Oproto_UsbLines(v); Pmr171Cat_UsbLines(v); }
+static void fresh(void)
+{
+    usbq_init(&opq);
+    for (int i = 0; i < 2; i++) kiss_port_init(&kp[i]);
+    oproto_link_init(&ports[0].link, 0, 0, 0, 0, &H, NULL);
+    cat_parser_init(&ctx.parser[CAT_IF_USB]);
+    rts.hello = pmr_open = cat_ptt_active = cat_driver.cat_ptt_active = false;
+    rx_head = rx_tail = 0; cat_head = cat_tail = 0;
+    cat_fell = ft817_fell = false;
+    ft817.state = CAT_CAT; ft817_port = CAT_IF_USB;
+    src_n = src_at = ft_n = ft_usb = rx_host_n = 0;
+    stock_n = stock_bad = link_n = link_bad = kiss_n = kiss_bad = closes = tx_ons = tx_offs = reply_len = serial_n = hold_pct = 0;
+    link_seq = 0; reads = true; pkt = 64; pass_ms = 6;
+    op_lines = ports[0].ctl.lines = 0;
+    config();
+    lines(3);
+    ports[0].ctl.lines = op_lines;
+    usbq_reset(&opq, &opq_io);
+    for (int i = 0; i < 3; i++) pass();
+    doubles = bad_state = 0;
+}
+static bool run_out(int most)               /* passes until all is taken, and then a few */
+{
+    int n = 0;
+    while (src_at < src_n && n++ < most) pass();
+    for (int i = 0; i < 40; i++) pass();
+    return src_at == src_n;
+}
+
+/* ---- what the computer sends: bytes of about `total`, for one reader */
+enum { STOCK, FT817, LINK, KISS, READERS };
+static const char *const name[READERS] = { "stock CAT", "FT-817", "link", "KISS" };
+static int want;
+static void put(const void *p, size_t n) { memcpy(src + src_n, p, n); src_n += n; }
+static void put_ptt_off(int r)
+{
+    static const uint8_t off5[5] = { 0, 0, 0, 0, 0x88 }, rx1[1] = { 1 };
+    uint8_t b[OPROTO_FRAME_MAX];
+    struct oproto_msg m = { .type = OP_PTT };
+    if (r == STOCK) put(b, cat_frame_build(b, 0x07, rx1, 1));
+    if (r == FT817) put(off5, 5);
+    if (r == LINK)  put(b, oproto_frame_msg(&m, 0, b, sizeof b));
+}
+static void hello(void)
+{
+    uint8_t b[OPROTO_FRAME_MAX];
+    struct oproto_msg m = { .type = OP_HELLO };
+    m.u.hello.major = 1; m.u.hello.max_payload = 256;
+    put(b, oproto_frame_msg(&m, 0, b, sizeof b));
+}
+/* a frequency set's digits, as FT-817 programs send: never a byte that starts a frame of another kind */
+static void bcd(uint8_t *b, int k)
+{
+    b[0] = (uint8_t)((k / 10 % 10) << 4 | k % 10);
+    b[1] = (uint8_t)((k / 1000 % 10) << 4 | k / 100 % 10);
+}
+static void fill(int r, size_t total)
+{
+    const size_t end = src_n + total;
+    uint8_t b[OPROTO_FRAME_MAX], d[256];
+    want = 0;
+    if (r == LINK) hello();
+    for (; src_n < end; want++) {
+        if (r == STOCK) {
+            d[0] = (uint8_t)want; d[1] = (uint8_t)(want >> 8); d[2] = 0x5A; d[3] = 0; d[4] = 0x08;
+            put(b, cat_frame_build(b, 0x09, d, 5));
+        } else if (r == FT817) {
+            bcd(b, want); b[2] = 0x11; b[3] = 0x22; b[4] = 0x01;
+            put(b, 5);
+        } else if (r == LINK) {
+            const struct oproto_msg m = { .type = OP_STATE_GET };
+            put(b, oproto_frame_msg(&m, (uint8_t)want, b, sizeof b));
+        } else {
+            for (int i = 0; i < 250; i++) d[i] = (uint8_t)(want + i);
+            put(b, kiss_encode(0, KISS_DATA, d, 250, b, sizeof b));
+        }
+    }
+}
+static bool all_there(int r)
+{
+    if (r == STOCK) return stock_n == want && stock_bad == 0;
+    if (r == LINK)  return link_n == want && link_bad == 0;
+    if (r == KISS)  return kiss_n == want && kiss_bad == 0;
+    bool good = ft_n == (size_t)want * 5;
+    for (size_t i = 0; i < ft_n; i++) {
+        const int k = (int)(i / 5);
+        uint8_t c[5] = { 0, 0, 0x11, 0x22, 0x01 };
+        bcd(c, k);
+        good &= ft[i] == c[i % 5];
+    }
+    return good;
+}
+static int got(int r) { return r == STOCK ? stock_n : r == LINK ? link_n : r == KISS ? kiss_n : (int)(ft_n / 5); }
+
+static void bursts(void)
+{
+    static const size_t size[] = { 1200, 20000 };
+    static const int hold[] = { 0, 60, 1000, 2500 };
+    for (int r = 0; r < READERS; r++)
+        for (int s = 0; s < 2; s++)
+            for (int h = 0; h < 4; h++) {
+                fresh();
+                fill(r, size[s]);
+                wait_ms(hold[h]);
+                CHECK(run_out(20000), "%s %zu bytes, held %d ms: the port stopped (%zu of %zu)", name[r], size[s], hold[h], src_at, src_n);
+                CHECK(all_there(r), "%s %zu bytes, held %d ms: %d of %d", name[r], size[s], hold[h], got(r), want);
+                CHECK(!doubles && !bad_state, "%s: asked for a packet twice or not set up (%d, %d)", name[r], doubles, bad_state);
+            }
+}
+/* any packet sizes, any holds anywhere in a pass: a frame cut by a wait is still whole */
+static void fuzz(void)
+{
+    for (int i = 0; i < 240; i++) {
+        const int r = i % READERS;
+        srand((unsigned)i);
+        fresh();
+        pkt = i % 3 ? 0 : 64;
+        hold_pct = 20; hold_max = 1500;
+        fill(r, 500u + (size_t)(rand() % 6000));
+        CHECK(run_out(20000) && all_there(r), "fuzz %d %s: %d of %d", i, name[r], got(r), want);
+        CHECK(!doubles && !bad_state, "fuzz %d: asked twice %d, not set up %d", i, doubles, bad_state);
+    }
+}
+/* a PTT off behind queued bytes: when it is acted on, from the moment the computer wrote it all */
+static void ptt_wait(int r, size_t before, int hold, uint32_t most)
+{
+    fresh();
+    fill(r, before);
+    put_ptt_off(r);
+    const uint32_t t0 = tick;
+    wait_ms(hold);
+    (void)run_out(20000);
+    CHECK(tx_offs == 1 && off_ms - t0 <= most, "PTT off, %s, behind %zu bytes, held %d ms: %d, %u ms", name[r], before, hold, tx_offs, off_ms - t0);
+    if (tx_offs) printf("PTT off, %-9s behind %5zu bytes, main loop held %4d ms: %5u ms\n", name[r], before, hold, off_ms - t0);
+    else         printf("PTT off, %-9s behind %5zu bytes, main loop held %4d ms: never\n", name[r], before, hold);
+}
+/* clone-in: the FT-817 driver waits for up to 210 bytes at once, so its buffer must take them
+ * and still have room for a packet, or the port would wait for good */
+static void clone(int size)
+{
+    fresh();
+    ft817.state = CAT_CLONEIN; ft817.clonein_state = CLONEIN_INIT;
+    clone_ok = clone_blocks = 0;
+    pkt = size;
+    int num = 0;
+    for (int i = 0; i < 11; i++)
+        for (int k = 0; k < cloneblock_len[i].count; k++, num++) {
+            uint8_t b[256];
+            b[0] = (uint8_t)num;
+            for (int j = 1; j < cloneblock_len[i].len + 2; j++) b[j] = (uint8_t)(num * 7 + j);
+            put(b, cloneblock_len[i].len + 2u);
+        }
+    pass();
+    CHECK(run_out(4000) && clone_ok == num && clone_blocks == num, "clone-in, packets of %d: %d of %d blocks right", size, clone_ok, num);
+}
+/* the port closed, reset, unplugged, suspended while the computer waits: it takes packets after */
+static void events(void)
+{
+    for (int r = 0; r < READERS; r++)
+        for (int e = 0; e < 5; e++) {
+            fresh();
+            src_n = 0;
+            fill(r, 20000);
+            wait_ms(1000);                  /* the rings full */
+#ifndef USBRX_OLD
+            CHECK(!armed && CDC_Rx_IsHeld(), "%s: the computer waits", name[r]);
+#endif
+            const bool seen = e != 1;       /* 1: the main loop is held right through the reset */
+            if (e <= 1) {                   /* a USB reset, or the cable out and in: a new configuration */
+                hUsbDeviceFS.dev_state = 1; armed = false;
+                if (seen) pass();
+                wait_ms(100);
+                config();
+            } else if (e == 2) {            /* suspended, main loop running, then resumed */
+                hUsbDeviceFS.dev_state = USBD_STATE_SUSPENDED;
+                for (int i = 0; i < 30; i++) pass();
+                hUsbDeviceFS.dev_state = USBD_STATE_CONFIGURED;
+            } else if (e == 3) {            /* suspended and resumed inside one held pass */
+                hUsbDeviceFS.dev_state = USBD_STATE_SUSPENDED;
+                wait_ms(200);
+                hUsbDeviceFS.dev_state = USBD_STATE_CONFIGURED;
+            } else {                        /* closed and opened again */
+                lines(0); wait_ms(3); lines(3);
+            }
+            src_n = src_at = 0;             /* what the computer still had went with its port */
+            for (int i = 0; i < 100; i++) pass();   /* over 500 ms: the old session's cut frame goes */
+            ft_n = 0; stock_n = stock_bad = link_n = link_bad = kiss_n = kiss_bad = 0; link_seq = 0;
+            cat_buffer_reset();             /* an FT-817 command cut by the close has no end mark: its own rule */
+            fill(r, 3000);
+            CHECK(run_out(4000) && all_there(r), "%s, event %d: after it %d of %d", name[r], e, got(r), want);
+            CHECK(!doubles && !bad_state, "%s, event %d: asked twice %d, not set up %d", name[r], e, doubles, bad_state);
+        }
+}
+/* the answers: all there for a program that reads; for one that never reads, its commands still run,
+ * and after the cable was out and in the next one is answered */
+static void answers(void)
+{
+    static const int len[] = { 5, 30 };
+    for (int k = 0; k < 2; k++)
+        for (int h = 0; h < 2; h++) {
+            fresh();
+            reply_len = len[k];
+            fill(STOCK, 20000);
+            wait_ms(h * 1000);
+            (void)run_out(20000);
+            const size_t each = (size_t)reply_len + 8u;
+            CHECK(rx_host_n == each * (size_t)want, "answers of %d, held %d: %zu of %zu bytes", reply_len, h, rx_host_n, each * (size_t)want);
+        }
+    fresh();
+    reply_len = 30; reads = false;
+    fill(STOCK, 20000);
+    put_ptt_off(STOCK);
+    const uint32_t t0 = tick;
+    CHECK(run_out(20000) && all_there(STOCK) && tx_offs == 1, "never reads: every command taken, the PTT off with them (%d of %d, %d)", got(STOCK), want, tx_offs);
+    printf("PTT off, a program that never reads, behind 20000 bytes: %u ms\n", off_ms - t0);
+    hUsbDeviceFS.dev_state = 1; pass(); config();
+    reads = true;
+    src_n = src_at = rx_host_n = 0; stock_n = 0;
+    fill(STOCK, 200);
+    (void)run_out(100);
+    CHECK(rx_host_n == (size_t)want * 38u, "after the cable was out: answered (%zu of %d)", rx_host_n, want * 38);
+}
+/* the serial port's FT-817 commands in the same buffer never take the room USB was promised: every
+ * USB byte gets to the driver. Bytes, not commands: the two ports' bytes can mix inside a command,
+ * as before this change. */
+static void serial(void)
+{
+    for (int n = 10; n <= 200; n += 38) {
+        fresh();
+        serial_n = n;
+        fill(FT817, 5000);
+        CHECK(run_out(20000) && ft_usb + 5u > src_n && ft_usb <= src_n, "serial %d commands a pass: USB %zu of %zu bytes", n, ft_usb, src_n);
+    }
+}
+/* behind a BYE the link's queue hands packets to the CAT: whole, in order, none lost */
+static void behind_bye(void)
+{
+    for (int i = 0; i < 40; i++) {
+        const int r = i % 2 ? FT817 : STOCK;
+        uint8_t b[OPROTO_FRAME_MAX];
+        const struct oproto_msg m = { .type = OP_BYE };
+        srand((unsigned)i);
+        fresh();
+        hold_pct = 10; hold_max = 400;
+        hello();
+        put(b, oproto_frame_msg(&m, 0, b, sizeof b));
+        while (src_at < src_n) wait_ms(1);  /* a packet of its own: a program's next open is one */
+        fill(r, 6000);
+        CHECK(run_out(20000) && all_there(r), "behind a BYE %d, %s: %d of %d", i, name[r], got(r), want);
+    }
+}
+/* what a broken clone-in left is no command: it goes, a PTT on in it too */
+static void clone_rest(void)
+{
+    static const uint8_t junk[20] = { [4] = 0x08, [9] = 0x08, [14] = 0x08, [19] = 0x08 };
+    fresh();
+    ft817.state = CAT_CLONEIN; ft817.clonein_state = CLONEIN_INIT;
+    put(junk, 2);
+    pass();
+    put(junk + 2, 18);
+    (void)run_out(100);
+    for (int i = 0; i < 1200 && ft817.state == CAT_CLONEIN; i++) pass();
+    for (int i = 0; i < 20; i++) pass();
+    CHECK(ft817.state == CAT_CAT && tx_ons == 0, "a broken clone-in's bytes keyed (%d)", tx_ons);
+}
+
+int main(void)
+{
+    bursts();
+    fuzz();
+    for (int r = STOCK; r <= LINK; r++) {
+        ptt_wait(r, 0, 0, 10);
+        ptt_wait(r, 0, 1000, 1010);
+        ptt_wait(r, 400, 0, 100);
+        ptt_wait(r, 400, 1000, 1100);
+        ptt_wait(r, 1200, 1000, 1200);
+        ptt_wait(r, 20000, 0, 3000);
+        ptt_wait(r, 20000, 1000, 4000);
+    }
+    clone(64); clone(1); clone(63); clone(0);
+    clone_rest();
+    events();
+    answers();
+    serial();
+    behind_bye();
+    printf("usbrx: %d checks, %d failed\n", checks, fails);
+    return fails != 0;
+}

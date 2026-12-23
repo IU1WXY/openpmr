@@ -21,6 +21,12 @@ static CatInterfaceState CatDriver_GetInterfaceState(void) { return link_state; 
 
 /* the glue's state, as in pmr171_cat_glue.c */
 #define PMR171_RX_SIZE 512u
+#define PMR171_USB_PKT 64u
+#define PMR171_FRAME_IDLE_MS 500u
+static uint32_t HAL_GetTick(void) { return 0; }
+static uint32_t rx_first_ms;
+static void CDC_Rx_Poll(void) {}            /* the port's waits: test_usbrx_glue */
+static int CDC_Tx_Wait(void) { return 0; }
 static volatile uint8_t rx_buf[PMR171_RX_SIZE];
 static volatile uint32_t rx_head, rx_tail;
 static struct cat_ctx ctx;
@@ -53,7 +59,7 @@ static void RadioManagement_Request_TxOff(void) { tx_off++; }
  * PTT flag (cat_driver.c), and the link tags and key-up note (pmr171_ft817.c). Only the
  * command loop, which needs the whole driver, is modelled (Ft817Cat_HandleProtocol below). */
 #define __IO volatile
-#define CAT_BUFFER_SIZE 256
+#define CAT_BUFFER_SIZE 512
 static __IO uint8_t cat_buffer[CAT_BUFFER_SIZE];
 static __IO int32_t cat_head, cat_tail;
 typedef struct { bool cat_ptt_active; uint32_t lastbufferadd_time; } CatDriver;

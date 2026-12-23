@@ -47,12 +47,29 @@ static bool ft817_key_rts;           /* the key-up came with the virtual RTS PTT
  * the driver has taken every byte before it */
 static volatile uint32_t ft817_fall_n;
 static volatile bool ft817_fell;
+/* bye-simple (review-264 R3a): free bytes in cat_buffer */
+uint32_t Ft817Cat_Room(void)
+{
+    return CAT_BUFFER_SIZE - 1u - CatDriver_InterfaceBufferHasData();
+}
+/* usb-rx-flow, masked: the port takes packets again after a wait: a command cut by the wait isn't
+ * old data yet, its rest is on its way */
+void Ft817Cat_UsbResumed(void)
+{
+    if (CatDriver_InterfaceBufferHasData())
+        cat_driver.lastbufferadd_time = ts.sysclock;
+}
 int Ft817Cat_AddDataOn(uint8_t c, uint8_t port)
 {
     /* the USB interrupt and the main loop (serial) both add: the tag and the byte go in as one,
      * and neither writer's cat_head is lost to the other */
     const uint32_t primask = __get_PRIMASK();
     __disable_irq();
+    /* usb-rx-flow: the last packet's worth of room is the USB port's: it may have been asked for */
+    if (port != 0 /* CAT_IF_USB */ && Ft817Cat_Room() <= PMR171_USB_PKT) {
+        __set_PRIMASK(primask);
+        return 0;
+    }
     ft817_tag[cat_head] = port;
     const int r = Ft817Cat_InterfaceBufferAddData(c);
     if (r)
@@ -123,11 +140,6 @@ bool Ft817Cat_Cloning(void)
 void Ft817Cat_DropPtt(void)
 {
     cat_driver.cat_ptt_active = false;
-}
-/* bye-simple (review-264 R3a): free bytes in cat_buffer */
-uint32_t Ft817Cat_Room(void)
-{
-    return CAT_BUFFER_SIZE - 1u - CatDriver_InterfaceBufferHasData();
 }
 /* bye-simple (review-264b N1): one link's cut command goes: its bytes past its own last whole
  * 5-byte command, counted over that link's bytes alone (review-264d Low: 2 bytes of another link

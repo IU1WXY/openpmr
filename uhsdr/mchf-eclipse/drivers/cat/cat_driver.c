@@ -105,12 +105,12 @@ CatInterfaceState CatDriver_GetInterfaceState()
 }
 
 
-#define CAT_BUFFER_SIZE 256
+#define CAT_BUFFER_SIZE 512   // usb-rx-flow: a clone-in block (210 bytes) short of its last byte, and room for a whole USB packet
 __IO uint8_t cat_buffer[CAT_BUFFER_SIZE];
 __IO int32_t cat_head = 0;
 __IO int32_t cat_tail = 0;
 
-static uint8_t CatDriver_InterfaceBufferHasData()
+static uint32_t CatDriver_InterfaceBufferHasData()
 {
     int32_t len = cat_head - cat_tail;
     return len < 0?len+CAT_BUFFER_SIZE:len;
@@ -164,15 +164,20 @@ static void cat_buffer_reset()
  * As there is a chance that buffers have received erroneous data
  * at least at startup or if the external program stops without completely sending the
  * request data, we expire old data in the request data buffer.
+ *
+ * usb-rx-flow: once commands are taken, only a cut command's bytes (under 5) can be old data: whole
+ * commands older than the timeout are there because the main loop was held (a settings save), and
+ * dropping them lost a PTT off without a word. all: everything old, when command mode starts (what
+ * a broken clone-in left is no command).
  */
-static void cat_driver_sync_data( void)
+static void cat_driver_sync_data(bool all)
 {
     uint32_t bufsz = CatDriver_InterfaceBufferHasData();
     // we now know how much data is available
     // this MUST BE DONE BEFORE find out how old the data is
     // otherwise a race condition  can occur and we throw away new data.
 
-    if (bufsz)
+    if (bufsz && (all || bufsz < 5))
     {
         if ( ts.sysclock - CAT_DRIVER_TIMEOUT > cat_driver.lastbufferadd_time)
         {
@@ -1030,7 +1035,7 @@ static void CatDriver_HandleCommands()
     uint8_t bc = 0;
     uint8_t resp[32];
 
-    cat_driver_sync_data();
+    cat_driver_sync_data(false);
 
     while (CatDriver_InterfaceBufferGetData(ft817.req,5))
     {
@@ -1382,6 +1387,7 @@ void CatDriver_HandleProtocol()
             ft817.cloneout_state = CLONEOUT_INIT;
             ft817.clonein_state = CLONEIN_INIT;
             ft817.state = CAT_CAT;
+            cat_driver_sync_data(true);
             /* fall through */  // this is for the compiler, the following comment is for Eclipse
             /* no break */
         case CAT_CAT:

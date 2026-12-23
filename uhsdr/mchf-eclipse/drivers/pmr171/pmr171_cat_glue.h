@@ -30,6 +30,11 @@ uint8_t Pmr171Cat_Ft817Send(uint8_t *buf, uint16_t len);
 
 /* The USB CDC receive interrupt (usbd_cdc_if.c): one OUT packet. */
 void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len);
+/* usb-rx-flow (usbd_cdc_if.c), the USB interrupt or masked: every ring a packet can go to has room
+ * for a whole one; and: packets are asked for again after a wait. */
+#define PMR171_USB_PKT 64u
+int  Pmr171Cat_UsbRoom(void);
+void Pmr171Cat_UsbResumed(void);
 /* cat-unkey: each CDC SET_CONTROL_LINE_STATE request (USB interrupt): DTR falling ends a CAT
  * key-up asked for on USB before it. */
 void Pmr171Cat_UsbLines(uint16_t wValue);

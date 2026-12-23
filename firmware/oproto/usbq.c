@@ -11,10 +11,28 @@ void usbq_init(struct usbq *q)
     memset((void *)q, 0, sizeof *q);
 }
 
+uint32_t usbq_room(const struct usbq *q)
+{
+    return (q->tail + USBQ_RING - q->head - 1u) % USBQ_RING;
+}
+
+void usbq_resumed(struct usbq *q, uint32_t now_ms)
+{
+    q->resumed_ms = now_ms;
+    q->resumed = true;
+}
+
+bool usbq_resuming(const struct usbq *q, uint32_t now_ms)
+{
+    return q->resumed && now_ms - q->resumed_ms < USBQ_LATE_MS;
+}
+
 int usbq_put(struct usbq *q, const struct usbq_io *io, const uint8_t *p, uint32_t n, bool claimed, uint32_t now_ms)
 {
     if (n == 0)
         return 0;
+    const bool late = usbq_resuming(q, now_ms);
+    q->resumed = false;
     /* While nothing of ours is queued the main loop doesn't touch the decoder or the KISS port,
      * so their idle state is safe to read here. The queue honours a HELLO's claim until DTR falls
      * or a BYE is decoded; the BYE leaves rts.hello itself set. */
@@ -36,6 +54,8 @@ int usbq_put(struct usbq *q, const struct usbq_io *io, const uint8_t *p, uint32_
         if (i == 0) {
             q->start[h >> 3] |= BIT(h);
             q->at_ms[h] = (uint16_t)now_ms; /* review-264b N2: every packet its own arrival */
+            if (late) q->late[h >> 3] |= BIT(h);
+            else      q->late[h >> 3] &= (uint8_t)~BIT(h);
         }
         else        q->start[h >> 3] &= (uint8_t)~BIT(h);
         q->head = next;
@@ -82,8 +102,11 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
             q->cut = true;
             io->cut(io->ctx);
         }
-        if (HAS(q->start, t))
+        if (HAS(q->start, t)) {
             take_stamp(q, t, rx_ms);
+            if (HAS(q->late, t))            /* usb-rx-flow */
+                io->resume(io->ctx, q->pkt_ms);
+        }
         const bool gap = take_gap(q, io, t);  /* bytes lost just before this one */
         if (q->byed) {                      /* behind a BYE: each packet through the gate, as fresh */
             const bool fresh = !q->cat_wait && (q->cut || HAS(q->start, t));
@@ -210,5 +233,6 @@ void usbq_reset(struct usbq *q, const struct usbq_io *io)
     q->byed = false;
     q->cut = false;
     q->to_cat = false;
+    q->resumed = false;
     io->unlock(pm);
 }

@@ -161,7 +161,22 @@ static void opq_cat_lost(void *ctx) { (void)ctx; Pmr171Cat_UsbLost(); }
 static bool opq_hold(void *ctx) { (void)ctx; return port_hold(P); }
 static void opq_cut(void *ctx) { (void)ctx; kiss_port_cut(&kp[0]); ports[0].link.dec.n = 0; }   /* the frames opq_wants reads */
 static void opq_fall(void *ctx) { (void)ctx; Pmr171Cat_UsbFall(); }
-static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost, opq_cut, opq_fall };
+/* usb-rx-flow: the packet at rx_ms came late because the port wasn't taking any: a frame it goes on
+ * with isn't idle */
+static void opq_resume(void *ctx, uint32_t rx_ms)
+{
+    (void)ctx;
+    ports[0].link.dec.last_ms = rx_ms;
+    kp[0].last_ms = rx_ms;
+}
+static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost, opq_cut, opq_fall, opq_resume };
+/* ours or KISS's frame is open, or was when the port stopped taking packets: its rest is to come */
+static bool usb_busy(uint32_t now)
+{
+    if (oproto_dec_busy(&ports[0].link.dec, now) || kiss_port_busy(&kp[0], now))
+        return true;
+    return (ports[0].link.dec.n > 0 || kp[0].in) && (CDC_Rx_IsHeld() || usbq_resuming(&opq, now));
+}
 
 int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len)
 {
@@ -173,6 +188,8 @@ int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len)
     return r;                               /* review-264d M2: -1, the ring full: dropped, counted */
 }
 int Pmr171Oproto_UsbQueued(void) { return opq.open; }
+uint32_t Pmr171Oproto_UsbRoom(void) { return usbq_room(&opq); }
+void Pmr171Oproto_UsbResumed(void) { usbq_resumed(&opq, HAL_GetTick()); }
 
 void Pmr171Oproto_UsbLines(uint16_t wValue)
 {
@@ -1596,7 +1613,7 @@ static void usb_pass(uint32_t now)
         __set_PRIMASK(primask);
         link_closed();
     }
-    usbq_settle(&opq, &opq_io, oproto_dec_busy(&P->link.dec, now) || kiss_port_busy(&kp[0], now));
+    usbq_settle(&opq, &opq_io, usb_busy(now));
 }
 
 /* review-pf2b: the main loop's pass begins (CatDriver_HandleProtocol). Pmr171Cat_ServiceMid calls

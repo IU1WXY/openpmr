@@ -20,6 +20,9 @@
 int  Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len);
 /* bye-simple: packets of ours are queued (or a BYE's drain runs): every packet queues behind them */
 int  Pmr171Oproto_UsbQueued(void);
+/* usb-rx-flow: free bytes in its ring; packets are asked for again after a wait (masked). */
+uint32_t Pmr171Oproto_UsbRoom(void);
+void Pmr171Oproto_UsbResumed(void);
 /* USB interrupt: a SET_CONTROL_LINE_STATE request's wValue. */
 void Pmr171Oproto_UsbLines(uint16_t wValue);
 /* The lines as UHSDR's FT-817 driver sees them: DTR as sent, RTS as the rule keys. */

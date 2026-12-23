@@ -53,6 +53,7 @@ typedef bool uhsdr_bool;
 int        Ft817Cat_InterfaceBufferAddData(uint8_t c);
 int        Ft817Cat_AddDataOn(uint8_t c, uint8_t port);   /* pmr171_ft817.c: the byte and its link */
 uint32_t   Ft817Cat_Room(void);                          /* pmr171_ft817.c: free bytes in its buffer */
+void       Ft817Cat_UsbResumed(void);                    /* the port takes packets again: a cut command waits on */
 void       Ft817Cat_DropPort(uint8_t port);              /* pmr171_ft817.c: a link's bytes not yet taken */
 uint8_t    Ft817Cat_KeyPort(void);                       /* the link of the command that keyed */
 void       Ft817Cat_NoteFall(void);                      /* cat-unkey: USB DTR fell (the USB interrupt) */
@@ -116,7 +117,9 @@ static int ft817_put(enum cat_iface port, uint8_t c)
     ft817_port = (uint8_t)port;
     return Ft817Cat_AddDataOn(c, (uint8_t)port);
 }
+_Static_assert(CAT_IF_USB == 0, "pmr171_ft817.c's Ft817Cat_AddDataOn takes 0 for USB");
 static uint32_t pmr_last_ms;           /* main loop: when the open frame last grew */
+static volatile uint32_t rx_first_ms;  /* USB interrupt: when the oldest byte in rx_buf came */
 #define PMR171_FRAME_IDLE_MS 500u      /* a partial frame idle this long is dropped */
 
 CatInterfaceState CatDriver_GetInterfaceState(void)
@@ -130,6 +133,8 @@ static int pmr_ring_put(uint8_t c)
     uint32_t next = (rx_head + 1) % PMR171_RX_SIZE;
     if (next == rx_tail)
         return 0;
+    if (rx_head == rx_tail)
+        rx_first_ms = HAL_GetTick();
     rx_buf[rx_head] = c;
     rx_head = next;
     rx_in++;
@@ -140,6 +145,28 @@ static int pmr_ring_put(uint8_t c)
  * does.  The stock's "--" packets (a text path not traced yet) go to the FT-817
  * driver with every other packet. */
 static void cat_take(const uint8_t *buf, uint32_t len);
+static uint32_t pmr_ring_room(void)
+{
+    return PMR171_RX_SIZE - 1u - (rx_head - rx_tail + PMR171_RX_SIZE) % PMR171_RX_SIZE;
+}
+/* usb-rx-flow: which ring the next packet goes to is known only once it is here, so each needs the
+ * room. All three are emptied by every main-loop pass in every mode, so none holds the port for
+ * good. What else fills them (the serial port, the hand-off behind a BYE) leaves this room alone. */
+int Pmr171Cat_UsbRoom(void)
+{
+    return pmr_ring_room() >= PMR171_USB_PKT && Ft817Cat_Room() >= PMR171_USB_PKT
+#ifdef PMR171_BOARD
+        && Pmr171Oproto_UsbRoom() >= PMR171_USB_PKT
+#endif
+        ;
+}
+void Pmr171Cat_UsbResumed(void)
+{
+    Ft817Cat_UsbResumed();
+#ifdef PMR171_BOARD
+    Pmr171Oproto_UsbResumed();
+#endif
+}
 #ifdef PMR171_BOARD
 void Ft817Cat_DropPtt(void);
 /* review-264d M2, USB interrupt: a packet the open protocol's full ring dropped whole (counted
@@ -189,10 +216,9 @@ int Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len)
     const uint32_t primask = __get_PRIMASK();
     __disable_irq();
     /* review-264 R3a: the FT-817 buffer takes the whole packet or none of it (0); the stock
-     * ring the same (review-264b N4) */
-    const int room = pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)
-                   ? PMR171_RX_SIZE - 1u - (rx_head - rx_tail + PMR171_RX_SIZE) % PMR171_RX_SIZE >= len
-                   : Ft817Cat_Room() >= len;
+     * ring the same (review-264b N4). usb-rx-flow: and leaves a packet's room, the one asked for */
+    const int room = (pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)
+                      ? pmr_ring_room() : Ft817Cat_Room()) >= len + PMR171_USB_PKT;
     if (room)
         cat_take(buf, len);
     __set_PRIMASK(primask);
@@ -240,7 +266,8 @@ static void glue_send(enum cat_iface iface, const uint8_t *frame, size_t len)
 #endif
     if (iface != CAT_IF_USB)
         return;
-    if (CatDriver_GetInterfaceState() == CAT_CONNECTED)
+    /* usb-rx-flow: whole or not at all: over a full ring it would wipe out the 2 KB before it */
+    if (CatDriver_GetInterfaceState() == CAT_CONNECTED && len <= CDC_Tx_Free())
         CDC_Transmit_FS((uint8_t *)frame, (uint16_t)len);
 }
 
@@ -1121,7 +1148,7 @@ uint8_t Pmr171Cat_Ft817Send(uint8_t *buf, uint16_t len)
     if (ft817_port == CAT_IF_RS232)
         return Pmr171Uart_Send(buf, len) ? USBD_OK : USBD_FAIL;
 #endif
-    return CDC_Transmit_FS(buf, len);
+    return len <= CDC_Tx_Free() ? CDC_Transmit_FS(buf, len) : USBD_FAIL;
 }
 
 /* Main loop (ui_driver.c), never the USB interrupt. */
@@ -1167,6 +1194,7 @@ void CatDriver_HandleProtocol(void)
     pmr171_ft817_link.dev_state = ft817_port == CAT_IF_RS232 ? USBD_STATE_CONFIGURED
                                                              : hUsbDeviceFS.dev_state;
     ft817_service();
+    CDC_Rx_Poll();
 }
 
 /* parity-fix-2: the USB bytes parsed and answered (the stock frames, the open protocol) at more
@@ -1280,7 +1308,12 @@ static void cat_usb_service(void)
          * (a retired fall only splits a chunk) */
         const uint32_t head = rx_head, fall = cat_fall_at;
         was_connected = true;
-        while (rx_tail != head) {
+        /* usb-rx-flow: a frame's rest that came in time isn't idle because the main loop was held */
+        cat_parser_t *const up = &ctx.parser[CAT_IF_USB];
+        if (grew && up->len != 0 && (int32_t)(rx_first_ms - up->last_ms) < (int32_t)PMR171_FRAME_IDLE_MS)
+            up->last_ms = HAL_GetTick();
+        /* usb-rx-flow: with the answers' ring nearly full the rest waits a pass or 20 ms (CDC_Tx_Wait) */
+        while (rx_tail != head && !(n == 0 && CDC_Tx_Wait())) {
             chunk[n++] = rx_buf[rx_tail];
             rx_tail = (rx_tail + 1) % PMR171_RX_SIZE;
             rx_out++;
@@ -1297,6 +1330,7 @@ static void cat_usb_service(void)
 #ifdef PMR171_BOARD
     Pmr171Oproto_Poll(CatDriver_GetInterfaceState() == CAT_CONNECTED);
 #endif
+    CDC_Rx_Poll();
     in = false;
 }
 
