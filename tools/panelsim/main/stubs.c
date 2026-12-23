@@ -242,7 +242,8 @@ void Pmr171Meters_PwrRestart(void) { }   /* meter-reads: the sweep pass restarts
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txrefuse_glue.h"
 void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }   /* tx-indicator: nothing to tell in a scene */
-const char *Pmr171TxRefuse_Tick(void) { return NULL; }
+const char *sim_refused, *sim_tripped;   /* chan-draw-2: a refusal's and a trip's text, each given once */
+const char *Pmr171TxRefuse_Tick(void) { const char *t = sim_refused; sim_refused = NULL; return t; }
 /* the TX protection: the sim never keys, and shows no status text */
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 int Pmr171TxProtect_KeyUp(void) { return 0; }
@@ -279,7 +280,7 @@ volatile unsigned short pmr171_txsw_unkey_fails;
 unsigned char pmr171_watt_w = 21;
 unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
 void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w) { (void)swr; (void)fwd_w; (void)fwd_x1_w; (void)shown_w; }
-const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; return NULL; }
+const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; const char *t = sim_tripped; sim_tripped = NULL; return t; }
 int Pmr171TxProtect_LevelHeld(void) { return 0; }   /* band-drive-2: no hot PA in the simulator */
 void Pmr171TxProtect_HoldStart(void) {}               /* band-drive-3 */
 float Pmr171TxProtect_SwrLast(void) { return 1.0f; }   /* tx-readout: ui_driver.c reads it in transmit; the scenes hand TxInfo their own */

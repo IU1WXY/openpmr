@@ -26,6 +26,7 @@ void Pmr171ChanUi_Turn(int32_t detents);
 int  Pmr171ChanUi_OwnsKeys(void);
 void Pmr171ChanUi_Redraw(void);     /* chan-draw: a page over the open list closed: the list drawn again */
 void Pmr171ChanUi_Note(const char *msg);   /* chan-draw: msg (kept by the caller) in the list's own line, until its next draw */
+void Pmr171ChanUi_AlertDraw(void);  /* chan-draw-2: the list's line again: Pmr171UiKeys_AlertText, or its own */
 int  Pmr171ChanUi_ListUp(void);     /* the channels list is up: only its keys act */
 int  Pmr171ChanUi_Scanning(void);   /* a scan runs: every key and the knob stop or skip it */
 /* chan-txoff: 1 while the channel in use has its TX row off: every key-up refused (TXR_CHAN_TX_OFF) */

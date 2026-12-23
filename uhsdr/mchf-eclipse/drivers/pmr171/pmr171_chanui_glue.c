@@ -294,6 +294,27 @@ int Pmr171ChanUi_ListUp(void) { return cui_ready && chanui_in_list(&cui); }
 
 static void list_rect(int x, int y, int w, int h, uint16_t c) { UiLcdHy28_DrawFullRect((uint16_t)x, (uint16_t)y, (uint16_t)h, (uint16_t)w, c); }
 
+static char line_own[CHANUI_LINE + 1];   /* the list's own line and cursor, back after a trip's text (chan-draw-2) */
+static int line_cur = -1;
+static void draw_line(void)
+{
+    const char *al = Pmr171UiKeys_AlertText(), *line = al ? al : line_own;
+    const int cur = al ? -1 : line_cur, ye = LIST_Y0 + (int)LIST_ROWS * LIST_RH;
+    list_rect(0, ye, LIST_W, 240 - ye, Black);
+    if (cur >= 0 && (size_t)cur < strlen(line)) {      /* the name entry: its cursor inverted */
+        char a[CHANUI_LINE + 1];
+        memcpy(a, line, (size_t)cur);
+        a[cur] = 0;
+        const char ch[2] = { line[cur], 0 };
+        uint16_t x = Pmr171Font_Print(4, LIST_SY, a, White, Black, P171_FONT_13);
+        x = Pmr171Font_Print(x, LIST_SY, ch, Black, White, P171_FONT_13);
+        Pmr171Font_Print(x, LIST_SY, line + cur + 1, White, Black, P171_FONT_13);
+    } else {
+        Pmr171Font_Print(4, LIST_SY, line, al ? Red : White, Black, P171_FONT_13);
+    }
+}
+void Pmr171ChanUi_AlertDraw(void) { if (list_up) draw_line(); }
+
 static void draw_list(const char *line, int cur)
 {
     const uint16_t top = chanui_list_top(cui.cur, LIST_ROWS, cui.count);
@@ -315,19 +336,9 @@ static void draw_list(const char *line, int cur)
         Pmr171Font_Print(222, y, w.mode, ink, bg, P171_FONT_13);
         Pmr171Font_Print(266, y, w.marks, sel ? Black : Yellow, bg, P171_FONT_13);
     }
-    const int ye = LIST_Y0 + (int)LIST_ROWS * LIST_RH;
-    list_rect(0, ye, LIST_W, 240 - ye, Black);
-    if (cur >= 0 && (size_t)cur < strlen(line)) {      /* the name entry: its cursor inverted */
-        char a[CHANUI_LINE + 1];
-        memcpy(a, line, (size_t)cur);
-        a[cur] = 0;
-        const char ch[2] = { line[cur], 0 };
-        uint16_t x = Pmr171Font_Print(4, LIST_SY, a, White, Black, P171_FONT_13);
-        x = Pmr171Font_Print(x, LIST_SY, ch, Black, White, P171_FONT_13);
-        Pmr171Font_Print(x, LIST_SY, line + cur + 1, White, Black, P171_FONT_13);
-    } else {
-        Pmr171Font_Print(4, LIST_SY, line, White, Black, P171_FONT_13);
-    }
+    snprintf(line_own, sizeof line_own, "%s", line);
+    line_cur = cur;
+    draw_line();
 }
 
 static void list_hide(void)                         /* the main view drawn again whole */

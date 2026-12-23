@@ -3092,6 +3092,14 @@ static void UiDriver_ShowTxProtect(const char *txt)
     }
     uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_HOLD_MS);
 }
+// chan-draw-2: a protection's trip or a refused key-up: at once in the open page's line, else the main screen's note
+static void UiDriver_ShowTrip(const char *txt)
+{
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    if (Pmr171UiKeys_Alert(txt)) { return; }
+#endif
+    UiDriver_ShowTxProtect(txt);
+}
 // parity-fix: audio half-transfers seen to stop (ts.sysclock still for 100 ms) and the
 // audio path restarted through the codec's restart and its retry; read by the symbol row
 uint32_t pmr171_audio_stall_restarts;
@@ -8384,12 +8392,12 @@ void UiDriver_TaskHandler_MainTasks()
 	        const char *txt = Pmr171TxProtect_Tick(ms); // SWR, PA temperature, battery, TX timer, watchdogs
 	        if (txt != NULL)
 	        {
-	            UiDriver_ShowTxProtect(txt);
+	            UiDriver_ShowTrip(txt);
 	        }
 	        const char *why = Pmr171TxRefuse_Tick(); // tx-indicator: a refused key-up's reason, PTT_STATE to the links
 	        if (why != NULL)
 	        {
-	            UiDriver_ShowTxProtect(why);
+	            UiDriver_ShowTrip(why);
 	        }
 #ifdef PMR171_CAT // the channel store comes with the PMR-171 CAT
 	        if (ts.txrx_mode != TRX_MODE_TX)   // the note's 1 s display waits for RX

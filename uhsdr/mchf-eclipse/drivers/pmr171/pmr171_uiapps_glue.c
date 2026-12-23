@@ -176,9 +176,23 @@ static int text(int x, int base, const char *t, uint16_t fg, uint16_t bg, uint8_
  * fn runs once a band, draws every pixel of y..y+h-1 and changes nothing but the panel:
  * the clipped-text count is kept from its first run. Inside an open band (a page's draw),
  * fn simply runs once into it. */
+#define BOT_Y 224   /* the bottom line, to 240 */
+static void fu_left_draw(void);
+static bool alert_line(void)   /* chan-draw-2: a trip's text (or "TX is on") over the bottom line; false: none now */
+{
+    const char *t = Pmr171UiKeys_AlertText();
+    if (t) Pmr171MainView_AlertLine(BOT_Y, 240 - BOT_Y, t);
+    return t != NULL;
+}
 static void banded(int y, int h, void (*fn)(void))
 {
     const int rows = UiLcdHy28_BandRows();
+    if (y + h > BOT_Y && Pmr171UiKeys_AlertText())   /* chan-draw-2: the page draws down to the text, never over it */
+    {
+        h = BOT_Y - y;
+        if (fn != fu_left_draw) (void)alert_line();   /* a page's own draw; the seconds line leaves it be */
+        if (h <= 0) return;
+    }
     uint16_t lost = pmr171_text_lost;
     for (int b = y; b < y + h; b += rows)
     {
@@ -2299,6 +2313,7 @@ static void keys_apply(int r)   /* a keyscreen answer: its message, then what to
 static void bar_clear(void)
 {
     const mv_colours_t *c = C();
+    if (Pmr171UiKeys_AlertText()) return;
     rect(0, 224, W, 16, col(c->bg));
 }
 
@@ -2311,6 +2326,7 @@ static void bottom_keys(void)
         set_help();   /* SET's messages go in its help panel */
         return;
     }
+    if (alert_line()) return;
     rect(0, 224, W, 16, bg);
     if (s.msg)
     {
@@ -2705,6 +2721,22 @@ bool Pmr171UiApps_Note(const char *msg)
     bottom_ms = UK_BAR_MS;
     bottom_keys();
     return true;
+}
+void Pmr171UiApps_AlertDraw(void)
+{
+    if (C() == NULL || alert_line())
+        return;
+    if (fu_up) banded(FU_LEFT_Y, 240 - FU_LEFT_Y, fu_left_draw);
+    else if (ma_q) banded(BOT_Y, 240 - BOT_Y, ma_page_draw);
+    else if (!up || s.view == UA_V_NONE || lv_stage.row >= 0) return;   /* the linked view's page still landing: its last band */
+    else if (!bottom_on && !pmr171_key_labels) bar_clear();
+    else
+    {
+        const char *const msg = s.msg;
+        if (s.view == UA_V_SET || s.view == UA_V_SETPAGE) s.msg = NULL;   /* SET's message is in its help panel, still there */
+        bottom_keys();
+        s.msg = msg;
+    }
 }
 bool Pmr171UiApps_Linked(void) { return up && !fu_up && !ma_q && s.view == UA_V_LINKED; }   /* encoder-fix: the knob tunes from it */
 

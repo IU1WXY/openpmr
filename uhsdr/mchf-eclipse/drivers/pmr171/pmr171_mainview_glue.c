@@ -22,6 +22,7 @@
 #pragma weak Pmr171UiKeys_Message   /* panelsim builds the main view without the key map */
 #pragma weak Pmr171UiKeys_Notice
 #pragma weak Pmr171UiKeys_Bar
+#pragma weak Pmr171UiKeys_AlertText
 #include <stdio.h>
 #include <string.h>
 
@@ -497,12 +498,26 @@ void Pmr171MainView_SMeter(uint8_t count)
     vfo_right();
 }
 
+/* chan-draw-2: a trip, a refused key-up or "TX is on" in a page's bottom line, red on the strip's colour */
+void Pmr171MainView_AlertLine(uint16_t y, uint16_t h, const char* txt)
+{
+    const mv_layout_t* m = Pmr171MainView_Layout();
+    if (m == NULL) { return; }
+    UiLcdHy28_DrawFullRect(0, y, h, m->strip.x + m->strip.w, C(strip));
+    if (Pmr171Font_Print(m->pad, text_top(y, h, 13, MV_F_STRIP), txt, C(red), C(strip), MV_F_STRIP) > m->strip.x + m->strip.w) { pmr171_text_lost++; }
+}
+
 static void keybar_draw(void)
 {
     if (hidden && !popup) return;
     const mv_layout_t* m = Pmr171MainView_Layout();
     if (m == NULL) { return; }
-    if (!keybar_on)
+    static bool alert_was;
+    const char* al = popup && Pmr171UiKeys_AlertText != NULL ? Pmr171UiKeys_AlertText() : NULL;   /* a panel is up */
+    if (al != NULL) { Pmr171MainView_AlertLine(m->keybar.y, m->keybar.h, al); alert_was = true; return; }
+    const bool back = alert_was && popup && m->wfall.y + m->wfall.h > m->keybar.y;   /* no waterfall runs to give the rows back: the keys */
+    alert_was = false;
+    if (!keybar_on && !back)
     {
         /* under the waterfall its next line gives the rows back: no clear */
         if (m->wfall.y + m->wfall.h <= m->keybar.y) { UiLcdHy28_DrawFullRect(m->keybar.x, m->keybar.y, m->keybar.h, m->keybar.w, Black); }

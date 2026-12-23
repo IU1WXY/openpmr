@@ -209,6 +209,10 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
     km_state.repeat = 1ul << KEY_UP | 1ul << KEY_DOWN;   /* step on while held (the owner) */
     const uint32_t was_stable = km_state.stable;
     keys_event_t ev = keys_step_src(&km_state, &keys_default_timing, bits, link, 1ul << KEY_LEFT, step_ms);
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    if (km_state.stable & ~was_stable)
+        Pmr171UiKeys_AlertKey();       /* chan-draw-2 */
+#endif
     if (km_enc_ready)
     {
         const int rose = knob_fed && ((km_state.stable & ~was_stable) >> KEY_KNOB & 1u);

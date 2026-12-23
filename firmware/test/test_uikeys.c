@@ -1270,8 +1270,45 @@ static void test_sideband3(void)
     CHECK(uk_mode_heard(UK_MD_LSB, 0, 1) == UK_MD_NAVTEX && uk_mode_heard(UK_MD_LSB, 0, 4) == UK_MD_HELL);
 }
 
+#include <stdbool.h>
+#include "alertline.h"
+/* chan-draw-2: a trip's text on an open page stays until a key or the next key-up; "TX is on" while keyed */
+static void test_alertline(void)
+{
+    uk_alert_t a = { 0 };
+    CHECK(uk_alert_text(&a, false) == NULL && uk_alert_take(&a) == NULL);
+    CHECK(uk_alert_note(&a, "SWR TRIP", false, 1000));
+    CHECK(!uk_alert_note(&a, "SWR TRIP", false, 1900));   /* the same again: not drawn again */
+    uk_alert_tx(&a, false);
+    CHECK(strcmp(uk_alert_text(&a, false), "SWR TRIP") == 0 && strcmp(uk_alert_text(&a, true), "SWR TRIP") == 0);
+    uk_alert_key(&a, 1000 + UK_ALERT_SEEN_MS - 1u);       /* the refused press itself, stable a debounce later */
+    CHECK(uk_alert_text(&a, false) != NULL);
+    uk_alert_key(&a, 1000 + UK_ALERT_SEEN_MS);
+    CHECK(uk_alert_text(&a, false) == NULL);
+    CHECK(uk_alert_note(&a, "SWR TRIP", false, 5000));    /* refused again: up again */
+    uk_alert_tx(&a, true);                                /* the next key-up */
+    CHECK(strcmp(uk_alert_text(&a, false), "TX is on") == 0 && uk_alert_text(&a, true) == NULL);
+    CHECK(uk_alert_note(&a, "PASS", true, 5100) && strcmp(uk_alert_text(&a, true), "PASS") == 0);
+    uk_alert_key(&a, 9000);                               /* the warning is the key-up's, not a key's */
+    CHECK(strcmp(uk_alert_text(&a, false), "PASS") == 0);
+    CHECK(uk_alert_note(&a, "TX LOCK", false, 9100) && !uk_alert_note(&a, "PASS", true, 9200));
+    uk_alert_tx(&a, true);                                /* still the same key-up */
+    CHECK(strcmp(uk_alert_text(&a, false), "TX LOCK") == 0);
+    uk_alert_tx(&a, false);
+    CHECK(strcmp(uk_alert_text(&a, false), "TX LOCK") == 0);
+    CHECK(strcmp(uk_alert_take(&a), "TX LOCK") == 0 && uk_alert_take(&a) == NULL);   /* the main screen has it once */
+    uk_alert_tx(&a, true);
+    CHECK(uk_alert_note(&a, "PASS", true, 9300));
+    uk_alert_tx(&a, false);
+    CHECK(uk_alert_text(&a, false) == NULL);
+    CHECK(uk_alert_note(&a, "a text longer than the line takes, cut at its end, never past it", false, 0) && strlen(uk_alert_text(&a, false)) == UK_ALERT_MAX);
+    uk_alert_key(&a, 0xFFFFFFFFu);                        /* the tick's wrap */
+    CHECK(uk_alert_text(&a, false) == NULL);
+}
+
 int main(void)
 {
+    test_alertline();
     test_step_default();
     bw_knob_tests();
     test_turn_taken();

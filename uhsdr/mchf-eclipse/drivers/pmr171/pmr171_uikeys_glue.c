@@ -27,6 +27,8 @@
 #include "pmr171_cat_glue.h"
 #include "pmr171_menu_glue.h"
 #include "uikeys.h"
+#include "alertline.h"
+#include "txprotect.h"   /* txpr_one_line */
 #include "settings.h"
 #include "txpolicy.h"
 #include "pmr171_txpolicy_glue.h"
@@ -834,9 +836,48 @@ void Pmr171UiKeys_Uncover(void) { uncover(); }
 void Pmr171UiKeys_UncoverClear(uint16_t x, uint16_t w) { uncover_from(1, x, w); }
 int Pmr171UiKeys_Uncovering(void) { return uc.part != UK_UC_NONE; }   /* int: ui_spectrum.c declares it so */
 
-/* chan-draw: the red notes (a trip, a refused key-up, a save refused, a tune's end) are the main screen's, over its
- * spectrum. With a page up they never draw there: they go in the page's own message line where it has one, so a trip
- * is never silent, else (a panel, the linked view, a question, the main view coming back) wait for the main screen. */
+/* chan-draw-2: a protection's trip, a refused key-up and "TX is on" show at once, whatever is open. The page draws
+ * Pmr171UiKeys_AlertText() in its line (Apps pages, the linked view, a question and a panel the bottom 16 rows, the
+ * channels list its last line, a mode's screen its message line) and has its own line back when that is NULL; what
+ * shows and for how long is firmware/uikeys/alertline.h's. The page closed under a trip: the main screen's note. */
+static uk_alert_t al;
+static char al_shown[UK_ALERT_MAX + 1];   /* as last put on the open page */
+static bool mode_page(void) { return st.panel == UK_P_NONE && Pmr171UiModes_Up() && !Pmr171UiApps_Up() && !Pmr171ChanUi_ListUp(); }
+const char *Pmr171UiKeys_AlertText(void)
+{
+    return !Pmr171MainView_Covered() || uc.part != UK_UC_NONE ? NULL : uk_alert_text(&al, mode_page() && Pmr171UiModes_ShowsTx());
+}
+static void alert_poll(void)
+{
+    uk_alert_tx(&al, ts.txrx_mode == TRX_MODE_TX);
+    const char *t = Pmr171UiKeys_AlertText();
+    if (strcmp(t ? t : "", al_shown) == 0)
+        return;
+    snprintf(al_shown, sizeof al_shown, "%s", t ? t : "");
+    if (!Pmr171MainView_Covered() || uc.part != UK_UC_NONE)
+        return;   /* the page is gone, its line with it */
+    if (Pmr171UiApps_Up()) Pmr171UiApps_AlertDraw();
+    else if (Pmr171ChanUi_ListUp()) Pmr171ChanUi_AlertDraw();
+    else if (mode_page()) Pmr171UiModes_AlertDraw();
+    else Pmr171MainView_SetKeyBar(bar_shown);   /* a panel: over its key line */
+}
+bool Pmr171UiKeys_Alert(const char *txt)
+{
+    if (!Pmr171MainView_Covered() && uc.part == UK_UC_NONE)
+        return false;
+    char line[UK_ALERT_MAX + 1];
+    const bool warn = strcmp(txt, TXPR_WATT_PASS_TEXT) == 0;   /* the one text given while keyed, again and again */
+    txpr_one_line(txt, line, sizeof line);
+    if (uk_alert_note(&al, line, warn, HAL_GetTick()) && !warn)
+        UiDriver_LcdBlankingStartTimer();   /* a dark screen lights */
+    alert_poll();
+    return true;
+}
+void Pmr171UiKeys_AlertKey(void) { uk_alert_key(&al, HAL_GetTick()); }
+
+/* chan-draw: the other red notes (a save refused, a tune's end) are the main screen's, over its spectrum. With a page
+ * up they never draw there: they go in the page's own message line where it has one, else (a panel, the linked view,
+ * a question, the main view coming back) wait for the main screen. */
 static char note_raw[80], note_line[80];
 static bool note_held;
 static uint32_t note_ms;     /* 0: none given to a page */
@@ -860,7 +901,12 @@ bool Pmr171UiKeys_PageNote(const char *txt)
 }
 const char *Pmr171UiKeys_HeldNote(void)
 {
-    if (!note_held || Pmr171MainView_Covered() || uc.part != UK_UC_NONE)
+    if (Pmr171MainView_Covered() || uc.part != UK_UC_NONE)
+        return NULL;
+    const char *a = uk_alert_take(&al);   /* chan-draw-2: a trip first: a page that closed by itself under it */
+    if (a != NULL)
+        return a;
+    if (!note_held)
         return NULL;
     note_held = false;
     note_ms = 0;
@@ -1059,6 +1105,7 @@ void Pmr171UiKeys_Poll(void)
     init_once();
     if (uc.part != UK_UC_NONE)
         uncover_part();   /* linked-off-2: one part of a staged uncover a pass, the keys after it */
+    alert_poll();
     uk_vol_seen(&st, Pmr171Cat_RxGet(RXP_SVOL));   /* keys-ind: volume 0 is mute, whatever set it (AF panel, CAT, the app) */
 #ifndef PMR171_RX_ONLY
     st.tx_off = Pmr171UiApps_RowGet(ST_R_TXLOCK) != 0;   /* keys-ind: the notice follows the TX lock row, whoever set it */

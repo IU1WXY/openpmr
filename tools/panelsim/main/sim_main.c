@@ -225,7 +225,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "chanlist", "chandial", "chanclose", "chansave", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
+static const char* const UI_SCENES[] = { "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "allist3", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "alfulist", "alfulistref", "pickft8", "pickwspr60", "chanlist", "chandial", "chanclose", "chansave", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -935,8 +935,104 @@ static void chan_scene(const char* s)
     steps(300);
 }
 
+/* chan-draw-2: a trip, a refused key-up and "TX is on" over each kind of page. al<page>0: the page alone; 1: the watt
+ * trip, still there 3 s on; 2: the trip, the next key-up, a refusal, then a key: the page as in 0; 3: keyed to the end.
+ * All 3.5 s long, so check.py compares them pixel by pixel (AL_PAGES). */
+extern const char *sim_refused, *sim_tripped;
+static void al_open(const char* s, const char* page)
+{
+    int up = 0;
+    if (!strcmp(page, "panel")) { steps(100); Pmr171UiKeys_OpenPanel(UK_P_PA); up = Pmr171UiKeys_Covers() && !Pmr171UiApps_Up(); }
+    else if (!strcmp(page, "linked")) { sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; steps(150); up = Pmr171UiApps_Linked(); }
+    else if (!strcmp(page, "fu")) { uint8_t why = 0; steps(100); (void)Pmr171Update_Notice(&why); up = Pmr171UiApps_Up() && sim_fu_up(); }
+    else if (!strcmp(page, "list")) { sim_chan = 1; steps(100); Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND); steps(5); up = Pmr171ChanUi_ListUp(); }
+    else if (!strcmp(page, "ft8")) { pmr171_ft8_mode = 1; steps(100); up = Pmr171UiModes_Up(); }
+    else
+    {
+        steps(100);
+        Pmr171UiKeys_Event(true, KEY_MENU);
+        steps(50);
+        Pmr171UiApps_Key(UK_TURN, false, 7);   /* tile 8, Settings */
+        Pmr171UiApps_Key(UK_ENC, false, 0);
+        up = Pmr171UiApps_Up();
+    }
+    if (!up) { fprintf(stderr, "%s: the page is not up\n", s); host_exit(2); }
+    steps(50);
+}
+static void al_want(const char* s, const char* want)
+{
+    const char* t = Pmr171UiKeys_AlertText();
+    if (want == NULL ? t != NULL : t == NULL || strcmp(t, want)) { fprintf(stderr, "%s: the line says %s, not %s\n", s, t ? t : "nothing", want ? want : "nothing"); host_exit(2); }
+}
+static void al_main(const char* s)   /* the pages gone, the main view on its way back */
+{
+    if (Pmr171UiKeys_Covers() || Pmr171ChanUi_ListUp()) { fprintf(stderr, "%s: the page is still up\n", s); host_exit(2); }
+}
+static void al_scene(const char* s)
+{
+    static const char trip[] = "WATT PROTECTION: 24.3 W > 21 W\nTX OFF: LOWER PWR OR RAISE LIMIT", line[] = "WATT TRIP: 24.3 W > 21 W, LOWER POWER";
+    if (!strncmp(s, "alheld", 6))   /* a note that is no trip waits for the pop-up's close, then its 1 s on the main view */
+    {
+        al_open(s, "panel");
+        if (!Pmr171UiKeys_PageNote("Tune done")) { fprintf(stderr, "%s: the note left for the main screen\n", s); host_exit(2); }
+        steps(50);
+        al_want(s, NULL);
+        Pmr171UiKeys_Event(false, KEY_LEFT);
+        steps(!strcmp(s, "alheld") ? 50 : 300);
+        al_main(s);
+        return;
+    }
+    if (!strcmp(s, "alself"))   /* the page closes by itself under a trip: the main view's note */
+    {
+        al_open(s, "linked");
+        sim_tripped = trip;
+        steps(50);
+        al_want(s, line);
+        sim_link_bits[0] = 0;
+        steps(80);
+        al_main(s);
+        return;
+    }
+    if (!strncmp(s, "alfulist", 8))   /* the update's question over the channels list, a key, the list back whole */
+    {
+        al_open(s, "list");
+        if (!strstr(s, "ref"))
+        {
+            uint8_t why = 0;
+            (void)Pmr171Update_Notice(&why);
+            steps(50);
+            if (!Pmr171UiApps_Up()) { fprintf(stderr, "%s: the question is not up\n", s); host_exit(2); }
+            Pmr171UiKeys_Event(false, KEY_MENU);
+        }
+        else steps(50);
+        steps(600);
+        if (Pmr171UiApps_Up() || !Pmr171ChanUi_ListUp()) { fprintf(stderr, "%s: the list is not back\n", s); host_exit(2); }
+        return;
+    }
+    const size_t n = strlen(s) - 1u;
+    const char k = s[n];
+    char page[12];
+    snprintf(page, sizeof page, "%.*s", (int)(n - 2u), s + 2);
+    al_open(s, page);
+    if (k == '1' || k == '2') sim_tripped = trip;
+    steps(2);
+    al_want(s, k == '1' || k == '2' ? line : NULL);
+    steps(98);
+    if (k == '2' || k == '3') ts.txrx_mode = TRX_MODE_TX;
+    steps(20);
+    if (k == '2' || k == '3') al_want(s, "TX is on");
+    if (k == '2') { ts.txrx_mode = TRX_MODE_RX; steps(1); al_want(s, NULL); sim_refused = "TX lock is on"; }
+    steps(80);
+    if (k == '2') { al_want(s, "TX lock is on"); Pmr171UiKeys_AlertKey(); }
+    if (k == '1' && !strcmp(page, "list")) chan_quiet(s, 50, "after the trip's text"); else steps(50);
+    steps(100);
+    if (k == '1') al_want(s, line);
+    if (k == '2') al_want(s, NULL);
+}
+
 static void ui_scene(const char* s)
 {
+    if (!strncmp(s, "al", 2)) { al_scene(s); return; }
     if (!strncmp(s, "chan", 4)) { chan_scene(s); return; }
     pmr171_linked_view = 1;   /* linked-off: the scenes as drawn with the linked view on (the setting's default is off now) */
     if (!strncmp(s, "model", 5)) { model_scene(s); return; }

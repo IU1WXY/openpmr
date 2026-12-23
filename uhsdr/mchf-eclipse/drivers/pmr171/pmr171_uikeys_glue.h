@@ -39,6 +39,9 @@ void Pmr171UiKeys_TuneBand(uint32_t hz);   /* dial-fix: the link's STATE_SET, wi
 /* Main loop: act on the queued keys, the key line's 5 s. */
 void Pmr171UiKeys_Poll(void);
 /* True while the band list covers the spectrum (its redraw waits). */
+bool Pmr171UiKeys_Alert(const char *txt);      /* chan-draw-2: a trip or a refused key-up: true when a page is up and shows it, at once */
+const char *Pmr171UiKeys_AlertText(void);      /* the text the open page's line shows in place of its own; NULL: none */
+void Pmr171UiKeys_AlertKey(void);              /* a key went down: the text goes */
 bool Pmr171UiKeys_PageNote(const char *txt);   /* chan-draw: a list, panel or page is up: txt goes in its own line, or waits; false: the main screen shows it */
 const char *Pmr171UiKeys_HeldNote(void);       /* a note that waited, once the main screen is back; else NULL */
 bool Pmr171UiKeys_Covers(void);
