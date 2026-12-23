@@ -19,6 +19,10 @@ int Pmr171Js8_Line(int i, char *out, size_t n) { reads++; snprintf(out, n, "LINE
 const struct js8_station *Pmr171Js8_Station(uint32_t *m) { (void)m; return NULL; }
 bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char **text_, bool *ar) { (void)run; (void)frame; (void)frames; (void)text_; (void)ar; return false; }
 uint8_t Pmr171Ft8_State(uint8_t *clk, uint32_t *utc, uint32_t *cyc) { *clk = 0; *utc = 0; *cyc = 0; return pmr171_ft8_mode; }
+static const char *auto_stop;   /* why the automatic replies went off (pmr171_js8_glue.c), or NULL */
+const char *Pmr171Js8_AutoStop(void) { return auto_stop; }
+int Pmr171UiModes_StripRight(int end, uint16_t bg) { (void)bg; return end; }
+void Pmr171UiModes_StripSig(char *b, size_t n) { if (n) b[0] = 0; }
 const mv_layout_t *Pmr171MainView_Layout(void) { layout.col = &colours; return &layout; }
 bool Pmr171MainView_ClockText(char *out, size_t n) { (void)n; out[0] = 0; return false; }
 void UiLcdHy28_DrawFullRect(uint16_t x, uint16_t y, uint16_t h, uint16_t w, uint16_t c) { (void)x; (void)y; (void)h; (void)w; (void)c; }
@@ -50,6 +54,16 @@ int main(void)
     clear();
     Pmr171Js8Ui_Draw(0, 0);
     CHECK(reads == 0 && SEEN("LINE 1 OF 1"), "a redraw reads nothing");
+
+    /* the automatic replies turned off by a trip: said in the hint's place, the list still there */
+    auto_stop = "SWR HIGH";
+    clear();
+    Pmr171Js8Ui_Draw(0, 0);
+    CHECK(SEEN("Auto reply off: SWR HIGH") && SEEN("LINE 1 OF 1"), "why the replies went off: '%s'", drawn);
+    auto_stop = NULL;
+    clear();
+    Pmr171Js8Ui_Draw(0, 0);
+    CHECK(!SEEN("Auto reply off"), "and gone once they are on again");
 
     /* a list finished in RX, first drawn while keyed or on the way there */
     for (int k = 0; k < 2; k++) {
