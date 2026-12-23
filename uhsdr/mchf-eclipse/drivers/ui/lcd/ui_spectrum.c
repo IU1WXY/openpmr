@@ -33,6 +33,7 @@
 #include "cw_decoder.h"
 #include "audio_nr.h"
 #include "psk.h"
+#include "meters_rxwin.h"
 #include "uhsdr_math.h"
 /*
 #if defined(USE_DISP_480_320) || defined(USE_EXPERIMENTAL_MULTIRES)
@@ -2507,29 +2508,12 @@ static void UiSpectrum_CalculateDBm()
         //	determine Lbin and Ubin from ts.dmod_mode and FilterInfo.width
         //	= determine bandwith separately for lower and upper sideband
 
-        float32_t bw_LOWER = 0.0;
-        float32_t bw_UPPER = 0.0;
-
-        if (RadioManagement_UsesBothSidebands(ts.dmod_mode) == true)
-        {
-            bw_UPPER = uf_freq;
-            bw_LOWER = -uf_freq;
-        }
-        else if (RadioManagement_LSBActive(ts.dmod_mode) == true)
-        {
-            bw_UPPER = -lf_freq;
-            bw_LOWER = -uf_freq;
-        }
-        else if (is_demod_psk())
-        { // this is for experimental SNAP of BPSK carriers
-            bw_LOWER = PSK_OFFSET - PSK_SNAP_RANGE;
-            bw_UPPER = PSK_OFFSET + PSK_SNAP_RANGE;
-        }
-        else // USB
-        {
-            bw_UPPER = uf_freq;
-            bw_LOWER = lf_freq;
-        }
+        // the meter reads the filter passband in every mode, PSK too; SNAP of BPSK carriers keeps its own window
+        // (PSK_OFFSET +/- PSK_SNAP_RANGE), which the meter read in PSK before
+        const meters_rx_window_t win = meters_rx_window(RadioManagement_UsesBothSidebands(ts.dmod_mode), RadioManagement_LSBActive(ts.dmod_mode),
+                                                        is_demod_psk(), lf_freq, uf_freq, PSK_OFFSET, PSK_SNAP_RANGE);
+        const float32_t bw_LOWER = win.lo;
+        const float32_t bw_UPPER = win.hi;
 
 
         //  determine posbin (where we receive at the moment) from ts.iq_freq_mode
@@ -2562,6 +2546,14 @@ static void UiSpectrum_CalculateDBm()
             Ubin = sd.spec_len-1;
         }
 
+        float32_t snap_Lbin = Lbin;
+        float32_t snap_Ubin = Ubin;
+        if (win.snap)
+        {
+            snap_Lbin = fmaxf(0.0f, (float32_t)posbin + roundf(win.snap_lo / bin_BW));
+            snap_Ubin = fminf((float32_t)(sd.spec_len - 1), (float32_t)posbin + roundf(win.snap_hi / bin_BW));
+        }
+
         for(int32_t i = 0; i < (buff_len_int/4); i++)
         {
             sd.FFT_Samples[sd.spec_len - i - 1] = sd.FFT_MagData[i + buff_len_int/4] * SCOPE_PREAMP_GAIN;	// get data
@@ -2574,7 +2566,7 @@ static void UiSpectrum_CalculateDBm()
         // here would be the right place to start with the SNAP mode!
         if(cw_decoder_config.snap_enable && (ts.dmod_mode == DEMOD_CW || ts.dmod_mode == DEMOD_AM || ts.dmod_mode == DEMOD_SAM || (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_BPSK)))
         {
-            UiSpectrum_CalculateSnap(Lbin, Ubin, posbin, bin_BW);
+            UiSpectrum_CalculateSnap(snap_Lbin, snap_Ubin, posbin, bin_BW);
         }
 
         float32_t sum_db = 0.0;

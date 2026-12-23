@@ -300,8 +300,8 @@ check:
 build/test_cat: $(CORE) $(TXP) test/test_cat.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_txpolicy: $(TXP) $(BRD) test/test_txpolicy.c | build
-	$(CC) $(CFLAGS) $^ -o $@
+build/test_txpolicy: $(TXP) $(BRD) $(TXPR) $(MTR) $(EXP) $(EEC) test/test_txpolicy.c | build
+	$(CC) $(CFLAGS) $^ -o $@ -lm
 
 build/test_txpath: $(TXP) $(EXP) $(RFP) test/test_txpath.c | build
 	$(CC) $(CFLAGS) $^ -o $@
@@ -491,8 +491,14 @@ build/test_oproto: $(OPR) oproto/oproto.h test/test_oproto.c oproto/vectors.json
 	$(CC) $(CFLAGS) -DVECTORS='"$(abspath oproto/vectors.json)"' $(OPR) test/test_oproto.c -o $@
 build/test_dmr: $(DMRP) test/test_dmr.c | build
 	$(CC) $(CFLAGS) $^ -o $@
-build/test_btmod: $(BTM) $(KPT) test/test_btmod.c | build
-	$(CC) $(CFLAGS) $^ -o $@
+# txr8-lows L2: the Bluetooth glue's in_tx line, cut from its source, is tested with the mic
+BTG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_bt_glue.c
+build/test_btmod: $(BTM) $(KPT) $(TXPR) $(MTR) $(EXP) $(EEC) test/test_btmod.c $(wildcard $(BTG_SRC)) | build
+	@# txr8-fix-lows L2-a: the glue's in_tx cases are part of the test; a glue file moved, or an in_tx
+	@# line changed, fails the build instead of dropping them (the cut line is included by the test, and a
+	@# second make has it as a prerequisite from the dependency file: it is never compiled by itself)
+	@grep '^static int in_tx.void' $(BTG_SRC) > build/btmod_intx.c 2>/dev/null; test "$$(wc -l < build/btmod_intx.c)" = 1 || { echo "test_btmod: FAIL, no single in_tx line cut from $(BTG_SRC) (glue moved or changed)" >&2; rm -f build/btmod_intx.c; exit 1; }
+	$(CC) $(CFLAGS) -DBTG_INTX='"$(abspath build/btmod_intx.c)"' $(filter-out $(BTG_SRC) %/btmod_intx.c,$^) -o $@ -lm
 build/test_btmod_rx: $(BTM) $(KPT) test/test_btmod.c | build
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY $^ -o $@
 

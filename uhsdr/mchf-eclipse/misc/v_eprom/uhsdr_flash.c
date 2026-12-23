@@ -1195,12 +1195,46 @@ uint16_t Flash_ReadVariable(uint16_t addr, uint16_t* value)
     return retval;
 }
 
+/* store-autosave: while counting, Flash_UpdateVariable writes nothing and counts the values that
+ * differ from the store, so the autosave can tell whether a save fits in the page's free slots */
+static bool pmr171_count_only;
+static uint32_t pmr171_count_n;
+void Pmr171Flash_CountBegin(void)
+{
+    pmr171_count_n = 0;
+    pmr171_count_only = true;
+}
+uint32_t Pmr171Flash_CountEnd(void)
+{
+    pmr171_count_only = false;
+    return pmr171_count_n;
+}
+pmr171_autosave_t Pmr171Flash_AutoSave(uint32_t near, uint16_t (*count)(void), uint16_t (*save)(void))
+{
+    const uint32_t free_slots = Pmr171Flash_FreeSlots();
+    if (free_slots < near)
+    {
+        Pmr171Flash_CountBegin();
+        (void)count();   /* counts only: nothing written */
+        if (free_slots < Pmr171Flash_CountEnd() + PMR171_AUTOSAVE_MARGIN)
+        {
+            return PMR171_AUTOSAVE_SKIPPED;
+        }
+    }
+    return save() == 0 ? PMR171_AUTOSAVE_OK : PMR171_AUTOSAVE_FAILED;
+}
+
 uint16_t Flash_UpdateVariable(uint16_t addr, uint16_t value)
 {
     uint16_t DataRead = 0;
     uint16_t Status = Flash_ReadVariable(addr, &DataRead);
     if (Status == 0 && DataRead == value)
     {
+        Status = HAL_OK;
+    }
+    else if (pmr171_count_only)
+    {
+        pmr171_count_n++;
         Status = HAL_OK;
     }
     else
