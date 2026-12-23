@@ -258,6 +258,7 @@ static uint8_t src[1u << 16];
 static size_t src_n, src_at;
 static int budget, pkt = 64;                /* packets left this ms; bytes a packet carries */
 static bool in_irq, jitter = true;
+static int broken;                          /* a packet was asked for and its room was taken since */
 static void host_out(int most)
 {
     while (most-- > 0 && budget > 0 && armed && src_at < src_n && hUsbDeviceFS.dev_state == USBD_STATE_CONFIGURED) {
@@ -272,7 +273,13 @@ static void host_out(int most)
 }
 static void irq_point(void)
 {
-    if (in_irq || primask || !jitter || rand() % 4) return;
+    if (in_irq || primask) return;
+#ifndef USBRX_OLD
+    in_irq = true;
+    broken += armed && !Pmr171Cat_UsbRoom();
+    in_irq = false;
+#endif
+    if (!jitter || rand() % 4) return;
     in_irq = true;
     host_out(1 + rand() % 3);
     in_irq = false;
@@ -529,6 +536,17 @@ static void answers(void)
     const uint32_t t0 = tick;
     CHECK(run_out(20000) && all_there(STOCK) && tx_offs == 1, "never reads: every command taken, the PTT off with them (%d of %d, %d)", got(STOCK), want, tx_offs);
     printf("PTT off, a program that never reads, behind 20000 bytes: %u ms\n", off_ms - t0);
+    reads = true;                           /* it reads after all: whole answers, never pieces */
+    for (int i = 0; i < 20; i++) pass();
+    cat_parser_t p;
+    cat_frame_t f;
+    size_t whole = 0;
+    cat_parser_init(&p);
+    for (size_t i = 0; i < rx_host_n; i++) whole += cat_parser_feed(&p, rx_host[i], &f);
+    CHECK(whole > 0 && whole * 38u == rx_host_n, "never read, then read: %zu whole answers in %zu bytes", whole, rx_host_n);
+    reads = false;                          /* an answer in flight as the cable goes */
+    fill(STOCK, 200);
+    (void)run_out(100);
     hUsbDeviceFS.dev_state = 1; pass(); config();
     reads = true;
     src_n = src_at = rx_host_n = 0; stock_n = 0;
@@ -568,7 +586,7 @@ static void behind_bye(void)
 /* what a broken clone-in left is no command: it goes, a PTT on in it too */
 static void clone_rest(void)
 {
-    static const uint8_t junk[20] = { [4] = 0x08, [9] = 0x08, [14] = 0x08, [19] = 0x08 };
+    static const uint8_t junk[20] = { [8] = 0x08, [13] = 0x08, [18] = 0x08 };   /* the first block takes 4 */
     fresh();
     ft817.state = CAT_CLONEIN; ft817.clonein_state = CLONEIN_INIT;
     put(junk, 2);
@@ -580,8 +598,22 @@ static void clone_rest(void)
     CHECK(ft817.state == CAT_CAT && tx_ons == 0, "a broken clone-in's bytes keyed (%d)", tx_ons);
 }
 
+/* an FT-817 command cut by the wait, its rest a little later than the next pass: still whole */
+static void cut_command(void)
+{
+    fresh();
+    fill(FT817, 1200);
+    wait_ms(1000);
+    jitter = false;
+    budget = 0;
+    for (int i = 0; i < 3; i++) CatDriver_HandleProtocol();
+    jitter = true;
+    CHECK(run_out(1000) && all_there(FT817), "a command cut by the wait: %d of %d", got(FT817), want);
+}
+
 int main(void)
 {
+    cut_command();
     bursts();
     fuzz();
     for (int r = STOCK; r <= LINK; r++) {
@@ -599,6 +631,7 @@ int main(void)
     answers();
     serial();
     behind_bye();
+    CHECK(broken == 0, "a packet's room taken after it was asked for: %d times", broken);
     printf("usbrx: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
