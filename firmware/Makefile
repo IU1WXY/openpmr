@@ -622,7 +622,7 @@ build/test_uiapps: $(UIA) $(UIK) $(KEY) rxpanel/rxpanel.c rxpanel/cwpanel.c test
 ST_FONT ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_font_tables.c
 ST_FORK = $(if $(wildcard $(ST_FONT)),-DST_FORK -I$(dir $(ST_FONT)) $(ST_FONT))
 build/test_settings: settings/settings.c $(UIM) uikeys/uikeys.c test/test_settings.c | build
-	$(CC) $(CFLAGS) $^ $(ST_FORK) -o $@
+	$(CC) $(CFLAGS) $(filter-out $(ST_FONT),$^) $(ST_FORK) -o $@
 
 build/test_uimodes: $(UIM) uikeys/uikeys.c test/test_uimodes.c | build
 	$(CC) $(CFLAGS) $^ -o $@
