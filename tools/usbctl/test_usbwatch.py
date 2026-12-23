@@ -352,7 +352,8 @@ def test_usb_alone_is_refused_until_a_both_run_on_this_image_passed(go):
     assert go(proof=False)[0] == 3
     sha = hashlib.sha256(b"another elf").hexdigest()
     for text in ("{", "[]", '{"passed": true}', json.dumps({"passed": False, "curve": True, "elf_sha256": sha}),
-                 json.dumps({"passed": True, "elf_sha256": sha})):
+                 json.dumps({"passed": True, "elf_sha256": sha}),
+                 json.dumps({"passed": True, "curve": True, "elf_sha256": "0" * 64})):
         with open(os.path.join(U.KEY_DIR, U.PROOF % sha[:16]), "w") as f:
             f.write(text)
         assert go(proof=False)[0] == 3
