@@ -91,6 +91,8 @@ pmr171_autosave_t Pmr171Flash_AutoSave(uint32_t near, uint16_t (*count)(void), u
 int Pmr171Flash_SaveTurns(uint16_t (*count)(void));   /* page-roll: 1: the save count() counts won't fit: it erases */
 int Pmr171Flash_StartFull(void);   /* page-roll: at a start: 1: the page has too few free slots left for the day */
 int Pmr171Flash_StartTurn(void);   /* and turns it over: 1 done */
+int Pmr171Flash_StartLeft(void);   /* before the store's init: 1: a turn-over was cut short, the init finishes it (an erase) */
+int Pmr171Flash_StartKept(void);   /* after a failed init or turn-over: 1: a page with the settings still reads */
 uint32_t Pmr171Flash_Erases(void);   /* erases since the start, sectors 10-13: each held the main loop */
 int Pmr171Flash_ChanReadable(uint32_t addr);   /* 1: the flash word reads without a bus fault or double ECC error */
 int Pmr171Flash_Readable(uint32_t addr, uint32_t len);   /* 1: every flash word in sectors 10-14 reads; read only */

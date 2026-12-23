@@ -108,6 +108,8 @@ volatile pmr171_knobdiag_t pmr171_knobdiag __attribute__((used)) = { .magic = PM
 static keys_tap_t km_tap;          /* enc-step: written by the 1 kHz poll only, once km_enc_ready */
 static keys_tapscan_t km_tapscan;  /* enc-step: written by Pmr171Keys_Scan only */
 static volatile uint8_t km_enc_ready;   /* enc-step: set where the 1 kHz poll starts, below */
+static keys_quad_t km_enc;                  /* the tuning knob's decoder, below */
+static volatile uint32_t km_det_ms;         /* dial-own: SysTick ms | 1 of the first detent not yet read, 0 none */
 volatile pmr171_keylog_t pmr171_keylog __attribute__((used)) = { PMR171_KEYLOG_MAGIC, 0, 0, 0, 0 };
 static uint32_t km_last_event;
 
@@ -185,16 +187,54 @@ void Pmr171Keys_Drop(void)
     keys_init(&km_state);
     keys_dbl_init(&km_dbl);
     km_stopped = 1;
+    const uint32_t pm = __get_PRIMASK();
+    __disable_irq();
+    (void)keys_quad_take(&km_enc);          /* the knob's turns too (review-366-2 L3) */
+    km_det_ms = 0u;
+    __set_PRIMASK(pm);
 }
 static uint32_t fresh(uint32_t bits, uint32_t *was)
 {
     *was = km_stopped ? bits : *was & bits;
     return bits & ~*was;
 }
+/* One scan's keys to one event, the panel's and the link's. enc-step: the knob press comes from the 1 kHz poll, held
+ * down until the scan has it. Presses the poll counted before or in a stop are taken here, as the scan never will
+ * (review-366-2 H1: one left waiting read as a held key for good); one counted after it is fresh, whatever this scan
+ * missed of the pin in between. *link: what is left of the link's keys. *rose: the knob press became stable. */
+static keys_event_t km_step(uint32_t bits, uint32_t *link, uint16_t step_ms, int *rose)
+{
+    if (!RadioManagement_TxStale() && km_stopped)
+        km_stopped = 2;                     /* the last scan that takes what is down as from before */
+    const uint32_t knob = 1ul << KEY_KNOB;
+    int knob_fed = 0;
+    if (km_enc_ready)
+    {
+        const uint32_t seen = *(volatile uint32_t *)&km_tap.seen;
+        const int lvl = *(volatile uint8_t *)&km_tap.level;
+        if (km_stopped)
+            km_tapscan.taken = seen;
+        else if (seen != km_tapscan.taken)
+            km_stale &= ~knob;
+        knob_fed = keys_tap_level(&km_tapscan, seen, lvl, (km_state.stable & km_state.panel & knob) != 0u);
+        bits = (bits & ~knob) | (knob_fed ? knob : 0u);
+    }
+    bits |= swd_key(step_ms);               /* the SWD key, as the panel's own */
+    bits = fresh(bits, &km_stale);
+    *link = fresh(*link, &km_link_stale);
+    if (km_stopped == 2)
+        km_stopped = 0;
+    km_state.repeat = 1ul << KEY_UP | 1ul << KEY_DOWN;   /* step on while held (the owner) */
+    const uint32_t was_stable = km_state.stable;
+    /* the panel's LEFT takes control back: the link's keys stay out while it is down */
+    const keys_event_t ev = keys_step_src(&km_state, &keys_default_timing, bits, *link, 1ul << KEY_LEFT, step_ms);
+    *rose = knob_fed && (km_state.stable & ~was_stable & knob) != 0u;
+    if (km_enc_ready)
+        keys_tap_took(&km_tapscan, *rose, *(volatile uint8_t *)&km_tap.level);
+    return ev;
+}
 uint32_t Pmr171Keys_Scan(uint32_t *raw)
 {
-    if (km_stopped && !RadioManagement_TxStale())
-        km_stopped = 2;                     /* the last scan that takes what is down as from before */
     uint32_t now = HAL_GetTick();
     uint32_t dt = now - km_last_tick;
     km_last_tick = now;
@@ -204,34 +244,17 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
     bits |= Pmr171UiKeys_MicRaw();     /* the hand mic's keys repeat panel keys (its PTT stays out) */
 #endif
     km_phys = bits;
-    int knob_fed = 0;
-    if (km_enc_ready)   /* enc-step: the knob from the 1 kHz poll, held down until this scan has it */
-    {
-        const uint32_t seen = *(volatile uint32_t *)&km_tap.seen;
-        const int lvl = *(volatile uint8_t *)&km_tap.level;
-        knob_fed = keys_tap_level(&km_tapscan, seen, lvl, (int)((km_state.stable & km_state.panel) >> KEY_KNOB & 1u));
-        bits = (bits & ~(1ul << KEY_KNOB)) | (uint32_t)knob_fed << KEY_KNOB;
-    }
     uint32_t link = 0;
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
     link = Pmr171Oproto_LinkKeys();    /* the same debounce, long press and channel mode as the panel's */
     if (Pmr171Update_Up())
         link = 0;                       /* the update's question: the radio's own keys only */
 #endif
-    /* the panel's LEFT takes control back: the link's keys stay out while it is down */
     const uint16_t step_ms = (uint16_t)(dt > 1000u ? 1000u : dt);
-    bits |= swd_key(step_ms);           /* the SWD key, as the panel's own */
-    bits = fresh(bits, &km_stale);
-    link = fresh(link, &km_link_stale);
-    if (km_stopped == 2)
-        km_stopped = 0;
-    km_state.repeat = 1ul << KEY_UP | 1ul << KEY_DOWN;   /* step on while held (the owner) */
-    const uint32_t was_stable = km_state.stable;
-    keys_event_t ev = keys_step_src(&km_state, &keys_default_timing, bits, link, 1ul << KEY_LEFT, step_ms);
+    int rose;
+    keys_event_t ev = km_step(bits, &link, step_ms, &rose);
     if (km_enc_ready)
     {
-        const int rose = knob_fed && ((km_state.stable & ~was_stable) >> KEY_KNOB & 1u);
-        keys_tap_took(&km_tapscan, rose, *(volatile uint8_t *)&km_tap.level);
         if (rose && km_state.active != KEY_KNOB)
             pmr171_knobdiag.busy++;   /* another key is followed: this press gives no event */
         pmr171_knobdiag.edges = *(volatile uint32_t *)&km_tap.seen;
@@ -323,11 +346,8 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
  * at each A edge, +1 when A equals B, so a B-first turn counts up; sign -1 keeps that
  * (the decoder counts A-first up). */
 #define ENC_SIGN              (-1)
-static keys_quad_t km_enc;
-static volatile uint8_t km_enc_ready;
 static uint32_t km_enc_count;
 static int32_t  km_link_steps;              /* link-keys: the link's turns for the dial, step for step (main loop) */
-static volatile uint32_t km_det_ms;         /* dial-own: SysTick ms | 1 of the first detent not yet read, 0 none */
 static uint32_t km_dial_t0;                 /* dial-own: that stamp, for detents read that went to the dial */
 static keys_dial_t km_dial;                 /* dial-own: the dial's read (firmware/keys) */
 
@@ -430,6 +450,7 @@ uint32_t Pmr171Keys_EncoderCount(void)
 {
     if (!km_enc_ready)
         return 0;
+    (void)RadioManagement_TxStale();   /* page-roll: the first look after a stop drops the turns made in it */
     uint32_t pm = __get_PRIMASK();
     __disable_irq();
     int32_t d = keys_quad_take(&km_enc);

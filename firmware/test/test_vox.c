@@ -11,7 +11,7 @@ struct radio { struct vox v; struct vox_in in; int refuse, keys, unkeys; };
 static void reset(struct radio *r)
 {
     vox_init(&r->v);
-    r->in = (struct vox_in){ 1, 20, 1, 1, 0, 0 };
+    r->in = (struct vox_in){ 1, 20, 1, 1, 0, 0, 0, 0 };
     r->refuse = 0; r->keys = 0; r->unkeys = 0;
 }
 

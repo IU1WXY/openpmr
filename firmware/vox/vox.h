@@ -13,6 +13,8 @@
  * the request and locks VOX: it stays locked, however the audio comes and goes,
  * until the operator turns VOX off and on again (a tick with enable 0), so the
  * TX timer bounds a stuck source.
+ * After a flash erase (stopped, then wait) VOX only waits: audio from in the stop
+ * doesn't count, a key-up dropped by it doesn't lock, and audio that goes on keys at its end.
  */
 #ifndef VOX_H
 #define VOX_H
@@ -42,6 +44,8 @@ struct vox_in {
     uint8_t usb_up;     /* the USB device is configured */
     uint8_t tx_on;      /* the radio is transmitting */
     uint8_t pending;    /* a TX request is waiting to be checked */
+    uint8_t stopped;    /* the main loop stood still for a flash erase since the last tick: its packets are old */
+    uint8_t wait;       /* no key-up is taken for a few ms yet, right after one: not a refusal */
 };
 
 enum vox_act { VOX_NONE = 0, VOX_KEY, VOX_UNKEY };

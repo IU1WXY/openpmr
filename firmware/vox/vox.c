@@ -47,6 +47,11 @@ static void clear_window(struct vox *v)
 
 enum vox_act vox_tick(struct vox *v, const struct vox_in *in, unsigned packets, uint8_t level)
 {
+    const int wait = in->stopped || in->wait;
+    if (in->stopped) {
+        clear_window(v);
+        packets = 0;
+    }
     if (packets) {
         v->idle = 0;
         for (unsigned i = packets < VOX_WINDOW ? packets : VOX_WINDOW; i; i--)
@@ -66,7 +71,7 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, unsigned packets, 
             return in->tx_on || in->pending ? VOX_UNKEY : VOX_NONE;
         }
         if (!in->tx_on && !in->pending) {  /* refused, tripped, timed out: drop, lock until VOX off */
-            v->keyed = 0; v->locked = 1; v->hang = 0;
+            v->keyed = 0; v->locked = !wait; v->hang = 0;   /* in the wait it was dropped, not refused */
             return VOX_NONE;
         }
         if (over) {
@@ -81,7 +86,7 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, unsigned packets, 
         if (!in->enable) v->locked = 0;    /* only the operator's off clears it */
         return VOX_NONE;
     }
-    if (over && !in->tx_on && !in->pending) {  /* never takes over another path's TX */
+    if (over && !wait && !in->tx_on && !in->pending) {  /* never takes over another path's TX */
         v->keyed = 1; v->hang = 0;
         return VOX_KEY;
     }

@@ -1114,14 +1114,21 @@ void CwGen_DropKeys(void)
 }
 
 /* review-366 H1: only a press or an element starts the break timer, and only it ends a CW over keyed by a key: one let
- * go before TX came up left TX on. Called right after such a key-up. */
+ * go before TX came up left TX on. Called right after such a key-up. A straight key's element shorter than the key-up
+ * (150 ms and more) is lost, so TX stays up for the next one, with no carrier, whatever the CW delay (review-366-2 M3):
+ * 1,100 ms, a word space at 8 words a minute, where a dit is 150 ms. The keyer's elements are latched and sent whole. */
 void CwGen_KeyUpBreak(void)
 {
+    const int32_t hold = 1650;   /* audio blocks, 1500 a second */
     const uint32_t primask = __get_PRIMASK();
     __disable_irq();
     if (ps.key_timer == 0 && ps.break_timer == 0)
     {
         CwGen_SetBreakTime();
+        if (ts.cw_keyer_mode == CW_KEYER_MODE_STRAIGHT && ps.break_timer < hold)
+        {
+            ps.break_timer = hold;
+        }
     }
     __set_PRIMASK(primask);
 }

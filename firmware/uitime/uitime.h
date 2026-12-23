@@ -135,11 +135,19 @@ static inline _Bool uitime_cap_done(uitime_cap_t *c, uint32_t now_ms, uitime_try
  * erase). It waits for a quiet moment: no key, knob or TX and no setting changed for UITIME_ROLL_QUIET_MS, and `moment`
  * UITIME_MOMENT_QUIET. With none in UITIME_ROLL_TELL_MS the user is told once and it goes on waiting; after
  * UITIME_ROLL_WAIT_MS, a day, a moment that is only safe does, with the same UITIME_ROLL_QUIET_MS behind it. Never at
- * UITIME_MOMENT_NEVER (keyed or asked to be, a tune, a sweep, an update, a mode with slots of its own). */
+ * UITIME_MOMENT_NEVER (keyed or asked to be, a tune, a sweep, an update, a mode with slots of its own).
+ * UITIME_MOMENT_POLLED: quiet but for a program that polls CAT: UITIME_ROLL_POLLED_MS, an hour, is enough, with no
+ * key-up in the last UITIME_ROLL_KEYED_MS (uitime_roll_moment). */
 #define UITIME_ROLL_QUIET_MS 30000u
 #define UITIME_ROLL_TELL_MS  600000u
 #define UITIME_ROLL_WAIT_MS  86400000u
-enum { UITIME_MOMENT_NEVER = 0, UITIME_MOMENT_SAFE = 1, UITIME_MOMENT_QUIET = 2 };
+#define UITIME_ROLL_POLLED_MS 3600000u
+#define UITIME_ROLL_KEYED_MS 60000u
+enum { UITIME_MOMENT_NEVER = 0, UITIME_MOMENT_SAFE = 1, UITIME_MOMENT_QUIET = 2, UITIME_MOMENT_POLLED = 3 };
+static inline int uitime_roll_moment(int moment, uint32_t since_tx_ms)
+{
+    return moment == UITIME_MOMENT_POLLED && since_tx_ms < UITIME_ROLL_KEYED_MS ? UITIME_MOMENT_SAFE : moment;
+}
 typedef struct { uint32_t since_ms, hash, hash_ms; _Bool waits, told; } uitime_roll_t;
 
 static inline void uitime_roll_want(uitime_roll_t *r, uint32_t now_ms)   /* the save found no room */
@@ -156,7 +164,8 @@ static inline _Bool uitime_roll_due(uitime_roll_t *r, uint32_t now_ms, uint32_t 
     if (!r->waits || moment <= UITIME_MOMENT_NEVER) return 0;
     if ((uint32_t)(now_ms - input_ms) < UITIME_ROLL_QUIET_MS || (uint32_t)(now_ms - r->hash_ms) < UITIME_ROLL_QUIET_MS)
         return 0;
-    return moment >= UITIME_MOMENT_QUIET || (uint32_t)(now_ms - r->since_ms) >= UITIME_ROLL_WAIT_MS;
+    return moment == UITIME_MOMENT_QUIET
+        || (uint32_t)(now_ms - r->since_ms) >= (moment == UITIME_MOMENT_POLLED ? UITIME_ROLL_POLLED_MS : UITIME_ROLL_WAIT_MS);
 }
 
 /* 1 once a full page: it has waited UITIME_ROLL_TELL_MS and the user can be told now */

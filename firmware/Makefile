@@ -482,8 +482,9 @@ build/test_stopkeys: test/test_stopkeys.c $(RM_SRC) $(SK_D)/audio/cw/cw_gen.c $(
 	awk '/^static inline uint8_t CwGen_TranslateToUperCase/{p=1} /^(static )?(void|bool|uint32_t) (CwGen_GetBreakTime|CwGen_SetBreakTime|CwGen_CheckPaddleState|CwGen_CheckDigiBufferState|CwGen_ProcessStraightKey|CwGen_ProcessIambic|CwGen_TestFirstPaddle|CwGen_ResetBufferSending|CwGen_DitIRQ|CwGen_DahIRQ|CwGen_DropKeys|CwGen_KeyUpBreak|CwGen_AbortSending|CwGen_AddChar|CwGen_ReverseCode)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(SK_D)/audio/cw/cw_gen.c >> build/sk_cw.c
 	awk '/^\/\* page-roll: lines held when/{p=1} p{print} /^void Pmr171PttPin_Exti/{q=1} q&&/^}/{exit}' $(SK_D)/pmr171/pmr171_pttpin_glue.c > build/sk_pin.c
 	awk '/^\/\* page-roll: a stop for an erase/{p=1} /^uint32_t Pmr171Keys_Scan/{exit} p{print}' $(SK_D)/pmr171/pmr171_keys_glue.c > build/sk_keys.c
+	awk '/^uint32_t Pmr171Keys_EncoderCount/{p=1} p{print} p&&/^}/{exit}' $(SK_D)/pmr171/pmr171_keys_glue.c > build/sk_enc.c
 	$(CC) $(CFLAGS) -Wno-sign-compare -DPMR171_BOARD -DPMR171_CAT -Ipttpin -Itxrefuse -Iuitime -Ikeys -DSK_RM_C='"$(abspath build/sk_rm.c)"' -DSK_CW_C='"$(abspath build/sk_cw.c)"' \
-	  -DSK_PIN_C='"$(abspath build/sk_pin.c)"' -DSK_KEYS_C='"$(abspath build/sk_keys.c)"' test/test_stopkeys.c pttpin/pttpin.c keys/keys.c txrefuse/txrefuse.c -o $@
+	  -DSK_PIN_C='"$(abspath build/sk_pin.c)"' -DSK_KEYS_C='"$(abspath build/sk_keys.c)"' -DSK_ENC_C='"$(abspath build/sk_enc.c)"' test/test_stopkeys.c pttpin/pttpin.c keys/keys.c txrefuse/txrefuse.c -o $@
 
 build/test_txrefuse: txrefuse/txrefuse.c test/test_txrefuse.c | build
 	$(CC) $(CFLAGS) $^ -o $@
@@ -748,7 +749,8 @@ build/test_flash_store: test/test_flash_store.c $(wildcard test/flash_stub/*.h) 
 # save-result: the settings save, its hash and the autosave as the radio runs them, cut from ui_configuration.c and
 # ui_driver.c, over the real store on test_flash_store.c's flash
 SR_CFG = $(SR_UI:ui_driver.c=ui_configuration.c)
-build/test_save_result: test/test_save_result.c test/test_flash_store.c uitime/uitime.h $(wildcard test/flash_stub/*.h) $(FLASH_SRC) $(SR_UI) $(SR_CFG) $(SR_UI:ui_driver.c=radio_management.c) | build
+SR_MAIN = $(dir $(FLASH_SRC))../../src/uhsdr_main.c
+build/test_save_result: $(SR_MAIN) test/test_save_result.c test/test_flash_store.c uitime/uitime.h $(wildcard test/flash_stub/*.h) $(FLASH_SRC) $(SR_UI) $(SR_CFG) $(SR_UI:ui_driver.c=radio_management.c) | build
 	awk '/^static uint16_t UiWriteSettingEEPROM_UInt16\(uint16_t addr, uint16_t set_val\)/{p=1} p&&/^#ifdef PMR171_BOARD/{exit} p{print}' $(SR_CFG) > build/sr_save.c
 	awk '/^static uint16_t __attribute__ \(\(noinline\)\) UiWriteSettingEEPROM_UInt32_16/{p=1} p&&/^#if 0/{exit} p{print}' $(SR_CFG) >> build/sr_save.c
 	awk '/^static uint16_t UiWriteSettingEEPROM_Filter\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
@@ -759,9 +761,11 @@ build/test_save_result: test/test_save_result.c test/test_flash_store.c uitime/u
 	awk '/^\/\/ parity-fix-2: the settings saved once they/{p=1} p&&/^#define UI_NOTE_HOLD_MS/{exit} p{print}' $(SR_UI) > build/sr_auto.c
 	awk '/^bool RadioManagement_TxStale\(/{p=1} p{print} p&&/^}/{exit}' $(SR_UI:ui_driver.c=radio_management.c) > build/sr_ptt.c
 	@test -s build/sr_ptt.c || { echo "save result: TxStale not found"; exit 1; }
+	awk '/^volatile uint32_t pmr171_startroll/{p=1} p&&/^#endif/{exit} p{print}' $(SR_MAIN) > build/sr_start.c
+	@test -s build/sr_start.c || { echo "save result: the store's start not found"; exit 1; }
 	$(CC) $(CFLAGS) $(FLASH_CFLAGS) -DSTM32H7 -DPMR171_BOARD -Itest/flash_stub -Itest -Iuitime -I$(dir $(FLASH_SRC)) \
 	  -DFLASH_SRC='"$(abspath $(FLASH_SRC))"' -DCONFIG_STORAGE_SRC='"$(abspath $(dir $(FLASH_SRC))../config_storage.h)"' \
-	  -DSR_SAVE_C='"$(abspath build/sr_save.c)"' -DSR_AUTO_C='"$(abspath build/sr_auto.c)"' -DSR_PTT_C='"$(abspath build/sr_ptt.c)"' test/test_save_result.c -o $@
+	  -DSR_SAVE_C='"$(abspath build/sr_save.c)"' -DSR_AUTO_C='"$(abspath build/sr_auto.c)"' -DSR_PTT_C='"$(abspath build/sr_ptt.c)"' -DSR_START_C='"$(abspath build/sr_start.c)"' test/test_save_result.c -o $@
 
 # firmware/cat on a pty with a stub radio, driven by rigctl (tools/catsim/)
 SIM = ../tools/catsim/catsim.c ../tools/catsim/catsim_bound.c

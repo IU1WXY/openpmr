@@ -188,6 +188,8 @@ static bool pmr171_bank_stuck;
 static uint32_t pmr171_stuck_n;        /* waits that ran out since the start: a copy that saw one never erases (review-366 L4) */
 static volatile uint32_t pmr171_erases;   /* erases tried on the bank since the start, each a stop of the main loop */
 uint32_t Pmr171Flash_Erases(void) { return pmr171_erases; }
+#define PMR171_NO_COPY 0xFFu
+static uint8_t pmr171_left_copy = PMR171_NO_COPY;   /* a turn-over whose old page's erase began and isn't finished: the whole copy */
 
 static bool pmr171_tab_stale = true;   /* pf2-fix: set by every program and erase, see pmr171_tab_get */
 static uint8_t pmr171_tab_page = 0xFF;  /* the page the table holds; 0xFF none (pf2-fix-2: set so by every erase) */
@@ -861,7 +863,11 @@ static pmr171_page_state_t pmr171_page_state(uint8_t page)
 static uint16_t pmr171_valid_page(void)
 {
     uint16_t retval = NO_VALID_PAGE;
-    if (pmr171_page_state(PAGE0) == PMR171_PG_VALID)
+    if (pmr171_left_copy != PMR171_NO_COPY && pmr171_page_state(pmr171_left_copy) >= PMR171_PG_RECEIVE)
+    {
+        retval = pmr171_left_copy;   /* review-366-2 M2: whole, and the old page may have lost part, its valid mark kept or not */
+    }
+    else if (pmr171_page_state(PAGE0) == PMR171_PG_VALID)
     {
         retval = PAGE0;
     }
@@ -1154,11 +1160,16 @@ static uint16_t pmr171_finish_transfer(uint8_t fromPage, uint8_t toPage)
     }
     if (retval == HAL_OK)
     {
+        pmr171_left_copy = toPage;
         retval = pmr171_erase_page(fromPage);
-    }
-    if (retval == HAL_OK)
-    {
-        retval = Flash_Program(pmr171_page_base(toPage) + PMR171_FW_BYTES, pmr171_mark_valid);
+        if (retval == HAL_OK)
+        {
+            retval = Flash_Program(pmr171_page_base(toPage) + PMR171_FW_BYTES, pmr171_mark_valid);
+        }
+        if (retval == HAL_OK)
+        {
+            pmr171_left_copy = PMR171_NO_COPY;
+        }
     }
     return retval;
 }
@@ -1243,6 +1254,7 @@ static uint16_t pmr171_whole_copy(void)
 uint16_t Flash_InitA(void)
 {
     pmr171_tab_page = 0xFF;   /* pf2-fix: rebuilt at the first look-up */
+    pmr171_left_copy = PMR171_NO_COPY;
     pmr171_page_state_t s0 = pmr171_page_state(PAGE0);
     pmr171_page_state_t s1 = pmr171_page_state(PAGE1);
     if (pmr171_bank_stuck)
@@ -1296,10 +1308,15 @@ uint16_t Flash_InitA(void)
     {
         /* receiving, the other page erased or torn: power lost after the copy,
          * in or after the old page's erase */
+        pmr171_left_copy = best;
         retval = Flash_Check_And_EraseIfNeeded(other);
         if (retval == HAL_OK)
         {
             retval = Flash_Program(pmr171_page_base(best) + PMR171_FW_BYTES, pmr171_mark_valid);
+        }
+        if (retval == HAL_OK)
+        {
+            pmr171_left_copy = PMR171_NO_COPY;
         }
     }
     return retval;
@@ -1371,7 +1388,15 @@ static uint16_t pmr171_finish_left(uint16_t* page)
 {
     uint16_t retval = HAL_OK;
     const uint8_t other = *page == PAGE0 ? PAGE1 : PAGE0;
-    if (pmr171_page_state(other) == PMR171_PG_RECEIVE)
+    if (pmr171_page_state(*page) != PMR171_PG_VALID)   /* the copy: the old page is erased again */
+    {
+        if (0)
+        {
+            return NO_VALID_PAGE;              /* the old page's mark is gone: read only, the next start finishes it */
+        }
+        retval = pmr171_finish_transfer(other, (uint8_t)*page);
+    }
+    else if (pmr171_page_state(other) == PMR171_PG_RECEIVE)
     {
         retval = pmr171_finish_transfer((uint8_t)*page, other);
         if (retval == HAL_OK)
@@ -1386,6 +1411,15 @@ static uint16_t pmr171_finish_left(uint16_t* page)
  * there, so the stop in use is left to a radio on for weeks. 1,024 slots: a settled change of the dial is up to 3
  * (frequency 2, mode 1), so 341 of them, one every 2 min 49 s for 16 hours. After a turn at least 3,000 are free. */
 #define PMR171_START_FREE 1024u
+int Pmr171Flash_StartLeft(void)
+{
+    const pmr171_page_state_t s0 = pmr171_page_state(PAGE0), s1 = pmr171_page_state(PAGE1);
+    return s0 == PMR171_PG_RECEIVE || s0 == PMR171_PG_DONE || s1 == PMR171_PG_RECEIVE || s1 == PMR171_PG_DONE;
+}
+int Pmr171Flash_StartKept(void)
+{
+    return pmr171_valid_page() != NO_VALID_PAGE;
+}
 int Pmr171Flash_StartFull(void)
 {
     return pmr171_valid_page() != NO_VALID_PAGE && Pmr171Flash_FreeSlots() < PMR171_START_FREE;

@@ -9,6 +9,7 @@
 #include "uhsdr_board.h"
 #include "radio_management.h"
 #include "usbd_audio_if.h"
+#include "uhsdr_flash.h"
 #include "vox.h"
 #include "bandpull.h"
 #include "pmr171_vox_glue.h"
@@ -21,6 +22,7 @@ uint8_t pmr171_vox_threshold = VOX_THRESHOLD_DEFAULT;
 
 static struct vox vox;
 static uint32_t last_pkts;
+static uint32_t last_erases;
 static bool started;
 
 void Pmr171Vox_Tick(void)
@@ -28,8 +30,13 @@ void Pmr171Vox_Tick(void)
     if (!started) {
         vox_init(&vox);
         last_pkts = UsbdAudio_OutPackets();
+        last_erases = Pmr171Flash_Erases();
         started = true;
     }
+    const bool wait = RadioManagement_TxStale();   /* first: it drops the requests from before an erase's end */
+    const uint32_t erases = Pmr171Flash_Erases();
+    const bool stopped = erases != last_erases;
+    last_erases = erases;
     const uint32_t n = UsbdAudio_OutPackets();
     const uint32_t pk = n - last_pkts;
     last_pkts = n;
@@ -45,6 +52,8 @@ void Pmr171Vox_Tick(void)
         .usb_up = UsbdAudio_OutUp(),
         .tx_on = ts.txrx_mode == TRX_MODE_TX || ts.tune,
         .pending = ts.ptt_req,
+        .stopped = stopped,
+        .wait = wait,
     };
     switch (vox_tick(&vox, &in, pk > VOX_WINDOW ? VOX_WINDOW : (unsigned)pk, level)) {
     case VOX_KEY:

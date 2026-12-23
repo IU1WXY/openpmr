@@ -22,7 +22,11 @@ uint16_t UsbdAudio_OutRecent(int16_t *dst, uint16_t n)
     for (uint16_t i = 0; i < n; i++) dst[i] = (int16_t)(i & 1 ? -amp : amp);
     return n;
 }
-bool RadioManagement_IsTxDisabled(void) { return ts.tx_disable != 0; }
+/* page-roll: a flash erase held the main loop, and for `settle` ticks more no request is taken */
+static uint32_t erases, settle;
+uint32_t Pmr171Flash_Erases(void) { return erases; }
+bool RadioManagement_TxStale(void) { return settle != 0; }
+bool RadioManagement_IsTxDisabled(void) { return RadioManagement_TxStale() || ts.tx_disable != 0; }
 static int in_vox, plain;   /* keyup-exp-3: VOX keys through its own entry (the stock's PTT source 2) */
 void RadioManagement_Request_TxOn(void)
 {
@@ -46,8 +50,45 @@ static void loop(int n, uint32_t pk)
         pkts += pk;
         Pmr171Vox_Tick();
         if (ts.ptt_req) { ts.ptt_req = false; ts.txrx_mode = TRX_MODE_TX; }
+        if (settle) settle--;
     }
 }
+#ifndef PMR171_RX_ONLY
+static void stop(uint32_t pk, uint32_t ticks) { pkts += pk; erases++; settle = ticks; ts.ptt_req = false; }
+/* review-366-2 M1: audio that starts in a stop, or has just asked, is no refusal: VOX keys at its end, never locks */
+static void stops(void)
+{
+    for (uint32_t s = 0; s <= 200; s += s ? 195 : 5) {   /* seen late (over already), 50 ms, the 2 s cap */
+        const int r0 = requests;
+        amp = 0; loop(100, 10);
+        amp = 32000; stop(1500, s);
+        loop((int)s, 10);
+        CHECK(requests == r0 && !Pmr171Vox_Locked() && !Pmr171Vox_Holding(), "a stop, %u ticks: waits", (unsigned)s);
+        loop(3, 10);
+        CHECK(requests == r0 + 1 && ts.txrx_mode == TRX_MODE_TX && Pmr171Vox_Holding(), "a stop, %u ticks: then keys", (unsigned)s);
+        amp = 0; loop(100, 10);
+        CHECK(ts.txrx_mode == TRX_MODE_RX && !Pmr171Vox_Locked(), "and releases");
+        amp = 32000; stop(1500, s);                  /* it ended in the stop too: its old packets key nothing */
+        loop((int)s + 100, 0);
+        CHECK(requests == r0 + 1 && !Pmr171Vox_Locked(), "audio over before the stop's end: no key (%u)", (unsigned)s);
+        pkts += 10; Pmr171Vox_Tick();                /* asked, and dropped by the stop */
+        CHECK(requests == r0 + 2 && ts.ptt_req, "asked");
+        stop(1500, s);
+        loop((int)s + 3, 10);
+        CHECK(requests == r0 + 3 && ts.txrx_mode == TRX_MODE_TX && !Pmr171Vox_Locked(), "asked again after it (%u)", (unsigned)s);
+        stop(1500, 0);                               /* an erase while keyed: held */
+        loop(5, 10);
+        CHECK(ts.txrx_mode == TRX_MODE_TX && Pmr171Vox_Holding(), "a stop while keyed: held");
+        amp = 0; loop(100, 10);
+    }
+    for (int over = 0; over < 4; over++) {           /* overs that each start in a stop: all four go out */
+        const int r0 = requests;
+        amp = 32000; stop(1500, 5); loop(60, 10);
+        CHECK(requests == r0 + 1 && ts.txrx_mode == TRX_MODE_TX, "over %d", over);
+        amp = 0; loop(100, 10);
+    }
+}
+#endif
 
 static void off_on(void)
 {
@@ -84,6 +125,7 @@ int main(void)
     off_on(); loop(10, 10);
     CHECK(requests == 3 && ts.txrx_mode == TRX_MODE_TX, "TOT: off and on keys");
     amp = 0; loop(100, 10);
+    stops();
 #endif
     ts.tx_disable = 1;                           /* TX lock: the glue asks nothing */
     off_on(); amp = 32000; loop(300, 10);

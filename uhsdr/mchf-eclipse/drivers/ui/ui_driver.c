@@ -3152,11 +3152,11 @@ static void UiDriver_AutoSave(void)
     const bool due = uitime_save_due(&sv, ms, hash, may);
     const uint32_t input_ms = ms - ui_input_ms < ms - tx_ms ? ui_input_ms : tx_ms;
     const bool turn = uitime_roll_due(&autosave_roll, ms, hash, sv.seen != sv.saved, input_ms,
-            may ? Pmr171Update_Moment() : UITIME_MOMENT_NEVER);
+            may ? uitime_roll_moment(Pmr171Update_Moment(), ms - tx_ms) : UITIME_MOMENT_NEVER);
     if (!turn && uitime_roll_tell(&autosave_roll, ms, ts.txrx_mode == TRX_MODE_RX && !ts.ptt_req && !ts.powering_down))   // review-366 M3, L3: no quiet moment yet, or never one
     {
         UiDriver_LightForNote();
-        UiDriver_ShowTxProtect("Settings page full:\nturn the radio off and on");
+        UiDriver_ShowTxProtect("Settings page full: turn the\nradio off with the power key and on");
         uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_SAVE_MS);
     }
     if (due || turn)
@@ -6845,7 +6845,7 @@ static void Pmr171_StartupChecks(void)
     Pmr171_StartupSet(SU_PA, "receive only", SU_DIM);
 #else
     /* the TX calibration the read gave (TX power per band; the PA bias is our power glue's, firmware/txswitch) */
-    if (RadioManagement_IsTxDisabled()) { Pmr171_StartupSet(SU_PA, "TX off", SU_DIM); }
+    if (ts.tx_disable > 0) { Pmr171_StartupSet(SU_PA, "TX off", SU_DIM); }   /* not the few ms after a start's erase (review-366-2 L1) */
     else if (!Pmr171EepromCal_Loaded()) { Pmr171_StartupSet(SU_PA, "none: TX off", SU_RED); }   /* TX refused: TXP_REFUSED_NO_CALIB */
     else
     {   /* the store's imported flag is from an earlier boot: ok only when this boot's drive read

@@ -237,6 +237,9 @@ static void run_start(int kind, uint8_t* dst, const uint8_t* src)
     stub_flash_regs.SR2 |= FLASH_SR_QW | FLASH_SR_BSY;
 }
 static long erase_err_at = -1;
+/* what that erase leaves: the sector's second half gone, or its first with the marks; then the bank may stay stuck */
+static bool erase_err_front, erase_err_stick;
+static bool prog_err_arm, prog_err_now;   /* the first program after the next erase fails, nothing written: the valid mark */
 static bool run_busy(void)
 {
     if (!run_kind) return false;
@@ -310,11 +313,14 @@ HAL_StatusTypeDef HAL_FLASHEx_Erase(FLASH_EraseInitTypeDef* e, uint32_t* sectorE
     erases[sector]++;
     if (erase_err_at >= 0 && erase_err_at-- == 0)
     {
-        memset(s + SECT / 2, 0xFF, SECT / 2);
+        memset(erase_err_front ? s : s + SECT / 2, 0xFF, SECT / 2);
+        bank_stuck = bank_stuck || erase_err_stick;
         stub_flash_regs.SR2 |= FLASH_SR_OPERR;
         pFlash.ErrorCode = HAL_FLASH_ERROR_PGS_BANK2;
         return HAL_ERROR;
     }
+    prog_err_now = prog_err_arm;
+    prog_err_arm = false;
     run_start(2, s, NULL);
     run_sector = sector;
     memset(programmed + (sector - 10) * (SECT / FW), 0, SECT / FW);
@@ -328,6 +334,12 @@ HAL_StatusTypeDef HAL_FLASH_Program(uint32_t type, uint32_t addr, uint64_t data)
     kicked = false;
     stub_flash_regs.SR2 &= ~FLASH_SR_EOP;          /* the HAL clears EOP first */
     if (run_busy()) return HAL_ERROR;
+    if (prog_err_now)
+    {
+        prog_err_now = false;
+        pFlash.ErrorCode = HAL_FLASH_ERROR_PGS_BANK2;
+        return HAL_ERROR;
+    }
     if (bank2_locked())
     {
         stub_flash_regs.SR2 |= FLASH_SR_PGSERR;
@@ -654,6 +666,8 @@ static void case_start_turn(void)
     read_all();
     CHECK(Flash_Init() == HAL_OK && !Pmr171Flash_StartFull() && erases[10] + erases[11] == e0 + 1 && st_keys());
     read_all();
+    const uint32_t c1 = Pmr171Flash_Erases();          /* a channel save's erase is a stop as well: what test_stopkeys goes by */
+    CHECK(Pmr171Flash_ChanErase(12) == 0 && Pmr171Flash_Erases() == c1 + 1);
 }
 /* the supply cut at every step of it, each way an erase can stop, and the next start cut too; and a radio switched off
  * the same few steps into each start gets there in the end */

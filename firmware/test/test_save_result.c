@@ -23,6 +23,7 @@ enum { VFO_A, VFO_B };
 #define OWN_FMEM(m, i) (ts.filter_path_mem[(m)][(i)])
 #define CONFIGSTORE_IN_USE_I2C 0x00
 #define CONFIGSTORE_IN_USE_FLASH 0xFF
+#define CONFIGSTORE_IN_USE_ERROR 0x05
 #undef MAX_VAR_ADDR
 #define MAX_VAR_ADDR 994u   /* EEPROM_FIRST_UNUSED - 1 */
 /* made-up ids, but for the region's */
@@ -46,6 +47,7 @@ enum { VFO_A, VFO_B };
 static BandInfo bands[MAX_BANDS] = { { 0 }, { 1 }, { 2 } };
 static struct
 {
+    uint16_t ee_init_stat;
     uint8_t txrx_mode, dmod_mode, configstore_in_use, cat_band_index, ptt_req, powering_down, lcd_blanking_flag;
     const BandInfo *band;
     uint32_t xverter_offset, xverter_offset_tx;
@@ -120,6 +122,35 @@ static int Pmr171Cat_RxEmpty(void) { return 1; }
 #include SR_PTT_C
 #undef RadioManagement_TxStale
 #include SR_AUTO_C                       /* ui_driver.c's autosave */
+/* uhsdr_main.c's start of the store */
+static unsigned problems, lines, faults;
+static char problem[64];
+static bool line_up;
+#define White 0
+static void UiLcdHy28_DrawFullRect(uint16_t x, uint16_t y, uint16_t h, uint16_t w, uint32_t c)
+{
+    line_up = false;
+    CHECK(x == 8 && y >= 180 && y + h <= 224 && x + w <= 320 && c == 0x0841);   /* below the sixth check's row, above the link */
+}
+static void UiLcdHy28_PrintTextCentered(uint16_t x, uint16_t y, uint16_t w, const char *s, uint32_t f, uint32_t b, uint8_t n)
+{
+    (void)x; (void)y; (void)w; (void)f; (void)b; (void)n;
+    CHECK(strstr(s, "leave it on") != NULL);
+    line_up = true; lines++;
+}
+static void UiDriver_StartupScreen_LogIfProblem(bool is, const char *s)
+{
+    problems += is;
+    snprintf(problem, sizeof problem, "%s", s);
+}
+static uint32_t Pmr171Fault_BootFaults(void) { return faults; }
+void ConfigStorage_Init()
+{
+    ts.ee_init_stat = Flash_Init();
+    ts.configstore_in_use = ts.ee_init_stat == HAL_OK ? CONFIGSTORE_IN_USE_FLASH : CONFIGSTORE_IN_USE_ERROR;
+}
+#include SR_START_C
+static void sr_restart(void) { dc_reset(); problems = lines = 0; problem[0] = 0; Main_SettingsStore(); CHECK(!line_up); }
 
 /* ---- the cases ---- */
 static void sr_values(uint16_t k)        /* every value a new one */
@@ -506,6 +537,63 @@ static void truck_year(bool start_turn)
     CHECK(e >= 1 && e <= (long)((sr_writes - w0) / (4094u - 600u - 16u)) + 2);
 }
 static void case_truck_year(void) { truck_year(false); }
+/* review-366-2 M2: a start's turn that fails after its old page's erase began: the settings are read from the whole copy,
+ * the screen says so, no save touches them, and the next start finishes it; that one may fail too */
+static void case_start_turn_fails(void)
+{
+    for (int how = 0; how < 4; how++)   /* the erase takes the marks; the valid mark fails; the old page keeps its marks; the bank stays stuck */
+    {
+        CHECK(sr_page_end(500));
+        s_u16 = (uint16_t)(0x4000 + how);
+        CHECK(UiConfiguration_SaveEepromValues() == 0 && Pmr171Flash_StartFull());
+        const uint16_t want = s_u16;
+        uint16_t v = 0;
+        const uint32_t n1 = pmr171_startroll[1];
+        erase_err_front = how != 2; erase_err_stick = how == 3;
+        erase_err_at = how == 1 ? -1 : 0; prog_err_arm = how == 1;
+        sr_restart();
+        erase_err_at = -1; prog_err_arm = false;
+        CHECK(lines == 1 && problems == 1 && pmr171_startroll[1] == n1 + 1);
+        if (how == 3)   /* nothing reads: on defaults, but said, and the store is off, so no save writes them */
+        {
+            CHECK(ts.configstore_in_use == CONFIGSTORE_IN_USE_ERROR && ts.ee_init_stat != HAL_OK && strstr(problem, "defaults"));
+            s_u16 = 1;
+            bank_stuck = false; stuck_till = 0;
+            sr_run(30000);
+        }
+        else
+        {
+            CHECK(ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH && strstr(problem, "next start"));
+            CHECK(Flash_ReadVariable(101, &v) == 0 && v == want && Flash_ReadVariable(600, &v) == 0 && v == 600);
+            const unsigned told = notes;
+            if (how != 2)
+            {
+                const long e0 = erases_all();
+                s_u16 = 1;
+                sr_run(600000);                            /* a change now isn't kept: said, and no erase in use */
+                CHECK(notes == told + 1 && erases_all() == e0);
+            }
+        }
+        if (how == 0)
+        {
+            erase_err_at = 0;                              /* the next start's own finish fails */
+            sr_restart();
+            erase_err_at = -1;
+            CHECK(problems == 1 && lines >= 1 && ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH);
+            CHECK(Flash_ReadVariable(101, &v) == 0 && v == want);
+        }
+        autosave_cap = (uitime_cap_t){ 0 };
+        sr_restart();
+        CHECK(problems == 0 && lines >= 1 && ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH && !Pmr171Flash_StartFull());
+        CHECK(Flash_ReadVariable(101, &v) == 0 && v == want && Flash_ReadVariable(600, &v) == 0 && v == 600);
+        sr_restart();
+        CHECK(problems == 0 && lines == 0);
+    }
+    CHECK(sr_page_end(500));                               /* after a crash: left alone, no line */
+    faults = 1;
+    sr_restart();
+    CHECK(problems == 0 && lines == 0 && Pmr171Flash_StartFull());
+}
 static void case_truck_year_start(void) { truck_year(true); }
 /* the radio left on for a year, a setting changed every 10 minutes: never a power-off save */
 static void case_left_on_year(void)
@@ -571,6 +659,7 @@ static const struct { const char *name; void (*fn)(void); } sr_cases[] =
     { "page-roll: a change is safe 10 s later with room in the page", case_safe_after },
     { "page-roll: a year in a truck, switched off by its supply: nothing lost", case_truck_year },
     { "the same year, the page turned over at the starts", case_truck_year_start },
+    { "review-366-2: a start's turn that fails: said, the settings kept, done at the next start", case_start_turn_fails },
     { "page-roll: a year left on: erases against the rated 10,000", case_left_on_year },
     { "a year with nothing wrong: no erase but the page fills", case_year },
 };

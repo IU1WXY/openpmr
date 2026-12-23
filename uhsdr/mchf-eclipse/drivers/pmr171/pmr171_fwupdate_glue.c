@@ -100,13 +100,17 @@ int Pmr171Update_Moment(void)
         return UITIME_MOMENT_SAFE;
 #endif
 #if defined(PMR171_CAT)
-    if (pmr171_decoder != 0 || Pmr171Cat_QuietMs() < UITIME_ROLL_QUIET_MS)
+    if (pmr171_decoder != 0)
         return UITIME_MOMENT_SAFE;
     if (Pmr171Oproto_Asking() || Pmr171ChanUi_Scanning() || Pmr171Oproto_WorkedMs() < UITIME_ROLL_QUIET_MS)
         return UITIME_MOMENT_SAFE;
 #endif
     if (ts.menu_mode || Pmr171UiApps_Up() || Pmr171UiModes_Up() || Pmr171Hop_Running())
         return UITIME_MOMENT_SAFE;
+#if defined(PMR171_CAT)
+    if (Pmr171Cat_QuietMs() < UITIME_ROLL_QUIET_MS)   /* a program polls CAT: an hour, a day in the data mode */
+        return ts.dmod_mode == DEMOD_DIGI ? UITIME_MOMENT_SAFE : UITIME_MOMENT_POLLED;
+#endif
     return UITIME_MOMENT_QUIET;
 }
 

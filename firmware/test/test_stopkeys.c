@@ -109,11 +109,33 @@ static void RadioManagement_SwitchTxRx(uint8_t mode, bool tune_mode);
 #include SK_RM_C
 static keys_state_t km_state;
 static keys_dbl_t km_dbl;
+static keys_tap_t km_tap;
+static keys_tapscan_t km_tapscan;
+static uint8_t km_enc_ready = 1;
+static keys_quad_t km_enc;
+static volatile uint32_t km_det_ms;
+static uint32_t swd_key(uint16_t dt) { (void)dt; return 0; }
 #include SK_KEYS_C
+/* the dial's count, the radio's own half (a link's turns come from its queue) */
+#define USE_DETENTED_VALUE 4
+#define ENCODER_RANGE 0xFFFu
+static struct { uint32_t dial_detents; } pmr171_linkdiag;
+static uint32_t km_enc_count, km_dial_t0;
+#undef PMR171_CAT
+#include SK_ENC_C
 
 /* the audio interrupt, 1500 blocks a second: as audio_driver.c calls CwGen_Process */
 static unsigned carrier, elements;
 static bool was_on;
+static unsigned switch_ms = 4;     /* the TX switch's own time: 160 for the PMR-171's key-up (txcarrier.h) */
+static uint32_t el_t0, el_down, el_gap;   /* a hand on a straight key: elements from el_t0 while el_down is set */
+static void line(int l, bool on);
+static void hand(void)
+{
+    if (el_down == 0u) return;
+    const bool on = (now_ms - el_t0) % (el_down + el_gap) < el_down;
+    if (on != wire[1]) line(1, on);
+}
 static void audio(unsigned ms)
 {
     float32_t i[1], q[1];
@@ -134,8 +156,9 @@ static void RadioManagement_SwitchTxRx(uint8_t mode, bool tune_mode)
 {
     (void)tune_mode;
     if (mode == TRX_MODE_TX) { keyups++; keyup_by = tx_by; tx_by = TXSW_BY_OTHER; }
+    for (unsigned t = 4; mode == TRX_MODE_TX && t < switch_ms; t += 2u) { now_ms += 2u; hand(); audio(2); }   /* the switch takes time; the audio interrupt runs on */
     ts.txrx_mode = mode;
-    now_ms += 4u; audio(4);        /* the switch takes time; the audio interrupt runs on */
+    for (unsigned t = 0; t < 4u; t += 2u) { now_ms += 2u; hand(); audio(2); }
 }
 static void line(int l, bool on)   /* a falling edge interrupts, a rising one doesn't */
 {
@@ -153,6 +176,7 @@ static void wait_ms(uint32_t ms, bool passes)
 {
     for (uint32_t t = 0; t < ms; t += 2u) {
         now_ms += 2u;
+        hand();
         audio(2);
         if (passes && t % 10u == 0) RadioManagement_HandlePttOnOff();
     }
@@ -215,8 +239,33 @@ static void tap_short(void)   /* H1, with no stop at all: a tap over before TX i
         line(1, false);                                    /* no audio block and no pass saw it down */
         wait_ms(20, true);
         CHECK(keyups == 1);
-        wait_ms(1000, true);
+        wait_ms(k == CW_KEYER_MODE_STRAIGHT ? 1200 : 1000, true);   /* a straight key's TX stays up 1.1 s for the next element */
         CHECK(ts.txrx_mode == TRX_MODE_RX);
+    }
+}
+
+/* review-366-2 M3: a straight key at CW delay 0 with the radio's own key-up time: an element shorter than it is lost,
+ * as before, but the one after it is heard; so three of six, not none. The last lone one ends by itself. */
+static void straight_short(void)
+{
+    static const uint16_t el[][2] = { { 120, 120 }, { 60, 60 }, { 100, 300 }, { 150, 1050 } };   /* the last: words of one dit, 8 a minute */
+    for (unsigned d = 0; d < 9; d += 8) for (unsigned k = 0; k < 4; k++) {
+        char s[80];
+        snprintf(s, sizeof s, "straight key, delay %u, %u ms down, %u up", d, el[k][0], el[k][1]);
+        what = s;
+        ready(DEMOD_CW, CW_KEYER_MODE_STRAIGHT);
+        ts.cw_rx_delay = (uint8_t)d;
+        switch_ms = 160;
+        el_t0 = now_ms + 2u; el_down = el[k][0]; el_gap = el[k][1];
+        wait_ms(6u * (el_down + el_gap) - el_gap / 2u, true);
+        el_down = 0; line(1, false);
+        CHECK(elements >= 3);
+        wait_ms(2000, true);
+        CHECK(ts.txrx_mode == TRX_MODE_RX);
+        const int n = keyups;
+        wait_ms(3000, true);
+        CHECK(ts.txrx_mode == TRX_MODE_RX && keyups == n);
+        switch_ms = 4;
     }
 }
 
@@ -273,11 +322,8 @@ static void sender(void)   /* the keyer's memory: a character half sent and the 
 static unsigned events;
 static void scan(uint32_t bits, uint32_t link, uint16_t dt)
 {
-    if (km_stopped && !RadioManagement_TxStale()) km_stopped = 2;
-    bits = fresh(bits, &km_stale);
-    link = fresh(link, &km_link_stale);
-    if (km_stopped == 2) km_stopped = 0;
-    const keys_event_t ev = keys_step_src(&km_state, &keys_default_timing, bits, link, 0, dt);
+    int rose;
+    const keys_event_t ev = km_step(bits, &link, dt, &rose);
     events += ev.kind != KEYS_EV_NONE;
 }
 static void scans(uint32_t bits, uint32_t link, unsigned ms) { for (unsigned t = 0; t < ms; t += 10u) { now_ms += 10u; scan(bits, link, 10); } }
@@ -291,13 +337,87 @@ static void panel(void)
         events = 0;
         if (h) scans(b, l, 100);                           /* down before the stop, let go in it */
         now_ms += 2000u; erases++;
-        (void)RadioManagement_TxStale();
+        if (h) (void)RadioManagement_TxStale();            /* a settings save looks at once; after a channel save the scan does */
         scan(h ? 0 : b, h ? 0 : l, 1000);
         scans(h ? 0 : b, h ? 0 : l, 3000);                 /* pressed in it, held on */
         scans(0, 0, 500);
         CHECK(events == 0);
-        scans(b, l, 100); scans(0, 0, 500);
-        CHECK(events == 1);
+        for (unsigned n = 1; n <= 3; n++) {
+            scans(b, l, 100); scans(0, 0, 500);
+            CHECK(events == n);
+        }
+    }
+}
+
+/* the knob: its press from the 1 kHz poll, which runs on in the stop (review-366-2 H1), and its turns (L3) */
+static bool knob_down;
+static void knob_ms(unsigned ms, unsigned period)   /* period 0: the main loop stands still */
+{
+    static unsigned since;
+    for (; ms; ms--) {
+        now_ms++;
+        keys_tap_poll(&km_tap, knob_down, keys_default_timing.debounce_ms);
+        if (period && ++since >= period) { since = 0; scan(0, 0, (uint16_t)period); }
+    }
+}
+static void turn(int detents)
+{
+    static const uint8_t cw[4][2] = { { 0, 1 }, { 0, 0 }, { 1, 0 }, { 1, 1 } };
+    for (; detents; detents--) for (int k = 0; k < 4; k++) keys_quad_feed(&km_enc, cw[k][0], cw[k][1]);
+    km_det_ms = now_ms | 1u;
+}
+static void knob(void)
+{
+    static const char *const hn[] = { "tapped in it", "twice in it", "held past its end", "down before it, up in it",
+                                      "held through it", "tapped as it settles", "tapped, and at once again after it",
+                                      "held past its end, let go and pressed again between two passes" };
+    for (int save = 0; save < 2; save++) for (unsigned period = 10; period <= 95; period += 85) for (int h = 0; h < 8; h++) {
+        char s[96];
+        snprintf(s, sizeof s, "the knob, %s, a pass of %u ms, %s", save ? "a channel save" : "a settings save", period, hn[h]);
+        what = s;
+        ready(DEMOD_USB, CW_KEYER_MODE_IAM_B);
+        keys_init(&km_state); keys_dbl_init(&km_dbl); keys_tap_init(&km_tap, 0); km_tapscan = (keys_tapscan_t){ 0 };
+        knob_down = false; events = 0;
+        knob_ms(300, period);
+        if (h == 3 || h == 4) { knob_down = true; knob_ms(200, period); }
+        knob_ms(500, 0);                                   /* the stop */
+        if (h <= 2 || h >= 6) { knob_down = true; knob_ms(120, 0); }
+        if (h <= 1 || h == 3 || h == 6) { knob_down = false; knob_ms(120, 0); }
+        if (h == 1) { knob_down = true; knob_ms(120, 0); knob_down = false; }
+        knob_ms(500, 0);
+        erases++;
+        if (!save) (void)RadioManagement_TxStale();
+        if (h == 5) { knob_ms(2, period); knob_down = true; knob_ms(25, period); knob_down = false; }
+        if (h == 6) knob_ms(200, period);
+        else knob_ms(3000, period);
+        CHECK(events == 0);
+        knob_down = false;
+        if (h == 7) { knob_ms(25, period); knob_down = true; knob_ms(70, period); knob_down = false; }   /* fresh: it counts */
+        if (h != 6) knob_ms(1000, period);
+        CHECK(events == (h == 7));
+        events = 0;
+        for (unsigned n = 1; n <= 3; n++) {
+            knob_down = true; knob_ms(period == 10 ? 60 : 200, period);
+            knob_down = false; knob_ms(500, period);
+            CHECK(events == n);
+        }
+        CHECK(km_tapscan.taken == km_tap.seen && km_stale == 0);
+    }
+    for (int save = 0; save < 2; save++) {
+        what = "the knob's turns";
+        ready(DEMOD_USB, CW_KEYER_MODE_IAM_B);
+        keys_quad_init(&km_enc, 1, 1, 1);
+        uint32_t c = Pmr171Keys_EncoderCount();
+        turn(3);
+        now_ms += 2000u; erases++;
+        if (!save) (void)RadioManagement_TxStale();
+        CHECK(Pmr171Keys_EncoderCount() == c && km_det_ms == 0);   /* the dial doesn't jump */
+        turn(1);
+        CHECK(((Pmr171Keys_EncoderCount() - c) & ENCODER_RANGE) == USE_DETENTED_VALUE);
+        wait_ms(500, true);
+        c = Pmr171Keys_EncoderCount();
+        turn(2);
+        CHECK(((Pmr171Keys_EncoderCount() - c) & ENCODER_RANGE) == 2u * USE_DETENTED_VALUE);
     }
 }
 
@@ -313,6 +433,12 @@ static void rolls(void)   /* the wait for a moment (review-366 M3, M4) */
     CHECK(!uitime_roll_due(&r, day, 0, 1, day - 29999u, UITIME_MOMENT_SAFE));   /* a day, and just after an unkey */
     CHECK(!uitime_roll_due(&r, day, 0, 1, 0, UITIME_MOMENT_NEVER));
     CHECK(uitime_roll_due(&r, day, 0, 1, 0, UITIME_MOMENT_SAFE));
+    /* a program that only polls CAT: an hour, with no key-up in the last minute (review-366-2 M4) */
+    const uint32_t hour = 1000u + 3600000u;
+    CHECK(!uitime_roll_due(&r, hour - 1u, 0, 1, 0, UITIME_MOMENT_POLLED) && uitime_roll_due(&r, hour, 0, 1, 0, UITIME_MOMENT_POLLED));
+    CHECK(!uitime_roll_due(&r, hour, 0, 1, hour - 29999u, UITIME_MOMENT_POLLED));
+    CHECK(uitime_roll_moment(UITIME_MOMENT_POLLED, 59999u) == UITIME_MOMENT_SAFE && uitime_roll_moment(UITIME_MOMENT_POLLED, 60000u) == UITIME_MOMENT_POLLED);
+    CHECK(uitime_roll_moment(UITIME_MOMENT_QUIET, 0) == UITIME_MOMENT_QUIET && uitime_roll_moment(UITIME_MOMENT_NEVER, 60000u) == UITIME_MOMENT_NEVER);
     CHECK(!uitime_roll_tell(&r, 600999u, 1) && !uitime_roll_tell(&r, 601000u, 0) && uitime_roll_tell(&r, 601000u, 1));
     CHECK(!uitime_roll_tell(&r, day, 1));                  /* once */
     uitime_roll_done(&r, 1);
@@ -326,9 +452,11 @@ int main(void)
     wires();
     lines_in_stop();
     tap_short();
+    straight_short();
     links();
     sender();
     panel();
+    knob();
     rolls();
     printf("stop keys: %d failed\n", fails);
     return fails != 0;
