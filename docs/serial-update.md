@@ -50,7 +50,7 @@ Does the stock bootloader start the stick update by itself when the app area is 
 
 ### Which model an image is for
 
-Vector slot 7 (offset 0x1C), which the chip never reads, holds "OPM" above a set of model ids, bit n for id n (`firmware/fwwriter/fw_mark.h`). The PMR-171's build writes 0x4D504F40, and the layout check fails an image without it. The app, `pmr171 fw update`, the running radio and the writer refuse an image whose set leaves the radio's model out (reason 5). An image with no mark (the stock firmware, our older releases) goes on: the app and the command line warn and ask first, and `--unmarked` skips the question. The stock bootloader checks word 0 only, so the USB stick takes any file.
+Vector slot 7 (offset 0x1C), which the chip never reads, holds "OPM" above a set of model ids, bit n for id n (`firmware/fwwriter/fw_mark.h`). The PMR-171's build writes 0x4D504F40, and the layout check fails an image without it. The app, `pmr171 fw update`, the running radio and the writer refuse an image whose set leaves the radio's model out (reason 5). An image with no mark (the stock firmware, our older releases) goes on: the app and the command line warn and ask first, and `--unmarked` skips the question. The radio's model is setting 434, "RX filter model". With another number saved there, the radio refuses every PMR-171 image by cable, and `--unmarked` doesn't help: set it back to 6 first. The stock bootloader checks word 0 only, so the USB stick takes any file.
 
 ### The writer opened by the start-up code (boot-rescue)
 
