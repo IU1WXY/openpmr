@@ -78,7 +78,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   strobe PG11, status PH14, reset PI10. It detects the module on PI9 (an input, apps-trace).
   At a DMR key-up the stock's frequency-set routine hands the key to the DMR stack and skips
   the BK4819 tune; with DMR on it sets bit 10 of the expander object at `0x24000B3C`
-  (expander 5 if the objects are 12 bytes apart: medium). USART1 still carries a packet
+  (expander 7: the objects are 4 bytes apart). USART1 still carries a packet
   server's and debug replies (dmr-trace); PB9 and PB12's DMR role is not traced.
 - **DMR module, fitted on this unit** (owner's photos, 30 Nov 2026, kept locally): a
   shielded board of its own, soldered to the main board by its edge pads. On it: an
