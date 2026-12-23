@@ -495,9 +495,10 @@ build/test_dmr: $(DMRP) test/test_dmr.c | build
 BTG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_bt_glue.c
 build/test_btmod: $(BTM) $(KPT) $(TXPR) $(MTR) $(EXP) $(EEC) test/test_btmod.c $(wildcard $(BTG_SRC)) | build
 	@# txr8-fix-lows L2-a: the glue's in_tx cases are part of the test; a glue file moved, or an in_tx
-	@# line changed, fails the build instead of dropping them
+	@# line changed, fails the build instead of dropping them (the cut line is included by the test, and a
+	@# second make has it as a prerequisite from the dependency file: it is never compiled by itself)
 	@grep '^static int in_tx.void' $(BTG_SRC) > build/btmod_intx.c 2>/dev/null; test "$$(wc -l < build/btmod_intx.c)" = 1 || { echo "test_btmod: FAIL, no single in_tx line cut from $(BTG_SRC) (glue moved or changed)" >&2; rm -f build/btmod_intx.c; exit 1; }
-	$(CC) $(CFLAGS) -DBTG_INTX='"$(abspath build/btmod_intx.c)"' $(filter-out $(BTG_SRC),$^) -o $@ -lm
+	$(CC) $(CFLAGS) -DBTG_INTX='"$(abspath build/btmod_intx.c)"' $(filter-out $(BTG_SRC) %/btmod_intx.c,$^) -o $@ -lm
 build/test_btmod_rx: $(BTM) $(KPT) test/test_btmod.c | build
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY $^ -o $@
 
