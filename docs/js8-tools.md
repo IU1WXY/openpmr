@@ -68,3 +68,6 @@ JS8-Tactical is an Android app in Kotlin and C++; our app is JavaScript, so its 
 6. `upstream-check` (Sonnet, 15): the pin file, `tools/upstream-check.sh`, credits in README and About.
 7. `subspace-study` (Opus xhigh, 40): read their whitepaper, protocol comparison, JTTY reference and API extensions; the frame layouts of HAIL, ARQ, routes; cost of the FT2 decoder on the radio against the app; a design.
 8. Subspace build: sized by job 7.
+
+## Measuring our decoder
+`tools/js8/rx_truth.py` runs JS8Call's own decoder (built from the submodule, without its screens) and ours over the same recording, or over a synthetic mix at known SNRs, and prints how many frames each found. Its help text has the options. It needs Qt 6 Core, FFTW and Boost's headers on the computer; what was received stays in the work folder, outside the repository. JS8Call's reported SNR and the SNR of the mix are different scales: at -15 dB in 2500 Hz of white noise JS8Call reports about -22, ours about -18.
