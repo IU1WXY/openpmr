@@ -101,7 +101,7 @@ A key-up that is refused says why, with a TX mark on the main screen. A refused 
 
 PTT here is the mic's PTT or the front panel's PTT key: they do the same. The panel's key is read about as fast as the radio's other keys, so a very short tap on it may do nothing. If you hold both, the radio takes it as let go when both are up. <!-- TX -->
 
-Press PTT to stop anything the radio is sending by itself: FT8, FT4, JS8, Olivia, APRS, SSTV, CW, RTTY or PSK text, the CW beacon, A-CALL or a KEYER clip. It ends the whole send, also between two frames or calls. That press doesn't transmit, and while you hold it the screen says "stopped: let go, then press to talk". Let go, then press again to talk. A paddle in CW, and PTT from CAT or the app, stop the send and transmit at once. <!-- TX -->
+Press PTT to stop anything the radio is sending by itself: FT8, FT4, JS8, Olivia, APRS, SSTV, CW, RTTY or PSK text, the CW beacon, A-CALL or a KEYER clip. It ends the whole send, also between two frames or calls. That press doesn't transmit, and the screen says "stopped: let go, then press to talk", until you press a key or talk. Let go, then press again to talk. A paddle in CW, and PTT from CAT or the app, stop the send and transmit at once. <!-- TX -->
 
 A KISS frame still waiting for a clear channel isn't stopped: your press talks, and the frame goes out afterwards.
 

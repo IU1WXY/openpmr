@@ -135,7 +135,7 @@ AGL_T = $(if $(wildcard $(AGL_SRC)),build/test_acall_glue)
 # the fork's decoder text glue (uhsdr/, gitignored): skipped when it isn't there
 KBDG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_kbdrx_glue.c
 KBDG_T = $(if $(wildcard $(KBDG_SRC)),build/test_kbdrx_glue)
-SETSG_T = $(if $(wildcard $(OPG_SRC)),build/test_setstate_glue)
+SETSG_T = $(if $(wildcard $(OPG_SRC)),build/test_setstate_glue build/test_undercover)
 RMG_SRC ?= $(dir $(FT8G_SRC))../ui/radio_management.c
 RMG_T = $(if $(wildcard $(RMG_SRC)),build/test_rmsteps_glue)
 LKG_T = $(if $(wildcard $(OPG_SRC)),build/test_linkkeys_glue)
@@ -285,6 +285,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(KBDG_T),timeout 60 ./build/test_kbdrx_glue,@echo "kbdrx glue: skipped, no $(KBDG_SRC)")
 	$(if $(SETSG_T),timeout 60 ./build/test_setstate_glue,@echo "setstate glue: skipped, no $(OPG_SRC)")
 	$(if $(RMG_T),timeout 60 ./build/test_rmsteps_glue,@echo "rmsteps glue: skipped, no $(RMG_SRC)")
+	$(if $(SETSG_T),timeout 60 ./build/test_undercover,@echo "undercover: skipped, no $(OPG_SRC)")
 	$(if $(MKG_T),timeout 60 ./build/test_modekey_glue,@echo "modekey glue: skipped, no $(MKG_SRC)")
 	$(if $(MKG_T),timeout 60 ./build/test_modeset_glue,@echo "modeset glue: skipped, no $(MKG_SRC)")
 	$(if $(CKG_T),timeout 60 ./build/test_chanui_keyed,@echo "chanui keyed: skipped, no $(CKG_SRC)")
@@ -1075,6 +1076,9 @@ build/test_cwtext_glue: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*.h)
 build/test_cwtext_glue_rx: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*.h) $(CWG_SRC) $(CWT) test/pttkey.h $(KEYUP) | build
 	cp $(CWG_SRC) build/cwg_src_rx.c
 	$(CC) $(CFLAGS) $(KEYUP_D) -DPMR171_RX_ONLY -Itest/cwglue_stub -I$(dir $(CWG_SRC)) -DCWG_SRC='"$(abspath build/cwg_src_rx.c)"' test/test_cwtext_glue.c $(CWT) -o $@
+build/test_undercover: test/test_undercover.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_dec_glue.c | build
+	awk '/^static void (panel_poll|wefax_draw|sstv_draw)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) $(dir $(OPG_SRC))pmr171_dec_glue.c > build/undercover_fns.c
+	$(CC) $(CFLAGS) -DFNS='"$(abspath build/undercover_fns.c)"' test/test_undercover.c -o $@
 build/test_setstate_glue: test/test_setstate_glue.c $(OPG_SRC) | build
 	awk '/^static bool set_state\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) > build/setstate_fn.c
 	$(CC) $(CFLAGS) -DSETSTATE='"$(abspath build/setstate_fn.c)"' test/test_setstate_glue.c -o $@
@@ -1489,7 +1493,7 @@ build/test_modeset_glue: test/test_modeset_glue.c $(MKG_SRC) $(CHUIG_SRC) $(RM_S
 build/test_chanui_keyed: test/test_chanui_keyed.c $(CKG_SRC) $(CATG_SRC) $(UID_SRC) $(UID_SRC:ui_driver.c=ui_configuration.c) $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_uikeys_glue.c) $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_swrsweep_glue.c) $(RM_SRC) $(CUI) $(MMP) channel/channel_manager.c $(OPR) $(SCN) | build
 	awk '/\/\/ we are asked to start TX/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/ckg_req.c
 	@test "$$(grep -c Pmr171ChanUi_KeyUpWait build/ckg_req.c)" = 1 || { echo "chanui keyed: the PTT request's text not found in $(RM_SRC)"; exit 1; }
-	awk '/^#define (QN|LIST_W) / ||/^static [^(]*;/ || /^enum want_how / || /^static void recall_body\(uint16_t idx\);/' $(CKG_SRC) > build/ckg_decl.c
+	awk '/^#define (QN|LIST_W) / ||(/^static [^(]*;/ && !/ line_(own|cur)/) || /^enum want_how / || /^static void recall_body\(uint16_t idx\);/' $(CKG_SRC) > build/ckg_decl.c
 	awk '/^(static void (recall|recall_body|read_vfo|save_vfo|restore_vfo|scan_vfo|vfo_snap|own_mode|want_put|list_vfo|apply_named|act|list_hide|scan_retune|scan_tick)|void Pmr171ChanUi_(KeyEvent|Turn|CatMode|Tick|FreqMoved|MoveTaken|ChanTouched|PowerOff|BandSlot)|static int (ab_on_channel|ab_busy)|static void ab_now|int Pmr171ChanUi_(KeyUpWait|SaveOwn|SwapAB|CopyAB|AbBusy))\(/{p=1} p{print} p&&(/^}/||/^[a-z].*\{.*\}$$/||/^static [^=]*\);$$/){p=0}' $(CKG_SRC) > build/ckg_fn.c
 	@L="$$(grep -rlE --include='*.[ch]' --exclude-dir=test --exclude-dir=build 'chanui\.h"|struct chanui|chanui_set_on' . ../uhsdr | grep -vE '(^|/)chanui/chanui\.[ch]$$' | xargs -r grep -HnE 'chanui_set_on\(|[.>]on[[:space:]]*([-+*/|&^]|<<|>>)?=([^=]|$$)')"; \
 	test "$$(printf '%s\n' "$$L" | grep -c .)" = 1 && printf '%s\n' "$$L" | grep -q 'pmr171_chanui_glue\.c:[0-9]*: *chanui_set_on(&cui, ' \

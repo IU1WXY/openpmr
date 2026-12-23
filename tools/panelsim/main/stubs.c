@@ -252,7 +252,8 @@ void Pmr171Meters_PwrRestart(void) { }   /* meter-reads: the sweep pass restarts
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txrefuse_glue.h"
 void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }   /* tx-indicator: nothing to tell in a scene */
-const char *Pmr171TxRefuse_Tick(void) { return NULL; }
+const char *sim_refused, *sim_tripped;   /* chan-draw-2: a refusal's and a trip's text, each given once */
+const char *Pmr171TxRefuse_Tick(void) { const char *t = sim_refused; sim_refused = NULL; return t; }
 /* the TX protection: the sim never keys, and shows no status text */
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 int Pmr171TxProtect_KeyUp(void) { return 0; }
@@ -290,7 +291,8 @@ volatile unsigned short pmr171_txsw_unkey_fails;
 unsigned char pmr171_watt_w = 21;
 unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
 void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w) { (void)swr; (void)fwd_w; (void)fwd_x1_w; (void)shown_w; }
-const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; return NULL; }
+const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; const char *t = sim_tripped; sim_tripped = NULL; return t; }
+int Pmr171TxProtect_RestorePending(void) { return 0; }   /* chan-draw: the channel glue asks before a recall */
 int Pmr171TxProtect_LevelHeld(void) { return 0; }   /* band-drive-2: no hot PA in the simulator */
 void Pmr171TxProtect_HoldStart(uint8_t asked) { (void)asked; }   /* band-drive-3 */
 float Pmr171TxProtect_SwrLast(void) { return 1.0f; }   /* tx-readout: ui_driver.c reads it in transmit; the scenes hand TxInfo their own */
@@ -403,10 +405,9 @@ uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am) { return am; }   /* pwr-hold-20: 
 extern uint8_t pmr171_ft8_mode;
 void Pmr171Ft8_SetMode(uint8_t mode) { pmr171_ft8_mode = mode <= 8u ? mode : 0u; }
 
-/* The channel and scan glue isn't built here: its settings (ids 491, 554-560) and its key entry. */
+/* The channel and scan glue is built (chan-draw) through chan.c, which has its channels. */
 #include "pmr171_chanui_glue.h"
 volatile uint32_t pmr171_nb_pulses;    /* pmr171_nb.c, not built here: the DSP pop-up shows 0 pulses */
-uint8_t pmr171_scan_slevel = PMR171_SCAN_SLEVEL_DEFAULT;
 const char *Pmr171Sat_Tick(uint32_t ms) { (void)ms; return NULL; }   /* pmr171_sat_glue.c, not built here: no tracking on the panel */
 uint8_t Pmr171Sat_Count(void) { return 0; }   /* SAT LIST: no sets on the panel */
 void Pmr171Sat_RowText(uint8_t row, char *buf, uint8_t n) {
@@ -418,16 +419,6 @@ void Pmr171Sat_RowText(uint8_t row, char *buf, uint8_t n) {
     buf[k] = 0;
 }
 void Pmr171Sat_Pick(uint8_t row) { (void)row; }
-uint8_t pmr171_scan_range, pmr171_scan_on_sig, pmr171_scan_wait = 2, pmr171_scan_time = 5;
-uint16_t pmr171_scan_from = 1, pmr171_scan_to = 1000, pmr171_scan_prio;
-/* menus: Pmr171ChanUi_Bar, KeyEvent and ListUp are in chan.c, with the chan* scenes' channels */
-void Pmr171ChanUi_CatMode(uint8_t chan) { (void)chan; }
-int Pmr171ChanUi_TxOff(void) { return 0; }
-int Pmr171ChanUi_Scanning(void) { return 0; }   /* no scan runs in a scene */
-int Pmr171ChanUi_KeyUpWait(void) { return 0; }   /* recall-keyed-8: no scan or request waiting */
-void Pmr171ChanUi_BandSlot(uint32_t *hz, uint8_t *dmod, uint8_t *digital) { (void)hz; (void)dmod; (void)digital; }   /* no channel: the VFO's own as given */
-void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, uint8_t taken, uint8_t back) { (void)dial_hz; (void)taken; (void)back; }   /* recall-follow-2 */
-void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz) { (void)from_hz; (void)to_hz; }
 /* pmr171_menu_glue.c: the mode panels' UHSDR rows (modes-set) */
 int32_t Pmr171Menu_ModeGet(unsigned ctl) { (void)ctl; return 0; }
 void Pmr171Menu_ModeSet(unsigned ctl, int32_t v) { (void)ctl; (void)v; }

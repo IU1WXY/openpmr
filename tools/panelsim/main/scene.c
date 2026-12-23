@@ -171,3 +171,6 @@ bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char 
     *run = 3; *frame = 2; *frames = 3; *text = "Q2DEF SNR -12 TNX FER CALL"; *autoreply = sim_js8_tx == 2;
     return true;
 }
+
+/* chan-draw: a recall asks this; the channels are chan.c's */
+uint32_t Pmr171BandPull_Recall(uint32_t hz) { return hz; }
