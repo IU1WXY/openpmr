@@ -83,7 +83,11 @@ static inline _Bool uitime_save_due(uitime_save_t *s, uint32_t now_ms, uint32_t 
     }
     if (hash != s->seen)
     {
-        s->seen = hash; s->since_ms = now_ms; s->failed = 0;   /* a new change: wait quiet again */
+        s->seen = hash;
+        if (!(s->asked && s->failed))   /* one asked for keeps its retry time, or each turn of the knob tries it again */
+        {
+            s->since_ms = now_ms; s->failed = 0;   /* a new change: wait quiet again */
+        }
     }
     if ((s->seen == s->saved && !s->asked) || !may_save)
         return 0;
