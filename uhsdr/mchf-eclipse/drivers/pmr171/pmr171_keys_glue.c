@@ -10,6 +10,8 @@
 #include "uhsdr_keypad.h"
 #include "pmr171_full_pins.h"
 #include "pmr171_keys_glue.h"
+#include "pmr171_power_glue.h"
+#include "pmr171_pttpin_glue.h"
 #include "keys.h"
 #include "pmr171_fwupdate_glue.h"
 #if defined(PMR171_CAT)
@@ -71,11 +73,13 @@ static int km_read(void *ctx, unsigned line)
     }
 }
 
-/* Direct inputs: 0 PC8 is not set up and reads as released. */
+/* Direct inputs: 0 PC8, the Power key, set up and read by the power glue (keys-fix: its
+ * short press reaches the key map, the next meter; the 3 s off stays the power glue's). */
 static int km_direct(void *ctx, unsigned input)
 {
     (void)ctx;
     switch (input) {
+    case 0: return Pmr171Power_KeyDown();
     case 1: return (GPIOB->IDR & GPIO_PIN_2) == 0;
     case 2: return (GPIOG->IDR & GPIO_PIN_9) == 0;
     default: return 0;
@@ -84,6 +88,7 @@ static int km_direct(void *ctx, unsigned input)
 
 static const keys_hooks_t km_hooks = { km_drive_low, km_release, km_read, km_direct, 0 };
 static keys_state_t km_state;
+static keys_held_t km_held;        /* held-at-boot: a key held at power-on counts once let go */
 static keys_dbl_t km_dbl = { KEYS_NONE, 0 };   /* the double press (keys_double) */
 static uint32_t km_phys;          /* the last scan's own keys, before the link's */
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
@@ -129,6 +134,7 @@ void Pmr171Keys_Init(void)
     g.Pin = GPIO_PIN_9;
     HAL_GPIO_Init(GPIOG, &g);
     keys_init(&km_state);
+    keys_held_init(&km_held);
     keys_dbl_init(&km_dbl);
     km_last_tick = HAL_GetTick();
 }
@@ -183,10 +189,14 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
     km_last_tick = now;
     uint32_t bits = keys_scan_raw(&km_hooks, keys_pmr171_matrix, keys_pmr171_matrix_count,
                                   keys_pmr171_direct, KEYS_DIRECT);
+    const _Bool ptt_key = (bits >> KEY_PTT & 1u) != 0u;   /* the panel's PTT: the radio's own key only */
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
     bits |= Pmr171UiKeys_MicRaw();     /* the hand mic's keys repeat panel keys (its PTT stays out) */
 #endif
     km_phys = bits;
+    /* held-at-boot: the panel's and the mic's keys released first (keys_held_first); the knob, the
+     * link and the SWD key are added below */
+    bits = keys_held_first(&km_held, &keys_default_timing, bits, (uint16_t)(dt > 1000u ? 1000u : dt));
     int knob_fed = 0;
     if (km_enc_ready)   /* enc-step: the knob from the 1 kHz poll, held down until this scan has it */
     {
@@ -204,6 +214,9 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
     /* the panel's LEFT takes control back: the link's keys stay out while it is down */
     const uint16_t step_ms = (uint16_t)(dt > 1000u ? 1000u : dt);
     bits |= swd_key(step_ms);           /* the SWD key, as the panel's own */
+    bits &= ~(1ul << KEY_PTT);          /* code 30 keys TX by the pttpin glue, never by the key map, */
+    link &= ~(1ul << KEY_PTT);          /* the link or the SWD key */
+    Pmr171PttPin_Panel(ptt_key, step_ms);
     km_state.repeat = 1ul << KEY_UP | 1ul << KEY_DOWN;   /* step on while held (the owner) */
     const uint32_t was_stable = km_state.stable;
     keys_event_t ev = keys_step_src(&km_state, &keys_default_timing, bits, link, 1ul << KEY_LEFT, step_ms);

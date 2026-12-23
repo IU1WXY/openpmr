@@ -36,7 +36,7 @@ uint8_t pmr171_scan_range = 0, pmr171_scan_on_sig = 0, pmr171_scan_wait = 2, pmr
 uint16_t pmr171_scan_from = 1, pmr171_scan_to = 1000, pmr171_scan_prio = 0;
 
 static struct chanui cui;
-static uint8_t cui_ready, cui_dirty, cui_label_shown, list_up;
+static uint8_t cui_ready, cui_dirty, list_up;
 static const char *cui_note;
 static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power, digital, digi_lsb, band, ov, vb, iq; uint16_t filter; uint16_t fmem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } vfo_own;   /* recall-keyed-8: the VFO's own, written only while no channel is applied; recall-keyed-13: all a recall writes */
 static volatile uint8_t keyed_move;   /* recall-follow-2: a keyed move off a channel, waiting for ChangeFrequency's word */
@@ -319,20 +319,9 @@ void Pmr171ChanUi_CatMode(uint8_t chan) { cat_mode_req = chan ? 1u : 0u; }
 
 void Pmr171ChanUi_KeyEvent(uint8_t kind, uint8_t code)
 {
-    uint8_t k = 0xFF;
     const bool lg = kind == KEYS_EV_LONG || kind == KEYS_EV_REPEAT;
     if (kind == KEYS_EV_NONE) return;
-    switch (code) {
-    case KEY_BAND:  if (lg) k = CUI_K_AF_LONG; break;   /* BAND held: channel mode (the owner) */
-    case KEY_UP:    k = lg ? CUI_K_UP_LONG : CUI_K_UP; break;
-    case KEY_DOWN:  k = lg ? CUI_K_DOWN_LONG : CUI_K_DOWN; break;
-    case KEY_LEFT:  k = lg ? CUI_K_LEFT_LONG : CUI_K_LEFT; break;
-    case KEY_RIGHT: k = lg ? CUI_K_RIGHT_LONG : CUI_K_RIGHT; break;
-    case KEY_MENU:
-    case KEY_KNOB:  k = lg ? CUI_K_MENU_LONG : CUI_K_MENU; break;   /* MENU and the knob press */
-    case KEY_AB:    if (!lg) k = CUI_K_AB; break;   /* A/B: back to the VFO; held does nothing here */
-    default:        k = CUI_K_OTHER; break;   /* only while scanning (uk_route): stops it */
-    }
+    const uint8_t k = chanui_key_of(code, lg);   /* chan-fix: the map in chanui.c, host-tested */
     if (k == 0xFF || (uint8_t)(q_head + 1u - q_tail) > QN) return;
     q_key[q_head % QN] = k;
     q_head++;
@@ -341,6 +330,7 @@ void Pmr171ChanUi_KeyEvent(uint8_t kind, uint8_t code)
 void Pmr171ChanUi_Turn(int32_t detents) { q_turn += detents; }
 
 int Pmr171ChanUi_OwnsKeys(void) { return cui_ready && chanui_owns_keys(&cui); }
+const char *const *Pmr171ChanUi_Bar(unsigned *n) { *n = 0; return cui_ready ? chanui_bar(&cui, n) : NULL; }
 
 int Pmr171ChanUi_Scanning(void) { return cui_ready && cui.scanning; }
 
@@ -546,7 +536,6 @@ static void list_hide(void)                         /* the main view drawn again
 {
     list_up = 0;
     Pmr171UiKeys_UncoverClear(0, LIST_W);   /* linked-off-2: the clear and the main view's parts a pass each */
-    cui_label_shown = 0;
 }
 
 static void draw(void)
@@ -563,7 +552,7 @@ static void draw(void)
     if (list_up) list_hide();                       /* closed */
     if (Pmr171MainView_Active())   /* over the spectrum's top grid, drawn after each scope update (layouts-3) */
     {
-        Pmr171MainView_Alert(line, c == CUI_C_SCAN ? Yellow : White, cur);
+        Pmr171MainView_Alert(line, c == CUI_C_SCAN ? Yellow : c == CUI_C_PICK ? Red : White, cur);
     }
     else
     {
@@ -572,7 +561,7 @@ static void draw(void)
     if (w > CHANUI_LINE) w = CHANUI_LINE;
     for (size_t i = strlen(line); i < w; i++) line[i] = ' ';   /* blank what an older line left */
     line[w] = 0;
-    Pmr171Font_Print(x, y, line, c == CUI_C_SCAN ? Yellow : White, Black, P171_FONT_13);
+    Pmr171Font_Print(x, y, line, c == CUI_C_SCAN ? Yellow : c == CUI_C_PICK ? Red : White, Black, P171_FONT_13);
     if (cur >= 0 && (unsigned)cur < w) {
         const char ch[2] = { line[cur], 0 };
         line[cur] = 0;   /* the cursor's x: the width of the characters before it */
@@ -581,14 +570,7 @@ static void draw(void)
         line[cur] = ch[0];
     }
     }
-    if (lab[0]) {
-        Pmr171Font_Print(ts.Layout->MEMORYLABEL.x, ts.Layout->MEMORYLABEL.y, lab,
-                         c == CUI_C_PICK ? Red : c == CUI_C_SCAN ? Yellow : Green, Black, P171_FONT_13);
-        cui_label_shown = 1;
-    } else if (cui_label_shown) {
-        cui_label_shown = 0;
-        UiDriver_UpdateDisplayAfterParamChange();        /* UHSDR's band memory label again */
-    }
+    (void)lab;   /* chan-fix: the channel number is on the line now, not at UHSDR's memory label (the owner: "a bad spot") */
 }
 
 /* The channel a scan tuned: its frequency, and its mode on a channel scan. `on` is unchanged (design row 9). */

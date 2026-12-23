@@ -245,7 +245,7 @@ unsigned mv_smeter_milli_count(unsigned count)
 }
 
 static const mv_key_t keys_main[] = {
-    { "MENU", "hold: apps" }, { "knob", "tune" }, { "press", "step" }, { "BAND", "bands" },
+    { "MENU", "hold: keys" }, { "knob", "tune" }, { "press", "step" }, { "BAND", "bands" },
 };
 
 const mv_key_t *mv_keys(enum mv_view v, size_t *n)

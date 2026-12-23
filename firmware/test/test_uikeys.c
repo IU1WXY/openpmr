@@ -19,7 +19,7 @@ static int failed, checks;
 static const struct { unsigned key; uint8_t s, sp, l, lp, ltx; } want[] = {
     {UK_TURN,  UK_A_TUNE,        UK_P_NONE,  UK_A_TUNE,      UK_P_NONE,  0},
     {UK_ENC,   UK_A_NEXT_STEP,   UK_P_NONE,  UK_A_APPS,      UK_P_NONE,  0},
-    {UK_MENU,  UK_A_NONE,        UK_P_NONE,  UK_A_APPS,      UK_P_NONE,  0},
+    {UK_MENU,  UK_A_APPS,        UK_P_NONE,  UK_A_PANEL,     UK_P_KEYDIR, 0},   /* menus-fix */
     {UK_UD,    UK_A_TUNE10,      UK_P_NONE,  UK_A_TUNE10,    UK_P_NONE,  0},
     {UK_LR,    UK_A_TUNE,        UK_P_NONE,  UK_A_SCAN,      UK_P_NONE,  0},
     {UK_NUM,   UK_A_ENTRY,       UK_P_NONE,  UK_A_AUTOCALL,  UK_P_NONE,  1},
@@ -35,7 +35,7 @@ static const struct { unsigned key; uint8_t s, sp, l, lp, ltx; } want[] = {
     {UK_DSP,   UK_A_PANEL,       UK_P_DSP,   UK_A_NR_OFF,    UK_P_NONE,  0},
     {UK_PA,    UK_A_PANEL,       UK_P_PA,    UK_A_TX_LOCK,   UK_P_NONE,  0},   /* keys-ind: hold, TX off or on */
     {UK_TUNE,  UK_A_TUNER,       UK_P_NONE,  UK_A_TUNE_TX,   UK_P_NONE,  1},
-    {UK_DOT,   UK_A_DMR,         UK_P_NONE,  UK_A_CARRIER,   UK_P_NONE,  1},
+    {UK_DOT,   UK_A_DMR,         UK_P_NONE,  UK_A_NONE,      UK_P_NONE,  0},   /* dot-carrier: hold sends nothing */
     {UK_PWR,   UK_A_METER,       UK_P_NONE,  UK_A_POWER_OFF, UK_P_NONE,  0},
 };
 
@@ -47,13 +47,26 @@ static void test_keys_ind(void)
         {"Watt protection", UK_SET_WATT, 673, 1, 50, 20}, {"TX range", UK_SET_TX_RANGE, 490, 0, 2, 0},   /* watt-protect: one watt row */
         {"Tune power", UK_SET_TUNE_PWR, 313, 0, 30, 30} };   /* steps-30 */   /* settings.c's Transmit rows */
     const uk_panel_t *pp = uk_panel(UK_P_PA);
-    CHECK(pp != NULL && pp->nrows == 4 && pp->row[0].src == UK_SRC_PWR);
+    CHECK(pp != NULL && pp->nrows == 10 && pp->row[0].src == UK_SRC_PWR);
     for (unsigned i = 0; pp != NULL && i < 3; i++) {
         const uk_row_t *r = &pp->row[i + 1];
         CHECK(r->label != NULL && strcmp(r->label, want[i].label) == 0 && r->src == UK_SRC_SET && r->ctl == want[i].ctl
               && uk_set_key(r->ctl) == want[i].key && r->lo == want[i].lo && r->hi == want[i].hi && r->def == want[i].def);
     }
     CHECK(pp != NULL && pp->row[1].def == 20 && pp->row[1].def == TXPR_WATT_HF_DEFAULT);
+    {   /* menus-fix (the owner, 21 Dec 2026): the protections and the tuner, the Settings rows' own config ids and ranges */
+        static const struct { const char *label; unsigned ctl, key; int lo, hi; } add[] = {
+            {"SWR trip", UK_SET_SWR_TRIP, 426, 2, 10}, {"TX timer", UK_SET_TX_TIMER, 437, 40, 61},
+            {"PA temp limit", UK_SET_PA_TEMP, 878, 40, 70}, {"Antenna tuner", UK_SET_ATU, 566, 0, 1},
+            {"Auto tune at SWR", UK_SET_ATU_AUTO, 567, 14, 80}, {"Tuner accepts SWR", UK_SET_ATU_ACCEPT, 568, 15, 80} };
+        for (unsigned i = 0; pp != NULL && i < 6; i++) {
+            const uk_row_t *r = &pp->row[i + 4];
+            CHECK(strcmp(r->label, add[i].label) == 0 && r->src == UK_SRC_SET && r->ctl == add[i].ctl && uk_set_key(r->ctl) == add[i].key
+                  && r->lo == add[i].lo && r->hi == add[i].hi && r->lo <= r->def && r->def <= r->hi);
+        }
+        for (unsigned a = 0; a < UK_SETS; a++)   /* one row per config id */
+            for (unsigned b = a + 1; b < UK_SETS; b++) CHECK(uk_set_key(a) != uk_set_key(b));
+    }
     char t[24];
     uk_row_text(&pp->row[1], 21, t, sizeof t); CHECK(strcmp(t, "21 W") == 0);
     uk_row_text(&pp->row[2], 2, t, sizeof t); CHECK(strcmp(t, "wide open") == 0);
@@ -67,7 +80,7 @@ static void test_keys_ind(void)
     uk_init(&s, 100000, 2000000000u);
     uk_out_t o = uk_press(&s, UK_PA, 0, 0);
     CHECK(o.act == UK_A_PANEL && s.panel == UK_P_PA);
-    (void)uk_press(&s, UK_MENU, 0, 0);
+    (void)uk_press(&s, UK_MENU, 1, 0);
     CHECK(s.panel == UK_P_NONE);
     /* PA hold: TX off asked for; the notice once the glue reads the TX lock row back */
     txp_settings_t pol;
@@ -83,7 +96,7 @@ static void test_keys_ind(void)
     CHECK(s.msg == NULL && uk_notice(&s) != NULL && strcmp(uk_notice(&s), UK_NOTE_TX) == 0);
     (void)uk_press(&s, UK_AF, 0, 0);
     CHECK(s.panel == UK_P_AF && uk_notice(&s) != NULL);
-    (void)uk_press(&s, UK_MENU, 0, 0);
+    (void)uk_press(&s, UK_MENU, 1, 0);
     uk_tick(&s, 60000u);
     CHECK(s.panel == UK_P_NONE && uk_notice(&s) != NULL && strcmp(uk_notice(&s), UK_NOTE_TX) == 0);
     /* held again, with the power panel up: TX on asked for */
@@ -102,7 +115,7 @@ static void test_keys_ind(void)
     CHECK(s.muted && uk_unmute_vol(&s) == 12 && uk_notice(&s) != NULL && strcmp(uk_notice(&s), UK_NOTE_MUTE) == 0);
     uk_tick(&s, 60000u);
     (void)uk_press(&s, UK_RF, 0, 0);
-    (void)uk_press(&s, UK_MENU, 0, 0);
+    (void)uk_press(&s, UK_MENU, 1, 0);   /* menus-fix: held, back to the main screen */
     uk_tick(&s, 60000u);
     CHECK(s.panel == UK_P_NONE && uk_notice(&s) != NULL && strcmp(uk_notice(&s), UK_NOTE_MUTE) == 0);
     o = uk_press(&s, UK_AF, 1, 0);
@@ -376,12 +389,28 @@ static void test_entry(void)
     uk_press(&s, UK_NUM, 0, 5);
     o = uk_press(&s, UK_BW, 0, 0);     /* another key cancels and does its job */
     CHECK(o.act == UK_A_BW_OPEN && o.closed == 2 && !s.entry_on);   /* bw-cycle part 2: BW opens the width */
-    o = uk_press(&s, UK_DOT, 1, 0);    /* the carrier */
-#ifdef PMR171_RX_ONLY
-    CHECK(o.tx && strcmp(s.msg, UK_MSG_TX) == 0);   /* nothing, said on the key line */
-#else
-    CHECK(o.tx && o.act == UK_A_CARRIER && s.msg == NULL);   /* the glue keys it */
-#endif
+    o = uk_press(&s, UK_DOT, 1, 0);    /* dot-carrier: a held DOT (closing the width BW opened) sends nothing */
+    CHECK(!o.tx && o.act == UK_A_NONE);
+}
+
+/* dot-carrier (the owner, 21 Dec 2026): a held DOT never asks for TX, in every mode, on every
+ * screen, with a panel, the Modes list or an entry open first. */
+static void test_dot_hold_no_tx(void)
+{
+    for (unsigned scr = 0; scr < UK_SCREENS; scr++)
+        for (unsigned m = 0; m < UK_MODES; m++)
+            for (int pre = 0; pre < 4; pre++)
+            {
+                uk_state_t s;
+                uk_init(&s, 1800000u, 54000000u);
+                s.screen = (uint8_t)scr;
+                s.mode_now = (uint8_t)m;
+                if (pre == 1) uk_press(&s, UK_MODE, 0, 0);        /* the Modes list open */
+                if (pre == 2) uk_press(&s, UK_AF, 0, 0);          /* a panel open */
+                if (pre == 3) uk_press(&s, UK_NUM, 0, 7);         /* an entry under way */
+                const uk_out_t o = uk_press(&s, UK_DOT, 1, 0);
+                CHECK(!o.tx && o.act != UK_A_CARRIER && o.act != UK_A_TUNE_TX && o.act != UK_A_AUTOCALL);
+            }
 }
 
 static void test_step_bar_sleep(void)
@@ -407,7 +436,16 @@ static void test_step_bar_sleep(void)
     uk_press(&s, UK_NUM, 0, 1);
     CHECK(uk_bar(&s, &p) == 4 && strcmp(p[0].key, "0-9") == 0);
     uk_press(&s, UK_BAND, 0, 0);
-    CHECK(uk_bar(&s, &p) == 3 && strcmp(p[2].what, "close") == 0);
+    CHECK(uk_bar(&s, &p) == 3 && strcmp(p[2].key, "hold BAND") == 0 && strcmp(p[2].what, "channels") == 0);   /* fix-359: the first Band list says the way into channel mode */
+    unsigned w = 4;                          /* and fits: mv_keys_gap at 9 px a byte */
+    for (unsigned i = 0; i < 3; i++) w += 9u * (unsigned)(strlen(p[i].key) + strlen(p[i].what)) + 8u;
+    CHECK(w - 4u <= 320u);
+    uk_press(&s, UK_TURN, 0, 1);
+    CHECK(uk_bar(&s, &p) == 3 && strcmp(p[2].what, "channels") == 0);   /* while that list is up */
+    uk_press(&s, UK_BAND, 0, 0);
+    CHECK(s.panel == UK_P_NONE && uk_bar(&s, &p) == 4);
+    uk_press(&s, UK_BAND, 0, 0);
+    CHECK(uk_bar(&s, &p) == 3 && strcmp(p[2].what, "back") == 0);   /* menus-fix; the note only once */
     CHECK(uk_bar_on(&s));
     uk_tick(&s, 4999);
     CHECK(uk_bar_on(&s));
@@ -492,9 +530,9 @@ static void test_route(void)
     uk_init(&s, 1800000u, 54000000u);
     CHECK(uk_press(&s, UK_AF, 1, 0).arg == 1 && s.muted && uk_press(&s, UK_AF, 1, 0).arg == 0 && !s.muted);
     CHECK(uk_press(&s, UK_LR, 1, -1).arg == -1 && uk_press(&s, UK_LR, 0, 1).act == UK_A_TUNE);
-    for (unsigned k = 0; k < UK_KEYS; k++) {   /* only the three holds that always did send */
+    for (unsigned k = 0; k < UK_KEYS; k++) {   /* only the two holds that send (dot-carrier: no longer DOT) */
         uk_init(&s, 1800000u, 54000000u);
-        CHECK(uk_press(&s, k, 0, 2).tx == 0 && uk_press(&s, k, 1, 2).tx == (k == UK_NUM || k == UK_TUNE || k == UK_DOT));
+        CHECK(uk_press(&s, k, 0, 2).tx == 0 && uk_press(&s, k, 1, 2).tx == (k == UK_NUM || k == UK_TUNE));
     }
     /* up and down held: our fast step, not channel mode's band scan as well */
     CHECK(uk_route(UK_S_MAIN, KEY_UP, 1) == UK_R_OURS);
@@ -537,7 +575,7 @@ static void test_panels(void)
     static const struct { uint8_t p, key, rows, open_key, open_long; } want[] = {
         { UK_P_AF, UK_AF, 4, UK_AF, 0 },    { UK_P_RF, UK_RF, 5, UK_RF, 0 },
         { UK_P_SPAN, UK_BW, 3, UK_BW, 1 },  { UK_P_DSP, UK_DSP, 10, UK_DSP, 0 },
-        { UK_P_PA, UK_PA, 4, UK_PA, 0 },    { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
+        { UK_P_PA, UK_PA, 10, UK_PA, 0 },   { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
         { UK_P_CTCSS, UK_SPLIT, 3, UK_SPLIT, 1 }, { UK_P_USBA, UK_RF, 2, UK_RF, 1 },
         { UK_P_RIT, UK_RX, 2, UK_RX, 1 },
         { UK_P_M_SSB, UK_BAND, 3, UK_LR, 0 }, { UK_P_M_AM, UK_BAND, 2, UK_LR, 0 }, { UK_P_M_FM, UK_BAND, 5, UK_LR, 0 },
@@ -612,12 +650,14 @@ static void test_panels(void)
         }
         if (want[w].open_key == UK_KEYS)
             continue;
-        /* opened by its key; the panel's own key short, MENU and the knob press close it */
+        /* opened by its key; the panel's own key short closes it, MENU or the knob held goes back a page (menus-fix) */
         for (unsigned c = 0; c < 3; c++) {
             uk_out_t o = open_panel(&s, want[w].p, want[w].open_key, want[w].open_long);
             CHECK(o.act == UK_A_PANEL && o.panel == want[w].p && s.panel == want[w].p && s.row == 0);
             const unsigned k = c == 0 ? want[w].key : c == 1 ? UK_MENU : UK_ENC;
-            o = uk_press(&s, k, 0, 0);
+            const int to_modes = c != 0 && s.back == UK_P_MODES;
+            o = uk_press(&s, k, c != 0, 0);
+            if (to_modes) { CHECK(o.act == UK_A_MODE_LIST && o.closed == 3 && s.panel == UK_P_MODES); s.panel = UK_P_NONE; continue; }
             CHECK(o.act == UK_A_CLOSE && o.closed == 3 && s.panel == UK_P_NONE);
         }
         /* rows: down moves on and stops at the last, up stops at the first */
@@ -626,14 +666,26 @@ static void test_panels(void)
         CHECK(o.act == UK_A_PANEL_ROW && s.row == 0);
         for (unsigned i = 0; i + 1 < UK_ROWS_MAX; i++) o = uk_press(&s, UK_UD, 0, -1);
         CHECK(o.act == UK_A_PANEL_ROW && s.row == p->nrows - 1 && o.arg == (int32_t)s.row);
-        /* the knob and left/right change the value, never tune */
+        /* the knob, once the row is entered, and left/right change the value, never tune */
         const int16_t v0 = s.val[want[w].p][s.row];
+        o = uk_press(&s, UK_TURN, 0, 1);   /* menus-fix: not entered, the knob moves rows, never the value */
+        CHECK(o.act == UK_A_PANEL_ROW && s.row == p->nrows - 1 && s.val[want[w].p][s.row] == v0);
+        if (p->nrows > 1) {
+            o = uk_press(&s, UK_TURN, 0, -1);
+            CHECK(o.act == UK_A_PANEL_ROW && s.row == p->nrows - 2);
+            o = uk_press(&s, UK_TURN, 0, 1);
+            CHECK(s.row == p->nrows - 1);
+        }
+        o = uk_press(&s, UK_ENC, 0, 0);   /* a press enters the row */
+        CHECK(o.act == UK_A_PANEL_EDIT && s.edit == 1 && o.arg == (int32_t)s.row && s.panel == want[w].p);
         o = uk_press(&s, UK_TURN, 0, 1);
         CHECK(o.act == UK_A_PANEL_SET && o.arg == (int32_t)s.row && o.panel == want[w].p);
         CHECK(s.val[want[w].p][s.row] == uk_row_step(&s, want[w].p, s.row, v0, 1));
         CHECK((p->row[s.row].src == UK_SRC_NONE) == (s.msg != NULL && strcmp(s.msg, UK_MSG_STORED) == 0));
         o = uk_press(&s, UK_LR, 0, -1);
         CHECK(o.act == UK_A_PANEL_SET && s.val[want[w].p][s.row] == uk_row_step(&s, want[w].p, s.row, uk_row_step(&s, want[w].p, s.row, v0, 1), -1));
+        o = uk_press(&s, UK_MENU, 0, 0);   /* menus-fix: another press leaves the row, the panel stays */
+        CHECK(o.act == UK_A_PANEL_EDIT && s.edit == 0 && s.panel == want[w].p);
         /* any other key closes and does its own job */
         o = uk_press(&s, UK_MODE, 0, 0);
         CHECK(o.closed == 3 && o.act == UK_A_MODE_LIST && s.panel == UK_P_MODES);
@@ -655,7 +707,9 @@ static void test_panels(void)
     CHECK(o.closed == 3 && s.panel == UK_P_BAND);
     o = uk_press(&s, UK_AF, 0, 0);
     CHECK(o.closed == 1 && s.panel == UK_P_AF);
-    /* the AF volume stops at its ends */
+    /* the AF volume stops at its ends (menus-fix: once its row is entered) */
+    o = uk_press(&s, UK_ENC, 0, 0);
+    CHECK(o.act == UK_A_PANEL_EDIT && s.edit == 1);
     o = uk_press(&s, UK_TURN, 0, 100);
     CHECK(s.val[UK_P_AF][0] == 30 && s.msg == NULL);
     o = uk_press(&s, UK_TURN, 0, -100);
@@ -668,7 +722,7 @@ static void test_panels(void)
      * link's STATE_SET), starting at a fresh store's step 5; each turn applied, never "stored only" */
     {
         const uk_panel_t *pp = uk_panel(UK_P_PA);
-        CHECK(pp != NULL && pp->nrows == 4 && strcmp(pp->row[0].label, "Power step") == 0 && pp->row[0].src == UK_SRC_PWR
+        CHECK(pp != NULL && pp->nrows == 10 && strcmp(pp->row[0].label, "Power step") == 0 && pp->row[0].src == UK_SRC_PWR
               && pp->row[0].ctl == UK_PWR_STEP && pp->row[0].lo == 1 && pp->row[0].hi == 30 && pp->row[0].step == 1 && !pp->row[0].wrap);
         char t[24];
         uk_row_text(&pp->row[0], 17, t, sizeof t);
@@ -676,6 +730,8 @@ static void test_panels(void)
     }
     o = uk_press(&s, UK_PA, 0, 0);
     CHECK(o.act == UK_A_PANEL && s.panel == UK_P_PA && s.val[UK_P_PA][0] == 5);
+    o = uk_press(&s, UK_ENC, 0, 0);   /* menus-fix: the row entered */
+    CHECK(o.act == UK_A_PANEL_EDIT && s.edit == 1 && o.arg == 0);
     o = uk_press(&s, UK_TURN, 0, 100);
     CHECK(o.act == UK_A_PANEL_SET && o.arg == 0 && s.val[UK_P_PA][0] == 30 && s.msg == NULL);   /* steps-30 */
     o = uk_press(&s, UK_TURN, 0, 1);
@@ -687,14 +743,47 @@ static void test_panels(void)
     o = uk_press(&s, UK_UD, 0, -1);   /* keys-ind: six rows now, the arrows move off the step and keep it */
     CHECK(s.row != 0 && s.val[UK_P_PA][0] == 10);
     CHECK(uk_row_step(&s, UK_P_PA, 0, 0, 0) == 1 && uk_row_step(&s, UK_P_PA, 0, 40, 0) == 30);   /* the radio's 0 (not in steps) shows as 1 */
-    uk_press(&s, UK_MENU, 0, 0);
+    uk_press(&s, UK_MENU, 1, 0);   /* menus-fix: held, back to the main screen */
     o = uk_press(&s, UK_PA, 1, 0);   /* the hold: TX off asked for (keys-ind) */
     CHECK(o.act == UK_A_TX_LOCK && o.arg == 1 && s.panel == UK_P_NONE);
     uk_press(&s, UK_PA, 0, 0);
     /* the key line names the panel's keys */
     const uk_pair_t *bp;
-    CHECK(uk_bar(&s, &bp) == 3 && strcmp(bp[1].what, "row") == 0 && strcmp(bp[1].key, "▲▼") == 0);   /* the font's ▲▼, not ASCII */
+    CHECK(uk_bar(&s, &bp) == 3 && strcmp(bp[0].what, "row") == 0 && strcmp(bp[1].key, "press") == 0 && strcmp(bp[2].what, "back") == 0);   /* menus-fix */
+    { uk_state_t m = s; m.edit = 1; CHECK(uk_bar(&m, &bp) == 3 && strcmp(bp[0].what, "value") == 0 && strcmp(bp[1].what, "done") == 0); }
+    { uk_state_t m = s; m.panel = UK_P_KEYDIR; CHECK(uk_bar(&m, &bp) == 2 && strcmp(bp[1].key, "MENU") == 0); }
     { uk_state_t m = s; m.panel = UK_P_MODES; const uk_pair_t *mp; CHECK(uk_bar(&m, &mp) == 3 && strcmp(mp[1].key, "▶") == 0); }
+}
+
+/* menus-fix (the owner, 21 Dec 2026): MENU held opens the key directory; the knob moves, MENU closes it. */
+static void test_keydir(void)
+{
+    uk_state_t s;
+    uk_init(&s, 1800000u, 54000000u);
+    CHECK(uk_keydir_count >= 20 && uk_panel(UK_P_KEYDIR) == NULL);
+    {   /* menus: over a mode's own screen MENU held stays the Apps grid (its key line says so); every other key as it is */
+        uk_state_t m; uk_init(&m, 100000, 2000000000u);
+        CHECK(uk_press(&m, uk_over_mode(UK_MENU, 1), 1, 0).act == UK_A_APPS && m.panel == UK_P_NONE);
+        for (unsigned k = 0; k < UK_KEYS; k++) CHECK(uk_over_mode(k, 0) == k && (k == UK_MENU || uk_over_mode(k, 1) == k));
+    }
+    for (unsigned i = 0; i < uk_keydir_count; i++) CHECK(uk_keydir[i].key != NULL && uk_keydir[i].what && uk_keydir[i].what[0]);
+    uk_out_t o = uk_press(&s, UK_MENU, 1, 0);
+    CHECK(o.act == UK_A_PANEL && o.panel == UK_P_KEYDIR && s.panel == UK_P_KEYDIR && s.row == 0 && uk_covered(&s));
+    o = uk_press(&s, UK_TURN, 0, 3);
+    CHECK(o.act == UK_A_LIST_ROW && s.row == 3);
+    o = uk_press(&s, UK_TURN, 0, 100);
+    CHECK(s.row == uk_keydir_count - 1);
+    o = uk_press(&s, UK_UD, 0, 1);
+    CHECK(o.act == UK_A_LIST_ROW && s.row == uk_keydir_count - 2);
+    o = uk_press(&s, UK_MENU, 0, 0);
+    CHECK(o.act == UK_A_CLOSE && o.closed == 1 && s.panel == UK_P_NONE);
+    uk_press(&s, UK_MENU, 1, 0);
+    o = uk_press(&s, UK_AF, 0, 0);   /* any other key closes it and does its own job */
+    CHECK(o.closed == 1 && o.act == UK_A_PANEL && s.panel == UK_P_AF);
+    o = uk_press(&s, UK_MENU, 0, 0);   /* MENU short on the main screen: the Apps grid */
+    uk_init(&s, 1800000u, 54000000u);
+    o = uk_press(&s, UK_MENU, 0, 0);
+    CHECK(o.act == UK_A_APPS && s.panel == UK_P_NONE);
 }
 
 /* mode-key: the stored press list's bits, id 523, the default. */
@@ -777,8 +866,9 @@ static void test_mode_key(void)
         s.mode_now = (uint8_t)m;
         o = uk_press(&s, UK_MODE, 1, 0);
         CHECK(o.act == UK_A_PANEL && o.panel == uk_mode_panel(m) && s.panel == uk_mode_panel(m) && s.row == 0 && uk_panel(s.panel) != NULL);
-        uk_press(&s, UK_MENU, 0, 0);
-        CHECK(s.panel == UK_P_NONE);
+        CHECK(s.back == UK_P_NONE && s.edit == 0);
+        o = uk_press(&s, UK_MENU, 1, 0);   /* menus-fix: opened from the main screen, held goes back to it */
+        CHECK(o.act == UK_A_CLOSE && o.closed == 3 && s.panel == UK_P_NONE);
     }
     s.mode_now = UK_MODES;   /* SAM and the like: no page */
     o = uk_press(&s, UK_MODE, 1, 0);
@@ -820,12 +910,15 @@ static void test_mode_key(void)
         o = uk_press(&s, UK_LR, 0, 1);
         CHECK(o.act == UK_A_PANEL && o.panel == uk_mode_panel(m) && o.closed == 1 && s.panel == uk_mode_panel(m) && s.row == 0);
         CHECK(uk_panel(s.panel) != NULL);
-        o = uk_press(&s, UK_TURN, 0, 1);   /* the knob still changes the row's value */
+        o = uk_press(&s, UK_ENC, 0, 0);    /* menus-fix: a press enters the row */
+        CHECK(o.act == UK_A_PANEL_EDIT && s.edit == 1);
+        o = uk_press(&s, UK_TURN, 0, 1);   /* the knob then changes the row's value */
         CHECK(o.act == UK_A_PANEL_SET && s.panel == uk_mode_panel(m));
         o = uk_press(&s, UK_LR, 0, -1);
         CHECK(o.act == UK_A_PANEL_SET && s.panel == uk_mode_panel(m));
-        o = uk_press(&s, UK_MENU, 0, 0);   /* MENU closes it, as the keyer */
-        CHECK(s.panel == UK_P_NONE);
+        o = uk_press(&s, UK_MENU, 1, 0);   /* menus-fix: MENU held goes back a page, to the Modes list it came from */
+        CHECK(o.act == UK_A_MODE_LIST && o.closed == 3 && s.panel == UK_P_MODES && s.edit == 0);
+        s.panel = UK_P_NONE;
     }
     CHECK(uk_mode_panel(UK_MODES) == UK_P_NONE && uk_mode_panel(UK_MD_LSB) == uk_mode_panel(UK_MD_USB));
     uk_modes_open(&s);
@@ -988,7 +1081,8 @@ static void test_every_key(void)
         if (e->s != UK_A_NONE || e->l != UK_A_NONE) CHECK(seen[k] > 0);
     }
     CHECK(uk_key_of_code(KEY_MENU, NULL) == UK_MENU && uk_key_of_code(KEY_KNOB, NULL) == UK_ENC);
-    CHECK(uk_map(UK_SCR_MAIN, UK_MENU)->s == UK_A_NONE && uk_map(UK_SCR_MAIN, UK_MENU)->l == UK_A_APPS);
+    CHECK(uk_map(UK_SCR_MAIN, UK_MENU)->s == UK_A_APPS && uk_map(UK_SCR_MAIN, UK_MENU)->l == UK_A_PANEL
+          && uk_map(UK_SCR_MAIN, UK_MENU)->lp == UK_P_KEYDIR);   /* menus-fix: MENU short the Apps grid, held the key directory */
     CHECK(uk_map(UK_SCR_MAIN, UK_ENC)->s == UK_A_NEXT_STEP && uk_map(UK_SCR_MAIN, UK_ENC)->l == UK_A_APPS);
     CHECK(uk_route(UK_S_CHAN, KEY_MODE, 0) == UK_R_CHAN_MAP && uk_route(UK_S_CHAN, KEY_MODE, 1) == UK_R_CHAN_MAP);
     CHECK(uk_route(UK_S_CHAN, KEY_BW, 0) == UK_R_CHAN_MAP && uk_route(UK_S_CHAN, KEY_BW, 1) == UK_R_CHAN_MAP);
@@ -1406,6 +1500,7 @@ int main(void)
     test_band_file();
     test_dead_keys();
     test_carrier();
+    test_dot_hold_no_tx();
     test_mode_key();
     test_dsp_key();
     test_power_key();
@@ -1423,6 +1518,7 @@ int main(void)
     test_dsp_nr_row();
     test_uncover_staged();
     test_uncover_parts();
+    test_keydir();
     test_keys_ind();
     test_mode_list_hide();
     test_mode_list_fresh();

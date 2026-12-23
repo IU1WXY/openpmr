@@ -254,7 +254,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "chanhint", "chansave", "chanscan", "chanout", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -824,7 +824,7 @@ static void fu_scene(const char* s)
     steps(100);   /* a second of the main view and its scope */
     if (apps)
     {
-        Pmr171UiKeys_Event(true, KEY_MENU);   /* the apps grid, tile 8 (Settings), System */
+        Pmr171UiKeys_Event(false, KEY_MENU);   /* the apps grid, tile 8 (Settings), System */
         steps(50);
         Pmr171UiApps_Key(UK_TURN, false, 7);
         Pmr171UiApps_Key(UK_ENC, false, 0);
@@ -865,9 +865,9 @@ static void prompt_scene(const char* s)
     const int asking = strcmp(s, "promptnone") != 0, apps = !strcmp(s, "promptapps");
     sim_link_bits[0] = UA_L_UP;
     steps(100);
-    Pmr171UiKeys_Event(true, KEY_MENU);   /* hold MENU: the apps grid */
+    Pmr171UiKeys_Event(false, KEY_MENU);   /* MENU: the apps grid */
     steps(50);
-    if (!Pmr171UiApps_Up()) { fprintf(stderr, "%s: hold MENU: the apps grid is not up\n", s); host_exit(2); }
+    if (!Pmr171UiApps_Up()) { fprintf(stderr, "%s: MENU: the apps grid is not up\n", s); host_exit(2); }
     if (!apps)
     {
         Pmr171UiApps_Key(UK_TURN, false, 7);   /* tile 8, SET: its group list */
@@ -971,7 +971,7 @@ static void ui_scene(const char* s)
         steps(100);
     }
     else if (!strncmp(s, "fu", 2) || !strncmp(s, "sulink", 6)) { fu_scene(s); }
-    else if (!strcmp(s, "papanel"))
+    else if (!strcmp(s, "papanel") || !strcmp(s, "papanelend"))
     {   /* pa-panel: the PA key's Power panel on the PMR-171's steps: the link's setter puts step 7, the knob +3 sets
          * step 10 (the step STATE reads, the main view's "PA L 10"), then the app's step 12 shows in the open panel */
         extern int sim_power_steps;
@@ -981,6 +981,8 @@ static void ui_scene(const char* s)
         steps(50);
         Pmr171UiKeys_Event(false, KEY_PA);   /* the press: the Power panel, loaded from the step in use */
         steps(50);
+        Pmr171UiKeys_Event(false, KEY_KNOB);   /* menus: the row entered; turning then steps it */
+        steps(5);
         for (int i = 0; i < 3; i++) { Pmr171UiKeys_TakeTurn(1); steps(5); }
         steps(50);
         char pw[24];
@@ -991,6 +993,65 @@ static void ui_scene(const char* s)
         { fprintf(stderr, "papanel: the app's step refused\n"); host_exit(2); }
         steps(50);
         if (RadioManagement_PowerStepSet() != 12u) { fprintf(stderr, "papanel: step %u after the app's\n", (unsigned)RadioManagement_PowerStepSet()); host_exit(2); }
+        if (!strcmp(s, "papanelend"))   /* menus: the row left, the knob to the last row: the panel scrolls */
+        { Pmr171UiKeys_Event(false, KEY_KNOB); steps(5); for (int i = 0; i < 9; i++) { Pmr171UiKeys_TakeTurn(1); steps(5); } steps(50); }
+    }
+    else if (!strcmp(s, "menudir"))
+    {   /* menus (the owner, 21 Dec 2026): MENU pressed opens the Apps grid, MENU held what every key does */
+        steps(50);
+        Pmr171UiKeys_Event(false, KEY_MENU);
+        steps(50);
+        if (!Pmr171UiApps_Up()) { fprintf(stderr, "menudir: MENU: the apps grid is not up\n"); host_exit(2); }
+        Pmr171UiKeys_Event(true, KEY_MENU);
+        steps(100);
+        if (Pmr171UiApps_Up() || Pmr171UiKeys_Covers()) { fprintf(stderr, "menudir: the grid did not close\n"); host_exit(2); }
+        Pmr171UiKeys_Event(true, KEY_MENU);
+        steps(50);
+        size_t n = 0;
+        const mv_key_t* k = Pmr171UiKeys_Bar(&n);
+        if (Pmr171UiApps_Up() || !Pmr171UiKeys_Covers() || n != 2 || strcmp(k[1].key, "MENU") || strcmp(k[1].what, "close"))
+        { fprintf(stderr, "menudir: MENU held: the key directory is not up\n"); host_exit(2); }
+    }
+    else if (!strcmp(s, "bandtip"))
+    {   /* fix-359: the first Band list since power-on names the way into channel mode on its key line */
+        steps(50);
+        Pmr171UiKeys_Event(false, KEY_BAND);
+        steps(200);
+        size_t n = 0;
+        const mv_key_t* k = Pmr171UiKeys_Bar(&n);
+        const unsigned cw = Pmr171Font_Width("0000000000000000", P171_FONT_14B) / 16 + 1;
+        if (n != 3 || strcmp(k[2].key, "hold BAND") || !Pmr171MainView_KeyBarOn() || mv_keys_gap(k, n, cw, Pmr171MainView_Layout()->pad, 320u) == 0)
+        { fprintf(stderr, "bandtip: hold BAND is not on the key line\n"); host_exit(2); }
+    }
+    else if (!strncmp(s, "chan", 4))
+    {   /* menus: channel mode's line and key line, from the real chanui over three made-up channels (stubs.c) */
+        extern void sim_chan_key(uint8_t code, int is_long);
+        extern void sim_chan_scan(uint32_t hz);
+        extern void sim_chan_turn(int d);
+        steps(50);
+        Pmr171UiApps_RowSet(ST_R_TXLOCK, 0);   /* as txoffnote: a tester build starts with it on */
+        sim_chan_key(KEY_BAND, true);    /* the list on its first empty line, up three to CH001, MENU: channel mode on it */
+        sim_chan_turn(-3);
+        sim_chan_key(KEY_MENU, false);
+        steps(20);
+        if (!strcmp(s, "chansave")) sim_chan_key(KEY_RIGHT, false);
+        if (!strcmp(s, "chanscan")) { sim_chan_key(KEY_RIGHT, true); sim_chan_scan(145500000u); }
+        steps(2000);   /* past a whole scope frame: the channel line is drawn with one */
+        size_t n = 0;
+        const mv_key_t* k = Pmr171UiKeys_Bar(&n);
+        const char* want = !strcmp(s, "chansave") ? "save here" : !strcmp(s, "chanscan") ? "up" : "save/hold scan";
+        if (Pmr171UiKeys_Message() != NULL || Pmr171UiKeys_Notice() != NULL) { fprintf(stderr, "%s: a note lies over the channel line\n", s); host_exit(2); }
+        if (n < 3 || strcmp(k[1].what, want) || !Pmr171MainView_KeyBarOn()) { fprintf(stderr, "%s: the key line is not channel mode's\n", s); host_exit(2); }
+        const unsigned cw = Pmr171Font_Width("0000000000000000", P171_FONT_14B) / 16 + 1;   /* as keybar_draw: every pair shows, A/B VFO last on a channel */
+        if (mv_keys_gap(k, n, cw, Pmr171MainView_Layout()->pad, 320u) == 0 || (strcmp(s, "chanscan") && strcmp(k[n - 1].what, "VFO")))
+        { fprintf(stderr, "%s: a pair of the key line is cut, or A/B VFO is missing\n", s); host_exit(2); }
+        if (!strcmp(s, "chanout"))
+        {   /* A/B: the VFO, and the main screen's key line again */
+            sim_chan_key(KEY_AB, false);
+            steps(2000);
+            k = Pmr171UiKeys_Bar(&n);
+            if (n != 4 || strcmp(k[0].what, "hold: keys")) { fprintf(stderr, "chanout: the main key line is not back\n"); host_exit(2); }
+        }
     }
     else if (!strcmp(s, "txoffnote"))
     {   /* keys-ind: PA held turns TX off through the TX lock row; the notice stays after the AF panel opens and
@@ -1006,7 +1067,7 @@ static void ui_scene(const char* s)
         { fprintf(stderr, "txoffnote: TX lock %d, notice %s\n", (int)Pmr171UiApps_RowGet(ST_R_TXLOCK), n ? n : "none"); host_exit(2); }
         Pmr171UiKeys_Event(false, KEY_AF);
         steps(50);
-        Pmr171UiKeys_Event(false, KEY_MENU);
+        Pmr171UiKeys_Event(true, KEY_MENU);   /* menus: held, back to the main screen */
         steps(200);
         n = Pmr171UiKeys_Notice();
         if (n == NULL || strcmp(n, UK_NOTE_TX) != 0) { fprintf(stderr, "txoffnote: gone after the panel\n"); host_exit(2); }
@@ -1135,7 +1196,7 @@ static void ui_scene(const char* s)
     }
     else if (strncmp(s, "ft8", 3) && strncmp(s, "js8", 3) && strncmp(s, "fdv", 3) && strncmp(s, "wspr", 4) && strncmp(s, "pick", 4))
     {
-        Pmr171UiKeys_Event(true, KEY_MENU);   /* hold MENU on the main screen: the apps grid */
+        Pmr171UiKeys_Event(false, KEY_MENU);   /* MENU on the main screen: the apps grid */
         steps(50);
         if (strcmp(s, "apps"))
         {

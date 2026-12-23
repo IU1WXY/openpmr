@@ -950,9 +950,9 @@ int ua_ft8_end(ua_ft8_t *t, unsigned mode_now, uint32_t hz_now, unsigned *mode, 
     if (!t->on)
         return 0;
     t->on = 0;
-    if (hz_now != t->set)
-        return 0;   /* tuned in FT8: the radio is the operator's now */
-    if (mode_now == t->to && t->mode != t->to)
+    if (hz_now != t->set || mode_now != t->to)
+        return 0;   /* tuned in FT8, or a mode picked (the owner, 23 Dec 2026): the radio is the operator's now, the frequency stays */
+    if (t->mode != t->to)
         *mode = t->mode;   /* MENU: the mode back (UK_MODES, one not in the list, stays) */
     if (t->hz != hz_now)
         *hz = t->hz;

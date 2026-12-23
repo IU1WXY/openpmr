@@ -27,6 +27,7 @@ TXPOLICY = [ROOT / "firmware/txpolicy/txpolicy.c", ROOT / "firmware/txpolicy/txp
 MAINVIEW = [ROOT / "firmware/mainview/mainview.c", ROOT / "firmware/scope/scope.c"]  # the main view's layout table
 TUNE = [ROOT / "firmware/rfpath/rfp_tune.c", ROOT / "firmware/rfpath/rfp_board.c", ROOT / "firmware/rfpath/rfp_startup.c",  # the receive tuning limits
         ROOT / "firmware/rfpath/rfpath.c"]  # fix-133-8: the relay scenes' filter selection (stubs.c)
+CHANUI = [ROOT / "firmware/chanui/chanui.c", ROOT / "firmware/memmap/memmap.c", ROOT / "firmware/channel/channel_manager.c", ROOT / "firmware/oproto/oproto.c"]  # menus: channel mode's text and keys (main/chan.c)
 UIPORT = [ROOT / "firmware" / d / (d + ".c") for d in ("uikeys", "uiapps", "settings", "uimodes", "aprsapp", "fmapp", "musicapp", "keyerapp", "acall", "cwtext", "t9")] + [ROOT / "firmware/t9/t9_words.c", ROOT / "firmware/t9/t9_noen.c", ROOT / "firmware/cwtext/ita2.c"]  # the key map, apps and mode screens
 MONO = ROOT / "firmware/third_party/monocypher/src"
 KEYS = [ROOT / "firmware/keyslot/keyslot.c", ROOT / "firmware/keyscreen/keyscreen.c", ROOT / "firmware/crypt/crypt.c",
@@ -44,7 +45,7 @@ DSP_SRC = ["TransformFunctions/arm_cfft_f32.c", "TransformFunctions/arm_cfft_rad
            "MatrixFunctions/arm_mat_mult_f32.c", "MatrixFunctions/arm_mat_trans_f32.c",
            "FilteringFunctions/arm_fir_init_f32.c", "FilteringFunctions/arm_fir_decimate_init_f32.c",
            "FastMathFunctions/arm_sin_f32.c", "FastMathFunctions/arm_cos_f32.c"]
-OWN_SRC = [SIM / "main" / n for n in ("host.c", "sim_main.c", "stubs.c", "scene.c")]
+OWN_SRC = [SIM / "main" / n for n in ("host.c", "sim_main.c", "stubs.c", "scene.c", "chan.c")]
 
 MACH = ["-mcpu=cortex-m7", "-mfloat-abi=hard", "-mfpu=fpv5-d16", "-mthumb"]
 DEFS = ['-D_GNU_SOURCE', '-DTRX_ID="i40h7"', '-DTRX_NAME="OVI40H7"', "-DUI_BRD_OVI40", "-DRF_BRD_MCHF",
@@ -87,7 +88,7 @@ def build(relays=False):
     out.mkdir(parents=True, exist_ok=True)
     inc = includes()
     objs, fork_w, own_w = [], [], []
-    srcs = [(FORK / s, "fork") for s in FORK_SRC] + [(SIM / "main" / "sim_lcd.c", "fork")] + [(p, "fork") for p in TXPOLICY + TUNE + TXPROTECT + FWUPDATE + MAINVIEW + UIPORT + KEYS] + \
+    srcs = [(FORK / s, "fork") for s in FORK_SRC] + [(SIM / "main" / "sim_lcd.c", "fork")] + [(p, "fork") for p in TXPOLICY + TUNE + TXPROTECT + FWUPDATE + MAINVIEW + UIPORT + CHANUI + KEYS] + \
            [(DSP / s, "dsp") for s in DSP_SRC] + [(p, "own") for p in OWN_SRC]
     for src, kind in srcs:
         if relays and src.name not in RELAY_SRC:
