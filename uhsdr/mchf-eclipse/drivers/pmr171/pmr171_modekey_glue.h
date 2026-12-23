@@ -15,6 +15,9 @@ void Pmr171ModeKey_DigiStart(void);   /* ts.digi_lsb: the codec's own pick (RTTY
 uint16_t Pmr171ModeKey_BandDemod(uint16_t dm, uint32_t hz);   /* sideband-auto: a band change's demod, FT8 and the like on their side */
 uint16_t Pmr171ModeKey_BandNew(uint16_t dm, uint32_t hz);   /* ssb-band-side: BandDemod into another band, voice SSB on its side */
 uint16_t Pmr171ModeKey_BandSide(unsigned h, uint16_t dm, uint32_t hz);   /* ssb-band-side: SideAt, voice SSB on the band's side */
+/* a decoder started past Set (the link's FT8_CTL and JS8_CTL, the FT8 and Decoder rows): was = Pmr171ModeKey_Now() before
+ * it, then this: the new mode goes at once on the user's last pick for it, else the band's recommended side */
+void Pmr171ModeKey_DecSide(unsigned was);
 uint16_t Pmr171ModeKey_SideAt(unsigned h, uint16_t dm, uint32_t hz);   /* sideband-auto-2: as BandDemod, for mode h taken before */
 uint32_t Pmr171ModeKey_SsbSide(uint32_t hz);   /* sideband-auto-2: UHSDR's auto LSB/USB, from uk_sb_rows */
 void Pmr171ModeKey_DigiFlip(void);   /* sb-rtty: the DIGI side toggled, noted as the pick */

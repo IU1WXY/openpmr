@@ -109,7 +109,7 @@ static uint8_t mode_now(void)
 #ifdef USE_FREEDV
     if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_FreeDV) return UM_M_FDV;
 #endif
-    if (ts.dmod_mode == DEMOD_USB && pmr171_ft8_mode != 0) return UM_M_FT8;   /* FT8 or FT4 decoding on */
+    if ((ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB) && pmr171_ft8_mode != 0) return UM_M_FT8;   /* a decoder on, on either sideband (uk_mode_of) */
     return UM_M_OTHER;
 }
 static const char *mode_name(void)

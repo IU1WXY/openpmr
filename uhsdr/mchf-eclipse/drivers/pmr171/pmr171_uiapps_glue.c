@@ -883,12 +883,12 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     /* settings-move-7: as UHSDR's menu set them, the value alone; each runner reads it in the main loop */
     case ST_R_FT8:   /* ft8-stall-2: no new decoder while keyed or tuning (its screen's open is one long pass); off, a stop, goes through */
         if (txr_mode_busy(Pmr171TxRefuse_Keyed(), (uint8_t)v, pmr171_ft8_mode)) { refused = busy; return 1; }
-        pmr171_ft8_mode = (uint8_t)v;
+        { const unsigned was = Pmr171ModeKey_Now(); pmr171_ft8_mode = (uint8_t)v; Pmr171ModeKey_DecSide(was); }
         break;
     case ST_R_FT8_WD:        pmr171_ft8_wd = (uint8_t)v; break;          /* a TX row */
     case ST_R_OLIVIA_PAIR:   pmr171_olivia_pair = (uint8_t)v; break;     /* a TX row */
     case ST_R_OLIVIA_CENTRE: pmr171_olivia_centre = (uint16_t)v; break;  /* a TX row */
-    case ST_R_DECODER:       pmr171_decoder = (uint8_t)v; break;
+    case ST_R_DECODER:       { const unsigned was = Pmr171ModeKey_Now(); pmr171_decoder = (uint8_t)v; Pmr171ModeKey_DecSide(was); break; }
     case ST_R_WEFAX_LPM:     pmr171_wefax_lpm = (uint8_t)v; break;
     case ST_R_WEFAX_IOC:     pmr171_wefax_ioc = (uint8_t)v; break;
     case ST_R_LINKED:    pmr171_linked_view = (uint8_t)v; break;

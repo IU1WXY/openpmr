@@ -18,6 +18,10 @@ static int fails;
 static int keyed;
 static int Pmr171TxRefuse_Keyed(void) { return keyed; }
 static uint8_t pmr171_ft8_mode;
+#define WAS 0x5Au
+static int sides;   /* the side set after a start, from the mode before it */
+static unsigned Pmr171ModeKey_Now(void) { return WAS; }
+static void Pmr171ModeKey_DecSide(unsigned was) { if (was == WAS) sides++; }
 
 /* the link (pmr171_oproto_glue.c) */
 #define JS8_MODE_FIRST 3u
@@ -68,7 +72,6 @@ static uk_state_t st;
 static uint32_t moved_to, picked;
 static void band_to(uint64_t hz, bool jump) { (void)jump; moved_to = (uint32_t)hz; }
 static void band_pick(uint32_t hz) { picked = hz; }
-static unsigned Pmr171ModeKey_Now(void) { return 0; }
 static int Pmr171ModeKey_Set(unsigned m) { (void)m; return 1; }
 static void key_act(uk_out_t o)
 {
@@ -114,8 +117,10 @@ int main(void)
     pmr171_ft8_mode = JS8_MODE_FIRST;   /* JS8 Normal running: its own mode again is no new decoder */
     link_case(OP_JS8_CTL, 1, false);
     keyed = 0; pmr171_ft8_mode = 0;
+    sides = 0;
     link_case(OP_FT8_CTL, 1, false);
     link_case(OP_JS8_CTL, 2, false);
+    CHECK(sides == 2);
 
     /* setting 523 */
     keyed = 1; pmr171_ft8_mode = 0;
@@ -124,7 +129,8 @@ int main(void)
     pmr171_ft8_mode = 1;
     CHECK(row_ft8(0) == 0 && pmr171_ft8_mode == 0);   /* the stop goes through while keyed */
     keyed = 0;
-    CHECK(row_ft8(2) == 0 && pmr171_ft8_mode == 2);
+    sides = 0;
+    CHECK(row_ft8(2) == 0 && pmr171_ft8_mode == 2 && sides == 1);
 
     /* the keys: ts.band says 40 m, but the dial (or a memory) has the radio on 20 m */
     ts.band = &b40; df.tune_new = 14074000u; keyed = 1;

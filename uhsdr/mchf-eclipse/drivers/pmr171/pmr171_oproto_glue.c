@@ -59,6 +59,7 @@
 #include "menuwalk.h"
 #include "pmr171_menu_glue.h"
 #include "pmr171_keys_glue.h"
+#include "pmr171_modekey_glue.h"
 #include "pmr171_txrefuse_glue.h"   /* ft8-stall-3: Pmr171TxRefuse_Keyed */
 #include "keys.h"
 #include "pmr171_bt_glue.h"
@@ -1335,7 +1336,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
             send_error(OPE_BUSY, m->type, seq);   /* ft8-stall-2: no new decoder while keyed (its screen's open is one long pass); 0, a stop, goes through */
             break;
         }
-        if (m->type == OP_FT8_CTL) Pmr171Ft8_SetMode(m->u.ft8.mode);
+        if (m->type == OP_FT8_CTL) { const unsigned was = Pmr171ModeKey_Now(); Pmr171Ft8_SetMode(m->u.ft8.mode); Pmr171ModeKey_DecSide(was); }
         else Pmr171Ft8_SetUtc(m->u.ft8.utc_ms);
         P->ft8_on = true;
         struct oproto_msg a = { .type = OP_FT8_STATE };
@@ -1348,7 +1349,9 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
             send_error(OPE_BUSY, m->type, seq);   /* ft8-stall-3: as FT8_CTL, no new decoder while keyed; 0, a stop, goes through */
             break;
         }
+        const unsigned was = Pmr171ModeKey_Now();
         Pmr171Js8_SetCtl(m->u.js8_ctl.mode, m->u.js8_ctl.offset_ms);
+        Pmr171ModeKey_DecSide(was);
         P->ft8_on = true;
         struct oproto_msg a = { .type = OP_JS8_CTL };
         Pmr171Js8_Ctl(&a.u.js8_ctl.mode, &a.u.js8_ctl.offset_ms);

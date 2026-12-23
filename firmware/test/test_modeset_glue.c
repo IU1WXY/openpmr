@@ -597,6 +597,40 @@ int main(void)
             }
     }
 
+    /* started by a program or a settings row, as those sites do it (Now, the decoder, DecSide): the recommended side at
+     * once, nothing noted; the user's own last pick for the mode before it; keyed, left to the next band change */
+    {
+        static const uint8_t v[] = { 1, 2, 3, 7, 8 };
+        for (unsigned i = 0; i < sizeof v; i++)
+            for (int c = 0; c < 4; c++)
+            {   /* c 0: no pick; 1: LSB picked; 2: keyed; 3: the mode running already, on a side picked by hand */
+                reset(UM_RG_ITU2, 7074000u);
+                ts.dmod_mode = DEMOD_LSB;
+                const unsigned was = Pmr171ModeKey_Now();
+                CHECK(was == UK_MD_LSB);
+                pmr171_ft8_mode = v[i];
+                const unsigned m = uk_mode_of(UK_MD_LSB, v[i]);
+                if (c == 1) uk_sb_note(sb_mem, m, 1);
+                const uint8_t had = sb_mem[m];
+                if (c == 2) ts.txrx_mode = TRX_MODE_TX;
+                Pmr171ModeKey_DecSide(was);
+                ts.txrx_mode = TRX_MODE_RX;
+                CHECK(ts.dmod_mode == (c == 1 || c == 2 ? DEMOD_LSB : DEMOD_USB));
+                CHECK(Pmr171ModeKey_Now() == m && sb_mem[m] == had);
+                if (c == 3)
+                {
+                    ts.dmod_mode = DEMOD_LSB;
+                    Pmr171ModeKey_DecSide(Pmr171ModeKey_Now());
+                    CHECK(ts.dmod_mode == DEMOD_LSB && sb_mem[m] == 2u);
+                }
+                const uint8_t side = ts.dmod_mode;
+                const unsigned on = Pmr171ModeKey_Now();
+                pmr171_ft8_mode = 0;   /* stopped: voice, on the side it is on */
+                Pmr171ModeKey_DecSide(on);
+                CHECK(ts.dmod_mode == side && Pmr171ModeKey_Now() == (side == DEMOD_LSB ? UK_MD_LSB : UK_MD_USB));
+            }
+    }
+
     printf("test_modeset_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

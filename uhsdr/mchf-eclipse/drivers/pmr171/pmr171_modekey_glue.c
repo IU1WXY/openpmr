@@ -203,6 +203,18 @@ uint16_t Pmr171ModeKey_SideAt(unsigned h, uint16_t dm, uint32_t hz)
     return lsb ? DEMOD_LSB : DEMOD_USB;
 }
 
+/* the owner, 21 Dec 2026: "Set the side band automatically for the default or recommended side band for each band and mode" */
+void Pmr171ModeKey_DecSide(unsigned was)
+{
+    const unsigned h = Pmr171ModeKey_Now();
+    if (h == was || ts.tune || ts.txrx_mode != TRX_MODE_RX)
+        return;   /* no other mode, or keyed: the next band change sets it */
+    const uint16_t dm = Pmr171ModeKey_SideAt(h, ts.dmod_mode, df.tune_new);
+    if (dm != ts.dmod_mode)
+        UiDriver_SetDemodMode(dm);
+    last_dmod = ts.dmod_mode;
+}
+
 /* sideband-auto-2 (review-239, finding 3): UHSDR's LSB/USB auto-select (RadioManagement_SSB_AutoSideBand) on
  * uk_sb_rows' voice side at hz, not its own 10 MHz rule: USB on 60 m whatever the setting */
 uint32_t Pmr171ModeKey_SsbSide(uint32_t hz)
