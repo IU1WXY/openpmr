@@ -59,7 +59,7 @@ No phone or laptop needed. Built and tested on a computer, not yet tried on the 
 1. Turn the knob to a message on the JS8 screen and press it. The list of who it goes to opens on that station. The knob moves to CQ, HB, @ALLCALL, free text, any station heard, or a group such as @JS8NET.
 2. Press again to write. The number keys type words by T9, 0 is a space, and a number held is the digit itself. The knob picks another word on the same keys and ▶ takes it. ◀ deletes, and ◀ held clears the text. The dot key puts in the last callsign heard, and pressed again the one before.
 3. The bottom line counts the frames, the seconds on the air and the characters left.
-4. Press the knob to send. It goes out in the next slot. MENU or PTT stops it at once, and so does any other key except the ones that move through the list. <!-- TX -->
+4. Press the knob to send. It goes out in the next slot. MENU or PTT stops it at once, and so does any other key; only turning the knob doesn't. The press that stops it does nothing else: it opens no page, and PTT doesn't transmit until you let go and press it again. <!-- TX -->
 
 If T9 doesn't have a word it says "No word: MODE for letters". Press MODE and type that word in letters. T9 offers it from then on, until you edit an A-CALL text or turn the radio off.
 
