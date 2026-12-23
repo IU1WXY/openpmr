@@ -12,7 +12,9 @@ A change takes effect as you turn. It is saved about 10 s after the last change,
 
 A change is saved 10 seconds after you make it, while receiving. If you turn the radio off with its supply, as in a truck, wait 15 seconds after your last change.
 
-Once in many hundreds of changes the radio has to make room first. It waits until you have left the keys, the knob and the PTT alone for 30 seconds, or 10 minutes if you never do. Then it shows "Saving settings", and the keys and the screen stop for a few seconds. A PTT you press and hold in that time transmits right after it. A change made just before this can need up to a minute, so when a change matters, turn the radio off with the power key, which always saves first.
+Once in many hundreds of changes the radio has to make room for more. It does that as it starts: the start takes a second or two longer and shows "Tidying the settings: leave it on". If the supply is cut then, the next start finishes the job and no setting is lost.
+
+A radio left on for weeks may have to make room while in use. It waits until you have left the keys, the knob and the PTT alone for 30 seconds, and never does it during FT8, JS8, WSPR or another digital mode, a tune or a sweep. Then it shows "Saving settings", and the keys and the screen stop for a few seconds. A key or PTT you press in that time does nothing, even if you hold it: let go and press again. If 10 minutes pass without such a moment, it shows "Settings page full: turn the radio off and on" once. Turn it off with the power key, which saves your changes first.
 
 If the radio can't save, it tries again every minute and, after five tries, shows "Settings are not being saved" once. If the screen was dark, it shows it again at your next key. Turn it off with the power key, which saves too. If it then shows "Settings were not saved", the changes are lost: check your settings at the next start.
 
