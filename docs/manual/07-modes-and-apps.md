@@ -35,6 +35,8 @@ Gap: the sources don't say which of the "built" modes have been seen decoding a 
 
 <!-- source: README.md, docs/public/release-notes-test11.md, docs/coverage.md, docs/deferred-features.md, commits fbda15b0, 47f054c6, f8f2b266, 981b0a0a, pull requests #72, #130, #160, #164, #166, #170, #179, #181, #183, #187 -->
 
+A program on the computer can also key the radio by its sound alone, with VOX on and TX audio from USB. VOX did not work in earlier test builds. After the radio starts, or USB comes back, wait for 3 seconds of quiet before the first send: a send begun during that wait is not transmitted. [Chapter 5](05-transmitting.md) says what locks VOX and how to open it. Built, tested on a computer, not yet on a radio. <!-- TX -->
+
 ## Station aids
 
 Built, not yet seen on a radio: scanning, ATU control and the SWR sweep, GPS time and grid squares, satellite pass tracking with Doppler (the app sends the list), logging and ADIF, channel sets by region, and channel backup and restore (Settings › System). The encryption and frequency hopping features from the stock firmware are kept (Settings › Crypt and hopping, and the HFSS tile). Transmitting while hopping is refused. <!-- TX -->
