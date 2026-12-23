@@ -16,10 +16,18 @@ uint32_t usbq_room(const struct usbq *q)
     return (q->tail + USBQ_RING - q->head - 1u) % USBQ_RING;
 }
 
-void usbq_resumed(struct usbq *q, uint32_t now_ms)
+void usbq_resumed(struct usbq *q, uint32_t held_ms, uint32_t now_ms)
 {
+    q->held_ms = held_ms;
     q->resumed_ms = now_ms;
     q->resumed = true;
+}
+
+void usbq_new(struct usbq *q)
+{
+    q->new_head = q->head;
+    q->renew = true;
+    q->resumed = false;
 }
 
 bool usbq_resuming(const struct usbq *q, uint32_t now_ms)
@@ -31,7 +39,9 @@ int usbq_put(struct usbq *q, const struct usbq_io *io, const uint8_t *p, uint32_
 {
     if (n == 0)
         return 0;
-    const bool late = usbq_resuming(q, now_ms);
+    /* fix-376 L1: only the wait isn't counted: a frame idle for its limit before it, or over two waits, is old */
+    const bool late = usbq_resuming(q, now_ms)
+                   && (q->held_ms - q->put_ms) + (now_ms - q->resumed_ms) < USBQ_LATE_MS;
     q->resumed = false;
     /* While nothing of ours is queued the main loop doesn't touch the decoder or the KISS port,
      * so their idle state is safe to read here. The queue honours a HELLO's claim until DTR falls
@@ -39,6 +49,7 @@ int usbq_put(struct usbq *q, const struct usbq_io *io, const uint8_t *p, uint32_
     if (!q->open && !(claimed && !q->byed) && !io->wants(io->ctx, p, n, now_ms))
         return 0;
     q->open = true;
+    q->put_ms = now_ms;
     for (uint32_t i = 0; i < n; i++) {
         const uint32_t h = q->head, next = (h + 1u) % USBQ_RING;
         if (next == q->tail) {              /* full: our decoder's CRC drops its frame; KISS has none, */
@@ -92,6 +103,8 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
     io->unlock(pm);
     q->pass_head = head;                    /* bye-simple-3: the idle close judged on rx_ms closes here */
     for (;;) {
+        if (q->renew)                       /* fix-376: the rest is from before a new configuration */
+            break;
         if (take_mark(io, q->fell, q->tail))   /* usbq-fall: DTR fell here, after every byte drained so */
             io->fall(io->ctx);                 /* far: the CAT counts what it was handed as before the fall */
         if (q->tail == head || io->hold(io->ctx))
@@ -223,15 +236,26 @@ void usbq_hello(struct usbq *q, const struct usbq_io *io)
 void usbq_reset(struct usbq *q, const struct usbq_io *io)
 {
     const uint32_t pm = io->lock();
-    q->tail = q->head;
-    memset((void *)q->gap, 0, sizeof q->gap);
-    memset((void *)q->closed, 0, sizeof q->closed);
-    memset((void *)q->fell, 0, sizeof q->fell);
+    if (q->renew) {                         /* fix-376: only what came before the new configuration goes */
+        for (;; q->tail = (q->tail + 1u) % USBQ_RING) {
+            q->gap[q->tail >> 3] &= (uint8_t)~BIT(q->tail);
+            if (q->tail == q->new_head)
+                break;
+            q->closed[q->tail >> 3] &= (uint8_t)~BIT(q->tail);
+            q->fell[q->tail >> 3] &= (uint8_t)~BIT(q->tail);
+        }
+        q->renew = false;
+    } else {
+        q->tail = q->head;
+        memset((void *)q->gap, 0, sizeof q->gap);
+        memset((void *)q->closed, 0, sizeof q->closed);
+        memset((void *)q->fell, 0, sizeof q->fell);
+    }
     q->cat_last = false;
     q->cat_wait = false;
-    q->open = false;
-    q->byed = false;
-    q->cut = false;
+    q->open = q->tail != q->head;           /* what is left goes through the gate, as behind a BYE */
+    q->byed = q->open;
+    q->cut = q->open;
     q->to_cat = false;
     q->resumed = false;
     io->unlock(pm);

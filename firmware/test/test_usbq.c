@@ -31,6 +31,7 @@ static struct { uint32_t sysclock; uint8_t dmod_mode; } ts;
 #define Ft817Cat_InterfaceBufferAddData CatDriver_InterfaceBufferAddData
 #define PMR171_RX_SIZE 512u
 #define PMR171_USB_PKT 64u
+static uint32_t CDC_Rx_HeldSince(void) { return 0; }
 static int CDC_Rx_IsHeld(void) { return 0; }   /* the port's waits: test_usbrx_glue */
 static volatile uint8_t  rx_buf[PMR171_RX_SIZE];
 static volatile uint32_t rx_head, rx_tail;
@@ -163,7 +164,7 @@ static void Ft817Cat_HandleProtocol(void)
 static void ft_fill(int n)
 {
     for (int i = 0; i < n; i++)
-        (void)Ft817Cat_AddDataOn(0x00, (uint8_t)CAT_IF_RS232);
+        (void)Ft817Cat_AddDataOn(0x00, (uint8_t)CAT_IF_RS232, tick);
 }
 
 /* the USB interrupt's packet (Pmr171Cat_UsbReceive): 1 when the queue took it */
@@ -607,14 +608,14 @@ static void idle_gap(uint32_t t0, const char *at)
 static void drop_port(const char *at)
 {
     cat_head = cat_tail = 0;
-    (void)Ft817Cat_AddDataOn(0x01, (uint8_t)CAT_IF_RS232);
-    (void)Ft817Cat_AddDataOn(0x02, (uint8_t)CAT_IF_RS232);
+    (void)Ft817Cat_AddDataOn(0x01, (uint8_t)CAT_IF_RS232, tick);
+    (void)Ft817Cat_AddDataOn(0x02, (uint8_t)CAT_IF_RS232, tick);
     for (int i = 0; i < 5; i++)
-        (void)Ft817Cat_AddDataOn(ptt_off[i], (uint8_t)CAT_IF_USB);
+        (void)Ft817Cat_AddDataOn(ptt_off[i], (uint8_t)CAT_IF_USB, tick);
     Ft817Cat_DropPort((uint8_t)CAT_IF_USB);
     CHECK(cat_head - cat_tail == 7 && cat_buffer[6] == 0x88, "new: %s Low: a whole USB command behind 2 serial bytes stays (%d)", at, (int)(cat_head - cat_tail));
-    (void)Ft817Cat_AddDataOn(0x00, (uint8_t)CAT_IF_USB);
-    (void)Ft817Cat_AddDataOn(0x00, (uint8_t)CAT_IF_USB);
+    (void)Ft817Cat_AddDataOn(0x00, (uint8_t)CAT_IF_USB, tick);
+    (void)Ft817Cat_AddDataOn(0x00, (uint8_t)CAT_IF_USB, tick);
     Ft817Cat_DropPort((uint8_t)CAT_IF_USB);
     CHECK(cat_head - cat_tail == 7 && cat_buffer[0] == 0x01 && cat_buffer[6] == 0x88, "%s Low: its cut command's 2 bytes go, the rest stays", at);
     cat_head = cat_tail = 0;

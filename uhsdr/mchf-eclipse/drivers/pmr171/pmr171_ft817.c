@@ -37,6 +37,7 @@ void RadioManagement_Request_TxOnCat(void);
  * link of the last byte the driver took, the end of the command that keyed. A byte from
  * another link queued after that command doesn't move it, however late the driver's pass. */
 static uint8_t ft817_tag[CAT_BUFFER_SIZE];
+static uint32_t ft817_at[CAT_BUFFER_SIZE];   /* fix-376: and when it came to the radio (ms) */
 static uint8_t ft817_key_port;
 /* cat-unkey: bytes put in cat_buffer (every link), and that count up to the command that keyed,
  * so the glue can tell a key-up made before DTR fell from one made after */
@@ -47,19 +48,27 @@ static bool ft817_key_rts;           /* the key-up came with the virtual RTS PTT
  * the driver has taken every byte before it */
 static volatile uint32_t ft817_fall_n;
 static volatile bool ft817_fell;
+static volatile uint32_t ft817_new_n;        /* fix-376: ft817_put_n at the last new USB configuration */
+static volatile bool ft817_waited;           /* a wait since the last byte came is already not counted */
 /* bye-simple (review-264 R3a): free bytes in cat_buffer */
 uint32_t Ft817Cat_Room(void)
 {
     return CAT_BUFFER_SIZE - 1u - CatDriver_InterfaceBufferHasData();
 }
-/* usb-rx-flow, masked: the port takes packets again after a wait: a command cut by the wait isn't
- * old data yet, its rest is on its way */
-void Ft817Cat_UsbResumed(void)
+/* usb-rx-flow, masked: the port takes packets again after a wait: a command cut by the wait keeps
+ * its age, without the wait. fix-376 L2: once: its rest is the first to come, so a second wait counts. */
+void Ft817Cat_UsbResumed(uint32_t held_ms)
 {
-    if (CatDriver_InterfaceBufferHasData())
-        cat_driver.lastbufferadd_time = ts.sysclock;
+    if (ft817_waited || !CatDriver_InterfaceBufferHasData())
+        return;
+    ft817_waited = true;
+    cat_driver.lastbufferadd_time += (HAL_GetTick() - held_ms) / 10u;
 }
-int Ft817Cat_AddDataOn(uint8_t c, uint8_t port)
+uint32_t Ft817Cat_WaitNow(void)
+{
+    return !ft817_waited && CDC_Rx_IsHeld() ? (HAL_GetTick() - CDC_Rx_HeldSince()) / 10u : 0;
+}
+int Ft817Cat_AddDataOn(uint8_t c, uint8_t port, uint32_t at_ms)
 {
     /* the USB interrupt and the main loop (serial) both add: the tag and the byte go in as one,
      * and neither writer's cat_head is lost to the other */
@@ -71,9 +80,12 @@ int Ft817Cat_AddDataOn(uint8_t c, uint8_t port)
         return 0;
     }
     ft817_tag[cat_head] = port;
+    ft817_at[cat_head] = at_ms;
     const int r = Ft817Cat_InterfaceBufferAddData(c);
-    if (r)
+    if (r) {
         ft817_put_n++;
+        ft817_waited = false;
+    }
     __set_PRIMASK(primask);
     return r;
 }
@@ -93,6 +105,17 @@ void Ft817Cat_TxOnCat(void)
     } else if (port == ft817_key_port)
         ft817_key_at = at;           /* cat-unkey: the same link asks again, after its newer bytes */
     RadioManagement_Request_TxOnCat();
+}
+/* fix-376: the PTT on just taken (its last byte is the one before cat_tail) came too late to key */
+bool Ft817Cat_PttLate(void)
+{
+    const int32_t i = (cat_tail + CAT_BUFFER_SIZE - 1) % CAT_BUFFER_SIZE;
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    const uint32_t at = ft817_put_n - (uint32_t)((cat_head - cat_tail + CAT_BUFFER_SIZE) % CAT_BUFFER_SIZE);
+    const bool fell = ft817_fell && (int32_t)(ft817_fall_n - at) >= 0;
+    __set_PRIMASK(primask);
+    return Pmr171Cat_PttLate(ft817_tag[i], ft817_at[i], fell, cat_driver.cat_ptt_active) != 0;
 }
 uint8_t Ft817Cat_KeyPort(void)
 {
@@ -147,20 +170,25 @@ void Ft817Cat_DropPtt(void)
  * The main loop, as the driver that takes them. cat-unkey-2 (Aram's note 5 on #216): the dropped
  * bytes count as never put (ft817_put_n and the fall's count renumbered), so a kept command's
  * count, taken as ft817_put_n less the bytes behind it, stays on its side of the fall. */
-void Ft817Cat_DropPort(uint8_t port)
+static void ft817_drop(uint8_t port, bool old)
 {
     const uint32_t primask = __get_PRIMASK();
     __disable_irq();
     const int32_t used = (cat_head - cat_tail + CAT_BUFFER_SIZE) % CAT_BUFFER_SIZE;
-    int32_t mine = 0;
+    int32_t mine = 0, before = 0;
     for (int32_t k = 0; k < used; k++)
-        mine += ft817_tag[(cat_tail + k) % CAT_BUFFER_SIZE] == port;
-    const int32_t keep = mine - mine % 5;
+        if (ft817_tag[(cat_tail + k) % CAT_BUFFER_SIZE] == port) {
+            mine++;
+            before += (int32_t)(ft817_new_n - (ft817_put_n - (uint32_t)used + (uint32_t)k + 1u)) >= 0;
+        }
+    const int32_t from = old ? 0 : mine - mine % 5, to = old ? before : mine;   /* the link's bytes that go */
     int32_t w = cat_tail, seen = 0;
     uint32_t gone = 0, before_fall = 0;
     for (int32_t k = 0; k < used; k++) {
         const int32_t r = (cat_tail + k) % CAT_BUFFER_SIZE;
-        if (ft817_tag[r] == port && seen++ >= keep) {
+        const int32_t i = seen;
+        seen += ft817_tag[r] == port;
+        if (seen != i && i >= from && i < to) {
             const uint32_t n = ft817_put_n - (uint32_t)used + (uint32_t)k + 1u;   /* its count */
             gone++;
             before_fall += (int32_t)(ft817_fall_n - n) >= 0;
@@ -168,11 +196,23 @@ void Ft817Cat_DropPort(uint8_t port)
         }
         cat_buffer[w] = cat_buffer[r];
         ft817_tag[w] = ft817_tag[r];
+        ft817_at[w] = ft817_at[r];
         w = (w + 1) % CAT_BUFFER_SIZE;
     }
     cat_head = w;
     ft817_put_n -= gone;
     ft817_fall_n -= before_fall;
     __set_PRIMASK(primask);
+}
+void Ft817Cat_DropPort(uint8_t port)
+{
+    ft817_drop(port, false);
+}
+/* fix-376: a new USB configuration: noted by its interrupt; the main loop drops the USB bytes from
+ * before it, the other links' and the new ones stay */
+void Ft817Cat_NoteNew(void) { ft817_new_n = ft817_put_n; }
+void Ft817Cat_DropOld(uint8_t port)
+{
+    ft817_drop(port, true);
 }
 #endif

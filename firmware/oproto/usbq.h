@@ -45,8 +45,12 @@ struct usbq {
     /* usb-rx-flow: the port took no packets for want of room, then asked again at resumed_ms: the
      * first packet after is marked, so the wait inside a frame doesn't count as the frame's idle time */
     volatile uint8_t  late[USBQ_RING / 8u];
-    volatile uint32_t resumed_ms;
+    volatile uint32_t held_ms, resumed_ms;   /* the wait: from, to */
+    volatile uint32_t put_ms;                /* the last packet queued here: an open frame's last byte */
     volatile bool resumed;                   /* no packet since */
+    /* fix-376: a new USB configuration not yet seen by the main loop: what is before new_head goes unread */
+    volatile bool renew;
+    volatile uint32_t new_head;
     volatile bool open;                      /* ours queued or open: every packet comes here */
     volatile bool byed;                      /* a BYE decoded: the queue no longer honours rts.hello (still set) */
     bool cut;                                /* main loop: the next byte starts a packet (behind the BYE) */
@@ -81,8 +85,12 @@ void usbq_init(struct usbq *q);
 int  usbq_put(struct usbq *q, const struct usbq_io *io, const uint8_t *p, uint32_t n, bool claimed, uint32_t now_ms);
 /* Free bytes. The interrupt, or masked. */
 uint32_t usbq_room(const struct usbq *q);
-/* Main loop masked: packets are asked for again after a wait for room (usb-rx-flow). */
-void usbq_resumed(struct usbq *q, uint32_t now_ms);
+/* Main loop masked: packets are asked for again after a wait for room that began at held_ms (usb-rx-flow). */
+void usbq_resumed(struct usbq *q, uint32_t held_ms, uint32_t now_ms);
+/* USB interrupt, a new configuration (fix-376): the drain stops, and the next usbq_reset, which the
+ * main loop must call when renew is set, drops what was queued before this and keeps what came after,
+ * each packet judged as fresh. */
+void usbq_new(struct usbq *q);
 /* and the first of them can still be the open frame's rest */
 bool usbq_resuming(const struct usbq *q, uint32_t now_ms);
 /* Main loop: the queued bytes, as the cap allows. Each packet is judged and fed at its own

@@ -167,9 +167,13 @@ static void cat_buffer_reset()
  *
  * usb-rx-flow: once commands are taken, only a cut command's bytes (under 5) can be old data: whole
  * commands older than the timeout are there because the main loop was held (a settings save), and
- * dropping them lost a PTT off without a word. all: everything old, when command mode starts (what
- * a broken clone-in left is no command).
+ * dropping them lost a PTT off without a word. all: everything old, after a clone-out (a broken
+ * clone-in drops the image's rest itself: CLONEIN_DROP).
  */
+#ifdef PMR171_CAT
+uint32_t Ft817Cat_WaitNow(void);    // pmr171_ft817.c: the time (10 ms) the USB port has not been taking packets
+bool Ft817Cat_PttLate(void);        // pmr171_ft817.c: this PTT on came too late to key (fix-376)
+#endif
 static void cat_driver_sync_data(bool all)
 {
     uint32_t bufsz = CatDriver_InterfaceBufferHasData();
@@ -179,7 +183,11 @@ static void cat_driver_sync_data(bool all)
 
     if (bufsz && (all || bufsz < 5))
     {
-        if ( ts.sysclock - CAT_DRIVER_TIMEOUT > cat_driver.lastbufferadd_time)
+        uint32_t limit = CAT_DRIVER_TIMEOUT;
+#ifdef PMR171_CAT
+        limit += Ft817Cat_WaitNow();
+#endif
+        if ( ts.sysclock - limit > cat_driver.lastbufferadd_time)
         {
             // if we are here the first bufsz bytes are older than 200ms
             // if in the meantime new bytes arrive, no problem, we keep them
@@ -447,7 +455,8 @@ typedef enum {
     CLONEIN_BLOCK_RECV,
     CLONEIN_BLOCK_RECV_START,
     CLONEIN_FINAL_PROCESSING,
-    CLONEIN_DONE
+    CLONEIN_DONE,
+    CLONEIN_DROP    // failed: the rest of the image is still coming and is no command (fix-376)
 
 } ft817_clone_in_st;
 
@@ -912,6 +921,7 @@ static void CatDriver_HandleCloneOut()
         // go back to normal CAT MODE and prepare for next round
         ft817.cloneout_state = CLONEOUT_INIT;
         ft817.state = CAT_INIT;
+        cat_driver_sync_data(true);     // late acknowledgements are no command
         break;
     }
     }
@@ -926,11 +936,17 @@ static void CatDriver_HandleCloneIn()
     static uint8_t buf[256];
     static uint8_t blockWant = 0;
     static uint32_t last_sysclk;
+    static uint32_t imageLeft;      // the image's bytes not taken yet
 
     switch (ft817.clonein_state)
     {
     case CLONEIN_INIT:
     {
+        imageLeft = 0;
+        for (int i = 0; i < 11; i++)
+        {
+            imageLeft += (cloneblock_len[i].len + 2u) * cloneblock_len[i].count;
+        }
         blockIdx = 0;
         blockRpt = 0;
         blockNum = 0;
@@ -949,6 +965,7 @@ static void CatDriver_HandleCloneIn()
         // we can ask for the full amount since our buffer will be able to hold all of the packets contents
         if (CatDriver_InterfaceBufferGetData(buf,blockWant))
         {
+            imageLeft -= blockWant;
             // analyse block
             if (CatDriver_BlockRecv(blockNum,blockIdx,blockRpt,buf,blockWant))
             {
@@ -974,12 +991,31 @@ static void CatDriver_HandleCloneIn()
             }
             else
             {
-                ft817.clonein_state = CLONEIN_DONE;
+                ft817.clonein_state = CLONEIN_DROP;
+                last_sysclk = ts.sysclock;
             }
         }
         else if (last_sysclk <= ts.sysclock)
         {
             // timeout
+            ft817.clonein_state = CLONEIN_DROP;
+            last_sysclk = ts.sysclock;
+        }
+        break;
+    }
+    case CLONEIN_DROP:
+    {
+        // until nothing came for 0.3 s or the image's length has gone by; clone mode holds, so every
+        // USB byte still comes here. Emptied each pass, so the port takes packets between two passes
+        // and a held main loop isn't mistaken for a quiet port
+        uint8_t c;
+        while (imageLeft > 0 && cat_buffer_remove(&c))
+        {
+            imageLeft--;
+            last_sysclk = ts.sysclock;
+        }
+        if (imageLeft == 0 || ts.sysclock - last_sysclk >= CAT_DRIVER_TIMEOUT)
+        {
             ft817.clonein_state = CLONEIN_DONE;
         }
         break;
@@ -1029,6 +1065,18 @@ bool CatDriver_CloneInStart()
     return retval;
 }
 
+
+// The PTT on command (fix-376): one that waited too long is answered as any and doesn't key.
+static void CatDriver_PttOnCommand(void)
+{
+#ifdef PMR171_CAT
+    if (Ft817Cat_PttLate())
+    {
+        return;
+    }
+#endif
+    CatDriver_CatEnableTX(true);
+}
 
 static void CatDriver_HandleCommands()
 {
@@ -1219,7 +1267,7 @@ static void CatDriver_HandleCommands()
             resp[0] = cat_driver.cat_ptt_active?0xF0:0x00;
             /* 0xF0 if PTT was already on */
 
-            CatDriver_CatEnableTX(true);
+            CatDriver_PttOnCommand();
 
             bc = 1;
             break;
@@ -1387,7 +1435,6 @@ void CatDriver_HandleProtocol()
             ft817.cloneout_state = CLONEOUT_INIT;
             ft817.clonein_state = CLONEIN_INIT;
             ft817.state = CAT_CAT;
-            cat_driver_sync_data(true);
             /* fall through */  // this is for the compiler, the following comment is for Eclipse
             /* no break */
         case CAT_CAT:

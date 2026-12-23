@@ -189,19 +189,46 @@ USBD_CDC_ItfTypeDef USBD_Interface_fops_FS =
  * every pass (a level, not an event), so no order of the interrupt, a reset, a suspend and the
  * drain can lose the request. */
 static volatile uint8_t CDC_Rx_Held;
+static volatile uint32_t CDC_Rx_HeldMs, CDC_Rx_AskMs;   /* since when; the last time one was asked for */
+#define CDC_RX_AGAIN_MS 1000u
+
+/* fix-376 L3, L4: no packet is asked for at the endpoint, and none is on its way through the
+ * interrupt: a request made as the bus woke was lost (the suspend callback stops the PHY clock and
+ * nothing in our code starts it again: usbd_conf.c), or ST's core dropped a packet that came with
+ * the suspend and so never asked for the next. By the endpoint's own enable bit, so a request that
+ * stands is never made twice. */
+static int CDC_Rx_Idle(void)
+{
+    USB_OTG_GlobalTypeDef *const USBx = ((PCD_HandleTypeDef *)hUsbDeviceFS.pData)->Instance;
+    return (USBx_OUTEP(CDC_OUT_EP)->DOEPCTL & USB_OTG_DOEPCTL_EPENA) == 0
+        && (USBx_OUTEP(CDC_OUT_EP)->DOEPINT & USB_OTG_DOEPINT_XFRC) == 0
+        && (USBx->GINTSTS & USB_OTG_GINTSTS_RXFLVL) == 0;
+}
 
 /* The USB interrupt, or the main loop with it masked. By the endpoint, never through pClassData:
  * the composite device leaves that at whichever class the interrupt served last. */
 static void CDC_Rx_Next(void)
 {
+    const uint8_t was = CDC_Rx_Held;
     CDC_Rx_Held = Pmr171Cat_UsbRoom() ? 0 : 1;
     if (!CDC_Rx_Held)
+    {
+        CDC_Rx_AskMs = HAL_GetTick();
         USBD_LL_PrepareReceive(&hUsbDeviceFS, CDC_OUT_EP, UserRxBufferFS, CDC_DATA_FS_OUT_PACKET_SIZE);
+    }
+    else if (!was)
+        CDC_Rx_HeldMs = HAL_GetTick();
 }
 
 void CDC_Rx_Start(void)
 {
+    CDC_Rx_Held = 0;
     CDC_Rx_Next();
+}
+
+uint32_t CDC_Rx_HeldSince(void)
+{
+    return CDC_Rx_HeldMs;
 }
 
 int CDC_Rx_IsHeld(void)
@@ -211,16 +238,22 @@ int CDC_Rx_IsHeld(void)
 
 void CDC_Rx_Poll(void)
 {
-    if (!CDC_Rx_Held)
+    if (!CDC_Rx_Held && HAL_GetTick() - CDC_Rx_AskMs < CDC_RX_AGAIN_MS)
         return;
     const uint32_t primask = __get_PRIMASK();
     __disable_irq();
     /* suspended (the PHY clock is off) or reset: held on; a later pass, or Init, asks */
-    if (CDC_Rx_Held && hUsbDeviceFS.dev_state == USBD_STATE_CONFIGURED)
+    if (hUsbDeviceFS.dev_state == USBD_STATE_CONFIGURED)
     {
-        CDC_Rx_Next();
-        if (!CDC_Rx_Held)
-            Pmr171Cat_UsbResumed();
+        if (CDC_Rx_Held)
+        {
+            CDC_Rx_Next();
+            if (!CDC_Rx_Held)
+                Pmr171Cat_UsbResumed(CDC_Rx_HeldMs);
+        }
+        /* a lost request is made again, once a second at most */
+        else if (HAL_GetTick() - CDC_Rx_AskMs >= CDC_RX_AGAIN_MS && CDC_Rx_Idle())
+            CDC_Rx_Next();
     }
     __set_PRIMASK(primask);
 }
@@ -245,6 +278,7 @@ static int8_t CDC_Init_FS(void)
   CDC_Tx_Length = 0;
   CDC_Tx_LastLen = 0;
   CDC_Tx_PtrOut = CDC_Tx_PtrIn;
+  Pmr171Cat_UsbNew();   /* fix-376: before the first packet is asked for (CDC_Rx_Start, after this) */
 #endif
   return (USBD_OK);
   /* USER CODE END 3 */ 

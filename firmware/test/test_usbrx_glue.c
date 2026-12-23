@@ -45,6 +45,8 @@ static USBD_HandleTypeDef hUsbDeviceFS;
 static uint8_t *out_buf, *in_buf;
 static bool armed, in_flight, reads = true;
 static uint16_t in_len;
+static bool deaf;                           /* the endpoint's clock is off: what is written to it is lost */
+static int asks;
 static int doubles, bad_state;              /* asked for twice, or while suspended or not set up */
 static uint8_t rx_host[1u << 17];           /* what the computer read */
 static size_t rx_host_n;
@@ -53,10 +55,13 @@ static int USBD_LL_PrepareReceive(USBD_HandleTypeDef *d, uint8_t ep, uint8_t *b,
     (void)ep; (void)n;
     doubles += armed;
     bad_state += d->dev_state != USBD_STATE_CONFIGURED;
+    asks++;
+    if (deaf) return 0;
     out_buf = b;
     armed = true;
     return 0;
 }
+__attribute__((unused)) static int CDC_Rx_Idle(void) { return !armed; }   /* the endpoint's registers, usbd_cdc_if.c */
 static uint8_t *tx_p; static uint16_t tx_n;
 static void USBD_CDC_SetTxBuffer(USBD_HandleTypeDef *d, uint8_t *b, uint16_t n) { (void)d; tx_p = b; tx_n = n; }
 static void USBD_CDC_SetRxBuffer(USBD_HandleTypeDef *d, uint8_t *b) { (void)d; out_buf = b; }
@@ -67,49 +72,70 @@ __attribute__((unused)) static void USBD_CDC_ReceivePacket(USBD_HandleTypeDef *d
 typedef enum { CAT_DISCONNECTED = 0, CAT_CONNECTED } CatInterfaceState;
 static CatInterfaceState CatDriver_GetInterfaceState(void) { return hUsbDeviceFS.dev_state == USBD_STATE_CONFIGURED ? CAT_CONNECTED : CAT_DISCONNECTED; }
 static struct { uint32_t lastbufferadd_time; bool cat_ptt_active; } cat_driver;
-static struct { uint32_t sysclock; uint8_t dmod_mode; } ts;
+static struct { uint32_t sysclock; uint8_t dmod_mode, txrx_mode; } ts;
+#define TRX_MODE_TX 1
 #define DEMOD_CW 3
 enum { CAT_INIT, CAT_CAT, CAT_CLONEOUT, CAT_CLONEIN };
-enum { CLONEIN_INIT, CLONEIN_BLOCK_RECV, CLONEIN_BLOCK_RECV_START, CLONEIN_FINAL_PROCESSING, CLONEIN_DONE };
+enum { CLONEIN_INIT, CLONEIN_BLOCK_RECV, CLONEIN_BLOCK_RECV_START, CLONEIN_FINAL_PROCESSING, CLONEIN_DONE, CLONEIN_DROP };
 typedef struct { uint8_t len, count; } ft817_block_t;
 static struct { int state, clonein_state; } ft817;
-static int clone_ok, clone_blocks;
+static int clone_ok, clone_blocks, clone_bad;   /* clone_bad: the block refused, from 1; 0 none */
 static bool CatDriver_BlockRecv(uint16_t num, uint16_t idx, uint16_t rpt, uint8_t *b, size_t n)
 {
     (void)idx; (void)rpt;
     bool good = b[0] == (uint8_t)num;
     for (size_t i = 1; i < n; i++) good &= b[i] == (uint8_t)(num * 7u + i);
     clone_ok += good;
-    clone_blocks++;
-    return true;
+    return ++clone_blocks != clone_bad;
 }
 static void CatDriver_CloneSendAck(void) {}
 int CatDriver_InterfaceBufferAddData(uint8_t c);
 void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len);
 int Pmr171Cat_UsbRoom(void);
+void Pmr171Cat_UsbNew(void);
+static bool was_connected, cat_ptt_active;
+static int tx_offs, tx_ons, notes;
+static uint32_t off_ms;                     /* when the last PTT off was acted on */
+static void RadioManagement_Request_TxOff(void) { tx_offs++; off_ms = tick; }
+__attribute__((unused)) static void RadioManagement_Request_TxOffCmd(void) { RadioManagement_Request_TxOff(); }   /* #353's, once merged */
+static bool RadioManagement_IsTxDisabled(void) { return false; }
+static void Pmr171Ptt_Press(void) {}
+enum { TXR_PTT_LATE = 73 };
+__attribute__((unused)) static void Pmr171TxRefuse_Note(uint8_t why) { notes += why == TXR_PTT_LATE; }
+#ifdef USBRX_376                            /* the sources before fix-376 */
 void Pmr171Cat_UsbResumed(void);
+#define CatDriver_PttOnCommand() CatDriver_CatEnableTX(true)
+#else
+void Pmr171Cat_UsbResumed(uint32_t held_ms);
+int Pmr171Cat_PttLate(uint8_t port, uint32_t at_ms, int fell, int keyed);
+uint32_t Ft817Cat_WaitNow(void);
+bool Ft817Cat_PttLate(void);
+#endif
+void Ft817Cat_TxOnCat(void);
+#define RadioManagement_Request_TxOnCat Ft817Cat_TxOnCat
 #include "usbrx_defs.h"
 #include "usbrx_cdc.c"
 #include "usbrx_drv.c"
+#undef RadioManagement_Request_TxOnCat
 #define Ft817Cat_InterfaceBufferAddData CatDriver_InterfaceBufferAddData
 static volatile uint8_t ft817_port;
 static struct { uint8_t dev_state; } pmr171_ft817_link;
 static struct cat_ctx ctx;
-static bool was_connected, cat_ptt_active;
-static int tx_offs, tx_ons;
-static uint32_t off_ms;                     /* when the last PTT off was acted on */
-static void RadioManagement_Request_TxOff(void) { tx_offs++; off_ms = tick; }
 static void RadioManagement_Request_TxOnCat(void) { tx_ons++; }
 static bool CatDriver_PTTKeyPressed(void) { return false; }
 static bool Ft817Cat_CatPttActive(void) { return cat_driver.cat_ptt_active; }
-static void glue_set_ptt(bool on) { cat_ptt_active = on; if (!on) RadioManagement_Request_TxOff(); }
 static void Ft817Cat_HandleProtocol(void);
 static int Pmr171Uart_Send(const uint8_t *b, uint32_t n) { (void)b; (void)n; return 1; }
 static int Pmr171Bt_Send(const uint8_t *b, uint32_t n) { (void)b; (void)n; return 1; }
 int Pmr171Oproto_UsbQueued(void);
 int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len);
 uint32_t Pmr171Oproto_UsbRoom(void);
+#ifdef USBRX_376
 void Pmr171Oproto_UsbResumed(void);
+#else
+void Pmr171Oproto_UsbResumed(uint32_t held_ms);
+#endif
+void Pmr171Oproto_UsbNew(void);
 void Pmr171Oproto_UsbLines(uint16_t wValue);
 static void Pmr171Oproto_Poll(int connected);
 static void Pmr171Oproto_PassStart(void);
@@ -123,6 +149,9 @@ static void Pmr171Lights_Poll(void) {}
 static void Pmr171Nor_Poll(void) {}
 static void Pmr171Crypt_Tick(void) {}
 static int serial_n;                        /* FT-817 commands the serial port brings each pass */
+static bool serial_on;                      /* and a PTT on, once */
+static int config_mid;                      /* a new configuration inside the pass: 1 before the FT-817 driver, 2 at a link message */
+static void config(void);
 static void rs232_poll(void);
 static void cat_link_gone(enum cat_iface i);
 static void cat_dtr_gone(bool ft817);
@@ -177,7 +206,8 @@ static int CDC_Rx_IsHeld(void) { return 0; }
 /* ---- the readers' far side: what each took, in order */
 static uint8_t ft[1u << 15];
 static size_t ft_n, ft_usb;                 /* ft_usb: USB's bytes in what the driver took */
-static int stock_n, stock_bad, link_n, link_bad, reply_len;
+static int stock_n, stock_bad, link_n, link_bad, reply_len, link_ons, link_drops;
+static uint32_t drop_ms;                    /* when the link's keep-alive ended its PTT */
 static uint8_t link_seq;
 static void stock_frame(const cat_frame_t *f)
 {
@@ -198,6 +228,7 @@ void cat_rx(struct cat_ctx *c, enum cat_iface iface, const uint8_t *data, size_t
 {
     cat_frame_t f;
     const uint32_t now = tick;
+    c->active = iface;
     irq_point();
     for (size_t k = 0; k < len; k++)
         for (bool got = cat_parser_feed_at(&c->parser[iface], data[k], now, &f); got; got = cat_parser_next(&c->parser[iface], &f))
@@ -216,7 +247,10 @@ static void Ft817Cat_HandleProtocol(void)
     ft817.state = CAT_CAT;
     cat_driver_sync_data();
 #else
-    if (ft817.state == CAT_INIT) { ft817.state = CAT_CAT; cat_driver_sync_data(true); }
+#ifdef USBRX_376
+    if (ft817.state == CAT_INIT) cat_driver_sync_data(true);
+#endif
+    ft817.state = CAT_CAT;
     cat_driver_sync_data(false);
 #endif
     for (;;) {
@@ -224,15 +258,23 @@ static void Ft817Cat_HandleProtocol(void)
         if (!CatDriver_InterfaceBufferGetData(cmd, 5)) break;
         for (int k = 0; k < 5; k++) ft_usb += ft817_tag[(at + k) % CAT_BUFFER_SIZE] == CAT_IF_USB;
         irq_point();
+        if (cmd[4] == 0x08) { CatDriver_PttOnCommand(); continue; }
         if (ft817_tag[(cat_tail + CAT_BUFFER_SIZE - 1) % CAT_BUFFER_SIZE] != CAT_IF_USB) continue;
-        if (cmd[4] == 0x08) { Ft817Cat_TxOnCat(); cat_driver.cat_ptt_active = true; }
-        else if (cmd[4] == 0x88) { cat_driver.cat_ptt_active = false; RadioManagement_Request_TxOff(); }
+        if (cmd[4] == 0x88) CatDriver_CatEnableTX(false);
         else if (ft_n + 5 <= sizeof ft) { memcpy(ft + ft_n, cmd, 5); ft_n += 5; }
     }
 }
 static void rs232_poll(void)
 {
-    for (int i = 0; i < serial_n * 5; i++) (void)ft817_put(CAT_IF_RS232, 0);
+#ifdef USBRX_376
+#define SERIAL_AT
+#else
+#define SERIAL_AT , pass_was_ms
+#endif
+    for (int i = 0; i < serial_n * 5; i++) (void)ft817_put(CAT_IF_RS232, 0 SERIAL_AT);
+    for (int i = 0; serial_on && i < 5; i++) (void)ft817_put(CAT_IF_RS232, i == 4 ? 0x08 : 0 SERIAL_AT);
+    serial_on = false;
+    if (config_mid == 1) { config_mid = 0; config(); }
 }
 static void on_msg(void *c, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
 {
@@ -240,16 +282,18 @@ static void on_msg(void *c, struct oproto_link *l, uint8_t seq, const struct opr
     work++;
     if (m->type == OP_HELLO) { rts.hello = true; usbq_hello(&opq, &opq_io); }
     else if (m->type == OP_BYE) usbq_bye(&opq, &opq_io);
-    else if (m->type == OP_PTT) { if (!m->u.ptt.on) RadioManagement_Request_TxOff(); }
+    else if (m->type == OP_PTT) { if (!m->u.ptt.on) RadioManagement_Request_TxOff(); else { link_ons++; oproto_link_ptt_result(l, seq, true, 0, 0, HAL_GetTick()); } }
     else { link_bad += seq != link_seq; link_seq = (uint8_t)(seq + 1); link_n++; }
+    if (config_mid == 2) { config_mid = 0; config(); }
     irq_point();
 }
 static void send_stub(void *c, const uint8_t *f, size_t n) { (void)c; (void)f; (void)n; }
-static const struct oproto_handlers H = { send_stub, on_msg, NULL, NULL };
+static void on_drop(void *c, struct oproto_link *l, uint8_t reason) { (void)c; (void)l; (void)reason; link_drops++; drop_ms = tick; }
+static const struct oproto_handlers H = { send_stub, on_msg, on_drop, NULL };
 static void Pmr171Oproto_PassStart(void) { work = 0; }
 static void Pmr171Oproto_Poll(int connected)
 {
-    if (connected) { usb_pass(HAL_GetTick()); return; }
+    if (connected) { usb_pass(HAL_GetTick()); oproto_link_tick(&ports[0].link, tick); return; }
     if (was_connected || opq.open) { usbq_reset(&opq, &opq_io); rtsrule_close(&rts); op_dtr = false; }
 }
 
@@ -264,6 +308,8 @@ static void host_out(int most)
     while (most-- > 0 && budget > 0 && armed && src_at < src_n && hUsbDeviceFS.dev_state == USBD_STATE_CONFIGURED) {
         uint32_t n = src_n - src_at < (size_t)pkt ? (uint32_t)(src_n - src_at) : (uint32_t)pkt;
         if (pkt == 0) { n = 1u + (uint32_t)rand() % 64u; if (n > src_n - src_at) n = (uint32_t)(src_n - src_at); }
+        /* a stock frame's first two bytes come together: the interrupt sorts a packet by them, as the stock does */
+        if (pkt == 0 && n == 1 && src_n - src_at > 1 && src[src_at] == 0xA5 && src[src_at + 1] == 0xA5) n = 2;
         memcpy(out_buf, src + src_at, n);
         src_at += n;
         budget--;
@@ -302,16 +348,16 @@ static void ms(void)                        /* 1 ms of interrupts */
     in_irq = false;
 }
 static void wait_ms(int n) { while (n-- > 0) ms(); }
-static int pass_ms = 6, hold_pct, hold_max;
+static int pass_len = 6, hold_pct, hold_max;
 static void pass(void)                      /* the main loop's: the service at its start and at two more points */
 {
     CatDriver_HandleProtocol();
     if (hold_pct && rand() % 100 < hold_pct) wait_ms(rand() % hold_max);
-    wait_ms(pass_ms / 3);
+    wait_ms(pass_len / 3);
     cat_usb_service();
-    wait_ms(pass_ms / 3);
+    wait_ms(pass_len / 3);
     cat_usb_service();
-    wait_ms(pass_ms - 2 * (pass_ms / 3));
+    wait_ms(pass_len - 2 * (pass_len / 3));
 }
 static void config(void)                    /* SET_CONFIGURATION: the class's Init, in the interrupt */
 {
@@ -333,14 +379,15 @@ static void fresh(void)
     ft817.state = CAT_CAT; ft817_port = CAT_IF_USB;
     src_n = src_at = ft_n = ft_usb = rx_host_n = 0;
     stock_n = stock_bad = link_n = link_bad = kiss_n = kiss_bad = closes = tx_ons = tx_offs = reply_len = serial_n = hold_pct = 0;
-    link_seq = 0; reads = true; pkt = 64; pass_ms = 6;
+    link_seq = 0; reads = true; pkt = 64; pass_len = 6;
     op_lines = ports[0].ctl.lines = 0;
     config();
     lines(3);
     ports[0].ctl.lines = op_lines;
     usbq_reset(&opq, &opq_io);
     for (int i = 0; i < 3; i++) pass();
-    doubles = bad_state = 0;
+    doubles = bad_state = notes = tx_ons = tx_offs = link_ons = link_drops = clone_bad = 0;
+    deaf = serial_on = false;
 }
 static bool run_out(int most)               /* passes until all is taken, and then a few */
 {
@@ -431,9 +478,12 @@ static void bursts(void)
             }
 }
 /* any packet sizes, any holds anywhere in a pass: a frame cut by a wait is still whole */
+#ifndef FUZZ_N
+#define FUZZ_N 240
+#endif
 static void fuzz(void)
 {
-    for (int i = 0; i < 240; i++) {
+    for (int i = 0; i < FUZZ_N; i++) {
         const int r = i % READERS;
         srand((unsigned)i);
         fresh();
@@ -611,6 +661,347 @@ static void cut_command(void)
     CHECK(run_out(1000) && all_there(FT817), "a command cut by the wait: %d of %d", got(FT817), want);
 }
 
+/* ---- fix-376 (review-376): what comes late, and what is from before */
+static void passes(int n) { while (n-- > 0) pass(); }
+static void put_ptt_on(int r)
+{
+    static const uint8_t on5[5] = { 0, 0, 0, 0, 0x08 }, tx0[1] = { 0 };
+    uint8_t b[OPROTO_FRAME_MAX];
+    struct oproto_msg m = { .type = OP_PTT };
+    m.u.ptt.on = true;
+    if (r == STOCK) put(b, cat_frame_build(b, 0x07, tx0, 1));
+    if (r == FT817) put(on5, 5);
+    if (r == LINK)  put(b, oproto_frame_msg(&m, 0, b, sizeof b));
+}
+static bool keyed_now(int r) { return r == STOCK ? cat_ptt_active : cat_driver.cat_ptt_active; }
+
+/* M1: a PTT on over 1 s old, from its arrival in the radio, doesn't key and says why; PTT off does all it did */
+static void late_on(void)
+{
+    static const int hold[] = { 0, 250, 900, 1100, 3000, 70000 };
+    for (int r = STOCK; r <= FT817; r++) {
+        for (int h = 0; h < 6; h++) {
+            const bool late = hold[h] > 1000;
+            fresh();
+            put_ptt_on(r);
+            wait_ms(hold[h]);
+            passes(3);
+            CHECK(tx_ons == !late && keyed_now(r) == !late && notes == late, "PTT on, %s, held %d ms: on %d, noted %d", name[r], hold[h], tx_ons, notes);
+            put_ptt_off(r);
+            wait_ms(hold[h]);
+            passes(3);
+            CHECK(tx_offs == 1 && !keyed_now(r), "PTT off, %s, held %d ms: %d", name[r], hold[h], tx_offs);
+        }
+        fresh();                            /* a PTT off right behind a late PTT on */
+        put_ptt_on(r); put_ptt_off(r);
+        wait_ms(3000);
+        passes(3);
+        CHECK(tx_ons == 0 && tx_offs == 1, "late PTT on and off, %s: on %d, off %d", name[r], tx_ons, tx_offs);
+        fresh();                            /* keyed already: a late repeat changes nothing and is no refusal */
+        put_ptt_on(r);
+        passes(3);
+        put_ptt_on(r);
+        wait_ms(2000);
+        passes(3);
+        CHECK(keyed_now(r) && notes == 0 && tx_offs == 0, "keyed, a late PTT on more, %s: noted %d, off %d", name[r], notes, tx_offs);
+        fresh();                            /* late, with a fresh command right behind it */
+        put_ptt_on(r);
+        wait_ms(1200);
+        fill(r, 1);
+        wait_ms(1);
+        passes(3);
+        CHECK(tx_ons == 0 && notes == 1 && got(r) == 1, "a late PTT on before a fresh command, %s: on %d, noted %d", name[r], tx_ons, notes);
+        fresh();                            /* the wait in the computer isn't counted: new bytes in the radio */
+        fill(r, 20000);
+        put_ptt_on(r);
+        (void)run_out(20000);
+        CHECK(tx_ons == 1 && all_there(r), "PTT on behind 20000 bytes, %s: %d", name[r], tx_ons);
+        fresh();                            /* behind a BYE: the arrival goes with the packet to the CAT */
+        uint8_t b[OPROTO_FRAME_MAX];
+        const struct oproto_msg m = { .type = OP_BYE };
+        hello();
+        put(b, oproto_frame_msg(&m, 0, b, sizeof b));
+        while (src_at < src_n) wait_ms(1);
+        put_ptt_on(r);
+        wait_ms(1500);
+        passes(3);
+        CHECK(tx_ons == 0 && notes == 1, "a late PTT on behind a BYE, %s: on %d, noted %d", name[r], tx_ons, notes);
+    }
+    for (int late = 0; late < 2; late++) {  /* the serial port: counted from the last time it was read */
+        fresh();
+        wait_ms(late ? 2000 : 100);
+        serial_on = true;
+        passes(3);
+        CHECK(tx_ons == !late && notes == late, "serial PTT on after a hold, late %d: on %d, noted %d", late, tx_ons, notes);
+    }
+    static const int lhold[] = { 0, 900, 3000 };
+    for (int h = 0; h < 3; h++) {           /* the link: keyed late, its keep-alive ends it within 1 s */
+        fresh();
+        hello();
+        passes(3);
+        ports[0].link.access = OPA_CONTROL;
+        put_ptt_on(LINK);
+        wait_ms(lhold[h]);
+        pass();
+        const uint32_t on = tick;
+        passes(300);
+        CHECK(link_ons == 1 && link_drops == 1 && !ports[0].link.ka.keyed && drop_ms - on <= 1020, "link PTT on held %d ms: on %d, ended %d, after %u ms", lhold[h], link_ons, link_drops, drop_ms - on);
+    }
+}
+
+/* M1: the port closed with a PTT on still waiting: it never keys, in CW too; the next program's does */
+static void closed(void)
+{
+    for (int r = STOCK; r <= FT817; r++)
+        for (int cw = 0; cw < 2; cw++)
+            for (int next = 0; next < 2; next++) {
+                fresh();
+                ts.dmod_mode = cw ? DEMOD_CW : 0;
+                put_ptt_on(r);
+                wait_ms(next ? 20 : 1);     /* 1: it came in the same ms as the close */
+                lines(0);
+                wait_ms(300);
+                if (next) { lines(3); wait_ms(5); put_ptt_on(r); wait_ms(100); }
+                passes(50);
+                CHECK(tx_ons == next && keyed_now(r) == next, "PTT on, closed, %s, CW %d, next program's %d: on %d", name[r], cw, next, tx_ons);
+                fresh();                    /* the same, queued behind a BYE */
+                uint8_t b[OPROTO_FRAME_MAX];
+                const struct oproto_msg m = { .type = OP_BYE };
+                ts.dmod_mode = cw ? DEMOD_CW : 0;
+                hello();
+                put(b, oproto_frame_msg(&m, 0, b, sizeof b));
+                while (src_at < src_n) wait_ms(1);
+                put_ptt_on(r);
+                wait_ms(20);
+                lines(0);
+                wait_ms(300);
+                passes(50);
+                CHECK(tx_ons == 0, "PTT on behind a BYE, closed, %s, CW %d: on %d", name[r], cw, tx_ons);
+                ts.dmod_mode = 0;
+            }
+}
+
+/* the same, more behind it than the driver's buffer takes in one pass: the close is not yet told to the
+ * CAT as the PTT on is acted on */
+static void closed_behind(void)
+{
+    uint8_t b[OPROTO_FRAME_MAX];
+    const struct oproto_msg m = { .type = OP_BYE };
+    fresh();
+    ts.dmod_mode = DEMOD_CW;
+    hello();
+    put(b, oproto_frame_msg(&m, 0, b, sizeof b));
+    while (src_at < src_n) wait_ms(1);
+    fill(FT817, 200); put_ptt_on(FT817); fill(FT817, 900);
+    wait_ms(100);
+    lines(0);
+    wait_ms(100);
+    passes(50);
+    CHECK(tx_ons == 0, "PTT on in the middle of 1,100 bytes behind a BYE, closed: on %d", tx_ons);
+    ts.dmod_mode = 0;
+}
+/* a new configuration in the middle of the main loop's pass, a PTT on from before it next in line */
+static void replug_mid(void)
+{
+    fresh();
+    put_ptt_on(FT817);
+    wait_ms(5);
+    config_mid = 1;
+    passes(3);
+    CHECK(config_mid == 0 && tx_ons == 0, "FT-817 PTT on, a new configuration within the pass: on %d", tx_ons);
+    fresh();
+    const struct oproto_msg m = { .type = OP_STATE_GET };
+    uint8_t b[OPROTO_FRAME_MAX];
+    hello();
+    passes(3);
+    ports[0].link.access = OPA_CONTROL;
+    put(b, oproto_frame_msg(&m, 0, b, sizeof b));
+    put_ptt_on(LINK);
+    wait_ms(5);
+    config_mid = 2;
+    passes(3);
+    CHECK(config_mid == 0 && link_ons == 0, "link PTT on, a new configuration within the pass: on %d", link_ons);
+}
+
+/* M1: plugged in again, or a bus reset, the main loop held right through it or not: nothing from before
+ * is acted on, half a frame or command included, and all that comes after is */
+static void unplug(bool seen, int off)
+{
+    hUsbDeviceFS.dev_state = 1; armed = false;
+    if (seen) pass();
+    wait_ms(off);
+    config();
+    wait_ms(20);
+    lines(3);
+    src_n = src_at;                         /* what the computer still had went with the port */
+}
+static void replug(void)
+{
+    for (int seen = 0; seen < 2; seen++)
+        for (int r = 0; r < READERS; r++) {
+            if (r != KISS) {
+                for (int next = 0; next < 2; next++) {
+                    fresh();
+                    if (r == LINK) { hello(); passes(3); ports[0].link.access = OPA_CONTROL; }
+                    put_ptt_on(r);
+                    wait_ms(20);
+                    unplug(seen, 300);
+                    if (r == LINK) { if (next) hello(); }
+                    else if (next) put_ptt_on(r);
+                    wait_ms(100);
+                    passes(50);
+                    if (r == LINK) CHECK(link_ons == 0 && rts.hello == next, "link PTT on, plugged in again, seen %d: on %d, HELLO after it %d", seen, link_ons, rts.hello);
+                    else CHECK(tx_ons == next && keyed_now(r) == next, "PTT on, plugged in again, %s, seen %d, a new one %d: on %d", name[r], seen, next, tx_ons);
+                }
+                if (r != LINK) {            /* keyed before, unplugged and in again inside one hold: it ends */
+                    fresh();
+                    put_ptt_on(r);
+                    passes(3);
+                    unplug(seen, 300);
+                    passes(3);
+                    CHECK(tx_ons == 1 && tx_offs >= 1 && !keyed_now(r), "keyed, plugged in again, %s, seen %d: off %d", name[r], seen, tx_offs);
+                }
+            }
+            for (int cut = 1; cut < 9; cut++) {
+                fresh();
+                if (r == LINK) { hello(); passes(3); }
+                const size_t at = src_n;
+                fill(r, 1);                 /* one, cut short; then the rest never comes */
+                src_n = at + (size_t)(r == FT817 ? 1 + cut % 4 : cut);
+                want = 0;
+                if (cut % 2) passes(2); else wait_ms(10);
+                unplug(seen, 100);
+                link_seq = 0; stock_n = link_n = kiss_n = kiss_bad = link_bad = stock_bad = 0; ft_n = 0;
+                const int stray = r == LINK ? 0 : r;
+                (void)stray;
+                fill(r, 1500);
+                CHECK(run_out(2000) && all_there(r), "%s, %d bytes of one, plugged in again, seen %d: %d of %d after it", name[r], cut, seen, got(r), want);
+            }
+        }
+    fresh();                                /* the serial port's bytes in the same buffer stay */
+    put_ptt_on(FT817);
+    wait_ms(10);
+    serial_on = true;
+    rs232_poll();
+    hUsbDeviceFS.dev_state = 1; armed = false;
+    wait_ms(50);
+    config();
+    passes(3);
+    CHECK(tx_ons == 1 && ft817_key_port == CAT_IF_RS232, "the serial port's PTT on, USB plugged in again: %d", tx_ons);
+}
+
+/* M2: a clone image whose first or fifth block is refused, sent without waiting: nothing of it is a
+ * command; what comes after it is */
+static void clone_stream(void)
+{
+    size_t image = 0;
+    for (int i = 0; i < 11; i++) image += (cloneblock_len[i].len + 2u) * cloneblock_len[i].count;
+    for (int s = 0; s < 60; s++) {
+        srand((unsigned)s);
+        fresh();
+        ft817.state = CAT_CLONEIN; ft817.clonein_state = CLONEIN_INIT;
+        clone_blocks = 0; clone_bad = s % 3 == 2 ? 5 : 1;
+        if (s % 2) { hold_pct = 5; hold_max = 1500; }
+        const bool whole = s % 4 < 2;       /* else it breaks off, and the port is quiet for 0.3 s */
+        const size_t n = whole ? image : 300u + (size_t)(rand() % 5000);
+        for (size_t i = 0; i < n; i++) { const uint8_t c = (uint8_t)(rand() >> 7); put(&c, 1); }
+        if (whole) put_ptt_off(FT817);
+        (void)run_out(4000);
+        if (!whole) {
+            hold_pct = 0;
+            passes(60);
+            CHECK(tx_offs == 0, "clone %d: a PTT off out of the image", s);
+            put_ptt_off(FT817);
+            passes(5);
+        }
+        CHECK(tx_ons == 0 && notes == 0 && ft_n == 0 && stock_n == 0 && link_n == 0 && kiss_n == 0, "clone %d: %d keyed, %zu bytes of commands", s, tx_ons + notes, ft_n);
+        CHECK(tx_offs == 1 && ft817.state == CAT_CAT, "clone %d, whole %d: the PTT off after it: %d", s, whole, tx_offs);
+    }
+}
+
+/* L1, L2: a frame or command cut for good over its limit ago; bursts fill the rings, so the port waits
+ * again and again: its time goes on, and it is never joined to what comes next */
+static void cut_long_ago(void)
+{
+    uint8_t b[OPROTO_FRAME_MAX], d[256];
+    for (int kiss = 0; kiss < 2; kiss++) {
+        fresh();
+        for (int i = 0; i < 250; i++) d[i] = (uint8_t)i;
+        if (kiss) put(b, kiss_encode(0, KISS_DATA, d, 250, b, sizeof b) / 2);
+        else { hello(); src_n /= 2; }
+        passes(200);
+        pkt = 5;
+        for (int i = 0; i < 90; i++) { bcd(b, i); b[2] = 0x11; b[3] = 0x22; b[4] = 0x01; put(b, 5); }
+        wait_ms(1000);
+#ifndef USBRX_OLD
+        CHECK(CDC_Rx_IsHeld(), "cut long ago: the port waits");
+#endif
+        pkt = 64;
+        if (kiss) put(b, kiss_encode(0, KISS_DATA, d, 250, b, sizeof b));
+        else hello();
+        (void)run_out(200);
+        if (kiss) CHECK(kiss_n == 1 && kiss_bad == 0, "a KISS frame cut 1.2 s ago, a burst, a whole one: %d, %d wrong", kiss_n, kiss_bad);
+        else      CHECK(rts.hello, "a HELLO cut 1.2 s ago, a burst, a whole one: lost");
+    }
+    for (int held = 0; held < 2; held++) {
+        static const uint8_t two[2] = { 0x14, 0x07 };
+        fresh();
+        put(two, 2);
+        passes(3);
+        const uint32_t t0 = tick;
+        int gone = -1;
+        while (tick - t0 < 3000) {
+            src_n = src_at = 0;
+            fill(STOCK, 3000);
+            if (held) wait_ms(200);
+            while (src_at < src_n) pass();
+            if (gone < 0 && CatDriver_InterfaceBufferHasData() == 0) gone = (int)(tick - t0);
+        }
+        /* its 0.3 s and one wait, a burst's length at most more */
+        CHECK(gone >= 0 && gone <= 800, "2 stray FT-817 bytes under bursts, held %d: gone after %d ms", held, gone);
+        src_n = src_at = 0;
+        pkt = 5;
+        put_ptt_off(FT817);
+        passes(3);
+        CHECK(tx_offs == 1, "2 stray FT-817 bytes, bursts, a PTT off: %d", tx_offs);
+    }
+}
+
+/* L3, L4: the bus sleeps and wakes. The endpoint doesn't hear the first request after it (its clock still
+ * off), or a packet was dropped as the bus went to sleep: the port asks again; and never twice in a second
+ * or while a request stands */
+static void wakes(void)
+{
+#ifndef USBRX_OLD
+    static const int off_ms_[] = { 0, 300, 2500 };
+    for (int r = 0; r < READERS; r++)
+        for (int k = 0; k < 3; k++)
+            for (int busy = 0; busy < 2; busy++) {
+                fresh();
+                if (busy) { fill(r, 6000); wait_ms(100); }
+                else passes(5);
+                hUsbDeviceFS.dev_state = USBD_STATE_SUSPENDED;
+                if (!busy) armed = false;   /* L4: a packet dropped in the interrupt that took the suspend */
+                passes(100);
+                deaf = off_ms_[k] != 0;
+                asks = 0;
+                hUsbDeviceFS.dev_state = USBD_STATE_CONFIGURED;
+                for (const uint32_t t0 = tick; tick - t0 < (uint32_t)off_ms_[k]; ) pass();
+                CHECK(asks <= off_ms_[k] / 1000 + 1, "%s: %d requests in %d ms", name[r], asks, off_ms_[k]);
+                deaf = false;
+                passes(200);
+                if (!busy) fill(r, 6000);
+                CHECK(run_out(4000) && src_at == src_n, "%s, woken, busy %d, deaf %d ms: %zu of %zu taken", name[r], busy, off_ms_[k], src_at, src_n);
+                if (!busy) CHECK(all_there(r), "%s, woken: %d of %d", name[r], got(r), want);
+                CHECK(!doubles && !bad_state, "%s, woken: asked twice %d, not set up %d", name[r], doubles, bad_state);
+            }
+    fresh();
+    asks = 0;
+    passes(2000);
+    CHECK(asks == 0, "nothing sent for 12 s: %d requests", asks);
+#endif
+}
+
 int main(void)
 {
     cut_command();
@@ -631,6 +1022,14 @@ int main(void)
     answers();
     serial();
     behind_bye();
+    late_on();
+    closed();
+    closed_behind();
+    replug();
+    replug_mid();
+    clone_stream();
+    cut_long_ago();
+    wakes();
     CHECK(broken == 0, "a packet's room taken after it was asked for: %d times", broken);
     printf("usbrx: %d checks, %d failed\n", checks, fails);
     return fails != 0;

@@ -14,6 +14,10 @@ int main(void)
     uint8_t seen[256] = { 0 };
     for (int r = TXR_NONE + 1; r < TXR_COUNT; r++) {
         const char *t = txr_text((txr_reason_t)r);
+        if (r > TXR_PA_DUTY && !t[0]) {   /* a gap, a code another branch holds */
+            CHECK(txr_wire((txr_reason_t)r) == 0);
+            continue;
+        }
         CHECK(t[0] != 0);
         CHECK(strlen(t) <= TXR_TEXT_MAX);
         CHECK(!strncmp(t, "TX off: ", 8) || !strcmp(t, "TX lock is on"));
@@ -93,6 +97,8 @@ int main(void)
     CHECK(txr_wire(TXR_CHAN_TX_OFF) == 64 && !strcmp(txr_text(TXR_CHAN_TX_OFF), "TX off: set off for channel") && txr_screen(TXR_CHAN_TX_OFF));
     CHECK(txr_wire(TXR_TUNER_WAIT) == 62 && !strcmp(txr_text(TXR_TUNER_WAIT), "TX off: tuner relays busy") && txr_screen(TXR_TUNER_WAIT));
     CHECK(txr_wire(TXR_PATH_MISMATCH) == 61 && !strcmp(txr_text(TXR_PATH_MISMATCH), "TX off: band filter not set"));
+    CHECK(txr_wire(TXR_PTT_LATE) == 73 && !strcmp(txr_text(TXR_PTT_LATE), "TX off: PTT on came too late")
+          && txr_screen(TXR_PTT_LATE));   /* fix-376 */
     printf("test_txrefuse: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;
 }
