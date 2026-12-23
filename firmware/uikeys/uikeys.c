@@ -61,64 +61,66 @@ static const char *const o_tunepwr[] = {"30", "29", "28", "27", "26", "25", "24"
 #else
 #define UK_BANK2
 #endif
+/* A panel's rows are an array of their own, as long as its count: the table held 10 rows a panel, 3 in 4 empty. */
+#define UK_ROWS(n) n, (const uk_row_t[(n) <= UK_ROWS_MAX ? (n) : -1])
 static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
-    [UK_P_AF] = { "Audio", UK_AF, 4, {   /* dead-keys: Speaker removed (development/hidden-settings.md) */
+    [UK_P_AF] = { "Audio", UK_AF, UK_ROWS(4) {   /* dead-keys: Speaker removed (development/hidden-settings.md) */
         NUM("Volume", "", 0, 30, 1, 16, RX, RXP_SVOL),
         NUM("Line out", "", 1, 80, 1, 1, SET, UK_SET_LINE_OUT),   /* Settings' Line out level, its range */
         NUM("Treble", " dB", -20, 20, 2, 0, RX, RXP_TRB), NUM("Bass", " dB", -20, 20, 2, 2, RX, RXP_BAS) } },
-    [UK_P_RF] = { "RF and IF", UK_RF, 5, {   /* dead-keys: Attenuator removed (development/hidden-settings.md) */
+    [UK_P_RF] = { "RF and IF", UK_RF, UK_ROWS(5) {   /* dead-keys: Attenuator removed (development/hidden-settings.md) */
         NUM("RF gain", "", 0, 100, 2, 40, RX, RXP_RFG), OPT("AGC", o_agc, 2, RX, RXP_AGC),
         { "IF gain", "", NULL, -20, 60, 5, 20, 20, 0, UK_SRC_RX, RXP_IFG },
         NUM("Squelch", "", 0, 20, 1, 12, RX, RXP_SQL), OPT("Preamp A/B", o_ab, 0, RX, RXP_AMP) } },
-    [UK_P_SPAN] = { "Spectrum", UK_BW, 3, {   /* UHSDR's scope sets its own level: no fixed reference */
+    [UK_P_SPAN] = { "Spectrum", UK_BW, UK_ROWS(3) {   /* UHSDR's scope sets its own level: no fixed reference */
         OPT("Span", o_span, 0, SPEC, UK_SPEC_SPAN), OPT("Range", o_range, 4, SPEC, UK_SPEC_RANGE),
         OPT("Waterfall speed", o_wfs, 1, SPEC, UK_SPEC_WFSPEED) } },
-    [UK_P_DSP] = { "DSP", UK_DSP, 10, {   /* the noise tools' menu items; the mockup's AFC has no setting yet */
+    [UK_P_DSP] = { "DSP", UK_DSP, UK_ROWS(10) {   /* the noise tools' menu items; the mockup's AFC has no setting yet */
         OPT("NR", o_onoff, 0, MENU, UK_MENU_NR), OPT("NR type", o_nrt, 0, MENU, UK_MENU_NR_TYPE), NUM("NR strength", "", 1, 200, 5, 160, RX, RXP_NR),
         OPT("NB", o_onoff, 0, MENU, UK_MENU_NB_ON), NUM("NB threshold", "", 0, 15, 1, 0, RX, RXP_NB),
         OPT("Auto notch", o_onoff, 0, MENU, UK_MENU_ANOTCH), OPT("Manual notch", o_onoff, 0, MENU, UK_MENU_MNOTCH),
         NUM("Notch", " Hz", 200, 5000, 5, 800, MENU, UK_MENU_NOTCH_F),          /* the menu's bounds and step */
         NUM("Notch width", " Hz", 10, 600, 10, 80, MENU, UK_MENU_NOTCH_W),
         OPT("TONE", o_onoff, 0, MENU, UK_MENU_PEAK) } },
-    [UK_P_PA] = { "Power", UK_PA, 4, {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
+    [UK_P_PA] = { "Power", UK_PA, UK_ROWS(4) {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
         NUM("Power step", "", 1, 30, 1, 5, PWR, UK_PWR_STEP),
         /* keys-ind: the Transmit group's power rows, their ranges and defaults (settings.c 673, 490, 313); watt-protect: one watt row */
         NUM("Watt protection", " W", 1, 50, 1, 20, SET, UK_SET_WATT), OPT("TX range", o_txrange, 0, SET, UK_SET_TX_RANGE),
         OPT("Tune power", o_tunepwr, 30, SET, UK_SET_TUNE_PWR) } },
-    [UK_P_CW] = { "CW keyer", UK_BAND, 4, {
+    [UK_P_CW] = { "CW keyer", UK_BAND, UK_ROWS(4) {
         NUM("Speed", " WPM", 5, 48, 1, 22, CW, CWP_SPEED), OPT("Keyer", o_key, 0, CW, CWP_KEY),
         NUM("Pitch", " Hz", 400, 2000, 10, 600, CW, CWP_STF), OPT("Break-in", o_bkin, 0, NONE, 0) } },
     /* dead-keys: SPLIT held, the stock's T-CTSS, R-CTSS and L-Voice: the FM panel's tone items and
      * Settings' FM tone burst; the stock's L-Time has nothing behind it (UHSDR's burst is a fixed 1 s) */
-    [UK_P_CTCSS] = { "CTCSS", UK_SPLIT, 3, {
+    [UK_P_CTCSS] = { "CTCSS", UK_SPLIT, UK_ROWS(3) {
         NUM("TX tone", "", 0, 56, 1, 0, MENU, UK_MENU_TONE_TX), NUM("RX tone", "", 0, 56, 1, 0, MENU, UK_MENU_TONE_RX),
         OPT("Tone burst", o_burst, 0, SET, UK_SET_BURST) } },
     /* dead-keys: RF held, the stock's USB or SDR; the TX gain from USB is the line in gain (Settings 79) */
-    [UK_P_USBA] = { "USB audio", UK_RF, 2, {
+    [UK_P_USBA] = { "USB audio", UK_RF, UK_ROWS(2) {
         OPT("Format", o_usbfmt, 0, SET, UK_SET_USB_FMT), NUM("USB/line in gain", "", 3, 31, 1, 3, SET, UK_SET_LINE_IN) } },
     /* dead-keys: R/X held, the stock's RIT and XIT offsets (value x 20 Hz, -60..60) */
-    [UK_P_RIT] = { "RIT and XIT", UK_RX, 2, {
+    [UK_P_RIT] = { "RIT and XIT", UK_RX, UK_ROWS(2) {
         NUM("RIT", " Hz", -1200, 1200, 20, 0, RXO, UK_RXO_RIT), NUM("XIT", " Hz", -1200, 1200, 20, 0, RXO, UK_RXO_XIT) } },
     /* each mode's own settings, right on its Modes row; the UHSDR rows take ui_menu.c's ranges */
-    [UK_P_M_SSB] = { "LSB and USB", UK_BAND, 3, {
+    [UK_P_M_SSB] = { "LSB and USB", UK_BAND, UK_ROWS(3) {
         OPT("AGC", o_agc, 2, RX, RXP_AGC), NUM("Compressor", "", -1, 13, 1, 2, MENU, UK_MENU_COMP),
         NUM("Mic gain", "", 2, 99, 1, 15, MENU, UK_MENU_MIC) } },
-    [UK_P_M_AM] = { "AM", UK_BAND, 2, {
+    [UK_P_M_AM] = { "AM", UK_BAND, UK_ROWS(2) {
         OPT("AGC", o_agc, 2, RX, RXP_AGC), NUM("Mic gain", "", 2, 99, 1, 15, MENU, UK_MENU_MIC) } },
-    [UK_P_M_FM] = { "FM", UK_BAND, 5, {
+    [UK_P_M_FM] = { "FM", UK_BAND, UK_ROWS(5) {
         NUM("Squelch", "", 0, 20, 1, 12, RX, RXP_SQL), OPT("Deviation", o_fmdev, 1, MENU, UK_MENU_FMDEV),
         NUM("TX tone", "", 0, 56, 1, 0, MENU, UK_MENU_TONE_TX), NUM("RX tone", "", 0, 56, 1, 0, MENU, UK_MENU_TONE_RX),
         NUM("Mic gain", "", 2, 99, 1, 15, MENU, UK_MENU_MIC) } },
-    [UK_P_M_RTTY] = { "RTTY", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
-    [UK_P_M_PSK] = { "PSK31", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
-    [UK_P_M_FT8] = { "FT8", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
-    [UK_P_M_JS8] = { "JS8", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
-    [UK_P_M_WSPR] = { "WSPR", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
-    [UK_P_M_FDV] = { "FreeDV", UK_BAND, 5, {   /* the mockup's MFDV; Text sent and Clip have no UHSDR setting behind them */
+    [UK_P_M_RTTY] = { "RTTY", UK_BAND, UK_ROWS(1) { OPT("Settings", o_none, 0, NOTE, 0) } },
+    [UK_P_M_PSK] = { "PSK31", UK_BAND, UK_ROWS(1) { OPT("Settings", o_none, 0, NOTE, 0) } },
+    [UK_P_M_FT8] = { "FT8", UK_BAND, UK_ROWS(1) { OPT("Settings", o_none, 0, NOTE, 0) } },
+    [UK_P_M_JS8] = { "JS8", UK_BAND, UK_ROWS(1) { OPT("Settings", o_none, 0, NOTE, 0) } },
+    [UK_P_M_WSPR] = { "WSPR", UK_BAND, UK_ROWS(1) { OPT("Settings", o_none, 0, NOTE, 0) } },
+    [UK_P_M_FDV] = { "FreeDV", UK_BAND, UK_ROWS(5) {   /* the mockup's MFDV; Text sent and Clip have no UHSDR setting behind them */
         OPT("Submode", o_fdv, 0, FDV, UK_FDV_SUB), OPT("Squelch", o_offon, 1, FDV, UK_FDV_SQL),
         NUM("Squelch level", " dB", -2, 10, 1, -2, FDV, UK_FDV_LVL), OPT("Text sent", o_sent, 0, NONE, 0),
         OPT("Clip", o_offon, 1, NONE, 0) } },
-    [UK_P_M_DIGI] = { "DIGI", UK_BAND, 2, {   /* UHSDR's DIGI with no decoder: its sideband (ts.digi_lsb, USB first) and AGC */
+    [UK_P_M_DIGI] = { "DIGI", UK_BAND, UK_ROWS(2) {   /* UHSDR's DIGI with no decoder: its sideband (ts.digi_lsb, USB first) and AGC */
         OPT("Sideband", o_side, 0, MENU, UK_MENU_DIGI_SB), OPT("AGC", o_agc, 2, RX, RXP_AGC) } },
 };
 
