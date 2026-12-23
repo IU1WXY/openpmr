@@ -470,6 +470,20 @@ PTTS_T = $(if $(wildcard $(PTTS_SRC)),build/test_pttstop_glue)
 .PHONY: run-pttstop
 run-pttstop: $(PTTS_T)
 	$(if $(PTTS_T),timeout 60 ./build/test_pttstop_glue,@echo "pttstop: skipped, no $(PTTS_SRC)")
+# fix-363-2: the PTT handler and the PTT's stop, for test/pttkey.h in each sender's own test
+KEYUP    = build/pttkey_handler.c build/pttkey_stop.c
+KEYUP_D  = -DKY_HANDLER='"$(abspath build/pttkey_handler.c)"' -DKY_STOP='"$(abspath build/pttkey_stop.c)"'
+build/pttkey_handler.c: $(RM_SRC) | build
+	awk '/^#define PTT_BREAK_IDLE/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > $@
+	@grep -q 'SwitchTxRx(TRX_MODE_RX,false)' $@ || { echo "pttkey: the PTT handler not found in $(RM_SRC)"; rm -f $@; exit 1; }
+build/pttkey_stop.c: $(PTTS_SRC) | build
+	sed '/^#include/d' $(PTTS_SRC) > $@
+run-pttstop: run-pttkey
+.PHONY: run-pttkey
+run-pttkey: $(if $(PTTS_T),build/test_pttkey)
+	$(if $(PTTS_T),timeout 60 ./build/test_pttkey,@echo "pttkey: skipped, no $(PTTS_SRC)")
+build/test_pttkey: test/test_pttkey.c test/pttkey.h sstv/sstv_send.h $(KEYUP) | build
+	$(CC) $(CFLAGS) -Isstv -Ioproto -Ipttpin -I$(dir $(PTTS_SRC)) $(KEYUP_D) test/test_pttkey.c -o $@
 build/test_pttstop_glue: test/test_pttstop_glue.c $(wildcard test/pttstop_stub/*.h) $(PTTS_SRC) $(RM_SRC) $(PTTP) | build
 	awk '/ptt_req && Pmr171PttStop_Drops/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/pttstop_gate.c
 	@grep -q 'ptt_req = false' build/pttstop_gate.c || { echo "pttstop: the PTT handler's gate not found in $(RM_SRC)"; exit 1; }
@@ -901,11 +915,11 @@ test: run-keyer-glue
 .PHONY: run-keyer-glue
 run-keyer-glue: $(KEYERG_T)
 	$(if $(KEYERG_T),timeout 60 ./build/test_keyer_glue,@echo "keyer glue: skipped, no $(KEYERG_SRC)")
-build/test_keyer_glue: test/test_keyer_glue.c $(wildcard test/keyerglue_stub/*.h) $(KEYERG_SRC) $(wildcard $(UIAG_SRC)) $(dir $(KEYERG_SRC))pmr171_keyer_glue.h $(KYR) keyer/keyer_up.c keyer/keyer_down.c keyer/keyer.h keyer/keyer_up.h keyer/keyer_down.h $(TXP) | build
+build/test_keyer_glue: test/test_keyer_glue.c $(wildcard test/keyerglue_stub/*.h) $(KEYERG_SRC) $(wildcard $(UIAG_SRC)) $(dir $(KEYERG_SRC))pmr171_keyer_glue.h $(KYR) keyer/keyer_up.c keyer/keyer_down.c keyer/keyer.h keyer/keyer_up.h keyer/keyer_down.h $(TXP) test/pttkey.h $(KEYUP) | build
 	cp $(KEYERG_SRC) build/keyerg_src.c
 	$(if $(wildcard $(UIAG_SRC)),awk '/^static void ka_(stop_all|leave)\(void\)/{p=1} p{print} p&&/^}/{p=0}' $(UIAG_SRC) > build/keyer_leave_src.c)
 	$(if $(wildcard $(UIAG_SRC)),awk '/^bool Pmr171UiApps_Key[^A-Za-z_]/{p=1} p{print} p&&/^}/{p=0}' $(UIAG_SRC) > build/keyer_key_src.txt)
-	$(CC) $(CFLAGS) -DKEYER_GLUE_HOST -Itest/keyerglue_stub -Ikeyer -I$(dir $(KEYERG_SRC)) -DGLUE_SRC='"$(abspath build/keyerg_src.c)"' $(if $(wildcard $(UIAG_SRC)),-DLEAVE_SRC='"$(abspath build/keyer_leave_src.c)"' -DKEY_SRC='"$(abspath build/keyer_key_src.txt)"') test/test_keyer_glue.c $(KYR) keyer/keyer_up.c keyer/keyer_down.c $(TXP) -o $@ -lm
+	$(CC) $(CFLAGS) $(KEYUP_D) -DKEYER_GLUE_HOST -Itest/keyerglue_stub -Ikeyer -I$(dir $(KEYERG_SRC)) -DGLUE_SRC='"$(abspath build/keyerg_src.c)"' $(if $(wildcard $(UIAG_SRC)),-DLEAVE_SRC='"$(abspath build/keyer_leave_src.c)"' -DKEY_SRC='"$(abspath build/keyer_key_src.txt)"') test/test_keyer_glue.c $(KYR) keyer/keyer_up.c keyer/keyer_down.c $(TXP) -o $@ -lm
 # keymsg (keys-screen): KEY_LIST, KEY_SET, KEY_CLEAR answered over keyslot
 KMS      = keyslot/keymsg.c
 test: run-keymsg
@@ -1005,27 +1019,27 @@ build/test_nb: test/test_nb.c test/nb_stub/arm_math.h $(NB_SRC) $(dir $(NB_SRC))
 build/test_vox_glue_rx: test/test_vox_glue.c $(wildcard test/voxglue_stub/*.h) $(VOXG_SRC) $(VOX) $(BPL) | build
 	cp $(VOXG_SRC) build/voxg_src_rx.c
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -Itest/voxglue_stub -I$(dir $(VOXG_SRC)) -DGLUE_SRC='"$(abspath build/voxg_src_rx.c)"' test/test_vox_glue.c $(VOX) $(BPL) -o $@
-build/test_aprs_glue: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) | build
+build/test_aprs_glue: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) test/pttkey.h $(KEYUP) | build
 	cp $(APRSG_SRC) build/aprsg_src.c
-	$(CC) $(CFLAGS) -DAPRS_GLUE_HOST -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
-build/test_aprs_glue_rx: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) | build
+	$(CC) $(CFLAGS) $(KEYUP_D) -DAPRS_GLUE_HOST -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
+build/test_aprs_glue_rx: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) test/pttkey.h $(KEYUP) | build
 	cp $(APRSG_SRC) build/aprsg_src_rx.c
-	$(CC) $(CFLAGS) -DAPRS_GLUE_HOST -DPMR171_RX_ONLY -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src_rx.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
-build/test_send_glue: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h | build
+	$(CC) $(CFLAGS) $(KEYUP_D) -DAPRS_GLUE_HOST -DPMR171_RX_ONLY -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src_rx.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
+build/test_send_glue: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
 	cp $(FT8G_SRC) build/ft8g_src.c
 	cp $(JS8G_SRC) build/js8g_src.c
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case.c
 	sed -n '/^#ifdef PMR171_RX_ONLY/{N;/OP_CAPS/{N;N;N;p}}' $(OPG_SRC) > build/sendg_caps.h
-	$(CC) $(CFLAGS) -Wno-sign-compare -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -Wl,--wrap=js8_build -o $@ -lm
-build/test_acall_glue: test/test_acall_glue.c $(wildcard test/acallglue_stub/*.h) $(AGL_SRC) acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) | build
+	$(CC) $(CFLAGS) $(KEYUP_D) -Wno-sign-compare -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -Wl,--wrap=js8_build -o $@ -lm
+build/test_acall_glue: test/test_acall_glue.c $(wildcard test/acallglue_stub/*.h) $(AGL_SRC) acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) test/pttkey.h $(KEYUP) | build
 	cp $(AGL_SRC) build/agl_src.c
-	$(CC) $(CFLAGS) -Wno-sign-compare -Wno-format-truncation -Itest/acallglue_stub -Itest/cwglue_stub -Imenuwalk -I$(dir $(AGL_SRC)) -DAGL_SRC='"$(abspath build/agl_src.c)"' test/test_acall_glue.c acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) -o $@
-build/test_cwtext_glue: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*.h) $(CWG_SRC) $(CWT) $(OPR) | build
+	$(CC) $(CFLAGS) $(KEYUP_D) -Wno-sign-compare -Wno-format-truncation -Itest/acallglue_stub -Itest/cwglue_stub -Imenuwalk -I$(dir $(AGL_SRC)) -DAGL_SRC='"$(abspath build/agl_src.c)"' test/test_acall_glue.c acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) -o $@
+build/test_cwtext_glue: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*.h) $(CWG_SRC) $(CWT) $(OPR) test/pttkey.h $(KEYUP) | build
 	cp $(CWG_SRC) build/cwg_src.c
-	$(CC) $(CFLAGS) -Itest/cwglue_stub -I$(dir $(CWG_SRC)) -DCWG_SRC='"$(abspath build/cwg_src.c)"' test/test_cwtext_glue.c $(CWT) -o $@
-build/test_cwtext_glue_rx: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*.h) $(CWG_SRC) $(CWT) | build
+	$(CC) $(CFLAGS) $(KEYUP_D) -Itest/cwglue_stub -I$(dir $(CWG_SRC)) -DCWG_SRC='"$(abspath build/cwg_src.c)"' test/test_cwtext_glue.c $(CWT) -o $@
+build/test_cwtext_glue_rx: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*.h) $(CWG_SRC) $(CWT) test/pttkey.h $(KEYUP) | build
 	cp $(CWG_SRC) build/cwg_src_rx.c
-	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -Itest/cwglue_stub -I$(dir $(CWG_SRC)) -DCWG_SRC='"$(abspath build/cwg_src_rx.c)"' test/test_cwtext_glue.c $(CWT) -o $@
+	$(CC) $(CFLAGS) $(KEYUP_D) -DPMR171_RX_ONLY -Itest/cwglue_stub -I$(dir $(CWG_SRC)) -DCWG_SRC='"$(abspath build/cwg_src_rx.c)"' test/test_cwtext_glue.c $(CWT) -o $@
 build/test_setstate_glue: test/test_setstate_glue.c $(OPG_SRC) | build
 	awk '/^static bool set_state\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) > build/setstate_fn.c
 	$(CC) $(CFLAGS) -DSETSTATE='"$(abspath build/setstate_fn.c)"' test/test_setstate_glue.c -o $@
@@ -1058,12 +1072,12 @@ build/test_chanrecall_glue: test/test_chanrecall_glue.c $(CHUIG_SRC) $(RMG_SRC) 
 
 build/test_kbdrx_glue: test/test_kbdrx_glue.c $(KBDG_SRC) $(dir $(KBDG_SRC))pmr171_kbdrx_glue.h | build
 	$(CC) $(CFLAGS) -I$(dir $(KBDG_SRC)) -DKBDG_SRC='"$(abspath $(KBDG_SRC))"' test/test_kbdrx_glue.c -o $@
-build/test_send_glue_rx: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h | build
+build/test_send_glue_rx: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
 	cp $(FT8G_SRC) build/ft8g_src_rx.c
 	cp $(JS8G_SRC) build/js8g_src_rx.c
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case_rx.c
 	sed -n '/^#ifdef PMR171_RX_ONLY/{N;/OP_CAPS/{N;N;N;p}}' $(OPG_SRC) > build/sendg_caps_rx.h
-	$(CC) $(CFLAGS) -Wno-sign-compare -DPMR171_RX_ONLY -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src_rx.c)"' -DJS8CASE='"$(abspath build/sendg_case_rx.c)"' -DCAPS='"$(abspath build/sendg_caps_rx.h)"' test/test_send_glue.c build/ft8g_src_rx.c $(filter %.c %.o,$(SENDG_LIB)) -o $@ -lm
+	$(CC) $(CFLAGS) $(KEYUP_D) -Wno-sign-compare -DPMR171_RX_ONLY -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src_rx.c)"' -DJS8CASE='"$(abspath build/sendg_case_rx.c)"' -DCAPS='"$(abspath build/sendg_caps_rx.h)"' test/test_send_glue.c build/ft8g_src_rx.c $(filter %.c %.o,$(SENDG_LIB)) -o $@ -lm
 
 # predictive text and its word list on the M7 at -Os, and one entry's state
 t9-table:
@@ -1245,9 +1259,9 @@ test: run-olivia-glue
 .PHONY: run-olivia-glue
 run-olivia-glue: $(OLG_T)
 	$(if $(OLG_T),timeout 120 ./build/test_olivia_glue,@echo "olivia glue: skipped, no $(OLG_SRC)")
-build/test_olivia_glue: test/test_olivia_glue.c $(wildcard test/olvglue_stub/*.h) $(OLG_SRC) $(ARN) $(OLV) $(RSM) | build
+build/test_olivia_glue: test/test_olivia_glue.c $(wildcard test/olvglue_stub/*.h) $(OLG_SRC) $(ARN) $(OLV) $(RSM) test/pttkey.h $(KEYUP) | build
 	cp $(OLG_SRC) build/olg_src.c
-	$(CC) $(CFLAGS) -Itest/olvglue_stub -I$(dir $(OLG_SRC)) -Iarena -Iolivia -Irsmp -Ioproto -DOLG_SRC='"$(abspath build/olg_src.c)"' test/test_olivia_glue.c $(ARN) $(OLV) $(RSM) -lm -o $@
+	$(CC) $(CFLAGS) $(KEYUP_D) -Itest/olvglue_stub -I$(dir $(OLG_SRC)) -Iarena -Iolivia -Irsmp -Ioproto -DOLG_SRC='"$(abspath build/olg_src.c)"' test/test_olivia_glue.c $(ARN) $(OLV) $(RSM) -lm -o $@
 
 # rsmp: the resampler between the decoders' tap and Olivia (olivia-glue); its own lines
 RSM      = rsmp/rsmp.c

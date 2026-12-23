@@ -11,7 +11,7 @@ enum { TRX_MODE_RX = 0, TRX_MODE_TX };
 enum { TX_AUDIO_MIC = 0, TX_AUDIO_LINEIN_L, TX_AUDIO_DIG };
 struct stub_ts {
     uint8_t dmod_mode, txrx_mode, tx_disable, tx_audio_source;
-    bool tune, ptt_req, tx_stop_req, rtc_present;
+    bool tune, ptt_req, tx_stop_req, rtc_present, cw_text_entry;
 };
 extern struct stub_ts ts;
 uint32_t HAL_GetTick(void);
