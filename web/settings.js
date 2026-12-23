@@ -162,8 +162,8 @@
             this.apply(await session.request(T.SET_GET, { item: i.item }, [T.SETTING]));
             const b = i.value ? [i.value.min, i.value.max].join('/') : '';
             if (b === i.bound) continue;
-            i.bound = b;
             if (i.kind === 1) await this.desc(session, i);
+            i.bound = b;   // after its choices: one lost reply, and the next pass reads them again
             moved.set(i.item, i);
           }
         }
@@ -294,6 +294,7 @@
         }
         const n = typeof s.value === 'string' && s.value.trim() !== '' ? Number(s.value) : s.value;
         if (typeof n !== 'number' || !Number.isFinite(n)) { missing.push(s); continue; }
+        if (n === i.value.value) continue;   // as the radio stores it, out of the mode's live range or not (Tune power's 0 in FM)
         // fix-214-lo-2: a saved value outside the radio's live range (a Tune power of 0 in FM, where the radio keeps
         // 5 to 30) is sent clamped to that range, as the radio would hold it, and reported as clamped, not as missing
         const lo = i.value.min, hi = i.value.max, v = n < lo ? lo : n > hi ? hi : n;

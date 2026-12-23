@@ -212,6 +212,37 @@ test('fix-214-lo-2: a restored value outside the live range is sent clamped and 
   assert.deepEqual([q.changes.map(c => [c.value, c.clamped]), q.clamped.length], [[[20, null]], 0]);
 });
 
+test('a stored value outside the live range stays as it is (Tune power 30, stored as 0, in FM on a top-30 board)', () => {
+  const st = new S.Settings(), item = 0x4000 + 313;
+  st.items = [{ kind: 0, item: 0xD004, parent: 0, label: 'TX' },
+    { kind: 1, item, parent: 0xD004, label: 'Tune power', tx: true, value: { item, min: 5, max: 30, value: 0, text: '30' } }];
+  st.byId = new Map(st.items.map(i => [i.item, i]));
+  const p = st.plan([{ item, label: 'TX / Tune power', value: 0, text: '30' }]);
+  assert.deepEqual([p.changes, p.clamped, p.missing], [[], [], []]);
+  // another stored value: the file's is still held to the range
+  st.byId.get(item).value.value = 12;
+  assert.deepEqual(st.plan([{ item, label: 'TX / Tune power', value: 0, text: '30' }]).changes.map(c => c.value), [5]);
+});
+
+test('a lost SET_DESC reply after a range change: the choices are read again, never old names on the new range', async () => {
+  const st = new S.Settings(), item = 0x4000 + 313, name = v => String(30 - v);
+  const names = lo => Array.from({ length: 31 - lo }, (_, n) => name(lo + n));
+  let lo = 0, lose = false;
+  st.items = [{ kind: 0, item: 0xD004, parent: 0, label: 'TX' },
+    { kind: 1, item, parent: 0xD004, label: 'Tune power', tx: true, live: true, bound: '0/30', desc: { choices: names(0), step: 1, unit: '', help: '' },
+      value: { item, min: 0, max: 30, value: 10, text: '20' } }];
+  st.byId = new Map(st.items.map(i => [i.item, i]));
+  st.desc = async (s, i) => { if (lose) { lose = false; throw new Error('no reply'); } i.desc = { choices: names(lo), step: 1, unit: '', help: '' }; };
+  const session = { request: async () => ({ item, min: lo, max: 30, value: 10, text: '20' }) };
+  st.boundWant = 'FM'; st.boundAt = 'USB';
+  lo = 5; lose = true;
+  await assert.rejects(st.reboundPass(session));
+  await st.reboundPass(session);
+  const c = st.controlOf(st.byId.get(item));
+  assert.equal(c.options.find(o => o.text === '20').value, 10);
+  assert.equal(c.options[0].value, 5);
+});
+
 test('fix-344-3: Tune power\'s choices start at the reported lowest; each sends its own value and names its own', async () => {
   // the radio's names: value v is "30 - v", 30 "as TX power"; SET_DESC sends those of the live range, lowest first
   const name = v => v === 30 ? 'as TX power' : String(30 - v);
