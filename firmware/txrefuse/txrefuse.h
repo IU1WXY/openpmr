@@ -52,6 +52,7 @@ typedef enum {
     TXR_TUNER_PINS,     /* relay-follow-2: as 63, and the relay rows keep reading back wrong (expander_relay_mismatch), 65 */
     TXR_PA_DUTY,        /* pa-derate: the duty budget spent (TXPR_PA_DUTY): the next key-up refused, 66 */
     TXR_CAT_IDLE = TXR_AT(69), /* cat-tx-idle: a USB CAT key-up (FT-817 or ours) unkeyed 120 s after the PC's last CAT byte, once one came 10 s or more into it: 69 */
+    TXR_RESCUE_START = TXR_AT(72), /* boot-rescue: the rescue started the radio by itself, no TX until that start has finished: 72 */
     TXR_COUNT
 } txr_reason_t;
 

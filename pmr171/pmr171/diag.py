@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import struct
 
-from .fwupdate import LinkLost, RadioError, UpdateError
+from .fwupdate import LinkLost, RadioError, UpdateError, UPDATER
 from .oproto import CAP2_DIAG, DIAG_SECTOR, RESTART_NOT_SAVED, RESTART_SAVE, RESTART_UNSAVED, Err, T
 
 # Each section's words in order; a newer radio adds words at the end, kept under "more".
@@ -14,7 +14,7 @@ SECTIONS = {
         "fault_bfar", "fault_ipsr",
         "diag_magic", "rcc_rsr", "dim_ticks", "backlight", "display", "power_key", "polls", "leds", "expanders",
         "panel_reset", "lcd_cmd", "lcd_bytes", "lcd_errors", "spi2", "exp0_in", "spi2_cfg2", "rx_set", "rx_store",
-        "lcd_dma", "lcd_dma_fb", "wf_lines", "bk_seq", "scope_bad"),
+        "lcd_dma", "lcd_dma_fb", "wf_lines", "bk_seq", "scope_bad", "last_end"),
     1: ("magic", "keyups", "tx_hz", "keyed_ms", "fwd_mw", "rev_mw", "swr_x100", "step", "dac", "factor_x1000", "scales",
         "flags", "temp_kp", "temp_un", "counts", "rest", "first", "steady", "info", "now", "supply", "supply_lo"),
     2: ("init", "last_save", "error", "error_bits", "pages", "slots", "ecc", "autosaves", "autosaves_failed",
@@ -22,6 +22,8 @@ SECTIONS = {
 }
 FAULT_MARK = 0xFA17FA17
 FAULTS = {2: "NMI", 3: "HardFault", 4: "MemManage", 5: "BusFault", 6: "UsageFault", 15: "a stall while keyed"}
+# last_end: how the start before this one ended; 0 is anything else (the power, a restart somebody asked for)
+ENDS = {1: "a crash", 2: "a hang the watchdog ended", 3: "a crash, and the radio was in its rescue"}
 PAGES = ("erased", "neither erased nor marked", "receiving", "received", "valid")
 # The app's own file (web/devreport.js) leaves these out, and so does `pmr171 diag` without --full: what comes from the
 # unit's calibration (the drive outputs, the power factor, the meter's trims and raw readings) and the exact frequency.
@@ -88,10 +90,46 @@ def sector_hash(u, sector: int) -> str:
     return f["data"].hex()
 
 
+def crashed(u) -> str:
+    """How the radio's last start crashed, in words; empty when it didn't, or the radio can't say."""
+    link = u.link or u.connect()
+    if link.release == UPDATER or not link.radio.get("caps2", 0) & CAP2_DIAG:
+        return ""
+    try:
+        return ENDS.get(name_words(0, link.request(T.DIAG_GET, {"section": 0}, {T.DIAG}, 2.0)["data"]).get("last_end"), "")
+    except RadioError:
+        return ""
+    except LinkLost:
+        u.drop()
+        return ""
+
+
+def _leave_rescue(u, link, back_s: float) -> int:
+    """RESTART to the radio's rescue (docs/serial-update.md, boot-rescue): one normal start, its uptime (ms)."""
+    _ask(link, T.RESTART, {"how": RESTART_UNSAVED}, T.RESTART, 5.0)
+    u.say("The radio leaves its rescue and starts normally.")
+    u.drop()
+    end = u.clock.now() + back_s
+    while u.clock.now() < end:
+        u.clock.sleep(1.0)
+        try:
+            link = u.connect(max(1.0, end - u.clock.now()), control=False)
+            if link.release != UPDATER:
+                return _uptime(link) if link.radio.get("caps2", 0) & CAP2_DIAG else 0
+        except OSError:
+            pass
+        u.drop()
+    raise UpdateError(f"The radio didn't start normally within {back_s:.0f} s: write a working firmware with "
+                      "pmr171 fw update.", "stopped")
+
+
 def restart(u, save: bool = True, back_s: float | None = None) -> int:
     """RESTART, then the radio seen again with a new uptime (ms), which is returned. Over Bluetooth the answer can go
     with the link: then the new uptime alone says it restarted."""
     back_s = back_s or (90.0 if u.bluetooth else 40.0)        # finding a Bluetooth name takes 20 s a try
+    link = u.link or u.connect(control=True)
+    if link.release == UPDATER:
+        return _leave_rescue(u, link, back_s)
     link = _link(u, control=True)
     before, t0 = _uptime(link), u.clock.now()
     try:

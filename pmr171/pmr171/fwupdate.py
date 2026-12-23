@@ -85,6 +85,22 @@ def check_image(data: bytes) -> tuple:
     return not errs, padded[:keep], errs, info
 
 
+MODELS = ("Q900", "AILUNCE", "QR20", "TBR-119", "PMR-119", "SJR-188", "PMR-171", "MX-1000")
+
+
+def model_check(img: bytes, model: int) -> tuple:
+    """(no, ask) from the image's model mark, vector word 7 (firmware/fwwriter/fw_mark.h): no, why it can't be written;
+    ask, what the person must say yes to first. Empty strings for neither."""
+    word = struct.unpack_from("<I", img, 28)[0] if len(img) >= 32 else 0
+    if word >> 8 != 0x4D504F:
+        return "", ("This file doesn't say which model of radio it is for; our older releases and the stock firmware don't. "
+                    "Firmware for another model may not start, and then it takes the USB stick to bring the radio back.")
+    if 0 <= model < 8 and word >> model & 1:
+        return "", ""
+    names = " and the ".join(n for i, n in enumerate(MODELS) if word >> i & 1) or "no model"
+    return f"This firmware is for the {names}, not for this radio ({MODELS[model] if 0 <= model < 8 else f'model {model}'}).", ""
+
+
 def held_sectors(held: int) -> list:
     return [n for n in range(1, 10) if held & (1 << n)]
 
@@ -311,6 +327,13 @@ class Updater:
         self.job = {"image": img, "sha": hashlib.sha256(img).digest(), "size": len(img), "release": release}
         return self.job
 
+    def check_model(self, link: Link) -> str:
+        """Refuses another model's image; else what to ask first, "" for nothing."""
+        no, ask = model_check(self.job["image"], link.radio.get("model", 0xFF))
+        if no:
+            raise UpdateError(no + " Nothing was written.", "refused")
+        return ask
+
     def resumable(self, link: Link) -> bool:
         """The radio's writer holds this image: carry on at its next offset, no UPDATE_BEGIN, no backup."""
         st = self.state(link)
@@ -344,6 +367,7 @@ class Updater:
             self.say(words)
 
     def begin(self, link: Link) -> None:
+        self.check_model(link)
         j = self.job
         try:
             st = link.request(T.UPDATE_BEGIN, {"size": j["size"], "sha256": j["sha"], "model": 0xFF, "variant": 0xFF,

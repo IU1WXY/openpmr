@@ -14,6 +14,7 @@
 #define FWWRITER_H
 #include <stddef.h>
 #include <stdint.h>
+#include "fw_mark.h"
 
 #define FW_FLASH_BASE   0x08000000u
 #define FW_SECTOR_SIZE  0x20000u
@@ -88,7 +89,8 @@ void fw_sha256_update(fw_sha256_t *s, const void *p, size_t n);
 void fw_sha256_final(fw_sha256_t *s, uint8_t out[32]);
 uint32_t fw_crc32(uint32_t crc, const void *p, size_t n);     /* IEEE (zlib's); start with 0 */
 
-/* BEGIN's image checks, as dfu.js checkImage: 0, FW_R_MODEL or FW_R_IMAGE. For the app's BEGIN too. */
+/* BEGIN's image checks, as dfu.js checkImage: 0, FW_R_MODEL (BEGIN's model, or the image's own mark: fw_mark.h) or
+ * FW_R_IMAGE. For the app's BEGIN too. An image with no mark passes: the client has asked the person. */
 uint8_t fw_check_image(const fw_begin_t *b, uint8_t model, uint8_t variant);
 
 typedef struct {

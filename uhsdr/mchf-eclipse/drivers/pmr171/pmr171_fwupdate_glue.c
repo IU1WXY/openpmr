@@ -3,6 +3,7 @@
  * reads 0x99 at SRAM2_BASE first thing after the reset and jumps to the ROM (bootloader_main.c).
  * Nothing here writes flash. */
 #include "uhsdr_board.h"
+#include "pmr171_fault.h"
 #include "pmr171_fwupdate_glue.h"   /* before the portable headers: their <stdbool.h> would change its bool */
 #include "adc.h"
 #include "ui_driver.h"
@@ -133,7 +134,7 @@ static void h_save(void *x) { (void)x; UiDriver_SaveForRestart(); }
 static void h_word(void *x, uint32_t v) { (void)x; *(__IO uint32_t *)(SRAM2_BASE) = v; }
 static void h_dsb(void *x) { (void)x; __DSB(); }
 static void h_clean(void *x) { (void)x; SCB_CleanDCache(); }
-static void h_reset(void *x) { (void)x; NVIC_SystemReset(); }
+static void h_reset(void *x) { (void)x; Pmr171Fault_StartsClear(); NVIC_SystemReset(); }
 static const fu_hooks_t hooks = { h_save, h_word, h_dsb, h_clean, h_reset, NULL };
 
 uint8_t Pmr171Update_EnterRom(void)

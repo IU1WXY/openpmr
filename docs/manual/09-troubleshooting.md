@@ -21,6 +21,7 @@ The ones most likely to catch you first:
 
 ## If the radio won't start
 
+- If the screen says OPENPMR RESCUE, the firmware crashed three times in a row: write one that works over the USB-C cable ([chapter 2](02-install-update-back.md)).
 - After a failed stick update, see [chapter 2](02-install-update-back.md): turn the radio on with a good stick in, or hold the update key.
 - If that fails, restore from your backup over the debug link.
 

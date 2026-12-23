@@ -145,6 +145,7 @@
   TX_CHECKS_MORE[63] = 'tuner relay positions not known';
   TX_CHECKS_MORE[64] = 'TX is set off for this channel';
   TX_CHECKS_MORE[65] = 'tuner relay pins read back wrong';
+  TX_CHECKS_MORE[72] = 'TX is off after a crash: turn the radio off and on';
   TX_CHECKS_MORE[66] = 'duty limit reached: let the PA cool';
   TX_CHECKS_MORE[69] = 'no CAT poll from the computer for 120 s'; // cat-tx-idle (firmware/txrefuse)
   // the text for a TX check code; a code with no text shows its number

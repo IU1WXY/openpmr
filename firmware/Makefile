@@ -1071,9 +1071,9 @@ scan-size: | build
 build/test_scan: $(SCN) test/test_scan.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 # copied first, so its quoted includes find the stubs and not the fork's own headers
-build/test_fault: test/test_fault.c $(wildcard test/fault_stub/*.h) $(FAULT_SRC) | build
+build/test_fault: test/test_fault.c $(wildcard test/fault_stub/*.h) fwwriter/startcount.h fwwriter/keepram.h $(FAULT_SRC) | build
 	cp $(FAULT_SRC) build/fault_src.c
-	$(CC) $(CFLAGS) -Itest/fault_stub -I$(dir $(FAULT_SRC)) -DFAULT_SRC='"$(abspath build/fault_src.c)"' test/test_fault.c -o $@
+	$(CC) $(CFLAGS) -Itest/fault_stub -Ifwwriter -I$(dir $(FAULT_SRC)) -DFAULT_SRC='"$(abspath build/fault_src.c)"' test/test_fault.c -o $@
 
 build/test_chan_glue: test/test_chan_glue.c $(wildcard test/glue_stub/*.h) $(GLUE_SRC) $(CHS) $(CAL) | build
 	cp $(GLUE_SRC) build/glue_src.c
@@ -1437,6 +1437,16 @@ run-fwprog: build/test_fwprog
 	timeout 300 ./build/test_fwprog
 build/test_fwprog: $(FWW) fwwriter/fwprog.c $(OPR) fwwriter/fwwriter.h fwwriter/fwprog.h test/test_fwprog.c | build
 	$(CC) $(CFLAGS) -Ifwwriter $(filter %.c,$^) -o $@
+
+# fwrescue (boot-rescue): the start count, the rescue screen's words, the writer opened with no update
+test: run-fwrescue
+.PHONY: run-fwrescue
+run-fwrescue: build/test_fwrescue
+	timeout 300 ./build/test_fwrescue
+FWR_LCD ?= ../uhsdr/mchf-eclipse/drivers/pmr171/fwprog/fwprog_lcd.c
+build/test_fwrescue: $(FWW) fwwriter/fwprog.c fwwriter/fwrescue.c $(OPR) fwwriter/fwwriter.h fwwriter/fwprog.h fwwriter/fwrescue.h \
+		fwwriter/startcount.h fwwriter/keepram.h fwwriter/fwrescue_pins.h txswitch/txswitch.c test/test_fwrescue.c | build
+	$(CC) $(CFLAGS) -Ifwwriter -Itxswitch -DLCD_SRC='"$(FWR_LCD)"' -DWRITER_DIR='"$(dir $(FWR_LCD))"' $(filter %.c,$^) -o $@
 
 # dspctl (dsp-fix): the DSP key's states behind the panel's on/off rows, and the NB's level when it comes on
 DSPC = dspctl/dspctl.c

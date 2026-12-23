@@ -277,3 +277,56 @@ def test_the_commands(monkeypatch, capsys):
     assert cli.main(["restart", "--no-save"]) == 0
     r.keyed = True
     assert cli.main(["restart"]) == 1
+
+
+class _Stub:
+    """A link that answers from a list, and an updater that hands out such links."""
+    def __init__(self, release, answers, caps2=CAP2_DIAG):
+        self.release, self.answers, self.radio, self.asked = release, answers, {"caps2": caps2}, []
+
+    def request(self, mtype, fields, reply, timeout=2.0):
+        self.asked.append(mtype)
+        a = self.answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+
+class _Updater:
+    bluetooth = False
+
+    def __init__(self, *links):
+        self.links, self.link, self.said = list(links), None, []
+        self.clock = type("C", (), {"t": 0.0, "now": lambda s: s.t, "sleep": lambda s, x: setattr(s, "t", s.t + x)})()
+
+    def connect(self, cap=None, control=True):
+        self.link = self.links.pop(0) if len(self.links) > 1 else self.links[0]
+        return self.link
+
+    def drop(self):
+        self.link = None
+
+    def say(self, words):
+        self.said.append(words)
+
+
+def _start(end, words=34):
+    return {"data": struct.pack(f"<{words}I", *([7] * (words - 1) + [end]))}
+
+
+def test_crashed_reads_how_the_last_start_ended():
+    from pmr171.fwupdate import RadioError
+    for end, words in ((0, ""), (1, "a crash"), (2, "a hang the watchdog ended"), (3, "a crash, and the radio was in its rescue"), (9, "")):
+        assert diag.crashed(_Updater(_Stub("1.5", [_start(end)]))) == words
+    assert diag.crashed(_Updater(_Stub("1.5", [_start(1, 33)]))) == ""            # a radio without the word
+    assert diag.crashed(_Updater(_Stub("1.5", [RadioError(Err.BUSY, T.DIAG_GET)]))) == ""
+    for link in (_Stub("1.5", [], caps2=0), _Stub("updater", [])):
+        assert diag.crashed(_Updater(link)) == "" and link.asked == []
+
+
+def test_restart_leaves_a_rescue():
+    rescue, still, app = (_Stub("updater", [{"how": 1}], 0), _Stub("updater", [], 0), _Stub("1.5", [_start(3)]))
+    u = _Updater(rescue, still, app)
+    assert diag.restart(u) == 7 and rescue.asked == [T.RESTART] and "leaves its rescue" in u.said[0]
+    with pytest.raises(diag.UpdateError, match="didn't start normally"):       # it came back to the rescue
+        diag.restart(_Updater(_Stub("updater", [{"how": 1}], 0), _Stub("updater", [], 0)))

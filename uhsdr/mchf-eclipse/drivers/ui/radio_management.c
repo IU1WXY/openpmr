@@ -74,6 +74,7 @@
 #include "pmr171_modekey_glue.h"
 extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pmr171_txcarrier_glue.h"
+#include "pmr171_fault.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_tuner_glue.h"   // fix-83-6: no key-up while a tuner relay moves or settles
@@ -1769,6 +1770,15 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
         {
             tx_ok = false;
             why = TXR_PRACTICE;
+        }
+        else if (Pmr171Fault_TxHeld()) // boot-rescue: the rescue started the radio by itself: no TX until this start has finished
+        {
+            tx_ok = false;
+            ts.ptt_req = false; // no key held from before keys when the hold ends
+#ifdef PMR171_CAT
+            CatDriver_DropPtt();
+#endif
+            why = TXR_RESCUE_START;
         }
         else if (Pmr171ChanUi_TxOff()) // chan-txoff: the channel in use has its TX row off (the channel programmer)
         {

@@ -212,6 +212,10 @@ void HAL_PCD_ResetCallback(PCD_HandleTypeDef *hpcd)
     speed = USBD_SPEED_FULL;
     break;    
   }
+#ifdef PMR171_BOARD
+  /* the HAL sets 6 for full speed at any AHB clock from 32 MHz; RM0433 Rev 9, Table 528 asks for at least 9 from 30 MHz */
+  hpcd->Instance->GUSBCFG = (hpcd->Instance->GUSBCFG & ~USB_OTG_GUSBCFG_TRDT) | 9u << USB_OTG_GUSBCFG_TRDT_Pos;
+#endif
   USBD_LL_SetSpeed((USBD_HandleTypeDef*)hpcd->pData, speed);
   
   /* Reset Device. */

@@ -11,12 +11,13 @@
 # HAL_FLASH_Program/HAL_FLASHEx_Erase.
 # Usage: tools/check-pmr171-layout.sh <elf> [--no-flash-writes]
 set -u
-elf=${1:?usage: $0 <elf> [--no-flash-writes]}
-noflash=0
+elf=${1:?usage: $0 <elf> [--no-flash-writes|--crash-test]}
+noflash=0 crash=0
 case ${2:-} in
   '') ;;
   --no-flash-writes) noflash=1 ;;
-  *) echo "usage: $0 <elf> [--no-flash-writes]"; exit 2 ;;
+  --crash-test) crash=1 ;;
+  *) echo "usage: $0 <elf> [--no-flash-writes|--crash-test]"; exit 2 ;;
 esac
 [ -r "$elf" ] || { echo "layout: cannot read $elf"; exit 2; }
 OBJDUMP=arm-none-eabi-objdump NM=arm-none-eabi-nm
@@ -49,12 +50,15 @@ done < <($OBJDUMP -h "$elf" | awk '/^ *[0-9]+ / { name = $2; size = $3; lma = $5
 
 # 2. vector table at the app base, reset vector inside the app, VTOR source matches
 [ "$lowest" -eq $APP_LO ] || bad "lowest load address $(hex $lowest), not $(hex $APP_LO)"
-mapfile -t vec < <(words $APP_LO 2)
-if [ "${#vec[@]}" -ne 2 ]; then
+mapfile -t vec < <(words $APP_LO 8)
+if [ "${#vec[@]}" -lt 2 ]; then
   bad "no vector table at $(hex $APP_LO)"
 else
   reset=$(( vec[1] & ~1 ))
   { [ "$reset" -ge $APP_LO ] && [ "$reset" -lt $APP_HI ]; } || bad "reset vector $(hex "${vec[1]}") outside the app"
+  # word 7: the models the image is for (firmware/fwwriter/fw_mark.h), the PMR-171's bit; the boot test image has none
+  [ "$noflash" -eq 1 ] || [ "${vec[7]:-0}" -eq $((0x4D504F40)) ] ||
+    bad "no model mark: vector word 7 is $(hex "${vec[7]:-0}"), not 0x4d504f40"
 fi
 isr=$($NM "$elf" | awk '$3 == "_linker_isr_loc" { print $1 }')
 [ "${isr:+0x$isr}" = "$(printf '0x%08x' $APP_LO)" ] || bad "_linker_isr_loc (VTOR) is ${isr:-missing}, not $(hex $APP_LO)"
@@ -263,10 +267,14 @@ fi
 
 # 7. the serial update's writer (drivers/pmr171/fwprog), carried as pmr171_fwprog_blob in sectors 8-9 and
 # linked on its own: every section in ITCM (0x00000000, 64 KB) or DTCM after the handoff block
-# (0x20001000-0x2001ffff), no undefined symbol, the flash registers (0x52002000-0x520023ff) only in
+# and below the words a reset must keep (0x20001000-0x2001fbff), no undefined symbol, the flash registers (0x52002000-0x520023ff) only in
 # fw_flash_* functions, never OPTKEYR's keys, and the blob the writer's image byte for byte. The writer's
 # ELF is the image's name with -fwprog (tools/build-uhsdr.sh copies it) or $FWPROG_ELF.
 # With --no-flash-writes the image carries no writer.
+# boot-rescue: an image that crashes at start-up on purpose is only ever the crash test image
+crashfn=$($NM "$elf" | awk '$3 ~ /^Pmr171Crash_TestImage/ { print $3 }')
+[ -z "$crashfn" ] || [ $crash -eq 1 ] || bad "a crash test image (Pmr171Crash_TestImage): never a release"
+[ -n "$crashfn" ] || [ $crash -eq 0 ] || bad "--crash-test, but the image has no Pmr171Crash_TestImage"
 blob=$($NM "$elf" | awk '$3 == "pmr171_fwprog_blob" { print $1 }')
 blobend=$($NM "$elf" | awk '$3 == "pmr171_fwprog_blob_end" { print $1 }')
 if [ $noflash -eq 1 ]; then
@@ -282,7 +290,7 @@ elif [ -n "$blob" ]; then
       [ $s -eq 0 ] && continue
       as=$v; case $flags in *LOAD*) as="$v $l" ;; esac
       for a in $as; do
-        { [ $((a + s)) -le $((0x10000)) ] || { [ $a -ge $((0x20001000)) ] && [ $((a + s)) -le $((0x20020000)) ]; }; } ||
+        { [ $((a + s)) -le $((0x10000)) ] || { [ $a -ge $((0x20001000)) ] && [ $((a + s)) -le $((0x2001fc00)) ]; }; } ||
           bad "writer section $name at $(hex $a) (+$s B) outside ITCM and DTCM"
       done
       [ $v -ge $((0x20000000)) ] && dtcm=$((dtcm + s))
@@ -303,7 +311,7 @@ elif [ -n "$blob" ]; then
       bad "the blob in sectors 8-9 is not the writer's image ($wsz B, $(stat -c %s "$wbin") B built)"
     fi
     ebss=$($NM "$w" | awk '$3 == "_ebss" { print $1 }')
-    echo "writer: ITCM $wsz B of 65536, DTCM $dtcm B of 126976 (stack $((0x20020000 - 16#$ebss)) B), blob at $(hex $((16#$blob)))"
+    echo "writer: ITCM $wsz B of 65536, DTCM $dtcm B of 125952 (stack $((0x2001fc00 - 16#$ebss)) B), blob at $(hex $((16#$blob)))"
     rm -f "$wbin" "$wbin.b2"
   fi
 fi
