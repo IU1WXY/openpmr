@@ -36,6 +36,29 @@ __attribute__((used)) void (*volatile const table[2])(void) = { Helper, Cold };
 #ifdef STORE_B2
 B2T void ColdSave(void) { Saver(); }
 #endif
+/* the channel manager's shape: its writes and reads go through a backend's pointers */
+#if defined(STORE_PTR) || defined(STORE_PTR2) || defined(CHAN_READ)
+static int (*volatile be_store)(unsigned) = Flash_Erase;
+static int (*volatile be_load)(unsigned);
+__attribute__((noinline, used)) int chan_write_record(unsigned i) { return be_store(i) + 1; }
+__attribute__((noinline, used)) int chan_get(unsigned i) { return be_load(i) + 1; }
+#endif
+#ifdef STORE_PTR
+B2T void ColdKey(void) { sink = (unsigned)chan_write_record(sink) + 1; }
+#endif
+#ifdef STORE_PTR2   /* by way of a bank-1 function */
+__attribute__((noinline)) void Edit(void) { sink = (unsigned)chan_write_record(sink) + 1; }
+B2T void ColdTurn(void) { Edit(); sink++; }
+#endif
+#ifdef CHAN_READ   /* reading a channel is allowed, and so is a writer called from bank 1 */
+B2T void ColdList(void) { sink = (unsigned)chan_get(sink) + 1; }
+#endif
+#ifdef TXOFF_CALL
+__attribute__((noinline, used)) int chanui_tx_off(void) { Helper(); return (int)sink; }
+#endif
+#ifdef TXOFF_B2
+B2T int chanui_tx_off(void) { return (int)sink; }
+#endif
 #ifdef ISR_READ
 void TIM2_IRQHandler(void) { Reader(); }
 #endif

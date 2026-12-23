@@ -40,5 +40,17 @@ one ADDR_DATA "address taken off allow-none.txt: Cold in .rodata" "interrupt|sto
 one ADDR_OK - "bank 2|bank-2|interrupt" "$tmp/allow-cold.txt"
 one STORE_B2 "bank-2 code on the store's path: ColdSave > Saver > Flash_Erase" "interrupt|address"
 one STORE_IN "bank-2 code on the store's path: Flash_Erase > Cold" "interrupt|address"
-[ $fails -eq 0 ] && echo "bank2 negtest: 13 of 13 ok" || echo "bank2 negtest: $fails of 13 FAILED"
+one STORE_PTR "bank-2 code on the store's path: ColdKey > chan_write_record" "interrupt|address"
+one STORE_PTR2 "bank-2 code on the store's path: ColdTurn > Edit > chan_write_record" "interrupt|address"
+one CHAN_READ - "bank 2|bank-2|interrupt"
+one TXOFF_CALL "bank-2 code in the TX check's chanui_tx_off: chanui_tx_off > Helper > Cold" "interrupt|address|store"
+one TXOFF_B2 "bank-2 code in the TX check's chanui_tx_off: chanui_tx_off" "interrupt|address|store"
+# the check's CHAN_STORE holds every function of the channel manager that calls s_be.store* or write_rec
+list=$(sed -n 's/^CHAN_STORE="\(.*\)"$/\1/p' "$chk")
+writers=$(awk '/^[a-z].*\(/ && !/;[ \t]*$/ { f = $0; sub(/\(.*/, "", f); sub(/.*[ *]/, "", f); b = $0; sub(/^[^(]*\(/, "", b); if (b ~ /s_be\.store|write_rec\(/) w[f] = 1; next }
+  /s_be\.store|[^a-z_]write_rec\(/ { w[f] = 1 } END { for (f in w) print f }' "$here/../../firmware/channel/channel_manager.c" | sort)
+missing=$(for w in $writers; do case "|$list|" in *"|$w|"*) ;; *) echo "$w" ;; esac; done | tr '\n' ' ')
+if [ "$(wc -w <<<"$writers")" -ge 5 ] && [ -z "$missing" ]; then echo "ok CHAN_STORE (the channel manager's $(wc -w <<<"$writers") writers)"
+else echo "FAIL CHAN_STORE: writers found:" $writers "; not in the check: $missing"; fails=$((fails + 1)); fi
+[ $fails -eq 0 ] && echo "bank2 negtest: 19 of 19 ok" || echo "bank2 negtest: $fails of 19 FAILED"
 exit $((fails > 0))

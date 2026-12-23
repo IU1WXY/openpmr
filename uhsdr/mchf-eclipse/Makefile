@@ -497,10 +497,12 @@ build-fw/%.o: $(PMR171_FW)/%.c
 # renamed into .bank2_text (firmware/include/bank2.h's rule, layout check 5). Only for files none of whose functions
 # is reached from an interrupt handler, reaches the store's erase or program, or has its address taken: so not
 # uiapps.c and keyscreen.c (they reach the store) nor fmapp.c and musicapp.c (reached from the PTT interrupt).
-# chanui_tx_off with what it calls, the channel's
-# TX off, stays in bank 1 with the TX check that asks it.
+# In these files two groups stay in bank 1 (B2_KEEP): chanui_tx_off with what it calls, the channel's TX off, with
+# the TX check that asks it; and what saves a channel, for the channel manager's writers reach the store's erase
+# through the backend's pointers (review-352). The layout check's check 5 fails a build where either lands in 8-9.
+B2_KEEP := chanui_tx_off|row_off|chanui_in_use|chanui_edit|chanui_key|chanui_turn|chanui_store_vfo|chanui_link_ext|chanui_set_step|chansets_load
 ROOM_B2_CODE := chanui/chanui chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg
-B2_TEXT = $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.text\./ && $$2 !~ /^\.text\.(chanui_tx_off|row_off|chanui_in_use)/ { printf " --rename-section %s=.bank2_text%s", $$2, $$2 }')
+B2_TEXT = $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.text\./ && $$2 !~ /^\.text\.($(B2_KEEP))(\.|$$)/ { printf " --rename-section %s=.bank2_text%s", $$2, $$2 }')
 build-fw/settings/settings.o: $(PMR171_FW)/settings/settings.c
 	$(ECHO) "  [CC] $@ (no LTO, strings to .bank2_ro)"
 	@mkdir -p $(dir $@)
@@ -530,8 +532,8 @@ PMR171_OS_DRV := uiapps_glue cat_glue uikeys_glue oproto_glue mainview_glue uimo
 # waits no longer: satellite tracking (pmr171_sat_glue.c, sat.c, sat_look.c: Pmr171Sat_Tick), the BT module
 # (btmod.c: Pmr171Bt_Poll) and the channel store (pmr171_chan_glue.c, chanstore.c: Pmr171Chan_Poll).
 # Also kept at -O2: t9.c, which grew at -Os (by 838 B). js8_msg.c grew too, under -flto; built without it
-# (ROOM_B2) it takes 7.7 KB at -Os against 10.4 KB. It makes and reads JS8's text, never on a keyed pass's way
-# to the TX protection tick: a send's frames are all made before the key-up (js8_run_start).
+# (ROOM_B2) it takes 7.7 KB at -Os against 10.4 KB. It makes and reads JS8's text. A message is never built while
+# keyed: one sent while the radio transmits, over JS8's own too, is built once TX is off (js8_run_start).
 PMR171_OS_FW += memmap/memmap mainview/mainview js8/js8_msg
 PMR171_OS_DRV += js8_ui wspr_ui modekey_glue
 $(patsubst %,build-fw/%.o,$(PMR171_OS_FW)) $(patsubst %,drivers/pmr171/pmr171_%.o,$(PMR171_OS_DRV)): EXTRA_CFLAGS += -Os

@@ -97,8 +97,15 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 # pointer: an even one is data, such as the end of .bank2_ro that crt's frame_dummy holds) only where
 # tools/bank2-addr-allow.txt lists it, reviewed by hand: a call through a pointer is not followed.
 # No bank-2 function reaches a store write by direct calls, and Flash_Erase and Flash_Program
-# reach no bank-2 function. Misses calls through a pointer, a pointer built otherwise (movw and
+# reach no bank-2 function. The channel manager calls the channel store through its backend's
+# pointers, so its writers (CHAN_STORE: every function of firmware/channel/channel_manager.c that
+# calls s_be.store*, and what calls write_rec; tools/layout-negtest checks the list against the
+# source) count as store writes for a bank-2 caller; its reads (chan_get) don't. chanui_tx_off, which
+# the TX check asks, is not in bank 2 and reaches no bank-2 function. Misses other calls through a
+# pointer, a CHAN_STORE function inlined into a bank-2 one (LTO: chanui.c and chansets.c are built
+# without it), a pointer built otherwise (movw and
 # movt into different registers, arithmetic), and a data word not 4-byte aligned.
+CHAN_STORE="chan_write_wire|write_rec|chan_write_record|chan_write_record_ext|chan_set_ext"
 B2_LO=$((0x08100000)) B2_HI=$((0x08140000)) B1_MIN_FREE=65536 end1=$APP_LO b2=0
 while read -r name size lma; do
   size=$((0x$size)) lma=$((0x$lma)); [ "$size" -eq 0 ] && continue
@@ -151,8 +158,9 @@ while IFS=$'\t' read -r what text; do
   case $what in
     addr) bad "a bank-2 function's address taken off ${allow##*/}: $text" ;;
     store) bad "bank-2 code on the store's path: ${text//>/ > }" ;;
+    txoff) bad "bank-2 code in the TX check's chanui_tx_off: ${text//>/ > }" ;;
   esac
-done < <(awk -v lo=$B2_LO -v hi=$B2_HI -v allow="$allow" '
+done < <(awk -v lo=$B2_LO -v hi=$B2_HI -v allow="$allow" -v chan="$CHAN_STORE" '
   function h(s,  i, n, c) { n = 0; s = tolower(s); sub(/^0x/, "", s)
     for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) break; n = n * 16 + c - 1 }
     return n }
@@ -184,9 +192,10 @@ done < <(awk -v lo=$B2_LO -v hi=$B2_HI -v allow="$allow" '
     for (f in lit) { m = split(lit[f], lv, " ")
       for (j = 1; j <= m; j++) { x = lv[j] - 1; if (lv[j] % 2 == 1 && (x in at) && !(base(at[x]) in ok)) print "addr\t" at[x] " in " f } }
     for (x in at) { y = x + 1; if ((y in dsec) && !(base(at[x]) in ok)) print "addr\t" at[x] " in " dsec[y] }
-    sr = "^(Flash_Erase|Flash_Program|HAL_FLASHEx_Erase|HAL_FLASH_Program|FLASH_Erase_Sector)(\\.|$)"
+    sr = "^(Flash_Erase|Flash_Program|HAL_FLASHEx_Erase|HAL_FLASH_Program|FLASH_Erase_Sector|" chan ")(\\.|$)"
     for (g in b2) { if (g ~ sr) print "store\t" g; else { p = walk(g, sr, 1); if (p != "") print "store\t" p } }
     for (g in fn) if (g ~ /^(Flash_Erase|Flash_Program)(\.|$)/) { p = walk(g, "", 2); if (p != "") print "store\t" p }
+    for (g in fn) if (g ~ /^chanui_tx_off(\.|$)/) { p = (g in b2) ? g : walk(g, "", 2); if (p != "") print "txoff\t" p }
   }' <(for s in $($OBJDUMP -h "$elf" | awk '/^ *[0-9]+ / { name = $2; next }
                                          name != "" { if (/LOAD/ && /CONTENTS/ && !/CODE/) print name; name = "" }'); do
        $OBJDUMP -s -j "$s" "$elf" | awk -v s="$s" -v lo=$B2_LO -v hi=$B2_HI '
