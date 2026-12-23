@@ -365,11 +365,12 @@ static void v1_ext(const struct chs2 *s, const uint8_t *e, uint8_t x[CHANSTORE_E
  * True: t is an older build's copy (every word of it that holds something is a CHS1 entry that checks; a sector
  * of ours never is, its base is no entry), and of what it holds the other sector has all the same but for one
  * channel at most, its record, its ext or both. A channel it lacks is no difference: no build takes a channel out
- * of a copy, so that sector's erase was cut part way, and only a sector out of use is erased. So a copy cut in the middle of its header, which chanstore.c writes last: the other sector is used.
+ * of a copy, so that sector's erase was cut part way, and only a sector out of use is erased. So a copy cut in the
+ * middle of its header, which chanstore.c writes last: the other sector is used.
  * It writes that header before the save that asked for the copy, so a cut copy differs in nothing, and an old
- * sector whose erase was cut differs in the saves made since, as a rule that one. What is lost in the worst case: one channel's newest
- * save, the one made as the power went, when the sector passed over was the newer one after all (its header
- * failed later, by a flash fault). Uses s->chan and s->ext, which index_store fills after it. */
+ * sector whose erase was cut differs in the saves made since, as a rule that one. What is lost in the worst case: every
+ * save to that one channel since the copy, not only the newest, when the sector passed over was the newer one after
+ * all (its header failed later, by a flash fault, with the older copy still there). Uses s->chan and s->ext, which index_store fills after it. */
 static bool v1_cut_copy(struct chs2 *s, int t)
 {
     const int o = 1 - t;
