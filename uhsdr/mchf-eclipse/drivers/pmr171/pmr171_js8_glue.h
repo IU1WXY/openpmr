@@ -36,8 +36,9 @@ int  Pmr171Js8_TxMsg(struct oproto_msg *m);                          /* JS8_TX n
  * js8_run.h's (JS8R_TEXT, HB, CQ), text UTF-8. NULL when it waits for its slot, else why nothing sends */
 const char *Pmr171Js8_PanelSend(uint8_t how, const char *text);
 /* a panel key while a JS8 message is under way: true when the key was the stop and does nothing else. MENU stops any
- * message; every other key but the ones that pick a row stops the radio's own (on_screen: the JS8 screen takes the keys) */
-bool Pmr171Js8_PanelKey(unsigned key, bool is_long, bool on_screen);
+ * message; every other key but the ones that pick a row stops the radio's own (on_screen: the JS8 screen takes the keys).
+ * int, not bool: pmr171_uikeys_glue.c calls it with UHSDR's bool */
+int Pmr171Js8_PanelKey(unsigned key, int is_long, int on_screen);
 /* true once when the radio's own message ended: *why NULL when it went out whole, else what stopped it */
 bool Pmr171Js8_PanelEnd(const char **why);
 void Pmr171Js8_Me(char call[12], char grid[5]);                      /* who it goes out as: the station, the GPS grid over it */

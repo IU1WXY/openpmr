@@ -385,7 +385,7 @@ const char *Pmr171Js8_PanelSend(uint8_t how, const char *text)
     return e == 0 ? NULL : e == OPE_TX_REFUSED ? "Not with Crypt on" : "JS8 can't send this text";
 }
 
-bool Pmr171Js8_PanelKey(unsigned key, bool is_long, bool on_screen)
+int Pmr171Js8_PanelKey(unsigned key, int is_long, int on_screen)
 {
     if (RUN.run == JS8R_IDLE) return false;
     const bool own = panel && !RUN.autoreply;
