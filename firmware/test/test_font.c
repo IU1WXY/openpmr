@@ -101,7 +101,8 @@ static void test_glyphs(int id, const p171_font_t *plain)
                     sum.bit += pack_stat.bit; sum.byte += pack_stat.byte; px += (unsigned)g->w * g->h;
                     if (pack_stat.bit > top.bit) { top = pack_stat; top_px = (unsigned)g->w * g->h; }
                     const unsigned size = (i + 1 < n ? f->glyph[i + 1].off : 0u) - q->off;
-                    CHECK(!f->packed || i + 1 == n || pack_stat.byte == size, "font %d U+%04X: read %u bytes of its %u", id, cp, pack_stat.byte, size);
+                    CHECK(!f->packed || i + 1 == n || (pack_stat.bit <= size * 8u && pack_stat.bit + 8u > size * 8u && pack_stat.byte <= size + 2u),
+                          "font %d U+%04X: read %u bits, %u bytes of its %u", id, cp, pack_stat.bit, pack_stat.byte, size);
                 }
             }
     }

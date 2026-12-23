@@ -9,7 +9,9 @@ A glyph's bits, first bit highest in its byte, each glyph from a byte of its own
   else pixels from the left until the row is full: the alpha (0-15) in the code for what is left of it (the row's
   start, a run of 0, a run of 15, another alpha) and what is above it (0, 1-14, 15; the first row: 0);
   after a 0 or a 15 its run in that alpha's own code: pixels less 1, or END, to the row's end
-Codes are canonical Huffman: p171_pack_count[code][n] symbols of n + 1 bits, in the order of p171_pack_sym.
+Each font's data ends in 2 spare bytes, for the reader looks 12 bits ahead.
+Codes are canonical Huffman: p171_pack_count[code][n] symbols of n + 1 bits, in the order of p171_pack_sym;
+p171_pack_fast[code][the next 4 bits] is the same for codes of up to 4 bits: (bits - 1) << 6 | symbol, 0xFF for a longer one.
 
 Run: python3 -I tools/fonts/pack_big_fonts.py [--check]   (--check: writes nothing, fails if the file is out of date)
 """
@@ -112,6 +114,18 @@ def make_codes(streams):
     return table, at, syms, bits
 
 
+def fast_table(bits):
+    out = []
+    for k in range(CODES):
+        row = [0xFF] * 16
+        for (code, s), b in bits.items():
+            if code == k and len(b) <= 4:
+                for v in range(int(b, 2) << (4 - len(b)), (int(b, 2) + 1) << (4 - len(b))):
+                    row[v] = (len(b) - 1) << 6 | s   # END in 4 bits makes 0xFF too: read the longer way
+        out += row
+    return out
+
+
 def c_bytes(values, per=16):
     return ["    " + ",".join(f"0x{v:02X}" for v in values[i:i + per]) + "," for i in range(0, len(values), per)]
 
@@ -129,13 +143,16 @@ def generate(src):
           "const uint8_t p171_pack_count[P171_PACK_CODES][P171_PACK_BITS] P171_FONT_BANK2 =", "{"]
     c += ["    { " + ", ".join(map(str, r)) + " }," for r in table]
     c += ["};", f"const uint8_t p171_pack_at[P171_PACK_CODES] P171_FONT_BANK2 = {{ {', '.join(map(str, at))} }};",
-          f"const uint8_t p171_pack_sym[{len(syms)}] P171_FONT_BANK2 =", "{"] + c_bytes(syms) + ["};", ""]
+          "const uint8_t p171_pack_fast[P171_PACK_CODES][16] P171_FONT_BANK2 =", "{"]
+    c += ["    { " + r.strip().rstrip(",") + " }," for r in c_bytes(fast_table(bits))]
+    c += ["};", f"const uint8_t p171_pack_sym[{len(syms)}] P171_FONT_BANK2 =", "{"] + c_bytes(syms) + ["};", ""]
     for n, head, extra, glyphs in fonts:
         data, off = bytearray(), []
         for s in streams[n]:
             b = "".join(str(v) if k is None else bits[k, v] for k, v in s)
             off.append(len(data))
             data += bytes(int(b[i:i + 8].ljust(8, "0"), 2) for i in range(0, len(b), 8))
+        data += bytes(2)   # the reader looks 12 bits ahead
         if len(data) > 0xFFFF:
             sys.exit(f"{n}: past 64 KB, the offsets are 16-bit")
         c += [f"static const uint8_t {n}_data[{len(data)}] P171_FONT_BANK2 =", "{"] + c_bytes(data) + ["};"]

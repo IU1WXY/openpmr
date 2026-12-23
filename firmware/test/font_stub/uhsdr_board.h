@@ -10,6 +10,6 @@ extern const mchf_display_t mchf_display;
 struct pack_stat { unsigned bit, byte; };
 extern struct pack_stat pack_stat;
 #ifndef P171_PACK_STAT
-#define P171_PACK_STAT(what) ((void)pack_stat.what++)
+#define P171_PACK_STAT(what, n) ((void)(pack_stat.what += (n)))
 #endif
 #endif

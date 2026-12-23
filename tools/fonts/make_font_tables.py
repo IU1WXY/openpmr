@@ -163,7 +163,8 @@ def emit(fonts, licence_first):
           "extern const p171_font_t* const p171_fonts[P171_FONT_COUNT];", "",
           "/* the packed ones and their codes (pmr171_font_big.c) */",
           "#define P171_PACK_CODES 14u", "#define P171_PACK_BITS 12u", "#define P171_PACK_W 32u   /* the widest glyph */",
-          "extern const uint8_t p171_pack_count[P171_PACK_CODES][P171_PACK_BITS], p171_pack_at[P171_PACK_CODES], p171_pack_sym[];"]
+          "extern const uint8_t p171_pack_count[P171_PACK_CODES][P171_PACK_BITS], p171_pack_at[P171_PACK_CODES],",
+          "                     p171_pack_fast[P171_PACK_CODES][16], p171_pack_sym[];"]
     h += [f"extern const p171_font_t {c_name(i)};" for i in PACKED]
     h += ["#ifdef P171_FONT_RAW   /* the same two unpacked, for the font test */"]
     h += [f"extern const p171_font_t {c_name(i)}_raw;" for i in PACKED] + ["#endif", "", "#endif", ""]

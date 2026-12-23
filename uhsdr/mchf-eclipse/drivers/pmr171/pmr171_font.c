@@ -65,50 +65,70 @@ uint16_t pmr171_text_lost;
 /* The two big fonts are packed (tools/fonts/pack_big_fonts.py says how): a glyph is read a row at a time, from
  * its first row down, into px. The test counts what it reads (P171_PACK_STAT). */
 #ifndef P171_PACK_STAT
-#define P171_PACK_STAT(what) ((void)0)
+#define P171_PACK_STAT(what, n) ((void)0)
 #endif
 typedef struct
 {
     const uint8_t* d;
-    uint8_t byte, left, w, below;   /* the byte being read and its bits left; the glyph's width; a row read already */
+    uint32_t bits;                  /* the last bits read, */
+    uint8_t left;                   /* of them not used yet, */
+    uint8_t w, below;               /* the glyph's width; a row read already */
     uint8_t px[P171_PACK_W];        /* the row's alphas */
 } pack_rd_t;
 
 static void pack_open(pack_rd_t* p, const p171_font_t* f, const p171_glyph_t* g)
 {
     p->d = f->data + g->off;
-    p->byte = p->left = p->below = 0;
+    p->bits = 0;
+    p->left = p->below = 0;
     p->w = g->w <= P171_PACK_W ? g->w : P171_PACK_W;
     memset(p->px, 0, sizeof(p->px));
 }
 
-static uint32_t pack_bit(pack_rd_t* p)
+/* the next P171_PACK_BITS bits, not used yet: reads up to 2 bytes past a glyph (each font's data ends in 2 spare) */
+static inline uint32_t pack_peek(pack_rd_t* p)
 {
-    P171_PACK_STAT(bit);
-    if (p->left == 0) { p->byte = *p->d++; p->left = 8; P171_PACK_STAT(byte); }
-    p->left--;
-    return (p->byte >> p->left) & 1u;
+    while (p->left < P171_PACK_BITS) { p->bits = p->bits << 8 | *p->d++; p->left += 8; P171_PACK_STAT(byte, 1); }
+    return (p->bits >> (p->left - P171_PACK_BITS)) & ((1u << P171_PACK_BITS) - 1u);
 }
 
 static uint8_t pack_sym(pack_rd_t* p, uint32_t code)
 {
+    uint32_t v = pack_peek(p);
+    const uint32_t e = p171_pack_fast[code][v >> (P171_PACK_BITS - 4u)];
+    if (e != 0xFF)   /* a code of 4 bits or fewer, as most are */
+    {
+        p->left -= (e >> 6) + 1u;
+        P171_PACK_STAT(bit, (e >> 6) + 1u);
+        return e & 63u;
+    }
     const uint8_t* n = p171_pack_count[code];
     const uint8_t* s = &p171_pack_sym[p171_pack_at[code]];
-    uint32_t v = 0, first = 0;   /* the bits so far; the first value of this length */
-    for (uint32_t i = 0; i < P171_PACK_BITS; i++)
+    /* v: less the codes shorter than this length */
+    for (uint32_t rest = P171_PACK_BITS; rest-- > 0; )
     {
-        v |= pack_bit(p);
-        if (v - first < n[i]) { return s[v - first]; }
-        s += n[i];
-        first = (first + n[i]) << 1;
-        v <<= 1;
+        const uint32_t k = *n++;
+        if (v < k << rest)
+        {
+            p->left -= P171_PACK_BITS - rest;
+            P171_PACK_STAT(bit, P171_PACK_BITS - rest);
+            return s[v >> rest];
+        }
+        v -= k << rest;
+        s += k;
     }
     return 0;
 }
 
-static void pack_row(pack_rd_t* p)
+static __attribute__((noinline)) void pack_row(pack_rd_t* p)   /* one copy for both prints */
 {
-    if (p->below && pack_bit(p)) { return; }   /* the row above again */
+    if (p->below)
+    {
+        const uint32_t again = pack_peek(p) >> (P171_PACK_BITS - 1u);
+        p->left--;
+        P171_PACK_STAT(bit, 1);
+        if (again) { return; }   /* the row above again */
+    }
     p->below = 1;
     uint32_t left = 0;   /* what is left of the pixel: the row's start, a run of 0, of 15, another alpha */
     for (uint32_t c = 0; c < p->w; )
@@ -163,7 +183,17 @@ uint16_t Pmr171Font_Print(uint16_t x, uint16_t y, const char* s, uint16_t fg, ui
         for (int16_t r = 0; r < h; r++)
         {
             const int16_t gy = r - g->y;
-            if (f->packed && gy >= 0 && gy < g->h) { pack_row(&rd); }
+            if (f->packed)
+            {
+                const uint8_t gw = gy >= 0 && gy < g->h ? rd.w : 0;
+                if (gw) { pack_row(&rd); }
+                for (int16_t c = 0; c < w; c++)
+                {
+                    const uint16_t gx = (uint16_t)(c - g->x);
+                    UiLcdHy28_BulkPixel_Put(pal[gx < gw ? rd.px[gx] : 0]);
+                }
+                continue;
+            }
             for (int16_t c = 0; c < w; c++)
             {
                 const int16_t gx = c - g->x;
@@ -171,7 +201,7 @@ uint16_t Pmr171Font_Print(uint16_t x, uint16_t y, const char* s, uint16_t fg, ui
                 if (gy >= 0 && gy < g->h && gx >= 0 && gx < g->w)
                 {
                     const uint16_t k = (uint16_t)(gy * g->w + gx);
-                    a = f->packed ? rd.px[gx] : (k & 1) ? (d[k >> 1] & 0x0F) : (d[k >> 1] >> 4);
+                    a = (k & 1) ? (d[k >> 1] & 0x0F) : (d[k >> 1] >> 4);
                 }
                 UiLcdHy28_BulkPixel_Put(pal[a]);
             }
