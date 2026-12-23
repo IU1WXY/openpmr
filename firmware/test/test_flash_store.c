@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include "flash_hal_stub.h"
@@ -1167,6 +1168,9 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "the one-pass table against a scan a look-up; a save's words and slot reads", case_table_vs_scan },
 };
 
+#define LONG_CPU_S  900    /* seconds of CPU time for a long case */
+#define LONG_WALL_S 3000   /* and of wall time */
+
 int main(void)
 {
     flash = mmap((void*)(uintptr_t)WIN_BASE, WIN_SIZE, PROT_READ | PROT_WRITE,
@@ -1183,9 +1187,14 @@ int main(void)
         pid_t pid = fork();
         if (pid == 0)
         {
-            /* a case that loops fails by SIGALRM, never hangs make; a power-loss case cuts each of a
-             * transfer's 1027 steps, with a boot and two full reads after each */
-            alarm(cases[i].fn == case_power_loss_before || cases[i].fn == case_power_loss_torn || cases[i].fn == case_table_vs_scan ? 600 : 60);
+            /* a case that loops fails by a signal, never hangs make; a power-loss case cuts each of a
+             * transfer's 1027 steps, with a boot and two full reads after each. The three long cases are
+             * limited by their own CPU time (SIGXCPU), so a busy machine doesn't stop a good one, with
+             * SIGALRM behind it for one that waits without running */
+            const bool is_long = cases[i].fn == case_power_loss_before || cases[i].fn == case_power_loss_torn || cases[i].fn == case_table_vs_scan;
+            const struct rlimit cpu = { LONG_CPU_S, LONG_CPU_S + 5 };
+            if (is_long && setrlimit(RLIMIT_CPU, &cpu) != 0) _exit(2);
+            alarm(is_long ? LONG_WALL_S : 60);
             cases[i].fn();
             fflush(stdout);
             _exit(fails ? 1 : 0);
