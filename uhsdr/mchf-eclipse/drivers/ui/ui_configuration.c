@@ -1409,7 +1409,8 @@ uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor* ced_p
     	DataLo=(uint16_t)(Data&0xffff);
 
         retval = UiWriteSettingEEPROM_UInt16(ced_ptr->id,DataHi);
-        retval = UiWriteSettingEEPROM_UInt16(ced_ptr->id+1,DataLo);
+        const uint16_t lo = UiWriteSettingEEPROM_UInt16(ced_ptr->id+1,DataLo);
+        if (retval == HAL_OK) { retval = lo; }   // save-result: the first half's failure kept
     }
     	break;
 //  case ConfigEntry_Bool:
@@ -1443,22 +1444,37 @@ static uint16_t UiConfiguration_WriteOwn(const ConfigEntryDescriptor* ced_ptr)
 }
 #endif
 
-uint16_t UiConfiguration_WriteConfigEntries()
+// save-result: a save's result is its first failed write's, whatever the later ones gave. One failure doesn't end
+// the save: the rest is still written (a power-off save has no later retry). A second one does: then the store itself
+// is failing, and on a full page each more write could cost an erase.
+#define SAVE_FAILS_END 2u
+static uint16_t save_result;
+static uint8_t save_fails;
+static bool save_put(uint16_t r)   // false: the save ends here
 {
-    uint16_t retval = HAL_OK;
-    int idx;
-    for (idx = 0; ConfigEntryInfo[idx].typeId != ConfigEntry_Stop ; idx++)
+    if (r != HAL_OK)
+    {
+        if (save_fails == 0) { save_result = r; }
+        save_fails++;
+    }
+    return save_fails < SAVE_FAILS_END;
+}
+
+static bool UiConfiguration_WriteConfigEntries(void)
+{
+    bool go = true;
+    for (int idx = 0; go && ConfigEntryInfo[idx].typeId != ConfigEntry_Stop ; idx++)
     {
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
         if (save_own_in)
         {
-            retval = UiConfiguration_WriteOwn(&ConfigEntryInfo[idx]);
+            go = save_put(UiConfiguration_WriteOwn(&ConfigEntryInfo[idx]));
             continue;
         }
 #endif
-        retval = UiConfiguration_WriteConfigEntryData(&ConfigEntryInfo[idx]);
+        go = save_put(UiConfiguration_WriteConfigEntryData(&ConfigEntryInfo[idx]));
     }
-    return retval;
+    return go;
 }
 
 #ifdef PMR171_BOARD
@@ -1750,6 +1766,7 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
 uint16_t UiConfiguration_SaveEepromValues(void)
 {
     uint16_t i, retval = 0x0;
+    bool go = true;   // save-result: see save_put
 
     if(ts.txrx_mode != TRX_MODE_RX)
     {
@@ -1759,6 +1776,8 @@ uint16_t UiConfiguration_SaveEepromValues(void)
     {
         uint8_t dmod_mode = ts.dmod_mode;
         uint32_t tune_own = df.tune_new;
+        save_result = HAL_OK;
+        save_fails = 0;
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
         save_pick(&tune_own, &dmod_mode);   // recall-keyed-12, 13: a channel or a scan: the VFO's own
 #endif
@@ -1783,13 +1802,13 @@ uint16_t UiConfiguration_SaveEepromValues(void)
             vfo[get_active_vfo()].band[ts.band->band_mode].decod_mode = dmod_mode;
 
             // TODO: move value to a static variable, so that it can be read/written with standard approach
-            retval = UiWriteSettingEEPROM_UInt8x2(EEPROM_BAND_MODE,
-                                       ((uint16_t)ts.band->band_mode| dmod_mode << 8));
+            go = save_put(UiWriteSettingEEPROM_UInt8x2(EEPROM_BAND_MODE,
+                                       ((uint16_t)ts.band->band_mode| dmod_mode << 8)));
 
             // TODO: move value to a static variable, so that it can be read/written with standard approach
-            if (retval == HAL_OK)
+            if (go)
             {
-                retval = UiWriteSettingEEPROM_UInt32(EEPROM_FREQ_HIGH,EEPROM_FREQ_LOW, tune_own);
+                go = save_put(UiWriteSettingEEPROM_UInt32(EEPROM_FREQ_HIGH,EEPROM_FREQ_LOW, tune_own));
             }
         }
         else
@@ -1803,36 +1822,38 @@ uint16_t UiConfiguration_SaveEepromValues(void)
 #else
 #define OWN_SLOT(v, i) (&vfo[(v)].band[(i)])
 #endif
-        for(i = 0; retval == HAL_OK && i < MAX_BANDS; i++)      // scan through each band's frequency/mode data
+        for(i = 0; go && i < MAX_BANDS; i++)      // scan through each band's frequency/mode data
         {
             // UiWriteSettingsBandMode(i,EEPROM_BAND0_MODE,EEPROM_BAND0_FREQ_HIGH,EEPROM_BAND0_FREQ_LOW,  &vfo[VFO_WORK].band[i]);
-            retval = UiWriteSettingsBandMode(i,EEPROM_BAND0_MODE_A,EEPROM_BAND0_FREQ_HIGH_A,EEPROM_BAND0_FREQ_LOW_A, OWN_SLOT(VFO_A, i));
-            if (retval == HAL_OK)
+            go = save_put(UiWriteSettingsBandMode(i,EEPROM_BAND0_MODE_A,EEPROM_BAND0_FREQ_HIGH_A,EEPROM_BAND0_FREQ_LOW_A, OWN_SLOT(VFO_A, i)));
+            if (go)
             {
-                UiWriteSettingsBandMode(i,EEPROM_BAND0_MODE_B,EEPROM_BAND0_FREQ_HIGH_B,EEPROM_BAND0_FREQ_LOW_B, OWN_SLOT(VFO_B, i));
+                go = save_put(UiWriteSettingsBandMode(i,EEPROM_BAND0_MODE_B,EEPROM_BAND0_FREQ_HIGH_B,EEPROM_BAND0_FREQ_LOW_B, OWN_SLOT(VFO_B, i)));
             }
         }
 #undef OWN_SLOT
 
-        if (retval == HAL_OK)
+        if (go)
         {
-            retval = UiConfiguration_WriteConfigEntries();
+            go = UiConfiguration_WriteConfigEntries();
         }
 
 
-        if (retval == HAL_OK)
+        if (go)
         {
-            retval = UiWriteSettingEEPROM_UInt32(EEPROM_XVERTER_OFFSET_HIGH,EEPROM_XVERTER_OFFSET_LOW,ts.xverter_offset);
+            go = save_put(UiWriteSettingEEPROM_UInt32(EEPROM_XVERTER_OFFSET_HIGH,EEPROM_XVERTER_OFFSET_LOW,ts.xverter_offset));
         }
-        if (retval == HAL_OK)
+        if (go)
         {
-            retval = UiWriteSettingEEPROM_UInt32(EEPROM_XVERTER_OFFSET_TX_HIGH,EEPROM_XVERTER_OFFSET_TX_LOW,ts.xverter_offset_tx);
+            go = save_put(UiWriteSettingEEPROM_UInt32(EEPROM_XVERTER_OFFSET_TX_HIGH,EEPROM_XVERTER_OFFSET_TX_LOW,ts.xverter_offset_tx));
         }
 
-        if (retval == HAL_OK)
+        if (go)
         {
             retval = UiWriteSettingEEPROM_Filter();
+            (void)save_put(retval);
         }
+        retval = save_result;
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
         save_own_in = false;   // recall-keyed-13: after the filter paths, which take the VFO's own too
 #endif
@@ -1844,9 +1865,8 @@ uint16_t UiConfiguration_SaveEepromValues(void)
             // write ram cache to EEPROM and switch back to I2C EEPROM use
         }
 
-        retval = ConfigStorage_CopyArray2Serial(EEPROM_KEYER_MEMORY_ADDRESS, (uint8_t *)ts.keyer_mode.macro, sizeof(ts.keyer_mode.macro));
-#else
-        retval = HAL_OK; // as upstream off I2C, where the keyer copy's HAL_OK replaced it
+        const uint16_t keyer = ConfigStorage_CopyArray2Serial(EEPROM_KEYER_MEMORY_ADDRESS, (uint8_t *)ts.keyer_mode.macro, sizeof(ts.keyer_mode.macro));
+        if (retval == HAL_OK) { retval = keyer; }
 #endif // !PMR171_BOARD
 
     }

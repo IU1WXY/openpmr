@@ -10,6 +10,8 @@
 
 A change takes effect as you turn. It is saved about 10 s after the last change, while the radio is receiving.
 
+If the radio can't save, it tries again every minute and, after five tries, shows "Settings are not being saved" once. Turn it off with the power key, which saves too. If it then shows "Settings were not saved", the changes are lost.
+
 Amber settings are the ones that change what goes out: TX lock, TX range, region, TX timer, SWR trip and the like. They are refused while the radio is transmitting, and the help line says "Not while transmitting". VOX can still be turned off or down then. Change the others between transmissions.
 
 <!-- source: docs/tester-guide.md, docs/settings-app.md §1 -->
