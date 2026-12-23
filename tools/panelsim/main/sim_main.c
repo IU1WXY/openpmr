@@ -255,7 +255,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "cwstored", "txoffnote", "mutenote", "bothnote" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "cwstored", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -1210,7 +1210,8 @@ static void ui_scene(const char* s)
     }
     else if (!strncmp(s, "pafloor", 7))
     {   /* fix-364c: the Power panel at the tuner's lowest, Low power off, turned down once: nothing moves, the key line says why.
-         * pafloortx: then a refused auto tune's note, as the main loop hands it on (this image's relays are off, so no tune starts here) */
+         * pafloortx: then a refused auto tune's note, as the main loop hands it on (this image's relays are off, so no tune starts here).
+         * pafloorend: the 5 s over with Key labels hidden: the line is black again (fix-364d) */
         extern int sim_power_steps;
         sim_power_steps = 1;
         pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a };
@@ -1226,6 +1227,12 @@ static void ui_scene(const char* s)
         const char* m = Pmr171UiKeys_Message();
         if (fl < 2u || RadioManagement_PowerStepShown() != fl || RadioManagement_PowerStepSet() != 1u || m == NULL || strcmp(m, "Tuner's lowest; see Low power") != 0)
         { fprintf(stderr, "pafloor: floor %u, step %u kept, the panel says '%s'\n", fl, (unsigned)RadioManagement_PowerStepSet(), m ? m : "nothing"); host_exit(2); }
+        if (!strcmp(s, "pafloorend"))
+        {
+            pmr171_key_labels = 0;
+            steps(520);
+            if (Pmr171UiKeys_Message() != NULL) { fprintf(stderr, "pafloorend: the note is still set\n"); host_exit(2); }
+        }
         if (!strcmp(s, "pafloortx"))
         {
             if (!Pmr171UiKeys_PanelNote("Tune needs 5 W: see Watt protection")) { fprintf(stderr, "pafloortx: no panel took the note\n"); host_exit(2); }
@@ -1233,7 +1240,7 @@ static void ui_scene(const char* s)
         }
     }
     else if (!strcmp(s, "cwstored"))
-    {   /* fix-364c: another panel's note, one too long for the line: CW keyer, Break-in changed, "Stored only" cut at a word */
+    {   /* fix-364c: another panel's note, whole on the line: CW keyer, Break-in changed (fix-364d: its text shortened to fit) */
         Pmr171UiKeys_OpenPanel(UK_P_CW);
         steps(50);
         for (int i = 0; i < 3; i++) { Pmr171UiKeys_Event(false, KEY_DOWN); steps(5); }

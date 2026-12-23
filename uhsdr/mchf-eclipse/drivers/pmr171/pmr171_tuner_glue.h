@@ -24,6 +24,7 @@ int         Pmr171Tuner_Present(void);
 /* The TUNE key: long starts a tune (the stock's long TUNE), short switches the
  * tuner on or off; either stops a running tune.  The text for the bottom line. */
 const char *Pmr171Tuner_Key(int is_long);
+const char *Pmr171Tuner_CatKey(int is_long);   /* the same from CAT: a text only when Watt protection refused the tune, else NULL */
 int Pmr171Tuner_AutoArmed(void);   /* 1: auto tune armed (the tuner on, Auto tune at SWR not off): the strip's AT */
 /* The main loop's 10 ms tick, before txprotect's.  Returns a text to show once
  * (the end of a tune, in plain words), else NULL. */

@@ -82,6 +82,25 @@ test('a step down the radio raises back sends "the lowest"; a typed step is kept
   assert.deepEqual(await run(16, 14, 15, undefined), [15], 'above the lowest: one step');
   assert.deepEqual(await run(5, 0, 4, undefined), [4], 'no lowest on this band');
   assert.deepEqual(await run(14, 14, 15, undefined), [15], 'up');
+  // fix-364d (review-364-3, low 4): presses quicker than the radio answers, each [step, inputType, or null for a program's], 5 ms apart
+  const quick = async (from, floor, presses) => {
+    const sent = [], ui = { power: { value: '', addEventListener(t, f) { this[t] = f; } } };
+    const session = { setState: async f => { sent.push(f.power_step); await new Promise(r => setTimeout(r, 60)); return { mode: 1, power_step: Math.max(f.power_step, floor) }; } };
+    const set2 = new Function('O', 'ui', 'session', 'state', 'control', 'showState', 'sayPower', 'say',
+      'let wanted = null, busy = false, powerSteps = true;' + set + box + 'return setState;')(O, ui, session, { mode: 1, power_step: from }, () => true, () => {}, () => {}, assert.fail);
+    for (const [step, inputType] of presses) {
+      if (inputType === null) set2({ power_step: step });
+      else { ui.power.value = String(step); ui.power.input({ inputType }); ui.power.onchange(); }
+      await new Promise(r => setTimeout(r, 5));
+    }
+    await new Promise(r => setTimeout(r, 400));
+    return sent;
+  };
+  assert.deepEqual(await quick(14, 14, [[13], [12], [11]]), [13, 11, 1], 'three quick presses: the lowest');
+  assert.deepEqual(await quick(16, 14, [[15], [14], [13]]), [15, 13, 1], 'down to the lowest and past it');
+  assert.deepEqual(await quick(20, 14, [[19], [18], [17]]), [19, 17], 'above the lowest: the last step');
+  assert.deepEqual(await quick(14, 14, [[13], [12], [11, 'insertText']]), [13, 11], 'then typed: kept as sent');
+  assert.deepEqual(await quick(14, 14, [[13], [12], [11, null]]), [13, 11], 'then a program: kept as sent');
   assert.deepEqual(await run(8, 14, 9, undefined), [9], 'up, from a step shown before the band moved: not a step down');
 });
 

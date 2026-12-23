@@ -360,6 +360,8 @@ int main(void)
         tick();
         const char *k = Pmr171Tuner_Key(1);
         CHECK(k && !strcmp(k, "Tune needs 5 W: see Watt protection"), "TUNE over the limit: refused at the press, with why");
+        k = Pmr171Tuner_CatKey(1);   /* fix-364d (review-364-3, low 2): asked for by CAT, the same note */
+        CHECK(k && !strcmp(k, "Tune needs 5 W: see Watt protection"), "CAT's tune over the limit: the key's note");
         for (unsigned i = 0; i < 300u; i++) tick();
         CHECK(keyups == 0u && !Pmr171Tuner_Busy(), "TUNE over the limit: no key-up");
         pmr171_watt_w = 5;
@@ -367,6 +369,14 @@ int main(void)
         CHECK(k && !strcmp(k, "Tuning at tune step: TUNE stops"), "TUNE at the limit: starts");
         for (unsigned i = 0; i < 300u && keyups == 0u; i++) tick();
         CHECK(keyups == 1u, "TUNE at the limit: keyed");
+        run();
+        CHECK(Pmr171Tuner_CatKey(0) == NULL && pmr171_tuner_on == 0, "CAT's short press: the tuner off, no note");
+        reset(0);
+        pmr171_tuner_on = 1; pmr171_watt_w = 5;
+        tick();
+        CHECK(Pmr171Tuner_CatKey(1) == NULL, "CAT's tune at the limit: no note");
+        for (unsigned i = 0; i < 300u && keyups == 0u; i++) tick();
+        CHECK(keyups == 1u, "CAT's tune at the limit: keyed");
         run();
     }
     pmr171_low_power = 0; pmr171_txcal.range = 0;

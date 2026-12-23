@@ -595,14 +595,20 @@ static uint8_t level_for(uint32_t hz)
 
 /* fix-364c (review-364-2, medium 1): a tune at hz would key its step over the user's Watt protection: what it needs and
  * the setting to raise. NULL: it fits, nothing measured there, or not in steps (the lowest level). */
+static char over_text[40];
 static const char *tune_over(uint32_t hz)
 {
-    static char t[40];
     const uint8_t w = RadioManagement_PowerStepSet() == 0u ? 0u : tun_tune_needs_w(tn.lay, pmr171_watt_w, hz);
     if (w == 0u)
         return NULL;
-    snprintf(t, sizeof t, "Tune needs %u W: see Watt protection", (unsigned)w);
-    return t;
+    snprintf(over_text, sizeof over_text, "Tune needs %u W: see Watt protection", (unsigned)w);
+    return over_text;
+}
+/* fix-364d: the same key asked for by CAT, whose reply has no reason: only this refusal comes back, for the screen */
+const char *Pmr171Tuner_CatKey(int is_long)
+{
+    const char *t = Pmr171Tuner_Key(is_long);
+    return t == over_text ? t : NULL;
 }
 /* the band and limit an auto tune was refused at this way: the trigger doesn't ask again there until one changes */
 static uint8_t over_band = TUN_NO_BAND, over_w;
@@ -1030,6 +1036,7 @@ int Pmr171Tuner_MemEntry(unsigned k, struct oproto_tuner_slot *s)
 #else
 
 const char *Pmr171Tuner_Key(int is_long) { (void)is_long; return "The tune transmits: off in this receive-only image"; }
+const char *Pmr171Tuner_CatKey(int is_long) { (void)is_long; return NULL; }
 const char *Pmr171Tuner_Tick(uint32_t ms) { (void)ms; return NULL; }
 int         Pmr171Tuner_Busy(void) { return 0; }
 int         Pmr171Tuner_CwHeld(void) { return 0; }

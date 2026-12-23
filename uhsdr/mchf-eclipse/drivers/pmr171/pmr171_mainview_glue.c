@@ -523,8 +523,8 @@ static void keybar_draw(void)
     if (m == NULL) { return; }
     if (!keybar_on)
     {
-        /* under the waterfall its next line gives the rows back: no clear */
-        if (m->wfall.y + m->wfall.h <= m->keybar.y) { UiLcdHy28_DrawFullRect(m->keybar.x, m->keybar.y, m->keybar.h, m->keybar.w, Black); }
+        /* under the waterfall its next line gives the rows back: no clear, but a panel has stopped it (fix-364d) */
+        if (popup || m->wfall.y + m->wfall.h <= m->keybar.y) { UiLcdHy28_DrawFullRect(m->keybar.x, m->keybar.y, m->keybar.h, m->keybar.w, Black); }
         return;
     }
     UiLcdHy28_DrawFullRect(m->keybar.x, m->keybar.y, m->keybar.h, m->keybar.w, C(strip));

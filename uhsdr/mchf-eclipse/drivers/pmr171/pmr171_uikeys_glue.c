@@ -179,15 +179,21 @@ void Pmr171UiKeys_Stays(uint32_t hz)
     Pmr171UiModes_Note(t);   /* a mode with a screen of its own says it there */
 }
 const char* Pmr171UiKeys_Message(void) { return ready ? st.msg : NULL; }
-bool Pmr171UiKeys_PanelNote(const char* s)
+void Pmr171UiKeys_Note(const char* s)
 {
     static char t[64];
-    if (!ready || st.panel == UK_P_NONE || s == NULL)
-        return false;
+    if (!ready || s == NULL)
+        return;
     snprintf(t, sizeof t, "%s", s);
     for (char* p = t; *p; p++) { if (*p == '\n') { *p = ' '; } }
     st.msg = t;
     st.bar_ms = UK_BAR_MS;
+}
+bool Pmr171UiKeys_PanelNote(const char* s)
+{
+    if (!ready || st.panel == UK_P_NONE || s == NULL)
+        return false;
+    Pmr171UiKeys_Note(s);
     return true;
 }
 const char* Pmr171UiKeys_Notice(void) { return ready ? uk_notice(&st) : NULL; }   /* keys-ind */
@@ -966,6 +972,7 @@ static bool tx_watch(uint32_t dt, bool key)
     if (key && Pmr171Ft8_PanelStop())
     {
         st.msg = "FT8 send stopped";
+        st.bar_ms = UK_BAR_MS;   /* fix-364d: this key goes no further, so the note needs its own time */
         return true;
     }
     return false;

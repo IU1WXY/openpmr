@@ -1262,14 +1262,20 @@ TXPRG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txprotect_glue.c
 MTRG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_meters_glue.c
 # fix-364c: the key line with a panel's note on it, keybar_draw cut from the main view's glue
 KBG_SRC = $(dir $(TUNG_SRC))pmr171_mainview_glue.c
+# fix-364d: and the key glue's notes, tx_watch and the end of its Poll, which time the note and take it off
+UKG_SRC = $(dir $(TUNG_SRC))pmr171_uikeys_glue.c
 KBG_T = $(if $(wildcard $(KBG_SRC)),build/test_keybar_glue)
 test: run-keybar-glue
 run-keybar-glue: $(KBG_T)
 	$(if $(KBG_T),timeout 60 ./build/test_keybar_glue,@echo "keybar glue: skipped, no $(KBG_SRC)")
-build/test_keybar_glue: test/test_keybar_glue.c $(KBG_SRC) $(MV) | build
+KBG_C = test/test_keybar_glue.c $(MV) $(UIK) $(KEY) $(TXP) $(BRD) rxpanel/rxpanel.c rxpanel/cwpanel.c
+build/test_keybar_glue: $(KBG_C) $(KBG_SRC) $(UKG_SRC) | build
+	awk '/^(void Pmr171UiKeys_Note|bool Pmr171UiKeys_PanelNote|static bool tx_watch)\(/{p=1} p{print} /^}/{p=0}' $(UKG_SRC) > build/ukg_fn.c
+	awk '/^    const bool on = uk_bar_on\(&st\);$$/{p=1} p{print} p&&/^    }$$/{exit}' $(UKG_SRC) > build/ukg_poll.c
+	@test "$$(grep -c '^}' build/ukg_fn.c) $$(grep -c SetKeyBar build/ukg_poll.c)" = "3 1" || { echo "keybar glue: the key glue's parts not found in $(UKG_SRC)"; exit 1; }
 	awk '/^static void keybar_draw\(void\)$$/{p=1} p{print} p&&/^}/{exit}' $(KBG_SRC) > build/keybar_fn.c
 	@test "$$(grep -c 'keybar_draw(void)' build/keybar_fn.c)" = 1 || { echo "keybar glue: keybar_draw not found in $(KBG_SRC)"; exit 1; }
-	$(CC) $(CFLAGS) -DKEYBAR_FN='"$(abspath build/keybar_fn.c)"' test/test_keybar_glue.c $(MV) -o $@ -lm
+	$(CC) $(CFLAGS) -DKEYBAR_FN='"$(abspath build/keybar_fn.c)"' -DUKG_FN='"$(abspath build/ukg_fn.c)"' -DPOLL_FN='"$(abspath build/ukg_poll.c)"' $(KBG_C) -o $@ -lm
 
 TUNG_T = $(if $(and $(wildcard $(TUNG_SRC)),$(wildcard $(TXPRG_SRC)),$(wildcard $(MTRG_SRC))),build/test_tune_glue)
 test: run-tune-glue

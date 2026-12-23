@@ -380,7 +380,7 @@
         const f = wanted; wanted = null;
         try { state = await session.setState(f); showState(); sayPower(f, state);
           const low = O.stepLowest(stepDown, f, state);
-          if (f.power_step) stepDown = 0;
+          if (f.power_step && !(wanted && wanted.power_step)) stepDown = 0; // fix-364d: a newer press waiting keeps its own
           if (low && !(wanted && wanted.power_step)) wanted = Object.assign({ power_step: 1 }, wanted);
         } catch (e) { say(e.message); }
       }

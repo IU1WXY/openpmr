@@ -377,7 +377,7 @@ uint32_t uk_entry_hz(const char *e);
 #define UK_MSG_NO_CAL "No calibration found: TX off"
 #define UK_MSG_NONE "Nothing on this key here"
 #define UK_MSG_NODIAL "No usual frequency here: not retuned"   /* decoders-mode; owner-asks-3: fits a 320 px line in F11 */
-#define UK_MSG_STORED "* Stored only: nothing uses it in this image yet"
+#define UK_MSG_STORED "* Stored only: not used yet"
 
 /* The DOT hold's carrier (tx-review finding 1), unused since dot-carrier (21 Dec 2026: a held DOT
  * no longer sends one; no firmware caller): any key or a PTT press ends it, and it has its
