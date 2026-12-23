@@ -91,6 +91,10 @@ test('JS8 sending: the TX line and the refusals made here', async () => {
   const s = { request: () => Promise.resolve('sent') };
   await assert.rejects(J.send(s, J.Js8Send.MSG, 1500, '  '), /No message/);
   await assert.rejects(J.send(s, J.Js8Send.MSG, 1500, 'A'.repeat(160)), /159 characters/);
+  await assert.rejects(J.send(s, J.Js8Send.MSG, 1500, '\u00C9'.repeat(80)), /accented letter counts as two/);
+  const sent = { request: (t, m) => Promise.resolve(m.text) };
+  assert.equal(await J.send(sent, J.Js8Send.MSG, 1500, '\u00E9'.repeat(79)), '\u00C9'.repeat(79));
+  assert.equal(await J.send(sent, J.Js8Send.MSG, 1500, 'ole\u0301'), 'OL\u00C9');   // a separate accent joined to its letter
   await assert.rejects(J.send(s, J.Js8Send.CQ, 100, ''), /200 to 2900/);
   await assert.rejects(J.send(s, J.Js8Send.AUTO, 1500, ''), /No JS8 send action/);
   assert.equal(await J.send(s, J.Js8Send.HB, 1500, 'ignored'), 'sent');
