@@ -507,6 +507,7 @@ unsigned chs2_good_sectors(const struct chs2 *s)
             m |= 1u << i;
     return m;
 }
+bool chs2_keeps_ours(const struct chs2 *s) { return s && s->damaged && (s->kind[0] == H_V2 || s->kind[1] == H_V2); }
 unsigned chs2_used_sector(const struct chs2 *s)
 {
     const int i = s ? cur(s) : -1;

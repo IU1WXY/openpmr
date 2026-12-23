@@ -120,6 +120,9 @@ unsigned chs2_reset_sectors(const struct chs2 *s);
 /* fix-123-1 1: the sectors that held a good copy at the open, ours or CHS1 (bit 0 sector_a, bit 1
  * sector_b): Reset store erases them last, so a failed erase never leaves the only copy gone */
 unsigned chs2_good_sectors(const struct chs2 *s);
+/* store-next-5: on a damaged store, the good copy Reset store keeps is ours, not an older build's (CHS1): only then is
+ * what was saved in the damaged copy all that is lost */
+bool chs2_keeps_ours(const struct chs2 *s);
 /* The sector of the copy the store reads now, ours or CHS1 (bit 0 sector_a, bit 1 sector_b), 0 with none.
  * Two good CHS1 copies (test.11 failed to erase its older one) are both good, but only the newer one
  * is used: Reset store erases this one last. */

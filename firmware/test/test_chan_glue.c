@@ -443,6 +443,28 @@ static void case_reset_damaged(void)
     CHECK(Pmr171Chan_ResetOffer() == 4);             /* store-next-4: its confirm says the good copy is kept */
     CHECK(Pmr171Chan_ResetStore() == 1 && erased == 1u << a && po[0] != 0xFF && pa[0] == 0xFF);
 }
+/* store-next-5 (review-store-fixes F1): the good copy beside is the older build's, as on every updated radio until our first
+ * copy: Reset store keeps it, but goes back to before the move, so the confirm is offer 1's */
+static void case_reset_damaged_older(void)
+{
+    static struct chanstore c1;
+    chan_record_t r;
+    uint16_t v = 0;
+    CHECK(chanstore_open(&c1, &flash_ops, CHANSTORE_SECTOR_A, CHANSTORE_SECTOR_B, CHANSTORE_MODEL_PMR171) == CHS_OK);
+    rec_fill(&r, 0x31);
+    CHECK(chanstore_put(&c1, 3, (const uint8_t*)&r, true) == CHS_OK);
+    v1_id = 7; v1_val = 100;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Chan_Backend()->store(4, &r) == 0 && Pmr171Store_SetPut(7, 400) == 0);
+    const unsigned a = cs.sector[cs.active];
+    ((uint8_t*)(uintptr_t)(0x08000000u + a * CHANSTORE_SECTOR_SIZE))[28] ^= 1;
+    next_boot();
+    CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 1 && strcmp(Pmr171Chan_Note(), "STORE DAMAGED, TX OFF") == 0);
+    CHECK(Pmr171Chan_ResetOffer() == 1);
+    CHECK(Pmr171Chan_ResetStore() == 1 && erased == 1u << a);
+    next_boot();
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetGet(7, &v) == 1 && v == 100);
+    CHECK(chs2_get(&cs, 3) != NULL && chs2_get(&cs, 4) == NULL);
+}
 /* store-next-4: damaged with nothing good beside: both sectors go, so the confirm stays the closed store's (offer 1) */
 static void case_reset_damaged_alone(void)
 {
@@ -538,6 +560,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "store-v2-fix-3 5: Reset store erases 12-13 only", case_reset_closed },
     { "store-v2-fix-5 6: Reset store refused in TX", case_reset_tx },
     { "fix-6-2 4: Reset store keeps a good copy beside a damaged one", case_reset_damaged },
+    { "store-next-5: kept, the older build's copy: the confirm says before the move", case_reset_damaged_older },
     { "store-next-4: the older copy's erase cut: the good one used, no note", case_old_erase_cut },
     { "store-next-4: a damaged store with no good copy: both erased", case_reset_damaged_alone },
     { "store-asks 2: two start-up faults of any cause close it", case_any_faults },

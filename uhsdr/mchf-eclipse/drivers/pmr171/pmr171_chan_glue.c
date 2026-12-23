@@ -231,8 +231,10 @@ int Pmr171Chan_Closed(void)
 /* fix-123-1 2: worked out from the store each time, so a save that completes the move ends the offer */
 int Pmr171Chan_ResetOffer(void)
 {
-    if (cs_closed)                               /* store-next-4: damaged, a good copy beside it that Reset store keeps */
-        return chs2_damaged(&cs) && chs2_good_sectors(&cs) ? 4 : 1;
+    /* store-next-4: damaged, a good copy beside it that Reset store keeps. store-next-5: ours; an older build's copy, there
+     * until our first copy, is from before the move, as offer 1's question says */
+    if (cs_closed)
+        return chs2_keeps_ours(&cs) ? 4 : 1;
     if (!cs_open)
         return 0;
     if (chs2_readonly(&cs) && !chs2_in_use(&cs))
