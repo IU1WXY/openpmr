@@ -40,7 +40,7 @@ image's `ts` = `0x2403e784`, so addresses differ from the V3.7.2 backup in
 (0x21 RX, 0x22 TX) and the band index (0x4B, recomputed from the frequency). It
 does **not** touch 0x23, 0x3E (the "DCS" guess), 0x41/0x43-0x46, the DMR-defaults
 copy 0x4C-0x65 (own-vs-call id order), or 0x66-0x73. Those are written by the
-store-VFO routine `0x08050df0`, not this CAT path, so settling them needs that
+store-VFO routine `0x08051604`, not this CAT path, so settling them needs that
 routine traced - out of scope here.
 
 ## Cross-references
