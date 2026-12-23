@@ -88,6 +88,10 @@ int32_t Pmr171Cat_RxGet(int c);
 void Pmr171Cat_RxSet(int c, int32_t v);
 int32_t Pmr171Cat_CwGet(int c);
 void Pmr171Cat_CwSet(int c, int32_t v);
+/* cat-cal-ram: a save or the settings hash sees the stored power calibration between
+ * Pmr171Cat_CalSaveView(true) and (false); the menu's own pwr_adj change is let go of the hold. */
+void Pmr171Cat_CalSaveView(int saving);   /* int: UHSDR's bool is int, the glue's is _Bool */
+void Pmr171Cat_CalDrop(volatile uint8_t *cell);
 void Pmr171Cat_SetSplit(int on);   /* dead-keys: the SPLIT key, through glue_set_split */
 /* ft817-ee-guard: UHSDR's FT-817 EEPROM write above 0x7FFF (cat_driver.c): 0 when a settings row's own set took
  * it, else nonzero (NACK) and nothing written (mw_ee_write). cat_ptt: the FT-817 driver's own PTT. */

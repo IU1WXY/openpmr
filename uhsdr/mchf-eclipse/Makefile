@@ -228,6 +228,7 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
 	drivers/pmr171/pmr171_ft817.c \
 	$(PMR171_FW)/cat/cat_proto.c \
 	$(PMR171_FW)/cat/cat_dispatch.c \
+	$(PMR171_FW)/cat/cal_hold.c \
 	$(PMR171_FW)/cat/cat_status.c \
 	$(PMR171_FW)/cat/cat_ports.c \
 	$(PMR171_FW)/spidma/spidma.c \

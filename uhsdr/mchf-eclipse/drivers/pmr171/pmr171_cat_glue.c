@@ -70,6 +70,7 @@ void       Ft817Cat_HandleProtocol(void);
 uhsdr_bool Ft817Cat_CatPttActive(void);
 
 #include "cat_dispatch.h"
+#include "cal_hold.h"             /* cat-cal-ram: CAT's power calibration held in RAM */
 #include "cat_status.h"
 #include "channel_manager.h"
 #ifdef PMR171_BOARD
@@ -667,6 +668,14 @@ static uint8_t pmr171_pwr_range;
  * by nothing and never saved. */
 static int16_t pmr171_cal_ram[11][MAX_BAND_NUM];
 
+/* cat-cal-ram: id 1's pwr_adj cells as set over CAT; a save writes what the store had (the owner,
+ * 22 Dec 2026: a CAT calibration change lasts only until power-off). */
+static cal_hold pmr171_cal_hold;
+_Static_assert(sizeof(ts.pwr_adj) <= CAL_HOLD_MAX, "cal_hold: every pwr_adj cell fits");
+
+void Pmr171Cat_CalSaveView(int saving) { cal_hold_view(&pmr171_cal_hold, saving != 0); }
+void Pmr171Cat_CalDrop(volatile uint8_t *cell) { cal_hold_drop(&pmr171_cal_hold, cell); }
+
 static uint32_t cal_band(void)
 {
     const uint32_t b = ts.band ? ts.band->band_mode : 0;
@@ -682,16 +691,17 @@ static int32_t glue_cal_get(uint8_t id)
     return id < 11 ? pmr171_cal_ram[id][cal_band()] : 0;
 }
 
-/* RAM only, clamped as UHSDR's calibration menu clamps; UHSDR saves pwr_adj with
- * its other settings, from its own save path only. */
+/* RAM only, clamped as UHSDR's calibration menu clamps: id 1 through pmr171_cal_hold, so the
+ * save (ui_configuration.c) writes the stored value and the radio uses this one until power-off. */
 static void glue_cal_set(uint8_t id, int32_t v)
 {
     if (id == 1) {
         const int32_t hi = RadioManagement_IsPowerFactorReduce(df.tune_old)
                          ? (int32_t)TX_POWER_FACTOR_MAX : (int32_t)(TX_POWER_FACTOR_MAX / 4);
-        ts.pwr_adj[RadioManagement_PowerIsHigh() ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()] =
-            (uint8_t)(v < TX_POWER_FACTOR_MIN ? TX_POWER_FACTOR_MIN : v > hi ? hi : v);
-        RadioManagement_SetPowerLevel(ts.band, ts.power_level);   /* as the menu */
+        if (cal_hold_set(&pmr171_cal_hold,
+                         &ts.pwr_adj[RadioManagement_PowerIsHigh() ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()],
+                         (uint8_t)(v < TX_POWER_FACTOR_MIN ? TX_POWER_FACTOR_MIN : v > hi ? hi : v)))
+            RadioManagement_SetPowerLevel(ts.band, ts.power_level);   /* as the menu */
         return;
     }
     if (id < 11) {

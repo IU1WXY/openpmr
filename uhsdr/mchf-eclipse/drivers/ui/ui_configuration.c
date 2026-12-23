@@ -22,6 +22,7 @@
 #include "pmr171_acall_glue.h"   /* the A-CALL store (acall) */
 #include "pmr171_modekey_glue.h"
 #include "pmr171_oproto_glue.h"   /* pmr171_usb_control (usb-control) */
+#include "pmr171_cat_glue.h"      /* cat-cal-ram: Pmr171Cat_CalSaveView */
 #include "opctl_usb.h"            /* OPCTL_USB_DEFAULT, no <stdbool.h> */
 #include "pmr171_nb.h"
 #include "pmr171_notch.h"
@@ -1365,6 +1366,9 @@ void UiConfiguration_ReadConfigEntryData(const ConfigEntryDescriptor* ced_ptr, b
 
     case ConfigEntry_UInt8:
         UiReadSettingEEPROM_UInt8(ced_ptr->id,ced_ptr->val_ptr,ced_ptr->val_default,ced_ptr->val_min,ced_ptr->val_max, load_default);
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        Pmr171Cat_CalDrop(ced_ptr->val_ptr);   // cat-cal-ram (#326): a load or "load defaults" ends CAT's hold, so its value saves
+#endif
         break;
     case ConfigEntry_UInt16:
         UiReadSettingEEPROM_UInt16(ced_ptr->id,ced_ptr->val_ptr,ced_ptr->val_default,ced_ptr->val_min,ced_ptr->val_max, load_default);
@@ -1483,6 +1487,9 @@ static bool save_put(uint16_t r)   // false: the save ends here
 static bool UiConfiguration_WriteConfigEntries(void)
 {
     bool go = true;
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    Pmr171Cat_CalSaveView(true);    // cat-cal-ram: CAT's power calibration is never saved
+#endif
     for (int idx = 0; go && ConfigEntryInfo[idx].typeId != ConfigEntry_Stop ; idx++)
     {
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
@@ -1494,6 +1501,9 @@ static bool UiConfiguration_WriteConfigEntries(void)
 #endif
         go = save_put(UiConfiguration_WriteConfigEntryData(&ConfigEntryInfo[idx]));
     }
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    Pmr171Cat_CalSaveView(false);   // on a save that ends early too
+#endif
     return go;
 }
 
@@ -1505,6 +1515,9 @@ static bool UiConfiguration_WriteConfigEntries(void)
 uint32_t UiConfiguration_SettingsHash(void)
 {
     uint32_t h = 2166136261u;
+#if defined(PMR171_CAT)
+    Pmr171Cat_CalSaveView(true);    // cat-cal-ram: a CAT calibration change starts no save
+#endif
     for (int idx = 0; ConfigEntryInfo[idx].typeId != ConfigEntry_Stop ; idx++)
     {
         uint32_t n;
@@ -1518,6 +1531,9 @@ uint32_t UiConfiguration_SettingsHash(void)
         }
         h = uitime_hash(h, (const void*)ConfigEntryInfo[idx].val_ptr, n);
     }
+#if defined(PMR171_CAT)
+    Pmr171Cat_CalSaveView(false);
+#endif
     const uint32_t mode = ts.dmod_mode;
     const uintptr_t band = (uintptr_t)ts.band;
     h = uitime_hash(h, &df.tune_new, sizeof(df.tune_new));
