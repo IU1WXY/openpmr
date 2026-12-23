@@ -46,6 +46,7 @@ void Pmr171UiKeys_Uncover(void);         /* the main view drawn again whole, a p
 void Pmr171UiKeys_UncoverClear(uint16_t x, uint16_t w);   /* the same after a clear of columns x..x+w, a band a pass; hidden till then */
 int Pmr171UiKeys_Uncovering(void);       /* a staged uncover not yet done (int: ui_spectrum.c declares it so) */
 /* The key line: a message, or NULL and the pairs. */
+void Pmr171UiKeys_Stays(uint32_t hz);   /* fix-359-2: the note that a picked mode keeps the dial */
 const char* Pmr171UiKeys_Message(void);
 /* keys-ind: the main screen's lasting notice (TX off, muted: which key undoes it), or NULL */
 const char* Pmr171UiKeys_Notice(void);

@@ -959,6 +959,11 @@ int ua_ft8_end(ua_ft8_t *t, unsigned mode_now, uint32_t hz_now, unsigned *mode, 
     return *mode < UK_MODES || *hz != 0;
 }
 
+int ua_ft8_stays(const ua_ft8_t *t, unsigned mode_now, uint32_t hz_now)
+{
+    return t->on && mode_now != t->to && hz_now == t->set && t->hz != t->set;
+}
+
 unsigned ua_text_mode(unsigned last)
 {
     return last == UK_MD_CW || last == UK_MD_RTTY || last == UK_MD_PSK ? last : UK_MD_CW;

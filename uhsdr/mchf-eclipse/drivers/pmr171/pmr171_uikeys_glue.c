@@ -124,6 +124,7 @@ void Pmr171UiKeys_ChanKey(bool is_long, uint8_t code)
     case UK_A_SIDEBAND:    UiDriver_Pmr171Action(P171_UA_SIDEBAND); break;
     case UK_A_NEXT_FILTER: UiDriver_Pmr171Action(P171_UA_FILTER); break;
     case UK_A_TONE_BURST:  UiDriver_Pmr171Action(P171_UA_BURST); break;
+    case UK_A_METER:       Pmr171MainView_NextMeter(); break;
     default: break;
     }
 }
@@ -162,6 +163,17 @@ bool Pmr171UiKeys_TakeTurn(int32_t d)
 }
 
 bool Pmr171UiKeys_Covers(void) { return ready && (st.panel != UK_P_NONE || Pmr171UiApps_Up()); }
+void Pmr171UiKeys_Stays(uint32_t hz)
+{
+    static char t[24];
+    if (st.msg != NULL && strcmp(st.msg, UK_MSG_NODIAL) == 0)
+        return;   /* it says the dial was not moved already */
+    snprintf(t, sizeof t, "stays on %lu.%03lu.%03lu", (unsigned long)(hz / 1000000u),
+             (unsigned long)(hz / 1000u % 1000u), (unsigned long)(hz % 1000u));
+    st.msg = t;
+    st.bar_ms = UK_BAR_MS;
+    Pmr171UiModes_Note(t);   /* a mode with a screen of its own says it there */
+}
 const char* Pmr171UiKeys_Message(void) { return ready ? st.msg : NULL; }
 const char* Pmr171UiKeys_Notice(void) { return ready ? uk_notice(&st) : NULL; }   /* keys-ind */
 
@@ -465,6 +477,7 @@ static void pop_frame(const mv_colours_t* c, int n, int rh, const char* title, c
 {
     const int h = 18 + n * rh + 4, x = 24, w = 272, y = pop_y(n, rh);
     uncover_flush();   /* linked-off-2: a staged uncover done first, under the panel */
+    Pmr171MainView_AlertClear();
     Pmr171MainView_Popup(true);   /* the main view's parts stop until uncover() */
     UiLcdHy28_DrawFullRect(x - 1, y - 1, h + 2, w + 2, col(c->amb));
     UiLcdHy28_DrawFullRect(x, y, h, w, col(c->panel));
@@ -557,7 +570,12 @@ static void draw_panel(int only)
     if (drawn)
         UiLcdHy28_DrawFullRect(26, y + 18, v * PANEL_RH + 3, 268, col(m->col->panel));   /* scrolled: every row, over a cleared area */
     else
-        pop_frame(m->col, v, PANEL_RH, p->title, "hold: back");
+    {
+        char rt[32];   /* fix-359-2: more rows than show: how many */
+        if (p->nrows > v) snprintf(rt, sizeof rt, "%u rows, hold: back", (unsigned)p->nrows);
+        else snprintf(rt, sizeof rt, "hold: back");
+        pop_frame(m->col, v, PANEL_RH, p->title, rt);
+    }
     for (int i = top; i < top + v; i++)
         panel_row(m->col, p, i, yb);
     list_drawn = st.row;
@@ -745,9 +763,14 @@ static void draw_list(void)
         }
         UiLcdHy28_DrawFullRect(x + 2, y + 18, v * rh + 3, w - 4, col(c->panel));
     }
-    else if (modes) pop_frame(c, v, rh, "Modes", "");
-    else if (keydir) pop_frame(c, v, rh, "Keys: press ; hold", "MENU closes");
-    else pop_frame(c, v, rh, "Band", "MENU tunes there");
+    else if (modes) pop_frame(c, v, rh, "Modes", "hold: back");   /* fix-359-2: the way out stays once the key line has gone */
+    else if (keydir)
+    {   /* more rows than show: how many */
+        char rt[32];
+        snprintf(rt, sizeof rt, "%u rows, MENU closes", uk_keydir_count);
+        pop_frame(c, v, rh, "Keys", rt);
+    }
+    else pop_frame(c, v, rh, "Band", "press: go, hold: back");
     for (int i = top; i < top + v; i++)
         list_row(c, i, x, yb, w, rh);
     list_drawn = st.row;
@@ -998,7 +1021,12 @@ static void apply(unsigned key, uint8_t kind, int arg)
         else if (uk_panel(st.panel)) { list_drawn = -1; panel_load(); draw_panel(-1); }
         else st.msg = "That panel comes in a later image";
         break;
-    case UK_A_APPS:        Pmr171UiApps_Open(); break;   /* the apps grid (pmr171_uiapps_glue.c) */
+    case UK_A_APPS:        /* the apps grid (pmr171_uiapps_glue.c) */
+        if (key == UK_MENU && kind == 0u && ts.txrx_mode == TRX_MODE_TX)
+            st.msg = "Not while sending";   /* fix-359-2: a press never covers the TX meters; only the knob's hold, as before */
+        else
+            Pmr171UiApps_Open();
+        break;
     case UK_A_MODE_LIST:   list_drawn = -1; draw_list(); break;   /* MODE: the Modes list */
     case UK_A_SET_MODE:    /* the mode list's pick, set up as a press's */
     {
@@ -1047,6 +1075,9 @@ static void apply(unsigned key, uint8_t kind, int arg)
     }
     case UK_A_DMR:         st.msg = "DMR settings: no DMR app yet"; break;   /* the stock's: DMR settings, with the module */
 #endif
+    case UK_A_CHANNELS:    /* BAND held (fix-359-2): what was open is closed above; channel mode takes the hold at its next tick */
+        if (!ts.menu_mode) Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND);
+        break;
     case UK_A_SCAN:        Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, o.arg > 0 ? KEY_RIGHT : KEY_LEFT); break;   /* the scan engine (chanui) */
     case UK_A_MUTE:
         /* keys-ind: mute is volume 0; unmute to the last volume above 0 (uk_unmute_vol), kept by uk_vol_seen */
@@ -1133,8 +1164,11 @@ void Pmr171UiKeys_Poll(void)
     nb_count_poll();
     pwr_poll();
     rx_follow_poll();
-    Pmr171UiApps_Poll(!ts.menu_mode && st.panel == UK_P_NONE && !st.entry_on && Pmr171MainView_Active());
-    Pmr171UiModes_Poll(!ts.menu_mode && st.panel == UK_P_NONE && !st.entry_on && Pmr171MainView_Active() && !Pmr171UiApps_Up());
+    /* fix-359-2: nor while channel mode's list is up or about to open: a mode's screen came back under it */
+    const bool home_free = !ts.menu_mode && st.panel == UK_P_NONE && !st.entry_on && Pmr171MainView_Active()
+                           && !Pmr171ChanUi_ListUp() && !Pmr171ChanUi_KeysWaiting();
+    Pmr171UiApps_Poll(home_free);
+    Pmr171UiModes_Poll(home_free && !Pmr171UiApps_Up());
     if (Pmr171UiModes_Up())
         return;   /* its own key line */
     if (ts.menu_mode || !Pmr171MainView_Active() || Pmr171UiApps_Up())

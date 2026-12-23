@@ -683,6 +683,15 @@ static void test_ft8(void)
     }
     ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
     CHECK(!ua_ft8_end(&t, UK_MD_FT8, 7076000, &m, &hz) && m == UK_MODES && hz == 0, "ft8: tuned in FT8, nothing put back");
+    /* fix-359-2: a mode picked on the dial the tile moved to: the screen says the dial stays, once */
+    CHECK(!ua_ft8_stays(&t, UK_MD_USB, 7074000), "stays: not in FT8, nothing to say");
+    ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
+    CHECK(ua_ft8_stays(&t, UK_MD_USB, 7074000) && ua_ft8_stays(&t, UK_MD_FM, 7074000) && ua_ft8_stays(&t, UK_MD_CW, 7074000), "stays: a voice mode and CW say so");
+    CHECK(!ua_ft8_stays(&t, UK_MD_FT8, 7074000), "stays: MENU held, the dial goes back");
+    CHECK(!ua_ft8_stays(&t, UK_MD_RTTY, 7080000), "stays: a mode with a dial of its own, or tuned since");
+    CHECK(!ua_ft8_end(&t, UK_MD_USB, 7074000, &m, &hz) && hz == 0 && !ua_ft8_stays(&t, UK_MD_USB, 7074000), "stays: said once");
+    ua_ft8_begin(&t, UK_MD_LSB, 7074000, 7074000);
+    CHECK(!ua_ft8_stays(&t, UK_MD_USB, 7074000), "stays: the tile did not move the dial");
     ua_ft8_begin(&t, UK_MD_USB, 9000000, 9000000);
     CHECK(ua_ft8_end(&t, UK_MD_FT8, 9000000, &m, &hz) && m == UK_MD_USB && hz == 0, "ft8: no band dial, only the mode back");
     ua_ft8_begin(&t, UK_MD_FT8, 14074000, 14074000);

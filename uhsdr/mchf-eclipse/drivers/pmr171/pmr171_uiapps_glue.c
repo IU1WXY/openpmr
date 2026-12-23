@@ -2738,8 +2738,12 @@ static void ft8_back(bool apps)
         return;
     unsigned m;
     uint32_t hz;
+    const bool stays = ua_ft8_stays(&ft8t, now, df.tune_new) != 0;
     if (!ua_ft8_end(&ft8t, now, df.tune_new, &m, &hz))
+    {
+        if (stays) Pmr171UiKeys_Stays(df.tune_new);   /* fix-359-2 (the owner, 23 Dec 2026): voice modes too, with a note */
         return;
+    }
     if (m < UK_MODES)
         (void)Pmr171ModeKey_Set(m);
     if (hz)

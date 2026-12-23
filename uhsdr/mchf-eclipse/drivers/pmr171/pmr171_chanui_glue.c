@@ -348,6 +348,8 @@ void Pmr171ChanUi_KeyEvent(uint8_t kind, uint8_t code)
     q_head++;
 }
 
+int Pmr171ChanUi_KeysWaiting(void) { return q_tail != q_head; }
+
 void Pmr171ChanUi_Turn(int32_t detents) { q_turn += detents; }
 
 int Pmr171ChanUi_OwnsKeys(void) { return cui_ready && chanui_owns_keys(&cui); }

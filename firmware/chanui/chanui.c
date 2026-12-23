@@ -543,6 +543,8 @@ enum chanui_act chanui_key(struct chanui *u, uint8_t key)
             u->state = CUI_CHAN;
             return CUI_A_RECALL;
         }
+        if (key != CUI_K_LEFT && key != CUI_K_LEFT_LONG && key != CUI_K_AF_LONG)
+            return CUI_A_NONE;   /* fix-359-2: only what the line says: MENU yes, LEFT no (and BAND held, back as everywhere) */
         u->state = CUI_MENU;
         return CUI_A_DRAW;
     }
@@ -671,7 +673,8 @@ uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE
     }
     case CUI_PICK:
         name_of(u->pick, nm);
-        snprintf(t, sizeof t, "Store in %s? %s", label, chanui_in_use(u->pick) && nm[0] ? nm : chanui_in_use(u->pick) ? "(in use)" : "(empty)");
+        if (chanui_in_use(u->pick)) snprintf(t, sizeof t, "Replace %s%s%s?", label, nm[0] ? " " : "", nm);   /* fix-359-2: it says what goes */
+        else snprintf(t, sizeof t, "Store in %s? (empty)", label);
         hint(t, sizeof t, "  ", "MENU: yes");
         colour = CUI_C_PICK;
         break;
@@ -685,7 +688,7 @@ uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE
         snprintf(t, sizeof t, "%s %-8s %s", u->state == CUI_EDIT ? "Edit" : "Menu", item_names[u->item], v);
         break;
     case CUI_CONFIRM:
-        snprintf(t, sizeof t, "%s %s? MENU yes, any key no", u->confirm == CUI_I_SAVE ? "Save over" : "Clear", label);
+        snprintf(t, sizeof t, "%s %s? MENU yes, LEFT no", u->confirm == CUI_I_SAVE ? "Save over" : "Clear", label);
         break;
     case CUI_LIST:
         snprintf(t, sizeof t, "%s", chanui_in_use(u->cur) ? "MENU go  RIGHT menu  LEFT close  A/B VFO"
@@ -789,7 +792,7 @@ uint16_t chanui_gone(struct chanui *u)
 const char *const *chanui_bar(const struct chanui *u, unsigned *n)
 {
     static const char *const scan[] = { "◀", "down", "▶", "up", "any other", "stop" };
-    static const char *const chan[] = { "knob", "ch", "◀▶", "save/hold scan", "A/B", "VFO" };   /* MENU is on the channel's own line; 32 bytes fit in 3 or 4 pairs */
+    static const char *const chan[] = { "knob", "ch", "▶", "save", "hold ▶", "scan", "A/B", "VFO" };   /* MENU is on the channel's own line; 32 bytes fit in 3 or 4 pairs */
     static const char *const pick[] = { "knob", "ch", "MENU", "save here", "◀", "back", "A/B", "VFO" };
     static const char *const name[] = { "knob", "pick", "◀▶", "move", "MENU", "save", "A/B", "VFO" };
     static const char *const menu[] = { "knob", "row", "MENU", "change", "◀", "back", "A/B", "VFO" };
