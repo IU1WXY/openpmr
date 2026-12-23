@@ -23,9 +23,13 @@ SECTIONS = {
 FAULT_MARK = 0xFA17FA17
 FAULTS = {2: "NMI", 3: "HardFault", 4: "MemManage", 5: "BusFault", 6: "UsageFault", 15: "a stall while keyed"}
 PAGES = ("erased", "neither erased nor marked", "receiving", "received", "valid")
+# The app's own file (web/devreport.js) leaves these out, and so does `pmr171 diag` without --full: what comes from the
+# unit's calibration (the drive outputs, the power factor, the meter's trims and raw readings) and the exact frequency.
+PRIVATE = ("tx_hz", "dac", "factor_x1000", "scales", "counts", "rest", "first", "steady", "now")
+HASH_TRIES = 3            # a sector written during its hash (ERROR 7, detail 1): asked again
 OLD = "This radio's firmware doesn't have the reports yet: update it first."
 WORDS = {Err.BUSY: "the radio is transmitting, a key-up waits, or it is busy with another request",
-         Err.LINK_REFUSED: "only over the USB cable", Err.LISTEN_ONLY: "the radio didn't give this link control"}
+         Err.LINK_REFUSED: "only from a program on the USB cable itself", Err.LISTEN_ONLY: "the radio didn't give this link control"}
 
 
 def name_words(section: int, data: bytes) -> dict:
@@ -46,11 +50,15 @@ def _link(u, control: bool = False):
     return link
 
 
+def _refused(e) -> UpdateError:
+    return UpdateError(f"The radio refused: {WORDS.get(e.code, e)}.", "refused")
+
+
 def _ask(link, mtype, fields, reply, timeout):
     try:
         return link.request(mtype, fields, {reply}, timeout)
     except RadioError as e:
-        raise UpdateError(f"The radio refused: {WORDS.get(e.code, e)}.", "refused") from None
+        raise _refused(e) from None
     except LinkLost as e:
         raise UpdateError(f"The link was lost: {e}.", "stopped") from None
 
@@ -63,7 +71,18 @@ def read(u, sections=(0, 1, 2)) -> dict:
 
 def sector_hash(u, sector: int) -> str:
     """One flash sector's SHA-256 in hex, worked out on the radio; its bytes never leave it."""
-    f = _ask(_link(u), T.DIAG_GET, {"section": DIAG_SECTOR, "arg": sector}, T.DIAG, 5.0)
+    link, f = _link(u), None
+    for _ in range(HASH_TRIES):
+        try:
+            f = link.request(T.DIAG_GET, {"section": DIAG_SECTOR, "arg": sector}, {T.DIAG}, 5.0)
+            break
+        except RadioError as e:
+            if (e.code, e.detail) != (Err.BUSY, 1):
+                raise _refused(e) from None
+        except LinkLost as e:
+            raise UpdateError(f"The link was lost: {e}.", "stopped") from None
+    if f is None:
+        raise UpdateError("The radio kept saving to that sector while it worked the hash out: try again.", "stopped")
     if (f["section"], f["arg"]) != (DIAG_SECTOR, sector):
         raise UpdateError("The radio answered for another sector.", "stopped")
     return f["data"].hex()
@@ -72,18 +91,27 @@ def sector_hash(u, sector: int) -> str:
 def restart(u, save: bool = True, back_s: float = 40.0) -> int:
     """RESTART, then the radio seen again with a new uptime (ms), which is returned."""
     link = _link(u, control=True)
-    before = _uptime(link)
+    before, t0 = _uptime(link), u.clock.now()
     how = _ask(link, T.RESTART, {"how": RESTART_SAVE if save else RESTART_UNSAVED}, T.RESTART, 20.0)["how"]
     if how == RESTART_NOT_SAVED:
-        raise UpdateError("The settings were not saved, so the radio did not restart.", "stopped")
+        raise UpdateError("The settings were not saved, so the radio did not restart. pmr171 restart --no-save restarts it "
+                          "without them: what changed since the last save is lost.", "stopped")
+    try:                                          # the reset comes 200 ms after the answer; a key-up before it drops it
+        link.wait_for((), 0.6, about={T.RESTART})
+    except RadioError:
+        raise UpdateError("A key-up came first, so the radio did not restart.", "stopped") from None
+    except LinkLost:
+        pass                                      # the port went away: the restart
     u.say("Settings saved; the radio restarts." if how == RESTART_SAVE else "The radio restarts, settings not saved.")
     u.drop()
     end = u.clock.now() + back_s
     while u.clock.now() < end:
         u.clock.sleep(1.0)
         try:
-            up = _uptime(u.connect(max(1.0, end - u.clock.now()), control=False))
-            if up < before:                       # a new start: its count began again
+            link = u.connect(max(1.0, end - u.clock.now()), control=False)
+            since = (u.clock.now() - t0) * 1000
+            up = _uptime(link)
+            if up < since + before / 2:           # a new start, not older than t0; without one it is before + since or more
                 return up
         except OSError:
             pass
@@ -95,8 +123,17 @@ def _uptime(link) -> int:
     return name_words(0, _ask(link, T.DIAG_GET, {"section": 0}, T.DIAG, 2.0)["data"])["uptime_ms"]
 
 
-def lines(d: dict) -> list:
-    """The sections as text: what the words say, then every word."""
+def shared(d: dict) -> dict:
+    """The sections with only what the app's report holds: no PRIVATE word, none this tool has no name for, whole MHz."""
+    out = {n: {k: v for k, v in s.items() if k not in PRIVATE and k != "more"} for n, s in d.items()}
+    if "tx_hz" in d.get(1, {}):
+        out[1]["tx_mhz"] = d[1]["tx_hz"] // 1000000
+    return out
+
+
+def lines(d: dict, full: bool = False) -> list:
+    """The sections as text: what the words say, then every word; only what the app's report holds, unless `full`."""
+    d = d if full else shared(d)
     out = []
     s = d.get(0)
     if s:
@@ -109,7 +146,8 @@ def lines(d: dict) -> list:
             out.append("fault    : none since power-on")
     k = d.get(1)
     if k:
-        out.append(f"key-up   : {k['keyups']} since the start; the last {k['tx_hz'] / 1e6:.6f} MHz, {k['keyed_ms']} ms, step {k['step']}, "
+        mhz = f"{k['tx_hz'] / 1e6:.6f}" if full else k["tx_mhz"]
+        out.append(f"key-up   : {k['keyups']} since the start; the last {mhz} MHz, {k['keyed_ms']} ms, step {k['step']}, "
                    f"{k['fwd_mw']} mW forward, SWR {k['swr_x100'] / 100:.2f}, trip reason {k['flags'] >> 8 & 0xFF}")
     st = d.get(2)
     if st and "slots" in st:
@@ -118,4 +156,6 @@ def lines(d: dict) -> list:
                    f"{st['last_save'] >> 16} saves, first error 0x{st['error']:08x}")
     for n, sec in d.items():
         out.append(f"section {n}: " + " ".join(f"{name}=0x{v:x}" if isinstance(v, int) else f"{name}={v}" for name, v in sec.items()))
+    if full:
+        out.append("With this unit's calibration words and the exact transmit frequency: leave --full off for a public report.")
     return out

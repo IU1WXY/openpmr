@@ -759,6 +759,15 @@ static void case_store_diag(void)
     CHECK(w[6] == Pmr171Flash_EccCount() && programs == before);
     CHECK(Pmr171Flash_HashRead(WIN_BASE, fw) == 1 && !memcmp(fw, flash, FW));
     CHECK(Pmr171Flash_HashRead(0x08200000u, fw) == 0 && Pmr171Flash_HashRead(0x07FFFFE0u, fw) == 0 && Pmr171Flash_HashRead(WIN_BASE + 4u, fw) == 0);
+    /* review-358 M2: each sector's own count of programs and erases, 10 to 13, the channel store's too */
+    uint32_t n[16], word[PMR171_FW_WORDS] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    for (uint32_t s = 0; s < 16u; s++) n[s] = Pmr171Flash_Writes(s);
+    CHECK(Flash_UpdateVariable(7, 0x4321) == HAL_OK && Pmr171Flash_Writes(10) != n[10] && Pmr171Flash_Writes(11) == n[11]);
+    n[10] = Pmr171Flash_Writes(10);
+    CHECK(Pmr171Flash_ChanProgram(0x08180000u, word) == 0 && Pmr171Flash_Writes(12) == n[12] + 1u && Pmr171Flash_Writes(13) == n[13]);
+    CHECK(Pmr171Flash_ChanErase(13) == 0 && Pmr171Flash_Writes(13) == n[13] + 1u && Pmr171Flash_Writes(12) == n[12] + 1u);
+    CHECK(Pmr171Flash_ChanErase(12) == 0 && Pmr171Flash_Writes(12) == n[12] + 2u && Pmr171Flash_Writes(10) == n[10]);
+    for (uint32_t s = 0; s < 17u; s++) if (s < 10u || s > 13u) CHECK(Pmr171Flash_Writes(s) == 0u);
 }
 
 static void case_unit_start(void)

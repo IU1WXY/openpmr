@@ -64,6 +64,8 @@ static void t_count_stops(void)
     for (unsigned i = 0; i < 7; i++) HB_WORDS[4 + i] = 0xA0u + i;
     boot_done = false; words(2); Pmr171Fault_BootDone(); Pmr171Fault_Words(w);
     CHECK(w[0] == 2u && w[1] == 0xA0u && w[2] == 0xA1u && w[7] == 0xA6u && PMR171_FAULT_WORDS == 8u);
+    boot_done = false; words(0); start_faults = 0; words(2); Pmr171Fault_Words(w);
+    CHECK(w[0] == 2u);                                               /* review-358 L1: the first 15 s: the live count */
     boot_done = false; words(0); Pmr171Fault_BootDone(); Pmr171Fault_Words(w);
     CHECK(w[0] == 0u);
     for (unsigned i = 0; i < 7; i++) HB_WORDS[4 + i] = 0u;

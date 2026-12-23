@@ -1616,6 +1616,11 @@ static void link_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, u
         link_error(l, OPE_LINK_REFUSED, type, seq, 0);
         return;
     }
+    if (type == OP_RESTART && l->kind != OPL_USB) {   /* the cable's own client alone. A RESTART relayed over the cable for a
+                                                         guest (RELAY, #269) must be refused here too (review-358 M3) */
+        link_error(l, OPE_LINK_REFUSED, type, seq, OPROTO_WHY_OWN_CABLE);
+        return;
+    }
     if (type == OP_PTT) {
         if (m.u.ptt.on && l->ka.keyed) { oproto_ka_set(&l->ka, true, l->now_ms); return; }  /* the keep-alive */
         if (!m.u.ptt.on) oproto_ka_set(&l->ka, false, l->now_ms);
