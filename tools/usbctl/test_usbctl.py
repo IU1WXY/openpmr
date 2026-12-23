@@ -459,6 +459,9 @@ class FakeProbe:
     def fm_hi(self):                  # Probe.fm_hi: None, an image without #318
         return getattr(self.r, "fm_hi", None)
 
+    def meter_curve(self):            # Probe.meter_curve: False, an image that scales its record's watts
+        return getattr(self.r, "curve", False)
+
     def band_memory(self, band):
         return self.r.band_mem[band]
 
@@ -999,7 +1002,7 @@ class XWatch:
         if r.bad_read and r.tx:
             raise U.Stop("a failed probe read: openocd reported an error or a word was missing")
         w = [0x54584C33, r.keyups, r.txl_hz, r.keyed_ms, int(r.fwd * 1000), 0, int(r.swr * 100)] + [0] * 8
-        w[10] = 100 << 16 | 100               # the forward trim and the meter scale, percent
+        w[10] = getattr(r, "scale", 100) << 16 | 100   # the forward trim and the meter scale, percent
         w[11], w[12] = int(r.tx) | r.reason << 8 | r.flags_x, (r.pa & 0xFFFF) << 16 | (r.pa & 0xFFFF)
         v = {"txrx": int(r.tx), "step": 25 - r.step, "dial": r.fa + r.dial_off,
                            "mode": 5 if r.ma == 6 else r.ma, "swr": r.swr, "fwd": r.fwd if r.tx else 0.0, "pa": r.pa,
@@ -2801,8 +2804,69 @@ def test_x_blind_ok_names_the_band(xrig):
 def test_swr_read_is_the_firmware_floor(mw, scale, flags, want):
     txl = [0] * 15
     txl[4], txl[10], txl[11] = mw, scale << 16 | 100, flags
-    assert U.swr_read(txl) is want
-    assert U.swr_read(None) is False
+    assert U.swr_read(txl, False) is want
+    assert U.swr_read(None, False) is False
+
+
+@pytest.mark.parametrize("mw,scale,hz,want", [(80, 500, 7100000, False), (81, 500, 7100000, True), (81, 500, 145000000, False),
+                                              (4000, 0, 7100000, False), (81, 50, 29999999, True), (79, 50, 7100000, False)])
+def test_swr_read_on_a_curve_image_leaves_the_scale_out_at_hf(mw, scale, hz, want):
+    txl = [0] * 15                           # review-364-2: such an image doesn't scale its record's watts
+    txl[2], txl[4], txl[10] = hz, mw, scale << 16 | 100
+    assert U.swr_read(txl, True) is want
+
+
+def test_power_over_on_a_curve_image_leaves_the_scale_out(krig):
+    radio, run = krig                        # 0.29 W in the record at step 1 is too much; scale 500 made it 0.06 W
+    txl = [0] * 15
+    txl[2], txl[4], txl[7], txl[10] = 7100000, 290, 1, 500 << 16 | 100
+    v = {"txl": txl, "txrx": 0}
+    assert U.power_over(7100000, 1, v, True, False) is None
+    assert "the record's peak forward 0.29 W" in U.power_over(7100000, 1, v, True, True)
+    txl[2], txl[10] = 0, 100 << 16 | 100     # at 100 both ways agree
+    assert U.power_over(7100000, 1, v, True, False) == U.power_over(7100000, 1, v, True, True)
+
+
+@pytest.mark.parametrize("curve,code_want", [(True, 2), (False, 0)])
+def test_the_row_uses_the_images_curve(krig, monkeypatch, curve, code_want):
+    radio, run = krig
+    radio.curve, radio.scale = curve, 500
+    real = XWatch.next
+
+    def nxt(self, timeout):
+        t, v = real(self, timeout)
+        if radio.keyups and not radio.tx:
+            v["txl"][4] = 290
+        return t, v
+    monkeypatch.setattr(XWatch, "next", nxt)
+    code, out = run("X", *X1)
+    assert code == code_want and ("after the key-up: more power than step 1 asks" in out) is curve and not radio.tx, out
+
+
+@pytest.mark.parametrize("a,want", [(0.002, True), (0.0, False), (float("nan"), None), (float("inf"), None)])
+def test_meter_curve_reads_the_live_curve_once(monkeypatch, a, want):
+    p, asked = object.__new__(U.Probe), []
+    p.elf, p._curve = "x.elf", None
+    words = [U.struct.unpack("<I", U.struct.pack("<f", x))[0] for x in (100.0, a, 1.0)]
+    p._words = lambda sym, off, n, timeout=120: asked.append((sym, off, n)) or words
+    monkeypatch.setattr(U, "nm_sized", lambda e: {U.CURVE_SYM: [(0x24000500, 12)]})
+    if want is None:
+        with pytest.raises(U.Stop, match="gave no number"):
+            p.meter_curve()
+        return
+    assert p.meter_curve() is want and p.meter_curve() is want and asked == [(U.CURVE_SYM, 0, 3)]
+
+
+def test_meter_curve_not_in_the_image_or_no_symbols(monkeypatch):
+    p = object.__new__(U.Probe)
+    p.elf, p._curve = "x.elf", None
+    p._words = lambda *a, **k: pytest.fail("read")
+    monkeypatch.setattr(U, "nm_sized", lambda e: {"ts": [(0x24000100, 4)]})
+    assert p.meter_curve() is False          # from before the curve: scaled, as before
+    p._curve = None
+    monkeypatch.setattr(U, "nm_sized", lambda e: {})
+    with pytest.raises(U.Stop, match="no symbols"):
+        p.meter_curve()
 
 
 @pytest.mark.parametrize("row", ["X", "K1", "T1", "T2", "T3"])

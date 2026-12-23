@@ -623,6 +623,7 @@ class Probe:
         sys.path.insert(0, os.path.join(TOOLS, "swd"))
         import txrows                                    # noqa: E402  (loads run.py)
         self.elf, self.run, self.swd, self.run_dir, self._x = elf, run, txrows.run, run_dir, None
+        self._curve = None
         self.addr = txrows.resolve(elf, run_dir)
         self.base = {}
 
@@ -654,6 +655,23 @@ class Probe:
 
     def txlast(self):
         return self._words("pmr171_txlast", 0, 15)
+
+    def meter_curve(self):
+        """Whether the image shows HF forward power from its counts curve, so its record's watts carry no meter scale
+        (meters.c). Read once; a failed read, or no symbol table to look in, stops."""
+        if self._curve is None:
+            syms = nm_sized(self.elf)
+            if not syms:
+                raise Stop("probe: no symbols read from the ELF, so whether its record is scaled is not known")
+            if x_sym(syms, CURVE_SYM) is None:
+                self._curve = False              # an image from before the curve
+            else:
+                w = self._words(CURVE_SYM, 0, 3)
+                a = struct.unpack("<f", struct.pack("<I", w[1]))[0] if len(w) == 3 else math.nan
+                if not math.isfinite(a):
+                    raise Stop(f"probe read of {CURVE_SYM} gave no number")
+                self._curve = a > 0
+        return self._curve
 
     def band_memory(self, band):
         """vfo[VFO_A].band[band].dial_value: VFO A's stored frequency for UHSDR band index `band`."""
@@ -2420,6 +2438,8 @@ X_FLOATS, X_SIGNED = {"swr", "fwd"}, {"pa"}
 # Optional: an image may have none of these (fw-i40h7.elf of 18 Dec 2026: no swr_last or meters symbol). Then
 # the SWR is pmr171_txlast's (this key-up's highest) and the PA temperature its peak-while-keyed word.
 X_OPTIONAL = {"swr", "pa", "pa_known", *TOUCH, *POWER_FIELDS}
+CURVE_SYM = "pmr171_meter_curve_live"    # meters.h: rest, a, b as floats; a over 0 where the counts curve is used
+HF_TOP_HZ = 30000000             # the firmware leaves the counts curve off at V/UHF (steptable.py)
 SWR_FWD_MIN_MW = 80              # METERS_SWR_FWD_MIN_W: under it, before the meter scale, no SWR is worked out
 TXL_SWR_BAD = 8                  # METERS_TXL_SWR_BAD: an SWR reading that was no number
 SWR_BAD = "an SWR reading that was no number (the radio counts it as over)"
@@ -2432,11 +2452,18 @@ def is_dry(ctx):
     return bool(getattr(ctx.a, "dry", False))
 
 
-def swr_read(txl):
+def record_scale(txl, curve):
+    """The meter scale in the record's watts, percent: its own word, or 100 at HF on an image whose counts curve is in
+    use (curve), which doesn't apply it; 0: no reading while keyed."""
+    scale = txl[10] >> 16
+    return 100 if scale and curve and txl[2] < HF_TOP_HZ else scale
+
+
+def swr_read(txl, curve):
     """Whether the key-up's record holds a worked-out SWR: its peak forward, less the meter scale, over the floor."""
     if txl is None or txl[11] & TXL_SWR_BAD:
         return False
-    scale = txl[10] >> 16                    # percent; 0: no reading while keyed
+    scale = record_scale(txl, curve)
     return scale > 0 and txl[4] * 100 > SWR_FWD_MIN_MW * scale
 
 
@@ -2850,7 +2877,7 @@ def step_limit():
     return steplimit
 
 
-def power_over(hz, step, v, this):
+def power_over(hz, step, v, this, curve):
     """Why the radio may be putting out more than the step asked, from one pass while keyed; None when it isn't:
     the step it drives at, the settings that move it, and its forward power (steplimit.py)."""
     txl = v["txl"] if this else None
@@ -2861,7 +2888,7 @@ def power_over(hz, step, v, this):
         return None
     if txl[7] > step:
         return f"the radio drives at step {txl[7]}, not {step}"
-    return step_limit().over(hz, step, txl[4], txl[10] >> 16, v["fwd"] if v["txrx"] == 1 else None)
+    return step_limit().over(hz, step, txl[4], record_scale(txl, curve), v["fwd"] if v["txrx"] == 1 else None)
 
 
 def x_tx_path(ctx, hz, step):
@@ -3040,6 +3067,7 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
         moved += touch_moved(ctx, v, keyed=True, presses=presses)
         if moved:
             raise Stop("the radio was touched as TX dropped: " + "; ".join(moved))
+    curve = res["curve"] = ctx.probe.meter_curve()
     x_tx_path(ctx, hz, step)
     w = ctx.probe.watch(hold + X_UNKEY_S + 6, ctx.clock)
     try:
@@ -3069,7 +3097,7 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
             res.update(fwd=max(res["fwd"], v["fwd"]), txl=txl if this else res["txl"],
                        pa=max([x for x in (res["pa"], x_pa(v, this)) if x is not None], default=None),
                        mv=v["volts"] * 10 if res["mv"] is None else min(res["mv"], v["volts"] * 10))
-            too_much = power_over(hz, step, v, this)
+            too_much = power_over(hz, step, v, this, curve)
             if too_much:
                 raise Stop(too_much)
             moved = [f"{w_} {g}" for w_, want, g in x_checks(ctx, v, hz, step, "", dmod) if want != g]
@@ -3152,10 +3180,10 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
                 raise Stop(f"after the key-up: a trip or limit, reason {reason}, flags 0x{fl:x}, SWR {swr:.2f}")
             if fl & TXL_SWR_BAD:
                 raise Stop(f"after the key-up: {SWR_BAD}, flags 0x{fl:x}")
-            too_much = power_over(hz, step, {"txl": txl, "txrx": 0}, True)     # a key-up shorter than a pass too
+            too_much = power_over(hz, step, {"txl": txl, "txrx": 0}, True, curve)     # a key-up shorter than a pass too
             if too_much:
                 raise Stop(f"after the key-up: {too_much}")
-        res["swr_ok"] = swr_read(txl)
+        res["swr_ok"] = swr_read(txl, curve)
         if res["kind"] == "ok" and not res["swr_ok"]:
             ctx.x_blind.append(step)
             ctx.rec("probe", f"SWR at {hz} Hz, step {step}", "", SWR_BLIND, None, f"peak forward {txl[4]} mW as shown")
@@ -3175,7 +3203,7 @@ def x_row(ctx, band, hz, step, res, tries, stop="", mode="FM"):
     txl = (res or {}).get("txl")
     ctx.x_csv.writerow([time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), band, hz, mode, step,
                         txl[3] if txl else "", f"{max(res['fwd'], txl[4] / 1000 if txl else 0):.2f}" if res else "",
-                        (f"{txl[6] / 100:.2f}" if swr_read(txl) else "not measured") if txl else "", res.get("pa", "") if res else "",
+                        (f"{txl[6] / 100:.2f}" if swr_read(txl, res.get("curve")) else "not measured") if txl else "", res.get("pa", "") if res else "",
                         f"{res['mv'] / 1000:.2f}" if res and res.get("mv") is not None else "",
                         f"0x{txl[11] & 0xFF:02x}" if txl else "", txl[11] >> 8 & 0xFF if txl else "", tries, stop])
     ctx.x_file.flush()
