@@ -426,6 +426,23 @@ int main(void)
     pass(150);
     CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_TIME && offs == o2 + 1 && ts.txrx_mode == TRX_MODE_RX
           && pushes == p1 && now_ms - k0 <= send_ms + 50u, "no audio: ended by the bound (stop %u)", last_stop);
+    /* a beacon of the radio's own that ends that way turns itself off, else it would key again each interval */
+    const uint8_t int0 = pmr171_aprs_int;
+    pmr171_aprs_int = 1;
+    CHECK(until_keyed(130000) && why == W_BEACON, "no audio: a beacon keyed");
+    pass(8000);
+    CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_TIME && pmr171_aprs_int == 0 && !strcmp(note(), "TX dropped"),
+          "no audio: the beacon off, told (stop %u, %s)", last_stop, note());
+    {
+        const int r9 = requests;
+        pass(130000);
+        CHECK(requests == r9, "no audio: no more beacons");
+    }
+    pmr171_aprs_int = 1;                          /* on again: the note and the mark go */
+    pass(10);
+    CHECK(Pmr171Aprs_BeaconStop() == NULL, "on again: the note goes (%s)", note());
+    pmr171_aprs_int = int0;
+    pass(10);
     no_audio = 0;
     pass(20);
 
