@@ -20,6 +20,8 @@ static uint8_t ka_mine;
 #include LEAVE_SRC
 #endif
 
+static int ky_on;                             /* the key-up test at the end: the radio's own Request_TxOff */
+static void test_key_ups(void);
 struct stub_ts ts;
 static uint32_t now_ms = 1000, keys, freq = 14200000u;
 static int fails, checks, requests, offs, ptt, other, path = 1, music, latch, protect_refuse, stick, no_audio;
@@ -37,6 +39,7 @@ void RadioManagement_Request_TxOff(void)
 {
     offs++;
     ts.ptt_req = 0;
+    if (ky_on) { ts.tx_stop_req = 1; return; }
     if (off_ticks && ts.txrx_mode == TRX_MODE_TX) { ts.tx_stop_req = 1; off_left = off_ticks; }
     else ts.txrx_mode = TRX_MODE_RX;
 }
@@ -765,6 +768,24 @@ int main(void)
 #else
     printf("keyer glue: the leave test skipped, no uiapps glue\n");
 #endif
+    test_key_ups();
     printf("keyer glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;
+}
+
+/* fix-363-2: the PTT pressed at every moment of the send's own key-up (pttkey.h) */
+#define KY_KEYER
+#include "pttkey.h"
+static void clip_pass(void)
+{
+    float a[144] = { 0 };
+    Pmr171Keyer_Tick();
+    (void)Pmr171Keyer_TxAudio(a, 144);
+}
+static bool st_clip(void) { fresh(); return Pmr171Keyer_Send(0, 0) == KEYER_OK; }
+static bool st_loop(void) { fresh(); return Pmr171Keyer_Send(0, 1) == KEYER_OK; }
+static void test_key_ups(void)
+{
+    ky_steps("a voice keyer clip", st_clip, clip_pass);
+    ky_steps("a voice keyer loop", st_loop, clip_pass);
 }

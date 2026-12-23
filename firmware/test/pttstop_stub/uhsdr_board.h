@@ -9,7 +9,7 @@ enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_FM };
 enum { TRX_MODE_RX = 0, TRX_MODE_TX };
 enum { CW_KEYER_MODE_IAM_B = 0, CW_KEYER_MODE_STRAIGHT = 4 };
 enum { TX_DISABLE_RXMODE = 1 };
-struct stub_ts { uint8_t dmod_mode, txrx_mode, cw_keyer_mode; bool ptt_req, tx_stop_req, cw_text_entry; };
+struct stub_ts { uint8_t dmod_mode, txrx_mode, cw_keyer_mode; bool ptt_req, tx_stop_req, cw_text_entry, tune; };
 extern struct stub_ts ts;
 typedef struct { volatile uint32_t IDR; } GPIO_TypeDef;
 extern GPIO_TypeDef stub_gpio[9];
