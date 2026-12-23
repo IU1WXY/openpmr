@@ -1101,6 +1101,17 @@ build/test_tuner_glue: test/test_tuner_glue.c $(wildcard test/tunerglue_stub/*.h
 TUNG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.c
 TXPRG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txprotect_glue.c
 MTRG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_meters_glue.c
+# fix-364c: the key line with a panel's note on it, keybar_draw cut from the main view's glue
+KBG_SRC = $(dir $(TUNG_SRC))pmr171_mainview_glue.c
+KBG_T = $(if $(wildcard $(KBG_SRC)),build/test_keybar_glue)
+test: run-keybar-glue
+run-keybar-glue: $(KBG_T)
+	$(if $(KBG_T),timeout 60 ./build/test_keybar_glue,@echo "keybar glue: skipped, no $(KBG_SRC)")
+build/test_keybar_glue: test/test_keybar_glue.c $(KBG_SRC) $(MV) | build
+	awk '/^static void keybar_draw\(void\)$$/{p=1} p{print} p&&/^}/{exit}' $(KBG_SRC) > build/keybar_fn.c
+	@test "$$(grep -c 'keybar_draw(void)' build/keybar_fn.c)" = 1 || { echo "keybar glue: keybar_draw not found in $(KBG_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -DKEYBAR_FN='"$(abspath build/keybar_fn.c)"' test/test_keybar_glue.c $(MV) -o $@ -lm
+
 TUNG_T = $(if $(and $(wildcard $(TUNG_SRC)),$(wildcard $(TXPRG_SRC)),$(wildcard $(MTRG_SRC))),build/test_tune_glue)
 test: run-tune-glue
 run-tune-glue: $(TUNG_T)

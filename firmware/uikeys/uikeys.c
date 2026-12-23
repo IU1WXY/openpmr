@@ -5,6 +5,7 @@
 #include "rxpanel.h"
 #include "cwpanel.h"
 #include <stdio.h>
+#include <string.h>
 
 #define E(s_, sp_, l_, lp_, tx_, st_) { UK_A_##s_, UK_A_##l_, UK_P_##sp_, UK_P_##lp_, tx_, st_, UK_A_NONE }
 #define ED(s_, sp_, l_, lp_, tx_, st_, d_) { UK_A_##s_, UK_A_##l_, UK_P_##sp_, UK_P_##lp_, tx_, st_, UK_A_##d_ }
@@ -787,6 +788,15 @@ size_t uk_bar(const uk_state_t *s, const uk_pair_t **out)
 }
 
 int uk_bar_on(const uk_state_t *s) { return s->bar_always || s->bar_ms > 0; }
+
+int uk_note_new(const uk_state_t *s, char *last, size_t n)
+{
+    const char *t = s->panel != UK_P_NONE && s->msg != NULL ? s->msg : "";
+    if (strncmp(t, last, n - 1) == 0)
+        return 0;
+    snprintf(last, n, "%s", t);
+    return 1;
+}
 
 void uk_vol_seen(uk_state_t *s, int32_t vol)
 {

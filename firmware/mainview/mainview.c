@@ -289,6 +289,21 @@ const char *mv_fmt_step(uint32_t hz, char *out)
     return out;
 }
 
+void mv_fit_words(char *out, size_t n, const char *s, unsigned max_w, uint8_t font, uint16_t (*width)(const char *s, uint8_t font))
+{
+    size_t len = strlen(s);
+    int whole = len < n;
+    if (!whole) len = n - 1;
+    memcpy(out, s, len);
+    out[len] = 0;
+    while (len > 0 && (!whole || width(out, font) > max_w)) {
+        const char *sp = strrchr(out, ' ');
+        len = sp != NULL ? (size_t)(sp - out) : whole ? len - 1 : len;
+        out[len] = 0;
+        whole = 1;
+    }
+}
+
 int mv_cfg_has_record(int store_ok, uint16_t read_status, uint16_t n, uint16_t first_unused)
 {
     return store_ok && read_status == 0 && n != 0 && n <= first_unused;

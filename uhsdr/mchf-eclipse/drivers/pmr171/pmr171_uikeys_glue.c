@@ -912,6 +912,7 @@ static bool tx_watch(uint32_t dt, bool key)
         if (why == UK_CAR_PTT)
             ts.ptt_req = false;   /* the press was the stop: no key-up after it */
         st.msg = why == UK_CAR_TIME ? "Carrier off: 30 s limit" : "Carrier off";
+        st.bar_ms = UK_BAR_MS;   /* fix-364c: no key came, so the note needs its own time */
         return true;
     }
     if (key && Pmr171Ft8_PanelStop())
@@ -1132,7 +1133,8 @@ void Pmr171UiKeys_Poll(void)
     if (ts.menu_mode || !Pmr171MainView_Active() || Pmr171UiApps_Up())
         return;
     const bool on = uk_bar_on(&st);
-    if (pressed || on != bar_shown)
+    static char note[48];
+    if (uk_note_new(&st, note, sizeof note) || pressed || on != bar_shown)   /* fix-364c: an open panel's note came or ended */
     {
         bar_shown = on;
         Pmr171MainView_SetKeyBar(on);

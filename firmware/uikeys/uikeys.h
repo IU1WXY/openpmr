@@ -324,6 +324,9 @@ uk_out_t uk_double(uk_state_t *s, unsigned key, int arg);
 size_t uk_bar(const uk_state_t *s, const uk_pair_t **out);
 /* 1 while the key line shows: UK_BAR_MS after a key, or always when set (SET). */
 int uk_bar_on(const uk_state_t *s);
+/* fix-364c: 1 when an open panel's note isn't the one in last (n bytes, "" none), which then has it: the key line, where
+ * a panel's note shows, is drawn again. */
+int uk_note_new(const uk_state_t *s, char *last, size_t n);
 void uk_tick(uk_state_t *s, uint32_t dt_ms);
 /* 1 while BW has the width open (the knob turns it); a press of another key, BW again or UK_BW_MS with no turn closes it */
 int uk_bw_open(const uk_state_t *s);

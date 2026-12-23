@@ -1322,6 +1322,24 @@ int main(void)
     test_uncover_staged();
     test_uncover_parts();
     test_keys_ind();
+    {   /* fix-364c (review-364-2, medium 2): the key line drawn again when an open panel's note comes, changes or ends */
+        static uk_state_t s;
+        uk_init(&s, 100000u, 1300000000u);
+        char last[48] = "", t[48] = "Low power: no SWR, no auto tune";
+        CHECK(!uk_note_new(&s, last, sizeof last));
+        s.msg = t;
+        CHECK(!uk_note_new(&s, last, sizeof last));   /* no panel: the alert line has it */
+        s.panel = UK_P_PA;
+        CHECK(uk_note_new(&s, last, sizeof last) && !uk_note_new(&s, last, sizeof last));
+        strcpy(t, "Tuner's lowest; see Low power");   /* the same buffer, another text */
+        CHECK(uk_note_new(&s, last, sizeof last) && !uk_note_new(&s, last, sizeof last));
+        s.bar_always = 1;                             /* key labels always on: the note's end draws the hints again */
+        s.bar_ms = UK_BAR_MS;
+        uk_tick(&s, UK_BAR_MS - 1u);
+        CHECK(s.msg == t && !uk_note_new(&s, last, sizeof last));
+        uk_tick(&s, 1u);
+        CHECK(s.msg == NULL && uk_bar_on(&s) && uk_note_new(&s, last, sizeof last) && !uk_note_new(&s, last, sizeof last));
+    }
     printf("uikeys: %d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

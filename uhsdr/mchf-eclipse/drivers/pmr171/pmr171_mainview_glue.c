@@ -517,6 +517,14 @@ static void keybar_draw(void)
         return;
     }
     UiLcdHy28_DrawFullRect(m->keybar.x, m->keybar.y, m->keybar.h, m->keybar.w, C(strip));
+    const char* note = popup && Pmr171UiKeys_Message != NULL ? Pmr171UiKeys_Message() : NULL;
+    if (note != NULL)
+    {   /* fix-364c: a panel stops the scope and its alert line, so its note takes the hints' place */
+        char t[64];
+        mv_fit_words(t, sizeof t, note, m->keybar.w - 2u * m->pad, MV_F_STRIP, Pmr171Font_Width);
+        Pmr171Font_Print(m->pad, text_top(m->keybar.y, m->keybar.h, 13, MV_F_STRIP), t, C(fg), C(strip), MV_F_STRIP);
+        return;
+    }
     size_t n;
     const mv_key_t* k = Pmr171UiKeys_Bar != NULL ? Pmr171UiKeys_Bar(&n) : mv_keys(MV_VIEW_MAIN, &n);   /* the keys for the screen, list or typing shown */
     const unsigned cw = Pmr171Font_Width("0000000000000000", MV_F_KEY) / 16 + 1;   /* whole pixels, never under a string's width */
