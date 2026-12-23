@@ -198,7 +198,7 @@ typedef struct {
     int16_t lo, hi, step, def, add;    /* a number is shown as value + add */
     uint8_t wrap, src, ctl;            /* ctl: the rxp_ctl_t or cwp_ctl_t for src */
 } uk_row_t;
-typedef struct { const char *title; uint8_t key, nrows; uk_row_t row[UK_ROWS_MAX]; } uk_panel_t;
+typedef struct { const char *title; uint8_t key, nrows; const uk_row_t *row; } uk_panel_t;
 /* NULL for UK_P_NONE, the band list and the split screen, which have no rows. */
 const uk_panel_t *uk_panel(unsigned panel);
 /* A row's value as the panel shows it, the unit included. */

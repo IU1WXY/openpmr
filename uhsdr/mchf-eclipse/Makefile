@@ -261,7 +261,7 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
     SRC += drivers/pmr171/pmr171_mainview_glue.c $(PMR171_FW)/mainview/mainview.c   # the main view: layout table, strip, S-meter, key labels
     SRC += drivers/pmr171/pmr171_scope_glue.c $(PMR171_FW)/scope/scope.c   # scope-draw: the scope and waterfall from the model
     INC_DIRS += -I$(PMR171_FW)/scope
-    SRC += drivers/pmr171/pmr171_font.c drivers/pmr171/pmr171_font_tables.c   # the main view's antialiased text (tools/fonts/)
+    SRC += drivers/pmr171/pmr171_font.c drivers/pmr171/pmr171_font_tables.c drivers/pmr171/pmr171_font_big.c   # the main view's antialiased text (tools/fonts/)
     INC_DIRS += -I$(PMR171_FW)/mainview
     SRC += drivers/pmr171/pmr171_uikeys_glue.c drivers/pmr171/pmr171_modekey_glue.c $(PMR171_FW)/uikeys/uikeys.c drivers/pmr171/pmr171_uiapps_glue.c $(PMR171_FW)/uiapps/uiapps.c $(PMR171_FW)/settings/settings.c drivers/pmr171/pmr171_fwupdate_glue.c $(PMR171_FW)/fwupdate/fwupdate.c $(PMR171_FW)/fwupdate/serupd.c $(PMR171_FW)/fwupdate/diaglink.c $(PMR171_FW)/fwwriter/fwwriter.c $(PMR171_FW)/keyscreen/keyscreen.c drivers/pmr171/pmr171_uimodes_glue.c $(PMR171_FW)/uimodes/uimodes.c   # the apps screens, our key map on the main screen, the hand mic keys
     INC_DIRS += -I$(PMR171_FW)/uikeys -I$(PMR171_FW)/uiapps -I$(PMR171_FW)/settings -I$(PMR171_FW)/fwupdate -I$(PMR171_FW)/fwwriter -I$(PMR171_FW)/uimodes -I$(PMR171_FW)/keyscreen
@@ -509,8 +509,7 @@ build-fw/%.o: $(PMR171_FW)/%.c
 B2_KEEP := chanui_tx_off|row_off|chanui_in_use|chanui_edit|chanui_key|chanui_turn|chanui_store_vfo|chanui_link_ext|chanui_set_step|chansets_load
 # settings.c's code goes there too, by its own rule below (the same B2_TEXT), so it isn't in this list.
 # js8_compose.c: only its text and tables are in 8-9. Its code is in bank 1, at -Os (4,328 B against 5,808), for 8-9 are full.
-# next-image: 8-9 were 6,768 B over with every branch in, so js8_msg.c's, aprsapp.c's and keyerapp.c's code is in bank 1 too.
-ROOM_B2_CODE := chanui/chanui chansets/chansets
+ROOM_B2_CODE := chanui/chanui chansets/chansets keyerapp/keyerapp aprsapp/aprsapp js8/js8_msg
 B2_TEXT = $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.text\./ && $$2 !~ /^\.text\.($(B2_KEEP))(\.|$$)/ { printf " --rename-section %s=.bank2_text%s", $$2, $$2 }')
 build-fw/settings/settings.o: $(PMR171_FW)/settings/settings.c
 	$(ECHO) "  [CC] $@ (no LTO, strings to .bank2_ro)"
