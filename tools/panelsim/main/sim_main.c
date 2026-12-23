@@ -225,7 +225,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "allist3", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "alfulist", "alfulistref", "pickft8", "pickwspr60", "chanlist", "chandial", "chanclose", "chansave", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
+static const char* const UI_SCENES[] = { "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "alfulist", "alfulistref", "pickft8", "pickwspr60", "chanlist", "chandial", "chanclose", "chansave", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -942,7 +942,7 @@ extern const char *sim_refused, *sim_tripped;
 static void al_open(const char* s, const char* page)
 {
     int up = 0;
-    if (!strcmp(page, "panel")) { Pmr171UiKeys_OpenPanel(UK_P_PA); steps(20); up = Pmr171UiKeys_Covers() && !Pmr171UiApps_Up(); }
+    if (!strcmp(page, "panel")) { Pmr171UiKeys_OpenPanel(UK_P_MODES); steps(20); up = Pmr171UiKeys_Covers() && !Pmr171UiApps_Up(); }
     else if (!strcmp(page, "linked")) { pmr171_linked_view = 1; sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; steps(150); up = Pmr171UiApps_Linked(); }
     else if (!strcmp(page, "fu")) { uint8_t why = 0; steps(100); (void)Pmr171Update_Notice(&why); up = Pmr171UiApps_Up() && sim_fu_up(); }
     else if (!strcmp(page, "list")) { sim_chan = 1; steps(100); Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND); steps(5); up = Pmr171ChanUi_ListUp(); }
@@ -976,8 +976,10 @@ static void al_want(const char* s, const char* want)
     const char* t = Pmr171UiKeys_AlertText();
     if (want == NULL ? t != NULL : t == NULL || strcmp(t, want)) { fprintf(stderr, "%s: the line says %s, not %s\n", s, t ? t : "nothing", want ? want : "nothing"); host_exit(2); }
 }
-static void al_main(const char* s)   /* the pages gone, the main view on its way back */
+static void al_main(const char* s)   /* the page gone and the main view back: then a tenth of a second */
 {
+    for (int i = 0; i < 400 && (Pmr171MainView_Covered() || Pmr171UiKeys_Uncovering()); i++) steps(1);
+    steps(10);
     if (Pmr171UiKeys_Covers() || Pmr171ChanUi_ListUp()) { fprintf(stderr, "%s: the page is still up\n", s); host_exit(2); }
 }
 static void al_scene(const char* s)
@@ -990,8 +992,8 @@ static void al_scene(const char* s)
         steps(50);
         al_want(s, NULL);
         Pmr171UiKeys_Event(false, KEY_MENU);   /* MENU closes a panel */
-        steps(!strcmp(s, "alheld") ? 50 : 300);
         al_main(s);
+        if (strcmp(s, "alheld")) steps(150);
         return;
     }
     if (!strcmp(s, "alself"))   /* the page closes by itself under a trip: the main view's note */
@@ -1001,7 +1003,7 @@ static void al_scene(const char* s)
         steps(50);
         al_want(s, line);
         sim_link_bits[0] = 0;
-        steps(80);
+        steps(30);
         al_main(s);
         return;
     }
@@ -1030,10 +1032,11 @@ static void al_scene(const char* s)
     steps(2);
     al_want(s, k == '1' || k == '2' ? line : NULL);
     steps(98);
-    al_polls(20, k == '2' || k == '3');
-    if (k == '2' || k == '3') al_want(s, "TX is on");
+    const int tx = (k == '2' && strcmp(page, "list")) || k == '3';   /* the list closes at a key-up by itself (Pmr171ChanUi_Tick) */
+    al_polls(20, tx);
+    if (tx) al_want(s, "TX is on");
     al_polls(1, 0);
-    if (k == '2' || k == '3') al_want(s, NULL);
+    if (tx) al_want(s, NULL);
     if (k == '2') sim_refused = "TX lock is on";
     steps(80);
     if (k == '2') { al_want(s, "TX lock is on"); Pmr171UiKeys_AlertKey(); }

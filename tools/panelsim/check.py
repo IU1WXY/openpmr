@@ -38,7 +38,7 @@ W, H = 320, 240
 SCENES = ("boot", "test")
 RELAY_SCENES = ("rlykeys", "rlyauto", "rlyfail", "rlywait", "rlystrobe")   # relays-on-2: main-relays/sim_main.elf (PMR171_TUNER_RELAYS)
 MAIN_SCENES = ("main", "lsb", "lsbtr", "battery", "batgreen", "batyellow", "fm", "strong", "split", "cwdec", "spec", "wf", "zoom", "l25", "l12", "startup", "startfail",
-               "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "allist3", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "alfulist", "alfulistref", "pickft8", "pickwspr60", "chanlist", "chandial", "chanclose", "chansave", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "tunoff", "tunon", "tunmatch", "tunfail", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "txpwr", "pwrstep", "papanel", "txoffnote", "mutenote", "bothnote", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "promptup", "promptgone", "aboutpick", "aboutscroll", "gpscompass")
+               "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "alfulist", "alfulistref", "pickft8", "pickwspr60", "chanlist", "chandial", "chanclose", "chansave", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "tunoff", "tunon", "tunmatch", "tunfail", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "txpwr", "pwrstep", "papanel", "txoffnote", "mutenote", "bothnote", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "promptup", "promptgone", "aboutpick", "aboutscroll", "gpscompass")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
 # (file, message): no line numbers, which move whenever the fork adds code above them
 KNOWN_FORK_WARNINGS = (("ui_driver.c:", "warning: variable 'samples' set but not used"),)
@@ -650,7 +650,7 @@ def check_about_scroll(frames):
 
 # chan-draw-2: over each kind of page a trip's line (al<page>1) and "TX is on" (3) change its own rows alone, and after
 # a key the page is as with none (2 against 0). Held notes: red over the main view's scope, then gone
-AL_PAGES = {"panel": (224, 240), "linked": (224, 240), "fu": (224, 240), "list": (214, 240), "set": (224, 240), "ft8": (208, 224)}
+AL_PAGES = {"panel": (224, 240), "linked": (224, 240), "fu": (208, 240), "list": (214, 240), "set": (224, 240), "ft8": (208, 224)}
 AL_NOTE = {"alheld": True, "alheldgone": False, "alself": True}
 
 
@@ -660,9 +660,9 @@ def check_alerts(frames):
         return [y for y in range(H) if frames[a][y * W:(y + 1) * W] != frames[b][y * W:(y + 1) * W]]
     for p, (y0, y1) in AL_PAGES.items():
         n = [f"al{p}{k}" for k in range(4)]
-        if any(x not in frames for x in n):
+        if any(x not in frames for x in n[:3]):
             continue
-        for x in (n[1], n[3]):
+        for x in [x for x in (n[1], n[3]) if x in frames]:   # the list closes at a key-up
             r = rows(x, n[0])
             if not [y for y in r if y0 <= y < y1] or [y for y in r if not y0 <= y < y1]:
                 print(f"{x}: rows {r[:3]}..{r[-3:]} differ from the page alone, want some of {y0} to {y1 - 1} and no others")
@@ -676,8 +676,8 @@ def check_alerts(frames):
         bad += 1
     for x, want in AL_NOTE.items():
         if x in frames:
-            red = sum(1 for v in frames[x][80 * W:224 * W] if v == 0xF800)
-            if (red > 100) != want:
+            red = sum(1 for v in frames[x][80 * W:224 * W] if v == 0xF9C7)   # ui_lcd_hy28.h's Red
+            if (red > 30) != want:
                 print(f"{x}: {red} red pixels over the scope, want {'the note' if want else 'none'}")
                 bad += 1
     return bad

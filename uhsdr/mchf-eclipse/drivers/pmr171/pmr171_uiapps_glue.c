@@ -177,19 +177,23 @@ static int text(int x, int base, const char *t, uint16_t fg, uint16_t bg, uint8_
  * the clipped-text count is kept from its first run. Inside an open band (a page's draw),
  * fn simply runs once into it. */
 #define BOT_Y 224   /* the bottom line, to 240 */
+#define FU_LEFT_Y 208    /* the update question's seconds line, to the bottom; the model question's hint is in it too */
+static bool fu_up;
+static uint8_t ma_q;
+static int bot_y(void) { return fu_up || ma_q ? FU_LEFT_Y : BOT_Y; }   /* a question's last line goes whole, never cut */
 static void fu_left_draw(void);
 static bool alert_line(void)   /* chan-draw-2: a trip's text (or "TX is on") over the bottom line; false: none now */
 {
     const char *t = Pmr171UiKeys_AlertText();
-    if (t) Pmr171MainView_AlertLine(BOT_Y, 240 - BOT_Y, t);
+    if (t) Pmr171MainView_AlertLine((uint16_t)bot_y(), (uint16_t)(240 - bot_y()), t);
     return t != NULL;
 }
 static void banded(int y, int h, void (*fn)(void))
 {
     const int rows = UiLcdHy28_BandRows();
-    if (y + h > BOT_Y && Pmr171UiKeys_AlertText())   /* chan-draw-2: the page draws down to the text, never over it */
+    if (y + h > bot_y() && Pmr171UiKeys_AlertText())   /* chan-draw-2: the page draws down to the text, never over it */
     {
-        h = BOT_Y - y;
+        h = bot_y() - y;
         if (fn != fu_left_draw) (void)alert_line();   /* a page's own draw; the seconds line leaves it be */
         if (h <= 0) return;
     }
@@ -2460,7 +2464,6 @@ static uint32_t fu_ms;
 static unsigned fu_secs;
 static char fu_who[48];
 #define FU_M 12          /* the margins */
-#define FU_LEFT_Y 208    /* the seconds line's band, to the bottom */
 
 static void fu_fits(const char *t, uint8_t f, int room) { if (Pmr171Font_Width(t, f) > room) { pmr171_text_lost++; } }
 static void fu_centre(int base, const char *t, uint16_t fg, uint16_t bg, uint8_t f)
@@ -2727,7 +2730,7 @@ void Pmr171UiApps_AlertDraw(void)
     if (C() == NULL || alert_line())
         return;
     if (fu_up) banded(FU_LEFT_Y, 240 - FU_LEFT_Y, fu_left_draw);
-    else if (ma_q) banded(BOT_Y, 240 - BOT_Y, ma_page_draw);
+    else if (ma_q) banded(FU_LEFT_Y, 240 - FU_LEFT_Y, ma_page_draw);
     else if (!up || s.view == UA_V_NONE || lv_stage.row >= 0) return;   /* the linked view's page still landing: its last band */
     else if (!bottom_on && !pmr171_key_labels) bar_clear();
     else

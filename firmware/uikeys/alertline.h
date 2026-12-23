@@ -7,7 +7,8 @@
  *    key-up. The press that was refused, or that came as it tripped, doesn't take it away.
  *  - A warning given while keyed (the watt protection's V/UHF pass) goes with the key-up's end.
  *  - With neither, "TX is on" while keyed, unless the page shows its own TX mark.
- * _Bool, not stdbool.h: the fork has a bool of its own. Header only, no hardware: built into the firmware and the host tests. */
+ * _Bool, not stdbool.h: the fork has a bool of its own.
+ * Header only, no hardware: built into the firmware and the host tests. */
 #ifndef UK_ALERTLINE_H
 #define UK_ALERTLINE_H
 #include <stdint.h>
