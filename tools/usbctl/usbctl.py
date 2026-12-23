@@ -3756,18 +3756,18 @@ def main(argv=None, **inject) -> int:
     if tx_row(a.row) and not 0 < a.tot < math.inf:       # review-keyed-4 H: a negative --tot dropped the wait
         print(f"{a.row}: refused: --tot not a positive finite number of seconds")
         return 3
-    if inject.get("opener") is None:
-        try:
-            testguard.port(a.port)
-        except testguard.Refused as e:
-            print(f"{a.row} refused: {e}", file=inject.get("out", sys.stdout))
-            return 3
     global STEPS
     probe = inject.pop("probe", None)
     if probe is None and a.elf:
         try:
             probe = Probe(a.elf, a.run)
         except Refused as e:
+            print(f"{a.row} refused: {e}", file=inject.get("out", sys.stdout))
+            return 3
+    if inject.get("opener") is None:
+        try:
+            testguard.port(a.port)
+        except testguard.Refused as e:
             print(f"{a.row} refused: {e}", file=inject.get("out", sys.stdout))
             return 3
     STEPS = getattr(probe, "steps", None)
