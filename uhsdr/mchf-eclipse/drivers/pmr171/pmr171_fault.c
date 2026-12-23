@@ -418,6 +418,10 @@ void Pmr171Fault_BootDone(void)
     if (count_get() < PMR171_FAULTS_CLOSE)
         count_set(0);
 }
+uint32_t Pmr171Fault_Count(void)
+{
+    return count_get();
+}
 uint32_t Pmr171Fault_StoreFaults(void)
 {
     return store_get();
@@ -425,6 +429,7 @@ uint32_t Pmr171Fault_StoreFaults(void)
 void Pmr171Fault_StoreClear(void)
 {
     store_set(0u);                        /* store-v2-fix-3 5: Reset store, before its restart */
+    count_set(0u);                        /* store-asks 2: and the count of every boot fault */
 }
 void Pmr171Fault_StoreBegin(void)
 {

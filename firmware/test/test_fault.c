@@ -169,6 +169,18 @@ static void t_store_faults(void)
     CHECK(Pmr171Fault_StoreFaults() == 3u);
     Pmr171Fault_StoreClear(); CHECK(Pmr171Fault_StoreFaults() == 0u);
 }
+/* store-asks 2: every boot fault counts toward closing the store; a boot that gets through clears
+ * the count below PMR171_FAULTS_CLOSE, so a fault then a good start never adds up; Reset store clears it */
+static void t_count_any(void)
+{
+    memset((void*)FAULT_WORDS, 0, 32); boot_done = false;
+    fault(); CHECK(Pmr171Fault_Count() == 1u);
+    Pmr171Fault_BootDone(); CHECK(Pmr171Fault_Count() == 0u);
+    boot_done = false; fault(); fault();
+    CHECK(Pmr171Fault_Count() == PMR171_FAULTS_CLOSE && Pmr171Fault_StoreFaults() == 0u);
+    CHECK(Pmr171Fault_BootFaults() == Pmr171Fault_Count());
+    Pmr171Fault_StoreClear(); CHECK(Pmr171Fault_Count() == 0u && Pmr171Fault_StoreFaults() == 0u);
+}
 /* store-v2-fix-5 3: a fault in an interrupt while the mark is set is not the store's;
  * 5: a watchdog reset (a hang) with the mark still set is, counted at the next boot */
 static void t_store_irq_hang(void)
@@ -595,6 +607,7 @@ int main(void)
     t_no_start_key();
     t_wdg_start();
     t_kick_thread_only();
+    t_count_any();
     t_stall();
     t_stall_mark_in_loop();
     t_wdg_keyed();
@@ -604,6 +617,6 @@ int main(void)
     t_start_count();
     t_late_crash();
     t_start_finished();
-    printf("fault: %s\n", fails ? "FAILED" : "19/19 tests passed");
+    printf("fault: %s\n", fails ? "FAILED" : "20/20 tests passed");
     return fails ? 1 : 0;
 }

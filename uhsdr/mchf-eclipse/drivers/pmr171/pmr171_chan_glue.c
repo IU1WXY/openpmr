@@ -22,6 +22,7 @@
 #include "cat_proto.h"
 #include "pmr171_tune_glue.h"
 #include "pmr171_fault.h"
+#include "settings.h"          /* store-asks 1: a lost setting's row name */
 #include <string.h>
 
 _Static_assert(sizeof(chan_record_t) == 116, "the stock record is the store's record");
@@ -115,6 +116,34 @@ static uint8_t store_depth;
 static void store_in(void) { if (store_depth++ == 0u) Pmr171Fault_StoreBegin(); }
 static void store_out(void) { if (store_depth != 0u && --store_depth == 0u) Pmr171Fault_StoreEnd(); }
 
+/* store-asks 1: one lost save whose word still reads names its setting on a second line, the
+ * Settings row's label (under ST_LABEL_W, so it fits the note's line); otherwise the note as before */
+#define LOST_NOTE "SAVE LOST: OLDER VALUE USED"
+static char lost_buf[sizeof LOST_NOTE + ST_LABEL_W];
+/* fix-123-1 4: ids that hold several switches, one per bit (ui_configuration.h: EEPROM_FLAGS1,
+ * EEPROM_FLAGS2, EEPROM_EXPFLAGS1, EEPROM_CW_DECODER_FLAGS): no one row names them */
+static const uint16_t flag_ids[] = { 170, 298, 427, 430 };
+static const char *lost_note(void)
+{
+    int id = chs2_lost_set(&cs);
+    for (unsigned i = 0; i < sizeof flag_ids / sizeof flag_ids[0]; i++)
+        if (id == (int)flag_ids[i])
+            id = -1;
+    int row = -1;                                /* fix-123-1 4: an id that holds several settings: none named */
+    for (unsigned i = 0; id >= 0 && i < ST_ROWS; i++)
+        if (st_table[i].key == (unsigned)id)
+            row = row < 0 ? (int)i : ST_ROWS;
+    if (row == ST_ROWS)
+        row = -1;
+    const char *l = row >= 0 ? st_table[row].label : NULL;
+    const size_t n = l != NULL ? strlen(l) : 0u;
+    if (n == 0u || n >= ST_LABEL_W)
+        return LOST_NOTE;
+    memcpy(lost_buf, LOST_NOTE "\n", sizeof LOST_NOTE);
+    memcpy(lost_buf + sizeof LOST_NOTE, l, n + 1u);
+    return lost_buf;
+}
+
 /* reads only */
 static void chan_look(void)
 {
@@ -136,7 +165,7 @@ static void chan_look(void)
     if (chs2_readonly(&cs))                      /* another layout: kept, saves refused; with no CHS2 copy */
         note = chs2_in_use(&cs) ? "CH STORE READ ONLY" : "STORE READ ONLY, TX OFF";   /* no settings: TX off */
     else if (chs2_lost(&cs))                     /* fix-6-2 2: a save in the log failed its check: shown once, */
-        note = "SAVE LOST: OLDER VALUE USED";    /* TX stays on; the next copy keeps the older value */
+        note = lost_note();                      /* TX stays on; the next copy keeps the older value */
     move_due = chs2_needs_migration(&cs);
 }
 
@@ -161,11 +190,13 @@ static void chan_move(void)
 static void store_look(void)
 {
     looked = true;
-    /* store-v2-fix 1: shut only when faults hit inside the store's own boot code three boots in a
-     * row; the settings then load as defaults, so the TX policy keeps TX off (config store ERROR) */
-    if (Pmr171Fault_StoreFaults() >= PMR171_FAULTS_CLOSE) {
+    /* store-v2-fix 1: shut when PMR171_FAULTS_CLOSE starts in a row faulted inside the store's own code;
+     * the settings then load as defaults, so the TX policy keeps TX off (config store ERROR) */
+    /* store-asks 2: or as many start-up faults in a row of any cause (Pmr171Fault_Count), as before the new
+     * store; a boot that gets through clears that count, so a fault then a good start never adds up */
+    if (Pmr171Fault_StoreFaults() >= PMR171_FAULTS_CLOSE || Pmr171Fault_Count() >= PMR171_FAULTS_CLOSE) {
         cs_closed = true;
-        note = "STORE CLOSED, TX OFF";
+        note = "STORE CLOSED, TX OFF\nSWITCH OFF AND ON";   /* fix-123-1 3: the count goes at a power-off */
         return;
     }
     store_in();
@@ -192,18 +223,41 @@ int Pmr171Chan_Closed(void)
     return cs_closed ? 1 : 0;
 }
 
+/* fix-123-1 2: worked out from the store each time, so a save that completes the move ends the offer */
+int Pmr171Chan_ResetOffer(void)
+{
+    if (cs_closed)
+        return 1;
+    if (!cs_open)
+        return 0;
+    if (chs2_readonly(&cs) && !chs2_in_use(&cs))
+        return 2;                                /* STORE READ ONLY, TX OFF: another build's store */
+    if (chs2_needs_migration(&cs) && !chs2_blank(&cs))
+        return 3;                                /* fix-123-1 1: not moved, the earlier build's channels kept */
+    return 0;                                    /* not moved with no old store: a restart tries again */
+}
+
+static int erase_sectors(unsigned m)
+{
+    return ((m & 1u) && Pmr171Flash_ChanErase(CHANSTORE_SECTOR_A) != 0)
+        || ((m & 2u) && Pmr171Flash_ChanErase(CHANSTORE_SECTOR_B) != 0) ? -1 : 0;
+}
+
 /* store-v2-fix-3 5: the way out of a closed store, the user's choice after a confirm. Only sectors
  * 12 and 13 are erased (on a damaged store only the damaged one when the other holds a good copy); the store's fault count is cleared, so the restart the caller makes opens
  * the store and migrates the settings and keys from 10-11 (only read) and the stock channels
  * again. 0: not closed, in TX, or an erase failed (the store stays closed). */
 int Pmr171Chan_ResetStore(void)
 {
-    if (!cs_closed || !may_erase())
+    if (Pmr171Chan_ResetOffer() == 0 || !may_erase())   /* store-asks 3: another build's store too, after its confirm */
         return 0;
     /* fix-6-2 4: a damaged store keeps a good copy beside it (ours, or CHS1 with test.11's channels) */
     const unsigned m = chs2_damaged(&cs) ? chs2_reset_sectors(&cs) : 3u;
-    if (((m & 1u) && Pmr171Flash_ChanErase(CHANSTORE_SECTOR_A) != 0)
-        || ((m & 2u) && Pmr171Flash_ChanErase(CHANSTORE_SECTOR_B) != 0))
+    /* fix-123-1 1: the copy in use last, so a failed erase stops with it whole; with two good CHS1 copies
+     * only the newer one is in use, and the older one is the move's target (review of #123) */
+    const unsigned used = chs2_used_sector(&cs);
+    const unsigned keep = used ? used : chs2_good_sectors(&cs);
+    if (erase_sectors(m & ~keep) != 0 || erase_sectors(m & keep) != 0)
         return 0;
     Pmr171Fault_StoreClear();
     return 1;

@@ -939,8 +939,53 @@ static void t_torn_blank(void)
     wipe();
 }
 
+/* fix-123-1 4: two damaged entries side by side are one lost run: none named */
+static void t_lost_run(void)
+{
+    const uint16_t i1 = 1000, v1 = 0x1111, i2 = 1002, v2 = 0x2222;
+    wipe();
+    make_v1(&A);
+    boot();
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+    const int a = st.active;
+    const uint16_t w1 = st.next;
+    CHECK(chs2_set_put(&st, &i1, &v1, 1, true) == CHS_OK);
+    const uint16_t w2 = st.next;
+    CHECK(chs2_set_put(&st, &i2, &v2, 1, true) == CHS_OK && chs2_set_put(&st, &i1, &v2, 1, true) == CHS_OK);
+    fl[a][w1 * 32u + 6u] ^= 1u;
+    fl[a][w2 * 32u + 6u] ^= 1u;
+    boot();
+    CHECK(chs2_lost(&st) == 1u && chs2_lost_set(&st) == -1);
+}
+/* store-asks 1: one lost settings entry whose word reads names its setting; an unreadable one, or
+ * two lost, name none */
+static void t_lost_name(void)
+{
+    const uint16_t i1 = 1000, v1 = 0x1111, i2 = 1002, v2 = 0x2222;
+    for (int f = 0; f < 3; f++) {
+        wipe();
+        make_v1(&A);
+        boot();
+        CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+        const int a = st.active;
+        const uint16_t w1 = st.next;
+        CHECK(chs2_set_put(&st, &i1, &v1, 1, true) == CHS_OK && chs2_set_put(&st, &i2, &v2, 1, true) == CHS_OK);
+        const uint16_t w2 = st.next;
+        CHECK(chs2_set_put(&st, &i1, &v2, 1, true) == CHS_OK && chs2_set_put(&st, &i2, &v1, 1, true) == CHS_OK);
+        if (f == 1)
+            bad[a][w1] = 1;                            /* faults on read: its name can't be read */
+        else
+            fl[a][w1 * 32u + 6u] ^= 1u;                /* reads, its check fails: the id as read */
+        if (f == 2)
+            fl[a][w2 * 32u + 6u] ^= 1u;                /* a second lost entry */
+        boot();
+        CHECK(chs2_lost(&st) == (f == 2 ? 2u : 1u) && chs2_lost_set(&st) == (f == 0 ? 1000 : -1));
+    }
+}
 static void fix62(void)
 {
+    t_lost_name();
+    t_lost_run();
     t_hdr_lost();
     t_mid_bad();
     t_batch_cut();

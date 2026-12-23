@@ -84,7 +84,7 @@ typedef struct {
     uint8_t view, app;
     uint16_t row;             /* row: Settings, the picked row on the group's page (apps-join: 16 bits, as the table's indices) */
     uint8_t group, model;     /* Settings: the picked group (0-11); the model (settings.h ST_M_*) */
-    uint8_t store_closed;     /* Settings: the store is closed (the glue sets it): System shows Reset store */
+    uint8_t store_closed;     /* Settings: Reset store offered (the glue sets it): 1 closed, 2 another build's store (store-asks 3), 3 not moved (fix-123-1) */
     uint8_t edit, typing;     /* Settings: editing the row; digits typed into a number */
     int32_t undo, typed;      /* the value from before the edit; the number typed so far */
     uint8_t linked_seen;     /* the linked view was dismissed for this hold of control */
@@ -159,6 +159,8 @@ unsigned ua_set_rows(const ua_state_t *s, uint16_t *out);
 #define UA_RS_LINES 3u
 extern const char ua_rs_title[], ua_rs_yes[], ua_rs_refused[], ua_rs_going[];
 extern const char *const ua_rs_lines[UA_RS_LINES];
+extern const char *const ua_rs_other[UA_RS_LINES];   /* store-asks 3: store_closed 2, another build's store */
+extern const char *const ua_rs_moved[UA_RS_LINES];   /* fix-123-1 1: store_closed 3, not moved */
 /* Settings: the picked row's table row, or -1 (the group list, or an empty group). */
 int ua_set_entry(const ua_state_t *s);
 ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io_t *io);

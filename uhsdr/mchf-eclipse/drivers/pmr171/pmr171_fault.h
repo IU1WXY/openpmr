@@ -35,6 +35,9 @@ uint32_t Pmr171Fault_Openings(void);          /* the rescues in a row, this one 
 /* The model the settings gave, kept over resets for a rescue, which reads no settings; none: not known since power-on. */
 void Pmr171Fault_BoardSet(uint8_t model);
 uint8_t Pmr171Fault_Board(uint8_t none);
+/* The same count, for the store (pmr171_chan_glue.c). store-asks 2: at PMR171_FAULTS_CLOSE
+ * the store stays closed; a boot that gets through clears it below that, Reset store clears it. */
+uint32_t Pmr171Fault_Count(void);
 /* The boot got through: the count starts over (unless the store was closed). */
 void Pmr171Fault_BootDone(void);
 /* A word kept in the DTCM across a reset (a fault, the stall guard, the watchdog), not across a loss of

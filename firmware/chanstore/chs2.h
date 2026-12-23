@@ -76,6 +76,7 @@ struct chs2 {
     bool     damaged;              /* fix-6-1 2: our newest copy's base fails its check: nothing used */
     uint8_t  kind[2];              /* fix-6-2: each sector's header kind at the open (chs2_reset_sectors) */
     uint16_t lost;                 /* fix-6-2 2: entries that failed with a good one after (chs2_lost) */
+    int16_t  lost_set;             /* store-asks 1: the one lost entry's setting id when it reads, -1 not known */
     uint16_t gap_from;             /* fix-6-2 2: a cut's bad words start here; the next save marks them */
     bool     migrating;            /* chs2_migrate was called: a copy may build the first base */
     uint8_t  erase_fails[2];
@@ -105,9 +106,19 @@ bool chs2_damaged(const struct chs2 *s);   /* fix-6-1 2, fix-6-2 1: read only, n
 /* fix-6-2 2: log entries of our copy that didn't check with a good one after them (a flash fault,
  * not a cut): their older values are used; for a note */
 unsigned chs2_lost(const struct chs2 *s);
+/* store-asks 1: with one lost entry, the setting it held when its word reads as a one-pair settings
+ * entry (its check failed, so the id is the word's as read); -1 when not known or more were lost */
+int chs2_lost_set(const struct chs2 *s);
 /* fix-6-2 4: the sectors Reset store erases (bit 0 sector_a, bit 1 sector_b): on a damaged store
  * a good copy beside the damaged one (ours or CHS1) is kept; otherwise both */
 unsigned chs2_reset_sectors(const struct chs2 *s);
+/* fix-123-1 1: the sectors that held a good copy at the open, ours or CHS1 (bit 0 sector_a, bit 1
+ * sector_b): Reset store erases them last, so a failed erase never leaves the only copy gone */
+unsigned chs2_good_sectors(const struct chs2 *s);
+/* The sector of the copy the store reads now, ours or CHS1 (bit 0 sector_a, bit 1 sector_b), 0 with none.
+ * Two good CHS1 copies (test.11 failed to erase its older one) are both good, but only the newer one
+ * is used: Reset store erases this one last. */
+unsigned chs2_used_sector(const struct chs2 *s);
 bool chs2_in_use(const struct chs2 *s);       /* a good CHS2 copy is the store (HELLO_ACK bit 30) */
 
 const uint8_t *chs2_get(const struct chs2 *s, uint16_t ch);

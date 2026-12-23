@@ -1193,9 +1193,9 @@ build/test_fault: test/test_fault.c $(wildcard test/fault_stub/*.h) fwwriter/sta
 	cp $(FAULT_SRC) build/fault_src.c
 	$(CC) $(CFLAGS) -Itest/fault_stub -Ifwwriter -I$(dir $(FAULT_SRC)) -DFAULT_SRC='"$(abspath build/fault_src.c)"' test/test_fault.c -o $@
 
-build/test_chan_glue: test/test_chan_glue.c $(wildcard test/glue_stub/*.h) $(GLUE_SRC) $(CHS) $(CAL) | build
+build/test_chan_glue: test/test_chan_glue.c $(wildcard test/glue_stub/*.h) $(GLUE_SRC) $(CHS) $(CAL) settings/settings.c | build
 	cp $(GLUE_SRC) build/glue_src.c
-	$(CC) $(CFLAGS) -Wno-int-to-pointer-cast -Itest/glue_stub -I$(dir $(GLUE_SRC)) -DGLUE_SRC='"$(abspath build/glue_src.c)"' test/test_chan_glue.c $(CHS) $(CAL) -o $@
+	$(CC) $(CFLAGS) -Wno-int-to-pointer-cast -Itest/glue_stub -Isettings -I$(dir $(GLUE_SRC)) -DGLUE_SRC='"$(abspath build/glue_src.c)"' test/test_chan_glue.c $(CHS) $(CAL) settings/settings.c -o $@
 
 build/test_chanstore: $(CHS) $(CAL) test/test_chanstore.c | build
 	$(CC) $(CFLAGS) $^ -o $@
