@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""How often the radio's JS8 word list shows "?", measured on firmware/test/data/js8_corpus.txt.
+"""How often the radio's JS8 word list shows "?", measured on firmware/test/data/js8_corpus.txt (or --lines NAME there).
 Builds firmware/test/test_js8_words.c once for each cap ("radio": the words the radio keeps, radio_words.txt; a
 number: the first so many of JS8Call's list; the grids by rule in each), sends the corpus with each, decodes what the full list (JS8Call's 262,144 words) sent with each cap, and prints the tables.
-Usage (from the repository root, through tools/capped.sh): js8_words.py WORKDIR [--golden] [--caps radio,10800,...]
---golden also writes firmware/test/data/js8_corpus_full.txt, the frames JS8Call's list sends (the test decodes them)."""
+Usage (from the repository root, through tools/capped.sh): js8_words.py WORKDIR [--golden] [--caps radio,10800,...] [--lines js8_ham_lines]
+--golden also writes the lines' _full.txt beside them, the frames JS8Call's list sends (the test decodes them)."""
 import os
 import re
 import statistics
@@ -15,7 +15,8 @@ import gen_tables  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FW = ROOT + '/firmware'
-CORPUS = FW + '/test/data/js8_corpus.txt'
+NAME = sys.argv[sys.argv.index('--lines') + 1] if '--lines' in sys.argv else 'js8_corpus'
+CORPUS = FW + '/test/data/%s.txt' % NAME
 FULL = 262144
 KEEP = ROOT + '/tools/js8/radio_words.txt'
 EXCL = {'World', 'Celsius', 'Christmas', 'Thanksgiving', 'Tuesday', 'Thursdays', 'Saturday', 'December', 'June', 'General',
@@ -139,7 +140,7 @@ def main():
         for r in full:
             fh.write('%d\t%d\t%s\n' % (r[0], r[1], '\t'.join(r[2])))
     if '--golden' in sys.argv:
-        with open(FW + '/test/data/js8_corpus_full.txt', 'w', encoding='latin-1') as fh:
+        with open(FW + '/test/data/%s_full.txt' % NAME, 'w', encoding='latin-1') as fh:
             fh.write(open(ffile, encoding='latin-1').read())
     ftot = (sum(r[0] for r in full), sum(r[1] for r in full))
     toks_all = [tokens(r[3], held(None)) for r in full]

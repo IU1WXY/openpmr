@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Which words of JS8Call's list the radio should keep: the "?" a kept set shows on firmware/test/data/js8_corpus.txt,
-and the flash it takes in three packings. It reads the frames JS8Call's full list sends (js8_corpus_full.txt), so it
-compiles nothing. Report: docs/reports/js8-words-2.md.
-Usage (from the repository root): js8_pick.py [--freq FILE,FILE] [--names FILE,FILE] [--sizes 10800,12000,...]
-                                            [--fit BYTES,BYTES,...] [--write FILE BYTES]
-  --freq   words and counts, one pair a line (word_counts.py): ranks the pieces JS8Call's encoder cuts them into. Each
-           file counts the same; the shards of one source go as one file
-  --names  first names, "NAME percent ..." a line (US Census dist.male.first and dist.female.first)
-  --fit    also the most words of the ranking that fit in that many bytes of flash
-  --write  only writes those words' indices, as the radio's build reads them: radio_words.txt
-Neither list is in the repository. Without --freq only JS8Call's own order is measured. Weights: MIX below."""
+"""Which words of JS8Call's list the radio keeps: ranks them, counts the "?" a kept set shows on made-up messages
+(firmware/test/data/js8_ham_lines.txt and js8_corpus.txt), and the flash it takes in three packings. It reads the
+frames JS8Call's full list sends (the *_full.txt beside each), so it compiles nothing.
+Usage (from the repository root): js8_pick.py [--counts FILE] [--sizes 10800,12000,...] [--fit BYTES,BYTES,...]
+                                            [--sets FILE,FILE] [--write FILE BYTES]
+  --counts  words and weights, one pair a line, counted together with own_words.txt (COUNTED is their share);
+            word_weights.txt beside this file if it's there, none if not
+  --fit     also the most words of the ranking that fit in that many bytes of flash
+  --sets    also other kept sets, in files as --write makes them
+  --write   only writes those words' indices, as the radio's build reads them: radio_words.txt
+The words are this project's own: own_words.txt, by subject with weights, and the forms made from them here. JS8Call's
+own order fills what is left. Reports: docs/reports/js8-words-2.md, docs/reports/js8-words-step1.md."""
 import os
 import re
 import sys
@@ -24,6 +25,8 @@ from gen_tables import G0, G1, GHOLE, GRID, grid_index, grid_word, huff_widths  
 ROOT = os.path.dirname(os.path.dirname(HERE))
 JS8 = ROOT + '/firmware/third_party/js8call'
 DATA = ROOT + '/firmware/test/data'
+OWN = HERE + '/own_words.txt'
+COUNTS = HERE + '/word_weights.txt'
 FULL = 262144
 S, C = 7, 9                    # JSC's stop and continue digits (js8_msg.c)
 A64 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-+'
@@ -91,11 +94,14 @@ def frame_pieces(text, words, huff):
     return out
 
 
-def corpus(words):
-    lines = [x.rstrip('\n') for x in open(DATA + '/js8_corpus.txt', encoding='latin-1') if x.strip()]
+CORPORA = ('js8_ham_lines', 'js8_corpus')
+
+
+def corpus(words, name='js8_corpus'):
+    lines = [x.rstrip('\n') for x in open('%s/%s.txt' % (DATA, name), encoding='latin-1') if x.strip()]
     huff = huffman()
     sent = []
-    for x in open(DATA + '/js8_corpus_full.txt', encoding='latin-1'):
+    for x in open('%s/%s_full.txt' % (DATA, name), encoding='latin-1'):
         sent.append([p for f in x.rstrip('\n').split('\t')[2:] for p in frame_pieces(f.split(':', 1)[1], words, huff)])
     assert len(lines) == len(sent)
     return lines, sent
@@ -183,11 +189,8 @@ def size_sorted(items, step=16, huff=False):
 
 HEAD = """# The words of JS8Call's list the radio keeps, by their index there: each number is the step from the one before, the
 # first from -1. Made by js8_pick.py --write; the build reads it with gen_tables.py --keep. The grids aren't here: they
-# go by rule. Ranked from:
-# - Tatoeba's English sentences (tatoeba.org, CC BY 2.0 FR), eng_sentences.tsv.bz2 of 19 Dec 2026
-# - Google Books Ngram Viewer 1-grams, version 20200217, American English, 1990 to 2019 (CC BY 3.0)
-# - first names, US Census Bureau 1990 (dist.male.first and dist.female.first, a work of the US government)
-# - made-up callsigns, and JS8Call's own order (GPL-3.0-or-later)
+# go by rule. Chosen by own_words.txt, written for this project, then by the order of JS8Call's own list
+# (GPL-3.0-or-later, as these index numbers are).
 """
 
 
@@ -209,9 +212,103 @@ def size_mapped(kept):
 # ---- ranking ----
 CALLS = ['K', 'N', 'W', 'KB', 'KC', 'KD', 'KE', 'KF', 'KG', 'KI', 'KJ', 'KK', 'KM', 'KN', 'KO', 'AA', 'AB', 'AC', 'AD', 'AE', 'AF', 'AI',
          'VE', 'VA', 'G', 'M', 'DL', 'F', 'I', 'EA', 'SP', 'OK', 'PA', 'ON', 'JA', 'VK', 'ZL', 'PY', 'LU']
-# words, first names, callsigns: a round mix near the corpus's; the last tenth goes to JS8Call's own order (1 / (place
-# + 50)), which holds the ham abbreviations general English lacks
-MIX = (0.80, 0.06, 0.04, 0.10)
+# our words, callsigns, JS8Call's own order (1 / (place + 50)), which fills what is left
+MIX = (0.86, 0.04, 0.10)
+COUNTED = 0.5                  # of our words' share, what a file of counts takes
+
+
+# ---- our own words: own_words.txt, and their forms by rule ----
+VOWEL = 'AEIOU'
+VES = {'KNIFE', 'SHELF', 'LEAF', 'LOAF', 'HALF', 'WOLF', 'CALF', 'LIFE', 'WIFE', 'THIEF', 'SCARF', 'HOOF'}
+# a form's weight beside the word's: plural; -s, -ed, -ing, one who does; -er, -est, -ly; the other spelling
+PLURAL, THIRD, PAST, GOING, DOER, MORE, MOST, LY, OTHER = 0.5, 0.35, 0.6, 0.6, 0.12, 0.2, 0.15, 0.2, 0.8
+
+
+def syllables(w):
+    return len(re.findall('[AEIOUY]+', w[:-1] if w.endswith('E') else w)) or 1
+
+
+def doubles(w):
+    """stop, stopped: one syllable that ends in one vowel and one consonant"""
+    return syllables(w) == 1 and re.search('[^AEIOU][AEIOU][^AEIOUWXY]$', w) is not None
+
+
+def with_s(w):
+    if re.search('(S|X|Z|CH|SH)$', w):
+        return [w + 'ES']
+    if re.search('[^AEIOU]Y$', w):
+        return [w[:-1] + 'IES']
+    if re.search('[^AEIOU]O$', w):
+        return [w + 'ES', w + 'S']
+    return [w + 'S']
+
+
+def with_e(w, end, how):
+    """w with -ed, -er or -est; how: '*' doubles the last letter, '~' goes both ways, '' by doubles()"""
+    if w.endswith('E'):
+        return [w + end[1:]]
+    if re.search('[^AEIOU]Y$', w):
+        return [w[:-1] + 'I' + end]
+    return ([w + w[-1] + end] if how or doubles(w) else []) + ([w + end] if how == '~' or not (how or doubles(w)) else [])
+
+
+def with_ing(w, how):
+    if w.endswith('IE'):
+        return [w[:-2] + 'YING']
+    if re.search('[^EOY]E$', w):
+        return [w[:-1] + 'ING']
+    return ([w + w[-1] + 'ING'] if how or doubles(w) else []) + ([w + 'ING'] if how == '~' or not (how or doubles(w)) else [])
+
+
+def with_ly(w):
+    if re.search('[^AEIOU]LE$', w):
+        return [w[:-1] + 'Y']
+    if w.endswith('IC'):
+        return [w + 'ALLY']
+    if w.endswith('LL'):
+        return [w + 'Y']
+    if re.search('[^AEIOU]Y$', w):
+        return [w[:-1] + 'ILY']
+    return [w + 'LY']
+
+
+def forms(w, kind, how=''):
+    """a word's usual forms, (form, its weight beside the word's)"""
+    out = [(w, 1.0)]
+    if kind == 'n':
+        many = [w[:-3] + 'MEN'] if w.endswith('MAN') and w != 'HUMAN' else [re.sub('FE?$', 'VES', w)] if w in VES else with_s(w)
+        out += [(x, PLURAL) for x in many]
+    elif kind == 'v':
+        out += [(x, THIRD) for x in with_s(w)] + [(x, PAST) for x in with_e(w, 'ED', how)]
+        out += [(x, GOING) for x in with_ing(w, how)] + [(x, DOER) for x in with_e(w, 'ER', how)]
+    elif kind == 'a':
+        if syllables(w) <= 2:
+            out += [(x, MORE) for x in with_e(w, 'ER', how)] + [(x, MOST) for x in with_e(w, 'EST', how)]
+        out += [(x, LY) for x in with_ly(w)]
+    for x, v in list(out):
+        y = re.sub('OUR(S|ED|ING|ER|ERS|FUL|ITE|ITES|HOOD|HOODS|)$', r'OR\1', x) if len(w) > 4 and w[-3:] == 'OUR' and w not in ('FOUR', 'HOUR', 'YOUR', 'FLOUR', 'DEVOUR', 'DETOUR') else x
+        y = re.sub('([IY])Z(E|ES|ED|ER|ING)$', r'\1S\2', y) if kind == 'v' and len(w) > 5 and re.search('[IY]ZE$', w) else y
+        if y != x:
+            out.append((y, OTHER * v))
+    return out
+
+
+def own_words(have, path=OWN):
+    """own_words.txt as {word: weight}: each word at its highest, and of the forms only those JS8Call's list has"""
+    out, weight, kind = {}, 0.0, 'w'
+    for x in open(path, encoding='utf-8'):
+        x = x.strip()
+        m = re.match(r'\[(.*) ([0-9.]+) ([wnva])\]$', x)
+        if m:
+            weight, kind = float(m.group(2)), m.group(3)
+        elif x and x[0] != '#':
+            assert weight and x[0] != '[', x
+            for w in x.upper().split():
+                how = w[-1] if w[-1] in '*~' else ''
+                for f, v in forms(w.rstrip('*~'), kind, how):
+                    if v == 1.0 or f in have:
+                        out[f] = max(out.get(f, 0.0), v * weight)
+    return out
 
 
 def call_words():
@@ -221,6 +318,7 @@ def call_words():
 
 
 def read_pairs(path):
+    """a word and its weight a line; what follows on the line, and a line without both, is ignored"""
     out = []
     for x in open(path, encoding='latin-1'):
         f = x.split()
@@ -298,6 +396,17 @@ def ranked(words, weight):
     return al + rest
 
 
+def ranking(words, index, mine, counted, calls):
+    """every index that carries weight, best first: our words, a file of counts beside them if there is one, callsigns,
+    and JS8Call's own order"""
+    plain = [i for i in range(FULL) if grid_word(i) is None]
+    c = COUNTED if counted else 0.0
+    groups = [(MIX[0] * (1 - c), cuts(list(mine.items()), index)), (MIX[1], calls), (MIX[2], own_order(plain))]
+    if counted:
+        groups.append((MIX[0] * c, cuts(counted, index)))
+    return ranked(words, weigh(groups))
+
+
 def pct(a, b):
     return '%.1f%%' % (100.0 * a / b) if b else '-'
 
@@ -308,48 +417,54 @@ def main():
     words = load()
     index = {w: i for i, w in enumerate(words)}
     sizes = [int(x) for x in (arg('--sizes') or '10800,12000,15000,20000,30000,40000').split(',')]
-    lines, sent = corpus(words)
-    kind_of = js8_words.kinds(lines, set(words))
+    counts = arg('--counts') or (COUNTS if os.path.exists(COUNTS) else None)
+    texts = [(name,) + corpus(words, name) for name in CORPORA]
+    texts = [(name, lines, sent, js8_words.kinds(lines, index)) for name, lines, sent in texts]
     grids = {i for i in range(G0, G1) if grid_word(i)}
     bad = [i for i, w in enumerate(words) if GRID.match(w) and w != 'RR73' and (grid_word(i) != w or grid_index(w) != i)]
     print('grids: %d in the list, %d by the rule, %d wrong, and RR73 at %d' % (sum(1 for w in words if GRID.match(w)), len(grids), len(bad), index['RR73']))
-    every = cuts([(a + b + '%02d' % n, 1) for a in 'ABCDEFGHIJKLMNOPQR' for b in 'ABCDEFGHIJKLMNOPQR' for n in range(100)], index)
-    names = cuts([p for f in (arg('--names') or '').split(',') if f for p in read_pairs(f)], index)
-    files = [cuts(read_pairs(f), index) for f in (arg('--freq') or '').split(',') if f]
-    freq = [(c, v / len(files)) for f in files for c, v in f]
+    mine = own_words(index)
+    print('own words: %d with their forms, %d of them whole in the list; counts: %s' % (len(mine), sum(w in index for w in mine), counts or 'none'))
     calls = cuts(call_words(), index)
     plain = [i for i in range(FULL) if grid_word(i) is None]
     rows = [('list order', n, set(range(n)), False) for n in sizes]
     rows += [('list order + grid rule', n, set(plain[:n]) | grids, False) for n in sizes]
-    if freq:
-        rk = ranked(words, weigh(list(zip(MIX, (freq, names, calls, own_order(plain))))))
-        print('ranked: %d entries carry weight' % len(rk))
-        if arg('--write'):
-            n = fit(rk, words, int(sys.argv[sys.argv.index('--write') + 2]), True)
-            write_keep(arg('--write'), rk[:n])
-            print('%d words written' % n)
-            return
-        more = []
-        for room in (int(x) for x in (arg('--fit') or '').split(',') if x):
-            more += [(room, h, fit(rk, words, room, h)) for h in (False, True)]
-        for room, h, n in more:
-            print('fits in %d bytes, %s: %d words' % (room, 'Huffman' if h else '5-bit', n))
-        rows += [('ranked + grid rule', n, set(rk[:n]) | grids, True) for n in sorted(set(sizes + [m[2] for m in more]))]
+    rk = ranking(words, index, mine, read_pairs(counts) if counts else [], calls)
+    print('ranked: %d entries carry weight' % len(rk))
+    if arg('--write'):
+        n = fit(rk, words, int(sys.argv[sys.argv.index('--write') + 2]), True)
+        write_keep(arg('--write'), rk[:n])
+        print('%d words written' % n)
+        return
+    more = []
+    for room in (int(x) for x in (arg('--fit') or '').split(',') if x):
+        more += [(room, h, fit(rk, words, room, h)) for h in (False, True)]
+    for room, h, n in more:
+        print('fits in %d bytes, %s: %d words' % (room, 'Huffman' if h else '5-bit', n))
+    rows += [('ranked + grid rule', n, set(rk[:n]) | grids, True) for n in sorted(set(sizes + [m[2] for m in more]))]
+    for f in (arg('--sets') or '').split(','):
+        if f:
+            keep = gen_tables.read_keep(f)
+            rows.append((os.path.basename(f) + ' + grid rule', len(keep), keep | grids, True))
     rows.append(('all', FULL, set(range(FULL)), True))
-    print('corpus: %d lines' % len(lines))
-    print('| set | words | #352 packing (ranked: and a map) | sorted | sorted, Huffman | lines ? | words ? | marks | most in a line | %s | all grids ? | English | first names | calls | send bits |' % ' | '.join(ORDER))
+    print('| set | words | #352 packing (ranked: and a map) | sorted | sorted, Huffman | all grids ? | calls |')
+    every = cuts([(a + b + '%02d' % n, 1) for a in 'ABCDEFGHIJKLMNOPQR' for b in 'ABCDEFGHIJKLMNOPQR' for n in range(100)], index)
     for name, n, keep, any_set in rows:
         held = sorted(keep if name == 'list order' else keep - grids)
         it = [(i, words[i]) for i in held]
         # in list order the index is a place in a few runs, so a rank does; the sorted packing then takes ranks too
         ranks = it if any_set else [(k, w) for k, (_, w) in enumerate(it)]
-        ql, qw, nw, marks, b, t = score(lines, sent, kind_of, keep)
-        most = max(sum(q for _, q in lost_words(p, keep)) for p in sent)
-        print('| %s | %d | %s | %d | %d | %s | %s | %d | %d | %s | %s | %s | %s | %s | %d |' % (
-            name, n, size_mapped(it) if any_set else size_prefix([w for _, w in it]), size_sorted(ranks), size_sorted(ranks, huff=True), pct(ql, len(lines)), pct(qw, nw), marks, most,
-            ' | '.join(pct(b.get(k, 0), t.get(k, 0)) for k in ORDER), pct(lost_share(every, keep), 1),
-            pct(lost_share(freq, keep), 1) if freq else '-', pct(lost_share(names, keep), 1) if names else '-', pct(lost_share(calls, keep), 1),
-            send_bits(lines, index, keep)), flush=True)
+        print('| %s | %d | %s | %d | %d | %s | %s |' % (
+            name, n, size_mapped(it) if any_set else size_prefix([w for _, w in it]), size_sorted(ranks), size_sorted(ranks, huff=True),
+            pct(lost_share(every, keep), 1), pct(lost_share(calls, keep), 1)), flush=True)
+    for title, lines, sent, kind_of in texts:
+        print('\n%s: %d lines\n| set | words | lines ? | words ? | marks | most in a line | %s | send bits |' % (title, len(lines), ' | '.join(ORDER)))
+        for name, n, keep, _ in rows:
+            ql, qw, nw, marks, b, t = score(lines, sent, kind_of, keep)
+            most = max(sum(q for _, q in lost_words(p, keep)) for p in sent)
+            print('| %s | %d | %d, %s | %d of %d, %s | %d | %d | %s | %d |' % (
+                name, n, ql, pct(ql, len(lines)), qw, nw, pct(qw, nw), marks, most,
+                ' | '.join(pct(b.get(k, 0), t.get(k, 0)) for k in ORDER), send_bits(lines, index, keep)), flush=True)
     text = [w for i, w in enumerate(words) if i not in grids]
     raw = '\n'.join(text).encode('latin-1')
     z = zlib.compressobj(9, zlib.DEFLATED, 31)

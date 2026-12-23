@@ -17,8 +17,8 @@ def words():
 
 
 @pytest.fixture(scope='module')
-def corpus(words):
-    return P.corpus(words)
+def corpora(words):
+    return {name: P.corpus(words, name) for name in P.CORPORA}
 
 
 def test_grid_rule_every_index(words):
@@ -43,20 +43,59 @@ def test_grid_rule_every_grid(words):
                 assert (P.grid_index(g) is not None) == (g in have and g != 'RR73'), g
 
 
-def test_frames_read_back_whole(corpus):
+def test_frames_read_back_whole(corpora):
     """the full list reads every corpus line back from JS8Call's frames, as the app would"""
-    for ln, pcs in zip(*corpus):
-        assert ''.join(t + ' ' * s for _, s, t in pcs).rstrip() == ln.upper().rstrip()
+    for c in corpora.values():
+        for ln, pcs in zip(*c):
+            assert ''.join(t + ' ' * s for _, s, t in pcs).rstrip() == ln.upper().rstrip()
 
 
-def test_today_matches_the_c_pins(words, corpus):
+def test_today_matches_the_c_pins(words, corpora):
     c = open(P.ROOT + '/firmware/test/test_js8_words.c', encoding='utf-8').read()
-    cap, lines, marks = (int(re.search(r'#define %s (\d+)' % n, c).group(1)) for n in ('PIN_CAP', 'PIN_Q_LINES', 'PIN_Q_WORDS'))
-    ls, sent = corpus
+    cap = int(re.search(r'#define PIN_CAP (\d+)', c).group(1))
     keep = gen_tables.read_keep(js8_words.KEEP)
     assert len(keep) == cap and not any(P.grid_word(i) for i in keep)
-    r = P.score(ls, sent, js8_words.kinds(ls, set(words)), js8_words.held('radio'))
-    assert (r[0], r[3]) == (lines, marks)
+    for name, (ls, sent) in corpora.items():
+        lines, marks = map(int, re.search(name + r'_full\.txt", .*, (\d+), (\d+) \},', c).groups())
+        r = P.score(ls, sent, js8_words.kinds(ls, set(words)), js8_words.held('radio'))
+        assert (r[0], r[3]) == (lines, marks), name
+
+
+def test_forms():
+    """the usual forms by rule: spelling, doubled letters and the other side's spelling"""
+    def f(w, kind, how=''):
+        return {x for x, _ in P.forms(w, kind, how)}
+    assert f('BATTERY', 'n') == {'BATTERY', 'BATTERIES'} and f('KNIFE', 'n') == {'KNIFE', 'KNIVES'} and f('FISHERMAN', 'n') == {'FISHERMAN', 'FISHERMEN'}
+    assert {'STOPS', 'STOPPED', 'STOPPING'} <= f('STOP', 'v') and {'TRIES', 'TRIED', 'TRYING'} <= f('TRY', 'v')
+    assert {'TIED', 'TYING'} <= f('TIE', 'v') and {'HOPED', 'HOPING'} <= f('HOPE', 'v') and 'NEEDING' in f('NEED', 'v')
+    assert {'ADMITTED', 'ADMITTING'} <= f('ADMIT', 'v', '*') and {'TRAVELLED', 'TRAVELED'} <= f('TRAVEL', 'v', '~')
+    assert {'RECOGNIZING', 'RECOGNISING', 'RECOGNISED'} <= f('RECOGNIZE', 'v') and {'NEIGHBORS', 'NEIGHBOURS'} <= f('NEIGHBOUR', 'n')
+    assert f('HOUR', 'n') == {'HOUR', 'HOURS'}
+    assert {'HOTTER', 'HOTTEST'} <= f('HOT', 'a') and {'EASIER', 'EASILY'} <= f('EASY', 'a') and {'GENTLY'} <= f('GENTLE', 'a')
+
+
+def test_own_words(tmp_path):
+    p = tmp_path / 'w'
+    p.write_text('# a comment\n[one 10 v]\ncall\n[two, three 40 w]\ncalls qsy\n')
+    w = P.own_words({'CALL', 'CALLS', 'CALLED'}, str(p))
+    assert w == {'CALL': 10.0, 'CALLS': 40.0, 'CALLED': 6.0, 'QSY': 40.0}   # the highest weight; no form the list lacks
+
+
+def test_a_file_of_counts_joins_the_ranking(words):
+    """word_weights.txt or --counts: a word our own file lacks climbs with it"""
+    index = {w: i for i, w in enumerate(words)}
+    i = max(k for k, w in enumerate(words) if w.isalpha() and len(w) == 9)
+    a, b = (P.ranking(words, index, {'CALL': 1.0}, c, []) for c in ([], [(words[i], 1.0)]))
+    assert b.index(i) < 1000 < a.index(i)
+
+
+def test_radio_words_are_made_from_own_words(words):
+    """radio_words.txt is what js8_pick.py --write makes from own_words.txt today"""
+    index = {w: i for i, w in enumerate(words)}
+    keep = gen_tables.read_keep(js8_words.KEEP)
+    counted = P.read_pairs(P.COUNTS) if os.path.exists(P.COUNTS) else []
+    rk = P.ranking(words, index, P.own_words(index), counted, P.cuts(P.call_words(), index))
+    assert set(rk[:len(keep)]) == keep
 
 
 def test_radio_words_keep_every_character_and_sign(words):

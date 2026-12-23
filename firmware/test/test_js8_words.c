@@ -1,5 +1,6 @@
 /* The radio's JS8 word list (tools/js8/radio_words.txt and the grids by rule): every word and grid exact against JS8Call's
- * own table, what a lookup reads, and how often a message shows "?": a probe over test/data/js8_corpus.txt, built once
+ * own table, what a lookup reads, and how often a message shows "?": a probe over test/data/js8_corpus.txt or
+ * js8_ham_lines.txt, built once
  * for each list measured (tools/js8/js8_words.py makes the tables and runs it), and the host test that pins today's.
  *   test_js8_words send CORPUS      each line as this build's word list sends it: frames, bits, JSC pieces
  *   test_js8_words recv FRAMES      frames from another build decoded with this build's list
@@ -148,15 +149,19 @@ static void recv(const char *path)
 }
 
 /* ---- the test. The "?" and send pins also come from tools/js8/js8_pick.py (test_js8_pick.py, in Python) ---- */
-#define PIN_CAP 14100                 /* words the radio keeps, the grids not counted */
-#define PIN_WORDS 0x0e0d2aafu     /* FNV-1a of each index it has (3 bytes, low first) and its text with its 0, the grids too */
-#define PIN_LINES 332               /* corpus lines */
-#define PIN_RADIO_FRAMES 920        /* the radio's own sending of the corpus: 951 frames, 53,376 bits with JS8Call's first 10,800 words */
-#define PIN_RADIO_BITS 51195
-#define PIN_FULL_FRAMES 898         /* JS8Call's full list sending it (test/data/js8_corpus_full.txt) */
-#define PIN_FULL_BITS 49868
-#define PIN_Q_LINES 82              /* the radio decoding JS8Call's frames: lines with a "?" the sender didn't write; 176 with the first 10,800 */
-#define PIN_Q_WORDS 97              /* and the "?" in all of them; 256 then */
+#define PIN_CAP 13800                 /* words the radio keeps, the grids not counted */
+#define PIN_WORDS 0xb40cfd2au     /* FNV-1a of each index it has (3 bytes, low first) and its text with its 0, the grids too */
+/* the made-up messages: the 400 written before the word list was (js8-own-words), and the 332 of #352's */
+#define PIN_LINES 332               /* lines of js8_corpus.txt */
+static const struct corpus {
+    const char *text, *full;        /* the lines, and JS8Call's full list sending them */
+    int lines, radio_frames, radio_bits, full_frames, full_bits;
+    int q_lines, q_words;           /* the radio decoding JS8Call's frames: lines with a "?" the sender didn't write, and the "?" in all of them */
+} pins[] = {
+    { "test/data/js8_ham_lines.txt", "test/data/js8_ham_lines_full.txt", 400, 1168, 65797, 1155, 65147, 55, 60 },
+    /* the first 10,800 words: 951 frames, 53,376 bits; 176 lines, 256 "?" */
+    { "test/data/js8_corpus.txt", "test/data/js8_corpus_full.txt", PIN_LINES, 896, 49943, 898, 49868, 83, 97 },
+};
 
 #define FULL 262144u
 #define WORST_TEXTS "GOOD MORNING BOB, THANKS FOR THE CALL. THE WEATHER HERE IS SUNNY AND 21 C TODAY, 73", \
@@ -299,7 +304,7 @@ static void test_words(void)
     /* the characters: exactly the ones the list or the Huffman code has, in either case */
     for (int c = 1; c < 256; c++) {
         const char t[2] = { (char)c, 0 };
-        const char u = (char)toupper(c);
+        const char u = (char)(c >= 0xE0 && c <= 0xFE && c != 0xF7 ? c - 32 : toupper(c));   /* the accents too, as JS8Call */
         bool ok = held_find(&u, 1) >= 0;
         CHECK((js8_text_check(JS8_TURBO, t) == 0) == ok, "character %d", c);
         for (int k = 0; k < js8_nhuff; k++) ok = ok || js8_huff[k].ch == (uint8_t)u;
@@ -364,15 +369,11 @@ static void test_reads(void)
     CHECK(most <= WORST_CODES, "a message read %lu codes", most);
 }
 
-static int test(void)
+static void test_corpus(const struct corpus *p)
 {
-    FILE *f = fopen("test/data/js8_corpus.txt", "r"), *g = fopen("test/data/js8_corpus_full.txt", "r");
-    if (!f || !g) { printf("FAIL: no corpus (run from the firmware folder)\n"); return 1; }
-    CHECK(load_all() == FULL, "JS8Call's table didn't load");
-    test_grids();
-    test_words();
-    test_js8call_reads();
-    test_reads();
+    FILE *f = fopen(p->text, "r"), *g = fopen(p->full, "r");
+    CHECK(f && g, "no %s (run from the firmware folder)", p->text);
+    if (!f || !g) return;
     char line[400], gl[2000], out[400];
     int lines = 0, rf = 0, rb = 0, ff = 0, fb = 0, ql = 0, qw = 0, own_q = 0;
     while (read_line(f, line, sizeof line) && read_line(g, gl, sizeof gl)) {
@@ -400,11 +401,21 @@ static int test(void)
     }
     CHECK(own_q == 0, "%d lines the radio sent decode with a \"?\" of their own", own_q);
     printf("js8 words: %d lines, radio sends %d frames %d bits, JS8Call %d frames %d bits, radio decodes %d lines with %d \"?\"\n", lines, rf, rb, ff, fb, ql, qw);
-    CHECK(lines == PIN_LINES, "corpus lines %d, pinned %d", lines, PIN_LINES);
-    CHECK(rf == PIN_RADIO_FRAMES && rb == PIN_RADIO_BITS, "radio send %d frames %d bits, pinned %d %d", rf, rb, PIN_RADIO_FRAMES, PIN_RADIO_BITS);
-    CHECK(ff == PIN_FULL_FRAMES && fb == PIN_FULL_BITS, "JS8Call send %d frames %d bits, pinned %d %d", ff, fb, PIN_FULL_FRAMES, PIN_FULL_BITS);
-    CHECK(ql == PIN_Q_LINES && qw == PIN_Q_WORDS, "radio decode: %d lines %d \"?\", pinned %d %d", ql, qw, PIN_Q_LINES, PIN_Q_WORDS);
+    CHECK(lines == p->lines, "%s: %d lines, pinned %d", p->text, lines, p->lines);
+    CHECK(rf == p->radio_frames && rb == p->radio_bits, "radio send %d frames %d bits, pinned %d %d", rf, rb, p->radio_frames, p->radio_bits);
+    CHECK(ff == p->full_frames && fb == p->full_bits, "JS8Call send %d frames %d bits, pinned %d %d", ff, fb, p->full_frames, p->full_bits);
+    CHECK(ql == p->q_lines && qw == p->q_words, "radio decode: %d lines %d \"?\", pinned %d %d", ql, qw, p->q_lines, p->q_words);
     fclose(f); fclose(g);
+}
+
+static int test(void)
+{
+    CHECK(load_all() == FULL, "JS8Call's table didn't load");
+    test_grids();
+    test_words();
+    test_js8call_reads();
+    test_reads();
+    for (unsigned k = 0; k < sizeof pins / sizeof pins[0]; k++) test_corpus(&pins[k]);
     return fails;
 }
 
