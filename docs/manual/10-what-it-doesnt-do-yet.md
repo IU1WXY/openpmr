@@ -1,6 +1,6 @@
 # 10. What it doesn't do yet
 
-One list of what works in part, what is coming and what is for a later version, as of 20 Dec 2026 on `master`. Each line points to the chapter that has the detail. The words are the ones in the [contents page](README.md): works in part, built, coming (an open pull request, not in any build) and later (planned or left out, nothing built).
+One list of what works in part, what is coming and what is for a later version, as of 23 Dec 2026, for the image test.13 will be made from. Each line points to the chapter that has the detail. The words are the ones in the [contents page](README.md): works in part, built, coming (an open pull request, not in any build) and later (planned or left out, nothing built).
 
 ## Works in part
 
@@ -8,13 +8,12 @@ One list of what works in part, what is coming and what is for a later version, 
 |---|---|
 | Power and the radio's power meter | The meter reads far below the real output until you set the Power meter scale. Steps are not watts. SSB, AM and DIGI haven't been measured at full power. ([5](05-transmitting.md)) |
 | SWR reading | The radio showed no SWR where an outside tuner read 1.9, and the scale doesn't change SWR. The SWR trip has been seen once, on 60 m at an SWR of 4. ([6](06-protections.md)) |
-| CW power | About 10 W at step 25 where FM gave 23 to 25 W; the cause isn't found. ([5](05-transmitting.md)) |
+| CW power | In test.11 about 10 W at step 25 where FM gave 23 to 25 W. Builds after it gave 16.7, 18.7 and 15.1 W on 80, 40 and 20 m on a second radio. ([5](05-transmitting.md)) |
 | FM on 10 m from 28 MHz | A key-up can put out several watts at any step. ([5](05-transmitting.md)) |
 | Receive | The S-meter isn't checked against a known signal. Noise reduction hasn't been listened to. Some frequencies show birdies, and the waterfall shows marks while you tune. ([9](09-troubleshooting.md)) |
 | Settings app | Seen on a radio, with drawing faults on some screens. The rows added since test.11 are built, not seen. ([4](04-settings.md)) |
 | Digital modes | PSK31, APRS and NAVTEX showed no decode when chosen from a client. FT8, FT4 and JS8 decoded real signals on the radio on 10 Dec 2026, receive only; sending them on the radio has not been tried, JS8 messages written on the radio's own keys included. Those keys type no accented letters, and the text INFO sends can't be changed. CW heard nothing in that run, and RTTY, PSK31 and APRS were not run. The JS8 word list stops at 15,600 words and the grid squares; any other word shows as "?". ([7](07-modes-and-apps.md)) |
 | The USB audio panel | Built, not tested with a PC. ([3](03-keys-and-screens.md)) |
-| Sideband choice for digital modes | It works, but the choice is lost at power-off. ([7](07-modes-and-apps.md)) |
 | Channels | A channel's power step can come back stale after an older build changes it. ([9](09-troubleshooting.md)) |
 | Calibration trims | Shown read only, so a wrong imported trim can't be corrected from OpenPMR. ([4](04-settings.md)) |
 | The apps | The web app's pages other than connecting, control, settings and the update have no radio test on record. ([8](08-the-app.md)) |
@@ -25,20 +24,20 @@ Written and tested on a computer. [Chapter 7](07-modes-and-apps.md) and [chapter
 
 The radio's own tuner: in builds after test.11 holding TUNE starts a tune, and the relays are driven ([chapter 5](05-transmitting.md)); no relay has been seen to move on a radio yet. <!-- TX -->
 
+Also in builds after test.11, tested on a computer: one power setting in watts, 80 m held to about 20 W at the top step, the KEYER app (it can't send yet), IL2P on packet with a mark on the weaker of its two corrections, power held down as the PA gets hot or after long sending, and TUNE's bad SWR time added up over short presses. <!-- TX -->
+
 ## Coming: open pull requests
 
 Not in any build. The pull request's number is the source.
 
 | What it does | Pull requests |
 |---|---|
-| One power setting in watts, from the per-unit power table | #66 |
-| Holds 80 m to about 20 W at the top step | #50 |
-| The meter: HF correction curve, the power average restarting at each key-up, shown watts from a bench fit | #107, #163, #198 |
-| FX.25 and IL2P on packet, send off by default | #170, #179 to #183 |
-| A voice keyer and the KEYER app | #164, #165, #171, #190 |
-| The SWR sweep read from the radio, with return loss and bandwidths | #160, #166 |
-| CW power that follows the pitch | #130 |
-| The app reconnecting by itself after a replug | #95 |
+| FX.25 sent on packet, off by default (receiving it is in) | #182, #183, #186 |
+| FM on 10 m follows the power step | #318 |
+| Drive values for 2 m and 70 cm; transmitting there stays refused | #333 |
+| A new store for settings and channels | #6, #123 |
+| Going back to the stock firmware from the app | #331 |
+| A USB keyboard's F1 and F2 as PA and BAND, as on the stock firmware | #387 |
 
 <!-- TX -->
 
