@@ -165,9 +165,9 @@ Holding `.` no longer sends a carrier. TUNE does, once it isn't held off any mor
 
 ## The radio's own tuner
 
-A short press of TUNE switches the tuner on and off ("Tuner on", "Tuner off"). The T icon shows the state. Holding TUNE says "Tune held off: relays untested" and sends nothing. The tuner's relays haven't been tested, so on HF use an external tuner or a band your antenna already matches. <!-- TX -->
+A short press of TUNE switches the tuner on and off ("Tuner on", "Tuner off"). The T icon shows the state. Holding TUNE, in builds after test.11, recalls the band's stored match if there is one (no carrier); otherwise it starts a tune at the band's tune step, or at the lowest power step when the band has none, and says which ("Tuning at tune step: TUNE stops" or "Tuning, lowest power: TUNE stops"). Any press of TUNE stops a tune. With the tuner on, Auto tune at SWR, once set, starts a tune the same way after a TX that reads above that SWR, and says "Auto tune at tune step: TUNE stops" or "Auto tune, lowest power: TUNE stops". No relay has been seen to move on a radio yet, so on HF use an external tuner or a band your antenna already matches. Builds up to test.11 hold the tune off and say "Tune held off: relays untested". <!-- TX -->
 
-Since test.11, built: the tuner's bypass and sides follow the stock's wanted positions, not its latched copy (pull request #124). Coming, in open pull requests and not in any build: driving the relays in the radio's image (#113), tuning by the TX frequency with no key-up while a relay moves (#104), tuning at the band's readable power step (#133), a tune's time stop keeping its best set (#138), auto tune starting only from a reading of at least 0.25 W forward (#135), auto tune at SWR 2.0 by default, so a short TUNE press arms it, and never after a transmission keyed by CAT, the app, a digital mode or the beacon; a computer on the mic jack, keyed by its PTT line, counts as you, and the strip shows AT instead of T while auto tune is armed (#233) and the saved matches listed and cleared over the link (#115). <!-- TX -->
+Since test.11, built: the tuner's bypass and sides follow the stock's wanted positions, not its latched copy (pull request #124); the relays driven in the radio's image (#113, in #133); tuning at the band's tune step (#133), by the TX frequency, with no key-up while a relay moves (#104, in #175); a tune's time stop keeping its best set (#138); auto tune starting only from a reading of at least 0.25 W forward (#135) and from SWR readings that stay high, not from one (#168); auto tune at SWR 2.0 by default, so a short TUNE press arms it, and never after a transmission keyed by CAT, the app, a digital mode or the beacon (a computer on the mic jack, keyed by its PTT line, counts as you), and the strip shows AT instead of T while auto tune is armed (#233); and the saved matches listed and cleared over the link (#115). <!-- TX -->
 
 <!-- source: docs/tester-guide.md, README.md -->
 
@@ -182,7 +182,7 @@ Since test.11, built: the tuner's bypass and sides follow the stock's wanted pos
 | The sub-tone on 10 m from 28 MHz, DIGI | built, not checked <!-- TX --> |
 | 2 m and 70 cm | refused with a reason; VHF and UHF TX come after the power meter work <!-- TX --> |
 | Transmitting while hopping | refused <!-- TX --> |
-| The tuner | relays untested; held off |
+| The tuner | built, relays driven in builds after test.11; no relay seen to move on a radio |
 | FT8 and FT4, JS8 (from the app or the radio's own keys), WSPR, Olivia, A-CALL | built, not tried on air <!-- TX --> |
 
 <!-- source: README.md, docs/public/release-notes-test11.md, docs/reports/power-run-16dec.md, docs/reports/tune-fm28.md, uhsdr/mchf-eclipse/drivers/pmr171/pmr171_cat_glue.c -->
@@ -200,7 +200,7 @@ Since test.11, built: the tuner's bypass and sides follow the stock's wanted pos
 | FM and CW on every HF ham band, 160 m to 10 m | works in part, 16 Dec 2026, by an outside meter; CW on 30 m and 15 m unclear |
 | AM, DIGI at full power | built, not measured |
 | VHF and UHF TX | not yet: refused with a reason, after the power meter work |
-| The radio's own tuner | not yet: relays untested, tunes held off |
+| The radio's own tuner | built, not tried: relays driven, none seen to move on a radio |
 | The tune carrier | built |
 | Transmitting while hopping | not yet: refused |
 | A-CALL, FT8 CQ, PTT by RTS | built |

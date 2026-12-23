@@ -14,7 +14,7 @@ Roadmap items not marked Done, from `docs/roadmap.md`, against `docs/reports/`. 
 - 20 TX bound: 10 rows (`tx-bound`, `tx-policy`). Left: three widenings (`tx-bound-2`), band-pass override reads. Needs receive only.
 - 21 PTT and PA, 22 protection, 30 TX tests: key paths, trip, TOT built (`tx-protect`, `tx-fixes`, `protect-trace-4`). Left: PA enable and bias, real steps, CW offset, runs, range test. Needs TX, owner present.
 - 23 Lock and TX range, 24 region: built (`tx-policy`). Left: the three-way range setting (`tx-bound-2`), device run. Needs flash.
-- 25 Built-in tuner: planner, auto-tune core and glue built, relay writes held off (`tuner`, `setup-trace-5`). Left: SWD reads of the relay codes on exp 5 and 6, then `PMR171_TUNER_RELAYS` on and key-ups into a dummy load. Needs receive only, then TX.
+- 25 Built-in tuner: planner, auto-tune core and glue built, relay writes on in builds after test.11 (`tuner`, `setup-trace-5`, #133). Left: SWD reads of the relay codes on exp 5 and 6 and a relay seen to move on a radio, then tunes keyed up on the radio. Needs receive only, then TX.
 - 26 VSWR scan: sweep and screens built (`swr-sweep`, `swr-ui`). Left: saved sweeps, export, measured lowest power. Needs TX.
 - 27 CW keyer, split, fan: keyer, CW CAT, fan built (`cw-cat`, `settings-fork`). Left: TX EQ, compressor, monitor, presets. Needs nothing (host), then TX.
 - 28 Compatibility tests, 29 USB stick: stick update built, never run (`usb-update`, `install.md`). Left: a test per program, one stick run. Needs flash and TX.

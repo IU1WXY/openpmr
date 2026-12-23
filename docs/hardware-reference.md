@@ -445,8 +445,9 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   the last codes written, likely idle while the strobes are high; whether a strobe low drives
   the coil (enable) or latches it (edge) is not settled (guess: enable, since every relay has
   two codes and a group of 8 has no spare one). Exp 5 bits 9 and 13: the source code only.
-  Our firmware: the tuner glue's relay writes are held off unless built with
-  `PMR171_TUNER_RELAYS` (tuner-4): with them off it writes neither exp 5 nor exp 6 after
+  Our firmware: the tuner glue writes the relays when built with `PMR171_TUNER_RELAYS`,
+  which `tools/build-uhsdr.sh` sets for firmware-pmr171 (since #133; no relay has been seen
+  to move on a radio yet). Built without it, the glue writes neither exp 5 nor exp 6 after
   start-up, and no tune starts. Start-up runs the stock's relay sequence once (tuner-start,
   row 45): 5 ms, group 0 codes 1, 11, 8, 15, 5 ms, group 1 codes 1, 3, 5, 7, 13, 15, 9, 11,
   group 2 codes 0, 2, 4, 6, 12, 14, 8, 10, 10 ms after each, then group 0 codes 6 and 4 and

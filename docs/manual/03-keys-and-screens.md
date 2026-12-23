@@ -26,7 +26,7 @@ This is the main screen's key table. Other screens use the same keys differently
 | DSP | The DSP panel. | Noise reduction and the notches off. Hold again to turn them back on as they were. |
 | PA | The Power panel. | TX lock on or off. <!-- TX --> |
 | PTT | Transmits while you hold it, as the mic's PTT does. Over anything the radio sends by itself it stops the send instead: see [chapter 5](05-transmitting.md). <!-- TX --> | |
-| TUNE | The radio's own tuner on or off. | Tune carrier. Held off for now: see [chapter 5](05-transmitting.md). <!-- TX --> |
+| TUNE | The radio's own tuner on or off. | Starts a tune, or recalls the band's stored match (builds after test.11; the relays are untested on a radio): see [chapter 5](05-transmitting.md). <!-- TX --> |
 | `.` | The DMR screen. DMR is groundwork only. | Nothing. TUNE gives a carrier. |
 | Power | Cycles the meter shown, on a channel too. | Powers the radio off. |
 
