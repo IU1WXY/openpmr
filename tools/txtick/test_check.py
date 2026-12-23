@@ -90,7 +90,7 @@ def test_a_nested_return_before_the_tick_fails(tmp_path, old, new):
 
 
 def test_a_return_after_the_tick_passes(tmp_path):
-    t = tree(tmp_path, (C.UI, "UiDriver_ShowTxProtect(why);", "UiDriver_ShowTxProtect(why); return;"))
+    t = tree(tmp_path, (C.UI, "UiDriver_ShowTrip(why);", "UiDriver_ShowTrip(why); return;"))
     ok, msg = C.check(t)
     assert ok, msg
 
