@@ -25,7 +25,7 @@ The poll (`0x0806f74c`) looks the byte up in a 24-entry RAM table (`0x24000e5c`,
 
 Laid out as the grid, that is 1 2 3 BAND / 4 5 6 MODE / 7 8 9 AF / [14] 0 [11] RF / BW MENU left right, with `keys.md`'s guess digit = code - 19. The digits fall in phone-keypad order with codes 14 and 11 where `*` and `#` sit, which fits that guess (layout only, inferred).
 
-Every one of these codes is also a panel key (matrix or direct input), so the matrix pass clears a mic bit on the next scan once the key is let go: a mic key lasts while it is held. The key task (`0x080523cc`) then treats it like that panel key, with the same press and long-press counts and the same handlers in the main screen's key table (`0x080ea550`). Up and down have no entry there.
+Every one of these codes is also a panel key (matrix or direct input), so the matrix pass clears a mic bit on the next scan once the key is let go: a mic key lasts while it is held. The key task (`0x080523cc`) then treats it like that panel key, with the same press and long-press counts and the same handlers in the main screen's key table (`0x080ea550`). Up and down have entries there, with no handlers.
 
 ## 3. When it is read
 
