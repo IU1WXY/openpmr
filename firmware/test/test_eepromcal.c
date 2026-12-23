@@ -535,9 +535,28 @@ static void test_hfp(void)
      * (step 25) gives row x 0.55 on range 1 as on range 0 */
     CHECK(eepromcal_hfp_factor(P6, 2, &t, 4, 1, eepromcal_hfp_step(25, 1), &f) && near(f, 0.80f * 0.55f));
     CHECK(!eepromcal_hfp_factor(P6, 2, &t, 3, 0, 0, &f));   /* power-steps: no step 0 */
-    /* A 0 and 1: the row alone, S not taken */
-    CHECK(eepromcal_hfp_factor(P6, 1, &t, 3, 0, 1, &f) && near(f, 0.70f * 0.55f));
-    CHECK(eepromcal_hfp_factor(P6, 0, &t, 3, 1, 5, &f) && near(f, 0.70f * 0.55f));
+    /* variant-drive (power-path-review H1): A 0 and 1 scale by the step as A 2 does, row / 100 x 0.55 x
+     * step / 25; the stock takes no S there (row x 0.55 at every step), so every step cap left full drive */
+    CHECK(eepromcal_hfp_factor(P6, 1, &t, 3, 0, 1, &f) && near(f, 0.70f * 0.55f / 25.0f));
+    CHECK(eepromcal_hfp_factor(P6, 0, &t, 3, 1, 5, &f) && near(f, 0.70f * 0.55f * 0.2f));
+    {
+        /* each variant at steps 1, 2, 12 and 25 (band 3, row 70, range 0). The step caps: the hot-PA hold
+         * and the SWR sweep's tune power at step 1, AM at step 2; on A 0-2 each is below today's A 0/1
+         * figure (row x 0.55), and step 25 is that figure, never above it */
+        static const uint8_t st[4] = { 1u, 2u, 12u, 25u };
+        const float top = 0.70f * 0.55f;
+        for (uint8_t v = 0; v <= 3u; v++) {
+            float g[4] = { -1.0f, -1.0f, -1.0f, -1.0f };
+            for (unsigned j = 0; j < 4u; j++)
+                CHECK(eepromcal_hfp_factor(P6, v, &t, 3, 0, st[j], &g[j]));
+            printf("  hfp A %u: step 1 %.4f, 2 %.4f, 12 %.4f, 25 %.4f\n", (unsigned)v, g[0], g[1], g[2], g[3]);
+            if (v <= 2u) {
+                for (unsigned j = 0; j < 4u; j++)
+                    CHECK(near(g[j], top * (float)st[j] / 25.0f));
+                CHECK(g[0] < top && g[1] < top && g[2] < top && near(g[3], top));
+            }
+        }
+    }
     /* A 3: B[i][max(S - 1, 0)] / 100 x 0.55, no S factor */
     CHECK(eepromcal_hfp_factor(P6, 3, &t, 2, 0, 6, &f) && near(f, (float)t.b[2][3] / 100.0f * 0.55f));   /* S 6 x 20 / 25 = 4 */
     CHECK(eepromcal_hfp_factor(P6, 3, &t, 2, 0, 25, &f) && near(f, (float)t.b[2][19] / 100.0f * 0.55f));   /* the stock's top S 20 */
@@ -636,7 +655,8 @@ static void test_hfp(void)
     /* the cap at 0.55 */
     t.row[3] = 250;
     CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, 10, &f) && near(f, 0.55f));
-    CHECK(eepromcal_hfp_factor(P6, 1, &t, 3, 0, 1, &f) && near(f, 0.55f));
+    CHECK(eepromcal_hfp_factor(P6, 1, &t, 3, 0, 25, &f) && near(f, 0.55f));   /* variant-drive: was step 1, which A 1 now scales */
+    CHECK(eepromcal_hfp_factor(P6, 1, &t, 3, 0, 1, &f) && near(f, 2.5f * 0.55f / 25.0f));
     CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, 4, &f) && near(f, 2.5f * 0.55f * 0.16f));
     /* not known refuses (0), never a default: no slot, no band, a range or step the stock lacks,
      * another model, nothing loaded */
