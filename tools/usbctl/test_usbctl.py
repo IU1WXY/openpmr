@@ -8,6 +8,7 @@ import struct
 import types
 import subprocess
 import sys
+import warnings
 
 import pytest
 
@@ -810,10 +811,16 @@ def test_t4_refused_past_the_bounded_key_down(trig):
 
 
 # --- CAT rows against tools/catsim (the firmware's own CAT code on a pty)
+@pytest.fixture(scope="session")
+def catsim_built():
+    """Built here (a few files, the host's compiler), never skipped: a test left out in silence proves nothing."""
+    p = subprocess.run(["make", "-s", "-C", os.path.join(REPO, "firmware"), "build/catsim"], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=600)
+    assert p.returncode == 0 and os.access(CATSIM, os.X_OK), "make -C firmware build/catsim failed: " + p.stdout[-800:]
+
+
 @pytest.fixture
-def catsim(tmp_path):
-    if not os.access(CATSIM, os.X_OK):
-        pytest.skip("firmware/build/catsim not built (make -C firmware build/catsim)")
+def catsim(tmp_path, catsim_built):
     p = subprocess.Popen([CATSIM, "60"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                          stderr=open(tmp_path / "sim.log", "w"), text=True)
     line = p.stdout.readline().split()
@@ -825,7 +832,9 @@ def catsim(tmp_path):
 
 @pytest.mark.parametrize("argv", [["R2"], ["R3", "--count", "2"], ["L2"], ["L6"], ["L7", "--count", "20"],
                                   ["R1", "--points", "3"], ["L4", "--count", "3"]])
-def test_catsim_cat_rows(catsim, tmp_path, argv):
+def test_catsim_cat_rows(catsim, tmp_path, argv, monkeypatch):
+    if argv == ["R2"]:                       # catsim's stub keeps each CAT mode as sent (op_mode), CW-L, WFM, PKT and DMR
+        monkeypatch.setattr(U, "CAT_READS", {v: v for v in range(10)})   # too; what the radio does with those is not in it
     out = io.StringIO()
     code = U.main(argv + ["--run", str(tmp_path / "run"), "--port", catsim, "--paths", "cat"], out=out)
     assert code == 0, out.getvalue()
@@ -833,7 +842,8 @@ def test_catsim_cat_rows(catsim, tmp_path, argv):
 
 def test_catsim_rig_path(catsim, tmp_path):
     if not U.shutil.which("rigctl"):
-        pytest.skip("no rigctl")
+        warnings.warn("test_catsim_rig_path not run: it needs Hamlib's rigctl on PATH")   # said without -rs too
+        pytest.skip("needs Hamlib's rigctl on PATH")
     out = io.StringIO()
     code = U.main(["R1", "--points", "2", "--run", str(tmp_path / "run"), "--port", catsim, "--paths", "cat,rig"],
                   out=out)
