@@ -6,6 +6,7 @@
  * shown refusal through txpf_shown; a press switches to TX only on TXPR_OK, as
  * RadioManagement_SwitchTxRx does with Pmr171TxProtect_KeyUp.
  */
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include "txpforce.h"
