@@ -986,7 +986,7 @@ class XWatch:
                            "mode": 5 if r.ma == 6 else r.ma, "swr": r.swr, "fwd": r.fwd if r.tx else 0.0, "pa": r.pa,
                            "pa_known": 1, "volts": r.mv // 10, "range": r.prange, "txl": w, **r.touch}
         for k in (U.X_OPTIONAL if getattr(r, "no_live", False) else ()):
-            del v[k]                                  # an image without them: txlast's words
+            v.pop(k, None)                            # an image without them: txlast's words
         return r.clock(), v
 
     def close(self):
@@ -3217,6 +3217,20 @@ def test_curve_watts_over_the_step_stop_with_the_record_in_bounds(krig, monkeypa
     monkeypatch.setattr(XWatch, "next", nxt)
     code, out = run("X", *X1)
     assert code == 2 and "forward now 2.70 W" in out and not radio.tx, out
+
+
+def test_too_much_power_seen_only_in_the_last_pass_stops(krig, monkeypatch):
+    radio, run = krig
+    real = XWatch.next
+
+    def nxt(self, timeout):
+        t, v = real(self, timeout)
+        if radio.keyups and not radio.tx:
+            v["txl"][4] = 290                            # the peak in the record as the radio unkeyed
+        return t, v
+    monkeypatch.setattr(XWatch, "next", nxt)
+    code, out = run("X", *X1)
+    assert code == 2 and "after the key-up: more power than step 1 asks" in out and not radio.tx, out
 
 
 def test_step_limits():
