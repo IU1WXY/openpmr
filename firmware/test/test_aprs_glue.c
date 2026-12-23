@@ -422,7 +422,7 @@ int main(void)
      * a link's frame taken before it too, one asked in it is refused to the app at once, never sent later */
     kiss_idle();
     pass(KISS_REST_MS + 1000);
-    for (int w = 0; w < 3; w++) for (int asked = w == 2; asked < 2; asked++) for (int more = 0; more <= 2000; more += more ? 1950 : 50) {
+    for (int w = 0; w < 3; w++) for (int asked = w == 2; asked < 2; asked++) for (int more = 0; more <= 2000; more = more == 0 ? 5 : more == 5 ? 50 : more == 50 ? 2000 : 9999) {
         const int q0 = requests, e0 = refusals;
         pmr171_aprs_int = w == 0;
         pass(10);
