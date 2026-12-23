@@ -136,21 +136,26 @@ done < <($OBJDUMP -d --no-show-raw-insn "$elf" | awk -v lo=$B2_LO -v hi=$B2_HI '
   function h(s,  i, n, c) { n = 0; s = tolower(s); sub(/^0x/, "", s)
     for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) break; n = n * 16 + c - 1 }
     return n }
-  /^[0-9a-f]+ <.*>:$/ { f = substr($2, 2, length($2) - 3); fn[f] = 1; a = h($1); if (a >= lo && a < hi) b2[f] = 1; next }
+  # a function is its start address: two static functions of one name (LTO keeps both) are two nodes
+  /^[0-9a-f]+ <.*>:$/ { f = $1; sub(/^0+/, "", f); if (f == "") f = "0"; nm[f] = substr($2, 2, length($2) - 3); a = h($1); if (a >= lo && a < hi) b2[f] = 1; next }
   f == "" { next }
   /\t\.word\t0x/ { v = h($NF); if (v >= lo && v < hi) rd[f] = 1 }
   /\tmovt\t/ && /@ 0x/ { v = h($NF); if (v >= int(lo / 65536) && v < int(hi / 65536)) rd[f] = 1 }
-  /\t(b[a-z.]*|cbn?z)\t.*<[^>]+>/ { t = $0; sub(/.*</, "", t); sub(/[+>].*/, "", t); if (t != f) e[f] = e[f] " " t }
+  /\t(b[a-z.]*|cbn?z)\t.*<[^>]+>/ {
+    t = $0; sub(/.*</, "", t); sub(/>.*/, "", t); o = ""; if ((i = index(t, "+0x")) > 0) { o = substr(t, i + 3); t = substr(t, 1, i - 1) }
+    if (o != "" && t == nm[f]) next   # a branch inside the function
+    a = $0; sub(/ <[^<]*$/, "", a); sub(/.*[ \t]/, "", a); if (o != "") a = sprintf("%x", h(a) - h(o))
+    if (a != f) e[f] = e[f] " " a }
   END {
     n = 0
-    for (g in fn) if (g ~ /(_(IRQ)?Handler|_DMA[A-Za-z]*(Cplt|Error))(\.|$)/ && g !~ /^Reset_Handler(\.|$)/) { q[n++] = g; seen[g] = 1; via[g] = g }
+    for (g in nm) if (nm[g] ~ /(_(IRQ)?Handler|_DMA[A-Za-z]*(Cplt|Error))(\.|$)/ && nm[g] !~ /^Reset_Handler(\.|$)/) { q[n++] = g; seen[g] = 1; via[g] = nm[g] }
     for (i = 0; i < n; i++) {
       g = q[i]
       if (rd[g]) print "bank-2-read\t" via[g]
       if (b2[g]) print "bank-2-code\t" via[g]
-      if (g ~ /^(Flash_Erase|Flash_Program|HAL_FLASHEx_Erase|HAL_FLASH_Program|FLASH_Erase_Sector)(\.|$)/) print "store-write\t" via[g]
+      if (nm[g] ~ /^(Flash_Erase|Flash_Program|HAL_FLASHEx_Erase|HAL_FLASH_Program|FLASH_Erase_Sector)(\.|$)/) print "store-write\t" via[g]
       m = split(e[g], c, " ")
-      for (j = 1; j <= m; j++) if (!(c[j] in seen)) { seen[c[j]] = 1; via[c[j]] = via[g] ">" c[j]; q[n++] = c[j] }
+      for (j = 1; j <= m; j++) if (!(c[j] in seen)) { seen[c[j]] = 1; via[c[j]] = via[g] ">" ((c[j] in nm) ? nm[c[j]] : c[j]); q[n++] = c[j] }
     }
   }' | sort -u | sed 's/^bank-2-read/a bank-2 read/; s/^bank-2-code/bank-2 code/; s/^store-write/a store write/' | head -20)
 allow=${BANK2_ALLOW:-$(dirname "${BASH_SOURCE[0]}")/bank2-addr-allow.txt}
