@@ -538,12 +538,12 @@ static int cand_frame(struct js8 *e, const struct cand *c, struct js8_rx *out)
     double sig = 0, noise = 0;
     for (int k = 0; k < JS8_NN; k++)
         for (int q = 0; q < 8; q++) {
-            double v = pow(10.0, (wfv(e, sym_row(c->t, k), c->b + fos * q) - 64) / 20.0);
+            double v = powf(10.0f, (float)(wfv(e, sym_row(c->t, k), c->b + fos * q) - 64) / 20.0f);
             if (q == tones[k]) sig += v; else noise += v / 7.0;
         }
     double binw = (double)JS8_RATE / e->nfft;
-    double snr = sig > noise ? 10.0 * log10((sig - noise) / noise) + 10.0 * log10((e->si->fos == 1u ? 1.056 : 1.5) * binw / 2500.0) : -30.0;   /* the window's noise bandwidth */
-    out->snr = (int8_t)(snr < -30 ? -30 : snr > 40 ? 40 : lround(snr));
+    float snr = sig > noise ? 10.0f * log10f((float)((sig - noise) / noise * ((e->si->fos == 1u ? 1.056 : 1.5) * binw / 2500.0))) : -30.0f;   /* the window's noise bandwidth */
+    out->snr = (int8_t)(snr < -30 ? -30 : snr > 40 ? 40 : lroundf(snr));
     out->hz = (uint16_t)lround((e->bin0 + c->b + (e->half & 2u ? 0.5 : 0.0)) * binw);
     double t0 = ((double)c->t - fos + (e->half & 1u ? 0.5 : 0.0)) * e->step / JS8_RATE;
     out->dt_cs = (int16_t)lround((t0 - e->si->start_ms / 1000.0) * 100.0);

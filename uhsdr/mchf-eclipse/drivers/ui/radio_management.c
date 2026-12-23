@@ -3344,7 +3344,7 @@ void RadioManagement_HandleRxIQSignalCodecGain()
     Codec_IQInGainAdj(rfg_calc); // set the RX gain on the codec
 
     // Now calculate the RF gain setting
-    gcalc = pow10(((rfg_calc * 1.5) - 34.5) / 10) ;
+    gcalc = pow10f(((rfg_calc * 1.5f) - 34.5f) / 10.0f);
 
     // codec has 1.5 dB/step
     // offset codec setting by 34.5db (full gain = 12dB)
