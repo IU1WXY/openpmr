@@ -247,6 +247,16 @@ static void long_passes(void)
         run(s, BY_ITSELF, now_ms, 0, 0, now_ms + 100u);
         CHECK(again(s), "panel, %s, every pass %u ms: let go and pressed again, it keys", name[s], (unsigned)each);
     }
+    /* pressed at the usual pace, then long passes while it's still down: no scan for so long isn't letting go */
+    for (int s = 0; s < 8; s++) for (uint32_t each = 100; each <= 700; each += 100) {
+        begin(s, true, false);
+        finger_ms = now_ms + 500u; lift_ms = finger_ms + 6000u;
+        run(s, BY_ITSELF, now_ms + 60000u, 40, 0, finger_ms + 100u);
+        while ((int32_t)(now_ms - lift_ms) < 0) run(s, BY_ITSELF, now_ms + 60000u, 40, 0, now_ms + 1u), go(each);
+        CHECK(stopped == 1 && asks == 0 && keyups == 0 && wrong_held == 0, "panel, %s, down through passes of %u ms after its stop: asks %d, held in %d scans", name[s], (unsigned)each, asks, wrong_held);
+        run(s, BY_ITSELF, now_ms, 0, 0, now_ms + 100u);
+        CHECK(again(s), "panel, %s, passes of %u ms after its stop: let go and pressed again, it keys", name[s], (unsigned)each);
+    }
     /* down from before a flash erase's end, not yet a press: still the stop */
     for (int s = 0; s < 8; s++) {
         begin(s, true, false);
