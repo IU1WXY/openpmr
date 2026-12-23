@@ -2,9 +2,9 @@
  * PMR-171: the channel store in flash sectors 12-13 behind channel_manager.
  *
  * Records are the 116 stock bytes, kept as they are (firmware/chanstore).
- * Writes run in the main loop. A save appends 4 flash words. Nothing is linked
- * in bank 2, so a program or erase there holds up the main loop, not code
- * fetches; interrupts run on from bank 1. A copy, like an erase, never runs in TX.
+ * Writes run in the main loop, from code in bank 1 (firmware/include/bank2.h). A save
+ * appends 4 flash words. A program or erase in bank 2 holds up the main loop;
+ * interrupts run on from bank 1. A copy, like an erase, never runs in TX.
  * A refused save is reported (CHAN_NOT_STORED, a note on the screen), never lost
  * without a word. Every word read at open is probed first (Pmr171Flash_ChanReadable).
  * An erase (a 128 KB sector, seconds) runs only when no TX is on: at boot, at
