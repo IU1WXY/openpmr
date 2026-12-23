@@ -1378,6 +1378,7 @@ def test_watch_encoder_counts(rig):
     assert "count +4 detents A-first 0 B-first 2" in p.stdout, p.stdout
 
 
+@need_jimsh
 def test_watch_encoder_reversals_and_short_detents(rig):
     """A turn that goes back before rest is no detent, a bounce cancels, a missed state
     loses only its own detent, and a 40 ms detent is an event, not a blip (--min-ms 10)."""

@@ -181,7 +181,9 @@ static int feed_oproto(void *u, uint8_t b) { (void)u; return Pmr171Oproto_BtFeed
 static int feed_cat(void *u, uint8_t b) { (void)u; return Pmr171Cat_BtFeed(b); }
 static int feed_kiss(void *u, uint8_t b) { (void)u; return Pmr171Oproto_BtKiss(b); }
 
-static int in_tx(void *u) { (void)u; return ts.txrx_mode == TRX_MODE_TX; }
+/* TX, or the radio holds the key-up's request (the tuner's relays, a scan's stop: fix-104-1 keeps ts.ptt_req):
+ * a hold is not a refusal, so the mic's press stays keyed through it and sets no block (txr8-lows L2). */
+static int in_tx(void *u) { (void)u; return ts.txrx_mode == TRX_MODE_TX || ts.ptt_req; }
 
 static const bt_ops_t ops = { send_cmd, set_baud, route, tx_check, ptt, feed_oproto, feed_cat, NULL, in_tx, feed_kiss };
 

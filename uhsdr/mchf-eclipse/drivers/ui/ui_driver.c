@@ -3052,10 +3052,28 @@ static uitime_note_t ui_note;
 // parity-fix-2: the settings saved once they have stood 10 s unchanged, in RX only, so a pulled
 // battery or a crash keeps them. Looked at every 500 ms; a save writes only the values that
 // differ from the store (Flash_UpdateVariable). Word: [0] saves done, [1] saves failed,
-// [2] saves skipped (pf2-fix): fewer free slots in the store's page than values (MAX_VAR_ADDR), so
-// the save might start a page transfer (about 2 s of erase in use); left for the power-off save or
-// a menu save, and tried again after 60 s. A battery pulled meanwhile loses what changed since the last save.
-volatile uint32_t pmr171_autosave[3] __attribute__((used));
+// [2] saves skipped (pf2-fix): the save might start a page transfer (about 2 s of erase in use), so
+// it is left for the power-off save or a menu save, and tried again after 60 s. store-autosave: with
+// fewer free slots than MAX_VAR_ADDR, a first pass counts the values that differ from the store and
+// writes nothing; the save is skipped only when they and a margin don't fit, not for the last
+// MAX_VAR_ADDR slots of each page's life (994 of 4094 since EEPROM_FIRST_UNUSED reached 995).
+// The decision is Pmr171Flash_AutoSave (uhsdr_flash.c, tested in test_flash_store).
+volatile uint32_t pmr171_autosave[3] __attribute__((used));   // indexed by pmr171_autosave_t
+// fix-340: the count pass. The save copies the dial and mode into the active band's memory before
+// writing it; the count needs that copy to compare what the write will, and this puts back what
+// was there, so a count changes nothing in RAM (nor the settings hash) when the save is skipped.
+static uint16_t UiDriver_AutoSaveCount(void)
+{
+    VfoReg *const mem = RadioManagement_IsGenericBand(ts.band) == false && ts.cat_band_index == 255
+            ? &vfo[get_active_vfo()].band[ts.band->band_mode] : NULL;
+    const VfoReg was = mem != NULL ? *mem : (VfoReg){ 0 };
+    const uint16_t r = UiConfiguration_SaveEepromValues();
+    if (mem != NULL)
+    {
+        *mem = was;
+    }
+    return r;
+}
 static void UiDriver_AutoSave(void)
 {
     static uitime_save_t sv;
@@ -3072,15 +3090,11 @@ static void UiDriver_AutoSave(void)
     // on a channel or in a scan the save runs too, with the VFO's own in their place (Pmr171ChanUi_SaveOwn, review-260g 2)
     if (uitime_save_due(&sv, ms, UiConfiguration_SettingsHash(), may))
     {
-        if (Pmr171Flash_FreeSlots() < MAX_VAR_ADDR)
-        {
-            uitime_save_done(&sv, ms, false);   // not saved: retried after 60 s, as a failure is
-            pmr171_autosave[2]++;
-            return;
-        }
-        const bool ok = UiConfiguration_SaveEepromValues() == 0;
-        uitime_save_done(&sv, HAL_GetTick(), ok);
-        pmr171_autosave[ok ? 0 : 1]++;
+        const pmr171_autosave_t r = Pmr171Flash_AutoSave(MAX_VAR_ADDR, UiDriver_AutoSaveCount,
+                UiConfiguration_SaveEepromValues);
+        // skipped: not saved, retried after 60 s, as a failure is
+        uitime_save_done(&sv, r == PMR171_AUTOSAVE_SKIPPED ? ms : HAL_GetTick(), r == PMR171_AUTOSAVE_OK);
+        pmr171_autosave[r]++;
     }
 }
 #define UI_NOTE_HOLD_MS 1000u
