@@ -45,7 +45,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   (`docs/reports/usb-update.md`). Our image stays in 1-9 (`tools/make-update.py`).
   Sectors 12-13 (`0x08180000`) are our channel store, sector 14's channels copied in at the first boot (`docs/reports/channels-store.md`).
   Layout rule: a sector header with our magic and a good CRC is never erased or imported over, whatever its layout, model or sizes. A store of another layout opens read only and refuses saves until a migration for it exists; each layout change ships one, with a host test that keeps every channel. The stock import runs only when neither sector holds our magic (`docs/reports/chanstore-fix.md`).
-  Nothing is linked in bank 2 (sectors 8-15): a program or erase there holds up the main loop (display, knobs, CAT, key-up), not code fetches; interrupts run on from bank 1. Bank 2 is not cacheable (MPU region 2).
+  Sectors 8-9, in bank 2 with the stores, hold tables, text and code that only the main loop reads and runs (`firmware/include/bank2.h`); nothing is linked in sectors 10-15. A program or erase in bank 2 holds up the main loop (display, knobs, CAT, key-up), which waits for it in bank 1; interrupts run on from bank 1. Sectors 10-15 are not cacheable (MPU region 2), 8-9 are.
 - **Calibration:** not in flash. The stock keeps it in UHSDR's config store on an I2C
   serial EEPROM (24xx class, probed by type at boot), one 16-bit value per UHSDR id:
   frequency reference (id 75), voltmeter (178), S-meter dBm offset (379), PA bias (7),
