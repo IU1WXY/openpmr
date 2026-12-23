@@ -34,6 +34,7 @@ void  Pmr171PttStop_TuneKeyUp(_Bool on) { (void)on; }
 void  Pmr171PttStop_Program(void) { }
 _Bool Pmr171PttStop_Carrier(void) { return 0; }
 _Bool Pmr171PttStop_ProgramWaits(void) { return 0; }
+_Bool Pmr171PttStop_OnAir(void) { return 0; }
 void  Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
 #else
 #include "cat_driver.h"
@@ -99,6 +100,7 @@ const char *Pmr171PttStop_Note(void) { return taken ? "stopped: let go, then pre
 void Pmr171PttStop_TuneKeyUp(_Bool on) { tune_keyup = on; }
 _Bool Pmr171PttStop_Carrier(void) { return carrier(); }
 _Bool Pmr171PttStop_ProgramWaits(void) { return prog != PROG_NONE; }
+_Bool Pmr171PttStop_OnAir(void) { return ts.txrx_mode == TRX_MODE_TX || carrier() || prog != PROG_NONE; }
 
 void Pmr171PttStop_Program(void)
 {
