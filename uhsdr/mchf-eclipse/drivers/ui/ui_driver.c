@@ -3038,9 +3038,12 @@ static uitime_note_t ui_note;
 // the save might start a page transfer (about 2 s of erase in use); left for the power-off save or
 // a menu save, and tried again after 60 s. A battery pulled meanwhile loses what changed since the last save.
 volatile uint32_t pmr171_autosave[3] __attribute__((used));
+static uitime_save_t autosave_st;
+// fix-349-3: a save as soon as one may run, without the 10 s (the APRS beacon's stop)
+void UiDriver_SaveAsk(void) { uitime_save_ask(&autosave_st); }
+bool UiDriver_SaveAsked(void) { return autosave_st.asked; }
 static void UiDriver_AutoSave(void)
 {
-    static uitime_save_t sv;
     static uint32_t last_ms;
     const uint32_t ms = HAL_GetTick();
     if (ms - last_ms < 500u)
@@ -3051,16 +3054,16 @@ static void UiDriver_AutoSave(void)
     // the save resets a CAT band sandbox (cat_band_index): none while one is up
     const bool may = ts.txrx_mode == TRX_MODE_RX && !ts.ptt_req && !ts.powering_down
             && ts.cat_band_index == 255 && ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH;
-    if (uitime_save_due(&sv, ms, UiConfiguration_SettingsHash(), may))
+    if (uitime_save_due(&autosave_st, ms, UiConfiguration_SettingsHash(), may))
     {
         if (Pmr171Flash_FreeSlots() < MAX_VAR_ADDR)
         {
-            uitime_save_done(&sv, ms, false);   // not saved: retried after 60 s, as a failure is
+            uitime_save_done(&autosave_st, ms, false);   // not saved: retried after 60 s, as a failure is
             pmr171_autosave[2]++;
             return;
         }
         const bool ok = UiConfiguration_SaveEepromValues() == 0;
-        uitime_save_done(&sv, HAL_GetTick(), ok);
+        uitime_save_done(&autosave_st, HAL_GetTick(), ok);
         pmr171_autosave[ok ? 0 : 1]++;
     }
 }
