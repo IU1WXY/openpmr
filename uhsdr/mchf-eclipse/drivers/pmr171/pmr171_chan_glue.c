@@ -181,7 +181,12 @@ static void chan_move(void)
             mig_im = (struct chanimport){ (const uint8_t *)CALIB_STORE_ADDR, CALIB_STORE_SIZE, t.lo_hz, t.hi_hz, CAT_M_DMR, 0 };
             mig_src.chan = chanimport_src;
         }
-        if (chs2_migrate(&cs, &mig_src, true) != CHS_OK)
+        int r = chs2_migrate(&cs, &mig_src, true);
+        if (r == CHS_ERR_FLASH && Pmr171Flash_V1Whole()) {   /* store-next-4: a write or the erase failed: once more, */
+            mig_im.skipped = 0;                  /* the whole copy with its erase, before TX is off for this start */
+            r = chs2_migrate(&cs, &mig_src, true);
+        }
+        if (r != CHS_OK)
             note = "STORE NOT MOVED, TX OFF: RESTART";   /* the old stores stay whole: the next boot tries again */
         import_skipped = mig_im.skipped;
     }

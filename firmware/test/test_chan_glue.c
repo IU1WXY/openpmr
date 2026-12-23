@@ -53,9 +53,12 @@ int Pmr171Flash_ChanErase(uint32_t sector)
     memset((void*)(uintptr_t)(0x08000000u + sector * CHANSTORE_SECTOR_SIZE), 0xFF, CHANSTORE_SECTOR_SIZE);
     return 0;
 }
+static long n_prog, fail_at[2] = { -1, -1 };   /* store-next-4: the writes asked for; those of them that fail */
 int Pmr171Flash_ChanProgram(uint32_t addr, const uint32_t* words)
 {
     uint8_t* p = (uint8_t*)(uintptr_t)addr;
+    const long n = n_prog++;
+    if (n == fail_at[0] || n == fail_at[1]) { memset(p, 0, 16); return -1; }   /* the word is used up */
     if (prog_fails || prog_fail) return -1;
     if (addr < WIN || addr >= 0x081C0000u || addr % 32) return -1;
     if (!mark) unmarked++;
@@ -177,6 +180,13 @@ static void case_store_faults(void)
     const char* n = Pmr171Chan_Note();
     CHECK(n && strstr(n, "TX OFF"));
 }
+/* the start after this one: what the glue holds in RAM gone, the flash as it is */
+static void next_boot(void)
+{
+    cs_open = cs_closed = looked = moved = move_due = first_start = false;
+    note = NULL; n_waiting = 0; erased = 0;
+    memset(&cs, 0, sizeof cs);
+}
 /* store-v2-fix-3 1: the migration's copy fails: the note says TX is off and a restart tries again */
 static void case_not_moved(void)
 {
@@ -184,6 +194,40 @@ static void case_not_moved(void)
     CHECK(Pmr171Store_Open() != 0);
     const char* n = Pmr171Chan_Note();
     CHECK(n && strstr(n, "NOT MOVED") && strstr(n, "TX OFF") && strstr(n, "RESTART"));
+}
+/* store-next-4 (review-store-next L2): one failed write in the move, the first, one inside or the header: tried once
+ * more at the same start and all of it is in, no note. A write failing in each try: the note, and the old store whole.
+ * The stock's channels, one out of range: counted once. */
+static void case_move_twice(void)
+{
+    uint8_t* s14 = (uint8_t*)(uintptr_t)CALIB_STORE_ADDR;
+    const uint32_t hz = 145500000u;
+    memset(s14, 0, CALIB_STORE_SIZE);
+    s14[0] = 1;
+    for (unsigned c = 0; c < 3u; c++) memcpy(s14 + CALIB_CHANNEL_BASE + c * CALIB_CHANNEL_SIZE + 0x18, &hz, 4);
+    s14[CALIB_CHANNEL_BASE + CALIB_CHANNEL_SIZE + 0x21] = CAT_M_DMR + 1u;      /* channel 1: no such mode */
+    v1_id = 33; v1_val = 333;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Chan_ImportSkipped() == 1u);
+    const long all = n_prog;                         /* the move's writes, the header last */
+    const long at[4] = { 0, 1, all / 2, all - 1 };
+    CHECK(all > 70);
+    for (unsigned i = 0; i < 8u; i++) {
+        uint16_t v = 0;
+        memset((void*)(uintptr_t)WIN, 0xFF, 2u * CHANSTORE_SECTOR_SIZE);
+        next_boot();
+        n_prog = 0; fail_at[0] = at[i & 3u]; fail_at[1] = i < 4u ? -1 : at[i & 3u] + 1 + at[2];
+        const int up = Pmr171Store_Open();
+        const char* n = Pmr171Chan_Note();
+        if (i < 4u) {
+            CHECK(up == 0 && n == NULL && Pmr171Store_SetGet(33, &v) == 1 && v == 333);
+            CHECK(chs2_get(&cs, 0) && !chs2_get(&cs, 1) && chs2_get(&cs, 2) && Pmr171Chan_ImportSkipped() == 1u);
+            continue;
+        }
+        CHECK(up != 0 && n && strstr(n, "NOT MOVED") && !chs2_in_use(&cs));
+        next_boot();                                 /* the next start: all in */
+        CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetGet(33, &v) == 1 && v == 333);
+    }
+    fail_at[0] = fail_at[1] = -1;
 }
 /* fix-123-1 1: not moved with no old store: no Reset store, a restart tries the move again */
 static void case_reset_not_moved(void)
@@ -379,13 +423,6 @@ static void case_reset_tx(void)
     ts.txrx_mode = TRX_MODE_RX;
     CHECK(r == 0 && erased == 0 && cleared == 0 && store_faults == 3 && s12[0] == 0x00);
 }
-/* the start after this one: what the glue holds in RAM gone, the flash as it is */
-static void next_boot(void)
-{
-    cs_open = cs_closed = looked = moved = move_due = first_start = false;
-    note = NULL; n_waiting = 0; erased = 0;
-    memset(&cs, 0, sizeof cs);
-}
 /* fix-6-2 4: Reset store on a damaged store erases only the damaged sector: the good copy beside stays */
 static void case_reset_damaged(void)
 {
@@ -484,6 +521,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "store-v3-fix-3 2: a healthy CHS2 store is up", case_chs2_up },
     { "store-v2-fix 1: faults in the store close it, TX off", case_store_faults },
     { "store-v2-fix-3 1: not moved: TX off, a restart retries", case_not_moved },
+    { "store-next-4: a failed write in the move: tried once more", case_move_twice },
     { "store-v2-fix-3 2: the mark over every store use", case_mark_whole },
     { "store-v2-fix-3 5: Reset store refused while open", case_reset_open },
     { "store-v2-fix-3 5: Reset store erases 12-13 only", case_reset_closed },
