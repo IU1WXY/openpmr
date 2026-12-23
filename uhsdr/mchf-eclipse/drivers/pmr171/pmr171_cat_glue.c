@@ -37,7 +37,6 @@
 #include "uhsdr_rtc.h"
 #include "uikeys.h"               /* UK_MENU_*, UK_RX_STEP_HZ */
 #include "settings.h"             /* ST_R_SPEC_SPEED */
-#include "menuwalk.h"             /* mw_ee_write (ft817-ee-guard) */
 #include "pmr171_menu_glue.h"
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_uiapps_glue.h"
@@ -49,6 +48,7 @@
  * <stdbool.h>, which redefines bool as _Bool from here on.  The cat_driver.h
  * exports below keep UHSDR's type. */
 typedef bool uhsdr_bool;
+#include "menuwalk.h"             /* mw_ee_write (ft817-ee-guard); brings <stdbool.h>, so after the typedef */
 
 /* UHSDR's FT-817 driver, built beside this glue under its own prefix (pmr171_ft817.c). */
 int        Ft817Cat_InterfaceBufferAddData(uint8_t c);
