@@ -1616,6 +1616,19 @@ run-fwprog: build/test_fwprog
 build/test_fwprog: $(FWW) fwwriter/fwprog.c $(OPR) fwwriter/fwwriter.h fwwriter/fwprog.h test/test_fwprog.c | build
 	$(CC) $(CFLAGS) -Ifwwriter $(filter %.c,$^) -o $@
 
+# rxlines (rx-lines): the receive chip's lines at rest from the first step, and in each path that ends in a stop or a wait
+test: run-rxlines
+.PHONY: run-rxlines
+run-rxlines: build/test_rxlines
+	./build/test_rxlines
+RXL_FORK ?= ../uhsdr/mchf-eclipse
+RXL_TEXT = $(addprefix $(RXL_FORK)/,basesw/ovi40-h7/Src/main.c hardware/uhsdr_board.c drivers/pmr171/pmr171_fwprog.c drivers/pmr171/pmr171_fault.c \
+	drivers/pmr171/pmr171_boot_test.c drivers/pmr171/pmr171_boot_pins.h drivers/pmr171/pmr171_pll_glue.c drivers/pmr171/fwprog/fwprog_main.c \
+	drivers/pmr171/fwprog/fwprog_rescue.c)
+build/test_rxlines: test/test_rxlines.c $(wildcard test/rxlines_stub/*.h) spipll/rxlines.h $(RXL_FORK)/drivers/pmr171/pmr171_rxlines_glue.c $(RXL_TEXT) | build
+	cp $(RXL_FORK)/drivers/pmr171/pmr171_rxlines_glue.c build/rxlines_src.c
+	$(CC) $(CFLAGS) -Itest/rxlines_stub -I$(RXL_FORK)/drivers/pmr171 -DFORK='"$(RXL_FORK)"' -DGLUE='"$(abspath build/rxlines_src.c)"' test/test_rxlines.c -o $@
+
 # fwrescue (boot-rescue): the start count, the rescue screen's words, the writer opened with no update
 test: run-fwrescue
 .PHONY: run-fwrescue
@@ -1623,7 +1636,7 @@ run-fwrescue: build/test_fwrescue
 	timeout 300 ./build/test_fwrescue
 FWR_LCD ?= ../uhsdr/mchf-eclipse/drivers/pmr171/fwprog/fwprog_lcd.c
 build/test_fwrescue: $(FWW) fwwriter/fwprog.c fwwriter/fwrescue.c $(OPR) fwwriter/fwwriter.h fwwriter/fwprog.h fwwriter/fwrescue.h \
-		fwwriter/startcount.h fwwriter/keepram.h fwwriter/fwrescue_pins.h txswitch/txswitch.c test/test_fwrescue.c | build
+		fwwriter/startcount.h fwwriter/keepram.h fwwriter/fwrescue_pins.h fwwriter/fw_handoff.h spipll/rxlines.h txswitch/txswitch.c test/test_fwrescue.c | build
 	$(CC) $(CFLAGS) -Ifwwriter -Itxswitch -DLCD_SRC='"$(FWR_LCD)"' -DWRITER_DIR='"$(dir $(FWR_LCD))"' $(filter %.c,$^) -o $@
 
 # dspctl (dsp-fix): the DSP key's states behind the panel's on/off rows, and the NB's level when it comes on

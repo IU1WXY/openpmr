@@ -12,7 +12,7 @@
 #define SI5351_PLAN_H
 #include <stdint.h>
 
-#define SI5351_PLAN_MAX   8
+#define SI5351_PLAN_MAX   9
 #define SI5351_FRAC_MAX   1048575u   /* c, 20 bits */
 #define SI5351_RX_REG3    0xFCu      /* CLK0, CLK1 enabled; CLK2 disabled */
 #define SI5351_TX_REG3    0xFAu      /* CLK0, CLK2 enabled; CLK1 disabled */
@@ -29,6 +29,12 @@ int si5351_frac(uint64_t num, uint64_t den, uint32_t *a, uint32_t *b, uint32_t *
 /* The receive state from the crystal (Hz). Returns 0, or -1 if a divider is out of
  * range. */
 int si5351_rx_plan(uint32_t xtal_hz, si5351_plan_t *p);
+
+/* A start's writes: registers 2, 9 and 15 to 0 first (interrupt masks, the OEB pin's masks, both PLLs from the
+ * crystal: their power-on values, which the receive state relies on and no reset of the processor brings back), then
+ * the receive state with both PLLs reset, not PLL B alone. Only for a start: the return from a key-up sends the
+ * receive state. Register 183, the crystal's load, is not written: it would move the frequency. */
+int si5351_start_plan(uint32_t xtal_hz, si5351_plan_t *p);
 
 /* The transmit state: CLK2 at 4 x (tx_if_hz + offset_hz) by the stock's output rule
  * (a third of that above 270 MHz, a fifth above 810 MHz; R /64 up to 500 kHz and /8

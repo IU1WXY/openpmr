@@ -69,6 +69,14 @@ static void t_pins(void)
     for (unsigned m = 0; m < 256u; m++)
         if (m != TXSW_PMR171) CHECK(fwr_rx_pins(txsw_row((uint8_t)m, TXSW_ANY_VARIANT), &h) == 0 && h.rx_pins[0].port == 0xEEu);
     CHECK(FW_HANDOFF_VERSION == 3u && sizeof h.hb == 44u);
+    /* rx-lines: the receive chip's PB10 high, PE2 and PE6 low, the select first; none for a board the table doesn't know */
+    memset(&h, 0xEE, sizeof h);
+    CHECK(fwr_lo_lines(rxl_row(RXL_PMR171, RXL_ANY_VARIANT), &h) == 3u);
+    CHECK(h.lo_lines[0].port == 1u && h.lo_lines[0].pin == 10u && h.lo_lines[0].high == 1u);
+    CHECK(h.lo_lines[1].port == 4u && h.lo_lines[1].pin == 2u && h.lo_lines[1].high == 0);
+    CHECK(h.lo_lines[2].port == 4u && h.lo_lines[2].pin == 6u && h.lo_lines[2].high == 0);
+    memset(&h, 0xEE, sizeof h);
+    CHECK(fwr_lo_lines(rxl_row(0, RXL_ANY_VARIANT), &h) == 0 && h.lo_lines[0].port == 0xEEu);
 }
 
 /* the writer's register code isn't built here: its order, from the text */
