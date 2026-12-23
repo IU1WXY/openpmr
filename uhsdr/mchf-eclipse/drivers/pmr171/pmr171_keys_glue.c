@@ -22,6 +22,8 @@
 #include "radio_management.h"
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
 #include "pmr171_chanui_glue.h"
+/* chan-draw: the update's question over the channels list (or channel mode) takes the keys it asks for */
+#define CHAN_KEYS() (Pmr171ChanUi_OwnsKeys() && !Pmr171Update_Up())
 #include "pmr171_uimodes_glue.h"   /* encoder-first: Pmr171UiModes_Up */
 #endif
 
@@ -270,8 +272,13 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
 #endif
     const uint16_t step_ms = (uint16_t)(dt > 1000u ? 1000u : dt);
     int rose;
+    const uint32_t was_stable = km_state.stable;
     keys_event_t ev = km_step(bits, &link, step_ms, &rose);
     Pmr171PttPin_Panel(ptt_key, step_ms);   /* after the scan's look for a stop, which starts the key over */
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    if (km_state.stable & ~was_stable)
+        Pmr171UiKeys_AlertKey();       /* chan-draw-2 */
+#endif
     if (km_enc_ready)
     {
         if (rose && km_state.active != KEY_KNOB)
@@ -282,7 +289,7 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
     }
     uint32_t dbl = 0;   /* the keys with a double action on the screen shown: every other key stays immediate */
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
-    if (!Pmr171ChanUi_OwnsKeys())
+    if (!CHAN_KEYS())
         dbl = Pmr171UiKeys_DoubleCodes();
 #endif
     ev = keys_double(&km_dbl, &km_state, ev, dbl, KEYS_DOUBLE_MS, step_ms);
@@ -319,7 +326,7 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
      * UHSDR's menu, or channel mode. UHSDR's own buttons get nothing. */
     const uint32_t stable = km_state.stable;
     const unsigned who = Pmr171ChanUi_Scanning() ? (unsigned)UK_S_SCAN
-                       : Pmr171ChanUi_OwnsKeys() ? (Pmr171ChanUi_ListUp() ? (unsigned)UK_S_LIST : (unsigned)UK_S_CHAN)
+                       : CHAN_KEYS() ? (Pmr171ChanUi_ListUp() ? (unsigned)UK_S_LIST : (unsigned)UK_S_CHAN)
                        : Pmr171UiKeys_Who(stable);
     const bool held = ev.kind == KEYS_EV_LONG || ev.kind == KEYS_EV_REPEAT;   /* a repeat acts as the hold */
     Pmr171UiKeys_FromLink(ev.kind != KEYS_EV_NONE && !keys_from_panel(&km_state, ev.code));
@@ -486,7 +493,7 @@ uint32_t Pmr171Keys_EncoderCount(void)
         if (lt) { pmr171_linkdiag.lt_turns++; pmr171_linkdiag.lt_steps += (uint32_t)(lt < 0 ? -lt : lt); if (!l) pmr171_linkdiag.drop_update++; }   /* encoder-first */
         int32_t s = d + l;
         if (!s) { if (l) pmr171_linkdiag.drop_cancel++; d = l = 0; }              /* a knob turn and a link turn that cancel: nothing */
-        if (s && Pmr171ChanUi_OwnsKeys()) { if (l) pmr171_linkdiag.drop_chan++; Pmr171ChanUi_Turn(s); d = l = s = 0; }   /* channel mode steps channels */
+        if (s && CHAN_KEYS()) { if (l) pmr171_linkdiag.drop_chan++; Pmr171ChanUi_Turn(s); d = l = s = 0; }   /* channel mode steps channels */
         if (s && Pmr171UiKeys_TakeTurn(s)) {   /* the band list moves its row */
             if (l) { pmr171_linkdiag.drop_take++; pmr171_linkdiag.take_why = (Pmr171UiKeys_Covers() ? 1u : 0u) | (Pmr171UiModes_Up() ? 2u : 0u) | (ts.menu_mode ? 4u : 0u); }
             d = l = 0;

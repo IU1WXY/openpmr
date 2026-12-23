@@ -160,7 +160,7 @@ static void program_tick(uint32_t ms)
 void Pmr171PttStop_Tick(uint32_t ms)
 {
     if ((taken || prog) && ts.tune && !Pmr171Tuner_Busy() && !Pmr171SwrSweep_Running())
-        ts.tune = RadioManagement_Tune(false);   /* TUNE: the panel's DOT hold, or UHSDR's own */
+        ts.tune = RadioManagement_Tune(false);   /* TUNE: UHSDR's own */
     program_tick(ms);
     const _Bool on = sending();
     if (on) {

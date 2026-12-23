@@ -138,7 +138,7 @@ AGL_T = $(if $(wildcard $(AGL_SRC)),build/test_acall_glue)
 # the fork's decoder text glue (uhsdr/, gitignored): skipped when it isn't there
 KBDG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_kbdrx_glue.c
 KBDG_T = $(if $(wildcard $(KBDG_SRC)),build/test_kbdrx_glue)
-SETSG_T = $(if $(wildcard $(OPG_SRC)),build/test_setstate_glue)
+SETSG_T = $(if $(wildcard $(OPG_SRC)),build/test_setstate_glue build/test_undercover)
 RSTG_T = $(if $(wildcard $(OPG_SRC)),build/test_restart_glue build/test_restart_save)
 UIDRV_SRC ?= $(dir $(OPG_SRC))../ui/ui_driver.c
 RMG_SRC ?= $(dir $(FT8G_SRC))../ui/radio_management.c
@@ -305,6 +305,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(SETSG_T),timeout 60 ./build/test_setstate_glue,@echo "setstate glue: skipped, no $(OPG_SRC)")
 	$(if $(RMG_T),timeout 60 ./build/test_rmsteps_glue,@echo "rmsteps glue: skipped, no $(RMG_SRC)")
 	$(if $(ECG_T),timeout 60 ./build/test_pwrfloor_glue,@echo "pwrfloor glue: skipped, no $(ECG_SRC)")
+	$(if $(SETSG_T),timeout 60 ./build/test_undercover,@echo "undercover: skipped, no $(OPG_SRC)")
 	$(if $(MKG_T),timeout 60 ./build/test_modekey_glue,@echo "modekey glue: skipped, no $(MKG_SRC)")
 	$(if $(MKG_T),timeout 60 ./build/test_modeset_glue,@echo "modeset glue: skipped, no $(MKG_SRC)")
 	$(if $(CKG_T),timeout 60 ./build/test_chanui_keyed,@echo "chanui keyed: skipped, no $(CKG_SRC)")
@@ -1234,6 +1235,9 @@ build/test_restart_glue: test/test_restart_glue.c test/glue_cut.awk fwupdate/dia
 	$(CC) $(CFLAGS) -DPMR171_BOARD -DPMR171_CAT -Ifwwriter -Iinclude -DGLUE='"$(abspath build/restart_fns.c)"' -DUISAVE='"$(abspath build/restart_save.c)"' \
 	  test/test_restart_glue.c fwupdate/diaglink.c fwwriter/fwwriter.c oproto/oproto.c -o $@
 
+build/test_undercover: test/test_undercover.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_dec_glue.c | build
+	awk '/^static void (panel_poll|wefax_draw|sstv_draw)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) $(dir $(OPG_SRC))pmr171_dec_glue.c > build/undercover_fns.c
+	$(CC) $(CFLAGS) -DFNS='"$(abspath build/undercover_fns.c)"' test/test_undercover.c -o $@
 build/test_setstate_glue: test/test_setstate_glue.c $(OPG_SRC) | build
 	awk '/^static bool set_state\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) > build/setstate_fn.c
 	$(CC) $(CFLAGS) -DSETSTATE='"$(abspath build/setstate_fn.c)"' test/test_setstate_glue.c -o $@
@@ -1338,13 +1342,15 @@ test: run-keybar-glue
 run-keybar-glue: $(KBG_T)
 	$(if $(KBG_T),timeout 60 ./build/test_keybar_glue,@echo "keybar glue: skipped, no $(KBG_SRC)")
 KBG_C = test/test_keybar_glue.c $(MV) $(UIK) $(KEY) $(TXP) $(BRD) rxpanel/rxpanel.c rxpanel/cwpanel.c
-build/test_keybar_glue: $(KBG_C) $(KBG_SRC) $(UKG_SRC) | build
-	awk '/^(void Pmr171UiKeys_Note|bool Pmr171UiKeys_PanelNote|static bool tx_watch)\(/{p=1} p{print} /^}/{p=0}' $(UKG_SRC) > build/ukg_fn.c
+build/test_keybar_glue: $(KBG_C) $(KBG_SRC) $(UKG_SRC) $(UIDRV_SRC) uikeys/alertline.h | build
+	awk '/^(void Pmr171UiKeys_Note|bool Pmr171UiKeys_Panel(Note|Hold)|static bool tx_watch)\(/{p=1} p{print} /^}/{p=0}' $(UKG_SRC) > build/ukg_fn.c
+	awk '/^static void UiDriver_(ShowNote|ShowTrip|HoldNote)\(const char \*txt\)$$/{p=1} p{print} /^}/{p=0}' $(UIDRV_SRC) > build/ukg_drv.c
+	@test "$$(grep -c '^}' build/ukg_drv.c)" = 3 || { echo "keybar glue: the notes' three functions not found in $(UIDRV_SRC)"; exit 1; }
 	awk '/^    const bool on = uk_bar_on\(&st\)/{p=1} p{print} p&&/^    }$$/{exit}' $(UKG_SRC) > build/ukg_poll.c
-	@test "$$(grep -c '^}' build/ukg_fn.c) $$(grep -c SetKeyBar build/ukg_poll.c)" = "3 1" || { echo "keybar glue: the key glue's parts not found in $(UKG_SRC)"; exit 1; }
+	@test "$$(grep -c '^}' build/ukg_fn.c) $$(grep -c SetKeyBar build/ukg_poll.c)" = "4 1" || { echo "keybar glue: the key glue's parts not found in $(UKG_SRC)"; exit 1; }
 	awk '/^static void keybar_draw\(void\)$$/{p=1} p{print} p&&/^}/{exit}' $(KBG_SRC) > build/keybar_fn.c
 	@test "$$(grep -c 'keybar_draw(void)' build/keybar_fn.c)" = 1 || { echo "keybar glue: keybar_draw not found in $(KBG_SRC)"; exit 1; }
-	$(CC) $(CFLAGS) -DKEYBAR_FN='"$(abspath build/keybar_fn.c)"' -DUKG_FN='"$(abspath build/ukg_fn.c)"' -DPOLL_FN='"$(abspath build/ukg_poll.c)"' $(KBG_C) -o $@ -lm
+	$(CC) $(CFLAGS) -DKEYBAR_FN='"$(abspath build/keybar_fn.c)"' -DUKG_FN='"$(abspath build/ukg_fn.c)"' -DPOLL_FN='"$(abspath build/ukg_poll.c)"' -DDRV_FN='"$(abspath build/ukg_drv.c)"' $(KBG_C) -o $@ -lm
 
 TUNG_T = $(if $(and $(wildcard $(TUNG_SRC)),$(wildcard $(TXPRG_SRC)),$(wildcard $(MTRG_SRC))),build/test_tune_glue)
 test: run-tune-glue
@@ -1761,7 +1767,7 @@ build/test_chanui_keyed: test/test_chanui_keyed.c $(CKG_SRC) $(CATG_SRC) $(dir $
 	awk '/\/\/ we are asked to start TX/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/ckg_req.c
 	awk '/^bool RadioManagement_ModeNeedsTranslation\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/ckg_rm.c
 	@test "$$(grep -c Pmr171ChanUi_KeyUpWait build/ckg_req.c)" = 1 || { echo "chanui keyed: the PTT request's text not found in $(RM_SRC)"; exit 1; }
-	awk '/^#define (QN|LIST_W) / ||/^static [^(]*;/ || /^enum want_how / || /^static void recall_body\(uint16_t idx\);/' $(CKG_SRC) > build/ckg_decl.c
+	awk '/^#define (QN|LIST_W) / ||(/^static [^(]*;/ && !/ line_(own|cur)/) || /^enum want_how / || /^static void recall_body\(uint16_t idx\);/' $(CKG_SRC) > build/ckg_decl.c
 	awk '/^(static void (recall|recall_body|read_vfo|save_vfo|restore_vfo|scan_vfo|vfo_snap|own_mode|want_put|list_vfo|apply_named|act|list_hide|scan_retune|scan_tick|cat_mode_act|rem_apply|remote_end)|void Pmr171ChanUi_(KeyEvent|Turn|CatMode|Tick|FreqMoved|RemoteApply|RemoteWill|RemoteB|MoveTaken|ChanTouched|PowerOff|BandSlot)|static int (ab_on_channel|ab_busy)|static void ab_now|int Pmr171ChanUi_(KeyUpWait|Waiting|SaveOwn|SwapAB|CopyAB|AbBusy|RemoteSet|SplitSet))\(/{p=1} p{print} p&&(/^}/||/^[a-z].*\{.*\}$$/||/^static [^=]*\);$$/){p=0}' $(CKG_SRC) > build/ckg_fn.c
 	@L="$$(grep -rlE --include='*.[ch]' --exclude-dir=test --exclude-dir=build 'chanui\.h"|struct chanui|chanui_set_on' . ../uhsdr | grep -vE '(^|/)chanui/chanui\.[ch]$$' | xargs -r grep -HnE 'chanui_set_on\(|[.>]on[[:space:]]*([-+*/|&^]|<<|>>)?=([^=]|$$)')"; \
 	test "$$(printf '%s\n' "$$L" | grep -c .)" = 1 && printf '%s\n' "$$L" | grep -q 'pmr171_chanui_glue\.c:[0-9]*: *chanui_set_on(&cui, ' \

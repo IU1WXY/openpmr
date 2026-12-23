@@ -33,8 +33,31 @@ int Pmr171Bt_PttActive(void) { return bt_ptt; }
 void CwGen_DahIRQ(void) { dahs++; }
 void CwGen_PaddleTap(bool dah_line) { (void)dah_line; }
 void CwGen_DitIRQ(void) { }
+/* the mic's edge landing inside a press: at once if its interrupt may run, else when the mask goes */
+uint32_t stub_irq_prio;
+static uint32_t basepri;
+static bool mic_in_press, mic_waits;
+static int depth, nested;
+static void mic_edge(void)
+{
+    if (basepri && (basepri >> (8 - __NVIC_PRIO_BITS)) <= stub_irq_prio) { mic_waits = true; return; }
+    stub_gpio[6].IDR &= ~GPIO_PIN_10;
+    Pmr171PttPin_Exti(GPIO_PIN_10);
+}
+uint32_t __get_BASEPRI(void) { return basepri; }
+void __set_BASEPRI(uint32_t x)
+{
+    basepri = x;
+    if (!x && mic_waits) { mic_waits = false; mic_edge(); }
+}
+static void inside(void)                /* somewhere inside a press's work */
+{
+    if (depth++) nested++;
+    if (mic_in_press) { mic_in_press = false; mic_edge(); }
+    depth--;
+}
+void Pmr171Ptt_Press(void) { presses++; inside(); }
 void CwGen_KeyAsked(void) { }
-void Pmr171Ptt_Press(void) { presses++; }
 int Pmr171Tuner_Busy(void);
 int Pmr171Tuner_Busy(void) { return 0; }
 int Pmr171SwrSweep_Running(void);
@@ -58,7 +81,7 @@ _Bool Pmr171Keyer_Sending(void) { return send[5]; }
 _Bool Pmr171Acall_Sending(void) { return send[6]; }
 _Bool Pmr171Sstv_Sending(void) { return send[7]; }
 void Pmr171Olivia_PttStop(void) { stops[3]++; }
-void Pmr171CwText_PttStop(void) { stops[4]++; }
+void Pmr171CwText_PttStop(void) { stops[4]++; inside(); }
 void Pmr171Keyer_PttPress(void) { stops[5]++; }
 void Pmr171Acall_PttStop(void) { stops[6]++; }
 void Pmr171Sstv_PttStop(void) { stops[7]++; }
@@ -68,17 +91,17 @@ static void line(bool down)             /* the mic PTT, PG10, and its falling ed
     if (down) { stub_gpio[6].IDR &= ~GPIO_PIN_10; Pmr171PttPin_Exti(GPIO_PIN_10); }
     else stub_gpio[6].IDR |= GPIO_PIN_10;
 }
+static bool panel;                      /* the front panel's PTT key (#213), read by the key scan every 10 ms */
 static bool held(void) { return Pmr171PttPin_Held(PTTPIN_LINE_PTT); }
 static void gate(void)
 {
 #include GATE
 }
-static int panel = -1;                  /* the front panel's PTT key, scanned each pass: up, down, or not scanned */
 static int sender = -1;                 /* the sender under test: its tick ends it once the press is taken */
 static void pass(int ms)
 {
     for (int k = 0; k < ms; k += 10) {
-        if (panel >= 0) Pmr171PttPin_Panel(panel != 0, 10);
+        Pmr171PttPin_Panel(panel, 10);
         gate();
         if (ts.ptt_req) { ts.ptt_req = false; if (ts.txrx_mode == TRX_MODE_RX) keyups++; ts.txrx_mode = TRX_MODE_TX; }
         else if (!held() && !cat && !link_ptt && !(sender >= 0 && send[sender])) ts.txrx_mode = TRX_MODE_RX;
@@ -90,6 +113,7 @@ static void pass(int ms)
 static void fresh(int s, bool on, bool tx)
 {
     line(false);
+    panel = false;
     sender = s;
     if (s >= 0) send[s] = false;
     cat = link_ptt = 0;
@@ -380,22 +404,26 @@ int main(void)
     stub_gpio[2].IDR &= ~GPIO_PIN_2; Pmr171PttPin_Exti(GPIO_PIN_2);
     CHECK(asks == 1 && presses == 1 && dahs == 1, "a paddle in CW takes over as before");
     stub_gpio[2].IDR |= GPIO_PIN_2;
-    /* the front panel's PTT key (#359) stops a send as the mic's does, and that press keys nothing */
-    ts.dmod_mode = DEMOD_USB;
-    fresh(4, false, false);
-    for (int st = 0; st < 3; st++) for (int s = 0; s < 8; s++) {
-        panel = 0;
-        fresh(s, true, st == 0);
-        if (st == 2) ts.ptt_req = true;
-        panel = 1;
-        pass(100);
-        CHECK(!send[s] && ts.txrx_mode == TRX_MODE_RX && asks == 0 && presses == 0 && !held(), "%s %d: the panel's PTT key stops it (asks %d, presses %d)", name[s], st, asks, presses);
-        pass(3000);
-        CHECK(ts.txrx_mode == TRX_MODE_RX && asks == 0, "%s %d: and keys nothing while it's held", name[s], st);
-        panel = 0; pass(300);
-        panel = 1; pass(100);
-        CHECK(ts.txrx_mode == TRX_MODE_TX && asks == 1 && presses == 1, "%s %d: the next press keys (asks %d, presses %d)", name[s], st, asks, presses);
-        panel = 0; pass(300);
+    stub_gpio[2].IDR |= GPIO_PIN_2;
+    /* the front panel's PTT key: the same stop */
+    ts.dmod_mode = DEMOD_USB; send[4] = false;
+    for (int s = 0; s < 8; s++) {
+        for (int st = 0; st < 3; st++) {
+            fresh(s, true, st == 0);
+            if (st == 2) ts.ptt_req = true;
+            panel = true;
+            if (st == 2) { Pmr171PttPin_Panel(true, 10); now_ms += 10; Pmr171PttPin_Panel(true, 10); now_ms += 10; Pmr171PttPin_Panel(true, 10); }
+            else pass(40);
+            CHECK(!ts.ptt_req && asks == 0 && presses == 0 && !held() && Pmr171PttStop_Taken(), "panel, %s %d: the press is taken", name[s], st);
+            pass(20);
+            CHECK(!send[s] && ts.txrx_mode == TRX_MODE_RX, "panel, %s %d: stopped", name[s], st);
+            pass(3000);
+            CHECK(asks == 0 && keyups == 0 && !held() && Pmr171PttStop_Taken(), "panel, %s %d: held 3 s, keys nothing", name[s], st);
+            panel = false; pass(200);
+            CHECK(!Pmr171PttStop_Taken(), "panel, %s %d: let go", name[s], st);
+            panel = true; pass(40);
+            CHECK(asks == 1 && keyups == 1 && held() && ts.txrx_mode == TRX_MODE_TX, "panel, %s %d: pressed again, it keys", name[s], st);
+        }
     }
     /* #366: a PTT held since before a flash erase's end keys nothing, its bounce neither, yet its next press still
      * stops a send; the panel's PTT key the same, and the panel key works while the mic's line is an old one */
@@ -412,29 +440,44 @@ int main(void)
     fresh(0, false, false);
     line(true); ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; asks = 0;
     Pmr171PttPin_Drop();
-    panel = 0; pass(100); panel = 1; pass(100);
+    panel = false; pass(100); panel = true; pass(100);
     CHECK(asks == 1 && held() && ts.txrx_mode == TRX_MODE_TX, "the panel's PTT key keys with the mic's line an old one (asks %d)", asks);
     /* review-next-image L1: the mic's line held since an erase, a send running: the panel's key is its stop, no bounce of the mic's */
     for (int s = 0; s < 8; s++) {
         fresh(s, false, false);
         line(true); ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; asks = 0;
         Pmr171PttPin_Drop();
-        panel = 0; pass(100);
-        send[s] = true; pass(200); panel = 1; pass(100);
+        panel = false; pass(100);
+        send[s] = true; pass(200); panel = true; pass(100);
         CHECK(!send[s] && asks == 0 && !held() && ts.txrx_mode == TRX_MODE_RX, "%s: the panel's PTT key stops it with the mic's line an old one (asks %d)", name[s], asks);
-        panel = 0; line(false); pass(400);
+        panel = false; line(false); pass(400);
     }
     fresh(0, false, false);
-    panel = 0; pass(100); panel = 1; pass(100);
+    panel = false; pass(100); panel = true; pass(100);
     Pmr171PttPin_Drop(); ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; asks = 0;
     pass(500);
     CHECK(asks == 0 && !held(), "the panel's PTT key held through an erase keys nothing");
-    panel = 0; pass(300); panel = 1; pass(100);
+    panel = false; pass(300); panel = true; pass(100);
     CHECK(asks == 1 && held(), "let go and pressed again, it keys");
-    panel = -1; pass(400);
-    panel = 0; pass(100); panel = -1;       /* the key seen up again */
+    panel = false; pass(400);
     static const int by_key[] = { 0, 1, 2, 3, 5 };          /* the others no panel key ends: only the PTT's own stop does */
     for (int k = 0; k < 5; k++) for (uint32_t sw = 0; sw < 290; sw += 35) key_ends_send(by_key[k], sw);
+    /* both held after a stop: letting one go isn't letting go */
+    fresh(1, true, true); panel = true; pass(40); line(true); pass(20); panel = false; pass(500);
+    CHECK(asks == 0 && Pmr171PttStop_Taken(), "panel up, mic still down: still the stopping press");
+    line(false); pass(200);
+    CHECK(!Pmr171PttStop_Taken(), "both up");
+    /* the mic's edge in the middle of the panel key's press, for a talk press and for a stop: it waits, then runs
+     * whole, and TX stays while either is held */
+    fresh(-1, false, false); nested = 0; mic_in_press = true; panel = true; pass(40);
+    CHECK(!mic_in_press && nested == 0 && presses == 2 && asks == 2 && keyups == 1, "panel and mic at once: one after the other (nested %d, presses %d, asks %d, key-ups %d)", nested, presses, asks, keyups);
+    panel = false; pass(500);
+    CHECK(held() && ts.txrx_mode == TRX_MODE_TX, "the panel key let go: the mic still holds TX");
+    line(false); pass(20);
+    CHECK(!held() && ts.txrx_mode == TRX_MODE_RX, "the mic let go too: RX, no release lost");
+    fresh(4, true, true); nested = 0; mic_in_press = true; panel = true; pass(60);
+    CHECK(!mic_in_press && nested == 0 && asks == 0 && keyups == 0 && !send[4] && Pmr171PttStop_Taken(), "a stop from both at once: stopped, nothing keyed (nested %d, asks %d)", nested, asks);
+    CHECK(basepri == 0, "the interrupts are let in again");
     ends();
     long_passes();
     talk();
