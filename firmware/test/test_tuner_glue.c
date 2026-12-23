@@ -61,6 +61,9 @@ int Pmr171TxProtect_KeyUp(void) { return TXPR_OK; }
 const sws_t *Pmr171SwrSweep_State(void) { return NULL; }
 void Pmr171MainView_TunerIcon(void) { }
 int Pmr171Codec_BusFree(void) { return 1; }
+int Pmr171ChanUi_TxOff(void) { return 0; }   /* chan-txoff (#251): no channel with its TX off here */
+void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }
+const char *txr_text(txr_reason_t r) { (void)r; return ""; }
 void Pmr171Expander_WaitMs(unsigned ms) { (void)ms; }
 int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }   /* relay-rest-hf (#255): every frequency here is HF */
 

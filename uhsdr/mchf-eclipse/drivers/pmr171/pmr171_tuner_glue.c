@@ -21,6 +21,7 @@
  * clock and readings are held, so it settles after the last pulse; the glue's
  * own clock ends a tune 3 s past the time limit whatever the engine does.
  */
+#include <math.h>
 #include "uhsdr_board.h"
 #include "radio_management.h"
 #include "ui_driver.h"
@@ -28,6 +29,9 @@
 #include "config_storage.h"
 #include "ui_configuration.h"
 #include "pmr171_mainview_glue.h"
+#include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_
+#include "pmr171_txrefuse_glue.h" // review-251b R5: Pmr171TxRefuse_Note
+#include "txrefuse.h"
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_rfpath_glue.h"
@@ -258,9 +262,13 @@ int Pmr171Tuner_KeyGate(void)
 }
 int Pmr171Tuner_KeyWaiting(void) { return kwait.on; }
 
+static uint8_t chan_off;   /* review-251b R5: check's last refusal was the channel's TX row (start_tune says so) */
 static txp_result_t check(void *ctx, uint32_t hz)
 {
     (void)ctx;
+    chan_off = Pmr171ChanUi_TxOff() != 0;
+    if (chan_off) return TXP_REFUSED_TX_LOCK;   /* chan-txoff (review-251 F5): the channel's TX row off; any refusal
+                                                   stops the engine, the reason is chan_off's */
     return Pmr171TxPolicy_CheckTx(hz, ts.dmod_mode, NULL);
 }
 
@@ -452,6 +460,10 @@ static const char *start_tune(uint32_t hz)
     if (r != TUN_RES_NONE) {
         end_res = r;
         change_n++;
+        if (r == TUN_RES_POLICY && chan_off) {   /* review-251b R5: the channel's own reason, 64 to the links */
+            Pmr171TxRefuse_Note(TXR_CHAN_TX_OFF);
+            return txr_text(TXR_CHAN_TX_OFF);
+        }
         return tun_result_text(r);
     }
     rly_forget();
@@ -499,6 +511,8 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
     }
     const uint32_t hz = tx_hz();
     tun_out_t o = { 0 };
+    if (!tx)
+        tun_auto_restart(&tn);   /* autotune-run: each key-up starts the auto trigger's run again */
     if (pend_start) {   /* every relay to a known position (bypass), then the search */
         if (stop_req || rly.failed != TUN_RLY_OK) {
             pend_start = stop_req = 0;
@@ -596,7 +610,8 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             tn.cfg = c;
         } else if (!ts.tune && pmr171_tuner_on && rd_new) {   /* a normal TX: the auto trigger */
             rd_new = 0;
-            if (tun_auto_want(&tn, hz, rd_fwd, tun_swr_x100(rd_fwd, rd_rev)))
+            const int ok = isfinite(rd_fwd) && isfinite(rd_rev);   /* a failed reading never counts */
+            if (tun_auto_want(&tn, hz, rd_fwd, ok ? tun_swr_x100(rd_fwd, rd_rev) : TUN_SWR_FAILED))
                 auto_pend = TUN_RELAYS_ON;
         }
         rd_new = 0;

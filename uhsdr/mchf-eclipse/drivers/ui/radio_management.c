@@ -66,6 +66,7 @@
 #include "pmr171_crypt_clear.h"
 #endif
 #include "pmr171_txrefuse_glue.h"
+#include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_TxOff
 #include "pmr171_modekey_glue.h"
 extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pmr171_txcarrier_glue.h"
@@ -1028,9 +1029,16 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
         // where the path or a value is not known, unkeys fully first; the stock's own is not known.
         // tx-carrier-2: also where step 8's frequency set can't be redone (Pmr171TxCarrier_Move)
         const bool off_band = txp == TXP_OK && (Pmr171TxSwitch_MoveRefused(dial_freq) || Pmr171TxCarrier_MoveRefused(dial_freq));
-        if (txp != TXP_OK || off_band)
+        // chan-txoff (review-251 F1): a channel step while keyed (the knob or a link's turn) onto a
+        // channel whose TX row is off unkeys; the step stands, so RX comes back on that channel
+        const bool chan_off = txp == TXP_OK && !off_band && Pmr171ChanUi_TxOff();
+        if (txp != TXP_OK || off_band || chan_off)
         {
             ts.ptt_req = false;
+            if (chan_off)
+            {
+                Pmr171TxRefuse_Note(TXR_CHAN_TX_OFF); // review-251b R4: the refusal's reason: 64 to the links, its text on screen
+            }
 #ifdef PMR171_CAT
             CatDriver_DropPtt(); // a CAT program's key-up ends too; its next PTT on meets the TX check
             if (txp != TXP_OK)
@@ -1054,7 +1062,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             {
                 ts.tx_stop_req = true;
             }
-            if (off_band && ts.txrx_mode == TRX_MODE_RX && !is_splitmode())
+            if ((off_band || chan_off) && ts.txrx_mode == TRX_MODE_RX && !is_splitmode())
             {
                 df.tune_new = dial_freq; // unkeyed at the old frequency: the main loop moves there in RX
             }
@@ -1596,6 +1604,11 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
         {
             tx_ok = false;
             why = TXR_PRACTICE;
+        }
+        else if (Pmr171ChanUi_TxOff()) // chan-txoff: the channel in use has its TX row off (the channel programmer)
+        {
+            tx_ok = false;
+            why = TXR_CHAN_TX_OFF;
         }
         else if (Pmr171TxCarrier_Faulted()) // tx-review-4 finding 2: an unkey's BK4819 write never went out: no key-up until a restart
         {
@@ -2268,7 +2281,15 @@ void RadioManagement_Request_TxOn()
         (void)Pmr171Music_End(MU_END_TX); // MUSIC ends on any TX request, taken or not
     }
     Pmr171TxPolicy_RxOnlyRefuse(); // PTT, CAT, the link, CW keying: no TX request is taken
+#ifdef PMR171_PROTECT_FORCED
+    // tx-plan 3 F (fix-73-1): no request reaches SwitchTxRx here, so the press asks the protection itself and its
+    // forced case refuses with its own text at the next tick. The links get that reason; the receive-only note,
+    // drawn after the protection text, would cover it. The protection's state is touched from the main loop only.
+    const int txpr = __get_IPSR() == 0 ? Pmr171TxProtect_KeyUp() : TXPR_OK;
+    Pmr171TxRefuse_Note(txpr != TXPR_OK ? txr_from_txpr((txpr_reason_t)txpr) : TXR_RX_ONLY);
+#else
     Pmr171TxRefuse_Note(TXR_RX_ONLY);
+#endif
 #else
 #ifdef PMR171_BOARD
     // apps-review finding 2: closing MUSIC or FM writes the expander on the soft I2C bus, which has no lock against
