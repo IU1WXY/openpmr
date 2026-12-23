@@ -68,6 +68,52 @@ unsigned pttpin_edge(pttpin_line_t line, _Bool pressed, const pttpin_mode_t *m)
     }
 }
 
+void pttpin_panel_init(pttpin_panel_t *p)
+{
+    p->down = 0;
+    p->raw = 0;
+    p->same_ms = 0;
+    p->until = 0;
+    p->seen_up = 0;                  /* not known yet: released first */
+}
+
+_Bool pttpin_panel_step(pttpin_panel_t *p, _Bool raw, uint16_t dt_ms, uint32_t now)
+{
+    if (dt_ms >= PTTPIN_PANEL_STALE_MS)
+        p->seen_up = 0;              /* no scan for the stale time: not known, released first */
+    if ((uint8_t)raw != p->raw) {
+        p->raw = (uint8_t)raw;
+        p->same_ms = 0;              /* a change: the debounce starts again */
+    } else {
+        p->same_ms = (uint16_t)(p->same_ms > 0xffffu - dt_ms ? 0xffffu : p->same_ms + dt_ms);
+    }
+    _Bool press = 0;
+    if (p->same_ms >= PTTPIN_PANEL_DEBOUNCE_MS && !p->raw)
+        p->seen_up = 1;              /* released for the debounce time: a press may count */
+    if (p->same_ms >= PTTPIN_PANEL_DEBOUNCE_MS && p->raw != p->down) {
+        if (p->raw && !p->seen_up) {
+            /* held since start-up or a gap: no press and no held level until let go */
+        } else if (p->raw) {
+            p->until = now + PTTPIN_PANEL_STALE_MS;   /* before down: the poll never sees an old one */
+            p->down = 1;
+            press = 1;
+        } else {
+            p->down = 0;
+        }
+    }
+    if (p->down)
+        p->until = now + PTTPIN_PANEL_STALE_MS;       /* this scan saw it */
+    return press;
+}
+
+_Bool pttpin_panel_held(const pttpin_panel_t *p, uint32_t now)
+{
+    if (!p->down)
+        return 0;
+    const uint32_t left = p->until - now;             /* wraps: unsigned on purpose */
+    return left != 0u && left <= PTTPIN_PANEL_STALE_MS;
+}
+
 _Bool pttpin_release(int64_t *deadline, _Bool held, int64_t now)
 {
     if (held) {
