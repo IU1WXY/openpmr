@@ -118,6 +118,8 @@ All of R1-R9 and L1-L8 pass on one image, then T1-T4 pass in three sessions on d
 
 Row X (`tools/usbctl/usbctl.py X --tx --elf ELF`) runs item 1's FM key-ups this way: set-up over USB as an app would (Hamlib frequency and mode, CAT 0x28 step, the link's TX timer, each read back), keyed by Hamlib `T 1` for 3-5 s, 30 s apart, steps 1 to `--max-step`, the probe reading every pass within 250 ms, and the stops of section 4; an SWR trip in a key-up's first second is tried 3 times per band, then the band is recorded as no match. Details: `docs/reports/usb-run.md`, Row X.
 
+Before anything is set, every keyed row checks that the radio's flash holds the ELF's image (64 places, read by the probe) and that `rigctl` is the patched build, by its path, version and driver date. X and T1-T3 also stop when the firmware's own counts (key-ups, key events, knob detents, knob presses, PTT presses) show the radio was touched between two of their key-ups; a count the ELF lacks is named. A key-up whose forward power is too low for an SWR reading is recorded as "SWR not measured", and X then goes no higher on that band unless `--swr-blind-ok BAND` names it. Steps CAT 0x28 can't set are recorded as skipped. `--dry` in place of `--tx` (X, T1-T3) sets the radio up, does every check and prints each key-up it would do, and keys nothing.
+
 ## Gaps
 
 - Hamlib: no levels (no power step, no S-meter, no AF); split never reaches the radio (0x07 carrying 0x1C); `V VFOA` skipped after `V VFOB` (0x0B d11); 5 modes go out as 0xFF.
