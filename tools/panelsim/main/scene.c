@@ -166,8 +166,10 @@ static char sim_js8_text[128];
 static const char *sim_js8_why;
 static uint8_t sim_js8_frames;
 void Pmr171Js8_Me(char call[12], char grid[5]) { strcpy(call, "Q9YOU"); strcpy(grid, "FN84"); }
-const char *Pmr171Js8_PanelSend(uint8_t how, const char *text)
+const char *Pmr171Js8_From(int i, int8_t *snr) { (void)i; (void)snr; return NULL; }   /* each made frame has its callsign */
+const char *Pmr171Js8_PanelSend(uint8_t how, const char *text, uint16_t hz)
 {
+    (void)hz;
     struct js8_air a[JS8R_FRAMES];
     if (sim_js8_refuse) return sim_js8_refuse;
     const int f = how == JS8R_TEXT ? js8_build(JS8_NORMAL, "Q9YOU", "FN84", text, a, (int)JS8R_FRAMES) : 1;

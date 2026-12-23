@@ -682,6 +682,7 @@ void Pmr171UiModes_Poll(bool home_free)
     if (m != mode_was || Pmr171Js8Ui_On() != js8_was || Pmr171WsprUi_On() != wspr_was)
     {
         mode_was = m;
+        if (js8_was && !Pmr171Js8Ui_On()) Pmr171Js8Ui_Closed();   /* an app or MODE turned JS8 off with a message being written */
         js8_was = Pmr171Js8Ui_On();
         wspr_was = Pmr171WsprUi_On();
         um_set_mode(&s, m);

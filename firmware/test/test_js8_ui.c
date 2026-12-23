@@ -33,7 +33,10 @@ struct rfp_board pmr171_board;
 t9_t pmr171_t9_entry;
 static char me[12] = "Q9YOU";
 void Pmr171Js8_Me(char call[12], char grid[5]) { strcpy(call, me); strcpy(grid, "FN20"); }
-const char *Pmr171Js8_PanelSend(uint8_t how, const char *t) { sends++; sent_how = how; snprintf(air_text, sizeof air_text, "%s", t); return refuse; }
+static uint16_t sent_hz;
+static const char *from;
+const char *Pmr171Js8_From(int i, int8_t *snr) { if (i || !from) return NULL; *snr = -17; return from; }
+const char *Pmr171Js8_PanelSend(uint8_t how, const char *t, uint16_t hz) { sends++; sent_hz = hz; sent_how = how; snprintf(air_text, sizeof air_text, "%s", t); return refuse; }
 bool Pmr171Js8_PanelEnd(const char **why) { *why = end_why; const bool e = ended_now != 0; ended_now = 0; return e; }
 void Pmr171Acall_Text(unsigned slot, char *buf, size_t n) { snprintf(buf, n, slot == 1 ? "" : "CQ TEST {CALL}"); }
 const char *Pmr171Acall_Fill(unsigned slot, char *out, size_t n) { snprintf(out, n, "CQ TEST Q9YOU"); return slot == 1 ? "That A-CALL text is empty" : NULL; }
@@ -52,7 +55,8 @@ static int checks, fails;
 #define SEEN(s) (strstr(drawn, s) != NULL)
 static void clear(void) { drawn[0] = 0; reads = 0; }
 
-uint16_t Pmr171Font_Width(const char *s, uint8_t f) { (void)f; return (uint16_t)(6u * strlen(s)); }
+static unsigned cw = 6;     /* a character, px; the radio's is 8.4 */
+uint16_t Pmr171Font_Width(const char *s, uint8_t f) { (void)f; return (uint16_t)(cw * strlen(s)); }
 uint8_t Pmr171Font_Ascent(uint8_t f) { (void)f; return 11; }
 uint16_t Pmr171Font_Print(uint16_t x, uint16_t y, const char *s, uint16_t fg, uint16_t bg, uint8_t f)
 {
@@ -92,7 +96,7 @@ static void test_info_and_long(void)
     named = "Q2DEF: @ALLCALL HELLO";
     ndec = 1; gen++;
     later();
-    CHECK(press(UK_MENU, false, 0) && SEEN("Reply to Q2DEF"), "MENU: the ready answers: '%s'", drawn);
+    CHECK(press(UK_MENU, false, 0) && SEEN("To Q2DEF"), "MENU: the ready answers: '%s'", drawn);
     (void)press(UK_TURN, false, 2);
     later();
     CHECK(SEEN("Q2DEF INFO PMR-171 OPENPMR"), "INFO: '%s'", drawn);
@@ -123,12 +127,12 @@ static void test_write(void)
     ndec = 1; gen++;
     named = "Q2DEF: @ALLCALL HELLO";
     later();
-    CHECK(!strcmp(bar_text(), "knob pick, press write, MENU reply, hold apps") && !Pmr171Js8Ui_BarStays(), "'%s'", bar_text());
+    CHECK(!strcmp(bar_text(), "press write, MENU reply, hold MENU apps") && !Pmr171Js8Ui_BarStays(), "'%s'", bar_text());
     CHECK(!press(UK_TURN, false, 1) && !press(UK_ENC, true, 0) && !press(UK_BAND, false, 0), "the decodes: the other keys keep their jobs");
-    CHECK(press(UK_ENC, false, 0) && SEEN("Who it goes to") && SEEN("Q2DEF      -12 dB FN42") && SEEN("@ALLCALL"), "press: who: '%s'", drawn);
-    CHECK(!strcmp(bar_text(), "knob pick, press write, MENU reply, hold back") && Pmr171Js8Ui_BarStays(), "'%s'", bar_text());
+    CHECK(press(UK_ENC, false, 0) && SEEN("Send it to") && SEEN("Q2DEF      -12 dB FN42") && SEEN("@ALLCALL"), "press: who: '%s'", drawn);
+    CHECK(!strcmp(bar_text(), "knob pick, press write, hold MENU back") && Pmr171Js8Ui_BarStays(), "'%s'", bar_text());
     CHECK(press(UK_ENC, false, 0) && SEEN("To Q2DEF") && SEEN("T9 words") && SEEN("Nothing typed yet"), "press: the entry: '%s'", drawn);
-    CHECK(!strcmp(bar_text(), "press send, MENU reply, ◀ delete, hold back"), "'%s'", bar_text());
+    CHECK(!strcmp(bar_text(), "press send, MENU reply, hold MENU back"), "'%s'", bar_text());
     for (const char *d = "4663"; *d; d++) (void)press(UK_NUM, false, *d - '0');
     CHECK(SEEN("[GOOD]_") && SEEN("92 characters left"), "a word: '%s'", drawn);
     later();
@@ -174,8 +178,8 @@ static void test_write(void)
     CHECK(SEEN("dB   Hz"), "held: the decodes: '%s'", drawn);
     /* the ready answers, from the row picked */
     (void)press(UK_MENU, false, 0);
-    CHECK(SEEN("Reply to Q2DEF") && SEEN("HEARING") && SEEN("CQ TEST {CALL}") && SEEN("(A-CALL text 2: empty)"), "'%s'", drawn);
-    CHECK(!strcmp(bar_text(), "knob pick, press send, MENU write, hold back"), "'%s'", bar_text());
+    CHECK(SEEN("To Q2DEF") && SEEN("HEARING") && SEEN("CQ TEST {CALL}") && SEEN("(A-CALL text 2: empty)"), "'%s'", drawn);
+    CHECK(!strcmp(bar_text(), "press send, MENU write, hold MENU back"), "'%s'", bar_text());
     later();
     CHECK(SEEN("1 frame, 15 s: Q2DEF SNR -12"), "'%s'", drawn);
     (void)press(UK_ENC, false, 0);
@@ -185,11 +189,11 @@ static void test_write(void)
     gen++;
     later();
     (void)press(UK_MENU, false, 0);
-    CHECK(SEEN("Who it goes to"), "a row with no callsign: '%s'", drawn);
+    CHECK(SEEN("Send it to"), "a row with no callsign: '%s'", drawn);
     later();
     CHECK(SEEN("1 frame, 15 s: CQ CQ CQ FN20"), "'%s'", drawn);
     (void)press(UK_ENC, false, 0);
-    CHECK(sends == 4 && !strcmp(bar_text(), "press send, hold back"), "a CQ opens first");
+    CHECK(sends == 4 && !strcmp(bar_text(), "press send, hold MENU back"), "a CQ opens first");
     (void)press(UK_ENC, false, 0);
     CHECK(sends == 5 && sent_how == JS8R_CQ, "then goes");
     /* no callsign: said, nothing sent */
@@ -207,10 +211,86 @@ static void test_write(void)
     later();
 }
 
+/* js8-keypad-3: whose row it is, the offset, free text with our callsign, HEARING whole, JS8 closed under the editor */
+static void test_three(void)
+{
+    static struct js8_station st;
+    memset(&st, 0, sizeof st);
+    strcpy(st.act[0].call, "Q2DEF"); st.act[0].last_ms = 9; st.act[0].hz = 1500;
+    strcpy(st.act[1].call, "Q1ABC"); st.act[1].last_ms = 8; st.act[1].hz = 2200;
+    strcpy(st.act[2].call, "Q3GHI/P"); st.act[2].last_ms = 7; st.act[2].hz = 2300;
+    strcpy(st.act[3].call, "Q4JKL/P"); st.act[3].last_ms = 6; st.act[3].hz = 2400;
+    st.nact = 4;
+    stp = &st;
+    strcpy(me, "Q9YOU");
+    ts.txrx_mode = TRX_MODE_RX;
+    ts.ptt_req = false;
+    ndec = 1; gen++;
+    dec[0].hz = 1800;
+    named = "THE ANTENNA IS UP";
+    from = "Q7NEW";
+    later();
+    CHECK(press(UK_MENU, false, 0) && SEEN("To Q7NEW") && SEEN("HEARING"), "a later frame's row: its sender's answers: '%s'", drawn);
+    later();
+    CHECK(SEEN("Q7NEW SNR -17"), "with its report: '%s'", drawn);
+    cw = 8;
+    (void)press(UK_TURN, false, 1);
+    later();
+    cw = 6;
+    CHECK(SEEN("s: HEARING Q2DEF Q1ABC Q3GHI/P|"), "HEARING: every station it sends: '%s'", drawn);
+    (void)press(UK_ENC, true, 0);
+    CHECK(SEEN("Q7NEW      -17 dB"), "it has a row: '%s'", drawn);
+    /* the offset: clear of 1500 and 1800, shown, set, sent */
+    CHECK(SEEN("A/B|") && SEEN("1560 Hz"), "the offset: '%s'", drawn);
+    CHECK(press(UK_AB, false, 0) && SEEN("Audio offset") && SEEN("Nobody heard there") && SEEN("goes out at 1560 Hz"), "A/B: '%s'", drawn);
+    CHECK(!strcmp(bar_text(), "knob 10 Hz, ◀▶ 50 Hz, MENU auto, press back"), "'%s'", bar_text());
+    (void)press(UK_TURN, false, -2);
+    CHECK(SEEN("1540 Hz") && SEEN("Q2DEF was heard there"), "the knob: '%s'", drawn);
+    (void)press(UK_LR, false, 1);
+    (void)press(UK_LR, false, 1);
+    (void)press(UK_LR, false, 1);
+    CHECK(SEEN("1690 Hz") && SEEN("Nobody heard there"), "right: '%s'", drawn);
+    (void)press(UK_ENC, false, 0);
+    CHECK(SEEN("Send it to") && SEEN("1690 Hz"), "back: '%s'", drawn);
+    dec[0].hz = 1690;                   /* heard there now: said without a key */
+    from = NULL;
+    gen++;
+    later();
+    CHECK(SEEN("1690 Hz"), "drawn again: '%s'", drawn);
+    /* free text */
+    for (int i = 0; i < 20 && wr.to[0]; i++) (void)press(UK_TURN, false, -1);
+    (void)press(UK_ENC, false, 0);
+    CHECK(SEEN("Free text|") && SEEN("DE Q9YOU _"), "our callsign goes in front: '%s'", drawn);
+    for (const char *d = "4663"; *d; d++) (void)press(UK_NUM, false, *d - '0');
+    CHECK(SEEN("DE Q9YOU [GOOD]_"), "'%s'", drawn);
+    const int s0 = sends;
+    (void)press(UK_ENC, false, 0);
+    CHECK(sends == s0 + 1 && !strcmp(air_text, "DE Q9YOU GOOD") && sent_hz == 1690, "sent '%s' at %u", air_text, sent_hz);
+    /* JS8 closed with the editor up: opened again it is on the decodes, the draft kept */
+    (void)press(UK_ENC, false, 0);
+    (void)press(UK_ENC, false, 0);
+    CHECK(Pmr171Js8Ui_BarStays(), "the editor up");
+    Pmr171Js8Ui_Closed();
+    from = "Q7NEW";
+    clear();
+    Pmr171Js8Ui_Draw(0, 0);
+    CHECK(!Pmr171Js8Ui_BarStays() && SEEN("dB   Hz"), "the decodes: '%s'", drawn);
+    (void)press(UK_ENC, false, 0);
+    CHECK(SEEN("Draft: GOOD"), "'%s'", drawn);
+    Pmr171Js8Ui_Closed();
+    from = NULL;
+    stp = NULL;
+    ndec = 0; gen++;
+    named = NULL;
+    later();
+}
+
 int main(void)
 {
     test_write();
     test_info_and_long();
+    wr.ready = 0;
+    test_three();
     gen = 0;
     clear();
     Pmr171Js8Ui_Draw(0, 0);

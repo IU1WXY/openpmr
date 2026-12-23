@@ -69,6 +69,7 @@ static bool op_unbuilt;
 #endif
 static struct js8_tx tx;
 static bool panel;                          /* the message under way, or the last, was written on the radio */
+static bool panel_cut;                      /* an app's send took its place while it was under way */
 static uint32_t panel_txr, panel_trip;      /* the refusal and trip counts at its start: a later one is why it ended */
 static volatile uint8_t tx_audio;           /* 0 off, 1 keyed for a send: silence, 2 the samples */
 static volatile uint8_t tx_done;            /* the frame's samples are all out */
@@ -272,6 +273,12 @@ int Pmr171Js8_Line(int i, char *out, size_t n)
     return 0;
 }
 
+/* who sent frame i of the list, from the frames before it: a later frame's own text has no callsign. NULL not known */
+const char *Pmr171Js8_From(int i, int8_t *snr)
+{
+    return J && i >= 0 && i < nlist ? js8_join_from(&join, list[i].hz, list[i].slot, snr) : NULL;
+}
+
 uint32_t Pmr171Js8_SliceMax(void) { return slice_max; }
 
 void Pmr171Js8_SetCtl(uint8_t mode, int16_t offset_ms)
@@ -367,6 +374,7 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_JS8)) return OPE_TX_REFUSED;   /* Crypt on: JS8 isn't sealed */
     if (!usb_dig()) return OPE_TX_REFUSED;
     char text[JS8_TEXT_LEN], call[12], grid[5];
+    const bool cut = panel && !RUN.autoreply && RUN.run != JS8R_IDLE;
     if (js8_from_utf8(t, n, text, sizeof text) < 0) return OPE_BAD_VALUE;
     station(call, grid);
     if (js8_run_start(&RUN, sub, action, call, grid, value, text, pmr171_ft8_wd, now, keyed_now()) != JS8R_OK) return OPE_BAD_VALUE;
@@ -376,25 +384,35 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
     run_lsb = ts.dmod_mode == DEMOD_LSB;
     run_port = port;
     panel = port < 0;
+    panel_cut = cut && !panel;
     last_hz = value;
     return 0;
 }
 
 void Pmr171Js8_Me(char call[12], char grid[5]) { station(call, grid); }
 
-const char *Pmr171Js8_PanelSend(uint8_t how, const char *text)
+/* the dial a key-up would use, without XIT: RadioManagement_SwitchTxRx's, the other VFO's on split */
+static uint32_t tx_dial(void)
+{
+    return is_splitmode() ? vfo[is_vfo_b() ? VFO_A : VFO_B].band[ts.band->band_mode].dial_value : df.tune_new;
+}
+
+const char *Pmr171Js8_PanelSend(uint8_t how, const char *text, uint16_t hz)
 {
     char call[12], grid[5];
     station(call, grid);
     if (!js8_run_call_ok(call)) return "No callsign: Settings, FT8 station";
     if (RUN.run != JS8R_IDLE || keyed_now()) return "Not while sending";
     if (!usb_dig()) return "Needs USB or LSB with DIG audio";
-    if (RadioManagement_IsTxDisabled()) return "TX is off: TX lock";
-    const txp_result_t p = Pmr171TxPolicy_Check(txp_tx_hz(df.tune_new, Pmr171UiKeys_XitHz()), ts.dmod_mode);
-    if (p != TXP_OK) return txr_text(txr_from_txp(p));   /* now, not at the slot; the key-up asks again */
+    /* now, not at the slot; the key-up asks each again */
+    const txp_result_t p = Pmr171TxPolicy_Check(txp_tx_hz(tx_dial(), Pmr171UiKeys_XitHz()), ts.dmod_mode);
+    if (RadioManagement_IsTxDisabled()) return txr_text(p == TXP_REFUSED_TX_LOCK ? TXR_TX_LOCK : TXR_TX_DISABLED);
+    if (p != TXP_OK) return txr_text(txr_from_txp(p));
+    const txpr_reason_t held = (txpr_reason_t)Pmr171TxProtect_KeyUpAnswer();   /* a trip's hold, a hot PA: nothing marked */
+    if (held != TXPR_OK) return txr_text(txr_from_txpr(held));
     panel_txr = pmr171_txr_count;
     panel_trip = pmr171_txpr_trip_count;
-    const int e = Pmr171Js8_Send(-1, how, last_hz, (const uint8_t *)text, (uint16_t)strlen(text));
+    const int e = Pmr171Js8_Send(-1, how, hz, (const uint8_t *)text, (uint16_t)strlen(text));
     return e == 0 ? NULL : e == OPE_TX_REFUSED ? "Not with Crypt on" : "JS8 can't send this text";
 }
 
@@ -427,6 +445,11 @@ int Pmr171Js8_PanelKey(unsigned key, int is_long, int on_screen)
 
 bool Pmr171Js8_PanelEnd(const char **why)
 {
+    if (panel_cut) {
+        panel_cut = false;
+        *why = "Stopped: the app sent its own";
+        return true;
+    }
     if (!panel || RUN.run != JS8R_IDLE) return false;
     panel = false;
     const char *t = NULL;

@@ -12,7 +12,13 @@ enum { TX_AUDIO_MIC = 0, TX_AUDIO_LINEIN_L, TX_AUDIO_DIG };
 struct stub_ts {
     uint8_t dmod_mode, txrx_mode, tx_disable, tx_audio_source;
     bool tune, ptt_req, tx_stop_req, rtc_present;
+    const struct stub_band { uint8_t band_mode; } *band;
 };
+enum { VFO_A = 0, VFO_B };
+struct stub_vfo { struct { uint32_t dial_value; } band[1]; };   /* split: the TX dial is the other VFO's */
+extern struct stub_vfo vfo[2];
+bool is_splitmode(void);
+bool is_vfo_b(void);
 extern struct stub_ts ts;
 struct stub_df { uint32_t tune_new; };   /* the dial, for the TX range check */
 extern struct stub_df df;

@@ -43,7 +43,14 @@ int Pmr171Crypt_ClearRefuse(const char *why) { (void)why; if (!crypt_on) return 
 /* js8-keypad: what the radio's own send asks first, and the counts that say why one ended */
 static txp_result_t policy = TXP_OK;
 struct stub_df df = { 7078000u };
-txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t dmod) { (void)hz; (void)dmod; return policy; }
+static uint32_t policy_hz;      /* the frequency last asked for */
+txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t dmod) { policy_hz = hz; (void)dmod; return policy; }
+struct stub_vfo vfo[2];
+static bool split, vfo_b;
+bool is_splitmode(void) { return split; }
+bool is_vfo_b(void) { return vfo_b; }
+static int key_answer;          /* a trip's hold */
+int Pmr171TxProtect_KeyUpAnswer(void) { return key_answer; }
 int32_t Pmr171UiKeys_XitHz(void) { return 0; }
 volatile uint32_t pmr171_txr_count, pmr171_txpr_trip_count;
 volatile uint8_t pmr171_txr_last, pmr171_txpr_trip_last;
@@ -571,7 +578,7 @@ static void test_panel_js8(void)
     CHECK(Pmr171Js8_IsOpen() && !strcmp(panel_end(), "-"), "JS8 open, nothing sent from here yet");
     in_ctl[0] = in_ctl[1] = 0;            /* no phone, no laptop */
     int r0 = requests;
-    CHECK(Pmr171Js8_PanelSend(JS8R_TEXT, "Q2DEF GOOD MORNING FROM THE RADIO ALONE") == NULL, "taken");
+    CHECK(Pmr171Js8_PanelSend(JS8R_TEXT, "Q2DEF GOOD MORNING FROM THE RADIO ALONE", 1500) == NULL, "taken");
     uint8_t run, f, n;
     const char *t;
     bool a;
@@ -582,7 +589,7 @@ static void test_panel_js8(void)
     CHECK(!strcmp(panel_end(), "sent") && !strcmp(panel_end(), "-"), "sent, said once");
     pass(31000);
     CHECK(requests == r0 + n, "never again by itself");
-    CHECK(Pmr171Js8_PanelSend(JS8R_CQ, "") == NULL && Pmr171Js8_TxView(&run, &f, &n, &t, &a) && n == 1 && !strncmp(t, "CQ CQ CQ", 8), "a CQ: '%s'", t);
+    CHECK(Pmr171Js8_PanelSend(JS8R_CQ, "", 1500) == NULL && Pmr171Js8_TxView(&run, &f, &n, &t, &a) && n == 1 && !strncmp(t, "CQ CQ CQ", 8), "a CQ: '%s'", t);
 
     /* every key, short and held, on the JS8 screen and off it: the radio's own, a link's and an automatic reply */
     for (int who = 0; who < 3; who++) for (unsigned k = 0; k < UK_KEYS; k++) for (int l = 0; l < 2; l++) for (int on = 0; on < 2; on++) {
@@ -590,7 +597,7 @@ static void test_panel_js8(void)
         js8_run_stop(&RUN, JS8R_S_LINK);
         (void)js8_run_tick(&RUN, &(struct js8_run_in){ .link_up = 1 }, &(uint32_t){ 0 });
         (void)panel_end();
-        if (who == 0) { CHECK(Pmr171Js8_PanelSend(JS8R_HB, "") == NULL, "who %d key %u", who, k); }
+        if (who == 0) { CHECK(Pmr171Js8_PanelSend(JS8R_HB, "", 1500) == NULL, "who %d key %u", who, k); }
         else CHECK(Pmr171Js8_Send(0, JS8R_HB, 1500, (const uint8_t *)"", 0) == 0, "who %d key %u", who, k);
         RUN.autoreply = who == 2;
         const bool pick = on && !l && (k == UK_TURN || k == UK_UD || k == UK_LR);
@@ -607,10 +614,10 @@ static void test_panel_js8(void)
     /* keyed: MENU unkeys at once, PTT too */
     for (int ptt = 0; ptt < 2; ptt++) {
         (void)panel_end();
-        CHECK(Pmr171Js8_PanelSend(JS8R_TEXT, "Q2DEF GOOD MORNING FROM THE RADIO ALONE") == NULL && until_keyed(31000), "keyed");
+        CHECK(Pmr171Js8_PanelSend(JS8R_TEXT, "Q2DEF GOOD MORNING FROM THE RADIO ALONE", 1500) == NULL && until_keyed(31000), "keyed");
         pass(1000);
         r0 = requests;
-        CHECK(said(Pmr171Js8_PanelSend(JS8R_CQ, ""), "Not while"), "nothing new while keyed");
+        CHECK(said(Pmr171Js8_PanelSend(JS8R_CQ, "", 1500), "Not while"), "nothing new while keyed");
         if (ptt) mic = 1; else CHECK(Pmr171Js8_PanelKey(UK_MENU, false, true), "MENU is the stop");
         pass(10);
         CHECK(ts.txrx_mode == TRX_MODE_RX && RUN.run == JS8R_IDLE, "off in one pass");
@@ -624,7 +631,7 @@ static void test_panel_js8(void)
         static const unsigned key[] = { UK_MENU, UK_ENC, UK_LR, UK_UD };
         for (unsigned i = 0; i < sizeof key / sizeof key[0]; i++) {
             (void)panel_end();
-            CHECK(Pmr171Js8_PanelSend(JS8R_TEXT, "Q2DEF GOOD MORNING FROM THE RADIO ALONE") == NULL && (st || until_keyed(31000)), "sent");
+            CHECK(Pmr171Js8_PanelSend(JS8R_TEXT, "Q2DEF GOOD MORNING FROM THE RADIO ALONE", 1500) == NULL && (st || until_keyed(31000)), "sent");
             pass(st ? 20 : 1000);
             keys = 1;
             pass(150);
@@ -637,7 +644,7 @@ static void test_panel_js8(void)
         }
     }
     /* held: the hold's event is taken too, and the release's */
-    CHECK(Pmr171Js8_PanelSend(JS8R_TEXT, "Q2DEF GOOD MORNING FROM THE RADIO ALONE") == NULL && until_keyed(31000), "sent");
+    CHECK(Pmr171Js8_PanelSend(JS8R_TEXT, "Q2DEF GOOD MORNING FROM THE RADIO ALONE", 1500) == NULL && until_keyed(31000), "sent");
     keys = 1; pass(800);
     CHECK(Pmr171Js8_PanelKey(UK_MENU, true, true), "the hold's event");
     keys = 0; pass(20);
@@ -648,20 +655,42 @@ static void test_panel_js8(void)
     pass(46000);
     /* what refuses it, before the slot: the reason, and no key-up asked */
     r0 = requests;
-#define NOT(want) do { const char *w_ = Pmr171Js8_PanelSend(JS8R_CQ, ""); CHECK(w_ && strstr(w_, want), "%s: %s", want, w_ ? w_ : "taken"); pass(16000); CHECK(requests == r0 && !strcmp(panel_end(), "-"), "%s: nothing keyed", want); } while (0)
-    ts.tx_disable = 1; NOT("TX is off"); ts.tx_disable = 0;
+#define NOT(want) do { const char *w_ = Pmr171Js8_PanelSend(JS8R_CQ, "", 1500); CHECK(w_ && strstr(w_, want), "%s: %s", want, w_ ? w_ : "taken"); pass(16000); CHECK(requests == r0 && !strcmp(panel_end(), "-"), "%s: nothing keyed", want); } while (0)
+    ts.tx_disable = 1; NOT(txr_text(TXR_TX_DISABLED));
+    policy = TXP_REFUSED_TX_LOCK; NOT(txr_text(TXR_TX_LOCK)); policy = TXP_OK; ts.tx_disable = 0;
+    key_answer = TXPR_VSWR_HIGH; NOT(txr_text(txr_from_txpr(TXPR_VSWR_HIGH))); key_answer = 0;   /* a trip's hold: told at the press */
     policy = TXP_REFUSED_HW_BOUND; NOT(txr_text(txr_from_txp(TXP_REFUSED_HW_BOUND))); policy = TXP_OK;
     crypt_on = 1; NOT("Crypt"); crypt_on = 0;
     ts.dmod_mode = DEMOD_CW; NOT("USB or LSB"); ts.dmod_mode = DEMOD_USB;
     ts.ptt_req = false; ts.txrx_mode = TRX_MODE_TX;
-    CHECK(said(Pmr171Js8_PanelSend(JS8R_CQ, ""), "Not while"), "keyed by another");
+    CHECK(said(Pmr171Js8_PanelSend(JS8R_CQ, "", 1500), "Not while"), "keyed by another");
     ts.txrx_mode = TRX_MODE_RX;
-    CHECK(said(Pmr171Js8_PanelSend(JS8R_TEXT, "A\x7f B"), "can't send"), "a character JS8 has none for");
+    CHECK(said(Pmr171Js8_PanelSend(JS8R_TEXT, "A\x7f B", 1500), "can't send"), "a character JS8 has none for");
     CHECK(Pmr171Ft8_SetStation((const uint8_t *)"", 0) == 0, "no station");
     NOT("No callsign");
     CHECK(Pmr171Ft8_SetStation((const uint8_t *)"VE1ABC FN74", 11) == 0, "station back");
+    /* split: the dial asked about is the one that transmits; the offset is the one given */
+    static const struct stub_band b0 = { 0 };
+    ts.band = &b0;
+    df.tune_new = 7078000u; vfo[VFO_A].band[0].dial_value = 7079000u; vfo[VFO_B].band[0].dial_value = 7090000u;
+    for (int i = 0; i < 3; i++) {
+        split = i > 0; vfo_b = i == 2;
+        CHECK(Pmr171Js8_PanelSend(JS8R_CQ, "", 1730) == NULL && policy_hz == (i == 0 ? 7078000u : i == 1 ? 7090000u : 7079000u), "split %d: asked about %u", i, (unsigned)policy_hz);
+        struct oproto_msg m;
+        (void)Pmr171Js8_TxMsg(&m);
+        CHECK(m.u.js8_tx.hz == 1730, "at %u Hz", m.u.js8_tx.hz);
+        CHECK(Pmr171Js8_Send(-1, OPROTO_JS8_STOP, 0, NULL, 0) == 0, "stopped");
+        (void)panel_end();
+    }
+    split = vfo_b = false;
+    /* an app's send in place of the radio's own: said once */
+    in_ctl[0] = 1;
+    CHECK(Pmr171Js8_PanelSend(JS8R_CQ, "", 1500) == NULL && Pmr171Js8_Send(0, JS8R_HB, 1500, (const uint8_t *)"", 0) == 0, "the app's in its place");
+    CHECK(!strcmp(panel_end(), "Stopped: the app sent its own") && !strcmp(panel_end(), "-"), "told");
+    CHECK(Pmr171Js8_Send(0, OPROTO_JS8_STOP, 0, NULL, 0) == 0 && !strcmp(panel_end(), "-"), "the app's own end isn't");
+    in_ctl[0] = 0;
     /* TX off between the press and the slot: the key-up's own check refuses, once */
-    CHECK(Pmr171Js8_PanelSend(JS8R_TEXT, "Q2DEF 73 AND A LONGER LINE OF TEXT") == NULL, "taken");
+    CHECK(Pmr171Js8_PanelSend(JS8R_TEXT, "Q2DEF 73 AND A LONGER LINE OF TEXT", 1500) == NULL, "taken");
     ts.tx_disable = 1;
     pass(31000);
     CHECK(requests == r0 && !strcmp(panel_end(), "TX refused"), "refused at the slot");
@@ -669,7 +698,7 @@ static void test_panel_js8(void)
     pass(31000);
     CHECK(requests == r0, "not tried again");
     /* a trip in the middle: the rest never goes, and the reason is the trip's */
-    CHECK(Pmr171Js8_PanelSend(JS8R_TEXT, "Q2DEF GOOD MORNING FROM THE RADIO ALONE") == NULL && until_keyed(31000), "keyed");
+    CHECK(Pmr171Js8_PanelSend(JS8R_TEXT, "Q2DEF GOOD MORNING FROM THE RADIO ALONE", 1500) == NULL && until_keyed(31000), "keyed");
     pass(2000);
     r0 = requests;
     ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;

@@ -18,6 +18,7 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx);              /* each mai
 const struct js8_rx *Pmr171Js8_Decodes(int *n, uint32_t *gen);      /* the last slot's frames (NULL, 0 none) */
 const struct js8_station *Pmr171Js8_Station(uint32_t *msgs);        /* activity, heartbeats, inbox; msgs joined */
 int Pmr171Js8_Line(int i, char *out, size_t n);                    /* frame i of the list as text, 0; -1 none */
+const char *Pmr171Js8_From(int i, int8_t *snr);                     /* who sent frame i, from the frames joined before it, and the message's dB; NULL not known */
 uint32_t Pmr171Js8_SliceMax(void);                                   /* the longest slice, DWT cycles */
 /* JS8_CTL: mode 0 turns JS8 off (FT8 and FT4 stay as they are), 1-4 Normal, Fast, Turbo, Slow (setting 523 3-6);
  * offset_ms moves JS8's slot clock, held until the radio restarts */
@@ -33,8 +34,8 @@ struct oproto_msg;
 int  Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, uint16_t n);   /* JS8_SEND: 0 or a code */
 int  Pmr171Js8_TxMsg(struct oproto_msg *m);                          /* JS8_TX now */
 /* js8-keypad: a message written on the radio goes through Pmr171Js8_Send as a link's does, with no link to lose; how
- * js8_run.h's (JS8R_TEXT, HB, CQ), text UTF-8. NULL when it waits for its slot, else why nothing sends */
-const char *Pmr171Js8_PanelSend(uint8_t how, const char *text);
+ * js8_run.h's (JS8R_TEXT, HB, CQ), text UTF-8, hz its audio offset. NULL when it waits for its slot, else why nothing sends */
+const char *Pmr171Js8_PanelSend(uint8_t how, const char *text, uint16_t hz);
 /* a panel key while a JS8 message is under way: true when the key was the stop and does nothing else. MENU stops any
  * message; every other key but the ones that pick a row stops the radio's own (on_screen: the JS8 screen takes the keys).
  * int, not bool: pmr171_uikeys_glue.c calls it with UHSDR's bool */
