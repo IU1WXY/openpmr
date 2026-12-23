@@ -21,8 +21,6 @@ Every limit is in a table keyed by the radio's model and board variant. The PMR-
 
 The TX timer is also the limit for a computer program that keys over USB CAT and then crashes or closes. Unplugging the cable ends such a key-up, and so does closing the port, but not in CW, where the DTR line is the key, and not when the program never raised DTR. Then the radio stays keyed until a PTT off comes or the timer runs out, so leave the timer on. <!-- TX -->
 
-After an FT-817 clone to the radio fails, "TX off: settings copy failed" means a PTT command from the computer may have been part of the copy. Stop the copy on the computer, wait 10 seconds and key again. PTT off always works. <!-- TX -->
-
 The supply limits only refuse a key-up. A supply reading outside them never trips while keyed: the low and high limits set the key-up refusal and nothing else. What can trip a key-up that is under way is the PA temperature, the SWR trip, the watt protection, the TX timer, the audio clock and the SWR result check (`txpr_tick` in `firmware/txprotect/txprotect.c`). There is nothing to test by running the supply outside its limits, and it isn't needed.
 
 The numbers for the supply limits are the stock firmware's, read from its code. The high side's clear points are the project's own, mirrored from the low side. The stock firmware's band split is read as HF below 100 MHz (medium confidence in the source).
