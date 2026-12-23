@@ -180,7 +180,9 @@ static void ms1(void)
 static int ups; static uint32_t t_tx;
 static void RadioManagement_SwitchTxRx(int m, bool tune)
 {
-    if (m == TRX_MODE_TX && !tune && deny) { ts.ptt_req = false; CatDriver_DropPtt(); return; }   /* as each refusal does */
+    /* a refusal only leaves TX off, as the TX range's, the protection's, CW practice's and a channel's TX off do: what was
+     * asked, and CAT's PTT, are the handler's to drop (cat-ptt-refused) */
+    if (m == TRX_MODE_TX && !tune && deny) return;
     if (m == TRX_MODE_RX) { CS_TXENDS(); if (ts.txrx_mode == TRX_MODE_TX) for (int i = 0; i < rx_ms; i++) ms1(); }
     if (m == TRX_MODE_TX) { for (int i = 0; i < tx_ms; i++) ms1(); ups++; t_tx = now_ms; if (is_demod_psk()) (void)Psk_Modulator_SetState(PSK_MOD_PREAMBLE); }
     else (void)Psk_Modulator_SetState(PSK_MOD_INACTIVE);
@@ -509,16 +511,20 @@ static void program(int which, int L)
     cat_on(); prun(1, L); cat_off(); prun(1300, L);
     CHECK(!ts.tune && !tx() && mic_over(L), "%s, passes of %d ms: a program that lets go a pass later leaves nothing on", cn[which], L);
 }
-/* the PTT handler's own two refusals: the CW mode of a tune or the sweep still set, and TX disabled since the request */
+/* the PTT handler's own two refusals, the CW mode of a tune or the sweep still set and TX disabled since the request, and
+ * any check of the switch to TX (cat-ptt-refused): the program is refused again each time it asks, and once the dial is
+ * back in range the mic's or the panel's over ends when let go */
 static void handler_refuses(int L)
 {
-    for (int why = 0; why < 2; why++) {
+    static const char *const whys[] = { "the tune's CW mode held", "TX disabled", "a check refuses" };
+    for (int why = 0; why < 3; why++) for (int asks = 1; asks < 4; asks += 2) {
         begin(M_USB, 0);
-        cat_on(); if (why) tx_off = true; else c_held = true;
+        deny = why == 2; cat_on(); if (why == 1) tx_off = true; else if (why == 0) c_held = true;
         prun(200, L);
-        CHECK(!tx() && !cat_ptt && !ts.ptt_req, "passes of %d ms, %s: the program's request and PTT both go (PTT %d)", L, why ? "TX disabled" : "the tune's CW mode held", cat_ptt);
-        c_held = tx_off = false; prun(300, L);
-        CHECK(!tx() && mic_over(L), "passes of %d ms, %s: then the mic keys, and ends TX when let go", L, why ? "TX disabled" : "the tune's CW mode held");
+        for (int n = 1; n < asks; n++) { cat_on(); prun(200, L); }
+        CHECK(!tx() && !cat_ptt && !ts.ptt_req, "passes of %d ms, %s: the program's request and PTT both go (PTT %d)", L, whys[why], cat_ptt);
+        c_held = tx_off = deny = false; prun(300, L);
+        CHECK(!tx() && mic_over(L), "passes of %d ms, %s: then the mic keys, and ends TX when let go", L, whys[why]);
     }
 }
 /* H1, L2: the PTT stops a carrier, its contact bouncing on press and release, at every pass length */

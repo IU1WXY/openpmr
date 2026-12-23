@@ -22,7 +22,7 @@ static struct { uint8_t txrx_mode, dmod_mode; bool ptt_req, tx_stop_req, cw_text
 static struct { uint32_t tune_new; } df = { 14250000u };
 static uint8_t tx_by;
 static int look;   /* Pmr171ChanUi_PrioLook */
-static int gate, waiting, tuner_busy, line_pressed, drops, notes, keyups;
+static int gate, waiting, tuner_busy, line_pressed, drops, notes, keyups, refusals;
 static uint8_t noted;
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
@@ -59,13 +59,14 @@ static void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 static void ptt_pass(void)
 {
 #include REQ
+    refusals += refused;   /* cat-ptt-refused: the handler's end drops CAT's PTT on it (test_pttrefuse) */
 }
 
 static void reset(uint8_t by)
 {
     memset(&ts, 0, sizeof ts);
     look = 0;
-    gate = PMR171_TUNER_GO; waiting = tuner_busy = line_pressed = drops = notes = keyups = 0; noted = 0;
+    gate = PMR171_TUNER_GO; waiting = tuner_busy = line_pressed = drops = notes = keyups = refusals = 0; noted = 0;
     tx_by = by;
     ts.ptt_req = true;   /* RadioManagement_Request_TxOn */
 }
@@ -83,7 +84,7 @@ int main(void)
         gate = PMR171_TUNER_WAIT;
         for (int p = 0; p < 5; p++)
             ptt_pass();
-        CHECK(ts.ptt_req && ts.txrx_mode == TRX_MODE_RX && !keyups && !notes && !drops);
+        CHECK(ts.ptt_req && ts.txrx_mode == TRX_MODE_RX && !keyups && !notes && !drops && !refusals);
         gate = PMR171_TUNER_GO;
         ptt_pass();
         CHECK(keyups == 1 && ts.txrx_mode == TRX_MODE_TX && !ts.ptt_req && !notes);
@@ -113,7 +114,7 @@ int main(void)
     ptt_pass();
     gate = PMR171_TUNER_LATE;
     ptt_pass();
-    CHECK(!ts.ptt_req && !keyups && drops == 1 && notes == 1 && noted == TXR_TUNER_WAIT && txr_wire(noted) == 62);
+    CHECK(!ts.ptt_req && !keyups && drops == 1 && notes == 1 && noted == TXR_TUNER_WAIT && txr_wire(noted) == 62 && refusals == 1);
 
     /* a TUNE press while waiting: refused at once; the tuner's own key-up: silent, it asks again */
     reset(TXSW_BY_OTHER);

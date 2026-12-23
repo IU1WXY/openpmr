@@ -94,6 +94,11 @@ STAGES = {1: "power hold", 2: "clocks", 3: "pins", 4: "SPI2",
           0x11: "bus and expanders", 0x12: "panel", 0x13: "PLL and receive",
           0x18: "config and channel stores", 0x14: "audio", 0x15: "main loop running"}
 HB_LOOPING = (6, 0x15)  # the boot test's last stage, the full image's
+# diag only (issue #153): the system exceptions EXCEPTIONS doesn't name; EXCEPTIONS wins
+SYS_EXCEPTIONS = {11: "SVCall", 12: "DebugMonitor", 14: "PendSV", 15: "SysTick"}
+# the boot-fault count at DTCM_REC: magic, n, ~n (pmr171_fault.c count_get: n past 99 is no count;
+# PMR171_FAULTS_CLOSE in pmr171_fault.h: 3 in a row keep the channel store closed)
+BF_MAGIC, BF_MAX, BF_CLOSE = DTCM_VALS[0], 99, 3
 
 GPIO_BASE, PORTS = 0x58020000, "ABCDEFGHIJK"
 RCC_AHB4ENR = 0x580244E0
@@ -1492,7 +1497,7 @@ def decode_diag(reads, ctx, rec):
     if bad:
         return 3, ["diag: no magic in read %s (0x%08x, 0x%08x; want 0x%08x): main has not run "
                    "this image, or the ELF is not the one in flash"
-                   % (" and ".join(map(str, bad)), w1[0], w2[0], DIAG_MAGIC)]
+                   % (" and ".join(map(str, bad)), w1[0], w2[0], DIAG_MAGIC), hb_diag_line(reads, rec)]
     log = []
     if ctx.get("lcdlog") is not None:
         lw = words_at(reads, ctx["lcdlog"], LCDLOG_WORDS, 0)
@@ -1515,7 +1520,8 @@ def decode_diag(reads, ctx, rec):
     code = disp >> 16
     return 0, [
         "diag: magic ok at 0x%08x" % a,
-        "reset cause RCC_RSR 0x%08x at main: %s" % (rsr, rsr_names(rsr)),
+        # issue #153: on the reset cause's line, since the summary's 20 lines are full
+        "reset cause RCC_RSR 0x%08x at main: %s; %s" % (rsr, rsr_names(rsr), hb_diag_line(reads, rec)),
         # 1500 a second: 48 kHz SAI2 frames, a DMA interrupt at each half of a 2 x 32-frame buffer
         "dim_ticks %d -> %d: %s" % (w1[2], w2[2], "went down: the image restarted between the reads"
                                     if d >= 0x80000000 else
@@ -1988,6 +1994,8 @@ PROBLEM_FIELDS = (
     ("store failure", r"^store failure (0x\w+ 0x\w+: .*)$", lambda m: None),
     ("store read missing", r"^(store state: the read of .* missing)$", lambda m: None),
     ("no magic", r"^diag: (no magic in read .*?) \(", lambda m: None),
+    ("fault since power-on", r"; last fault since power-on: (PC .*?)(?:;|$)", lambda m: None),
+    ("boot faults", r"; boot faults: (\d+) in a row", _n()),
     ("a read failed", r"^error: (.*)$", lambda m: None),
     ("refused", r"^refused: (.*)$", lambda m: None),
 )
@@ -2356,6 +2364,7 @@ def prepare(args, tmp, dry_run):
                                                       (ctx["mpu"], MPU_WORDS), (ctx["lkd"], ctx["lkd_n"]),
                                                       (ctx["knob"], KNOB_WORDS), (ctx["js8d"], JS8D_WORDS), (ctx["txl"], ctx["txl_n"]))
                 if x is not None]
+        log += ["mdw 0x%08x %d" % (HB_ADDR, HB_WORDS), "mdw 0x%08x 3" % DTCM_REC]   # issue #153
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
     if row == "relay-start":
         ctx["exps"] = rstart_symbol(args.elf, EXPS_SYM, RSTART_EXP_WORDS, False)
@@ -2651,6 +2660,50 @@ def exc_text(n):
     return "%d %s" % (n, EXCEPTIONS.get(n) or ("IRQ %d" % (n - 16) if n >= 16 else "unknown"))
 
 
+def fault_text(b, exc=exc_text):
+    """The heartbeat's fault record (words 5-10): stacked PC and LR, CFSR, HFSR, BFAR, IPSR."""
+    return ("PC 0x%08x LR 0x%08x CFSR 0x%08x HFSR 0x%08x BFAR 0x%08x" % tuple(b[5:10])
+            + ", exception %s" % exc(b[10]))
+
+
+def diag_exc_text(n):
+    n &= 0x1FF
+    return (exc_text(n) if n in EXCEPTIONS or n >= 16
+            else "%d %s" % (n, SYS_EXCEPTIONS.get(n, "unknown")))
+
+
+def uptime_text(ms):
+    return "%d h %02d min %02d s" % (ms // 3600000, ms // 60000 % 60, ms // 1000 % 60)
+
+
+def hb_diag_line(reads, rec):
+    """diag (issue #153), one line: the heartbeat once, its fault record (kept until power-off)
+    and the boot-fault count. A missing read or block is said, never an error: older images."""
+    b, c = words_at(reads, HB_ADDR, HB_WORDS), words_at(reads, DTCM_REC, 3)
+    for name, a, w in (("heartbeat", HB_ADDR, b), ("boot-fault count", DTCM_REC, c)):
+        if w is not None:
+            rec.add("%s 0x%08x: %s" % (name, a, hexes(w)))
+    if b is None:
+        s = ["heartbeat: not read"]
+    elif b[0] != HB_MAGIC:
+        s = ["heartbeat: no magic (0x%08x), no uptime or fault record" % b[0]]
+    else:
+        s = ["heartbeat: %s, loops %d, %s"
+             % (stage_text(b[1]), b[2], "uptime %s (tick %d ms at the last loop pass)"
+                % (uptime_text(b[3]), b[3]) if b[2] else "no main loop pass yet"),
+             "last fault since power-on: %s"
+             % (fault_text(b, diag_exc_text) if b[4] == HB_FAULT else "none")]
+    if c is None:
+        s.append("boot faults: not read")
+    elif c[0] == BF_MAGIC and c[1] == ~c[2] & 0xFFFFFFFF and c[1] <= BF_MAX:
+        s.append("boot faults: %d in a row (count valid%s)"
+                 % (c[1], ", the channel store stays closed" if c[1] >= BF_CLOSE else ""))
+    else:
+        s.append("boot faults: no valid count (magic 0x%08x, n 0x%08x, ~n 0x%08x), the image reads 0"
+                 % tuple(c))
+    return "; ".join(s)
+
+
 def core_text(reads):
     d = words_at(reads, DHCSR, 1)
     if d is None:
@@ -2726,8 +2779,7 @@ def decode_heartbeat(reads, rec):
          % (a[2], b[2], "moving" if moving else "stopped", a[3], b[3])]
     fault = b[4] == HB_FAULT
     if fault:
-        s.append("fault: PC 0x%08x LR 0x%08x CFSR 0x%08x HFSR 0x%08x BFAR 0x%08x"
-                 % tuple(b[5:10]) + ", exception %s" % exc_text(b[10]))
+        s.append("fault: " + fault_text(b))
     else:
         s.append("fault record: none (0x%08x)" % b[4])
     if not moving:

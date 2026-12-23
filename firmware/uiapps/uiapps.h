@@ -180,7 +180,7 @@ size_t ua_bar(const ua_state_t *s, const ua_pair_t **out);
 enum ua_cal { UA_CAL_NOT_RUN = 0, UA_CAL_IMPORTED, UA_CAL_KEPT, UA_CAL_NO_STORE, UA_CAL_STORE_FAILED, UA_CAL_CHECK_FAILED };
 typedef struct {
     const char *release, *main_commit, *fork_commit, *built;   /* "" or NULL: not known */
-    const char *board;      /* rfp_board_name: NULL when no board was found */
+    const char *board;      /* rfp_board_label: NULL when no board was found ("not known") */
     uint32_t uid[3];        /* the MCU's 96-bit unique id, word 0 first */
     uint8_t cal;            /* ua_cal */
 } ua_about_t;

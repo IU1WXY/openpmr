@@ -595,6 +595,24 @@ build/test_stopkeys: test/test_stopkeys.c $(RM_SRC) $(RM_SRC:.c=.h) $(SK_D)/pmr1
 	  -DSK_RMH_C='"$(abspath build/sk_rmh.c)"' -DSK_FM_C='"$(abspath build/sk_fm.c)"' -DSK_FT_C='"$(abspath build/sk_ft.c)"' -DSK_DRV_C='"$(abspath build/sk_drv.c)"' -DSK_CAT_C='"$(abspath build/sk_cat.c)"' \
 	  test/test_stopkeys.c pttpin/pttpin.c keys/keys.c txrefuse/txrefuse.c opctl/opctl.c -lm -o $@
 
+# cat-ptt-refused: a refused key-up leaves no PTT held: CAT's two drivers and the RTS PTT (cat_driver.c, pmr171_cat_glue.c,
+# pmr171_ft817.c), the requests and the PTT handler (radio_management.c), cut out of the fork's text, as written
+PTTR_T = $(if $(and $(wildcard $(RM_SRC)),$(wildcard $(CATG_SRC))),build/test_pttrefuse)
+test: run-pttrefuse
+.PHONY: run-pttrefuse
+run-pttrefuse: $(PTTR_T)
+	$(if $(PTTR_T),timeout 60 ./build/test_pttrefuse,@echo "pttrefuse: skipped, no $(RM_SRC)")
+build/test_pttrefuse: test/test_pttrefuse.c $(RM_SRC) $(CATG_SRC) $(FT817_SRC) $(CATDRV_SRC) pttpin/pttpin.c txrefuse/txrefuse.c | build
+	awk '/^const int32_t ptt_debounce_time/||(!h&&/^static bool tx_refused;/){print} /^(void|bool) RadioManagement_Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOff|TxOffCmd)\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/pttrefuse_rm.c
+	sed -n 's/^\(\(void\|bool\) RadioManagement_[A-Za-z_]*\)([^;]*)$$/\1(void);/p' build/pttrefuse_rm.c > build/pttrefuse_rm.h
+	awk '/^(static )?(void|bool) (CatDriver_CatEnableTX|CatDriver_PttOnCommand|CatDriver_CatPttActive|CatDriver_PTTKeyChangedState)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATDRV_SRC) > build/pttrefuse_drv.c
+	{ echo "static void rts_poll(void) {"; awk '/handle emulated serial PTT Pin/{p=1} p&&/^#endif/{exit} p{print}' $(CATDRV_SRC); echo "}"; } >> build/pttrefuse_drv.c
+	{ echo "static void ft817_cmd(uint8_t cmd, uint8_t *resp) { int bc = 0; switch (cmd) {"; awk '/^        case FT817_(PTT_ON|PTT_OFF|READ_TX_STATE|PTT_STATE):/{p=1} /^        case FT817_(PWR_ON|A7|READ_RX_STATE|NOOP):/{p=0} p{print}' $(CATDRV_SRC); echo "} (void)bc; }"; } >> build/pttrefuse_drv.c
+	awk '/^void Ft817Cat_DropPtt\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(FT817_SRC) > build/pttrefuse_glue.c
+	awk '/^(static )?(void|uhsdr_bool) (glue_set_ptt|CatDriver_CatPttActive|CatDriver_DropPtt)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) >> build/pttrefuse_glue.c
+	@test "$$(cat build/pttrefuse_rm.c build/pttrefuse_drv.c build/pttrefuse_glue.c | grep -cE '^(static )?(void|bool|uhsdr_bool) (RadioManagement_HandlePttOnOff|RadioManagement_Request_TxOnCat|CatDriver_CatEnableTX|glue_set_ptt|CatDriver_DropPtt|Ft817Cat_DropPtt|CatDriver_PTTKeyChangedState)\(')" = 7 || { echo "pttrefuse: a function's text not found"; exit 1; }
+	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -DPR_RM='"$(abspath build/pttrefuse_rm.c)"' -DPR_RMH='"$(abspath build/pttrefuse_rm.h)"' -DPR_DRV='"$(abspath build/pttrefuse_drv.c)"' -DPR_GLUE='"$(abspath build/pttrefuse_glue.c)"' $(if $(shell grep -l Pmr171PttStop_ProgramWaits $(RM_SRC) 2>/dev/null),-DPR_NEXT) test/test_pttrefuse.c pttpin/pttpin.c txrefuse/txrefuse.c -o $@ -lm
+
 build/test_txrefuse: txrefuse/txrefuse.c test/test_txrefuse.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 

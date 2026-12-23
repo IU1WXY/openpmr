@@ -2800,6 +2800,7 @@ void RadioManagement_HandlePttOnOff()
 #endif
 #endif
         // we are asked to start TX
+        bool refused = false; // cat-ptt-refused: asked on this pass, and it neither keyed nor waits
         if(ts.ptt_req)
         {
             bool held = false; // fix-104-1: the tuner holds the key-up: the request stays set
@@ -2865,6 +2866,7 @@ void RadioManagement_HandlePttOnOff()
             if (held == false)
             {
                 ts.ptt_req = false;
+                refused = ts.txrx_mode == TRX_MODE_RX;
             }
             __set_PRIMASK(primask);
 #else
@@ -2991,6 +2993,18 @@ void RadioManagement_HandlePttOnOff()
                 ts.tx_stop_req = false;
             }
         }
+#if defined(PMR171_BOARD) && defined(PMR171_CAT)
+        // cat-ptt-refused: the one place for every refusal, whatever its reason. In receive a CAT key-up counts as held
+        // only while its request waits. Refused, or gone some other way, it is dropped: left set, it kept the
+        // next over keyed from the mic on after the PTT was let go. The program's next PTT on is asked afresh.
+        // A program's PTT over a tune or the sweep waits for its end with no request (Pmr171PttStop_Program): that one stays.
+        if (ts.txrx_mode == TRX_MODE_RX && (refused || ts.ptt_req == false) && Pmr171PttStop_ProgramWaits() == false)
+        {
+            CatDriver_DropPtt();
+        }
+#else
+        (void)refused;
+#endif
     }
 }
 
