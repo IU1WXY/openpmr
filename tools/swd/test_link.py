@@ -227,6 +227,9 @@ def fake_low(monkeypatch):
         def __enter__(self):
             return self
 
+        def steps_only(self):
+            pass
+
         def __exit__(self, *exc):
             return False
     monkeypatch.setenv("LINK_PORT", "a port")
