@@ -163,7 +163,7 @@ STUB uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor *
 
 /* recall-keyed-7: radio_management.c's PTT request (cut out by the Makefile, as test_pttwait's) over the real
  * KeyUpWait, with the settings recorded at the TX switch */
-enum { TXSW_BY_OTHER, TXSW_BY_LINE };
+enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_PADDLE };
 enum { TXP_OK, TXP_REFUSED_TX_LOCK };
 enum { TXR_TX_LOCK = 1, TXR_TX_DISABLED, TXR_BUSY };
 static uint8_t tx_by = TXSW_BY_OTHER;

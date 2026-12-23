@@ -172,6 +172,29 @@ int main(void)
         CHECK(ts.txrx_mode == TRX_MODE_TX && asks == 1 && presses == 1, "%s %d: the next press keys (asks %d, presses %d)", name[s], st, asks, presses);
         panel = 0; pass(300);
     }
+    /* #366: a PTT held since before a flash erase's end keys nothing, its bounce neither, yet its next press still
+     * stops a send; the panel's PTT key the same, and the panel key works while the mic's line is an old one */
+    for (int s = 0; s < 8; s++) {
+        fresh(s, false, false);
+        line(true); ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; asks = presses = 0;
+        Pmr171PttPin_Drop();
+        line(true);
+        CHECK(!held() && asks == 0 && presses == 0, "%s: a PTT held through an erase keys nothing", name[s]);
+        line(false); pass(400);
+        send[s] = true; pass(20); line(true); pass(10);
+        CHECK(!send[s] && asks == 0 && !held(), "%s: the next press on it stops the send", name[s]);
+    }
+    fresh(0, false, false);
+    line(true); ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; asks = 0;
+    Pmr171PttPin_Drop();
+    panel = 0; pass(100); panel = 1; pass(100);
+    CHECK(asks == 1 && held() && ts.txrx_mode == TRX_MODE_TX, "the panel's PTT key keys with the mic's line an old one (asks %d)", asks);
+    Pmr171PttPin_Drop(); ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; asks = 0;
+    pass(500);
+    CHECK(asks == 0 && !held(), "the panel's PTT key held through an erase keys nothing");
+    panel = 0; pass(300); panel = 1; pass(100);
+    CHECK(asks == 1 && held(), "let go and pressed again, it keys");
+    panel = -1; pass(400);
     printf("test_pttstop_glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

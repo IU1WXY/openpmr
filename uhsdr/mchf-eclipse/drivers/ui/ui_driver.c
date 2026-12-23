@@ -592,8 +592,10 @@ static void UiDriver_DisplayMessageStop()
 /**
  * @brief restarts lcd blanking timer, called in all functions which detect user interaction with the device
  */
+static volatile uint32_t ui_input_ms;   // page-roll: the last key or knob turn, for the settings page's turn-over
 void UiDriver_LcdBlankingStartTimer()
 {
+	ui_input_ms = HAL_GetTick();
 	if(ts.lcd_backlight_blanking & LCD_BLANKING_ENABLE)     // is LCD blanking enabled?
 	{
 		uint32_t ltemp = (ulong)(ts.lcd_backlight_blanking & LCD_BLANKING_TIMEMASK);      // get setting of LCD blanking timing
@@ -606,6 +608,17 @@ void UiDriver_LcdBlankingStartTimer()
 		ts.lcd_blanking_flag = false;       // clear flag to make LCD turn on
 	}
 }
+
+#ifdef PMR171_BOARD
+// review-362 M1: lights a screen AUTO-SLEEP darkened, for a message (the backlight follows the flag from the audio
+// interrupt, at power off too). Not a key: ui_input_ms stays.
+static void UiDriver_LightForNote(void)
+{
+	const uint32_t was = ui_input_ms;
+	UiDriver_LcdBlankingStartTimer();
+	ui_input_ms = was;
+}
+#endif
 
 static void   UiDriver_LcdBlankingProcessTimer()
 {
@@ -3039,6 +3052,7 @@ void UiDriver_ChangeTuningStep(uchar is_up)
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txrefuse_glue.h"
 #include "pmr171_swrsweep_glue.h"
+#include "pmr171_fwupdate_glue.h"   /* page-roll: Pmr171Update_Moment */
 #include "uitime.h"
 void Pmr171Cat_ServiceMid(void);   // pmr171_cat_glue.c (parity-fix-2)
 #include "uhsdr_flash.h"   // Pmr171Flash_FreeSlots (pf2-fix)
@@ -3062,8 +3076,8 @@ static uitime_note_t ui_note;
 // parity-fix-2: the settings saved once they have stood 10 s unchanged, in RX only, so a pulled
 // battery or a crash keeps them. Looked at every 500 ms; a save writes only the values that
 // differ from the store (Flash_UpdateVariable). Word: [0] saves done, [1] saves failed,
-// [2] saves skipped (pf2-fix): the save might start a page transfer (about 2 s of erase in use), so
-// it is left for the power-off save or a menu save, and tried again after 60 s. store-autosave: with
+// [2] saves skipped (pf2-fix): the save might start a page transfer (an erase, over a second), so it
+// waits for a quiet moment (page-roll, uitime_roll_*), looked at again after 60 s too. store-autosave: with
 // fewer free slots than MAX_VAR_ADDR, a first pass counts the values that differ from the store and
 // writes nothing; the save is skipped only when they and a margin don't fit, not for the last
 // MAX_VAR_ADDR slots of each page's life (994 of 4094 since EEPROM_FIRST_UNUSED reached 995).
@@ -3090,26 +3104,79 @@ void UiDriver_SaveAsk(void) { uitime_save_ask(&autosave_st); }
 bool UiDriver_SaveAsked(void) { return autosave_st.asked; }
 // save-result: tries that fail are 60 s apart, then one a day (uitime_cap_*), and the screen says so once
 static uitime_cap_t autosave_cap;
-static void UiDriver_ShowTxProtect(const char *txt);
 #define UI_NOTE_SAVE_MS 4000u
+// review-362 M1: shown on a screen that was dark till then, the message is shown again at the next key
+static bool autosave_owed;
+static uint32_t autosave_owed_input;
+static void UiDriver_AutoSaveNotSaved(void)
+{
+    autosave_owed = ts.lcd_blanking_flag;
+    autosave_owed_input = ui_input_ms;
+    UiDriver_LightForNote();
+    UiDriver_ShowTxProtect("Settings are not being saved\nTurn off with the power key");
+    uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_SAVE_MS);
+}
+// page-roll: a radio switched off by its supply has no power-off save, so the autosave turns the page over itself, in
+// receive at a quiet moment. For SWD: [0] turn-overs, [1] the last one's ms, the main loop held (keys, screen, CAT);
+// interrupts (audio, the PTT line, USB) run on.
+volatile uint32_t pmr171_autoroll[2] __attribute__((used));
+static uitime_roll_t autosave_roll;
+static uint16_t UiDriver_AutoSaveTurn(void)
+{
+    const bool turns = Pmr171Flash_SaveTurns(UiDriver_AutoSaveCount) != 0;
+    if (turns)
+    {
+        UiDriver_ShowTxProtect("Saving settings\nKeys wait a few seconds");   // a dark screen stays dark
+    }
+    const uint32_t t0 = HAL_GetTick();
+    const uint16_t r = UiConfiguration_SaveEepromValues();
+    if (turns)
+    {
+        pmr171_autoroll[1] = HAL_GetTick() - t0;
+        pmr171_autoroll[0]++;
+        uitime_note_show(&ui_note, HAL_GetTick(), 500u);
+        (void)RadioManagement_TxStale();   // every key-up asked in the stop dropped now
+    }
+    return r;
+}
 static void UiDriver_AutoSave(void)
 {
-    static uint32_t last_ms;
+    static uint32_t last_ms, tx_ms;
     const uint32_t ms = HAL_GetTick();
     if (ms - last_ms < 500u)
     {
         return;
     }
     last_ms = ms;
+    if (ts.txrx_mode != TRX_MODE_RX || ts.ptt_req)
+    {
+        tx_ms = ms;
+    }
+    else if (autosave_owed && ui_input_ms != autosave_owed_input)
+    {
+        UiDriver_AutoSaveNotSaved();
+    }
     // the save resets a CAT band sandbox (cat_band_index): none while one is up
     const bool may = ts.txrx_mode == TRX_MODE_RX && !ts.ptt_req && !ts.powering_down
             && ts.cat_band_index == 255 && ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH
             && uitime_cap_may(&autosave_cap, ms);
     // on a channel or in a scan the save runs too, with the VFO's own in their place (Pmr171ChanUi_SaveOwn, review-260g 2)
-    if (uitime_save_due(&autosave_st, ms, UiConfiguration_SettingsHash(), may))
+    const uint32_t hash = UiConfiguration_SettingsHash();
+    const bool due = uitime_save_due(&autosave_st, ms, hash, may);
+    const uint32_t input_ms = ms - ui_input_ms < ms - tx_ms ? ui_input_ms : tx_ms;
+    const bool turn = uitime_roll_due(&autosave_roll, ms, hash, autosave_st.asked || autosave_st.seen != autosave_st.saved, input_ms,
+            may ? uitime_roll_moment(Pmr171Update_Moment(), ms - tx_ms) : UITIME_MOMENT_NEVER);
+    if (!turn && uitime_roll_tell(&autosave_roll, ms, ts.txrx_mode == TRX_MODE_RX && !ts.ptt_req && !ts.powering_down))   // review-366 M3, L3: no quiet moment yet, or never one
     {
-        const pmr171_autosave_t r = Pmr171Flash_AutoSave(MAX_VAR_ADDR, UiDriver_AutoSaveCount,
-                UiConfiguration_SaveEepromValues);
+        UiDriver_LightForNote();
+        UiDriver_ShowTxProtect("Settings page full: turn the\nradio off with the power key and on");
+        uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_SAVE_MS);
+    }
+    if (due || turn)
+    {
+        const pmr171_autosave_t r = !turn ? Pmr171Flash_AutoSave(MAX_VAR_ADDR, UiDriver_AutoSaveCount,
+                UiConfiguration_SaveEepromValues)
+                : UiDriver_AutoSaveTurn() == 0 ? PMR171_AUTOSAVE_OK : PMR171_AUTOSAVE_FAILED;
         // skipped: not saved, retried after 60 s, as a failure is
         uitime_save_done(&autosave_st, r == PMR171_AUTOSAVE_SKIPPED ? ms : HAL_GetTick(), r == PMR171_AUTOSAVE_OK);
         pmr171_autosave[r]++;
@@ -3117,12 +3184,19 @@ static void UiDriver_AutoSave(void)
         {
             uitime_save_partial(&autosave_st);
         }
-        if (uitime_cap_done(&autosave_cap, HAL_GetTick(), r == PMR171_AUTOSAVE_OK ? UITIME_TRY_OK
-                : r == PMR171_AUTOSAVE_SKIPPED ? UITIME_TRY_SKIPPED : UITIME_TRY_FAILED))
+        if (r == PMR171_AUTOSAVE_SKIPPED)
         {
-            // the power-off save makes the room a skipped one waits for, and says so if it fails too
-            UiDriver_ShowTxProtect("Settings are not being saved\nTurn off with the power key");
-            uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_SAVE_MS);
+            uitime_roll_want(&autosave_roll, ms);   // no failure: the turn-over makes the room
+            return;
+        }
+        uitime_roll_done(&autosave_roll, r == PMR171_AUTOSAVE_OK);
+        if (uitime_cap_done(&autosave_cap, HAL_GetTick(), r == PMR171_AUTOSAVE_OK ? UITIME_TRY_OK : UITIME_TRY_FAILED))
+        {
+            UiDriver_AutoSaveNotSaved();
+        }
+        if (r == PMR171_AUTOSAVE_OK)
+        {
+            autosave_owed = false;
         }
     }
 }
@@ -5509,6 +5583,16 @@ static bool UiDriver_SaveConfiguration()
 /*
  * @brief displays the visual information that power down is being executed and saves EEPROM if requested
  */
+#ifdef PMR171_BOARD
+// save-result: time to read that the settings weren't saved, on a lit screen (review-362 M1, L1)
+static void UiDriver_TellNotSaved(void)
+{
+	UiDriver_LightForNote();
+	UiLcdHy28_PrintTextCentered(60,176,260,"Settings were not saved",Red,Black,0);
+	UiLcdHy28_PrintTextCentered(60,188,260,"Check them at the next start",Red,Black,0);
+	HAL_Delay(3000);
+}
+#endif
 /* The settings as the power-off save writes them, for a restart that skips it (pmr171_fwupdate_glue.c). */
 bool UiDriver_SaveForRestart(void)
 {
@@ -5520,6 +5604,12 @@ bool UiDriver_SaveForRestart(void)
 #endif
 	UiDriver_SaveConfiguration();
 	bool ok = UiConfiguration_SaveEepromValues() == 0;   // the last full save tells: it writes what an earlier one lost
+#ifdef PMR171_BOARD
+	if (!ok)
+	{
+		UiDriver_TellNotSaved();
+	}
+#endif
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
 	ok = Pmr171Chan_PowerOff() != 0 && ok;     // a channel save still waiting, and a waiting erase
 #endif
@@ -5594,10 +5684,9 @@ static void UiDriver_PowerDownCleanup(bool saveConfiguration)
 
 #ifdef PMR171_BOARD
 	HAL_Delay(300);   // parity-fix: the save and erase above are done when they return; 0.3 s for the note (was 3 s)
-	if (!saved)       // save-result: time to read that the settings weren't saved
+	if (!saved)
 	{
-		UiLcdHy28_PrintTextCentered(60,176,260,"Settings were not saved",Red,Black,0);
-		HAL_Delay(3000);
+		UiDriver_TellNotSaved();
 	}
 #else
 	HAL_Delay(3000);
@@ -6816,7 +6905,7 @@ static void Pmr171_StartupChecks(void)
     Pmr171_StartupSet(SU_PA, "receive only", SU_DIM);
 #else
     /* the TX calibration the read gave (TX power per band; the PA bias is our power glue's, firmware/txswitch) */
-    if (RadioManagement_IsTxDisabled()) { Pmr171_StartupSet(SU_PA, "TX off", SU_DIM); }
+    if (ts.tx_disable > 0) { Pmr171_StartupSet(SU_PA, "TX off", SU_DIM); }   /* not the few ms after a start's erase (review-366-2 L1) */
     else if (!Pmr171EepromCal_Loaded()) { Pmr171_StartupSet(SU_PA, "none: TX off", SU_RED); }   /* TX refused: TXP_REFUSED_NO_CALIB */
     else
     {   /* the store's imported flag is from an earlier boot: ok only when this boot's drive read

@@ -10,6 +10,7 @@
 #include "radio_management.h"
 #include "cat_driver.h"
 #include "usbd_audio_if.h"
+#include "uhsdr_flash.h"
 #include "vox.h"
 #include "bandpull.h"
 #include "pmr171_vox_glue.h"
@@ -22,6 +23,7 @@ uint8_t pmr171_vox_threshold = VOX_THRESHOLD_DEFAULT;
 
 static struct vox vox;
 static uint32_t last_pkts, last_inits;
+static uint32_t last_erases;
 static bool started;
 static bool lock_marked;    /* the reset-proof mark holds the lock that only VOX off opens */
 static uint8_t told;        /* the lock the screen has been told of */
@@ -65,6 +67,7 @@ static void vox_begin(void)
     Pmr171Fault_KeyedAtResetDone();     /* VOX's own mark stands for it now */
     last_pkts = UsbdAudio_OutPackets();
     last_inits = UsbdAudio_OutInits();
+    last_erases = Pmr171Flash_Erases();
     started = true;
 }
 
@@ -125,6 +128,10 @@ void Pmr171Vox_Tick(void)
 {
     if (!started)
         vox_begin();
+    const bool wait = RadioManagement_TxStale();   /* first: it drops the requests from before an erase's end */
+    const uint32_t erases = Pmr171Flash_Erases();
+    const bool stopped = erases != last_erases;
+    last_erases = erases;
     const uint32_t n = UsbdAudio_OutPackets();
     const uint32_t pk = n - last_pkts;
     last_pkts = n;
@@ -155,6 +162,8 @@ void Pmr171Vox_Tick(void)
         .off_rx = cmd_rx,
         .taken = CatDriver_CatPttActive() || Pmr171Oproto_PttActive(),
         .ms = HAL_GetTick(),
+        .stopped = stopped,
+        .wait = wait,
     };
     switch (vox_tick(&vox, &in, pk, level)) {
     case VOX_KEY:

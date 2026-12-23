@@ -96,8 +96,11 @@ static void Pmr171TxRefuse_Note(uint8_t r);
 
 static void Pmr171TxRefuse_Note(uint8_t r) { (void)r; notes++; CwGen_AbortSending(); }
 static void CatDriver_DropPtt(void) { cat_ptt = false; }
+static bool RadioManagement_TxStale(void) { return false; }   /* page-roll's erase: test_stopkeys */
+void Pmr171PttPin_Look(void);
 static volatile bool line_tx;
 #define Pmr171PttStop_Drops() false
+#include "uitime.h"
 #include "pttpin.h"
 #include KEEP_RM
 
@@ -106,6 +109,7 @@ typedef struct { uint32_t IDR; } GPIO_TypeDef;
 static GPIO_TypeDef ports[9];
 static GPIO_TypeDef *port_of(uint8_t p) { return p < 9u ? &ports[p] : NULL; }
 static uint8_t up = 0xEu;
+void Pmr171PttPin_Drop(void);
 _Bool Pmr171PttPin_Held(pttpin_line_t line);
 _Bool Pmr171PttPin_Raw(pttpin_line_t line);
 static bool Pmr171PttStop_Press(void) { return false; }

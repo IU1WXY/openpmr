@@ -101,6 +101,8 @@ static enum vox_act keyed(struct vox *v, const struct vox_in *in)
         v->locked = VOX_OPEN;
         return tx ? VOX_UNKEY : VOX_NONE;
     }
+    if (!off && !tx && (in->stopped || in->wait))
+        return VOX_NONE;                /* a flash erase dropped the key-up: no refusal, and sound that goes on keys after it */
     if (off || !tx) {                   /* a TX-off; refused, tripped, timed out: drop, lock until VOX off */
         v->locked = VOX_LOCK_ENDED;
         return off && tx && !in->taken ? VOX_UNKEY : VOX_NONE;   /* one lost in the switch to TX: asked again */
@@ -130,7 +132,14 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, uint32_t packets, 
     v->started = 1;
     v->last = in->ms;
     v->source = in->usb_source;
-    hear(v, in, packets, level, dt);
+    if (in->stopped) {                  /* what came in the main loop's stop is old: heard from here on, and quiet too */
+        memset(v->ring, 0, sizeof v->ring);
+        v->sum = 0; v->hold = 0;
+        v->idle = 0;
+        v->quiet = 0;
+    } else {
+        hear(v, in, packets, level, dt);
+    }
     if (!in->enable || v->quiet >= VOX_RUN_GAP)
         v->running = 0;
 
@@ -165,7 +174,7 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, uint32_t packets, 
             v->locked = VOX_OPEN;
         return VOX_NONE;
     }
-    if (vox_heard(v) && in->usb_source && !in->pending) {
+    if (vox_heard(v) && in->usb_source && !in->pending && !in->wait) {
         v->keyed = 1;
         if (!v->running)
             v->since = in->ms;

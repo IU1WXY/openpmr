@@ -63,6 +63,8 @@ extern uint8_t pmr171_hvol;  /* the AF panel's HVOL: the handset's level, codec 
 /* The TX backstop and the link's take-back: both CAT drivers' PTT flags clear, so
  * HandlePttOnOff's release runs and no CAT key-up outlives them. The program's next
  * PTT on keys again only through the TX check. */
+int Pmr171Cat_RxEmpty(void);       /* page-roll: 1: nothing from USB or Bluetooth waits for the main loop */
+uint32_t Pmr171Cat_QuietMs(void);  /* page-roll: since a program last sent CAT */
 void CatDriver_DropPtt(void);
 /* cat-modes: the mode rule CAT 0x0A and the link's STATE_SET share (cat_dispatch.h's cat_rsel) */
 struct cat_rsel;

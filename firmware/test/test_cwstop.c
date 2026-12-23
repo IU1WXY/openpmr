@@ -145,6 +145,8 @@ static int h_tx_by;
 #define PSK_MOD_ACTIVE 1
 #define PSK_MOD_POSTAMBLE 2
 static volatile bool line_tx;
+#define Pmr171PttPin_Look() ((void)0)
+#define RadioManagement_TxStale() false
 #include KY_HANDLER
 static uint32_t h10;
 static void pass(void)

@@ -141,6 +141,93 @@ static inline _Bool uitime_cap_done(uitime_cap_t *c, uint32_t now_ms, uitime_try
     return 1;
 }
 
+/* page-roll: a save that doesn't fit the settings page turns it over, which holds the main loop for over a second (an
+ * erase). It waits for a quiet moment: no key, knob or TX and no setting changed for UITIME_ROLL_QUIET_MS, and `moment`
+ * UITIME_MOMENT_QUIET. With none in UITIME_ROLL_TELL_MS the user is told once and it goes on waiting; after
+ * UITIME_ROLL_WAIT_MS, a day, a moment that is only safe does, with the same UITIME_ROLL_QUIET_MS behind it. Never at
+ * UITIME_MOMENT_NEVER (keyed or asked to be, a tune, a sweep, an update, a mode with slots of its own).
+ * UITIME_MOMENT_POLLED: quiet but for a program that polls CAT: UITIME_ROLL_POLLED_MS, an hour, is enough, with no
+ * key-up in the last UITIME_ROLL_KEYED_MS (uitime_roll_moment). */
+#define UITIME_ROLL_QUIET_MS 30000u
+#define UITIME_ROLL_TELL_MS  600000u
+#define UITIME_ROLL_WAIT_MS  86400000u
+#define UITIME_ROLL_POLLED_MS 3600000u
+#define UITIME_ROLL_KEYED_MS 60000u
+enum { UITIME_MOMENT_NEVER = 0, UITIME_MOMENT_SAFE = 1, UITIME_MOMENT_QUIET = 2, UITIME_MOMENT_POLLED = 3 };
+static inline int uitime_roll_moment(int moment, uint32_t since_tx_ms)
+{
+    return moment == UITIME_MOMENT_POLLED && since_tx_ms < UITIME_ROLL_KEYED_MS ? UITIME_MOMENT_SAFE : moment;
+}
+typedef struct { uint32_t since_ms, hash, hash_ms; _Bool waits, told; } uitime_roll_t;
+
+static inline void uitime_roll_want(uitime_roll_t *r, uint32_t now_ms)   /* the save found no room */
+{
+    if (!r->waits) { r->waits = 1; r->since_ms = now_ms; }
+}
+
+/* 1: save now, page turned over if need be; then uitime_roll_done. input_ms: the last key, knob turn or TX. unsaved 0:
+ * the settings are as stored again, nothing to wait for. Called at every look, so it sees each change. */
+static inline _Bool uitime_roll_due(uitime_roll_t *r, uint32_t now_ms, uint32_t hash, _Bool unsaved, uint32_t input_ms, int moment)
+{
+    if (hash != r->hash) { r->hash = hash; r->hash_ms = now_ms; }
+    if (!unsaved) r->waits = 0;
+    if (!r->waits || moment <= UITIME_MOMENT_NEVER) return 0;
+    if ((uint32_t)(now_ms - input_ms) < UITIME_ROLL_QUIET_MS || (uint32_t)(now_ms - r->hash_ms) < UITIME_ROLL_QUIET_MS)
+        return 0;
+    return moment == UITIME_MOMENT_QUIET
+        || (uint32_t)(now_ms - r->since_ms) >= (moment == UITIME_MOMENT_POLLED ? UITIME_ROLL_POLLED_MS : UITIME_ROLL_WAIT_MS);
+}
+
+/* 1 once a full page: it has waited UITIME_ROLL_TELL_MS and the user can be told now */
+static inline _Bool uitime_roll_tell(uitime_roll_t *r, uint32_t now_ms, _Bool can)
+{
+    if (!r->waits || r->told || !can || (uint32_t)(now_ms - r->since_ms) < UITIME_ROLL_TELL_MS) return 0;
+    r->told = 1;
+    return 1;
+}
+
+static inline void uitime_roll_done(uitime_roll_t *r, _Bool ok)   /* the save was tried */
+{
+    r->waits = 0;
+    if (ok) r->told = 0;
+}
+
+/* page-roll (review-366): a flash erase holds the main loop for over a second (`erases`: the store's count). What came in
+ * meanwhile is dropped, and until every link's queue has been seen empty the next requests are still from before its end.
+ * With a link's half command left in a queue, UITIME_STOP_CAP_MS ends it. */
+#define UITIME_STOP_SETTLE_MS 50u
+#define UITIME_STOP_CAP_MS    2000u
+typedef struct { uint32_t erases, at_ms; _Bool on; } uitime_stop_t;
+
+static inline _Bool uitime_stop_new(uitime_stop_t *s, uint32_t erases, uint32_t now_ms, _Bool rx)   /* 1: a stop just ended: drop */
+{
+    if (erases == s->erases) return 0;
+    s->erases = erases;
+    s->at_ms = now_ms;
+    s->on = rx;
+    return rx;
+}
+
+static inline _Bool uitime_stop_on(uitime_stop_t *s, uint32_t now_ms, _Bool empty)   /* 1: a request now may be from before */
+{
+    const uint32_t d = now_ms - s->at_ms;
+    if (s->on && ((empty && d >= UITIME_STOP_SETTLE_MS) || d >= UITIME_STOP_CAP_MS)) s->on = 0;
+    return s->on;
+}
+
+/* a key line's part: held at the stop's end, it counts as up until it has been up for UITIME_LINE_UP_MS (its bounce) */
+#define UITIME_LINE_UP_MS 30u
+typedef struct { uint32_t up_ms; _Bool stale, up; } uitime_line_t;
+
+static inline _Bool uitime_line_stale(uitime_line_t *l, _Bool held, uint32_t now_ms)   /* the main loop's look, each pass */
+{
+    if (!l->stale) return 0;
+    if (held) l->up = 0;
+    else if (!l->up) { l->up = 1; l->up_ms = now_ms; }
+    else if ((uint32_t)(now_ms - l->up_ms) >= UITIME_LINE_UP_MS) l->stale = 0;
+    return l->stale;
+}
+
 /* parity-fix-2: the knob's speed for UHSDR's dynamic tune, from the SysTick ms instead of the
  * audio interrupt it assumed ran at 4000/s (ours runs at 1500/s). 5000 per count per ms: a
  * count every delta_ms ms at 2 counts a detent, so the thresholds 80, 160 and 300 fall at 8, 16

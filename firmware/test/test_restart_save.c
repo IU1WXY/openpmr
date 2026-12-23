@@ -89,6 +89,7 @@ static int ended;                        /* 1 the tune ended, 2 then the channel
 static void Pmr171Tuner_PowerOff(void) { if (ended == 0 && saves == 0) ended = 1; }
 static void Pmr171ChanUi_PowerOff(void) { if (ended == 1 && saves == 0) ended = 2; }
 #define PMR171_CAT
+static void UiDriver_TellNotSaved(void) { }      /* 3 s to read it (#366); test_save_result has the real one */
 #include UISAVE
 #undef PMR171_CAT
 

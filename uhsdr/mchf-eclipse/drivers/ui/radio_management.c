@@ -92,6 +92,10 @@ extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pmr171_ft8_glue.h"
 #include "pmr171_aprs_glue.h"
 #include "pmr171_keyer_glue.h"
+#include "pmr171_keys_glue.h"
+#include "pmr171_pttpin_glue.h"
+#include "uhsdr_flash.h"
+#include "uitime.h"
 #endif
 #endif
 
@@ -2432,6 +2436,11 @@ void RadioManagement_Request_TxOn()
 {
 #ifdef PMR171_BOARD
     tx_by = TXSW_BY_OTHER; // any other key-up: a link, an app
+    if (RadioManagement_TxStale())
+    {
+        Pmr171TxRefuse_Note(TXR_BUSY); // page-roll: asked while the main loop stood still for an erase
+        return;
+    }
 #endif
 #ifdef PMR171_RX_ONLY
     if (__get_IPSR() == 0) // apps-review finding 2: MUSIC's route close writes the expander, never from an interrupt
@@ -2494,6 +2503,44 @@ void RadioManagement_Request_TxOffCmd()
 }
 #endif
 
+#ifdef PMR171_BOARD
+/* page-roll (review-366 H1, M1): a flash erase, from whatever save, held the main loop for over a second. Every key-up
+ * asked, latched or queued meanwhile is dropped, held keys too, and a link's until its queue has been seen empty: TX
+ * starts only on a press made after it. Looked at wherever a request is taken; the main loop only does the drop. */
+bool RadioManagement_TxStale()
+{
+    static uitime_stop_t stop;
+    if (__get_IPSR() != 0)
+    {
+        return false;   // a key line's own interrupt: Pmr171PttPin_Held leaves the held lines out
+    }
+    const uint32_t now = HAL_GetTick();
+    if (uitime_stop_new(&stop, Pmr171Flash_Erases(), now, ts.txrx_mode == TRX_MODE_RX))
+    {
+        __disable_irq();   // the lines and the keyer ask from interrupts
+        ts.ptt_req = false;
+        Pmr171PttPin_Drop();
+        CwGen_DropKeys();
+        __enable_irq();
+        CatDriver_DropPtt();
+        Pmr171Keys_Drop();
+    }
+    return uitime_stop_on(&stop, now, Pmr171Cat_RxEmpty() != 0);
+}
+
+/* fix-366-3: a sender's look, each tick, before it reads ts.ptt_req (FT8, JS8, APRS, the voice keyer): 1: an erase dropped
+ * what it asked, or no request is taken yet. It waits and asks again: no refusal. *seen is the sender's own count, so a
+ * stop that was over before its tick came round is seen as well. */
+bool RadioManagement_TxWait(uint32_t *seen)
+{
+    const bool on = RadioManagement_TxStale();
+    const uint32_t n = Pmr171Flash_Erases();
+    const bool stopped = n != *seen;
+    *seen = n;
+    return on || stopped;
+}
+#endif
+
 const int32_t ptt_debounce_time = 3; // n*10ms, delay for debouncing manually started TX (using the PTT button / input line)
 
 #define PTT_BREAK_IDLE (-1)
@@ -2506,6 +2553,13 @@ void RadioManagement_HandlePttOnOff()
     const int64_t ptt_clock = ts.sysclock;
 #endif
 
+#ifdef PMR171_BOARD
+    Pmr171PttPin_Look();
+    if (RadioManagement_TxStale())
+    {
+        return; // page-roll: a fresh press waits the few ms out
+    }
+#endif
     // not when tuning, in this case we are TXing already anyway until tune is being stopped
     if(ts.tune == false)
     {

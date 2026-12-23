@@ -28,6 +28,7 @@ enum js8r_err  { JS8R_OK = 0, JS8R_E_CALL = 1, JS8R_E_VALUE = 2 };
 struct js8_run {
     struct js8_air air[JS8R_FRAMES];
     uint8_t sub, run, stop, how, n, i, unkey, off_wait;
+    uint8_t held;              /* a flash erase dropped the request, or came before this frame's */
     uint8_t unkeyed;           /* the last tick returned JS8R_UNKEY: its pending is stale */
     uint8_t autoreply;         /* started by an automatic reply, not the link */
     uint16_t hz;
@@ -44,6 +45,7 @@ struct js8_run_in {
     uint8_t  audio_done;  /* the frame's samples are all out */
     uint8_t  other;       /* a key, PTT, CAT TX, the link's PTT, VOX or tune: anyone but this */
     uint8_t  link_up;     /* the link that started it still holds control (an automatic reply: 1) */
+    uint8_t  wait;        /* no key-up is taken for now, and one asked was dropped: a flash erase, not a refusal */
     uint8_t  other_tx;    /* another source holds TX: not a plain panel key */
 };
 

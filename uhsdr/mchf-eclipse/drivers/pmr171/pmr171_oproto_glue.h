@@ -43,6 +43,7 @@ void Pmr171Oproto_TxRefused(uint8_t txcheck);
  * PTT_STATE off, reason 1 (the TX check), with txcheck. */
 void Pmr171Oproto_TxRefusedAll(uint8_t txcheck, int listeners);
 /* Bluetooth (pmr171_bt_glue.c, main loop): a byte of ours from USART1, 1 while a frame is open. */
+int  Pmr171Oproto_RxEmpty(void);  /* page-roll: 1: nothing from either link waits */
 int  Pmr171Oproto_BtHold(void);   /* our Bluetooth link is at its pass cap: leave the bytes in the ring */
 int  Pmr171Oproto_BtFeed(uint8_t b);
 /* KISS on USART1 from btmod: 1 in a frame, 0 it ended, -1 not KISS's */
@@ -55,6 +56,7 @@ void Pmr171Oproto_BtClosed(void);
 int  Pmr171Oproto_Key(uint32_t button);
 int  Pmr171Oproto_LinkState(int port, const char **client);   /* 1 a session, 2 in control, 4 asking (port 0 USB, 1 Bluetooth) */
 int  Pmr171Oproto_PushTuner(void);       /* TUNER_STATE to every session: -1 none, 0 not taken, 1 taken */
+uint32_t Pmr171Oproto_WorkedMs(void);   /* page-roll: since an app last wrote, read channels or a backup, or keyed */
 int  Pmr171Oproto_Asking(void);      /* a port's or the mic's prompt is up: RIGHT and LEFT go to it first */
 int  Pmr171Oproto_PanelKey(int allow);   /* a short RIGHT or LEFT from our key glue: 1 when the link code used it */
 /* FT8_LIST pushes (pmr171_ft8_glue.c): -1 when no port wants them, else whether one took it. */

@@ -10,6 +10,7 @@ void     Pmr171Keys_Init(void);
 int      Pmr171Keys_MenuHeldAtStart(void);   /* MENU held at power-on (rx-waterfall-2) */
 /* One scan, debounced: UHSDR button bits (1 << BUTTON_*_PRESSED); raw gets the
  * debounced stock key codes. */
+void Pmr171Keys_Drop(void);   /* page-roll: after a stop: what is down or was let go does nothing */
 uint32_t Pmr171Keys_Scan(uint32_t *raw);
 uint32_t Pmr171Keys_Physical(void);   /* the last scan's panel keys, without the link's */
 int Pmr171Keys_FromPanel(uint8_t code); /* the key's latest press was the panel's (marked as it began) */

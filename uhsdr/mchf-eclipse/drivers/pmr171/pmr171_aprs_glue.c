@@ -286,6 +286,23 @@ static void end(uint8_t why_stop)
 static unsigned pre_of(uint8_t w)  { return w == W_KISS ? acc_pre : APRS_PRE; }
 static unsigned tail_of(uint8_t w) { return w == W_KISS ? acc_tail : APRS_TAIL; }
 
+/* fix-366-3: a flash erase dropped the request, or none is taken yet: asked again after it, no refusal */
+static bool ask_again;
+static void ask(uint32_t now)
+{
+    ask_again = RadioManagement_TxStale();
+    t0 = now;
+    const bool may = !RadioManagement_IsTxDisabled();
+    if (why == W_BEACON) {                      /* a beacon's counts start at its own key-up (q118-own-trip), one asked again too */
+        bcn_trip_at = pmr171_txpr_trip_count;
+        bcn_txr_at = pmr171_txr_count;
+        bcn_asked = may;
+        if (may) bcn_mark(BO_RESTART);          /* before the request: a reset from here is one during the beacon */
+    }
+    if (may)                                    /* as CAT TX; otherwise no TX shows and it ends, refused */
+        RadioManagement_Request_TxOn();         /* the TX check again in RadioManagement_SwitchTxRx */
+}
+
 static int start(uint8_t w, int port, uint32_t now)
 {
     uint8_t err = 0;
@@ -307,19 +324,11 @@ static int start(uint8_t w, int port, uint32_t now)
     st = A_KEY;
     why = w;
     link_port = port;
-    t0 = now;
-    if (w == W_BEACON) {                        /* a beacon's counts start at its own key-up (q118-own-trip) */
-        bcn_trip_at = pmr171_txpr_trip_count;
-        bcn_txr_at = pmr171_txr_count;
-        bcn_asked = !RadioManagement_IsTxDisabled();
-        if (bcn_asked) bcn_mark(BO_RESTART);    /* before the request: a reset from here is one during the beacon */
-    }
-    if (!RadioManagement_IsTxDisabled())        /* as CAT TX; otherwise no TX shows and it ends, refused */
-        RadioManagement_Request_TxOn();         /* the TX check again in RadioManagement_SwitchTxRx */
+    ask(now);
     return 0;
 }
 
-static void run(uint32_t now)
+static void run(uint32_t now, bool wait)
 {
     if (Pmr171PttStop_Taken()) {                /* the operator's PTT: this packet, and KISS's next one waiting */
         if (why == W_KISS) kq_n = 0;
@@ -347,7 +356,11 @@ static void run(uint32_t now)
             f_on = env_freq();                  /* taken once TX is on: the key-up may set the dial back */
             __DSB();
             aud = 2;
-        } else if (!ts.ptt_req || now - t0 >= APRS_KEY_MS)
+        } else if (wait)
+            ask_again = true;
+        else if (ask_again)
+            ask(now);
+        else if (!ts.ptt_req || now - t0 >= APRS_KEY_MS)
             end(APRS_S_REFUSED);                /* the request gone and no TX: not asked again */
         return;
     }
@@ -388,8 +401,10 @@ static bool kiss_turn(uint32_t now)
 
 void Pmr171Aprs_Tick(void)
 {
+    static uint32_t erases;
     const uint32_t now = HAL_GetTick();
     if (!bcn_booted) bcn_boot();
+    const bool wait = RadioManagement_TxWait(&erases);   /* first: it drops a request from before an erase's end */
     if (bcn_min != pmr171_aprs_int) {
         const bool was_on = bcn_min != 0u && bcn_min != 0xFFu && !bcn_off;
         bcn_min = pmr171_aprs_int;
@@ -398,7 +413,7 @@ void Pmr171Aprs_Tick(void)
         if (bcn_any && B.interval_ms != 0u && (int32_t)(B.next_ms - (bcn_last + B.interval_ms)) < 0)
             B.next_ms = bcn_last + B.interval_ms;   /* changing it never beacons faster than the interval */
     }
-    if (st != A_IDLE) { run(now); return; }
+    if (st != A_IDLE) { run(now, wait); return; }
     if (aud && ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req) aud = 0;
     if (!aud) bcn_settle();
     if (kq_n && kiss_turn(now)) return;
@@ -437,6 +452,7 @@ int Pmr171Aprs_SendFrame(int port, uint8_t seq, const uint8_t *f, uint16_t n)
     if (n < OPROTO_PACKET_MIN || n > sizeof frame || !ax25_decode(f, n, &d)) return OPE_BAD_VALUE;
     if (ts.dmod_mode != DEMOD_FM || !env_fm_path()) return OPE_TX_REFUSED;
     if (st != A_IDLE || aud || env_other() || ts.txrx_mode != TRX_MODE_RX || ts.ptt_req) return OPE_BUSY;
+    if (RadioManagement_TxStale()) return OPE_TX_REFUSED;   /* asked while an erase held the main loop: said at once, never sent late */
     memcpy(frame, f, n);
     flen = n;
     link_seq = seq;

@@ -30,7 +30,17 @@ static int peak __attribute__((unused));   /* the TX audio's peak while TX is on
 volatile uint32_t pmr171_txpr_trip_count, pmr171_txr_count;   /* trip-beacons: the protection's trips and the refusals noted */
 volatile uint8_t pmr171_txpr_trip_last, pmr171_txr_last;
 uint32_t HAL_GetTick(void) { return now_ms; }
-bool RadioManagement_IsTxDisabled(void) { return ts.tx_disable != 0; }
+/* fix-366-3: a flash erase held the main loop for ms: the requests asked before its end are dropped, and for `settle` ms
+ * more none is taken (radio_management.c's TxStale and TxWait; test_stopkeys has their own text) */
+static uint32_t erases, settle_t0, settle;
+bool RadioManagement_TxStale(void) { return now_ms - settle_t0 < settle; }
+bool RadioManagement_TxWait(uint32_t *seen) { const int s = erases != *seen; *seen = erases; return RadioManagement_TxStale() || s; }
+__attribute__((unused)) static void stop_for(uint32_t ms, uint32_t more)
+{
+    now_ms += ms; erases++; settle_t0 = now_ms; settle = more;
+    if (ts.txrx_mode != TRX_MODE_TX) ts.ptt_req = 0;
+}
+bool RadioManagement_IsTxDisabled(void) { return RadioManagement_TxStale() || ts.tx_disable != 0; }
 void RadioManagement_Request_TxOn(void) { requests++; ts.ptt_req = true; }
 void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; if (ky_on) ts.tx_stop_req = true; else ts.txrx_mode = TRX_MODE_RX; }
 bool CatDriver_CatPttActive(void) { return false; }
@@ -300,6 +310,69 @@ static void test_ft8(void)
     pass(31000);
     CHECK(requests == r0, "FT8: nothing after the watchdog");
     pmr171_ft8_wd = FT8_WD_DEFAULT;
+}
+
+/* fix-366-3: a send due as a flash erase holds the main loop is never ended as refused: it keys in its slot when that
+ * still allows it, else in its next one. asked: the stop falls between its request and the PTT handler. */
+static const struct { int ms, more; bool late; } SW[] = { { 700, 50, false }, { 700, 0, false }, { 100, 900, false }, { 2500, 50, true }, { 100, 2000, true } };
+static void to(uint32_t t) { while ((int32_t)(t - now_ms) > 0) pass(10); }
+static void test_ft8_stop(void)
+{
+    pmr171_ft8_mode = 1;
+    pmr171_ft8_wd = FT8_WD_MAX;
+    pass(50);
+    CHECK(ft8_cq() == 0 && until_keyed(31000), "FT8 stop: a CQ keyed");
+    uint32_t slot = now_ms;                 /* a few passes into its slot; the next of its own is 30 s on */
+    for (int asked = 0; asked < 2; asked++) for (unsigned i = 0; i < sizeof SW / sizeof *SW; i++) {
+        slot += 30000u;
+        to(slot - 200u);
+        CHECK(ts.txrx_mode == TRX_MODE_RX && ft8_run() != FXR_IDLE, "FT8 stop %d %u: waits for its slot", asked, i);
+        const int r0 = requests;
+        if (asked) while (requests == r0 && (int32_t)(now_ms - slot) < 500) pass(10);
+        CHECK(requests == r0 + asked && ts.txrx_mode == TRX_MODE_RX, "FT8 stop %d %u: asked %d", asked, i, requests - r0);
+        stop_for((uint32_t)SW[i].ms, (uint32_t)SW[i].more);
+        pass(1500);
+        CHECK(ft8_run() != FXR_IDLE, "FT8 stop %d %u: not ended, stop %d", asked, i, ft8_stop());
+        CHECK((ts.txrx_mode == TRX_MODE_TX) == !SW[i].late, "FT8 stop %d %u: keyed %d", asked, i, ts.txrx_mode);
+        if (SW[i].late) { slot += 30000u; to(slot + 300u); CHECK(ts.txrx_mode == TRX_MODE_TX, "FT8 stop %d %u: its next slot", asked, i); }
+        CHECK(requests == r0 + asked + 1, "FT8 stop %d %u: asked once more, %d", asked, i, requests - r0);
+        peak = 0; pass(1500);
+        CHECK(peak > 1000, "FT8 stop %d %u: its tones go out", asked, i);
+    }
+    ts.tx_disable = 1;                      /* a real refusal after a stop is still one */
+    slot += 30000u; to(slot - 200u); stop_for(100, 50);
+    pass(1500);
+    CHECK(ft8_run() == FXR_IDLE && ft8_stop() == FXR_S_REFUSED, "FT8 stop: TX disabled still refuses, stop %d", ft8_stop());
+    ts.tx_disable = 0;
+    pmr171_ft8_wd = FT8_WD_DEFAULT;
+    pass(100);
+}
+static void test_js8_stop(void)
+{
+    pmr171_ft8_mode = 3;
+    ts.dmod_mode = DEMOD_USB;
+    pass(50);
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == 0 && until_keyed(16000), "JS8 stop: keyed");
+    uint32_t slot = now_ms;
+    CHECK(js8_send(0, OPROTO_JS8_STOP, 0, "") == 0, "JS8 stop: ended");
+    for (int frame = 0; frame < 2; frame++) for (int asked = 0; asked < 2; asked++) for (unsigned i = 0; i < sizeof SW / sizeof *SW; i++) {
+        while ((int32_t)(slot - now_ms) < 3000) slot += 15000u;
+        to(slot - 2500u);                   /* past the late limit of the slot before */
+        CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG") == 0 && RUN.n > 2, "JS8 stop: a long text");
+        if (frame) { to(slot + 1000u); slot += 15000u; }          /* its second frame */
+        to(slot - 200u);
+        CHECK(ts.txrx_mode == TRX_MODE_RX && RUN.i == frame, "JS8 stop %d %d %u: waits, frame %d", frame, asked, i, RUN.i);
+        const int r0 = requests;
+        if (asked) while (requests == r0 && (int32_t)(now_ms - slot) < 500) pass(10);
+        stop_for((uint32_t)SW[i].ms, (uint32_t)SW[i].more);
+        pass(1500);
+        CHECK(RUN.run != JS8R_IDLE, "JS8 stop %d %d %u: not ended, stop %d", frame, asked, i, RUN.stop);
+        CHECK((ts.txrx_mode == TRX_MODE_TX) == !SW[i].late, "JS8 stop %d %d %u: keyed %d", frame, asked, i, ts.txrx_mode);
+        if (SW[i].late) { slot += 15000u; to(slot + 300u); CHECK(ts.txrx_mode == TRX_MODE_TX, "JS8 stop %d %d %u: its next slot", frame, asked, i); }
+        CHECK(requests == r0 + asked + 1 && RUN.i == (SW[i].late ? 0 : frame), "JS8 stop %d %d %u: asked %d, frame %d", frame, asked, i, requests - r0, RUN.i);
+        CHECK(js8_send(0, OPROTO_JS8_STOP, 0, "") == 0, "JS8 stop: ended");
+        pass(20);
+    }
 }
 
 /* the panel's CQ (port -1): keys up through the same path, stops after 5 calls, a key stops it */
@@ -776,6 +849,8 @@ int main(void)
     test_js8_replace();
     test_js8_accents_sent();
     test_js8_accents_heard();
+    test_ft8_stop();
+    test_js8_stop();
     test_crypt();
     test_lsb();
     pmr171_ft8_mode = 1; pmr171_ft8_wd = 10; ts.dmod_mode = DEMOD_USB; pass(50);

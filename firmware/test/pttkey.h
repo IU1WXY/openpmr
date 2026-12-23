@@ -144,7 +144,10 @@ static volatile bool line_tx;                              /* as RadioManagement
 #define PSK_MOD_ACTIVE KY_PSK_ON
 #define PSK_MOD_POSTAMBLE KY_PSK_POST
 #define RadioManagement_HandlePttOnOff ky_handler
+#define Pmr171PttPin_Look() ((void)0)                       /* page-roll's stop for an erase: test_stopkeys, test_pttstop_glue */
+#define RadioManagement_TxStale() false
 #include KY_HANDLER
+#undef RadioManagement_TxStale
 
 /* the wired PTT's falling edge, as pmr171_pttpin_glue.c takes it */
 static void ky_edge(void)

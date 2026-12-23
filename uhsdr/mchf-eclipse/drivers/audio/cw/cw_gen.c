@@ -1483,6 +1483,18 @@ void CwGen_AbortSending(void)
     __set_PRIMASK(primask);
 }
 
+/* page-roll (review-366 M1): the keyer as after a break: no element latched or under way, no break running. From
+ * RadioManagement_TxStale, in receive, with interrupts off. */
+void CwGen_DropKeys(void)
+{
+    CwGen_AbortSending();
+    ps.port_state  = 0;
+    ps.cw_state    = CW_IDLE;
+    ps.key_timer   = 0;
+    ps.break_timer = 0;
+    ps.cw_char     = 0;
+}
+
 bool CwGen_SenderBusy(void)
 {
     return ps.sending_char != 0 || DigiModes_TxBufferHasDataFor(CW) != 0;

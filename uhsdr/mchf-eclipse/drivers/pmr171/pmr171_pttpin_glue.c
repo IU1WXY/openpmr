@@ -15,6 +15,7 @@
 #include "pmr171_full_pins.h"
 #include "pmr171_pttpin_glue.h"
 #include "pmr171_pttstop_glue.h"
+#include "uitime.h"
 
 static const pttpin_row_t *row;     /* NULL: no row, nothing set up, nothing read */
 
@@ -70,6 +71,29 @@ __attribute__((noinline)) void Pmr171PttPin_Init(void)   /* the pin check looks 
  * pttpin_panel_init leaves it: not yet seen released, so a key held at power-on keys nothing */
 static pttpin_panel_t panel;
 
+/* page-roll: lines held when the main loop's stop for an erase ended: up until they have been up (uitime_line_stale) */
+static uitime_line_t was[PTTPIN_LINE_DIT + 1];
+static volatile uint8_t stale;
+static _Bool pin_held(pttpin_line_t line);
+
+void Pmr171PttPin_Drop(void)      /* interrupts off */
+{
+    for (unsigned l = PTTPIN_LINE_PTT; l <= PTTPIN_LINE_DIT; l++) {
+        was[l] = (uitime_line_t){ .stale = pin_held((pttpin_line_t)l) };
+        stale = (uint8_t)((stale & ~(1u << l)) | (unsigned)was[l].stale << l);
+    }
+    pttpin_panel_init(&panel);               /* the panel's PTT key too: let go and pressed again, as at power-on */
+}
+
+void Pmr171PttPin_Look(void)      /* the main loop, each pass; nothing else writes them after the drop */
+{
+    for (unsigned l = PTTPIN_LINE_PTT; stale != 0u && l <= PTTPIN_LINE_DIT; l++)
+        if (!uitime_line_stale(&was[l], pin_held((pttpin_line_t)l), HAL_GetTick()))
+            stale = (uint8_t)(stale & ~(1u << l));
+}
+
+static _Bool line_stale(pttpin_line_t line) { return line <= PTTPIN_LINE_DIT && (stale & (1u << line)) != 0u; }
+
 static _Bool pin_held(pttpin_line_t line)
 {
     if (row == NULL || line > PTTPIN_LINE_DIT || !(up & (1u << line)))
@@ -82,24 +106,25 @@ static _Bool pin_held(pttpin_line_t line)
     return port != NULL && p.pin < 16u && (port->IDR & (1u << p.pin)) == 0u;   /* active low */
 }
 
-_Bool Pmr171PttPin_Raw(pttpin_line_t line)
+/* the panel's PTT key is the mic PTT's: "PTT held" for the release poll and every reader */
+static _Bool panel_held(pttpin_line_t line)
 {
-    if (pin_held(line))
-        return true;
-    /* the panel's PTT key is the mic PTT's: "PTT held" for the release poll and every reader */
     return line == PTTPIN_LINE_PTT && row != NULL && pttpin_panel_held(&panel, HAL_GetTick());
 }
 
-/* a PTT press that stopped a send, the mic's or the panel key's, reads as up until it's let go: nothing keys on it */
+_Bool Pmr171PttPin_Raw(pttpin_line_t line) { return pin_held(line) || panel_held(line); }
+
+/* a PTT press that stopped a send, the mic's or the panel key's, reads as up until it's let go: nothing keys on it.
+ * The same for a line held since a flash erase's stop */
 _Bool Pmr171PttPin_Held(pttpin_line_t line)
 {
-    return Pmr171PttPin_Raw(line) && !(line == PTTPIN_LINE_PTT && Pmr171PttStop_Taken());
+    return ((pin_held(line) && !line_stale(line)) || panel_held(line)) && !(line == PTTPIN_LINE_PTT && Pmr171PttStop_Taken());
 }
 
 /* A press's actions, the same for the mic's edge and the panel key's press: the TX request
  * goes to RadioManagement_Request_TxOn*, whose switch runs the TX checks (TX lock, TX range,
- * every protection) before anything keys. */
-static void press(pttpin_line_t line, _Bool held)
+ * every protection) before anything keys. old: held since a flash erase's stop: it still stops a send, and keys nothing. */
+static void press(pttpin_line_t line, _Bool held, _Bool old)
 {
     const pttpin_mode_t m = {
         .cw_type = ts.dmod_mode == DEMOD_CW || is_demod_rtty() || is_demod_psk() || ts.cw_text_entry,
@@ -109,6 +134,8 @@ static void press(pttpin_line_t line, _Bool held)
     const unsigned act = pttpin_edge(line, held, &m);
     if (line == PTTPIN_LINE_PTT && (act & PTTPIN_DO_PRESS) && Pmr171PttStop_Press())
         return;                              /* it stopped a send: no TX request, no CW element */
+    if (old)
+        return;
     if (act & PTTPIN_DO_PRESS)
         Pmr171Ptt_Press();                   /* stops any automatic send first */
     if (act & PTTPIN_DO_TX)
@@ -125,7 +152,7 @@ static void press(pttpin_line_t line, _Bool held)
 void Pmr171PttPin_Exti(uint16_t gpio_pin)
 {
     const pttpin_line_t line = pttpin_line(row, gpio_pin);
-    press(line, pin_held(line));
+    press(line, pin_held(line), line_stale(line));
 }
 
 void Pmr171PttPin_Panel(_Bool down, uint16_t dt_ms)
@@ -139,7 +166,7 @@ void Pmr171PttPin_Panel(_Bool down, uint16_t dt_ms)
      * inside another. By priority, not all interrupts off: the audio goes on while closing FM writes the expander. */
     const uint32_t basepri = __get_BASEPRI();
     __set_BASEPRI(LINE_IRQ_PRIO << (8u - __NVIC_PRIO_BITS));
-    press(PTTPIN_LINE_PTT, true);
+    press(PTTPIN_LINE_PTT, true, false);
     __set_BASEPRI(basepri);
 }
 

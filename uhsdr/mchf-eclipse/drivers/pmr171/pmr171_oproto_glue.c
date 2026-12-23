@@ -1045,6 +1045,22 @@ static void vox_stop(const struct oproto_msg *m)
         Pmr171Vox_TxOffCmd();
 }
 
+/* page-roll: the last message that wasn't only a look at the radio's state */
+static uint32_t worked_ms;
+static bool worked;
+uint32_t Pmr171Oproto_WorkedMs(void) { return worked ? HAL_GetTick() - worked_ms : 0xFFFFFFFFu; }
+static void work_note(uint8_t type)
+{
+    switch (type) {
+    case OP_HELLO: case OP_BYE: case OP_PING: case OP_PONG: case OP_ERROR: case OP_STATE_GET: case OP_SUBSCRIBE:
+    case OP_SET_GET: case OP_SET_DESC: case OP_TEXT_STATE_GET: case OP_TUNER_MEM: case OP_TIME_SET:
+        break;
+    default:
+        worked_ms = HAL_GetTick();
+        worked = true;
+    }
+}
+
 static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
 {
     P = ctx;
@@ -1056,6 +1072,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
     }
     P->work++;
     vox_stop(m);
+    work_note(m->type);
     const uint32_t now = l->now_ms;
     switch (m->type) {
     case OP_HELLO: {
@@ -1670,6 +1687,11 @@ void Pmr171Oproto_KissOut(const uint8_t *f, uint16_t n)
 static bool port_hold(const struct op_port *p)
 {
     return p->held_on || set_port == p || p->work >= MW_PASS_FRAMES;
+}
+/* page-roll: no packet from USB and no held frame waits */
+int Pmr171Oproto_RxEmpty(void)
+{
+    return !inited || (opq.head == opq.tail && !ports[0].held_on && !ports[1].held_on);
 }
 int Pmr171Oproto_BtHold(void) { return inited && port_hold(&ports[1]); }
 

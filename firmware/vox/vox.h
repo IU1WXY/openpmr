@@ -38,6 +38,9 @@
  * - by another path's TX (the mic, the front panel, TUNE, the radio's own sends);
  * - when the PC's sound becomes what is sent, by a change of mode or of TX source;
  * - after VOX_RUN_MS.
+ *
+ * After a flash erase (vox_in.stopped, then wait) VOX only waits: audio from in the stop doesn't
+ * count, a key-up dropped by it doesn't lock, and audio that goes on keys at its end.
  */
 #ifndef VOX_H
 #define VOX_H
@@ -96,6 +99,8 @@ struct vox_in {
     uint8_t off_rx;     /* the same, in receive */
     uint8_t taken;      /* CAT or the app keys now (after that TX-off, when both are set) */
     uint32_t ms;        /* a running ms clock */
+    uint8_t stopped;    /* the main loop stood still for a flash erase since the last tick: its packets are old */
+    uint8_t wait;       /* no key-up is taken for a few ms yet, right after one: not a refusal */
 };
 
 enum vox_act { VOX_NONE = 0, VOX_KEY, VOX_UNKEY };

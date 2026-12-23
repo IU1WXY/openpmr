@@ -1015,6 +1015,23 @@ uhsdr_bool CatDriver_CatPttActive(void)
     return cat_ptt_active || Ft817Cat_CatPttActive();
 }
 
+/* page-roll: 1: nothing that came in on USB or Bluetooth waits for the main loop */
+bool Ft817Cat_RxEmpty(void);
+uint32_t Ft817Cat_PutCount(void);                       /* bytes the FT-817 driver was given */
+int Pmr171Cat_RxEmpty(void)
+{
+    return rx_head == rx_tail && Ft817Cat_RxEmpty() && Pmr171Oproto_RxEmpty() && Pmr171Bt_RxEmpty();
+}
+static uint32_t bt_in;   /* CAT bytes from Bluetooth */
+/* page-roll (review-366 M4): since a program last sent CAT, either kind; the main loop's look, so as often as it is asked */
+uint32_t Pmr171Cat_QuietMs(void)
+{
+    static uint32_t seen, at;
+    const uint32_t n = rx_in + Ft817Cat_PutCount() + bt_in + 1u;   /* 0 only before the first look */
+    if (n != seen) { seen = n; at = HAL_GetTick(); }
+    return HAL_GetTick() - at;
+}
+
 void Ft817Cat_DropPtt(void);
 void CatDriver_DropPtt(void)
 {
@@ -1126,6 +1143,7 @@ static void rs232_poll(void)
 /* USART1 from firmware/btmod's split: an A5 frame on its own parser. */
 int Pmr171Cat_BtFeed(uint8_t b)
 {
+    bt_in++;
     cat_rx(&ctx, CAT_IF_BT, &b, 1);
     return ctx.parser[CAT_IF_BT].len != 0;
 }

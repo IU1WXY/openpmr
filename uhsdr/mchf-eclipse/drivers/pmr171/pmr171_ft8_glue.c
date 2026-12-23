@@ -326,7 +326,10 @@ static void send_tick(uint32_t now, int64_t utc)
                                 || (ts.dmod_mode == DEMOD_LSB) != run_lsb || ts.tx_audio_source != TX_AUDIO_DIG
                                 || RUN.mode != (open_mode == 2u ? FX_FT4 : FX_FT8)))
         fx_run_stop(&RUN, FXR_S_MODE);
+    static uint32_t erases;
+    const bool wait = RadioManagement_TxWait(&erases);   /* first: it drops a request from before an erase's end */
     const struct fx_run_in in = {
+        .wait = wait,
         .utc_ms = utc, .ms = now, .tx_on = ts.txrx_mode == TRX_MODE_TX, .pending = ts.ptt_req, .audio_done = tx_done,
         .other = other_tx(), .link_up = (uint8_t)(run_port < 0 || Pmr171Oproto_InControl(run_port)), .decoding = dec_busy,
         .other_tx = other_holds(),
@@ -473,6 +476,9 @@ static void push_part(void)
     if (r < 0) { list_pending = false; return; }
     if (r > 0) { list_i = k; list_pending = k < n; }
 }
+
+/* page-roll: a mode holds the shared RAM (FT8, FT4, JS8, WSPR, Olivia, SSTV, WEFAX, FreeDV): it is receiving or sending */
+int Pmr171Ft8_ArenaUsed(void) { return a_ok && A.owner != ARENA_FREE; }
 
 void Pmr171Ft8_Tick(void)
 {

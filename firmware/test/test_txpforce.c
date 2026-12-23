@@ -139,6 +139,7 @@ static int Pmr171Music_End(int why) { (void)why; return 0; }
 static unsigned rx_only_refusals, keyups, rx_only_notes, ptt_set;
 static uint8_t noted;
 static void Pmr171TxPolicy_RxOnlyRefuse(void) { rx_only_refusals++; }
+__attribute__((unused)) static int RadioManagement_TxStale(void) { return 0; }   /* page-roll: test_stopkeys */
 static void Pmr171TxRefuse_Note(uint8_t r) { noted = r; if (r == TXR_RX_ONLY) rx_only_notes++; }
 static txpr_reason_t pend;
 static _Bool shown;

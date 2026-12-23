@@ -24,6 +24,7 @@
 struct op_port { struct oproto_link link; uint8_t work; bool held_on; uint8_t held_seq; struct oproto_msg held; };
 static struct op_port port, *P = &port, *set_port;
 #define MW_PASS_FRAMES 4
+static void work_note(uint8_t type) { (void)type; }
 #include OPON_SRC
 #include "settings.h"
 #endif
@@ -48,7 +49,11 @@ int Pmr171Fault_VoxLockAtReset(void) { return m_vox; }
 static uint32_t now;
 #define T(ms) ((int)((ms) / 10u))   /* a wait in loop()'s 10 ms ticks */
 uint32_t HAL_GetTick(void) { return now; }
-bool RadioManagement_IsTxDisabled(void) { return ts.tx_disable != 0; }
+/* page-roll: a flash erase held the main loop, and for `settle` ticks more no request is taken */
+static uint32_t erases, settle;
+uint32_t Pmr171Flash_Erases(void) { return erases; }
+bool RadioManagement_TxStale(void) { return settle != 0; }
+bool RadioManagement_IsTxDisabled(void) { return RadioManagement_TxStale() || ts.tx_disable != 0; }
 static int in_vox, plain;   /* keyup-exp-3: VOX keys through its own entry (the stock's PTT source 2) */
 void RadioManagement_Request_TxOn(void)
 {
@@ -92,8 +97,46 @@ static void loop(int n, uint32_t pk)
         if (ts.ptt_req) { ts.ptt_req = false; tx(); }
         const char *s = Pmr171Vox_Note();
         if (s) { notes++; last_note = s; }
+        if (settle) settle--;
     }
 }
+#ifndef PMR171_RX_ONLY
+/* the packets of an erase's second and a half come first: packets(1500) */
+static void stop(uint32_t ticks) { now += 1500; erases++; settle = ticks; ts.ptt_req = false; }
+/* review-366-2 M1: audio that starts in a stop, or has just asked, is no refusal: VOX keys at its end, never locks */
+static void stops(void)
+{
+    for (uint32_t s = 0; s <= 200; s += s ? 195 : 5) {   /* seen late (over already), 50 ms, the 2 s cap */
+        const int r0 = requests;
+        amp = 0; loop(100, 10);
+        amp = 32000; packets(1500); stop(s);
+        loop((int)s, 10);
+        CHECK(requests == r0 && !Pmr171Vox_Locked() && !Pmr171Vox_Holding(), "a stop, %u ticks: waits", (unsigned)s);
+        loop(8, 10);
+        CHECK(requests == r0 + 1 && ts.txrx_mode == TRX_MODE_TX && Pmr171Vox_Holding(), "a stop, %u ticks: then keys", (unsigned)s);
+        amp = 0; loop(100, 10);
+        CHECK(ts.txrx_mode == TRX_MODE_RX && !Pmr171Vox_Locked(), "and releases");
+        amp = 32000; packets(1500); stop(s);         /* it ended in the stop too: its old packets key nothing */
+        loop((int)s + 100, 0);
+        CHECK(requests == r0 + 1 && !Pmr171Vox_Locked(), "audio over before the stop's end: no key (%u)", (unsigned)s);
+        for (int k = 0; k < 8 && !ts.ptt_req; k++) { packets(10); now += 10; Pmr171Vox_Tick(); }   /* asked, and dropped by the stop */
+        CHECK(requests == r0 + 2 && ts.ptt_req, "asked");
+        packets(1500); stop(s);
+        loop((int)s + 8, 10);
+        CHECK(requests == r0 + 3 && ts.txrx_mode == TRX_MODE_TX && !Pmr171Vox_Locked(), "asked again after it (%u)", (unsigned)s);
+        packets(1500); stop(0);                      /* an erase while keyed: held */
+        loop(5, 10);
+        CHECK(ts.txrx_mode == TRX_MODE_TX && Pmr171Vox_Holding(), "a stop while keyed: held");
+        amp = 0; loop(100, 10);
+    }
+    for (int over = 0; over < 4; over++) {           /* overs that each start in a stop: all four go out */
+        const int r0 = requests;
+        amp = 32000; packets(1500); stop(5); loop(60, 10);
+        CHECK(requests == r0 + 1 && ts.txrx_mode == TRX_MODE_TX, "over %d", over);
+        amp = 0; loop(100, 10);
+    }
+}
+#endif
 
 static void off_on(void)
 {
@@ -582,6 +625,7 @@ int main(void)
     t_app_stop();
     t_lost_off();
     t_cat_idle();
+    stops();
 #endif
     ts.tx_disable = 1;                           /* TX lock: the glue asks nothing */
     off_on(); amp = 32000; loop(300, 10);
