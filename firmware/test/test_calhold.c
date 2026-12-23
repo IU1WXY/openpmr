@@ -145,9 +145,10 @@ int main(void)
     char p[256];
     snprintf(p, sizeof p, "%sui/ui_configuration.c", U);
     char *cfg = slurp(p);
-    static const char *const wr[] = { "Pmr171Cat_CalSaveView(true)", "UiConfiguration_WriteConfigEntryData(",
-                                      "Pmr171Cat_CalSaveView(false)", "return retval;" };
-    CHECK(body_has(cfg, "uint16_t UiConfiguration_WriteConfigEntries()", wr, 4));
+    static const char *const wr[] = { "Pmr171Cat_CalSaveView(true)", "UiConfiguration_WriteOwn(",
+                                      "UiConfiguration_WriteConfigEntryData(",
+                                      "Pmr171Cat_CalSaveView(false)", "return go;" };
+    CHECK(body_has(cfg, "static bool UiConfiguration_WriteConfigEntries(void)", wr, 5));
     static const char *const hs[] = { "Pmr171Cat_CalSaveView(true)", "uitime_hash(h, (const void*)ConfigEntryInfo",
                                       "Pmr171Cat_CalSaveView(false)" };
     CHECK(body_has(cfg, "uint32_t UiConfiguration_SettingsHash(void)", hs, 3));
