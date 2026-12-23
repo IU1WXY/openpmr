@@ -24,6 +24,7 @@
 #include "pmr171_gps_glue.h"
 #include "pmr171_js8_glue.h"
 #include "pmr171_pttstop_glue.h"
+#include "pmr171_keys_glue.h"
 #include "pmr171_crypt_clear.h"
 #ifndef PMR171_RX_ONLY
 #include "js8_run.h"
@@ -397,8 +398,25 @@ const char *Pmr171Js8_PanelSend(uint8_t how, const char *text)
     return e == 0 ? NULL : e == OPE_TX_REFUSED ? "Not with Crypt on" : "JS8 can't send this text";
 }
 
+/* fix-363 M1: a finger on a key ends a send at press-down (Pmr171Ft8_Others), and that key's own event comes at its
+ * hold or its release, with nothing running any more: it was the stop, so it's taken here and does nothing else */
+#define KEY_EVENT_MS 300u                       /* after the release: the event has come by then */
+static bool key_ate, key_own;                   /* a key ended a send; one written on the radio */
+static uint32_t key_ms;
+static void key_ends(uint32_t now, bool was, bool own)
+{
+    const bool down = Pmr171Keys_Physical() != 0u;
+    if (was && RUN.run == JS8R_IDLE && RUN.stop == JS8R_S_OTHER && down) { key_ate = true; key_own = own; }
+    if (down) key_ms = now;
+    else if (key_ate && now - key_ms >= KEY_EVENT_MS) key_ate = false;
+}
+
 int Pmr171Js8_PanelKey(unsigned key, int is_long, int on_screen)
 {
+    if (key_ate && key != UK_TURN && (key_own || (on_screen && key == UK_MENU))) {
+        if (!is_long) key_ate = false;          /* a hold's event: its release may bring another */
+        return key != UK_PWR;
+    }
     if (RUN.run == JS8R_IDLE) return false;
     const bool own = panel && !RUN.autoreply;
     const bool pick = on_screen && !is_long && (key == UK_TURN || key == UK_UD || key == UK_LR);
@@ -479,6 +497,7 @@ bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char 
 void Pmr171Js8_SendTick(uint32_t now, int64_t off)
 {
     if (RUN.run != JS8R_IDLE && (!usb_dig() || RUN.sub != sub || (ts.dmod_mode == DEMOD_LSB) != run_lsb)) js8_run_stop(&RUN, JS8R_S_MODE);
+    const bool was = RUN.run != JS8R_IDLE, own = panel && !RUN.autoreply;
     const uint8_t o = Pmr171Ft8_Others();
     const struct js8_run_in in = {
         .utc_ms = (int64_t)now + off + drift, .ms = now, .tx_on = ts.txrx_mode == TRX_MODE_TX, .pending = ts.ptt_req,
@@ -517,6 +536,7 @@ void Pmr171Js8_SendTick(uint32_t now, int64_t off)
         break;
     }
     if (js8_run_audio_free(&RUN, &in)) tx_audio = 0;
+    key_ends(now, was, own);
     /* JS8_TX to the links when it changes (the watchdog by the minute, the automatic reply bits too) */
     const uint16_t wd_min = (uint16_t)((js8_run_wd_left(&RUN, now) + 59u) / 60u);
     if (pushed_tx.run != RUN.run || pushed_tx.i != RUN.i || pushed_tx.n != RUN.n || pushed_tx.stop != RUN.stop

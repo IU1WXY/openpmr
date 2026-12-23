@@ -611,14 +611,41 @@ static void test_panel_js8(void)
         pass(1000);
         r0 = requests;
         CHECK(said(Pmr171Js8_PanelSend(JS8R_CQ, ""), "Not while"), "nothing new while keyed");
-        if (ptt) keys = 1; else CHECK(Pmr171Js8_PanelKey(UK_MENU, false, true), "MENU is the stop");
+        if (ptt) mic = 1; else CHECK(Pmr171Js8_PanelKey(UK_MENU, false, true), "MENU is the stop");
         pass(10);
         CHECK(ts.txrx_mode == TRX_MODE_RX && RUN.run == JS8R_IDLE, "off in one pass");
-        keys = 0;
+        mic = 0;
         CHECK(!strcmp(panel_end(), ptt ? "Stopped by PTT or a key" : "Stopped"), "why");
         pass(46000);
         CHECK(requests == r0, "its other frames never go");
     }
+    /* fix-363 M1: a real finger: the key goes down, its event comes at the release, and only stops; on the air and waiting */
+    for (int st = 0; st < 2; st++) {
+        static const unsigned key[] = { UK_MENU, UK_ENC, UK_LR, UK_UD };
+        for (unsigned i = 0; i < sizeof key / sizeof key[0]; i++) {
+            (void)panel_end();
+            CHECK(Pmr171Js8_PanelSend(JS8R_TEXT, "Q2DEF GOOD MORNING FROM THE RADIO ALONE") == NULL && (st || until_keyed(31000)), "sent");
+            pass(st ? 20 : 1000);
+            keys = 1;
+            pass(150);
+            CHECK(ts.txrx_mode == TRX_MODE_RX && RUN.run == JS8R_IDLE && !strcmp(panel_end(), "Stopped by PTT or a key"), "ended at press-down");
+            keys = 0;
+            pass(20);
+            CHECK(Pmr171Js8_PanelKey(key[i], false, true), "key %u, state %d: its release's event is the stop's, nothing else", key[i], st);
+            CHECK(!Pmr171Js8_PanelKey(key[i], false, true), "the next press is its own");
+            pass(400);
+        }
+    }
+    /* held: the hold's event is taken too, and the release's */
+    CHECK(Pmr171Js8_PanelSend(JS8R_TEXT, "Q2DEF GOOD MORNING FROM THE RADIO ALONE") == NULL && until_keyed(31000), "sent");
+    keys = 1; pass(800);
+    CHECK(Pmr171Js8_PanelKey(UK_MENU, true, true), "the hold's event");
+    keys = 0; pass(20);
+    CHECK(Pmr171Js8_PanelKey(UK_MENU, false, true), "the release's");
+    keys = 1; pass(100); keys = 0; pass(20);
+    CHECK(!Pmr171Js8_PanelKey(UK_MENU, false, true), "a key with nothing sent does its job");
+    (void)panel_end();
+    pass(46000);
     /* what refuses it, before the slot: the reason, and no key-up asked */
     r0 = requests;
 #define NOT(want) do { const char *w_ = Pmr171Js8_PanelSend(JS8R_CQ, ""); CHECK(w_ && strstr(w_, want), "%s: %s", want, w_ ? w_ : "taken"); pass(16000); CHECK(requests == r0 && !strcmp(panel_end(), "-"), "%s: nothing keyed", want); } while (0)
