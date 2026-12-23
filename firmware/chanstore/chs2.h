@@ -26,6 +26,9 @@
  *   chan+ext 5 words: A5 05 ch u16, the record, the 16 ext bytes
  *   chan+ext 4 words: A5 06 ch u16, the record, an inline ext's bytes 2-5 (when the
  *                     record leaves room, as layout 3's chan+ext entry)
+ *   gap      1 word:  A5 07 n u16: the n words before it are a cut or failed write's, not a flash fault
+ *   gen      1 word:  A5 08 00 00, the copy's generation u32 (store-next-5), written right after the header, so
+ *                     the log's first word: it says which of two copies is newer when a header no longer checks
  * A chan+ext entry holds a channel and its ext under one CRC: a cut keeps both or neither.
  * The last good entry wins. When the log is full the live state is copied into
  * the other sector as a new base, header last, and the old sector waits for
@@ -149,7 +152,7 @@ int  chs2_key_put(struct chs2 *s, uint8_t slot, const uint8_t *rec, bool may_era
 
 bool     chs2_service(struct chs2 *s, bool may_erase);
 unsigned chs2_erase_stuck(const struct chs2 *s);
-uint32_t chs2_live_words(const struct chs2 *s);   /* a copy's words now, header included */
+uint32_t chs2_live_words(const struct chs2 *s);   /* a copy's words now, its header and generation word included */
 uint32_t chs2_free_words(const struct chs2 *s);   /* log words left in the active sector */
 uint32_t chs2_log_room(const struct chs2 *s);     /* store-next: the same, less the word that marks a cut's gap */
 /* store-next (page-roll): at a start, before the main loop, a log with under CHS2_START_FREE free words is copied

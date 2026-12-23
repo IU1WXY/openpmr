@@ -205,7 +205,7 @@ static void t_migrate(void)
     CHECK(!chs2_needs_migration(&st) && st.active == 1 - v1);
     CHECK(memcmp(fl[v1], snap[v1], SEC) == 0);       /* the v1 store kept whole until the erase */
     CHECK(matches(&st, &A));
-    CHECK(chs2_live_words(&st) == 3737u && chs2_free_words(&st) == 4096u - 3737u);   /* store-v3: +4 words, the inline map (these exts are not inline) */
+    CHECK(chs2_live_words(&st) == 3738u && chs2_free_words(&st) == 4096u - 3738u);   /* store-v3: +4 words, the inline map (these exts are not inline); store-next-5: +1, the generation word */
     boot();
     CHECK(matches(&st, &A) && st.v1 < 0 && !st.dirty[v1]);   /* kept for a downgrade (store-v2-fix 3) */
     /* a v1 build now: the store is another layout, read only; channels as at the migration */
@@ -633,7 +633,7 @@ static void t_layouts(void)
         printf("layout %u migration cuts: %ld steps, %ld kept the old stores, %ld the new, %ld bad\n",
                lay, n_old + n_new, n_old, n_new, n_bad);
         CHECK(n_bad == 0 && n_old > 3000 && n_new >= 1);
-        CHECK(chs2_live_words(&st) == (lay == 3 ? 3837u : 3737u));   /* 1000 inline exts: 4 bytes each */
+        CHECK(chs2_live_words(&st) == (lay == 3 ? 3838u : 3738u));   /* 1000 inline exts: 4 bytes each */
         CHECK(chs2_in_use(&st));    /* store-v3-2: HELLO_ACK's bit 30 after it */
     }
 }
@@ -764,7 +764,7 @@ static void t_reserve_migrated(void)
     memset(pg_key, 0, sizeof pg_key);
     boot();
     CHECK(chs2_needs_migration(&st) && chs2_migrate(&st, &SRC, true) == CHS_OK && chs2_in_use(&st));
-    CHECK(chs2_live_words(&st) == 3287u);        /* the review's CHS2 base of 3,286 words and the header word */
+    CHECK(chs2_live_words(&st) == 3288u);        /* the review's CHS2 base of 3,286 words, the header and the generation word */
     unsigned added = 0, full = 0;
     for (uint16_t c = 776; c < NCH; c++) {
         rec_of(r, c, 1);
@@ -1349,8 +1349,8 @@ static void t_erase_left(void)
     }
     cut_kind = E_FRONT;
     cut_part = NW / 2;
-    /* the rule's limit: Import channels makes a copy unlike what the older one would write. Its header failing later
-     * is taken for an erase cut there, so the start goes back to before the import; the sector is named */
+    /* Import channels makes a copy unlike what the older one would write. Its header failing later stops the start, as its
+     * generation word says it is the newer one (store-next-5; before it, the start went back to before the import) */
     const int a = st.active;
     stock_n = 100;
     CHECK(chs2_rebuild(&st, stock_src, NULL, true) == CHS_OK && st.active == 1 - a);
@@ -1358,9 +1358,93 @@ static void t_erase_left(void)
     CHECK(chs2_set_put(&st, &id, &v, 1, true) == CHS_OK);
     bad[1 - a][0] = 1;
     boot();
+    CHECK(chs2_damaged(&st) && chs2_passed(&st) == 0 && chs2_reset_sectors(&st) == 1u << (1 - a));
+    /* the rule's limit now: that word gone as well. The start goes back to before the import; the sector is named */
+    bad[1 - a][1u + fl[1 - a][16] + 256u * fl[1 - a][17]] = 1;
+    boot();
     CHECK(!chs2_damaged(&st) && st.active == a && matches(&st, &A) && chs2_passed(&st) == 12u + (unsigned)(1 - a));
     printf("cut erases beside a good copy: %ld, %ld stop, %ld wrong, %ld named\n", n_cut, n_stop, n_wrong, n_named);
     CHECK(n_cut == 2 * E_KINDS * 8 && n_stop == 0 && n_wrong == 0 && n_named >= 20);
+    wipe();
+}
+
+/* store-next-5 (review-store-fixes F2, F4): a copy's own log word holds its generation, so with a header gone the newer
+ * copy is known whatever else fails with it, but for that word itself */
+static void t_gen_word(void)
+{
+    static uint8_t was[2][SEC];
+    const uint16_t id = 9;
+    make_v1(&A);
+    boot();
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK && chs2_turn(&st, true) == CHS_OK);
+    stock_n = 100;
+    long n = 0, stop = 0;
+    for (int im = 0; im < 2; im++) {
+        boot();
+        for (uint16_t v = 1; v <= 5; v++) CHECK(chs2_set_put(&st, &id, &v, 1, true) == CHS_OK);
+        const int o = st.active, t = 1 - o;
+        CHECK((im ? chs2_rebuild(&st, stock_src, NULL, true) : chs2_turn(&st, true)) == CHS_OK && st.active == t);
+        for (uint16_t v = 11; v <= 15; v++) CHECK(chs2_set_put(&st, &id, &v, 1, true) == CHS_OK);
+        const uint32_t gt = 1u + fl[t][16] + 256u * fl[t][17], go = 1u + fl[o][16] + 256u * fl[o][17];
+        CHECK(fl[t][gt * 32u + 1u] == 8 && fl[o][go * 32u + 1u] == 8 && fl[t][gt * 32u + 4u] == fl[o][go * 32u + 4u] + 1);
+        memcpy(was, fl, sizeof fl);
+        for (int f = 0; f < 6; f++) {
+            memcpy(fl, was, sizeof fl);
+            memset(bad, 0, sizeof bad);
+            bad[t][0] = 1;                               /* the newer copy's header alone, */
+            if (f == 1) fl[t][40u * 32u] ^= 1;           /* and a word of its base, */
+            if (f == 2) memset(bad[t], 1, 8);            /* its first 8 words, */
+            if (f == 3) bad[t][gt + 3u] = 1;             /* a word of its log, */
+            if (f == 4) bad[o][go + 3u] = 1;             /* a word of the older copy's log, */
+            if (f == 5) { bad[t][gt] = 1; if (im) continue; }   /* its generation word: a turned copy's base still says so */
+            boot();
+            n++;
+            stop += chs2_damaged(&st) && chs2_passed(&st) == 0 && chs2_reset_sectors(&st) == 1u << t;
+        }
+        memset(bad, 0, sizeof bad);
+        memcpy(fl, was, sizeof fl);
+    }
+    printf("the newer copy's header and one more fault: %ld cases, %ld stop\n", n, stop);
+    CHECK(n == 11 && stop == n);
+    /* F4: the state the same as two copies ago (a setting there and back; the same import twice), only the older header gone */
+    for (int im = 0; im < 2; im++) {
+        const uint16_t v = 1, u = 2;
+        boot();
+        CHECK(chs2_set_put(&st, &id, &v, 1, true) == CHS_OK);
+        for (int k = 0; k < 2; k++) {
+            CHECK((im ? chs2_rebuild(&st, stock_src, NULL, true) : chs2_turn(&st, true)) == CHS_OK);
+            CHECK(chs2_set_put(&st, &id, &u, 1, true) == CHS_OK && chs2_set_put(&st, &id, &v, 1, true) == CHS_OK);
+        }
+        const int a = st.active;
+        bad[1 - a][0] = 1;
+        boot();
+        CHECK(!chs2_damaged(&st) && st.active == a && chs2_passed(&st) == 12u + (unsigned)(1 - a));
+        (void)chs2_service(&st, true);
+    }
+    /* the power cut in the generation word itself, a whole copy's last write: the copy is used, nothing is said lost */
+    make_v1(&A);
+    boot();
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+    save();
+    ops = 0;
+    CHECK(chs2_turn(&st, true) == CHS_OK);
+    const int t = st.active;
+    const long all = ops;
+    for (long k = all - 1; k < all + 1; k++) {           /* the word torn: unreadable, or read as it is */
+        restore();
+        boot();
+        ops = 0;
+        cut_at = all - 1;
+        CHECK(chs2_turn(&st, true) == CHS_OK && dead == 1);
+        bad[t][1u + fl[t][16] + 256u * fl[t][17]] = (uint8_t)(k & 1 ? 1 : 2);
+        boot();
+        CHECK(!chs2_damaged(&st) && st.active == t && matches(&st, &A) && chs2_lost(&st) == 0);
+        A.set[9] = (uint16_t)(500 + k);
+        CHECK(chs2_set_put(&st, &id, &A.set[9], 1, true) == CHS_OK);
+        boot();
+        CHECK(!chs2_damaged(&st) && st.active == t && matches(&st, &A) && chs2_lost(&st) == 0);
+        A.set[9] = 9u * 31u + 7u;
+    }
     wipe();
 }
 
@@ -1392,6 +1476,7 @@ int main(int argc, char **argv)
     if (argc > 1 && strcmp(argv[1], "eraseleft") == 0) { /* store-next-4's cases alone */
         t_cut_copy_erased();
         t_erase_left();
+        t_gen_word();
         CHECK(outside == 0);
         printf("chs2 eraseleft: %d checks, %d failed\n", checks, fails);
         return fails != 0;
@@ -1418,6 +1503,7 @@ int main(int argc, char **argv)
     fix62();
     t_old_cut();
     t_erase_left();
+    t_gen_word();
     CHECK(outside == 0);                 /* fix-6-2 6: no write or erase outside 12-13 in any case */
     printf("chs2: %d checks, %d failed\n", checks, fails);
     return fails != 0;

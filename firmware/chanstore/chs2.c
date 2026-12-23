@@ -6,12 +6,14 @@
 #include "chs2.h"
 #include <string.h>
 
-enum { T_CHAN = 1, T_EXT = 2, T_KEY = 3, T_SET = 4, T_CHANX = 5, T_CHANI = 6, T_GAP = 7 };   /* fix-6-2 2: T_GAP marks the bad words before it as a cut's, not a fault */
+enum { T_CHAN = 1, T_EXT = 2, T_KEY = 3, T_SET = 4, T_CHANX = 5, T_CHANI = 6, T_GAP = 7, T_GEN = 8 };   /* fix-6-2 2: T_GAP marks the bad words before it as a cut's, not a fault;
+                                             * store-next-5: T_GEN holds the copy's generation, for when its header is gone */
 #define T_V1_CHANX 3u   /* a v1 layout 3 store's chan+ext entry (chanstore.c T_CHANX) */
 enum { H_NONE, H_V1, H_V2, H_OTHER, H_DAMAGED, H_NOHDR };   /* fix-6-2 1: H_NOHDR, no good header over a log */
 #define TAG0  0xA5u
 #define FW    CHANSTORE_FW
 #define WORDS CHANSTORE_WORDS
+#define COPY_HEAD 2u                                         /* a copy's words beside its base: its header and T_GEN */
 #define MAPB  128u                                           /* 1024 bits */
 #define OFF_SETMAP 0u
 #define OFF_SETVAL (OFF_SETMAP + CHS2_SETTINGS / 8u)
@@ -161,7 +163,7 @@ static bool has_entry(const struct chs2 *s, int i)
             continue;
         for (int v1 = 0; v1 < 2; v1++) {
             const bool both = v1 ? e[1] == T_V1_CHANX : e[1] == T_CHANX || (e[1] == T_CHANI && inline_room(s));
-            if (!both && !(e[1] >= T_CHAN && e[1] <= (v1 ? T_EXT : T_SET)) && (v1 || e[1] != T_GAP))
+            if (!both && !(e[1] >= T_CHAN && e[1] <= (v1 ? T_EXT : T_SET)) && (v1 || (e[1] != T_GAP && e[1] != T_GEN)))
                 continue;
             const uint32_t n = entry_words(s, e[1], v1 != 0);
             bool ok = w + n <= WORDS;
@@ -169,6 +171,19 @@ static bool has_entry(const struct chs2 *s, int i)
                 ok = rdok(s, i, w + k);
             if (ok && rd32(e + n * FW - 4u) == chanstore_crc32(e, n * FW - 4u))
                 return true;
+        }
+    }
+    return false;
+}
+/* store-next-5: the generation sector i's own log word gives, whatever became of its header */
+static bool gen_word(const struct chs2 *s, int i, uint32_t *gen)
+{
+    const uint8_t *b = smap(s, i);
+    for (uint32_t w = 1; w < WORDS; w++) {
+        const uint8_t *e = b + w * FW;
+        if (rdok(s, i, w) && e[0] == TAG0 && e[1] == T_GEN && rd32(e + FW - 4u) == chanstore_crc32(e, FW - 4u)) {
+            *gen = rd32(e + 4);
+            return true;
         }
     }
     return false;
@@ -242,7 +257,7 @@ static void scan_log(struct chs2 *s, int i, uint32_t w, bool v1)
         /* store-v3: a v1 store of layout 3 also holds chan+ext entries (chanstore.c's rule) */
         const bool both = v1 ? e[1] == T_V1_CHANX && s->v1_layout[i] == CHANSTORE_REC_LAYOUT && inline_room(s)
                              : e[1] == T_CHANX || (e[1] == T_CHANI && inline_room(s));
-        bool ok = e[0] == TAG0 && (both || (e[1] >= T_CHAN && e[1] <= (v1 ? T_EXT : T_SET)) || (!v1 && e[1] == T_GAP)) && n == entry_words(s, e[1], v1);
+        bool ok = e[0] == TAG0 && (both || (e[1] >= T_CHAN && e[1] <= (v1 ? T_EXT : T_SET)) || (!v1 && (e[1] == T_GAP || e[1] == T_GEN))) && n == entry_words(s, e[1], v1);
         for (uint32_t k = 1; k < n && ok; k++)
             ok = rdok(s, i, w + k);
         ok = ok && rd32(e + n * FW - 4u) == chanstore_crc32(e, n * FW - 4u);
@@ -400,11 +415,13 @@ static bool v1_cut_copy(struct chs2 *s, int t)
 }
 
 static int base_out(struct chs2 *s, int t, chanstore_src src, void *ctx, bool cmp, uint32_t n[3], uint32_t *crc);
-/* store-next-4: sector t holds entries under no good header, the other one, o, is a good copy of ours. t is the newer
+/* store-next-4: sector t holds entries under no good header, the other one, o, is a good copy of ours. store-next-5: t's
+ * generation word says which is newer (chs2_open); this is for a t without a good one. Then t is the newer
  * of the two only when its base is, byte for byte, what o would write now: a copy is made from what o holds, and
  * nothing is saved into o once that copy has its header. Any other t is the older one, its erase cut part way.
- * The limit: a copy made by Import channels is unlike o, so if its header fails later (a flash fault) it is taken for
- * the older one, and the import and the saves since are lost; chs2_passed names the sector.
+ * The limit: with t's header and its generation word both gone (two flash faults), a copy made by Import channels is
+ * unlike o, and so is one with a third fault in its base or a fault in o's log: t is taken for the older one, and the
+ * import and the saves since are lost; chs2_passed names the sector.
  * Uses the index, which index_store fills again after it. */
 static bool newer_copy(struct chs2 *s, int t)
 {
@@ -447,7 +464,7 @@ int chs2_open(struct chs2 *s, const struct chanstore_flash *fl, unsigned sector_
             k[i] = H_NONE;                        /* store-next-3: an older build's cut copy, as one with no header */
             s->passed = s->sector[i];
         }
-        if (k[i] == H_NOHDR && k[1 - i] == H_V2 && !newer_copy(s, i)) {
+        if (k[i] == H_NOHDR && k[1 - i] == H_V2 && !(gen_word(s, i, &gen[i]) ? (int32_t)(gen[i] - gen[1 - i]) > 0 : newer_copy(s, i))) {
             k[i] = H_NONE;                        /* store-next-4: the older copy, its erase cut part way */
             s->passed = s->sector[i];
         }
@@ -591,7 +608,7 @@ uint32_t chs2_live_words(const struct chs2 *s)
 {
     uint32_t nch, nx, nin;
     counts(s, &nch, &nx, &nin);
-    return 1u + base_words(s, nch, nx, nin);
+    return COPY_HEAD + base_words(s, nch, nx, nin);
 }
 uint32_t chs2_free_words(const struct chs2 *s) { return s->active < 0 ? 0u : WORDS - s->next; }
 
@@ -711,6 +728,22 @@ static int base_out(struct chs2 *s, int t, chanstore_src src, void *ctx, bool cm
     return w.r;
 }
 
+static void make_entry(const struct chs2 *s, uint8_t *e, uint8_t type, uint16_t a, const uint8_t *data, size_t n);
+/* store-next-5: a new copy's generation as its log's first word. After the header, so a cut copy never holds an entry
+ * (has_entry). The copy stands without it: a word that fails is marked by the next save, and a base that leaves no
+ * word free has none. */
+static void put_gen(struct chs2 *s)
+{
+    uint8_t e[FW], d[4];
+    if (s->next >= WORDS)
+        return;
+    wr32(d, s->gen);
+    make_entry(s, e, T_GEN, 0, d, sizeof d);
+    const uint32_t w = s->next++;
+    if (prog(s, s->active, w, e) != CHS_OK)
+        s->gap_from = (uint16_t)w;
+}
+
 /* Copy the live state into the other sector as a new base, header last. With
  * src, the channels come from src instead (the stock import) and no ext is kept. */
 static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
@@ -760,6 +793,7 @@ static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
     s->dirty[t] = false;
     s->src = NULL;
     index_store(s);
+    put_gen(s);
     return CHS_OK;
 }
 
@@ -809,7 +843,6 @@ int chs2_turn(struct chs2 *s, bool may_erase)
  * channel is refused when the next base and CHS2_EXT_FREE words don't fit (store-v3-fix-3: a
  * migrated store can be past the reserve; a copy can't help, the base is live data). Inside the
  * reserve, which counts every channel, a new channel always fits. */
-static void make_entry(const struct chs2 *s, uint8_t *e, uint8_t type, uint16_t a, const uint8_t *data, size_t n);
 static int append(struct chs2 *s, const uint8_t *e, uint16_t words, int dn, int dx, int din, uint32_t *at, bool may_erase)
 {
     if (s->readonly)
@@ -823,13 +856,13 @@ static int append(struct chs2 *s, const uint8_t *e, uint16_t words, int dn, int 
     }
     uint32_t nch, nx, nin;
     counts(s, &nch, &nx, &nin);
-    if (1u + base_words(s, nch, nx, nin) + words > WORDS)
+    if (COPY_HEAD + base_words(s, nch, nx, nin) + words > WORDS)
         return CHS_ERR_FULL;
     if ((dx > 0 || din < 0)
-        && 1u + base_words(s, s->model->channels, (uint32_t)((int)nx + dx), (uint32_t)((int)nin + din)) + CHS2_EXT_FREE > WORDS)
+        && COPY_HEAD + base_words(s, s->model->channels, (uint32_t)((int)nx + dx), (uint32_t)((int)nin + din)) + CHS2_EXT_FREE > WORDS)
         return CHS_ERR_FULL;
     if (dn > 0
-        && 1u + base_words(s, nch + (uint32_t)dn, (uint32_t)((int)nx + dx), (uint32_t)((int)nin + din)) + CHS2_EXT_FREE > WORDS)
+        && COPY_HEAD + base_words(s, nch + (uint32_t)dn, (uint32_t)((int)nx + dx), (uint32_t)((int)nin + din)) + CHS2_EXT_FREE > WORDS)
         return CHS_ERR_FULL;
     /* fix-6-3: a word torn by a cut can read all ones (taken as free) yet take no program; a failed
      * write is tried once more past it, behind a T_GAP, so the save isn't dropped */
