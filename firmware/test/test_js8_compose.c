@@ -160,6 +160,18 @@ static void test_edit(void)
             CHECK(e.nmatch && !strcmp(seen[0], first[i]), "%s: '%s' first", seq[i], seen[0]);
         }
     }
+    /* the words of an ordinary contact come first on their keys, whatever order JS8Call's list has them in */
+    {
+        static const char *const W[] = { "THE", "YOU", "AND", "FOR", "HAVE", "YOUR", "HOW", "WHO", "WHAT", "WITH", "OLD", "END", "LOW", "HIGH", "NET", "YES",
+                                         "CAT", "SON", "GOT", "RAIN", "NIGHT", "NAME", "HERE", "GOOD", "RST", "QRP", "BE", "OR", "DO", "UP", "MY", "HI" };
+        for (unsigned i = 0; i < sizeof W / sizeof W[0]; i++) {
+            static t9_t e;
+            t9_open(&e, T9_ALPHA_JS8, T9_PREDICT, "");
+            e.words = js8c_words;
+            for (const char *w = W[i]; *w; w++) (void)t9_key(&e, t9_key_of(*w), 0);
+            CHECK(!strcmp(t9_pending(&e), W[i]), "%s: '%s' is first", W[i], t9_pending(&e));
+        }
+    }
     /* leaving keeps the draft, A-CALL's use of the same entry too */
     CHECK(key(UK_ENC, true, 0) == JS8C_DONE && c.state == JS8C_TO, "held: back to who");
     (void)key(UK_MENU, true, 0);

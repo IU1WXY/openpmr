@@ -118,8 +118,11 @@ uint8_t js8c_text(const struct js8c *c, const struct js8c_in *in, char *out, siz
     return JS8R_TEXT;
 }
 
-/* the everyday words neither JS8Call's list nor t9's radio words have, the most used first */
-static const char COMMON[] = "TO IN IS IT ON AS AT HE WE AN SO HIS IF HAS NO SHE ITS SEE US GO TOO SET OH MIND BODY HIT DATA "
+/* everyday words offered before the list's own, the most used first: those neither JS8Call's list nor t9's radio words
+ * have, and those a code or a rare word came before (THE after VID, OLD after OJE, HI past the sixteenth) */
+static const char COMMON[] = "THE TO IN IS IT YOU ON AS AT HE BE WE HAVE OR AN SO DO MY UP YOUR CAN HOW WHO HIS IF HAS NO SHE ITS SEE US GO "
+                             "HI AM PM OLD GOT NET YES LOW HIGH END RAIN NIGHT FIND LINE CAT SON RUN RST QRP ES FB YL GE CUL AR RETIRED "
+                             "TOO SET OH MIND BODY HIT DATA "
                              "ACTION RE TERM HOT OK EAT CANNOT HATE QUALITY TERMS STAFF ONES EARTH SEA SIR ACCESS ETC VIA CONTENT";
 unsigned js8c_words(const uint8_t *seq, unsigned n, char (*out)[T9_WORD_MAX + 1], unsigned max, bool stem)
 {
