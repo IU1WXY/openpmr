@@ -601,7 +601,7 @@ static void glue_ctl(uint8_t ctl, int32_t v)
     case CAT_CTL_TONE_RX: Pmr171Menu_ModeSet(UK_MENU_TONE_RX, v); break;
     case CAT_CTL_SPEC_SPEED: Pmr171UiApps_RowSet(ST_R_SPEC_SPEED, v); break;   /* Settings' row, kept in 0-30 */
     case CAT_CTL_XIT:     Pmr171UiKeys_SetXit((int16_t)v); break;         /* R/X's XIT, read at the next key-up */
-    case CAT_CTL_TUNE:    (void)Pmr171Tuner_Key((int)v); break;           /* the TUNE key, short or long: its own TX path */
+    case CAT_CTL_TUNE:    Pmr171UiKeys_Note(Pmr171Tuner_CatKey((int)v)); break;   /* the TUNE key, short or long: its own TX path; refused by Watt protection, the key's note */
     case CAT_CTL_FILTER:  /* the stock's direct set (0x0805143c): from path v - 1 up to the next one the mode has,
                            * kept as the mode's last used, then applied as the link's filter set does */
     {
