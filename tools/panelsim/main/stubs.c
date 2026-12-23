@@ -420,7 +420,8 @@ int Pmr171ChanUi_KeyUpWait(void) { return 0; }   /* recall-keyed-8: no scan or r
 void Pmr171ChanUi_BandSlot(uint32_t *hz, uint8_t *dmod, uint8_t *digital) { (void)hz; (void)dmod; (void)digital; }   /* no channel: the VFO's own as given */
 void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, uint8_t taken, uint8_t back) { (void)dial_hz; (void)taken; (void)back; }   /* recall-follow-2 */
 void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz) { (void)from_hz; (void)to_hz; }
-void Pmr171ChanUi_RemoteSet(void) {}
+int Pmr171ChanUi_RemoteSet(uint32_t to_hz) { (void)to_hz; return 0; }
+void Pmr171ChanUi_RemoteApply(void) {}
 /* pmr171_menu_glue.c: the mode panels' UHSDR rows (modes-set) */
 int32_t Pmr171Menu_ModeGet(unsigned ctl) { (void)ctl; return 0; }
 void Pmr171Menu_ModeSet(unsigned ctl, int32_t v) { (void)ctl; (void)v; }

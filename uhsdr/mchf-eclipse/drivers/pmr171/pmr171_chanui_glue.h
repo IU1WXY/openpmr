@@ -44,7 +44,13 @@ void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, uint8_t taken, uint8_t back);   /*
                                                                            back: refused and the dial goes back (recall-follow-4) */
 void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz);   /* chan-txoff: a CAT, link, dial, band, mode-key or app set,
                                                                      the frequency before and after: a real move names no channel */
-void Pmr171ChanUi_RemoteSet(void);   /* a frequency, band or mode set by the computer, before it: a running scan ends */
+/* scan-remote-stop: a set by the computer. RemoteSet before it, with the dial it asks for: a running scan ends; 1: the
+ * other VFO's dial is, or was, a channel's TX frequency. RemoteApply after its frequency or band: a move off a channel
+ * applied now, before the pass's next set. Both in the main loop */
+#define PMR171_REMOTE_MODE 0u            /* a mode, no frequency */
+#define PMR171_REMOTE_BAND 0xFFFFFFFFu   /* a band: always a move */
+int  Pmr171ChanUi_RemoteSet(uint32_t to_hz);
+void Pmr171ChanUi_RemoteApply(void);
 /* The main loop, every 10 ms: the queued keys, the scan step and its retune, the screen. */
 void Pmr171ChanUi_Tick(void);
 #endif

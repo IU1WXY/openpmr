@@ -649,21 +649,6 @@ static void scan_tick(void)
     }
 }
 
-/* scan-remote-stop: a frequency, band or mode set by the computer (CAT, the FT-817 set, the link) ends a running scan
- * as a key does; called before the set reads the dial or the mode. A priority look goes back to the scan's own first.
- * The set is the VFO's: no channel is named (HERE), channel mode is left. Keyed: nothing, the PTT ends it at the Tick */
-void Pmr171ChanUi_RemoteSet(void)
-{
-    if (!cui_ready || !cui.scanning || ts.txrx_mode == TRX_MODE_TX) return;
-    const struct scan_in in = { HAL_GetTick(), false, false, SCAN_KEY_STOP };
-    const struct scan_out o = scan_step(&cui_scan, &in);
-    if (o.retune) scan_retune(o.mem, o.mode, o.hz);
-    chanui_scan_state(&cui, false, o.stop, o.mem);
-    (void)chanui_freq_moved(&cui, 0, 1);   /* any move: to VFO mode */
-    want_put(W_HERE, CHANUI_ON_NONE, 0, W_NO_MODE);
-    cui_dirty = 1;
-}
-
 /* recall-keyed-8 (docs/reports/recall-keyed-design.md): the one place the settings a key-up uses are set, at RX, from
  * the last request: a channel in full, or none (on RESTORE the VFO's own; on HERE the frequency in effect or the
  * scan's, split off, the VFO's own tones and power). `on` is written only here. A writer that comes in meanwhile
@@ -731,6 +716,62 @@ static void apply_named(void)
     if (want.seq != seq) want.set = 1;
 }
 
+/* CAT 0x42 (link-fix): 1 channel mode without the list, 0 VFO mode; a request like any other, so keyed too
+ * (recall-keyed-8); refused with UHSDR's menu up; the rest in chanui_cat_mode. to_vfo: it stopped a scan */
+static void cat_mode_act(bool to_vfo)
+{
+    const uint8_t w = cat_mode_req;
+    cat_mode_req = 0xFFu;
+    if (ts.menu_mode) return;
+    const uint8_t from = cui.state;
+    const enum chanui_act a = chanui_cat_mode(&cui, w);
+    if (a == CUI_A_ENTER && from == CUI_VFO) list_vfo();   /* as BAND held does before the list */
+    act(a);
+    if (to_vfo && a == CUI_A_NONE && want.how == W_FULL) act(CUI_A_LEAVE);   /* a channel scan from the VFO: its own back */
+    if (a != CUI_A_NONE) cui_dirty = 1;
+}
+
+/* scan-remote-stop: called before a frequency, band or mode set by the computer (CAT, the FT-817 set, the link), in the
+ * main loop; to_hz: the dial it asks for, or PMR171_REMOTE_MODE, _BAND. A running scan ends, applied here and now, so
+ * the set, and any after it in the same pass, comes on top. A mode, or the frequency the scan is on, is no move: the
+ * scan ends as at a PTT, on its channel in full (TX row, split, tones, power). Any other frequency or a band: the VFO's
+ * own comes back first, so no channel's value goes out with it or into a band memory. Keyed: nothing, the PTT ends it.
+ * 1: the other VFO's dial is, or was before the set, a channel's TX frequency */
+int Pmr171ChanUi_RemoteSet(uint32_t to_hz)
+{
+    if (!cui_ready || ts.txrx_mode == TRX_MODE_TX) return 0;
+    const bool chan_tx = cui.on != CHANUI_ON_NONE && is_splitmode();
+    if (cui.scanning) {
+        const uint16_t at = cui.scan_on;                /* the channel the dial is on, a priority look's too */
+        const bool same = to_hz == df.tune_new;
+        sc_key = SCAN_KEY_STOP;
+        scan_tick();                                    /* the stop's request: its channel in full, or the scan's frequency */
+        if (same && at < CHAN_COUNT && chanui_in_use(at)) want_put(W_FULL, at, 0, W_NO_MODE);
+        if (cat_mode_req == 0) cat_mode_act(true);      /* 0x42 0 in the same pass: first, as a Tick between would */
+        cat_mode_req = 0xFFu;                           /* 0x42 1 in a scan does nothing */
+        const uint32_t end = want.how == W_FULL ? Pmr171BandPull_Recall(Pmr171Tune_Clamp(chan_get(want.ch)->rx_hz))
+                                                : want.hz ? want.hz : df.tune_new;
+        if (to_hz != PMR171_REMOTE_MODE && (to_hz != end || want.how == W_RESTORE)) {
+            (void)chanui_freq_moved(&cui, 0, 1);        /* any move: to VFO mode */
+            want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE);
+        }
+        apply_named();
+    } else if (cat_mode_req == 0 && cui.on != CHANUI_ON_NONE) {
+        cat_mode_act(false);
+        Pmr171ChanUi_RemoteApply();
+    }
+    return chan_tx || (cui.on != CHANUI_ON_NONE && is_splitmode());
+}
+
+/* scan-remote-stop: after that set's frequency or band: a move off a channel is applied now, not at the next Tick, so a
+ * power, split, TX frequency or tone set in the same pass is not undone. In the main loop, at RX, as the A/B swap's
+ * RESTORE (ab_on_channel). unkey-order: while the protection's level restore waits, the Tick applies it after that */
+void Pmr171ChanUi_RemoteApply(void)
+{
+    if (!cui_ready || !want.set || cui.scanning || ts.txrx_mode == TRX_MODE_TX || Pmr171TxProtect_RestorePending()) return;
+    apply_named();
+}
+
 /* recall-keyed-8 (design row 14): before the power-off and restart saves, a channel applied gives way to the VFO's
  * own at once, so the saves never store a channel's settings as the VFO's */
 void Pmr171ChanUi_PowerOff(void)
@@ -775,20 +816,7 @@ void Pmr171ChanUi_Tick(void)
         cui_note = "Channel keys do nothing in TX";
         cui_dirty = 1;
     }
-    /* CAT 0x42 (link-fix): 1 channel mode without the list, 0 VFO mode; a request like any other, so keyed too
-     * (recall-keyed-8); refused with UHSDR's menu up; the rest in chanui_cat_mode */
-    if (cat_mode_req != 0xFFu) {
-        const uint8_t w = cat_mode_req;
-        cat_mode_req = 0xFFu;
-        if (!ts.menu_mode) {
-            const uint8_t from = cui.state;
-            const enum chanui_act a = chanui_cat_mode(&cui, w);
-            if (a == CUI_A_ENTER && from == CUI_VFO) list_vfo();   /* as BAND held does before the list */
-            act(a);
-            if (to_vfo && a == CUI_A_NONE && want.how == W_FULL) act(CUI_A_LEAVE);   /* a channel scan from the VFO: its own back */
-            if (a != CUI_A_NONE) cui_dirty = 1;
-        }
-    }
+    if (cat_mode_req != 0xFFu) cat_mode_act(to_vfo);
     while (q_tail != q_head) {
         const uint8_t k = q_key[q_tail % QN];
         q_tail++;

@@ -296,6 +296,13 @@ static uint8_t mode_to_cat(uint8_t dmod)
     return cat_rsel_to_cat(&s);
 }
 
+/* scan-remote-stop: 1 when a set to this mode is taken (or is on already), 0 refused: the check ModeApply makes */
+int Pmr171Cat_ModeTaken(const struct cat_rsel *want)
+{
+    return cat_mode_applies(cat_rsel_to_cat(want), RadioManagement_IsApplicableDemodMode(Pmr171Cat_ModeDemod(want->mode)),
+                            ts.iq_freq_mode != FREQ_IQ_CONV_MODE_OFF);
+}
+
 /* The mode a set leaves: 1 when it moved.  Plain DIGI, no codec, unless a DIGI mode is on already. */
 int Pmr171Cat_ModeApply(const struct cat_rsel *want, int digi_named)
 {
@@ -324,12 +331,16 @@ static void glue_set_freq(uint32_t a_hz, uint32_t b_hz)
 {
     const bool on_b = is_vfo_b();
     const uint32_t act = on_b ? b_hz : a_hz, oth = on_b ? a_hz : b_hz;
+    bool oth_chan = false;
 
     if (ts.txrx_mode == TRX_MODE_TX)
         return;   /* review-fixes: never in TX, as the link's STATE_SET (the dispatcher drops it too) */
     if (act) {
         const uint32_t f = act - freq_delta();
-        Pmr171ChanUi_RemoteSet();   /* scan-remote-stop: the scan's own frequency too */
+        const uint32_t oth_was = other_vfo()->dial_value;
+        /* scan-remote-stop: a set carries both VFOs, the other from the program's last read: a channel's TX frequency read
+         * back is no set, neither over the channel's the scan ended on nor into the VFO's own */
+        oth_chan = Pmr171ChanUi_RemoteSet(f) && oth == oth_was;
         if (f != df.tune_new) {
             Pmr171ChanUi_FreqMoved(df.tune_new, f);   /* chan-txoff (review-251 F3): no channel's frequency */
             if (ts.flags1 & FLAGS1_CAT_IN_SANDBOX) {
@@ -337,9 +348,10 @@ static void glue_set_freq(uint32_t a_hz, uint32_t b_hz)
                 df.tune_new = f;          /* applied by the main loop; the sandbox keeps the band memory out */
             } else
                 Pmr171UiKeys_TuneBand(f); /* dial-fix-2: as the link's STATE_SET, the band memory moves with the frequency */
+            Pmr171ChanUi_RemoteApply();   /* before the other VFO, and a power or split set in the same pass */
         }
     }
-    if (oth)
+    if (oth && !oth_chan)
         other_vfo()->dial_value = oth;    /* dial-fix-2: after the band move, the new band's other VFO */
 }
 
@@ -350,7 +362,9 @@ static void glue_set_mode(uint8_t a_mode, uint8_t b_mode)
 
     if (ts.txrx_mode == TRX_MODE_TX)
         return;   /* tx-vu-2: no mode change in TX, as the link's SET and the Mode key (the dispatcher drops it too) */
-    Pmr171ChanUi_RemoteSet();
+    Pmr171Cat_ModeNow(ts.dmod_mode, &s);
+    if (cat_rsel_from_cat(on_b ? b_mode : a_mode, &s) && Pmr171Cat_ModeTaken(&s))
+        (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_MODE);   /* scan-remote-stop: a refused mode ends no scan */
     Pmr171Cat_ModeNow(other_vfo()->decod_mode, &s);
     if (cat_rsel_from_cat(on_b ? a_mode : b_mode, &s))
         other_vfo()->decod_mode = Pmr171Cat_ModeDemod(s.mode);
@@ -861,10 +875,11 @@ static void glue_set_band(uint8_t b)
 {
     if (b > 13 || ts.txrx_mode == TRX_MODE_TX)
         return;
-    Pmr171ChanUi_RemoteSet();
+    (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_BAND);
     const uint32_t was = df.tune_new;
     UiDriver_SelectBandMemory(get_active_vfo(), b == 0 ? BAND_MODE_160 : (uint8_t)(b - 1));
     Pmr171ChanUi_FreqMoved(was, df.tune_new);   /* review-251b R2: the CAT band select */
+    Pmr171ChanUi_RemoteApply();
 }
 
 static bool glue_in_tx(void)

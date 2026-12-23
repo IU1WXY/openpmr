@@ -17,14 +17,14 @@ static int fails;
 enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_DIGI };
 enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
 enum { FREQ_IQ_CONV_MODE_OFF = 0, FREQ_IQ_CONV_MODE_DEFAULT = 3 };
-enum { FT817_MODE_SET = 0x07, FT817_PTT_ON = 0x08 };
+enum { FT817_SET_FREQ = 0x01, FT817_MODE_SET = 0x07, FT817_PTT_ON = 0x08 };
 #define FLAGS1_CAT_IN_SANDBOX 0x01u
 #define TX_DISABLE_RXMODE     0x02u
 
 typedef struct { uint8_t band_mode; } BandInfo;
 static const BandInfo band40 = { 3 };
 static struct {
-    uint8_t dmod_mode, txrx_mode, digital_mode, iq_freq_mode, cat_band_index;
+    uint8_t dmod_mode, txrx_mode, digital_mode, iq_freq_mode, cat_band_index, xlat, tx_audio_source;
     bool cw_lsb, cw_offset_shift_keep_signal;
     uint32_t flags1, tx_disable, cw_sidetone_freq;
     const BandInfo *band;
@@ -42,7 +42,8 @@ static bool fmdev5k = true;
 static int set_mode_calls, display_calls, codec_calls, chain_calls;
 static int stops;   /* scan-remote-stop: a running scan ended first; its priority look goes back to CW's side here */
 static uint8_t stop_mode = 0xFF;
-static void Pmr171ChanUi_RemoteSet(void) { stops++; if (stop_mode != 0xFF) ts.dmod_mode = stop_mode; }
+#define PMR171_REMOTE_MODE 0u
+static int Pmr171ChanUi_RemoteSet(uint32_t hz) { stops += hz == PMR171_REMOTE_MODE; if (stop_mode != 0xFF) ts.dmod_mode = stop_mode; return 0; }
 static uint32_t RadioManagement_FmDevIs5khz(void) { return fmdev5k; }
 static void RadioManagement_FmDevSet5khz(bool on) { fmdev5k = on; }
 static void UiDriver_UpdateDisplayAfterParamChange(void) { display_calls++; }
@@ -55,6 +56,27 @@ static void AudioManagement_SetSidetoneForDemodMode(uint8_t m, bool b) { (void)m
 
 /* the FT-817 driver's case, with SetDemodMode counted (the real one is tested on its own below) */
 static void ft817_set_mode(uint8_t m) { set_mode_calls++; ts.dmod_mode = m; }
+/* fix-374: the frequency set: the scan ended for the dial asked for, the move, the dial, then the move applied */
+static uint32_t freq_asked, freq_from, freq_to, freq_applied;
+#define TX_AUDIO_DIGIQ 3
+#define ulong uint32_t
+static uint32_t AudioDriver_GetTranslateFreq(void) { return 0; }
+static void Pmr171ChanUi_FreqMoved(uint32_t from, uint32_t to) { freq_from = from; freq_to = to; }
+static void Pmr171ChanUi_RemoteApply(void) { freq_applied = df.tune_new; }
+static int freq_set(uint32_t hz) { freq_asked = hz; df.tune_new = 14100000u; return 0; }   /* the VFO's own back */
+static void ft817_freq(void)
+{
+#define Pmr171ChanUi_RemoteSet freq_set
+#define PMR171_CAT 1
+    switch (FT817_SET_FREQ)
+    {
+#include FT817FREQ
+    default:
+        break;
+    }
+#undef PMR171_CAT
+#undef Pmr171ChanUi_RemoteSet
+}
 static void ft817_cmd(uint8_t cmd, uint8_t mode)
 {
     ft817.req[0] = mode;
@@ -129,11 +151,20 @@ int main(void)
     ft817_cmd(FT817_MODE_SET, 0x05);   /* no such mode: NACK, as before */
     CHECK(resp[0] == 0xFF && set_mode_calls == 0);
 
+    reset(DEMOD_USB, TRX_MODE_RX);
+    ft817.req[0] = 0x14; ft817.req[1] = 0x65; ft817.req[2] = 0x20; ft817.req[3] = 0x00;   /* 146.520 MHz */
+    ft817_freq();
+    CHECK(freq_asked == 146520000u && freq_from == 14100000u && freq_to == 146520000u && freq_applied == 146520000u);
+    CHECK(df.tune_new == 146520000u && resp[0] == 0 && bc == 1);
+
     /* scan-remote-stop: a mode set ends a scan before it compares modes; keyed it doesn't */
     reset(DEMOD_AM, TRX_MODE_RX);
     stops = 0; stop_mode = DEMOD_USB;
     ft817_cmd(FT817_MODE_SET, 0x04);
     CHECK(stops == 1 && resp[0] == 0x00 && ts.dmod_mode == DEMOD_AM && set_mode_calls == 1);
+    reset(DEMOD_AM, TRX_MODE_RX);
+    ft817_cmd(FT817_MODE_SET, 0x05);                        /* fix-374: no such mode: the scan goes on */
+    CHECK(stops == 1 && resp[0] == 0xFF && ts.dmod_mode == DEMOD_AM && set_mode_calls == 0);
     stop_mode = 0xFF;
     reset(DEMOD_USB, TRX_MODE_TX);
     ft817_cmd(FT817_MODE_SET, 0x04);

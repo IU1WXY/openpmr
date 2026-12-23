@@ -35,14 +35,18 @@ static uint32_t freq_delta(void) { return 0; }
 static bool is_splitmode(void) { return split; }
 static VfoReg *other_vfo(void) { tx_after_tune = tune_calls > 0; return &other; }
 static void Pmr171Cat_ModeNow(uint8_t mode, struct cat_rsel *s) { (void)mode; (void)s; }
-static bool cat_rsel_from_link(uint8_t mode, struct cat_rsel *s) { (void)mode; (void)s; return false; }
+static bool link_mode;                                  /* a mode the link knows */
+static int mode_taken;                                  /* and the radio takes */
+static bool cat_rsel_from_link(uint8_t mode, struct cat_rsel *s) { (void)mode; (void)s; return link_mode; }
+static int Pmr171Cat_ModeTaken(const struct cat_rsel *s) { (void)s; return mode_taken; }
 static bool Pmr171Cat_ModeApply(const struct cat_rsel *s, int how) { (void)s; (void)how; return false; }
 static void UiDriver_UpdateDisplayAfterParamChange(void) {}
 static void set_filter(uint32_t hz) { (void)hz; }
 static const lvls_t *RadioManagement_PowerLevels(void) { return &mchf_power_levelsInfo; }
 static int set_step = -1;                               /* steps-usb: the step the link passed the setter */
 static int RadioManagement_SetPowerStep(uint8_t st) { set_step = st; return 0; }
-static void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t l) { (void)b; (void)l; }
+static int set_applies, power_after;                    /* fix-374: the move applied before the message's power */
+static void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t l) { (void)b; (void)l; power_after = set_applies; }
 static void Pmr171UiKeys_TuneBand(uint32_t hz) { tune_calls++; tuned_hz = hz; }   /* the band move; df.tune_new not set here */
 
 static int moved_calls, stops;
@@ -51,7 +55,11 @@ static void Pmr171ChanUi_FreqMoved(uint32_t from, uint32_t to) { moved_calls++; 
 
 /* scan-remote-stop: a frequency or a mode ends a running scan first; its end may move the dial */
 static uint32_t stop_hz;
-static void Pmr171ChanUi_RemoteSet(void) { stops++; if (stop_hz) df.tune_new = stop_hz; }
+#define PMR171_REMOTE_MODE 0u
+static uint32_t asked_hz;
+static int applied_at_tune;
+static int Pmr171ChanUi_RemoteSet(uint32_t hz) { stops++; asked_hz = hz; if (stop_hz) df.tune_new = stop_hz; return 0; }
+static void Pmr171ChanUi_RemoteApply(void) { set_applies++; applied_at_tune = tune_calls; }
 
 #include SETSTATE
 
@@ -95,9 +103,20 @@ int main(void)
 
     stops = 0; stop_hz = 14100000u;                         /* scan-remote-stop */
     m.u.state_set.mask = OPROTO_SET_RX;
-    CHECK(set_state(&m, 40) && stops == 1 && moved_from == 14100000u);
+    tune_calls = set_applies = 0;
+    CHECK(set_state(&m, 40) && stops == 1 && moved_from == 14100000u && asked_hz == m.u.state_set.v.rx_hz);
+    CHECK(set_applies == 1 && applied_at_tune == 1);        /* fix-374: applied once the dial is set */
     m.u.state_set.mask = OPROTO_SET_MODE;
-    CHECK(set_state(&m, 41) && stops == 2);
+    CHECK(set_state(&m, 41) && stops == 1);                 /* a mode unknown or refused: the scan goes on */
+    link_mode = true;
+    CHECK(set_state(&m, 41) && stops == 1);
+    link_mode = false; mode_taken = 1;
+    CHECK(set_state(&m, 41) && stops == 1);
+    link_mode = true;
+    CHECK(set_state(&m, 41) && stops == 2 && asked_hz == PMR171_REMOTE_MODE);
+    m.u.state_set.mask = OPROTO_SET_RX | OPROTO_SET_POWER;  /* one message: the power after the move is applied */
+    set_applies = power_after = 0; stops = 1;
+    CHECK(set_state(&m, 44) && stops == 2 && power_after == 1);
     m.u.state_set.mask = OPROTO_SET_TX | OPROTO_SET_STEP | OPROTO_SET_FILTER;   /* neither: the scan goes on */
     CHECK(set_state(&m, 42) && stops == 2);
     m.u.state_set.mask = OPROTO_SET_RX;                     /* refused: nothing changed, the scan neither */

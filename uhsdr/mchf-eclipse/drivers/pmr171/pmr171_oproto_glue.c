@@ -420,10 +420,16 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
         send_error(OPE_BUSY, m->type, seq);  /* never while keyed: TX would move past the key-up's check */
         return false;
     }
-    if (mask & (OPROTO_SET_RX | OPROTO_SET_MODE)) Pmr171ChanUi_RemoteSet();
+    struct cat_rsel sm;
+    Pmr171Cat_ModeNow(ts.dmod_mode, &sm);
+    if ((mask & OPROTO_SET_RX) && v->rx_hz > freq_delta())   /* scan-remote-stop: before the set; a refused one ends no scan */
+        (void)Pmr171ChanUi_RemoteSet(v->rx_hz - freq_delta());
+    else if ((mask & OPROTO_SET_MODE) && cat_rsel_from_link(v->mode, &sm) && Pmr171Cat_ModeTaken(&sm))
+        (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_MODE);
     if ((mask & OPROTO_SET_RX) && v->rx_hz > freq_delta()) {
         Pmr171ChanUi_FreqMoved(df.tune_new, v->rx_hz - freq_delta());   /* chan-txoff (review-251b R1): only a real move */
         Pmr171UiKeys_TuneBand(v->rx_hz - freq_delta());   /* dial-fix: as a typed frequency, the band with it */
+        Pmr171ChanUi_RemoteApply();   /* before this message's TX frequency, mode and power, and the next one's */
     }
     if ((mask & OPROTO_SET_TX) && is_splitmode())
         other_vfo()->dial_value = v->tx_hz;             /* without split TX is RX */

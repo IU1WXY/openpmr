@@ -33,7 +33,7 @@ typedef uint8_t power_level_t;
 #define MAX_BANDS 4
 typedef struct { uint32_t tune, size; uint8_t band_mode; } BandInfo;
 static BandInfo band0 = { .band_mode = 1 };   /* the VFO's band: slot 1 */
-static struct { uint8_t txrx_mode, ptt_req, dmod_mode, menu_mode, power_level, fm_sql_threshold, digital_mode, cat_band_index;
+static struct { uint8_t txrx_mode, ptt_req, dmod_mode, menu_mode, power_level, fm_sql_threshold, digital_mode, cat_band_index; uint32_t flags1;
                 bool cw_lsb, tune, cw_text_entry, tx_stop_req, digi_lsb;
                 uint32_t fm_subaudible_tone_gen_select, fm_subaudible_tone_det_select; uint16_t filter_path; uint32_t vfo_mem_mode; int32_t iq_freq_mode;
                 uint16_t filter_path_mem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX];
@@ -136,6 +136,11 @@ STUB void UiAction_CopyVfoABQuiet(void)
     const uint8_t o = is_vfo_b() ? VFO_A : VFO_B, b = ts.band->band_mode;
     vfo[o].band[b].dial_value = df.tune_new; vfo[o].band[b].decod_mode = ts.dmod_mode; vfo[o].band[b].digital_mode = ts.digital_mode; n_copy++;
 }
+/* pmr171_chanui_glue.h's (scan-remote-stop) */
+#define PMR171_REMOTE_MODE 0u
+#define PMR171_REMOTE_BAND 0xFFFFFFFFu
+STUB int Pmr171ChanUi_RemoteSet(uint32_t to_hz);
+STUB void Pmr171ChanUi_RemoteApply(void);
 #include CKG_DECL
 static bool scan_fail;                         /* scan_begin finds nothing to scan */
 STUB bool scan_begin(bool mem) { (void)mem; return !scan_fail; }
@@ -1442,9 +1447,42 @@ static void c_unkey_order(void)   /* unkey-order: a channel recalled keyed, the 
 }
 
 #ifndef CKG_OLD
-/* scan-remote-stop: what the computer sets ends a scan, as a key does. set: the CAT, FT-817 or link handler's order */
-static void r_freq(uint32_t hz) { Pmr171ChanUi_RemoteSet(); Pmr171ChanUi_FreqMoved(df.tune_new, hz); df.tune_new = hz; }
-static void r_mode(uint8_t m) { Pmr171ChanUi_RemoteSet(); ts.dmod_mode = m; }
+/* scan-remote-stop: what the computer sets ends a scan. The FT-817 and link handlers' order */
+static void r_freq(uint32_t hz) { (void)Pmr171ChanUi_RemoteSet(hz); Pmr171ChanUi_FreqMoved(df.tune_new, hz); df.tune_new = hz; Pmr171ChanUi_RemoteApply(); }
+static void r_mode(uint8_t m) { (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_MODE); ts.dmod_mode = m; }
+/* the stock CAT's own handlers (glue_set_freq, _mode, _band and sandbox_note, cut out by the Makefile) over the real glue */
+#define FLAGS1_CAT_IN_SANDBOX 0x800u
+#define BAND_MODE_160 0
+struct cat_rsel { uint8_t mode; };
+static BandInfo band2 = { .band_mode = 2 };                        /* 2 m */
+static int mode_refused = -1;                                       /* a mode the radio has off */
+static uint32_t freq_delta(void) { return 0; }
+static vfo_name_t get_active_vfo(void) { return is_vfo_b() ? VFO_B : VFO_A; }
+static void Pmr171Cat_ModeNow(uint8_t mode, struct cat_rsel *m) { m->mode = mode; }
+static uint8_t Pmr171Cat_ModeDemod(uint8_t m) { return m; }
+static bool cat_rsel_from_cat(uint8_t m, struct cat_rsel *r) { if (m > DEMOD_DIGI) return false; r->mode = m; return true; }
+static int Pmr171Cat_ModeTaken(const struct cat_rsel *w) { return w->mode != mode_refused; }
+static int Pmr171Cat_ModeApply(const struct cat_rsel *w, int named)
+{ (void)named; if (w->mode == mode_refused || w->mode == ts.dmod_mode) return 0; ts.dmod_mode = w->mode; return 1; }
+static void UiDriver_SelectBandMemory(uint16_t v, uint8_t b)
+{ df.tune_new = vfo[v].band[b].dial_value; ts.dmod_mode = vfo[v].band[b].decod_mode; ts.band = b == 2 ? &band2 : &band0; }
+/* pmr171_uikeys_glue.c's band_to: the old band's memory stored (the VFO's own on a channel), the new band, the mode kept */
+static void Pmr171UiKeys_TuneBand(uint32_t hz)
+{
+    Pmr171ChanUi_FreqMoved(df.tune_new, hz);
+    const uint8_t nb = bandof(hz), cur = ts.band->band_mode, m = ts.dmod_mode;
+    if (nb != cur) {
+        if (ts.cat_band_index == 255) {
+            uint32_t own_hz = df.tune_new; uint8_t dm = ts.dmod_mode, dg = ts.digital_mode;
+            Pmr171ChanUi_BandSlot(&own_hz, &dm, &dg);
+            vfo[get_active_vfo()].band[cur] = (VfoReg){ own_hz, dm, dg };
+        } else ts.cat_band_index = 255;
+        UiDriver_SelectBandMemory(get_active_vfo(), nb);
+        ts.dmod_mode = m;
+    }
+    df.tune_new = hz;
+}
+#include CKG_CATSET
 /* a case with more than one set-up: the glue as at power-on each time */
 static void fresh(bool chan) { cui_ready = 0; want.set = 0; own_kept = 0; real_scan = false; setup2(chan); }
 static void k_remote_freq(void)   /* a frequency: the scan over, the frequency kept, the VFO's tones and power, no channel */
@@ -1453,7 +1491,7 @@ static void k_remote_freq(void)   /* a frequency: the scan over, the frequency k
         fresh(chan);
         mem_to(chan, 5, 9);
         r_freq(14074000u);
-        CHECK(!cui.scanning && cui.state == CUI_VFO && Pmr171ChanUi_KeyUpWait());   /* a key-up waits for the apply */
+        CHECK(!cui.scanning && cui.state == CUI_VFO && !Pmr171ChanUi_KeyUpWait() && cui.on == CHANUI_ON_NONE);   /* applied at once */
         for (int i = 0; i < 100; i++) tick();
         CHECK(!cui.scanning && df.tune_new == 14074000u && cui.on == CHANUI_ON_NONE && !Pmr171ChanUi_KeyUpWait());
         CHECK(!split_on && ts.fm_subaudible_tone_gen_select == 0 && ts.power_level == VFO_PWR);
@@ -1462,13 +1500,14 @@ static void k_remote_freq(void)   /* a frequency: the scan over, the frequency k
         rx();
     }
 }
-static void k_remote_same(void)   /* the frequency the scan is on: it ends there; a set and a key-up in one pass */
+static void k_remote_same(void)   /* the frequency the scan is on: it ends there, on its channel; a set and a key-up in one pass */
 {
     fresh(false);
     mem_to(false, 5, 9);
     r_freq(146940000u);
+    CHECK(!cui.scanning && df.tune_new == 146940000u && cui.on == 9);
     tick();
-    CHECK(!cui.scanning && df.tune_new == 146940000u && cui.on == CHANUI_ON_NONE);
+    CHECK(!cui.scanning && df.tune_new == 146940000u && cui.on == 9);
     fresh(false);
     mem_to(false, 5, 9);
     r_freq(14074000u);
@@ -1477,16 +1516,14 @@ static void k_remote_same(void)   /* the frequency the scan is on: it ends there
 }
 static void k_remote_mode(void)   /* a mode, then a frequency and a mode before the Tick: each as set */
 {
-    fresh(false);
-    mem_to(false, 5, 9);
-    r_mode(DEMOD_CW);
-    for (int i = 0; i < 100; i++) tick();
-    CHECK(!cui.scanning && ts.dmod_mode == DEMOD_CW && df.tune_new == 146940000u && cui.on == CHANUI_ON_NONE);
-    fresh(true);                                                    /* from channel mode: left, as by a frequency */
-    mem_to(true, 5, 9);
-    r_mode(DEMOD_CW);
-    tick(); tick();
-    CHECK(!cui.scanning && cui.state == CUI_VFO && ts.dmod_mode == DEMOD_CW && df.tune_new == 146940000u);
+    for (int chan = 0; chan < 2; chan++) {
+        fresh(chan);
+        mem_to(chan, 5, 9);
+        r_mode(DEMOD_CW);
+        for (int i = 0; i < 100; i++) tick();
+        CHECK(!cui.scanning && ts.dmod_mode == DEMOD_CW && df.tune_new == 146940000u && cui.on == 9);
+        CHECK(cui.state == (chan ? CUI_CHAN : CUI_VFO));            /* as a PTT's stop */
+    }
     fresh(true);
     mem_to(true, 5, 9);
     r_freq(7074000u); r_mode(DEMOD_USB);
@@ -1506,15 +1543,228 @@ static void k_remote_look(void)   /* in a band scan's priority look: back to the
     tick(); tick();
     CHECK(!cui.scanning && df.tune_new == 7100000u && ts.dmod_mode == DEMOD_USB);   /* the band's mode, not the channel's */
 }
+/* fix-374 (review-374): the VFO on 14.074 MHz USB, power 3, B on 14.200; 5: 146.520, TX 147.120, tone 12, power level 1,
+ * TX row off when txoff. scan: a memory scan stopped on nothing, its dial on 5; else, with chan, channel 5 in use */
+#define OWN_HZ 14074000u
+#define OWN_B  14200000u
+static void rs_fresh(bool scan, bool chan, bool txoff)
+{
+    fresh(false);
+    cat_mode_req = 0xFFu; mode_refused = -1; prot_pending = 0;
+    ts.band = &band0; ts.cat_band_index = 255; ts.flags1 = 0; ts.menu_mode = 0;
+    memset(vfo, 0, sizeof vfo);
+    vfo[VFO_A].band[2] = (VfoReg){ 145000000u, DEMOD_FM, 0 };
+    vfo_other.dial_value = OWN_B; vfo_other.decod_mode = DEMOD_USB;
+    df.tune_new = OWN_HZ; ts.dmod_mode = DEMOD_USB; ts.power_level = 3;
+    if (!txoff) ROM[5].flags &= (uint8_t)~CHAN_FLAG_TX_OFF;
+    EXT[5][0] = CHANUI_EXT_VERSION; EXT[5][CHANUI_EXT_POWER] = 4u;
+    tick();
+    if (chan) { Pmr171ChanUi_CatMode(1); tick(); CHECK(cui.on == 5 && split_on); }
+    if (scan) mem_to(chan, 9, 5);
+}
+static bool keyed5(uint8_t mode, uint32_t tx_hz, bool txoff)        /* out on 5 in full, in this mode */
+{
+    return keyed_on.n == 1 && keyed_on.hz == 146520000u && keyed_on.mode == mode && keyed_on.split && keyed_on.tx_vfo == tx_hz
+           && keyed_on.tone == 12 && keyed_on.power == CHANUI_POWERS - 4u && keyed_on.txoff == txoff && cui.on == 5;
+}
+static bool keyed_own(uint32_t hz, uint8_t mode)                    /* out on no channel, on the VFO's own settings */
+{
+    return keyed_on.n == 1 && keyed_on.hz == hz && keyed_on.mode == mode && !keyed_on.split && keyed_on.tone == 0
+           && keyed_on.power == 3 && !keyed_on.txoff && cui.on == CHANUI_ON_NONE;
+}
+static bool own_kept_well(void)                                     /* what a save stores as the VFO's own */
+{
+    struct pmr171_own o;
+    return Pmr171ChanUi_SaveOwn(&o) && o.rx == OWN_HZ && o.dmod == DEMOD_USB && o.other == OWN_B && !o.split && o.power == 3 && o.gen == 0;
+}
+static bool no_chan_in_memory(void)                                 /* no band memory holds a value of 5's */
+{
+    for (int v = 0; v < 2; v++) for (int b = 0; b < MAX_BANDS; b++)
+        if (vfo[v].band[b].dial_value == 146520000u || vfo[v].band[b].dial_value == 147120000u) return false;
+    return true;
+}
+static void k_rs_same(void)   /* rule 1 (H1): a mode, or the scan's own frequency: 5 in full, its TX row, split and tone */
+{
+    for (int c = 0; c < 24; c++) {
+        const bool chan = c & 1, txoff = c & 2, first_tick = c & 4;
+        const int what = c >> 3;                                    /* 0 a mode it is in, 1 another mode, 2 the frequency */
+        rs_fresh(true, chan, txoff);
+        const uint32_t b = vfo_other.dial_value;                    /* what the program read for B */
+        if (what == 2) glue_set_freq(146520000u, b);
+        else glue_set_mode(what ? DEMOD_AM : DEMOD_FM, DEMOD_USB);
+        CHECK(!cui.scanning && cui.on == 5 && own_kept_well());
+        if (first_tick) tick();
+        key_up();
+        CHECK(keyed5(what == 1 ? DEMOD_AM : DEMOD_FM, 147120000u, txoff));
+        rx();
+        CHECK(own_kept_well());
+        Pmr171ChanUi_PowerOff();                                    /* the VFO's own back whole */
+        CHECK(df.tune_new == OWN_HZ && ts.dmod_mode == DEMOD_USB && vfo_other.dial_value == OWN_B && !split_on);
+    }
+    rs_fresh(true, false, true);                                    /* the FT-817 and link order */
+    r_freq(146520000u);
+    key_up();
+    CHECK(keyed5(DEMOD_FM, 147120000u, true));
+    rx();
+    band_to_prio();                                                 /* a look on 9: its own frequency read back and set */
+    r_freq(147000000u);
+    key_up();
+    CHECK(on9());
+}
+static void k_rs_move(void)   /* rule 2 (M1, M2): another frequency: on the VFO's own mode, tones and power */
+{
+    for (int c = 0; c < 8; c++) {
+        const bool chan = c & 1, txoff = c & 2, first_tick = c & 4;
+        rs_fresh(true, chan, txoff);
+        glue_set_freq(14076000u, vfo_other.dial_value);
+        if (first_tick) tick();
+        key_up();
+        CHECK(keyed_own(14076000u, DEMOD_USB) && cui.state == CUI_VFO && no_chan_in_memory());
+        CHECK(vfo_other.dial_value == OWN_B);
+        rx();
+        struct pmr171_own o;
+        CHECK(!Pmr171ChanUi_SaveOwn(&o));                           /* the live values are the VFO's own */
+        rs_fresh(true, chan, txoff);                                /* to 2 m: the 20 m memory gets the VFO's own */
+        glue_set_freq(145500000u, vfo_other.dial_value);
+        CHECK(vfo[VFO_A].band[1].dial_value == OWN_HZ && vfo[VFO_A].band[1].decod_mode == DEMOD_USB && ts.band->band_mode == 2);
+        CHECK(no_chan_in_memory() && vfo[VFO_B].band[1].dial_value == OWN_B);
+        key_up();
+        CHECK(keyed_own(145500000u, DEMOD_USB));
+        rx();
+        rs_fresh(true, chan, txoff);                                /* a band: its memory, from the VFO */
+        glue_set_band(3);                                           /* UHSDR's band 2 */
+        CHECK(!cui.scanning && df.tune_new == 145000000u && ts.dmod_mode == DEMOD_FM && cui.on == CHANUI_ON_NONE && no_chan_in_memory());
+        CHECK(ts.power_level == 3 && ts.fm_subaudible_tone_gen_select == 0 && !split_on);
+    }
+}
+static void k_rs_sandbox(void)   /* the CAT sandbox (#369's rule reads cat_band_index): noted on a move, the VFO's band */
+{
+    for (int chan = 0; chan < 2; chan++) {
+        rs_fresh(true, chan, true);
+        ts.flags1 = FLAGS1_CAT_IN_SANDBOX;
+        glue_set_freq(14076000u, 0);
+        CHECK(ts.cat_band_index == 1 && df.tune_new == 14076000u && ts.dmod_mode == DEMOD_USB && no_chan_in_memory());
+        rs_fresh(true, chan, true);                                 /* the scan's own: no CAT band, and a save has the VFO's own */
+        ts.flags1 = FLAGS1_CAT_IN_SANDBOX;
+        glue_set_freq(146520000u, 0);
+        CHECK(ts.cat_band_index == 255 && cui.on == 5 && own_kept_well());
+        rs_fresh(true, chan, true);                                 /* the VFO's own frequency: nothing of a scan's left */
+        ts.flags1 = FLAGS1_CAT_IN_SANDBOX;
+        glue_set_freq(OWN_HZ, 0);
+        CHECK(ts.cat_band_index == 255 && df.tune_new == OWN_HZ && ts.dmod_mode == DEMOD_USB && cui.on == CHANUI_ON_NONE);
+        CHECK(cui.state == CUI_VFO);                                /* channel mode left, though the dial didn't move */
+    }
+}
+static void k_rs_lost(void)   /* M3: power, split, the TX frequency and a tone set in the same pass as the frequency hold */
+{
+    for (int c = 0; c < 12; c++) {
+        const bool txoff = c & 1, ft817 = c & 2;
+        const int from = c >> 2;                                    /* 0 a scan from the VFO, 1 from channel mode, 2 on 5, no scan */
+        rs_fresh(from != 2, from != 0, txoff);
+        if (ft817) r_freq(14076000u); else glue_set_freq(14076000u, 0);
+        CHECK(!split_on && vfo_other.dial_value == OWN_B && !Pmr171ChanUi_KeyUpWait());   /* L3: what the link's pre-check asks about */
+        ts.power_level = 4; split_on = true; other_vfo()->dial_value = 14080000u; ts.fm_subaudible_tone_gen_select = 7;
+        key_up();
+        CHECK(keyed_on.n == 1 && keyed_on.hz == 14076000u && keyed_on.power == 4 && keyed_on.split && keyed_on.tx_vfo == 14080000u);
+        CHECK(keyed_on.tone == 7 && !keyed_on.txoff && keyed_on.mode == (from == 2 ? DEMOD_FM : DEMOD_USB));
+        rx();
+        rs_fresh(from != 2, from != 0, txoff);                      /* a band, then a power */
+        glue_set_band(3);
+        ts.power_level = 4;
+        tick();
+        CHECK(ts.power_level == 4 && cui.on == CHANUI_ON_NONE);
+    }
+    rs_fresh(false, true, false);                                   /* unkey-order: the protection's restore goes first */
+    prot_pending = 1; prot_saved = ts.power_level; ts.power_level = 4;
+    glue_set_freq(14076000u, 0);
+    CHECK(cui.on == 5 && Pmr171ChanUi_KeyUpWait());
+    prot_tick(); tick();
+    CHECK(cui.on == CHANUI_ON_NONE && ts.power_level == 3);
+}
+static void k_rs_hamlib(void)   /* M4: Hamlib sends both VFOs in 0x09 and 0x0A, the other one as it last read it */
+{
+    for (int c = 0; c < 6; c++) {
+        const bool txoff = c & 1;
+        const int from = c >> 1;                                    /* as k_rs_lost's */
+        rs_fresh(from != 2, from != 0, txoff);
+        uint32_t a = df.tune_new, b = vfo_other.dial_value;         /* a poll in the scan */
+        glue_set_freq(a = 14076000u, b);                            /* frequency, mode, split, TX frequency, power, PTT */
+        CHECK(vfo_other.dial_value == OWN_B);                       /* 5's TX frequency read back is no set */
+        glue_set_mode(DEMOD_USB, DEMOD_USB);
+        split_on = true;
+        glue_set_freq(a, b = 14080000u);
+        ts.power_level = 4;
+        key_up();
+        CHECK(keyed_on.n == 1 && keyed_on.hz == a && keyed_on.tx_vfo == b && keyed_on.split && keyed_on.mode == DEMOD_USB);
+        CHECK(keyed_on.power == 4 && keyed_on.tone == 0 && !keyed_on.txoff && no_chan_in_memory());
+        rx();
+        if (from == 2) continue;
+        rs_fresh(true, from, txoff);                                /* B alone: A as read, 5's: the scan ends on 5 */
+        glue_set_freq(146520000u, 146000000u);
+        key_up();
+        CHECK(keyed5(DEMOD_FM, 146000000u, txoff));                 /* TX where B was set; 5's TX row counts */
+        rx();
+        CHECK(own_kept_well());
+        rs_fresh(true, from, txoff);                                /* the same, A read on a channel before */
+        glue_set_freq(146940000u, 146000000u);
+        key_up();
+        CHECK(!cui.scanning && keyed_own(146940000u, DEMOD_USB));
+        rx();
+    }
+}
+static void k_rs_vfo_mode(void)   /* L1: 0x42 0 and a mode in one pass: the VFO's own back, then the mode */
+{
+    for (int c = 0; c < 6; c++) {
+        const bool txoff = c & 1;
+        const int from = c >> 1;
+        rs_fresh(from != 2, from != 0, txoff);
+        Pmr171ChanUi_CatMode(0); glue_set_mode(DEMOD_CW, DEMOD_USB);
+        for (int i = 0; i < 3; i++) tick();
+        key_up();
+        CHECK(!cui.scanning && cui.state == CUI_VFO && keyed_own(OWN_HZ, DEMOD_CW));
+        rx();
+        rs_fresh(from != 2, from != 0, txoff);
+        Pmr171ChanUi_CatMode(0); glue_set_freq(146520000u, 0);      /* and 5's own frequency: the VFO on it */
+        key_up();
+        CHECK(!cui.scanning && keyed_own(146520000u, DEMOD_USB));
+        rx();
+    }
+    rs_fresh(true, false, true);                                    /* the menu up refuses 0x42: 5 in full */
+    ts.menu_mode = 1;
+    Pmr171ChanUi_CatMode(0); glue_set_mode(DEMOD_FM, DEMOD_USB);
+    ts.menu_mode = 0;
+    key_up();
+    CHECK(keyed5(DEMOD_FM, 147120000u, true));
+    rx();
+    rs_fresh(true, true, true);                                     /* 0x42 1 in a scan does nothing */
+    Pmr171ChanUi_CatMode(1); glue_set_freq(14076000u, 0);
+    tick(); tick();
+    CHECK(cui.state == CUI_VFO && df.tune_new == 14076000u && cui.on == CHANUI_ON_NONE);
+    rs_fresh(true, false, true);
+    Pmr171ChanUi_CatMode(1); glue_set_mode(DEMOD_AM, DEMOD_USB);
+    tick(); tick();
+    CHECK(cui.state == CUI_VFO && cui.on == 5 && ts.dmod_mode == DEMOD_AM);   /* the mode set holds */
+}
+static void k_rs_refused(void)   /* L2: a mode refused, or unknown: nothing changes, the scan goes on */
+{
+    rs_fresh(true, false, true);
+    mode_refused = DEMOD_DIGI;
+    glue_set_mode(DEMOD_DIGI, DEMOD_USB);
+    CHECK(cui.scanning && ts.dmod_mode == DEMOD_FM && df.tune_new == 146520000u);
+    glue_set_mode(9, 9);
+    CHECK(cui.scanning && ts.dmod_mode == DEMOD_FM && df.tune_new == 146520000u);
+    key_up();
+    CHECK(keyed5(DEMOD_FM, 147120000u, true));
+}
 static void k_remote_none(void)   /* no scan, or keyed: nothing */
 {
     fresh(true);
     const struct snap a = snap();
-    Pmr171ChanUi_RemoteSet(); tick();
+    (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_MODE); tick();
     CHECK(same(a, snap()) && !Pmr171ChanUi_KeyUpWait());
     mem_to(true, 5, 9);
     tx();
-    Pmr171ChanUi_RemoteSet();
+    (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_MODE);
     CHECK(cui.scanning);                                            /* the key-up ends it at the Tick */
     tick();
     CHECK(!cui.scanning && want.how == W_FULL && want.ch == 9);
@@ -1559,6 +1809,13 @@ int main(void)
     run("scan-remote-stop: a set in a priority look", k_remote_look);
     run("scan-remote-stop: no scan, and keyed", k_remote_none);
     run("scan-remote-stop: CAT 0x42 0 in a scan", k_remote_vfo);
+    run("fix-374 H1: a mode or the scan's own frequency ends on the channel in full", k_rs_same);
+    run("fix-374 M1, M2: another frequency or a band, on the VFO's own", k_rs_move);
+    run("fix-374: the CAT band note after a scan", k_rs_sandbox);
+    run("fix-374 M3: sets in the same pass as the frequency", k_rs_lost);
+    run("fix-374 M4: Hamlib's order, both VFOs in each set", k_rs_hamlib);
+    run("fix-374 L1: 0x42 0 and a set in one pass", k_rs_vfo_mode);
+    run("fix-374 L2: a refused mode", k_rs_refused);
 #endif
     run("unkey order: the channel's step after the restore", c_unkey_order);
     run("keys and knob keyed", c_keys);

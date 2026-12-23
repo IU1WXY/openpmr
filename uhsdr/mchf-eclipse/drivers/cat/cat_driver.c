@@ -1069,10 +1069,13 @@ static void CatDriver_HandleCommands()
             }
             f *= 10;
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
-            Pmr171ChanUi_RemoteSet(); // scan-remote-stop: a running scan ends
+            (void)Pmr171ChanUi_RemoteSet(f - fdelta); // scan-remote-stop: a running scan ends
             Pmr171ChanUi_FreqMoved(df.tune_new, f - fdelta); // review-251b R2
 #endif
             df.tune_new = f - fdelta;
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            Pmr171ChanUi_RemoteApply();
+#endif
 
             resp[0] = 0;
             bc = 1;
@@ -1153,7 +1156,6 @@ static void CatDriver_HandleCommands()
                 resp[0] = 0xFF; // NACK
                 break;
             }
-            Pmr171ChanUi_RemoteSet(); // scan-remote-stop: a running scan ends
 #endif
 
             uint8_t new_mode = ts.dmod_mode;
@@ -1199,6 +1201,12 @@ static void CatDriver_HandleCommands()
             default:
                 resp[0] = 0xFF; // NACK
             }
+#ifdef PMR171_BOARD
+            if (resp[0] == 0)
+            {
+                (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_MODE); // scan-remote-stop: a running scan ends; a NACK ends none
+            }
+#endif
             if  (new_mode != ts.dmod_mode || new_cwlsb != ts.cw_lsb || new_fmdev5khz != RadioManagement_FmDevIs5khz() )
             {
                 if(ts.flags1 & FLAGS1_CAT_IN_SANDBOX)           // if running in sandbox store active band
