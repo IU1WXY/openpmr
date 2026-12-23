@@ -323,6 +323,13 @@ static uint8_t mode_to_cat(uint8_t dmod)
     return cat_rsel_to_cat(&s);
 }
 
+/* scan-remote-stop: 1 when a set to this mode is taken (or is on already), 0 refused: the check ModeApply makes */
+int Pmr171Cat_ModeTaken(const struct cat_rsel *want)
+{
+    return cat_mode_applies(cat_rsel_to_cat(want), RadioManagement_IsApplicableDemodMode(Pmr171Cat_ModeDemod(want->mode)),
+                            ts.iq_freq_mode != FREQ_IQ_CONV_MODE_OFF);
+}
+
 /* The mode a set leaves: 1 when it moved.  Plain DIGI, no codec, unless a DIGI mode is on already. */
 int Pmr171Cat_ModeApply(const struct cat_rsel *want, int digi_named)
 {
@@ -346,15 +353,29 @@ int Pmr171Cat_ModeApply(const struct cat_rsel *want, int digi_named)
 }
 
 /* ---- struct cat_radio_ops ---------------------------------------------- */
+/* fix-374-2: a frequency set carries the other VFO's as the program last knew it. b_told: that frequency as the last
+ * status told it, 0 when the program had set it itself (b_set). b_held: one sent back and not written, for a split on */
+static uint32_t b_told, b_set, b_held;
+static uint32_t tell_b(uint32_t hz)
+{
+    b_told = hz == b_set ? 0 : hz;
+    if (b_told) b_set = 0;
+    b_held = 0;
+    return hz;
+}
+
 static void glue_set_freq(uint32_t a_hz, uint32_t b_hz)
 {
     const bool on_b = is_vfo_b();
     const uint32_t act = on_b ? b_hz : a_hz, oth = on_b ? a_hz : b_hz;
+    const bool told = oth == b_told, split = Pmr171ChanUi_SplitSet();
+    bool oth_chan = false;
 
     if (Pmr171PttStop_OnAir())
         return;   /* review-fixes: never in TX, as the link's STATE_SET (the dispatcher drops it too) */
     if (act) {
         const uint32_t f = act - freq_delta();
+        oth_chan = Pmr171ChanUi_RemoteSet(f);   /* scan-remote-stop: a running scan ends */
         if (f != df.tune_new) {
             Pmr171ChanUi_FreqMoved(df.tune_new, f);   /* chan-txoff (review-251 F3): no channel's frequency */
             if (ts.flags1 & FLAGS1_CAT_IN_SANDBOX) {
@@ -362,10 +383,24 @@ static void glue_set_freq(uint32_t a_hz, uint32_t b_hz)
                 df.tune_new = f;          /* applied by the main loop; the sandbox keeps the band memory out */
             } else
                 Pmr171UiKeys_TuneBand(f); /* dial-fix-2: as the link's STATE_SET, the band memory moves with the frequency */
+            Pmr171ChanUi_RemoteApply();   /* before the other VFO, and a power or split set in the same pass */
         }
     }
-    if (oth)
+    if (!oth)
+        return;
+    /* scan-remote-stop: with split off, the frequency the radio told sent back is no set, neither over the TX frequency of
+     * the channel the scan ended on nor, a channel's, into the VFO's own. fix-374-2: with split on it is where TX goes.
+     * fix-374-3: nor when the program sends it again before it reads the status */
+    const bool again = oth == b_held;
+    b_held = 0;
+    if (told && !split && (oth_chan || again))
+        b_held = oth;
+    else if (told && !split)
         other_vfo()->dial_value = oth;    /* dial-fix-2: after the band move, the new band's other VFO */
+    else {
+        b_set = oth;
+        Pmr171ChanUi_RemoteB(oth, split);
+    }
 }
 
 static void glue_set_mode(uint8_t a_mode, uint8_t b_mode)
@@ -375,6 +410,9 @@ static void glue_set_mode(uint8_t a_mode, uint8_t b_mode)
 
     if (Pmr171PttStop_OnAir())
         return;   /* tx-vu-2: no mode change in TX, as the link's SET and the Mode key (the dispatcher drops it too) */
+    Pmr171Cat_ModeNow(ts.dmod_mode, &s);
+    if (cat_rsel_from_cat(on_b ? b_mode : a_mode, &s) && Pmr171Cat_ModeTaken(&s))
+        (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_MODE);   /* scan-remote-stop: a refused mode ends no scan */
     Pmr171Cat_ModeNow(other_vfo()->decod_mode, &s);
     if (cat_rsel_from_cat(on_b ? a_mode : b_mode, &s))
         other_vfo()->decod_mode = Pmr171Cat_ModeDemod(s.mode);
@@ -407,8 +445,10 @@ static void glue_select_vfo(bool want_b)
 {
     if (Pmr171PttStop_OnAir())
         return;   /* tx-vu-3: no VFO swap in TX (the dispatcher drops it too); UiAction_ToggleVfoAB refuses it as well */
-    if (want_b != is_vfo_b())
+    if (want_b != is_vfo_b()) {
+        b_told = b_set = b_held = 0;   /* fix-374-2: the other VFO is another one now */
         UiAction_ToggleVfoAB();
+    }
 }
 
 
@@ -418,6 +458,26 @@ static void glue_set_split(bool on)
         return;   /* tx-vu-3: no split change in TX: it would move the TX frequency with no TX check */
     if (on != is_splitmode())
         UiDriver_SetSplitMode(on);
+}
+
+/* fix-374-2: 0x1C: a running scan ends first; on, TX goes to the other VFO's frequency as the program last sent it */
+static void cat_set_split(bool on)
+{
+    if (Pmr171PttStop_OnAir())
+        return;   /* as glue_set_split: refused, so it ends no scan */
+    Pmr171ChanUi_RemoteWill(PMR171_RK_SPLIT, on);
+    glue_set_split(on);
+    if (on && b_held) {
+        b_set = b_held;
+        Pmr171ChanUi_RemoteB(b_held, true);
+    }
+    b_held = 0;
+}
+
+static void cat_power(power_level_t lvl)
+{
+    Pmr171ChanUi_RemoteWill(PMR171_RK_POWER, (uint8_t)lvl);   /* fix-374-2: a running scan ends first */
+    RadioManagement_SetPowerLevel(ts.band, lvl);
 }
 
 static power_level_t percent_to_level(int32_t pct)
@@ -718,10 +778,13 @@ static void glue_set_level(uint8_t cmd, int32_t v)
         /* power-steps: the stock's step for the range (cat_power_step); tx-review-5 finding 5: in steps by
          * the levels table, never a UHSDR level there (a step 0 is held to step 1 by SetPowerLevel) */
         if (RadioManagement_PowerLevels() != &mchf_power_levelsInfo)
-            (void)RadioManagement_SetPowerStep(cat_power_step(pmr171_pwr_range,   /* tuner-floor: the link's and the panel's setter */
-                (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v)));
+        {   /* tuner-floor: the link's and the panel's setter; fix-374-2: a running scan ends first, as for the link's */
+            const uint8_t st = cat_power_step(pmr171_pwr_range, (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v));
+            Pmr171ChanUi_RemoteWill(PMR171_RK_POWER, (uint8_t)(PMR171_POWER_STEPS - st));
+            (void)RadioManagement_SetPowerStep(st);
+        }
         else
-        RadioManagement_SetPowerLevel(ts.band, percent_to_level(cat_power_percent(
+        cat_power(percent_to_level(cat_power_percent(
             pmr171_pwr_range, cat_power_scale(pmr171_pwr_range, (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v)))));
         break;
     case CAT_SPAN:          /* 0x22: code c spans 48 kHz >> c (cat_span_hz, the
@@ -770,7 +833,7 @@ static uint8_t glue_fill_status(uint8_t out[27])
     const bool on_b = is_vfo_b();
     const VfoReg *o = other_vfo();
     const uint8_t  act_m = mode_to_cat(ts.dmod_mode), oth_m = mode_to_cat(o->decod_mode);
-    const uint32_t act_f = df.tune_new + freq_delta(), oth_f = o->dial_value;
+    const uint32_t act_f = df.tune_new + freq_delta(), oth_f = tell_b(o->dial_value);
 
     s.tx     = ts.txrx_mode == TRX_MODE_TX;
     s.mode_a = on_b ? oth_m : act_m;
@@ -884,9 +947,11 @@ static void glue_set_band(uint8_t b)
 {
     if (b > 13 || Pmr171PttStop_OnAir())
         return;
+    (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_BAND);
     const uint32_t was = df.tune_new;
     UiDriver_SelectBandMemory(get_active_vfo(), b == 0 ? BAND_MODE_160 : (uint8_t)(b - 1));
     Pmr171ChanUi_FreqMoved(was, df.tune_new);   /* review-251b R2: the CAT band select */
+    Pmr171ChanUi_RemoteApply();
 }
 
 static bool glue_in_tx(void)
@@ -918,7 +983,7 @@ static const struct cat_radio_ops glue_ops = {
     .set_mode    = glue_set_mode,
     .set_ptt     = glue_set_ptt,
     .select_vfo  = glue_select_vfo,
-    .set_split   = glue_set_split,
+    .set_split   = cat_set_split,
     .set_band    = glue_set_band,
     .set_level   = glue_set_level,
     .chan_read   = glue_chan_read,

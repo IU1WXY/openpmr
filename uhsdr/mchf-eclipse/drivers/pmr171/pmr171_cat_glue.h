@@ -70,6 +70,7 @@ void CatDriver_DropPtt(void);
 struct cat_rsel;
 void Pmr171Cat_ModeNow(uint8_t dmod, struct cat_rsel *s);   /* UHSDR's demod mode, with ts's CW and DIGI sides */
 uint8_t Pmr171Cat_ModeDemod(uint8_t rm);                    /* enum cat_rmode to UHSDR's demod mode */
+int Pmr171Cat_ModeTaken(const struct cat_rsel *want);   /* 0: refused, ModeApply would change nothing */
 int Pmr171Cat_ModeApply(const struct cat_rsel *want, int digi_named);   /* in RX only: 1 when the mode moved */
 /* The quick panels: a receive panel control (rxp_ctl_t) or CW panel control (cwp_ctl_t:
  * KEY, STF and SPEED only) read as CAT reads it and set as CAT sets it. */
