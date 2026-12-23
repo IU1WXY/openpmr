@@ -256,6 +256,15 @@ const char *const ua_rs_moved[UA_RS_LINES] = {   /* fix-123-1 1: not moved, the 
     "saved: those not in the app's",
     "backup lost; settings, keys kept.",
 };
+static const char *const ua_rs_kept[UA_RS_LINES] = {   /* store-next-4: damaged, the other sector's good copy kept */
+    "Keeps the good copy, erases the",
+    "damaged one. Only changes saved in",
+    "the damaged one are lost.",
+};
+const char *const *ua_rs_text(unsigned offer)
+{
+    return offer == 2u ? ua_rs_other : offer == 3u ? ua_rs_moved : offer == 4u ? ua_rs_kept : ua_rs_lines;
+}
 const char ua_rs_yes[] = "Yes, reset";
 const char ua_rs_refused[] = "Not reset: in TX, or the erase failed";
 const char ua_rs_going[] = "Store reset, restarting";

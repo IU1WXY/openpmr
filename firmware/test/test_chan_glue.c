@@ -440,7 +440,18 @@ static void case_reset_damaged(void)
     CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 1);
     const char* n = Pmr171Chan_Note();
     CHECK(n && strcmp(n, "STORE DAMAGED, TX OFF") == 0);
+    CHECK(Pmr171Chan_ResetOffer() == 4);             /* store-next-4: its confirm says the good copy is kept */
     CHECK(Pmr171Chan_ResetStore() == 1 && erased == 1u << a && po[0] != 0xFF && pa[0] == 0xFF);
+}
+/* store-next-4: damaged with nothing good beside: both sectors go, so the confirm stays the closed store's (offer 1) */
+static void case_reset_damaged_alone(void)
+{
+    const uint16_t id = 7, v = 70;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetPut(id, v) == 0);
+    ((uint8_t*)(uintptr_t)(0x08000000u + cs.sector[cs.active] * CHANSTORE_SECTOR_SIZE))[28] ^= 1;
+    next_boot();
+    CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 1 && Pmr171Chan_ResetOffer() == 1);
+    CHECK(Pmr171Chan_ResetStore() == 1 && erased == 3u << CHANSTORE_SECTOR_A);
 }
 /* store-next-4 (review-store-next M1): the erase of the older copy cut, its front at zero, some of its log left: the
  * store opens on the good copy with no note, TX on, and the serial diagnostics name the sector */
@@ -528,6 +539,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "store-v2-fix-5 6: Reset store refused in TX", case_reset_tx },
     { "fix-6-2 4: Reset store keeps a good copy beside a damaged one", case_reset_damaged },
     { "store-next-4: the older copy's erase cut: the good one used, no note", case_old_erase_cut },
+    { "store-next-4: a damaged store with no good copy: both erased", case_reset_damaged_alone },
     { "store-asks 2: two start-up faults of any cause close it", case_any_faults },
     { "store-asks 1: a lost save names its setting", case_lost_named },
     { "store-asks 1: a lost save with no row: the note as before", case_lost_no_row },
