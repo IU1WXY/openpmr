@@ -750,6 +750,7 @@ class Ctx:
         self.cat_keys, self.link_text = False, b""      # K3: 0x21 d0 2 inside cat_only; K4: TEXT_SEND (CW)
         self.caps, self.after_link = None, False    # the last HELLO_ACK's capability bits; a link session just closed
         self.x_blind, self.touch, self.dry_t0 = [], None, False   # key-ups with no SWR; touch_start; x_dry
+        self.notes = []                             # said at the end of the result line
         self.blind_reset = False                    # _unkey_all's reset with nothing read, sent once
         self.found, self.t_look = None, None        # found_on: what found_back puts back; touch_start's time
         self.low = None                             # low_on: the Low power value low_back puts back
@@ -3146,7 +3147,7 @@ def look(ctx):
     gone = [what for k, (what, _) in POWER_FIELDS.items() if k not in v]
     if gone:
         ctx.rec("probe", "power fields not in this ELF", "", ", ".join(gone), None)
-        print(f"{ctx.a.row}: not in this ELF, so not checked while keyed: {', '.join(gone)}", file=ctx.out)
+        ctx.notes.append(f"not in this ELF, so not checked while keyed: {', '.join(gone)}")
     if wrong:
         raise Refused("nothing set: " + "; ".join(wrong))
 
@@ -3201,7 +3202,7 @@ def found_back(ctx):
                 ctx.found = None
                 with contextlib.suppress(FileNotFoundError):
                     os.remove(os.path.join(KEY_DIR, FOUND_RECORD))
-                print(f"{ctx.a.row}: put back as found: {found_text(f)}", file=ctx.out)
+                ctx.notes.append(f"put back as found: {found_text(f)}")
                 return ""
             why = f"read back {found_text(now)}"
             if off == ["lock"]:
@@ -4425,6 +4426,7 @@ def main(argv=None, **inject) -> int:
             os.close(lock)
     if left:
         code, word, figs = code or 1, "FAIL" if code == 0 else word, f"{figs}; {left}"
+    figs = "; ".join([figs, *ctx.notes])
     ctx.summary(f"{a.row} {word}: {figs}; {ctx.fails} failed checks, {ctx.clock() - t0:.1f} s, "
                 f"{os.path.basename(ctx.base)}.csv")
     return code

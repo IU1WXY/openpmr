@@ -442,6 +442,17 @@ class FakeProbe:
     def image_differs(self):
         return getattr(self.r, "other_image", None)
 
+    def watch(self, cap_s, clock=None):       # one pass before anything is set (look); XProbe and KProbe have more
+        r = self.r
+
+        class One:
+            def next(self, timeout):
+                return r.clock(), {"txrx": int(r.tx)}
+
+            def close(self):
+                pass
+        return One()
+
     def fm_hi(self):                  # Probe.fm_hi: None, an image without #318
         return getattr(self.r, "fm_hi", None)
 
@@ -924,6 +935,7 @@ class XRadio(FakeRadio):
         self.settings[169][0], self.settings[433][0] = 0, 1
         self.prange, self.swr, self.pa, self.mv, self.fwd, self.flags_x = 0, 1.2, 30, 13000, 0.1, 0
         self.swr_trips, self.events, self.bad_read, self.rig_cmds, self.key_at = 0, [], False, [], []
+        self.key_ma = []
         self.touch = {"keys": 7, "detents": 40, "knob": 2, "ptt": 3}      # the firmware's counts since start
 
     def key(self, src):
@@ -932,6 +944,7 @@ class XRadio(FakeRadio):
         if ok:
             self.flags_x = 0
             self.key_at.append(self.clock())
+            self.key_ma.append(self.ma)      # the mode keyed: the row puts the radio's own back after
             if self.swr_trips:
                 self.swr_trips -= 1
                 self.events.append((0.3, lambda r: (r.unkey("swr", reason=1), setattr(r, "flags_x", 4))))
@@ -1036,7 +1049,7 @@ def test_x_one_keyup_and_only_allowed_frames(xrig, tmp_path):
     radio, run = xrig
     code, out = run("--secs", "3")
     assert code == 0, out
-    assert radio.keyups == 1 and not radio.tx and radio.txl_hz == 7165000 and radio.ma == 6
+    assert radio.keyups == 1 and not radio.tx and radio.txl_hz == 7165000 and radio.key_ma == [6]
     assert radio.settings[437][0] == 40 and radio.step == 1
     rows = x_keyups(tmp_path)
     assert len(rows) == 1 and rows[0]["band"] == "40m" and rows[0]["stop"] == "" and rows[0]["tries"] == "1"
@@ -1517,7 +1530,7 @@ def test_k_rows_pass_with_only_their_frames(krig, row):
     if row == "K4":
         (text,) = radio.texts
         on = (U.cw_units(text) + 3) * fw_unit(radio.wpm) + radio.break_s()
-        assert 3.0 <= on <= 3.75 - U.K4_MARGIN_S and radio.ma == 3 and radio.txl_hz == 7030000
+        assert 3.0 <= on <= 3.75 - U.K4_MARGIN_S and radio.key_ma == [3] and radio.txl_hz == 7030000
 
 
 GUARDS = [(None, ["--no-tx"]), ({169: 1}, []), ({426: 0}, []), ({433: 0}, []), (None, ["--bands", "40m=7300000"]),
@@ -3585,7 +3598,7 @@ def test_settings_not_put_back_are_said_now_and_next_time(krig, monkeypatch, cap
 def test_settings_never_put_back_while_tx_may_be_on(krig):
     radio, run = krig
     _found(radio)
-    radio.stuck = {"rig", "cat", "link", "lapse", "timer", "bye", "close"}
+    radio.stuck = {"rig", "cat", "link", "lapse", "timer", "cw"}         # every path the unkey tries
     code, out = run("X")
     assert code == 2 and radio.tx and radio.fa == 7165000 and "NOT AS FOUND (TX does not read off)" in out, out
 
