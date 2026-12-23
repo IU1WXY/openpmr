@@ -83,6 +83,24 @@ The bootloader doesn't check what it wrote. A flash write that failed shows no e
 
 <!-- source: docs/install.md, docs/tester-guide.md -->
 
+## If the firmware keeps crashing: the rescue screen
+
+When three starts in a row don't finish, the radio stops trying and opens its updater by itself. The screen says OPENPMR RESCUE and "3 STARTS DID NOT FINISH". It doesn't transmit, and it has erased nothing.
+
+1. Connect the USB-C cable to your computer, start the app and press Connect radio. Bluetooth doesn't work on this screen.
+2. Press Update the radio and write a firmware file that worked before. The radio shows no notice this time: it starts to erase once the app sends a file it accepts. From a computer without the app: `pmr171 fw update FW-NEW.bin`, which makes no backup here.
+3. The radio restarts by itself with the new firmware.
+
+To try a normal start instead, hold POWER for 3 s to switch off, then turn the radio on. If it crashes again, the rescue screen comes back, after one to three starts. If the last line shows FAULT and a number, send a photo of it with your report.
+
+A start has finished once the radio has run for 30 s. Switching off, restarting from the app and updating don't count as crashes.
+
+The radio must read 11.0 V or more to take the file. If the rescue screen never comes up, use the stick, as above.
+
+Not seen on a radio yet.
+
+<!-- source: docs/serial-update.md -->
+
 ## Recovery over the debug link (SWD)
 
 Developers flash and back up over SWD with an ST-Link V2 and openocd, on the board's `P6` header. Back up the whole flash before you write anything: it holds your radio's own calibration, and nobody else's backup can replace it. The steps are in `docs/device-runs.md`. Never power the radio from the probe.
