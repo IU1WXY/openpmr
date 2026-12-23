@@ -124,6 +124,9 @@ static void ky_psk_set(int s) { ky_psk = s; ky_post = now_ms; }
 #define tx_by ky_tx_by
 #define TXSW_BY_LINE 1
 static int ky_tx_by;
+#define CwGen_KeysKept() false                             /* #373's kept CW keys: test_cwkeep and test_cwstop have them */
+#define CwGen_KeptMoved() false
+#define CwGen_DropKept() ((void)0)
 static volatile bool line_tx;                              /* as RadioManagement_Request_TxOn and TxOnLine keep it */
 #define RadioManagement_SwitchTxRx ky_switch
 #define RadioManagement_IsTxDisabled() false

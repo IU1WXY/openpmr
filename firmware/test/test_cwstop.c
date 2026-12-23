@@ -14,6 +14,18 @@
 #define CW_KEYER_MODE_ULTIMATE 3
 #define PMR171_BOARD 1
 #define PMR171_CAT 1
+#ifdef CS_KEEP
+#define CS_ASKED() CwGen_KeyAsked()
+#define CS_TXENDS() (CwGen_TxOff(), CwGen_TxEnds())
+void CwGen_KeyAsked(void);
+void CwGen_TxEnds(void);
+void CwGen_DropKept(void);
+static bool is_vfo_b(void) { return false; }
+bool CwGen_Keep(float *i, float *q, uint32_t n);
+bool CwGen_ProcessTx(float *i, float *q, float *side, uint32_t n);
+bool CwGen_KeysKept(void);
+bool CwGen_KeptMoved(void);
+#endif
 #ifndef CS_TXENDS
 #define CS_TXENDS() CwGen_TxOff()     /* RadioManagement_SwitchTxRx, at its switch to RX */
 #endif
@@ -99,9 +111,14 @@ static void ms1(void)
     now_ms++; blk_acc += 3; lev = 0;
     while (blk_acc >= 2) {
         blk_acc -= 2;
+        float i[32], q[32], side[32]; memset(i, 0, sizeof i); memset(side, 0, sizeof side);
+#ifdef CS_KEEP                                  /* cw-key-memory's keyer runs in receive too, and keys the air later */
+        if (ts.txrx_mode != TRX_MODE_TX) { (void)CwGen_Keep(i, q, 32); continue; }
+        const bool on = CwGen_ProcessTx(i, q, side, 32);
+#else
         if (ts.txrx_mode != TRX_MODE_TX) continue;
-        float i[32], q[32]; memset(i, 0, sizeof i);
         const bool on = CwGen_Process(i, q, 32);
+#endif
         double m = 0; if (on) for (int k = 0; k < 32; k++) if (fabsf(i[k]) > m) m = fabsf(i[k]);
         if (m > lev) lev = m;
     }

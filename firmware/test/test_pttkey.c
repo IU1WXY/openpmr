@@ -134,6 +134,23 @@ int main(void)
     ky_on = 1;
     carriers();
     digi();
+    /* every mode: a key-up nobody stops goes on, and one stop at any ms of it ends TX, once, with no second key-up */
+    static const char *const mname[] = { "voice", "RTTY", "PSK", "CW" };
+    for (int m = 0; m < 4; m++) for (int at = -1; at < KY_KEYUP_MS; at++) {
+        fresh(OPROTO_SSTV_IDLE);
+        ky_mode = m == 3 ? 0 : m;
+        ts.dmod_mode = m == 3 ? DEMOD_CW : DEMOD_USB;
+        ky_edge();
+        stop_at = at; stop_again = 0;
+        const int ups = ky_ups;
+        ky_run(1500);
+        KY_CHECK(ky_ups == ups + 1 && (ts.txrx_mode == TRX_MODE_TX) == (at < 0), "%s, a stop %d ms into the key-up: TX %d, %d key-ups", mname[m], at, ts.txrx_mode, ky_ups - ups);
+        stop_at = -1;
+        ky_line = false;
+        ts.ptt_req = false; ts.tx_stop_req = true; ky_run(1500);
+        KY_CHECK(ts.txrx_mode == TRX_MODE_RX, "%s: RX after it", mname[m]);
+    }
+    ky_mode = 0; ts.dmod_mode = DEMOD_USB;
     /* one flicker of 2 ms, at every ms, in a picture on a held PTT, with slow passes */
     for (uint32_t pass = 40; pass <= 80; pass += 40) for (uint32_t at = 0; at < pass; at++) {
         fresh(OPROTO_SSTV_ARMED);

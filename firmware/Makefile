@@ -497,7 +497,7 @@ build/test_cwstop: test/test_cwstop.c $(wildcard test/cwstop_stub/*.h) $(CWSTOP_
 	cp $(CWSTOP_CW) build/cwstop_cwgen.c
 	cp $(CWSTOP_DIGI) build/cwstop_digi.c
 	cp $(CWSTOP_TXT) build/cwstop_cwtext.c
-	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Itest/cwstop_stub -Ioproto -Icwtext -Itxpolicy -Ipttpin -Ikeyer -Iinclude $(KEYUP_D) -DCS_CWGEN='"$(abspath build/cwstop_cwgen.c)"' -DCS_DIGI='"$(abspath build/cwstop_digi.c)"' -DCS_CWTEXT='"$(abspath build/cwstop_cwtext.c)"' $(CWSTOP_X) test/test_cwstop.c cwtext/cwtext.c -lm -o $@
+	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Itest/cwstop_stub -Ioproto -Icwtext -Itxpolicy -Ipttpin -Ikeyer -Iinclude $(KEYUP_D) -DCS_CWGEN='"$(abspath build/cwstop_cwgen.c)"' -DCS_DIGI='"$(abspath build/cwstop_digi.c)"' -DCS_CWTEXT='"$(abspath build/cwstop_cwtext.c)"' $(if $(shell grep -l CwGen_KeyAsked $(CWSTOP_CW)),-DCS_KEEP) $(CWSTOP_X) test/test_cwstop.c cwtext/cwtext.c -lm -o $@
 build/test_pttstop_glue: test/test_pttstop_glue.c $(wildcard test/pttstop_stub/*.h) $(PTTS_SRC) $(RM_SRC) $(PTTP) | build
 	awk '/ptt_req && Pmr171PttStop_Drops/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/pttstop_gate.c
 	@grep -q 'ptt_req = false' build/pttstop_gate.c || { echo "pttstop: the PTT handler's gate not found in $(RM_SRC)"; exit 1; }

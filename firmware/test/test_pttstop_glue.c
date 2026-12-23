@@ -30,6 +30,7 @@ bool CatDriver_CatPttActive(void) { return cat != 0; }
 int Pmr171Oproto_PttActive(void) { return link_ptt; }
 void CwGen_DahIRQ(void) { dahs++; }
 void CwGen_DitIRQ(void) { }
+void CwGen_KeyAsked(void) { }
 void Pmr171Ptt_Press(void) { presses++; }
 int Pmr171Tuner_Busy(void);
 int Pmr171Tuner_Busy(void) { return 0; }
