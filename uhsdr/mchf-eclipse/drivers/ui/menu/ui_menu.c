@@ -3488,28 +3488,6 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
 
         break;
 */
-        case MENU_DEBUG_CLONEOUT:
-        txt_ptr = " Do it!";
-        clr = White;
-        if(var>=1)
-        {
-            const bool started = CatDriver_CloneOutStart();   // not while a CAT PTT keys, or with no USB
-            txt_ptr = started ? "Working" : "Refused";
-            var = 1;
-            clr = started ? Green : Red;
-        }
-        break;
-     case MENU_DEBUG_CLONEIN:
-        txt_ptr = " Do it!";
-        clr = White;
-        if(var>=1)
-        {
-            const bool started = CatDriver_CloneInStart();   // not while a CAT PTT keys, or with no USB
-            txt_ptr = started ? "Waiting" : "Refused";
-            var = 1;
-            clr = started ? Green : Red;
-        }
-        break;
         //     case MENU_DEBUG_NEW_NB:
         //         var_change = UiDriverMenuItemChangeEnableOnOffBool(var, mode, &ts.new_nb,0,options,&clr);
         //         break;//

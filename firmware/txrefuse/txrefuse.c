@@ -60,7 +60,6 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_TUNER_PINS]      = { "TX off: relay pins mismatch", 1 },
     [TXR_PA_DUTY]         = { "TX off: duty limit, PA cooling", 0 },
     [TXR_PTT_LATE]        = { "TX off: PTT on came too late", 1 },
-    [TXR_COPY_FAILED]     = { "TX off: settings copy failed", 1 },
 };
 
 txr_reason_t txr_from_txp(txp_result_t r)

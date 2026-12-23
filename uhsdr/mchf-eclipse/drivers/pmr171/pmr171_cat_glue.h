@@ -33,8 +33,6 @@ void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len);
 /* usb-rx-flow (usbd_cdc_if.c), the USB interrupt or masked: every ring a packet can go to has room
  * for a whole one; and: packets are asked for again after a wait. */
 #define PMR171_USB_PKT 64u
-/* fix-376-3: beside the link in an FT-817 byte's tag: it began a USB packet of its own, of five bytes */
-#define PMR171_FT817_OWN 0x80u
 int  Pmr171Cat_UsbRoom(void);
 void Pmr171Cat_UsbResumed(uint32_t held_ms);   /* held_ms: when the wait began */
 /* fix-376, the USB interrupt: the class's Init (a new configuration): nothing from before it is acted on. */

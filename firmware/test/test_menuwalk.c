@@ -124,6 +124,34 @@ static int read_src(const char *path, char *buf, size_t n)
     return 1;
 }
 
+/* fix-376-4: the FT-817 clone is out: no row, label or link id leads to it, its rows and its code are gone, and
+ * on this radio nothing opens UHSDR's own menu, whose position is kept in RAM only (0 at start) */
+static void test_no_clone(void)
+{
+    static char b[1u << 20];
+    static const char *const src[] = { "../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_structure.c", "../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu.c",
+        "../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_internal.h", "../uhsdr/mchf-eclipse/drivers/cat/cat_driver.c",
+        "../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_ft817.c", "../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_cat_glue.c" };
+    struct mw_all it;
+    struct mw_entry e;
+    int rows = 0;
+    mw_all_begin(&it, ST_M_PMR171);
+    while (mw_all_next(&it, &e)) {
+        const char *l = e.row >= 0 ? st_table[e.row].label : ((const st_group_t *)e.d.ref)->name;
+        rows++;
+        CHECK(!l || (!strstr(l, "Clone") && !strstr(l, "clone") && !strstr(l, "CLONE")));
+    }
+    CHECK(rows > 100);
+    for (unsigned i = 0; i < sizeof src / sizeof *src; i++) {
+        if (!read_src(src[i], b, sizeof b)) return;     /* no ../uhsdr */
+        CHECK(!strstr(b, "CLONE") && !strstr(b, "Clone"));
+    }
+    if (!read_src("../uhsdr/mchf-eclipse/drivers/ui/ui_driver.c", b, sizeof b)) return;
+    const char *open = strstr(b, "ts.menu_mode = true"), *gate = strstr(b, "#ifndef PMR171_BOARD   /* menu-out: hold MENU then 0 opened it");
+    CHECK(open && gate && gate < open && !strstr(open + 1, "ts.menu_mode = true"));
+    CHECK(open && gate && strstr(gate, "#endif") > open);
+}
+
 static void test_noise_items(void)
 {
     static char st[262144], mn[262144];
@@ -464,6 +492,7 @@ int main(void)
     test_flood();
     test_steps();
     test_lists();
+    test_no_clone();
     test_noise_items();
     test_audio_items();
     static const uint16_t want_id[] = { 0xC001, 7, 0x8002, 0xC002, 0xA004, 0xC001, 7, 0x8002, 0xC002, 5 };

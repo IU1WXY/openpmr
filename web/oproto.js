@@ -137,7 +137,6 @@
   TX_CHECKS_MORE[65] = 'tuner relay pins read back wrong';
   TX_CHECKS_MORE[66] = 'duty limit reached: let the PA cool';
   TX_CHECKS_MORE[73] = 'the PTT command came too late: press again';
-  TX_CHECKS_MORE[74] = 'a settings copy (FT-817 clone) failed: try again in 10 s';
   // the text for a TX check code; a code with no text shows its number
   function txCheckText(code) { return TX_CHECKS[code] || TX_CHECKS_MORE[code] || 'check ' + code; }
   // power-limit: TX_STATE's fields as the TX panel shows them, [label, text] rows

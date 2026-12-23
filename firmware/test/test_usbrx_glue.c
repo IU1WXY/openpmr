@@ -2,7 +2,7 @@
  * usb-rx-flow: no byte from the computer is dropped on the USB serial port. The real code from the
  * endpoint to every reader, cut out of the sources (the Makefile): CDC_Receive_FS, the wait for room
  * and the answers' ring (usbd_cdc_if.c), the interrupt's routing, the stock CAT's ring and the main
- * loop's service (pmr171_cat_glue.c), the FT-817 driver's buffer, its old-data rule and clone-in
+ * loop's service (pmr171_cat_glue.c), the FT-817 driver's buffer, and its old-data rule
  * (cat_driver.c, pmr171_ft817.c), the link's queue and pass (usbq.c, pmr171_oproto_glue.c) and
  * KISS. Modelled: the endpoint (one packet each time it is asked for, else the computer waits), a
  * computer that sends as fast as it can (16 packets a ms), and a main loop that is slow or held.
@@ -24,7 +24,6 @@ static int checks, fails;
 #define PMR171_BOARD
 #define PMR171_CAT
 #define PMR171_USB_PKT 64u
-#define PMR171_FT817_OWN 0x80u
 
 /* ---- the computer and the endpoint */
 static uint32_t tick, primask;
@@ -76,44 +75,28 @@ static struct { uint32_t lastbufferadd_time; bool cat_ptt_active; } cat_driver;
 static struct { uint32_t sysclock; uint8_t dmod_mode, txrx_mode; } ts;
 #define TRX_MODE_TX 1
 #define DEMOD_CW 3
-enum { CAT_INIT, CAT_CAT, CAT_CLONEOUT, CAT_CLONEIN };
-enum { CLONEIN_INIT, CLONEIN_BLOCK_RECV, CLONEIN_BLOCK_RECV_START, CLONEIN_FINAL_PROCESSING, CLONEIN_DONE, CLONEIN_DROP };
-typedef struct { uint8_t len, count; } ft817_block_t;
-static struct { int state, clonein_state; } ft817;
-static int clone_ok, clone_blocks, clone_bad;   /* clone_bad: the block refused, from 1; 0 none */
-static bool CatDriver_BlockRecv(uint16_t num, uint16_t idx, uint16_t rpt, uint8_t *b, size_t n)
-{
-    (void)idx; (void)rpt;
-    bool good = b[0] == (uint8_t)num;
-    for (size_t i = 1; i < n; i++) good &= b[i] == (uint8_t)(num * 7u + i);
-    clone_ok += good;
-    return ++clone_blocks != clone_bad;
-}
-static void CatDriver_CloneSendAck(void) {}
+enum { CAT_INIT, CAT_CAT };
+static struct { int state; } ft817;
 int CatDriver_InterfaceBufferAddData(uint8_t c);
 void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len);
 int Pmr171Cat_UsbRoom(void);
 void Pmr171Cat_UsbNew(void);
 static bool was_connected, cat_ptt_active;
-static int tx_offs, tx_ons, notes, copies;   /* notes: code 73; copies: 74 */
+static int tx_offs, tx_ons, notes;           /* notes: code 73 */
 static uint32_t off_ms;                     /* when the last PTT off was acted on */
 static void RadioManagement_Request_TxOff(void) { tx_offs++; off_ms = tick; }
 __attribute__((unused)) static void RadioManagement_Request_TxOffCmd(void) { RadioManagement_Request_TxOff(); }   /* #353's, once merged */
 static bool RadioManagement_IsTxDisabled(void) { return false; }
 static void Pmr171Ptt_Press(void) {}
-enum { TXR_PTT_LATE = 73, TXR_COPY_FAILED = 74 };
-__attribute__((unused)) static void Pmr171TxRefuse_Note(uint8_t why) { notes += why == TXR_PTT_LATE; copies += why == TXR_COPY_FAILED; }
+enum { TXR_PTT_LATE = 73 };
+__attribute__((unused)) static void Pmr171TxRefuse_Note(uint8_t why) { notes += why == TXR_PTT_LATE; }
 #ifdef USBRX_376                            /* the sources before fix-376 */
 void Pmr171Cat_UsbResumed(void);
 #define CatDriver_PttOnCommand() CatDriver_CatEnableTX(true)
 #else
 void Pmr171Cat_UsbResumed(uint32_t held_ms);
 int Pmr171Cat_PttLate(uint8_t port, uint32_t at_ms, int fell, int keyed);
-int Pmr171Cat_PttImage(int keyed);
 bool Ft817Cat_PttLate(void);
-bool Ft817Cat_DropOver(uint32_t from_ms);
-void Ft817Cat_CloneRest(void);
-void Ft817Cat_NotePacket(uint8_t port, uint32_t len, uint32_t at_ms);
 #endif
 void Ft817Cat_TxOnCat(void);
 #define RadioManagement_Request_TxOnCat Ft817Cat_TxOnCat
@@ -130,15 +113,6 @@ static bool CatDriver_PTTKeyPressed(void) { return false; }
 static bool Ft817Cat_CatPttActive(void) { return cat_driver.cat_ptt_active; }
 static void Ft817Cat_HandleProtocol(void);
 typedef bool uhsdr_bool;
-static uhsdr_bool Ft817Cat_CloneInStart(void)   /* cat_driver.c's */
-{
-    if (ft817.state != CAT_CAT) return false;
-    ft817.state = CAT_CLONEIN; ft817.clonein_state = CLONEIN_INIT;
-    return true;
-}
-static uhsdr_bool Ft817Cat_CloneOutStart(void) { if (ft817.state != CAT_CAT) return false; ft817.state = CAT_CLONEOUT; return true; }
-uhsdr_bool CatDriver_CloneInStart(void);
-uhsdr_bool CatDriver_CloneOutStart(void);
 static int Pmr171Uart_Send(const uint8_t *b, uint32_t n) { (void)b; (void)n; return 1; }
 static int Pmr171Bt_Send(const uint8_t *b, uint32_t n) { (void)b; (void)n; return 1; }
 int Pmr171Oproto_UsbQueued(void);
@@ -274,16 +248,13 @@ static void Ft817Cat_HandleProtocol(void)
         if (ft817.state != CAT_INIT) { cat_buffer_reset(); ft817.state = CAT_INIT; }
         return;
     }
-    if (ft817.state == CAT_CLONEIN) { CatDriver_HandleCloneIn(); return; }
-#ifdef USBRX_OLD
-    ft817.state = CAT_CAT;
-    cat_driver_sync_data();
-#else
 #ifdef USBRX_376
     if (ft817.state == CAT_INIT) cat_driver_sync_data(true);
-#endif
     ft817.state = CAT_CAT;
     cat_driver_sync_data(false);
+#else
+    ft817.state = CAT_CAT;
+    cat_driver_sync_data();
 #endif
     for (;;) {
         const int32_t at = cat_tail;
@@ -437,10 +408,7 @@ static void fresh(void)
     ports[0].ctl.lines = op_lines;
     usbq_reset(&opq, &opq_io);
     for (int i = 0; i < 3; i++) pass();
-#ifndef USBRX_376
-    ft817_noisy = 0;
-#endif
-    doubles = bad_state = notes = copies = tx_ons = tx_offs = link_ons = link_drops = clone_bad = 0;
+    doubles = bad_state = notes = tx_ons = tx_offs = link_ons = link_drops = 0;
     deaf = serial_on = false;
 }
 static bool run_out(int most)               /* passes until all is taken, and then a few */
@@ -561,25 +529,6 @@ static void ptt_wait(int r, size_t before, int hold, uint32_t most)
     if (tx_offs) printf("PTT off, %-9s behind %5zu bytes, main loop held %4d ms: %5u ms\n", name[r], before, hold, off_ms - t0);
     else         printf("PTT off, %-9s behind %5zu bytes, main loop held %4d ms: never\n", name[r], before, hold);
 }
-/* clone-in: the FT-817 driver waits for up to 210 bytes at once, so its buffer must take them
- * and still have room for a packet, or the port would wait for good */
-static void clone(int size)
-{
-    fresh();
-    ft817.state = CAT_CLONEIN; ft817.clonein_state = CLONEIN_INIT;
-    clone_ok = clone_blocks = 0;
-    pkt = size;
-    int num = 0;
-    for (int i = 0; i < 11; i++)
-        for (int k = 0; k < cloneblock_len[i].count; k++, num++) {
-            uint8_t b[256];
-            b[0] = (uint8_t)num;
-            for (int j = 1; j < cloneblock_len[i].len + 2; j++) b[j] = (uint8_t)(num * 7 + j);
-            put(b, cloneblock_len[i].len + 2u);
-        }
-    pass();
-    CHECK(run_out(4000) && clone_ok == num && clone_blocks == num, "clone-in, packets of %d: %d of %d blocks right", size, clone_ok, num);
-}
 /* the port closed, reset, unplugged, suspended while the computer waits: it takes packets after */
 static void events(void)
 {
@@ -687,21 +636,6 @@ static void behind_bye(void)
         CHECK(run_out(20000) && all_there(r), "behind a BYE %d, %s: %d of %d", i, name[r], got(r), want);
     }
 }
-/* what a broken clone-in left is no command: it goes, a PTT on in it too */
-static void clone_rest(void)
-{
-    static const uint8_t junk[20] = { [8] = 0x08, [13] = 0x08, [18] = 0x08 };   /* the first block takes 4 */
-    fresh();
-    ft817.state = CAT_CLONEIN; ft817.clonein_state = CLONEIN_INIT;
-    put(junk, 2);
-    pass();
-    put(junk + 2, 18);
-    (void)run_out(100);
-    for (int i = 0; i < 1200 && ft817.state == CAT_CLONEIN; i++) pass();
-    for (int i = 0; i < 20; i++) pass();
-    CHECK(ft817.state == CAT_CAT && tx_ons == 0, "a broken clone-in's bytes keyed (%d)", tx_ons);
-}
-
 /* an FT-817 command cut by the wait, its rest a little later than the next pass: still whole */
 static void cut_command(void)
 {
@@ -896,248 +830,46 @@ static void cw_by_dtr(void)
             }
 }
 
-/* fix-376-2: a clone image refused at its first block, its sender going on at `bps` bytes a second without
- * waiting for an answer: past the 5 s its rest runs as commands, and no PTT on among them keys, the main
- * loop held now and then or not. A program that starts after 0.3 s of quiet keys at once */
-#ifndef IMAGES
-#define IMAGES 20
-#endif
-static void slow_image(void)
+/* fix-376-4: the FT-817 clone is out of the firmware, so a program that copies all the same sends plain CAT
+ * bytes: 60 random images in blocks of every kind, each its own write, a pause after each or none. They are
+ * commands like any others (a random fifth byte of 08 keys, as on master), taken whole; and however it ends,
+ * after it a PTT off is heard and the next program's PTT on and off too */
+static void copy_bytes(void)
 {
-    static const int bps[] = { 400, 872, 1300, 1400 };
-    static uint8_t img[6609];
-    for (int held = 0; held < 2; held++)
-        for (int k = 0; k < 4; k++) {
-            int keyed = 0, dead = 0, opened = 0;
-            long offs = 0;
-            for (int s = 0; s < IMAGES; s++) {
-                srand((unsigned)s);
-                fresh();
-                clone_blocks = 0; clone_bad = 1;
-                (void)CatDriver_CloneInStart();
-                for (size_t i = 0; i < sizeof img; i++) img[i] = (uint8_t)(rand() >> 7);
-                if (held) { hold_pct = 5; hold_max = 1500; }
-                src_n = src_at = 0;
-                put(img, sizeof img);
-                rate = (uint32_t)bps[k]; rate_t0 = tick;
-                while (src_at < src_n) pass();
-                hold_pct = 0;
-                rate = 0;
-                passes(40);
-                keyed += tx_ons > 0;
-                offs += tx_offs;
-                passes(14);                 /* 324 ms of quiet; a frame the image's bytes opened holds the port 0.5 s */
-                if (usb_busy(tick) || pmr_open || opq.open) { opened++; passes(40); }
-                tx_ons = 0;
-                put_ptt_on(FT817);
-                passes(2);
-                dead += tx_ons != 1 || !keyed_now(FT817);
-            }
-            CHECK(keyed == 0, "a refused image at %d bytes a second, holds %d: %d of %d keyed", bps[k], held, keyed, IMAGES);
-            CHECK(dead == 0, "after a refused image at %d bytes a second, holds %d, 0.3 s quiet, a PTT on: %d of %d not keyed", bps[k], held, dead, IMAGES);
-            if (IMAGES > 20) printf("image at %4d bytes a second, holds %d: %d of %d keyed, %ld PTT off acted on, the next program not heard in %d (a frame open in %d)\n", bps[k], held, keyed, IMAGES, offs, dead, opened);
-        }
-}
-
-/* fix-376-2, -3: after a failed clone-in a program sends on without a pause. It is heard again once 5 s are
- * over, in step, a PTT on and off alike; before that nothing it sends keys */
-static void clone_talker(void)
-{
-    static const int every[] = { 5, 50, 100, 250, 320, 1000 };
-    for (int e = 0; e < 6; e++)
-        for (int on = 0; on < 2; on++) {
-            fresh();
-            clone_blocks = 0; clone_bad = 1;
-            CHECK(CatDriver_CloneInStart(), "clone-in starts");
-            for (int i = 0; i < 210; i++) { const uint8_t c = 0x55; put(&c, 1); }
-            passes(20);
-            const uint32_t t0 = tick;
-            uint32_t next = 0, heard = 0;
-            int early = 0;
-            while (tick - t0 < 7000 && !heard) {
-                if (tick - t0 >= next && src_at == src_n) {
-                    src_n = src_at = 0;
-                    if (on) put_ptt_on(FT817); else put_ptt_off(FT817);
-                    next += (uint32_t)every[e];
-                }
-                pass();
-                early += ft817.state == CAT_CLONEIN && (tx_ons || notes || keyed_now(FT817));
-                if (on ? tx_ons : tx_offs) heard = tick - t0;
-            }
-            passes(3);
-            passes(200);
-            CHECK(heard && heard <= (every[e] > 300 ? (uint32_t)every[e] + 20u : 5000u + (uint32_t)every[e] + 20u), "after a failed clone-in, a PTT %s each %d ms: heard after %u ms", on ? "on" : "off", every[e], heard);
-            CHECK(early == 0 && ft_n == 0 && ft_usb % 5 == 0, "after a failed clone-in, a PTT %s each %d ms: keyed in it %d, %zu bytes out of step", on ? "on" : "off", every[e], early, ft_n);
-        }
-    /* by the bytes' arrival, however late the main loop gets to them: a PTT on from before the 5 s are
-     * over goes, in a hold right across it, and one from after it keys, 0.5 s of quiet before it */
-    for (int after = 0; after < 2; after++) {
-        fresh();
-        clone_blocks = 0; clone_bad = 1;
-        (void)CatDriver_CloneInStart();
-        const uint32_t t0 = tick;
-        while (tick - t0 < 4700) { if (src_at == src_n) { src_n = src_at = 0; put_ptt_off(FT817); } pass(); }
-        put_ptt_on(FT817);
-        wait_ms(after ? 500 : 600);
-        if (after) { put_ptt_on(FT817); wait_ms(100); }
-        passes(5);
-        CHECK(tx_ons == after && notes == 0 && tx_offs == 0 && ft817.state == CAT_CAT, "after a failed clone-in, a hold across the 5 s, a PTT on after it %d: on %d, off %d, noted %d", after, tx_ons, tx_offs, notes);
-    }
-    /* the whole image gone by, a PTT on in its last packet: it can't be told from it; on its own it keys */
-    fresh();
-    clone_blocks = 0; clone_bad = 1;
-    (void)CatDriver_CloneInStart();
-    for (int i = 0; i < 6609; i++) { const uint8_t c = 0x55; put(&c, 1); }
-    put_ptt_on(FT817);
-    (void)run_out(200);
-    CHECK(tx_ons == 0 && copies == 1, "a PTT on in a refused image's last packet: on %d, noted %d", tx_ons, copies);
-    put_ptt_on(FT817);
-    passes(2);
-    CHECK(tx_ons == 1 && copies == 1 && notes == 0, "and one on its own: on %d, noted %d", tx_ons, copies);
-    /* the drop over, a PTT on in a longer packet, then quiet and a good command, all in one hold: it doesn't key */
-    fresh();
-    clone_blocks = 0; clone_bad = 1;
-    (void)CatDriver_CloneInStart();
-    for (const uint32_t t0 = tick; tick - t0 < 5200; ) { if (src_at == src_n) { src_n = src_at = 0; put_ptt_off(FT817); } pass(); }
-    CHECK(ft817.state == CAT_CAT && tx_offs > 0, "the 5 s over: a PTT off acted on: %d", tx_offs);
-    put_ptt_off(FT817);
-    put_ptt_on(FT817);
-    wait_ms(400);
-    fill(FT817, 1);
-    wait_ms(5);
-    passes(3);
-    CHECK(tx_ons == 0 && copies == 1 && ft_n == 5, "a PTT on of the rest, then 0.4 s of quiet, one hold: on %d, noted %d, %zu bytes", tx_ons, copies, ft_n);
-    put_ptt_on(FT817);
-    passes(2);
-    CHECK(tx_ons == 1, "and the PTT on after it: %d", tx_ons);
-    /* a PTT off can't be told from the image, so nothing may be keyed then: a clone-in doesn't start
-     * while a CAT PTT keys, and a link's ends by its keep-alive */
-    for (int r = STOCK; r <= FT817; r++) {
-        fresh();
-        put_ptt_on(r);
-        passes(3);
-        CHECK(!CatDriver_CloneInStart() && ft817.state == CAT_CAT, "clone-in started while %s keys", name[r]);
-        CHECK(!CatDriver_CloneOutStart() && ft817.state == CAT_CAT, "clone-out started while %s keys", name[r]);
-        ft817.state = CAT_CAT;
-        put_ptt_off(r);
-        passes(3);
-        CHECK(!keyed_now(r) && CatDriver_CloneOutStart(), "clone-out after %s's PTT off", name[r]);
-        ft817.state = CAT_CAT;
-        CHECK(!keyed_now(r) && CatDriver_CloneInStart(), "clone-in after %s's PTT off", name[r]);
-    }
-    fresh();
-    hello();
-    passes(3);
-    ports[0].link.access = OPA_CONTROL;
-    put_ptt_on(LINK);
-    passes(3);
-    CHECK(link_ons == 1 && CatDriver_CloneInStart(), "link keyed, clone-in: %d", link_ons);
-    const uint32_t t0 = tick;
-    while (tick - t0 < 1200) { if ((tick - t0) % 250 < 6) put_ptt_on(LINK); pass(); }
-    CHECK(link_drops == 1 && drop_ms - t0 <= 1020 && !ports[0].link.ka.keyed, "link keyed, clone-in: ended %d", link_drops);
-}
-
-/* fix-376-3: a refused image goes on in blocks, each its own write, with a pause after each: no block, and
- * no end of one, keys. A write of 69 bytes is a full packet and one of five; of 325, five full ones, so its last
- * five bytes are in step with the commands */
-static int blocks_keyed(int size, int gap, int images, long *said)
-{
-    static uint8_t img[6609];
-    int keyed = 0;
-    for (int s = 0; s < images; s++) {
-        srand((unsigned)s + 5000u);
-        fresh();
-        pass_len = 30;
-        clone_blocks = 0; clone_bad = 1;
-        (void)CatDriver_CloneInStart();
-        const size_t n = size ? (size_t)size : 6u + (size_t)(rand() % 507);
-        for (size_t i = 0; i < sizeof img; i++) img[i] = (uint8_t)(rand() >> 7);
-        for (size_t at = 0; at < sizeof img; at += n) {
-            src_n = src_at = 0;
-            put(img + at, sizeof img - at < n ? sizeof img - at : n);
-            const uint32_t t0 = tick, wait = gap ? (uint32_t)gap : (uint32_t)(rand() % 2001);
-            do pass(); while (src_at < src_n || tick - t0 < wait);
-        }
-        passes(5);
-        keyed += tx_ons > 0;
-        *said += copies;
-        tx_ons = 0;
-    }
-    return keyed;
-}
-static void block_image(void)
-{
-    static const int size[] = { 0, 0, 6, 64, 69, 69, 325, 210, 210, 512 }, gap[] = { 0, 350, 0, 0, 0, 200, 350, 310, 1000, 0 };
-    long said = 0;
+    static const int size[] = { 1, 5, 6, 64, 69, 210, 325, 512, 0, 0 }, gap[] = { 0, 20, 20, 0, 20, 310, 20, 20, 20, 400 };
+    static uint8_t img[6509];
     for (int k = 0; k < 10; k++) {
-        const int keyed = blocks_keyed(size[k], gap[k], size[k] == 6 ? 10 : 200, &said);
-        CHECK(keyed == 0, "a refused image in blocks of %d (0: 6 to 512), pauses of %d ms (0: 0 to 2 s): %d keyed", size[k], gap[k], keyed);
-    }
-    CHECK(said > 0, "no PTT on of a block was refused with its reason");
-    /* not covered, by the rule itself: a block of five bytes is a command's length */
-    const int five = blocks_keyed(5, 0, 10, &said);
-    printf("a refused image in blocks of 5, pauses of 0 to 2 s: %d of 10 keyed\n", five);
-}
-
-/* a program that polls without a pause since the clone-in failed: its PTT on keys at once and its PTT off ends it */
-static void poller(void)
-{
-    static const uint8_t poll5[5] = { 0, 0, 0, 0, 0x03 };
-    static const int every[] = { 50, 100, 250 };
-    for (int e = 0; e < 3; e++) {
-        fresh();
-        clone_blocks = 0; clone_bad = 1;
-        (void)CatDriver_CloneInStart();
-        for (int i = 0; i < 210; i++) { const uint8_t c = 0x55; put(&c, 1); }
-        passes(5);
-        uint32_t next = tick;
-        for (const uint32_t t0 = tick; tick - t0 < 6000; pass())
-            if (tick >= next) { src_n = src_at = 0; put(poll5, 5); next += (uint32_t)every[e]; }
-        CHECK(ft817.state == CAT_CAT && ft_n > 0 && ft_n % 5 == 0, "a poll each %d ms is heard: %zu bytes", every[e], ft_n);
-        for (int again = 1; again <= 2; again++) {
-            src_n = src_at = 0;
-            put_ptt_on(FT817);
-            passes(2);
-            CHECK(tx_ons == again && keyed_now(FT817) && notes + copies == 0, "a poll each %d ms, then a PTT on: %d keyed, refused %d", every[e], tx_ons, notes + copies);
-            put(poll5, 5);
-            passes(2);
-            put_ptt_off(FT817);
-            passes(2);
-            CHECK(tx_offs == again && !keyed_now(FT817), "a poll each %d ms, then the PTT off: %d", every[e], tx_offs);
-        }
-    }
-}
-
-/* the rule's edges: a PTT on inside a longer packet, behind a cut command, or from the serial port, until 10 s
- * with nothing longer; a clone-in refused while a CAT PTT keys counts as a failed one */
-static void rest_rule(void)
-{
-    static const uint8_t two[2] = { 0, 0 };
-    for (int late = 0; late < 2; late++)
-        for (int k = 0; k < 3; k++) {
+        int keyed = 0, stuck = 0, deaf_off = 0, deaf_on = 0;
+        for (int s = 0; s < 60; s++) {
+            srand((unsigned)s + 5000u);
             fresh();
-            put_ptt_on(STOCK);
+            const size_t n = size[k] ? (size_t)size[k] : 6u + (size_t)(rand() % 507);
+            for (size_t i = 0; i < sizeof img; i++) img[i] = (uint8_t)(rand() >> 7);
+            for (size_t at = 0; at < sizeof img; at += n) {
+                src_n = src_at = 0;
+                put(img + at, sizeof img - at < n ? sizeof img - at : n);
+                const uint32_t t0 = tick, wait = gap[k] ? (uint32_t)(rand() % gap[k]) : 0u;
+                do pass(); while (src_at < src_n || tick - t0 < wait);
+            }
+            passes(100);                    /* 0.6 s of quiet: a frame its bytes opened is over */
+            keyed += tx_ons > 0;
+            src_n = src_at = 0;
+            tx_offs = 0;
+            put_ptt_off(FT817);
             passes(3);
-            CHECK(!CatDriver_CloneInStart(), "clone-in started while keyed");
-            put_ptt_off(STOCK);
-            passes(3);
-            put(two, 0);
+            deaf_off += tx_offs != 1;
+            stuck += keyed_now(FT817) || keyed_now(STOCK);
             tx_ons = tx_offs = 0;
-            if (late) wait_ms(10000);
-            passes(3);
-            if (k == 0) { put_ptt_off(FT817); put_ptt_on(FT817); }
-            if (k == 1) { put(two, 2); passes(1); put_ptt_on(FT817); put(two, 2); passes(1); }
-            if (k == 2) serial_on = true;
-            passes(3);
-            /* behind two stray bytes no whole command is a PTT on, late or not */
-            CHECK(tx_ons == (late && k != 1) && copies == (!late && k != 1), "a clone-in refused, case %d, 10 s later %d: on %d, refused %d", k, late, tx_ons, copies);
-            passes(60);
-            tx_ons = 0;
-            cat_driver.cat_ptt_active = false;
             put_ptt_on(FT817);
-            passes(2);
-            CHECK(tx_ons == 1, "a clone-in refused, case %d, 10 s later %d: then one on its own: %d", k, late, tx_ons);
+            passes(3);
+            deaf_on += tx_ons != 1 || !keyed_now(FT817);
+            put_ptt_off(FT817);
+            passes(3);
+            stuck += tx_offs != 1 || keyed_now(FT817);
         }
+        CHECK(deaf_off == 0 && deaf_on == 0 && stuck == 0, "after a copy's bytes in blocks of %d, pauses to %d ms: PTT off not heard %d, PTT on not heard %d, left keyed %d of 60", size[k], gap[k], deaf_off, deaf_on, stuck);
+        printf("a copy's bytes in blocks of %3d (0: 6 to 512), pauses to %3d ms: %d of 60 images hold a PTT on that keys\n", size[k], gap[k], keyed);
+    }
 }
 
 /* fix-376-2, the review's open question: a link's PTT on behind 20,000 bytes. fill() starts with a HELLO,
@@ -1354,35 +1086,6 @@ static void replug_state(void)
     CHECK(ft_n == 5, "a long frame's start, plugged in again, an FT-817 command: %zu bytes", ft_n);
 }
 
-/* M2: a clone image whose first or fifth block is refused, sent without waiting: nothing of it is a
- * command; what comes after it is */
-static void clone_stream(void)
-{
-    size_t image = 0;
-    for (int i = 0; i < 11; i++) image += (cloneblock_len[i].len + 2u) * cloneblock_len[i].count;
-    for (int s = 0; s < 60; s++) {
-        srand((unsigned)s);
-        fresh();
-        ft817.state = CAT_CLONEIN; ft817.clonein_state = CLONEIN_INIT;
-        clone_blocks = 0; clone_bad = s % 3 == 2 ? 5 : 1;
-        if (s % 2) { hold_pct = 5; hold_max = 1500; }
-        const bool whole = s % 4 < 2;       /* else it breaks off, and the port is quiet for 0.3 s */
-        const size_t n = whole ? image : 300u + (size_t)(rand() % 5000);
-        for (size_t i = 0; i < n; i++) { const uint8_t c = (uint8_t)(rand() >> 7); put(&c, 1); }
-        if (whole) put_ptt_off(FT817);
-        (void)run_out(4000);
-        if (!whole) {
-            hold_pct = 0;
-            passes(60);
-            CHECK(tx_offs == 0, "clone %d: a PTT off out of the image", s);
-            put_ptt_off(FT817);
-            passes(5);
-        }
-        CHECK(tx_ons == 0 && notes == 0 && ft_n == 0 && stock_n == 0 && link_n == 0 && kiss_n == 0, "clone %d: %d keyed, %zu bytes of commands", s, tx_ons + notes, ft_n);
-        CHECK(tx_offs == 1 && ft817.state == CAT_CAT, "clone %d, whole %d: the PTT off after it: %d", s, whole, tx_offs);
-    }
-}
-
 /* L1, L2: a frame or command cut for good over its limit ago; bursts fill the rings, so the port waits
  * again and again: its time goes on, and it is never joined to what comes next */
 static void cut_long_ago(void)
@@ -1480,8 +1183,6 @@ int main(void)
         ptt_wait(r, 20000, 0, 3000);
         ptt_wait(r, 20000, 1000, 4000);
     }
-    clone(64); clone(1); clone(63); clone(0);
-    clone_rest();
     events();
     answers();
     serial();
@@ -1494,12 +1195,7 @@ int main(void)
     replug();
     replug_mid();
     replug_state();
-    clone_stream();
-    clone_talker();
-    slow_image();
-    block_image();
-    poller();
-    rest_rule();
+    copy_bytes();
     cut_long_ago();
     wakes();
     clock_wakes();

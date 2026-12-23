@@ -52,9 +52,7 @@ typedef bool uhsdr_bool;
 
 /* UHSDR's FT-817 driver, built beside this glue under its own prefix (pmr171_ft817.c). */
 int        Ft817Cat_InterfaceBufferAddData(uint8_t c);
-int        Ft817Cat_AddDataOn(uint8_t c, uint8_t tag, uint32_t at_ms);    /* pmr171_ft817.c: the byte, its link, when it came */
-void       Ft817Cat_NotePacket(uint8_t port, uint32_t len, uint32_t at_ms);   /* fix-376-3: a link's packet came, this long */
-void       Ft817Cat_CloneRest(void);                     /* a clone-in's image may come and is no command */
+int        Ft817Cat_AddDataOn(uint8_t c, uint8_t port, uint32_t at_ms);   /* pmr171_ft817.c: the byte, its link, when it came */
 void       Ft817Cat_NoteNew(void);                       /* fix-376: a new USB configuration (its interrupt) */
 void       Ft817Cat_DropOld(uint8_t port);               /* and the main loop: that link's bytes from before it */
 uint32_t   Ft817Cat_Room(void);                          /* pmr171_ft817.c: free bytes in its buffer */
@@ -66,8 +64,6 @@ bool       Ft817Cat_TakeFall(uint32_t *fall);            /* the live fall's coun
 uint32_t   Ft817Cat_KeyAt(void);                         /* that count up to the command that keyed */
 bool       Ft817Cat_KeyRts(void);                        /* the key-up was the virtual RTS PTT's */
 void       Ft817Cat_HandleProtocol(void);
-uhsdr_bool Ft817Cat_CloneOutStart(void);
-uhsdr_bool Ft817Cat_CloneInStart(void);
 uhsdr_bool Ft817Cat_CatPttActive(void);
 
 #include "cat_dispatch.h"
@@ -80,7 +76,6 @@ uhsdr_bool Ft817Cat_CatPttActive(void);
 #include "pmr171_bt_glue.h"
 #include "pmr171_nor_glue.h"   /* the SPI NOR, read only */
 #include "pmr171_hop_glue.h"   /* Pmr171Hop_Cat: CAT 0x49 */
-uhsdr_bool Ft817Cat_Cloning(void);
 #endif
 
 /* ---- USB receive ring: written by the CDC interrupt, read by the main loop */
@@ -163,7 +158,7 @@ static int pmr_ring_put(uint8_t c, uint32_t at_ms)
 /* USB interrupt: one CDC OUT packet, sorted by its first two bytes as the stock
  * does.  The stock's "--" packets (a text path not traced yet) go to the FT-817
  * driver with every other packet. */
-static void cat_take(const uint8_t *buf, uint32_t len, uint32_t at_ms, bool own);
+static void cat_take(const uint8_t *buf, uint32_t len, uint32_t at_ms);
 static uint32_t pmr_ring_room(void)
 {
     return PMR171_RX_SIZE - 1u - (rx_head - rx_tail + PMR171_RX_SIZE) % PMR171_RX_SIZE;
@@ -211,13 +206,6 @@ int Pmr171Cat_PttLate(uint8_t port, uint32_t at_ms, int fell, int keyed)
         Pmr171TxRefuse_Note(TXR_PTT_LATE);
     return 1;
 }
-/* fix-376-3: a PTT on that may be a piece of a failed clone-in's image: it says so and never keys */
-int Pmr171Cat_PttImage(int keyed)
-{
-    if (!keyed && ts.txrx_mode != TRX_MODE_TX)   /* a refusal's note ends a send under way */
-        Pmr171TxRefuse_Note(TXR_COPY_FAILED);
-    return 1;
-}
 #ifdef PMR171_BOARD
 void Ft817Cat_DropPtt(void);
 /* review-264d M2, USB interrupt: a packet the open protocol's full ring dropped whole (counted
@@ -238,18 +226,13 @@ static void usb_dropped(const uint8_t *buf, uint32_t len)
 #endif
 void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
 {
-    static bool full;                       /* the packet before was full: this one goes on with its write */
-    const bool own = !full;
-    full = len == PMR171_USB_PKT;
-    Ft817Cat_NotePacket((uint8_t)CAT_IF_USB, len, HAL_GetTick());
     if (len == 0)
         return;
 #ifdef PMR171_BOARD
-    /* the open protocol first (C3 5A, or one of its frames open); never during
-     * FT-817 clone mode, whose raw image bytes may start a packet with C3 5A.
+    /* the open protocol first (C3 5A, or one of its frames open).
      * bye-simple: while its ring holds packets (a BYE's drain hands them over in
      * the main loop), every packet queues behind them, so none overtakes. */
-    if (Pmr171Oproto_UsbQueued() || (!pmr_open && !Ft817Cat_Cloning())) {
+    if (Pmr171Oproto_UsbQueued() || !pmr_open) {
         const int r = Pmr171Oproto_UsbReceive(buf, len);
         if (r < 0)                          /* review-264d M2: the ring full: never silent */
             usb_dropped(buf, len);
@@ -257,12 +240,12 @@ void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
             return;
     }
 #endif
-    cat_take(buf, len, HAL_GetTick(), own);
+    cat_take(buf, len, HAL_GetTick());
 }
 
 #ifdef PMR171_BOARD
 /* bye-simple, main loop: the open protocol may take a packet behind a BYE, as a fresh one */
-int Pmr171Cat_UsbLinkMay(void) { return !pmr_open && !Ft817Cat_Cloning(); }
+int Pmr171Cat_UsbLinkMay(void) { return !pmr_open; }
 /* main loop: a packet behind a BYE the open protocol didn't take: the gate's CAT side, as the interrupt */
 int Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len, uint32_t at_ms)
 {
@@ -274,11 +257,8 @@ int Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len, uint32_t at_ms)
      * ring the same (review-264b N4). usb-rx-flow: and leaves a packet's room, the one asked for */
     const int room = (pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)
                       ? pmr_ring_room() : Ft817Cat_Room()) >= len + PMR171_USB_PKT;
-    static bool full;                       /* as Pmr171Cat_UsbReceive's, in the order they are handed off */
-    if (room) {
-        cat_take(buf, len, at_ms, !full);
-        full = len == PMR171_USB_PKT;
-    }
+    if (room)
+        cat_take(buf, len, at_ms);
     __set_PRIMASK(primask);
     return room;
 }
@@ -287,21 +267,16 @@ int Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len, uint32_t at_ms)
 void Pmr171Cat_UsbLost(void) { Ft817Cat_DropPort((uint8_t)CAT_IF_USB); }
 #endif
 
-/* USB interrupt (or the hand-off, masked): a packet that isn't the open protocol's. own: the packet
- * before it was not a full one, so this is not the end of a longer write */
-static void cat_take(const uint8_t *buf, uint32_t len, uint32_t at_ms, bool own)
+/* USB interrupt (or the hand-off, masked): a packet that isn't the open protocol's */
+static void cat_take(const uint8_t *buf, uint32_t len, uint32_t at_ms)
 {
     if (pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)) {
         pmr_open = true;
         for (uint32_t i = 0; i < len; i++)
             (void)pmr_ring_put(buf[i], at_ms);
     } else {
-        for (uint32_t i = 0; i < len; i++) {
-            if (own && len == 5u && i == 0)
-                (void)Ft817Cat_AddDataOn(buf[i], (uint8_t)CAT_IF_USB | PMR171_FT817_OWN, at_ms);
-            else
-                (void)ft817_put(CAT_IF_USB, buf[i], at_ms);
-        }
+        for (uint32_t i = 0; i < len; i++)
+            (void)ft817_put(CAT_IF_USB, buf[i], at_ms);
     }
 }
 
@@ -1101,26 +1076,6 @@ uhsdr_bool CatDriver_CWKeyPressed(void)
     return cdcvcp_ctrllines.dtr != 0;
 }
 
-/* FT-817 clone mode (the menu): the FT-817 driver's own. */
-uhsdr_bool CatDriver_CloneOutStart(void)
-{
-    if (cat_ptt_active || Ft817Cat_CatPttActive())   /* fix-376-2: as a clone-in, below */
-        return false;
-    return Ft817Cat_CloneOutStart();
-}
-
-uhsdr_bool CatDriver_CloneInStart(void)
-{
-    /* fix-376-2: a clone-in takes every USB packet but one that starts A5 A5, and a PTT off can't be
-     * told from an image's (any value, any order): so none starts while a CAT PTT keys. A link's PTT
-     * ends by its keep-alive. fix-376-3: the computer may send its image all the same. */
-    if (cat_ptt_active || Ft817Cat_CatPttActive()) {
-        Ft817Cat_CloneRest();
-        return false;
-    }
-    return Ft817Cat_CloneInStart();
-}
-
 /* Main loop: close the open frame once the ring is drained and the parser is
  * between frames; drop a partial frame left idle, so FT-817 packets are not held
  * behind it for good. */
@@ -1262,7 +1217,7 @@ void CatDriver_HandleProtocol(void)
 
     cat_usb_service();
 
-    /* FT-817 commands and clone mode, and UHSDR's PTT over virtual RTS, which
+    /* FT-817 commands, and UHSDR's PTT over virtual RTS, which
      * the FT-817 driver's loop runs (through RadioManagement_Request_TxOn, as before). */
 #ifdef PMR171_BOARD
     Pmr171Crypt_Tick();                         /* the time base into sealed frames; CRYPT_STATE, HOP_STATE */
