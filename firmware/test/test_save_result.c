@@ -569,7 +569,7 @@ static void case_start_turn_fails(void)
             if (how != 2)
             {
                 const long e0 = erases_all();
-                s_u16 = 1;
+                s_u16 = 2;   /* not 1, sr_start's own value: the autosave would see nothing changed */
                 sr_run(600000);                            /* a change now isn't kept: said, and no erase in use */
                 CHECK(notes == told + 1 && erases_all() == e0);
             }
