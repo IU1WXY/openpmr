@@ -256,7 +256,7 @@ def field(reads, f):
 
 
 def adb(serial, *cmd):
-    exe = shutil.which("adb")
+    exe = run.probe_exe("adb")
     if not exe:
         raise Refused("adb not found on PATH, and --phone asks for the phone guard")
     try:

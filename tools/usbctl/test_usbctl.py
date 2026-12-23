@@ -764,13 +764,78 @@ def test_catsim_cat_rows(catsim, tmp_path, argv):
     assert code == 0, out.getvalue()
 
 
-def test_catsim_rig_path(catsim, tmp_path):
+def test_catsim_rig_path(catsim, tmp_path, monkeypatch):
     if not U.shutil.which("rigctl"):
         pytest.skip("no rigctl")
+    monkeypatch.setenv("OPENPMR_TEST_RIGCTL", U.shutil.which("rigctl"))   # named, and only on catsim's pty
     out = io.StringIO()
     code = U.main(["R1", "--points", "2", "--run", str(tmp_path / "run"), "--port", catsim, "--paths", "cat,rig"],
                   out=out)
     assert code == 0, out.getvalue()
+
+
+# --- tools/testguard.py: in a test no real port, rigctl or openocd is opened or started
+@pytest.mark.parametrize("kind", ["device", "file", "link"])
+def test_a_test_opens_only_a_pty(tmp_path, monkeypatch, kind):
+    f = tmp_path / "ttyACM0"
+    f.write_bytes(b"")
+    (tmp_path / "l").symlink_to(f)
+    port = {"device": "/dev/ttyACM0", "file": str(f), "link": str(tmp_path / "l")}[kind]
+    monkeypatch.setattr(U.rx.os, "open", lambda *a, **k: pytest.fail(f"opened {a}"))
+    out = io.StringIO()
+    assert U.main(["R2", "--run", str(tmp_path / "run"), "--port", port, "--paths", "cat"], out=out) == 3
+    assert "refused: in a test, and " in out.getvalue()
+    with pytest.raises(U.rx.Refused, match="is not a pty"):
+        U.rx.Port(port)
+
+
+@pytest.mark.parametrize("port,named", [("/dev/pts/0", False), ("/dev/ttyACM0", True), ("/dev/pts/0", "gone")])
+def test_a_test_runs_only_a_named_rigctl_on_a_pty(tmp_path, monkeypatch, port, named):
+    """A tripwire rigctl first on PATH, as a real one would be: never run, by a call or by answer()."""
+    ran, f = tmp_path / "ran", tmp_path / "rigctl"
+    f.write_text(f"#!/bin/sh\necho x >>{ran}\n")
+    f.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.delenv("OPENPMR_TEST_RIGCTL", raising=False)
+    if named:
+        monkeypatch.setenv("OPENPMR_TEST_RIGCTL", str(tmp_path / "none") if named == "gone" else str(f))
+    r = U.Rig(port)
+    for call in (r, r.answer):
+        with pytest.raises(U.Refused, match="in a test"):
+            call("f")
+    assert not ran.exists()
+
+
+def test_a_test_watches_only_with_the_standin(tmp_path, monkeypatch):
+    ran, f = tmp_path / "ran", tmp_path / "openocd"
+    f.write_text(f"#!/bin/sh\necho x >>{ran}\n")
+    f.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    for v in (None, str(tmp_path / "none"), str(f)):
+        monkeypatch.delenv("OPENPMR_TEST_OPENOCD", raising=False)
+        if v:
+            monkeypatch.setenv("OPENPMR_TEST_OPENOCD", v)
+        with pytest.raises(U.Stop, match="in a test"):
+            w = U.Watch({"txrx": (0x24000100, 1)}, 1, [])
+            w.p.wait(5)
+    assert not ran.exists()
+
+
+def test_an_injected_runner_gets_no_name_it_could_start(tmp_path, monkeypatch):
+    """A test's own run or popen that passes its argv on: nothing on PATH is started."""
+    ran = tmp_path / "ran"
+    for name in ("rigctl", "openocd"):
+        (tmp_path / name).write_text(f"#!/bin/sh\necho x >>{ran}\n")
+        (tmp_path / name).chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    r = U.Rig("/dev/pts/0", run=lambda argv, **kw: subprocess.run(argv, **kw))
+    for call in (r, r.answer):
+        with pytest.raises((OSError, U.Stop, U.Refused)):
+            call("f")
+    with pytest.raises((OSError, U.Stop)):
+        w = U.Watch({"txrx": (0x24000100, 1)}, 1, [], popen=lambda argv, **kw: subprocess.Popen(argv, **kw))
+        w.p.wait(5)
+    assert not ran.exists()
 
 
 # --- the probe: run.py symbol's lines to a field's value, and a failed read stops the row

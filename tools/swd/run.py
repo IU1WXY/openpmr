@@ -42,6 +42,7 @@ import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import stockaddrs  # noqa: E402
+import testguard  # noqa: E402
 
 FLASH_BASE = 0x08000000
 SECTOR = 0x20000                       # 128 KiB, 16 sectors, two banks of 8
@@ -523,15 +524,13 @@ def screen_row(args, rec, tmp):
             return 0, []
         if not args.write:
             raise Refused("screen drives PI1, PI3, PI8 and PD7 with the core halted: it needs --write")
+        exe = openocd_exe()
         tx_at = screen_tx(getattr(args, "elf", None), sc.TX_SYM)
         model_at = screen_tx(args.elf, sc.MODEL_SYM)
         g, line = run_guards(rec)
         pids = other_openocd()
         if pids:
             raise Refused("another openocd started (pid %s)" % ", ".join(pids))
-        exe = shutil.which("openocd")
-        if not exe:
-            raise RunError("openocd not found on PATH")
         bus = sc.OcdTcl(exe, OPENOCD_CFG, os.path.join(tmp, "sr-openocd.log"))
         t0 = time.monotonic()
         bands = []
@@ -905,6 +904,18 @@ def split_banks(addr, data):
     return out
 
 
+def check_vectors(lo, img, what):
+    """An app image starts with its vector table: a stack pointer where the stock bootloader takes
+    one, and a reset vector (Thumb) inside the image. Anything else is refused before an erase."""
+    sp, rv = struct.unpack_from("<2I", img) if len(img) >= 8 else (0, 0)
+    if not ROM_SP_LO <= sp < ROM_SP_HI:
+        raise Refused("%s has no valid vector table: stack pointer 0x%08x is outside "
+                      "0x%08x-0x%08x" % (what, sp, ROM_SP_LO, ROM_SP_HI))
+    if not rv & 1 or not lo + 8 <= rv - 1 < lo + len(img):
+        raise Refused("%s has no valid vector table: reset vector 0x%08x is not Thumb code inside "
+                      "the image (0x%08x-0x%08x)" % (what, rv, lo, lo + len(img) - 1))
+
+
 def elf_image(path):
     """The loadable bytes of a 32-bit ARM ELF as one span padded with 0xFF."""
     import struct
@@ -941,6 +952,7 @@ def elf_image(path):
             raise Refused("%s has overlapping segments" % path)
         img[a - lo:a - lo + len(b)] = b
         used[a - lo:a - lo + len(b)] = b"\x01" * len(b)
+    check_vectors(lo, bytes(img), path)
     return lo, bytes(img), segs
 
 
@@ -1015,13 +1027,26 @@ def stop_after(title, timeout):
             on_stop(got[0], None)
 
 
+def probe_exe(name):
+    """A probe program's full path, or None; in a test only its stand-in (tools/testguard.py)."""
+    try:
+        return testguard.exe(name)
+    except testguard.Refused as e:
+        raise Refused(str(e))
+
+
+def openocd_exe():
+    exe = probe_exe("openocd")
+    if not exe:
+        raise RunError("openocd not found on PATH")
+    return exe
+
+
 def openocd(cmds, timeout, rec, title):
     """One openocd session. One that halts the core resumes or resets it by its own last commands, so a
     stop never cuts it short (review-342-4 medium 1): openocd is in a session of its own, out of
     reach of a signal to the run's process group, and the run waits for it, then ends."""
-    exe = shutil.which("openocd")
-    if not exe:
-        raise RunError("openocd not found on PATH")
+    exe = openocd_exe()
     argv = [exe] + OPENOCD_CFG
     for c in cmds:
         argv += ["-c", c]
@@ -2451,6 +2476,8 @@ def prepare(args, tmp, dry_run):
         ctx["segs"] = segs
     if row != "restore-all":
         parts = [(lo, img)]
+    if row in ("restore-app", "restore-all"):
+        check_vectors(APP_LO, dict(parts)[APP_LO], "the backup's app")
     chunks = []
     for i, (addr, data) in enumerate(x for a, b in parts for x in split_banks(a, b)):
         check_bound(addr, len(data))
@@ -2848,9 +2875,7 @@ def ms_utc(ms):
 
 def openocd_poll(cmds, timeout, rec, title, press):
     """openocd with its output read as it comes: the press line shows at the first poll."""
-    exe = shutil.which("openocd")
-    if not exe:
-        raise RunError("openocd not found on PATH")
+    exe = openocd_exe()
     argv = [exe] + OPENOCD_CFG
     for c in cmds:
         argv += ["-c", c]
@@ -3241,9 +3266,7 @@ def watch_summary(w, ctx, rec):
 def run_watch(cmds, ctx, rec):
     """The watch loop, its output read as it comes: the act line shows when the baseline
     ends, and a stop file ends the loop after --events events."""
-    exe = shutil.which("openocd")
-    if not exe:
-        raise RunError("openocd not found on PATH")
+    exe = openocd_exe()
     argv = [exe] + OPENOCD_CFG
     for c in cmds:
         argv += ["-c", c]

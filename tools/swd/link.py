@@ -29,6 +29,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from pmr171 import oproto as o  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import steplimit  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import testguard  # noqa: E402
 
 PTT_CAP = 50.0
 EXIT_PTT_OFF, EXIT_NO_REPLY, EXIT_CLOSED, EXIT_SIGNAL = 3, 4, 5, 6
@@ -310,6 +312,10 @@ def run(argv):
     port = os.environ.get("LINK_PORT")
     if not port or len(argv) < 2:
         sys.exit(__doc__)
+    try:
+        port = testguard.port(port)
+    except testguard.Refused as e:
+        sys.exit("refused: %s" % e)
     fd = os.open(port, os.O_RDWR | os.O_NOCTTY)
     old = termios.tcgetattr(fd)
     tty.setraw(fd)

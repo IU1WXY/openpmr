@@ -424,7 +424,7 @@ def test_run_row_written_read_returns_its_exit(monkeypatch, tmp_path):
     monkeypatch.setattr(run, "load_screen", lambda: m)
     monkeypatch.setattr(run, "run_guards", lambda rec: (None, "guards ok"))
     monkeypatch.setattr(run, "other_openocd", lambda: [])
-    monkeypatch.setattr(run.shutil, "which", lambda exe: "/usr/bin/openocd")
+    monkeypatch.setattr(run, "openocd_exe", lambda: "/usr/bin/openocd")
     monkeypatch.setattr(run, "screen_hold", lambda elf, sym: (0x2001F000, "hold: on"))
     monkeypatch.setattr(run, "nm_symbol", lambda elf, sym: (0x2001F100, 1, 0))
     monkeypatch.setattr(run, "image_differs", lambda bus, sc, elf: None)
@@ -1006,7 +1006,7 @@ def row(monkeypatch, tmp_path):
     monkeypatch.setattr(run, "load_screen", lambda: m)
     monkeypatch.setattr(run, "run_guards", lambda rec: (None, "guards ok"))
     monkeypatch.setattr(run, "other_openocd", lambda: [])
-    monkeypatch.setattr(run.shutil, "which", lambda exe: "/usr/bin/openocd")
+    monkeypatch.setattr(run, "openocd_exe", lambda: "/usr/bin/openocd")
     monkeypatch.setattr(run, "nm_symbol", lambda elf, sym: (symbols.get(sym), 1, 0))
     monkeypatch.setattr(run, "image_differs", lambda bus, sc, elf: None)
     args = type("A", (), {"region": "0,0,44,25", "out": str(tmp_path / "r.png"), "dry_run": False, "write": True,
@@ -1231,6 +1231,7 @@ def test_a_held_band_with_the_radios_spe_0_status_bits_restores_as_saved(ran):
 # fix-342-8 (review-342-4): the whole path with the real openocd on its dummy adapter, a file standing
 # in for the core. ocd-dummy is a script that names the dummy adapter ahead of its arguments: openocd keeps the
 # first adapter it's given, so run.py's own configuration can't bring a real probe back (review-342-5 medium 3).
+# tools/testguard.py lets a test run that script, whole and named in OPENPMR_TEST_OPENOCD, and no other openocd.
 # The process calls itself ocd-dummy, so a run on the radio meanwhile isn't refused.
 OCD_SCRIPT = """#!/bin/sh
 exec %s -c "adapter driver dummy" "$@"
@@ -1263,7 +1264,6 @@ run = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(run)
 run.OPENOCD_CFG = ["-f", tmp + "/dummy.cfg", "-c", "gdb_port disabled", "-c", "tcl_port disabled",
                    "-c", "telnet_port disabled"]
-run.shutil.which = lambda exe: tmp + "/ocd-dummy"
 rec = types.SimpleNamespace(session=lambda *a: None, add=lambda *a: None)
 for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
     signal.signal(s, run.on_stop)
@@ -1388,8 +1388,9 @@ class Ocd:
 
 
 @pytest.fixture
-def ocd(tmp_path):
+def ocd(tmp_path, monkeypatch):
     o = Ocd(tmp_path)
+    monkeypatch.setenv("OPENPMR_TEST_OPENOCD", str(tmp_path / "ocd-dummy"))
     yield o
     if hasattr(o, "p"):
         o.stop()
@@ -1526,9 +1527,10 @@ def test_an_openocd_whose_port_never_opens_is_ended(ocd):
     assert until(lambda: gone(int((ocd.tmp / "pid").read_text())), 1)
 
 
-def test_an_openocd_that_is_refused_says_why(tmp_path):
+def test_an_openocd_that_is_refused_says_why(tmp_path, monkeypatch):
     exe = tmp_path / "guard"
-    exe.write_text("#!/bin/sh\necho 'Error: refused: no probe allowed' >&2\nexit 97\n")
+    monkeypatch.setenv("OPENPMR_TEST_OPENOCD", str(exe))
+    exe.write_text("#!/bin/sh\n# standin_openocd.py\necho 'Error: refused: no probe allowed' >&2\nexit 97\n")
     exe.chmod(0o755)
     with pytest.raises(sc.RunError, match=r"ended \(97\) before its Tcl port opened: Error: refused: no probe allowed"):
         sc.OcdTcl(str(exe), ["-c", "tcl_port disabled"], str(tmp_path / "log"))

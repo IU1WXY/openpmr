@@ -52,6 +52,8 @@ if rx is None:
     _spec.loader.exec_module(rx)
 T, Stream, frame = rx.T, rx.Stream, rx.frame
 LinkLost, RadioRefused = rx.LinkLost, rx.RadioRefused
+testguard = rx.testguard
+REAL_RUN, REAL_POPEN = subprocess.run, subprocess.Popen   # not a test's fake: tools/testguard.py is asked first
 SWD_RUN = os.path.join(TOOLS, "swd", "run.py")
 
 CAT_SYNC = b"\xA5" * 4
@@ -450,10 +452,19 @@ class Rig:
     def __init__(self, path, tx=False, run=subprocess.run, model=40001):
         self.path, self.tx, self.run, self.model = path, tx, run, model
 
+    def exe(self):
+        if self.run is not REAL_RUN:
+            return testguard.fake("rigctl")
+        try:
+            self.path = testguard.port(self.path)
+            return testguard.rigctl(self.path)
+        except testguard.Refused as e:
+            raise Refused(str(e))
+
     def __call__(self, *args, timeout=30.0):
         args = [str(a) for a in args]
         rig_guard(args, self.tx)
-        argv = ["rigctl", "-m", str(self.model), "-r", self.path, "-s", "115200"] + args
+        argv = [self.exe(), "-m", str(self.model), "-r", self.path, "-s", "115200"] + args
         try:
             p = self.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                          text=True, timeout=timeout)
@@ -467,7 +478,7 @@ class Rig:
         """rigctl's exit, stdout and stderr, for a command whose error is the answer (R15)."""
         args = [str(a) for a in args]
         rig_guard(args, self.tx)
-        argv = ["rigctl", "-m", str(self.model), "-r", self.path, "-s", "115200"] + args
+        argv = [self.exe(), "-m", str(self.model), "-r", self.path, "-s", "115200"] + args
         try:
             p = self.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                          text=True, timeout=30)
@@ -2277,10 +2288,13 @@ class Watch:
                          ['echo "ux-end"', f"sleep {WATCH_SLEEP_MS}"])
         self.loop = "for {set i 0} {$i < %d} {incr i} { %s }" % (n, body)
         watch_guard(self.loop)
-        exe = shutil.which("openocd")
-        if not exe and popen is subprocess.Popen:
+        try:
+            exe = testguard.exe("openocd") if popen is REAL_POPEN else testguard.fake("openocd")
+        except testguard.Refused as e:
+            raise Stop(str(e))
+        if not exe:
             raise Stop("openocd not found on PATH: the row can't watch the radio")
-        self.argv = [exe or "openocd", *cfg, "-c", "init", "-c", self.loop, "-c", "shutdown"]
+        self.argv = [exe, *cfg, "-c", "init", "-c", self.loop, "-c", "shutdown"]
         self.p = popen(self.argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        text=True)
         self.th = threading.Thread(target=self._read, daemon=True)
@@ -3789,6 +3803,12 @@ def main(argv=None, **inject) -> int:
         try:
             probe = Probe(a.elf, a.run)
         except Refused as e:
+            print(f"{a.row} refused: {e}", file=inject.get("out", sys.stdout))
+            return 3
+    if inject.get("opener") is None:
+        try:
+            a.port = testguard.port(a.port)
+        except testguard.Refused as e:
             print(f"{a.row} refused: {e}", file=inject.get("out", sys.stdout))
             return 3
     STEPS = getattr(probe, "steps", None)

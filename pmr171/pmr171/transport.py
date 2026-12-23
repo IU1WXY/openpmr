@@ -16,7 +16,44 @@ BLE     — Nordic-UART-style: write to one characteristic, notifications on
 from __future__ import annotations
 
 import abc
+import functools
+import os
+import sys
 import time
+
+
+class Refused(RuntimeError):
+    """In a test, and the port could be a real radio's."""
+
+
+@functools.lru_cache(maxsize=None)
+def _testguard():
+    """The repository's tools/testguard.py, or None when this package is on its own."""
+    import importlib.util
+    f = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "testguard.py")
+    if not os.path.isfile(f):
+        return None
+    spec = importlib.util.spec_from_file_location("pmr171_testguard", f)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def _check_test(cls, package: str, port: str | None = None) -> str | None:
+    """In a test a link is opened only through a test's own fake (a class with nothing of `package` in it)
+    or on a pty: on 23 Dec 2026 a test reached a real radio. Gives back the port to open."""
+    if isinstance(cls, type) and all(c.__module__.split(".")[0] != package for c in cls.__mro__):
+        return port
+    g = _testguard()
+    if not (g.in_test() if g else "pytest" in sys.modules or os.environ.get("PYTEST_CURRENT_TEST")
+            or os.environ.get("OPENPMR_TEST")):
+        return port
+    if g and port is not None:
+        try:
+            return g.port(port)
+        except g.Refused as e:
+            raise Refused(str(e)) from None
+    raise Refused("in a test, and this would open a real %s link" % package)
 
 
 class Transport(abc.ABC):
@@ -48,6 +85,7 @@ def _open_lines_set(port: str, baud: int, *, dtr: bool):
     more after the open: on Windows an RTS change reached a stock radio only with the next
     DTR request (#161, watched over SWD)."""
     import serial  # pyserial; imported lazily so BLE-only users don't need it
+    port = _check_test(serial.Serial, "serial", port)
     s = serial.Serial(None, baud, timeout=0, write_timeout=2)
     s.port = port
     s.rts = False
@@ -77,6 +115,8 @@ class SerialTransport(Transport):
             try:
                 _open_lines_set(p, 115200, dtr=True).close()
                 return cls(p, **kw)
+            except Refused:
+                raise
             except Exception:
                 continue
         raise OSError("no serial port found — plug in the radio and power it on")
@@ -143,6 +183,7 @@ class BleTransport(Transport):
         import asyncio
         import threading
         from bleak import BleakClient, BleakScanner
+        _check_test(BleakClient, "bleak")
 
         loop = asyncio.new_event_loop()
         thread = threading.Thread(target=loop.run_forever, daemon=True)
