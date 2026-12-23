@@ -817,6 +817,23 @@ def test_a_test_watches_only_with_the_standin(tmp_path, monkeypatch):
     assert not ran.exists()
 
 
+def test_an_injected_runner_gets_no_name_it_could_start(tmp_path, monkeypatch):
+    """A test's own run or popen that passes its argv on: nothing on PATH is started."""
+    ran = tmp_path / "ran"
+    for name in ("rigctl", "openocd"):
+        (tmp_path / name).write_text(f"#!/bin/sh\necho x >>{ran}\n")
+        (tmp_path / name).chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    r = U.Rig("/dev/pts/0", run=lambda argv, **kw: subprocess.run(argv, **kw))
+    for call in (r, r.answer):
+        with pytest.raises((OSError, U.Stop, U.Refused)):
+            call("f")
+    with pytest.raises((OSError, U.Stop)):
+        w = U.Watch({"txrx": (0x24000100, 1)}, 1, [], popen=lambda argv, **kw: subprocess.Popen(argv, **kw))
+        w.p.wait(5)
+    assert not ran.exists()
+
+
 # --- the probe: run.py symbol's lines to a field's value, and a failed read stops the row
 class _Swd:
     @staticmethod

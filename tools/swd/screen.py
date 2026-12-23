@@ -533,13 +533,23 @@ class OcdTcl:
             self.p = subprocess.Popen(self.argv, stdin=subprocess.DEVNULL, stdout=log,
                                       stderr=subprocess.STDOUT)
         end = time.monotonic() + connect_s
+        own = "Listening on port %d for tcl connections" % port   # this openocd's own line: whatever else answers there isn't it
         while self.sock is None:
             try:
+                with open(log_path, errors="replace") as f:
+                    if own not in f.read():
+                        raise OSError("not listening yet")
                 self.sock = socket.create_connection(("127.0.0.1", port), timeout=1)
             except OSError:
                 if self.p.poll() is not None:
                     raise RunError("openocd ended (%d) before its Tcl port opened" % self.p.returncode)
                 if time.monotonic() > end:
+                    self.p.terminate()
+                    try:
+                        self.p.wait(5)
+                    except subprocess.TimeoutExpired:
+                        self.p.kill()
+                        self.p.wait(5)
                     raise RunError("openocd's Tcl port did not open in %d s" % connect_s)
                 time.sleep(0.2)
         self.sock.settimeout(30)

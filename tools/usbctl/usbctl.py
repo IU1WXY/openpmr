@@ -451,7 +451,7 @@ class Rig:
 
     def exe(self):
         if self.run is not REAL_RUN:
-            return "rigctl"
+            return testguard.fake("rigctl")
         try:
             return testguard.rigctl(self.path)
         except testguard.Refused as e:
@@ -2253,7 +2253,7 @@ class Watch:
         self.loop = "for {set i 0} {$i < %d} {incr i} { %s }" % (n, body)
         watch_guard(self.loop)
         try:
-            exe = testguard.exe("openocd") if popen is REAL_POPEN else "openocd"
+            exe = testguard.exe("openocd") if popen is REAL_POPEN else testguard.fake("openocd")
         except testguard.Refused as e:
             raise Stop(str(e))
         if not exe:
