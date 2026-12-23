@@ -61,7 +61,7 @@ No phone or laptop needed. Built and tested on a computer, not yet tried on the 
 3. The bottom line counts the frames, the seconds on the air and the characters left.
 4. Press the knob to send. It goes out in the next slot. MENU or PTT stops it at once, and so does any other key except the ones that move through the list. <!-- TX -->
 
-If T9 doesn't have a word it says "No word: MODE for letters". Press MODE and type that word in letters. T9 offers it from then on, until the radio is turned off.
+If T9 doesn't have a word it says "No word: MODE for letters". Press MODE and type that word in letters. T9 offers it from then on, until you edit an A-CALL text or turn the radio off.
 
 For a short answer, pick the station's message and press MENU: SNR, HEARING, INFO, GRID, 73, AGN? and the eight A-CALL texts. INFO sends "PMR-171 OPENPMR", and there is no setting for it yet. An A-CALL text with {NR} is refused here.
 
