@@ -437,6 +437,7 @@ static void test_step_bar_sleep(void)
     CHECK(uk_bar(&s, &p) == 4 && strcmp(p[0].key, "0-9") == 0);
     uk_press(&s, UK_BAND, 0, 0);
     CHECK(uk_bar(&s, &p) == 3 && strcmp(p[2].key, "hold BAND") == 0 && strcmp(p[2].what, "channels") == 0);   /* fix-359: the first Band list says the way into channel mode */
+    CHECK(strcmp(p[0].key, "press") == 0 && strcmp(p[0].what, "go") == 0 && strcmp(p[1].key, "hold") == 0 && strcmp(p[1].what, "back") == 0);   /* fix-359-2: and out */
     unsigned w = 4;                          /* and fits: mv_keys_gap at 9 px a byte */
     for (unsigned i = 0; i < 3; i++) w += 9u * (unsigned)(strlen(p[i].key) + strlen(p[i].what)) + 8u;
     CHECK(w - 4u <= 320u);
@@ -445,7 +446,7 @@ static void test_step_bar_sleep(void)
     uk_press(&s, UK_BAND, 0, 0);
     CHECK(s.panel == UK_P_NONE && uk_bar(&s, &p) == 4);
     uk_press(&s, UK_BAND, 0, 0);
-    CHECK(uk_bar(&s, &p) == 3 && strcmp(p[2].what, "back") == 0);   /* menus-fix; the note only once */
+    CHECK(uk_bar(&s, &p) == 3 && strcmp(p[1].key, "press") == 0 && strcmp(p[1].what, "go") == 0 && strcmp(p[2].what, "back") == 0);   /* menus-fix; the note only once; a press goes there */
     CHECK(uk_bar_on(&s));
     uk_tick(&s, 4999);
     CHECK(uk_bar_on(&s));
@@ -485,7 +486,7 @@ static void test_route(void)
                 const int n = (r == UK_R_OURS) + (r == UK_R_CHAN)
                             + (r == UK_R_CHAN_MAP);
                 if (who == UK_S_MAIN) {
-                    CHECK(n == (mapped || (code == KEY_BAND && lg)));
+                    CHECK(r == (mapped ? UK_R_OURS : UK_R_NONE) && n == mapped);   /* fix-359-2: BAND held too */
                 } else if (who == UK_S_OPENING) {
                     CHECK(n == 0);   /* the key that opened UHSDR's menu does nothing more */
                 } else if (who == UK_S_UHSDR) {
@@ -510,8 +511,8 @@ static void test_route(void)
     CHECK(s.step != step0);
     o = uk_press(&s, k, 1, a);
     CHECK(o.act == UK_A_APPS);
-    /* BAND held: channel mode, not our map's as well; AF held is ours (mute) */
-    CHECK(uk_route(UK_S_MAIN, KEY_BAND, 1) == UK_R_CHAN && uk_route(UK_S_MAIN, KEY_BAND, 0) == UK_R_OURS);
+    /* BAND held: our map's, which closes what is open first, then channel mode (fix-359-2); AF held is ours (mute) */
+    CHECK(uk_route(UK_S_MAIN, KEY_BAND, 1) == UK_R_OURS && uk_route(UK_S_MAIN, KEY_BAND, 0) == UK_R_OURS);
     CHECK(uk_route(UK_S_MAIN, KEY_AF, 1) == UK_R_OURS);
     /* a scan: every key goes to it, UHSDR sees none */
     for (unsigned c = 0; c < 32u; c++) CHECK(uk_route(UK_S_SCAN, (uint8_t)c, (int)(c & 1u)) == UK_R_CHAN);
@@ -752,7 +753,43 @@ static void test_panels(void)
     CHECK(uk_bar(&s, &bp) == 3 && strcmp(bp[0].what, "row") == 0 && strcmp(bp[1].key, "press") == 0 && strcmp(bp[2].what, "back") == 0);   /* menus-fix */
     { uk_state_t m = s; m.edit = 1; CHECK(uk_bar(&m, &bp) == 3 && strcmp(bp[0].what, "value") == 0 && strcmp(bp[1].what, "done") == 0); }
     { uk_state_t m = s; m.panel = UK_P_KEYDIR; CHECK(uk_bar(&m, &bp) == 2 && strcmp(bp[1].key, "MENU") == 0); }
-    { uk_state_t m = s; m.panel = UK_P_MODES; const uk_pair_t *mp; CHECK(uk_bar(&m, &mp) == 3 && strcmp(mp[1].key, "▶") == 0); }
+    { uk_state_t m = s; m.panel = UK_P_MODES; const uk_pair_t *mp; CHECK(uk_bar(&m, &mp) == 3 && strcmp(mp[0].key, "▶") == 0 && strcmp(mp[2].key, "hold") == 0 && strcmp(mp[2].what, "back") == 0); }   /* fix-359-2: the way out */
+}
+
+/* fix-359-2 (review-359 H1): a hold that leaves the screen it is given on leaves nothing open under what it
+ * opens: every key held, over every list, panel, the typed frequency and the open width. BAND held gets to
+ * channel mode from each of them. */
+static void test_holds(void)
+{
+    enum { OV_ENTRY = UK_PANELS, OV_BW, OV_N };
+    for (unsigned ov = 0; ov < OV_N; ov++)
+        for (unsigned k = 0; k < UK_KEYS; k++) {
+            uk_state_t s;
+            uk_init(&s, 100000u, 2000000000u);
+            s.hz_now = 7074000u;
+            if (ov == UK_P_NONE || k == UK_TURN) continue;
+            if (ov == OV_ENTRY) uk_press(&s, UK_NUM, 0, 7);
+            else if (ov == OV_BW) uk_press(&s, UK_BW, 0, 0);
+            else if (ov == UK_P_BAND) uk_press(&s, UK_BAND, 0, 0);
+            else if (ov == UK_P_MODES) uk_press(&s, UK_MODE, 0, 0);
+            else if (ov == UK_P_KEYDIR) uk_press(&s, UK_MENU, 1, 0);
+            else if (uk_panel(ov) != NULL) uk_panel_open(&s, ov);
+            else continue;
+            CHECK(uk_covered(&s) || uk_bw_open(&s));
+            const uk_out_t o = uk_press(&s, k, 1, k == UK_NUM ? 2 : 1);
+            switch (o.act) {
+            case UK_A_LIST_ROW: case UK_A_PANEL_ROW: case UK_A_PANEL_SET: case UK_A_PANEL_EDIT:
+                CHECK(k != UK_BAND && uk_covered(&s));   /* the open one's own key */
+                break;
+            case UK_A_PANEL: case UK_A_MODE_LIST:
+                CHECK(k != UK_BAND && s.panel == o.panel && !s.entry_on && !uk_bw_open(&s));   /* another in its place */
+                break;
+            default:
+                CHECK(!uk_covered(&s) && !uk_bw_open(&s) && o.closed != 0);   /* the glue draws the main view again */
+                break;
+            }
+            if (k == UK_BAND) CHECK(o.act == UK_A_CHANNELS && !uk_covered(&s));
+        }
 }
 
 /* menus-fix (the owner, 21 Dec 2026): MENU held opens the key directory; the knob moves, MENU closes it. */
@@ -766,7 +803,16 @@ static void test_keydir(void)
         CHECK(uk_press(&m, uk_over_mode(UK_MENU, 1), 1, 0).act == UK_A_APPS && m.panel == UK_P_NONE);
         for (unsigned k = 0; k < UK_KEYS; k++) CHECK(uk_over_mode(k, 0) == k && (k == UK_MENU || uk_over_mode(k, 1) == k));
     }
-    for (unsigned i = 0; i < uk_keydir_count; i++) CHECK(uk_keydir[i].key != NULL && uk_keydir[i].what && uk_keydir[i].what[0]);
+    unsigned sends = 0;   /* fix-359-2: PTT, TUNE held and 1-4 held say TX, and no other row but PA's TX lock */
+    for (unsigned i = 0; i < uk_keydir_count; i++) {
+        const char *key = uk_keydir[i].key, *what = uk_keydir[i].what;
+        CHECK(key != NULL && what && what[0]);
+        CHECK(strlen(key) + strlen(what) <= 28u);   /* 9 px each on the row's 260 */
+        const int tx = !strcmp(key, "PTT") || !strcmp(key, "TUNE") || !strcmp(key, "0-9");
+        if (strcmp(key, "PA") != 0) CHECK((strstr(what, "TX") != NULL) == tx);
+        sends += (unsigned)tx;
+    }
+    CHECK(sends == 3);
     uk_out_t o = uk_press(&s, UK_MENU, 1, 0);
     CHECK(o.act == UK_A_PANEL && o.panel == UK_P_KEYDIR && s.panel == UK_P_KEYDIR && s.row == 0 && uk_covered(&s));
     o = uk_press(&s, UK_TURN, 0, 3);
@@ -923,7 +969,7 @@ static void test_mode_key(void)
     CHECK(uk_mode_panel(UK_MODES) == UK_P_NONE && uk_mode_panel(UK_MD_LSB) == uk_mode_panel(UK_MD_USB));
     uk_modes_open(&s);
     const uk_pair_t *bar;
-    CHECK(uk_bar(&s, &bar) == 3 && bar[1].what[0] == 's' && bar[2].what[0] == 'p');
+    CHECK(uk_bar(&s, &bar) == 3 && bar[0].what[0] == 's' && bar[1].what[0] == 'p');
     o = uk_press(&s, UK_TURN, 0, 1);
     CHECK(o.act == UK_A_LIST_ROW && s.row == UK_MD_AM);
     o = uk_press(&s, UK_MODE, 0, 0);   /* MODE closes the list, no tick */
@@ -1069,8 +1115,8 @@ static void test_every_key(void)
             if (k < UK_KEYS) {
                 const uk_entry_t *e = uk_map(UK_SCR_MAIN, k);
                 CHECK(e != NULL);
-                if (c == KEY_BAND && lg) CHECK(r == UK_R_CHAN && e->l == UK_A_CHANNELS);
-                else CHECK(r == UK_R_OURS);
+                if (c == KEY_BAND && lg) CHECK(e->l == UK_A_CHANNELS);
+                CHECK(r == UK_R_OURS);
             } else
                 CHECK(r == UK_R_NONE);
         }
@@ -1087,6 +1133,8 @@ static void test_every_key(void)
     CHECK(uk_route(UK_S_CHAN, KEY_MODE, 0) == UK_R_CHAN_MAP && uk_route(UK_S_CHAN, KEY_MODE, 1) == UK_R_CHAN_MAP);
     CHECK(uk_route(UK_S_CHAN, KEY_BW, 0) == UK_R_CHAN_MAP && uk_route(UK_S_CHAN, KEY_BW, 1) == UK_R_CHAN_MAP);
     CHECK(uk_route(UK_S_CHAN, KEY_AF, 0) == UK_R_NONE && uk_route(UK_S_LIST, KEY_MODE, 0) == UK_R_NONE);
+    CHECK(uk_route(UK_S_CHAN, 16, 0) == UK_R_CHAN_MAP && uk_map(UK_SCR_CHAN, UK_PWR)->s == UK_A_METER);   /* fix-359-2: Power pressed: the next meter on a channel too */
+    CHECK(uk_route(UK_S_CHAN, 16, 1) == UK_R_NONE && uk_route(UK_S_LIST, 16, 0) == UK_R_NONE);   /* held: the power glue's; no meter shows under the list */
     CHECK(uk_route(UK_S_CHAN, KEY_KNOB, 0) == UK_R_CHAN && uk_route(UK_S_LIST, KEY_KNOB, 1) == UK_R_CHAN);
     CHECK(uk_map(UK_SCR_CHAN, UK_MODE)->s == UK_A_NEXT_MODE && uk_map(UK_SCR_CHAN, UK_MODE)->l == UK_A_SIDEBAND);
     CHECK(uk_map(UK_SCR_CHAN, UK_BW)->s == UK_A_NEXT_FILTER && uk_map(UK_SCR_CHAN, UK_BW)->l == UK_A_TONE_BURST);
@@ -1519,6 +1567,7 @@ int main(void)
     test_uncover_staged();
     test_uncover_parts();
     test_keydir();
+    test_holds();
     test_keys_ind();
     test_mode_list_hide();
     test_mode_list_fresh();

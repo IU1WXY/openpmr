@@ -274,6 +274,15 @@ void keys_tap_poll(keys_tap_t *t, int down, uint16_t debounce_ms)
     }
 }
 
+int keys_tap_held0(uint8_t *wait, keys_tapscan_t *k, uint32_t seen, int level)
+{
+    if (!*wait)
+        return 0;
+    k->taken = seen;
+    *wait = level != 0;
+    return *wait;
+}
+
 int keys_tap_level(keys_tapscan_t *k, uint32_t seen, int level, int stable_down)
 {
     int32_t p = (int32_t)(seen - k->taken);

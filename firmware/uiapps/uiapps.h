@@ -165,6 +165,8 @@ void ua_ft8_begin(ua_ft8_t *t, unsigned mode, uint32_t hz, uint32_t set);
  * Tuned in FT8 (hz_now not the dial the tile set), or a mode picked: nothing put back, the frequency stays.
  * Else (MENU) the mode and the dial go back. *mode UK_MODES and *hz 0 leave each; 0: nothing to do. */
 int ua_ft8_end(ua_ft8_t *t, unsigned mode_now, uint32_t hz_now, unsigned *mode, uint32_t *hz);
+/* fix-359-2: asked before ua_ft8_end: 1 when a mode was picked on the dial the tile moved to, which stays: the screen says so. */
+int ua_ft8_stays(const ua_ft8_t *t, unsigned mode_now, uint32_t hz_now);
 /* The TEXT tile (app-text): the text mode it sets, last (a uk_mode) if CW, RTTY or PSK31, else CW. */
 unsigned ua_text_mode(unsigned last);
 /* The TEXT tile set mode to, from mode at dial hz (the dial stays): ua_ft8_end puts it back as FT8's. */

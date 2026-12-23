@@ -156,6 +156,9 @@ typedef struct { uint32_t taken, held, drop_fast; } keys_tapscan_t;
 void keys_tap_init(keys_tap_t *t, int down);
 void keys_tap_poll(keys_tap_t *t, int down, uint16_t debounce_ms);
 int keys_tap_level(keys_tapscan_t *k, uint32_t seen, int level, int stable_down);
+/* fix-359-2: the knob held at power-on, as keys_held_first's keys: *wait starts as the level at start-up; 1 while
+ * it is still held (the scan gives it up), and its press is dropped. */
+int keys_tap_held0(uint8_t *wait, keys_tapscan_t *k, uint32_t seen, int level);
 void keys_tap_took(keys_tapscan_t *k, int rose, int level);
 
 /* The tuning encoder, full-state. A detent is one whole cycle of four states from

@@ -41,7 +41,7 @@ enum uk_act {
     UK_A_SET_MODE,      /* the mode list's pick: arg the uk_mode, set up as a MODE press's */
     UK_A_SCAN,          /* ◀ ▶ held: start a scan, arg the way (+1 up); channel mode's scan engine */
     UK_A_MUTE,          /* AF held: mute flipped, arg the new state */
-    UK_A_CHANNELS,      /* BAND held: channel mode (routed there, uk_route); its list in job 2 */
+    UK_A_CHANNELS,      /* BAND held: channel mode's list; the glue hands the hold on once what was open is closed */
     UK_A_MODE_PAGE,     /* MODE held: the mode heard's settings page; uk_press sends it on as UK_A_PANEL */
     UK_A_NEXT_MODE,     /* channel mode's MODE: the next mode (UHSDR's mode step) */
     UK_A_SIDEBAND,      /* channel mode's MODE held: the other sideband */
@@ -85,8 +85,8 @@ enum { UK_R_NONE, UK_R_OURS, UK_R_CHAN, UK_R_CHAN_MAP };   /* CHAN_MAP: channel 
  * MENU does there. A/B pressed: back to the VFO. */
 uint32_t uk_chan_codes(void);
 /* Each key event, short (is_long 0) or long, goes to exactly one handler, every one in
- * our maps: UHSDR's own key path is gone from the PMR-171 build. On the main screen our map has every key but BAND held,
- * which opens channel mode. While a scan runs every key goes to channel mode's scan: a ◀ ▶
+ * our maps: UHSDR's own key path is gone from the PMR-171 build. On the main screen our map has every key, BAND held
+ * too (UK_A_CHANNELS: a list or panel left open under channel mode kept the keys, fix-359-2). While a scan runs every key goes to channel mode's scan: a ◀ ▶
  * press skips that way, any other key stops it and does only that. */
 unsigned uk_route(unsigned who, uint8_t code, int is_long);
 

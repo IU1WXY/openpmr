@@ -600,6 +600,20 @@ void Pmr171MainView_AlertDraw(bool scope_pass)
     }
 }
 
+/* A list or panel opens over the alert: taken off first, so no end of "TX off" shows beside its frame (it read
+ * "TX", review-359 L2). The next scope pass after the panel draws it again. */
+void Pmr171MainView_AlertClear(void)
+{
+    const mv_layout_t* m = Pmr171MainView_Layout();
+    if (alert_w > 0 && !hidden && m != NULL && ts.Layout == &layout)
+    {
+        if (m->spec.h > 0) { UiSpectrum_Pmr171Repaint(alert_x, alert_y, alert_w, Pmr171Font_Height(MV_F_ALERT) + 3); }
+        else { UiLcdHy28_DrawFullRect(alert_x, alert_y, Pmr171Font_Height(MV_F_ALERT) + 3, alert_w, Black); }
+    }
+    alert_w = 0;
+    alert_shown[0] = 0;
+}
+
 void Pmr171MainView_SetDisplay(uint8_t d)
 {
     pmr171_mv_disp = d < MV_DISP_N ? d : MV_DISP_TWO_FIFTHS;

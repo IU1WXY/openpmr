@@ -182,6 +182,8 @@ static uint32_t swd_key(uint16_t dt_ms)
 static uint8_t km_link_scan;   /* review-fixes-2: PMR171_LINK_*, as the last scan left them */
 uint8_t Pmr171Keys_LinkScan(void) { return km_link_scan; }
 
+static uint8_t km_knob_wait;   /* fix-359-2: the knob held since power-on (keys_tap_held0) */
+
 uint32_t Pmr171Keys_Scan(uint32_t *raw)
 {
     uint32_t now = HAL_GetTick();
@@ -202,7 +204,8 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
     {
         const uint32_t seen = *(volatile uint32_t *)&km_tap.seen;
         const int lvl = *(volatile uint8_t *)&km_tap.level;
-        knob_fed = keys_tap_level(&km_tapscan, seen, lvl, (int)((km_state.stable & km_state.panel) >> KEY_KNOB & 1u));
+        knob_fed = keys_tap_held0(&km_knob_wait, &km_tapscan, seen, lvl) ? 0   /* fix-359-2: held since power-on */
+                 : keys_tap_level(&km_tapscan, seen, lvl, (int)((km_state.stable & km_state.panel) >> KEY_KNOB & 1u));
         bits = (bits & ~(1ul << KEY_KNOB)) | (uint32_t)knob_fed << KEY_KNOB;
     }
     uint32_t link = 0;
@@ -390,6 +393,7 @@ __attribute__((noinline)) void Pmr171Keys_EncoderInit(void)
     keys_quad_init(&km_enc, (PMR171_FULL_ENC_A_PORT->IDR & PMR171_FULL_ENC_A_PIN) != 0,
                    (PMR171_FULL_ENC_B_PORT->IDR & PMR171_FULL_ENC_B_PIN) != 0, ENC_SIGN);
     keys_tap_init(&km_tap, (GPIOG->IDR & GPIO_PIN_9) == 0);   /* enc-step: before the poll feeds it */
+    km_knob_wait = km_tap.level;
     km_enc_ready = 1;
     /* EXTI 4 stays set up as the stock has it (the pin check), but its interrupt is left
      * off: the poll below is the one feed, so the decoder has one writer. */

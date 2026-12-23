@@ -413,8 +413,7 @@ void Pmr171Sat_RowText(uint8_t row, char *buf, uint8_t n) {
 void Pmr171Sat_Pick(uint8_t row) { (void)row; }
 uint8_t pmr171_scan_range, pmr171_scan_on_sig, pmr171_scan_wait = 2, pmr171_scan_time = 5;
 uint16_t pmr171_scan_from = 1, pmr171_scan_to = 1000, pmr171_scan_prio;
-/* menus: Pmr171ChanUi_Bar is in chan.c, with the chan* scenes' channels */
-void Pmr171ChanUi_KeyEvent(uint8_t kind, uint8_t code) { (void)kind; (void)code; }
+/* menus: Pmr171ChanUi_Bar, KeyEvent and ListUp are in chan.c, with the chan* scenes' channels */
 void Pmr171ChanUi_CatMode(uint8_t chan) { (void)chan; }
 int Pmr171ChanUi_TxOff(void) { return 0; }
 int Pmr171ChanUi_Scanning(void) { return 0; }   /* no scan runs in a scene */

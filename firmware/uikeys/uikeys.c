@@ -208,6 +208,7 @@ void uk_row_text(const uk_row_t *r, int32_t v, char *buf, size_t n)
 static const uk_entry_t map_chan[UK_KEYS] = {
     [UK_MODE]  = E(NEXT_MODE,   NONE,  SIDEBAND,    NONE,  0, 0),
     [UK_BW]    = E(NEXT_FILTER, NONE,  TONE_BURST,  NONE,  0, 0),
+    [UK_PWR]   = E(METER,       NONE,  NONE,        NONE,  0, 0),   /* fix-359-2: held, the power glue's */
 };
 
 static const uk_entry_t *const maps[UK_SCREENS] = { [UK_SCR_MAIN] = map_main, [UK_SCR_CHAN] = map_chan };
@@ -857,20 +858,21 @@ uk_out_t uk_double(uk_state_t *s, unsigned key, int arg)
 static const uk_pair_t bar_main[] = {{"MENU", "hold: keys"}, {"knob", "tune"}, {"press", "step"}, {"BAND", "bands"}};
 static const uk_pair_t bar_bw[] = {{"knob", "width"}, {"BW", "close"}};
 static const uk_pair_t bar_list[] = {{"knob", "row"}, {"press", "edit"}, {"hold", "back"}};   /* menus-fix */
-static const uk_pair_t bar_band_tip[] = {{"knob", "row"}, {"press", "go"}, {"hold BAND", "channels"}};   /* fix-359: the first Band list; 32 bytes fit */
+static const uk_pair_t bar_band[] = {{"knob", "row"}, {"press", "go"}, {"hold", "back"}};   /* fix-359-2: a press goes to the band */
+static const uk_pair_t bar_band_tip[] = {{"press", "go"}, {"hold", "back"}, {"hold BAND", "channels"}};   /* fix-359: the first Band list; 32 bytes fit */
 static const uk_pair_t bar_edit[] = {{"knob", "value"}, {"press", "done"}, {"hold", "back"}};
 static const uk_pair_t bar_keydir[] = {{"knob", "move"}, {"MENU", "close"}};
 /* menus-fix: MENU held, a row per key, short ; held (docs/manual/03-keys-and-screens.md) */
 const uk_pair_t uk_keydir[] = {
     {"Knob", "step; hold: Apps"}, {"MENU", "Apps; hold: this list"}, {"Up Down", "tune; hold: x10"},
-    {"Left Right", "1 step; hold: scan"}, {"0-9", "freq; hold 1-4: A-CALL"}, {"MODE", "Modes; hold: its page"},
+    {"Left Right", "1 step; hold: scan"}, {"0-9", "freq; hold 1-4: TX A-CALL"}, {"MODE", "Modes; hold: its page"},
     {"BAND", "bands; hold: channels"}, {"BW", "width; hold: Spectrum"}, {"A/B", "swap; hold: A to B"},
     {"SPLIT", "split; hold: CTCSS"}, {"AF", "Audio; hold: mute"}, {"RF", "RF, IF; hold: USB audio"},
     {"R/X", "RIT, XIT; hold: offsets"}, {"NR", "NR; hold: display"}, {"DSP", "DSP; hold: DSP off, on"},
-    {"PA", "Power; hold: TX lock"}, {"TUNE", "tuner; hold: tune"}, {".", "DMR; hold: nothing"},
+    {"PA", "Power; hold: TX lock"}, {"PTT", "TX while held"}, {"TUNE", "tuner; hold: TX to tune"}, {".", "DMR; hold: nothing"},
     {"Power", "meter; hold: off"}, {"Channels", "A/B: back to the VFO"}, {"Menus", "turn row, press edit"}, {"", "hold: back a page"} };
 const unsigned uk_keydir_count = sizeof uk_keydir / sizeof uk_keydir[0];
-static const uk_pair_t bar_modes[] = {{"knob", "move"}, {"▶", "settings"}, {"MENU", "pick"}};
+static const uk_pair_t bar_modes[] = {{"▶", "settings"}, {"MENU", "pick"}, {"hold", "back"}};   /* fix-359-2: the way out */
 static const uk_pair_t bar_entry[] = {{"0-9", "digits"}, {".", "point"}, {"MENU", "go"}, {"MENU", "hold: cancel"}};
 
 /* menus: over a mode's own screen (FT8, JS8, WSPR, text, FreeDV) MENU held stays the Apps grid, as its key line
@@ -884,6 +886,7 @@ size_t uk_bar(const uk_state_t *s, const uk_pair_t **out)
     if (s->panel == UK_P_KEYDIR) { *out = bar_keydir; return sizeof bar_keydir / sizeof bar_keydir[0]; }
     if (s->panel != UK_P_NONE && s->edit) { *out = bar_edit; return sizeof bar_edit / sizeof bar_edit[0]; }
     if (s->panel == UK_P_BAND && s->band_tip == 1) { *out = bar_band_tip; return sizeof bar_band_tip / sizeof bar_band_tip[0]; }
+    if (s->panel == UK_P_BAND) { *out = bar_band; return sizeof bar_band / sizeof bar_band[0]; }
     if (s->panel != UK_P_NONE) { *out = bar_list; return sizeof bar_list / sizeof bar_list[0]; }
     if (s->entry_on) { *out = bar_entry; return sizeof bar_entry / sizeof bar_entry[0]; }
     *out = bar_main;
@@ -946,9 +949,7 @@ unsigned uk_route(unsigned who, uint8_t code, int is_long)
     const uint32_t bit = 1ul << code;
     int a = 0;
     switch (who) {
-    case UK_S_MAIN:
-        if (code == KEY_BAND && is_long)
-            return UK_R_CHAN;   /* BAND held: channel mode (the owner, 2 Dec) */
+    case UK_S_MAIN:   /* BAND held too (fix-359-2): what is open closes first, then UK_A_CHANNELS */
         return uk_key_of_code(code, &a) < UK_KEYS ? UK_R_OURS : UK_R_NONE;
     case UK_S_CHAN:
         if (bit & uk_chan_codes())

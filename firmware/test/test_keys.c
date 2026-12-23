@@ -682,6 +682,16 @@ static void test_knob_tap(void)
     /* a press held from the start counts once, as the scan has it */
     keys_tap_init(&t, 1);
     CHECK(t.seen == 1 && t.level == 1);
+    /* fix-359-2 (#306's rule for the knob): held from the start it is up to the scan until let go, and the
+     * press it began with is dropped, not given late; the next press counts */
+    uint8_t wait = t.level;
+    k = (keys_tapscan_t){0, 0, 0};
+    for (int ms = 0; ms < 2000; ms++) keys_tap_poll(&t, 1, 20);
+    CHECK(keys_tap_held0(&wait, &k, t.seen, t.level) == 1 && wait == 1);
+    for (int ms = 0; ms < 30; ms++) keys_tap_poll(&t, 0, 20);
+    CHECK(keys_tap_held0(&wait, &k, t.seen, t.level) == 0 && keys_tap_level(&k, t.seen, t.level, 0) == 0);
+    for (int ms = 0; ms < 30; ms++) keys_tap_poll(&t, 1, 20);
+    CHECK(keys_tap_held0(&wait, &k, t.seen, t.level) == 0 && keys_tap_level(&k, t.seen, t.level, 0) == 1);
 }
 
 /* held-at-boot: a key held from start-up gives nothing, its long (A-CALL's on 1-4) included, until it
