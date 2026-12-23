@@ -7,6 +7,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+uint8_t tun_floor_use(uint8_t floor, uint8_t set, uint8_t cap);
+uint8_t RadioManagement_PowerStepUse(uint8_t set);
+uint8_t RadioManagement_PowerStepDrive(uint8_t set);
+static struct { bool high_vswr_detected; } swrm;
 uint8_t tun_floor_hold(uint8_t floor, uint8_t top, uint8_t set, uint8_t ask);   /* tuner.h: its txprotect.h clashes with the stubs */
 #include "eepromcal.h"   /* steps-30-fix-5: the real step tops and step in effect */
 
@@ -264,8 +268,8 @@ int main(void)
     ts.band_effective = &b20;
     UiAction_ChangePowerLevel();                                            /* 16. the power key: 1 wraps to 25 */
     CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && NEAR(ts.tx_power_factor, 0.016f) && seen_max <= 0.0165f);
-    /* 16b. tuner-floor: the power key goes round between the top and the tuner's lowest step, 14 here; from a saved step
-     * under it, on down one step at a time and round at step 1, never a jump up before that */
+    /* 16b. tuner-floor: the power key goes round between the top and the tuner's lowest step, 14 here; a kept step
+     * under it is in use as 14, so the next press goes round to the top */
     {
         const uint8_t mode = ts.txrx_mode, lvl = ts.power_level;
         const bool held = txpr_held;
@@ -278,7 +282,7 @@ int main(void)
         CHECK(ts.power_level == PMR171_POWER_STEPS - top);
         ts.power_level = PMR171_POWER_STEPS - 8;
         UiAction_ChangePowerLevel();
-        CHECK(ts.power_level == PMR171_POWER_STEPS - 7);
+        CHECK(ts.power_level == PMR171_POWER_STEPS - top);
         tun_floor = 0;
         ts.power_level = PMR171_POWER_STEPS - 14;
         UiAction_ChangePowerLevel();

@@ -7200,8 +7200,12 @@ void UiAction_ChangePowerLevel()
 #endif
     uint8_t last = RadioManagement_PowerLevelMin();
 #ifdef PMR171_BOARD
-    const uint8_t fl = Pmr171Tuner_PowerFloor();   // tuner-floor: wraps at the tuner's lowest step; under it already, on down to step 1
-    if (top != 0 && fl != 0 && fl <= top && pl <= (uint8_t)(PMR171_POWER_STEPS - fl)) last = (uint8_t)(PMR171_POWER_STEPS - fl);
+    const uint8_t fl = Pmr171Tuner_PowerFloor();   // tuner-floor: wraps at the tuner's lowest step
+    if (top != 0 && fl != 0 && fl <= top)
+    {
+        last = (uint8_t)(PMR171_POWER_STEPS - fl);
+        if (pl > last) pl = last;   // a kept step under the floor is in use as the floor
+    }
 #endif
     incr_wrap_uint8(&pl,first,last);   // power-steps: the PMR-171's 30 steps
 	UiDriver_HandlePowerLevelChange(ts.band_effective, pl);

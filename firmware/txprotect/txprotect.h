@@ -300,6 +300,10 @@ int           txpr_power_fresh(uint8_t *level, uint8_t *done, int steps);
 /* tx-review-5 finding 5. steps: the power levels table is the steps one. In steps the TX level is held
  * to 0..TXPR_POWER_STEPS-1 (steps 25..1): above it (a store's 25) is step 1. */
 uint8_t       txpr_level_held(uint8_t level, int steps);
+/* tuner-floor: txpr_step_w's answer lvl where the user's level is under the tuner's floor and drives at the floor
+ * (raised): level again, so its setter takes the new cap, when the held level (a higher level is less power) goes from
+ * cap_was to a lower power cap while keyed. */
+uint8_t       txpr_step_floor(uint8_t lvl, _Bool raised, _Bool keyed, uint8_t level, uint8_t cap, uint8_t cap_was);
 /* steps-30-fix-3 (#214 review point 3): the TX power level a failed or out-of-range read of the store
  * loads (ui_configuration.c); txpr_level_held makes it step 1 in steps, UHSDR's default level not. */
 #define TXPR_LEVEL_NOT_READ 0xFFu

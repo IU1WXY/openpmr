@@ -1645,6 +1645,17 @@ int main(void)
     test_tune_limits();
     test_tune_reads_fail();
     test_tune_floor();
+    /* tuner-floor: step 5 kept (level 25), driven at 14: held at step 10 (20), then the cap falls to 8 (22) */
+    {
+        txpr_step_t s = { 0 };
+        uint8_t r = txpr_step_floor(txpr_step_w(&s, 1, 1, 25, 25, 20, 1), 1, 1, 25, 20, 0);
+        CHECK(r == 25 && s.stepped, "tuner-floor: the hold starts: set again");
+        CHECK(txpr_step_floor(txpr_step_w(&s, 1, 1, 25, 25, 20, 1), 1, 1, 25, 20, 20) == TXPR_LEVEL_KEEP, "tuner-floor: no change");
+        CHECK(txpr_step_floor(txpr_step_w(&s, 1, 1, 25, 25, 22, 1), 1, 1, 25, 22, 20) == 25, "tuner-floor: lower: again");
+        CHECK(txpr_step_floor(TXPR_LEVEL_KEEP, 0, 1, 25, 22, 20) == TXPR_LEVEL_KEEP, "tuner-floor: not raised: as before");
+        CHECK(txpr_step_floor(txpr_step_w(&s, 1, 1, 25, 25, 20, 1), 1, 1, 25, 20, 22) == TXPR_LEVEL_KEEP, "tuner-floor: never up keyed");
+        CHECK(txpr_step_floor(txpr_step_w(&s, 0, 0, 25, 25, 0, 1), 1, 0, 25, 0, 20) == 25 && !s.stepped, "tuner-floor: unkeyed: back");
+    }
     test_swr_time();
     test_swr_floor();
     test_watt();

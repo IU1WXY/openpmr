@@ -135,10 +135,15 @@ uint8_t tun_floor_step(const tun_layout_t *lay, uint32_t hz)
 
 uint8_t tun_floor_hold(uint8_t floor, uint8_t top, uint8_t set, uint8_t ask)
 {
-    uint8_t st = ask < 1u ? 1u : ask;
-    const uint8_t lo = set != 0u && set < floor ? set : floor;   /* under the floor already: never raised to it */
-    if (st < lo) st = lo;
-    return top != 0u && st > top ? top : st;
+    const uint8_t st = ask < 1u ? 1u : top != 0u && ask > top ? top : ask;
+    if (st >= floor) return st;
+    return set != 0u && set < floor ? set : top != 0u && floor > top ? top : floor;
+}
+
+uint8_t tun_floor_use(uint8_t floor, uint8_t set, uint8_t cap)
+{
+    const uint8_t st = set != 0u && set < floor ? floor : set;
+    return cap != 0u && st > cap ? cap : st;
 }
 
 const char *tun_floor_note(uint8_t floor, uint8_t step)

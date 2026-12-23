@@ -526,8 +526,7 @@ static void end_tune(void)
 
 static const char *save_record(void);
 
-/* tuner-floor: 1 (no floor, as before) until the Low power row has a store id: with no row nobody could lift it */
-uint8_t pmr171_low_power = 1;
+uint8_t pmr171_low_power;   /* tuner-floor: EEPROM_PMR171_LOW_POWER, 0: the floor holds */
 
 uint8_t Pmr171Tuner_PowerFloor(void)
 {
@@ -537,9 +536,33 @@ uint8_t Pmr171Tuner_PowerFloor(void)
 const char *Pmr171Tuner_LowPowerNote(void)
 {
     const uint32_t hz = RadioManagement_GetTXDialFrequency();
-    if (pmr171_pwr_w != 0u && Pmr171EepromCal_PwrWNote(hz) == NULL)   /* power in watts: the step isn't the power */
+    const uint8_t fl = tun_floor_step(tn.lay, hz);
+    if (fl != 0u && Pmr171EepromCal_PwrWOn(hz)) {   /* power in watts: the figure is the power, not the step */
+        const uint16_t dw = Pmr171EepromCal_PwrWFloor(hz, fl);
+        return pmr171_low_power && pmr171_pwr_w < dw ? tun_floor_note(2u, 1u) : NULL;
+    }
+    /* by the mode now, not the last key-up's step: AM in steps drives at step 2 whatever is set */
+    return tun_floor_note(fl, RadioManagement_PowerStepDrive(RadioManagement_PowerStepSet()));
+}
+
+/* tuner-floor: said once since the start for each kept step (bit 0: watts) the floor raises; NULL nothing to say */
+static uint32_t raised_said;
+static const char *raised_note(void)
+{
+    static char t[40];
+    const uint32_t hz = RadioManagement_GetTXDialFrequency();
+    const uint8_t fl = Pmr171Tuner_PowerFloor(), set = RadioManagement_PowerStepSet();
+    const int w = fl != 0u && Pmr171EepromCal_PwrWOn(hz);
+    const uint16_t dw = w ? Pmr171EepromCal_PwrWFloor(hz, fl) : 0u;
+    if (fl == 0u || (w ? pmr171_pwr_w >= dw : set == 0u || set >= fl || set > 31u || RadioManagement_PowerStepDrive(set) < fl))
+        return NULL;   /* AM in steps: held at step 2, nothing is raised */
+    const uint32_t bit = 1ul << (w ? 0u : set);
+    if (raised_said & bit)
         return NULL;
-    return tun_floor_note(tun_floor_step(tn.lay, hz), RadioManagement_PowerStep());
+    raised_said |= bit;
+    if (w) snprintf(t, sizeof t, "Power %u.%u W: tuner's lowest", (unsigned)(dw / 10u), (unsigned)(dw % 10u));
+    else snprintf(t, sizeof t, "Power step %u: tuner's lowest", (unsigned)fl);
+    return t;
 }
 
 /* tune-power: the level of the band's tune step (tun_tune_step); not in steps (UHSDR's levels) or no data, the lowest. */
@@ -756,6 +779,8 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
                     say = auto_start(hz, level_for(hz) == RadioManagement_PowerLevelMin());
                 }
             }
+            if (!say)
+                say = raised_note();   /* tuner-floor */
             if (!say && save_due(ms))   /* tuner-write-retry: a note already this tick: the save waits a tick */
                 say = save_record();
             tun_cfg_t c;

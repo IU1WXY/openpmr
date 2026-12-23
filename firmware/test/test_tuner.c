@@ -196,11 +196,17 @@ static void test_tune_power(void)
           "floor: 40 m 14, 12 m and no tuner none");
     for (unsigned fl = 0; fl <= 30; fl++) for (unsigned set = 0; set <= 30; set++) for (unsigned ask = 0; ask <= 40; ask++) {
         const unsigned got = tun_floor_hold((uint8_t)fl, 30, (uint8_t)set, (uint8_t)ask), a = ask < 1 ? 1 : ask > 30 ? 30 : ask;
-        const unsigned lim = set > a ? set : a;   /* never more than the higher of asked and set (set 0: not known) */
-        CHECK(got >= a && got <= 30 && (set == 0 || got <= lim) && (a < fl || got == a) && (set < fl || a >= fl || got == fl),
+        /* at the floor or over it: as asked; under it: the floor kept, or the kept step already under it left as it is */
+        CHECK(got == (a >= fl ? a : set && set < fl ? set : fl),
               "hold: floor %u set %u ask %u gives %u", fl, set, ask, got);
     }
     CHECK(tun_floor_hold(0, 25, 10, 28) == 25 && tun_floor_hold(14, 25, 20, 28) == 25 && tun_floor_hold(0, 30, 20, 0) == 1, "hold: the top and step 1");
+    for (unsigned fl = 0; fl <= 30; fl++) for (unsigned set = 0; set <= 30; set++) for (unsigned cap = 0; cap <= 30; cap++) {
+        const unsigned got = tun_floor_use((uint8_t)fl, (uint8_t)set, (uint8_t)cap), up = set && set < fl ? fl : set;
+        CHECK(got == (cap && up > cap ? cap : up), "use: floor %u set %u cap %u gives %u", fl, set, cap, got);
+    }
+    CHECK(tun_floor_use(14, 5, 0) == 14 && tun_floor_use(14, 5, 1) == 1 && tun_floor_use(14, 5, 10) == 10 && tun_floor_use(14, 0, 0) == 0
+          && tun_floor_hold(28, 25, 0, 3) == 25, "use: raised to the floor, a protection's cap wins, not in steps 0; hold: a floor over the top");
     CHECK(tun_floor_note(14, 13) && !tun_floor_note(14, 14) && !tun_floor_note(0, 1) && !tun_floor_note(14, 0), "the note under the floor only");
 }
 

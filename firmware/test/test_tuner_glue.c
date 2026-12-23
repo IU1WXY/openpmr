@@ -50,12 +50,15 @@ bool RadioManagement_Tune(bool on)                  /* SwitchTxRx: keyed on the 
     return on;
 }
 uint8_t RadioManagement_PowerLevelMin(void) { return 0; }
-uint8_t RadioManagement_PowerStepSet(void) { return 0; }   /* UHSDR levels: a tune at the lowest level, as before */
+static uint8_t step_kept;                                  /* tuner-floor: the kept step */
+uint8_t RadioManagement_PowerStepSet(void) { return step_kept; }   /* UHSDR levels: a tune at the lowest level, as before */
 static uint8_t step_now;                                   /* tuner-floor: the step in effect, 0 not in steps */
-uint8_t RadioManagement_PowerStep(void) { return step_now; }
+uint8_t RadioManagement_PowerStepDrive(uint8_t set) { (void)set; return step_now; }
 uint16_t pmr171_pwr_w;                                     /* power in watts, 0 steps */
-static const char *watts_note;                             /* NULL: the band runs on watts */
-const char *Pmr171EepromCal_PwrWNote(uint32_t f) { (void)f; return watts_note; }
+static int watts_on;                                       /* the band runs on watts */
+int Pmr171EepromCal_PwrWOn(uint32_t f) { (void)f; return watts_on; }
+static uint16_t watts_floor;
+uint16_t Pmr171EepromCal_PwrWFloor(uint32_t f, uint8_t fl) { (void)f; return fl ? watts_floor : 0u; }
 bool Board_PttDahLinePressed(void) { return false; }
 static int dit;   /* Aram's review of #233, point 1: the dit paddle's line */
 bool Board_DitLinePressed(void) { return dit != 0; }
@@ -288,24 +291,45 @@ int main(void)
     CHECK(b40 != TUN_NO_BAND && b20 != TUN_NO_BAND && b40 != b20, "40 m and 20 m are tuner bands");
     uint8_t band, state;
 
-    /* tuner-floor: no floor while Low power is on (as it stays until its row exists); off, the TX band's tune step. The
-     * note goes by the step in effect, either way; not with power in watts, where the step isn't the power */
+    /* tuner-floor: the TX band's tune step with Low power off (the default), none with it on. The note goes by the step
+     * the mode drives at, either way; in watts by the figure, with Low power on only (off, it is raised) */
     reset(0);
-    CHECK(pmr171_low_power == 1 && Pmr171Tuner_PowerFloor() == 0, "Low power on: no floor");
-    pmr171_low_power = 0;
     const uint8_t fl = tun_tune_step(tn.lay, RadioManagement_GetTXDialFrequency());
-    CHECK(fl > 1 && Pmr171Tuner_PowerFloor() == fl, "Low power off: the floor is the band's tune step");
+    CHECK(pmr171_low_power == 0 && fl > 1 && Pmr171Tuner_PowerFloor() == fl, "Low power off: the floor is the band's tune step");
+    pmr171_low_power = 1;
+    CHECK(Pmr171Tuner_PowerFloor() == 0, "Low power on: no floor");
     for (pmr171_low_power = 0; pmr171_low_power < 2; pmr171_low_power++) {
         step_now = (uint8_t)(fl - 1u);
         CHECK(Pmr171Tuner_LowPowerNote() != NULL, "a step under the floor: the note");
-        pmr171_pwr_w = 50;
-        CHECK(Pmr171Tuner_LowPowerNote() == NULL, "power in watts: no note by the step");
-        watts_note = "steps here";
+        watts_on = 1; watts_floor = 40; pmr171_pwr_w = 39;
+        CHECK((Pmr171Tuner_LowPowerNote() != NULL) == (pmr171_low_power == 1), "3.9 W under 4.0 W: the note with Low power on");
+        pmr171_pwr_w = 40;
+        CHECK(Pmr171Tuner_LowPowerNote() == NULL, "4.0 W: none, whatever the step");
+        watts_on = 0;
         CHECK(Pmr171Tuner_LowPowerNote() != NULL, "watts set, the band on steps: the note");
-        watts_note = NULL; pmr171_pwr_w = 0; step_now = fl;
+        pmr171_pwr_w = 0; step_now = fl;
         CHECK(Pmr171Tuner_LowPowerNote() == NULL, "at the floor: none");
     }
-    step_now = 0; pmr171_low_power = 1;
+    /* a kept step the floor raises: said once for each */
+    pmr171_low_power = 0; step_kept = 5; raised_said = 0;
+    const char *rn = raised_note();
+    char want[40];
+    snprintf(want, sizeof want, "Power step %u: tuner's lowest", (unsigned)fl);
+    CHECK(rn != NULL && !strcmp(rn, want) && raised_note() == NULL, "raised: the floor's step, said once");
+    step_kept = 6; step_now = 2;
+    CHECK(raised_note() == NULL, "AM's step 2: nothing is raised");
+    step_now = fl;
+    CHECK(raised_note() != NULL && raised_note() == NULL, "another kept step: said once");
+    step_kept = 5;
+    CHECK(raised_note() == NULL, "the first again: not said");
+    step_kept = fl; raised_said = 0;
+    CHECK(raised_note() == NULL, "at the floor: nothing to say");
+    step_kept = 5; pmr171_low_power = 1;
+    CHECK(raised_note() == NULL, "Low power on: not raised");
+    pmr171_low_power = 0; watts_on = 1; pmr171_pwr_w = 10; watts_floor = 42;
+    rn = raised_note();
+    CHECK(rn != NULL && !strcmp(rn, "Power 4.2 W: tuner's lowest") && raised_note() == NULL, "watts: the floor's watts, said once");
+    watts_on = 0; pmr171_pwr_w = 0; step_now = 0; step_kept = 0; raised_said = 0;
 
     /* the tick's TX check (tun_start): on the TX VFO in split, with XIT in receive, with the CW offset */
     reset(1);

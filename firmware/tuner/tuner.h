@@ -260,10 +260,13 @@ _Bool        tun_tune_step_known(const tun_layout_t *lay, uint32_t hz);   /* fix
 /* tuner-floor: the lowest power step the tuner can work with at hz: tune_step, the one table (a band's reading goes
  * there); 0 not measured, no floor. */
 uint8_t      tun_floor_step(const tun_layout_t *lay, uint32_t hz);
-/* The step a request for ask gives over floor (0 none) and up to top (0 none), with set in use. A request under the
- * floor gets the floor, but never more than the higher of ask and set: a step already under the floor (saved, or from
- * another band) is never raised by asking for less. */
+/* The step to keep for a request for ask, over floor (0 none) and up to top (0 none), with set kept now. A request under
+ * the floor keeps the floor; with a kept step already under it (used as the floor, tun_floor_use) nothing changes, so the
+ * kept step is there again once Low power is on. */
 uint8_t      tun_floor_hold(uint8_t floor, uint8_t top, uint8_t set, uint8_t ask);
+/* The step in use for a kept step set (0 not in steps): raised to the floor, then held to a protection's cap (0 none),
+ * which always wins. */
+uint8_t      tun_floor_use(uint8_t floor, uint8_t set, uint8_t cap);
 /* What a step under the floor costs, for the screen; NULL at the floor or over it, or with no floor. */
 const char  *tun_floor_note(uint8_t floor, uint8_t step);
 tun_result_t tun_start(tun_t *t, uint32_t hz);      /* TUN_RES_NONE: started */

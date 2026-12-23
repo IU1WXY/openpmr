@@ -25,8 +25,12 @@ static struct { uint8_t dmod_mode, power_level, txrx_mode, tune_power_level; int
                 float32_t tx_power_factor; } ts;
 /* band-drive (#208's chain): the hot-PA hold and the keyed factor cap, never in force here (unkeyed, PA cool) */
 static bool radioManagement_SwitchTxRx_running;
+static struct { bool high_vswr_detected; } swrm;   /* tuner-floor */
+static int held, stepped, tuning;                  /* the hold's level, its step-down, a tune at its own level */
+uint8_t RadioManagement_PowerStepUse(uint8_t set);
+uint8_t RadioManagement_PowerStepDrive(uint8_t set);
 static float32_t pmr171_pf_cap = -1;
-static int Pmr171TxProtect_LevelHeld(void) { return 0; }   /* pa-derate (#299): the held level, 0 none */
+static int Pmr171TxProtect_LevelHeld(void) { return held; }   /* pa-derate (#299): the held level, 0 none */
 static void Pmr171TxProtect_HoldStart(uint8_t asked) { (void)asked; }
 static const struct { int32_t max_am_power, reference_power; } mchf_pa = { 2000, 5000 };
 
@@ -38,8 +42,8 @@ static const pa_power_levels_info_t pmr171_step_levelsInfo = { step_levels, PMR1
 static uint8_t pmr171_step_now;
 /* pwr-watts (#66): SetPowerLevel's lower step asked for (the cap); no tune, no protection step, no AM hold here */
 static uint8_t pmr171_cap_now;
-static bool RadioManagement_Tuning(void) { return false; }
-static bool Pmr171TxProtect_Stepped(void) { return false; }
+static bool RadioManagement_Tuning(void) { return tuning != 0; }
+static bool Pmr171TxProtect_Stepped(void) { return stepped != 0; }
 static uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am) { (void)am; return 0; }
 
 /* the board: model, variant and power range, as the eepromcal glue reads them */
@@ -102,16 +106,50 @@ int main(void)
     board(1, DEMOD_USB);
     CHECK(RadioManagement_PowerIsHigh());                 /* a 25-top board shows H at 25 */
     CHECK(RadioManagement_SetPowerStep(24) && !RadioManagement_PowerIsHigh());
-    /* tuner-floor: the setter (the PA panel, the links, CAT) stops at the tuner's lowest step; a recall under it stands */
+    /* tuner-floor: under the floor asked (the PA panel, the links, CAT): the floor kept and driven */
     board(2, DEMOD_USB);
     CHECK(RadioManagement_SetPowerStep(20));
     tun_floor = 14;
     CHECK(RadioManagement_SetPowerStep(3) && RadioManagement_PowerStepSet() == 14 && pmr171_step_now == 14);
-    CHECK(RadioManagement_SetPowerStep(15) && RadioManagement_PowerStepSet() == 15);
-    RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 5u));   /* a channel's or a saved 5 */
-    CHECK(RadioManagement_PowerStepSet() == 5 && pmr171_step_now == 5);
-    CHECK(RadioManagement_SetPowerStep(4) && RadioManagement_PowerStepSet() == 5);    /* less asked: never raised to 14 */
-    CHECK(RadioManagement_SetPowerStep(8) && RadioManagement_PowerStepSet() == 8);
+    CHECK(RadioManagement_SetPowerStep(15) && RadioManagement_PowerStepSet() == 15 && pmr171_step_now == 15);
+    /* a kept 5 (the store, a channel, the VFO's own, a tune's end): driven and shown at 14, 5 still kept */
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 5u));
+    CHECK(RadioManagement_PowerStepSet() == 5 && pmr171_step_now == 14 && RadioManagement_PowerStepShown() == 14 && RadioManagement_PowerStep() == 14);
+    CHECK(!ts.power_modified);
+    CHECK(RadioManagement_SetPowerStep(4) && RadioManagement_PowerStepSet() == 5 && pmr171_step_now == 14);   /* no change: 5 kept */
+    tun_floor = 0;                                        /* Low power on: 5 is back */
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)ts.power_level);
+    CHECK(pmr171_step_now == 5 && RadioManagement_PowerStepShown() == 5);
+    tun_floor = 14;                                       /* the user's change: 14 asked is kept as 14 */
+    CHECK(RadioManagement_SetPowerStep(14) && RadioManagement_PowerStepSet() == 14);
+    /* a protection's level and a tune's own are never raised */
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 5u));
+    ts.txrx_mode = TRX_MODE_TX;
+    held = (int)PMR171_POWER_STEPS - 1; stepped = 1;      /* hot: step 1 */
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)held);
+    CHECK(pmr171_step_now == 1 && RadioManagement_PowerStepUse(5) == 1);
+    CHECK(RadioManagement_SetPowerStep(3) && pmr171_step_now == 1);
+    held = (int)PMR171_POWER_STEPS - 10;                  /* a cap at step 10: neither 14 nor the kept 5 */
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 5u));
+    CHECK(pmr171_step_now == 10);
+    held = 0;                                             /* cooled while keyed: the step-down's level stays */
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 1u));
+    CHECK(pmr171_step_now == 1);
+    stepped = 0; tuning = 1; ts.tune_power_level = PMR171_POWER_STEPS - 1u;   /* the sweep's, step 1 */
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)ts.tune_power_level);
+    CHECK(pmr171_step_now == 1);
+    ts.txrx_mode = TRX_MODE_RX;                           /* the tune's end, ts.tune not cleared yet: the kept 5, raised */
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 5u));
+    CHECK(pmr171_step_now == 14);
+    tuning = 0; swrm.high_vswr_detected = true;           /* the SWR trip's step 1 */
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 1u));
+    CHECK(pmr171_step_now == 1);
+    swrm.high_vswr_detected = false;
+    /* AM in steps keeps its step 2 over the floor, and the note's step follows the mode at once */
+    board(2, DEMOD_AM);
+    CHECK(RadioManagement_PowerStepDrive(20) == 2 && RadioManagement_PowerStepDrive(5) == 2);
+    board(2, DEMOD_USB);
+    CHECK(RadioManagement_PowerStepDrive(20) == 20 && RadioManagement_PowerStepDrive(5) == 14 && RadioManagement_PowerStepDrive(0) == 0);
     tun_floor = 0;                                        /* Low power on, or a band not measured */
     CHECK(RadioManagement_SetPowerStep(3) && RadioManagement_PowerStepSet() == 3);
     model = 0;                                            /* an own-risk radio saved as model 0: 25 */

@@ -611,6 +611,11 @@ const char *txpr_watt_refused(uint8_t watt_w, uint16_t pwr_dw, char *buf, size_t
     return buf;
 }
 
+uint8_t txpr_step_floor(uint8_t lvl, _Bool raised, _Bool keyed, uint8_t level, uint8_t cap, uint8_t cap_was)
+{
+    return lvl == TXPR_LEVEL_KEEP && raised && keyed && cap > cap_was ? level : lvl;
+}
+
 uint8_t txpr_step_w(txpr_step_t *s, _Bool power_min, _Bool keyed, uint8_t level,
                     uint8_t user_level, uint8_t lowest, _Bool watts)
 {

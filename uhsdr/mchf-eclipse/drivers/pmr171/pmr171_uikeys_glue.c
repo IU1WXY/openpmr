@@ -626,7 +626,7 @@ static bool panel_set(unsigned i)
         st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
         const char *low = Pmr171Tuner_LowPowerNote();   /* tuner-floor */
         if (low != NULL) st.msg = low;
-        else if (ask < RadioManagement_PowerStepSet()) st.msg = "The tuner's lowest power here";
+        else if (ask < RadioManagement_PowerStepShown()) st.msg = "The tuner's lowest power here";
     }
     else if (r->src == UK_SRC_RXO)
     {   /* dead-keys: the offset, to 20 Hz; RIT heard at once, XIT at the next key-up (every TX check sees it) */
@@ -647,6 +647,8 @@ static bool panel_set(unsigned i)
             if (Pmr171UiApps_RowSetLink((unsigned)row, st.val[st.panel][i]) != 0 && Pmr171UiApps_LinkWhy(&note))
                 st.msg = note;   /* fix-66-4 (Q10): why the watts were refused, on the key line */
         }
+        const char *low = r->ctl == UK_SET_LOW_POWER ? Pmr171Tuner_LowPowerNote() : NULL;   /* tuner-floor */
+        if (low != NULL) st.msg = low;
         st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, set_get(r->ctl), 0);
     }
 #ifdef USE_FREEDV
