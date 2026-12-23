@@ -57,7 +57,7 @@ static void Pmr171Ptt_LinkPress(void) { presses++; }
 #define Pmr171Ptt_Press Pmr171Ptt_LinkPress
 static bool RadioManagement_IsTxDisabled(void) { return tx_disabled; }
 static void RadioManagement_Request_TxOnCat(void) { tx_on++; }
-static void RadioManagement_Request_TxOff(void) { tx_off++; }
+__attribute__((unused)) static void RadioManagement_Request_TxOff(void) { tx_off++; }
 static void RadioManagement_Request_TxOffCmd(void) { tx_off++; tx_off_cmd++; }   /* the glue's: it locks VOX too */
 /* the driver's buffer, each byte with its link, as pmr171_ft817.c keeps them; its loop
  * takes whole 5-byte commands, and a PTT-on (08) keys with the link of its last byte */

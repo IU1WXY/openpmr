@@ -36,6 +36,9 @@ uint32_t HAL_GetTick(void);
 static inline uint32_t __get_PRIMASK(void) { return 0; }
 static inline void __set_PRIMASK(uint32_t x) { (void)x; }
 static inline void __disable_irq(void) { }
+#define __NVIC_PRIO_BITS 4u
+static inline uint32_t __get_BASEPRI(void) { return 0; }
+static inline void __set_BASEPRI(uint32_t x) { (void)x; }
 bool is_demod_rtty(void);
 bool is_demod_psk(void);
 #endif

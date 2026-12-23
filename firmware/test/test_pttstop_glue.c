@@ -65,10 +65,12 @@ static void gate(void)
 {
 #include GATE
 }
+static int panel = -1;                  /* the front panel's PTT key, scanned each pass: up, down, or not scanned */
 static int sender = -1;                 /* the sender under test: its tick ends it once the press is taken */
 static void pass(int ms)
 {
     for (int k = 0; k < ms; k += 10) {
+        if (panel >= 0) Pmr171PttPin_Panel(panel != 0, 10);
         gate();
         if (ts.ptt_req) { ts.ptt_req = false; if (ts.txrx_mode == TRX_MODE_RX) keyups++; ts.txrx_mode = TRX_MODE_TX; }
         else if (!held() && !cat && !link_ptt && !(sender >= 0 && send[sender])) ts.txrx_mode = TRX_MODE_RX;
@@ -153,6 +155,23 @@ int main(void)
     stub_gpio[2].IDR &= ~GPIO_PIN_2; Pmr171PttPin_Exti(GPIO_PIN_2);
     CHECK(asks == 1 && presses == 1 && dahs == 1, "a paddle in CW takes over as before");
     stub_gpio[2].IDR |= GPIO_PIN_2;
+    /* the front panel's PTT key (#359) stops a send as the mic's does, and that press keys nothing */
+    ts.dmod_mode = DEMOD_USB;
+    fresh(4, false, false);
+    for (int st = 0; st < 3; st++) for (int s = 0; s < 8; s++) {
+        panel = 0;
+        fresh(s, true, st == 0);
+        if (st == 2) ts.ptt_req = true;
+        panel = 1;
+        pass(100);
+        CHECK(!send[s] && ts.txrx_mode == TRX_MODE_RX && asks == 0 && presses == 0 && !held(), "%s %d: the panel's PTT key stops it (asks %d, presses %d)", name[s], st, asks, presses);
+        pass(3000);
+        CHECK(ts.txrx_mode == TRX_MODE_RX && asks == 0, "%s %d: and keys nothing while it's held", name[s], st);
+        panel = 0; pass(300);
+        panel = 1; pass(100);
+        CHECK(ts.txrx_mode == TRX_MODE_TX && asks == 1 && presses == 1, "%s %d: the next press keys (asks %d, presses %d)", name[s], st, asks, presses);
+        panel = 0; pass(300);
+    }
     printf("test_pttstop_glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
