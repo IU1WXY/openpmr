@@ -529,3 +529,20 @@ test('a radio in rescue: backed up and written over the same link, with no notic
   assert.equal(r.radio.mode, 'app');
   assert.ok(Buffer.from(written(r)).equals(Buffer.from(NEW)));
 });
+
+// review-361 M1: a firmware that crashes may not last a backup
+test('after a crash the update needs no backup, and only then', async () => {
+  const radio = (end, words = 34, has2 = true) => ({ connected: true, has2: () => has2, request: async () => {
+    if (end === null) throw new Error('busy');
+    const d = new Uint32Array(words).fill(7); d[words - 1] = end;
+    return { data: new Uint8Array(d.buffer) };
+  } });
+  for (const end of [1, 2, 3]) assert.equal(await S.crashed(radio(end)), true);
+  for (const s of [radio(0), radio(null), radio(1, 33), radio(1, 34, false), null, { connected: false }]) assert.equal(await S.crashed(s), false);
+  const r = rig({ newRelease: 'OpenPMR 1.1' });
+  await r.open();
+  await assert.rejects(r.upd.write(NEW, null, { release: 'OpenPMR 1.1' }), /Back up the radio first/);
+  r.upd.noBackup = true;
+  await r.upd.write(NEW, null, { release: 'OpenPMR 1.1' });
+  assert.ok(Buffer.from(written(r)).equals(Buffer.from(NEW)));
+});

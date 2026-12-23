@@ -53,6 +53,14 @@
   const same = (a, b) => !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
 
   // Which path "Update the radio" takes: the radio's own writer when its HELLO_ACK has bit 28, else the ROM updater.
+  // DIAG section 0's last word (docs/protocol.md): not 0, the radio's last start ended in a crash. False when it can't say.
+  async function crashed(s) {
+    if (!s || !s.connected || !s.has2 || !s.has2(O.Cap2.DIAG)) return false;
+    try {
+      const d = (await s.request(O.T.DIAG_GET, { section: 0, arg: 0 }, [O.T.DIAG])).data;
+      return d.byteLength >= 136 && new DataView(d.buffer, d.byteOffset, d.byteLength).getUint32(132, true) !== 0;
+    } catch (e) { return false; }
+  }
   function pathFor(s) { return s && s.connected && s.has(O.Cap.UPDATE) ? 'serial' : 'rom'; }
   // Whether the radio answers FLASH_READ (bit 28, or tried once): then the backup needs no ROM updater.
   const readable = new WeakMap();
@@ -191,7 +199,7 @@
     async write(img, progress, opts) {
       opts = opts || {};
       if (!this.o.store) throw new UpdateError('This browser\'s storage isn\'t open yet.', 'refused');
-      if (!this.backupId) throw new UpdateError('Back up the radio first.', 'refused');
+      if (!this.backupId && !this.noBackup) throw new UpdateError('Back up the radio first.', 'refused');
       const c = I.checkImage(img);
       if (!c.ok) throw new UpdateError('This firmware can\'t be written: ' + c.errs.join('; ') + '.', 'refused');
       const image = c.padded, sha = await sha256(image);
@@ -400,7 +408,7 @@
     }
   }
 
-  const api = { CHUNK, WINDOW, TRIES, UPDATER, ST, REASON, reasonWords, stateWords, UpdateError, pathFor, canRead, SerialUpdate };
+  const api = { CHUNK, WINDOW, TRIES, UPDATER, ST, REASON, reasonWords, stateWords, UpdateError, crashed, pathFor, canRead, SerialUpdate };
   root.PmrSerial = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

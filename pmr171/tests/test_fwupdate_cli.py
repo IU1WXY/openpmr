@@ -462,3 +462,19 @@ def test_a_radio_in_rescue_takes_the_update_with_no_backup_and_no_question(fake_
     assert "updated: the radio runs 1.5.1" in out and written(radio, image())
     assert not (tmp_path / "pre.bin").exists() and "5 s" not in out
     assert T.CONTROL not in [t for mode, t in radio.log if mode == "writer"]
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_after_a_crash_the_update_starts_with_no_backup(named, fake_cli, tmp_path, capsys, monkeypatch):
+    """review-361 M1: a firmware that crashes may not last a backup; one asked for by name is still taken."""
+    from pmr171 import diag
+    monkeypatch.setattr(diag, "crashed", lambda u: "a crash")
+    monkeypatch.chdir(tmp_path)
+    img = tmp_path / "fw.bin"
+    img.write_bytes(image())
+    args = ["fw", "update", str(img), "--release", "1.5.1"] + (["--backup", str(tmp_path / "pre.bin")] if named else [])
+    assert cli.main(args) == 0
+    out = capsys.readouterr().out
+    assert "updated: the radio runs 1.5.1" in out and written(fake_cli["radio"], image())
+    assert ("last start ended in a crash: no backup, the update starts now" in out) != named
+    assert [p.name for p in sorted(tmp_path.glob("p*.bin"))] == (["pre.bin"] if named else [])

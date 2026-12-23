@@ -143,8 +143,13 @@ def cmd_fw(a):
         resume = u.resumable(link)
         if resume:
             print("the radio's writer holds this image: carrying on at its next offset, no backup")
-        elif not a.no_backup and link.release != UPDATER and not _fw_backup(u, a.backup):
-            return 1
+        elif not a.no_backup and link.release != UPDATER:
+            from .diag import crashed
+            how = "" if a.backup else crashed(u)         # a backup asked for by name is taken
+            if how:                                      # it may not run long enough for one
+                print(f"the radio's last start ended in {how}: no backup, the update starts now")
+            elif not _fw_backup(u, a.backup):
+                return 1
         r = u.write(resume)
         print(f"updated: the radio runs {r['release'] or '(no name)'}, sha256 {r['sha256']} {r['checked']}")
         if not r["matches"]:

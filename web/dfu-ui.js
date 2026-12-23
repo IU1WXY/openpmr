@@ -185,7 +185,7 @@
     const w = $('upd-write'), c = $('upd-continue');
     const why = !serialOpen() ? 'Connect the radio first (Connect, at the top of the page).' :
       !linked() ? 'The page needs control of the radio first: take control at the top of the page.' :
-      !(fw && fw.ok) ? (fwWhy || 'No firmware to write: use another file.') : !upd.backupId ? 'Back up the radio first.' : '';
+      !(fw && fw.ok) ? (fwWhy || 'No firmware to write: use another file.') : !upd.backupId && !upd.noBackup ? 'Back up the radio first.' : '';
     w.hidden = waiting || updStep !== 'write'; w.disabled = updBusy || !!why; w.title = why;
     w.textContent = 'Write ' + (fw && fw.ok ? fw.label : 'the firmware');
     $('upd-stock-seen').hidden = !upd.stockWaiting(); $('upd-stock-seen').disabled = updBusy;
@@ -234,8 +234,13 @@
       updDraw();
       return;
     }
-    updStep = 'backup'; $('upd-saved').replaceChildren();
-    updRun(updBackup);
+    updStep = 'backup'; $('upd-saved').replaceChildren(); upd.noBackup = false;
+    updRun(async () => {
+      // a firmware that crashed may not run long enough for a backup: straight to the write
+      if (!(await S.crashed(session))) { await updBackup(); return; }
+      upd.noBackup = true; updStep = 'write';
+      updSay('The radio\'s last start ended in a crash, so the page skips the backup: write the firmware now. "Back up again" still makes one.');
+    });
   }
   $('upd-backup').addEventListener('click', () => updRun(updBackup));
   $('upd-write').addEventListener('click', () => updRun(() => updWrite(() =>
