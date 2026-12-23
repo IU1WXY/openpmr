@@ -299,6 +299,12 @@ static void run(uint32_t b)             /* every case, from base time b (the wra
     R.tx = false;
     R.tx_req = true;
     CHECK(!opctl_may_retune(&C, &R), "retune with a key-up pending");
+    R.tx_req = false;
+    R.on_air = true;                    /* fix-368-4: TUNE, a tune or the sweep: no other source to a PTT, but the dial stays */
+    CHECK(!opctl_may_retune(&C, &R), "retune under a carrier");
+    R.on_air = false;
+    CHECK(opctl_may_retune(&C, &R), "no retune after the carrier");
+    R.tx_req = true;
 
     /* BYE and the client's own PTT off */
     start(b);

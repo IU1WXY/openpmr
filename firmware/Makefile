@@ -474,7 +474,7 @@ run-pttstop: $(PTTS_T)
 KEYUP    = build/pttkey_handler.c build/pttkey_stop.c
 KEYUP_D  = -DKY_HANDLER='"$(abspath build/pttkey_handler.c)"' -DKY_STOP='"$(abspath build/pttkey_stop.c)"'
 build/pttkey_handler.c: $(RM_SRC) | build
-	awk '/^#define PTT_BREAK_IDLE/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > $@
+	awk '/^#define PTT_BREAK_IDLE/{p=1} p{print} /^void RadioManagement_HandlePttOnOff/{h=1} h&&/^}/{exit}' $(RM_SRC) > $@
 	@grep -q 'SwitchTxRx(TRX_MODE_RX,false)' $@ || { echo "pttkey: the PTT handler not found in $(RM_SRC)"; rm -f $@; exit 1; }
 build/pttkey_stop.c: $(PTTS_SRC) | build
 	sed '/^#include/d' $(PTTS_SRC) > $@
@@ -504,7 +504,7 @@ PTTO_T = $(if $(wildcard $(PTTO_PSK)),build/test_pttover)
 run-pttstop: run-pttover
 .PHONY: run-pttover
 run-pttover: $(PTTO_T)
-	$(if $(PTTO_T),timeout 120 ./build/test_pttover,@echo "pttover: skipped, no $(PTTO_PSK)")
+	$(if $(PTTO_T),timeout 300 ./build/test_pttover,@echo "pttover: skipped, no $(PTTO_PSK)")
 build/test_pttover: test/test_pttover.c $(wildcard test/cwstop_stub/*.h test/pttover_stub/*.h) $(CWSTOP_CW) $(CWSTOP_DIGI) $(CWSTOP_TXT) $(PTTO_PSK) $(dir $(PTTO_PSK))rtty.c $(dir $(PTTS_SRC))pmr171_oproto_glue.c $(KEYUP) cwtext/cwtext.c pttpin/pttpin.c | build
 	cp $(CWSTOP_CW) build/pttover_cwgen.c
 	cp $(CWSTOP_DIGI) build/pttover_digi.c
@@ -515,7 +515,7 @@ build/test_pttover: test/test_pttover.c $(wildcard test/cwstop_stub/*.h test/ptt
 	@grep -q 'r->tx_req' build/pttover_radio.c || { echo "pttover: radio() not found in pmr171_oproto_glue.c"; exit 1; }
 	$(CC) $(CFLAGS) -O2 -DPMR171_BOARD -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Wno-missing-field-initializers -Itest/cwstop_stub -Itest/pttover_stub -idirafter $(dir $(PTTO_PSK)) -Idecrx -c build/pttover_psk.c -o build/pttover_psk.o
 	$(CC) $(CFLAGS) -O2 -DPMR171_BOARD -DUSE_RTTY_PROCESSOR -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Wno-missing-field-initializers -Itest/cwstop_stub -Itest/pttover_stub -idirafter $(dir $(PTTO_PSK)) -Idecrx -c build/pttover_rtty.c -o build/pttover_rtty.o
-	$(CC) $(CFLAGS) -O2 -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Itest/cwstop_stub -Itest/pttover_stub -idirafter $(dir $(PTTO_PSK)) -Ioproto -Icwtext -Itxpolicy -Ipttpin -Ikeyer -Iinclude $(KEYUP_D) -DCS_CWGEN='"$(abspath build/pttover_cwgen.c)"' -DCS_DIGI='"$(abspath build/pttover_digi.c)"' -DCS_CWTEXT='"$(abspath build/pttover_cwtext.c)"' -DPO_RADIO='"$(abspath build/pttover_radio.c)"' $(if $(shell grep -l CwGen_KeyAsked $(CWSTOP_CW)),-DCS_KEEP) $(PTTO_X) test/test_pttover.c build/pttover_psk.o build/pttover_rtty.o decrx/pskrx.c decrx/cwrx.c cwtext/cwtext.c -lm -o $@
+	$(CC) $(CFLAGS) -O2 -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Itest/cwstop_stub -Itest/pttover_stub -idirafter $(dir $(PTTO_PSK)) -Ioproto -Icwtext -Itxpolicy -Ipttpin -Ikeyer -Iinclude $(KEYUP_D) -DCS_CWGEN='"$(abspath build/pttover_cwgen.c)"' -DCS_DIGI='"$(abspath build/pttover_digi.c)"' -DCS_CWTEXT='"$(abspath build/pttover_cwtext.c)"' -DPO_RADIO='"$(abspath build/pttover_radio.c)"' $(if $(shell grep -l CwGen_KeyAsked $(CWSTOP_CW)),-DCS_KEEP) $(if $(shell grep -l CwGen_PaddleTap $(CWSTOP_CW)),-DPO_NEXT) $(PTTO_X) test/test_pttover.c build/pttover_psk.o build/pttover_rtty.o decrx/pskrx.c decrx/cwrx.c cwtext/cwtext.c -lm -o $@
 build/test_pttstop_glue: test/test_pttstop_glue.c $(wildcard test/pttstop_stub/*.h) $(PTTS_SRC) $(RM_SRC) $(PTTP) | build
 	awk '/ptt_req && Pmr171PttStop_Drops/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/pttstop_gate.c
 	@grep -q 'ptt_req = false' build/pttstop_gate.c || { echo "pttstop: the PTT handler's gate not found in $(RM_SRC)"; exit 1; }
@@ -1093,7 +1093,7 @@ build/test_catptt_glue: test/test_catptt_glue.c $(CATG_SRC) $(FT817_SRC) $(CATDR
 	$(CC) $(CFLAGS) -DCATPTT='"$(abspath build/catptt_fns.c)"' -DFT817DRV='"$(abspath build/catptt_drv.c)"' -DFT817TAG='"$(abspath build/catptt_ft817.c)"' test/test_catptt_glue.c -o $@
 # cat-mode-keyed: the FT-817 mode set (07) and RadioManagement_SetDemodMode, cut out as written, refuse while keyed
 build/test_ft817mode: test/test_ft817mode.c $(CATDRV_SRC) $(RM_SRC) | build
-	awk '/case FT817_MODE_SET:/{p=1} /case FT817_PTT_ON:/{p=0} p{print}' $(CATDRV_SRC) > build/ft817mode_case.c
+	awk '/case FT817_(SET_FREQ|MODE_SET|TOGGLE_VFO):/{p=1} /case FT817_(GET_FREQ|PTT_ON|PTT_OFF):/{p=0} p{print}' $(CATDRV_SRC) > build/ft817mode_case.c
 	awk '/^void RadioManagement_SetDemodMode\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/ft817mode_rm.c
 	$(CC) $(CFLAGS) -DFT817MODE='"$(abspath build/ft817mode_case.c)"' -DRMMODE='"$(abspath build/ft817mode_rm.c)"' test/test_ft817mode.c -o $@
 

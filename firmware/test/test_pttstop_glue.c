@@ -29,6 +29,7 @@ void RadioManagement_Request_TxOff(void) { ts.ptt_req = false; ts.txrx_mode = TR
 bool CatDriver_CatPttActive(void) { return cat != 0; }
 int Pmr171Oproto_PttActive(void) { return link_ptt; }
 void CwGen_DahIRQ(void) { dahs++; }
+void CwGen_PaddleTap(bool dah_line) { (void)dah_line; }
 void CwGen_DitIRQ(void) { }
 void CwGen_KeyAsked(void) { }
 void Pmr171Ptt_Press(void) { presses++; }
