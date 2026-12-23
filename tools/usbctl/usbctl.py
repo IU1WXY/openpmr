@@ -3176,7 +3176,12 @@ def row_R10(ctx):
     """Hamlib's levels in receive: STRENGTH, RAWSTR (0-33) with CAT 0x2D d0 beside it (no TX bit, 0-33),
     RFPOWER_METER 0, SWR 0 and `t` 0 (the probe's TX off too); then `L RFPOWER` 0.05, 0.5, 1.0, each read back by
     `l RFPOWER` in the same rigctl and by the radio's step (link STATE, the probe) against cat_power_step; the start
-    step put back by STATE_SET."""
+    step put back by STATE_SET. A Hamlib whose driver reads no levels (4.7.2: "Invalid parameter" on stdout, exit 0)
+    skips the row before anything is set."""
+    rc, out, err = ctx.rig.answer("l", "STRENGTH")
+    if "Invalid parameter" in out + err:
+        raise Skipped("rigctl answers \"Invalid parameter\" to l STRENGTH: this Hamlib's driver reads no levels; "
+                      "nothing set")
     ok = n = 0
     for _ in range(3):
         o = ctx.rig("l", "STRENGTH", "l", "RAWSTR", "l", "RFPOWER_METER", "l", "SWR", "t")

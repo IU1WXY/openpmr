@@ -220,7 +220,9 @@ class FakeRadio:
         a, out, err, i = argv[7:], [], [], 0
         while i < len(a):
             c = a[i]
-            if c == "l":
+            if c == "l" and getattr(self, "no_levels", False):
+                out.append("Invalid parameter")     # Hamlib 4.7.2: no levels in the driver, on stdout, exit 0
+            elif c == "l":
                 out.append({"STRENGTH": "60", "RAWSTR": str(min(self.smeter, 33)), "RFPOWER": f"{self.rfpower:.6f}",
                             "RFPOWER_METER": "0.000000", "SWR": "0.000000"}[a[i + 1]])
             elif c == "L":
@@ -1335,6 +1337,32 @@ def test_r16_r19_guards():
         U.link_guard(U.frame(U.CHAN_SET, 1, struct.pack("<HBBB", 7, 0x7F, 1, 0)), tx=False, spare={7})
     for m, p in ((U.TIME_SET, bytes(10)), (U.MEM_GET, b"\x07\x00"), (U.CHAN_INFO_GET, b""), (U.CHAN_READ, bytes(4))):
         assert U.link_guard(U.frame(m, 1, p), tx=False) == m
+
+
+@pytest.mark.parametrize("row", ["R10", "R12", "R13", "R14", "R15", "R16", "R17", "R18", "R19"])
+def test_gap_rows_cannot_key(row):
+    """usbctl-gaps: the remote-ctl-plan gap rows run without --tx, and without it every key-up and tuner press
+    on every path is refused before it is sent; R11 (U TUNER, CAT 0x21 d0 0/1) stays a TX row."""
+    assert not U.tx_row(row) and U.tx_row("R11")
+    for cmd, data in ((0x00, b""), (0x07, b"\x00"), (0x21, b"\x00"), (0x21, b"\x01"), (0x21, b"\x02")):
+        with pytest.raises(U.Refused):
+            U.cat_guard(U.cat_frame(cmd, data), tx=False)
+    for mtype, p in ((T.PTT, b"\x01"), (U.TEXT_SEND, bytes([U.CW_TARGET, U.TS_NOW | U.TS_CLEAR]) + b"TEST")):
+        with pytest.raises(U.Refused):
+            U.link_guard(U.frame(mtype, 1, p), tx=False)
+    for args in (["T", "1"], ["U", "TUNER", "0"], ["U", "TUNER", "1"], ["U", "TUNER", "2"], ["G", "TUNE"]):
+        with pytest.raises(U.Refused):
+            U.rig_guard(args, tx=False)
+
+
+def test_R10_skips_a_hamlib_with_no_levels(rig):
+    """usbctl-gaps: stock Hamlib 4.7.2 answers "Invalid parameter" to every `l` (on stdout, exit 0); R10 skips
+    with that reason and sets nothing, where it crashed on float('error')."""
+    radio, run = rig
+    radio.no_levels, radio.step, radio.rfpower = True, 7, 0.33
+    code, out = run("R10", "--paths", "cat,link,rig")
+    assert code == 4 and out.startswith("R10 skipped: ") and "Invalid parameter" in out, out
+    assert radio.step == 7 and radio.rfpower == 0.33 and radio.keyups == 0     # no `L RFPOWER` sent
 
 
 def test_r16_r19_pass(rig):
