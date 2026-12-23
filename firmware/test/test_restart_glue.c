@@ -14,7 +14,15 @@ static int fails;
 #define __IO volatile
 
 /* ---- the radio ---- */
-static struct { bool ptt_req; uint8_t cat_band_index; } ts;
+static struct { bool ptt_req; uint8_t cat_band_index, configstore_in_use; } ts;
+#define CONFIGSTORE_IN_USE_I2C 0x00
+#define CONFIGSTORE_IN_USE_FLASH 0xFF
+enum { Blue, Black };
+struct lay { struct { int x, y, w, h; } full; };
+static const struct lay lay;
+static struct { const struct lay *Slayout; } sd = { &lay };
+static void UiLcdHy28_PrintTextCentered(int x, int y, int w, const char *t, int fg, int bg, int font)
+{ (void)x; (void)y; (void)w; (void)t; (void)fg; (void)bg; (void)font; }
 struct op_port { struct { bool hello; uint8_t kind; } link; uint8_t sub[8]; bool gps_once; };
 static struct op_port ports[2], *P = ports;
 static bool keyed, asking, control, on_channel, tuning, sweeping, mode_held;
@@ -50,7 +58,7 @@ static int UiConfiguration_SaveEepromValues(void)
     saved_band = ts.cat_band_index;
     ts.cat_band_index = 255;             /* as the real one leaves a CAT band */
     if (ptt_in_save) ts.ptt_req = true;
-    if (port_in_save) P = &ports[P == ports];
+    if (port_in_save) { P = &ports[P == ports]; port_in_save = false; }
     return save_ok ? 0 : 1;
 }
 static bool UiDriver_SaveConfiguration(void) { return UiConfiguration_SaveEepromValues() == 0; }
@@ -80,7 +88,7 @@ static void fresh(void)
     memset(&out, 0, sizeof out);
     memset(&dl_restart, 0, sizeof dl_restart);
     memset(&ts, 0, sizeof ts);
-    ts.cat_band_index = 255;
+    ts.cat_band_index = 255; ts.configstore_in_use = CONFIGSTORE_IN_USE_FLASH;
     keyed = asking = tuning = sweeping = mode_held = ptt_in_save = port_in_save = waiting = false;
     control = on_channel = save_ok = chan_ok = true;
     saves = chan_flushes = left_channel = ended_tune = restores = resets = 0;
@@ -126,7 +134,7 @@ static void t_restart(void)
     CHECK(out.code == OPE_BUSY && resets == 0 && on_channel && restores == 1, "keyed in the 200 ms: the same");
 
     fresh(); ts.cat_band_index = 3; save_ok = false; ask(0);
-    CHECK(ts.cat_band_index == 3 && saved_band == 3 && saves == 1, "a CAT band stays one, and its frequency is not saved as the VFO's");
+    CHECK(ts.cat_band_index == 3 && saved_band == 3 && saves == 2, "a CAT band stays one through both tries, and its frequency is not saved as the VFO's");
 }
 
 /* A hash's answer belongs to the session that asked: a new HELLO, BYE or a closed port (streams_off) ends it (L8) */
