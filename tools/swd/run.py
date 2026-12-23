@@ -1564,7 +1564,7 @@ def decode_diag(reads, ctx, rec):
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
         % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + bk_lines(w2, nw) + scope_lines(w2, nw) + screen_lines(w1, w2) + \
-        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx) + js8_lines(reads, ctx) + txlast_lines(reads, ctx)   # an older image: no panel DMA line
+        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx) + js8_lines(reads, ctx) + txlast_lines(reads, ctx) + cpu_lines(reads, ctx)   # an older image: no panel DMA line
 
 
 STORE_SYM, STORE_WORDS = "pmr171_store_state", 4   # misc/v_eprom/uhsdr_flash.c (rx-store; rx-keys' had 2)
@@ -1683,6 +1683,50 @@ def dial_lines(reads, ctx):
     d = n - 5                                                  # the dial's 5 words end the struct
     return ["dial: %d detents read, %d timed to their LO write: last %d ms, longest %d ms" % tuple(w[d:d + 4]),
             "main loop: longest pass %d ms since boot, %d ms since the link's last clear" % (w[d + 4], w[25])]
+
+
+# cpu-idle: the processor's load in 1 s windows, the fork's pmr171_cpuload (firmware/cpuload/cpuload.h cpuload_t)
+CPU_SYM, CPU_WORDS, CPU_MAGIC = "pmr171_cpuload", 19, 0x43505531
+CPU_WORDS_BLK = 23      # audio-late (issue #153): words 19-22, the audio blocks' period, late, missed, longest gap
+CPU_OVER = 0xFFFFFFFF   # pass_max: a pass longer than the counter can time (8 s)
+
+
+def cpu_time(cyc, hz):
+    """Cycles as time at hz: us under 10 ms, ms above; cycles when hz is not known."""
+    if not hz:
+        return "%d cycles" % cyc
+    us = cyc * 1e6 / hz
+    return "%.1f us" % us if us < 10000 else "%.1f ms" % (us / 1000.0)
+
+
+def cpu_lines(reads, ctx):
+    """cpu-idle: free time and the audio handler's and PendSV's shares of the last window, and the peaks."""
+    if ctx.get("cpu") is None:
+        return []
+    w = words_at(reads, ctx["cpu"], ctx.get("cpu_n", CPU_WORDS), 0)
+    if w is None:
+        return ["cpu: the read of %s missing" % CPU_SYM]
+    if w[0] != CPU_MAGIC:
+        return ["cpu: %s magic 0x%08x, not 0x%08x: the main loop has not run a pass" % (CPU_SYM, w[0], CPU_MAGIC)]
+    hz, wins, win, a, p, an, pn, passes, ash, psh, free, apk, ppk, bpk, amax, pmax, pass_max, dropped = w[1:19]
+    pc = lambda v: "%.2f %%" % (v / 100.0)
+    drop = "; %d windows over 8 s dropped" % dropped if dropped else ""
+    if wins == 0:
+        now = "cpu: %d MHz, the first window still open%s" % (hz // 1000000, drop)
+    else:
+        now = ("cpu: free %s in the last %s (window %d): audio handler %s in %d blocks, PendSV %s in %d entries; "
+               "%d main-loop passes%s" % (pc(free), cpu_time(win, hz), wins, pc(ash), an, pc(psh), pn, passes, drop))
+    out = [now,
+           "cpu peaks since boot: audio %s, PendSV %s, both %s; longest audio block %s, longest PendSV %s, "
+           "longest main-loop pass %s" % (pc(apk), pc(ppk), pc(bpk), cpu_time(amax, hz), cpu_time(pmax, hz),
+                                          "over 8 s" if pass_max == CPU_OVER else cpu_time(pass_max, hz))]
+    if len(w) >= CPU_WORDS_BLK:                                # an image before audio-late has 19 words: no line
+        per, late, missed, gap = w[19:23]
+        sat = lambda v: "%d or more" % v if v == CPU_OVER else "%d" % v   # the counts saturate
+        out.append("cpu audio blocks since boot: not timed yet" if not per else
+                   "cpu audio blocks since boot: %s late (a gap over 1.5 periods of %s), %s missed; longest gap %s"
+                   % (sat(late), cpu_time(per, hz), sat(missed), cpu_time(gap, hz)))
+    return out
 
 
 # tx-meter: the last key-up's record, the fork's pmr171_txlast (firmware/meters/meters.h meters_txlast_t)
@@ -2385,9 +2429,17 @@ def prepare(args, tmp, dry_run):
             except Refused as ex:
                 if " bytes in " not in str(ex) or n == TXL_WORDS:
                     raise
+        for n in (CPU_WORDS_BLK, CPU_WORDS):                              # audio-late: 23 words; before it 19
+            try:
+                ctx["cpu"], ctx["cpu_n"] = diag_symbol(args.elf, CPU_SYM, n, need=False), n   # cpu-idle; None before it or built out
+                break
+            except Refused as ex:
+                if " bytes in " not in str(ex) or n == CPU_WORDS:
+                    raise
         log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
                                                       (ctx["mpu"], MPU_WORDS), (ctx["lkd"], ctx["lkd_n"]),
-                                                      (ctx["knob"], KNOB_WORDS), (ctx["js8d"], JS8D_WORDS), (ctx["txl"], ctx["txl_n"]))
+                                                      (ctx["knob"], KNOB_WORDS), (ctx["js8d"], JS8D_WORDS), (ctx["txl"], ctx["txl_n"]),
+                                                      (ctx["cpu"], ctx["cpu_n"]))
                 if x is not None]
         log += ["mdw 0x%08x %d" % (HB_ADDR, HB_WORDS), "mdw 0x%08x 3" % DTCM_REC]   # issue #153
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
