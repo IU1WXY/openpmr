@@ -199,7 +199,7 @@ void UiDriver_ChangeTuningStep(uchar is_up);
 void UiDriver_UpdateDisplayAfterParamChange(void);
 void UiDriver_SaveAsk(void);          /* PMR-171: the settings saved at the next look in RX, not after 10 s */
 bool UiDriver_SaveAsked(void);        /* that save still to come (keyed, no room in the store, failed) */
-void UiDriver_SaveForRestart(void);   /* the power-off save, for the firmware update's restart */
+bool UiDriver_SaveForRestart(void);   /* the power-off save, for the firmware update's restart: false when it failed */
 void UiDriver_UpdateDemodSpecificDisplayAfterParamChange(void);
 void UiDriver_SetDemodMode(uint8_t new_mode);
 
