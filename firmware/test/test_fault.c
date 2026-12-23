@@ -510,6 +510,26 @@ static void t_only_own_words(void)
     words_clear(0);
 }
 
+/* store-next-4 (review-store-next M2): the store's note says SWITCH OFF AND ON, so a power-on clears both counts that
+ * close it, though the RAM kept them; a restart keeps them, and the count of starts for the rescue is its own */
+static void t_power_clears(void)
+{
+    for (unsigned in_store = 0; in_store < 2; in_store++) {
+        words_clear(0);
+        for (unsigned i = 0; i < PMR171_FAULTS_CLOSE; i++) {
+            CHECK(next_start(SOFT) == 0);
+            if (in_store) Pmr171Fault_StoreBegin();
+            fault();
+        }
+        const uint32_t s = in_store ? PMR171_FAULTS_CLOSE : 0u, was = starts();
+        CHECK(next_start(PIN) == 0 && Pmr171Fault_Count() == PMR171_FAULTS_CLOSE && Pmr171Fault_StoreFaults() == s);
+        CHECK(starts() == was + 1u);
+        CHECK(next_start(POWER) == 0 && Pmr171Fault_Count() == 0u && Pmr171Fault_StoreFaults() == 0u);
+        fault(); CHECK(Pmr171Fault_Count() == 1u);         /* and counts again from there */
+    }
+    words_clear(0);
+}
+
 static void t_start_count(void)
 {
     words_clear(0xA5);                                         /* random words: a normal start */
@@ -608,6 +628,7 @@ int main(void)
     t_wdg_start();
     t_kick_thread_only();
     t_count_any();
+    t_power_clears();
     t_stall();
     t_stall_mark_in_loop();
     t_wdg_keyed();
@@ -617,6 +638,6 @@ int main(void)
     t_start_count();
     t_late_crash();
     t_start_finished();
-    printf("fault: %s\n", fails ? "FAILED" : "20/20 tests passed");
+    printf("fault: %s\n", fails ? "FAILED" : "21/21 tests passed");
     return fails ? 1 : 0;
 }

@@ -165,6 +165,8 @@ int Pmr171Fault_StartCount(uint32_t rcc_rsr)
     {
         last_end = PMR171_END_OTHER;
         START_WORDS[4] = 0;                /* the board: not known until the settings are read */
+        count_set(0u);                     /* store-next-4: STORE CLOSED says SWITCH OFF AND ON: both counts go, though */
+        store_set(0u);                     /* the RAM may have kept them */
     }
     else
     {
