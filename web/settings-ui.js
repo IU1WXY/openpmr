@@ -59,7 +59,7 @@
     for (const tr of document.querySelectorAll('#set-tree tr[data-item="' + i.item + '"]')) {
       tr.querySelector('[data-k=text]').textContent = i.value ? i.value.text : '';
       const inp = tr.querySelector('[data-act=value], [data-act=text], [data-act=choice]');
-      if (inp && i.value && (force || document.activeElement !== inp)) inp.value = i.kind === 6 ? i.value.text : String(i.kind === 2 ? settings.shownValue(i, i.value.value) : i.value.value);
+      if (inp && i.value && (force || document.activeElement !== inp)) inp.value = settings.fieldValue(i);
     }
   }
   // fix-344-4: the rows whose live range moved with the mode, drawn again from the range and choices read again
@@ -187,6 +187,7 @@
     const r = await settings.restore(session, plan, $('set-plan-tx').checked);
     $('set-plan').hidden = true; draw(); filter();
     say('Set ' + r.done + (r.skipped ? '; left ' + r.skipped + ' TX settings as they were' : '') +
+      (r.held.length ? '; the radio holds another value: ' + r.held.map(x => x.label + ' ' + x.text).join(', ') : '') +
       (r.errors.length ? '; refused: ' + r.errors.map(x => x.label + ' (' + x.error + ')').join(', ') : '') + '.');
   });
 

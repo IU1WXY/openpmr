@@ -224,6 +224,36 @@ test('a stored value outside the live range stays as it is (Tune power 30, store
   assert.deepEqual(st.plan([{ item, label: 'TX / Tune power', value: 0, text: '30' }]).changes.map(c => c.value), [5]);
 });
 
+test('review-n9-c 3: a list\'s field is never blank: a value under its lowest choice shows as that choice', () => {
+  const st = new S.Settings(), item = 0x4000 + 313, choices = Array.from({ length: 26 }, (_, n) => String(25 - n));
+  const i = { kind: 1, item, label: 'Tune power', tx: true, desc: { choices, step: 1, unit: '', help: '' }, value: { item, min: 5, max: 30, value: 0, text: '30' } };
+  const texts = () => st.controlOf(i).options.filter(o => String(o.value) === st.fieldValue(i)).map(o => o.text);
+  assert.deepEqual(texts(), ['25']);
+  i.value.value = 10; assert.deepEqual(texts(), ['20']);
+  i.value.value = 99; assert.deepEqual(texts(), ['0']);
+});
+
+test('review-n9-c 5: a restored value the radio takes as another is listed with what it holds, not counted as set', async () => {
+  const st = new S.Settings(), item = 0x4000 + 313;
+  const row = (id, label, min) => ({ kind: 1, item: id, parent: 0xD004, label, value: { item: id, min, max: 30, value: 10, text: '20' } });
+  st.items = [{ kind: 0, item: 0xD004, parent: 0, label: 'TX' }, row(item, 'Tune power', 0), row(item + 1, 'Other', 0)];
+  st.byId = new Map(st.items.map(i => [i.item, i]));
+  const plan = st.plan([{ item, label: 'TX / Tune power', value: 2, text: '28' }, { item: item + 1, label: 'TX / Other', value: 3, text: '27' }]);
+  // FM since the plan: the radio's range starts at 5 for the first row
+  const session = { request: async (t, m) => { const v = m.item === item ? Math.max(5, m.value) : m.value; return { item: m.item, min: 5, max: 30, value: v, text: String(30 - v) }; } };
+  const r = await st.restore(session, plan, true);
+  assert.deepEqual([r.done, r.held, r.errors], [1, [{ label: 'TX / Tune power', text: '25' }], []]);
+});
+
+test('review-n9-c 6: a TX timer above the row\'s top is left out, never clamped to off', () => {
+  const st = new S.Settings(), item = 0x4000 + 437;
+  st.items = [{ kind: 0, item: 0xD003, parent: 0, label: 'Transmit' },
+    { kind: 2, item, parent: 0xD003, label: 'TX timer', tx: true, value: { item, min: 40, max: 61, value: 60, text: '60 s' } }];
+  st.byId = new Map(st.items.map(i => [i.item, i]));
+  const p = v => { const q = st.plan([{ item, label: 'Transmit / TX timer', value: v, text: v + ' s' }]); return [q.changes.map(c => c.value), q.missing.length]; };
+  assert.deepEqual([p(120), p(62), p(61), p(45), p(10)], [[[], 1], [[], 1], [[61], 0], [[45], 0], [[40], 0]]);
+});
+
 test('a lost SET_DESC reply after a range change: the choices are read again, never old names on the new range', async () => {
   const st = new S.Settings(), item = 0x4000 + 313, name = v => String(30 - v);
   const names = lo => Array.from({ length: 31 - lo }, (_, n) => name(lo + n));

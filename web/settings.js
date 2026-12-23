@@ -41,6 +41,7 @@
     return i.value ? Math.min(hi, Math.max(lo, r)) : r;
   }
 
+  const TX_TIMER = 0x4000 + 437;   // settings.c: 40 to 60 s, 61 off
   // The settings table (docs/settings-app.md §3, capability bit 29): MENU_READ starts with its groups, 0xD000 + the
   // group's number, and their rows, each id 0x4000 + its store id (stable across builds); an older radio's UHSDR tree
   // follows under a group labelled "UHSDR menu" in the same range (0xD00C then; this radio's A-CALL is 0xD00C and
@@ -182,6 +183,13 @@
       return this.step(session, item, 1);
     }
     shownValue(i, x, back) { return shownValue(i, x, back); }   // a number row's value as shown, or back to stored
+    // What a row's field holds: a list's value kept to the range its choices cover (in FM the radio keeps a stored Tune
+    // power of 30 watts, 0, under the list's lowest, 5), so the list is never blank
+    fieldValue(i) {
+      const v = i.value;
+      if (i.kind === 6) return v.text;
+      return String(i.kind === 2 ? shownValue(i, v.value) : i.kind === 1 ? Math.min(v.max, Math.max(v.min, v.value)) : v.value);
+    }
     set(session, item, value) { return session.request(T.SET_VALUE, { item, value }, [T.SETTING]).then(s => this.apply(s), setWhy); }
     // The control a row gets (A-9): a list row with its choices a select (each option's value min + its index), a
     // number row a stepper with a field to type in, on/off and a list without choices the step buttons, an action row
@@ -295,6 +303,7 @@
         const n = typeof s.value === 'string' && s.value.trim() !== '' ? Number(s.value) : s.value;
         if (typeof n !== 'number' || !Number.isFinite(n)) { missing.push(s); continue; }
         if (n === i.value.value) continue;   // as the radio stores it, out of the mode's live range or not (Tune power's 0 in FM)
+        if (i.item === TX_TIMER && n > i.value.max) { missing.push(s); continue; }   // its top is "off": never turned off by a clamp
         // fix-214-lo-2: a saved value outside the radio's live range (a Tune power of 0 in FM, where the radio keeps
         // 5 to 30) is sent clamped to that range, as the radio would hold it, and reported as clamped, not as missing
         const lo = i.value.min, hi = i.value.max, v = n < lo ? lo : n > hi ? hi : n;
@@ -304,12 +313,16 @@
       }
       return { changes: out, missing, clamped };
     }
-    // Sets each change; TX-related ones only when withTx. Returns { done, skipped, errors: [{ label, error }] }.
+    // Sets each change; TX-related ones only when withTx. Returns { done, skipped, errors: [{ label, error }],
+    // held: [{ label, text }] }: held, a value the radio took as another (the range moved since the plan), and what it holds.
     async restore(session, plan, withTx) {
-      const r = { done: 0, skipped: 0, errors: [] };
+      const r = { done: 0, skipped: 0, errors: [], held: [] };
       for (const c of plan.changes) {
         if (c.tx && !withTx) { r.skipped++; continue; }
-        try { await (c.settext === undefined ? this.set(session, c.item, c.value) : this.setText(session, c.item, c.settext)); r.done++; } catch (e) { r.errors.push({ label: c.label, error: errorText(e) }); }
+        try {
+          const i = await (c.settext === undefined ? this.set(session, c.item, c.value) : this.setText(session, c.item, c.settext));
+          if (c.settext === undefined && i && i.value && i.value.value !== c.value) r.held.push({ label: c.label, text: i.value.text }); else r.done++;
+        } catch (e) { r.errors.push({ label: c.label, error: errorText(e) }); }
       }
       return r;
     }
