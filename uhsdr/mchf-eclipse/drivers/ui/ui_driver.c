@@ -5500,8 +5500,8 @@ bool UiDriver_SaveForRestart(void)
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
 	Pmr171ChanUi_PowerOff();   // recall-keyed-8: never a channel's settings saved as the VFO's
 #endif
-	bool ok = UiDriver_SaveConfiguration();
-	ok = UiConfiguration_SaveEepromValues() == 0 && ok;
+	UiDriver_SaveConfiguration();
+	bool ok = UiConfiguration_SaveEepromValues() == 0;   // the last full save tells: it writes what an earlier one lost
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
 	ok = Pmr171Chan_PowerOff() != 0 && ok;     // a channel save still waiting, and a waiting erase
 #endif
