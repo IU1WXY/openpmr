@@ -6,9 +6,9 @@ Independent static RE of a stock image (UHSDR ForQ900-H7-V6-171, **V3.7.6**), co
 
 The settings table has an entry for `ts+0x22`: store id 7, default 40, range 0-70, one byte (`0x080e8474`). It is loaded and saved with the other settings. The next two entries are ids 478 (`ts+0x24`, default 20, 0-30) and 479 (`ts+0x25`, default 20, 0-50), the two stored PRE PA Bias values of `pa-study`'s table.
 
-## 2. The one code writer: the power range switch
+## 2. The code writers: the power range switch and the start-up defaults
 
-One routine (`0x0804d2cc`) writes `ts+0x22`. It returns at once when its first call (`0x08046670`, given the band and the range) returns 0, and otherwise acts only on a change of the range byte `ts+0x128` against the last range it saw (`0x24000567`):
+The start-up defaults routine (`0x08096ab4`) writes 40 to `ts+0x22` (`0x08096b8e`), the same as the store default. Besides that, one routine (`0x0804d2cc`) writes it. It returns at once when its first call (`0x08046670`, given the band and the range) returns 0, and otherwise acts only on a change of the range byte `ts+0x128` against the last range it saw (`0x24000567`):
 
 - to range 0: it keeps the current PRE PA Bias as range 1's (`ts+0x24`), loads range 0's (`ts+0x25`) into `ts+0x23`, and sets `ts+0x22` to the same value;
 - to range 1: it keeps the current one as range 0's (`ts+0x25`), loads range 1's (`ts+0x24`) into `ts+0x23`, and sets `ts+0x22` to it x 40 / 30 (0-30 becomes 0-40).
@@ -19,13 +19,12 @@ It then re-runs the HF DAC channel 2 routine (PRE PA Bias), the channel 1 routin
 
 The two loads of `ts+0x22` (`0x08042fb0`, `0x08042fc0`) are menu item 133 in UHSDR's menu routine (`0x08040a60`): it shows the value (in another colour below 20) and edits it 0-70. The edit is offered only when `ts+0x142` (the tune carrier flag, `stock-firmware.md`) is set, `ts+0xaf` (the TX state, protect-trace-4) is 1, or the factory flag `ts+0x5a` (CAT 0x65) is set. After an edit it runs the channel 1 routine, which does not read `ts+0x22`. No other instruction loads it: no other literal points at it (one in the menu item, one in the settings table), and nothing loads the halfword or word around it.
 
-So no output takes `ts+0x22` in this image (inferred from the readers above): it is a stored number, shown and edited in menu 133 and reset from PRE PA Bias at each range switch.
+So no output takes `ts+0x22` in this image (inferred from the readers above): it is a stored number, shown and edited in menu 133, set to 40 by the start-up defaults and reset from PRE PA Bias at each range switch.
 
 ## How the menu is reached
 
-The menu flag `ts+0x58` is set in one place (`0x0804bdd4`), called from one branch (`0x08059af8`) of the MENU key's short-press handler on the main screen (`0x08059a50`, the short-press entry for key code 10 in the main screen's key table at `0x080ea550`; `keys.md`: code 10 is F9/ENTER MENU). That branch runs only with the factory flag `ts+0x5a` set: it closes the open emWin window and enters UHSDR's menu (inferred from the calls). So, inferred and not tried: after CAT 0x65 = 1, MENU opens UHSDR's menu, where item 133 can edit `ts+0x22`.
+The menu flag `ts+0x58` is set in one place (`0x0804bdd4`), called from one branch (`0x08059af8`) of the MENU key's short-press handler on the main screen (`0x08059a50`, the short-press entry for key code 10 in the main screen's key table at `0x080ea550`; `keys.md`: code 10 is F9/ENTER MENU). The handler first needs `ts+0x60` bit 7 set and `ts+0x64` clear, then the state value 10; that branch then needs the factory flag `ts+0x5a` set and `ts+0x5b3` clear. `0x0804bdd4` does nothing in channel mode (`ts+0x22b` set, `cat-unknown` 0x42) or when the menu is already open. The branch closes the open emWin window and enters UHSDR's menu (inferred from the calls). So, inferred and not tried: after CAT 0x65 = 1, MENU opens UHSDR's menu, where item 133 can edit `ts+0x22`.
 
 ## Not known
 
-- The handler's other conditions on that branch (`ts+0x60` bit 7, `ts+0x64`, the state value it switches on).
-- What `ts+0x27` is (read by the channel 1 routine, written at `0x08055006`).
+- What `ts+0x60` bit 7, `ts+0x64`, `ts+0x5b3` and the state value 10 stand for.
