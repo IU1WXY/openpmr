@@ -5,7 +5,8 @@
 (function (root) {
   const O = root.Oproto || require('./oproto.js');
   const T = O.T;
-  const valued = i => i.kind >= 1 && i.kind <= 3;   // list, number, on/off: these go in a backup
+  const texted = i => i.kind === 6;                                // a text row: its text goes in a backup, marked by its kind
+  const valued = i => (i.kind >= 1 && i.kind <= 3) || texted(i);   // list, number, on/off, text: these go in a backup
   // A number row shows its stored value x its multiplier (settings.c's mul; Screen sleep is stored in 10 s, FM station
   // in 10 kHz). The link carries no multiplier, so it comes from the table the app ships (web/settings-table.js),
   // by the row's stable id; a row not in it (UHSDR's menu) shows its value as stored.
@@ -15,13 +16,16 @@
       const t = root.OprotoSettingsTable || (typeof require === 'function' ? require('./settings-table.js') : null);
       MULS = new Map(t ? t.rows.map(r => [r[0], r[8] || 1]) : []);
       REVS = new Set(t ? t.rows.filter(r => r[13]).map(r => r[0]) : []);
+      ZEROS = new Map(t ? t.rows.filter(r => r[2] === 6).map(r => [r[0], r[10]]) : []);
     }
     return MULS.get(item) || 1;
   }
   // A row the radio shows as its top minus the stored value (settings.h ST_F_REV: Brightness, LED brightness, where 0
   // stored is the brightest), from the same table.
-  let REVS = null;
+  let REVS = null, ZEROS = null;
   function revOf(item) { mulOf(item); return REVS.has(item); }
+  // A text row's own text: with none the radio shows its zero word ("factory", "empty", "none"), which is no text.
+  function rowText(i) { mulOf(i.item); const t = i.value.text || ''; return t && t === ZEROS.get(i.item) ? '' : t; }
   // A number row's value both ways (#77 round 3): to the value as shown (back false), or from a typed shown value to
   // the stored one (back true), rounded to the row's step from its low end and kept in its range, so a top value off
   // the step's grid (NR strength's 200, by 5 from 1) stays reachable (#77 round 4). NaN for a value that is not a number.
@@ -218,7 +222,7 @@
       return this.items.filter(i => i.kind !== 0 && words.every(w => (this.path(i) + ' ' + (i.value ? i.value.text : '')).toLowerCase().includes(w)));
     }
     backup() {
-      return this.items.filter(i => valued(i) && i.value).map(i => ({ item: i.item, label: this.path(i), value: i.value.value, text: i.value.text }));
+      return this.items.filter(i => valued(i) && i.value).map(i => ({ item: i.item, label: this.path(i), value: texted(i) ? 0 : i.value.value, text: texted(i) ? rowText(i) : i.value.text, ...(texted(i) ? { kind: 6 } : {}) }));
     }
     // A backup's setting on this radio: by id (a table row's id is stable; another's when its label matches too),
     // else by label, so a file from before the table finds its rows.
@@ -240,7 +244,13 @@
       const out = [], missing = [];
       for (const s0 of list) {
         const s = this.alias(s0), i = this.match(s);
-        if (!i || !valued(i) || !i.value || !(s.value >= i.value.min && s.value <= i.value.max)) { missing.push(s); continue; }
+        if (!i || !valued(i) || !i.value || texted(i) !== (s.kind === 6)) { missing.push(s); continue; }
+        if (texted(i)) {
+          const now = rowText(i), text = String(s.text || '');
+          if (now !== text) out.push({ item: i.item, label: this.path(i), before: now || 'empty', after: text || 'empty', settext: text, tx: i.tx, restart: i.restart });
+          continue;
+        }
+        if (!(s.value >= i.value.min && s.value <= i.value.max)) { missing.push(s); continue; }
         if (i.value.value !== s.value) out.push({ item: i.item, label: this.path(i), before: i.value.text, after: s.text, value: s.value, tx: i.tx, restart: i.restart });
       }
       return { changes: out, missing };
@@ -250,7 +260,7 @@
       const r = { done: 0, skipped: 0, errors: [] };
       for (const c of plan.changes) {
         if (c.tx && !withTx) { r.skipped++; continue; }
-        try { await this.set(session, c.item, c.value); r.done++; } catch (e) { r.errors.push({ label: c.label, error: errorText(e) }); }
+        try { await (c.settext === undefined ? this.set(session, c.item, c.value) : this.setText(session, c.item, c.settext)); r.done++; } catch (e) { r.errors.push({ label: c.label, error: errorText(e) }); }
       }
       return r;
     }

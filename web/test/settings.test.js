@@ -121,6 +121,29 @@ test('settings back up beside the channels and restore with the list of changes'
   assert.throws(() => S.readBackup(file, { model: 99 }), /model/);
 });
 
+test('text rows (JS8 INFO text) go in the backup and come back', async () => {
+  const { radio, s } = await connected();
+  const st = new S.Settings(), INFO = 0x4000 + 997;
+  await st.read(s);
+  await control(radio, s);
+  await st.setText(s, INFO, 'QCX 5W DIPOLE');
+  const file = S.backup(st, s.radio), row = JSON.parse(file).settings.find(x => x.item === INFO);
+  assert.deepEqual([row.text, row.kind], ['QCX 5W DIPOLE', 6]);
+  assert.equal(st.plan(S.readBackup(file, s.radio)).changes.length, 0);
+  await st.setText(s, INFO, '');
+  const plan = st.plan(S.readBackup(file, s.radio));
+  assert.deepEqual(plan.changes.map(c => [c.item, c.before, c.after, c.tx]), [[INFO, 'empty', 'QCX 5W DIPOLE', false]]);
+  const r = await st.restore(s, plan, false);
+  assert.deepEqual([r.done, r.skipped, r.errors.length], [1, 0, 0]);
+  assert.equal(st.byId.get(INFO).value.text, 'QCX 5W DIPOLE');
+  // an empty one in the file empties the radio's; an older file has none and leaves it; a number never lands on a text row
+  const empty = st.plan([{ item: INFO, label: 'Modes / JS8 INFO text', value: 0, text: '', kind: 6 }]);
+  assert.deepEqual((await st.restore(s, empty, false)).done, 1);
+  assert.equal(st.byId.get(INFO).value.text, 'factory', 'the word the radio shows for none');
+  assert.equal(JSON.parse(S.backup(st, s.radio)).settings.find(x => x.item === INFO).text, '', 'which is never saved as the text');
+  assert.deepEqual([st.plan([]).changes.length, st.plan([{ item: INFO, label: 'x', value: 0, text: '0' }]).missing.length], [0, 1]);
+});
+
 test('a version 1 backup finds the table rows its UHSDR items went to (V1)', () => {
   const st = new S.Settings();
   const row = (key, label, min, max, value) =>
