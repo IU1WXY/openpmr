@@ -102,8 +102,10 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 # pointers, so its writers (CHAN_STORE: every function of firmware/channel/channel_manager.c that
 # calls s_be.store*, and what calls write_rec; tools/layout-negtest checks the list against the
 # source) count as store writes for a bank-2 caller; its reads (chan_get) don't. chanui_tx_off, which
-# the TX check asks, is not in bank 2 and reaches no bank-2 function. Misses other calls through a
-# pointer, a CHAN_STORE function inlined into a bank-2 one (LTO: chanui.c and chansets.c are built
+# the TX check asks, is not in bank 2 and reaches no bank-2 function. A function that reaches a store
+# write may not have its address in bank 2 either (a callback table among a moved file's read-only data,
+# or a pointer a bank-2 function builds): bank-2 code could call it there. Misses other calls through a
+# pointer (a callback table in RAM, a pointer a caller passes in), a CHAN_STORE function inlined into a bank-2 one (LTO: chanui.c and chansets.c are built
 # without it), a pointer built otherwise (movw and
 # movt into different registers, arithmetic), and a data word not 4-byte aligned.
 CHAN_STORE="chan_write_wire|write_rec|chan_write_record|chan_write_record_ext|chan_set_ext"
@@ -164,6 +166,7 @@ while IFS=$'\t' read -r what text; do
   case $what in
     addr) bad "a bank-2 function's address taken off ${allow##*/}: $text" ;;
     store) bad "bank-2 code on the store's path: ${text//>/ > }" ;;
+    storeptr) bad "a store writer's address in bank 2: ${text//>/ > }" ;;
     txoff) bad "bank-2 code in the TX check's chanui_tx_off: ${text//>/ > }" ;;
   esac
 done < <(awk -v lo=$B2_LO -v hi=$B2_HI -v allow="$allow" -v chan="$CHAN_STORE" '
@@ -184,15 +187,15 @@ done < <(awk -v lo=$B2_LO -v hi=$B2_HI -v allow="$allow" -v chan="$CHAN_STORE" '
   }
   BEGIN { while ((getline l < allow) > 0) { sub(/#.*/, "", l); gsub(/[ \t]/, "", l); if (l != "") ok[l] = 1 } }
   FNR == 1 { file++ }
-  file == 1 { dsec[$1] = $2; next }
+  file == 1 { if ($1 >= lo) dsec[$1] = $2; else tab[$1] = $2; next }
   /^Disassembly of section / { sec = $4; sub(/:$/, "", sec); next }
-  /^[0-9a-f]+ <.*>:$/ { f = substr($2, 2, length($2) - 3); fn[f] = 1; if (sec == ".bank2_text") { b2[f] = 1; at[h($1)] = f }
+  /^[0-9a-f]+ <.*>:$/ { f = substr($2, 2, length($2) - 3); fn[f] = 1; all[h($1)] = f; if (sec == ".bank2_text") { b2[f] = 1; at[h($1)] = f }
                         delete wl; next }
   f == "" { next }
-  /\t\.word\t0x/ { v = h($NF); if (v >= lo && v < hi) lit[f] = lit[f] " " v }
+  /\t\.word\t0x/ { v = h($NF); if (v >= lo && v < hi) lit[f] = lit[f] " " v; else if (f in b2) tab[v] = f }
   /\tmovw\t[a-z0-9]+, #[0-9]+/ { r = $0; sub(/.*\tmovw\t/, "", r); i = r; sub(/,.*/, "", r); sub(/^[^#]*#/, "", i); sub(/[^0-9].*/, "", i); wl[r] = i + 0 }
   /\tmovt\t/ && /@ 0x/ { r = $0; sub(/.*\tmovt\t/, "", r); sub(/,.*/, "", r)
-                         if (r in wl) { v = h($NF) * 65536 + wl[r]; if (v >= lo && v < hi) lit[f] = lit[f] " " v } }
+                         if (r in wl) { v = h($NF) * 65536 + wl[r]; if (v >= lo && v < hi) lit[f] = lit[f] " " v; else if (f in b2) tab[v] = f } }
   /\t(b[a-z.]*|cbn?z)\t.*<[^>]+>/ { t = $0; sub(/.*</, "", t); sub(/[+>].*/, "", t); if (t != f) e[f] = e[f] " " t }
   END {
     for (f in lit) { m = split(lit[f], lv, " ")
@@ -200,15 +203,16 @@ done < <(awk -v lo=$B2_LO -v hi=$B2_HI -v allow="$allow" -v chan="$CHAN_STORE" '
     for (x in at) { y = x + 1; if ((y in dsec) && !(base(at[x]) in ok)) print "addr\t" at[x] " in " dsec[y] }
     sr = "^(Flash_Erase|Flash_Program|HAL_FLASHEx_Erase|HAL_FLASH_Program|FLASH_Erase_Sector|" chan ")(\\.|$)"
     for (g in b2) { if (g ~ sr) print "store\t" g; else { p = walk(g, sr, 1); if (p != "") print "store\t" p } }
+    for (x in tab) { y = x - 1; if (x % 2 == 1 && (y in all)) { g = all[y]; p = (g ~ sr) ? g : walk(g, sr, 1); if (p != "") print "storeptr\t" p " in " tab[x] } }
     for (g in fn) if (g ~ /^(Flash_Erase|Flash_Program)(\.|$)/) { p = walk(g, "", 2); if (p != "") print "store\t" p }
     for (g in fn) if (g ~ /^chanui_tx_off(\.|$)/) { p = (g in b2) ? g : walk(g, "", 2); if (p != "") print "txoff\t" p }
   }' <(for s in $($OBJDUMP -h "$elf" | awk '/^ *[0-9]+ / { name = $2; next }
                                          name != "" { if (/LOAD/ && /CONTENTS/ && !/CODE/) print name; name = "" }'); do
-       $OBJDUMP -s -j "$s" "$elf" | awk -v s="$s" -v lo=$B2_LO -v hi=$B2_HI '
+       $OBJDUMP -s -j "$s" "$elf" | awk -v s="$s" -v lo=$B2_LO -v hi=$B2_HI -v b1=$APP_LO '
          /^ [0-9a-f]+ / { for (i = 2; i <= 5; i++) if (length($i) == 8 && $i ~ /^[0-9a-f]+$/) {
              w = substr($i, 7, 2) substr($i, 5, 2) substr($i, 3, 2) substr($i, 1, 2); v = 0
              for (k = 1; k <= 8; k++) v = v * 16 + index("0123456789abcdef", substr(w, k, 1)) - 1
-             if (v >= lo && v < hi && v % 2 == 1) print v, s } }'
+             if (v % 2 == 1 && v < hi && (v >= lo || (s ~ /^\.bank2/ && v >= b1))) print v, s } }'
      done; echo) <($OBJDUMP -d --no-show-raw-insn "$elf") | sort -u | head -20)
 
 if [ $noflash -eq 1 ]; then

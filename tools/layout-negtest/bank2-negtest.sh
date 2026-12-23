@@ -43,6 +43,10 @@ one STORE_B2 "bank-2 code on the store's path: ColdSave > Saver > Flash_Erase" "
 one STORE_IN "bank-2 code on the store's path: Flash_Erase > Cold" "interrupt|address"
 one STORE_PTR "bank-2 code on the store's path: ColdKey > chan_write_record" "interrupt|address"
 one STORE_PTR2 "bank-2 code on the store's path: ColdTurn > Edit > chan_write_record" "interrupt|address"
+one TABLE_COLD "address taken off allow-none.txt: Cold in .bank2_ro" "interrupt|store"
+one TABLE_STORE "a store writer's address in bank 2: Saver > Flash_Erase in .bank2_ro" "interrupt|function's address"
+one TABLE_READ - "bank 2|bank-2|interrupt"
+one STORE_LIT "a store writer's address in bank 2: Saver > Flash_Erase in ColdHook" "interrupt|function's address"
 one CHAN_READ - "bank 2|bank-2|interrupt"
 one TXOFF_CALL "bank-2 code in the TX check's chanui_tx_off: chanui_tx_off > Helper > Cold" "interrupt|address|store"
 one TXOFF_B2 "bank-2 code in the TX check's chanui_tx_off: chanui_tx_off" "interrupt|address|store"
@@ -53,5 +57,5 @@ writers=$(awk '/^[a-z].*\(/ && !/;[ \t]*$/ { f = $0; sub(/\(.*/, "", f); sub(/.*
 missing=$(for w in $writers; do case "|$list|" in *"|$w|"*) ;; *) echo "$w" ;; esac; done | tr '\n' ' ')
 if [ "$(wc -w <<<"$writers")" -ge 5 ] && [ -z "$missing" ]; then echo "ok CHAN_STORE (the channel manager's $(wc -w <<<"$writers") writers)"
 else echo "FAIL CHAN_STORE: writers found:" $writers "; not in the check: $missing"; fails=$((fails + 1)); fi
-[ $fails -eq 0 ] && echo "bank2 negtest: 20 of 20 ok" || echo "bank2 negtest: $fails of 20 FAILED"
+[ $fails -eq 0 ] && echo "bank2 negtest: 24 of 24 ok" || echo "bank2 negtest: $fails of 24 FAILED"
 exit $((fails > 0))
