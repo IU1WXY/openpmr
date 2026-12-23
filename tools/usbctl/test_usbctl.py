@@ -4013,7 +4013,8 @@ def test_power_in_watts_at_zero_keys(xrig):
     assert run()[0] == 0 and radio.keyups == 1
 
 
-LATE = {"split": lambda r: setattr(r, "split", 1), "xit": lambda r: setattr(r, "xit", 500),
+LATE = {"split": lambda r: vars(r).update(split=1, fb=r.fa), "split elsewhere": lambda r: setattr(r, "split", 1),
+        "xit": lambda r: setattr(r, "xit", 500),
         "lock": lambda r: r.settings[169].__setitem__(0, 1), "timer": lambda r: r.settings[437].__setitem__(0, 61),
         "watts": lambda r: r.settings.__setitem__(U.POWER_WATTS, [50, 0, 500])}
 
