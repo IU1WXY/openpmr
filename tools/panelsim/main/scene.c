@@ -143,6 +143,7 @@ const struct js8_station *Pmr171Js8_Station(uint32_t *msgs)
     return &jst;
 }
 const char *js8_cmd_name(int value) { (void)value; return NULL; }
+size_t js8_to_utf8(const char *in, char *out, size_t max) { return (size_t)snprintf(out, max, "%s", in); }   /* the scene is plain letters */
 
 /* the key map's panels and SET's clock row */
 /* keys-ind-2: the speaker volume is kept, so volume 0 (muted) is only what a scene sets; it starts at

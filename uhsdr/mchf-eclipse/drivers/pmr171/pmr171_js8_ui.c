@@ -155,11 +155,31 @@ static void progress(const um_slot_t *sl)
     rect(w, 20, W - w, 2, col(c->strip));
     shown_bar = (uint16_t)w;
 }
+static bool unread;    /* the list on the screen isn't the last one heard: that waits for RX */
+/* on the air, or a key-up asked */
+static bool keyed(void) { return ts.txrx_mode == TRX_MODE_TX || ts.ptt_req; }
+/* a list to read while keyed waits: each word of its texts is a search of the word list */
+static bool load_waits(void) { return keyed() && Pmr171Js8_Decodes(&(int){ 0 }, &(uint32_t){ 0 }) != NULL; }
 static void load(uint8_t sort)
 {
     int n = 0;
     uint32_t g = 0;
     const struct js8_rx *d = Pmr171Js8_Decodes(&n, &g);
+    /* the same decodes as last time (a redraw, another sort): their texts are here, and each word of one is a search
+     * of the word list, so none is read again, keyed or not */
+    static int n_src;
+    if (d && g == gen_l && n == n_src)
+    {
+        um_ft8_order(ln, n_l, sort, idx);
+        return;
+    }
+    unread = load_waits();
+    if (unread)   /* the rows of the last list read stay up; gen_l too, so the first tick in RX loads this one */
+    {
+        um_ft8_order(ln, n_l, sort, idx);
+        return;
+    }
+    n_src = d ? n : 0;
     gen_l = g;
     n_l = 0;
     for (int i = 0; d && i < n && n_l < MAXL; i++)
@@ -190,7 +210,7 @@ static void list(uint8_t sel)
         rect(0, y, 216, 16, on ? col(c->amb) : bg);
         if (k >= n_l)
         {
-            if (k == 0) (void)text(4, y + 13, "No decodes yet", col(c->dim), bg, F11, 0, 210);
+            if (k == 0 && !unread) (void)text(4, y + 13, "No decodes yet", col(c->dim), bg, F11, 0, 210);
             continue;
         }
         const um_ft8_line_t *l = &ln[idx[k]];
@@ -241,7 +261,9 @@ static void side(void)
     {
         const struct js8_mail *m = &st->inbox[nm - 1 - i];
         const char *cmd = m->cmd >= 0 ? js8_cmd_name(m->cmd) : NULL;
-        const char *t = m->text[0] ? m->text : cmd ? cmd + (cmd[0] == ' ') : "";
+        char t8[JS8_TEXT_LEN];   /* UTF-8, as the font; far more than the pane's rows hold */
+        (void)js8_to_utf8(m->text, t8, sizeof t8);
+        const char *t = t8[0] ? t8 : cmd ? cmd + (cmd[0] == ' ') : "";
         um_span_t sp[MSG_ROWS];
         const unsigned nt = um_wrap(t, W - 223, width_n, &f, sp, MSG_ROWS);
         if (i > 0 && row + 1u + nt > MSG_ROWS) break;   /* an older message shows whole or not at all */
@@ -330,7 +352,7 @@ unsigned Pmr171Js8Ui_Tick(uint8_t sel, uint8_t sort)
     int n;
     uint32_t g;
     (void)Pmr171Js8_Decodes(&n, &g);
-    if (g != gen_l)
+    if (g != gen_l && !load_waits())
     {
         load(sort);
         list(sel);

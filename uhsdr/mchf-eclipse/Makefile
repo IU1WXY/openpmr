@@ -295,15 +295,15 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
     # ft8_lib: objects in build-ftl/ (the submodule tree stays clean), its own warnings off (not ours to fix)
     FTL_SRC := $(FTL)/ft8/constants.c $(FTL)/ft8/crc.c $(FTL)/ft8/decode.c $(FTL)/ft8/encode.c $(FTL)/ft8/ldpc.c $(FTL)/ft8/message.c $(FTL)/ft8/text.c   # FT8/FT4 decoding, the send's encoder too; no fx_seq.c (encode.c: the SNR estimate re-makes the tones); KISS FFT is FreeDV's copy (drivers/freedv), already linked
     INC_DIRS += -I$(PMR171_FW)/arena -I$(PMR171_FW)/sbflip -I$(PMR171_FW)/ft8 -I$(FTL) -I$(PMR171_FW)/wspr -I$(PMR171_FW)/olivia -I$(PMR171_FW)/rsmp
-    # JS8 receive; its tables generated from the js8call submodule with JSC's 10 800 most common words (about 150 KB:
-    # docs/reports/js8-rx.md); the full list stays with the phone or laptop
+    # JS8 receive; its tables generated from the js8call submodule with the words of JSC's list radio_words.txt keeps
+    # and its grids by rule (docs/reports/js8-words-step1.md); the full list stays with the phone or laptop
     JS8_TAB = $(PMR171_FW)/build/radio/js8_tables.c
     SRC += drivers/pmr171/pmr171_js8_glue.c drivers/pmr171/pmr171_js8_ui.c $(PMR171_FW)/js8/js8_modem.c $(PMR171_FW)/js8/js8_msg.c $(PMR171_FW)/js8/js8_station.c $(JS8_TAB)
     SRC += $(PMR171_FW)/js8/js8_run.c   # the send: unreferenced in the receive-only image, so dropped by --gc-sections
     INC_DIRS += -I$(PMR171_FW)/js8
-$(JS8_TAB): $(PMR171_FW)/../tools/js8/gen_tables.py
+$(JS8_TAB): $(PMR171_FW)/../tools/js8/gen_tables.py $(PMR171_FW)/../tools/js8/radio_words.txt
 	mkdir -p $(dir $@)
-	python3 -I $< $(PMR171_FW)/third_party/js8call $@ --words 10800
+	python3 -I $< $(PMR171_FW)/third_party/js8call $@ --keep $(word 2,$^)
     SRC += drivers/pmr171/pmr171_dec_glue.c $(PMR171_FW)/decrx/decrx.c $(PMR171_FW)/fsk/fsk.c $(PMR171_FW)/navtex/navtex.c $(PMR171_FW)/dsc/dsc.c $(PMR171_FW)/hell/hell.c $(PMR171_FW)/sstv/sstv.c $(PMR171_FW)/sstv/sstv_rx.c $(PMR171_FW)/wefax/wefax_rx.c $(PMR171_FW)/packet/afsk.c $(PMR171_FW)/packet/ax25.c   # NavTex, DSC, Feld Hell, APRS receive
     # CW, RTTY and PSK31 receive of our own (decoders-own); the TX encoders stay in rtty.c, psk.c and cw_gen.c
     SRC := $(filter-out drivers/audio/cw/cw_decoder.c,$(SRC)) drivers/pmr171/pmr171_textrx_glue.c $(PMR171_FW)/decrx/cwrx.c $(PMR171_FW)/decrx/rttyrx.c $(PMR171_FW)/decrx/pskrx.c

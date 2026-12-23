@@ -45,6 +45,9 @@ int js8_run_start(struct js8_run *r, uint8_t sub, uint8_t how, const char *mycal
     if (how == JS8R_TEXT) {
         if (!text || !text[0] || strlen(text) >= JS8_TEXT_LEN) return JS8R_E_VALUE;
         snprintf(t, sizeof t, "%s", text);
+        /* a character JS8 has no code for: refused here, keyed too, before what sends is touched. A look-up in 32
+         * bytes, not a build */
+        if (js8_text_check((enum js8_sub)sub, t)) return JS8R_E_VALUE;
     } else {
         snprintf(t, sizeof t, "%s%s%s", how == JS8R_CQ ? "CQ CQ CQ" : "HEARTBEAT", mygrid[0] ? " " : "", mygrid);
     }

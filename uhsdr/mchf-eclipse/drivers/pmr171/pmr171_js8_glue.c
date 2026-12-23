@@ -139,6 +139,15 @@ static uint16_t slot_of_day(int64_t s)
     return (uint16_t)(s < 0 ? s + per_day : s);
 }
 
+/* a text of JS8's (Latin-1) for a link or the screen (UTF-8), the last character that doesn't fit left out; good until
+ * the next call: the main loop only */
+static const char *utf8(const char *s)
+{
+    static char b[OPROTO_JS8_TEXT_MAX + 1u];
+    (void)js8_to_utf8(s, b, sizeof b);
+    return b;
+}
+
 /* the last slot's frames as one JS8_LIST (the lines past one payload are left out); dropped when no link wants it */
 static void push_list(void)
 {
@@ -177,7 +186,8 @@ static void push_msg(void)
     m.u.js8_msg.nfrom = (uint8_t)slen(x->from, OPROTO_JS8_CALL_MAX); m.u.js8_msg.from = (const uint8_t *)x->from;
     m.u.js8_msg.nto = (uint8_t)slen(x->to, OPROTO_JS8_CALL_MAX); m.u.js8_msg.to = (const uint8_t *)x->to;
     m.u.js8_msg.ngrid = (uint8_t)slen(x->grid, OPROTO_JS8_GRID_MAX); m.u.js8_msg.grid = (const uint8_t *)x->grid;
-    m.u.js8_msg.len = (uint16_t)slen(x->text, OPROTO_JS8_TEXT_MAX); m.u.js8_msg.text = (const uint8_t *)x->text;
+    const char *t = utf8(x->text);
+    m.u.js8_msg.len = (uint16_t)slen(t, OPROTO_JS8_TEXT_MAX); m.u.js8_msg.text = (const uint8_t *)t;
     if (Pmr171Oproto_PushFt8(&m) == 0) return;      /* no room: the next pass */
     qn--;
     memmove(q, q + 1, (size_t)qn * sizeof q[0]);
@@ -238,7 +248,7 @@ const struct js8_station *Pmr171Js8_Station(uint32_t *m)
     return J ? &st : NULL;
 }
 
-/* the screen's decode list: a frame as JS8Call shows it, the raw air text when it won't unpack */
+/* the screen's decode list, UTF-8: a frame as JS8Call shows it, the raw air text when it won't unpack */
 int Pmr171Js8_Line(int i, char *out, size_t n)
 {
     if (!J || i < 0 || i >= nlist) return -1;
@@ -247,7 +257,9 @@ int Pmr171Js8_Line(int i, char *out, size_t n)
     a.i3 = list[i].i3;
     struct js8_frame f;
     if (js8_frame_unpack(&a, &f) != 0) { snprintf(out, n, "%s", list[i].text); return 0; }
-    js8_frame_line(&f, out, n);
+    char t[64];
+    js8_frame_line(&f, t, sizeof t);
+    (void)js8_to_utf8(t, out, n);
     return 0;
 }
 
@@ -286,7 +298,7 @@ uint8_t Pmr171Js8_TablePart(uint8_t table, int *at, uint8_t *rows, size_t cap, u
         } else {
             const struct js8_mail *b = &st.inbox[*at];
             x.cmd = b->cmd < 0 || b->cmd > 254 ? OPROTO_JS8_NO_CMD : (uint8_t)b->cmd;
-            x.flags = b->lost ? 1u : 0u; x.call = b->from; x.text = b->text; t = b->t_ms;
+            x.flags = b->lost ? 1u : 0u; x.call = b->from; x.text = utf8(b->text); t = b->t_ms;
         }
         x.ncall = (uint8_t)slen(x.call, OPROTO_JS8_CALL_MAX);
         x.ntext = (uint8_t)slen(x.text, OPROTO_JS8_TEXT_MAX);
@@ -336,7 +348,7 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
 {
     ar_check();                                 /* first: a stop or a new send would hide a reply's trip or drop */
     if (action == OPROTO_JS8_STOP) { js8_run_stop(&RUN, JS8R_S_LINK); return 0; }
-    op_ms = HAL_GetTick();
+    const uint32_t now = HAL_GetTick();   /* the operator's last, once it is taken: a refused one leaves the watchdog */
     if (action == OPROTO_JS8_AUTO) {
         if (value > OPROTO_JS8_AUTO_MAX) return OPE_BAD_VALUE;
         auto_bits = (uint8_t)value;
@@ -345,17 +357,17 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
             ar_off = 0; ar_prev = RUN.run;
         }
         st.set.autoreply = auto_bits;
+        op_ms = now;
         return 0;
     }
     if (action > OPROTO_JS8_CQ) return OPE_BAD_VALUE;
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_JS8)) return OPE_TX_REFUSED;   /* Crypt on: JS8 isn't sealed */
     if (!usb_dig()) return OPE_TX_REFUSED;
     char text[JS8_TEXT_LEN], call[12], grid[5];
-    if (n >= sizeof text) return OPE_BAD_VALUE;
-    memcpy(text, t, n);
-    text[n] = 0;
+    if (js8_from_utf8(t, n, text, sizeof text) < 0) return OPE_BAD_VALUE;
     station(call, grid);
-    if (js8_run_start(&RUN, sub, action, call, grid, value, text, pmr171_ft8_wd, op_ms, keyed_now()) != JS8R_OK) return OPE_BAD_VALUE;
+    if (js8_run_start(&RUN, sub, action, call, grid, value, text, pmr171_ft8_wd, now, keyed_now()) != JS8R_OK) return OPE_BAD_VALUE;
+    op_ms = now;
     run_lsb = ts.dmod_mode == DEMOD_LSB;
     run_port = port;
     last_hz = value;
@@ -408,8 +420,9 @@ int Pmr171Js8_TxMsg(struct oproto_msg *m)
     m->u.js8_tx.flags = (uint8_t)((RUN.autoreply ? OPROTO_JS8_TX_AUTO : 0u) | ((unsigned)auto_bits << OPROTO_JS8_TX_AUTO_SHIFT));
     m->u.js8_tx.hz = RUN.hz;
     m->u.js8_tx.wd_s = (uint16_t)js8_run_wd_left(&RUN, HAL_GetTick());
-    m->u.js8_tx.len = (uint16_t)slen(RUN.text, OPROTO_JS8_TEXT_MAX);
-    m->u.js8_tx.text = (const uint8_t *)RUN.text;
+    const char *t = utf8(RUN.text);
+    m->u.js8_tx.len = (uint16_t)slen(t, OPROTO_JS8_TEXT_MAX);
+    m->u.js8_tx.text = (const uint8_t *)t;
     return true;
 }
 
@@ -435,7 +448,7 @@ bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char 
     *run = RUN.run;
     *frame = (uint8_t)(RUN.i + 1u);
     *frames = RUN.n;
-    *text = RUN.text;
+    *text = utf8(RUN.text);
     *autoreply = RUN.autoreply != 0;
     return true;
 }

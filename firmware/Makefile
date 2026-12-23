@@ -266,6 +266,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	timeout 30 ./build/test_fxrun
 	timeout 300 ./build/test_js8
 	timeout 60 ./build/test_js8_words
+	timeout 30 ./build/test_js8_ui
 	timeout 30 ./build/test_js8run
 	$(if $(SI5351_T),./build/test_si5351,@echo "si5351: skipped, no $(SI5351)")
 	$(if $(FLASH_T),./build/test_flash_store,@echo "flash store: skipped, no $(FLASH_SRC)")
@@ -582,10 +583,10 @@ $(JS8_TAB): ../tools/js8/gen_tables.py $(JS8_DIR)/JS8.cpp $(JS8_DIR)/varicode.cp
 	python3 -I ../tools/js8/gen_tables.py $(JS8_DIR) $@
 build/test_js8: $(ARN) $(JS8) $(JS8_TAB) test/test_js8.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
 	$(CC) $(CFLAGS) -Iarena -Ijs8 -I$(FTL_DIR) $^ -o $@ -lm
-# the radio's word list, as its image builds it: the first 10,800 words (test_js8_words pins today's cap)
-build/js8_tables_radio.c: ../tools/js8/gen_tables.py $(JS8_DIR)/JS8.cpp $(JS8_DIR)/varicode.cpp $(JS8_DIR)/jsc_map.cpp | build
-	python3 -I ../tools/js8/gen_tables.py $(JS8_DIR) $@ --words 10800
-build/test_js8_words: $(ARN) js8/js8_msg.c js8/js8.h js8/js8_msg.h build/js8_tables_radio.c test/test_js8_words.c test/data/js8_corpus.txt test/data/js8_corpus_full.txt | build
+# the radio's word list, as its image builds it: the words of radio_words.txt, the grids by rule (test_js8_words pins it)
+build/js8_tables_radio.c: ../tools/js8/gen_tables.py ../tools/js8/radio_words.txt $(JS8_DIR)/JS8.cpp $(JS8_DIR)/varicode.cpp $(JS8_DIR)/jsc_map.cpp | build
+	python3 -I ../tools/js8/gen_tables.py $(JS8_DIR) $@ --keep ../tools/js8/radio_words.txt
+build/test_js8_words: $(ARN) js8/js8_msg.c js8/js8.h js8/js8_msg.h js8/js8_tables.h build/js8_tables_radio.c test/test_js8_words.c test/data/js8_corpus.txt test/data/js8_corpus_full.txt test/data/js8_ham_lines.txt test/data/js8_ham_lines_full.txt $(JS8_DIR)/jsc_map.cpp | build
 	$(CC) $(CFLAGS) -Iarena -Ijs8 $(filter build/js8_tables_radio.c test/test_js8_words.c,$^) -o $@ -lm
 test: build/test_js8_words
 build/test_js8run: $(ARN) $(JS8) $(JS8_TAB) js8/js8_run.c js8/js8_run.h test/test_js8run.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
@@ -1069,6 +1070,12 @@ build/test_chanrecall_glue: test/test_chanrecall_glue.c $(CHUIG_SRC) $(RMG_SRC) 
 
 build/test_kbdrx_glue: test/test_kbdrx_glue.c $(KBDG_SRC) $(dir $(KBDG_SRC))pmr171_kbdrx_glue.h | build
 	$(CC) $(CFLAGS) -I$(dir $(KBDG_SRC)) -DKBDG_SRC='"$(abspath $(KBDG_SRC))"' test/test_kbdrx_glue.c -o $@
+# JS8's screen: no word is looked up while the radio transmits (review-356)
+JS8UI_SRC ?= $(dir $(FT8G_SRC))pmr171_js8_ui.c
+build/test_js8_ui: test/test_js8_ui.c $(wildcard test/js8ui_stub/*.h) $(JS8UI_SRC) uimodes/uimodes.c uikeys/uikeys.c mainview/mainview.c | build
+	cp $(JS8UI_SRC) build/js8ui_src.c
+	$(CC) $(CFLAGS) -Itest/js8ui_stub -Ijs8 -Iarena -Iuimodes -Iuikeys -Imainview -I$(dir $(JS8UI_SRC)) -DUI_SRC='"$(abspath build/js8ui_src.c)"' test/test_js8_ui.c uimodes/uimodes.c uikeys/uikeys.c mainview/mainview.c -o $@ -lm
+test: build/test_js8_ui
 build/test_send_glue_rx: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h | build
 	cp $(FT8G_SRC) build/ft8g_src_rx.c
 	cp $(JS8G_SRC) build/js8g_src_rx.c
