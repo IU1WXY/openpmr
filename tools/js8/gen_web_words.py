@@ -19,11 +19,12 @@ JS8 = ROOT + '/firmware/third_party/js8call'
 OUT = ROOT + '/web/js8-words.js'
 FULL = 262144
 PER = 16                       # words a line; wordList() in web/js8.js
+CHANGED = '2026-12-22'         # when this form of the list was made (GPLv3 section 5a); new when the submodule or the form changes
 
 HEAD = """/* SPDX-License-Identifier: GPL-3.0-or-later
  * Made by tools/js8/gen_web_words.py from JS8Call (https://github.com/js8call/js8call, commit %s): do not edit.
  * JS8Call's word list (jsc_map.cpp) and letter codes (varicode.cpp), (C) 2018 Jordan Sherer, GNU General Public License
- * version 3 or later (LICENCE.md). web/js8.js reads it; the JS8 page loads it when it first opens.
+ * version 3 or later (LICENCE.md). Changed for OpenPMR on %s: put in the form below. web/js8.js reads it; the JS8 page loads it when it first opens.
  * lines: %d words a line, in number order, without the grids. grids: at that number, 100 squares for each pair of letters.
  * odd: the words that don't fit either ("_" holds their place). huff: letter codes, bits to character. */
 """
@@ -72,7 +73,7 @@ def text():
     lines, at, fields, odd = pack(words)
     assert unpack(lines, at, fields, odd) == words, 'the packed list differs'
     commit = subprocess.run(['git', '-C', JS8, 'rev-parse', 'HEAD'], check=True, capture_output=True, text=True).stdout.strip()
-    js = HEAD % (commit, PER)
+    js = HEAD % (commit, CHANGED, PER)
     js += '(function (root) {\n  const api = {\n  n: %d,\n' % len(words)
     js += '  huff: %s,\n' % json.dumps(huff)
     js += '  grids: { at: %d, fields: "%s" },\n' % (at, fields)

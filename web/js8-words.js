@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Made by tools/js8/gen_web_words.py from JS8Call (https://github.com/js8call/js8call, commit fd721e8b67eed84cb3c09d018205ab9a53e1a8b1): do not edit.
  * JS8Call's word list (jsc_map.cpp) and letter codes (varicode.cpp), (C) 2018 Jordan Sherer, GNU General Public License
- * version 3 or later (LICENCE.md). web/js8.js reads it; the JS8 page loads it when it first opens.
+ * version 3 or later (LICENCE.md). Changed for OpenPMR on 2026-12-22: put in the form below. web/js8.js reads it; the JS8 page loads it when it first opens.
  * lines: 16 words a line, in number order, without the grids. grids: at that number, 100 squares for each pair of letters.
  * odd: the words that don't fit either ("_" holds their place). huff: letter codes, bits to character. */
 (function (root) {
