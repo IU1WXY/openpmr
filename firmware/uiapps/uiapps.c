@@ -845,7 +845,7 @@ unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *o)
     about_put(&o[1], "OpenPMR commit", in->main_commit);
     about_put(&o[2], "UHSDR fork commit", in->fork_commit);
     about_put(&o[3], "Built", in->built);
-    about_put(&o[4], "Board", in->board ? in->board : "unknown: receive only");
+    about_put(&o[4], "Board", in->board ? in->board : "not known: receive only");
     about_put(&o[5], "Serial number", uid);
     about_put(&o[6], "Calibration from", src);
     about_put(&o[7], "Calibration", state);

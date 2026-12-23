@@ -304,6 +304,7 @@ class Link:
         self.port, self.log, self.clock = port, log, clock
         self.dec, self.seq, self.inbox, self.stats = Decoder(), 0, [], Stats()
         self.decoder_item, self.t0, self.cat = None, clock(), False
+        self.last_out = self.t0   # the last frame of ours out: the radio closes a session silent for 5 s
 
     def _note(self, way, mtype, seq, p):
         self.log.write(json.dumps({"t": round(self.clock() - self.t0, 3), "dir": way, "type": mtype,
@@ -315,6 +316,7 @@ class Link:
         check_out(data, self.decoder_item)
         self._note("out", mtype, self.seq, payload)
         self.port.write(data)
+        self.last_out = self.clock()
         return self.seq
 
     def send_cat(self, cmd: int, data: bytes) -> None:
@@ -479,12 +481,13 @@ def ft8_ram(elf, value=None) -> int:
 
 
 def collect(link, secs, clock_every=None):
-    end, ping, clk = link.clock() + secs, link.clock() + 2, link.clock() + (clock_every or 1e9)
+    # a PING 2 s after the last frame out, not 2 s into this call: short collects between other work (an SWD
+    # key press run as a subprocess) never pinged, and the radio closed the session after 5 s (link-oddities)
+    end, clk = link.clock() + secs, link.clock() + (clock_every or 1e9)
     while link.clock() < end:
-        link.pump(0.25)
-        if link.clock() >= ping:
+        if link.clock() - link.last_out >= 2:
             link.send(T.PING, struct.pack("<I", link.seq))
-            ping += 2
+        link.pump(0.25)
         if link.clock() >= clk:
             link.send(T.FT8_CLOCK, struct.pack("<I", utc_ms()))
             clk += clock_every

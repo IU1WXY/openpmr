@@ -80,6 +80,14 @@ uint16_t Flash_UpdateVariable(uint16_t addr, uint16_t value);
 int Pmr171Flash_ChanProgram(uint32_t addr, const uint32_t* words);   /* one 32-byte flash word */
 int Pmr171Flash_ChanErase(uint32_t sector);
 uint32_t Pmr171Flash_FreeSlots(void);   /* pf2-fix: free variable slots in the settings page; 0 no valid page */
+void Pmr171Flash_CountBegin(void);       /* store-autosave: Flash_UpdateVariable counts what differs, writes nothing */
+uint32_t Pmr171Flash_CountEnd(void);     /* ends the count; returns the values that would have been written */
+/* store-autosave: one autosave. With fewer than `near` free slots, count() runs once in count mode,
+ * and the save is skipped when what it would write plus PMR171_AUTOSAVE_MARGIN doesn't fit; else
+ * save() runs (0 ok). The values index the autosave's counters. */
+#define PMR171_AUTOSAVE_MARGIN 16u   /* slots: a value that moves between the count and the save */
+typedef enum { PMR171_AUTOSAVE_OK = 0, PMR171_AUTOSAVE_FAILED = 1, PMR171_AUTOSAVE_SKIPPED = 2 } pmr171_autosave_t;
+pmr171_autosave_t Pmr171Flash_AutoSave(uint32_t near, uint16_t (*count)(void), uint16_t (*save)(void));
 int Pmr171Flash_ChanReadable(uint32_t addr);   /* 1: the flash word reads without a bus fault or double ECC error */
 int Pmr171Flash_Readable(uint32_t addr, uint32_t len);   /* 1: every flash word in sectors 10-14 reads; read only */
 /* Key slots 0-3, a 48-byte record each (firmware/keyslot): Get 1 present, 0 empty,

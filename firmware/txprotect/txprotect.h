@@ -80,6 +80,7 @@
  * Ours to settle with Aram and the owner (5 s: a first reading into a dummy load, never a minute's run) */
 #define TXPR_WATT_PASS_MS 5000u
 /* vu-uncal: shown while keyed when an unknown V/UHF reading passed the watt protection (txpr_out_t.watt_pass) */
+#define TXPR_HOT_MIN_TEXT "PA HOT: POWER TO LOWEST"   /* screens-fix: while the heat guard holds the lowest step */
 #define TXPR_WATT_PASS_TEXT "WATT READING NOT KNOWN\nV/UHF: LOWEST STEP ONLY"
 #define TXPR_DERATE_N     3u     /* pa-derate: the temperature cap's points in a row */
 #define TXPR_DUTY_BUCKETS 30u    /* pa-derate: the duty window in this many buckets: keyed time leaves it 29/30 to 1 window later */
@@ -166,6 +167,9 @@ typedef struct {
     uint32_t dt_ms;          /* time since the last tick, in full (SysTick) */
     uint32_t pre_key_ms;     /* the first keyed tick only: of dt_ms, the part before the PA's drive went on,
                               * which the SWR watchdog doesn't count; 0: all of dt_ms counts (fail safe) */
+    uint32_t pre_next_ms;    /* the first keyed tick only: a drive-on after this tick's time (the key-up ran
+                              * later in the pass, VOX): the time from it to the drive-on, which the second
+                              * keyed tick's dt_ms holds and the SWR watchdog doesn't count; 0: none */
     float    fwd_w;          /* the forward power of the swr_new result, W (NaN: unknown, counts as over) */
     float    shown_w;        /* fix-133-6: the same result's shown forward watts, the tuner's (m->pwr.fwd_w): only the
                               * tune floor reads it; NaN is not under the floor */
@@ -198,6 +202,7 @@ typedef struct {
     uint32_t swr_wait_ms;    /* keyed: since the last SWR result */
     _Bool    hot, low, high; /* the bounds' states, with their hysteresis */
     _Bool    was_keyed, hot_keyed, hot_idle;   /* hot_idle: at the step-down's point at the last unkeyed tick */
+    uint32_t pre_carry_ms;   /* pre_next_ms of the first keyed tick, for the second; 0 after it */
     uint8_t  swr_count;
     uint8_t  tune_count;     /* fix-133-tune: results in a row over swr_tune_max during a tune, across its key-ups */
     float    swr_dose_ms;    /* the weighted time over the threshold, ms (not cleared at unkey: it fades) */
@@ -229,6 +234,9 @@ void          txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out);
  * drive-on's. Inside [last_ms, now_ms]: the part before it. Later than now_ms (the key-up ran in the
  * same pass, after the tick's ms was taken): all of dt. Earlier than last_ms: 0 (all of dt counts). */
 uint32_t      txpr_pre_drive_ms(uint32_t last_ms, uint32_t now_ms, uint32_t drive_ms);
+/* pre_next_ms for the first keyed tick: a drive-on later than now_ms, the time from now_ms to it;
+ * otherwise (inside the span, or a stale stamp) 0 */
+uint32_t      txpr_post_drive_ms(uint32_t now_ms, uint32_t drive_ms);
 txpr_reason_t txpr_keyup(const txpr_t *p);   /* the last tick's answer */
 const char   *txpr_text(txpr_reason_t r);    /* the status text, as the stock names it */
 /* The last watt trip's message, two lines split by '\n', each at most 32 characters:

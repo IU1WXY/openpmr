@@ -83,7 +83,7 @@ typedef struct {
     int  (*feed_oproto)(void *u, uint8_t b); /* 1 while its decoder is in a frame */
     int  (*feed_cat)(void *u, uint8_t b);    /* 1 while the A5 parser is in a frame */
     void *u;
-    int  (*in_tx)(void *u);          /* 1 while the radio is in TX            */
+    int  (*in_tx)(void *u);          /* 1 in TX, or while the radio holds the key-up's request */
     int  (*feed_kiss)(void *u, uint8_t b);   /* KISS: 1 in a frame, 0 it ended, -1 not KISS's */
 } bt_ops_t;
 
@@ -97,6 +97,8 @@ typedef struct {
     uint8_t link;              /* the module reported a connection               */
     uint8_t keyed;             /* the mic frame keyed the radio                  */
     uint8_t saw_tx;            /* TX seen since that key-up                      */
+    uint8_t need_rel;          /* an unkey the mic didn't ask for (a trip, a refusal, the time-out):
+                                  a press keys nothing until a release frame, as opctl's need_off */
     uint8_t rel_n;             /* bytes of 04 00 01 seen, in any frame           */
     uint8_t mic_ok;            /* enum bt_mic_ok: the owner's answer this connection */
     uint8_t shown, refused;    /* the prompt drawn; a refusal's window open      */

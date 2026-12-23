@@ -63,6 +63,8 @@ static txpr_reason_t pending;          /* to show at the next tick */
 static _Bool  shown;                   /* one text per PTT press */
 static _Bool  pass_shown;              /* vu-uncal: the watt pass's warning is up in this TX */
 static uint32_t pass_ms;               /*   and when it was last drawn */
+static _Bool  hot_shown;               /* screens-fix: the heat guard's note is up in this TX */
+static uint32_t hot_ms;                /*   and when it was last drawn */
 static txpr_step_t step;               /* the step-down while hot, held */
 static uint8_t level_cap;             /* the lowest level allowed at the last tick, 0 none: band-drive-2 power_min, band-drive-3 hold_next, pa-derate step_max */
 
@@ -203,9 +205,11 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     const uint32_t dt = ms - last_ms;   // SysTick, not the audio clock; a stall counts in full
     const _Bool keyed = ts.txrx_mode == TRX_MODE_TX;
     uint32_t pre = 0;                   // of dt, the time before the drive went on: not keyed
+    uint32_t pre_next = 0;              // a drive-on after ms: the time from ms to it, in the next tick's dt
     if (keyed && drive_set)
     {
         pre = txpr_pre_drive_ms(last_ms, ms, drive_ms);  // a drive-on after ms (the key-up later in this pass): all of dt
+        pre_next = txpr_post_drive_ms(ms, drive_ms);     // VOX, the key-up in the 10 ms block: the rest, left out next tick
         drive_set = 0;
     }
     last_ms = ms;
@@ -236,6 +240,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .clock = ts.sysclock,           // must move while keyed
         .dt_ms = dt,
         .pre_key_ms = pre,              // the first keyed tick: txpr counts only the keyed part for the SWR watchdog
+        .pre_next_ms = pre_next,        //   and of the second's, leaves out the time before the drive-on
         .fwd_w = fwd_last,
         .shown_w = shown_last,          // fix-133-6: the tune floor's, the tuner's watts
         .swr_fwd_w = fwd_x1_last,
@@ -327,6 +332,22 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     }
     // vu-uncal: while an unknown V/UHF reading passes the watt protection, the warning stays up: drawn
     // again before the note's 1 s hold ends (the main loop clears the note after this call)
+    // screens-fix: while the PA heat guard holds the lowest step, the note says so and why, drawn again before its
+    // 1 s hold ends, as the watt pass's; one note at a time, this one first
+    if (!out.power_min)
+    {
+        hot_shown = 0;
+    }
+    else if (!hot_shown || ms - hot_ms >= 900u)
+    {
+        hot_shown = 1;
+        hot_ms = ms;
+        return TXPR_HOT_MIN_TEXT;
+    }
+    else
+    {
+        return NULL;
+    }
     if (!out.watt_pass)
     {
         pass_shown = 0;

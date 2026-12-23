@@ -1456,7 +1456,8 @@ static void ab_fill(void)
     in.main_commit = PMR171_MAIN_COMMIT;
     in.fork_commit = PMR171_FORK_COMMIT;
     in.built = __DATE__ " " __TIME__;
-    in.board = rfp_board_name(&pmr171_board);
+    static char ab_board[40];   /* the board the power tables use (pmr171_board): model and variant A */
+    in.board = rfp_board_label(&pmr171_board, ab_board, sizeof ab_board) ? ab_board : NULL;
     Pmr171About_Uid(in.uid);
     in.cal = Pmr171About_Cal();
     ab_n = ua_about_rows(&in, ab_r);
@@ -2750,6 +2751,7 @@ static void ft8_back(bool apps)
     }
 }
 bool Pmr171UiApps_Up(void) { return up || fu_up || ma_q; }
+void Pmr171UiApps_Redraw(void) { if (up && !fu_up && !ma_q) draw(); }   /* screens-fix: after a note over it */
 bool Pmr171UiApps_Linked(void) { return up && !fu_up && !ma_q && s.view == UA_V_LINKED; }   /* encoder-fix: the knob tunes from it */
 
 void Pmr171UiApps_Open(void)

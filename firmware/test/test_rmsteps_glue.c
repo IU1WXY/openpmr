@@ -89,6 +89,39 @@ int main(void)
     RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 20u));
     CHECK(pmr171_step_now == 2 && ts.power_modified);
 
+    /* chan-step-30 (release audit item 40): a channel's recall, as pmr171_chanui_glue.c's recall_body sets its stored
+     * step (level 30 - step, no clamp of its own). A 2 outside FM: 26, 28 and 30 come back at that step. A 0, 1 and 3:
+     * the step is kept as set, the drive held at 25, the step shown and "H" at 25; no note is drawn for it. */
+    static const uint8_t saved[] = { 26, 28, 30 };
+    for (unsigned i = 0; i < sizeof saved; i++) {
+        const uint8_t s = saved[i];
+        board(2, DEMOD_USB);
+        RadioManagement_SetPowerStep(1);
+        RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - s));
+        CHECK(RadioManagement_PowerStepSet() == s && pmr171_step_now == s);
+        CHECK(RadioManagement_PowerStepShown() == s && RadioManagement_PowerStep() == s);
+        CHECK(RadioManagement_PowerIsHigh() == (s == 30));
+        static const uint8_t a25[] = { 0, 1, 3 };
+        for (unsigned j = 0; j < sizeof a25; j++) {
+            board(a25[j], DEMOD_USB);
+            CHECK(RadioManagement_PowerStepTop() == 25);
+            RadioManagement_SetPowerStep(1);
+            RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - s));
+            CHECK(RadioManagement_PowerStepSet() == s && pmr171_step_now == 25);
+            CHECK(RadioManagement_PowerStepShown() == 25 && RadioManagement_PowerStep() == 25 && RadioManagement_PowerIsHigh());
+        }
+    }
+    /* a channel saved before #214 (steps 1-25) comes back as before, on A 2 too: never raised past its step */
+    static const uint8_t old[] = { 1, 10, 25 };
+    for (unsigned i = 0; i < sizeof old; i++) {
+        for (uint8_t a = 0; a <= 3; a++) {
+            board(a, DEMOD_USB);
+            RadioManagement_SetPowerStep(1);
+            RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - old[i]));
+            CHECK(RadioManagement_PowerStepSet() == old[i] && pmr171_step_now == old[i] && RadioManagement_PowerStep() == old[i]);
+        }
+    }
+
     /* "H": the board's top for its variant and mode (#214 review point 4) */
     board(2, DEMOD_USB);
     CHECK(RadioManagement_SetPowerStep(30) && RadioManagement_PowerIsHigh());

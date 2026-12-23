@@ -30,12 +30,12 @@ def build(work, cap):
     tab, exe = '%s/t_%s.c' % (work, name), '%s/p_%s' % (work, name)
     run(['python3', '-I', ROOT + '/tools/js8/gen_tables.py', FW + '/third_party/js8call', tab] + ([] if cap is None else ['--words', str(cap)]))
     run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-I' + FW + '/arena', '-I' + FW + '/js8'] +
-        ([] if cap is None or cap > 65535 else ['-DJS8_JSC_IDX16']) + [FW + '/test/test_js8_words.c', tab, '-o', exe, '-lm'])
+        [FW + '/test/test_js8_words.c', tab, '-o', exe, '-lm'])
     t = open(tab, encoding='latin-1').read()
     n = int(re.search(r'js8_jsc_n = (\d+)', t).group(1))
     blob = int(re.search(r'js8_jsc_blob_size = (\d+)', t).group(1))
     nseg = int(re.search(r'js8_jsc_nseg = (\d+)', t).group(1))
-    flash = blob + 2 * -(-n // 8) + 4 * nseg + (2 if n <= 65536 else 4) * n
+    flash = blob + 2 * -(-n // 8) + 4 * nseg + -(-n * (n - 1).bit_length() // 8) + 3
     return exe, n, flash
 
 
