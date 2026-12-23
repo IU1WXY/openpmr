@@ -141,6 +141,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "On by default: on TX and back, the on-screen knob items switch between their RX and TX ones." },
     { 309, 1, ST_NUM, 0, A, 1, 0, 20, 1, "Key beep", "", "off", NULL, NULL, "A short beep on each key." },
     { 308, 1, ST_NUM, 0, A, 1, 200, 3000, 25, "Beep pitch", " Hz", "", NULL, NULL, "The key beep's pitch." },
+    { ST_KEY_NONE + 58, 1, ST_NUM, 0, A, 1, 0, 30, 1, "Volume", "", "muted", NULL, NULL,   /* ctl-rx: the Audio panel's Volume (RXP_SVOL) */
+      "The speaker and headphone volume, as the Audio panel and the mute key set it." },
     { 10, 1, ST_NUM, 0, A, 1, 8, 30, 1, "Volume limit", "", "", NULL, NULL,
       "The highest the volume knob goes, for the speaker and headphones." },
     { 488, 1, ST_NUM, 0, A, 1, 50, 80, 2, "Handset volume", "", "", NULL, NULL,
@@ -167,13 +169,13 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* watt-protect: one watt protection on every band, always on (the owner, 16 Dec 2026, Q5); 673, the old HF
      * limit's id, so its value is kept; 672 (on/off) and 674 (VHF/UHF) are gone (development/hidden-settings.md) */
     { 673, 2, ST_NUM, ST_F_TX, A, 1, 1, 50, 1, "Watt protection", " W", "", NULL, NULL,
-      "Always on: over this, TX stops. Set Power meter scale first, or it may act higher. VHF/UHF: 6 W at most." },
+      "Always on: over this, TX stops. It acts at the shown watts or sooner. VHF/UHF: 6 W at most." },
     /* pa-temp-limit: beside the SWR trip and the watt limit (the owner, 16 Dec 2026) */
     { 878, 2, ST_NUM, ST_F_TX, A, 1, 40, 70, 1, "PA temp limit", " C", "", NULL, NULL,
       "At this, transmit stops. 5 C under it, power drops to step 1. Key-up again from 6 C under it." },
     /* tx-meter: the forward and reflected readings x this, so the watt limit acts on real watts */
-    { 876, 2, ST_NUM, ST_F_TX, A, 1, 50, 5000, 10, "Power meter scale", " %", "", NULL, NULL,
-      "The power readings x this. 100 is the stock's. To set: watts on an outside meter / ours x 100." },
+    { 988, 2, ST_NUM, ST_F_TX, A, 1, 50, 5000, 10, "Power meter scale", " %", "", NULL, NULL,
+      "The shown watts x this, after the meter's curve. 100: none. An older scale isn't kept." },
     /* pwr-table: the power table's points (firmware/pwrtab, store ids 880-963); the first two pick which point */
     { ST_KEY_NONE + 54, 2, ST_NUM, ST_F_TX, A, 1, 0, 16, 1, "Power table band", "", "", NULL, NULL,
       "Which band's measured points the rows below show: the drive's band index, 0-16." },
@@ -190,8 +192,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 5, 2, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "TX audio from", "", "", o_txsrc, NULL,
       "Where transmit audio comes from, but in CW." },
     { 78, 2, ST_NUM, ST_F_TX, A, 1, 2, 99, 1, "Mic gain", "", "", NULL, NULL, "The mic's gain. The mode panel sets it too." },
-    { 79, 2, ST_NUM, ST_F_TX, A, 1, 3, 31, 1, "Line in gain", "", "", NULL, NULL,
-      "The line in jack's gain. With USB audio or USB I/Q picked, their TX gain too." },
+    { 79, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 3, 31, 1, "Line in gain", "", "", NULL, NULL,
+      "The line in jack's gain. With USB audio or USB I/Q, the computer's audio level sets TX." },
     { 655, 2, ST_NUM, 0, A, 1, 0, 10, 1, "TX compressor", "", "off", NULL, NULL,
       "More each step; UHSDR's own is held at its gentlest. Not on data modes." },
     { 364, 2, ST_NUM, 0, A, 1, -20, 5, 1, "TX bass", " dB", "", NULL, NULL, "The transmit EQ's low shelf, at 300 Hz." },
@@ -217,6 +219,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Off by default: with translation off, or in CW, the line out carries a TX channel. On: muted on TX." },
     { 4, 3, ST_LIST, 0, A, 1, 0, 7, 1, "Tuning step", "", "", o_step, NULL,
       "The knob's step on the home screens. Pressing the knob changes it too." },
+    { ST_KEY_NONE + 59, 3, ST_NUM, 0, A, 1, 0, 100, 2, "RF gain", "", "", NULL, NULL,   /* ctl-rx: the RF and IF panel's RF gain (RXP_RFG) */
+      "The receiver's front end gain, as the RF and IF panel sets it. With preamp B it goes to 48." },
     { 375, 3, ST_LIST, 0, A, 1, 0, 5, 1, "AGC", "", "", o_agc, NULL, "How fast the receive gain follows the signal. Off holds it." },
     { 376, 3, ST_NUM, 0, A, 1, -20, 120, 1, "AGC threshold", " dB", "", NULL, NULL, "The AGC's knee: the level it starts to act at." },
     { 76, 3, ST_NUM, 0, A, 1, 0, 15, 1, "NB level", "", "", NULL, NULL, "How hard the noise blanker cuts pulses, with NB on." },
@@ -322,8 +326,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Weather fax index of cooperation: 576 for most charts, or 288, as the schedule lists." },
     { 525, 4, ST_TEXT, ST_F_TX, A, 1, 0, 16, 1, "FT8 station", "", "none", NULL, NULL,   /* settings-move-8: 525-532 */
       "Your callsign and 4-character grid, sent by FT8 and FT4. Knob picks, right moves on, left deletes." },
-    { 173, 4, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "CW offset", "", "", o_cwoff, NULL,
-      "TX: shows the TX frequency of a zero-beat signal. RX: the RX one at the sidetone. Shift: the LO shifts." },   /* menu-out-fix */
+    { 173, 4, ST_LIST, ST_F_TX, ST_M_NONE, 1, 0, 2, 1, "CW offset", "", "", o_cwoff, NULL,
+      "TX: shows the TX frequency of a zero-beat signal. RX: the RX one at the sidetone. Shift: the LO shifts." },   /* menu-out-fix; fix-130-2: hidden, its 3 choices act alike (development/hidden-settings.md) */
     { ST_KEY_NONE + 31, 4, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "CW beacon", "", "", o_offon, NULL,
       "On sends the station call as a QRSS or DFCW beacon, in the mode below, until turned off. It transmits." },   /* menu-out-fix */
     { 662, 4, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "Beacon mode", "", "", o_beacon, NULL,

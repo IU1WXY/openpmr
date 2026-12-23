@@ -202,6 +202,11 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
     const uint8_t h = remap(fr);
     if (h == CAT_CMD_NONE)
         return;
+    if (h == CAT_IDENTIFY) {                   /* ours: changes nothing     */
+        static const uint8_t id[CAT_IDENT_LEN] = { 'O', 'P', 'M', 'R', CAT_IDENT_VERSION };
+        reply(c, CAT_IDENTIFY, id, sizeof id);
+        return;
+    }
     if (h > CAT_CMD_MAX) {                     /* 0x68, 0x6A-0xFF: echo     */
         echo(c, fr);
         return;
@@ -285,7 +290,9 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
     case CAT_ATU:            if (dl) level(c, h, clampi(d[0], 0, 2));   break;
     case CAT_SPAN:           if (dl) level(c, h, clampi(d[0], 0, 5));   break;
     case CAT_REF_LEVEL:      if (dl) level(c, h, clampi(d[0], 1, 20));  break;
-    case CAT_SPEC_RATE:      if (dl) level(c, h, clampi(d[0], 1, 31));  break;   /* 31 off (cat-fill-2) */
+    case CAT_SPEC_RATE:      /* 31 off (cat-fill-2); any other d0 the stock's clamp to 1-30 (r6-speed) */
+        if (dl) level(c, h, d[0] == 31 ? 31 : clampi(d[0], 1, 30));
+        break;
     case CAT_POWER_LEVEL:    if (dl) level(c, h, clampi(d[0], 0, 100)); break;
     case CAT_RIT:            /* 0x29: d0 - 60, as 0x2A (bw-cat-trace)       */
         if (dl) level(c, h, clampi(d[0], 0, 120) - 60);
@@ -511,6 +518,11 @@ uint8_t cat_po_bar(uint8_t range, float w)
     return v >= 127.0f ? 127 : (uint8_t)v;   /* truncated, as the stock's vcvt.u32 */
 }
 
+uint8_t cat_po_bar_w(uint8_t range, float shown_w)
+{
+    return cat_po_bar(range, shown_w / (range == 1 ? 10.29f : 14.12f));   /* full at about 112 W or 18.7 W shown */
+}
+
 uint8_t cat_power_range_step(uint8_t range, uint8_t d0, uint8_t count)
 {
     if (!count || d0 != range)
@@ -541,9 +553,17 @@ void cat_rx(struct cat_ctx *c, enum cat_iface iface,
         return;
     c->active = iface;
     cat_frame_t fr;
-    for (size_t i = 0; i < n; i++)
-        if (cat_parser_feed(&c->parser[iface], bytes[i], &fr))
+    const bool timed = c->ops->now_ms != NULL;
+    const uint32_t now = timed ? c->ops->now_ms() : 0;
+    cat_parser_t *p = &c->parser[iface];
+    for (size_t i = 0; i < n; i++) {
+        bool got = timed ? cat_parser_feed_at(p, bytes[i], now, &fr)
+                         : cat_parser_feed(p, bytes[i], &fr);
+        while (got) {                          /* every frame the byte completed */
             handle(c, &fr);
+            got = cat_parser_next(p, &fr);
+        }
+    }
 }
 
 void cat_push_status(struct cat_ctx *c)
@@ -561,7 +581,7 @@ uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2])
     case CAT_FILTER:      out[0] = (struct cat_ctl_set){ CAT_CTL_FILTER, v };            return 1;
     case CAT_NR:          out[0] = (struct cat_ctl_set){ CAT_CTL_NR, v != 0 };           return 1;
     case CAT_NB:          out[0] = (struct cat_ctl_set){ CAT_CTL_NB, v != 0 };           return 1;
-    case CAT_SPEC_RATE:   out[0] = (struct cat_ctl_set){ CAT_CTL_SPEC_SPEED, 31 - v };   return 1;
+    case CAT_SPEC_RATE:   out[0] = (struct cat_ctl_set){ CAT_CTL_SPEC_SPEED, cat_spec_speed(v) }; return 1;
     case CAT_XIT:         out[0] = (struct cat_ctl_set){ CAT_CTL_XIT, v };               return 1;
     case CAT_ATU:         out[0] = (struct cat_ctl_set){ CAT_CTL_TUNE, v >= 2 };         return 1;
     case CAT_CTCSS:
@@ -570,6 +590,28 @@ uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2])
         return 2;
     default: return 0;
     }
+}
+
+int32_t cat_spec_speed(int32_t d)
+{
+    if (d == 31)
+        return 0;                                /* ours: off */
+    return 31 - (d < 1 ? 1 : d > 30 ? 30 : d);   /* the stock's 0x0805829c: 31 - clamp(d0, 1, 30) */
+}
+
+uint8_t cat_p_spec_speed(uint8_t speed)
+{
+    return speed <= 30 ? (uint8_t)(31 - speed) : 0;   /* the stock: 31 - stored; off (0) reads 31 */
+}
+
+uint8_t cat_ref_level(int32_t d)
+{
+    return (uint8_t)(d < 1 ? 1 : d > 20 ? 20 : d);
+}
+
+uint8_t cat_p_ref(uint8_t level)
+{
+    return level;   /* the stock stores 21 - d0 (0x08058266) and reports 21 - stored: d0 */
 }
 
 void cat_clock_clamp(const uint8_t d[6], uint8_t t[6])

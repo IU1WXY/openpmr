@@ -82,7 +82,8 @@ TEST_CODE, TEST_LOAD, LOCKUP_PC = 0x24070000, 0x00200000, 0xEFFFFFFE
 HB_ADDR, HB_WORDS = 0x20000000, 11
 DHCSR, DWT_PCSR = 0xE000EDF0, 0xE000101C   # read only, never halting: the core's state, a PC sample
 HB_CORE = (["mdw 0x%08x" % DHCSR] + ["mdw 0x%08x" % DWT_PCSR] * 3)
-EXCEPTIONS = {2: "NMI", 3: "HardFault", 4: "MemManage", 5: "BusFault", 6: "UsageFault"}
+EXCEPTIONS = {2: "NMI", 3: "HardFault", 4: "MemManage", 5: "BusFault", 6: "UsageFault",
+              15: "SysTick: the stall guard, a keyed main loop held up (issue #152)"}
 HB_MAGIC, HB_FAULT = 0x31373150, 0xFA17FA17
 STAGES = {1: "power hold", 2: "clocks", 3: "pins", 4: "SPI2",
           5: "panel started", 6: "looping",
@@ -253,7 +254,7 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
              "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll",
              "watch", "diag", "key-code", "flash-state", "symbol", "rom-check",
-             "verify-protected", "store-check", "settings-read")
+             "verify-protected", "store-check", "settings-read", "relay-start")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "restore-store", "restore-all", "flash-boot-test")
 STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
@@ -1050,6 +1051,13 @@ MODER_NAMES = ("input", "output", "alternate", "analog")
 def nm_symbol(elf, sym):
     """(address, size, nm's exit code) of sym in elf from the toolchain's nm; address None
     when the ELF has no such symbol."""
+    hits, rc = nm_symbols(elf, sym)
+    return (hits[0][0], hits[0][1], rc) if hits else (None, 0, rc)
+
+
+def nm_symbols(elf, sym, lto=False):
+    """Every (address, size) the toolchain's nm lists for sym (statics can share a name), and
+    nm's exit code; lto: also sym.lto_priv.N, the name the link-time optimizer gives a static."""
     nm = shutil.which("arm-none-eabi-nm")
     if not nm:
         raise Refused("arm-none-eabi-nm not found on PATH")
@@ -1060,11 +1068,9 @@ def nm_symbol(elf, sym):
                            timeout=60)
     except subprocess.TimeoutExpired:
         raise Refused("arm-none-eabi-nm took longer than 60 s")
-    for line in p.stdout.splitlines():
-        f = line.split()
-        if len(f) == 4 and f[3] == sym:
-            return int(f[0], 16), int(f[1], 16), p.returncode
-    return None, 0, p.returncode
+    hits = [(int(f[0], 16), int(f[1], 16)) for f in (line.split() for line in p.stdout.splitlines())
+            if len(f) == 4 and (f[3] == sym or lto and re.fullmatch(re.escape(sym) + r"\.lto_priv\.[0-9]+", f[3]))]
+    return hits, p.returncode
 
 
 def diag_symbol(elf, sym=DIAG_SYM, words=DIAG_WORDS, need=True):
@@ -1093,14 +1099,29 @@ WSPR_TIME_FIELDS = ("magic", "slots", "last_ms", "worst_ms", "wall_ms", "wall_wo
 
 
 def symbol_span(elf, sym, offset=0, words=None):
-    """(address, words) of sym in elf from byte offset on: word-aligned RAM inside the symbol,
-    SYM_MAX_WORDS unless words asks for more (link-keys), never past SYM_CAP_WORDS."""
+    """(address, words, None) of sym in elf from byte offset on: word-aligned RAM inside the
+    symbol, SYM_MAX_WORDS unless words asks for more (link-keys), never past SYM_CAP_WORDS.
+    A symbol under 4 bytes or not word-aligned: (address, words, (its address, its size)),
+    the aligned words that hold it."""
     elf_symbols(elf)                                        # refuses a file that is no ARM ELF
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", sym):
         raise Refused("%r is not a symbol name" % sym)
     addr, size, rc = nm_symbol(elf, sym)
     if addr is None:
         raise Refused("%s has no %s symbol (nm exit %s)" % (elf, sym, rc))
+    if addr % 4 or 0 < size < 4:          # a byte symbol: the aligned words holding it, read only
+        size = max(size, 1)
+        if offset or words is not None:
+            raise Refused("%s at 0x%08x is %d bytes, not a word symbol: no --offset or --words"
+                          % (sym, addr, size))
+        a, end = addr & ~3, (addr + size + 3) & ~3
+        n = (end - a) // 4
+        if n > SYM_MAX_WORDS:
+            raise Refused("%s at 0x%08x, %d bytes: %d words, past the %d a byte or unaligned symbol can read"
+                          % (sym, addr, size, n, SYM_MAX_WORDS))
+        if not any(lo <= a and end <= hi for lo, hi in RAM_SPANS):
+            raise Refused("%s at 0x%08x, %d bytes: not RAM" % (sym, addr, size))
+        return a, n, (addr, size)
     total = max(size // 4, 1)
     if offset < 0 or offset % 4 or offset // 4 >= total:
         raise Refused("--offset 0x%x: a multiple of 4 inside %s's %d words" % (offset, sym, total))
@@ -1115,17 +1136,26 @@ def symbol_span(elf, sym, offset=0, words=None):
     a = addr + offset
     if addr % 4 or not any(lo <= a and a + 4 * n <= hi for lo, hi in RAM_SPANS):
         raise Refused("%s at 0x%08x is not word-aligned RAM" % (sym, addr))
-    return a, n
+    return a, n, None
 
 
 def decode_symbol(reads, ctx, rec):
     """The symbol's two reads: pmr171_wspr_time field by field, any other as words."""
     a, n, sym, off = ctx["sym_a"], ctx["sym_n"], ctx["sym"], ctx.get("sym_off", 0)
     w0, w = words_at(reads, a, n, 0), words_at(reads, a, n, 1)
-    if w is None:
+    if w0 is None or w is None:
         raise RunError("the reads of %s missing in openocd output" % sym)
     rec.add("%s 0x%08x, %d words, first read: %s" % (sym, a, n, hexes(w0)))
     rec.add("%s 0x%08x, %d words, 1 s later: %s" % (sym, a, n, hexes(w)))
+    if ctx.get("sym_bytes"):
+        addr, size = ctx["sym_bytes"]
+        def pick(ws):
+            r = b"".join(x.to_bytes(4, "little") for x in ws)[addr - a:addr - a + size]
+            v = " (%d)" % int.from_bytes(r, "little") if size <= 4 else ""
+            return " ".join("%02x" % x for x in r) + v
+        return 0, ["symbol: %s at 0x%08x, %d byte%s (in %d word%s from 0x%08x)"
+                   % (sym, addr, size, "s" * (size > 1), n, "s" * (n > 1), a),
+                   "first read: %s" % pick(w0), "1 s later: %s" % pick(w)]
     head = "symbol: %s%s at 0x%08x, %d words" % (sym, "+0x%x" % off if off else "", a, n)
     if sym != SYM_DEFAULT or off:
         return 0, [head] + ["+%03x: %s" % (off + 4 * i, hexes(w[i:i + 8])) for i in range(0, n, 8)]
@@ -1203,6 +1233,73 @@ def decode_keylog(reads, ctx, rec):
         ["last key timing: held %d ms, %d ms after the event before (a long about 1520 ms after its"
          " short: the line read held again at once; much later: a second press)"
          % (w[4] & 0xFFFF, w[4] >> 16)] if len(w) > 4 else [])
+
+
+# relay-start: the normal image (firmware-pmr171, built with PMR171_TUNER_RELAYS) in receive: did the tuner relay
+# start-up run to its end, and has the relay planner given up? Two symbols read twice 1 s apart, no halt, no write.
+# pmr171_expanders is expander_t (firmware/expander/expander.h, 32 bytes since fix-26-7): byte 20 started (bit n:
+# expander n took its start-up), byte 28 relays_set. expander_relays_set (expander.c) wants relays_set and rows 5
+# and 6 (EXP_ROW_STROBE, EXP_ROW_LATCH) started. rly is the tuner glue's static tun_rly_t (firmware/tuner/tuner.h,
+# 40 bytes): word 2 known, byte 32 tries, byte 33 failed (TUN_RLY_OK 0, _FALLBACK 1, _DEAD 2).
+RSTART_EXP_WORDS, RSTART_RLY_SYM, RSTART_RLY_WORDS = 8, "rly", 10
+RSTART_ROWS = 1 << 5 | 1 << 6
+RSTART_FAILED = {0: "TUN_RLY_OK", 1: "TUN_RLY_FALLBACK, fell back to bypass", 2: "TUN_RLY_DEAD, stopped for good"}
+
+
+def rstart_symbol(elf, sym, words, lto):
+    """sym's address: listed once by nm (lto: or as sym.lto_priv.N), at least words words, word-aligned RAM."""
+    hits, rc = nm_symbols(elf, sym, lto)
+    if not hits:
+        raise Refused("%s has no %s symbol (nm exit %s): not the normal image (firmware-pmr171) with the "
+                      "tuner relays" % (elf, sym, rc))
+    if len(hits) != 1:
+        raise Refused("%s lists %s %d times, not once: can't tell which to read" % (elf, sym, len(hits)))
+    a, n = hits[0]
+    if n < 4 * words:
+        raise Refused("%s is %d bytes in %s, not %d: an image before fix-26-7" % (sym, n, elf, 4 * words))
+    if a % 4 or not any(lo <= a and a + 4 * words <= hi for lo, hi in RAM_SPANS):
+        raise Refused("%s at 0x%08x is not word-aligned RAM" % (sym, a))
+    return a
+
+
+def rstart_state(e, r):
+    """(started, relays_set, known, tries, failed) from one read of each symbol."""
+    return e[5] & 0xFF, e[7] & 0xFF, r[2], r[8] & 0xFF, r[8] >> 8 & 0xFF
+
+
+def rstart_bad(st):
+    started, rset, _, _, failed = st
+    bad = []
+    if not rset or started & RSTART_ROWS != RSTART_ROWS:
+        bad.append("the relay start-up did not run to its end (relays_set %d, rows 5 and 6 %s): no relay "
+                   "position is known" % (rset, "started" if started & RSTART_ROWS == RSTART_ROWS else "not both started"))
+    if failed:
+        bad.append("rly.failed is %d (%s): the planner gave up on a relay write"
+                   % (failed, RSTART_FAILED.get(failed, "not a TUN_RLY_ value")))
+    return bad
+
+
+def decode_relay_start(reads, ctx, rec):
+    """Both reads must show the start-up ran to its end (expander_relays_set's test) and rly.failed clear."""
+    got = []
+    for nth in (0, 1):
+        e = words_at(reads, ctx["exps"], RSTART_EXP_WORDS, nth)
+        r = words_at(reads, ctx["rly"], RSTART_RLY_WORDS, nth)
+        if e is None or r is None:
+            raise RunError("the reads of %s or %s missing in openocd output" % (EXPS_SYM, RSTART_RLY_SYM))
+        rec.add("%s 0x%08x, read %d: %s" % (EXPS_SYM, ctx["exps"], nth + 1, hexes(e)))
+        rec.add("%s 0x%08x, read %d: %s" % (RSTART_RLY_SYM, ctx["rly"], nth + 1, hexes(r)))
+        got.append(rstart_state(e, r))
+    started, rset, known, tries, failed = got[1]
+    out = ["relay-start: expanders started 0x%02x, relays_set %d" % (started, rset),
+           "relays: known 0x%08x, rly.tries %d, rly.failed %d (%s)"
+           % (known, tries, failed, RSTART_FAILED.get(failed, "not a TUN_RLY_ value"))]
+    if got[0] != got[1]:
+        out.append("1 s earlier: started 0x%02x, relays_set %d, known 0x%08x, rly.tries %d, rly.failed %d" % got[0])
+    bad = rstart_bad(got[0]) + [b for b in rstart_bad(got[1]) if b not in rstart_bad(got[0])]
+    if bad:
+        return 3, out + bad
+    return 0, out + ["the relay start-up ran to its end and rly.failed is clear: as expected"]
 
 
 def rsr_names(v):
@@ -1883,7 +1980,7 @@ def prepare(args, tmp, dry_run):
         raise Refused("only %s take --reset" % ", ".join(RESET_ROWS))
     if args.write and row in RESET_ROWS:
         raise Refused("%s writes no flash: it takes --reset, not --write" % row)
-    if row in ("flash-boot-test", "diag", "key-code", "symbol", "ft8-mode"):
+    if row in ("flash-boot-test", "diag", "key-code", "symbol", "ft8-mode", "relay-start"):
         if not args.elf:
             raise Refused("%s needs an ELF file" % row)
     elif args.elf and row != "core-state":
@@ -1989,7 +2086,8 @@ def prepare(args, tmp, dry_run):
     if row == "symbol":
         ctx["sym"] = args.sym or SYM_DEFAULT
         ctx["sym_off"] = args.offset or 0
-        ctx["sym_a"], ctx["sym_n"] = symbol_span(args.elf, ctx["sym"], ctx["sym_off"], args.words)
+        ctx["sym_a"], ctx["sym_n"], ctx["sym_bytes"] = symbol_span(args.elf, ctx["sym"],
+                                                                ctx["sym_off"], args.words)
         rd = "mdw 0x%08x %d" % (ctx["sym_a"], ctx["sym_n"])
         return ["init", rd, "sleep 1000", rd, "shutdown"], ctx
     if row == "diag":
@@ -2046,6 +2144,11 @@ def prepare(args, tmp, dry_run):
                                                       (ctx["knob"], KNOB_WORDS), (ctx["txl"], ctx["txl_n"]))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
+    if row == "relay-start":
+        ctx["exps"] = rstart_symbol(args.elf, EXPS_SYM, RSTART_EXP_WORDS, False)
+        ctx["rly"] = rstart_symbol(args.elf, RSTART_RLY_SYM, RSTART_RLY_WORDS, True)
+        rd = ["mdw 0x%08x %d" % (ctx["exps"], RSTART_EXP_WORDS), "mdw 0x%08x %d" % (ctx["rly"], RSTART_RLY_WORDS)]
+        return ["init"] + rd + ["sleep 1000"] + rd + ["shutdown"], ctx
     if row == "key-code":
         ctx["keylog"] = a = diag_symbol(args.elf, KEYLOG_SYM, KEYLOG_WORDS)
         ctx["keylog_n"] = KEYLOG_WORDS
@@ -3870,9 +3973,9 @@ def on_stop(signum, frame):
 
 def main(argv=None):
     av = sys.argv[1:] if argv is None else argv
-    if av[:1] == ["tx-row"]:        # one call per TX radio row (docs/device-runs.md, TX rows): tools/swd/txrows.py
+    if av[:1] in (["tx-row"], ["tune-compare"]):        # one call per TX radio row (docs/device-runs.md, TX rows): tools/swd/txrows.py; tune-compare: tunecompare.py
         spec = importlib.util.spec_from_file_location("pmr171_txrows", os.path.join(os.path.dirname(
-            os.path.abspath(__file__)), "txrows.py"))
+            os.path.abspath(__file__)), "txrows.py" if av[0] == "tx-row" else "tunecompare.py"))
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
         return m.main(av[1:])
@@ -3924,7 +4027,9 @@ def main(argv=None):
                          "(default %d)" % WATCH_STUCK_S)
     ap.add_argument("--value", type=int, help="ft8-mode: the value to write (0-%d), with --write" % FT8_MODE_MAX)
     ap.add_argument("--sym", help="symbol: the variable to read by name (default %s, decoded "
-                    "field by field); address and size from the ELF" % SYM_DEFAULT)
+                    "field by field); address and size from the ELF. A word-aligned symbol reads as its words in hex; "
+                    "a byte or unaligned one (at most %d words) as the aligned words holding it, then its "
+                    "bytes and, up to 4 bytes, its value" % (SYM_DEFAULT, SYM_MAX_WORDS))
     ap.add_argument("--offset", type=lambda v: int(v, 0), help="symbol: the byte offset into it to start "
                     "at (a multiple of 4, e.g. 0x190)")
     ap.add_argument("--words", type=int, help="symbol: words to read (default up to %d; at most %d, "
@@ -4064,6 +4169,8 @@ def main(argv=None):
                     code, s = decode_rom_check(parse_reads(out), rec)
                 elif args.row == "key":
                     code, s = decode_key(parse_reads(out), ctx["word"])
+                elif args.row == "relay-start":
+                    code, s = decode_relay_start(parse_reads(out), ctx, rec)
                 elif args.row == "symbol":
                     code, s = decode_symbol(parse_reads(out), ctx, rec)
                 elif args.row == "ft8-mode":
