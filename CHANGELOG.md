@@ -23,6 +23,10 @@
 
 - The sideband you pick for a digital mode is kept over a power-off: RTTY, PSK, plain DIGI, FreeDV, FT8, FT4, JS8, WSPR, Olivia, NavTex, DSC, Feld Hell, SSTV and WeFax come back on the side you last used, USB until you pick one. Plain DIGI and FreeDV now keep a side of their own, apart from RTTY's and PSK's: in either, LSB or USB from the MODE key's list moves it to that side and stays in the mode, and the side it is already on leaves for plain SSB, as in RTTY and PSK. DIGI set by CAT with no side named, and a band change that keeps DIGI, start on DIGI's own side. Built and tested on a computer, not yet tried on the radio.
 
+### The app
+
+- JS8 messages show every word. The radio holds part of JS8Call's word list and shows "?" for the rest; the app now reads the same frames with the whole list, which loads when the JS8 page first opens. A message whose frames the app didn't get, and the radio's inbox, still show the radio's text. Tested on a computer, not yet with a radio.
+
 ## 1.0-beta1-test.11 - 2026-12-15
 
 The eleventh build for testers, not a release. TX Lock is on in this build when your radio has no TX Lock setting saved yet. The news since test.10 is about the power meter more than the power: on 15 Dec 2026, on an earlier build of the same day, FM on 40 m at power step 25 put 23 to 25 W into my antenna by the tuner's meter, while the radio's own meter read about 1 W. The radio's meter reads far below the real output, and this build adds a setting to scale it. "Tried on the radio" names the check that ran it; everything else is built and tested on a computer only. Changes since test.10:

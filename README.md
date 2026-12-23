@@ -167,6 +167,8 @@ Send it as a GitHub issue on this repository, post it in the OpenPMR group on Fa
 
 Thank you to Aram (aramder) for the public [PMR-171 teardown](https://aramd.net/PMR-171-Teardown/). Aram named the main chips and signal paths on the board, which filled several gaps in our hardware notes. Aram also shared transmit findings from their own radio on 15 Dec 2026: the debug link kept alive through a key-up, the HF power transistors, the expander roles and the stock's CW offsets (`docs/reports/fw-re-intake.md`).
 
+JS8 is built on [JS8Call](https://github.com/js8call/js8call) (© 2018 Jordan Sherer, GPLv3 or later): the radio uses its message formats and part of its word list, and the app carries the whole list.
+
 ## Licence and sources
 
 GPLv3 or later ([LICENSE](LICENSE)), as the app and the UHSDR fork, [picocryptfan/pmr171-uhsdr](https://github.com/picocryptfan/pmr171-uhsdr) (GPLv3), which holds the radio's firmware code. This repository holds the app, the protocol, the tools and the docs. The stock firmware and SWD dumps of the radio are never in either repository, since they belong to Guohetec and hold a unit's own calibration.
