@@ -2588,7 +2588,8 @@ void RadioManagement_HandlePttOnOff()
                 if (stop || line_up || idle || ((closing || psk == PSK_MOD_OFF) && cat == false))
                 {
                     over_end = true;
-                    over_by = 0;
+                    over_by = ts.ptt_req ? (uint8_t)(1u << tx_by) : 0; // asked since the text's end mark began the closing tone
+                    ts.ptt_req = false;
                     over_ptt = Board_PttDahLinePressed();
                     line_tx = false;
                     kbd_tx = false;
@@ -2612,7 +2613,7 @@ void RadioManagement_HandlePttOnOff()
                 if (closing == false)
                 {
                     ts.tx_stop_req = true;
-                    if (psk == PSK_MOD_OFF && Pmr171PttStop_Drops() == false && CwGen_TypedNext((over_by & (1u << TXSW_BY_OTHER)) != 0))
+                    if (psk == PSK_MOD_OFF && Pmr171PttStop_Drops() == false && CwGen_TypedNext((over_by & ((1u << TXSW_BY_OTHER) | (1u << TXSW_BY_PADDLE))) != 0))
                     {
                         // the closing tone is over and more was keyed in it: the next over starts here, with no gap for the keyer
                         Psk_Modulator_SetState(PSK_MOD_PREAMBLE);
