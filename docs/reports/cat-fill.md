@@ -1,6 +1,6 @@
 # cat-fill: the CAT replies and controls that were empty or did nothing
 
-Brief `docs/briefs/cat-fill.md`, 10 Dec 2026 UTC. Stock: V3.7.6 from the SWD backup (`tools/stock-ana.sh`). Main `c8744189`, `c14092a9`; fork `b66b9f02`, `6bbcc6a7`, `81a889eb`.
+Brief `docs/briefs/cat-fill.md`, 10 Dec 2026 UTC. Stock: V3.7.2 from the SWD backup (`tools/stock-ana.sh`) (corrected 23 Dec 2026: the backup is V3.7.2). Main `c8744189`, `c14092a9`; fork `b66b9f02`, `6bbcc6a7`, `81a889eb`.
 
 ## Done
 - **0x0B, 0x2D** (main `c8744189`, `c14092a9`; fork `b66b9f02`, `6bbcc6a7`, `81a889eb`): `cat_status_live` fills what the stock's builder `0x08052fb8` reads: d12 1 NR / 2 NB / 0 (`0x0805308a`), d14 XIT steps + 60 (ts+6), d15 the filter path's low byte (ts+0x10e), d16 5 - the 0x22 code (the stock's 0x22 stores 5 - d0 at +0xbfd, the builder sends +0xbfd), d17 `pwmt.voltage` / 10 (UHSDR's PowerMeter at the same offset, 0.1 V), d18-20 the RTC (HAL_RTC_GetTime, binary), d22 the upper meter's value (RX the S-meter count before drawing, `0x0804c27e`; TX the power bar, `0x0804f1ba`) with bit 7 in TX, d23 the lower meter's last TX value (`0x0804f226`, written in TX only, so it stays in RX) with `tx_meter_mode` in bits 6-7. 0x2D replies d22, d23 as before. TX power bar: ours sends UHSDR's `fwd_pwr x 3` (cap 127); the stock's own TX formula (`0x0804f1a8`) is not compared. 0x2E now also carries CMP (level + 1), spectrum speed (31 - speed) and the TX, RX tones (bytes 17, 18).

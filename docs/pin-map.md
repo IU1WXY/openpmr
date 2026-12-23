@@ -1,6 +1,6 @@
 # PMR-171 GPIO pin map
 
-What the stock firmware (V3.7.6, the app in the SWD backup, linked at `0x08020000`) sets up on each GPIO pin, read statically from the image on 27 Nov 2026. No device was used. The setup columns are facts from the code; the use column is our reading, and the confidence column says how far to trust it.
+What the stock firmware (V3.7.2, the app in the SWD backup, linked at `0x08020000`) sets up on each GPIO pin, read statically from the image on 27 Nov 2026. No device was used. The setup columns are facts from the code; the use column is our reading, and the confidence column says how far to trust it.
 
 Reproduce (the image stays local):
 
