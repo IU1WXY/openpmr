@@ -282,7 +282,7 @@ int __wrap_js8_build(enum js8_sub s, const char *mycall, const char *mygrid, con
 static void js8_on_air(void)
 {
     CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL THIS IS A TEST OF JS8 FROM THE RADIO") == 0 && until_keyed(16000), "a JS8 message keyed");
-    pass(1000);
+    pass(2000);                                   /* past the slot's late start (1.5 s): what replaces it waits for the next one */
     CHECK(RUN.run == JS8R_SENDING, "and on the air");
     builds = keyed_builds = 0;
 }
