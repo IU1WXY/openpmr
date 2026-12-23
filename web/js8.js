@@ -107,7 +107,8 @@
     return b.startsWith('000') ? [{ head: true }] : [];
   }
   // The frames of each JS8_LIST joined by offset and slot exactly as the radio joins them (js8_join_add), so that
-  // take(JS8_MSG) finds the parts of that message by its submode, first slot and offset; null when they aren't here.
+  // take(JS8_MSG) finds the parts of that message by its submode, first slot and offset; null when they aren't here, or
+  // when two messages share all three: nothing says which is which, so the radio's text stands for both.
   class Joiner {
     constructor() { this.clear(); }
     clear() { this.open = []; this.done = []; this.sub = -1; this.slot = -1; this.age = 0; }
@@ -133,8 +134,9 @@
       }
     }
     take(m) {
-      const i = this.done.findIndex(o => o.sub === m.sub && o.slot === m.slot && o.hz === m.hz);
-      return i < 0 ? null : this.done.splice(i, 1)[0].parts;
+      const its = o => o.sub === m.sub && o.slot === m.slot && o.hz === m.hz, got = this.done.filter(its);
+      this.done = this.done.filter(o => !its(o));
+      return got.length === 1 ? got[0].parts : null;
     }
   }
   function letters(b, huff) {
@@ -149,6 +151,7 @@
     const head = (m.flags & O.Js8Flag.CQ ? CQS[m.flags >> 4 & 7] : 'HEARTBEAT') + (m.grid ? ' ' + m.grid : '');
     let text = '', at = new Set([0]);
     for (const x of parts) {
+      if (x === '...' && !(m.flags & O.Js8Flag.LOST)) return null;   // the radio lost no frame: the app did, past the cut
       const sep = x.sep ? ' ' : '', t = x === '...' ? x : x.head ? head : x.huff !== undefined ? letters(x.huff, words.huff) : words.word(x.i) + sep;
       const forms = [t.replace(/[\x80-\xff]/g, '\ufffd')].concat(x.i === undefined ? [] : ['?' + sep]), next = new Set();
       for (const p of at) for (const f of forms) {

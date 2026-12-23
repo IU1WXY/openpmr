@@ -59,11 +59,27 @@ test('two messages at once are kept apart by their audio offset, and over midnig
   assert.equal(j.take(b), null, 'taken once');
 });
 
+test('two one-frame messages in the same slot at the same offset can\'t be told apart: the radio\'s text stands', () => {
+  const j = new J.Joiner(), ONE = 'zqDkuTmUPLcV', OTHER = 'zqDkuTmRrFK9';
+  const say = text => { const m = msg(10, text), parts = j.take(m); return parts && J.whole(parts, m, words); };
+  assert.equal(read([[OTHER, FIRST | LAST]], 'GOOD EVENING FROM ?'), 'GOOD EVENING FROM MONCTON', 'each reads whole alone');
+  j.add(list(10, [line(ONE, FIRST | LAST), line(OTHER, FIRST | LAST)]));
+  assert.equal(say('GOOD EVENING FROM ?'), null);
+  assert.equal(say('GOOD EVENING FROM ?'), null, 'nor the second, once the first is taken');
+  j.add(list(11, [line(ONE, FIRST | LAST)]));
+  const m = msg(11, 'GOOD EVENING FROM ?');
+  assert.equal(J.whole(j.take(m), m, words), LONG, 'the next one reads whole');
+});
+
 test('a text the radio cut at its 159 characters reads past them', () => {
   const n = 9, frames = Array.from({ length: n }, (_, i) => ['zqDkuTmUPLcV', i === 0 ? FIRST : i === n - 1 ? LAST : 0]);
   const cut = 'GOOD EVENING FROM ?'.repeat(n).slice(0, O.JS8_TEXT_MAX);
   assert.equal(read(frames, cut), LONG.repeat(n));
   assert.equal(read(frames, cut.slice(0, 150)), null, 'shorter than the cut: not the same message');
+  // a frame list the app lost past the cut: the radio had that frame, so its text stands; one the radio lost too stays marked
+  const far = Array.from({ length: 12 }, (_, i) => (i === 10 ? null : ['zqDkuTmUPLcV', i === 0 ? FIRST : i === 11 ? LAST : 0]));
+  assert.equal(read(far, cut), null, 'lost by the app only');
+  assert.equal(read(far, cut, { flags: O.Js8Flag.LOST }), LONG.repeat(10) + '...' + LONG, 'lost by the radio too');
 });
 
 test('the radio\'s text wins when the app can\'t read the frames', () => {
