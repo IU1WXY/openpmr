@@ -11,6 +11,7 @@
 #include "pmr171_menu_glue.h"
 #include "pmr171_oproto_glue.h"
 #include "pmr171_chan_glue.h"
+#include "pmr171_chanui_glue.h"   /* Pmr171ChanUi_RemoteWill */
 #include "pmr171_uiapps_glue.h"
 #include "menuwalk.h"
 #include "oproto.h"
@@ -255,6 +256,8 @@ static int row_change(const struct mw_entry *e, bool step, int32_t arg, int tx_b
     const unsigned r = (unsigned)e->row;
     int32_t v = step ? Pmr171UiApps_RowGet(r) : arg;
     int x = step ? mw_row_steps(r, tx_busy != 0, (int)arg, &v) : mw_row_value(r, tx_busy != 0, &v);
+    if (x == 0 && (r == ST_R_FM_TONE_TX || r == ST_R_FM_TONE_RX))   /* fix-374-2: a running scan ends first */
+        Pmr171ChanUi_RemoteWill(r == ST_R_FM_TONE_TX ? PMR171_RK_GEN : PMR171_RK_DET, (uint8_t)v);
     if (x == 0)
         x = Pmr171UiApps_RowSetLink(r, v);
     if (x == 0)

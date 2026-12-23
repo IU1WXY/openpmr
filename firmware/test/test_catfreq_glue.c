@@ -32,6 +32,9 @@ static uint32_t asked_hz, oth_at_apply;
 static int set_applies, applied_at_tune, chan_tx, taken = 1;
 static int Pmr171ChanUi_RemoteSet(uint32_t hz) { stops++; asked_hz = hz; if (stop_hz) { df.tune_new = stop_hz; ts.dmod_mode = 7; } if (chan_tx) other.dial_value = 147120000u; return chan_tx; }
 static void Pmr171ChanUi_RemoteApply(void) { set_applies++; applied_at_tune = tune_calls; oth_at_apply = other.dial_value; }
+static int b_split, split_set;   /* fix-374-2: split told to RemoteB; split on */
+static int Pmr171ChanUi_SplitSet(void) { return split_set; }
+static void Pmr171ChanUi_RemoteB(uint32_t hz, uint8_t s) { b_split = s; oth_after_tune = tune_calls > 0; other.dial_value = hz; }
 static void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz) { moved_from = from_hz; moved_to = to_hz; }
 struct cat_rsel { uint8_t mode; };
 static void Pmr171Cat_ModeNow(uint8_t mode, struct cat_rsel *s) { s->mode = now_mode = mode; }
@@ -100,8 +103,13 @@ int main(void)
     glue_set_band(3);
     CHECK(set_applies == 2);
     chan_tx = 1; other.dial_value = 14200000u; stop_hz = 14100000u;
+    b_told = 14200000u;
     glue_set_freq(14076000u, 14200000u);                    /* B as read before the scan ended on a channel: not written */
-    CHECK(other.dial_value == 147120000u);
+    CHECK(other.dial_value == 147120000u && b_held == 14200000u);
+    split_set = 1;
+    glue_set_freq(14076000u, 14200000u);                    /* fix-374-2: with split on it is the TX frequency */
+    CHECK(other.dial_value == 14200000u && b_split == 1 && b_held == 0);
+    split_set = 0;
     glue_set_freq(14076000u, 14080000u);                    /* another: written */
     CHECK(other.dial_value == 14080000u);
     stops = applies = 0;

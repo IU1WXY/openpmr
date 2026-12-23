@@ -100,6 +100,18 @@ int Pmr171TxProtect_RestorePending(void) { return step.stepped; }
 
 int Pmr171TxProtect_LevelHeld(void) { return level_cap; }
 
+/* fix-374-2: the unkeyed tick's own restore, now: before a set by the computer in the 10 ms after an unkey, so the set
+ * comes on top of it. In the main loop, as the tick; keyed, or with a tune's key-up under way, nothing */
+void Pmr171TxProtect_RestoreNow(void)
+{
+    if (!step.stepped || ts.txrx_mode == TRX_MODE_TX || ts.tune || Pmr171TxCarrier_TuneKeyingUp())
+        return;
+    const uint32_t freq = RadioManagement_GetTXDialFrequency();
+    const uint8_t lvl = txpr_step_w(&step, false, false, ts.power_level, ts.power_level, level_cap, Pmr171EepromCal_PwrWOn(freq) != 0);
+    if (lvl != TXPR_LEVEL_KEEP)
+        (void)RadioManagement_SetPowerLevel(RadioManagement_GetBand(freq), lvl);
+}
+
 /* band-drive-3: a keyed call held before a tick took the step (a key-up while the PA is hot): the user's level, by the
  * tick's own rule (before tune when tune set its own; the tune's key-up runs before ts.tune is set), given back at
  * the unkey as the step-down's is */

@@ -42,7 +42,8 @@ static int Pmr171Cat_ModeTaken(const struct cat_rsel *s) { (void)s; return mode_
 static bool Pmr171Cat_ModeApply(const struct cat_rsel *s, int how) { (void)s; (void)how; return false; }
 static void UiDriver_UpdateDisplayAfterParamChange(void) {}
 static void set_filter(uint32_t hz) { (void)hz; }
-static const lvls_t *RadioManagement_PowerLevels(void) { return &mchf_power_levelsInfo; }
+static int in_steps_now;
+static const lvls_t *RadioManagement_PowerLevels(void) { return in_steps_now ? NULL : &mchf_power_levelsInfo; }
 static int set_step = -1;                               /* steps-usb: the step the link passed the setter */
 static int RadioManagement_SetPowerStep(uint8_t st) { set_step = st; return 0; }
 static int set_applies, power_after;                    /* fix-374: the move applied before the message's power */
@@ -61,12 +62,49 @@ static int applied_at_tune;
 static int Pmr171ChanUi_RemoteSet(uint32_t hz) { stops++; asked_hz = hz; if (stop_hz) df.tune_new = stop_hz; return 0; }
 static void Pmr171ChanUi_RemoteApply(void) { set_applies++; applied_at_tune = tune_calls; }
 
+/* fix-374-2: a power ends a scan first, as RemoteWill's level; the TX frequency through RemoteB, split as before the end */
+#define PMR171_RK_POWER 0x04u
+#define PMR171_POWER_STEPS 30
+static int wills, will_v = -1, b_split = -1, split_set;
+static uint8_t RadioManagement_PowerStepTop(void) { return 25; }
+static void Pmr171ChanUi_RemoteWill(uint8_t what, uint8_t v) { if (what == PMR171_RK_POWER) { wills++; will_v = v; } }
+static int Pmr171ChanUi_SplitSet(void) { return split_set; }
+static void Pmr171ChanUi_RemoteB(uint32_t hz, uint8_t s) { b_split = s; other_vfo()->dial_value = hz; }
+
 #include SETSTATE
+
+static void power_and_tx(void)
+{
+    struct oproto_msg m;
+    memset(&m, 0, sizeof m);
+    m.u.state_set.mask = OPROTO_SET_STEP;
+    m.u.state_set.v.power_step = 12;
+    wills = 0;
+    CHECK(set_state(&m, 60) && wills == 0);                 /* not in steps: the setter refuses it, no scan ends */
+    in_steps_now = 1;
+    CHECK(set_state(&m, 61) && wills == 1 && will_v == 18);
+    m.u.state_set.v.power_step = 28;                        /* held to the top, as the setter holds it */
+    CHECK(set_state(&m, 62) && wills == 2 && will_v == 5);
+    in_steps_now = 0;
+    m.u.state_set.mask = OPROTO_SET_POWER;
+    CHECK(set_state(&m, 63) && wills == 3);
+    m.u.state_set.mask = OPROTO_SET_TX;
+    m.u.state_set.v.tx_hz = 14080000u;
+    split = 1; split_set = 0;                               /* a channel's split, told by STATE */
+    CHECK(set_state(&m, 64) && b_split == 1 && other.dial_value == 14080000u);
+    split = 0; split_set = 0; b_split = -1;                 /* without split TX is RX */
+    CHECK(set_state(&m, 65) && b_split == -1);
+    split_set = 1;                                          /* split on, lost with the scan's end: put back */
+    CHECK(set_state(&m, 66) && b_split == 1);
+    split_set = 0;
+}
 
 int main(void)
 {
     static const BandInfo b80 = { 0 };
     ts.band = &b80;
+    power_and_tx();
+    tune_calls = moved_calls = stops = set_applies = power_after = 0; other.dial_value = 0; set_step = -1;
     struct oproto_msg m;
     memset(&m, 0, sizeof m);
     m.u.state_set.mask = OPROTO_SET_RX;

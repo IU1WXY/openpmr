@@ -420,6 +420,8 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
         send_error(OPE_BUSY, m->type, seq);  /* never while keyed: TX would move past the key-up's check */
         return false;
     }
+    /* fix-374-2: before a scan's end: split on, a channel's own only for a TX frequency alone (STATE told it) */
+    const bool sp = Pmr171ChanUi_SplitSet() || (!(mask & OPROTO_SET_RX) && is_splitmode());
     struct cat_rsel sm;
     Pmr171Cat_ModeNow(ts.dmod_mode, &sm);
     if ((mask & OPROTO_SET_RX) && v->rx_hz > freq_delta())   /* scan-remote-stop: before the set; a refused one ends no scan */
@@ -431,8 +433,8 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
         Pmr171UiKeys_TuneBand(v->rx_hz - freq_delta());   /* dial-fix: as a typed frequency, the band with it */
         Pmr171ChanUi_RemoteApply();   /* before this message's TX frequency, mode and power, and the next one's */
     }
-    if ((mask & OPROTO_SET_TX) && is_splitmode())
-        other_vfo()->dial_value = v->tx_hz;             /* without split TX is RX */
+    if ((mask & OPROTO_SET_TX) && (sp || is_splitmode()))
+        Pmr171ChanUi_RemoteB(v->tx_hz, sp);             /* without split TX is RX */
     if (mask & OPROTO_SET_MODE) {
         struct cat_rsel s;   /* cat-modes: CAT 0x0A's rule: AM, NFM with the I/Q shift, USB/LSB not held to the auto side */
         Pmr171Cat_ModeNow(ts.dmod_mode, &s);
@@ -442,6 +444,10 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
     if ((mask & OPROTO_SET_FILTER) && ts.txrx_mode != TRX_MODE_TX)
         set_filter(v->filter_hz);           /* STATE answers with the path's own width */
     const int in_steps = RadioManagement_PowerLevels() != &mchf_power_levelsInfo;   /* tx-review-5 finding 5: by the table */
+    if ((mask & OPROTO_SET_STEP) && in_steps) {   /* fix-374-2: a running scan ends first; the step held as the setter holds it */
+        const uint8_t top = RadioManagement_PowerStepTop(), st = v->power_step < 1u ? 1u : v->power_step > top ? top : v->power_step;
+        Pmr171ChanUi_RemoteWill(PMR171_RK_POWER, (uint8_t)(PMR171_POWER_STEPS - st));
+    }
     if (mask & OPROTO_SET_STEP)   /* pa-panel: the setter the PA panel shares; it holds the step to the model's 1-PMR171_POWER_STEPS */
         (void)RadioManagement_SetPowerStep(v->power_step);   /* steps-usb: 26-30 as the radio's keys set them (radio-rx-3 R4 read 25) */
     if ((mask & OPROTO_SET_POWER) && !in_steps) {   /* power-steps: watts ignored in steps, by the table */
@@ -452,6 +458,7 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
             if (d < 0) d = -d;
             if (d < best_d) { best_d = d; best = i; }
         }
+        Pmr171ChanUi_RemoteWill(PMR171_RK_POWER, (uint8_t)best);
         RadioManagement_SetPowerLevel(ts.band, (power_level_t)best);
     }
     return true;

@@ -1238,11 +1238,17 @@ static void CatDriver_HandleCommands()
             bc = 1;
             break;
         case FT817_SPLIT_ON:
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            Pmr171ChanUi_RemoteWill(PMR171_RK_SPLIT, 1); // fix-374-2: a running scan ends first
+#endif
             UiDriver_SetSplitMode(true);
             resp[0] = 0;
             bc = 1;
             break;
         case FT817_SPLIT_OFF:
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            Pmr171ChanUi_RemoteWill(PMR171_RK_SPLIT, 0); // fix-374-2: a running scan ends first
+#endif
             UiDriver_SetSplitMode(false);
             resp[0] = 0;
             bc = 1;

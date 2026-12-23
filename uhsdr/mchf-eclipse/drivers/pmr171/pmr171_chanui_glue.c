@@ -56,6 +56,9 @@ enum want_how { W_FULL, W_RESTORE, W_HERE, W_NO_MODE = 0xFF };
 static volatile struct { uint32_t hz, seq; uint16_t ch; uint8_t how, mode, set; } want;
 /* recall-follow-3 (review-277b): what a keyed move on a channel changed, put back if ChangeFrequency refuses it */
 static struct { uint32_t hz; uint16_t ch, cur; uint8_t how, mode, set, cat, swap, left, state, list, renaming, confirm; } keyed_was;
+/* fix-374-2: `have` (PMR171_RK_*): what the computer set on the channel in use, or in a scan: it goes with the computer's
+ * next move off that channel. scan: a set ended a scan on that channel. b: a TX frequency for the band the move ends on */
+static struct { uint32_t b; uint8_t have, scan; } rem;
 static volatile uint32_t keyed_seq;    /* recall-follow-3: want.seq after that move's HERE request */
 
 #define QN 8u
@@ -322,6 +325,7 @@ static void act(enum chanui_act a)
     case CUI_A_SCAN_BAND:   /* recall-keyed-8: no channel applied: the VFO's own, before the scan moves the frequency */
     {   /* review-260f 1: kept only for a scan that started; else the next recall takes the VFO's own again */
         const bool none = cui.on == CHANUI_ON_NONE;
+        rem.have = rem.scan = 0;
         if (none) vfo_snap();
         own_kept = scan_begin(a == CUI_A_SCAN_MEM) && none;
         break;
@@ -708,6 +712,7 @@ static void apply_named(void)
     }
     chanui_set_on(&cui, ch);                        /* chan-txoff: its TX row counts from here */
     own_kept = 0;
+    rem.have = rem.scan = 0;                        /* rem_apply puts them back after a set by the computer */
     in_recall = 0;
     UiDriver_UpdateDisplayAfterParamChange();
     if (list_up && !chanui_in_list(&cui)) list_hide();   /* channel mode left (review-251b R11) */
@@ -727,20 +732,33 @@ static void cat_mode_act(bool to_vfo)
     const enum chanui_act a = chanui_cat_mode(&cui, w);
     if (a == CUI_A_ENTER && from == CUI_VFO) list_vfo();   /* as BAND held does before the list */
     act(a);
-    if (to_vfo && a == CUI_A_NONE && want.how == W_FULL) act(CUI_A_LEAVE);   /* a channel scan from the VFO: its own back */
+    /* a channel scan from the VFO, or the channel such a scan ended on: the VFO's own back */
+    if (a == CUI_A_NONE && w == 0 && (to_vfo ? want.how == W_FULL : cui.on != CHANUI_ON_NONE)) act(CUI_A_LEAVE);
+    if (w == 0) rem.have = rem.scan = 0;            /* the VFO's own, nothing set on the channel */
     if (a != CUI_A_NONE) cui_dirty = 1;
 }
 
-/* scan-remote-stop: called before a frequency, band or mode set by the computer (CAT, the FT-817 set, the link), in the
- * main loop; to_hz: the dial it asks for, or PMR171_REMOTE_MODE, _BAND. A running scan ends, applied here and now, so
- * the set, and any after it in the same pass, comes on top. A mode, or the frequency the scan is on, is no move: the
- * scan ends as at a PTT, on its channel in full (TX row, split, tones, power). Any other frequency or a band: the VFO's
- * own comes back first, so no channel's value goes out with it or into a band memory. Keyed: nothing, the PTT ends it.
- * 1: the other VFO's dial is, or was before the set, a channel's TX frequency */
-int Pmr171ChanUi_RemoteSet(uint32_t to_hz)
+/* fix-374-2: apply_named for a set by the computer: what the computer set on the channel (rem.have) holds over the apply,
+ * as it is now. A TX frequency goes to the band the move ends on: RemoteApply writes it */
+static void rem_apply(void)
 {
-    if (!cui_ready || ts.txrx_mode == TRX_MODE_TX) return 0;
-    const bool chan_tx = cui.on != CHANUI_ON_NONE && is_splitmode();
+    const uint8_t have = rem.have, scan = rem.scan, power = ts.power_level;
+    const bool split = is_splitmode();
+    const uint32_t gen = ts.fm_subaudible_tone_gen_select, det = ts.fm_subaudible_tone_det_select;
+    const uint32_t b = vfo[vfo_own.ov].band[vfo_own.band].dial_value;
+    apply_named();
+    if ((have & PMR171_RK_SPLIT) && split != is_splitmode()) UiDriver_SetSplitMode(split);
+    if (have & (PMR171_RK_GEN | PMR171_RK_DET))
+        set_tones(have & PMR171_RK_GEN ? gen : ts.fm_subaudible_tone_gen_select, have & PMR171_RK_DET ? det : ts.fm_subaudible_tone_det_select);
+    if (have & PMR171_RK_POWER) RadioManagement_SetPowerLevel(ts.band, (power_level_t)power);
+    rem.b = b;
+    rem.have = cui.on == CHANUI_ON_NONE ? have & PMR171_RK_B : have;
+    rem.scan = scan && cui.on != CHANUI_ON_NONE;
+}
+
+/* a running scan ends, applied here and now; no scan: a CAT 0x42 0 of the same pass first */
+static void remote_end(uint32_t to_hz)
+{
     if (cui.scanning) {
         const uint16_t at = cui.scan_on;                /* the channel the dial is on, a priority look's too */
         const bool same = to_hz == df.tune_new;
@@ -755,11 +773,35 @@ int Pmr171ChanUi_RemoteSet(uint32_t to_hz)
             (void)chanui_freq_moved(&cui, 0, 1);        /* any move: to VFO mode */
             want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE);
         }
-        apply_named();
+        rem_apply();
+        rem.scan = cui.on != CHANUI_ON_NONE;
     } else if (cat_mode_req == 0 && cui.on != CHANUI_ON_NONE) {
         cat_mode_act(false);
         Pmr171ChanUi_RemoteApply();
     }
+}
+
+/* scan-remote-stop: called before a frequency, band or mode set by the computer (CAT, the FT-817 set, the link), in the
+ * main loop; to_hz: the dial it asks for, or PMR171_REMOTE_MODE, _BAND. A running scan ends, applied here and now, so
+ * the set, and any after it in the same pass, comes on top. A mode, or the frequency the scan is on, is no move: the
+ * scan ends as at a PTT, on its channel in full (TX row, split, tones, power). Any other frequency or a band: the VFO's
+ * own comes back first, so no channel's value goes out with it or into a band memory. Keyed: nothing, the PTT ends it.
+ * 1: the other VFO's dial is, or was before the set, a channel's TX frequency */
+int Pmr171ChanUi_RemoteSet(uint32_t to_hz)
+{
+    if (!cui_ready || ts.txrx_mode == TRX_MODE_TX) return 0;
+    Pmr171TxProtect_RestoreNow();                       /* fix-374-2: just after an unkey: its power back first */
+    if (cui.on == CHANUI_ON_NONE && !cui.scanning) rem.have = 0;
+    const bool chan_tx = cui.on != CHANUI_ON_NONE && is_splitmode();
+    /* fix-374-2: a power, split, tone or TX frequency ended the scan here: the frequency after it is set on the VFO's own,
+     * as one that ends the scan itself. After a mode, the channel's mode is the one asked: as without a scan */
+    if (rem.scan && !(rem.have & PMR171_RK_MODE) && cat_mode_req == 0xFFu && to_hz != PMR171_REMOTE_MODE && to_hz != df.tune_new) {
+        (void)chanui_freq_moved(&cui, 0, 1);
+        want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE);
+        rem_apply();
+    }
+    remote_end(to_hz);
+    if (to_hz == PMR171_REMOTE_MODE && cui.on != CHANUI_ON_NONE) rem.have |= PMR171_RK_MODE;
     return chan_tx || (cui.on != CHANUI_ON_NONE && is_splitmode());
 }
 
@@ -768,8 +810,43 @@ int Pmr171ChanUi_RemoteSet(uint32_t to_hz)
  * RESTORE (ab_on_channel). unkey-order: while the protection's level restore waits, the Tick applies it after that */
 void Pmr171ChanUi_RemoteApply(void)
 {
-    if (!cui_ready || !want.set || cui.scanning || ts.txrx_mode == TRX_MODE_TX || Pmr171TxProtect_RestorePending()) return;
-    apply_named();
+    if (!cui_ready || cui.scanning || ts.txrx_mode == TRX_MODE_TX) return;
+    if (want.set && !Pmr171TxProtect_RestorePending()) rem_apply();
+    if (want.set || cui.on != CHANUI_ON_NONE) return;
+    if (rem.have & PMR171_RK_B) other_vfo()->dial_value = rem.b;   /* in the band the move ended on */
+    rem.have = 0;
+}
+
+/* fix-374-2: before a power, split or tone set by the computer (PMR171_RK_*, the value asked): just after an unkey, the
+ * protection gives its power back first; a running scan ends as at a mode, so the set comes on top. A power or tone the
+ * same as now ends no scan (a program writing back what it read); a split always does: CAT tells no program the split */
+void Pmr171ChanUi_RemoteWill(uint8_t what, uint8_t v)
+{
+    if (ts.txrx_mode != TRX_MODE_TX) Pmr171TxProtect_RestoreNow();
+    if (!cui_ready) return;
+    const bool back = (what == PMR171_RK_POWER && v == ts.power_level) || (what == PMR171_RK_GEN && v == ts.fm_subaudible_tone_gen_select)
+                      || (what == PMR171_RK_DET && v == ts.fm_subaudible_tone_det_select);
+    if (ts.txrx_mode != TRX_MODE_TX && !(cui.scanning && back)) remote_end(PMR171_REMOTE_MODE);
+    if (cui.scanning || cui.on != CHANUI_ON_NONE) rem.have |= what;
+}
+
+/* fix-374-2: 1: split is on, and not only because the channel has a TX frequency of its own */
+int Pmr171ChanUi_SplitSet(void)
+{
+    return is_splitmode() && (!cui_ready || cui.on == CHANUI_ON_NONE || (rem.have & PMR171_RK_SPLIT));
+}
+
+/* fix-374-2: the other VFO's frequency set by the computer; split: it is the TX frequency, so split stays on when the
+ * scan ends on a channel without one. A set in a scan ends it, unless it writes back what is there */
+void Pmr171ChanUi_RemoteB(uint32_t hz, uint8_t split)
+{
+    if (cui_ready && cui.scanning && ts.txrx_mode != TRX_MODE_TX) {
+        if (hz == other_vfo()->dial_value) return;
+        remote_end(PMR171_REMOTE_MODE);
+    }
+    if (split && !is_splitmode()) UiDriver_SetSplitMode(true);
+    other_vfo()->dial_value = hz;
+    if (cui_ready && cui.on != CHANUI_ON_NONE) rem.have |= split ? PMR171_RK_B | PMR171_RK_SPLIT : PMR171_RK_B;
 }
 
 /* recall-keyed-8 (design row 14): before the power-off and restart saves, a channel applied gives way to the VFO's

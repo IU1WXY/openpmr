@@ -422,6 +422,9 @@ void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, uint8_t taken, uint8_t back) { (vo
 void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz) { (void)from_hz; (void)to_hz; }
 int Pmr171ChanUi_RemoteSet(uint32_t to_hz) { (void)to_hz; return 0; }
 void Pmr171ChanUi_RemoteApply(void) {}
+void Pmr171ChanUi_RemoteWill(uint8_t what, uint8_t v) { (void)what; (void)v; }
+void Pmr171ChanUi_RemoteB(uint32_t hz, uint8_t split) { (void)hz; (void)split; }
+int Pmr171ChanUi_SplitSet(void) { return 0; }
 /* pmr171_menu_glue.c: the mode panels' UHSDR rows (modes-set) */
 int32_t Pmr171Menu_ModeGet(unsigned ctl) { (void)ctl; return 0; }
 void Pmr171Menu_ModeSet(unsigned ctl, int32_t v) { (void)ctl; (void)v; }

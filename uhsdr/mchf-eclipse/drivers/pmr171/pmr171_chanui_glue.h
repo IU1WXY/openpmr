@@ -51,6 +51,16 @@ void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz);   /* chan-txoff: 
 #define PMR171_REMOTE_BAND 0xFFFFFFFFu   /* a band: always a move */
 int  Pmr171ChanUi_RemoteSet(uint32_t to_hz);
 void Pmr171ChanUi_RemoteApply(void);
+/* fix-374-2: RemoteWill before a power (level), split or tone set by the computer; RemoteB sets the other VFO's frequency */
+#define PMR171_RK_SPLIT 0x01u
+#define PMR171_RK_B     0x02u
+#define PMR171_RK_POWER 0x04u
+#define PMR171_RK_GEN   0x08u            /* the TX tone */
+#define PMR171_RK_DET   0x10u            /* the RX tone */
+#define PMR171_RK_MODE  0x20u
+void Pmr171ChanUi_RemoteWill(uint8_t what, uint8_t v);
+void Pmr171ChanUi_RemoteB(uint32_t hz, uint8_t split);
+int  Pmr171ChanUi_SplitSet(void);
 /* The main loop, every 10 ms: the queued keys, the scan step and its retune, the screen. */
 void Pmr171ChanUi_Tick(void);
 #endif
