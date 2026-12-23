@@ -128,7 +128,7 @@ class Port:
 
     def __init__(self, path):
         try:
-            testguard.port(path)
+            path = testguard.port(path)
         except testguard.Refused as e:
             raise Refused(str(e))
         self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)

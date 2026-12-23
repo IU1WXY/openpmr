@@ -132,8 +132,8 @@ def outside(tmp, argv, env):
     d = tmp / ("outside-%d" % time.monotonic_ns())
     d.mkdir()
     env = {k: v for k, v in env.items() if k not in MARKS and not k.startswith("OPENPMR_TEST_")}
-    subprocess.run([sys.executable, "-I", "-c", ORPHAN, str(d), *argv], env=env, stdin=subprocess.DEVNULL,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+    subprocess.run(["/usr/bin/env", "-u", "OPENPMR_TEST", sys.executable, "-I", "-c", ORPHAN, str(d), *argv], env=env,   # conftest.py marks every child
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
     end = time.monotonic() + 60
     while not (d / "rc").exists():
         assert time.monotonic() < end, "no end in 60 s: " + (d / "err").read_text() if (d / "err").exists() else "none"
@@ -186,7 +186,8 @@ def guard(monkeypatch, tmp_path, above=()):
         monkeypatch.delenv(m, raising=False)
     t.sys = types.SimpleNamespace(modules={})
     proc, pid = tmp_path / "proc-above", os.getppid()
-    proc.mkdir()
+    (proc / str(os.getpid())).mkdir(parents=True)
+    (proc / str(os.getpid()) / "status").write_text("PPid:\t%d\n" % pid)
     for i, (argv, env) in enumerate(above):
         d = proc / str(pid)
         d.mkdir()
@@ -226,6 +227,48 @@ def test_a_process_above_that_is_pytest(monkeypatch, tmp_path, argv, env, want):
     assert t.in_test() is want
 
 
+CHILD = [sys.executable, "-I", "-c", "import os; print(os.environ.get('OPENPMR_TEST'), os.environ.get('OPENPMR_REAL'))"]
+
+
+def test_every_child_of_a_test_is_marked(monkeypatch):
+    """conftest.py's mark: whatever environment a test gives a child, as nothing else tells it off Linux."""
+    for env in (None, {}, {"OPENPMR_TEST": ""}, {"PATH": "/usr/bin"}):
+        assert subprocess.run(CHILD, env=env, capture_output=True, text=True).stdout.split() == ["1", "None"], env
+        assert subprocess.check_output(CHILD, env=env, text=True).split() == ["1", "None"], env
+
+
+@pytest.mark.parametrize("folder", ["tools/swd", "tools/usbctl", "development/hw-dump", "pmr171/tests"])
+def test_every_folder_that_starts_the_tools_marks_its_children(tmp_path, folder):
+    """Its conftest.py alone, with OPENPMR_REAL=1 left in the shell."""
+    code = ("import runpy, subprocess, sys; runpy.run_path(%r); "
+            "print(subprocess.check_output(%r, env={}, text=True), subprocess.check_output(%r, text=True))"
+            % (str(HERE.parent.parent / folder / "conftest.py"), CHILD, CHILD))
+    p = outside(tmp_path, [sys.executable, "-I", "-c", code], dict(os.environ, OPENPMR_REAL="1"))
+    assert p.stdout.split() == ["1", "None"] * 2, p.stdout + p.stderr
+
+
+def test_without_proc_nothing_real_until_it_is_asked_for(monkeypatch, tmp_path):
+    """macOS and Windows: no /proc, so a process with no mark can't be told from a test's."""
+    t = guard(monkeypatch, tmp_path)
+    t.PROC = str(tmp_path / "no proc here")
+    for v in (None, "", "0", "yes"):
+        monkeypatch.delenv(t.REAL, raising=False)
+        if v is not None:
+            monkeypatch.setenv(t.REAL, v)
+        assert t.in_test(), v
+        for ask in (lambda: t.exe("openocd"), lambda: t.port(str(tmp_path / "COM3")), lambda: t.rigctl(str(tmp_path / "COM3"))):
+            with pytest.raises(t.Refused, match="can't tell on this system .*OPENPMR_REAL=1"):
+                ask()
+    monkeypatch.setenv(t.REAL, "1")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert not t.in_test() and t.exe("openocd") is None and t.port("COM3") == "COM3"
+    for m in MARKS:                                  # a mark wins
+        monkeypatch.setenv(m, "1")
+        with pytest.raises(t.Refused, match="^in a test, and "):
+            t.exe("openocd")
+        monkeypatch.delenv(m)
+
+
 def test_adb_on_path_is_never_run(rig, monkeypatch):
     """txrows.adb's own lookup, with an adb on PATH."""
     adb = rig.trip / "adb"
@@ -250,12 +293,13 @@ def test_a_standin_that_names_openocd_itself_is_refused(monkeypatch, tmp_path, l
         run.probe_exe("openocd")
 
 
-def test_a_link_to_a_pty_is_a_pty(tmp_path):
+def test_a_link_to_a_pty_gives_the_pty(tmp_path):
+    """Not the link: it could point at a real port by the time it is opened."""
     t = load("testguard_port", str(HERE.parent / "testguard.py"))
     m, s = os.openpty()
     try:
         (tmp_path / "radio").symlink_to(os.ttyname(s))
-        assert t.port(str(tmp_path / "radio")) == str(tmp_path / "radio")
+        assert t.port(str(tmp_path / "radio")) == os.ttyname(s)
     finally:
         os.close(m)
         os.close(s)

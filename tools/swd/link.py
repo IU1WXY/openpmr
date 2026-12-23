@@ -197,7 +197,7 @@ def run(argv):
     if not port or len(argv) < 2:
         sys.exit(__doc__)
     try:
-        testguard.port(port)
+        port = testguard.port(port)
     except testguard.Refused as e:
         sys.exit("refused: %s" % e)
     fd = os.open(port, os.O_RDWR | os.O_NOCTTY)

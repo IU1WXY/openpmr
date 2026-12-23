@@ -205,8 +205,11 @@ def openocd_exe():
             exe = testguard.exe("openocd")
         except testguard.Refused as e:
             raise Refused(str(e))
-    elif "pytest" in sys.modules or "PYTEST_CURRENT_TEST" in os.environ:
+    elif "pytest" in sys.modules or any(os.environ.get(m) for m in ("PYTEST_CURRENT_TEST", "PYTEST_VERSION", "OPENPMR_TEST")):
         raise Refused("in a test, and tools/testguard.py is not there: the real openocd is never run")
+    elif os.environ.get("OPENPMR_REAL") != "1":
+        raise Refused("tools/testguard.py is not there to tell a test from a real run: run it from the whole "
+                      "repository, or set OPENPMR_REAL=1 on this command for the real radio")
     else:
         exe = shutil.which("openocd")
     if not exe:

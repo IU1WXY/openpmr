@@ -14,6 +14,7 @@ import re
 import shutil
 import stat
 import struct
+import subprocess
 import sys
 
 import pytest
@@ -172,6 +173,34 @@ def test_the_script_on_its_own_runs_nothing_in_a_test(rig, tmp_path):
     spec.loader.exec_module(m)
     with pytest.raises(m.Refused, match="in a test"):
         m.openocd_exe()
+
+
+ALONE = """import importlib.util, sys
+s = importlib.util.spec_from_file_location("alone", sys.argv[1])
+m = importlib.util.module_from_spec(s)
+s.loader.exec_module(m)
+try:
+    print(m.openocd_exe())
+except m.Refused as e:
+    print("refused: %s" % e)
+"""
+
+
+@pytest.mark.parametrize("env,want", [
+    ({}, "refused: tools/testguard.py is not there "), ({"OPENPMR_REAL": "0"}, "refused: tools/testguard.py is not there "),
+    ({"OPENPMR_REAL": "1"}, "/openocd\n"), ({"OPENPMR_REAL": "1", "OPENPMR_TEST": "1"}, "refused: in a test, "),
+    ({"OPENPMR_REAL": "1", "PYTEST_VERSION": "9"}, "refused: in a test, ")])
+def test_the_script_on_its_own_wants_the_word_for_a_real_run(tmp_path, env, want):
+    """A process with no mark of a test: `env -i` takes off the one conftest.py puts on every child."""
+    alone = tmp_path / "a" / "b" / "hw_dump.py"
+    alone.parent.mkdir(parents=True)
+    shutil.copy(hd.__file__, alone)
+    trip = tmp_path / "openocd"                      # only looked up, never run
+    trip.write_text("#!/bin/sh\nexit 9\n")
+    trip.chmod(0o755)
+    p = subprocess.run(["/usr/bin/env", "-i", "PATH=%s" % tmp_path, *("%s=%s" % kv for kv in env.items()),
+                        sys.executable, "-I", "-c", ALONE, str(alone)], capture_output=True, text=True, timeout=60)
+    assert want in p.stdout, p.stdout + p.stderr
 
 
 def known_build(rig):

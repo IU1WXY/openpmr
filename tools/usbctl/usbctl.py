@@ -453,6 +453,7 @@ class Rig:
         if self.run is not REAL_RUN:
             return testguard.fake("rigctl")
         try:
+            self.path = testguard.port(self.path)
             return testguard.rigctl(self.path)
         except testguard.Refused as e:
             raise Refused(str(e))
@@ -3766,7 +3767,7 @@ def main(argv=None, **inject) -> int:
             return 3
     if inject.get("opener") is None:
         try:
-            testguard.port(a.port)
+            a.port = testguard.port(a.port)
         except testguard.Refused as e:
             print(f"{a.row} refused: {e}", file=inject.get("out", sys.stdout))
             return 3

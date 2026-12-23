@@ -39,18 +39,18 @@ def _testguard():
     return m
 
 
-def _check_test(cls, package: str, port: str | None = None) -> None:
+def _check_test(cls, package: str, port: str | None = None) -> str | None:
     """In a test a link is opened only through a test's own fake (a class with nothing of `package` in it)
-    or on a pty: on 23 Dec 2026 a test reached a real radio."""
+    or on a pty: on 23 Dec 2026 a test reached a real radio. Gives back the port to open."""
     if isinstance(cls, type) and all(c.__module__.split(".")[0] != package for c in cls.__mro__):
-        return
+        return port
     g = _testguard()
-    if not (g.in_test() if g else "pytest" in sys.modules or "PYTEST_CURRENT_TEST" in os.environ):
-        return
+    if not (g.in_test() if g else "pytest" in sys.modules or os.environ.get("PYTEST_CURRENT_TEST")
+            or os.environ.get("OPENPMR_TEST")):
+        return port
     if g and port is not None:
         try:
-            g.port(port)
-            return
+            return g.port(port)
         except g.Refused as e:
             raise Refused(str(e)) from None
     raise Refused("in a test, and this would open a real %s link" % package)
@@ -85,7 +85,7 @@ def _open_lines_set(port: str, baud: int, *, dtr: bool):
     more after the open: on Windows an RTS change reached a stock radio only with the next
     DTR request (#161, watched over SWD)."""
     import serial  # pyserial; imported lazily so BLE-only users don't need it
-    _check_test(serial.Serial, "serial", port)
+    port = _check_test(serial.Serial, "serial", port)
     s = serial.Serial(None, baud, timeout=0, write_timeout=2)
     s.port = port
     s.rts = False
