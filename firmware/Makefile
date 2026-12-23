@@ -1355,3 +1355,29 @@ build/test_banddrive: test/test_banddrive.c $(RM_SRC) $(UID_SRC) | build
 		| sed -E 's|(ts\.tx_power_factor[[:space:]]*[-+*/]?=[^=][^;]*);|(\1, pf_wrote());|g' > build/bdrv_rm.c   # band-drive-2: each write seen
 	awk '/^void (UiDriver_HandlePowerLevelChange|UiDriver_DisplayBandForFreq|UiAction_ChangePowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(UID_SRC) > build/bdrv_uid.c
 	$(CC) $(CFLAGS) -DPMR171_BOARD -DRM_FN='"$(abspath build/bdrv_rm.c)"' -DUID_FN='"$(abspath build/bdrv_uid.c)"' test/test_banddrive.c -o $@
+
+# arm-sin: the DSP library's fast sine and cosine, from the H7 image's own sources, against the computer's; and FreeDV 1600
+# and 700D sent and received with them (the fork's own FreeDV sources, its list in files.mak; its FFT in place of the library's)
+UMCHF   = ../uhsdr/mchf-eclipse
+H7DSP   = $(UMCHF)/basesw/ovi40-h7/Drivers/CMSIS
+H7SIN   = $(addprefix $(H7DSP)/DSP/Source/,FastMathFunctions/arm_sin_f32.c FastMathFunctions/arm_cos_f32.c CommonTables/arm_common_tables.c)
+H7SIN_O = $(patsubst %.c,build/h7sin/%.o,$(notdir $(H7SIN)))
+FDV_SRC = $(sort $(shell grep -ho 'drivers/freedv/[A-Za-z0-9_]*\.c' $(UMCHF)/files.mak))
+FDV_O   = $(patsubst drivers/freedv/%.c,build/fdv/%.o,$(FDV_SRC))
+FDV_DEF = -DFREEDV_MODE_EN_DEFAULT=0 -DFREEDV_MODE_1600_EN=1 -DFREEDV_MODE_700D_EN=1 -DCODEC2_MODE_EN_DEFAULT=0 -DCODEC2_MODE_1300_EN=1 -DCODEC2_MODE_700C_EN=1
+test: run-armsin run-fdv
+.PHONY: run-armsin run-fdv
+run-armsin: build/test_armsin
+	timeout 60 ./build/test_armsin
+run-fdv: build/test_fdv
+	timeout 120 ./build/test_fdv
+$(H7SIN_O): build/h7sin/%.o: $(H7SIN) | build
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -w -Wno-implicit-function-declaration -DARM_MATH_CM7 -D__FPU_PRESENT=1U -I$(H7DSP)/DSP/Include -I$(H7DSP)/Include -c $(filter %/$*.c,$(H7SIN)) -o $@
+build/test_armsin: test/test_armsin.c $(H7SIN_O)
+	$(CC) $(CFLAGS) -D_GNU_SOURCE $^ -o $@ -lm
+$(FDV_O): build/fdv/%.o: $(UMCHF)/drivers/freedv/%.c test/fdv_h7sin.inc | build
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -w -D_GNU_SOURCE $(FDV_DEF) -include test/fdv_h7sin.inc -I$(UMCHF)/drivers/freedv -c $< -o $@
+build/test_fdv: test/test_fdv.c $(FDV_O) $(H7SIN_O)
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -I$(UMCHF)/drivers/freedv $^ -o $@ -lm
