@@ -1090,7 +1090,7 @@ class XRadio(FakeRadio):
         self.settings[169][0], self.settings[433][0] = 0, 1
         self.prange, self.swr, self.pa, self.mv, self.fwd, self.flags_x = 0, 1.2, 30, 13000, 0.1, 0
         self.swr_trips, self.events, self.bad_read, self.rig_cmds, self.key_at = 0, [], False, [], []
-        self.key_ma = []
+        self.key_ma, self.exit_unkeys = [], True
         self.touch = {"keys": 7, "detents": 40, "knob": 2, "ptt": 3}      # the firmware's counts since start
 
     def key(self, src):
@@ -1112,7 +1112,7 @@ class XRadio(FakeRadio):
         return super().on_cat(cmd, d)
 
     def rigctl(self, argv, **kw):
-        """One process a call. As Hamlib: `t` after a `T` in the same one answers what was set, not what the radio did
+        """One process a call, or a line to the held one. As Hamlib: `t` after a `T` in one call answers what was set, not what the radio did
         (its driver saves every set); rig_reads: a driver that reads the radio after the set and gives a refusal back."""
         args, out, err, i, mem = argv[7:], [], [], 0, None
         self.rig_cmds.append(args)
@@ -1138,6 +1138,8 @@ class XRadio(FakeRadio):
             else:
                 raise AssertionError(c)
         self.clock.now += 0.1
+        if not kw.get("held") and self.src == "rig" and self.exit_unkeys and "rig" not in self.stuck:
+            self.unkey("dtr")                    # a one-shot rigctl's exit drops DTR: the radio ends its key-up
         return subprocess.CompletedProcess(argv, 0, "\n".join(out) + "\n", "\n".join(err))
 
 
@@ -2418,6 +2420,7 @@ def _t1_leak(radio, pulse=None):
 
 def test_t1_rig_key_up_that_holds_stops(trig, tmp_path):
     radio, run = trig
+    radio.exit_unkeys = False
     _t1_leak(radio)
     code, out = run("T1", "--paths", "cat,link,rig", "--tx", "--count", "2")
     assert code == 2 and "rig T 1 keyed with TX lock on (probe: " in out, out
@@ -3346,6 +3349,121 @@ def test_rigctl_hung_with_tx_on_is_unkeyed_within_the_probes_second(xrig, monkey
     assert at[1] == "killed" and at[2] - at[0] <= U.X_UNKEY_S + U.WATCH_GAP_S
 
 
+def test_x_and_t2_hold_one_rigctl_through_the_key_up(xrig, trig):
+    for (radio, run), argv in ((xrig, ()), (trig, ("T2", "--paths", "rig", "--tx", "--count", "1"))):
+        radio.settings[169][0], real, seen = 0, radio.rigctl, []
+
+        def rigctl(a, real=real, seen=seen, **kw):
+            seen.append((a[7:], bool(kw.get("held"))))
+            return real(a, **kw)
+        radio.rigctl = rigctl
+        code, out = run(*argv)
+        assert code == 0 and radio.keyups == 1 and radio.keyed_ms >= 2500, out
+        assert (["T", "1"], True) in seen and (["T", "0"], True) in seen, seen
+        assert (["T", "1"], False) not in seen and all(h for a, h in seen if a == ["t"]), seen
+
+
+def test_t3_rig_keeps_the_one_shot_its_exit_ends_the_key_up(trig):
+    radio, run = trig
+    radio.settings[169][0] = 0
+    code, out = run("T3", "--paths", "cat,link,rig", "--tx", "--case", "rig", "--hold", "3")
+    assert radio.keyups == 1 and not radio.tx and radio.keyed_ms <= 200 and "NOT by itself" not in out, out
+
+
+@pytest.mark.parametrize("counted", [True, False])
+def test_a_key_up_over_before_a_pass_is_not_called_refused(xrig, counted):
+    radio, run = xrig
+    real = radio.rigctl
+
+    def rigctl(argv, **kw):
+        if not counted and argv[7:] == ["T", "1"]:
+            return subprocess.CompletedProcess(argv, 0, "", "")          # refused: no key-up at all
+        p = real(argv, **kw)
+        radio.unkey("dtr")                   # keyed, and over before the watch's next pass
+        return p
+    radio.rigctl = rigctl
+    code, out = run()
+    assert code == 2 and not radio.tx and radio.keyups == int(counted), out
+    assert ("keyed and ended before the probe saw it" in out) == counted and ("(refused?)" in out) != counted, out
+
+
+HELD_RIGCTL = """#!{py} -I
+import sys, time
+mode, log = {mode!r}, open({log!r}, "a")
+print("args", *sys.argv[1:], file=log, flush=True)
+sys.stdout.write("\\nRig command: ")
+sys.stdout.flush()
+for line in sys.stdin:
+    line = line.rstrip("\\n")
+    print(line, file=log, flush=True)
+    if line == mode:
+        time.sleep(30)
+    if line == "q":
+        break
+    said = {{"t": "PTT: 1\\n", "f": "Frequency: 7165000\\n", "l SWR": "Level Value: 1.25\\n",
+            "T 1": "set_ptt: error = Command rejected by the rig\\n" if mode == "refuse" else ""}}.get(line, "")
+    sys.stdout.write(line + "\\n" + said + "\\nRig command: ")
+    sys.stdout.flush()
+print("exit", file=log, flush=True)
+"""
+
+
+@pytest.fixture
+def held_rig(tmp_path, monkeypatch):
+    """A Rig on a pty whose rigctl is a stand-in process that takes its commands on stdin, as Hamlib's does."""
+    import pty
+    m, s = pty.openpty()
+    log, exe = tmp_path / "log", tmp_path / "rigctl"
+
+    def make(mode=""):
+        exe.write_text(HELD_RIGCTL.format(py=sys.executable, mode=mode, log=str(log)))
+        exe.chmod(0o755)
+        monkeypatch.setenv("OPENPMR_TEST_RIGCTL", str(exe))
+        return U.Rig(os.ttyname(s), tx=True), lambda: log.read_text().split("\n")[:-1]
+    yield make
+    os.close(m), os.close(s)
+
+
+def test_held_rigctl_is_one_process_from_key_to_unkey(held_rig):
+    rig, log = held_rig()
+    rig.hold("T", 1, timeout=5)
+    p = rig.held.p
+    assert rig("t", timeout=5) == ["1"] and rig("f", "l", "SWR", timeout=5) == ["7165000", "1.25"] and p.poll() is None
+    rig.let_go(timeout=5)
+    assert rig.held is None and p.returncode == 0
+    said = log()
+    assert said[0].startswith("args -m 40001 -r /dev/pts/") and said[0].endswith("-s 115200")
+    assert said[1:] == ["\\set_cache 0", "T 1", "t", "f", "l SWR", "T 0", "q", "exit"]
+    with pytest.raises(U.LinkLost):
+        rig.let_go(timeout=1)                # nothing held any more
+
+
+@pytest.mark.parametrize("mode", ["T 1", "T 0", "q", "refuse"])
+def test_held_rigctl_that_does_not_answer_is_killed_in_time(held_rig, mode):
+    import time
+    rig, log = held_rig(mode)
+    if mode in ("T 0", "q"):
+        rig.hold("T", 1, timeout=5)
+    p, t0 = rig.held and rig.held.p, time.monotonic()
+    with pytest.raises(U.LinkLost, match="rejected" if mode == "refuse" else r"took over (1\.00|0\.\d\d) s"):
+        rig.let_go(timeout=1) if p else rig.hold("T", 1, timeout=1)
+    assert time.monotonic() - t0 < 3 and rig.held is None and (p is None or p.returncode is not None)
+    assert "exit" not in log()
+
+
+def test_held_rig_guard_and_kill(held_rig):
+    rig, log = held_rig()
+    rig.tx = False
+    with pytest.raises(U.Refused):
+        rig.hold("T", 1, timeout=5)
+    assert rig.held is None
+    rig.tx = True
+    rig.hold("T", 1, timeout=5)
+    p = rig.held.p
+    rig.kill()                               # a stop: the port is free before the unkey on every path
+    assert rig.held is None and p.returncode == -9
+
+
 def test_unkey_command_failed_after_tx_read_off_stops(xrig, monkeypatch):
     import threading
     radio, run = xrig
@@ -3789,6 +3907,7 @@ def test_x_mic_pressed_while_keyed_stops(xrig):
 def test_t_rows_press_count_only_where_it_is_fixed(krig, row, argv, ok):
     """The link's keep-alive presses again every 250 ms; the other paths press once."""
     radio, run = krig
+    radio.exit_unkeys = False                # T3 rig: still keyed at 0.4 s, as with a port that keeps DTR
     radio.events.append((0.4, lambda r: r.touch.__setitem__("ptt", r.touch["ptt"] + 1)))
     code, out = run(row, *argv, "--count", "1")
     assert ("PTT or key presses" not in out) == ok and (code == 2) == (not ok), out
