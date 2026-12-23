@@ -986,10 +986,11 @@ build/test_txp_glue: test/test_txp_glue.c $(wildcard test/txpglue_stub/*.h) $(TX
 	cp $(TXPG_SRC) build/txpg_src.c
 	$(CC) $(CFLAGS) -Itest/txpglue_stub -I$(dir $(TXPG_SRC)) -DGLUE_SRC='"$(abspath build/txpg_src.c)"' test/test_txp_glue.c $(TXP) $(EXP) $(RFP) $(BRD) -o $@
 
-build/test_vox_glue: test/test_vox_glue.c $(wildcard test/voxglue_stub/*.h) $(VOXG_SRC) $(USBA_SRC) $(VOX) $(BPL) | build
+build/test_vox_glue: test/test_vox_glue.c $(wildcard test/voxglue_stub/*.h) $(VOXG_SRC) $(USBA_SRC) $(VOX) $(BPL) $(OPG_SRC) $(OPR) | build
 	cp $(VOXG_SRC) build/voxg_src.c
 	cp $(USBA_SRC) build/voxg_usb.c
-	$(CC) $(CFLAGS) -Itest/voxglue_stub -I$(dir $(VOXG_SRC)) -DGLUE_SRC='"$(abspath build/voxg_src.c)"' -DUSB_SRC='"$(abspath build/voxg_usb.c)"' test/test_vox_glue.c $(VOX) $(BPL) -o $@
+	awk '/^static void vox_stop\(/{p=1} p{print} p&&/^}/{p=0} /^static void on_msg\(/{q=1} q{print} q&&/^    switch/{print "    default: (void)now; break;\n    }\n}"; exit}' $(OPG_SRC) > build/voxg_on.c
+	$(CC) $(CFLAGS) -Itest/voxglue_stub -I$(dir $(VOXG_SRC)) -DGLUE_SRC='"$(abspath build/voxg_src.c)"' -DUSB_SRC='"$(abspath build/voxg_usb.c)"' -DOPON_SRC='"$(abspath build/voxg_on.c)"' test/test_vox_glue.c $(VOX) $(BPL) $(OPR) -o $@
 build/test_lmsnr: test/test_lmsnr.c test/nb_stub/arm_math.h $(LMSNR_SRC) $(dir $(NB_SRC))pmr171_lmsnr.h | build
 	$(CC) $(CFLAGS) -Itest/nb_stub -I$(dir $(NB_SRC)) test/test_lmsnr.c $(LMSNR_SRC) -lm -o $@
 build/test_notch: test/test_notch.c test/nb_stub/arm_math.h $(NOTCH_SRC) $(dir $(NB_SRC))pmr171_notch.h | build

@@ -8,10 +8,12 @@
  */
 #include "uhsdr_board.h"
 #include "radio_management.h"
+#include "cat_driver.h"
 #include "usbd_audio_if.h"
 #include "vox.h"
 #include "bandpull.h"
 #include "pmr171_vox_glue.h"
+#include "pmr171_oproto_glue.h"
 #include "pmr171_fault.h"
 
 uint8_t pmr171_band_pull = BANDPULL_DEFAULT;
@@ -27,12 +29,11 @@ static const char *note;    /* for the message line, once */
 static bool tx_was_off;     /* VOX's last key-up met TX disabled, as TX lock does */
 static bool ran_out;        /* the text for VOX_LOCK_RUN has been said */
 static bool deaf_told;      /* and the one for a mode that doesn't send the PC's sound */
-static volatile bool off_cmd;   /* CAT or the app ended a TX, or a request for one, since the last tick */
+static volatile bool off_cmd;   /* CAT or the app sent a TX-off, or stopped a send, since the last tick */
 
 void Pmr171Vox_TxOffCmd(void)
 {
-    if (ts.txrx_mode == TRX_MODE_TX || ts.tune || ts.ptt_req)
-        off_cmd = true;
+    off_cmd = true;
 }
 
 /* The lock only VOX off opens is kept across a reset: a second one can't open it. */
@@ -145,6 +146,7 @@ void Pmr171Vox_Tick(void)
         .tx_on = ts.txrx_mode == TRX_MODE_TX || ts.tune,
         .pending = ts.ptt_req,
         .off_cmd = cmd,
+        .taken = CatDriver_CatPttActive() || Pmr171Oproto_PttActive(),
         .ms = HAL_GetTick(),
     };
     switch (vox_tick(&vox, &in, pk, level)) {
@@ -170,7 +172,7 @@ int Pmr171Vox_Holding(void)
 
 int Pmr171Vox_Locked(void)
 {
-    return vox_locked(&vox) != 0;
+    return vox_locked(&vox);
 }
 
 uint32_t Pmr171BandPull_Band(uint32_t hz, const BandInfo *b)

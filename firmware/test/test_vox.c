@@ -12,7 +12,7 @@ struct radio { struct vox v; struct vox_in in; int refuse, keys, unkeys; };
 static void reset(struct radio *r)
 {
     vox_init(&r->v);
-    r->in = (struct vox_in){ 1, 20, 1, 1, 0, 0, 0, 0xFFFFFF00u };   /* the clock wraps early on */
+    r->in = (struct vox_in){ 1, 20, 1, 1, 0, 0, 0, 0, 0xFFFFFF00u };   /* the clock wraps early on */
     r->refuse = 0; r->keys = 0; r->unkeys = 0;
 }
 
@@ -360,9 +360,9 @@ static void command(void)
     stuck(&r, 0, "a TX-off before TX was on");
     reset(&r);                                   /* CAT's off and on in one pass of VOX's over: CAT's new over stays */
     ticks(&r, 10, 10, 100);
-    r.in.off_cmd = 1; ticks(&r, 50, 10, 100);
+    r.in.off_cmd = r.in.taken = 1; ticks(&r, 50, 10, 100);
     CHECK(r.unkeys == 0 && r.in.tx_on && !r.v.keyed, "off, then on by CAT: not ended by VOX");
-    r.in.tx_on = 0; stuck(&r, 1, "off, then on by CAT");
+    r.in.tx_on = r.in.taken = 0; stuck(&r, 1, "off, then on by CAT");
     reset(&r);                                   /* VOX off or at level 0: nothing to lock */
     r.in.enable = 0; r.in.off_cmd = 1; tick(&r, 10, 100);
     r.in.enable = 1; ticks(&r, 10, 10, 100);
@@ -379,6 +379,43 @@ static void command(void)
         r.in.usb_source = r.in.usb_up = 1; r.in.threshold = 20;
         stuck(&r, 1, "a TX-off in the tick of another change");
     }
+}
+
+/* review-353-4 M1: the TX-off comes between two words, when VOX has let go: nothing is on the air */
+static void command_in_pause(void)
+{
+    struct radio r;
+    speak(50);
+    for (int p = 0; p < 4; p++)
+        for (uint32_t t0 = 0; t0 < 60; t0++) {
+            uint32_t at = t0 * 997u;
+            reset(&r);
+            for (int i = 0; i < 20000 && !r.unkeys; i++) talk_pass(&r, next_ms(p, at), &at);
+            CHECK(r.unkeys == 1 && !r.in.tx_on, "in a pause");
+            const int k = r.keys;
+            r.in.off_cmd = 1;
+            for (uint32_t end = at + 60000u; at < end; ) talk_pass(&r, next_ms(p, at), &at);
+            CHECK(r.keys == k && vox_locked(&r.v) == VOX_LOCK_ENDED, "TX-off in pause %u, pass %u ms: the next word never keys", (unsigned)t0, pass_ms[p]);
+        }
+    stuck(&r, r.keys, "a TX-off in a pause");
+    off_on(&r, r.keys + 1, "a TX-off in a pause");
+
+    for (int lk = 0; lk < 3; lk++) {             /* during another lock, or at level 0: VOX is on, so it locks */
+        reset(&r);
+        if (lk == 0) vox_start_lock(&r.v);
+        if (lk == 1) r.in.usb_up = 0;
+        if (lk == 2) r.in.threshold = 0;
+        tick(&r, 0, 0); r.in.off_cmd = 1; tick(&r, 0, 0);
+        r.in.usb_up = 1; r.in.threshold = 20;
+        stuck(&r, 0, "a TX-off during another lock");
+    }
+
+    /* L1: the radio lost the TX-off itself (it came during the switch to TX): VOX asks for it again */
+    reset(&r);
+    ticks(&r, 10, 10, 100);
+    r.in.off_cmd = 1; tick(&r, 10, 100);
+    CHECK(r.unkeys == 1 && !r.in.tx_on, "a TX-off that TX outlived: VOX unkeys (%d)", r.unkeys);
+    stuck(&r, 1, "a TX-off that TX outlived");
 }
 
 /* the mic let go with a voice from the PC going on: its breaths are under 3 s */
@@ -665,6 +702,7 @@ int main(void)
 
     start_up();
     command();
+    command_in_pause();
     mic_talk();
     voice();
     real_time();

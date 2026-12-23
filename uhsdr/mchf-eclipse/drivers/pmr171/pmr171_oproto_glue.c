@@ -6,6 +6,7 @@
 #include "pmr171_uikeys_glue.h"   /* dial-fix */
 #include "pmr171_tuner_glue.h"
 #include "pmr171_aprs_glue.h"
+#include "pmr171_vox_glue.h"
 #include "pmr171_gps_glue.h"
 #include "pmr171_oproto_glue.h"
 #include "pmr171_fwupdate_glue.h"
@@ -915,6 +916,17 @@ static void streams_off(void)
     P->gps_once = false;
 }
 
+/* review-353-4 M1, M2: the app's PTT off, or its stop of a send (the forms of these that need no control),
+ * is a person's stop: it locks VOX as CAT's TX-off does. It counts with nothing on the air too, as it
+ * may come between two words of the PC's sound. A send's own end isn't one. */
+static void vox_stop(const struct oproto_msg *m)
+{
+    const uint8_t t = m->type;
+    if ((t == OP_PTT || t == OP_FT8_SEND || t == OP_JS8_SEND || t == OP_TEXT_SEND || t == OP_SSTV_SEND)
+        && !oproto_needs_control(m))
+        Pmr171Vox_TxOffCmd();
+}
+
 static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
 {
     P = ctx;
@@ -925,6 +937,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         return;
     }
     P->work++;
+    vox_stop(m);
     const uint32_t now = l->now_ms;
     switch (m->type) {
     case OP_HELLO: {

@@ -7,7 +7,8 @@
  * under -DPMR171_RX_ONLY it refuses and takes no request (radio_management.c,
  * Pmr171TxPolicy_RxOnlyRefuse); otherwise it sets ts.ptt_req, which the main
  * loop's PTT handler (here loop()) turns into TX.  The reset-proof marks are
- * variables that boot() leaves alone; their words are test_fault's.
+ * variables that boot() leaves alone; their words are test_fault's.  The app's messages go through the
+ * head of on_msg and the function it calls there, cut from pmr171_oproto_glue.c (the Makefile).
  */
 #include <stdio.h>
 #include <string.h>
@@ -16,6 +17,17 @@
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #include USB_SRC
 #pragma GCC diagnostic pop
+#ifndef PMR171_RX_ONLY
+#include "oproto.h"
+
+struct op_port { struct oproto_link link; uint8_t work; bool held_on; uint8_t held_seq; struct oproto_msg held; };
+static struct op_port port, *P = &port, *set_port;
+#define MW_PASS_FRAMES 4
+#include OPON_SRC
+#endif
+static bool cat_on, app_on;
+bool CatDriver_CatPttActive(void) { return cat_on; }
+int Pmr171Oproto_PttActive(void) { return app_on; }
 
 struct stub_ts ts;
 USBD_HandleTypeDef hUsbDeviceFS;
@@ -301,8 +313,19 @@ static void t_review3(void)
         CHECK(asked() == 1 && on_air(), "TX-off %d: off and on keys", c);
         quiet();
     }
-    Pmr171Vox_TxOffCmd(); loud(20);              /* programs send one in receive too */
-    CHECK(asked() == 1 && on_air(), "a TX-off in receive locks nothing");
+    /* review-353-4 M1: in a pause of VOX's own over, and with nothing sent for long */
+    for (int c = 0; c < 2; c++) {
+        m_keyed = m_vox = 0; boot(); quiet(); notes = 0;
+        if (c == 0) { loud(100); amp = 0; loop(60, 10); CHECK(asked() == 1 && ts.txrx_mode == TRX_MODE_RX, "VOX let go in a pause"); }
+        Pmr171Vox_TxOffCmd(); loud(300); amp = 0; loop(1000, 10); loud(300);
+        CHECK(asked() == 0 && Pmr171Vox_Locked() == VOX_LOCK_ENDED && m_vox == 1, "a TX-off in receive (%d): never keys", c);
+        CHECK(notes == 1 && !strcmp(last_note, "VOX locked\nSet VOX off, then on"), "a TX-off in receive (%d): told once (%d, %s)", c, notes, last_note);
+        off_on(); loud(20);
+        CHECK(asked() == 1 && on_air(), "a TX-off in receive (%d): off and on keys", c);
+        quiet();
+    }
+    pmr171_vox_en = 0; loop(1, 10); Pmr171Vox_TxOffCmd(); loop(1, 10); pmr171_vox_en = 1; loud(20);
+    CHECK(asked() == 1 && on_air(), "a TX-off with VOX off locks nothing");
     quiet();
 
     /* M2: the main loop's pass takes 95 ms */
@@ -340,6 +363,64 @@ static void t_review3(void)
     pmr171_vox_en = 0; ts.dmod_mode = DEMOD_CW; notes = 0; loud(100);
     CHECK(notes == 0, "VOX off in CW: nothing said");
     ts.dmod_mode = DEMOD_USB; loop(1, 10); pmr171_vox_en = 1; quiet();
+}
+/* review-353-4 M2: the app's PTT off and its stop of a send lock, on the air or not; what starts one doesn't */
+static void t_app_stop(void)
+{
+    static const uint8_t txt[] = "CQ";
+    struct oproto_msg m[16];
+    int n = 0, stops;
+    memset(m, 0, sizeof m);
+    m[n++].type = OP_PTT;
+    m[n].type = OP_FT8_SEND; m[n++].u.ft8_send.action = OPROTO_FT8_STOP;
+    m[n].type = OP_JS8_SEND; m[n++].u.js8_send.action = OPROTO_JS8_STOP;
+    m[n++].type = OP_SSTV_SEND;                  /* action 0 */
+    for (uint8_t t = 1; t <= 4; t++) { m[n].type = OP_TEXT_SEND; m[n].u.text.source = t; m[n++].u.text.flags = OPROTO_TS_CLEAR; }   /* CW, RTTY, PSK, Olivia */
+    stops = n;
+    m[n].type = OP_PTT; m[n++].u.ptt.on = 1;
+    m[n].type = OP_FT8_SEND; m[n++].u.ft8_send.action = OPROTO_FT8_CQ;
+    m[n].type = OP_JS8_SEND; m[n++].u.js8_send.action = OPROTO_JS8_AUTO;
+    m[n].type = OP_SSTV_SEND; m[n++].u.sstv_send.action = 1;
+    m[n].type = OP_TEXT_SEND; m[n].u.text.source = 1; m[n].u.text.flags = OPROTO_TS_CLEAR | OPROTO_TS_NOW; m[n].u.text.text = txt; m[n++].u.text.len = 2;
+    m[n++].type = OP_STATE_GET;
+    m[n++].type = OP_HELLO;
+    for (int i = 0; i < n; i++)
+        for (int air = 0; air < 2; air++) {
+            m_keyed = m_vox = 0; boot(); quiet(); port.work = 0; port.held_on = false;
+            if (air) { tx(); amp = 0; loop(50, 10); }    /* the radio's own send */
+            on_msg(&port, &port.link, 1, &m[i]);
+            if (air) { loop(1, 10); rx(); }              /* its unkey, by the send's own code */
+            loud(100);                           /* the PC, quiet through the send, plays right after it */
+            if (i < stops) CHECK(asked() == 0 && Pmr171Vox_Locked() == VOX_LOCK_ENDED, "stop %d, on the air %d: locked", i, air);
+            else CHECK(asked() == 1 && on_air(), "message %d, on the air %d: no lock", i, air);
+            pmr171_vox_en = 0; rx(); quiet(); pmr171_vox_en = 1;
+        }
+    boot(); quiet(); port.work = MW_PASS_FRAMES; port.held_on = false;   /* over the pass's cap: it waits, and counts when it is taken */
+    on_msg(&port, &port.link, 1, &m[0]); loop(1, 10);
+    CHECK(port.held_on && !Pmr171Vox_Locked(), "held for the next pass");
+    port.work = 0; port.held_on = false; on_msg(&port, &port.link, 1, &port.held); loop(1, 10);
+    CHECK(Pmr171Vox_Locked() == VOX_LOCK_ENDED, "then taken: locked");
+    off_on(); quiet();
+}
+
+/* review-353-4 L1: RTTY with USB IQ; the TX-off comes in the switch to TX, which drops the request itself */
+static void t_lost_off(void)
+{
+    ts.tx_audio_source = TX_AUDIO_DIGIQ; ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = DigitalMode_RTTY; ts.dvmode = true;
+    for (int c = 0; c < 3; c++) {                /* nothing after it; CAT keys after it; the app does */
+        m_keyed = m_vox = 0; boot(); quiet(); loud(20);
+        CHECK(asked() == 1 && on_air(), "RTTY with USB IQ: VOX's over");
+        const int o = offs;
+        Pmr171Vox_TxOffCmd();
+        cat_on = c == 1; app_on = c == 2;
+        loud(20);
+        CHECK(offs == o + !c && (ts.txrx_mode == TRX_MODE_RX) == !c && Pmr171Vox_Locked() == VOX_LOCK_ENDED, "the TX-off lost, case %d: %d more asked", c, offs - o);
+        cat_on = app_on = false; rx(); loud(300);
+        CHECK(asked() == 0, "case %d: never keys again", c);
+        off_on(); quiet();
+    }
+    ts.tx_audio_source = TX_AUDIO_DIG; ts.dmod_mode = DEMOD_USB; ts.digital_mode = 0; ts.dvmode = false;
+    quiet();
 }
 #endif
 
@@ -392,6 +473,8 @@ int main(void)
     t_usb_gone();
     t_review2();
     t_review3();
+    t_app_stop();
+    t_lost_off();
 #endif
     ts.tx_disable = 1;                           /* TX lock: the glue asks nothing */
     off_on(); amp = 32000; loop(300, 10);

@@ -98,7 +98,7 @@ static enum vox_act keyed(struct vox *v, const struct vox_in *in)
     }
     if (in->off_cmd || !tx) {           /* a TX-off; refused, tripped, timed out: drop, lock until VOX off */
         v->locked = VOX_LOCK_ENDED;
-        return VOX_NONE;
+        return in->off_cmd && tx && !in->taken ? VOX_UNKEY : VOX_NONE;   /* one lost in the switch to TX: asked again */
     }
     if (!in->threshold)
         return VOX_UNKEY;
@@ -132,13 +132,13 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, uint32_t packets, 
 
     if (!in->tx_on)
         v->tail = 0;
+    if (in->off_cmd)
+        v->locked = VOX_LOCK_ENDED;
     if (!in->enable || !in->threshold) {
         if (!in->enable || v->locked != VOX_LOCK_ENDED)   /* only the operator's off clears that one */
             v->locked = VOX_OPEN;
         return VOX_NONE;
     }
-    if (in->off_cmd)
-        v->locked = VOX_LOCK_ENDED;
     if (v->locked == VOX_LOCK_ENDED)
         return VOX_NONE;
     if (!in->usb_up || now_sent)

@@ -22,8 +22,9 @@
  * TX timer, when it is on, bounds a stuck source.  With it off, VOX ends its own
  * sending after VOX_RUN_MS, counted over every gap shorter than VOX_RUN_GAP.
  *
- * A TX-off by CAT or the app (vox_in.off_cmd), whatever keyed, sets that same lock: the
- * PC may play on, and voice and slow CW have gaps no wait for quiet can tell from an end.
+ * A TX-off by CAT or the app, or the app's stop of a send (vox_in.off_cmd), sets that same
+ * lock, whatever keyed and with nothing on the air too: the PC may play on, and voice and
+ * slow CW have gaps no wait for quiet can tell from an end, so it may come in one of them.
  *
  * The other lock opens by itself, once the audio has been at or under the threshold (or
  * not sent at all) for VOX_START_QUIET ms in a row with USB up; quiet before the lock
@@ -86,7 +87,8 @@ struct vox_in {
     uint8_t usb_up;     /* the USB device is configured */
     uint8_t tx_on;      /* the radio is transmitting */
     uint8_t pending;    /* a TX request is waiting to be checked */
-    uint8_t off_cmd;    /* since the last tick CAT or the app ended a TX, or a request for one */
+    uint8_t off_cmd;    /* since the last tick CAT or the app sent a TX-off, or stopped a send; TX on or not */
+    uint8_t taken;      /* CAT or the app keys now (after that TX-off, when both are set) */
     uint32_t ms;        /* a running ms clock */
 };
 
