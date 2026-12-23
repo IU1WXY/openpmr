@@ -36,7 +36,7 @@ Gap: the keypad's long press for A-CALL is key-dependent: the stock uses keys 1 
 
 State of the keys: works, seen on a radio: the short presses of R/X and SPLIT and their panels, the band list recalling a band's memory, a frequency jump keeping the mode, and the dial kept through a restart. Built, not seen on a radio: the rest of the key table, including the holds, BW stepping through every width, volume 0 muting with AF hold bringing it back, and the PA key's panel. The holds that transmit (PTT, TUNE, 1 to 4 for A-CALL) are covered in [chapter 5](05-transmitting.md). <!-- TX -->
 
-A USB keyboard on the radio's USB-A port works as on the stock firmware: F3 BW, F4 RF gain, F6 MODE, F8 AF, F9 or ENTER MENU short, F10 MENU long, arrows. F1 and F2 don't: **F1 transmits and F2 stops it**, where the stock firmware has PA and BAND. Leave a USB keyboard out of the radio unless you mean to transmit. <!-- TX -->
+A USB keyboard on the radio's USB-A port doesn't work as on the stock firmware yet: it has none of the front panel's keys. **F1 transmits and F2 stops it.** Letters go into the text to send in CW, RTTY and PSK, and F5 to F7 put a stored text there, if one was recorded with Shift. Leave a USB keyboard out of the radio unless you mean to transmit. <!-- TX -->
 
 Gap: that keyboard list is the stock's. It hasn't been checked on OpenPMR.
 
