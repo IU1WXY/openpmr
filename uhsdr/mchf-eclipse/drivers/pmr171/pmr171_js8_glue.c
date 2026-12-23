@@ -22,7 +22,8 @@
 #include "pmr171_txrefuse_glue.h"    /* the refusal count */
 static uint32_t ar_trip_at, ar_txr_at;     /* the counts at an automatic reply's own key-up; the refusals' then at each check on the air */
 static bool ar_asked;                      /* that key-up asked for TX: a refusal noted then is its own */
-static uint8_t ar_off, ar_why, ar_ref, ar_prev;   /* turned off by a stop: its txr_reason_t, refused; RUN.run at the last check */
+static uint8_t ar_off, ar_why, ar_ref, ar_prev;   /* turned off by a stop: its txr_reason_t, refused (or AR_PTT); RUN.run at the last check */
+#define AR_PTT 2u
 #endif
 #include "arena.h"
 #include "js8.h"
@@ -373,6 +374,18 @@ static void ar_check(void)
 {
     const uint8_t was = ar_prev;
     ar_prev = RUN.run;
+    /* the operator's PTT stopped a reply, waiting ones too: not a trip, but the next query heard would key again. The
+     * press may land after this check, and the send tick end the reply: the next check finds it ended in that pass */
+    if (auto_bits && RUN.autoreply && (RUN.run != JS8R_IDLE || was != JS8R_IDLE) && Pmr171PttStop_Taken()) {
+        ar_why = TXR_NONE;
+        ar_ref = AR_PTT;
+        ar_off = 1;
+        auto_bits = 0;
+        st.set.autoreply = 0;
+        if (RUN.run != JS8R_IDLE) js8_run_stop(&RUN, JS8R_S_OTHER);
+        ar_prev = JS8R_IDLE;
+        return;
+    }
     if (!auto_bits || !RUN.autoreply || (was < JS8R_KEYING && RUN.run < JS8R_KEYING)) return;
     if (RUN.run == JS8R_SENDING && ts.txrx_mode == TRX_MODE_TX) ar_txr_at = pmr171_txr_count;   /* TX still on: another's */
     const bool trip = pmr171_txpr_trip_count != ar_trip_at, ref = ar_asked && pmr171_txr_count != ar_txr_at;
@@ -428,7 +441,7 @@ const char *Pmr171Js8_AutoStop(void)
 {
     if (!ar_off) return NULL;
     const char *t = txr_text((txr_reason_t)ar_why);
-    return t[0] ? t : ar_ref ? "TX refused" : "TX dropped";
+    return t[0] ? t : ar_ref == AR_PTT ? "PTT stopped one" : ar_ref ? "TX refused" : "TX dropped";
 }
 
 bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char **text, bool *autoreply)

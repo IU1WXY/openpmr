@@ -252,7 +252,9 @@ static void bcn_settle(void)
 static void bcn_stop(uint8_t why_stop)
 {
     const bool trip = pmr171_txpr_trip_count != bcn_trip_at, ref = bcn_asked && pmr171_txr_count != bcn_txr_at;
-    if (!trip && why_stop != APRS_S_REFUSED && why_stop != APRS_S_ENDED) return;
+    /* a send whose audio never ran out would do the same each interval. A changed dial, mode or audio path (APRS_S_FREQ,
+     * _MODE, _PATH) is the operator's own change, and PTT ends one beacon: those leave it on */
+    if (!trip && why_stop != APRS_S_REFUSED && why_stop != APRS_S_ENDED && why_stop != APRS_S_TIME) return;
     bcn_turn_off(!trip && (ref || why_stop == APRS_S_REFUSED) ? BO_REFUSED : BO_DROPPED,
                  (uint8_t)(trip ? txr_from_txpr((txpr_reason_t)pmr171_txpr_trip_last) : ref ? (txr_reason_t)pmr171_txr_last : TXR_NONE));
 }

@@ -84,7 +84,13 @@ static void pass(int ms)
 #ifndef PMR171_RX_ONLY
 /* the mic's PTT: held, as the interrupt and the main loop have it (test_pttstop_glue has the pin and the gate) */
 static int mic;
-_Bool Pmr171PttStop_Taken(void) { return mic != 0; }
+static int mic_late;                    /* the press lands just after this many reads, inside a pass */
+_Bool Pmr171PttStop_Taken(void)
+{
+    if (!mic || !mic_late) return mic != 0;
+    if (--mic_late == 0 && ts.txrx_mode != TRX_MODE_TX) ts.ptt_req = false;
+    return 0;
+}
 static bool until_keyed(int ms);
 static void ptt_stops(const char *what, int (*start)(void), uint8_t (*run)(void))
 {
@@ -118,6 +124,43 @@ static bool until_keyed(int ms)
 }
 static uint8_t ft8_stop(void) { struct oproto_msg m; Pmr171Ft8_TxMsg(&m); return m.u.ft8_tx.stop; }
 static uint8_t ft8_run(void) { struct oproto_msg m; Pmr171Ft8_TxMsg(&m); return m.u.ft8_tx.run; }
+/* PTT stops an automatic reply: the automatic replies go off too, told why, else the next query heard would key a
+ * moment after the operator stopped one. A press that stops the link's own message leaves them on */
+static void ptt_stops_reply(void)
+{
+    static const char *const at[] = { "waiting", "keying", "on the air" };
+    ts.dmod_mode = DEMOD_USB;
+    for (int st = 0; st < 3; st++) {
+        for (int late = 0; late < 4; late++) {
+            pass(500);
+            CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0 && !Pmr171Js8_AutoStop(), "reply %s: on", at[st]);
+            auto_reply("K1ABC SNR?", now_ms);
+            CHECK(RUN.autoreply && RUN.run != JS8R_IDLE, "reply %s: taken", at[st]);
+            if (st == 1) for (int k = 0; k < 61000 && !ts.ptt_req; k += 10) pass(10);
+            if (st == 2) { CHECK(until_keyed(61000), "reply keyed"); pass(1000); }
+            mic = 1; mic_late = late;
+            if (!late && ts.txrx_mode != TRX_MODE_TX) ts.ptt_req = false;
+            pass(30);
+            const char *t = Pmr171Js8_AutoStop();
+            CHECK(RUN.run == JS8R_IDLE && ts.txrx_mode == TRX_MODE_RX && auto_bits == 0 && t && !strcmp(t, "PTT stopped one"),
+                  "reply %s, press %d: stopped, the replies off and told (%s)", at[st], late, t ? t : "-");
+            mic = mic_late = 0;
+            const int r0 = requests;
+            pass(200);
+            auto_reply("K1ABC SNR?", now_ms);
+            pass(31000);
+            CHECK(requests == r0, "reply %s: a query after it sends nothing", at[st]);
+        }
+    }
+    pass(500);
+    CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0 && js8_send(1, OPROTO_JS8_MSG, 1500, "Q9ABC TESTING") == 0 && until_keyed(61000), "the link's own message on the air");
+    mic = 1; pass(30); mic = 0; pass(200);
+    CHECK(RUN.run == JS8R_IDLE && auto_bits == 0x01 && !Pmr171Js8_AutoStop(), "the link's own message stopped by PTT: the replies stay on");
+    mic = 1; pass(30); mic = 0; pass(200);
+    CHECK(auto_bits == 0x01, "a press with nothing sending: the replies stay on");
+    CHECK(js8_send(1, OPROTO_JS8_AUTO, 0, "") == 0, "off");
+    pass(500);
+}
 static int js8_long(void) { return js8_send(0, OPROTO_JS8_MSG, 1500, "Q9ABC TESTING THREE FRAMES OF PLAIN TEXT HERE"); }
 static uint8_t js8_running(void) { struct oproto_msg m; Pmr171Js8_TxMsg(&m); return m.u.js8_tx.run; }
 static int ft8_cq(void) { return Pmr171Ft8_Send(0, OPROTO_FT8_CQ, 0, 1500, (const uint8_t *)"", 0); }
@@ -646,6 +689,7 @@ int main(void)
     ptt_stops("FT8", ft8_cq, ft8_run);
     pmr171_ft8_mode = 3; pass(50);
     ptt_stops("JS8", js8_long, js8_running);
+    ptt_stops_reply();
 #endif
     printf("test_send_glue%s: %d checks, %d failed\n",
 #ifdef PMR171_RX_ONLY
