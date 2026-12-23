@@ -513,7 +513,7 @@ build/test_uiapps: $(UIA) $(UIK) $(KEY) rxpanel/rxpanel.c rxpanel/cwpanel.c test
 
 # the Settings table; with the fork (uhsdr/, gitignored) also its fonts and the store's descriptor
 ST_FONT ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_font_tables.c
-ST_FORK = $(if $(wildcard $(ST_FONT)),-DST_FORK -I$(dir $(ST_FONT)) $(ST_FONT))
+ST_FORK = $(if $(wildcard $(ST_FONT)),-DST_FORK -I$(dir $(ST_FONT)) $(ST_FONT) $(dir $(ST_FONT))pmr171_font_big.c)
 build/test_settings: settings/settings.c $(UIM) uikeys/uikeys.c test/test_settings.c | build
 	$(CC) $(CFLAGS) $^ $(ST_FORK) -o $@
 
@@ -1278,6 +1278,18 @@ check-dspctl:
 	$(CC) $(CFLAGS) -Idspctl -fsyntax-only $(DSPC)
 build/test_dspctl: $(DSPC) dspctl/dspctl.h test/test_dspctl.c | build
 	$(CC) $(CFLAGS) -Idspctl $(filter %.c,$^) -o $@
+
+# flash-fonts: the antialiased text, the two packed fonts against their plain tables; the packer's own test, and
+# that the packed file is the one it makes from the plain tables
+FNT      = $(dir $(ST_FONT))
+run-font: build/test_font
+	python3 -I ../tools/fonts/test_pack_big_fonts.py
+	python3 -I ../tools/fonts/pack_big_fonts.py --check
+	./build/test_font
+test: run-font
+.PHONY: run-font
+build/test_font: $(FNT)pmr171_font.c $(FNT)pmr171_font.h $(FNT)pmr171_font_tables.c $(FNT)pmr171_font_tables.h $(FNT)pmr171_font_big.c test/test_font.c test/font_stub/uhsdr_board.h test/font_stub/ui_lcd_hy28.h | build
+	$(CC) $(CFLAGS) -DP171_FONT_RAW -Itest/font_stub -I$(FNT) $(filter %.c,$^) -o $@
 
 # scope-model: the main view's scope and waterfall as numbers (purge D7, step 1)
 SCOPE    = scope/scope.c

@@ -53,7 +53,7 @@ covers = set()
 def build():
     srcs = [SIM / "sim.c"] + [FORK / p for p in (
         "drivers/ui/lcd/ui_lcd_hy28.c", "drivers/ui/lcd/ui_lcd_st7789.c",
-        "drivers/ui/lcd/ui_lcd_hy28_fonts.c", "drivers/pmr171/pmr171_font.c", "drivers/pmr171/pmr171_font_tables.c")]
+        "drivers/ui/lcd/ui_lcd_hy28_fonts.c", "drivers/pmr171/pmr171_font.c", "drivers/pmr171/pmr171_font_tables.c", "drivers/pmr171/pmr171_font_big.c")]
     inc = ["-I" + str(d) for d in (SIM / "stub", FORK / "hardware", FORK / "drivers/ui/lcd", FORK / "drivers/pmr171")]
     cmd = ["cc", "-std=gnu11", "-O1", "-Wall", "-Wno-unused-function", "-DPMR171_BOARD", *inc,
            *map(str, srcs), "-o", str(OUT / "sim")]

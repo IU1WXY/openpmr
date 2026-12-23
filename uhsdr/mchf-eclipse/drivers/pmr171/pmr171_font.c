@@ -6,6 +6,7 @@
 #include "uhsdr_board.h"
 #include "pmr171_font.h"
 #include "ui_lcd_hy28.h"
+#include <string.h>
 
 static const p171_font_t* font_of(uint8_t font) { return p171_fonts[font < P171_FONT_COUNT ? font : 0]; }
 
@@ -61,6 +62,66 @@ uint8_t Pmr171Font_Ascent(uint8_t font) { return font_of(font)->ascent; }
 
 uint16_t pmr171_text_lost;
 
+/* The two big fonts are packed (tools/fonts/pack_big_fonts.py says how): a glyph is read a row at a time, from
+ * its first row down, into px. The test counts what it reads (P171_PACK_STAT). */
+#ifndef P171_PACK_STAT
+#define P171_PACK_STAT(what) ((void)0)
+#endif
+typedef struct
+{
+    const uint8_t* d;
+    uint8_t byte, left, w, below;   /* the byte being read and its bits left; the glyph's width; a row read already */
+    uint8_t px[P171_PACK_W];        /* the row's alphas */
+} pack_rd_t;
+
+static void pack_open(pack_rd_t* p, const p171_font_t* f, const p171_glyph_t* g)
+{
+    p->d = f->data + g->off;
+    p->byte = p->left = p->below = 0;
+    p->w = g->w <= P171_PACK_W ? g->w : P171_PACK_W;
+    memset(p->px, 0, sizeof(p->px));
+}
+
+static uint32_t pack_bit(pack_rd_t* p)
+{
+    P171_PACK_STAT(bit);
+    if (p->left == 0) { p->byte = *p->d++; p->left = 8; P171_PACK_STAT(byte); }
+    p->left--;
+    return (p->byte >> p->left) & 1u;
+}
+
+static uint8_t pack_sym(pack_rd_t* p, uint32_t code)
+{
+    const uint8_t* n = p171_pack_count[code];
+    const uint8_t* s = &p171_pack_sym[p171_pack_at[code]];
+    uint32_t v = 0, first = 0;   /* the bits so far; the first value of this length */
+    for (uint32_t i = 0; i < P171_PACK_BITS; i++)
+    {
+        v |= pack_bit(p);
+        if (v - first < n[i]) { return s[v - first]; }
+        s += n[i];
+        first = (first + n[i]) << 1;
+        v <<= 1;
+    }
+    return 0;
+}
+
+static void pack_row(pack_rd_t* p)
+{
+    if (p->below && pack_bit(p)) { return; }   /* the row above again */
+    p->below = 1;
+    uint32_t left = 0;   /* what is left of the pixel: the row's start, a run of 0, of 15, another alpha */
+    for (uint32_t c = 0; c < p->w; )
+    {
+        const uint8_t up = p->px[c];
+        const uint8_t a = pack_sym(p, 3u * left + (up == 0 ? 0u : up == 15 ? 2u : 1u));
+        if (a != 0 && a != 15) { p->px[c++] = a; left = 3; continue; }
+        const uint8_t run = pack_sym(p, a ? 13u : 12u);   /* its pixels less 1; past the row: to its end */
+        for (uint32_t k = 0; k <= run && c < p->w; k++) { p->px[c++] = a; }
+        left = a ? 2 : 1;
+    }
+}
+
 #ifdef PMR171_PANELSIM
 /* panelsim records each print's box, so its check can find text a later draw covers in part */
 void Pmr171Sim_Text(uint16_t x, uint16_t y, uint16_t w, uint16_t h, const char* s, uint16_t bg);
@@ -82,6 +143,7 @@ uint16_t Pmr171Font_Print(uint16_t x, uint16_t y, const char* s, uint16_t fg, ui
         SIM_TEXT(x, y, x >= max_x ? 0 : tw > max_x - x ? max_x - x : tw, h, s, bg);
     }
 #endif
+    pack_rd_t rd;
     uint16_t pal[16];
     for (uint8_t a = 0; a < 16; a++) { pal[a] = Pmr171Font_Blend(fg, bg, a); }
 
@@ -97,9 +159,11 @@ uint16_t Pmr171Font_Print(uint16_t x, uint16_t y, const char* s, uint16_t fg, ui
         const uint16_t w = x1 > max_x ? max_x - x0 : x1 - x0;
         UiLcdHy28_BulkPixel_OpenWrite(x0, w, y, h);
         const uint8_t* d = f->data + g->off;
+        if (f->packed) { pack_open(&rd, f, g); }
         for (int16_t r = 0; r < h; r++)
         {
             const int16_t gy = r - g->y;
+            if (f->packed && gy >= 0 && gy < g->h) { pack_row(&rd); }
             for (int16_t c = 0; c < w; c++)
             {
                 const int16_t gx = c - g->x;
@@ -107,7 +171,7 @@ uint16_t Pmr171Font_Print(uint16_t x, uint16_t y, const char* s, uint16_t fg, ui
                 if (gy >= 0 && gy < g->h && gx >= 0 && gx < g->w)
                 {
                     const uint16_t k = (uint16_t)(gy * g->w + gx);
-                    a = (k & 1) ? (d[k >> 1] & 0x0F) : (d[k >> 1] >> 4);
+                    a = f->packed ? rd.px[gx] : (k & 1) ? (d[k >> 1] & 0x0F) : (d[k >> 1] >> 4);
                 }
                 UiLcdHy28_BulkPixel_Put(pal[a]);
             }
@@ -141,6 +205,7 @@ uint16_t Pmr171Font_PrintOver(uint16_t x, uint16_t y, const char* s, uint16_t fg
     const p171_font_t* f = font_of(font);
     const int32_t max_x = mchf_display.MAX_X, max_y = mchf_display.MAX_Y;
     if (s == NULL || y >= max_y) { return x; }
+    pack_rd_t rd;
     uint32_t i = 0;
     uint16_t x0 = x;
     while (*s)
@@ -149,14 +214,16 @@ uint16_t Pmr171Font_PrintOver(uint16_t x, uint16_t y, const char* s, uint16_t fg
         i++;
         const uint16_t x1 = (uint16_t)(x + ((i * f->adv16 + 8) >> 4));
         const uint8_t* d = f->data + g->off;
+        if (f->packed) { pack_open(&rd, f, g); }
         for (int16_t gy = 0; gy < g->h; gy++)
         {
             const int32_t py = (int32_t)y + g->y + gy;
             if (py >= max_y) { break; }
+            if (f->packed) { pack_row(&rd); }
             for (int16_t gx = 0; gx < g->w; gx++)
             {
                 const uint16_t k = (uint16_t)(gy * g->w + gx);
-                const uint8_t a = (k & 1) ? (d[k >> 1] & 0x0F) : (d[k >> 1] >> 4);
+                const uint8_t a = f->packed ? rd.px[gx] : (k & 1) ? (d[k >> 1] & 0x0F) : (d[k >> 1] >> 4);
                 const int32_t px = (int32_t)x0 + g->x + gx;
                 if (a < 4 || px < 0 || px >= max_x) { continue; }
                 UiLcdHy28_DrawColorPoint((uint16_t)px, (uint16_t)py, Pmr171Font_Blend(fg, bg, a));
