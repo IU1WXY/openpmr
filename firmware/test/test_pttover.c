@@ -755,6 +755,28 @@ static void held_off(int mode, int why, int L)      /* 0 a check refuses it, 1 T
     OVER_CHECK(n, 0, a, "%s, passes of %d ms, %s held, %s", mn[mode], L, by_panel ? "the panel's PTT" : "the PTT", wn[why]);
     CHECK(!keyed && !again, "%s, passes of %d ms, %s held, %s: %d: wrong before it %d, on the air again by itself %d", mn[mode], L, by_panel ? "the panel's PTT" : "the PTT", wn[why], n, keyed, again);
 }
+/* pressed and held over a button's text (what 3) or a carrier (0 to 2): it stops that and keys nothing till pressed again */
+static void stop_held(int mode, int what, int L)
+{
+    struct after a = { 0, 0, 0 };
+    int n = 0, on = 0, keyed = 0, nottaken = 0;
+    for (uint32_t at = 0; at < 200; at += 13, n++) {
+        begin(mode, 0);
+        if (what == 3) button(); else carrier_on(what);
+        prun(900 + at, L);
+        const int u = ups;
+        if (!tx()) nottaken++;                                    /* it was on the air */
+        ev(1, PTTPIN_LINE_PTT, 1);
+        prun(300 + slack(L), L);
+        on += tx() || ts.tune; nottaken += !Pmr171PttStop_Taken();
+        for (const uint32_t t = now_ms; now_ms - t < 1200;) { ppass(L); keyed += tx(); }
+        ev(1, PTTPIN_LINE_PTT, 0); prun(400 + slack(L), L);
+        keyed += tx() || ups != u; nottaken += Pmr171PttStop_Taken();
+        next_press(&a, L);
+    }
+    OVER_CHECK(n, on, a, "%s, passes of %d ms, %s held over %s", mn[mode], L, by_panel ? "the panel's PTT" : "the PTT", what == 3 ? "a button's text" : cn[what]);
+    CHECK(!keyed && !nottaken, "%s, passes of %d ms, %s held over %s: %d: keyed %d, not taken as its stop, or not let go after %d", mn[mode], L, by_panel ? "the panel's PTT" : "the PTT", what == 3 ? "a button's text" : cn[what], n, keyed, nottaken);
+}
 static void two_ptts(int mode, int L)
 {
     int n = 0, gap = 0, stays = 0, taken = 0, eaten = 0;
@@ -786,6 +808,7 @@ static void rows_ptt(void)
         ptt_taps(m, l ? CW_KEYER_MODE_STRAIGHT : 0, false, Ls[l]);
         if (m >= M_RTTY) ptt_taps(m, l ? CW_KEYER_MODE_STRAIGHT : 0, true, Ls[l]);
         for (int w = 0; w < (m >= M_RTTY ? 4 : 3); w++) held_off(m, w, Ls[l]);
+        for (int w = 0; w < (m >= M_RTTY ? 4 : 3); w++) stop_held(m, w, Ls[l]);
         if (m >= M_RTTY && !by_panel) two_ptts(m, Ls[l]);
     }
 }
