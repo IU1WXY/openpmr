@@ -746,6 +746,8 @@ class OcdTcl:
         if "tcl_port disabled" not in cfg:
             raise RunError("internal: the openocd configuration has no tcl_port line")
         self.resume_cmd = shlex.join([exe] + list(cfg) + ["-c", "init", "-c", "halt", "-c", "resume", "-c", "shutdown"])
+        if os.environ.get("OPENPMR_PROBE"):    # a computer's own guard in front of openocd wants it on this command too
+            self.resume_cmd = "OPENPMR_PROBE=%s %s" % (shlex.quote(os.environ["OPENPMR_PROBE"]), self.resume_cmd)
         before, after = parent_watch(os.getpid())
         self.argv = [exe] + [("tcl_port %d" % port if c == "tcl_port disabled" else c) for c in cfg] \
             + ["-c", before, "-c", "init", "-c", after]
@@ -765,7 +767,9 @@ class OcdTcl:
                 self.sock = socket.create_connection(("127.0.0.1", self.port), timeout=1)
             except OSError:
                 if self.p.poll() is not None:
-                    raise RunError("openocd ended (%d) before its Tcl port opened" % self.p.returncode)
+                    with open(self.log_path, errors="replace") as f:
+                        why = f.read().strip().rpartition("\n")[2]
+                    raise RunError("openocd ended (%d) before its Tcl port opened: %s" % (self.p.returncode, why))
                 if time.monotonic() > end:
                     raise RunError("openocd's Tcl port did not open in %d s" % connect_s)
                 time.sleep(0.2)

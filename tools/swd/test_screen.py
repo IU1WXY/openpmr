@@ -1217,8 +1217,10 @@ def test_a_held_band_with_the_radios_spe_0_status_bits_restores_as_saved(ran):
 
 
 # fix-342-8 (review-342-4): the whole path with the real openocd on its dummy adapter, a file standing
-# in for the core. The link's name isn't "openocd", so a run on the radio meanwhile isn't refused.
-OCD_CFG = """adapter driver dummy
+# in for the core. OCD_DUMMY is on the command line, where a computer's own guard in front of openocd looks
+# for it. The process calls itself ocd-dummy, so a run on the radio meanwhile isn't refused.
+OCD_DUMMY = ["-c", "adapter driver dummy"]
+OCD_CFG = """set f [open /proc/self/comm w]; puts -nonewline $f ocd-dummy; close $f
 adapter speed 100
 transport select jtag
 rename init real_init
@@ -1237,7 +1239,7 @@ here, tmp, mode = sys.argv[1:]
 spec = importlib.util.spec_from_file_location("pmr171_run", here + "/run.py")
 run = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(run)
-run.OPENOCD_CFG = ["-f", tmp + "/dummy.cfg", "-c", "gdb_port disabled", "-c", "tcl_port disabled",
+run.OPENOCD_CFG = ["-c", "adapter driver dummy", "-f", tmp + "/dummy.cfg", "-c", "gdb_port disabled", "-c", "tcl_port disabled",
                    "-c", "telnet_port disabled"]
 run.shutil.which = lambda exe: tmp + "/ocd-dummy"
 rec = types.SimpleNamespace(session=lambda *a: None, add=lambda *a: None)
@@ -1272,6 +1274,7 @@ args = types.SimpleNamespace(region=None, out=None, dry_run=False, write=True, d
 try:
     run.screen_row(args, rec, tmp)
 except run.RunError as e:
+    print(e, file=sys.stderr)
     sys.exit(1)
 """
 
@@ -1296,7 +1299,7 @@ class Ocd:
         self.tmp = tmp
         exe, link = shutil.which("openocd"), tmp / "ocd-dummy"
         link.symlink_to(os.path.realpath(exe or "none"))
-        if not exe or subprocess.run([str(link), "-c", "adapter driver dummy; shutdown"], stdin=subprocess.DEVNULL,
+        if not exe or subprocess.run([str(link), *OCD_DUMMY, "-c", "shutdown"], stdin=subprocess.DEVNULL,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode:
             pytest.skip("no openocd with the dummy adapter")
         for name, text in (("dummy.cfg", OCD_CFG), ("core.tcl", OCD_CORE), ("child.py", OCD_CHILD)):
@@ -1371,23 +1374,33 @@ def test_a_stop_just_before_the_resume_is_resumed_at_the_close(ocd):
     assert p.wait(20) == 128 + signal.SIGTERM and ocd.ended() == "running", (ocd.tmp / "err").read_text()
 
 
-def test_a_stop_whose_resumes_fail_says_so_and_ends_openocd(ocd):
+def test_a_stop_whose_resumes_fail_says_so_and_ends_openocd(ocd, monkeypatch):
+    monkeypatch.setenv("OPENPMR_PROBE", "as set")   # not "yes": the dummy adapter needs none
     p = ocd.start()
     (ocd.tmp / "stuck").write_text("")
     os.killpg(p.pid, signal.SIGTERM)
     assert p.wait(30) == 1 and ocd.ended() == "halted"
     err = (ocd.tmp / "err").read_text()
     assert "*** THE RADIO'S CORE MAY STILL BE HALTED" in err and err.count("***") == 2
+    assert "Resume it now with: OPENPMR_PROBE='as set' " in err   # else a guarded computer refuses the command
     assert "run it again" in err and "remove the battery" in err and "turn the radio off" not in err
 
 
 def test_an_openocd_whose_port_never_opens_is_ended(ocd):
-    cfg = ["-f", str(ocd.tmp / "dummy.cfg"), "-c", "tcl_port disabled", "-c", "gdb_port disabled",
+    cfg = [*OCD_DUMMY, "-f", str(ocd.tmp / "dummy.cfg"), "-c", "tcl_port disabled", "-c", "gdb_port disabled",
            "-c", "telnet_port disabled"]
     (ocd.tmp / "core.tcl").write_text(OCD_CORE.replace("@", str(ocd.tmp)) + "sleep 9000\n")
     with pytest.raises(sc.RunError, match="did not open"):
         sc.OcdTcl(str(ocd.tmp / "ocd-dummy"), cfg, str(ocd.tmp / "log"), connect_s=1.5)
     assert until(lambda: gone(int((ocd.tmp / "pid").read_text())), 1)
+
+
+def test_an_openocd_that_is_refused_says_why(tmp_path):
+    exe = tmp_path / "guard"
+    exe.write_text("#!/bin/sh\necho 'Error: refused: no probe allowed' >&2\nexit 97\n")
+    exe.chmod(0o755)
+    with pytest.raises(sc.RunError, match=r"ended \(97\) before its Tcl port opened: Error: refused: no probe allowed"):
+        sc.OcdTcl(str(exe), ["-c", "tcl_port disabled"], str(tmp_path / "log"))
 
 
 def test_on_stop_ignores_every_stop_signal_after_the_first():
