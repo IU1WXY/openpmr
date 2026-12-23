@@ -143,6 +143,9 @@ RSTG_T = $(if $(wildcard $(OPG_SRC)),build/test_restart_glue build/test_restart_
 UIDRV_SRC ?= $(dir $(OPG_SRC))../ui/ui_driver.c
 RMG_SRC ?= $(dir $(FT8G_SRC))../ui/radio_management.c
 RMG_T = $(if $(wildcard $(RMG_SRC)),build/test_rmsteps_glue)
+# tuner-floor: the watts of the tuner's lowest step (PwrWFloor, PwrWOn), cut out of the fork's file
+ECG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_eepromcal_glue.c
+ECG_T = $(if $(wildcard $(ECG_SRC)),build/test_pwrfloor_glue)
 LKG_T = $(if $(wildcard $(OPG_SRC)),build/test_linkkeys_glue)
 # sideband-free part 3: the MODE key glue's side functions (sb_now, sb_start, sb_set), cut out of the fork's file
 MKG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_modekey_glue.c
@@ -170,7 +173,7 @@ build/test_% build/ftl/%.o build/mono/%.o build/ft2ref/%.o: override CC := $(CC_
 -include $(wildcard build/*.d build/*/*.d build/*/*/*.d)
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table codec2-host datac-table ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_txpforce build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_usbq build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(SR_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(MTRG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(PTTS_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(RSTG_T) $(RMG_T) $(MKG_T) $(CKG_T) $(LKG_T) $(CATFG_T) $(CATPG_T) $(TUNGR_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_diaglink build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_filtsel build/test_swrsweep build/test_sweepcalc build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow $(CHRG_T)
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_txpforce build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_usbq build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(SR_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(MTRG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(PTTS_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(RSTG_T) $(RMG_T) $(ECG_T) $(MKG_T) $(CKG_T) $(LKG_T) $(CATFG_T) $(CATPG_T) $(TUNGR_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_diaglink build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_filtsel build/test_swrsweep build/test_sweepcalc build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow $(CHRG_T)
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -296,6 +299,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(RSTG_T),timeout 60 ./build/test_restart_save,@echo "restart save: skipped, no $(OPG_SRC)")
 	$(if $(SETSG_T),timeout 60 ./build/test_setstate_glue,@echo "setstate glue: skipped, no $(OPG_SRC)")
 	$(if $(RMG_T),timeout 60 ./build/test_rmsteps_glue,@echo "rmsteps glue: skipped, no $(RMG_SRC)")
+	$(if $(ECG_T),timeout 60 ./build/test_pwrfloor_glue,@echo "pwrfloor glue: skipped, no $(ECG_SRC)")
 	$(if $(MKG_T),timeout 60 ./build/test_modekey_glue,@echo "modekey glue: skipped, no $(MKG_SRC)")
 	$(if $(MKG_T),timeout 60 ./build/test_modeset_glue,@echo "modeset glue: skipped, no $(MKG_SRC)")
 	$(if $(CKG_T),timeout 60 ./build/test_chanui_keyed,@echo "chanui keyed: skipped, no $(CKG_SRC)")
@@ -1159,9 +1163,13 @@ build/test_restart_glue: test/test_restart_glue.c test/glue_cut.awk fwupdate/dia
 build/test_setstate_glue: test/test_setstate_glue.c $(OPG_SRC) | build
 	awk '/^static bool set_state\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) > build/setstate_fn.c
 	$(CC) $(CFLAGS) -DSETSTATE='"$(abspath build/setstate_fn.c)"' test/test_setstate_glue.c -o $@
-build/test_rmsteps_glue: test/test_rmsteps_glue.c $(RMG_SRC) $(TXPR) $(MTR) $(EXP) $(EEC) | build
-	awk '/^(uint8_t|bool) RadioManagement_(PowerStepSet|SetPowerStep|PowerStepTopIn|PowerStepTop|PowerStepShown|PowerStep|PowerIsHigh|SetPowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/rmsteps_fns.c
-	$(CC) $(CFLAGS) -DRMSTEPS='"$(abspath build/rmsteps_fns.c)"' test/test_rmsteps_glue.c $(TXPR) $(MTR) $(EXP) $(EEC) -o $@ -lm
+build/test_rmsteps_glue: test/test_rmsteps_glue.c $(RMG_SRC) $(TXPR) $(MTR) $(EXP) $(EEC) $(ATU) tuner/tuner.h $(TXP) | build
+	awk '/^(uint8_t|bool) RadioManagement_(PowerStepSet|SetPowerStep|PowerStepTopIn|PowerStepTop|PowerStepShown|PowerStepUse|PowerStepDrive|PowerStep|PowerIsHigh|SetPowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/rmsteps_fns.c
+	$(CC) $(CFLAGS) -Ituner -DRMSTEPS='"$(abspath build/rmsteps_fns.c)"' test/test_rmsteps_glue.c $(TXPR) $(MTR) $(EXP) $(EEC) $(ATU) $(TXP) -o $@ -lm
+
+build/test_pwrfloor_glue: test/test_pwrfloor_glue.c $(ECG_SRC) $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) | build
+	awk '/^(static )?(int|uint16_t|pwrtab_kind_t) (tx_kind|floor_dw|pwr_set_at|Pmr171EepromCal_PwrWFloor|Pmr171EepromCal_PwrWOn)\(/{p=1} p{print} p&&/^}/{p=0}' $(ECG_SRC) > build/wfloor_fns.c
+	$(CC) $(CFLAGS) -DWFLOOR_FNS='"$(abspath build/wfloor_fns.c)"' test/test_pwrfloor_glue.c $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) -o $@ -lm
 
 build/test_linkkeys_glue: test/test_linkkeys_glue.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_keys_glue.h $(OPR) keys/keys.c | build
 	awk '/^static (void|bool) (keydone_flush|keydone_due_now|link_keys_off|link_keys_hello|link_keys_poll|key_msg)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/linkkeys_fns.c
@@ -1245,6 +1253,17 @@ build/test_tuner_glue: test/test_tuner_glue.c $(wildcard test/tunerglue_stub/*.h
 TUNG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.c
 TXPRG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txprotect_glue.c
 MTRG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_meters_glue.c
+# fix-364c: the key line with a panel's note on it, keybar_draw cut from the main view's glue
+KBG_SRC = $(dir $(TUNG_SRC))pmr171_mainview_glue.c
+KBG_T = $(if $(wildcard $(KBG_SRC)),build/test_keybar_glue)
+test: run-keybar-glue
+run-keybar-glue: $(KBG_T)
+	$(if $(KBG_T),timeout 60 ./build/test_keybar_glue,@echo "keybar glue: skipped, no $(KBG_SRC)")
+build/test_keybar_glue: test/test_keybar_glue.c $(KBG_SRC) $(MV) | build
+	awk '/^static void keybar_draw\(void\)$$/{p=1} p{print} p&&/^}/{exit}' $(KBG_SRC) > build/keybar_fn.c
+	@test "$$(grep -c 'keybar_draw(void)' build/keybar_fn.c)" = 1 || { echo "keybar glue: keybar_draw not found in $(KBG_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -DKEYBAR_FN='"$(abspath build/keybar_fn.c)"' test/test_keybar_glue.c $(MV) -o $@ -lm
+
 TUNG_T = $(if $(and $(wildcard $(TUNG_SRC)),$(wildcard $(TXPRG_SRC)),$(wildcard $(MTRG_SRC))),build/test_tune_glue)
 test: run-tune-glue
 run-tune-glue: $(TUNG_T)
@@ -1604,11 +1623,11 @@ BDRV_T = $(if $(and $(wildcard $(RM_SRC)),$(wildcard $(UID_SRC))),build/test_ban
 test: run-banddrive
 run-banddrive: $(BDRV_T)
 	$(if $(BDRV_T),timeout 60 ./build/test_banddrive,@echo "banddrive: skipped, no $(RM_SRC) or $(UID_SRC)")
-build/test_banddrive: test/test_banddrive.c $(RM_SRC) $(UID_SRC) $(EEC) softi2c/softi2c.c | build
-	awk '/^(static bool RadioManagement_SetBandPowerFactor|bool RadioManagement_SetPowerLevel|bool RadioManagement_SetPowerStep|uint8_t RadioManagement_PowerStepTop(In)?)\(/{p=1} p{print} p&&/^}/{p=0}' $(RM_SRC) \
+build/test_banddrive: test/test_banddrive.c $(RM_SRC) $(UID_SRC) $(EEC) softi2c/softi2c.c $(ATU) tuner/tuner.h $(TXP) | build
+	awk '/^(static bool RadioManagement_SetBandPowerFactor|bool RadioManagement_SetPowerLevel|bool RadioManagement_SetPowerStep|uint8_t RadioManagement_PowerStep(Top(In)?|Use|Drive))\(/{p=1} p{print} p&&/^}/{p=0}' $(RM_SRC) \
 		| sed -E 's|(ts\.tx_power_factor[[:space:]]*[-+*/]?=[^=][^;]*);|(\1, pf_wrote());|g' > build/bdrv_rm.c   # band-drive-2: each write seen
 	awk '/^void (UiDriver_HandlePowerLevelChange|UiDriver_DisplayBandForFreq|UiAction_ChangePowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(UID_SRC) > build/bdrv_uid.c
-	$(CC) $(CFLAGS) -DPMR171_BOARD -DRM_FN='"$(abspath build/bdrv_rm.c)"' -DUID_FN='"$(abspath build/bdrv_uid.c)"' test/test_banddrive.c $(EEC) softi2c/softi2c.c -o $@
+	$(CC) $(CFLAGS) -Ituner -DPMR171_BOARD -DRM_FN='"$(abspath build/bdrv_rm.c)"' -DUID_FN='"$(abspath build/bdrv_uid.c)"' test/test_banddrive.c $(EEC) softi2c/softi2c.c $(ATU) $(TXP) -o $@ -lm
 
 # review-next-image L1: what a note covered, drawn again
 NOTER_SRC = ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uiapps_glue.c

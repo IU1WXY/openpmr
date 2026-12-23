@@ -8,7 +8,7 @@ The ones most likely to catch you first:
 
 | What you see | What to do | Item |
 |---|---|---|
-| The radio's power reads far below what an outside meter shows | Check against an outside meter: key 3 s each at steps 5, 10, 15 and 25 and send the pairs. <!-- TX --> | 1 |
+| The radio's power reads far below what an outside meter shows | Check against an outside meter: turn on Low power (Settings › Transmit), key 3 s each at steps 5, 10, 15 and 25 and send the pairs. <!-- TX --> | 1 |
 | Steps 1 to 6 give little or no power on 40, 20 and 17 m | Choose steps by the outside meter. <!-- TX --> | 2 |
 | The SWR reads nothing, or too much, into a known load | Trust an outside SWR meter. <!-- TX --> | 5 |
 | FM on 10 m from 28 MHz puts out several watts at step 1 | Check your antenna and supply first, and try USB before FM. <!-- TX --> | 4 |

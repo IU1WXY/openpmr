@@ -57,6 +57,8 @@ void RadioManagement_SwitchTxRx(uint8_t mode, bool tune) { (void)tune; ts.txrx_m
 bool RadioManagement_SetPowerLevel(uint8_t band, uint8_t level) { (void)band; (void)level; return true; }
 uint8_t RadioManagement_GetBand(uint32_t hz) { (void)hz; return 0; }
 uint8_t RadioManagement_PowerLevelMin(void) { return 0; }
+uint8_t Pmr171Tuner_PowerFloor(void) { return 0; }   /* tuner-floor: none here */
+uint8_t RadioManagement_PowerStepUse(uint8_t set) { return set; }
 uint8_t RadioManagement_PowerStepSet(void) { return 0; }   /* no power step set: txprotect's lowest_step off */
 void Pmr171TxRefuse_Trip(uint8_t txpr_reason) { (void)txpr_reason; }   /* master's trip-push: the links, not tested here */
 void Board_SetPaBiasValue(uint32_t v) { (void)v; pa_offs++; }

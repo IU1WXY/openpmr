@@ -20,6 +20,7 @@
 #include "radio_management.h"
 #ifdef PMR171_BOARD
 #include "txprotect.h"
+#include "tuner.h"   // tuner-floor: tun_floor_use
 #include "pmr171_tuner_glue.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_swrsweep_glue.h"
@@ -398,7 +399,11 @@ bool RadioManagement_SetPowerStep(uint8_t step)
         return false;
     }
     const uint8_t top = RadioManagement_PowerStepTop();   /* steps-30-fix (L3): 25 where 26-30 add no drive */
-    const uint8_t st = step < 1u ? 1u : step > top ? top : step;
+    /* fix-364: kept as asked, the tuner's floor only on the step in use (PowerStepUse), so each band has its own. The step
+     * in use set back by a program that read it in STATE: the kept step under it stays */
+    const uint8_t set = RadioManagement_PowerStepSet();
+    uint8_t st = step < 1u ? 1u : top != 0u && step > top ? top : step;
+    if (set < st && RadioManagement_PowerStepUse(set) == st) st = set;
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - st));
     return true;
 #else
@@ -438,7 +443,7 @@ uint8_t RadioManagement_PowerStepShown(void)
 {
     /* steps-30-fix (L3): a step set above the top (a channel or a store from another variant or mode) is shown
      * as the top, and kept */
-    const uint8_t set = RadioManagement_PowerStepSet();
+    const uint8_t set = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet());   /* tuner-floor: raised to the floor */
     const uint8_t top = RadioManagement_PowerStepTop();
     return (set != 0 && top != 0 && set > top) ? top : set;
 }
@@ -449,7 +454,9 @@ uint8_t RadioManagement_PowerStep(void)
 #ifdef PMR171_BOARD
     if (set != 0 && pmr171_step_now != 0)
     {
-        return pmr171_step_now < set ? pmr171_step_now : set;
+        /* fix-364: unkeyed, worked out for the TX band now: a split onto another band makes no SetPowerLevel call */
+        const uint8_t now = ts.txrx_mode == TRX_MODE_TX ? pmr171_step_now : RadioManagement_PowerStepDrive(RadioManagement_PowerStepSet());
+        return now < set ? now : set;
     }
 #endif
     return set;
@@ -728,6 +735,40 @@ bool RadioManagement_UsesTxSidetone()
 static __IO bool radioManagement_SwitchTxRx_running; // band-drive: for RadioManagement_SetPowerLevel; defined below
 #endif
 
+/* tuner-floor: the step in use for a kept step set (ts.power_level's: the user's, a channel's, the store's), the one
+ * place a step is raised to the tuner's floor; ts.power_level itself stays as set. Never raised: the tune's, the tuner's
+ * and the SWR sweep's own level, and a level a protection put there; a held level (Pmr171TxProtect_LevelHeld) caps it. */
+uint8_t RadioManagement_PowerStepUse(uint8_t set)
+{
+#ifdef PMR171_BOARD
+    const bool keyed = ts.txrx_mode == TRX_MODE_TX || radioManagement_SwitchTxRx_running;
+    const uint32_t held = (uint32_t)Pmr171TxProtect_LevelHeld();
+    if ((keyed && RadioManagement_Tuning() && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT)
+            || (held == 0u && Pmr171TxProtect_Stepped()) || swrm.high_vswr_detected)
+    {
+        return set;
+    }
+    return tun_floor_use(Pmr171Tuner_PowerFloor(), set,
+                         keyed && held != 0u && held < PMR171_POWER_STEPS ? (uint8_t)(PMR171_POWER_STEPS - held) : 0u);
+#else
+    return set;
+#endif
+}
+
+/* tuner-floor: the step a kept step drives at in the mode now: raised to the floor, AM held to its step (max_am_power /
+ * 1000, step 2) and the mode's top; 0 not in steps */
+uint8_t RadioManagement_PowerStepDrive(uint8_t set)
+{
+#ifdef PMR171_BOARD
+    const uint8_t use = RadioManagement_PowerStepUse(set);
+    const uint8_t am = (uint8_t)(mchf_pa.max_am_power / 1000);
+    return use == 0u ? 0u : Pmr171EepromCal_StepInEffect((ts.dmod_mode == DEMOD_AM && use > am) ? am : use,
+                                                         ts.dmod_mode == DEMOD_FM);   /* steps-30-fix-3: FM's top on every way in */
+#else
+    return set;
+#endif
+}
+
 /**
  * @brief API Function, implements application logic for changing the power level including filter changes
  *
@@ -819,9 +860,8 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
         {
             const uint8_t set = (uint8_t)(PMR171_POWER_STEPS - power_level);
             const uint8_t am = (uint8_t)(mchf_pa.max_am_power / 1000);
-            uint8_t st = (ts.dmod_mode == DEMOD_AM && set > am) ? am : set;
-            st = Pmr171EepromCal_StepInEffect(st, ts.dmod_mode == DEMOD_FM);   /* steps-30-fix-3: FM's top on every way in */
-            power_modified |= st != set;
+            const uint8_t st = RadioManagement_PowerStepDrive(set);   /* tuner-floor: a kept step under the floor drives at the floor */
+            power_modified |= st != RadioManagement_PowerStepUse(set);
             pmr171_step_now = st;
             /* review-66 findings 1 and 2: a lower level asked for wins over the power in watts: the tune's own
              * level (SWR sweep, tuner, the user's tune power), the PA temperature step-down while keyed, and

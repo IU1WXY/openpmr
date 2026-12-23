@@ -354,6 +354,17 @@
     enableControls();
   }
   // Settings go one request at a time; a newer wish replaces an older one still waiting.
+  // fix-364b: the status line says why the radio runs at a higher power step than the page, or a program on the
+  // rigctld server, asked for; the next step taken as asked replaces that line.
+  let powerSaid = '';
+  function sayPower(asked, st) {
+    if (!asked || !(asked.power_step > 0)) return;
+    const why = O.powerWhy(asked, st);
+    if (why) say(why);
+    else if (powerSaid && ui.status.textContent === powerSaid) say('Power step ' + st.power_step + '.');
+    powerSaid = why || '';
+  }
+  let stepDown = 0; // fix-364c: the step the power box's arrows went down to, 0 for a typed one
   function setState(fields) {
     if (!control()) return;
     wanted = Object.assign(wanted || {}, fields);
@@ -362,7 +373,11 @@
     const go = async () => {
       while (wanted && session) {
         const f = wanted; wanted = null;
-        try { state = await session.setState(f); showState(); } catch (e) { say(e.message); }
+        try { state = await session.setState(f); showState(); sayPower(f, state);
+          const low = O.stepLowest(stepDown, f, state);
+          if (f.power_step) stepDown = 0;
+          if (low && !(wanted && wanted.power_step)) wanted = Object.assign({ power_step: 1 }, wanted);
+        } catch (e) { say(e.message); }
       }
       busy = false;
     };
@@ -388,12 +403,14 @@
   ui.freq.addEventListener('focus', () => ui.freq.select());
   ui.freq.addEventListener('blur', showState);
   ui.filter.onchange = () => setState({ filter_hz: +ui.filter.value });
+  let arrows = false; // fix-364c: the box's last change came from its arrows or the arrow keys, not from typing, a paste or a delete
+  ui.power.addEventListener('input', e => { arrows = !/^(insertText|insertComp|insertFrom|delete)/.test(e.inputType || ''); });
   ui.power.onchange = () => {
-    if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= O.stepTop(state, state.mode === 5)) setState({ power_step: n }); return; } // power-steps, steps-30
+    if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= O.stepTop(state, state.mode === 5)) { stepDown = arrows && n < state.power_step ? n : 0; setState({ power_step: n }); } return; } // power-steps, steps-30
     const w = parseFloat(ui.power.value); if (w > 0) setState({ power_dw: Math.round(w * 10) });
   };
   // rigctl.js: other programs through the app's rigctld server, keyed through the same PTT path as the button
-  window.pmrRig = { session: () => session, control: () => !!control(),
+  window.pmrRig = { session: () => session, control: () => !!control(), sayPower,
     ptt: on => { if (on) { pressPtt(); pttClient = true; } else releasePtt(); return !!(session && session.keep.held) === on; },
     stop: () => { const sent = !!session && session.pttStop(); releasePtt(); return sent; } };   // a program's own unkey: the radio is told even when no key-up is held here
   window.pmrTune = { may: () => !!control(), set: f => setState(f), now: () => (state ? { hz: state.rx_hz, mode: state.mode } : null) };   // spots and tune links (spots-ui.js): only with control, never PTT

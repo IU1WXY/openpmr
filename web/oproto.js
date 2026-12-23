@@ -16,6 +16,14 @@
   // steps-30-fix-4 (#214 review point 8): the radio's stock top, which it sends as FM's top (step_fm_top); 25 when not sent
   const stepStock = state => (state && state.step_fm_top) || POWER_STEP_STOCK;
   const powerStepRed = (n, stock) => n > (stock || POWER_STEP_STOCK);
+  // fix-364b: why the step in use (STATE's) is over the one just asked for, or null: only the tuner's lowest step
+  // raises one. For the page's own power field and for the programs on the app's rigctld server.
+  // fix-364c: one step down on the page (to `down`, 0 none) that the radio raised back is at its own tuner's lowest: the
+  // page then sends step 1, "the lowest", as the radio's panel keeps it, so every band goes to its own lowest
+  const stepLowest = (down, asked, state) => !!(down > 1 && asked && asked.power_step === down && state && state.power_step > down);
+  const powerWhy = (asked, state) => (asked && asked.power_step > 0 && state && state.power_step > asked.power_step
+    ? 'Power step ' + state.power_step + ', not ' + asked.power_step + ': the lowest the radio\'s own tuner works at on this band. To go lower, turn on Low power in the radio\'s Transmit settings.'
+    : null);
   const STEP_TOP_OLD = 25; // steps-30-fix: a radio that sends no step tops (older firmware) is offered 1-25
   // steps-30-fix: the highest step the radio offers, from STATE's step tops, outside FM or in FM
   const stepTop = (state, fm) => (state && (fm ? state.step_fm_top : state.step_top)) || STEP_TOP_OLD;
@@ -954,7 +962,7 @@
     JS8_SUBS, JS8_MODES, JS8_TABLES, JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_NO_CMD, Js8Flag, JS8_ROW_LOST, Js8Table,
     Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, CAP_PACKET, PACKET_MIN, PACKET_MAX, packetCheck, TX_CHECKS, TX_CHECKS_MORE, txStateRows, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
     encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,
-    CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_STEP_MAX, POWER_STEP_MAX, POWER_STEP_STOCK, powerStepRed, stepStock, STEP_TOP_OLD, stepTop, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
+    CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_STEP_MAX, POWER_STEP_MAX, POWER_STEP_STOCK, powerStepRed, powerWhy, stepLowest, stepStock, STEP_TOP_OLD, stepTop, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
     bitmap, bitsOf, LABEL_MAX, MENU_KINDS, MF, SF, KeyAction, KEYS, TS, SCALE_DBM,
     UPD_BASE, UPD_END, UPD_ALIGN, UPD_CHUNK_MIN, UPD_CHUNK_MAX, UPD_READ_MAX, UPD_STATES, UPD_REASONS, UPD_ACKS, crc32 };
   root.Oproto = api;

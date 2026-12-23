@@ -137,6 +137,8 @@ uint8_t RadioManagement_PowerStepStock(void);     /* steps-30-fix: the stock's t
 uint8_t RadioManagement_PowerStepShown(void);
 bool RadioManagement_SetPowerStep(uint8_t step);   /* pa-panel: the link's STATE_SET and the PA panel; false when not in steps */
 uint8_t RadioManagement_PowerStep(void);
+uint8_t RadioManagement_PowerStepUse(uint8_t set);     /* tuner-floor: the step in use for a kept one, raised to the tuner's floor */
+uint8_t RadioManagement_PowerStepDrive(uint8_t set);   /* tuner-floor: and as the mode drives it (AM's hold, the top) */
 
 typedef struct
 {

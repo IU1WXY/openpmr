@@ -175,6 +175,17 @@ void Pmr171UiKeys_Stays(uint32_t hz)
     Pmr171UiModes_Note(t);   /* a mode with a screen of its own says it there */
 }
 const char* Pmr171UiKeys_Message(void) { return ready ? st.msg : NULL; }
+bool Pmr171UiKeys_PanelNote(const char* s)
+{
+    static char t[64];
+    if (!ready || st.panel == UK_P_NONE || s == NULL)
+        return false;
+    snprintf(t, sizeof t, "%s", s);
+    for (char* p = t; *p; p++) { if (*p == '\n') { *p = ' '; } }
+    st.msg = t;
+    st.bar_ms = UK_BAR_MS;
+    return true;
+}
 const char* Pmr171UiKeys_Notice(void) { return ready ? uk_notice(&st) : NULL; }   /* keys-ind */
 
 /* menus: channel mode's key line as last drawn, NULL for the main screen's; Poll follows it at RX only, as the
@@ -643,6 +654,8 @@ static void panel_load(void)
         else if (r->src == UK_SRC_PWR)   /* pa-panel: the step in use (0, not in steps, shows as 1) */
         {
             st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
+            const char *low = Pmr171Tuner_LowPowerNote();   /* tuner-floor: a saved step under the tuner's */
+            if (low != NULL) st.msg = low;
         }
         else if (r->src == UK_SRC_RXO)   /* dead-keys: the RIT or XIT offset */
         {
@@ -678,8 +691,17 @@ static bool panel_set(unsigned i)
     }
     else if (r->src == UK_SRC_PWR)
     {   /* pa-panel: the link's STATE_SET setter, then what the radio took */
-        (void)RadioManagement_SetPowerStep((uint8_t)st.val[st.panel][i]);
+        const uint8_t ask = (uint8_t)st.val[st.panel][i];
+        const bool under = RadioManagement_PowerStepUse(ask) > ask;   /* fix-364: turned down at the tuner's lowest: */
+        (void)RadioManagement_SetPowerStep(under ? 1u : ask);         /* "the lowest" kept, each band's own */
         st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
+        const char *low = Pmr171Tuner_LowPowerNote();   /* tuner-floor */
+        if (low != NULL) st.msg = low;
+        else if (under)
+        {
+            st.msg = "Tuner's lowest; see Low power";
+            Pmr171Tuner_RaisedSaid();   /* fix-364c: said here, so the tuner's own note doesn't take its place */
+        }
     }
     else if (r->src == UK_SRC_RXO)
     {   /* dead-keys: the offset, to 20 Hz; RIT heard at once, XIT at the next key-up (every TX check sees it) */
@@ -700,6 +722,8 @@ static bool panel_set(unsigned i)
             if (Pmr171UiApps_RowSetLink((unsigned)row, st.val[st.panel][i]) != 0 && Pmr171UiApps_LinkWhy(&note))
                 st.msg = note;   /* fix-66-4 (Q10): why the watts were refused, on the key line */
         }
+        const char *low = r->ctl == UK_SET_LOW_POWER ? Pmr171Tuner_LowPowerNote() : NULL;   /* tuner-floor */
+        if (low != NULL) st.msg = low;
         st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, set_get(r->ctl), 0);
     }
 #ifdef USE_FREEDV
@@ -1182,7 +1206,8 @@ void Pmr171UiKeys_Poll(void)
         pressed |= chan_bar != was;
     }
     const bool on = uk_bar_on(&st) || chan_bar != NULL;
-    if (pressed || on != bar_shown)
+    static char note[48];
+    if (uk_note_new(&st, note, sizeof note) || pressed || on != bar_shown)   /* fix-364c: an open panel's note came or ended */
     {
         bar_shown = on;
         Pmr171MainView_SetKeyBar(on);

@@ -156,6 +156,7 @@ enum uk_rxo_ctl { UK_RXO_RIT = 0, UK_RXO_XIT };
 enum uk_set_ctl { UK_SET_LINE_OUT = 0, UK_SET_BURST, UK_SET_USB_FMT, UK_SET_LINE_IN,
     UK_SET_WATT, UK_SET_TX_RANGE, UK_SET_TUNE_PWR,   /* keys-ind: the PA panel's */
     UK_SET_SWR_TRIP, UK_SET_TX_TIMER, UK_SET_PA_TEMP, UK_SET_ATU, UK_SET_ATU_AUTO, UK_SET_ATU_ACCEPT,   /* menus-fix: the PA panel's too */
+    UK_SET_LOW_POWER,   /* tuner-floor: the PA panel's too */
     UK_SETS };
 unsigned uk_set_key(unsigned ctl);   /* the config id, 0 for none */
 /* R/X (dead-keys): RIT, XIT or off, the stock's R/X press; the two offsets kept apart (the stock's
@@ -190,7 +191,7 @@ enum uk_menu_item { UK_MENU_COMP = 0, UK_MENU_MIC, UK_MENU_FMDEV, UK_MENU_TONE_T
 enum { UK_SPEC_SPAN = 0, UK_SPEC_RANGE, UK_SPEC_WFSPEED };
 int32_t uk_spec_to_uhsdr(unsigned ctl, int32_t v);
 int32_t uk_spec_from_uhsdr(unsigned ctl, int32_t u);
-#define UK_ROWS_MAX 10u   /* the DSP panel's 10 */
+#define UK_ROWS_MAX 11u   /* the Power panel's 11 */
 typedef struct {
     const char *label, *unit;
     const char *const *opt;            /* the choices' names, NULL for a number */
@@ -345,6 +346,9 @@ uk_out_t uk_double(uk_state_t *s, unsigned key, int arg);
 size_t uk_bar(const uk_state_t *s, const uk_pair_t **out);
 /* 1 while the key line shows: UK_BAR_MS after a key, or always when set (SET). */
 int uk_bar_on(const uk_state_t *s);
+/* fix-364c: 1 when an open panel's note isn't the one in last (n bytes, "" none), which then has it: the key line, where
+ * a panel's note shows, is drawn again. */
+int uk_note_new(const uk_state_t *s, char *last, size_t n);
 void uk_tick(uk_state_t *s, uint32_t dt_ms);
 /* 1 while BW has the width open (the knob turns it); a press of another key, BW again or UK_BW_MS with no turn closes it */
 int uk_bw_open(const uk_state_t *s);

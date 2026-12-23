@@ -3224,11 +3224,28 @@ static void UiDriver_ShowTxProtect(const char *txt)
     }
     uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_HOLD_MS);
 }
+// fix-364c: a note that is no protection's: on the key line while a panel is open (over the spectrum it would cut the panel)
+static void UiDriver_ShowNote(const char *txt)
+{
+#if defined(PMR171_CAT)
+    bool Pmr171UiKeys_PanelNote(const char *s);   // pmr171_uikeys_glue.h
+    if (Pmr171UiKeys_PanelNote(txt)) { return; }
+#endif
+    UiDriver_ShowTxProtect(txt);
+}
 // a note that stays as long as its cause does (NULL: it ended, the note goes after its hold). Drawn once; another
 // note's hold runs out first
 static void UiDriver_HoldNote(const char *txt)
 {
     static const char *was;
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    bool Pmr171UiKeys_PanelNote(const char *s);   // review-364-3: on the key line while a panel is open, as ShowNote's
+    if (txt != NULL && Pmr171UiKeys_PanelNote(txt))
+    {
+        was = txt;
+        return;
+    }
+#endif
     if (txt != NULL && (txt != was || !ui_note.up))
     {
         UiDriver_ShowTxProtect(txt);
@@ -7385,7 +7402,19 @@ void UiAction_ChangePowerLevel()
         if (pl < first) pl = first;   // a step above the top is shown as the top: the next press goes on from there
     }
 #endif
-    incr_wrap_uint8(&pl,first,RadioManagement_PowerLevelMin());   // power-steps: the PMR-171's 30 steps
+    uint8_t last = RadioManagement_PowerLevelMin();
+#ifdef PMR171_BOARD
+    const uint8_t fl = Pmr171Tuner_PowerFloor();   // tuner-floor: wraps at the tuner's lowest step
+    if (top != 0 && fl != 0 && fl <= top)
+    {
+        last = (uint8_t)(PMR171_POWER_STEPS - fl);
+        if (pl > last) pl = last;   // a kept step under the floor is in use as the floor
+    }
+#endif
+    incr_wrap_uint8(&pl,first,last);   // power-steps: the PMR-171's 30 steps
+#ifdef PMR171_BOARD
+    if (pl == last) pl = RadioManagement_PowerLevelMin();   // fix-364: "the lowest" kept, each band's own
+#endif
 	UiDriver_HandlePowerLevelChange(ts.band_effective, pl);
 
 }
@@ -8598,7 +8627,7 @@ void UiDriver_TaskHandler_MainTasks()
 	            const char *tt = Pmr171Tuner_Tick(ms);   // the tuner: its relays, its tune's key-up and ends
 	            if (tt != NULL)
 	            {
-	                UiDriver_ShowTxProtect(tt);   // a tune's end, in plain words, where the notes show
+	                UiDriver_ShowNote(tt);   // a tune's end, in plain words, where the notes show
 	            }
 	        }
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)   // pmr171_sat_glue.c is in the CAT list
@@ -8606,7 +8635,7 @@ void UiDriver_TaskHandler_MainTasks()
 	            const char *st = Pmr171Sat_Tick(ms);   // satellite tracking: Doppler on receive and the split TX, every 250 ms
 	            if (st != NULL)
 	            {
-	                UiDriver_ShowTxProtect(st);   // why tracking stopped
+	                UiDriver_ShowNote(st);   // why tracking stopped
 	            }
 	        }
 #endif
@@ -8623,7 +8652,7 @@ void UiDriver_TaskHandler_MainTasks()
 	        const char *why = Pmr171TxRefuse_Tick(); // tx-indicator: a refused key-up's reason, PTT_STATE to the links
 	        if (why != NULL)
 	        {
-	            UiDriver_ShowTxProtect(why);
+	            UiDriver_ShowNote(why);
 	        }
 #ifdef PMR171_CAT // the channel store comes with the PMR-171 CAT
 	        if (ts.txrx_mode != TRX_MODE_TX)   // the note's 1 s display waits for RX
@@ -8631,7 +8660,7 @@ void UiDriver_TaskHandler_MainTasks()
 	            const char *note = Pmr171Chan_Note();   // a save refused, the store read only or closed
 	            if (note != NULL)
 	            {
-	                UiDriver_ShowTxProtect(note);
+	                UiDriver_ShowNote(note);
 	            }
 	        }
 #endif

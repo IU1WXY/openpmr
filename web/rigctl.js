@@ -66,7 +66,11 @@
     try {
       switch (req.op) {
         case 'state': return { answer: stateOf(await s.getState()) };
-        case 'set_state': return { answer: stateOf(await s.setState(req.fields)) };
+        case 'set_state': {
+          const st = await s.setState(req.fields);
+          if (rig.sayPower) rig.sayPower(req.fields, st); // Hamlib has no way to tell its program why the step is higher: the page does
+          return { answer: stateOf(st) };
+        }
         case 'meters': {
           const m = s.meters;
           if (!m) return { answer: {} };

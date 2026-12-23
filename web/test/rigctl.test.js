@@ -98,6 +98,17 @@ test('a program\'s unkey reaches the radio once, held or not, and only that one 
   assert.equal(d.s.pttStop(), false, 'no link: nothing sent');
 });
 
+test('a step a program asks for goes to the page with the step in use, which the program reads back', async () => {
+  const st = { rx_hz: 7074000, tx_hz: 7074000, mode: 7, flags: 0, filter_hz: 3000, power_step: 14 };
+  const said = [];
+  const rig = { session: () => ({ connected: true, setState: async () => st }), control: () => true,
+    sayPower: (asked, now) => said.push(O.powerWhy(asked, now)) };
+  const a = await R.answer(rig, { id: 1, op: 'set_state', fields: { power_step: 1 } });
+  assert.equal(a.answer.power_step, 14);
+  assert.equal(said.length, 1);
+  assert.match(said[0], /^Power step 14, not 1: /);
+});
+
 test('no link, a radio error and an unknown op', async () => {
   assert.deepEqual(await R.answer({ session: () => null }, { id: 1, op: 'state' }), { error: { why: 'link' } });
   const err = new O.OprotoError(7, 'busy');
