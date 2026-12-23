@@ -2892,7 +2892,7 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
             off.finish()                         # its port closed before the next session; a failed one stops the row
         except Exception as e:
             raise Stop(f"the probe read TX off, but the unkey command failed: {e}") from e
-        if v["txl"][1] - n0 > 1:
+        if ctx.touch is not None and v["txl"][1] - n0 > 1:
             raise Stop(f"the radio was touched: {v['txl'][1] - n0} key-ups counted, not the row's one")
         touch_keep(ctx, v)
         res["txl"] = v["txl"] if v["txl"][1] == n0 + 1 else res["txl"]
