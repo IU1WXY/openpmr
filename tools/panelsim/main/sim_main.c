@@ -256,6 +256,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
+#define SETWALK_PARTS 10u   /* fix-338-2: setwalk1 to setwalk10, the settings walk's rows in parts of at most 18.0 of the record's 24 MB (MiB), measured (check.py reads this line) */
 static const char* const UI_SCENES[] = { "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "cwstored", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
@@ -1615,6 +1616,38 @@ static void ui_scene(const char* s)
                     if (sim_n_chan_import != 1) sw_fail(ST_R_CHAN_IMPORT, "import: not done on the second press");
                 }
             }
+            /* settings-app-fix: every group and each of its rows one turn at a time (every page and
+             * its scroll), then back to the groups; the covered, band and lost-text checks span it all.
+             * fix-338: the whole walk overflowed the 24 MB record, so it runs as SETWALK_PARTS scenes,
+             * setwalk1 to setwalk<SETWALK_PARTS>, each a run of the walk's rows in table order: together
+             * they walk every group and row, whatever ST_GROUPS is */
+            if (!strncmp(s, "setwalk", 7))
+            {
+                char* end;
+                const unsigned long k = strtoul(s + 7, &end, 10);   /* fix-338-2: a number, setwalk1 to setwalk<SETWALK_PARTS> */
+                if (s[7] < '1' || s[7] > '9' || k > SETWALK_PARTS || *end != '\0') { fprintf(stderr, "%s: no such part of the walk\n", s); host_exit(2); }
+                const unsigned part = (unsigned)k - 1u;
+                /* fix-338-2: one group alone (the 11th) overflowed the record, so a part is a run of the walk's
+                 * rows (every group's, in table order), split evenly: a part may start or end inside a group,
+                 * and a part that starts inside one turns straight to its first row */
+                unsigned n[ST_GROUPS], total = 0;
+                for (unsigned g = 0; g < ST_GROUPS; g++) { uint16_t a[ST_ROWS]; n[g] = st_rows(g, ST_M_PMR171, a, ST_ROWS); total += n[g]; }
+                const unsigned r0 = part * total / SETWALK_PARTS, r1 = (part + 1) * total / SETWALK_PARTS;
+                const bool last = part + 1u == SETWALK_PARTS;
+                Pmr171UiApps_Key(UK_TURN, false, -(int)ST_GROUPS);
+                for (unsigned g = 0, at = 0, on = 0; g < ST_GROUPS; at += n[g], g++)
+                {
+                    /* a group with rows goes where its rows go; one without, in the part its place falls in */
+                    if (n[g] ? (at >= r1 || at + n[g] <= r0) : (at < r0 || (at >= r1 && !last))) continue;
+                    const unsigned lo = r0 > at ? r0 - at : 0u, hi = r1 < at + n[g] ? r1 - at : n[g];
+                    if (g != on) { Pmr171UiApps_Key(UK_TURN, false, (int)(g - on)); on = g; }
+                    Pmr171UiApps_Key(UK_ENC, false, 0);
+                    if (lo != 0) Pmr171UiApps_Key(UK_TURN, false, (int)lo);
+                    steps(2);
+                    for (unsigned r = lo + 1; r < hi; r++) { Pmr171UiApps_Key(UK_TURN, false, 1); steps(2); }
+                    Pmr171UiApps_Key(UK_LR, false, -1); steps(2);
+                }
+            }
             if (!strcmp(s, "setpage")) { Pmr171UiApps_Key(UK_NUM, false, 6); Pmr171UiApps_Key(UK_TURN, false, 3); }   /* Scan, its 4th row */
             if (!strcmp(s, "settext")) {   /* Modes, the FT8 station row: "VE1" typed, the entry on the 1 */
                 Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 27); Pmr171UiApps_Key(UK_ENC, false, 0);
@@ -1810,6 +1843,7 @@ int main(int argc, char** argv)
     const int rly = !strcmp(scene, "rlykeys") ? 1 : !strcmp(scene, "rlyauto") ? 2 : !strcmp(scene, "rlyfail") ? 3 : !strcmp(scene, "rlywait") ? 4 : !strcmp(scene, "rlystrobe") ? 5 : 0;
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
+    if (!strncmp(scene, "setwalk", 7)) ui = scene;   /* fix-338: its parts, checked where the walk runs */
     stream_path = argv[2];
     if (!lsb && !battery && !batgreen && !batyellow && !fm && !split && !strong && !startup_stop && !ui && !tun && !rly && !spec_only && !wf_only && !zoom && !l25 && !l12 && !txpwr && !pwrstep && !prompt && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
     man = fopen(argv[3], "w");

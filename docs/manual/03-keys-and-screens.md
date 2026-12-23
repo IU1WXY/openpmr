@@ -74,7 +74,7 @@ A panel is a short list of settings a key opens. Turn the knob to pick a row. Pr
 | DSP | DSP | NR, NR type (spectral or LMS), NR strength, NB, NB threshold, Auto notch, Manual notch, Notch, Notch width, TONE |
 | Power | PA | Power step (1-30, new setting starts at 5; 26-30 show red), Watt protection (1-50 W, default 20), TX range, Tune power, SWR trip, TX timer, PA temp limit, Antenna tuner, Auto tune at SWR, Tuner accepts SWR. The last six are the same settings as in Settings, not copies. |
 | CTCSS | SPLIT hold | TX tone, RX tone, Tone burst (off, 1750 Hz, 2135 Hz) |
-| USB audio | RF hold | Format (receive audio, or I/Q for SDR), USB/line in gain |
+| USB audio | RF hold | Format (receive audio, or I/Q for SDR), Line in gain |
 | RIT and XIT | R/X hold | RIT and XIT, plus or minus 1200 Hz in 20 Hz steps |
 | CW keyer | Modes list, CW, ▶ | Speed (5-48 wpm), Keyer (iambic, reversed, straight), Pitch, Break-in |
 
@@ -84,7 +84,7 @@ On the JS8 screen a knob press writes a message and MENU opens ready answers ([c
 
 XIT moves the transmit frequency only, and every TX rule checks the moved frequency. <!-- TX -->
 
-The USB audio panel's rows drive nothing yet (README, What doesn't work yet). Whether that still holds for the USB/line in gain row is not known.
+The USB audio panel is built, not tested with a PC. Format is Settings' USB to the PC: receive audio, or I/Q for SDR programs. Line in gain is Settings' Line in gain, the line in jack's level. With USB audio as the TX source, the computer's level sets TX and the row keeps its value.
 
 <!-- source: firmware/uikeys/uikeys.c (panels), docs/public/release-notes-test11.md, README.md -->
 
