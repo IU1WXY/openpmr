@@ -1,5 +1,5 @@
 Good morning Dave, copy you 579 here in Moncton	zqCJOSsLGr++/1	tU+B+ZU2xnKF/0	rlKzGd++++++/2	|	GOOD MORNING DAVE, 	COPY YOU 579 HERE I	N MONCTON
-Thanks for the call VE1ABC, my name is Mike and QTH is Halifax NS	+eksSJW2zoD+/1	v42m4UcGruuB/0	-bQ6rdXomrXt/0	qDruqwcF++++/2	|	THANKS FOR THE CALL 	VE1ABC, MY 	NAME IS MIKE AND QTH 	IS HALIFAX NS
+Thanks for the call VE1ABC, my name is Mike and QTH is Halifax NS	+eksSJW2zoD+/1	v42mF7Eg6l++/0	tZWzAqDhF2++/0	yiDOT3TUDEfZ/2	|	THANKS FOR THE CALL 	VE1ABC, 	MY NAME IS MIKE 	AND QTH IS HALIFAX NS
 Signal report 559 from FN84, antenna is a dipole at 30 feet	tYdFtDU0xWt+/1	usxD3Nr-MXfN/0	tyv1t1uWp+++/2	|	SIGNAL REPORT 559 FROM 	FN84, ANTENNA IS A 	DIPOLE AT 30 FEET
 Hello K1XYZ, you are 5 and 7 here, name is Bob	tYuN9B1H8DQd/1	uR+Zopu7B3Yt/0	zuaDwLeRSSH+/2	|	HELLO K1XYZ	, YOU ARE 5 AND 7 	HERE, NAME IS BOB
 73 and thanks for the QSO, hope to see you again	xiUM7wBjd4u7/1	mrR8RlB4TW0l/0	+yUKP+++++++/2	|	73 AND THANKS FOR TH	E QSO, HOPE TO SEE 	YOU AGAIN
@@ -20,7 +20,7 @@ Can you give me a signal report please	tYs+utgmz1Il/1	tYdFtDx2F+++/2	|	CAN YOU G
 Your signal is strong, S9 plus 10 over here	+yhnJdGsDyZ+/1	uQp2l4GUu6++/0	tkLxn7++++++/2	|	YOUR SIGNAL IS STRONG	, S9 PLUS 10 	OVER HERE
 Name is Pierre, QTH Quebec City, grid FN46	-bQ6lrSg6rXt/1	tofB3yQ6nPN+/0	usl0++++++++/2	|	NAME IS PIERRE, QTH 	QUEBEC CITY, GRID 	FN46
 Rain all day, 12 degrees and windy	-ZKl73Ue13R0/1	xFksVB3yFwd+/2	|	RAIN ALL DAY, 1	2 DEGREES AND WINDY
-Going portable tomorrow, VE1ABC/P from the lighthouse	uTqzXypnGsHF/1	mM0ZqpGGdS69/0	t07SkpF+++++/2	|	GOING PORTABLE TOMORROW, V	E1ABC/P FROM T	HE LIGHTHOUSE
+Going portable tomorrow, VE1ABC/P from the lighthouse	uTqzXypnGsHF/1	mM1uvrQ24xWt/0	nE0EvTcV++++/2	|	GOING PORTABLE TOMORROW, V	E1ABC/P FROM 	THE LIGHTHOUSE
 Hi Tom, long time no hear, how is the family	t0cjW4DVzE++/1	+iAZxm8Qyw53/0	sYS0No2F++++/2	|	HI TOM, LONG 	TIME NO HEAR, HOW I	S THE FAMILY
 Running a KX3 at 10 watts to a magnetic loop	xku2MIKIsa6+/1	xWTESHovjoL+/0	uyJ+++++++++/2	|	RUNNING A KX3 AT 	10 WATTS TO A MAGNETIC 	LOOP
 Signal fading badly, can you repeat the last	tYdFzn1xhi8+/1	uQyMt+7skiJ+/0	t05xi3++++++/2	|	SIGNAL FADING BADLY	, CAN YOU REPEAT T	HE LAST
@@ -32,7 +32,7 @@ Good luck on the contest this weekend	zqBq+jCiJW2+/1	trVql7ip++++/2	|	GOOD LUCK 
 Checking in to the Maritime net, VE1XYZ from Halifax	-+1eM8ud05++/1	yZkQe0eR8WM1/0	w91hNk3ruqp+/2	|	CHECKING IN TO THE 	MARITIME NET, VE1	XYZ FROM HALIFAX
 Net control is standing by for check ins	r076Kj3Rhd2+/1	yuEsUhyw5CV+/2	|	NET CONTROL IS STANDING 	BY FOR CHECK INS
 Thanks for the net, 73 to all	+eksSJW2e0eQ/1	xiOZl72V++++/2	|	THANKS FOR THE NET, 	73 TO ALL
-Late check in from VE9ABC in Fredericton, grid FN65	usKrVdGlS78d/1	mOGZqr2tcNXJ/0	uR5bZRXJ++++/2	|	LATE CHECK IN FROM V	E9ABC IN FREDERICTON	, GRID FN65
+Late check in from VE9ABC in Fredericton, grid FN65	usKrVdGlS78d/1	mOHuvreM++++/0	tcNXKDYonjmf/2	|	LATE CHECK IN FROM V	E9ABC IN 	FREDERICTON, GRID FN65
 Roger, will call again tomorrow at 1400 UTC	tf+53Vqxt8t+/1	ye-Puo3i5mf+/0	wNFaV+++++++/2	|	ROGER, WILL CALL 	AGAIN TOMORROW AT 140	0 UTC
 I have a Yaesu FT-891 and a small amp	qxgIrPu4AJOP/1	y9OSi9Ntql++/0	tlRG++++++++/2	|	I HAVE A YAESU FT-8	91 AND A SMALL 	AMP
 QSB is bad now, signal going up and down	wqA6mzbwbGr+/1	tYdF3kbuykM5/0	thnF++++++++/2	|	QSB IS BAD NOW, 	SIGNAL GOING UP AND 	DOWN
@@ -43,21 +43,21 @@ Temperature is 95 degrees and humid	-lXeRXC3ksT+/1	yiBntGH+++++/2	|	TEMPERATURE 
 G4XYZ, your signal is great here in Maine	u9Wg91hL3Vyh/1	tYdEXhvXzug7/0	rz74V+++++++/2	|	G4XYZ, YOUR 	SIGNAL IS GREAT HERE I	N MAINE
 Antenna problems today, SWR is 3 to 1 on 40 meters	tr-N4uT-SqDO/1	u0uqDjeZs4ot/0	xXRxqcV+++++/2	|	ANTENNA PROBLEMS TODAY, S	WR IS 3 TO 1 ON 	40 METERS
 Fixed the coax, now SWR is 1.2 on 40	yhO69m1UBV0F/1	uRrBP076XjWV/0	v1PpBk5F++++/2	|	FIXED THE COAX	, NOW SWR IS 1	.2 ON 40
-Thank you for the QSO, VK2ABC, very far away	upM+uziud05+/1	wjaDaKain7fZ/0	uR-3VzM+-X++/2	|	THANK YOU FOR THE 	QSO, VK2ABC	, VERY FAR AWAY
-Just got a DX contact with New Zealand ZL1ABC	tc6mzhB3bpsl/1	+uVKEvqzgSp+/0	x0HwO+++++++/2	|	JUST GOT A DX CONTACT 	WITH NEW ZEALAND ZL	1ABC
+Thank you for the QSO, VK2ABC, very far away	upM+uziud05+/1	wjaDaKaip+++/0	tZdL3VmR+gt+/0	t+qF++++++++/2	|	THANK YOU FOR THE 	QSO, VK2	ABC, VERY FAR 	AWAY
+Just got a DX contact with New Zealand ZL1ABC	tc6mzhB3bpsl/1	+uVKEvqzgSp+/0	x0ySwd++++++/2	|	JUST GOT A DX CONTACT 	WITH NEW ZEALAND ZL	1ABC
 Working from my camper at a park near the lake	tr+Fk3UE2+++/1	+UxIGPSZpl++/0	vxHYS0NZv8++/2	|	WORKING FROM MY 	CAMPER AT A PARK 	NEAR THE LAKE
 Moving to 7.078 MHz, see you there	-b8ZugGKh5OT/1	vSKDO0F-FwC+/2	|	MOVING TO 7.078 	MHZ, SEE YOU THERE
 Good night all, going to bed, 73	zqByuNZXGr++/1	uTqYFD-g6tOd/2	|	GOOD NIGHT ALL, 	GOING TO BED, 73
 Sorry my english is not good, I am learning	+ahnmVp2eQ++/1	-fEw26focl++/0	y-ZF++++++++/2	|	SORRY MY ENGLISH IS 	NOT GOOD, I AM 	LEARNING
-Hola amigo, bienvenido, mi nombre es Carlos, LU1ABC	t0Pp5oc8WXeQ/1	uKW2f41IDWp+/0	uQx4gc5Gfn10/0	stzGg6kPrM0Z/0	tfZ+++++++++/2	|	HOLA AMIGO, 	BIENVENIDO	, MI NOMBRE E	S CARLOS, LU1A	BC
+Hola amigo, bienvenido, mi nombre es Carlos, LU1ABC	t0Pp5oc8WXeQ/1	uKW2f41IDWp+/0	uQx4gc5Gfn10/0	stzGg6kPrM1+/0	tZdK++++++++/2	|	HOLA AMIGO, 	BIENVENIDO	, MI NOMBRE E	S CARLOS, LU1	ABC
 Buenos dias, senal 55 aqui en Mendoza	ztvEv44P3M0K/1	ZpGWHCXRnbsj/0	uV06jH7+++++/2	|	BUENOS DIAS, SEN	AL 55 AQUI EN M	ENDOZA
 Bonjour, je suis a Montreal, mon nom est Marc	tlje4DfWMEf3/1	sbVEyqDcOMf+/0	vXO63U+f3+++/2	|	BONJOUR, JE SUI	S A MONTREAL, MON N	OM EST MARC
-Guten Tag, mein Name ist Hans, QTH Berlin, DL2ABC	u8whreYGI6l+/1	-WY5zAqC6u7+/0	teqDh3l5oI6l/0	t8vhCHwO++++/2	|	GUTEN TAG, 	MEIN NAME IST H	ANS, QTH BERLIN, 	DL2ABC
-Thanks for the contact, EA3ABC in Barcelona, 73	+eksSJW3diXh/1	m4jX7fg5tNOX/0	uRTYV+++++++/2	|	THANKS FOR THE CONTACT, 	EA3ABC IN BARCELONA	, 73
+Guten Tag, mein Name ist Hans, QTH Berlin, DL2ABC	yh8C1OYGI6l+/1	-WY5zAqC6u7+/0	teqDh3l5oI6l/0	t8vhCySwd+++/2	|	GUTEN TAG, 	MEIN NAME IST H	ANS, QTH BERLIN, 	DL2ABC
+Thanks for the contact, EA3ABC in Barcelona, 73	+eksSJW3diXh/1	m4jZnphGj+++/0	xhiH3RiJ++++/2	|	THANKS FOR THE CONTACT, 	EA3ABC IN 	BARCELONA, 73
 Antena is a simple dipole, low on the roof	tf055GqjHHN+/1	tyqDYUQPOd05/0	tYxC++++++++/2	|	ANTENA IS A SIMPLE 	DIPOLE, LOW ON THE 	ROOF
-Recieve is good but I cant transmit yet, teh amp is broken	t41q818WeQ++/1	zqBn1qtsoL++/0	yxBN3s26Y0uN/0	tlRIXhu-AV++/2	|	RECIEVE IS 	GOOD BUT I CANT 	TRANSMIT YET, TEH 	AMP IS BROKEN
+Recieve is good but I cant transmit yet, teh amp is broken	xwz4W4Y2Xkw5/1	tY3fljakTbhV/0	uUmGqG72zxQN/0	qDV7nJ++++++/2	|	RECIEVE IS GOOD 	BUT I CANT TRANSMIT 	YET, TEH AMP 	IS BROKEN
 My freqency is drifting a little bit, sorry	tZWn9WAT47Gr/1	tXyy9N+Hry0V/0	uRyaV+++++++/2	|	MY FREQENCY IS 	DRIFTING A LITTLE BIT	, SORRY
-Propogation poor today, only local stations	zV2J33HA18Cj/1	v-WlpcXlMNdE/0	-g2F++++++++/2	|	PROPOGATION 	POOR TODAY, ONLY LOCAL 	STATIONS
+Propogation poor today, only local stations	yV+5CcYK2GPR/1	v-WlpcXlMNdE/0	-g2F++++++++/2	|	PROPOGATION 	POOR TODAY, ONLY LOCAL 	STATIONS
 Wil call you later, busy now, TNX es 73	u0XplSZ+nl++/1	uYGGrth4zIeQ/0	vv86tOd+++++/2	|	WIL CALL YOU 	LATER, BUSY NOW, 	TNX ES 73
 FB OM, UR RST 579, QTH Vancouver, NAME Ed	uWCmg6ppN4mR/1	tWaDh3kyUo6l/0	-bO78+++++++/2	|	FB OM, UR RST 	579, QTH VANCOUVER, 	NAME ED
 TNX FER QSO ES 73, HPE CUAGN SOON	vvCGMhQ1js9+/1	uR63Va+8d+++/2	|	TNX FER QSO ES 73	, HPE CUAGN SOON
@@ -67,11 +67,11 @@ WX here is cloudy, TEMP 15 C, wind from west	waEyL3NhjH3N/1	vqTWmBeXjtwt/0	zmSvu
 QRZ? Is the frequency in use?	Y015bvHqSIGH/1	Y5ilY6yksqbb/2	|	QRZ? IS THE FRE	QUENCY IN USE?
 QSY to 10.130 MHz, will meet you there	xy8Zt0f1OBWx/1	vSKD+Jz2VyR+/0	+ep+++++++++/2	|	QSY TO 10.130 	MHZ, WILL MEET YOU 	THERE
 QRT now, thanks all, 73 es GN	xuVKg6+HNZXF/1	uRTZ0sAK++++/2	|	QRT NOW, THANKS ALL	, 73 ES GN
-Got your message, will relay to W1ABC for you	uUr+vUXaD+Jl/1	xpiA8y0i17fh/0	zi+-9+++++++/2	|	GOT YOUR MESSAGE, WILL 	RELAY TO W1ABC 	FOR YOU
+Got your message, will relay to W1ABC for you	uUr+vUXaD+Jl/1	WJCmtVfP4+EA/0	zi+-9+++++++/2	|	GOT YOUR MESSAGE, WILL 	RELAY TO W1ABC 	FOR YOU
 Please send my regards to the club members	-mlkTuuBvBZ4/1	pYS0SkalhaV+/2	|	PLEASE SEND MY REGARDS T	O THE CLUB MEMBERS
-Meeting next Tuesday at 1900 at the community hall	wZqlr1ce6GR+/1	YFeLAfwwEEFt/0	wd4EfI1GVymJ/2	|	MEETING NEXT TUESDAY AT 	1900 AT THE CO	MMUNITY HALL
+Meeting next Tuesday at 1900 at the community hall	wZqlr1ce6GR+/1	YFeLAfwwEEFt/0	wd4NrutymJ++/2	|	MEETING NEXT TUESDAY AT 	1900 AT THE CO	MMUNITY HALL
 Field day is coming, who wants to help with antennas	urplK1GtEP3N/1	tZ1vdb4VU6++/0	+uU+T2V+++++/2	|	FIELD DAY IS COMING, 	WHO WANTS TO HELP 	WITH ANTENNAS
-Bringing coffee and donuts for the volunteers	tdFFhsdB2+++/1	tYFvksSJW2++/0	tc7G++++++++/2	|	BRINGING COFFEE AND 	DONUTS FOR THE 	VOLUNTEERS
+Bringing coffee and donuts for the volunteers	tdFFhsdB2+++/1	tdez3Tiud05+/0	tc7G++++++++/2	|	BRINGING COFFEE AND 	DONUTS FOR THE 	VOLUNTEERS
 Ice storm knocked out power for two days here	yfpzihxBqB++/1	tc4my9sptYt+/0	tl2xn7++++++/2	|	ICE STORM KNOCKED 	OUT POWER FOR TWO 	DAYS HERE
 Running the station on a generator right now	xku29m1gyMPR/1	olaELzaFKf++/2	|	RUNNING THE STATION ON 	A GENERATOR RIGHT NOW
 Solar flux is 150, K index is 2, great conditions	tnwBbtWqDi3+/1	xXaDahtL1Gr+/0	xD3Np3vw7+++/2	|	SOLAR FLUX IS 1	50, K INDEX IS 	2, GREAT CONDITIONS
@@ -88,7 +88,7 @@ My computer clock was wrong, now fixed	tZWp7jUzrB++/1	tYKpbiXlKj++/0	yhO4+++++++
 Try the Normal speed, Fast is too weak for this path	tkaYS0ShWl++/1	zZnGszbA6YCT/0	tYtRjd-bwzaV/2	|	TRY THE NORMAL 	SPEED, FAST IS TOO 	WEAK FOR THIS PATH
 Turbo mode is good for strong local signals only	xkiRBXGtT2++/1	ziyRvUSxvN1V/0	-iZ+++++++++/2	|	TURBO MODE IS GOOD 	FOR STRONG LOCAL SIGNALS 	ONLY
 Slow mode might help with your QRP signal	+lrouNrpxmt+/1	+uV-MiIyKvd+/2	|	SLOW MODE MIGHT HELP 	WITH YOUR QRP SIGNAL
-Let us try again on slow, I am hearing you faintly	-ShgQzqdAEPR/1	+lrGrEKttrh+/0	+yS28XGdD1d+/2	|	LET US TRY AGAIN ON 	SLOW, I AM HEARING 	YOU FAINTLY
+Let us try again on slow, I am hearing you faintly	-ShgQzqdAEPR/1	+lrGrEKttrh+/0	+yUFygSq6V++/2	|	LET US TRY AGAIN ON 	SLOW, I AM HEARING 	YOU FAINTLY
 Decode is poor, many errors in your message	tUCbg6pz0Xh+/1	-WTxWKB+oz37/2	|	DECODE IS POOR, 	MANY ERRORS IN YOUR MESSAGE
 Message is garbled, please repeat the callsign	-Xg6nCLY8Q++/1	-mlQwnE0BuH+/2	|	MESSAGE IS GARBLED, 	PLEASE REPEAT THE CALLSIGN
 Your callsign again please, it did not copy	+yhuNAFs4Xg7/1	nlVjwakz-H++/2	|	YOUR CALLSIGN AGAIN PLEASE, I	T DID NOT COPY
@@ -96,66 +96,66 @@ Say again your grid square, I did not catch it	tXrvH+yiML++/1	tpB53KlVjwal/0	vZX
 My grid is FN85, near Saint John, New Brunswick	tZWnPKDZRj3+/1	uRFQEymRxx8Q/0	-eTvUAV+++++/2	|	MY GRID IS FN85	, NEAR SAINT JOHN, 	NEW BRUNSWICK
 We are at FN74 on the coast of Maine	u07BEGSRT1Cj/1	j777vqr-Irdn/0	r0V+++++++++/2	|	WE ARE AT FN74 ON 	THE COAST OF MAI	NE
 Grid is JO65AB, Poland, name is Piotr, SP5XYZ	uig6pN-GaAXh/1	tVx93UbQ6l++/0	ttfS4Dd2O2YF/0	uDQd++++++++/2	|	GRID IS JO65AB, 	POLAND, NAME IS 	PIOTR, SP5X	YZ
-Grid is QF22 near Melbourne, VK3ABC, weather hot	uig6sySMUqR+/1	tbv93P59BOH+/0	tfaD+4k0md++/2	|	GRID IS QF22 NEAR 	MELBOURNE, VK3A	BC, WEATHER HOT
-Grid is PM95, Tokyo, JA1ABC, very nice to work you	uig6rtoQ6l++/1	tkfD3OubW8++/0	tfaD+1rcf4T+/0	tk1+ud++++++/2	|	GRID IS PM95, 	TOKYO, JA1A	BC, VERY NICE TO 	WORK YOU
-Location is DM79 in Denver Colorado, W0ABC	-TA6n7mL2t++/1	+UXrxgXi0fH7/0	tfZ+++++++++/2	|	LOCATION IS DM79 IN 	DENVER COLORADO, W0A	BC
+Grid is QF22 near Melbourne, VK3ABC, weather hot	uig6sySMUqR+/1	tbv93P59BO++/0	tZdL3VnBWC9+/2	|	GRID IS QF22 NEAR 	MELBOURNE, VK3	ABC, WEATHER HOT
+Grid is PM95, Tokyo, JA1ABC, very nice to work you	uig6rtoQ6l++/1	tkfD3OubWV++/0	tZdL3VmTPgHF/0	plS3+nF+++++/2	|	GRID IS PM95, 	TOKYO, JA1	ABC, VERY NICE T	O WORK YOU
+Location is DM79 in Denver Colorado, W0ABC	-TA6n7mL2t++/1	+UXrxgXi0fJ+/0	tZdK++++++++/2	|	LOCATION IS DM79 IN 	DENVER COLORADO, W0	ABC
 Home QTH is CN87 in Seattle, about 5 miles from the sound	zvDOT3OVOEXR/1	ydXGt9BWOo4l/0	zmOd06TnZ+++/2	|	HOME QTH IS CN87 IN 	SEATTLE, ABOUT 5 MILES 	FROM THE SOUND
 I am in grid EN34 in Minnesota, temperature minus 20	qvJKBYonMIj3/1	rv5iXlNmyc8M/0	xWZ+++++++++/2	|	I AM IN GRID EN34 I	N MINNESOTA, TEMPERATURE MINUS 	20
 We are 100 miles north of Toronto in FN04	u07BFShZ8I++/1	vZbzOTXneM++/0	usf0++++++++/2	|	WE ARE 100 MILES 	NORTH OF TORONTO IN 	FN04
 My grid FN84 and yours FN85, so only 20 miles apart	tZWnPOsxFbXV/1	+yyRTeXh3zPN/0	xWiP2NVS0+++/2	|	MY GRID FN84 AND 	YOURS FN85, SO ONLY 	20 MILES APART
 Distance between us is 4500 km, nice DX	ygolV7TJKDmJ/1	xeDvveRMQc78/2	|	DISTANCE BETWEEN US IS 4	500 KM, NICE DX
 That is a new country for me, thank you	tVoeQNg6-QD+/1	zi+GI6ncj+nF/2	|	THAT IS A NEW COUNTRY 	FOR ME, THANK YOU
-Your are my first contact in Africa, ZS6ABC, thank you	+ykMTuuBpxN+/1	yzg5oyCXjgO+/0	yGHwP3OpM+ud/2	|	YOUR ARE MY FIRST 	CONTACT IN AFRICA, ZS	6ABC, THANK YOU
-First JS8 contact from this island, KH6ABC, Hawaii	tdskuSzkuFwM/1	-YaGsIE344V+/0	tfaDo-8+++++/2	|	FIRST JS8 CONTACT FROM THIS 	ISLAND, KH6A	BC, HAWAII
+Your are my first contact in Africa, ZS6ABC, thank you	+ykMTuuBpxN+/1	yzg5oyCXjgO+/0	yGySweR6Qt+4/2	|	YOUR ARE MY FIRST 	CONTACT IN AFRICA, ZS	6ABC, THANK YOU
+First JS8 contact from this island, KH6ABC, Hawaii	tdskuSzkuFwM/1	-YaGsIE34F++/0	tZdL3SlYF+++/2	|	FIRST JS8 CONTACT FROM THIS 	ISLAND, KH6	ABC, HAWAII
 Hawaii calling, KH6XYZ, grid BL11, aloha	ylYxBgXiaS3+/1	yHH8DQeR5bV+/0	t-wP3IEOpW8+/2	|	HAWAII CALLING, KH	6XYZ, GRID 	BL11, ALOHA
-Hello Ireland, EI2ABC, this is Canada calling	tYuNJkg6WHPd/1	oFJ8RzBGr-yh/0	zbrF++++++++/2	|	HELLO IRELAND, EI2	ABC, THIS IS CANADA 	CALLING
+Hello Ireland, EI2ABC, this is Canada calling	tYuNJkg6WHPd/1	tZdL3VfQ6l++/0	txoxBgV+++++/2	|	HELLO IRELAND, EI2	ABC, THIS IS 	CANADA CALLING
 This is F5XYZ in France, grid JN18, hello	+fQ6mB0KI3Mj/1	qBY-L3Oih+++/0	vhS93NYuK+++/2	|	THIS IS F5XYZ 	IN FRANCE, GRID 	JN18, HELLO
-Italy here, I2ABC, grid JN45, bella conditions	vwZxn8QYp4V+/1	tfaDYopNEA6l/0	tlR8NFG+++++/2	|	ITALY HERE, I2A	BC, GRID JN45, 	BELLA CONDITIONS
-Sweden calling, SM5ABC, grid JO89, cold here	-omxBgXh7PW7/1	oFJ8R5bctbJ+/0	uRMStU8+++++/2	|	SWEDEN CALLING, SM5	ABC, GRID JO89	, COLD HERE
-Finland OH2ABC says hello and 73	tc92PmMOZqr+/1	ulHl5mlB3TYV/2	|	FINLAND OH2ABC 	SAYS HELLO AND 73
-Norway LA1ABC, grid JP53, fjord view from my shack	tUuQvYM0Zqn+/1	uR5bcubaDVOO/0	xk6nqdt1l71V/0	-htC++++++++/2	|	NORWAY LA1ABC	, GRID JP53, FJO	RD VIEW FROM MY 	SHACK
+Italy here, I2ABC, grid JN45, bella conditions	vwZxn8QYpF++/1	tZdL3OiirpYV/0	uQzxP2vw7+++/2	|	ITALY HERE, I2	ABC, GRID JN45	, BELLA CONDITIONS
+Sweden calling, SM5ABC, grid JO89, cold here	-omxBgXh7PW7/1	tZdL3OiisygV/0	uRMStU8+++++/2	|	SWEDEN CALLING, SM5	ABC, GRID JO89	, COLD HERE
+Finland OH2ABC says hello and 73	tc92PmMPuvrl/1	ulHl5mlB3TYV/2	|	FINLAND OH2ABC 	SAYS HELLO AND 73
+Norway LA1ABC, grid JP53, fjord view from my shack	tUuQvYM1uvrF/1	uR5bcubaDVOO/0	xk6nqdt1l71V/0	-htC++++++++/2	|	NORWAY LA1ABC	, GRID JP53, FJO	RD VIEW FROM MY 	SHACK
 Here is UA3XYZ in Moscow, grid KO85, hello	zug6kebiea6V/1	xMXTrsiXiML+/0	vsx53NYuK+++/2	|	HERE IS UA3XY	Z IN MOSCOW, GRID 	KO85, HELLO
 Argentina calling, LU2XYZ, grid GF05, summer here	tbyJikg6kPrF/1	xDH8DQeR5bV+/0	uvy93Phrxn7+/2	|	ARGENTINA CALLING, LU	2XYZ, GRID 	GF05, SUMMER HERE
 Brazil PY2XYZ, grid GG66, rainforest, hot and humid	zh2mY3MQYGP+/1	xL3OiiTK4Xh+/0	-ZKNjCXhWCD+/0	yiBntGH+++++/2	|	BRAZIL PY2XY	Z, GRID GG66, 	RAINFOREST, HOT 	AND HUMID
-Chile CE3ABC, grid FF46, Santiago, nice to meet you	thkEw0MmZqn+/1	uR5bZ7XKDV++/0	zkV13QpKYE++/0	-XF-9+++++++/2	|	CHILE CE3ABC	, GRID FF46, 	SANTIAGO, NICE TO 	MEET YOU
-Mexico XE1ABC, grid EK09, Mexico City, hola	vrnqG5W8zCXh/1	uiiKy4Xiwut+/0	uVZGrm6Sn7++/2	|	MEXICO XE1ABC, 	GRID EK09, MEXICO 	CITY, HOLA
-Cuba CO2ABC, grid EL83, Havana, hello from the island	tnvQw3MOZqn+/1	uR5bYfyKDV++/0	-pt93NYuNk34/0	t07ef3++++++/2	|	CUBA CO2ABC	, GRID EL83, 	HAVANA, HELLO FROM T	HE ISLAND
+Chile CE3ABC, grid FF46, Santiago, nice to meet you	thkEw0MnuvrF/1	uR5bZ7XKDV++/0	zkV13QpKYE++/0	-XF-9+++++++/2	|	CHILE CE3ABC	, GRID FF46, 	SANTIAGO, NICE TO 	MEET YOU
+Mexico XE1ABC, grid EK09, Mexico City, hola	vrnqG5WUETJ+/1	uR5bYdWaDdN6/0	uVZGrm6Sn7++/2	|	MEXICO XE1ABC	, GRID EK09, MEXICO 	CITY, HOLA
+Cuba CO2ABC, grid EL83, Havana, hello from the island	tnvQw3MPuvrF/1	uR5bYfyKDV++/0	-pt93NYuNk34/0	t07ef3++++++/2	|	CUBA CO2ABC	, GRID EL83, 	HAVANA, HELLO FROM T	HE ISLAND
 Jamaica 6Y5XYZ, grid FJ17, sunny and warm	tvzFY8DWA91d/1	xL3OiiPhgXh+/0	yxBRbXp+C+++/2	|	JAMAICA 6Y5XY	Z, GRID FJ17, 	SUNNY AND WARM
-Puerto Rico KP4ABC, grid FK68, hurricane season is over	tVQIzPev92C4/1	oFJ8R5bZFiZ+/0	uRaqv+SQ6l++/0	tkLF++++++++/2	|	PUERTO RICO KP4	ABC, GRID FK68	, HURRICANE SEASON IS 	OVER
+Puerto Rico KP4ABC, grid FK68, hurricane season is over	tVQIzPev92C4/1	tZdL3OiiPzaV/0	uRaqv+SQ6l++/0	tkLF++++++++/2	|	PUERTO RICO KP4	ABC, GRID FK68	, HURRICANE SEASON IS 	OVER
 Australia VK4XYZ, grid QG62, Brisbane, flooding here	ugnoAIOAYGP+/1	xL3OijlRaXh+/0	xxi13TsA3l4V/2	|	AUSTRALIA VK4XY	Z, GRID QG62, 	BRISBANE, FLOODING HERE
-New Zealand ZL3ABC, grid RE66, Christchurch	-eTpfxKvhOH+/1	tfaDYotBqQ6l/0	zwuO++++++++/2	|	NEW ZEALAND ZL3A	BC, GRID RE66, 	CHRISTCHURCH
+New Zealand ZL3ABC, grid RE66, Christchurch	-eTpfxKvhO++/1	tZdL3Oijoz6V/0	uRlN37++++++/2	|	NEW ZEALAND ZL3	ABC, GRID RE66	, CHRISTCHURCH
 South Africa ZS1XYZ, grid JF96, Cape Town	vlJoyDjJB1H7/1	uDQeR5bcRWJ+/0	uRj-EEqJ++++/2	|	SOUTH AFRICA ZS1X	YZ, GRID JF96	, CAPE TOWN
-Spain EA5ABC, grid IM99, Valencia, sunny day	wh0W9W2FJ8Q+/1	uiinaYXktM4V/0	uRdPRNg0F+++/2	|	SPAIN EA5ABC, 	GRID IM99, VALENCIA	, SUNNY DAY
-Portugal CT1ABC, grid IM58, Lisbon, nice to hear you	tZREw1M0Zqn+/1	uR5bcBmaDV++/0	zthH3QpKYE++/0	zuF-9+++++++/2	|	PORTUGAL CT1ABC	, GRID IM58, 	LISBON, NICE TO 	HEAR YOU
-Netherlands PA3ABC, grid JO22, flat and windy	zUbmWbi8zCXh/1	uiiryYXhtC9V/0	yiFm+gV+++++/2	|	NETHERLANDS PA3ABC, 	GRID JO22, FLAT 	AND WINDY
-Belgium ON4ABC, grid JO21, QRP only	-+6cLWYFJ8Q+/1	uiiryWXjOdh8/2	|	BELGIUM ON4ABC, 	GRID JO21, QRP ONLY
-Switzerland HB9ABC, grid JN36, snow on the mountains	+k2k25OGZqn+/1	uR5bcjvaD-TQ/0	pB4u0lE-n+++/2	|	SWITZERLAND HB9ABC	, GRID JN36, SNOW 	ON THE MOUNTAINS
-Austria OE1ABC, grid JN88, Vienna	zrnc1O2FJ8Q+/1	uiirsaXjxCWV/2	|	AUSTRIA OE1ABC, 	GRID JN88, VIENNA
-Greece SV1ABC, grid KM17, Athens, summer, hot	+xMiaLW8zCXh/1	uiiwyCXhzVeV/0	uRDUg6k0md++/2	|	GREECE SV1ABC, 	GRID KM17, ATHENS	, SUMMER, HOT
-Turkey TA1ABC, grid KN41, Istanbul, hello	xxD68bW8zCXh/1	uiixC8XkVsaV/0	uQyN2d++++++/2	|	TURKEY TA1ABC, 	GRID KN41, ISTANBUL	, HELLO
-Israel 4X1ABC, grid KM72, Tel Aviv	xlmuAYM0Zqn+/1	uR5bdOTKD4++/0	uTP94YHF++++/2	|	ISRAEL 4X1ABC	, GRID KM72, T	EL AVIV
-India VU2ABC, grid MK83, Bangalore	uwao9rMOZqn+/1	uR5bg7X4DV++/0	zstK++++++++/2	|	INDIA VU2ABC	, GRID MK83, 	BANGALORE
-China BG1ABC, grid OM89, Beijing, 73	ucKmg2M0Zqn+/1	uR5bhAz4DV++/0	xowH3RiJ++++/2	|	CHINA BG1ABC	, GRID OM89, 	BEIJING, 73
-Thailand HS0ABC, grid OK03, Bangkok, hot day	-x0k1bA8zCXh/1	uijNzAXjzpgV/0	uQu33Ue0++++/2	|	THAILAND HS0ABC, 	GRID OK03, BANGKOK	, HOT DAY
+Spain EA5ABC, grid IM99, Valencia, sunny day	wh0W9W7ZdL3N/1	uiinaYXktM4V/0	uRdPRNg0F+++/2	|	SPAIN EA5ABC, 	GRID IM99, VALENCIA	, SUNNY DAY
+Portugal CT1ABC, grid IM58, Lisbon, nice to hear you	tZREw1M1uvrF/1	uR5bcBmaDV++/0	zthH3QpKYE++/0	zuF-9+++++++/2	|	PORTUGAL CT1ABC	, GRID IM58, 	LISBON, NICE TO 	HEAR YOU
+Netherlands PA3ABC, grid JO22, flat and windy	zUbmWbiUETJ+/1	uR5bclaKDV++/0	tkOJbX-7zJ++/2	|	NETHERLANDS PA3ABC	, GRID JO22, 	FLAT AND WINDY
+Belgium ON4ABC, grid JO21, QRP only	-+6cLWdZdL3N/1	uiiryWXjOdh8/2	|	BELGIUM ON4ABC, 	GRID JO21, QRP ONLY
+Switzerland HB9ABC, grid JN36, snow on the mountains	+k2k25OHuvrF/1	uR5bcjvaD-TQ/0	pB4u0lE-n+++/2	|	SWITZERLAND HB9ABC	, GRID JN36, SNOW 	ON THE MOUNTAINS
+Austria OE1ABC, grid JN88, Vienna	zrnc1O7ZdL3N/1	uiirsaXjxCWV/2	|	AUSTRIA OE1ABC, 	GRID JN88, VIENNA
+Greece SV1ABC, grid KM17, Athens, summer, hot	+xMiaLWUETJ+/1	uR5bdNXaDV++/0	tw+H3PhrGrmF/0	p2V+++++++++/2	|	GREECE SV1ABC	, GRID KM17, 	ATHENS, SUMMER, H	OT
+Turkey TA1ABC, grid KN41, Istanbul, hello	xxD68bWUETJ+/1	uR5bdPX4DV++/0	y+j93NYuK+++/2	|	TURKEY TA1ABC	, GRID KN41, 	ISTANBUL, HELLO
+Israel 4X1ABC, grid KM72, Tel Aviv	xlmuAYM1uvrF/1	uR5bdOTKDddE/0	oI94YV++++++/2	|	ISRAEL 4X1ABC	, GRID KM72, TEL 	AVIV
+India VU2ABC, grid MK83, Bangalore	uwao9rMPuvrF/1	uR5bg7X4DV++/0	zstK++++++++/2	|	INDIA VU2ABC	, GRID MK83, 	BANGALORE
+China BG1ABC, grid OM89, Beijing, 73	ucKmg2M1uvrF/1	uR5bhAz4DV++/0	xowH3RiJ++++/2	|	CHINA BG1ABC	, GRID OM89, 	BEIJING, 73
+Thailand HS0ABC, grid OK03, Bangkok, hot day	-x0k1bAUETJ+/1	uR5bg+fKDV++/0	xxdL3N0ORr07/2	|	THAILAND HS0ABC	, GRID OK03, 	BANGKOK, HOT DAY
 Hello CQ DX, anyone on the band	tYuM+5XoGr++/1	vpacM9m1pS0+/2	|	HELLO CQ DX, 	ANYONE ON THE BAND
 Is anyone on this frequency	qDdEIPVqj+++/1	tru0++++++++/2	|	IS ANYONE ON THIS 	FREQUENCY
 Frequency is clear, calling CQ on JS8	tru2XineeQ++/1	zbrlnJBTmF++/2	|	FREQUENCY IS CLEAR, 	CALLING CQ ON JS8
-CQ CQ de VE1ABC, grid FN84, K	2URtg4DOP++-/1	+G+DaGB0HwO+/0	uR5bZRiqDaZ+/2	|	K1ABC: @ALLCALL CQ CQ  	 DE VE1ABC	, GRID FN84, K
-CQ DX de K1ABC, grid FN42, K	2URtg4DOP++v/1	+G+DabW8zCXh/0	uiiRN6XiaV++/2	|	K1ABC: @ALLCALL CQ DX  	 DE K1ABC, 	GRID FN42, K
-CQ POTA de W3ABC, in a park, grid FM19	2URtg4DOP+++/1	+HCc4L-R0BOH/0	tfaDGikHveQ+/0	uiiR7CV+++++/2	|	K1ABC: @ALLCALL CQ  	 POTA DE W3A	BC, IN A PARK, 	GRID FM19
+CQ CQ de VE1ABC, grid FN84, K	2URtg4DOP++-/1	+G+DaGB0ySwd/0	uR5bZRiqDaZ+/2	|	K1ABC: @ALLCALL CQ CQ  	 DE VE1ABC	, GRID FN84, K
+CQ DX de K1ABC, grid FN42, K	2URtg4DOP++v/1	+G+DabWUETJ+/0	uR5bZQuqDaZ+/2	|	K1ABC: @ALLCALL CQ DX  	 DE K1ABC	, GRID FN42, K
+CQ POTA de W3ABC, in a park, grid FM19	2URtg4DOP+++/1	+HCc4L-R0BO+/0	tZdL3KBBaUP+/0	uR5bZOvZ++++/2	|	K1ABC: @ALLCALL CQ  	 POTA DE W3	ABC, IN A PARK	, GRID FM19
 CQ SOTA de N0CALL/P on the summit, grid DM78	2URtg4DOP+++/1	+GmmYlpLKf++/0	tkHQ24cM9m1V/0	xhlL3OiiHy2V/2	|	K1ABC: @ALLCALL CQ  	 SOTA DE N0	CALL/P ON THE 	SUMMIT, GRID DM78
 CQ contest de DL1XYZ, anyone listening	2URtg4DOP++x/1	+G+DSZci54Wp/0	xL3Ppak-Qn++/2	|	K1ABC: @ALLCALL CQ CONTEST  	 DE DL1XY	Z, ANYONE LISTENING
-HB, heartbeat from VE1ABC grid FN84	2URtg4DOO++u/1	uR-OuzmSY1O7/0	oFJOiiRTcV++/2	|	K1ABC: @HB HEARTBEAT  	, HEARTBEAT FROM VE1	ABC GRID FN84
-Calling VE1ABC, VE1ABC, this is W2XYZ	zbro85W8zCXh/1	v42m4UcGtwMX/0	sm2pKI3Mf+++/2	|	CALLING VE1ABC, 	VE1ABC, THIS I	S W2XYZ
-W2XYZ de VE1ABC, you are loud and clear	Vk64SVAhiDy0/1	tviY1O2FJ8Q+/0	+yUMT-bsvON+/0	vZHF++++++++/2	|	K1ABC: W2XYZ  	DE VE1ABC, 	YOU ARE LOUD AND 	CLEAR
+HB, heartbeat from VE1ABC grid FN84	2URtg4DOO++u/1	uR-OuzmSY1O7/0	tZdN5bZRip++/2	|	K1ABC: @HB HEARTBEAT  	, HEARTBEAT FROM VE1	ABC GRID FN84
+Calling VE1ABC, VE1ABC, this is W2XYZ	zbro85WUETJ+/1	uR8WM1uvrGr+/0	+fQ6m2pKI3Mf/2	|	CALLING VE1ABC	, VE1ABC, 	THIS IS W2XYZ
+W2XYZ de VE1ABC, you are loud and clear	Vk64SVAhiDy0/1	tviY1O7ZdL3N/0	+yUMT-bsvON+/0	vZHF++++++++/2	|	K1ABC: W2XYZ  	DE VE1ABC, 	YOU ARE LOUD AND 	CLEAR
 VE1ABC de W2XYZ, thanks, you are 589 here	Vk64SQX47Py0/1	tvi0ir4WrgXh/0	+eaD+nvPtWR+/0	zuZ+++++++++/2	|	K1ABC: VE1ABC  	DE W2XYZ, 	THANKS, YOU ARE 589 	HERE
 W1AW/4 working from North Carolina, special event	AURtg4DOOivm/1	JzLmyzdFO+N8/0	tr+Fk3cENFEf/0	uR7-cFvJ++++/2	|	K1ABC: 	W1AW/4  	WORKING FROM NORTH CAROLINA	, SPECIAL EVENT
 Special event station K1A for the anniversary	u+qn+BgyN9B0/1	oxPnE0DvbYV+/2	|	SPECIAL EVENT STATION K1	A FOR THE ANNIVERSARY
 Park on the air today, K-1234 in Nova Scotia	yZpcM9m1YfA+/1	tvpGsILvBPWt/0	qBUluT+tAV++/2	|	PARK ON THE AIR 	TODAY, K-1234 	IN NOVA SCOTIA
 Summit on the air, at 2500 meters, cold and windy	xhlMPOd06AaZ/1	uQGTckWllIP+/0	uRMStB3yFwd+/2	|	SUMMIT ON THE AIR	, AT 2500 METERS	, COLD AND WINDY
 Hiking with a QRP radio and a 20 foot wire	twjN+3BM9xIl/1	yi9RWiKxQTZ+/2	|	HIKING WITH A QRP RADIO 	AND A 20 FOOT WIRE
-Mobile in the car, VE1ABC/M, driving to work	-aA5YS0OV6Gr/1	v42m4UcQ1sGr/0	x-iM8xt0d+++/2	|	MOBILE IN THE CAR, 	VE1ABC/M, 	DRIVING TO WORK
-Maritime mobile, VE1ABC/MM on a ferry, grid FN85	yZkRqWXiY1O7/1	oFJD1Kuaool+/0	xpy53OiiRTeV/2	|	MARITIME MOBILE, VE1	ABC/MM ON A 	FERRY, GRID FN85
+Mobile in the car, VE1ABC/M, driving to work	-aA5YS0OV6Gr/1	v42mF7EhGEn+/0	uRVrYn7Uu4++/2	|	MOBILE IN THE CAR, 	VE1ABC/M	, DRIVING TO WORK
+Maritime mobile, VE1ABC/MM on a ferry, grid FN85	yZkRqWXiY1O7/1	tZdLeAd4cML+/0	xpy53OiiRTeV/2	|	MARITIME MOBILE, VE1	ABC/MM ON A 	FERRY, GRID FN85
 Operating from a boat on the bay, name is Gary	xj+Rk3Baqiot/1	nE0Dxc2XlIj3/0	s++2V+++++++/2	|	OPERATING FROM A BOAT ON 	THE BAY, NAME I	S GARY
 Cabin in the woods, no power lines, only battery	xge6XOd05+++/1	thCL3L7XuI++/0	vXrGthBTPW7+/2	|	CABIN IN THE 	WOODS, NO POWER 	LINES, ONLY BATTERY
 Kids are playing outside, so I am on the radio	up0vPwjqrTAV/1	uQmwSffbYS0N/0	-qZ+++++++++/2	|	KIDS ARE PLAYING OUTSIDE	, SO I AM ON THE 	RADIO
@@ -179,9 +179,9 @@ I added 4 radials, the vertical works much better now	qvbUN1pBzAeQ/1	nE0C-lirRux
 Put up a new inverted V on the weekend	toLl7bBr3ZXF/1	e3PsvNztHnBZ/0	mII7m3++++++/2	|	PUT UP A NEW INV	ERTED V ON THE WE	EKEND
 Antenna is up 40 feet, apex in a pine tree	tr-MXhnvRXR+/1	uWqDtfqQ5bV+/0	xh7FCq9+++++/2	|	ANTENNA IS UP 40 	FEET, APEX IN A 	PINE TREE
 Loop is on the balcony, 3 feet wide	uyQ6cM9m1V++/1	zguP3RR47hzG/2	|	LOOP IS ON THE 	BALCONY, 3 FEET WIDE
-Mag loop needs retuning for each frequency	tOI2nuucbk9+/1	fjj-N5IVWOUB/0	t2-l07++++++/2	|	MAG LOOP NEEDS R	ETUNING FOR EAC	H FREQUENCY
+Mag loop needs retuning for each frequency	xwvN7ZYQMud+/1	fjj-N5IVWOUB/0	t2-l07++++++/2	|	MAG LOOP NEEDS R	ETUNING FOR EAC	H FREQUENCY
 Using a screwdriver antenna on the truck	tnnbTzUWlhyj/1	pB4u0vKgV+++/2	|	USING A SCREWDRIVER ANTENNA 	ON THE TRUCK
-Power supply is a 30 amp switching unit, quiet	uU4x+fGqjmT+/1	tlRJTvhNKf0d/0	uRjwn+++++++/2	|	POWER SUPPLY IS A 30 	AMP SWITCHING UNIT	, QUIET
+Power supply is a 30 amp switching unit, quiet	uU4x+fGqjmT+/1	tlRJTvhQ+aGr/0	zlMF++++++++/2	|	POWER SUPPLY IS A 30 	AMP SWITCHING UNIT, 	QUIET
 Battery is a 12 volt 100 amp hour lithium	xhC2XfR1Pt++/1	xzvBShUzjB++/0	uUMx5qX+++++/2	|	BATTERY IS A 12 	VOLT 100 AMP 	HOUR LITHIUM
 Solar panel gives 100 watts on a sunny day	tnwBsq6kuToj/1	wSvbbpijhr07/2	|	SOLAR PANEL GIVES 100 	WATTS ON A SUNNY DAY
 Charge controller is working fine	wxHl4Or3Nr+E/1	ziZ+++++++++/2	|	CHARGE CONTROLLER IS WORKING 	FINE
@@ -203,7 +203,7 @@ Logbook updated, thank you for the contact	tkAiyLv8R6Qr/1	+yUsSJW3diV+/2	|	LOGBO
 Thanks for the nice chat, stay safe	+eksSJW3MQb+/1	u-YGsBilUf++/2	|	THANKS FOR THE NICE 	CHAT, STAY SAFE
 Best wishes to your family, 73	yrFwqH+yhv17/1	uRTYV+++++++/2	|	BEST WISHES TO YOUR FAMILY	, 73
 Happy holidays to everyone on the net	zqzpZH7sWcM9/1	t05G1F++++++/2	|	HAPPY HOLIDAYS TO EVERYONE ON T	HE NET
-Merry Christmas from Canada, 73 and cheers	-XUSdS6+UI6l/1	xiUM78dZF+++/2	|	MERRY CHRISTMAS FROM CANADA, 	73 AND CHEERS
+Merry Christmas from Canada, 73 and cheers	-Waoo3voTmR+/1	txoGsx7bXV++/0	yYUC++++++++/2	|	MERRY CHRISTMAS FROM 	CANADA, 73 AND 	CHEERS
 Happy New Year to all, may it bring good DX	zq+KF+28xnmd/1	uQzk50twmxeN/0	uSZ+++++++++/2	|	HAPPY NEW YEAR TO ALL	, MAY IT BRING GOOD 	DX
 Happy birthday to our friend Bill, VE1BIL	zq-QiH-jiF0N/1	wdHGsH0i4AG+/0	tC++++++++++/2	|	HAPPY BIRTHDAY TO OUR FRIEND 	BILL, VE1BI	L
 Happy Thanksgiving, I am cooking a turkey	zq-NRiXgSfh+/1	xkPEM-pHF+++/2	|	HAPPY THANKSGIVING, I AM 	COOKING A TURKEY
@@ -225,23 +225,23 @@ Power is out in my area, I am on battery	uU4eQymb2t++/1	tZWvQ8QdAQPR/0	xhC0+++++
 Please relay to emergency services, road is blocked	-mjvs54VP2++/1	+TaDZgEXh+++/0	yljC++++++++/2	|	PLEASE RELAY TO EMERGENCY 	SERVICES, ROAD IS 	BLOCKED
 All is well here, we are safe and warm	tZXeR-XtYGr+/1	Yuc2D39YT-qj/0	ut2F++++++++/2	|	ALL IS WELL HERE, 	WE ARE SAFE AND W	ARM
 Check in for the emergency net, name Dave, status OK	wlpeNjd4u0l+/1	zaAW2XlIlDbJ/0	uRZmaqaV++++/2	|	CHECK IN FOR THE 	EMERGENCY NET, NAME DAVE	, STATUS OK
-Roll call, W1ABC here, present	yg3lSYXi0i17/1	tfkyI6rCCV++/2	|	ROLL CALL, W1A	BC HERE, PRESENT
-Roll call, K2ABC here, present, grid FN30	yg3lSYXiain7/1	tfkyI6rCCXh+/0	uiiRMAV+++++/2	|	ROLL CALL, K2A	BC HERE, PRESENT, 	GRID FN30
-Roll call, N3ABC here, grid FM29, I have traffic	yg3lSYXghOH+/1	tfkyI6nPOsN8/0	uQdTJyQf++++/2	|	ROLL CALL, N3A	BC HERE, GRID FM29	, I HAVE TRAFFIC
-Roll call, W4ABC here, grid EM73, nothing to report	yg3lSYXi0mH7/1	tfkyI6nPOgw0/0	uR4GiH-vZ+++/2	|	ROLL CALL, W4A	BC HERE, GRID EM73	, NOTHING TO REPORT
-Traffic for VE1ABC, message number 12, 10 words	+ZLxPv42m4V+/1	tfaDw6zJR1Pd/0	uRS3ZU0+++++/2	|	TRAFFIC FOR VE1A	BC, MESSAGE NUMBER 12	, 10 WORDS
+Roll call, W1ABC here, present	yg3lSYXi0i3+/1	tZdNl4XjJ37+/2	|	ROLL CALL, W1	ABC HERE, PRESENT
+Roll call, K2ABC here, present, grid FN30	yg3lSYXiaip+/1	tZdNl4XjJ38Q/0	uiiRMAV+++++/2	|	ROLL CALL, K2	ABC HERE, PRESENT, 	GRID FN30
+Roll call, N3ABC here, grid FM29, I have traffic	yg3lSYXghO++/1	tZdNl4XiML++/0	usN93KxgVZLF/2	|	ROLL CALL, N3	ABC HERE, GRID 	FM29, I HAVE TRAFFIC
+Roll call, W4ABC here, grid EM73, nothing to report	yg3lSYXi0mJ+/1	tZdNl4XiML++/0	ugw13OY5YE++/0	-vZ+++++++++/2	|	ROLL CALL, W4	ABC HERE, GRID 	EM73, NOTHING TO 	REPORT
+Traffic for VE1ABC, message number 12, 10 words	+ZLxPv42mF++/1	tZdL3UXlKsmF/0	xD3RWSRm7+++/2	|	TRAFFIC FOR VE1	ABC, MESSAGE NUMBER 1	2, 10 WORDS
 Message is, arrived safely, will call tomorrow	-Xg6GtC3tiXh/1	+qxt8ypnF+++/2	|	MESSAGE IS, ARRIVED SAFELY, 	WILL CALL TOMORROW
 Please copy, message follows, 14 words	-mhlVaXlGr++/1	yYXGsmOEDu3+/2	|	PLEASE COPY, MESSAGE 	FOLLOWS, 14 WORDS
 Message received, thank you, signed Bill	-XlQo6ncj+nF/1	uRUoEfqJ++++/2	|	MESSAGE RECEIVED, THANK YOU	, SIGNED BILL
 Relay this message to Halifax, VE1HFX	xpiBzBw6YE++/1	zUDD3P42mE1+/0	u5H7++++++++/2	|	RELAY THIS MESSAGE TO 	HALIFAX, VE1H	FX
 I can relay to VE9XYZ if he is on	ql5jlEmeZo83/1	lIe68U4euyel/0	pAV+++++++++/2	|	I CAN RELAY TO VE	9XYZ IF HE IS 	ON
-Hello, relay for K1ABC via me	tYuL3RpiBjdV/1	v9O2FJP4WlGH/2	|	HELLO, RELAY FOR 	K1ABC VIA ME
-Heard K1ABC on 14.078, he is 559 here	wzooIm4UccM+/1	x1Wf1IiLXeQ+/0	t053NWEyH+++/2	|	HEARD K1ABC ON 	14.078, 	HE IS 559 HERE
+Hello, relay for K1ABC via me	tYuL3RpiBjdV/1	iX4+EBbuRN7+/2	|	HELLO, RELAY FOR 	K1ABC VIA ME
+Heard K1ABC on 14.078, he is 559 here	wzooImF7Eiot/1	x1Wf1IiLXeQ+/0	t053NWEyH+++/2	|	HEARD K1ABC ON 	14.078, 	HE IS 559 HERE
 Heard your signal at 579, but you did not reply	wzo+vNYdEGR+/1	tWaDU8F+ZU+Q/0	-fFSf+++++++/2	|	HEARD YOUR SIGNAL AT 	579, BUT YOU DID 	NOT REPLY
 W5ABC is 599 here, strong in Georgia	Vk64SVB01Py0/1	qDTsxn8R6-L3/0	rrhcV+++++++/2	|	K1ABC: W5ABC  	IS 599 HERE, STRONG I	N GEORGIA
 W5ABC is a very strong signal tonight	Vk64SVB01Py0/1	qDB-3ZVAyKvt/0	wh6F++++++++/2	|	K1ABC: W5ABC  	IS A VERY STRONG SIGNAL 	TONIGHT
-Look for N6ABC, he is on 20 meters now	tdZxPrOWZqn+/1	uQu0eQPTmL++/0	ttfFrAV+++++/2	|	LOOK FOR N6ABC	, HE IS ON 20 	METERS NOW
-Tell VE3ABC that I called him, thanks	tgbo85i8zDV+/1	tVofYuMyo26l/0	+eZ+++++++++/2	|	TELL VE3ABC 	THAT I CALLED HIM, 	THANKS
+Look for N6ABC, he is on 20 meters now	tdZxPrOXuvrF/1	uQu0eQPTmL++/0	ttfFrAV+++++/2	|	LOOK FOR N6ABC	, HE IS ON 20 	METERS NOW
+Tell VE3ABC that I called him, thanks	tgbo85iUETR+/1	tVofYuMyo26l/0	+eZ+++++++++/2	|	TELL VE3ABC 	THAT I CALLED HIM, 	THANKS
 Do you know the callsign of the net control	zW+-Fd69m1V+/1	tmlM4JW2e0t+/0	uobF++++++++/2	|	DO YOU KNOW THE 	CALLSIGN OF THE NET 	CONTROL
 Net control is VE1NET, with a strong signal	r076Kj3P42mF/1	r053VuPOtol+/0	tYdC++++++++/2	|	NET CONTROL IS VE1	NET, WITH A STRONG 	SIGNAL
 Hi hi, funny story, my cat sat on the keyboard	t0bm8XltxN++/1	txpGruuBe8DZ/0	o3CiJW2xlOd+/2	|	HI HI, FUNNY 	STORY, MY CAT S	AT ON THE KEYBOARD
@@ -297,10 +297,10 @@ Fog is thick this morning, can not see the tower	ywUIXlVRVfR+/1	ucmGrujlKbW7/0	m
 Thunder in the distance, disconnecting the antenna	yhDAXOd07AiZ/1	uQ+pph4u0l++/0	tr-K++++++++/2	|	THUNDER IN THE DISTANCE	, DISCONNECTING THE 	ANTENNA
 Lightning storm, going QRT now	yoBJsog6mxfV/1	xuVKf+++++++/2	|	LIGHTNING STORM, GOING 	QRT NOW
 Heavy rain, 50 mm today, flooding in the basement	xbpz6eXjmr++/1	wd4lpcXkx51G/0	rYS0O+XP3m1+/2	|	HEAVY RAIN, 50 	MM TODAY, FLOODING I	N THE BASEMENT
-Wind is 60 km per hour, antenna is swaying	xlreRSXlFE++/1	voXmyiXhw+BG/0	slqLB7++++++/2	|	WIND IS 60 KM 	PER HOUR, ANTENNA I	S SWAYING
+Wind is 60 km per hour, antenna is swaying	xlreRSXlFE++/1	voXmyiXhw+BG/0	skynGaAWZ+++/2	|	WIND IS 60 KM 	PER HOUR, ANTENNA I	S SWAYING
 High wind warning, taking down the antenna	tlotVhUDXaDV/1	vfolNZ4u0l++/0	tr-K++++++++/2	|	HIGH WIND WARNING, 	TAKING DOWN THE 	ANTENNA
 Hot and dry, forest fire danger is high	t0OUM7fraDV+/1	xscpb5wxEXh+/0	tloF++++++++/2	|	HOT AND DRY, 	FOREST FIRE DANGER IS 	HIGH
-Smoke from fires is thick, air quality is poor	td+Bk3ouiQ6l/1	--sGsAajYTH7/0	tCWK7GsVe3++/2	|	SMOKE FROM FIRES IS 	THICK, AIR QUA	LITY IS POOR
+Smoke from fires is thick, air quality is poor	td+Bk3ouiQ6l/1	--sGsAajF1qF/0	spz0V+++++++/2	|	SMOKE FROM FIRES IS 	THICK, AIR QUALITY I	S POOR
 Power was restored after 3 hours	uU4l4fpDbR++/1	tk6sr-TJ++++/2	|	POWER WAS RESTORED 	AFTER 3 HOURS
 Internet is down, using radio only	zhqeQzUA6l++/1	tnnzfUiZ++++/2	|	INTERNET IS DOWN, 	USING RADIO ONLY
 Nice to hear you, long distance on low power	wpKYFl1+nGr+/1	t+JvLbCk9vh+/0	uU4F++++++++/2	|	NICE TO HEAR YOU, 	LONG DISTANCE ON LOW 	POWER
@@ -310,12 +310,12 @@ Copy is 100 percent, no errors	tU+AXjokDXJ+/1	uQezxW7+++++/2	|	COPY IS 100 PERCE
 Copy is poor, only parts of your message	tU+AXi+G8Q++/1	-iiOv-iF-NeO/2	|	COPY IS POOR, 	ONLY PARTS OF YOUR MESSAGE
 My signal report to you is minus 15 dB	tZWl5EVkQ8x+/1	+yQ6vCGkmO5+/0	ty3+++++++++/2	|	MY SIGNAL REPORT TO 	YOU IS MINUS 15 	DB
 Your signal report is plus 5 dB, solid	+yhnJdxceQ++/1	tY8FWNy4DV++/0	tVhC++++++++/2	|	YOUR SIGNAL REPORT IS 	PLUS 5 DB, 	SOLID
-You are minus 20 dB, barely decoding	+yUMV9Y5t1N+/1	ty4DTwilx5WV/2	|	YOU ARE MINUS 20 	DB, BARELY DECODING
+You are minus 20 dB, barely decoding	+yUMV9Y5t1N+/1	ty4DTwiiEx3F/0	t8XK4V++++++/2	|	YOU ARE MINUS 20 	DB, BARELY DECO	DING
 SNR minus 8, lots of QSB	vmEJ4BmqDwVA/1	-iDQ1+++++++/2	|	SNR MINUS 8, LOTS 	OF QSB
 Yes I read you minus 10, no problem	t-5fYQR+ZV++/1	yc8NS2XgZl++/0	tpcF++++++++/2	|	YES I READ YOU 	MINUS 10, NO 	PROBLEM
 Test message 1 2 3 4 5 6 7 8 9 0	vqlGsmsUsuD+/1	y3YSNXyBId++/2	|	TEST MESSAGE 1 2 3 4 	5 6 7 8 9 0
 Quick brown fox jumps over the lazy dog	yxo+BjxvI+++/1	-gwEzoiJW2++/0	ysv7Jm9+++++/2	|	QUICK BROWN FOX 	JUMPS OVER THE 	LAZY DOG
-The quick brown fox, 73 from W1ABC	nE0ETvVbsl++/1	--KGsx7k3W3+/0	x0HwO+++++++/2	|	THE QUICK BROWN 	FOX, 73 FROM W	1ABC
+The quick brown fox, 73 from W1ABC	nE0ETvVbsl++/1	--KGsx7k3W3+/0	x0ySwd++++++/2	|	THE QUICK BROWN 	FOX, 73 FROM W	1ABC
 This is only a test, please ignore	+fQ6zPIpf8Q+/1	-mkrv7++++++/2	|	THIS IS ONLY A TEST, 	PLEASE IGNORE
 Testing the transmit audio, ignore this	tgv69m1pijR+/1	xzt8Q6xNb-bF/2	|	TESTING THE TRANSMIT 	AUDIO, IGNORE THIS
 Hello World, this is JS8	tYuMzoY6+IqF/1	sku7++++++++/2	|	HELLO WORLD, THIS I	S JS8
