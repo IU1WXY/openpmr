@@ -570,6 +570,36 @@ test('another model\'s image is refused, one with no mark waits for a yes', asyn
   await r.upd.write(marked(0), null, { sure: true });
   assert.notEqual(r.radio.begins, begins);
 });
+// store-next-3: an image from before the new store on a radio that has it
+const laid = (words, at = 0x2A8) => { const b = NEW.slice(), dv = new DataView(b.buffer); words.forEach((w, i) => dv.setUint32(at + 4 * i, w, true)); return b; };
+const OLDER = [0x08140000, 0x08180000, 0x08140000, 0x081C0000], NEWER = [0x08180000, 0x081C0000, 0x08180000, 0x081C0000];
+test('storeStart: the layout table where a build has it, and nothing that only looks like it', () => {
+  assert.equal(I.storeStart(laid(OLDER)), 0x08140000);
+  assert.equal(I.storeStart(laid(OLDER, 0x2B8)), 0x08140000);
+  assert.equal(I.storeStart(laid(NEWER)), 0x08180000);
+  assert.equal(I.storeStart(NEW), null);
+  for (const w of [[0x08140000, 0x08160000, 0x08140000, 0x08180000], [0x08140000, 0x08180000, 0x08120000, 0x081C0000],
+    [0x08140010, 0x08180000, 0x08140000, 0x081C0000], [0x08180000, 0x08180000, 0x08140000, 0x081C0000],
+    [0x08140000, 0x081C0000, 0x08180000, 0x081C0000]]) assert.equal(I.storeStart(laid(w)), null, w.map(x => x.toString(16)).join());
+  assert.equal(I.storeStart(new Uint8Array(12)), null);
+  assert.equal(I.storeStart(laid(OLDER, 0x2A8).subarray(0x2A8, 0x2B8)), 0x08140000);
+});
+test('an image from before the new store waits for a yes on a radio that has it, and only there', async () => {
+  assert.equal(I.storeAsk(laid(OLDER), false), '');
+  assert.equal(I.storeAsk(laid(NEWER), true), '');
+  assert.equal(I.storeAsk(NEW, true), '');
+  assert.match(I.storeAsk(laid(OLDER), true), /older .* TX lock set since then is off.* channels .* can't save any.* Nothing is erased.* dropped then/);
+  const r = await backedUp({ caps: O.Cap.UPDATE | O.Cap.CHS2 }), begins = r.radio.begins;
+  await assert.rejects(r.upd.write(laid(OLDER), null, { sure: true }), e => e.kind === 'refused' && /Nothing is erased.* Nothing was written\.$/.test(e.message));
+  assert.equal(r.radio.begins, begins, 'nothing was sent');
+  assert.equal(r.upd.waiting(), false);
+  await r.upd.write(laid(OLDER), null, { older: true });
+  assert.equal(r.radio.begins, begins + 1);
+  const n = await backedUp({ caps: O.Cap.UPDATE | O.Cap.CHS2 }), o = await backedUp();
+  await n.upd.write(laid(NEWER));                           // a newer image: not asked
+  await o.upd.write(laid(OLDER));                           // a radio with the older store: not asked
+});
+
 test('modelCheck: every set against every model', () => {
   for (let set = 0; set < 256; set++) for (let m = 0; m < 8; m++) {
     const c = I.modelCheck(marked(0x4D504F00 + set), m);

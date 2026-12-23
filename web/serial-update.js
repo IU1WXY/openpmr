@@ -206,7 +206,7 @@
 
     // ---- write: the mark, UPDATE_BEGIN, the radio's 5 s notice, the chunks, UPDATE_END, the restart and its check ----
     // img: checkImage's padded image. opts: model, variant (0xFF when not stated), release (the name the new
-    // firmware should report). progress({ step: confirm, erase, write, check or restart, done, total }).
+    // firmware should report), sure and older (the person said yes to modelCheck's and storeAsk's question). progress({ step: confirm, erase, write, check or restart, done, total }).
     async write(img, progress, opts) {
       opts = opts || {};
       if (!this.o.store) throw new UpdateError('This browser\'s storage isn\'t open yet.', 'refused');
@@ -226,6 +226,9 @@
         const m = I.modelCheck(image, radio ? radio.model : undefined);
         if (m.no) throw new UpdateError(m.no + ' Nothing was written.', 'refused');
         if (m.ask && !opts.sure && (radio || !m.models)) throw new UpdateError(m.ask + ' Nothing was written.', 'refused');
+        // store-next-3: an image from before CHS2 on a radio that has it (bit 30)
+        const older = I.storeAsk(image, !!radio && s0.has(O.Cap.CHS2));
+        if (older && !opts.older) throw new UpdateError(older + ' Nothing was written.', 'refused');
       }
       this.job = { image, sha, size: image.length, model: opts.model, variant: opts.variant, release: opts.release, stock: !!opts.stock };
       this.mark = Object.assign({ time: this.now(), backup: this.backupId, path: 'serial' }, this.job);

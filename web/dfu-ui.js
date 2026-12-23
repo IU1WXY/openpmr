@@ -254,7 +254,9 @@
   $('upd-backup').addEventListener('click', () => updRun(updBackup));
   $('upd-write').addEventListener('click', () => {
     if (!modelSure(fw.img, session && session.radio ? session.radio.model : undefined, updSay)) return;
-    updRun(() => updWrite(() => upd.write(fw.img, onStep, { release: fw.release, model: fw.model, variant: fw.variant, sure: true })));
+    const older = window.PmrImage.storeAsk(fw.img, !!(session && session.radio && session.has(window.Oproto.Cap.CHS2)));
+    if (older && !window.confirm(older)) return;
+    updRun(() => updWrite(() => upd.write(fw.img, onStep, { release: fw.release, model: fw.model, variant: fw.variant, sure: true, older: !!older })));
   });
   $('upd-continue').addEventListener('click', () => updRun(() => updWrite(() => upd.resume(onStep))));
   $('upd-close').addEventListener('click', () => { updShow(false); updSay(''); });
