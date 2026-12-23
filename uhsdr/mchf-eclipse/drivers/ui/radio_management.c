@@ -99,6 +99,11 @@ extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #endif
 #endif
 
+#ifdef PMR171_BOARD
+// page-roll: the header's inline function is long enough now that the compiler doesn't always inline it; one real copy for those calls
+extern inline bool RadioManagement_IsTxDisabled();
+#endif
+
 #define SWR_SAMPLES_SKP             1   //5000
 #define SWR_SAMPLES_CNT             5//10
 #define SWR_ADC_FULL_SCALE          4095    // full scale of A/D converter (4095 = 10 bits)
