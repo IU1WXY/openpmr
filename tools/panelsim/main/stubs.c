@@ -591,8 +591,6 @@ pmr171_autosave_t Pmr171Flash_AutoSave(uint32_t near, uint16_t (*count)(void), u
 
 int Pmr171Flash_SaveTurns(uint16_t (*count)(void)) { (void)count; return 0; }   /* page-roll: never a page to turn over here */
 int Pmr171Update_Moment(void) { return 2; }
-_Bool RadioManagement_TxStale(void) { return 0; }
-_Bool RadioManagement_TxWait(uint32_t *seen) { (void)seen; return 0; }
 
 /* smeter-fix: the S-meter offset lives in pmr171_rfpath_glue.c, which the sim does not build */
 #include <stdint.h>
@@ -734,6 +732,14 @@ int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *te
 { (void)port; (void)target; (void)flags; (void)text; (void)len; return 0; }
 void Pmr171CwText_Cancel(void) { }
 int Pmr171CwText_Busy(void) { return 0; }
+/* page-roll: RadioManagement_TxStale: no flash erase holds a scene up, so nothing is dropped */
+uint32_t Pmr171Flash_Erases(void) { return 0u; }
+int Pmr171Cat_RxEmpty(void) { return 1; }
+void Pmr171PttPin_Drop(void) { }
+void Pmr171PttPin_Look(void) { }
+void Pmr171Keys_Drop(void) { }
+void CwGen_DropKeys(void) { }
+void CatDriver_DropPtt(void) { }
 _Bool Pmr171Olivia_Keyed(void) { return 0; }   /* tune-arms-auto */
 int Pmr171Aprs_Holding(void) { return 0; }
 int Pmr171Keyer_Holding(void) { return 0; }   /* refusal-ends-tune: the tuner glue's auto_source_held */

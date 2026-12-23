@@ -91,11 +91,11 @@ extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pmr171_ft8_glue.h"
 #include "pmr171_aprs_glue.h"
 #include "pmr171_keyer_glue.h"
+#endif
 #include "pmr171_keys_glue.h"
 #include "pmr171_pttpin_glue.h"
 #include "uhsdr_flash.h"
 #include "uitime.h"
-#endif
 #endif
 
 #ifdef PMR171_BOARD
