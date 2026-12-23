@@ -264,6 +264,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	timeout 60 ./build/test_js8_words
 	timeout 30 ./build/test_js8_ui
 	timeout 30 ./build/test_js8run
+	timeout 30 ./build/test_js8_compose
 	$(if $(SI5351_T),./build/test_si5351,@echo "si5351: skipped, no $(SI5351)")
 	$(if $(FLASH_T),./build/test_flash_store,@echo "flash store: skipped, no $(FLASH_SRC)")
 	$(if $(FAULT_T),timeout 60 ./build/test_fault,@echo "fault: skipped, no $(FAULT_SRC)")
@@ -577,6 +578,11 @@ build/test_js8_words: $(ARN) js8/js8_msg.c js8/js8.h js8/js8_msg.h js8/js8_table
 test: build/test_js8_words
 build/test_js8run: $(ARN) $(JS8) $(JS8_TAB) js8/js8_run.c js8/js8_run.h test/test_js8run.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
 	$(CC) $(CFLAGS) -Iarena -Ijs8 -I$(FTL_DIR) $(filter %.c %.o,$^) -o $@ -lm
+# js8-keypad: messages written on the radio, every key in every state
+JS8C_SRC = js8/js8_compose.c js8/js8_run.c t9/t9.c t9/t9_words.c t9/t9_noen.c cwtext/ita2.c   # t9 as the radio links it
+build/test_js8_compose: $(ARN) js8/js8_modem.c js8/js8_msg.c js8/js8_station.c build/js8_tables_radio.c $(JS8C_SRC) js8/js8_compose.h js8/js8_run.h test/test_js8_compose.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
+	$(CC) $(CFLAGS) -Iarena -Ijs8 -I$(FTL_DIR) $(filter %.c %.o,$^) -Wl,--wrap=js8_build -o $@ -lm
+test: build/test_js8_compose
 # JS8's decode table: ten slots of four signals a cell, each submode
 js8-table: build/test_js8
 	timeout 900 ./build/test_js8 --table

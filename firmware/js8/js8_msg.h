@@ -61,6 +61,11 @@ int js8_jsc_decode(const uint8_t *bits, int n, char *out, int max);
 /* 0 when every character of text has a code in the submode's data frames;
  * else the first position that hasn't, plus one. One look-up a character */
 int js8_text_check(enum js8_sub s, const char *text);
+/* an upper-case word the radio's list holds whole: it goes as one code */
+bool js8_word_known(const char *w);
+/* predictive entry from the list the radio carries: the words of n (1-15) phone keys (key[i] 2-9), up to max (16 at
+ * most) of them, JS8Call's lowest index, the most used, first; stem: the first n letters of a longer one. How many */
+unsigned js8_words_keys(const uint8_t *key, unsigned n, char (*out)[16], unsigned max, bool stem);
 
 /* Texts here are Latin-1, JS8's own characters; the links and the screen are UTF-8. In: the length, or -1 for a character
  * past Latin-1, bytes that aren't UTF-8 or a text too long for max. Out: the bytes, cut after a whole character to fit */

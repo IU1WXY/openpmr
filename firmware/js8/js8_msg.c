@@ -618,6 +618,55 @@ int js8_jsc_decode(const uint8_t *bits, int n, char *out, int max)
     return o;
 }
 
+bool js8_word_known(const char *w)
+{
+    const uint32_t n = (uint32_t)strlen(w);
+    uint32_t L = 0;
+    return n && jsc_longest(w, n, &L) >= 0 && L == n;
+}
+
+/* the phone key of a letter or digit, 0 for the rest */
+static uint8_t phone_key(char c)
+{
+    static const char K[27] = "22233344455566677778889999";
+    return c >= 'A' && c <= 'Z' ? (uint8_t)(K[c - 'A'] - '0') : c >= '2' && c <= '9' ? (uint8_t)(c - '0') : 0u;
+}
+unsigned js8_words_keys(const uint8_t *key, unsigned n, char (*out)[16], unsigned max, bool stem)
+{
+    uint32_t ix[16];
+    unsigned m = 0;
+    if (!n || n > 15u || !max) return 0;
+    if (max > 16u) max = 16u;
+    for (char c = '2'; c <= 'Z'; c++) {     /* only the words that start with one of the first key's */
+        if (phone_key(c) != key[0]) continue;
+        struct jsc_w t;
+        int32_t at = jsc_floor(&c, 1, &t);
+        uint32_t k = at < 0 ? 0u : (uint32_t)at;
+        if (at < 0) jsc_first(&t, 0);
+        while (t.w[0] <= c) {
+            if (t.w[0] == c && (stem ? t.len > n : t.len == n)) {
+                unsigned i = 1;
+                while (i < n && phone_key(t.w[i]) == key[i]) i++;
+                if (i == n) {
+                    const uint32_t x = index_at(k);
+                    unsigned p = m;
+                    while (p && ix[p - 1u] > x) p--;
+                    if (p < max) {
+                        if (m < max) m++;
+                        for (unsigned j = m - 1u; j > p; j--) { ix[j] = ix[j - 1u]; memcpy(out[j], out[j - 1u], 16u); }
+                        ix[p] = x;
+                        memcpy(out[p], t.w, n);
+                        out[p][n] = 0;
+                    }
+                }
+            }
+            if (++k >= js8_jsc_n) break;
+            if (k % JS8_JSC_STEP) jsc_next(&t, false); else jsc_first(&t, k / JS8_JSC_STEP);
+        }
+    }
+    return m;
+}
+
 int js8_text_check(enum js8_sub s, const char *text)
 {
     (void)s;   /* every character the Huffman code has is in the word list too (gen_tables.py checks it) */
