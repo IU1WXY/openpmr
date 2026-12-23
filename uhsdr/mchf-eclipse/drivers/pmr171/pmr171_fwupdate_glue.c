@@ -7,6 +7,7 @@
 #include "pmr171_fwupdate_glue.h"   /* before the portable headers: their <stdbool.h> would change its bool */
 #include "adc.h"
 #include "ui_driver.h"
+#include "pmr171_uiapps_glue.h"   /* before the portable headers: their <stdbool.h> would change its bool */
 #include "radio_management.h"
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_txprotect_glue.h"
@@ -36,7 +37,6 @@
 #include "oproto.h"
 #include "pmr171_rfpath_glue.h"
 #include "meters.h"
-#include "pmr171_uiapps_glue.h"
 #if defined(PMR171_CAT)
 #include "pmr171_oproto_glue.h"
 #endif

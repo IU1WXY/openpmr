@@ -146,6 +146,12 @@ RMG_T = $(if $(wildcard $(RMG_SRC)),build/test_rmsteps_glue)
 # tuner-floor: the watts of the tuner's lowest step (PwrWFloor, PwrWOn), cut out of the fork's file
 ECG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_eepromcal_glue.c
 ECG_T = $(if $(wildcard $(ECG_SRC)),build/test_pwrfloor_glue)
+# ptt-stops-send: set here, before the test rule reads it (set after it, the list got nothing and the test was run unbuilt)
+PTTS_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_pttstop_glue.c
+PTTS_T = $(if $(wildcard $(PTTS_SRC)),build/test_pttstop_glue)
+# the tuner core and the resampler: read by rules above their own lines below
+ATU      = tuner/tuner.c
+RSM      = rsmp/rsmp.c
 LKG_T = $(if $(wildcard $(OPG_SRC)),build/test_linkkeys_glue)
 RFG_T = $(if $(wildcard $(OPG_SRC)),build/test_refuse_glue)   # ft8-stall-4: the keyed refusals at their sites
 # link-keyed-2: the link's streams (streams_poll) with the CDC ring's free count from the fork's usbd_cdc_if.c
@@ -522,8 +528,6 @@ test: run-pttwait
 run-pttwait: $(PTTW_T)
 	$(if $(PTTW_T),timeout 60 ./build/test_pttwait,@echo "pttwait: skipped, no $(RM_SRC)")
 # ptt-stops-send: the operator's PTT ends every automatic send (pmr171_pttstop_glue.c), with the wired PTT's glue and the PTT handler's gate
-PTTS_SRC ?= $(dir $(RM_SRC))../pmr171/pmr171_pttstop_glue.c
-PTTS_T = $(if $(wildcard $(PTTS_SRC)),build/test_pttstop_glue)
 .PHONY: run-pttstop
 run-pttstop: $(PTTS_T)
 	$(if $(PTTS_T),timeout 60 ./build/test_pttstop_glue,@echo "pttstop: skipped, no $(PTTS_SRC)")
@@ -1373,7 +1377,6 @@ ft8-size: | build
 
 # tuner: the built-in tuner's core (relay layout per model, search, TX check,
 # stored matches). Its own lines, so test and check gain it without touching their lists.
-ATU      = tuner/tuner.c
 test: run-tuner
 check: check-tuner
 .PHONY: run-tuner check-tuner
@@ -1598,7 +1601,6 @@ build/test_fdv700: test/test_fdv700.c $(wildcard test/fdv700_stub/*.h) $(F7D)/pm
 	  test/test_fdv700.c build/f7d_fdv700.c $(F7D)/pmr171/pmr171_fdv_cb.c $(ARN) $(F7D_O) -Wl,--wrap=Pmr171FdvCb_Unpack -lm -o $@
 
 # rsmp: the resampler between the decoders' tap and Olivia (olivia-glue); its own lines
-RSM      = rsmp/rsmp.c
 test: run-rsmp
 check: check-rsmp
 .PHONY: run-rsmp check-rsmp

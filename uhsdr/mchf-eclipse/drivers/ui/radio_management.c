@@ -2807,8 +2807,8 @@ void RadioManagement_HandlePttOnOff()
         bool refused = false; // cat-ptt-refused: asked on this pass, and it neither keyed nor waits
         if(ts.ptt_req)
         {
-            bool held = false; // fix-104-1: the tuner holds the key-up: the request stays set
 #ifdef PMR171_BOARD
+            bool held = false; // fix-104-1: the tuner holds the key-up: the request stays set
             // a stop asked before this request is cancelled by it; one asked while the switch below runs came after it and stays
             ts.tx_stop_req = false;
 #endif

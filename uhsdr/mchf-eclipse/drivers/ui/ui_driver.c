@@ -5705,7 +5705,9 @@ bool UiDriver_SaveForReset(void)
 static void UiDriver_PowerDownCleanup(bool saveConfiguration)
 {
 	const char* txp;
+#ifdef PMR171_BOARD
 	bool saved = true;
+#endif
 	// Power off all - high to disable main regulator
 
 	ts.powering_down = 1;   // indicate that we should be powering down
@@ -5739,7 +5741,11 @@ static void UiDriver_PowerDownCleanup(bool saveConfiguration)
 
 	if(saveConfiguration)
 	{
+#ifdef PMR171_BOARD
 		saved = UiConfiguration_SaveEepromValues() == 0;     // save EEPROM values
+#else
+		UiConfiguration_SaveEepromValues();     // save EEPROM values
+#endif
 	}
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
 	Pmr171Chan_PowerOff();     // a channel save still waiting, and a waiting erase
