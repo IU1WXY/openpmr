@@ -4,7 +4,19 @@
  *   test_js8_words send CORPUS      each line as this build's word list sends it: frames, bits, JSC pieces
  *   test_js8_words recv FRAMES      frames from another build decoded with this build's list
  *   test_js8_words                  the test: needs the radio's cap; run from the firmware folder */
+#include "js8_tables.h"
+/* js8_msg.c reads the word list through these, so test_escape can put a small list of its own in its place */
+static const uint8_t *t_blob = js8_jsc_blob;
+static const uint16_t *t_ck = js8_jsc_ck;
+static uint32_t t_nseg_own;
+static int t_own;
+#define js8_jsc_blob t_blob
+#define js8_jsc_ck t_ck
+#define js8_jsc_nseg (t_own ? t_nseg_own : (js8_jsc_nseg))
 #include "js8_msg.c"
+#undef js8_jsc_blob
+#undef js8_jsc_ck
+#undef js8_jsc_nseg
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -129,6 +141,7 @@ static void recv(const char *path)
 
 /* ---- the test: today's cap, pinned. The pins come from tools/js8/js8_words.py (the same figures, in Python) ---- */
 #define PIN_CAP 10800
+#define PIN_WORDS 0x6657d1cfu     /* FNV-1a of the 10,800 words, each with its 0, from the list as text before it was packed */
 #define PIN_LINES 332             /* corpus lines */
 #define PIN_RADIO_FRAMES 951        /* the radio's own sending of the corpus (953 before js8-parity: my call now dropped from every line, CQ/HB as heartbeats) */
 #define PIN_RADIO_BITS 53376
@@ -136,6 +149,34 @@ static void recv(const char *path)
 #define PIN_FULL_BITS 49868
 #define PIN_Q_LINES 176             /* the radio decoding JS8Call's frames: lines with a "?" the sender didn't write */
 #define PIN_Q_WORDS 256             /* and the "?" in all of them */
+
+/* words with a character past A to Z: 31, then its 8 bits (gen_tables.py's pack_words). The first group is skipped
+ * through and read; its words put the escape first, last, twice in a row and past one 4-byte read */
+static int test_escape(void)
+{
+    static const char *const words[10] = { "A", "73", "I'M", "Z9", "\xE9T\xC9", "QRP?", "ABCDEFGHIJKLMNOPQRSTUVWX'Z", "0", "E", "5/9" };
+    static uint8_t blob[128];
+    static uint16_t ck[2];
+    uint32_t p = 0;
+    int fails = 0;
+#define PUT(v, n) do { for (int b_ = (n) - 1; b_ >= 0; b_--, p++) if ((uint32_t)(v) >> b_ & 1u) blob[p >> 3] |= (uint8_t)(0x80u >> (p & 7u)); } while (0)
+    for (int i = 0; i < 10; i++) {
+        if (i % JS8_JSC_STEP == 0) { p = (p + 7u) & ~7u; ck[i / JS8_JSC_STEP] = (uint16_t)(p / 8u); }
+        for (const uint8_t *s = (const uint8_t *)words[i]; *s; s++) {
+            if (*s >= 'A' && *s <= 'Z') PUT(*s - 'A' + 1, 5);
+            else { PUT(31, 5); PUT(*s, 8); }
+        }
+        PUT(0, 5);
+    }
+#undef PUT
+    t_blob = blob; t_ck = ck; t_own = 1;
+    for (uint32_t i = 0; i < 10; i++) {
+        const char *w = word_of(i);
+        if (strcmp(w, words[i])) { printf("FAIL: word %u with a non-letter reads \"%s\", not \"%s\"\n", (unsigned)i, w, words[i]); fails++; }
+    }
+    t_blob = js8_jsc_blob; t_ck = js8_jsc_ck; t_own = 0;
+    return fails;
+}
 
 static int count(const char *s, char c) { int n = 0; for (; *s; s++) n += *s == c; return n; }
 
@@ -145,6 +186,18 @@ static int test(void)
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL: " __VA_ARGS__); printf("\n"); fails++; } } while (0)
     FILE *f = fopen("test/data/js8_corpus.txt", "r"), *g = fopen("test/data/js8_corpus_full.txt", "r");
     if (!f || !g) { printf("FAIL: no corpus (run from the firmware folder)\n"); return 1; }
+    /* every word, against the list as text (FNV-1a over each word and its 0), and found again by the search */
+    uint32_t h = 2166136261u, lost = 0;
+    for (uint32_t i = 0; i < js8_jsc_n; i++) {
+        char w[JS8_JSC_WMAX + 1];
+        strcpy(w, word_of(i));
+        for (const char *s = w; ; s++) { h = (h ^ (uint8_t)*s) * 16777619u; if (!*s) break; }
+        const int32_t f = jsc_find(w, strlen(w));
+        lost += f < 0 || strcmp(word_of((uint32_t)f), w) != 0;
+    }
+    CHECK(h == PIN_WORDS, "the radio's words differ from the pinned list: 0x%08x", (unsigned)h);
+    CHECK(!lost, "%u words not found by the search", (unsigned)lost);
+    CHECK(jsc_find("ZZQQX", 5) < 0, "a word that is not in the list was found");
     CHECK(js8_jsc_n == PIN_CAP, "the radio's word list is %u words, pinned %d", (unsigned)js8_jsc_n, PIN_CAP);
     char line[400], gl[2000], out[400];
     int lines = 0, rf = 0, rb = 0, ff = 0, fb = 0, ql = 0, qw = 0, own_q = 0;
@@ -185,7 +238,7 @@ int main(int argc, char **argv)
 {
     if (argc == 3 && !strcmp(argv[1], "send")) { send(argv[2]); return 0; }
     if (argc == 3 && !strcmp(argv[1], "recv")) { recv(argv[2]); return 0; }
-    int f = test();
+    int f = test_escape() + test();
     printf(f ? "js8 words: %d FAILED\n" : "js8 words: OK\n", f);
     return f != 0;
 }
