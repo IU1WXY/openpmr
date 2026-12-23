@@ -2439,7 +2439,7 @@ X_FLOATS, X_SIGNED = {"swr", "fwd"}, {"pa"}
 # the SWR is pmr171_txlast's (this key-up's highest) and the PA temperature its peak-while-keyed word.
 X_OPTIONAL = {"swr", "pa", "pa_known", *TOUCH, *POWER_FIELDS}
 CURVE_SYM = "pmr171_meter_curve_live"    # meters.h: rest, a, b as floats; a over 0 where the counts curve is used
-HF_TOP_HZ = 30000000             # the firmware leaves the counts curve off at V/UHF (steptable.py)
+CURVE_TOP_HZ = 100000000         # vu_from_hz (firmware/txprotect/txprotect.c): the counts curve is off from here up, so 6 m has it
 SWR_FWD_MIN_MW = 80              # METERS_SWR_FWD_MIN_W: under it, before the meter scale, no SWR is worked out
 TXL_SWR_BAD = 8                  # METERS_TXL_SWR_BAD: an SWR reading that was no number
 SWR_BAD = "an SWR reading that was no number (the radio counts it as over)"
@@ -2453,10 +2453,10 @@ def is_dry(ctx):
 
 
 def record_scale(txl, curve):
-    """The meter scale in the record's watts, percent: its own word, or 100 at HF on an image whose counts curve is in
-    use (curve), which doesn't apply it; 0: no reading while keyed."""
+    """The meter scale in the record's watts, percent: its own word, or 100 under CURVE_TOP_HZ on an image whose counts
+    curve is in use (curve), which doesn't apply it; 0: no reading while keyed."""
     scale = txl[10] >> 16
-    return 100 if scale and curve and txl[2] < HF_TOP_HZ else scale
+    return 100 if scale and curve and txl[2] < CURVE_TOP_HZ else scale
 
 
 def swr_read(txl, curve):
@@ -2532,7 +2532,7 @@ def x_pa(v, this):
 X_COLS = ["utc", "band", "hz", "mode", "step", "keyed_ms", "peak_fwd_w", "swr", "pa_c", "volts", "flags", "reason",
           "tries", "stop"]
 MDW_LINE = re.compile(r"^0x([0-9a-f]+): ((?:[0-9a-f]{8} ?)+)$")
-WATCH_LOOP = re.compile(r'for \{set i 0\} \{\$i < [0-9]{1,5}\} \{incr i\} \{ echo "ux"; (?:mdw 0x[0-9a-f]{8} [0-9]{1,2}; )+'
+WATCH_LOOP = re.compile(r'for \{set i 0\} \{\$i < [0-9]{1,5}\} \{incr i\} \{ echo "ux"; (?:echo \[mdw 0x[0-9a-f]{8} [0-9]{1,2}\]; )+'
                         r'echo "ux-end"; sleep [0-9]{1,4} \}')
 
 
@@ -2645,7 +2645,8 @@ class Watch:
         self.spans, self.clock, self.q, self.p = spans, clock, queue.Queue(), None
         reads = sorted({(a & ~3, (a + s - (a & ~3) + 3) // 4) for a, s in spans.values()})
         n = int(cap_s * 1000 / WATCH_SLEEP_MS) + 1
-        body = "; ".join(['echo "ux"'] + [f"mdw 0x{a:08x} {w}" for a, w in reads] +
+        # openocd gives mdw's text back as its result, which a loop throws away: only an echo prints it (on the radio, 23 Dec)
+        body = "; ".join(['echo "ux"'] + [f"echo [mdw 0x{a:08x} {w}]" for a, w in reads] +
                          ['echo "ux-end"', f"sleep {WATCH_SLEEP_MS}"])
         self.loop = "for {set i 0} {$i < %d} {incr i} { %s }" % (n, body)
         watch_guard(self.loop)

@@ -1159,11 +1159,16 @@ def test_x_power_step_map():
 
 
 class _Popen:
+    """openocd's output for the watch's loop: a word only where the loop echoes its mdw, with the empty line after it, for
+    a bare mdw inside a loop prints nothing (openocd 0.12, on the radio and in the test below)."""
     def __init__(self, lines):
-        self.stdout, self.argv = iter(lines), None
+        self.lines, self.stdout, self.argv = lines, None, None
 
     def __call__(self, argv, **kw):
         self.argv = argv
+        said = [(int(a, 16), int(n)) for a, n in re.findall(r"echo \[mdw (0x[0-9a-f]{8}) (\d+)\]", " ".join(argv))]
+        self.stdout = iter([x for ln in self.lines for x in ([ln] if not ln.startswith("0x") else [ln, ""] if any(
+            a <= int(ln[:10], 16) < a + 4 * n for a, n in said) else [])])
         return self
 
     def poll(self):
@@ -1183,7 +1188,7 @@ def test_watch_reads_passes_and_stops_on_error():
     p = _Popen(good + ["ux", "0x24000100: 00000100", "Error: read failed", "ux-end"])
     spans = {"txrx": (0x24000101, 1), "swr": (0x24000200, 4), "pa": (0x24000206, 2), "txl": (0x24000300, 60)}
     w = U.Watch(spans, 2.0, ["-f", "x.cfg"], popen=p, clock=lambda: 5.0)
-    assert "mdw 0x24000100 1" in w.loop and "mdw 0x24000300 15" in w.loop and "mdw 0x24000204 1" in w.loop
+    assert all(f"echo [mdw {r}]" in w.loop for r in ("0x24000100 1", "0x24000300 15", "0x24000204 1"))
     assert p.argv[-4:] == ["-c", w.loop, "-c", "shutdown"]
     t, v = w.next(1.0)
     assert v == {"txrx": 1, "swr": 3.5, "pa": -2, "txl": list(range(15))}
@@ -1196,6 +1201,42 @@ def test_watch_reads_passes_and_stops_on_error():
         U.watch_guard(w.loop.replace("mdw", "mww"))
     with pytest.raises(U.Refused):
         U.watch_guard(w.loop.replace("sleep 100", "reset run"))
+    for bad in ("mdw 0x24000100 1", "echo [mdw 0x24000100 1; halt]", "echo [mdw 0x24000100 [halt]]", "echo [mww 0x24000100 1]"):
+        with pytest.raises(U.Refused):
+            U.watch_guard(w.loop.replace("echo [mdw 0x24000100 1]", bad))
+
+
+# openocd's mdw as a proc that gives its text back, as the real one does; each word reads as its own address
+MDW_PROC = ('proc mdw {a n} {set o ""; for {set i 0} {$i < $n} {incr i} {set x [expr {$a + 4 * $i}]; if {$i % 8 == 0} '
+            '{append o [format "0x%08x: " $x]}; append o [format "%08x " $x]; if {$i % 8 == 7 || $i == $n - 1} '
+            '{append o "\\n"}}; return $o}')
+
+
+def test_the_watch_reads_through_the_real_openocd():
+    """The watch's own command line on the real openocd, its dummy adapter and no target, so mdw is MDW_PROC. `version`,
+    a command of openocd's own, shows the rule: bare in a loop it prints nothing, echoed it prints."""
+    exe = U.shutil.which("openocd")
+    if not exe:
+        import warnings
+        warnings.warn("test_the_watch_reads_through_the_real_openocd not run: it needs openocd on PATH")
+        pytest.skip("needs openocd on PATH")
+    cfg = ["-c", "adapter driver dummy", "-c", "transport select jtag", "-c", "gdb_port disabled; tcl_port disabled; "
+           "telnet_port disabled", "-c", MDW_PROC]
+    said = []
+    for cmd in ("version", "echo [version]"):
+        p = subprocess.run([exe, *cfg, "-c", 'for {set i 0} {$i < 1} {incr i} { echo "ux"; %s; echo "ux-end" }' % cmd,
+                            "-c", "shutdown"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True, timeout=30).stdout
+        assert "ux\n" in p and "ux-end" in p, p[-600:]
+        said.append(p.split("ux\n", 1)[1].split("ux-end")[0].strip())
+    assert said[0] == "" and "Open On-Chip Debugger" in said[1]
+    w = U.Watch({"txrx": (0x24000101, 1), "txl": (0x24000300, 60)}, 0.5, cfg)
+    try:
+        for _ in range(3):
+            _, v = w.next(20.0)
+            assert v == {"txrx": 1, "txl": [0x24000300 + 4 * i for i in range(15)]}
+    finally:
+        w.close()
 
 
 def test_x_parse_gdb_lines():
@@ -2809,7 +2850,8 @@ def test_swr_read_is_the_firmware_floor(mw, scale, flags, want):
 
 
 @pytest.mark.parametrize("mw,scale,hz,want", [(80, 500, 7100000, False), (81, 500, 7100000, True), (81, 500, 145000000, False),
-                                              (4000, 0, 7100000, False), (81, 50, 29999999, True), (79, 50, 7100000, False)])
+                                              (4000, 0, 7100000, False), (81, 50, 29999999, True), (79, 50, 7100000, False),
+                                              (81, 500, 50200000, True), (81, 500, 99999999, True), (81, 500, 100000000, False)])
 def test_swr_read_on_a_curve_image_leaves_the_scale_out_at_hf(mw, scale, hz, want):
     txl = [0] * 15                           # review-364-2: such an image doesn't scale its record's watts
     txl[2], txl[4], txl[10] = hz, mw, scale << 16 | 100
@@ -2823,6 +2865,8 @@ def test_power_over_on_a_curve_image_leaves_the_scale_out(krig):
     v = {"txl": txl, "txrx": 0}
     assert U.power_over(7100000, 1, v, True, False) is None
     assert "the record's peak forward 0.29 W" in U.power_over(7100000, 1, v, True, True)
+    txl[2] = 50200000                        # 6 m keeps the curve (review-364-3, low 8): 0.06 W before, so it passed
+    assert "the record's peak forward 0.29 W" in U.power_over(50200000, 1, v, True, True)
     txl[2], txl[10] = 0, 100 << 16 | 100     # at 100 both ways agree
     assert U.power_over(7100000, 1, v, True, False) == U.power_over(7100000, 1, v, True, True)
 
