@@ -9,11 +9,15 @@
  * and the release poll don't see it, and the PTT handler drops any TX request but CAT's and a link's, and asks TX
  * off each pass until it is: a press inside the send's own key-up comes before TX is on.
  *
+ * A carrier (TUNE, the tuner's tune, the SWR sweep) ends the same way: the press that stops it is taken, so the
+ * contact's bounce, or letting go, can't key the mic after it. The tuner and the sweep end at their own next tick, TUNE
+ * here, whoever started it.
+ *
  * A held PTT whose contact opens for less than the PTT's release time is still the same press, not a stop: a picture
  * goes out on a held PTT.
  *
  * CAT's and a link's PTT don't come here: they stop a send and take TX over, as before. So does a paddle in the
- * CW modes. A carrier (TUNE, the tuner, the SWR sweep) isn't a sender: each has its own PTT stop.
+ * CW modes.
  */
 #include "uhsdr_board.h"
 #include "radio_management.h"
@@ -30,6 +34,8 @@ void  Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
 #include "pmr171_oproto_glue.h"
 #include "pmr171_keyer_glue.h"
 #include "pmr171_pttpin_glue.h"
+#include "pmr171_tuner_glue.h"
+#include "pmr171_swrsweep_glue.h"
 
 static volatile uint8_t taken;
 static volatile uint32_t up_ms;          /* the PTT was last down, or pressed */
@@ -37,10 +43,14 @@ static volatile uint32_t sent_ms;        /* a send was last in hand */
 static volatile uint8_t sent;            /* sent_ms holds one */
 static volatile uint8_t held;            /* the wired PTT, until the main loop has seen it up for its release time */
 static volatile uint32_t down_ms;        /* it was last seen down */
+static volatile uint32_t open_ms;        /* the pass that first saw it up since */
+static volatile uint8_t open;
+
+static _Bool carrier(void) { return ts.tune || Pmr171Tuner_Busy() || Pmr171SwrSweep_Running(); }
 
 static _Bool sending(void)
 {
-    return Pmr171Ft8_Sending() || Pmr171Js8_Sending() || Pmr171Aprs_Sending() || Pmr171Olivia_Sending()
+    return carrier() || Pmr171Ft8_Sending() || Pmr171Js8_Sending() || Pmr171Aprs_Sending() || Pmr171Olivia_Sending()
         || Pmr171CwText_Sending() || Pmr171Keyer_Sending() || Pmr171Acall_Sending() || Pmr171Sstv_Sending();
 }
 
@@ -54,6 +64,7 @@ _Bool Pmr171PttStop_Press(void)
     if (down) {
         held = 1;
         down_ms = now;
+        open = 0;
     }
     if (!taken && (same || (!sending() && !(sent && now - sent_ms < PTTSTOP_AFTER_MS))))
         return 0;
@@ -75,21 +86,27 @@ const char *Pmr171PttStop_Note(void) { return taken ? "stopped: let go, then pre
 
 void Pmr171PttStop_Tick(uint32_t ms)
 {
+    if (taken && ts.tune && !Pmr171Tuner_Busy() && !Pmr171SwrSweep_Running())
+        ts.tune = RadioManagement_Tune(false);   /* TUNE: the panel's DOT hold, or UHSDR's own */
     const _Bool on = sending();
     if (on) {
         sent_ms = ms;
         sent = 1;
     } else if (sent && ms - sent_ms >= PTTSTOP_AFTER_MS)
         sent = 0;
-    /* TUNE's carrier isn't the send's: it has its own PTT stop, which needs the next press */
-    const _Bool off = ts.txrx_mode != TRX_MODE_TX || ts.tune || link_tx();
+    const _Bool off = ts.txrx_mode != TRX_MODE_TX || link_tx();
     const uint32_t primask = __get_PRIMASK();
     __disable_irq();                     /* a press between the check and the end is a new one */
     if (Pmr171PttPin_Raw(PTTPIN_LINE_PTT)) {
         down_ms = ms;
         up_ms = ms;
+        open = 0;
     } else {
-        if ((int32_t)(ms - down_ms) >= (int32_t)PTTSTOP_HELD_MS)
+        if (!open) {                     /* one sight of it up can be a flicker, however long the pass before */
+            open = 1;
+            open_ms = ms;
+        }
+        if (ms - open_ms >= PTTSTOP_HELD_MS && (int32_t)(ms - down_ms) >= (int32_t)PTTSTOP_HELD_MS)
             held = 0;
         if ((int32_t)(ms - up_ms) >= (int32_t)PTTSTOP_UP_MS && !on && off)
             taken = 0;

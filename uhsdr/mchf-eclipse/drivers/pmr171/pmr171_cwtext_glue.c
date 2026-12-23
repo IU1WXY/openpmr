@@ -561,7 +561,9 @@ void Pmr171Ptt_Press(void)
 
 uint32_t Pmr171Ptt_Presses(void) { return ptt_presses; }
 
-#ifndef PMR171_RX_ONLY
+#ifdef PMR171_RX_ONLY
+void Pmr171Ptt_LinkPress(void) { Pmr171Ptt_Press(); }
+#else
 /* a keyer button's text (UHSDR's macros) or a USB keyboard's, still in UHSDR's own queue */
 static bool macro_busy(void)
 {
@@ -588,6 +590,15 @@ void Pmr171CwText_PttStop(void)
         CwGen_AbortSending();
         RadioManagement_Request_TxOff();
     }
+}
+/* a program's PTT: every send ends, and TX is the program's from here. Not in Pmr171Ptt_Press: a paddle in RTTY or PSK
+ * types into the same queue. */
+void Pmr171Ptt_LinkPress(void)
+{
+    const bool macro = macro_busy() && dt_state == CT_IDLE && ct_state == CT_IDLE;
+    Pmr171Ptt_Press();
+    if (macro)
+        CwGen_AbortSending();
 }
 int Pmr171CwText_Busy(void) { return cwt_sending(&snd) || ct_state != CT_IDLE || dt_on || dt_state != CT_IDLE; }
 #endif

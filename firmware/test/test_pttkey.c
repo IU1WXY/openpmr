@@ -20,7 +20,100 @@ static bool t_keyed, t_gone;
 static bool Pmr171Sstv_Sending(void) { return t_state == OPROTO_SSTV_SENDING; }
 static void Pmr171Sstv_PttStop(void) { if (t_state == OPROTO_SSTV_SENDING) { t_gone = true; ts.ptt_req = false; ts.tx_stop_req = true; } }
 #define KY_SSTV
+static uint32_t presses;                      /* Pmr171Ptt_Presses */
+static void Pmr171CwText_PttStop(void) { presses++; }
+static bool Pmr171CwText_Sending(void) { return false; }
+#define KY_CWTEXT
+static bool c_tuner, c_sweep;
+#define Pmr171Tuner_Busy() c_tuner
+#define Pmr171SwrSweep_Running() c_sweep
+#define KY_CARRIER
 #include "pttkey.h"
+static uint32_t c_seen;
+/* each carrier's own stop: pmr171_uikeys_glue.c's tx_watch, pmr171_tuner_glue.c's and pmr171_swrsweep_glue.c's ticks */
+static void carrier_pass(void)
+{
+    const bool own = c_tuner || c_sweep;
+    if (own ? ts.ptt_req || ky_taken() || Board_PttDahLinePressed() : ts.tune && presses != c_seen) {
+        if (ts.tune) ts.tune = ky_tune(false);
+        c_tuner = c_sweep = false;
+        ts.ptt_req = false;
+    }
+}
+static void c_edge(void) { ky_edge(); if (!ky_took) presses++; }
+/* the contact at t ms after the press or the letting go: open and closed by turns for b ms, then as it stays */
+static bool contact(uint32_t t, uint32_t b, bool down) { return t >= b ? down : (t % 2u == 0u) == down; }
+static void c_ms(uint32_t t, uint32_t b, bool down)
+{
+    now_ms++;
+    const bool c = contact(t, b, down);
+    if (c && !ky_line) c_edge();
+    ky_line = c;
+}
+static void c_pass(uint32_t pass, uint32_t *t, uint32_t b, bool down)
+{
+    if (ts.tx_stop_req || ts.ptt_req) ky_handler();
+    carrier_pass();
+    ky_stop_tick(now_ms);
+    ky_handler();
+    for (uint32_t i = 0; i < pass; i++) c_ms((*t)++, b, down);
+}
+static void carriers(void)
+{
+    static const uint32_t passes[] = { 1, 5, 10, 40 };
+    static const char *const what[] = { "TUNE", "the tuner's tune", "the SWR sweep" };
+    for (int k = 0; k < 3; k++) for (unsigned p = 0; p < 4; p++) {
+        int keyed = 0, on = 0, stuck = 0, n = 0;
+        for (uint32_t b = 0; b <= 20; b++) for (uint32_t hold = 0; hold < 3; hold++) for (int gap = 0; gap < (k ? 2 : 1); gap++, n++) {
+            ky_clean(0);
+            ts.ptt_req = ts.tx_stop_req = false;
+            c_tuner = k == 1; c_sweep = k == 2;
+            c_seen = presses;
+            ts.tune = !gap; ts.txrx_mode = gap ? TRX_MODE_RX : TRX_MODE_TX;     /* gap: between two of its key-ups */
+            uint32_t t = 0;
+            c_pass(passes[p], &t, 0, false); c_pass(passes[p], &t, 0, false);
+            const int ups = ky_ups;
+            for (t = 0; t < (const uint32_t[]){ 30, 200, 2000 }[hold];) c_pass(passes[p], &t, b, true);
+            for (t = 0; t < 1000;) {
+                c_pass(passes[p], &t, b, false);
+                if (t > 2 * passes[p]) on += ts.tune || ts.txrx_mode == TRX_MODE_TX || c_tuner || c_sweep;
+            }
+            keyed += ky_ups != ups;
+            stuck += ky_taken();
+            c_edge(); for (t = 1; t < 200;) c_pass(passes[p], &t, 0, true);
+            stuck += ts.txrx_mode != TRX_MODE_TX;
+            for (t = 0; t < 200;) c_pass(passes[p], &t, 0, false);
+        }
+        KY_CHECK(!keyed && !on && !stuck, "%s, passes of %u ms: of %d stops the press keyed at %d, a carrier left at %d, the next press lost at %d", what[k], (unsigned)passes[p], n, keyed, on, stuck);
+    }
+}
+/* RTTY and PSK: letting go of the PTT ends TX, whatever the keyer does (it isn't here at all) */
+static void digi(void)
+{
+    static const uint32_t hold[] = { 3, 60, 5000 };
+    for (int mode = 1; mode < 3; mode++) for (int idle = 0; idle < 2; idle++) for (int h = 0; h < 3; h++) {
+        ky_clean(0);
+        ky_mode = mode;
+        if (idle) { ts.ptt_req = true; ky_tx_by = 0; ky_run(300); }            /* a button's text is out: TX idles */
+        ky_edge(); ky_run(hold[h]);
+        KY_CHECK(!ky_took && ts.txrx_mode == TRX_MODE_TX, "mode %d: the press keys", mode);
+        ky_line = false;
+        ky_run(mode == 2 ? 900 : 100);
+        KY_CHECK((ts.txrx_mode == TRX_MODE_TX) == (mode == 2), "mode %d, idle %d, held %u ms: TX %d after letting go", mode, idle, (unsigned)hold[h], ts.txrx_mode);
+        ky_run(400);
+        KY_CHECK(ts.txrx_mode == TRX_MODE_RX, "mode %d, idle %d, held %u ms: TX still on (PSK's end is 1 s)", mode, idle, (unsigned)hold[h]);
+        /* the next TX is a text's: the PTT, up, doesn't end it */
+        line_tx = pttpin_line_tx(line_tx, ts.txrx_mode == TRX_MODE_TX, ts.ptt_req);
+        ts.ptt_req = true; ky_tx_by = 0; ky_run(2000);
+        KY_CHECK(ts.txrx_mode == TRX_MODE_TX, "mode %d: a text's own TX goes on", mode);
+        /* PTT over CAT's TX, let go: CAT's goes on */
+        ky_cat = true; ky_edge(); ky_run(200); ky_line = false; ky_run(500);
+        KY_CHECK(ts.txrx_mode == TRX_MODE_TX, "mode %d: CAT's TX goes on", mode);
+        ky_cat = false; ts.ptt_req = false; ts.tx_stop_req = true; ky_psk = KY_PSK_OFF; ky_run(50);
+        ts.txrx_mode = TRX_MODE_RX; ts.tx_stop_req = false; line_tx = false;
+    }
+    ky_mode = 0;
+}
 static void sstv_pass(void)
 {
     const bool on = ts.txrx_mode == TRX_MODE_TX;
@@ -39,6 +132,21 @@ static void fresh(uint8_t state)
 int main(void)
 {
     ky_on = 1;
+    carriers();
+    digi();
+    /* one flicker of 2 ms, at every ms, in a picture on a held PTT, with slow passes */
+    for (uint32_t pass = 40; pass <= 80; pass += 40) for (uint32_t at = 0; at < pass; at++) {
+        fresh(OPROTO_SSTV_ARMED);
+        ky_edge();
+        for (uint32_t t = 0; t < 1200; t++) {
+            if (t % pass == 0) { ky_handler(); sstv_pass(); ky_stop_tick(now_ms); }
+            now_ms++;
+            if (t == 800 + at) ky_line = false;
+            if (t == 802 + at) ky_edge();
+        }
+        KY_CHECK(ts.txrx_mode == TRX_MODE_TX && t_state == OPROTO_SSTV_SENDING, "a flicker at %u ms, passes of %u: the picture ended", (unsigned)at, (unsigned)pass);
+        ky_line = false; ky_run(200);
+    }
     /* a held PTT opens for ms, twice in a row, at once and after 30 s: under 20 ms it's still held, in a picture and in voice */
     static const uint32_t after[] = { 60, 1000, 30000 };
     for (int pic = 0; pic < 2; pic++) for (unsigned a = 0; a < 3; a++) for (unsigned open = 1; open < 20; open++) {
@@ -86,7 +194,7 @@ int main(void)
     KY_CHECK(ky_note() == NULL, "let go: not said");
     ky_edge(); ky_run(100);
     KY_CHECK(!ky_took && ky_note() == NULL && ts.txrx_mode == TRX_MODE_TX, "pressed again: it talks, and nothing is said");
-    /* TUNE after a stop, the PTT let go: the next press is TUNE's own stop, not swallowed */
+    /* TUNE after a stop, the PTT let go: the press is over with the send */
     fresh(OPROTO_SSTV_ARMED);
     ky_cat = true; ts.ptt_req = true; ky_run(500); ky_edge(); ky_run(50); ky_cat = false; ky_run(50);
     ts.tune = true; ts.txrx_mode = TRX_MODE_TX; ky_line = false; ky_run(200);
@@ -96,6 +204,7 @@ int main(void)
         fresh(OPROTO_SSTV_IDLE);
         ky_mode = 1;                             /* RTTY: nothing but a stop ends TX */
         stop_at = at; stop_again = again;
+        line_tx = pttpin_line_tx(line_tx, false, false);   /* as RadioManagement_Request_TxOn */
         ts.ptt_req = true;
         ky_run(200);
         KY_CHECK((ts.txrx_mode == TRX_MODE_TX) == (again == 1), "a stop %d ms into the key-up%s: %s", at, again ? ", then a request" : "", ts.txrx_mode == TRX_MODE_TX ? "TX" : "RX");

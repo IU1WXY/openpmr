@@ -82,3 +82,8 @@ _Bool pttpin_release(int64_t *deadline, _Bool held, int64_t now)
     }
     return 0;
 }
+
+_Bool pttpin_line_tx(_Bool line, _Bool tx, _Bool asked)
+{
+    return line && (tx || asked);
+}

@@ -59,6 +59,12 @@ enum { KY_PSK_OFF, KY_PSK_ON, KY_PSK_POST };
 #define Pmr171Sstv_Sending() 0
 #define Pmr171Sstv_PttStop() ((void)0)
 #endif
+#ifndef KY_CARRIER                                         /* TUNE is ts.tune; the tuner's tune and the SWR sweep */
+#define Pmr171Tuner_Busy() 0
+#define Pmr171SwrSweep_Running() 0
+#endif
+static bool ky_tune(bool on);
+#define RadioManagement_Tune(on) ky_tune(on)
 #define CatDriver_CatPttActive() ky_cat
 #define Pmr171Oproto_PttActive() 0
 #define Pmr171PttPin_Raw(line) ky_line
@@ -75,6 +81,7 @@ enum { KY_PSK_OFF, KY_PSK_ON, KY_PSK_POST };
 #define held ky_m_held
 #define down_ms ky_m_down_ms
 #define sending ky_m_sending
+#define carrier ky_m_carrier
 #define link_tx ky_m_link_tx
 #define PMR171_CAT 1
 #define PMR171_BOARD 1
@@ -86,6 +93,7 @@ enum { KY_PSK_OFF, KY_PSK_ON, KY_PSK_POST };
 #undef held
 #undef down_ms
 #undef sending
+#undef carrier
 #undef link_tx
 
 /* the press lands here, or not yet; then a millisecond goes by */
@@ -109,12 +117,14 @@ static void ky_switch(int m, bool tune)
     ts.txrx_mode = (uint8_t)m;
     ky_psk = m == TRX_MODE_TX ? KY_PSK_ON : KY_PSK_OFF;
 }
+static __attribute__((unused)) bool ky_tune(bool on) { ky_switch(on ? TRX_MODE_TX : TRX_MODE_RX, true); return on; }
 static int ky_psk_get(void) { return ky_psk; }
 static void ky_psk_set(int s) { ky_psk = s; ky_post = now_ms; }
 
 #define tx_by ky_tx_by
 #define TXSW_BY_LINE 1
 static int ky_tx_by;
+static volatile bool line_tx;                              /* as RadioManagement_Request_TxOn and TxOnLine keep it */
 #define RadioManagement_SwitchTxRx ky_switch
 #define RadioManagement_IsTxDisabled() false
 #define Pmr171Tuner_CwHeld() false
@@ -138,7 +148,7 @@ static void ky_edge(void)
 {
     ky_line = true;
     ky_took = ky_press();
-    if (!ky_took) { ts.ptt_req = true; ky_tx_by = TXSW_BY_LINE; }
+    if (!ky_took) { line_tx = true; ts.ptt_req = true; ky_tx_by = TXSW_BY_LINE; }
 }
 /* one pass of the main loop (ui_driver.c's order), three moments a press can land on beside those of the key-up */
 static void ky_pass(void)

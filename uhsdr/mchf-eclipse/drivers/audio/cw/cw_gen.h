@@ -30,6 +30,7 @@ void    CwGen_DitIRQ(void);
 
 uint8_t CwGen_CharacterIdFunc( uint32_t );
 #ifdef PMR171_BOARD
+void    CwGen_TxOff(void);          // TX goes off: what a cut text left in the keyer goes
 void    CwGen_AbortSending(void);   // flush the CW text and the digital modes' TX buffer
 bool    CwGen_SenderBusy(void);     // a character sending or queued
 #endif

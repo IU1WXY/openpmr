@@ -1527,6 +1527,7 @@ bool RadioManagement_SwitchTxRx_Possible()
 }
 
 #ifdef PMR171_BOARD
+static volatile bool line_tx; // fix-368-2: TX is a PTT line's: in RTTY and PSK its letting go ends it (HandlePttOnOff)
 static volatile uint8_t tx_by; // who asked for the pending key-up (txsw_by_t): a line (tx-review-3 finding 5), CAT (keyup-exp-2), VOX (keyup-exp-3)
 // tune-arms-auto (Aram's review of #233, point 2): the last key-up's tx_by (TUNE for a tune's), latched at the switch
 // to TX and kept past the unkey: the tuner's auto trigger lets only LINE and PADDLE arm an auto tune
@@ -1824,6 +1825,12 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             ts.audio_dac_muting_buffer_count = 2; // wait at least 2 buffer cycles
             ts.audio_dac_muting_flag = true; // let the audio being muted initially as long as we need it
             RadioManagement_DisablePaBias(); // kill bias to mute the HF output quickly
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+            if (txrx_mode_final == TRX_MODE_RX)
+            {
+                CwGen_TxOff(); // fix-368-2: a text cut inside an element leaves nothing for the next over
+            }
+#endif
         }
 
         if(txrx_mode_final == TRX_MODE_TX)
@@ -2369,6 +2376,7 @@ void RadioManagement_Request_TxOnLine()
     RadioManagement_Request_TxOn();
 #ifdef PMR171_BOARD
     tx_by = ts.ptt_req ? TXSW_BY_LINE : TXSW_BY_OTHER;
+    line_tx = line_tx || ts.ptt_req;
 #endif
 }
 
@@ -2387,6 +2395,10 @@ void RadioManagement_Request_TxOnPaddle()
     RadioManagement_Request_TxOn();
 #ifdef PMR171_BOARD
     tx_by = ts.ptt_req ? TXSW_BY_PADDLE : TXSW_BY_OTHER;
+    if (ts.cw_keyer_mode == CW_KEYER_MODE_STRAIGHT)
+    {
+        line_tx = line_tx || ts.ptt_req; // no keyer to end RTTY's or PSK's TX: the key is a PTT there
+    }
 #endif
 }
 
@@ -2429,7 +2441,15 @@ void RadioManagement_Request_TxOn()
         return; // PTT, CAT, the link, CW keying: refused while broadcast FM is open
     }
 #endif
+#ifdef PMR171_BOARD
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq(); // the PTT's own request comes from its interrupt
+    line_tx = pttpin_line_tx(line_tx, ts.txrx_mode == TRX_MODE_TX, ts.ptt_req);
     ts.ptt_req = true;
+    __set_PRIMASK(primask);
+#else
+    ts.ptt_req = true;
+#endif
 #endif
 }
 
@@ -2475,6 +2495,20 @@ void RadioManagement_HandlePttOnOff()
         if (ts.txrx_mode == TRX_MODE_TX && Pmr171PttStop_Drops())
         {
             ts.tx_stop_req = true;
+        }
+        // fix-368-2: RTTY and PSK: the line that keyed TX, let go, ends it whatever the key type; PSK sends its postamble
+        static int64_t line_break_timer = PTT_BREAK_IDLE;
+        if (line_tx && ts.ptt_req == false && ts.txrx_mode == TRX_MODE_TX && (is_demod_rtty() || is_demod_psk()) && CatDriver_CatPttActive() == false)
+        {
+            if (pttpin_release(&line_break_timer, Board_PttDahLinePressed(), ptt_clock))
+            {
+                line_tx = false; // once: PSK's own end switches TX off
+                ts.tx_stop_req = true;
+            }
+        }
+        else
+        {
+            line_break_timer = PTT_BREAK_IDLE;
         }
 #endif
         // we are asked to start TX

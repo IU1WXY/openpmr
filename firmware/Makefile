@@ -484,12 +484,26 @@ run-pttkey: $(if $(PTTS_T),build/test_pttkey)
 	$(if $(PTTS_T),timeout 60 ./build/test_pttkey,@echo "pttkey: skipped, no $(PTTS_SRC)")
 build/test_pttkey: test/test_pttkey.c test/pttkey.h sstv/sstv_send.h $(KEYUP) | build
 	$(CC) $(CFLAGS) -Isstv -Ioproto -Ipttpin -I$(dir $(PTTS_SRC)) $(KEYUP_D) test/test_pttkey.c -o $@
+# fix-368-2: the first CW over after a stop is whole: the real cw_gen.c, its text and the stop together
+CWSTOP_CW ?= $(dir $(RM_SRC))../audio/cw/cw_gen.c
+CWSTOP_DIGI ?= $(dir $(CWSTOP_CW))uhsdr_digi_buffer.c
+CWSTOP_TXT = $(dir $(PTTS_SRC))pmr171_cwtext_glue.c
+CWSTOP_T = $(if $(wildcard $(CWSTOP_CW)),build/test_cwstop)
+run-pttstop: run-cwstop
+.PHONY: run-cwstop
+run-cwstop: $(CWSTOP_T)
+	$(if $(CWSTOP_T),timeout 60 ./build/test_cwstop,@echo "cwstop: skipped, no $(CWSTOP_CW)")
+build/test_cwstop: test/test_cwstop.c $(wildcard test/cwstop_stub/*.h) $(CWSTOP_CW) $(CWSTOP_DIGI) $(CWSTOP_TXT) $(KEYUP) cwtext/cwtext.c pttpin/pttpin.c | build
+	cp $(CWSTOP_CW) build/cwstop_cwgen.c
+	cp $(CWSTOP_DIGI) build/cwstop_digi.c
+	cp $(CWSTOP_TXT) build/cwstop_cwtext.c
+	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-sign-compare -Wno-comment -Wno-unused-parameter -Itest/cwstop_stub -Ioproto -Icwtext -Itxpolicy -Ipttpin -Ikeyer -Iinclude $(KEYUP_D) -DCS_CWGEN='"$(abspath build/cwstop_cwgen.c)"' -DCS_DIGI='"$(abspath build/cwstop_digi.c)"' -DCS_CWTEXT='"$(abspath build/cwstop_cwtext.c)"' $(CWSTOP_X) test/test_cwstop.c cwtext/cwtext.c -lm -o $@
 build/test_pttstop_glue: test/test_pttstop_glue.c $(wildcard test/pttstop_stub/*.h) $(PTTS_SRC) $(RM_SRC) $(PTTP) | build
 	awk '/ptt_req && Pmr171PttStop_Drops/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/pttstop_gate.c
 	@grep -q 'ptt_req = false' build/pttstop_gate.c || { echo "pttstop: the PTT handler's gate not found in $(RM_SRC)"; exit 1; }
 	cp $(PTTS_SRC) build/pttstop_src.c
 	cp $(dir $(PTTS_SRC))pmr171_pttpin_glue.c build/pttstop_pin.c
-	$(CC) $(CFLAGS) -DPMR171_CAT -Itest/pttstop_stub -I$(dir $(PTTS_SRC)) -Ipttpin -DGATE='"$(abspath build/pttstop_gate.c)"' test/test_pttstop_glue.c build/pttstop_src.c build/pttstop_pin.c $(filter %.c,$(PTTP)) -o $@
+	$(CC) $(CFLAGS) -DPMR171_CAT -Itest/pttstop_stub -I$(dir $(PTTS_SRC)) -Ipttpin -Ituner -Iswrsweep -DGATE='"$(abspath build/pttstop_gate.c)"' test/test_pttstop_glue.c build/pttstop_src.c build/pttstop_pin.c $(filter %.c,$(PTTP)) -o $@
 build/test_pttwait: test/test_pttwait.c $(RM_SRC) txrefuse/txrefuse.c | build
 	awk '/^static bool RadioManagement_TunerHoldsKeyUp\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/pttwait_gate.c
 	awk '/\/\/ we are asked to start TX/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/pttwait_req.c

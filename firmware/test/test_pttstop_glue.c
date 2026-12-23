@@ -31,6 +31,11 @@ int Pmr171Oproto_PttActive(void) { return link_ptt; }
 void CwGen_DahIRQ(void) { dahs++; }
 void CwGen_DitIRQ(void) { }
 void Pmr171Ptt_Press(void) { presses++; }
+int Pmr171Tuner_Busy(void);
+int Pmr171Tuner_Busy(void) { return 0; }
+int Pmr171SwrSweep_Running(void);
+int Pmr171SwrSweep_Running(void) { return 0; }
+bool RadioManagement_Tune(bool on) { return on; }
 bool Pmr171Tuner_CwHeld(void);
 bool Pmr171Tuner_CwHeld(void) { return false; }
 bool Pmr171SwrSweep_CwHeld(void);

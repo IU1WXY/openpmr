@@ -51,6 +51,7 @@ static bool DigiModes_TxBufferRemove(uint8_t *c, digi_buff_consumer_t who)
     *c = dbuf[dtail++];
     return true;
 }
+static __attribute__((unused)) void CwGen_TextGone(void) { }
 static void DigiModes_TxBufferReset(void) { dhead = dtail = 0; }
 static unsigned queued(void) { return dhead - dtail; }
 static void put(const char *s) { while (*s) dbuf[dhead++] = (uint8_t)*s++; }
