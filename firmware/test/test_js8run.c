@@ -210,11 +210,26 @@ static void t_stops(void)
     CHECK(same, "over: the message's frames");
     run_ms(&r, &in, &rd, (uint32_t)(n + 2) * 15000u);
     CHECK(rd.keys == n + 1 && rd.slots[0] == 1000 && rd.slots[1] == 1001 && r.stop == JS8R_S_DONE, "over: from the next slot, %d keys, stop %u", rd.keys, r.stop);
-    /* one that doesn't build: refused in the command from RX, a stop once TX is off when keyed */
+    /* a character JS8 has no code for: refused at once, keyed too, and what sends goes on */
     js8_run_init(&r);
-    CHECK(js8_run_start(&r, 0, JS8R_TEXT, "VE1ABC", "FN74", 1500, "\x01", 6, in.ms, false) == JS8R_E_VALUE && r.run == JS8R_IDLE, "no build from RX: refused");
+    setup(&in, &rd, 15000LL * 1000 - 500);
+    js8_run_start(&r, 0, JS8R_TEXT, "VE1ABC", "FN74", 1500, "K1ABC SNR?", 6, in.ms, false);
+    run_ms(&r, &in, &rd, 3000);
+    const struct js8_run was = r;
+    CHECK(was.run == JS8R_SENDING && js8_run_start(&r, 0, JS8R_TEXT, "VE1ABC", "FN74", 1500, "HELLO \x01", 6, in.ms, in.tx_on) == JS8R_E_VALUE, "bad character: refused keyed");
+    CHECK(!memcmp(&r, &was, sizeof r), "bad character: the message on the air untouched");
+    run_ms(&r, &in, &rd, 15000);
+    CHECK(rd.keys == 1 && r.stop == JS8R_S_DONE, "bad character: that message ends itself, %d keys, stop %u", rd.keys, r.stop);
+    /* one that doesn't build (every character has a code, over 16 frames): refused in the command from RX, a stop once
+     * TX is off when keyed */
+    char toolong[JS8_TEXT_LEN];
+    for (size_t i = 0; i + 1 < sizeof toolong; i++) toolong[i] = i % 2 ? '~' : '^';
+    toolong[sizeof toolong - 1] = 0;
+    CHECK(js8_text_check(JS8_NORMAL, toolong) == 0, "too long: every character has a code");
+    js8_run_init(&r);
+    CHECK(js8_run_start(&r, 0, JS8R_TEXT, "VE1ABC", "FN74", 1500, toolong, 6, in.ms, false) == JS8R_E_VALUE && r.run == JS8R_IDLE, "no build from RX: refused");
     in.tx_on = 1;
-    CHECK(js8_run_start(&r, 0, JS8R_TEXT, "VE1ABC", "FN74", 1500, "\x01", 6, in.ms, true) == JS8R_OK, "taken while TX is on");
+    CHECK(js8_run_start(&r, 0, JS8R_TEXT, "VE1ABC", "FN74", 1500, toolong, 6, in.ms, true) == JS8R_OK, "taken while TX is on");
     pass(&r, &in, &rd);
     CHECK(r.run == JS8R_WAIT, "waits for TX to end");
     in.tx_on = 0;

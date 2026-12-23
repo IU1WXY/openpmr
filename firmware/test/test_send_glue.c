@@ -325,10 +325,23 @@ static void test_js8_replace(void)
     pass(31000);
     CHECK(requests == r0 && builds == 0, "nothing built or keyed after the stop: %d, %d", builds, requests - r0);
 
-    /* a text that doesn't build: the one on the air ends, a stop says so, nothing keys */
+    /* a character JS8 has no code for: ERROR 3 at once, and the one on the air goes on to its end */
     js8_on_air();
     r0 = requests;
-    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "\x01\x02") == 0, "a text that won't build, over the one on the air");
+    const int left = RUN.n - RUN.i - 1;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "HI \x01\x02") == OPE_BAD_VALUE, "a bad character over the one on the air: ERROR 3");
+    CHECK(ts.txrx_mode == TRX_MODE_TX && RUN.run == JS8R_SENDING && builds == 0, "the one on the air untouched, run %d", RUN.run);
+    pass((left + 2) * 15000);
+    CHECK(requests == r0 + left && RUN.stop == JS8R_S_DONE, "and sent whole: %d of %d, stop %d", requests - r0, left, RUN.stop);
+
+    /* a text that doesn't build (every character has a code, too many frames): the one on the air ends, a stop says
+     * so, nothing keys */
+    char toolong[JS8_TEXT_LEN];
+    for (size_t i = 0; i + 1 < sizeof toolong; i++) toolong[i] = i % 2 ? '~' : '^';
+    toolong[sizeof toolong - 1] = 0;
+    js8_on_air();
+    r0 = requests;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, toolong) == 0, "a text that won't build, over the one on the air");
     pass(31000);
     CHECK(requests == r0 && keyed_builds == 0 && ts.txrx_mode == TRX_MODE_RX && RUN.run == JS8R_IDLE && RUN.stop == JS8R_S_REFUSED,
           "refused, nothing keyed: %d, stop %d", requests - r0, RUN.stop);
@@ -347,7 +360,8 @@ static void test_js8_replace(void)
 
     /* from RX, as before: built in the command, a text that doesn't build refused there */
     builds = 0;
-    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "\x01\x02") == OPE_BAD_VALUE, "from RX a text that won't build: ERROR 3");
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "\x01\x02") == OPE_BAD_VALUE && builds == 0, "from RX a bad character: ERROR 3, no build: %d", builds);
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, toolong) == OPE_BAD_VALUE, "from RX a text that won't build: ERROR 3");
     CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, second) == 0 && RUN.n == n && builds == 2, "from RX built at once");
     CHECK(js8_send(0, OPROTO_JS8_STOP, 0, "") == 0, "stopped");
     pass(10);
