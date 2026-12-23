@@ -888,7 +888,7 @@ static void side_mark(const char* s)
     const int f = !strcmp(s, "ft8side144");   /* two scenes: one record holds no more */
     static const struct { uint8_t m; const char *name, *item, *keyed; } c[] = {
         { UK_MD_FT8, "FT8", NULL, "TX" }, { UK_MD_FT4, "FT4", NULL, "TX" }, { UK_MD_JS8, "JS8", NULL, "2/3" }, { UK_MD_WSPR, "WSPR", NULL, NULL },
-        { UK_MD_RTTY, "RTTY", "VFO A", "TX" }, { UK_MD_PSK, "PSK125", "VFO A", "TX" }, { UK_MD_FDV, "FreeDV", "no sync", "TX" }, { UK_MD_DIGI, "DIG", "VFO A", "TX" },
+        { UK_MD_RTTY, "RTTY", "VFO A", "TX" }, { UK_MD_PSK, "PSK125", "VFO A", "TX" }, { UK_MD_FDV, "FreeDV", "no sync", "TX" }, { UK_MD_DIGI, "DIG", "2.9k", "TX" },
         { UK_MD_CW, "CW", NULL, "TX" } };
     extern RTC_TimeTypeDef sim_rtc; extern int sim_n_rtcset;
     int k = 0;
@@ -914,7 +914,7 @@ static void side_mark(const char* s)
         snprintf(fq, sizeof fq, f ? "144.174" : "14.074");
         for (int l = 0; l < 2; l++, k++)
         {
-            snprintf(md, sizeof md, "%s%s", c[i].name, c[i].m == UK_MD_CW ? "" : l ? "-L" : "-U");
+            snprintf(md, sizeof md, "%s%s", c[i].name, c[i].m == UK_MD_CW ? "" : c[i].m == UK_MD_DIGI ? (l ? "L" : "U") : l ? "-L" : "-U");
             const size_t from = rec_len;
             if (c[i].m == UK_MD_CW) { }
             else if (dig) { ts.digi_lsb = (uint8_t)l; UiDriver_SetDemodMode(DEMOD_DIGI); }

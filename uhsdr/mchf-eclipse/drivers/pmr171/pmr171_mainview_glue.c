@@ -323,7 +323,7 @@ void Pmr171MainView_Refresh(void)
     char rxo[12];
     Pmr171UiKeys_RxText(rxo, sizeof rxo);
     strip_add(&it, rxo, C(amb));   /* dead-keys: RIT or XIT and its offset in Hz, as the stock's main screen */
-    strip_add(&it, ts.dmod_mode == DEMOD_DIGI ? (ts.digi_lsb ? "DIG-L" : "DIG-U") : mode_name(), C(amb));   /* sb-mark: DIGI's side; five characters, so AGC still fits beside the clock */
+    strip_add(&it, ts.dmod_mode == DEMOD_DIGI ? (ts.digi_lsb ? "DIGL" : "DIGU") : mode_name(), C(amb));   /* sb-mark: DIGI's side, in DIGI's width: nothing after it moves or drops */
     ctl_bits = ctl_now();
     strip_add(&it, ctl_bits & 1u ? "USB CTL" : ctl_bits & 2u ? "BT CTL" : "", C(amb));   /* usb-control: a client holds control */
     char lock[28], crx[40];   /* lock: or the reason a sender was refused with Crypt on */
