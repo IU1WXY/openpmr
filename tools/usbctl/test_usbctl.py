@@ -2859,7 +2859,8 @@ def test_rigctl_check_by_path_version_and_driver(monkeypatch, tmp_path):
     script(good), script(other)
     exe, text = RIGCTL_CHECK()
     assert exe == str(good / "rigctl") and U.RIGCTL_SHA in text and U.RIGCTL_DRIVER in text
-    for k, v in (("ver", "rigctl Hamlib 4.7.2 2026-06-21T13:07:37Z SHA=40f63488f 64-bit"), ("drv", "20250611.0")):
+    for k, v in (("ver", "rigctl Hamlib 4.7.2 2026-06-21T13:07:37Z SHA=40f63488f 64-bit"),
+                 ("ver", texts["ver"].replace(U.RIGCTL_SHA, "0123456789")), ("drv", "20250611.0")):
         was, texts[k] = texts[k], v
         script(good)
         with pytest.raises(U.Refused):
@@ -2909,6 +2910,36 @@ def test_rigctl_hung_with_tx_on_is_unkeyed_within_the_probes_second(xrig, monkey
     code, out = run()
     assert code == 2 and "not seen by the probe within 1 s" in out and not radio.tx, out
     assert at[1] == "killed" and at[2] - at[0] <= U.X_UNKEY_S + U.WATCH_GAP_S
+
+
+def test_unkey_command_failed_after_tx_read_off_stops(xrig, monkeypatch):
+    import threading
+    radio, run = xrig
+    seen, off, real_next = threading.Event(), [], XWatch.next
+
+    def nxt(self, timeout):
+        t, v = real_next(self, timeout)
+        if radio.keyups and not radio.tx:
+            off.append(t)
+            if len(off) > 1:                 # the probe has read TX off: the unkey loop is over
+                seen.set()
+        return t, v
+
+    def act(argv, real, kw):
+        real(argv, **kw)
+        assert seen.wait(10)
+        return subprocess.CompletedProcess(argv, 1, "", "error")
+    monkeypatch.setattr(XWatch, "next", nxt)
+    _unkey_rig(radio, act)
+    code, out = run()
+    assert code == 2 and "the probe read TX off, but the unkey command failed" in out and not radio.tx, out
+
+
+def test_dry_turns_tx_off_for_every_guard(xrig, monkeypatch):
+    radio, run = xrig
+    monkeypatch.setitem(U.ROWS, "X", lambda ctx: ctx.rig("T", 1))        # a row that forgot it is dry
+    code, out = run("--dry")
+    assert code == 3 and radio.keyups == 0 and not radio.key_at, out
 
 
 @pytest.mark.parametrize("case", ["fails", "late"])
