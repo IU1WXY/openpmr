@@ -120,6 +120,8 @@ extern const st_group_t st_groups[ST_GROUPS];
 
 /* A stored value forced into the row's range. */
 int32_t st_clamp(unsigned row, int32_t v);
+int32_t st_lo(unsigned row);   /* fix-214-lo: the live range st_clamp keeps, for the link to advertise */
+int32_t st_hi(unsigned row);
 /* The RX filter model's name for an id, or NULL: the fork's model table (Pmr171_ModelName, keyed by the model id),
  * defined by the glue. This weak default, for a host build without it, names none. */
 const char *st_model_name(unsigned id);

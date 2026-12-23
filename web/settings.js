@@ -17,6 +17,7 @@
       MULS = new Map(t ? t.rows.map(r => [r[0], r[8] || 1]) : []);
       REVS = new Set(t ? t.rows.filter(r => r[13]).map(r => r[0]) : []);
       ZEROS = new Map(t ? t.rows.filter(r => r[2] === 6).map(r => [r[0], r[10]]) : []);
+      LIVE = new Set(t && t.live ? t.live : []);
     }
     return MULS.get(item) || 1;
   }
@@ -26,6 +27,9 @@
   function revOf(item) { mulOf(item); return REVS.has(item); }
   // A text row's own text: with none the radio shows its zero word ("factory", "empty", "none"), which is no text.
   function rowText(i) { mulOf(i.item); const t = i.value.text || ''; return t && t === ZEROS.get(i.item) ? '' : t; }
+  // fix-344-5: a row whose range moves with the mode or the board (the table's live rows, settings.c row_lo, row_hi)
+  let LIVE = null;
+  function liveOf(item) { mulOf(item); return LIVE.has(item); }
   // A number row's value both ways (#77 round 3): to the value as shown (back false), or from a typed shown value to
   // the stored one (back true), rounded to the row's step from its low end and kept in its range, so a top value off
   // the step's grid (NR strength's 200, by 5 from 1) stays reachable (#77 round 4). NaN for a value that is not a number.
@@ -77,6 +81,9 @@
     ['tuner time', [569]], ['tuner steps', [570]], ['low voltage shutdown', [0x1008]], ['low voltage threshold', [387, v => v + 30]],
     ['save out-of-band freq.', [0x1003]], ['rx filter model', [434, v => (v > 7 ? 8 : v)]],
   ]);
+  // fix-344-4: what a row's live range follows on the radio (settings.c row_lo, row_hi): the mode (Tune power's lowest
+  // is 5 in FM, 0 outside it on a top-30 board) and the board's step tops, as STATE gives them
+  const boundKey = s => (s ? [s.mode, s.step_top, s.step_fm_top].join('/') : '');
   // SET_DESC_R's rest: from choice 0 the unit and the help, then choice names, each a length byte and its text.
   function descParse(f) {
     const b = f.raw instanceof Uint8Array ? f.raw : new Uint8Array(f.raw || []), dec = new TextDecoder();
@@ -125,13 +132,43 @@
       this.items = got.items.map(i => Object.assign(i, { on: !!(i.flags & O.MF.ON), tx: !!(i.flags & O.MF.TX),
         restart: !!(i.flags & O.MF.RESTART), value: null }));
       this.byId = new Map(this.items.map(i => [i.item, i]));
+      this.boundAt = boundKey(session.state);
       for (const i of this.items) {
         if (i.kind === 0) continue;
         this.apply(await session.request(T.SET_GET, { item: i.item }, [T.SETTING]));
+        i.bound = i.value ? [i.value.min, i.value.max].join('/') : '';
         if (this.inTable(i)) await this.desc(session, i);
         if (onEach) onEach(i);
       }
       return this.items;
+    }
+    // fix-344-4: a mode or step-top change moves a live range, and a list row's choices with it (SET_DESC sends those
+    // of the live range). fix-344-5: only the table's live rows are read again (two requests, not one per row over
+    // Bluetooth). A list row whose range moved reads its choices again, so choice n is still
+    // value min + n. One pass at a time, the last state given wins; resolves to the rows that moved, to draw again.
+    rebound(session, state) {
+      if (this.boundAt === undefined || !state) return Promise.resolve([]);
+      this.boundWant = state;
+      if (!this.bounding) this.bounding = this.reboundPass(session).finally(() => { this.bounding = null; });
+      return this.bounding;
+    }
+    async reboundPass(session) {
+      const moved = new Map();
+      try {
+        for (let key; (key = boundKey(this.boundWant)) !== this.boundAt;) {
+          this.boundAt = key;
+          for (const i of this.items) {
+            if (!this.inTable(i) || (i.kind !== 1 && i.kind !== 2) || !liveOf(i.item)) continue;
+            this.apply(await session.request(T.SET_GET, { item: i.item }, [T.SETTING]));
+            const b = i.value ? [i.value.min, i.value.max].join('/') : '';
+            if (b === i.bound) continue;
+            i.bound = b;
+            if (i.kind === 1) await this.desc(session, i);
+            moved.set(i.item, i);
+          }
+        }
+      } catch (e) { this.boundAt = null; throw e; }   // read again at the next state
+      return [...moved.values()];
     }
     apply(s) { const i = this.byId.get(s.item); if (i) i.value = s; return i || null; }
     step(session, item, steps) { return session.request(T.SET_STEP, { item, steps }, [T.SETTING]).then(s => this.apply(s), setWhy); }
@@ -246,7 +283,7 @@
       return a ? { ...s, item: 0x4000 + a[0], value: a[1] ? a[1](s.value) : s.value } : s;
     }
     plan(list) {
-      const out = [], missing = [];
+      const out = [], missing = [], clamped = [];
       for (const s0 of list) {
         const s = this.alias(s0), i = this.match(s);
         if (!i || !valued(i) || !i.value || texted(i) !== (s.kind === 6)) { missing.push(s); continue; }
@@ -255,10 +292,16 @@
           if (now !== text) out.push({ item: i.item, label: this.path(i), before: now || 'empty', after: text || 'empty', settext: text, tx: i.tx, restart: i.restart });
           continue;
         }
-        if (!(s.value >= i.value.min && s.value <= i.value.max)) { missing.push(s); continue; }
-        if (i.value.value !== s.value) out.push({ item: i.item, label: this.path(i), before: i.value.text, after: s.text, value: s.value, tx: i.tx || this.armsVox(i, s.value), restart: i.restart });
+        const n = typeof s.value === 'string' && s.value.trim() !== '' ? Number(s.value) : s.value;
+        if (typeof n !== 'number' || !Number.isFinite(n)) { missing.push(s); continue; }
+        // fix-214-lo-2: a saved value outside the radio's live range (a Tune power of 0 in FM, where the radio keeps
+        // 5 to 30) is sent clamped to that range, as the radio would hold it, and reported as clamped, not as missing
+        const lo = i.value.min, hi = i.value.max, v = n < lo ? lo : n > hi ? hi : n;
+        const to = v === n ? null : i.kind === 1 && i.desc && i.desc.choices && i.desc.choices[v - lo] !== undefined ? i.desc.choices[v - lo] : String(shownValue(i, v, false));
+        if (to !== null) clamped.push({ item: i.item, label: this.path(i), saved: s.text, to, change: i.value.value !== v });
+        if (i.value.value !== v) out.push({ item: i.item, label: this.path(i), before: i.value.text, after: s.text, value: v, clamped: to, tx: i.tx || this.armsVox(i, v), restart: i.restart });
       }
-      return { changes: out, missing };
+      return { changes: out, missing, clamped };
     }
     // Sets each change; TX-related ones only when withTx. Returns { done, skipped, errors: [{ label, error }] }.
     async restore(session, plan, withTx) {

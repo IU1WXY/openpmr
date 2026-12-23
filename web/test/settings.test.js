@@ -191,6 +191,101 @@ test('a restore turns VOX on only with the TX settings (review-353-2 M2)', async
   assert.deepEqual([sent, r.skipped], [[], 1]);
 });
 
+test('fix-214-lo-2: a restored value outside the live range is sent clamped and reported as clamped, not missing', () => {
+  const st = new S.Settings();
+  const row = (key, label, min, max, value) =>
+    ({ kind: 1, item: 0x4000 + key, parent: 0xD004, label, value: { item: 0x4000 + key, min, max, value, text: String(value) } });
+  // Tune power in FM: the radio keeps 5 to 30
+  st.items = [{ kind: 0, item: 0xD004, parent: 0, label: 'TX' }, row(700, 'Tune power', 5, 30, 10), row(701, 'Point step', 0, 25, 5),
+    row(702, 'Mic gain', 0, 50, 0)];
+  st.byId = new Map(st.items.map(i => [i.item, i]));
+  const p = st.plan([
+    { item: 0x4000 + 700, label: 'TX / Tune power', value: 0, text: '0' },
+    { item: 0x4000 + 701, label: 'TX / Point step', value: 30, text: '30' },
+    { item: 0x4000 + 702, label: 'TX / Mic gain', value: -3, text: '-3' },
+    { item: 0x4000 + 702, label: 'TX / Mic gain', value: 'loud', text: 'loud' }]);
+  assert.deepEqual(p.changes.map(c => [c.item - 0x4000, c.value, c.clamped]), [[700, 5, '5'], [701, 25, '25']]);
+  assert.deepEqual(p.clamped.map(c => [c.item - 0x4000, c.saved, c.to, c.change]), [[700, '0', '5', true], [701, '30', '25', true], [702, '-3', '0', false]]);
+  assert.deepEqual(p.missing.map(m => m.text), ['loud']);
+  // in range: sent as saved, nothing clamped
+  const q = st.plan([{ item: 0x4000 + 700, label: 'TX / Tune power', value: 20, text: '20' }]);
+  assert.deepEqual([q.changes.map(c => [c.value, c.clamped]), q.clamped.length], [[[20, null]], 0]);
+});
+
+test('fix-344-3: Tune power\'s choices start at the reported lowest; each sends its own value and names its own', async () => {
+  // the radio's names: value v is "30 - v", 30 "as TX power"; SET_DESC sends those of the live range, lowest first
+  const name = v => v === 30 ? 'as TX power' : String(30 - v);
+  for (const lo of [5, 0]) {   // in FM on a top-30 board, and outside FM
+    const st = new S.Settings(), item = 0x4000 + 313, names = [];
+    for (let v = lo; v <= 30; v++) names.push(name(v));
+    st.items = [{ kind: 0, item: 0xD004, parent: 0, label: 'TX' },
+      { kind: 1, item, parent: 0xD004, label: 'Tune power', tx: true, desc: { choices: names, step: 1, unit: '', help: '' },
+        value: { item, min: lo, max: 30, value: 10, text: name(10) } }];
+    st.byId = new Map(st.items.map(i => [i.item, i]));
+    const c = st.controlOf(st.byId.get(item));
+    assert.equal(c.kind, 'select');
+    assert.deepEqual(c.options.map(o => [o.value, o.text]), names.map((t, n) => [lo + n, name(lo + n)]), `lowest ${lo}: each choice its own value`);
+    assert.equal(c.options.find(o => o.value === 10).text, '20', `lowest ${lo}: a stored 10 shows as 20`);
+    const sent = [];
+    const session = { request: async (t, f) => { if (t === O.T.SET_VALUE) sent.push(f.value); throw { code: O.Err.BAD_VALUE }; } };
+    for (const o of c.options) {
+      const r = await st.change(session, item, o.value, 'set');
+      assert.ok(r.sent, `lowest ${lo}: ${o.text} sent`);
+      assert.equal(name(sent[sent.length - 1]), o.text, `lowest ${lo}: picking ${o.text} sends its own value`);
+    }
+    const p = st.plan([{ item, label: 'TX / Tune power', value: 0, text: '0' }]);
+    assert.deepEqual(p.clamped.map(x => x.to), lo === 5 ? ['25'] : [], `lowest ${lo}: a saved 0 is clamped to ${name(lo)}`);
+  }
+});
+
+test('fix-344-5: a mode change reads only the live rows (Tune power, Point step) and Tune power\'s choices again; FM to USB and back, each choice sends its own value', async () => {
+  // a radio whose Tune power keeps 5-30 in FM (mode 5) and 0-30 outside it; Mic gain's range never moves, nor here Point step's
+  const name = v => (v === 30 ? 'as TX power' : String(30 - v)), tp = 0x4000 + 313, mic = 0x4000 + 78, pt = 0x1038;
+  assert.deepEqual(Table.live.slice().sort(), [pt, tp].sort(), 'the table marks Tune power and Point step live');
+  const radio = { mode: 5, tp: 10 }, lo = () => (radio.mode === 5 ? 5 : 0), gets = [];
+  const enc = new TextEncoder(), raw = list => { const out = []; for (const t of list) { const b = enc.encode(t); out.push(b.length, ...b); } return Uint8Array.from(out); };
+  const setting = item => (item === tp ? { item, min: lo(), max: 30, value: radio.tp, text: name(radio.tp) } : { item, min: 2, max: 99, value: 40, text: '40' });
+  const session = {
+    state: { mode: 5, step_top: 30, step_fm_top: 25 },
+    request: async (t, f) => {
+      if (t === O.T.MENU_READ) return { items: [{ kind: 0, item: 0xD003, parent: 0, label: 'Transmit', flags: 0 },
+        { kind: 1, item: tp, parent: 0xD003, label: 'Tune power', flags: O.MF.ON | O.MF.TX }, { kind: 2, item: mic, parent: 0xD003, label: 'Mic gain', flags: O.MF.ON },
+        { kind: 2, item: pt, parent: 0xD003, label: 'Point step', flags: O.MF.ON | O.MF.TX }] };
+      if (t === O.T.SET_GET) { gets.push(f.item); return setting(f.item); }
+      if (t === O.T.SET_DESC) {
+        const names = [];
+        if (f.item === tp) for (let v = lo(); v <= 30; v++) names.push(name(v));
+        return { item: f.item, from: 0, count: names.length, step: 1, raw: raw(['', '', ...names]) };
+      }
+      if (t === O.T.SET_VALUE) { radio.tp = Math.min(30, Math.max(lo(), f.value)); return setting(f.item); }
+      throw new Error('not in this test');
+    } };
+  const st = new S.Settings();
+  await st.read(session);
+  const pick = async when => {
+    const c = st.controlOf(st.byId.get(tp));
+    assert.deepEqual(c.options.map(o => o.text), Array.from({ length: 31 - lo() }, (_, n) => name(lo() + n)), `${when}: the live range's choices`);
+    for (const o of c.options) {
+      const r = await st.change(session, tp, o.value, 'set');
+      assert.ok(r.ok, `${when}: ${o.text} set`);
+      assert.equal(name(radio.tp), o.text, `${when}: picking ${o.text} sends its own value`);
+      assert.equal(st.byId.get(tp).value.text, o.text, `${when}: the radio holds ${o.text}`);
+    }
+  };
+  await pick('FM');
+  radio.mode = 1; gets.length = 0;
+  let moved = await st.rebound(session, { mode: 1, step_top: 30, step_fm_top: 25 });
+  assert.deepEqual([moved.map(i => i.item), gets], [[tp], [tp, pt]], 'a mode change reads only the live rows; Tune power moved');
+  await pick('USB');
+  radio.mode = 5; gets.length = 0;
+  moved = await st.rebound(session, { mode: 5, step_top: 30, step_fm_top: 25 });
+  assert.deepEqual([moved.map(i => i.item), gets], [[tp], [tp, pt]], 'back to FM: the live rows again, never Mic gain');
+  await pick('FM again');
+  gets.length = 0;
+  moved = await st.rebound(session, { mode: 5, step_top: 30, step_fm_top: 25, rx_hz: 7074000 });
+  assert.deepEqual([moved, gets], [[], []], 'the same mode and tops read nothing');
+});
+
 test('CW paces by the radio\'s queue, and clear cancels it', async () => {
   const sent = [];
   const q = new Sender(w => { sent.push(w); return true; });

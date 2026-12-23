@@ -796,6 +796,22 @@ static void test_tune_top(void)
     CHECK(st_step(ST_R_TUNE_PWR, 30, 1) == 0 && st_clamp(ST_R_TUNE_PWR, 2) == 2, "tune power to 30");
     test_top = 0;
     CHECK(st_step(ST_R_TUNE_PWR, 30, 1) == 0, "tune power, no top");
+    /* fix-214-lo: the advertised range is the one st_clamp keeps; FM's top of 25 on a top-30 board advertises 5-30 */
+    test_top = 25;
+    CHECK(st_lo(ST_R_TUNE_PWR) == 5 && st_hi(ST_R_TUNE_PWR) == 30 && st_clamp(ST_R_TUNE_PWR, 0) == 5,
+          "tune power in FM: advertised 5-30, a set of 0 reads 5");
+    test_top = 30;
+    CHECK(st_lo(ST_R_TUNE_PWR) == 0 && st_hi(ST_R_TUNE_PWR) == 30 && st_clamp(ST_R_TUNE_PWR, 0) == 0,
+          "tune power outside FM on a top-30 board: advertised 0-30");
+    static const int32_t tops[] = { 0, 25, 30 };
+    for (unsigned t = 0; t < sizeof tops / sizeof tops[0]; t++) {
+        test_top = tops[t];
+        for (unsigned row = 0; row < ST_ROWS; row++)
+            CHECK(st_clamp(row, INT32_MIN / 2) == st_lo(row) && st_clamp(row, INT32_MAX / 2) == st_hi(row)
+                  && st_lo(row) <= st_hi(row), "row %u: advertised range is the clamp's at top %d", row, (int)tops[t]);
+    }
+    test_top = 0;
+    CHECK(st_lo(ST_ROWS) == 0 && st_hi(ST_ROWS) == 0, "no row, no range");
 }
 
 /* pwr-watts-top30: the power table's point step stops at the board's top */
@@ -808,11 +824,83 @@ static void test_point_step_top(void)
     test_pt_top = 30;
     CHECK(st_clamp(ST_R_PT_STEP, 30) == 30 && st_step(ST_R_PT_STEP, 30, 1) == 30 && st_clamp(ST_R_PT_STEP, 31) == 30,
           "point step to 30");
+    /* fix-214-lo-2: Point step's reported top is the one st_clamp keeps (the SETTING reply's max) */
+    test_pt_top = 25;
+    CHECK(st_lo(ST_R_PT_STEP) == st_clamp(ST_R_PT_STEP, INT32_MIN / 2) && st_hi(ST_R_PT_STEP) == 25,
+          "point step on a top-25 board: reported top 25");
+    static const int32_t tops[] = { 0, 25, 30 };
+    for (unsigned p = 0; p < sizeof tops / sizeof tops[0]; p++)
+        for (unsigned t = 0; t < sizeof tops / sizeof tops[0]; t++) {
+            test_pt_top = tops[p];
+            test_top = tops[t];
+            for (unsigned row = 0; row < ST_ROWS; row++)
+                CHECK(st_clamp(row, INT32_MIN / 2) == st_lo(row) && st_clamp(row, INT32_MAX / 2) == st_hi(row)
+                      && st_lo(row) <= st_hi(row), "row %u: reported range is the clamp's at point top %d, step top %d",
+                      row, (int)tops[p], (int)tops[t]);
+        }
     test_pt_top = 0;
+    test_top = 0;
+}
+
+/* fix-344-3: SET_DESC's choices are the SETTING reply's range, st_lo to st_hi, so a client's choice n is the value
+ * st_lo + n and its name is that value's own (Tune power in FM on a top-30 board: 5-30, choice 0 "25") */
+static void test_desc_live(void)
+{
+    static const int32_t tops[] = { 0, 25, 30 };
+    for (unsigned p = 0; p < sizeof tops / sizeof tops[0]; p++)
+        for (unsigned t = 0; t < sizeof tops / sizeof tops[0]; t++) {
+            test_pt_top = tops[p];
+            test_top = tops[t];
+            for (unsigned row = 0; row < ST_ROWS; row++) {
+                const st_entry_t *e = &st_table[row];
+                if (!e->opt)
+                    continue;
+                const int32_t lo = st_lo(row), want = st_hi(row) - lo + 1;
+                unsigned from = 0, rounds = 0, count = 0;
+                do {
+                    struct st_desc d;
+                    st_desc(row, lo, from, 64, &d);
+                    count = d.count;
+                    unsigned k = 0;
+                    for (unsigned i = 0; i < d.names_len; i += 1u + d.names[i], k++) {
+                        const char *name = e->opt[lo - e->lo + (int32_t)(from + k)];
+                        CHECK(d.names[i] == strlen(name) && memcmp(d.names + i + 1, name, d.names[i]) == 0,
+                              "row %u, tops %d/%d: choice %u is value %ld's name %s", row, (int)tops[p], (int)tops[t],
+                              from + k, (long)(lo + (int32_t)(from + k)), name);
+                    }
+                    if (k == 0)
+                        break;
+                    from += k;
+                } while (from < count && ++rounds < 64);
+                CHECK((int32_t)count == want && from == count, "row %u, tops %d/%d: %u choices of %ld, %u sent", row,
+                      (int)tops[p], (int)tops[t], count, (long)want, from);
+            }
+        }
+    /* Tune power by name, as the radio shows each value: in FM (top 25) and outside it (top 30) */
+    for (unsigned t = 1; t < sizeof tops / sizeof tops[0]; t++) {
+        test_top = tops[t];
+        struct st_desc d;
+        st_desc(ST_R_TUNE_PWR, 10, 0, 1024, &d);
+        const int32_t lo = st_lo(ST_R_TUNE_PWR);
+        CHECK(d.count == st_hi(ST_R_TUNE_PWR) - lo + 1 && lo == 30 - tops[t], "tune power at top %d: %u choices from %ld",
+              (int)tops[t], d.count, (long)lo);
+        unsigned k = 0;
+        for (unsigned i = 0; i < d.names_len; i += 1u + d.names[i], k++) {
+            char shown[40];
+            st_text(ST_R_TUNE_PWR, lo + (int32_t)k, shown, sizeof shown);
+            CHECK(d.names[i] == strlen(shown) && memcmp(d.names + i + 1, shown, d.names[i]) == 0,
+                  "tune power at top %d: choice %u is value %ld, shown %s", (int)tops[t], k, (long)(lo + (int32_t)k), shown);
+        }
+        CHECK(k == d.count && d.names[0] == strlen(tops[t] == 25 ? "25" : "30")
+              && memcmp(d.names + 1, tops[t] == 25 ? "25" : "30", d.names[0]) == 0,
+              "tune power at top %d: all %u choices, the first the live lowest's", (int)tops[t], k);
+    }
+    test_top = 0;
 }
 
 int main(void)
 {
+    test_desc_live();
     test_usb_line_gain();
     test_tune_top();
     test_point_step_top();

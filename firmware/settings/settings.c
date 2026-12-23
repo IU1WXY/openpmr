@@ -679,14 +679,22 @@ static int32_t row_lo(unsigned row, const st_entry_t *r)
     return (t > 0 && r->hi - t > r->lo) ? r->hi - t : r->lo;
 }
 
+/* A row's live top; a row whose top moves with the board or the mode gets its case here, as row_lo's */
+static int32_t row_hi(unsigned row, const st_entry_t *r)
+{
+    const int32_t t = row == ST_R_PT_STEP ? st_point_step_top() : 0;   /* pwr-watts-top30: the board's top step */
+    return t > 0 && t < r->hi ? t : r->hi;
+}
+
+/* fix-214-lo: the range st_clamp keeps, which the link's SETTING reply advertises too (Tune power's 5-30 in FM) */
+int32_t st_lo(unsigned row) { return row < ST_ROWS ? row_lo(row, &st_table[row]) : 0; }
+int32_t st_hi(unsigned row) { return row < ST_ROWS ? row_hi(row, &st_table[row]) : 0; }
+
 int32_t st_clamp(unsigned row, int32_t v)
 {
     if (row >= ST_ROWS)
         return 0;
-    const st_entry_t *r = &st_table[row];
-    const int32_t lo = row_lo(row, r);
-    const int32_t t = row == ST_R_PT_STEP ? st_point_step_top() : 0;   /* pwr-watts-top30: the board's top step */
-    const int32_t hi = t > 0 && t < r->hi ? t : r->hi;
+    const int32_t lo = st_lo(row), hi = st_hi(row);
     return v < lo ? lo : v > hi ? hi : v;
 }
 
@@ -796,7 +804,7 @@ int32_t st_step(unsigned row, int32_t stored, int dir)
     if (row == ST_R_HOP_RATE)   /* settings-g7-10: the hop glue's rates alone, as UHSDR's case stepped them */
         return st_hop_rate(v, d);
     if (r->opt) {
-        const int32_t lo = row_lo(row, r), k = r->hi - lo + 1;
+        const int32_t lo = st_lo(row), k = st_hi(row) - lo + 1;
         return lo + ((v - lo + d) % k + k) % k;
     }
     const int32_t s = row == ST_R_HOP_START || row == ST_R_HOP_END ? st_hop_step_khz() : r->step > 0 ? r->step : 1;   /* settings-g7-10 */
@@ -856,7 +864,13 @@ void st_desc(unsigned row, int32_t stored, unsigned from, size_t room, struct st
     if (row >= ST_ROWS)
         return;
     const st_entry_t *r = &st_table[row];
-    d->count = (uint16_t)(r->opt ? st_choices(row) : 0u);
+    /* fix-344-3: a list row's choices are those of its live range, st_lo to st_hi, the range the SETTING reply
+     * advertises, so choice n is the value st_lo + n on the wire (Tune power's 5-30 in FM: choice 0 is "25") */
+    const unsigned all = r->opt ? st_choices(row) : 0u;
+    const int32_t lo = st_lo(row), hi = st_hi(row);
+    const unsigned off = all && lo > r->lo ? (unsigned)(lo - r->lo) : 0u;
+    const unsigned live = all && hi >= lo ? (unsigned)(hi - lo + 1) : 0u;
+    d->count = (uint16_t)(off >= all ? 0u : live < all - off ? live : all - off);
     d->step = r->step;
     d->unit = r->unit; d->help = "";
     size_t left = room > ST_DESC_FIXED ? room - ST_DESC_FIXED : 0u;
@@ -864,7 +878,7 @@ void st_desc(unsigned row, int32_t stored, unsigned from, size_t room, struct st
         const char *h = st_help(row, stored);
         d->help = h ? h : "";
         d->unit_len = (uint8_t)strlen(r->unit);
-        const size_t need = 2u + d->unit_len, keep = d->count ? 1u + st_opt(row, 0, t, sizeof t) : 0u;
+        const size_t need = 2u + d->unit_len, keep = d->count ? 1u + st_opt(row, off, t, sizeof t) : 0u;
         size_t n = strlen(d->help);
         const size_t hroom = left > need + keep ? left - need - keep : 0u;
         if (n > hroom) n = hroom;
@@ -873,7 +887,7 @@ void st_desc(unsigned row, int32_t stored, unsigned from, size_t room, struct st
         left = left > need + n ? left - need - n : 0u;
     }
     for (unsigned i = from; i < d->count; i++) {
-        const size_t n = st_opt(row, i, t, sizeof t);
+        const size_t n = st_opt(row, off + i, t, sizeof t);
         if (1u + n > left || d->names_len + 1u + n > sizeof d->names)
             break;
         d->names[d->names_len++] = (uint8_t)n;

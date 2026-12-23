@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Made by tools/settings-table.js from firmware/settings/settings.c: do not edit. The settings table as the
  * PMR-171 lists it on the link. groups: [id, name]; rows: [id, group id, kind, MENU_ITEM flags, label, lo, hi, step,
- * mul, unit, zero text, choices or null, help, rev (1: shown as hi - stored)]. */
+ * mul, unit, zero text, choices or null, help, rev (1: shown as hi - stored)]. live: the rows whose range moves with the
+ * mode or the board (settings.c row_lo, row_hi), read again when the mode or the step tops change. */
 (function (root) {
   const api = {
   groups: [
@@ -297,6 +298,7 @@
     [16897,53261,2,1,"FM station",8750,10800,10,10," kHz","",null,"The broadcast FM frequency, 87.5 to 108.0 MHz in 100 kHz steps.",0],
     [16898,53261,2,1,"FM volume",0,15,1,1,"","",null,"The broadcast FM receiver's volume, 0 to 15.",0],
   ],
+  live: [16697,4152],
   };
   root.OprotoSettingsTable = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
