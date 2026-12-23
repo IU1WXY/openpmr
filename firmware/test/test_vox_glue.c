@@ -265,10 +265,11 @@ static void t_review2(void)
     static const struct { uint8_t src, dmod, dig; bool dv; int keys; } md[] = {
         { TX_AUDIO_DIG, DEMOD_USB, 0, false, 1 }, { TX_AUDIO_DIG, DEMOD_LSB, 0, false, 1 }, { TX_AUDIO_DIG, DEMOD_AM, 0, false, 1 },
         { TX_AUDIO_DIG, DEMOD_FM, 0, false, 1 }, { TX_AUDIO_DIG, DEMOD_CW, 0, false, 0 },
-        { TX_AUDIO_DIG, DEMOD_USB, DigitalMode_FreeDV, true, 1 }, { TX_AUDIO_DIG, DEMOD_USB, DigitalMode_RTTY, true, 0 },
-        { TX_AUDIO_DIG, DEMOD_USB, DigitalMode_BPSK, true, 0 }, { TX_AUDIO_DIG, DEMOD_USB, DigitalMode_BPSK, false, 1 },
+        { TX_AUDIO_DIG, DEMOD_DIGI, 0, false, 1 },   /* plain DIGI: FT8 and the like from the PC */
+        { TX_AUDIO_DIG, DEMOD_DIGI, DigitalMode_FreeDV, true, 1 }, { TX_AUDIO_DIG, DEMOD_DIGI, DigitalMode_RTTY, true, 0 },
+        { TX_AUDIO_DIG, DEMOD_DIGI, DigitalMode_BPSK, true, 0 }, { TX_AUDIO_DIG, DEMOD_USB, DigitalMode_BPSK, false, 1 },   /* PSK picked, then USB */
         { TX_AUDIO_DIGIQ, DEMOD_USB, 0, false, 1 }, { TX_AUDIO_DIGIQ, DEMOD_CW, 0, false, 0 },
-        { TX_AUDIO_DIGIQ, DEMOD_USB, DigitalMode_BPSK, true, 0 }, { TX_AUDIO_DIGIQ, DEMOD_USB, DigitalMode_RTTY, true, 1 },
+        { TX_AUDIO_DIGIQ, DEMOD_DIGI, DigitalMode_BPSK, true, 0 }, { TX_AUDIO_DIGIQ, DEMOD_DIGI, DigitalMode_RTTY, true, 1 },
         { TX_AUDIO_MIC, DEMOD_USB, 0, false, 0 }, { TX_AUDIO_LINEIN_L, DEMOD_USB, 0, false, 0 } };
     for (unsigned i = 0; i < sizeof md / sizeof md[0]; i++) {
         ts.tx_audio_source = md[i].src; ts.dmod_mode = md[i].dmod; ts.digital_mode = md[i].dig; ts.dvmode = md[i].dv;

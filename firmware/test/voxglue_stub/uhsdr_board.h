@@ -11,7 +11,8 @@ enum { TX_AUDIO_MIC = 0, TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG, TX_
 enum { RX_IQ_CODEC = 0, RX_IQ_DIG, RX_IQ_DIGIQ };
 enum { RX_AUDIO_SPKR = 0, RX_AUDIO_DIG };
 enum { TRX_MODE_RX = 0, TRX_MODE_TX };
-enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM };
+#define USE_FREEDV 1
+enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_DIGI };
 enum { DigitalMode_None = 0, DigitalMode_FreeDV, DigitalMode_RTTY, DigitalMode_BPSK };
 uint32_t HAL_GetTick(void);
 #define PMR171_BOARD 1

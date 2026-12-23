@@ -60,10 +60,14 @@ static void vox_begin(void)
 static bool pc_sound_sent(void)
 {
     if (ts.tx_audio_source == TX_AUDIO_DIGIQ)
-        return ts.dmod_mode != DEMOD_CW && !(ts.dvmode && ts.digital_mode == DigitalMode_BPSK);
+        return ts.dmod_mode != DEMOD_CW && !is_demod_psk();
     if (ts.tx_audio_source != TX_AUDIO_DIG)
         return false;
-    return ts.dvmode ? ts.digital_mode == DigitalMode_FreeDV : ts.dmod_mode != DEMOD_CW;
+#ifdef USE_FREEDV
+    if (ts.dvmode && ts.digital_mode == DigitalMode_FreeDV)
+        return true;
+#endif
+    return !ts.dvmode && ts.dmod_mode != DEMOD_CW;   /* plain DIGI has no codec: dvmode is off */
 }
 
 /* A lock is told once: the one VOX off opens as it comes, the start's wait for quiet when it holds sound
