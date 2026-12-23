@@ -190,6 +190,8 @@ Thank you to Aram (aramder) for the public [PMR-171 teardown](https://aramd.net/
 
 GPLv3 or later ([LICENSE](LICENSE)), as the app and the UHSDR fork, [picocryptfan/pmr171-uhsdr](https://github.com/picocryptfan/pmr171-uhsdr) (GPLv3), which holds the radio's firmware code. This repository holds the app, the protocol, the tools and the docs. The stock firmware and SWD dumps of the radio are never in either repository, since they belong to Guohetec and hold a unit's own calibration.
 
+JS8 is [JS8Call](https://github.com/js8call/js8call)'s mode (GPLv3). Its message formats, commands, codes and numbered word list come from JS8Call's own source, which this repository links to as `firmware/third_party/js8call`. The radio keeps some of those words. Which ones is chosen by `tools/js8/own_words.txt`, written for this project.
+
 ## Support
 
 Kind words and feedback help most. We build this together, with time, talent and treasure. If you find it valuable, give back in any amount or way you see fit.
