@@ -1,10 +1,10 @@
 # cat-cal-fields: which field each stock calibration id (CAT 0x55-0x64) holds (static)
 
-Independent static RE of a stock image (UHSDR ForQ900-H7-V6-171, **V3.7.6**), contributed from outside the project. No device run for this report; described in words, no stock listings. Addresses are from that V3.7.6 image (`ts` = `0x2403e784`) and do not map to the SWD backup (V3.7.2). What carries over is the wire behaviour and the field each id names: the opcode-to-id map and the 0x60/0x61 offset match `bw-cat-trace.md` § 4, and id 1 lands on the same `ts+0x16d` / `+0x17f` there, so the settings layout matches. Confidence: static, V3.7.6: read in the code, not checked on a radio, except where id 6 says so.
+Independent static RE of a stock image (UHSDR ForQ900-H7-V6-171, **V3.7.6**), contributed from outside the project. No device run for this report; described in words, no stock listings. Addresses are running addresses of that V3.7.6 image (written at `0x08020000`; `ts` = `0x2403e784`) and do not map to the SWD backup (V3.7.2). What carries over is the wire behaviour and the field each id names: the opcode-to-id map and the 0x60/0x61 offset match `bw-cat-trace.md` § 4, and id 1 lands on the same `ts+0x16d` / `+0x17f` there, so the settings layout matches. Confidence: static, V3.7.6: read in the code, not checked on a radio, except where id 6 says so.
 
 ## The ids
 
-`bw-cat-trace.md` § 4 has ids 2-10 as "per-band or per-mode words (unknown)". The getter (`0x08029604`) and setter (`0x08029804`) switch on the id; read by id:
+`bw-cat-trace.md` § 4 has ids 2-10 as "per-band or per-mode words (unknown)". The getter (`0x08049604`) and setter (`0x08049804`) switch on the id; read by id:
 
 | Id | Cmd | Field | Setter clamp | Already in our docs as |
 |---|---|---|---|---|
