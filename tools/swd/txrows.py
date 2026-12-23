@@ -563,8 +563,8 @@ def keyup(row, f, txl, exps, c0, extra):
     if sp.get("set"):
         what += ", set first: %s" % sp["set"]
     if a.key_by == "coordinator":
-        line = "key-up step for the coordinator, with the owner's OK only (link.py ptt SECONDS 1 ends by itself on too " \
-               "much power): %s; %s; this call waits %d s" % (
+        line = "key-up step for the coordinator, with the owner's OK only: %s; %s; this call waits %d s; " \
+               "link.py ptt SECONDS 1 ends by itself on too much power" % (
             sp["key"], what, a.wait)
     else:
         line = "the owner keys now: %s; %s; this call waits %d s" % (sp["key"], what, a.wait)
