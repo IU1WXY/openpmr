@@ -22,6 +22,7 @@ an argument), 3 the row ran and a check failed.
 
 import argparse
 import atexit
+import contextlib
 import datetime
 import glob
 import hashlib
@@ -440,24 +441,30 @@ def screen_tx(elf, sym):
     return addr
 
 
+# the compiler's date and time in an image: the boot screen's, and uhsdr_version.h's with " - " between them
+BUILD_TIME = re.compile(rb"[A-Z][a-z]{2} [ 0-9][0-9] [0-9]{4}(?: - | )[0-9]{2}:[0-9]{2}:[0-9]{2}")
+
+
 def image_differs(bus, sc, elf, n=16):
-    """None when the radio runs elf: the first and the last n words of its image read back from
-    flash as the ELF has them (the vector table, and the end, which moves with any change).
-    Else why not: the TX record's, the model's and the hold's addresses are the ELF's, so another
-    image is refused."""
-    import struct
+    """None when the radio runs elf: the first and the last n words of its image (the vector table,
+    and the end, which moves when the length does) and every build date-time string read back from
+    flash as the ELF has them. Else why not: the TX record's, the model's and the hold's addresses are
+    the ELF's, so another image is refused, and so is an ELF with no date-time string to tell by."""
     try:
         lo, img, _ = elf_image(elf)
     except Refused as e:
         return "can't check the radio's image against %s (%s)" % (elf, e)
     end = max(0, (len(img) - 4 * n) & ~3)
-    offs = sorted({o + 4 * k for o in (0, end) for k in range(n) if o + 4 * k + 4 <= len(img)})
+    times = {o for m in BUILD_TIME.finditer(img) for o in range(m.start() & ~3, m.end(), 4)}
+    if not times:
+        return "can't check the radio's image against %s (no build date-time string in it)" % elf
+    offs = sorted(o for o in times | {o + 4 * k for o in (0, end) for k in range(n)} if o + 4 <= len(img))
     got = bus.exec([sc.R(lo + o) for o in offs])
     for o, v in zip(offs, got):
         want = struct.unpack_from("<I", img, o)[0]
         if v & 0xFFFFFFFF != want:
-            return "the radio's image differs from %s at 0x%08x (0x%08x, the ELF 0x%08x)" % (
-                elf, lo + o, v & 0xFFFFFFFF, want)
+            return "the radio's image differs from %s at 0x%08x%s (0x%08x, the ELF 0x%08x)" % (
+                elf, lo + o, ", its build date-time" if o in times else "", v & 0xFFFFFFFF, want)
     if len(got) != len(offs):
         return "read %d of %d words of the radio's image" % (len(got), len(offs))
     return None
@@ -536,6 +543,8 @@ def screen_row(args, rec, tmp):
             rec.session("screen", bus.argv, rc, log)
             if tx is not None:
                 rec.add(tx.field())
+            if bus.unresumed is not None:
+                raise bus.unresumed
         png = None
         if region:
             png = args.out or os.path.join(os.path.expanduser(args.runs_dir),
@@ -969,16 +978,46 @@ def other_openocd():
     return found
 
 
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+
+
+@contextlib.contextmanager
+def stop_after(title, timeout):
+    """A stop signal in the block is kept until the block ends, then unwinds as on_stop does."""
+    got = []
+
+    def keep(signum, frame):
+        if not got:
+            os.write(2, ("stop asked during %s: it halts the core, so run.py ends once openocd's session has "
+                         "(%d s at most)\n" % (title, timeout)).encode())
+        got.append(signum)
+    held = [s for s in STOP_SIGNALS if signal.getsignal(s) is on_stop]
+    for s in held:
+        signal.signal(s, keep)
+    try:
+        yield
+    finally:
+        for s in held:
+            signal.signal(s, on_stop)
+        if got:
+            on_stop(got[0], None)
+
+
 def openocd(cmds, timeout, rec, title):
+    """One openocd session. One that halts the core resumes or resets it by its own last commands, so a
+    stop never cuts it short (review-342-4 medium 1): openocd is in a session of its own, out of
+    reach of a signal to the run's process group, and the run waits for it, then ends."""
     exe = shutil.which("openocd")
     if not exe:
         raise RunError("openocd not found on PATH")
     argv = [exe] + OPENOCD_CFG
     for c in cmds:
         argv += ["-c", c]
+    halts = "halt" in cmds or "reset halt" in cmds
     try:
-        p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, text=True, timeout=timeout, pass_fds=RL.fds())
+        with stop_after(title, timeout) if halts else contextlib.nullcontext():
+            p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, timeout=timeout, pass_fds=RL.fds(), start_new_session=halts)
     except subprocess.TimeoutExpired as e:
         out = e.output or ""
         out = out if isinstance(out, str) else out.decode()
@@ -4109,7 +4148,8 @@ class Stopped(SystemExit):
 def on_stop(signum, frame):
     """SIGTERM, SIGINT, SIGHUP (timeout, Ctrl-C, a closed terminal): unwind, so subprocess.run
     kills and waits for openocd and every finally removes its dump before the process ends."""
-    signal.signal(signum, signal.SIG_IGN)    # one unwind; a second signal can't cut the cleanup
+    for s in STOP_SIGNALS:
+        signal.signal(s, signal.SIG_IGN)     # one unwind; a second signal, of any kind, can't cut the cleanup
     raise Stopped(128 + signum)
 
 
@@ -4232,7 +4272,7 @@ def row_main(argv):
                                              utc("%Y-%m-%d %H:%M:%S UTC")))
     if not args.dry_run:
         tmp_sweep()
-        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        for sig in STOP_SIGNALS:
             signal.signal(sig, on_stop)
     tmp = "<tmp>" if args.dry_run else tempfile.mkdtemp(prefix="%s%d-" % (TMP_PREFIX, os.getpid()))   # 0700
     if not args.dry_run:

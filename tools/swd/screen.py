@@ -494,8 +494,8 @@ def resume_core(bus, wait=time.sleep):
             err = stop = e
     else:
         raise ResumeFailed("THE RADIO'S CORE MAY STILL BE HALTED: %d resumes failed (%s). Halted, its watchdog is "
-                           "frozen and a keyed PA stays keyed. Resume it now with: %s ; if that fails, turn the "
-                           "radio off" % (RESUME_TRIES, str(err) or type(err).__name__, bus.resume_cmd))
+                           "frozen and a keyed PA stays keyed. Resume it now with: %s ; if that fails, run it "
+                           "again, else remove the battery" % (RESUME_TRIES, str(err) or type(err).__name__, bus.resume_cmd))
     if stop is not None:
         raise stop
 
@@ -720,8 +720,23 @@ def parse_tcl(out, want):
     return vals
 
 
+def parent_watch(pid):
+    """Tcl run before openocd's init and after it: twice a second openocd looks whether the run that
+    started it (pid) is still its parent. Once it isn't (a SIGKILL, which no cleanup outlives),
+    openocd resumes a halted core and ends, so it never keeps the probe."""
+    return ("proc run_ppid {} { set f [open /proc/self/stat]; set s [read $f]; close $f; lindex $s 3 }; "
+            "set run_pp [run_ppid]; "
+            "proc run_watch {} { if {[run_ppid] == $::run_pp && [file exists /proc/%d]} { after 500 run_watch; return }; "
+            "catch { if {[lindex [read_memory 0x%08x 32 1] 0] & 0x%x} { resume } }; shutdown }" % (pid, DHCSR, S_HALT),
+            "run_watch")
+
+
 class OcdTcl:
-    """One openocd with its Tcl port on localhost; closed (and its log recorded) by close()."""
+    """One openocd with its Tcl port on localhost; closed (and its log recorded) by close(). It runs in
+    a session of its own, so a stop sent to the run's process group (timeout, a closed terminal, Ctrl-C)
+    leaves it there to resume the core (review-342-4 medium 1); close() or parent_watch ends it."""
+    mine = False            # a halt of ours is under way: from the halt command to a resume read back
+    unresumed = None        # close()'s ResumeFailed
 
     def __init__(self, exe, cfg, log_path, connect_s=15):
         s = socket.socket()
@@ -731,16 +746,23 @@ class OcdTcl:
         if "tcl_port disabled" not in cfg:
             raise RunError("internal: the openocd configuration has no tcl_port line")
         self.resume_cmd = shlex.join([exe] + list(cfg) + ["-c", "init", "-c", "halt", "-c", "resume", "-c", "shutdown"])
+        before, after = parent_watch(os.getpid())
         self.argv = [exe] + [("tcl_port %d" % port if c == "tcl_port disabled" else c) for c in cfg] \
-            + ["-c", "init"]
+            + ["-c", before, "-c", "init", "-c", after]
         self.log_path, self.sock, self.port = log_path, None, port
         with open(log_path, "w") as log:
             self.p = subprocess.Popen(self.argv, stdin=subprocess.DEVNULL, stdout=log,
-                                      stderr=subprocess.STDOUT, pass_fds=PASS_FDS)
-        end = time.monotonic() + connect_s
+                                      stderr=subprocess.STDOUT, pass_fds=PASS_FDS, start_new_session=True)
+        try:
+            self.connect(time.monotonic() + connect_s, connect_s)
+        except BaseException:
+            self.end(0)
+            raise
+
+    def connect(self, end, connect_s):
         while self.sock is None:
             try:
-                self.sock = socket.create_connection(("127.0.0.1", port), timeout=1)
+                self.sock = socket.create_connection(("127.0.0.1", self.port), timeout=1)
             except OSError:
                 if self.p.poll() is not None:
                     raise RunError("openocd ended (%d) before its Tcl port opened" % self.p.returncode)
@@ -800,6 +822,7 @@ class OcdTcl:
         return bool(self.exec([R(DHCSR)])[0] & S_HALT)
 
     def halt(self):
+        self.mine = True
         self.cmd("halt")
         if not self.halted():
             raise RunError("the core did not halt")
@@ -808,10 +831,18 @@ class OcdTcl:
         self.cmd("resume", RESUME_LINK_S)
         if parse_tcl(self.cmd(tcl_script([R(DHCSR)]), RESUME_LINK_S), 1)[0] & S_HALT:
             raise RunError("the core did not resume")
+        self.mine = False
 
     def close(self):
-        """Returns (return code, log text)."""
+        """openocd ended, whatever happens: (return code, log text). First the core is resumed when a halt
+        of ours may still stand (a stop between a halt's last reply and its resume); a resume that
+        fails here is left in unresumed, for the caller to raise once the log is kept."""
         try:
+            if self.mine:
+                try:
+                    resume_core(self)
+                except ResumeFailed as e:
+                    self.unresumed = e
             if self.p.poll() is None:
                 try:
                     self.cmd("shutdown", RESUME_LINK_S)
@@ -820,17 +851,21 @@ class OcdTcl:
             if self.sock:
                 self.sock.close()
         finally:
-            try:
-                self.p.wait(10)
-            except subprocess.TimeoutExpired:
-                self.p.terminate()
-                try:
-                    self.p.wait(5)
-                except subprocess.TimeoutExpired:
-                    self.p.kill()
-                    self.p.wait(5)
+            self.end(10)
         with open(self.log_path, errors="replace") as f:
             return self.p.returncode, f.read()
+
+    def end(self, wait_s):
+        """openocd ended: by itself within wait_s, else by SIGTERM, else by SIGKILL."""
+        try:
+            self.p.wait(wait_s)
+        except subprocess.TimeoutExpired:
+            self.p.terminate()
+            try:
+                self.p.wait(5)
+            except subprocess.TimeoutExpired:
+                self.p.kill()
+                self.p.wait(5)
 
 
 def frame_summary(bands, dummy=None, png_path=None):

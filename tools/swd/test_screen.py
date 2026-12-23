@@ -3,7 +3,12 @@
 import importlib.util
 import os
 import re
+import shutil
+import signal
 import struct
+import subprocess
+import sys
+import time
 import zlib
 
 import pytest
@@ -388,6 +393,7 @@ def test_run_row_written_read_returns_its_exit(monkeypatch, tmp_path):
 
     class Bus:
         argv = ["openocd"]
+        unresumed = None
 
         def __init__(self, *a):
             pass
@@ -957,7 +963,7 @@ def test_a_whole_read_counts_its_tx_reads():
 
 class RowBus(TxHaltBus):
     """screen_row's whole bus: the model id's word, and OcdTcl's constructor, argv and close."""
-    argv, model, kw = ["openocd"], 6, {}
+    argv, model, kw, unresumed = ["openocd"], 6, {}, None
 
     def __init__(self, *a):
         TxHaltBus.__init__(self, panel=Panel("pi3", frame_bytes(1100)), **dict(IDLE, **self.kw))
@@ -1208,3 +1214,188 @@ def test_a_held_band_with_the_radios_spe_0_status_bits_restores_as_saved(ran):
     b.held_sr, b.ran = 0x00010002, ran
     st, out, ok = sc.session(b, "frame", (0, 0, 44, 25), wait=lambda s: None, info=info, hold=HOLD_AT, seq=41)
     assert info["held"] is True and info["diffs"] == [] and ok
+
+
+# fix-342-8 (review-342-4): the whole path with the real openocd on its dummy adapter, a file standing
+# in for the core. The link's name isn't "openocd", so a run on the radio meanwhile isn't refused.
+OCD_CFG = """adapter driver dummy
+adapter speed 100
+transport select jtag
+rename init real_init
+proc init {} { real_init; uplevel #0 {source "@/core.tcl"} }
+"""
+OCD_CORE = """proc put {name v} { set f [open "@/$name" w]; puts -nonewline $f $v; close $f }
+proc get {name} { set f [open "@/$name"]; set v [read $f]; close $f; return $v }
+proc halt {} { put core halted; return }
+proc resume {} { if {[file exists "@/stuck"]} { error "no link" }; put core running; return }
+proc write_memory {args} {}
+proc read_memory {a w n} { if {$a == 0xE000EDF0 && [get core] eq "halted"} { return 0x00020000 }; return 0 }
+set f [open /proc/self/stat]; put pid [lindex [read $f] 0]; close $f
+"""
+OCD_CHILD = """import importlib.util, signal, sys, time, types
+here, tmp, mode = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("pmr171_run", here + "/run.py")
+run = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(run)
+run.OPENOCD_CFG = ["-f", tmp + "/dummy.cfg", "-c", "gdb_port disabled", "-c", "tcl_port disabled",
+                   "-c", "telnet_port disabled"]
+run.shutil.which = lambda exe: tmp + "/ocd-dummy"
+rec = types.SimpleNamespace(session=lambda *a: None, add=lambda *a: None)
+for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+    signal.signal(s, run.on_stop)
+if mode == "runner":                    # a reset or write row's one session: halt, work, resume
+    run.openocd(["init", "halt", "sleep 1500", "resume", "shutdown"], 20, rec, "row")
+    sys.exit(0)
+m = run.load_screen()
+m.model_pins = lambda bus, at: ()
+m.TxCheck = lambda at, pins: types.SimpleNamespace(why=lambda *a: None, line=lambda: "", field=lambda: "")
+
+
+def mid_halt(bus):
+    if mode == "gap":                   # a stop between the last probe reply and the resume call
+        m.resume_core, real = lambda *a: run.on_stop(signal.SIGTERM, None), m.resume_core
+        bus.close = lambda close=bus.close: (setattr(m, "resume_core", real), close())[1]
+        raise m.Refused("the halt ends")
+    while True:
+        bus.exec([m.R(m.DHCSR)])
+        time.sleep(0.01)
+
+
+m.read_state = mid_halt
+run.load_screen = lambda: m
+run.nm_symbol = lambda elf, sym: (0x24001000, 4, 0)
+run.image_differs = lambda *a: None
+run.run_guards = lambda rec: (None, "guards ok")
+run.other_openocd = lambda: []
+args = types.SimpleNamespace(region=None, out=None, dry_run=False, write=True, dummy=None, runs_dir=tmp,
+                             probe=False, elf="fw.elf", band=None, no_hold=True)
+try:
+    run.screen_row(args, rec, tmp)
+except run.RunError as e:
+    sys.exit(1)
+"""
+
+
+def gone(pid):
+    try:
+        with open("/proc/%d/stat" % pid) as f:
+            return f.read().rsplit(")", 1)[1].split()[0] == "Z"
+    except OSError:
+        return True
+
+
+def until(what, s=15):
+    end = time.monotonic() + s
+    while not what() and time.monotonic() < end:
+        time.sleep(0.02)
+    return what()
+
+
+class Ocd:
+    def __init__(self, tmp):
+        self.tmp = tmp
+        exe, link = shutil.which("openocd"), tmp / "ocd-dummy"
+        link.symlink_to(os.path.realpath(exe or "none"))
+        if not exe or subprocess.run([str(link), "-c", "adapter driver dummy; shutdown"], stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode:
+            pytest.skip("no openocd with the dummy adapter")
+        for name, text in (("dummy.cfg", OCD_CFG), ("core.tcl", OCD_CORE), ("child.py", OCD_CHILD)):
+            (tmp / name).write_text(text.replace("@", str(tmp)))
+
+    def core(self):
+        return (self.tmp / "core").read_text() if (self.tmp / "core").exists() else None
+
+    def start(self, mode="screen", *wrap):
+        """The child in a session of its own, returned once the core is halted."""
+        with open(self.tmp / "err", "w") as err:
+            self.p = subprocess.Popen([*wrap, sys.executable, "-I", str(self.tmp / "child.py"), HERE, str(self.tmp), mode],
+                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err, start_new_session=True)
+        if mode != "gap":
+            assert until(lambda: self.core() == "halted"), (self.tmp / "err").read_text()
+        return self.p
+
+    def ended(self):
+        """The core's state and whether openocd has ended, up to 3 s after the child."""
+        pid = int((self.tmp / "pid").read_text())
+        return until(lambda: gone(pid), 3) and self.core()
+
+    def stop(self):
+        for pid in [self.p.pid] + [int(f.read_text()) for f in [self.tmp / "pid"] if f.exists()]:
+            if not gone(pid):
+                os.kill(pid, signal.SIGKILL)
+        self.p.wait()
+
+
+@pytest.fixture
+def ocd(tmp_path):
+    o = Ocd(tmp_path)
+    yield o
+    if hasattr(o, "p"):
+        o.stop()
+
+
+@pytest.mark.parametrize("mode", ["screen", "runner"])
+@pytest.mark.parametrize("sig", ["TERM", "HUP", "INT"])
+@pytest.mark.parametrize("to", ["group", "alone"])
+def test_a_stop_in_a_halt_resumes_the_core_and_ends_openocd(ocd, mode, sig, to):
+    n = getattr(signal, "SIG" + sig)
+    p = ocd.start(mode)
+    (os.killpg if to == "group" else os.kill)(p.pid, n)
+    assert p.wait(20) == 128 + n and ocd.ended() == "running", (ocd.tmp / "err").read_text()
+
+
+@pytest.mark.parametrize("mode", ["screen", "runner"])
+def test_timeout_in_a_halt_resumes_the_core_and_ends_openocd(ocd, mode):
+    p = ocd.start(mode, "timeout", "1.2" if mode == "runner" else "2")
+    assert p.wait(20) == 124 and ocd.ended() == "running", (ocd.tmp / "err").read_text()
+
+
+@pytest.mark.parametrize("mode", ["screen", "runner"])
+def test_a_killed_run_leaves_no_openocd_and_the_core_running(ocd, mode):
+    p = ocd.start(mode)
+    os.killpg(p.pid, signal.SIGKILL)
+    p.wait(20)
+    assert ocd.ended() == "running"
+
+
+def test_two_stops_at_once_are_one_unwind(ocd):
+    p = ocd.start()
+    for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        os.killpg(p.pid, s)
+    assert p.wait(20) in (128 + signal.SIGTERM, 128 + signal.SIGHUP, 128 + signal.SIGINT)
+    assert ocd.ended() == "running"
+
+
+def test_a_stop_just_before_the_resume_is_resumed_at_the_close(ocd):
+    p = ocd.start("gap")
+    assert p.wait(20) == 128 + signal.SIGTERM and ocd.ended() == "running", (ocd.tmp / "err").read_text()
+
+
+def test_a_stop_whose_resumes_fail_says_so_and_ends_openocd(ocd):
+    p = ocd.start()
+    (ocd.tmp / "stuck").write_text("")
+    os.killpg(p.pid, signal.SIGTERM)
+    assert p.wait(30) == 1 and ocd.ended() == "halted"
+    err = (ocd.tmp / "err").read_text()
+    assert "*** THE RADIO'S CORE MAY STILL BE HALTED" in err and err.count("***") == 2
+    assert "run it again" in err and "remove the battery" in err and "turn the radio off" not in err
+
+
+def test_an_openocd_whose_port_never_opens_is_ended(ocd):
+    cfg = ["-f", str(ocd.tmp / "dummy.cfg"), "-c", "tcl_port disabled", "-c", "gdb_port disabled",
+           "-c", "telnet_port disabled"]
+    (ocd.tmp / "core.tcl").write_text(OCD_CORE.replace("@", str(ocd.tmp)) + "sleep 9000\n")
+    with pytest.raises(sc.RunError, match="did not open"):
+        sc.OcdTcl(str(ocd.tmp / "ocd-dummy"), cfg, str(ocd.tmp / "log"), connect_s=1.5)
+    assert until(lambda: gone(int((ocd.tmp / "pid").read_text())), 1)
+
+
+def test_on_stop_ignores_every_stop_signal_after_the_first():
+    old = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
+    try:
+        with pytest.raises(run.Stopped):
+            run.on_stop(signal.SIGTERM, None)
+        assert all(signal.getsignal(s) == signal.SIG_IGN for s in old)
+    finally:
+        for s, h in old.items():
+            signal.signal(s, h)

@@ -3852,7 +3852,9 @@ def test_screen_needs_the_tx_state_to_halt(tmp_path):
 
 def test_screen_hold_only_in_the_image_the_elf_names():
     run = load_run()
-    img = bytes(range(256)) * 2   # 512 bytes: the first and the last 16 words are read
+    img = bytearray(range(256)) * 2   # 512 bytes: the first and the last 16 words are read, and the date-times
+    img[201:221], img[301:323] = b"Dec 22 2026 23:41:07", b"Dec 22 2026 - 23:41:09"
+    img = bytes(img)
 
     class Bus:
         def __init__(self, flash):
@@ -3868,10 +3870,16 @@ def test_screen_hold_only_in_the_image_the_elf_names():
     try:
         bus = Bus(img)
         assert run.image_differs(bus, sc, "fw.elf") is None
-        assert len(bus.reads) == 32 and run.APP_LO in bus.reads and run.APP_LO + 508 in bus.reads
+        assert len(bus.reads) == 32 + 6 + 6 and run.APP_LO in bus.reads and run.APP_LO + 508 in bus.reads
         other = img[:500] + b"\x00" * 12   # another build: its end differs
         why = run.image_differs(Bus(other), sc, "fw.elf")
         assert why and "differs from fw.elf at 0x%08x" % (run.APP_LO + 500) in why
+        for at, was in ((220, b"7"), (322, b"9")):   # the same ends, built at another second (review-342-4 medium 2)
+            assert img[at:at + 1] == was
+            why = run.image_differs(Bus(img[:at] + b"8" + img[at + 1:]), sc, "fw.elf")
+            assert why and "build date-time" in why, why
+        img = img[:201] + bytes(20) + img[221:301] + bytes(22) + img[323:]
+        assert "no build date-time" in run.image_differs(Bus(img), sc, "fw.elf")
     finally:
         run.elf_image = real
 
