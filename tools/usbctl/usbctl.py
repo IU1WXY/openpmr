@@ -440,7 +440,10 @@ def parse_state(p):
     return {"rx_hz": rx_hz, "tx_hz": tx_hz, "mode": mode, "flags": flags,
             "power_step": p[14] if len(p) > 14 else None,      # rit_hz, xit_hz: sent when either is not 0
             "rit_hz": struct.unpack_from("<h", p, 15)[0] if len(p) >= 19 else 0,
-            "xit_hz": struct.unpack_from("<h", p, 17)[0] if len(p) >= 19 else 0}
+            "xit_hz": struct.unpack_from("<h", p, 17)[0] if len(p) >= 19 else 0,
+            # usbctl-steptop: the board's top step and FM's (bytes 19, 20), on images that send them; None on older frames
+            "step_top": p[19] if len(p) >= 21 else None,
+            "step_fm_top": p[20] if len(p) >= 21 else None}
 
 
 class Rig:
@@ -865,21 +868,47 @@ def row_R3(ctx):
     return ok == n, f"{ok}/{n} VFO and split reads" + ("" if ctx.probe else "; split not read (no --elf)")
 
 
+LINK_FM, LINK_USB = CAT_TO_LINK[CAT_FM], CAT_TO_LINK[RIG_MODES["USB"]]   # STATE's mode byte: DEMOD_FM 5, USB
+
+
+def r4_steps(ctx, steps, top, fm_top, mode, where=""):
+    """Each step set by STATE_SET, wanted back as min(step, the mode's top): FM ends at its own top (the firmware's
+    RadioManagement_PowerStepTop), so the steps above it read that top, recorded as held, not as failures."""
+    mode_top = fm_top if mode == LINK_FM else top
+    ok = n = held = 0
+    for step in steps:
+        want = min(step, mode_top)
+        note = "" if step <= mode_top else "held at the FM top" if mode == LINK_FM else "held at the board's top"
+        with ctx.link() as k:
+            got = k.state_set(step=step)["power_step"]
+        good = ctx.rec("link", "step by STATE_SET, STATE" + where, step, got, got == want, note)
+        if ctx.probe is not None:
+            lvl = ctx.probe.read("step")
+            good &= bool(ctx.rec("link", f"step, probe {STEPS} - power_level" + where, want, STEPS - lvl,
+                                 STEPS - lvl == want, note))
+        ok, n, held = ok + bool(good), n + 1, held + bool(note)
+    return ok, n, held
+
+
 def row_R4(ctx):
     if STEPS is None:
         raise Refused("R4 needs --elf: the image's top power step is read from it, never assumed")
     with ctx.link() as k:
-        st0 = k.state()["power_step"]
-    ok = n = 0
+        s0 = k.state()
+    st0, mode0 = s0["power_step"], s0["mode"]
+    top = s0["step_top"] or STEPS                    # older frames carry no tops: every step expected back
+    fm_top = s0["step_fm_top"] or top
+    moved = False
     try:
-        for step in range(1, STEPS + 1):
+        ok, n, held = r4_steps(ctx, range(1, STEPS + 1), top, fm_top, mode0)
+        if mode0 == LINK_FM and top > fm_top:        # the steps above FM's top, outside FM: read back as set
             with ctx.link() as k:
-                got = k.state_set(step=step)["power_step"]
-            good = ctx.rec("link", "step by STATE_SET, STATE", step, got, got == step)
-            if ctx.probe is not None:
-                lvl = ctx.probe.read("step")
-                good &= bool(ctx.rec("link", f"step, probe {STEPS} - power_level", step, STEPS - lvl, STEPS - lvl == step))
-            ok, n = ok + bool(good), n + 1
+                moved, got = True, k.state_set(mode=LINK_USB)["mode"]
+            if ctx.rec("link", "mode USB by STATE_SET, for the steps above FM's top", LINK_USB, got, got == LINK_USB):
+                o, m, h = r4_steps(ctx, range(fm_top + 1, top + 1), top, fm_top, LINK_USB, ", outside FM")
+                ok, n, held = ok + o, n + m, held + h
+            else:
+                n += 1
         if "cat" in ctx.paths:
             for d0 in range(0, 101, 4):
                 with ctx.cat() as c:
@@ -892,10 +921,14 @@ def row_R4(ctx):
                         agree)
                 ok, n = ok + agree, n + 1
     finally:
+        if moved:
+            with ctx.link() as k:
+                k.state_set(mode=mode0)
         if st0:
             with ctx.link() as k:
                 k.state_set(step=st0)
-    return ok == n, f"{ok}/{n} steps read back" + ("" if ctx.probe else " (no probe: STATE only)")
+    return ok == n, (f"{ok}/{n} steps read back" + (f", {held} held at the mode's top" if held else "")
+                     + ("" if ctx.probe else " (no probe: STATE only)"))
 
 
 def r7_record():
@@ -3143,7 +3176,12 @@ def row_R10(ctx):
     """Hamlib's levels in receive: STRENGTH, RAWSTR (0-33) with CAT 0x2D d0 beside it (no TX bit, 0-33),
     RFPOWER_METER 0, SWR 0 and `t` 0 (the probe's TX off too); then `L RFPOWER` 0.05, 0.5, 1.0, each read back by
     `l RFPOWER` in the same rigctl and by the radio's step (link STATE, the probe) against cat_power_step; the start
-    step put back by STATE_SET."""
+    step put back by STATE_SET. A Hamlib whose driver reads no levels (4.7.2: "Invalid parameter" on stdout, exit 0)
+    skips the row before anything is set."""
+    rc, out, err = ctx.rig.answer("l", "STRENGTH")
+    if "Invalid parameter" in out + err:
+        raise Skipped("rigctl answers \"Invalid parameter\" to l STRENGTH: this Hamlib's driver reads no levels; "
+                      "nothing set")
     ok = n = 0
     for _ in range(3):
         o = ctx.rig("l", "STRENGTH", "l", "RAWSTR", "l", "RFPOWER_METER", "l", "SWR", "t")

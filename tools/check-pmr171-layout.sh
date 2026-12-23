@@ -90,15 +90,25 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 # linker script) and main-loop-only code (.bank2_text, BANK2_CODE in firmware/include/bank2.h):
 # no other code there, at least 64 KB free in bank 1 (0x08020000-0x080fffff), and no bank-2 read,
 # no bank-2 function and no store write (Flash_Erase, Flash_Program, the HAL's erase and program)
-# reachable from an interrupt handler (*_Handler, *_IRQHandler, but Reset_Handler) by direct calls
-# and branches. With no threads, bank 2 is then read and run only in the main loop, and so never
+# reachable from an interrupt handler (*_Handler, *_IRQHandler, but Reset_Handler, and the HAL's DMA
+# callbacks, *_DMA*Cplt and *_DMA*Error, which the DMA handler calls through pointers: the audio
+# interrupt's work hangs from SAI_DMARxCplt and SAI_DMARxHalfCplt) by direct calls and branches. With no threads, bank 2 is then read and run only in the main loop, and so never
 # while the store erases or programs there. A bank-2 function's address may be taken (a code
 # literal, a movw/movt pair into one register, a word in a data section; odd, a Thumb function
 # pointer: an even one is data, such as the end of .bank2_ro that crt's frame_dummy holds) only where
 # tools/bank2-addr-allow.txt lists it, reviewed by hand: a call through a pointer is not followed.
 # No bank-2 function reaches a store write by direct calls, and Flash_Erase and Flash_Program
-# reach no bank-2 function. Misses calls through a pointer, a pointer built otherwise (movw and
+# reach no bank-2 function. The channel manager calls the channel store through its backend's
+# pointers, so its writers (CHAN_STORE: every function of firmware/channel/channel_manager.c that
+# calls s_be.store*, and what calls write_rec; tools/layout-negtest checks the list against the
+# source) count as store writes for a bank-2 caller; its reads (chan_get) don't. chanui_tx_off, which
+# the TX check asks, is not in bank 2 and reaches no bank-2 function. A function that reaches a store
+# write may not have its address in bank 2 either (a callback table among a moved file's read-only data,
+# or a pointer a bank-2 function builds): bank-2 code could call it there. Misses other calls through a
+# pointer (a callback table in RAM, a pointer a caller passes in), a CHAN_STORE function inlined into a bank-2 one (LTO: chanui.c and chansets.c are built
+# without it), a pointer built otherwise (movw and
 # movt into different registers, arithmetic), and a data word not 4-byte aligned.
+CHAN_STORE="chan_write_wire|write_rec|chan_write_record|chan_write_record_ext|chan_set_ext"
 B2_LO=$((0x08100000)) B2_HI=$((0x08140000)) B1_MIN_FREE=65536 end1=$APP_LO b2=0
 while read -r name size lma; do
   size=$((0x$size)) lma=$((0x$lma)); [ "$size" -eq 0 ] && continue
@@ -128,21 +138,26 @@ done < <($OBJDUMP -d --no-show-raw-insn "$elf" | awk -v lo=$B2_LO -v hi=$B2_HI '
   function h(s,  i, n, c) { n = 0; s = tolower(s); sub(/^0x/, "", s)
     for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) break; n = n * 16 + c - 1 }
     return n }
-  /^[0-9a-f]+ <.*>:$/ { f = substr($2, 2, length($2) - 3); fn[f] = 1; a = h($1); if (a >= lo && a < hi) b2[f] = 1; next }
+  # a function is its start address: two static functions of one name (LTO keeps both) are two nodes
+  /^[0-9a-f]+ <.*>:$/ { f = $1; sub(/^0+/, "", f); if (f == "") f = "0"; nm[f] = substr($2, 2, length($2) - 3); a = h($1); if (a >= lo && a < hi) b2[f] = 1; next }
   f == "" { next }
   /\t\.word\t0x/ { v = h($NF); if (v >= lo && v < hi) rd[f] = 1 }
   /\tmovt\t/ && /@ 0x/ { v = h($NF); if (v >= int(lo / 65536) && v < int(hi / 65536)) rd[f] = 1 }
-  /\t(b[a-z.]*|cbn?z)\t.*<[^>]+>/ { t = $0; sub(/.*</, "", t); sub(/[+>].*/, "", t); if (t != f) e[f] = e[f] " " t }
+  /\t(b[a-z.]*|cbn?z)\t.*<[^>]+>/ {
+    t = $0; sub(/.*</, "", t); sub(/>.*/, "", t); o = ""; if ((i = index(t, "+0x")) > 0) { o = substr(t, i + 3); t = substr(t, 1, i - 1) }
+    if (o != "" && t == nm[f]) next   # a branch inside the function
+    a = $0; sub(/ <[^<]*$/, "", a); sub(/.*[ \t]/, "", a); if (o != "") a = sprintf("%x", h(a) - h(o))
+    if (a != f) e[f] = e[f] " " a }
   END {
     n = 0
-    for (g in fn) if (g ~ /_(IRQ)?Handler(\.|$)/ && g !~ /^Reset_Handler(\.|$)/) { q[n++] = g; seen[g] = 1; via[g] = g }
+    for (g in nm) if (nm[g] ~ /(_(IRQ)?Handler|_DMA[A-Za-z]*(Cplt|Error))(\.|$)/ && nm[g] !~ /^Reset_Handler(\.|$)/) { q[n++] = g; seen[g] = 1; via[g] = nm[g] }
     for (i = 0; i < n; i++) {
       g = q[i]
       if (rd[g]) print "bank-2-read\t" via[g]
       if (b2[g]) print "bank-2-code\t" via[g]
-      if (g ~ /^(Flash_Erase|Flash_Program|HAL_FLASHEx_Erase|HAL_FLASH_Program|FLASH_Erase_Sector)(\.|$)/) print "store-write\t" via[g]
+      if (nm[g] ~ /^(Flash_Erase|Flash_Program|HAL_FLASHEx_Erase|HAL_FLASH_Program|FLASH_Erase_Sector)(\.|$)/) print "store-write\t" via[g]
       m = split(e[g], c, " ")
-      for (j = 1; j <= m; j++) if (!(c[j] in seen)) { seen[c[j]] = 1; via[c[j]] = via[g] ">" c[j]; q[n++] = c[j] }
+      for (j = 1; j <= m; j++) if (!(c[j] in seen)) { seen[c[j]] = 1; via[c[j]] = via[g] ">" ((c[j] in nm) ? nm[c[j]] : c[j]); q[n++] = c[j] }
     }
   }' | sort -u | sed 's/^bank-2-read/a bank-2 read/; s/^bank-2-code/bank-2 code/; s/^store-write/a store write/' | head -20)
 allow=${BANK2_ALLOW:-$(dirname "${BASH_SOURCE[0]}")/bank2-addr-allow.txt}
@@ -151,8 +166,10 @@ while IFS=$'\t' read -r what text; do
   case $what in
     addr) bad "a bank-2 function's address taken off ${allow##*/}: $text" ;;
     store) bad "bank-2 code on the store's path: ${text//>/ > }" ;;
+    storeptr) bad "a store writer's address in bank 2: ${text//>/ > }" ;;
+    txoff) bad "bank-2 code in the TX check's chanui_tx_off: ${text//>/ > }" ;;
   esac
-done < <(awk -v lo=$B2_LO -v hi=$B2_HI -v allow="$allow" '
+done < <(awk -v lo=$B2_LO -v hi=$B2_HI -v allow="$allow" -v chan="$CHAN_STORE" '
   function h(s,  i, n, c) { n = 0; s = tolower(s); sub(/^0x/, "", s)
     for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) break; n = n * 16 + c - 1 }
     return n }
@@ -170,30 +187,32 @@ done < <(awk -v lo=$B2_LO -v hi=$B2_HI -v allow="$allow" '
   }
   BEGIN { while ((getline l < allow) > 0) { sub(/#.*/, "", l); gsub(/[ \t]/, "", l); if (l != "") ok[l] = 1 } }
   FNR == 1 { file++ }
-  file == 1 { dsec[$1] = $2; next }
+  file == 1 { if ($1 >= lo) dsec[$1] = $2; else tab[$1] = $2; next }
   /^Disassembly of section / { sec = $4; sub(/:$/, "", sec); next }
-  /^[0-9a-f]+ <.*>:$/ { f = substr($2, 2, length($2) - 3); fn[f] = 1; if (sec == ".bank2_text") { b2[f] = 1; at[h($1)] = f }
+  /^[0-9a-f]+ <.*>:$/ { f = substr($2, 2, length($2) - 3); fn[f] = 1; all[h($1)] = f; if (sec == ".bank2_text") { b2[f] = 1; at[h($1)] = f }
                         delete wl; next }
   f == "" { next }
-  /\t\.word\t0x/ { v = h($NF); if (v >= lo && v < hi) lit[f] = lit[f] " " v }
+  /\t\.word\t0x/ { v = h($NF); if (v >= lo && v < hi) lit[f] = lit[f] " " v; else if (f in b2) tab[v] = f }
   /\tmovw\t[a-z0-9]+, #[0-9]+/ { r = $0; sub(/.*\tmovw\t/, "", r); i = r; sub(/,.*/, "", r); sub(/^[^#]*#/, "", i); sub(/[^0-9].*/, "", i); wl[r] = i + 0 }
   /\tmovt\t/ && /@ 0x/ { r = $0; sub(/.*\tmovt\t/, "", r); sub(/,.*/, "", r)
-                         if (r in wl) { v = h($NF) * 65536 + wl[r]; if (v >= lo && v < hi) lit[f] = lit[f] " " v } }
+                         if (r in wl) { v = h($NF) * 65536 + wl[r]; if (v >= lo && v < hi) lit[f] = lit[f] " " v; else if (f in b2) tab[v] = f } }
   /\t(b[a-z.]*|cbn?z)\t.*<[^>]+>/ { t = $0; sub(/.*</, "", t); sub(/[+>].*/, "", t); if (t != f) e[f] = e[f] " " t }
   END {
     for (f in lit) { m = split(lit[f], lv, " ")
       for (j = 1; j <= m; j++) { x = lv[j] - 1; if (lv[j] % 2 == 1 && (x in at) && !(base(at[x]) in ok)) print "addr\t" at[x] " in " f } }
     for (x in at) { y = x + 1; if ((y in dsec) && !(base(at[x]) in ok)) print "addr\t" at[x] " in " dsec[y] }
-    sr = "^(Flash_Erase|Flash_Program|HAL_FLASHEx_Erase|HAL_FLASH_Program|FLASH_Erase_Sector)(\\.|$)"
+    sr = "^(Flash_Erase|Flash_Program|HAL_FLASHEx_Erase|HAL_FLASH_Program|FLASH_Erase_Sector|" chan ")(\\.|$)"
     for (g in b2) { if (g ~ sr) print "store\t" g; else { p = walk(g, sr, 1); if (p != "") print "store\t" p } }
+    for (x in tab) { y = x - 1; if (x % 2 == 1 && (y in all)) { g = all[y]; p = (g ~ sr) ? g : walk(g, sr, 1); if (p != "") print "storeptr\t" p " in " tab[x] } }
     for (g in fn) if (g ~ /^(Flash_Erase|Flash_Program)(\.|$)/) { p = walk(g, "", 2); if (p != "") print "store\t" p }
+    for (g in fn) if (g ~ /^chanui_tx_off(\.|$)/) { p = (g in b2) ? g : walk(g, "", 2); if (p != "") print "txoff\t" p }
   }' <(for s in $($OBJDUMP -h "$elf" | awk '/^ *[0-9]+ / { name = $2; next }
                                          name != "" { if (/LOAD/ && /CONTENTS/ && !/CODE/) print name; name = "" }'); do
-       $OBJDUMP -s -j "$s" "$elf" | awk -v s="$s" -v lo=$B2_LO -v hi=$B2_HI '
+       $OBJDUMP -s -j "$s" "$elf" | awk -v s="$s" -v lo=$B2_LO -v hi=$B2_HI -v b1=$APP_LO '
          /^ [0-9a-f]+ / { for (i = 2; i <= 5; i++) if (length($i) == 8 && $i ~ /^[0-9a-f]+$/) {
              w = substr($i, 7, 2) substr($i, 5, 2) substr($i, 3, 2) substr($i, 1, 2); v = 0
              for (k = 1; k <= 8; k++) v = v * 16 + index("0123456789abcdef", substr(w, k, 1)) - 1
-             if (v >= lo && v < hi && v % 2 == 1) print v, s } }'
+             if (v % 2 == 1 && v < hi && (v >= lo || (s ~ /^\.bank2/ && v >= b1))) print v, s } }'
      done; echo) <($OBJDUMP -d --no-show-raw-insn "$elf") | sort -u | head -20)
 
 if [ $noflash -eq 1 ]; then

@@ -574,11 +574,11 @@ $(JS8_TAB): ../tools/js8/gen_tables.py $(JS8_DIR)/JS8.cpp $(JS8_DIR)/varicode.cp
 	python3 -I ../tools/js8/gen_tables.py $(JS8_DIR) $@
 build/test_js8: $(ARN) $(JS8) $(JS8_TAB) test/test_js8.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
 	$(CC) $(CFLAGS) -Iarena -Ijs8 -I$(FTL_DIR) $^ -o $@ -lm
-# the radio's word list, as its image builds it: the first 10,800 words, 16-bit indexes (test_js8_words pins today's cap)
+# the radio's word list, as its image builds it: the first 10,800 words (test_js8_words pins today's cap)
 build/js8_tables_radio.c: ../tools/js8/gen_tables.py $(JS8_DIR)/JS8.cpp $(JS8_DIR)/varicode.cpp $(JS8_DIR)/jsc_map.cpp | build
 	python3 -I ../tools/js8/gen_tables.py $(JS8_DIR) $@ --words 10800
 build/test_js8_words: $(ARN) js8/js8_msg.c js8/js8.h js8/js8_msg.h build/js8_tables_radio.c test/test_js8_words.c test/data/js8_corpus.txt test/data/js8_corpus_full.txt | build
-	$(CC) $(CFLAGS) -DJS8_JSC_IDX16 -Iarena -Ijs8 $(filter build/js8_tables_radio.c test/test_js8_words.c,$^) -o $@ -lm
+	$(CC) $(CFLAGS) -Iarena -Ijs8 $(filter build/js8_tables_radio.c test/test_js8_words.c,$^) -o $@ -lm
 test: build/test_js8_words
 build/test_js8run: $(ARN) $(JS8) $(JS8_TAB) js8/js8_run.c js8/js8_run.h test/test_js8run.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
 	$(CC) $(CFLAGS) -Iarena -Ijs8 -I$(FTL_DIR) $(filter %.c %.o,$^) -o $@ -lm
@@ -1009,7 +1009,7 @@ build/test_send_glue: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $
 	cp $(JS8G_SRC) build/js8g_src.c
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case.c
 	sed -n '/^#ifdef PMR171_RX_ONLY/{N;/OP_CAPS/{N;N;N;p}}' $(OPG_SRC) > build/sendg_caps.h
-	$(CC) $(CFLAGS) -Wno-sign-compare -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -o $@ -lm
+	$(CC) $(CFLAGS) -Wno-sign-compare -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -Wl,--wrap=js8_build -o $@ -lm
 build/test_acall_glue: test/test_acall_glue.c $(wildcard test/acallglue_stub/*.h) $(AGL_SRC) acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) | build
 	cp $(AGL_SRC) build/agl_src.c
 	$(CC) $(CFLAGS) -Wno-sign-compare -Wno-format-truncation -Itest/acallglue_stub -Itest/cwglue_stub -Imenuwalk -I$(dir $(AGL_SRC)) -DAGL_SRC='"$(abspath build/agl_src.c)"' test/test_acall_glue.c acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) -o $@

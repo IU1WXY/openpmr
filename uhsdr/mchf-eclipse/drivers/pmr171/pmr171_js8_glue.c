@@ -317,6 +317,9 @@ static bool usb_dig(void)
     return J && (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB) && ts.tx_audio_source == TX_AUDIO_DIG;
 }
 
+/* TX on, or a key-up waiting, whoever asked: a message started now is built once TX is off (js8_run_start) */
+static bool keyed_now(void) { return ts.txrx_mode == TRX_MODE_TX || ts.ptt_req; }
+
 int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, uint16_t n)
 {
     if (action == OPROTO_JS8_STOP) { js8_run_stop(&RUN, JS8R_S_LINK); return 0; }
@@ -336,7 +339,7 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
     memcpy(text, t, n);
     text[n] = 0;
     station(call, grid);
-    if (js8_run_start(&RUN, sub, action, call, grid, value, text, pmr171_ft8_wd, op_ms) != JS8R_OK) return OPE_BAD_VALUE;
+    if (js8_run_start(&RUN, sub, action, call, grid, value, text, pmr171_ft8_wd, op_ms, keyed_now()) != JS8R_OK) return OPE_BAD_VALUE;
     run_lsb = ts.dmod_mode == DEMOD_LSB;
     run_port = port;
     last_hz = value;
@@ -351,7 +354,7 @@ static void auto_reply(const char *reply, uint32_t now)
         || now - op_ms >= (uint32_t)pmr171_ft8_wd * 60000u) return;
     char call[12], grid[5];
     station(call, grid);
-    if (js8_run_start(&RUN, sub, JS8R_TEXT, call, grid, last_hz, reply, pmr171_ft8_wd, op_ms) == JS8R_OK) { RUN.autoreply = 1; run_lsb = ts.dmod_mode == DEMOD_LSB; }
+    if (js8_run_start(&RUN, sub, JS8R_TEXT, call, grid, last_hz, reply, pmr171_ft8_wd, op_ms, keyed_now()) == JS8R_OK) { RUN.autoreply = 1; run_lsb = ts.dmod_mode == DEMOD_LSB; }
 }
 
 int Pmr171Js8_TxMsg(struct oproto_msg *m)
