@@ -439,6 +439,17 @@ static void refused(void)
         tap(1, 60, 1500);
         CHECK(keyups == 1 && nair == 1 && !stuck() && !keep.on);
     }
+    for (uint8_t k = 0; k < 4; k++) {   /* review-next-image L4 */
+        snprintf(what, sizeof what, "%s, an erase's stop, pressed again within a block of it", kname[k]);
+        ready(k, 20, 8);
+        always = true;
+        line(1, true); run(30); line(1, false); run(170);
+        ts.ptt_req = false; Pmr171PttPin_Drop(); CwGen_DropKeys();
+        CHECK(!keep.on && keep.waiting == 0);
+        always = false;
+        tap(1, 60, 1500);
+        CHECK(keyups == 1 && nair == 1 && !stuck() && !keep.on);
+    }
     snprintf(what, sizeof what, "another asker's refusal in the operator's over");
     ready(CW_KEYER_MODE_STRAIGHT, 20, 8);
     t0 = now(); (void)script("5NN", 60, false);

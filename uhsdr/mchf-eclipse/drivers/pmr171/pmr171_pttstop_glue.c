@@ -25,6 +25,7 @@
 
 #if defined(PMR171_RX_ONLY) || !defined(PMR171_CAT)   /* no automatic sender in these images */
 _Bool Pmr171PttStop_Press(void) { return 0; }
+void  Pmr171PttStop_OtherKey(void) {}
 _Bool Pmr171PttStop_Taken(void) { return 0; }
 _Bool Pmr171PttStop_Drops(void) { return 0; }
 const char *Pmr171PttStop_Note(void) { return 0; }
@@ -55,6 +56,8 @@ static _Bool sending(void)
 }
 
 static _Bool link_tx(void) { return CatDriver_CatPttActive() || Pmr171Oproto_PttActive(); }
+
+void Pmr171PttStop_OtherKey(void) { held = 0; }
 
 _Bool Pmr171PttStop_Press(void)
 {

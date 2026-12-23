@@ -189,6 +189,18 @@ int main(void)
     Pmr171PttPin_Drop();
     panel = 0; pass(100); panel = 1; pass(100);
     CHECK(asks == 1 && held() && ts.txrx_mode == TRX_MODE_TX, "the panel's PTT key keys with the mic's line an old one (asks %d)", asks);
+    /* review-next-image L1: the mic's line held since an erase, a send running: the panel's key is its stop, no bounce of the mic's */
+    for (int s = 0; s < 8; s++) {
+        fresh(s, false, false);
+        line(true); ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; asks = 0;
+        Pmr171PttPin_Drop();
+        panel = 0; pass(100);
+        send[s] = true; pass(200); panel = 1; pass(100);
+        CHECK(!send[s] && asks == 0 && !held() && ts.txrx_mode == TRX_MODE_RX, "%s: the panel's PTT key stops it with the mic's line an old one (asks %d)", name[s], asks);
+        panel = 0; line(false); pass(400);
+    }
+    fresh(0, false, false);
+    panel = 0; pass(100); panel = 1; pass(100);
     Pmr171PttPin_Drop(); ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; asks = 0;
     pass(500);
     CHECK(asks == 0 && !held(), "the panel's PTT key held through an erase keys nothing");

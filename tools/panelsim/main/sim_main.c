@@ -1038,7 +1038,7 @@ static void ui_scene(const char* s)
         steps(50);
         if (RadioManagement_PowerStepSet() != 12u) { fprintf(stderr, "papanel: step %u after the app's\n", (unsigned)RadioManagement_PowerStepSet()); host_exit(2); }
         if (!strcmp(s, "papanelend"))   /* menus: the row left, the knob to the last row: the panel scrolls */
-        { Pmr171UiKeys_Event(false, KEY_KNOB); steps(5); for (int i = 0; i < 9; i++) { Pmr171UiKeys_TakeTurn(1); steps(5); } steps(50); }
+        { Pmr171UiKeys_Event(false, KEY_KNOB); steps(5); for (int i = 0; i < 10; i++) { Pmr171UiKeys_TakeTurn(1); steps(5); } steps(50); }
     }
     else if (!strcmp(s, "menudir"))
     {   /* menus (the owner, 21 Dec 2026): MENU pressed opens the Apps grid, MENU held what every key does */

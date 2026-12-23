@@ -1271,7 +1271,7 @@ run-keybar-glue: $(KBG_T)
 KBG_C = test/test_keybar_glue.c $(MV) $(UIK) $(KEY) $(TXP) $(BRD) rxpanel/rxpanel.c rxpanel/cwpanel.c
 build/test_keybar_glue: $(KBG_C) $(KBG_SRC) $(UKG_SRC) | build
 	awk '/^(void Pmr171UiKeys_Note|bool Pmr171UiKeys_PanelNote|static bool tx_watch)\(/{p=1} p{print} /^}/{p=0}' $(UKG_SRC) > build/ukg_fn.c
-	awk '/^    const bool on = uk_bar_on\(&st\);$$/{p=1} p{print} p&&/^    }$$/{exit}' $(UKG_SRC) > build/ukg_poll.c
+	awk '/^    const bool on = uk_bar_on\(&st\)/{p=1} p{print} p&&/^    }$$/{exit}' $(UKG_SRC) > build/ukg_poll.c
 	@test "$$(grep -c '^}' build/ukg_fn.c) $$(grep -c SetKeyBar build/ukg_poll.c)" = "3 1" || { echo "keybar glue: the key glue's parts not found in $(UKG_SRC)"; exit 1; }
 	awk '/^static void keybar_draw\(void\)$$/{p=1} p{print} p&&/^}/{exit}' $(KBG_SRC) > build/keybar_fn.c
 	@test "$$(grep -c 'keybar_draw(void)' build/keybar_fn.c)" = 1 || { echo "keybar glue: keybar_draw not found in $(KBG_SRC)"; exit 1; }

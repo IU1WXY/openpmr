@@ -1488,6 +1488,7 @@ void CwGen_AbortSending(void)
 void CwGen_DropKeys(void)
 {
     CwGen_AbortSending();
+    CwGen_KeepEnd();                       /* what a press before the erase kept: a press before the next audio block would send it */
     ps.port_state  = 0;
     ps.cw_state    = CW_IDLE;
     ps.key_timer   = 0;

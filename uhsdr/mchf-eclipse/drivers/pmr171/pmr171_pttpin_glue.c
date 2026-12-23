@@ -166,6 +166,8 @@ void Pmr171PttPin_Panel(_Bool down, uint16_t dt_ms)
      * inside another. By priority, not all interrupts off: the audio goes on while closing FM writes the expander. */
     const uint32_t basepri = __get_BASEPRI();
     __set_BASEPRI(LINE_IRQ_PRIO << (8u - __NVIC_PRIO_BITS));
+    if (line_stale(PTTPIN_LINE_PTT))
+        Pmr171PttStop_OtherKey();            /* the mic's line is held since an erase: this press isn't its bounce */
     press(PTTPIN_LINE_PTT, true, false);
     __set_BASEPRI(basepri);
 }

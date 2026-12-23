@@ -59,11 +59,8 @@ static void Pmr171MainView_SetKeyBar(bool on) { keybar_on = on; keybar_draw(); }
 
 /* the key glue's side */
 static bool ready = true, bar_shown;
-static uk_carrier_t car;
-static struct { int tune, ptt_req; } ts;
+static const char* const* chan_bar;   /* menus: channel mode has the line; not here */
 static int ft8_run;
-static uint32_t Pmr171Ptt_Presses(void) { return 0; }
-static int RadioManagement_Tune(bool on) { return on; }
 static int Pmr171Ft8_PanelStop(void) { const int r = ft8_run; ft8_run = 0; return r; }
 void Pmr171UiKeys_Note(const char *s);
 bool Pmr171UiKeys_PanelNote(const char *s);
