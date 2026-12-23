@@ -110,6 +110,8 @@ void Pmr171Cat_UsbResumed(uint32_t held_ms);
 int Pmr171Cat_PttLate(uint8_t port, uint32_t at_ms, int fell, int keyed);
 bool Ft817Cat_PttLate(void);
 bool Ft817Cat_DropOver(uint32_t from_ms);
+void Ft817Cat_CloneRest(bool on);
+void Ft817Cat_NoteByte(uint8_t port, uint32_t at_ms);
 #endif
 void Ft817Cat_TxOnCat(void);
 #define RadioManagement_Request_TxOnCat Ft817Cat_TxOnCat
@@ -132,7 +134,9 @@ static uhsdr_bool Ft817Cat_CloneInStart(void)   /* cat_driver.c's */
     ft817.state = CAT_CLONEIN; ft817.clonein_state = CLONEIN_INIT;
     return true;
 }
+static uhsdr_bool Ft817Cat_CloneOutStart(void) { if (ft817.state != CAT_CAT) return false; ft817.state = CAT_CLONEOUT; return true; }
 uhsdr_bool CatDriver_CloneInStart(void);
+uhsdr_bool CatDriver_CloneOutStart(void);
 static int Pmr171Uart_Send(const uint8_t *b, uint32_t n) { (void)b; (void)n; return 1; }
 static int Pmr171Bt_Send(const uint8_t *b, uint32_t n) { (void)b; (void)n; return 1; }
 int Pmr171Oproto_UsbQueued(void);
@@ -167,7 +171,7 @@ static void cat_usb_service(void);
 #include "usbrx_ft817.c"
 #include "usbrx_cat.c"
 /* usbd_conf.c's callbacks: the bus sleeps and wakes. The clock stopped is the endpoint deaf */
-typedef struct { void *pData; struct { int low_power_enable; } Init; } PCD_HandleTypeDef;
+typedef struct { void *pData; struct { int low_power_enable, speed; } Init; } PCD_HandleTypeDef;
 static struct { uint32_t SCR; } scb, *const SCB = &scb;
 #define SCB_SCR_SLEEPDEEP_Msk 4u
 #define SCB_SCR_SLEEPONEXIT_Msk 2u
@@ -176,6 +180,11 @@ static struct { uint32_t SCR; } scb, *const SCB = &scb;
 static int woke_deaf;                       /* told of the resume with the clock still off */
 static void USBD_LL_Suspend(USBD_HandleTypeDef *d) { d->dev_state = USBD_STATE_SUSPENDED; }
 static void USBD_LL_Resume(USBD_HandleTypeDef *d) { woke_deaf += deaf; d->dev_state = USBD_STATE_CONFIGURED; }
+typedef enum { USBD_SPEED_HIGH, USBD_SPEED_FULL } USBD_SpeedTypeDef;
+enum { PCD_SPEED_HIGH, PCD_SPEED_FULL };
+static void USBD_LL_SetSpeed(USBD_HandleTypeDef *d, USBD_SpeedTypeDef s) { (void)d; (void)s; }
+static void USBD_LL_Reset(USBD_HandleTypeDef *d) { woke_deaf += deaf; d->dev_state = 1; }   /* USBD_STATE_DEFAULT */
+void HAL_PCD_ResetCallback(PCD_HandleTypeDef *hpcd);
 void HAL_PCD_SuspendCallback(PCD_HandleTypeDef *hpcd);
 void HAL_PCD_ResumeCallback(PCD_HandleTypeDef *hpcd);
 #include "usbrx_pcd.c"
@@ -336,8 +345,15 @@ static size_t src_n, src_at;
 static int budget, pkt = 64;                /* packets left this ms; bytes a packet carries */
 static bool in_irq, jitter = true;
 static int broken;                          /* a packet was asked for and its room was taken since */
+static uint32_t rate, rate_t0;              /* the program writes this many bytes a second; 0: all at once */
+static size_t src_end(void)
+{
+    const size_t due = (size_t)(tick - rate_t0 + 1) * rate / 1000u;
+    return rate && due < src_n ? due : src_n;
+}
 static void host_out(int most)
 {
+    const size_t src_n = src_end();         /* what it wrote so far */
     while (most-- > 0 && budget > 0 && armed && !deaf && src_at < src_n && hUsbDeviceFS.dev_state == USBD_STATE_CONFIGURED) {
         uint32_t n = src_n - src_at < (size_t)pkt ? (uint32_t)(src_n - src_at) : (uint32_t)pkt;
         if (pkt == 0) { n = 1u + (uint32_t)rand() % 64u; if (n > src_n - src_at) n = (uint32_t)(src_n - src_at); }
@@ -875,8 +891,51 @@ static void cw_by_dtr(void)
             }
 }
 
+/* fix-376-2: a clone image refused at its first block, its sender going on at `bps` bytes a second without
+ * waiting for an answer: past the 5 s its rest runs as commands, and no PTT on among them keys, the main
+ * loop held now and then or not. A program that starts after 0.3 s of quiet keys at once */
+#ifndef IMAGES
+#define IMAGES 20
+#endif
+static void slow_image(void)
+{
+    static const int bps[] = { 400, 872, 1300, 1400 };
+    static uint8_t img[6609];
+    for (int held = 0; held < 2; held++)
+        for (int k = 0; k < 4; k++) {
+            int keyed = 0, dead = 0, opened = 0;
+            long offs = 0;
+            for (int s = 0; s < IMAGES; s++) {
+                srand((unsigned)s);
+                fresh();
+                clone_blocks = 0; clone_bad = 1;
+                (void)CatDriver_CloneInStart();
+                for (size_t i = 0; i < sizeof img; i++) img[i] = (uint8_t)(rand() >> 7);
+                if (held) { hold_pct = 5; hold_max = 1500; }
+                src_n = src_at = 0;
+                put(img, sizeof img);
+                rate = (uint32_t)bps[k]; rate_t0 = tick;
+                while (src_at < src_n) pass();
+                hold_pct = 0;
+                rate = 0;
+                passes(40);
+                keyed += tx_ons > 0;
+                offs += tx_offs;
+                passes(14);                 /* 324 ms of quiet; a frame the image's bytes opened holds the port 0.5 s */
+                if (usb_busy(tick) || pmr_open || opq.open) { opened++; passes(40); }
+                tx_ons = 0;
+                put_ptt_on(FT817);
+                passes(2);
+                dead += tx_ons != 1 || !keyed_now(FT817);
+            }
+            CHECK(keyed == 0, "a refused image at %d bytes a second, holds %d: %d of %d keyed", bps[k], held, keyed, IMAGES);
+            CHECK(dead == 0, "after a refused image at %d bytes a second, holds %d, 0.3 s quiet, a PTT on: %d of %d not keyed", bps[k], held, dead, IMAGES);
+            if (IMAGES > 20) printf("image at %4d bytes a second, holds %d: %d of %d keyed, %ld PTT off acted on, the next program not heard in %d (a frame open in %d)\n", bps[k], held, keyed, IMAGES, offs, dead, opened);
+        }
+}
+
 /* fix-376-2: after a failed clone-in a program sends on without a pause. It is heard again once 5 s are
- * over, in step; before that nothing it sends keys */
+ * over, in step: a PTT off at once, a PTT on after a pause of 0.3 s; before that nothing it sends keys */
 static void clone_talker(void)
 {
     static const int every[] = { 5, 50, 100, 250, 320, 1000 };
@@ -900,12 +959,22 @@ static void clone_talker(void)
                 early += ft817.state == CAT_CLONEIN && (tx_ons || notes || keyed_now(FT817));
                 if (on ? tx_ons : tx_offs) heard = tick - t0;
             }
+            passes(3);
+            if (on && every[e] < 300) {     /* no pause since: refused, and it says why; after one it keys */
+                CHECK(!heard && notes > 0 && !keyed_now(FT817), "after a failed clone-in, a PTT on each %d ms with no pause: %d keyed, noted %d", every[e], tx_ons, notes);
+                src_n = src_at = 0;
+                passes(54);
+                put_ptt_on(FT817);
+                passes(2);
+                CHECK(tx_ons == 1 && keyed_now(FT817), "after a failed clone-in, a PTT on each %d ms, a pause, one more: %d keyed", every[e], tx_ons);
+                continue;
+            }
             passes(200);
             CHECK(heard && heard <= (every[e] > 300 ? (uint32_t)every[e] + 20u : 5000u + (uint32_t)every[e] + 20u), "after a failed clone-in, a PTT %s each %d ms: heard after %u ms", on ? "on" : "off", every[e], heard);
             CHECK(early == 0 && ft_n == 0 && ft_usb % 5 == 0, "after a failed clone-in, a PTT %s each %d ms: keyed in it %d, %zu bytes out of step", on ? "on" : "off", every[e], early, ft_n);
         }
     /* by the bytes' arrival, however late the main loop gets to them: a PTT on from before the 5 s are
-     * over goes, in a hold right across it, and one from after it keys */
+     * over goes, in a hold right across it, and one from after it keys, 0.5 s of quiet before it */
     for (int after = 0; after < 2; after++) {
         fresh();
         clone_blocks = 0; clone_bad = 1;
@@ -916,8 +985,32 @@ static void clone_talker(void)
         wait_ms(after ? 500 : 600);
         if (after) { put_ptt_on(FT817); wait_ms(100); }
         passes(5);
-        CHECK(tx_ons == after && tx_offs == 0 && ft817.state == CAT_CAT, "after a failed clone-in, a hold across the 5 s, a PTT on after it %d: on %d, off %d", after, tx_ons, tx_offs);
+        CHECK(tx_ons == after && notes == 0 && tx_offs == 0 && ft817.state == CAT_CAT, "after a failed clone-in, a hold across the 5 s, a PTT on after it %d: on %d, off %d, noted %d", after, tx_ons, tx_offs, notes);
     }
+    /* the whole image gone by: what is right behind it is a command, a PTT on too */
+    fresh();
+    clone_blocks = 0; clone_bad = 1;
+    (void)CatDriver_CloneInStart();
+    for (int i = 0; i < 6609; i++) { const uint8_t c = 0x55; put(&c, 1); }
+    put_ptt_on(FT817);
+    (void)run_out(200);
+    CHECK(tx_ons == 1 && notes == 0, "a PTT on right behind a refused image: on %d, noted %d", tx_ons, notes);
+    /* the drop over, a PTT on of the rest, then quiet and a good command, all in one hold: the PTT on came
+     * before the quiet, so it doesn't key, the main loop late or not */
+    fresh();
+    clone_blocks = 0; clone_bad = 1;
+    (void)CatDriver_CloneInStart();
+    for (const uint32_t t0 = tick; tick - t0 < 5200; ) { if (src_at == src_n) { src_n = src_at = 0; put_ptt_off(FT817); } pass(); }
+    CHECK(ft817.state == CAT_CAT && tx_offs > 0, "the 5 s over: a PTT off acted on: %d", tx_offs);
+    put_ptt_on(FT817);
+    wait_ms(400);
+    fill(FT817, 1);
+    wait_ms(5);
+    passes(3);
+    CHECK(tx_ons == 0 && notes == 1 && ft_n == 5, "a PTT on of the rest, then 0.4 s of quiet, one hold: on %d, noted %d, %zu bytes", tx_ons, notes, ft_n);
+    put_ptt_on(FT817);
+    passes(2);
+    CHECK(tx_ons == 1, "and the PTT on after it: %d", tx_ons);
     /* a PTT off can't be told from the image, so nothing may be keyed then: a clone-in doesn't start
      * while a CAT PTT keys, and a link's ends by its keep-alive */
     for (int r = STOCK; r <= FT817; r++) {
@@ -925,8 +1018,12 @@ static void clone_talker(void)
         put_ptt_on(r);
         passes(3);
         CHECK(!CatDriver_CloneInStart() && ft817.state == CAT_CAT, "clone-in started while %s keys", name[r]);
+        CHECK(!CatDriver_CloneOutStart() && ft817.state == CAT_CAT, "clone-out started while %s keys", name[r]);
+        ft817.state = CAT_CAT;
         put_ptt_off(r);
         passes(3);
+        CHECK(!keyed_now(r) && CatDriver_CloneOutStart(), "clone-out after %s's PTT off", name[r]);
+        ft817.state = CAT_CAT;
         CHECK(!keyed_now(r) && CatDriver_CloneInStart(), "clone-in after %s's PTT off", name[r]);
     }
     fresh();
@@ -992,6 +1089,14 @@ static void clock_wakes(void)
             if (!busy) fill(r, 6000);
             CHECK(run_out(400) && (busy || all_there(r)), "%s, woken, busy %d: %zu of %zu taken", name[r], busy, src_at, src_n);
             CHECK(!doubles && !bad_state, "%s, woken: asked twice %d, not set up %d", name[r], doubles, bad_state);
+            fresh();                        /* or a bus reset, and set up anew */
+            HAL_PCD_SuspendCallback(&pcd);
+            passes(20);
+            HAL_PCD_ResetCallback(&pcd);
+            CHECK(!deaf && woke_deaf == 0, "%s, a bus reset while asleep: the clock %s", name[r], deaf ? "still stopped" : "started late");
+            config();
+            fill(r, 6000);
+            CHECK(run_out(400) && all_there(r), "%s, a bus reset while asleep: %zu of %zu taken", name[r], src_at, src_n);
         }
     deaf = false;
 }
@@ -1289,6 +1394,7 @@ int main(void)
     replug_state();
     clone_stream();
     clone_talker();
+    slow_image();
     cut_long_ago();
     wakes();
     clock_wakes();

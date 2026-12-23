@@ -53,6 +53,7 @@ typedef bool uhsdr_bool;
 /* UHSDR's FT-817 driver, built beside this glue under its own prefix (pmr171_ft817.c). */
 int        Ft817Cat_InterfaceBufferAddData(uint8_t c);
 int        Ft817Cat_AddDataOn(uint8_t c, uint8_t port, uint32_t at_ms);   /* pmr171_ft817.c: the byte, its link, when it came */
+void       Ft817Cat_NoteByte(uint8_t port, uint32_t at_ms);   /* fix-376-2: a link's byte came: is it quiet? */
 void       Ft817Cat_NoteNew(void);                       /* fix-376: a new USB configuration (its interrupt) */
 void       Ft817Cat_DropOld(uint8_t port);               /* and the main loop: that link's bytes from before it */
 uint32_t   Ft817Cat_Room(void);                          /* pmr171_ft817.c: free bytes in its buffer */
@@ -133,6 +134,7 @@ static volatile uint32_t usb_fall_ms;                  /* the last DTR fall */
 static volatile bool usb_new;                          /* a new configuration the main loop hasn't seen */
 static volatile uint32_t rx_new_head, rx_new_in;       /* rx_head and rx_in at it */
 _Static_assert(CAT_IF_USB == 0, "pmr171_ft817.c's Ft817Cat_AddDataOn takes 0 for USB");
+_Static_assert(CAT_IF_COUNT <= 8, "pmr171_ft817.c keeps a bit for each link (FT817_LINKS)");
 static uint32_t pmr_last_ms;           /* main loop: when the open frame last grew */
 static volatile uint32_t rx_first_ms;  /* USB interrupt: when the oldest byte in rx_buf came */
 #define PMR171_FRAME_IDLE_MS 500u      /* a partial frame idle this long is dropped */
@@ -228,6 +230,7 @@ static void usb_dropped(const uint8_t *buf, uint32_t len)
 #endif
 void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
 {
+    Ft817Cat_NoteByte((uint8_t)CAT_IF_USB, HAL_GetTick());
     if (len == 0)
         return;
 #ifdef PMR171_BOARD
@@ -1082,6 +1085,8 @@ uhsdr_bool CatDriver_CWKeyPressed(void)
 /* FT-817 clone mode (the menu): the FT-817 driver's own. */
 uhsdr_bool CatDriver_CloneOutStart(void)
 {
+    if (cat_ptt_active || Ft817Cat_CatPttActive())   /* fix-376-2: as a clone-in, below */
+        return false;
     return Ft817Cat_CloneOutStart();
 }
 

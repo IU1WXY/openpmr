@@ -50,6 +50,22 @@ static volatile uint32_t ft817_fall_n;
 static volatile bool ft817_fell;
 static volatile uint32_t ft817_new_n;        /* fix-376: ft817_put_n at the last new USB configuration */
 static volatile bool ft817_waited;           /* a wait since the last byte came is already not counted */
+/* fix-376-2: a clone-in failed, and its rest may still be coming after the drop's 5 s: no PTT on is
+ * taken from a link until 0.3 s without a byte on it. A bit for each link */
+#define FT817_LINKS 8u
+static volatile uint8_t ft817_noisy, ft817_calm;       /* since a failed clone-in; and that quiet has been */
+static volatile uint32_t ft817_last_ms[FT817_LINKS];   /* its last byte's arrival */
+static volatile uint32_t ft817_calm_ms[FT817_LINKS];   /* the first byte's after the quiet */
+/* the USB interrupt, each packet, whichever reader it goes to; for another link masked, each byte here */
+void Ft817Cat_NoteByte(uint8_t port, uint32_t at_ms)
+{
+    const uint8_t bit = (uint8_t)(1u << port);
+    if ((ft817_noisy & bit) && !(ft817_calm & bit) && (int32_t)(at_ms - ft817_last_ms[port]) >= CAT_DRIVER_TIMEOUT * 10) {
+        ft817_calm |= bit;
+        ft817_calm_ms[port] = at_ms;
+    }
+    ft817_last_ms[port] = at_ms;
+}
 /* bye-simple (review-264 R3a): free bytes in cat_buffer */
 uint32_t Ft817Cat_Room(void)
 {
@@ -59,6 +75,7 @@ uint32_t Ft817Cat_Room(void)
  * its age, without the wait. fix-376 L2: once: its rest is the first to come, so a second wait counts. */
 void Ft817Cat_UsbResumed(uint32_t held_ms)
 {
+    ft817_last_ms[0 /* CAT_IF_USB */] = HAL_GetTick();   /* the port took nothing: that is no quiet */
     if (ft817_waited || !CatDriver_InterfaceBufferHasData())
         return;
     ft817_waited = true;
@@ -75,6 +92,8 @@ int Ft817Cat_AddDataOn(uint8_t c, uint8_t port, uint32_t at_ms)
         __set_PRIMASK(primask);
         return 0;
     }
+    if (port != 0 /* CAT_IF_USB: Pmr171Cat_UsbReceive notes its packets */)
+        Ft817Cat_NoteByte(port, at_ms);
     ft817_tag[cat_head] = port;
     ft817_at[cat_head] = at_ms;
     const int r = Ft817Cat_InterfaceBufferAddData(c);
@@ -110,8 +129,22 @@ bool Ft817Cat_PttLate(void)
     __disable_irq();
     const uint32_t at = ft817_put_n - (uint32_t)((cat_head - cat_tail + CAT_BUFFER_SIZE) % CAT_BUFFER_SIZE);
     const bool fell = ft817_fell && (int32_t)(ft817_fall_n - at) >= 0;
+    const uint8_t port = ft817_tag[i], bit = (uint8_t)(1u << port);
+    const bool noisy = (ft817_noisy & bit) && !((ft817_calm & bit) && (int32_t)(ft817_at[i] - ft817_calm_ms[port]) >= 0);
+    if (!noisy)
+        ft817_noisy &= (uint8_t)~bit;
     __set_PRIMASK(primask);
-    return Pmr171Cat_PttLate(ft817_tag[i], ft817_at[i], fell, cat_driver.cat_ptt_active) != 0;
+    /* fix-376-2: from a failed clone-in's image, or no pause since: refused as one that is too old */
+    return Pmr171Cat_PttLate(port, noisy ? HAL_GetTick() - 60000u : ft817_at[i], fell, cat_driver.cat_ptt_active) != 0;
+}
+/* fix-376-2: a clone-in failed (on), or its rest is over by its length or a quiet port (off) */
+void Ft817Cat_CloneRest(bool on)
+{
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    ft817_noisy = on ? 0xFF : 0;
+    ft817_calm = 0;
+    __set_PRIMASK(primask);
 }
 /* fix-376-2: a failed clone-in's rest: 5 s after from_ms are over, by the next byte's arrival. A USB
  * packet's bytes share theirs, so what is taken next is never the middle of a packet's command: a

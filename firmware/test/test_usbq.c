@@ -37,6 +37,7 @@ static volatile uint32_t rx_head, rx_tail;
 static volatile bool pmr_open;
 static volatile uint8_t ft817_port;
 static bool Ft817Cat_Cloning(void) { return false; }
+static void Ft817Cat_NoteByte(uint8_t port, uint32_t at_ms) { (void)port; (void)at_ms; }
 int Pmr171Oproto_UsbQueued(void);
 int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len);
 static uint32_t tick;

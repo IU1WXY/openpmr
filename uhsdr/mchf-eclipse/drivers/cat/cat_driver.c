@@ -174,7 +174,9 @@ static void cat_buffer_reset()
 #ifdef PMR171_CAT
 bool Ft817Cat_PttLate(void);        // pmr171_ft817.c: this PTT on came too late to key (fix-376)
 bool Ft817Cat_DropOver(uint32_t from_ms);   // and: that time is over, by the next byte's arrival
+void Ft817Cat_CloneRest(bool on);   // a failed clone-in's rest may still come: PTT on waits for a quiet port
 #else
+#define Ft817Cat_CloneRest(on) ((void)(on))
 #define Ft817Cat_DropOver(from_ms) (HAL_GetTick() - (from_ms) >= CLONE_DROP_MAX_MS)
 #endif
 static void cat_driver_sync_data(bool all)
@@ -994,6 +996,7 @@ static void CatDriver_HandleCloneIn()
                 ft817.clonein_state = CLONEIN_DROP;
                 last_sysclk = ts.sysclock;
                 dropFrom = HAL_GetTick();
+                Ft817Cat_CloneRest(true);
             }
         }
         else if (last_sysclk <= ts.sysclock)
@@ -1002,6 +1005,7 @@ static void CatDriver_HandleCloneIn()
             ft817.clonein_state = CLONEIN_DROP;
             last_sysclk = ts.sysclock;
             dropFrom = HAL_GetTick();
+            Ft817Cat_CloneRest(true);
         }
         break;
     }
@@ -1020,6 +1024,10 @@ static void CatDriver_HandleCloneIn()
         }
         if (imageLeft == 0 || over || ts.sysclock - last_sysclk >= CAT_DRIVER_TIMEOUT)
         {
+            if (!over)
+            {
+                Ft817Cat_CloneRest(false);
+            }
             ft817.clonein_state = CLONEIN_DONE;
         }
         break;

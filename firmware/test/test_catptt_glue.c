@@ -49,6 +49,7 @@ static volatile bool usb_new;
 static volatile uint32_t rx_new_head, rx_new_in, usb_fall_ms;
 static uint32_t rx_at[PMR171_RX_SIZE], rx_chunk_ms, pass_was_ms;
 static int Pmr171Cat_PttLate(uint8_t port, uint32_t at_ms, int fell, int keyed) { (void)port; (void)at_ms; (void)fell; (void)keyed; return 0; }
+static void Ft817Cat_NoteByte(uint8_t port, uint32_t at_ms) { (void)port; (void)at_ms; }
 static uint32_t cat_ptt_at;
 
 /* the radio and the FT-817 driver */

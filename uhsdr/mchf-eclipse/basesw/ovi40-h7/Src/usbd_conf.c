@@ -198,6 +198,9 @@ void HAL_PCD_ResetCallback(PCD_HandleTypeDef *hpcd)
 { 
   USBD_SpeedTypeDef speed = USBD_SPEED_FULL;
 
+  /* fix-376-2: a bus reset during a suspend: the PHY clock runs again, as in the resume callback */
+  __HAL_PCD_UNGATE_PHYCLOCK(hpcd);
+
   /* Set USB current speed. */
   switch (hpcd->Init.speed)
   {
