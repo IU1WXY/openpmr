@@ -6,6 +6,7 @@ import json
 import os
 import re
 import struct
+import types
 import subprocess
 import sys
 import warnings
@@ -730,6 +731,51 @@ def test_t2_keys_and_unkeys(trig, path):
     code, out = run("T2", "--paths", path, "--tx", "--count", "2")
     assert code == 0, out
     assert radio.keyups == 2 and not radio.tx and radio.txl_hz == 7165000
+
+
+def slow_unkey(radio, src, ms):
+    """The radio takes ms to unkey on src's PTT off."""
+    real, tick, due = radio.unkey, radio.tick, []
+
+    def unkey(s, reason=0):
+        if s != src or not radio.tx:
+            return real(s, reason)
+        if not due:
+            due.append(radio.clock() + ms / 1000)
+        return False
+
+    def late():
+        tick()
+        if due and radio.tx and radio.clock() >= due[0]:
+            real(src)
+            if src == "link":
+                radio.push(T.PTT_STATE, bytes([0, 0, 0]))
+    radio.unkey, radio.tick = unkey, late
+
+
+@pytest.mark.parametrize("ms,want", [(250, 0), (420, 1), (5000, 2)])
+def test_t2_judges_the_unkey_by_what_the_passes_allow(trig, ms, want):
+    """Passes 100 ms apart: off at 250 ms is first read at 300, which is no late unkey; on at 400 is one; staying on stops."""
+    radio, run = trig
+    radio.settings[169][0] = 0
+    slow_unkey(radio, "cat", ms)
+    code, out = run("T2", "--paths", "cat", "--tx", "--count", "1")
+    assert code == want and not radio.tx, out
+
+
+@pytest.mark.parametrize("on,off,good", [(None, 40, True), (224, 393, True), (299, 525, True), (299, 526, False),
+                                         (300, 340, False), (None, 526, False), (None, None, False)])
+def test_t2_unkey_figures(on, off, good):
+    ctx = types.SimpleNamespace(rec=lambda path, what, want, got, ok, note="": ok)
+    assert U.t_off(ctx, "link", {"on_ms": on, "unkey_ms": off}) is good
+
+
+def test_t2_a_refused_ptt_ends_with_the_radio_s_reason(trig):
+    radio, run = trig
+    radio.settings[169][0] = 0
+    radio.key = lambda src: False
+    code, out = run("T2", "--paths", "link", "--tx", "--count", "1")
+    assert code == 2 and "refused by the TX check (PTT_STATE reason 1, check 51)" in out and radio.keyups == 0, out
 
 
 def test_t1_lock_on_nothing_keys(trig):
