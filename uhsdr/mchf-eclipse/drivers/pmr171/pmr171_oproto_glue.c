@@ -235,6 +235,7 @@ static int text_port = -1;   /* mode-row-push: the port whose SET_TEXT runs now 
 int Pmr171Oproto_AskPort(void) { return menu_port >= 0 ? menu_port : text_port; }
 int Pmr171Oproto_InControl(int port) { return inited && port >= 0 && port < OP_PORTS && ports[port].link.hello && ports[port].ctl.access == OPA_CONTROL; }
 int Pmr171Oproto_PortClaimed(void)  { return rts.hello; }
+int Pmr171Oproto_UsbGrantNow(void)  { return inited && opctl_grant_now(&ports[0].ctl, HAL_GetTick()); }
 
 /* ---- sending: never waits ---------------------------------------------- */
 static uint32_t cdc_room(void)

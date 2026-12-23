@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "menuwalk.h"
+#include "oproto.h"   /* OPE_LISTEN_ONLY (fix-347-2) */
 #include <stdio.h>
 #include <string.h>
 
@@ -455,6 +456,84 @@ static void test_usb_line_gain_src(void)
     }
 }
 
+/* ft817-ee-guard: UHSDR's FT-817 EEPROM write above 0x7FFF, mw_ee_write: only a settings row's own set */
+static int ee_calls, ee_ret;
+static unsigned ee_row;
+static int32_t ee_v;
+static int ee_set(unsigned row, int32_t v) { ee_calls++; ee_row = row; ee_v = v; return ee_ret; }
+static bool ee_granted = true;
+static int ee(uint16_t slot, uint16_t raw, bool keyed) { ee_calls = 0; ee_v = -1; return mw_ee_write(ST_M_PMR171, slot, raw, keyed, ee_granted, ee_set); }
+
+static void test_ee(void)
+{
+    const int sleep = st_find(177), cal = st_find(435);
+    CHECK(sleep >= 0 && cal >= 0);
+    /* keyed or a PTT asked for: refused, every row, nothing set */
+    CHECK(ee(169, 1, true) == MW_ERR_BUSY && ee_calls == 0);
+    CHECK(ee(177, 5, true) == MW_ERR_BUSY && ee_calls == 0);
+    /* no row: a power factor (EEPROM_BAND0_5W 97), the power table (880), the PA bias (7), a tuner tune (571) */
+    CHECK(ee(97, 50, false) == MW_ERR_BAD && ee_calls == 0);
+    CHECK(ee(880, 0x0814, false) == MW_ERR_BAD && ee_calls == 0);
+    CHECK(ee(7, 0, false) == MW_ERR_BAD && ee_calls == 0);
+    CHECK(ee(571, 0, false) == MW_ERR_BAD && ee_calls == 0);
+    /* the Calibration row is info only; ST_KEY_NONE + n rows (the power table's picker) have no slot */
+    CHECK(ee(435, 1, false) == MW_ERR_BAD && ee_calls == 0);
+    CHECK(st_find(ST_KEY_NONE + 54) >= 0 && ee(ST_KEY_NONE + 54, 3, false) == MW_ERR_BAD && ee_calls == 0);
+    /* review of #347, point 2: what may transmit and which link may control, never this way: TX lock, TX range, Region,
+     * the CAT sandbox (315 is CAT's IQ frequency, not it), RTS PTT, RS-232, USB to the PC, USB control */
+    static const uint16_t never[] = { 169, 490, 433, 409, 438, 436, 817,
+        426, 673, 878, 437,             /* the SWR trip, watt protection, PA temperature limit, TX timer */
+        506, 507, 675, 678, 685,        /* VOX and its level, A-CALL's mode, the first and last slot's on */
+        544, 548 };                     /* the APRS beacon, the KISS TNC */
+    for (unsigned k = 0; k < sizeof never / sizeof never[0]; k++)
+        for (uint16_t v = 0; v < 3; v++) {
+            const int r = ee(never[k], v, false);
+            if (st_find(never[k]) < 0 || r != MW_ERR_BAD || ee_calls)
+                printf("slot %u value %u: row %d, %d, %d sets\n", never[k], v, st_find(never[k]), r, ee_calls);
+            CHECK(st_find(never[k]) >= 0 && r == MW_ERR_BAD && ee_calls == 0);
+        }
+    CHECK(st_table[ST_R_CAT_SANDBOX].group == st_table[ST_R_USB_CONTROL].group);
+    unsigned shut = 0, open = 0;
+    for (unsigned i = 0; i < ST_ROWS; i++) {   /* every row of the three pages, and the other pages still written */
+        const st_entry_t *r = &st_table[i];
+        if (r->key >= ST_KEY_NONE || !(r->models & ST_M_PMR171)) continue;
+        const bool page = !strcmp(st_groups[r->group].name, "Transmit") || !strcmp(st_groups[r->group].name, "Links")
+                          || r->group == st_table[ST_R_ACL_MODE].group;
+        const int x = ee(r->key, (uint16_t)r->lo, false);
+        if (page) { shut++; CHECK(x == MW_ERR_BAD && ee_calls == 0); }
+        else if (ee_calls) open++;
+    }
+    CHECK(shut >= 30 && open >= 100);
+    /* a user setting: through the row's own set, the range clamped first, the set's refusal passed back */
+    ee_ret = 7;
+    CHECK(ee(177, 4, false) == 7 && ee_calls == 1 && ee_v == 4);
+    ee_ret = 0;
+    /* point 4: brightness and LED brightness (0 stored is the brightest, the page shows 5 less it): the raw word is the
+     * row's stored value, as 0xBB reads it, so a program that writes back what it read changes nothing */
+    for (uint16_t v = 0; v <= 5; v++) {
+        CHECK(ee(497, v, false) == 0 && ee_row == ST_R_BRIGHT && ee_v == v && st_from_shown(ee_row, 5 - v) == v);
+        CHECK(ee(496, v, false) == 0 && ee_v == v && st_from_shown(ee_row, 5 - v) == v);
+    }
+    /* a user setting in range: Screen sleep 0-15 */
+    CHECK(ee(177, 5, false) == 0 && ee_calls == 1 && ee_row == (unsigned)sleep && ee_v == 5);
+    CHECK(ee(177, 0xFFFF, false) == 0 && ee_v == 15);
+    /* fix-347-2: without the USB port's grant every write is refused, before any row */
+    ee_granted = false;
+    CHECK(ee(177, 5, false) == MW_ERR_LISTEN && ee_calls == 0);
+    CHECK(ee(169, 0, false) == MW_ERR_LISTEN && ee_calls == 0);
+    CHECK(ee(817, 1, false) == MW_ERR_LISTEN && ee_calls == 0);
+    CHECK(ee(177, 5, true) == MW_ERR_LISTEN && ee_calls == 0);
+    ee_granted = true;
+    /* the USB control row (slot 817): never this way, even with the grant */
+    CHECK(st_find(817) == ST_R_USB_CONTROL);
+    CHECK(ee(817, 1, false) == MW_ERR_BAD && ee_calls == 0);
+    CHECK(ee(817, 0, false) == MW_ERR_BAD && ee_calls == 0);
+    /* with the grant: a user row through its own set; keyed still refused */
+    CHECK(ee(177, 3, false) == 0 && ee_calls == 1 && ee_row == (unsigned)sleep && ee_v == 3);
+    CHECK(ee(177, 3, true) == MW_ERR_BUSY && ee_calls == 0);
+    CHECK(MW_ERR_LISTEN == OPE_LISTEN_ONLY);   /* the link's own refusal of a SET_VALUE without control */
+}
+
 int main(void)
 {
     test_usb_line_gain_src();
@@ -516,6 +595,7 @@ int main(void)
 
     CHECK(mw_hash("5", 5) != mw_hash("6", 6) && mw_hash("ON", 1) != mw_hash("ON", 0) && mw_hash("", 0) != 0);
     test_owed();
+    test_ee();
     printf("test_menuwalk: %s\n", fails ? "FAIL" : "ok");
     return fails ? 1 : 0;
 }

@@ -1305,7 +1305,18 @@ static void CatDriver_HandleCommands()
             else if (ee_addr > 0x7FFF)
             {
                 uint16_t ee_value16 = (ft817.req[3] << 8) | ft817.req[2];
+#if defined(PMR171_BOARD) && defined(PMR171_CAT)
+                /* ft817-ee-guard: a settings row's own set, never the raw store; NACK when refused */
+                if (Pmr171Cat_EeWrite(ee_addr & 0x7FFF, ee_value16, cat_driver.cat_ptt_active) != 0)
+                {
+                    resp[0] = 0xFF;
+                }
+#elif defined(PMR171_BOARD)
+                (void)ee_value16;   /* ft817-ee-guard: no settings table in this image: NACK */
+                resp[0] = 0xFF;
+#else
                 ConfigStorage_WriteVariable(ee_addr & 0x7FFF, ee_value16);
+#endif
             }
 
             break;

@@ -37,6 +37,7 @@ void RadioManagement_Request_TxOnCat(void);
  * link of the last byte the driver took, the end of the command that keyed. A byte from
  * another link queued after that command doesn't move it, however late the driver's pass. */
 static uint8_t ft817_tag[CAT_BUFFER_SIZE];
+static uint8_t ft817_run[CAT_BUFFER_SIZE];   /* how many bytes in a row, up to this one, came on its link: 5 and more is 5 */
 static uint8_t ft817_key_port;
 /* cat-unkey: bytes put in cat_buffer (every link), and that count up to the command that keyed,
  * so the glue can tell a key-up made before DTR fell from one made after */
@@ -53,10 +54,16 @@ int Ft817Cat_AddDataOn(uint8_t c, uint8_t port)
      * and neither writer's cat_head is lost to the other */
     const uint32_t primask = __get_PRIMASK();
     __disable_irq();
-    ft817_tag[cat_head] = port;
+    const int32_t at = cat_head;
     const int r = Ft817Cat_InterfaceBufferAddData(c);
-    if (r)
+    if (r)          /* txr8-fix-lows L4-a: a refused byte (ring full) leaves the slot's tag alone */
+    {
         ft817_put_n++;
+        const int32_t before = (at + CAT_BUFFER_SIZE - 1) % CAT_BUFFER_SIZE;
+        const uint8_t run = ft817_tag[before] == port ? ft817_run[before] : 0;
+        ft817_tag[at] = port;
+        ft817_run[at] = run < 5 ? run + 1 : 5;
+    }
     __set_PRIMASK(primask);
     return r;
 }
@@ -116,6 +123,15 @@ uint32_t Ft817Cat_KeyAt(void)
 bool Ft817Cat_KeyRts(void)
 {
     return ft817_key_rts;
+}
+/* txr8-l4: the link of the command the driver runs now, the tag of the last byte it took (it takes
+ * a whole command before its switch); a byte queued later from another link doesn't move it. A command
+ * whose five bytes didn't all come on that link has none: FT817_PORT_MIXED. The last byte's slot alone says
+ * it (ft817_run): it is the ring's free slot, so bytes queued since can't have overwritten it. */
+uint8_t Ft817Cat_CmdPort(void)
+{
+    const int32_t last = (cat_tail + CAT_BUFFER_SIZE - 1) % CAT_BUFFER_SIZE;
+    return ft817_run[last] >= 5 ? ft817_tag[last] : FT817_PORT_MIXED;
 }
 #ifdef PMR171_BOARD
 /* clone mode takes raw bytes: the USB split leaves them all to this driver */

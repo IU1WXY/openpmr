@@ -162,6 +162,39 @@ boolorder() {  # uhsdr_types.h must stop a PMR-171 file that brings <stdbool.h> 
   echo "bool order negative test ok: <stdbool.h> before uhsdr_types.h stops the build"
 }
 
+ft817guard() {  # ft817guard [object]: the shipped FT-817 CAT driver has the EEPROM write guard (ft817-ee-guard)
+  # pmr171_ft817.c holds cat_driver.c: with PMR171_BOARD and PMR171_CAT its 0xBC case calls Pmr171Cat_EeWrite, without
+  # them the raw ConfigStorage_WriteVariable or nothing. nm -u on the object (an LTO object: nm lists its references)
+  # must name the store's read, so nm sees the driver's store calls, and the guard, and not the write. Before the clean.
+  local o=${1:-$SRC/drivers/pmr171/pmr171_ft817.o} u n
+  u=$(${PMR171_CHECK_NM:-arm-none-eabi-nm} -u "$o" 2>&1) || { echo "ft817 write guard check FAIL: nm failed on $o"; return 1; }
+  for n in ConfigStorage_ReadVariable Pmr171Cat_EeWrite; do
+    grep -qw "$n" <<<"$u" || { echo "ft817 write guard check FAIL: $(basename "$o") doesn't name $n"; return 1; }
+  done
+  if grep -qw ConfigStorage_WriteVariable <<<"$u"; then
+    echo "ft817 write guard check FAIL: $(basename "$o") calls ConfigStorage_WriteVariable (the CAT store write is unguarded)"; return 1
+  fi
+  echo "ft817 write guard check ok: $(basename "$o") calls Pmr171Cat_EeWrite, never ConfigStorage_WriteVariable"
+}
+
+ft817neg() {  # the check above must fail an object built without either flag, or with neither store call seen
+  local o="$OUT/ft817-neg.o" r="$OUT/ft817-neg.txt" f want
+  for f in "" "-DGUARD -DRAW" "-DGUARD" "-DGUARD -DREAD"; do
+    arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -O1 $f -c "$ROOT/tools/ft817-negtest/writer.c" -o "$o" ||
+      { echo "ft817 write guard negative test FAIL: no test object"; return 1; }
+    want=1; [ "$f" = "-DGUARD -DREAD" ] && want=0
+    ft817guard "$o" > "$r"; [ $? = $want ] || { echo "ft817 write guard negative test FAIL: '$f' gave $(cat "$r")"; return 1; }
+  done
+  arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -O1 -DGUARD -DREAD -DRAW -c "$ROOT/tools/ft817-negtest/writer.c" -o "$o"
+  if ft817guard "$o" > "$r" || ! grep -q 'calls ConfigStorage_WriteVariable' "$r"; then
+    echo "ft817 write guard negative test FAIL: a raw write beside the guard passes"; return 1
+  fi
+  if PMR171_CHECK_NM=false ft817guard "$o" > "$r"; then
+    echo "ft817 write guard negative test FAIL: it passes when nm fails"; return 1
+  fi
+  echo "ft817 write guard negative test ok: fails without the guard, with the raw write, and when nm fails"
+}
+
 boolscan() {  # boolscan <configflags>: no PMR-171 file reads a UHSDR header after <stdbool.h> (gcc -H), and its negative case
   "$PY" -I "$ROOT/tools/check-boolorder.py" "$SRC" "$OUT" -- "${common[@]}" CONFIGFLAGS="$1" firmware
 }
@@ -211,6 +244,7 @@ case $what in
                      "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171.elf" "$legacylist" &&
                      "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171.elf" &&
                      "$ROOT/tools/check-pmr171-nor.sh" "$OUT/fw-i40h7-pmr171.elf" &&
+                     ft817guard &&
                      "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full "$OUT/fw-i40h7-pmr171.elf" &&
                      "$PY" -I "$ROOT/tools/saicheck/check.py" || rc=1
                    if [ -r "$OUT/fw-i40h7.elf" ]; then
@@ -221,7 +255,7 @@ case $what in
                        echo "pins check FAIL: it passes the upstream fw-i40h7.elf"; rc=1
                      else echo "pins check negative test ok: fails on the upstream fw-i40h7.elf"; fi
                    fi
-                   eepromtail || rc=1; norneg || rc=1; legacyneg || rc=1; boolorder || rc=1
+                   eepromtail || rc=1; norneg || rc=1; legacyneg || rc=1; ft817neg || rc=1; boolorder || rc=1
                    boolscan "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_TUNER_RELAYS" || rc=1 ;;
   firmware-pmr171-negtest)  # the full image with the OVI40 touch start-up put back and PD4 an output: the pin check must fail it
                    one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_FULL_PINS_NEGTEST" firmware-pmr171-negtest || rc=1
@@ -247,6 +281,7 @@ case $what in
                      "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171-rx.elf" &&
                      "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171-rx.elf" &&
                      "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171-rx.elf" &&
+                     ft817guard &&
                      "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full --rx "$OUT/fw-i40h7-pmr171-rx.elf" || rc=1 ;;
   firmware-pmr171-protect)  # tx-plan 3 F: receive only, each refusal forced in turn; never keys (PMR171_RX_ONLY)
                    guardtest || rc=1

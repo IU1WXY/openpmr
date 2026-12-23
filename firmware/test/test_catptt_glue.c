@@ -73,6 +73,7 @@ static CatDriver cat_driver;
 #define TRX_MODE_RX 0
 static struct { uint32_t sysclock; uint8_t dmod_mode, txrx_mode; bool ptt_req, tune; } ts;
 #define DEMOD_CW 2
+#define TRX_MODE_TX 1
 static uint32_t irq_masked;
 static uint32_t __get_PRIMASK(void) { return irq_masked; }
 static void __disable_irq(void) { irq_masked = 1; }
@@ -117,6 +118,8 @@ void Ft817Cat_TxOnCat(void);
 #endif
 #undef RadioManagement_Request_TxOnCat
 static uint8_t ft817_tag[CAT_BUFFER_SIZE];
+static uint8_t ft817_run[CAT_BUFFER_SIZE];
+#define FT817_PORT_MIXED 0xFFu
 static uint8_t ft817_key_port;
 static volatile uint32_t ft817_put_n;
 static volatile uint32_t ft817_fall_n;
@@ -126,6 +129,23 @@ static bool ft817_key_rts;
 static bool rts_keyed;                      /* the RTS rule's answer, as the driver reads it */
 static bool CatDriver_PTTKeyPressed(void) { return rts_keyed; }
 #include FT817TAG
+
+/* txr8-l4: the FT-817 EEPROM write's glue (Pmr171Cat_EeWrite, cut below) and what it asks */
+int Pmr171Cat_EeWrite(uint16_t slot, uint16_t value, int cat_ptt);
+uint8_t Ft817Cat_CmdPort(void);
+#define ST_M_PMR171 1u
+static int usb_grant = 1, ee_calls, ee_granted;
+static int Pmr171Oproto_UsbGrantNow(void) { return usb_grant; }
+static int Pmr171Oproto_PttActive(void) { return 0; }
+static int Pmr171UiApps_RowSetLink(unsigned row, int32_t v) { (void)row; (void)v; return 0; }
+static int mw_ee_write(unsigned model, uint16_t slot, uint16_t raw, bool keyed, bool granted,
+                       int (*set)(unsigned, int32_t))
+{
+    (void)model; (void)slot; (void)raw; (void)keyed; (void)set;
+    ee_calls++;
+    ee_granted = granted;
+    return granted ? 0 : -1;
+}
 
 /* the driver's command loop: whole 5-byte commands; PTT-on (08) and PTT-off (88) call
  * CatDriver_CatEnableTX as cat_driver.c's FT817_PTT_ON and FT817_PTT_OFF do */
@@ -139,6 +159,9 @@ static void Ft817Cat_HandleProtocol(void)
             CatDriver_CatEnableTX(true);
         else if (cmd[4] == 0x88)
             CatDriver_CatEnableTX(false);
+        else if (cmd[4] == 0xBC)        /* FT817_EEPROM_WRITE above 0x7FFF, as cat_driver.c's case */
+            (void)Pmr171Cat_EeWrite((uint16_t)(((cmd[0] << 8) | cmd[1]) & 0x7FFF),
+                                    (uint16_t)((cmd[3] << 8) | cmd[2]), cat_driver.cat_ptt_active);
     }
 }
 
@@ -241,6 +264,14 @@ static void cat_key(enum cat_iface i)
 {
     ctx.active = i;
     glue_set_ptt(true);
+}
+
+/* an FT-817 EEPROM write (0xBC) to store slot 0x10, its bytes on link i */
+static const uint8_t ee_wr[5] = { 0x80, 0x10, 0x01, 0x00, 0xBC };
+static void ee_put(enum cat_iface i)
+{
+    for (int k = 0; k < 5; k++)
+        (void)ft817_put(i, ee_wr[k]);
 }
 
 int main(void)
@@ -1053,6 +1084,81 @@ int main(void)
     now_ms = 131000;
     ft817_service();
     CHECK(!cat_ptt_active && tx_off == 1 && idle_notes == 1 && idle_noted == TXR_CAT_IDLE);
+
+    /* 8. txr8-l4: an FT-817 EEPROM write is judged by the grant of the link it came on: the USB port's on
+     * USB; the serial port has no control grant (the open protocol's ports are USB and Bluetooth), so a
+     * write there is refused, whatever USB's grant */
+    reset(); ee_calls = 0; usb_grant = 1;
+    ee_put(CAT_IF_USB);
+    ft817_service();
+    CHECK(ee_calls == 1 && ee_granted);
+    reset(); ee_calls = 0;
+    ee_put(CAT_IF_RS232);
+    ft817_service();
+    CHECK(ee_calls == 1 && !ee_granted);
+    /* a USB byte queued after the serial write doesn't lend it USB's grant, nor a serial byte take it away */
+    reset(); ee_calls = 0;
+    ee_put(CAT_IF_RS232);
+    (void)ft817_put(CAT_IF_USB, 0x00);
+    ft817_service();
+    CHECK(ee_calls == 1 && !ee_granted);
+    reset(); ee_calls = 0;
+    ee_put(CAT_IF_USB);
+    (void)ft817_put(CAT_IF_RS232, 0x00);
+    ft817_service();
+    CHECK(ee_calls == 1 && ee_granted);
+    /* review of #347, point 3: any byte of the five from the serial port, at any place in the ring, and it isn't USB's */
+    for (int start = 0; start < CAT_BUFFER_SIZE; start++)
+        for (unsigned from = 0; from < 32; from++) {
+            static const uint8_t w[5] = { 0x80, 0x10, 0x01, 0x00, 0xBC };
+            reset(); ee_calls = 0; usb_grant = 1;
+            cat_head = cat_tail = start;
+            for (int k = 0; k < 5; k++)
+                CHECK(ft817_put((from >> k) & 1u ? CAT_IF_RS232 : CAT_IF_USB, w[k]) != 0);
+            ft817_service();
+            CHECK(ee_calls == 1 && ee_granted == (from == 0));
+            for (int k = 0; k < 5; k++)     /* the next one, all USB's, right behind it: taken */
+                CHECK(ft817_put(CAT_IF_USB, w[k]) != 0);
+            ft817_service();
+            CHECK(ee_calls == 2 && ee_granted);
+        }
+    /* USB without its grant: refused there too */
+    reset(); ee_calls = 0; usb_grant = 0;
+    ee_put(CAT_IF_USB);
+    ft817_service();
+    CHECK(ee_calls == 1 && !ee_granted);
+    usb_grant = 1;
+    /* 8a. txr8-fix-lows L4-a: a byte refused when the ring is full leaves the link tag of the last
+     * byte the driver took alone: the driver has taken a USB write (before its switch), the ring
+     * fills, a serial byte is refused; the write is still USB's. And the other way round. */
+    {
+        uint8_t b;
+        int took = 0, full = 0;
+        reset(); ee_calls = 0; usb_grant = 1;
+        ee_put(CAT_IF_USB);
+        for (int k = 0; k < 5; k++)
+            took += cat_buffer_remove(&b) ? 1 : 0;      /* the driver took the command */
+        for (int k = 0; k < CAT_BUFFER_SIZE - 1; k++)
+            full += ft817_put(CAT_IF_USB, 0x00);        /* a long burst fills the ring */
+        CHECK(took == 5 && full == CAT_BUFFER_SIZE - 1);
+        CHECK(ft817_put(CAT_IF_RS232, 0x00) == 0);      /* refused: no room */
+        CHECK(Ft817Cat_CmdPort() == CAT_IF_USB);
+        (void)Pmr171Cat_EeWrite(0x10, 1, 0);            /* the driver's switch */
+        CHECK(ee_calls == 1 && ee_granted);
+        took = full = 0;
+        reset(); ee_calls = 0;
+        ee_put(CAT_IF_RS232);
+        for (int k = 0; k < 5; k++)
+            took += cat_buffer_remove(&b) ? 1 : 0;
+        for (int k = 0; k < CAT_BUFFER_SIZE - 1; k++)
+            full += ft817_put(CAT_IF_RS232, 0x00);
+        CHECK(took == 5 && full == CAT_BUFFER_SIZE - 1);
+        CHECK(ft817_put(CAT_IF_USB, 0x00) == 0);
+        CHECK(Ft817Cat_CmdPort() == CAT_IF_RS232);
+        (void)Pmr171Cat_EeWrite(0x10, 1, 0);
+        CHECK(ee_calls == 1 && !ee_granted);
+        reset();
+    }
 
     (void)rx_buf;
     printf("catptt glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
