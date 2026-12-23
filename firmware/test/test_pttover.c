@@ -141,13 +141,13 @@ void Pmr171PttStop_TuneKeyUp(_Bool on);
 #undef sent
 #undef held
 #undef down_ms
-#define PO_RATE 12000                    /* a quarter of the radio's 48000, for the run time: the times are the same */
+#define PO_RATE 12000                    /* a quarter of the radio's 48000, for the run time: PSK's times are the same; RTTY's bits are counted for 48000 (ms1) */
 /* the audio interrupt: the modulators' samples and a block each 2/3 ms, in TX only (tx_processor.c); the carrier's level */
 static double lev, energy; static uint32_t blk_acc, on_ms;
 static void ms1(void)
 {
     now_ms++; pr_irq(); if (ts.txrx_mode == TRX_MODE_TX)
-        for (int i = 0; i < PO_RATE / 1000; i++) (void)(is_demod_rtty() ? Rtty_Modulator_GenSample() : is_demod_psk() ? Psk_Modulator_GenSample() : 0);
+        for (int i = 0; i < (is_demod_rtty() ? 48 : PO_RATE / 1000); i++) (void)(is_demod_rtty() ? Rtty_Modulator_GenSample() : is_demod_psk() ? Psk_Modulator_GenSample() : 0);
     blk_acc += 3; lev = 0;
     while (blk_acc >= 2) {
         blk_acc -= 2;
@@ -615,7 +615,7 @@ static void buttons(int mode)
         const int off = off_after(30000, 1); sbuf[sn] = 0;
         CHECK(!strcmp(sbuf, "CQCQCQ") && off > 0, "%s: the first button's text since CwGen_Init goes out whole (\"%s\", TX %d ms)", mn[mode], sbuf, off);
         int n = 0, whole = 0, stay = 0;
-        for (int at = 100; at < 5000; at += 130) {
+        for (int at = 100; at < 5000; at += 40) {
             begin(mode, 0); sn = 0;
             macro("CQ CQ", eot); prun((uint32_t)at, 1);
             if (!tx()) break;
