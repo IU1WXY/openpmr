@@ -1,79 +1,92 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * PMR-171 open firmware: VOX on USB audio, as the stock's VOX_EN and
- * VOX_THRESHOLD.  Portable C11, no hardware.  The glue polls it every 10 ms
- * from the main loop with the USB audio packets that came in since the last
- * tick and their level; a VOX_KEY goes through the same TX request and TX
- * check as CAT TX, so the hardware bound, TX lock and region lock all apply.
+ * VOX_THRESHOLD.  Portable C11, no hardware.  The glue polls it from the main loop,
+ * about every 10 ms, with the level of each USB audio packet that came in since the
+ * last tick; a VOX_KEY goes through the same TX request and TX check as CAT TX, so
+ * the hardware bound, TX lock and region lock all apply.
  *
- * Level: a packet's peak as 0-100 % of full scale, rounded up (vox_peak_level).
- * VOX keys at the VOX_ATTACK'th tick whose packet is over the threshold (1-100; 0 is
- * off, 100 is never passed), with the average over the last VOX_WINDOW packets over it
- * too; a quieter tick starts the count again unless the average is still over.  So a
- * click doesn't key, and a send loses that long at its start.  It releases VOX_HANG ticks after the average is back at or under it.
+ * Time: a pass of the main loop may take 10 ms or 100, so nothing here counts ticks.
+ * The waits count the ms clock (vox_in.ms), and the sound's length counts packets,
+ * which USB sends one a ms.
+ *
+ * Level: a packet's peak as 0-100 % of full scale, rounded up (vox_peak_level), against
+ * the threshold (1-100; 0 is off, 100 is never passed).  A packet over it counts as sound,
+ * and so do the VOX_HOLD packets after it: a voice's peaks come some ms apart.  VOX keys
+ * when VOX_ATTACK of the last VOX_WINDOW packets are sound, so one click doesn't key, and
+ * a steady send loses VOX_ATTACK ms at its start.  It releases VOX_HANG ms after the sound
+ * ends; less than VOX_SOUND packets of sound in the window, such as one click, are quiet.
  * Only while the TX source is USB audio and USB is up.  A key-up that did not
  * happen (refused, or TX ended by a trip, the TX timer or anything else) clears
  * the request and locks VOX: it stays locked, however the audio comes and goes,
  * until the operator turns VOX off and on again (a tick with enable 0), so the
  * TX timer, when it is on, bounds a stuck source.  With it off, VOX ends its own
- * key-up after VOX_RUN_MS and waits for quiet.
+ * sending after VOX_RUN_MS, counted over every gap shorter than VOX_RUN_GAP.
  *
- * After another path's TX (CAT, the app, the mic, TUNE), however it ended, VOX waits
- * for quiet too: VOX_HANG ticks in a row at or under the threshold, or with no audio
- * sent, as for its own release.  So a TX-off is a TX-off while the PC still plays.
- * VOX off or level 0 ends that wait.
+ * A TX-off by CAT or the app (vox_in.off_cmd), whatever keyed, sets that same lock: the
+ * PC may play on, and voice and slow CW have gaps no wait for quiet can tell from an end.
  *
- * Start-up: VOX is a saved setting, so after a crash or a supply dip a PC that is
- * still playing would key the radio by itself.  With vox_start_lock VOX starts
- * locked, and this lock also opens by itself, once USB has been up and the level at
- * or under the threshold (or no audio sent at all) for VOX_START_QUIET ticks in a
- * row.  USB going away sets it again, VOX's own TX at that moment ended first.  VOX
- * off or level 0 clears it as well, so turning VOX on later works as it does without
- * it.  After a reset that cut any TX short the glue takes vox_off_lock instead: the
- * lock a trip leaves, which quiet doesn't open.
+ * The other lock opens by itself, once the audio has been at or under the threshold (or
+ * not sent at all) for VOX_START_QUIET ms in a row with USB up; quiet before the lock
+ * counts.  VOX off or level 0 clears it as well.  It is set
+ * - at start-up (vox_start_lock): VOX is a saved setting, so after a crash or a supply dip
+ *   a PC that is still playing would key the radio by itself.  After a reset that cut any
+ *   TX short the glue takes vox_off_lock instead, the lock a trip leaves;
+ * - when USB goes away, VOX's own TX at that moment ended first;
+ * - by another path's TX (the mic, the front panel, TUNE, the radio's own sends);
+ * - when the PC's sound becomes what is sent, by a change of mode or of TX source;
+ * - after VOX_RUN_MS.
  */
 #ifndef VOX_H
 #define VOX_H
 #include <stdint.h>
 
-#define VOX_WINDOW            50u   /* packets averaged, as the stock */
-#define VOX_HANG              50u   /* ticks under the threshold before release */
-#define VOX_STALL             5u    /* ticks with no packet: the stream stopped */
-#define VOX_ATTACK            6u    /* loud ticks (60 ms) before keying; a choice, not measured */
-#define VOX_TAIL              20u   /* ticks for VOX's own unkey to finish; TX after that is another path's */
-#define VOX_RUN_MS            180000u  /* VOX's longest key-up; the TX timer's longest is 60 s, so this ends one only with it off */
-#define VOX_START_QUIET       300u  /* ticks (3 s) of quiet that open the start-up lock; a choice, not measured */
+#define VOX_HEAR              100u  /* the newest packets a tick may bring; older ones are missed */
+#define VOX_WINDOW            150u  /* packets (ms) the sound is summed over */
+#define VOX_HOLD              15u   /* packets a loud one counts on for: a voice's period, a low tone's half */
+#define VOX_ATTACK            60u   /* packets of sound in the window that key; a choice, not measured on a radio */
+#define VOX_SOUND             20u   /* fewer are quiet: a click neither holds TX nor starts a wait again */
+#define VOX_HANG              500u  /* ms of quiet before release */
+#define VOX_STALL             50u   /* ms with no packet: the stream stopped */
+#define VOX_TAIL              200u  /* ms for VOX's own unkey to finish; TX after that is another path's */
+#define VOX_RUN_MS            180000u  /* VOX's longest sending; the TX timer's longest is 60 s, so this ends one only with it off */
+#define VOX_RUN_GAP           1500u /* ms of quiet that start VOX_RUN_MS again; JS8's frames are 2 s apart */
+#define VOX_START_QUIET       3000u /* ms of quiet that open VOX_LOCK_START and _RUN; a choice, not measured */
 #define VOX_THRESHOLD_MAX     100u
 #define VOX_THRESHOLD_DEFAULT 10u   /* about -20 dBFS peak; settings-trace-5 found no stock default */
 #define VOX_ENABLE_DEFAULT    0u    /* off */
 
 struct vox {
-    uint8_t ring[VOX_WINDOW];
-    uint16_t sum;
-    uint8_t idx, count;
-    uint8_t idle;      /* ticks since the last packet */
-    uint8_t hang;
+    uint8_t ring[VOX_WINDOW];   /* 1: that packet was sound */
+    uint8_t sum;       /* the 1s in ring */
+    uint8_t idx;
+    uint8_t hold;      /* packets the last loud one still counts on for */
+    uint8_t started;   /* a tick has come: last and source are set */
+    uint8_t source;    /* vox_in.usb_source at the last tick */
     uint8_t keyed;     /* VOX asked for TX and holds it */
     uint8_t locked;    /* enum vox_lock */
-    uint8_t rise;      /* loud ticks so far, up to VOX_ATTACK */
-    uint8_t tail;      /* ticks left for VOX's own unkey to finish */
-    uint16_t quiet;    /* the locks quiet opens: ticks of quiet so far */
-    uint32_t since;    /* ms at VOX's key-up */
+    uint8_t running;   /* since is set: VOX has keyed and no VOX_RUN_GAP of quiet came after */
+    uint32_t last;     /* ms at the last tick */
+    uint32_t idle;     /* ms since the last packet */
+    uint32_t quiet;    /* ms since the last sound, or since USB came up */
+    uint32_t tail;     /* ms left for VOX's own unkey to finish */
+    uint32_t since;    /* ms at the first key-up of VOX's sending */
 };
 
 enum vox_lock {
     VOX_OPEN = 0,
-    VOX_LOCK_ENDED,    /* a key-up failed or TX was ended: wait for VOX off */
-    VOX_LOCK_START,    /* start-up, or USB went away: wait for quiet, or VOX off */
-    VOX_LOCK_QUIET     /* another path's TX, or VOX_RUN_MS up: wait for a short quiet, or VOX off */
+    VOX_LOCK_ENDED,    /* a key-up failed, TX was ended, or CAT or the app sent a TX-off: wait for VOX off */
+    VOX_LOCK_START,    /* start-up, USB went away, another path's TX, another mode: wait for quiet, or VOX off */
+    VOX_LOCK_RUN       /* VOX_RUN_MS up: the same wait */
 };
 
 struct vox_in {
     uint8_t enable;     /* VOX on */
     uint8_t threshold;  /* 0-100, 0 off */
-    uint8_t usb_source; /* the TX audio source is USB audio */
+    uint8_t usb_source; /* the PC's sound is what TX sends */
     uint8_t usb_up;     /* the USB device is configured */
     uint8_t tx_on;      /* the radio is transmitting */
     uint8_t pending;    /* a TX request is waiting to be checked */
+    uint8_t off_cmd;    /* since the last tick CAT or the app ended a TX, or a request for one */
     uint32_t ms;        /* a running ms clock */
 };
 
@@ -85,12 +98,12 @@ void vox_start_lock(struct vox *v);
 /* After vox_init, at a start-up after a reset in TX: locked until VOX is turned off. */
 void vox_off_lock(struct vox *v);
 uint8_t vox_peak_level(const int16_t *s, unsigned n);
-uint8_t vox_level(const struct vox *v);
-/* Not 0 while locked (enum vox_lock): after a failed or ended key-up until VOX is
- * turned off, or since start-up, USB's return or another path's TX until the audio has
- * been quiet. */
+/* Not 0 while the sound is one that keys, with nothing in its way. */
+uint8_t vox_heard(const struct vox *v);
+/* Not 0 while locked (enum vox_lock). */
 uint8_t vox_locked(const struct vox *v);
-/* packets: USB audio packets since the last tick, each taken at level. */
-enum vox_act vox_tick(struct vox *v, const struct vox_in *in, unsigned packets, uint8_t level);
+/* packets: USB audio packets since the last tick; level: the newest min(packets, VOX_HEAR)
+ * of them, oldest first. */
+enum vox_act vox_tick(struct vox *v, const struct vox_in *in, uint32_t packets, const uint8_t *level);
 
 #endif /* VOX_H */

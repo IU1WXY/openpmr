@@ -189,7 +189,7 @@ uint16_t audio_out_buffer_fill()
 }
 
 #ifdef PMR171_BOARD
-// PMR-171 VOX: the interrupt counts packets and keeps the newest one's peak; the main loop does the rest
+// PMR-171 VOX: the interrupt counts packets and keeps each one's peak; the main loop does the rest
 static volatile uint32_t out_pkt_count;
 uint32_t UsbdAudio_OutPackets(void)
 {
@@ -209,12 +209,18 @@ uint32_t UsbdAudio_OutInits(void)
     return out_inits;
 }
 
-// The newest packet's peak. Kept apart from out_buffer, which in RX takes no packets and holds the last TX's
+// The packets' peaks. Kept apart from out_buffer, which in RX takes no packets and holds the last TX's
 // samples; filling it in RX would send old audio at the next key-up.
-static volatile int16_t out_pkt_peak;
-int16_t UsbdAudio_OutPeak(void)
+#define OUT_PEAKS 128u                      // ms, a power of 2: over UsbdAudio_OutPeaks' 100 by what comes in while it reads
+static volatile int16_t out_peaks[OUT_PEAKS];
+static volatile int32_t out_pkt_peak;       // the newest one, a word, only for the debug probe (run.py symbol)
+// The peaks of the n packets up to count upto (UsbdAudio_OutPackets), oldest first; n up to 100
+void UsbdAudio_OutPeaks(uint32_t upto, int16_t *peak, uint32_t n)
 {
-    return out_pkt_peak;
+    for (uint32_t i = 0; i < n; i++)
+    {
+        peak[i] = out_peaks[(upto - n + i) % OUT_PEAKS];
+    }
 }
 
 static int16_t out_peak(const uint8_t *pbuf, uint32_t size)
@@ -424,6 +430,7 @@ static int8_t AUDIO_AudioCmd_FS (uint8_t* pbuf, uint32_t size, uint8_t cmd)
             AudioState = AUDIO_STATE_PLAYING;
 #ifdef PMR171_BOARD
             out_pkt_peak = out_peak(pbuf, size);   // RX and TX, whatever the source
+            out_peaks[out_pkt_count % OUT_PEAKS] = (int16_t)out_pkt_peak;
             out_pkt_count++;
 #endif
             return USBD_OK;

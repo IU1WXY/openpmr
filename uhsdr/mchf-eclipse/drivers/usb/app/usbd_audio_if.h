@@ -144,11 +144,11 @@
 #endif
 
 #ifdef PMR171_BOARD
-// PMR-171 VOX: packet count, stream up, USB set-ups counted, the newest packet's peak, 0-32767 (usbd_audio_if.c)
+// PMR-171 VOX: packet count, stream up, USB set-ups counted, the packets' peaks, 0-32767 (usbd_audio_if.c)
 uint32_t UsbdAudio_OutPackets(void);
 uint8_t UsbdAudio_OutUp(void);
 uint32_t UsbdAudio_OutInits(void);
-int16_t UsbdAudio_OutPeak(void);
+void UsbdAudio_OutPeaks(uint32_t upto, int16_t *peak, uint32_t n);
 #endif
 
 #endif /* __USBD_AUDIO_IF_H */

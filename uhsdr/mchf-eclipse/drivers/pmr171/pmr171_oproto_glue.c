@@ -386,7 +386,7 @@ static void run(uint8_t tx)
         Pmr171Ptt_Press();                   /* a link's PTT stops any automatic send first */
         RadioManagement_Request_TxOn();      /* the TX check again, in RadioManagement_SwitchTxRx */
     } else if (tx == OPCTL_TX_OFF)
-        RadioManagement_Request_TxOff();
+        RadioManagement_Request_TxOffCmd();
 }
 
 /* The nearest of UHSDR's filter paths for the mode, as the encoder would select it. */

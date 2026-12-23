@@ -8,7 +8,7 @@
 uint32_t UsbdAudio_OutPackets(void);
 uint8_t UsbdAudio_OutUp(void);
 uint32_t UsbdAudio_OutInits(void);
-int16_t UsbdAudio_OutPeak(void);
+void UsbdAudio_OutPeaks(uint32_t upto, int16_t *peak, uint32_t n);
 
 typedef struct { uint8_t dev_state; } USBD_HandleTypeDef;
 enum { USBD_STATE_DEFAULT = 1, USBD_STATE_CONFIGURED = 3 };

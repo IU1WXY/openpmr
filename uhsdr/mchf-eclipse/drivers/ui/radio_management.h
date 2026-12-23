@@ -406,6 +406,9 @@ uint8_t RadioManagement_KeyUpBy(void);       // PMR-171: the last key-up's txsw_
 void RadioManagement_SimSetKeyUpBy(uint8_t by); // panelsim only: a scene's key-up source
 #endif
 void RadioManagement_Request_TxOff(void);
+#ifdef PMR171_BOARD
+void RadioManagement_Request_TxOffCmd(void); // CAT's or the app's TX-off: as above, and VOX is locked until it is turned off
+#endif
 
 bool RadioManagement_SwitchTxRx_Possible(void);
 #ifdef PMR171_BOARD

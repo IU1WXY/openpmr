@@ -2445,6 +2445,17 @@ void RadioManagement_Request_TxOff()
     ts.tx_stop_req = true;
 }
 
+#ifdef PMR171_BOARD
+// A TX-off by CAT or the app, also when its link goes (interrupt or main loop): the PC may play on, so VOX must not key again
+void RadioManagement_Request_TxOffCmd()
+{
+#ifdef PMR171_CAT
+    Pmr171Vox_TxOffCmd();   // before the request below clears what it looks at
+#endif
+    RadioManagement_Request_TxOff();
+}
+#endif
+
 const int32_t ptt_debounce_time = 3; // n*10ms, delay for debouncing manually started TX (using the PTT button / input line)
 
 #define PTT_BREAK_IDLE (-1)
