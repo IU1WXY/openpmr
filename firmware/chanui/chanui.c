@@ -788,7 +788,7 @@ uint16_t chanui_gone(struct chanui *u)
 const char *const *chanui_bar(const struct chanui *u, unsigned *n)
 {
     static const char *const scan[] = { "◀", "down", "▶", "up", "any other", "stop" };
-    static const char *const chan[] = { "knob", "ch", "◀▶", "save; hold scan", "MENU", "menu", "A/B", "VFO" };
+    static const char *const chan[] = { "knob", "ch", "◀▶", "save; hold scan", "A/B", "VFO" };   /* MENU is on the channel's own line; four don't fit */
     static const char *const pick[] = { "knob", "ch", "MENU", "save here", "◀", "back", "A/B", "VFO" };
     static const char *const name[] = { "knob", "letter", "◀▶", "move", "MENU", "save", "A/B", "VFO" };
     static const char *const menu[] = { "knob", "row", "MENU", "change", "◀", "back", "A/B", "VFO" };

@@ -760,13 +760,13 @@ static void t_stepmark(void)   /* chan-step-mark: the programmer row marks a sto
     chanui_power_steps(false);
 }
 
-/* menus: the key line in a state: a word it must hold, and its bytes inside mainview's fit (mv_keys_gap: 7 px each, 4 px gaps, 320 px) */
+/* menus: the key line in a state: a word it must hold, and its bytes inside mainview's fit (mv_keys_gap: 8 px each on the radio's font, 4 px gaps, 320 px) */
 static void t_bar(const struct chanui *u, const char *has)
 {
     unsigned n = 0, w = 4, hit = 0;
     const char *const *b = chanui_bar(u, &n);
     CHECK(b != NULL && n >= 2 && n <= 4);
-    for (unsigned i = 0; b != NULL && i < 2 * n; i++) { w += 7u * (unsigned)strlen(b[i]) + 4u; hit |= strcmp(b[i], has) == 0; }
+    for (unsigned i = 0; b != NULL && i < 2 * n; i++) { w += 8u * (unsigned)strlen(b[i]) + 4u; hit |= strcmp(b[i], has) == 0; }
     CHECK(hit && w - 4u <= 320u);
 }
 

@@ -392,6 +392,7 @@ static void draw_entry(void)
         UiLcdHy28_DrawFullRect(ke, m->freq.y, fh, right - ke, bg);
 }
 
+static int list_top;   /* the first row shown, of a list or a panel */
 static int list_drawn = -1;   /* the row drawn as selected; -1 while no list or panel is drawn */
 
 /* the cell top that puts a font's baseline at base rows into a band y0, h tall, the cell inside it */
@@ -472,6 +473,7 @@ static void pop_frame(const mv_colours_t* c, int n, int rh, const char* title, c
     Pmr171Font_PrintRight(x + w - 6, band_top(y, 16, 12, P171_FONT_14), right, col(c->bg), col(c->amb), P171_FONT_14);
 }
 
+#define PANEL_VIS ((224 - 56 - 22) / PANEL_RH)   /* the rows between the frequency and the key bar, as LIST_VIS */
 #define PANEL_RH 16   /* keys-ind-2: a panel row is the font's 16 px cell, as LIST_RH; 14 let six rows overlap */
 
 /* steps-30-fix-4 (#214 review point 6): the PA panel's step row and Tune power, here and in Settings, offer
@@ -520,28 +522,44 @@ static void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
 
 /* A panel, as the mockup's drawPop. Opened: the whole panel; then only the row whose
  * value changed (only >= 0) and the two rows a row move changes, each drawn over. */
+/* menus: a row drawn again in place, cleared first as draw_list does: its text changes weight and its value width */
+static void panel_row_again(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
+{
+    UiLcdHy28_DrawFullRect(26, y + 18 + i * PANEL_RH, PANEL_RH, 268, col(i == st.row ? c->ambd : c->panel));
+    panel_row(c, p, i, y);
+}
+
 static void draw_panel(int only)
 {
     const mv_layout_t* m = Pmr171MainView_Layout();
     const uk_panel_t* p = uk_panel(st.panel);
     if (m == NULL || p == NULL)
         return;
-    const int y = pop_y(p->nrows, PANEL_RH);
-    if (list_drawn >= 0 && list_drawn < p->nrows)
+    /* menus: at most PANEL_VIS rows, scrolled as the lists are, so ten rows (Power, DSP) never cover the frequency */
+    const int n = p->nrows, v = n < PANEL_VIS ? n : PANEL_VIS, y = pop_y(v, PANEL_RH);
+    const bool drawn = list_drawn >= 0 && list_drawn < n;
+    const int top0 = drawn ? list_top : 0;
+    const int top = st.row < top0 ? st.row : st.row >= top0 + v ? st.row - v + 1 : top0;
+    const int yb = y - top * PANEL_RH;   /* row i at yb + 18 + i * PANEL_RH */
+    list_top = top;
+    if (drawn && top == top0)
     {
-        if (only >= 0 && only < p->nrows)
-            panel_row(m->col, p, only, y);
+        if (only >= top && only < top + v)
+            panel_row_again(m->col, p, only, yb);
         if (list_drawn != st.row)
         {
-            panel_row(m->col, p, list_drawn, y);
-            panel_row(m->col, p, st.row, y);
+            panel_row_again(m->col, p, list_drawn, yb);
+            panel_row_again(m->col, p, st.row, yb);
         }
         list_drawn = st.row;
         return;
     }
-    pop_frame(m->col, p->nrows, PANEL_RH, p->title, "hold: back");
-    for (int i = 0; i < p->nrows; i++)
-        panel_row(m->col, p, i, y);
+    if (drawn)
+        UiLcdHy28_DrawFullRect(26, y + 18, v * PANEL_RH + 3, 268, col(m->col->panel));   /* scrolled: every row, over a cleared area */
+    else
+        pop_frame(m->col, v, PANEL_RH, p->title, "hold: back");
+    for (int i = top; i < top + v; i++)
+        panel_row(m->col, p, i, yb);
     list_drawn = st.row;
 }
 
@@ -690,7 +708,6 @@ static bool panel_set(unsigned i)
  * is the font's 16 px cell, so no fill or print reaches into the next row. */
 #define LIST_RH  16   /* the font's 16 px cell: each row's fill and print stay inside it */
 #define LIST_VIS ((224 - 56 - 22) / LIST_RH)
-static int list_top;   /* the first row shown */
 
 static void draw_list(void)
 {
@@ -877,7 +894,14 @@ static void uncover_flush(void)
 }
 
 void Pmr171UiKeys_Uncover(void) { uncover(); }
-void Pmr171UiKeys_Redraw(void) { if (ready && st.panel != UK_P_NONE && !Pmr171UiApps_Up()) { list_drawn = -1; draw_panel(-1); } }   /* screens-fix: after a note over it */
+void Pmr171UiKeys_Redraw(void)   /* screens-fix: after a note over it; menus: the lists (Band, Modes, the key directory) too */
+{
+    if (!ready || st.panel == UK_P_NONE || Pmr171UiApps_Up())
+        return;
+    list_drawn = -1;
+    if (uk_panel(st.panel) != NULL) draw_panel(-1);
+    else draw_list();
+}
 void Pmr171UiKeys_UncoverClear(uint16_t x, uint16_t w) { uncover_from(1, x, w); }
 int Pmr171UiKeys_Uncovering(void) { return uc.part != UK_UC_NONE; }   /* int: ui_spectrum.c declares it so */
 
@@ -1080,7 +1104,8 @@ void Pmr171UiKeys_Poll(void)
         if (k == UK_LR && !l && Pmr171Oproto_Asking() && Pmr171Oproto_PanelKey(a > 0))
             continue;   /* a link's or the mic's prompt is up: the radio's short RIGHT or LEFT answers it before any screen takes the key */
 #endif
-        if (Pmr171UiModes_Up() && !Pmr171UiApps_Up() && !uk_covered(&st) && !Pmr171UiModes_Key(k, l, a))
+        const bool over_mode = Pmr171UiModes_Up() && !Pmr171UiApps_Up() && !uk_covered(&st);   /* read first: the screen closes as it passes a key on */
+        if (over_mode && !Pmr171UiModes_Key(k, l, a))
             continue;   /* the text or FT8 screen's own key (pmr171_uimodes_glue.c); else its main-screen job */
         if (Pmr171UiApps_Up())
         {
@@ -1092,7 +1117,7 @@ void Pmr171UiKeys_Poll(void)
             continue;   /* a link's accept, refusal or take-back: the link code checks the press */
 #endif
         last_act = 0xffu;
-        apply(Pmr171UiModes_Up() && !Pmr171UiApps_Up() && !uk_covered(&st) ? uk_over_mode(k, l) : k, kind, a);   /* menus: a mode's screen: MENU held is the Apps grid */
+        apply(over_mode ? uk_over_mode(k, l) : k, kind, a);   /* menus: a mode's screen: MENU held is the Apps grid */
         if (k == UK_ENC && !from_link)   /* enc-step part 2: what the press did and the step it left */
         {
             pmr171_knobdiag.stepped += last_act == (uint8_t)UK_A_NEXT_STEP;
