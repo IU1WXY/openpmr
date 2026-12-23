@@ -180,17 +180,22 @@ static int c_store_ext(uint16_t idx, const uint8_t ext[CHAN_EXT_SIZE])
     return chanstore_put_ext(&cs, idx, ext, may_erase()) == CHS_OK ? 0 : refused();
 }
 
-static void flush(bool erase_ok)
+/* false: a waiting save failed and is lost */
+static bool flush(bool erase_ok)
 {
+    bool ok = true;
     while (n_waiting) {
         const int e = chanstore_put(&cs, waiting[0].idx, (const uint8_t *)&waiting[0].rec, erase_ok);
         if (e == CHS_BUSY)
-            return;
-        if (e != CHS_OK)
+            return ok;
+        if (e != CHS_OK) {
             (void)refused();             /* answered as queued, then refused: the note says so */
+            ok = false;
+        }
         memmove(&waiting[0], &waiting[1], (size_t)(n_waiting - 1) * sizeof waiting[0]);
         n_waiting--;
     }
+    return ok;
 }
 
 /* pf2-fix, for SWD: the sector (12 or 13) whose erase failed CHANSTORE_ERASE_TRIES (3) times in a
@@ -205,17 +210,18 @@ void Pmr171Chan_Poll(void)
         Pmr171Fault_BootDone();
     }
     if (cs_open && n_waiting && may_erase())
-        flush(true);
+        (void)flush(true);
     if (cs_open)
         pmr171_chan_erase_stuck = chanstore_erase_stuck(&cs);
 }
 
-void Pmr171Chan_PowerOff(void)
+int Pmr171Chan_PowerOff(void)
 {
     if (!cs_open)
-        return;
-    flush(true);
+        return 1;                                /* nothing waits: every save was refused */
+    const bool ok = flush(true) && n_waiting == 0;
     (void)chanstore_service(&cs, true);
+    return ok ? 1 : 0;
 }
 
 int Pmr171Chan_FirstStart(void)
