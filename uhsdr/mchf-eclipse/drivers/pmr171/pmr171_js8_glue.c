@@ -23,6 +23,7 @@
 #include "pmr171_oproto_glue.h"
 #include "pmr171_gps_glue.h"
 #include "pmr171_js8_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_crypt_clear.h"
 #ifndef PMR171_RX_ONLY
 #include "js8_run.h"
@@ -373,6 +374,7 @@ int Pmr171Js8_TxMsg(struct oproto_msg *m)
 }
 
 bool Pmr171Js8_Keyed(void) { return js8_run_keyed(&RUN); }
+_Bool Pmr171Js8_Sending(void) { return RUN.run != JS8R_IDLE; }
 uint8_t Pmr171Js8_TxAudio(void) { return tx_audio == 2u && tx_done ? 1u : tx_audio; }
 uint32_t Pmr171Js8_TxFill(float *out, uint32_t n)
 {

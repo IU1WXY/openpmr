@@ -17,6 +17,7 @@
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_swrsweep_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_tuner_glue.h"
 #include "pmr171_chanui_glue.h"   // review-251b R2: a frequency set names no channel
 #include "pmr171_meters_glue.h"
@@ -117,7 +118,7 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
     sws_in_t in = {
         .dt_ms = ms - last_ms,
         .stop_key = stop_req,
-        .ptt = ts.ptt_req || CatDriver_CatPttActive() || Board_PttDahLinePressed(),
+        .ptt = ts.ptt_req || Pmr171PttStop_Taken() || CatDriver_CatPttActive() || Board_PttDahLinePressed(),
         .tx_other = ts.txrx_mode == TRX_MODE_TX && !ts.tune,   /* VOX, a beacon, CAT, a dit: ends the sweep */
         .keyed = keyed,
         .hold = Pmr171ChanUi_KeyUpWait() != 0,   /* review-260f 5: a channel apply waits: the key-up would be refused */

@@ -45,6 +45,7 @@
 #include "keyer_up.h"
 #include "keyer_down.h"
 #include "pmr171_keyer_glue.h"
+#include "pmr171_pttstop_glue.h"
 
 static uint8_t refused, refused_txp, refused_txpr;   /* the last refusal: PMR171_KEYER_R_*, the policy's and the protection's reason */
 
@@ -238,6 +239,11 @@ static void stop(enum keyer_why why, uint8_t r)
 
 void Pmr171Keyer_Stop(void) { if (inited) stop(KEYER_WHY_KEY, 0); }
 void Pmr171Keyer_PttPress(void) { ptt_press = 1; }
+_Bool Pmr171Keyer_Sending(void)
+{
+    const int s = inited ? (int)keyer_state(&K) : (int)KEYER_IDLE;
+    return s == (int)KEYER_PLAYING || s == (int)KEYER_GAP || ph != G_IDLE;
+}
 
 /* keyed, asked for, or a send's key-up or unkey running: no recording */
 static int rec_keyed(void) { return ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || ph != G_IDLE; }

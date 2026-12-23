@@ -8,6 +8,7 @@
 #include "pmr171_aprs_glue.h"
 #include "pmr171_gps_glue.h"
 #include "pmr171_oproto_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_fwupdate_glue.h"
 #include "pmr171_nb.h"
 #include "pmr171_lmsnr.h"
@@ -1647,7 +1648,7 @@ void Pmr171Oproto_Poll(int connected)
         (void)oproto_pager_pump(&ports[i].chan_pg, &ports[i].link, OP_RESERVE);
 
     Pmr171Koch_Poll();                      /* the Koch sender's next group (no TX) */
-    const bool line = Board_PttDahLinePressed() != 0;
+    const bool line = Board_PttDahLinePressed() != 0 || Pmr171PttStop_Taken();   /* one that stopped a send too */
     if (line && !ptt_line)
         (void)key_in(OPCTL_KEY_PTT, now, false, now);   /* the radio's PTT ends a link's key-up */
     ptt_line = line;

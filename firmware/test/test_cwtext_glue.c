@@ -34,7 +34,13 @@ bool Board_PttDahLinePressed(void) { return op_line; }
 bool Board_DitLinePressed(void) { return false; }
 void RadioManagement_Request_TxOn(void) { ts.ptt_req = true; tx_on++; }
 void RadioManagement_Request_TxOff(void) { ts.ptt_req = false; ts.tx_stop_req = true; tx_off++; }
-void CwGen_AbortSending(void) { aborts++; }
+static bool macro_on;   /* a keyer button's text in UHSDR's own CW sender */
+void CwGen_AbortSending(void) { aborts++; macro_on = false; }
+bool CwGen_SenderBusy(void) { return macro_on; }
+#ifndef STUB_DIGI_MODE
+bool is_demod_rtty(void) { return false; }
+bool is_demod_psk(void) { return false; }
+#endif
 int Pmr171Oproto_InControl(int port) { (void)port; return ctl; }
 /* the EXTI's PTT press, held for the moment interrupts are next on (its earliest landing in a section) */
 uint32_t stub_primask;
@@ -527,12 +533,38 @@ int main(void)
     for (int i = 0; i < 100; i++) { now_ms += 10; CHECK(Pmr171CwText_Tick() == -1); }
     (void)Pmr171CwText_Poll(now_ms, &a);
     CHECK(tx_on == 2);
+    /* ptt-stops-send: the mic's PTT as a stop, waiting for TX and mid-element; the text's own TX request goes too */
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
+    CHECK(!Pmr171CwText_Sending() && Pmr171CwText_Send(0, 1, OPROTO_TS_NOW, t, 9) == 0 && Pmr171CwText_Sending());
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    CHECK(ts.ptt_req && tx_on == 3);
+    const int of = (int)tx_off;
+    Pmr171CwText_PttStop();
+    CHECK(!ts.ptt_req && (int)tx_off == of + 1 && !Pmr171CwText_Sending());
+    ts.tx_stop_req = false;
+    CHECK(Pmr171CwText_Send(0, 1, OPROTO_TS_NOW, t, 9) == 0);
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    ts.ptt_req = false; ts.txrx_mode = TRX_MODE_TX;
+    for (down = 0; !down;) { now_ms += 1; down = Pmr171CwText_Tick() == 1; }
+    Pmr171CwText_PttStop();
+    now_ms += 1;
+    CHECK(Pmr171CwText_Tick() == -1 && !Pmr171CwText_Sending());   /* key up at the next block; the break timer ends TX */
+    for (int i = 0; i < 100; i++) { now_ms += 10; (void)Pmr171CwText_Poll(now_ms, &a); }
+    CHECK(tx_on == 4);
+    ts.ptt_req = false; ts.tx_stop_req = false;
+    /* a keyer button's text, sent by UHSDR's own code */
+    macro_on = true;
+    CHECK(Pmr171CwText_Sending());
+    { const uint32_t o2 = tx_off; Pmr171CwText_PttStop(); CHECK(!macro_on && tx_off == o2 + 1 && !Pmr171CwText_Sending()); }
+    ts.tx_stop_req = false;
     /* a press with nothing sending changes nothing but the count */
+    { const uint32_t p0 = Pmr171Ptt_Presses(); CHECK(p0 == 5); }
+    kyr_presses += 3;                        /* the stop calls the voice keyer itself (pmr171_pttstop_glue.c) */
     ts.ptt_req = false;
     Pmr171Ptt_Press();
-    CHECK(!ts.ptt_req && aborts == ab + 1);
-    CHECK(Pmr171Ptt_Presses() == 3);
-    CHECK(kyr_presses == 3);                 /* each press reaches the voice keyer too */
+    CHECK(!ts.ptt_req && aborts == ab + 4);
+    CHECK(Pmr171Ptt_Presses() == 6);
+    CHECK(kyr_presses == 6);                 /* each press reaches the voice keyer too */
     /* the beacon: what refuses it */
     ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
     CHECK(strcmp(Pmr171CwBeacon_Start(), "MODE OFF") == 0);

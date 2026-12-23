@@ -28,6 +28,7 @@
 #include "pmr171_vox_glue.h"
 #endif
 #include "pmr171_js8_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_crypt_clear.h"
 #include "pmr171_dec_glue.h"
 #include "pmr171_olivia_glue.h"
@@ -304,11 +305,12 @@ static bool other_holds(void)
     return CatDriver_CatPttActive() || Pmr171Oproto_PttActive() || Pmr171Vox_Holding() || ts.tune || Pmr171Keyer_Holding();
 }
 
-/* TX or a key-up not ours: a panel key (any key stops a send), or another source */
+/* TX or a key-up not ours: a panel key or the PTT (either stops a send), or another source */
 static bool other_tx(void)
 {
-    return Pmr171Keys_Physical() != 0u || other_holds();
+    return Pmr171Keys_Physical() != 0u || Pmr171PttStop_Taken() || other_holds();
 }
+_Bool Pmr171Ft8_Sending(void) { return RUN.run != FXR_IDLE; }
 
 /* a send keyed, from its key-up until its unkey: the PTT handler holds TX on, as for VOX */
 bool Pmr171Ft8_Holding(void)

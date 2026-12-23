@@ -23,6 +23,7 @@ uint8_t pmr171_cw_beacon_dot = PMR171_CW_BEACON_DOT_DEFAULT;
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_ft8_glue.h"
 #include "pmr171_olivia_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_keyer_glue.h"
 
 #define CT_TARGET   1u      /* TEXT_SEND's CW keyer */
@@ -561,5 +562,31 @@ void Pmr171Ptt_Press(void)
 uint32_t Pmr171Ptt_Presses(void) { return ptt_presses; }
 
 #ifndef PMR171_RX_ONLY
+/* a keyer button's text (UHSDR's macros) or a USB keyboard's, still in UHSDR's own queue */
+static bool macro_busy(void)
+{
+    return (ts.dmod_mode == DEMOD_CW || is_demod_rtty() || is_demod_psk()) && (DigiModes_TxBufferHasData() || CwGen_SenderBusy());
+}
+_Bool Pmr171CwText_Sending(void)
+{
+    return bc_on || ct_state != CT_IDLE || (cwt_sending(&snd) && !ct_held) || (dt_on && (dt_state != CT_IDLE || !dt_held))
+        || macro_busy();
+}
+/* the operator's PTT as a stop: TX goes too, since the press takes nothing over. Typed CW that has keyed an
+ * element ends by cw_gen.c's break timer, as at its own end. */
+void Pmr171CwText_PttStop(void)
+{
+    ptt_presses++;
+    const bool macro = macro_busy() && !dt_on && ct_state == CT_IDLE;
+    bc_on = 0;
+    if (ct_inited && (ct_state != CT_IDLE || cwt_sending(&snd)))
+        ct_cancel(true);
+    if (dt_on)
+        dt_cancel(true);
+    if (macro) {
+        CwGen_AbortSending();
+        RadioManagement_Request_TxOff();
+    }
+}
 int Pmr171CwText_Busy(void) { return cwt_sending(&snd) || ct_state != CT_IDLE || dt_on || dt_state != CT_IDLE; }
 #endif
