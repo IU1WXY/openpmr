@@ -8,6 +8,7 @@
 #include "codec.h"   /* Codec_VolumeLineOut: HVOL (dead-settings) */
 #include "pmr171_chanui_glue.h"
 #include "pmr171_cat_glue.h"
+#include "pmr171_modekey_glue.h"   /* sb-digi: Pmr171ModeKey_DigiStart */
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_fm_glue.h"
 #include "pmr171_compass_glue.h"
@@ -22,6 +23,7 @@
 #include "ui_driver.h"
 #include "ui_configuration.h"
 #include "ui_spectrum.h"
+#include "scope.h"                /* scope_set_floor: the spectrum/waterfall reference (CAT 0x23) */
 #include "audio_nr.h"
 #include "audio_agc.h"
 #include "pmr171_pll_glue.h"
@@ -49,6 +51,14 @@ typedef bool uhsdr_bool;
 
 /* UHSDR's FT-817 driver, built beside this glue under its own prefix (pmr171_ft817.c). */
 int        Ft817Cat_InterfaceBufferAddData(uint8_t c);
+int        Ft817Cat_AddDataOn(uint8_t c, uint8_t port);   /* pmr171_ft817.c: the byte and its link */
+uint32_t   Ft817Cat_Room(void);                          /* pmr171_ft817.c: free bytes in its buffer */
+void       Ft817Cat_DropPort(uint8_t port);              /* pmr171_ft817.c: a link's bytes not yet taken */
+uint8_t    Ft817Cat_KeyPort(void);                       /* the link of the command that keyed */
+void       Ft817Cat_NoteFall(void);                      /* cat-unkey: USB DTR fell (the USB interrupt) */
+bool       Ft817Cat_TakeFall(uint32_t *fall);            /* the live fall's count; retired once passed */
+uint32_t   Ft817Cat_KeyAt(void);                         /* that count up to the command that keyed */
+bool       Ft817Cat_KeyRts(void);                        /* the key-up was the virtual RTS PTT's */
 void       Ft817Cat_HandleProtocol(void);
 uhsdr_bool Ft817Cat_CloneOutStart(void);
 uhsdr_bool Ft817Cat_CloneInStart(void);
@@ -74,6 +84,21 @@ static volatile uint32_t rx_head, rx_tail;
 
 static struct cat_ctx ctx;
 static bool inited, was_connected, cat_ptt_active;
+static enum cat_iface cat_ptt_iface;   /* the link CAT's key-up came on (cat-ptt-unplug) */
+static enum cat_iface ft817_ptt_iface; /* the link the FT-817 driver's key-up came on */
+
+/* cat-unkey: the host program let go of the port: DTR falling (it closed the port, or died, with
+ * HUPCL on). The USB interrupt notes how many bytes each CAT path had been given at the fall; a
+ * USB key-up made by bytes given before it ends, one made by later bytes stays, so a program that
+ * runs with DTR low keys as before. Not in CW, where DTR is the CW key (cw_gen.c:699). */
+static volatile uint32_t rx_in;                        /* bytes put in rx_buf (USB interrupt) */
+static uint32_t rx_out;                                /* bytes the main loop took from rx_buf */
+static volatile uint32_t cat_fall_at;                  /* rx_in at the last DTR fall */
+/* cat-unkey-2 (Aram's note 4 on #216): a fall is live until the main loop has taken every byte
+ * before it and checked the key-up; no sentinel count, so the counts may wrap */
+static volatile bool cat_fell;
+static volatile bool usb_dtr;                          /* the last line-state request's DTR */
+static uint32_t cat_ptt_at;                            /* rx_out when our USB key-up was asked */
 
 /* A PMR-171 frame is open: set by the USB interrupt on an A5 A5 packet, cleared by
  * the main loop once the ring is drained and the parser holds no partial frame
@@ -89,7 +114,7 @@ struct pmr171_ft817_link pmr171_ft817_link;
 static int ft817_put(enum cat_iface port, uint8_t c)
 {
     ft817_port = (uint8_t)port;
-    return Ft817Cat_InterfaceBufferAddData(c);
+    return Ft817Cat_AddDataOn(c, (uint8_t)port);
 }
 static uint32_t pmr_last_ms;           /* main loop: when the open frame last grew */
 #define PMR171_FRAME_IDLE_MS 500u      /* a partial frame idle this long is dropped */
@@ -107,22 +132,80 @@ static int pmr_ring_put(uint8_t c)
         return 0;
     rx_buf[rx_head] = c;
     rx_head = next;
+    rx_in++;
     return 1;
 }
 
 /* USB interrupt: one CDC OUT packet, sorted by its first two bytes as the stock
  * does.  The stock's "--" packets (a text path not traced yet) go to the FT-817
  * driver with every other packet. */
+static void cat_take(const uint8_t *buf, uint32_t len);
+#ifdef PMR171_BOARD
+void Ft817Cat_DropPtt(void);
+/* review-264d M2, USB interrupt: a packet the open protocol's full ring dropped whole (counted
+ * there, opq.drops). An FT-817 PTT off in it is acted on as the driver would (FT817_PTT_OFF:
+ * CatDriver_CatEnableTX(false), glue_set_ptt(false)), flags only; TX off is the safe side. */
+static void usb_dropped(const uint8_t *buf, uint32_t len)
+{
+    if (len % 5u != 0 || (len >= 2 && ((buf[0] == 0xC3 && buf[1] == 0x5A) || (buf[0] == 0xA5 && buf[1] == 0xA5))))
+        return;
+    for (uint32_t i = 4; i < len; i += 5)
+        if (buf[i] == 0x88) {
+            cat_ptt_active = false;
+            Ft817Cat_DropPtt();
+            RadioManagement_Request_TxOff();
+            return;
+        }
+}
+#endif
 void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
 {
     if (len == 0)
         return;
 #ifdef PMR171_BOARD
     /* the open protocol first (C3 5A, or one of its frames open); never during
-     * FT-817 clone mode, whose raw image bytes may start a packet with C3 5A */
-    if (!pmr_open && !Ft817Cat_Cloning() && Pmr171Oproto_UsbReceive(buf, len))
-        return;
+     * FT-817 clone mode, whose raw image bytes may start a packet with C3 5A.
+     * bye-simple: while its ring holds packets (a BYE's drain hands them over in
+     * the main loop), every packet queues behind them, so none overtakes. */
+    if (Pmr171Oproto_UsbQueued() || (!pmr_open && !Ft817Cat_Cloning())) {
+        const int r = Pmr171Oproto_UsbReceive(buf, len);
+        if (r < 0)                          /* review-264d M2: the ring full: never silent */
+            usb_dropped(buf, len);
+        if (r != 0)
+            return;
+    }
 #endif
+    cat_take(buf, len);
+}
+
+#ifdef PMR171_BOARD
+/* bye-simple, main loop: the open protocol may take a packet behind a BYE, as a fresh one */
+int Pmr171Cat_UsbLinkMay(void) { return !pmr_open && !Ft817Cat_Cloning(); }
+/* main loop: a packet behind a BYE the open protocol didn't take: the gate's CAT side, as the interrupt */
+int Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len)
+{
+    if (len == 0)
+        return 1;
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    /* review-264 R3a: the FT-817 buffer takes the whole packet or none of it (0); the stock
+     * ring the same (review-264b N4) */
+    const int room = pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)
+                   ? PMR171_RX_SIZE - 1u - (rx_head - rx_tail + PMR171_RX_SIZE) % PMR171_RX_SIZE >= len
+                   : Ft817Cat_Room() >= len;
+    if (room)
+        cat_take(buf, len);
+    __set_PRIMASK(primask);
+    return room;
+}
+/* main loop: USB bytes behind a BYE were lost: the FT-817 driver drops the USB command they cut,
+ * whole commands kept (review-264 R3b, review-264b N1) */
+void Pmr171Cat_UsbLost(void) { Ft817Cat_DropPort((uint8_t)CAT_IF_USB); }
+#endif
+
+/* USB interrupt (or the hand-off, masked): a packet that isn't the open protocol's */
+static void cat_take(const uint8_t *buf, uint32_t len)
+{
     if (pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)) {
         pmr_open = true;
         for (uint32_t i = 0; i < len; i++)
@@ -225,10 +308,13 @@ int Pmr171Cat_ModeApply(const struct cat_rsel *want, int digi_named)
     if (!cat_rsel_set(&now, &w, en, ts.iq_freq_mode != FREQ_IQ_CONV_MODE_OFF)) // tx-vu-2: FM needs the I/Q shift
         return 0;
     const uint8_t d = Pmr171Cat_ModeDemod(now.mode);
-    if (d == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI)
+    const int into_digi = d == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI;
+    if (into_digi)
         ts.digital_mode = DigitalMode_None;
     ts.cw_lsb = false;   /* sideband-free round 5: CW's one side, whatever the wire said */
     ts.digi_lsb = now.digi_lsb;
+    if (into_digi && !digi_named)
+        Pmr171ModeKey_DigiStart();   /* sb-digi: plain DIGI's own pick, USB until one, never a side another mode left */
     RadioManagement_SetDemodMode(d);
     return 1;
 }
@@ -244,6 +330,7 @@ static void glue_set_freq(uint32_t a_hz, uint32_t b_hz)
     if (act) {
         const uint32_t f = act - freq_delta();
         if (f != df.tune_new) {
+            Pmr171ChanUi_FreqMoved(df.tune_new, f);   /* chan-txoff (review-251 F3): no channel's frequency */
             if (ts.flags1 & FLAGS1_CAT_IN_SANDBOX) {
                 sandbox_note();
                 df.tune_new = f;          /* applied by the main loop; the sandbox keeps the band memory out */
@@ -282,6 +369,8 @@ static void glue_set_ptt(bool tx)
         if (RadioManagement_IsTxDisabled() == false) {
             RadioManagement_Request_TxOnCat();   /* the stock's PTT source 2 (keyup-exp-2) */
             cat_ptt_active = true;
+            cat_ptt_iface = ctx.active;
+            cat_ptt_at = rx_out;              /* cat-unkey: the bytes taken up to this request */
         }
     } else {
         cat_ptt_active = false;
@@ -352,7 +441,8 @@ static void glue_rx_ctl(rxp_ctl_t c, int32_t f)
     case RXP_PEAK: ts.dsp.peak_frequency = f; AudioDriver_SetProcessingChain(ts.dmod_mode, false); break;
     case RXP_BAS:  ts.dsp.bass_gain = (int)f; AudioDriver_SetProcessingChain(ts.dmod_mode, false); break;
     case RXP_TRB:  ts.dsp.treble_gain = (int)f; AudioDriver_SetProcessingChain(ts.dmod_mode, false); break;
-    case RXP_SVOL:
+    case RXP_SVOL:   /* fix-78: the user's volume limit too (Sound), as UHSDR's encoder */
+        f = rxp_svol_limit(f, ts.rx_gain[RX_AUDIO_SPKR].max);
         ts.rx_gain[RX_AUDIO_SPKR].value = (uint8_t)(f > AUDIO_GAIN_MAX ? AUDIO_GAIN_MAX : f);
         break;
     case RXP_HVOL: pmr171_hvol = (uint8_t)f; Codec_VolumeLineOut(ts.txrx_mode); break;  /* dead-settings: register 3 now */
@@ -436,7 +526,7 @@ static uint32_t cal_band(void)
 static int32_t glue_cal_get(uint8_t id)
 {
     if (id == 1)
-        return ts.pwr_adj[ts.power_level == PA_LEVEL_FULL ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()];
+        return ts.pwr_adj[RadioManagement_PowerIsHigh() ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()];
     return id < 11 ? pmr171_cal_ram[id][cal_band()] : 0;
 }
 
@@ -447,7 +537,7 @@ static void glue_cal_set(uint8_t id, int32_t v)
     if (id == 1) {
         const int32_t hi = RadioManagement_IsPowerFactorReduce(df.tune_old)
                          ? (int32_t)TX_POWER_FACTOR_MAX : (int32_t)(TX_POWER_FACTOR_MAX / 4);
-        ts.pwr_adj[ts.power_level == PA_LEVEL_FULL ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()] =
+        ts.pwr_adj[RadioManagement_PowerIsHigh() ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()] =
             (uint8_t)(v < TX_POWER_FACTOR_MIN ? TX_POWER_FACTOR_MIN : v > hi ? hi : v);
         RadioManagement_SetPowerLevel(ts.band, ts.power_level);   /* as the menu */
         return;
@@ -535,6 +625,14 @@ static void glue_vfo_copy(void)
         UiAction_CopyVfoABQuiet();
 }
 
+/* recall-keyed-17 (review-260k R2): 0x1B gets no reply when the swap or A=B would be refused; a select of the VFO in
+ * use does nothing, so is never refused */
+static int glue_vfo_ab_busy(uint8_t d0)
+{
+    if (d0 != 2 && (d0 == 1) == is_vfo_b()) return 0;
+    return Pmr171ChanUi_AbBusy();
+}
+
 /* cat-fill-2: 0x0C d0 0, after the echo: the next main-loop pass saves the store and powers off as the
  * power key's 3 s hold does (UiDriver_PowerDownCleanup(true), Board_HandlePowerDown); RX only, as the key */
 static void glue_power_off(void)
@@ -563,6 +661,11 @@ static void glue_set_clock(const uint8_t t[6])
     HAL_RTC_SetDate(&hrtc, &d, RTC_FORMAT_BIN);
     Pmr171Crypt_RtcSet();
 }
+
+/* 0x23 REF: the spectrum/waterfall reference level (1..20), kept for the 0x2E echo. Maps to the
+ * AGC floor row (scope_set_floor), rows = value 1:1. Not checked on a radio: the scale and the
+ * direction the picture moves when REF changes — rescale or swap the sign here if it moves wrong. */
+static uint8_t pmr171_ref_level = 5;   /* 5 ~ SCOPE_FLOOR_ROWS default */
 
 static void glue_set_level(uint8_t cmd, int32_t v)
 {
@@ -608,6 +711,12 @@ static void glue_set_level(uint8_t cmd, int32_t v)
     case CAT_HPOWER:        /* 0x2C: d0 equal to the range steps it, wrapping */
         pmr171_pwr_range = cat_power_range_step(pmr171_pwr_range, (uint8_t)v, PMR171_PWR_RANGES);
         break;
+    case CAT_REF_LEVEL:     /* 0x23: the spectrum/waterfall reference. 1..20 -> the AGC floor row
+                             * (scope_set_floor); higher raises the trace/colours. Echoed in 0x2E
+                             * (CAT_P_REF). Stays set until changed; the AGC still tracks around it. */
+        pmr171_ref_level = cat_ref_level(v);
+        scope_set_floor((float)pmr171_ref_level);
+        break;
     default: {
         struct cat_ctl_set m[3];
         const uint8_t n = cat_ctl_map(cmd, v, m);
@@ -625,7 +734,9 @@ static int glue_chan_read(uint16_t idx, uint8_t out24[24])
 
 static int glue_chan_write(uint16_t idx, const uint8_t rec[32])
 {
-    return chan_write_wire(idx, rec);
+    const int e = chan_write_wire(idx, rec);
+    if (!e) Pmr171ChanUi_ChanTouched(idx);   /* review-260f 3: the channel applied, from its new record */
+    return e;
 }
 
 static uint8_t glue_fill_status(uint8_t out[27])
@@ -645,7 +756,10 @@ static uint8_t glue_fill_status(uint8_t out[27])
     s.rit    = (int8_t)(ts.rit_value < MIN_RIT_VALUE ? MIN_RIT_VALUE
                       : ts.rit_value > MAX_RIT_VALUE ? MAX_RIT_VALUE : ts.rit_value);
     s.vfo_b  = on_b;                  /* d11: the VFO, 0 A, 1 B, as the stock */
-    s.high_power = ts.power_level == PA_LEVEL_FULL;
+    s.high_power = RadioManagement_PowerIsHigh();   /* steps-30-fix-4: H at the board's top step */
+    /* d21 bit6, ours: the tuner setting, on every band (a short TUNE press toggles it on V/UHF
+     * too, where tun_band finds no band and nothing is recalled); 0 in an image with no tuner. */
+    s.tuner_on = Pmr171Tuner_Present() && pmr171_tuner_on != 0;
     /* bt, gps, lora, ecompass: no such hardware support in UHSDR, reported off.
      * cat-fill: XIT, filter, span, volts, the RTC's time and the meters as the stock's builder reads them */
     RTC_TimeTypeDef t;
@@ -654,7 +768,7 @@ static uint8_t glue_fill_status(uint8_t out[27])
                            .xit = (int16_t)(Pmr171UiKeys_XitHz() / UK_RX_STEP_HZ),
                            .filter_path = ts.filter_path, .span_code = sd.magnify, .volt_10mv = pwmt.voltage,
                            .h = t.Hours, .m = t.Minutes, .s = t.Seconds,
-                           .top = s.tx ? cat_po_bar(pmr171_pwr_range, swrm.fwd_pwr) : pmr171_meter_top, .btm = pmr171_meter_btm, .meter_kind = ts.tx_meter_mode };
+                           .top = s.tx ? cat_po_bar_w(pmr171_pwr_range, swrm.fwd_pwr) : pmr171_meter_top, .btm = pmr171_meter_btm, .meter_kind = ts.tx_meter_mode };
     cat_status_live(&s, &l);
     return cat_status_encode(&s, out);
 }
@@ -714,7 +828,8 @@ static uint8_t glue_fill_params(uint8_t out[30])
     out[CAT_P_HVOL]   = rxp_param_byte(r, RXP_HVOL, ab, pmr171_hvol);
     out[CAT_P_MIC]    = ts.tx_gain[TX_AUDIO_MIC];
     out[CAT_P_CMP]    = (uint8_t)(ts.tx_comp_level + 1);   /* cat-fill: as 0x10 sets it */
-    out[CAT_P_SPEC_SPEED] = ts.scope_speed >= 1 && ts.scope_speed <= 30 ? (uint8_t)(31 - ts.scope_speed) : 0;
+    out[CAT_P_REF]    = cat_p_ref(pmr171_ref_level);   /* 0x23 read back (cat_dispatch.h) */
+    out[CAT_P_SPEC_SPEED] = cat_p_spec_speed(ts.scope_speed);   /* 0x24 read back */
     out[CAT_P_17]     = (uint8_t)ts.fm_subaudible_tone_gen_select;   /* 0x26's d0, d1 */
     out[CAT_P_18]     = (uint8_t)ts.fm_subaudible_tone_det_select;
     out[CAT_P_BASS]   = rxp_param_byte(r, RXP_BAS, ab, ts.dsp.bass_gain);
@@ -745,7 +860,9 @@ static void glue_set_band(uint8_t b)
 {
     if (b > 13 || ts.txrx_mode == TRX_MODE_TX)
         return;
+    const uint32_t was = df.tune_new;
     UiDriver_SelectBandMemory(get_active_vfo(), b == 0 ? BAND_MODE_160 : (uint8_t)(b - 1));
+    Pmr171ChanUi_FreqMoved(was, df.tune_new);   /* review-251b R2: the CAT band select */
 }
 
 static bool glue_in_tx(void)
@@ -786,6 +903,7 @@ static const struct cat_radio_ops glue_ops = {
     .fill_params = glue_fill_params,
     .fill_meter  = NULL,  /* 0x2D: 0x0B's d22, d23 (the dispatcher) */
     .vfo_copy    = glue_vfo_copy,
+    .vfo_ab_busy = glue_vfo_ab_busy,
     .set_clock   = glue_set_clock,
     .spectrum_read = glue_spectrum_read,
     .chan_summary  = chan_summary_wire,  /* 0x44 */
@@ -795,6 +913,7 @@ static const struct cat_radio_ops glue_ops = {
     .power_off   = glue_power_off,
     .in_tx       = glue_in_tx,
     .tick        = glue_tick,
+    .now_ms      = HAL_GetTick,          /* the parsers' idle drop */
     .cal_get     = glue_cal_get,
     .cal_set     = glue_cal_set,
 };
@@ -988,6 +1107,13 @@ int Pmr171Cat_BtFeed(uint8_t b)
     cat_rx(&ctx, CAT_IF_BT, &b, 1);
     return ctx.parser[CAT_IF_BT].len != 0;
 }
+
+static void cat_link_gone(enum cat_iface i);
+/* the module's DISCONNECT (pmr171_bt_glue.c): a CAT key-up that came on Bluetooth ends */
+void Pmr171Cat_BtGone(void)
+{
+    cat_link_gone(CAT_IF_BT);
+}
 #endif
 
 uint8_t Pmr171Cat_Ft817Send(uint8_t *buf, uint16_t len)
@@ -1001,6 +1127,19 @@ uint8_t Pmr171Cat_Ft817Send(uint8_t *buf, uint16_t len)
 
 /* Main loop (ui_driver.c), never the USB interrupt. */
 static void cat_usb_service(void);
+static void cat_dtr_gone(bool ft817);
+
+/* The FT-817 driver's loop. A key-up it makes notes the link of the command that made it,
+ * tagged when its bytes were queued, so a byte on another link, before the pass or after,
+ * doesn't move it (cat-ptt-unplug); the driver notes it as it keys (Ft817Cat_TxOnCat), so a
+ * PTT-off then a PTT-on from another link in one pass gives the PTT-on's. */
+static void ft817_service(void)
+{
+    Ft817Cat_HandleProtocol();
+    if (Ft817Cat_CatPttActive())
+        ft817_ptt_iface = (enum cat_iface)Ft817Cat_KeyPort();
+    cat_dtr_gone(true);
+}
 
 void CatDriver_HandleProtocol(void)
 {
@@ -1028,12 +1167,88 @@ void CatDriver_HandleProtocol(void)
 #endif
     pmr171_ft817_link.dev_state = ft817_port == CAT_IF_RS232 ? USBD_STATE_CONFIGURED
                                                              : hUsbDeviceFS.dev_state;
-    Ft817Cat_HandleProtocol();
+    ft817_service();
 }
 
 /* parity-fix-2: the USB bytes parsed and answered (the stock frames, the open protocol) at more
  * points of the main loop's pass than its start, so a reply doesn't wait behind the panel draws
  * or a retune's relay waits. Main loop context only, as at the pass's start. */
+/* cat-ptt-unplug: link i went: USB unplugged or suspended by the host (dev_state leaves
+ * CONFIGURED), at the point the open protocol's link drops its own (Pmr171Oproto_Poll), or
+ * the Bluetooth module's DISCONNECT. A CAT key-up that came on it, ours or the FT-817
+ * driver's, ends as that driver's own unkey does; the release then runs as usual. A key-up
+ * from another link stays; the serial port has no line state to watch. */
+static void cat_link_gone(enum cat_iface i)
+{
+    if (cat_ptt_active && cat_ptt_iface == i)
+        glue_set_ptt(false);
+    if (Ft817Cat_CatPttActive() && ft817_ptt_iface == i) {
+        Ft817Cat_DropPtt();                     /* CatDriver_CatEnableTX(false) in cat_driver.c */
+        RadioManagement_Request_TxOff();
+    }
+}
+
+/* cat-unkey: the USB interrupt's line-state request (usbd_cdc_if.c), beside the RTS rule's.
+ * A fall notes where each CAT path's bytes had got to. */
+void Pmr171Cat_UsbLines(uint16_t wValue)
+{
+    const bool dtr = (wValue & 1u) != 0;
+    if (usb_dtr && !dtr) {
+        cat_fall_at = rx_in;
+        cat_fell = true;
+        Ft817Cat_NoteFall();
+    }
+    usb_dtr = dtr;
+}
+
+/* usbq-fall (cat-unkey-2 note 5b), main loop: usbq's drain reached a DTR fall. The bytes it handed
+ * over before that point were queued before the fall, so the fall is noted again after them; the
+ * interrupt's note, taken before they were counted, only ends less. Bytes after it count as later. */
+void Pmr171Cat_UsbFall(void)
+{
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    cat_fall_at = rx_in;
+    cat_fell = true;
+    Ft817Cat_NoteFall();
+    __set_PRIMASK(primask);
+}
+
+/* cat-unkey: a USB key-up whose bytes all came before the last DTR fall ends, as that driver's
+ * own unkey does (cat_link_gone). Each path is checked after its own pass over its bytes, so a
+ * new program's PTT-on queued behind the fall counts first. The virtual RTS PTT's key-up is the
+ * RTS rule's to end: DTR falling unkeys it there (rtsrule.h). */
+/* cat-unkey-2: the live fall's rx_in, read with the interrupt masked; once the main loop has
+ * taken every byte before it, the check after this ends what it ends and the fall is retired:
+ * a later key-up needs later bytes */
+static int cat_fall_take(uint32_t *fall)
+{
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    const int live = cat_fell;
+    *fall = cat_fall_at;
+    if (live && (int32_t)(rx_out - *fall) >= 0)
+        cat_fell = false;
+    __set_PRIMASK(primask);
+    return live;
+}
+
+static void cat_dtr_gone(bool ft817)
+{
+    if (ts.dmod_mode == DEMOD_CW)
+        return;
+    uint32_t fall;
+    if (!ft817) {
+        if (cat_fall_take(&fall) && cat_ptt_active && cat_ptt_iface == CAT_IF_USB
+            && (int32_t)(fall - cat_ptt_at) >= 0)
+            glue_set_ptt(false);
+    } else if (Ft817Cat_TakeFall(&fall) && Ft817Cat_CatPttActive() && ft817_ptt_iface == CAT_IF_USB
+        && !Ft817Cat_KeyRts() && (int32_t)(fall - Ft817Cat_KeyAt()) >= 0) {
+        Ft817Cat_DropPtt();                     /* CatDriver_CatEnableTX(false) in cat_driver.c */
+        RadioManagement_Request_TxOff();
+    }
+}
+
 static void cat_usb_service(void)
 {
     static bool in;
@@ -1042,26 +1257,42 @@ static void cat_usb_service(void)
     in = true;
     if (CatDriver_GetInterfaceState() == CAT_DISCONNECTED) {
         if (was_connected) {
+            /* cat-unkey-2 (Aram's notes 2 and 3 on #216): the ring and its count emptied as one,
+             * so a packet of the next connection can't land between them; DTR forgotten with
+             * the link, as the open protocol's op_dtr */
+            const uint32_t primask = __get_PRIMASK();
+            __disable_irq();
             rx_tail = rx_head;
-            cat_parser_init(&ctx.parser[CAT_IF_USB]);
+            rx_out = rx_in;
             pmr_open = false;
+            usb_dtr = false;
+            __set_PRIMASK(primask);
+            cat_parser_init(&ctx.parser[CAT_IF_USB]);
             was_connected = false;
         }
+        /* every pass, not the edge only: a USB PTT-on still queued can key after the edge,
+         * once a serial byte makes the driver's link the serial port (review-162) */
+        cat_link_gone(CAT_IF_USB);
     } else {
         uint8_t chunk[64];
         size_t n = 0;
         const bool grew = rx_tail != rx_head;
+        /* cat-unkey: the bytes up to here, and the last fall: a later fall comes after them all
+         * (a retired fall only splits a chunk) */
+        const uint32_t head = rx_head, fall = cat_fall_at;
         was_connected = true;
-        while (rx_tail != rx_head) {
+        while (rx_tail != head) {
             chunk[n++] = rx_buf[rx_tail];
             rx_tail = (rx_tail + 1) % PMR171_RX_SIZE;
-            if (n == sizeof(chunk)) {
+            rx_out++;
+            if (n == sizeof(chunk) || rx_out == fall) {   /* a chunk ends at the fall */
                 cat_rx(&ctx, CAT_IF_USB, chunk, n);
                 n = 0;
             }
         }
         if (n)
             cat_rx(&ctx, CAT_IF_USB, chunk, n);
+        cat_dtr_gone(false);
         pmr_frame_poll(grew);
     }
 #ifdef PMR171_BOARD

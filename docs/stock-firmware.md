@@ -65,7 +65,8 @@ The 116-byte (0x74) record, from the V3.7.6 image (`docs/reports/chan-trace.md`)
 | 0x02 | u8 | DMR channel | 1 when the mode is DMR, else 0 | high |
 | 0x03 | 12 B | name, ASCII, NUL padded (0x41 sends it) | | high |
 | 0x03-0x16 | 20 B | on a DMR channel set by 0x40 with more than 16 data bytes: cleared, then the DMR fields from the payload (order not traced) | | medium |
-| 0x0F-0x17 | 9 B | unknown | | unknown |
+| 0x0F-0x16 | 8 B | on an analog channel, the tail of the 20-byte name field (record 0x03-0x16): CAT 0x40 (`0x08036574`) clears 0x03-0x16 then writes up to 20 name bytes; 0x41 reads back only the first 12 (`docs/reports/chan-analog-fields.md`) | ASCII, NUL-padded | static, V3.7.6 |
+| 0x17 | 1 B | unknown | | unknown |
 | 0x18 | u32 | RX frequency | Hz | high |
 | 0x1C | u32 | TX frequency | Hz | high |
 | 0x20 | u8 | demodulator mode (the live mode byte) | 2 CW, 8 DMR | high |
@@ -262,7 +263,7 @@ Receive DSP, read from the V3.7.6 image (`docs/reports/rx-dsp.md`): the stock's 
   and from the setup screen; no mode test in either writer (high for the formulas).
   Ours (tx-cal-import): read once by the calibration import and kept as settings 470-485 (unset when never
   imported), with a getter for the channel and value by band; nothing writes the DAC yet.
-  Ours (tx-meter): setting 876, the power meter scale, 50-5000 per cent of the stock's watts, default 100 (x1, out of range reads as x1), applied to forward and reflected before the floors (`ui_configuration.c:625`, `firmware/meters/meters.c:79`, `:204`). It has no stock counterpart; the stock's own reading rule is not yet settled.
+  Ours (tx-meter): the power meter scale, 50-5000 per cent, default 100 (x1, out of range reads as x1), at setting 988 since meter-fit-2 (876 before, no longer read, so a scale set for the old low meter can't multiply the curve). On a row with a counts curve (the PMR-171's) it trims the shown watts only; on a row without one, forward and reflected are x it after the floors (`ui_configuration.c:627`, `firmware/meters/meters.c`, `meters_power_scaled`). It has no stock counterpart; the stock's own reading rule is not yet settled.
 - VHF/UHF power (traced statically, `docs/reports/vu-trace.md`): on this radio's board variant the power setting reaches
   neither DAC1 channel nor the BK4819 PA level on 2 m or 70 cm (both fixed per band; the PA level's scale is held at 100 %
   outside TUNE and the VSWR scan). It scales only the I/Q drive factor, as on HF: a per-band percentage for 2 m or 70 cm
