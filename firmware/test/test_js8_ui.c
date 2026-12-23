@@ -78,6 +78,33 @@ static const char *bar_text(void)
     CHECK((double)chars * 8.375 + 2.0 * (double)n + 4.0 * (double)(n - 1) + 4.0 <= 320.0, "the key line is too wide: %s", b);
     return b;
 }
+/* INFO's text; and a message longer than the line on the air: clipped with its mark, never cut */
+static void test_info_and_long(void)
+{
+    ts.txrx_mode = TRX_MODE_RX;
+    ts.ptt_req = false;
+    on_air = 0;
+    strcpy(me, "Q9YOU");
+    named = "Q2DEF: @ALLCALL HELLO";
+    ndec = 1; gen++;
+    later();
+    CHECK(press(UK_MENU, false, 0) && SEEN("Reply to Q2DEF"), "MENU: the ready answers: '%s'", drawn);
+    (void)press(UK_TURN, false, 2);
+    later();
+    CHECK(SEEN("Q2DEF INFO PMR-171 OPENPMR"), "INFO: '%s'", drawn);
+    (void)press(UK_ENC, true, 0);
+    (void)press(UK_ENC, true, 0);
+    CHECK(!Pmr171Js8Ui_BarStays(), "back to the decodes");
+    pmr171_text_lost = 0;
+    on_air = 1; of = 5;
+    strcpy(air_text, "Q2DEF THE WEATHER HERE IS SUNNY AND WARM TODAY AND THE ANTENNA IS A DIPOLE UP IN THE TREES");
+    later();
+    CHECK(SEEN("TX 1/5") && SEEN("Q2DEF THE WEATHER HERE") && SEEN("\u2026") && pmr171_text_lost == 0, "a long text on the air, %u lost: '%s'", pmr171_text_lost, drawn);
+    on_air = 0;
+    ndec = 0; gen++;
+    named = NULL;
+    later();
+}
 /* js8-keypad: a message written on the radio, from the decode picked to its end */
 static void test_write(void)
 {
@@ -179,6 +206,7 @@ static void test_write(void)
 int main(void)
 {
     test_write();
+    test_info_and_long();
     gen = 0;
     clear();
     Pmr171Js8Ui_Draw(0, 0);

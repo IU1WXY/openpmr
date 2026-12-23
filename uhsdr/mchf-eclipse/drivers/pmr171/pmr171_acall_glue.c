@@ -34,7 +34,7 @@ static uint8_t at_mode, at_dig;
 static int at_band;
 static uint8_t last_phase, last_n, last_left;
 /* acall-2: a slot's text typed on the keypad (t9), opened by the right arrow on the slot; -1 none open */
-t9_t pmr171_t9_entry;
+t9_t pmr171_t9_entry;   /* the JS8 screen's too (pmr171_js8_ui.c): never on the screen together, and each copies its text out */
 #define ed pmr171_t9_entry
 static int8_t ed_slot = -1;
 static uint16_t ed_seen;

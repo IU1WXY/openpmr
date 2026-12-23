@@ -233,6 +233,64 @@ static void test_edit(void)
     }
 }
 
+/* ten ordinary words the radio's list lacks: each is typed by a person who tries its keys first, is told, presses MODE
+ * and types it in letters. No wrong letter is left behind, and the next time its keys give it */
+static void letters(const char *w)
+{
+    static const char *const G[10] = { "", "", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ" };
+    for (; *w; w++) {
+        const int d = t9_key_of(*w);
+        for (int i = 0; i <= (int)(strchr(G[d], *w) - G[d]); i++) (void)key(UK_NUM, false, d);
+        (void)settle();                  /* the letter closes at its time-out */
+    }
+}
+static void test_new_words(void)
+{
+    static const char *const W[10] = { "TRAMPOLINE", "WALRUS", "GAZEBO", "CASSEROLE", "NAPPING", "WRINKLE", "THISTLE", "EARACHE", "BOATHOUSE", "SPLINTER" };
+    unsigned stopped = 0, offered = 0;
+    for (unsigned i = 0; i < 10; i++) {
+        const char *w = W[i];
+        CHECK(!js8_word_known(w), "%s is in the radio's list: pick another", w);
+        fresh();
+        js8c_open(&c, &in, "Q2DEF", false);
+        (void)key(UK_ENC, false, 0);
+        type("4663");                    /* GOOD, then a space */
+        (void)key(UK_NUM, false, 0);
+        for (const char *p = w; *p && !says("MODE for letters"); p++) (void)key(UK_NUM, false, t9_key_of(*p));
+        if (says("No word: MODE")) stopped++;
+        else {                           /* every key took: the knob goes through what is offered, and says when that is all */
+            offered++;
+            for (int n = 0; n < 20 && !says("MODE for letters"); n++) {
+                CHECK(strcmp(t9_pending(&ed), w), "%s was offered", w);
+                (void)key(UK_TURN, false, 1);
+            }
+            CHECK(says("No other word: MODE for letters"), "%s: '%s'", w, c.msg ? c.msg : "");
+        }
+        CHECK(key(UK_MODE, false, 0) == JS8C_DONE && ed.mode == T9_MULTITAP && !t9_pending(&ed)[0] && !strcmp(t9_text(&ed), "GOOD ") && says("Type that word in letters"),
+              "%s: MODE takes the guess off: '%s' '%s'", w, t9_text(&ed), t9_pending(&ed));
+        letters(w);
+        char want[40];
+        snprintf(want, sizeof want, "Q2DEF GOOD %s", w);
+        CHECK(text_now() == JS8R_TEXT && !strcmp(out, want), "%s in letters: '%s'", w, out);
+        CHECK(settle() || c.frames > 0, "counted");
+        CHECK(c.frames > 0 && !js8_text_check(JS8_NORMAL, out), "%s goes out: %d frames", w, c.frames);
+        (void)key(UK_LR, false, 1);      /* the word is done: from now on its keys give it */
+        (void)key(UK_MODE, false, 0);
+        (void)key(UK_MODE, false, 0);
+        CHECK(ed.mode == T9_PREDICT, "T9 again");
+        (void)key(UK_LR, false, 1);
+        for (const char *p = w; *p; p++) (void)key(UK_NUM, false, t9_key_of(*p));
+        CHECK(!strcmp(t9_pending(&ed), w), "%s the second time: '%s'", w, t9_pending(&ed));
+    }
+    if (VERBOSE) printf("ten new words: %u stopped at a key, %u by the knob\n", stopped, offered);
+    /* a word that is on offer stays when MODE follows it, and a refused key that was put right */
+    fresh();
+    js8c_open(&c, &in, "Q2DEF", false);
+    (void)key(UK_ENC, false, 0);
+    type("4663");
+    (void)key(UK_MODE, false, 0);
+    CHECK(!strcmp(t9_text(&ed), "GOOD"), "MODE after a word keeps it: '%s'", t9_text(&ed));
+}
 static void test_ready(void)
 {
     static const struct { const char *text, *why; } want[JS8C_READY_N] = {
@@ -342,6 +400,7 @@ int main(void)
 {
     test_to();
     test_edit();
+    test_new_words();
     test_ready();
     if (fails == 0) test_every_key();
     printf("js8 compose: %d checks, %d failed\n", checks, fails);

@@ -211,6 +211,8 @@ static enum js8c_act edit_key(struct js8c *c, const struct js8c_in *in, unsigned
 {
     t9_t *const e = c->ed;
     int k = -1;
+    const bool noword = c->noword;
+    c->noword = false;
     if (in->busy) { c->msg = MSG_BUSY; return JS8C_DONE; }
     if (no_text(c)) { c->msg = "CQ and HB carry no text"; return JS8C_DONE; }
     if (e->alpha != T9_ALPHA_JS8) edit(c);
@@ -236,11 +238,20 @@ static enum js8c_act edit_key(struct js8c *c, const struct js8c_in *in, unsigned
         const char d[2] = { (char)('0' + k), 0 };
         t9_commit(e);
         ok = t9_put(e, d);
-    } else
+    } else {
+        /* a word the list hasn't is typed whole in letters: MODE takes the wrong guess off first */
+        const bool drop = k == T9_KMODE && noword && e->mode == T9_PREDICT && t9_pending(e)[0];
+        while (drop && t9_pending(e)[0]) (void)t9_key(e, T9_KDEL, in->ms);
         ok = t9_key(e, k, in->ms);
-    if (!ok)
-        c->msg = key == UK_NUM ? (t9_left(e) <= 0 ? "No room: 96 characters" : "No word: MODE for letters") : "Nothing to change";
-    else {
+        if (drop) { changed(c, in); c->msg = "Type that word in letters"; }
+    }
+    if (e->mode == T9_PREDICT && t9_pending(e)[0]) {
+        if (k == T9_KNEXT && (!ok || e->pick == 0)) { c->noword = true; c->msg = "No other word: MODE for letters"; }
+        else if (key == UK_NUM && !ok && t9_left(e) > 0) c->noword = true;
+    }
+    if (!ok) {
+        if (!c->msg) c->msg = key == UK_NUM ? (t9_left(e) <= 0 ? "No room: 96 characters" : "No word: MODE for letters") : "Nothing to change";
+    } else {
         keep(c);
         if (k != T9_KMODE) changed(c, in);
     }

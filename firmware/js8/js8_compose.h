@@ -34,6 +34,7 @@ struct js8c {
     uint8_t t9mode;                          /* kept with the draft */
     bool sent;                               /* the glue's: the message under way is the draft */
     uint8_t hc, hc_at, hc_len;               /* the heard callsign last put in: which, where; hc_len 0 none */
+    bool noword;                             /* the last key showed the word isn't on offer: MODE takes the guess off */
     int8_t frames;                           /* the message's: 0 not counted yet, -1 it doesn't build */
     uint8_t dirty;                           /* the count is owed */
     uint32_t dirty_ms;

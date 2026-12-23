@@ -43,6 +43,7 @@ static const um_pair_t bar_to[] = { { "knob", "pick" }, { "press", "write" }, { 
 static const um_pair_t bar_edit[] = { { "press", "send" }, { "MENU", "reply" }, { "◀", "delete" }, { "hold", "back" } };
 static const um_pair_t bar_own[] = { { "press", "send" }, { "hold", "back" } };   /* CQ and HB: nothing to type */
 static const um_pair_t bar_ready[] = { { "knob", "pick" }, { "press", "send" }, { "MENU", "write" }, { "hold", "back" } };
+extern t9_t pmr171_t9_entry;       /* pmr171_acall_glue.c: the one keypad entry */
 static struct js8c wr;             /* the message being written */
 static bool wr_up;
 static const char *ended;          /* how the radio's own message ended, until the next key */
@@ -315,7 +316,7 @@ bool js8c_acall(unsigned slot, bool fill, char *out, size_t n, const char **why)
 }
 static BANK2_CODE void wr_in(struct js8c_in *in)
 {
-    static char call[12], grid[5];
+    static char call[12], grid[5], model[24];   /* INFO's text: "PMR-171 OPENPMR", in capitals as it goes on the air */
     uint8_t r, f, n;
     const char *t;
     bool a;
@@ -324,8 +325,9 @@ static BANK2_CODE void wr_in(struct js8c_in *in)
     in->st = Pmr171Js8_Station(NULL);
     in->call = js8_run_call_ok(call) ? call : "";
     in->grid = grid;
-    in->model = rfp_board_name(&pmr171_board);
-    if (!in->model) in->model = "OPENPMR";
+    const char *const bn = rfp_board_name(&pmr171_board);
+    snprintf(model, sizeof model, "%s%sOPENPMR", bn ? bn : "", bn ? " " : "");
+    in->model = model;
     in->sub = (uint8_t)sub();
     in->busy = keyed() || Pmr171Js8_TxView(&r, &f, &n, &t, &a);
     in->wd_min = pmr171_ft8_wd;
@@ -528,7 +530,7 @@ void Pmr171Js8Ui_Line(void)
         char b[16];
         snprintf(b, sizeof b, "%s %u/%u", ar ? "AUTO" : "TX", (unsigned)fr, (unsigned)frs);
         const int x = text(4, 220, b, col(run >= 2u ? c->red : c->amb), col(c->panel), F11B, 0, W - 8) + 7;
-        (void)text(x, 220, on_air, col(c->fg), col(c->panel), F11B, 0, W - 4 - x);
+        clip(x, 220, on_air, col(c->fg), col(c->panel), F11B, W - 4 - x);   /* js8-keypad: one written here can be longer than the line */
         return;
     }
 #ifndef PMR171_RX_ONLY
