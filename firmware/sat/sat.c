@@ -1,7 +1,7 @@
 /* firmware/sat: TLE parsing and SGP4 (near-earth), from Spacetrack Report 3 as revised by
  * Vallado et al. 2006. Names follow the revision's so the two can be read side by side. */
 #include <math.h>
-#include <stdlib.h>
+#include <stdbool.h>
 #include <string.h>
 #include "sat.h"
 
@@ -41,14 +41,39 @@ static void fld(const char *l, int c0, int c1, char *b)
     b[n] = 0;
 }
 
+/* 15 digits and 10^15 are both exact doubles, so the one division is the only rounding: strtod's result */
+static const double p10[] = { 1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15 };
+#define DIGITS_MAX 15
+
+double sat_num(const char *s, const char **end)
+{
+    const char *p = s;
+    double m = 0.0;
+    int digits = 0, places = 0;
+    bool point = false;
+    const bool neg = *p == '-';
+    if (*p == '-' || *p == '+') p++;
+    for (;; p++) {
+        if (*p == '.' && !point) { point = true; continue; }
+        if (*p < '0' || *p > '9' || digits == DIGITS_MAX) break;
+        m = m * 10.0 + (*p - '0');
+        digits++;
+        if (point) places++;
+    }
+    if (end) *end = digits ? p : s;
+    m /= p10[places];
+    return neg && digits ? -m : m;
+}
+
 static int num(const char *l, int c0, int c1, double *out)
 {
-    char b[24], *e;
+    char b[24];
+    const char *e;
     fld(l, c0, c1, b);
     if (!b[0]) return SAT_EFIELD;
     for (const char *p = b; *p; p++)
         if (!((*p >= '0' && *p <= '9') || *p == '.' || *p == '-' || *p == '+')) return SAT_EFIELD;
-    *out = strtod(b, &e);
+    *out = sat_num(b, &e);
     return *e ? SAT_EFIELD : SAT_OK;
 }
 
@@ -110,7 +135,7 @@ int sat_tle_parse(const char *l1, const char *l2, struct sat_tle *t)
     fld(l2, 27, 33, b + 2);
     for (const char *p = b + 2; *p; p++) if (*p < '0' || *p > '9') return SAT_EFIELD;
     if (!b[2]) return SAT_EFIELD;
-    t->ecc = strtod(b, NULL);
+    t->ecc = sat_num(b, NULL);
     x = 0;
     if (num(l2, 64, 68, &x) == SAT_OK) t->rev = (uint32_t)x;    /* blank on some sets */
     if (t->ecc >= 1.0 || t->n <= 0.0 || t->incl < 0.0 || t->incl > 180.0) return SAT_EELEM;
