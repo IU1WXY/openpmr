@@ -3301,6 +3301,7 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
     if txl4:
         w = [0x54584C34] + w[1:] + list(txl4)                                    # pa-record-2: TXL4, 22 words (txl3 too)
     if curve is not None:
+        w[4], w[10] = 100, 100 | scale << 16   # fix-364b: a curve image's record isn't scaled (meters.c): 0.1 W is 0.1 W
         raw = struct.pack("<3fH", *curve, scale)
         b.update({"0x%08x" % (CURVE_AT + i): raw[i] for i in range(len(raw))})
     rig.mem["words"].update({"0x%08x" % (TXL + 4 * i): v for i, v in enumerate(w)})

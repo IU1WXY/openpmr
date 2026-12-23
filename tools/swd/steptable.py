@@ -40,6 +40,7 @@ import ctypes
 import os
 import re
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
@@ -70,7 +71,10 @@ HAM_HZ = ((1800000, 2000000), (3500000, 4000000), (5330500, 5406500), (7000000, 
           (14000000, 14350000), (18068000, 18168000), (21000000, 21450000), (24890000, 24990000),
           (28000000, 29700000), (50000000, 54000000), (144000000, 148000000), (222000000, 225000000),
           (420000000, 450000000))   # Region 2, as tools/rx-trial.py
+HF_TOP_HZ = 30000000     # the firmware leaves the counts curve off at V/UHF (txrows.py)
+CURVE_SYM = "pmr171_meter_curve_live"   # meters.h: rest, a, b as floats; a 0 where the counts curve is not used
 log = None
+_curve = {}
 
 
 def say(*a):
@@ -144,25 +148,46 @@ def keyed_watch(elf, freq, step, last_keyups):
     return watch
 
 
-def txlast(elf, timeout=90):
+def symbol(elf, sym, n, timeout):
+    """(the symbol's words, run.py's output); no words when the read failed or ran out of time."""
     try:
-        r = subprocess.run([sys.executable, "tools/swd/run.py", "symbol", elf, "--sym", "pmr171_txlast", "--words",
-                            "14"], cwd=W, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        r = subprocess.run([sys.executable, "tools/swd/run.py", "symbol", elf, "--sym", sym, "--words", str(n)],
+                           cwd=W, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
-        return None
+        return [], ""
     words = []
     for line in r.stdout.splitlines():
         m = re.match(r"^\+0[0-9a-f]+: (.*)$", line)
         if m:
             words += [int(x, 16) for x in m.group(1).split()]
+    return words, r.stdout + (r.stderr or "")
+
+
+def curve_used(elf, timeout):
+    """The image shows forward power from a counts curve, so its record's watts are not scaled (meters.c); None when
+    that is not known. Read once, by the first read of the record, before any key-up."""
+    if elf not in _curve:
+        w, out = symbol(elf, CURVE_SYM, 3, timeout)
+        if len(w) >= 3:
+            _curve[elf] = struct.unpack("<f", struct.pack("<I", w[1]))[0] > 0
+        elif "has no %s symbol" % CURVE_SYM in out:
+            _curve[elf] = False
+    return _curve.get(elf)
+
+
+def txlast(elf, timeout=90):
+    words, _ = symbol(elf, "pmr171_txlast", 14, timeout)
     if len(words) < 14 or words[0] not in TXL_MAGICS:
+        return None
+    curve = curve_used(elf, timeout)
+    if curve is None:
         return None
     s16 = lambda v: v - 0x10000 if v & 0x8000 else v
     scale = words[10] >> 16     # the meter scale x100; meters_power_scaled takes x1 outside 50 to 5000
     return dict(keyups=words[1], tx_hz=words[2], keyed_ms=words[3], fwd=words[4] / 1000, rev=words[5] / 1000,
                 swr=words[6] / 100, step=words[7], flags=words[11], t_key=s16(words[12] & 0xFFFF),
                 t_peak=s16(words[12] >> 16), t_un=s16(words[13] & 0xFFFF),
-                scale=scale / 100 if 50 <= scale <= 5000 else 1.0)
+                scale=scale / 100 if 50 <= scale <= 5000 and not (curve and words[2] < HF_TOP_HZ) else 1.0)
 
 
 def ptt_record(step, key_s, watch=None):
@@ -294,6 +319,7 @@ def main(argv):
     say("band at %d Hz, steps %s, PA %d C, key-ups so far %d" % (freq, steps, t0_temp, last_keyups))
     try:
         with lowpower.LowPower(port, "steptable", say) as low:
+            low.steps_only()
             run_steps(elf, freq, steps, key_s, gap_s, skip_swr, last_keyups)
     except lowpower.Failed as e:
         say("%s: nothing keyed" % e)

@@ -27,7 +27,8 @@ spec.loader.exec_module(st)
 class FakeRadio:
     """Answers HELLO with HELLO_ACK; each PTT on goes to on_ptt(n, seconds since the first, reply);
     a PTT off gets PTT_STATE off, reason off_reason (0 unless a test sets it). It has a tuner floor: a kept step under
-    floor reads as floor in STATE while the Low power row (low; None: an image without it) is off. METERS go out
+    floor reads as floor in STATE while the Low power row (low; None: an image without it) is off. watts is the
+    Power in watts row (0.1 W, 0 in steps; None: an image without it; "mute": never answered). METERS go out
     every 50 ms once asked for, with fwd_dw while PTT is on. at(seconds, frames) sends frames that long after the first PTT on."""
 
     def __init__(self, on_ptt=None):
@@ -37,6 +38,7 @@ class FakeRadio:
         self.on_ptt, self.seq, self.got, self.timed = on_ptt, 0, [], []
         self.t_first, self.off_reason = None, 0
         self.kept, self.floor, self.low, self.hz, self.flags = 19, 0, None, 7165000, 0
+        self.watts = None
         self.steps_known, self.meters, self.fwd_dw, self.sub, self.t_m, self.stick = True, True, 0, False, 0, False
         self.stop = threading.Event()
         self.th = threading.Thread(target=self.loop, daemon=True)
@@ -57,6 +59,9 @@ class FakeRadio:
         return self.frame(o.T.STATE, dict(f, power_step=self.used()) if self.steps_known else f)
 
     def setting(self, f, t):
+        if f["item"] == 0x4000 + 989 and self.watts is not None:
+            return b"" if self.watts == "mute" else self.frame(o.T.SETTING, {
+                "item": f["item"], "flags": 0, "value": self.watts, "min": 0, "max": 500, "text": "Power in watts"})
         if f["item"] != 0x4000 + 996 or self.low is None:
             return self.frame(o.T.ERROR, {"code": 3, "about_type": t, "about_seq": 0, "detail": 0})
         if t == o.T.SET_VALUE and not self.stick:
@@ -585,6 +590,42 @@ def test_txlast_reads_txl2_and_txl3(monkeypatch, magic):
     assert (r["fwd"], r["rev"], r["swr"], r["t_key"], r["t_peak"], r["t_un"], r["scale"]) == (5.1, 0.12, 1.14, 30, 33, 31, 1.0)
 
 
+CURVE = [0x42780000, 0x3EAF9DB2, 0x3B0B4396]      # 62.0, 0.343, 0.002125: the PMR-171's live counts curve
+
+
+def curve_run(curve, scale_x100=200, hz=7165000):
+    """run.py symbol's stand-in: the record, and the curve's words, None (an image without it) or an error's text."""
+    words = [0x54584C34, 42, hz, 4900, 2000, 30, 125, 19, 0, 0, scale_x100 << 16 | 100, 0x401, 33 << 16 | 30, 31]
+
+    def run(cmd, **k):
+        run.asked.append(cmd[cmd.index("--sym") + 1])
+        if run.asked[-1] == "pmr171_txlast":
+            return subprocess.CompletedProcess(cmd, 0, symbol_out(words), "")
+        if isinstance(curve, list):
+            return subprocess.CompletedProcess(cmd, 0, symbol_out(curve), "")
+        return subprocess.CompletedProcess(cmd, 2, "", curve or "refused: x.elf has no pmr171_meter_curve_live symbol (nm exit 0)")
+    run.asked = []
+    getattr(st, "_curve", {}).clear()
+    return run
+
+
+@pytest.mark.parametrize("curve,hz,scale", [
+    (CURVE, 7165000, 1.0),                      # the record on a curve image is not scaled (meters.c)
+    (CURVE, 145000000, 2.0),                    # the curve is off at V/UHF
+    ([0, 0, 0], 7165000, 2.0), (None, 7165000, 2.0)])
+def test_txlast_takes_the_meter_scale_out_only_where_it_is_in(monkeypatch, curve, hz, scale):
+    """review-364, low 13: 2.0 W is 2.0 W uncorrected on a curve image at a scale of 200, not 1.0 W."""
+    run = curve_run(curve, hz=hz)
+    monkeypatch.setattr(st.subprocess, "run", run)
+    assert st.txlast("x.elf")["scale"] == scale and st.txlast("x.elf")["scale"] == scale
+    assert run.asked.count("pmr171_meter_curve_live") == 1          # read once, before the first key-up
+
+
+def test_txlast_curve_not_read_is_no_record(monkeypatch):
+    monkeypatch.setattr(st.subprocess, "run", curve_run("error: openocd failed"))
+    assert st.txlast("x.elf") is None
+
+
 @pytest.mark.parametrize("magic", [0x54584C31, 0x54584C35, 0])   # pa-record-2: TXL4 reads now; TXL5 is not known
 def test_txlast_other_records_not_read(monkeypatch, magic):
     monkeypatch.setattr(st.subprocess, "run",
@@ -622,7 +663,8 @@ def test_table_link_dies_with_the_table(monkeypatch, tmp_path):
 def test_txlast_reads_the_record(monkeypatch, scale_x100, scale):
     words = [0x54584C32, 42, 7165000, 4900, 2000, 30, 125, 19, 0, 0, scale_x100 << 16 | 100, 0x401, 33 << 16 | 30, 31]
     out = "".join("+%03x: %s\n" % (4 * i, " ".join("%08x" % w for w in words[i:i + 4])) for i in range(0, 14, 4))
-    monkeypatch.setattr(st.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, out, ""))
+    monkeypatch.setattr(st.subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, out, "")
+                        if "pmr171_txlast" in cmd else curve_run(None)(cmd))
     r = st.txlast("x.elf")
     assert (r["keyups"], r["fwd"], r["rev"], r["swr"], r["flags"], r["t_key"], r["t_peak"], r["scale"]) == \
         (42, 2.0, 0.03, 1.25, 0x401, 30, 33, scale)

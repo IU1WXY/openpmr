@@ -48,6 +48,24 @@ def test_ptt_never_keys_over_the_step_or_blind(radio, kw, why):
     assert rd.ptt_ons() == 0
 
 
+@pytest.mark.parametrize("watts,why", [
+    (50, "Power in watts is 5.0 W, not at steps"),
+    ("mute", "Power in watts could not be read (no answer to SET_GET for item 0x43dd)"),
+])
+def test_ptt_never_keys_with_the_power_in_watts(radio, watts, why):
+    """review-364, medium 9: STATE says step 1 while the drive is the watts set."""
+    rd = floor_radio(radio, low=1, watts=watts)
+    code, out, _ = run_link(rd.port, "ptt", 1, 1)
+    assert code == 7 and "not keyed: " + why in out, out
+    assert rd.ptt_ons() == 0
+
+
+def test_ptt_keys_with_the_watts_row_at_steps(radio):
+    rd = floor_radio(radio, low=1, watts=0)
+    code, out, _ = run_link(rd.port, "ptt", 1, 1)
+    assert code == 0 and rd.ptt_ons() > 0, out
+
+
 def test_ptt_needs_the_step(radio):
     rd = floor_radio(radio, low=1)
     code, out, _ = run_link(rd.port, "ptt", 1)
@@ -187,6 +205,17 @@ def test_table_turns_low_power_on_and_puts_it_back(radio, monkeypatch, tmp_path)
     assert rd.low == 0
 
 
+@pytest.mark.parametrize("watts,why", [
+    (50, "Power in watts is 5.0 W, not at steps"),
+    ("mute", "Power in watts could not be read"),
+])
+def test_table_refuses_the_power_in_watts(radio, monkeypatch, tmp_path, watts, why):
+    rd = floor_radio(radio, watts=watts)
+    code, log = table(monkeypatch, tmp_path, rd, txl)
+    assert code == 8 and why in log and "nothing keyed" in log and "keying" not in log, log
+    assert rd.ptt_ons() == 0 and rd.low == 0 and record() is None
+
+
 @pytest.mark.parametrize("kw,why", [
     (dict(step=14), "the radio drives at step 14, not 1"),
     (dict(fwd=0.29), "more power than step 1 asks: the record's peak forward 0.29 W, at most 0.12 W (40 m)"),
@@ -263,6 +292,15 @@ def test_tx_row_too_many_watts_says_unkey_now(rig):
     p = tr.tx_run(rig, "5", elf)
     assert p.returncode == 3, p.stdout
     assert "more power than step 5 asks: the record's peak forward 0.18 W, at most 0.12 W (40 m): unkey now" in p.stdout, p.stdout
+
+
+def test_tx_row_curve_image_record_is_not_scaled(rig):
+    """review-364, low 13: 0.2 W in a curve image's record is 0.2 W at any meter scale, over step 5's."""
+    elf = tr.tx_rig(rig, txl3=tr.TXL3_RAW, curve=(62.0, 0.343, 0.002125), scale=200)
+    rig.mem["words"]["0x%08x" % (tr.TXL + 16)] = 200
+    p = tr.tx_run(rig, "5", elf)
+    assert p.returncode == 3, p.stdout
+    assert "the record's peak forward 0.20 W, at most 0.12 W (40 m): unkey now" in p.stdout, p.stdout
 
 
 def test_steplimit_step_1_is_under_the_floor():

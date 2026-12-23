@@ -5,13 +5,14 @@ Usage: LINK_PORT=<the radio's USB serial port> link.py step N | ptt SECONDS STEP
 The link's PTT drops on the radio within 1 s if the repeats stop (PTT_TIMEOUT_MS), so a crash here unkeys.
 PTT is capped at 50 s. Every exit sends PTT off and BYE.
 ptt keys only when the radio's STATE, read just before, gives a step in use no higher than STEP (an image with the
-tuner floor drives a low step at the floor while its Low power row is off). While keyed, a step in use over STEP,
+tuner floor drives a low step at the floor while its Low power row is off), and its Power in watts row is at
+steps (in watts, STATE still gives a step the drive doesn't follow). While keyed, a step in use over STEP,
 forward watts over what STEP may show (steplimit.py), or no METERS for 1 s ends the hold at once.
 Every PTT_STATE the radio sends is printed as it comes, with its time and reason, from the first byte on.
 A PTT_STATE off during the hold (a refusal or a trip) ends the hold at once.
 Exit: 0 done; 3 the radio reported PTT off during the hold, or in the closing drain for a reason other than
 as asked or the link closed; 4 no PTT_STATE answered the PTT request;
-5 the port closed; 7 not keyed: the step in use over STEP or not read, or no METERS;
+5 the port closed; 7 not keyed: the step in use over STEP or not read, Power in watts on or not read, or no METERS;
 8 the hold ended for the step in use or the forward watts; 6 stopped by SIGTERM or SIGHUP (PTT off sent as on every exit);
 anything else a usage error or no HELLO_ACK."""
 import contextlib
@@ -32,6 +33,7 @@ import steplimit  # noqa: E402
 PTT_CAP = 50.0
 EXIT_PTT_OFF, EXIT_NO_REPLY, EXIT_CLOSED, EXIT_SIGNAL = 3, 4, 5, 6
 EXIT_REFUSED, EXIT_OVER = 7, 8
+PWR_WATTS = 0x4000 + 989    # Power in watts, in 0.1 W, 0 at steps: a row's item id is 0x4000 + its store id
 METERS_RATE, METERS_GAP_S = 10, 1.0      # METERS a second asked for; none for this long while keyed ends the hold
 # PTT_STATE reasons, docs/protocol.md §5; txcheck is firmware/txrefuse's code (0 none)
 PTT_REASONS = {0: "as asked", 1: "refused by the TX check", 2: "listen-only", 3: "the keep-alive lapsed",
@@ -123,6 +125,14 @@ class Link:
                     return None
                 raise LinkError("ERROR code %d detail %d to %s for item 0x%04x" % (f["code"], f["detail"], t.name, item))
 
+    def watts_why(self):
+        """Why the radio may not drive at its power step (Power in watts on, or not read), or None."""
+        try:
+            v = self.setting(PWR_WATTS)
+        except LinkError as e:
+            return "Power in watts could not be read (%s)" % e
+        return "Power in watts is %.1f W, not at steps: the step doesn't set the drive" % (v / 10.0) if v else None
+
     def ptt_at(self, secs, step):
         """Hold PTT for secs at a step in use no higher than step, its forward watts watched. Returns the exit code."""
         self.send(o.T.SUBSCRIBE, {"stream": o.Stream.METERS, "rate": METERS_RATE, "points": 0})
@@ -140,6 +150,7 @@ class Link:
         else:
             try:
                 steplimit.limits(s["tx_hz"], step)
+                why = self.watts_why()
             except ValueError as e:
                 why = str(e)
         if why:

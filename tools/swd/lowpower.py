@@ -94,6 +94,16 @@ class LowPower:
             raise Failed("the radio sent no STATE")
         return s
 
+    def steps_only(self):
+        """Failed when the power is set in watts, or can't be read: STATE's step is then not what the radio drives at."""
+        try:
+            with linkpy.session(self.port, control=False) as k:
+                why = k.watts_why()
+        except (linkpy.LinkError, linkpy.PortClosed, OSError) as e:
+            why = "Power in watts could not be read: %s" % e
+        if why:
+            raise Failed(why)
+
     def _on(self):
         found, line = mark(), left_on()
         if line:

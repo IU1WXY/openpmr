@@ -492,8 +492,9 @@ def step_why(row, reads, f):
 
 
 def watts_why(row, w):
-    """Why the key-up shows more forward power than the row's step may, or None (pmr171_txlast's peak and scale)."""
-    return steplimit.over(row.spec["hz"], row.spec["step"], w[4], w[10] >> 16)
+    """Why the key-up shows more forward power than the row's step may, or None (pmr171_txlast's peak and scale).
+    fix-364b: on a counts curve the record isn't scaled (meters.c), so no scale is taken out."""
+    return steplimit.over(row.spec["hz"], row.spec["step"], w[4], 100 if getattr(row, "curve", None) else w[10] >> 16)
 
 
 def row_step(sp, reads, f):
