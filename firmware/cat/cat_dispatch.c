@@ -88,13 +88,13 @@ void cat_ctx_init(struct cat_ctx *c, const struct cat_radio_ops *ops,
         cat_parser_init(&c->parser[i]);
 }
 
-int cat_mode_applies(uint8_t cat_mode, int enabled, int fm_path)
+int cat_mode_applies(uint8_t cat_mode, int fm_path)
 {
     if (cat_mode == CAT_M_USB || cat_mode == CAT_M_LSB || cat_mode == CAT_M_AM)
         return 1;
     if (cat_mode == CAT_M_NFM)
         return fm_path != 0;
-    return enabled != 0;
+    return 1;   /* mode-hidden-cat: CW and DIGI, hidden from the Mode key or not */
 }
 
 int cat_rsel_from_cat(uint8_t m, struct cat_rsel *s)
@@ -137,9 +137,9 @@ uint8_t cat_rsel_to_link(const struct cat_rsel *s)
     return s->mode < CAT_RM_COUNT ? m[s->mode] : 1;
 }
 
-int cat_rsel_set(struct cat_rsel *now, const struct cat_rsel *want, int enabled, int fm_path)
+int cat_rsel_set(struct cat_rsel *now, const struct cat_rsel *want, int fm_path)
 {
-    if (!cat_mode_applies(cat_rsel_to_cat(want), enabled, fm_path))
+    if (!cat_mode_applies(cat_rsel_to_cat(want), fm_path))
         return 0;
     if (want->mode == now->mode && want->cw_lsb == now->cw_lsb && want->digi_lsb == now->digi_lsb)
         return 0;
@@ -311,7 +311,7 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
     case CAT_CW_SPEED:  case CAT_DECODE:        case CAT_DECODE_THRESH:
         if (dl) level(c, h, d[0]);
         break;
-    case CAT_CTCSS:          /* 0x26: tx idx, rx idx, leading tone          */
+    case CAT_CTCSS:          /* 0x26: tx idx, rx idx, tone burst            */
         if (dl >= 3) level(c, h, (d[0] & 0xFF) | (d[1] << 8) | (d[2] << 16));
         break;
 
@@ -576,7 +576,7 @@ void cat_push_status(struct cat_ctx *c)
         reply(c, CAT_STATUS, p, n);
 }
 
-uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2])
+uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[3])
 {
     switch (cmd) {
     case CAT_COMPRESSION: out[0] = (struct cat_ctl_set){ CAT_CTL_COMP, v - 1 };          return 1;
@@ -589,7 +589,8 @@ uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2])
     case CAT_CTCSS:
         out[0] = (struct cat_ctl_set){ CAT_CTL_TONE_TX, v & 0xFF };
         out[1] = (struct cat_ctl_set){ CAT_CTL_TONE_RX, (v >> 8) & 0xFF };
-        return 2;
+        out[2] = (struct cat_ctl_set){ CAT_CTL_TONE_BURST, (v >> 16) & 0xFF };
+        return 3;
     default: return 0;
     }
 }

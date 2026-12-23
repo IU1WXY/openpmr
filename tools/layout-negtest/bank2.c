@@ -92,6 +92,12 @@ __attribute__((section(".bank2_code"), noinline, used)) void In_Bank2(void) { si
 #ifdef SECTOR10
 __attribute__((section(".s10"), used)) const unsigned in_s10[4] = { 1 };
 #endif
+#ifdef B2_BIG   /* .bank2_text (at 0x08120000, the last section there): Cold and this end under 4 KB before sector 10 */
+__asm__(".section .bank2_text,\"ax\"\n.space 0x1f000\n.text");
+#endif
+#ifdef B2_ROOM   /* the same with 256 B fewer: 4 KB and a little stay free, allowed */
+__asm__(".section .bank2_text,\"ax\"\n.space 0x1ef00\n.text");
+#endif
 #ifdef BIG
 __attribute__((used)) const unsigned char big[860 * 1024] = { 1 };
 #endif

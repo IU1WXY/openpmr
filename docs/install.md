@@ -1,6 +1,6 @@
 # Installing by USB stick (draft)
 
-The steps below were run on one PMR-171, both ways (OpenPMR over stock and stock back), on 7 Dec 2026, as the README records; the update screen appeared on that radio with the factory stick on 5 Dec. The candidate's own install rows (group A of `docs/test-record.md`) have no result yet, so this page stays marked draft until they do. The error codes and the notes on other sticks come from reading the stock bootloader's code (`docs/reports/usb-update.md`), not from a radio. Keep an SWD backup of your radio's flash and a way to restore it.
+The steps below were run on one PMR-171, both ways (OpenPMR over stock and stock back), on 7 Dec 2026, and checked byte for byte against the radio's original backup, as the README records; the update screen appeared on that radio with the factory stick on 5 Dec. The candidate's own install rows (group A of `docs/test-record.md`: each way twice, with sectors 0, 14 and 15 and the EEPROM read after each) have no result yet, so this page stays marked draft until they do. The error codes and the notes on other sticks come from reading the stock bootloader's code (`docs/reports/usb-update.md`), not from a radio. Keep an SWD backup of your radio's flash and a way to restore it.
 
 The stock bootloader in sector 0 does the work. Neither our firmware nor the stock's own update file ever erases or writes that sector, so the stick stays a way back as long as the bootloader is intact.
 

@@ -523,18 +523,30 @@ float eepromcal_hfp_move(float keyed, int ret, float at_new)
 const uint16_t eepromcal_hfp_row_ids[EEPROMCAL_HFP_SLOTS] = {
     510u, 511u, 512u, 513u, 514u, 515u, 516u, 517u, 518u, 519u, 520u, 524u, 0u, 0u, 525u, 526u, 0u };
 
-typedef struct { uint8_t model, variant; } hfp_row_t;
+/* How the step sets the drive, by model and a range of variant A (a range: EEPROMCAL_ANY_VARIANT is 0,
+ * a real A). HFP_ROW_STEP: row / 100 x 0.55 x step / 25; HFP_COLUMN: B's column at the stock's S. */
+enum { HFP_ROW_STEP = 1, HFP_COLUMN = 2 };
+typedef struct { uint8_t model, a_lo, a_hi, rule; } hfp_row_t;
 static const hfp_row_t hfp_rows[] = {
-    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT }, /* the PMR-171's stock image (hf-power) */
+    /* the PMR-171's stock image (hf-power). A 0-2: the stock scales by S on A 2 alone; variant-drive
+     * (power-path-review H1) scales A 0 and 1 too, so a step cap acts there: below the stock's drive at
+     * every step under 25, the same at 25, never above it */
+    { EEPROMCAL_MODEL_PMR171, 0u, 2u, HFP_ROW_STEP },
+    { EEPROMCAL_MODEL_PMR171, 3u, 0xFFu, HFP_COLUMN },
 };
+
+/* the rule for (model, variant), 0 for a model not traced */
+static uint8_t hfp_rule(uint8_t model, uint8_t variant)
+{
+    for (size_t i = 0; i < sizeof hfp_rows / sizeof hfp_rows[0]; i++)
+        if (hfp_rows[i].model == model && variant >= hfp_rows[i].a_lo && variant <= hfp_rows[i].a_hi)
+            return hfp_rows[i].rule;
+    return 0u;
+}
 
 static int hfp_traced(uint8_t model, uint8_t variant)
 {
-    for (size_t i = 0; i < sizeof hfp_rows / sizeof hfp_rows[0]; i++)
-        if (hfp_rows[i].model == model
-                && (hfp_rows[i].variant == EEPROMCAL_ANY_VARIANT || hfp_rows[i].variant == variant))
-            return 1;
-    return 0;
+    return hfp_rule(model, variant) != 0u;
 }
 
 eepromcal_status_t eepromcal_extract_hfp(const uint8_t *img, size_t len, const uint8_t *blk, size_t blk_len,
@@ -624,7 +636,7 @@ float eepromcal_drive_cap(uint8_t model, uint8_t variant, uint8_t band_index)
 }
 
 /* steps-30-fix (L2): the steps by model and variant, first match wins. The PMR-171's A 2 rule (row / 100 x 0.55
- * x step / 25, capped at 0.55) goes on to 30; A 0 and 1 take the row alone and A 3 and up B's columns, which end
+ * x step / 25, capped at 0.55) goes on to 30; A 0 and 1 take the same rule (#313) and A 3 and up B's columns, which end
  * at the stock's 25. The Q900 (model 0): not known, so at the stock top. The TBR-119: its model id is not known
  * (RFP_SU_MODEL_NOT_KNOWN), so no row: the family's, at the stock top. These are reached by the saved model of
  * a radio run at its own risk (rfp_board_steps_model, steps-30-fix-3): its tables are the PMR-171's row, model 6,
@@ -678,19 +690,19 @@ int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
                          uint8_t range, uint8_t s, float *f)
 {
     const uint8_t top = eepromcal_hfp_top(model, range, variant);   /* steps-30: 30 on A 2, 25 on the others */
-    if (!t || !f || !hfp_traced(model, variant) || top == 0u || s == 0u || s > EEPROMCAL_STEPS_TOP
+    const uint8_t rule = hfp_rule(model, variant);
+    if (!t || !f || rule == 0u || top == 0u || s == 0u || s > EEPROMCAL_STEPS_TOP
             || band_index >= EEPROMCAL_HFP_SLOTS)
         return 0;
     if (s > top)
         s = top;                        /* power-steps: never past the range's top */
     float v;
-    if (variant <= 2u) {
+    if (rule == HFP_ROW_STEP) {
         const uint16_t r = t->row[band_index];
         if (!t->row_ok || r > EEPROMCAL_HFP_ROW_MAX)
             return 0;
         v = (float)r / 100.0f * EEPROMCAL_HFP_CAP;
-        if (variant == 2u)
-            v = v * (float)s / (float)EEPROMCAL_POWER_STEPS;  /* step / 25 of the stock's top (power-steps-3) */
+        v = v * (float)s / (float)EEPROMCAL_POWER_STEPS;  /* step / 25 of the stock's top (power-steps-3, variant-drive) */
     } else {
         if (!t->b_ok)
             return 0;

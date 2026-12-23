@@ -372,3 +372,82 @@ fn a_failure_after_the_format_says_the_stick_was_formatted() {
     let s = formatted_but(&gone);
     assert!(s.contains("was formatted") && s.contains("That drive is gone") && !s.contains("Nothing was"), "{s}");
 }
+
+/// The app's format dialog, answered by the test; it keeps what it was asked.
+struct Says(Answer, std::cell::RefCell<Vec<String>>);
+impl Ask for Says {
+    fn ask(&self, title: &str, text: &str) -> Answer {
+        self.1.borrow_mut().push(format!("{title}\n{text}"));
+        self.0
+    }
+}
+fn says(a: Answer) -> Says {
+    Says(a, Default::default())
+}
+fn swap_list() -> Result<Vec<Drive>, String> {
+    usb_drives(SWAP)
+}
+
+#[test]
+fn only_the_erase_click_in_the_apps_dialog_gives_a_format_token() {
+    let d = usb_drives(SWAP).unwrap().remove(0);
+    let key = d.key.clone();
+    // Leave, closed, timed out: no token, and an older one is gone too
+    for no in [Answer::Leave, Answer::Closed, Answer::TimedOut] {
+        let c = Confirm::default();
+        c.issue(&key, "old".into(), 100);
+        let a = says(no);
+        assert!(confirm_format(&c, swap_list, &key, &a, || Ok("t".into()), || 100).is_err(), "{no:?}");
+        assert_eq!(a.1.borrow().len(), 1, "{no:?}");
+        assert!(allow_format(&c, true, Some("old"), &key, 100).is_err(), "{no:?}");
+        assert!(allow_format(&c, true, Some("t"), &key, 100).is_err(), "{no:?}");
+    }
+    // Erase: the token, once; the dialog named the drive and said it will be erased
+    let c = Confirm::default();
+    let a = says(Answer::Erase);
+    let t = confirm_format(&c, swap_list, &key, &a, || Ok("t".into()), || 100).unwrap();
+    let said = a.1.borrow()[0].clone();
+    for part in [ASK_TITLE, "will be erased", "can't be undone", "serial AAA111", d.model.as_str(), d.path.as_str(), size_text(d.size).as_str()] {
+        assert!(said.contains(part), "{part:?} not in {said:?}");
+    }
+    assert!(allow_format(&c, true, Some(&t), &key, 100).is_ok());
+    assert!(allow_format(&c, true, Some(&t), &key, 100).is_err());
+    // a drive that's gone, or not one to format: no dialog, no token
+    let a = says(Answer::Erase);
+    assert!(confirm_format(&c, swap_list, "no such key", &a, || Ok("t".into()), || 100).is_err());
+    assert!(a.1.borrow().is_empty());
+    // another stick at the same path while the dialog was open: Erase, but no token
+    let n = std::cell::Cell::new(0);
+    let swapped = || {
+        n.set(n.get() + 1);
+        usb_drives(&if n.get() == 1 { SWAP.to_string() } else { SWAP.replace("AAA111", "BBB222") })
+    };
+    assert!(confirm_format(&c, swapped, &key, &says(Answer::Erase), || Ok("t".into()), || 100).is_err());
+    assert!(allow_format(&c, true, Some("t"), &key, 100).is_err());
+}
+
+/// Asks again from inside the dialog, as a second call from the page while the first dialog is open.
+struct Again<'a>(&'a Confirm, String, std::cell::RefCell<Option<(Result<String, String>, usize)>>);
+impl Ask for Again<'_> {
+    fn ask(&self, _: &str, _: &str) -> Answer {
+        let inner = says(Answer::Erase);
+        let r = confirm_format(self.0, swap_list, &self.1, &inner, || Ok("t2".into()), || 100);
+        let asked = inner.1.borrow().len();
+        *self.2.borrow_mut() = Some((r, asked));
+        Answer::Leave
+    }
+}
+
+#[test]
+fn one_format_dialog_at_a_time() {
+    let key = usb_drives(SWAP).unwrap().remove(0).key;
+    let c = Confirm::default();
+    let again = Again(&c, key.clone(), Default::default());
+    assert!(confirm_format(&c, swap_list, &key, &again, || Ok("t1".into()), || 100).is_err());
+    let (second, asked) = again.2.borrow_mut().take().unwrap();
+    assert!(second.unwrap_err().contains("already asking"));
+    assert_eq!(asked, 0);
+    assert!(allow_format(&c, true, Some("t2"), &key, 100).is_err());
+    // the first dialog's end lets the next one ask
+    assert_eq!(confirm_format(&c, swap_list, &key, &says(Answer::Erase), || Ok("t3".into()), || 100).unwrap(), "t3");
+}

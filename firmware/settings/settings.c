@@ -179,6 +179,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* pwr-watts: one power setting in watts for every band, from each band's power table (store 989) */
     { 989, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 500, 5, "Power in watts", "", "steps", NULL, NULL,
       "1-50 W, from each band's power table. Steps, or a band not measured: the power step." },
+    { 996, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Low power", "", "", o_offon, NULL,
+      "On: steps under the tuner's lowest: no SWR, no auto tune. No change where none is measured." },
     /* pwr-table: the power table's points (firmware/pwrtab, store ids 880-963); the first two pick which point */
     { ST_KEY_NONE + 54, 2, ST_NUM, ST_F_TX, A, 1, 0, 16, 1, "Power table band", "", "", NULL, NULL,
       "Which band's measured points the rows below show: the drive's band index, 0-16." },
@@ -208,7 +210,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 653, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 1 kHz", " dB", "", NULL, NULL, "A peak at 1 kHz in the transmit EQ." },
     { 654, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 2 kHz", " dB", "", NULL, NULL, "A peak at 2 kHz in the transmit EQ: presence." },
     { 506, 2, ST_ONOFF, 0, A, 1, 0, 1, 1, "VOX", "", "", o_offon, NULL,
-      "Keys TX on USB audio, with TX audio from USB. After a stop: off, then on again." },
+      "Keys TX on USB TX audio, not in CW, RTTY or PSK. Waits for 3 s of quiet. Locked: off, then on." },
     { 507, 2, ST_NUM, 0, A, 1, 0, 100, 1, "VOX level", " %", "off", NULL, NULL,
       "The USB audio level that keys VOX, % of full scale. It drops 0.5 s after." },
     { 16, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Mic type", "", "", o_mictype, NULL,
@@ -332,6 +334,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Weather fax index of cooperation: 576 for most charts, or 288, as the schedule lists." },
     { 525, 4, ST_TEXT, ST_F_TX, A, 1, 0, 16, 1, "FT8 station", "", "none", NULL, NULL,   /* settings-move-8: 525-532 */
       "Your callsign and 4-character grid, sent by FT8 and FT4. Knob picks, right moves on, left deletes." },
+    { 997, 4, ST_TEXT, 0, A, 1, 0, 30, 1, "JS8 INFO text", "", "factory", NULL, NULL,   /* js8-keypad: 997-1011 */
+      "What INFO sends from the JS8 screen, 30 characters at most. Empty: the radio's model and OPENPMR." },
     { 173, 4, ST_LIST, ST_F_TX, ST_M_NONE, 1, 0, 2, 1, "CW offset", "", "", o_cwoff, NULL,
       "TX: shows the TX frequency of a zero-beat signal. RX: the RX one at the sidetone. Shift: the LO shifts." },   /* menu-out-fix; fix-130-2: hidden, its 3 choices act alike (development/hidden-settings.md) */
     { ST_KEY_NONE + 31, 4, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "CW beacon", "", "", o_offon, NULL,
@@ -353,12 +357,12 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 411, 4, ST_NUM, 0, A, 1, 8, 128, 1, "CW decoder block", "", "", NULL, NULL,
       "How fast the CW decoder follows: smaller is faster and wider. 88 by default." },   /* menu-out-fix-2; decoders-own */
     /* menu-out-fix-5 */
-    { 152, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "AM on Mode", "", "", o_offon, NULL,
-      "Off by default: the Mode key skips AM. On: AM is one of its modes." },
+    { 152, 4, ST_ONOFF, 0, ST_M_NONE, 1, 0, 1, 1, "AM on Mode", "", "", o_offon, NULL,   /* am-fm-always: hidden; nothing on the PMR-171 reads it (development/hidden-settings.md) */
+      "UHSDR's AM switch. Hidden: the Mode key, channels and CAT always set AM." },
     { ST_KEY_NONE + 34, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW on Mode", "", "", o_offon, NULL,
-      "On by default. Off: the Mode key skips CW." },
+      "On by default. Off: the Mode key skips CW; CW channels still come back in CW." },
     { ST_KEY_NONE + 35, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "Digital on Mode", "", "", o_offon, NULL,
-      "On by default. Off: the Mode key skips the digital modes." },
+      "On by default. Off: the Mode key skips the digital modes; digital channels still come back in them." },
     { 430, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW noise cut", "", "", o_offon, NULL,
       "The CW decoder's noise canceller. On by default." },
     { ST_KEY_NONE + 36, 4, ST_LIST, 0, A, 1, 0, 2, 1, "CW spike cut", "", "", o_cwspike, h_cwspike,
@@ -370,10 +374,10 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { ST_KEY_NONE + 39, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW decoder LED", "", "", o_offon, NULL,
       "Shows the CW decoder's signal LED. On by default." },
     /* menu-out-fix-7 */
-    { ST_KEY_NONE + 46, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "FM on Mode", "", "", o_offon, NULL,
-      "Off by default: the Mode key skips FM, except on 10m with LSB/USB auto on. On: FM is one of its modes." },
-    { ST_KEY_NONE + 47, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "SAM on Mode", "", "", o_offon, NULL,
-      "Off by default: the Mode key skips SAM. On: SAM is one of its modes." },
+    { ST_KEY_NONE + 46, 4, ST_ONOFF, 0, ST_M_NONE, 1, 0, 1, 1, "FM on Mode", "", "", o_offon, NULL,   /* fm-recall: hidden; nothing on the PMR-171 reads it since am-fm-always (development/hidden-settings.md) */
+      "UHSDR's FM switch. Hidden: the Mode key, channels and CAT always set FM." },
+    { ST_KEY_NONE + 47, 4, ST_ONOFF, 0, ST_M_NONE, 1, 0, 1, 1, "SAM on Mode", "", "", o_offon, NULL,   /* mode-rows: hidden; SAM is reached by holding MODE in AM, which doesn't read it (development/hidden-settings.md) */
+      "UHSDR's SAM switch. Hidden: holding MODE in AM on the channel screen goes to SAM without reading it." },
     { 554, 5, ST_LIST, 0, A, 1, 0, 2, 1, "Scan range", "", "", o_srange, NULL,
       "What a scan covers in VFO mode: the band, between the two channels below, or your channels list." },
     { 555, 5, ST_NUM, 0, A, 1, 1, 1000, 1, "Scan from channel", "", "", NULL, NULL,
@@ -535,7 +539,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 178, 10, ST_NUM, 0, A, 1, 0, 200, 1, "Voltmeter cal.", "", "", NULL, NULL,
       "Adjusts the supply voltage shown. 100 is no correction." },   /* menu-out-fix */
     { 174, 10, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "Freq. translation", "", "", o_iqmode, NULL,
-      "The LO sits 6 or 12 kHz off the receive frequency. Off is not allowed in AM and FM." },   /* menu-out-fix */
+      "The LO sits 6 or 12 kHz off the receive frequency. AM, FM and CW turn it on at -12 kHz." },   /* menu-out-fix; am-fm-translation */
     { 9, 10, ST_NUM, ST_F_HIOFF, A, 1, 0, 9, 1, "RX codec gain", "", "auto", NULL, NULL,
       "The audio codec's receive input gain, 0 to 8, or auto." },   /* menu-out-fix */
     { 297, 10, ST_NUM, ST_F_TX, A, 10, 0, 25, 1, "TX start muting", " ms", "", NULL, NULL,
@@ -675,14 +679,22 @@ static int32_t row_lo(unsigned row, const st_entry_t *r)
     return (t > 0 && r->hi - t > r->lo) ? r->hi - t : r->lo;
 }
 
+/* A row's live top; a row whose top moves with the board or the mode gets its case here, as row_lo's */
+static int32_t row_hi(unsigned row, const st_entry_t *r)
+{
+    const int32_t t = row == ST_R_PT_STEP ? st_point_step_top() : 0;   /* pwr-watts-top30: the board's top step */
+    return t > 0 && t < r->hi ? t : r->hi;
+}
+
+/* fix-214-lo: the range st_clamp keeps, which the link's SETTING reply advertises too (Tune power's 5-30 in FM) */
+int32_t st_lo(unsigned row) { return row < ST_ROWS ? row_lo(row, &st_table[row]) : 0; }
+int32_t st_hi(unsigned row) { return row < ST_ROWS ? row_hi(row, &st_table[row]) : 0; }
+
 int32_t st_clamp(unsigned row, int32_t v)
 {
     if (row >= ST_ROWS)
         return 0;
-    const st_entry_t *r = &st_table[row];
-    const int32_t lo = row_lo(row, r);
-    const int32_t t = row == ST_R_PT_STEP ? st_point_step_top() : 0;   /* pwr-watts-top30: the board's top step */
-    const int32_t hi = t > 0 && t < r->hi ? t : r->hi;
+    const int32_t lo = st_lo(row), hi = st_hi(row);
     return v < lo ? lo : v > hi ? hi : v;
 }
 
@@ -792,7 +804,7 @@ int32_t st_step(unsigned row, int32_t stored, int dir)
     if (row == ST_R_HOP_RATE)   /* settings-g7-10: the hop glue's rates alone, as UHSDR's case stepped them */
         return st_hop_rate(v, d);
     if (r->opt) {
-        const int32_t lo = row_lo(row, r), k = r->hi - lo + 1;
+        const int32_t lo = st_lo(row), k = st_hi(row) - lo + 1;
         return lo + ((v - lo + d) % k + k) % k;
     }
     const int32_t s = row == ST_R_HOP_START || row == ST_R_HOP_END ? st_hop_step_khz() : r->step > 0 ? r->step : 1;   /* settings-g7-10 */
@@ -852,7 +864,13 @@ void st_desc(unsigned row, int32_t stored, unsigned from, size_t room, struct st
     if (row >= ST_ROWS)
         return;
     const st_entry_t *r = &st_table[row];
-    d->count = (uint16_t)(r->opt ? st_choices(row) : 0u);
+    /* fix-344-3: a list row's choices are those of its live range, st_lo to st_hi, the range the SETTING reply
+     * advertises, so choice n is the value st_lo + n on the wire (Tune power's 5-30 in FM: choice 0 is "25") */
+    const unsigned all = r->opt ? st_choices(row) : 0u;
+    const int32_t lo = st_lo(row), hi = st_hi(row);
+    const unsigned off = all && lo > r->lo ? (unsigned)(lo - r->lo) : 0u;
+    const unsigned live = all && hi >= lo ? (unsigned)(hi - lo + 1) : 0u;
+    d->count = (uint16_t)(off >= all ? 0u : live < all - off ? live : all - off);
     d->step = r->step;
     d->unit = r->unit; d->help = "";
     size_t left = room > ST_DESC_FIXED ? room - ST_DESC_FIXED : 0u;
@@ -860,7 +878,7 @@ void st_desc(unsigned row, int32_t stored, unsigned from, size_t room, struct st
         const char *h = st_help(row, stored);
         d->help = h ? h : "";
         d->unit_len = (uint8_t)strlen(r->unit);
-        const size_t need = 2u + d->unit_len, keep = d->count ? 1u + st_opt(row, 0, t, sizeof t) : 0u;
+        const size_t need = 2u + d->unit_len, keep = d->count ? 1u + st_opt(row, off, t, sizeof t) : 0u;
         size_t n = strlen(d->help);
         const size_t hroom = left > need + keep ? left - need - keep : 0u;
         if (n > hroom) n = hroom;
@@ -869,7 +887,7 @@ void st_desc(unsigned row, int32_t stored, unsigned from, size_t room, struct st
         left = left > need + n ? left - need - n : 0u;
     }
     for (unsigned i = from; i < d->count; i++) {
-        const size_t n = st_opt(row, i, t, sizeof t);
+        const size_t n = st_opt(row, off + i, t, sizeof t);
         if (1u + n > left || d->names_len + 1u + n > sizeof d->names)
             break;
         d->names[d->names_len++] = (uint8_t)n;
