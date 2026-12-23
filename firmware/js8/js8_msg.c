@@ -390,14 +390,42 @@ int js8_huff_decode(const uint8_t *bits, int n, char *out, int max)
     return o;
 }
 
-/* word i: its checkpoint's offset (js8_tables.h), then the words before it in its group of JS8_JSC_STEP */
+/* the bits from bit p of b on, first bit highest: 25 or more of them. Reads 4 bytes: the tables end in 3 bytes of
+ * padding */
+static inline uint32_t jsc_win(const uint8_t *b, uint32_t p)
+{
+    const uint8_t *q = b + (p >> 3);
+    return ((uint32_t)q[0] << 24 | (uint32_t)q[1] << 16 | (uint32_t)q[2] << 8 | q[3]) << (p & 7u);
+}
+/* word i, unpacked (js8_tables.h): its checkpoint's offset, then past the words before it in its group of
+ * JS8_JSC_STEP, 5 codes a read. The text holds until the next call (main loop only, as the table's flash sectors are) */
 static const char *word_of(uint32_t i)
 {
     uint32_t k = i / JS8_JSC_STEP, hi = 0;
     while (hi < js8_jsc_nseg && js8_jsc_seg[hi] <= k) hi++;
-    const char *p = js8_jsc_blob + (hi << 16) + js8_jsc_ck[k];
-    for (uint32_t r = i % JS8_JSC_STEP; r; r--) p += strlen(p) + 1;
-    return p;
+    static char w[JS8_JSC_WMAX + 1];
+    uint32_t p = ((hi << 16) + js8_jsc_ck[k]) * 8u, r = i % JS8_JSC_STEP, o = 0;
+    while (r) {
+        uint32_t v = jsc_win(js8_jsc_blob, p);
+        for (int n = 5; n && r; n--, v <<= 5, p += 5) {
+            const uint32_t c = v >> 27;
+            if (c == 31u) { p += 13; break; }
+            if (!c) r--;
+        }
+    }
+    while (o < JS8_JSC_WMAX) {
+        const uint32_t v = jsc_win(js8_jsc_blob, p), c = v >> 27;
+        if (!c) break;
+        if (c == 31u) { w[o++] = (char)(v >> 19 & 0xFFu); p += 13; }
+        else { w[o++] = (char)('A' - 1 + c); p += 5; }
+    }
+    w[o] = 0;
+    return w;
+}
+/* the index of the k-th word in byte order */
+static uint32_t sorted_at(uint32_t k)
+{
+    return jsc_win(js8_jsc_sorted, k * js8_jsc_sbits) >> (32u - js8_jsc_sbits);
 }
 /* the dictionary word equal to s[0..len), or -1: a binary search in byte order */
 static int32_t jsc_find(const char *s, size_t len)
@@ -405,10 +433,11 @@ static int32_t jsc_find(const char *s, size_t len)
     uint32_t lo = 0, hi = js8_jsc_n;
     while (lo < hi) {
         uint32_t mid = (lo + hi) / 2;
-        const char *w = word_of(js8_jsc_sorted[mid]);
+        const uint32_t i = sorted_at(mid);
+        const char *w = word_of(i);
         int c = strncmp(w, s, len);
         if (c == 0 && w[len]) c = 1;
-        if (c == 0) return (int32_t)js8_jsc_sorted[mid];
+        if (c == 0) return (int32_t)i;
         if (c < 0) lo = mid + 1; else hi = mid;
     }
     return -1;

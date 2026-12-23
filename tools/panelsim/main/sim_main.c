@@ -645,7 +645,7 @@ static void sim_sweep(int live, uint32_t lo, uint32_t hi)   /* a dip 18/35 of th
     {
         const float d = ((float)hz - (float)(lo + (hi - lo) / 35u * 18u)) / (float)((hi - lo) / 2u);   /* 20 m: a dip at 14.180 MHz, SWR 1.2, about 3 at the ends */
         const float swr = 1.2f + 1.8f * d * d, g = (swr - 1.0f) / (swr + 1.0f);
-        const sws_in_t in = { .dt_ms = 5, .keyed = keyed, .power_is_lowest = 1, .tot_s = 61, .reading = keyed, .fwd_w = 5.0f, .rev_w = 5.0f * g * g };
+        const sws_in_t in = { .dt_ms = 5, .keyed = keyed, .power_is_lowest = 1, .tot_s = 61, .reading = keyed, .fwd_w = 5.0f, .rev_w = 5.0f * g * g, .tuned_hz = hz };   /* retunes at once */
         sws_out_t o;
         sws_tick(w, &in, &o);
         if (o.freq_hz)
@@ -1461,6 +1461,7 @@ int main(int argc, char** argv)
 #define RLY_WANT(c, name) do { if (!(c)) { fprintf(man, "# %s failed\n", name); area(name, 0, 0, 1, 1, 2); } } while (0)
         sim_bus_free = 1;   /* the codec's bus free, both relay expanders started */
         pmr171_expanders.started = (__typeof__(pmr171_expanders.started))(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+        pmr171_expanders.relays_set = 1;   /* the start-up sequence went through (review-255, 3.1) */
         /* fix-133-9: a tester build's TX Lock starts on (PMR171_TX_LOCK_DEFAULT, pmr171_release.h), and the TX check
          * refuses every tune with it (TXP_REFUSED_TX_LOCK): the scenes that start a tune turn it off, as the user does */
         if (rly == 1 || rly == 2 || rly == 4) { ts.tx_disable &= (uint8_t)~TX_DISABLE_ALWAYS; }
@@ -1482,20 +1483,25 @@ int main(int argc, char** argv)
             RLY_WANT(!strcmp(k3, "Tuning, lowest power: TUNE stops") && busy && !strcmp(st, "Setting relays") && sim_relay_writes > w0, "rlykeystart");
             RLY_WANT(!strcmp(k4, tun_key_text(TUN_KEY_STOP)) && !Pmr171Tuner_Busy(), "rlykeystop");
         }
-        else if (rly == 2)   /* Auto tune at SWR 2.0: a TX reading over it, then back in receive, a tune starts (glue 430-436) */
+        else if (rly == 2)   /* Auto tune at SWR 2.0: a run of TX readings over it, then back in receive, a tune starts */
         {
             pmr171_tuner_on = 1; pmr171_tuner_auto = 20u;
             for (int i = 0; i < 300; i++) (void)RLY_TICK();   /* the setting taken in receive; the relays moved and settled */
+            RadioManagement_SimSetKeyUpBy(TXSW_BY_LINE);   /* the mic's PTT: only a line or the paddle arms an auto tune (#233) */
             ts.txrx_mode = TRX_MODE_TX; ts.tune = 0;
-            Pmr171Tuner_Reading(10.0f, 3.0f);   /* SWR about 3.4 */
-            (void)RLY_TICK();
-            const int busy_tx = Pmr171Tuner_Busy();
+            int busy_tx = 0;
+            for (unsigned i = 0; i < TUN_AUTO_RUN; i++) {   /* autotune-run (#168): TUN_AUTO_RUN results in a row fire it */
+                Pmr171Tuner_Reading(10.0f, 3.0f);   /* SWR about 3.4 */
+                (void)RLY_TICK();
+                busy_tx |= Pmr171Tuner_Busy();
+            }
             ts.txrx_mode = TRX_MODE_RX;
             (void)RLY_TICK();
             fprintf(man, "# auto: busy in TX %d, said '%s', busy %d\n", busy_tx, t ? t : "", Pmr171Tuner_Busy());
             RLY_WANT(!busy_tx && t && !strcmp(t, "Auto tune, lowest power: TUNE stops") && Pmr171Tuner_Busy(), "rlyautotune");
             (void)Pmr171Tuner_Key(0);
             for (int i = 0; i < 100; i++) (void)RLY_TICK();
+            RadioManagement_SimSetKeyUpBy(TXSW_BY_OTHER);
         }
         else if (rly == 3)   /* every bus write fails: the planner gives up to bypass, then stops for good */
         {

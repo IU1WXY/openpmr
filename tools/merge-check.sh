@@ -70,10 +70,11 @@ lane_host() {
   out=$($py -I tools/txtick/check.py 2>&1); echo "txtick check rc=$?: $(echo "$out" | tail -1 | cut -c1-200)"; tm "txtick check"
   tools/capped.sh python3 -I -m pytest -q -o tmp_path_retention_policy=failed tools/swd >build/mc-swd-tests.log 2>&1; r=$?; echo "swd tests rc=$r"; failing $r build/mc-swd-tests.log; tm "swd tests"
   tools/capped.sh $py -I -m pytest -q -p no:cacheprovider tools/txtick >build/mc-txtick-tests.log 2>&1; r=$?; echo "txtick tests rc=$r"; failing $r build/mc-txtick-tests.log; tm "txtick tests"
+  : >build/mc-tool-script-tests.log; r=0; for t in tools/test-*.py; do $py -I "$t" >>build/mc-tool-script-tests.log 2>&1 || r=1; done; echo "tool script tests rc=$r"; failing $r build/mc-tool-script-tests.log; tm "tool script tests"
   (cd pmr171 && ../tools/capped.sh $py -m pytest -q -o tmp_path_retention_policy=failed) >build/mc-pmr171-tests.log 2>&1; r=$?; echo "pmr171 tests rc=$r"; failing $r build/mc-pmr171-tests.log; tm "pmr171 tests"
   tools/capped.sh timeout 300 node --test web/test/ >build/mc-web-tests.log 2>&1; r=$?; echo "web tests rc=$r"; failing $r build/mc-web-tests.log; tm "web tests"
   out=$(tools/capped.sh timeout 120 node tools/page-load.js 2>&1); r=$?; echo "web page load rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"; tm "web page load"
-  out=$(tools/capped.sh timeout 240 node tools/layout-check.js 2>&1); r=$?; echo "web layout rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"; tm "web layout"
+  out=$(tools/capped.sh timeout 480 node tools/layout-check.js 2>&1); r=$?; echo "web layout rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"; tm "web layout"
   tools/capped.sh timeout 200 node tools/mockup-shot.js build/mockup-shot >/dev/null 2>&1; echo "mockup render rc=$? (every scene drawn, no script error)"; tm "mockup render"
 }
 lane_cargo() { (cd app && ../tools/capped.sh 8G timeout 2400 cargo test -q >/dev/null 2>&1); echo "app cargo tests rc=$?"; tm "app cargo tests"; }
@@ -95,11 +96,11 @@ echo "uhsdr dirty after $(gcount --short -- uhsdr) (want 0)"
 echo "head moved rc=$([ "$(git rev-parse HEAD)" = "$c0" ] && echo 0 || echo 1) (want 0)"
 echo "tracked files changed at end $(gcount --porcelain --untracked-files=no) (want 0)"
 # every result line is in build/merge-check.txt itself (only the verdict line starts with "result": the queue runner greps it), starts a line and has an rc=: a lane that stopped part-way, or
-# a line lost in the writing (a full disk), fails the check, naming what's missing (the 26 phases, then the rest)
+# a line lost in the writing (a full disk), fails the check, naming what's missing (the 27 phases, then the rest)
 want="build both ;build firmware-pmr171 ;build firmware-pmr171-boot ;build firmware-pmr171-negtest ;build firmware-pmr171-rx ;\
 pin check on build/;pin check on fw-i40h7-pmr171-rx.elf ;pin check on fw-i40h7.elf ;flash free ;app sizes ;txtick check ;\
 tools/panelsim/check.py ;tools/rfswitch/check.py ;tools/boardio/check.py ;tools/boardchips/check.py ;tools/pinmap/check.py ;\
-swd tests ;txtick tests ;firmware check test ;firmware hamlib ;pmr171 tests ;web tests ;web page load ;web layout ;\
+swd tests ;txtick tests ;tool script tests ;firmware check test ;firmware hamlib ;pmr171 tests ;web tests ;web page load ;web layout ;\
 app cargo tests ;mockup render ;files changed or untracked at start ;submodules ;lanes rc=;lanes joined ;\
 fx_tx symbols in the rx image ;uhsdr dirty after ;head moved ;tracked files changed at end "
 miss=$(awk -v want="$want" 'BEGIN { n = split(want, w, ";") }

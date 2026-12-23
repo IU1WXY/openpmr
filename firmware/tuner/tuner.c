@@ -644,6 +644,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
     if (t->cfg.time_limit_ms < cap) cap = t->cfg.time_limit_ms;
 
     if (in->tripped != TXPR_OK) { t->tripped = in->tripped; end_abort(t, TUN_RES_PROTECT); }
+    else if (in->key_refused) end_abort(t, TUN_RES_UNKEYED);   /* refusal-ends-tune: a refused key-up is never asked again */
     else if (in->ptt) end_abort(t, TUN_RES_PTT);
     else if (in->stop_key) end_abort(t, TUN_RES_STOP);
     else if (in->hz && in->hz != t->hz) end_abort(t, TUN_RES_STOP);   /* fix-133-13: moved (dial, BAND, CAT, recall) in a gap: no key-up at the old band's step */
@@ -794,14 +795,36 @@ _Bool tun_trim_applies(const tun_t *t, _Bool keyed)
     return t->lay && keyed && t->state == TUN_MATCHED;
 }
 
-_Bool tun_auto_want(tun_t *t, uint32_t hz, uint16_t swr_x100)
+void tun_auto_restart(tun_t *t)
 {
-    if (!t->lay || t->cfg.auto_x100 == TUN_AUTO_OFF || t->phase != P_IDLE) return 0;
+    t->auto_run = 0;
+    t->auto_held = 0;
+}
+
+void tun_auto_hold(tun_t *t)
+{
+    t->auto_run = 0;
+    t->auto_held = 1;
+}
+
+/* autotune-run: one result can show a ratio neither level had (forward and reflected are
+ * read one after the other, on SSB voice too): only a run of results starts a tune */
+_Bool tun_auto_want(tun_t *t, uint32_t hz, float fwd_w, uint16_t swr_x100)
+{
+    const uint8_t run = t->auto_run;
+    t->auto_run = 0;   /* any result that does not count starts the run again */
+    if (!t->lay || t->cfg.auto_x100 == TUN_AUTO_OFF || t->phase != P_IDLE || t->auto_held) return 0;
+    if (!(fwd_w >= TUN_MIN_CALC_W)) return 0;   /* an SSB pause reads as infinite SWR: no reading, no tune */
+    if (swr_x100 == TUN_SWR_FAILED) return 0;
     if (hz < t->lay->lo_hz || hz > t->lay->hi_hz || swr_x100 <= t->cfg.auto_x100) return 0;
     uint8_t b = tun_band(hz);
     if (b == TUN_NO_BAND) return 0;
     if (b == t->auto_band && (hz > t->auto_hz ? hz - t->auto_hz : t->auto_hz - hz) <= tun_reach_hz(t, t->auto_hz))
         return 0;   /* once per part */
+    t->auto_run = (run && b == t->auto_run_band) ? run + 1u : 1u;
+    t->auto_run_band = b;
+    if (t->auto_run < TUN_AUTO_RUN) return 0;
+    t->auto_run = 0;
     t->auto_band = b; t->auto_hz = hz;
     return 1;
 }
@@ -818,6 +841,49 @@ const char *tun_result_text(tun_result_t r)
     };
     return (unsigned)r < TUN_RES_COUNT ? txt[r] : "?";
 }
+
+/* ---- the tune carrier's mode ------------------------------------------------ */
+void tun_mode_arm(tun_modekeep_t *k, const tun_radio_t *now)
+{
+    k->saved = *now;
+    k->held = 1;
+    k->cw = 0;
+}
+
+static int radio_same(const tun_radio_t *a, const tun_radio_t *b)
+{
+    return a->mode == b->mode && a->cw_lsb == b->cw_lsb && a->digi_lsb == b->digi_lsb && a->digital == b->digital
+        && a->filter == b->filter && a->dial_hz == b->dial_hz;
+}
+
+int tun_mode_take(tun_modekeep_t *k, const tun_radio_t *now, uint8_t cw_mode, tun_radio_t *set)
+{
+    if (k->held && k->cw)
+        return 0;
+    if (!k->held || !radio_same(now, &k->saved)) {   /* the user moved the dial, band or mode since the start */
+        k->held = k->cw = 0;
+        return -1;
+    }
+    k->cw = 1;
+    *set = *now;
+    set->mode = cw_mode;
+    set->filter = 0;
+    set->dial_hz = k->saved.dial_hz;   /* the dial stays where the user left it */
+    return 1;
+}
+
+int tun_mode_give(tun_modekeep_t *k, tun_radio_t *back)
+{
+    const int was_cw = k->held && k->cw;
+    if (was_cw)
+        *back = k->saved;
+    k->held = k->cw = 0;
+    return was_cw;
+}
+
+int tun_mode_cw_held(const tun_modekeep_t *k) { return k->held && k->cw; }
+
+int tun_end_drops_ptt(tun_result_t r) { return r == TUN_RES_PTT; }
 
 const char *tun_end_text(tun_result_t r, int bypassed, char *buf, unsigned n)
 {
@@ -871,6 +937,46 @@ void tun_rly_dead(tun_rly_t *r)
     r->failed = TUN_RLY_DEAD;
     r->hold = 0;
     r->tries = 0;
+}
+
+_Bool tun_rly_unknown(const tun_rly_t *r, _Bool rest_due)
+{
+    return rest_due || (r->failed == TUN_RLY_DEAD && (r->known & tun_rly_all(r->map)) != tun_rly_all(r->map));
+}
+
+_Bool tun_rly_retry(tun_rly_t *r)
+{
+    if (r->failed != TUN_RLY_DEAD || (r->known & tun_rly_all(r->map)) == tun_rly_all(r->map))
+        return 0;
+    r->failed = TUN_RLY_FALLBACK;
+    r->want = r->safe;
+    r->tries = 0;
+    return 1;
+}
+
+unsigned tun_rly_gate(tun_rly_t *r, tun_rly_clk_t *c, const tun_rly_gate_in_t *in)
+{
+    if (in->vu)   /* relay-rest-hf: V/UHF keys outside the HF tuner's relays; relay-vuhf (the owner, 22 Dec 2026):
+                   * so it never waits for them to move or settle, nor for the next recall */
+        return TUN_RGATE_GO;
+    if (in->rest_due)
+        return TUN_RGATE_UNKNOWN;
+    if (!in->inited)
+        return TUN_RGATE_GO;
+    if ((r->known & tun_rly_all(r->map)) == tun_rly_all(r->map)) {
+        c->set = 0;
+        c->gap = 0;
+    }
+    if (!tun_rly_unknown(r, 0))
+        return TUN_RGATE_ON;
+    const _Bool due = !c->set || in->now_ms - c->at >= c->gap;
+    if (!in->keyed && due && (!in->probe || in->probe(in->ctx)) && tun_rly_retry(r)) {
+        c->gap = !c->set ? TUN_RLY_RETRY_MS
+               : c->gap >= TUN_RLY_RETRY_MAX_MS / 2u ? TUN_RLY_RETRY_MAX_MS : 2u * c->gap;
+        c->set = 1;
+        c->at = in->now_ms;
+    }
+    return TUN_RGATE_UNKNOWN;
 }
 
 tun_gate_t tun_key_gate(tun_kwait_t *w, uint32_t now_ms, _Bool quiet, _Bool due, uint32_t limit_ms)
@@ -956,6 +1062,8 @@ void tun_rly_done(tun_rly_t *r, const tun_rly_act_t *act, _Bool ok)
 {
     if (!ok) {
         r->fails++;
+        if (act->kind == TUN_RLY_PULSE)   /* relay-gate-2 (review-255, 1.2): the strobe may have gone low: moved */
+            r->known &= ~(1u << act->relay);
         if (act->kind == TUN_RLY_RELEASE)
             r->hold = 1;   /* fix-104-1 (point 6): the coil may still be driven: released again, no settle yet */
         if (++r->tries >= TUN_RLY_TRIES) {   /* fix-104-1 (point 4): give up on it */
@@ -1007,6 +1115,11 @@ tun_icon_t tun_icon(const tun_t *t, int on)
     if (t->phase != P_IDLE) return TUN_ICON_ON;
     if (t->state == TUN_MATCHED) return TUN_ICON_MATCHED;
     return t->failed ? TUN_ICON_FAILED : TUN_ICON_ON;
+}
+
+tun_icon_t tun_icon_tx(const tun_t *t, int on, int keyed)
+{
+    return t->lay && keyed ? TUN_ICON_KEYED : tun_icon(t, on);
 }
 
 _Bool tun_swr_trip_held(const tun_t *t)

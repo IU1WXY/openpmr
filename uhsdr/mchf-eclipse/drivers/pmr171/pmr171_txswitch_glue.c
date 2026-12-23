@@ -16,6 +16,7 @@
 #include "pmr171_txswitch_glue.h"
 #include "pmr171_eepromcal_glue.h"
 #include "pmr171_txcarrier_glue.h"
+#include "pmr171_fault.h"
 #ifdef PMR171_CAT
 #include "cat_driver.h"
 #include "pmr171_cat_glue.h"
@@ -27,6 +28,9 @@ uint8_t pmr171_txsw_pins_up;            /* PB1 and PA9 set up as outputs (first 
 __attribute__((used)) volatile uint16_t pmr171_txsw_unkey_fails;
 static txsw_latch_t latch;              /* the last check's frequency, and the keyed one: steps 4-6
                                            ran, the unkey undoes them (latched: tx-recheck finding A) */
+
+static volatile uint8_t guard_keyed;   /* the stall guard's keyed: set with the latch, cleared once the unkey's steps have run */
+static uint8_t unkey_run;              /* 1: UnkeyOps built the unkey's steps; Run's end (Pmr171TxSwitch_Ran) clears guard_keyed */
 
 static const txsw_row_t *row(void)
 {
@@ -85,6 +89,11 @@ int Pmr171TxSwitch_VuRefused(uint32_t hz)
     return txsw_vu_unknown(row(), hz) != 0u;
 }
 
+int Pmr171TxSwitch_VuPath(uint32_t hz)
+{
+    return txsw_band(row(), hz) == TXSW_VU;
+}
+
 int Pmr171TxSwitch_KeyUpRefused(uint32_t hz)
 {
     txsw_latch_check(&latch, hz);
@@ -95,9 +104,15 @@ int Pmr171TxSwitch_KeyUpRefused(uint32_t hz)
             && txsw_cal_refused(row(), hz, Pmr171EepromCal_TxBandIndex(hz, NULL), &pmr171_txcal) == 0u
             && Pmr171EepromCal_HfFactor(hz, 0u, NULL) >= 0 && hdac.Instance != NULL  /* hf-power: its inputs known */
             && Pmr171TxCarrier_Refused(hz) == 0u           /* tx-carrier: step 8's values known */
-            && exp2_code(hz) >= 0)                         /* vu-exp2: the stock's exp 2 bits known */
+            && exp2_code(hz) >= 0                          /* vu-exp2: the stock's exp 2 bits known */
+            && Pmr171EepromCal_PwrWBad(hz) == 0            /* review-66 note 6: no 0.1-0.9 W setting */
+            && Pmr171EepromCal_PwrTableBad(hz) == 0)       /* #66 blocking 1: watts set, the band's table usable */
     {
         return 0;
+    }
+    if (r == TXSW_MAY_KEY && (Pmr171EepromCal_PwrWBad(hz) != 0 || Pmr171EepromCal_PwrTableBad(hz) != 0))
+    {
+        why = TXPR_BAD_SETTING;                   /* the strip names the setting (txprotect glue) */
     }
     if (r == TXSW_NO_PATH)
     {
@@ -116,13 +131,19 @@ unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by)
     /* the stock's PTT source: 1 the wired PTT (exp 1 bits 8-10 = 7), else 0 (= 1); a key-up from a
      * line on the radio (the mic's PTT or the paddle), as the caller says: PA9 with PB1 on HF, as the
      * stock's keyed read; never on a CAT, link or tune key-up (tx-review-3 finding 5) */
-    /* keyup-exp-2: CAT's PTT is the stock's source 2 (exp 1 bits 8-10 not written); CW outside an SWR sweep's
-     * scan (the stock's ts+0xb3 2 and ts+0x142 not 1) holds the HF strobe low the whole key-up */
-    const int cw = ts.dmod_mode == DEMOD_CW && !Pmr171SwrSweep_Scan();
+    /* keyup-exp-2: CAT's PTT is the stock's source 2 (exp 1 bits 8-10 not written); CW (the stock's ts+0xb3 2
+     * and ts+0x142 not 1) holds the HF strobe low the whole key-up: the tune and the SWR sweep key in CW */
+    const int cw = ts.dmod_mode == DEMOD_CW;
     /* keyup-exp-3: VOX is source 2 as CAT (0x0806bf82) */
     /* vu-exp2: TUNE and the paddle keep the last key-up's source (no ts+0x1c write, keyup-exp-3) */
     const uint8_t src = txsw_source_last(&last_src, (txsw_by_t)by, Board_PttDahLinePressed() ? 1 : 0, cw);
     const unsigned n = txsw_latch_key(&latch, txsw_key_path_x(row(), latch.check_hz, src, exp2_code(latch.check_hz), ops));
+    if (latch.keyed)
+    {
+        guard_keyed = 1u;
+        Pmr171Fault_WdgKeyed(1);        /* the IWDG at about 1.25 s while keyed: a priority-0 hang (issue #152) */
+    }
+    __DSB();                            /* keyed in memory before the steps run: the stall guard reads it */
     return txsw_spk_key(row(), spk_mode(), spk_on(row()), &spk, ops, n);   /* spkamp-tx: the amp off first */
 }
 
@@ -137,6 +158,11 @@ int Pmr171TxSwitch_MoveRefused(uint32_t hz)
     /* the stock's band index too: the DAC values were for the key-up's (tx-review-3 finding 2) */
     return latch.keyed && txsw_move_refused(row(), latch.key_hz, Pmr171EepromCal_TxBandIndex(latch.key_hz, NULL),
                                             hz, Pmr171EepromCal_TxBandIndex(hz, NULL)) != 0u; /* nothing switched: nothing to undo */
+}
+
+int Pmr171TxSwitch_Keyed(void)
+{
+    return guard_keyed;                 /* read from SysTick (the stall guard) */
 }
 
 int Pmr171TxSwitch_HfKeyed(uint32_t hz)
@@ -154,7 +180,19 @@ unsigned Pmr171TxSwitch_UnkeyOps(txsw_op_t *ops)
      * a key-up with bit 3 left low) */
     const unsigned n = txsw_unkey_rx(pmr171_rfpath_exp2_rx, ops, txsw_unkey(row(), latch.keyed, ops));
     txsw_latch_unkey(&latch);
+    unkey_run = 1u;                     /* the guard stays keyed until Run has run these steps */
     return txsw_spk_unkey(row(), &spk, ops, n);   /* spkamp-tx: the amp on again last, if the key-up turned it off */
+}
+
+void Pmr171TxSwitch_Ran(void)
+{
+    if (unkey_run)
+    {
+        unkey_run = 0u;
+        guard_keyed = 0u;               /* the unkey's steps have run: the stall guard stands down */
+        __DSB();
+        Pmr171Fault_WdgKeyed(0);        /* and the IWDG back to about 32 s */
+    }
 }
 
 #ifndef PMR171_RX_ONLY

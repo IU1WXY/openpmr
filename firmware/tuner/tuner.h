@@ -36,7 +36,7 @@
  * no row in the band table: step 1, fix-133-10), keyed through the radio's normal key-up (txprotect
  * included); the SWR trip acts only over the board's tune limit (tun_swr_trip_held).  Relays move only unkeyed
  * (tune-power): each new set drops the key, moves, settles, keys again and reads.
- * Any trip, the stop key, PTT, power not the tune's step, the radio leaving TX in
+ * Any trip, a refused key-up (never asked again), the stop key, PTT, power not the tune's step, the radio leaving TX in
  * a reading, the step limit, the time limit (the tune's whole time, relay busy
  * time included) or TOT (its keyed time) ends the tune; it then bypasses unless the best so far is within
  * the accept limit and the end was a limit (steps or time). */
@@ -71,6 +71,10 @@
 #define TUN_PREP_MAX_MS     1000u   /* the lowest power step and the key-up must come by then */
 #define TUN_MIN_CALC_W      0.25f   /* UHSDR's SWR_MIN_CALC_POWER: under it, unread */
 #define TUN_SWR_INF         0xFFFFu /* reflected at or above forward, or unread */
+#define TUN_SWR_FAILED      0u      /* the auto trigger: a failed reading (NaN or infinite watts) */
+/* The auto trigger: meter results in a row over the setting before it fires.  A
+ * result comes every 5 reads of the 10 ms loop (METERS_PWR_SAMPLES), 50 ms: 200 ms. */
+#define TUN_AUTO_RUN        4u
 #define TUN_SEARCH_STOCK    0u      /* the stock's short search (the default) */
 #define TUN_SEARCH_LONG     1u      /* ours: grid, lines and polish, aiming at TUN_GOOD_X100 */
 #define TUN_STOCK_MARGIN_PCT 105u   /* the stock keeps a match up to 5 % over VSWR-TUNER */
@@ -173,6 +177,7 @@ typedef struct {
     uint32_t      busy_ms;          /* tune-timestop: time passed with relays moving (dt_ms 0 then): the tune's time and keyed time only */
     _Bool         stop_key, ptt;    /* pressed since the last tick */
     _Bool         keyed;            /* the radio is in TX now */
+    _Bool         key_refused;      /* refusal-ends-tune: the glue asked for the key-up and TX didn't come up: ends (TUN_RES_UNKEYED) */
     _Bool         power_is_lowest;  /* the power is the tune's step (tun_tune_step; the lowest without data) */
     txpr_reason_t tripped;          /* txprotect: a trip, its latch, or its key-up refusal */
     uint8_t       tot_s;            /* TOT-TIMER: 40-60, 61 off */
@@ -236,6 +241,9 @@ typedef struct {
     txpr_reason_t tripped;
     uint8_t       auto_band;        /* the band and frequency the auto trigger last fired at: once per part */
     uint32_t      auto_hz;
+    uint8_t       auto_run;         /* results in a row over the auto setting, this key-up */
+    uint8_t       auto_run_band;    /* the band of that run */
+    uint8_t       auto_held;        /* tune-arms-auto: this key-up never starts an auto tune */
     uint8_t       failed;           /* the last tune ended with no match (the stock's grey T) */
 } tun_t;
 
@@ -260,8 +268,15 @@ void         tun_bypass(tun_t *t, tun_out_t *out);
 /* The meter's trim gate: the band's trim applies only matched, in TX. */
 _Bool        tun_trim_applies(const tun_t *t, _Bool keyed);
 /* The auto trigger: true once per band when it is on, no tune is running and a
- * normal TX's SWR went over it.  The glue starts the tune after the unkey. */
-_Bool        tun_auto_want(tun_t *t, uint32_t hz, uint16_t swr_x100);
+ * normal TX's SWR went over it in TUN_AUTO_RUN results in a row, each read with
+ * at least TUN_MIN_CALC_W forward; a result under either, or TUN_SWR_FAILED,
+ * starts the run again.  The glue starts the tune after the unkey. */
+_Bool        tun_auto_want(tun_t *t, uint32_t hz, float fwd_w, uint16_t swr_x100);
+/* A key-up (the glue calls it in RX): the auto trigger's run starts again, and a hold ends. */
+void         tun_auto_restart(tun_t *t);
+/* tune-arms-auto: this key-up came from CAT, the app, a digital mode or the beacon: tun_auto_want
+ * says no until tun_auto_restart. */
+void         tun_auto_hold(tun_t *t);
 uint32_t     tun_pattern(const tun_layout_t *lay, uint8_t side, uint8_t l_mask, uint8_t c_mask);
 _Bool        tun_decode(const tun_layout_t *lay, uint32_t relays, uint8_t *side,
                         uint8_t *l_mask, uint8_t *c_mask);   /* 0: bypassed */
@@ -314,12 +329,38 @@ tun_key_t    tun_key(const tun_t *t, const tun_key_in_t *k, int is_long, uint32_
 const char  *tun_key_text(tun_key_t k);
 /* The main view's T, as the stock's: off dim grey, on white, matched (state 1) green, a failed
  * tune grey; none with no tuner. */
-typedef enum { TUN_ICON_NONE, TUN_ICON_OFF, TUN_ICON_ON, TUN_ICON_MATCHED, TUN_ICON_FAILED } tun_icon_t;
+typedef enum { TUN_ICON_NONE, TUN_ICON_OFF, TUN_ICON_ON, TUN_ICON_MATCHED, TUN_ICON_FAILED, TUN_ICON_KEYED } tun_icon_t;
 tun_icon_t   tun_icon(const tun_t *t, int on);
+/* As tun_icon, and keyed 1 while a tune or SWR sweep carrier is keyed (the stock's ts+0x142, UHSDR's
+ * ts.tune, in TX): TUN_ICON_KEYED whatever on is, as the stock's 0x08050d00 (tune-ui); none with no tuner. */
+tun_icon_t   tun_icon_tx(const tun_t *t, int on, int keyed);
 /* 1 while a tune runs: txprotect's swr_tune.  The stock skips its SWR trip for the whole tune; ours
  * trips only over the board's tune limit (txpr_board_t.swr_tune_max, fix-133-tune), its count kept
  * across the tune's key-ups.  The TX timer and every other protection still hold. */
 _Bool        tun_swr_trip_held(const tun_t *t);
+
+/* ---- the tune carrier's mode (the stock's key helper, docs/stock-firmware.md tuner bullet) ----
+ * The stock saves the mode, sets CW for the tune carrier and puts the mode back after it.  The glue
+ * takes the radio's mode here before the tune's TX check (so the check is CW's), sets what take
+ * returns, and gives it back at every end: done, failed, refused, stopped, a protection trip, and
+ * the power-off save (so the next start-up has the user's mode).  mode and digital are the glue's
+ * own numbers; filter 0 is the mode's own (last used) filter. */
+typedef struct { uint8_t mode, cw_lsb, digi_lsb, digital; uint16_t filter; uint32_t dial_hz; } tun_radio_t;
+typedef struct { tun_radio_t saved; uint8_t held, cw; } tun_modekeep_t;
+/* At the tune's start: saves *now; the mode is left as it is until the key-up (no gap in CW while in
+ * receive, for PTT or FT8's restore to act in). */
+void         tun_mode_arm(tun_modekeep_t *k, const tun_radio_t *now);
+/* In the key-up's own tick, the relays settled: 1, *set is cw_mode at the same dial, the sidebands and
+ * digital mode as they are, the CW mode's own filter (set it, then key).  0: CW is set already, *set
+ * untouched.  -1: not armed, or the dial, band, mode, sides or filter moved since the arm: no key-up,
+ * the keeper is empty and nothing needs putting back. */
+int          tun_mode_take(tun_modekeep_t *k, const tun_radio_t *now, uint8_t cw_mode, tun_radio_t *set);
+/* 1 once per take: *back is the saved radio.  0 when CW was never set.  The keeper is empty after. */
+int          tun_mode_give(tun_modekeep_t *k, tun_radio_t *back);
+/* 1 while the tune's CW is set: PTT is refused, FT8's restore waits. */
+int          tun_mode_cw_held(const tun_modekeep_t *k);
+/* 1 when a tune's end must drop the PTT request: the PTT or paddle press that stopped it keys nothing after. */
+int          tun_end_drops_ptt(tun_result_t r);
 
 /* ---- the relay planner (the glue drives the expanders) ----------------------
  * A model's latching relays, from its layout's row (tun_rlymap_t; fix-26-5).  The PMR-171's: 20, two coil codes
@@ -380,6 +421,33 @@ uint32_t tun_tx_hz(uint32_t tx_dial_hz, _Bool keyed, int32_t xit_hz, int32_t cw_
 #define TUN_RLY_TRIES 3u
 enum { TUN_RLY_OK, TUN_RLY_FALLBACK, TUN_RLY_DEAD };
 void     tun_rly_dead(tun_rly_t *r);
+/* relay-gate (#227 review; the owner, 21 Dec 2026): the relays' state can't be confirmed: the planner stopped
+ * (TUN_RLY_DEAD) with a relay not known, or a relay row's rest write still due (the expander's rest_due).  Every
+ * key-up is refused while it holds.  tun_rly_retry sends a stopped planner with a relay not known back to the
+ * bypass (TUN_RLY_FALLBACK, TUN_RLY_TRIES tries anew; failing, it stops again); 1 when it did.  The glue calls
+ * it at a refused key-up, at most once per TUN_RLY_RETRY_MS.  Every relay: the row's, tun_rly_all(r->map). */
+#define TUN_RLY_RETRY_MS 1000u
+_Bool    tun_rly_unknown(const tun_rly_t *r, _Bool rest_due);
+_Bool    tun_rly_retry(tun_rly_t *r);
+/* relay-gate-2 (review-255): the relay part of the glue's key-up gate, ahead of tun_key_gate.  A rest write due
+ * refuses on every model, a tuner set up or not (1.1); no tuner: GO; relays not known: UNKNOWN, and a retry
+ * round (tun_rly_retry) runs only out of TX, when probe says rows 5 and 6 answer, the first at once and each
+ * next one gap ms after the last (TUN_RLY_RETRY_MS, doubled each round up to TUN_RLY_RETRY_MAX_MS: at most
+ * TUN_RLY_TRIES failed pulses a round, 2.2); the clock starts only when a round ran (4.1) and is reset once
+ * every relay is known.  ON: carry on to the tune's own wait.  relay-rest-hf (the owner, 21 Dec 2026): only on
+ * the HF path: vu, the key-up's TX frequency on the V/UHF path (the TX switch's txsw_band, TXSW_VU), keys from its
+ * own port, outside the tuner's relays: ON (GO with no tuner set up), a rest due or not, and no retry round. */
+#define TUN_RLY_RETRY_MAX_MS 60000u
+typedef struct { uint32_t at, gap; uint8_t set; } tun_rly_clk_t;
+typedef struct {
+    _Bool inited, rest_due, keyed, vu;
+    uint32_t now_ms;
+    _Bool (*probe)(void *ctx);   /* NULL: no probe */
+    void *ctx;
+} tun_rly_gate_in_t;
+/* ON: on to the key-up wait (tun_key_gate); GO: key now, the tuner holds nothing (V/UHF, no tuner); UNKNOWN: refuse */
+enum { TUN_RGATE_ON, TUN_RGATE_GO, TUN_RGATE_UNKNOWN };
+unsigned tun_rly_gate(tun_rly_t *r, tun_rly_clk_t *c, const tun_rly_gate_in_t *in);
 /* fix-104-1 (#104 review, point 2): the key-up's wait.  GO: key now; WAIT: not yet, the request stays set;
  * LATE: waited limit_ms since the first WAIT: refuse it.  quiet: no relay to move, no coil held, settled;
  * due: the match for the TX frequency is still to be switched in (tun_recall_due).  A wait not asked about

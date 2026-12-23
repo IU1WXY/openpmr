@@ -28,6 +28,11 @@
 /uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.*     @picocryptfan @aramder
 /uhsdr/mchf-eclipse/drivers/pmr171/pmr171_meters_glue.*    @picocryptfan @aramder
 
+# The fault path and the stall guard: TX off and a reset on a fault, or on a keyed main loop held up (issue #152)
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_fault.c          @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_fault.h          @picocryptfan @aramder
+/uhsdr/mchf-eclipse/basesw/ovi40-h7/Src/stm32h7xx_it.c     @picocryptfan @aramder
+
 # Guards below the gate: they could move a TX bit without it (BK4819 TX writes, the expander's TX bits,
 # the RTS rule, the full image's pin list)
 /firmware/bk4819/     @picocryptfan @aramder
@@ -49,6 +54,10 @@
 /web/dfu.js           @picocryptfan @aramder
 /web/dfu-flow.js      @picocryptfan @aramder
 /web/serial-update.js @picocryptfan @aramder
+/web/stockimage.js    @picocryptfan @aramder
+/web/stockbackup.js   @picocryptfan @aramder
+/web/stockrestore.js  @picocryptfan @aramder
+/web/stockrestore-ui.js @picocryptfan @aramder
 /web/fwimage.js       @picocryptfan @aramder
 /tools/make-update.py @picocryptfan @aramder
 /tools/swd/run.py     @picocryptfan @aramder
@@ -87,10 +96,15 @@
 /tools/check-record.sh         @picocryptfan @aramder
 /tools/test-pr-merge.sh        @picocryptfan @aramder
 
+# The checks GitHub runs on every pull request (issue #9)
+/.github/workflows/            @picocryptfan
+/tools/ci-step.sh              @picocryptfan
+
 # The rules themselves
 /CLAUDE.md          @picocryptfan @aramder
 /CONTRIBUTING.md    @picocryptfan @aramder
 /.github/CODEOWNERS @picocryptfan @aramder
+/.github/workflows/ @picocryptfan @aramder
 /docs/working.md    @picocryptfan @aramder
 /docs/project-rules.md @picocryptfan @aramder
 /docs/maintainers/  @picocryptfan @aramder
