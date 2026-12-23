@@ -33,6 +33,10 @@ static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72, sideband-auto: a mode 
                                                    * a pick, until the user's first; UK_MODES none */
 static uint8_t last_heard = UK_MODES, last_dmod;   /* decoder-side: Now's mode and demod at its last look */
 static uint8_t voice_dm, voice_band = 0xFFu;   /* decoder-side 2: voice SSB's last side, and the band it was on */
+#define NO_CHAN 0xFFFFu                    /* chanui.h CHANUI_ON_NONE, scan.h SCAN_NO_MEM */
+static uint16_t on_chan = NO_CHAN, voice_ch = NO_CHAN;   /* dec-chan: the channel the radio is on (NotPick's); the one voice_dm was on */
+static uint8_t own_dec, own_voice;         /* dec-chan: the VFO left for a channel: a decoder was on, and voice's side there */
+static uint8_t stop_owed, stop_dm;         /* stop-keyed: a decoder stopped while keyed, voice's side owed after the over; the demod then */
 static uint8_t sb_back;                    /* Back: LSB or USB is voice to go back to, not a flip */
 static uint8_t last_ft = 1, last_js = 3;   /* id 523's last FT8 or FT4, and last JS8 submode */
 static uint32_t dial_mem[UM_DIAL_ROWS];    /* the operator's last frequency per dial row: mode and band */
@@ -102,8 +106,8 @@ unsigned Pmr171ModeKey_Now(void)
     /* decoder-side: a decoder turned on past Set (the link's FT8_CTL and JS8_CTL, the settings rows) finds the side the
      * mode before it left in the demod: not a pick, so the next band change puts it on uk_sb_side's */
     const bool past = h != last_heard && ts.dmod_mode == last_dmod;
-    if ((h == UK_MD_LSB || h == UK_MD_USB) && !(past && uk_sb_kind(last_heard) == UK_SB_DMOD))
-    { voice_dm = ts.dmod_mode; voice_band = (uint8_t)ts.band->band_mode; }   /* voice's own side, not one a decoder left */
+    if ((h == UK_MD_LSB || h == UK_MD_USB) && !stop_owed && !(past && uk_sb_kind(last_heard) == UK_SB_DMOD))
+    { voice_dm = ts.dmod_mode; voice_band = (uint8_t)ts.band->band_mode; voice_ch = on_chan; }   /* voice's own side, not one a decoder left */
     if (past && lsb >= 0 && uk_sb_kind(h) == UK_SB_DMOD) { sb_auto = (uint8_t)h; sb_auto_lsb = (uint8_t)lsb; }
     last_heard = (uint8_t)h;
     last_dmod = ts.dmod_mode;
@@ -214,17 +218,71 @@ uint16_t Pmr171ModeKey_SideAt(unsigned h, uint16_t dm, uint32_t hz)
     return lsb ? DEMOD_LSB : DEMOD_USB;
 }
 
+/* a decoder stopped: voice's side on this band, or on this channel; a channel recalled with the decoder on keeps the
+ * side it was stored with, in the demod now (a recall leaves ts.band on the VFO's); else the band's own */
+static uint16_t voice_side(void)
+{
+    if (voice_band == ts.band->band_mode && voice_ch == on_chan)
+        return voice_dm;
+    return on_chan != NO_CHAN ? ts.dmod_mode : (uint16_t)Pmr171ModeKey_SsbSide(df.tune_new);
+}
+
+/* dec-chan: the VFO is left for a channel or a scan (vfo_snap): voice's side on it, and whether a decoder is on, whose
+ * side is then the one the VFO's mode is kept with */
+void Pmr171ModeKey_OwnSave(void)
+{
+    const unsigned h = Pmr171ModeKey_Now();
+    own_dec = uk_sb_kind(h) == UK_SB_DMOD || stop_owed;
+    own_voice = (uint8_t)((h == UK_MD_LSB || h == UK_MD_USB) && !stop_owed ? ts.dmod_mode : voice_side());
+}
+
+/* and the VFO is back with the mode it had (apply_named, after own_mode and its dial): a decoder stopped on the channel
+ * left the VFO its side, so voice goes on its own */
+void Pmr171ModeKey_OwnBack(void)
+{
+    const unsigned h = heard();
+    if (own_dec && (h == UK_MD_LSB || h == UK_MD_USB) && ts.dmod_mode != own_voice)
+        UiDriver_SetDemodMode(own_voice);
+    voice_dm = own_voice;   /* and for a decoder still on, stopped on the VFO */
+    voice_band = (uint8_t)ts.band->band_mode;
+    voice_ch = NO_CHAN;
+}
+
 /* the owner, 21 Dec 2026: "Set the side band automatically for the default or recommended side band for each band and mode" */
 void Pmr171ModeKey_DecSide(unsigned was)
 {
     const unsigned h = Pmr171ModeKey_Now();
-    if (h == was || ts.tune || ts.txrx_mode != TRX_MODE_RX)
-        return;   /* no other mode, or keyed: the next band change sets it */
+    if (h == was)
+        return;   /* no other mode */
+    const bool stop = uk_sb_kind(was) == UK_SB_DMOD && (h == UK_MD_LSB || h == UK_MD_USB);
+    stop_owed = 0;
+    if (ts.tune || ts.txrx_mode != TRX_MODE_RX)
+    {   /* keyed: a start's side waits for the next band change, a stop's for the over's end (Poll) */
+        if (stop) { stop_owed = 1; stop_dm = ts.dmod_mode; }
+        return;
+    }
     uint16_t dm = Pmr171ModeKey_SideAt(h, ts.dmod_mode, df.tune_new);
-    if (uk_sb_kind(was) == UK_SB_DMOD && (h == UK_MD_LSB || h == UK_MD_USB))   /* stopped: voice's side on this band, else the band's own */
-        dm = voice_band == ts.band->band_mode ? voice_dm : (uint16_t)Pmr171ModeKey_SsbSide(df.tune_new);
+    if (stop)
+        dm = voice_side();
     if (dm != ts.dmod_mode)
         UiDriver_SetDemodMode(dm);
+    last_dmod = ts.dmod_mode;
+}
+
+/* stop-keyed: from the main loop (Pmr171UiKeys_Poll): the over ended, voice back on its side. Not when a mode, a decoder
+ * or a side was set since: that stands */
+void Pmr171ModeKey_Poll(void)
+{
+    if (!stop_owed || ts.tune || ts.txrx_mode != TRX_MODE_RX || ts.ptt_req)
+        return;
+    stop_owed = 0;
+    const unsigned h = heard();
+    if ((h != UK_MD_LSB && h != UK_MD_USB) || ts.dmod_mode != stop_dm)
+        return;
+    const uint16_t dm = voice_side();
+    if (dm != ts.dmod_mode)
+        UiDriver_SetDemodMode(dm);
+    last_heard = (uint8_t)heard();
     last_dmod = ts.dmod_mode;
 }
 
@@ -274,6 +332,7 @@ static int mk_set(unsigned m)
     if (m >= UK_MODES || ts.tune || ts.txrx_mode != TRX_MODE_RX)
         return 0;
     const unsigned was = Pmr171ModeKey_Now();   /* note()s too */
+    stop_owed = 0;   /* stop-keyed: the user's pick stands */
     const int now = sb_now(was);
     const int flip = now < 0 || sb_back ? -1 : uk_sb_flip(was, now, m);
     if (flip >= 0)
@@ -350,14 +409,17 @@ static int mk_set(unsigned m)
     return um_dial_digital(m) && !d.hz ? 2 : 1;
 }
 
-/* a side a channel, a scan or the VFO's return set (apply_named), not the user: no pick. Now is called before it */
-void Pmr171ModeKey_NotPick(void)
+/* a side a channel, a scan or the VFO's return set (apply_named), not the user: no pick. Now is called before it. ch:
+ * the channel, NO_CHAN for none */
+void Pmr171ModeKey_NotPick(uint16_t ch)
 {
+    on_chan = ch;
     const unsigned h = heard();
     const int lsb = sb_now(h);
     last_heard = (uint8_t)h;
     last_dmod = ts.dmod_mode;
     sb_auto = UK_MODES;
+    stop_owed = 0;
     if (lsb >= 0 && !(sb_mem[h] && uk_sb_pick(sb_mem, h) == lsb)) { sb_auto = (uint8_t)h; sb_auto_lsb = (uint8_t)lsb; }
 }
 

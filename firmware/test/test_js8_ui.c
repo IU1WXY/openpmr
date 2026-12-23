@@ -49,7 +49,9 @@ uint8_t Pmr171Ft8_State(uint8_t *clk, uint32_t *utc, uint32_t *cyc) { *clk = 0; 
 static const char *auto_stop;   /* why the automatic replies went off (pmr171_js8_glue.c), or NULL */
 const char *Pmr171Js8_AutoStop(void) { return auto_stop; }
 int Pmr171UiModes_StripRight(int end, uint16_t bg) { (void)bg; return end; }
-void Pmr171UiModes_StripSig(char *b, size_t n) { if (n) b[0] = 0; }
+static const char *sb_mark = "-U";
+const char *Pmr171UiModes_Side(void) { return sb_mark; }
+void Pmr171UiModes_StripSig(char *b, size_t n) { snprintf(b, n, "%s", sb_mark); }
 const mv_layout_t *Pmr171MainView_Layout(void) { layout.col = &colours; return &layout; }
 bool Pmr171MainView_ClockText(char *out, size_t n) { (void)n; out[0] = 0; return false; }
 void UiLcdHy28_DrawFullRect(uint16_t x, uint16_t y, uint16_t h, uint16_t w, uint16_t c) { (void)x; (void)y; (void)h; (void)w; (void)c; }
@@ -186,6 +188,13 @@ static void test_write(void)
     CHECK(!SEEN("Draft"), "the draft gone: '%s'", drawn);
     (void)press(UK_MENU, true, 0);
     CHECK(SEEN("dB   Hz"), "held: the decodes: '%s'", drawn);
+    /* sb-mark: the side after the name, drawn again when it changes, and only then */
+    sb_mark = "-L"; clear(); (void)Pmr171Js8Ui_Tick(0, 0);
+    CHECK(SEEN("JS8-L|Normal|"), "LSB: '%s'", drawn);
+    clear(); (void)Pmr171Js8Ui_Tick(0, 0);
+    CHECK(!SEEN("JS8"), "not again: '%s'", drawn);
+    sb_mark = "-U"; clear(); (void)Pmr171Js8Ui_Tick(0, 0);
+    CHECK(SEEN("JS8-U|Normal|"), "USB: '%s'", drawn);
     /* the ready answers, from the row picked */
     (void)press(UK_MENU, false, 0);
     CHECK(SEEN("To Q2DEF") && SEEN("HEARING") && SEEN("CQ TEST {CALL}") && SEEN("(A-CALL text 2: empty)"), "'%s'", drawn);

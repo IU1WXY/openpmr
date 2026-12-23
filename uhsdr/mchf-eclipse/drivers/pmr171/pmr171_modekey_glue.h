@@ -18,10 +18,13 @@ uint16_t Pmr171ModeKey_BandSide(unsigned h, uint16_t dm, uint32_t hz);   /* ssb-
 /* a decoder started past Set (the link's FT8_CTL and JS8_CTL, the FT8 and Decoder rows): was = Pmr171ModeKey_Now() before
  * it, then this: the new mode goes at once on the user's last pick for it, else the band's recommended side */
 void Pmr171ModeKey_DecSide(unsigned was);
+void Pmr171ModeKey_Poll(void);        /* the main loop: voice's side back when a decoder was stopped during the over that ended */
 uint16_t Pmr171ModeKey_SideAt(unsigned h, uint16_t dm, uint32_t hz);   /* sideband-auto-2: as BandDemod, for mode h taken before */
 uint32_t Pmr171ModeKey_SsbSide(uint32_t hz);   /* sideband-auto-2: UHSDR's auto LSB/USB, from uk_sb_rows */
 void Pmr171ModeKey_DigiFlip(void);   /* sb-rtty: the DIGI side toggled, noted as the pick */
-void Pmr171ModeKey_NotPick(void);    /* the side in use was set by a channel or a scan: no pick */
+void Pmr171ModeKey_NotPick(uint16_t ch);   /* the side in use was set by a channel (ch, 0xFFFF none) or a scan: no pick */
+void Pmr171ModeKey_OwnSave(void);    /* dec-chan: the VFO left for a channel or a scan, voice's side on it kept */
+void Pmr171ModeKey_OwnBack(void);    /* and back: voice on it when the decoder it was left with is gone */
 int Pmr171ModeKey_Back(unsigned mode);   /* Set for the end of a tile's mode: LSB and USB are voice, never a flip */
 unsigned Pmr171ModeKey_Now(void);     /* the uk_mode heard, UK_MODES for one not in the list */
 int Pmr171ModeKey_Set(unsigned mode); /* 0: refused (sending or tuning, as UHSDR's own MODE); 1 set;

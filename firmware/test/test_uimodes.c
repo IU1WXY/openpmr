@@ -417,8 +417,26 @@ static void test_dial(void)
         if (uk_wspr_dial_hz[b]) CHECK(um_dial_start(UK_MD_WSPR, UM_RG_ITU2, uk_wspr_dial_hz[b], NULL).hz == uk_wspr_dial_hz[b], "WSPR band %u", b);
 }
 
+static void test_strip_fit(void)
+{
+    static const uint8_t drop[] = { 4, 3 };
+    const int w[] = { 42, 84, 17, 34, 34 };   /* FT8-U 14.074.000 RX even 15 s: 211 px */
+    uint32_t k;
+    CHECK(um_strip_fit(w, 5, drop, 2, 239, &k) == 7 && k == 0x1Fu, "all, 7 px apart");
+    CHECK(um_strip_fit(w, 5, drop, 2, 400, &k) == 7 && k == 0x1Fu, "never wider than 7");
+    CHECK(um_strip_fit(w, 5, drop, 2, 223, &k) == 3 && k == 0x1Fu, "all, 3 px apart");
+    CHECK(um_strip_fit(w, 5, drop, 2, 222, &k) == 7 && k == 0x0Fu, "one px less: the first of drop leaves, whole");
+    CHECK(um_strip_fit(w, 5, drop, 2, 185, &k) == 7 && k == 0x07u, "then the second");
+    CHECK(um_strip_fit(w, 5, drop, 2, 100, &k) == 3 && k == 0x07u, "nothing more may leave");
+    const int e[] = { 42, 0, 17 };
+    CHECK(um_strip_fit(e, 3, NULL, 0, 66, &k) == 7 && k == 0x05u, "an empty item takes no gap");
+    CHECK(um_strip_fit(w, 1, NULL, 0, 42, &k) == 7 && k == 1u, "one item");
+    CHECK(!strcmp(um_side(1), "-L") && !strcmp(um_side(0), "-U"), "the side's mark");
+}
+
 int main(void)
 {
+    test_strip_fit();
     test_exit();
     test_dial();
     test_dial_keep();

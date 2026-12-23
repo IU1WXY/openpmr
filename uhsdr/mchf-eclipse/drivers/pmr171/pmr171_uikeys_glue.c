@@ -1273,6 +1273,7 @@ void Pmr171UiKeys_Poll(void)
     init_once();
     if (uc.part != UK_UC_NONE)
         uncover_part();   /* linked-off-2: one part of a staged uncover a pass, the keys after it */
+    Pmr171ModeKey_Poll();
     alert_poll();
     uk_vol_seen(&st, Pmr171Cat_RxGet(RXP_SVOL));   /* keys-ind: volume 0 is mute, whatever set it (AF panel, CAT, the app) */
 #ifndef PMR171_RX_ONLY

@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include "uikeys.h"
 #include "uimodes.h"
 #include "sbflip.h"
@@ -36,7 +37,7 @@ enum { DigitalMode_None = 0, DigitalMode_RTTY = 1, DigitalMode_BPSK = 2 };
 enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
 typedef struct { uint8_t band_mode; } BandInfo;
 static const BandInfo bands[3] = { { 0 }, { 1 }, { 2 } };   /* below 10 MHz, to 30 MHz, 6 m and up */
-static struct { uint8_t dmod_mode, digi_lsb, digital_mode, tune, txrx_mode, lsb_usb_auto_select, iq_freq_mode, vfo_mem_mode;
+static struct { uint8_t dmod_mode, digi_lsb, digital_mode, tune, txrx_mode, ptt_req, lsb_usb_auto_select, iq_freq_mode, vfo_mem_mode;
                 uint16_t demod_mode_disable; uint8_t cat_band_index; uint32_t flags1, flags2; bool cw_lsb; const BandInfo *band; } ts;
 static struct { uint32_t tune_new, tune_old; } df;
 static struct { struct { uint32_t dial_value; uint16_t decod_mode, digital_mode; } band[3]; } vfo[2];
@@ -46,6 +47,9 @@ static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV's start side, not
 static uint8_t last_heard = UK_MODES, last_dmod;  /* decoder-side: Now's last look */
 static uint16_t pmr171_sb_keep[UK_SB_KEEP_IDS];   /* sb-poweroff: the picks saved with the settings */
 static uint8_t voice_dm, voice_band = 0xFFu, sb_back;   /* decoder-side 2 */
+#define NO_CHAN 0xFFFFu
+static uint16_t on_chan = NO_CHAN, voice_ch = NO_CHAN;   /* dec-chan */
+static uint8_t own_dec, own_voice, stop_owed, stop_dm;   /* stop-keyed */
 static uint8_t last_ft = 1, last_js = 3;
 static uint32_t dial_mem[UM_DIAL_ROWS];
 static uint16_t pmr171_dial_keep[UM_DIAL_KEEP_IDS];
@@ -107,19 +111,20 @@ static uint32_t HAL_GetTick(void) { return 0; }   /* ft8-stall-4: Pmr171ModeKey_
 static struct { uint32_t mode_set_ms, demod_ms, freq_set_ms, mode_set_n, demod_n, freq_set_n; } pmr171_linkdiag;
 static void Pmr171LinkDiag_Span(volatile uint32_t *max, volatile uint32_t *n, uint32_t t0) { (void)max; (void)t0; (*n)++; }
 
-void Pmr171ModeKey_NotPick(void);
+void Pmr171ModeKey_NotPick(uint16_t ch);
+void Pmr171ModeKey_Poll(void);
 int Pmr171ModeKey_Set(unsigned m);
 #include RM_FN
 #include MKG_FN
 #include CHUIG_FN
 #include UID_FN
 #include UKG_FN
-#include UMG_FN   /* pmr171_uimodes_glue.c's mode_now */
+#include UMG_FN   /* pmr171_uimodes_glue.c's mode_now and Pmr171UiModes_Side */
 
 static void reset(uint8_t region, uint32_t hz)
 {
     for (unsigned i = 0; i < UK_MODES; i++) sb_mem[i] = 0;
-    sb_auto = last_heard = UK_MODES; last_dmod = 0; voice_band = 0xFFu;
+    sb_auto = last_heard = UK_MODES; last_dmod = 0; voice_band = 0xFFu; stop_owed = 0; ts.ptt_req = 0; on_chan = voice_ch = NO_CHAN; own_dec = own_voice = 0;
     for (unsigned i = 0; i < UM_DIAL_ROWS; i++) dial_mem[i] = 0;
     for (unsigned i = 0; i < UM_DIAL_KEEP_IDS; i++) pmr171_dial_keep[i] = 0;
     dial_restored = 1;
@@ -672,13 +677,13 @@ int main(void)
         const uint8_t own = ts.dmod_mode;
         CHECK(own == (p == 1 ? DEMOD_USB : DEMOD_LSB));
         for (int c = 0; c < 2; c++) {
-            (void)Pmr171ModeKey_Now(); set_cat_mode(c ? CAT_M_LSB : CAT_M_USB); Pmr171ModeKey_NotPick();
+            (void)Pmr171ModeKey_Now(); set_cat_mode(c ? CAT_M_LSB : CAT_M_USB); Pmr171ModeKey_NotPick(7u);
             CHECK(Pmr171ModeKey_Now() == UK_MD_SSTV && sb_mem[UK_MD_SSTV] == p && ts.dmod_mode == (c ? DEMOD_LSB : DEMOD_USB));
         }
-        set_mode(own, 0); Pmr171ModeKey_NotPick();
+        set_mode(own, 0); Pmr171ModeKey_NotPick(NO_CHAN);
         CHECK(Pmr171ModeKey_Now() == UK_MD_SSTV && sb_mem[UK_MD_SSTV] == p && ts.dmod_mode == own);
         CHECK(Pmr171ModeKey_BandDemod(DEMOD_LSB, 14230000u) == (p == 2 ? DEMOD_LSB : DEMOD_USB));
-        Pmr171ModeKey_NotPick();   /* BandDemod armed the other band's side: this one's again */
+        Pmr171ModeKey_NotPick(NO_CHAN);   /* BandDemod armed the other band's side: this one's again */
         ts.dmod_mode = own == DEMOD_LSB ? DEMOD_USB : DEMOD_LSB;   /* the user's flip, by any way in */
         CHECK(Pmr171ModeKey_Now() == UK_MD_SSTV && sb_mem[UK_MD_SSTV] == (own == DEMOD_LSB ? 1u : 2u));
     }
@@ -724,6 +729,85 @@ int main(void)
         UiDriver_SelectBandMemory(VFO_A, 1); (void)Pmr171ModeKey_Now(); ts.dmod_mode = DEMOD_LSB;   /* LSB picked in FT8 */
         CHECK(Pmr171ModeKey_Now() == UK_MD_FT8 && sb_mem[UK_MD_FT8] == 2u && mode_now() == UM_M_FT8);
         TURN(pmr171_ft8_mode = 0); CHECK(ts.dmod_mode == DEMOD_USB);
+    }
+
+    /* stop-keyed: FT8 or SSTV on over voice, stopped by a program during an over: nothing while keyed, tuning or with a
+     * PTT asked for; then voice on the side it had, once, and no pick */
+    for (int v = 0; v < 2; v++) for (int k = 0; k < 3; k++) for (int d = 0; d < 2; d++) {
+        reset(UM_RG_ITU2, d ? 7150000u : 7074000u);
+        const uint8_t own = v ? DEMOD_LSB : DEMOD_USB, dec = d ? DEMOD_LSB : DEMOD_USB;
+        ts.dmod_mode = own;
+        TURN(if (d) pmr171_decoder = 6; else pmr171_ft8_mode = 1);
+        CHECK(ts.dmod_mode == dec);
+        if (k == 1) ts.tune = 1; else ts.txrx_mode = TRX_MODE_TX;
+        TURN(pmr171_ft8_mode = pmr171_decoder = 0);
+        Pmr171ModeKey_Poll(); (void)Pmr171ModeKey_Now(); CHECK(ts.dmod_mode == dec);
+        ts.tune = 0; ts.txrx_mode = TRX_MODE_RX;
+        if (k == 2) { ts.ptt_req = 1; Pmr171ModeKey_Poll(); CHECK(ts.dmod_mode == dec); ts.ptt_req = 0; }
+        Pmr171ModeKey_Poll();
+        CHECK(ts.dmod_mode == own && Pmr171ModeKey_Now() == (v ? UK_MD_LSB : UK_MD_USB) && !sb_mem[UK_MD_FT8] && !sb_mem[UK_MD_SSTV]);
+        ts.dmod_mode = v ? DEMOD_USB : DEMOD_LSB; Pmr171ModeKey_Poll(); CHECK(ts.dmod_mode != own);   /* a side picked after it holds */
+    }
+    /* set since the over: a side, a mode, a channel or the decoder again stands, and nothing is owed later */
+    for (int c = 0; c < 4; c++) {
+        reset(UM_RG_ITU2, 7074000u);
+        ts.dmod_mode = DEMOD_LSB;
+        TURN(pmr171_ft8_mode = 1); ts.txrx_mode = TRX_MODE_TX;
+        TURN(pmr171_ft8_mode = 0);
+        if (c == 0) TURN(pmr171_ft8_mode = 1);
+        ts.txrx_mode = TRX_MODE_RX;
+        if (c == 1) CHECK(Pmr171ModeKey_Set(UK_MD_USB) == 1);
+        if (c == 2) { (void)Pmr171ModeKey_Now(); set_cat_mode(CAT_M_USB); Pmr171ModeKey_NotPick(7u); }
+        if (c == 3) ts.dmod_mode = DEMOD_CW;
+        Pmr171ModeKey_Poll();
+        CHECK(ts.dmod_mode == (c == 3 ? DEMOD_CW : DEMOD_USB));
+        ts.dmod_mode = DEMOD_USB; Pmr171ModeKey_Poll(); CHECK(ts.dmod_mode == DEMOD_USB);
+    }
+    /* dec-chan (review-n10 2): a decoder on over voice on the VFO (side v), a channel stored on side s recalled, the
+     * decoder stopped on it, in receive or during an over (k): the channel's side, not the VFO's; then back on the VFO
+     * (apply_named's order: OwnSave, the channel, NotPick; own_mode, OwnBack, NotPick): voice's own there */
+    for (int v = 0; v < 2; v++) for (int s = 0; s < 2; s++) for (int d = 0; d < 2; d++) for (int k = 0; k < 2; k++) for (int b = 0; b < 2; b++) {
+        reset(UM_RG_ITU2, b ? 14200000u : 7150000u);
+        ts.band = &bands[b];
+        const uint8_t own = v ? DEMOD_LSB : DEMOD_USB, ch = s ? DEMOD_LSB : DEMOD_USB;
+        ts.dmod_mode = own;
+        TURN(if (d) pmr171_decoder = 6; else pmr171_ft8_mode = 1);
+        const uint8_t dec = ts.dmod_mode;
+        const uint32_t dial = df.tune_new;
+        (void)Pmr171ModeKey_Now(); Pmr171ModeKey_OwnSave();
+        df.tune_new = b ? 7171000u : 14230000u; set_cat_mode(s ? CAT_M_LSB : CAT_M_USB); Pmr171ModeKey_NotPick(7u);
+        (void)Pmr171ModeKey_Now();
+        if (k) ts.txrx_mode = TRX_MODE_TX;
+        TURN(pmr171_ft8_mode = pmr171_decoder = 0);
+        ts.txrx_mode = TRX_MODE_RX; Pmr171ModeKey_Poll();
+        CHECK(ts.dmod_mode == ch && Pmr171ModeKey_Now() == (s ? UK_MD_LSB : UK_MD_USB));
+        TURN(pmr171_ft8_mode = 1); TURN(pmr171_ft8_mode = 0);   /* once more, now over the channel's voice */
+        CHECK(ts.dmod_mode == ch);
+        set_mode(dec, 0); df.tune_new = dial; Pmr171ModeKey_OwnBack(); Pmr171ModeKey_NotPick(NO_CHAN);
+        CHECK(ts.dmod_mode == own && Pmr171ModeKey_Now() == (v ? UK_MD_LSB : UK_MD_USB));
+        CHECK(!sb_mem[UK_MD_FT8] && !sb_mem[UK_MD_SSTV]);
+    }
+    /* the decoder still on when the VFO is back, whoever started it where: its side there, then voice's own when it stops */
+    for (int v = 0; v < 2; v++) for (int c = 0; c < 2; c++) {
+        reset(UM_RG_ITU2, 7150000u);
+        ts.dmod_mode = v ? DEMOD_LSB : DEMOD_USB;
+        const uint8_t own = ts.dmod_mode;
+        if (c) TURN(pmr171_ft8_mode = 1);
+        const uint8_t kept = ts.dmod_mode;
+        (void)Pmr171ModeKey_Now(); Pmr171ModeKey_OwnSave();
+        df.tune_new = 14230000u; set_cat_mode(v ? CAT_M_USB : CAT_M_LSB); Pmr171ModeKey_NotPick(7u);
+        if (!c) TURN(pmr171_ft8_mode = 1);
+        (void)Pmr171ModeKey_Now();
+        set_mode(kept, 0); df.tune_new = 7150000u; Pmr171ModeKey_OwnBack(); Pmr171ModeKey_NotPick(NO_CHAN);
+        CHECK(ts.dmod_mode == kept && Pmr171ModeKey_Now() == UK_MD_FT8);
+        TURN(pmr171_ft8_mode = 0);
+        CHECK(ts.dmod_mode == own);
+    }
+    /* sb-mark: the side after a mode screen's name: DIGI's own, else the demod's; CW, AM and FM show none */
+    for (int l = 0; l < 2; l++) for (uint8_t m = 0; m < DEMOD_NUM_MODE; m++) {
+        ts.dmod_mode = m; ts.digi_lsb = (uint8_t)l;
+        const char *w = m == DEMOD_DIGI ? (l ? "-L" : "-U") : m == DEMOD_LSB ? "-L" : m == DEMOD_USB ? "-U" : "";
+        CHECK(!strcmp(Pmr171UiModes_Side(), w));
     }
 
     printf("test_modeset_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);

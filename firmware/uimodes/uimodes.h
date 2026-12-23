@@ -105,6 +105,12 @@ um_out_t um_press(um_state_t *s, unsigned key, int is_long, int arg);
 typedef struct { const char *key, *what; } um_pair_t;
 size_t um_bar(const um_state_t *s, const um_pair_t **out);
 
+/* sb-mark: the head line's items (w: their widths, 0 for none) in room px: the gap between them, 7 px down to 3, that
+ * holds them all; when 3 doesn't, the items in drop's order leave whole, one at a time. keep: the items left, a bit each */
+int um_strip_fit(const int *w, unsigned n, const uint8_t *drop, unsigned nd, int room, uint32_t *keep);
+/* sb-mark: the sideband in use, after a digital mode's name: "-L" or "-U" */
+const char *um_side(int lsb);
+
 #define UM_MSG_TX    "Sends: off in this receive-only image"   /* PMR171_RX_ONLY only */
 #define UM_MSG_SENDLINE "The send line comes in a later image"
 #define UM_MSG_AUTOCALL "Auto-call: no texts stored yet"

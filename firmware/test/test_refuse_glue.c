@@ -57,6 +57,19 @@ static int row_ft8(unsigned v)
     return 0;
 }
 
+/* the Decoder row, setting 540 */
+static uint8_t pmr171_decoder;
+static int row_decoder(unsigned v)
+{
+    refused = NULL;
+    switch (ST_R_DECODER)
+    {
+#include RFG_540
+    default: break;
+    }
+    return 0;
+}
+
 /* the keys (pmr171_uikeys_glue.c) */
 typedef struct { uint32_t lo, hi; } BandInfo;
 static const BandInfo b40 = { 7000000u, 7300000u }, b20 = { 14000000u, 14350000u }, gen = { 0u, 0u };
@@ -131,6 +144,16 @@ int main(void)
     keyed = 0;
     sides = 0;
     CHECK(row_ft8(2) == 0 && pmr171_ft8_mode == 2 && sides == 1);
+
+    /* setting 540, the Decoder row: the same (review-n10 3) */
+    keyed = 1; pmr171_decoder = 0; sides = 0;
+    CHECK(row_decoder(2) == 1 && refused == busy && pmr171_decoder == 0 && sides == 0);
+    pmr171_decoder = 6;
+    CHECK(row_decoder(1) == 1 && refused == busy && pmr171_decoder == 6);   /* another one */
+    CHECK(row_decoder(6) == 0 && refused == NULL && pmr171_decoder == 6);
+    CHECK(row_decoder(0) == 0 && refused == NULL && pmr171_decoder == 0);   /* the stop goes through */
+    keyed = 0; sides = 0;
+    CHECK(row_decoder(2) == 0 && pmr171_decoder == 2 && sides == 1);
 
     /* the keys: ts.band says 40 m, but the dial (or a memory) has the radio on 20 m */
     ts.band = &b40; df.tune_new = 14074000u; keyed = 1;

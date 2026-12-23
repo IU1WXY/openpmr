@@ -23,6 +23,7 @@
 #include "audio_driver.h"
 #include "keys.h"
 #include "uikeys.h"
+#include "psk.h"   /* sb-mark: PSK125 */
 #include "pmr171_modekey_glue.h"   /* decoders-mode: Pmr171ModeKey_Now */
 #include "uiapps.h"
 #include "pmr171_uikeys_glue.h"
@@ -257,7 +258,7 @@ extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
 #define SETWALK_PARTS 10u   /* fix-338-2: setwalk1 to setwalk10, the settings walk's rows in parts of at most 18.0 of the record's 24 MB (MiB), measured (check.py reads this line) */
-static const char* const UI_SCENES[] = { "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "cwstored", "txoffnote", "mutenote", "bothnote" };
+static const char* const UI_SCENES[] = { "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "cwstored", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -845,6 +846,108 @@ static void mode_pick(const char* s)
     if (!Pmr171UiModes_Up()) mode_fail(s, "the mode's screen is not up");
     /* owner-asks: on a span with no row the screen itself says so (it covers the key line) */
     if (!ft8 && (Pmr171UiModes_Msg() == NULL || strcmp(Pmr171UiModes_Msg(), UK_MSG_NODIAL) != 0)) mode_fail(s, "the mode's screen does not say there is no usual frequency");
+}
+
+/* sb-mark (ft8side, ft8side144): each digital mode's screen names the side in use, drawn again when the side changes, with the head
+ * line at its fullest (the seconds clock running, the volts, the tuner's T, NR+NB; then keyed too), on 14 or 144 MHz.
+ * "lost" in the manifest counts any text cut.
+ * Each view ends with a scene mark, so the covered-text check is each view's own. */
+static bool printed(size_t from, const char* want)
+{
+    char t[64];
+    int k = 0, n = 0;
+    for (size_t i = from; i + 1 < rec_len; i += rec[i] == REC_DELAY ? 5u : 2u)
+    {
+        if (rec[i] == REC_TEXT_END) { k = 0; n = 0; continue; }
+        if (rec[i] != REC_TEXT || k++ < 8) continue;
+        const char c = (char)rec[i + 1];
+        if (c != 0) { if (n < (int)sizeof t - 1) t[n++] = c; continue; }
+        t[n] = 0;
+        if (!strcmp(t, want)) return true;
+        k = 0; n = 0;
+    }
+    return false;
+}
+static void side_texts(size_t from)   /* what the head line got since from, for a failure's message */
+{
+    int k = 0, y = 0;
+    for (size_t i = from; i + 1 < rec_len; i += rec[i] == REC_DELAY ? 5u : 2u)
+    {
+        if (rec[i] == REC_TEXT_END) { k = 0; continue; }
+        if (rec[i] != REC_TEXT) continue;
+        if (k == 2) y = rec[i + 1];
+        if (k++ < 8 || y >= 16) continue;
+        fputc(rec[i + 1] ? rec[i + 1] : '|', stderr);
+        if (rec[i + 1] == 0) k = 0;
+    }
+    fputc(' ', stderr);
+}
+static void side_mark(const char* s)
+{
+    if (strncmp(s, "ft8side", 7)) return;
+    const int f = !strcmp(s, "ft8side144");   /* two scenes: one record holds no more */
+    static const struct { uint8_t m; const char *name, *item, *keyed; } c[] = {
+        { UK_MD_FT8, "FT8", NULL, "TX" }, { UK_MD_FT4, "FT4", NULL, "TX" }, { UK_MD_JS8, "JS8", NULL, "2/3" }, { UK_MD_WSPR, "WSPR", NULL, NULL },
+        { UK_MD_RTTY, "RTTY", "VFO A", "TX" }, { UK_MD_PSK, "PSK125", "VFO A", "TX" }, { UK_MD_FDV, "FreeDV", "no sync", "TX" }, { UK_MD_DIGI, "DIG", "VFO A", "TX" },
+        { UK_MD_CW, "CW", NULL, "TX" } };
+    extern RTC_TimeTypeDef sim_rtc; extern int sim_n_rtcset;
+    int k = 0;
+    sim_rtc.Hours = 12; sim_rtc.Minutes = 34; sim_rtc.Seconds = 56; sim_n_rtcset = 1;
+    ts.rtc_present = true;
+    pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a };
+    pmr171_tuner_on = 1;
+    psk_ctrl_config.speed_idx = PSK_SPEED_125;
+    sim_fdv = 1;   /* "no sync", the longest */
+    steps(150);   /* the clock read once */
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++)
+    {
+        const uint32_t hz = f ? 144174000u : 14074000u;
+        char why[80], md[16], fq[16];
+        const uint8_t dig = c[i].m == UK_MD_RTTY || c[i].m == UK_MD_PSK || c[i].m == UK_MD_FDV || c[i].m == UK_MD_DIGI;
+        (void)Pmr171ModeKey_Set(UK_MD_AM);   /* out of the last one, so no pick of a side */
+        steps(20);
+        df.tune_new = hz;
+        if (!Pmr171ModeKey_Set(c[i].m)) mode_fail(s, "the mode was refused");
+        df.tune_new = hz;
+        UiDriver_FrequencyUpdateLOandDisplay(true);
+        ts.dsp.active |= DSP_NR_ENABLE | DSP_NB_ENABLE;
+        snprintf(fq, sizeof fq, f ? "144.174" : "14.074");
+        for (int l = 0; l < 2; l++, k++)
+        {
+            snprintf(md, sizeof md, "%s%s", c[i].name, c[i].m == UK_MD_CW ? "" : l ? "-L" : "-U");
+            const size_t from = rec_len;
+            if (c[i].m == UK_MD_CW) { }
+            else if (dig) { ts.digi_lsb = (uint8_t)l; UiDriver_SetDemodMode(DEMOD_DIGI); }
+            else UiDriver_SetDemodMode(l ? DEMOD_LSB : DEMOD_USB);
+            steps(40);
+            snprintf(why, sizeof why, "case %d: %s not drawn on %s MHz", k, md, fq);
+            if ((c[i].m != UK_MD_CW || l == 0) && !printed(from, md)) { side_texts(from); mode_fail(s, why); }
+            if (!l && c[i].m != UK_MD_CW)
+            {
+                snprintf(why, sizeof why, "case %d: %s: the volts, the clock, T or %s not drawn in full on %s MHz", k, md, c[i].item ? c[i].item : fq, fq);
+                const bool wspr = c[i].m == UK_MD_WSPR;
+                if (!printed(from, wspr ? (f ? "144.174000" : "14.074000") : c[i].item ? c[i].item : fq) || (!wspr && !printed(from, "13.8 V"))) { side_texts(from); mode_fail(s, why); }
+            }
+            put(REC_SCENE, 0);
+            const size_t tx = rec_len;
+            if (c[i].keyed)
+            {
+                sim_js8_tx = c[i].m == UK_MD_JS8;
+                if (c[i].m == UK_MD_FDV) sim_fdv = 2;
+                ts.txrx_mode = TRX_MODE_TX;   /* the screens' own redraw alone: the main loop would run the TX switch */
+                Pmr171MainView_Refresh();
+                for (int n = 0; n < 40; n++) { sim_ms += 10; Pmr171UiModes_Poll(true); }
+                snprintf(why, sizeof why, "case %d: %s keyed: %s not drawn on %s MHz", k, md, c[i].keyed, fq);
+                if (!printed(tx, c[i].keyed) || (c[i].m != UK_MD_CW && !printed(tx, md))) { side_texts(tx); mode_fail(s, why); }
+            }
+            ts.txrx_mode = TRX_MODE_RX;
+            sim_js8_tx = 0; sim_fdv = 1;
+            put(REC_SCENE, 0);
+            Pmr171MainView_Refresh();
+            steps(20);
+        }
+        ts.dsp.active &= ~(DSP_NR_ENABLE | DSP_NB_ENABLE);
+    }
 }
 
 static int sf_check;   /* screen-fixes scenes: UHSDR's decoder line, FreeDV status and snap marks must not show */
@@ -1976,7 +2079,7 @@ int main(int argc, char** argv)
             fprintf(man, "none %u %u %u %u 0000\n", (unsigned)sd.Slayout->scope.x, (unsigned)(sd.scope_ystart + 1), (unsigned)sd.Slayout->scope.w, (unsigned)(sd.scope_size - 1));
         }
     }
-    if (ui) { ui_scene(ui); mode_exit(ui); mode_pick(ui); }
+    if (ui) { ui_scene(ui); mode_exit(ui); mode_pick(ui); side_mark(ui); }
     if (argc > 4) { extern int sim_ptt_note; sim_ptt_note = 1; steps(30); if (!strcmp(argv[4], "pttgone")) { sim_ptt_note = 0; steps(200); } }   /* the PTT stop's note up over the scene (scene.c) */
 #ifdef PMR171_TUNER_RELAYS
     if (rly)   /* relays-on-2: the real glue with its relays driven; each check fails the scene when its behaviour is undone */

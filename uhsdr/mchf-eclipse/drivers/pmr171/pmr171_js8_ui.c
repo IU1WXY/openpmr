@@ -148,27 +148,34 @@ static void strip(const um_slot_t *sl, uint8_t sort)
     }
     end = Pmr171UiModes_StripRight(end, bg);   /* screens-fix: the volts and the T, as the main view's strip */
     Pmr171UiModes_StripSig(shown_sig, sizeof shown_sig);
-    int x = text(4, 14, "JS8", col(c->amb), bg, F11, 0, W) + 7;
-    x = text(x, 14, SUB[sub()].name, col(c->amb), bg, F11, 0, W) + 7;
     const uint32_t hz = (uint32_t)df.tune_new;
     snprintf(b, sizeof b, "%lu.%03lu", (unsigned long)(hz / 1000000u), (unsigned long)(hz / 1000u % 1000u));   /* MHz and kHz: room for the clock */
-    x = text(x, 14, b, col(c->fg), bg, F11, 0, W) + 7;
     uint8_t run, fr, frs;
     const char *on_air;
     bool ar;
     const bool tx = Pmr171Js8_TxView(&run, &fr, &frs, &on_air, &ar);
-    /* each part stops short of the clock, as the mockup's strip */
-    if (tx)   /* the mark: red keyed, amber waiting for its slot; then frame n of m, in one colour and weight */
-    {
-        const uint16_t mk = col(run >= 2u ? c->red : c->amb);
-        if (x < end) x = text(x, 14, "TX", mk, bg, F11, 0, end - x) + 7;
-        snprintf(b, sizeof b, "%u/%u", (unsigned)fr, (unsigned)frs);
-        if (x < end) x = text(x, 14, b, mk, bg, F11, 0, end - x) + 7;
-    }
-    else if (x < end)
-        x = text(x, 14, "RX", col(c->fg), bg, F11, 0, end - x) + 7;
-    snprintf(b, sizeof b, "%u s", (unsigned)sl->left_s);
-    if (x < end) x = text(x, 14, b, col(c->dim), bg, F11, 0, end - x) + 7;
+    char md[8], fn[12] = "", sec[8];
+    snprintf(md, sizeof md, "JS8%s", Pmr171UiModes_Side());   /* sb-mark: the sideband in use */
+    if (tx) snprintf(fn, sizeof fn, "%u/%u", (unsigned)fr, (unsigned)frs);
+    snprintf(sec, sizeof sec, "%u s", (unsigned)sl->left_s);
+    /* the mark: red keyed, amber waiting for its slot; then frame n of m, in one colour and weight. Closer together when
+       they need it; past that the seconds leave (the bar under the strip shows them), then the speed */
+    const uint16_t mk = tx ? col(run >= 2u ? c->red : c->amb) : col(c->fg);
+    const char *const t[] = { md, SUB[sub()].name, b, tx ? "TX" : "RX", fn, sec };
+    const uint16_t fg[] = { col(c->amb), col(c->amb), col(c->fg), mk, mk, col(c->dim) };
+    static const uint8_t drop[] = { 5, 1 };
+    enum { N = sizeof t / sizeof t[0] };
+    int w[N], x = 4;
+    uint32_t keep;
+    for (unsigned i = 0; i < N; i++)
+        w[i] = t[i][0] ? (int)Pmr171Font_Width(i == 5u ? "15 s" : t[i], F11) : 0;   /* two figures' room: nothing moves at 9 s */
+    const int gap = um_strip_fit(w, N, drop, sizeof drop, end - 4, &keep);
+    for (unsigned i = 0; i < N; i++)
+        if (keep & (1u << i))
+        {
+            (void)text(x, 14, t[i], fg[i], bg, F11, 0, end - x);
+            x += w[i] + gap;
+        }
     if (tx && x < end && Pmr171Font_Width(on_air, F11) <= end - x)   /* the text on the air: in full on the bottom line; the sort shows in the list's order */
         (void)text(x, 14, on_air, col(c->fg), bg, F11, 0, end - x);
     shown_s = sl->left_s;

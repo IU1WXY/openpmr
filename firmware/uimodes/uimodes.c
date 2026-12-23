@@ -498,6 +498,26 @@ um_dial_t um_dial_start(unsigned mode, unsigned region, uint32_t hz, const uint3
     return d;
 }
 
+const char *um_side(int lsb) { return lsb ? "-L" : "-U"; }
+
+int um_strip_fit(const int *w, unsigned n, const uint8_t *drop, unsigned nd, int room, uint32_t *keep)
+{
+    *keep = 0;
+    for (unsigned i = 0; i < n; i++)
+        if (w[i] > 0) *keep |= 1u << i;
+    for (unsigned d = 0;; d++) {
+        int sum = 0, k = 0;
+        for (unsigned i = 0; i < n; i++)
+            if (*keep & (1u << i)) { sum += w[i]; k++; }
+        const int g = k > 1 ? (room - sum) / (k - 1) : 7;
+        if (sum <= room && g >= 3)
+            return g < 7 ? g : 7;
+        if (d >= nd)
+            return 3;   /* nothing more may leave: the caller's text() cuts at the end */
+        *keep &= ~(1u << drop[d]);
+    }
+}
+
 void um_dial_leave(unsigned mode, unsigned region, uint32_t hz, uint32_t *mem)
 {
     const int i = um_dial_row(mode, region, hz);

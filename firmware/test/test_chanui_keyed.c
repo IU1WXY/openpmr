@@ -145,7 +145,11 @@ STUB int Pmr171ChanUi_RemoteSet(uint32_t to_hz);
 STUB void Pmr171ChanUi_RemoteApply(void);
 static unsigned mk_seen, mk_notpick;   /* n9-b 3: a channel's side is no pick: Now before the mode, NotPick after */
 static unsigned Pmr171ModeKey_Now(void) { mk_seen++; return 0; }
-static void Pmr171ModeKey_NotPick(void) { mk_notpick++; }
+static uint16_t mk_ch;
+static unsigned mk_save, mk_back;   /* dec-chan */
+static void Pmr171ModeKey_NotPick(uint16_t ch) { mk_ch = ch; mk_notpick++; }
+STUB void Pmr171ModeKey_OwnSave(void) { mk_save++; }
+STUB void Pmr171ModeKey_OwnBack(void) { mk_back++; }
 #include CKG_DECL
 static bool scan_fail;                         /* scan_begin finds nothing to scan */
 STUB bool scan_begin(bool mem) { (void)mem; return !scan_fail; }

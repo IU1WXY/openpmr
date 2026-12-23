@@ -73,7 +73,9 @@ static uint32_t Pmr171Tune_Clamp(uint32_t hz) { return hz; }
 static uint32_t Pmr171BandPull_Recall(uint32_t hz) { return hz; }
 const chan_record_t *chan_get(uint16_t idx) { return &rec[idx]; }
 void chanui_scan_on(struct chanui *u, uint16_t mem) { (void)u; (void)mem; }
-static void Pmr171ModeKey_NotPick(void) { }
+static void Pmr171ModeKey_NotPick(uint16_t ch) { (void)ch; }
+__attribute__((unused)) static void Pmr171ModeKey_OwnSave(void) { }
+__attribute__((unused)) static void Pmr171ModeKey_OwnBack(void) { }
 static void Pmr171ModeKey_DigiStart(void) { if (ts.digital_mode == DigitalMode_None) ts.digi_lsb = digi_pick; }
 
 #include RM_FNS

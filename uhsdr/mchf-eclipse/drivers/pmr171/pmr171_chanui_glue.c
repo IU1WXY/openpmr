@@ -197,9 +197,11 @@ static void read_vfo(struct chanui_vfo *v)
     else v->power = ts.power_level < CHANUI_POWERS ? (uint8_t)(CHANUI_POWERS - ts.power_level) : 0;
 }
 
+_Static_assert(CHANUI_ON_NONE == 0xFFFFu && SCAN_NO_MEM == 0xFFFFu, "Pmr171ModeKey_NotPick: no channel");
 /* recall-keyed-8: the VFO's own, taken only while no channel is applied (apply_named, a scan start) */
 static void vfo_snap(void)
 {
+    Pmr171ModeKey_OwnSave();
     vfo_own.rx = df.tune_new;
     vfo_own.split = is_splitmode();
     vfo_own.other = other_vfo()->dial_value;
@@ -620,7 +622,7 @@ static void scan_retune(uint16_t mem, uint8_t mode, uint32_t hz)
     if (sc_mem || mem != SCAN_NO_MEM) set_cat_mode(mode);   /* a channel's mode: a band scan's priority channel too */
     else set_mode_dig(sc_own.dmod, sc_own.cw_lsb, sc_own.digi_lsb, sc_own.digital);   /* #108: the band scan's own */
     df.tune_new = hz;                                /* again: the CW shift (#108) */
-    Pmr171ModeKey_NotPick();
+    Pmr171ModeKey_NotPick(mem);
 }
 
 static void scan_tick(void)
@@ -683,6 +685,7 @@ static void apply_named(void)
         if (how == W_RESTORE && (named || own_kept)) {   /* review-260g 1: a scan from the VFO moved them */
             own_mode();
             df.tune_new = vfo_own.rx;
+            Pmr171ModeKey_OwnBack();
         }
         if (how == W_HERE && mode != W_NO_MODE) set_cat_mode(mode);
         if (how == W_HERE && hz) df.tune_new = hz;   /* after the mode: a CW shift that keeps the signal moves the dial */
@@ -708,7 +711,7 @@ static void apply_named(void)
     own_kept = 0;
     rem.have = rem.scan = 0;                        /* rem_apply puts them back after a set by the computer */
     in_recall = 0;
-    Pmr171ModeKey_NotPick();   /* the channel's side, or the VFO's back: not the user's pick */
+    Pmr171ModeKey_NotPick(ch);   /* the channel's side, or the VFO's back: not the user's pick */
     UiDriver_UpdateDisplayAfterParamChange();
     if (list_up && !chanui_in_list(&cui)) list_hide();   /* channel mode left (review-251b R11) */
     cui_dirty = 1;

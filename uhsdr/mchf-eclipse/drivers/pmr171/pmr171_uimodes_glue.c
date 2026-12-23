@@ -112,6 +112,16 @@ static uint8_t mode_now(void)
     if ((ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB) && pmr171_ft8_mode != 0) return UM_M_FT8;   /* a decoder on, on either sideband (uk_mode_of) */
     return UM_M_OTHER;
 }
+const char *Pmr171UiModes_Side(void)
+{
+    switch (ts.dmod_mode)
+    {
+    case DEMOD_DIGI: return um_side(ts.digi_lsb);
+    case DEMOD_LSB:  return um_side(1);
+    case DEMOD_USB:  return um_side(0);
+    default:         return "";
+    }
+}
 static const char *mode_name(void)
 {
     switch (mode_was)
@@ -178,13 +188,13 @@ int Pmr171UiModes_StripRight(int end, uint16_t bg)
     }
     return x;
 }
-/* what StripRight shows and the keyed state: a strip's change signature */
+/* what StripRight shows, the keyed state and the sideband: a strip's change signature */
 void Pmr171UiModes_StripSig(char *b, size_t n)
 {
     char v[12];
     uint16_t vc = 0;
     Pmr171MainView_VoltsColour(v, sizeof v, &vc);   /* not VoltsText: its bool* is int* here, _Bool* below */
-    snprintf(b, n, "%s|%u|%d|%d", v, (unsigned)vc, Pmr171Tuner_Icon(), ts.txrx_mode == TRX_MODE_TX ? 1 : 0);
+    snprintf(b, n, "%s|%u|%d|%d%s", v, (unsigned)vc, Pmr171Tuner_Icon(), ts.txrx_mode == TRX_MODE_TX ? 1 : 0, Pmr171UiModes_Side());
 }
 static int bar_end(const um_pair_t *p, size_t n, int gap, int kw)
 {
@@ -224,18 +234,28 @@ static void bar_draw(void)
 }
 
 /* ---- the text screen (vDec) ---- */
-static void seg(int *x, int end, const char *t, uint16_t fg, uint16_t bg)
+typedef struct { const char *t; uint16_t fg; const char *wide; } item_t;   /* wide: the widest it gets, so the others keep their places */
+/* sb-mark: the strip's items from x 4 to end, closer together when they need it; past that, drop's leave whole, in its order */
+static uint32_t items(const item_t *it, unsigned n, const uint8_t *drop, unsigned nd, int end, uint16_t bg, bool draw)
 {
-    if (t[0] && *x >= end)
-        pmr171_text_lost++;   /* a part left out */
-    else if (t[0])
-        *x = text(*x, SB, t, fg, bg, F11, 0, end - *x) + 7;
+    int w[8], x = 4;
+    uint32_t keep;
+    for (unsigned i = 0; i < n; i++)
+        w[i] = it[i].t[0] ? (int)Pmr171Font_Width(it[i].wide ? it[i].wide : it[i].t, F11) : 0;
+    const int gap = um_strip_fit(w, n, drop, nd, end - 4, &keep);
+    for (unsigned i = 0; draw && i < n; i++)
+        if (keep & (1u << i))
+        {
+            (void)text(x, SB, it[i].t, it[i].fg, bg, F11, 0, end - x);
+            x += w[i] + gap;
+        }
+    return keep;
 }
 /* the mockup's strip: VFO, mode, filter width, AFC, NR/NB, the clock; redrawn when one changes */
 static void dec_strip(bool force)
 {
     const mv_colours_t *c = C();
-    char wd[16] = "", ck[6], st[24], sig[sizeof shown_strip];
+    char wd[16] = "", ck[6], st[24], sig[sizeof shown_strip], md[12];
     if (ts.filters_p)
         mv_fmt_width(FilterInfo[ts.filters_p->id].width, wd);
     Pmr171MainView_ClockText(ck, sizeof ck);
@@ -249,13 +269,16 @@ static void dec_strip(bool force)
     const uint16_t bg = col(c->strip);
     rect(0, 0, W, 20, bg);
     const int end = Pmr171UiModes_StripRight(strip_clock(ck, bg), bg);
-    int x = 4;
-    seg(&x, end, ts.txrx_mode == TRX_MODE_TX ? "TX" : "", col(c->red), bg);   /* screens-fix: red TX first while keyed, as the main view's */
-    seg(&x, end, is_vfo_b() ? "VFO B" : "VFO A", col(c->fg), bg);
-    seg(&x, end, mode_name(), col(c->amb), bg);
-    seg(&x, end, wd, col(c->fg), bg);
-    seg(&x, end, "AFC off", col(c->dim), bg);   /* UHSDR has no AFC: the mockup's "AFC +0 Hz" would be made up */
-    seg(&x, end, nx, col(c->dim), bg);
+    snprintf(md, sizeof md, "%s%s", mode_name(), Pmr171UiModes_Side());
+    const item_t it[] = {
+        { ts.txrx_mode == TRX_MODE_TX ? "TX" : "", col(c->red), NULL },   /* screens-fix: red TX first while keyed, as the main view's */
+        { is_vfo_b() ? "VFO B" : "VFO A", col(c->fg), NULL },
+        { md, col(c->amb), NULL },
+        { wd, col(c->fg), NULL },
+        { "AFC off", col(c->dim), NULL },   /* UHSDR has no AFC: the mockup's "AFC +0 Hz" would be made up */
+        { nx, col(c->dim), NULL } };
+    static const uint8_t drop[] = { 4, 5 };
+    (void)items(it, sizeof it / sizeof it[0], drop, sizeof drop, end, bg, true);
 }
 /* the VFO line's right: the S-label (sLabel), from UHSDR's S count as the main view's */
 static void dec_sm(bool force)
@@ -369,11 +392,15 @@ static void fdv_strip(bool force)
     const uint16_t bg = col(c->strip);
     rect(0, 0, W, 20, bg);
     const int end = Pmr171UiModes_StripRight(strip_clock(ck, bg), bg);
-    int x = 4;
-    seg(&x, end, is_vfo_b() ? "VFO B" : "VFO A", col(c->fg), bg);
-    seg(&x, end, "FreeDV", col(c->amb), bg);
-    seg(&x, end, fdv_sub(), col(c->amb), bg);
-    seg(&x, end, st3 == 2u ? "TX" : st3 ? "SYNC" : "no sync", st3 == 2u ? col(c->red) : st3 ? col(0x5fd16aU) : col(c->dim), bg);
+    char md[12];
+    snprintf(md, sizeof md, "FreeDV%s", Pmr171UiModes_Side());
+    const item_t it[] = {
+        { is_vfo_b() ? "VFO B" : "VFO A", col(c->fg), NULL },
+        { md, col(c->amb), NULL },
+        { fdv_sub(), col(c->amb), NULL },
+        { st3 == 2u ? "TX" : st3 ? "SYNC" : "no sync", st3 == 2u ? col(c->red) : st3 ? col(0x5fd16aU) : col(c->dim), "no sync" } };
+    static const uint8_t drop[] = { 2 };   /* the submode: the status line has it too */
+    (void)items(it, sizeof it / sizeof it[0], drop, sizeof drop, end, bg, true);
 }
 static void fdv_status(bool force)
 {
@@ -469,20 +496,26 @@ static void ft_strip(const um_slot_t *sl)
 {
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->strip);
-    char b[24], ck[6];
+    char b[24], ck[6], md[12], sec[8];
     Pmr171MainView_ClockText(ck, sizeof ck);
     rect(0, 0, W, 20, bg);
     const int end = Pmr171UiModes_StripRight(strip_clock(ck, bg), bg);   /* the clock at the right, then the volts and the T; the sort shows in the list's order */
     Pmr171UiModes_StripSig(shown_ftsig, sizeof shown_ftsig);
-    int x = 4;
-    seg(&x, end, mode_name(), col(c->amb), bg);
-    fmt_hz(b, sizeof b, (uint32_t)df.tune_new);
-    seg(&x, end, b, col(c->fg), bg);
     const bool keyed = ts.txrx_mode == TRX_MODE_TX;
-    seg(&x, end, keyed ? "TX" : "RX", keyed ? col(c->red) : col(c->fg), bg);   /* screens-fix: TX while the panel sends */
-    seg(&x, end, sl->odd ? "odd" : "even", col(c->dim), bg);
-    snprintf(b, sizeof b, "%u s", (unsigned)sl->left_s);
-    seg(&x, end, b, col(c->dim), bg);
+    const uint32_t hz = (uint32_t)df.tune_new;
+    snprintf(md, sizeof md, "%s%s", mode_name(), Pmr171UiModes_Side());
+    snprintf(sec, sizeof sec, "%u s", (unsigned)sl->left_s);
+    fmt_hz(b, sizeof b, hz);
+    const item_t it[] = {
+        { md, col(c->amb), NULL },
+        { b, col(c->fg), NULL },
+        { keyed ? "TX" : "RX", keyed ? col(c->red) : col(c->fg), NULL },   /* screens-fix: TX while the panel sends */
+        { sl->odd ? "odd" : "even", col(c->dim), "even" },
+        { sec, col(c->dim), "15 s" } };
+    static const uint8_t drop[] = { 4, 3 };   /* the bar under the strip shows the slot's time too */
+    if (hz % 1000u == 0u && items(it, sizeof it / sizeof it[0], drop, sizeof drop, end, bg, false) != 0x1Fu)
+        snprintf(b, sizeof b, "%lu.%03lu", (unsigned long)(hz / 1000000u), (unsigned long)(hz / 1000u % 1000u));   /* a whole kHz: without its .000, as JS8's */
+    (void)items(it, sizeof it / sizeof it[0], drop, sizeof drop, end, bg, true);
     shown_s = sl->left_s;
 }
 static void ft_bar(const um_slot_t *sl)

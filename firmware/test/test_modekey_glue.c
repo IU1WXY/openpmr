@@ -14,6 +14,8 @@ static struct { uint8_t dmod_mode, digi_lsb, digital_mode, iq_freq_mode, tx_audi
 static uint8_t sb_mem[UK_MODES];
 static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV's start side, not a pick */
 static uint8_t voice_dm, voice_band = 0xFFu;   /* decoder-side 2 */
+static uint16_t on_chan = 0xFFFFu, voice_ch;   /* dec-chan */
+static uint8_t stop_owed;   /* stop-keyed: Now leaves voice_dm while it is set */
 static uint8_t last_heard = UK_MODES, last_dmod;  /* decoder-side: Now's last look */
 static struct { uint32_t tune_new; } df;   /* sideband-auto: sb_start reads the dial */
 /* round 4: Pmr171ModeKey_Now (what the pushed SETTING's Mode row sends) and note() cut out too */
