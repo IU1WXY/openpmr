@@ -48,6 +48,7 @@
 - JS8 texts with accents go out and come back right: "¿QUE TAL?" and "OLÉ" are sent as JS8Call sends them, where the first went out as "Â¿QUE TAL?" and the second was refused. The radio's own screen still shows an accented letter as "?", because its font has none. Tested on a computer only.
 - A JS8 text with a character JS8 can't send is refused at once, and a message already on the air goes on. Before, that message ended and the new one stopped without being sent. Built and tested on a computer, not yet tried on the radio. <!-- TX -->
 - The sideband you pick for a digital mode is kept over a power-off: RTTY, PSK, plain DIGI, FreeDV, FT8, FT4, JS8, WSPR, Olivia, NavTex, DSC, Feld Hell, SSTV and WeFax come back on the side you last used, USB until you pick one. Plain DIGI and FreeDV now keep a side of their own, apart from RTTY's and PSK's: in either, LSB or USB from the MODE key's list moves it to that side and stays in the mode, and the side it is already on leaves for plain SSB, as in RTTY and PSK. DIGI set by CAT with no side named, and a band change that keeps DIGI, start on DIGI's own side. Built and tested on a computer, not yet tried on the radio.
+- FreeDV 1600 now receives properly: a fault in a sine function garbled half of its carriers, so about a fifth of the bits came out wrong however strong the signal was. What you send is unchanged. Tested on a computer, not yet on the radio.
 
 ### The app
 
