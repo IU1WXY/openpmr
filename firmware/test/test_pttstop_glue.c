@@ -312,6 +312,13 @@ static void talk(void)                  /* nothing sent: the key-up keeps its de
         stub_gpio[2].IDR |= GPIO_PIN_2;
         scan_ms = now_ms - 10u;
     }
+    /* a screen that scans the keys itself, no tick between: in hand at the last tick, over since */
+    begin(7, true, false);
+    run(7, BY_ITSELF, now_ms + 60000u, 0, 0, now_ms + 100u);
+    send[7] = false; ts.txrx_mode = TRX_MODE_RX;
+    now_ms += 180; Pmr171PttPin_Panel(false, 180);
+    for (int k = 0; k < 4; k++) { now_ms += 10; Pmr171PttPin_Panel(true, 10); }
+    CHECK(asks == 0 && Pmr171PttStop_Taken(), "over since the last tick: the press is its stop (asks %d)", asks);
     begin(-1, false, false);
 }
 
