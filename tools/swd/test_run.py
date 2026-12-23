@@ -45,6 +45,12 @@ def sector(data, n):
     return data[n * S:(n + 1) * S]
 
 
+def app_image(fill):
+    """256 bytes run.py's vector check (check_vectors) takes as an app: a stack pointer in the AXI SRAM, a Thumb reset
+    vector inside the image, then fill."""
+    return struct.pack("<II", 0x24080000, 0x08020081) + fill * 248
+
+
 def make_elf(path, segs):
     """segs: (paddr, data or memsz int). An int makes a segment with no file bytes."""
     phoff, n = 52, len(segs)
@@ -3625,7 +3631,7 @@ def test_save_store_records_the_radio(rig):
 
 
 def from_args(rig, row, f, *more):
-    elf = [str(make_elf(rig.tmp / "a.elf", [(0x08020000, b"\1" * 256)]))] if row == "flash-boot-test" else []
+    elf = [str(make_elf(rig.tmp / "a.elf", [(0x08020000, app_image(b"\1"))]))] if row == "flash-boot-test" else []
     return [row] + elf + ["--from", str(f), "--write"] + list(more)
 
 
@@ -3783,14 +3789,14 @@ def make_full_elf(path, segs, syms):
 def test_flash_boot_test_from_file(rig):
     record_hash(rig)
     f = saved_stores(rig, pattern(9)[ST])
-    elf = make_elf(rig.tmp / "a.elf", [(0x08020000, b"\1" * 256)])
+    elf = make_elf(rig.tmp / "a.elf", [(0x08020000, app_image(b"\1"))])
     old = rig.flash.read_bytes()
     p = rig.run("flash-boot-test", str(elf), "--from", str(f), "--write")
     assert p.returncode == 0, p.stdout
     assert ("flash-boot-test: stores (sectors 10-13) from sectors10-13.bin, then the image, written in "
             "one halted session and verified") in p.stdout, p.stdout
     dev = rig.flash.read_bytes()
-    assert dev[ST] == pattern(9)[ST] and dev[0x20000:0x20100] == b"\1" * 256
+    assert dev[ST] == pattern(9)[ST] and dev[0x20000:0x20100] == app_image(b"\1")
     assert dev[:0x20000] == old[:0x20000] and dev[14 * SEC:] == old[14 * SEC:]
     s = [c for c in rig.calls() if any("write_image" in x for x in c)]
     assert len(s) == 1, s
@@ -3801,7 +3807,7 @@ def test_flash_boot_test_from_file(rig):
 
 def test_flash_boot_test_from_file_refused_and_named(rig):
     record_hash(rig)
-    elf = make_elf(rig.tmp / "a.elf", [(0x08020000, b"\1" * 256)])
+    elf = make_elf(rig.tmp / "a.elf", [(0x08020000, app_image(b"\1"))])
     f = saved_stores(rig, pattern(9)[10 * SEC:15 * SEC])        # 10-14: one sector long
     p = rig.run("flash-boot-test", str(elf), "--from", str(f), "--write")
     assert p.returncode == 2 and "would reach sector 14" in p.stdout and rig.calls() == [], p.stdout
@@ -3817,8 +3823,8 @@ def test_store_run_dry_run(rig):
     record_hash(rig)
     syms = [("pmr171_diag", 0x2400240C, 64, 1), ("Pmr171Chan_Init", SF_STOP | 1, 64, 2),
             ("Reset_Handler", SF_ENTRY | 1, 8, 2)]
-    new = make_full_elf(rig.tmp / "new.elf", [(0x08020000, b"\1" * 256)], syms)
-    old = make_full_elf(rig.tmp / "old.elf", [(0x08020000, b"\2" * 256)], syms)
+    new = make_full_elf(rig.tmp / "new.elf", [(0x08020000, app_image(b"\1"))], syms)
+    old = make_full_elf(rig.tmp / "old.elf", [(0x08020000, app_image(b"\2"))], syms)
     nm = rig.bindir / "arm-none-eabi-nm"           # diag's symbols, as the diag tests do
     nm.write_text("#!/bin/sh\necho '2400240c 00000040 B pmr171_diag'\n")
     nm.chmod(0o755)
