@@ -125,8 +125,22 @@ test('a link that does not carry audio, or a radio without cap bit 8, says so an
   g.p.onstate = (s, n) => { note = n; };
   g.session.has = () => false;
   await g.p.start(g.session);
-  assert.equal(g.p.state, 'off'); assert.match(note, /cap bit 8/); assert.equal(g.subs.length, 0);
+  assert.equal(g.p.state, 'off'); assert.equal(note, A.NO_SOUND); assert.equal(g.subs.length, 0);
   near(A.gainOf(70, false), 0.49); assert.equal(A.gainOf('x', false), 0);
+});
+
+test('the radio pausing the sound for a backup shows it, and its going on clears it; another stream says nothing', async () => {
+  const f = fakes(50), notes = [];
+  f.p.onstate = (s, note) => notes.push([s, note]);
+  await f.p.start(f.session);
+  notes.length = 0;
+  f.handlers.subscribed({ stream: O.Stream.SPECTRUM, rate: 0 });
+  f.handlers.subscribed({ stream: O.Stream.AUDIO, rate: 0 });
+  f.handlers.subscribed({ stream: O.Stream.AUDIO, rate: 50 });
+  assert.deepEqual(notes, [['on', A.PAUSED], ['on', '']]);
+  await f.p.stop(f.session); notes.length = 0;
+  f.handlers.subscribed({ stream: O.Stream.AUDIO, rate: 0 });
+  assert.deepEqual(notes, [], 'stopped: nothing to say');
 });
 
 // Stop pressed while it says "Starting...": each wait in start() held open in turn (Aram's review of #79)

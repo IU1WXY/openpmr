@@ -39,6 +39,7 @@ pub mod t {
     pub const TX_STATE: u8 = 0x34;
     pub const SPECTRUM: u8 = 0x40;
     pub const TEXT_STATE_GET: u8 = 0x53;
+    pub const AUDIO: u8 = 0x70;
     pub const MEM_GET: u8 = 0x60;
     pub const CHAN_INFO_GET: u8 = 0x63;
     pub const CHAN_READ: u8 = 0x65;
@@ -81,7 +82,7 @@ const READS: &[u8] = &[
     t::CHAN_INFO_GET, t::CHAN_READ, t::LOG_GET, t::TEXT_STATE_GET, t::SET_DESC, t::UPDATE_GET,
 ];
 /// Radio frames every client gets whatever their sequence number.
-const TO_ALL: &[u8] = &[t::METERS, t::TX_STATE, t::SPECTRUM, t::PTT_STATE, t::PONG];
+const TO_ALL: &[u8] = &[t::METERS, t::TX_STATE, t::SPECTRUM, t::PTT_STATE, t::PONG, t::AUDIO];
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 

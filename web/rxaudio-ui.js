@@ -1,4 +1,4 @@
-/* The Audio section of the Receive view: Play or Stop, the app's own volume and mute (rxaudio.js). */
+/* The Listen in the app section of the Receive view: Play or Stop, the app's own volume and mute (rxaudio.js). */
 (function () {
   const O = window.Oproto, R = window.OprotoRxAudio;
   const $ = id => document.getElementById(id);
@@ -34,9 +34,9 @@
       session = s; $('rxa').hidden = false;
       const ok = can && s.has(O.Cap.AUDIO);
       $('rxa-play').disabled = !ok;
-      $('rxa-note').textContent = !can ? 'This page has no AudioWorklet: browsers allow it only on a secure page (https or the app).'
-        : ok ? 'Plays what the radio receives, at its own volume here. The radio\'s speaker stays as it is.'
-        : "This radio doesn't send its receive audio (cap bit 8).";
+      $('rxa-note').textContent = !can ? 'Browsers play sound only from a secure page: open this page over https, or use the OpenPMR app.'
+        : ok ? 'Plays what the radio hears. The radio\'s own volume stays as it is.'
+        : R.NO_SOUND;
     },
     closed() { if (views.closed) views.closed(); player.closed(); session = null; $('rxa').hidden = true; },
   });

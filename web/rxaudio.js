@@ -5,6 +5,8 @@
   'use strict';
   const O = typeof module !== 'undefined' && module.exports ? require('./oproto.js') : root.Oproto;
   const FORMAT = 2;
+  const NO_SOUND = 'No sound on this link. It needs the USB cable (Bluetooth is too slow) and a radio whose firmware sends it.';
+  const PAUSED = 'Paused while the radio is backed up. It goes on by itself.';
   const pcm16 = bytes => {          // little-endian 16-bit to -1..1
     const n = bytes.length >> 1, out = new Float32Array(n);
     for (let i = 0; i < n; i++) { const v = bytes[2 * i] | bytes[2 * i + 1] << 8; out[i] = (v & 0x8000 ? v - 0x10000 : v) / 32768; }
@@ -24,7 +26,7 @@
     async start(session) {
       if (this.state !== 'off') return;
       const gen = ++this.gen, live = () => gen === this.gen;
-      if (!session || !session.has(O.Cap.AUDIO)) { this.set('off', "This radio doesn't send its receive audio (cap bit 8)."); return; }
+      if (!session || !session.has(O.Cap.AUDIO)) { this.set('off', NO_SOUND); return; }
       if (!this.ctx) this.ctx = this.env.context();
       this.set('starting', 'Starting...');
       try {
@@ -40,11 +42,11 @@
         this.apply();
         await resumed;
         if (!live()) return;
-        if (this.session !== session) { this.session = session; session.on('audio', f => this.frame(f)); }
+        if (this.session !== session) { this.session = session; session.on('audio', f => this.frame(f)); session.on('subscribed', f => this.told(f)); }
         this.node.port.postMessage({ reset: true });
         const sub = await session.subscribe(O.Stream.AUDIO, 1, 0);
         if (!live()) return;                      // Stop's unsubscribe went after this subscribe: the radio ends off
-        if (!sub || !sub.rate) { this.ctx.suspend(); this.set('off', "This link doesn't carry audio: Bluetooth is too slow for it. Use USB."); return; }
+        if (!sub || !sub.rate) { this.ctx.suspend(); this.set('off', NO_SOUND); return; }
         this.set('on', '');
       } catch (e) { if (live()) this.set('off', e.message); }
     }
@@ -54,6 +56,8 @@
       const pcm = pcm16(f.samples);
       this.node.port.postMessage({ counter: f.counter, pcm }, [pcm.buffer]);
     }
+    // SUBSCRIBED pushed by the radio: a flash backup pauses the stream (rate 0), then it goes on (rate 50)
+    told(f) { if (this.state === 'on' && f.stream === O.Stream.AUDIO) this.set('on', f.rate ? '' : PAUSED); }
     async stop(session) {
       if (this.state === 'off') return;
       this.gen++;
@@ -64,7 +68,7 @@
     }
     closed() { this.gen++; if (this.state !== 'off') { this.set('off', ''); if (this.ctx) this.ctx.suspend(); } this.session = null; }
   }
-  const api = { FORMAT, pcm16, gainOf, Player };
+  const api = { FORMAT, NO_SOUND, PAUSED, pcm16, gainOf, Player };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OprotoRxAudio = api;
 })(typeof window !== 'undefined' ? window : globalThis);

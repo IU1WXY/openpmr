@@ -353,6 +353,21 @@ fn replies_go_to_their_own_client_with_its_own_sequence() {
     assert_ne!(seqs[0], seqs[1]);
 }
 
+/// app-rx-audio: the sound's frames carry the radio's own sequence numbers, 50 a second; one that equals another
+/// client's open request must still reach the page.
+#[test]
+fn the_receive_audio_reaches_the_page_whatever_its_sequence() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let other = Got::attach(&hub, Role::Local);
+    other.send(&hub, t::STATE_GET, 5, &[]);
+    radio.serve(&hub);
+    for seq in 0..=255u8 {
+        hub.from_radio(&frame(t::AUDIO, seq, &[seq, 0, 2, 1, 2]));
+    }
+    assert_eq!(page.count(t::AUDIO), 256);
+    assert_eq!(page.last(t::AUDIO).map(|f| f.seq), Some(255));
+}
+
 #[test]
 fn a_guest_with_the_lend_never_restarts_the_radio_and_the_page_still_reads_its_record() {
     let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
