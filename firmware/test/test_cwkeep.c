@@ -354,6 +354,7 @@ static void round_the_end(void)
     }
 }
 
+static bool stuck(void) { return ts.txrx_mode == TRX_MODE_TX; }
 /* nothing kept is ever sent later */
 static void later(int want)   /* a CAT key-up some time on: only its own carrier, none */
 {
@@ -417,6 +418,16 @@ static void refused(void)
         if (again) { run(1500); CHECK(ts.txrx_mode == TRX_MODE_RX && nair > n && air[nair - 1].over == 2 && (nair == n + 1 || (nair == n + 2 && air[n].over == 1)));
                      CHECK((double)(air[nair - 1].b - air[nair - 1].a) * 2 / 3 > (k == CW_KEYER_MODE_STRAIGHT ? 59 : 180)); }
         else later(1);
+    }
+    for (uint8_t k = 0; k < 4; k++) {
+        snprintf(what, sizeof what, "%s, pressed again within a block of the refusal", kname[k]);
+        ready(k, 20, 8);
+        always = refuse = true;
+        line(1, true); run(30); line(1, false); run(170);
+        RadioManagement_HandlePttOnOff();
+        always = refuse = false;
+        tap(1, 60, 1500);
+        CHECK(keyups == 1 && nair == 1 && !stuck() && !keep.on);
     }
     snprintf(what, sizeof what, "another asker's refusal in the operator's over");
     ready(CW_KEYER_MODE_STRAIGHT, 20, 8);
@@ -541,7 +552,6 @@ static int randoms(int n, uint8_t keyer)
 }
 
 /* ---- fix-373: review-373's cases (M1 to M3, L1 to L5) */
-static bool stuck(void) { return ts.txrx_mode == TRX_MODE_TX; }
 static double stop_at = 1e18;
 static uint64_t stopped;
 static void stop_hook(void) { if (now() >= stop_at) { stop_at = 1e18; stopped = blk; RadioManagement_Request_TxOff(); } }   /* CAT's RTS off, over USB */
@@ -634,6 +644,30 @@ static void stop_in_over(void)
         CHECK(keyups <= 2 && !stuck() && !keep.on);
         if (keyups == 2) CHECK(nair - first <= fresh && whole_);
     }
+}
+
+/* the same after a press that came just as TX was asked off by the keyer itself, and kept it up */
+static void stop_after_a_save(void)
+{
+    int kept_up = 0;
+    for (int g = 0; g < 30; g += 2) for (int st = 0; st < 125; st += 3) {
+        snprintf(what, sizeof what, "pressed again %.0f ms after the first dit, a stop %d ms on", 225 + g * 2.0 / 3.0, 165 + st);
+        ready(CW_KEYER_MODE_STRAIGHT, 20, 0);
+        t0 = now();
+        const double p = 225 + g * 2.0 / 3.0;
+        E[nE++] = (edge_t){ 0, 1, 1 }; E[nE++] = (edge_t){ 60, 1, 0 };
+        for (int e = 0; e < 6; e++) { E[nE++] = (edge_t){ p + e * 120, 1, 1 }; E[nE++] = (edge_t){ p + e * 120 + 60, 1, 0 }; }
+        stop_at = t0 + p + 165 + st; hook = stop_hook;
+        run(3000);
+        hook = NULL; stop_at = 1e18;
+        int later_ = 0, fresh = 0, ups = 0;
+        for (int i = 0; i < nair; i++) { later_ += air[i].over == keyups; ups += air[i].over == 1; }
+        for (int e = 0; e < 6; e++) fresh += t0 + p + e * 120 >= (double)stopped * 2 / 3 - 1;
+        CHECK(!stuck() && !keep.on);
+        if (ups > 1 && keyups == 2) { kept_up++; CHECK(later_ <= fresh); }
+    }
+    snprintf(what, sizeof what, "a press that keeps TX up");
+    CHECK(kept_up > 20);
 }
 
 /* L4, L5: the band or the VFO changed while the tuner holds the key-up; another asker's refusal in that time */
@@ -776,6 +810,7 @@ int main(int c, char **v)
     left_on();
     unkey_whole();
     stop_in_over();
+    stop_after_a_save();
     while_it_waits();
     words();
     printf("cw keep: %d checks, %d failed\n", checks, fails);
