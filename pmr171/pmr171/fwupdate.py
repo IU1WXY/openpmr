@@ -114,8 +114,8 @@ class LinkLost(OSError):
 
 
 class RadioError(Exception):
-    def __init__(self, code: int, about: int):
-        self.code, self.about = code, about
+    def __init__(self, code: int, about: int, detail: int = 0):
+        self.code, self.about, self.detail = code, about, detail
         super().__init__(ERR_WORDS.get(code, f"error {code}"))
 
 
@@ -179,7 +179,7 @@ class Link:
                     return f
                 if m == T.ERROR and (f["about_seq"] == seq and seq is not None or f["about_type"] in about):
                     del self.queue[i]
-                    raise RadioError(f["code"], f["about_type"])
+                    raise RadioError(f["code"], f["about_type"], f["detail"])
             left = end - self.clock.now()
             if left <= 0:
                 return None

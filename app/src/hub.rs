@@ -49,6 +49,8 @@ pub mod t {
     pub const SET_VALUE: u8 = 0x86;
     pub const SET_DESC: u8 = 0x87;
     pub const UPDATE_GET: u8 = 0xBF;
+    pub const DIAG_GET: u8 = 0xD0;
+    pub const RESTART: u8 = 0xD2;
 }
 
 pub const LISTEN: u8 = 0;
@@ -59,6 +61,9 @@ pub const REASON_GIVEN_BACK: u8 = 5;
 pub const REASON_TAKEN_BACK: u8 = 6;
 /// ERROR's listen-only code.
 pub const ERR_LISTEN_ONLY: u8 = 4;
+/// ERROR's not-on-this-link code; detail 1: RESTART is for the cable's own client only.
+pub const ERR_LINK_REFUSED: u8 = 15;
+pub const WHY_OWN_CABLE: u8 = 1;
 
 pub const PING_EVERY: Duration = Duration::from_millis(2000);
 pub const PTT_LAPSE: Duration = Duration::from_millis(1000);
@@ -74,6 +79,7 @@ const LINK_QUEUE: usize = 64;
 const READS: &[u8] = &[
     t::HELLO, t::BYE, t::PING, t::PONG, t::CONTROL, t::STATE_GET, t::SUBSCRIBE, t::SET_GET, t::MENU_READ, t::MEM_GET,
     t::CHAN_INFO_GET, t::CHAN_READ, t::LOG_GET, t::TEXT_STATE_GET, t::SET_DESC, t::UPDATE_GET,
+    t::DIAG_GET,
 ];
 /// Radio frames every client gets whatever their sequence number.
 const TO_ALL: &[u8] = &[t::METERS, t::TX_STATE, t::SPECTRUM, t::PTT_STATE, t::PONG];
@@ -342,6 +348,10 @@ impl Inner {
                 }
             },
             ty => {
+                if ty == t::RESTART && role == Role::Remote {   // the radio sees this app's cable, not the guest behind it
+                    self.reply(id, t::ERROR, f.seq, &[ERR_LINK_REFUSED, ty, f.seq, WHY_OWN_CABLE]);
+                    return;
+                }
                 let read = READS.contains(&ty) || (ty == t::PTT && f.payload.first().copied().unwrap_or(0) == 0);
                 if !read {
                     if let Some(code) = policy(role, ty, &f.payload) {

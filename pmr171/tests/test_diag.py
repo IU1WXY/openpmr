@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """`pmr171 diag` and `pmr171 restart` against a stand-in radio on a fake clock."""
+import pathlib
+import re
 import struct
 
 import pytest
@@ -20,10 +22,11 @@ class FakeClock:
 
 
 class Radio:
-    def __init__(self, clock, caps2=CAP2_DIAG, old=False, keyed=False, usb=True, save_ok=True, restarts=True):
+    def __init__(self, clock, caps2=CAP2_DIAG, old=False, keyed=False, usb=True, save_ok=True, restarts=True, up=500, writes=0, ptt=False):
         self.clock, self.caps2, self.old, self.keyed, self.usb = clock, caps2, old, keyed, usb
         self.save_ok, self.restarts = save_ok, restarts
-        self.boot, self.away_till, self.out, self.dec, self.log = clock.now() - 500, 0.0, bytearray(), Decoder(), []
+        self.writes, self.ptt = writes, ptt
+        self.boot, self.away_till, self.out, self.dec, self.log = clock.now() - up, 0.0, bytearray(), Decoder(), []
         self.control = False
 
     def words(self, section):
@@ -59,6 +62,10 @@ class Radio:
                 if f["section"] == 3 and self.keyed:
                     self.error(Err.BUSY, t, seq)
                     continue
+                if f["section"] == 3 and self.writes:
+                    self.writes -= 1
+                    self.error(Err.BUSY, t, seq, 1)
+                    continue
                 data = bytes(range(32)) if f["section"] == 3 else struct.pack(f"<{len(self.words(f['section']))}I", *self.words(f["section"]))
                 self.out += encode(T.DIAG, seq, {"section": f["section"], "arg": f["arg"], "data": data})
             elif t == T.RESTART and not self.old:
@@ -71,13 +78,15 @@ class Radio:
                 else:
                     how = 2 if f["how"] == 0 and not self.save_ok else f["how"]
                     self.out += encode(T.RESTART, seq, {"how": how})
-                    if how != 2 and self.restarts:
+                    if self.ptt:
+                        self.error(Err.BUSY, t, seq)
+                    elif how != 2 and self.restarts:
                         self.boot = self.away_till = self.clock.now() + 3
             else:
                 self.error(Err.UNKNOWN_TYPE, t, seq)
 
-    def error(self, code, t, seq):
-        self.out += encode(T.ERROR, 0, {"code": code, "about_type": t, "about_seq": seq, "detail": 0})
+    def error(self, code, t, seq, detail=0):
+        self.out += encode(T.ERROR, 0, {"code": code, "about_type": t, "about_seq": seq, "detail": detail})
 
     def read(self, timeout):
         if self.clock.now() < self.away_till and not self.out:
@@ -129,6 +138,57 @@ def test_an_old_radio_is_named_not_asked(k):
     assert T.DIAG_GET not in [t for t, _ in r.log]
 
 
+def test_a_sector_written_during_its_hash_is_asked_again():
+    r, u, _ = make(writes=2)
+    assert diag.sector_hash(u, 12) == bytes(range(32)).hex()
+    r, u, _ = make(writes=99)
+    with pytest.raises(fu.UpdateError, match="kept saving"):
+        diag.sector_hash(u, 12)
+    assert r.writes == 99 - diag.HASH_TRIES
+
+
+def _js_names(name):
+    """A word list out of the app's own report (web/devreport.js): a name, or None for a word it leaves out."""
+    js = (pathlib.Path(__file__).parents[2] / "web" / "devreport.js").read_text()
+    body = re.search(rf"const {name} = \[(.*?)\]", js, re.S).group(1)
+    return [None if w == "null" else w.strip("'") for w in re.findall(r"null|'\w+'", body)]
+
+
+def test_diag_prints_what_the_apps_file_holds():
+    """Without --full: the app's words and no other; calibration and the exact frequency only with it."""
+    r, u, _ = make()
+    d = diag.read(u)
+    d[2]["more"] = [0xDEADBEEF]
+    s = diag.shared(d)
+    assert set(s[1]) == {w for w in _js_names("KEYUP") if w} | {"tx_mhz"}
+    assert list(s[0])[:10] == _js_names("START") and len(s[0]) == 33
+    assert set(s[2]) == set(_js_names("STORE")) | {"slots_used", "slots_total"}
+    text = "\n".join(diag.lines(d))
+    assert "14 MHz" in text and "14.25" not in text and "d9" + "0c40" not in text and "deadbeef" not in text
+    assert not any(w + "=" in text for w in diag.PRIVATE)
+    full = "\n".join(diag.lines(d, full=True))
+    assert "14.250000 MHz" in full and all(w + "=" in full for w in diag.PRIVATE) and "public" in full
+
+
+@pytest.mark.parametrize("up", [0.5, 2, 500])
+def test_restart_of_a_radio_just_started_is_seen(up):
+    r, u, _ = make(up=up)
+    boot = r.boot
+    diag.restart(u)
+    assert r.boot > boot
+    r, u, _ = make(up=up, restarts=False)
+    with pytest.raises(fu.UpdateError, match="didn't restart"):
+        diag.restart(u)
+
+
+def test_a_restart_dropped_by_a_key_up_is_said_at_once():
+    r, u, _ = make(ptt=True)
+    t = r.clock.now()
+    with pytest.raises(fu.UpdateError, match="key-up came first"):
+        diag.restart(u)
+    assert r.clock.now() - t < 3
+
+
 def test_restart_sees_the_radio_come_back():
     r, u, said = make()
     up = diag.restart(u)
@@ -148,7 +208,7 @@ def test_restart_that_never_happens_is_not_called_done():
         diag.restart(u)
 
 
-@pytest.mark.parametrize("k, words", [({"keyed": True}, "transmitting"), ({"usb": False}, "USB cable"), ({"save_ok": False}, "not saved")])
+@pytest.mark.parametrize("k, words", [({"keyed": True}, "transmitting"), ({"usb": False}, "USB cable"), ({"save_ok": False}, "--no-save")])
 def test_restart_refused(k, words):
     r, u, _ = make(**k)
     boot = r.boot
@@ -161,7 +221,9 @@ def test_the_commands(monkeypatch, capsys):
     r, u, _ = make()
     monkeypatch.setattr(cli, "_fw_updater", lambda a: u)
     assert cli.main(["diag"]) == 0
-    assert "uptime" in capsys.readouterr().out
+    assert "dac=" not in (out := capsys.readouterr().out) and "uptime" in out
+    assert cli.main(["diag", "--full"]) == 0
+    assert "dac=" in capsys.readouterr().out
     assert cli.main(["diag", "--sector", "14", "--sector", "0"]) == 0
     out = capsys.readouterr().out
     assert "sector 14: " + bytes(range(32)).hex() in out and "sector 0: " in out

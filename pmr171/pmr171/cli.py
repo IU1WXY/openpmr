@@ -172,7 +172,7 @@ def cmd_diag(a):
             for n in a.sector:
                 print(f"sector {n}: {diag.sector_hash(u, n)}")
         else:
-            print("\n".join(diag.lines(diag.read(u))))
+            print("\n".join(diag.lines(diag.read(u), full=a.full)))
         return 0
     except UpdateError as e:
         print(e, file=sys.stderr)
@@ -209,6 +209,8 @@ def main(argv=None):
     d = sub.add_parser("diag", help="the radio's insides: last reset and fault, last key-up, the settings store (reads only)")
     d.add_argument("--sector", type=int, choices=range(16), action="append", metavar="N",
                    help="instead, the SHA-256 of flash sector N (0-15), worked out on the radio; may be repeated")
+    d.add_argument("--full", action="store_true",
+                   help="every word, also this unit's calibration words and the exact transmit frequency: not for a public report")
     r = sub.add_parser("restart", help="save the settings and restart the radio (USB cable only, refused while it transmits)")
     r.add_argument("--no-save", action="store_true", help="restart without saving: what changed since the last save is lost")
     a = ap.parse_args(argv)
