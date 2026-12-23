@@ -370,8 +370,11 @@ static uint8_t tx_protect(void *ctx)
 
 static void radio(struct opctl_radio *r)
 {
-    r->tx = ts.txrx_mode == TRX_MODE_TX;
-    r->tx_req = ts.ptt_req;
+    /* fix-368-3: a carrier (TUNE, a tune, the sweep) is no other source: the link's PTT stops it, as CAT's does, and is
+     * on the air once it has ended. Until then that carrier's TX isn't the link's either */
+    const bool own = Pmr171PttStop_ProgramWaits() || (!P->ctl.ptt && Pmr171PttStop_Carrier());
+    r->tx = ts.txrx_mode == TRX_MODE_TX && !own;
+    r->tx_req = ts.ptt_req && !own;
     r->tx_disabled = RadioManagement_IsTxDisabled();
     r->split = is_splitmode();
     r->rx_hz = df.tune_new;

@@ -328,7 +328,7 @@ static void send_tick(uint32_t now, int64_t utc)
         fx_run_stop(&RUN, FXR_S_MODE);
     const struct fx_run_in in = {
         .utc_ms = utc, .ms = now, .tx_on = ts.txrx_mode == TRX_MODE_TX, .pending = ts.ptt_req, .audio_done = tx_done,
-        .other = other_tx(), .link_up = (uint8_t)(run_port < 0 || Pmr171Oproto_InControl(run_port)), .decoding = dec_busy,
+        .ptt = Pmr171PttStop_Taken(), .other = other_tx(), .link_up = (uint8_t)(run_port < 0 || Pmr171Oproto_InControl(run_port)), .decoding = dec_busy,
         .other_tx = other_holds(),
     };
     uint32_t lead = 0;

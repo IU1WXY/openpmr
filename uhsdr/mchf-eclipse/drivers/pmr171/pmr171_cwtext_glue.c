@@ -564,10 +564,13 @@ uint32_t Pmr171Ptt_Presses(void) { return ptt_presses; }
 #ifdef PMR171_RX_ONLY
 void Pmr171Ptt_LinkPress(void) { Pmr171Ptt_Press(); }
 #else
-/* a keyer button's text (UHSDR's macros) or a USB keyboard's, still in UHSDR's own queue */
+/* a keyer button's text (UHSDR's macros) or a USB keyboard's, still in UHSDR's own queue. In receive the queue is a send
+ * only with its TX asked for, or in CW with a keyer, which reads it there and asks; else it waits for the operator's PTT */
 static bool macro_busy(void)
 {
-    return (ts.dmod_mode == DEMOD_CW || is_demod_rtty() || is_demod_psk()) && (DigiModes_TxBufferHasData() || CwGen_SenderBusy());
+    const bool cw = ts.dmod_mode == DEMOD_CW;
+    return (cw || is_demod_rtty() || is_demod_psk()) && (DigiModes_TxBufferHasData() || CwGen_SenderBusy())
+        && (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || (cw && ts.cw_keyer_mode != CW_KEYER_MODE_STRAIGHT));
 }
 _Bool Pmr171CwText_Sending(void)
 {
@@ -591,10 +594,11 @@ void Pmr171CwText_PttStop(void)
         RadioManagement_Request_TxOff();
     }
 }
-/* a program's PTT: every send ends, and TX is the program's from here. Not in Pmr171Ptt_Press: a paddle in RTTY or PSK
- * types into the same queue. */
+/* a program's PTT: every send ends, and TX is the program's from here; over a carrier once that has ended. Not in
+ * Pmr171Ptt_Press: a paddle in RTTY or PSK types into the same queue. */
 void Pmr171Ptt_LinkPress(void)
 {
+    Pmr171PttStop_Program();
     const bool macro = macro_busy() && dt_state == CT_IDLE && ct_state == CT_IDLE;
     Pmr171Ptt_Press();
     if (macro)
