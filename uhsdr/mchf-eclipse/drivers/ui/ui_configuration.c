@@ -1647,6 +1647,14 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
         {
             uint8_t lvl = ts.power_level, tune = ts.tune_power_level;   /* ts is volatile */
             if (txpr_power_safe(lvl, pmr171_pwr_steps, steps)) { pmr171_low_power = 1; }   /* fix-364: step 1 is used, not the tuner's lowest */
+            {   /* fix-364c: the Watt protection or the Low power row lost: the user may have ruled the tuner's lowest out,
+                 * so Low power goes on and the step they set is used */
+                uint16_t n = 0, w = 0, lp = 0;
+                (void)ConfigStorage_ReadVariable(EEPROM_NUMBER_OF_ENTRIES, &n);
+                const uint16_t ws = ConfigStorage_ReadVariable(EEPROM_PMR171_WATT, &w), ls = ConfigStorage_ReadVariable(EEPROM_PMR171_LOW_POWER, &lp);
+                if (steps && (txpr_row_lost(n, EEPROM_PMR171_WATT, ws, w, TXPR_WATT_MIN, TXPR_WATT_MAX)
+                              || txpr_row_lost(n, EEPROM_PMR171_LOW_POWER, ls, lp, 0, 1))) { pmr171_low_power = 1; }
+            }
             if (txpr_power_store_step(&lvl, &tune, &pmr171_pwr_steps, steps)) { ts.power_level = lvl; ts.tune_power_level = tune; }
         }
         ts.power_level = txpr_level_held(ts.power_level, steps);   /* tx-review-5 finding 5: a stored 25 is step 1 in steps */

@@ -1701,6 +1701,12 @@ int main(void)
     }
     CHECK(txpr_power_safe(TXPR_LEVEL_NOT_READ, TXPR_MARK_STEPS, 1) && !txpr_power_safe(29, TXPR_MARK_STEPS, 1) && !txpr_power_safe(24, 2, 1),
           "not read: safe; the user's own step 1, this build's or a 1-25 build's: not");
+    /* fix-364c (review-364-2, low 5): a stored row lost, by a store last saved by a build that has it; never an upgrade */
+    CHECK(!txpr_row_lost(997, 996, 0, 0, 0, 1) && !txpr_row_lost(997, 996, 0, 1, 0, 1), "read, in range: not lost");
+    CHECK(txpr_row_lost(997, 996, 1, 0, 0, 1) && txpr_row_lost(997, 996, 0xAB, 1, 0, 1), "saved with the row, not read: lost");
+    CHECK(!txpr_row_lost(995, 996, 1, 0, 0, 1) && !txpr_row_lost(996, 996, 1, 0, 0, 1), "a store from before the row: an upgrade, not lost");
+    CHECK(txpr_row_lost(997, 996, 0, 2, 0, 1) && txpr_row_lost(995, 673, 0, 0, 1, 50) && txpr_row_lost(995, 673, 0, 51, 1, 50)
+          && !txpr_row_lost(995, 673, 0, 50, 1, 50) && txpr_row_lost(995, 673, 1, 0, 1, 50), "out of range: lost; Watt protection on master's store");
     printf("txprotect: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

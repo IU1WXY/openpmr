@@ -560,6 +560,11 @@ _Bool txpr_power_safe(uint8_t level, uint8_t done, int steps)
     return steps && (done < 2u || level >= (done == 2u ? TXPR_STOCK_STEPS : TXPR_POWER_STEPS));
 }
 
+_Bool txpr_row_lost(uint16_t saved_n, uint16_t id, uint16_t st, uint16_t v, uint16_t lo, uint16_t hi)
+{
+    return st != 0u ? id < saved_n : v < lo || v > hi;
+}
+
 int txpr_power_store_step(uint8_t *level, uint8_t *tune, uint8_t *done, int steps)
 {
     if (!steps || *done >= TXPR_MARK_STEPS)
